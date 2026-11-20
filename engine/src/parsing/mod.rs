@@ -123,18 +123,67 @@ data age: 25"#;
     }
 
     #[test]
-    fn parse_dotted_spec_name() {
+    fn parse_dotted_spec_name_is_rejected() {
         let input = r#"spec contracts.employment.jack
 data name: "Jack""#;
-        let result = parse(
+        let error = parse(
             input,
             crate::parsing::source::SourceType::Volatile,
             &ResourceLimits::default(),
         )
-        .unwrap()
-        .into_flattened_specs();
-        assert_eq!(result.len(), 1);
-        assert_eq!(result[0].name, "contracts.employment.jack");
+        .expect_err("a spec name has no '.'");
+        assert!(
+            error
+                .to_string()
+                .contains("'.' is not allowed in spec names: 'contracts.employment.jack'"),
+            "got: {error}"
+        );
+    }
+
+    #[test]
+    fn parse_dotted_repository_name_is_rejected() {
+        for (input, name) in [
+            ("repo bieb.nl\n\nspec rates\ndata x: 1", "bieb.nl"),
+            (
+                "repo @bieb.nl/rekenen\n\nspec rates\ndata x: 1",
+                "@bieb.nl/rekenen",
+            ),
+            (
+                "spec factuur\nuses omrekening: @bieb.nl/rekenen omrekening",
+                "@bieb.nl/rekenen",
+            ),
+        ] {
+            let error = parse(
+                input,
+                crate::parsing::source::SourceType::Volatile,
+                &ResourceLimits::default(),
+            )
+            .expect_err("a repository name has no '.'");
+            assert!(
+                error
+                    .to_string()
+                    .contains(&format!("'.' is not allowed in repository names: '{name}'")),
+                "{input}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn parse_dotted_uses_target_is_rejected() {
+        let input = "spec order
+uses brackets: nl.tax.brackets";
+        let error = parse(
+            input,
+            crate::parsing::source::SourceType::Volatile,
+            &ResourceLimits::default(),
+        )
+        .expect_err("a spec name has no '.'");
+        assert!(
+            error
+                .to_string()
+                .contains("'.' is not allowed in spec names: 'nl.tax.brackets'"),
+            "got: {error}"
+        );
     }
 
     #[test]
@@ -1278,16 +1327,20 @@ uses a: spec_a"#;
     }
 
     #[test]
-    fn parse_spec_name_with_trailing_dot_is_opaque_name() {
+    fn parse_spec_name_with_trailing_dot_is_rejected() {
         let input = "spec myspec.\ndata x: 1";
-        let result = parse(
+        let error = parse(
             input,
             crate::parsing::source::SourceType::Volatile,
             &ResourceLimits::default(),
         )
-        .unwrap()
-        .into_flattened_specs();
-        assert_eq!(result[0].name, "myspec.");
+        .expect_err("a spec name has no '.'");
+        assert!(
+            error
+                .to_string()
+                .contains("'.' is not allowed in spec names: 'myspec.'"),
+            "got: {error}"
+        );
     }
 
     #[test]

@@ -265,3 +265,179 @@ fn net_salary_per_period_outputs_veto_when_pay_period_missing() {
         );
     }
 }
+
+// --- missing_data of a rule depends only on that rule, not on the other requested rules ---
+
+#[test]
+fn missing_data_does_not_depend_on_other_requested_rules() {
+    let code = r#"
+spec shipping
+data weight: number
+data distance: number
+data express: boolean
+rule fee:
+  0
+  unless weight > 5 or distance > 5 then 10
+  unless express then 20
+rule heavy: weight > 5
+"#;
+    let mut engine = Engine::new();
+    load_volatile(&mut engine, code);
+
+    let now = DateTimeValue::now();
+    let data = || {
+        let mut data = IndexMap::new();
+        data.insert("weight".to_string(), "10".into());
+        data
+    };
+    let fee_alone = engine
+        .evaluate(
+            None,
+            "shipping",
+            Some(&now),
+            data(),
+            Some(&["fee".to_string()]),
+            false,
+        )
+        .expect("evaluate");
+    let fee_with_heavy = engine
+        .evaluate(
+            None,
+            "shipping",
+            Some(&now),
+            data(),
+            Some(&["fee".to_string(), "heavy".to_string()]),
+            false,
+        )
+        .expect("evaluate");
+    let heavy_first = engine
+        .evaluate(
+            None,
+            "shipping",
+            Some(&now),
+            data(),
+            Some(&["heavy".to_string(), "fee".to_string()]),
+            false,
+        )
+        .expect("evaluate");
+
+    let fee_explained = engine
+        .evaluate(
+            None,
+            "shipping",
+            Some(&now),
+            data(),
+            Some(&["fee".to_string()]),
+            true,
+        )
+        .expect("evaluate");
+
+    let alone = rule_by_name(&fee_alone, "fee").missing_data().to_vec();
+    assert_eq!(
+        alone,
+        vec!["express".to_string()],
+        "a true `or` operand decides it, so distance is not missing"
+    );
+    assert_eq!(
+        rule_by_name(&fee_explained, "fee").missing_data(),
+        alone.as_slice(),
+        "fee missing_data changed when explained"
+    );
+    assert_eq!(
+        rule_by_name(&fee_with_heavy, "fee").missing_data(),
+        alone.as_slice(),
+        "fee missing_data changed when heavy was also requested"
+    );
+    assert_eq!(
+        rule_by_name(&heavy_first, "fee").missing_data(),
+        alone.as_slice(),
+        "fee missing_data changed when heavy was requested first"
+    );
+}
+
+#[test]
+fn explanation_does_not_depend_on_other_requested_rules() {
+    let code = r#"
+spec shipping
+data weight: number
+data distance: number
+data express: boolean
+rule fee:
+  0
+  unless weight > 5 or distance > 5 then 10
+  unless express then 20
+rule heavy: weight > 5
+"#;
+    let mut engine = Engine::new();
+    load_volatile(&mut engine, code);
+
+    let now = DateTimeValue::now();
+    let explain = |rules: &[&str]| {
+        let mut data = IndexMap::new();
+        data.insert("weight".to_string(), "10".into());
+        let rules: Vec<String> = rules.iter().map(|rule| rule.to_string()).collect();
+        let response = engine
+            .evaluate(None, "shipping", Some(&now), data, Some(&rules), true)
+            .expect("evaluate");
+        serde_json::to_string(&rule_by_name(&response, "fee").explanation)
+            .expect("explanation serializes")
+    };
+    let alone = explain(&["fee"]);
+    assert_eq!(
+        explain(&["fee", "heavy"]),
+        alone,
+        "fee explanation changed when heavy was also requested"
+    );
+    assert_eq!(
+        explain(&["heavy", "fee"]),
+        alone,
+        "fee explanation changed when heavy was requested first"
+    );
+}
+
+#[test]
+fn missing_data_through_uses_does_not_depend_on_other_requested_rules() {
+    let code = r#"
+spec parcel
+data weight: number
+data distance: number
+data express: boolean
+rule fee:
+  0
+  unless weight > 5 or distance > 5 then 10
+  unless express then 20
+rule heavy: weight > 5
+
+spec order
+uses parcel: parcel
+  -> with weight: 10
+rule fee: parcel.fee
+rule heavy: parcel.heavy
+"#;
+    let mut engine = Engine::new();
+    load_volatile(&mut engine, code);
+
+    let now = DateTimeValue::now();
+    let missing = |rules: &[&str]| {
+        let rules: Vec<String> = rules.iter().map(|rule| rule.to_string()).collect();
+        let response = engine
+            .evaluate(
+                None,
+                "order",
+                Some(&now),
+                IndexMap::new(),
+                Some(&rules),
+                false,
+            )
+            .expect("evaluate");
+        rule_by_name(&response, "fee").missing_data().to_vec()
+    };
+    let alone = missing(&["fee"]);
+    assert_eq!(
+        alone,
+        vec!["parcel.express".to_string()],
+        "a true `or` operand decides it, so distance is not missing"
+    );
+    assert_eq!(missing(&["fee", "heavy"]), alone);
+    assert_eq!(missing(&["heavy", "fee"]), alone);
+}

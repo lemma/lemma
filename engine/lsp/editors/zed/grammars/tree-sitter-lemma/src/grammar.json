@@ -217,7 +217,7 @@
     },
     "logical_name": {
       "type": "PATTERN",
-      "value": "@?[A-Za-z0-9_./-]+"
+      "value": "@?[A-Za-z0-9_/-]+"
     },
     "data_path": {
       "type": "PATTERN",
@@ -225,7 +225,7 @@
     },
     "registry_name": {
       "type": "PATTERN",
-      "value": "@[A-Za-z0-9_./-]+"
+      "value": "@[A-Za-z0-9_/-]+"
     },
     "identifier": {
       "type": "PATTERN",

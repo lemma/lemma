@@ -20,6 +20,7 @@ use crate::planning::semantics::{
     ListKey, ListValue, ReferenceTarget, RowBinding, RowEnd, RowInstance, RulePath, SpecIdentity,
     SpecVersionKey, TypeSpecification, TypedLiteral, ValueKind,
 };
+use crate::planning::types::ResolvedSpecTypes;
 use chrono::NaiveDateTime;
 use indexmap::IndexMap;
 use std::cmp::Ordering;
@@ -493,6 +494,43 @@ impl SpecSlices {
 pub(crate) struct PassInterners {
     pub spec_templates: SpecTemplateInterner,
     pub slices: SpecSlices,
+    pub spec_types: SpecTypesInterner,
+}
+
+/// Pass-wide share of resolved spec types (`SpecIdentity` → [`Arc<ResolvedSpecTypes>`]),
+/// or the errors resolving them reported.
+///
+/// Resolving a spec's types reads only the spec, the slice it is resolved in and the
+/// resolved types of its imports, which are interned the same way. Hops of scale paths
+/// carry no instant, and an unpinned import keeps its interface across the importer's
+/// range ([`crate::planning::discovery::validate_dependency_interfaces`]), so every
+/// template that reaches one slice of one version reads one resolution.
+#[derive(Debug, Default)]
+pub(crate) struct SpecTypesInterner {
+    resolved: HashMap<SpecIdentity, Result<Arc<ResolvedSpecTypes>, Vec<Error>>>,
+    /// Resolutions this pass ran (cache misses).
+    #[cfg(test)]
+    pub(crate) resolutions: usize,
+}
+
+impl SpecTypesInterner {
+    /// The types of `identity`, resolved by `resolve` the first time this pass asks.
+    pub(crate) fn get_or_resolve(
+        &mut self,
+        identity: SpecIdentity,
+        resolve: impl FnOnce() -> Result<ResolvedSpecTypes, Vec<Error>>,
+    ) -> Result<Arc<ResolvedSpecTypes>, Vec<Error>> {
+        if let Some(resolved) = self.resolved.get(&identity) {
+            return resolved.clone();
+        }
+        #[cfg(test)]
+        {
+            self.resolutions += 1;
+        }
+        let resolved = resolve().map(Arc::new);
+        self.resolved.insert(identity, resolved.clone());
+        resolved
+    }
 }
 
 /// Fields of rows of one spec: its template plan, or the spec being planned.
@@ -815,7 +853,8 @@ pub struct KeyIndex {
 #[derive(Debug, Clone)]
 pub enum KeyLookup {
     /// No key field is a range: each key names exactly one row.
-    Exact(HashMap<Vec<KeyValue>, u32>),
+    /// Row order: a plan is the same value however often it is built.
+    Exact(IndexMap<Vec<KeyValue>, u32>),
     Range(RangeIndex),
 }
 
@@ -848,7 +887,7 @@ impl KeyIndex {
         if rows == 0 {
             return Ok(Self {
                 fields,
-                lookup: KeyLookup::Exact(HashMap::new()),
+                lookup: KeyLookup::Exact(IndexMap::new()),
             });
         }
         let range_positions: Vec<usize> = (0..width)
@@ -857,7 +896,7 @@ impl KeyIndex {
         let has_range = !range_positions.is_empty();
 
         if !has_range {
-            let mut exact: HashMap<Vec<KeyValue>, u32> = HashMap::with_capacity(rows);
+            let mut exact: IndexMap<Vec<KeyValue>, u32> = IndexMap::with_capacity(rows);
             let mut min_conflict: Option<(usize, usize)> = None;
             for index in 0..rows {
                 let mut row_key = Vec::with_capacity(width);
@@ -868,14 +907,14 @@ impl KeyIndex {
                     );
                 }
                 match exact.entry(row_key) {
-                    std::collections::hash_map::Entry::Occupied(first) => {
+                    indexmap::map::Entry::Occupied(first) => {
                         let pair = (*first.get() as usize, index);
                         min_conflict = Some(match min_conflict {
                             Some(prev) => prev.min(pair),
                             None => pair,
                         });
                     }
-                    std::collections::hash_map::Entry::Vacant(slot) => {
+                    indexmap::map::Entry::Vacant(slot) => {
                         slot.insert(u32::try_from(index).expect("BUG: row index fits u32"));
                     }
                 }

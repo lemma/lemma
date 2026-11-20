@@ -534,3 +534,347 @@ data birth_country: iso.code
         "{err}"
     );
 }
+
+const TARIEF_FIELDS_DIFFER: &str = r#"
+spec tarief 2020-01-01
+
+data btw: ratio
+
+rule bedrag:
+  100 * btw
+
+
+spec tarief 2023-01-01
+
+data btw_laag: ratio
+
+rule bedrag:
+  100 * btw_laag
+
+
+spec bon
+
+data peildatum: date
+
+uses t: tarief
+  -> effective peildatum
+
+rule bedrag:
+  t.bedrag
+"#;
+
+/// Bodies with different data: Show lists the data of every body the pin can select.
+#[test]
+fn show_lists_data_of_every_selectable_body() {
+    let engine = load(TARIEF_FIELDS_DIFFER);
+    let at = DateTimeValue::from_str("2024-06-01").expect("effective");
+    let show = engine.show(None, "bon", Some(&at)).expect("show");
+    for input in ["peildatum", "t.btw", "t.btw_laag"] {
+        assert!(
+            show.data.contains_key(input),
+            "Show must list {input}: {:?}",
+            show.data.keys().collect::<Vec<_>>()
+        );
+    }
+}
+
+/// A dotted key under a `-> effective` slot is data of every body that has the field;
+/// the body the pin selects reads it, and its missing data is named by that body.
+#[test]
+fn dotted_data_reaches_the_selected_body() {
+    let engine = load(TARIEF_FIELDS_DIFFER);
+    let early = evaluate(
+        &engine,
+        "bon",
+        "2024-06-01",
+        &[
+            ("peildatum", "2021-01-01"),
+            ("t.btw", "21%"),
+            ("t.btw_laag", "9%"),
+        ],
+    );
+    assert_eq!(rule_result(&early, "bedrag"), "21");
+    let late = evaluate(
+        &engine,
+        "bon",
+        "2024-06-01",
+        &[
+            ("peildatum", "2024-01-01"),
+            ("t.btw", "21%"),
+            ("t.btw_laag", "9%"),
+        ],
+    );
+    assert_eq!(rule_result(&late, "bedrag"), "9");
+    let missing = evaluate(&engine, "bon", "2024-06-01", &[("peildatum", "2024-01-01")]);
+    let bedrag = missing.results.get("bedrag").expect("bedrag");
+    assert_eq!(bedrag.missing_data(), ["t.btw_laag".to_string()]);
+}
+
+const NESTED_PIN: &str = r#"
+spec tarief 2020-01-01
+
+data btw: ratio
+
+rule bedrag:
+  100 * btw
+
+
+spec tarief 2023-01-01
+
+data btw: ratio
+
+rule bedrag:
+  200 * btw
+
+
+spec regel
+
+data peildatum: date
+
+uses t: tarief
+  -> effective peildatum
+
+rule bedrag:
+  t.bedrag
+
+
+spec bon
+
+uses vroeg: regel
+  -> with peildatum: 2021-01-01
+
+uses laat: regel
+  -> with peildatum: 2024-01-01
+
+uses open: regel
+
+rule vroeg_bedrag:
+  vroeg.bedrag
+
+rule laat_bedrag:
+  laat.bedrag
+
+rule open_bedrag:
+  open.bedrag
+"#;
+
+/// A `-> effective` slot of a used spec selects its body per instance, from that
+/// instance's own pin.
+#[test]
+fn nested_pin_selects_per_instance() {
+    let engine = load(NESTED_PIN);
+    let response = evaluate(
+        &engine,
+        "bon",
+        "2024-06-01",
+        &[
+            ("vroeg.t.btw", "10%"),
+            ("laat.t.btw", "10%"),
+            ("open.t.btw", "10%"),
+            ("open.peildatum", "2024-01-01"),
+        ],
+    );
+    assert_eq!(rule_result(&response, "vroeg_bedrag"), "10");
+    assert_eq!(rule_result(&response, "laat_bedrag"), "20");
+    assert_eq!(rule_result(&response, "open_bedrag"), "20");
+}
+
+/// A nested pin left unset is missing data of that instance.
+#[test]
+fn nested_unset_pin_is_missing_data() {
+    let engine = load(NESTED_PIN);
+    let response = evaluate(
+        &engine,
+        "bon",
+        "2024-06-01",
+        &[("vroeg.t.btw", "10%"), ("laat.t.btw", "10%")],
+    );
+    let open = response.results.get("open_bedrag").expect("open_bedrag");
+    assert!(
+        open.vetoed && open.is_missing_data(),
+        "got {:?}",
+        open.veto_reason
+    );
+    assert_eq!(open.missing_data(), ["open.peildatum".to_string()]);
+}
+
+/// One level down, Show lists the pin of the used spec and the data of every body.
+#[test]
+fn show_lists_nested_pin_and_every_body() {
+    let engine = load(
+        &TARIEF_FIELDS_DIFFER.replace(
+            "spec bon\n\ndata peildatum: date\n\nuses t: tarief\n  -> effective peildatum\n\nrule bedrag:\n  t.bedrag\n",
+            "spec regel\n\ndata peildatum: date\n\nuses t: tarief\n  -> effective peildatum\n\nrule bedrag:\n  t.bedrag\n\n\nspec bon\n\nuses r: regel\n\nrule bedrag:\n  r.bedrag\n",
+        ),
+    );
+    let at = DateTimeValue::from_str("2024-06-01").expect("effective");
+    let show = engine.show(None, "bon", Some(&at)).expect("show");
+    for input in ["r.peildatum", "r.t.btw", "r.t.btw_laag"] {
+        assert!(
+            show.data.contains_key(input),
+            "Show must list {input}: {:?}",
+            show.data.keys().collect::<Vec<_>>()
+        );
+    }
+}
+
+/// Run-data rows of a list field under a `-> effective` slot reach the selected body.
+#[test]
+fn list_data_reaches_the_selected_body() {
+    let engine = load(
+        r#"
+spec regel
+
+data bedrag: number
+
+
+spec tarief 2020-01-01
+
+uses regel
+
+data regels: regel list
+
+rule totaal:
+  regels -> sum regels.bedrag
+
+
+spec tarief 2023-01-01
+
+uses regel
+
+data regels: regel list
+
+rule totaal:
+  regels -> sum regels.bedrag
+
+rule aantal:
+  regels -> count
+
+
+spec bon
+
+data peildatum: date
+
+uses t: tarief
+  -> effective peildatum
+
+rule totaal:
+  t.totaal
+"#,
+    );
+    let at = DateTimeValue::from_str("2024-06-01").expect("effective");
+    for peildatum in ["2021-01-01", "2024-01-01"] {
+        let row = |bedrag: &str| {
+            let mut fields = IndexMap::new();
+            fields.insert("bedrag".to_string(), EvaluateDataValue::string(bedrag));
+            EvaluateDataValue::Map(fields)
+        };
+        let mut data: IndexMap<String, EvaluateDataValue> = IndexMap::new();
+        data.insert(
+            "peildatum".to_string(),
+            EvaluateDataValue::string(peildatum),
+        );
+        data.insert(
+            "t.regels".to_string(),
+            EvaluateDataValue::List(vec![row("3"), row("4")]),
+        );
+        let response = engine
+            .evaluate(None, "bon", Some(&at), data, None, false)
+            .expect("evaluate");
+        assert_eq!(
+            rule_result(&response, "totaal"),
+            "7",
+            "peildatum {peildatum}"
+        );
+    }
+}
+
+const NESTED_OPTIONS: &str = r#"
+spec tarief 2020-01-01
+
+data code: text
+  -> option "laag"
+  -> option "hoog"
+
+rule bedrag:
+  1
+  unless code is "hoog" then 2
+
+
+spec tarief 2023-01-01
+
+data code: text
+  -> option "laag"
+  -> option "hoog"
+  -> option "nul"
+
+rule bedrag:
+  10
+  unless code is "hoog" then 20
+
+
+spec regel
+
+data peildatum: date
+
+uses t: tarief
+  -> effective peildatum
+
+rule bedrag:
+  t.bedrag
+"#;
+
+/// A missing field under a nested `-> effective` slot offers the options of the body
+/// that slot's own pin selected.
+#[test]
+fn missing_field_under_a_nested_effective_slot_offers_its_options() {
+    let engine = load(&format!(
+        "{NESTED_OPTIONS}\n\nspec bon 2026-01-01\n\nuses open: regel\n  -> with peildatum: 2024-01-01\n\nrule bedrag:\n  open.bedrag\n"
+    ));
+    let response = evaluate(&engine, "bon", "2026-06-01", &[]);
+    let offered: Vec<String> = response
+        .results
+        .get("bedrag")
+        .expect("bedrag")
+        .missing_data_options()
+        .get("open.t.code")
+        .expect("open.t.code options")
+        .iter()
+        .map(|value| format!("{value:?}"))
+        .collect();
+    assert_eq!(
+        offered.len(),
+        3,
+        "the 2023 body's three options, got {offered:?}"
+    );
+    assert!(
+        offered.iter().any(|value| value.contains("nul")),
+        "{offered:?}"
+    );
+}
+
+/// A missing field of a global with several bodies offers the options of the body a
+/// `-> effective` slot read.
+#[test]
+fn missing_field_of_a_global_with_several_bodies_offers_the_read_body_options() {
+    let source = NESTED_OPTIONS.replace("uses t: tarief", "uses global t: tarief");
+    let engine = load(&format!(
+        "{source}\n\nspec bon 2026-01-01\n\nuses open: regel\n  -> with peildatum: 2021-01-01\n\nrule bedrag:\n  open.bedrag\n"
+    ));
+    let response = evaluate(&engine, "bon", "2026-06-01", &[]);
+    let offered: Vec<String> = response
+        .results
+        .get("bedrag")
+        .expect("bedrag")
+        .missing_data_options()
+        .get("global.tarief.code")
+        .expect("global.tarief.code options")
+        .iter()
+        .map(|value| format!("{value:?}"))
+        .collect();
+    assert_eq!(
+        offered.len(),
+        2,
+        "the 2020 body's two options, got {offered:?}"
+    );
+}

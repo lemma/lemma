@@ -32,8 +32,9 @@ use crate::planning::normalize::{
 use crate::planning::semantics::{
     lemma_type_with_display_binding, option_detail_line, primitive_number_arc, primitive_ratio_arc,
     value_kind_matches_spec, BoundValueKind, ComparisonComputation, DataDefinition, DataPath,
-    LemmaType, LiteralValue, PathSegment, ReferenceEnd, ReferenceTarget, RowBinding, RowEnd,
-    RowInstance, RulePath, SpecIdentity, TypeSpecification, TypedLiteral, ValueKind,
+    GlobalKey, InstanceKey, LemmaType, LiteralValue, PathSegment, ReferenceEnd, ReferenceTarget,
+    RowBinding, RowEnd, RowInstance, RulePath, SpecIdentity, TypeSpecification, TypedLiteral,
+    ValueKind,
 };
 use crate::planning::show_expression::{project_depends_on_rules, show_branches_from, ShowScope};
 use crate::planning::spec_set::LemmaSpecSet;
@@ -106,7 +107,7 @@ pub struct ExecutionPlan {
     /// Main-spec types from planning. [`ResolvedSpecTypes::unit_index`] is expression-scope
     /// units (local types plus direct `uses` imports). Rule-result unit maps use
     /// [`Self::family_units`]; Show data inputs stay declared-only.
-    pub resolved_types: ResolvedSpecTypes,
+    pub resolved_types: Arc<ResolvedSpecTypes>,
 
     /// Precomputed measure/ratio family unit expansion for rule results and show rule schemas.
     pub(crate) family_units: Arc<FamilyUnitCatalog>,
@@ -183,6 +184,14 @@ pub struct ExecutionPlan {
     /// evaluation data (and option rows) are checked and evaluated against them.
     pub(crate) row_templates: BTreeMap<SpecIdentity, Arc<ExecutionPlan>>,
 
+    /// Every global this plan reaches ([`DataDefinition::Import::global`]) → its spec
+    /// body. A plan holding this one as a template adds these to its own globals.
+    pub(crate) globals: IndexMap<GlobalKey, crate::planning::semantics::GlobalBodies>,
+
+    /// The `uses global x -> with` slot of this spec, per global: the instance every
+    /// `uses global x` below an instance of this spec reads.
+    pub(crate) providers: IndexMap<GlobalKey, DataPath>,
+
     /// This plan's own spec. Rows of its self-lists read this plan as their template.
     pub(crate) identity: SpecIdentity,
 
@@ -226,9 +235,10 @@ pub struct ExecutionPlan {
     /// slot and land in the value table through this.
     pub(crate) data_slot_leaves: Vec<NormalFormId>,
 
-    /// Scale targets of dynamic units on this plan's data-slot types (this plan's
-    /// coordinates). Row scopes force these before a leaf body.
-    pub(crate) data_slot_scale_targets: Vec<ReferenceTarget>,
+    /// Per [`Self::data`] slot: the scale targets of the dynamic units on that slot's
+    /// type (this plan's coordinates). A read of the slot needs exactly these, and
+    /// planning orders and cycle-checks the same edges.
+    pub(crate) slot_scale_targets: Vec<Vec<ReferenceTarget>>,
 }
 
 /// Plan-time prefill/suggestion for one data path (show cache).
@@ -277,6 +287,15 @@ impl ExecutableRule {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct RuleIndex(usize);
 
+/// What resolving a reference target in its owner's context evaluates first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TargetForce {
+    /// The rule the target ends at.
+    Rule(RuleIndex),
+    /// The member cell of a target read through `uses` hops (`i.x`).
+    Member(NormalFormId),
+}
+
 impl RuleIndex {
     pub(crate) fn index(self) -> usize {
         self.0
@@ -316,7 +335,7 @@ fn assert_list_elements_determined(root: &LemmaType) {
 /// result does not depend on what else the interner holds.
 pub(crate) fn build_execution_plan(
     graph: &Graph<'_>,
-    resolved_types: ResolvedSpecTypes,
+    resolved_types: Arc<ResolvedSpecTypes>,
     effective: &EffectiveDate,
     limits: &ResourceLimits,
     interner: &mut NormalFormInterner,
@@ -450,6 +469,7 @@ pub(crate) fn build_execution_plan(
                     &ShowScope {
                         show_keys: &show_keys,
                         data: &data,
+                        providers: &graph.providers,
                         templates: &graph.instance_lists.templates,
                     },
                 ),
@@ -609,6 +629,8 @@ pub(crate) fn build_execution_plan(
         data_leaf: IndexMap::new(),
         member_targets,
         row_templates: graph.instance_lists.templates.clone(),
+        globals: graph.globals.clone(),
+        providers: graph.providers.clone(),
         identity: graph.instance_lists.self_identity.clone(),
         own_spec,
         edges,
@@ -624,9 +646,9 @@ pub(crate) fn build_execution_plan(
         walk_settled_leaves: Vec::new(),
         rule_ref_indexes: Vec::new(),
         data_slot_leaves: Vec::new(),
-        data_slot_scale_targets: Vec::new(),
+        slot_scale_targets: Vec::new(),
     };
-    plan.data_slot_scale_targets = data_slot_scale_targets(&plan.data);
+    plan.slot_scale_targets = slot_scale_targets(&plan.data);
 
     let mut plan_errors = validate_literal_data_against_types(&plan);
     if let Err(error) = validate_unit_conversion_targets(&plan) {
@@ -663,6 +685,7 @@ pub(crate) fn build_execution_plan(
     plan.self_row_rules = self_row_rules(&plan);
     plan.populate_evaluation_tables();
     validate_option_rules(&plan)?;
+    crate::planning::program::check_program(&plan);
     Ok(plan)
 }
 
@@ -688,21 +711,23 @@ fn first_hop_is_uses_import(
     )
 }
 
-/// Dynamic scale targets declared on this plan's data-slot types, in slot order.
-fn data_slot_scale_targets(data: &IndexMap<DataPath, DataDefinition>) -> Vec<ReferenceTarget> {
-    let mut seen = BTreeSet::new();
-    let mut out = Vec::new();
-    for definition in data.values() {
-        let Some(lemma_type) = definition.schema_type() else {
-            continue;
-        };
-        for target in lemma_type.dynamic_scale_targets() {
-            if seen.insert(target.clone()) {
-                out.push(target);
+/// Per data slot, in slot order: the dynamic scale targets declared on its type, each
+/// once.
+fn slot_scale_targets(data: &IndexMap<DataPath, DataDefinition>) -> Vec<Vec<ReferenceTarget>> {
+    data.values()
+        .map(|definition| {
+            let Some(lemma_type) = definition.schema_type() else {
+                return Vec::new();
+            };
+            let mut targets: Vec<ReferenceTarget> = Vec::new();
+            for target in lemma_type.dynamic_scale_targets() {
+                if !targets.contains(&target) {
+                    targets.push(target);
+                }
             }
-        }
-    }
-    out
+            targets
+        })
+        .collect()
 }
 
 /// `i.j.x` as a member read on the plan's import slot `i`: the expression a member
@@ -1158,7 +1183,199 @@ fn self_row_rules(plan: &ExecutionPlan) -> Vec<RulePath> {
         .collect()
 }
 
+/// The instances the global slots of one request read ([`ExecutionPlan::import_key`]).
+#[derive(Debug)]
+pub(crate) struct RequestGlobals {
+    /// The root plan's one instance per global and body, fed by evaluation data.
+    roots: HashMap<(GlobalKey, SpecIdentity), Arc<RowInstance>>,
+    /// The row of each global the request's root plan provides.
+    root_providers: IndexMap<GlobalKey, Arc<RowInstance>>,
+    /// Per spec body, the row of each global it provides (`uses global x -> with`).
+    providers: HashMap<SpecIdentity, IndexMap<GlobalKey, Arc<RowInstance>>>,
+}
+
+impl RequestGlobals {
+    /// The instance of global `key` (body `identity`) a global slot read on `holder`
+    /// lands on: the provider of the nearest instance around `holder` whose spec provides
+    /// `key`, else the root instance. `holder`'s own spec does not count: its provider
+    /// reads the global outside it. A root instance is outside every provider.
+    pub(crate) fn instance(
+        &self,
+        key: &GlobalKey,
+        identity: &SpecIdentity,
+        holder: Option<&InstanceKey>,
+    ) -> InstanceKey {
+        let mut scope = holder;
+        while let Some(current) = scope {
+            if crate::planning::semantics::is_global_instance_row(&current.row) {
+                break;
+            }
+            let outer = current.owner();
+            let provided = match outer {
+                Some(outer) => self.providers.get(outer.row.identity.as_ref()),
+                None => Some(&self.root_providers),
+            };
+            if let Some(row) = provided.and_then(|provided| provided.get(key)) {
+                assert!(
+                    row.identity.as_ref() == identity,
+                    "BUG: provider of '{key}' is {}, read as {identity}",
+                    row.identity
+                );
+                return InstanceKey::new(Arc::clone(row), outer.cloned());
+            }
+            scope = outer;
+        }
+        let row = self
+            .roots
+            .get(&(key.clone(), identity.clone()))
+            .unwrap_or_else(|| {
+                panic!(
+                    "BUG: request reaches global '{key}' body {identity} its root plan does not hold"
+                )
+            });
+        InstanceKey::new(Arc::clone(row), None)
+    }
+
+    /// A provider of body `body` of global `key` in the request whose own `-> with`
+    /// binds `field` (a field of that body's template): the root plan's first, then the
+    /// providing spec bodies in identity order. A provider of another body of the global
+    /// does not bind `field`, and a field a provider leaves unbound reads the global
+    /// outside it. Returns the providing spec and its provider row.
+    pub(crate) fn provider_binding<'s>(
+        &'s self,
+        plan: &'s ExecutionPlan,
+        key: &GlobalKey,
+        body: &SpecIdentity,
+        field: &DataPath,
+    ) -> Option<(&'s SpecIdentity, &'s RowInstance)> {
+        // The provider in `owner`'s spec writes `field` with its own `-> with`: the same
+        // test the planner applies before wiring a field to the global outside.
+        let binds = |owner: &ExecutionPlan, row: &RowInstance| {
+            if row.identity.as_ref() != body {
+                return false;
+            }
+            let slot = owner.providers.get(key).unwrap_or_else(|| {
+                panic!(
+                    "BUG: '{}' provides '{key}' without a provider slot",
+                    owner.identity
+                )
+            });
+            let written = owner
+                .own_spec
+                .data
+                .iter()
+                .find_map(|data| match &data.value {
+                    crate::parsing::ast::DataValue::Import {
+                        global: true,
+                        bindings,
+                        ..
+                    } if data.reference.name == slot.data => Some(bindings),
+                    _ => None,
+                })
+                .unwrap_or_else(|| {
+                    panic!(
+                        "BUG: provider slot `{slot}` of '{key}' is not a `uses global` of '{}'",
+                        owner.identity
+                    )
+                });
+            written.iter().any(|binding| {
+                binding.path.segments.first().unwrap_or(&binding.path.name) == &field.data
+            })
+        };
+        if let Some(row) = self.root_providers.get(key).filter(|row| binds(plan, row)) {
+            return Some((&plan.identity, row.as_ref()));
+        }
+        self.providers
+            .iter()
+            .filter_map(|(owner, rows)| {
+                rows.get(key)
+                    .filter(|row| binds(plan.row_template(owner), row))
+                    .map(|row| (owner, row.as_ref()))
+            })
+            .min_by(|a, b| a.0.cmp(b.0))
+    }
+}
+
 impl ExecutionPlan {
+    /// Scale targets a read of data `path` of this plan needs: the dynamic units of its
+    /// type ([`Self::slot_scale_targets`]).
+    pub(crate) fn data_scale_targets(&self, path: &DataPath) -> &[ReferenceTarget] {
+        let slot = self
+            .data
+            .get_index_of(path)
+            .unwrap_or_else(|| panic!("BUG: data '{path}' is not a slot of '{}'", self.spec_name));
+        &self.slot_scale_targets[slot]
+    }
+
+    /// What resolving `target` in this plan's context evaluates first: the member cell
+    /// of a target read through `uses` hops (`i.x`), the rule a target ends at, or
+    /// nothing for data that resolves as is.
+    pub(crate) fn target_force(&self, target: &ReferenceTarget) -> Option<TargetForce> {
+        if let Some(&cell) = self.member_targets.get(target) {
+            return Some(TargetForce::Member(cell));
+        }
+        let rule = match target {
+            ReferenceTarget::Rule(rule) => rule,
+            ReferenceTarget::Data(path) => match self.reference_ends.get(path) {
+                Some(ReferenceEnd::Rule(rule)) => rule,
+                Some(ReferenceEnd::Promptable(_)) | None => return None,
+            },
+        };
+        Some(TargetForce::Rule(self.rule_index(rule)))
+    }
+
+    /// Slots of this template a read of `end` on one of its rows touches: the end's own
+    /// reads (a data end that references a rule reads as that rule), and the reads of
+    /// the local scale targets the read forces before its body runs. Member scale targets
+    /// (`j.rate`) read their own row.
+    pub(crate) fn row_read_slots(&self, end: &RowEnd) -> Vec<DataPath> {
+        let mut slots: Vec<DataPath> = Vec::new();
+        let push = |slot: DataPath, slots: &mut Vec<DataPath>| {
+            if !slots.contains(&slot) {
+                slots.push(slot);
+            }
+        };
+        let rule = match end {
+            RowEnd::Rule(rule) => Some(rule),
+            RowEnd::Data(path) => match self.reference_ends.get(path) {
+                Some(ReferenceEnd::Rule(rule)) => Some(rule),
+                Some(ReferenceEnd::Promptable(_)) | None => None,
+            },
+        };
+        let scale_targets: &[ReferenceTarget] = match (rule, end) {
+            (Some(rule), _) => {
+                for read in self.row_end_reads(&RowEnd::Rule(rule.clone())) {
+                    push(read.slot, &mut slots);
+                }
+                &self
+                    .rules
+                    .get(rule)
+                    .expect("BUG: row read rule missing from its template")
+                    .scale_dependencies
+            }
+            (None, RowEnd::Data(path)) => {
+                push(path.clone(), &mut slots);
+                self.data_scale_targets(path)
+            }
+            (None, RowEnd::Rule(_)) => unreachable!("BUG: a rule end reads as its rule"),
+        };
+        for target in scale_targets {
+            let end = match target {
+                ReferenceTarget::Data(path) if path.segments.is_empty() => {
+                    RowEnd::Data(path.clone())
+                }
+                ReferenceTarget::Rule(rule) if rule.segments.is_empty() => {
+                    RowEnd::Rule(rule.clone())
+                }
+                ReferenceTarget::Data(_) | ReferenceTarget::Rule(_) => continue,
+            };
+            for read in self.row_end_reads(&end) {
+                push(read.slot, &mut slots);
+            }
+        }
+        slots
+    }
+
     /// Template plan rows of `identity` read: this plan for its own self-lists.
     pub(crate) fn row_template(&self, identity: &SpecIdentity) -> &ExecutionPlan {
         if *identity == self.identity {
@@ -1169,18 +1386,33 @@ impl ExecutionPlan {
             .unwrap_or_else(|| panic!("BUG: rows of '{identity}' without a template plan"))
     }
 
+    /// Whether a rule of this plan needs the data whose evaluation-data key is
+    /// `input_key`: the readers Show lists for it (local `needed_by_rules`, or
+    /// `show_needed_by` for data of imports and globals).
+    pub(crate) fn rules_need_input(&self, input_key: &str) -> bool {
+        let local = self
+            .data
+            .keys()
+            .zip(&self.needed_by_rules)
+            .any(|(path, needed)| !needed.rules.is_empty() && path.input_key() == input_key);
+        local
+            || self
+                .show_needed_by
+                .iter()
+                .any(|(path, readers)| !readers.is_empty() && path.input_key() == input_key)
+    }
+
     /// Row of this plan's `uses` slot `slot` as read on `row` of this plan (`None` for
     /// the plan's own context): the nested row the holder bound over it, else the
     /// plan's own import row.
     ///
-    /// `dynamic_rows` supplies the body chosen for a `uses … -> effective` slot of this
-    /// plan (keyed by the slot path). Nested `RowBinding::Instance` hops ignore it.
-    /// Pass `None` when no dynamic imports are in play (or only nested instance hops).
+    /// `selected` is the body evaluation selected for this `uses … -> effective` slot on
+    /// `row`; `None` for any other slot. Nested `RowBinding::Instance` hops ignore it.
     pub(crate) fn import_row<'a>(
         &'a self,
         row: Option<&'a RowInstance>,
         slot: &DataPath,
-        dynamic_rows: Option<&'a HashMap<DataPath, Arc<RowInstance>>>,
+        selected: Option<&'a Arc<RowInstance>>,
     ) -> &'a Arc<RowInstance> {
         let (index, _, definition) = self
             .data
@@ -1194,13 +1426,97 @@ impl ExecutionPlan {
             panic!("BUG: data '{slot}' read as a `uses` slot is not an import");
         };
         if pin.is_some() {
-            return dynamic_rows
-                .and_then(|rows| rows.get(slot))
-                .unwrap_or_else(|| {
-                    panic!("BUG: dynamic import '{slot}' hop without a selected body")
-                });
+            return selected.unwrap_or_else(|| {
+                panic!("BUG: dynamic import '{slot}' hop without a selected body")
+            });
         }
         row
+    }
+
+    /// The instance a read of `uses` slot `slot` of this plan lands on, as read on
+    /// `holder` (`None` for the plan's own context). A global slot reads the nearest
+    /// provider around `holder`, else the request's one instance of that global
+    /// ([`RequestGlobals::instance`]). `selected` is the body evaluation selected for a
+    /// `-> effective` slot on `holder`.
+    pub(crate) fn import_key(
+        &self,
+        holder: Option<&InstanceKey>,
+        slot: &DataPath,
+        selected: Option<&Arc<RowInstance>>,
+        globals: &RequestGlobals,
+    ) -> InstanceKey {
+        if let Some(DataDefinition::Import {
+            global: Some(key),
+            row,
+            pin,
+            ..
+        }) = self.data.get(slot)
+        {
+            // The body this slot reads: its own, or the one its pin selected.
+            let identity =
+                match pin {
+                    Some(_) => &selected
+                        .unwrap_or_else(|| {
+                            panic!("BUG: dynamic global slot '{slot}' read without a selected body")
+                        })
+                        .identity,
+                    None => &row.identity,
+                };
+            return globals.instance(key, identity, holder);
+        }
+        InstanceKey::new(
+            Arc::clone(self.import_row(holder.map(|key| key.row.as_ref()), slot, selected)),
+            holder.cloned(),
+        )
+    }
+
+    /// The instances the global slots of a request of this plan read: the rows of its
+    /// `global.x` slots, and the provider row of every spec body the request can reach.
+    pub(crate) fn request_globals(&self) -> RequestGlobals {
+        let mut providers: HashMap<SpecIdentity, IndexMap<GlobalKey, Arc<RowInstance>>> =
+            HashMap::new();
+        for plan in std::iter::once(self).chain(self.row_templates.values().map(AsRef::as_ref)) {
+            if plan.providers.is_empty() || providers.contains_key(&plan.identity) {
+                continue;
+            }
+            let rows = plan
+                .providers
+                .iter()
+                .map(|(key, slot)| match plan.data.get(slot) {
+                    Some(DataDefinition::Import { row, .. }) => (key.clone(), Arc::clone(row)),
+                    other => {
+                        panic!("BUG: provider `{slot}` of '{key}' is not an import: {other:?}")
+                    }
+                })
+                .collect();
+            providers.insert(plan.identity.clone(), rows);
+        }
+        RequestGlobals {
+            roots: self.global_roots(),
+            root_providers: providers.get(&self.identity).cloned().unwrap_or_default(),
+            providers,
+        }
+    }
+
+    /// The one instance of every global this plan holds, read as the root of a request:
+    /// the rows of its `global.x` slots.
+    fn global_roots(&self) -> HashMap<(GlobalKey, SpecIdentity), Arc<RowInstance>> {
+        self.data
+            .iter()
+            .filter_map(|(path, definition)| match definition {
+                DataDefinition::Import {
+                    global: Some(key),
+                    candidates,
+                    ..
+                } if crate::planning::semantics::is_global_slot_name(&path.data) => Some(
+                    candidates
+                        .iter()
+                        .map(|(identity, row)| ((key.clone(), identity.clone()), Arc::clone(row))),
+                ),
+                _ => None,
+            })
+            .flatten()
+            .collect()
     }
 
     /// Select the candidate body of a dynamic import active at `at`.
@@ -2964,6 +3280,112 @@ pub(crate) fn reachable_data_paths(
     root: NormalFormId,
     values: &[Option<OperationResult>],
 ) -> Vec<ReachableInput> {
+    let mut inputs = ReachableInputs::default();
+    live_walk(plan, root, values, |id| inputs.visit(plan, id));
+    inputs.out
+}
+
+/// [`reachable_data_paths`] and whether [`unsettled_live_work`] is not empty, in one
+/// walk: both use the same liveness over the same `values`.
+pub(crate) fn reachable_data_paths_and_unsettled(
+    plan: &ExecutionPlan,
+    root: NormalFormId,
+    values: &[Option<OperationResult>],
+) -> (Vec<ReachableInput>, bool) {
+    let mut inputs = ReachableInputs::default();
+    let mut unsettled = false;
+    live_walk(plan, root, values, |id| {
+        inputs.visit(plan, id);
+        unsettled = unsettled || unsettled_work_at(plan, values, id).is_some();
+    });
+    (inputs.out, unsettled)
+}
+
+/// Accumulator of [`reachable_data_paths`].
+#[derive(Default)]
+struct ReachableInputs {
+    out: Vec<ReachableInput>,
+    seen_paths: HashSet<DataPath>,
+}
+
+impl ReachableInputs {
+    fn visit(&mut self, plan: &ExecutionPlan, id: NormalFormId) {
+        use crate::planning::normalize::LeafKind;
+        use crate::planning::normalize::NormalFormKind;
+
+        match &plan.normal_form(id).kind {
+            NormalFormKind::Leaf(LeafKind::DataPath(path)) => {
+                if !matches!(plan.reference_ends.get(path), Some(ReferenceEnd::Rule(_)))
+                    && self.seen_paths.insert(path.clone())
+                {
+                    self.out.push(ReachableInput::Data(path.clone()));
+                }
+            }
+            NormalFormKind::ListCommand {
+                row_level: Some(_), ..
+            }
+            | NormalFormKind::SpecMember { .. } => self.out.push(ReachableInput::RowReads(id)),
+            _ => {}
+        }
+    }
+}
+
+/// Live work under `root` on `plan` that `values` does not hold yet, in evaluation
+/// order: the cells and rules whose values decide which inputs of `root` are live.
+/// Same liveness as [`reachable_data_paths`]. Data leaves (an unbound input stays
+/// unfilled), literals, and cells that read a list row (never stored) are not work.
+/// A data slot bound to a rule is that rule's value.
+pub(crate) fn unsettled_live_work(
+    plan: &ExecutionPlan,
+    root: NormalFormId,
+    values: &[Option<OperationResult>],
+) -> Vec<LiveWork> {
+    let mut out = Vec::new();
+    live_walk(plan, root, values, |id| {
+        out.extend(unsettled_work_at(plan, values, id));
+    });
+    out
+}
+
+/// The live work cell `id` is when `values` does not hold it yet (see
+/// [`unsettled_live_work`]).
+fn unsettled_work_at(
+    plan: &ExecutionPlan,
+    values: &[Option<OperationResult>],
+    id: NormalFormId,
+) -> Option<LiveWork> {
+    use crate::planning::normalize::LeafKind;
+    use crate::planning::normalize::NormalFormKind;
+
+    let filled = values.get(id.index()).is_some_and(Option::is_some);
+    if filled || plan.row_mask[id.index()] != 0 {
+        return None;
+    }
+    match &plan.normal_form(id).kind {
+        NormalFormKind::Leaf(LeafKind::DataPath(path)) => match plan.reference_ends.get(path) {
+            Some(ReferenceEnd::Rule(rule)) => Some(LiveWork::Rule(plan.rule_index(rule))),
+            _ => None,
+        },
+        NormalFormKind::Leaf(_) | NormalFormKind::RowField { .. } => None,
+        _ => Some(LiveWork::Cell(id)),
+    }
+}
+
+/// Live work [`unsettled_live_work`] found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LiveWork {
+    Cell(NormalFormId),
+    Rule(RuleIndex),
+}
+
+/// Visits every cell live under `root` once, in evaluation order (see
+/// [`reachable_data_paths`] for the liveness rules).
+fn live_walk(
+    plan: &ExecutionPlan,
+    root: NormalFormId,
+    values: &[Option<OperationResult>],
+    mut visit: impl FnMut(NormalFormId),
+) {
     use crate::computation::OperationResult;
     use crate::evaluation::branch_semantics::{
         condition_outcome, piecewise_decision, BranchOutcome, PiecewiseDecision,
@@ -3042,8 +3464,6 @@ pub(crate) fn reachable_data_paths(
         live
     }
 
-    let mut out = Vec::new();
-    let mut seen_paths = HashSet::new();
     let mut visited = HashSet::new();
     let mut stack = vec![root];
 
@@ -3051,6 +3471,7 @@ pub(crate) fn reachable_data_paths(
         if !visited.insert(id) {
             continue;
         }
+        visit(id);
         let nf = plan.normal_form(id);
         let live: Vec<NormalFormId> = match &nf.kind {
             // A slot bound to a rule has that rule's inputs.
@@ -3063,21 +3484,11 @@ pub(crate) fn reachable_data_paths(
                         })
                         .normal_form,
                 ],
-                Some(ReferenceEnd::Promptable(_)) | None => {
-                    if seen_paths.insert(path.clone()) {
-                        out.push(ReachableInput::Data(path.clone()));
-                    }
-                    Vec::new()
-                }
+                Some(ReferenceEnd::Promptable(_)) | None => Vec::new(),
             },
             NormalFormKind::RowField { .. } => Vec::new(),
             NormalFormKind::Leaf(LeafKind::RowValue { .. }) => Vec::new(),
-            NormalFormKind::ListCommand { row_level, .. } => {
-                if row_level.is_some() {
-                    out.push(ReachableInput::RowReads(id));
-                }
-                nf.kind.children()
-            }
+            NormalFormKind::ListCommand { .. } => nf.kind.children(),
             NormalFormKind::Logical(connective, children) => {
                 let absorbing = connective.absorbing_operand();
                 match children.iter().copied().find(|&child| {
@@ -3139,10 +3550,7 @@ pub(crate) fn reachable_data_paths(
                     }
                 }
             }
-            NormalFormKind::SpecMember { base, .. } => {
-                out.push(ReachableInput::RowReads(id));
-                vec![*base]
-            }
+            NormalFormKind::SpecMember { base, .. } => vec![*base],
             NormalFormKind::Leaf(LeafKind::Literal(_))
             | NormalFormKind::Now
             | NormalFormKind::Veto(_)
@@ -3169,7 +3577,6 @@ pub(crate) fn reachable_data_paths(
         };
         stack.extend(live.into_iter().rev());
     }
-    out
 }
 
 /// One input [`reachable_data_paths`] found, in evaluation order.
@@ -4130,7 +4537,7 @@ mod tests {
             rules: IndexMap::new(),
             data_reference_order: Vec::new(),
             meta: IndexMap::new(),
-            resolved_types: ResolvedSpecTypes::default(),
+            resolved_types: Arc::default(),
             family_units: Arc::new(FamilyUnitCatalog::default()),
             signature_index: IndexMap::new(),
             effective: EffectiveDate::Origin,
@@ -4149,6 +4556,8 @@ mod tests {
             data_leaf: IndexMap::new(),
             member_targets: IndexMap::new(),
             row_templates: std::collections::BTreeMap::new(),
+            globals: IndexMap::new(),
+            providers: IndexMap::new(),
             own_spec: Arc::new(LemmaSpec::new("test".to_string())),
             edges: Vec::new(),
             identity: SpecIdentity {
@@ -4165,7 +4574,7 @@ mod tests {
             walk_settled_leaves: Vec::new(),
             rule_ref_indexes: Vec::new(),
             data_slot_leaves: Vec::new(),
-            data_slot_scale_targets: Vec::new(),
+            slot_scale_targets: Vec::new(),
         };
 
         let values = input_data(&[("x", "11")]);
@@ -4235,7 +4644,7 @@ mod tests {
             rules: IndexMap::new(),
             data_reference_order: Vec::new(),
             meta: IndexMap::new(),
-            resolved_types: ResolvedSpecTypes::default(),
+            resolved_types: Arc::default(),
             family_units: Arc::new(FamilyUnitCatalog::default()),
             signature_index: IndexMap::new(),
             effective: EffectiveDate::Origin,
@@ -4254,6 +4663,8 @@ mod tests {
             data_leaf: IndexMap::new(),
             member_targets: IndexMap::new(),
             row_templates: std::collections::BTreeMap::new(),
+            globals: IndexMap::new(),
+            providers: IndexMap::new(),
             own_spec: Arc::new(LemmaSpec::new("test".to_string())),
             edges: Vec::new(),
             identity: SpecIdentity {
@@ -4270,7 +4681,7 @@ mod tests {
             walk_settled_leaves: Vec::new(),
             rule_ref_indexes: Vec::new(),
             data_slot_leaves: Vec::new(),
-            data_slot_scale_targets: Vec::new(),
+            slot_scale_targets: Vec::new(),
         };
 
         let values = input_data(&[("tier", "platinum")]);
@@ -4296,7 +4707,7 @@ mod tests {
             rules: IndexMap::new(),
             data_reference_order: Vec::new(),
             meta: IndexMap::new(),
-            resolved_types: ResolvedSpecTypes::default(),
+            resolved_types: Arc::default(),
             family_units: Arc::new(FamilyUnitCatalog::default()),
             signature_index: IndexMap::new(),
             effective,
@@ -4315,6 +4726,8 @@ mod tests {
             data_leaf: IndexMap::new(),
             member_targets: IndexMap::new(),
             row_templates: std::collections::BTreeMap::new(),
+            globals: IndexMap::new(),
+            providers: IndexMap::new(),
             own_spec: Arc::new(LemmaSpec::new("test".to_string())),
             edges: Vec::new(),
             identity: SpecIdentity {
@@ -4331,7 +4744,7 @@ mod tests {
             walk_settled_leaves: Vec::new(),
             rule_ref_indexes: Vec::new(),
             data_slot_leaves: Vec::new(),
-            data_slot_scale_targets: Vec::new(),
+            slot_scale_targets: Vec::new(),
         }
     }
 
@@ -5490,19 +5903,43 @@ uses m: mid
     #[test]
     fn dotted_key_resolves_through_import_templates() {
         let (_, plan) = nested_import_plan();
-        let (template, definition, _, field) =
-            crate::evaluation::evaluate_data::row_field_definition(&plan, "m.nested.x")
-                .expect("`m.nested.x` names data of the leaf template");
+        let fields = crate::evaluation::evaluate_data::row_field_definitions(
+            &plan,
+            &plan.request_globals(),
+            "m.nested.x",
+            Vec::new(),
+        );
+        assert_eq!(
+            fields.len(),
+            1,
+            "`m.nested.x` names data of the leaf template"
+        );
+        let (template, definition, _, field) = &fields[0];
         assert_eq!(template.spec_name, "leaf");
         assert_eq!(field.data, "x");
         assert!(matches!(
             definition,
             DataDefinition::Value { .. } | DataDefinition::TypeDeclaration { .. }
         ));
-        assert!(crate::evaluation::evaluate_data::row_field_definition(&plan, "m.x").is_none());
-        let (template, definition, _, _) =
-            crate::evaluation::evaluate_data::row_field_definition(&plan, "m.nested")
-                .expect("`m.nested` names the `uses` slot of the mid template");
+        assert!(crate::evaluation::evaluate_data::row_field_definitions(
+            &plan,
+            &plan.request_globals(),
+            "m.x",
+            Vec::new()
+        )
+        .is_empty());
+        let fields = crate::evaluation::evaluate_data::row_field_definitions(
+            &plan,
+            &plan.request_globals(),
+            "m.nested",
+            Vec::new(),
+        );
+        assert_eq!(
+            fields.len(),
+            1,
+            "`m.nested` names the `uses` slot of the mid template"
+        );
+        let (template, definition, _, _) = &fields[0];
         assert_eq!(template.spec_name, "mid");
         assert!(matches!(definition, DataDefinition::Import { .. }));
     }

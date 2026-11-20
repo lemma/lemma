@@ -31,7 +31,7 @@
     "keywords": {
       "patterns": [
         {
-          "match": "(?i)\\b(spec|repo|data|rule|uses|with|meta)\\b",
+          "match": "(?i)\\b(spec|repo|data|rule|uses|global|with|meta)\\b",
           "name": "keyword.declaration.lemma"
         },
         {

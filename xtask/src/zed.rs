@@ -23,7 +23,7 @@ pub const TREE_SITTER_JSON_REL: &str =
 
 /// Exact tree-sitter CLI version. The committed `src/parser.c` is byte-compared against a
 /// fresh `tree-sitter generate`, so every environment must run the same generator.
-/// Keep `flake.nix` (nixpkgs `tree-sitter`) and workflow `TREE_SITTER_VERSION` in sync.
+/// Keep `flake.nix` (nixpkgs `tree-sitter`) in sync.
 pub const TREE_SITTER_VERSION: &str = "0.27.1";
 
 /// Generated files under the grammar `src/` that must match a fresh `tree-sitter generate`.

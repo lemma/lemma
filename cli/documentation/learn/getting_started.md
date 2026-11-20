@@ -23,7 +23,7 @@ Or via npm:
 npm install -g lemma
 ```
 
-For library bindings (JavaScript/TypeScript, Elixir, Java/Kotlin), editor support, and Docker, see [Installation](../installation.md). To embed Lemma in your application, see [Tools & SDKs](../tools/readme.md).
+For library bindings (JavaScript/TypeScript, Elixir), editor support, and Docker, see [Installation](../installation.md). To embed Lemma in your application, see [Tools & SDKs](../tools/readme.md).
 
 ## Your first Spec
 

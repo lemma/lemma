@@ -2314,3 +2314,49 @@ rule z: 0 unless x / denom > 3 then y
         z.missing_data()
     );
 }
+
+/// A rule reading another rule whose value came through nested `uses` rows lists the
+/// row keys that rule found: the reference cell holds the rule's value, and its row
+/// reads were recorded when the rule itself was evaluated.
+#[test]
+fn rule_reference_keeps_the_missing_row_keys_of_the_rule_it_reads() {
+    let mut engine = Engine::new();
+    load(
+        &mut engine,
+        r#"
+spec pricing
+
+data base_price: number
+  -> minimum 0
+
+rule final_price:
+  base_price * 2
+
+
+spec line
+
+uses pricing
+
+data quantity: number
+
+rule line_total:
+  pricing.final_price * quantity
+
+
+spec order
+
+uses line
+
+rule order_total:
+  line.line_total
+
+rule unit_price:
+  order_total / line.quantity
+"#,
+    );
+    let response = run(&engine, "order", IndexMap::new(), None, false);
+    assert_eq!(
+        missing(&response, "unit_price"),
+        ["line.pricing.base_price", "line.quantity"]
+    );
+}

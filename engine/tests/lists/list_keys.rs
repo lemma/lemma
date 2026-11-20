@@ -1,8 +1,9 @@
 //! Field, range, composite, and numbered keys.
 
 use crate::lists::{
-    assert_contains, data, date, evaluate, evaluate_at, list, lit, load_files,
-    load_files_planning_err, load_ok, load_parse_err, load_planning_err, map, value, veto_reason,
+    assert_contains, data, date, evaluate, evaluate_at, evaluate_explain, list, lit, load_files,
+    load_files_planning_err, load_ok, load_parse_err, load_planning_err, map, missing_data, now,
+    value, veto_reason,
 };
 use indexmap::IndexMap;
 
@@ -113,6 +114,66 @@ rule keyed_count: menu -> key drink -> count
     );
     let response = evaluate(&engine, "coffee_order", data(&[]));
     assert_contains(&veto_reason(&response, "keyed_count"), "espresso");
+}
+
+/// A keyed `find` whose key scan stops at a row with a missing key field never
+/// evaluates the wanted key: the explanation narrates the vetoed scan, not the key.
+#[test]
+fn keyed_find_stopped_by_a_missing_key_explains_without_the_key() {
+    let engine = load_ok(
+        r#"
+spec item
+data code: text
+data price: number
+
+spec shop
+uses item
+data items: item list
+rule found: (items -> key code -> find "c").price
+"#,
+    );
+    let rows = list(vec![
+        map(&[("code", lit("a")), ("price", lit("1"))]),
+        map(&[("price", lit("2"))]),
+        map(&[("code", lit("c")), ("price", lit("3"))]),
+    ]);
+    for explain in [false, true] {
+        let response = evaluate_at(
+            &engine,
+            "shop",
+            &now(),
+            data(&[("items", rows.clone())]),
+            None,
+            explain,
+        );
+        assert_eq!(
+            veto_reason(&response, "found"),
+            "Required field 'code' was not provided on row 2 of list 'items'."
+        );
+        assert_eq!(missing_data(&response, "found"), ["items.2.code"]);
+    }
+}
+
+/// A rule named as a `-> key` field is a planning error before `find` reads its type.
+#[test]
+fn rule_as_key_field_before_find_is_a_planning_error() {
+    let message = load_planning_err(
+        r#"
+spec item
+data code: text
+rule key_code: code
+
+spec shop
+uses item
+data items: item list
+  -> with code: "a"
+rule found: items -> key key_code -> find "a"
+"#,
+    );
+    assert_contains(
+        &message,
+        "`-> key` field `key_code` must be data on `item`, not a rule",
+    );
 }
 
 #[test]
@@ -964,4 +1025,30 @@ rule n:
         false,
     );
     assert_eq!(value(&response, "n"), "1");
+}
+
+/// Explaining a `find` on a keyed instance list narrates the found row without its
+/// context: the lookup goes through the key index, and fields without dynamic units
+/// need no scale.
+#[test]
+fn find_on_keyed_list_explains_the_found_row() {
+    let engine = load_ok(
+        r#"
+spec item
+data name: text
+data qty: number
+
+spec order
+uses item
+data wanted: item.name
+  -> with "a"
+data items: item list
+  -> key name
+  -> with name: "a", qty: 1
+  -> with name: "b", qty: 2
+rule listed: items -> find wanted
+"#,
+    );
+    let response = evaluate_explain(&engine, "order", data(&[]));
+    assert_eq!(value(&response, "listed"), "items.1");
 }

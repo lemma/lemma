@@ -6,8 +6,6 @@ members = [
     "engine",
     "engine/lsp",
     "engine/packages/hex/native/lemma_hex",
-    "engine/packages/maven/native/lemma_jni",
-    "engine/packages/nuget/native/lemma_dotnet",
     "openapi",
 ]
 default-members = ["cli"]
@@ -33,6 +31,10 @@ rust_decimal = { version = "1.42", features = ["serde", "serde-with-str", "maths
 
 [profile.release]
 overflow-checks = true
+
+[profile.profiling]
+inherits = "release"
+debug = true
 
 [profile.release-stripped]
 inherits = "release"

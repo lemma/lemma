@@ -64,12 +64,12 @@ module.exports = grammar({
     // `meta <key>`; the colon and literal follow as flat tokens.
     meta_header: ($) => seq(keyword("meta"), field("name", $.identifier)),
 
-    // Opaque spec / repo name: `[A-Za-z0-9_./-]` characters, optional leading `@`.
-    logical_name: (_) => /@?[A-Za-z0-9_./-]+/,
+    // Opaque spec / repo name: `[A-Za-z0-9_/-]` characters, optional leading `@`; no `.`.
+    logical_name: (_) => /@?[A-Za-z0-9_/-]+/,
 
     data_path: (_) => /[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*/,
 
-    registry_name: (_) => /@[A-Za-z0-9_./-]+/,
+    registry_name: (_) => /@[A-Za-z0-9_/-]+/,
 
     identifier: (_) => /[A-Za-z_][A-Za-z0-9_]*/,
 

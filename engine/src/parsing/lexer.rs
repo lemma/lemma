@@ -21,6 +21,7 @@ pub enum TokenKind {
     Uses,
     With,
     Effective,
+    Global,
     Meta,
     Veto,
     Now,
@@ -144,6 +145,7 @@ impl std::fmt::Display for TokenKind {
             TokenKind::Uses => write!(f, "'uses'"),
             TokenKind::With => write!(f, "'with'"),
             TokenKind::Effective => write!(f, "'effective'"),
+            TokenKind::Global => write!(f, "'global'"),
             TokenKind::Meta => write!(f, "'meta'"),
             TokenKind::Veto => write!(f, "'veto'"),
             TokenKind::Now => write!(f, "'now'"),
@@ -843,6 +845,7 @@ lemma_keywords! {
     ("uses", Uses),
     ("with", With),
     ("effective", Effective),
+    ("global", Global),
     ("meta", Meta),
     ("veto", Veto),
     ("now", Now),
@@ -918,6 +921,7 @@ pub fn is_keyword(kind: &TokenKind) -> bool {
             | TokenKind::Uses
             | TokenKind::With
             | TokenKind::Effective
+            | TokenKind::Global
             | TokenKind::Meta
             | TokenKind::Veto
             | TokenKind::Now

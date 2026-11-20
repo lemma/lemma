@@ -21,10 +21,10 @@ use crate::planning::semantics::{
     self, apply_list_with_rows, apply_option_constraint, apply_spec_member_command,
     bound_value_kind_from_raw_suggestion, calendar_decomposition, calendar_unit_factor,
     canonicalize_signature, duration_decomposition, value_kind_matches_spec, BaseMeasureVector,
-    BoundValueKind, ConstraintNames, DataPath, LemmaType, ListKey, LiteralValue, PathSegment,
-    RawSuggestion, ReferenceTarget, RulePath, SpecIdentity, SpecVersionKey, TypeDefiningSpec,
-    TypeExtends, TypeFamily, TypeOptions, TypeSpecification, TypedLiteral, UnitTokenResolver,
-    ValueKind,
+    BoundValueKind, ConstraintNames, DataPath, GlobalKey, LemmaType, ListKey, LiteralValue,
+    PathSegment, RawSuggestion, ReferenceTarget, RulePath, SpecIdentity, SpecVersionKey,
+    TypeDefiningSpec, TypeExtends, TypeFamily, TypeOptions, TypeSpecification, TypedLiteral,
+    UnitTokenResolver, ValueKind,
 };
 use crate::planning::unit_index::{
     PlanningOwner, PlanningUnitIndex, UnitIndex, UnitMergeConflict, UnitOwner,
@@ -39,7 +39,7 @@ use std::fmt;
 use std::sync::Arc;
 
 pub(crate) type ResolvedTypesMap<'a> =
-    Vec<(Arc<LemmaRepository>, &'a LemmaSpec, ResolvedSpecTypes)>;
+    Vec<(Arc<LemmaRepository>, &'a LemmaSpec, Arc<ResolvedSpecTypes>)>;
 
 /// Parent lookup result: specs, inherited suggest, inherited fill, parent type.
 type ParentLookupOk = (
@@ -2950,7 +2950,7 @@ impl<'a> TypeResolver<'a> {
     }
 
     /// Identity of `spec`, resolved at `at`, in the slice that holds `at`.
-    fn identity_at(
+    pub(crate) fn identity_at(
         &self,
         repository: &LemmaRepository,
         spec: &LemmaSpec,
@@ -3887,25 +3887,94 @@ impl<'a> TypeResolver<'a> {
             }
         }
 
+        let spec_repository_name = self.registered_repository(spec).name.as_deref();
+        // `uses global alias: x -> with …`: spec name of `x` → the provider's alias. A
+        // global of this repository that an imported spec reaches reads the provider.
+        let providers: HashMap<&str, &str> = spec
+            .data
+            .iter()
+            .filter_map(|data_row| match &data_row.value {
+                ParsedDataValue::Import {
+                    global: true,
+                    bindings,
+                    spec_ref,
+                    ..
+                } if !bindings.is_empty() => {
+                    Some((spec_ref.name.as_str(), data_row.reference.name.as_str()))
+                }
+                _ => None,
+            })
+            .collect();
         for data_row in &spec.data {
             let import_alias = data_row.reference.name.clone();
+            let import_is_global = matches!(
+                &data_row.value,
+                ParsedDataValue::Import {
+                    global: true,
+                    bindings,
+                    ..
+                } if bindings.is_empty()
+            );
             let mut merge_imported_units =
                 |import_repository: &Arc<LemmaRepository>,
                  imported_spec: &LemmaSpec,
                  imported_resolved: &ResolvedSpecTypes,
-                 prefix_scale_hop: bool| {
+                 list_rows: bool| {
                     // A `uses` alias hop: every dynamic scale reference gains it, so a
-                    // unit read here names this spec's instance. An instance-list name
-                    // is not a uses hop — row factors stay in the row template's
-                    // coordinates and settle in the row context.
-                    let scale_hop = prefix_scale_hop.then(|| {
+                    // unit read here names this spec's instance. The rows of a list of a
+                    // spec are no `uses` hop: their factors stay in the row template's
+                    // coordinates and settle in the row context, and their units are named
+                    // only qualified by the list.
+                    // A `uses global` slot's hop is the global's slot (`global.x`), and an
+                    // owner the imported spec reaches through one of its globals keeps that
+                    // global, named from this spec: every route to one global scales alike.
+                    // When this spec provides that global, an owner reached through an instance
+                    // inside this spec reads the provider.
+                    let scale_hop = {
                         let identity = SpecIdentity::of(
                             import_repository,
                             imported_spec,
                             imported_spec.effective_from.clone(),
                         );
-                        PathSegment::import(&import_alias, &identity)
-                    });
+                        let hop_name = if import_is_global {
+                            GlobalKey {
+                                repository: spec_repository_name.map(Arc::from),
+                                spec: Arc::from(identity.spec.as_str()),
+                            }
+                            .alias_in(spec_repository_name)
+                        } else {
+                            import_alias.clone()
+                        };
+                        PathSegment::import(&hop_name, &identity)
+                    };
+                    let imported_repository_name = import_repository.name.as_deref();
+                    let map_scale = |segments: &mut Vec<PathSegment>| {
+                        if let Some(first) = segments.first_mut() {
+                            if semantics::is_global_slot_name(&first.uses) {
+                                let key =
+                                    GlobalKey::from_alias(&first.uses, imported_repository_name)
+                                        .expect("BUG: a global slot name names a global");
+                                // Through a consumer slot `uses global x` the route is inside
+                                // a global's instance, which is outside every provider of this
+                                // spec: it keeps the global. Only an instance inside this spec
+                                // reads this spec's provider.
+                                let provider = (!import_is_global
+                                    && key.repository.as_deref() == spec_repository_name)
+                                    .then(|| providers.get(key.spec.as_ref()))
+                                    .flatten();
+                                first.uses = match provider {
+                                    Some(alias) => Arc::from(*alias),
+                                    None => Arc::from(key.alias_in(spec_repository_name)),
+                                };
+                                return;
+                            }
+                        }
+                        segments.insert(0, scale_hop.clone());
+                    };
+                    // Every unit of one type shares the type's Arc: rewrite each type once
+                    // per merge, not once per unit. A type without dynamic units has no
+                    // scale reference to rewrite and is shared as is.
+                    let mut rewritten: HashMap<*const LemmaType, Arc<LemmaType>> = HashMap::new();
                     for (bare, owner) in imported_resolved.unit_index.iter_owners() {
                         let planning_owner = match owner {
                             UnitOwner::PrimitiveRatio => PlanningOwner::PrimitiveRatio,
@@ -3916,9 +3985,19 @@ impl<'a> TypeResolver<'a> {
                             } => {
                                 let mut path = vec![import_alias.clone()];
                                 path.extend(import_path.iter().cloned());
-                                let lemma_type = match &scale_hop {
-                                    Some(hop) => Arc::new(lemma_type.with_scale_import_hop(hop)),
-                                    None => Arc::clone(lemma_type),
+                                let lemma_type = if list_rows || !lemma_type.has_dynamic_units() {
+                                    Arc::clone(lemma_type)
+                                } else {
+                                    Arc::clone(
+                                        rewritten.entry(Arc::as_ptr(lemma_type)).or_insert_with(
+                                            || {
+                                                Arc::new(
+                                                    lemma_type
+                                                        .with_scale_targets_mapped(&map_scale),
+                                                )
+                                            },
+                                        ),
+                                    )
                                 };
                                 PlanningOwner::Imported {
                                     import_path: path,
@@ -3927,7 +4006,11 @@ impl<'a> TypeResolver<'a> {
                                 }
                             }
                         };
-                        unit_index.insert_owner(bare.to_string(), planning_owner);
+                        if list_rows {
+                            unit_index.insert_list_row_owner(bare.to_string(), planning_owner);
+                        } else {
+                            unit_index.insert_owner(bare.to_string(), planning_owner);
+                        }
                     }
                 };
             match &data_row.value {
@@ -3968,7 +4051,7 @@ impl<'a> TypeResolver<'a> {
                         if discovery::same_loaded_spec(imported, spec) {
                             continue;
                         }
-                        merge_imported_units(repo, imported, imported_resolved, true);
+                        merge_imported_units(repo, imported, imported_resolved, false);
                     }
                 }
                 ParsedDataValue::Import { .. } => {
@@ -4003,7 +4086,7 @@ impl<'a> TypeResolver<'a> {
                         &import_repository,
                         imported_spec,
                         imported_resolved,
-                        true,
+                        false,
                     );
                 }
                 ParsedDataValue::Definition { .. } => {
@@ -4049,7 +4132,7 @@ impl<'a> TypeResolver<'a> {
                         &import_repository,
                         imported_spec,
                         imported_resolved,
-                        false,
+                        true,
                     );
                 }
                 ParsedDataValue::ImportList { .. } => {
@@ -5647,6 +5730,76 @@ mod tests {
             assert_eq!(usd_owner.as_ref(), money2.as_ref());
         }
 
+        /// Merging an import rewrites each dynamic type once, not once per unit, and
+        /// shares a type without dynamic units unchanged: the cost of a merge follows the
+        /// imported types, not their units.
+        #[test]
+        fn merged_import_owners_share_one_type_arc_per_type() {
+            let code = r#"spec units
+    data usd_per_eur: number
+    data mass: measure
+      -> unit kilogram: 1
+      -> unit gram: 0.001
+      -> unit tonne: 1000
+    data money: measure
+      -> unit eur: 1
+      -> unit cent: 0.01
+      -> unit usd: usd_per_eur
+
+    spec consumer
+    uses u: units
+    "#;
+            let (resolver, spec_arcs) = resolver_for_code(code);
+            let units_arc = spec_arcs
+                .iter()
+                .find(|spec| spec.name == "units")
+                .cloned()
+                .expect("units spec");
+            let consumer_arc = spec_arcs
+                .iter()
+                .find(|spec| spec.name == "consumer")
+                .cloned()
+                .expect("consumer spec");
+            let (context, _) = test_context_and_effective(&spec_arcs);
+            let repository = context.workspace();
+
+            let mut already_resolved = ResolvedTypesMap::new();
+            let units_types = resolver
+                .resolve_and_validate(units_arc, &EffectiveDate::Origin, &already_resolved)
+                .expect("units spec resolves");
+            let declared_mass = units_types
+                .unit_index
+                .unique_owner("kilogram")
+                .expect("kilogram in units")
+                .clone();
+            already_resolved.push((Arc::clone(&repository), units_arc, Arc::new(units_types)));
+            let consumer_types = resolver
+                .resolve_and_validate(consumer_arc, &EffectiveDate::Origin, &already_resolved)
+                .expect("consumer spec resolves");
+            let owner = |bare: &str| {
+                consumer_types
+                    .unit_index
+                    .unique_owner(bare)
+                    .unwrap_or_else(|| panic!("{bare} has one owner in consumer"))
+                    .clone()
+            };
+
+            let mass = owner("kilogram");
+            assert!(
+                Arc::ptr_eq(&mass, &declared_mass),
+                "a type without dynamic units is shared, not cloned"
+            );
+            assert!(Arc::ptr_eq(&mass, &owner("gram")));
+            assert!(Arc::ptr_eq(&mass, &owner("tonne")));
+
+            let money = owner("eur");
+            assert!(money.has_dynamic_units());
+            assert!(
+                Arc::ptr_eq(&money, &owner("cent")) && Arc::ptr_eq(&money, &owner("usd")),
+                "every unit of one dynamic type shares the one rewrite"
+            );
+        }
+
         #[test]
         fn unit_index_maps_family_root_not_binding_alias() {
             let code = r#"spec units
@@ -5687,7 +5840,7 @@ mod tests {
                 .get("price_per_weight")
                 .expect("units defines price_per_weight")
                 .clone();
-            already_resolved.push((Arc::clone(&repository), units_arc, units_types));
+            already_resolved.push((Arc::clone(&repository), units_arc, Arc::new(units_types)));
 
             let consumer_types = resolver
                 .resolve_and_validate(consumer_arc, &EffectiveDate::Origin, &already_resolved)
@@ -5751,7 +5904,11 @@ mod tests {
             let std_units_types = resolver
                 .resolve_and_validate(std_units_arc, &EffectiveDate::Origin, &already_resolved)
                 .expect("std_units resolves");
-            already_resolved.push((Arc::clone(&repository), std_units_arc, std_units_types));
+            already_resolved.push((
+                Arc::clone(&repository),
+                std_units_arc,
+                Arc::new(std_units_types),
+            ));
 
             let consumer_types = resolver
                 .resolve_and_validate(consumer_arc, &EffectiveDate::Origin, &already_resolved)
@@ -5824,7 +5981,11 @@ mod tests {
             let units_a_types = resolver
                 .resolve_and_validate(units_a_arc, &EffectiveDate::Origin, &already_resolved)
                 .expect("units_a resolves");
-            already_resolved.push((Arc::clone(&repository), units_a_arc, units_a_types));
+            already_resolved.push((
+                Arc::clone(&repository),
+                units_a_arc,
+                Arc::new(units_a_types),
+            ));
 
             let consumer_types = resolver
                 .resolve_and_validate(consumer_arc, &EffectiveDate::Origin, &already_resolved)
@@ -5872,7 +6033,7 @@ mod tests {
                 let units_types = resolver
                     .resolve_and_validate(units_arc, &units_arc.effective_from, &already_resolved)
                     .expect("units version resolves");
-                already_resolved.push((Arc::clone(&repository), units_arc, units_types));
+                already_resolved.push((Arc::clone(&repository), units_arc, Arc::new(units_types)));
             }
 
             let consumer_types = resolver

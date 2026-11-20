@@ -29,7 +29,7 @@ impl WasmEngine {
 
     /// Create an engine with custom [`crate::ResourceLimits`].
     ///
-    /// Pass a plain object of limit keys (same names as Rust / Java). Unknown keys throw.
+    /// Pass a plain object of limit keys (same names as Rust). Unknown keys throw.
     #[wasm_bindgen(js_name = withLimits)]
     pub fn with_limits(limits: JsValue) -> Result<WasmEngine, JsValue> {
         console_error_panic_hook::set_once();

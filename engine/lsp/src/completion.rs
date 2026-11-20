@@ -250,6 +250,7 @@ fn collect(
             push_show(&mut items, classified, engine);
         }
         CompletionContext::UsesTarget => {
+            push_keywords(&mut items, &["global"], Group::Keyword);
             if let Some(engine) = engine {
                 for repo in engine.specs() {
                     if let Some(name) = repo.repository {
@@ -1444,6 +1445,12 @@ mod tests {
             context_at("spec pricing\nuses |", "|"),
             CompletionContext::UsesTarget
         );
+    }
+
+    #[test]
+    fn uses_target_offers_global() {
+        let labels = labels_at("spec pricing\nuses |", "|");
+        assert!(labels.contains(&"global".to_string()));
     }
 
     #[test]

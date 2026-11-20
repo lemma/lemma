@@ -353,13 +353,31 @@ fn format_missing_spec_ref(
         return (message, suggestion);
     }
 
+    let EffectiveDate::DateTimeValue(at) = dep_effective else {
+        // An undated consumer is active from the beginning of time; every version of
+        // the dependency starts later.
+        let first = dep_ss
+            .expect("BUG: checked above")
+            .iter_specs()
+            .map(|spec| {
+                spec.effective_from()
+                    .expect("BUG: an undated dependency version covers an undated consumer")
+            })
+            .min()
+            .expect("BUG: an existing spec set has a version");
+        let message = format!(
+            "'{consumer_name}' depends on '{dep_qualified}', but '{consumer_name}' has no effective date and the first '{dep_qualified}' starts at {first}"
+        );
+        let suggestion = format!(
+            "Give '{consumer_name}' an effective_from on or after {first}, or add a '{dep_qualified}' without effective_from."
+        );
+        return (message, suggestion);
+    };
     let message = format!(
-        "'{}' depends on '{}', but no '{}' is active at {}",
-        consumer_name, dep_qualified, dep_qualified, dep_effective
+        "'{consumer_name}' depends on '{dep_qualified}', but no '{dep_qualified}' is active at {at}"
     );
     let suggestion = format!(
-        "Add '{}' with effective_from covering {}, or adjust effective_from on '{}'.",
-        dep_qualified, dep_effective, consumer_name
+        "Add '{dep_qualified}' with effective_from covering {at}, or adjust effective_from on '{consumer_name}'."
     );
     (message, suggestion)
 }

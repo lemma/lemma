@@ -19,7 +19,7 @@ nix develop
 cargo nextest run --workspace
 ```
 
-`nix develop` provides the full toolchain (Rust, Node, Elixir, JDK 26, .NET 10, wasm-pack, uniffi-bindgen-cs, cargo-nextest, cargo-deny, cargo-fuzz, cargo-llvm-cov). Do not mix host mise/pacman/`cargo install` toolchains. See [AGENTS.md](../../../AGENTS.md) (Toolchain) and [flake.nix](../../../flake.nix).
+`nix develop` provides the full toolchain (Rust, Node, Elixir, wasm-pack, cargo-nextest, cargo-deny, cargo-fuzz, cargo-llvm-cov). Do not mix host mise/pacman/`cargo install` toolchains. With [direnv](https://direnv.net) and [nix-direnv](https://github.com/nix-community/nix-direnv), the checked-in `.envrc` (`use flake`) enters the shell on `cd` and keeps it safe from Nix garbage collection. CI runs every toolchain step inside `nix develop` too. `cargo install --path cli` inside the shell installs to `~/.cargo/bin`. See [AGENTS.md](../../../AGENTS.md) (Toolchain) and [flake.nix](../../../flake.nix).
 
 ### Optional pre-push hook
 
@@ -41,11 +41,11 @@ That is per-repo and opt-in. There is no skip env var. CI still runs `cargo prec
    cargo precommit
    ```
 
-   That is the local gate. Pull requests to `main` run `cargo precommit --coverage --fuzz`. Push to `main` runs `cargo precommit --coverage`. The gate: versions-verify, Hex `mix precommit`, VS Code `npm ci` + `npm audit --audit-level=low` + package, fmt, clippy (`--all-features`), nextest (including ignored benches), WASM npm build+test, Maven `./mvnw -B verify` (after `lemma_jni` build), NuGet `dotnet test` (after `lemma_dotnet` + UniFFI generate, formatted with CSharpier 1.3.0), cargo-deny. `cargo package --list` of the crates.io crates fails on a `warning:` line (package-set hygiene; release bottom-up publish owns registry compile). `--coverage` runs `cargo coverage all --check`. `--fuzz` runs 5 minutes total across `engine/fuzz` targets. All tools come from `nix develop`. Regenerate coverage with `cargo coverage all` when engine or CLI sources change. `cargo nextest` alone is Rust tests only.
+   That is the local gate. Pull requests to `main` run `cargo precommit --coverage --fuzz`. Push to `main` runs `cargo precommit --coverage`. The gate: versions-verify, Hex `mix precommit`, VS Code `npm ci` + `npm audit --audit-level=low` + package, fmt, clippy (`--all-features`), nextest (including ignored benches), WASM npm build+test, cargo-deny. `cargo package --list` of the crates.io crates fails on a `warning:` line (package-set hygiene; release bottom-up publish owns registry compile). `--coverage` runs `cargo coverage all --check`. `--fuzz` runs 5 minutes total across `engine/fuzz` targets. All tools come from `nix develop`. Regenerate coverage with `cargo coverage all` when engine or CLI sources change. `cargo nextest` alone is Rust tests only.
 
 ### Release version (maintainers)
 
-The workspace release is `[workspace.package] version` in the root `Cargo.toml`. The same number must appear in path-dep pins, Hex `mix.exs`, Maven `pom.xml`, NuGet `Lemmabase.Lemma.Engine.csproj` / `engine.version`, Maven and NuGet install snippets in root/`engine`/`cli/documentation/tools` READMEs, `engine/README.md` Cargo example, and the VS Code extension `package.json` (see `xtask/src/versions.rs` module `tracked`).
+The workspace release is `[workspace.package] version` in the root `Cargo.toml`. The same number must appear in path-dep pins, Hex `mix.exs`, `engine/README.md` Cargo example, and the VS Code extension `package.json` (see `xtask/src/versions.rs` module `tracked`).
 
 - **`cargo bump <semver>`**: update all locations, then refresh `Cargo.lock` (`cargo generate-lockfile`), Hex `mix.lock` (`mix deps.get`), and VS Code `package-lock.json` (`npm install --package-lock-only`).
 - **`cargo verify`**: confirm everything matches (`versions-verify` is also the first step of `cargo precommit`).

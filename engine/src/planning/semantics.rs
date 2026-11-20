@@ -45,9 +45,9 @@ use crate::computation::rational::{checked_div, rational_new, RationalInteger};
 use crate::computation::OperationResult;
 use crate::parsing::ast::Constraint;
 use crate::parsing::ast::{
-    BooleanValue, CalendarPeriodUnit, ChainStep, CommandArg, ConversionTarget, ConversionTypeKind,
-    DateCalendarKind, DateRelativeKind, DateTimeValue, LogicalConnective, PrimitiveKind, TimeValue,
-    TimezoneValue, TypeConstraintCommand,
+    BooleanValue, CalendarPeriodUnit, ChainStep, CommandArg, ConversionTypeKind, DateCalendarKind,
+    DateRelativeKind, DateTimeValue, LogicalConnective, PrimitiveKind, TimeValue, TimezoneValue,
+    TypeConstraintCommand,
 };
 use crate::planning::normalize::NormalFormId;
 use crate::planning::unit_index::UnitIndex;
@@ -4929,6 +4929,84 @@ impl PathSegment {
     }
 }
 
+/// A global instance of an evaluation: the spec `spec` as `uses global` in repository
+/// `repository` (the declaring repository, `None` for the unnamed workspace) reads it.
+/// Every plan that reaches a global holds it as a `uses` slot named
+/// [`Self::alias_in`] (`global.x`, or `accounting global.x` for another repository).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct GlobalKey {
+    pub repository: Option<Arc<str>>,
+    pub spec: Arc<str>,
+}
+
+/// The spec bodies one global can be in an evaluation: one instance per body. `fixed`
+/// is the body every static (`uses global x`, optionally date-pinned) slot names; a
+/// `-> effective` slot adds every body it can select.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct GlobalBodies {
+    pub(crate) fixed: Option<SpecIdentity>,
+    pub(crate) bodies: std::collections::BTreeSet<SpecIdentity>,
+}
+
+/// Keyword prefix of a global instance's slot name.
+pub(crate) const GLOBAL_PREFIX: &str = "global.";
+
+impl GlobalKey {
+    /// Slot name of this global in a plan of repository `plan_repository`: `global.x` for
+    /// a global of that repository, `<repo> global.x` for one of another repository.
+    #[must_use]
+    pub fn alias_in(&self, plan_repository: Option<&str>) -> String {
+        if self.repository.as_deref() == plan_repository {
+            return format!("{GLOBAL_PREFIX}{}", self.spec);
+        }
+        let repository = self.repository.as_deref().expect(
+            "BUG: a named repository reaches no global of the unnamed workspace; it cannot name it",
+        );
+        format!("{repository} {GLOBAL_PREFIX}{}", self.spec)
+    }
+
+    /// The global a slot name of [`Self::alias_in`] names in a plan of `plan_repository`;
+    /// `None` for any other name.
+    #[must_use]
+    pub fn from_alias(alias: &str, plan_repository: Option<&str>) -> Option<Self> {
+        let (repository, rest) = match alias.split_once(' ') {
+            Some((repository, rest)) => (Some(repository), rest),
+            None => (plan_repository, alias),
+        };
+        let spec = rest.strip_prefix(GLOBAL_PREFIX)?;
+        if spec.is_empty() || spec.contains('.') || spec.contains(' ') {
+            return None;
+        }
+        Some(Self {
+            repository: repository.map(Arc::from),
+            spec: Arc::from(spec),
+        })
+    }
+}
+
+/// Whether `name` is the slot name of a global ([`GlobalKey::alias_in`]): no written
+/// name has one, since `global` is a keyword and names have no `.`.
+#[must_use]
+pub(crate) fn is_global_slot_name(name: &str) -> bool {
+    name.starts_with(GLOBAL_PREFIX) || name.contains(" global.")
+}
+
+/// Whether `row` is a global's one instance: the row of a `global.x` slot. Only the
+/// root plan's `global.x` rows are read as instances; every other plan's are redirected.
+#[must_use]
+pub(crate) fn is_global_instance_row(row: &RowInstance) -> bool {
+    matches!(&row.origin, RowOrigin::Import { alias } if is_global_slot_name(alias))
+}
+
+impl fmt::Display for GlobalKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.repository {
+            Some(repository) => write!(f, "{repository} {GLOBAL_PREFIX}{}", self.spec),
+            None => write!(f, "{GLOBAL_PREFIX}{}", self.spec),
+        }
+    }
+}
+
 /// The hops that name a spec instance, relative to the plan holding it: `uses` hops
 /// (`rack.low`), or a list hop with its row number (`staff.2`).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -6332,33 +6410,42 @@ impl LemmaType {
     /// is the importing spec's instance view of the same type.
     #[must_use]
     pub(crate) fn with_scale_import_hop(&self, segment: &PathSegment) -> Self {
-        fn prefix_units(units: &mut MeasureUnits, segment: &PathSegment) {
+        self.with_scale_targets_mapped(&|segments| segments.insert(0, segment.clone()))
+    }
+
+    /// Clone with `map` applied to the hops of every dynamic unit scale reference.
+    #[must_use]
+    pub(crate) fn with_scale_targets_mapped<F: Fn(&mut Vec<PathSegment>)>(&self, map: &F) -> Self {
+        fn map_units<F: Fn(&mut Vec<PathSegment>)>(units: &mut MeasureUnits, map: &F) {
             for unit in units.0.iter_mut() {
                 if let crate::literals::UnitScale::Reference { factors, .. } = &mut unit.scale {
                     for (target, _) in factors.iter_mut() {
                         match target {
-                            ReferenceTarget::Data(path) => path.segments.insert(0, segment.clone()),
-                            ReferenceTarget::Rule(rule) => rule.segments.insert(0, segment.clone()),
+                            ReferenceTarget::Data(path) => map(&mut path.segments),
+                            ReferenceTarget::Rule(rule) => map(&mut rule.segments),
                         }
                     }
                 }
             }
         }
-        fn prefix_specifications(specifications: &mut TypeSpecification, segment: &PathSegment) {
+        fn map_specifications<F: Fn(&mut Vec<PathSegment>)>(
+            specifications: &mut TypeSpecification,
+            map: &F,
+        ) {
             match specifications {
                 TypeSpecification::Measure { units, .. }
                 | TypeSpecification::MeasureRange { units, .. } => {
-                    prefix_units(units, segment);
+                    map_units(units, map);
                 }
                 TypeSpecification::List { element, .. } => {
-                    let prefixed = element.with_scale_import_hop(segment);
-                    *element = Arc::new(prefixed);
+                    let mapped = element.with_scale_targets_mapped(map);
+                    *element = Arc::new(mapped);
                 }
                 _ => {}
             }
         }
         let mut out = self.clone();
-        prefix_specifications(&mut out.specifications, segment);
+        map_specifications(&mut out.specifications, map);
         out
     }
 
@@ -8192,6 +8279,12 @@ pub enum DataDefinition {
         pin: Option<ImportEffectivePin>,
         /// Bound rows keyed by identity when `pin` is set; empty for static imports.
         candidates: std::collections::BTreeMap<SpecIdentity, Arc<RowInstance>>,
+        /// `uses global` without `-> with`: the slot reads the evaluation's instance of
+        /// this global ([`GlobalKey`]) for its body, held by the root plan's `global.x`
+        /// slot. `row` (and `candidates` with `pin`) name the body; they are never read
+        /// as the instance. The `global.x` slot itself has no `pin` and holds one row per
+        /// body in `candidates`.
+        global: Option<GlobalKey>,
         source: Source,
     },
     /// Instance list (`data x: spec list`). `resolved_type` is the list type.
@@ -8781,28 +8874,6 @@ pub(crate) fn compare_semantic_times(
         .then_with(|| left.minute.cmp(&right.minute))
         .then_with(|| left.second.cmp(&right.second))
         .then_with(|| left.microsecond.cmp(&right.microsecond))
-}
-
-/// Convert AST conversion target to semantic (planning boundary; evaluation/computation use only semantic).
-pub fn conversion_target_to_semantic(
-    ct: &ConversionTarget,
-    unit_index: Option<&crate::planning::unit_index::UnitIndex>,
-    resolved_types: Option<&IndexMap<String, Arc<LemmaType>>>,
-) -> Result<SemanticConversionTarget, String> {
-    match ct {
-        ConversionTarget::Type(kind) => Ok(SemanticConversionTarget::Type(*kind)),
-        ConversionTarget::Unit { unit_name } => {
-            let index = unit_index.ok_or_else(|| format!("Unknown unit '{unit_name}'."))?;
-            let (bare, owning_type) = match resolved_types {
-                Some(resolved) => index.resolve_with_named_types(unit_name, resolved)?,
-                None => index.resolve(unit_name)?,
-            };
-            Ok(SemanticConversionTarget::Unit {
-                unit_name: bare,
-                owning_type,
-            })
-        }
-    }
 }
 
 // -----------------------------------------------------------------------------

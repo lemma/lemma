@@ -351,6 +351,7 @@ impl Parser {
         let start_line = spec_token.span.line;
 
         let (name, name_span) = self.parse_spec_name()?;
+        self.reject_dotted_name("spec", &name, name_span)?;
         crate::limits::check_max_length(
             &name,
             self.max_spec_name_length,
@@ -462,6 +463,23 @@ impl Parser {
         Ok((tok.text.of(&self.source).to_string(), tok.span))
     }
 
+    /// A spec or repository name has no `.`: `.` separates path segments (`alias.Type`,
+    /// `global.x.field`, `<repo> global.x.field`), so a dotted name would make those paths
+    /// ambiguous. `kind` is `spec` or `repository`.
+    fn reject_dotted_name(&self, kind: &str, name: &str, span: Span) -> Result<(), Error> {
+        if !name.contains('.') {
+            return Ok(());
+        }
+        Err(Error::parsing(
+            format!("'.' is not allowed in {kind} names: '{name}'"),
+            self.make_source(span),
+            Some(format!(
+                "Separate the parts with '/' or '_' instead: `{}`",
+                name.replace('.', "/")
+            )),
+        ))
+    }
+
     /// Parse a repository qualifier as one opaque [`TokenKind::LogicalName`].
     fn parse_repository_qualifier(&mut self) -> Result<(RepositoryQualifier, Span), Error> {
         let tok = self.next_logical_name()?;
@@ -476,6 +494,7 @@ impl Parser {
                 ),
             ));
         }
+        self.reject_dotted_name("repository", tok.text.of(&self.source), tok.span)?;
         Ok((
             RepositoryQualifier {
                 name: tok.text.of(&self.source).to_string(),
@@ -490,6 +509,7 @@ impl Parser {
         let mut repository = None;
         let mut repository_span = None;
         let (spec_name, spec_name_span) = if first.text.of(&self.source).starts_with('@') {
+            self.reject_dotted_name("repository", first.text.of(&self.source), first.span)?;
             repository = Some(RepositoryQualifier {
                 name: first.text.of(&self.source).to_string(),
             });
@@ -505,6 +525,7 @@ impl Parser {
                     ),
                 ));
             }
+            self.reject_dotted_name("repository", first.text.of(&self.source), first.span)?;
             repository = Some(RepositoryQualifier {
                 name: first.text.of(&self.source).to_string(),
             });
@@ -513,6 +534,7 @@ impl Parser {
         } else {
             (first.text.of(&self.source).to_string(), first.span)
         };
+        self.reject_dotted_name("spec", &spec_name, spec_name_span)?;
         let effective = self.parse_spec_ref_trailing_effective()?;
         let target_span = self.span_covering(&spec_name_span, &self.last_span);
 
@@ -860,9 +882,10 @@ impl Parser {
         Ok(())
     }
 
-    /// Parse a single `uses` item: `[alias ':']` then [`Self::parse_spec_ref_target`] (optional
-    /// repository qualifier, spec name, optional effective date pin).
-    fn parse_uses_item(&mut self, start_span: &Span) -> Result<LemmaData, Error> {
+    /// Parse a single `uses` item after `uses` and an optional `global`: `[alias ':']` then
+    /// [`Self::parse_spec_ref_target`] (optional repository qualifier, spec name, optional
+    /// effective date pin).
+    fn parse_uses_item(&mut self, start_span: &Span, global: bool) -> Result<LemmaData, Error> {
         let explicit_alias = if self.lexer.peek_second()?.kind == TokenKind::Colon {
             let peek = *self.peek()?;
             if is_keyword(&peek.kind) {
@@ -979,6 +1002,7 @@ impl Parser {
                 spec_ref,
                 bindings,
                 effective_ref,
+                global,
             },
             self.make_source(span),
         ))
@@ -1348,7 +1372,20 @@ impl Parser {
     fn parse_uses_statement(&mut self) -> Result<LemmaData, Error> {
         let uses_token = self.expect(&TokenKind::Uses)?;
         let start_span = uses_token.span;
-        self.parse_uses_item(&start_span)
+        let global = if self.at(&TokenKind::Global)? {
+            let global_token = self.next()?;
+            if self.at(&TokenKind::Colon)? {
+                return Err(self.error_at_token_with_suggestion(
+                    &global_token,
+                    "'global' is a reserved keyword and cannot be used as a name",
+                    "Choose a different name that is not a reserved keyword",
+                ));
+            }
+            true
+        } else {
+            false
+        };
+        self.parse_uses_item(&start_span, global)
     }
 
     // ========================================================================

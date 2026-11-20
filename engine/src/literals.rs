@@ -37,7 +37,7 @@ pub fn rational_from_parsed_decimal(decimal: Decimal) -> Result<RationalInteger,
 /// Plain `-> unit gbp: rate` uses coefficient 1 and factors `[(rate, 1)]`.
 /// `-> unit gbp_per_kg: gbp/kilogram` uses the gbp reference with
 /// coefficient `1/kilogram` and factors `[(rate, 1)]`.
-/// `-> unit usd_per_ce: usd/consumenteneenheid` uses two factors with
+/// `-> unit usd_per_pack: usd/pack` uses two factors with
 /// exponents `1` and `-1`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum UnitScale {

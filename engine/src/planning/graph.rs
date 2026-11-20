@@ -14,18 +14,17 @@ use crate::planning::instance_list::{
 };
 use crate::planning::normalize::{LeafKind, NormalFormId, NormalFormKind, NormalFormListOp};
 use crate::planning::semantics::{
-    self, bound_value_kind_from_raw_suggestion, combine_decompositions,
-    conversion_target_to_semantic, lift_range_endpoint, number_with_unit_to_value_kind,
-    parser_value_to_value_kind, primitive_boolean_arc, primitive_date_arc, primitive_number_arc,
-    primitive_ratio_arc, primitive_text_arc, primitive_time_arc,
-    range_type_specification_from_endpoints, scale_decomposition, typed_literal_from_parsed,
-    value_to_semantic, ArithmeticComputation, BaseMeasureVector, BoundValueKind,
-    ComparisonComputation, DataDefinition, DataOrigin, DataPath, Expression, ExpressionKind,
-    ImportEffectivePin, KeyField, LemmaType, ListKey, ListOp, ListPredKind, ListReduce,
-    LiteralValue, PathSegment, RawSuggestion, ReferenceEnd, ReferenceTarget, RowBinding, RowEnd,
-    RowInstance, RowOrigin, RulePath, SemanticConversionTarget, SpecIdentity, SpecInstance,
-    SpecVersionKey, TypeExtends, TypeOptions, TypeSpecification, TypedLiteral, UnitTokenResolver,
-    ValueKind, SPEC_LIST_HAS_NO_OPTIONS,
+    self, bound_value_kind_from_raw_suggestion, combine_decompositions, lift_range_endpoint,
+    number_with_unit_to_value_kind, parser_value_to_value_kind, primitive_boolean_arc,
+    primitive_date_arc, primitive_number_arc, primitive_ratio_arc, primitive_text_arc,
+    primitive_time_arc, range_type_specification_from_endpoints, scale_decomposition,
+    typed_literal_from_parsed, value_to_semantic, ArithmeticComputation, BaseMeasureVector,
+    BoundValueKind, ComparisonComputation, DataDefinition, DataOrigin, DataPath, Expression,
+    ExpressionKind, GlobalBodies, GlobalKey, ImportEffectivePin, KeyField, LemmaType, ListKey,
+    ListOp, ListPredKind, ListReduce, LiteralValue, PathSegment, RawSuggestion, ReferenceEnd,
+    ReferenceTarget, RowBinding, RowEnd, RowInstance, RowOrigin, RulePath,
+    SemanticConversionTarget, SpecIdentity, SpecInstance, SpecVersionKey, TypeExtends, TypeOptions,
+    TypeSpecification, TypedLiteral, UnitTokenResolver, ValueKind, SPEC_LIST_HAS_NO_OPTIONS,
 };
 use crate::planning::spec_value::{RowFieldRead, RulePresence, SpecCandidates};
 pub use crate::planning::types::ResolvedSpecTypes;
@@ -89,9 +88,10 @@ impl PlannedImport {
 }
 
 /// Memo of inferred expression types per expression table (one table per rule).
-/// The memo does not include `computed_rule_types` or `resolved_types`, so an entry is valid
-/// only while those are unchanged. Every change to either must be followed by `clear()`:
-/// after phase 4 merges rule-target constraints into `resolved_types`, and when
+/// The memo does not include `computed_rule_types` or the graph's reference data, so an entry
+/// is valid only while those are unchanged. Every change to either must be followed by
+/// `clear()`: after phase 4 merges rule-target constraints into the graph's reference data
+/// (`resolve_rule_reference_types`; the resolved spec types are shared and never change), and when
 /// `ensure_seed` replaces a recursive rule's undetermined placeholder with its seed.
 #[derive(Default)]
 struct InferExpressionTypeCache {
@@ -187,13 +187,36 @@ type RowKey = *const RowInstance;
 struct Located<'s> {
     row: &'s RowInstance,
     context: Vec<&'s RowInstance>,
+    /// For a global's instance reached through a `uses global x -> effective` slot: that
+    /// slot's pin and the row holding the slot (`None` for this plan), which select the
+    /// body. The instance sits at the root, so its context does not name the slot.
+    selected_by: Option<Box<PinSelection<'s>>>,
 }
+
+/// The `-> effective` pin of a global slot, read in its holder's context.
+#[derive(Clone)]
+struct PinSelection<'s> {
+    holder: Option<Located<'s>>,
+    pin: &'s ImportEffectivePin,
+}
+
+/// Identity of a [`Located`]: its rows, and the slot that selected it when it is a
+/// global's instance ([`Located::selected_by`]).
+type LocatedKey = (
+    Vec<RowKey>,
+    Option<(Vec<RowKey>, *const ImportEffectivePin)>,
+);
 
 impl<'s> Located<'s> {
     fn root(row: &'s RowInstance) -> Self {
+        Self::new(row, Vec::new())
+    }
+
+    fn new(row: &'s RowInstance, context: Vec<&'s RowInstance>) -> Self {
         Self {
             row,
-            context: Vec::new(),
+            context,
+            selected_by: None,
         }
     }
 
@@ -221,15 +244,29 @@ impl<'s> Located<'s> {
     fn scope(&self, hops: u32) -> Option<Located<'s>> {
         let mut context = self.context_at(hops);
         let row = context.pop()?;
-        Some(Located { row, context })
+        Some(Located::new(row, context))
     }
 
-    fn key(&self) -> Vec<RowKey> {
+    fn rows_key(&self) -> Vec<RowKey> {
         self.context
             .iter()
             .chain(std::iter::once(&self.row))
             .map(|row| *row as RowKey)
             .collect()
+    }
+
+    fn key(&self) -> LocatedKey {
+        let selection = self.selected_by.as_ref().map(|selection| {
+            (
+                selection
+                    .holder
+                    .as_ref()
+                    .map(Located::rows_key)
+                    .unwrap_or_default(),
+                selection.pin as *const ImportEffectivePin,
+            )
+        });
+        (self.rows_key(), selection)
     }
 
     /// Hops naming this row from the plan being built, when it and every row enclosing
@@ -288,7 +325,7 @@ pub(crate) struct ShowImports {
     pub(crate) rules: BTreeMap<RulePath, (SpecIdentity, RulePath)>,
 }
 
-type ScopeKey = Vec<Vec<Vec<RowKey>>>;
+type ScopeKey = Vec<Vec<LocatedKey>>;
 
 fn scope_key(scope: &[Vec<Located<'_>>]) -> ScopeKey {
     scope
@@ -325,6 +362,11 @@ pub(crate) struct Graph<'a> {
     /// Filled by [`Self::link_spec_values`].
     pub(crate) rule_candidates: HashMap<RulePath, SpecCandidates>,
     pub(crate) instance_lists: InstanceLists,
+    /// Every global this plan reaches, with its bodies.
+    pub(crate) globals: IndexMap<GlobalKey, GlobalBodies>,
+    /// The `uses global x -> with` slot of this plan, per global: the instance every
+    /// `uses global x` below this plan reads ([`Self::global_provider`]).
+    pub(crate) providers: IndexMap<GlobalKey, DataPath>,
     /// The rules of this plan and every `uses` import rule they reach, with their reads.
     /// Filled by [`Self::sort_show_rules`].
     pub(crate) show_imports: ShowImports,
@@ -1452,9 +1494,7 @@ impl<'a> Graph<'a> {
                     base, path, name, ..
                 } => {
                     for row in self.expression_rows(table, *base, &scope) {
-                        if let Some(read) = self.member_read(row, path, name) {
-                            reads.push(read);
-                        }
+                        reads.extend(self.member_read(row, path, name));
                     }
                     stack.push((*base, scope.clone()));
                 }
@@ -1467,13 +1507,29 @@ impl<'a> Graph<'a> {
     /// Rules of this plan the reads `reads` force, following every read they open.
     fn forced_rules<'s>(&'s self, mut reads: Vec<ForcedRead<'s>>) -> BTreeSet<RulePath> {
         let mut edges: BTreeSet<RulePath> = BTreeSet::new();
-        let mut visited: HashSet<(Vec<RowKey>, RowEnd)> = HashSet::new();
+        let mut visited: HashSet<(LocatedKey, RowEnd)> = HashSet::new();
         while let Some(read) = reads.pop() {
             if !visited.insert((read.at.key(), read.end.clone())) {
                 continue;
             }
+            for landing in self.pin_landing(&read.at) {
+                match landing {
+                    Landing::Row(pin_read) => reads.push(pin_read),
+                    Landing::Plan(RowEnd::Rule(rule)) => {
+                        edges.insert(rule);
+                    }
+                    Landing::Plan(RowEnd::Data(_)) => {}
+                }
+            }
             let row = read.at.row;
             let template = self.template_of_row(row);
+            if let RowEnd::Data(path) = &read.end {
+                // A read of the slot needs the scales of its type, as evaluation forces
+                // them ([`ExecutionPlan::data_scale_targets`]).
+                for target in template.data_scale_targets(path) {
+                    self.target_read(Some(read.at.clone()), target, &mut reads, &mut edges);
+                }
+            }
             let slots: Vec<DataPath> = match &read.end {
                 RowEnd::Data(path) => vec![path.clone()],
                 RowEnd::Rule(_) => template
@@ -1512,20 +1568,22 @@ impl<'a> Graph<'a> {
             out.edges.insert(rule_path.clone(), edges);
             out.data_reads.insert(rule_path.clone(), data);
         }
+        // One Show rule path can name several bodies (`uses … -> effective` candidates):
+        // each body is walked once and its reads merge into that path.
+        let mut walked: HashSet<(RulePath, LocatedKey)> = HashSet::new();
         while let Some((at, rule)) = pending.pop() {
             let path = RulePath::new(
                 at.import_segments()
                     .expect("BUG: a pending Show rule sits on a `uses` import chain"),
                 rule.rule.clone(),
             );
-            if out.rules.contains_key(&path) {
+            if !walked.insert((path.clone(), at.key())) {
                 continue;
             }
             let template = self.template_of_row(at.row);
-            out.rules.insert(
-                path.clone(),
-                (at.row.identity.as_ref().clone(), rule.clone()),
-            );
+            out.rules
+                .entry(path.clone())
+                .or_insert_with(|| (at.row.identity.as_ref().clone(), rule.clone()));
             let mut reads = Vec::new();
             self.template_rule_reads(template, &rule, &at, &mut reads, RuleWalk::Show);
             let scale_targets = &template
@@ -1540,7 +1598,10 @@ impl<'a> Graph<'a> {
                 .scale_dependencies;
             self.scale_target_show_reads(Some(at.clone()), scale_targets, &mut reads);
             let (mut edges, data) = self.show_reads(reads, &mut pending, &mut out);
-            out.need_edges.insert(path.clone(), edges.clone());
+            out.need_edges
+                .entry(path.clone())
+                .or_default()
+                .extend(edges.iter().cloned());
             let show_rule = template.show_rules.get(&rule).unwrap_or_else(|| {
                 panic!(
                     "BUG: rule '{rule}' missing from Show of template '{}'",
@@ -1549,8 +1610,8 @@ impl<'a> Graph<'a> {
             });
             let mut reads = Vec::new();
             for dependency in &show_rule.depends_on_rules {
-                let at = if dependency.segments.is_empty() {
-                    at.clone()
+                let rows = if dependency.segments.is_empty() {
+                    vec![at.clone()]
                 } else {
                     let aliases: Vec<String> = dependency
                         .segments
@@ -1559,16 +1620,18 @@ impl<'a> Graph<'a> {
                         .collect();
                     self.locate_instance(Some(at.clone()), &aliases)
                 };
-                reads.push(ForcedRead {
-                    at,
-                    end: RowEnd::Rule(RulePath::new(Vec::new(), dependency.rule.clone())),
-                });
+                for at in rows {
+                    reads.push(ForcedRead {
+                        at,
+                        end: RowEnd::Rule(RulePath::new(Vec::new(), dependency.rule.clone())),
+                    });
+                }
             }
             let (written, written_data) = self.show_reads(reads, &mut pending, &mut out);
             assert!(written_data.is_empty(), "BUG: a rule dependency read data");
             edges.extend(written);
-            out.edges.insert(path.clone(), edges);
-            out.data_reads.insert(path, data);
+            out.edges.entry(path.clone()).or_default().extend(edges);
+            out.data_reads.entry(path).or_default().extend(data);
         }
         out
     }
@@ -1585,7 +1648,7 @@ impl<'a> Graph<'a> {
     ) -> (BTreeSet<RulePath>, BTreeSet<DataPath>) {
         let mut edges: BTreeSet<RulePath> = BTreeSet::new();
         let mut data: BTreeSet<DataPath> = BTreeSet::new();
-        let mut visited: HashSet<(Vec<RowKey>, RowEnd)> = HashSet::new();
+        let mut visited: HashSet<(LocatedKey, RowEnd)> = HashSet::new();
         let mut landings: Vec<Landing<'s>> = Vec::new();
         loop {
             while let Some(landing) = landings.pop() {
@@ -1605,11 +1668,11 @@ impl<'a> Graph<'a> {
                             match self.reference_ends.get(&path).unwrap_or_else(|| {
                                 panic!("BUG: reference '{path}' missing from reference_ends")
                             }) {
-                                ReferenceEnd::Rule(rule) => landings.push(
+                                ReferenceEnd::Rule(rule) => landings.extend(
                                     self.target_landing(None, &ReferenceTarget::Rule(rule.clone())),
                                 ),
                                 ReferenceEnd::Promptable(target) => {
-                                    landings.push(self.target_landing(
+                                    landings.extend(self.target_landing(
                                         None,
                                         &ReferenceTarget::Data(target.clone()),
                                     ))
@@ -1632,6 +1695,7 @@ impl<'a> Graph<'a> {
             if !visited.insert((read.at.key(), read.end.clone())) {
                 continue;
             }
+            landings.extend(self.pin_landing(&read.at));
             let row = read.at.row;
             let template = self.template_of_row(row);
             let segments = read.at.import_segments();
@@ -1645,7 +1709,7 @@ impl<'a> Graph<'a> {
                         if let Some(RowBinding::Deferred { target, hops }) =
                             row.get_binding(template, &field_read.slot)
                         {
-                            landings.push(self.target_landing(read.at.scope(*hops), target));
+                            landings.extend(self.target_landing(read.at.scope(*hops), target));
                         }
                     }
                     self.template_rule_reads(
@@ -1657,9 +1721,16 @@ impl<'a> Graph<'a> {
                     );
                 }
                 (RowEnd::Data(slot), segments) => {
+                    // A read of the slot needs the scales of its type, as evaluation
+                    // forces them ([`ExecutionPlan::data_scale_targets`]).
+                    self.scale_target_show_reads(
+                        Some(read.at.clone()),
+                        template.data_scale_targets(slot),
+                        &mut reads,
+                    );
                     match row.get_binding(template, slot) {
                         Some(RowBinding::Deferred { target, hops }) => {
-                            landings.push(self.target_landing(read.at.scope(*hops), target));
+                            landings.extend(self.target_landing(read.at.scope(*hops), target));
                         }
                         Some(_) => {}
                         None => {
@@ -1676,8 +1747,9 @@ impl<'a> Graph<'a> {
                                         ReferenceTarget::Data(target.clone())
                                     }
                                 };
-                                    landings
-                                        .push(self.target_landing(Some(read.at.clone()), &target));
+                                    landings.extend(
+                                        self.target_landing(Some(read.at.clone()), &target),
+                                    );
                                 }
                                 Some(DataDefinition::Import { .. }) => {}
                                 Some(definition) => {
@@ -1713,12 +1785,14 @@ impl<'a> Graph<'a> {
         reads: &mut Vec<ForcedRead<'s>>,
         edges: &mut BTreeSet<RulePath>,
     ) {
-        match self.target_landing(owner, target) {
-            Landing::Row(read) => reads.push(read),
-            Landing::Plan(RowEnd::Rule(rule)) => {
-                edges.insert(rule);
+        for landing in self.target_landing(owner, target) {
+            match landing {
+                Landing::Row(read) => reads.push(read),
+                Landing::Plan(RowEnd::Rule(rule)) => {
+                    edges.insert(rule);
+                }
+                Landing::Plan(RowEnd::Data(_)) => {}
             }
-            Landing::Plan(RowEnd::Data(_)) => {}
         }
     }
 
@@ -1733,34 +1807,99 @@ impl<'a> Graph<'a> {
         reads: &mut Vec<ForcedRead<'s>>,
     ) {
         for target in targets {
-            match self.target_landing(owner.clone(), target) {
-                Landing::Row(read) => reads.push(read),
-                Landing::Plan(RowEnd::Rule(rule)) => {
-                    if let Some(at) = owner.clone() {
-                        reads.push(ForcedRead {
-                            at,
-                            end: RowEnd::Rule(rule),
-                        });
+            for landing in self.target_landing(owner.clone(), target) {
+                match landing {
+                    Landing::Row(read) => reads.push(read),
+                    Landing::Plan(RowEnd::Rule(rule)) => {
+                        if let Some(at) = owner.clone() {
+                            reads.push(ForcedRead {
+                                at,
+                                end: RowEnd::Rule(rule),
+                            });
+                        }
                     }
-                }
-                Landing::Plan(RowEnd::Data(path)) => {
-                    if let Some(at) = owner.clone() {
-                        reads.push(ForcedRead {
-                            at,
-                            end: RowEnd::Data(path),
-                        });
+                    Landing::Plan(RowEnd::Data(path)) => {
+                        if let Some(at) = owner.clone() {
+                            reads.push(ForcedRead {
+                                at,
+                                end: RowEnd::Data(path),
+                            });
+                        }
                     }
                 }
             }
         }
     }
 
-    /// Where `target`, read in context `owner` (`None` for this plan), lands.
+    /// The reads of the `-> effective` pins that select row `at`: when `at` is a body of a
+    /// pinned slot, its pin, in the holder's context; when `at` is a body of a global, the
+    /// pin of every `-> effective` slot of this plan naming that global.
+    fn pin_landing<'s>(&'s self, at: &Located<'s>) -> Vec<Landing<'s>> {
+        let selected = at.selected_by.as_ref().map(|selection| {
+            let end = pin_end(selection.pin);
+            match &selection.holder {
+                Some(holder) => Landing::Row(ForcedRead {
+                    at: holder.clone(),
+                    end,
+                }),
+                None => Landing::Plan(end),
+            }
+        });
+        let mut context = at.context.clone();
+        let holder = context.pop();
+        let data = match holder {
+            Some(holder) => &self.template_of_row(holder).data,
+            None => &self.data,
+        };
+        let is_body = |candidates: &BTreeMap<SpecIdentity, Arc<RowInstance>>| {
+            candidates
+                .values()
+                .any(|body| std::ptr::eq(body.as_ref(), at.row))
+        };
+        let pins: Vec<&ImportEffectivePin> = data
+            .values()
+            .filter_map(|definition| match definition {
+                DataDefinition::Import {
+                    pin: Some(pin),
+                    candidates,
+                    global,
+                    ..
+                } => {
+                    let reads_at = match global {
+                        Some(key) if holder.is_none() => self
+                            .global_rows(key)
+                            .into_iter()
+                            .any(|row| std::ptr::eq(row, at.row)),
+                        Some(_) => false,
+                        None => is_body(candidates),
+                    };
+                    reads_at.then_some(pin)
+                }
+                _ => None,
+            })
+            .collect();
+        selected
+            .into_iter()
+            .chain(pins.into_iter().map(|pin| {
+                let end = pin_end(pin);
+                match holder {
+                    Some(row) => Landing::Row(ForcedRead {
+                        at: Located::new(row, context.clone()),
+                        end,
+                    }),
+                    None => Landing::Plan(end),
+                }
+            }))
+            .collect()
+    }
+
+    /// Where `target`, read in context `owner` (`None` for this plan), lands: once, or
+    /// on every body of a `-> effective` slot on its path.
     fn target_landing<'s>(
         &'s self,
         owner: Option<Located<'s>>,
         target: &ReferenceTarget,
-    ) -> Landing<'s> {
+    ) -> Vec<Landing<'s>> {
         let (segments, end) = match target {
             ReferenceTarget::Rule(rule) => (
                 &rule.segments,
@@ -1782,12 +1921,19 @@ impl<'a> Graph<'a> {
                 segment.uses.to_string()
             })
             .collect();
-        let at = match (owner, aliases.is_empty()) {
-            (None, true) => return Landing::Plan(end),
-            (owner, _) if aliases.is_empty() => owner.expect("BUG: owner checked above"),
+        let rows = match (owner, aliases.is_empty()) {
+            (None, true) => return vec![Landing::Plan(end)],
+            (owner, _) if aliases.is_empty() => vec![owner.expect("BUG: owner checked above")],
             (owner, _) => self.locate_instance(owner, &aliases),
         };
-        Landing::Row(ForcedRead { at, end })
+        rows.into_iter()
+            .map(|at| {
+                Landing::Row(ForcedRead {
+                    at,
+                    end: end.clone(),
+                })
+            })
+            .collect()
     }
 
     /// Reads landing on rows while `rule` of `template` evaluates in the context of
@@ -1867,18 +2013,26 @@ impl<'a> Graph<'a> {
                             .ends
                             .split_last()
                             .expect("BUG: a row read has a last end");
-                        for base_row in self.normal_cell_rows(template, *base, at, &scope) {
-                            let mut held = base_row;
-                            for hop in hops {
-                                let RowEnd::Data(slot) = hop else {
-                                    panic!("BUG: a row read hop is a `uses` slot, got {hop:?}");
-                                };
-                                held = self.import_hop(held, slot);
+                        // Reading through a `-> effective` slot of the row reads its pin.
+                        if let NormalFormKind::Leaf(LeafKind::DataPath(slot)) =
+                            &template.normal_form(*base).kind
+                        {
+                            if let Some(DataDefinition::Import { pin: Some(pin), .. }) =
+                                template.data.get(slot)
+                            {
+                                reads.push(ForcedRead {
+                                    at: at.clone(),
+                                    end: pin_end(pin),
+                                });
                             }
-                            reads.push(ForcedRead {
-                                at: held,
-                                end: last.clone(),
-                            });
+                        }
+                        for base_row in self.normal_cell_rows(template, *base, at, &scope) {
+                            for held in self.hops_rows(vec![base_row], hops) {
+                                reads.push(ForcedRead {
+                                    at: held,
+                                    end: last.clone(),
+                                });
+                            }
                         }
                         stack.push((*base, scope.clone()));
                     }
@@ -2021,7 +2175,7 @@ impl<'a> Graph<'a> {
                     Some(candidates) => candidates
                         .instances
                         .iter()
-                        .map(|instance| self.locate_instance(None, instance))
+                        .flat_map(|instance| self.locate_instance(None, instance))
                         .collect(),
                     None => {
                         assert!(
@@ -2059,6 +2213,19 @@ impl<'a> Graph<'a> {
     /// writes.
     fn plan_slot_rows(&self, path: &DataPath) -> Vec<Located<'_>> {
         match self.data.get(path) {
+            Some(DataDefinition::Import {
+                global: Some(key), ..
+            }) => self
+                .global_rows(key)
+                .into_iter()
+                .map(Located::root)
+                .collect(),
+            // `-> effective`: every body evaluation can select is read.
+            Some(DataDefinition::Import {
+                pin: Some(_),
+                candidates,
+                ..
+            }) => candidates.values().map(|row| Located::root(row)).collect(),
             Some(DataDefinition::Import { row, .. }) => vec![Located::root(row)],
             Some(DataDefinition::InstanceList { .. }) => self
                 .instance_lists
@@ -2097,35 +2264,29 @@ impl<'a> Graph<'a> {
         at: Located<'s>,
         path: &[String],
         name: &str,
-    ) -> Option<ForcedRead<'s>> {
-        let ends = self.member_ends(at.row, path, name)?;
+    ) -> Vec<ForcedRead<'s>> {
+        let Some(ends) = self.member_ends(at.row, path, name) else {
+            return Vec::new();
+        };
         let (last, hops) = ends
             .split_last()
             .expect("BUG: a member chain has a last end");
-        let mut at = at;
-        for hop in hops {
-            let RowEnd::Data(slot) = hop else {
-                panic!("BUG: a member chain hop is a `uses` slot, got {hop:?}");
-            };
-            at = self.import_hop(at, slot);
-        }
-        Some(ForcedRead {
-            at,
-            end: last.clone(),
-        })
+        self.hops_rows(vec![at], hops)
+            .into_iter()
+            .map(|at| ForcedRead {
+                at,
+                end: last.clone(),
+            })
+            .collect()
     }
 
     /// Rows the chain `ends` yields on row `at`.
     fn ends_rows<'s>(&'s self, at: Located<'s>, ends: &[RowEnd]) -> Vec<Located<'s>> {
         let (last, hops) = ends.split_last().expect("BUG: a row read has a last end");
-        let mut at = at;
-        for hop in hops {
-            let RowEnd::Data(slot) = hop else {
-                panic!("BUG: a row read hop is a `uses` slot, got {hop:?}");
-            };
-            at = self.import_hop(at, slot);
-        }
-        self.end_rows(at, last)
+        self.hops_rows(vec![at], hops)
+            .into_iter()
+            .flat_map(|at| self.end_rows(at, last))
+            .collect()
     }
 
     /// Rows a read of `end` on row `at` yields: the instance of a `uses` slot, the
@@ -2133,13 +2294,13 @@ impl<'a> Graph<'a> {
     /// returns. A deferred list wire follows [`Self::target_landing`] iteratively
     /// until sealed rows, a plan list, or rule candidates are reached.
     fn end_rows<'s>(&'s self, at: Located<'s>, end: &RowEnd) -> Vec<Located<'s>> {
-        let mut at = at;
-        let mut end = end.clone();
-        loop {
+        let mut out = Vec::new();
+        let mut pending = vec![(at, end.clone())];
+        while let Some((at, end)) = pending.pop() {
             let template = self.template_of_row(at.row);
             match &end {
-                RowEnd::Rule(rule) => {
-                    break template
+                RowEnd::Rule(rule) => out.extend(
+                    template
                         .rule_candidates
                         .get(rule)
                         .unwrap_or_else(|| {
@@ -2150,117 +2311,213 @@ impl<'a> Graph<'a> {
                         })
                         .instances
                         .iter()
-                        .map(|instance| self.locate_instance(Some(at.clone()), instance))
-                        .collect();
-                }
+                        .flat_map(|instance| self.locate_instance(Some(at.clone()), instance)),
+                ),
                 RowEnd::Data(path) => match template.data.get(path) {
-                    Some(DataDefinition::Import { .. }) => {
-                        break vec![self.import_hop(at, path)];
-                    }
+                    Some(DataDefinition::Import { .. }) => out.extend(self.import_hops(at, path)),
                     Some(DataDefinition::InstanceList { .. }) => {
                         match at.row.get_binding(template, path) {
                             Some(RowBinding::Rows { rows, hops, .. }) => {
                                 let owner = at.context_at(*hops);
-                                break rows
-                                    .iter()
-                                    .map(|row| Located {
-                                        row,
-                                        context: owner.clone(),
-                                    })
-                                    .collect();
+                                out.extend(rows.iter().map(|row| Located::new(row, owner.clone())));
                             }
                             Some(RowBinding::Deferred { target, hops }) => {
-                                match self.target_landing(at.scope(*hops), target) {
-                                    Landing::Row(ForcedRead {
-                                        at: next,
-                                        end: next_end,
-                                    }) => {
-                                        at = next;
-                                        end = next_end;
-                                    }
-                                    Landing::Plan(RowEnd::Data(path)) => {
-                                        break self.plan_slot_rows(&path);
-                                    }
-                                    Landing::Plan(RowEnd::Rule(rule)) => {
-                                        break match self.rule_candidates.get(&rule) {
-                                            Some(candidates) => candidates
-                                                .instances
-                                                .iter()
-                                                .map(|instance| {
-                                                    self.locate_instance(None, instance)
-                                                })
-                                                .collect(),
-                                            None => {
-                                                assert!(
+                                for landing in self.target_landing(at.scope(*hops), target) {
+                                    match landing {
+                                        Landing::Row(ForcedRead {
+                                            at: next,
+                                            end: next_end,
+                                        }) => pending.push((next, next_end)),
+                                        Landing::Plan(RowEnd::Data(path)) => {
+                                            out.extend(self.plan_slot_rows(&path));
+                                        }
+                                        Landing::Plan(RowEnd::Rule(rule)) => {
+                                            match self.rule_candidates.get(&rule) {
+                                                Some(candidates) => out.extend(
+                                                    candidates.instances.iter().flat_map(
+                                                        |instance| {
+                                                            self.locate_instance(None, instance)
+                                                        },
+                                                    ),
+                                                ),
+                                                None => assert!(
                                                     self.dropped_rules.contains(&rule),
                                                     "BUG: rule '{rule}' is linked but has no candidates"
-                                                );
-                                                Vec::new()
+                                                ),
                                             }
-                                        };
+                                        }
                                     }
                                 }
                             }
                             Some(RowBinding::Bound(_)) | None => {
                                 let context = at.inside();
-                                break template
-                                    .instance_lists
-                                    .get(path)
-                                    .expect("BUG: template instance list has a source")
-                                    .store
-                                    .shape_rows()
-                                    .map(|row| Located {
-                                        row,
-                                        context: context.clone(),
-                                    })
-                                    .collect();
+                                out.extend(
+                                    template
+                                        .instance_lists
+                                        .get(path)
+                                        .expect("BUG: template instance list has a source")
+                                        .store
+                                        .shape_rows()
+                                        .map(|row| Located::new(row, context.clone())),
+                                );
                             }
                             Some(binding) => {
                                 panic!("BUG: list field '{path}' holds {binding:?}")
                             }
                         }
                     }
-                    _ => break Vec::new(),
+                    _ => {}
                 },
             }
         }
+        out
     }
 
-    /// The instance in `uses` slot `slot` of row `at`: the nested row a consumer wrote,
-    /// or the row the row spec declares.
-    fn import_hop<'s>(&'s self, at: Located<'s>, slot: &DataPath) -> Located<'s> {
+    /// The instances in `uses` slot `slot` of row `at`: the nested row a consumer wrote,
+    /// or the row the row spec declares; every body of a `-> effective` slot; for a
+    /// global, its provider around `at` or its one instance ([`Self::global_located`]).
+    fn import_hops<'s>(&'s self, at: Located<'s>, slot: &DataPath) -> Vec<Located<'s>> {
         let template = self.template_of_row(at.row);
-        let row = match at.row.get_binding(template, slot) {
-            Some(RowBinding::Instance(row)) => row.as_ref(),
+        if let Some(DataDefinition::Import {
+            global: Some(key),
+            row,
+            pin,
+            candidates,
+            ..
+        }) = template.data.get(slot)
+        {
+            let located = self.global_located(&at, key);
+            if located
+                .iter()
+                .any(|instance| !semantics::is_global_instance_row(instance.row))
+            {
+                return located;
+            }
+            // The global's instance: the bodies this slot can read, each selected by its
+            // pin in the context of `at`.
+            return located
+                .into_iter()
+                .filter(|instance| match pin {
+                    Some(_) => candidates.contains_key(instance.row.identity.as_ref()),
+                    None => instance.row.identity == row.identity,
+                })
+                .map(|mut instance| {
+                    instance.selected_by = pin.as_ref().map(|pin| {
+                        Box::new(PinSelection {
+                            holder: Some(at.clone()),
+                            pin,
+                        })
+                    });
+                    instance
+                })
+                .collect();
+        }
+        let rows: Vec<&RowInstance> = match at.row.get_binding(template, slot) {
+            Some(RowBinding::Instance(row)) => vec![row.as_ref()],
             None => match template.data.get(slot) {
-                Some(DataDefinition::Import { row, .. }) => row.as_ref(),
+                Some(DataDefinition::Import {
+                    pin: Some(_),
+                    candidates,
+                    ..
+                }) => candidates.values().map(AsRef::as_ref).collect(),
+                Some(DataDefinition::Import { row, .. }) => vec![row.as_ref()],
                 other => panic!("BUG: `uses` hop '{slot}' is not a `uses` slot: {other:?}"),
             },
             Some(binding) => panic!("BUG: `uses` slot '{slot}' holds {binding:?}"),
         };
-        Located {
-            row,
-            context: at.inside(),
-        }
+        rows.into_iter()
+            .map(|row| Located::new(row, at.inside()))
+            .collect()
     }
 
-    /// The instance `aliases` names from context `from` (`None` for this plan).
-    fn locate_instance<'s>(&'s self, from: Option<Located<'s>>, aliases: &[String]) -> Located<'s> {
+    /// Every instance reached by stepping `hops` from each of `rows`.
+    fn hops_rows<'s>(&'s self, rows: Vec<Located<'s>>, hops: &[RowEnd]) -> Vec<Located<'s>> {
+        let mut rows = rows;
+        for hop in hops {
+            let RowEnd::Data(slot) = hop else {
+                panic!("BUG: a row read hop is a `uses` slot, got {hop:?}");
+            };
+            rows = rows
+                .into_iter()
+                .flat_map(|at| self.import_hops(at, slot))
+                .collect();
+        }
+        rows
+    }
+
+    /// The instances a global slot of `key` read on row `holder` lands on: the provider
+    /// row (`uses global x -> with`) of the nearest row around `holder`, or this plan,
+    /// whose spec provides `key`; else every body of the global's one instance.
+    /// `holder`'s own spec does not count (its provider reads the global outside it),
+    /// and a global's instance is outside every provider. Mirrors
+    /// [`crate::planning::execution_plan::RequestGlobals::instance`].
+    fn global_located<'s>(&'s self, holder: &Located<'s>, key: &GlobalKey) -> Vec<Located<'s>> {
+        let rows = holder.inside();
+        for depth in (0..rows.len()).rev() {
+            if semantics::is_global_instance_row(rows[depth]) {
+                break;
+            }
+            let (data, providers) = match depth.checked_sub(1) {
+                Some(outer) => {
+                    let template = self.template_of_row(rows[outer]);
+                    (&template.data, &template.providers)
+                }
+                None => (&self.data, &self.providers),
+            };
+            if let Some(slot) = providers.get(key) {
+                let Some(DataDefinition::Import { row, .. }) = data.get(slot) else {
+                    panic!("BUG: provider `{slot}` of '{key}' is not an import");
+                };
+                return vec![Located::new(row, rows[..depth].to_vec())];
+            }
+        }
+        self.global_rows(key)
+            .into_iter()
+            .map(Located::root)
+            .collect()
+    }
+
+    /// Rows of this plan's slot for global `key`: one instance per body of the global,
+    /// the instances every slot of that global reads outside providers.
+    fn global_rows(&self, key: &GlobalKey) -> Vec<&RowInstance> {
+        self.data
+            .iter()
+            .find_map(|(path, definition)| match definition {
+                DataDefinition::Import {
+                    global: Some(slot_key),
+                    candidates,
+                    ..
+                } if slot_key == key && semantics::is_global_slot_name(&path.data) => {
+                    Some(candidates.values().map(AsRef::as_ref).collect())
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("BUG: plan reaches global '{key}' without its slot"))
+    }
+
+    /// The instances `aliases` names from context `from` (`None` for this plan): one, or
+    /// one per body of a `-> effective` slot on the way.
+    fn locate_instance<'s>(
+        &'s self,
+        from: Option<Located<'s>>,
+        aliases: &[String],
+    ) -> Vec<Located<'s>> {
         let (first, rest) = aliases
             .split_first()
             .expect("BUG: an instance has an alias");
         let first = DataPath::local(first.clone());
-        let mut at = match from {
-            Some(from) => self.import_hop(from, &first),
+        let start = match from {
+            Some(from) => self.import_hops(from, &first),
             None => match self.data.get(&first) {
-                Some(DataDefinition::Import { row, .. }) => Located::root(row),
+                Some(DataDefinition::Import { .. }) => self.plan_slot_rows(&first),
                 other => panic!("BUG: instance `{first}` is not a `uses` of the plan: {other:?}"),
             },
         };
-        for alias in rest {
-            at = self.import_hop(at, &DataPath::local(alias.clone()));
-        }
-        at
+        let hops: Vec<RowEnd> = rest
+            .iter()
+            .map(|alias| RowEnd::Data(DataPath::local(alias.clone())))
+            .collect();
+        self.hops_rows(start, &hops)
     }
 
     /// Template plan of the spec of `row`.
@@ -2435,6 +2692,8 @@ impl<'a> Graph<'a> {
             Row(Located<'s>, DataPath),
             Plan(DataPath),
         }
+        /// A step of a binding chain, the reads on it so far, and their names.
+        type BindingWalk<'s> = (Step<'s>, Vec<(LocatedKey, DataPath)>, Vec<String>);
         let mut errors = Vec::new();
         let mut reported: BTreeSet<Vec<String>> = BTreeSet::new();
         let mut rows: Vec<(Located<'_>, &Source)> = Vec::new();
@@ -2447,13 +2706,9 @@ impl<'a> Graph<'a> {
             let template = self.template_of_row(at.row);
             for (slot, binding) in at.row.bindings.iter().enumerate() {
                 match binding {
-                    Some(RowBinding::Instance(nested)) => rows.push((
-                        Located {
-                            row: nested,
-                            context: at.inside(),
-                        },
-                        source,
-                    )),
+                    Some(RowBinding::Instance(nested)) => {
+                        rows.push((Located::new(nested, at.inside()), source))
+                    }
                     Some(RowBinding::Deferred {
                         target: ReferenceTarget::Data(_),
                         ..
@@ -2462,17 +2717,18 @@ impl<'a> Graph<'a> {
                             .data
                             .get_index(slot)
                             .expect("BUG: row binding slot is data of its template");
-                        let mut chain: Vec<(Vec<RowKey>, DataPath)> = Vec::new();
-                        let mut names: Vec<String> = Vec::new();
-                        let mut step = Step::Row(at.clone(), path.clone());
-                        loop {
-                            let landing = match step {
+                        // Depth first over every landing: a `-> effective` slot on the way
+                        // reads each of its bodies. Each path carries its own chain.
+                        let mut walks: Vec<BindingWalk<'_>> =
+                            vec![(Step::Row(at.clone(), path.clone()), Vec::new(), Vec::new())];
+                        while let Some((step, mut chain, mut names)) = walks.pop() {
+                            let landings = match step {
                                 Step::Plan(path) => match self.data.get(&path) {
                                     Some(DataDefinition::Reference {
                                         target: target @ ReferenceTarget::Data(_),
                                         ..
                                     }) => self.target_landing(None, target),
-                                    _ => break,
+                                    _ => continue,
                                 },
                                 Step::Row(at, slot) => {
                                     let read = (at.key(), slot.clone());
@@ -2490,7 +2746,7 @@ impl<'a> Graph<'a> {
                                                 ),
                                             ));
                                         }
-                                        break;
+                                        continue;
                                     }
                                     let segments = at.import_segments().expect(
                                         "BUG: binding cycles walk `uses` rows only: imports, their nested instances, and `uses` hops",
@@ -2505,30 +2761,33 @@ impl<'a> Graph<'a> {
                                             target: target @ ReferenceTarget::Data(_),
                                             hops,
                                         }) => self.target_landing(at.scope(*hops), target),
-                                        Some(_) => break,
+                                        Some(_) => continue,
                                         None => match template.reference_ends.get(&slot) {
                                             Some(ReferenceEnd::Promptable(end)) => self
                                                 .target_landing(
                                                     Some(at.clone()),
                                                     &ReferenceTarget::Data(end.clone()),
                                                 ),
-                                            Some(ReferenceEnd::Rule(_)) | None => break,
+                                            Some(ReferenceEnd::Rule(_)) | None => continue,
                                         },
                                     }
                                 }
                             };
-                            step = match landing {
-                                Landing::Row(ForcedRead {
-                                    at,
-                                    end: RowEnd::Data(slot),
-                                }) => Step::Row(at, slot),
-                                Landing::Plan(RowEnd::Data(path)) => Step::Plan(path),
-                                Landing::Row(ForcedRead {
-                                    end: RowEnd::Rule(_),
-                                    ..
-                                })
-                                | Landing::Plan(RowEnd::Rule(_)) => break,
-                            };
+                            for landing in landings {
+                                let next = match landing {
+                                    Landing::Row(ForcedRead {
+                                        at,
+                                        end: RowEnd::Data(slot),
+                                    }) => Step::Row(at, slot),
+                                    Landing::Plan(RowEnd::Data(path)) => Step::Plan(path),
+                                    Landing::Row(ForcedRead {
+                                        end: RowEnd::Rule(_),
+                                        ..
+                                    })
+                                    | Landing::Plan(RowEnd::Rule(_)) => continue,
+                                };
+                                walks.push((next, chain.clone(), names.clone()));
+                            }
                         }
                     }
                     Some(_) | None => {}
@@ -2999,6 +3258,8 @@ type GraphBuildOk<'a> = (
     Vec<Error>,
     ResolvedTypesMap<'a>,
     InstanceLists,
+    IndexMap<GlobalKey, GlobalBodies>,
+    IndexMap<GlobalKey, DataPath>,
 );
 
 struct GraphBuilder<'a, 'i> {
@@ -3021,6 +3282,10 @@ struct GraphBuilder<'a, 'i> {
     /// Local rules named on a self-list row while converting; marked [`RuleNode::recursive`]
     /// after every rule node exists.
     self_list_row_rules: BTreeSet<RulePath>,
+    /// Every global the plan reaches, with its bodies ([`Self::add_global_slots`]).
+    globals: IndexMap<GlobalKey, GlobalBodies>,
+    /// The provider slot of each global this spec writes `uses global x -> with` for.
+    providers: IndexMap<GlobalKey, DataPath>,
 }
 
 struct RuleExpressionConversion<'a, 'b> {
@@ -3791,7 +4056,7 @@ impl<'a> Graph<'a> {
         effective: &EffectiveDate,
         limits: &'a ResourceLimits,
         interners: &mut instance_list::PassInterners,
-    ) -> Result<(Graph<'a>, ResolvedSpecTypes), Vec<Error>> {
+    ) -> Result<(Graph<'a>, Arc<ResolvedSpecTypes>), Vec<Error>> {
         let boundary_errors = validate_ast_source_locations(ordered_dependencies);
         if !boundary_errors.is_empty() {
             return Err(boundary_errors);
@@ -3823,22 +4088,30 @@ impl<'a> Graph<'a> {
             errors.extend(type_resolver.register_all(&node.repository, node.spec));
         }
 
-        let (data, rules, dropped_rules, graph_errors, local_types, instance_lists) =
-            match GraphBuilder::build(
-                context,
-                repository,
-                main_spec,
-                effective,
-                &type_resolver,
-                limits,
-                interners,
-            ) {
-                Ok(built) => built,
-                Err(build_errors) => {
-                    errors.extend(build_errors);
-                    return Err(errors);
-                }
-            };
+        let (
+            data,
+            rules,
+            dropped_rules,
+            graph_errors,
+            local_types,
+            instance_lists,
+            globals,
+            providers,
+        ) = match GraphBuilder::build(
+            context,
+            repository,
+            main_spec,
+            effective,
+            &type_resolver,
+            limits,
+            interners,
+        ) {
+            Ok(built) => built,
+            Err(build_errors) => {
+                errors.extend(build_errors);
+                return Err(errors);
+            }
+        };
 
         let mut graph = Graph {
             data,
@@ -3850,6 +4123,8 @@ impl<'a> Graph<'a> {
             rule_candidates: HashMap::new(),
             main_spec,
             instance_lists,
+            globals,
+            providers,
             show_imports: ShowImports::default(),
             show_edges: BTreeMap::new(),
             show_order: Vec::new(),
@@ -4214,6 +4489,8 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
             )),
             interners,
             self_list_row_rules: BTreeSet::new(),
+            globals: IndexMap::new(),
+            providers: IndexMap::new(),
         };
 
         builder.build_spec(main_spec, repository, effective, type_resolver);
@@ -4231,6 +4508,8 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
             builder.errors,
             builder.local_types,
             builder.instance_lists,
+            builder.globals,
+            builder.providers,
         ))
     }
 
@@ -4563,7 +4842,7 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
                 let mut walk_effective = effective.clone();
                 let mut binding_resolved = true;
 
-                for segment in &binding_reference.segments {
+                for (depth, segment) in binding_reference.segments.iter().enumerate() {
                     let Some(seg_data) = walk_spec.data.iter().find(|field| {
                         field.reference.segments.is_empty() && field.reference.name == *segment
                     }) else {
@@ -4575,6 +4854,52 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
                     };
 
                     match &seg_data.value {
+                        ParsedDataValue::Import {
+                            global: true,
+                            bindings: copy_bindings,
+                            spec_ref: global_ref,
+                            ..
+                        } if copy_bindings.is_empty() => {
+                            self.errors.push(Error::validation_with_context(
+                                format!(
+                                    "binding `{binding_reference}` writes into `{segment}`, which `{spec}` imports with `uses global`: a global instance takes only evaluation data",
+                                    spec = walk_spec.name,
+                                ),
+                                Some(binding.source_location.clone()),
+                                Some(format!(
+                                    "supply it as evaluation data of the global instance `global.{global}`, or provide the global in '{writer}' (`uses global {global_ref} -> with ...`)",
+                                    global = global_ref.name,
+                                    writer = spec.name,
+                                )),
+                                Some(self.main_spec),
+                                None,
+                            ));
+                            binding_resolved = false;
+                            break;
+                        }
+                        // A provider's fields are bound or read the global outside it:
+                        // all sealed. Only its own `-> with` (depth 0) writes them.
+                        ParsedDataValue::Import {
+                            global: true,
+                            spec_ref: global_ref,
+                            ..
+                        } if depth > 0 => {
+                            self.errors.push(Error::validation_with_context(
+                                format!(
+                                    "binding `{binding_reference}` writes into `{segment}`, which `{spec}` provides with `uses global {global_ref} -> with`: a provided global is sealed",
+                                    spec = walk_spec.name,
+                                ),
+                                Some(binding.source_location.clone()),
+                                Some(format!(
+                                    "bind it in the `uses global {global_ref} -> with` of '{spec}'",
+                                    spec = walk_spec.name,
+                                )),
+                                Some(self.main_spec),
+                                None,
+                            ));
+                            binding_resolved = false;
+                            break;
+                        }
                         ParsedDataValue::Import {
                             spec_ref,
                             effective_ref: Some(_),
@@ -6311,7 +6636,13 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
         frame: &SpecTypesFrame<'a>,
         type_resolver: &TypeResolver<'a>,
     ) -> bool {
-        match type_resolver.resolve_and_validate(frame.spec, &frame.effective, &self.local_types) {
+        // One slice of one version resolves once per pass: every template reaching it
+        // shares the resolution (see `SpecTypesInterner`).
+        let identity = type_resolver.identity_at(&frame.repository, frame.spec, &frame.effective);
+        let local_types = &self.local_types;
+        match self.interners.spec_types.get_or_resolve(identity, || {
+            type_resolver.resolve_and_validate(frame.spec, &frame.effective, local_types)
+        }) {
             Ok(resolved_types) => {
                 self.local_types
                     .push((Arc::clone(&frame.repository), frame.spec, resolved_types));
@@ -6355,7 +6686,8 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
                 imports.entry(data.reference.name.clone()).or_insert(import);
             }
         }
-        let bindings = self.resolve_instance_alias_bindings(bindings, spec, &imports);
+        let mut bindings = self.resolve_instance_alias_bindings(bindings, spec, &imports);
+        self.add_global_provider_wires(spec, spec_repository, &imports, &mut bindings);
 
         for data in &spec.data {
             if !data.reference.is_local()
@@ -6363,9 +6695,16 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
             {
                 continue;
             }
-            if matches!(data.value, ParsedDataValue::Import { .. }) {
+            if let ParsedDataValue::Import {
+                global,
+                bindings: written,
+                ..
+            } = &data.value
+            {
                 if let Some(planned) = imports.get(&data.reference.name) {
-                    self.add_import(data, planned, &bindings, spec);
+                    let global_key = (*global && written.is_empty())
+                        .then(|| global_key(spec_repository, planned.primary_identity()));
+                    self.add_import(data, planned, &bindings, spec, global_key);
                 }
                 continue;
             }
@@ -6378,6 +6717,7 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
                 self.plan_instance_list(data, spec, spec_repository, effective, &bindings);
             }
         }
+        self.add_global_slots(spec, spec_repository, &imports);
 
         let data_map: HashMap<String, &LemmaData> = spec
             .data
@@ -6393,6 +6733,335 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
                 &data_map,
                 &rule_names,
                 effective,
+            );
+        }
+    }
+
+    /// `uses global x -> with y: v` provides the global `x` to every `uses global x` below
+    /// this spec: every data field of `x` the provider does not bind reads the global
+    /// outside this spec (`global.x.f`), as a sealed wire.
+    fn add_global_provider_wires(
+        &mut self,
+        spec: &LemmaSpec,
+        spec_repository: &Arc<LemmaRepository>,
+        imports: &HashMap<String, PlannedImport>,
+        bindings: &mut DataBindings,
+    ) {
+        for data in &spec.data {
+            let ParsedDataValue::Import {
+                global: true,
+                bindings: written,
+                ..
+            } = &data.value
+            else {
+                continue;
+            };
+            if written.is_empty() {
+                continue;
+            }
+            let alias = &data.reference.name;
+            let Some(planned) = imports.get(alias) else {
+                continue;
+            };
+            let PlannedImport::Static { identity, template } = planned else {
+                self.errors.push(self.engine_error(
+                    format!(
+                        "`uses global {alias}` with `-> with` provides one spec version; it cannot use `-> effective`"
+                    ),
+                    &data.source_location,
+                ));
+                continue;
+            };
+            let key = global_key(spec_repository, identity);
+            self.providers
+                .entry(key.clone())
+                .or_insert_with(|| DataPath::local(alias.clone()));
+            let global_alias = key.alias_in(spec_repository.name.as_deref());
+            let hop = PathSegment::import(&global_alias, identity);
+            for (path, definition) in &template.data {
+                if !path.segments.is_empty() || matches!(definition, DataDefinition::Import { .. })
+                {
+                    continue;
+                }
+                let binding_key = vec![alias.clone(), path.data.clone()];
+                if bindings.keys().any(|bound| bound.starts_with(&binding_key)) {
+                    continue;
+                }
+                bindings.insert(
+                    binding_key,
+                    (
+                        BindingValue::Reference {
+                            target: ReferenceTarget::Data(DataPath {
+                                segments: vec![hop.clone()],
+                                data: path.data.clone(),
+                            }),
+                        },
+                        data.source_location.clone(),
+                    ),
+                );
+            }
+        }
+    }
+
+    /// The `-> effective` slots of global `key` that read this spec's provider of `key`,
+    /// with the bodies each can select. They are reached from this spec through `uses`
+    /// imports, instance lists and provider rows (`uses global y -> with`). A consumer
+    /// slot `uses global y` is not followed: it reads a provider around it or the
+    /// global's instance, and a global's instance is outside every provider. A spec that
+    /// provides `key` itself is not entered: its subtree reads its own provider.
+    fn effective_readers_of_provider(
+        &self,
+        spec: &LemmaSpec,
+        imports: &HashMap<String, PlannedImport>,
+        key: &GlobalKey,
+    ) -> Vec<(SpecIdentity, Vec<SpecIdentity>)> {
+        let mut pending: Vec<&ExecutionPlan> = Vec::new();
+        for data in &spec.data {
+            let ParsedDataValue::Import {
+                global, bindings, ..
+            } = &data.value
+            else {
+                continue;
+            };
+            if *global && bindings.is_empty() {
+                continue;
+            }
+            match imports.get(&data.reference.name) {
+                Some(PlannedImport::Static { template, .. }) => pending.push(template),
+                Some(PlannedImport::Dynamic { candidates, .. }) => {
+                    pending.extend(candidates.iter().map(|(_, template)| template.as_ref()));
+                }
+                None => {}
+            }
+        }
+        for source in self.instance_lists.sources.values() {
+            if source.identity == self.instance_lists.self_identity {
+                continue;
+            }
+            pending.push(
+                self.instance_lists
+                    .templates
+                    .get(&source.identity)
+                    .expect("BUG: an instance list's row spec has a template"),
+            );
+        }
+        let mut seen: HashSet<&SpecIdentity> = HashSet::new();
+        let mut readers = Vec::new();
+        while let Some(template) = pending.pop() {
+            if !seen.insert(&template.identity) || template.providers.contains_key(key) {
+                continue;
+            }
+            for (path, definition) in &template.data {
+                let DataDefinition::Import {
+                    row,
+                    pin,
+                    candidates,
+                    global,
+                    ..
+                } = definition
+                else {
+                    continue;
+                };
+                match global {
+                    // A plan's own `global.x` slot: read only as the root's instance.
+                    Some(_) if semantics::is_global_slot_name(&path.data) => {}
+                    Some(slot_key) if template.providers.get(slot_key) == Some(path) => {
+                        pending.push(template.row_template(&row.identity));
+                    }
+                    Some(slot_key) => {
+                        if slot_key == key && pin.is_some() {
+                            readers.push((
+                                template.identity.clone(),
+                                candidates.keys().cloned().collect(),
+                            ));
+                        }
+                    }
+                    None if pin.is_some() => {
+                        pending.extend(
+                            candidates
+                                .keys()
+                                .map(|identity| template.row_template(identity)),
+                        );
+                    }
+                    None => pending.push(template.row_template(&row.identity)),
+                }
+            }
+            for source in template.instance_lists.values() {
+                pending.push(template.row_template(&source.identity));
+            }
+        }
+        readers
+    }
+
+    /// One `uses` slot per global this plan reaches (its own `uses global` slots and every
+    /// global of the templates it holds), named [`GlobalKey::alias_in`]. Every global
+    /// slot at any depth reads that slot's instance. One global names one spec body.
+    fn add_global_slots(
+        &mut self,
+        spec: &LemmaSpec,
+        spec_repository: &Arc<LemmaRepository>,
+        imports: &HashMap<String, PlannedImport>,
+    ) {
+        // Per global: its bodies, and the static body with the spec that names it first.
+        let mut globals: IndexMap<GlobalKey, (GlobalBodies, Option<String>)> = IndexMap::new();
+        let mut conflicts: Vec<(String, Source)> = Vec::new();
+        let mut note = |globals: &mut IndexMap<GlobalKey, (GlobalBodies, Option<String>)>,
+                        key: GlobalKey,
+                        found: &GlobalBodies,
+                        declarer: String,
+                        source: &Source| {
+            let (known, first) = globals.entry(key.clone()).or_default();
+            if let Some(fixed) = &found.fixed {
+                match &known.fixed {
+                    Some(existing) if existing != fixed => conflicts.push((
+                        format!(
+                            "`uses global` of '{key}' names {existing} in {} and {fixed} in {declarer}; one global is one spec version",
+                            first.as_deref().expect("BUG: a fixed body has its declarer")
+                        ),
+                        source.clone(),
+                    )),
+                    Some(_) => {}
+                    None => {
+                        known.fixed = Some(fixed.clone());
+                        *first = Some(declarer);
+                    }
+                }
+            }
+            known.bodies.extend(found.bodies.iter().cloned());
+        };
+        // Per global, the `uses global` slots this spec writes for it.
+        let mut own: IndexMap<GlobalKey, Vec<&LemmaData>> = IndexMap::new();
+        for data in &spec.data {
+            let ParsedDataValue::Import { global: true, .. } = &data.value else {
+                continue;
+            };
+            let Some(planned) = imports.get(&data.reference.name) else {
+                continue;
+            };
+            own.entry(global_key(spec_repository, planned.primary_identity()))
+                .or_default()
+                .push(data);
+            let found = match planned {
+                PlannedImport::Static { identity, .. } => GlobalBodies {
+                    fixed: Some(identity.as_ref().clone()),
+                    bodies: [identity.as_ref().clone()].into_iter().collect(),
+                },
+                PlannedImport::Dynamic { candidates, .. } => GlobalBodies {
+                    fixed: None,
+                    bodies: candidates
+                        .iter()
+                        .map(|(identity, _)| identity.as_ref().clone())
+                        .collect(),
+                },
+            };
+            note(
+                &mut globals,
+                global_key(spec_repository, planned.primary_identity()),
+                &found,
+                format!("'{}'", spec.name),
+                &data.source_location,
+            );
+        }
+        for (key, slots) in &own {
+            if slots.len() > 1 && self.providers.contains_key(key) {
+                let names: Vec<String> = slots
+                    .iter()
+                    .map(|data| format!("`{}`", data.reference.name))
+                    .collect();
+                self.errors.push(self.engine_error(
+                    format!(
+                        "'{}' writes `uses global` {} for '{key}' and provides it with `-> with`; the spec and every spec below it read one instance of a global",
+                        spec.name,
+                        names.join(" and "),
+                    ),
+                    &slots[1].source_location,
+                ));
+            }
+        }
+        let mut effective_under_provider: Vec<(String, Source)> = Vec::new();
+        for (key, provider) in &self.providers {
+            let (provided, provider_source) = match self.data.get(provider) {
+                Some(DataDefinition::Import { row, source, .. }) => (&row.identity, source),
+                other => {
+                    panic!("BUG: provider `{provider}` of '{key}' is not an import: {other:?}")
+                }
+            };
+            for (reader, bodies) in self.effective_readers_of_provider(spec, imports, key) {
+                if bodies.iter().any(|body| body != provided.as_ref()) {
+                    effective_under_provider.push((
+                        format!(
+                            "`uses global {provider}` in '{}' provides {provided} of '{key}', but '{reader}' reads '{key}' with `-> effective`; a provider serves one spec version",
+                            spec.name,
+                        ),
+                        provider_source.clone(),
+                    ));
+                }
+            }
+        }
+        if let Some(first) = spec.data.first() {
+            for template in self.instance_lists.templates.values() {
+                for (key, found) in &template.globals {
+                    note(
+                        &mut globals,
+                        key.clone(),
+                        found,
+                        format!("'{}'", template.identity),
+                        &first.source_location,
+                    );
+                }
+            }
+        }
+        for (message, source) in conflicts {
+            self.errors.push(self.engine_error(message, &source));
+        }
+        for (message, source) in effective_under_provider {
+            self.errors.push(self.engine_error(message, &source));
+        }
+        for (key, (found, _)) in globals {
+            let alias = key.alias_in(spec_repository.name.as_deref());
+            let mut rows: BTreeMap<SpecIdentity, Arc<RowInstance>> = BTreeMap::new();
+            for identity in &found.bodies {
+                let template = Arc::clone(
+                    self.instance_lists
+                        .templates
+                        .get(identity)
+                        .expect("BUG: a global's spec body is a recorded template"),
+                );
+                let identity = Arc::new(identity.clone());
+                let row = self.binding_row(RowWrite {
+                    base: vec![None; template.data.len()],
+                    identity: Arc::clone(&identity),
+                    template: Arc::clone(&template),
+                    origin: RowOrigin::Import {
+                        alias: Arc::from(alias.as_str()),
+                    },
+                    bindings: IndexMap::new(),
+                    prefix: vec![PathSegment::import(&alias, &identity)],
+                    hops: 0,
+                });
+                rows.insert(identity.as_ref().clone(), row);
+            }
+            let primary = found
+                .fixed
+                .as_ref()
+                .or_else(|| found.bodies.iter().next())
+                .expect("BUG: a global has a body");
+            let row = Arc::clone(&rows[primary]);
+            self.globals.insert(key.clone(), found);
+            self.data.insert(
+                DataPath::local(alias),
+                DataDefinition::Import {
+                    row,
+                    pin: None,
+                    candidates: rows,
+                    global: Some(key),
+                    source: spec
+                        .data
+                        .first()
+                        .expect("BUG: a plan that reaches a global has a `uses` row")
+                        .source_location
+                        .clone(),
+                },
             );
         }
     }
@@ -6594,6 +7263,7 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
         planned: &PlannedImport,
         bindings: &DataBindings,
         spec: &LemmaSpec,
+        global: Option<GlobalKey>,
     ) {
         let alias = &data.reference.name;
         let data_path = DataPath::local(alias.clone());
@@ -6621,6 +7291,7 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
                         row,
                         pin: None,
                         candidates: BTreeMap::new(),
+                        global,
                         source: data.source_location.clone(),
                     },
                 );
@@ -6672,6 +7343,7 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
                         row,
                         pin: Some(pin.clone()),
                         candidates: candidate_rows,
+                        global,
                         source: data.source_location.clone(),
                     },
                 );
@@ -7680,29 +8352,37 @@ impl<'a, 'i> GraphBuilder<'a, 'i> {
                     .find(|(_, s, _)| discovery::same_loaded_spec(s, ctx.spec))
                     .map(|(_, _, t)| t);
                 let unit_index = resolved_spec_types.map(|dt| &dt.unit_index);
-                let resolved_map = resolved_spec_types.map(|dt| &dt.resolved);
-                let semantic_target =
-                    match conversion_target_to_semantic(target, unit_index, resolved_map) {
-                        Ok(t) => t,
-                        Err(msg) => {
-                            let full_msg = unit_index
-                                .map(|idx| {
-                                    let mut valid: Vec<&str> =
-                                        idx.keys().map(String::as_str).collect();
-                                    valid.sort_unstable();
-                                    format!("{} Valid units: {}", msg, valid.join(", "))
-                                })
-                                .unwrap_or(msg);
-                            self.errors.push(Error::validation_with_context(
-                                full_msg,
-                                expr.source().cloned(),
-                                None::<String>,
-                                Some(self.main_spec),
-                                None,
-                            ));
-                            return None;
-                        }
-                    };
+                // A unit target resolves like a unit literal: in a list's arguments the
+                // row's own units come first.
+                let semantic_target = match target {
+                    ast::ConversionTarget::Type(kind) => Ok(SemanticConversionTarget::Type(*kind)),
+                    ast::ConversionTarget::Unit { unit_name } => self
+                        .resolve_unit_ref_in_scopes(ctx.spec, unit_name, &ctx.row_scopes)
+                        .map(|(bare, owning_type)| SemanticConversionTarget::Unit {
+                            unit_name: bare,
+                            owning_type,
+                        }),
+                };
+                let semantic_target = match semantic_target {
+                    Ok(t) => t,
+                    Err(msg) => {
+                        let full_msg = unit_index
+                            .map(|idx| {
+                                let mut valid: Vec<&str> = idx.keys().map(String::as_str).collect();
+                                valid.sort_unstable();
+                                format!("{} Valid units: {}", msg, valid.join(", "))
+                            })
+                            .unwrap_or(msg);
+                        self.errors.push(Error::validation_with_context(
+                            full_msg,
+                            expr.source().cloned(),
+                            None::<String>,
+                            Some(self.main_spec),
+                            None,
+                        ));
+                        return None;
+                    }
+                };
 
                 Some(ctx.push(
                     ExpressionKind::UnitConversion(converted_value, semantic_target),
@@ -8769,6 +9449,22 @@ struct RowWrite {
     hops: u32,
 }
 
+/// The read a `-> effective` pin makes.
+fn pin_end(pin: &ImportEffectivePin) -> RowEnd {
+    match pin {
+        ImportEffectivePin::Data(path) => RowEnd::Data(path.clone()),
+        ImportEffectivePin::Rule(rule) => RowEnd::Rule(rule.clone()),
+    }
+}
+
+/// The global `uses global` in `declaring` names for the spec body `identity`.
+fn global_key(declaring: &LemmaRepository, identity: &SpecIdentity) -> GlobalKey {
+    GlobalKey {
+        repository: declaring.name.as_deref().map(Arc::from),
+        spec: Arc::from(identity.spec.as_str()),
+    }
+}
+
 /// Aliases named by the [`BindingValue::InstanceAliases`] values of `bindings`, in
 /// binding order, each once.
 fn aliases_named(bindings: &DataBindings) -> Vec<String> {
@@ -8908,7 +9604,10 @@ fn nodes_on_cycles<'k, K: Ord>(
 
 /// Scale targets of every unscaled measure in `value` of type `lemma_type`,
 /// including range endpoints and the items of a value list.
-fn scale_targets_of_unscaled(value: &ValueKind, lemma_type: &LemmaType) -> Vec<ReferenceTarget> {
+pub(crate) fn scale_targets_of_unscaled(
+    value: &ValueKind,
+    lemma_type: &LemmaType,
+) -> Vec<ReferenceTarget> {
     let mut found = Vec::new();
     let mut pending: Vec<(&ValueKind, &LemmaType)> = vec![(value, lemma_type)];
     while let Some((value, lemma_type)) = pending.pop() {
@@ -8951,7 +9650,7 @@ fn find_types_by_spec<'b>(
     types
         .iter()
         .find(|(_, s, _)| discovery::same_loaded_spec(s, spec))
-        .map(|(_, _, t)| t)
+        .map(|(_, _, t)| t.as_ref())
 }
 
 /// The one measure scope of a plan: the main spec's resolved unit index and
@@ -11596,6 +12295,15 @@ fn check_instance_find(
     }
     let mut errors = Vec::new();
     for (key_expression, key_field) in keys.iter().zip(fields) {
+        let row_data = match &template {
+            RowFields::Plan(plan) => &plan.data,
+            RowFields::Root(graph) => &graph.data,
+        };
+        if !row_data.contains_key(&key_field.path) {
+            // A `-> key` field that is not data of the row spec (a rule) has no row data
+            // type; the `-> key` check reports it.
+            continue;
+        }
         let key_expression = node.child(*key_expression);
         let end = RowEnd::Data(key_field.path.clone());
         let field_type = template.end_type(&end, typing.inferred_types);
@@ -13470,7 +14178,7 @@ rule r: i.x
                 let types = resolver
                     .resolve_and_validate(spec, &EffectiveDate::Origin, local_types)
                     .unwrap_or_else(|e| panic!("resolve {} failed: {:?}", spec.name, e));
-                local_types.push((Arc::clone(repo), *spec, types));
+                local_types.push((Arc::clone(repo), *spec, Arc::new(types)));
             }
         }
 
@@ -13582,10 +14290,13 @@ rule r: i.x
         #[test]
         fn find_unique_ignores_polluted_resolved_map() {
             let (mut map, worker_spec, decomp, alpha_torque) = worker_torque_fixture();
-            map.iter_mut()
+            let worker_types = &mut map
+                .iter_mut()
                 .find(|(_, s, _)| discovery::same_loaded_spec(s, worker_spec))
                 .expect("worker must be in resolved map")
-                .2
+                .2;
+            Arc::get_mut(worker_types)
+                .expect("the fixture holds the only reference to its types")
                 .resolved = IndexMap::new();
 
             let unique = find_unique_measure_type_in_unit_index(

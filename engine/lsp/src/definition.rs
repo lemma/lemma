@@ -141,6 +141,7 @@ fn collect_hits(
                 spec_ref,
                 bindings,
                 effective_ref,
+                global: _,
             } => {
                 hit_spec_ref(spec, spec_ref, consumer_repo, offset, hits);
                 let alias = data.reference.name.clone();

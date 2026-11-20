@@ -84,7 +84,7 @@ impl LogisticsFixture {
     pub const SPEC_NAME: &'static str = "rate_shop";
     pub const TERMINAL_RULE: &'static str = "cheapest";
 
-    /// Shipment inputs, same values as the Java `shipmentData()`.
+    /// Shipment inputs for the rate-shop benchmark.
     pub fn inputs() -> IndexMap<String, EvaluateDataValue> {
         IndexMap::from([
             ("length_in".into(), "12".into()),
@@ -161,7 +161,7 @@ fn profile(rate_cells: usize) -> Profile {
     }
 }
 
-/// Mirrors the Java `BenchLimits.forSize(limitScale)` overrides.
+/// Resource limit overrides sized for `scale` rate cells.
 fn limits_for_scale(scale: usize, placement: CatalogPlacement) -> ResourceLimits {
     let scale = scale.max(1_000);
     let source_bytes = (16 * 1024 * 1024).max(scale * 256);

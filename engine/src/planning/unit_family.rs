@@ -6,7 +6,7 @@
 use crate::literals::{MeasureUnits, RatioUnits};
 use crate::planning::semantics::{LemmaType, TypeFamily, TypeSpecification};
 use crate::planning::unit_index::UnitIndex;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
 /// Precomputed units for one measure or ratio family in expression scope.
@@ -87,10 +87,25 @@ impl FamilyUnitCatalog {
             }
         }
 
+        // Many owners share one type Arc (every route to an instance whose type has no
+        // dynamic unit, every unit of one type): each loop below keeps the first
+        // occurrence and a repeat changes nothing, so each pair and type is visited once.
+        let mut seen_pairs: HashSet<(*const LemmaType, &str)> = HashSet::new();
+        let owner_units: Vec<(&str, &Arc<LemmaType>)> = unit_index
+            .iter_owners()
+            .map(|(bare, owner)| (bare, owner.lemma_type()))
+            .filter(|(bare, lemma_type)| seen_pairs.insert((Arc::as_ptr(lemma_type), *bare)))
+            .collect();
+        let mut seen_types: HashSet<*const LemmaType> = HashSet::new();
+        let owner_types: Vec<&Arc<LemmaType>> = owner_units
+            .iter()
+            .map(|(_, lemma_type)| *lemma_type)
+            .filter(|lemma_type| seen_types.insert(Arc::as_ptr(lemma_type)))
+            .collect();
+
         let mut measure_scales: MeasureScales = BTreeMap::new();
         let mut ratio_scales: RatioScales = BTreeMap::new();
-        for (bare, owner) in unit_index.iter_owners() {
-            let lemma_type = owner.lemma_type();
+        for &(bare, lemma_type) in &owner_units {
             let Some(family) = lemma_type.unit_family() else {
                 continue;
             };
@@ -102,8 +117,7 @@ impl FamilyUnitCatalog {
                 &mut ratio_scales,
             );
         }
-        for (_, owner) in unit_index.iter_owners() {
-            let lemma_type = owner.lemma_type();
+        for &lemma_type in &owner_types {
             let Some(family) = lemma_type.unit_family() else {
                 continue;
             };
@@ -135,8 +149,7 @@ impl FamilyUnitCatalog {
         let mut measure: BTreeMap<TypeFamily, MeasureUnits> = BTreeMap::new();
         let mut ratio: BTreeMap<TypeFamily, RatioUnits> = BTreeMap::new();
         let mut seen: BTreeSet<(TypeFamily, String)> = BTreeSet::new();
-        for (bare, owner) in unit_index.iter_owners() {
-            let lemma_type = owner.lemma_type();
+        for &(bare, lemma_type) in &owner_units {
             let Some(family) = lemma_type.unit_family() else {
                 continue;
             };
@@ -163,8 +176,7 @@ impl FamilyUnitCatalog {
                 _ => unreachable!("BUG: unit family owner must be a measure or ratio type"),
             }
         }
-        for (_, owner) in unit_index.iter_owners() {
-            let lemma_type = owner.lemma_type();
+        for &lemma_type in &owner_types {
             let Some(family) = lemma_type.unit_family() else {
                 continue;
             };

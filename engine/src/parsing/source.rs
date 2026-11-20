@@ -23,7 +23,7 @@ impl fmt::Display for SourceType {
 }
 
 impl SourceType {
-    /// Decode a binding-layer source label (JS/Hex/Java `load` labeled form) into a [`SourceType`].
+    /// Decode a binding-layer source label (JS/Hex `load` labeled form) into a [`SourceType`].
     pub fn from_binding_label(label: &str) -> Result<Self, String> {
         if label.trim().is_empty() {
             return Err("source label must be non-empty".to_string());

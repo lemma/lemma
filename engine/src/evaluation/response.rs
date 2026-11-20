@@ -817,11 +817,14 @@ impl<'a> MembersFrame<'a> {
                 return step;
             }
         }
-        if let Some(slot) = self.imports.next() {
-            let nested = InstanceKey::new(
-                Arc::clone(self.plan.import_row(Some(&self.row.row), slot, None)),
-                Some(self.row.clone()),
-            );
+        for slot in self.imports.by_ref() {
+            let caches = std::rc::Rc::clone(&walk.ctx().caches);
+            let Some(nested) =
+                crate::evaluation::read_import_key(self.plan, Some(&self.row), slot, &caches)
+            else {
+                // A `-> effective` body this request never selected here: nothing read.
+                continue;
+            };
             self.awaiting = Some(Awaiting::Import(slot.input_key()));
             return Step::Call(Frame::Instance(InstanceFrame::new(
                 nested,
@@ -853,7 +856,12 @@ impl<'a> MembersFrame<'a> {
                 Some(ReferenceEnd::Promptable(_)) | None => return None,
             },
         };
-        if matches!(slot, OperationResult::Veto(VetoType::MissingData { .. })) {
+        // Unbound data is not a member value: a field left unset, or one wired to data
+        // its owner leaves unset (`-> with x: base`, `base` unbound).
+        if matches!(
+            slot,
+            OperationResult::Veto(VetoType::MissingData { .. } | VetoType::MissingRowData { .. })
+        ) {
             return None;
         }
         let display_type =
@@ -892,7 +900,7 @@ impl<'a> MembersFrame<'a> {
         let local = walk.ctx().rule_value(plan, path).clone();
         let missing_data = if local.is_missing_data() {
             walk.ctx()
-                .missing_data_for_rule(plan, exec.normal_form, Some(&self.row))
+                .settled_missing_data_for_rule(plan, exec.normal_form, Some(&self.row))
         } else {
             Vec::new()
         };

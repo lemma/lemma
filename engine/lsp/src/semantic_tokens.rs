@@ -258,6 +258,16 @@ fn scan_rest_path_then_colon(lexer: &mut Lexer) -> bool {
     }
 }
 
+/// Whether the next tokens are a `uses` alias (`label :`).
+fn uses_alias_ahead(lexer: &mut Lexer) -> bool {
+    match lexer.peek() {
+        Ok(first) if can_be_label(&first.kind) => {
+            matches!(lexer.peek_second(), Ok(second) if second.kind == TokenKind::Colon)
+        }
+        _ => false,
+    }
+}
+
 /// Produce LSP delta-encoded semantic tokens for `text` using a stateful
 /// single-pass scan over the lexer token stream.
 ///
@@ -348,13 +358,16 @@ pub fn tokenize(text: &str) -> Vec<SemanticToken> {
                 row_mode = RowMode::None;
                 type_started = false;
                 uses_import = true;
-                uses_alias = match lexer.peek() {
-                    Ok(first) if can_be_label(&first.kind) => {
-                        matches!(lexer.peek_second(), Ok(second) if second.kind == TokenKind::Colon)
-                    }
-                    _ => false,
-                };
+                // `uses global …`: the alias check runs on the `global` token.
+                let global_next =
+                    matches!(lexer.peek(), Ok(first) if first.kind == TokenKind::Global);
+                uses_alias = !global_next && uses_alias_ahead(&mut lexer);
                 // Alias form: first token is a simple label; otherwise opaque target/qualifier.
+                expect_opaque_name = !global_next && !uses_alias;
+                Some((IDX_DECLARATION, 0))
+            }
+            TokenKind::Global if uses_import && state == HeaderState::Spec => {
+                uses_alias = uses_alias_ahead(&mut lexer);
                 expect_opaque_name = !uses_alias;
                 Some((IDX_DECLARATION, 0))
             }
@@ -1028,6 +1041,38 @@ mod tests {
                 IDX_DECLARATION,
                 IDX_PROPERTY,
                 IDX_PUNCTUATION,
+                IDX_REFERENCE,
+            ]
+        );
+    }
+
+    #[test]
+    fn uses_global_is_declaration_then_target() {
+        assert_eq!(
+            token_types("spec s\nuses global scales"),
+            vec![
+                IDX_DECLARATION,
+                IDX_CLASS,
+                IDX_DECLARATION,
+                IDX_DECLARATION,
+                IDX_REFERENCE,
+            ]
+        );
+    }
+
+    #[test]
+    fn uses_global_with_alias_and_qualifier() {
+        assert_eq!(
+            token_types("spec s\nuses global rate: @iso/rates eur 2026"),
+            vec![
+                IDX_DECLARATION,
+                IDX_CLASS,
+                IDX_DECLARATION,
+                IDX_DECLARATION,
+                IDX_PROPERTY,
+                IDX_PUNCTUATION,
+                IDX_REFERENCE,
+                IDX_REFERENCE,
                 IDX_REFERENCE,
             ]
         );

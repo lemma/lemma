@@ -23,8 +23,9 @@ const SHIPPING: &str = include_str!("../benches/specs/shipping.lemma");
 /// Text and list values share their storage, so cell reads clone no payload; the
 /// request caches (row contexts and run-data row overrides) are one `Rc` per evaluate.
 /// Run-data bindings are keyed by data slot, so binding an input clones no path; the
-/// active-rule set of the frame stack is one allocation.
-const SHIPPING_EVAL_ALLOCATIONS: usize = 45;
+/// active-rule set of the frame stack is one allocation, and so is the active-cell set
+/// (each instance evaluates a cell at most once at a time).
+const SHIPPING_EVAL_ALLOCATIONS: usize = 46;
 
 fn shipping_effective() -> DateTimeValue {
     DateTimeValue {

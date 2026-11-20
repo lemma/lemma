@@ -304,20 +304,20 @@ fn two_distinct_dynamic_units_in_compound_loads() {
         r#"
 spec bedragen
 uses lemma units
-data koers_eur_usd: number
-data consumenteneenheid_in_kilogram: number
+data eur_usd_rate: number
+data pack_in_kilogram: number
 data money: measure
     -> unit eur: 1.00
     -> unit usd: eur_per_usd
-data massa: units.mass
-    -> unit consumenteneenheid: consumenteneenheid_in_kilogram
-data gewichtsprijs: measure
+data pack_mass: units.mass
+    -> unit pack: pack_in_kilogram
+data mass_price: measure
     -> unit eur_per_kg: eur/kilogram
     -> unit usd_per_kg: usd/kilogram
-    -> unit eur_per_ce: eur/consumenteneenheid
-    -> unit usd_per_ce: usd/consumenteneenheid
+    -> unit eur_per_ce: eur/pack
+    -> unit usd_per_ce: usd/pack
 rule eur_per_usd:
-    1 / koers_eur_usd
+    1 / eur_usd_rate
 "#,
     );
 }
@@ -331,15 +331,15 @@ fn convert_two_distinct_dynamic_compound_units() {
 spec bedragen
 uses lemma units
 data usd_rate: number
-data consumenteneenheid_in_kilogram: number
+data pack_in_kilogram: number
 data money: measure
     -> unit eur: 1.00
     -> unit usd: usd_rate
-data massa: units.mass
-    -> unit consumenteneenheid: consumenteneenheid_in_kilogram
-data gewichtsprijs: measure
+data pack_mass: units.mass
+    -> unit pack: pack_in_kilogram
+data mass_price: measure
     -> unit eur_per_kg: eur/kilogram
-    -> unit usd_per_ce: usd/consumenteneenheid
+    -> unit usd_per_ce: usd/pack
 rule in_eur: 1 usd_per_ce as eur_per_kg
 rule in_usd_ce: 1.6 eur_per_kg as usd_per_ce
 "#,
@@ -347,10 +347,7 @@ rule in_usd_ce: 1.6 eur_per_kg as usd_per_ce
     let response = run(
         &engine,
         "bedragen",
-        data(&[
-            ("usd_rate", "0.8"),
-            ("consumenteneenheid_in_kilogram", "0.5"),
-        ]),
+        data(&[("usd_rate", "0.8"), ("pack_in_kilogram", "0.5")]),
         false,
     );
     // 1 usd_per_ce = 0.8 / 0.5 = 1.6 eur_per_kg
@@ -373,26 +370,26 @@ fn unbound_either_scale_on_two_dynamic_compound_is_missing_data() {
 spec bedragen
 uses lemma units
 data usd_rate: number
-data consumenteneenheid_in_kilogram: number
+data pack_in_kilogram: number
 data money: measure
     -> unit eur: 1.00
     -> unit usd: usd_rate
-data massa: units.mass
-    -> unit consumenteneenheid: consumenteneenheid_in_kilogram
-data gewichtsprijs: measure
-    -> unit usd_per_ce: usd/consumenteneenheid
+data pack_mass: units.mass
+    -> unit pack: pack_in_kilogram
+data mass_price: measure
+    -> unit usd_per_ce: usd/pack
 rule x: 1 usd_per_ce
 "#,
     );
     let missing_usd = run(
         &engine,
         "bedragen",
-        data(&[("consumenteneenheid_in_kilogram", "0.5")]),
+        data(&[("pack_in_kilogram", "0.5")]),
         false,
     );
     assert_missing_scale(&missing_usd, "x", "usd_rate");
     let missing_ce = run(&engine, "bedragen", data(&[("usd_rate", "0.8")]), false);
-    assert_missing_scale(&missing_ce, "x", "consumenteneenheid_in_kilogram");
+    assert_missing_scale(&missing_ce, "x", "pack_in_kilogram");
 }
 
 #[test]
@@ -404,21 +401,21 @@ fn zero_either_scale_on_two_dynamic_compound_vetoes() {
 spec bedragen
 uses lemma units
 data usd_rate: number
-data consumenteneenheid_in_kilogram: number
+data pack_in_kilogram: number
 data money: measure
     -> unit eur: 1.00
     -> unit usd: usd_rate
-data massa: units.mass
-    -> unit consumenteneenheid: consumenteneenheid_in_kilogram
-data gewichtsprijs: measure
-    -> unit usd_per_ce: usd/consumenteneenheid
+data pack_mass: units.mass
+    -> unit pack: pack_in_kilogram
+data mass_price: measure
+    -> unit usd_per_ce: usd/pack
 rule x: 1 usd_per_ce
 "#,
     );
     let zero_usd = run(
         &engine,
         "bedragen",
-        data(&[("usd_rate", "0"), ("consumenteneenheid_in_kilogram", "0.5")]),
+        data(&[("usd_rate", "0"), ("pack_in_kilogram", "0.5")]),
         false,
     );
     let r = rule(&zero_usd, "x");
@@ -430,7 +427,7 @@ rule x: 1 usd_per_ce
     let zero_ce = run(
         &engine,
         "bedragen",
-        data(&[("usd_rate", "0.8"), ("consumenteneenheid_in_kilogram", "0")]),
+        data(&[("usd_rate", "0.8"), ("pack_in_kilogram", "0")]),
         false,
     );
     let r = rule(&zero_ce, "x");
@@ -451,28 +448,28 @@ repo r
 
 spec bedragen
 uses lemma units
-data koers_eur_usd: number
-data consumenteneenheid_in_kilogram: number
+data eur_usd_rate: number
+data pack_in_kilogram: number
 data money: measure
     -> unit eur: 1.00
     -> unit usd: eur_per_usd
-data massa: units.mass
-    -> unit consumenteneenheid: consumenteneenheid_in_kilogram
-data gewichtsprijs: measure
+data pack_mass: units.mass
+    -> unit pack: pack_in_kilogram
+data mass_price: measure
     -> unit eur_per_kg: eur/kilogram
-    -> unit usd_per_ce: usd/consumenteneenheid
+    -> unit usd_per_ce: usd/pack
 rule eur_per_usd:
-    1 / koers_eur_usd
+    1 / eur_usd_rate
 
 spec quote
 uses a: bedragen
-    -> with koers_eur_usd: 1.25
-    -> with consumenteneenheid_in_kilogram: 0.5
+    -> with eur_usd_rate: 1.25
+    -> with pack_in_kilogram: 0.5
 uses b: bedragen
-    -> with koers_eur_usd: 2
-    -> with consumenteneenheid_in_kilogram: 0.25
-rule left: 1 a.gewichtsprijs.usd_per_ce as a.gewichtsprijs.eur_per_kg
-rule right: 1 b.gewichtsprijs.usd_per_ce as b.gewichtsprijs.eur_per_kg
+    -> with eur_usd_rate: 2
+    -> with pack_in_kilogram: 0.25
+rule left: 1 a.mass_price.usd_per_ce as a.mass_price.eur_per_kg
+rule right: 1 b.mass_price.usd_per_ce as b.mass_price.eur_per_kg
 "#,
     );
     let response = run_in_repo(&engine, Some("r"), "quote", IndexMap::new(), false);
@@ -3285,5 +3282,81 @@ rule mixed: (lines -> first).amount + 10 eur
     assert!(
         !m.contains_key("gbp"),
         "a local literal has no gbp factor; mixed must not inherit the row's gbp: {m:?}"
+    );
+}
+
+/// A row context first entered for one dynamic scale (`usd`) still resolves the wired
+/// input of another scale of the same template (`piece`) before that scale settles.
+#[test]
+fn wired_scale_input_resolves_when_row_context_opens_for_another_scale() {
+    let mut engine = Engine::new();
+    load(
+        &mut engine,
+        r#"
+spec units_of_trade
+
+uses lemma units
+
+data usd_per_eur: number
+
+data piece_weight: units.mass
+
+data money: measure
+    -> unit eur: 1
+    -> unit usd: eur_per_usd
+
+data mass: units.mass
+    -> unit piece: piece_in_kilogram
+
+data unit_price: measure
+    -> unit eur_per_kg: eur/kilogram
+    -> unit usd_per_kg: usd/kilogram
+    -> unit eur_per_piece: eur/piece
+
+rule eur_per_usd:
+    1 / usd_per_eur
+
+rule piece_in_kilogram:
+    piece_weight as kilogram as number
+
+
+spec component
+
+uses units_of_trade
+
+data price: units_of_trade.unit_price
+
+rule price_per_piece:
+    price as eur_per_piece
+
+
+spec assembly
+
+uses trade: units_of_trade
+    -> with piece_weight: 250 gram
+    -> with usd_per_eur: 1.25
+
+uses component
+    -> with units_of_trade.piece_weight: trade.piece_weight
+    -> with units_of_trade.usd_per_eur: 1.25
+    -> with price: 8 eur_per_kg
+
+rule component_price_per_piece:
+    component.price_per_piece
+"#,
+    );
+    let response = run(&engine, "assembly", IndexMap::new(), false);
+    let result = rule(&response, "component_price_per_piece");
+    assert!(
+        !result.vetoed,
+        "the wired piece weight must reach the piece scale, got {:?}",
+        result.veto_reason
+    );
+    assert_eq!(
+        measure_map(&response, "component_price_per_piece")
+            .get("eur_per_piece")
+            .expect("eur_per_piece")
+            .to_string(),
+        "2"
     );
 }

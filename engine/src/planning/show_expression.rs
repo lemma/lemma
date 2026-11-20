@@ -12,8 +12,8 @@ use crate::parsing::ast::{
 use crate::planning::execution_plan::ExecutionPlan;
 use crate::planning::instance_list::{row_end_chain, RowEndView};
 use crate::planning::semantics::{
-    DataDefinition, DataPath, Expression, ExpressionKind, ListOp, PathSegment, RowEnd, RulePath,
-    SemanticConversionTarget, SpecIdentity, TypedLiteral,
+    is_global_slot_name, DataDefinition, DataPath, Expression, ExpressionKind, GlobalKey, ListOp,
+    PathSegment, RowEnd, RulePath, SemanticConversionTarget, SpecIdentity, TypedLiteral,
 };
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -25,6 +25,8 @@ use std::sync::Arc;
 pub(crate) struct ShowScope<'a> {
     pub(crate) show_keys: &'a HashSet<RulePath>,
     pub(crate) data: &'a IndexMap<DataPath, DataDefinition>,
+    /// The provider slot of each global the plan's spec provides.
+    pub(crate) providers: &'a IndexMap<GlobalKey, DataPath>,
     pub(crate) templates: &'a BTreeMap<SpecIdentity, Arc<ExecutionPlan>>,
 }
 
@@ -36,6 +38,46 @@ enum ImportMember {
 }
 
 impl ShowScope<'_> {
+    /// Name of this plan's slot of global `key` (`global.x`).
+    fn global_slot_name(&self, key: &GlobalKey) -> &str {
+        self.data
+            .iter()
+            .find_map(|(path, definition)| match definition {
+                DataDefinition::Import {
+                    global: Some(slot_key),
+                    ..
+                } if slot_key == key && is_global_slot_name(&path.data) => Some(path.data.as_str()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("BUG: plan reaches global '{key}' without its slot"))
+    }
+
+    /// Where a global slot of `key`, read on the instance `segments` names, finds its
+    /// provider: the number of leading segments naming the providing instance (`0` for
+    /// the plan) and its provider slot. `levels[i]` is the template of the instance
+    /// `segments[..=i]` names. The last instance's own spec does not count, and a
+    /// global's instance is outside every provider.
+    fn provider_depth<'p>(
+        &'p self,
+        segments: &[PathSegment],
+        levels: &[&'p ExecutionPlan],
+        key: &GlobalKey,
+    ) -> Option<(usize, &'p DataPath)> {
+        for depth in (0..segments.len()).rev() {
+            if is_global_slot_name(&segments[depth].uses) {
+                return None;
+            }
+            let providers = match depth.checked_sub(1) {
+                Some(outer) => &levels[outer].providers,
+                None => self.providers,
+            };
+            if let Some(slot) = providers.get(key) {
+                return Some((depth, slot));
+            }
+        }
+        None
+    }
+
     /// The member `path.name` names when `base` is a `uses` slot of the plan.
     fn import_member(
         &self,
@@ -72,7 +114,15 @@ impl ShowScope<'_> {
                 parts.join(".")
             )
         });
-        let mut segments = vec![PathSegment::import(&slot.data, &row.identity)];
+        let first = match self.data.get(slot) {
+            Some(DataDefinition::Import {
+                global: Some(key), ..
+            }) => self.global_slot_name(key),
+            _ => slot.data.as_str(),
+        };
+        let mut segments = vec![PathSegment::import(first, &row.identity)];
+        // Template of the instance each prefix of `segments` names.
+        let mut levels: Vec<&ExecutionPlan> = vec![template];
         for (hop, next) in chain.iter().zip(chain.iter().skip(1)) {
             let RowEnd::Data(alias) = &hop.end else {
                 panic!(
@@ -80,7 +130,46 @@ impl ShowScope<'_> {
                     hop.end
                 );
             };
+            let hop_template = self.templates.get(&hop.identity).unwrap_or_else(|| {
+                panic!(
+                    "BUG: member chain hop of '{}' has no template",
+                    hop.identity
+                )
+            });
+            let next_template = self.templates.get(&next.identity).unwrap_or_else(|| {
+                panic!(
+                    "BUG: member chain hop to '{}' has no template",
+                    next.identity
+                )
+            });
+            // A `uses global` hop lands on the provider of the nearest instance around
+            // it whose spec provides the global, else on the global's one instance:
+            // named from the plan.
+            if let Some(DataDefinition::Import {
+                global: Some(key), ..
+            }) = hop_template.data.get(alias)
+            {
+                let depth = self.provider_depth(&segments, &levels, key);
+                segments = match depth {
+                    Some((depth, provider)) => {
+                        let mut provided = segments[..depth].to_vec();
+                        provided.push(PathSegment::import(&provider.data, &next.identity));
+                        levels.truncate(depth);
+                        provided
+                    }
+                    None => {
+                        levels.clear();
+                        vec![PathSegment::import(
+                            self.global_slot_name(key),
+                            &next.identity,
+                        )]
+                    }
+                };
+                levels.push(next_template);
+                continue;
+            }
             segments.push(PathSegment::import(&alias.data, &next.identity));
+            levels.push(next_template);
         }
         let last = chain.last().expect("BUG: a member chain has a last end");
         Some(match &last.end {

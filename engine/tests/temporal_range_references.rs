@@ -90,6 +90,42 @@ rule v: 42
     );
 }
 
+#[test]
+fn undated_consumer_of_dated_dep_names_the_first_dep_version() {
+    let mut engine = Engine::new();
+    let err = engine
+        .load([(
+            SourceType::Volatile,
+            r#"
+spec consumer
+uses d: dep
+rule out: d.v
+
+spec dep 2025-08-01
+rule v: 42
+"#
+            .to_string(),
+        )])
+        .expect_err("an undated consumer of a dated dep has a coverage gap");
+    let joined = err
+        .errors
+        .iter()
+        .map(|e| e.to_string())
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        joined.contains(
+            "'consumer' depends on 'dep', but 'consumer' has no effective date and the first 'dep' starts at 2025-08-01"
+        ),
+        "got: {joined}"
+    );
+    let suggestion = err.errors[0].suggestion().expect("suggestion");
+    assert_eq!(
+        suggestion,
+        "Give 'consumer' an effective_from on or after 2025-08-01, or add a 'dep' without effective_from."
+    );
+}
+
 // --- Case C: qualified ref must not require full-range coverage of dep ---
 
 #[test]

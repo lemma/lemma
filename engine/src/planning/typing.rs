@@ -303,17 +303,13 @@ fn arithmetic_result_ordered(
         // Measure pairs and date/time arithmetic must fall through to
         // operator-specific arms below. Date−date / time−time are not values
         // of date/time; the equal-type guard must not invent them.
+        // One number or ratio type on both sides keeps that type. Arithmetic on any
+        // other type (boolean, text, a spec, a list) has no result type and is a
+        // planning error.
         _ if *left_type == *right_type
-            && !matches!(
+            && matches!(
                 &left_type.specifications,
-                TypeSpecification::Measure { .. }
-                    | TypeSpecification::MeasureRange { .. }
-                    | TypeSpecification::NumberRange { .. }
-                    | TypeSpecification::DateRange { .. }
-                    | TypeSpecification::TimeRange { .. }
-                    | TypeSpecification::RatioRange { .. }
-                    | TypeSpecification::Date { .. }
-                    | TypeSpecification::Time { .. }
+                TypeSpecification::Number { .. } | TypeSpecification::Ratio { .. }
             ) =>
         {
             Arc::clone(&left_type)

@@ -9,6 +9,7 @@
 //! node table *is* the arena.
 
 pub(crate) mod branch_semantics;
+pub(crate) mod compute;
 pub(crate) mod conversion_trace;
 pub mod evaluate_data;
 pub mod explanations;
@@ -23,13 +24,14 @@ pub use crate::computation::OperationResult;
 use crate::computation::VetoType;
 use crate::evaluation::response::EvaluatedRule;
 use crate::planning::execution_plan::{
-    reachable_data_paths, ExecutableRule, ExecutionPlan, ReachableInput,
+    reachable_data_paths, reachable_data_paths_and_unsettled, ExecutableRule, ExecutionPlan,
+    ReachableInput,
 };
 use crate::planning::normalize::{LeafKind, NormalFormId, NormalFormKind};
 use crate::planning::semantics::{
     lemma_type_arc_with_display_binding, BoundValueKind, DataDefinition, DataPath,
     ImportEffectivePin, InstanceKey, LemmaType, ListValue, LiteralValue, ReferenceEnd,
-    ReferenceTarget, RowBinding, RowEnd, RulePath, TypedLiteral, ValueKind,
+    ReferenceTarget, RowBinding, RowEnd, RowInstance, RulePath, TypedLiteral, ValueKind,
 };
 use crate::string_distance::closest_name;
 pub use evaluate_data::{EvaluateData, EvaluateDataValue};
@@ -44,45 +46,56 @@ fn closest_ignored_key(needed: &str, ignored: &[String]) -> Option<String> {
     closest_name(needed, ignored)
 }
 
-/// Resolve every `uses … -> effective` pin on `plan` into selected import rows (or failures).
-///
-/// Plans with no dynamic pins leave [`EvaluationContext::dynamic_imports`] as `None` so
-/// the common evaluate path allocates nothing for this feature.
+/// Resolve every `uses … -> effective` pin on `plan` into selected import rows (or
+/// failures), recorded in the request's body selections. A nested instance selects the
+/// bodies of its own pinned slots when its context first reads them.
 fn resolve_dynamic_imports(plan: &ExecutionPlan, context: &mut EvaluationContext) {
-    let mut selected = HashMap::new();
-    let mut failures = HashMap::new();
-    let mut saw_pin = false;
     for (path, definition) in &plan.data {
         let DataDefinition::Import { pin: Some(pin), .. } = definition else {
             continue;
         };
-        saw_pin = true;
-        match evaluate_effective_pin(plan, context, pin) {
-            Ok(at) => match plan.select_dynamic_import_row(path, &at) {
-                Some(row) => {
-                    selected.insert(path.clone(), Arc::clone(row));
-                }
-                None => {
-                    failures.insert(
-                        path.clone(),
-                        OperationResult::Veto(VetoType::computation(format!(
-                            "no version of this import is active at {at}"
-                        ))),
-                    );
-                }
-            },
-            Err(failure) => {
-                failures.insert(path.clone(), failure);
-            }
+        if let ImportEffectivePin::Rule(rule_path) = pin {
+            tree::ensure_rule_values(plan.rule_index(rule_path), plan, context);
         }
+        let body = select_dynamic_body(plan, context, path, pin);
+        context.caches.select_body(None, path.clone(), body);
     }
-    if !saw_pin {
-        return;
-    }
-    context.dynamic_imports = Some(DynamicImportSelection {
-        rows: Rc::new(selected),
-        failures: Rc::new(failures),
-    });
+}
+
+/// The body of `uses … -> effective` slot `path` of `plan` that its pin selects in
+/// `context`, or the pin's failure. The caller evaluated the pin's data or rule there.
+pub(crate) fn select_dynamic_body(
+    plan: &ExecutionPlan,
+    context: &mut EvaluationContext,
+    path: &DataPath,
+    pin: &ImportEffectivePin,
+) -> Result<Arc<RowInstance>, OperationResult> {
+    let at = evaluate_effective_pin(plan, context, pin)?;
+    plan.select_dynamic_import_row(path, &at)
+        .map(Arc::clone)
+        .ok_or_else(|| {
+            OperationResult::Veto(VetoType::computation(format!(
+                "no version of this import is active at {at}"
+            )))
+        })
+}
+
+/// The instance `uses` slot `slot` of `plan` names on `holder`, when it names one this
+/// request read: a `-> effective` slot whose body was never selected there was not read.
+pub(crate) fn read_import_key(
+    plan: &ExecutionPlan,
+    holder: Option<&InstanceKey>,
+    slot: &DataPath,
+    caches: &RequestCaches,
+) -> Option<InstanceKey> {
+    let selected = match plan.data.get(slot) {
+        Some(DataDefinition::Import { pin: Some(_), .. }) => match caches.body(holder, slot) {
+            Some(Ok(body)) => Some(body),
+            Some(Err(_)) | None => return None,
+        },
+        _ => None,
+    };
+    Some(plan.import_key(holder, slot, selected.as_ref(), &caches.globals))
 }
 
 fn evaluate_effective_pin(
@@ -116,9 +129,8 @@ fn evaluate_effective_pin(
         }
         ImportEffectivePin::Rule(rule_path) => {
             let index = plan.rule_index(rule_path);
-            tree::ensure_rule_values(index, plan, context);
             match &context.rule_values[index.index()] {
-                None => panic!("BUG: effective pin rule '{rule_path}' has no value after ensure"),
+                None => panic!("BUG: effective pin rule '{rule_path}' read before it was evaluated"),
                 Some(OperationResult::Veto(_)) => {
                     Err(context.rule_values[index.index()].clone().expect("veto"))
                 }
@@ -201,17 +213,18 @@ pub(crate) struct EvaluationContext {
     pub(crate) row_reads_log: Vec<rows::RowRead>,
     /// Exhaustive runs only: row field reads under each row-reading cell, deduplicated.
     pub(crate) row_reads: HashMap<NormalFormId, Vec<rows::RowRead>>,
-    /// Selected bodies and pin failures for root-plan `uses … -> effective` slots.
-    /// `None` when the plan has no dynamic pins (no allocation).
-    pub(crate) dynamic_imports: Option<DynamicImportSelection>,
+    /// Cells the walk completed in this context that read no list row, in order: what
+    /// the planned schedule's tests compare the program against.
+    #[cfg(test)]
+    pub(crate) store_log: Vec<NormalFormId>,
+    /// Values of the cells that read a list row the walk completed in this context, by
+    /// cell and the positions of the current instance rows (`None` for a value row).
+    #[cfg(test)]
+    pub(crate) row_log: Vec<(NormalFormId, Vec<Option<usize>>, OperationResult)>,
 }
 
-/// Selected bodies and pin failures for `uses … -> effective` on one evaluation request.
-#[derive(Clone)]
-pub(crate) struct DynamicImportSelection {
-    pub(crate) rows: Rc<HashMap<DataPath, Arc<crate::planning::semantics::RowInstance>>>,
-    pub(crate) failures: Rc<HashMap<DataPath, OperationResult>>,
-}
+/// Body a `uses … -> effective` slot selected, or its pin's failure.
+type SelectedBody = Result<Arc<RowInstance>, OperationResult>;
 
 #[derive(Clone)]
 pub(crate) enum CurrentRow {
@@ -244,11 +257,18 @@ pub(crate) struct RequestCaches {
     /// Stored lists, by owning row and path, whose rows have a key field set by run
     /// data: their store index does not hold the run-data keys.
     key_overridden_lists: HashSet<(Option<InstanceKey>, DataPath)>,
+    /// The instances global slots read: the root plan's one instance of every global,
+    /// and the providers of every spec body the request reaches.
+    pub(crate) globals: crate::planning::execution_plan::RequestGlobals,
+    /// The body each `uses … -> effective` slot selected, by holding instance (`None` for
+    /// the root plan) and slot: the root's before evaluation, a nested instance's when
+    /// its context first reads the slot, from that instance's own pin.
+    bodies: RefCell<HashMap<(Option<InstanceKey>, DataPath), SelectedBody>>,
 }
 
 impl RequestCaches {
     /// Caches of a request of `plan` with `evaluate_data` bound.
-    fn new(evaluate_data: &EvaluateData) -> Rc<Self> {
+    fn new(plan: &ExecutionPlan, evaluate_data: &EvaluateData) -> Rc<Self> {
         let overrides = &evaluate_data.row_overrides;
         Rc::new(Self {
             row_contexts: RefCell::new(IndexMap::new()),
@@ -266,6 +286,8 @@ impl RequestCaches {
                 })
                 .collect(),
             key_overridden_lists: overrides.keyed_lists.clone(),
+            globals: plan.request_globals(),
+            bodies: RefCell::new(HashMap::new()),
         })
     }
 
@@ -288,6 +310,43 @@ impl RequestCaches {
         }
     }
 
+    /// The body `slot` selected on `holder`, when it was selected.
+    pub(crate) fn body(
+        &self,
+        holder: Option<&InstanceKey>,
+        slot: &DataPath,
+    ) -> Option<SelectedBody> {
+        self.bodies
+            .borrow()
+            .get(&(holder.cloned(), slot.clone()))
+            .cloned()
+    }
+
+    pub(crate) fn select_body(
+        &self,
+        holder: Option<InstanceKey>,
+        slot: DataPath,
+        body: SelectedBody,
+    ) {
+        let previous = self.bodies.borrow_mut().insert((holder, slot), body);
+        assert!(
+            previous.is_none(),
+            "BUG: a `-> effective` body is selected twice"
+        );
+    }
+
+    /// Every body selected so far, by holding instance (`None` for the root plan) and slot.
+    pub(crate) fn selected_bodies(&self) -> evaluate_data::BodyChoice {
+        self.bodies
+            .borrow()
+            .iter()
+            .filter_map(|((holder, slot), body)| match body {
+                Ok(body) => Some((holder.clone(), slot.clone(), Arc::clone(body))),
+                Err(_) => None,
+            })
+            .collect()
+    }
+
     pub(crate) fn key_overridden(&self, owner: &Option<InstanceKey>, list: &DataPath) -> bool {
         !self.key_overridden_lists.is_empty()
             && self
@@ -297,18 +356,29 @@ impl RequestCaches {
 }
 
 impl EvaluationContext {
-    pub(crate) fn dynamic_import_rows(
-        &self,
-    ) -> Option<&HashMap<DataPath, Arc<crate::planning::semantics::RowInstance>>> {
-        self.dynamic_imports
-            .as_ref()
-            .map(|selection| selection.rows.as_ref())
-    }
-
-    pub(crate) fn dynamic_import_failure(&self, slot: &DataPath) -> Option<&OperationResult> {
-        self.dynamic_imports
-            .as_ref()
-            .and_then(|selection| selection.failures.get(slot))
+    #[cfg(test)]
+    pub(crate) fn log_store(
+        &mut self,
+        plan: &ExecutionPlan,
+        id: NormalFormId,
+        result: &OperationResult,
+    ) {
+        if self.owner_row.is_some() {
+            return;
+        }
+        if plan.row_mask[id.index()] == 0 {
+            self.store_log.push(id);
+            return;
+        }
+        let positions = self
+            .row_stack
+            .iter()
+            .map(|row| match row {
+                CurrentRow::Instance { position, .. } => Some(*position),
+                CurrentRow::Value(_) => None,
+            })
+            .collect();
+        self.row_log.push((id, positions, result.clone()));
     }
 
     /// Context of a row of `template`, nested in this one, with `bindings` bound:
@@ -353,7 +423,6 @@ impl EvaluationContext {
             Vec::new(),
             self.exhaustive,
             Rc::clone(&self.caches),
-            self.dynamic_imports.clone(),
         )
     }
 
@@ -381,7 +450,6 @@ impl EvaluationContext {
             evaluate_data.ignored_unknown.clone(),
             exhaustive,
             caches,
-            None,
         )
     }
 
@@ -401,7 +469,6 @@ impl EvaluationContext {
         ignored_unknown: Vec<String>,
         exhaustive: bool,
         caches: Rc<RequestCaches>,
-        dynamic_imports: Option<DynamicImportSelection>,
     ) -> Self {
         let mut unsettled_leaves = HashSet::new();
         for &leaf in &plan.walk_settled_leaves {
@@ -425,7 +492,10 @@ impl EvaluationContext {
             row_missing: HashMap::new(),
             row_reads_log: Vec::new(),
             row_reads: HashMap::new(),
-            dynamic_imports,
+            #[cfg(test)]
+            store_log: Vec::new(),
+            #[cfg(test)]
+            row_log: Vec::new(),
         }
     }
 
@@ -594,38 +664,80 @@ impl EvaluationContext {
     ///
     /// First key is the next fact the live tree needs. Walks from `rule_root` deriving
     /// liveness from filled condition/scrutinee slots, maps each leaf through
-    /// [`ExecutionPlan::promptable_data_path`], and keeps unbound keys, and the key of a
-    /// slot a deferred binding filled with missing data of the context that wrote it.
+    /// [`ExecutionPlan::promptable_data_path`], and keeps unbound keys. A slot a deferred
+    /// binding to a rule filled with missing data names that rule's live inputs in the
+    /// context that wrote it, so every input the writer still needs is listed.
     /// When this context is `instance`'s, its own data keys are named under the
     /// instance's path; an unset field of an inline row has no key (the rule's veto
     /// names it). Row keys are recorded named already.
+    ///
+    /// The live work the walk reads must be settled already (a row read settles it before
+    /// it reads the rule's missing data); [`Self::settled_missing_data_for_rule`] settles
+    /// it first.
     pub(crate) fn missing_data_for_rule(
         &self,
         plan: &ExecutionPlan,
         rule_root: NormalFormId,
         instance: Option<&InstanceKey>,
     ) -> Vec<String> {
-        self.collect_missing(
-            missing_candidates(plan, self, rule_root, None),
-            plan,
-            instance,
-        )
+        let (candidates, unsettled) = missing_candidates(plan, self, rule_root, None);
+        assert!(
+            unsettled.is_empty(),
+            "BUG: missing data of a rule read before its live work settled"
+        );
+        self.collect_missing(candidates, plan, instance)
+    }
+
+    /// [`Self::missing_data_for_rule`] after the live work it reads is evaluated, in
+    /// this context and in every context the walk reads (rows, deferred owners).
+    pub(crate) fn settled_missing_data_for_rule(
+        &mut self,
+        plan: &ExecutionPlan,
+        rule_root: NormalFormId,
+        instance: Option<&InstanceKey>,
+    ) -> Vec<String> {
+        let candidates = self.settle(plan, |ctx| missing_candidates(plan, ctx, rule_root, None));
+        self.collect_missing(candidates, plan, instance)
     }
 
     /// Live inputs of `rule_root` on `template` when `instance`'s context was never
-    /// built: the walk names each input under the instance.
-    pub(crate) fn missing_data_for_unreached_instance(
-        &self,
+    /// built: the walk names each input under the instance. The contexts the walk reads
+    /// (deferred owners) settle first.
+    pub(crate) fn settled_missing_data_for_unreached_instance(
+        &mut self,
         root_plan: &ExecutionPlan,
         template: &ExecutionPlan,
         rule_root: NormalFormId,
         instance: &InstanceKey,
     ) -> Vec<String> {
-        self.collect_missing(
-            missing_candidates(root_plan, self, rule_root, Some((instance, template, None))),
-            template,
-            Some(instance),
-        )
+        let query = |ctx: &EvaluationContext| {
+            missing_candidates(root_plan, ctx, rule_root, Some((instance, template, None)))
+        };
+        let candidates = self.settle(root_plan, query);
+        // The instance's own inputs are row keys already. A data candidate is an input of
+        // the plan this context holds, reached through a deferred binding the plan owns:
+        // read in this context and named as its own key.
+        self.collect_missing(candidates, root_plan, None)
+    }
+
+    /// Evaluate the live work `query` reports unsettled until it reports none, and return
+    /// the candidates of that last, settled query. Every settle fills at least one slot,
+    /// so the loop ends.
+    fn settle<'p>(
+        &mut self,
+        plan: &'p ExecutionPlan,
+        query: impl Fn(&EvaluationContext) -> (Vec<MissingCandidate>, Vec<Unsettled<'p>>),
+    ) -> Vec<MissingCandidate> {
+        loop {
+            let (candidates, unsettled) = query(self);
+            if unsettled.is_empty() {
+                return candidates;
+            }
+            for work in unsettled {
+                let at = work.at.as_ref().map(|key| (key, work.template));
+                tree::settle_live_work(work.root, at, plan, self);
+            }
+        }
     }
 
     fn collect_missing(
@@ -662,6 +774,24 @@ impl EvaluationContext {
     }
 }
 
+/// The cell that evaluated `id`: `id` itself, or for a rule reference cell the root cell
+/// of the rule it names, following references to references. Every hop moves to a rule
+/// earlier in topological order, so the chain is shorter than the rule table.
+fn rule_ref_origin(plan: &ExecutionPlan, id: NormalFormId) -> NormalFormId {
+    let mut current = id;
+    for _ in 0..=plan.rules.len() {
+        let Some(rule) = &plan.normal_form(current).rule_ref else {
+            return current;
+        };
+        current = plan
+            .rules
+            .get(rule)
+            .unwrap_or_else(|| panic!("BUG: rule reference '{rule}' missing from plan.rules"))
+            .normal_form;
+    }
+    panic!("BUG: rule reference chain from {id:?} does not terminate");
+}
+
 /// Live input of a rule walk, before the root context's bound check.
 enum MissingCandidate {
     /// Promptable path in the walked plan's owner frame.
@@ -678,46 +808,73 @@ enum MissingCandidate {
 ///
 /// `at` starts the walk on a `uses` instance: its template and context (`None` when
 /// the context was never built).
-fn missing_candidates<'a>(
-    plan: &'a ExecutionPlan,
-    ctx: &'a EvaluationContext,
+fn missing_candidates<'p>(
+    plan: &'p ExecutionPlan,
+    ctx: &EvaluationContext,
     root: NormalFormId,
-    at: Option<(
-        &'a InstanceKey,
-        &'a ExecutionPlan,
-        Option<&'a EvaluationContext>,
-    )>,
-) -> Vec<MissingCandidate> {
-    struct Walk<'c> {
+    at: Option<(&InstanceKey, &'p ExecutionPlan, Option<&EvaluationContext>)>,
+) -> (Vec<MissingCandidate>, Vec<Unsettled<'p>>) {
+    struct Walk<'p, 'c> {
         inputs: std::vec::IntoIter<ReachableInput>,
-        template: &'c ExecutionPlan,
+        template: &'p ExecutionPlan,
         /// The instance walked; `None` for `ctx` itself.
         instance: Option<InstanceKey>,
         /// Context the walk reads values in: `ctx`, or the instance's when built.
         context: Option<&'c EvaluationContext>,
+        /// The read's own keys are recorded already: the walk adds only the live inputs
+        /// of the writers of deferred bindings.
+        writers_only: bool,
+    }
+
+    /// Walk of the live inputs under `root` on `template`. A built context whose live
+    /// work under `root` is not all evaluated yet is recorded in `unsettled`: its
+    /// decisions are not settled, so this walk is not the rule's missing data yet.
+    fn open<'p, 'c>(
+        template: &'p ExecutionPlan,
+        root: NormalFormId,
+        instance: Option<InstanceKey>,
+        context: Option<&'c EvaluationContext>,
+        unsettled: &mut Vec<Unsettled<'p>>,
+    ) -> Walk<'p, 'c> {
+        let inputs = match context {
+            Some(context) => {
+                let (inputs, has_unsettled) =
+                    reachable_data_paths_and_unsettled(template, root, &context.values);
+                if has_unsettled {
+                    let work = Unsettled {
+                        at: instance.clone(),
+                        template,
+                        root,
+                    };
+                    if !unsettled.contains(&work) {
+                        unsettled.push(work);
+                    }
+                }
+                inputs
+            }
+            None => reachable_data_paths(template, root, &[]),
+        };
+        Walk {
+            inputs: inputs.into_iter(),
+            template,
+            instance,
+            context,
+            writers_only: false,
+        }
     }
 
     let contexts = ctx.caches.row_contexts.borrow();
     let mut out = Vec::new();
+    let mut unsettled = Vec::new();
     let mut walks = match at {
-        None => vec![Walk {
-            inputs: reachable_data_paths(plan, root, &ctx.values).into_iter(),
-            template: plan,
-            instance: None,
-            context: Some(ctx),
-        }],
-        Some((instance, template, context)) => {
-            let values: &[Option<OperationResult>] = match context {
-                Some(context) => &context.values,
-                None => &[],
-            };
-            vec![Walk {
-                inputs: reachable_data_paths(template, root, values).into_iter(),
-                template,
-                instance: Some(instance.clone()),
-                context,
-            }]
-        }
+        None => vec![open(plan, root, None, Some(ctx), &mut unsettled)],
+        Some((instance, template, context)) => vec![open(
+            template,
+            root,
+            Some(instance.clone()),
+            context,
+            &mut unsettled,
+        )],
     };
     while let Some(walk) = walks.last_mut() {
         let Some(input) = walk.inputs.next() else {
@@ -731,11 +888,61 @@ fn missing_candidates<'a>(
                     continue;
                 };
                 let Some(instance) = &walk.instance else {
+                    assert!(
+                        !walk.writers_only,
+                        "BUG: a writers-only walk is a walk of an instance"
+                    );
                     out.push(MissingCandidate::Data(promptable.clone()));
                     continue;
                 };
                 let key = rows::row_key(instance, &promptable.input_key());
-                match walk.context {
+                let slot = template
+                    .data
+                    .get_index_of(promptable)
+                    .expect("BUG: promptable path is data of its template");
+                // A slot a deferred binding filled with the missing data of the context
+                // that wrote it: the writer's live inputs are the keys, walked as for a
+                // context never built.
+                // Only from the evaluated spec's own context, where the binding's owner
+                // scope resolves (in a row context `plan` is that row's template), and only
+                // for a rule the binding reads: a data target is itself the one key.
+                let binding = ctx.caches.row_binding(instance, slot);
+                let writer_missing = match binding {
+                    Some(RowBinding::Deferred { target, hops }) => {
+                        let owner = instance.scope(*hops);
+                        // The owner's plan and context are this walk's (`plan`, `ctx`), or
+                        // a cached row's when `ctx` is the evaluated spec's own.
+                        let resolvable = owner == ctx.owner_row.as_ref() || ctx.owner_row.is_none();
+                        resolvable
+                            && match target {
+                                ReferenceTarget::Rule(_) => true,
+                                ReferenceTarget::Data(path) => {
+                                    let owner_plan = match owner {
+                                        Some(owner_key) if owner != ctx.owner_row.as_ref() => {
+                                            plan.row_template(&owner_key.row.identity)
+                                        }
+                                        _ => plan,
+                                    };
+                                    matches!(
+                                        owner_plan.reference_ends.get(path),
+                                        Some(ReferenceEnd::Rule(_))
+                                    )
+                                }
+                            }
+                    }
+                    _ => false,
+                } && walk.context.is_some_and(|context| {
+                    matches!(
+                        context.data_slot(template, promptable),
+                        Some(OperationResult::Veto(
+                            VetoType::MissingRowData { .. } | VetoType::MissingData { .. }
+                        ))
+                    )
+                });
+                if walk.writers_only && !writer_missing {
+                    continue;
+                }
+                match walk.context.filter(|_| !writer_missing) {
                     Some(context) => match context.data_slot(template, promptable) {
                         Some(OperationResult::Veto(VetoType::MissingRowData { key })) => {
                             out.push(MissingCandidate::Row(key.clone()));
@@ -763,15 +970,20 @@ fn missing_candidates<'a>(
                             }
                             Some(RowBinding::Deferred { target, hops }) => {
                                 let owner = instance.scope(*hops);
+                                // The context this walk is read in owns the binding: its
+                                // plan, its context, its own names.
+                                let own = owner == ctx.owner_row.as_ref();
                                 let owner_plan = match owner {
-                                    None => plan,
-                                    Some(owner_key) => plan.row_template(&owner_key.row.identity),
+                                    Some(owner_key) if !own => {
+                                        plan.row_template(&owner_key.row.identity)
+                                    }
+                                    _ => plan,
                                 };
                                 let owner_ctx = match owner {
-                                    None => Some(ctx),
-                                    Some(owner_key) => contexts.get(owner_key),
+                                    Some(owner_key) if !own => contexts.get(owner_key),
+                                    _ => Some(ctx),
                                 };
-                                let owner_instance = owner.cloned();
+                                let owner_instance = if own { None } else { owner.cloned() };
                                 match target {
                                     ReferenceTarget::Data(path) => {
                                         if let Some(promptable) =
@@ -795,51 +1007,40 @@ fn missing_candidates<'a>(
                                             owner_plan.reference_ends.get(path)
                                         {
                                             let body = owner_plan
-                                                .rules
-                                                .get(rule)
-                                                .unwrap_or_else(|| {
-                                                    panic!(
-                                                        "BUG: deferred data target '{path}' ends at missing rule '{rule}'"
-                                                    )
-                                                })
-                                                .normal_form;
-                                            let values: &[Option<OperationResult>] = match owner_ctx
-                                            {
-                                                Some(context) => &context.values,
-                                                None => &[],
-                                            };
-                                            walks.push(Walk {
-                                                inputs: reachable_data_paths(
-                                                    owner_plan, body, values,
-                                                )
-                                                .into_iter(),
-                                                template: owner_plan,
-                                                instance: owner_instance,
-                                                context: owner_ctx,
-                                            });
+                                                    .rules
+                                                    .get(rule)
+                                                    .unwrap_or_else(|| {
+                                                        panic!(
+                                                            "BUG: deferred data target '{path}' ends at missing rule '{rule}'"
+                                                        )
+                                                    })
+                                                    .normal_form;
+                                            walks.push(open(
+                                                owner_plan,
+                                                body,
+                                                owner_instance,
+                                                owner_ctx,
+                                                &mut unsettled,
+                                            ));
                                         }
                                     }
                                     ReferenceTarget::Rule(rule) => {
                                         let body = owner_plan
-                                            .rules
-                                            .get(rule)
-                                            .unwrap_or_else(|| {
-                                                panic!(
-                                                    "BUG: deferred rule target '{rule}' missing from its owner plan"
-                                                )
-                                            })
-                                            .normal_form;
-                                        let values: &[Option<OperationResult>] = match owner_ctx {
-                                            Some(context) => &context.values,
-                                            None => &[],
-                                        };
-                                        walks.push(Walk {
-                                            inputs: reachable_data_paths(owner_plan, body, values)
-                                                .into_iter(),
-                                            template: owner_plan,
-                                            instance: owner_instance,
-                                            context: owner_ctx,
-                                        });
+                                                .rules
+                                                .get(rule)
+                                                .unwrap_or_else(|| {
+                                                    panic!(
+                                                        "BUG: deferred rule target '{rule}' missing from its owner plan"
+                                                    )
+                                                })
+                                                .normal_form;
+                                        walks.push(open(
+                                            owner_plan,
+                                            body,
+                                            owner_instance,
+                                            owner_ctx,
+                                            &mut unsettled,
+                                        ));
                                     }
                                 }
                             }
@@ -853,30 +1054,42 @@ fn missing_candidates<'a>(
                 }
             }
             ReachableInput::RowReads(id) => {
+                // A rule reference cell holds the rule's value: its row reads were
+                // recorded on the rule's own cell when the rule was evaluated. A member
+                // read through a `uses` slot whose keys are recorded is walked in the
+                // instance for the live inputs of its deferred bindings' writers only:
+                // the recorded key of such a slot is its veto's, the writer's first input.
+                let mut writers_only = walk.writers_only;
+                let recorded = rule_ref_origin(template, id);
                 if let Some(context) = walk.context {
-                    if let Some(keys) = context.row_missing.get(&id) {
-                        out.extend(keys.iter().cloned().map(MissingCandidate::Row));
+                    if let Some(keys) = context.row_missing.get(&recorded) {
+                        if !walk.writers_only {
+                            out.extend(keys.iter().cloned().map(MissingCandidate::Row));
+                        }
+                        writers_only = true;
+                    } else if context.values[id.index()].is_some() {
                         continue;
                     }
-                    if context.values[id.index()].is_some() {
-                        continue;
+                }
+                let member_read = match &template.normal_form(id).kind {
+                    NormalFormKind::SpecMember { base, row, .. } => {
+                        match &template.normal_form(*base).kind {
+                            NormalFormKind::Leaf(LeafKind::DataPath(slot))
+                                if matches!(
+                                    template.data.get(slot),
+                                    Some(DataDefinition::Import { .. })
+                                ) =>
+                            {
+                                Some((slot, row))
+                            }
+                            _ => None,
+                        }
                     }
-                }
-                let NormalFormKind::SpecMember { base, row, .. } = &template.normal_form(id).kind
-                else {
+                    _ => None,
+                };
+                let Some((slot, row)) = member_read else {
                     continue;
                 };
-                let NormalFormKind::Leaf(LeafKind::DataPath(slot)) =
-                    &template.normal_form(*base).kind
-                else {
-                    continue;
-                };
-                if !matches!(template.data.get(slot), Some(DataDefinition::Import { .. })) {
-                    continue;
-                }
-                if ctx.dynamic_import_failure(slot).is_some() {
-                    continue;
-                }
                 let holder = match &walk.instance {
                     Some(instance) => Some(instance.clone()),
                     None => ctx.owner_row.clone(),
@@ -885,33 +1098,40 @@ fn missing_candidates<'a>(
                     .ends
                     .split_last()
                     .expect("BUG: a member read has a last end");
-                let dynamic_rows = ctx.dynamic_import_rows();
-                let mut instance = InstanceKey::new(
-                    Arc::clone(template.import_row(
-                        holder.as_ref().map(|key| key.row.as_ref()),
-                        slot,
-                        dynamic_rows,
-                    )),
-                    holder,
-                );
+                // An instance this request never read (a `-> effective` body never
+                // selected, or a failed pin) has no missing data.
+                let Some(mut instance) =
+                    read_import_key(template, holder.as_ref(), slot, &ctx.caches)
+                else {
+                    continue;
+                };
                 let mut member_template = template.row_template(&instance.row.identity);
+                let mut unread = false;
                 for hop in hops {
                     let RowEnd::Data(hop) = hop else {
                         panic!("BUG: member hop '{hop:?}' is a rule, not a `uses` slot");
                     };
-                    instance = InstanceKey::new(
-                        Arc::clone(member_template.import_row(
-                            Some(&instance.row),
-                            hop,
-                            dynamic_rows,
-                        )),
-                        Some(instance),
-                    );
+                    let Some(next) =
+                        read_import_key(member_template, Some(&instance), hop, &ctx.caches)
+                    else {
+                        unread = true;
+                        break;
+                    };
+                    instance = next;
                     member_template = template.row_template(&instance.row.identity);
                 }
+                if unread {
+                    continue;
+                }
                 let context = contexts.get(&instance);
-                let inputs = match end {
-                    RowEnd::Data(path) => vec![ReachableInput::Data(path.clone())],
+                match end {
+                    RowEnd::Data(path) => walks.push(Walk {
+                        inputs: vec![ReachableInput::Data(path.clone())].into_iter(),
+                        template: member_template,
+                        instance: Some(instance),
+                        context,
+                        writers_only,
+                    }),
                     RowEnd::Rule(rule) => {
                         let body = member_template
                             .rules
@@ -920,23 +1140,38 @@ fn missing_candidates<'a>(
                                 panic!("BUG: member rule '{rule}' missing from its template")
                             })
                             .normal_form;
-                        let values: &[Option<OperationResult>] = match context {
-                            Some(context) => &context.values,
-                            None => &[],
-                        };
-                        reachable_data_paths(member_template, body, values)
+                        let mut member_walk = open(
+                            member_template,
+                            body,
+                            Some(instance),
+                            context,
+                            &mut unsettled,
+                        );
+                        member_walk.writers_only = writers_only;
+                        walks.push(member_walk);
                     }
-                };
-                walks.push(Walk {
-                    inputs: inputs.into_iter(),
-                    template: member_template,
-                    instance: Some(instance),
-                    context,
-                });
+                }
             }
         }
     }
-    out
+    (out, unsettled)
+}
+
+/// A context whose live work under `root` is not all evaluated: `at` names the row
+/// whose cached context it is (over `template`), `None` the context the missing data
+/// is read in.
+struct Unsettled<'p> {
+    at: Option<InstanceKey>,
+    template: &'p ExecutionPlan,
+    root: NormalFormId,
+}
+
+impl PartialEq for Unsettled<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.at == other.at
+            && std::ptr::eq(self.template, other.template)
+            && self.root == other.root
+    }
 }
 
 fn closed_missing(
@@ -955,70 +1190,56 @@ fn closed_missing(
             .find(|path| path.input_key() == key)
             .cloned()
         else {
-            if let Some((template, definition, instance, field)) =
-                evaluate_data::row_field_definition(plan, &key)
-            {
-                if let Some(lemma_type) = definition.schema_type() {
-                    if let Some(rule_name) = lemma_type.options_rule() {
-                        let rule_path = template.options_rule_of(field).unwrap_or_else(|| {
-                            panic!(
-                                "BUG: options rule '{rule_name}' of '{key}' missing after planning"
-                            )
-                        });
-                        let rule = template.rules.get(&rule_path).unwrap_or_else(|| {
-                            panic!(
-                                "BUG: options rule '{rule_path}' missing after options_rule_of asserted it"
-                            )
-                        });
-                        let built = ctx.caches.row_contexts.borrow().contains_key(&instance);
-                        if built {
-                            let contexts = ctx.caches.row_contexts.borrow();
-                            let instance_ctx = contexts.get(&instance).unwrap_or_else(|| {
-                                panic!("BUG: instance context of '{key}' vanished under borrow")
-                            });
-                            if let Some(rows) =
-                                options_rule_list(instance_ctx, template, &rule_path)
-                            {
-                                missing_data_options
-                                    .insert(key, options_for(lemma_type, Some(&rows)));
-                                index += 1;
-                                continue;
-                            }
-                            let blockers = instance_ctx.missing_data_for_rule(
-                                template,
-                                rule.normal_form,
-                                Some(&instance),
-                            );
-                            drop(contexts);
-                            keys.remove(index);
-                            for blocker in blockers.into_iter().rev() {
-                                if !keys.iter().any(|existing| existing == &blocker) {
-                                    keys.insert(index, blocker);
-                                }
-                            }
-                        } else {
-                            keys.remove(index);
-                            let blockers = ctx.missing_data_for_unreached_instance(
-                                plan,
-                                template,
-                                rule.normal_form,
-                                &instance,
-                            );
-                            for blocker in blockers.into_iter().rev() {
-                                if !keys.iter().any(|existing| existing == &blocker) {
-                                    keys.insert(index, blocker);
-                                }
+            let fields = evaluate_data::row_field_definitions(
+                plan,
+                &ctx.caches.globals,
+                &key,
+                ctx.caches.selected_bodies(),
+            );
+            // The bodies this run read; before any is read, every body it can select.
+            let read: Vec<_> = {
+                let contexts = ctx.caches.row_contexts.borrow();
+                fields
+                    .iter()
+                    .filter(|(_, _, instance, _)| contexts.contains_key(instance))
+                    .cloned()
+                    .collect()
+            };
+            let fields = if read.is_empty() { fields } else { read };
+            let mut values: Vec<EvaluateDataValue> = Vec::new();
+            let mut blockers: Vec<String> = Vec::new();
+            for (template, definition, instance, field) in fields {
+                match row_field_options(ctx, plan, &key, template, definition, &instance, field) {
+                    Some(KeyOptions::Values(options)) => {
+                        for option in options {
+                            if !values.contains(&option) {
+                                values.push(option);
                             }
                         }
-                        continue;
                     }
-                    let options = options_for(lemma_type, None);
-                    if !options.is_empty() {
-                        missing_data_options.insert(key, options);
+                    Some(KeyOptions::Blocked(found)) => {
+                        for blocker in found {
+                            if !blockers.contains(&blocker) {
+                                blockers.push(blocker);
+                            }
+                        }
                     }
+                    None => {}
                 }
             }
-            index += 1;
+            if blockers.is_empty() {
+                if !values.is_empty() {
+                    missing_data_options.insert(key, values);
+                }
+                index += 1;
+                continue;
+            }
+            keys.remove(index);
+            for blocker in blockers.into_iter().rev() {
+                if !keys.iter().any(|existing| existing == &blocker) {
+                    keys.insert(index, blocker);
+                }
+            }
             continue;
         };
         let Some(lemma_type) = plan
@@ -1040,6 +1261,7 @@ fn closed_missing(
         let rule_path = plan.options_rule_of(&path).unwrap_or_else(|| {
             panic!("BUG: options rule '{rule_name}' of '{key}' missing after planning")
         });
+        tree::ensure_rule_values(plan.rule_index(&rule_path), plan, ctx);
         match options_rule_list(ctx, plan, &rule_path) {
             Some(rows) => {
                 missing_data_options.insert(key, options_for(lemma_type, Some(&rows)));
@@ -1051,7 +1273,7 @@ fn closed_missing(
                     .rules
                     .get(&rule_path)
                     .expect("BUG: options rule missing after options_rule_of asserted it");
-                let blockers = ctx.missing_data_for_rule(plan, rule.normal_form, None);
+                let blockers = ctx.settled_missing_data_for_rule(plan, rule.normal_form, None);
                 for blocker in blockers.into_iter().rev() {
                     if !keys.iter().any(|existing| existing == &blocker) {
                         keys.insert(index, blocker);
@@ -1061,6 +1283,61 @@ fn closed_missing(
         }
     }
     (keys, missing_data_options)
+}
+
+/// The closed values of a missing row field, or the missing data its options rule still
+/// needs.
+enum KeyOptions {
+    Values(Vec<EvaluateDataValue>),
+    Blocked(Vec<String>),
+}
+
+/// Options of row field `field` of `instance` (template `template`) for missing key
+/// `key`; `None` when the field has no schema type.
+fn row_field_options(
+    ctx: &mut EvaluationContext,
+    plan: &ExecutionPlan,
+    key: &str,
+    template: &ExecutionPlan,
+    definition: &DataDefinition,
+    instance: &InstanceKey,
+    field: &DataPath,
+) -> Option<KeyOptions> {
+    let lemma_type = definition.schema_type()?;
+    let Some(rule_name) = lemma_type.options_rule() else {
+        return Some(KeyOptions::Values(options_for(lemma_type, None)));
+    };
+    let rule_path = template.options_rule_of(field).unwrap_or_else(|| {
+        panic!("BUG: options rule '{rule_name}' of '{key}' missing after planning")
+    });
+    let rule = template.rules.get(&rule_path).unwrap_or_else(|| {
+        panic!("BUG: options rule '{rule_path}' missing after options_rule_of asserted it")
+    });
+    if !ctx.caches.row_contexts.borrow().contains_key(instance) {
+        return Some(KeyOptions::Blocked(
+            ctx.settled_missing_data_for_unreached_instance(
+                plan,
+                template,
+                rule.normal_form,
+                instance,
+            ),
+        ));
+    }
+    // The options rule is read in the row like any row rule, so its value and, when it
+    // misses data, its settled live work are there.
+    tree::ensure_row_rule_value(instance, &rule_path, plan, ctx);
+    let contexts = ctx.caches.row_contexts.borrow();
+    let instance_ctx = contexts
+        .get(instance)
+        .expect("BUG: row context missing after its options rule was read");
+    if let Some(rows) = options_rule_list(instance_ctx, template, &rule_path) {
+        return Some(KeyOptions::Values(options_for(lemma_type, Some(&rows))));
+    }
+    Some(KeyOptions::Blocked(instance_ctx.missing_data_for_rule(
+        template,
+        rule.normal_form,
+        Some(instance),
+    )))
 }
 
 fn options_rule_list(
@@ -1155,7 +1432,7 @@ impl Evaluator {
             evaluate_data,
             now,
             explain,
-            RequestCaches::new(evaluate_data),
+            RequestCaches::new(plan, evaluate_data),
         );
         resolve_dynamic_imports(plan, &mut context);
 
@@ -1212,7 +1489,8 @@ impl Evaluator {
                     )
                 });
                 let missing_keys = result.is_missing_data().then(|| {
-                    let mut keys = context.missing_data_for_rule(plan, exec_rule.normal_form, None);
+                    let mut keys =
+                        context.settled_missing_data_for_rule(plan, exec_rule.normal_form, None);
                     // The veto itself names the live hole when the walk did not re-derive it
                     // (e.g. instance-list `where` short-circuit on a row MissingRowData).
                     if keys.is_empty() {
@@ -1228,8 +1506,12 @@ impl Evaluator {
                     }
                     keys
                 });
-                let runtime_scales =
-                    tree::display_scale_factors(result.value(), rule_type.as_ref(), plan, &context);
+                let runtime_scales = compute::display_scale_factors(
+                    result.value(),
+                    rule_type.as_ref(),
+                    plan,
+                    &context,
+                );
                 (
                     rule_type,
                     explanation,
@@ -1279,7 +1561,573 @@ impl Evaluator {
 mod tests {
     use super::*;
     use crate::parsing::ast::DateTimeValue;
+    use crate::planning::execution_plan::RuleIndex;
     use crate::Engine;
+
+    /// The planned schedule ([`crate::planning::program`]) of a request: the rules in
+    /// `requested` order, each segment's steps run when their region is live (decided on
+    /// the values the walk computed, per row inside a loop) and their cell is not filled,
+    /// a rule reference or forced rule running its rule first, a loop running its body
+    /// once per row of its list. Returns the cells run that read no row, in order.
+    fn planned_schedule(
+        plan: &ExecutionPlan,
+        ctx: &EvaluationContext,
+        prefilled: &HashSet<usize>,
+        requested: &[RuleIndex],
+    ) -> Vec<NormalFormId> {
+        use crate::planning::program::{rule_segment, Guard, RegionId, Segment, Step};
+        let segments: Vec<Segment> = plan
+            .rules
+            .values()
+            .map(|rule| rule_segment(plan, rule.normal_form))
+            .collect();
+        let mut per_row: HashMap<(NormalFormId, Vec<Option<usize>>), OperationResult> =
+            HashMap::new();
+        for (cell, positions, result) in &ctx.row_log {
+            per_row
+                .entry((*cell, positions.clone()))
+                .or_insert_with(|| result.clone());
+        }
+        /// A running loop: its rows and the current one.
+        struct Running {
+            lp: u32,
+            start: usize,
+            rows: Vec<TypedLiteral>,
+            current: usize,
+        }
+        let positions_of = |running: &[Running]| -> Vec<Option<usize>> {
+            running
+                .iter()
+                .map(|lp| match &lp.rows[lp.current].value {
+                    ValueKind::Spec(crate::planning::semantics::SpecValue::Row(_)) => {
+                        Some(lp.current)
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        let value = |id: NormalFormId, running: &[Running]| -> OperationResult {
+            if plan.row_mask[id.index()] != 0 {
+                return per_row
+                    .get(&(id, positions_of(running)))
+                    .cloned()
+                    .unwrap_or_else(|| {
+                        panic!("per-row decision cell {} has no value", id.index())
+                    });
+            }
+            let cell = plan.normal_form(id);
+            if cell.rule_ref.is_none() {
+                if let NormalFormKind::Leaf(LeafKind::DataPath(path)) = &cell.kind {
+                    return expression::resolve_data_path_value(path, plan, ctx);
+                }
+            }
+            ctx.values[id.index()]
+                .clone()
+                .unwrap_or_else(|| panic!("decision cell {} has no value", id.index()))
+        };
+        let guard_holds = |segment: &Segment, guard: Guard, running: &[Running]| -> bool {
+            let value = |id| value(id, running);
+            match guard {
+                Guard::ReadsRow { base, row } => match value(base) {
+                    OperationResult::Value(bound) => match &bound.value {
+                        ValueKind::Spec(crate::planning::semantics::SpecValue::Row(key)) => {
+                            key.owner.is_none()
+                                && Arc::ptr_eq(&key.row, &segment.rows[row as usize])
+                        }
+                        other => panic!("member read base is {other:?}, not a row"),
+                    },
+                    OperationResult::Veto(_) => false,
+                },
+                Guard::OwnRow { in_loop, row } => {
+                    let lp = running
+                        .iter()
+                        .rfind(|lp| lp.lp == in_loop)
+                        .expect("an own-row guard inside its loop");
+                    match &lp.rows[lp.current].value {
+                        ValueKind::Spec(crate::planning::semantics::SpecValue::Row(key)) => {
+                            key.owner.is_none()
+                                && Arc::ptr_eq(&key.row, &segment.rows[row as usize])
+                        }
+                        _ => false,
+                    }
+                }
+                Guard::Entry => true,
+                Guard::Explain => ctx.exhaustive,
+                Guard::Taken(condition) => matches!(
+                    branch_semantics::condition_outcome(&value(condition)),
+                    branch_semantics::BranchOutcome::Taken
+                ),
+                Guard::NotTaken(condition) => matches!(
+                    branch_semantics::condition_outcome(&value(condition)),
+                    branch_semantics::BranchOutcome::NotTaken
+                ),
+                Guard::NotDefinitiveVeto(operand) => {
+                    let operand = value(operand);
+                    ctx.exhaustive || !operand.vetoed() || operand.is_missing_data()
+                }
+                Guard::Value(operand) => !value(operand).vetoed(),
+                Guard::FoldOpen { fold, operands } => {
+                    let (NormalFormKind::Sum(terms) | NormalFormKind::Product(terms)) =
+                        &plan.normal_form(fold).kind
+                    else {
+                        panic!("fold guard on a cell that is not a fold");
+                    };
+                    let (mut acc, mut veto) = (None, None);
+                    for (index, term) in terms.iter().take(operands).enumerate() {
+                        compute::fold_term(
+                            &mut acc,
+                            &mut veto,
+                            fold,
+                            index,
+                            value(term.operand),
+                            plan,
+                        );
+                    }
+                    ctx.exhaustive || !compute::fold_settled(veto.as_ref())
+                }
+                Guard::LogicalOpen { logical, operands } => {
+                    let NormalFormKind::Logical(connective, children) =
+                        &plan.normal_form(logical).kind
+                    else {
+                        panic!("logical guard on a cell that is not logical");
+                    };
+                    let mut veto = None;
+                    children.iter().take(operands).all(|child| {
+                        compute::logical_operand(*connective, &mut veto, value(*child)).is_none()
+                    })
+                }
+                Guard::Dispatch { dispatch, index } => {
+                    let NormalFormKind::OrderedDispatch {
+                        scrutinee,
+                        boundaries,
+                        ..
+                    } = &plan.normal_form(dispatch).kind
+                    else {
+                        panic!("dispatch guard on a cell that is not a dispatch");
+                    };
+                    match value(*scrutinee) {
+                        OperationResult::Value(bound) => {
+                            crate::planning::ordered_dispatch::region_of_scrutinee(
+                                boundaries,
+                                &bound.value,
+                            ) == Ok(index)
+                        }
+                        OperationResult::Veto(_) => false,
+                    }
+                }
+                Guard::ArgumentsOpen { command, operands } => {
+                    let NormalFormKind::ListCommand { list, args, .. } =
+                        &plan.normal_form(command).kind
+                    else {
+                        panic!("arguments guard on a cell that is not a list command");
+                    };
+                    !value(*list).vetoed()
+                        && args.iter().take(operands).all(|arg| !value(*arg).vetoed())
+                }
+            }
+        };
+        let live = |segment: &Segment, region: RegionId, running: &[Running]| -> bool {
+            let mut chain = Vec::new();
+            let mut current = Some(region);
+            while let Some(region) = current {
+                chain.push(region);
+                current = segment.regions[region.index()].parent;
+            }
+            chain
+                .iter()
+                .rev()
+                .all(|region| guard_holds(segment, segment.regions[region.index()].guard, running))
+        };
+        let loop_end = |segment: &Segment, lp: u32| -> usize {
+            segment
+                .points
+                .iter()
+                .position(|point| point.step == Step::LoopEnd(lp))
+                .expect("a loop has an end")
+        };
+        let mut filled: HashSet<usize> = prefilled.clone();
+        let mut filled_per_row: HashSet<(NormalFormId, Vec<Option<usize>>)> = HashSet::new();
+        let mut rule_done = vec![false; plan.rules.len()];
+        let mut order = Vec::new();
+        for start in requested.iter().map(|rule| rule.index()) {
+            // (rule, program counter, running loops)
+            let mut stack: Vec<(usize, usize, Vec<Running>)> = vec![(start, 0, Vec::new())];
+            while let Some((rule, pc, _)) = stack
+                .last()
+                .map(|(rule, pc, running)| (*rule, *pc, running.len()))
+            {
+                if rule_done[rule] && pc == 0 {
+                    stack.pop();
+                    continue;
+                }
+                let segment = &segments[rule];
+                let Some(point) = segment.points.get(pc).copied() else {
+                    rule_done[rule] = true;
+                    stack.pop();
+                    continue;
+                };
+                let frame = stack.last_mut().expect("a running rule");
+                let is_live = live(segment, point.region, &frame.2);
+                match point.step {
+                    Step::LoopStart(lp) => {
+                        let rows = if is_live {
+                            match value(segment.loops[lp as usize].list, &frame.2) {
+                                OperationResult::Value(bound) => match &bound.value {
+                                    ValueKind::List(rows) => (0..rows.len())
+                                        .map(|index| rows.get(index).expect("a row").into_owned())
+                                        .collect(),
+                                    other => panic!("loop list is {other:?}"),
+                                },
+                                OperationResult::Veto(_) => Vec::new(),
+                            }
+                        } else {
+                            Vec::new()
+                        };
+                        if rows.is_empty() {
+                            frame.1 = loop_end(segment, lp) + 1;
+                        } else {
+                            frame.2.push(Running {
+                                lp,
+                                start: pc,
+                                rows,
+                                current: 0,
+                            });
+                            frame.1 += 1;
+                        }
+                    }
+                    Step::LoopEnd(lp) => {
+                        let running = frame.2.last_mut().expect("a loop ends inside it");
+                        assert_eq!(running.lp, lp);
+                        running.current += 1;
+                        if running.current < running.rows.len() {
+                            frame.1 = running.start + 1;
+                        } else {
+                            frame.2.pop();
+                            frame.1 += 1;
+                        }
+                    }
+                    Step::Rule(forced) => {
+                        if is_live && !rule_done[forced.index()] {
+                            stack.push((forced.index(), 0, Vec::new()));
+                        } else {
+                            frame.1 += 1;
+                        }
+                    }
+                    Step::Cell(cell) => {
+                        let per_row_cell = plan.row_mask[cell.index()] != 0;
+                        let key = (cell, positions_of(&frame.2));
+                        let is_filled = if per_row_cell {
+                            filled_per_row.contains(&key)
+                        } else {
+                            filled.contains(&cell.index())
+                        };
+                        if is_filled || !is_live {
+                            frame.1 += 1;
+                            continue;
+                        }
+                        if let Some(referenced) = plan.rule_ref_indexes[cell.index()] {
+                            if !rule_done[referenced.index()] {
+                                stack.push((referenced.index(), 0, Vec::new()));
+                                continue;
+                            }
+                        }
+                        if per_row_cell {
+                            filled_per_row.insert(key);
+                        } else {
+                            filled.insert(cell.index());
+                            order.push(cell);
+                        }
+                        frame.1 += 1;
+                    }
+                }
+            }
+        }
+        order
+    }
+
+    /// Evaluate every rule of `spec` with `data` and assert the planned schedule runs
+    /// exactly the cells the walk completed, in the walk's order.
+    fn assert_schedule(engine: &Engine, spec: &str, data: &[(&str, &str)], explain: bool) {
+        assert_schedule_of(engine, spec, data, None, explain);
+    }
+
+    /// [`assert_schedule`] for the rules `rules` in that order (every rule when `None`).
+    fn assert_schedule_of(
+        engine: &Engine,
+        spec: &str,
+        data: &[(&str, &str)],
+        rules: Option<&[&str]>,
+        explain: bool,
+    ) {
+        let now = DateTimeValue::now();
+        let plan = engine.plan(None, spec, Some(&now)).expect("plan");
+        let request: IndexMap<String, crate::EvaluateDataValue> = data
+            .iter()
+            .map(|(key, value)| {
+                (
+                    key.to_string(),
+                    crate::EvaluateDataValue::Literal(value.to_string()),
+                )
+            })
+            .collect();
+        let evaluate_data =
+            EvaluateData::resolve(plan, request, &crate::limits::ResourceLimits::default())
+                .expect("data");
+        let now_literal =
+            LiteralValue::date(crate::planning::semantics::date_time_to_semantic(&now));
+        let mut ctx = EvaluationContext::new(
+            plan,
+            &evaluate_data,
+            now_literal,
+            explain,
+            RequestCaches::new(plan, &evaluate_data),
+        );
+        let prefilled: HashSet<usize> = (0..plan.normal_forms.len())
+            .filter(|&index| ctx.values[index].is_some() && !ctx.leaf_unsettled(index))
+            .collect();
+        let requested: Vec<RuleIndex> = match rules {
+            None => plan
+                .rules
+                .keys()
+                .map(|rule| plan.rule_index(rule))
+                .collect(),
+            Some(names) => names
+                .iter()
+                .map(|name| plan.rule_index(&RulePath::new(Vec::new(), name.to_string())))
+                .collect(),
+        };
+        for &rule in &requested {
+            tree::ensure_rule_values(rule, plan, &mut ctx);
+        }
+        let mut walked = Vec::new();
+        let mut seen = HashSet::new();
+        for &cell in &ctx.store_log {
+            if seen.insert(cell) {
+                walked.push(cell);
+            }
+        }
+        let planned = planned_schedule(plan, &ctx, &prefilled, &requested);
+        let show = |cells: &[NormalFormId]| -> Vec<String> {
+            cells
+                .iter()
+                .map(|cell| format!("{}:{:?}", cell.index(), plan.normal_form(*cell).kind))
+                .collect()
+        };
+        assert_eq!(
+            show(&planned),
+            show(&walked),
+            "{spec} {data:?} {rules:?} explain={explain}: planned schedule differs from the walk"
+        );
+    }
+
+    const SCHEDULE_SPEC: &str = r#"
+spec s
+data x: number
+data y: number
+data m: boolean
+data n: boolean
+data code: text
+rule shared: false
+  unless x > 5 or y > 5 then true
+  unless m then x > 5
+rule both: m and n
+rule either: m or n
+rule fold: x + y * 2 - x / y
+rule quotient: x / y
+rule guarded: veto "no"
+rule after_veto: guarded + x
+rule chosen: "none"
+  unless code is "NL" then "Netherlands"
+  unless code is "BE" then "Belgium"
+rule from_rules: fold + quotient
+rule negated: not m
+"#;
+
+    /// Every spec of the repository's example workspaces, with no data: the planned
+    /// schedule of its own context matches the walk.
+    #[test]
+    fn planned_schedule_matches_the_walk_on_the_examples() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut checked = 0;
+        for dir in [
+            "../cli/tests/integrations/examples",
+            "documentation/examples",
+            "benches/specs",
+            "tests/fixtures/explain",
+        ] {
+            let mut files: Vec<_> = std::fs::read_dir(root.join(dir))
+                .expect("example directory")
+                .map(|entry| entry.expect("directory entry").path())
+                .filter(|path| path.extension().is_some_and(|ext| ext == "lemma"))
+                .filter(|path| !path.ends_with("12_registry_references.lemma"))
+                .collect();
+            files.sort();
+            for path in files {
+                let code = std::fs::read_to_string(&path).expect("example source");
+                let mut engine = Engine::new();
+                engine
+                    .load([(crate::parsing::source::SourceType::Volatile, code.clone())])
+                    .unwrap_or_else(|errors| panic!("{}: {errors:?}", path.display()));
+                let specs: Vec<String> = engine
+                    .specs()
+                    .iter()
+                    .filter(|repository| repository.repository.is_none())
+                    .flat_map(|repository| repository.specs.iter().map(|spec| spec.name.clone()))
+                    .collect();
+                for spec in specs {
+                    for explain in [false, true] {
+                        assert_schedule(&engine, &spec, &[], explain);
+                        checked += 1;
+                    }
+                }
+            }
+        }
+        assert!(checked > 0);
+    }
+
+    /// Cross-instance shapes: deferred bindings into imports and rows, nested imports,
+    /// spec-written rows, and a global provider.
+    #[test]
+    fn planned_schedule_matches_the_walk_across_instances() {
+        let code = r#"
+spec inner
+data x: number
+rule total: x * 2
+
+spec middle
+uses j: inner
+data y: number
+rule combined: j.total + y
+
+spec outer
+data base: number
+data extra: number
+data mode: text
+rule rate: base + extra
+uses i: inner
+  -> with x: rate
+uses m: middle
+  -> with j.x: base
+  -> with y: extra
+rule result: 0
+  unless mode is "use" then i.total
+rule direct: i.total
+rule nested: m.combined
+rule deep: m.j.total
+
+spec item
+data bonus: number
+rule doubled: bonus * 2
+
+spec lists
+uses item
+data base: number
+rule extra: base + 1
+data items: item list
+  -> with bonus: extra
+  -> with bonus: 3
+rule first_bonus: (items -> first).bonus
+rule last_doubled: (items -> last).doubled
+rule total: items -> sum items.doubled
+rule many: items -> count
+
+spec scales
+data factor: number
+
+spec reader
+uses global scales
+data amount: number
+rule scaled: amount * scales.factor
+
+spec provider
+uses global scales -> with factor: 3
+uses r: reader
+  -> with amount: 2
+rule result: r.scaled
+"#;
+        let mut engine = Engine::new();
+        engine
+            .load([(
+                crate::parsing::source::SourceType::Volatile,
+                code.to_string(),
+            )])
+            .unwrap_or_else(|errors| panic!("load: {errors:?}"));
+        let cases: &[(&str, &[(&str, &str)])] = &[
+            ("outer", &[]),
+            ("outer", &[("base", "2")]),
+            ("outer", &[("base", "2"), ("extra", "3")]),
+            ("outer", &[("base", "2"), ("extra", "3"), ("mode", "use")]),
+            ("outer", &[("mode", "skip")]),
+            ("lists", &[]),
+            ("lists", &[("base", "4")]),
+            ("provider", &[]),
+        ];
+        for (spec, data) in cases {
+            for explain in [false, true] {
+                assert_schedule(&engine, spec, data, explain);
+            }
+        }
+        let single: &[(&str, &str)] = &[
+            ("outer", "result"),
+            ("outer", "direct"),
+            ("outer", "nested"),
+            ("outer", "deep"),
+            ("lists", "first_bonus"),
+            ("lists", "last_doubled"),
+            ("lists", "total"),
+            ("lists", "many"),
+            ("provider", "result"),
+        ];
+        for (spec, rule) in single {
+            for data in [
+                &[][..],
+                &[("base", "2"), ("extra", "3"), ("mode", "use")][..],
+            ] {
+                for explain in [false, true] {
+                    assert_schedule_of(&engine, spec, data, Some(&[rule]), explain);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn planned_schedule_matches_the_walk() {
+        let cases: &[&[(&str, &str)]] = &[
+            &[],
+            &[("x", "10")],
+            &[("x", "1")],
+            &[("x", "1"), ("y", "0")],
+            &[
+                ("x", "3"),
+                ("y", "4"),
+                ("m", "true"),
+                ("n", "false"),
+                ("code", "BE"),
+            ],
+            &[
+                ("x", "3"),
+                ("y", "4"),
+                ("m", "false"),
+                ("n", "true"),
+                ("code", "DE"),
+            ],
+            &[("m", "true")],
+            &[("n", "false")],
+            &[("code", "NL")],
+        ];
+        let mut engine = Engine::new();
+        engine
+            .load([(
+                crate::parsing::source::SourceType::Volatile,
+                SCHEDULE_SPEC.to_string(),
+            )])
+            .unwrap_or_else(|errors| panic!("load: {errors:?}"));
+        for data in cases {
+            for explain in [false, true] {
+                assert_schedule(&engine, "s", data, explain);
+            }
+        }
+    }
 
     #[test]
     fn reference_runtime_value_carries_resolved_type_not_target_type() {
@@ -1348,7 +2196,7 @@ rule r: i.slot
             &evaluate_data,
             now_lit,
             false,
-            RequestCaches::new(&evaluate_data),
+            RequestCaches::new(plan_basis, &evaluate_data),
         );
         let rule = RulePath::new(Vec::new(), "r".to_string());
         tree::ensure_rule_values(plan_basis.rule_index(&rule), plan_basis, &mut context);

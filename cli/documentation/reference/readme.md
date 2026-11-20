@@ -17,7 +17,7 @@ A `repo <name>` declaration groups the specs that follow, until the next `repo` 
 
 ### `spec`
 
-`spec <name>` starts a namespace for data and rules. An optional effective datetime on the same line (`spec pricing 2026-01-01`) places that body on a temporal timeline. A name is one opaque token of `[A-Za-z0-9_./-]` characters (`spec employee/contract`, `spec nl.tax.brackets`); registry qualifiers add a leading `@` (`@iso/countries`). Versioning is temporal only: there is no version tag in the name. A file may contain several specs.
+`spec <name>` starts a namespace for data and rules. An optional effective datetime on the same line (`spec pricing 2026-01-01`) places that body on a temporal timeline. A name is one opaque token of `[A-Za-z0-9_/-]` characters (`spec employee/contract`, `spec nl/tax/brackets`); registry qualifiers add a leading `@` (`@iso/countries`). A spec or repository name has no `.`: `.` separates path segments (`alias.Type`, `global.x.field`). Versioning is temporal only: there is no version tag in the name. A file may contain several specs.
 
 ### Commentary
 
@@ -383,6 +383,8 @@ Under a `uses` line, `  -> with path: value` sets a literal or reference on a **
 
 When the target slot is an instance list, the value is either one or more local `uses` names of the list's row Spec, or one list-typed data or rule reference (the same wiring as a scalar `-> with y: p.doubled`). `-> with components: spoke` adds one row and `-> with components: rim, hub, spoke` adds three rows in that comma order. Each alias row is a copy of the named instance: it lives under the list's own path (`components.1`) and its bindings are a copy of that instance's `-> with` bindings. A field the copy does not bind is data of that row (`components.1.weight`). A list reference (`-> with items: holder.items`, `-> with rows: catalog.rows`) seals the slot to that list value; evaluation data cannot replace it. The `uses` declarations may appear before or after an alias binding. Repeating a name is valid on a numbered list. On a list with `-> key`, the copied literal keys must be unique; conflicts are planning errors.
 
+Every bound slot is sealed: evaluation data for it is a request error. Only data a `uses` leaves unbound can be supplied at evaluate.
+
 Constraint chains (`-> ...`) on binding values are not allowed; they belong on `data`.
 
 ```lemma
@@ -402,6 +404,18 @@ uses employee: base_employee
 rule employee_summary:
   employee.name
 ```
+
+### Global instances (`uses global`)
+
+`uses global x` (also `uses global alias: x`, with a repository qualifier or a date pin) reads the **global instance** of `x`: one instance per evaluation for every `uses global x` that specs of one repository write, at any depth and in every list row, unless a provider around it supplies another. The declaring repository owns it, so a library's `uses global x` and a consumer's `uses global x` are separate instances.
+
+- The global instance takes only evaluation data, under `global.x.<field>` for a global of the evaluated spec's repository and `<repo> global.x.<field>` for one of another repository (`@lib/pricing global.rates.usd_per_eur`). Show lists those inputs once, and `missing_data` names them by that key. A key through a slot path (`purchase.rates.usd_per_eur`) is a request error that names the global key.
+- `-> with` through a global slot of an imported spec (`uses purchase -> with rates.usd_per_eur: 2`) is a planning Error.
+- `uses global x -> with f: v` in spec S is a **provider**: S and every spec below it (at any depth and in every list row of S) read this instance for `uses global x`. The bound fields are its own and sealed; every other data field reads the global outside S (an outer provider, else the global instance). A nested provider wins for its own subtree; specs outside S are not affected. A spec that provides `x` writes no other `uses global x`. A provider names one spec version: it cannot use `-> effective`, and a `uses global x -> effective` below it is a planning Error. `-> with` into a provided global from outside (`uses s -> with x.f: 2`) is a planning Error, and an evaluation-data key through a slot under a provider is a sealed request error. The key `global.x.f` of a field a provider binds is a sealed request error when no rule reads `f` outside a provider (Show does not list it).
+- Because every spec can be the evaluated one, a test is a spec that provides the globals it pins: `uses global rates -> with usd_per_eur: 1.25` next to `uses order`.
+- Every `uses global x` of one repository names one spec version (date pins included); two versions are a planning Error. With `-> effective`, each slot reads the global instance of the version its own pin selects, and every version takes data under the same keys. Show lists the data of every version a pin can select.
+- A unit whose size comes from the global (`usd`, sized by `rates.eur_per_usd`) resolves without qualification when every route reaches the same instance (the global, or the provider around the routes). A plain `uses x` is another instance, so the bare unit is then a planning Error that lists the qualified names.
+- `global` is a reserved keyword.
 
 ### A rule can return a spec instance
 
@@ -760,7 +774,7 @@ List commands are postfix `->` expressions in Rules and `unless` results. On a `
 
 ### Reserved keywords
 
-`list`, `key`, `find`, `first`, `last`, `sum`, `avg`, `product`, `count`, `min`, `max`, `any`, `all`, `where`, `sort`, `top`, `asc`, `desc`, `is`, `past`, `future`, `permille`, `mod`, `or` and `that` are reserved in any case. They cannot be data, rule, spec, alias or unit names.
+`list`, `key`, `find`, `first`, `last`, `sum`, `avg`, `product`, `count`, `min`, `max`, `any`, `all`, `where`, `sort`, `top`, `asc`, `desc`, `is`, `past`, `future`, `permille`, `mod`, `or`, `that` and `global` are reserved in any case. They cannot be data, rule, spec, alias or unit names.
 
 ### Evaluation data and results
 
@@ -775,7 +789,7 @@ Every input slot and every named type is declared with `data`. The right-hand si
 
 ### Values
 
-A literal **fills** the slot and Lemma infers the type. Callers may override at evaluation time; interactive UIs typically skip review for filled fields (including literal `uses` block `  -> with` bindings on templates):
+A literal **fills** the slot and Lemma infers the type. Callers may override at evaluation time; interactive UIs typically skip review for filled fields. A `uses` block `  -> with` binding is different: it is sealed, so evaluation data for it is a request error and Show does not list it as Data:
 
 ```lemma
 spec employment
@@ -967,8 +981,11 @@ Qualify a unit when its bare name is ambiguous in scope; otherwise qualification
 | `kilogram` | Bare: the one type in scope that declares the unit |
 | `my_weight.kilogram` | Extension (or owning) type |
 | `units.mass.kilogram` | Import alias + type |
+| `lines.money.gbp` | Instance-list name + type: the unit of the list's rows |
 
 Several independent types may declare the same unit name, locally or through imports (`data bag: measure -> unit kilogram: 999` beside `uses lemma units`). Bare literals and `as` targets bind the only declarer in scope; when two or more types declare the name, a bare use is a planning error that lists the qualified forms to write instead. Qualified paths are `Type.unit` or `alias.Type.unit` (not `alias.unit`). Extensions inherit units: bare still binds the declarer; use `Type.unit` or cast to bind the extension. The same rule applies to each factor in a compound unit expression. Types of one family (a type and its extensions, or versions of one spec) must give a shared unit name the same value.
+
+Units reach a spec only through `uses` imports and its own types. A list of a spec (`data lines: line list`) imports no units: outside the list's arguments a bare `gbp` binds the `uses line` instance's unit, and the rows' unit is written `lines.money.gbp`. Inside a list argument the row is in scope: a bare unit binds the row's own unit first (sized by that row's data and rules), and `line.money.gbp` names the import's. Literals and `as` targets resolve alike. A value read from a row and converted outside the list (`(lines -> first).amount as gbp`) takes the scale of the unit it names: the import's for `gbp` or `line.money.gbp`, its own row's for `lines.money.gbp`.
 
 Custom units on `ratio` types follow the same rule. Builtin `percent` and `permille` (`%` / `%%`) are primitive: bare use always binds them (never require `Type.percent`), and they sit on every ratio type's unit list. `as percent` / `as permille` always works; `as` into a uniquely in-scope custom ratio unit (for example `basis_points`) works from any ratio.
 

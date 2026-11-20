@@ -14,13 +14,14 @@ use crate::computation::OperationResult;
 use crate::evaluation::branch_semantics::{
     condition_outcome, piecewise_decision, BranchOutcome, PiecewiseDecision,
 };
+use crate::evaluation::compute;
+use crate::evaluation::compute::borrow_value;
 use crate::evaluation::conversion_trace::build_conversion_steps;
 use crate::evaluation::explanations::{
     explanation_result_value, format_operation_result, Explanation,
 };
 use crate::evaluation::expression::resolve_data_path_value;
 use crate::evaluation::rows::{ReadRow, RowRead};
-use crate::evaluation::tree::{self, borrow_value};
 use crate::evaluation::EvaluationContext;
 use crate::formatting::expression::{display_comparison, CommandSyntax, SyntaxNode, SyntaxView};
 use crate::parsing::ast::{ArithmeticComputation, ComparisonComputation, LogicalConnective};
@@ -357,7 +358,7 @@ pub(crate) fn explanation_for(
     let root = arena.get(root_id);
     let (children, causes, rules) = remap_reachable(arena, &root.children, &root.causes);
     let runtime_scales =
-        tree::display_scale_factors(rule_value.value(), rule_result_type.as_ref(), plan, ctx);
+        compute::display_scale_factors(rule_value.value(), rule_result_type.as_ref(), plan, ctx);
     Explanation {
         name: name.clone(),
         result: rule_value.clone(),
@@ -382,7 +383,7 @@ fn explained_value(
     plan: &ExecutionPlan,
     ctx: &EvaluationContext,
 ) -> RuleResultValue {
-    let scales = tree::display_scale_factors(result.value(), lemma_type, plan, ctx);
+    let scales = compute::display_scale_factors(result.value(), lemma_type, plan, ctx);
     explanation_result_value(result, lemma_type, &plan.family_units, Some(&scales))
 }
 
@@ -399,7 +400,7 @@ fn row_field_value(
     let template = plan.row_template(&key.row.identity);
     let contexts = ctx.caches.row_contexts.borrow();
     let scales = match contexts.get(key) {
-        Some(row_ctx) => tree::display_scale_factors(result.value(), field_type, template, row_ctx),
+        Some(row_ctx) => compute::display_scale_factors(result.value(), field_type, template, row_ctx),
         None => match result
             .value()
             .and_then(|bound| bound.instance_factors.as_ref())
@@ -408,6 +409,9 @@ fn row_field_value(
                 .iter()
                 .map(|(unit, factor)| (unit.clone(), factor.clone()))
                 .collect(),
+            // A type without dynamic units has no scale to settle: a row read through
+            // its list's key index never built a context, and needs none.
+            None if field_type.dynamic_scale_targets().is_empty() => Default::default(),
             None => panic!(
                 "BUG: row field narration for '{key}' has neither a row context nor carried instance factors"
             ),
@@ -1001,7 +1005,7 @@ fn narrate_shape(
                         _ => plan.result_type(*inner).as_ref(),
                     };
                     let scales =
-                        crate::evaluation::tree::runtime_scale_factors_for(owning, plan, ctx);
+                        crate::evaluation::compute::runtime_scale_factors_for(owning, plan, ctx);
                     let steps = build_conversion_steps(
                         &borrow_value(&source, "conversion source").to_literal(),
                         plan.result_type(*inner),
@@ -1145,13 +1149,20 @@ fn narrate_list_command(
     };
 
     let base_operand = child(done, base)?.as_operand.clone();
+    // The walk evaluates the arguments only once the list is a value, in order, and
+    // stops at the first one that is not: only those were evaluated.
     let mut arg_operands = Vec::new();
-    for arg in args {
-        if row_level.is_some() && plan.row_mask[arg.index()] != 0 {
-            continue;
-        }
-        if let Some(node) = child(done, *arg)?.as_operand.clone() {
-            arg_operands.push(node);
+    if !slot(list, plan, ctx).vetoed() {
+        for arg in args {
+            if row_level.is_some() && plan.row_mask[arg.index()] != 0 {
+                continue;
+            }
+            if let Some(node) = child(done, *arg)?.as_operand.clone() {
+                arg_operands.push(node);
+            }
+            if slot(*arg, plan, ctx).vetoed() {
+                break;
+            }
         }
     }
 
@@ -1586,13 +1597,14 @@ fn import_data_field_nodes(
             let name = format!("{prefix}{}", path.input_key());
             match definition {
                 DataDefinition::Import { .. } => {
-                    nested.push((
-                        InstanceKey::new(
-                            Arc::clone(template.import_row(Some(&instance.row), path, None)),
-                            Some(instance.clone()),
-                        ),
-                        format!("{name}."),
-                    ));
+                    if let Some(key) = crate::evaluation::read_import_key(
+                        template,
+                        Some(&instance),
+                        path,
+                        &ctx.caches,
+                    ) {
+                        nested.push((key, format!("{name}.")));
+                    }
                     continue;
                 }
                 DataDefinition::InstanceList { .. } => continue,

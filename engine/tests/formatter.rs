@@ -947,3 +947,35 @@ rule top_salary:
         "{formatted}"
     );
 }
+
+#[test]
+fn round_trip_uses_global_forms() {
+    let source = r#"spec article
+
+uses global scales
+
+uses global kilo: scales 2026-01-01
+  -> with pack_weight: 1 kilogram
+
+uses global rate: @iso/rates eur
+"#;
+    let formatted = format_source(source, lemma::SourceType::Volatile).unwrap();
+    for line in [
+        "uses global scales",
+        "uses global kilo: scales 2026-01-01",
+        "  -> with pack_weight: 1 kilogram",
+        "uses global rate: @iso/rates eur",
+    ] {
+        assert!(
+            formatted
+                .lines()
+                .any(|formatted_line| formatted_line == line),
+            "missing `{line}` in:\n{formatted}"
+        );
+    }
+    let reformatted = format_source(&formatted, lemma::SourceType::Volatile).unwrap();
+    assert_eq!(
+        formatted, reformatted,
+        "uses global layout is not idempotent"
+    );
+}

@@ -1,0 +1,53 @@
+spec scales
+
+uses lemma units
+
+data pack_weight: units.mass
+
+data money: measure
+  -> unit eur: 1.00
+
+data pack_mass: units.mass
+  -> unit pack: pack_in_kilogram
+
+data mass_price: measure
+  -> unit eur_per_kg: eur/kilogram
+  -> unit eur_per_pack: eur/pack
+
+rule pack_in_kilogram:
+  pack_weight as kilogram as number
+
+
+spec component
+
+uses lemma units
+
+uses global scales
+
+data pack_net_weight: units.mass
+
+data price: scales.mass_price
+
+rule per_ce:
+  price as eur_per_pack
+
+
+spec article
+
+uses global scales
+  -> with pack_weight: component.pack_net_weight
+
+uses component
+
+rule per_ce:
+  component.per_ce
+
+
+spec test_article
+
+uses article
+  -> with component.pack_net_weight: 260 gram
+  -> with component.price: 3 eur_per_kg
+
+rule per_ce:
+  article.per_ce

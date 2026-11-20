@@ -41,3 +41,6 @@ __pycache__/
 lemma_deps/
 .deps/
 
+
+# direnv (nix-direnv) cache
+.direnv/

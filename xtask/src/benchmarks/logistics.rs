@@ -147,8 +147,7 @@ fn compose_report(
     out.push_str(
         "Numbers are produced by `cargo benchmarks logistics`. \
          Large multi-spec rate-shop workspaces on the research ladder \
-         (1050 / 6300 / 18900 / 126000 rate cells; byte-identical to the Java \
-         `SpecGenerator.logistics` fixtures).\n\n",
+         (1050 / 6300 / 18900 / 126000 rate cells).\n\n",
     );
 
     out.push_str("## Methodology\n\n");

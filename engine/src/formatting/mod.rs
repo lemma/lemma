@@ -370,14 +370,18 @@ fn emit_data_row_group(rows: &[&LemmaData], line_prefix: &str, max_cols: usize, 
 
 fn format_import_header(data: &LemmaData) -> String {
     let alias = &data.reference.name;
-    let DataValue::Import { spec_ref, .. } = &data.value else {
+    let DataValue::Import {
+        spec_ref, global, ..
+    } = &data.value
+    else {
         unreachable!("BUG: format_import_header called on non-Import data")
     };
+    let keyword = if *global { "uses global" } else { "uses" };
     let spec_name = &spec_ref.name;
     if alias == spec_name {
-        format!("uses {spec_ref}")
+        format!("{keyword} {spec_ref}")
     } else {
-        format!("uses {alias}: {spec_ref}")
+        format!("{keyword} {alias}: {spec_ref}")
     }
 }
 

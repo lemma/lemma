@@ -1,0 +1,154 @@
+import LemmaCore.Soundness
+
+/-!
+# The hypotheses of type soundness are satisfiable
+
+A concrete program, primitive implementation and request context meet every
+hypothesis of `type_soundness`, so the theorem is not vacuous. The program has one
+definition with a number parameter `x` and a boolean result `r = x + 1 > 0`; the
+primitives are integer addition and comparison.
+-/
+
+namespace LemmaCore.Examples
+
+open LemmaCore
+
+def exampleProgram : Program Int Unit where
+  defs := [{
+    name := "d"
+    params := [{ name := "x", kind := .scalar, ty := .scalar (), default := none, preds := [] }]
+    results := [{
+      name := "r"
+      ty := .bool
+      body := .op .gt [.op .add [.param 0 0, .lit (.scalar 1)], .lit (.scalar 0)] }]
+    providers := [] }]
+  implicits := []
+  binders := []
+
+def examplePrim : Prim Int Unit where
+  apply
+    | .add, [.scalar a, .scalar b] => .ok (.scalar (a + b))
+    | .gt, [.scalar a, .scalar b] => .ok (.bool (decide (a > b)))
+    | _, _ => .computation
+  compare
+    | .scalar a, .scalar b => some (Ord.compare a b)
+    | _, _ => none
+  equal
+    | .scalar a, .scalar b => some (decide (a = b))
+    | _, _ => none
+  place s _ := s
+  ofNat n := Int.ofNat n
+  toNat s := if 0 ≤ s then some s.toNat else none
+  fits _ _ := true
+
+def exampleTyping : PrimTyping Unit where
+  opTy o args result :=
+    (o = .add ∧ args = [.scalar (), .scalar ()] ∧ result = .scalar ()) ∨
+      (o = .gt ∧ args = [.scalar (), .scalar ()] ∧ result = .bool)
+  number := ()
+  date := ()
+
+def exampleCtx : Ctx Int where
+  root := 0
+  zone := 0
+  now := 0
+  effective := 0
+
+theorem example_primSound : PrimSound examplePrim exampleTyping where
+  base := by
+    intro o tys ty h
+    rcases h with ⟨_, rfl, rfl⟩ | ⟨_, rfl, rfl⟩ <;> simp [Ty.isBase]
+  apply_ne_bug := by
+    intro o tys ty vs _ _ _ h
+    simp only [examplePrim] at h
+    split at h <;> cases h
+  apply_ok := by
+    intro o tys ty vs v hT hlen _ h
+    rcases hT with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩
+    · simp only [examplePrim] at h
+      split at h <;> cases h <;> simp_all [fitsTy, examplePrim]
+    · simp only [examplePrim] at h
+      split at h <;> cases h <;> simp_all [fitsTy, examplePrim]
+  place := fun _ _ _ h => h
+  ofNat := fun _ => rfl
+
+theorem example_rootOK : RootOK examplePrim exampleTyping exampleCtx := ⟨rfl, rfl⟩
+
+theorem example_body_typed :
+    Typed exampleProgram examplePrim exampleTyping ⟨0, []⟩
+      (.op .gt [.op .add [.param 0 0, .lit (.scalar 1)], .lit (.scalar 0)]) .bool := by
+  have hx : Typed exampleProgram examplePrim exampleTyping ⟨0, []⟩ (.param 0 0) (.scalar ()) :=
+    Typed.param (Γ := ⟨0, []⟩) (d := 0) (i := 0) (dd := exampleProgram.defs[0])
+      (pd := exampleProgram.defs[0].params[0]) rfl rfl rfl
+  have hone : Typed exampleProgram examplePrim exampleTyping ⟨0, []⟩ (.lit (.scalar 1)) (.scalar ()) :=
+    Typed.litScalar rfl
+  have hzero : Typed exampleProgram examplePrim exampleTyping ⟨0, []⟩ (.lit (.scalar 0)) (.scalar ()) :=
+    Typed.litScalar rfl
+  have hadd : Typed exampleProgram examplePrim exampleTyping ⟨0, []⟩
+      (.op .add [.param 0 0, .lit (.scalar 1)]) (.scalar ()) := by
+    refine Typed.op (tys := [.scalar (), .scalar ()]) rfl ?_ (Or.inl ⟨rfl, rfl, rfl⟩)
+    intro p hp
+    simp only [List.zip_cons_cons, List.zip_nil_right, List.mem_cons, List.not_mem_nil,
+      or_false] at hp
+    rcases hp with rfl | rfl
+    · exact hx
+    · exact hone
+  refine Typed.op (tys := [.scalar (), .scalar ()]) rfl ?_ (Or.inr ⟨rfl, rfl, rfl⟩)
+  intro p hp
+  simp only [List.zip_cons_cons, List.zip_nil_right, List.mem_cons, List.not_mem_nil,
+    or_false] at hp
+  rcases hp with rfl | rfl
+  · exact hadd
+  · exact hzero
+
+theorem example_wtProgram : WTProgram exampleProgram examplePrim exampleTyping 0 where
+  params := by
+    intro d dd pd hd hp
+    rcases d with _ | d <;> simp [exampleProgram] at hd
+    subst hd
+    simp at hp
+    subst hp
+    exact ⟨(fun _ h => by cases h), (fun h => by cases h)⟩
+  defaults := by
+    intro d dd pd t hd hp ht
+    rcases d with _ | d <;> simp [exampleProgram] at hd
+    subst hd
+    simp at hp
+    subst hp
+    cases ht
+  bounds := by
+    intro d dd pd t hd hp ht
+    rcases d with _ | d <;> simp [exampleProgram] at hd
+    subst hd
+    simp at hp
+    subst hp
+    simp at ht
+  results := by
+    intro d dd r hd hr
+    rcases d with _ | d <;> simp [exampleProgram] at hd
+    subst hd
+    simp at hr
+    subst hr
+    exact example_body_typed
+  providers := by
+    intro d dd g t ty hd hp _
+    rcases d with _ | d <;> simp [exampleProgram] at hd
+    subst hd
+    simp at hp
+  now := by intro ty h; simp [exampleProgram] at h
+  effective := by intro ty h; simp [exampleProgram] at h
+  global := by intro t ty h; simp [exampleProgram] at h
+  root := rfl
+
+/-- `type_soundness` applied to the example: the result `r` never vetoes with `bug`
+and its value is a boolean, for every request and every fuel. -/
+theorem example_sound (σ : Request Int) (n : Nat) :
+    OutTy exampleProgram examplePrim exampleTyping 0
+      (eval exampleProgram examplePrim exampleCtx σ n
+        (instFrame (rootInst exampleProgram examplePrim exampleCtx) exampleProgram.defs[0])
+        (.op .gt [.op .add [.param 0 0, .lit (.scalar 1)], .lit (.scalar 0)])).outcome .bool :=
+  evaluate_sound exampleProgram examplePrim exampleTyping exampleCtx example_wtProgram
+    example_primSound example_rootOK σ n (d := exampleProgram.defs[0]) rfl
+    (r := exampleProgram.defs[0].results[0]) (by simp [exampleProgram])
+
+end LemmaCore.Examples

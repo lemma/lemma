@@ -3,6 +3,7 @@ import LemmaCore.Analysis
 import LemmaCore.Eval
 import LemmaCore.Stability
 import LemmaCore.Invariants
+import LemmaCore.Examples
 import LemmaCore.Soundness
 import LemmaCore.Termination
 

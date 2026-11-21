@@ -230,3 +230,26 @@ fn a_name_read_through_an_unpinned_import_has_one_type_in_every_version() {
     );
     assert!(errors.contains("'fee' has type"), "{errors}");
 }
+
+#[test]
+fn option_rows_of_one_declaration_form_one_set() {
+    let elaborated = load(
+        "spec country\n\ndata code: text\n  -> option \"NL\"\n  -> option \"BE\"\n\nrule is_dutch:\n  code is \"NL\"\n",
+    );
+    let text = |value: &str| RequestValue::Value(Value::Text(value.to_string()));
+    let dutch = run(&elaborated, "country", vec![("code", text("NL"))]);
+    assert_eq!(
+        outcome(&dutch, "is_dutch"),
+        &Outcome::Val(Value::Bool(true))
+    );
+    let belgian = run(&elaborated, "country", vec![("code", text("BE"))]);
+    assert_eq!(
+        outcome(&belgian, "is_dutch"),
+        &Outcome::Val(Value::Bool(false))
+    );
+    let other = run(&elaborated, "country", vec![("code", text("DE"))]);
+    assert!(matches!(
+        outcome(&other, "is_dutch"),
+        Outcome::Veto(VetoReason::InvalidData { .. })
+    ));
+}

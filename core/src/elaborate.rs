@@ -781,6 +781,7 @@ impl Elaborator {
                 }
             }
             let mut default = None;
+            let mut own_options = None;
             for constraint in &constraints {
                 match constraint.command {
                     TypeConstraintCommand::Unit
@@ -858,7 +859,18 @@ impl Elaborator {
                                 }
                             }
                         }
-                        data_type.predicates.push(Predicate::Options(options));
+                        // Every `-> option` and `-> options` row of one declaration adds to
+                        // one set (`cli/documentation/reference/readme.md`, data commands).
+                        match own_options {
+                            Some(index) => match &mut data_type.predicates[index] {
+                                Predicate::Options(existing) => existing.extend(options),
+                                _ => unreachable!("BUG: own_options indexes an options predicate"),
+                            },
+                            None => {
+                                own_options = Some(data_type.predicates.len());
+                                data_type.predicates.push(Predicate::Options(options));
+                            }
+                        }
                     }
                     TypeConstraintCommand::Decimals | TypeConstraintCommand::Length => {
                         todo!("-> decimals and -> length (`SUGAR.md` gap G4)")

@@ -12,7 +12,7 @@ use std::sync::Arc;
 use rust_decimal::Decimal;
 
 use lemma_core::elaborate::{elaborate, Elaborated};
-use lemma_core::eval::{evaluate as core_evaluate, Rendered, Request};
+use lemma_core::eval::{evaluate as core_evaluate, Rendered, Request, RequestValue};
 use lemma_core::limits::ResourceLimits;
 use lemma_core::parsing::{parse, source::SourceType as CoreSource};
 use lemma_core::rational::RationalInteger;
@@ -176,6 +176,90 @@ fn engine_value(value: &lemma::result_value::RuleResultValue, rule_type: &str) -
     )
 }
 
+/// A value for every open root parameter the harness can generate, from its type
+/// and its refinements: the minimum or the first option where there is one.
+fn generated_data(
+    elaborated: &Elaborated,
+    root: lemma_core::term::DefId,
+) -> (
+    std::collections::BTreeMap<String, RequestValue>,
+    lemma::IndexMap<String, lemma::EvaluateDataValue>,
+) {
+    use lemma_core::term::{Literal, Predicate, Term, Type};
+    let program = &elaborated.checked.program;
+    let mut core = std::collections::BTreeMap::new();
+    let mut engine = lemma::IndexMap::new();
+    for param in &program.def(root).params {
+        let literal = |term| match program.term(term) {
+            Term::Literal(literal) => Some(literal.clone()),
+            _ => None,
+        };
+        let option = param
+            .predicates
+            .iter()
+            .find_map(|predicate| match predicate {
+                Predicate::Options(options) => options.first().and_then(|option| literal(*option)),
+                _ => None,
+            });
+        let minimum = param
+            .predicates
+            .iter()
+            .find_map(|predicate| match predicate {
+                Predicate::Minimum(bound) => literal(*bound),
+                _ => None,
+            });
+        let decimal_text = |value: &RationalInteger| {
+            value
+                .try_to_decimal()
+                .expect("BUG: generated numbers are small")
+                .normalize()
+                .to_string()
+        };
+        let (core_value, engine_value) = match (&param.ty, option.or(minimum)) {
+            (Type::Number, Some(Literal::Number(value))) => (
+                RequestValue::Value(Value::Number(value.clone())),
+                lemma::EvaluateDataValue::Literal(decimal_text(&value)),
+            ),
+            (Type::Number, None) => (
+                RequestValue::Value(Value::Number(lemma_core::rational::rational_new(7, 1))),
+                lemma::EvaluateDataValue::Literal("7".to_string()),
+            ),
+            (Type::Text, Some(Literal::Text(text))) => (
+                RequestValue::Value(Value::Text(text.clone())),
+                lemma::EvaluateDataValue::Literal(text),
+            ),
+            (Type::Bool, _) => (
+                RequestValue::Value(Value::Bool(true)),
+                lemma::EvaluateDataValue::Boolean(true),
+            ),
+            (Type::Date, None) => (
+                RequestValue::Value(Value::Date(
+                    lemma_core::date::Date::parse("2025-03-01").expect("a fixed date parses"),
+                )),
+                lemma::EvaluateDataValue::Literal("2025-03-01".to_string()),
+            ),
+            (Type::Ratio, None) => (
+                RequestValue::Value(Value::Ratio(lemma_core::rational::rational_new(1, 10))),
+                lemma::EvaluateDataValue::Literal("10%".to_string()),
+            ),
+            (Type::Measure(family), None) => {
+                let (unit, _) = &program.families[family.0].units[0];
+                (
+                    RequestValue::Measure {
+                        magnitude: lemma_core::rational::rational_new(3, 1),
+                        unit: 0,
+                    },
+                    lemma::EvaluateDataValue::Literal(format!("3 {unit}")),
+                )
+            }
+            _ => continue,
+        };
+        core.insert(param.name.clone(), core_value);
+        engine.insert(param.name.clone(), engine_value);
+    }
+    (core, engine)
+}
+
 enum Verdict {
     Agrees(usize),
     Disagrees(Vec<String>),
@@ -263,28 +347,38 @@ fn compare_file(path: &Path) -> Vec<(String, Verdict)> {
     };
     let mut verdicts = Vec::new();
     for (spec, versions) in &elaborated.versions {
-        for (start, _) in versions {
+        for ((start, _), generated) in versions
+            .iter()
+            .flat_map(|version| [(version, false), (version, true)])
+        {
             let instant = match start {
                 None => EFFECTIVE.to_string(),
                 Some(start) => format!("{:04}-{:02}-{:02}", start.year, start.month, start.day),
             };
-            let label = format!("{spec} at {instant}");
-            let effective: lemma::DateTimeValue = instant.parse().expect("a version date parses");
-            let request = Request {
-                now: lemma_core::date::Date::parse(&instant).expect("a version date parses"),
-                data: Default::default(),
-            };
-            let root = elaborated
-                .version_at(spec, &request.now)
-                .expect("BUG: a version is in force at its own start");
-            let engine_response = engine.evaluate(
-                None,
-                spec,
-                Some(&effective),
-                Default::default(),
-                None,
-                false,
+            let label = format!(
+                "{spec} at {instant} ({})",
+                if generated {
+                    "generated data"
+                } else {
+                    "no data"
+                }
             );
+            let effective: lemma::DateTimeValue = instant.parse().expect("a version date parses");
+            let now = lemma_core::date::Date::parse(&instant).expect("a version date parses");
+            let root = elaborated
+                .version_at(spec, &now)
+                .expect("BUG: a version is in force at its own start");
+            let (core_data, engine_data) = if generated {
+                generated_data(&elaborated, root)
+            } else {
+                Default::default()
+            };
+            let request = Request {
+                now,
+                data: core_data,
+            };
+            let engine_response =
+                engine.evaluate(None, spec, Some(&effective), engine_data, None, false);
             let core_run = catch_unwind(AssertUnwindSafe(|| {
                 core_evaluate(&elaborated.checked, root, &request)
             }));

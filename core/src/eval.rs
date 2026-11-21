@@ -73,6 +73,18 @@ pub struct RuleReport {
     pub open: BTreeSet<Key>,
     /// What the response reports as missing data: the asked keys of a veto.
     pub missing: BTreeSet<Key>,
+    /// The outcome with list elements evaluated and instances named by their path.
+    pub rendered: Rendered,
+}
+
+/// An outcome made concrete for a response: lists are evaluated element by
+/// element, and an instance is named by its path (`staff.2`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Rendered {
+    Veto(VetoReason),
+    Value(Value),
+    List(Vec<Rendered>),
+    Instance(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,26 +128,38 @@ pub fn evaluate_reading_time(
     let root_instance = evaluator.root(root);
     let frame = evaluator.instances[root_instance.0].frame;
     let def = checked.program.def(root);
-    let mut results = Vec::new();
-    for result in &def.results {
-        let analysis = evaluator.eval(frame, result.term);
-        let missing = if analysis.outcome.is_value() {
-            BTreeSet::new()
-        } else {
-            analysis.ask.clone()
-        };
-        results.push(RuleReport {
-            name: result.name.clone(),
-            outcome: analysis.outcome,
-            open: analysis.open,
-            missing,
-        });
-    }
+    let analyses: Vec<Analysis> = def
+        .results
+        .iter()
+        .map(|result| evaluator.eval(frame, result.term))
+        .collect();
+    // The demanded set is replayed before rendering, which evaluates list elements
+    // that no result demanded.
     let mut demanded = Vec::new();
     let mut seen = HashSet::new();
     for result in &def.results {
         evaluator.demand(frame, result.term, &mut demanded, &mut seen);
     }
+    let results = def
+        .results
+        .iter()
+        .zip(analyses)
+        .map(|(result, analysis)| {
+            let missing = if analysis.outcome.is_value() {
+                BTreeSet::new()
+            } else {
+                analysis.ask.clone()
+            };
+            let rendered = evaluator.render(&analysis.outcome);
+            RuleReport {
+                name: result.name.clone(),
+                outcome: analysis.outcome,
+                open: analysis.open,
+                missing,
+                rendered,
+            }
+        })
+        .collect();
     let reads = evaluator.time_reads();
     (Evaluation { results, demanded }, reads)
 }
@@ -687,6 +711,136 @@ impl<'a> Evaluator<'a> {
                 };
                 dependent(&list, rest)
             }
+            Term::Sort {
+                list,
+                binder,
+                body,
+                descending,
+            } => {
+                let list = self.eval(frame, *list);
+                let rest = match &list.outcome {
+                    Outcome::Val(Value::List(elements)) => {
+                        let elements = elements.clone();
+                        let frames = self.element_frames_for(frame, term, *binder, &elements);
+                        let keys: Vec<Analysis> = frames
+                            .into_iter()
+                            .map(|element_frame| self.eval(element_frame, *body))
+                            .collect();
+                        let parts = strict(&keys);
+                        let outcome = match parts.veto {
+                            Some(reason) => Outcome::Veto(reason),
+                            None => {
+                                let mut order: Vec<usize> = (0..elements.len()).collect();
+                                let mut failure = None;
+                                order.sort_by(|a, b| {
+                                    match prim::compare(&parts.values[*a], &parts.values[*b]) {
+                                        Ok(ordering) if *descending => ordering.reverse(),
+                                        Ok(ordering) => ordering,
+                                        Err(message) => {
+                                            failure.get_or_insert(message);
+                                            std::cmp::Ordering::Equal
+                                        }
+                                    }
+                                });
+                                match failure {
+                                    Some(message) => Outcome::computation(message),
+                                    None => Outcome::Val(Value::List(Rc::new(
+                                        order
+                                            .into_iter()
+                                            .map(|index| elements[index].clone())
+                                            .collect(),
+                                    ))),
+                                }
+                            }
+                        };
+                        Analysis::new(outcome, parts.open, parts.ask)
+                    }
+                    Outcome::Val(other) => unreachable!("BUG: sort of {other:?}"),
+                    Outcome::Veto(_) => list.clone(),
+                };
+                dependent(&list, rest)
+            }
+            Term::Top { list, count } => {
+                let operands = [self.eval(frame, *list), self.eval(frame, *count)];
+                let parts = strict(&operands);
+                let outcome = match parts.veto {
+                    Some(reason) => Outcome::Veto(reason),
+                    None => match (&parts.values[0], &parts.values[1]) {
+                        (Value::List(elements), Value::Number(count)) => {
+                            match count.numer_to_usize().filter(|_| count.is_integer()) {
+                                Some(count) => Outcome::Val(Value::List(Rc::new(
+                                    elements.iter().take(count).cloned().collect(),
+                                ))),
+                                None => {
+                                    Outcome::computation("top takes a whole number of at least 0")
+                                }
+                            }
+                        }
+                        other => unreachable!("BUG: top on {other:?}"),
+                    },
+                };
+                Analysis::new(outcome, parts.open, parts.ask)
+            }
+            Term::Find { list, binder, body } => {
+                let list = self.eval(frame, *list);
+                let rest = match &list.outcome {
+                    Outcome::Val(Value::List(elements)) => {
+                        let elements = elements.clone();
+                        let frames = self.element_frames_for(frame, term, *binder, &elements);
+                        let mut conditions = Vec::new();
+                        let mut found = None;
+                        for (index, element_frame) in frames.into_iter().enumerate() {
+                            let condition = self.eval(element_frame, *body);
+                            let matched = condition.outcome == Outcome::Val(Value::Bool(true));
+                            let definitive = matches!(&condition.outcome, Outcome::Veto(reason) if !reason.is_missing());
+                            conditions.push(condition);
+                            if matched {
+                                found = Some(index);
+                                break;
+                            }
+                            if definitive {
+                                break;
+                            }
+                        }
+                        match found {
+                            Some(index) => {
+                                let element = self.force(&elements[index].clone());
+                                let parts = strict(&conditions[..index]);
+                                Analysis::new(
+                                    element.outcome,
+                                    union([&parts.open, &element.open]),
+                                    union([&parts.ask, &element.ask]),
+                                )
+                            }
+                            None => {
+                                let parts = strict(&conditions);
+                                let outcome = match parts.veto {
+                                    Some(reason) => Outcome::Veto(reason),
+                                    None => Outcome::computation("no row matches"),
+                                };
+                                Analysis::new(outcome, parts.open, parts.ask)
+                            }
+                        }
+                    }
+                    Outcome::Val(other) => unreachable!("BUG: find in {other:?}"),
+                    Outcome::Veto(_) => list.clone(),
+                };
+                dependent(&list, rest)
+            }
+            Term::Append { left, right } => {
+                let operands = [self.eval(frame, *left), self.eval(frame, *right)];
+                let parts = strict(&operands);
+                let outcome = match parts.veto {
+                    Some(reason) => Outcome::Veto(reason),
+                    None => match (&parts.values[0], &parts.values[1]) {
+                        (Value::List(left), Value::List(right)) => Outcome::Val(Value::List(
+                            Rc::new(left.iter().chain(right.iter()).cloned().collect()),
+                        )),
+                        other => unreachable!("BUG: appending {other:?}"),
+                    },
+                };
+                Analysis::new(outcome, parts.open, parts.ask)
+            }
             Term::Filter { list, binder, body } => {
                 let list = self.eval(frame, *list);
                 let rest = match &list.outcome {
@@ -1232,6 +1386,25 @@ impl<'a> Evaluator<'a> {
         Analysis::new(outcome, open, ask)
     }
 
+    fn render(&mut self, outcome: &Outcome) -> Rendered {
+        match outcome {
+            Outcome::Veto(reason) => Rendered::Veto(reason.clone()),
+            Outcome::Val(Value::Instance(instance)) => {
+                Rendered::Instance(self.instances[instance.0].path.clone())
+            }
+            Outcome::Val(Value::List(elements)) => Rendered::List(
+                elements
+                    .iter()
+                    .map(|element| {
+                        let element = self.force(element);
+                        self.render(&element.outcome)
+                    })
+                    .collect(),
+            ),
+            Outcome::Val(value) => Rendered::Value(value.clone()),
+        }
+    }
+
     fn time_reads(&self) -> Vec<TimeRead> {
         let program = self.program;
         let Some(now) = program
@@ -1500,6 +1673,49 @@ impl<'a> Evaluator<'a> {
                 }
             }
             Term::Map { list, .. } => self.demand(frame, *list, out, seen),
+            Term::Sort { list, body, .. } => {
+                self.demand(frame, *list, out, seen);
+                if self.analysis(frame, *list).outcome.is_value() {
+                    let frames = self
+                        .element_frames
+                        .get(&(frame, term))
+                        .cloned()
+                        .expect("BUG: element frames exist for an evaluated sort");
+                    for element_frame in frames {
+                        self.demand(element_frame, *body, out, seen);
+                        if matches!(&self.analysis(element_frame, *body).outcome, Outcome::Veto(reason) if !reason.is_missing())
+                        {
+                            break;
+                        }
+                    }
+                }
+            }
+            Term::Top { list, count } => self.demand_strict(frame, &[*list, *count], out, seen),
+            Term::Append { left, right } => self.demand_strict(frame, &[*left, *right], out, seen),
+            Term::Find { list, body, .. } => {
+                self.demand(frame, *list, out, seen);
+                if let Outcome::Val(Value::List(elements)) = &self.analysis(frame, *list).outcome {
+                    let frames = self
+                        .element_frames
+                        .get(&(frame, term))
+                        .cloned()
+                        .expect("BUG: element frames exist for an evaluated find");
+                    for (index, element_frame) in frames.into_iter().enumerate() {
+                        let Some(condition) = self.memo.get(&(element_frame, *body)) else {
+                            break;
+                        };
+                        let condition = condition.outcome.clone();
+                        self.demand(element_frame, *body, out, seen);
+                        if condition == Outcome::Val(Value::Bool(true)) {
+                            self.demand_thunk(&elements[index], out, seen);
+                            break;
+                        }
+                        if matches!(&condition, Outcome::Veto(reason) if !reason.is_missing()) {
+                            break;
+                        }
+                    }
+                }
+            }
             Term::Fold { list, body, .. } | Term::Filter { list, body, .. } => {
                 let kind = match program.term(term) {
                     Term::Fold { kind, .. } => Some(*kind),

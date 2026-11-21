@@ -214,6 +214,30 @@ pub enum Term {
     },
     First(TermId),
     Last(TermId),
+    /// The list ordered by a per-element key; stable.
+    Sort {
+        list: TermId,
+        binder: BinderId,
+        body: TermId,
+        descending: bool,
+    },
+    /// The first `count` elements.
+    Top {
+        list: TermId,
+        count: TermId,
+    },
+    /// The first element for which `body` is true. No match is a computation veto.
+    /// Elements after the match are not read (`CORE.md` 7.10).
+    Find {
+        list: TermId,
+        binder: BinderId,
+        body: TermId,
+    },
+    /// The elements of `left`, then those of `right`.
+    Append {
+        left: TermId,
+        right: TermId,
+    },
     /// Rounding to an integer (number only), or to a multiple of a positive literal step.
     Round {
         mode: RoundingMode,
@@ -684,6 +708,33 @@ impl ProgramBuilder {
 
     pub fn last(&mut self, list: TermId) -> TermId {
         self.term(Term::Last(list))
+    }
+
+    pub fn sort(
+        &mut self,
+        list: TermId,
+        binder: BinderId,
+        body: TermId,
+        descending: bool,
+    ) -> TermId {
+        self.term(Term::Sort {
+            list,
+            binder,
+            body,
+            descending,
+        })
+    }
+
+    pub fn top(&mut self, list: TermId, count: TermId) -> TermId {
+        self.term(Term::Top { list, count })
+    }
+
+    pub fn find(&mut self, list: TermId, binder: BinderId, body: TermId) -> TermId {
+        self.term(Term::Find { list, binder, body })
+    }
+
+    pub fn append(&mut self, left: TermId, right: TermId) -> TermId {
+        self.term(Term::Append { left, right })
     }
 
     pub fn round(&mut self, mode: RoundingMode, operand: TermId, step: Option<TermId>) -> TermId {

@@ -224,7 +224,11 @@ fn children(term: &Term) -> Vec<TermId> {
         }
         Term::Map { list, body, .. }
         | Term::Fold { list, body, .. }
-        | Term::Filter { list, body, .. } => vec![*list, *body],
+        | Term::Filter { list, body, .. }
+        | Term::Sort { list, body, .. }
+        | Term::Find { list, body, .. } => vec![*list, *body],
+        Term::Top { list, count } => vec![*list, *count],
+        Term::Append { left, right } => vec![*left, *right],
         Term::First(list) | Term::Last(list) => vec![*list],
         Term::Round { operand, step, .. } => {
             let mut all = vec![*operand];
@@ -424,7 +428,11 @@ pub fn request_keys(checked: &Checked, root: DefId) -> Vec<String> {
             | Term::Fold {
                 list, binder, body, ..
             }
-            | Term::Filter { list, binder, body } => {
+            | Term::Filter { list, binder, body }
+            | Term::Sort {
+                list, binder, body, ..
+            }
+            | Term::Find { list, binder, body } => {
                 applications(program, *list, prefix, stack, out);
                 let element = join(&join(prefix, &program.binders[binder.0]), "*");
                 applications(program, *body, &element, stack, out);
@@ -740,6 +748,30 @@ impl Rewriter {
                 body: self.rewrite(body),
             },
             Term::First(list) => Term::First(self.rewrite(list)),
+            Term::Sort {
+                list,
+                binder,
+                body,
+                descending,
+            } => Term::Sort {
+                list: self.rewrite(list),
+                binder,
+                body: self.rewrite(body),
+                descending,
+            },
+            Term::Top { list, count } => Term::Top {
+                list: self.rewrite(list),
+                count: self.rewrite(count),
+            },
+            Term::Find { list, binder, body } => Term::Find {
+                list: self.rewrite(list),
+                binder,
+                body: self.rewrite(body),
+            },
+            Term::Append { left, right } => Term::Append {
+                left: self.rewrite(left),
+                right: self.rewrite(right),
+            },
             Term::Round {
                 mode,
                 operand,

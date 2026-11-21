@@ -351,9 +351,19 @@ fn collect(program: &Program, def: DefId, term: TermId, refs: &mut BTreeSet<Node
             }
             Term::Map { list, body, .. }
             | Term::Fold { list, body, .. }
-            | Term::Filter { list, body, .. } => {
+            | Term::Filter { list, body, .. }
+            | Term::Sort { list, body, .. }
+            | Term::Find { list, body, .. } => {
                 work.push(*list);
                 work.push(*body);
+            }
+            Term::Top { list, count } => {
+                work.push(*list);
+                work.push(*count);
+            }
+            Term::Append { left, right } => {
+                work.push(*left);
+                work.push(*right);
             }
             Term::First(list) | Term::Last(list) => work.push(*list),
             Term::Round { operand, step, .. } => {
@@ -742,7 +752,11 @@ impl<'a> Typer<'a> {
             | Term::Fold {
                 list, binder, body, ..
             }
-            | Term::Filter { list, binder, body } => {
+            | Term::Filter { list, binder, body }
+            | Term::Sort {
+                list, binder, body, ..
+            }
+            | Term::Find { list, binder, body } => {
                 let list_type = self.type_of(*list)?;
                 let element = match list_type {
                     Type::List(element) => *element,
@@ -752,6 +766,22 @@ impl<'a> Typer<'a> {
                 let body_type = self.type_of(*body)?;
                 match program.term(term) {
                     Term::Map { .. } => Ok(Type::List(Box::new(body_type))),
+                    Term::Sort { .. } => match body_type {
+                        Type::Number
+                        | Type::Ratio
+                        | Type::Measure(_)
+                        | Type::Date
+                        | Type::Never => Ok(Type::List(Box::new(element))),
+                        other => {
+                            Err(self.error(*body, format!("sort by {other}, which has no order")))
+                        }
+                    },
+                    Term::Find { .. } => {
+                        if unify(&body_type, &Type::Bool).is_none() {
+                            return Err(self.error(*body, format!("find condition is {body_type}")));
+                        }
+                        Ok(element)
+                    }
                     Term::Filter { .. } => {
                         if unify(&body_type, &Type::Bool).is_none() {
                             return Err(
@@ -790,6 +820,25 @@ impl<'a> Typer<'a> {
                     (Type::Measure(a), Type::Measure(b)) if a == b => Ok(step_type),
                     (Type::Never, _) => Ok(step_type),
                     _ => Err(self.error(*step, format!("a {step_type} step does not fit a {ty}"))),
+                }
+            }
+            Term::Top { list, count } => {
+                let list_type = self.type_of(*list)?;
+                let count_type = self.type_of(*count)?;
+                if unify(&count_type, &Type::Number).is_none() {
+                    return Err(self.error(*count, format!("top takes a number, not {count_type}")));
+                }
+                match list_type {
+                    Type::List(_) => Ok(list_type),
+                    other => Err(self.error(*list, format!("top of {other}"))),
+                }
+            }
+            Term::Append { left, right } => {
+                let left_type = self.type_of(*left)?;
+                let right_type = self.type_of(*right)?;
+                match unify(&left_type, &right_type) {
+                    Some(ty @ Type::List(_)) => Ok(ty),
+                    _ => Err(self.error(term, format!("appending {right_type} to {left_type}"))),
                 }
             }
             Term::First(list) | Term::Last(list) => match self.type_of(*list)? {

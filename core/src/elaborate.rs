@@ -1014,6 +1014,7 @@ impl Elaborator {
 
         // Unit scales, now that every data and rule they may read has a term.
         for (family, rows) in pending_units {
+            let mut compound_dimension: Option<crate::term::Dimension> = None;
             for row in rows {
                 let [CommandArg::Label(unit), CommandArg::UnitExpr(arg)] = row.args.as_slice()
                 else {
@@ -1034,7 +1035,10 @@ impl Elaborator {
                             }],
                             &row.source_location,
                         ) {
-                            Some(scale) => Scale::Literal(scale),
+                            Some((scale, dimension)) => {
+                                compound_dimension.get_or_insert(dimension);
+                                Scale::Literal(scale)
+                            }
                             None => continue,
                         }
                     }
@@ -1053,12 +1057,28 @@ impl Elaborator {
                     UnitArg::Reference(_) => todo!("a unit scale read from an imported spec"),
                     UnitArg::Expr(prefix, factors) => {
                         match self.compound_scale(&scope, *prefix, factors, &row.source_location) {
-                            Some(scale) => Scale::Literal(scale),
+                            Some((scale, dimension)) => {
+                                if compound_dimension
+                                    .as_ref()
+                                    .is_some_and(|existing| existing != &dimension)
+                                {
+                                    self.error(
+                                        format!("Unit '{unit}' has another dimension than the other units of its type."),
+                                        Some(&row.source_location),
+                                    );
+                                    continue;
+                                }
+                                compound_dimension.get_or_insert(dimension);
+                                Scale::Literal(scale)
+                            }
                             None => continue,
                         }
                     }
                 };
                 self.builder.unit(family, unit, scale);
+            }
+            if let Some(dimension) = compound_dimension {
+                self.builder.family_dimension(family, dimension);
             }
         }
 
@@ -1278,10 +1298,18 @@ impl Elaborator {
         prefix: Decimal,
         factors: &[crate::parsing::ast::UnitFactor],
         source: &Source,
-    ) -> Option<RationalInteger> {
+    ) -> Option<(RationalInteger, crate::term::Dimension)> {
         let mut scale = decimal(prefix);
+        let mut dimension = crate::term::Dimension::new();
         for factor in factors {
             let unit = self.unit(scope, &factor.measure_ref, source)?;
+            for (base, exponent) in &self.builder.program().families[unit.family.0].dimension {
+                let entry = dimension.entry(*base).or_insert(0);
+                *entry += exponent * factor.exp;
+                if *entry == 0 {
+                    dimension.remove(base);
+                }
+            }
             let factor_scale =
                 match &self.builder.program().families[unit.family.0].units[unit.unit].1 {
                     Scale::Literal(factor_scale) => factor_scale.clone(),
@@ -1296,7 +1324,7 @@ impl Elaborator {
                 .expect("BUG: a product of positive literal scales is a rational");
             }
         }
-        Some(scale)
+        Some((scale, dimension))
     }
 
     /// The units a spec sees: its own, then those of the specs it imports.

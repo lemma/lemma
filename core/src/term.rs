@@ -311,7 +311,13 @@ pub struct Family {
     pub units: Vec<(String, Scale)>,
     /// `-> trait duration` or `-> trait calendar`: a family date arithmetic accepts.
     pub kind: Option<FamilyKind>,
+    /// Exponents of base families (`CORE.md` 4.2). A family of literal units is its
+    /// own base; a family of compound units has the product of its factors'.
+    pub dimension: Dimension,
 }
+
+/// A dimension: base families and their non-zero exponents.
+pub type Dimension = std::collections::BTreeMap<FamilyId, i32>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FamilyKind {
@@ -539,12 +545,18 @@ impl ProgramBuilder {
     }
 
     pub fn family(&mut self, owner: DefId) -> FamilyId {
+        let id = FamilyId(self.program.families.len());
         self.program.families.push(Family {
             owner,
             units: Vec::new(),
             kind: None,
+            dimension: Dimension::from([(id, 1)]),
         });
-        FamilyId(self.program.families.len() - 1)
+        id
+    }
+
+    pub fn family_dimension(&mut self, family: FamilyId, dimension: Dimension) {
+        self.program.families[family.0].dimension = dimension;
     }
 
     pub fn family_kind(&mut self, family: FamilyId, kind: FamilyKind) {

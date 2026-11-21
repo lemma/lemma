@@ -539,7 +539,7 @@ impl<'a> Evaluator<'a> {
                     .iter()
                     .map(|operand| self.eval(frame, *operand))
                     .collect();
-                self.op(*op, &analyses)
+                self.op(term, *op, &analyses)
             }
             Term::And(operands) | Term::Or(operands) => {
                 let absorbing = matches!(program.term(term), Term::Or(_));
@@ -1338,12 +1338,48 @@ impl<'a> Evaluator<'a> {
         }
     }
 
-    fn op(&mut self, op: Op, analyses: &[Analysis]) -> Analysis {
+    fn op(&mut self, term: TermId, op: Op, analyses: &[Analysis]) -> Analysis {
         let parts = strict(analyses);
         if let Some(reason) = parts.veto {
             return Analysis::new(Outcome::Veto(reason), parts.open, parts.ask);
         }
         match (op, parts.values.as_slice()) {
+            (Op::Mul | Op::Div, [Value::Measure(left), Value::Measure(right)])
+                if !(op == Op::Div && left.family == right.family) =>
+            {
+                let operation = if op == Op::Mul {
+                    NumericOperation::Multiply
+                } else {
+                    NumericOperation::Divide
+                };
+                let outcome = match prim::rational(&left.base, operation, &right.base) {
+                    Err(message) => Outcome::computation(message),
+                    Ok(base) => match self
+                        .types
+                        .get(&term)
+                        .expect("BUG: every operation is typed")
+                    {
+                        Type::Number => Outcome::Val(Value::Number(base)),
+                        Type::Measure(family) => {
+                            let scales = self.literal_scales(*family);
+                            // Shown in the family's base unit (scale 1) when it has one.
+                            let unit = self.program.families[family.0]
+                                .units
+                                .iter()
+                                .position(|(_, scale)| matches!(scale, Scale::Literal(factor) if *factor == rational_new(1, 1)))
+                                .unwrap_or(0);
+                            Outcome::Val(Value::Measure(Measure {
+                                base,
+                                family: *family,
+                                unit,
+                                scales,
+                            }))
+                        }
+                        other => unreachable!("BUG: a product of measures has type {other}"),
+                    },
+                };
+                Analysis::new(outcome, parts.open, parts.ask)
+            }
             (
                 Op::Add | Op::Sub,
                 [moved @ (Value::Date(_) | Value::Time(_)), Value::Measure(by)],

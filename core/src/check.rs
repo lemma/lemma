@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::prim;
 use super::term::{
-    CoreSpan, DefId, FoldKind, Literal, Op, Predicate, Program, Scale, Term, TermId, Type,
+    CoreSpan, DefId, FamilyId, FoldKind, Literal, Op, Predicate, Program, Scale, Term, TermId, Type,
 };
 use super::value::{Outcome, Value};
 
@@ -76,6 +76,7 @@ pub fn check(program: Program) -> Result<Checked, Vec<CoreError>> {
             .collect());
     }
     let mut typer = Typer::new(&program);
+    typer.visible = visible_families(&program, &graph);
     let mut errors = Vec::new();
     // A node whose dependency failed is not typed: its error would only repeat the cause.
     let mut failed = BTreeSet::new();
@@ -376,6 +377,10 @@ fn collect(program: &Program, def: DefId, term: TermId, refs: &mut BTreeSet<Node
 
 struct Typer<'a> {
     program: &'a Program,
+    /// The definition whose terms are being typed.
+    current: Option<DefId>,
+    /// The unit families each definition sees: its own and those of the definitions it applies.
+    visible: HashMap<DefId, Vec<FamilyId>>,
     result_types: HashMap<(DefId, usize), Type>,
     binder_types: HashMap<super::term::BinderId, Type>,
     memo: HashMap<TermId, Type>,
@@ -394,6 +399,8 @@ impl<'a> Typer<'a> {
     fn new(program: &'a Program) -> Self {
         Typer {
             program,
+            current: None,
+            visible: HashMap::new(),
             result_types: HashMap::new(),
             binder_types: HashMap::new(),
             memo: HashMap::new(),
@@ -408,6 +415,9 @@ impl<'a> Typer<'a> {
     }
 
     fn node(&mut self, node: Node) -> Result<(), CoreError> {
+        self.current = match node {
+            Node::Param(def, _) | Node::Result(def, _) | Node::Def(def) => Some(def),
+        };
         match node {
             Node::Def(_) => Ok(()),
             Node::Param(def, index) => {
@@ -529,6 +539,43 @@ impl<'a> Typer<'a> {
                 kind: CoreErrorKind::DeclaredTypeRequired(format!("{}.{field}", decl.name)),
                 span: self.program.span(at),
             })
+    }
+
+    /// The type of a product or quotient of two measures: the named family in scope
+    /// with the resulting dimension, or a number when the dimensions cancel.
+    fn product_type(
+        &self,
+        term: TermId,
+        op: Op,
+        left: FamilyId,
+        right: FamilyId,
+    ) -> Result<Type, CoreError> {
+        let families = &self.program.families;
+        let mut dimension = families[left.0].dimension.clone();
+        let sign = if op == Op::Mul { 1 } else { -1 };
+        for (base, exponent) in &families[right.0].dimension {
+            let entry = dimension.entry(*base).or_insert(0);
+            *entry += sign * exponent;
+            if *entry == 0 {
+                dimension.remove(base);
+            }
+        }
+        if dimension.is_empty() {
+            return Ok(Type::Number);
+        }
+        let current = self
+            .current
+            .expect("BUG: terms are typed within a definition");
+        let candidates: Vec<FamilyId> = self.visible[&current]
+            .iter()
+            .copied()
+            .filter(|family| families[family.0].dimension == dimension)
+            .collect();
+        match candidates.as_slice() {
+            [family] => Ok(Type::Measure(*family)),
+            [] => todo!("a product of measures whose dimension no named type in scope has; the engine allows it as an intermediate"),
+            _ => Err(self.error(term, "a product of measures matches more than one named type in scope".to_string())),
+        }
     }
 
     fn type_of(&mut self, term: TermId) -> Result<Type, CoreError> {
@@ -663,6 +710,13 @@ impl<'a> Typer<'a> {
                     .iter()
                     .map(|operand| self.type_of(*operand))
                     .collect::<Result<Vec<_>, _>>()?;
+                if let (Op::Mul | Op::Div, [Type::Measure(left), Type::Measure(right)]) =
+                    (op, types.as_slice())
+                {
+                    if !(*op == Op::Div && left == right) {
+                        return self.product_type(term, *op, *left, *right);
+                    }
+                }
                 let ty = op_type(program, *op, &types).ok_or_else(|| {
                     self.error(
                         term,
@@ -891,6 +945,32 @@ fn positive_literal(program: &Program, term: TermId) -> bool {
     }
 }
 
+/// The families each definition sees: its own, and those of the definitions its
+/// terms apply directly (through `uses`, rows, versions and globals).
+fn visible_families(program: &Program, graph: &Graph) -> HashMap<DefId, Vec<FamilyId>> {
+    let mut visible = HashMap::new();
+    for def in 0..program.defs.len() {
+        let def = DefId(def);
+        let mut defs = BTreeSet::from([def]);
+        for item in &graph.edges[&Node::Def(def)] {
+            for next in &graph.edges[item] {
+                if let Node::Def(callee) = next {
+                    defs.insert(*callee);
+                }
+            }
+        }
+        let families = program
+            .families
+            .iter()
+            .enumerate()
+            .filter(|(_, family)| defs.contains(&family.owner))
+            .map(|(index, _)| FamilyId(index))
+            .collect();
+        visible.insert(def, families);
+    }
+    visible
+}
+
 fn literal_value(program: &Program, term: TermId) -> Option<Value> {
     match program.term(term) {
         Term::Literal(Literal::Bool(value)) => Some(Value::Bool(*value)),
@@ -980,7 +1060,7 @@ fn op_type(program: &Program, op: Op, types: &[Type]) -> Option<Type> {
                         Some(Measure(*f))
                     }
                     (Measure(_), Measure(_)) => {
-                        todo!("compound units are not implemented in the core yet")
+                        unreachable!("BUG: products of measures are typed by product_type")
                     }
                     (Never, Never) => Some(Never),
                     _ => None,

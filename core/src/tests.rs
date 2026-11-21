@@ -1450,3 +1450,51 @@ fn calendar_days_compare_as_days_whatever_their_zone() {
         Outcome::Val(Value::Bool(true))
     );
 }
+
+/// `find` is `choose` from the first element (`CORE.md` 7.10): an earlier condition that
+/// is missing data vetoes, because the element it guards may be the first match.
+#[test]
+fn find_vetoes_on_an_earlier_missing_condition() {
+    let mut b = ProgramBuilder::new();
+    let spec = b.def("first_large");
+    let x = b.param(spec, "x", Type::Number, None, vec![]);
+    let y = b.param(spec, "y", Type::Number, None, vec![]);
+    let list = b.list(vec![x, y]);
+    let element = b.binder("value");
+    let bound = b.bound(element);
+    let three = b.number(3, 1);
+    let large = b.op(Op::Gt, vec![bound, three]);
+    let found = b.find(list, element, large);
+    let result = b.result(spec, "found");
+    b.define(result, found);
+    let evaluation = run(
+        b,
+        spec,
+        &request("2025-01-01", vec![("y", provided(number(5, 1)))]),
+    );
+    assert_eq!(rule(&evaluation, "found").outcome, missing(&["x"]));
+    assert_eq!(rule(&evaluation, "found").missing, keys(&["x"]));
+}
+
+/// The condition that selects the element is part of the open keys (`CORE.md` 10.2):
+/// providing what it reads may select another element.
+#[test]
+fn find_keeps_the_open_keys_of_the_matching_condition() {
+    let mut b = ProgramBuilder::new();
+    let spec = b.def("pick");
+    let flag = b.param(spec, "flag", Type::Bool, None, vec![]);
+    let one = b.number(1, 1);
+    let two = b.number(2, 1);
+    let list = b.list(vec![one, two]);
+    let element = b.binder("value");
+    let flag_absent = b.is_veto(flag);
+    let found = b.find(list, element, flag_absent);
+    let result = b.result(spec, "picked");
+    b.define(result, found);
+    let evaluation = run(b, spec, &request("2025-01-01", vec![]));
+    assert_eq!(
+        rule(&evaluation, "picked").outcome,
+        Outcome::Val(number(1, 1))
+    );
+    assert_eq!(rule(&evaluation, "picked").open, keys(&["flag"]));
+}

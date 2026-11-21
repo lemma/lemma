@@ -368,7 +368,7 @@ A projection `e.l` demands `e`, then the field `l`. A veto propagates.
 - `any` and `all` absorb like `or` and `and` (7.5).
 - `filter` and `sort` demand every element's term in list order. A veto in any element vetoes the result with the first such veto. `sort` is stable.
 - `first`, `last` and `top n` demand only the selected elements. They veto on an empty list (`first`, `last`) or a negative or fractional `n` (`top`).
-- `find`: demand the key terms; select the element whose key matches, by equality or by range containment; demand nothing else. No match gives `veto(computation(…))`.
+- `find(e, y. c)`: the first element whose condition `c` is true. It is `choose` from the first element (7.6): demand `c` for the elements in order; at a settled `val(true)` the result is that element, at a settled `val(false)` continue, at a settled veto the result is that veto, and at a condition that is not settled the open and asked keys are those of `choose`. A condition that vetoes, missing data included, vetoes the result: a later element is not the first match while an earlier condition is unknown. No match gives `veto(computation(…))`. A lookup by key is `find` with the key comparison as the condition.
 
 ### 7.11 Conversion
 
@@ -480,7 +480,7 @@ These rules are part of the definition above. Phase 4 compares them with the cur
 
 ## 12. Theorems
 
-Stated over the core, relative to the primitive interface of section 8. Phase 1b proves them in Lean 4.
+Stated over the core, relative to the primitive interface of section 8. Phase 1b proves them in Lean 4, in `core/lean` (see `core/lean/LemmaCore.lean` for which are proven and for which constructs).
 
 1. **Type soundness.** If the static semantics accepts a program, then for every request, every term of type `T` evaluates to `val(v)` with `v` of type `T`, or to `veto(r)`. Evaluation never gets stuck.
 2. **Termination.** Evaluation of every accepted program terminates for every request. This follows from the acyclic dependency graph (6.2), first-order application (1.3) and structural recursion over finite input (5.6).

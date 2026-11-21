@@ -805,40 +805,7 @@ impl<'a> Evaluator<'a> {
                     Outcome::Val(Value::List(elements)) => {
                         let elements = elements.clone();
                         let frames = self.element_frames_for(frame, term, *binder, &elements);
-                        let mut conditions = Vec::new();
-                        let mut found = None;
-                        for (index, element_frame) in frames.into_iter().enumerate() {
-                            let condition = self.eval(element_frame, *body);
-                            let matched = condition.outcome == Outcome::Val(Value::Bool(true));
-                            let definitive = matches!(&condition.outcome, Outcome::Veto(reason) if !reason.is_missing());
-                            conditions.push(condition);
-                            if matched {
-                                found = Some(index);
-                                break;
-                            }
-                            if definitive {
-                                break;
-                            }
-                        }
-                        match found {
-                            Some(index) => {
-                                let element = self.force(&elements[index].clone());
-                                let parts = strict(&conditions[..index]);
-                                Analysis::new(
-                                    element.outcome,
-                                    union([&parts.open, &element.open]),
-                                    union([&parts.ask, &element.ask]),
-                                )
-                            }
-                            None => {
-                                let parts = strict(&conditions);
-                                let outcome = match parts.veto {
-                                    Some(reason) => Outcome::Veto(reason),
-                                    None => Outcome::computation("no row matches"),
-                                };
-                                Analysis::new(outcome, parts.open, parts.ask)
-                            }
-                        }
+                        self.find(&frames, &elements, *body)
                     }
                     Outcome::Val(other) => unreachable!("BUG: find in {other:?}"),
                     Outcome::Veto(_) => list.clone(),
@@ -1534,26 +1501,50 @@ impl<'a> Evaluator<'a> {
         }
         let then = self.eval(frame, *body);
         let lower = self.scan(frame, default, lower_branches);
-        let outcome = match &condition.outcome {
-            Outcome::Val(Value::Bool(true)) => then.outcome.clone(),
-            Outcome::Val(Value::Bool(false)) => lower.outcome.clone(),
-            Outcome::Veto(reason) => Outcome::Veto(reason.clone()),
-            Outcome::Val(other) => unreachable!("BUG: condition {other:?}"),
-        };
-        let open = union([&condition.open, &then.open, &lower.open]);
-        let ask = if then.can_yield() || lower.can_yield() {
-            let mut ask = condition.open.clone();
-            if then.can_yield() {
-                ask.extend(then.ask.iter().cloned());
+        choose_unsettled(&condition, then, lower)
+    }
+
+    /// `find` is `choose` from the first element (`CORE.md` 7.10, `findA` in
+    /// `core/lean/LemmaCore/Analysis.lean`): the first element whose condition is true.
+    /// A condition that vetoes, missing data included, vetoes the result, because an
+    /// element further on is not the first match while an earlier condition is unknown.
+    fn find(&mut self, frames: &[FrameId], elements: &[Thunk], body: TermId) -> Analysis {
+        let mut unsettled = Vec::new();
+        let mut base = Analysis::new(
+            Outcome::computation("no row matches"),
+            BTreeSet::new(),
+            BTreeSet::new(),
+        );
+        for (element_frame, element) in frames.iter().zip(elements) {
+            let condition = self.eval(*element_frame, body);
+            if !condition.settled() {
+                let then = self.force(element);
+                unsettled.push((condition, then));
+                continue;
             }
-            if lower.can_yield() {
-                ask.extend(lower.ask.iter().cloned());
+            match &condition.outcome {
+                Outcome::Val(Value::Bool(true)) => {
+                    base = self.force(element);
+                    break;
+                }
+                Outcome::Val(Value::Bool(false)) => {}
+                Outcome::Veto(reason) => {
+                    base = Analysis::new(
+                        Outcome::Veto(reason.clone()),
+                        BTreeSet::new(),
+                        BTreeSet::new(),
+                    );
+                    break;
+                }
+                Outcome::Val(other) => unreachable!("BUG: find condition {other:?}"),
             }
-            ask
-        } else {
-            BTreeSet::new()
-        };
-        Analysis::new(outcome, open, ask)
+        }
+        unsettled
+            .into_iter()
+            .rev()
+            .fold(base, |lower, (condition, then)| {
+                choose_unsettled(&condition, then, lower)
+            })
     }
 
     fn render(&mut self, outcome: &Outcome) -> Rendered {
@@ -2015,6 +2006,32 @@ fn positive(value: &Value) -> Result<&RationalInteger, Outcome> {
             "a unit scale must be greater than zero",
         ))
     }
+}
+
+/// `choose` on a condition that is not settled (`CORE.md` 7.6, 10.2,
+/// 10.3): the outcome follows the condition; the open keys are those of the condition,
+/// the branch and what lies below it; the asked keys are those that can still yield.
+fn choose_unsettled(condition: &Analysis, then: Analysis, lower: Analysis) -> Analysis {
+    let outcome = match &condition.outcome {
+        Outcome::Val(Value::Bool(true)) => then.outcome.clone(),
+        Outcome::Val(Value::Bool(false)) => lower.outcome.clone(),
+        Outcome::Veto(reason) => Outcome::Veto(reason.clone()),
+        Outcome::Val(other) => unreachable!("BUG: condition {other:?}"),
+    };
+    let open = union([&condition.open, &then.open, &lower.open]);
+    let ask = if then.can_yield() || lower.can_yield() {
+        let mut ask = condition.open.clone();
+        if then.can_yield() {
+            ask.extend(then.ask.iter().cloned());
+        }
+        if lower.can_yield() {
+            ask.extend(lower.ask.iter().cloned());
+        }
+        ask
+    } else {
+        BTreeSet::new()
+    };
+    Analysis::new(outcome, open, ask)
 }
 
 /// `and` (absorbing `false`) and `or` (absorbing `true`) (`CORE.md` 7.5).

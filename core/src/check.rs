@@ -311,10 +311,18 @@ fn collect(program: &Program, def: DefId, term: TermId, refs: &mut BTreeSet<Node
                 }
             }
             Term::Apply {
-                def: callee, args, ..
+                def: callee,
+                args,
+                provides,
+                ..
             } => {
                 refs.insert(Node::Def(*callee));
                 work.extend(args.iter().map(|(_, arg)| *arg));
+                work.extend(provides.iter().map(|(_, binding)| *binding));
+            }
+            Term::Select { key, candidates } => {
+                work.push(*key);
+                work.extend(candidates.iter().map(|(_, candidate)| *candidate));
             }
             Term::Rows { def: owner, param } => {
                 refs.insert(Node::Param(*owner, *param));
@@ -559,9 +567,43 @@ impl<'a> Typer<'a> {
             Term::Implicit(implicit) => Ok(program.implicits[implicit.0].ty.clone()),
             Term::Project { record, field } => match self.type_of(*record)? {
                 Type::Instance(def) => self.field_type(def, field, term),
+                Type::Versions(defs) => {
+                    let mut ty: Option<Type> = None;
+                    for def in &defs {
+                        let field_type = self.field_type(*def, field, term)?;
+                        ty = match ty {
+                            None => Some(field_type),
+                            Some(previous) => Some(unify(&previous, &field_type).ok_or_else(|| {
+                                self.error(
+                                    term,
+                                    format!(
+                                        "'{field}' has type {previous} in one version of '{}' and {field_type} in another",
+                                        program.def(*def).name
+                                    ),
+                                )
+                            })?),
+                        };
+                    }
+                    Ok(ty.expect("BUG: a version family has at least two versions"))
+                }
                 other => Err(self.error(term, format!("projection '.{field}' on {other}"))),
             },
-            Term::Apply { def, args, .. } => {
+            Term::Apply {
+                def,
+                args,
+                provides,
+                ..
+            } => {
+                for (implicit, binding) in provides {
+                    let ty = self.type_of(*binding)?;
+                    let expected = &program.implicits[implicit.0].ty;
+                    if unify(&ty, expected).is_none() {
+                        return Err(self.error(
+                            *binding,
+                            format!("a binding of type {ty} for an implicit of type {expected}"),
+                        ));
+                    }
+                }
                 for (index, arg) in args {
                     let param = &program.def(*def).params[*index];
                     let ty = self.type_of(*arg)?;
@@ -573,6 +615,30 @@ impl<'a> Typer<'a> {
                     }
                 }
                 Ok(Type::Instance(*def))
+            }
+            Term::Select { key, candidates } => {
+                let key_type = self.type_of(*key)?;
+                if unify(&key_type, &Type::Date).is_none() {
+                    return Err(self.error(
+                        *key,
+                        format!("a version is selected by a date, not {key_type}"),
+                    ));
+                }
+                let mut defs = Vec::new();
+                for (_, candidate) in candidates {
+                    match self.type_of(*candidate)? {
+                        Type::Instance(def) => defs.push(def),
+                        other => {
+                            unreachable!("BUG: a version candidate is an application, not {other}")
+                        }
+                    }
+                }
+                defs.sort();
+                defs.dedup();
+                Ok(match defs.as_slice() {
+                    [def] => Type::Instance(*def),
+                    _ => Type::Versions(defs),
+                })
             }
             Term::Rows { def, param } => {
                 let ty = program.def(*def).params[*param].ty.clone();

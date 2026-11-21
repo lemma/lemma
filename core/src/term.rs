@@ -43,6 +43,8 @@ pub enum Type {
     Date,
     List(Box<Type>),
     Instance(DefId),
+    /// An instance of one of the versions of a spec, sorted and distinct (`family(n)`, `CORE.md` 5.7).
+    Versions(Vec<DefId>),
     /// The type of `veto`: unifies with every type.
     Never,
 }
@@ -58,6 +60,14 @@ impl std::fmt::Display for Type {
             Type::Date => write!(f, "date"),
             Type::List(element) => write!(f, "{element} list"),
             Type::Instance(def) => write!(f, "instance#{}", def.0),
+            Type::Versions(defs) => write!(
+                f,
+                "one of instances {}",
+                defs.iter()
+                    .map(|def| format!("#{}", def.0))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
             Type::Never => write!(f, "veto"),
         }
     }
@@ -141,10 +151,20 @@ pub enum Term {
         field: String,
     },
     /// Application. `name` is the path segment of the instance (`CORE.md` 7.2).
+    /// `provides` binds implicit parameters for this instance and everything below
+    /// it, evaluated in the caller's scope (`SUGAR.md` gap G7).
     Apply {
         def: DefId,
         name: String,
         args: Vec<(usize, TermId)>,
+        provides: Vec<(ImplicitId, TermId)>,
+    },
+    /// `find(versions(n), key).version` (`CORE.md` 5.7): the candidate whose version
+    /// starts last at or before `key`. Candidates are ordered by start; `None` is the
+    /// beginning of time. No candidate in force is a computation veto.
+    Select {
+        key: TermId,
+        candidates: Vec<(Option<Date>, TermId)>,
     },
     /// The instances of a list parameter of instance type, one per request row.
     Rows {
@@ -498,6 +518,7 @@ impl ProgramBuilder {
             def,
             name: format!("global.{name}"),
             args: Vec::new(),
+            provides: Vec::new(),
         });
         self.program.implicits.push(ImplicitDecl {
             ty: Type::Instance(def),
@@ -587,11 +608,26 @@ impl ProgramBuilder {
     }
 
     pub fn apply(&mut self, def: DefId, name: &str, args: Vec<(usize, TermId)>) -> TermId {
+        self.apply_providing(def, name, args, Vec::new())
+    }
+
+    pub fn apply_providing(
+        &mut self,
+        def: DefId,
+        name: &str,
+        args: Vec<(usize, TermId)>,
+        provides: Vec<(ImplicitId, TermId)>,
+    ) -> TermId {
         self.term(Term::Apply {
             def,
             name: name.to_string(),
             args,
+            provides,
         })
+    }
+
+    pub fn select(&mut self, key: TermId, candidates: Vec<(Option<Date>, TermId)>) -> TermId {
+        self.term(Term::Select { key, candidates })
     }
 
     pub fn rows(&mut self, param: TermId) -> TermId {

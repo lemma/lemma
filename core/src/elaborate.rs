@@ -4,6 +4,7 @@
 //! core (`check`) then types the result. Invalid Lemma is an [`Error`]. A construct
 //! the core does not implement yet is a `todo!()` naming it (rule 9 of `AGENTS.md`).
 
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap};
 
 use rust_decimal::Decimal;
@@ -27,42 +28,142 @@ use crate::term::{
     TermId, Type,
 };
 
-/// An elaborated program: the checked core program and the definition of each spec.
+/// An elaborated program: the checked core program and the versions of each spec.
 pub struct Elaborated {
     pub checked: Checked,
-    pub specs: BTreeMap<String, DefId>,
-    /// The rules of each spec, in source order. A spec's other results are its `uses` aliases.
-    pub rules: BTreeMap<String, Vec<String>>,
+    /// The versions of each spec, ordered by start (`None` is the beginning of time).
+    pub versions: BTreeMap<String, Vec<(Option<Date>, DefId)>>,
+    /// The rules of each version, in source order. Its other results are `uses` aliases.
+    pub rules: BTreeMap<DefId, Vec<String>>,
+}
+
+impl Elaborated {
+    /// The version of `spec` in force at `instant`: the root a request at that
+    /// effective date evaluates.
+    pub fn version_at(&self, spec: &str, instant: &Date) -> Option<DefId> {
+        let request_zone = instant.offset_minutes.unwrap_or(0);
+        let instant = instant.in_zone(request_zone);
+        let mut chosen = None;
+        for (start, def) in self.versions.get(spec)? {
+            let in_force = match start {
+                None => true,
+                Some(start) => {
+                    let zone = self.checked.program.def(*def).zone.unwrap_or(request_zone);
+                    start
+                        .in_zone(zone)
+                        .compare(&instant)
+                        .expect("BUG: version dates and request dates are valid")
+                        != Ordering::Greater
+                }
+            };
+            if in_force {
+                chosen = Some(*def);
+            }
+        }
+        chosen
+    }
+}
+
+/// A spec version: the spec's name and its position in date order.
+type Version = (String, usize);
+
+/// Orders two static dates, as written. Dates of one repository are local to the
+/// same zone, so they compare by their fields.
+fn static_order(left: &DateTimeValue, right: &DateTimeValue) -> Ordering {
+    core_date(left)
+        .in_zone(0)
+        .compare(&core_date(right).in_zone(0))
+        .expect("BUG: parsed dates are valid")
+}
+
+/// The index of the version of `starts` in force at `date`.
+fn version_in_force(starts: &[Option<DateTimeValue>], date: &DateTimeValue) -> Option<usize> {
+    starts.iter().rposition(|start| {
+        start
+            .as_ref()
+            .is_none_or(|start| static_order(start, date) != Ordering::Greater)
+    })
 }
 
 pub fn elaborate(parsed: &ParseResult) -> Result<Elaborated, Vec<Error>> {
-    let specs = parsed.flatten_specs();
-    let mut by_name: BTreeMap<String, &LemmaSpec> = BTreeMap::new();
-    for spec in &specs {
-        if by_name.insert(spec.name.clone(), spec).is_some() {
-            todo!(
-                "temporal versions: spec '{}' has more than one version (`CORE.md` 5.7)",
-                spec.name
-            );
+    let mut by_name: BTreeMap<String, Vec<&LemmaSpec>> = BTreeMap::new();
+    for spec in parsed.flatten_specs() {
+        by_name.entry(spec.name.clone()).or_default().push(spec);
+    }
+    let mut errors = Vec::new();
+    for (name, versions) in by_name.iter_mut() {
+        versions.sort_by(
+            |a, b| match (a.effective_from.as_ref(), b.effective_from.as_ref()) {
+                (None, None) => Ordering::Equal,
+                (None, Some(_)) => Ordering::Less,
+                (Some(_), None) => Ordering::Greater,
+                (Some(a), Some(b)) => static_order(a, b),
+            },
+        );
+        for pair in versions.windows(2) {
+            let same = match (
+                pair[0].effective_from.as_ref(),
+                pair[1].effective_from.as_ref(),
+            ) {
+                (None, None) => true,
+                (Some(a), Some(b)) => static_order(a, b) == Ordering::Equal,
+                _ => false,
+            };
+            if same {
+                errors.push(Error::validation(
+                    format!("Spec '{name}' has two versions with the same effective date."),
+                    None,
+                    None::<String>,
+                ));
+            }
         }
     }
-    let order = dependency_order(&by_name)?;
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    let starts: BTreeMap<String, Vec<Option<DateTimeValue>>> = by_name
+        .iter()
+        .map(|(name, versions)| {
+            (
+                name.clone(),
+                versions
+                    .iter()
+                    .map(|spec| spec.effective_from.as_ref().cloned())
+                    .collect(),
+            )
+        })
+        .collect();
+    let order = dependency_order(&by_name, &starts)?;
     let mut elaborator = Elaborator {
         builder: ProgramBuilder::new(),
         scopes: HashMap::new(),
         now: None,
+        effective: None,
         errors: Vec::new(),
     };
-    let mut defs = BTreeMap::new();
+    let mut versions: BTreeMap<String, Vec<(Option<Date>, DefId)>> = BTreeMap::new();
     let mut rules = BTreeMap::new();
-    for name in order {
-        let spec = by_name[&name];
-        let def = elaborator.spec(spec);
+    for version in order {
+        let spec = by_name[&version.0][version.1];
+        let def = elaborator.spec(spec, &version, &starts);
         rules.insert(
-            name.clone(),
+            def,
             spec.rules.iter().map(|rule| rule.name.clone()).collect(),
         );
-        defs.insert(name, def);
+        versions
+            .entry(version.0.clone())
+            .or_default()
+            .push((spec.effective_from.as_ref().map(core_date), def));
+    }
+    for list in versions.values_mut() {
+        list.sort_by(|a, b| match (&a.0, &b.0) {
+            (None, _) => Ordering::Less,
+            (_, None) => Ordering::Greater,
+            (Some(a), Some(b)) => a
+                .in_zone(0)
+                .compare(&b.in_zone(0))
+                .expect("BUG: parsed dates are valid"),
+        });
     }
     if !elaborator.errors.is_empty() {
         return Err(elaborator.errors);
@@ -75,40 +176,105 @@ pub fn elaborate(parsed: &ParseResult) -> Result<Elaborated, Vec<Error>> {
     })?;
     Ok(Elaborated {
         checked,
-        specs: defs,
+        versions,
         rules,
     })
 }
 
-/// Specs ordered so that every imported spec comes before its importer.
-fn dependency_order(specs: &BTreeMap<String, &LemmaSpec>) -> Result<Vec<String>, Vec<Error>> {
-    fn imports(spec: &LemmaSpec) -> Vec<(String, Source)> {
-        spec.data
-            .iter()
-            .filter_map(|data| match &data.value {
-                DataValue::Import { spec_ref, .. } => {
-                    Some((spec_ref.name.clone(), data.source_location.clone()))
+/// How a `uses` selects the version of its target (`CORE.md` 5.7).
+#[derive(Clone)]
+enum Pin {
+    /// By the version instant in scope.
+    Unpinned,
+    /// At a date written on the `uses` line.
+    Date(DateTimeValue),
+    /// By a data or rule value of the importer (`-> effective`).
+    Value(Reference),
+}
+
+fn pin_of(spec_ref: &crate::parsing::ast::SpecRef, effective_ref: &Option<Reference>) -> Pin {
+    match (&spec_ref.effective, effective_ref) {
+        (Some(date), _) => Pin::Date(date.clone()),
+        (None, Some(reference)) => Pin::Value(reference.clone()),
+        (None, None) => Pin::Unpinned,
+    }
+}
+
+/// Versions ordered so that every version a `uses` can select comes before its importer.
+fn dependency_order(
+    specs: &BTreeMap<String, Vec<&LemmaSpec>>,
+    starts: &BTreeMap<String, Vec<Option<DateTimeValue>>>,
+) -> Result<Vec<Version>, Vec<Error>> {
+    let mut edges: BTreeMap<Version, Vec<Version>> = BTreeMap::new();
+    let mut errors = Vec::new();
+    for (name, versions) in specs {
+        for (index, spec) in versions.iter().enumerate() {
+            let mut targets = Vec::new();
+            for data in &spec.data {
+                let DataValue::Import {
+                    spec_ref,
+                    effective_ref,
+                    ..
+                } = &data.value
+                else {
+                    continue;
+                };
+                let target = &spec_ref.name;
+                let Some(target_starts) = starts.get(target) else {
+                    errors.push(Error::validation(
+                        format!("Spec '{name}' uses '{target}', which is not loaded."),
+                        Some(data.source_location.clone()),
+                        None::<String>,
+                    ));
+                    continue;
+                };
+                match pin_of(spec_ref, effective_ref) {
+                    Pin::Date(date) => match version_in_force(target_starts, &date) {
+                        Some(found) if target == name && found >= index => errors.push(Error::validation(
+                            format!("Spec '{name}' uses itself: the pinned version is this one or a later one."),
+                            Some(data.source_location.clone()),
+                            None::<String>,
+                        )),
+                        Some(found) => targets.push((target.clone(), found)),
+                        None => errors.push(Error::validation(
+                            format!("No version of '{target}' is in force at {date}."),
+                            Some(data.source_location.clone()),
+                            None::<String>,
+                        )),
+                    },
+                    Pin::Unpinned | Pin::Value(_) if target == name => errors.push(Error::validation(
+                        format!("Spec '{name}' uses itself without a pin to an earlier version."),
+                        Some(data.source_location.clone()),
+                        None::<String>,
+                    )),
+                    Pin::Unpinned | Pin::Value(_) => {
+                        targets.extend((0..target_starts.len()).map(|found| (target.clone(), found)));
+                    }
                 }
-                _ => None,
-            })
-            .collect()
+            }
+            edges.insert((name.clone(), index), targets);
+        }
+    }
+    if !errors.is_empty() {
+        return Err(errors);
     }
     let mut order = Vec::new();
-    let mut state: BTreeMap<String, bool> = BTreeMap::new();
-    let mut errors = Vec::new();
+    let mut state: BTreeMap<Version, bool> = BTreeMap::new();
     fn visit(
-        name: &str,
-        specs: &BTreeMap<String, &LemmaSpec>,
-        state: &mut BTreeMap<String, bool>,
-        order: &mut Vec<String>,
+        version: &Version,
+        edges: &BTreeMap<Version, Vec<Version>>,
+        state: &mut BTreeMap<Version, bool>,
+        order: &mut Vec<Version>,
         errors: &mut Vec<Error>,
-        imports: &dyn Fn(&LemmaSpec) -> Vec<(String, Source)>,
     ) {
-        match state.get(name) {
+        match state.get(version) {
             Some(true) => return,
             Some(false) => {
                 errors.push(Error::validation(
-                    format!("Spec '{name}' imports itself through a cycle of uses."),
+                    format!(
+                        "Spec '{}' imports itself through a cycle of uses.",
+                        version.0
+                    ),
                     None,
                     None::<String>,
                 ));
@@ -116,23 +282,15 @@ fn dependency_order(specs: &BTreeMap<String, &LemmaSpec>) -> Result<Vec<String>,
             }
             None => {}
         }
-        state.insert(name.to_string(), false);
-        for (target, source) in imports(specs[name]) {
-            if !specs.contains_key(&target) {
-                errors.push(Error::validation(
-                    format!("Spec '{name}' uses '{target}', which is not loaded."),
-                    Some(source),
-                    None::<String>,
-                ));
-                continue;
-            }
-            visit(&target, specs, state, order, errors, imports);
+        state.insert(version.clone(), false);
+        for target in &edges[version] {
+            visit(target, edges, state, order, errors);
         }
-        state.insert(name.to_string(), true);
-        order.push(name.to_string());
+        state.insert(version.clone(), true);
+        order.push(version.clone());
     }
-    for name in specs.keys() {
-        visit(name, specs, &mut state, &mut order, &mut errors, &imports);
+    for version in edges.keys() {
+        visit(version, &edges, &mut state, &mut order, &mut errors);
     }
     if errors.is_empty() {
         Ok(order)
@@ -158,20 +316,31 @@ struct DataType {
     predicates: Vec<Predicate>,
 }
 
+/// A `uses` of a spec: the result that holds the instance, the versions it can
+/// select, and how it selects.
+#[derive(Clone)]
+struct Alias {
+    result: TermId,
+    target: String,
+    candidates: Vec<usize>,
+    pin: Pin,
+}
+
 /// What a spec exposes to the specs that import it.
 struct Scope {
     def: DefId,
     data: BTreeMap<String, (TermId, DataType)>,
     rules: BTreeMap<String, TermId>,
-    aliases: BTreeMap<String, (TermId, String)>,
+    aliases: BTreeMap<String, Alias>,
     /// Units declared by the spec's own types.
     units: BTreeMap<String, UnitRef>,
 }
 
 struct Elaborator {
     builder: ProgramBuilder,
-    scopes: HashMap<String, Scope>,
+    scopes: HashMap<Version, Scope>,
     now: Option<ImplicitId>,
+    effective: Option<ImplicitId>,
     errors: Vec<Error>,
 }
 
@@ -219,14 +388,39 @@ impl Elaborator {
         }
     }
 
-    fn spec(&mut self, spec: &LemmaSpec) -> DefId {
-        if spec.effective_from.as_ref().is_some() {
-            todo!(
-                "temporal versions: spec '{}' has an effective date (`CORE.md` 5.7)",
-                spec.name
-            );
+    fn effective(&mut self) -> ImplicitId {
+        match self.effective {
+            Some(effective) => effective,
+            None => {
+                let effective = self.builder.effective();
+                self.effective = Some(effective);
+                effective
+            }
         }
-        let def = self.builder.def(&spec.name);
+    }
+
+    /// The scope of the latest version a `uses` can select: the one its units and
+    /// types are read from.
+    fn alias_scope(&self, alias: &Alias) -> &Scope {
+        let latest = *alias
+            .candidates
+            .last()
+            .expect("BUG: a uses selects at least one version");
+        &self.scopes[&(alias.target.clone(), latest)]
+    }
+
+    fn spec(
+        &mut self,
+        spec: &LemmaSpec,
+        version: &Version,
+        starts: &BTreeMap<String, Vec<Option<DateTimeValue>>>,
+    ) -> DefId {
+        let from = starts[&version.0][version.1].clone();
+        let to = starts[&version.0].get(version.1 + 1).cloned().flatten();
+        let def = self.builder.def(&match &from {
+            None => spec.name.clone(),
+            Some(date) => format!("{} {date}", spec.name),
+        });
         let mut scope = Scope {
             def,
             data: BTreeMap::new(),
@@ -247,15 +441,74 @@ impl Elaborator {
                 if *global {
                     todo!("uses global (`SUGAR.md` section 4)");
                 }
-                if effective_ref.is_some() || spec_ref.effective.is_some() {
-                    todo!("pinned uses (`SUGAR.md` section 7)");
-                }
                 if spec_ref.repository.is_some() {
                     todo!("repository qualifiers on uses");
                 }
+                let target = spec_ref.name.clone();
+                let target_starts = &starts[&target];
+                let pin = pin_of(spec_ref, effective_ref);
+                let candidates: Vec<usize> = match &pin {
+                    Pin::Date(date) => vec![version_in_force(target_starts, date)
+                        .expect("BUG: dependency_order checks that a pin selects a version")],
+                    Pin::Value(_) => (0..target_starts.len()).collect(),
+                    Pin::Unpinned => {
+                        let covered = match (&target_starts[0], &from) {
+                            (None, _) => true,
+                            (Some(_), None) => false,
+                            (Some(first), Some(start)) => {
+                                static_order(first, start) != Ordering::Greater
+                            }
+                        };
+                        if !covered {
+                            let first = target_starts[0]
+                                .as_ref()
+                                .expect("BUG: an uncovered target has a first date");
+                            self.error(
+                                match &from {
+                                    None => format!("'{}' depends on '{target}', but '{}' has no effective date and the first '{target}' starts at {first}.", spec.name, spec.name),
+                                    Some(start) => format!("'{}' depends on '{target}' from {start}, but the first '{target}' starts at {first}.", spec.name),
+                                },
+                                Some(&data.source_location),
+                            );
+                        }
+                        let in_period: Vec<usize> = (0..target_starts.len())
+                            .filter(|&index| {
+                                let begins_before_end = match (&target_starts[index], &to) {
+                                    (None, _) | (_, None) => true,
+                                    (Some(begin), Some(end)) => {
+                                        static_order(begin, end) == Ordering::Less
+                                    }
+                                };
+                                let ends_after_start = match (
+                                    target_starts.get(index + 1).cloned().flatten(),
+                                    &from,
+                                ) {
+                                    (None, _) | (_, None) => true,
+                                    (Some(next), Some(start)) => {
+                                        static_order(&next, start) == Ordering::Greater
+                                    }
+                                };
+                                begins_before_end && ends_after_start
+                            })
+                            .collect();
+                        if in_period.is_empty() {
+                            vec![0]
+                        } else {
+                            in_period
+                        }
+                    }
+                };
                 let alias = data.reference.name.clone();
                 let result = self.builder.result(def, &alias);
-                scope.aliases.insert(alias, (result, spec_ref.name.clone()));
+                scope.aliases.insert(
+                    alias,
+                    Alias {
+                        result,
+                        target,
+                        candidates,
+                        pin,
+                    },
+                );
             }
         }
         for rule in &spec.rules {
@@ -337,14 +590,15 @@ impl Elaborator {
                     let ParentType::Custom { name: inner } = inner.as_ref() else {
                         todo!("qualified primitive parent types");
                     };
-                    let Some((_, target)) = scope.aliases.get(spec_alias) else {
+                    let Some(alias) = scope.aliases.get(spec_alias) else {
                         self.error(
                             format!("'{spec_alias}' is not a uses alias of this spec."),
                             Some(&data.source_location),
                         );
                         continue;
                     };
-                    match self.scopes[target].data.get(inner) {
+                    let target = alias.target.clone();
+                    match self.alias_scope(alias).data.get(inner) {
                         Some((_, parent_type)) => parent_type.clone(),
                         None => {
                             self.error(
@@ -496,77 +750,110 @@ impl Elaborator {
             }
         }
 
-        // Import arguments.
+        // Import arguments: one application per version the `uses` can select.
         for data in &spec.data {
             let DataValue::Import { bindings, .. } = &data.value else {
                 continue;
             };
-            let alias = &data.reference.name;
-            let (result, target) = scope.aliases[alias].clone();
-            let callee = &self.scopes[&target];
-            let callee_def = callee.def;
-            let mut args = Vec::new();
-            for binding in bindings {
-                if !binding.path.segments.is_empty() {
-                    todo!("a -> with path into a nested instance (`SUGAR.md` gap G6)");
+            let alias_name = &data.reference.name;
+            let alias = scope.aliases[alias_name].clone();
+            let key = match &alias.pin {
+                Pin::Unpinned => {
+                    let effective = self.effective();
+                    self.builder.implicit(effective)
                 }
-                let callee = &self.scopes[&target];
-                let Some(index) = self
+                Pin::Date(date) => self
                     .builder
-                    .program()
-                    .def(callee_def)
-                    .params
-                    .iter()
-                    .position(|param| param.name == binding.path.name)
-                else {
-                    let name = callee.data.contains_key(&binding.path.name);
-                    self.error(
-                        if name {
-                            format!(
-                                "'{}' of '{target}' is not data that can be bound.",
-                                binding.path.name
-                            )
-                        } else {
-                            format!("'{target}' has no data '{}'.", binding.path.name)
-                        },
-                        Some(&binding.source_location),
-                    );
-                    continue;
-                };
-                let param_type = self.builder.program().def(callee_def).params[index]
-                    .ty
-                    .clone();
-                let callee_units = self.scopes[&target].units.clone();
-                let value = match &binding.rhs {
-                    UsesBindingRhs::Literal(literal) => {
-                        let mut units = scope.units.clone();
-                        for (name, unit) in callee_units {
-                            units.entry(name).or_insert(UnitRef {
-                                owner: None,
-                                ..unit
-                            });
-                        }
-                        self.literal_with_units(
-                            literal,
-                            &param_type,
-                            &units,
-                            &binding.source_location,
-                        )
+                    .term(Term::Literal(Literal::Date(core_date(date)))),
+                Pin::Value(reference) => {
+                    match self.reference(&scope, reference, &data.source_location) {
+                        Some(term) => term,
+                        None => continue,
                     }
-                    UsesBindingRhs::References { targets } => match targets.as_slice() {
-                        [reference] => {
-                            match self.reference(&scope, reference, &binding.source_location) {
-                                Some(term) => term,
-                                None => continue,
+                }
+            };
+            let mut applications = Vec::new();
+            for &candidate in &alias.candidates {
+                let target = alias.target.clone();
+                let callee_def = self.scopes[&(target.clone(), candidate)].def;
+                let mut args = Vec::new();
+                for binding in bindings {
+                    if !binding.path.segments.is_empty() {
+                        todo!("a -> with path into a nested instance (`SUGAR.md` gap G6)");
+                    }
+                    let Some(index) = self
+                        .builder
+                        .program()
+                        .def(callee_def)
+                        .params
+                        .iter()
+                        .position(|param| param.name == binding.path.name)
+                    else {
+                        let is_rule = self.scopes[&(target.clone(), candidate)]
+                            .rules
+                            .contains_key(&binding.path.name);
+                        self.error(
+                            if is_rule {
+                                format!(
+                                    "'{}' of '{target}' is a rule; only data can be bound.",
+                                    binding.path.name
+                                )
+                            } else {
+                                format!("'{target}' has no data '{}'.", binding.path.name)
+                            },
+                            Some(&binding.source_location),
+                        );
+                        continue;
+                    };
+                    let param_type = self.builder.program().def(callee_def).params[index]
+                        .ty
+                        .clone();
+                    let callee_units = self.scopes[&(target.clone(), candidate)].units.clone();
+                    let value = match &binding.rhs {
+                        UsesBindingRhs::Literal(literal) => {
+                            let mut units = scope.units.clone();
+                            for (name, unit) in callee_units {
+                                units.entry(name).or_insert(UnitRef {
+                                    owner: None,
+                                    ..unit
+                                });
                             }
+                            self.literal_with_units(
+                                literal,
+                                &param_type,
+                                &units,
+                                &binding.source_location,
+                            )
                         }
-                        _ => todo!("a list slot bound to named instances (`SUGAR.md` section 3)"),
-                    },
+                        UsesBindingRhs::References { targets } => match targets.as_slice() {
+                            [reference] => {
+                                match self.reference(&scope, reference, &binding.source_location) {
+                                    Some(term) => term,
+                                    None => continue,
+                                }
+                            }
+                            _ => {
+                                todo!("a list slot bound to named instances (`SUGAR.md` section 3)")
+                            }
+                        },
+                    };
+                    args.push((index, value));
+                }
+                let provides = match &alias.pin {
+                    Pin::Unpinned => Vec::new(),
+                    Pin::Date(_) | Pin::Value(_) => vec![(self.effective(), key)],
                 };
-                args.push((index, value));
+                let application = self
+                    .builder
+                    .apply_providing(callee_def, alias_name, args, provides);
+                let start = starts[&target][candidate].as_ref().map(core_date);
+                applications.push((start, application));
             }
-            let apply = self.builder.apply(callee_def, alias, args);
-            self.builder.define(result, apply);
+            let body = match (applications.as_slice(), &alias.pin) {
+                ([(_, application)], Pin::Unpinned | Pin::Date(_)) => *application,
+                _ => self.builder.select(key, applications),
+            };
+            self.builder.define(alias.result, body);
         }
 
         // Rule bodies.
@@ -590,7 +877,7 @@ impl Elaborator {
             self.builder.define(scope.rules[&rule.name], body);
         }
 
-        self.scopes.insert(spec.name.clone(), scope);
+        self.scopes.insert(version.clone(), scope);
         def
     }
 
@@ -600,8 +887,9 @@ impl Elaborator {
         for (name, unit) in &scope.units {
             units.entry(name.clone()).or_default().push(*unit);
         }
-        for (alias_result, target) in scope.aliases.values() {
-            for (name, unit) in &self.scopes[target].units {
+        for alias in scope.aliases.values() {
+            let alias_result = &alias.result;
+            for (name, unit) in &self.alias_scope(alias).units {
                 let dynamic = self.builder.program().families[unit.family.0]
                     .units
                     .iter()
@@ -727,7 +1015,7 @@ impl Elaborator {
             .get(name)
             .map(|(term, _)| *term)
             .or_else(|| scope.rules.get(name).copied())
-            .or_else(|| scope.aliases.get(name).map(|(term, _)| *term))
+            .or_else(|| scope.aliases.get(name).map(|alias| alias.result))
     }
 
     fn reference(

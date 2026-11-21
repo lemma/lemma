@@ -348,6 +348,32 @@ impl<'a> Evaluator<'a> {
         analysis
     }
 
+    /// The candidate whose version starts last at or before `instant`. A version date
+    /// is local to the spec it belongs to (`CORE.md` 3.4).
+    fn selected(
+        &self,
+        instant: &Date,
+        candidates: &[(Option<Date>, TermId)],
+    ) -> Result<Option<TermId>, String> {
+        let mut chosen = None;
+        for (start, candidate) in candidates {
+            let in_force = match start {
+                None => true,
+                Some(start) => {
+                    let Term::Apply { def, .. } = self.program.term(*candidate) else {
+                        unreachable!("BUG: a version candidate is an application");
+                    };
+                    let zone = self.program.def(*def).zone.unwrap_or(self.request_zone);
+                    start.in_zone(zone).compare(instant)? != std::cmp::Ordering::Greater
+                }
+            };
+            if in_force {
+                chosen = Some(*candidate);
+            }
+        }
+        Ok(chosen)
+    }
+
     /// The zone local dates are placed in within `frame`: its definition's zone,
     /// else the request's (`CORE.md` 3.4).
     fn zone_of(&self, frame: FrameId) -> i32 {
@@ -427,15 +453,60 @@ impl<'a> Evaluator<'a> {
                 };
                 dependent(&record, rest)
             }
-            Term::Apply { def, name, args } => {
+            Term::Apply {
+                def,
+                name,
+                args,
+                provides,
+            } => {
                 let path = join(&self.frames[frame.0].path, name);
                 let args = args
                     .iter()
                     .map(|(index, arg)| (*index, Thunk::Eval { frame, term: *arg }))
                     .collect();
-                let env = self.frames[frame.0].env.clone();
+                let mut env = self.frames[frame.0].env.clone();
+                if !provides.is_empty() {
+                    let mut bound = (*env).clone();
+                    for (implicit, binding) in provides {
+                        bound.insert(
+                            *implicit,
+                            Thunk::Eval {
+                                frame,
+                                term: *binding,
+                            },
+                        );
+                    }
+                    env = Rc::new(bound);
+                }
                 let instance = self.new_instance(*def, path, args, env);
                 Analysis::settled_value(Value::Instance(instance))
+            }
+            Term::Select { key, candidates } => {
+                let key = self.eval(frame, *key);
+                let rest = match &key.outcome {
+                    Outcome::Val(Value::Date(instant)) => {
+                        match self.selected(instant, candidates) {
+                            Ok(Some(candidate)) => self.eval(frame, candidate),
+                            Ok(None) => Analysis::new(
+                                Outcome::computation(
+                                    "no version of the spec is in force at that date",
+                                ),
+                                BTreeSet::new(),
+                                BTreeSet::new(),
+                            ),
+                            Err(message) => Analysis::new(
+                                Outcome::computation(message),
+                                BTreeSet::new(),
+                                BTreeSet::new(),
+                            ),
+                        }
+                    }
+                    Outcome::Val(other) => {
+                        unreachable!("BUG: a version key is a date, not {other:?}")
+                    }
+                    Outcome::Veto(_) => key.clone(),
+                };
+                dependent(&key, rest)
             }
             Term::Rows { def, param } => self.rows(frame, *def, *param),
             Term::Op { op, operands } => {
@@ -1274,6 +1345,14 @@ impl<'a> Evaluator<'a> {
         let program = self.program;
         match program.term(term) {
             Term::Literal(_) | Term::Veto(_) | Term::Apply { .. } | Term::ListLiteral(_) => {}
+            Term::Select { key, candidates } => {
+                self.demand(frame, *key, out, seen);
+                if let Outcome::Val(Value::Date(instant)) = &self.analysis(frame, *key).outcome {
+                    if let Ok(Some(candidate)) = self.selected(instant, candidates) {
+                        self.demand(frame, candidate, out, seen);
+                    }
+                }
+            }
             Term::Rows { def, param } => {
                 let instance = self.instance_of(frame);
                 let decl = &program.def(*def).params[*param];

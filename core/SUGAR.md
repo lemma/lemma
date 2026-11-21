@@ -175,8 +175,8 @@ They translate into core requests and from core outcomes.
 | G4 | Predicates for decimal scale and text length. | Small |
 | G5 | An `Options` predicate over a list-valued term. | Small |
 | G6 | Arguments for open parameters of nested instances, by path. One way is to let an application bind any open key below it, the same paths requests use. | Medium |
-| G7 | Implicit bindings scoped to one application, not to a whole definition. | Small |
-| G8 | Versions as a list: `versions(n)` with its static boundaries, `within` with its coverage veto, and the record type `family(n)`, typed field by field over the versions in the static domain (`CORE.md` 5.7). Needs date ranges with an open upper bound, intersection and span. | Medium |
+| G7 | Implicit bindings scoped to one application, not to a whole definition. Implemented: an application's `provides` (`core/src/term.rs`). | Small |
+| G8 | Versions as a list: `versions(n)` with its static boundaries, `within` with its coverage veto, and the record type `family(n)`, typed field by field over the versions in the static domain (`CORE.md` 5.7). Needs date ranges with an open upper bound, intersection and span. | Version selection is implemented as `Select` (`find` on the list, with each candidate bound to the version instant by its pin); the list itself and `within` are not yet. | Medium |
 | G9 | A second time parameter, `?effective`, for version selection, independent of `?now`. | Small |
 | G10 | Seeded typing of a result read through its own self-list, as the engine does today. | Small |
 | G11 | A parameter of record type (a single-instance data slot). | Small |

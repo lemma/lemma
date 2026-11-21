@@ -211,64 +211,74 @@ fn compare_file(path: &Path) -> Vec<(String, Verdict)> {
         }
         (Ok(()), Ok(Ok(elaborated))) => elaborated,
     };
-    let effective: lemma::DateTimeValue = EFFECTIVE.parse().expect("the comparison date parses");
-    let request = Request {
-        now: lemma_core::date::Date::parse(EFFECTIVE).expect("the comparison date parses"),
-        data: Default::default(),
-    };
     let mut verdicts = Vec::new();
-    for (spec, def) in &elaborated.specs {
-        let engine_response = engine.evaluate(
-            None,
-            spec,
-            Some(&effective),
-            Default::default(),
-            None,
-            false,
-        );
-        let core_run = catch_unwind(AssertUnwindSafe(|| {
-            core_evaluate(&elaborated.checked, *def, &request)
-        }));
-        let verdict = match (engine_response, core_run) {
-            (_, Err(payload)) => {
-                let message = panic_message(payload);
-                if message.contains("BUG:") {
-                    Verdict::CoreBug(message)
-                } else {
-                    Verdict::Unsupported(message)
-                }
-            }
-            (Err(error), Ok(_)) => Verdict::OnlyEngineRejects(error.to_string()),
-            (Ok(response), Ok(evaluation)) => {
-                let mut differences = Vec::new();
-                let rules = &elaborated.rules[spec];
-                for result in evaluation
-                    .results
-                    .iter()
-                    .filter(|result| rules.contains(&result.name))
-                {
-                    let Some(engine_result) = response.results.get(&result.name) else {
-                        differences.push(format!("{}: only in the core", result.name));
-                        continue;
-                    };
-                    let core = core_normal(&elaborated, &result.outcome, &result.missing);
-                    let engine = engine_normal(engine_result);
-                    if let Normal::Uncompared(kind) = &core {
-                        differences
-                            .push(format!("{}: core value not compared ({kind})", result.name));
-                    } else if core != engine {
-                        differences
-                            .push(format!("{}: core {core:?}, engine {engine:?}", result.name));
+    for (spec, versions) in &elaborated.versions {
+        for (start, _) in versions {
+            let instant = match start {
+                None => EFFECTIVE.to_string(),
+                Some(start) => format!("{:04}-{:02}-{:02}", start.year, start.month, start.day),
+            };
+            let label = format!("{spec} at {instant}");
+            let effective: lemma::DateTimeValue = instant.parse().expect("a version date parses");
+            let request = Request {
+                now: lemma_core::date::Date::parse(&instant).expect("a version date parses"),
+                data: Default::default(),
+            };
+            let root = elaborated
+                .version_at(spec, &request.now)
+                .expect("BUG: a version is in force at its own start");
+            let engine_response = engine.evaluate(
+                None,
+                spec,
+                Some(&effective),
+                Default::default(),
+                None,
+                false,
+            );
+            let core_run = catch_unwind(AssertUnwindSafe(|| {
+                core_evaluate(&elaborated.checked, root, &request)
+            }));
+            let verdict = match (engine_response, core_run) {
+                (_, Err(payload)) => {
+                    let message = panic_message(payload);
+                    if message.contains("BUG:") {
+                        Verdict::CoreBug(message)
+                    } else {
+                        Verdict::Unsupported(message)
                     }
                 }
-                if differences.is_empty() {
-                    Verdict::Agrees(rules.len())
-                } else {
-                    Verdict::Disagrees(differences)
+                (Err(error), Ok(_)) => Verdict::OnlyEngineRejects(error.to_string()),
+                (Ok(response), Ok(evaluation)) => {
+                    let mut differences = Vec::new();
+                    let rules = &elaborated.rules[&root];
+                    for result in evaluation
+                        .results
+                        .iter()
+                        .filter(|result| rules.contains(&result.name))
+                    {
+                        let Some(engine_result) = response.results.get(&result.name) else {
+                            differences.push(format!("{}: only in the core", result.name));
+                            continue;
+                        };
+                        let core = core_normal(&elaborated, &result.outcome, &result.missing);
+                        let engine = engine_normal(engine_result);
+                        if let Normal::Uncompared(kind) = &core {
+                            differences
+                                .push(format!("{}: core value not compared ({kind})", result.name));
+                        } else if core != engine {
+                            differences
+                                .push(format!("{}: core {core:?}, engine {engine:?}", result.name));
+                        }
+                    }
+                    if differences.is_empty() {
+                        Verdict::Agrees(rules.len())
+                    } else {
+                        Verdict::Disagrees(differences)
+                    }
                 }
-            }
-        };
-        verdicts.push((spec.clone(), verdict));
+            };
+            verdicts.push((label, verdict));
+        }
     }
     verdicts
 }

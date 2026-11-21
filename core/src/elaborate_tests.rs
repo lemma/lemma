@@ -30,14 +30,26 @@ fn run(
     spec: &str,
     data: Vec<(&str, RequestValue)>,
 ) -> Vec<(String, Outcome)> {
+    run_at(elaborated, spec, "2025-01-01", data)
+}
+
+fn run_at(
+    elaborated: &Elaborated,
+    spec: &str,
+    instant: &str,
+    data: Vec<(&str, RequestValue)>,
+) -> Vec<(String, Outcome)> {
     let request = Request {
-        now: parse_date("2025-01-01"),
+        now: parse_date(instant),
         data: data
             .into_iter()
             .map(|(key, value)| (key.to_string(), value))
             .collect(),
     };
-    evaluate(&elaborated.checked, elaborated.specs[spec], &request)
+    let root = elaborated
+        .version_at(spec, &request.now)
+        .expect("a version is in force at the request date");
+    evaluate(&elaborated.checked, root, &request)
         .results
         .into_iter()
         .map(|result| (result.name, result.outcome))
@@ -137,4 +149,84 @@ fn unknown_names_are_errors() {
     assert!(errors[0]
         .to_string()
         .contains("Unknown name 'missing_thing'"));
+}
+
+#[test]
+fn a_pin_selects_a_version_and_now_stays_the_request_date() {
+    let elaborated = load(
+        r#"
+spec clock_source 2020-01-01
+
+data label: "first"
+
+rule seen_now:
+  now
+
+
+spec clock_source 2025-01-01
+
+data label: "second"
+
+rule seen_now:
+  now
+
+
+spec consumer 2020-01-01
+
+uses pinned: clock_source 2021-06-01
+
+uses unpinned: clock_source
+
+rule pinned_label:
+  pinned.label
+
+rule pinned_now:
+  pinned.seen_now
+
+rule unpinned_label:
+  unpinned.label
+"#,
+    );
+    let text = |value: &str| Outcome::Val(Value::Text(value.to_string()));
+    let late = run_at(&elaborated, "consumer", "2026-03-01", vec![]);
+    assert_eq!(outcome(&late, "pinned_label"), &text("first"));
+    assert_eq!(outcome(&late, "unpinned_label"), &text("second"));
+    assert_eq!(
+        outcome(&late, "pinned_now"),
+        &Outcome::Val(Value::Date(parse_date("2026-03-01").in_zone(0))),
+        "a pin selects a version; now stays the request date"
+    );
+    let early = run_at(&elaborated, "consumer", "2022-03-01", vec![]);
+    assert_eq!(outcome(&early, "unpinned_label"), &text("first"));
+}
+
+fn elaboration_errors(source: &str) -> String {
+    let parsed = parse(source, SourceType::Volatile, &ResourceLimits::default()).expect("parses");
+    match elaborate(&parsed) {
+        Ok(_) => panic!("the source is invalid Lemma"),
+        Err(errors) => errors
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("; "),
+    }
+}
+
+#[test]
+fn an_unpinned_dependency_must_cover_the_importer() {
+    let errors = elaboration_errors(
+        "spec dep 2020-01-01\n\ndata x: 1\n\n\nspec consumer\n\nuses dep\n\nrule r:\n  dep.x\n",
+    );
+    assert!(
+        errors.contains("has no effective date and the first 'dep' starts at"),
+        "{errors}"
+    );
+}
+
+#[test]
+fn a_name_read_through_an_unpinned_import_has_one_type_in_every_version() {
+    let errors = elaboration_errors(
+        "spec calc\n\nrule fee:\n  1\n\n\nspec calc 2025-06-01\n\nrule fee:\n  \"one\"\n\n\nspec shop\n\nuses calc\n\nrule r:\n  calc.fee\n",
+    );
+    assert!(errors.contains("'fee' has type"), "{errors}");
 }

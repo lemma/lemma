@@ -201,7 +201,14 @@ fn children(term: &Term) -> Vec<TermId> {
         | Term::Rows { .. } => Vec::new(),
         Term::MeasureLiteral { owner, .. } => owner.iter().copied().collect(),
         Term::Project { record, .. } => vec![*record],
-        Term::Apply { args, .. } => args.iter().map(|(_, arg)| *arg).collect(),
+        Term::Apply { args, provides, .. } => args
+            .iter()
+            .map(|(_, arg)| *arg)
+            .chain(provides.iter().map(|(_, binding)| *binding))
+            .collect(),
+        Term::Select { key, candidates } => std::iter::once(*key)
+            .chain(candidates.iter().map(|(_, candidate)| *candidate))
+            .collect(),
         Term::Op { operands, .. } | Term::And(operands) | Term::Or(operands) => operands.clone(),
         Term::ListLiteral(elements) => elements.clone(),
         Term::As { operand, .. } | Term::InUnit { operand, .. } | Term::IsVeto(operand) => {
@@ -404,7 +411,9 @@ pub fn request_keys(checked: &Checked, root: DefId) -> Vec<String> {
         out: &mut BTreeSet<String>,
     ) {
         match program.term(term) {
-            Term::Apply { def, name, args } => {
+            Term::Apply {
+                def, name, args, ..
+            } => {
                 let sealed = args.iter().map(|(index, _)| *index).collect();
                 walk(program, *def, &join(prefix, name), &sealed, stack, out);
                 for (_, arg) in args {
@@ -660,12 +669,28 @@ impl Rewriter {
                 record: self.rewrite(record),
                 field,
             },
-            Term::Apply { def, name, args } => Term::Apply {
+            Term::Apply {
+                def,
+                name,
+                args,
+                provides,
+            } => Term::Apply {
                 def,
                 name,
                 args: args
                     .into_iter()
                     .map(|(index, arg)| (index, self.rewrite(arg)))
+                    .collect(),
+                provides: provides
+                    .into_iter()
+                    .map(|(implicit, binding)| (implicit, self.rewrite(binding)))
+                    .collect(),
+            },
+            Term::Select { key, candidates } => Term::Select {
+                key: self.rewrite(key),
+                candidates: candidates
+                    .into_iter()
+                    .map(|(start, candidate)| (start, self.rewrite(candidate)))
                     .collect(),
             },
             Term::ListLiteral(elements) => Term::ListLiteral(

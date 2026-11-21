@@ -648,6 +648,7 @@ impl<'a> Evaluator<'a> {
                 };
                 dependent(&operand, rest)
             }
+            Term::EmptyList(_) => Analysis::settled_value(Value::List(Rc::new(Vec::new()))),
             Term::ListLiteral(elements) => Analysis::settled_value(Value::List(Rc::new(
                 elements
                     .iter()
@@ -1517,7 +1518,11 @@ impl<'a> Evaluator<'a> {
         });
         let program = self.program;
         match program.term(term) {
-            Term::Literal(_) | Term::Veto(_) | Term::Apply { .. } | Term::ListLiteral(_) => {}
+            Term::Literal(_)
+            | Term::Veto(_)
+            | Term::Apply { .. }
+            | Term::ListLiteral(_)
+            | Term::EmptyList(_) => {}
             Term::Select { key, candidates } => {
                 self.demand(frame, *key, out, seen);
                 if let Outcome::Val(Value::Date(instant)) = &self.analysis(frame, *key).outcome {

@@ -346,7 +346,13 @@ fn compare_file(path: &Path) -> Vec<(String, Verdict)> {
         (Ok(()), Ok(Ok(elaborated))) => elaborated,
     };
     let mut verdicts = Vec::new();
-    for (spec, versions) in &elaborated.versions {
+    // Specs of other repositories, such as the embedded standard library, are not
+    // evaluated on their own here.
+    for (spec, versions) in elaborated
+        .versions
+        .iter()
+        .filter(|(spec, _)| !spec.contains(' '))
+    {
         for ((start, _), generated) in versions
             .iter()
             .flat_map(|version| [(version, false), (version, true)])

@@ -193,6 +193,7 @@ fn body_terms(program: &Program, def: DefId) -> Vec<TermId> {
 fn children(term: &Term) -> Vec<TermId> {
     match term {
         Term::Literal(_)
+        | Term::EmptyList(_)
         | Term::Veto(_)
         | Term::Param { .. }
         | Term::Result { .. }
@@ -783,6 +784,7 @@ impl Rewriter {
             },
             Term::Last(list) => Term::Last(self.rewrite(list)),
             leaf @ (Term::Literal(_)
+            | Term::EmptyList(_)
             | Term::Veto(_)
             | Term::Param { .. }
             | Term::Result { .. }

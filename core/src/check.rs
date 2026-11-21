@@ -281,7 +281,7 @@ fn collect(program: &Program, def: DefId, term: TermId, refs: &mut BTreeSet<Node
             continue;
         }
         match program.term(term) {
-            Term::Literal(_) | Term::Veto(_) | Term::Bound(_) => {}
+            Term::Literal(_) | Term::Veto(_) | Term::Bound(_) | Term::EmptyList(_) => {}
             Term::MeasureLiteral {
                 family,
                 unit,
@@ -735,6 +735,7 @@ impl<'a> Typer<'a> {
                 self.type_of(*operand)?;
                 Ok(Type::Bool)
             }
+            Term::EmptyList(element) => Ok(Type::List(Box::new(element.clone()))),
             Term::ListLiteral(elements) => {
                 let mut ty = Type::Never;
                 for element in elements {

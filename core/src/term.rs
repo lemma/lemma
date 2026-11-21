@@ -196,6 +196,8 @@ pub enum Term {
     Veto(Option<String>),
     IsVeto(TermId),
     ListLiteral(Vec<TermId>),
+    /// An empty list of a stated element type (`row list` in expression position).
+    EmptyList(Type),
     Map {
         list: TermId,
         binder: BinderId,
@@ -293,6 +295,14 @@ pub enum Scale {
 pub struct Family {
     pub owner: DefId,
     pub units: Vec<(String, Scale)>,
+    /// `-> trait duration` or `-> trait calendar`: a family date arithmetic accepts.
+    pub kind: Option<FamilyKind>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FamilyKind {
+    Duration,
+    Calendar,
 }
 
 #[derive(Debug, Clone)]
@@ -518,8 +528,13 @@ impl ProgramBuilder {
         self.program.families.push(Family {
             owner,
             units: Vec::new(),
+            kind: None,
         });
         FamilyId(self.program.families.len() - 1)
+    }
+
+    pub fn family_kind(&mut self, family: FamilyId, kind: FamilyKind) {
+        self.program.families[family.0].kind = Some(kind);
     }
 
     pub fn unit(&mut self, family: FamilyId, name: &str, scale: Scale) -> usize {
@@ -684,6 +699,10 @@ impl ProgramBuilder {
             family,
             unit,
         })
+    }
+
+    pub fn empty_list(&mut self, element: Type) -> TermId {
+        self.term(Term::EmptyList(element))
     }
 
     pub fn list(&mut self, elements: Vec<TermId>) -> TermId {

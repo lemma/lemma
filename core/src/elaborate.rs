@@ -24,8 +24,8 @@ use crate::parsing::source::Source;
 use crate::parsing::ParseResult;
 use crate::rational::{decimal_to_rational, RationalInteger};
 use crate::term::{
-    DefId, FamilyId, FoldKind, ImplicitId, Literal, Op, Predicate, ProgramBuilder, RoundingMode,
-    Scale, Term, TermId, Type,
+    DefId, FamilyId, FamilyKind, FoldKind, ImplicitId, Literal, Op, Predicate, ProgramBuilder,
+    RoundingMode, Scale, Term, TermId, Type,
 };
 
 /// An elaborated program: the checked core program and the versions of each spec.
@@ -85,10 +85,45 @@ fn version_in_force(starts: &[Option<DateTimeValue>], date: &DateTimeValue) -> O
     })
 }
 
+/// The standard library the engine embeds, copied from `engine/src/lemma/units.lemma.std`.
+const UNITS_LEMMA: &str = include_str!("lemma/units.lemma.std");
+
+/// A spec's key: its name, qualified by its repository outside the default one.
+fn spec_key(repository: Option<&str>, name: &str) -> String {
+    match repository {
+        None => name.to_string(),
+        Some(repository) => format!("{repository} {name}"),
+    }
+}
+
+/// The key of the spec a `uses` names: in the repository it qualifies, else in the importer's.
+fn target_key(
+    repositories: &BTreeMap<String, Option<String>>,
+    importer: &str,
+    spec_ref: &crate::parsing::ast::SpecRef,
+) -> String {
+    let repository = match &spec_ref.repository {
+        Some(qualifier) => Some(qualifier.name.clone()),
+        None => repositories[importer].clone(),
+    };
+    spec_key(repository.as_deref(), &spec_ref.name)
+}
+
 pub fn elaborate(parsed: &ParseResult) -> Result<Elaborated, Vec<Error>> {
+    let stdlib = crate::parsing::parse(
+        UNITS_LEMMA,
+        crate::parsing::source::SourceType::Dependency("lemma".to_string()),
+        &crate::limits::ResourceLimits::default(),
+    )
+    .expect("BUG: the embedded standard library parses");
     let mut by_name: BTreeMap<String, Vec<&LemmaSpec>> = BTreeMap::new();
-    for spec in parsed.flatten_specs() {
-        by_name.entry(spec.name.clone()).or_default().push(spec);
+    let mut repositories: BTreeMap<String, Option<String>> = BTreeMap::new();
+    for (repository, specs) in parsed.repositories.iter().chain(stdlib.repositories.iter()) {
+        for spec in specs {
+            let key = spec_key(repository.name.as_deref(), &spec.name);
+            repositories.insert(key.clone(), repository.name.clone());
+            by_name.entry(key).or_default().push(spec);
+        }
     }
     let mut errors = Vec::new();
     for (name, versions) in by_name.iter_mut() {
@@ -133,7 +168,7 @@ pub fn elaborate(parsed: &ParseResult) -> Result<Elaborated, Vec<Error>> {
             )
         })
         .collect();
-    let order = dependency_order(&by_name, &starts)?;
+    let order = dependency_order(&by_name, &starts, &repositories)?;
     let mut elaborator = Elaborator {
         builder: ProgramBuilder::new(),
         scopes: HashMap::new(),
@@ -146,7 +181,7 @@ pub fn elaborate(parsed: &ParseResult) -> Result<Elaborated, Vec<Error>> {
     let mut rules = BTreeMap::new();
     for version in order {
         let spec = by_name[&version.0][version.1];
-        let def = elaborator.spec(spec, &version, &starts);
+        let def = elaborator.spec(spec, &version, &starts, &repositories);
         rules.insert(
             def,
             spec.rules.iter().map(|rule| rule.name.clone()).collect(),
@@ -205,6 +240,7 @@ fn pin_of(spec_ref: &crate::parsing::ast::SpecRef, effective_ref: &Option<Refere
 fn dependency_order(
     specs: &BTreeMap<String, Vec<&LemmaSpec>>,
     starts: &BTreeMap<String, Vec<Option<DateTimeValue>>>,
+    repositories: &BTreeMap<String, Option<String>>,
 ) -> Result<Vec<Version>, Vec<Error>> {
     let mut edges: BTreeMap<Version, Vec<Version>> = BTreeMap::new();
     let mut errors = Vec::new();
@@ -220,7 +256,7 @@ fn dependency_order(
                 else {
                     continue;
                 };
-                let target = &spec_ref.name;
+                let target = &target_key(repositories, name, spec_ref);
                 let Some(target_starts) = starts.get(target) else {
                     errors.push(Error::validation(
                         format!("Spec '{name}' uses '{target}', which is not loaded."),
@@ -442,12 +478,13 @@ impl Elaborator {
         spec: &LemmaSpec,
         version: &Version,
         starts: &BTreeMap<String, Vec<Option<DateTimeValue>>>,
+        repositories: &BTreeMap<String, Option<String>>,
     ) -> DefId {
         let from = starts[&version.0][version.1].clone();
         let to = starts[&version.0].get(version.1 + 1).cloned().flatten();
         let def = self.builder.def(&match &from {
-            None => spec.name.clone(),
-            Some(date) => format!("{} {date}", spec.name),
+            None => version.0.clone(),
+            Some(date) => format!("{} {date}", version.0),
         });
         let mut scope = Scope {
             def,
@@ -471,10 +508,7 @@ impl Elaborator {
                 if *global {
                     todo!("uses global (`SUGAR.md` section 4)");
                 }
-                if spec_ref.repository.is_some() {
-                    todo!("repository qualifiers on uses");
-                }
-                let target = spec_ref.name.clone();
+                let target = target_key(repositories, &version.0, spec_ref);
                 let target_starts = &starts[&target];
                 let pin = pin_of(spec_ref, effective_ref);
                 let candidates: Vec<usize> = match &pin {
@@ -878,7 +912,27 @@ impl Elaborator {
                     TypeConstraintCommand::Lower | TypeConstraintCommand::Upper => {
                         todo!("range constraints (`SUGAR.md` section 2)")
                     }
-                    TypeConstraintCommand::Trait => todo!("-> trait (`SUGAR.md` gap G2)"),
+                    TypeConstraintCommand::Trait => {
+                        let Type::Measure(family) = data_type.ty else {
+                            self.error(
+                                "-> trait applies to a measure type.".to_string(),
+                                Some(&constraint.source_location),
+                            );
+                            continue;
+                        };
+                        let kind = match constraint.args.as_slice() {
+                            [CommandArg::Label(kind)] if kind == "duration" => FamilyKind::Duration,
+                            [CommandArg::Label(kind)] if kind == "calendar" => FamilyKind::Calendar,
+                            _ => {
+                                self.error(
+                                    "-> trait takes duration or calendar.".to_string(),
+                                    Some(&constraint.source_location),
+                                );
+                                continue;
+                            }
+                        };
+                        self.builder.family_kind(family, kind);
+                    }
                 }
             }
             if let Some(literal) = value {
@@ -919,6 +973,23 @@ impl Elaborator {
                 };
                 let scale = match arg {
                     UnitArg::Factor(factor) => Scale::Literal(decimal(*factor)),
+                    UnitArg::Reference(reference)
+                        if reference.segments.is_empty()
+                            && self.local(&scope, &reference.name).is_none() =>
+                    {
+                        match self.compound_scale(
+                            &scope,
+                            Decimal::ONE,
+                            &[crate::parsing::ast::UnitFactor {
+                                measure_ref: reference.name.clone(),
+                                exp: 1,
+                            }],
+                            &row.source_location,
+                        ) {
+                            Some(scale) => Scale::Literal(scale),
+                            None => continue,
+                        }
+                    }
                     UnitArg::Reference(reference) if reference.segments.is_empty() => {
                         match self.local(&scope, &reference.name) {
                             Some(term) => Scale::Term(term),
@@ -932,7 +1003,12 @@ impl Elaborator {
                         }
                     }
                     UnitArg::Reference(_) => todo!("a unit scale read from an imported spec"),
-                    UnitArg::Expr(..) => todo!("compound units (`SUGAR.md` gap G1)"),
+                    UnitArg::Expr(prefix, factors) => {
+                        match self.compound_scale(&scope, *prefix, factors, &row.source_location) {
+                            Some(scale) => Scale::Literal(scale),
+                            None => continue,
+                        }
+                    }
                 };
                 self.builder.unit(family, unit, scale);
             }
@@ -1143,6 +1219,36 @@ impl Elaborator {
 
         self.scopes.insert(version.clone(), scope);
         def
+    }
+
+    /// The scale of a compound unit (`0.001 meter^3`, `newton / meter^2`): the prefix
+    /// times the product of its factors' scales. Arithmetic between measures, which
+    /// needs the dimensions of `CORE.md` 4.2, is not implemented yet (`SUGAR.md` gap G1).
+    fn compound_scale(
+        &mut self,
+        scope: &Scope,
+        prefix: Decimal,
+        factors: &[crate::parsing::ast::UnitFactor],
+        source: &Source,
+    ) -> Option<RationalInteger> {
+        let mut scale = decimal(prefix);
+        for factor in factors {
+            let unit = self.unit(scope, &factor.measure_ref, source)?;
+            let factor_scale =
+                match &self.builder.program().families[unit.family.0].units[unit.unit].1 {
+                    Scale::Literal(factor_scale) => factor_scale.clone(),
+                    Scale::Term(_) => todo!("a compound unit with a factor whose scale is dynamic"),
+                };
+            for _ in 0..factor.exp.unsigned_abs() {
+                scale = if factor.exp > 0 {
+                    crate::rational::try_mul(&scale, &factor_scale)
+                } else {
+                    crate::rational::try_div(&scale, &factor_scale)
+                }
+                .expect("BUG: a product of positive literal scales is a rational");
+            }
+        }
+        Some(scale)
     }
 
     /// The units a spec sees: its own, then those of the specs it imports.
@@ -1785,7 +1891,41 @@ impl Elaborator {
                     .expect("BUG: the parser puts the implicit row value inside a list command")
                     .binder
             }
-            ExpressionKind::ListType { .. } => self.builder.list(Vec::new()),
+            ExpressionKind::ListType { element } => {
+                let ParentType::List { inner } = element else {
+                    unreachable!(
+                        "BUG: the parser gives a list type in expression position a list element"
+                    );
+                };
+                let element = match inner.as_ref() {
+                    ParentType::Custom { name } if scope.aliases.contains_key(name) => {
+                        let alias = scope.aliases[name].clone();
+                        Type::Instance(self.alias_scope(&alias).def)
+                    }
+                    ParentType::Custom { name } => match scope.data.get(name) {
+                        Some((_, data_type)) => data_type.ty.clone(),
+                        None => {
+                            self.error(
+                                format!("'{name}' is not a type or a uses alias."),
+                                Some(&source),
+                            );
+                            Type::Never
+                        }
+                    },
+                    ParentType::Primitive { primitive } => match primitive {
+                        PrimitiveKind::Boolean => Type::Bool,
+                        PrimitiveKind::Number => Type::Number,
+                        PrimitiveKind::Text => Type::Text,
+                        PrimitiveKind::Date => Type::Date,
+                        PrimitiveKind::Ratio => Type::Ratio,
+                        _ => todo!("lists of measures without a named type, times and ranges"),
+                    },
+                    _ => todo!(
+                        "list types of qualified, ranged or nested elements in expression position"
+                    ),
+                };
+                self.builder.empty_list(element)
+            }
             ExpressionKind::ListCommand { list, command } => {
                 self.list_command(scope, node, *list, command)
             }

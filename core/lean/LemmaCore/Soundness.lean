@@ -1,0 +1,1378 @@
+import LemmaCore.Eval
+
+/-!
+# Theorem 1: type soundness
+
+An accepted program never panics: for a well-typed program (`WTProgram`), primitives
+that keep their contract (`PrimSound`) and a request instant of the date kind
+(`RootOK`), every well-typed term evaluated in a well-typed frame, for every fuel and
+every request, has an outcome other than `veto bug`, and its value, if any, has the
+term's type (`type_soundness`).
+
+- `Typed`: the typing judgment of terms (`CORE.md` 6.3), one rule per `Term`
+  constructor, mirroring what `step` needs.
+- `HasTy`, `LazyTy`, `InstOK`, `FrameOK`: the typing of values, thunks, instances and
+  frames.
+- `OutTy`: an outcome is typed when it is a value of the type or a veto other than `bug`.
+
+Out of fuel is the definitive veto `outOfFuel`, and a request value that does not fit
+its parameter's type is the definitive veto `badRequest`, so the theorem holds for every
+fuel and every request.
+
+The proof is by induction on the fuel: `step` preserves the property (`step_ok`).
+-/
+
+namespace LemmaCore
+
+variable {S K : Type}
+
+/-- The static typing of primitive operators and the kinds the evaluator produces:
+`number` for `count` and the divisor of `avg`, `date` for `?now` and `?effective`. -/
+structure PrimTyping (K : Type) where
+  /-- `opTy o args result`: `o` applies to arguments of types `args` with a result of
+  type `result`. -/
+  opTy : Op → List (Ty K) → Ty K → Prop
+  number : K
+  date : K
+
+/-- A typing context: the definition whose terms are typed and the element binders in
+scope, innermost last (looked up like `Frame.binders`). -/
+structure TyCtx (K : Type) where
+  def_ : Nat
+  binders : List (Nat × Ty K)
+
+/-- The context of an element of a list operator with binder `b`. -/
+def TyCtx.push (Γ : TyCtx K) (b : Nat) (t : Ty K) : TyCtx K :=
+  { Γ with binders := Γ.binders ++ [(b, t)] }
+
+/-- The declared type of implicit parameter `g`. -/
+def implTy (P : Program S K) (g : Nat) : Option (Ty K) := (P.implicits[g]?).map (·.2)
+
+section Typing
+
+variable (P : Program S K) (pr : Prim S K) (T : PrimTyping K)
+
+/-- The side conditions of a `sum`, `avg`, `product`, `min` or `max` fold over elements
+of type `ty`: the operators it applies are typed, and an empty `sum` has a zero of the
+type. -/
+def FoldOK (k : FoldKind) (ty : Ty K) (zero : Option S) : Prop :=
+  match k with
+  | .sum => T.opTy .add [ty, ty] ty ∧ ∃ z, zero = some z ∧ fitsTy pr (.scalar z) ty = true
+  | .avg => T.opTy .add [ty, ty] ty ∧ T.opTy .div [ty, .scalar T.number] ty
+  | .product => T.opTy .mul [ty, ty] ty
+  | .min => True
+  | .max => True
+  | .count => False
+  | .any => False
+  | .all => False
+
+/-- The typing judgment (`CORE.md` 6.3). -/
+inductive Typed : TyCtx K → Term S → Ty K → Prop
+  | litBool {Γ} (b : Bool) : Typed Γ (.lit (.bool b)) .bool
+  | litScalar {Γ s k} : pr.fits s k = true → Typed Γ (.lit (.scalar s)) (.scalar k)
+  | veto {Γ ty} (m : Option String) : Typed Γ (.veto m) ty
+  | param {Γ d i dd pd} : d = Γ.def_ → P.defs[d]? = some dd → dd.params[i]? = some pd →
+      Typed Γ (.param d i) pd.ty
+  | result {Γ d i dd r} : d = Γ.def_ → P.defs[d]? = some dd → dd.results[i]? = some r →
+      Typed Γ (.result d i) r.ty
+  | rows {Γ d i dd pd rd} : d = Γ.def_ → P.defs[d]? = some dd → dd.params[i]? = some pd →
+      pd.kind = .rows rd → Typed Γ (.rows d i) pd.ty
+  | bound {Γ b ty} : lookup Γ.binders.reverse b = some ty → Typed Γ (.bound b) ty
+  | implicit {Γ g ty} : implTy P g = some ty → Typed Γ (.implicit g) ty
+  /-- Every definition the record may be an instance of has the field, at the type. -/
+  | project {Γ r f ds ty} : Typed Γ r (.inst ds) → ds ≠ [] →
+      (∀ d ∈ ds, ∀ dd, P.defs[d]? = some dd → (fieldTerm dd f d).isSome) →
+      (∀ d ∈ ds, ∀ dd ft, P.defs[d]? = some dd → fieldTerm dd f d = some ft →
+        Typed ⟨d, []⟩ ft ty) →
+      Typed Γ (.project r f) ty
+  /-- An application of `d` is an instance of any `ds` containing `d`. -/
+  | apply {Γ d name args provides dd ds} : P.defs[d]? = some dd → d ∈ ds →
+      (∀ p ∈ args, ∀ pd, dd.params[p.1]? = some pd → Typed Γ p.2 pd.ty) →
+      (∀ p ∈ provides, ∀ ty, implTy P p.1 = some ty → Typed Γ p.2 ty) →
+      Typed Γ (.apply d name args provides) (.inst ds)
+  | select {Γ key k cands ty} : Typed Γ key (.scalar k) → (∀ c ∈ cands, Typed Γ c.2 ty) →
+      Typed Γ (.select key cands) ty
+  | op {Γ o ts tys ty} : ts.length = tys.length → (∀ p ∈ ts.zip tys, Typed Γ p.1 p.2) →
+      T.opTy o tys ty → Typed Γ (.op o ts) ty
+  | and {Γ ts} : (∀ t ∈ ts, Typed Γ t .bool) → Typed Γ (.and ts) .bool
+  | or {Γ ts} : (∀ t ∈ ts, Typed Γ t .bool) → Typed Γ (.or ts) .bool
+  | choose {Γ d bs ty} : Typed Γ d ty → (∀ p ∈ bs, Typed Γ p.1 .bool) →
+      (∀ p ∈ bs, Typed Γ p.2 ty) → Typed Γ (.choose d bs) ty
+  | isVeto {Γ t ty} : Typed Γ t ty → Typed Γ (.isVeto t) .bool
+  | listLit {Γ ts ty} : (∀ t ∈ ts, Typed Γ t ty) → Typed Γ (.listLit ts) (.list ty)
+  | emptyList {Γ ty} : Typed Γ .emptyList (.list ty)
+  | map {Γ l b body te ty} : Typed Γ l (.list te) → (P.binders[b]?).isSome →
+      Typed (Γ.push b te) body ty → Typed Γ (.map l b body) (.list ty)
+  | foldCount {Γ l b body zero te} : Typed Γ l (.list te) → (P.binders[b]?).isSome →
+      Typed Γ (.fold .count l b body zero) (.scalar T.number)
+  | foldAny {Γ l b body zero te} : Typed Γ l (.list te) → (P.binders[b]?).isSome →
+      Typed (Γ.push b te) body .bool → Typed Γ (.fold .any l b body zero) .bool
+  | foldAll {Γ l b body zero te} : Typed Γ l (.list te) → (P.binders[b]?).isSome →
+      Typed (Γ.push b te) body .bool → Typed Γ (.fold .all l b body zero) .bool
+  /-- `sum`, `avg`, `product`, `min`, `max`: the type of the elements' terms. -/
+  | fold {Γ k l b body zero te ty} : Typed Γ l (.list te) → (P.binders[b]?).isSome →
+      Typed (Γ.push b te) body ty → FoldOK pr T k ty zero → Typed Γ (.fold k l b body zero) ty
+  | filter {Γ l b body te} : Typed Γ l (.list te) → (P.binders[b]?).isSome →
+      Typed (Γ.push b te) body .bool → Typed Γ (.filter l b body) (.list te)
+  | sort {Γ l b body desc te ty} : Typed Γ l (.list te) → (P.binders[b]?).isSome →
+      Typed (Γ.push b te) body ty → Typed Γ (.sort l b body desc) (.list te)
+  | find {Γ l b body te} : Typed Γ l (.list te) → (P.binders[b]?).isSome →
+      Typed (Γ.push b te) body .bool → Typed Γ (.find l b body) te
+  | first {Γ l te} : Typed Γ l (.list te) → Typed Γ (.first l) te
+  | last {Γ l te} : Typed Γ l (.list te) → Typed Γ (.last l) te
+  | top {Γ l c te} : Typed Γ l (.list te) → Typed Γ c (.scalar T.number) →
+      Typed Γ (.top l c) (.list te)
+  | append {Γ l r te} : Typed Γ l (.list te) → Typed Γ r (.list te) →
+      Typed Γ (.append l r) (.list te)
+
+end Typing
+
+/-! ## Typing of values -/
+
+mutual
+  /-- A value of a type. -/
+  inductive HasTy (P : Program S K) (pr : Prim S K) (T : PrimTyping K) (root : Nat) :
+      Value S → Ty K → Prop
+    | bool (b : Bool) : HasTy P pr T root (.bool b) .bool
+    | scalar {s k} : pr.fits s k = true → HasTy P pr T root (.scalar s) (.scalar k)
+    | list {es t} : (∀ e ∈ es, LazyTy P pr T root e t) → HasTy P pr T root (.list es) (.list t)
+    | inst {i ds} : InstOK P pr T root i → i.def_ ∈ ds → HasTy P pr T root (.inst i) (.inst ds)
+
+  /-- A thunk of a type: a typed outcome, a typed term in a typed frame, or a global
+  typed in the root's context `root`. -/
+  inductive LazyTy (P : Program S K) (pr : Prim S K) (T : PrimTyping K) (root : Nat) :
+      Lazy S → Ty K → Prop
+    | val {v t} : HasTy P pr T root v t → LazyTy P pr T root (.ready (.val v)) t
+    | veto {r t} : r ≠ .bug → LazyTy P pr T root (.ready (.veto r)) t
+    | eval {fr Γ term t} : FrameOK P pr T root fr Γ → Typed P pr T Γ term t →
+        LazyTy P pr T root (.eval fr term) t
+    | global {term t} : Typed P pr T ⟨root, []⟩ term t → LazyTy P pr T root (.global term) t
+
+  /-- An instance of an existing definition, whose arguments are typed at their
+  parameters' types and whose outer bindings cover every implicit at its type. -/
+  inductive InstOK (P : Program S K) (pr : Prim S K) (T : PrimTyping K) (root : Nat) :
+      Inst S → Prop
+    | mk {d path args outer} (dd : Def S K) : P.defs[d]? = some dd →
+        (∀ j e pd, (j, e) ∈ args → dd.params[j]? = some pd → LazyTy P pr T root e pd.ty) →
+        (∀ g t, implTy P g = some t → (lookup outer g).isSome) →
+        (∀ g t e, implTy P g = some t → lookup outer g = some e → LazyTy P pr T root e t) →
+        InstOK P pr T root (.mk d path args outer)
+
+  /-- A frame of a context: its instance is of the context's definition, its bindings
+  cover every implicit at its type, and its element binders match the context's. -/
+  inductive FrameOK (P : Program S K) (pr : Prim S K) (T : PrimTyping K) (root : Nat) :
+      Frame S → TyCtx K → Prop
+    | mk {i env bs path Γ} : InstOK P pr T root i → i.def_ = Γ.def_ →
+        (∀ g t, implTy P g = some t → (lookup env g).isSome) →
+        (∀ g t e, implTy P g = some t → lookup env g = some e → LazyTy P pr T root e t) →
+        (∀ b t, lookup Γ.binders.reverse b = some t → (lookup bs.reverse b).isSome) →
+        (∀ b t e, lookup Γ.binders.reverse b = some t → lookup bs.reverse b = some e →
+          LazyTy P pr T root e t) →
+        FrameOK P pr T root (.mk i env bs path) Γ
+end
+
+section Defs
+
+variable (P : Program S K) (pr : Prim S K) (T : PrimTyping K) (root : Nat)
+
+/-- An outcome of a type: a value of the type, or a veto other than `bug`. -/
+def OutTy (o : Outcome S) (ty : Ty K) : Prop :=
+  match o with
+  | .val v => HasTy P pr T root v ty
+  | .veto r => r ≠ .bug
+
+/-- What a primitive returns, for a result of type `ty`: never `bug`. -/
+def PrimOK (po : PrimOut S) (ty : Ty K) : Prop :=
+  match po with
+  | .ok v => HasTy P pr T root v ty
+  | .computation => True
+  | .bug => False
+
+/-- An evaluator that is type sound on every typed term in every typed frame. -/
+def EvOK (ev : Frame S → Term S → Analysis S) : Prop :=
+  ∀ fr Γ t ty, FrameOK P pr T root fr Γ → Typed P pr T Γ t ty → OutTy P pr T root (ev fr t).outcome ty
+
+/-- A parameter's kind agrees with its type: the rows of `rd` are a list of instances
+of `rd`, which exists, and a list parameter has a list type. -/
+structure ParamOK (pd : ParamDecl S K) : Prop where
+  rows : ∀ rd, pd.kind = .rows rd → pd.ty = .list (.inst [rd]) ∧ (P.defs[rd]?).isSome
+  list : pd.kind = .list → ∃ t, pd.ty = .list t
+
+/-- A well-typed program, with root definition `root`: every definition's parameters,
+defaults, predicate bounds, results and providers are typed in its context, and every
+implicit's root binding is typed. -/
+structure WTProgram : Prop where
+  params : ∀ (d : Nat) (dd : Def S K) pd, P.defs[d]? = some dd → pd ∈ dd.params → ParamOK P pd
+  defaults : ∀ (d : Nat) (dd : Def S K) pd t, P.defs[d]? = some dd → pd ∈ dd.params → pd.default = some t →
+    Typed P pr T ⟨d, []⟩ t pd.ty
+  /-- A bound may have any type: `compare` and `equal` read values they cannot compare
+  as a failed predicate. -/
+  bounds : ∀ (d : Nat) (dd : Def S K) pd t, P.defs[d]? = some dd → pd ∈ dd.params →
+    t ∈ (pd.preds.map predBounds).flatten → ∃ ty, Typed P pr T ⟨d, []⟩ t ty
+  results : ∀ (d : Nat) (dd : Def S K) r, P.defs[d]? = some dd → r ∈ dd.results → Typed P pr T ⟨d, []⟩ r.body r.ty
+  providers : ∀ (d : Nat) (dd : Def S K) g t ty, P.defs[d]? = some dd → (g, t) ∈ dd.providers →
+    implTy P g = some ty → Typed P pr T ⟨d, []⟩ t ty
+  now : ∀ ty, (RootBinding.now, ty) ∈ P.implicits → ty = .scalar T.date
+  effective : ∀ ty, (RootBinding.effective, ty) ∈ P.implicits → ty = .scalar T.date
+  global : ∀ t ty, (RootBinding.global t, ty) ∈ P.implicits → Typed P pr T ⟨root, []⟩ t ty
+  root : (P.defs[root]?).isSome
+
+/-- The contract of the primitives (`CORE.md` 8) that type soundness needs. -/
+structure PrimSound : Prop where
+  /-- Operators take and return booleans and scalars. -/
+  base : ∀ o tys ty, T.opTy o tys ty → (∀ t ∈ tys, t.isBase = true) ∧ ty.isBase = true
+  /-- An operator applied to values of its argument types never returns `bug`. -/
+  apply_ne_bug : ∀ o tys ty vs, T.opTy o tys ty → vs.length = tys.length →
+    (∀ p ∈ vs.zip tys, fitsTy pr p.1 p.2 = true) → pr.apply o vs ≠ .bug
+  /-- Its value is of the result type. -/
+  apply_ok : ∀ o tys ty vs v, T.opTy o tys ty → vs.length = tys.length →
+    (∀ p ∈ vs.zip tys, fitsTy pr p.1 p.2 = true) → pr.apply o vs = .ok v →
+    fitsTy pr v ty = true
+  /-- Placing a scalar in a zone keeps its kind. -/
+  place : ∀ s k z, pr.fits s k = true → pr.fits (pr.place s z) k = true
+  ofNat : ∀ n, pr.fits (pr.ofNat n) T.number = true
+
+/-- The request instant is a date. -/
+structure RootOK (C : Ctx S) : Prop where
+  now : pr.fits C.now T.date = true
+  effective : pr.fits C.effective T.date = true
+
+end Defs
+
+/-! ## Lemmas on lookups and strict operators -/
+
+section Generic
+
+theorem lookup_nil {α : Type} (k : Nat) : lookup ([] : List (Nat × α)) k = none := rfl
+
+theorem lookup_cons {α : Type} (a : Nat) (x : α) (l : List (Nat × α)) (k : Nat) :
+    lookup ((a, x) :: l) k = if a = k then some x else lookup l k := by
+  unfold lookup
+  rw [List.find?_cons]
+  by_cases h : a = k
+  · simp [h]
+  · have : (a == k) = false := by simpa using h
+    simp only [this, h, ite_false]
+
+theorem lookup_mem {α : Type} {l : List (Nat × α)} {k : Nat} {v : α} (h : lookup l k = some v) :
+    (k, v) ∈ l := by
+  induction l with
+  | nil => simp [lookup_nil] at h
+  | cons p l ih =>
+    obtain ⟨a, x⟩ := p
+    rw [lookup_cons] at h
+    split at h
+    · rename_i ha
+      cases h
+      subst ha
+      exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (ih h)
+
+theorem lookup_append {α : Type} (l₁ l₂ : List (Nat × α)) (k : Nat) :
+    lookup (l₁ ++ l₂) k = match lookup l₁ k with
+      | some v => some v
+      | none => lookup l₂ k := by
+  induction l₁ with
+  | nil => rfl
+  | cons p l ih =>
+    obtain ⟨a, x⟩ := p
+    rw [List.cons_append, lookup_cons, lookup_cons]
+    by_cases h : a = k
+    · simp [h]
+    · simp only [h, ite_false]
+      exact ih
+
+/-- Entry `g` of a list indexed from `n` by `zipIdx`. -/
+theorem lookup_zipIdx {α β : Type} (f : α → β) :
+    ∀ (l : List α) (n g : Nat) (x : α), l[g]? = some x →
+      lookup ((l.zipIdx n).map (fun (b, i) => (i, f b))) (n + g) = some (f x) := by
+  intro l
+  induction l with
+  | nil => intro n g x h; simp at h
+  | cons a l ih =>
+    intro n g x h
+    rw [List.zipIdx_cons, List.map_cons, lookup_cons]
+    cases g with
+    | zero =>
+      simp only [List.getElem?_cons_zero, Option.some.injEq] at h
+      subst h
+      simp
+    | succ g =>
+      simp only [List.getElem?_cons_succ] at h
+      have hne : n ≠ n + (g + 1) := by omega
+      simp only [hne, ite_false]
+      have := ih (n + 1) g x h
+      rw [show n + (g + 1) = n + 1 + g by omega]
+      exact this
+
+theorem vetoOf_reason : ∀ {os : List (Outcome S)} {r : Reason}, vetoOf os = some r →
+    r.isMissing = true ∨ Outcome.veto r ∈ os := by
+  intro os
+  induction os with
+  | nil => intro r h; simp [vetoOf] at h
+  | cons o os ih =>
+    intro r h
+    cases o with
+    | val v =>
+      simp only [vetoOf] at h
+      rcases ih h with h' | h'
+      · exact Or.inl h'
+      · exact Or.inr (List.mem_cons_of_mem _ h')
+    | veto r0 =>
+      simp only [vetoOf] at h
+      split at h
+      · split at h
+        · split at h
+          · cases h
+            exact Or.inl rfl
+          · rename_i r' hr' _
+            cases h
+            rcases ih hr' with h' | h'
+            · exact Or.inl h'
+            · exact Or.inr (List.mem_cons_of_mem _ h')
+        · cases h
+          exact Or.inr List.mem_cons_self
+      · cases h
+        exact Or.inr List.mem_cons_self
+
+theorem allVals_eq : ∀ {os : List (Outcome S)} {vs : List (Value S)}, allVals os = some vs →
+    os = vs.map Outcome.val := by
+  intro os
+  induction os with
+  | nil => intro vs h; simp [allVals] at h; subst h; rfl
+  | cons o os ih =>
+    intro vs h
+    cases o with
+    | val v =>
+      simp only [allVals, Option.map_eq_some_iff] at h
+      obtain ⟨ws, hws, rfl⟩ := h
+      simp [ih hws]
+    | veto r => simp [allVals] at h
+
+/-- Values read from outcomes: each comes from an element. -/
+theorem vals_of_map {α : Type} {xs : List α} {F : α → Outcome S} {vs : List (Value S)}
+    {R : Value S → Prop} (h : xs.map F = vs.map Outcome.val)
+    (hr : ∀ x ∈ xs, ∀ v, F x = .val v → R v) : ∀ v ∈ vs, R v := by
+  intro v hv
+  have : Outcome.val v ∈ xs.map F := by rw [h]; exact List.mem_map_of_mem hv
+  obtain ⟨x, hx, hfx⟩ := List.mem_map.1 this
+  exact hr x hx v hfx
+
+/-- Values read from outcomes, pointwise with a list of types. -/
+theorem vals_zip {α : Type} {R : Value S → Ty K → Prop} {F : α → Outcome S} :
+    ∀ {xs : List α} {tys : List (Ty K)} {vs : List (Value S)},
+      xs.map F = vs.map Outcome.val → xs.length = tys.length →
+      (∀ p ∈ xs.zip tys, ∀ v, F p.1 = .val v → R v p.2) →
+      vs.length = tys.length ∧ ∀ p ∈ vs.zip tys, R p.1 p.2 := by
+  intro xs
+  induction xs with
+  | nil =>
+    intro tys vs h hl _
+    cases vs with
+    | nil => cases tys with
+      | nil => simp
+      | cons _ _ => simp at hl
+    | cons _ _ => simp at h
+  | cons x xs ih =>
+    intro tys vs h hl hr
+    cases vs with
+    | nil => simp at h
+    | cons v vs =>
+      cases tys with
+      | nil => simp at hl
+      | cons ty tys =>
+        simp only [List.map_cons, List.cons.injEq] at h
+        simp only [List.length_cons, Nat.add_right_cancel_iff] at hl
+        obtain ⟨ih1, ih2⟩ := ih h.2 hl (fun p hp => hr p (List.mem_cons_of_mem _ hp))
+        refine ⟨by simp [ih1], fun p hp => ?_⟩
+        simp only [List.zip_cons_cons, List.mem_cons] at hp
+        rcases hp with rfl | hp
+        · exact hr (x, ty) List.mem_cons_self v h.1
+        · exact ih2 p hp
+
+theorem exists_zip {α β : Type} : ∀ {xs : List α} {ys : List β} {x : α}, x ∈ xs →
+    xs.length = ys.length → ∃ y, (x, y) ∈ xs.zip ys := by
+  intro xs
+  induction xs with
+  | nil => intro ys x hx; simp at hx
+  | cons a xs ih =>
+    intro ys x hx hl
+    cases ys with
+    | nil => simp at hl
+    | cons b ys =>
+      simp only [List.length_cons, Nat.add_right_cancel_iff] at hl
+      simp only [List.mem_cons] at hx
+      rcases hx with rfl | hx
+      · exact ⟨b, by simp⟩
+      · obtain ⟨y, hy⟩ := ih hx hl
+        exact ⟨y, by simp [hy]⟩
+
+end Generic
+
+section Prims
+
+variable (pr : Prim S K)
+
+theorem holds_ne_bug (v : Value S) (p : Pred S) (bs : List (Value S))
+    (h : bs.length = (predBounds p).length) : holds pr v p bs ≠ .bug := by
+  cases p with
+  | minimum t =>
+    match bs, h with
+    | [b], _ =>
+      simp only [holds]
+      split <;> simp
+  | maximum t =>
+    match bs, h with
+    | [b], _ =>
+      simp only [holds]
+      split <;> simp
+  | options ts =>
+    simp only [holds]
+    split
+    · split <;> simp
+    · simp
+
+theorem checkPreds_ne_bug (v : Value S) :
+    ∀ (preds : List (Pred S)) (bs : List (Value S)),
+      bs.length = ((preds.map predBounds).flatten).length → checkPreds pr v preds bs ≠ .bug := by
+  intro preds
+  induction preds with
+  | nil =>
+    intro bs h
+    cases bs with
+    | nil => simp [checkPreds]
+    | cons _ _ => simp at h
+  | cons p ps ih =>
+    intro bs h
+    simp only [List.map_cons, List.flatten_cons, List.length_append] at h
+    simp only [checkPreds]
+    have hw : (bs.take (predBounds p).length).length = (predBounds p).length := by
+      rw [List.length_take]; omega
+    split
+    · exact ih _ (by rw [List.length_drop]; omega)
+    · simp
+    · rename_i hb
+      exact absurd hb (holds_ne_bug pr v p _ hw)
+
+end Prims
+
+/-! ## Lemmas on typed values, outcomes and combinators -/
+
+section Values
+
+variable {P : Program S K} {pr : Prim S K} {T : PrimTyping K} {root : Nat}
+
+theorem InstOK.elim {i : Inst S} (h : InstOK P pr T root i) :
+    ∃ dd, P.defs[i.def_]? = some dd ∧
+      (∀ j e pd, (j, e) ∈ i.args → dd.params[j]? = some pd → LazyTy P pr T root e pd.ty) ∧
+      (∀ g t, implTy P g = some t → (lookup i.outer g).isSome) ∧
+      (∀ g t e, implTy P g = some t → lookup i.outer g = some e → LazyTy P pr T root e t) := by
+  cases h with
+  | mk dd hd ha hs ht => exact ⟨dd, hd, ha, hs, ht⟩
+
+theorem FrameOK.inst {fr : Frame S} {Γ : TyCtx K} (h : FrameOK P pr T root fr Γ) :
+    InstOK P pr T root fr.inst := by
+  cases h with
+  | mk hi _ _ _ _ _ => exact hi
+
+theorem FrameOK.def_eq {fr : Frame S} {Γ : TyCtx K} (h : FrameOK P pr T root fr Γ) :
+    fr.inst.def_ = Γ.def_ := by
+  cases h with
+  | mk _ hd _ _ _ _ => exact hd
+
+theorem FrameOK.env_some {fr : Frame S} {Γ : TyCtx K} (h : FrameOK P pr T root fr Γ) :
+    ∀ g t, implTy P g = some t → (lookup fr.env g).isSome := by
+  cases h with
+  | mk _ _ hs _ _ _ => exact hs
+
+theorem FrameOK.env_ty {fr : Frame S} {Γ : TyCtx K} (h : FrameOK P pr T root fr Γ) :
+    ∀ g t e, implTy P g = some t → lookup fr.env g = some e → LazyTy P pr T root e t := by
+  cases h with
+  | mk _ _ _ ht _ _ => exact ht
+
+theorem FrameOK.bind_some {fr : Frame S} {Γ : TyCtx K} (h : FrameOK P pr T root fr Γ) :
+    ∀ b t, lookup Γ.binders.reverse b = some t → (lookup fr.binders.reverse b).isSome := by
+  cases h with
+  | mk _ _ _ _ hs _ => exact hs
+
+theorem FrameOK.bind_ty {fr : Frame S} {Γ : TyCtx K} (h : FrameOK P pr T root fr Γ) :
+    ∀ b t e, lookup Γ.binders.reverse b = some t → lookup fr.binders.reverse b = some e →
+      LazyTy P pr T root e t := by
+  cases h with
+  | mk _ _ _ _ _ ht => exact ht
+
+theorem OutTy.ne_bug {o : Outcome S} {ty : Ty K} (h : OutTy P pr T root o ty) : o ≠ .veto .bug := by
+  intro he
+  subst he
+  exact h rfl
+
+theorem outTy_mk {o : Outcome S} {ty : Ty K} {opn ask dflt : List Key}
+    (h : OutTy P pr T root o ty) : OutTy P pr T root (mk o opn ask dflt).outcome ty := h
+
+theorem outTy_veto {r : Reason} {ty : Ty K} (h : r ≠ .bug) :
+    OutTy P pr T root (.veto r : Outcome S) ty := h
+
+theorem hasTy_of_fitsTy {v : Value S} {ty : Ty K} (h : fitsTy pr v ty = true) :
+    HasTy P pr T root v ty := by
+  cases v <;> cases ty <;> simp [fitsTy] at h
+  · exact HasTy.bool _
+  · exact HasTy.scalar h
+
+theorem fitsTy_of_hasTy {v : Value S} {ty : Ty K} (h : HasTy P pr T root v ty)
+    (hb : ty.isBase = true) : fitsTy pr v ty = true := by
+  cases h with
+  | bool b => rfl
+  | scalar hs => exact hs
+  | list _ => simp [Ty.isBase] at hb
+  | inst _ _ => simp [Ty.isBase] at hb
+
+theorem primOutcome_ok {po : PrimOut S} {ty : Ty K} (h : PrimOK P pr T root po ty) :
+    OutTy P pr T root (primOutcome po) ty := by
+  cases po with
+  | ok v => exact h
+  | computation => exact outTy_veto (by simp)
+  | bug => exact h.elim
+
+theorem strict_ok {as : List (Analysis S)} {f : List (Value S) → Outcome S} {ty : Ty K}
+    (h : ∀ a ∈ as, a.outcome ≠ .veto .bug)
+    (hf : ∀ vs, as.map Analysis.outcome = vs.map Outcome.val → OutTy P pr T root (f vs) ty) :
+    OutTy P pr T root (strict as f).outcome ty := by
+  show OutTy P pr T root (combine (as.map Analysis.outcome) f) ty
+  unfold combine
+  split
+  · rename_i r hr
+    refine outTy_veto ?_
+    rcases vetoOf_reason hr with hm | hm
+    · intro hb; subst hb; simp [Reason.isMissing] at hm
+    · obtain ⟨a, ha, hao⟩ := List.mem_map.1 hm
+      intro hb
+      subst hb
+      exact h a ha hao
+  · rename_i hn
+    obtain ⟨vs, hvs⟩ := allVals_of_vetoOf_none hn
+    rw [hvs]
+    exact hf vs (allVals_eq hvs)
+
+theorem dependent_ok {sel : Analysis S} {g : Value S → Analysis S} {ts ty : Ty K}
+    (hs : OutTy P pr T root sel.outcome ts)
+    (hg : ∀ v, sel.outcome = .val v → HasTy P pr T root v ts → OutTy P pr T root (g v).outcome ty) :
+    OutTy P pr T root (dependent sel (restOf sel g)).outcome ty := by
+  show OutTy P pr T root (restOf sel g).outcome ty
+  unfold restOf
+  split
+  · rename_i v hv
+    rw [hv] at hs
+    exact hg v hv hs
+  · rename_i r hr
+    rw [hr]
+    rw [hr] at hs
+    exact hs
+
+theorem junctionOutcome_cases (a : Bool) (os : List (Outcome S)) :
+    (∃ b, junctionOutcome a os = .val (.bool b)) ∨ junctionOutcome a os ∈ os := by
+  unfold junctionOutcome
+  split
+  · exact Or.inl ⟨_, rfl⟩
+  · split
+    · rename_i o ho
+      exact Or.inr (List.mem_of_find?_eq_some ho)
+    · exact Or.inl ⟨_, rfl⟩
+
+theorem junction_ok (a : Bool) {as : List (Analysis S)}
+    (h : ∀ x ∈ as, OutTy P pr T root x.outcome .bool) :
+    OutTy P pr T root (junction a as).outcome .bool := by
+  show OutTy P pr T root (junctionOutcome a (as.map Analysis.outcome)) .bool
+  rcases junctionOutcome_cases a (as.map Analysis.outcome) with ⟨b, hb⟩ | hm
+  · rw [hb]; exact HasTy.bool b
+  · obtain ⟨x, hx, hxo⟩ := List.mem_map.1 hm
+    rw [← hxo]
+    exact h x hx
+
+theorem chooseA_ok {c b d : Analysis S} {ty : Ty K} (hc : OutTy P pr T root c.outcome .bool)
+    (hb : OutTy P pr T root b.outcome ty) (hd : OutTy P pr T root d.outcome ty) :
+    OutTy P pr T root (chooseA c b d).outcome ty := by
+  rw [chooseA_outcome]
+  unfold chooseOutcome
+  split
+  · exact hb
+  · exact hd
+  · rename_i v h1 h2 h3
+    rw [h3] at hc
+    cases hc with
+    | bool x =>
+      cases x
+      · exact absurd rfl h2
+      · exact absurd rfl h1
+  · rename_i r hr
+    rw [hr] at hc
+    exact hc
+
+theorem findA_ok {ty : Ty K} : ∀ (ps : List (Analysis S × Analysis S)),
+    (∀ p ∈ ps, OutTy P pr T root p.1.outcome .bool ∧ OutTy P pr T root p.2.outcome ty) →
+    OutTy P pr T root (findA ps).outcome ty := by
+  intro ps
+  induction ps with
+  | nil => intro _; exact outTy_veto (by simp)
+  | cons p ps ih =>
+    intro h
+    exact chooseA_ok (h p List.mem_cons_self).1 (h p List.mem_cons_self).2
+      (ih fun q hq => h q (List.mem_cons_of_mem _ hq))
+
+theorem refineA_ok {v : Analysis S} {bounds : List (Analysis S)} {key : Option Key}
+    {preds : List (Pred S)} {ty : Ty K} (hv : OutTy P pr T root v.outcome ty)
+    (hb : ∀ a ∈ bounds, a.outcome ≠ .veto .bug)
+    (hlen : bounds.length = ((preds.map predBounds).flatten).length) :
+    OutTy P pr T root (refineA pr v bounds key preds).outcome ty := by
+  unfold refineA
+  split
+  · exact hv
+  · split
+    · rename_i x hx
+      apply strict_ok
+      · intro a ha
+        simp only [List.mem_cons] at ha
+        rcases ha with rfl | ha
+        · rw [hx]; simp
+        · exact hb a ha
+      · intro vs hvs
+        cases vs with
+        | nil => simp at hvs
+        | cons w ws =>
+          simp only [List.map_cons, List.cons.injEq] at hvs
+          have hw : v.outcome = .val w := hvs.1
+          rw [hw] at hv
+          have hl : ws.length = ((preds.map predBounds).flatten).length := by
+            rw [← hlen]
+            have := congrArg List.length hvs.2
+            simpa using this.symm
+          simp only [refineOutcome]
+          have hne := checkPreds_ne_bug pr w preds ws hl
+          split
+          · exact hv
+          · exact outTy_veto (by simp)
+          · exact outTy_veto (by simp)
+          · rename_i hc
+            exact absurd hc hne
+    · exact hv
+
+end Values
+
+/-! ## Typed frames -/
+
+section Frames
+
+variable {P : Program S K} {pr : Prim S K} {T : PrimTyping K} {C : Ctx S}
+
+theorem hasTy_place (hps : PrimSound pr T) {v : Value S} {ty : Ty K}
+    (h : fitsTy pr v ty = true) : HasTy P pr T C.root (placeValue pr C v) ty := by
+  cases v <;> cases ty <;> simp [fitsTy] at h
+  · exact HasTy.bool _
+  · exact HasTy.scalar (hps.place _ _ _ h)
+
+theorem rootEnv_lookup {g : Nat} {ty : Ty K} (h : implTy P g = some ty) :
+    ∃ b, (b, ty) ∈ P.implicits ∧ lookup (rootEnv P pr C) g = some (rootLazy pr C b) := by
+  unfold implTy at h
+  obtain ⟨⟨b, ty'⟩, hx, he⟩ := Option.map_eq_some_iff.1 h
+  simp only at he
+  subst he
+  refine ⟨b, List.mem_of_getElem? hx, ?_⟩
+  have := lookup_zipIdx (fun b : RootBinding S × Ty K => rootLazy pr C b.1) P.implicits 0 g _ hx
+  rw [Nat.zero_add] at this
+  exact this
+
+theorem rootLazy_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T)
+    (hroot : RootOK pr T C) {b : RootBinding S} {ty : Ty K} (hm : (b, ty) ∈ P.implicits) :
+    LazyTy P pr T C.root (rootLazy pr C b) ty := by
+  cases b with
+  | now =>
+    rw [hwt.now ty hm]
+    exact LazyTy.val (HasTy.scalar (hps.place _ _ _ hroot.now))
+  | effective =>
+    rw [hwt.effective ty hm]
+    exact LazyTy.val (HasTy.scalar (hps.place _ _ _ hroot.effective))
+  | global t => exact LazyTy.global (hwt.global t ty hm)
+
+theorem rootInst_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T)
+    (hroot : RootOK pr T C) : InstOK P pr T C.root (rootInst P pr C) := by
+  obtain ⟨dd, hdd⟩ := Option.isSome_iff_exists.1 hwt.root
+  refine InstOK.mk dd hdd (by intro j e pd h; simp at h) ?_ ?_
+  · intro g t h
+    obtain ⟨b, _, hl⟩ := rootEnv_lookup (pr := pr) (C := C) h
+    simp [hl]
+  · intro g t e h he
+    obtain ⟨b, hm, hl⟩ := rootEnv_lookup (pr := pr) (C := C) h
+    rw [hl] at he
+    cases he
+    exact rootLazy_ok hwt hps hroot hm
+
+theorem rootProvider_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T)
+    (hroot : RootOK pr T C) : FrameOK P pr T C.root (rootProvider P pr C) ⟨C.root, []⟩ := by
+  have hi := rootInst_ok hwt hps hroot
+  obtain ⟨_, _, _, hs, ht⟩ := hi.elim
+  exact FrameOK.mk hi rfl hs ht (by intro b t h; simp [lookup_nil] at h)
+    (by intro b t e h; simp [lookup_nil] at h)
+
+theorem instFrame_ok (hwt : WTProgram P pr T C.root) {i : Inst S} {dd : Def S K}
+    (hi : InstOK P pr T C.root i) (hd : P.defs[i.def_]? = some dd) :
+    FrameOK P pr T C.root (instFrame i dd) ⟨i.def_, []⟩ := by
+  obtain ⟨_, _, _, hos, hot⟩ := hi.elim
+  have hpf : FrameOK P pr T C.root (Frame.mk i i.outer [] i.path) ⟨i.def_, []⟩ :=
+    FrameOK.mk hi rfl hos hot (by intro b t h; simp [lookup_nil] at h)
+      (by intro b t e h; simp [lookup_nil] at h)
+  unfold instFrame
+  refine FrameOK.mk hi rfl ?_ ?_ (by intro b t h; simp [lookup_nil] at h)
+    (by intro b t e h; simp [lookup_nil] at h)
+  · intro g t h
+    rw [lookup_append]
+    split
+    · simp
+    · exact hos g t h
+  · intro g t e h he
+    rw [lookup_append] at he
+    split at he
+    · rename_i e' he'
+      cases he
+      obtain ⟨⟨g', t'⟩, hm, heq⟩ := List.mem_map.1 (lookup_mem he')
+      simp only [Prod.mk.injEq] at heq
+      obtain ⟨rfl, rfl⟩ := heq
+      exact LazyTy.eval hpf (hwt.providers _ dd _ t' t hd hm h)
+    · exact hot g t e h he
+
+theorem elementFrame_ok {fr : Frame S} {Γ : TyCtx K} {b : Nat} {e : Lazy S} {te : Ty K}
+    (path : Key) (h : FrameOK P pr T C.root fr Γ) (he : LazyTy P pr T C.root e te) :
+    FrameOK P pr T C.root (Frame.mk fr.inst fr.env (fr.binders ++ [(b, e)]) path) (Γ.push b te) := by
+  refine FrameOK.mk h.inst h.def_eq h.env_some h.env_ty ?_ ?_
+  · intro b' t ht
+    simp only [TyCtx.push, List.reverse_append, List.reverse_cons, List.reverse_nil,
+      List.nil_append, List.cons_append] at ht ⊢
+    rw [lookup_cons] at ht ⊢
+    by_cases hb : b = b'
+    · simp [hb]
+    · simp only [hb, ite_false] at ht ⊢
+      exact h.bind_some b' t ht
+  · intro b' t e' ht he'
+    simp only [TyCtx.push, List.reverse_append, List.reverse_cons, List.reverse_nil,
+      List.nil_append, List.cons_append] at ht he'
+    rw [lookup_cons] at ht he'
+    by_cases hb : b = b'
+    · simp only [hb, ite_true, Option.some.injEq] at ht he'
+      subst ht he'
+      exact he
+    · simp only [hb, ite_false] at ht he'
+      exact h.bind_ty b' t e' ht he'
+
+theorem elementFrames_ok {fr : Frame S} {Γ : TyCtx K} {name : String} {b : Nat}
+    {es : List (Lazy S)} {te : Ty K} (h : FrameOK P pr T C.root fr Γ)
+    (hes : ∀ e ∈ es, LazyTy P pr T C.root e te) :
+    ∀ f ∈ elementFrames fr name b es, FrameOK P pr T C.root f (Γ.push b te) := by
+  intro f hf
+  unfold elementFrames at hf
+  obtain ⟨⟨e, i⟩, hm, rfl⟩ := List.mem_map.1 hf
+  have hmem : e ∈ es := by
+    obtain ⟨_, h2, h3⟩ := List.mem_zipIdx hm
+    rw [h3]
+    apply List.getElem_mem
+  exact elementFrame_ok _ h (hes e hmem)
+
+end Frames
+
+/-! ## Primitives and the outcomes of list operators -/
+
+section Ops
+
+variable {P : Program S K} {pr : Prim S K} {T : PrimTyping K} {root : Nat}
+
+theorem apply_ok (hps : PrimSound pr T) {o : Op} {tys : List (Ty K)} {ty : Ty K}
+    {vs : List (Value S)} (ho : T.opTy o tys ty) (hl : vs.length = tys.length)
+    (hv : ∀ p ∈ vs.zip tys, HasTy P pr T root p.1 p.2) : PrimOK P pr T root (pr.apply o vs) ty := by
+  have hb := hps.base o tys ty ho
+  have hf : ∀ p ∈ vs.zip tys, fitsTy pr p.1 p.2 = true :=
+    fun p hp => fitsTy_of_hasTy (hv p hp) (hb.1 _ (List.of_mem_zip hp).2)
+  cases h : pr.apply o vs with
+  | ok v => exact hasTy_of_fitsTy (hps.apply_ok o tys ty vs v ho hl hf h)
+  | computation => trivial
+  | bug => exact hps.apply_ne_bug o tys ty vs ho hl hf h
+
+theorem accStep_ok (hps : PrimSound pr T) {k : FoldKind} {ty : Ty K} {zero : Option S}
+    (hk : FoldOK pr T k ty zero) {w x : Value S} (hw : HasTy P pr T root w ty)
+    (hx : HasTy P pr T root x ty) : PrimOK P pr T root (accStep pr k w x) ty := by
+  have h2 : ∀ p ∈ [w, x].zip [ty, ty], HasTy P pr T root p.1 p.2 := by
+    intro p hp
+    simp only [List.zip_cons_cons, List.zip_nil_right, List.mem_cons, List.not_mem_nil,
+      or_false] at hp
+    rcases hp with rfl | rfl
+    · exact hw
+    · exact hx
+  cases k with
+  | sum => exact apply_ok hps hk.1 rfl h2
+  | avg => exact apply_ok hps hk.1 rfl h2
+  | product => exact apply_ok hps hk rfl h2
+  | min =>
+    simp only [accStep]
+    split
+    · exact hx
+    · exact hw
+    · trivial
+  | max =>
+    simp only [accStep]
+    split
+    · exact hx
+    · exact hw
+    · trivial
+  | count => exact hk.elim
+  | any => exact hk.elim
+  | all => exact hk.elim
+
+theorem foldl_accStep_ok (hps : PrimSound pr T) {k : FoldKind} {ty : Ty K} {zero : Option S}
+    (hk : FoldOK pr T k ty zero) : ∀ (xs : List (Value S)) (acc : PrimOut S),
+      PrimOK P pr T root acc ty → (∀ x ∈ xs, HasTy P pr T root x ty) →
+      PrimOK P pr T root (xs.foldl (fun acc x => bindP acc (accStep pr k · x)) acc) ty := by
+  intro xs
+  induction xs with
+  | nil => intro acc h _; exact h
+  | cons x xs ih =>
+    intro acc h hxs
+    simp only [List.foldl_cons]
+    apply ih _ _ (fun y hy => hxs y (List.mem_cons_of_mem _ hy))
+    cases acc with
+    | ok w => exact accStep_ok hps hk h (hxs x List.mem_cons_self)
+    | computation => trivial
+    | bug => exact h.elim
+
+theorem accumulate_ok (hps : PrimSound pr T) {k : FoldKind} {ty : Ty K} {zero : Option S}
+    (hk : FoldOK pr T k ty zero) (vs : List (Value S)) (hvs : ∀ v ∈ vs, HasTy P pr T root v ty) :
+    OutTy P pr T root (accumulate pr k zero vs) ty := by
+  cases vs with
+  | nil =>
+    cases k with
+    | sum =>
+      obtain ⟨_, z, hz, hzt⟩ := hk
+      subst hz
+      exact hasTy_of_fitsTy hzt
+    | count => exact hk.elim
+    | any => exact hk.elim
+    | all => exact hk.elim
+    | _ => exact outTy_veto (by simp)
+  | cons v vs =>
+    have htot := foldl_accStep_ok hps hk vs (.ok v) (hvs v List.mem_cons_self)
+      (fun x hx => hvs x (List.mem_cons_of_mem _ hx))
+    cases k with
+    | avg =>
+      simp only [accumulate]
+      apply primOutcome_ok
+      revert htot
+      generalize vs.foldl (fun acc x => bindP acc (accStep pr .avg · x)) (.ok v) = tot
+      intro htot
+      cases tot with
+      | ok t =>
+        apply apply_ok hps hk.2 rfl
+        intro p hp
+        simp only [List.zip_cons_cons, List.zip_nil_right, List.mem_cons, List.not_mem_nil,
+          or_false] at hp
+        rcases hp with rfl | rfl
+        · exact htot
+        · exact HasTy.scalar (hps.ofNat _)
+      | computation => trivial
+      | bug => exact htot.elim
+    | count => exact hk.elim
+    | any => exact hk.elim
+    | all => exact hk.elim
+    | _ => exact primOutcome_ok htot
+
+theorem outTy_ite {c : Prop} [Decidable c] {a b : Outcome S} {ty : Ty K}
+    (ha : c → OutTy P pr T root a ty) (hb : ¬c → OutTy P pr T root b ty) :
+    OutTy P pr T root (if c then a else b) ty := by
+  by_cases h : c
+  · rw [ite_eq_left h]; exact ha h
+  · rw [ite_eq_right h]; exact hb h
+
+theorem filterOutcome_ok {es : List (Lazy S)} {keep : List (Value S)} {te : Ty K}
+    (hes : ∀ e ∈ es, LazyTy P pr T root e te) :
+    OutTy P pr T root (filterOutcome es keep) (.list te) := by
+  refine HasTy.list ?_
+  intro x hx
+  obtain ⟨⟨e, kv⟩, hp, hf⟩ := List.mem_filterMap.1 hx
+  have hex : e = x := by
+    simp only at hf
+    split at hf
+    · cases hf; rfl
+    · cases hf
+  subst hex
+  exact hes _ (List.of_mem_zip hp).1
+
+theorem sortOutcome_ok {desc : Bool} {es : List (Lazy S)} {keys : List (Value S)} {te : Ty K}
+    (hes : ∀ e ∈ es, LazyTy P pr T root e te) :
+    OutTy P pr T root (sortOutcome pr desc es keys) (.list te) := by
+  unfold sortOutcome
+  dsimp only
+  apply outTy_ite
+  · intro _
+    refine HasTy.list ?_
+    intro x hx
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hx
+    exact hes _ (List.of_mem_zip (List.mem_mergeSort.1 hp)).1
+  · intro _
+    exact outTy_veto (by simp)
+
+theorem topOutcome_ok {v₁ v₂ : Value S} {te : Ty K} {k : K}
+    (h₁ : HasTy P pr T root v₁ (.list te)) (h₂ : HasTy P pr T root v₂ (.scalar k)) :
+    OutTy P pr T root (topOutcome pr [v₁, v₂]) (.list te) := by
+  cases h₁ with
+  | list hes =>
+    cases h₂ with
+    | scalar _ =>
+      simp only [topOutcome]
+      split
+      · exact HasTy.list (fun e he => hes e (List.mem_of_mem_take he))
+      · exact outTy_veto (by simp)
+
+theorem appendOutcome_ok {v₁ v₂ : Value S} {te : Ty K}
+    (h₁ : HasTy P pr T root v₁ (.list te)) (h₂ : HasTy P pr T root v₂ (.list te)) :
+    OutTy P pr T root (appendOutcome [v₁, v₂]) (.list te) := by
+  cases h₁ with
+  | list hes₁ =>
+    cases h₂ with
+    | list hes₂ =>
+      refine HasTy.list ?_
+      intro e he
+      rcases List.mem_append.1 he with he | he
+      · exact hes₁ e he
+      · exact hes₂ e he
+
+end Ops
+
+/-! ## `step` preserves type soundness -/
+
+section Step
+
+variable {P : Program S K} {pr : Prim S K} {T : PrimTyping K} {C : Ctx S} {σ : Request S}
+  {ev : Frame S → Term S → Analysis S}
+
+theorem force_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T) (hroot : RootOK pr T C)
+    (hev : EvOK P pr T C.root ev) {e : Lazy S} {ty : Ty K} (he : LazyTy P pr T C.root e ty) :
+    OutTy P pr T C.root (force P pr C ev e).outcome ty := by
+  cases he with
+  | val h => exact h
+  | veto h => exact h
+  | eval hfr ht => exact hev _ _ _ _ hfr ht
+  | global ht => exact hev _ _ _ _ (rootProvider_ok hwt hps hroot) ht
+
+theorem rowsA_ok (hwt : WTProgram P pr T C.root) (hev : EvOK P pr T C.root ev) {fr : Frame S}
+    {d : Nat} {dd : Def S K} {pd : ParamDecl S K} {rd : Nat}
+    (hfr : FrameOK P pr T C.root fr ⟨d, []⟩) (hd : P.defs[d]? = some dd) (hpd : pd ∈ dd.params)
+    (hk : pd.kind = .rows rd) : OutTy P pr T C.root (rowsA σ ev fr pd rd).outcome pd.ty := by
+  obtain ⟨hty, hrd⟩ := (hwt.params d dd pd hd hpd).rows rd hk
+  obtain ⟨rdd, hrdd⟩ := Option.isSome_iff_exists.1 hrd
+  unfold rowsA
+  dsimp only
+  split
+  · rw [hty]
+    refine HasTy.list ?_
+    intro e he
+    obtain ⟨r, _, rfl⟩ := List.mem_map.1 he
+    exact LazyTy.val (HasTy.inst (InstOK.mk rdd hrdd (by intro j e pd h; simp at h)
+      hfr.env_some hfr.env_ty) (List.mem_singleton_self _))
+  · exact outTy_veto (by simp)
+  · split
+    · rename_i t ht
+      exact hev _ _ _ _ hfr (hwt.defaults d dd pd t hd hpd ht)
+    · rw [hty]
+      exact HasTy.list (by simp)
+
+theorem paramA_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T) (hroot : RootOK pr T C)
+    (hev : EvOK P pr T C.root ev) {fr : Frame S} {d i : Nat} {dd : Def S K} {pd : ParamDecl S K}
+    (hfr : FrameOK P pr T C.root fr ⟨d, []⟩) (hd : P.defs[d]? = some dd)
+    (hi : dd.params[i]? = some pd) :
+    OutTy P pr T C.root (paramA P pr C σ ev fr pd i).outcome pd.ty := by
+  have hpd := List.mem_of_getElem? hi
+  have hbounds : ∀ a ∈ ((pd.preds.map predBounds).flatten).map (ev fr), a.outcome ≠ .veto .bug := by
+    intro a ha
+    obtain ⟨t, ht, rfl⟩ := List.mem_map.1 ha
+    obtain ⟨ty', hty'⟩ := hwt.bounds d dd pd t hd hpd ht
+    exact (hev _ _ _ _ hfr hty').ne_bug
+  have hlen : (((pd.preds.map predBounds).flatten).map (ev fr)).length =
+      ((pd.preds.map predBounds).flatten).length := List.length_map _
+  obtain ⟨dd', hd', hargs, _, _⟩ := hfr.inst.elim
+  have hdef : fr.inst.def_ = d := hfr.def_eq
+  rw [hdef, hd] at hd'
+  cases hd'
+  unfold paramA
+  dsimp only
+  split
+  · rename_i rd hk
+    exact rowsA_ok hwt hev hfr hd hpd hk
+  · split
+    · rename_i arg harg
+      exact refineA_ok (force_ok hwt hps hroot hev (hargs i arg pd (lookup_mem harg) hi)) hbounds hlen
+    · split
+      · rename_i v hv
+        split
+        · rename_i hfit
+          exact refineA_ok (hasTy_place hps hfit) hbounds hlen
+        · exact outTy_veto (by simp)
+      · exact outTy_veto (by simp)
+      · split
+        · rename_i t ht
+          exact refineA_ok (hev _ _ _ _ hfr (hwt.defaults d dd pd t hd hpd ht)) hbounds hlen
+        · rename_i hk
+          obtain ⟨t, ht⟩ := (hwt.params d dd pd hd hpd).list hk
+          rw [ht]
+          exact HasTy.list (by simp)
+        · exact outTy_veto (by simp)
+
+theorem member_ok (hwt : WTProgram P pr T C.root) {fr : Frame S} {Γ : TyCtx K} {d : Nat}
+    {dd : Def S K} {k : Def S K → Frame S → Analysis S} {ty : Ty K}
+    (hfr : FrameOK P pr T C.root fr Γ) (hd : d = Γ.def_) (hdd : P.defs[d]? = some dd)
+    (hk : FrameOK P pr T C.root (instFrame fr.inst dd) ⟨d, []⟩ →
+      OutTy P pr T C.root (k dd (instFrame fr.inst dd)).outcome ty) :
+    OutTy P pr T C.root (member P fr d k).outcome ty := by
+  have hdef : fr.inst.def_ = d := hfr.def_eq.trans hd.symm
+  unfold member
+  rw [ite_eq_left hdef.symm, hdd]
+  apply hk
+  have := instFrame_ok hwt hfr.inst (by rw [hdef]; exact hdd)
+  rw [hdef] at this
+  exact this
+
+theorem listOp_ok {fr : Frame S} {l : Term S} {b : Nat} {te ty : Ty K}
+    {k : List (Lazy S) → List (Frame S) → Analysis S}
+    (hl : OutTy P pr T C.root (ev fr l).outcome (.list te)) (hb : (P.binders[b]?).isSome)
+    (hk : ∀ es name, P.binders[b]? = some name → (∀ e ∈ es, LazyTy P pr T C.root e te) →
+      OutTy P pr T C.root (k es (elementFrames fr name b es)).outcome ty) :
+    OutTy P pr T C.root (listOp P ev fr l b k).outcome ty := by
+  unfold listOp
+  apply dependent_ok hl
+  intro v _ hv
+  cases hv with
+  | list hes =>
+    obtain ⟨name, hn⟩ := Option.isSome_iff_exists.1 hb
+    simp only [hn]
+    exact hk _ name hn hes
+
+theorem selectA_ok (hev : EvOK P pr T C.root ev) {fr : Frame S} {Γ : TyCtx K} {instant : S}
+    {ty : Ty K} (hfr : FrameOK P pr T C.root fr Γ) :
+    ∀ (cands : List (Option S × Term S)) (chosen : Option (Term S)),
+      (∀ c ∈ cands, Typed P pr T Γ c.2 ty) → (∀ t, chosen = some t → Typed P pr T Γ t ty) →
+      OutTy P pr T C.root (selectA pr C ev fr instant cands chosen).outcome ty := by
+  intro cands
+  induction cands with
+  | nil =>
+    intro chosen _ hc
+    cases chosen with
+    | some t => exact hev _ _ _ _ hfr (hc t rfl)
+    | none => exact outTy_veto (by simp)
+  | cons c cands ih =>
+    intro chosen hcs hc
+    obtain ⟨start, t⟩ := c
+    have ht : Typed P pr T Γ t ty := hcs _ List.mem_cons_self
+    have hrest := fun c hc => hcs c (List.mem_cons_of_mem _ hc)
+    cases start with
+    | none => exact ih (some t) hrest (fun t' h => by cases h; exact ht)
+    | some st =>
+      simp only [selectA]
+      split
+      · exact ih chosen hrest hc
+      · exact ih (some t) hrest (fun t' h => by cases h; exact ht)
+      · exact outTy_veto (by simp)
+
+theorem choose_ok (hev : EvOK P pr T C.root ev) {fr : Frame S} {Γ : TyCtx K} {ty : Ty K}
+    (hfr : FrameOK P pr T C.root fr Γ) :
+    ∀ (bs : List (Term S × Term S)) (acc : Analysis S),
+      (∀ p ∈ bs, Typed P pr T Γ p.1 .bool) → (∀ p ∈ bs, Typed P pr T Γ p.2 ty) →
+      OutTy P pr T C.root acc.outcome ty →
+      OutTy P pr T C.root (bs.foldl (fun acc (c, b) => chooseA (ev fr c) (ev fr b) acc) acc).outcome ty := by
+  intro bs
+  induction bs with
+  | nil => intro acc _ _ h; exact h
+  | cons p bs ih =>
+    intro acc hc hb h
+    simp only [List.foldl_cons]
+    exact ih _ (fun q hq => hc q (List.mem_cons_of_mem _ hq))
+      (fun q hq => hb q (List.mem_cons_of_mem _ hq))
+      (chooseA_ok (hev _ _ _ _ hfr (hc p List.mem_cons_self))
+        (hev _ _ _ _ hfr (hb p List.mem_cons_self)) h)
+
+theorem step_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T) (hroot : RootOK pr T C)
+    (hev : EvOK P pr T C.root ev) : EvOK P pr T C.root (step P pr C σ ev) := by
+  intro fr Γ t ty hfr ht
+  have hbody : ∀ {frs : List (Frame S)} {body : Term S} {Γ' : TyCtx K} {ty' : Ty K},
+      (∀ f ∈ frs, FrameOK P pr T C.root f Γ') → Typed P pr T Γ' body ty' →
+      ∀ a ∈ frs.map (ev · body), OutTy P pr T C.root a.outcome ty' := by
+    intro frs body Γ' ty' hfrs hb a ha
+    obtain ⟨f, hf, rfl⟩ := List.mem_map.1 ha
+    exact hev _ _ _ _ (hfrs f hf) hb
+  cases ht with
+  | litBool b => exact HasTy.bool b
+  | litScalar hs => exact HasTy.scalar (hps.place _ _ _ hs)
+  | veto m => exact outTy_veto (by simp)
+  | param hd hdd hi =>
+    simp only [step]
+    exact member_ok hwt hfr hd hdd (fun hifr => by
+      simp only [hi]
+      exact paramA_ok hwt hps hroot hev hifr hdd hi)
+  | result hd hdd hi =>
+    simp only [step]
+    exact member_ok hwt hfr hd hdd (fun hifr => by
+      simp only [hi]
+      exact hev _ _ _ _ hifr (hwt.results _ _ _ hdd (List.mem_of_getElem? hi)))
+  | rows hd hdd hi hk =>
+    simp only [step]
+    exact member_ok hwt hfr hd hdd (fun hifr => by
+      simp only [hi, hk]
+      exact rowsA_ok hwt hev hifr hdd (List.mem_of_getElem? hi) hk)
+  | bound hb =>
+    simp only [step]
+    obtain ⟨e, he⟩ := Option.isSome_iff_exists.1 (hfr.bind_some _ _ hb)
+    rw [he]
+    exact force_ok hwt hps hroot hev (hfr.bind_ty _ _ _ hb he)
+  | implicit hg =>
+    simp only [step]
+    obtain ⟨e, he⟩ := Option.isSome_iff_exists.1 (hfr.env_some _ _ hg)
+    rw [he]
+    exact force_ok hwt hps hroot hev (hfr.env_ty _ _ _ hg he)
+  | project hr _ hsome hft =>
+    simp only [step]
+    apply dependent_ok (hev _ _ _ _ hfr hr)
+    intro v _ hv
+    cases hv with
+    | inst hi hmem =>
+      obtain ⟨dd, hdd, _⟩ := hi.elim
+      obtain ⟨ft, hft'⟩ := Option.isSome_iff_exists.1 (hsome _ hmem dd hdd)
+      simp only [hdd, hft']
+      exact hev _ _ _ _ (instFrame_ok hwt hi hdd) (hft _ hmem dd ft hdd hft')
+  | apply hdd hmem hargs hprov =>
+    simp only [step]
+    refine HasTy.inst (InstOK.mk _ hdd ?_ ?_ ?_) hmem
+    · intro j e pd hm hpd
+      obtain ⟨⟨j', t⟩, hm', heq⟩ := List.mem_map.1 hm
+      simp only [Prod.mk.injEq] at heq
+      obtain ⟨rfl, rfl⟩ := heq
+      exact LazyTy.eval hfr (hargs _ hm' pd hpd)
+    · intro g t' hg
+      rw [lookup_append]
+      split
+      · simp
+      · exact hfr.env_some g t' hg
+    · intro g t' e hg he
+      rw [lookup_append] at he
+      split at he
+      · rename_i e' he'
+        cases he
+        obtain ⟨⟨g', t⟩, hm', heq⟩ := List.mem_map.1 (lookup_mem he')
+        simp only [Prod.mk.injEq] at heq
+        obtain ⟨rfl, rfl⟩ := heq
+        exact LazyTy.eval hfr (hprov _ hm' t' hg)
+      · exact hfr.env_ty g t' e hg he
+  | select hk hc =>
+    simp only [step]
+    apply dependent_ok (hev _ _ _ _ hfr hk)
+    intro v _ hv
+    cases hv with
+    | scalar _ => exact selectA_ok hev hfr _ none hc (by simp)
+  | op hl hts ho =>
+    simp only [step]
+    apply strict_ok
+    · intro a ha
+      obtain ⟨t, htm, rfl⟩ := List.mem_map.1 ha
+      obtain ⟨ty', hty'⟩ := exists_zip htm hl
+      exact (hev _ _ _ _ hfr (hts _ hty')).ne_bug
+    · intro vs hvs
+      rw [List.map_map] at hvs
+      obtain ⟨hl', hz⟩ := vals_zip (R := HasTy P pr T C.root) hvs hl (fun p hp v hv => by
+        have := hev _ _ _ _ hfr (hts p hp)
+        simp only [Function.comp] at hv
+        rw [hv] at this
+        exact this)
+      exact primOutcome_ok (apply_ok hps ho hl' hz)
+  | and hts =>
+    simp only [step]
+    exact junction_ok false (fun x hx => by
+      obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hx
+      exact hev _ _ _ _ hfr (hts t ht))
+  | or hts =>
+    simp only [step]
+    exact junction_ok true (fun x hx => by
+      obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hx
+      exact hev _ _ _ _ hfr (hts t ht))
+  | choose hd hc hb =>
+    simp only [step]
+    exact choose_ok hev hfr _ _ hc hb (hev _ _ _ _ hfr hd)
+  | isVeto _ => exact HasTy.bool _
+  | listLit hts =>
+    simp only [step]
+    refine HasTy.list ?_
+    intro e he
+    obtain ⟨t, ht, rfl⟩ := List.mem_map.1 he
+    exact LazyTy.eval hfr (hts t ht)
+  | emptyList => exact HasTy.list (by simp)
+  | map hl hb hbd =>
+    simp only [step]
+    apply listOp_ok (hev _ _ _ _ hfr hl) hb
+    intro es name _ hes
+    refine HasTy.list ?_
+    intro e he
+    obtain ⟨f, hf, rfl⟩ := List.mem_map.1 he
+    exact LazyTy.eval (elementFrames_ok hfr hes f hf) hbd
+  | foldCount hl hb =>
+    simp only [step]
+    apply listOp_ok (hev _ _ _ _ hfr hl) hb
+    intro es name _ _
+    exact HasTy.scalar (hps.ofNat _)
+  | foldAny hl hb hbd =>
+    simp only [step]
+    apply listOp_ok (hev _ _ _ _ hfr hl) hb
+    intro es name _ hes
+    exact junction_ok true (hbody (elementFrames_ok (name := name) hfr hes) hbd)
+  | foldAll hl hb hbd =>
+    simp only [step]
+    apply listOp_ok (hev _ _ _ _ hfr hl) hb
+    intro es name _ hes
+    exact junction_ok false (hbody (elementFrames_ok (name := name) hfr hes) hbd)
+  | @fold _ k l b body zero te _ hl hb hbd hk =>
+    simp only [step]
+    apply listOp_ok (hev _ _ _ _ hfr hl) hb
+    intro es name _ hes
+    have hb' := hbody (elementFrames_ok (name := name) hfr hes) hbd
+    have hstrict : OutTy P pr T C.root
+        (strict ((elementFrames fr name b es).map (ev · body)) (accumulate pr k zero)).outcome ty := by
+      apply strict_ok
+      · intro a ha
+        exact (hb' a ha).ne_bug
+      · intro vs hvs
+        exact accumulate_ok hps hk vs (vals_of_map hvs (fun a ha v hv => by
+          have := hb' a ha
+          rw [hv] at this
+          exact this))
+    cases k with
+    | count => exact hk.elim
+    | any => exact hk.elim
+    | all => exact hk.elim
+    | _ => exact hstrict
+  | filter hl hb hbd =>
+    simp only [step]
+    apply listOp_ok (hev _ _ _ _ hfr hl) hb
+    intro es name _ hes
+    have hb' := hbody (elementFrames_ok (name := name) hfr hes) hbd
+    apply strict_ok
+    · intro a ha
+      exact (hb' a ha).ne_bug
+    · intro vs _
+      exact filterOutcome_ok hes
+  | sort hl hb hbd =>
+    simp only [step]
+    apply listOp_ok (hev _ _ _ _ hfr hl) hb
+    intro es name _ hes
+    have hb' := hbody (elementFrames_ok (name := name) hfr hes) hbd
+    apply strict_ok
+    · intro a ha
+      exact (hb' a ha).ne_bug
+    · intro vs _
+      exact sortOutcome_ok hes
+  | find hl hb hbd =>
+    simp only [step]
+    apply listOp_ok (hev _ _ _ _ hfr hl) hb
+    intro es name _ hes
+    apply findA_ok
+    intro p hp
+    obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hp
+    have hq' := List.of_mem_zip hq
+    exact ⟨hev _ _ _ _ (elementFrames_ok hfr hes _ hq'.2) hbd,
+      force_ok hwt hps hroot hev (hes _ hq'.1)⟩
+  | first hl =>
+    simp only [step]
+    apply dependent_ok (hev _ _ _ _ hfr hl)
+    intro v _ hv
+    cases hv with
+    | @list es _ hes =>
+      cases es with
+      | nil => exact outTy_veto (by simp)
+      | cons e _ => exact force_ok hwt hps hroot hev (hes e List.mem_cons_self)
+  | last hl =>
+    simp only [step]
+    apply dependent_ok (hev _ _ _ _ hfr hl)
+    intro v _ hv
+    cases hv with
+    | list hes =>
+      simp only []
+      split
+      · rename_i e he
+        exact force_ok hwt hps hroot hev (hes e (List.mem_of_getLast? he))
+      · exact outTy_veto (by simp)
+  | top hl hc =>
+    simp only [step]
+    apply strict_ok
+    · intro a ha
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+      rcases ha with rfl | rfl
+      · exact (hev _ _ _ _ hfr hl).ne_bug
+      · exact (hev _ _ _ _ hfr hc).ne_bug
+    · intro vs hvs
+      rcases vs with _ | ⟨v₁, _ | ⟨v₂, _ | _⟩⟩ <;> simp at hvs
+      have h₁ := hev _ _ _ _ hfr hl
+      have h₂ := hev _ _ _ _ hfr hc
+      rw [hvs.1] at h₁
+      rw [hvs.2] at h₂
+      exact topOutcome_ok h₁ h₂
+  | append hl hr =>
+    simp only [step]
+    apply strict_ok
+    · intro a ha
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+      rcases ha with rfl | rfl
+      · exact (hev _ _ _ _ hfr hl).ne_bug
+      · exact (hev _ _ _ _ hfr hr).ne_bug
+    · intro vs hvs
+      rcases vs with _ | ⟨v₁, _ | ⟨v₂, _ | _⟩⟩ <;> simp at hvs
+      have h₁ := hev _ _ _ _ hfr hl
+      have h₂ := hev _ _ _ _ hfr hr
+      rw [hvs.1] at h₁
+      rw [hvs.2] at h₂
+      exact appendOutcome_ok h₁ h₂
+
+end Step
+
+/-! ## Theorem 1 -/
+
+section Main
+
+variable (P : Program S K) (pr : Prim S K) (T : PrimTyping K) (C : Ctx S)
+
+theorem eval_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T) (hroot : RootOK pr T C)
+    (σ : Request S) : ∀ n, EvOK P pr T C.root (eval P pr C σ n) := by
+  intro n
+  induction n with
+  | zero => exact fun _ _ _ _ _ _ => outTy_veto (by simp)
+  | succ n ih => exact step_ok hwt hps hroot ih
+
+/-- Type soundness: in a well-typed program, with primitives that keep their contract and
+a request instant of the date kind, every well-typed term evaluated in a well-typed frame,
+for every fuel and every request, never vetoes with `bug`, and its value, if any, has the
+term's type. -/
+theorem type_soundness (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T)
+    (hroot : RootOK pr T C) (σ : Request S) (n : Nat) (fr : Frame S) (Γ : TyCtx K)
+    (t : Term S) (ty : Ty K) (hfr : FrameOK P pr T C.root fr Γ) (ht : Typed P pr T Γ t ty) :
+    (eval P pr C σ n fr t).outcome ≠ .veto .bug ∧
+      ∀ v, (eval P pr C σ n fr t).outcome = .val v → HasTy P pr T C.root v ty := by
+  have h := eval_ok P pr T C hwt hps hroot σ n fr Γ t ty hfr ht
+  refine ⟨h.ne_bug, fun v hv => ?_⟩
+  rw [hv] at h
+  exact h
+
+/-- The frame the root's results are evaluated in (`evaluate`) is well typed. -/
+theorem rootFrame_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T)
+    (hroot : RootOK pr T C) {d : Def S K} (hd : P.defs[C.root]? = some d) :
+    FrameOK P pr T C.root (instFrame (rootInst P pr C) d) ⟨C.root, []⟩ :=
+  instFrame_ok hwt (rootInst_ok hwt hps hroot) hd
+
+/-- The results of the root (`evaluate`) never veto with `bug`, and a result's value has
+the result's declared type. -/
+theorem evaluate_sound (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T)
+    (hroot : RootOK pr T C) (σ : Request S) (n : Nat) {d : Def S K}
+    (hd : P.defs[C.root]? = some d) {r : ResultDecl S K} (hr : r ∈ d.results) :
+    OutTy P pr T C.root (eval P pr C σ n (instFrame (rootInst P pr C) d) r.body).outcome r.ty :=
+  eval_ok P pr T C hwt hps hroot σ n _ _ _ _ (rootFrame_ok P pr T C hwt hps hroot hd)
+    (hwt.results _ _ _ hd hr)
+
+end Main
+
+end LemmaCore

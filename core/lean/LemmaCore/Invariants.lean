@@ -9,7 +9,7 @@ which `Analysis::new` in `core/src/value.rs` asserts.
 
 namespace LemmaCore
 
-variable {S : Type}
+variable {S K : Type}
 
 /-- The asked keys are among the open keys. -/
 def SubA (a : Analysis S) : Prop := ∀ k ∈ a.ask, k ∈ a.opn
@@ -27,6 +27,9 @@ theorem mk_sub {o : Outcome S} {opn ask dflt : List Key}
 theorem settled_sub (v : Value S) : SubA (settled v) := mk_sub (fun _ _ hk => by simp at hk)
 
 theorem bugA_sub : SubA (bugA : Analysis S) := mk_sub (fun _ _ hk => by simp at hk)
+
+theorem badRequestA_sub (key : Key) : SubA (badRequestA key : Analysis S) :=
+  mk_sub (fun _ _ hk => by simp at hk)
 
 theorem addDflt_sub {a : Analysis S} (ds : List Key) (h : SubA a) : SubA (addDflt a ds) := h
 
@@ -118,7 +121,7 @@ theorem findA_sub (ps : List (Analysis S × Analysis S)) (h : ∀ p ∈ ps, SubA
 
 section Step
 
-variable (P : Program S) (pr : Prim S) (C : Ctx S) {σ : Request S}
+variable (P : Program S K) (pr : Prim S K) (C : Ctx S) {σ : Request S}
   {ev : Frame S → Term S → Analysis S}
 
 theorem force_sub (hev : SubEv ev) (e : Lazy S) : SubA (force P pr C ev e) := by
@@ -142,18 +145,18 @@ theorem refineA_sub {v : Analysis S} {bounds : List (Analysis S)} (hv : SubA v)
         · exact hb a ha) _
     · exact addDflt_sub _ hv
 
-theorem rowsA_sub (hev : SubEv ev) (fr : Frame S) (pd : ParamDecl S) (rd : Nat) :
+theorem rowsA_sub (hev : SubEv ev) (fr : Frame S) (pd : ParamDecl S K) (rd : Nat) :
     SubA (rowsA σ ev fr pd rd) := by
   unfold rowsA
   dsimp only
   split
   · exact settled_sub _
-  · exact bugA_sub
+  · exact badRequestA_sub _
   · split
     · exact addDflt_sub _ (hev _ _)
     · exact mk_sub (fun _ _ hk => by simp at hk)
 
-theorem paramA_sub (hev : SubEv ev) (fr : Frame S) (pd : ParamDecl S) (i : Nat) :
+theorem paramA_sub (hev : SubEv ev) (fr : Frame S) (pd : ParamDecl S K) (i : Nat) :
     SubA (paramA P pr C σ ev fr pd i) := by
   have hb : ∀ a ∈ ((pd.preds.map predBounds).flatten).map (ev fr), SubA a := by
     intro a ha
@@ -166,9 +169,10 @@ theorem paramA_sub (hev : SubEv ev) (fr : Frame S) (pd : ParamDecl S) (i : Nat) 
   · split
     · exact refineA_sub pr (force_sub P pr C hev _) hb _ _
     · split
-      · exact refineA_sub pr (settled_sub _) hb _ _
-      · exact refineA_sub pr (settled_sub _) hb _ _
-      · exact bugA_sub
+      · split
+        · exact refineA_sub pr (settled_sub _) hb _ _
+        · exact badRequestA_sub _
+      · exact badRequestA_sub _
       · split
         · exact addDflt_sub _ (refineA_sub pr (hev _ _) hb _ _)
         · exact mk_sub (fun _ _ hk => by simp at hk)
@@ -207,7 +211,7 @@ theorem listOp_sub (hev : SubEv ev) (fr : Frame S) (l : Term S) (b : Nat)
     · exact bugA_sub
   · exact bugA_sub
 
-theorem member_sub (fr : Frame S) (d : Nat) {k : Def S → Frame S → Analysis S}
+theorem member_sub (fr : Frame S) (d : Nat) {k : Def S K → Frame S → Analysis S}
     (hk : ∀ dd ifr, SubA (k dd ifr)) : SubA (member P fr d k) := by
   unfold member
   split
@@ -345,11 +349,11 @@ theorem step_sub (hev : SubEv ev) : SubEv (step P pr C σ ev) := by
 end Step
 
 /-- The asked keys of every term are among its open keys (`CORE.md` 10.3). -/
-theorem ask_sub_opn (P : Program S) (pr : Prim S) (C : Ctx S) (σ : Request S) :
+theorem ask_sub_opn (P : Program S K) (pr : Prim S K) (C : Ctx S) (σ : Request S) :
     ∀ n fr t, SubA (eval P pr C σ n fr t) := by
   intro n
   induction n with
-  | zero => exact fun _ _ => bugA_sub
+  | zero => exact fun _ _ => mk_sub (fun _ _ hk => by simp at hk)
   | succ n ih => exact step_sub P pr C ih
 
 end LemmaCore

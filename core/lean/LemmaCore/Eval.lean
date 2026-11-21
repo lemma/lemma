@@ -4,8 +4,8 @@ import LemmaCore.Analysis
 # Evaluation (`CORE.md` 7), mirroring `core/src/eval.rs`
 
 `step σ ev` evaluates one term in a frame, using `ev` for every term it demands;
-`eval σ n` iterates it `n` times. Out of fuel is `bug`: theorem 2 (termination)
-is that an accepted program needs only finitely much.
+`eval σ n` iterates it `n` times. Out of fuel is the definitive veto `outOfFuel`:
+theorem 2 (termination) is that an accepted program needs only finitely much.
 
 The Rust evaluator memoizes per frame and term and evaluates by need. Analyses are
 functions of the frame and the term, so memoization changes nothing; and where Rust
@@ -15,7 +15,7 @@ computes it and discards it.
 
 namespace LemmaCore
 
-variable {S : Type}
+variable {S K : Type}
 
 def lookup {α : Type} (l : List (Nat × α)) (k : Nat) : Option α := (l.find? (·.1 == k)).map (·.2)
 
@@ -37,7 +37,7 @@ inductive Check where
   | fail
   | bug
 
-def fieldTerm (d : Def S) (field : String) (di : Nat) : Option (Term S) :=
+def fieldTerm (d : Def S K) (field : String) (di : Nat) : Option (Term S) :=
   match (d.params.zipIdx.find? (·.1.name == field)) with
   | some (_, i) => some (.param di i)
   | none =>
@@ -46,11 +46,11 @@ def fieldTerm (d : Def S) (field : String) (di : Nat) : Option (Term S) :=
     | none => none
 
 section
-variable (P : Program S) (pr : Prim S) (C : Ctx S)
+variable (P : Program S K) (pr : Prim S K) (C : Ctx S)
 
 /-- The frame an instance's parameters and results are evaluated in. Its implicit
 bindings are the caller's, with the definition's providers evaluated in the caller's. -/
-def instFrame (i : Inst S) (d : Def S) : Frame S :=
+def instFrame (i : Inst S) (d : Def S K) : Frame S :=
   let providerFrame := Frame.mk i i.outer [] i.path
   .mk i (d.providers.map (fun (g, t) => (g, Lazy.eval providerFrame t)) ++ i.outer) [] i.path
 
@@ -59,7 +59,7 @@ def rootLazy : RootBinding S → Lazy S
   | .effective => .ready (.val (.scalar (pr.place C.effective C.zone)))
   | .global t => .global t
 
-def rootEnv : List (Nat × Lazy S) := P.implicits.zipIdx.map (fun (b, i) => (i, rootLazy pr C b))
+def rootEnv : List (Nat × Lazy S) := P.implicits.zipIdx.map (fun (b, i) => (i, rootLazy pr C b.1))
 
 def rootInst : Inst S := .mk C.root [] [] (rootEnv P pr C)
 
@@ -120,23 +120,45 @@ def refineA (v : Analysis S) (bounds : List (Analysis S)) (key : Option Key)
     | .val _ => strict (v :: bounds) (refineOutcome pr key preds)
     | .veto _ => addDflt v (allDflt bounds)
 
-/-- The rows of an instance-list parameter, from the request's row count. -/
+/-- A request value for a key whose parameter's type it does not fit. -/
+def badRequestA (key : Key) : Analysis S := mk (.veto (.badRequest key)) [] [] []
+
+/-- Whether a request value fits a parameter's type: a boolean for `bool`, a scalar of
+the kind for `scalar`, nothing else. -/
+def fitsTy : Value S → Ty K → Bool
+  | .bool _, .bool => true
+  | .scalar s, .scalar k => pr.fits s k
+  | _, _ => false
+
+/-- A request value as evaluation reads it: a date or time without a zone is placed in
+the request's zone. -/
+def placeValue : Value S → Value S
+  | .scalar s => .scalar (pr.place s C.zone)
+  | v => v
+
+/-- The rows of an instance-list parameter, from the request's row count. A request
+value that is not a row count is a bad request (`CORE.md` 7.2: the Rust request layer
+rejects it before evaluation). -/
 def rowsA (σ : Request S) (ev : Frame S → Term S → Analysis S) (fr : Frame S)
-    (pd : ParamDecl S) (rd : Nat) : Analysis S :=
+    (pd : ParamDecl S K) (rd : Nat) : Analysis S :=
   let key := fr.inst.path ++ [pd.name]
   match σ key with
   | some (.rows n) =>
     settled (.list ((List.range n).map (fun r =>
       Lazy.ready (.val (.inst (.mk rd (key ++ [toString (r + 1)]) [] fr.env))))))
-  | some (.value _) => bugA
+  | some (.value _) => badRequestA key
   | none =>
     match pd.default with
     | some t => addDflt (ev fr t) [key]
     | none => mk (.val (.list [])) [] [] [key]
 
-/-- A parameter, read in its instance's frame `fr` (`param` of `core/src/eval.rs`). -/
+/-- A parameter, read in its instance's frame `fr` (`param` of `core/src/eval.rs`).
+A request value is checked against the parameter's type when read: one that does not
+fit (`fitsTy`), or a row count, is the definitive veto `badRequest`. The Rust request
+layer rejects such requests before evaluation (`CORE.md` 7.2); the model reads them as
+this veto so that type soundness covers every request. -/
 def paramA (σ : Request S) (ev : Frame S → Term S → Analysis S) (fr : Frame S)
-    (pd : ParamDecl S) (i : Nat) : Analysis S :=
+    (pd : ParamDecl S K) (i : Nat) : Analysis S :=
   let key := fr.inst.path ++ [pd.name]
   let bounds := ((pd.preds.map predBounds).flatten).map (ev fr)
   match pd.kind with
@@ -146,10 +168,10 @@ def paramA (σ : Request S) (ev : Frame S → Term S → Analysis S) (fr : Frame
     | some arg => refineA pr (force P pr C ev arg) bounds none pd.preds
     | none =>
       match σ key with
-      | some (.value (.scalar s)) =>
-        refineA pr (settled (.scalar (pr.place s C.zone))) bounds (some key) pd.preds
-      | some (.value v) => refineA pr (settled v) bounds (some key) pd.preds
-      | some (.rows _) => bugA
+      | some (.value v) =>
+        if fitsTy pr v pd.ty then refineA pr (settled (placeValue pr C v)) bounds (some key) pd.preds
+        else badRequestA key
+      | some (.rows _) => badRequestA key
       | none =>
         match pd.default, kind with
         | some t, _ => addDflt (refineA pr (ev fr t) bounds none pd.preds) [key]
@@ -242,7 +264,7 @@ def listOp (ev : Frame S → Term S → Analysis S) (fr : Frame S) (l : Term S) 
     | _ => bugA))
 
 /-- Looks up parameter or result `i` of definition `d`, read in frame `fr`. -/
-def member (fr : Frame S) (d : Nat) (k : Def S → Frame S → Analysis S) : Analysis S :=
+def member (fr : Frame S) (d : Nat) (k : Def S K → Frame S → Analysis S) : Analysis S :=
   if d = fr.inst.def_ then
     match P.defs[d]? with
     | some dd => k dd (instFrame fr.inst dd)
@@ -344,7 +366,7 @@ def step (σ : Request S) (ev : Frame S → Term S → Analysis S) (fr : Frame S
   | .append l r => strict [ev fr l, ev fr r] appendOutcome
 
 def eval (σ : Request S) : Nat → Frame S → Term S → Analysis S
-  | 0 => fun _ _ => bugA
+  | 0 => fun _ _ => mk (.veto .outOfFuel) [] [] []
   | n + 1 => step P pr C σ (eval σ n)
 
 /-- The results of the root definition, each evaluated in the root instance's frame;

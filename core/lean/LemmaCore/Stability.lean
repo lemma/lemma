@@ -16,7 +16,7 @@ The proof is by induction on the fuel: `step` preserves stability (`step_stable`
 
 namespace LemmaCore
 
-variable {S : Type}
+variable {S K : Type}
 
 def Extends (σ σ' : Request S) : Prop := ∀ k v, σ k = some v → σ' k = some v
 
@@ -127,7 +127,7 @@ end Rel
 
 section Step
 
-variable (P : Program S) (pr : Prim S) (C : Ctx S) {σ σ' : Request S}
+variable (P : Program S K) (pr : Prim S K) (C : Ctx S) {σ σ' : Request S}
   {ev ev' : Frame S → Term S → Analysis S}
 
 theorem force_rel (hev : StableEv σ σ' ev ev') (e : Lazy S) :
@@ -188,7 +188,7 @@ theorem refineA_rel {α : Type} {v v' : Analysis S} (xs : List α) (F F' : α �
           exact sv.intake hv' hk
 
 theorem rowsA_rel (hext : Extends σ σ') (hev : StableEv σ σ' ev ev') (fr : Frame S)
-    (pd : ParamDecl S) (rd : Nat) :
+    (pd : ParamDecl S K) (rd : Nat) :
     RelA σ σ' (rowsA σ ev fr pd rd) (rowsA σ' ev' fr pd rd) := by
   unfold rowsA
   dsimp only
@@ -213,7 +213,7 @@ theorem rowsA_rel (hext : Extends σ σ') (hev : StableEv σ σ' ev ev') (fr : F
       exact Stable.of_eq rfl
 
 theorem paramA_rel (hext : Extends σ σ') (hev : StableEv σ σ' ev ev') (fr : Frame S)
-    (pd : ParamDecl S) (i : Nat) :
+    (pd : ParamDecl S K) (i : Nat) :
     RelA σ σ' (paramA P pr C σ ev fr pd i) (paramA P pr C σ' ev' fr pd i) := by
   have hb : ∀ x ∈ (pd.preds.map predBounds).flatten, RelA σ σ' (ev fr x) (ev' fr x) :=
     fun x _ => hev fr x
@@ -233,9 +233,10 @@ theorem paramA_rel (hext : Extends σ σ') (hev : StableEv σ σ' ev ev') (fr : 
           cases rv with
           | rows n => exact RelA.refl _
           | value v =>
-            cases v with
-            | scalar s => exact refineA_rel pr _ _ _ (RelA.refl _) hb _ _
-            | _ => exact refineA_rel pr _ _ _ (RelA.refl _) hb _ _
+            simp only []
+            split
+            · exact refineA_rel pr _ _ _ (RelA.refl _) hb _ _
+            · exact RelA.refl _
         | none =>
           cases hdf : pd.default with
           | some t =>
@@ -287,7 +288,7 @@ theorem listOp_rel (hev : StableEv σ σ' ev ev') (fr : Frame S) (l : Term S) (b
     | none => exact RelA.refl _
   | _ => exact RelA.refl _
 
-theorem member_rel (fr : Frame S) (d : Nat) {k k' : Def S → Frame S → Analysis S}
+theorem member_rel (fr : Frame S) (d : Nat) {k k' : Def S K → Frame S → Analysis S}
     (hk : ∀ dd ifr, RelA σ σ' (k dd ifr) (k' dd ifr)) :
     RelA σ σ' (member P fr d k) (member P fr d k') := by
   unfold member
@@ -423,7 +424,7 @@ end Step
 
 section Main
 
-variable (P : Program S) (pr : Prim S) (C : Ctx S) {σ σ' : Request S}
+variable (P : Program S K) (pr : Prim S K) (C : Ctx S) {σ σ' : Request S}
 
 theorem eval_stable (hext : Extends σ σ') :
     ∀ n, StableEv σ σ' (eval P pr C σ n) (eval P pr C σ' n) := by

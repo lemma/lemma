@@ -82,20 +82,42 @@ inductive ParamKind where
   | list
   | rows (def_ : Nat)
 
-structure ParamDecl (S : Type) where
+/-- Static types (`CORE.md` 4.1). `K` is an abstract type of scalar kinds (numbers,
+ratios, text, dates, ...), as `S` is of scalars. `inst defs` is the type of an instance
+of one of `defs`: an application of `d` has a type `inst ds` with `d ∈ ds`, and a
+version selection the type `inst` of all its candidates' definitions. -/
+inductive Ty (K : Type) where
+  | bool
+  | scalar (k : K)
+  | list (t : Ty K)
+  | inst (defs : List Nat)
+
+namespace Ty
+variable {K : Type}
+
+/-- The types primitive operators take and return. -/
+def isBase : Ty K → Bool
+  | .bool => true
+  | .scalar _ => true
+  | _ => false
+end Ty
+
+structure ParamDecl (S K : Type) where
   name : String
   kind : ParamKind
+  ty : Ty K
   default : Option (Term S)
   preds : List (Pred S)
 
-structure ResultDecl (S : Type) where
+structure ResultDecl (S K : Type) where
   name : String
+  ty : Ty K
   body : Term S
 
-structure Def (S : Type) where
+structure Def (S K : Type) where
   name : String
-  params : List (ParamDecl S)
-  results : List (ResultDecl S)
+  params : List (ParamDecl S K)
+  results : List (ResultDecl S K)
   providers : List (Nat × Term S)
 
 inductive RootBinding (S : Type) where
@@ -103,9 +125,10 @@ inductive RootBinding (S : Type) where
   | effective
   | global (term : Term S)
 
-structure Program (S : Type) where
-  defs : List (Def S)
-  implicits : List (RootBinding S)
+/-- `implicits` holds, per implicit parameter, its root binding and its type. -/
+structure Program (S K : Type) where
+  defs : List (Def S K)
+  implicits : List (RootBinding S × Ty K)
   binders : List String
 
 /-! ## Values -/
@@ -115,6 +138,13 @@ inductive Reason where
   | computation
   | invalidData (key : Key)
   | user (message : Option String)
+  /-- A request value whose shape does not fit its parameter's type. The Rust request
+  layer rejects such a request before evaluation (`CORE.md` 7.2); the model reads it as
+  this veto, so that type soundness covers every request. -/
+  | badRequest (key : Key)
+  /-- Evaluation ran out of fuel. Theorem 2 (termination) is that an accepted program
+  needs only finitely much; type soundness holds for every fuel. -/
+  | outOfFuel
   /-- An impossible state: `panic!("BUG: …")` in `core/src/eval.rs`. Type soundness
   states that an accepted program never reaches it. -/
   | bug
@@ -183,7 +213,7 @@ inductive PrimOut (S : Type) where
   | bug
 
 /-- The primitive interface (`CORE.md` 8). -/
-structure Prim (S : Type) where
+structure Prim (S K : Type) where
   apply : Op → List (Value S) → PrimOut S
   /-- `none`: the values are not comparable. -/
   compare : Value S → Value S → Option Ordering
@@ -194,11 +224,13 @@ structure Prim (S : Type) where
   ofNat : Nat → S
   /-- A whole number of at least zero. -/
   toNat : S → Option Nat
+  /-- Whether a scalar is of a kind: decides the scalar typing of values. -/
+  fits : S → K → Bool
 
 /-- `compare` is a total preorder on the values it compares: `sort`, `min` and `max`
 rely on it (`CORE.md` 3.4, 8). For dates, this holds because every date is compared
 as an instant. -/
-structure Prim.Ordered {S : Type} (pr : Prim S) : Prop where
+structure Prim.Ordered {S K : Type} (pr : Prim S K) : Prop where
   swap : ∀ a b, pr.compare b a = (pr.compare a b).map Ordering.swap
   trans : ∀ a b c, pr.compare a b ≠ some .gt → pr.compare b c ≠ some .gt →
     (pr.compare a c).isSome → pr.compare a c ≠ some .gt

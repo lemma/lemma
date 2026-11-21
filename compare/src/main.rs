@@ -12,11 +12,11 @@ use std::sync::Arc;
 use rust_decimal::Decimal;
 
 use lemma_core::elaborate::{elaborate, Elaborated};
-use lemma_core::eval::{evaluate as core_evaluate, Request};
+use lemma_core::eval::{evaluate as core_evaluate, Rendered, Request};
 use lemma_core::limits::ResourceLimits;
 use lemma_core::parsing::{parse, source::SourceType as CoreSource};
 use lemma_core::rational::RationalInteger;
-use lemma_core::value::{Outcome, ScaleSource, Value, VetoReason};
+use lemma_core::value::{ScaleSource, Value, VetoReason};
 
 const CORPUS: [&str; 3] = [
     "core/documentation/examples",
@@ -39,6 +39,9 @@ enum Normal {
         unit: String,
         magnitude: Decimal,
     },
+    List(Vec<Normal>),
+    /// A row by its path; an appended row (`-> with`) has none.
+    Row(Option<String>),
     /// A value this harness does not compare yet, with its kind.
     Uncompared(String),
 }
@@ -50,21 +53,38 @@ fn decimal(value: &RationalInteger) -> Normal {
     }
 }
 
-fn core_normal(elaborated: &Elaborated, outcome: &Outcome, missing: &BTreeSet<String>) -> Normal {
-    match outcome {
-        Outcome::Veto(VetoReason::Missing(_)) => Normal::Missing(missing.clone()),
-        Outcome::Veto(VetoReason::User(message)) => Normal::UserVeto(message.clone()),
-        Outcome::Veto(VetoReason::Computation(_) | VetoReason::InvalidData { .. }) => {
+fn core_normal(elaborated: &Elaborated, rendered: &Rendered, missing: &BTreeSet<String>) -> Normal {
+    match rendered {
+        Rendered::Veto(VetoReason::Missing(_)) => Normal::Missing(missing.clone()),
+        Rendered::Veto(VetoReason::User(message)) => Normal::UserVeto(message.clone()),
+        Rendered::Veto(VetoReason::Computation(_) | VetoReason::InvalidData { .. }) => {
             Normal::ComputationVeto
         }
-        Outcome::Val(Value::Number(value)) => decimal(value),
-        Outcome::Val(Value::Bool(value)) => Normal::Bool(*value),
-        Outcome::Val(Value::Text(value)) => Normal::Text(value.clone()),
-        Outcome::Val(Value::Ratio(value)) => match decimal(value) {
+        Rendered::List(elements) => Normal::List(
+            elements
+                .iter()
+                .map(|element| core_normal(elaborated, element, &BTreeSet::new()))
+                .collect(),
+        ),
+        Rendered::Instance(path) => Normal::Row(if path.rsplit('.').next() == Some("with") {
+            None
+        } else {
+            Some(path.clone())
+        }),
+        Rendered::Value(value) => core_value(elaborated, value),
+    }
+}
+
+fn core_value(elaborated: &Elaborated, value: &Value) -> Normal {
+    match value {
+        Value::Number(value) => decimal(value),
+        Value::Bool(value) => Normal::Bool(*value),
+        Value::Text(value) => Normal::Text(value.clone()),
+        Value::Ratio(value) => match decimal(value) {
             Normal::Number(fraction) => Normal::Ratio(fraction),
             other => other,
         },
-        Outcome::Val(Value::Measure(measure)) => {
+        Value::Measure(measure) => {
             let (unit_name, _) =
                 &elaborated.checked.program.families[measure.family.0].units[measure.unit];
             match measure.scales.get(&measure.unit) {
@@ -82,7 +102,7 @@ fn core_normal(elaborated: &Elaborated, outcome: &Outcome, missing: &BTreeSet<St
                 _ => Normal::Uncompared("a measure in a unit with a dynamic scale".to_string()),
             }
         }
-        Outcome::Val(other) => Normal::Uncompared(format!("{other:?}").chars().take(40).collect()),
+        other => Normal::Uncompared(format!("{other:?}").chars().take(40).collect()),
     }
 }
 
@@ -101,6 +121,24 @@ fn engine_normal(result: &lemma::RuleResult) -> Normal {
         .result
         .as_ref()
         .expect("BUG: an engine value has a result");
+    engine_value(value, &result.rule_type)
+}
+
+fn engine_value(value: &lemma::result_value::RuleResultValue, rule_type: &str) -> Normal {
+    if let Some(list) = &value.list {
+        return Normal::List(
+            list.iter()
+                .map(|element| engine_value(element, rule_type))
+                .collect(),
+        );
+    }
+    if let Some(row) = &value.row {
+        return Normal::Row(row.instance.clone());
+    }
+    // An instance, a list row or a `uses` instance, by its path.
+    if let Some(spec) = &value.spec {
+        return Normal::Row(Some(spec.instance.clone()).filter(|path| !path.is_empty()));
+    }
     if let Some(number) = value.number {
         return Normal::Number(number.normalize());
     }
@@ -115,15 +153,27 @@ fn engine_normal(result: &lemma::RuleResult) -> Normal {
             return Normal::Ratio((percent / Decimal::from(100)).normalize());
         }
     }
-    if let (Some(measure), Some(unit)) = (&value.measure, &value.unit) {
-        if let Some(magnitude) = measure.get(unit) {
-            return Normal::Measure {
-                unit: unit.clone(),
-                magnitude: magnitude.normalize(),
-            };
+    if let Some(measure) = &value.measure {
+        let unit = value.unit.clone().or_else(|| {
+            (measure.len() == 1)
+                .then(|| measure.keys().next().cloned())
+                .flatten()
+        });
+        if let Some(unit) = unit {
+            if let Some(magnitude) = measure.get(&unit) {
+                return Normal::Measure {
+                    unit,
+                    magnitude: magnitude.normalize(),
+                };
+            }
         }
     }
-    Normal::Uncompared(result.rule_type.clone())
+    Normal::Uncompared(
+        format!("{rule_type}: {value:?}")
+            .chars()
+            .take(160)
+            .collect(),
+    )
 }
 
 enum Verdict {
@@ -260,7 +310,7 @@ fn compare_file(path: &Path) -> Vec<(String, Verdict)> {
                             differences.push(format!("{}: only in the core", result.name));
                             continue;
                         };
-                        let core = core_normal(&elaborated, &result.outcome, &result.missing);
+                        let core = core_normal(&elaborated, &result.rendered, &result.missing);
                         let engine = engine_normal(engine_result);
                         if let Normal::Uncompared(kind) = &core {
                             differences

@@ -489,6 +489,15 @@ impl ProgramBuilder {
         self.program.defs[def.0].results[index].body = Some(body);
     }
 
+    /// Sets the default of a parameter declared earlier, for defaults that read
+    /// terms built after the parameter.
+    pub fn set_default(&mut self, param: TermId, default: TermId) {
+        let Term::Param { def, index } = self.program.terms[param.0].clone() else {
+            panic!("BUG: set_default expects a parameter term");
+        };
+        self.program.defs[def.0].params[index].default = Some(default);
+    }
+
     pub fn declare_type(&mut self, result: TermId, ty: Type) {
         let Term::Result { def, index } = self.program.terms[result.0].clone() else {
             panic!("BUG: declare_type expects a result term");

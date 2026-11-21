@@ -16,16 +16,16 @@ use crate::literals::{DateGranularity, DateTimeValue, Value};
 use crate::parsing::arena::ExprRef;
 use crate::parsing::ast::{
     ArithmeticComputation, CommandArg, ComparisonComputation, ConversionTarget, ConversionTypeKind,
-    DataValue, Expression, ExpressionKind, LemmaSpec, LogicalConnective, MathematicalComputation,
-    ParentType, PrimitiveKind, Reference, RoundingMode as AstRounding, TypeConstraintCommand,
-    UnitArg, UsesBindingRhs,
+    DataValue, Expression, ExpressionKind, InstanceListRow, LemmaSpec, ListCommand, ListPredicate,
+    ListWithRows, LogicalConnective, MathematicalComputation, ParentType, PrimitiveKind, Reference,
+    RoundingMode as AstRounding, TypeConstraintCommand, UnitArg, UsesBindingRhs, WithRhs,
 };
 use crate::parsing::source::Source;
 use crate::parsing::ParseResult;
 use crate::rational::{decimal_to_rational, RationalInteger};
 use crate::term::{
-    DefId, FamilyId, ImplicitId, Literal, Op, Predicate, ProgramBuilder, RoundingMode, Scale, Term,
-    TermId, Type,
+    DefId, FamilyId, FoldKind, ImplicitId, Literal, Op, Predicate, ProgramBuilder, RoundingMode,
+    Scale, Term, TermId, Type,
 };
 
 /// An elaborated program: the checked core program and the versions of each spec.
@@ -140,6 +140,7 @@ pub fn elaborate(parsed: &ParseResult) -> Result<Elaborated, Vec<Error>> {
         now: None,
         effective: None,
         errors: Vec::new(),
+        rows: Vec::new(),
     };
     let mut versions: BTreeMap<String, Vec<(Option<Date>, DefId)>> = BTreeMap::new();
     let mut rules = BTreeMap::new();
@@ -334,6 +335,32 @@ struct Scope {
     aliases: BTreeMap<String, Alias>,
     /// Units declared by the spec's own types.
     units: BTreeMap<String, UnitRef>,
+    /// What the list-valued data and rules hold.
+    lists: BTreeMap<String, ListInfo>,
+}
+
+/// Where the rows of an instance list come from: another spec's version, or the
+/// spec being elaborated (a self-list).
+#[derive(Clone, PartialEq, Eq)]
+enum RowScope {
+    Own,
+    Version(Version),
+}
+
+/// What a list holds: the rows' spec for an instance list, and its key fields.
+#[derive(Clone)]
+struct ListInfo {
+    row: Option<(DefId, RowScope)>,
+    key: Option<Vec<String>>,
+}
+
+/// The row in scope inside a list command's argument (`SUGAR.md` section 6).
+#[derive(Clone)]
+struct RowContext {
+    binder: TermId,
+    row: Option<(DefId, RowScope)>,
+    /// The list's own name, which qualifies a row field (`components.quantity`).
+    list_name: Option<String>,
 }
 
 struct Elaborator {
@@ -342,6 +369,7 @@ struct Elaborator {
     now: Option<ImplicitId>,
     effective: Option<ImplicitId>,
     errors: Vec<Error>,
+    rows: Vec<RowContext>,
 }
 
 fn decimal(value: Decimal) -> RationalInteger {
@@ -427,7 +455,9 @@ impl Elaborator {
             rules: BTreeMap::new(),
             aliases: BTreeMap::new(),
             units: BTreeMap::new(),
+            lists: BTreeMap::new(),
         };
+        let mut pending_lists = Vec::new();
 
         // Imports first: aliases name instances whose units and types the data may use.
         for data in &spec.data {
@@ -529,9 +559,6 @@ impl Elaborator {
             else {
                 continue;
             };
-            if list.is_some() {
-                todo!("instance lists (`SUGAR.md` section 3)");
-            }
             let name = data.reference.name.clone();
             let constraints = constraints.clone().unwrap_or_default();
             let unit_rows: Vec<_> = constraints
@@ -610,7 +637,112 @@ impl Elaborator {
                     }
                 }
                 (Some(ParentType::Ranged { .. }), _) => todo!("range types (`SUGAR.md` section 2)"),
-                (Some(ParentType::List { .. }), _) => todo!("list types (`SUGAR.md` section 3)"),
+                (Some(ParentType::List { inner }), _) => {
+                    let element = match inner.as_ref() {
+                        ParentType::Custom { name: element } if element == &spec.name => {
+                            Some((def, RowScope::Own))
+                        }
+                        ParentType::Custom { name: element }
+                            if scope.aliases.contains_key(element) =>
+                        {
+                            let alias = scope.aliases[element].clone();
+                            if alias.candidates.len() > 1 {
+                                todo!("an instance list of a spec with several versions in force");
+                            }
+                            let version = (alias.target.clone(), alias.candidates[0]);
+                            Some((self.scopes[&version].def, RowScope::Version(version)))
+                        }
+                        _ => None,
+                    };
+                    match element {
+                        Some((row_def, row_scope)) => {
+                            scope.lists.insert(
+                                name.clone(),
+                                ListInfo {
+                                    row: Some((row_def, row_scope)),
+                                    key: list.as_ref().and_then(|body| {
+                                        body.key.as_ref().map(|key| {
+                                            key.fields
+                                                .iter()
+                                                .map(|field| field.name.clone())
+                                                .collect()
+                                        })
+                                    }),
+                                },
+                            );
+                            DataType {
+                                ty: Type::List(Box::new(Type::Instance(row_def))),
+                                predicates: Vec::new(),
+                            }
+                        }
+                        None => {
+                            let element_type = match inner.as_ref() {
+                                ParentType::Primitive { primitive } => match primitive {
+                                    PrimitiveKind::Boolean => Type::Bool,
+                                    PrimitiveKind::Number => Type::Number,
+                                    PrimitiveKind::Text => Type::Text,
+                                    PrimitiveKind::Date => Type::Date,
+                                    PrimitiveKind::Ratio => Type::Ratio,
+                                    _ => todo!(
+                                        "lists of measures without a named type, times and ranges"
+                                    ),
+                                },
+                                ParentType::Custom { name: element } => {
+                                    match scope.data.get(element) {
+                                        Some((_, element_type)) => element_type.ty.clone(),
+                                        None => {
+                                            self.error(
+                                            format!("'{element}' is not a type or a spec for the list '{name}'."),
+                                            Some(&data.source_location),
+                                        );
+                                            continue;
+                                        }
+                                    }
+                                }
+                                ParentType::Qualified { spec_alias, inner } => {
+                                    let ParentType::Custom { name: field } = inner.as_ref() else {
+                                        todo!("qualified primitive list element types");
+                                    };
+                                    let Some(alias) = scope.aliases.get(spec_alias) else {
+                                        self.error(
+                                            format!(
+                                                "'{spec_alias}' is not a uses alias of this spec."
+                                            ),
+                                            Some(&data.source_location),
+                                        );
+                                        continue;
+                                    };
+                                    match self.alias_scope(alias).data.get(field) {
+                                        Some((_, element_type)) => element_type.ty.clone(),
+                                        None => {
+                                            self.error(
+                                                format!(
+                                                    "'{spec_alias}' has no data '{field}' to list."
+                                                ),
+                                                Some(&data.source_location),
+                                            );
+                                            continue;
+                                        }
+                                    }
+                                }
+                                ParentType::Ranged { .. } | ParentType::List { .. } => {
+                                    todo!("lists of ranges and nested lists")
+                                }
+                            };
+                            scope.lists.insert(
+                                name.clone(),
+                                ListInfo {
+                                    row: None,
+                                    key: None,
+                                },
+                            );
+                            DataType {
+                                ty: Type::List(Box::new(element_type)),
+                                predicates: Vec::new(),
+                            }
+                        }
+                    }
+                }
                 (None, Some(literal)) => DataType {
                     ty: self.literal_type(literal, &scope, &data.source_location),
                     predicates: Vec::new(),
@@ -654,6 +786,34 @@ impl Elaborator {
                     TypeConstraintCommand::Unit
                     | TypeConstraintCommand::Help
                     | TypeConstraintCommand::Suggest => {}
+                    TypeConstraintCommand::With if matches!(data_type.ty, Type::List(_)) => {
+                        let Type::List(element) = data_type.ty.clone() else {
+                            unreachable!("BUG: matched a list type");
+                        };
+                        let mut values = Vec::new();
+                        for arg in &constraint.args {
+                            let CommandArg::Literal(literal) = arg else {
+                                todo!("-> with rows of a value list that are not literals");
+                            };
+                            values.push(self.literal(
+                                literal,
+                                &element,
+                                &scope,
+                                &constraint.source_location,
+                            ));
+                        }
+                        let previous = match default {
+                            Some(previous) => match self.builder.program().term(previous).clone() {
+                                Term::ListLiteral(elements) => elements,
+                                _ => unreachable!("BUG: a value list default is a list literal"),
+                            },
+                            None => Vec::new(),
+                        };
+                        default = Some(
+                            self.builder
+                                .list(previous.into_iter().chain(values).collect()),
+                        );
+                    }
                     TypeConstraintCommand::With => {
                         let [CommandArg::Literal(literal)] = constraint.args.as_slice() else {
                             todo!("-> with that is not one literal");
@@ -719,6 +879,22 @@ impl Elaborator {
                 default,
                 data_type.predicates.clone(),
             );
+            if let (
+                Some(body),
+                Some(ListInfo {
+                    row: Some((row_def, _)),
+                    ..
+                }),
+            ) = (list, scope.lists.get(&name))
+            {
+                pending_lists.push((
+                    term,
+                    *row_def,
+                    name.clone(),
+                    body.clone(),
+                    data.source_location.clone(),
+                ));
+            }
             scope.data.insert(name, (term, data_type));
         }
 
@@ -855,6 +1031,82 @@ impl Elaborator {
             };
             self.builder.define(alias.result, body);
         }
+
+        // Instance list rows: applications named by their row path, `staff.1`.
+        for (param, row_def, name, body, source) in pending_lists {
+            let mut rows = Vec::new();
+            for row in &body.rows {
+                let InstanceListRow::Fields { bindings, .. } = row else {
+                    todo!("instance list rows that copy named instances (`SUGAR.md` section 3)");
+                };
+                let mut args = Vec::new();
+                for binding in bindings {
+                    if !binding.path.segments.is_empty() {
+                        todo!(
+                            "a row binding with a path into a nested instance (`SUGAR.md` gap G6)"
+                        );
+                    }
+                    let Some(index) = self
+                        .builder
+                        .program()
+                        .def(row_def)
+                        .params
+                        .iter()
+                        .position(|param| param.name == binding.path.name)
+                    else {
+                        self.error(
+                            format!("The rows of '{name}' have no data '{}'.", binding.path.name),
+                            Some(&binding.source_location),
+                        );
+                        continue;
+                    };
+                    let param_type = self.builder.program().def(row_def).params[index].ty.clone();
+                    let value = match &binding.rhs {
+                        WithRhs::Literal(literal) => {
+                            let units = self.row_literal_units(&scope, row_def);
+                            self.literal_with_units(
+                                literal,
+                                &param_type,
+                                &units,
+                                &binding.source_location,
+                            )
+                        }
+                        WithRhs::Reference { target } => {
+                            match self.reference(&scope, target, &binding.source_location) {
+                                Some(term) => term,
+                                None => continue,
+                            }
+                        }
+                    };
+                    args.push((index, value));
+                }
+                let row_name = format!("{name}.{}", rows.len() + 1);
+                rows.push(self.builder.apply(row_def, &row_name, args));
+            }
+            if rows.is_empty() {
+                self.error(
+                    format!("The list '{name}' has a body without rows."),
+                    Some(&source),
+                );
+            }
+            let default = self.builder.list(rows);
+            self.builder.set_default(param, default);
+        }
+
+        // What list-valued rules hold, for the row scope of the commands that read them.
+        let mut rule_lists = BTreeMap::new();
+        for rule in &spec.rules {
+            if let Some(info) = self.list_info(
+                &scope,
+                &rule_lists,
+                Some(spec),
+                rule.expression.root(),
+                &mut Vec::new(),
+            ) {
+                rule_lists.insert(rule.name.clone(), info);
+            }
+        }
+        scope.lists.extend(rule_lists);
 
         // Rule bodies.
         for rule in &spec.rules {
@@ -1009,6 +1261,305 @@ impl Elaborator {
         }
     }
 
+    /// Units for a row's literal fields: the row spec's own, then the importer's.
+    fn row_literal_units(&self, scope: &Scope, row_def: DefId) -> BTreeMap<String, UnitRef> {
+        let mut units: BTreeMap<String, UnitRef> = self
+            .scopes
+            .values()
+            .find(|candidate| candidate.def == row_def)
+            .map(|row| {
+                row.units
+                    .iter()
+                    .map(|(name, unit)| {
+                        (
+                            name.clone(),
+                            UnitRef {
+                                owner: None,
+                                ..*unit
+                            },
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_else(|| scope.units.clone());
+        for (name, unit) in self.units_in_scope(scope) {
+            if let [unit] = unit.as_slice() {
+                units.entry(name).or_insert(*unit);
+            }
+        }
+        units
+    }
+
+    /// What a list expression holds, read from its shape: the data or rule it names,
+    /// or the list a command passes on.
+    fn list_info(
+        &self,
+        scope: &Scope,
+        rule_lists: &BTreeMap<String, ListInfo>,
+        spec: Option<&LemmaSpec>,
+        node: ExprRef<'_, ExpressionKind>,
+        visiting: &mut Vec<String>,
+    ) -> Option<ListInfo> {
+        match node.kind() {
+            ExpressionKind::Reference(reference) if reference.segments.is_empty() => {
+                let name = &reference.name;
+                if let Some(info) = scope.lists.get(name).or_else(|| rule_lists.get(name)) {
+                    return Some(info.clone());
+                }
+                if visiting.contains(name) {
+                    return None;
+                }
+                let rule = spec?.rules.iter().find(|rule| &rule.name == name)?;
+                visiting.push(name.clone());
+                let info =
+                    self.list_info(scope, rule_lists, spec, rule.expression.root(), visiting);
+                visiting.pop();
+                info
+            }
+            ExpressionKind::Reference(reference) => {
+                let [alias] = reference.segments.as_slice() else {
+                    return None;
+                };
+                let alias = scope.aliases.get(alias)?;
+                self.alias_scope(alias).lists.get(&reference.name).cloned()
+            }
+            ExpressionKind::ListCommand { list, command } => match command {
+                ListCommand::Where { .. }
+                | ListCommand::Sort { .. }
+                | ListCommand::Top { .. }
+                | ListCommand::With { .. } => {
+                    self.list_info(scope, rule_lists, spec, node.child(*list), visiting)
+                }
+                ListCommand::Key { fields } => {
+                    let mut info =
+                        self.list_info(scope, rule_lists, spec, node.child(*list), visiting)?;
+                    info.key = Some(fields.iter().map(|field| field.name.clone()).collect());
+                    Some(info)
+                }
+                _ => None,
+            },
+            ExpressionKind::ListType { element } => match element {
+                ParentType::List { inner } => match inner.as_ref() {
+                    ParentType::Custom { name } if scope.aliases.contains_key(name) => {
+                        let alias = &scope.aliases[name];
+                        let version = (
+                            alias.target.clone(),
+                            *alias
+                                .candidates
+                                .last()
+                                .expect("BUG: a uses selects a version"),
+                        );
+                        Some(ListInfo {
+                            row: Some((self.scopes[&version].def, RowScope::Version(version))),
+                            key: None,
+                        })
+                    }
+                    _ => Some(ListInfo {
+                        row: None,
+                        key: None,
+                    }),
+                },
+                ParentType::Custom { name } if scope.aliases.contains_key(name) => {
+                    let alias = &scope.aliases[name];
+                    let version = (
+                        alias.target.clone(),
+                        *alias
+                            .candidates
+                            .last()
+                            .expect("BUG: a uses selects a version"),
+                    );
+                    Some(ListInfo {
+                        row: Some((self.scopes[&version].def, RowScope::Version(version))),
+                        key: None,
+                    })
+                }
+                _ => Some(ListInfo {
+                    row: None,
+                    key: None,
+                }),
+            },
+            _ => None,
+        }
+    }
+
+    /// A postfix list command (`SUGAR.md` section 6). Inside its argument the row
+    /// is in scope; the keys of `find`, the count of `top` and the rows of `with`
+    /// are read in the enclosing scope.
+    fn list_command(
+        &mut self,
+        scope: &Scope,
+        node: ExprRef<'_, ExpressionKind>,
+        list: crate::parsing::arena::ExprId,
+        command: &ListCommand,
+    ) -> TermId {
+        let source = node
+            .source()
+            .cloned()
+            .expect("BUG: every parsed expression node has a source location");
+        let list_node = node.child(list);
+        let list_term = self.node(scope, list_node);
+        let info = self.list_info(scope, &BTreeMap::new(), None, list_node, &mut Vec::new());
+        let list_name = match list_node.kind() {
+            ExpressionKind::Reference(reference) if reference.segments.is_empty() => {
+                Some(reference.name.clone())
+            }
+            _ => None,
+        };
+        let binder = self.builder.binder(list_name.as_deref().unwrap_or("row"));
+        let binder_term = self.builder.bound(binder);
+        let row = RowContext {
+            binder: binder_term,
+            row: info.as_ref().and_then(|info| info.row.clone()),
+            list_name,
+        };
+        let in_row = |elaborator: &mut Self, expression: crate::parsing::arena::ExprId| {
+            elaborator.rows.push(row.clone());
+            let term = elaborator.node(scope, node.child(expression));
+            elaborator.rows.pop();
+            term
+        };
+        match command {
+            ListCommand::Count => {
+                self.builder
+                    .fold(FoldKind::Count, list_term, binder, binder_term)
+            }
+            ListCommand::Sum { argument }
+            | ListCommand::Avg { argument }
+            | ListCommand::Product { argument }
+            | ListCommand::Min { argument }
+            | ListCommand::Max { argument } => {
+                let body = match argument {
+                    Some(argument) => in_row(self, *argument),
+                    None => binder_term,
+                };
+                let kind = match command {
+                    ListCommand::Sum { .. } => FoldKind::Sum,
+                    ListCommand::Avg { .. } => FoldKind::Avg,
+                    ListCommand::Product { .. } => FoldKind::Product,
+                    ListCommand::Min { .. } => FoldKind::Min,
+                    _ => FoldKind::Max,
+                };
+                self.builder.fold(kind, list_term, binder, body)
+            }
+            ListCommand::Any { form } | ListCommand::All { form } | ListCommand::Where { form } => {
+                let expression = match form {
+                    ListPredicate::Value { expr } | ListPredicate::Instance { expr } => *expr,
+                };
+                let body = in_row(self, expression);
+                match command {
+                    ListCommand::Any { .. } => {
+                        self.builder.fold(FoldKind::Any, list_term, binder, body)
+                    }
+                    ListCommand::All { .. } => {
+                        self.builder.fold(FoldKind::All, list_term, binder, body)
+                    }
+                    _ => self.builder.filter(list_term, binder, body),
+                }
+            }
+            ListCommand::Sort {
+                descending,
+                argument,
+            } => {
+                let body = match argument {
+                    Some(argument) => in_row(self, *argument),
+                    None => binder_term,
+                };
+                self.builder.sort(list_term, binder, body, *descending)
+            }
+            ListCommand::Top { n } => {
+                let count = self.node(scope, node.child(*n));
+                self.builder.top(list_term, count)
+            }
+            ListCommand::First => self.builder.first(list_term),
+            ListCommand::Last => self.builder.last(list_term),
+            ListCommand::Find { keys } => {
+                let Some(fields) = info.as_ref().and_then(|info| info.key.clone()) else {
+                    todo!("find by row number, or on a list whose key is not known statically");
+                };
+                if fields.len() != keys.len() {
+                    self.error(
+                        format!(
+                            "find takes {} key value(s), one per key field, not {}.",
+                            fields.len(),
+                            keys.len()
+                        ),
+                        Some(&source),
+                    );
+                    return self
+                        .builder
+                        .veto(Some("find with the wrong number of keys"));
+                }
+                let mut conditions = Vec::new();
+                for (field, key) in fields.iter().zip(keys) {
+                    let key = self.node(scope, node.child(*key));
+                    let field = self.builder.project(binder_term, field);
+                    conditions.push(self.builder.op(Op::Is, vec![field, key]));
+                }
+                let body = match conditions.as_slice() {
+                    [single] => *single,
+                    _ => self.builder.and(conditions),
+                };
+                self.builder.find(list_term, binder, body)
+            }
+            ListCommand::With { rows } => {
+                let added = match rows {
+                    ListWithRows::Values(values) => values
+                        .iter()
+                        .map(|value| self.node(scope, node.child(*value)))
+                        .collect(),
+                    ListWithRows::FieldPairs(pairs) => {
+                        let Some((row_def, _)) = info.as_ref().and_then(|info| info.row.clone())
+                        else {
+                            todo!("-> with field pairs on a list whose rows cannot be inferred");
+                        };
+                        let mut args = Vec::new();
+                        for (field, value) in pairs {
+                            let Some(index) = self
+                                .builder
+                                .program()
+                                .def(row_def)
+                                .params
+                                .iter()
+                                .position(|param| param.name == field.name)
+                            else {
+                                self.error(
+                                    format!("The rows have no data '{}'.", field.name),
+                                    Some(&source),
+                                );
+                                continue;
+                            };
+                            let units = self.row_literal_units(scope, row_def);
+                            let param_type =
+                                self.builder.program().def(row_def).params[index].ty.clone();
+                            let term = match node.child(*value).kind() {
+                                ExpressionKind::Literal(literal) => {
+                                    self.literal_with_units(literal, &param_type, &units, &source)
+                                }
+                                _ => self.node(scope, node.child(*value)),
+                            };
+                            args.push((index, term));
+                        }
+                        vec![self.builder.apply(row_def, "with", args)]
+                    }
+                };
+                let added = self.builder.list(added);
+                self.builder.append(list_term, added)
+            }
+            ListCommand::Key { .. } => list_term,
+        }
+    }
+
+    /// Whether a row's spec has a data, rule or alias named `name`.
+    fn row_has(&self, scope: &Scope, row: &RowScope, name: &str) -> bool {
+        let row_scope = match row {
+            RowScope::Own => scope,
+            RowScope::Version(version) => &self.scopes[version],
+        };
+        row_scope.data.contains_key(name)
+            || row_scope.rules.contains_key(name)
+            || row_scope.aliases.contains_key(name)
+    }
+
     fn local(&self, scope: &Scope, name: &str) -> Option<TermId> {
         scope
             .data
@@ -1029,6 +1580,34 @@ impl Elaborator {
             .iter()
             .chain(std::iter::once(&reference.name))
             .collect();
+        if let Some(row) = self.rows.last().cloned() {
+            if row.list_name.as_deref() == Some(path[0].as_str()) && path.len() > 1 {
+                let mut term = row.binder;
+                for field in &path[1..] {
+                    term = self.builder.project(term, field);
+                }
+                return Some(term);
+            }
+            if let Some((_, row_scope)) = &row.row {
+                if self.row_has(scope, row_scope, path[0]) {
+                    if self.local(scope, path[0]).is_some() {
+                        self.error(
+                            format!(
+                                "'{}' names a field of the row and data of the spec; qualify it with the list name.",
+                                path[0]
+                            ),
+                            Some(source),
+                        );
+                        return None;
+                    }
+                    let mut term = row.binder;
+                    for field in &path {
+                        term = self.builder.project(term, field);
+                    }
+                    return Some(term);
+                }
+            }
+        }
         let Some(mut term) = self.local(scope, path[0]) else {
             self.error(format!("Unknown name '{}'.", path[0]), Some(source));
             return None;
@@ -1188,9 +1767,16 @@ impl Elaborator {
             ExpressionKind::RangeLiteral(..)
             | ExpressionKind::RangeContainment(..)
             | ExpressionKind::RangeBound(..) => todo!("ranges (`SUGAR.md` section 6)"),
-            ExpressionKind::ListType { .. }
-            | ExpressionKind::ListCommand { .. }
-            | ExpressionKind::ImplicitRowValue => todo!("list expressions (`SUGAR.md` section 6)"),
+            ExpressionKind::ImplicitRowValue => {
+                self.rows
+                    .last()
+                    .expect("BUG: the parser puts the implicit row value inside a list command")
+                    .binder
+            }
+            ExpressionKind::ListType { .. } => self.builder.list(Vec::new()),
+            ExpressionKind::ListCommand { list, command } => {
+                self.list_command(scope, node, *list, command)
+            }
         }
     }
 }

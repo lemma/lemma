@@ -237,7 +237,7 @@ fn semantic_timezone_of(dt: &DateTime<FixedOffset>) -> SemanticTimezone {
         .expect("BUG: chrono offsets here are built from SemanticTimezone whole minutes")
 }
 
-fn chrono_to_semantic_datetime(dt: DateTime<FixedOffset>) -> SemanticDateTime {
+pub(crate) fn chrono_to_semantic_datetime(dt: DateTime<FixedOffset>) -> SemanticDateTime {
     let timezone = semantic_timezone_of(&dt);
     SemanticDateTime {
         year: dt.year(),

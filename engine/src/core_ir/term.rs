@@ -288,6 +288,39 @@ impl ProgramBuilder {
         }
     }
 
+    /// Continues building from an existing program, keeping its terms and their ids.
+    pub(super) fn from_program(program: Program) -> Self {
+        let interned = program
+            .terms
+            .iter()
+            .zip(&program.spans)
+            .enumerate()
+            .map(|(index, (term, span))| ((term.clone(), *span), TermId(index)))
+            .collect();
+        ProgramBuilder {
+            program,
+            interned,
+            span: None,
+        }
+    }
+
+    /// Interns a term with an explicit span, for rewrites that keep source locations.
+    pub(super) fn term_at(&mut self, term: Term, span: Option<CoreSpan>) -> TermId {
+        let saved = self.span;
+        self.span = span;
+        let id = self.term(term);
+        self.span = saved;
+        id
+    }
+
+    pub(super) fn program(&self) -> &Program {
+        &self.program
+    }
+
+    pub(super) fn program_mut(&mut self) -> &mut Program {
+        &mut self.program
+    }
+
     pub(super) fn finish(self) -> Program {
         for def in &self.program.defs {
             for result in &def.results {

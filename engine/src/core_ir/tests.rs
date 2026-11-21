@@ -9,7 +9,7 @@ use super::eval::{evaluate, Evaluation, Request, RequestValue, RuleReport};
 use super::term::{parse_date, DefId, FoldKind, Op, Predicate, ProgramBuilder, Scale, Type};
 use super::value::{Outcome, Value, VetoReason};
 
-fn number(numer: i64, denom: i64) -> Value {
+pub(super) fn number(numer: i64, denom: i64) -> Value {
     Value::Number(rational_new(numer, denom))
 }
 
@@ -17,11 +17,11 @@ fn ratio_percent(percent: i64) -> Value {
     Value::Ratio(rational_new(percent, 100))
 }
 
-fn provided(value: Value) -> RequestValue {
+pub(super) fn provided(value: Value) -> RequestValue {
     RequestValue::Value(value)
 }
 
-fn request(now: &str, data: Vec<(&str, RequestValue)>) -> Request {
+pub(super) fn request(now: &str, data: Vec<(&str, RequestValue)>) -> Request {
     Request {
         now: parse_date(now),
         data: data
@@ -31,7 +31,7 @@ fn request(now: &str, data: Vec<(&str, RequestValue)>) -> Request {
     }
 }
 
-fn keys(list: &[&str]) -> BTreeSet<String> {
+pub(super) fn keys(list: &[&str]) -> BTreeSet<String> {
     list.iter().map(|key| key.to_string()).collect()
 }
 
@@ -40,7 +40,7 @@ fn run(builder: ProgramBuilder, root: DefId, request: &Request) -> Evaluation {
     evaluate(&checked, root, request)
 }
 
-fn rule<'a>(evaluation: &'a Evaluation, name: &str) -> &'a RuleReport {
+pub(super) fn rule<'a>(evaluation: &'a Evaluation, name: &str) -> &'a RuleReport {
     evaluation
         .results
         .iter()
@@ -107,7 +107,7 @@ fn missing_condition_asks_for_its_key() {
 }
 
 /// `price * quantity unless price is veto then 0` (`CORE.md` 3.2).
-fn order_line() -> (
+pub(super) fn order_line() -> (
     ProgramBuilder,
     DefId,
     super::term::TermId,
@@ -243,8 +243,7 @@ fn and_without_absorbing_operand_asks_for_the_operand_that_could_absorb() {
     assert!(decided.open.is_empty());
 }
 
-#[test]
-fn sealed_arguments_and_open_parameters_by_path() {
+pub(super) fn sealing_program() -> (ProgramBuilder, DefId) {
     let mut b = ProgramBuilder::new();
     let inner = b.def("inner");
     let x = b.param(inner, "x", Type::Number, None, vec![]);
@@ -267,6 +266,12 @@ fn sealed_arguments_and_open_parameters_by_path() {
     let rj = b.result(outer, "rj");
     let rj_body = b.project(j, "total");
     b.define(rj, rj_body);
+    (b, outer)
+}
+
+#[test]
+fn sealed_arguments_and_open_parameters_by_path() {
+    let (b, outer) = sealing_program();
     let checked = check(b.finish()).expect("program checks");
 
     let sealed = evaluate(
@@ -292,8 +297,16 @@ fn sealed_arguments_and_open_parameters_by_path() {
     assert_eq!(rule(&open, "rj").outcome, Outcome::Val(number(6, 1)));
 }
 
-#[test]
-fn globals_with_a_provider_and_fields_read_from_outside() {
+pub(super) struct Globals {
+    pub(super) builder: ProgramBuilder,
+    pub(super) rates: DefId,
+    pub(super) purchase: DefId,
+    pub(super) order: DefId,
+    pub(super) order_test: DefId,
+    pub(super) global_rates: super::term::ImplicitId,
+}
+
+pub(super) fn globals_program() -> Globals {
     let mut b = ProgramBuilder::new();
     let rates = b.def("rates");
     b.param(rates, "usd_per_eur", Type::Number, None, vec![]);
@@ -331,8 +344,25 @@ fn globals_with_a_provider_and_fields_read_from_outside() {
     let test_margin = b.result(order_test, "margin");
     let test_margin_body = b.project(read_rates, "margin");
     b.define(test_margin, test_margin_body);
+    Globals {
+        builder: b,
+        rates,
+        purchase,
+        order,
+        order_test,
+        global_rates,
+    }
+}
 
-    let checked = check(b.finish()).expect("program checks");
+#[test]
+fn globals_with_a_provider_and_fields_read_from_outside() {
+    let Globals {
+        builder,
+        order,
+        order_test,
+        ..
+    } = globals_program();
+    let checked = check(builder.finish()).expect("program checks");
     let plain = evaluate(
         &checked,
         order,
@@ -354,7 +384,7 @@ fn globals_with_a_provider_and_fields_read_from_outside() {
     );
 }
 
-fn payroll() -> (ProgramBuilder, DefId) {
+pub(super) fn payroll() -> (ProgramBuilder, DefId) {
     let mut b = ProgramBuilder::new();
     let employee = b.def("employee");
     let money = b.family(employee);
@@ -396,7 +426,7 @@ fn payroll() -> (ProgramBuilder, DefId) {
     (b, payroll)
 }
 
-fn eur(magnitude: i64) -> RequestValue {
+pub(super) fn eur(magnitude: i64) -> RequestValue {
     RequestValue::Measure {
         magnitude: rational_new(magnitude, 1),
         unit: 0,
@@ -449,8 +479,7 @@ fn missing_row_field_is_keyed_by_row_number() {
     );
 }
 
-#[test]
-fn self_list_recursion_is_structural_over_request_rows() {
+pub(super) fn part_program() -> (ProgramBuilder, DefId) {
     let mut b = ProgramBuilder::new();
     let part = b.def("part");
     let components = b.param(
@@ -474,6 +503,12 @@ fn self_list_recursion_is_structural_over_request_rows() {
     let children = b.fold(FoldKind::Sum, rows, child, line);
     let body = b.op(Op::Add, vec![own_cost, children]);
     b.define(unit_cost, body);
+    (b, part)
+}
+
+#[test]
+fn self_list_recursion_is_structural_over_request_rows() {
+    let (b, part) = part_program();
     let data = request(
         "2025-01-01",
         vec![
@@ -493,7 +528,7 @@ fn self_list_recursion_is_structural_over_request_rows() {
     );
 }
 
-fn trip() -> (ProgramBuilder, DefId) {
+pub(super) fn trip() -> (ProgramBuilder, DefId) {
     let mut b = ProgramBuilder::new();
     let trip = b.def("trip");
     let zero = b.number(0, 1);
@@ -562,8 +597,7 @@ fn a_scale_the_value_does_not_need_is_not_demanded() {
     assert_eq!(total.missing, keys(&["mid_rate"]));
 }
 
-#[test]
-fn time_dependent_rate_reads_now() {
+pub(super) fn loan_program() -> (ProgramBuilder, DefId) {
     let mut b = ProgramBuilder::new();
     let now = b.now();
     let loan = b.def("loan");
@@ -582,6 +616,12 @@ fn time_dependent_rate_reads_now() {
     let interest = b.result(loan, "interest");
     let interest_body = b.op(Op::Mul, vec![principal, rate]);
     b.define(interest, interest_body);
+    (b, loan)
+}
+
+#[test]
+fn time_dependent_rate_reads_now() {
+    let (b, loan) = loan_program();
     let checked = check(b.finish()).expect("program checks");
 
     let current = evaluate(

@@ -220,7 +220,12 @@ Typing is the usual judgment over the terms of 5.2, with these specific rules:
 
 ### 6.4 Implicit parameter sets
 
-`?ḡ(f)` is the least set containing every `?g` read in `f`'s body and every implicit of a definition `f` applies, minus the implicits that `f` provides for itself. It is computed by a fixed point over the definition graph, which is acyclic apart from structural self-application.
+`?ḡ(f)` is the least set containing:
+
+- every `?g` read in `f`'s scope (results, defaults, refinements) and every implicit of a definition applied there, minus the implicits that `f` provides;
+- every `?g` read by `f`'s provider bindings and every implicit of a definition applied there. A provider binding is evaluated in the outer scope (5.4), so it needs the outer binding even of the implicit it provides, as a provider that passes its unbound fields through from outside does.
+
+It is computed by a fixed point over the definition graph, which is acyclic apart from structural self-application.
 
 ### 6.5 Static checks that are not typing
 
@@ -394,14 +399,13 @@ Like `open`, `ask` over-approximates, and its emptiness is exact for a veto (the
 
 ### 10.4 Change points
 
-The change points of a term inside a period are the instants where its outcome may change because it reads `?now`:
+The change points of a term inside a period are the instants where its outcome may change because it reads `?now`. They come from the comparisons of `?now` with a value `d` that does not depend on time: a comparison changes at `d` (`>=`, `<`), or right after `d` (`>`, `<=`), or both (`is`, `is not`). Right after `d` is `d` plus the smallest datetime step, one microsecond.
 
-- a comparison of `?now` with a value;
-- `?now in r` for a range `r`;
-- calendar windows and `past` / `future` relative to `?now`;
-- a `find` on a range-keyed list with `?now` as key.
+The period is split by a sweep. Evaluate at the start `t` of the period, collect the boundaries of every comparison with `?now` that evaluation computed, and end the segment at the earliest boundary after `t`. Repeat from there. Within a segment every comparison with `?now` keeps its value, so evaluation takes the same path everywhere in it, and the outcome at its start is its outcome. A comparison that evaluation did not compute at `t` sits behind a condition that keeps its value for the whole segment, so it cannot become relevant before the segment ends. The sweep terminates: boundaries are values of evaluated terms, and a request has finitely many.
 
-They are computed by a query over the demanded terms of `e'`. A term that reads `?now` arithmetically (for example a duration from a date to `?now`) changes continuously and has no finite change points. `across` over such a term requires an explicit `step`, otherwise it is a static error.
+A term that reads `?now` other than in such a comparison (as a value, in date arithmetic, or compared with a value that itself depends on time) changes continuously and has no finite change points. A segmentation of such a term is refused. `across` over it requires an explicit `step` (section 9).
+
+A data-driven boundary needs no special case: `?now >= start` with `start` provided splits at the provided date.
 
 ## 11. Rules to confirm against the engine
 

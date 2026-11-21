@@ -81,7 +81,24 @@ pub(super) struct Evaluation {
     pub(super) demanded: Vec<Demand>,
 }
 
+/// Where the outcome of a comparison with `?now` can change (`CORE.md` 10.4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct TimeRead {
+    pub(super) at: SemanticDateTime,
+    /// The comparison changes right after `at` (`>`, `<=`, `is`), not at it.
+    pub(super) after: bool,
+}
+
 pub(super) fn evaluate(checked: &Checked, root: DefId, request: &Request) -> Evaluation {
+    evaluate_reading_time(checked, root, request).0
+}
+
+/// Evaluates, and reports every comparison with `?now` that evaluation computed.
+pub(super) fn evaluate_reading_time(
+    checked: &Checked,
+    root: DefId,
+    request: &Request,
+) -> (Evaluation, Vec<TimeRead>) {
     let mut evaluator = Evaluator {
         program: &checked.program,
         types: &checked.types,
@@ -115,7 +132,8 @@ pub(super) fn evaluate(checked: &Checked, root: DefId, request: &Request) -> Eva
     for result in &def.results {
         evaluator.demand(frame, result.term, &mut demanded, &mut seen);
     }
-    Evaluation { results, demanded }
+    let reads = evaluator.time_reads();
+    (Evaluation { results, demanded }, reads)
 }
 
 fn join(path: &str, segment: &str) -> String {
@@ -1097,6 +1115,80 @@ impl<'a> Evaluator<'a> {
             BTreeSet::new()
         };
         Analysis::new(outcome, open, ask)
+    }
+
+    fn time_reads(&self) -> Vec<TimeRead> {
+        let program = self.program;
+        let Some(now) = program
+            .implicits
+            .iter()
+            .position(|implicit| matches!(implicit.root, RootBinding::Now))
+            .map(ImplicitId)
+        else {
+            return Vec::new();
+        };
+        let mut reads = Vec::new();
+        for ((frame, term), analysis) in &self.memo {
+            let Term::Op { op, operands } = program.term(*term) else {
+                continue;
+            };
+            let [left, right] = operands.as_slice() else {
+                continue;
+            };
+            let reads_now =
+                |side: &TermId| matches!(program.term(*side), Term::Implicit(id) if *id == now);
+            let (other, op) = if reads_now(left) {
+                (*right, *op)
+            } else if reads_now(right) {
+                let flipped = match op {
+                    Op::Gt => Op::Lt,
+                    Op::Lt => Op::Gt,
+                    Op::Ge => Op::Le,
+                    Op::Le => Op::Ge,
+                    other => *other,
+                };
+                (*left, flipped)
+            } else {
+                continue;
+            };
+            if !analysis.outcome.is_value() {
+                continue;
+            }
+            let Some(other) = self.memo.get(&(*frame, other)) else {
+                unreachable!("BUG: a strict comparison evaluates both operands");
+            };
+            let Outcome::Val(Value::Date(at)) = &other.outcome else {
+                continue;
+            };
+            match op {
+                Op::Ge | Op::Lt => reads.push(TimeRead {
+                    at: at.clone(),
+                    after: false,
+                }),
+                Op::Gt | Op::Le => reads.push(TimeRead {
+                    at: at.clone(),
+                    after: true,
+                }),
+                Op::Is | Op::IsNot => {
+                    reads.push(TimeRead {
+                        at: at.clone(),
+                        after: false,
+                    });
+                    reads.push(TimeRead {
+                        at: at.clone(),
+                        after: true,
+                    });
+                }
+                _ => unreachable!("BUG: {op:?} with a date operand"),
+            }
+        }
+        reads.sort_by(|a, b| {
+            prim::compare(&Value::Date(a.at.clone()), &Value::Date(b.at.clone()))
+                .expect("BUG: a date that compared as a value converts to UTC")
+                .then(a.after.cmp(&b.after))
+        });
+        reads.dedup();
+        reads
     }
 
     fn analysis(&self, frame: FrameId, term: TermId) -> &Analysis {

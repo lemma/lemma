@@ -47,10 +47,12 @@ pub(super) struct Checked {
     pub(super) program: Program,
     /// The static type of every typed term.
     pub(super) types: HashMap<TermId, Type>,
+    pub(super) result_types: HashMap<(DefId, usize), Type>,
 }
 
+/// A node of the dependency graph (`CORE.md` 6.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-enum Node {
+pub(super) enum Node {
     Param(DefId, usize),
     Result(DefId, usize),
     Def(DefId),
@@ -110,13 +112,18 @@ pub(super) fn check(program: Program) -> Result<Checked, Vec<CoreError>> {
     }
     if errors.is_empty() {
         let types = typer.memo;
-        Ok(Checked { program, types })
+        let result_types = typer.result_types;
+        Ok(Checked {
+            program,
+            types,
+            result_types,
+        })
     } else {
         Err(errors)
     }
 }
 
-fn node_name(program: &Program, node: Node) -> String {
+pub(super) fn node_name(program: &Program, node: Node) -> String {
     match node {
         Node::Param(def, index) => {
             let def = program.def(def);
@@ -130,13 +137,14 @@ fn node_name(program: &Program, node: Node) -> String {
     }
 }
 
-struct Graph {
+/// The one dependency graph: the cycle check and the dependency queries read it.
+pub(super) struct Graph {
     nodes: Vec<Node>,
-    edges: BTreeMap<Node, BTreeSet<Node>>,
+    pub(super) edges: BTreeMap<Node, BTreeSet<Node>>,
 }
 
 impl Graph {
-    fn build(program: &Program) -> Self {
+    pub(super) fn build(program: &Program) -> Self {
         let mut nodes = Vec::new();
         let mut edges: BTreeMap<Node, BTreeSet<Node>> = BTreeMap::new();
         for (d, def) in program.defs.iter().enumerate() {

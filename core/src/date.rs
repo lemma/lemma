@@ -148,8 +148,11 @@ impl Date {
                 None => (clock, None),
             };
             let mut fields = clock.split(':');
-            parsed.hour = number(fields.next().unwrap_or_default(), 2, "hour")?;
-            parsed.minute = number(fields.next().unwrap_or_default(), 2, "minute")?;
+            let (Some(hour), Some(minute)) = (fields.next(), fields.next()) else {
+                return Err(format!("'{clock}' is not HH:MM"));
+            };
+            parsed.hour = number(hour, 2, "hour")?;
+            parsed.minute = number(minute, 2, "minute")?;
             if let Some(second) = fields.next() {
                 parsed.second = number(second, 2, "second")?;
             }

@@ -215,7 +215,7 @@ impl Graph {
             state.index += 1;
             state.stack.push(node);
             state.on_stack.insert(node);
-            let successors = graph.edges.get(&node).cloned().unwrap_or_default();
+            let successors = graph.edges[&node].clone();
             for next in &successors {
                 if !state.indices.contains_key(next) {
                     visit(graph, *next, state);

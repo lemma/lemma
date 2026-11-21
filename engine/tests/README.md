@@ -34,7 +34,7 @@ cargo nextest run -p lemma-engine --tests
 | `linear_rule_chain_stack.rs` | Linear rule-chain stack safety (tip-only eval depth; load NF depth) |
 | `load_scaling.rs` | Deep/wide/unless load wall-clock bounds; wide show transitive needed_by pin |
 | `rule_ref_schedule.rs` | Requested-rule missing_data through unless and rule references (And left, Piecewise condition); cross-spec requested evaluation |
-| `eval_allocations.rs` | `SHIPPING_EVAL_ALLOCATIONS` pin: allocations per `Engine::evaluate` on the shipping fixture |
+| `eval_allocations.rs` | `SHIPPING_EVAL_ALLOCATIONS` pin: allocations per `Engine::evaluate` on the shipping fixture; compiled only without the `call-graph-check` feature |
 
 ### Temporal versioning & planning
 

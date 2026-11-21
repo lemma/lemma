@@ -51,10 +51,11 @@ pub(crate) use crate::planning::typing::{
 };
 use crate::string_distance::closest_name;
 use ast::DataValue as ParsedDataValue;
-use indexmap::IndexMap;
+use indexmap::{IndexMap, IndexSet};
 use rust_decimal::Decimal;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::fmt;
+use std::rc::Rc;
 use std::sync::Arc;
 
 /// One `uses` import after its dependency body (or bodies) have been planned.
@@ -177,16 +178,106 @@ pub(crate) struct RowCopy {
     source: Source,
 }
 
-/// Identity of a row reached from the plan being built, for visited sets.
-type RowKey = *const RowInstance;
+/// Identity of a row reached from the plan being built, for visited sets: a row
+/// planning holds, or a row written inline, by the command writing it and the rows its
+/// fields hold.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum RowKey {
+    Planned(*const RowInstance),
+    Inline(usize, Vec<(usize, Vec<LocatedKey>)>),
+}
+
+/// A row a read can land on: one planning holds, or one a `-> with field: value`
+/// command writes when it runs ([`RowOrigin::Inline`]).
+#[derive(Clone)]
+enum RowRef<'s> {
+    Planned(&'s RowInstance),
+    Inline(Rc<InlineRow<'s>>),
+}
+
+/// A row a `-> with field: value` command writes: its spec, the command (the address
+/// of its expression or cell), and the rows each written field's value yields, by data
+/// slot of the row spec's template. A field the command does not write is unset.
+struct InlineRow<'s> {
+    identity: Arc<SpecIdentity>,
+    site: usize,
+    fields: Vec<(usize, Vec<Located<'s>>)>,
+}
+
+/// What a row holds in a data slot: a planned binding, the rows an inline row's written
+/// field yields, or nothing.
+enum Slot<'r, 's> {
+    Bound(&'s RowBinding),
+    Written(&'r [Located<'s>]),
+    Unset,
+}
+
+impl<'s> RowRef<'s> {
+    fn identity(&self) -> &Arc<SpecIdentity> {
+        match self {
+            RowRef::Planned(row) => &row.identity,
+            RowRef::Inline(row) => &row.identity,
+        }
+    }
+
+    fn planned(&self) -> Option<&'s RowInstance> {
+        match self {
+            RowRef::Planned(row) => Some(row),
+            RowRef::Inline(_) => None,
+        }
+    }
+
+    fn is(&self, row: &RowInstance) -> bool {
+        self.planned()
+            .is_some_and(|planned| std::ptr::eq(planned, row))
+    }
+
+    fn key(&self) -> RowKey {
+        match self {
+            RowRef::Planned(row) => RowKey::Planned(*row as *const RowInstance),
+            RowRef::Inline(row) => RowKey::Inline(
+                row.site,
+                row.fields
+                    .iter()
+                    .map(|(slot, rows)| (*slot, rows.iter().map(Located::key).collect()))
+                    .collect(),
+            ),
+        }
+    }
+
+    /// What the row holds in slot `path` of its template `template`.
+    fn slot<'r>(&'r self, template: &ExecutionPlan, path: &DataPath) -> Slot<'r, 's> {
+        match self {
+            RowRef::Planned(row) => match row.get_binding(template, path) {
+                Some(binding) => Slot::Bound(binding),
+                None => Slot::Unset,
+            },
+            RowRef::Inline(row) => {
+                let index = template
+                    .data
+                    .get_index_of(path)
+                    .expect("BUG: an inline row's slot is data of its template");
+                match row.fields.iter().find(|(slot, _)| *slot == index) {
+                    Some((_, rows)) => Slot::Written(rows),
+                    None => Slot::Unset,
+                }
+            }
+        }
+    }
+
+    /// The planned binding of slot `path`; an inline row binds none.
+    fn binding(&self, template: &ExecutionPlan, path: &DataPath) -> Option<&'s RowBinding> {
+        self.planned()?.get_binding(template, path)
+    }
+}
 
 /// A row reached from the plan being built: `context` holds the rows whose contexts
 /// enclose it, outermost first. The last is the row owning it; empty when this plan
 /// owns it.
 #[derive(Clone)]
 struct Located<'s> {
-    row: &'s RowInstance,
-    context: Vec<&'s RowInstance>,
+    row: RowRef<'s>,
+    context: Vec<RowRef<'s>>,
     /// For a global's instance reached through a `uses global x -> effective` slot: that
     /// slot's pin and the row holding the slot (`None` for this plan), which select the
     /// body. The instance sits at the root, so its context does not name the slot.
@@ -202,7 +293,7 @@ struct PinSelection<'s> {
 
 /// Identity of a [`Located`]: its rows, and the slot that selected it when it is a
 /// global's instance ([`Located::selected_by`]).
-type LocatedKey = (
+pub(crate) type LocatedKey = (
     Vec<RowKey>,
     Option<(Vec<RowKey>, *const ImportEffectivePin)>,
 );
@@ -212,7 +303,11 @@ impl<'s> Located<'s> {
         Self::new(row, Vec::new())
     }
 
-    fn new(row: &'s RowInstance, context: Vec<&'s RowInstance>) -> Self {
+    fn new(row: &'s RowInstance, context: Vec<RowRef<'s>>) -> Self {
+        Self::at(RowRef::Planned(row), context)
+    }
+
+    fn at(row: RowRef<'s>, context: Vec<RowRef<'s>>) -> Self {
         Self {
             row,
             context,
@@ -221,15 +316,15 @@ impl<'s> Located<'s> {
     }
 
     /// Context of the rows this row owns.
-    fn inside(&self) -> Vec<&'s RowInstance> {
+    fn inside(&self) -> Vec<RowRef<'s>> {
         let mut context = self.context.clone();
-        context.push(self.row);
+        context.push(self.row.clone());
         context
     }
 
     /// Context of the rows owned by the scope a binding written `hops` instances
     /// above this row names ([`InstanceKey::scope`]).
-    fn context_at(&self, hops: u32) -> Vec<&'s RowInstance> {
+    fn context_at(&self, hops: u32) -> Vec<RowRef<'s>> {
         let hops = usize::try_from(hops).expect("BUG: hops fit usize");
         let len = self.context.len();
         assert!(
@@ -244,14 +339,14 @@ impl<'s> Located<'s> {
     fn scope(&self, hops: u32) -> Option<Located<'s>> {
         let mut context = self.context_at(hops);
         let row = context.pop()?;
-        Some(Located::new(row, context))
+        Some(Located::at(row, context))
     }
 
     fn rows_key(&self) -> Vec<RowKey> {
         self.context
             .iter()
             .chain(std::iter::once(&self.row))
-            .map(|row| *row as RowKey)
+            .map(RowRef::key)
             .collect()
     }
 
@@ -275,11 +370,16 @@ impl<'s> Located<'s> {
         self.context
             .iter()
             .chain(std::iter::once(&self.row))
-            .map(|row| match &row.origin {
-                RowOrigin::Import { alias } => Some(PathSegment::import(alias, &row.identity)),
-                RowOrigin::Numbered { .. }
-                | RowOrigin::Written { .. }
-                | RowOrigin::Inline { .. } => None,
+            .map(|row| match row.planned().map(|row| &row.origin) {
+                Some(RowOrigin::Import { alias }) => {
+                    Some(PathSegment::import(alias, row.identity()))
+                }
+                Some(
+                    RowOrigin::Numbered { .. }
+                    | RowOrigin::Written { .. }
+                    | RowOrigin::Inline { .. },
+                )
+                | None => None,
             })
             .collect()
     }
@@ -291,12 +391,15 @@ struct ForcedRead<'s> {
     end: RowEnd,
 }
 
-/// How [`Graph::template_rule_reads`] treats rule references.
+/// Which reads [`Graph::template_rule_reads`] reports.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RuleWalk {
-    /// Walk the referenced rule's reads in the same context.
+    /// The reads evaluation makes: on rows, and of the row's own data, whose options
+    /// rule, reference end and scales evaluation runs in the row.
+    Evaluate,
+    /// The reads evaluation makes on rows.
     Follow,
-    /// Read the referenced rule, and read data slots too.
+    /// Show's reads: data slots of the row too, and the options rules they read.
     Show,
 }
 
@@ -332,6 +435,46 @@ fn scope_key(scope: &[Vec<Located<'_>>]) -> ScopeKey {
         .iter()
         .map(|rows| rows.iter().map(Located::key).collect())
         .collect()
+}
+
+/// Whether the list cell `list` of `template` can reach a keyed `find` without its
+/// index: a command that drops it (`where`, `sort`, `top`, `with`) lies between the
+/// find and the stored list or `-> key` that indexed it, or the list comes from a
+/// source whose index planning cannot see.
+pub(crate) fn normal_index_dropped(template: &ExecutionPlan, list: NormalFormId) -> bool {
+    let mut current = list;
+    let mut dropped = false;
+    loop {
+        match &template.normal_form(current).kind {
+            NormalFormKind::ListCommand {
+                op: NormalFormListOp::Key { .. },
+                ..
+            } => return dropped,
+            NormalFormKind::ListCommand {
+                list,
+                op:
+                    NormalFormListOp::Predicate { .. }
+                    | NormalFormListOp::Sort { .. }
+                    | NormalFormListOp::Top
+                    | NormalFormListOp::With
+                    | NormalFormListOp::WithRow { .. },
+                ..
+            } => {
+                dropped = true;
+                current = *list;
+            }
+            // A stored list carries its store's index.
+            NormalFormKind::Leaf(LeafKind::DataPath(_)) => return dropped,
+            // Any other list (a rule's value, a member read, a choice between lists) may
+            // arrive without an index: the find may scan.
+            _ => return true,
+        }
+    }
+}
+
+/// Whether `row` is a global's instance; a row written inline is none.
+fn is_global_instance(row: &RowRef<'_>) -> bool {
+    row.planned().is_some_and(semantics::is_global_instance_row)
 }
 
 /// Rows the list command at row level `level` iterates.
@@ -374,6 +517,92 @@ pub(crate) struct Graph<'a> {
     pub(crate) show_edges: BTreeMap<RulePath, BTreeSet<RulePath>>,
     /// Show rules in dependency order: ready rules in path order, first ready first.
     pub(crate) show_order: Vec<RulePath>,
+    /// Starts of one piece of evaluation by another through rows ([`CallNode`]), as
+    /// [`Self::forced_rules`] walks them. With the rule dependencies they form the call
+    /// graph [`Self::check_call_graph`] checks.
+    call_edges: IndexSet<CallEdge>,
+}
+
+/// Rules the expression `id` of `table` reads where it yields rows: the positions
+/// [`Graph::expression_rows`] takes rows from (member bases, list command lists and
+/// appended rows, piecewise bodies).
+fn result_rule_reads(table: &ExprTable<ExpressionKind>, id: ExprId) -> Vec<RulePath> {
+    let mut reads = Vec::new();
+    let mut stack = vec![id];
+    let mut seen: HashSet<ExprId> = HashSet::new();
+    while let Some(at) = stack.pop() {
+        if !seen.insert(at) {
+            continue;
+        }
+        match table.kind(at) {
+            ExpressionKind::RulePath(rule) => reads.push(rule.clone()),
+            ExpressionKind::SpecMember { base, .. } => stack.push(*base),
+            ExpressionKind::ListCommand {
+                list,
+                op: ListOp::With { rows },
+                ..
+            } => {
+                stack.push(*list);
+                stack.extend(rows.iter().copied());
+            }
+            ExpressionKind::ListCommand { list, .. } => stack.push(*list),
+            ExpressionKind::Piecewise(arms) => stack.extend(arms.iter().map(|(_, body)| *body)),
+            _ => {}
+        }
+    }
+    reads
+}
+
+/// A question [`Graph::yielded_rows`] answers: the rows a cell of `template` yields in
+/// the context of row `at` (`scope`: index of the enclosing list commands' rows), or
+/// the rows a read of `end` on row `at` yields.
+#[derive(Clone)]
+enum RowsTask<'s> {
+    Cell {
+        template: &'s ExecutionPlan,
+        at: Located<'s>,
+        cell: NormalFormId,
+        scope: usize,
+    },
+    End {
+        at: Located<'s>,
+        end: RowEnd,
+    },
+}
+
+/// Identity of a [`RowsTask`].
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum RowsTaskKey {
+    Cell(*const ExecutionPlan, LocatedKey, NormalFormId, usize),
+    End(LocatedKey, RowEnd),
+}
+
+impl RowsTask<'_> {
+    fn key(&self) -> RowsTaskKey {
+        match self {
+            RowsTask::Cell {
+                template,
+                at,
+                cell,
+                scope,
+            } => RowsTaskKey::Cell(*template, at.key(), *cell, *scope),
+            RowsTask::End { at, end } => RowsTaskKey::End(at.key(), end.clone()),
+        }
+    }
+}
+
+/// A start of one piece of evaluation by another: the caller, then the started piece.
+type CallEdge = (CallNode, CallNode);
+
+/// A piece of evaluation one piece can start: a rule of the plan being built, run in its
+/// context, or a read of `end` on a row, run in that row's context.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum CallNode {
+    Rule(RulePath),
+    Read(LocatedKey, RowEnd),
+    /// A read made outside the plan's rules: by a consumer of this plan's rows, or of
+    /// rows nested in them ([`Graph::entry_reads`]).
+    Entry,
 }
 
 impl<'a> Graph<'a> {
@@ -1148,8 +1377,9 @@ impl<'a> Graph<'a> {
     /// - [`RuleNode::scale_targets`]: the scale targets of every dynamic unit a
     ///   typed node of the rule holds or writes.
     /// - A `depends_on_rules` edge from each rule to every local rule that is one of
-    ///   its scale targets, so the scale is evaluated before the rule. Uses-qualified
-    ///   targets are member cells, evaluated in the rule's walk, and need no edge.
+    ///   its scale targets, so the scale is evaluated before the rule. A uses-qualified
+    ///   target (`i.x`) is a member cell read on its instance's row: the rules that read
+    ///   forces through the row's deferred bindings are edges too.
     fn plan_unit_scales(
         &mut self,
         resolved_types: &ResolvedTypesMap,
@@ -1223,11 +1453,32 @@ impl<'a> Graph<'a> {
             targets_by_rule.push((rule_path.clone(), targets));
         }
 
-        for (rule_path, targets) in targets_by_rule {
+        // A scale target read through `uses` hops (`i.x`) reads a row: its field's
+        // deferred binding forces its target, as any row read does.
+        let forced_by_scales: Vec<(BTreeSet<RulePath>, Vec<CallEdge>)> = targets_by_rule
+            .iter()
+            .map(|(rule_path, targets)| {
+                let mut reads = Vec::new();
+                let mut edges = BTreeSet::new();
+                for target in targets.iter().filter(|target| {
+                    !crate::planning::execution_plan::reference_target_segments(target).is_empty()
+                }) {
+                    self.target_read(None, target, &mut reads, &mut edges);
+                }
+                let (forced, calls) = self.forced_rules(&CallNode::Rule(rule_path.clone()), reads);
+                edges.extend(forced);
+                (edges, calls)
+            })
+            .collect();
+        for ((rule_path, targets), (forced, calls)) in
+            targets_by_rule.into_iter().zip(forced_by_scales)
+        {
+            self.call_edges.extend(calls);
             let rule_node = self
                 .rules
                 .get_mut(&rule_path)
                 .expect("BUG: rule from unit-scale planning missing in graph");
+            rule_node.depends_on_rules.extend(forced);
             for target in &targets {
                 let local_rule = match target {
                     ReferenceTarget::Rule(path) if path.segments.is_empty() => Some(path.clone()),
@@ -1397,12 +1648,23 @@ impl<'a> Graph<'a> {
     /// final topological sort, which reports the cycle.
     fn add_stored_row_dependency_edges(&mut self) {
         let mut updates: Vec<(RulePath, BTreeSet<RulePath>)> = Vec::new();
+        let mut call_edges: Vec<CallEdge> = Vec::new();
+        let rule_rows = self.rule_rows();
         for (rule_path, rule_node) in &self.rules {
-            let edges = self.forced_rules(self.rule_row_reads(rule_node));
+            let mut inline_forced = BTreeSet::new();
+            let reads = self.rule_row_reads(rule_node, &rule_rows, &mut inline_forced);
+            let (mut edges, calls) = self.forced_rules(&CallNode::Rule(rule_path.clone()), reads);
+            edges.extend(inline_forced);
+            call_edges.extend(calls);
             if !edges.is_empty() {
                 updates.push((rule_path.clone(), edges));
             }
         }
+        // Reads a consumer of this plan's rows makes on the rows this plan wired start
+        // this plan's pieces through those wires; no rule of this plan waits on them.
+        let (_, calls) = self.forced_rules(&CallNode::Entry, self.entry_reads());
+        call_edges.extend(calls);
+        self.call_edges.extend(call_edges);
         for (rule_path, edges) in updates {
             self.rules
                 .get_mut(&rule_path)
@@ -1412,9 +1674,169 @@ impl<'a> Graph<'a> {
         }
     }
 
+    /// Rows each rule of this plan can yield: the rows its result expressions yield
+    /// ([`Self::expression_rows`]), a rule read in them yielding its own. Rules are
+    /// resolved after the rules their results read, without native recursion; spec values
+    /// are acyclic once [`Self::link_spec_values`] succeeded.
+    fn rule_rows<'s>(&'s self) -> HashMap<RulePath, Vec<Located<'s>>> {
+        let mut rows: HashMap<RulePath, Vec<Located<'s>>> = HashMap::new();
+        let mut stack: Vec<(RulePath, bool)> = self
+            .rules
+            .keys()
+            .rev()
+            .map(|rule| (rule.clone(), false))
+            .collect();
+        let mut open: HashSet<RulePath> = HashSet::new();
+        while let Some((rule, ready)) = stack.pop() {
+            if rows.contains_key(&rule) {
+                continue;
+            }
+            let rule_node = &self.rules[&rule];
+            let table = &rule_node.expression.table;
+            if !ready {
+                assert!(
+                    open.insert(rule.clone()),
+                    "BUG: rule '{rule}' yields its own rows after spec values were linked"
+                );
+                stack.push((rule.clone(), true));
+                for (_, result) in &rule_node.branches {
+                    for read in result_rule_reads(table, *result) {
+                        if self.rules.contains_key(&read) && !rows.contains_key(&read) {
+                            stack.push((read, false));
+                        }
+                    }
+                }
+                continue;
+            }
+            let yielded: Vec<Located<'s>> = rule_node
+                .branches
+                .iter()
+                .flat_map(|(_, result)| self.expression_rows(table, *result, &[], &rows))
+                .collect();
+            open.remove(&rule);
+            rows.insert(rule, yielded);
+        }
+        rows
+    }
+
+    /// The targets of the deferred bindings that context `writer` (`None` for this plan)
+    /// owns on `row` and on the rows its bindings hold, read as [`Self::target_read`]
+    /// reads them: rules of this plan go to `forced`, reads on rows to `reads`. A command
+    /// writing a row inline in `writer` resolves them first.
+    fn owned_deferred_reads<'s>(
+        &'s self,
+        row: Located<'s>,
+        writer: Option<&Located<'s>>,
+        reads: &mut Vec<ForcedRead<'s>>,
+        forced: &mut BTreeSet<RulePath>,
+    ) {
+        let writer_key = writer.map(Located::key);
+        let mut pending = vec![row];
+        let mut seen: HashSet<LocatedKey> = HashSet::new();
+        while let Some(at) = pending.pop() {
+            if !seen.insert(at.key()) {
+                continue;
+            }
+            // A row written inline in a field value resolved its own deferred bindings
+            // when its command wrote it.
+            let Some(row) = at.row.planned() else {
+                continue;
+            };
+            for binding in row.bindings.iter().flatten() {
+                match binding {
+                    RowBinding::Deferred { target, hops } => {
+                        if at.scope(*hops).map(|owner| owner.key()) == writer_key {
+                            self.target_read(writer.cloned(), target, reads, forced);
+                        }
+                    }
+                    RowBinding::Instance(nested) => {
+                        pending.push(Located::new(nested, at.inside()));
+                    }
+                    RowBinding::Rows { rows, hops, .. } => {
+                        let owner = at.context_at(*hops);
+                        pending.extend(rows.iter().map(|row| Located::new(row, owner.clone())));
+                    }
+                    RowBinding::Bound(_) => {}
+                }
+            }
+        }
+    }
+
+    /// Reads from outside this plan's rules that resolve a binding this plan wrote: on
+    /// every row this plan wired (its `uses` rows, its stored list rows, and the rows it
+    /// nested in them), a read of each slot it bound to a reference resolving here, and
+    /// of each rule of the row's spec that reads that slot.
+    fn entry_reads(&self) -> Vec<ForcedRead<'_>> {
+        let mut pending: Vec<Located<'_>> = Vec::new();
+        for definition in self.data.values() {
+            if let DataDefinition::Import { row, .. } = definition {
+                pending.push(Located::root(row));
+            }
+        }
+        for source in self.instance_lists.sources.values() {
+            pending.extend(source.store.shape_rows().map(|row| Located::root(row)));
+        }
+        let mut reads = Vec::new();
+        while let Some(at) = pending.pop() {
+            let template = self.template_of(&at.row);
+            let row = at
+                .row
+                .planned()
+                .expect("BUG: the rows a plan wires are planned rows");
+            for (slot, binding) in row.bindings.iter().enumerate() {
+                match binding {
+                    None | Some(RowBinding::Bound(_)) => {}
+                    Some(RowBinding::Instance(nested)) => {
+                        pending.push(Located::new(nested, at.inside()));
+                    }
+                    Some(RowBinding::Rows { rows, hops, .. }) => {
+                        let owner = at.context_at(*hops);
+                        pending.extend(rows.iter().map(|row| Located::new(row, owner.clone())));
+                    }
+                    Some(RowBinding::Deferred { hops, .. }) => {
+                        let resolves_here =
+                            usize::try_from(*hops).is_ok_and(|hops| hops == at.context.len());
+                        if !resolves_here {
+                            continue;
+                        }
+                        let (path, _) = template
+                            .data
+                            .get_index(slot)
+                            .expect("BUG: row binding slot is template data");
+                        reads.push(ForcedRead {
+                            at: at.clone(),
+                            end: RowEnd::Data(path.clone()),
+                        });
+                        for rule in template.rules.keys() {
+                            let end = RowEnd::Rule(rule.clone());
+                            if template
+                                .row_end_reads(&end)
+                                .iter()
+                                .any(|read| read.slot == *path)
+                            {
+                                reads.push(ForcedRead {
+                                    at: at.clone(),
+                                    end,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        reads
+    }
+
     /// Reads rule `rule_node` of this plan makes on rows: row fields of the lists its
-    /// commands iterate, and members of the rows its expressions yield.
-    fn rule_row_reads<'s>(&'s self, rule_node: &RuleNode<'_>) -> Vec<ForcedRead<'s>> {
+    /// commands iterate, and members of the rows its expressions yield (`rule_rows`: the
+    /// rows each rule yields, [`Self::rule_rows`]). Rules of this plan that rows the rule
+    /// writes inline force when written go to `inline_forced`.
+    fn rule_row_reads<'s>(
+        &'s self,
+        rule_node: &RuleNode<'_>,
+        rule_rows: &HashMap<RulePath, Vec<Located<'s>>>,
+        inline_forced: &mut BTreeSet<RulePath>,
+    ) -> Vec<ForcedRead<'s>> {
         let table = &rule_node.expression.table;
         let mut reads: Vec<ForcedRead<'s>> = Vec::new();
         // `scope` holds the rows each enclosing list command iterates, by row
@@ -1454,7 +1876,7 @@ impl<'a> Graph<'a> {
                                 *level == depth,
                                 "BUG: list command row level {level} but converted at scope depth {depth}"
                             );
-                        inner.push(self.expression_rows(table, *list, &scope));
+                        inner.push(self.expression_rows(table, *list, &scope, rule_rows));
                     }
                     match op {
                         ListOp::Reduce {
@@ -1470,22 +1892,46 @@ impl<'a> Graph<'a> {
                             for key in keys {
                                 stack.push((*key, scope.clone()));
                             }
+                            // A keyed find over rows without an index scans their key
+                            // fields, as it does over a stored list whose rows leave a key
+                            // field unset: run data may supply it, and the index does not
+                            // hold the run-data keys.
+                            let (fields, dropped) = self.find_key_fields(table, *list);
+                            let rows = self.expression_rows(table, *list, &scope, rule_rows);
+                            if dropped || self.key_unset(&rows, &fields) {
+                                for row in &rows {
+                                    reads.extend(self.key_field_reads(row, &fields));
+                                }
+                            }
+                        }
+                        // A key scan reads every row's key fields.
+                        ListOp::Key { fields } => {
+                            for row in self.expression_rows(table, *list, &scope, rule_rows) {
+                                reads.extend(self.key_field_reads(&row, fields));
+                            }
                         }
                         ListOp::Top { n } => stack.push((*n, scope.clone())),
                         ListOp::With { rows } => {
                             for row in rows {
                                 stack.push((*row, scope.clone()));
                             }
+                            reads.extend(self.appended_key_reads(table, *list, &scope, rule_rows));
                         }
                         ListOp::WithRow { fields, .. } => {
+                            reads.extend(self.appended_key_reads(table, *list, &scope, rule_rows));
                             for (_, value) in fields {
                                 stack.push((*value, scope.clone()));
+                                // A row written inline holds the field values' rows: the
+                                // deferred bindings this plan owns in them resolve when
+                                // the row is written.
+                                for row in self.expression_rows(table, *value, &scope, rule_rows) {
+                                    self.owned_deferred_reads(row, None, &mut reads, inline_forced);
+                                }
                             }
                         }
                         ListOp::First
                         | ListOp::Last
                         | ListOp::Count
-                        | ListOp::Key { .. }
                         | ListOp::Reduce { argument: None, .. }
                         | ListOp::Sort { argument: None, .. } => {}
                     }
@@ -1493,7 +1939,7 @@ impl<'a> Graph<'a> {
                 ExpressionKind::SpecMember {
                     base, path, name, ..
                 } => {
-                    for row in self.expression_rows(table, *base, &scope) {
+                    for row in self.expression_rows(table, *base, &scope, rule_rows) {
                         reads.extend(self.member_read(row, path, name));
                     }
                     stack.push((*base, scope.clone()));
@@ -1504,30 +1950,167 @@ impl<'a> Graph<'a> {
         reads
     }
 
-    /// Rules of this plan the reads `reads` force, following every read they open.
-    fn forced_rules<'s>(&'s self, mut reads: Vec<ForcedRead<'s>>) -> BTreeSet<RulePath> {
+    /// Key reads a `-> with` command appending rows to keyed `list` makes: the keys of
+    /// every row of the list, which the appended rows' keys are checked against.
+    fn appended_key_reads<'s>(
+        &'s self,
+        table: &ExprTable<ExpressionKind>,
+        list: ExprId,
+        scope: &[Vec<Located<'s>>],
+        rule_rows: &HashMap<RulePath, Vec<Located<'s>>>,
+    ) -> Vec<ForcedRead<'s>> {
+        let (fields, _) = self.find_key_fields(table, list);
+        if fields.is_empty() {
+            return Vec::new();
+        }
+        self.expression_rows(table, list, scope, rule_rows)
+            .iter()
+            .flat_map(|row| self.key_field_reads(row, &fields))
+            .collect()
+    }
+
+    /// Whether a planned row of `rows` leaves a key field of `fields` unset: run data
+    /// may supply it. Run data supplies no field of a row written inline.
+    fn key_unset(&self, rows: &[Located<'_>], fields: &[DataPath]) -> bool {
+        rows.iter().any(|at| {
+            let Some(row) = at.row.planned() else {
+                return false;
+            };
+            let template = self.template_of_row(row);
+            fields.iter().any(|field| {
+                template.data.contains_key(field) && row.get_binding(template, field).is_none()
+            })
+        })
+    }
+
+    /// Reads of the key fields `fields` on `row`. A key field that is not data of the
+    /// row's spec reads nothing here: it is the `-> key` planning error.
+    fn key_field_reads<'s>(
+        &'s self,
+        row: &Located<'s>,
+        fields: &[DataPath],
+    ) -> Vec<ForcedRead<'s>> {
+        let template = self.template_of(&row.row);
+        fields
+            .iter()
+            .filter(|field| template.data.contains_key(*field))
+            .map(|field| ForcedRead {
+                at: row.clone(),
+                end: RowEnd::Data(field.clone()),
+            })
+            .collect()
+    }
+
+    /// Key fields of a keyed `find` over `list` in a rule of this plan, and whether a
+    /// command between the find and the key drops the index: the key of the list (the
+    /// nearest `-> key` along the commands that keep its rows, or the declared key of an
+    /// instance list), dropped when a `where`, `sort`, `top` or `with` lies between. A
+    /// stored list carries its store's index and `-> key` builds one, so a find straight
+    /// over either probes the index. Empty for a numbered list.
+    fn find_key_fields(
+        &self,
+        table: &ExprTable<ExpressionKind>,
+        list: ExprId,
+    ) -> (Vec<DataPath>, bool) {
+        let mut current = list;
+        let mut dropped = false;
+        loop {
+            match table.kind(current) {
+                ExpressionKind::ListCommand {
+                    op: ListOp::Key { fields },
+                    ..
+                } => return (fields.clone(), dropped),
+                ExpressionKind::ListCommand {
+                    list,
+                    op:
+                        ListOp::Predicate { .. }
+                        | ListOp::Sort { .. }
+                        | ListOp::Top { .. }
+                        | ListOp::With { .. }
+                        | ListOp::WithRow { .. },
+                    ..
+                } => {
+                    dropped = true;
+                    current = *list;
+                }
+                ExpressionKind::DataPath(path) => {
+                    let fields = match self
+                        .instance_lists
+                        .sources
+                        .get(path)
+                        .map(|source| &source.key)
+                    {
+                        Some(ListKey::Fields(fields)) => {
+                            fields.iter().map(|field| field.path.clone()).collect()
+                        }
+                        Some(ListKey::Numbered) | None => Vec::new(),
+                    };
+                    return (fields, dropped);
+                }
+                _ => return (Vec::new(), dropped),
+            }
+        }
+    }
+
+    /// Rules of this plan the reads `reads` force, following every read they open, and
+    /// the starts each read makes ([`CallNode`]): `from` starts `reads`.
+    fn forced_rules<'s>(
+        &'s self,
+        from: &CallNode,
+        reads: Vec<ForcedRead<'s>>,
+    ) -> (BTreeSet<RulePath>, Vec<CallEdge>) {
         let mut edges: BTreeSet<RulePath> = BTreeSet::new();
+        let mut calls: Vec<CallEdge> = Vec::new();
         let mut visited: HashSet<(LocatedKey, RowEnd)> = HashSet::new();
-        while let Some(read) = reads.pop() {
+        let mut pending: Vec<(CallNode, ForcedRead<'s>)> =
+            reads.into_iter().map(|read| (from.clone(), read)).collect();
+        while let Some((caller, read)) = pending.pop() {
+            let node = CallNode::Read(read.at.key(), read.end.clone());
+            calls.push((caller, node.clone()));
             if !visited.insert((read.at.key(), read.end.clone())) {
                 continue;
             }
+            let mut reads: Vec<ForcedRead<'s>> = Vec::new();
+            let mut landed: BTreeSet<RulePath> = BTreeSet::new();
             for landing in self.pin_landing(&read.at) {
                 match landing {
                     Landing::Row(pin_read) => reads.push(pin_read),
                     Landing::Plan(RowEnd::Rule(rule)) => {
-                        edges.insert(rule);
+                        landed.insert(rule);
                     }
                     Landing::Plan(RowEnd::Data(_)) => {}
                 }
             }
-            let row = read.at.row;
-            let template = self.template_of_row(row);
-            if let RowEnd::Data(path) = &read.end {
+            let row = &read.at.row;
+            let template = self.template_of(row);
+            let written = match &read.end {
+                RowEnd::Data(path) => matches!(row.slot(template, path), Slot::Written(_)),
+                RowEnd::Rule(_) => false,
+            };
+            // A field a row written inline holds is the value its command wrote, read as
+            // the writing plan planned it.
+            if let (RowEnd::Data(path), false) = (&read.end, written) {
                 // A read of the slot needs the scales of its type, as evaluation forces
                 // them ([`ExecutionPlan::data_scale_targets`]).
                 for target in template.data_scale_targets(path) {
-                    self.target_read(Some(read.at.clone()), target, &mut reads, &mut edges);
+                    self.target_read(Some(read.at.clone()), target, &mut reads, &mut landed);
+                }
+                // An options rule of the slot runs in the row before the slot is read.
+                if let Some(options) = template.options_rule_of(path) {
+                    reads.push(ForcedRead {
+                        at: read.at.clone(),
+                        end: RowEnd::Rule(options),
+                    });
+                }
+                // A slot the row does not bind, whose reference ends at a rule of the
+                // row's spec, reads that rule in the row.
+                if matches!(row.slot(template, path), Slot::Unset) {
+                    if let Some(ReferenceEnd::Rule(rule)) = template.reference_ends.get(path) {
+                        reads.push(ForcedRead {
+                            at: read.at.clone(),
+                            end: RowEnd::Rule(rule.clone()),
+                        });
+                    }
                 }
             }
             let slots: Vec<DataPath> = match &read.end {
@@ -1539,17 +2122,166 @@ impl<'a> Graph<'a> {
                     .collect(),
             };
             for slot in &slots {
-                if let Some(RowBinding::Deferred { target, hops }) = row.get_binding(template, slot)
-                {
+                if let Some(RowBinding::Deferred { target, hops }) = row.binding(template, slot) {
                     let owner = read.at.scope(*hops);
-                    self.target_read(owner, target, &mut reads, &mut edges);
+                    self.target_read(owner, target, &mut reads, &mut landed);
                 }
             }
             if let RowEnd::Rule(rule) = &read.end {
-                self.template_rule_reads(template, rule, &read.at, &mut reads, RuleWalk::Follow);
+                self.template_rule_reads(template, rule, &read.at, &mut reads, RuleWalk::Evaluate);
+                // The rule's scales are forced in the row before its body runs.
+                let scales = &template
+                    .rules
+                    .get(rule)
+                    .unwrap_or_else(|| {
+                        panic!(
+                            "BUG: row rule '{rule}' missing from template plan '{}'",
+                            template.spec_name
+                        )
+                    })
+                    .scale_dependencies;
+                for target in scales {
+                    self.target_read(Some(read.at.clone()), target, &mut reads, &mut landed);
+                }
+            }
+            for rule in &landed {
+                calls.push((node.clone(), CallNode::Rule(rule.clone())));
+            }
+            edges.extend(landed);
+            pending.extend(reads.into_iter().map(|opened| (node.clone(), opened)));
+        }
+        (edges, calls)
+    }
+
+    /// The call graph of this plan: each piece of evaluation (a rule of this plan, a
+    /// read of an end on a row) with the pieces it can start, those a rule depends on
+    /// and those [`Self::forced_rules`] found through rows. Its nodes and edges, in a
+    /// fixed order.
+    fn call_graph(&self) -> (IndexSet<CallNode>, Vec<Vec<usize>>) {
+        let mut nodes: IndexSet<CallNode> = IndexSet::new();
+        let mut edges: Vec<(usize, usize)> = Vec::new();
+        for (path, rule) in &self.rules {
+            let (from, _) = nodes.insert_full(CallNode::Rule(path.clone()));
+            for dependency in &rule.depends_on_rules {
+                let (to, _) = nodes.insert_full(CallNode::Rule(dependency.clone()));
+                edges.push((from, to));
             }
         }
-        edges
+        for (from, to) in &self.call_edges {
+            let (from, _) = nodes.insert_full(from.clone());
+            let (to, _) = nodes.insert_full(to.clone());
+            edges.push((from, to));
+        }
+        let mut children: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
+        for (from, to) in edges {
+            if !children[from].contains(&to) {
+                children[from].push(to);
+            }
+        }
+        (nodes, children)
+    }
+
+    /// The call graph by site, for the `call-graph-check` feature to check evaluation's
+    /// starts against. A global's instance is named by its rows: the slot that selected
+    /// it is not part of the site. A read on a row written inline, or on a row it holds,
+    /// has no site: evaluation makes that row when the command runs, and checks the
+    /// starts inside it against its template's graph. Its callers start, through it,
+    /// what it starts outside it.
+    #[cfg(feature = "call-graph-check")]
+    pub(crate) fn call_graph_export(&self) -> execution_plan::CallGraph {
+        let (nodes, children) = self.call_graph();
+        let site = |node: &CallNode| match node {
+            CallNode::Rule(path) => Some(execution_plan::CallSite::Rule(path.clone())),
+            CallNode::Read((rows, _), end) => rows
+                .iter()
+                .map(|row| match row {
+                    RowKey::Planned(row) => Some(*row as usize),
+                    RowKey::Inline(..) => None,
+                })
+                .collect::<Option<Vec<usize>>>()
+                .map(|rows| execution_plan::CallSite::Read(rows, end.clone())),
+            CallNode::Entry => None,
+        };
+        let sites: Vec<Option<execution_plan::CallSite>> = nodes.iter().map(site).collect();
+        let mut callees: HashMap<execution_plan::CallSite, Vec<execution_plan::CallSite>> =
+            HashMap::new();
+        for index in 0..nodes.len() {
+            // The entry is no piece: what it starts, a start from outside the plan does.
+            let Some(caller) = &sites[index] else {
+                continue;
+            };
+            let out = callees.entry(caller.clone()).or_default();
+            let mut pending: Vec<usize> = children[index].clone();
+            let mut seen: HashSet<usize> = HashSet::new();
+            while let Some(callee) = pending.pop() {
+                if !seen.insert(callee) {
+                    continue;
+                }
+                match &sites[callee] {
+                    Some(callee) => {
+                        if !out.contains(callee) {
+                            out.push(callee.clone());
+                        }
+                    }
+                    None => {
+                        assert!(
+                            !matches!(nodes.get_index(callee), Some(CallNode::Entry)),
+                            "BUG: nothing starts the entry"
+                        );
+                        pending.extend(children[callee].iter().copied());
+                    }
+                }
+            }
+        }
+        execution_plan::CallGraph {
+            callees,
+            depth: self.check_call_graph(),
+        }
+    }
+
+    /// Check that no piece of evaluation can start itself, directly or through other
+    /// pieces, and return the longest chain of nested starts: evaluation nests at most
+    /// that many pieces. The rule-level sort and the forced-edge checks report every
+    /// cycle a spec can write, so a cycle here is a missed planning edge.
+    fn check_call_graph(&self) -> usize {
+        let (nodes, children) = self.call_graph();
+        // Depth-first, without native recursion: `depth[n]` is the longest chain from
+        // `n`, filled after its children; `on_path` holds the nodes being expanded.
+        let mut depth: Vec<Option<usize>> = vec![None; nodes.len()];
+        let mut on_path: Vec<bool> = vec![false; nodes.len()];
+        let mut longest = 0;
+        for start in 0..nodes.len() {
+            if depth[start].is_some() {
+                continue;
+            }
+            let mut stack: Vec<(usize, usize)> = vec![(start, 0)];
+            on_path[start] = true;
+            while let Some(&mut (node, ref mut next)) = stack.last_mut() {
+                if let Some(&child) = children[node].get(*next) {
+                    *next += 1;
+                    assert!(
+                        !on_path[child],
+                        "BUG: planning accepted a cycle of evaluation starts through {:?}",
+                        nodes.get_index(child).expect("BUG: a call node is indexed")
+                    );
+                    if depth[child].is_none() {
+                        on_path[child] = true;
+                        stack.push((child, 0));
+                    }
+                    continue;
+                }
+                let below = children[node]
+                    .iter()
+                    .map(|&child| depth[child].expect("BUG: a child finishes before its caller"))
+                    .max()
+                    .unwrap_or(0);
+                depth[node] = Some(below + 1);
+                longest = longest.max(below + 1);
+                on_path[node] = false;
+                stack.pop();
+            }
+        }
+        longest
     }
 
     /// The Show graph through `uses` imports: every import rule the rules of this plan
@@ -1561,10 +2293,13 @@ impl<'a> Graph<'a> {
     fn reached_imports(&self) -> ShowImports {
         let mut out = ShowImports::default();
         let mut pending: Vec<(Located<'_>, RulePath)> = Vec::new();
+        let rule_rows = self.rule_rows();
         for (rule_path, rule_node) in &self.rules {
-            let mut reads = self.rule_row_reads(rule_node);
+            let mut inline_forced = BTreeSet::new();
+            let mut reads = self.rule_row_reads(rule_node, &rule_rows, &mut inline_forced);
             self.scale_target_show_reads(None, &rule_node.scale_targets, &mut reads);
-            let (edges, data) = self.show_reads(reads, &mut pending, &mut out);
+            let (mut edges, data) = self.show_reads(reads, &mut pending, &mut out);
+            edges.extend(inline_forced);
             out.edges.insert(rule_path.clone(), edges);
             out.data_reads.insert(rule_path.clone(), data);
         }
@@ -1580,10 +2315,10 @@ impl<'a> Graph<'a> {
             if !walked.insert((path.clone(), at.key())) {
                 continue;
             }
-            let template = self.template_of_row(at.row);
+            let template = self.template_of(&at.row);
             out.rules
                 .entry(path.clone())
-                .or_insert_with(|| (at.row.identity.as_ref().clone(), rule.clone()));
+                .or_insert_with(|| (at.row.identity().as_ref().clone(), rule.clone()));
             let mut reads = Vec::new();
             self.template_rule_reads(template, &rule, &at, &mut reads, RuleWalk::Show);
             let scale_targets = &template
@@ -1696,8 +2431,8 @@ impl<'a> Graph<'a> {
                 continue;
             }
             landings.extend(self.pin_landing(&read.at));
-            let row = read.at.row;
-            let template = self.template_of_row(row);
+            let row = read.at.row.clone();
+            let template = self.template_of(&row);
             let segments = read.at.import_segments();
             match (&read.end, segments) {
                 (RowEnd::Rule(rule), Some(segments)) => {
@@ -1707,7 +2442,7 @@ impl<'a> Graph<'a> {
                 (RowEnd::Rule(rule), None) => {
                     for field_read in template.row_end_reads(&read.end) {
                         if let Some(RowBinding::Deferred { target, hops }) =
-                            row.get_binding(template, &field_read.slot)
+                            row.binding(template, &field_read.slot)
                         {
                             landings.extend(self.target_landing(read.at.scope(*hops), target));
                         }
@@ -1721,19 +2456,23 @@ impl<'a> Graph<'a> {
                     );
                 }
                 (RowEnd::Data(slot), segments) => {
+                    let held = row.slot(template, slot);
                     // A read of the slot needs the scales of its type, as evaluation
-                    // forces them ([`ExecutionPlan::data_scale_targets`]).
-                    self.scale_target_show_reads(
-                        Some(read.at.clone()),
-                        template.data_scale_targets(slot),
-                        &mut reads,
-                    );
-                    match row.get_binding(template, slot) {
-                        Some(RowBinding::Deferred { target, hops }) => {
+                    // forces them ([`ExecutionPlan::data_scale_targets`]); a field written
+                    // inline is read as the writing plan planned it.
+                    if !matches!(held, Slot::Written(_)) {
+                        self.scale_target_show_reads(
+                            Some(read.at.clone()),
+                            template.data_scale_targets(slot),
+                            &mut reads,
+                        );
+                    }
+                    match held {
+                        Slot::Bound(RowBinding::Deferred { target, hops }) => {
                             landings.extend(self.target_landing(read.at.scope(*hops), target));
                         }
-                        Some(_) => {}
-                        None => {
+                        Slot::Bound(_) | Slot::Written(_) => {}
+                        Slot::Unset => {
                             let Some(segments) = segments else {
                                 continue;
                             };
@@ -1759,7 +2498,7 @@ impl<'a> Graph<'a> {
                                             data: slot.data.clone(),
                                         };
                                         out.data
-                                            .insert(path.clone(), row.identity.as_ref().clone());
+                                            .insert(path.clone(), row.identity().as_ref().clone());
                                         data.insert(path);
                                     }
                                 }
@@ -1785,6 +2524,31 @@ impl<'a> Graph<'a> {
         reads: &mut Vec<ForcedRead<'s>>,
         edges: &mut BTreeSet<RulePath>,
     ) {
+        // The `uses` slots the target names on the way are read on each row they hop
+        // through.
+        let aliases: Vec<String> =
+            crate::planning::execution_plan::reference_target_segments(target)
+                .iter()
+                .map(|segment| segment.uses.to_string())
+                .collect();
+        if let Some((first, rest)) = aliases.split_first() {
+            let start = match owner.clone() {
+                Some(at) => {
+                    reads.push(ForcedRead {
+                        at: at.clone(),
+                        end: RowEnd::Data(DataPath::local(first.clone())),
+                    });
+                    self.import_hops(at, &DataPath::local(first.clone()))
+                }
+                None => self.plan_slot_rows(&DataPath::local(first.clone())),
+            };
+            let hops: Vec<RowEnd> = rest
+                .iter()
+                .map(|alias| RowEnd::Data(DataPath::local(alias.clone())))
+                .collect();
+            let (hop_reads, _) = self.hop_reads(start, &hops);
+            reads.extend(hop_reads);
+        }
         for landing in self.target_landing(owner, target) {
             match landing {
                 Landing::Row(read) => reads.push(read),
@@ -1847,14 +2611,12 @@ impl<'a> Graph<'a> {
         });
         let mut context = at.context.clone();
         let holder = context.pop();
-        let data = match holder {
-            Some(holder) => &self.template_of_row(holder).data,
+        let data = match &holder {
+            Some(holder) => &self.template_of(holder).data,
             None => &self.data,
         };
         let is_body = |candidates: &BTreeMap<SpecIdentity, Arc<RowInstance>>| {
-            candidates
-                .values()
-                .any(|body| std::ptr::eq(body.as_ref(), at.row))
+            candidates.values().any(|body| at.row.is(body))
         };
         let pins: Vec<&ImportEffectivePin> = data
             .values()
@@ -1866,10 +2628,9 @@ impl<'a> Graph<'a> {
                     ..
                 } => {
                     let reads_at = match global {
-                        Some(key) if holder.is_none() => self
-                            .global_rows(key)
-                            .into_iter()
-                            .any(|row| std::ptr::eq(row, at.row)),
+                        Some(key) if holder.is_none() => {
+                            self.global_rows(key).into_iter().any(|row| at.row.is(row))
+                        }
                         Some(_) => false,
                         None => is_body(candidates),
                     };
@@ -1882,9 +2643,9 @@ impl<'a> Graph<'a> {
             .into_iter()
             .chain(pins.into_iter().map(|pin| {
                 let end = pin_end(pin);
-                match holder {
+                match &holder {
                     Some(row) => Landing::Row(ForcedRead {
-                        at: Located::new(row, context.clone()),
+                        at: Located::at(row.clone(), context.clone()),
                         end,
                     }),
                     None => Landing::Plan(end),
@@ -1939,10 +2700,10 @@ impl<'a> Graph<'a> {
     /// Reads landing on rows while `rule` of `template` evaluates in the context of
     /// row `at`: every [`NormalFormKind::RowField`] reads rows of the list command at
     /// its level, and a [`NormalFormKind::SpecMember`] reads the rows its base yields.
-    /// Rule-reference cells walk the referenced rule in the same context.
+    /// A rule-reference cell reads the referenced rule on `at`, which runs in the same
+    /// context.
     ///
-    /// [`RuleWalk::Show`] stops at rule references instead, reading the rule on `at`, and
-    /// also reads every data slot of `template` the rule reads on `at`: the direct reads
+    /// [`RuleWalk::Show`] also reads every data slot of `template` the rule reads on `at`: the direct reads
     /// of one Show rule.
     fn template_rule_reads<'s>(
         &'s self,
@@ -1952,16 +2713,11 @@ impl<'a> Graph<'a> {
         reads: &mut Vec<ForcedRead<'s>>,
         walk: RuleWalk,
     ) {
-        let mut rules: Vec<RulePath> = vec![rule.clone()];
-        let mut walked: BTreeSet<RulePath> = BTreeSet::new();
         let mut visited: HashSet<(NormalFormId, ScopeKey)> = HashSet::new();
-        while let Some(rule) = rules.pop() {
-            if !walked.insert(rule.clone()) {
-                continue;
-            }
+        {
             let root = template
                 .rules
-                .get(&rule)
+                .get(rule)
                 .unwrap_or_else(|| {
                     panic!(
                         "BUG: row rule '{rule}' missing from template plan '{}'",
@@ -1975,17 +2731,25 @@ impl<'a> Graph<'a> {
                     continue;
                 }
                 let nf = template.normal_form(id);
+                // A referenced rule runs in the row as its own read.
                 if let Some(target) = &nf.rule_ref {
-                    match walk {
-                        RuleWalk::Follow => rules.push(target.clone()),
-                        RuleWalk::Show => reads.push(ForcedRead {
-                            at: at.clone(),
-                            end: RowEnd::Rule(target.clone()),
-                        }),
-                    }
+                    reads.push(ForcedRead {
+                        at: at.clone(),
+                        end: RowEnd::Rule(target.clone()),
+                    });
                     continue;
                 }
                 match &nf.kind {
+                    NormalFormKind::Leaf(LeafKind::DataPath(path))
+                        if walk == RuleWalk::Evaluate =>
+                    {
+                        if !matches!(template.data.get(path), Some(DataDefinition::Import { .. })) {
+                            reads.push(ForcedRead {
+                                at: at.clone(),
+                                end: RowEnd::Data(path.clone()),
+                            });
+                        }
+                    }
                     NormalFormKind::Leaf(LeafKind::DataPath(path)) if walk == RuleWalk::Show => {
                         if !matches!(template.data.get(path), Some(DataDefinition::Import { .. })) {
                             reads.push(ForcedRead {
@@ -2027,20 +2791,20 @@ impl<'a> Graph<'a> {
                             }
                         }
                         for base_row in self.normal_cell_rows(template, *base, at, &scope) {
-                            for held in self.hops_rows(vec![base_row], hops) {
-                                reads.push(ForcedRead {
-                                    at: held,
-                                    end: last.clone(),
-                                });
-                            }
+                            let (hop_reads, held) = self.hop_reads(vec![base_row], hops);
+                            reads.extend(hop_reads);
+                            reads.extend(held.into_iter().map(|held| ForcedRead {
+                                at: held,
+                                end: last.clone(),
+                            }));
                         }
                         stack.push((*base, scope.clone()));
                     }
                     NormalFormKind::ListCommand {
                         list,
+                        op,
                         args,
                         row_level,
-                        ..
                     } => {
                         stack.push((*list, scope.clone()));
                         let mut inner = scope.clone();
@@ -2053,6 +2817,60 @@ impl<'a> Graph<'a> {
                             );
                             inner.push(self.normal_cell_rows(template, *list, at, &scope));
                         }
+                        // A key scan, or a keyed find over rows without an index, reads
+                        // every row's key fields, as a find over stored rows that leave a
+                        // key field unset does: run data may supply it.
+                        let list_key = || match &template.result_type(*list).specifications {
+                            TypeSpecification::List {
+                                key: ListKey::Fields(fields),
+                                ..
+                            } => fields.iter().map(|field| field.path.clone()).collect(),
+                            _ => Vec::new(),
+                        };
+                        let (key_fields, dropped): (Vec<DataPath>, bool) = match op {
+                            NormalFormListOp::Key { fields } => (fields.clone(), true),
+                            // Rows appended to a keyed list are checked against the
+                            // keys of its rows.
+                            NormalFormListOp::With | NormalFormListOp::WithRow { .. } => {
+                                (list_key(), true)
+                            }
+                            NormalFormListOp::Find => {
+                                match &template.result_type(*list).specifications {
+                                    TypeSpecification::List {
+                                        key: ListKey::Fields(fields),
+                                        ..
+                                    } => (
+                                        fields.iter().map(|field| field.path.clone()).collect(),
+                                        normal_index_dropped(template, *list),
+                                    ),
+                                    _ => (Vec::new(), true),
+                                }
+                            }
+                            _ => (Vec::new(), true),
+                        };
+                        if !key_fields.is_empty() {
+                            let rows = self.normal_cell_rows(template, *list, at, &scope);
+                            if dropped || self.key_unset(&rows, &key_fields) {
+                                for row in &rows {
+                                    reads.extend(self.key_field_reads(row, &key_fields));
+                                }
+                            }
+                        }
+                        // A row written inline holds the field values' rows: the deferred
+                        // bindings the row's context owns in them resolve when the row is
+                        // written, there.
+                        if let NormalFormListOp::WithRow { .. } = op {
+                            let mut forced = BTreeSet::new();
+                            for arg in args {
+                                for row in self.normal_cell_rows(template, *arg, at, &inner) {
+                                    self.owned_deferred_reads(row, Some(at), reads, &mut forced);
+                                }
+                            }
+                            assert!(
+                                forced.is_empty(),
+                                "BUG: a target read in a row's context lands on a rule of this plan"
+                            );
+                        }
                         for arg in args {
                             stack.push((*arg, inner.clone()));
                         }
@@ -2063,85 +2881,16 @@ impl<'a> Graph<'a> {
         }
     }
 
-    /// Rows the cell `id` of `template` can yield while it evaluates in the context of
-    /// row `at`, with `scope` the rows of the enclosing list commands. A single row
-    /// picked from a list (`first`, `find`) stands in for all of the list's rows.
-    fn normal_cell_rows<'s>(
-        &'s self,
-        template: &'s ExecutionPlan,
-        id: NormalFormId,
-        at: &Located<'s>,
-        scope: &[Vec<Located<'s>>],
-    ) -> Vec<Located<'s>> {
-        let mut memo: HashMap<NormalFormId, Vec<Located<'s>>> = HashMap::new();
-        let mut stack: Vec<(NormalFormId, bool)> = vec![(id, false)];
-        while let Some((cell, ready)) = stack.pop() {
-            if memo.contains_key(&cell) {
-                continue;
-            }
-            let nf = template.normal_form(cell);
-            let children: Vec<NormalFormId> = if nf.rule_ref.is_some() {
-                Vec::new()
-            } else {
-                match &nf.kind {
-                    NormalFormKind::SpecMember { base, .. } => vec![*base],
-                    NormalFormKind::ListCommand {
-                        list,
-                        op: NormalFormListOp::With,
-                        args,
-                        ..
-                    } => std::iter::once(*list).chain(args.iter().copied()).collect(),
-                    NormalFormKind::ListCommand { list, .. } => vec![*list],
-                    NormalFormKind::Piecewise(arms) => arms.iter().map(|(_, body)| *body).collect(),
-                    _ => Vec::new(),
-                }
-            };
-            if !ready {
-                stack.push((cell, true));
-                stack.extend(children.into_iter().map(|child| (child, false)));
-                continue;
-            }
-            let child_rows = |memo: &HashMap<NormalFormId, Vec<Located<'s>>>| -> Vec<Located<'s>> {
-                children
-                    .iter()
-                    .flat_map(|child| memo[child].iter().cloned())
-                    .collect()
-            };
-            let rows = match (&nf.rule_ref, &nf.kind) {
-                (Some(rule), _) => self.end_rows(at.clone(), &RowEnd::Rule(rule.clone())),
-                (None, NormalFormKind::Leaf(LeafKind::DataPath(path))) => {
-                    self.end_rows(at.clone(), &RowEnd::Data(path.clone()))
-                }
-                (None, NormalFormKind::Leaf(LeafKind::RowValue { level })) => {
-                    level_rows(scope, *level).to_vec()
-                }
-                (None, NormalFormKind::RowField { level, end, .. }) => level_rows(scope, *level)
-                    .iter()
-                    .flat_map(|row| self.end_rows(row.clone(), end))
-                    .collect(),
-                (None, NormalFormKind::SpecMember { row, .. }) => child_rows(&memo)
-                    .into_iter()
-                    .flat_map(|base| self.ends_rows(base, &row.ends))
-                    .collect(),
-                (None, NormalFormKind::ListCommand { .. } | NormalFormKind::Piecewise(_)) => {
-                    child_rows(&memo)
-                }
-                (None, _) => Vec::new(),
-            };
-            memo.insert(cell, rows);
-        }
-        memo.remove(&id)
-            .expect("BUG: the requested cell is resolved last")
-    }
-
     /// Rows the expression `id` of a rule of this plan can yield, with `scope` the
-    /// rows of the enclosing list commands. A single row picked from a list
-    /// (`first`, `find`) stands in for all of the list's rows.
+    /// rows of the enclosing list commands and `rule_rows` the rows of rules it reads.
+    /// A single row picked from a list (`first`, `find`) stands in for all of the
+    /// list's rows.
     fn expression_rows<'s>(
         &'s self,
         table: &ExprTable<ExpressionKind>,
         id: ExprId,
         scope: &[Vec<Located<'s>>],
+        rule_rows: &HashMap<RulePath, Vec<Located<'s>>>,
     ) -> Vec<Located<'s>> {
         let mut memo: HashMap<ExprId, Vec<Located<'s>>> = HashMap::new();
         let mut stack: Vec<(ExprId, bool)> = vec![(id, false)];
@@ -2156,6 +2905,13 @@ impl<'a> Graph<'a> {
                     op: ListOp::With { rows },
                     ..
                 } => std::iter::once(*list).chain(rows.iter().copied()).collect(),
+                ExpressionKind::ListCommand {
+                    list,
+                    op: ListOp::WithRow { fields, .. },
+                    ..
+                } => std::iter::once(*list)
+                    .chain(fields.iter().map(|(_, value)| *value))
+                    .collect(),
                 ExpressionKind::ListCommand { list, .. } => vec![*list],
                 ExpressionKind::Piecewise(arms) => arms.iter().map(|(_, body)| *body).collect(),
                 _ => Vec::new(),
@@ -2163,6 +2919,28 @@ impl<'a> Graph<'a> {
             if !ready {
                 stack.push((at, true));
                 stack.extend(children.into_iter().map(|child| (child, false)));
+                continue;
+            }
+            // The rows a written row's fields hold are its own: the command yields its
+            // list's rows and the row.
+            if let ExpressionKind::ListCommand {
+                list,
+                op: ListOp::WithRow { identity, fields },
+                ..
+            } = table.kind(at)
+            {
+                let mut rows = memo[list].clone();
+                rows.push(
+                    self.inline_row(
+                        Arc::new(identity.clone()),
+                        std::ptr::from_ref(table.kind(at)) as usize,
+                        Vec::new(),
+                        fields
+                            .iter()
+                            .map(|(path, value)| (path, memo[value].clone())),
+                    ),
+                );
+                memo.insert(at, rows);
                 continue;
             }
             let child_rows: Vec<Located<'s>> = children
@@ -2176,6 +2954,7 @@ impl<'a> Graph<'a> {
                         .instances
                         .iter()
                         .flat_map(|instance| self.locate_instance(None, instance))
+                        .chain(rule_rows.get(rule).into_iter().flatten().cloned())
                         .collect(),
                     None => {
                         assert!(
@@ -2193,7 +2972,7 @@ impl<'a> Graph<'a> {
                 ExpressionKind::SpecMember { path, name, .. } => child_rows
                     .into_iter()
                     .flat_map(|base| {
-                        let ends = self.member_ends(base.row, path, name);
+                        let ends = self.member_ends(&base.row, path, name);
                         match ends {
                             Some(ends) => self.ends_rows(base, &ends),
                             None => Vec::new(),
@@ -2207,6 +2986,36 @@ impl<'a> Graph<'a> {
         }
         memo.remove(&id)
             .expect("BUG: the requested expression is resolved last")
+    }
+
+    /// The row a `-> with field: value` command at `site` writes in context `context`:
+    /// a row of spec `identity` holding, in each written field, the rows its value
+    /// yields.
+    fn inline_row<'s, 'f>(
+        &'s self,
+        identity: Arc<SpecIdentity>,
+        site: usize,
+        context: Vec<RowRef<'s>>,
+        fields: impl Iterator<Item = (&'f DataPath, Vec<Located<'s>>)>,
+    ) -> Located<'s> {
+        let template = self.template_of_identity(&identity);
+        let fields = fields
+            .map(|(path, rows)| {
+                let slot = template
+                    .data
+                    .get_index_of(path)
+                    .expect("BUG: a written field is data of its row spec");
+                (slot, rows)
+            })
+            .collect();
+        Located::at(
+            RowRef::Inline(Rc::new(InlineRow {
+                identity,
+                site,
+                fields,
+            })),
+            context,
+        )
     }
 
     /// Rows data `path` of this plan holds: its `uses` instance, or the rows its list
@@ -2242,15 +3051,15 @@ impl<'a> Graph<'a> {
 
     /// Ends `path.name` reads on a row of `row`'s spec; `None` when its spec has no
     /// such member (type checking reports it).
-    fn member_ends(&self, row: &RowInstance, path: &[String], name: &str) -> Option<Vec<RowEnd>> {
+    fn member_ends(&self, row: &RowRef<'_>, path: &[String], name: &str) -> Option<Vec<RowEnd>> {
         let parts: Vec<&str> = path
             .iter()
             .map(String::as_str)
             .chain(std::iter::once(name))
             .collect();
-        let template = self.template_of_row(row);
+        let template = self.template_of(row);
         instance_list::row_end_chain(
-            &row.identity,
+            row.identity(),
             instance_list::RowEndView::Plan(template),
             &self.instance_lists.templates,
             &parts,
@@ -2265,19 +3074,37 @@ impl<'a> Graph<'a> {
         path: &[String],
         name: &str,
     ) -> Vec<ForcedRead<'s>> {
-        let Some(ends) = self.member_ends(at.row, path, name) else {
+        let Some(ends) = self.member_ends(&at.row, path, name) else {
             return Vec::new();
         };
         let (last, hops) = ends
             .split_last()
             .expect("BUG: a member chain has a last end");
-        self.hops_rows(vec![at], hops)
-            .into_iter()
-            .map(|at| ForcedRead {
-                at,
-                end: last.clone(),
-            })
-            .collect()
+        let (mut reads, held) = self.hop_reads(vec![at], hops);
+        reads.extend(held.into_iter().map(|at| ForcedRead {
+            at,
+            end: last.clone(),
+        }));
+        reads
+    }
+
+    /// The reads a chain of `uses` slot `hops` makes from `rows`, one per hop on each row
+    /// it reaches, and the rows the chain ends on.
+    fn hop_reads<'s>(
+        &'s self,
+        rows: Vec<Located<'s>>,
+        hops: &[RowEnd],
+    ) -> (Vec<ForcedRead<'s>>, Vec<Located<'s>>) {
+        let mut reads = Vec::new();
+        let mut rows = rows;
+        for hop in hops {
+            reads.extend(rows.iter().map(|at| ForcedRead {
+                at: at.clone(),
+                end: hop.clone(),
+            }));
+            rows = self.hops_rows(rows, std::slice::from_ref(hop));
+        }
+        (reads, rows)
     }
 
     /// Rows the chain `ends` yields on row `at`.
@@ -2289,95 +3116,330 @@ impl<'a> Graph<'a> {
             .collect()
     }
 
+    /// Rows the cell `id` of `template` can yield while it evaluates in the context of
+    /// row `at`, with `scope` the rows of the enclosing list commands. A single row
+    /// picked from a list (`first`, `find`) stands in for all of the list's rows.
+    fn normal_cell_rows<'s>(
+        &'s self,
+        template: &'s ExecutionPlan,
+        id: NormalFormId,
+        at: &Located<'s>,
+        scope: &[Vec<Located<'s>>],
+    ) -> Vec<Located<'s>> {
+        self.yielded_rows(
+            RowsTask::Cell {
+                template,
+                at: at.clone(),
+                cell: id,
+                scope: 0,
+            },
+            scope.to_vec(),
+        )
+    }
+
     /// Rows a read of `end` on row `at` yields: the instance of a `uses` slot, the
-    /// rows of a list field, or the instances a spec-valued rule of the row's spec
-    /// returns. A deferred list wire follows [`Self::target_landing`] iteratively
-    /// until sealed rows, a plan list, or rule candidates are reached.
+    /// rows of a list field, or the rows a rule of the row's spec returns (the instances
+    /// its candidates name, and the rows its body yields). A deferred list wire follows
+    /// [`Self::target_landing`] until sealed rows, a plan list, or rule candidates are
+    /// reached.
     fn end_rows<'s>(&'s self, at: Located<'s>, end: &RowEnd) -> Vec<Located<'s>> {
-        let mut out = Vec::new();
-        let mut pending = vec![(at, end.clone())];
-        while let Some((at, end)) = pending.pop() {
-            let template = self.template_of_row(at.row);
-            match &end {
-                RowEnd::Rule(rule) => out.extend(
-                    template
-                        .rule_candidates
-                        .get(rule)
-                        .unwrap_or_else(|| {
+        self.yielded_rows(
+            RowsTask::End {
+                at,
+                end: end.clone(),
+            },
+            Vec::new(),
+        )
+    }
+
+    /// Rows `first` yields, `scope` the rows of the list commands enclosing its cell.
+    /// Cells and ends depend on the rows of other cells and ends; each is resolved once,
+    /// after the ones it depends on, without native recursion. A task that depends on
+    /// itself would be a row a rule yields through its own rows, which planning rejects
+    /// before this walk.
+    fn yielded_rows<'s>(
+        &'s self,
+        first: RowsTask<'s>,
+        scope: Vec<Vec<Located<'s>>>,
+    ) -> Vec<Located<'s>> {
+        // Scopes by index: the caller's, and the empty scope of a rule body read on a row.
+        let scopes: Vec<Vec<Vec<Located<'s>>>> = vec![scope, Vec::new()];
+        const RULE_BODY: usize = 1;
+        let mut memo: HashMap<RowsTaskKey, Vec<Located<'s>>> = HashMap::new();
+        let mut direct: HashMap<RowsTaskKey, Vec<Located<'s>>> = HashMap::new();
+        let mut deps: HashMap<RowsTaskKey, Vec<RowsTask<'s>>> = HashMap::new();
+        let mut open: HashSet<RowsTaskKey> = HashSet::new();
+        let first_key = first.key();
+        // (task, stage): 0 gathers what it reads, 1 combines it; a member read reads its
+        // base first, then the ends it names on the base's rows (stage 2).
+        let mut stack: Vec<(RowsTask<'s>, u8)> = vec![(first, 0)];
+        while let Some((task, stage)) = stack.pop() {
+            let key = task.key();
+            if stage == 0 {
+                if memo.contains_key(&key) {
+                    continue;
+                }
+                assert!(
+                    open.insert(key.clone()),
+                    "BUG: the rows a cell or end yields depend on themselves"
+                );
+                let (rows, needs) = self.rows_task_reads(&task, &scopes, RULE_BODY);
+                direct.insert(key.clone(), rows);
+                deps.insert(key, needs.clone());
+                stack.push((task, 1));
+                stack.extend(needs.into_iter().rev().map(|need| (need, 0)));
+                continue;
+            }
+            let gathered: Vec<Located<'s>> = deps[&key]
+                .iter()
+                .flat_map(|need| memo[&need.key()].iter().cloned())
+                .collect();
+            if let (
+                1,
+                RowsTask::Cell {
+                    template, at, cell, ..
+                },
+            ) = (stage, &task)
+            {
+                let nf = template.normal_form(*cell);
+                // A written row's fields hold its own rows: the command yields its list's
+                // rows and the row.
+                if let (
+                    NormalFormKind::ListCommand {
+                        op: NormalFormListOp::WithRow { identity, fields },
+                        ..
+                    },
+                    None,
+                ) = (&nf.kind, &nf.rule_ref)
+                {
+                    let (list, values) = deps[&key]
+                        .split_first()
+                        .expect("BUG: a written row's command reads its list");
+                    let mut rows = memo[&list.key()].clone();
+                    rows.push(
+                        self.inline_row(
+                            Arc::clone(identity),
+                            std::ptr::from_ref(nf) as usize,
+                            at.inside(),
+                            fields
+                                .iter()
+                                .zip(values)
+                                .map(|(path, value)| (path, memo[&value.key()].clone())),
+                        ),
+                    );
+                    direct.remove(&key);
+                    open.remove(&key);
+                    memo.insert(key, rows);
+                    continue;
+                }
+                if let NormalFormKind::SpecMember { row, .. } = &template.normal_form(*cell).kind {
+                    if template.normal_form(*cell).rule_ref.is_none() {
+                        let (last, hops) = row
+                            .ends
+                            .split_last()
+                            .expect("BUG: a row read has a last end");
+                        let held: Vec<RowsTask<'s>> = self
+                            .hops_rows(gathered, hops)
+                            .into_iter()
+                            .map(|held| RowsTask::End {
+                                at: held,
+                                end: last.clone(),
+                            })
+                            .collect();
+                        deps.insert(key, held.clone());
+                        stack.push((task, 2));
+                        stack.extend(held.into_iter().rev().map(|need| (need, 0)));
+                        continue;
+                    }
+                }
+            }
+            let mut rows = direct.remove(&key).expect("BUG: a task gathered its reads");
+            rows.extend(gathered);
+            open.remove(&key);
+            memo.insert(key, rows);
+        }
+        memo.remove(&first_key)
+            .expect("BUG: the requested rows are resolved last")
+    }
+
+    /// What `task` reads: the rows it yields on its own, and the tasks whose rows it
+    /// yields too (for a member read, its base; the ends follow once the base is known).
+    fn rows_task_reads<'s>(
+        &'s self,
+        task: &RowsTask<'s>,
+        scopes: &[Vec<Vec<Located<'s>>>],
+        rule_body: usize,
+    ) -> (Vec<Located<'s>>, Vec<RowsTask<'s>>) {
+        match task {
+            RowsTask::Cell {
+                template,
+                at,
+                cell,
+                scope,
+            } => {
+                let nf = template.normal_form(*cell);
+                let child = |id: NormalFormId| RowsTask::Cell {
+                    template,
+                    at: at.clone(),
+                    cell: id,
+                    scope: *scope,
+                };
+                if let Some(rule) = &nf.rule_ref {
+                    return (
+                        Vec::new(),
+                        vec![RowsTask::End {
+                            at: at.clone(),
+                            end: RowEnd::Rule(rule.clone()),
+                        }],
+                    );
+                }
+                let needs = match &nf.kind {
+                    NormalFormKind::Leaf(LeafKind::DataPath(path)) => vec![RowsTask::End {
+                        at: at.clone(),
+                        end: RowEnd::Data(path.clone()),
+                    }],
+                    NormalFormKind::Leaf(LeafKind::RowValue { level }) => {
+                        return (level_rows(&scopes[*scope], *level).to_vec(), Vec::new());
+                    }
+                    NormalFormKind::RowField { level, end, .. } => {
+                        level_rows(&scopes[*scope], *level)
+                            .iter()
+                            .map(|row| RowsTask::End {
+                                at: row.clone(),
+                                end: end.clone(),
+                            })
+                            .collect()
+                    }
+                    NormalFormKind::SpecMember { base, .. } => vec![child(*base)],
+                    NormalFormKind::ListCommand {
+                        list,
+                        op: NormalFormListOp::With | NormalFormListOp::WithRow { .. },
+                        args,
+                        ..
+                    } => std::iter::once(*list)
+                        .chain(args.iter().copied())
+                        .map(child)
+                        .collect(),
+                    NormalFormKind::ListCommand { list, .. } => vec![child(*list)],
+                    NormalFormKind::Piecewise(arms) => {
+                        arms.iter().map(|(_, body)| child(*body)).collect()
+                    }
+                    _ => Vec::new(),
+                };
+                (Vec::new(), needs)
+            }
+            RowsTask::End { at, end } => {
+                let template = self.template_of(&at.row);
+                match end {
+                    RowEnd::Rule(rule) => {
+                        let executable = template.rules.get(rule).unwrap_or_else(|| {
                             panic!(
-                                "BUG: rule '{rule}' of '{}' has no candidate list",
+                                "BUG: row rule '{rule}' missing from template plan '{}'",
                                 template.spec_name
                             )
-                        })
-                        .instances
-                        .iter()
-                        .flat_map(|instance| self.locate_instance(Some(at.clone()), instance)),
-                ),
-                RowEnd::Data(path) => match template.data.get(path) {
-                    Some(DataDefinition::Import { .. }) => out.extend(self.import_hops(at, path)),
-                    Some(DataDefinition::InstanceList { .. }) => {
-                        match at.row.get_binding(template, path) {
-                            Some(RowBinding::Rows { rows, hops, .. }) => {
-                                let owner = at.context_at(*hops);
-                                out.extend(rows.iter().map(|row| Located::new(row, owner.clone())));
-                            }
-                            Some(RowBinding::Deferred { target, hops }) => {
-                                for landing in self.target_landing(at.scope(*hops), target) {
-                                    match landing {
-                                        Landing::Row(ForcedRead {
-                                            at: next,
-                                            end: next_end,
-                                        }) => pending.push((next, next_end)),
-                                        Landing::Plan(RowEnd::Data(path)) => {
-                                            out.extend(self.plan_slot_rows(&path));
-                                        }
-                                        Landing::Plan(RowEnd::Rule(rule)) => {
-                                            match self.rule_candidates.get(&rule) {
-                                                Some(candidates) => out.extend(
-                                                    candidates.instances.iter().flat_map(
-                                                        |instance| {
-                                                            self.locate_instance(None, instance)
-                                                        },
+                        });
+                        let candidates = template
+                            .rule_candidates
+                            .get(rule)
+                            .unwrap_or_else(|| {
+                                panic!(
+                                    "BUG: rule '{rule}' of '{}' has no candidate list",
+                                    template.spec_name
+                                )
+                            })
+                            .instances
+                            .iter()
+                            .flat_map(|instance| self.locate_instance(Some(at.clone()), instance))
+                            .collect();
+                        (
+                            candidates,
+                            vec![RowsTask::Cell {
+                                template,
+                                at: at.clone(),
+                                cell: executable.normal_form,
+                                scope: rule_body,
+                            }],
+                        )
+                    }
+                    RowEnd::Data(path) => match template.data.get(path) {
+                        Some(DataDefinition::Import { .. }) => {
+                            (self.import_hops(at.clone(), path), Vec::new())
+                        }
+                        Some(DataDefinition::InstanceList { .. }) => {
+                            match at.row.slot(template, path) {
+                                Slot::Written(rows) => (rows.to_vec(), Vec::new()),
+                                Slot::Bound(RowBinding::Rows { rows, hops, .. }) => {
+                                    let owner = at.context_at(*hops);
+                                    (
+                                        rows.iter()
+                                            .map(|row| Located::new(row, owner.clone()))
+                                            .collect(),
+                                        Vec::new(),
+                                    )
+                                }
+                                Slot::Bound(RowBinding::Deferred { target, hops }) => {
+                                    let mut rows = Vec::new();
+                                    let mut needs = Vec::new();
+                                    for landing in self.target_landing(at.scope(*hops), target) {
+                                        match landing {
+                                            Landing::Row(ForcedRead { at: next, end }) => {
+                                                needs.push(RowsTask::End { at: next, end });
+                                            }
+                                            Landing::Plan(RowEnd::Data(path)) => {
+                                                rows.extend(self.plan_slot_rows(&path));
+                                            }
+                                            Landing::Plan(RowEnd::Rule(rule)) => {
+                                                match self.rule_candidates.get(&rule) {
+                                                    Some(candidates) => rows.extend(
+                                                        candidates.instances.iter().flat_map(
+                                                            |instance| {
+                                                                self.locate_instance(
+                                                                    None, instance,
+                                                                )
+                                                            },
+                                                        ),
                                                     ),
-                                                ),
-                                                None => assert!(
-                                                    self.dropped_rules.contains(&rule),
-                                                    "BUG: rule '{rule}' is linked but has no candidates"
-                                                ),
+                                                    None => assert!(
+                                                        self.dropped_rules.contains(&rule),
+                                                        "BUG: rule '{rule}' is linked but has no candidates"
+                                                    ),
+                                                }
                                             }
                                         }
                                     }
+                                    (rows, needs)
+                                }
+                                Slot::Bound(RowBinding::Bound(_)) | Slot::Unset => {
+                                    let context = at.inside();
+                                    (
+                                        template
+                                            .instance_lists
+                                            .get(path)
+                                            .expect("BUG: template instance list has a source")
+                                            .store
+                                            .shape_rows()
+                                            .map(|row| Located::new(row, context.clone()))
+                                            .collect(),
+                                        Vec::new(),
+                                    )
+                                }
+                                Slot::Bound(binding) => {
+                                    panic!("BUG: list field '{path}' holds {binding:?}")
                                 }
                             }
-                            Some(RowBinding::Bound(_)) | None => {
-                                let context = at.inside();
-                                out.extend(
-                                    template
-                                        .instance_lists
-                                        .get(path)
-                                        .expect("BUG: template instance list has a source")
-                                        .store
-                                        .shape_rows()
-                                        .map(|row| Located::new(row, context.clone())),
-                                );
-                            }
-                            Some(binding) => {
-                                panic!("BUG: list field '{path}' holds {binding:?}")
-                            }
                         }
-                    }
-                    _ => {}
-                },
+                        _ => (Vec::new(), Vec::new()),
+                    },
+                }
             }
         }
-        out
     }
 
     /// The instances in `uses` slot `slot` of row `at`: the nested row a consumer wrote,
     /// or the row the row spec declares; every body of a `-> effective` slot; for a
     /// global, its provider around `at` or its one instance ([`Self::global_located`]).
     fn import_hops<'s>(&'s self, at: Located<'s>, slot: &DataPath) -> Vec<Located<'s>> {
-        let template = self.template_of_row(at.row);
+        let template = self.template_of(&at.row);
         if let Some(DataDefinition::Import {
             global: Some(key),
             row,
@@ -2389,7 +3451,7 @@ impl<'a> Graph<'a> {
             let located = self.global_located(&at, key);
             if located
                 .iter()
-                .any(|instance| !semantics::is_global_instance_row(instance.row))
+                .any(|instance| !is_global_instance(&instance.row))
             {
                 return located;
             }
@@ -2398,8 +3460,8 @@ impl<'a> Graph<'a> {
             return located
                 .into_iter()
                 .filter(|instance| match pin {
-                    Some(_) => candidates.contains_key(instance.row.identity.as_ref()),
-                    None => instance.row.identity == row.identity,
+                    Some(_) => candidates.contains_key(instance.row.identity().as_ref()),
+                    None => *instance.row.identity() == row.identity,
                 })
                 .map(|mut instance| {
                     instance.selected_by = pin.as_ref().map(|pin| {
@@ -2412,9 +3474,11 @@ impl<'a> Graph<'a> {
                 })
                 .collect();
         }
-        let rows: Vec<&RowInstance> = match at.row.get_binding(template, slot) {
-            Some(RowBinding::Instance(row)) => vec![row.as_ref()],
-            None => match template.data.get(slot) {
+        let rows: Vec<&RowInstance> = match at.row.slot(template, slot) {
+            // A `uses` field written inline holds the instance its value yields.
+            Slot::Written(rows) => return rows.to_vec(),
+            Slot::Bound(RowBinding::Instance(row)) => vec![row.as_ref()],
+            Slot::Unset => match template.data.get(slot) {
                 Some(DataDefinition::Import {
                     pin: Some(_),
                     candidates,
@@ -2423,7 +3487,7 @@ impl<'a> Graph<'a> {
                 Some(DataDefinition::Import { row, .. }) => vec![row.as_ref()],
                 other => panic!("BUG: `uses` hop '{slot}' is not a `uses` slot: {other:?}"),
             },
-            Some(binding) => panic!("BUG: `uses` slot '{slot}' holds {binding:?}"),
+            Slot::Bound(binding) => panic!("BUG: `uses` slot '{slot}' holds {binding:?}"),
         };
         rows.into_iter()
             .map(|row| Located::new(row, at.inside()))
@@ -2454,12 +3518,12 @@ impl<'a> Graph<'a> {
     fn global_located<'s>(&'s self, holder: &Located<'s>, key: &GlobalKey) -> Vec<Located<'s>> {
         let rows = holder.inside();
         for depth in (0..rows.len()).rev() {
-            if semantics::is_global_instance_row(rows[depth]) {
+            if is_global_instance(&rows[depth]) {
                 break;
             }
             let (data, providers) = match depth.checked_sub(1) {
                 Some(outer) => {
-                    let template = self.template_of_row(rows[outer]);
+                    let template = self.template_of(&rows[outer]);
                     (&template.data, &template.providers)
                 }
                 None => (&self.data, &self.providers),
@@ -2522,9 +3586,17 @@ impl<'a> Graph<'a> {
 
     /// Template plan of the spec of `row`.
     fn template_of_row(&self, row: &RowInstance) -> &ExecutionPlan {
+        self.template_of_identity(&row.identity)
+    }
+
+    fn template_of(&self, row: &RowRef<'_>) -> &ExecutionPlan {
+        self.template_of_identity(row.identity())
+    }
+
+    fn template_of_identity(&self, identity: &SpecIdentity) -> &ExecutionPlan {
         self.instance_lists
             .templates
-            .get(&row.identity)
+            .get(identity)
             .expect("BUG: rows are rows of a planned row spec")
     }
 
@@ -2703,8 +3775,12 @@ impl<'a> Graph<'a> {
             }
         }
         while let Some((at, source)) = rows.pop() {
-            let template = self.template_of_row(at.row);
-            for (slot, binding) in at.row.bindings.iter().enumerate() {
+            let template = self.template_of(&at.row);
+            let row = at
+                .row
+                .planned()
+                .expect("BUG: binding cycles walk `uses` rows, which are planned");
+            for (slot, binding) in row.bindings.iter().enumerate() {
                 match binding {
                     Some(RowBinding::Instance(nested)) => {
                         rows.push((Located::new(nested, at.inside()), source))
@@ -2755,8 +3831,11 @@ impl<'a> Graph<'a> {
                                         DataPath::new(segments, slot.data.clone()).input_key(),
                                     );
                                     chain.push(read);
-                                    let template = self.template_of_row(at.row);
-                                    match at.row.get_binding(template, &slot) {
+                                    let template = self.template_of(&at.row);
+                                    let row = at.row.planned().expect(
+                                        "BUG: binding cycles walk `uses` rows, which are planned",
+                                    );
+                                    match row.get_binding(template, &slot) {
                                         Some(RowBinding::Deferred {
                                             target: target @ ReferenceTarget::Data(_),
                                             hops,
@@ -4128,6 +5207,7 @@ impl<'a> Graph<'a> {
             show_imports: ShowImports::default(),
             show_edges: BTreeMap::new(),
             show_order: Vec::new(),
+            call_edges: IndexSet::new(),
         };
 
         let validation_errors = match graph.validate(&local_types, limits) {
@@ -4317,6 +5397,7 @@ impl<'a> Graph<'a> {
         if !errors.is_empty() {
             return Err(errors);
         }
+        self.check_call_graph();
 
         // Phase 6: Apply (only on full success)
         apply_inferred_types(self, inferred_types);
@@ -12146,8 +13227,20 @@ fn check_instance_list_op(
                 }
             }
             if let ListKey::Fields(key_fields) = key {
+                let row_data = match &template {
+                    RowFields::Plan(plan) => &plan.data,
+                    RowFields::Root(graph) => &graph.data,
+                };
                 for key_field in key_fields {
                     let path = &key_field.path;
+                    // A key naming no data field of the row spec (a rule, a `uses`
+                    // instance, no member) is the `-> key` error; it has no default.
+                    if matches!(
+                        row_data.get(path),
+                        None | Some(DataDefinition::Import { .. })
+                    ) {
+                        continue;
+                    }
                     let written = fields.iter().any(|(written, _)| *written == *path);
                     if !written && template.default(path).is_none() {
                         checks.collect(Err(vec![typing.error(

@@ -1128,6 +1128,55 @@ fn appended_row_member_rule_reading_owner_instances_evaluates() {
     assert_eq!(value(&response, "a_total"), "7");
 }
 
+// A rule of a used spec appending a row whose field holds that spec's own sealed rows:
+// the row's rule reads them, through the row, in the used instance's context.
+fn used_spec_appends_row_over_its_instances() -> &'static str {
+    r#"
+spec item
+data target: number
+
+spec box
+uses item
+data items: item list
+rule total:
+  items -> sum target
+
+spec shelf
+uses box
+data crates: box list
+uses i1: item
+  -> with target: base
+uses holder: box
+  -> with items: i1
+rule base:
+  7
+rule extended:
+  crates -> with items: holder.items
+rule shelf_total:
+  extended -> sum total
+
+spec owner
+uses shelf
+uses s: shelf
+rule a_total:
+  s.shelf_total
+"#
+}
+
+#[test]
+fn used_spec_appended_row_reading_its_instances_evaluates() {
+    let engine = load_ok(used_spec_appends_row_over_its_instances());
+    let response = evaluate(&engine, "owner", data(&[("s.crates", list(Vec::new()))]));
+    assert_eq!(value(&response, "a_total"), "7");
+}
+
+#[test]
+fn used_spec_appended_row_reading_its_instances_explain() {
+    let engine = load_ok(used_spec_appends_row_over_its_instances());
+    let response = evaluate_explain(&engine, "owner", data(&[("s.crates", list(Vec::new()))]));
+    assert_eq!(value(&response, "a_total"), "7");
+}
+
 #[test]
 fn appended_row_rule_over_written_numbers_runs_in_the_row() {
     let engine = load_ok(

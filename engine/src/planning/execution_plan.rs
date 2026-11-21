@@ -227,6 +227,12 @@ pub struct ExecutionPlan {
     /// stored value: an options check, or a stored `UnscaledMeasure` to settle.
     pub(crate) walk_settled_leaves: Vec<NormalFormId>,
 
+    /// The plan's call graph ([`crate::planning::graph::Graph::call_graph_export`]): the
+    /// starts evaluation may make between pieces, which the `call-graph-check` feature
+    /// checks every start against.
+    #[cfg(feature = "call-graph-check")]
+    pub(crate) call_graph: CallGraph,
+
     /// Per [`Self::normal_forms`] cell: the [`RuleIndex`] of the rule a `rule_ref`
     /// cell reads, `None` for every other cell.
     pub(crate) rule_ref_indexes: Vec<Option<RuleIndex>>,
@@ -286,6 +292,36 @@ impl ExecutableRule {
 /// unwind to a rule without cloning its [`RulePath`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct RuleIndex(usize);
+
+/// The starts evaluation may make between pieces of a plan, by site: the pieces each
+/// piece can start, and the longest chain of nested starts.
+#[cfg(feature = "call-graph-check")]
+#[derive(Clone, Default)]
+pub(crate) struct CallGraph {
+    pub(crate) callees: HashMap<CallSite, Vec<CallSite>>,
+    pub(crate) depth: usize,
+}
+
+/// Sites name rows by address, which differs between two plannings of one spec: a plan's
+/// debug form shows the graph's size and bound only.
+#[cfg(feature = "call-graph-check")]
+impl std::fmt::Debug for CallGraph {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CallGraph")
+            .field("edges", &self.callees.values().map(Vec::len).sum::<usize>())
+            .field("depth", &self.depth)
+            .finish()
+    }
+}
+
+/// A piece of evaluation: a rule of the plan, run in its context, or a read of an end on
+/// a row, its context named by the addresses of its rows, outermost first.
+#[cfg(feature = "call-graph-check")]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum CallSite {
+    Rule(RulePath),
+    Read(Vec<usize>, RowEnd),
+}
 
 /// What resolving a reference target in its owner's context evaluates first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -644,6 +680,8 @@ pub(crate) fn build_execution_plan(
         row_mask: Vec::new(),
         initial_values: Vec::new(),
         walk_settled_leaves: Vec::new(),
+        #[cfg(feature = "call-graph-check")]
+        call_graph: graph.call_graph_export(),
         rule_ref_indexes: Vec::new(),
         data_slot_leaves: Vec::new(),
         slot_scale_targets: Vec::new(),
@@ -4572,6 +4610,8 @@ mod tests {
             row_mask: Vec::new(),
             initial_values: Vec::new(),
             walk_settled_leaves: Vec::new(),
+            #[cfg(feature = "call-graph-check")]
+            call_graph: CallGraph::default(),
             rule_ref_indexes: Vec::new(),
             data_slot_leaves: Vec::new(),
             slot_scale_targets: Vec::new(),
@@ -4679,6 +4719,8 @@ mod tests {
             row_mask: Vec::new(),
             initial_values: Vec::new(),
             walk_settled_leaves: Vec::new(),
+            #[cfg(feature = "call-graph-check")]
+            call_graph: CallGraph::default(),
             rule_ref_indexes: Vec::new(),
             data_slot_leaves: Vec::new(),
             slot_scale_targets: Vec::new(),
@@ -4742,6 +4784,8 @@ mod tests {
             row_mask: Vec::new(),
             initial_values: Vec::new(),
             walk_settled_leaves: Vec::new(),
+            #[cfg(feature = "call-graph-check")]
+            call_graph: CallGraph::default(),
             rule_ref_indexes: Vec::new(),
             data_slot_leaves: Vec::new(),
             slot_scale_targets: Vec::new(),

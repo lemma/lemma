@@ -3,6 +3,10 @@
 //! Evaluation state is one value table sized from the plan. Any regression that
 //! reintroduces per-request HashMaps / Arc-per-result / measure signature Vecs
 //! will raise this count.
+//!
+//! The `call-graph-check` feature logs every nested evaluation start, so the count
+//! is pinned only without it; precommit runs this test in a separate pass.
+#![cfg(not(feature = "call-graph-check"))]
 
 use indexmap::IndexMap;
 use lemma::{DateGranularity, DateTimeValue, Engine, EvaluateDataValue, SourceType};

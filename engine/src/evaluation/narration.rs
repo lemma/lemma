@@ -693,7 +693,11 @@ fn slot(id: NormalFormId, plan: &ExecutionPlan, ctx: &EvaluationContext) -> Oper
     let cell = plan.normal_form(id);
     if cell.rule_ref.is_none() {
         if let NormalFormKind::Leaf(LeafKind::DataPath(path)) = &cell.kind {
-            return resolve_data_path_value(path, plan, ctx);
+            // A `uses` slot's value is the cell's: the row it reads, or the failure of the
+            // pin that selects its body. It is no data a request supplies.
+            if !matches!(plan.data.get(path), Some(DataDefinition::Import { .. })) {
+                return resolve_data_path_value(path, plan, ctx);
+            }
         }
     }
     ctx.values[id.index()].clone().unwrap_or_else(|| {

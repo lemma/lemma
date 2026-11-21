@@ -176,6 +176,55 @@ rule found: items -> key key_code -> find "a"
     );
 }
 
+// Appending a row to a list keyed by a name that is not a data field of the row spec
+// reports the `-> key` error; the append's key check reads no default for that name.
+fn append_under_bad_key(key: &str) -> String {
+    format!(
+        r#"
+spec tag
+data label: text
+
+spec item
+uses tag
+data name: text
+data score: number
+rule doubled: score * 2
+
+spec catalog
+uses item
+data items: item list
+rule appended:
+  items
+  -> key {key}
+  -> with name: "Ada", score: 10
+"#
+    )
+}
+
+#[test]
+fn append_under_key_that_is_no_member_is_a_planning_error() {
+    let message = load_planning_err(&append_under_bad_key("absent"));
+    assert_contains(&message, "`-> key` field `absent` is not a member of `item`");
+}
+
+#[test]
+fn append_under_key_that_is_a_rule_is_a_planning_error() {
+    let message = load_planning_err(&append_under_bad_key("doubled"));
+    assert_contains(
+        &message,
+        "`-> key` field `doubled` must be data on `item`, not a rule",
+    );
+}
+
+#[test]
+fn append_under_key_that_is_a_uses_instance_is_a_planning_error() {
+    let message = load_planning_err(&append_under_bad_key("tag"));
+    assert_contains(
+        &message,
+        "`-> key` field `tag` must be data on `item`, not a uses instance",
+    );
+}
+
 #[test]
 fn spec_instance_as_key_value_is_a_planning_error() {
     let message = load_planning_err(

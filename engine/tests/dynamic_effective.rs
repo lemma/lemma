@@ -878,3 +878,86 @@ fn missing_field_of_a_global_with_several_bodies_offers_the_read_body_options() 
         "the 2020 body's two options, got {offered:?}"
     );
 }
+
+/// Explaining a rule that reads a slot pinned to a rule whose data is missing reports the
+/// missing data: the pin's failure is the slot's value.
+#[test]
+fn explain_with_a_rule_pin_missing_its_data_reports_the_data() {
+    let source = r#"
+spec rate 2020-01-01
+data base: number
+rule amount: base * 2
+
+spec rate 2023-01-01
+data base: number
+rule amount: base * 3
+
+spec holder
+data when: date
+rule chosen: when
+uses by_rule: rate
+  -> effective chosen
+  -> with base: 7
+rule from_rule: by_rule.amount
+"#;
+    let engine = load(source);
+    let at = DateTimeValue::from_str("2024-06-01").expect("effective");
+    let response = engine
+        .evaluate(None, "holder", Some(&at), IndexMap::new(), None, true)
+        .expect("evaluate");
+    let result = &response.results["from_rule"];
+    assert!(result.vetoed, "from_rule must veto without `when`");
+    assert_eq!(result.missing_data(), ["when"]);
+}
+
+const PIN_WITH_OPTIONS_RULE: &str = r#"
+spec rate 2020-01-01
+data base: number
+rule amount: base * 2
+
+spec rate 2023-01-01
+data base: number
+rule amount: base * 3
+
+spec holder
+data dates: date list
+  -> with 2020-01-01
+  -> with 2023-01-01
+rule allowed: dates
+data when: date
+  -> options allowed
+uses r: rate
+  -> effective when
+  -> with base: 5
+rule checked: r.amount
+
+spec outer
+uses h: holder
+  -> with when: 2022-06-01
+rule through: h.checked
+"#;
+
+/// A pin date outside its options rule's list selects no body: the read vetoes with the
+/// options failure, as a direct read of the date does.
+#[test]
+fn effective_pin_outside_its_options_rule_vetoes() {
+    let engine = load(PIN_WITH_OPTIONS_RULE);
+    let outside = evaluate(&engine, "holder", "2024-06-01", &[("when", "2022-06-01")]);
+    assert_eq!(
+        rule_result(&outside, "checked"),
+        "veto:'2022-06-01' is not one of the allowed options: 2020-01-01, 2023-01-01."
+    );
+    let listed = evaluate(&engine, "holder", "2024-06-01", &[("when", "2023-01-01")]);
+    assert_eq!(rule_result(&listed, "checked"), "15");
+}
+
+/// The same check holds for a nested instance, whose pin is bound by its consumer.
+#[test]
+fn nested_effective_pin_outside_its_options_rule_vetoes() {
+    let engine = load(PIN_WITH_OPTIONS_RULE);
+    let response = evaluate(&engine, "outer", "2024-06-01", &[]);
+    assert_eq!(
+        rule_result(&response, "through"),
+        "veto:'2022-06-01' is not one of the allowed options: 2020-01-01, 2023-01-01."
+    );
+}

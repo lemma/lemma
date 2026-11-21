@@ -17,17 +17,29 @@
 //! scrutinee before its region; a list command reads its list before its arguments.
 //!
 //! A per-row list command (`sum`, `where`, ...) is a loop: its first argument's points
-//! run once per row of its list. A read of a row written in this plan (a member read,
-//! or a row field inside a loop) also runs, before it reads, the targets of that row's
-//! deferred bindings this context owns and the read touches: each in a region that
-//! holds when the read lands on that row. Row reads in other contexts, pins, key scans
-//! and post-evaluation work are not part of the segment yet.
+//! run once per row of its list. A key scan is a loop of key reads that ends at the
+//! first vetoed key. A row read (a member read, a row field, a key read) runs the slice
+//! of the row's template for its end in the row's context, and first resolves the
+//! deferred bindings of the slots it touches in the contexts that own them: that work
+//! runs the owner's own segments ([`Entry`]) when the read happens, so it is not
+//! expanded into the reading segment. A `uses … -> effective` slot selects its body at
+//! its first read: a data pin awaiting its checks settles first, a rule pin runs with
+//! the slot's step.
+//!
+//! A request runs its root program ([`request_program`]): the evaluated spec's pinned
+//! slots select their bodies, then each requested rule's segment runs, in request order.
+//! Rules no requested rule reads never run.
+//!
+//! A rule read on a row whose value misses data then settles in the row: rounds of the
+//! live work its missing data reads that is not filled yet
+//! ([`crate::planning::execution_plan::unsettled_live_work`]), each item run as its own
+//! [`Entry::Cell`] or rule. Post-evaluation work (materializing rows for the response)
+//! is not part of the program yet.
 
 use crate::planning::execution_plan::{ExecutionPlan, RuleIndex, TargetForce};
 use crate::planning::normalize::{LeafKind, NormalFormId, NormalFormKind, NormalFormListOp};
-use crate::planning::semantics::{DataDefinition, ReferenceEnd, RowBinding, RowInstance};
+use crate::planning::semantics::{DataDefinition, ImportEffectivePin};
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 
 /// Index of a [`Region`] in its [`Segment`]. Region 0 is the rule's entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -75,11 +87,14 @@ pub(crate) enum Guard {
     },
     /// The run explains: work only an explanation narrates (a cell's pre-image).
     Explain,
-    /// The member read `base` yields row `row` of the segment's [`Segment::rows`], owned
-    /// by this context.
-    ReadsRow { base: NormalFormId, row: u32 },
-    /// The current row of loop `in_loop` is row `row` of the segment's [`Segment::rows`].
-    OwnRow { in_loop: u32, row: u32 },
+    /// The data `leaf` holds a value: request data or a binding gave its slot one.
+    Bound(NormalFormId),
+    /// No key read of key-scan loop `in_loop` has vetoed before key field `field` of its
+    /// current row: a vetoed key ends the scan.
+    ScanOpen { in_loop: u32, field: u32 },
+    /// The list of the keyed `find` `command` has no index on the find's key fields, so
+    /// the find scans its rows.
+    Unindexed(NormalFormId),
 }
 
 /// A span of the program guarded by a live bit.
@@ -101,6 +116,10 @@ pub(crate) enum Step {
     LoopStart(u32),
     /// The end of a loop's body.
     LoopEnd(u32),
+    /// A key scan's read of key field `field` on its loop's current row. The read, like
+    /// every row read, resolves the deferred bindings of the slots it touches in the
+    /// contexts that own them.
+    ScanRead(u32),
 }
 
 /// One step of a segment, run when `region` is live. `in_loop` is the innermost loop
@@ -112,7 +131,16 @@ pub(crate) struct Point {
     pub(crate) in_loop: Option<u32>,
 }
 
-/// A per-row list command's loop over the rows of its list.
+/// What a loop runs per row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LoopKind {
+    /// A per-row command's first argument.
+    PerRow,
+    /// A key scan's reads of the row's key fields, in order; a vetoed key ends it.
+    KeyScan,
+}
+
+/// A list command's loop over the rows of its list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Loop {
     /// The list command.
@@ -121,6 +149,7 @@ pub(crate) struct Loop {
     pub(crate) list: NormalFormId,
     /// The row level its per-row cells read.
     pub(crate) level: u32,
+    pub(crate) kind: LoopKind,
 }
 
 /// A rule's steps in evaluation order.
@@ -128,67 +157,7 @@ pub(crate) struct Loop {
 pub(crate) struct Segment {
     pub(crate) regions: Vec<Region>,
     pub(crate) points: Vec<Point>,
-    /// Rows written in this plan that a [`Guard::ReadsRow`] or [`Guard::OwnRow`] names.
-    pub(crate) rows: Vec<Arc<RowInstance>>,
     pub(crate) loops: Vec<Loop>,
-}
-
-/// Rows written in `plan` itself that the value of `cell` can be: the row of a `uses`
-/// slot, the stored rows of a list (read directly, through a data reference, or through
-/// a command that keeps its rows). Rows a rule yields, inline rows and run-data rows
-/// are not written here.
-fn own_rows_of(plan: &ExecutionPlan, cell: NormalFormId) -> Vec<Arc<RowInstance>> {
-    let mut rows: Vec<Arc<RowInstance>> = Vec::new();
-    let push = |row: &Arc<RowInstance>, rows: &mut Vec<Arc<RowInstance>>| {
-        if !rows.iter().any(|known| Arc::ptr_eq(known, row)) {
-            rows.push(Arc::clone(row));
-        }
-    };
-    let mut pending = vec![cell];
-    let mut visited: Vec<NormalFormId> = Vec::new();
-    while let Some(cell) = pending.pop() {
-        if visited.contains(&cell) {
-            continue;
-        }
-        visited.push(cell);
-        if plan.rule_ref_indexes[cell.index()].is_some() {
-            continue;
-        }
-        match &plan.normal_form(cell).kind {
-            NormalFormKind::Leaf(LeafKind::DataPath(path)) => {
-                if let Some(DataDefinition::Import { row, .. }) = plan.data.get(path) {
-                    push(row, &mut rows);
-                    continue;
-                }
-                let list = match plan.reference_ends.get(path) {
-                    Some(ReferenceEnd::Promptable(target)) => target,
-                    Some(ReferenceEnd::Rule(_)) => continue,
-                    None => path,
-                };
-                if let Some(source) = plan.instance_lists.get(list) {
-                    for row in &source.store.rows {
-                        push(row, &mut rows);
-                    }
-                }
-            }
-            NormalFormKind::ListCommand { list, op, args, .. } => match op {
-                NormalFormListOp::Find
-                | NormalFormListOp::First
-                | NormalFormListOp::Last
-                | NormalFormListOp::Predicate { .. }
-                | NormalFormListOp::Sort { .. }
-                | NormalFormListOp::Top
-                | NormalFormListOp::Key { .. } => pending.push(*list),
-                NormalFormListOp::With => {
-                    pending.push(*list);
-                    pending.extend(args.iter().copied());
-                }
-                _ => {}
-            },
-            _ => {}
-        }
-    }
-    rows
 }
 
 /// The operands `cell` reads, each in the region it is read in, in reading order.
@@ -203,6 +172,25 @@ fn operands(
         return Vec::new();
     }
     match &plan.normal_form(cell).kind {
+        // A `uses … -> effective` slot selects its body when it is first read: a data pin
+        // whose value still awaits its checks (options, unit scales) settles first.
+        NormalFormKind::Leaf(LeafKind::DataPath(path)) => match plan.data.get(path) {
+            Some(DataDefinition::Import {
+                pin: Some(ImportEffectivePin::Data(pin)),
+                ..
+            }) => {
+                let leaf = *plan
+                    .data_leaf
+                    .get(pin)
+                    .expect("BUG: an effective pin's data has a leaf");
+                if plan.walk_settled_leaves.contains(&leaf) {
+                    vec![(leaf, regions.child(region, Guard::Bound(leaf)))]
+                } else {
+                    Vec::new()
+                }
+            }
+            _ => Vec::new(),
+        },
         NormalFormKind::Leaf(_)
         | NormalFormKind::Now
         | NormalFormKind::Veto(_)
@@ -448,37 +436,116 @@ fn per_row(op: &NormalFormListOp) -> bool {
     )
 }
 
-/// Index of `row` in `rows`, interned.
-fn intern_row(rows: &mut Vec<Arc<RowInstance>>, row: &Arc<RowInstance>) -> u32 {
-    let index = match rows.iter().position(|known| Arc::ptr_eq(known, row)) {
-        Some(index) => index,
-        None => {
-            rows.push(Arc::clone(row));
-            rows.len() - 1
-        }
+/// The rule a `uses … -> effective <rule>` slot read at data leaf `cell` runs to select
+/// its body, the first time the slot is read in a context.
+pub(crate) fn pin_rule(plan: &ExecutionPlan, cell: NormalFormId) -> Option<RuleIndex> {
+    let NormalFormKind::Leaf(LeafKind::DataPath(path)) = &plan.normal_form(cell).kind else {
+        return None;
     };
-    u32::try_from(index).expect("BUG: row count fits u32")
+    match plan.data.get(path) {
+        Some(DataDefinition::Import {
+            pin: Some(ImportEffectivePin::Rule(rule)),
+            ..
+        }) => Some(plan.rule_index(rule)),
+        _ => None,
+    }
 }
 
-/// Deferred bindings owned by this context (`hops` 0) on the slots a read of `end` on
-/// `row` touches, with what each target evaluates.
-fn row_read_forces(
+/// Key fields of the keyed list type `list_type`; none for a numbered list.
+fn key_fields(
+    list_type: &crate::planning::semantics::LemmaType,
+) -> Vec<crate::planning::semantics::DataPath> {
+    match &list_type.specifications {
+        crate::planning::semantics::TypeSpecification::List {
+            key: crate::planning::semantics::ListKey::Fields(fields),
+            ..
+        } => fields.iter().map(|field| field.path.clone()).collect(),
+        crate::planning::semantics::TypeSpecification::List { .. } => Vec::new(),
+        other => panic!("BUG: a list command's list is a list, got {other:?}"),
+    }
+}
+
+/// Where a segment starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Entry {
+    /// A rule: the targets of its scale dependencies, then its body.
+    Rule(RuleIndex),
+    /// A row's data leaf read: the targets of its data's scale dependencies, then it.
+    Leaf(NormalFormId),
+    /// One cell evaluated on its own: a member read a deferred binding of another row ends
+    /// at, or live work a settle pass evaluates for a rule's missing data.
+    Cell(NormalFormId),
+    /// A row materialized for the response: the targets of every slot's scale, in slot
+    /// order. Its bindings resolve in the contexts that own them, as any read's do.
+    Materialize,
+}
+
+/// A step of a request's root program ([`request_program`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RequestStep {
+    /// The segment at this entry, when its work is not done yet: a rule without a value,
+    /// a data leaf awaiting its checks.
+    Run(Entry),
+    /// The `uses … -> effective` slot at this index of [`ExecutionPlan::data`] selects
+    /// its body from its pin, which the steps before it computed.
+    SelectBody(usize),
+}
+
+/// The root program of a request for `requested` on `plan`: each pinned slot of the
+/// evaluated spec selects its body (its pin first: a rule pin runs, a data pin awaiting
+/// checks settles), in slot order; then each requested rule, in request order. Only the
+/// requested rules' segments run, and only the work they read.
+pub(crate) fn request_program<'p>(
+    plan: &'p ExecutionPlan,
+    requested: impl IntoIterator<Item = RuleIndex> + 'p,
+) -> impl Iterator<Item = RequestStep> + 'p {
+    let pins =
+        plan.data
+            .values()
+            .enumerate()
+            .flat_map(move |(slot, definition)| {
+                let DataDefinition::Import { pin: Some(pin), .. } = definition else {
+                    return [None, None];
+                };
+                let pin = match pin {
+                    ImportEffectivePin::Rule(rule) => {
+                        Some(RequestStep::Run(Entry::Rule(plan.rule_index(rule))))
+                    }
+                    ImportEffectivePin::Data(path) => {
+                        let leaf = *plan.data_leaf.get(path).unwrap_or_else(|| {
+                            panic!("BUG: effective pin data '{path}' has no leaf")
+                        });
+                        plan.walk_settled_leaves
+                            .contains(&leaf)
+                            .then_some(RequestStep::Run(Entry::Leaf(leaf)))
+                    }
+                };
+                [pin, Some(RequestStep::SelectBody(slot))]
+            })
+            .flatten();
+    pins.chain(
+        requested
+            .into_iter()
+            .map(|rule| RequestStep::Run(Entry::Rule(rule))),
+    )
+}
+
+/// The work that forces `targets` in this context, in order.
+fn target_forces(
     plan: &ExecutionPlan,
-    row: &RowInstance,
-    end: &crate::planning::semantics::RowEnd,
-) -> Vec<TargetForce> {
-    let template = plan.row_template(&row.identity);
-    template
-        .row_read_slots(end)
+    targets: &[crate::planning::semantics::ReferenceTarget],
+) -> Vec<Work> {
+    targets
         .iter()
-        .filter_map(|slot| match row.get_binding(template, slot) {
-            Some(RowBinding::Deferred { target, hops: 0 }) => plan.target_force(target),
-            _ => None,
+        .filter_map(|target| plan.target_force(target))
+        .map(|force| match force {
+            TargetForce::Member(cell) => Work::Demand(cell, RegionId::ENTRY, None),
+            TargetForce::Rule(rule) => Work::Rule(rule, RegionId::ENTRY, None),
         })
         .collect()
 }
 
-/// The segment of the rule whose root cell is `root`.
+/// The segment that starts at `entry`.
 ///
 /// Termination: a demand opens its cell until the cell is emitted, and a cell is never
 /// demanded while open (a `BUG:` panic: that would be a cycle planning rejects), so open
@@ -486,10 +553,9 @@ fn row_read_forces(
 /// pair and every guard names a cell, row or loop of the plan, so there are finitely
 /// many regions at that depth. Each (cell, region, loop) demand is processed at most
 /// once. The worklist therefore visits a finite set, each element once, and ends.
-pub(crate) fn rule_segment(plan: &ExecutionPlan, root: NormalFormId) -> Segment {
+pub(crate) fn segment(plan: &ExecutionPlan, entry: Entry) -> Segment {
     let mut table = RegionTable::new();
     let mut points: Vec<Point> = Vec::new();
-    let mut rows: Vec<Arc<RowInstance>> = Vec::new();
     let mut loops: Vec<Loop> = Vec::new();
     // Cells whose demand is open: a demand of one of them again is a cycle.
     let mut open: HashSet<NormalFormId> = HashSet::new();
@@ -498,7 +564,29 @@ pub(crate) fn rule_segment(plan: &ExecutionPlan, root: NormalFormId) -> Segment 
     // Regions each cell, and each rule, has a point in already.
     let mut emitted: HashMap<NormalFormId, Vec<RegionId>> = HashMap::new();
     let mut emitted_rules: HashMap<RuleIndex, Vec<RegionId>> = HashMap::new();
-    let mut stack = vec![Work::Demand(root, RegionId::ENTRY, None)];
+    let mut stack: Vec<Work> = match entry {
+        Entry::Rule(rule) => {
+            let rule = plan.rule_at(rule);
+            let mut work = target_forces(plan, &rule.scale_dependencies);
+            work.push(Work::Demand(rule.normal_form, RegionId::ENTRY, None));
+            work
+        }
+        Entry::Leaf(cell) => {
+            let NormalFormKind::Leaf(LeafKind::DataPath(path)) = &plan.normal_form(cell).kind
+            else {
+                panic!("BUG: a leaf entry is a data leaf");
+            };
+            let mut work = target_forces(plan, plan.data_scale_targets(path));
+            work.push(Work::Demand(cell, RegionId::ENTRY, None));
+            work
+        }
+        Entry::Cell(cell) => vec![Work::Demand(cell, RegionId::ENTRY, None)],
+        Entry::Materialize => {
+            let targets: Vec<_> = plan.slot_scale_targets.iter().flatten().cloned().collect();
+            target_forces(plan, &targets)
+        }
+    };
+    stack.reverse();
     while let Some(work) = stack.pop() {
         match work {
             Work::Demand(cell, region, in_loop) => {
@@ -531,47 +619,6 @@ pub(crate) fn rule_segment(plan: &ExecutionPlan, root: NormalFormId) -> Segment 
                 // pushed in reverse.
                 let mut between: Vec<Work> = Vec::new();
                 match &plan.normal_form(cell).kind {
-                    NormalFormKind::SpecMember { base, row, .. }
-                        if plan.rule_ref_indexes[cell.index()].is_none() =>
-                    {
-                        let end = row.ends.first().expect("BUG: a member read has an end");
-                        for candidate in own_rows_of(plan, *base) {
-                            let row = intern_row(&mut rows, &candidate);
-                            let read_in = table.child(region, Guard::ReadsRow { base: *base, row });
-                            for force in row_read_forces(plan, &candidate, end) {
-                                between.push(match force {
-                                    TargetForce::Member(target) => {
-                                        Work::Demand(target, read_in, in_loop)
-                                    }
-                                    TargetForce::Rule(rule) => Work::Rule(rule, read_in, in_loop),
-                                });
-                            }
-                        }
-                    }
-                    NormalFormKind::RowField { level, end, .. } => {
-                        let lp = loops
-                            .iter()
-                            .rposition(|lp| lp.level == *level)
-                            .map(|index| u32::try_from(index).expect("BUG: loop count fits u32"));
-                        if let Some(lp) = lp {
-                            let list = loops[lp as usize].list;
-                            for candidate in own_rows_of(plan, list) {
-                                let row = intern_row(&mut rows, &candidate);
-                                let read_in =
-                                    table.child(region, Guard::OwnRow { in_loop: lp, row });
-                                for force in row_read_forces(plan, &candidate, end) {
-                                    between.push(match force {
-                                        TargetForce::Member(target) => {
-                                            Work::Demand(target, read_in, in_loop)
-                                        }
-                                        TargetForce::Rule(rule) => {
-                                            Work::Rule(rule, read_in, in_loop)
-                                        }
-                                    });
-                                }
-                            }
-                        }
-                    }
                     NormalFormKind::ListCommand {
                         list,
                         op,
@@ -586,11 +633,67 @@ pub(crate) fn rule_segment(plan: &ExecutionPlan, root: NormalFormId) -> Segment 
                             command: cell,
                             list: *list,
                             level: *level,
+                            kind: LoopKind::PerRow,
                         });
                         let body = table.child(region, Guard::Value(*list));
                         between.push(Work::Marker(Step::LoopStart(lp), body, in_loop));
                         between.push(Work::Demand(argument, body, Some(lp)));
                         between.push(Work::Marker(Step::LoopEnd(lp), body, in_loop));
+                    }
+                    NormalFormKind::ListCommand {
+                        list,
+                        op: op @ (NormalFormListOp::Key { .. } | NormalFormListOp::Find),
+                        args,
+                        row_level: Some(level),
+                    } if plan.rule_ref_indexes[cell.index()].is_none() => {
+                        // A find straight over a stored list or `-> key` probes their
+                        // index and scans nothing.
+                        let fields = match op {
+                            NormalFormListOp::Key { .. } => {
+                                key_fields(plan.result_type(cell).as_ref())
+                            }
+                            _ if crate::planning::graph::normal_index_dropped(plan, *list) => {
+                                key_fields(plan.result_type(*list).as_ref())
+                            }
+                            _ => Vec::new(),
+                        };
+                        if !fields.is_empty() {
+                            let scan_in = match op {
+                                NormalFormListOp::Key { .. } => {
+                                    table.child(region, Guard::Value(*list))
+                                }
+                                _ => {
+                                    let read = table.child(
+                                        region,
+                                        Guard::ArgumentsOpen {
+                                            command: cell,
+                                            operands: args.len(),
+                                        },
+                                    );
+                                    table.child(read, Guard::Unindexed(cell))
+                                }
+                            };
+                            let lp = u32::try_from(loops.len()).expect("BUG: loop count fits u32");
+                            loops.push(Loop {
+                                command: cell,
+                                list: *list,
+                                level: *level,
+                                kind: LoopKind::KeyScan,
+                            });
+                            between.push(Work::Marker(Step::LoopStart(lp), scan_in, in_loop));
+                            for field in 0..fields.len() {
+                                let field =
+                                    u32::try_from(field).expect("BUG: key field count fits u32");
+                                let read_in =
+                                    table.child(scan_in, Guard::ScanOpen { in_loop: lp, field });
+                                between.push(Work::Marker(
+                                    Step::ScanRead(field),
+                                    read_in,
+                                    Some(lp),
+                                ));
+                            }
+                            between.push(Work::Marker(Step::LoopEnd(lp), scan_in, in_loop));
+                        }
                     }
                     _ => {}
                 }
@@ -646,7 +749,6 @@ pub(crate) fn rule_segment(plan: &ExecutionPlan, root: NormalFormId) -> Segment 
     Segment {
         regions: table.regions,
         points,
-        rows,
         loops,
     }
 }
@@ -658,15 +760,6 @@ pub(crate) fn rule_segment(plan: &ExecutionPlan, root: NormalFormId) -> Segment 
 /// a point references or runs comes earlier in topological order.
 pub(crate) fn check_rule_segment(plan: &ExecutionPlan, rule_position: usize, segment: &Segment) {
     let mut table = RegionTable::of(segment);
-    for region in &segment.regions {
-        if let Guard::ReadsRow { row, .. } | Guard::OwnRow { row, .. } = region.guard {
-            assert!(
-                (row as usize) < segment.rows.len(),
-                "BUG: a region reads row {row} of a segment with {} rows",
-                segment.rows.len()
-            );
-        }
-    }
     let mut seen: HashMap<NormalFormId, Vec<RegionId>> = HashMap::new();
     let mut loop_stack: Vec<u32> = Vec::new();
     for point in &segment.points {
@@ -682,6 +775,15 @@ pub(crate) fn check_rule_segment(plan: &ExecutionPlan, rule_position: usize, seg
             }
             Step::LoopEnd(lp) => {
                 assert_eq!(loop_stack.pop(), Some(lp), "BUG: a loop ends out of order");
+                continue;
+            }
+            Step::ScanRead(_) => {
+                let lp = *loop_stack.last().expect("BUG: a key read outside its scan");
+                assert_eq!(
+                    segment.loops[lp as usize].kind,
+                    LoopKind::KeyScan,
+                    "BUG: a key read in a loop that is not a key scan"
+                );
                 continue;
             }
             Step::Rule(rule) => {
@@ -720,6 +822,13 @@ pub(crate) fn check_rule_segment(plan: &ExecutionPlan, rule_position: usize, seg
                 plan.rule_at(rule).path
             );
         }
+        if let Some(pin) = pin_rule(plan, cell) {
+            assert!(
+                pin.index() < rule_position,
+                "BUG: rule '{}' pins a `uses` slot it reads to a rule later in topological order",
+                plan.rule_at(pin).path
+            );
+        }
         for (operand, read_in) in operands(plan, cell, point.region, &mut table) {
             let produced = seen.get(&operand).is_some_and(|regions| {
                 regions
@@ -746,7 +855,8 @@ pub(crate) fn check_rule_segment(plan: &ExecutionPlan, rule_position: usize, seg
     );
 }
 
-/// Build every rule's segment of `plan` and run the planning checks on it.
+/// Build every segment a read of `plan` can start (each rule, each data leaf, each
+/// member target) and run the planning checks on it.
 pub(crate) fn check_program(plan: &ExecutionPlan) {
     for (position, rule) in plan.rules.values().enumerate() {
         assert_eq!(
@@ -754,7 +864,16 @@ pub(crate) fn check_program(plan: &ExecutionPlan) {
             position,
             "BUG: a rule's index is its position in topological order"
         );
-        let segment = rule_segment(plan, rule.normal_form);
+        let segment = segment(plan, Entry::Rule(plan.rule_index(&rule.path)));
         check_rule_segment(plan, position, &segment);
     }
+    // A read of data or of a member target may force any rule.
+    let every_rule = plan.rules.len();
+    for &leaf in plan.data_leaf.values() {
+        check_rule_segment(plan, every_rule, &segment(plan, Entry::Leaf(leaf)));
+    }
+    for &member in plan.member_targets.values() {
+        check_rule_segment(plan, every_rule, &segment(plan, Entry::Cell(member)));
+    }
+    check_rule_segment(plan, every_rule, &segment(plan, Entry::Materialize));
 }

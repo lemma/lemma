@@ -16,8 +16,8 @@ Numbers are produced by `cargo benchmarks logistics`. Large multi-spec rate-shop
 ## Environment
 
 - Host: `Linux 7.2.15-1-omarchy x86_64`
-- Lemma git SHA: `f1ab90e82acaf35e61269b7defe2b30c797a2397`
-- Generated (UTC): `2026-11-20T14:22:32Z`
+- Lemma git SHA: `a0c7ed1f0343fe9648e35a2e8b315624d48d6b5b`
+- Generated (UTC): `2026-11-21T12:39:48Z`
 - Rustc:
 
 ```
@@ -36,10 +36,10 @@ Multi-spec rating workspace: `rates_*` cards with 1050 list rows each (`-> key` 
 
 | Profile | Rate cells | Source | Load | Loaded heap | Eval median |
 |---------|-----------:|-------:|-----:|------------:|------------:|
-| `logistics_ground` | 1050 | 0.1 MiB | 13.368 ms | 5.6 MiB | 65.00 us |
-| `logistics_carrier` | 6300 | 0.5 MiB | 63.149 ms | 28.3 MiB | 313.00 us |
-| `logistics_d2c` | 18900 | 1.5 MiB | 179.012 ms | 82.8 MiB | 893.00 us |
-| `logistics_enterprise` | 126000 | 9.7 MiB | 1219.183 ms | 546.1 MiB | 6.382 ms |
+| `logistics_ground` | 1050 | 0.1 MiB | 14.414 ms | 5.6 MiB | 67.00 us |
+| `logistics_carrier` | 6300 | 0.5 MiB | 66.602 ms | 28.3 MiB | 309.00 us |
+| `logistics_d2c` | 18900 | 1.5 MiB | 185.233 ms | 82.9 MiB | 875.00 us |
+| `logistics_enterprise` | 126000 | 9.7 MiB | 1296.200 ms | 547.0 MiB | 6.260 ms |
 
 ## Load and eval (external catalog)
 
@@ -47,8 +47,8 @@ Same rate-shop workspace as the embedded ladder, but keyed catalog lists (`cells
 
 | Profile | Rate cells | Source | Load | Loaded heap | Eval median |
 |---------|-----------:|-------:|-----:|------------:|------------:|
-| `logistics_ext_ground` | 1050 | 0.0 MiB | 3.104 ms | 1.0 MiB | 7.202 ms |
-| `logistics_ext_carrier` | 6300 | 0.0 MiB | 10.207 ms | 2.0 MiB | 45.347 ms |
-| `logistics_ext_d2c` | 18900 | 0.0 MiB | 27.039 ms | 4.3 MiB | 138.774 ms |
-| `logistics_ext_enterprise` | 126000 | 0.2 MiB | 186.319 ms | 24.1 MiB | 936.252 ms |
+| `logistics_ext_ground` | 1050 | 0.0 MiB | 3.964 ms | 1.0 MiB | 6.821 ms |
+| `logistics_ext_carrier` | 6300 | 0.0 MiB | 14.412 ms | 2.0 MiB | 43.723 ms |
+| `logistics_ext_d2c` | 18900 | 0.0 MiB | 39.895 ms | 4.3 MiB | 135.004 ms |
+| `logistics_ext_enterprise` | 126000 | 0.2 MiB | 271.058 ms | 24.1 MiB | 905.693 ms |
 

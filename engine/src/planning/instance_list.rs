@@ -115,28 +115,43 @@ fn store_index(rows: &[Arc<RowInstance>], key: &[StoreKeyField]) -> Result<KeyIn
     })
 }
 
+/// Per row of `rows`, the position of the first row of its binding shape.
+fn shape_firsts(rows: &[Arc<RowInstance>]) -> Vec<u32> {
+    let mut first: std::collections::HashMap<Vec<ShapeSlot<'_>>, u32> =
+        std::collections::HashMap::new();
+    rows.iter()
+        .enumerate()
+        .map(|(position, row)| {
+            let shape: Vec<ShapeSlot<'_>> = row
+                .bindings
+                .iter()
+                .map(|binding| match binding {
+                    None => ShapeSlot::Unset,
+                    Some(RowBinding::Bound(_)) => ShapeSlot::Written,
+                    Some(RowBinding::Deferred { target, hops }) => {
+                        ShapeSlot::Deferred(target, *hops)
+                    }
+                    Some(RowBinding::Rows { rows, hops, .. }) => {
+                        ShapeSlot::Rows(rows.iter().map(Arc::as_ptr).collect(), *hops)
+                    }
+                    Some(RowBinding::Instance(row)) => ShapeSlot::Instance(Arc::as_ptr(row)),
+                })
+                .collect();
+            *first
+                .entry(shape)
+                .or_insert(u32::try_from(position).expect("BUG: row count exceeds u32"))
+        })
+        .collect()
+}
+
+/// Position of the first row of each binding shape of `rows`, in row order.
 fn binding_shapes(rows: &[Arc<RowInstance>]) -> Vec<u32> {
-    let mut seen: std::collections::HashSet<Vec<ShapeSlot<'_>>> = std::collections::HashSet::new();
-    let mut shapes = Vec::new();
-    for (position, row) in rows.iter().enumerate() {
-        let shape: Vec<ShapeSlot<'_>> = row
-            .bindings
-            .iter()
-            .map(|binding| match binding {
-                None => ShapeSlot::Unset,
-                Some(RowBinding::Bound(_)) => ShapeSlot::Written,
-                Some(RowBinding::Deferred { target, hops }) => ShapeSlot::Deferred(target, *hops),
-                Some(RowBinding::Rows { rows, hops, .. }) => {
-                    ShapeSlot::Rows(rows.iter().map(Arc::as_ptr).collect(), *hops)
-                }
-                Some(RowBinding::Instance(row)) => ShapeSlot::Instance(Arc::as_ptr(row)),
-            })
-            .collect();
-        if seen.insert(shape) {
-            shapes.push(u32::try_from(position).expect("BUG: row count exceeds u32"));
-        }
-    }
-    shapes
+    shape_firsts(rows)
+        .into_iter()
+        .enumerate()
+        .filter(|&(position, first)| first as usize == position)
+        .map(|(_, first)| first)
+        .collect()
 }
 
 /// Where a key field's value lives in a stored row: its template slot, or the
@@ -175,6 +190,18 @@ impl RowStore {
             }),
             Err(message) => Err((message, Self::unkeyed(rows))),
         }
+    }
+
+    /// Each row with the first row of its binding shape, which planning's walks read for
+    /// it ([`Self::shape_rows`]).
+    #[cfg(feature = "call-graph-check")]
+    pub(crate) fn shape_representatives(
+        &self,
+    ) -> impl Iterator<Item = (&Arc<RowInstance>, &Arc<RowInstance>)> {
+        self.rows
+            .iter()
+            .zip(shape_firsts(&self.rows))
+            .map(|(row, first)| (row, &self.rows[first as usize]))
     }
 
     /// One row of each binding shape, in row order.

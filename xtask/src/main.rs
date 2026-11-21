@@ -601,6 +601,15 @@ fn precommit(flags: PrecommitFlags) {
         "--run-ignored",
         "all",
     ]);
+    eprintln!("xtask: nextest allocation count (without call-graph-check)");
+    run(&[
+        "nextest",
+        "run",
+        "-p",
+        "lemma-engine",
+        "--test",
+        "eval_allocations",
+    ]);
     eprintln!("xtask: cargo package --list (publishable crates)");
     run_publishable_package_gate();
     eprintln!("xtask: npm wasm package");

@@ -62,6 +62,16 @@ pub(crate) fn ensure_rule_values(
     run(plan, ctx, Frame::rule(rule));
 }
 
+/// Settle data leaf `leaf` in `ctx`: its stored value checked against its type, options
+/// and units, as a read of it in a rule would see it.
+pub(crate) fn ensure_leaf_value(
+    leaf: NormalFormId,
+    plan: &ExecutionPlan,
+    ctx: &mut EvaluationContext,
+) {
+    run(plan, ctx, Frame::cell(leaf));
+}
+
 /// Evaluate the live work under `rule_root` that context `at` does not hold yet (see
 /// [`unsettled_live_work`]): `ctx` itself, or the cached context of row `at` over its
 /// template. Missing data is then read from decisions the data settle, not from what
@@ -150,13 +160,15 @@ fn finish(
     #[cfg(test)]
     ctx.log_store(plan, id, &result);
     let cell = plan.normal_form(id);
-    let data_missing = matches!(
-        (&cell.kind, &result),
+    // A `uses` slot is no request data: its missing-data veto is its pin's failure, and
+    // the slot stores it like any other value.
+    let data_missing = match (&cell.kind, &result) {
         (
-            NormalFormKind::Leaf(LeafKind::DataPath(_)),
+            NormalFormKind::Leaf(LeafKind::DataPath(path)),
             OperationResult::Veto(VetoType::MissingData { .. }),
-        )
-    );
+        ) => !matches!(plan.data.get(path), Some(DataDefinition::Import { .. })),
+        _ => false,
+    };
     let leave_unbound = data_missing && ctx.values[id.index()].is_none();
     let per_row_unscaled = !ctx.row_stack.is_empty()
         && matches!(
@@ -212,6 +224,20 @@ struct Frame<'p> {
     depth: usize,
     /// Value delivered by the child this frame waits for.
     inbox: Delivered,
+    /// The frame is an entry its context logged ([`EvaluationContext::log_entry`]): its
+    /// finish ends that entry.
+    #[cfg(test)]
+    entry: bool,
+    /// The frame is a member target a deferred binding or a row scale forces: the
+    /// run loop logs it as an entry when it is spawned.
+    #[cfg(test)]
+    forced: bool,
+    /// The innermost piece of evaluation this frame runs in ([`call_at`]), and how many
+    /// pieces are nested there: the call log records each start against them.
+    #[cfg(feature = "call-graph-check")]
+    piece: Option<std::rc::Rc<crate::evaluation::CallAt>>,
+    #[cfg(feature = "call-graph-check")]
+    nesting: usize,
 }
 
 /// [`Frame::depth`] of a frame not yet placed: the spawner's depth, or the root
@@ -235,6 +261,14 @@ impl<'p> Frame<'p> {
             owns_walk: false,
             depth: SCOPE_INHERIT,
             inbox: None,
+            #[cfg(test)]
+            entry: false,
+            #[cfg(test)]
+            forced: false,
+            #[cfg(feature = "call-graph-check")]
+            piece: None,
+            #[cfg(feature = "call-graph-check")]
+            nesting: 0,
         }
     }
 
@@ -354,7 +388,7 @@ struct RuleFrame {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum RowBody {
+pub(crate) enum RowBody {
     /// Only the row context is built; nothing is forced beyond the row's bindings.
     Nothing,
     /// The row is materialized: every binding resolves, the whole self-list tree is
@@ -522,8 +556,65 @@ fn run<'p>(
     if let Kind::Rule(rule) = &first.kind {
         active_rules.insert((rule.depth, rule.index));
     }
-    let mut frames = vec![first];
+    #[cfg(test)]
+    let first = match &first.kind {
+        Kind::Rule(rule) if root.rule_values[rule.index.index()].is_none() => {
+            root.log_entry(
+                crate::evaluation::EntryRun::Rule(rule.index),
+                crate::evaluation::EntryAt::Top,
+            );
+            Frame {
+                entry: true,
+                ..first
+            }
+        }
+        Kind::Settle(settle) => {
+            root.log_entry(
+                crate::evaluation::EntryRun::Settle(settle.root),
+                crate::evaluation::EntryAt::Top,
+            );
+            Frame {
+                entry: true,
+                ..first
+            }
+        }
+        Kind::Cell(cell) => {
+            root.log_entry(
+                crate::evaluation::EntryRun::Leaf(cell.id),
+                crate::evaluation::EntryAt::Top,
+            );
+            Frame {
+                entry: true,
+                ..first
+            }
+        }
+        _ => first,
+    };
     let mut walks: Vec<WalkDone> = Vec::new();
+    // A cell run on its own starts a walk of its own, as a spawned `WalkMode::New` does.
+    let first = match &first.kind {
+        Kind::Cell(cell) => {
+            active_cells.insert((0, cell.id));
+            walks.push(WalkDone::new());
+            Frame {
+                walk: 0,
+                owns_walk: true,
+                depth: 0,
+                ..first
+            }
+        }
+        _ => first,
+    };
+    #[cfg(feature = "call-graph-check")]
+    let first = {
+        let mut first = first;
+        if first.depth == SCOPE_INHERIT {
+            first.depth = 0;
+        }
+        place_piece(&mut first, None, root_plan, &mut *root, &mut []);
+        first
+    };
+    let mut frames = vec![first];
     let mut scopes: Vec<Scope<'p>> = Vec::new();
     loop {
         let frame = frames
@@ -532,6 +623,13 @@ fn run<'p>(
         if frame.depth == SCOPE_INHERIT {
             frame.depth = 0;
         }
+        #[cfg(test)]
+        {
+            root.frame_tops = frame_tops(&frames, scopes.len());
+        }
+        let frame = frames
+            .last_mut()
+            .expect("BUG: evaluation machine ran out of frames");
         let outcome = step(frame, root_plan, &mut *root, &mut scopes, &walks);
         if let Outcome::Spawn(child, WalkMode::New) = &outcome {
             if let Kind::Cell(cell) = &child.kind {
@@ -558,6 +656,10 @@ fn run<'p>(
                                         if literal.value.has_unscaled_measure()
                                 );
                             if !per_row_unscaled {
+                                #[cfg(test)]
+                                if child.entry {
+                                    ctx.log_entry_end();
+                                }
                                 frame.inbox = Some(cached);
                                 continue;
                             }
@@ -587,6 +689,22 @@ fn run<'p>(
                         child.owns_walk = true;
                     }
                 }
+                #[cfg(test)]
+                {
+                    let at = root.frame_tops[child.depth];
+                    let (_, ctx) = layer(child.depth, root_plan, &mut *root, &mut scopes);
+                    match &child.kind {
+                        Kind::Rule(rule) if ctx.rule_values[rule.index.index()].is_none() => {
+                            ctx.log_entry(crate::evaluation::EntryRun::Rule(rule.index), at);
+                            child.entry = true;
+                        }
+                        Kind::Cell(cell) if child.forced => {
+                            ctx.log_entry(crate::evaluation::EntryRun::Member(cell.id), at);
+                            child.entry = true;
+                        }
+                        _ => {}
+                    }
+                }
                 if let Kind::Rule(rule) = &mut child.kind {
                     rule.depth = child.depth;
                     if !active_rules.insert((rule.depth, rule.index)) {
@@ -597,6 +715,14 @@ fn run<'p>(
                         );
                     }
                 }
+                #[cfg(feature = "call-graph-check")]
+                place_piece(
+                    &mut child,
+                    frames.last(),
+                    root_plan,
+                    &mut *root,
+                    &mut scopes,
+                );
                 frames.push(child);
             }
             Outcome::Enter(scope) => {
@@ -616,6 +742,15 @@ fn run<'p>(
             }
             Outcome::Finish(value) => {
                 let frame = frames.pop().expect("BUG: the stepped frame is on top");
+                #[cfg(test)]
+                {
+                    let ended = frame.entry.then_some(frame.depth);
+                    if let Some(depth) = ended {
+                        layer(depth, root_plan, &mut *root, &mut scopes)
+                            .1
+                            .log_entry_end();
+                    }
+                }
                 if let Kind::Rule(rule) = &frame.kind {
                     assert!(
                         active_rules.remove(&(rule.depth, rule.index)),
@@ -660,6 +795,157 @@ fn run<'p>(
             }
         }
     }
+}
+
+/// The topmost frame of each scope (0 the root, `n` the `n`-th entered), as the planned
+/// schedule's tests record which step started an entry. A row scope frame only runs
+/// its row's body, so it marks [`EntryAt::Row`] without hiding a step below it.
+#[cfg(test)]
+fn frame_tops(frames: &[Frame<'_>], scopes: usize) -> Vec<crate::evaluation::EntryAt> {
+    use crate::evaluation::EntryAt;
+    let mut tops = vec![EntryAt::Top; scopes + 1];
+    for frame in frames {
+        if frame.depth == SCOPE_INHERIT {
+            continue;
+        }
+        let top = match &frame.kind {
+            Kind::Cell(cell) => EntryAt::Cell(cell.id),
+            Kind::ListOp(list) => EntryAt::Cell(list.id),
+            Kind::Rule(rule) => EntryAt::Rule(rule.index),
+            Kind::RowScope(_) | Kind::ReadRow(_) | Kind::Settle(_) => match tops[frame.depth] {
+                EntryAt::Top => EntryAt::Row,
+                other => other,
+            },
+        };
+        tops[frame.depth] = top;
+    }
+    tops
+}
+
+/// The piece of evaluation `frame` runs, when it is one ([`crate::evaluation::CallAt`]):
+/// a rule that has no value yet, or a row scope reading a rule or data end, settling a
+/// rule, or materializing. Other frames (cells, row reads before their scope, member
+/// forces, settle passes) run inside the piece that started them.
+#[cfg(feature = "call-graph-check")]
+fn call_at<'p>(
+    frame: &Frame<'p>,
+    root_plan: &'p ExecutionPlan,
+    root: &mut EvaluationContext,
+    scopes: &mut [Scope<'p>],
+) -> Option<crate::evaluation::CallAt> {
+    use crate::evaluation::CallAt;
+    match &frame.kind {
+        Kind::Rule(rule) => {
+            let (plan, ctx) = layer(frame.depth, root_plan, root, scopes);
+            Some(CallAt::In(
+                ctx.owner_row.clone(),
+                RowEnd::Rule(plan.rule_at(rule.index).path.clone()),
+            ))
+        }
+        Kind::RowScope(scope) => {
+            let rule_of = |root_cell: NormalFormId| {
+                scope
+                    .template
+                    .rules
+                    .values()
+                    .find(|rule| rule.normal_form == root_cell)
+                    .unwrap_or_else(|| panic!("BUG: a row settle's root is no rule of the row"))
+                    .path
+                    .clone()
+            };
+            match &scope.body {
+                RowBody::Rule(index) => Some(CallAt::In(
+                    Some(scope.key.clone()),
+                    RowEnd::Rule(scope.template.rule_at(*index).path.clone()),
+                )),
+                RowBody::Leaf(cell) => {
+                    let NormalFormKind::Leaf(LeafKind::DataPath(path)) =
+                        &scope.template.normal_form(*cell).kind
+                    else {
+                        panic!("BUG: a row's leaf body is not a data leaf");
+                    };
+                    Some(CallAt::In(
+                        Some(scope.key.clone()),
+                        RowEnd::Data(path.clone()),
+                    ))
+                }
+                RowBody::Settle(root_cell) => {
+                    Some(CallAt::Settle(scope.key.clone(), rule_of(*root_cell)))
+                }
+                RowBody::Materialize => Some(CallAt::Materialize(scope.key.clone())),
+                RowBody::Member(_) | RowBody::Nothing => None,
+            }
+        }
+        Kind::Cell(_) | Kind::ReadRow(_) | Kind::ListOp(_) | Kind::Settle(_) => None,
+    }
+}
+
+/// Place `child`, spawned by `spawner` (`None` for a run's first frame), in its piece of
+/// evaluation: when it starts one, log the start with the spawner's piece and the
+/// pieces nested then; otherwise it runs in the spawner's piece. A row materialized for
+/// the response is the bottom of its run and nests no piece of a graph.
+#[cfg(feature = "call-graph-check")]
+fn place_piece<'p>(
+    child: &mut Frame<'p>,
+    spawner: Option<&Frame<'p>>,
+    root_plan: &'p ExecutionPlan,
+    root: &mut EvaluationContext,
+    scopes: &mut [Scope<'p>],
+) {
+    let (caller, nesting) = match spawner {
+        Some(frame) => (frame.piece.clone(), frame.nesting),
+        None => (None, 0),
+    };
+    child.piece = caller.clone();
+    child.nesting = nesting;
+    if let Kind::Rule(rule) = &child.kind {
+        let (_, ctx) = layer(child.depth, root_plan, &mut *root, &mut *scopes);
+        if ctx.rule_values[rule.index.index()].is_some() {
+            return;
+        }
+    }
+    // A row scope reading a rule its row's context holds a value of runs nothing.
+    if let Kind::RowScope(RowScopeFrame {
+        key,
+        body: RowBody::Rule(index),
+        ..
+    }) = &child.kind
+    {
+        let open = scopes
+            .iter()
+            .find(|scope| scope.ctx.owner_row.as_ref() == Some(key))
+            .map(|scope| scope.ctx.rule_values[index.index()].is_some());
+        let evaluated = open.unwrap_or_else(|| {
+            root.caches
+                .row_contexts
+                .borrow()
+                .get(key)
+                .is_some_and(|ctx| ctx.rule_values[index.index()].is_some())
+        });
+        if evaluated {
+            return;
+        }
+    }
+    let Some(started) = call_at(child, root_plan, &mut *root, &mut *scopes) else {
+        return;
+    };
+    // A row scope reading a rule runs it as its body: the rule frame is that piece.
+    if matches!(child.kind, Kind::Rule(_)) && caller.as_deref() == Some(&started) {
+        return;
+    }
+    if !matches!(started, crate::evaluation::CallAt::Materialize(_)) {
+        child.nesting += 1;
+    }
+    let started = std::rc::Rc::new(started);
+    root.caches
+        .call_log
+        .borrow_mut()
+        .push(crate::evaluation::CallStart {
+            caller,
+            started: std::rc::Rc::clone(&started),
+            nesting: child.nesting,
+        });
+    child.piece = Some(started);
 }
 
 /// Plan and context of scope `depth`: the root scope at 0, the `depth`-th
@@ -1098,6 +1384,10 @@ fn step_row_scope<'p>(
                             if let Some(force) = unforced_target(target, oplan, octx) {
                                 let (mut child, mode) = force_frame(force);
                                 child.depth = owner_depth;
+                                #[cfg(test)]
+                                {
+                                    child.forced = matches!(force, TargetForce::Member(_));
+                                }
                                 return spawn(child, mode);
                             }
                         }
@@ -1279,8 +1569,14 @@ fn step_row_scope<'p>(
                 );
             }
             RowPhase::Body => {
+                #[cfg(test)]
+                let at = root.frame_tops[depth];
                 let (_, ctx) = layer(depth, root_plan, &mut *root, &mut *scopes);
                 let template = frame.template;
+                #[cfg(test)]
+                if frame.scale_cursor == 0 {
+                    ctx.log_body(&frame.body, at);
+                }
                 while let Some(target) =
                     row_body_scale_target(template, &frame.body, frame.scale_cursor)
                 {
@@ -1291,7 +1587,10 @@ fn step_row_scope<'p>(
                     }
                 }
                 match &frame.body {
-                    RowBody::Nothing | RowBody::Materialize => {
+                    RowBody::Nothing => return Outcome::Exit(None, frame.key.clone()),
+                    RowBody::Materialize => {
+                        #[cfg(test)]
+                        ctx.log_entry_end();
                         return Outcome::Exit(None, frame.key.clone());
                     }
                     RowBody::Rule(index) => match &ctx.rule_values[index.index()] {
@@ -1302,11 +1601,23 @@ fn step_row_scope<'p>(
                     },
                     RowBody::Leaf(id) | RowBody::Member(id) => {
                         frame.phase = RowPhase::Await;
-                        return spawn(Frame::cell(*id), WalkMode::New);
+                        let child = Frame::cell(*id);
+                        #[cfg(test)]
+                        let child = Frame {
+                            entry: true,
+                            ..child
+                        };
+                        return spawn(child, WalkMode::New);
                     }
                     RowBody::Settle(root) => {
                         frame.phase = RowPhase::AwaitSettle;
-                        return spawn(Frame::settle(*root), WalkMode::Same);
+                        let child = Frame::settle(*root);
+                        #[cfg(test)]
+                        let child = Frame {
+                            entry: true,
+                            ..child
+                        };
+                        return spawn(child, WalkMode::Same);
                     }
                 }
             }
@@ -1319,8 +1630,14 @@ fn step_row_scope<'p>(
             }
             RowPhase::Open(open) => {
                 let open = *open;
+                #[cfg(test)]
+                let at = root.frame_tops[open];
                 let (_, octx) = layer(open, root_plan, &mut *root, &mut *scopes);
                 let template = frame.template;
+                #[cfg(test)]
+                if frame.scale_cursor == 0 {
+                    octx.log_body(&frame.body, at);
+                }
                 while let Some(target) =
                     row_body_scale_target(template, &frame.body, frame.scale_cursor)
                 {
@@ -1351,12 +1668,20 @@ fn step_row_scope<'p>(
                         frame.phase = RowPhase::OpenAwait;
                         let mut child = Frame::cell(*id);
                         child.depth = open;
+                        #[cfg(test)]
+                        {
+                            child.entry = true;
+                        }
                         return spawn(child, WalkMode::New);
                     }
                     RowBody::Settle(root) => {
                         frame.phase = RowPhase::OpenAwaitSettle;
                         let mut child = Frame::settle(*root);
                         child.depth = open;
+                        #[cfg(test)]
+                        {
+                            child.entry = true;
+                        }
                         return spawn(child, WalkMode::Same);
                     }
                 }
@@ -1594,7 +1919,7 @@ fn unforced_row_scale<'p>(
     value: &ValueKind,
     lemma_type: &LemmaType,
     plan: &'p ExecutionPlan,
-    ctx: &EvaluationContext,
+    ctx: &mut EvaluationContext,
 ) -> Option<Outcome<'p>> {
     if ctx.row_stack.is_empty() || !value.has_unscaled_measure() {
         return None;
@@ -1606,6 +1931,11 @@ fn unforced_row_scale<'p>(
         if ctx.owner_row.as_ref() == Some(key) {
             if let Some(force) = unforced_target(&target, template, ctx) {
                 let (child, mode) = force_frame(force);
+                #[cfg(test)]
+                let child = Frame {
+                    forced: matches!(force, TargetForce::Member(_)),
+                    ..child
+                };
                 return Some(spawn(child, mode));
             }
             continue;
@@ -2091,6 +2421,11 @@ fn step_list_op<'p>(
                     pending,
                 };
                 let (child, mode) = force_frame(force);
+                #[cfg(test)]
+                let child = Frame {
+                    forced: matches!(force, TargetForce::Member(_)),
+                    ..child
+                };
                 return spawn(child, mode);
             }
             ListState::PerRow {
@@ -2191,6 +2526,8 @@ fn step_list_op<'p>(
             }
             ListState::Scan(mut scan) => {
                 if let Some(value) = inbox.take() {
+                    #[cfg(test)]
+                    ctx.log_scan(frame.id, scan.row, scan.field, &value);
                     match value {
                         OperationResult::Value(bound) => {
                             let row = scan

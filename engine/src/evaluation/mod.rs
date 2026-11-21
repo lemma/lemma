@@ -25,7 +25,7 @@ use crate::computation::VetoType;
 use crate::evaluation::response::EvaluatedRule;
 use crate::planning::execution_plan::{
     reachable_data_paths, reachable_data_paths_and_unsettled, ExecutableRule, ExecutionPlan,
-    ReachableInput,
+    ReachableInput, RuleIndex,
 };
 use crate::planning::normalize::{LeafKind, NormalFormId, NormalFormKind};
 use crate::planning::semantics::{
@@ -46,19 +46,282 @@ fn closest_ignored_key(needed: &str, ignored: &[String]) -> Option<String> {
     closest_name(needed, ignored)
 }
 
-/// Resolve every `uses … -> effective` pin on `plan` into selected import rows (or
-/// failures), recorded in the request's body selections. A nested instance selects the
-/// bodies of its own pinned slots when its context first reads them.
-fn resolve_dynamic_imports(plan: &ExecutionPlan, context: &mut EvaluationContext) {
-    for (path, definition) in &plan.data {
-        let DataDefinition::Import { pin: Some(pin), .. } = definition else {
+/// Every start of a piece of evaluation the walk made is an edge of the call graph of
+/// the plan it ran in ([`crate::planning::execution_plan::CallGraph`]). A row the
+/// plan's graph does not know (a run-data row, a row written inline) carries no
+/// deferred binding, so the pieces under it run in its own template's graph: a start
+/// into it is a start of that closed subtree. A row written inline holds rows of the
+/// context that wrote it; a start out of it, onto them, is checked as a start of the
+/// piece that entered the row, whose graph reaches them through the row.
+/// Under no closed row, the pieces nested at any start are at most the graph's bound.
+/// A read of a row's own data in its context is inline: an edge may pass through it.
+/// A settle pass starts what any piece of its rule's tree in its context could.
+#[cfg(feature = "call-graph-check")]
+fn check_call_log(plan: &ExecutionPlan, caches: &RequestCaches) {
+    let what = &plan.spec_name;
+    use crate::planning::execution_plan::CallSite;
+    use crate::planning::semantics::RowOrigin;
+    /// The plan a context's pieces run in, the closed rows above it (outermost first),
+    /// and its rows below the innermost of them, by address. A closed row is one the
+    /// request made (a run-data row, a row written inline): planning knows its template,
+    /// not the row, and the row carries no deferred binding.
+    fn locate<'p>(
+        plan: &'p ExecutionPlan,
+        context: Option<&InstanceKey>,
+        representatives: &HashMap<usize, usize>,
+    ) -> (&'p ExecutionPlan, Vec<usize>, Vec<usize>) {
+        let mut chain: Vec<&InstanceKey> = Vec::new();
+        let mut cursor = context;
+        while let Some(key) = cursor {
+            chain.push(key);
+            cursor = key.owner();
+        }
+        chain.reverse();
+        let mut current = plan;
+        let mut closed: Vec<usize> = Vec::new();
+        let mut rows: Vec<usize> = Vec::new();
+        for key in chain {
+            let address = Arc::as_ptr(&key.row) as usize;
+            match key.row.origin {
+                RowOrigin::Numbered { .. } | RowOrigin::Inline { .. } => {
+                    for binding in key.row.bindings.iter().flatten() {
+                        assert!(
+                            !matches!(binding, RowBinding::Deferred { .. }),
+                            "BUG: row {key}, made by the request, carries a deferred binding"
+                        );
+                    }
+                    current = current.row_template(&key.row.identity);
+                    closed.push(address);
+                    rows.clear();
+                }
+                RowOrigin::Import { .. } => rows.push(address),
+                // Planning walks one row of a store per binding shape for all of them,
+                // and a written row a binding holds outside a store on its own.
+                RowOrigin::Written { .. } => {
+                    rows.push(*representatives.get(&address).unwrap_or(&address))
+                }
+            }
+        }
+        (current, closed, rows)
+    }
+    let site = |rows: Vec<usize>, end: &RowEnd| match (rows.is_empty(), end) {
+        (true, RowEnd::Rule(rule)) => Some(CallSite::Rule(rule.clone())),
+        // A closed row's own data: no piece of its template's graph.
+        (true, RowEnd::Data(_)) => None,
+        (false, end) => Some(CallSite::Read(rows, end.clone())),
+    };
+    let mut plans: Vec<&ExecutionPlan> = vec![plan];
+    let mut seen_plans: HashSet<*const ExecutionPlan> = HashSet::new();
+    let mut representatives: HashMap<usize, usize> = HashMap::new();
+    while let Some(holder) = plans.pop() {
+        if !seen_plans.insert(holder) {
+            continue;
+        }
+        for source in holder.instance_lists.values() {
+            representatives.extend(
+                source
+                    .store
+                    .shape_representatives()
+                    .map(|(row, first)| (Arc::as_ptr(row) as usize, Arc::as_ptr(first) as usize)),
+            );
+        }
+        plans.extend(holder.row_templates.values().map(AsRef::as_ref));
+    }
+    let log = caches.call_log.borrow();
+    // The piece that started each piece, by the piece's address.
+    let callers: HashMap<*const CallAt, Option<&Rc<CallAt>>> = log
+        .iter()
+        .map(|start| (Rc::as_ptr(&start.started), start.caller.as_ref()))
+        .collect();
+    let starts: HashSet<&CallStart> = log.iter().collect();
+    let piece_at = |piece: &CallAt| match piece {
+        CallAt::In(at, end) => Some((at.clone(), end.clone())),
+        CallAt::Settle(at, rule) => Some((Some(at.clone()), RowEnd::Rule(rule.clone()))),
+        CallAt::Materialize(_) => None,
+    };
+    'starts: for CallStart {
+        caller,
+        started,
+        nesting,
+    } in starts
+    {
+        let Some((started_at, started_end)) = piece_at(started) else {
+            assert!(
+                caller.is_none(),
+                "{what}: a row materialized inside {caller:?}"
+            );
             continue;
         };
-        if let ImportEffectivePin::Rule(rule_path) = pin {
-            tree::ensure_rule_values(plan.rule_index(rule_path), plan, context);
+        let (started_plan, started_closed, started_rows) =
+            locate(plan, started_at.as_ref(), &representatives);
+        // Under no closed row, every nested piece is a node of this plan's graph.
+        if started_closed.is_empty() {
+            assert!(
+                *nesting <= plan.call_graph.depth,
+                "{what}: {nesting} pieces nested at {started:?}, past the call graph's bound {}",
+                plan.call_graph.depth
+            );
         }
-        let body = select_dynamic_body(plan, context, path, pin);
-        context.caches.select_body(None, path.clone(), body);
+        // A start out of a closed row is made, through that row, by the piece that
+        // entered it: a row written inline holds rows of the context that wrote it, and
+        // the graph of that context reaches them through the row.
+        let mut piece = match caller {
+            Some(piece) => piece,
+            None => continue,
+        };
+        let (caller_plan, caller_rows, caller_end) = loop {
+            let Some((caller_at, caller_end)) = piece_at(piece) else {
+                continue 'starts;
+            };
+            let (caller_plan, caller_closed, caller_rows) =
+                locate(plan, caller_at.as_ref(), &representatives);
+            if started_closed.last() == caller_closed.last() {
+                break (caller_plan, caller_rows, caller_end);
+            }
+            // A start into a closed row the caller does not run under is a start of that
+            // row's subtree.
+            if started_closed
+                .last()
+                .is_some_and(|row| !caller_closed.contains(row))
+            {
+                continue 'starts;
+            }
+            piece = callers
+                .get(&Rc::as_ptr(piece))
+                .copied()
+                .flatten()
+                .unwrap_or_else(|| {
+                    panic!(
+                        "{what}: {caller:?} started {started:?}, outside the closed row it runs under"
+                    )
+                });
+        };
+        let (caller_end, started_end) = (&caller_end, &started_end);
+        assert!(
+            std::ptr::eq(caller_plan, started_plan),
+            "BUG: one closed row, two plans"
+        );
+        let to = site(started_rows, started_end).unwrap_or_else(|| {
+            panic!("{what}: {caller:?} started {started:?}, a closed row's own data")
+        });
+        let Some(from) = site(caller_rows, caller_end) else {
+            // A read of a closed row's own data starts the rules its slot needs there: its
+            // options rule, the rule its reference ends at, its scales. A rule reading the
+            // data depends on them, so the rule-level sort orders them.
+            let RowEnd::Data(path) = caller_end else {
+                unreachable!("BUG: only a data end has no site");
+            };
+            let needs: Vec<CallSite> = caller_plan
+                .options_rule_of(path)
+                .into_iter()
+                .chain(match caller_plan.reference_ends.get(path) {
+                    Some(ReferenceEnd::Rule(rule)) => Some(rule.clone()),
+                    Some(ReferenceEnd::Promptable(_)) | None => None,
+                })
+                .chain(
+                    caller_plan
+                        .data_scale_targets(path)
+                        .iter()
+                        .filter_map(|target| match caller_plan.target_force(target) {
+                            Some(crate::planning::execution_plan::TargetForce::Rule(rule)) => {
+                                Some(caller_plan.rule_at(rule).path.clone())
+                            }
+                            Some(crate::planning::execution_plan::TargetForce::Member(_))
+                            | None => None,
+                        }),
+                )
+                .map(CallSite::Rule)
+                .collect();
+            assert!(
+                needs.contains(&to),
+                "{what}: {caller:?} started {started:?}, which its data does not need"
+            );
+            continue;
+        };
+        // The start is a path of the graph whose inner nodes are pieces of the caller's
+        // context: a read of its own data there is no start of its own, a rule's cells
+        // can hold cells of the rules it reads, and a settle pass runs the live work of
+        // its rule's tree. A cycle of starts would be a cycle of the graph.
+        let mut found = caller_plan
+            .call_graph
+            .callees
+            .get(&from)
+            .is_some_and(|callees| callees.contains(&to));
+        let mut reached: Vec<CallSite> = if found {
+            Vec::new()
+        } else {
+            vec![from.clone()]
+        };
+        let mut seen: HashSet<CallSite> = HashSet::new();
+        while let Some(site) = reached.pop() {
+            if !seen.insert(site.clone()) {
+                continue;
+            }
+            for callee in caller_plan
+                .call_graph
+                .callees
+                .get(&site)
+                .into_iter()
+                .flatten()
+            {
+                if *callee == to {
+                    found = true;
+                }
+                let inline = match (&from, callee) {
+                    (CallSite::Read(rows, _), CallSite::Read(callee_rows, _)) => {
+                        rows == callee_rows
+                    }
+                    (CallSite::Rule(_), CallSite::Rule(_)) => true,
+                    (CallSite::Rule(_), CallSite::Read(..))
+                    | (CallSite::Read(..), CallSite::Rule(_)) => false,
+                };
+                if inline {
+                    reached.push(callee.clone());
+                }
+            }
+        }
+        assert!(
+            found,
+            "{what}: {caller:?} started {started:?}, which the call graph of '{}' has no edge for ({from:?} -> {to:?}); it lists {:?}",
+            caller_plan.spec_name,
+            caller_plan.call_graph.callees.get(&from)
+        );
+    }
+}
+
+/// Run the root program of a request for `requested` on `plan`
+/// ([`crate::planning::program::request_program`]): the evaluated spec's pins and body
+/// selections, then the requested rules. A nested instance selects the bodies of its own
+/// pinned slots when its context first reads them.
+fn run_request_program(
+    plan: &ExecutionPlan,
+    context: &mut EvaluationContext,
+    requested: impl IntoIterator<Item = RuleIndex>,
+) {
+    use crate::planning::program::{request_program, Entry, RequestStep};
+    for step in request_program(plan, requested) {
+        match step {
+            RequestStep::Run(Entry::Rule(rule)) => tree::ensure_rule_values(rule, plan, context),
+            RequestStep::Run(Entry::Leaf(leaf)) => {
+                if context.leaf_unsettled(leaf.index()) {
+                    tree::ensure_leaf_value(leaf, plan, context);
+                }
+            }
+            RequestStep::Run(entry @ (Entry::Cell(_) | Entry::Materialize)) => {
+                panic!("BUG: a request's root program runs no {entry:?}")
+            }
+            RequestStep::SelectBody(slot) => {
+                let (path, definition) = plan
+                    .data
+                    .get_index(slot)
+                    .expect("BUG: a body selection names a slot of the plan");
+                let DataDefinition::Import { pin: Some(pin), .. } = definition else {
+                    panic!("BUG: body selection on '{path}', which has no `-> effective` pin");
+                };
+                let body = select_dynamic_body(plan, context, path, pin);
+                context.caches.select_body(None, path.clone(), body);
+            }
+        }
     }
 }
 
@@ -173,6 +436,37 @@ fn semantic_date_to_datetime(
 /// [`tree::ensure_rule_values`] before a consumer rule reference reads them. Control decisions
 /// for missing-data walks are read from filled condition / scrutinee slots —
 /// there is no separate log.
+/// Work a context started that is not a step of a segment already running there, as
+/// the planned schedule's tests read it: a rule run (requested, referenced, forced or
+/// a row read's body), a row's data leaf or member body, a member target a deferred
+/// binding forced here, or a settle pass.
+/// What a context was running when one of its entries started: the topmost frame of
+/// that context on the walk's stack.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EntryAt {
+    /// Nothing of the context.
+    Top,
+    /// A row scope running the row's body.
+    Row,
+    /// A cell, or a list command running its rows.
+    Cell(NormalFormId),
+    /// A rule, before its body: a scale dependency.
+    Rule(crate::planning::execution_plan::RuleIndex),
+}
+
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EntryRun {
+    Rule(crate::planning::execution_plan::RuleIndex),
+    Leaf(NormalFormId),
+    Member(NormalFormId),
+    /// A settle pass over the live work under a rule's root.
+    Settle(NormalFormId),
+    /// A row materialized for the response.
+    Materialize,
+}
+
 pub(crate) struct EvaluationContext {
     /// One slot per `plan.normal_forms` cell. Filled by data resolve and by
     /// `eval`; never cleared mid-request (values are a function of data).
@@ -221,6 +515,21 @@ pub(crate) struct EvaluationContext {
     /// cell and the positions of the current instance rows (`None` for a value row).
     #[cfg(test)]
     pub(crate) row_log: Vec<(NormalFormId, Vec<Option<usize>>, OperationResult)>,
+    /// Key reads of the key scans the walk ran in this context: command, row, field and
+    /// the value read.
+    #[cfg(test)]
+    pub(crate) scan_log: Vec<(NormalFormId, usize, usize, OperationResult)>,
+    /// Entries this context started, in order, each with the length of
+    /// [`Self::store_log`] when it started and the number of this context's entries open
+    /// at that moment (its nesting depth).
+    #[cfg(test)]
+    pub(crate) entry_log: Vec<(EntryRun, usize, usize, EntryAt)>,
+    /// Topmost frame of each scope, refreshed by the walk before each step.
+    #[cfg(test)]
+    pub(crate) frame_tops: Vec<EntryAt>,
+    /// Entries of this context started and not yet finished.
+    #[cfg(test)]
+    pub(crate) open_entries: usize,
 }
 
 /// Body a `uses … -> effective` slot selected, or its pin's failure.
@@ -264,6 +573,32 @@ pub(crate) struct RequestCaches {
     /// the root plan) and slot: the root's before evaluation, a nested instance's when
     /// its context first reads the slot, from that instance's own pin.
     bodies: RefCell<HashMap<(Option<InstanceKey>, DataPath), SelectedBody>>,
+    /// Every start of a piece of evaluation, with the piece that started it (`None` at
+    /// the bottom of a run) and the number of pieces nested then, in order: tests check
+    /// each against the plan's call graph.
+    #[cfg(feature = "call-graph-check")]
+    pub(crate) call_log: RefCell<Vec<CallStart>>,
+}
+
+/// A piece of evaluation as it ran: a rule or a read of an end in a context (`None` for
+/// the request's own), a settle pass of a rule in a row (the live work of the rule's
+/// tree there), or a row materialized for the response.
+/// A start of a piece of evaluation: the piece that started it (`None` at the bottom
+/// of a run), the started piece, and the number of pieces nested then.
+#[cfg(feature = "call-graph-check")]
+#[derive(Debug, PartialEq, Eq, Hash)]
+pub(crate) struct CallStart {
+    pub(crate) caller: Option<Rc<CallAt>>,
+    pub(crate) started: Rc<CallAt>,
+    pub(crate) nesting: usize,
+}
+
+#[cfg(feature = "call-graph-check")]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum CallAt {
+    In(Option<InstanceKey>, RowEnd),
+    Settle(InstanceKey, RulePath),
+    Materialize(InstanceKey),
 }
 
 impl RequestCaches {
@@ -288,6 +623,8 @@ impl RequestCaches {
             key_overridden_lists: overrides.keyed_lists.clone(),
             globals: plan.request_globals(),
             bodies: RefCell::new(HashMap::new()),
+            #[cfg(feature = "call-graph-check")]
+            call_log: RefCell::new(Vec::new()),
         })
     }
 
@@ -357,15 +694,50 @@ impl RequestCaches {
 
 impl EvaluationContext {
     #[cfg(test)]
+    pub(crate) fn log_entry(&mut self, run: EntryRun, at: EntryAt) {
+        self.entry_log
+            .push((run, self.store_log.len(), self.open_entries, at));
+        self.open_entries += 1;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn log_entry_end(&mut self) {
+        self.open_entries = self
+            .open_entries
+            .checked_sub(1)
+            .expect("an entry ends after it started");
+    }
+
+    /// Log a row body: a rule body logs itself when the rule runs.
+    #[cfg(test)]
+    pub(crate) fn log_body(&mut self, body: &tree::RowBody, at: EntryAt) {
+        match body {
+            tree::RowBody::Leaf(cell) => self.log_entry(EntryRun::Leaf(*cell), at),
+            tree::RowBody::Member(cell) => self.log_entry(EntryRun::Member(*cell), at),
+            tree::RowBody::Settle(root) => self.log_entry(EntryRun::Settle(*root), at),
+            tree::RowBody::Materialize => self.log_entry(EntryRun::Materialize, at),
+            tree::RowBody::Rule(_) | tree::RowBody::Nothing => {}
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn log_scan(
+        &mut self,
+        command: NormalFormId,
+        row: usize,
+        field: usize,
+        value: &OperationResult,
+    ) {
+        self.scan_log.push((command, row, field, value.clone()));
+    }
+
+    #[cfg(test)]
     pub(crate) fn log_store(
         &mut self,
         plan: &ExecutionPlan,
         id: NormalFormId,
         result: &OperationResult,
     ) {
-        if self.owner_row.is_some() {
-            return;
-        }
         if plan.row_mask[id.index()] == 0 {
             self.store_log.push(id);
             return;
@@ -496,6 +868,14 @@ impl EvaluationContext {
             store_log: Vec::new(),
             #[cfg(test)]
             row_log: Vec::new(),
+            #[cfg(test)]
+            scan_log: Vec::new(),
+            #[cfg(test)]
+            entry_log: Vec::new(),
+            #[cfg(test)]
+            open_entries: 0,
+            #[cfg(test)]
+            frame_tops: Vec::new(),
         }
     }
 
@@ -1423,6 +1803,23 @@ impl Evaluator {
         requested: Vec<&RulePath>,
         explain: bool,
     ) -> Response {
+        let (response, context) =
+            self.evaluate_retaining(plan, evaluate_data, now, requested, explain);
+        // Break the handle cycle: cached contexts hold this same map.
+        context.caches.row_contexts.borrow_mut().clear();
+        response
+    }
+
+    /// [`Self::evaluate`], returning the request's context with its row contexts still
+    /// cached; the caller clears them.
+    fn evaluate_retaining(
+        &self,
+        plan: &ExecutionPlan,
+        evaluate_data: &EvaluateData,
+        now: LiteralValue,
+        requested: Vec<&RulePath>,
+        explain: bool,
+    ) -> (Response, EvaluationContext) {
         let effective = match &now.value {
             ValueKind::Date(date) => date.to_string(),
             other => panic!("BUG: evaluation now must be a date, got {other:?}"),
@@ -1434,7 +1831,6 @@ impl Evaluator {
             explain,
             RequestCaches::new(plan, evaluate_data),
         );
-        resolve_dynamic_imports(plan, &mut context);
 
         let mut response = Response {
             spec_name: plan.spec_name.clone(),
@@ -1448,13 +1844,17 @@ impl Evaluator {
         };
         let mut rows = response::RowTable::default();
 
-        for path in &requested {
-            assert!(
-                plan.rules.contains_key(*path),
-                "BUG: non-local rule in validated response set: {path}"
-            );
-            tree::ensure_rule_values(plan.rule_index(path), plan, &mut context);
-        }
+        run_request_program(
+            plan,
+            &mut context,
+            requested.iter().map(|path| {
+                assert!(
+                    plan.rules.contains_key(*path),
+                    "BUG: non-local rule in validated response set: {path}"
+                );
+                plan.rule_index(path)
+            }),
+        );
 
         let mut arena = narration::ExplanationArena::default();
         if explain {
@@ -1550,10 +1950,9 @@ impl Evaluator {
             response.add_result(rule_result);
         }
         response.rows = rows.into_rows();
-        // Break the handle cycle: cached contexts hold this same map.
-        context.caches.row_contexts.borrow_mut().clear();
-
-        response
+        #[cfg(feature = "call-graph-check")]
+        check_call_log(plan, &context.caches);
+        (response, context)
     }
 }
 
@@ -1561,7 +1960,6 @@ impl Evaluator {
 mod tests {
     use super::*;
     use crate::parsing::ast::DateTimeValue;
-    use crate::planning::execution_plan::RuleIndex;
     use crate::Engine;
 
     /// The planned schedule ([`crate::planning::program`]) of a request: the rules in
@@ -1573,13 +1971,44 @@ mod tests {
         plan: &ExecutionPlan,
         ctx: &EvaluationContext,
         prefilled: &HashSet<usize>,
-        requested: &[RuleIndex],
+        entries: &[(EntryRun, usize, usize, EntryAt)],
     ) -> Vec<NormalFormId> {
-        use crate::planning::program::{rule_segment, Guard, RegionId, Segment, Step};
-        let segments: Vec<Segment> = plan
+        use crate::planning::program::{segment, Entry, Guard, RegionId, Segment, Step};
+        let mut segments: Vec<Segment> = plan
             .rules
-            .values()
-            .map(|rule| rule_segment(plan, rule.normal_form))
+            .keys()
+            .map(|rule| segment(plan, Entry::Rule(plan.rule_index(rule))))
+            .collect();
+        // A settle frame on the replay stack: `SETTLE + id`, its root and the work of its
+        // current round in `settles[id]`.
+        const SETTLE: usize = usize::MAX / 2;
+        let mut settle_roots: Vec<NormalFormId> = Vec::new();
+        // Each entry's segment, the position in the store log it starts at, its depth, and
+        // the step that started it.
+        let starts: Vec<(usize, usize, usize, EntryAt)> = entries
+            .iter()
+            .map(|(entry, at, depth, started_at)| {
+                let index = match entry {
+                    EntryRun::Rule(rule) => rule.index(),
+                    EntryRun::Leaf(cell) => {
+                        segments.push(segment(plan, Entry::Leaf(*cell)));
+                        segments.len() - 1
+                    }
+                    EntryRun::Member(cell) => {
+                        segments.push(segment(plan, Entry::Cell(*cell)));
+                        segments.len() - 1
+                    }
+                    EntryRun::Settle(root) => {
+                        settle_roots.push(*root);
+                        SETTLE + settle_roots.len() - 1
+                    }
+                    EntryRun::Materialize => {
+                        segments.push(segment(plan, Entry::Materialize));
+                        segments.len() - 1
+                    }
+                };
+                (index, *at, *depth, *started_at)
+            })
             .collect();
         let mut per_row: HashMap<(NormalFormId, Vec<Option<usize>>), OperationResult> =
             HashMap::new();
@@ -1618,7 +2047,9 @@ mod tests {
             let cell = plan.normal_form(id);
             if cell.rule_ref.is_none() {
                 if let NormalFormKind::Leaf(LeafKind::DataPath(path)) = &cell.kind {
-                    return expression::resolve_data_path_value(path, plan, ctx);
+                    if !matches!(plan.data.get(path), Some(DataDefinition::Import { .. })) {
+                        return expression::resolve_data_path_value(path, plan, ctx);
+                    }
                 }
             }
             ctx.values[id.index()]
@@ -1628,31 +2059,65 @@ mod tests {
         let guard_holds = |segment: &Segment, guard: Guard, running: &[Running]| -> bool {
             let value = |id| value(id, running);
             match guard {
-                Guard::ReadsRow { base, row } => match value(base) {
-                    OperationResult::Value(bound) => match &bound.value {
-                        ValueKind::Spec(crate::planning::semantics::SpecValue::Row(key)) => {
-                            key.owner.is_none()
-                                && Arc::ptr_eq(&key.row, &segment.rows[row as usize])
-                        }
-                        other => panic!("member read base is {other:?}, not a row"),
-                    },
-                    OperationResult::Veto(_) => false,
-                },
-                Guard::OwnRow { in_loop, row } => {
+                Guard::ScanOpen { in_loop, field } => {
                     let lp = running
                         .iter()
                         .rfind(|lp| lp.lp == in_loop)
-                        .expect("an own-row guard inside its loop");
-                    match &lp.rows[lp.current].value {
-                        ValueKind::Spec(crate::planning::semantics::SpecValue::Row(key)) => {
-                            key.owner.is_none()
-                                && Arc::ptr_eq(&key.row, &segment.rows[row as usize])
+                        .expect("a scan guard inside its loop");
+                    let command = segment.loops[in_loop as usize].command;
+                    let fields = match &plan.normal_form(command).kind {
+                        NormalFormKind::ListCommand {
+                            op: crate::planning::normalize::NormalFormListOp::Key { .. },
+                            ..
+                        } => list_ops::list_key(plan.result_type(command)),
+                        NormalFormKind::ListCommand { list, .. } => {
+                            list_ops::list_key(plan.result_type(*list))
                         }
-                        _ => false,
+                        other => panic!("scan guard on {other:?}"),
+                    };
+                    let count = match fields {
+                        crate::planning::semantics::ListKey::Fields(fields) => fields.len(),
+                        crate::planning::semantics::ListKey::Numbered => 0,
+                    };
+                    (0..=lp.current).all(|row| {
+                        let upto = if row == lp.current {
+                            field as usize
+                        } else {
+                            count
+                        };
+                        (0..upto).all(|read| {
+                            ctx.scan_log.iter().any(|(logged, r, f, value)| {
+                                *logged == command && *r == row && *f == read && !value.vetoed()
+                            })
+                        })
+                    })
+                }
+                Guard::Unindexed(command) => {
+                    let NormalFormKind::ListCommand { list, .. } = &plan.normal_form(command).kind
+                    else {
+                        panic!("unindexed guard on a cell that is not a list command");
+                    };
+                    let crate::planning::semantics::ListKey::Fields(fields) =
+                        list_ops::list_key(plan.result_type(*list))
+                    else {
+                        panic!("unindexed guard on a numbered list");
+                    };
+                    match value(*list) {
+                        OperationResult::Value(bound) => match &bound.value {
+                            ValueKind::List(rows) => !rows.index().is_some_and(|index| {
+                                index
+                                    .fields
+                                    .iter()
+                                    .eq(fields.iter().map(|field| &field.name))
+                            }),
+                            other => panic!("find list is {other:?}"),
+                        },
+                        OperationResult::Veto(_) => false,
                     }
                 }
                 Guard::Entry => true,
                 Guard::Explain => ctx.exhaustive,
+                Guard::Bound(leaf) => ctx.values[leaf.index()].is_some(),
                 Guard::Taken(condition) => matches!(
                     branch_semantics::condition_outcome(&value(condition)),
                     branch_semantics::BranchOutcome::Taken
@@ -1749,96 +2214,271 @@ mod tests {
         let mut filled_per_row: HashSet<(NormalFormId, Vec<Option<usize>>)> = HashSet::new();
         let mut rule_done = vec![false; plan.rules.len()];
         let mut order = Vec::new();
-        for start in requested.iter().map(|rule| rule.index()) {
-            // (rule, program counter, running loops)
-            let mut stack: Vec<(usize, usize, Vec<Running>)> = vec![(start, 0, Vec::new())];
-            while let Some((rule, pc, _)) = stack
-                .last()
-                .map(|(rule, pc, running)| (*rule, *pc, running.len()))
-            {
-                if rule_done[rule] && pc == 0 {
-                    stack.pop();
+        let mut next_entry = 0;
+        let mut settles: Vec<Vec<crate::planning::execution_plan::LiveWork>> =
+            vec![Vec::new(); settle_roots.len()];
+        // (segment, program counter, running loops); a settle frame is `SETTLE + id`.
+        let mut stack: Vec<(usize, usize, Vec<Running>)> = Vec::new();
+        // Whether each frame of `stack` is an entry of the walk (a settle item is not).
+        let mut entry_frames: Vec<bool> = Vec::new();
+        loop {
+            // A segment whose steps all ran is done before anything starts after it.
+            while let Some(&(current, pc, _)) = stack.last() {
+                if current >= SETTLE || pc < segments[current].points.len() {
+                    break;
+                }
+                if current < plan.rules.len() {
+                    rule_done[current] = true;
+                }
+                stack.pop();
+                entry_frames.pop();
+            }
+            // The walk's next entry starts where it started: after as many cells, inside
+            // as many of this context's entries.
+            if let Some(&(index, at, depth, started_at)) = starts.get(next_entry) {
+                assert!(
+                    at >= order.len() && depth <= entry_frames.iter().filter(|entry| **entry).count(),
+                    "the walk started entry {next_entry} inside {depth} entries after {at} cells; the program passed it with {} running after {}: {:?}",
+                    entry_frames.iter().filter(|entry| **entry).count(),
+                    order.len(),
+                    order
+                );
+                let in_settle = stack
+                    .last()
+                    .is_some_and(|(current, _, _)| *current >= SETTLE);
+                if at == order.len()
+                    && depth == entry_frames.iter().filter(|entry| **entry).count()
+                    && !in_settle
+                {
+                    let current = stack.last().map(|(segment, pc, running)| {
+                        let points = &segments[*segment].points;
+                        let mut at = *pc;
+                        while let Some(point) = points.get(at) {
+                            let runs = match point.step {
+                                Step::Cell(cell) => {
+                                    live(&segments[*segment], point.region, running)
+                                        && if plan.row_mask[cell.index()] != 0 {
+                                            !filled_per_row.contains(&(cell, positions_of(running)))
+                                        } else {
+                                            !filled.contains(&cell.index())
+                                        }
+                                }
+                                Step::Rule(forced) => {
+                                    !rule_done[forced.index()]
+                                        && live(&segments[*segment], point.region, running)
+                                }
+                                Step::LoopStart(_) | Step::LoopEnd(_) | Step::ScanRead(_) => true,
+                            };
+                            if runs {
+                                break;
+                            }
+                            at += 1;
+                        }
+                        (*segment, points.get(at).copied().unwrap_or(points[*pc]))
+                    });
+                    let rule_of_entry = (index < plan.rules.len()).then_some(index);
+                    let matches = match (started_at, current) {
+                        (EntryAt::Top, None) => true,
+                        (EntryAt::Row, None) => true,
+                        (EntryAt::Row, Some((_, point))) | (EntryAt::Rule(_), Some((_, point)))
+                            if matches!(point.step, Step::Rule(_)) =>
+                        {
+                            let Step::Rule(forced) = point.step else {
+                                unreachable!()
+                            };
+                            Some(forced.index()) == rule_of_entry
+                                && match started_at {
+                                    EntryAt::Rule(owner) => {
+                                        current.map(|(segment, _)| segment) == Some(owner.index())
+                                    }
+                                    _ => true,
+                                }
+                        }
+                        (EntryAt::Cell(cell), Some((segment, point))) => match point.step {
+                            Step::Cell(at_cell) => at_cell == cell,
+                            Step::LoopStart(lp) | Step::LoopEnd(lp) => {
+                                segments[segment].loops[lp as usize].command == cell
+                            }
+                            // A key read runs inside its command's scan.
+                            Step::ScanRead(_) => point.in_loop.is_some_and(|lp| {
+                                segments[segment].loops[lp as usize].command == cell
+                            }),
+                            Step::Rule(_) => false,
+                        },
+                        _ => false,
+                    };
+                    if matches {
+                        stack.push((index, 0, Vec::new()));
+                        entry_frames.push(true);
+                        next_entry += 1;
+                        continue;
+                    }
+                }
+            }
+            let Some((current, pc)) = stack.last().map(|(current, pc, _)| (*current, *pc)) else {
+                assert_eq!(
+                    next_entry,
+                    starts.len(),
+                    "the program ran out before the walk's entry {next_entry}: {:?}",
+                    order
+                );
+                break;
+            };
+            // A settle pass: rounds of the live work its rule's missing data reads that is
+            // not filled yet, each item evaluated in order unless an earlier one filled it.
+            if current >= SETTLE {
+                let id = current - SETTLE;
+                if settles[id].is_empty() {
+                    let masked: Vec<Option<OperationResult>> = (0..plan.normal_forms.len())
+                        .map(|index| {
+                            if filled.contains(&index) {
+                                ctx.values[index].clone()
+                            } else {
+                                None
+                            }
+                        })
+                        .collect();
+                    let mut round = crate::planning::execution_plan::unsettled_live_work(
+                        plan,
+                        settle_roots[id],
+                        &masked,
+                    );
+                    if round.is_empty() {
+                        stack.pop();
+                        entry_frames.pop();
+                        continue;
+                    }
+                    round.reverse();
+                    settles[id] = round;
                     continue;
                 }
-                let segment = &segments[rule];
-                let Some(point) = segment.points.get(pc).copied() else {
-                    rule_done[rule] = true;
-                    stack.pop();
-                    continue;
-                };
-                let frame = stack.last_mut().expect("a running rule");
-                let is_live = live(segment, point.region, &frame.2);
-                match point.step {
-                    Step::LoopStart(lp) => {
-                        let rows = if is_live {
-                            match value(segment.loops[lp as usize].list, &frame.2) {
-                                OperationResult::Value(bound) => match &bound.value {
-                                    ValueKind::List(rows) => (0..rows.len())
-                                        .map(|index| rows.get(index).expect("a row").into_owned())
-                                        .collect(),
-                                    other => panic!("loop list is {other:?}"),
-                                },
-                                OperationResult::Veto(_) => Vec::new(),
-                            }
-                        } else {
-                            Vec::new()
-                        };
-                        if rows.is_empty() {
-                            frame.1 = loop_end(segment, lp) + 1;
-                        } else {
-                            frame.2.push(Running {
-                                lp,
-                                start: pc,
-                                rows,
-                                current: 0,
-                            });
-                            frame.1 += 1;
+                let work = settles[id].pop().expect("a pending settle item");
+                match work {
+                    crate::planning::execution_plan::LiveWork::Cell(cell) => {
+                        if !filled.contains(&cell.index()) {
+                            segments.push(segment(plan, Entry::Cell(cell)));
+                            stack.push((segments.len() - 1, 0, Vec::new()));
+                            // A settle item is evaluated in the settle pass, not an entry.
+                            entry_frames.push(false);
                         }
                     }
-                    Step::LoopEnd(lp) => {
-                        let running = frame.2.last_mut().expect("a loop ends inside it");
-                        assert_eq!(running.lp, lp);
-                        running.current += 1;
-                        if running.current < running.rows.len() {
-                            frame.1 = running.start + 1;
-                        } else {
-                            frame.2.pop();
-                            frame.1 += 1;
+                    crate::planning::execution_plan::LiveWork::Rule(rule) => {
+                        if !rule_done[rule.index()] {
+                            let next = starts.get(next_entry).copied();
+                            assert_eq!(
+                                next,
+                                Some((
+                                    rule.index(),
+                                    order.len(),
+                                    entry_frames.iter().filter(|entry| **entry).count(),
+                                    EntryAt::Row
+                                )),
+                                "the settle pass needs rule {} after {} cells; the walk's next entry is {next:?}",
+                                plan.rule_at(rule).path,
+                                order.len()
+                            );
+                            stack.push((rule.index(), 0, Vec::new()));
+                            entry_frames.push(true);
+                            next_entry += 1;
                         }
                     }
-                    Step::Rule(forced) => {
-                        if is_live && !rule_done[forced.index()] {
-                            stack.push((forced.index(), 0, Vec::new()));
-                        } else {
-                            frame.1 += 1;
+                }
+                continue;
+            }
+            let segment = &segments[current];
+            let point = segment.points[pc];
+            let is_live = live(
+                segment,
+                point.region,
+                &stack.last().expect("a running segment").2,
+            );
+            let frame = stack.last_mut().expect("a running segment");
+            match point.step {
+                Step::LoopStart(lp) => {
+                    let rows = if is_live {
+                        match value(segment.loops[lp as usize].list, &frame.2) {
+                            OperationResult::Value(bound) => match &bound.value {
+                                ValueKind::List(rows) => (0..rows.len())
+                                    .map(|index| rows.get(index).expect("a row").into_owned())
+                                    .collect(),
+                                other => panic!("loop list is {other:?}"),
+                            },
+                            OperationResult::Veto(_) => Vec::new(),
                         }
-                    }
-                    Step::Cell(cell) => {
-                        let per_row_cell = plan.row_mask[cell.index()] != 0;
-                        let key = (cell, positions_of(&frame.2));
-                        let is_filled = if per_row_cell {
-                            filled_per_row.contains(&key)
-                        } else {
-                            filled.contains(&cell.index())
-                        };
-                        if is_filled || !is_live {
-                            frame.1 += 1;
-                            continue;
-                        }
-                        if let Some(referenced) = plan.rule_ref_indexes[cell.index()] {
-                            if !rule_done[referenced.index()] {
-                                stack.push((referenced.index(), 0, Vec::new()));
-                                continue;
-                            }
-                        }
-                        if per_row_cell {
-                            filled_per_row.insert(key);
-                        } else {
-                            filled.insert(cell.index());
-                            order.push(cell);
-                        }
+                    } else {
+                        Vec::new()
+                    };
+                    if rows.is_empty() {
+                        frame.1 = loop_end(segment, lp) + 1;
+                    } else {
+                        frame.2.push(Running {
+                            lp,
+                            start: pc,
+                            rows,
+                            current: 0,
+                        });
                         frame.1 += 1;
                     }
+                }
+                Step::LoopEnd(lp) => {
+                    let running = frame.2.last_mut().expect("a loop ends inside it");
+                    assert_eq!(running.lp, lp);
+                    running.current += 1;
+                    if running.current < running.rows.len() {
+                        frame.1 = running.start + 1;
+                    } else {
+                        frame.2.pop();
+                        frame.1 += 1;
+                    }
+                }
+                Step::ScanRead(_) => frame.1 += 1,
+                Step::Rule(forced) => {
+                    assert!(
+                        !is_live || rule_done[forced.index()],
+                        "the program forces rule {} the walk had not run at {}: {:?}",
+                        plan.rule_at(forced).path,
+                        order.len(),
+                        order
+                    );
+                    frame.1 += 1;
+                }
+                Step::Cell(cell) => {
+                    let per_row_cell = plan.row_mask[cell.index()] != 0;
+                    let key = (cell, positions_of(&frame.2));
+                    let is_filled = if per_row_cell {
+                        filled_per_row.contains(&key)
+                    } else {
+                        filled.contains(&cell.index())
+                    };
+                    if is_filled || !is_live {
+                        frame.1 += 1;
+                        continue;
+                    }
+                    if let Some(pin) = crate::planning::program::pin_rule(plan, cell) {
+                        assert!(
+                            rule_done[pin.index()],
+                            "the program reads a slot pinned to rule {} the walk had not run at {}: {:?}",
+                            plan.rule_at(pin).path,
+                            order.len(),
+                            order
+                        );
+                    }
+                    if let Some(referenced) = plan.rule_ref_indexes[cell.index()] {
+                        assert!(
+                            rule_done[referenced.index()],
+                            "the program reads rule {} the walk had not run at {}: {:?}",
+                            plan.rule_at(referenced).path,
+                            order.len(),
+                            order
+                        );
+                    }
+                    if per_row_cell {
+                        filled_per_row.insert(key);
+                    } else {
+                        filled.insert(cell.index());
+                        order.push(cell);
+                    }
+                    frame.1 += 1;
                 }
             }
         }
@@ -1859,16 +2499,26 @@ mod tests {
         rules: Option<&[&str]>,
         explain: bool,
     ) {
+        let request: Vec<(&str, crate::EvaluateDataValue)> = data
+            .iter()
+            .map(|(key, value)| (*key, crate::EvaluateDataValue::Literal(value.to_string())))
+            .collect();
+        assert_schedule_with(engine, spec, &request, rules, explain);
+    }
+
+    /// [`assert_schedule_of`] with request data of any shape (list rows, maps).
+    fn assert_schedule_with(
+        engine: &Engine,
+        spec: &str,
+        data: &[(&str, crate::EvaluateDataValue)],
+        rules: Option<&[&str]>,
+        explain: bool,
+    ) {
         let now = DateTimeValue::now();
         let plan = engine.plan(None, spec, Some(&now)).expect("plan");
         let request: IndexMap<String, crate::EvaluateDataValue> = data
             .iter()
-            .map(|(key, value)| {
-                (
-                    key.to_string(),
-                    crate::EvaluateDataValue::Literal(value.to_string()),
-                )
-            })
+            .map(|(key, value)| (key.to_string(), value.clone()))
             .collect();
         let evaluate_data =
             EvaluateData::resolve(plan, request, &crate::limits::ResourceLimits::default())
@@ -1899,14 +2549,183 @@ mod tests {
         for &rule in &requested {
             tree::ensure_rule_values(rule, plan, &mut ctx);
         }
-        let mut walked = Vec::new();
+        assert_context_schedule(
+            plan,
+            &ctx,
+            &prefilled,
+            &format!("{spec} {data:?} {rules:?} explain={explain}"),
+        );
+        let contexts = ctx.caches.row_contexts.borrow();
+        for (key, row_ctx) in contexts.iter() {
+            let template = plan.row_template(&key.row.identity);
+            let logged: HashSet<NormalFormId> = row_ctx.store_log.iter().copied().collect();
+            let prefilled: HashSet<usize> = (0..template.normal_forms.len())
+                .filter(|&index| {
+                    row_ctx.values[index].is_some()
+                        && !logged.contains(&NormalFormId::from_index(index))
+                })
+                .collect();
+            assert_context_schedule(
+                template,
+                row_ctx,
+                &prefilled,
+                &format!("{spec} {data:?} {rules:?} explain={explain}: row {key}"),
+            );
+        }
+        drop(contexts);
+        // The same data through a whole request.
+        assert_full_schedule(engine, spec, data, explain);
+    }
+
+    /// A whole request through [`Evaluator::evaluate`]: up-front pins, the requested
+    /// rules, explanations, missing data with its settle passes and options, and the
+    /// response's row tables. Every context's planned schedule matches the walk.
+    fn assert_full_schedule(
+        engine: &Engine,
+        spec: &str,
+        data: &[(&str, crate::EvaluateDataValue)],
+        explain: bool,
+    ) {
+        let now = DateTimeValue::now();
+        let plan = engine.plan(None, spec, Some(&now)).expect("plan");
+        let request: IndexMap<String, crate::EvaluateDataValue> = data
+            .iter()
+            .map(|(key, value)| (key.to_string(), value.clone()))
+            .collect();
+        let evaluate_data =
+            EvaluateData::resolve(plan, request, &crate::limits::ResourceLimits::default())
+                .expect("data");
+        let now_literal =
+            LiteralValue::date(crate::planning::semantics::date_time_to_semantic(&now));
+        let requested = plan
+            .validated_response_rule_paths(None)
+            .expect("every rule");
+        let requested_rules: Vec<RuleIndex> =
+            requested.iter().map(|path| plan.rule_index(path)).collect();
+        let unsettled_at_intake = EvaluationContext::new(
+            plan,
+            &evaluate_data,
+            now_literal.clone(),
+            explain,
+            RequestCaches::new(plan, &evaluate_data),
+        )
+        .unsettled_leaves;
+        let (_, ctx) =
+            Evaluator.evaluate_retaining(plan, &evaluate_data, now_literal, requested, explain);
+        let what = format!("{spec} {data:?} full explain={explain}");
+        assert_request_program(plan, &ctx, &requested_rules, &unsettled_at_intake, &what);
+        let logged: HashSet<NormalFormId> = ctx.store_log.iter().copied().collect();
+        let prefilled: HashSet<usize> = (0..plan.normal_forms.len())
+            .filter(|&index| {
+                ctx.values[index].is_some() && !logged.contains(&NormalFormId::from_index(index))
+            })
+            .collect();
+        assert_context_schedule(plan, &ctx, &prefilled, &what);
+        {
+            let contexts = ctx.caches.row_contexts.borrow();
+            for (key, row_ctx) in contexts.iter() {
+                let template = plan.row_template(&key.row.identity);
+                let logged: HashSet<NormalFormId> = row_ctx.store_log.iter().copied().collect();
+                let prefilled: HashSet<usize> = (0..template.normal_forms.len())
+                    .filter(|&index| {
+                        row_ctx.values[index].is_some()
+                            && !logged.contains(&NormalFormId::from_index(index))
+                    })
+                    .collect();
+                assert_context_schedule(
+                    template,
+                    row_ctx,
+                    &prefilled,
+                    &format!("{what}: row {key}"),
+                );
+            }
+        }
+        ctx.caches.row_contexts.borrow_mut().clear();
+    }
+
+    /// The request's root program ([`crate::planning::program::request_program`]) starts
+    /// exactly the walk's first top-level entries, in order: a step is skipped only when
+    /// its work was done before the walk reached it (its rule has a value, its pin leaf
+    /// was settled or never awaited checks).
+    fn assert_request_program(
+        plan: &ExecutionPlan,
+        ctx: &EvaluationContext,
+        requested: &[RuleIndex],
+        unsettled_at_intake: &HashSet<usize>,
+        what: &str,
+    ) {
+        use crate::planning::program::{request_program, Entry, RequestStep};
+        let tops: Vec<usize> = (0..ctx.entry_log.len())
+            .filter(|&index| ctx.entry_log[index].3 == EntryAt::Top)
+            .collect();
+        let mut next = 0;
+        for step in request_program(plan, requested.iter().copied()) {
+            let RequestStep::Run(entry) = step else {
+                continue;
+            };
+            // Everything logged before the next top-level entry ran before this step.
+            let (before_entries, before_stores) = match tops.get(next) {
+                Some(&index) => (index, ctx.entry_log[index].1),
+                None => (ctx.entry_log.len(), ctx.store_log.len()),
+            };
+            let (expected, runs) = match entry {
+                Entry::Rule(rule) => (
+                    EntryRun::Rule(rule),
+                    !ctx.entry_log[..before_entries]
+                        .iter()
+                        .any(|(run, ..)| *run == EntryRun::Rule(rule)),
+                ),
+                Entry::Leaf(leaf) => (
+                    EntryRun::Leaf(leaf),
+                    unsettled_at_intake.contains(&leaf.index())
+                        && !ctx.store_log[..before_stores].contains(&leaf),
+                ),
+                Entry::Cell(_) | Entry::Materialize => {
+                    panic!("{what}: a request's root program runs no {entry:?}")
+                }
+            };
+            if !runs {
+                continue;
+            }
+            let index = *tops
+                .get(next)
+                .unwrap_or_else(|| panic!("{what}: the walk ran no top-level entry for {entry:?}"));
+            assert_eq!(
+                ctx.entry_log[index].0, expected,
+                "{what}: top-level entry {next} of the walk is not the root program's next step"
+            );
+            next += 1;
+        }
+    }
+
+    /// The planned schedule of context `ctx` over `plan` runs exactly the cells the walk
+    /// completed there, in order: each entry the context logged starts where the walk
+    /// started it.
+    fn assert_context_schedule(
+        plan: &ExecutionPlan,
+        ctx: &EvaluationContext,
+        prefilled: &HashSet<usize>,
+        what: &str,
+    ) {
+        let raw = &ctx.store_log[..];
+        let mut walked: Vec<NormalFormId> = Vec::new();
+        let mut distinct_before: Vec<usize> = Vec::with_capacity(raw.len() + 1);
         let mut seen = HashSet::new();
-        for &cell in &ctx.store_log {
+        for &cell in raw {
+            distinct_before.push(walked.len());
             if seen.insert(cell) {
                 walked.push(cell);
             }
         }
-        let planned = planned_schedule(plan, &ctx, &prefilled, &requested);
+        distinct_before.push(walked.len());
+        let entries: Vec<(EntryRun, usize, usize, EntryAt)> = ctx
+            .entry_log
+            .iter()
+            .map(|(entry, at, depth, started_at)| {
+                (*entry, distinct_before[*at], *depth, *started_at)
+            })
+            .collect();
+        let planned = planned_schedule(plan, ctx, prefilled, &entries);
         let show = |cells: &[NormalFormId]| -> Vec<String> {
             cells
                 .iter()
@@ -1916,7 +2735,7 @@ mod tests {
         assert_eq!(
             show(&planned),
             show(&walked),
-            "{spec} {data:?} {rules:?} explain={explain}: planned schedule differs from the walk"
+            "{what}: entries {entries:?}: planned schedule differs from the walk"
         );
     }
 
@@ -1977,6 +2796,7 @@ rule negated: not m
                 for spec in specs {
                     for explain in [false, true] {
                         assert_schedule(&engine, &spec, &[], explain);
+                        assert_full_schedule(&engine, &spec, &[], explain);
                         checked += 1;
                     }
                 }
@@ -2085,6 +2905,312 @@ rule result: r.scaled
             ] {
                 for explain in [false, true] {
                     assert_schedule_of(&engine, spec, data, Some(&[rule]), explain);
+                }
+            }
+        }
+    }
+
+    /// Key scans and row-returning commands over spec-written rows whose key or field
+    /// is a deferred binding to a rule.
+    #[test]
+    fn planned_schedule_matches_the_walk_over_keyed_rows() {
+        let code = r#"
+spec item
+data code: text
+data price: number
+rule doubled: price * 2
+
+spec shop
+uses item
+data base: number
+rule first_code: "a"
+rule second_price: base + 1
+data items: item list
+  -> with code: first_code, price: 1
+  -> with code: "b", price: second_price
+rule by_key: (items -> key code -> find "b").price
+rule keyed: items -> key code -> count
+rule head: (items -> first).doubled
+rule tail: (items -> last).price
+rule many: items -> count
+rule cheap: items -> where items.price < 5 -> count
+"#;
+        let mut engine = Engine::new();
+        engine
+            .load([(
+                crate::parsing::source::SourceType::Volatile,
+                code.to_string(),
+            )])
+            .unwrap_or_else(|errors| panic!("load: {errors:?}"));
+        for rule in ["by_key", "keyed", "head", "tail", "many", "cheap"] {
+            for data in [&[][..], &[("base", "4")][..]] {
+                for explain in [false, true] {
+                    assert_schedule_of(&engine, "shop", data, Some(&[rule]), explain);
+                }
+            }
+        }
+        for data in [&[][..], &[("base", "4")][..]] {
+            for explain in [false, true] {
+                assert_schedule(&engine, "shop", data, explain);
+            }
+        }
+    }
+
+    /// Key scans over run-data rows: a missing key ends the scan; a keyed list's own
+    /// index serves a `find` without a scan.
+    #[test]
+    fn planned_schedule_matches_the_walk_over_run_data_rows() {
+        let code = r#"
+spec item
+data code: text
+data price: number
+
+spec shop
+uses item
+data items: item list
+data stock: item list
+  -> key code
+rule by_key: (items -> key code -> find "c").price
+rule indexed: (stock -> find "c").price
+rule cheapest: items -> min items.price
+"#;
+        let mut engine = Engine::new();
+        engine
+            .load([(
+                crate::parsing::source::SourceType::Volatile,
+                code.to_string(),
+            )])
+            .unwrap_or_else(|errors| panic!("load: {errors:?}"));
+        let row = |fields: &[(&str, &str)]| {
+            crate::EvaluateDataValue::Map(
+                fields
+                    .iter()
+                    .map(|(name, value)| {
+                        (
+                            name.to_string(),
+                            crate::EvaluateDataValue::Literal(value.to_string()),
+                        )
+                    })
+                    .collect(),
+            )
+        };
+        let complete = crate::EvaluateDataValue::List(vec![
+            row(&[("code", "a"), ("price", "1")]),
+            row(&[("code", "c"), ("price", "3")]),
+        ]);
+        let gap = crate::EvaluateDataValue::List(vec![
+            row(&[("code", "a"), ("price", "1")]),
+            row(&[("price", "2")]),
+            row(&[("code", "c"), ("price", "3")]),
+        ]);
+        for rule in ["by_key", "indexed", "cheapest"] {
+            for rows in [&complete, &gap] {
+                for explain in [false, true] {
+                    let data = [("items", rows.clone()), ("stock", complete.clone())];
+                    assert_schedule_with(&engine, "shop", &data, Some(&[rule]), explain);
+                }
+            }
+        }
+    }
+
+    /// A nested instance's field bound to a rule of the evaluated spec, read through two
+    /// hops and through a rule of the middle instance.
+    #[test]
+    fn planned_schedule_matches_the_walk_through_nested_bindings() {
+        let code = r#"
+spec inner
+data x: number
+rule total: x * 2
+
+spec middle
+uses j: inner
+data y: number
+rule combined: j.total + y
+
+spec outer
+data base: number
+rule rate: base + 1
+uses m: middle
+  -> with j.x: rate
+  -> with y: 4
+rule deep: m.j.total
+rule nested: m.combined
+rule direct: m.j.x
+"#;
+        let mut engine = Engine::new();
+        engine
+            .load([(
+                crate::parsing::source::SourceType::Volatile,
+                code.to_string(),
+            )])
+            .unwrap_or_else(|errors| panic!("load: {errors:?}"));
+        for rule in ["deep", "nested", "direct"] {
+            for data in [&[][..], &[("base", "2")][..]] {
+                for explain in [false, true] {
+                    assert_schedule_of(&engine, "outer", data, Some(&[rule]), explain);
+                }
+            }
+        }
+    }
+
+    /// Cases where a guard keeps work from running: a binary's right operand after a
+    /// definitive left veto, `and` after a false operand, and the scale dependency a rule
+    /// forces before its body.
+    #[test]
+    fn planned_schedule_matches_the_walk_where_guards_skip_work() {
+        let code = r#"
+spec s
+data off: boolean
+data unused_flag: boolean
+data spare: number
+data per_usd: number
+rule blocked: veto "no"
+rule cut: blocked - spare
+rule gate: off and unused_flag
+rule rate: per_usd * 2
+data money: measure
+  -> unit eur: 1
+  -> unit usd: rate
+rule total: 10 usd as eur
+"#;
+        let mut engine = Engine::new();
+        engine
+            .load([(
+                crate::parsing::source::SourceType::Volatile,
+                code.to_string(),
+            )])
+            .unwrap_or_else(|errors| panic!("load: {errors:?}"));
+        for (rule, data) in [
+            ("cut", &[][..]),
+            ("cut", &[("spare", "3")][..]),
+            ("gate", &[("off", "false")][..]),
+            ("gate", &[("off", "true")][..]),
+            ("total", &[("per_usd", "4")][..]),
+            ("total", &[][..]),
+        ] {
+            for explain in [false, true] {
+                assert_schedule_of(&engine, "s", data, Some(&[rule]), explain);
+            }
+        }
+    }
+
+    /// `-> effective` pins: a data pin and a rule pin, in the evaluated spec and inside a
+    /// used spec, each selected when its slot is first read.
+    #[test]
+    fn planned_schedule_matches_the_walk_through_pins() {
+        let code = r#"
+spec rate 2020-01-01
+data base: number
+rule amount: base * 2
+
+spec rate 2023-01-01
+data base: number
+rule amount: base * 3
+
+spec holder
+data when: date
+rule chosen: when
+uses by_data: rate
+  -> effective when
+  -> with base: 5
+uses by_rule: rate
+  -> effective chosen
+  -> with base: 7
+rule from_data: by_data.amount
+rule from_rule: by_rule.amount
+
+spec outer
+uses h: holder
+rule nested: h.from_rule + h.from_data
+
+spec checked
+data dates: date list
+rule offered: dates
+data when: date
+  -> options offered
+uses by_data: rate
+  -> effective when
+  -> with base: 5
+rule from_data: by_data.amount
+"#;
+        let mut engine = Engine::new();
+        engine
+            .load([(
+                crate::parsing::source::SourceType::Volatile,
+                code.to_string(),
+            )])
+            .unwrap_or_else(|errors| panic!("load: {errors:?}"));
+        for (spec, rule, data) in [
+            ("holder", "from_data", &[("when", "2021-06-01")][..]),
+            ("holder", "from_data", &[][..]),
+            ("holder", "from_rule", &[("when", "2024-06-01")][..]),
+            ("holder", "from_rule", &[][..]),
+            ("outer", "nested", &[("h.when", "2021-06-01")][..]),
+            ("outer", "nested", &[][..]),
+        ] {
+            for explain in [false, true] {
+                assert_schedule_of(&engine, spec, data, Some(&[rule]), explain);
+            }
+        }
+        // A pin checked against an options rule at evaluation settles before its slot
+        // selects a body.
+        let literal = |value: &str| crate::EvaluateDataValue::Literal(value.to_string());
+        let dates =
+            crate::EvaluateDataValue::List(vec![literal("2021-06-01"), literal("2024-06-01")]);
+        for when in [Some("2021-06-01"), Some("2022-06-01"), None] {
+            let mut data = vec![("dates", dates.clone())];
+            if let Some(when) = when {
+                data.push(("when", literal(when)));
+            }
+            for explain in [false, true] {
+                assert_schedule_with(&engine, "checked", &data, Some(&["from_data"]), explain);
+            }
+        }
+    }
+
+    /// A row's rule that misses data settles its live work in the row: an undecided
+    /// condition keeps both arms live, and the settle pass evaluates what is left of them.
+    #[test]
+    fn planned_schedule_matches_the_walk_through_settle_passes() {
+        let code = r#"
+spec item
+data a: number
+data b: number
+data flag: boolean
+rule chosen: a * 2
+  unless flag then b + 1
+
+spec order
+uses item
+data items: item list
+rule first_chosen: (items -> first).chosen
+rule total: items -> sum items.chosen
+"#;
+        let mut engine = Engine::new();
+        engine
+            .load([(
+                crate::parsing::source::SourceType::Volatile,
+                code.to_string(),
+            )])
+            .unwrap_or_else(|errors| panic!("load: {errors:?}"));
+        let literal = |value: &str| crate::EvaluateDataValue::Literal(value.to_string());
+        let row = |fields: &[(&str, &str)]| {
+            crate::EvaluateDataValue::Map(
+                fields
+                    .iter()
+                    .map(|(name, value)| (name.to_string(), literal(value)))
+                    .collect(),
+            )
+        };
+        for rows in [
+            vec![row(&[])],
+            vec![row(&[("a", "1")]), row(&[("flag", "true")])],
+            vec![row(&[("flag", "false"), ("a", "2")]), row(&[("b", "3")])],
+        ] {
+            for rule in ["first_chosen", "total"] {
+                for explain in [false, true] {
+                    let data = [("items", crate::EvaluateDataValue::List(rows.clone()))];
+                    assert_schedule_with(&engine, "order", &data, Some(&[rule]), explain);
                 }
             }
         }

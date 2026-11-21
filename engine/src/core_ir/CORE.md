@@ -166,6 +166,10 @@ e ::= c                                   literal
 
 `f(x₁ = e₁, …, xₖ = eₖ)` binds parameters `x₁ … xₖ` of `f`. The parameters it leaves unbound are open: they receive their default, or they are lifted to the request (section 7.2). A bound parameter is sealed: no request key reaches it.
 
+Every application carries a name `n`, the path segment of its instance: the instance's path is the path of the frame that evaluates the application, followed by `n`. The frame of an element of a list operator with binder `y` has the path of its enclosing frame, followed by `y` and the element's 1-based position. The name is part of the term, so two applications with different names are different terms, and their open parameters have different keys.
+
+`rows(x)` turns a list parameter `x` of instance type into its instances: one per request row, with paths `x.1`, `x.2`, …, or the parameter's default when the request has no rows for it.
+
 The arguments are terms of the caller's scope. An argument that reads, directly or indirectly, the instance it constructs is a cycle (6.2).
 
 ### 5.4 Implicit parameters
@@ -303,7 +307,7 @@ A projection `e.l` demands `e`, then the field `l`. A veto propagates.
 ### 7.10 List operators
 
 - `map(e, y. e')`: the list of outcomes of `e'` per element. Each element is evaluated by need.
-- `fold_k(e, y. e')`: demand the elements' terms in list order, combining vetoes as a strict operator does (7.4): a veto with a reason other than `missing` stops the fold, and missing elements accumulate into `veto(missing(⋃ K))`. On an empty list, `sum` is 0, `count` is 0, `any` is `false`, `all` is `true`; `avg`, `product`, `min` and `max` give `veto(computation(…))`.
+- `fold_k(e, y. e')`: demand the elements' terms in list order, combining vetoes as a strict operator does (7.4): a veto with a reason other than `missing` stops the fold, and missing elements accumulate into `veto(missing(⋃ K))`. On an empty list, `sum` is 0, `count` is 0, `any` is `false`, `all` is `true`; `avg`, `product`, `min` and `max` give `veto(computation(…))`. The display unit and scale environment of an empty sum of measures are not defined yet (section 11).
 - `count` never demands the per-element term and never vetoes because of an element.
 - `any` and `all` absorb like `or` and `and` (7.5).
 - `filter` and `sort` demand every element's term in list order. A veto in any element vetoes the result with the first such veto. `sort` is stable.
@@ -353,7 +357,7 @@ The open keys `open(e)` of a term are the request keys whose provision may chang
 `open(e)` is computed compositionally, alongside evaluation:
 
 - an open parameter without a value: its own key; a provided parameter, a parameter with its default, and a literal: empty;
-- a strict operator (7.4): empty if some operand is a settled veto with a reason other than `missing`; otherwise the union of its operands' open keys;
+- a strict operator (7.4) over independent operands: let `eⱼ` be the first operand that vetoes with a reason other than `missing`. If `eⱼ` exists and is settled, the union of the open keys of `e₁ … eⱼ₋₁`: they can still turn into a veto that is reported instead. Otherwise the union of all operands' open keys;
 - `and` / `or` (7.5): empty if a settled absorbing operand is present; otherwise the union of its operands' open keys;
 - `choose` (7.6), following the scan from the last branch:
   - at a condition `cᵢ` that is settled and `val(true)`: `open(eᵢ)`;
@@ -362,8 +366,10 @@ The open keys `open(e)` of a term are the request keys whose provision may chang
   - at a condition that is not settled: the union of `open(cᵢ)`, `open(eᵢ)` and the open keys of the scan continued below `i`;
   - when every condition is settled and `val(false)`: `open(e₀)`;
 - `is_veto(e)`: `open(e)`;
-- a projection, a conversion and a refinement: the union of the open keys of what they demand;
-- list operators: as their strict or absorbing counterparts, over the element terms they demand.
+- a refinement: as a strict operator over the value and its predicates;
+- a term whose second part depends on the value of its first part: a projection (record, then field), a conversion or measure literal (value or owner, then scale), and a list operator (list, then the element terms it demands): the union of the first part's and the second part's open keys.
+
+For a term whose value is a record or a list, the open keys cover which record or list it is. Its fields and elements are terms with open keys of their own.
 
 Computing `open(e)` may inspect terms that the outcome does not demand, such as the body of a branch whose condition is not settled. Those inspections are not part of the demanded set (10.1).
 
@@ -375,13 +381,14 @@ The asked keys `ask(e) ⊆ open(e)` are the open keys whose provision may turn a
 
 - if the outcome of `e` is a value, `ask(e)` is empty;
 - an open parameter without a value: its own key;
-- a strict operator: empty if some operand is a settled veto with a reason other than `missing`; otherwise the union of its operands' asked keys;
+- a strict operator: empty if some operand is a settled veto with a reason other than `missing`; otherwise the union, over its operands, of the asked keys of an operand that vetoes and the open keys of an operand that is a value, because a value that changes may make the primitive succeed;
 - `and` / `or`: empty if a settled absorbing operand is present; otherwise the union of its operands' open keys, because providing any of them may produce the absorbing value;
 - `choose`, following the scan from the last branch:
   - at a condition that is settled: as for `open`, with `ask` in place of `open`;
   - at a condition `cᵢ` that is not settled: empty if neither `eᵢ` nor the continuation below `i` can yield; otherwise the union of `open(cᵢ)`, of `ask(eᵢ)` if `eᵢ` can yield, and of the continuation's asked keys if it can yield;
 - `is_veto(e)`: empty, because the probe is always a value;
-- a projection, a conversion, a refinement and list operators: as for `open`, with `ask` in place of `open`.
+- a refinement: as a strict operator;
+- a term whose second part depends on its first part (see 10.2): the asked keys of the first part if it vetoes; otherwise the union of the first part's open keys and the second part's asked keys.
 
 Like `open`, `ask` over-approximates, and its emptiness is exact for a veto (theorem 7).
 
@@ -404,6 +411,7 @@ These rules are part of the definition above. Phase 4 compares them with the cur
 2. A rule whose outcome is a value reports no missing data, even when its open keys are not empty (3.2, 10.3). A vetoed rule reports exactly its asked keys.
 7. The outcome of `and` / `or` without an absorbing operand: whether the engine reports only the first deciding operand (7.5), or a missing-data veto that names the keys of every missing operand.
 8. Reason precedence in strict operators: a veto with a reason other than `missing` takes precedence over missing operands before it (7.4).
+9. The display unit and scale environment of an empty sum of measures (7.10). The core does not define them yet.
 3. Which conditions and bodies the engine's explanation includes for `choose` and for `and` / `or` (10.1).
 4. The scale environment when measure values from different instances are combined (3.3).
 5. Which instance path the response reports for a row value when two rows are equal values (7.9). Values have no identity, so the path comes from the demanded set: the element position the operator selected.

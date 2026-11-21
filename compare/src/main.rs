@@ -39,6 +39,11 @@ enum Normal {
         unit: String,
         magnitude: Decimal,
     },
+    /// An instant, in microseconds since the epoch in UTC; a calendar day at its start.
+    Date(i128),
+    /// A time of day, in microseconds since midnight UTC.
+    Time(i128),
+    Range(Box<Normal>, Box<Normal>),
     List(Vec<Normal>),
     /// A row by its path; an appended row (`-> with`) has none.
     Row(Option<String>),
@@ -84,6 +89,21 @@ fn core_value(elaborated: &Elaborated, value: &Value) -> Normal {
             Normal::Number(fraction) => Normal::Ratio(fraction),
             other => other,
         },
+        Value::Date(date) => {
+            Normal::Date(date.utc_microseconds().expect("BUG: core dates are valid"))
+        }
+        Value::Time(time) => Normal::Time(time_microseconds(
+            time.hour,
+            time.minute,
+            time.second,
+            time.microsecond,
+            time.offset_minutes
+                .expect("BUG: a core time is placed in a zone"),
+        )),
+        Value::Range(low, high) => Normal::Range(
+            Box::new(core_value(elaborated, low)),
+            Box::new(core_value(elaborated, high)),
+        ),
         Value::Measure(measure) => {
             let (unit_name, _) =
                 &elaborated.checked.program.families[measure.family.0].units[measure.unit];
@@ -124,7 +144,60 @@ fn engine_normal(result: &lemma::RuleResult) -> Normal {
     engine_value(value, &result.rule_type)
 }
 
+fn time_microseconds(
+    hour: u32,
+    minute: u32,
+    second: u32,
+    microsecond: u32,
+    offset_minutes: i32,
+) -> i128 {
+    ((i128::from(hour) * 60 + i128::from(minute) - i128::from(offset_minutes)) * 60
+        + i128::from(second))
+        * 1_000_000
+        + i128::from(microsecond)
+}
+
+fn engine_date(date: &lemma::__test_support::SemanticDateTime) -> i128 {
+    lemma_core::date::Date {
+        year: date.year,
+        month: date.month,
+        day: date.day,
+        hour: date.hour,
+        minute: date.minute,
+        second: date.second,
+        microsecond: date.microsecond,
+        offset_minutes: Some(
+            date.timezone
+                .as_ref()
+                .map_or(0, |zone| zone.offset_seconds() / 60),
+        ),
+        granularity: lemma_core::date::Granularity::DateTime,
+    }
+    .utc_microseconds()
+    .expect("BUG: engine dates are valid")
+}
+
 fn engine_value(value: &lemma::result_value::RuleResultValue, rule_type: &str) -> Normal {
+    if let Some(date) = &value.date {
+        return Normal::Date(engine_date(date));
+    }
+    if let Some(time) = &value.time {
+        return Normal::Time(time_microseconds(
+            time.hour,
+            time.minute,
+            time.second,
+            time.microsecond,
+            time.timezone
+                .as_ref()
+                .map_or(0, |zone| zone.offset_seconds() / 60),
+        ));
+    }
+    if let Some(range) = &value.range {
+        return Normal::Range(
+            Box::new(engine_value(&range.from, rule_type)),
+            Box::new(engine_value(&range.to, rule_type)),
+        );
+    }
     if let Some(list) = &value.list {
         return Normal::List(
             list.iter()

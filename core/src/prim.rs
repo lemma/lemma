@@ -37,6 +37,7 @@ pub(crate) fn compare(left: &Value, right: &Value) -> Result<Ordering, String> {
         }
         (Value::Measure(a), Value::Measure(b)) => compare_rational(&a.base, &b.base),
         (Value::Date(a), Value::Date(b)) => compare_dates(a, b),
+        (Value::Time(a), Value::Time(b)) => a.compare(b),
         _ => unreachable!("BUG: compare on {left:?} and {right:?}; typing rejects this"),
     }
 }
@@ -108,6 +109,44 @@ pub(crate) fn apply(op: Op, values: &[Value]) -> Outcome {
                 rational_abs(&measure.base).map_err(|f| f.to_string()),
             ),
             _ => unreachable!("BUG: abs on {values:?}; typing rejects this"),
+        },
+        Op::RangeOf => {
+            let [low, high] = values else {
+                unreachable!("BUG: a range has two ends");
+            };
+            match compare(low, high) {
+                Ok(Ordering::Greater) => {
+                    Outcome::Val(Value::Range(Box::new(high.clone()), Box::new(low.clone())))
+                }
+                Ok(_) => Outcome::Val(Value::Range(Box::new(low.clone()), Box::new(high.clone()))),
+                Err(message) => Outcome::computation(message),
+            }
+        }
+        Op::In => match values {
+            [value, Value::Range(low, high)] => boolean(compare(low, value).and_then(|from_low| {
+                Ok(from_low != Ordering::Greater && compare(value, high)? == Ordering::Less)
+            })),
+            _ => unreachable!("BUG: in on {values:?}; typing rejects this"),
+        },
+        Op::Lower | Op::Upper => match values {
+            [Value::Range(low, high)] => Outcome::Val(if op == Op::Lower {
+                (**low).clone()
+            } else {
+                (**high).clone()
+            }),
+            _ => unreachable!("BUG: lower or upper of {values:?}; typing rejects this"),
+        },
+        Op::ToNumber => match values {
+            [Value::Number(value)] => Outcome::Val(Value::Number(value.clone())),
+            [Value::Range(low, high)] => match (low.as_ref(), high.as_ref()) {
+                (Value::Number(low), Value::Number(high)) => {
+                    number(rational(high, NumericOperation::Subtract, low))
+                }
+                other => {
+                    unreachable!("BUG: as number on a range of {other:?}; typing rejects this")
+                }
+            },
+            _ => unreachable!("BUG: as number on {values:?}; typing rejects this"),
         },
         Op::ToRatio => match values {
             [Value::Number(value) | Value::Ratio(value)] => {

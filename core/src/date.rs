@@ -255,6 +255,137 @@ impl Date {
     }
 }
 
+/// A time of day, optionally with an offset from UTC. Like a date, a time without
+/// an offset is local and is placed in a zone before it is compared (`CORE.md` 3.4).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Time {
+    pub hour: u32,
+    pub minute: u32,
+    pub second: u32,
+    pub microsecond: u32,
+    pub offset_minutes: Option<i32>,
+}
+
+impl Time {
+    pub fn in_zone(&self, offset_minutes: i32) -> Time {
+        Time {
+            offset_minutes: Some(self.offset_minutes.unwrap_or(offset_minutes)),
+            ..self.clone()
+        }
+    }
+
+    fn local_microseconds(&self) -> Result<i128, String> {
+        if self.hour > 23 || self.minute > 59 || self.second > 59 || self.microsecond > 999_999 {
+            return Err(format!(
+                "Invalid time: {}:{}:{}.{}.",
+                self.hour, self.minute, self.second, self.microsecond
+            ));
+        }
+        Ok(
+            ((i128::from(self.hour) * 60 + i128::from(self.minute)) * 60 + i128::from(self.second))
+                * 1_000_000
+                + i128::from(self.microsecond),
+        )
+    }
+
+    fn offset(&self) -> i128 {
+        i128::from(
+            self.offset_minutes
+                .expect("BUG: evaluation places a time in a zone before it is used"),
+        ) * 60_000_000
+    }
+
+    /// Times compare as instants on one day, in UTC, as the engine does.
+    pub fn compare(&self, other: &Time) -> Result<Ordering, String> {
+        Ok((self.local_microseconds()? - self.offset())
+            .cmp(&(other.local_microseconds()? - other.offset())))
+    }
+
+    /// The time of day `microseconds` later, wrapping around midnight.
+    pub fn plus_microseconds(&self, microseconds: i128) -> Result<Time, String> {
+        let within = (self.local_microseconds()? + microseconds).rem_euclid(MICROS_PER_DAY);
+        let narrow = |value: i128| u32::try_from(value).expect("BUG: a time field fits u32");
+        Ok(Time {
+            hour: narrow(within / 3_600_000_000),
+            minute: narrow(within / 60_000_000 % 60),
+            second: narrow(within / 1_000_000 % 60),
+            microsecond: narrow(within % 1_000_000),
+            offset_minutes: self.offset_minutes,
+        })
+    }
+}
+
+impl Date {
+    /// The instant `microseconds` later, in the same offset.
+    pub fn plus_microseconds(&self, microseconds: i128) -> Result<Date, String> {
+        let local = self.utc_microseconds()? + microseconds + self.offset();
+        let days = local.div_euclid(MICROS_PER_DAY);
+        let within = local.rem_euclid(MICROS_PER_DAY);
+        let (year, month, day) = civil_from_days(days);
+        let narrow = |value: i128| u32::try_from(value).expect("BUG: a time field fits u32");
+        Ok(Date {
+            year: i32::try_from(year)
+                .map_err(|_| "The date calculation overflowed.".to_string())?,
+            month,
+            day,
+            hour: narrow(within / 3_600_000_000),
+            minute: narrow(within / 60_000_000 % 60),
+            second: narrow(within / 1_000_000 % 60),
+            microsecond: narrow(within % 1_000_000),
+            offset_minutes: self.offset_minutes,
+            granularity: Granularity::DateTime,
+        })
+    }
+
+    /// The date `months` calendar months later, its day clamped to the last day of
+    /// the target month (`engine/src/computation/datetime.rs`: `apply_calendar_to_datetime`).
+    pub fn plus_months(&self, months: i64) -> Result<Date, String> {
+        self.validate()?;
+        let total = i64::from(self.year) * 12 + i64::from(self.month) - 1 + months;
+        let year = i32::try_from(total.div_euclid(12))
+            .map_err(|_| "The calendar offset is too large.".to_string())?;
+        let month = u32::try_from(total.rem_euclid(12) + 1).expect("BUG: a month is 1 to 12");
+        Ok(Date {
+            year,
+            month,
+            day: self.day.min(days_in_month(year, month)),
+            ..self.clone()
+        })
+    }
+
+    /// Microseconds from `self` to `later`, as instants.
+    pub fn microseconds_until(&self, later: &Date) -> Result<i128, String> {
+        Ok(later.utc_microseconds()? - self.utc_microseconds()?)
+    }
+
+    /// Whole calendar months from `self` to `later`, counted as the engine does
+    /// (`signed_full_months_between`): a month is complete when its day and time of
+    /// day have been reached.
+    pub fn full_months_until(&self, later: &Date) -> Result<i64, String> {
+        let (earlier, later, sign) = match self.compare(later)? {
+            Ordering::Equal => return Ok(0),
+            Ordering::Less => (self, later, 1),
+            Ordering::Greater => (later, self, -1),
+        };
+        let mut months = (i64::from(later.year) - i64::from(earlier.year)) * 12
+            + i64::from(later.month)
+            - i64::from(earlier.month);
+        let later_before = later.day < earlier.day
+            || (later.day == earlier.day
+                && (later.hour, later.minute, later.second, later.microsecond)
+                    < (
+                        earlier.hour,
+                        earlier.minute,
+                        earlier.second,
+                        earlier.microsecond,
+                    ));
+        if later_before {
+            months -= 1;
+        }
+        Ok(sign * months)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::Date;
@@ -328,5 +459,46 @@ mod tests {
             next,
             Date::parse("2025-01-01T00:00:00+02:00").expect("valid")
         );
+    }
+}
+
+#[cfg(test)]
+mod arithmetic_tests {
+    use super::{Date, Time};
+
+    #[test]
+    fn adding_months_clamps_to_the_last_day_of_the_month() {
+        let end_of_january = Date::parse("2025-01-31").expect("valid").in_zone(0);
+        assert_eq!(
+            end_of_january.plus_months(1).expect("in range"),
+            Date::parse("2025-02-28").expect("valid").in_zone(0)
+        );
+        let leap = Date::parse("2024-01-31").expect("valid").in_zone(0);
+        assert_eq!(leap.plus_months(1).expect("in range").day, 29);
+        let march = Date::parse("2025-03-31").expect("valid").in_zone(0);
+        assert_eq!(march.plus_months(-1).expect("in range").day, 28);
+    }
+
+    #[test]
+    fn full_months_count_only_completed_months() {
+        let start = Date::parse("2024-01-31").expect("valid").in_zone(0);
+        let end = Date::parse("2024-03-30").expect("valid").in_zone(0);
+        assert_eq!(start.full_months_until(&end), Ok(1));
+        let birth = Date::parse("1990-05-20").expect("valid").in_zone(0);
+        let today = Date::parse("2024-06-15").expect("valid").in_zone(0);
+        assert_eq!(birth.full_months_until(&today), Ok(34 * 12));
+    }
+
+    #[test]
+    fn a_time_wraps_around_midnight() {
+        let late = Time {
+            hour: 23,
+            minute: 30,
+            second: 0,
+            microsecond: 0,
+            offset_minutes: Some(0),
+        };
+        let wrapped = late.plus_microseconds(3_600_000_000).expect("valid");
+        assert_eq!((wrapped.hour, wrapped.minute), (0, 30));
     }
 }

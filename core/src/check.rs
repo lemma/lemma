@@ -549,6 +549,7 @@ impl<'a> Typer<'a> {
                 Literal::Ratio(_) => Type::Ratio,
                 Literal::Text(_) => Type::Text,
                 Literal::Date(_) => Type::Date,
+                Literal::Time(_) => Type::Time,
             }),
             Term::MeasureLiteral { family, owner, .. } => {
                 if let Some(owner) = owner {
@@ -662,7 +663,7 @@ impl<'a> Typer<'a> {
                     .iter()
                     .map(|operand| self.type_of(*operand))
                     .collect::<Result<Vec<_>, _>>()?;
-                let ty = op_type(*op, &types).ok_or_else(|| {
+                let ty = op_type(program, *op, &types).ok_or_else(|| {
                     self.error(
                         term,
                         format!(
@@ -698,12 +699,26 @@ impl<'a> Typer<'a> {
                 unit,
             } => {
                 let ty = self.type_of(*operand)?;
-                let Type::Measure(family) = ty else {
-                    return Err(self.error(term, format!("unit conversion of {ty}")));
+                let family = match ty {
+                    Type::Measure(family) => {
+                        if family != *target {
+                            todo!("a conversion into another unit family keeps the magnitude (relabel); not implemented in the core yet");
+                        }
+                        family
+                    }
+                    // `lo...hi as unit`: the width of the range (`SUGAR.md` section 6).
+                    Type::Range(element) => match *element {
+                        Type::Measure(family) if family == *target => family,
+                        Type::Date if program.families[target.0].kind.is_some() => *target,
+                        other => {
+                            return Err(self.error(
+                                term,
+                                format!("the width of a {other} range in a unit of another kind"),
+                            ))
+                        }
+                    },
+                    other => return Err(self.error(term, format!("unit conversion of {other}"))),
                 };
-                if family != *target {
-                    todo!("a conversion into another unit family keeps the magnitude (relabel); not implemented in the core yet");
-                }
                 assert!(
                     *unit < program.families[family.0].units.len(),
                     "BUG: unit index {unit} outside family {}",
@@ -884,13 +899,15 @@ fn literal_value(program: &Program, term: TermId) -> Option<Value> {
         Term::Literal(Literal::Text(value)) => Some(Value::Text(value.clone())),
         // A local date has no zone until evaluation places it (`CORE.md` 3.4), so
         // date constants are not folded.
-        Term::Literal(Literal::Date(_)) => None,
+        Term::Literal(Literal::Date(_) | Literal::Time(_)) => None,
         _ => None,
     }
 }
 
-fn op_type(op: Op, types: &[Type]) -> Option<Type> {
+fn op_type(program: &Program, op: Op, types: &[Type]) -> Option<Type> {
     use Type::*;
+    let kind = |family: &crate::term::FamilyId| program.families[family.0].kind;
+    let ordered = |ty: &Type| matches!(ty, Number | Ratio | Measure(_) | Date | Time);
     let resolve = |a: &Type, b: &Type| match (a, b) {
         (Never, Never) => (Never, Never),
         (Never, other) => (other.clone(), other.clone()),
@@ -906,6 +923,16 @@ fn op_type(op: Op, types: &[Type]) -> Option<Type> {
             [ty @ (Number | Ratio | Measure(_) | Never)] => Some(ty.clone()),
             _ => None,
         },
+        Op::Lower | Op::Upper => match types {
+            [Range(element)] => Some((**element).clone()),
+            [Never] => Some(Never),
+            _ => None,
+        },
+        Op::ToNumber => match types {
+            [Number | Never] => Some(Number),
+            [Range(element)] if **element == Number => Some(Number),
+            _ => None,
+        },
         Op::ToRatio => match types {
             [Number | Ratio | Never] => Some(Ratio),
             _ => None,
@@ -916,7 +943,27 @@ fn op_type(op: Op, types: &[Type]) -> Option<Type> {
             };
             let (left, right) = resolve(left, right);
             match op {
+                Op::RangeOf => match (&left, &right) {
+                    (Measure(a), Measure(b)) if a == b => Some(Range(Box::new(left.clone()))),
+                    (a, b) if a == b && ordered(a) => Some(Range(Box::new(left.clone()))),
+                    _ => None,
+                },
+                Op::In => match (&left, &right) {
+                    (value, Range(element)) if unify(value, element).is_some() => Some(Bool),
+                    (Date, Range(element)) if **element == Time => {
+                        todo!("a date tested against a time range projects its clock")
+                    }
+                    _ => None,
+                },
                 Op::Add | Op::Sub => match (&left, &right) {
+                    (Date, Measure(f)) | (Time, Measure(f)) if kind(f).is_some() => {
+                        if left == Time && kind(f) != Some(crate::term::FamilyKind::Duration) {
+                            return None;
+                        }
+                        Some(left.clone())
+                    }
+                    (Measure(f), Date) if op == Op::Add && kind(f).is_some() => Some(Date),
+                    (Measure(f), Time) if op == Op::Add && kind(f) == Some(crate::term::FamilyKind::Duration) => Some(Time),
                     (Number, Number) => Some(Number),
                     (Ratio, Ratio) => Some(Ratio),
                     (Measure(a), Measure(b)) if a == b => Some(Measure(*a)),
@@ -949,7 +996,7 @@ fn op_type(op: Op, types: &[Type]) -> Option<Type> {
                     _ => None,
                 },
                 Op::Gt | Op::Lt | Op::Ge | Op::Le => match (&left, &right) {
-                    (Number, Number) | (Ratio, Ratio) | (Date, Date) | (Never, Never) => Some(Bool),
+                    (Number, Number) | (Ratio, Ratio) | (Date, Date) | (Time, Time) | (Never, Never) => Some(Bool),
                     (Measure(a), Measure(b)) if a == b => Some(Bool),
                     _ => None,
                 },
@@ -959,6 +1006,7 @@ fn op_type(op: Op, types: &[Type]) -> Option<Type> {
                     | (Ratio, Ratio)
                     | (Text, Text)
                     | (Date, Date)
+                    | (Time, Time)
                     | (Never, Never) => Some(Bool),
                     (Measure(a), Measure(b)) if a == b => Some(Bool),
                     _ => None,
@@ -974,7 +1022,9 @@ fn op_type(op: Op, types: &[Type]) -> Option<Type> {
                     (Number, Number) | (Never, Never) => Some(Number),
                     _ => None,
                 },
-                Op::Not | Op::Abs | Op::ToRatio => unreachable!("BUG: handled above"),
+                Op::Not | Op::Abs | Op::ToRatio | Op::Lower | Op::Upper | Op::ToNumber => {
+                    unreachable!("BUG: handled above")
+                }
             }
         }
     }

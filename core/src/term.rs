@@ -41,6 +41,9 @@ pub enum Type {
     Measure(FamilyId),
     Text,
     Date,
+    Time,
+    /// A half-open interval of an ordered type, stored with its lower end first.
+    Range(Box<Type>),
     List(Box<Type>),
     Instance(DefId),
     /// An instance of one of the versions of a spec, sorted and distinct (`family(n)`, `CORE.md` 5.7).
@@ -58,6 +61,8 @@ impl std::fmt::Display for Type {
             Type::Measure(family) => write!(f, "measure#{}", family.0),
             Type::Text => write!(f, "text"),
             Type::Date => write!(f, "date"),
+            Type::Time => write!(f, "time"),
+            Type::Range(element) => write!(f, "{element} range"),
             Type::List(element) => write!(f, "{element} list"),
             Type::Instance(def) => write!(f, "instance#{}", def.0),
             Type::Versions(defs) => write!(
@@ -80,6 +85,7 @@ pub enum Literal {
     Ratio(RationalInteger),
     Text(String),
     Date(Date),
+    Time(crate::date::Time),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -102,6 +108,14 @@ pub enum Op {
     Abs,
     /// `as percent`, `as permille`: a number as the ratio of the same value; a ratio unchanged.
     ToRatio,
+    /// `lo...hi`: a range, stored with its lower end first.
+    RangeOf,
+    /// `x in r`: the lower end is included, the upper end is not.
+    In,
+    Lower,
+    Upper,
+    /// `as number`: a number unchanged, or the width of a number range.
+    ToNumber,
 }
 
 /// `-> round`, `-> floor`, `-> ceil`. An exact half rounds away from zero.

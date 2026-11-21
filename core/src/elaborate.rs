@@ -628,13 +628,28 @@ impl Elaborator {
                             predicates: Vec::new(),
                         }
                     }
-                    PrimitiveKind::Time
-                    | PrimitiveKind::NumberRange
-                    | PrimitiveKind::MeasureRange
-                    | PrimitiveKind::RatioRange
-                    | PrimitiveKind::DateRange
-                    | PrimitiveKind::TimeRange => {
-                        todo!("time values and ranges (`SUGAR.md` section 2)")
+                    PrimitiveKind::Time => DataType {
+                        ty: Type::Time,
+                        predicates: Vec::new(),
+                    },
+                    PrimitiveKind::NumberRange => DataType {
+                        ty: Type::Range(Box::new(Type::Number)),
+                        predicates: Vec::new(),
+                    },
+                    PrimitiveKind::RatioRange => DataType {
+                        ty: Type::Range(Box::new(Type::Ratio)),
+                        predicates: Vec::new(),
+                    },
+                    PrimitiveKind::DateRange => DataType {
+                        ty: Type::Range(Box::new(Type::Date)),
+                        predicates: Vec::new(),
+                    },
+                    PrimitiveKind::TimeRange => DataType {
+                        ty: Type::Range(Box::new(Type::Time)),
+                        predicates: Vec::new(),
+                    },
+                    PrimitiveKind::MeasureRange => {
+                        todo!("a measure range without a named measure type")
                     }
                 },
                 (Some(ParentType::Custom { name: parent }), _) => match scope.data.get(parent) {
@@ -670,7 +685,40 @@ impl Elaborator {
                         }
                     }
                 }
-                (Some(ParentType::Ranged { .. }), _) => todo!("range types (`SUGAR.md` section 2)"),
+                (Some(ParentType::Ranged { inner }), _) => {
+                    let element = match inner.as_ref() {
+                        ParentType::Custom { name: element } => scope
+                            .data
+                            .get(element)
+                            .map(|(_, data_type)| data_type.ty.clone()),
+                        ParentType::Qualified { spec_alias, inner } => {
+                            match (scope.aliases.get(spec_alias), inner.as_ref()) {
+                                (Some(alias), ParentType::Custom { name: field }) => self
+                                    .alias_scope(alias)
+                                    .data
+                                    .get(field)
+                                    .map(|(_, data_type)| data_type.ty.clone()),
+                                _ => None,
+                            }
+                        }
+                        _ => todo!(
+                            "ranges of primitive or nested element types written as `<type> range`"
+                        ),
+                    };
+                    match element {
+                        Some(element) => DataType {
+                            ty: Type::Range(Box::new(element)),
+                            predicates: Vec::new(),
+                        },
+                        None => {
+                            self.error(
+                                format!("The element type of the range '{name}' is not declared."),
+                                Some(&data.source_location),
+                            );
+                            continue;
+                        }
+                    }
+                }
                 (Some(ParentType::List { inner }), _) => {
                     let element = match inner.as_ref() {
                         ParentType::Custom { name: element } if element == &spec.name => {
@@ -1306,9 +1354,8 @@ impl Elaborator {
                 Some(unit) => Type::Measure(unit.family),
                 None => Type::Never,
             },
-            Value::Time(_) | Value::Range(..) => {
-                todo!("time values and ranges (`SUGAR.md` section 2)")
-            }
+            Value::Time(_) => Type::Time,
+            Value::Range(low, _) => Type::Range(Box::new(self.literal_type(low, scope, source))),
         }
     }
 
@@ -1373,8 +1420,27 @@ impl Elaborator {
                     self.builder.veto(Some("unknown unit"))
                 }
             },
-            Value::Time(_) | Value::Range(..) => {
-                todo!("time values and ranges (`SUGAR.md` section 2)")
+            Value::Time(time) => {
+                self.builder
+                    .term(Term::Literal(Literal::Time(crate::date::Time {
+                        hour: u32::from(time.hour),
+                        minute: u32::from(time.minute),
+                        second: u32::from(time.second),
+                        microsecond: time.microsecond,
+                        offset_minutes: time
+                            .timezone
+                            .as_ref()
+                            .map(|zone| i32::from(zone.offset_minutes)),
+                    })))
+            }
+            Value::Range(low, high) => {
+                let element = match expected {
+                    Type::Range(element) => (**element).clone(),
+                    other => other.clone(),
+                };
+                let low = self.literal_with_units(low, &element, units, source);
+                let high = self.literal_with_units(high, &element, units, source);
+                self.builder.op(Op::RangeOf, vec![low, high])
             }
         }
     }
@@ -1835,7 +1901,10 @@ impl Elaborator {
                                 None => self.builder.veto(Some("unknown unit")),
                             }
                         }
-                        _ => todo!("`as number` other than after a unit"),
+                        _ => {
+                            let operand = self.node(scope, node.child(*operand));
+                            self.builder.op(Op::ToNumber, vec![operand])
+                        }
                     }
                 }
                 ConversionTarget::Type(_) => todo!("conversions to types other than number"),
@@ -1882,9 +1951,24 @@ impl Elaborator {
             | ExpressionKind::PastFutureRange(..) => {
                 todo!("date windows relative to now (`SUGAR.md` section 6)")
             }
-            ExpressionKind::RangeLiteral(..)
-            | ExpressionKind::RangeContainment(..)
-            | ExpressionKind::RangeBound(..) => todo!("ranges (`SUGAR.md` section 6)"),
+            ExpressionKind::RangeLiteral(low, high) => {
+                let low = self.node(scope, node.child(*low));
+                let high = self.node(scope, node.child(*high));
+                self.builder.op(Op::RangeOf, vec![low, high])
+            }
+            ExpressionKind::RangeContainment(value, range) => {
+                let value = self.node(scope, node.child(*value));
+                let range = self.node(scope, node.child(*range));
+                self.builder.op(Op::In, vec![value, range])
+            }
+            ExpressionKind::RangeBound(bound, range) => {
+                let range = self.node(scope, node.child(*range));
+                let op = match bound {
+                    crate::parsing::ast::RangeBound::Lower => Op::Lower,
+                    crate::parsing::ast::RangeBound::Upper => Op::Upper,
+                };
+                self.builder.op(op, vec![range])
+            }
             ExpressionKind::ImplicitRowValue => {
                 self.rows
                     .last()

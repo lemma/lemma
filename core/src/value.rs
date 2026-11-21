@@ -68,6 +68,9 @@ pub enum Value {
     Measure(Measure),
     Text(String),
     Date(Date),
+    Time(crate::date::Time),
+    /// A half-open range, lower end first.
+    Range(Box<Value>, Box<Value>),
     List(Rc<Vec<Thunk>>),
     Instance(InstanceId),
 }

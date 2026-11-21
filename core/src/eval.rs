@@ -14,8 +14,8 @@ use crate::rational::{rational_new, NumericOperation, RationalInteger};
 use super::check::Checked;
 use super::prim;
 use super::term::{
-    BinderId, DefId, FoldKind, ImplicitId, Literal, Op, Predicate, Program, RootBinding, Scale,
-    Term, TermId, Type,
+    BinderId, DefId, FamilyId, FamilyKind, FoldKind, ImplicitId, Literal, Op, Predicate, Program,
+    RootBinding, Scale, Term, TermId, Type,
 };
 use super::value::{Analysis, Key, Measure, Outcome, ScaleSource, Thunk, Value, VetoReason};
 
@@ -420,6 +420,7 @@ impl<'a> Evaluator<'a> {
                 Literal::Ratio(value) => Value::Ratio(value.clone()),
                 Literal::Text(value) => Value::Text(value.clone()),
                 Literal::Date(value) => Value::Date(value.in_zone(self.zone_of(frame))),
+                Literal::Time(value) => Value::Time(value.in_zone(self.zone_of(frame))),
             }),
             Term::Veto(message) => Analysis::new(
                 Outcome::Veto(VetoReason::User(message.clone())),
@@ -599,11 +600,29 @@ impl<'a> Evaluator<'a> {
                 };
                 dependent(&owner_analysis, rest)
             }
-            Term::As { operand, unit, .. } | Term::InUnit { operand, unit, .. } => {
+            Term::As {
+                operand,
+                family,
+                unit,
+            }
+            | Term::InUnit {
+                operand,
+                family,
+                unit,
+            } => {
                 let convert = matches!(program.term(term), Term::As { .. });
                 let operand = self.eval(frame, *operand);
-                let rest = match &operand.outcome {
-                    Outcome::Val(Value::Measure(measure)) => match measure.scales.get(unit) {
+                let measure = match &operand.outcome {
+                    Outcome::Val(Value::Measure(measure)) => Ok(measure.clone()),
+                    Outcome::Val(Value::Range(low, high)) => self.span(low, high, *family),
+                    Outcome::Val(other) => unreachable!("BUG: conversion of {other:?}"),
+                    Outcome::Veto(reason) => Err(Outcome::Veto(reason.clone())),
+                };
+                let rest = match &measure {
+                    Err(outcome) => {
+                        Analysis::new(outcome.clone(), operand.open.clone(), operand.ask.clone())
+                    }
+                    Ok(measure) => match measure.scales.get(unit) {
                         None => Analysis::new(
                             Outcome::computation(
                                 "the values combined disagree on this unit's scale",
@@ -643,8 +662,6 @@ impl<'a> Evaluator<'a> {
                             Analysis::new(outcome, parts.open, parts.ask)
                         }
                     },
-                    Outcome::Val(other) => unreachable!("BUG: conversion of {other:?}"),
-                    Outcome::Veto(_) => operand.clone(),
                 };
                 dependent(&operand, rest)
             }
@@ -975,8 +992,14 @@ impl<'a> Evaluator<'a> {
                 let Type::Measure(family) = decl.ty else {
                     unreachable!("BUG: request measure for '{key}', which is not a measure");
                 };
-                if self.program.families[family.0].owner != def {
-                    todo!("request measures for a family declared by another definition");
+                let family_decl = &self.program.families[family.0];
+                if family_decl.owner != def
+                    && family_decl
+                        .units
+                        .iter()
+                        .any(|(_, scale)| matches!(scale, Scale::Term(_)))
+                {
+                    todo!("request measures for a family with a dynamic scale declared by another definition");
                 }
                 let (magnitude, unit) = (magnitude.clone(), *unit);
                 let owner = self.frames[frame.0].instance;
@@ -1212,12 +1235,122 @@ impl<'a> Evaluator<'a> {
         (Rc::new(merged), open)
     }
 
+    /// The scale environment of a family whose scales are all literals.
+    fn literal_scales(&self, family: FamilyId) -> Rc<BTreeMap<usize, ScaleSource>> {
+        Rc::new(
+            self.program.families[family.0]
+                .units
+                .iter()
+                .enumerate()
+                .map(|(index, (_, scale))| match scale {
+                    Scale::Literal(factor) => (index, ScaleSource::Literal(factor.clone())),
+                    Scale::Term(_) => todo!("a duration or calendar family with a dynamic scale"),
+                })
+                .collect(),
+        )
+    }
+
+    /// The width of a range as a measure: a measure range in its own family, a date
+    /// range as a duration (exact seconds) or a calendar span (whole months), as the
+    /// engine does.
+    fn span(&self, low: &Value, high: &Value, family: FamilyId) -> Result<Measure, Outcome> {
+        match (low, high) {
+            (Value::Measure(low), Value::Measure(high)) => {
+                match prim::rational(&high.base, NumericOperation::Subtract, &low.base) {
+                    Ok(base) => Ok(Measure {
+                        base,
+                        ..low.clone()
+                    }),
+                    Err(message) => Err(Outcome::computation(message)),
+                }
+            }
+            (Value::Date(low), Value::Date(high)) => {
+                let base = match self.program.families[family.0].kind {
+                    Some(FamilyKind::Duration) => low.microseconds_until(high).map(|micros| {
+                        rational_new(
+                            i64::try_from(micros).expect("BUG: a date span fits i64 microseconds"),
+                            1_000_000,
+                        )
+                    }),
+                    Some(FamilyKind::Calendar) => low
+                        .full_months_until(high)
+                        .map(|months| rational_new(months.abs(), 1)),
+                    None => unreachable!(
+                        "BUG: typing allows a date span only in a duration or calendar family"
+                    ),
+                }
+                .map_err(Outcome::computation)?;
+                Ok(Measure {
+                    base,
+                    family,
+                    unit: 0,
+                    scales: self.literal_scales(family),
+                })
+            }
+            other => unreachable!("BUG: the width of a range of {other:?}; typing rejects this"),
+        }
+    }
+
+    /// A date or a time moved by a duration (exact microseconds) or a calendar
+    /// period (whole months, clamped), as the engine does.
+    fn shift(&self, moved: &Value, by: &Measure, subtract: bool) -> Outcome {
+        let kind = self.program.families[by.family.0].kind;
+        let sign = if subtract { -1 } else { 1 };
+        let micros = || {
+            let micros = prim::rational(
+                &by.base,
+                NumericOperation::Multiply,
+                &rational_new(1_000_000, 1),
+            )?;
+            if !micros.is_integer() {
+                return Err("Duration conversion requires microsecond precision.".to_string());
+            }
+            micros
+                .numer_to_i128()
+                .ok_or_else(|| "The duration is too large.".to_string())
+        };
+        let result = match (moved, kind) {
+            (Value::Date(date), Some(FamilyKind::Duration)) => micros()
+                .and_then(|micros| date.plus_microseconds(sign * micros))
+                .map(Value::Date),
+            (Value::Time(time), Some(FamilyKind::Duration)) => micros()
+                .and_then(|micros| time.plus_microseconds(sign * micros))
+                .map(Value::Time),
+            (Value::Date(date), Some(FamilyKind::Calendar)) => {
+                if !by.base.is_integer() {
+                    Err("Cannot apply a fractional calendar offset to a date.".to_string())
+                } else {
+                    by.base
+                        .numer_to_i128()
+                        .and_then(|months| i64::try_from(months).ok())
+                        .ok_or_else(|| "The calendar offset is too large.".to_string())
+                        .and_then(|months| {
+                            date.plus_months(if subtract { -months } else { months })
+                        })
+                        .map(Value::Date)
+                }
+            }
+            other => unreachable!("BUG: shifting {other:?}; typing rejects this"),
+        };
+        match result {
+            Ok(value) => Outcome::Val(value),
+            Err(message) => Outcome::computation(message),
+        }
+    }
+
     fn op(&mut self, op: Op, analyses: &[Analysis]) -> Analysis {
         let parts = strict(analyses);
         if let Some(reason) = parts.veto {
             return Analysis::new(Outcome::Veto(reason), parts.open, parts.ask);
         }
         match (op, parts.values.as_slice()) {
+            (
+                Op::Add | Op::Sub,
+                [moved @ (Value::Date(_) | Value::Time(_)), Value::Measure(by)],
+            ) => Analysis::new(self.shift(moved, by, op == Op::Sub), parts.open, parts.ask),
+            (Op::Add, [Value::Measure(by), moved @ (Value::Date(_) | Value::Time(_))]) => {
+                Analysis::new(self.shift(moved, by, false), parts.open, parts.ask)
+            }
             (Op::Add | Op::Sub, [Value::Measure(left), Value::Measure(right)]) => {
                 let (scales, merge_open) = self.merge_scales(left, right);
                 let operation = if op == Op::Add {
@@ -1813,6 +1946,10 @@ impl<'a> Evaluator<'a> {
 fn place(value: &Value, zone: i32) -> Value {
     match value {
         Value::Date(date) => Value::Date(date.in_zone(zone)),
+        Value::Time(time) => Value::Time(time.in_zone(zone)),
+        Value::Range(low, high) => {
+            Value::Range(Box::new(place(low, zone)), Box::new(place(high, zone)))
+        }
         Value::List(elements) => Value::List(Rc::new(
             elements
                 .iter()

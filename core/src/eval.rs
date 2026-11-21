@@ -8,8 +8,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
-use crate::computation::rational::{rational_new, NumericOperation, RationalInteger};
-use crate::planning::semantics::SemanticDateTime;
+use crate::date::Date;
+use crate::rational::{rational_new, NumericOperation, RationalInteger};
 
 use super::check::Checked;
 use super::prim;
@@ -20,10 +20,10 @@ use super::term::{
 use super::value::{Analysis, Key, Measure, Outcome, ScaleSource, Thunk, Value, VetoReason};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(super) struct FrameId(usize);
+pub struct FrameId(usize);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(super) struct InstanceId(usize);
+pub struct InstanceId(usize);
 
 type Env = Rc<BTreeMap<ImplicitId, Thunk>>;
 
@@ -42,7 +42,7 @@ struct Instance {
 }
 
 #[derive(Debug, Clone)]
-pub(super) enum RequestValue {
+pub enum RequestValue {
     Value(Value),
     /// A measure written in one of its family's units, as evaluation data is.
     Measure {
@@ -54,52 +54,52 @@ pub(super) enum RequestValue {
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct Request {
-    pub(super) now: SemanticDateTime,
-    pub(super) data: BTreeMap<Key, RequestValue>,
+pub struct Request {
+    pub now: Date,
+    pub data: BTreeMap<Key, RequestValue>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Demand {
-    pub(super) path: String,
-    pub(super) term: TermId,
-    pub(super) outcome: Outcome,
+pub struct Demand {
+    pub path: String,
+    pub term: TermId,
+    pub outcome: Outcome,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct RuleReport {
-    pub(super) name: String,
-    pub(super) outcome: Outcome,
-    pub(super) open: BTreeSet<Key>,
+pub struct RuleReport {
+    pub name: String,
+    pub outcome: Outcome,
+    pub open: BTreeSet<Key>,
     /// What the response reports as missing data: the asked keys of a veto.
-    pub(super) missing: BTreeSet<Key>,
+    pub missing: BTreeSet<Key>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Evaluation {
-    pub(super) results: Vec<RuleReport>,
-    pub(super) demanded: Vec<Demand>,
+pub struct Evaluation {
+    pub results: Vec<RuleReport>,
+    pub demanded: Vec<Demand>,
 }
 
 /// Where the outcome of a comparison with `?effective` can change (`CORE.md` 10.4).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct TimeRead {
-    pub(super) at: SemanticDateTime,
+pub struct TimeRead {
+    pub at: Date,
     /// The comparison changes right after `at` (`>`, `<=`, `is`), not at it.
-    pub(super) after: bool,
+    pub after: bool,
 }
 
-pub(super) fn evaluate(checked: &Checked, root: DefId, request: &Request) -> Evaluation {
+pub fn evaluate(checked: &Checked, root: DefId, request: &Request) -> Evaluation {
     evaluate_reading_time(checked, root, request, &request.now).0
 }
 
 /// Evaluates with the version instant `effective`, and reports every comparison
 /// with `?effective` that evaluation computed. `?now` is the request's date.
-pub(super) fn evaluate_reading_time(
+pub fn evaluate_reading_time(
     checked: &Checked,
     root: DefId,
     request: &Request,
-    effective: &SemanticDateTime,
+    effective: &Date,
 ) -> (Evaluation, Vec<TimeRead>) {
     let mut evaluator = Evaluator {
         program: &checked.program,
@@ -231,7 +231,7 @@ struct Evaluator<'a> {
     program: &'a Program,
     types: &'a HashMap<TermId, Type>,
     request: &'a Request,
-    effective: &'a SemanticDateTime,
+    effective: &'a Date,
     frames: Vec<Frame>,
     instances: Vec<Instance>,
     memo: HashMap<(FrameId, TermId), Analysis>,
@@ -632,6 +632,22 @@ impl<'a> Evaluator<'a> {
                     Outcome::Veto(_) => list.clone(),
                 };
                 dependent(&list, rest)
+            }
+            Term::Round {
+                mode,
+                operand,
+                step,
+            } => {
+                let mut operands = vec![self.eval(frame, *operand)];
+                if let Some(step) = step {
+                    operands.push(self.eval(frame, *step));
+                }
+                let parts = strict(&operands);
+                let outcome = match parts.veto {
+                    Some(reason) => Outcome::Veto(reason),
+                    None => prim::round(*mode, &parts.values[0], parts.values.get(1)),
+                };
+                Analysis::new(outcome, parts.open, parts.ask)
             }
             Term::First(list) | Term::Last(list) => {
                 let first = matches!(program.term(term), Term::First(_));
@@ -1423,6 +1439,11 @@ impl<'a> Evaluator<'a> {
                         }
                     }
                 }
+            }
+            Term::Round { operand, step, .. } => {
+                let mut operands = vec![*operand];
+                operands.extend(step.iter().copied());
+                self.demand_strict(frame, &operands, out, seen);
             }
             Term::First(list) | Term::Last(list) => {
                 let first = matches!(program.term(term), Term::First(_));

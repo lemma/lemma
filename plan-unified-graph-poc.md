@@ -50,8 +50,8 @@ These are the semantic commitments already agreed. Phase 0 makes them precise.
 ## Setup
 
 - Worktree `../lemma-unified-graph`, branch `poc/unified-graph`, based on `b43ed80` (`release/0.11.4` WIP commit). Later changes on `release/0.11.4` are not included.
-- Code lives in `engine/src/core_ir/` behind the Cargo feature `core-ir-poc`. It reuses `computation::rational` and datetime (rule 1). Only elaboration (phase 4) touches the AST.
-- The only engine changes outside `core_ir/` are the feature flag and the module declaration. `clippy --all-features` and `dead_code = "deny"` apply.
+- Code lives in `core/` at the repository root, beside `engine/`: the crate `lemma-core`, not published, with no dependencies. It does not depend on `lemma-engine`. What it reuses (exact rational arithmetic and the bigint it rests on) is copied from the engine and trimmed to what the core uses; dates are its own. When the core replaces the engine, `engine/` is deleted.
+- `engine/` is not changed. `clippy --all-features` and `dead_code = "deny"` apply to `core/` as to every workspace crate.
 - Every command runs through `nix develop`. Before any change, run a baseline `nix develop -c cargo nextest run --workspace`.
 - An unfinished path is `todo!()` (rule 9). Invalid input returns `Err` with a span. Impossible states panic with `BUG:` (rules 2 and 3).
 
@@ -59,7 +59,7 @@ These are the semantic commitments already agreed. Phase 0 makes them precise.
 
 ### Phase 0: core definition
 
-Write `engine/src/core_ir/CORE.md`. It defines:
+Write `core/CORE.md`. It defines:
 
 - the term grammar: variables, functions, application (including partial application), records, projection, `let`, implicit parameters and providers, primitives, `Choose`, list operators, structural recursion, `Veto`;
 - the types: primitives, records, lists, function types, refinements (constraints, options), and units with dimensions;
@@ -118,7 +118,7 @@ The planning checks that live outside the type checker are written as queries.
 
 ### Phase 3: sugar mapping
 
-Write `engine/src/core_ir/SUGAR.md`. For every construct in `engine/src/parsing/ast.rs`, it gives the core pattern the construct denotes, with an example in both forms. Constructs that need attention include:
+Write `core/SUGAR.md`. For every construct in `engine/src/parsing/ast.rs`, it gives the core pattern the construct denotes, with an example in both forms. Constructs that need attention include:
 
 - `spec`, `data` (literal, typed, with constraints, `suggest`, `help`), `rule`, `unless`, `veto`;
 - `uses` with `-> with`, `uses global` and providers, sealed slots, references between data and rules;

@@ -6,8 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use crate::computation::datetime::{chrono_to_semantic_datetime, semantic_datetime_to_chrono};
-use crate::planning::semantics::SemanticDateTime;
+use crate::date::Date;
 
 use super::check::{check, node_name, Checked, CoreError, Graph, Node};
 use super::eval::{evaluate_reading_time, Request, RuleReport};
@@ -18,7 +17,7 @@ use super::term::{
 use super::value::{Outcome, Value};
 
 /// A type rendered by name, so that types of two programs or two versions compare.
-pub(super) fn type_name(program: &Program, ty: &Type) -> String {
+pub fn type_name(program: &Program, ty: &Type) -> String {
     match ty {
         Type::Measure(family) => {
             let units: Vec<&str> = program.families[family.0]
@@ -35,20 +34,20 @@ pub(super) fn type_name(program: &Program, ty: &Type) -> String {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Port {
-    pub(super) name: String,
-    pub(super) ty: String,
-    pub(super) has_default: bool,
+pub struct Port {
+    pub name: String,
+    pub ty: String,
+    pub has_default: bool,
 }
 
 /// The function type of a definition (`CORE.md` 1.1, 5.1).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Interface {
-    pub(super) params: Vec<Port>,
-    pub(super) results: Vec<Port>,
+pub struct Interface {
+    pub params: Vec<Port>,
+    pub results: Vec<Port>,
 }
 
-pub(super) fn interface(checked: &Checked, def: DefId) -> Interface {
+pub fn interface(checked: &Checked, def: DefId) -> Interface {
     let program = &checked.program;
     let decl = program.def(def);
     Interface {
@@ -81,17 +80,17 @@ pub(super) fn interface(checked: &Checked, def: DefId) -> Interface {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(super) struct PortDiff {
-    pub(super) added: Vec<String>,
-    pub(super) removed: Vec<String>,
+pub struct PortDiff {
+    pub added: Vec<String>,
+    pub removed: Vec<String>,
     /// Name, type before, type after.
-    pub(super) changed: Vec<(String, String, String)>,
+    pub changed: Vec<(String, String, String)>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(super) struct InterfaceDiff {
-    pub(super) params: PortDiff,
-    pub(super) results: PortDiff,
+pub struct InterfaceDiff {
+    pub params: PortDiff,
+    pub results: PortDiff,
 }
 
 fn diff_ports(before: &[Port], after: &[Port]) -> PortDiff {
@@ -122,7 +121,7 @@ fn diff_ports(before: &[Port], after: &[Port]) -> PortDiff {
     diff
 }
 
-pub(super) fn interface_diff(before: &Interface, after: &Interface) -> InterfaceDiff {
+pub fn interface_diff(before: &Interface, after: &Interface) -> InterfaceDiff {
     InterfaceDiff {
         params: diff_ports(&before.params, &after.params),
         results: diff_ports(&before.results, &after.results),
@@ -130,7 +129,7 @@ pub(super) fn interface_diff(before: &Interface, after: &Interface) -> Interface
 }
 
 /// Every parameter and result a result depends on, directly or through instances.
-pub(super) fn dependencies(checked: &Checked, def: DefId, result: &str) -> BTreeSet<String> {
+pub fn dependencies(checked: &Checked, def: DefId, result: &str) -> BTreeSet<String> {
     let program = &checked.program;
     let index = program
         .def(def)
@@ -220,6 +219,11 @@ fn children(term: &Term) -> Vec<TermId> {
         | Term::Fold { list, body, .. }
         | Term::Filter { list, body, .. } => vec![*list, *body],
         Term::First(list) | Term::Last(list) => vec![*list],
+        Term::Round { operand, step, .. } => {
+            let mut all = vec![*operand];
+            all.extend(step.iter().copied());
+            all
+        }
     }
 }
 
@@ -276,7 +280,7 @@ fn implicit_reads(program: &Program, terms: Vec<TermId>) -> BTreeSet<ImplicitId>
 /// The implicit parameters a definition needs from outside (`CORE.md` 6.4): those
 /// its own scope reads, directly or through what it applies, minus those it
 /// provides; plus those its provider bindings read, which see the outer scope.
-pub(super) fn implicits(checked: &Checked) -> Vec<BTreeSet<ImplicitId>> {
+pub fn implicits(checked: &Checked) -> Vec<BTreeSet<ImplicitId>> {
     let program = &checked.program;
     let count = program.defs.len();
     struct Scope {
@@ -352,7 +356,7 @@ fn join(path: &str, segment: &str) -> String {
 /// The request keys a root accepts: its open parameters, lifted by path
 /// (`CORE.md` 7.2). `*` stands for a row number; `**` for the rows of a self-list
 /// at any depth below.
-pub(super) fn request_keys(checked: &Checked, root: DefId) -> Vec<String> {
+pub fn request_keys(checked: &Checked, root: DefId) -> Vec<String> {
     fn walk(
         program: &Program,
         def: DefId,
@@ -439,10 +443,7 @@ pub(super) fn request_keys(checked: &Checked, root: DefId) -> Vec<String> {
 /// The program as it reads at one version instant: every comparison of
 /// `?effective` with a date literal is folded, and the branches it decides are
 /// removed. Evaluating the result at that instant gives the same outcomes.
-pub(super) fn as_of(
-    checked: &Checked,
-    instant: &SemanticDateTime,
-) -> Result<Checked, Vec<CoreError>> {
+pub fn as_of(checked: &Checked, instant: &Date) -> Result<Checked, Vec<CoreError>> {
     let now = checked
         .program
         .implicits
@@ -488,7 +489,7 @@ pub(super) fn as_of(
 struct Rewriter {
     builder: ProgramBuilder,
     now: Option<ImplicitId>,
-    instant: SemanticDateTime,
+    instant: Date,
     memo: HashMap<TermId, TermId>,
 }
 
@@ -686,6 +687,15 @@ impl Rewriter {
                 body: self.rewrite(body),
             },
             Term::First(list) => Term::First(self.rewrite(list)),
+            Term::Round {
+                mode,
+                operand,
+                step,
+            } => Term::Round {
+                mode,
+                operand: self.rewrite(operand),
+                step: step.map(|step| self.rewrite(step)),
+            },
             Term::Last(list) => Term::Last(self.rewrite(list)),
             leaf @ (Term::Literal(_)
             | Term::Veto(_)
@@ -704,16 +714,16 @@ impl Rewriter {
 /// A term reads `?effective` other than by comparing it with a value that does
 /// not depend on it: its outcome can change continuously (`CORE.md` 10.4).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Continuous {
-    pub(super) term: TermId,
+pub struct Continuous {
+    pub term: TermId,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Segment {
-    pub(super) from: SemanticDateTime,
-    pub(super) to: SemanticDateTime,
+pub struct Segment {
+    pub from: Date,
+    pub to: Date,
     /// The root's results anywhere in the segment.
-    pub(super) results: Vec<RuleReport>,
+    pub results: Vec<RuleReport>,
 }
 
 /// Terms a root can reach: its own terms, and those of every definition it applies.
@@ -807,13 +817,13 @@ fn continuous_use(program: &Program, root: DefId) -> Option<Continuous> {
     None
 }
 
-fn after(instant: &SemanticDateTime) -> SemanticDateTime {
-    let chrono = semantic_datetime_to_chrono(instant)
-        .expect("BUG: a boundary is a date that compared as a value");
-    chrono_to_semantic_datetime(chrono + chrono::Duration::microseconds(1))
+fn after(instant: &Date) -> Date {
+    instant
+        .plus_microsecond()
+        .expect("BUG: a boundary is a date that compared as a value")
 }
 
-fn earlier(a: &SemanticDateTime, b: &SemanticDateTime) -> bool {
+fn earlier(a: &Date, b: &Date) -> bool {
     prim::compare(&Value::Date(a.clone()), &Value::Date(b.clone()))
         .expect("BUG: segment boundaries are valid dates")
         == std::cmp::Ordering::Less
@@ -823,12 +833,12 @@ fn earlier(a: &SemanticDateTime, b: &SemanticDateTime) -> bool {
 /// change because they read `?effective`. `?now` stays the request's date. Within a
 /// segment every comparison with `?effective` keeps its value, so the evaluation
 /// at the segment's start holds for the whole segment.
-pub(super) fn segments(
+pub fn segments(
     checked: &Checked,
     root: DefId,
     request: &Request,
-    from: &SemanticDateTime,
-    to: &SemanticDateTime,
+    from: &Date,
+    to: &Date,
 ) -> Result<Vec<Segment>, Continuous> {
     if let Some(continuous) = continuous_use(&checked.program, root) {
         return Err(continuous);

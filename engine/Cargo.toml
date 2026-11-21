@@ -36,8 +36,6 @@ web-sys = { version = "0.3", features = ["Request", "RequestInit", "Response", "
 # Checks every nested evaluation start against the planning call graph.
 # Test-only instrumentation: it allocates per evaluation.
 call-graph-check = []
-# Core IR proof of concept (engine/src/core_ir). Compiled only for tests.
-core-ir-poc = []
 
 [lints]
 workspace = true

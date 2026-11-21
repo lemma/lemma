@@ -4,14 +4,16 @@
 
 use std::cmp::Ordering;
 
-use crate::computation::datetime::semantic_datetime_to_chrono;
-use crate::computation::rational::{rational_operation, NumericOperation, RationalInteger};
-use crate::planning::semantics::SemanticDateTime;
+use crate::date::Date;
+use crate::rational::{
+    rational_abs, rational_ceil, rational_floor, rational_operation,
+    rational_operation_with_fallback, rational_round, NumericOperation, RationalInteger,
+};
 
-use super::term::Op;
+use super::term::{Op, RoundingMode};
 use super::value::{Measure, Outcome, Value};
 
-pub(super) fn rational(
+pub(crate) fn rational(
     left: &RationalInteger,
     operation: NumericOperation,
     right: &RationalInteger,
@@ -23,14 +25,12 @@ fn compare_rational(left: &RationalInteger, right: &RationalInteger) -> Result<O
     left.try_cmp(right).map_err(|failure| failure.to_string())
 }
 
-fn compare_dates(left: &SemanticDateTime, right: &SemanticDateTime) -> Result<Ordering, String> {
-    let left = semantic_datetime_to_chrono(left)?.naive_utc();
-    let right = semantic_datetime_to_chrono(right)?.naive_utc();
-    Ok(left.cmp(&right))
+fn compare_dates(left: &Date, right: &Date) -> Result<Ordering, String> {
+    left.compare(right)
 }
 
 /// Ordering of two values of one ordered type. Typing guarantees the pairing.
-pub(super) fn compare(left: &Value, right: &Value) -> Result<Ordering, String> {
+pub(crate) fn compare(left: &Value, right: &Value) -> Result<Ordering, String> {
     match (left, right) {
         (Value::Number(a), Value::Number(b)) | (Value::Ratio(a), Value::Ratio(b)) => {
             compare_rational(a, b)
@@ -41,7 +41,7 @@ pub(super) fn compare(left: &Value, right: &Value) -> Result<Ordering, String> {
     }
 }
 
-pub(super) fn equal(left: &Value, right: &Value) -> Result<bool, String> {
+pub(crate) fn equal(left: &Value, right: &Value) -> Result<bool, String> {
     match (left, right) {
         (Value::Bool(a), Value::Bool(b)) => Ok(a == b),
         (Value::Text(a), Value::Text(b)) => Ok(a == b),
@@ -86,17 +86,28 @@ fn numeric_operation(op: Op) -> NumericOperation {
         Op::Sub => NumericOperation::Subtract,
         Op::Mul => NumericOperation::Multiply,
         Op::Div => NumericOperation::Divide,
+        Op::Pow => NumericOperation::Power,
+        Op::Mod => NumericOperation::Modulo,
         _ => unreachable!("BUG: {op:?} is not an arithmetic operation"),
     }
 }
 
 /// Applies a strict primitive to values. Addition and subtraction of measures
 /// need the scale merge of the evaluator and are not handled here.
-pub(super) fn apply(op: Op, values: &[Value]) -> Outcome {
+pub(crate) fn apply(op: Op, values: &[Value]) -> Outcome {
     match op {
         Op::Not => match values {
             [Value::Bool(value)] => Outcome::Val(Value::Bool(!value)),
             _ => unreachable!("BUG: not on {values:?}; typing rejects this"),
+        },
+        Op::Abs => match values {
+            [Value::Number(value)] => number(rational_abs(value).map_err(|f| f.to_string())),
+            [Value::Ratio(value)] => ratio(rational_abs(value).map_err(|f| f.to_string())),
+            [Value::Measure(measure)] => scaled(
+                measure,
+                rational_abs(&measure.base).map_err(|f| f.to_string()),
+            ),
+            _ => unreachable!("BUG: abs on {values:?}; typing rejects this"),
         },
         Op::Gt | Op::Lt | Op::Ge | Op::Le => {
             let [left, right] = values else {
@@ -116,7 +127,7 @@ pub(super) fn apply(op: Op, values: &[Value]) -> Outcome {
             };
             boolean(equal(left, right).map(|same| if op == Op::Is { same } else { !same }))
         }
-        Op::Add | Op::Sub | Op::Mul | Op::Div => {
+        Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow | Op::Mod => {
             let [left, right] = values else {
                 unreachable!("BUG: arithmetic with {} operands", values.len());
             };
@@ -128,6 +139,10 @@ pub(super) fn apply(op: Op, values: &[Value]) -> Outcome {
 fn arithmetic(op: Op, left: &Value, right: &Value) -> Outcome {
     let operation = numeric_operation(op);
     match (left, right) {
+        // As the engine: an irrational power falls back to a 28-digit decimal result.
+        (Value::Number(a), Value::Number(b)) if op == Op::Pow => {
+            number(rational_operation_with_fallback(a, operation, b).map_err(|f| f.to_string()))
+        }
         (Value::Number(a), Value::Number(b)) => number(rational(a, operation, b)),
         (Value::Ratio(a), Value::Ratio(b)) => match op {
             Op::Add | Op::Sub | Op::Mul => ratio(rational(a, operation, b)),
@@ -153,4 +168,42 @@ fn arithmetic(op: Op, left: &Value, right: &Value) -> Outcome {
         }
         _ => unreachable!("BUG: {left:?} {op:?} {right:?}; typing rejects this"),
     }
+}
+
+fn round_rational(mode: RoundingMode, value: &RationalInteger) -> Result<RationalInteger, String> {
+    match mode {
+        RoundingMode::Round => rational_round(value),
+        RoundingMode::Floor => rational_floor(value),
+        RoundingMode::Ceil => rational_ceil(value),
+    }
+    .map_err(|failure| failure.to_string())
+}
+
+/// Rounding (`engine/src/computation/measure_math.rs`: `integer_rounding`,
+/// `step_rounding`). With a step, the result is a whole multiple of the step and
+/// takes the step's unit.
+pub(crate) fn round(mode: RoundingMode, value: &Value, step: Option<&Value>) -> Outcome {
+    match (value, step) {
+        (Value::Number(magnitude), None) => number(round_rational(mode, magnitude)),
+        (Value::Number(magnitude), Some(Value::Number(step))) => {
+            number(round_to_step(mode, magnitude, step))
+        }
+        (Value::Ratio(magnitude), Some(Value::Ratio(step))) => {
+            ratio(round_to_step(mode, magnitude, step))
+        }
+        (Value::Measure(measure), Some(Value::Measure(step))) => {
+            scaled(step, round_to_step(mode, &measure.base, &step.base))
+        }
+        _ => unreachable!("BUG: rounding {value:?} to {step:?}; typing rejects this"),
+    }
+}
+
+fn round_to_step(
+    mode: RoundingMode,
+    magnitude: &RationalInteger,
+    step: &RationalInteger,
+) -> Result<RationalInteger, String> {
+    let quotient = rational(magnitude, NumericOperation::Divide, step)?;
+    let multiple = round_rational(mode, &quotient)?;
+    rational(&multiple, NumericOperation::Multiply, step)
 }

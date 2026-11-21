@@ -1,0 +1,15 @@
+[package]
+name = "lemma-core"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Lemma core: the core IR of CORE.md, built beside the current engine to replace it."
+publish = false
+
+[dependencies]
+rust_decimal.workspace = true
+
+[lints]
+workspace = true

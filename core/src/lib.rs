@@ -1,7 +1,9 @@
-//! Core IR proof of concept: the core defined in `CORE.md`.
+//! Lemma core: the core IR defined in `CORE.md`, beside the current engine.
 //!
-//! Compiled only for tests with the `core-ir-poc` feature. This module does not
-//! touch the surface language: programs are built directly as core terms.
+//! The crate has no dependencies. Exact arithmetic (`rational`, `bigint`) is copied
+//! from the engine and trimmed to what the core uses; dates (`date`) are its own.
+//! Programs are built directly as core terms; elaboration from the surface
+//! language follows in phase 4 of `plan-unified-graph-poc.md`.
 //!
 //! Implemented from `CORE.md` so far: definitions with parameters, defaults and
 //! refinements; results; application with sealing; instance lists from request
@@ -14,12 +16,15 @@
 //! Queries (`query.rs`): interface and interface diff, dependencies, implicit
 //! parameter sets, request keys, the program as of an instant, and time segments.
 
-mod check;
-mod eval;
+mod bigint;
+pub mod check;
+pub mod date;
+pub mod eval;
 mod prim;
-mod query;
-mod term;
-mod value;
+pub mod query;
+pub mod rational;
+pub mod term;
+pub mod value;
 
 #[cfg(test)]
 mod query_tests;

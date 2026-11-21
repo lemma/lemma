@@ -108,12 +108,12 @@ A `data` declaration does two jobs at once: it declares a parameter, and it may 
 | `and`, `or` (`Logical`) | `and` / `or` (7.5). | Sugar |
 | `not` (`LogicalNegation`) | Strict `not`. | Sugar |
 | `+`, `-`, `*`, `/` (`Arithmetic`) | Strict primitives. | Sugar |
-| `mod`, `^` | Strict primitives (section 8). | Sugar, not implemented |
+| `mod`, `^` | Strict primitives (section 8): floored `mod`, and `^` exact when rational, else a 28-digit approximation. Powers of ratios and measures need gap G1. | Sugar |
 | `>`, `<`, `>=`, `<=`, `is`, `is not` (`Comparison`) | Strict comparisons. | Sugar |
 | `x as eur` (`UnitConversion` to a unit) | `as`. | Sugar |
 | `x as eur as number` | Magnitude in a unit (`in_unit`). | Sugar |
 | `5 as eur` (number to measure), `5 eur as kilogram` (cross-family relabel), `as percent`, `as time`, `as date`, `as boolean` | Conversion primitives. | Sugar, not implemented |
-| `sqrt`, `sin`, …, `abs` (`MathematicalComputation`) | Approximate and exact primitives (section 8). | Sugar, not implemented |
+| `sqrt`, `sin`, …, `abs` (`MathematicalComputation`) | Approximate and exact primitives (section 8). `abs` is implemented; the 28-digit approximate functions are not yet. | Sugar, not implemented |
 | `x is veto`, `x is not veto` (`ResultIsVeto`) | `is_veto`, with `not`. | Sugar |
 | `text list`, `money list` in expression position (`ListType`) | An empty typed list literal. | Sugar |
 | `-> sum`, `-> avg`, `-> product`, `-> min`, `-> max`, with or without an argument | Folds; without an argument, the element itself is the body. | Sugar |
@@ -124,7 +124,7 @@ A `data` declaration does two jobs at once: it declares a parameter, and it may 
 | `-> find k` (by key or row number) | `find` (5.2). | Sugar, not implemented |
 | `-> with rows` on a list expression | Append, `++`, of a list literal. | Sugar, not implemented |
 | `-> key a, b` on a list expression | A keyed list. | Sugar |
-| `x -> round`, `x -> floor 15 minute` (`StepRounding`) | Rounding primitives (section 8). | Sugar, not implemented |
+| `x -> round`, `x -> floor 15 minute` (`StepRounding`) | Rounding primitives (section 8): to an integer for a number, or to a multiple of a positive literal step, taking the step's unit. | Sugar |
 | `(e).field` (`Member`) | Projection. | Sugar |
 
 ## 7. Temporal versions
@@ -188,7 +188,7 @@ Sections 1 to 7 have 95 rows. Several rows can share one gap.
 | Class | Rows |
 |---|---|
 | Sugar: maps onto concepts `CORE.md` defines | 70 |
-| of which the Rust core does not implement the primitive or type yet | 14 |
+| of which the Rust core does not implement the primitive or type yet | 12 |
 | Sugar that also needs a core gap | 8 |
 | Core gap | 11 |
 | Surface only | 4 |

@@ -2,29 +2,29 @@
 
 use std::collections::HashMap;
 
-use crate::computation::rational::RationalInteger;
-use crate::planning::semantics::SemanticDateTime;
+use crate::date::Date;
+use crate::rational::RationalInteger;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(super) struct DefId(pub(super) usize);
+pub struct DefId(pub usize);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(super) struct TermId(pub(super) usize);
+pub struct TermId(pub usize);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(super) struct BinderId(pub(super) usize);
+pub struct BinderId(pub usize);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(super) struct ImplicitId(pub(super) usize);
+pub struct ImplicitId(pub usize);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(super) struct FamilyId(pub(super) usize);
+pub struct FamilyId(pub usize);
 
 /// A source location. Terms built directly in tests may have none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) struct CoreSpan {
-    pub(super) line: usize,
-    pub(super) col: usize,
+pub struct CoreSpan {
+    pub line: usize,
+    pub col: usize,
 }
 
 impl std::fmt::Display for CoreSpan {
@@ -34,7 +34,7 @@ impl std::fmt::Display for CoreSpan {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(super) enum Type {
+pub enum Type {
     Bool,
     Number,
     Ratio,
@@ -64,16 +64,16 @@ impl std::fmt::Display for Type {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(super) enum Literal {
+pub enum Literal {
     Bool(bool),
     Number(RationalInteger),
     Ratio(RationalInteger),
     Text(String),
-    Date(SemanticDateTime),
+    Date(Date),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum Op {
+pub enum Op {
     Add,
     Sub,
     Mul,
@@ -85,10 +85,23 @@ pub(super) enum Op {
     Is,
     IsNot,
     Not,
+    /// `^`: exact when the result is rational, else a 28-digit approximation.
+    Pow,
+    /// Floored `mod`: the result takes the sign of the divisor.
+    Mod,
+    Abs,
+}
+
+/// `-> round`, `-> floor`, `-> ceil`. An exact half rounds away from zero.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RoundingMode {
+    Round,
+    Floor,
+    Ceil,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum FoldKind {
+pub enum FoldKind {
     Sum,
     Avg,
     Product,
@@ -100,7 +113,7 @@ pub(super) enum FoldKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(super) enum Term {
+pub enum Term {
     Literal(Literal),
     /// `magnitude unit`, with the scale read from `owner` (an instance) or from
     /// the enclosing instance when `owner` is `None`.
@@ -174,56 +187,62 @@ pub(super) enum Term {
     },
     First(TermId),
     Last(TermId),
+    /// Rounding to an integer (number only), or to a multiple of a positive literal step.
+    Round {
+        mode: RoundingMode,
+        operand: TermId,
+        step: Option<TermId>,
+    },
 }
 
 #[derive(Debug, Clone)]
-pub(super) enum Predicate {
+pub enum Predicate {
     Minimum(TermId),
     Maximum(TermId),
     Options(Vec<TermId>),
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct ParamDecl {
-    pub(super) name: String,
-    pub(super) ty: Type,
-    pub(super) default: Option<TermId>,
-    pub(super) predicates: Vec<Predicate>,
-    pub(super) term: TermId,
+pub struct ParamDecl {
+    pub name: String,
+    pub ty: Type,
+    pub default: Option<TermId>,
+    pub predicates: Vec<Predicate>,
+    pub term: TermId,
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct ResultDecl {
-    pub(super) name: String,
-    pub(super) body: Option<TermId>,
+pub struct ResultDecl {
+    pub name: String,
+    pub body: Option<TermId>,
     /// Required when the result is read through a self-list (structural recursion).
-    pub(super) declared: Option<Type>,
-    pub(super) term: TermId,
+    pub declared: Option<Type>,
+    pub term: TermId,
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct Def {
-    pub(super) name: String,
-    pub(super) params: Vec<ParamDecl>,
-    pub(super) results: Vec<ResultDecl>,
-    pub(super) providers: Vec<(ImplicitId, TermId)>,
+pub struct Def {
+    pub name: String,
+    pub params: Vec<ParamDecl>,
+    pub results: Vec<ResultDecl>,
+    pub providers: Vec<(ImplicitId, TermId)>,
 }
 
 #[derive(Debug, Clone)]
-pub(super) enum Scale {
+pub enum Scale {
     Literal(RationalInteger),
     /// A term of the owner definition, evaluated per instance.
     Term(TermId),
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct Family {
-    pub(super) owner: DefId,
-    pub(super) units: Vec<(String, Scale)>,
+pub struct Family {
+    pub owner: DefId,
+    pub units: Vec<(String, Scale)>,
 }
 
 #[derive(Debug, Clone)]
-pub(super) enum RootBinding {
+pub enum RootBinding {
     /// The request's effective date. Never rebound (`CORE.md` 1.7).
     Now,
     /// The version instant: the request's date at the root, rebound per element of a versions list.
@@ -233,35 +252,35 @@ pub(super) enum RootBinding {
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct ImplicitDecl {
-    pub(super) ty: Type,
-    pub(super) root: RootBinding,
+pub struct ImplicitDecl {
+    pub ty: Type,
+    pub root: RootBinding,
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct Program {
-    pub(super) terms: Vec<Term>,
-    pub(super) spans: Vec<Option<CoreSpan>>,
-    pub(super) defs: Vec<Def>,
-    pub(super) families: Vec<Family>,
-    pub(super) implicits: Vec<ImplicitDecl>,
-    pub(super) binders: Vec<String>,
+pub struct Program {
+    pub terms: Vec<Term>,
+    pub spans: Vec<Option<CoreSpan>>,
+    pub defs: Vec<Def>,
+    pub families: Vec<Family>,
+    pub implicits: Vec<ImplicitDecl>,
+    pub binders: Vec<String>,
 }
 
 impl Program {
-    pub(super) fn term(&self, id: TermId) -> &Term {
+    pub fn term(&self, id: TermId) -> &Term {
         &self.terms[id.0]
     }
 
-    pub(super) fn span(&self, id: TermId) -> Option<CoreSpan> {
+    pub fn span(&self, id: TermId) -> Option<CoreSpan> {
         self.spans[id.0]
     }
 
-    pub(super) fn def(&self, id: DefId) -> &Def {
+    pub fn def(&self, id: DefId) -> &Def {
         &self.defs[id.0]
     }
 
-    pub(super) fn result_body(&self, def: DefId, index: usize) -> TermId {
+    pub fn result_body(&self, def: DefId, index: usize) -> TermId {
         self.defs[def.0].results[index]
             .body
             .expect("BUG: every result has a body after ProgramBuilder::finish")
@@ -269,14 +288,20 @@ impl Program {
 }
 
 /// Builds core programs. Terms are hash-consed by structure and span.
-pub(super) struct ProgramBuilder {
+pub struct ProgramBuilder {
     program: Program,
     interned: HashMap<(Term, Option<CoreSpan>), TermId>,
     span: Option<CoreSpan>,
 }
 
+impl Default for ProgramBuilder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ProgramBuilder {
-    pub(super) fn new() -> Self {
+    pub fn new() -> Self {
         ProgramBuilder {
             program: Program {
                 terms: Vec::new(),
@@ -292,7 +317,7 @@ impl ProgramBuilder {
     }
 
     /// Continues building from an existing program, keeping its terms and their ids.
-    pub(super) fn from_program(program: Program) -> Self {
+    pub fn from_program(program: Program) -> Self {
         let interned = program
             .terms
             .iter()
@@ -308,7 +333,7 @@ impl ProgramBuilder {
     }
 
     /// Interns a term with an explicit span, for rewrites that keep source locations.
-    pub(super) fn term_at(&mut self, term: Term, span: Option<CoreSpan>) -> TermId {
+    pub fn term_at(&mut self, term: Term, span: Option<CoreSpan>) -> TermId {
         let saved = self.span;
         self.span = span;
         let id = self.term(term);
@@ -316,15 +341,15 @@ impl ProgramBuilder {
         id
     }
 
-    pub(super) fn program(&self) -> &Program {
+    pub fn program(&self) -> &Program {
         &self.program
     }
 
-    pub(super) fn program_mut(&mut self) -> &mut Program {
+    pub fn program_mut(&mut self) -> &mut Program {
         &mut self.program
     }
 
-    pub(super) fn finish(self) -> Program {
+    pub fn finish(self) -> Program {
         for def in &self.program.defs {
             for result in &def.results {
                 assert!(
@@ -339,11 +364,11 @@ impl ProgramBuilder {
     }
 
     /// Spans apply to the terms built after this call.
-    pub(super) fn at(&mut self, line: usize, col: usize) {
+    pub fn at(&mut self, line: usize, col: usize) {
         self.span = Some(CoreSpan { line, col });
     }
 
-    pub(super) fn term(&mut self, term: Term) -> TermId {
+    pub fn term(&mut self, term: Term) -> TermId {
         let key = (term, self.span);
         if let Some(id) = self.interned.get(&key) {
             return *id;
@@ -355,11 +380,11 @@ impl ProgramBuilder {
         id
     }
 
-    pub(super) fn term_count(&self) -> usize {
+    pub fn term_count(&self) -> usize {
         self.program.terms.len()
     }
 
-    pub(super) fn def(&mut self, name: &str) -> DefId {
+    pub fn def(&mut self, name: &str) -> DefId {
         self.program.defs.push(Def {
             name: name.to_string(),
             params: Vec::new(),
@@ -369,7 +394,7 @@ impl ProgramBuilder {
         DefId(self.program.defs.len() - 1)
     }
 
-    pub(super) fn param(
+    pub fn param(
         &mut self,
         def: DefId,
         name: &str,
@@ -390,7 +415,7 @@ impl ProgramBuilder {
     }
 
     /// Declares a result; its body is set with `define`.
-    pub(super) fn result(&mut self, def: DefId, name: &str) -> TermId {
+    pub fn result(&mut self, def: DefId, name: &str) -> TermId {
         let index = self.program.defs[def.0].results.len();
         let term = self.term(Term::Result { def, index });
         self.program.defs[def.0].results.push(ResultDecl {
@@ -402,25 +427,25 @@ impl ProgramBuilder {
         term
     }
 
-    pub(super) fn define(&mut self, result: TermId, body: TermId) {
+    pub fn define(&mut self, result: TermId, body: TermId) {
         let Term::Result { def, index } = self.program.terms[result.0].clone() else {
             panic!("BUG: define expects a result term");
         };
         self.program.defs[def.0].results[index].body = Some(body);
     }
 
-    pub(super) fn declare_type(&mut self, result: TermId, ty: Type) {
+    pub fn declare_type(&mut self, result: TermId, ty: Type) {
         let Term::Result { def, index } = self.program.terms[result.0].clone() else {
             panic!("BUG: declare_type expects a result term");
         };
         self.program.defs[def.0].results[index].declared = Some(ty);
     }
 
-    pub(super) fn provide(&mut self, def: DefId, implicit: ImplicitId, binding: TermId) {
+    pub fn provide(&mut self, def: DefId, implicit: ImplicitId, binding: TermId) {
         self.program.defs[def.0].providers.push((implicit, binding));
     }
 
-    pub(super) fn family(&mut self, owner: DefId) -> FamilyId {
+    pub fn family(&mut self, owner: DefId) -> FamilyId {
         self.program.families.push(Family {
             owner,
             units: Vec::new(),
@@ -428,13 +453,13 @@ impl ProgramBuilder {
         FamilyId(self.program.families.len() - 1)
     }
 
-    pub(super) fn unit(&mut self, family: FamilyId, name: &str, scale: Scale) -> usize {
+    pub fn unit(&mut self, family: FamilyId, name: &str, scale: Scale) -> usize {
         let units = &mut self.program.families[family.0].units;
         units.push((name.to_string(), scale));
         units.len() - 1
     }
 
-    pub(super) fn now(&mut self) -> ImplicitId {
+    pub fn now(&mut self) -> ImplicitId {
         self.program.implicits.push(ImplicitDecl {
             ty: Type::Date,
             root: RootBinding::Now,
@@ -442,7 +467,7 @@ impl ProgramBuilder {
         ImplicitId(self.program.implicits.len() - 1)
     }
 
-    pub(super) fn effective(&mut self) -> ImplicitId {
+    pub fn effective(&mut self) -> ImplicitId {
         self.program.implicits.push(ImplicitDecl {
             ty: Type::Date,
             root: RootBinding::Effective,
@@ -451,7 +476,7 @@ impl ProgramBuilder {
     }
 
     /// The global instance of `def`; its open parameters are keyed `global.<name>.<param>`.
-    pub(super) fn global(&mut self, def: DefId) -> ImplicitId {
+    pub fn global(&mut self, def: DefId) -> ImplicitId {
         let name = self.program.defs[def.0].name.clone();
         let root = self.term(Term::Apply {
             def,
@@ -465,36 +490,36 @@ impl ProgramBuilder {
         ImplicitId(self.program.implicits.len() - 1)
     }
 
-    pub(super) fn binder(&mut self, name: &str) -> BinderId {
+    pub fn binder(&mut self, name: &str) -> BinderId {
         self.program.binders.push(name.to_string());
         BinderId(self.program.binders.len() - 1)
     }
 
-    pub(super) fn number(&mut self, numer: i64, denom: i64) -> TermId {
+    pub fn number(&mut self, numer: i64, denom: i64) -> TermId {
         self.term(Term::Literal(Literal::Number(
-            crate::computation::rational::rational_new(numer, denom),
+            crate::rational::rational_new(numer, denom),
         )))
     }
 
-    pub(super) fn percent(&mut self, numer: i64, denom: i64) -> TermId {
+    pub fn percent(&mut self, numer: i64, denom: i64) -> TermId {
         self.term(Term::Literal(Literal::Ratio(
-            crate::computation::rational::rational_new(numer, denom * 100),
+            crate::rational::rational_new(numer, denom * 100),
         )))
     }
 
-    pub(super) fn boolean(&mut self, value: bool) -> TermId {
+    pub fn boolean(&mut self, value: bool) -> TermId {
         self.term(Term::Literal(Literal::Bool(value)))
     }
 
-    pub(super) fn text(&mut self, value: &str) -> TermId {
+    pub fn text(&mut self, value: &str) -> TermId {
         self.term(Term::Literal(Literal::Text(value.to_string())))
     }
 
-    pub(super) fn date(&mut self, iso: &str) -> TermId {
+    pub fn date(&mut self, iso: &str) -> TermId {
         self.term(Term::Literal(Literal::Date(parse_date(iso))))
     }
 
-    pub(super) fn measure(
+    pub fn measure(
         &mut self,
         numer: i64,
         denom: i64,
@@ -503,49 +528,49 @@ impl ProgramBuilder {
         owner: Option<TermId>,
     ) -> TermId {
         self.term(Term::MeasureLiteral {
-            magnitude: crate::computation::rational::rational_new(numer, denom),
+            magnitude: crate::rational::rational_new(numer, denom),
             family,
             unit,
             owner,
         })
     }
 
-    pub(super) fn op(&mut self, op: Op, operands: Vec<TermId>) -> TermId {
+    pub fn op(&mut self, op: Op, operands: Vec<TermId>) -> TermId {
         self.term(Term::Op { op, operands })
     }
 
-    pub(super) fn and(&mut self, operands: Vec<TermId>) -> TermId {
+    pub fn and(&mut self, operands: Vec<TermId>) -> TermId {
         self.term(Term::And(operands))
     }
 
-    pub(super) fn or(&mut self, operands: Vec<TermId>) -> TermId {
+    pub fn or(&mut self, operands: Vec<TermId>) -> TermId {
         self.term(Term::Or(operands))
     }
 
-    pub(super) fn choose(&mut self, default: TermId, branches: Vec<(TermId, TermId)>) -> TermId {
+    pub fn choose(&mut self, default: TermId, branches: Vec<(TermId, TermId)>) -> TermId {
         self.term(Term::Choose { default, branches })
     }
 
-    pub(super) fn veto(&mut self, message: Option<&str>) -> TermId {
+    pub fn veto(&mut self, message: Option<&str>) -> TermId {
         self.term(Term::Veto(message.map(str::to_string)))
     }
 
-    pub(super) fn is_veto(&mut self, operand: TermId) -> TermId {
+    pub fn is_veto(&mut self, operand: TermId) -> TermId {
         self.term(Term::IsVeto(operand))
     }
 
-    pub(super) fn implicit(&mut self, implicit: ImplicitId) -> TermId {
+    pub fn implicit(&mut self, implicit: ImplicitId) -> TermId {
         self.term(Term::Implicit(implicit))
     }
 
-    pub(super) fn project(&mut self, record: TermId, field: &str) -> TermId {
+    pub fn project(&mut self, record: TermId, field: &str) -> TermId {
         self.term(Term::Project {
             record,
             field: field.to_string(),
         })
     }
 
-    pub(super) fn apply(&mut self, def: DefId, name: &str, args: Vec<(usize, TermId)>) -> TermId {
+    pub fn apply(&mut self, def: DefId, name: &str, args: Vec<(usize, TermId)>) -> TermId {
         self.term(Term::Apply {
             def,
             name: name.to_string(),
@@ -553,40 +578,34 @@ impl ProgramBuilder {
         })
     }
 
-    pub(super) fn rows(&mut self, param: TermId) -> TermId {
+    pub fn rows(&mut self, param: TermId) -> TermId {
         let Term::Param { def, index } = self.program.terms[param.0].clone() else {
             panic!("BUG: rows expects a parameter term");
         };
         self.term(Term::Rows { def, param: index })
     }
 
-    pub(super) fn as_unit(&mut self, operand: TermId, unit: usize) -> TermId {
+    pub fn as_unit(&mut self, operand: TermId, unit: usize) -> TermId {
         self.term(Term::As { operand, unit })
     }
 
-    pub(super) fn in_unit(&mut self, operand: TermId, unit: usize) -> TermId {
+    pub fn in_unit(&mut self, operand: TermId, unit: usize) -> TermId {
         self.term(Term::InUnit { operand, unit })
     }
 
-    pub(super) fn list(&mut self, elements: Vec<TermId>) -> TermId {
+    pub fn list(&mut self, elements: Vec<TermId>) -> TermId {
         self.term(Term::ListLiteral(elements))
     }
 
-    pub(super) fn bound(&mut self, binder: BinderId) -> TermId {
+    pub fn bound(&mut self, binder: BinderId) -> TermId {
         self.term(Term::Bound(binder))
     }
 
-    pub(super) fn map(&mut self, list: TermId, binder: BinderId, body: TermId) -> TermId {
+    pub fn map(&mut self, list: TermId, binder: BinderId, body: TermId) -> TermId {
         self.term(Term::Map { list, binder, body })
     }
 
-    pub(super) fn fold(
-        &mut self,
-        kind: FoldKind,
-        list: TermId,
-        binder: BinderId,
-        body: TermId,
-    ) -> TermId {
+    pub fn fold(&mut self, kind: FoldKind, list: TermId, binder: BinderId, body: TermId) -> TermId {
         self.term(Term::Fold {
             kind,
             list,
@@ -595,22 +614,27 @@ impl ProgramBuilder {
         })
     }
 
-    pub(super) fn filter(&mut self, list: TermId, binder: BinderId, body: TermId) -> TermId {
+    pub fn filter(&mut self, list: TermId, binder: BinderId, body: TermId) -> TermId {
         self.term(Term::Filter { list, binder, body })
     }
 
-    pub(super) fn first(&mut self, list: TermId) -> TermId {
+    pub fn first(&mut self, list: TermId) -> TermId {
         self.term(Term::First(list))
     }
 
-    pub(super) fn last(&mut self, list: TermId) -> TermId {
+    pub fn last(&mut self, list: TermId) -> TermId {
         self.term(Term::Last(list))
+    }
+
+    pub fn round(&mut self, mode: RoundingMode, operand: TermId, step: Option<TermId>) -> TermId {
+        self.term(Term::Round {
+            mode,
+            operand,
+            step,
+        })
     }
 }
 
-pub(super) fn parse_date(iso: &str) -> SemanticDateTime {
-    let parsed: crate::parsing::ast::DateTimeValue = iso
-        .parse()
-        .expect("BUG: core test dates are valid ISO dates");
-    crate::planning::semantics::date_time_to_semantic(&parsed)
+pub fn parse_date(iso: &str) -> Date {
+    Date::parse(iso).expect("BUG: dates written in core terms are valid ISO dates")
 }

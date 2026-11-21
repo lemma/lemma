@@ -2,14 +2,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::computation::rational::rational_new;
+use crate::rational::rational_new;
 
 use super::check::{check, CoreErrorKind};
 use super::eval::{evaluate, Evaluation, Request, RequestValue, RuleReport};
 use super::term::{parse_date, DefId, FoldKind, Op, Predicate, ProgramBuilder, Scale, Type};
 use super::value::{Outcome, Value, VetoReason};
 
-pub(super) fn number(numer: i64, denom: i64) -> Value {
+pub fn number(numer: i64, denom: i64) -> Value {
     Value::Number(rational_new(numer, denom))
 }
 
@@ -17,11 +17,11 @@ fn ratio_percent(percent: i64) -> Value {
     Value::Ratio(rational_new(percent, 100))
 }
 
-pub(super) fn provided(value: Value) -> RequestValue {
+pub fn provided(value: Value) -> RequestValue {
     RequestValue::Value(value)
 }
 
-pub(super) fn request(now: &str, data: Vec<(&str, RequestValue)>) -> Request {
+pub fn request(now: &str, data: Vec<(&str, RequestValue)>) -> Request {
     Request {
         now: parse_date(now),
         data: data
@@ -31,7 +31,7 @@ pub(super) fn request(now: &str, data: Vec<(&str, RequestValue)>) -> Request {
     }
 }
 
-pub(super) fn keys(list: &[&str]) -> BTreeSet<String> {
+pub fn keys(list: &[&str]) -> BTreeSet<String> {
     list.iter().map(|key| key.to_string()).collect()
 }
 
@@ -40,7 +40,7 @@ fn run(builder: ProgramBuilder, root: DefId, request: &Request) -> Evaluation {
     evaluate(&checked, root, request)
 }
 
-pub(super) fn rule<'a>(evaluation: &'a Evaluation, name: &str) -> &'a RuleReport {
+pub fn rule<'a>(evaluation: &'a Evaluation, name: &str) -> &'a RuleReport {
     evaluation
         .results
         .iter()
@@ -107,7 +107,7 @@ fn missing_condition_asks_for_its_key() {
 }
 
 /// `price * quantity unless price is veto then 0` (`CORE.md` 3.2).
-pub(super) fn order_line() -> (
+pub fn order_line() -> (
     ProgramBuilder,
     DefId,
     super::term::TermId,
@@ -243,7 +243,7 @@ fn and_without_absorbing_operand_asks_for_the_operand_that_could_absorb() {
     assert!(decided.open.is_empty());
 }
 
-pub(super) fn sealing_program() -> (ProgramBuilder, DefId) {
+pub fn sealing_program() -> (ProgramBuilder, DefId) {
     let mut b = ProgramBuilder::new();
     let inner = b.def("inner");
     let x = b.param(inner, "x", Type::Number, None, vec![]);
@@ -297,16 +297,16 @@ fn sealed_arguments_and_open_parameters_by_path() {
     assert_eq!(rule(&open, "rj").outcome, Outcome::Val(number(6, 1)));
 }
 
-pub(super) struct Globals {
-    pub(super) builder: ProgramBuilder,
-    pub(super) rates: DefId,
-    pub(super) purchase: DefId,
-    pub(super) order: DefId,
-    pub(super) order_test: DefId,
-    pub(super) global_rates: super::term::ImplicitId,
+pub struct Globals {
+    pub builder: ProgramBuilder,
+    pub rates: DefId,
+    pub purchase: DefId,
+    pub order: DefId,
+    pub order_test: DefId,
+    pub global_rates: super::term::ImplicitId,
 }
 
-pub(super) fn globals_program() -> Globals {
+pub fn globals_program() -> Globals {
     let mut b = ProgramBuilder::new();
     let rates = b.def("rates");
     b.param(rates, "usd_per_eur", Type::Number, None, vec![]);
@@ -384,7 +384,7 @@ fn globals_with_a_provider_and_fields_read_from_outside() {
     );
 }
 
-pub(super) fn payroll() -> (ProgramBuilder, DefId) {
+pub fn payroll() -> (ProgramBuilder, DefId) {
     let mut b = ProgramBuilder::new();
     let employee = b.def("employee");
     let money = b.family(employee);
@@ -426,7 +426,7 @@ pub(super) fn payroll() -> (ProgramBuilder, DefId) {
     (b, payroll)
 }
 
-pub(super) fn eur(magnitude: i64) -> RequestValue {
+pub fn eur(magnitude: i64) -> RequestValue {
     RequestValue::Measure {
         magnitude: rational_new(magnitude, 1),
         unit: 0,
@@ -479,7 +479,7 @@ fn missing_row_field_is_keyed_by_row_number() {
     );
 }
 
-pub(super) fn part_program() -> (ProgramBuilder, DefId) {
+pub fn part_program() -> (ProgramBuilder, DefId) {
     let mut b = ProgramBuilder::new();
     let part = b.def("part");
     let components = b.param(
@@ -528,7 +528,7 @@ fn self_list_recursion_is_structural_over_request_rows() {
     );
 }
 
-pub(super) fn trip() -> (ProgramBuilder, DefId) {
+pub fn trip() -> (ProgramBuilder, DefId) {
     let mut b = ProgramBuilder::new();
     let trip = b.def("trip");
     let zero = b.number(0, 1);
@@ -597,7 +597,7 @@ fn a_scale_the_value_does_not_need_is_not_demanded() {
     assert_eq!(total.missing, keys(&["mid_rate"]));
 }
 
-pub(super) fn loan_program() -> (ProgramBuilder, DefId) {
+pub fn loan_program() -> (ProgramBuilder, DefId) {
     let mut b = ProgramBuilder::new();
     let effective = b.effective();
     let loan = b.def("loan");
@@ -1160,4 +1160,210 @@ fn now_is_overridable_for_a_dependency_and_does_not_select_versions() {
         Outcome::Val(Value::Date(parse_date("2026-03-01"))),
         "the override does not reach the spec that applies the provider"
     );
+}
+
+/// One number parameter `x`, `y`, and a result per expression, for the arithmetic primitives.
+fn arithmetic_program(
+    build: impl FnOnce(
+        &mut ProgramBuilder,
+        super::term::TermId,
+        super::term::TermId,
+    ) -> Vec<(&'static str, super::term::TermId)>,
+) -> (ProgramBuilder, DefId) {
+    let mut b = ProgramBuilder::new();
+    let spec = b.def("arithmetic");
+    let x = b.param(spec, "x", Type::Number, None, vec![]);
+    let y = b.param(spec, "y", Type::Number, None, vec![]);
+    for (name, body) in build(&mut b, x, y) {
+        let result = b.result(spec, name);
+        b.define(result, body);
+    }
+    (b, spec)
+}
+
+fn with_xy(x: Value, y: Value) -> Request {
+    request("2025-01-01", vec![("x", provided(x)), ("y", provided(y))])
+}
+
+#[test]
+fn power_is_exact_when_rational_and_approximate_when_irrational() {
+    let (b, spec) = arithmetic_program(|b, x, y| vec![("power", b.op(Op::Pow, vec![x, y]))]);
+    let checked = check(b.finish()).expect("program checks");
+    let power = |x: Value, y: Value| {
+        rule(&evaluate(&checked, spec, &with_xy(x, y)), "power")
+            .outcome
+            .clone()
+    };
+    assert_eq!(
+        power(number(2, 1), number(10, 1)),
+        Outcome::Val(number(1_024, 1))
+    );
+    assert_eq!(
+        power(number(4, 1), number(1, 2)),
+        Outcome::Val(number(2, 1))
+    );
+    assert_eq!(
+        power(number(2, 1), number(-2, 1)),
+        Outcome::Val(number(1, 4))
+    );
+    let Outcome::Val(Value::Number(root_two)) = power(number(2, 1), number(1, 2)) else {
+        panic!("the square root of two has a value");
+    };
+    let squared = crate::rational::try_mul(&root_two, &root_two).expect("exact");
+    let error = crate::rational::try_sub(&squared, &rational_new(2, 1)).expect("exact");
+    let bound = rational_new(1, 1_000_000_000_000_000_000);
+    assert_eq!(
+        crate::rational::rational_abs(&error)
+            .expect("exact")
+            .try_cmp(&bound),
+        Ok(std::cmp::Ordering::Less),
+        "the 28-digit approximation squares to two"
+    );
+    assert!(matches!(
+        power(number(-4, 1), number(1, 2)),
+        Outcome::Veto(VetoReason::Computation(_))
+    ));
+    assert!(matches!(
+        power(number(2, 1), number(40_000, 1)),
+        Outcome::Veto(VetoReason::Computation(_))
+    ));
+}
+
+#[test]
+fn modulo_is_floored_and_takes_the_sign_of_the_divisor() {
+    let (b, spec) = arithmetic_program(|b, x, y| vec![("remainder", b.op(Op::Mod, vec![x, y]))]);
+    let checked = check(b.finish()).expect("program checks");
+    let remainder = |x: i64, y: i64| {
+        rule(
+            &evaluate(&checked, spec, &with_xy(number(x, 1), number(y, 1))),
+            "remainder",
+        )
+        .outcome
+        .clone()
+    };
+    assert_eq!(remainder(-7, 3), Outcome::Val(number(2, 1)));
+    assert_eq!(remainder(7, -3), Outcome::Val(number(-2, 1)));
+    assert_eq!(remainder(7, 3), Outcome::Val(number(1, 1)));
+    assert!(matches!(
+        remainder(7, 0),
+        Outcome::Veto(VetoReason::Computation(_))
+    ));
+}
+
+#[test]
+fn rounding_goes_half_away_from_zero_and_to_a_step() {
+    use super::term::RoundingMode;
+    let (b, spec) = arithmetic_program(|b, x, _| {
+        let cent = b.number(1, 100);
+        vec![
+            ("round", b.round(RoundingMode::Round, x, None)),
+            ("floor", b.round(RoundingMode::Floor, x, None)),
+            ("ceil", b.round(RoundingMode::Ceil, x, None)),
+            ("to_cent", b.round(RoundingMode::Round, x, Some(cent))),
+            ("abs", b.op(Op::Abs, vec![x])),
+        ]
+    });
+    let checked = check(b.finish()).expect("program checks");
+    let at = |x: Value| evaluate(&checked, spec, &with_xy(x, number(0, 1)));
+    let half = at(number(5, 2));
+    assert_eq!(rule(&half, "round").outcome, Outcome::Val(number(3, 1)));
+    assert_eq!(rule(&half, "floor").outcome, Outcome::Val(number(2, 1)));
+    assert_eq!(rule(&half, "ceil").outcome, Outcome::Val(number(3, 1)));
+    let negative_half = at(number(-5, 2));
+    assert_eq!(
+        rule(&negative_half, "round").outcome,
+        Outcome::Val(number(-3, 1))
+    );
+    assert_eq!(
+        rule(&negative_half, "floor").outcome,
+        Outcome::Val(number(-3, 1))
+    );
+    assert_eq!(
+        rule(&negative_half, "abs").outcome,
+        Outcome::Val(number(5, 2))
+    );
+    assert_eq!(
+        rule(&at(number(1_234, 1_000)), "to_cent").outcome,
+        Outcome::Val(number(123, 100))
+    );
+}
+
+#[test]
+fn a_measure_rounds_to_a_step_and_takes_its_unit() {
+    use super::term::RoundingMode;
+    let mut b = ProgramBuilder::new();
+    let invoice = b.def("invoice");
+    let duration = b.family(invoice);
+    let minute = b.unit(duration, "minute", Scale::Literal(rational_new(60, 1)));
+    b.unit(duration, "hour", Scale::Literal(rational_new(3_600, 1)));
+    let time_worked = b.param(
+        invoice,
+        "time_worked",
+        Type::Measure(duration),
+        None,
+        vec![],
+    );
+    let quarter = b.measure(15, 1, duration, minute, None);
+    let billed = b.round(RoundingMode::Ceil, time_worked, Some(quarter));
+    let billed_minutes = b.result(invoice, "billed_minutes");
+    let billed_minutes_body = b.in_unit(billed, minute);
+    b.define(billed_minutes, billed_minutes_body);
+    let data = request(
+        "2025-01-01",
+        vec![(
+            "time_worked",
+            RequestValue::Measure {
+                magnitude: rational_new(100, 1),
+                unit: minute,
+            },
+        )],
+    );
+    let evaluation = run(b, invoice, &data);
+    assert_eq!(
+        rule(&evaluation, "billed_minutes").outcome,
+        Outcome::Val(number(105, 1))
+    );
+}
+
+#[test]
+fn rounding_and_constant_arithmetic_are_checked_statically() {
+    use super::term::RoundingMode;
+    let mut b = ProgramBuilder::new();
+    let spec = b.def("static_checks");
+    let money = b.family(spec);
+    b.unit(money, "eur", Scale::Literal(rational_new(1, 1)));
+    let price = b.param(spec, "price", Type::Measure(money), None, vec![]);
+    let r = b.result(spec, "r");
+    let body = b.round(RoundingMode::Round, price, None);
+    b.define(r, body);
+    let errors = check(b.finish())
+        .err()
+        .expect("rounding a measure needs a step");
+    assert!(matches!(&errors[0].kind, CoreErrorKind::Type(_)));
+
+    let mut b = ProgramBuilder::new();
+    let spec = b.def("static_checks");
+    let x = b.param(spec, "x", Type::Number, None, vec![]);
+    let r = b.result(spec, "r");
+    let body = b.round(RoundingMode::Round, x, Some(x));
+    b.define(r, body);
+    let errors = check(b.finish()).err().expect("a step must be a literal");
+    assert!(matches!(&errors[0].kind, CoreErrorKind::Type(_)));
+
+    for (op, left, right) in [(Op::Pow, 2, 40_000), (Op::Mod, 7, 0)] {
+        let mut b = ProgramBuilder::new();
+        let spec = b.def("static_checks");
+        let r = b.result(spec, "r");
+        let left = b.number(left, 1);
+        let right = b.number(right, 1);
+        let body = b.op(op, vec![left, right]);
+        b.define(r, body);
+        let errors = check(b.finish())
+            .err()
+            .expect("a constant without a value is a static error");
+        assert!(
+            matches!(&errors[0].kind, CoreErrorKind::ConstantVeto(_)),
+            "{op:?}"
+        );
+    }
 }

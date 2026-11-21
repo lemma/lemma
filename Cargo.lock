@@ -1552,6 +1552,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "lemma-core"
+version = "0.11.4"
+dependencies = [
+ "rust_decimal",
+]
+
+[[package]]
 name = "lemma-engine"
 version = "0.11.4"
 dependencies = [

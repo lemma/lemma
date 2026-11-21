@@ -4,7 +4,7 @@
 This file formalizes the expression fragment of the core: numbers and booleans,
 open parameters, strict operators, `and` / `or`, `choose`, `is_veto` and `veto`,
 with outcomes, open keys and asked keys (`CORE.md` sections 3.2, 7 and 10).
-It mirrors `engine/src/core_ir/eval.rs` for these constructs.
+It mirrors `core/src/eval.rs` for these constructs.
 
 `choose` is binary: `choose d c b` is "`d` unless `c` then `b`". A chain of
 `unless` branches is a nesting of binary `choose`s, scanned from the last

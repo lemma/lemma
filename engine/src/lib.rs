@@ -7,9 +7,6 @@
 #[cfg(test)]
 mod tests;
 
-#[cfg(all(test, feature = "core-ir-poc"))]
-mod core_ir;
-
 pub mod api;
 pub(crate) mod computation;
 pub mod documentation;

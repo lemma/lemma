@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::computation::rational::rational_new;
+use crate::rational::rational_new;
 
 use super::check::check;
 use super::eval::evaluate;

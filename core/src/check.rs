@@ -10,7 +10,7 @@ use super::term::{
 use super::value::{Outcome, Value};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum CoreErrorKind {
+pub enum CoreErrorKind {
     Cycle(Vec<String>),
     Type(String),
     ConstantVeto(String),
@@ -18,9 +18,9 @@ pub(super) enum CoreErrorKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct CoreError {
-    pub(super) kind: CoreErrorKind,
-    pub(super) span: Option<CoreSpan>,
+pub struct CoreError {
+    pub kind: CoreErrorKind,
+    pub span: Option<CoreSpan>,
 }
 
 impl std::fmt::Display for CoreError {
@@ -43,22 +43,22 @@ impl std::fmt::Display for CoreError {
 }
 
 /// A program accepted by the static semantics.
-pub(super) struct Checked {
-    pub(super) program: Program,
+pub struct Checked {
+    pub program: Program,
     /// The static type of every typed term.
-    pub(super) types: HashMap<TermId, Type>,
-    pub(super) result_types: HashMap<(DefId, usize), Type>,
+    pub types: HashMap<TermId, Type>,
+    pub result_types: HashMap<(DefId, usize), Type>,
 }
 
 /// A node of the dependency graph (`CORE.md` 6.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(super) enum Node {
+pub enum Node {
     Param(DefId, usize),
     Result(DefId, usize),
     Def(DefId),
 }
 
-pub(super) fn check(program: Program) -> Result<Checked, Vec<CoreError>> {
+pub fn check(program: Program) -> Result<Checked, Vec<CoreError>> {
     let graph = Graph::build(&program);
     let (order, cycles) = graph.strongly_connected();
     if !cycles.is_empty() {
@@ -123,7 +123,7 @@ pub(super) fn check(program: Program) -> Result<Checked, Vec<CoreError>> {
     }
 }
 
-pub(super) fn node_name(program: &Program, node: Node) -> String {
+pub fn node_name(program: &Program, node: Node) -> String {
     match node {
         Node::Param(def, index) => {
             let def = program.def(def);
@@ -138,13 +138,13 @@ pub(super) fn node_name(program: &Program, node: Node) -> String {
 }
 
 /// The one dependency graph: the cycle check and the dependency queries read it.
-pub(super) struct Graph {
+pub struct Graph {
     nodes: Vec<Node>,
-    pub(super) edges: BTreeMap<Node, BTreeSet<Node>>,
+    pub edges: BTreeMap<Node, BTreeSet<Node>>,
 }
 
 impl Graph {
-    pub(super) fn build(program: &Program) -> Self {
+    pub fn build(program: &Program) -> Self {
         let mut nodes = Vec::new();
         let mut edges: BTreeMap<Node, BTreeSet<Node>> = BTreeMap::new();
         for (d, def) in program.defs.iter().enumerate() {
@@ -348,6 +348,10 @@ fn collect(program: &Program, def: DefId, term: TermId, refs: &mut BTreeSet<Node
                 work.push(*body);
             }
             Term::First(list) | Term::Last(list) => work.push(*list),
+            Term::Round { operand, step, .. } => {
+                work.push(*operand);
+                work.extend(step.iter().copied());
+            }
         }
     }
 }
@@ -683,6 +687,33 @@ impl<'a> Typer<'a> {
                     _ => unreachable!("BUG: matched a list operator"),
                 }
             }
+            Term::Round { operand, step, .. } => {
+                let ty = self.type_of(*operand)?;
+                let Some(step) = step else {
+                    return match ty {
+                        Type::Number | Type::Never => Ok(Type::Number),
+                        other => Err(self.error(
+                            term,
+                            format!(
+                                "rounding {other} needs a step with a unit, as `-> round 0.05 eur`"
+                            ),
+                        )),
+                    };
+                };
+                if !positive_literal(program, *step) {
+                    return Err(self.error(
+                        *step,
+                        "a rounding step must be a positive literal".to_string(),
+                    ));
+                }
+                let step_type = self.type_of(*step)?;
+                match (&ty, &step_type) {
+                    (Type::Number, Type::Number) | (Type::Ratio, Type::Ratio) => Ok(step_type),
+                    (Type::Measure(a), Type::Measure(b)) if a == b => Ok(step_type),
+                    (Type::Never, _) => Ok(step_type),
+                    _ => Err(self.error(*step, format!("a {step_type} step does not fit a {ty}"))),
+                }
+            }
             Term::First(list) | Term::Last(list) => match self.type_of(*list)? {
                 Type::List(element) => Ok(*element),
                 other => Err(self.error(*list, format!("first or last of {other}"))),
@@ -709,6 +740,14 @@ impl<'a> Typer<'a> {
     }
 }
 
+fn positive_literal(program: &Program, term: TermId) -> bool {
+    match program.term(term) {
+        Term::Literal(Literal::Number(value) | Literal::Ratio(value)) => value.numer_is_positive(),
+        Term::MeasureLiteral { magnitude, .. } => magnitude.numer_is_positive(),
+        _ => false,
+    }
+}
+
 fn literal_value(program: &Program, term: TermId) -> Option<Value> {
     match program.term(term) {
         Term::Literal(Literal::Bool(value)) => Some(Value::Bool(*value)),
@@ -731,6 +770,10 @@ fn op_type(op: Op, types: &[Type]) -> Option<Type> {
     match op {
         Op::Not => match types {
             [Bool] | [Never] => Some(Bool),
+            _ => None,
+        },
+        Op::Abs => match types {
+            [ty @ (Number | Ratio | Measure(_) | Never)] => Some(ty.clone()),
             _ => None,
         },
         _ => {
@@ -786,7 +829,18 @@ fn op_type(op: Op, types: &[Type]) -> Option<Type> {
                     (Measure(a), Measure(b)) if a == b => Some(Bool),
                     _ => None,
                 },
-                Op::Not => unreachable!("BUG: handled above"),
+                Op::Pow => match (&left, &right) {
+                    (Number, Number) | (Never, Never) => Some(Number),
+                    (Ratio | Measure(_), Number) => todo!(
+                        "powers of ratios and measures change their unit; the dimension algebra of CORE.md 4.2 is not implemented"
+                    ),
+                    _ => None,
+                },
+                Op::Mod => match (&left, &right) {
+                    (Number, Number) | (Never, Never) => Some(Number),
+                    _ => None,
+                },
+                Op::Not | Op::Abs => unreachable!("BUG: handled above"),
             }
         }
     }

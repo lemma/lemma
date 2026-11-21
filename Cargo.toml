@@ -5,6 +5,7 @@ members = [
     "cli",
     "engine",
     "engine/lsp",
+    "core",
     "engine/packages/hex/native/lemma_hex",
     "openapi",
 ]

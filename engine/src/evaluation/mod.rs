@@ -1364,6 +1364,19 @@ fn missing_candidates<'p>(
                                     _ => Some(ctx),
                                 };
                                 let owner_instance = if own { None } else { owner.cloned() };
+                                // A target through `uses` hops (`src.computed`) is read as a
+                                // member cell of the owner plan, as `resolve_stored_target`
+                                // reads it; its rule is not in the owner plan's own rules.
+                                if let Some(&member) = owner_plan.member_targets.get(target) {
+                                    walks.push(open(
+                                        owner_plan,
+                                        member,
+                                        owner_instance,
+                                        owner_ctx,
+                                        &mut unsettled,
+                                    ));
+                                    continue;
+                                }
                                 match target {
                                     ReferenceTarget::Data(path) => {
                                         if let Some(promptable) =

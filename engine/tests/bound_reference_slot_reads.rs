@@ -150,3 +150,57 @@ fn alias_copy_bound_slot_read_after_rule_of_row() {
     ));
     assert_eq!(rule_value(&engine, "order", "shown_then_x"), "15");
 }
+
+/// A slot bound to a rule of a sibling import (`-> with slot: src.computed`) whose own
+/// data is missing reports that data as missing. The missing-data walk reads the target
+/// as a member cell of the owner plan, where `uses` hops live.
+const SIBLING_RULE: &str = r#"
+spec source_spec
+data x: number
+rule computed: x * 2
+
+spec inner
+data slot: number
+
+spec outer
+uses src: source_spec
+uses i: inner
+  -> with slot: src.computed
+rule r: i.slot
+"#;
+
+fn evaluate_outer(data: IndexMap<String, lemma::EvaluateDataValue>) -> lemma::Response {
+    let mut engine = Engine::new();
+    engine
+        .load([(SourceType::Volatile, SIBLING_RULE.to_string())])
+        .expect("loads");
+    engine
+        .evaluate(
+            None,
+            "outer",
+            Some(&DateTimeValue::now()),
+            data,
+            None,
+            false,
+        )
+        .expect("evaluates")
+}
+
+#[test]
+fn slot_bound_to_sibling_rule_reports_its_missing_data() {
+    let response = evaluate_outer(IndexMap::new());
+    let result = response.results.get("r").expect("rule 'r'");
+    assert!(result.vetoed, "r must veto without src.x");
+    let reason = result.veto_reason.as_deref().expect("a veto reason");
+    assert!(reason.contains("src.x"), "{reason}");
+}
+
+#[test]
+fn slot_bound_to_sibling_rule_evaluates_with_its_data() {
+    let mut data = IndexMap::new();
+    data.insert("src.x".to_string(), lemma::EvaluateDataValue::from("5"));
+    let response = evaluate_outer(data);
+    let result = response.results.get("r").expect("rule 'r'");
+    assert!(!result.vetoed);
+    assert_eq!(result.result().expect("result").to_string(), "10");
+}

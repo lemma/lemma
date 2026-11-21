@@ -436,9 +436,9 @@ pub(super) fn request_keys(checked: &Checked, root: DefId) -> Vec<String> {
     out.into_iter().collect()
 }
 
-/// The program as it reads at one instant: every comparison of `?now` with a
-/// date literal is folded, and the branches it decides are removed. Evaluating
-/// the result at that instant gives the same outcomes as the original.
+/// The program as it reads at one version instant: every comparison of
+/// `?effective` with a date literal is folded, and the branches it decides are
+/// removed. Evaluating the result at that instant gives the same outcomes.
 pub(super) fn as_of(
     checked: &Checked,
     instant: &SemanticDateTime,
@@ -447,7 +447,7 @@ pub(super) fn as_of(
         .program
         .implicits
         .iter()
-        .position(|implicit| matches!(implicit.root, RootBinding::Now))
+        .position(|implicit| matches!(implicit.root, RootBinding::Effective))
         .map(ImplicitId);
     let mut rewriter = Rewriter {
         builder: ProgramBuilder::from_program(checked.program.clone()),
@@ -701,8 +701,8 @@ impl Rewriter {
     }
 }
 
-/// A term reads `?now` other than by comparing it with a value that does not
-/// depend on time: its outcome can change continuously (`CORE.md` 10.4).
+/// A term reads `?effective` other than by comparing it with a value that does
+/// not depend on it: its outcome can change continuously (`CORE.md` 10.4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Continuous {
     pub(super) term: TermId,
@@ -756,7 +756,7 @@ fn continuous_use(program: &Program, root: DefId) -> Option<Continuous> {
     let now = program
         .implicits
         .iter()
-        .position(|implicit| matches!(implicit.root, RootBinding::Now))
+        .position(|implicit| matches!(implicit.root, RootBinding::Effective))
         .map(ImplicitId)?;
     let reads_now = |term: TermId| matches!(program.term(term), Term::Implicit(id) if *id == now);
     let terms = reachable_terms(program, root);
@@ -774,7 +774,7 @@ fn continuous_use(program: &Program, root: DefId) -> Option<Continuous> {
         }
         false
     };
-    // A result or default that is `?now` itself hands time on as a value.
+    // A result or default that is `?effective` itself hands time on as a value.
     if let Some(term) = (0..program.defs.len())
         .flat_map(|def| def_terms(program, DefId(def)))
         .find(|term| terms.contains(term) && reads_now(*term))
@@ -819,9 +819,10 @@ fn earlier(a: &SemanticDateTime, b: &SemanticDateTime) -> bool {
         == std::cmp::Ordering::Less
 }
 
-/// Splits `[from, to)` where the root's outcomes may change because they read
-/// `?now`. Within a segment every comparison with `?now` keeps its value, so the
-/// evaluation at the segment's start holds for the whole segment.
+/// Splits `[from, to)` of the version instant where the root's outcomes may
+/// change because they read `?effective`. `?now` stays the request's date. Within a
+/// segment every comparison with `?effective` keeps its value, so the evaluation
+/// at the segment's start holds for the whole segment.
 pub(super) fn segments(
     checked: &Checked,
     root: DefId,
@@ -835,11 +836,7 @@ pub(super) fn segments(
     let mut segments = Vec::new();
     let mut start = from.clone();
     while earlier(&start, to) {
-        let at_start = Request {
-            now: start.clone(),
-            data: request.data.clone(),
-        };
-        let (evaluation, reads) = evaluate_reading_time(checked, root, &at_start);
+        let (evaluation, reads) = evaluate_reading_time(checked, root, request, &start);
         let next = reads
             .into_iter()
             .map(|read| if read.after { after(&read.at) } else { read.at })

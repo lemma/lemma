@@ -134,7 +134,12 @@ Checked against the engine with `lemma evaluate` on a spec with two versions, im
 - inside a pinned dependency, the version is the one active at the pin date, but `now` is the evaluation instant;
 - inside an unpinned dependency, both follow the evaluation instant.
 
-So today's language has two time values that coincide at the root: the instant that selects versions, and `now`. Pins move the first and not the second. The sugar below follows today's behavior, which needs a second implicit parameter `?effective` next to `?now` (gap G9). Section 10 asks you to decide whether to keep that.
+So the language has two independent time values, which coincide at the root:
+
+- `now` is a global value: the request's effective date, and Lemma has no system clock. A spec can override it for a dependency, the way it provides any global. Overriding it never selects a version.
+- The version instant selects which temporal version of a spec applies. A pin rebinds it for the pinned dependency and everything below it. A pin never changes `now`.
+
+The core models them as `?now` and `?effective` (gap G9).
 
 | Construct | Core pattern | Class |
 |---|---|---|
@@ -146,6 +151,7 @@ So today's language has two time values that coincide at the root: the instant t
 | Coverage: an unpinned dependency must exist across the consumer's range | Totality of the version `choose` over the static domain of `?effective`: the consumer version's own range. A gap is a static error. For a dynamic pin the domain is not static, so an uncovered instant vetoes, as today. | Sugar |
 | Interface compatibility: names read through an unpinned import keep their type across versions | Typing of a projection on a `choose` whose candidates are different definitions: the projected field must have one type in every candidate within the domain. The core types `choose` over records of one definition only. | Core gap G8 |
 | Under a dynamic pin, option sets may differ across versions; under an unpinned import, type sameness also covers constraints such as `maximum` and `help` text | In the core, options and constraints are refinements, checked at evaluation, so they never affect typing. The core explains why a dynamic pin can allow differing options. The stricter rule for unpinned imports is a policy that a query can check (`interface_diff` extended with refinements). Including `help`, which has no semantics, in it does not fit. | Does not fit (the `help` part) |
+| Overriding `now` for a dependency | A provider binding `?now := e`, scoped to the application (gap G7). Today's surface has no syntax for it; `uses dep -> with now: e` is one candidate. It leaves version selection alone. | Core gap G7 |
 | Self-reference: a version may import an earlier version of its own name | Different definitions, so no cycle. A version that resolves to itself is a cycle (6.2). | Sugar |
 
 ## 8. Outside the core
@@ -169,29 +175,22 @@ They translate into core requests and from core outcomes.
 | G6 | Arguments for open parameters of nested instances, by path. One way is to let an application bind any open key below it, the same paths requests use. | Medium |
 | G7 | Implicit bindings scoped to one application, not to a whole definition. | Small |
 | G8 | A version family: `choose` over instances of different definitions, with projection typed field by field over the candidates in the static domain. | Medium |
-| G9 | A second time parameter, `?effective`, for version selection. See section 10. | Small, or none |
+| G9 | A second time parameter, `?effective`, for version selection, independent of `?now`. | Small |
 | G10 | Seeded typing of a result read through its own self-list, as the engine does today. | Small |
 | G11 | Change-point rules for calendar windows and ranges relative to `?now`. | Medium |
 | G12 | A parameter of record type (a single-instance data slot). | Small |
 | G13 | The display unit and scales of an empty sum of measures (`CORE.md` section 11). | Small |
 
-## 10. Decision needed
+## 10. Summary
 
-Today a pin selects a dependency's version, but `now` inside the pinned dependency stays the evaluation instant. Two options:
-
-1. **Keep today's behavior.** The core has `?now` and `?effective`, equal at the root, and pins bind only `?effective`. This needs gap G9. It also means that in the version-free direction, pinning cannot be expressed as binding `now`.
-2. **One time parameter.** A pin binds `?now` for the dependency, so a pinned dependency sees the pin date as `now` too, for age calculations, `in past`, and everything else that reads `now`. This changes the meaning of pinned specs that read `now`, and it is what a version-free language with "pin by binding `now`" would do.
-
-## 11. Summary
-
-Sections 1 to 7 have 93 rows. Several rows can share one gap.
+Sections 1 to 7 have 94 rows. Several rows can share one gap.
 
 | Class | Rows |
 |---|---|
 | Sugar: maps onto concepts `CORE.md` defines | 69 |
 | of which the Rust core does not implement the primitive or type yet | 12 |
 | Sugar that also needs a core gap | 4 |
-| Core gap | 14 |
+| Core gap | 15 |
 | Surface only | 4 |
 | Does not fit | 1 (`help` text as part of interface compatibility) |
 | Rejected by planning, not part of the language | 1 (`-> option` rows on instance lists) |

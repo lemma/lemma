@@ -81,7 +81,7 @@ pub(super) struct Evaluation {
     pub(super) demanded: Vec<Demand>,
 }
 
-/// Where the outcome of a comparison with `?now` can change (`CORE.md` 10.4).
+/// Where the outcome of a comparison with `?effective` can change (`CORE.md` 10.4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct TimeRead {
     pub(super) at: SemanticDateTime,
@@ -90,19 +90,22 @@ pub(super) struct TimeRead {
 }
 
 pub(super) fn evaluate(checked: &Checked, root: DefId, request: &Request) -> Evaluation {
-    evaluate_reading_time(checked, root, request).0
+    evaluate_reading_time(checked, root, request, &request.now).0
 }
 
-/// Evaluates, and reports every comparison with `?now` that evaluation computed.
+/// Evaluates with the version instant `effective`, and reports every comparison
+/// with `?effective` that evaluation computed. `?now` is the request's date.
 pub(super) fn evaluate_reading_time(
     checked: &Checked,
     root: DefId,
     request: &Request,
+    effective: &SemanticDateTime,
 ) -> (Evaluation, Vec<TimeRead>) {
     let mut evaluator = Evaluator {
         program: &checked.program,
         types: &checked.types,
         request,
+        effective,
         frames: Vec::new(),
         instances: Vec::new(),
         memo: HashMap::new(),
@@ -228,6 +231,7 @@ struct Evaluator<'a> {
     program: &'a Program,
     types: &'a HashMap<TermId, Type>,
     request: &'a Request,
+    effective: &'a SemanticDateTime,
     frames: Vec<Frame>,
     instances: Vec<Instance>,
     memo: HashMap<(FrameId, TermId), Analysis>,
@@ -288,6 +292,9 @@ impl<'a> Evaluator<'a> {
                 RootBinding::Now => Thunk::Ready(Box::new(Outcome::Val(Value::Date(
                     self.request.now.clone(),
                 )))),
+                RootBinding::Effective => {
+                    Thunk::Ready(Box::new(Outcome::Val(Value::Date(self.effective.clone()))))
+                }
                 RootBinding::Global(term) => Thunk::Eval {
                     frame: provider_frame,
                     term: *term,
@@ -1122,7 +1129,7 @@ impl<'a> Evaluator<'a> {
         let Some(now) = program
             .implicits
             .iter()
-            .position(|implicit| matches!(implicit.root, RootBinding::Now))
+            .position(|implicit| matches!(implicit.root, RootBinding::Effective))
             .map(ImplicitId)
         else {
             return Vec::new();

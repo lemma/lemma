@@ -224,7 +224,10 @@ pub(super) struct Family {
 
 #[derive(Debug, Clone)]
 pub(super) enum RootBinding {
+    /// The request's effective date. Never rebound (`CORE.md` 1.7).
     Now,
+    /// The version instant: the request's date at the root, rebound by pins and `across`.
+    Effective,
     /// A global instance: an application evaluated at the root (`CORE.md` 5.5).
     Global(TermId),
 }
@@ -435,6 +438,14 @@ impl ProgramBuilder {
         self.program.implicits.push(ImplicitDecl {
             ty: Type::Date,
             root: RootBinding::Now,
+        });
+        ImplicitId(self.program.implicits.len() - 1)
+    }
+
+    pub(super) fn effective(&mut self) -> ImplicitId {
+        self.program.implicits.push(ImplicitDecl {
+            ty: Type::Date,
+            root: RootBinding::Effective,
         });
         ImplicitId(self.program.implicits.len() - 1)
     }

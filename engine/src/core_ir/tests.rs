@@ -599,16 +599,16 @@ fn a_scale_the_value_does_not_need_is_not_demanded() {
 
 pub(super) fn loan_program() -> (ProgramBuilder, DefId) {
     let mut b = ProgramBuilder::new();
-    let now = b.now();
+    let effective = b.effective();
     let loan = b.def("loan");
     let principal = b.param(loan, "principal", Type::Number, None, vec![]);
     let rate = b.result(loan, "rate");
     let no_rate = b.veto(Some("no rate in force"));
-    let read_now = b.implicit(now);
+    let read_effective = b.implicit(effective);
     let from_2024 = b.date("2024-01-01");
     let from_2025 = b.date("2025-01-01");
-    let since_2024 = b.op(Op::Ge, vec![read_now, from_2024]);
-    let since_2025 = b.op(Op::Ge, vec![read_now, from_2025]);
+    let since_2024 = b.op(Op::Ge, vec![read_effective, from_2024]);
+    let since_2025 = b.op(Op::Ge, vec![read_effective, from_2025]);
     let three = b.percent(3, 1);
     let four = b.percent(4, 1);
     let rate_body = b.choose(no_rate, vec![(since_2024, three), (since_2025, four)]);
@@ -620,7 +620,7 @@ pub(super) fn loan_program() -> (ProgramBuilder, DefId) {
 }
 
 #[test]
-fn time_dependent_rate_reads_now() {
+fn time_dependent_rate_reads_the_version_instant() {
     let (b, loan) = loan_program();
     let checked = check(b.finish()).expect("program checks");
 
@@ -1099,4 +1099,65 @@ fn option_refinement_rejects_a_provided_value_outside_the_options() {
         &rule(&invalid, "is_active").outcome,
         Outcome::Veto(VetoReason::InvalidData { key, .. }) if key == "status"
     ));
+}
+
+#[test]
+fn now_is_overridable_for_a_dependency_and_does_not_select_versions() {
+    let mut b = ProgramBuilder::new();
+    let now = b.now();
+    let effective = b.effective();
+    let clock = b.def("clock");
+    let seen_now = b.result(clock, "seen_now");
+    let read_now = b.implicit(now);
+    b.define(seen_now, read_now);
+    let seen_effective = b.result(clock, "seen_effective");
+    let read_effective = b.implicit(effective);
+    b.define(seen_effective, read_effective);
+
+    let consumer = b.def("consumer");
+    let mid_2021 = b.date("2021-06-01");
+    b.provide(consumer, now, mid_2021);
+    let c = b.result(consumer, "c");
+    let c_body = b.apply(clock, "c", vec![]);
+    b.define(c, c_body);
+    let dependency_now = b.result(consumer, "dependency_now");
+    let dependency_now_body = b.project(c, "seen_now");
+    b.define(dependency_now, dependency_now_body);
+    let dependency_effective = b.result(consumer, "dependency_effective");
+    let dependency_effective_body = b.project(c, "seen_effective");
+    b.define(dependency_effective, dependency_effective_body);
+
+    let outer = b.def("outer");
+    let inner = b.result(outer, "inner");
+    let inner_body = b.apply(consumer, "inner", vec![]);
+    b.define(inner, inner_body);
+    let inner_now = b.result(outer, "inner_now");
+    let inner_now_body = b.project(inner, "dependency_now");
+    b.define(inner_now, inner_now_body);
+    let own_now = b.result(outer, "own_now");
+    b.define(own_now, read_now);
+
+    let checked = check(b.finish()).expect("program checks");
+    let evaluation = evaluate(&checked, consumer, &request("2026-03-01", vec![]));
+    assert_eq!(
+        rule(&evaluation, "dependency_now").outcome,
+        Outcome::Val(Value::Date(parse_date("2021-06-01"))),
+        "the override applies to the dependency's scope"
+    );
+    assert_eq!(
+        rule(&evaluation, "dependency_effective").outcome,
+        Outcome::Val(Value::Date(parse_date("2026-03-01"))),
+        "overriding now does not change the version instant"
+    );
+
+    let outside = evaluate(&checked, outer, &request("2026-03-01", vec![]));
+    assert_eq!(
+        rule(&outside, "inner_now").outcome,
+        Outcome::Val(Value::Date(parse_date("2021-06-01")))
+    );
+    assert_eq!(
+        rule(&outside, "own_now").outcome,
+        Outcome::Val(Value::Date(parse_date("2026-03-01"))),
+        "the override does not reach the spec that applies the provider"
+    );
 }

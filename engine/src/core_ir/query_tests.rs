@@ -271,15 +271,15 @@ fn segments_split_a_period_where_a_version_boundary_falls() {
 #[test]
 fn segment_boundaries_come_from_data_and_respect_strictness() {
     let mut b = ProgramBuilder::new();
-    let now = b.now();
+    let effective = b.effective();
     let contract = b.def("contract");
     let start = b.param(contract, "start", Type::Date, None, vec![]);
-    let read_now = b.implicit(now);
+    let read_effective = b.implicit(effective);
     let started = b.result(contract, "started");
-    let started_body = b.op(Op::Ge, vec![read_now, start]);
+    let started_body = b.op(Op::Ge, vec![read_effective, start]);
     b.define(started, started_body);
     let after_start = b.result(contract, "after_start");
-    let after_body = b.op(Op::Gt, vec![read_now, start]);
+    let after_body = b.op(Op::Gt, vec![read_effective, start]);
     b.define(after_start, after_body);
     let checked = check(b.finish()).expect("program checks");
     let data = request(
@@ -324,11 +324,11 @@ fn segment_boundaries_come_from_data_and_respect_strictness() {
 #[test]
 fn time_handed_on_as_a_value_has_no_finite_segments() {
     let mut b = ProgramBuilder::new();
-    let now = b.now();
+    let effective = b.effective();
     let clock = b.def("clock");
     let current = b.result(clock, "current");
-    let read_now = b.implicit(now);
-    b.define(current, read_now);
+    let read_effective = b.implicit(effective);
+    b.define(current, read_effective);
     let checked = check(b.finish()).expect("program checks");
     let result = segments(
         &checked,
@@ -338,4 +338,48 @@ fn time_handed_on_as_a_value_has_no_finite_segments() {
         &parse_date("2025-01-01"),
     );
     assert!(result.is_err());
+}
+
+#[test]
+fn segments_vary_the_version_instant_and_keep_now() {
+    let mut b = ProgramBuilder::new();
+    let now = b.now();
+    let effective = b.effective();
+    let tariff = b.def("tariff");
+    let rate = b.result(tariff, "rate");
+    let read_effective = b.implicit(effective);
+    let from_2025 = b.date("2025-01-01");
+    let since_2025 = b.op(Op::Ge, vec![read_effective, from_2025]);
+    let three = b.percent(3, 1);
+    let four = b.percent(4, 1);
+    let rate_body = b.choose(three, vec![(since_2025, four)]);
+    b.define(rate, rate_body);
+    let today = b.result(tariff, "today");
+    let read_now = b.implicit(now);
+    b.define(today, read_now);
+    let checked = check(b.finish()).expect("program checks");
+    let found = segments(
+        &checked,
+        tariff,
+        &request("2026-03-01", vec![]),
+        &parse_date("2024-01-01"),
+        &parse_date("2026-01-01"),
+    )
+    .expect("now is read as a value, but it does not vary over the period");
+    assert_eq!(found.len(), 2);
+    for segment in &found {
+        assert_eq!(
+            segment.results[1].outcome,
+            Outcome::Val(Value::Date(parse_date("2026-03-01"))),
+            "now keeps the request's date in every segment"
+        );
+    }
+    assert_eq!(
+        found[0].results[0].outcome,
+        Outcome::Val(Value::Ratio(rational_new(3, 100)))
+    );
+    assert_eq!(
+        found[1].results[0].outcome,
+        Outcome::Val(Value::Ratio(rational_new(4, 100)))
+    );
 }

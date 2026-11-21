@@ -12,7 +12,9 @@ The core is meant to be mechanized in Lean 4 (phase 1b). Every rule below is wri
 4. **The core is total.** Every well-typed program terminates. The only recursion is structural recursion over finite input (section 5.6).
 5. **Evaluation is deterministic.** The same program and the same request give the same outcome and the same demanded set.
 6. **No identity beyond value.** Two applications of the same definition to equal arguments under equal implicit bindings are equal and may share one evaluation.
-7. **Time is one implicit parameter, `?now`.** There is no other clock.
+7. **Two independent time parameters, and no system clock.**
+   - `?now` is a global value: the root binds it to the request's effective date, and a provider may override it for a scope (5.4). It never selects a version.
+   - `?effective` is the version instant: it selects which temporal version of a definition applies. The root binds it to the request's effective date as well. A pin rebinds it for the pinned dependency and everything below it, and `across` rebinds it per segment. It never changes `?now`.
 8. **Planning is the static semantics, evaluation is the dynamic semantics.** A program that passes the static semantics evaluates to an outcome for every request. Evaluation cannot fail (rules 3 and 6 of `AGENTS.md`).
 
 ## 2. Notation
@@ -182,6 +184,8 @@ The arguments are terms of the caller's scope. An argument that reads, directly 
 
 Because definitions are first-order and named, the set of implicit parameters a definition reads is computed statically.
 
+`?now` is provided like any other implicit parameter: overriding it for a dependency changes what `now` reads there and nothing else. `?effective` is bound only by the root, by pins and by `across` (section 9); it is not a global a spec can provide.
+
 ### 5.5 Globals
 
 A global instance of a definition `x`, owned by repository `R`, is the implicit parameter `?global(R, x)`. Its type is the record type of `x`.
@@ -247,7 +251,7 @@ Evaluation runs in an environment `ρ` that maps parameters, results and element
 
 A request names a root definition `f₀`, an instant `t`, and a map from keys to values.
 
-- `?now` is bound to `date(t)`.
+- `?now` and `?effective` are both bound to `date(t)`.
 - Each `?global(R, x)` in `?ḡ(f₀)` is bound as in 5.5.
 - Every open parameter reachable from the root is identified by its path: `x` for a parameter of the root, `a.x` for a parameter of the instance applied as `a`, `l.2.x` for a parameter of the second element of list `l`, `global.x.f` for a global.
 - An open parameter whose key is in the request receives `refine(φ, value)` (7.8). An open parameter with a default receives the default when its key is absent. An open parameter without a default and without a key receives `veto(missing({key}))`.
@@ -339,11 +343,11 @@ Each primitive states the algebraic properties the proofs may rely on, for examp
 ## 9. Time and across
 
 - `now` in the surface is `?now`.
-- `across(e_period, step, t. e')` folds over instants inside the period. For each instant `tᵢ`, it evaluates `e'` with `?now := tᵢ` and `t := tᵢ`. The instants are:
+- `across(e_period, step, t. e')` folds over instants inside the period. For each instant `tᵢ`, it evaluates `e'` with `?effective := tᵢ` and `t := tᵢ`. `?now` keeps the value it has in scope. The instants are:
   - every multiple of `step` from the period's lower end, when `step` is given;
   - otherwise the change points of `e'` inside the period (section 10.4), plus the lower end.
 - Segment outcomes combine as in a strict operator (7.4), in time order.
-- `across` binds `?now` like a provider. It does not need first-class functions: `t. e'` is a binder, like the element binder of `map`.
+- `across` binds `?effective` like a provider. It does not need first-class functions: `t. e'` is a binder, like the element binder of `map`.
 
 The surface syntax for `across` is not designed yet.
 
@@ -399,13 +403,15 @@ Like `open`, `ask` over-approximates, and its emptiness is exact for a veto (the
 
 ### 10.4 Change points
 
-The change points of a term inside a period are the instants where its outcome may change because it reads `?now`. They come from the comparisons of `?now` with a value `d` that does not depend on time: a comparison changes at `d` (`>=`, `<`), or right after `d` (`>`, `<=`), or both (`is`, `is not`). Right after `d` is `d` plus the smallest datetime step, one microsecond.
+Only `?effective` varies over a period: `?now` keeps the value it has in scope.
 
-The period is split by a sweep. Evaluate at the start `t` of the period, collect the boundaries of every comparison with `?now` that evaluation computed, and end the segment at the earliest boundary after `t`. Repeat from there. Within a segment every comparison with `?now` keeps its value, so evaluation takes the same path everywhere in it, and the outcome at its start is its outcome. A comparison that evaluation did not compute at `t` sits behind a condition that keeps its value for the whole segment, so it cannot become relevant before the segment ends. The sweep terminates: boundaries are values of evaluated terms, and a request has finitely many.
+The change points of a term inside a period are the instants where its outcome may change because it reads `?effective`. They come from the comparisons of `?effective` with a value `d` that does not depend on time: a comparison changes at `d` (`>=`, `<`), or right after `d` (`>`, `<=`), or both (`is`, `is not`). Right after `d` is `d` plus the smallest datetime step, one microsecond.
 
-A term that reads `?now` other than in such a comparison (as a value, in date arithmetic, or compared with a value that itself depends on time) changes continuously and has no finite change points. A segmentation of such a term is refused. `across` over it requires an explicit `step` (section 9).
+The period is split by a sweep. Evaluate at the start `t` of the period, collect the boundaries of every comparison with `?effective` that evaluation computed, and end the segment at the earliest boundary after `t`. Repeat from there. Within a segment every comparison with `?effective` keeps its value, so evaluation takes the same path everywhere in it, and the outcome at its start is its outcome. A comparison that evaluation did not compute at `t` sits behind a condition that keeps its value for the whole segment, so it cannot become relevant before the segment ends. The sweep terminates: boundaries are values of evaluated terms, and a request has finitely many.
 
-A data-driven boundary needs no special case: `?now >= start` with `start` provided splits at the provided date.
+A term that reads `?effective` other than in such a comparison (as a value, in date arithmetic, or compared with a value that itself depends on time) changes continuously and has no finite change points. A segmentation of such a term is refused. `across` over it requires an explicit `step` (section 9).
+
+A data-driven boundary needs no special case: `?effective >= start` with `start` provided splits at the provided date.
 
 ## 11. Rules to confirm against the engine
 

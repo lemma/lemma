@@ -2,6 +2,7 @@ import LemmaCore.Basic
 import LemmaCore.Analysis
 import LemmaCore.Eval
 import LemmaCore.Stability
+import LemmaCore.Invariants
 
 /-!
 # Lemma core: the mechanized semantics of `CORE.md`
@@ -11,6 +12,7 @@ import LemmaCore.Stability
   `junction`, `choose`, `find`, `is_veto`) and their stability lemmas.
 - `LemmaCore.Eval`: evaluation, one `step` per term, iterated with fuel.
 - `LemmaCore.Stability`: theorem 7 of `CORE.md`.
+- `LemmaCore.Invariants`: invariants of one evaluation.
 
 Modeled: literals, `veto`, parameters (arguments, request values, defaults, lists and
 rows, refinements), results, element binders, implicit parameters with providers and
@@ -23,11 +25,13 @@ Not modeled yet: measures with scale environments and date arithmetic with measu
 
 Proven (`CORE.md` 12), with no axioms beyond Lean's standard ones:
 - 3, determinism: `eval` is a function;
-- 7, stability and intake: `LemmaCore.stability`, `LemmaCore.intake`.
+- 7, stability and intake: `LemmaCore.stability`, `LemmaCore.intake`;
+- the asked keys of every term are among its open keys (`CORE.md` 10.3), which
+  `Analysis::new` in `core/src/value.rs` asserts: `LemmaCore.ask_sub_opn`.
 
 To prove: 1 (type soundness: an accepted program never reaches `Reason.bug`),
 2 (termination: an accepted program needs finite fuel), 4 (veto provenance),
-6 (dimension soundness), and that `ask ⊆ opn`, which `core/src/eval.rs` asserts.
+6 (dimension soundness).
 
 Build with `nix develop -c lake build` in this directory.
 -/

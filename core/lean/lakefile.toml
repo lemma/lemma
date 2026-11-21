@@ -3,3 +3,7 @@ defaultTargets = ["LemmaCore"]
 
 [[lean_lib]]
 name = "LemmaCore"
+
+[[lean_exe]]
+name = "oracle"
+root = "Oracle"

@@ -1,0 +1,20 @@
+[package]
+name = "lemma-oracle"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Differential test oracle: random core programs evaluated by the Rust core and the Lean model."
+publish = false
+
+[[bin]]
+name = "lemma-oracle"
+path = "src/main.rs"
+
+[dependencies]
+lemma-core = { path = "../core" }
+serde_json.workspace = true
+
+[lints]
+workspace = true

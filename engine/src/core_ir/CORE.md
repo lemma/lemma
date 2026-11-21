@@ -52,19 +52,24 @@ Every term evaluates to an outcome:
 
 ```
 o ::= val(v)
-    | veto(r)          a veto with reason r; whether a fuller request could change it is given by its open keys (10.2)
-    | missing(K)       the deciding operand reads open parameters without a value; K is their keys
+    | veto(r)
 ```
 
 `r` is a veto reason. Its kind is one of:
 
+- `missing(K)`: the outcome reads open parameters that have no value; `K` is their non-empty set of request keys;
 - `computation(message)`: an operation had no value (division by zero from data, numeric limit, empty `min`, no matching `find`, a failed refinement on a computed value);
 - `invalid_data(key, message)`: a provided value failed its parameter's refinement;
 - `user(message)`: an explicit `veto`.
 
-`missing(K)` replaces the engine's `MissingData` veto. It is not a veto with a reason of its own: the request does not decide the outcome yet. It is reported as a missing-data veto naming the keys in `K`.
+Every veto, including missing data, is caught by `is_veto` (7.7). A rule that catches a veto has handled it.
 
-The outcome is one of two things a result reports. The other is its open keys (section 10.2): every key whose provision could still produce a value. They differ. In `veto "a" and x` with `x` unprovided, the outcome is `veto(user("a"))`, decided by the first operand, while the open keys are `{x}`, because providing `x = false` makes the result `false`.
+Whether more data could change an outcome is not part of the outcome. Two analyses give it:
+
+- the **open keys** (10.2): the request keys whose provision may change the outcome, in either direction;
+- the **asked keys** (10.3): the open keys whose provision may turn a veto into a value.
+
+A rule reports its asked keys as missing data. A rule whose outcome is a value reports no missing data, even when its value depends on the absence of a key, as in `price * quantity unless price is veto then 0`.
 
 ### 3.3 Units and scale environments
 
@@ -236,7 +241,7 @@ A request names a root definition `f₀`, an instant `t`, and a map from keys to
 - `?now` is bound to `date(t)`.
 - Each `?global(R, x)` in `?ḡ(f₀)` is bound as in 5.5.
 - Every open parameter reachable from the root is identified by its path: `x` for a parameter of the root, `a.x` for a parameter of the instance applied as `a`, `l.2.x` for a parameter of the second element of list `l`, `global.x.f` for a global.
-- An open parameter whose key is in the request receives `refine(φ, value)` (7.8). An open parameter with a default receives the default when its key is absent. An open parameter without a default and without a key receives `missing({key})`.
+- An open parameter whose key is in the request receives `refine(φ, value)` (7.8). An open parameter with a default receives the default when its key is absent. An open parameter without a default and without a key receives `veto(missing({key}))`.
 
 Checking the request itself (duplicate keys, sealed keys, malformed values, list patches) happens before evaluation. It produces request errors, which are not part of the core.
 
@@ -248,11 +253,11 @@ The order in which a term demands its subterms is part of the semantics. It dete
 
 For a primitive `op(e₁, …, eₙ)` that needs every operand (arithmetic, comparison, conversion, range construction):
 
-1. Demand `e₁ … eₙ` in order. Stop at the first operand whose outcome is `veto(r)`; the result is `veto(r)`.
-2. If no operand vetoed and some operands are `missing(Kᵢ)`, the result is `missing(⋃ Kᵢ)`.
+1. Demand `e₁ … eₙ` in order. Stop at the first operand whose outcome is a veto with a reason other than `missing`; the result is that veto.
+2. If some operands are `veto(missing(Kᵢ))` and none vetoed otherwise, the result is `veto(missing(⋃ Kᵢ))`.
 3. Otherwise apply the primitive to the values. The primitive returns `val(v)` or `veto(computation(…))`.
 
-An operand after a vetoing operand is not demanded. Its open keys may still be inspected (10.2).
+A missing operand does not stop the walk: a later veto with another reason takes precedence, because no data for the missing keys could produce a value. An operand after such a veto is not demanded. Its open keys may still be inspected (10.2).
 
 ### 7.5 `and` and `or`
 
@@ -260,11 +265,11 @@ An operand after a vetoing operand is not demanded. Its open keys may still be i
 
 1. Demand operands in order. Stop at the first `val(false)`; the result is `val(false)`.
 2. If every operand is `val(true)`, the result is `val(true)`.
-3. Otherwise the first operand in source order that is not `val(true)` decides: the result is its outcome, `veto(r)` or `missing(K)`.
+3. Otherwise the first operand in source order that is not `val(true)` decides: the result is its veto.
 
 `or` is the dual, with `true` absorbing.
 
-A `false` operand decides `and` whatever the other operands are, so a missing or vetoed sibling never appears in the result or in its open keys. Without an absorbing operand, the open keys are those of every operand that is `missing` (10.2), whatever decided the outcome.
+A `false` operand decides `and` whatever the other operands are, so a missing or vetoed sibling never appears in the result. Without an absorbing operand, the open keys include those of every operand (10.2), whatever decided the outcome.
 
 ### 7.6 `choose`
 
@@ -274,19 +279,18 @@ A `false` operand decides `and` whatever the other operands are, so a missing or
    - `val(true)`: the result is the outcome of `eᵢ`. Stop.
    - `val(false)`: continue with `i - 1`.
    - `veto(r)`: the result is `veto(r)`. Stop.
-   - `missing(K)`: the result is `missing(K)`. Stop.
 2. If every condition is `false`, the result is the outcome of `e₀`.
 
-A branch body is demanded for the outcome only when its condition is `true`. When a condition is `missing`, the open keys also include those of its branch body and of the scan below it (10.2), so a body can be inspected for open keys without being part of the outcome.
+A branch body is demanded for the outcome only when its condition is `true`. When a condition has open keys, the open keys of the `choose` also include those of its branch body and of the scan below it (10.2), so a body can be inspected for open keys without being part of the outcome.
 
 ### 7.7 Veto and the veto probe
 
 - `veto(m)` evaluates to `veto(user(m))`.
-- `is_veto(e)`: if `e` is `val(v)`, `val(false)`; if `veto(r)`, `val(true)`; if `missing(K)`, `missing(K)`. The probe never vetoes.
+- `is_veto(e)`: if `e` is `val(v)`, `val(false)`; if `veto(r)`, for every reason kind including `missing`, `val(true)`. The probe never vetoes. Its open keys are those of `e` (10.2): providing a missing key may change the probe's answer.
 
 ### 7.8 Refinement
 
-`refine(φ, e)`: demand `e`. If it is a value, evaluate each predicate of `φ` in order. The result is `val(v)` if all hold. A predicate that fails gives `veto(invalid_data(key, …))` for a provided parameter, and `veto(computation(…))` for a computed value bound into a refined parameter. A predicate whose own outcome is `missing` or `veto` propagates as in 7.4.
+`refine(φ, e)`: demand `e`. If it is a value, evaluate each predicate of `φ` in order. The result is `val(v)` if all hold. A predicate that fails gives `veto(invalid_data(key, …))` for a provided parameter, and `veto(computation(…))` for a computed value bound into a refined parameter. A predicate that vetoes propagates as in 7.4.
 
 ### 7.9 Application
 
@@ -294,12 +298,12 @@ A branch body is demanded for the outcome only when its condition is `true`. Whe
 
 Two applications of `f` with equal argument outcomes and equal implicit bindings are the same instance, so their fields are evaluated once. This sharing is an optimization the semantics allows. It never changes an outcome or a demanded set.
 
-A projection `e.l` demands `e`, then the field `l`. On `veto` or `missing`, it propagates.
+A projection `e.l` demands `e`, then the field `l`. A veto propagates.
 
 ### 7.10 List operators
 
 - `map(e, y. e')`: the list of outcomes of `e'` per element. Each element is evaluated by need.
-- `fold_k(e, y. e')`: demand the elements' terms in list order. A vetoing element stops the fold with that veto. Missing elements accumulate into `missing(⋃ K)`. On an empty list, `sum` is 0, `count` is 0, `any` is `false`, `all` is `true`; `avg`, `product`, `min` and `max` give `veto(computation(…))`.
+- `fold_k(e, y. e')`: demand the elements' terms in list order, combining vetoes as a strict operator does (7.4): a veto with a reason other than `missing` stops the fold, and missing elements accumulate into `veto(missing(⋃ K))`. On an empty list, `sum` is 0, `count` is 0, `any` is `false`, `all` is `true`; `avg`, `product`, `min` and `max` give `veto(computation(…))`.
 - `count` never demands the per-element term and never vetoes because of an element.
 - `any` and `all` absorb like `or` and `and` (7.5).
 - `filter` and `sort` demand every element's term in list order. A veto in any element vetoes the result with the first such veto. `sort` is stable.
@@ -308,7 +312,7 @@ A projection `e.l` demands `e`, then the field `l`. On `veto` or `missing`, it p
 
 ### 7.11 Conversion
 
-`e as u` on `meas(q, F, u₀, E)`: demand `E(u)`; if it is `val(s)` with `s > 0`, the result is `meas(q, F, u, E)` with display unit `u`. A scale that is `0` or less gives `veto(computation(…))`. A scale that is `missing` or `veto` propagates. Writing a literal `n u` is `meas(n · s, F, u, E)` with `s = E(u)` demanded the same way.
+`e as u` on `meas(q, F, u₀, E)`: demand `E(u)`; if it is `val(s)` with `s > 0`, the result is `meas(q, F, u, E)` with display unit `u`. A scale that is `0` or less gives `veto(computation(…))`. A scale that vetoes propagates. Writing a literal `n u` is `meas(n · s, F, u, E)` with `s = E(u)` demanded the same way.
 
 ## 8. Primitive interface
 
@@ -328,8 +332,8 @@ Each primitive states the algebraic properties the proofs may rely on, for examp
 - `now` in the surface is `?now`.
 - `across(e_period, step, t. e')` folds over instants inside the period. For each instant `tᵢ`, it evaluates `e'` with `?now := tᵢ` and `t := tᵢ`. The instants are:
   - every multiple of `step` from the period's lower end, when `step` is given;
-  - otherwise the change points of `e'` inside the period (section 10.3), plus the lower end.
-- A segment whose evaluation vetoes makes the whole `across` veto with the first such veto in time order. A missing segment accumulates into `missing(⋃ K)`.
+  - otherwise the change points of `e'` inside the period (section 10.4), plus the lower end.
+- Segment outcomes combine as in a strict operator (7.4), in time order.
 - `across` binds `?now` like a provider. It does not need first-class functions: `t. e'` is a binder, like the element binder of `map`.
 
 The surface syntax for `across` is not designed yet.
@@ -344,30 +348,44 @@ The explanation of a result is exactly its demanded set, presented in surface te
 
 ### 10.2 Open keys
 
-The open keys `open(e)` of a term are the request keys whose provision could still change `e` from a non-value into a value. They are what a response reports as a rule's missing data.
-
-A term is **settled** when its outcome is not a value and `open(e)` is empty: no completion of the request can give it a value. A term **can yield** when its outcome is a value or `open(e)` is not empty.
+The open keys `open(e)` of a term are the request keys whose provision may change its outcome, in either direction. A term is **settled** when `open(e)` is empty: no fuller request changes its outcome (theorem 7).
 
 `open(e)` is computed compositionally, alongside evaluation:
 
-- if the outcome of `e` is a value, `open(e)` is empty;
-- an open parameter without a value: its own key;
-- a strict operator (7.4): empty if some operand is settled, otherwise the union of its operands' open keys;
-- `and` / `or` (7.5): empty if an absorbing operand is present, otherwise the union of its operands' open keys;
+- an open parameter without a value: its own key; a provided parameter, a parameter with its default, and a literal: empty;
+- a strict operator (7.4): empty if some operand is a settled veto with a reason other than `missing`; otherwise the union of its operands' open keys;
+- `and` / `or` (7.5): empty if a settled absorbing operand is present; otherwise the union of its operands' open keys;
 - `choose` (7.6), following the scan from the last branch:
-  - at a condition `cᵢ` that is `val(true)`: `open(eᵢ)`;
-  - at a condition that is `val(false)`: continue the scan;
-  - at a condition that is settled: empty;
-  - at any other condition: the union of `open(cᵢ)`, of `open(eᵢ)` if `eᵢ` can yield, and of the open keys of the scan continued below `i` if that continuation can yield; empty if neither can yield;
-  - when every condition is `val(false)`: `open(e₀)`;
+  - at a condition `cᵢ` that is settled and `val(true)`: `open(eᵢ)`;
+  - at a condition that is settled and `val(false)`: continue the scan;
+  - at a condition that is a settled veto: empty;
+  - at a condition that is not settled: the union of `open(cᵢ)`, `open(eᵢ)` and the open keys of the scan continued below `i`;
+  - when every condition is settled and `val(false)`: `open(e₀)`;
 - `is_veto(e)`: `open(e)`;
-- list operators: as their strict or absorbing counterparts.
+- a projection, a conversion and a refinement: the union of the open keys of what they demand;
+- list operators: as their strict or absorbing counterparts, over the element terms they demand.
 
-Computing `open(e)` may inspect terms that the outcome does not demand, such as the body of a branch whose condition is missing. Those inspections are not part of the demanded set (10.1).
+Computing `open(e)` may inspect terms that the outcome does not demand, such as the body of a branch whose condition is not settled. Those inspections are not part of the demanded set (10.1).
 
-`open(e)` is an over-approximation: a key in it does not guarantee that some value for it produces a value, because a primitive may veto for every input (for example `a / b` with `b = 0` provided). Its emptiness is exact in one direction, stated as theorem 7.
+`open(e)` is an over-approximation: a key in it does not guarantee that some value for it changes the outcome, because a primitive may veto for every input (for example `a / b` with `b = 0` provided). Its emptiness is exact, stated as theorem 7.
 
-### 10.3 Change points
+### 10.3 Asked keys
+
+The asked keys `ask(e) ⊆ open(e)` are the open keys whose provision may turn a vetoed outcome into a value. They are what a response reports as a rule's missing data, and what an interview asks for next. A term **can yield** when its outcome is a value or `ask(e)` is not empty.
+
+- if the outcome of `e` is a value, `ask(e)` is empty;
+- an open parameter without a value: its own key;
+- a strict operator: empty if some operand is a settled veto with a reason other than `missing`; otherwise the union of its operands' asked keys;
+- `and` / `or`: empty if a settled absorbing operand is present; otherwise the union of its operands' open keys, because providing any of them may produce the absorbing value;
+- `choose`, following the scan from the last branch:
+  - at a condition that is settled: as for `open`, with `ask` in place of `open`;
+  - at a condition `cᵢ` that is not settled: empty if neither `eᵢ` nor the continuation below `i` can yield; otherwise the union of `open(cᵢ)`, of `ask(eᵢ)` if `eᵢ` can yield, and of the continuation's asked keys if it can yield;
+- `is_veto(e)`: empty, because the probe is always a value;
+- a projection, a conversion, a refinement and list operators: as for `open`, with `ask` in place of `open`.
+
+Like `open`, `ask` over-approximates, and its emptiness is exact for a veto (theorem 7).
+
+### 10.4 Change points
 
 The change points of a term inside a period are the instants where its outcome may change because it reads `?now`:
 
@@ -383,8 +401,9 @@ They are computed by a query over the demanded terms of `e'`. A term that reads 
 These rules are part of the definition above. Phase 4 compares them with the current engine. A difference is either a core change, recorded with its reason, or an engine bug, raised before continuing.
 
 1. `and` and `or` when a vetoing operand precedes a missing one: the outcome is the veto, and the open keys include the missing operand (7.5, 10.2).
-2. `is_veto` on a missing operand (7.7).
+2. A rule whose outcome is a value reports no missing data, even when its open keys are not empty (3.2, 10.3). A vetoed rule reports exactly its asked keys.
 7. The outcome of `and` / `or` without an absorbing operand: whether the engine reports only the first deciding operand (7.5), or a missing-data veto that names the keys of every missing operand.
+8. Reason precedence in strict operators: a veto with a reason other than `missing` takes precedence over missing operands before it (7.4).
 3. Which conditions and bodies the engine's explanation includes for `choose` and for `and` / `or` (10.1).
 4. The scale environment when measure values from different instances are combined (3.3).
 5. Which instance path the response reports for a row value when two rows are equal values (7.9). Values have no identity, so the path comes from the demanded set: the element position the operator selected.
@@ -394,11 +413,13 @@ These rules are part of the definition above. Phase 4 compares them with the cur
 
 Stated over the core, relative to the primitive interface of section 8. Phase 1b proves them in Lean 4.
 
-1. **Type soundness.** If the static semantics accepts a program, then for every request, every term of type `T` evaluates to `val(v)` with `v` of type `T`, or to `veto(r)`, or to `missing(K)`. Evaluation never gets stuck.
+1. **Type soundness.** If the static semantics accepts a program, then for every request, every term of type `T` evaluates to `val(v)` with `v` of type `T`, or to `veto(r)`. Evaluation never gets stuck.
 2. **Termination.** Evaluation of every accepted program terminates for every request. This follows from the acyclic dependency graph (6.2), first-order application (1.3) and structural recursion over finite input (5.6).
 3. **Determinism.** For every program and request, the outcome of every term and the demanded set are unique.
-4. **Veto provenance.** Every `veto(r)` outcome originates from a `veto` term, a primitive's veto, or a refinement failure, and `r` is unchanged on the way.
+4. **Veto provenance.** Every `veto(r)` outcome originates from an unprovided parameter (`missing`), a `veto` term, a primitive's veto, or a refinement failure. `r` is unchanged on the way, except that missing-data reasons merge by the union of their keys (7.4).
 5. **Explanation faithfulness.** Every outcome recorded in the demanded set equals the outcome evaluation produced for that term occurrence.
 6. **Dimension soundness.** No evaluation of an accepted program adds, compares or converts measure values of different dimensions, except through the explicit relabel.
-7. **Settled soundness.** If `e` is settled (10.2), then for every request that extends this one with values for unprovided keys, `e` still does not evaluate to a value. A response that reports no missing data for a vetoed result is therefore never wrong to stop asking.
+7. **Stability and intake.** Under a request, consider any extension that adds values for keys that were unprovided and had no default.
+   - If `open(e)` is empty, `e` has the same outcome under every such extension.
+   - If `e` vetoes and `ask(e)` is empty, `e` vetoes under every such extension. A vetoed rule that reports no missing data never needs more data.
 8. **Sharing is invisible.** Evaluating with sharing of equal applications (7.9) gives the same outcomes and the same demanded set as evaluating without it.

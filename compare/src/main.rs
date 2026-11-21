@@ -1,0 +1,329 @@
+//! Runs every corpus file through the current engine and the core and compares
+//! each rule's outcome. Prints one line per spec and a summary.
+//!
+//! `cargo run -p lemma-compare` from the repository root. Exits non-zero when a
+//! spec disagrees or the core hits a `BUG:` panic.
+
+use std::collections::BTreeSet;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use rust_decimal::Decimal;
+
+use lemma_core::elaborate::{elaborate, Elaborated};
+use lemma_core::eval::{evaluate as core_evaluate, Request};
+use lemma_core::limits::ResourceLimits;
+use lemma_core::parsing::{parse, source::SourceType as CoreSource};
+use lemma_core::rational::RationalInteger;
+use lemma_core::value::{Outcome, ScaleSource, Value, VetoReason};
+
+const CORPUS: [&str; 3] = [
+    "core/documentation/examples",
+    "core/tests/fixtures",
+    "core/benches/specs",
+];
+const EFFECTIVE: &str = "2025-01-01";
+
+/// A rule outcome in a form both engines produce.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Normal {
+    Missing(BTreeSet<String>),
+    UserVeto(Option<String>),
+    ComputationVeto,
+    Number(Decimal),
+    Bool(bool),
+    Text(String),
+    Ratio(Decimal),
+    Measure {
+        unit: String,
+        magnitude: Decimal,
+    },
+    /// A value this harness does not compare yet, with its kind.
+    Uncompared(String),
+}
+
+fn decimal(value: &RationalInteger) -> Normal {
+    match value.try_to_decimal() {
+        Ok(decimal) => Normal::Number(decimal.normalize()),
+        Err(_) => Normal::Uncompared("a number beyond the decimal range".to_string()),
+    }
+}
+
+fn core_normal(elaborated: &Elaborated, outcome: &Outcome, missing: &BTreeSet<String>) -> Normal {
+    match outcome {
+        Outcome::Veto(VetoReason::Missing(_)) => Normal::Missing(missing.clone()),
+        Outcome::Veto(VetoReason::User(message)) => Normal::UserVeto(message.clone()),
+        Outcome::Veto(VetoReason::Computation(_) | VetoReason::InvalidData { .. }) => {
+            Normal::ComputationVeto
+        }
+        Outcome::Val(Value::Number(value)) => decimal(value),
+        Outcome::Val(Value::Bool(value)) => Normal::Bool(*value),
+        Outcome::Val(Value::Text(value)) => Normal::Text(value.clone()),
+        Outcome::Val(Value::Ratio(value)) => match decimal(value) {
+            Normal::Number(fraction) => Normal::Ratio(fraction),
+            other => other,
+        },
+        Outcome::Val(Value::Measure(measure)) => {
+            let (unit_name, _) =
+                &elaborated.checked.program.families[measure.family.0].units[measure.unit];
+            match measure.scales.get(&measure.unit) {
+                Some(ScaleSource::Literal(scale)) => {
+                    let magnitude = lemma_core::rational::try_div(&measure.base, scale)
+                        .expect("BUG: a literal scale is positive");
+                    match decimal(&magnitude) {
+                        Normal::Number(magnitude) => Normal::Measure {
+                            unit: unit_name.clone(),
+                            magnitude,
+                        },
+                        other => other,
+                    }
+                }
+                _ => Normal::Uncompared("a measure in a unit with a dynamic scale".to_string()),
+            }
+        }
+        Outcome::Val(other) => Normal::Uncompared(format!("{other:?}").chars().take(40).collect()),
+    }
+}
+
+fn engine_normal(result: &lemma::RuleResult) -> Normal {
+    if result.vetoed {
+        return match &result.veto_detail {
+            Some(lemma::VetoType::MissingData { .. } | lemma::VetoType::MissingRowData { .. }) => {
+                Normal::Missing(result.missing_data().iter().cloned().collect())
+            }
+            Some(lemma::VetoType::UserDefined { message }) => Normal::UserVeto(message.clone()),
+            Some(lemma::VetoType::Computation { .. }) => Normal::ComputationVeto,
+            None => unreachable!("BUG: a vetoed engine result has a veto detail"),
+        };
+    }
+    let value = result
+        .result
+        .as_ref()
+        .expect("BUG: an engine value has a result");
+    if let Some(number) = value.number {
+        return Normal::Number(number.normalize());
+    }
+    if let Some(boolean) = value.boolean {
+        return Normal::Bool(boolean);
+    }
+    if let Some(text) = &value.text {
+        return Normal::Text(text.clone());
+    }
+    if let Some(ratio) = &value.ratio {
+        if let Some(percent) = ratio.get("percent") {
+            return Normal::Ratio((percent / Decimal::from(100)).normalize());
+        }
+    }
+    if let (Some(measure), Some(unit)) = (&value.measure, &value.unit) {
+        if let Some(magnitude) = measure.get(unit) {
+            return Normal::Measure {
+                unit: unit.clone(),
+                magnitude: magnitude.normalize(),
+            };
+        }
+    }
+    Normal::Uncompared(result.rule_type.clone())
+}
+
+enum Verdict {
+    Agrees(usize),
+    Disagrees(Vec<String>),
+    Unsupported(String),
+    CoreBug(String),
+    BothReject,
+    OnlyEngineRejects(String),
+    OnlyCoreRejects(String),
+}
+
+fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
+    payload
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| payload.downcast_ref::<&str>().map(|text| text.to_string()))
+        .expect("BUG: panics carry a message")
+}
+
+fn lemma_files(root: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(&dir).expect("corpus directory is readable") {
+            let path = entry.expect("corpus entry is readable").path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if path.extension().is_some_and(|ext| ext == "lemma") {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+fn compare_file(path: &Path) -> Vec<(String, Verdict)> {
+    let code = std::fs::read_to_string(path).expect("corpus file is readable");
+    let mut engine = lemma::Engine::new();
+    let engine_load = engine.load([(
+        lemma::SourceType::Path(Arc::new(path.to_path_buf())),
+        code.clone(),
+    )]);
+    let core = catch_unwind(AssertUnwindSafe(|| {
+        let parsed = parse(&code, CoreSource::Volatile, &ResourceLimits::default())
+            .map_err(|error| vec![error])?;
+        elaborate(&parsed)
+    }));
+    let elaborated = match (engine_load, core) {
+        (_, Err(payload)) => {
+            let message = panic_message(payload);
+            let verdict = if message.contains("BUG:") {
+                Verdict::CoreBug(message)
+            } else {
+                Verdict::Unsupported(message)
+            };
+            return vec![("(file)".to_string(), verdict)];
+        }
+        (Err(_), Ok(Err(_))) => return vec![("(file)".to_string(), Verdict::BothReject)],
+        (Err(errors), Ok(Ok(_))) => {
+            return vec![(
+                "(file)".to_string(),
+                Verdict::OnlyEngineRejects(
+                    errors
+                        .errors
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join("; "),
+                ),
+            )]
+        }
+        (Ok(()), Ok(Err(errors))) => {
+            return vec![(
+                "(file)".to_string(),
+                Verdict::OnlyCoreRejects(
+                    errors
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join("; "),
+                ),
+            )]
+        }
+        (Ok(()), Ok(Ok(elaborated))) => elaborated,
+    };
+    let effective: lemma::DateTimeValue = EFFECTIVE.parse().expect("the comparison date parses");
+    let request = Request {
+        now: lemma_core::date::Date::parse(EFFECTIVE).expect("the comparison date parses"),
+        data: Default::default(),
+    };
+    let mut verdicts = Vec::new();
+    for (spec, def) in &elaborated.specs {
+        let engine_response = engine.evaluate(
+            None,
+            spec,
+            Some(&effective),
+            Default::default(),
+            None,
+            false,
+        );
+        let core_run = catch_unwind(AssertUnwindSafe(|| {
+            core_evaluate(&elaborated.checked, *def, &request)
+        }));
+        let verdict = match (engine_response, core_run) {
+            (_, Err(payload)) => {
+                let message = panic_message(payload);
+                if message.contains("BUG:") {
+                    Verdict::CoreBug(message)
+                } else {
+                    Verdict::Unsupported(message)
+                }
+            }
+            (Err(error), Ok(_)) => Verdict::OnlyEngineRejects(error.to_string()),
+            (Ok(response), Ok(evaluation)) => {
+                let mut differences = Vec::new();
+                for result in &evaluation.results {
+                    let Some(engine_result) = response.results.get(&result.name) else {
+                        differences.push(format!("{}: only in the core", result.name));
+                        continue;
+                    };
+                    let core = core_normal(&elaborated, &result.outcome, &result.missing);
+                    let engine = engine_normal(engine_result);
+                    if let Normal::Uncompared(kind) = &core {
+                        differences
+                            .push(format!("{}: core value not compared ({kind})", result.name));
+                    } else if core != engine {
+                        differences
+                            .push(format!("{}: core {core:?}, engine {engine:?}", result.name));
+                    }
+                }
+                if differences.is_empty() {
+                    Verdict::Agrees(evaluation.results.len())
+                } else {
+                    Verdict::Disagrees(differences)
+                }
+            }
+        };
+        verdicts.push((spec.clone(), verdict));
+    }
+    verdicts
+}
+
+fn main() {
+    std::panic::set_hook(Box::new(|_| {}));
+    let root = std::env::current_dir().expect("a working directory");
+    let mut counts = [0usize; 7];
+    let mut failed = false;
+    for corpus in CORPUS {
+        for path in lemma_files(&root.join(corpus)) {
+            let display = path
+                .strip_prefix(&root)
+                .unwrap_or(&path)
+                .display()
+                .to_string();
+            for (spec, verdict) in compare_file(&path) {
+                let line = match &verdict {
+                    Verdict::Agrees(rules) => {
+                        counts[0] += 1;
+                        format!("agrees      {display} {spec} ({rules} rules)")
+                    }
+                    Verdict::Disagrees(differences) => {
+                        counts[1] += 1;
+                        failed = true;
+                        format!("DISAGREES   {display} {spec}: {}", differences.join(" | "))
+                    }
+                    Verdict::Unsupported(message) => {
+                        counts[2] += 1;
+                        format!("unsupported {display} {spec}: {message}")
+                    }
+                    Verdict::CoreBug(message) => {
+                        counts[3] += 1;
+                        failed = true;
+                        format!("CORE BUG    {display} {spec}: {message}")
+                    }
+                    Verdict::BothReject => {
+                        counts[4] += 1;
+                        format!("both reject {display}")
+                    }
+                    Verdict::OnlyEngineRejects(message) => {
+                        counts[5] += 1;
+                        failed = true;
+                        format!("ENGINE ONLY REJECTS {display} {spec}: {message}")
+                    }
+                    Verdict::OnlyCoreRejects(message) => {
+                        counts[6] += 1;
+                        failed = true;
+                        format!("CORE ONLY REJECTS   {display} {spec}: {message}")
+                    }
+                };
+                println!("{line}");
+            }
+        }
+    }
+    println!(
+        "\nagrees {}, disagrees {}, unsupported {}, core bugs {}, both reject {}, only the engine rejects {}, only the core rejects {}",
+        counts[0], counts[1], counts[2], counts[3], counts[4], counts[5], counts[6]
+    );
+    if failed {
+        std::process::exit(1);
+    }
+}

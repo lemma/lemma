@@ -6,6 +6,7 @@ members = [
     "engine",
     "engine/lsp",
     "core",
+    "compare",
     "engine/packages/hex/native/lemma_hex",
     "openapi",
 ]

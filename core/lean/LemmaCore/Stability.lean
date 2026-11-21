@@ -234,10 +234,7 @@ theorem paramA_rel (hext : Extends σ σ') (hev : StableEv σ σ' ev ev') (fr : 
           | rows n => exact RelA.refl _
           | value v =>
             cases v with
-            | scalar s =>
-              cases zoneOf P C fr with
-              | some z => exact refineA_rel pr _ _ _ (RelA.refl _) hb _ _
-              | none => exact RelA.refl _
+            | scalar s => exact refineA_rel pr _ _ _ (RelA.refl _) hb _ _
             | _ => exact refineA_rel pr _ _ _ (RelA.refl _) hb _ _
         | none =>
           cases hdf : pd.default with
@@ -256,8 +253,8 @@ theorem paramA_rel (hext : Extends σ σ') (hev : StableEv σ σ' ev ev') (fr : 
 
 theorem selectA_rel (hev : StableEv σ σ' ev ev') (fr : Frame S) (instant : S)
     (cands : List (Option S × Term S)) :
-    ∀ chosen, RelA σ σ' (selectA P pr C ev fr instant cands chosen)
-      (selectA P pr C ev' fr instant cands chosen) := by
+    ∀ chosen, RelA σ σ' (selectA pr C ev fr instant cands chosen)
+      (selectA pr C ev' fr instant cands chosen) := by
   induction cands with
   | nil =>
     intro chosen
@@ -271,17 +268,9 @@ theorem selectA_rel (hev : StableEv σ σ' ev ev') (fr : Frame S) (instant : S)
     | none => exact ih _
     | some st =>
       simp only [selectA]
-      cases t with
-      | apply d name args provides =>
-        simp only []
-        cases P.defs[d]? with
-        | some dd =>
-          simp only []
-          cases pr.inForce st (dd.zone.getD C.zone) instant with
-          | some b => cases b <;> exact ih _
-          | none => exact RelA.refl _
-        | none => exact RelA.refl _
-      | _ => exact RelA.refl _
+      cases pr.compare (.scalar (pr.place st C.zone)) (.scalar instant) with
+      | some o => cases o <;> exact ih _
+      | none => exact RelA.refl _
 
 theorem listOp_rel (hev : StableEv σ σ' ev ev') (fr : Frame S) (l : Term S) (b : Nat)
     {k k' : List (Lazy S) → List (Frame S) → Analysis S}
@@ -315,9 +304,7 @@ theorem step_stable (hext : Extends σ σ') (hev : StableEv σ σ' ev ev') :
   | lit l =>
     cases l with
     | bool b => exact RelA.refl _
-    | scalar s =>
-      simp only [step]
-      cases zoneOf P C fr <;> exact RelA.refl _
+    | scalar s => exact RelA.refl _
   | veto m => exact RelA.refl _
   | param d i =>
     simp only [step]
@@ -375,7 +362,7 @@ theorem step_stable (hext : Extends σ σ') (hev : StableEv σ σ' ev ev') :
     apply dependent_rel (hev fr key)
     intro v _
     cases v with
-    | scalar instant => exact selectA_rel P pr C hev fr instant cands none
+    | scalar instant => exact selectA_rel pr C hev fr instant cands none
     | _ => exact RelA.refl _
   | op o ts => exact strict_rel ts (ev fr) (ev' fr) (fun t _ => hev fr t) _
   | and ts => exact junction_rel false ts (ev fr) (ev' fr) (fun t _ => hev fr t)

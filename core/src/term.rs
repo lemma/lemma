@@ -290,9 +290,6 @@ pub struct ResultDecl {
 #[derive(Debug, Clone)]
 pub struct Def {
     pub name: String,
-    /// The zone, as an offset from UTC in minutes, that local dates written in this
-    /// definition are placed in (`CORE.md` 3.4). Without it, the request's zone.
-    pub zone: Option<i32>,
     pub params: Vec<ParamDecl>,
     pub results: Vec<ResultDecl>,
     pub providers: Vec<(ImplicitId, TermId)>,
@@ -471,7 +468,6 @@ impl ProgramBuilder {
     pub fn def(&mut self, name: &str) -> DefId {
         self.program.defs.push(Def {
             name: name.to_string(),
-            zone: None,
             params: Vec::new(),
             results: Vec::new(),
             providers: Vec::new(),
@@ -533,11 +529,6 @@ impl ProgramBuilder {
             panic!("BUG: declare_type expects a result term");
         };
         self.program.defs[def.0].results[index].declared = Some(ty);
-    }
-
-    /// Declares the zone of a definition's local dates, as an offset from UTC in minutes.
-    pub fn zone(&mut self, def: DefId, offset_minutes: i32) {
-        self.program.defs[def.0].zone = Some(offset_minutes);
     }
 
     pub fn provide(&mut self, def: DefId, implicit: ImplicitId, binding: TermId) {

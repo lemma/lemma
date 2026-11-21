@@ -478,12 +478,6 @@ pub fn as_of(checked: &Checked, instant: &Date) -> Result<Checked, Vec<CoreError
     };
     for def in 0..rewriter.builder.program().defs.len() {
         let def = DefId(def);
-        rewriter.zone = rewriter
-            .builder
-            .program()
-            .def(def)
-            .zone
-            .unwrap_or(request_zone);
         for index in 0..rewriter.builder.program().def(def).results.len() {
             let body = rewriter.builder.program().result_body(def, index);
             let folded = rewriter.rewrite(body);
@@ -502,13 +496,6 @@ pub fn as_of(checked: &Checked, instant: &Date) -> Result<Checked, Vec<CoreError
         }
     }
     for family in 0..rewriter.builder.program().families.len() {
-        let owner = rewriter.builder.program().families[family].owner;
-        rewriter.zone = rewriter
-            .builder
-            .program()
-            .def(owner)
-            .zone
-            .unwrap_or(request_zone);
         for unit in 0..rewriter.builder.program().families[family].units.len() {
             if let Scale::Term(term) = rewriter.builder.program().families[family].units[unit].1 {
                 let folded = rewriter.rewrite(term);
@@ -523,10 +510,9 @@ struct Rewriter {
     builder: ProgramBuilder,
     now: Option<ImplicitId>,
     instant: Date,
-    /// The zone local dates are placed in, for the definition being rewritten.
+    /// The zone local dates are placed in: the instant's (`CORE.md` 3.4).
     zone: i32,
-    /// By zone and term: a term shared by definitions with different zones folds differently.
-    memo: HashMap<(i32, TermId), TermId>,
+    memo: HashMap<TermId, TermId>,
 }
 
 impl Rewriter {
@@ -542,7 +528,7 @@ impl Rewriter {
     }
 
     fn rewrite(&mut self, term: TermId) -> TermId {
-        if let Some(done) = self.memo.get(&(self.zone, term)) {
+        if let Some(done) = self.memo.get(&term) {
             return *done;
         }
         let span = self.builder.program().span(term);
@@ -620,7 +606,7 @@ impl Rewriter {
                 self.builder.term_at(rebuilt, span)
             }
         };
-        self.memo.insert((self.zone, term), result);
+        self.memo.insert(term, result);
         result
     }
 

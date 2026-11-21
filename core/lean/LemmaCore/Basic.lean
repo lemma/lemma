@@ -94,8 +94,6 @@ structure ResultDecl (S : Type) where
 
 structure Def (S : Type) where
   name : String
-  /-- The zone local dates written in this definition are placed in; else the request's. -/
-  zone : Option Int
   params : List (ParamDecl S)
   results : List (ResultDecl S)
   providers : List (Nat × Term S)
@@ -190,17 +188,26 @@ structure Prim (S : Type) where
   /-- `none`: the values are not comparable. -/
   compare : Value S → Value S → Option Ordering
   equal : Value S → Value S → Option Bool
-  /-- Places a local date or time in a zone (offset in minutes); other scalars unchanged. -/
+  /-- Places a date or time without a zone in a zone (offset in minutes); a date or
+  time with a zone, and other scalars, unchanged. -/
   place : S → Int → S
   ofNat : Nat → S
   /-- A whole number of at least zero. -/
   toNat : S → Option Nat
-  /-- Whether a version starting at `start`, local to `zone`, is in force at `instant`. -/
-  inForce : S → Int → S → Option Bool
+
+/-- `compare` is a total preorder on the values it compares: `sort`, `min` and `max`
+rely on it (`CORE.md` 3.4, 8). For dates, this holds because every date is compared
+as an instant. -/
+structure Prim.Ordered {S : Type} (pr : Prim S) : Prop where
+  swap : ∀ a b, pr.compare b a = (pr.compare a b).map Ordering.swap
+  trans : ∀ a b c, pr.compare a b ≠ some .gt → pr.compare b c ≠ some .gt →
+    (pr.compare a c).isSome → pr.compare a c ≠ some .gt
 
 /-- The request's fixed inputs besides its data. -/
 structure Ctx (S : Type) where
   root : Nat
+  /-- The zone of the effective date, UTC when it has none: every date written without
+  a zone is placed in it (`CORE.md` 3.4). -/
   zone : Int
   now : S
   effective : S

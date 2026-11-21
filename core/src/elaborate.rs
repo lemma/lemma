@@ -48,9 +48,8 @@ impl Elaborated {
             let in_force = match start {
                 None => true,
                 Some(start) => {
-                    let zone = self.checked.program.def(*def).zone.unwrap_or(request_zone);
                     start
-                        .in_zone(zone)
+                        .in_zone(request_zone)
                         .compare(&instant)
                         .expect("BUG: version dates and request dates are valid")
                         != Ordering::Greater

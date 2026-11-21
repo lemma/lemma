@@ -39,7 +39,7 @@ v ::= true | false
                                       u the unit the value is expressed in,
                                       E the scale environment of F (3.3)
     | text(s)
-    | date(d)                         a calendar day or an instant, with the zone it is placed in (3.4)
+    | date(d)                         a calendar day or an instant, with its offset from UTC (3.4)
     | time(t)                         a time of day, optionally with offset
     | range(v_lo, v_hi)               half-open, stored with v_lo ≤ v_hi
     | list(ō)                        ordered elements, each an outcome; keyed lists also carry their key fields
@@ -87,17 +87,16 @@ Ratio units are literal only. `percent` and `permille` are part of every ratio t
 
 ### 3.4 Dates and zones
 
-A date is either a calendar day (`2025-03-01`) or an instant (`2025-03-01T10:00`). Either may be written with an offset from UTC (`+01:00`, `Z`) or without one. A date without an offset is local, and evaluation places it in a zone before it is used:
+A date is either a calendar day (`2025-03-01`) or an instant (`2025-03-01T10:00`). It may be written with an offset from UTC (`2025-03-01T00:00+01:00`, `Z`) or without one.
 
-1. the zone declared by the definition the date is written in, when it declares one;
-2. otherwise the zone of the request's effective date;
-3. otherwise UTC.
+- **A date with an offset is anchored.** It is the same instant for every request.
+- **A date without an offset takes the zone of the request's effective date**, or UTC when the effective date has none. This holds wherever the date comes from: a literal, a version date, a pin or a provided value. `?now` and `?effective` are the effective date in its own zone.
 
-Where a date is written decides its zone: a literal, a version date or a pin takes the zone of the definition that contains it, and a provided value takes the zone of the definition that declares the parameter. `?now` and `?effective` are the request's effective date in its own zone. A law's version date therefore means midnight where the law applies, whatever the zone of the person evaluating it.
+**Dates compare as instants**: a calendar day is the instant its day starts in its zone. Because every date without an offset is placed in the same zone, two of them on the same calendar day compare equal, and the comparison is a total preorder, which `sort`, `min` and `max` rely on (8).
 
-Two calendar days compare as days, whatever zones they were placed in. Otherwise a calendar day stands for the instant its day starts in its zone, and dates compare as instants in UTC.
+A law whose version date must mean midnight in one place writes the offset: `2025-01-01T00:00+01:00`. Without one, `2025-01-01` means midnight where the request is made. The meaning is in the source, not in where the spec is evaluated.
 
-A declared zone is a fixed offset. Zones with daylight saving time need a time-zone database (`SUGAR.md` gap G13).
+An offset is fixed. A date that follows daylight saving time needs a named zone and a time-zone database (`SUGAR.md` gap G13).
 
 ## 4. Types
 
@@ -381,7 +380,7 @@ The core is defined and proven relative to these primitives. Each is a total fun
 - **Rational arithmetic:** `+`, `-`, `*`, `/`, `mod` (floored), integer `^`. Exact in ℚ. Division by zero and results beyond the 32,768-bit limit veto.
 - **Approximate functions:** `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `log`, `exp`, and `^` with a non-integer exponent. They return a deterministic ℚ approximation at 28 decimal digits, or veto where undefined.
 - **Rounding:** `round`, `floor`, `ceil`, with or without a step. Exact in ℚ.
-- **Comparison and equality:** on every ordered base type; equality on every base type.
+- **Comparison and equality:** on every ordered base type; equality on every base type. Comparison is a total preorder on the values it compares (`Prim.Ordered` in `core/lean/LemmaCore/Basic.lean`).
 - **Calendar and datetime:** date plus and minus durations and calendar periods (with month-end clamping), spans of date ranges in a unit, `as time`, calendar windows relative to an instant (`past`, `future`, calendar year, month, week). Results beyond the representable range veto.
 - **Ranges:** construction, `in`, `lower`, `upper`, span in a unit.
 

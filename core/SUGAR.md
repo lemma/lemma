@@ -21,7 +21,7 @@ Facts about today's behavior come from `cli/documentation/` unless marked as che
 | `spec name 2025-01-01` (`EffectiveDate`) | A version: see section 7. | Sugar, with gaps G8 and G9 |
 | Commentary `"""…"""` | Annotation on the definition. | Surface only |
 | `meta key: value` (`MetaField`) | Annotation on the definition. Duplicate keys are a static error of the surface. | Surface only |
-| A zone for the local dates of a spec or repository (no surface syntax today) | The definition's zone (`CORE.md` 3.4): local dates written in it are placed in that zone, else in the request's zone, else in UTC. The core takes a fixed offset. | Sugar, with gap G13 |
+| A date without an offset | Placed in the zone of the request's effective date, else UTC (`CORE.md` 3.4). A date written with an offset is anchored. There is no zone per spec: an author who means one place writes the offset. | Sugar |
 
 ## 2. Data declarations (`DataValue::Definition`)
 

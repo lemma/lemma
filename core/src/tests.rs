@@ -1368,77 +1368,73 @@ fn rounding_and_constant_arithmetic_are_checked_statically() {
     }
 }
 
-/// `rate` is 4% from 2025-01-01 (a local date) and 3% before; `zone` declares the
-/// definition's zone in minutes east of UTC.
-fn tariff_program(zone: Option<i32>) -> (ProgramBuilder, DefId) {
+/// `rate` is 4% from `from` and 3% before.
+fn tariff_program(from: &str) -> (ProgramBuilder, DefId) {
     let mut b = ProgramBuilder::new();
     let effective = b.effective();
     let tariff = b.def("tariff");
-    if let Some(zone) = zone {
-        b.zone(tariff, zone);
-    }
     let rate = b.result(tariff, "rate");
     let read_effective = b.implicit(effective);
-    let from_2025 = b.date("2025-01-01");
-    let since_2025 = b.op(Op::Ge, vec![read_effective, from_2025]);
+    let from = b.date(from);
+    let since = b.op(Op::Ge, vec![read_effective, from]);
     let three = b.percent(3, 1);
     let four = b.percent(4, 1);
-    let body = b.choose(three, vec![(since_2025, four)]);
+    let body = b.choose(three, vec![(since, four)]);
     b.define(rate, body);
     (b, tariff)
 }
 
-fn rate_at(zone: Option<i32>, instant: &str) -> Outcome {
-    let (b, tariff) = tariff_program(zone);
+fn rate_at(from: &str, instant: &str) -> Outcome {
+    let (b, tariff) = tariff_program(from);
     rule(&run(b, tariff, &request(instant, vec![])), "rate")
         .outcome
         .clone()
 }
 
 #[test]
-fn a_local_date_is_placed_in_the_zone_of_the_spec_that_writes_it() {
-    // 2024-12-31T19:00-05:00 is 2025-01-01T00:00Z. The spec's 2025-01-01 at
-    // +01:00 started at 2024-12-31T23:00Z, so the 2025 rate applies.
-    assert_eq!(
-        rate_at(Some(60), "2024-12-31T19:00-05:00"),
-        Outcome::Val(ratio_percent(4)),
-        "the spec's zone wins over the request's"
-    );
-    assert_eq!(
-        rate_at(None, "2024-12-31T19:00-05:00"),
-        Outcome::Val(ratio_percent(3)),
-        "without a spec zone, 2025-01-01 is local to the request's -05:00"
-    );
-}
-
-#[test]
-fn without_a_spec_zone_a_local_date_follows_the_request_zone() {
+fn a_date_without_a_zone_takes_the_zone_of_the_effective_date() {
     // 2025-01-01T00:30+01:00 is 2024-12-31T23:30Z.
     assert_eq!(
-        rate_at(None, "2025-01-01T00:30+01:00"),
+        rate_at("2025-01-01", "2025-01-01T00:30+01:00"),
         Outcome::Val(ratio_percent(4)),
         "midnight in the request's zone has passed"
     );
     assert_eq!(
-        rate_at(None, "2024-12-31T23:30"),
+        rate_at("2025-01-01", "2024-12-31T19:00-05:00"),
+        Outcome::Val(ratio_percent(3)),
+        "2025-01-01 is local to the request's -05:00"
+    );
+    assert_eq!(
+        rate_at("2025-01-01", "2024-12-31T23:30"),
         Outcome::Val(ratio_percent(3)),
         "a request without a zone is UTC"
     );
 }
 
 #[test]
-fn calendar_days_compare_as_days_whatever_their_zone() {
+fn a_date_with_a_zone_is_the_same_instant_for_every_request() {
+    // Midnight at +01:00 is 2024-12-31T23:00Z; 2024-12-31T19:00-05:00 is 2025-01-01T00:00Z.
+    assert_eq!(
+        rate_at("2025-01-01T00:00+01:00", "2024-12-31T19:00-05:00"),
+        Outcome::Val(ratio_percent(4))
+    );
+    assert_eq!(
+        rate_at("2025-01-01T00:00+01:00", "2024-12-31T22:30Z"),
+        Outcome::Val(ratio_percent(3))
+    );
+}
+
+#[test]
+fn calendar_days_without_a_zone_compare_as_days() {
     let mut b = ProgramBuilder::new();
     let spec = b.def("deadline");
-    b.zone(spec, 300);
     let due = b.param(spec, "due", Type::Date, None, vec![]);
     let first_of_march = b.date("2025-03-01");
     let on_the_first = b.result(spec, "on_the_first");
     let body = b.op(Op::Is, vec![due, first_of_march]);
     b.define(on_the_first, body);
-    let checked = check(b.finish()).expect("program checks");
-    let evaluation = evaluate(
-        &checked,
+    let evaluation = run(
+        b,
         spec,
         &request(
             "2025-03-01T23:00-08:00",
@@ -1449,6 +1445,43 @@ fn calendar_days_compare_as_days_whatever_their_zone() {
         rule(&evaluation, "on_the_first").outcome,
         Outcome::Val(Value::Bool(true))
     );
+}
+
+/// A calendar day without a zone, a day anchored to another zone and an instant
+/// between them are ordered consistently: dates compare as instants (`CORE.md` 3.4).
+#[test]
+fn dates_of_different_zones_are_ordered_as_instants() {
+    let mut b = ProgramBuilder::new();
+    let spec = b.def("order");
+    let local_day = b.date("2025-01-01");
+    let anchored_day = b.date("2025-01-01T00:00+14:00");
+    let instant = b.date("2025-01-01T00:00Z");
+    let checks = [
+        ("anchored_before_instant", Op::Lt, anchored_day, instant),
+        ("instant_before_local", Op::Lt, instant, local_day),
+        ("anchored_before_local", Op::Lt, anchored_day, local_day),
+        ("anchored_is_not_local", Op::IsNot, anchored_day, local_day),
+    ];
+    for (name, op, left, right) in checks {
+        let result = b.result(spec, name);
+        let body = b.op(op, vec![left, right]);
+        b.define(result, body);
+    }
+    // The request's zone is -12:00: its 2025-01-01 starts at 2025-01-01T12:00Z, and
+    // the +14:00 one at 2024-12-31T10:00Z.
+    let evaluation = run(b, spec, &request("2025-01-02T00:00-12:00", vec![]));
+    for name in [
+        "anchored_before_instant",
+        "instant_before_local",
+        "anchored_before_local",
+        "anchored_is_not_local",
+    ] {
+        assert_eq!(
+            rule(&evaluation, name).outcome,
+            Outcome::Val(Value::Bool(true)),
+            "{name}"
+        );
+    }
 }
 
 /// `find` is `choose` from the first element (`CORE.md` 7.10): an earlier condition that

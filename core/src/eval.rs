@@ -384,11 +384,8 @@ impl<'a> Evaluator<'a> {
             let in_force = match start {
                 None => true,
                 Some(start) => {
-                    let Term::Apply { def, .. } = self.program.term(*candidate) else {
-                        unreachable!("BUG: a version candidate is an application");
-                    };
-                    let zone = self.program.def(*def).zone.unwrap_or(self.request_zone);
-                    start.in_zone(zone).compare(instant)? != std::cmp::Ordering::Greater
+                    start.in_zone(self.request_zone).compare(instant)?
+                        != std::cmp::Ordering::Greater
                 }
             };
             if in_force {
@@ -396,15 +393,6 @@ impl<'a> Evaluator<'a> {
             }
         }
         Ok(chosen)
-    }
-
-    /// The zone local dates are placed in within `frame`: its definition's zone,
-    /// else the request's (`CORE.md` 3.4).
-    fn zone_of(&self, frame: FrameId) -> i32 {
-        self.program
-            .def(self.instance_of(frame).def)
-            .zone
-            .unwrap_or(self.request_zone)
     }
 
     fn instance_of(&self, frame: FrameId) -> &Instance {
@@ -419,8 +407,8 @@ impl<'a> Evaluator<'a> {
                 Literal::Number(value) => Value::Number(value.clone()),
                 Literal::Ratio(value) => Value::Ratio(value.clone()),
                 Literal::Text(value) => Value::Text(value.clone()),
-                Literal::Date(value) => Value::Date(value.in_zone(self.zone_of(frame))),
-                Literal::Time(value) => Value::Time(value.in_zone(self.zone_of(frame))),
+                Literal::Date(value) => Value::Date(value.in_zone(self.request_zone)),
+                Literal::Time(value) => Value::Time(value.in_zone(self.request_zone)),
             }),
             Term::Veto(message) => Analysis::new(
                 Outcome::Veto(VetoReason::User(message.clone())),
@@ -952,7 +940,7 @@ impl<'a> Evaluator<'a> {
         }
         match self.request.data.get(&key) {
             Some(RequestValue::Value(value)) => {
-                let value = Analysis::settled_value(place(value, self.zone_of(frame)));
+                let value = Analysis::settled_value(place(value, self.request_zone));
                 self.refine(frame, def, index, value, Some(key))
             }
             Some(RequestValue::Measure { magnitude, unit }) => {

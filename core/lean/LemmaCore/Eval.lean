@@ -48,9 +48,6 @@ def fieldTerm (d : Def S) (field : String) (di : Nat) : Option (Term S) :=
 section
 variable (P : Program S) (pr : Prim S) (C : Ctx S)
 
-/-- The zone local dates are placed in within a frame: its definition's, else the request's. -/
-def zoneOf (fr : Frame S) : Option Int := (P.defs[fr.inst.def_]?).map (·.zone.getD C.zone)
-
 /-- The frame an instance's parameters and results are evaluated in. Its implicit
 bindings are the caller's, with the definition's providers evaluated in the caller's. -/
 def instFrame (i : Inst S) (d : Def S) : Frame S :=
@@ -150,9 +147,7 @@ def paramA (σ : Request S) (ev : Frame S → Term S → Analysis S) (fr : Frame
     | none =>
       match σ key with
       | some (.value (.scalar s)) =>
-        match zoneOf P C fr with
-        | some z => refineA pr (settled (.scalar (pr.place s z))) bounds (some key) pd.preds
-        | none => bugA
+        refineA pr (settled (.scalar (pr.place s C.zone))) bounds (some key) pd.preds
       | some (.value v) => refineA pr (settled v) bounds (some key) pd.preds
       | some (.rows _) => bugA
       | none =>
@@ -229,16 +224,10 @@ def selectA (ev : Frame S → Term S → Analysis S) (fr : Frame S) (instant : S
   | [], none => noMatch
   | (none, t) :: rest, _ => selectA ev fr instant rest (some t)
   | (some s, t) :: rest, chosen =>
-    match t with
-    | .apply d _ _ _ =>
-      match P.defs[d]? with
-      | some dd =>
-        match pr.inForce s (dd.zone.getD C.zone) instant with
-        | some true => selectA ev fr instant rest (some t)
-        | some false => selectA ev fr instant rest chosen
-        | none => mk (.veto .computation) [] [] []
-      | none => bugA
-    | _ => bugA
+    match pr.compare (.scalar (pr.place s C.zone)) (.scalar instant) with
+    | some .gt => selectA ev fr instant rest chosen
+    | some _ => selectA ev fr instant rest (some t)
+    | none => mk (.veto .computation) [] [] []
 
 /-- A list operator: the list, then what `k` computes from its elements and their frames. -/
 def listOp (ev : Frame S → Term S → Analysis S) (fr : Frame S) (l : Term S) (b : Nat)
@@ -263,10 +252,7 @@ def member (fr : Frame S) (d : Nat) (k : Def S → Frame S → Analysis S) : Ana
 def step (σ : Request S) (ev : Frame S → Term S → Analysis S) (fr : Frame S) :
     Term S → Analysis S
   | .lit (.bool b) => settled (.bool b)
-  | .lit (.scalar s) =>
-    match zoneOf P C fr with
-    | some z => settled (.scalar (pr.place s z))
-    | none => bugA
+  | .lit (.scalar s) => settled (.scalar (pr.place s C.zone))
   | .veto m => mk (.veto (.user m)) [] [] []
   | .param d i =>
     member P fr d (fun dd ifr =>
@@ -313,7 +299,7 @@ def step (σ : Request S) (ev : Frame S → Term S → Analysis S) (fr : Frame S
     let ka := ev fr key
     dependent ka (restOf ka (fun v =>
       match v with
-      | .scalar instant => selectA P pr C ev fr instant cands none
+      | .scalar instant => selectA pr C ev fr instant cands none
       | _ => bugA))
   | .op o ts => strict (ts.map (ev fr)) (fun vs => primOutcome (pr.apply o vs))
   | .and ts => junction false (ts.map (ev fr))

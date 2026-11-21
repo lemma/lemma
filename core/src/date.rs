@@ -239,18 +239,11 @@ impl Date {
         })
     }
 
-    /// Two calendar days compare as days, wherever they were placed. Otherwise a
-    /// calendar day is the instant its day starts in its zone.
+    /// Dates compare as instants; a calendar day is the instant its day starts in its
+    /// zone (`CORE.md` 3.4). This is a total preorder, which `sort`, `min` and `max`
+    /// rely on. Unzoned dates are all placed in the request's zone, so two of them on
+    /// the same calendar day compare equal.
     pub fn compare(&self, other: &Date) -> Result<Ordering, String> {
-        if self.granularity == Granularity::Date && other.granularity == Granularity::Date {
-            self.validate()?;
-            other.validate()?;
-            return Ok((self.year, self.month, self.day).cmp(&(
-                other.year,
-                other.month,
-                other.day,
-            )));
-        }
         Ok(self.utc_microseconds()?.cmp(&other.utc_microseconds()?))
     }
 }
@@ -416,11 +409,16 @@ mod tests {
     }
 
     #[test]
-    fn calendar_days_compare_as_days_and_meet_instants_at_the_start_of_the_day() {
+    fn calendar_days_are_the_instant_their_day_starts_in_their_zone() {
         let day = Date::parse("2025-03-01").expect("valid");
         assert_eq!(
-            day.in_zone(300).compare(&day.in_zone(-300)),
+            day.in_zone(60).compare(&day.in_zone(60)),
             Ok(Ordering::Equal)
+        );
+        assert_eq!(
+            day.in_zone(300).compare(&day.in_zone(-300)),
+            Ok(Ordering::Less),
+            "the day starts earlier further east"
         );
         let just_after_midnight = Date::parse("2025-03-01T00:30+01:00").expect("valid");
         assert_eq!(

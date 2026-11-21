@@ -109,6 +109,12 @@ pub(crate) fn apply(op: Op, values: &[Value]) -> Outcome {
             ),
             _ => unreachable!("BUG: abs on {values:?}; typing rejects this"),
         },
+        Op::ToRatio => match values {
+            [Value::Number(value) | Value::Ratio(value)] => {
+                Outcome::Val(Value::Ratio(value.clone()))
+            }
+            _ => unreachable!("BUG: as percent on {values:?}; typing rejects this"),
+        },
         Op::Gt | Op::Lt | Op::Ge | Op::Le => {
             let [left, right] = values else {
                 unreachable!("BUG: comparison with {} operands", values.len());

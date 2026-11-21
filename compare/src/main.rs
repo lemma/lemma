@@ -241,7 +241,12 @@ fn compare_file(path: &Path) -> Vec<(String, Verdict)> {
             (Err(error), Ok(_)) => Verdict::OnlyEngineRejects(error.to_string()),
             (Ok(response), Ok(evaluation)) => {
                 let mut differences = Vec::new();
-                for result in &evaluation.results {
+                let rules = &elaborated.rules[spec];
+                for result in evaluation
+                    .results
+                    .iter()
+                    .filter(|result| rules.contains(&result.name))
+                {
                     let Some(engine_result) = response.results.get(&result.name) else {
                         differences.push(format!("{}: only in the core", result.name));
                         continue;
@@ -257,7 +262,7 @@ fn compare_file(path: &Path) -> Vec<(String, Verdict)> {
                     }
                 }
                 if differences.is_empty() {
-                    Verdict::Agrees(evaluation.results.len())
+                    Verdict::Agrees(rules.len())
                 } else {
                     Verdict::Disagrees(differences)
                 }

@@ -790,6 +790,10 @@ fn op_type(op: Op, types: &[Type]) -> Option<Type> {
             [ty @ (Number | Ratio | Measure(_) | Never)] => Some(ty.clone()),
             _ => None,
         },
+        Op::ToRatio => match types {
+            [Number | Ratio | Never] => Some(Ratio),
+            _ => None,
+        },
         _ => {
             let [left, right] = types else {
                 return None;
@@ -854,7 +858,7 @@ fn op_type(op: Op, types: &[Type]) -> Option<Type> {
                     (Number, Number) | (Never, Never) => Some(Number),
                     _ => None,
                 },
-                Op::Not | Op::Abs => unreachable!("BUG: handled above"),
+                Op::Not | Op::Abs | Op::ToRatio => unreachable!("BUG: handled above"),
             }
         }
     }

@@ -31,6 +31,8 @@ use crate::term::{
 pub struct Elaborated {
     pub checked: Checked,
     pub specs: BTreeMap<String, DefId>,
+    /// The rules of each spec, in source order. A spec's other results are its `uses` aliases.
+    pub rules: BTreeMap<String, Vec<String>>,
 }
 
 pub fn elaborate(parsed: &ParseResult) -> Result<Elaborated, Vec<Error>> {
@@ -52,8 +54,14 @@ pub fn elaborate(parsed: &ParseResult) -> Result<Elaborated, Vec<Error>> {
         errors: Vec::new(),
     };
     let mut defs = BTreeMap::new();
+    let mut rules = BTreeMap::new();
     for name in order {
-        let def = elaborator.spec(by_name[&name]);
+        let spec = by_name[&name];
+        let def = elaborator.spec(spec);
+        rules.insert(
+            name.clone(),
+            spec.rules.iter().map(|rule| rule.name.clone()).collect(),
+        );
         defs.insert(name, def);
     }
     if !elaborator.errors.is_empty() {
@@ -68,6 +76,7 @@ pub fn elaborate(parsed: &ParseResult) -> Result<Elaborated, Vec<Error>> {
     Ok(Elaborated {
         checked,
         specs: defs,
+        rules,
     })
 }
 
@@ -807,6 +816,12 @@ impl Elaborator {
                 self.builder.op(op, vec![left, right])
             }
             ExpressionKind::UnitConversion(operand, target) => match target {
+                ConversionTarget::Unit { unit_name }
+                    if unit_name == "percent" || unit_name == "permille" =>
+                {
+                    let operand = self.node(scope, node.child(*operand));
+                    self.builder.op(Op::ToRatio, vec![operand])
+                }
                 ConversionTarget::Unit { unit_name } => {
                     let operand = self.node(scope, node.child(*operand));
                     match self.unit(scope, unit_name, &source) {

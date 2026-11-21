@@ -90,6 +90,8 @@ pub enum Op {
     /// Floored `mod`: the result takes the sign of the divisor.
     Mod,
     Abs,
+    /// `as percent`, `as permille`: a number as the ratio of the same value; a ratio unchanged.
+    ToRatio,
 }
 
 /// `-> round`, `-> floor`, `-> ceil`. An exact half rounds away from zero.

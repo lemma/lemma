@@ -19,7 +19,12 @@
 mod bigint;
 pub mod check;
 pub mod date;
+pub mod error;
 pub mod eval;
+pub mod formatting;
+pub mod limits;
+pub mod literals;
+pub mod parsing;
 mod prim;
 pub mod query;
 pub mod rational;

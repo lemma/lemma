@@ -9,7 +9,10 @@ description = "Lemma core: the core IR of CORE.md, built beside the current engi
 publish = false
 
 [dependencies]
+chrono.workspace = true
+indexmap = "2.0"
 rust_decimal.workspace = true
+serde.workspace = true
 
 [lints]
 workspace = true

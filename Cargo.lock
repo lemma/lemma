@@ -1555,7 +1555,10 @@ dependencies = [
 name = "lemma-core"
 version = "0.11.4"
 dependencies = [
+ "chrono",
+ "indexmap",
  "rust_decimal",
+ "serde",
 ]
 
 [[package]]

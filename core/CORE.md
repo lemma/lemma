@@ -375,7 +375,7 @@ A projection `e.l` demands `e`, then the field `l`. A veto propagates.
 
 ## 8. Primitive interface
 
-The core is defined and proven relative to these primitives. Each is a total function from values to `val(v)` or `veto(computation(…))`, and each is deterministic.
+The core is defined and proven relative to these primitives. Each is a total function from values to `val(v)` or `veto(computation(…))`, and each is deterministic. A primitive returns a boolean or a scalar, never a list or an instance: a list built by a primitive could hold a thunk that evaluates the primitive again (`PrimFlat` in `core/lean/LemmaCore/Termination.lean`).
 
 - **Rational arithmetic:** `+`, `-`, `*`, `/`, `mod` (floored), integer `^`. Exact in ℚ. Division by zero and results beyond the 32,768-bit limit veto.
 - **Approximate functions:** `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `log`, `exp`, and `^` with a non-integer exponent. They return a deterministic ℚ approximation at 28 decimal digits, or veto where undefined.

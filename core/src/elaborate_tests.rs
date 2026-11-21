@@ -253,3 +253,45 @@ fn option_rows_of_one_declaration_form_one_set() {
         Outcome::Veto(VetoReason::InvalidData { .. })
     ));
 }
+
+#[test]
+fn a_slot_bound_to_another_instances_rule() {
+    let elaborated = load(
+        "spec source_spec\ndata x: number\nrule computed: x * 2\n\nspec inner\ndata slot: number\n\nspec outer\nuses src: source_spec\nuses i: inner\n  -> with slot: src.computed\nrule r: i.slot\n",
+    );
+    let results = run(
+        &elaborated,
+        "outer",
+        vec![(
+            "src.x",
+            RequestValue::Value(Value::Number(rational_new(5, 1))),
+        )],
+    );
+    assert_eq!(
+        outcome(&results, "r"),
+        &Outcome::Val(Value::Number(rational_new(10, 1)))
+    );
+}
+
+#[test]
+fn a_name_declared_twice_in_a_spec_is_an_error() {
+    let rules = elaboration_errors("spec t\ndata x: 10\nrule total: x * 2\nrule total: x * 3\n");
+    assert!(
+        rules.contains("'total' is declared as a rule but is already used for a rule"),
+        "{rules}"
+    );
+    let aliases = elaboration_errors(
+        "spec rate\ndata band: text\n\nspec parcel\nuses rate\nuses rate\nrule r: rate.band\n",
+    );
+    assert!(
+        aliases.contains(
+            "'rate' is declared as a 'uses' alias but is already used for a 'uses' alias"
+        ),
+        "{aliases}"
+    );
+    let mixed = elaboration_errors("spec t\ndata x: 1\nrule x: 2\n");
+    assert!(
+        mixed.contains("'x' is declared as a rule but is already used for data"),
+        "{mixed}"
+    );
+}

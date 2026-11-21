@@ -226,12 +226,30 @@ fn engine_value(value: &lemma::result_value::RuleResultValue, rule_type: &str) -
             return Normal::Ratio((percent / Decimal::from(100)).normalize());
         }
     }
+    if let Some(calendar) = &value.calendar {
+        return Normal::Measure {
+            unit: calendar.unit.clone(),
+            magnitude: calendar.value.normalize(),
+        };
+    }
     if let Some(measure) = &value.measure {
-        let unit = value.unit.clone().or_else(|| {
-            (measure.len() == 1)
-                .then(|| measure.keys().next().cloned())
-                .flatten()
-        });
+        // The unit a result is written in is in `unit`, else the last word of `result`.
+        let unit = value
+            .unit
+            .clone()
+            .or_else(|| {
+                value
+                    .result
+                    .as_deref()
+                    .and_then(|text| text.rsplit(' ').next())
+                    .filter(|unit| measure.contains_key(*unit))
+                    .map(str::to_string)
+            })
+            .or_else(|| {
+                (measure.len() == 1)
+                    .then(|| measure.keys().next().cloned())
+                    .flatten()
+            });
         if let Some(unit) = unit {
             if let Some(magnitude) = measure.get(&unit) {
                 return Normal::Measure {
@@ -341,6 +359,7 @@ enum Verdict {
     BothReject,
     OnlyEngineRejects(String),
     OnlyCoreRejects(String),
+    EnginePanic(String),
 }
 
 fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
@@ -368,13 +387,126 @@ fn lemma_files(root: &Path) -> Vec<PathBuf> {
     files
 }
 
+/// Every `lemma` code block of the documentation (not `lemma-skip`).
+fn documentation_sources(root: &Path) -> Vec<(String, String)> {
+    let mut sources = Vec::new();
+    let mut pending = vec![root.join("cli/documentation")];
+    let mut files = Vec::new();
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(&dir).expect("documentation directory is readable") {
+            let path = entry.expect("documentation entry is readable").path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if path.extension().is_some_and(|ext| ext == "md") {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    for path in files {
+        let text = std::fs::read_to_string(&path).expect("documentation file is readable");
+        let label = path
+            .strip_prefix(root)
+            .unwrap_or(&path)
+            .display()
+            .to_string();
+        let mut block: Option<(usize, Vec<&str>)> = None;
+        for (number, line) in text.lines().enumerate() {
+            match &mut block {
+                None if line.trim_end() == "```lemma" => block = Some((number + 1, Vec::new())),
+                Some((start, lines)) if line.trim_end() == "```" => {
+                    sources.push((format!("{label}:{start}"), lines.join("\n")));
+                    block = None;
+                }
+                Some((_, lines)) => lines.push(line),
+                None => {}
+            }
+        }
+    }
+    sources
+}
+
+/// Every raw string of the engine's integration tests that holds a spec.
+fn engine_test_sources(root: &Path) -> Vec<(String, String)> {
+    let mut sources = Vec::new();
+    let mut files = lemma_files_with(&root.join("engine/tests"), "rs");
+    files.sort();
+    for path in files {
+        let text = std::fs::read_to_string(&path).expect("test file is readable");
+        let label = path
+            .strip_prefix(root)
+            .unwrap_or(&path)
+            .display()
+            .to_string();
+        let bytes = text.as_bytes();
+        let mut index = 0;
+        while index + 1 < bytes.len() {
+            if bytes[index] == b'r' && (bytes[index + 1] == b'"' || bytes[index + 1] == b'#') {
+                let mut hashes = 0;
+                let mut cursor = index + 1;
+                while cursor < bytes.len() && bytes[cursor] == b'#' {
+                    hashes += 1;
+                    cursor += 1;
+                }
+                if cursor < bytes.len() && bytes[cursor] == b'"' {
+                    let close = format!("\"{}", "#".repeat(hashes));
+                    if let Some(end) = text[cursor + 1..].find(&close) {
+                        let body = &text[cursor + 1..cursor + 1 + end];
+                        if body
+                            .lines()
+                            .any(|line| line.trim_start().starts_with("spec "))
+                        {
+                            let line = text[..index].lines().count();
+                            sources.push((format!("{label}:{line}"), body.to_string()));
+                        }
+                        index = cursor + 1 + end + close.len();
+                        continue;
+                    }
+                }
+            }
+            index += 1;
+        }
+    }
+    sources
+}
+
+fn lemma_files_with(root: &Path, extension: &str) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(&dir).expect("directory is readable") {
+            let path = entry.expect("entry is readable").path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if path.extension().is_some_and(|ext| ext == extension) {
+                files.push(path);
+            }
+        }
+    }
+    files
+}
+
 fn compare_file(path: &Path) -> Vec<(String, Verdict)> {
     let code = std::fs::read_to_string(path).expect("corpus file is readable");
+    compare_source(path, code)
+}
+
+fn compare_source(path: &Path, code: String) -> Vec<(String, Verdict)> {
     let mut engine = lemma::Engine::new();
-    let engine_load = engine.load([(
-        lemma::SourceType::Path(Arc::new(path.to_path_buf())),
-        code.clone(),
-    )]);
+    let engine_load = match catch_unwind(AssertUnwindSafe(|| {
+        engine.load([(
+            lemma::SourceType::Path(Arc::new(path.to_path_buf())),
+            code.clone(),
+        )])
+    })) {
+        Ok(result) => result,
+        Err(payload) => {
+            return vec![(
+                "(file)".to_string(),
+                Verdict::EnginePanic(panic_message(payload)),
+            )];
+        }
+    };
     let core = catch_unwind(AssertUnwindSafe(|| {
         let parsed = parse(&code, CoreSource::Volatile, &ResourceLimits::default())
             .map_err(|error| vec![error])?;
@@ -432,7 +564,25 @@ fn compare_file(path: &Path) -> Vec<(String, Verdict)> {
         {
             let instant = match start {
                 None => EFFECTIVE.to_string(),
-                Some(start) => format!("{:04}-{:02}-{:02}", start.year, start.month, start.day),
+                Some(start) if start.granularity == lemma_core::date::Granularity::Date => {
+                    format!("{:04}-{:02}-{:02}", start.year, start.month, start.day)
+                }
+                Some(start) => {
+                    let offset = match start.offset_minutes {
+                        None => String::new(),
+                        Some(0) => "Z".to_string(),
+                        Some(minutes) => format!(
+                            "{}{:02}:{:02}",
+                            if minutes < 0 { '-' } else { '+' },
+                            minutes.abs() / 60,
+                            minutes.abs() % 60
+                        ),
+                    };
+                    format!(
+                        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{offset}",
+                        start.year, start.month, start.day, start.hour, start.minute, start.second
+                    )
+                }
             };
             let label = format!(
                 "{spec} at {instant} ({})",
@@ -456,8 +606,15 @@ fn compare_file(path: &Path) -> Vec<(String, Verdict)> {
                 now,
                 data: core_data,
             };
-            let engine_response =
-                engine.evaluate(None, spec, Some(&effective), engine_data, None, false);
+            let engine_response = match catch_unwind(AssertUnwindSafe(|| {
+                engine.evaluate(None, spec, Some(&effective), engine_data, None, false)
+            })) {
+                Ok(response) => response,
+                Err(payload) => {
+                    verdicts.push((label, Verdict::EnginePanic(panic_message(payload))));
+                    continue;
+                }
+            };
             let core_run = catch_unwind(AssertUnwindSafe(|| {
                 core_evaluate(&elaborated.checked, root, &request)
             }));
@@ -507,10 +664,15 @@ fn compare_file(path: &Path) -> Vec<(String, Verdict)> {
 }
 
 fn main() {
-    std::panic::set_hook(Box::new(|_| {}));
+    // Panics inside the engines are caught and reported per spec; their default
+    // messages would only interleave with the report. LEMMA_COMPARE_PANICS keeps them.
+    if std::env::var_os("LEMMA_COMPARE_PANICS").is_none() {
+        std::panic::set_hook(Box::new(|_| {}));
+    }
     let root = std::env::current_dir().expect("a working directory");
     let mut counts = [0usize; 7];
     let mut failed = false;
+    let mut sources: Vec<(String, Option<String>)> = Vec::new();
     for corpus in CORPUS {
         for path in lemma_files(&root.join(corpus)) {
             let display = path
@@ -518,7 +680,26 @@ fn main() {
                 .unwrap_or(&path)
                 .display()
                 .to_string();
-            for (spec, verdict) in compare_file(&path) {
+            sources.push((display, None));
+        }
+    }
+    sources.extend(
+        documentation_sources(&root)
+            .into_iter()
+            .map(|(label, code)| (label, Some(code))),
+    );
+    sources.extend(
+        engine_test_sources(&root)
+            .into_iter()
+            .map(|(label, code)| (label, Some(code))),
+    );
+    {
+        for (display, code) in sources {
+            let verdicts = match code {
+                None => compare_file(&root.join(&display)),
+                Some(code) => compare_source(Path::new(&display), code),
+            };
+            for (spec, verdict) in verdicts {
                 let line = match &verdict {
                     Verdict::Agrees(rules) => {
                         counts[0] += 1;
@@ -546,6 +727,10 @@ fn main() {
                         counts[5] += 1;
                         failed = true;
                         format!("ENGINE ONLY REJECTS {display} {spec}: {message}")
+                    }
+                    Verdict::EnginePanic(message) => {
+                        failed = true;
+                        format!("ENGINE PANIC {display} {spec}: {message}")
                     }
                     Verdict::OnlyCoreRejects(message) => {
                         counts[6] += 1;

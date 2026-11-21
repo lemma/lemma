@@ -109,6 +109,44 @@ fn target_key(
     spec_key(repository.as_deref(), &spec_ref.name)
 }
 
+/// A spec's own names (data, `uses` aliases and rules) are one namespace: a name
+/// declared twice is an error at its second declaration.
+fn duplicate_names(spec: &LemmaSpec) -> Vec<Error> {
+    let mut seen: HashMap<&str, &'static str> = HashMap::new();
+    let mut errors = Vec::new();
+    let data = spec
+        .data
+        .iter()
+        .filter(|data| data.reference.segments.is_empty())
+        .map(|data| {
+            let kind = match data.value {
+                DataValue::Import { .. } => "a 'uses' alias",
+                _ => "data",
+            };
+            (data.reference.name.as_str(), kind, &data.source_location)
+        });
+    let rules = spec
+        .rules
+        .iter()
+        .map(|rule| (rule.name.as_str(), "a rule", &rule.source_location));
+    for (name, kind, source) in data.chain(rules) {
+        match seen.get(name) {
+            Some(earlier) => errors.push(Error::validation(
+                format!(
+                    "The name '{name}' is declared as {kind} but is already used for {earlier} in spec '{}'.",
+                    spec.name
+                ),
+                Some(source.clone()),
+                None::<String>,
+            )),
+            None => {
+                seen.insert(name, kind);
+            }
+        }
+    }
+    errors
+}
+
 pub fn elaborate(parsed: &ParseResult) -> Result<Elaborated, Vec<Error>> {
     let stdlib = crate::parsing::parse(
         UNITS_LEMMA,
@@ -126,6 +164,9 @@ pub fn elaborate(parsed: &ParseResult) -> Result<Elaborated, Vec<Error>> {
         }
     }
     let mut errors = Vec::new();
+    for spec in by_name.values().flatten() {
+        errors.extend(duplicate_names(spec));
+    }
     for (name, versions) in by_name.iter_mut() {
         versions.sort_by(
             |a, b| match (a.effective_from.as_ref(), b.effective_from.as_ref()) {
@@ -1012,74 +1053,179 @@ impl Elaborator {
             scope.data.insert(name, (term, data_type));
         }
 
-        // Unit scales, now that every data and rule they may read has a term.
-        for (family, rows) in pending_units {
-            let mut compound_dimension: Option<crate::term::Dimension> = None;
-            for row in rows {
+        // Unit scales and dimensions, now that every data and rule a scale may read has
+        // a term. A compound unit may name a unit declared later in the spec, so compound
+        // scales are resolved in dependency order.
+        enum UnitScale {
+            Literal(RationalInteger),
+            Term(TermId),
+            Compound(Decimal, Vec<crate::parsing::ast::UnitFactor>),
+        }
+        let mut rows: Vec<(FamilyId, String, UnitScale, Source)> = Vec::new();
+        for (family, family_rows) in &pending_units {
+            for row in family_rows {
                 let [CommandArg::Label(unit), CommandArg::UnitExpr(arg)] = row.args.as_slice()
                 else {
                     unreachable!("BUG: the parser gives -> unit a name and a scale");
                 };
                 let scale = match arg {
-                    UnitArg::Factor(factor) => Scale::Literal(decimal(*factor)),
-                    UnitArg::Reference(reference)
-                        if reference.segments.is_empty()
-                            && self.local(&scope, &reference.name).is_none() =>
-                    {
-                        match self.compound_scale(
-                            &scope,
-                            Decimal::ONE,
-                            &[crate::parsing::ast::UnitFactor {
-                                measure_ref: reference.name.clone(),
-                                exp: 1,
-                            }],
-                            &row.source_location,
-                        ) {
-                            Some((scale, dimension)) => {
-                                compound_dimension.get_or_insert(dimension);
-                                Scale::Literal(scale)
-                            }
-                            None => continue,
-                        }
-                    }
+                    UnitArg::Factor(factor) => UnitScale::Literal(decimal(*factor)),
                     UnitArg::Reference(reference) if reference.segments.is_empty() => {
                         match self.local(&scope, &reference.name) {
-                            Some(term) => Scale::Term(term),
-                            None => {
-                                self.error(
-                                    format!("The scale of unit '{unit}' names '{}', which is not data or a rule of this spec.", reference.name),
-                                    Some(&row.source_location),
-                                );
-                                continue;
-                            }
+                            Some(term) => UnitScale::Term(term),
+                            None => UnitScale::Compound(
+                                Decimal::ONE,
+                                vec![crate::parsing::ast::UnitFactor {
+                                    measure_ref: reference.name.clone(),
+                                    exp: 1,
+                                }],
+                            ),
                         }
                     }
                     UnitArg::Reference(_) => todo!("a unit scale read from an imported spec"),
-                    UnitArg::Expr(prefix, factors) => {
-                        match self.compound_scale(&scope, *prefix, factors, &row.source_location) {
-                            Some((scale, dimension)) => {
-                                if compound_dimension
-                                    .as_ref()
-                                    .is_some_and(|existing| existing != &dimension)
-                                {
-                                    self.error(
-                                        format!("Unit '{unit}' has another dimension than the other units of its type."),
-                                        Some(&row.source_location),
-                                    );
-                                    continue;
+                    UnitArg::Expr(prefix, factors) => UnitScale::Compound(*prefix, factors.clone()),
+                };
+                rows.push((*family, unit.clone(), scale, row.source_location.clone()));
+            }
+        }
+        let pending_families: Vec<FamilyId> =
+            pending_units.iter().map(|(family, _)| *family).collect();
+        let compound_families: std::collections::BTreeSet<FamilyId> = rows
+            .iter()
+            .filter(|(_, _, scale, _)| matches!(scale, UnitScale::Compound(..)))
+            .map(|(family, ..)| *family)
+            .collect();
+        let units_in_scope = self.units_in_scope(&scope);
+        let mut resolved: Vec<Option<RationalInteger>> = rows
+            .iter()
+            .map(|(_, _, scale, _)| match scale {
+                UnitScale::Literal(factor) => Some(factor.clone()),
+                UnitScale::Term(_) | UnitScale::Compound(..) => None,
+            })
+            .collect();
+        let mut dimensions: BTreeMap<FamilyId, crate::term::Dimension> = BTreeMap::new();
+        let mut unit_errors = Vec::new();
+        loop {
+            let mut progress = false;
+            for index in 0..rows.len() {
+                let (family, unit_name, UnitScale::Compound(prefix, factors), source) =
+                    &rows[index]
+                else {
+                    continue;
+                };
+                if resolved[index].is_some() {
+                    continue;
+                }
+                let mut scale = decimal(*prefix);
+                let mut dimension = crate::term::Dimension::new();
+                let mut ready = true;
+                for factor in factors {
+                    let Some([unit]) = units_in_scope.get(&factor.measure_ref).map(Vec::as_slice)
+                    else {
+                        unit_errors.push((format!("Unit '{}' in the definition of '{unit_name}' is unknown or ambiguous.", factor.measure_ref), source.clone()));
+                        ready = false;
+                        break;
+                    };
+                    let (factor_scale, factor_dimension) =
+                        if pending_families.contains(&unit.family) {
+                            let position = rows
+                                .iter()
+                                .enumerate()
+                                .filter(|(_, row)| row.0 == unit.family)
+                                .nth(unit.unit)
+                                .map(|(position, _)| position)
+                                .expect("BUG: a unit in scope has a row");
+                            let dimension = if compound_families.contains(&unit.family) {
+                                dimensions.get(&unit.family).cloned()
+                            } else {
+                                Some(crate::term::Dimension::from([(unit.family, 1)]))
+                            };
+                            match (&resolved[position], dimension, &rows[position].2) {
+                                (_, _, UnitScale::Term(_)) => {
+                                    todo!("a compound unit with a factor whose scale is dynamic")
                                 }
-                                compound_dimension.get_or_insert(dimension);
-                                Scale::Literal(scale)
+                                (Some(factor_scale), Some(dimension), _) => {
+                                    (factor_scale.clone(), dimension)
+                                }
+                                _ => {
+                                    ready = false;
+                                    break;
+                                }
                             }
-                            None => continue,
+                        } else {
+                            let family = &self.builder.program().families[unit.family.0];
+                            match &family.units[unit.unit].1 {
+                                Scale::Literal(factor_scale) => {
+                                    (factor_scale.clone(), family.dimension.clone())
+                                }
+                                Scale::Term(_) => {
+                                    todo!("a compound unit with a factor whose scale is dynamic")
+                                }
+                            }
+                        };
+                    for (base, exponent) in &factor_dimension {
+                        let entry = dimension.entry(*base).or_insert(0);
+                        *entry += exponent * factor.exp;
+                        if *entry == 0 {
+                            dimension.remove(base);
                         }
                     }
-                };
-                self.builder.unit(family, unit, scale);
+                    for _ in 0..factor.exp.unsigned_abs() {
+                        scale = if factor.exp > 0 {
+                            crate::rational::try_mul(&scale, &factor_scale)
+                        } else {
+                            crate::rational::try_div(&scale, &factor_scale)
+                        }
+                        .expect("BUG: a product of positive literal scales is a rational");
+                    }
+                }
+                if !ready {
+                    continue;
+                }
+                match dimensions.get(family) {
+                    Some(existing) if existing != &dimension => {
+                        unit_errors.push((format!("Unit '{unit_name}' has another dimension than the other units of its type."), source.clone()));
+                    }
+                    _ => {
+                        dimensions.insert(*family, dimension);
+                    }
+                }
+                resolved[index] = Some(scale);
+                progress = true;
             }
-            if let Some(dimension) = compound_dimension {
-                self.builder.family_dimension(family, dimension);
+            if !progress {
+                break;
             }
+        }
+        for (index, (_, unit_name, scale, source)) in rows.iter().enumerate() {
+            if matches!(scale, UnitScale::Compound(..))
+                && resolved[index].is_none()
+                && unit_errors.is_empty()
+            {
+                unit_errors.push((
+                    format!(
+                        "Unit '{unit_name}' is defined through units that are defined through it."
+                    ),
+                    source.clone(),
+                ));
+            }
+        }
+        unit_errors.dedup();
+        for (message, source) in unit_errors {
+            self.error(message, Some(&source));
+        }
+        for (index, (family, unit_name, scale, _)) in rows.into_iter().enumerate() {
+            let scale = match scale {
+                UnitScale::Term(term) => Scale::Term(term),
+                UnitScale::Literal(_) | UnitScale::Compound(..) => match resolved[index].take() {
+                    Some(factor) => Scale::Literal(factor),
+                    None => continue,
+                },
+            };
+            self.builder.unit(family, &unit_name, scale);
+        }
+        for (family, dimension) in dimensions {
+            self.builder.family_dimension(family, dimension);
         }
 
         // Import arguments: one application per version the `uses` can select.
@@ -1287,44 +1433,6 @@ impl Elaborator {
 
         self.scopes.insert(version.clone(), scope);
         def
-    }
-
-    /// The scale of a compound unit (`0.001 meter^3`, `newton / meter^2`): the prefix
-    /// times the product of its factors' scales. Arithmetic between measures, which
-    /// needs the dimensions of `CORE.md` 4.2, is not implemented yet (`SUGAR.md` gap G1).
-    fn compound_scale(
-        &mut self,
-        scope: &Scope,
-        prefix: Decimal,
-        factors: &[crate::parsing::ast::UnitFactor],
-        source: &Source,
-    ) -> Option<(RationalInteger, crate::term::Dimension)> {
-        let mut scale = decimal(prefix);
-        let mut dimension = crate::term::Dimension::new();
-        for factor in factors {
-            let unit = self.unit(scope, &factor.measure_ref, source)?;
-            for (base, exponent) in &self.builder.program().families[unit.family.0].dimension {
-                let entry = dimension.entry(*base).or_insert(0);
-                *entry += exponent * factor.exp;
-                if *entry == 0 {
-                    dimension.remove(base);
-                }
-            }
-            let factor_scale =
-                match &self.builder.program().families[unit.family.0].units[unit.unit].1 {
-                    Scale::Literal(factor_scale) => factor_scale.clone(),
-                    Scale::Term(_) => todo!("a compound unit with a factor whose scale is dynamic"),
-                };
-            for _ in 0..factor.exp.unsigned_abs() {
-                scale = if factor.exp > 0 {
-                    crate::rational::try_mul(&scale, &factor_scale)
-                } else {
-                    crate::rational::try_div(&scale, &factor_scale)
-                }
-                .expect("BUG: a product of positive literal scales is a rational");
-            }
-        }
-        Some((scale, dimension))
     }
 
     /// The units a spec sees: its own, then those of the specs it imports.

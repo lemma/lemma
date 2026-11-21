@@ -48,8 +48,10 @@
               pkgs.beamPackages.hex
               pkgs.beamPackages.rebar3
               pkgs.python3
-              # Lean 4 and Lake: mechanized core semantics (engine/src/core_ir/lean).
-              pkgs.lean4
+              # Lean 4 and Lake for the mechanized core (core/lean). elan installs the
+              # version pinned in core/lean/lean-toolchain, as rustup does for
+              # rust-toolchain.toml; Aeneas pins its Lean library to that version.
+              pkgs.elan
               pkgs.git
               pkgs.pkg-config
             ]

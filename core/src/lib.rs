@@ -19,6 +19,7 @@
 mod bigint;
 pub mod check;
 pub mod date;
+pub mod elaborate;
 pub mod error;
 pub mod eval;
 pub mod formatting;
@@ -31,6 +32,8 @@ pub mod rational;
 pub mod term;
 pub mod value;
 
+#[cfg(test)]
+mod elaborate_tests;
 #[cfg(test)]
 mod query_tests;
 #[cfg(test)]

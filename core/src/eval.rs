@@ -504,7 +504,7 @@ impl<'a> Evaluator<'a> {
                 };
                 dependent(&owner_analysis, rest)
             }
-            Term::As { operand, unit } | Term::InUnit { operand, unit } => {
+            Term::As { operand, unit, .. } | Term::InUnit { operand, unit, .. } => {
                 let convert = matches!(program.term(term), Term::As { .. });
                 let operand = self.eval(frame, *operand);
                 let rest = match &operand.outcome {
@@ -917,10 +917,19 @@ impl<'a> Evaluator<'a> {
     ) -> BTreeMap<usize, ScaleSource> {
         let family_decl = &self.program.families[family.0];
         let owner = &self.instances[owner.0];
-        assert_eq!(
-            owner.def, family_decl.owner,
-            "BUG: typing checks the unit owner"
-        );
+        if owner.def != family_decl.owner {
+            return family_decl
+                .units
+                .iter()
+                .enumerate()
+                .map(|(index, (_, scale))| match scale {
+                    Scale::Literal(factor) => (index, ScaleSource::Literal(factor.clone())),
+                    Scale::Term(_) => unreachable!(
+                        "BUG: a measure literal of a family with a dynamic scale names its owner instance"
+                    ),
+                })
+                .collect();
+        }
         family_decl
             .units
             .iter()
@@ -1401,7 +1410,7 @@ impl<'a> Evaluator<'a> {
                     }
                 }
             }
-            Term::As { operand, unit } | Term::InUnit { operand, unit } => {
+            Term::As { operand, unit, .. } | Term::InUnit { operand, unit, .. } => {
                 self.demand(frame, *operand, out, seen);
                 if let Outcome::Val(Value::Measure(measure)) =
                     &self.analysis(frame, *operand).outcome

@@ -409,7 +409,7 @@ pub fn payroll() -> (ProgramBuilder, DefId) {
     let row_bonus = b.project(row_ref, "bonus");
     let total = b.fold(FoldKind::Sum, rows, row, row_bonus);
     let total_eur = b.result(payroll, "total_bonus_eur");
-    let total_eur_body = b.in_unit(total, eur);
+    let total_eur_body = b.in_unit(total, money, eur);
     b.define(total_eur, total_eur_body);
     let count = b.result(payroll, "headcount");
     let count_body = b.fold(FoldKind::Count, rows, row, row_bonus);
@@ -421,7 +421,7 @@ pub fn payroll() -> (ProgramBuilder, DefId) {
     let top = b.first(high_earners);
     let top_bonus = b.result(payroll, "top_bonus_eur");
     let top_bonus_value = b.project(top, "bonus");
-    let top_bonus_body = b.in_unit(top_bonus_value, eur);
+    let top_bonus_body = b.in_unit(top_bonus_value, money, eur);
     b.define(top_bonus, top_bonus_body);
     (b, payroll)
 }
@@ -557,14 +557,14 @@ pub fn trip() -> (ProgramBuilder, DefId) {
     b.define(train, train_body);
     let total = b.result(trip, "total_eur");
     let sum = b.op(Op::Add, vec![hotel, train]);
-    let total_body = b.in_unit(sum, eur);
+    let total_body = b.in_unit(sum, money, eur);
     b.define(total, total_body);
     let train_eur = b.result(trip, "train_eur");
-    let train_eur_body = b.in_unit(train, eur);
+    let train_eur_body = b.in_unit(train, money, eur);
     b.define(train_eur, train_eur_body);
     let hotel_gbp = b.result(trip, "hotel_gbp");
-    let hotel_as_gbp = b.as_unit(sum, gbp);
-    let hotel_gbp_body = b.in_unit(hotel_as_gbp, gbp);
+    let hotel_as_gbp = b.as_unit(sum, money, gbp);
+    let hotel_gbp_body = b.in_unit(hotel_as_gbp, money, gbp);
     b.define(hotel_gbp, hotel_gbp_body);
     (b, trip)
 }
@@ -759,7 +759,7 @@ fn a_scale_that_reads_its_own_measure_is_a_cycle() {
     let gbp_scale = b.result(spec, "gbp_scale");
     let gbp = b.unit(money, "gbp", Scale::Term(gbp_scale));
     let hundred_gbp = b.measure(100, 1, money, gbp, None);
-    let body = b.in_unit(hundred_gbp, eur);
+    let body = b.in_unit(hundred_gbp, money, eur);
     b.define(gbp_scale, body);
     let errors = check(b.finish())
         .err()
@@ -1306,7 +1306,7 @@ fn a_measure_rounds_to_a_step_and_takes_its_unit() {
     let quarter = b.measure(15, 1, duration, minute, None);
     let billed = b.round(RoundingMode::Ceil, time_worked, Some(quarter));
     let billed_minutes = b.result(invoice, "billed_minutes");
-    let billed_minutes_body = b.in_unit(billed, minute);
+    let billed_minutes_body = b.in_unit(billed, duration, minute);
     b.define(billed_minutes, billed_minutes_body);
     let data = request(
         "2025-01-01",

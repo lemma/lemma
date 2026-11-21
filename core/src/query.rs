@@ -674,12 +674,22 @@ impl Rewriter {
                     .map(|element| self.rewrite(element))
                     .collect(),
             ),
-            Term::As { operand, unit } => Term::As {
+            Term::As {
+                operand,
+                family,
+                unit,
+            } => Term::As {
                 operand: self.rewrite(operand),
+                family,
                 unit,
             },
-            Term::InUnit { operand, unit } => Term::InUnit {
+            Term::InUnit {
+                operand,
+                family,
+                unit,
+            } => Term::InUnit {
                 operand: self.rewrite(operand),
+                family,
                 unit,
             },
             Term::IsVeto(operand) => Term::IsVeto(self.rewrite(operand)),

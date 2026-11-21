@@ -611,11 +611,23 @@ impl<'a> Typer<'a> {
                 }
                 Ok(Type::Bool)
             }
-            Term::As { operand, unit } | Term::InUnit { operand, unit } => {
+            Term::As {
+                operand,
+                family: target,
+                unit,
+            }
+            | Term::InUnit {
+                operand,
+                family: target,
+                unit,
+            } => {
                 let ty = self.type_of(*operand)?;
                 let Type::Measure(family) = ty else {
                     return Err(self.error(term, format!("unit conversion of {ty}")));
                 };
+                if family != *target {
+                    todo!("a conversion into another unit family keeps the magnitude (relabel); not implemented in the core yet");
+                }
                 assert!(
                     *unit < program.families[family.0].units.len(),
                     "BUG: unit index {unit} outside family {}",

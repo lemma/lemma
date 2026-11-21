@@ -115,8 +115,9 @@ pub enum FoldKind {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Term {
     Literal(Literal),
-    /// `magnitude unit`, with the scale read from `owner` (an instance) or from
-    /// the enclosing instance when `owner` is `None`.
+    /// `magnitude unit`, with the scale read from `owner` (an instance). Without an
+    /// owner, the scales are the enclosing instance's when it owns the family, and
+    /// otherwise the family's literal scales, which need no instance.
     MeasureLiteral {
         magnitude: RationalInteger,
         family: FamilyId,
@@ -154,12 +155,16 @@ pub enum Term {
     },
     And(Vec<TermId>),
     Or(Vec<TermId>),
+    /// The operand expressed in `unit` of `family`. The operand must be of that family.
     As {
         operand: TermId,
+        family: FamilyId,
         unit: usize,
     },
+    /// The operand's magnitude in `unit` of `family`, as a number.
     InUnit {
         operand: TermId,
+        family: FamilyId,
         unit: usize,
     },
     Choose {
@@ -594,12 +599,20 @@ impl ProgramBuilder {
         self.term(Term::Rows { def, param: index })
     }
 
-    pub fn as_unit(&mut self, operand: TermId, unit: usize) -> TermId {
-        self.term(Term::As { operand, unit })
+    pub fn as_unit(&mut self, operand: TermId, family: FamilyId, unit: usize) -> TermId {
+        self.term(Term::As {
+            operand,
+            family,
+            unit,
+        })
     }
 
-    pub fn in_unit(&mut self, operand: TermId, unit: usize) -> TermId {
-        self.term(Term::InUnit { operand, unit })
+    pub fn in_unit(&mut self, operand: TermId, family: FamilyId, unit: usize) -> TermId {
+        self.term(Term::InUnit {
+            operand,
+            family,
+            unit,
+        })
     }
 
     pub fn list(&mut self, elements: Vec<TermId>) -> TermId {

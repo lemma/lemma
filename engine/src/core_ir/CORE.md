@@ -1,0 +1,404 @@
+# Lemma core IR
+
+This document defines the core intermediate representation of Lemma: its values, types, terms, static semantics and dynamic semantics. The surface language is defined as sugar over this core (see `SUGAR.md`, phase 3 of `plan-unified-graph-poc.md`). The core is designed from the semantics, not from the surface syntax.
+
+The core is meant to be mechanized in Lean 4 (phase 1b). Every rule below is written so that it can be stated as a definition or an inference rule there.
+
+## 1. Commitments
+
+1. **A spec is a function** from parameters to a record. The record holds the parameter values the instance received and the results it computes.
+2. **Only parameters can be provided.** A result is never an argument. This holds by construction: application binds parameters only.
+3. **The core is first-order.** Every application names its definition statically. Records and lists of records are first-class values. A definition is never a value.
+4. **The core is total.** Every well-typed program terminates. The only recursion is structural recursion over finite input (section 5.6).
+5. **Evaluation is deterministic.** The same program and the same request give the same outcome and the same demanded set.
+6. **No identity beyond value.** Two applications of the same definition to equal arguments under equal implicit bindings are equal and may share one evaluation.
+7. **Time is one implicit parameter, `?now`.** There is no other clock.
+8. **Planning is the static semantics, evaluation is the dynamic semantics.** A program that passes the static semantics evaluates to an outcome for every request. Evaluation cannot fail (rules 3 and 6 of `AGENTS.md`).
+
+## 2. Notation
+
+- `ℚ` is the set of exact rationals.
+- `x̄` is a finite sequence `x₁ … xₙ`, in order.
+- `{ l₁ = e₁, …, lₙ = eₙ }` is a record with distinct labels.
+- `[e₁, …, eₙ]` is a list.
+- `?g` is an implicit parameter.
+- `Γ ⊢ e : T` is the typing judgment. `ρ ⊢ e ⇓ o` is the evaluation judgment (section 7).
+- Spans: every term carries a source span `s`. It is omitted from the rules below unless an error refers to it.
+
+## 3. Values and outcomes
+
+### 3.1 Values
+
+```
+v ::= true | false
+    | num(q)                          q ∈ ℚ
+    | ratio(q, u)                     q ∈ ℚ, u a ratio unit label
+    | meas(q, F, u, E)                q ∈ ℚ in the base unit of family F,
+                                      u the unit the value is expressed in,
+                                      E the scale environment of F (3.3)
+    | text(s)
+    | date(d)                         a calendar date, optionally with time of day and offset
+    | time(t)                         a time of day, optionally with offset
+    | range(v_lo, v_hi)               half-open, stored with v_lo ≤ v_hi
+    | list(ō)                        ordered elements, each an outcome; keyed lists also carry their key fields
+    | rec({ l̄ = ō })                 an instance: its parameters and results, each an outcome
+```
+
+A record or a list is a value even when some of its fields or elements are not: an instance whose rule vetoes is still an instance. Fields and elements are evaluated by need.
+
+### 3.2 Outcomes
+
+Every term evaluates to an outcome:
+
+```
+o ::= val(v)
+    | veto(r)          a veto with reason r; whether a fuller request could change it is given by its open keys (10.2)
+    | missing(K)       the deciding operand reads open parameters without a value; K is their keys
+```
+
+`r` is a veto reason. Its kind is one of:
+
+- `computation(message)`: an operation had no value (division by zero from data, numeric limit, empty `min`, no matching `find`, a failed refinement on a computed value);
+- `invalid_data(key, message)`: a provided value failed its parameter's refinement;
+- `user(message)`: an explicit `veto`.
+
+`missing(K)` replaces the engine's `MissingData` veto. It is not a veto with a reason of its own: the request does not decide the outcome yet. It is reported as a missing-data veto naming the keys in `K`.
+
+The outcome is one of two things a result reports. The other is its open keys (section 10.2): every key whose provision could still produce a value. They differ. In `veto "a" and x` with `x` unprovided, the outcome is `veto(user("a"))`, decided by the first operand, while the open keys are `{x}`, because providing `x = false` makes the result `false`.
+
+### 3.3 Units and scale environments
+
+A measure family `F` has a set of unit labels. Each label `u` has a scale: the number of base units in one `u`. A scale is either a literal in `ℚ` or a term evaluated in the instance that declares `F` (a dynamic scale).
+
+The scale environment `E` of a value maps each unit label of `F` to the outcome of its scale in the instance where the value was created. A measure value carries `E`. Conversion `as u` reads `E(u)`. This is how "a value read from a row keeps that row's factors" holds without instance identity.
+
+Scales are demanded lazily: `E(u)` is evaluated only when a conversion, a literal or a reported unit column needs it.
+
+When two measure values are combined, the result's environment keeps only the units on which both environments agree. Section 11 lists this rule as one to confirm against the engine.
+
+Ratio units are literal only. `percent` and `permille` are part of every ratio type.
+
+## 4. Types
+
+### 4.1 Base types
+
+```
+B ::= boolean | number | ratio(R) | measure(F) | text | date | time
+T ::= B
+    | range(B)                   B ∈ { number, ratio(R), measure(F), date, time }
+    | list(T)
+    | keyed_list(T, k̄)          T a record type, k̄ its key labels
+    | record({ l̄ : T̄ })
+```
+
+Function types exist only for definitions (section 5.1). There is no function type among `T`.
+
+### 4.2 Dimensions
+
+A measure family has a dimension, an element of the free abelian group over base dimensions. Compound units (`eur/hour`) have the product dimension of their factors. Arithmetic on measures is typed by dimension:
+
+- `+`, `-`, comparisons and ranges require equal dimensions;
+- `*` and `/` combine dimensions;
+- `^` on a measure requires an integer literal exponent;
+- `as u` requires `u`'s dimension to equal the operand's, except for the explicit cross-family relabel, which keeps the magnitude.
+
+### 4.3 Refinements
+
+A refinement restricts a base type with predicates: `minimum`, `maximum`, `option`, `decimals`, range `lower` / `upper` and span `minimum` / `maximum`, and key uniqueness for keyed lists. A refinement predicate may contain terms, for example a dynamic unit inside a `minimum`. Refinements are therefore checked by evaluation (section 7.8). Only the base type and the dimension are static.
+
+`refine(φ, T)` is the type `T` restricted by predicate set `φ`. Its static type is `T`.
+
+## 5. Terms
+
+### 5.1 Programs and definitions
+
+```
+program ::= def̄
+def     ::= def f (p̄) [ ?ḡ ] = body
+
+p ::= x : refine(φ, T)                  a parameter without default
+    | x : refine(φ, T) := e             a parameter with a default term
+
+body ::= letrec { l₁ = e₁, …, lₙ = eₙ } with ?provides
+```
+
+- `f` is a definition name, unique in the program.
+- `?ḡ` is the set of implicit parameters `f` reads, directly or through applications. It is computed by the static semantics (section 6.4), never written.
+- A parameter's default term may read other parameters and results of the same definition. A list-typed parameter without a default has the default `[]`, because a list is never missing.
+- `letrec` defines the results. A result may read parameters and other results by name. The dependency relation must be well-founded (section 6.2).
+- `with ?provides` is a set of provider bindings `?g := e` scoped over the body (section 5.5).
+
+The record an application returns contains every parameter value and every result: `rec({ x̄ = v̄, l̄ = w̄ })`.
+
+### 5.2 Terms
+
+```
+e ::= c                                   literal
+    | x                                   parameter or result of the enclosing definition
+    | e.l                                 projection
+    | f(x₁ = e₁, …, xₖ = eₖ)              application, binding some parameters of f
+    | ?g                                  implicit read
+    | op(ē)                               primitive operation (section 8)
+    | e as u                              conversion
+    | choose(e₀; c₁ ⇒ e₁; …; cₙ ⇒ eₙ)     default e₀, branches in source order
+    | veto(m)                             user veto
+    | is_veto(e)                          veto probe
+    | refine(φ, e)                        check a refinement on a value
+    | [e₁, …, eₙ]                         list literal
+    | e₁ ++ e₂                            list append
+    | map(e, y. e')                       per element
+    | fold_k(e, y. e')                    k ∈ { sum, avg, product, min, max, count, any, all }
+    | filter(e, y. e')
+    | sort(e, y. e', asc | desc)          stable
+    | top(e, n)  | first(e) | last(e)
+    | find(e, ē_k)                        by key, or by row number on a numbered list
+    | across(e_period, step, t. e')       fold over instants (section 9)
+```
+
+`y. e'` binds `y` to one element in `e'`. Inside `e'`, the enclosing scope stays visible. Name resolution between element and enclosing names is resolved before the core, so core terms contain no ambiguous names.
+
+### 5.3 Application
+
+`f(x₁ = e₁, …, xₖ = eₖ)` binds parameters `x₁ … xₖ` of `f`. The parameters it leaves unbound are open: they receive their default, or they are lifted to the request (section 7.2). A bound parameter is sealed: no request key reaches it.
+
+The arguments are terms of the caller's scope. An argument that reads, directly or indirectly, the instance it constructs is a cycle (6.2).
+
+### 5.4 Implicit parameters
+
+`?g` reads the nearest binding of `g` in the dynamic scope of applications:
+
+- the root binds every implicit parameter of the root definition (section 7.2);
+- a definition whose body has `with ?g := e` binds `g` for its own body and for every application made from it, at any depth, including in list elements;
+- an application passes the caller's implicit bindings to the callee, after the callee's own `with` bindings are applied.
+
+Because definitions are first-order and named, the set of implicit parameters a definition reads is computed statically.
+
+### 5.5 Globals
+
+A global instance of a definition `x`, owned by repository `R`, is the implicit parameter `?global(R, x)`. Its type is the record type of `x`.
+
+- At the root it is bound to `x()` with every parameter open. Its open parameters are lifted under the keys `global.x.f`, or `R global.x.f` for another repository.
+- A provider is `with ?global(R, x) := x(f = e, …)`. The parameters the provider does not bind are bound to the corresponding fields of the outer binding: `x(f = e, …, h = (?global(R, x)).h, …)`, where `?global(R, x)` on the right reads the binding outside the provider.
+
+### 5.6 Recursion
+
+A definition may apply itself only as `map(x, y. f(…y…))` over one of its own list-typed parameters `x`, whose elements are records of `f`'s parameters. This is structural recursion over input data. It terminates because a request is finite. Every other cycle among definitions is a static error.
+
+## 6. Static semantics
+
+The static semantics is the planning phase. It either accepts a program or returns errors, each with a span. It never evaluates a term that depends on a request.
+
+### 6.1 Scope
+
+Every name resolves to a parameter, a result, an element binder, or a definition. Unresolved names are errors.
+
+### 6.2 The one cycle check
+
+Build the dependency graph whose nodes are, per definition, its parameters' default terms and its results, and whose edges are the name references inside each term. Add, per application, edges from the application to the argument terms, and from each definition to the definitions it applies, except the structural self-application of 5.6. The graph must be acyclic. A cycle is an error that names the cycle's members.
+
+This is the only cycle check. Reference cycles between data, rule cycles, cycles through rows, scales and keys are all cycles in this graph.
+
+### 6.3 Typing
+
+Typing is the usual judgment over the terms of 5.2, with these specific rules:
+
+- `choose`: every condition is `boolean`. The default and every branch have the same type. For record types, they must be the same definition's record type.
+- `is_veto(e)`: `boolean`, for any type of `e`.
+- `refine(φ, e)`: the type of `e`; the predicates of `φ` must apply to that base type.
+- list operators: the element type determines the type of the per-element term. `fold_sum` requires number, ratio or measure; `fold_product` requires number or ratio; `fold_min` and `fold_max` require an ordered type; `find` on a keyed list takes one term per key field, with the key's type, or a containing value for a range key.
+- `as u`: section 4.2.
+- record projection `e.l` requires `l` in the record type.
+
+### 6.4 Implicit parameter sets
+
+`?ḡ(f)` is the least set containing every `?g` read in `f`'s body and every implicit of a definition `f` applies, minus the implicits that `f` provides for itself. It is computed by a fixed point over the definition graph, which is acyclic apart from structural self-application.
+
+### 6.5 Static checks that are not typing
+
+- **Constant folding.** A term with no parameter, result or implicit inside it is evaluated statically. A constant `veto` from a primitive (for example `1 / 0`, or a numeric limit) is a static error. A constant refinement violation (a literal default outside its `minimum`) is a static error.
+- **Literal keys.** In a keyed list literal, duplicate keys and overlapping range keys are static errors.
+- **Options on keys.** A literal key on a field with options must be one of those options.
+
+### 6.6 Errors
+
+An error carries the span of the term at fault and, for a cycle, the spans of every member. The static semantics reports every error it can find in one run, ordered by span.
+
+## 7. Dynamic semantics
+
+### 7.1 Environments
+
+Evaluation runs in an environment `ρ` that maps parameters, results and element binders to outcomes, and implicit parameters to their bindings. Results are evaluated by need: a result is evaluated at its first read and memoized per instance.
+
+### 7.2 The root and the request
+
+A request names a root definition `f₀`, an instant `t`, and a map from keys to values.
+
+- `?now` is bound to `date(t)`.
+- Each `?global(R, x)` in `?ḡ(f₀)` is bound as in 5.5.
+- Every open parameter reachable from the root is identified by its path: `x` for a parameter of the root, `a.x` for a parameter of the instance applied as `a`, `l.2.x` for a parameter of the second element of list `l`, `global.x.f` for a global.
+- An open parameter whose key is in the request receives `refine(φ, value)` (7.8). An open parameter with a default receives the default when its key is absent. An open parameter without a default and without a key receives `missing({key})`.
+
+Checking the request itself (duplicate keys, sealed keys, malformed values, list patches) happens before evaluation. It produces request errors, which are not part of the core.
+
+### 7.3 Demand order
+
+The order in which a term demands its subterms is part of the semantics. It determines the demanded set (section 10) and which veto is reported. Every construct below demands left to right unless stated otherwise.
+
+### 7.4 Strict operators
+
+For a primitive `op(e₁, …, eₙ)` that needs every operand (arithmetic, comparison, conversion, range construction):
+
+1. Demand `e₁ … eₙ` in order. Stop at the first operand whose outcome is `veto(r)`; the result is `veto(r)`.
+2. If no operand vetoed and some operands are `missing(Kᵢ)`, the result is `missing(⋃ Kᵢ)`.
+3. Otherwise apply the primitive to the values. The primitive returns `val(v)` or `veto(computation(…))`.
+
+An operand after a vetoing operand is not demanded. Its open keys may still be inspected (10.2).
+
+### 7.5 `and` and `or`
+
+`and(e₁, …, eₙ)`:
+
+1. Demand operands in order. Stop at the first `val(false)`; the result is `val(false)`.
+2. If every operand is `val(true)`, the result is `val(true)`.
+3. Otherwise the first operand in source order that is not `val(true)` decides: the result is its outcome, `veto(r)` or `missing(K)`.
+
+`or` is the dual, with `true` absorbing.
+
+A `false` operand decides `and` whatever the other operands are, so a missing or vetoed sibling never appears in the result or in its open keys. Without an absorbing operand, the open keys are those of every operand that is `missing` (10.2), whatever decided the outcome.
+
+### 7.6 `choose`
+
+`choose(e₀; c₁ ⇒ e₁; …; cₙ ⇒ eₙ)` scans the branches from last to first, because the last matching branch wins:
+
+1. For `i = n` down to `1`, demand `cᵢ`:
+   - `val(true)`: the result is the outcome of `eᵢ`. Stop.
+   - `val(false)`: continue with `i - 1`.
+   - `veto(r)`: the result is `veto(r)`. Stop.
+   - `missing(K)`: the result is `missing(K)`. Stop.
+2. If every condition is `false`, the result is the outcome of `e₀`.
+
+A branch body is demanded for the outcome only when its condition is `true`. When a condition is `missing`, the open keys also include those of its branch body and of the scan below it (10.2), so a body can be inspected for open keys without being part of the outcome.
+
+### 7.7 Veto and the veto probe
+
+- `veto(m)` evaluates to `veto(user(m))`.
+- `is_veto(e)`: if `e` is `val(v)`, `val(false)`; if `veto(r)`, `val(true)`; if `missing(K)`, `missing(K)`. The probe never vetoes.
+
+### 7.8 Refinement
+
+`refine(φ, e)`: demand `e`. If it is a value, evaluate each predicate of `φ` in order. The result is `val(v)` if all hold. A predicate that fails gives `veto(invalid_data(key, …))` for a provided parameter, and `veto(computation(…))` for a computed value bound into a refined parameter. A predicate whose own outcome is `missing` or `veto` propagates as in 7.4.
+
+### 7.9 Application
+
+`f(x₁ = e₁, …)` evaluates to `val(rec(…))` immediately. The record's fields are evaluated by need. Arguments are evaluated in the caller's environment, by need.
+
+Two applications of `f` with equal argument outcomes and equal implicit bindings are the same instance, so their fields are evaluated once. This sharing is an optimization the semantics allows. It never changes an outcome or a demanded set.
+
+A projection `e.l` demands `e`, then the field `l`. On `veto` or `missing`, it propagates.
+
+### 7.10 List operators
+
+- `map(e, y. e')`: the list of outcomes of `e'` per element. Each element is evaluated by need.
+- `fold_k(e, y. e')`: demand the elements' terms in list order. A vetoing element stops the fold with that veto. Missing elements accumulate into `missing(⋃ K)`. On an empty list, `sum` is 0, `count` is 0, `any` is `false`, `all` is `true`; `avg`, `product`, `min` and `max` give `veto(computation(…))`.
+- `count` never demands the per-element term and never vetoes because of an element.
+- `any` and `all` absorb like `or` and `and` (7.5).
+- `filter` and `sort` demand every element's term in list order. A veto in any element vetoes the result with the first such veto. `sort` is stable.
+- `first`, `last` and `top n` demand only the selected elements. They veto on an empty list (`first`, `last`) or a negative or fractional `n` (`top`).
+- `find`: demand the key terms; select the element whose key matches, by equality or by range containment; demand nothing else. No match gives `veto(computation(…))`.
+
+### 7.11 Conversion
+
+`e as u` on `meas(q, F, u₀, E)`: demand `E(u)`; if it is `val(s)` with `s > 0`, the result is `meas(q, F, u, E)` with display unit `u`. A scale that is `0` or less gives `veto(computation(…))`. A scale that is `missing` or `veto` propagates. Writing a literal `n u` is `meas(n · s, F, u, E)` with `s = E(u)` demanded the same way.
+
+## 8. Primitive interface
+
+The core is defined and proven relative to these primitives. Each is a total function from values to `val(v)` or `veto(computation(…))`, and each is deterministic.
+
+- **Rational arithmetic:** `+`, `-`, `*`, `/`, `mod` (floored), integer `^`. Exact in ℚ. Division by zero and results beyond the 32,768-bit limit veto.
+- **Approximate functions:** `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `log`, `exp`, and `^` with a non-integer exponent. They return a deterministic ℚ approximation at 28 decimal digits, or veto where undefined.
+- **Rounding:** `round`, `floor`, `ceil`, with or without a step. Exact in ℚ.
+- **Comparison and equality:** on every ordered base type; equality on every base type.
+- **Calendar and datetime:** date plus and minus durations and calendar periods (with month-end clamping), spans of date ranges in a unit, `as time`, calendar windows relative to an instant (`past`, `future`, calendar year, month, week). Results beyond the representable range veto.
+- **Ranges:** construction, `in`, `lower`, `upper`, span in a unit.
+
+Each primitive states the algebraic properties the proofs may rely on, for example commutativity of `+` on ℚ. The Rust implementations in `engine/src/computation/` are verified or tested against those properties separately.
+
+## 9. Time and across
+
+- `now` in the surface is `?now`.
+- `across(e_period, step, t. e')` folds over instants inside the period. For each instant `tᵢ`, it evaluates `e'` with `?now := tᵢ` and `t := tᵢ`. The instants are:
+  - every multiple of `step` from the period's lower end, when `step` is given;
+  - otherwise the change points of `e'` inside the period (section 10.3), plus the lower end.
+- A segment whose evaluation vetoes makes the whole `across` veto with the first such veto in time order. A missing segment accumulates into `missing(⋃ K)`.
+- `across` binds `?now` like a provider. It does not need first-class functions: `t. e'` is a binder, like the element binder of `map`.
+
+The surface syntax for `across` is not designed yet.
+
+## 10. Demanded set, missing sets and change points
+
+### 10.1 Demanded set
+
+The demanded set of a request is the set of term occurrences, per instance and element, that evaluation demands under the order of section 7, together with their outcomes. For `choose`, that includes every condition evaluated, the selected body, and the default when it is reached. For lists, it includes the element terms each operator demands.
+
+The explanation of a result is exactly its demanded set, presented in surface terms by resugaring. Nothing outside the demanded set is part of the explanation.
+
+### 10.2 Open keys
+
+The open keys `open(e)` of a term are the request keys whose provision could still change `e` from a non-value into a value. They are what a response reports as a rule's missing data.
+
+A term is **settled** when its outcome is not a value and `open(e)` is empty: no completion of the request can give it a value. A term **can yield** when its outcome is a value or `open(e)` is not empty.
+
+`open(e)` is computed compositionally, alongside evaluation:
+
+- if the outcome of `e` is a value, `open(e)` is empty;
+- an open parameter without a value: its own key;
+- a strict operator (7.4): empty if some operand is settled, otherwise the union of its operands' open keys;
+- `and` / `or` (7.5): empty if an absorbing operand is present, otherwise the union of its operands' open keys;
+- `choose` (7.6), following the scan from the last branch:
+  - at a condition `cᵢ` that is `val(true)`: `open(eᵢ)`;
+  - at a condition that is `val(false)`: continue the scan;
+  - at a condition that is settled: empty;
+  - at any other condition: the union of `open(cᵢ)`, of `open(eᵢ)` if `eᵢ` can yield, and of the open keys of the scan continued below `i` if that continuation can yield; empty if neither can yield;
+  - when every condition is `val(false)`: `open(e₀)`;
+- `is_veto(e)`: `open(e)`;
+- list operators: as their strict or absorbing counterparts.
+
+Computing `open(e)` may inspect terms that the outcome does not demand, such as the body of a branch whose condition is missing. Those inspections are not part of the demanded set (10.1).
+
+`open(e)` is an over-approximation: a key in it does not guarantee that some value for it produces a value, because a primitive may veto for every input (for example `a / b` with `b = 0` provided). Its emptiness is exact in one direction, stated as theorem 7.
+
+### 10.3 Change points
+
+The change points of a term inside a period are the instants where its outcome may change because it reads `?now`:
+
+- a comparison of `?now` with a value;
+- `?now in r` for a range `r`;
+- calendar windows and `past` / `future` relative to `?now`;
+- a `find` on a range-keyed list with `?now` as key.
+
+They are computed by a query over the demanded terms of `e'`. A term that reads `?now` arithmetically (for example a duration from a date to `?now`) changes continuously and has no finite change points. `across` over such a term requires an explicit `step`, otherwise it is a static error.
+
+## 11. Rules to confirm against the engine
+
+These rules are part of the definition above. Phase 4 compares them with the current engine. A difference is either a core change, recorded with its reason, or an engine bug, raised before continuing.
+
+1. `and` and `or` when a vetoing operand precedes a missing one: the outcome is the veto, and the open keys include the missing operand (7.5, 10.2).
+2. `is_veto` on a missing operand (7.7).
+7. The outcome of `and` / `or` without an absorbing operand: whether the engine reports only the first deciding operand (7.5), or a missing-data veto that names the keys of every missing operand.
+3. Which conditions and bodies the engine's explanation includes for `choose` and for `and` / `or` (10.1).
+4. The scale environment when measure values from different instances are combined (3.3).
+5. Which instance path the response reports for a row value when two rows are equal values (7.9). Values have no identity, so the path comes from the demanded set: the element position the operator selected.
+6. Whether a missing set ever keeps a key that cannot yield a value (10.2).
+
+## 12. Theorems
+
+Stated over the core, relative to the primitive interface of section 8. Phase 1b proves them in Lean 4.
+
+1. **Type soundness.** If the static semantics accepts a program, then for every request, every term of type `T` evaluates to `val(v)` with `v` of type `T`, or to `veto(r)`, or to `missing(K)`. Evaluation never gets stuck.
+2. **Termination.** Evaluation of every accepted program terminates for every request. This follows from the acyclic dependency graph (6.2), first-order application (1.3) and structural recursion over finite input (5.6).
+3. **Determinism.** For every program and request, the outcome of every term and the demanded set are unique.
+4. **Veto provenance.** Every `veto(r)` outcome originates from a `veto` term, a primitive's veto, or a refinement failure, and `r` is unchanged on the way.
+5. **Explanation faithfulness.** Every outcome recorded in the demanded set equals the outcome evaluation produced for that term occurrence.
+6. **Dimension soundness.** No evaluation of an accepted program adds, compares or converts measure values of different dimensions, except through the explicit relabel.
+7. **Settled soundness.** If `e` is settled (10.2), then for every request that extends this one with values for unprovided keys, `e` still does not evaluate to a value. A response that reports no missing data for a vetoed result is therefore never wrong to stop asking.
+8. **Sharing is invisible.** Evaluating with sharing of equal applications (7.9) gives the same outcomes and the same demanded set as evaluating without it.

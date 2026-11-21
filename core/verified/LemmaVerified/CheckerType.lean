@@ -1,0 +1,1149 @@
+import LemmaVerified.CheckerScope
+
+/-!
+# Proof 2: what typing a term establishes
+
+`TLocal` states, per term constructor, what `check.type_term` establishes when it
+accepts term `t` with synthesized type `syn`, in terms of the meaning of the types
+(`Sem`) of its children. `type_term_spec` proves it, and that `type_term` returns `ok`
+whenever the children come before the term.
+-/
+
+open Aeneas Aeneas.Std Result ControlFlow
+open LemmaIr
+
+namespace LemmaVerified
+
+variable {S X : Type}
+
+instance : Inhabited check.Syn := ⟨⟨0#usize, .Any⟩⟩
+
+/-- What the checker assumes of the primitive scalar type: its kind and operator
+typing always return. -/
+structure LawfulScalar (inst : program.Scalar S) : Prop where
+  kind : ∀ s, ∃ k, inst.kind s = ok k
+  op_type : ∀ o a, ∃ r, inst.op_type o a = ok r
+
+@[simp] theorem reject_eq (T : Type) (site : check.Site) (reason : check.Reason) :
+    check.reject T site reason = ok (.Err ⟨site, reason⟩) := rfl
+
+theorem get!_eq {T : Type} [Inhabited T] (l : List T) (i : Nat) (h : i < l.length) : l[i]! = l[i] := by
+  simp [h]
+
+def paramDecl (P : program.Program S) (d i : Usize) : Option program.ParamDecl :=
+  (P.defs.val[d.val]?).bind (fun dd => dd.params.val[i.val]?)
+
+def resultDecl (P : program.Program S) (d i : Usize) : Option program.ResultDecl :=
+  (P.defs.val[d.val]?).bind (fun dd => dd.results.val[i.val]?)
+
+/-- A list operator with list `l` and binder `b` whose elements have type `te`. -/
+def ListOp (syns : List check.Syn) (lists : List (Option Usize)) (l b : Usize) (te : program.Ty) : Prop :=
+  b.val < lists.length ∧ lists[b.val]? = some (some l) ∧ bTyL syns[l.val]! = some (absTy te) ∧
+    Sem syns[l.val]! (.list (absTy te))
+
+/-- `o` applied to arguments of types `args` has a result of type `fty`. -/
+def OpIs (inst : program.Scalar S) (o : program.Op) (args : List program.Ty) (fty : program.Ty) : Prop :=
+  ∃ (s : Slice program.Ty) (r : program.Ty), s.val = args ∧ inst.op_type o s = ok (some r) ∧ absTy r = absTy fty
+
+def numberTy : program.Ty := ⟨0#usize, .Scalar .Number⟩
+
+/-- What typing a fold establishes, beyond its list. -/
+def FoldLocal (inst : program.Scalar S) (syns : List check.Syn) (syn : check.Syn) (body : Usize)
+    (zero : Option S) : program.FoldKind → Prop
+  | .Count => ∀ ty, Sem syn ty → ty = .scalar .Number
+  | .Any => Sem syns[body.val]! .bool ∧ ∀ ty, Sem syn ty → ty = .bool
+  | .All => Sem syns[body.val]! .bool ∧ ∀ ty, Sem syn ty → ty = .bool
+  | .Min => ∀ ty, Sem syn ty → Sem syns[body.val]! ty
+  | .Max => ∀ ty, Sem syn ty → Sem syns[body.val]! ty
+  | .Sum => ∃ fty, Sem syns[body.val]! (absTy fty) ∧ OpIs inst .Add [fty, fty] fty ∧
+      (∃ z k, zero = some z ∧ absTy fty = .scalar k ∧ inst.kind z = ok k) ∧
+      ∀ ty, Sem syn ty → ty = absTy fty
+  | .Avg => ∃ fty, Sem syns[body.val]! (absTy fty) ∧ OpIs inst .Add [fty, fty] fty ∧
+      OpIs inst .Div [fty, numberTy] fty ∧ ∀ ty, Sem syn ty → ty = absTy fty
+  | .Product => ∃ fty, Sem syns[body.val]! (absTy fty) ∧ OpIs inst .Mul [fty, fty] fty ∧
+      ∀ ty, Sem syn ty → ty = absTy fty
+
+/-- What `type_term` establishes when it gives term `t` the synthesized type `syn`. -/
+def TLocal (inst : program.Scalar S) (P : program.Program S) (syns : List check.Syn)
+    (lists : List (Option Usize)) (t : Nat) (syn : check.Syn) : program.Term S → Prop
+  | .Lit (.Bool _) => ∀ ty, Sem syn ty → ty = .bool
+  | .Lit (.Scalar s) => ∃ k, inst.kind s = ok k ∧ ∀ ty, Sem syn ty → ty = .scalar k
+  | .Veto _ => True
+  | .Param d i => ∃ pd, paramDecl P d i = some pd ∧ ∀ ty, Sem syn ty → ty = absTy pd.ty
+  | .Result d i => ∃ rd, resultDecl P d i = some rd ∧ ∀ ty, Sem syn ty → ty = absTy rd.ty
+  | .Rows d i => ∃ pd rd, paramDecl P d i = some pd ∧ pd.kind = .Rows rd ∧
+      ∀ ty, Sem syn ty → ty = absTy pd.ty
+  | .Bound b => ∃ l te, b.val < lists.length ∧ lists[b.val]? = some (some l) ∧ l.val < t ∧
+      bTyL syns[l.val]! = some (absTy te) ∧ ∀ ty, Sem syn ty → ty = absTy te
+  | .Implicit g => ∃ ig, P.implicits.val[g.val]? = some ig ∧ ∀ ty, Sem syn ty → ty = absTy ig.ty
+  | .Project r f => f.val < P.names.val.length ∧ ∃ ds fty,
+      check.inst_defs syns[r.val]! = ok (some ds) ∧ ds.val ≠ [] ∧
+      (∀ d ∈ ds.val, ∃ dd fld fty', P.defs.val[d.val]? = some dd ∧
+        check.field_of dd f = ok (some fld) ∧ FieldIs dd f (some fld) ∧
+        fieldTyOf dd fld = some fty' ∧ absTy fty' = absTy fty) ∧
+      ∀ ty, Sem syn ty → ty = absTy fty
+  | .Apply d _ args provides => ∃ dd, P.defs.val[d.val]? = some dd ∧
+      (∀ a ∈ args.val, ∃ pd, dd.params.val[a.1.val]? = some pd ∧ Sem syns[a.2.val]! (absTy pd.ty)) ∧
+      (∀ a ∈ provides.val, ∃ ig, P.implicits.val[a.1.val]? = some ig ∧
+        Sem syns[a.2.val]! (absTy ig.ty)) ∧
+      ∀ ty, Sem syn ty → ∃ es, ty = .inst es ∧ d.val ∈ es
+  | .Select key cands => (∃ k, Sem syns[key.val]! (.scalar k)) ∧
+      ∀ ty, Sem syn ty → ∀ c ∈ cands.val, Sem syns[c.2.val]! ty
+  | .Op o ts => ∃ (args : alloc.vec.Vec program.Ty) (r : program.Ty), args.val.length = ts.val.length ∧
+      (∀ k (h1 : k < ts.val.length) (h2 : k < args.val.length),
+        Sem syns[(ts.val[k]).val]! (absTy args.val[k])) ∧
+      inst.op_type o (alloc.vec.Vec.deref args) = ok (some r) ∧ ∀ ty, Sem syn ty → ty = absTy r
+  | .And ts => (∀ c ∈ ts.val, Sem syns[c.val]! .bool) ∧ ∀ ty, Sem syn ty → ty = .bool
+  | .Or ts => (∀ c ∈ ts.val, Sem syns[c.val]! .bool) ∧ ∀ ty, Sem syn ty → ty = .bool
+  | .Choose d bs => (∀ b ∈ bs.val, Sem syns[b.1.val]! .bool) ∧
+      ∀ ty, Sem syn ty → Sem syns[d.val]! ty ∧ ∀ b ∈ bs.val, Sem syns[b.2.val]! ty
+  | .IsVeto _ => ∀ ty, Sem syn ty → ty = .bool
+  | .ListLit ts => ∀ ty, Sem syn ty → ∃ te, ty = .list te ∧ ∀ c ∈ ts.val, Sem syns[c.val]! te
+  | .EmptyList => ∀ ty, Sem syn ty → ∃ te, ty = .list te
+  | .Map l b body => ∃ te, ListOp syns lists l b te ∧
+      ∀ ty, Sem syn ty → ∃ u, ty = .list u ∧ Sem syns[body.val]! u
+  | .Fold k l b body z => ∃ te, ListOp syns lists l b te ∧ FoldLocal inst syns syn body z k
+  | .Filter l b body => ∃ te, ListOp syns lists l b te ∧ Sem syns[body.val]! .bool ∧
+      ∀ ty, Sem syn ty → ty = .list (absTy te)
+  | .Sort l b _ _ => ∃ te, ListOp syns lists l b te ∧ ∀ ty, Sem syn ty → ty = .list (absTy te)
+  | .Find l b body => ∃ te, ListOp syns lists l b te ∧ Sem syns[body.val]! .bool ∧
+      ∀ ty, Sem syn ty → ty = absTy te
+  | .First l => ∀ ty, Sem syn ty → Sem syns[l.val]! (.list ty)
+  | .Last l => ∀ ty, Sem syn ty → Sem syns[l.val]! (.list ty)
+  | .Top l c => Sem syns[c.val]! (.scalar .Number) ∧
+      ∀ ty, Sem syn ty → Sem syns[l.val]! ty ∧ ∃ te, ty = .list te
+  | .Append l r => ∀ ty, Sem syn ty → Sem syns[l.val]! ty ∧ Sem syns[r.val]! ty ∧ ∃ te, ty = .list te
+
+/-! ## Helpers -/
+
+theorem bool_sem (ty : LTy) : Sem ⟨0#usize, .Exact .Bool⟩ ty ↔ ty = .bool := by
+  simp [Sem, wrap, absBase]
+
+theorem require_bool_spec (c : Usize) (syns : Slice check.Syn) (hc : c.val < syns.val.length) :
+    ∃ r, check.require_bool c syns = ok r ∧ (r = .Ok () → Sem syns.val[c.val]! .bool) := by
+  obtain ⟨b, hb, hi⟩ := fits_spec syns.val[c.val] ⟨0#usize, .Bool⟩
+  rw [get!_eq _ _ hc]
+  cases b with
+  | true =>
+    refine ⟨_, by simp only [check.require_bool, slice_index syns c hc, check.bool_ty, hb, bind_ok]; rfl,
+      fun _ => ?_⟩
+    simpa [absTy, wrap, absBase] using hi rfl
+  | false =>
+    exact ⟨_, by simp only [check.require_bool, slice_index syns c hc, check.bool_ty, hb, bind_ok]; rfl,
+      fun h => by simp at h⟩
+
+theorem join_step_ok (acc : check.Syn) (c t : Usize) (syns : Slice check.Syn) (hc : c.val < syns.val.length) :
+    ∃ r, check.join_step (.Ok acc) c t syns = ok r ∧
+      ∀ s, r = .Ok s → ∀ ty, Sem s ty → Sem acc ty ∧ Sem syns.val[c.val]! ty := by
+  obtain ⟨r, hr, hi⟩ := join_spec acc syns.val[c.val] t
+  rw [get!_eq _ _ hc]
+  cases r with
+  | Err e => exact ⟨_, by simp [check.join_step, slice_index syns c hc, hr]; rfl, fun s h => by cases h⟩
+  | Ok o =>
+    cases o with
+    | none => exact ⟨_, by simp [check.join_step, slice_index syns c hc, hr]; rfl, fun s h => by simp at h⟩
+    | some s =>
+      exact ⟨_, by simp [check.join_step, slice_index syns c hc, hr]; rfl,
+        fun s' h => by cases h; exact hi s rfl⟩
+
+@[simp] theorem join_step_err (e : check.Rejection) (c t : Usize) (syns : Slice check.Syn) :
+    check.join_step (.Err e) c t syns = ok (.Err e) := by
+  simp [check.join_step]
+
+theorem decl_get (P : program.Program S) (d i : Usize) (hd : d.val < P.defs.val.length)
+    (hi : i.val < P.defs.val[d.val].params.val.length) :
+    paramDecl P d i = some P.defs.val[d.val].params.val[i.val] := by
+  simp [paramDecl, hd, hi]
+
+theorem param_decl_spec (P : program.Program S) (d i t : Usize) :
+    ∃ r, check.param_decl P d i t = ok r ∧ ∀ pd, r = .Ok pd → paramDecl P d i = some pd := by
+  unfold check.param_decl
+  by_cases hd : P.defs.val.length ≤ d.val
+  · exact ⟨_, by simp [hd]; rfl, fun pd h => by simp at h⟩
+  · have hd' : d.val < P.defs.val.length := by omega
+    by_cases hi : P.defs.val[d.val].params.val.length ≤ i.val
+    · exact ⟨_, by simp [hd, vec_index_usize _ _ hd', hi]; rfl, fun pd h => by simp at h⟩
+    · have hi' : i.val < P.defs.val[d.val].params.val.length := by omega
+      refine ⟨_, by simp [hd, vec_index_usize _ _ hd', hi, vec_index_usize _ _ hi']; rfl, fun pd h => ?_⟩
+      cases h
+      exact decl_get P d i hd' hi'
+
+theorem type_result_spec (P : program.Program S) (d i t : Usize) :
+    ∃ r, check.type_result P d i t = ok r ∧ ∀ syn, r = .Ok syn →
+      ∃ rd, resultDecl P d i = some rd ∧ ∀ ty, Sem syn ty → ty = absTy rd.ty := by
+  unfold check.type_result
+  by_cases hd : P.defs.val.length ≤ d.val
+  · exact ⟨_, by simp [hd]; rfl, fun pd h => by simp at h⟩
+  · have hd' : d.val < P.defs.val.length := by omega
+    by_cases hi : P.defs.val[d.val].results.val.length ≤ i.val
+    · exact ⟨_, by simp [hd, vec_index_usize _ _ hd', hi]; rfl, fun pd h => by simp at h⟩
+    · have hi' : i.val < P.defs.val[d.val].results.val.length := by omega
+      refine ⟨_, by simp [hd, vec_index_usize _ _ hd', hi, vec_index_usize _ _ hi', syn_of_ty_eq]; rfl,
+        fun syn h => ?_⟩
+      cases h
+      exact ⟨_, by simp [resultDecl, hd', hi'], fun ty h => (sem_syn_of_ty _ ty).1 h⟩
+
+theorem type_param_spec (P : program.Program S) (d i t : Usize) :
+    ∃ r, (do
+      let r ← check.param_decl P d i t
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue val =>
+        let t1 ← program.Ty.Insts.CoreCloneClone.clone val.ty
+        let s ← check.syn_of_ty t1
+        ok (core.result.Result.Ok s)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          check.Syn (core.convert.FromSame check.Rejection) residual) = ok r ∧
+      ∀ syn, r = .Ok syn → ∃ pd, paramDecl P d i = some pd ∧ ∀ ty, Sem syn ty → ty = absTy pd.ty := by
+  obtain ⟨r, hr, hi⟩ := param_decl_spec P d i t
+  cases r with
+  | Err e => exact ⟨_, by simp [hr]; rfl, fun syn h => by cases h⟩
+  | Ok pd =>
+    exact ⟨_, by simp [hr, syn_of_ty_eq]; rfl, fun syn h => by
+      cases h; exact ⟨pd, hi pd rfl, fun ty h => (sem_syn_of_ty _ ty).1 h⟩⟩
+
+theorem type_rows_spec (P : program.Program S) (d i t : Usize) :
+    ∃ r, check.type_rows P d i t = ok r ∧ ∀ syn, r = .Ok syn →
+      ∃ pd rd, paramDecl P d i = some pd ∧ pd.kind = .Rows rd ∧ ∀ ty, Sem syn ty → ty = absTy pd.ty := by
+  unfold check.type_rows
+  obtain ⟨r, hr, hi⟩ := param_decl_spec P d i t
+  cases r with
+  | Err e => exact ⟨_, by simp [hr]; rfl, fun syn h => by cases h⟩
+  | Ok pd =>
+    rcases hk : pd.kind with _ | _ | rd
+    · exact ⟨_, by simp [hr, hk]; rfl, fun syn h => by simp at h⟩
+    · exact ⟨_, by simp [hr, hk]; rfl, fun syn h => by simp at h⟩
+    · exact ⟨_, by simp [hr, hk, syn_of_ty_eq]; rfl, fun syn h => by
+        cases h; exact ⟨pd, rd, hi pd rfl, hk, fun ty h => (sem_syn_of_ty _ ty).1 h⟩⟩
+
+theorem type_bound_spec (b t : Usize) (syns : Slice check.Syn) (lists : Slice (Option Usize))
+    (hlen : syns.val.length = t.val) :
+    ∃ r, check.type_bound b t syns lists = ok r ∧ ∀ syn, r = .Ok syn →
+      ∃ l te, b.val < lists.val.length ∧ lists.val[b.val]? = some (some l) ∧ l.val < t.val ∧
+        bTyL syns.val[l.val]! = some (absTy te) ∧ ∀ ty, Sem syn ty → ty = absTy te := by
+  unfold check.type_bound
+  by_cases hb : lists.val.length ≤ b.val
+  · exact ⟨_, by simp [hb]; rfl, fun syn h => by simp at h⟩
+  · have hb' : b.val < lists.val.length := by omega
+    rcases he : lists.val[b.val] with _ | l
+    · exact ⟨_, by simp [hb, slice_index lists b hb', he]; rfl, fun syn h => by simp at h⟩
+    · by_cases hl : t.val ≤ l.val
+      · exact ⟨_, by simp [hb, slice_index lists b hb', he, hl]; rfl, fun syn h => by simp at h⟩
+      · have hl' : l.val < syns.val.length := by omega
+        obtain ⟨r, hr, hi⟩ := binder_ty_spec syns.val[l.val]
+        cases r with
+        | none => exact ⟨_, by simp [hb, slice_index lists b hb', he, hl, slice_index syns l hl', hr]; rfl,
+            fun syn h => by simp at h⟩
+        | some te =>
+          refine ⟨_, by simp [hb, slice_index lists b hb', he, hl, slice_index syns l hl', hr, syn_of_ty_eq]; rfl,
+            fun syn h => ?_⟩
+          cases h
+          refine ⟨l, te, hb', by simp [hb', he], by omega, by rw [get!_eq _ _ hl']; exact (hi te rfl).1,
+            fun ty h => (sem_syn_of_ty _ ty).1 h⟩
+
+theorem type_implicit_spec (P : program.Program S) (g t : Usize) :
+    ∃ r, check.type_implicit P g t = ok r ∧ ∀ syn, r = .Ok syn →
+      ∃ ig, P.implicits.val[g.val]? = some ig ∧ ∀ ty, Sem syn ty → ty = absTy ig.ty := by
+  unfold check.type_implicit
+  by_cases hg : P.implicits.val.length ≤ g.val
+  · exact ⟨_, by simp [hg]; rfl, fun syn h => by simp at h⟩
+  · have hg' : g.val < P.implicits.val.length := by omega
+    refine ⟨_, by simp [hg, vec_index_usize _ _ hg', syn_of_ty_eq]; rfl, fun syn h => ?_⟩
+    cases h
+    exact ⟨_, by simp [hg'], fun ty h => (sem_syn_of_ty _ ty).1 h⟩
+
+/-- The fields of the definitions so far all have type `fty`. -/
+def FieldsOK (P : program.Program S) (f : Usize) (ds : List Usize) (fty : program.Ty) : Prop :=
+  ∀ d ∈ ds, ∃ dd fld fty', P.defs.val[d.val]? = some dd ∧
+    check.field_of dd f = ok (some fld) ∧ FieldIs dd f (some fld) ∧
+    fieldTyOf dd fld = some fty' ∧ absTy fty' = absTy fty
+
+theorem project_step_ok (found : Option program.Ty) (P : program.Program S) (d f t : Usize) :
+    ∃ r, check.project_step (.Ok found) P d f t = ok r ∧ ∀ o, r = .Ok o →
+      ∃ ty, o = some ty ∧ (∀ ty0, found = some ty0 → absTy ty = absTy ty0) ∧
+        FieldsOK P f [d] ty := by
+  unfold check.project_step
+  by_cases hd : P.defs.val.length ≤ d.val
+  · exact ⟨_, by simp [hd]; rfl, fun o h => by simp at h⟩
+  · have hd' : d.val < P.defs.val.length := by omega
+    obtain ⟨r, hr, hi⟩ := field_ty_spec P.defs.val[d.val] f
+    cases r with
+    | none => exact ⟨_, by simp [hd, vec_index_usize _ _ hd', hr]; rfl, fun o h => by simp at h⟩
+    | some ty =>
+      obtain ⟨fld, hfo, hfi, hft⟩ := hi ty rfl
+      have hfd : FieldsOK P f [d] ty := by
+        intro d' hd2
+        simp only [List.mem_singleton] at hd2
+        subst hd2
+        exact ⟨_, fld, ty, by simp [hd'], hfo, hfi, hft, rfl⟩
+      cases found with
+      | none =>
+        exact ⟨_, by simp [hd, vec_index_usize _ _ hd', hr]; rfl, fun o h => by
+          cases h; exact ⟨ty, rfl, fun ty0 h => (by cases h), hfd⟩⟩
+      | some prev =>
+        obtain ⟨b, hb, hbi⟩ := ty_eq_spec prev ty
+        cases b with
+        | false => exact ⟨_, by simp [hd, vec_index_usize _ _ hd', hr, hb]; rfl, fun o h => by simp at h⟩
+        | true =>
+          refine ⟨_, by simp [hd, vec_index_usize _ _ hd', hr, hb]; rfl, fun o h => ?_⟩
+          cases h
+          refine ⟨prev, rfl, fun ty0 h => by cases h; rfl, fun d' hd2 => ?_⟩
+          obtain ⟨dd, fld', fty', h1, h2, h3, h4, h5⟩ := hfd d' hd2
+          exact ⟨dd, fld', fty', h1, h2, h3, h4, by rw [h5, hbi rfl]⟩
+
+@[simp] theorem project_step_err (e : check.Rejection) (P : program.Program S) (d f t : Usize) :
+    check.project_step (.Err e) P d f t = ok (.Err e) := by
+  simp [check.project_step]
+
+theorem project_ty_spec (P : program.Program S) (ds : Slice Usize) (f t : Usize) :
+    ∃ r, check.project_ty P ds f t = ok r ∧ ∀ ty, r = .Ok ty → ds.val ≠ [] ∧ FieldsOK P f ds.val ty := by
+  unfold check.project_ty check.project_ty_loop
+  simp only [SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter, bind_ok]
+  obtain ⟨r, hl, hr⟩ := slice_result (fun p => check.project_ty_loop.body P f t p.1 p.2) ds id
+    (fun i o => (o = none ↔ i = 0) ∧ ∀ ty, o = some ty → FieldsOK P f (ds.val.take i) ty)
+    (by
+      intro i o hi ⟨h0, h1⟩
+      obtain ⟨r, hr, hv⟩ := project_step_ok o P ds.val[i] f t
+      refine ⟨r, by simp [check.project_ty_loop.body, next_lt ds i hi, hr], fun o' h => ?_⟩
+      obtain ⟨ty, rfl, hprev, hfd⟩ := hv o' h
+      refine ⟨by simp, fun ty' h' => ?_⟩
+      cases h'
+      intro d hd
+      rcases (mem_take_succ ds.val i hi d).1 hd with hd | rfl
+      · cases ho : o with
+        | none => rw [ho] at h0; have := h0.1 rfl; subst this; simp at hd
+        | some ty0 =>
+          obtain ⟨dd, fld, fty', a1, a2, a3, a4, a5⟩ := h1 ty0 ho d hd
+          exact ⟨dd, fld, fty', a1, a2, a3, a4, by rw [a5, hprev ty0 ho]⟩
+      · exact hfd _ (List.mem_singleton_self _))
+    (by intro i e hi; exact ⟨e, by simp [check.project_ty_loop.body, next_lt ds i hi]⟩)
+    (by intro i st hi; simp [check.project_ty_loop.body, next_ge ds i hi])
+    none ⟨by simp, fun ty h => by cases h⟩
+  cases r with
+  | Err e => exact ⟨_, by simp [hl]; rfl, fun ty h => by cases h⟩
+  | Ok o =>
+    obtain ⟨h0, h1⟩ := hr o rfl
+    cases o with
+    | none => exact ⟨_, by simp [hl]; rfl, fun ty h => by simp at h⟩
+    | some ty =>
+      refine ⟨_, by simp [hl]; rfl, fun ty' h => ?_⟩
+      cases h
+      refine ⟨fun he => ?_, by simpa [List.take_of_length_le (Nat.le_refl _)] using h1 ty rfl⟩
+      have := h0.2 (by simp [he])
+      cases this
+
+theorem type_project_spec (P : program.Program S) (r f t : Usize) (syns : Slice check.Syn)
+    (hr : r.val < syns.val.length) :
+    ∃ x, check.type_project P r f t syns = ok x ∧ ∀ syn, x = .Ok syn →
+      f.val < P.names.val.length ∧ ∃ ds fty,
+        check.inst_defs syns.val[r.val]! = ok (some ds) ∧ ds.val ≠ [] ∧
+        FieldsOK P f ds.val fty ∧ ∀ ty, Sem syn ty → ty = absTy fty := by
+  unfold check.type_project
+  by_cases hf : P.names.val.length ≤ f.val
+  · exact ⟨_, by simp [hf]; rfl, fun syn h => by simp at h⟩
+  · obtain ⟨o, ho, hoi⟩ := inst_defs_spec syns.val[r.val]
+    cases o with
+    | none => exact ⟨_, by simp [hf, slice_index syns r hr, ho]; rfl, fun syn h => by simp at h⟩
+    | some ds =>
+      obtain ⟨x, hx, hxi⟩ := project_ty_spec P (alloc.vec.Vec.deref ds) f t
+      cases x with
+      | Err e => exact ⟨_, by simp [hf, slice_index syns r hr, ho, hx]; rfl, fun syn h => by cases h⟩
+      | Ok fty =>
+        refine ⟨_, by simp [hf, slice_index syns r hr, ho, hx, syn_of_ty_eq]; rfl, fun syn h => ?_⟩
+        cases h
+        obtain ⟨hne, hfd⟩ := hxi fty rfl
+        exact ⟨by omega, ds, fty, by rw [get!_eq _ _ hr]; exact ho, by simpa using hne,
+          by simpa using hfd, fun ty h => (sem_syn_of_ty _ ty).1 h⟩
+
+theorem type_args_spec (params : Slice program.ParamDecl) (args : Slice (Usize × Usize)) (t : Usize)
+    (syns : Slice check.Syn) (hs : ∀ a ∈ args.val, a.2.val < syns.val.length) :
+    ∃ r, check.type_args params args t syns = ok r ∧ (r = .Ok () →
+      ∀ a ∈ args.val, ∃ pd, params.val[a.1.val]? = some pd ∧ Sem syns.val[a.2.val]! (absTy pd.ty)) := by
+  unfold check.type_args check.type_args_loop
+  simp only [SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter, bind_ok]
+  obtain ⟨r, hl, hr⟩ := slice_result (fun p => check.type_args_loop.body params t syns p.1 p.2) args id
+    (fun i _ => ∀ a ∈ args.val.take i, ∃ pd, params.val[a.1.val]? = some pd ∧
+      Sem syns.val[a.2.val]! (absTy pd.ty))
+    (by
+      intro i u hi h1
+      rcases ha : args.val[i] with ⟨j, a⟩
+      have hal : a.val < syns.val.length := by
+        have := hs args.val[i] (List.getElem_mem hi); rw [ha] at this; exact this
+      have step : ∃ r, check.arg_step (.Ok u) params (j, a) t syns = ok r ∧
+          (r = .Ok () → ∃ pd, params.val[j.val]? = some pd ∧ Sem syns.val[a.val]! (absTy pd.ty)) := by
+        unfold check.arg_step
+        by_cases hj : params.val.length ≤ j.val
+        · exact ⟨_, by simp [hj]; rfl, fun h => by simp at h⟩
+        · have hj' : j.val < params.val.length := by omega
+          obtain ⟨b, hb, hbi⟩ := fits_spec syns.val[a.val] params.val[j.val].ty
+          cases b with
+          | false => exact ⟨_, by simp [hj, slice_index syns a hal, slice_index params j hj', hb]; rfl,
+              fun h => by simp at h⟩
+          | true => exact ⟨_, by simp [hj, slice_index syns a hal, slice_index params j hj', hb]; rfl,
+              fun _ => ⟨params.val[j.val], by simp [hj'], by rw [get!_eq _ _ hal]; exact hbi rfl⟩⟩
+      obtain ⟨r, hr, hri⟩ := step
+      refine ⟨r, by simp [check.type_args_loop.body, next_lt args i hi, ha, hr], fun u' h => ?_⟩
+      subst h
+      intro x hx
+      rcases (mem_take_succ args.val i hi x).1 hx with hx | rfl
+      · exact h1 x hx
+      · rw [ha]; exact hri rfl)
+    (by intro i e hi; exact ⟨e, by simp [check.type_args_loop.body, next_lt args i hi, check.arg_step]⟩)
+    (by intro i st hi; simp [check.type_args_loop.body, next_ge args i hi])
+    () (by simp)
+  exact ⟨r, hl, fun h => by simpa [List.take_of_length_le (Nat.le_refl _)] using hr () h⟩
+
+theorem type_provides_spec (P : program.Program S) (provides : Slice (Usize × Usize)) (t : Usize)
+    (syns : Slice check.Syn) (hs : ∀ a ∈ provides.val, a.2.val < syns.val.length) :
+    ∃ r, check.type_provides P provides t syns = ok r ∧ (r = .Ok () →
+      ∀ a ∈ provides.val, ∃ ig, P.implicits.val[a.1.val]? = some ig ∧
+        Sem syns.val[a.2.val]! (absTy ig.ty)) := by
+  unfold check.type_provides check.type_provides_loop
+  simp only [SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter, bind_ok]
+  obtain ⟨r, hl, hr⟩ := slice_result (fun p => check.type_provides_loop.body P t syns p.1 p.2) provides id
+    (fun i _ => ∀ a ∈ provides.val.take i, ∃ ig, P.implicits.val[a.1.val]? = some ig ∧
+      Sem syns.val[a.2.val]! (absTy ig.ty))
+    (by
+      intro i u hi h1
+      rcases ha : provides.val[i] with ⟨g, a⟩
+      have hal : a.val < syns.val.length := by
+        have := hs provides.val[i] (List.getElem_mem hi); rw [ha] at this; exact this
+      have step : ∃ r, check.provide_step (.Ok u) P (g, a) t syns = ok r ∧
+          (r = .Ok () → ∃ ig, P.implicits.val[g.val]? = some ig ∧ Sem syns.val[a.val]! (absTy ig.ty)) := by
+        unfold check.provide_step
+        by_cases hg : P.implicits.val.length ≤ g.val
+        · exact ⟨_, by simp [hg]; rfl, fun h => by simp at h⟩
+        · have hg' : g.val < P.implicits.val.length := by omega
+          obtain ⟨b, hb, hbi⟩ := fits_spec syns.val[a.val] P.implicits.val[g.val].ty
+          cases b with
+          | false => exact ⟨_, by simp [hg, slice_index syns a hal, vec_index_usize _ _ hg', hb]; rfl,
+              fun h => by simp at h⟩
+          | true => exact ⟨_, by simp [hg, slice_index syns a hal, vec_index_usize _ _ hg', hb]; rfl,
+              fun _ => ⟨P.implicits.val[g.val], by simp [hg'], by rw [get!_eq _ _ hal]; exact hbi rfl⟩⟩
+      obtain ⟨r, hr, hri⟩ := step
+      refine ⟨r, by simp [check.type_provides_loop.body, next_lt provides i hi, ha, hr], fun u' h => ?_⟩
+      subst h
+      intro x hx
+      rcases (mem_take_succ provides.val i hi x).1 hx with hx | rfl
+      · exact h1 x hx
+      · rw [ha]; exact hri rfl)
+    (by intro i e hi; exact ⟨e, by simp [check.type_provides_loop.body, next_lt provides i hi,
+      check.provide_step]⟩)
+    (by intro i st hi; simp [check.type_provides_loop.body, next_ge provides i hi])
+    () (by simp)
+  exact ⟨r, hl, fun h => by simpa [List.take_of_length_le (Nat.le_refl _)] using hr () h⟩
+
+theorem to_vec_single (d : Usize) :
+    ∃ v, alloc.slice.Slice.to_vec core.clone.CloneUsize (Array.to_slice (Array.make 1#usize [d])) = ok v ∧
+      v.val = [d] := by
+  refine ⟨_, by simp [alloc.slice.Slice.to_vec, Slice.clone, list_clone_eq clone_usize_lawful]; rfl, ?_⟩
+  simp [alloc.vec.Vec.val]
+
+theorem type_apply_spec (P : program.Program S) (d : Usize) (args provides : Slice (Usize × Usize))
+    (t : Usize) (syns : Slice check.Syn) (ha : ∀ a ∈ args.val, a.2.val < syns.val.length)
+    (hp : ∀ a ∈ provides.val, a.2.val < syns.val.length) :
+    ∃ r, check.type_apply P d args provides t syns = ok r ∧ ∀ syn, r = .Ok syn →
+      ∃ dd, P.defs.val[d.val]? = some dd ∧
+      (∀ a ∈ args.val, ∃ pd, dd.params.val[a.1.val]? = some pd ∧ Sem syns.val[a.2.val]! (absTy pd.ty)) ∧
+      (∀ a ∈ provides.val, ∃ ig, P.implicits.val[a.1.val]? = some ig ∧
+        Sem syns.val[a.2.val]! (absTy ig.ty)) ∧
+      ∀ ty, Sem syn ty → ∃ es, ty = .inst es ∧ d.val ∈ es := by
+  unfold check.type_apply
+  by_cases hd : P.defs.val.length ≤ d.val
+  · exact ⟨_, by simp [hd]; rfl, fun syn h => by simp at h⟩
+  · have hd' : d.val < P.defs.val.length := by omega
+    obtain ⟨r1, hr1, hi1⟩ := type_args_spec (alloc.vec.Vec.deref P.defs.val[d.val].params) args t syns ha
+    cases r1 with
+    | Err e => exact ⟨_, by simp [hd, vec_index_usize _ _ hd', hr1]; rfl, fun syn h => by cases h⟩
+    | Ok u =>
+      obtain ⟨r2, hr2, hi2⟩ := type_provides_spec P provides t syns hp
+      cases r2 with
+      | Err e => exact ⟨_, by simp [hd, vec_index_usize _ _ hd', hr1, hr2]; rfl, fun syn h => by cases h⟩
+      | Ok u2 =>
+        obtain ⟨v, hv, hvv⟩ := to_vec_single d
+        refine ⟨_, by simp [hd, vec_index_usize _ _ hd', hr1, hr2, lift, hv]; rfl, fun syn h => ?_⟩
+        cases h
+        refine ⟨P.defs.val[d.val], by simp [hd'], by simpa using hi1 rfl, hi2 rfl, fun ty hty => ?_⟩
+        obtain ⟨es, hes, hsub⟩ := hty
+        exact ⟨es, by simpa [wrap] using hes, hsub _ (by simp [ids, hvv])⟩
+
+theorem type_candidates_spec (cands : Slice (Option S × Usize)) (t : Usize) (syns : Slice check.Syn)
+    (hs : ∀ c ∈ cands.val, c.2.val < syns.val.length) :
+    ∃ r, check.type_candidates cands t syns = ok r ∧ ∀ syn, r = .Ok syn →
+      ∀ ty, Sem syn ty → ∀ c ∈ cands.val, Sem syns.val[c.2.val]! ty := by
+  unfold check.type_candidates check.type_candidates_loop
+  simp only [SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter, bind_ok, check.any_syn]
+  obtain ⟨r, hl, hr⟩ := slice_result (fun p => check.type_candidates_loop.body t syns p.1 p.2) cands id
+    (fun i acc => ∀ ty, Sem acc ty → ∀ c ∈ cands.val.take i, Sem syns.val[c.2.val]! ty)
+    (by
+      intro i acc hi h1
+      rcases ha : cands.val[i] with ⟨o, c⟩
+      have hcl : c.val < syns.val.length := by
+        have := hs cands.val[i] (List.getElem_mem hi); rw [ha] at this; exact this
+      obtain ⟨r, hr, hri⟩ := join_step_ok acc c t syns hcl
+      refine ⟨r, by simp [check.type_candidates_loop.body, next_lt cands i hi, ha, hr], fun acc' h ty hty => ?_⟩
+      obtain ⟨h2, h3⟩ := hri acc' h ty hty
+      intro x hx
+      rcases (mem_take_succ cands.val i hi x).1 hx with hx | rfl
+      · exact h1 ty h2 x hx
+      · rw [ha]; exact h3)
+    (by
+      intro i e hi
+      refine ⟨e, ?_⟩
+      simp only [check.type_candidates_loop.body, next_lt cands i hi, bind_ok]
+      rcases cands.val[i] with ⟨o, c⟩
+      simp)
+    (by intro i st hi; simp [check.type_candidates_loop.body, next_ge cands i hi])
+    _ (by simp)
+  exact ⟨r, hl, fun syn h ty hty c hc => hr syn h ty hty c (by rwa [List.take_of_length_le (Nat.le_refl _)])⟩
+
+theorem type_select_spec (key : Usize) (cands : Slice (Option S × Usize)) (t : Usize) (syns : Slice check.Syn)
+    (hk : key.val < syns.val.length) (hs : ∀ c ∈ cands.val, c.2.val < syns.val.length) :
+    ∃ r, check.type_select key cands t syns = ok r ∧ ∀ syn, r = .Ok syn →
+      (∃ k, Sem syns.val[key.val]! (.scalar k)) ∧ ∀ ty, Sem syn ty → ∀ c ∈ cands.val, Sem syns.val[c.2.val]! ty := by
+  unfold check.type_select
+  obtain ⟨b, hb, hbi⟩ := is_scalar_spec syns.val[key.val]
+  cases b with
+  | false => exact ⟨_, by simp [slice_index syns key hk, hb]; rfl, fun syn h => by simp at h⟩
+  | true =>
+    obtain ⟨r, hr, hri⟩ := type_candidates_spec cands t syns hs
+    exact ⟨r, by simp [slice_index syns key hk, hb, hr], fun syn h =>
+      ⟨by rw [get!_eq _ _ hk]; exact hbi rfl, hri syn h⟩⟩
+
+theorem op_fallback_ok (ts : Slice Usize) (syns : Slice check.Syn) (hs : ∀ c ∈ ts.val, c.val < syns.val.length) :
+    ∃ r, check.op_fallback ts syns = ok r := by
+  unfold check.op_fallback check.op_fallback_loop
+  simp only [SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter, bind_ok]
+  obtain ⟨st, hl, -⟩ := slice_inv (fun p => check.op_fallback_loop.body syns p.1 p.2) ts id
+    (fun _ _ => True)
+    (by
+      intro i st hi _
+      have hc : ts.val[i].val < syns.val.length := hs _ (List.getElem_mem hi)
+      have hf : ∃ r, check.fallback_step st syns.val[ts.val[i].val] = ok r := by
+        unfold check.fallback_step check.is_free
+        cases st with
+        | some ty => exact ⟨_, rfl⟩
+        | none =>
+          by_cases h0 : syns.val[ts.val[i].val].lists = 0#usize
+          · cases hf : syns.val[ts.val[i].val].flex <;> simp [h0, is_any_eq, pick_eq]
+          · exact ⟨_, by simp [h0, pick_eq]; rfl⟩
+      obtain ⟨r, hr⟩ := hf
+      exact ⟨r, by simp [check.op_fallback_loop.body, next_lt ts i hi, slice_index syns _ hc, hr], trivial⟩)
+    (by intro i st hi; simp [check.op_fallback_loop.body, next_ge ts i hi])
+    0 none trivial (Nat.zero_le _)
+  exact ⟨st, hl⟩
+
+theorem is_free_spec (s : check.Syn) :
+    ∃ b, check.is_free s = ok b ∧ (b = true → s.lists.val = 0 ∧ s.flex = .Any) := by
+  unfold check.is_free
+  by_cases h0 : s.lists = 0#usize
+  · cases hf : s.flex with
+    | Any => exact ⟨true, by simp [h0, is_any_eq], fun _ => ⟨by rw [h0]; rfl, rfl⟩⟩
+    | Exact b => exact ⟨false, by simp [h0, is_any_eq], fun h => by cases h⟩
+    | AtLeast ds => exact ⟨false, by simp [h0, is_any_eq], fun h => by cases h⟩
+  · exact ⟨false, by simp [h0], fun h => by cases h⟩
+
+theorem sem_free (s : check.Syn) (h0 : s.lists.val = 0) (hf : s.flex = .Any) (ty : LTy) : Sem s ty := by
+  simp only [Sem, hf, h0, wrap]
+  exact ⟨ty, rfl⟩
+
+theorem op_args_spec (ts : Slice Usize) (syns : Slice check.Syn) (fallback : Option program.Ty) (t : Usize)
+    (hs : ∀ c ∈ ts.val, c.val < syns.val.length) :
+    ∃ r, check.op_args ts syns fallback t = ok r ∧ ∀ args, r = .Ok args →
+      args.val.length = ts.val.length ∧
+      ∀ k (h1 : k < ts.val.length) (h2 : k < args.val.length),
+        Sem syns.val[(ts.val[k]).val]! (absTy args.val[k]) := by
+  unfold check.op_args check.op_args_loop
+  simp only [SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter, bind_ok]
+  obtain ⟨r, hl, hr⟩ := slice_result (fun p => check.op_args_loop.body syns fallback t p.1 p.2) ts id
+    (fun i (args : alloc.vec.Vec program.Ty) => args.val.length = i ∧
+      ∀ k (h1 : k < ts.val.length) (h2 : k < args.val.length),
+        Sem syns.val[(ts.val[k]).val]! (absTy args.val[k]))
+    (by
+      intro i args hi ⟨hlen, h1⟩
+      have hc : ts.val[i].val < syns.val.length := hs _ (List.getElem_mem hi)
+      have step : ∃ r, check.op_arg_step (.Ok args) syns.val[ts.val[i].val] fallback t = ok r ∧
+          ∀ args', r = .Ok args' → ∃ ty, args'.val = args.val ++ [ty] ∧
+            Sem syns.val[ts.val[i].val] (absTy ty) := by
+        unfold check.op_arg_step
+        obtain ⟨b, hb, hbi⟩ := is_free_spec syns.val[ts.val[i].val]
+        cases b with
+        | true =>
+          obtain ⟨h0, hf⟩ := hbi rfl
+          cases fallback with
+          | none => exact ⟨_, by simp [hb]; rfl, fun a h => by simp at h⟩
+          | some ty =>
+            obtain ⟨r, hr, hv⟩ := push_checked_spec args ty t
+            exact ⟨r, by simp [hb, hr], fun a h => ⟨ty, hv a h, sem_free _ h0 hf _⟩⟩
+        | false =>
+          obtain ⟨r, hr, hv⟩ := push_checked_spec args (pickP syns.val[ts.val[i].val]) t
+          exact ⟨r, by simp [hb, pick_eq, hr], fun a h => ⟨_, hv a h, sem_pick _⟩⟩
+      obtain ⟨r, hr, hri⟩ := step
+      refine ⟨r, by simp [check.op_args_loop.body, next_lt ts i hi, slice_index syns _ hc, hr], fun a' h => ?_⟩
+      obtain ⟨ty, hv, hsem⟩ := hri a' h
+      refine ⟨by simp [hv, hlen], fun k hk1 hk2 => ?_⟩
+      have hk2' : k < args.val.length + 1 := by simpa [hv] using hk2
+      by_cases hk : k < args.val.length
+      · have := h1 k hk1 hk
+        simp only [hv, List.getElem_append_left hk]
+        exact this
+      · have hke : k = i := by omega
+        subst hke
+        simp only [hv, List.getElem_append_right (Nat.le_of_not_lt hk)]
+        simp only [hlen, Nat.sub_self, List.getElem_cons_zero]
+        rw [get!_eq _ _ hc]
+        exact hsem)
+    (by
+      intro i e hi
+      have hc : ts.val[i].val < syns.val.length := hs _ (List.getElem_mem hi)
+      exact ⟨e, by simp [check.op_args_loop.body, next_lt ts i hi, slice_index syns _ hc, check.op_arg_step]⟩)
+    (by intro i st hi; simp [check.op_args_loop.body, next_ge ts i hi])
+    (alloc.vec.Vec.new _) ⟨by simp, fun k h1 h2 => by simp at h2⟩
+  exact ⟨r, hl, fun args h => hr args h⟩
+
+theorem type_op_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (o : program.Op) (ts : Slice Usize)
+    (t : Usize) (syns : Slice check.Syn) (hs : ∀ c ∈ ts.val, c.val < syns.val.length) :
+    ∃ r, check.type_op inst o ts t syns = ok r ∧ ∀ syn, r = .Ok syn →
+      ∃ (args : alloc.vec.Vec program.Ty) (rt : program.Ty), args.val.length = ts.val.length ∧
+      (∀ k (h1 : k < ts.val.length) (h2 : k < args.val.length),
+        Sem syns.val[(ts.val[k]).val]! (absTy args.val[k])) ∧
+      inst.op_type o (alloc.vec.Vec.deref args) = ok (some rt) ∧ ∀ ty, Sem syn ty → ty = absTy rt := by
+  unfold check.type_op
+  obtain ⟨fb, hfb⟩ := op_fallback_ok ts syns hs
+  obtain ⟨r, hr, hri⟩ := op_args_spec ts syns fb t hs
+  cases r with
+  | Err e => exact ⟨_, by simp [hfb, hr]; rfl, fun syn h => by cases h⟩
+  | Ok args =>
+    obtain ⟨hlen, hsem⟩ := hri args rfl
+    obtain ⟨ro, hro⟩ := hl.op_type o (alloc.vec.Vec.deref args)
+    cases ro with
+    | none => exact ⟨_, by simp [hfb, hr, hro]; rfl, fun syn h => by simp at h⟩
+    | some rt =>
+      refine ⟨_, by simp [hfb, hr, hro, syn_of_ty_eq]; rfl, fun syn h => ?_⟩
+      cases h
+      exact ⟨args, rt, hlen, hsem, hro, fun ty h => (sem_syn_of_ty _ ty).1 h⟩
+
+theorem type_junction_spec (ts : Slice Usize) (syns : Slice check.Syn)
+    (hs : ∀ c ∈ ts.val, c.val < syns.val.length) :
+    ∃ r, check.type_junction ts syns = ok r ∧ ∀ syn, r = .Ok syn →
+      (∀ c ∈ ts.val, Sem syns.val[c.val]! .bool) ∧ ∀ ty, Sem syn ty → ty = .bool := by
+  unfold check.type_junction check.type_junction_loop
+  simp only [SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter, bind_ok]
+  obtain ⟨r, hl, hr⟩ := slice_result (fun p => check.type_junction_loop.body syns p.1 p.2) ts id
+    (fun i _ => ∀ c ∈ ts.val.take i, Sem syns.val[c.val]! .bool)
+    (by
+      intro i u hi h1
+      have hc : ts.val[i].val < syns.val.length := hs _ (List.getElem_mem hi)
+      obtain ⟨r, hr, hri⟩ := require_bool_spec ts.val[i] syns hc
+      refine ⟨r, by simp [check.type_junction_loop.body, next_lt ts i hi, check.bool_step, hr], fun u' h => ?_⟩
+      subst h
+      intro x hx
+      rcases (mem_take_succ ts.val i hi x).1 hx with hx | rfl
+      · exact h1 x hx
+      · exact hri rfl)
+    (by intro i e hi; exact ⟨e, by simp [check.type_junction_loop.body, next_lt ts i hi, check.bool_step]⟩)
+    (by intro i st hi; simp [check.type_junction_loop.body, next_ge ts i hi])
+    () (by simp)
+  cases r with
+  | Err e => exact ⟨_, by simp [hl]; rfl, fun syn h => by cases h⟩
+  | Ok u =>
+    refine ⟨_, by simp [hl, check.bool_syn]; rfl, fun syn h => ?_⟩
+    cases h
+    exact ⟨by simpa [List.take_of_length_le (Nat.le_refl _)] using hr u rfl, fun ty h => (bool_sem ty).1 h⟩
+
+theorem type_choose_spec (d : Usize) (bs : Slice (Usize × Usize)) (t : Usize) (syns : Slice check.Syn)
+    (hd : d.val < syns.val.length)
+    (hs : ∀ b ∈ bs.val, b.1.val < syns.val.length ∧ b.2.val < syns.val.length) :
+    ∃ r, check.type_choose d bs t syns = ok r ∧ ∀ syn, r = .Ok syn →
+      (∀ b ∈ bs.val, Sem syns.val[b.1.val]! .bool) ∧
+      ∀ ty, Sem syn ty → Sem syns.val[d.val]! ty ∧ ∀ b ∈ bs.val, Sem syns.val[b.2.val]! ty := by
+  unfold check.type_choose check.type_choose_loop
+  simp only [SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter, bind_ok,
+    slice_index syns d hd, clone_syn]
+  obtain ⟨r, hl, hr⟩ := slice_result (fun p => check.type_choose_loop.body t syns p.1 p.2) bs id
+    (fun i acc => (∀ b ∈ bs.val.take i, Sem syns.val[b.1.val]! .bool) ∧
+      ∀ ty, Sem acc ty → Sem syns.val[d.val]! ty ∧ ∀ b ∈ bs.val.take i, Sem syns.val[b.2.val]! ty)
+    (by
+      intro i acc hi ⟨h1, h2⟩
+      rcases ha : bs.val[i] with ⟨c, b⟩
+      have hcb := hs bs.val[i] (List.getElem_mem hi)
+      rw [ha] at hcb
+      obtain ⟨rb, hrb, hrbi⟩ := require_bool_spec c syns hcb.1
+      cases rb with
+      | Err e => exact ⟨_, by simp [check.type_choose_loop.body, next_lt bs i hi, ha, check.branch_step, hrb]; rfl,
+          fun a h => by cases h⟩
+      | Ok u =>
+        obtain ⟨r, hr, hri⟩ := join_step_ok acc b t syns hcb.2
+        refine ⟨r, by simp [check.type_choose_loop.body, next_lt bs i hi, ha, check.branch_step, hrb, hr],
+          fun acc' h => ⟨fun x hx => ?_, fun ty hty => ?_⟩⟩
+        · rcases (mem_take_succ bs.val i hi x).1 hx with hx | rfl
+          · exact h1 x hx
+          · rw [ha]; exact hrbi rfl
+        · obtain ⟨h3, h4⟩ := hri acc' h ty hty
+          obtain ⟨h5, h6⟩ := h2 ty h3
+          refine ⟨h5, fun x hx => ?_⟩
+          rcases (mem_take_succ bs.val i hi x).1 hx with hx | rfl
+          · exact h6 x hx
+          · rw [ha]; exact h4)
+    (by
+      intro i e hi
+      refine ⟨e, ?_⟩
+      simp only [check.type_choose_loop.body, next_lt bs i hi, bind_ok]
+      rcases bs.val[i] with ⟨c, b⟩
+      simp [check.branch_step])
+    (by intro i st hi; simp [check.type_choose_loop.body, next_ge bs i hi])
+    _ ⟨by simp, fun ty h => ⟨by rw [get!_eq _ _ hd]; exact h, by simp⟩⟩
+  refine ⟨r, hl, fun syn h => ?_⟩
+  obtain ⟨h1, h2⟩ := hr syn h
+  simp only [List.take_of_length_le (Nat.le_refl _)] at h1 h2
+  exact ⟨h1, h2⟩
+
+theorem type_list_lit_spec (ts : Slice Usize) (t : Usize) (syns : Slice check.Syn)
+    (hs : ∀ c ∈ ts.val, c.val < syns.val.length) :
+    ∃ r, check.type_list_lit ts t syns = ok r ∧ ∀ syn, r = .Ok syn →
+      ∀ ty, Sem syn ty → ∃ te, ty = .list te ∧ ∀ c ∈ ts.val, Sem syns.val[c.val]! te := by
+  unfold check.type_list_lit check.type_list_lit_loop
+  simp only [SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter, bind_ok, check.any_syn]
+  obtain ⟨r, hl, hr⟩ := slice_result (fun p => check.type_list_lit_loop.body t syns p.1 p.2) ts id
+    (fun i acc => ∀ ty, Sem acc ty → ∀ c ∈ ts.val.take i, Sem syns.val[c.val]! ty)
+    (by
+      intro i acc hi h1
+      have hc : ts.val[i].val < syns.val.length := hs _ (List.getElem_mem hi)
+      obtain ⟨r, hr, hri⟩ := join_step_ok acc ts.val[i] t syns hc
+      refine ⟨r, by simp [check.type_list_lit_loop.body, next_lt ts i hi, hr], fun acc' h ty hty => ?_⟩
+      obtain ⟨h2, h3⟩ := hri acc' h ty hty
+      intro x hx
+      rcases (mem_take_succ ts.val i hi x).1 hx with hx | rfl
+      · exact h1 ty h2 x hx
+      · exact h3)
+    (by intro i e hi; exact ⟨e, by simp [check.type_list_lit_loop.body, next_lt ts i hi]⟩)
+    (by intro i st hi; simp [check.type_list_lit_loop.body, next_ge ts i hi])
+    ⟨0#usize, .Any⟩ (by simp)
+  cases r with
+  | Err e => exact ⟨_, by simp [hl]; rfl, fun syn h => by cases h⟩
+  | Ok acc =>
+    obtain ⟨n, hn, hni⟩ := succ_spec acc.lists t
+    cases n with
+    | Err e => exact ⟨_, by simp [hl, hn]; rfl, fun syn h => by cases h⟩
+    | Ok m =>
+      refine ⟨_, by simp [hl, hn]; rfl, fun syn h ty hty => ?_⟩
+      cases h
+      have hm := hni m rfl
+      obtain ⟨u, hu⟩ := sem_lists hty
+      simp only at hu
+      rw [hm, wrap] at hu
+      refine ⟨wrap acc.lists.val u, hu, fun c hc => ?_⟩
+      have hacc : Sem acc (wrap acc.lists.val u) := by
+        unfold Sem at hty ⊢
+        simp only at hty
+        rcases hf : acc.flex with _ | b | ds <;> simp only [hf] at hty ⊢
+        · exact ⟨u, rfl⟩
+        · rw [hm, wrap] at hty
+          exact (LemmaCore.Ty.list.inj (hu.symm.trans hty))
+        · obtain ⟨es, hes, hsub⟩ := hty
+          rw [hm, wrap] at hes
+          exact ⟨es, LemmaCore.Ty.list.inj (hu.symm.trans hes), hsub⟩
+      exact hr acc rfl _ hacc c (by rwa [List.take_of_length_le (Nat.le_refl _)])
+
+theorem list_elem_spec (l b t : Usize) (syns : Slice check.Syn) (lists : Slice (Option Usize))
+    (hl : l.val < syns.val.length) :
+    ∃ r, check.list_elem l b t syns lists = ok r ∧ ∀ te, r = .Ok te → ListOp syns.val lists.val l b te := by
+  unfold check.list_elem
+  by_cases hb : lists.val.length ≤ b.val
+  · exact ⟨_, by simp [hb]; rfl, fun te h => by simp at h⟩
+  · have hb' : b.val < lists.val.length := by omega
+    have hof : ∃ x, check.is_list_of lists.val[b.val] l = ok x ∧ (x = true → lists.val[b.val] = some l) := by
+      unfold check.is_list_of
+      rcases lists.val[b.val] with _ | l'
+      · exact ⟨false, rfl, fun h => by cases h⟩
+      · by_cases he : l' = l
+        · subst he; exact ⟨true, by simp, fun _ => rfl⟩
+        · exact ⟨false, by simp [he], fun h => by cases h⟩
+    obtain ⟨x, hx, hxi⟩ := hof
+    cases x with
+    | false => exact ⟨_, by simp [hb, slice_index lists b hb', hx]; rfl, fun te h => by simp at h⟩
+    | true =>
+      obtain ⟨r, hr, hri⟩ := binder_ty_spec syns.val[l.val]
+      cases r with
+      | none => exact ⟨_, by simp [hb, slice_index lists b hb', hx, slice_index syns l hl, hr]; rfl,
+          fun te h => by simp at h⟩
+      | some te =>
+        refine ⟨_, by simp [hb, slice_index lists b hb', hx, slice_index syns l hl, hr]; rfl, fun te' h => ?_⟩
+        cases h
+        obtain ⟨h1, h2⟩ := hri te rfl
+        exact ⟨hb', by simp [hb', hxi rfl], by rw [get!_eq _ _ hl]; exact h1, by rw [get!_eq _ _ hl]; exact h2⟩
+
+theorem list_syn_spec (ty : program.Ty) (t : Usize) :
+    ∃ r, check.list_syn ty t = ok r ∧ ∀ syn, r = .Ok syn → ∀ u, Sem syn u → u = .list (absTy ty) := by
+  unfold check.list_syn
+  obtain ⟨n, hn, hni⟩ := succ_spec ty.lists t
+  cases n with
+  | Err e => exact ⟨_, by simp [hn]; rfl, fun syn h => by cases h⟩
+  | Ok m =>
+    refine ⟨_, by simp [hn]; rfl, fun syn h u hu => ?_⟩
+    cases h
+    simp only [Sem] at hu
+    rw [hu, hni m rfl]
+    rfl
+
+theorem op_is_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (o : program.Op)
+    (args : Slice program.Ty) (ty : program.Ty) :
+    ∃ b, check.op_is inst o args ty = ok b ∧ (b = true → OpIs inst o args.val ty) := by
+  unfold check.op_is
+  obtain ⟨r, hr⟩ := hl.op_type o args
+  cases r with
+  | none => exact ⟨false, by simp [hr], fun h => by cases h⟩
+  | some rt =>
+    obtain ⟨b, hb, hbi⟩ := ty_eq_spec rt ty
+    exact ⟨b, by simp [hr, hb], fun h => ⟨args, rt, rfl, hr, hbi h⟩⟩
+
+theorem pair_val (a b : program.Ty) : (Array.to_slice (Array.make 2#usize [a, b])).val = [a, b] := by
+  simp [Array.to_slice, Array.make]
+
+theorem fold_ok_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (k : program.FoldKind)
+    (ty : program.Ty) (zero : Option S) :
+    ∃ b, check.fold_ok inst k ty zero = ok b ∧ (b = true →
+      match k with
+      | .Sum => OpIs inst .Add [ty, ty] ty ∧ ∃ z kd, zero = some z ∧ absTy ty = .scalar kd ∧ inst.kind z = ok kd
+      | .Avg => OpIs inst .Add [ty, ty] ty ∧ OpIs inst .Div [ty, numberTy] ty
+      | .Product => OpIs inst .Mul [ty, ty] ty
+      | _ => True) := by
+  unfold check.fold_ok
+  cases k with
+  | Sum =>
+    obtain ⟨b, hb, hbi⟩ := op_is_spec inst hl .Add (Array.to_slice (Array.make 2#usize [ty, ty])) ty
+    cases b with
+    | false => exact ⟨false, by simp [lift, hb], fun h => by cases h⟩
+    | true =>
+      have hz : ∃ c, check.zero_fits inst zero ty = ok c ∧
+          (c = true → ∃ z kd, zero = some z ∧ absTy ty = .scalar kd ∧ inst.kind z = ok kd) := by
+        unfold check.zero_fits
+        cases zero with
+        | none => exact ⟨false, rfl, fun h => by cases h⟩
+        | some z =>
+          rcases ty with ⟨n, base⟩
+          by_cases h0 : n = 0#usize
+          · subst h0
+            cases base with
+            | Bool => exact ⟨false, by simp, fun h => by cases h⟩
+            | Inst es => exact ⟨false, by simp, fun h => by cases h⟩
+            | Scalar kd =>
+              obtain ⟨kz, hkz⟩ := hl.kind z
+              obtain ⟨c, hc, hci⟩ := same_eq kd kz
+              exact ⟨c, by simp [hkz, hc], fun h => ⟨z, kd, rfl, by simp [absTy, wrap, absBase],
+                by rw [hkz, hci.1 h]⟩⟩
+          · exact ⟨false, by simp [h0], fun h => by cases h⟩
+      obtain ⟨c, hc, hci⟩ := hz
+      refine ⟨c, by simp [lift, hb, hc], fun h => ⟨?_, hci h⟩⟩
+      have := hbi rfl
+      rwa [pair_val] at this
+  | Avg =>
+    obtain ⟨b, hb, hbi⟩ := op_is_spec inst hl .Add (Array.to_slice (Array.make 2#usize [ty, ty])) ty
+    cases b with
+    | false => exact ⟨false, by simp [lift, hb], fun h => by cases h⟩
+    | true =>
+      obtain ⟨c, hc, hci⟩ := op_is_spec inst hl .Div
+        (Array.to_slice (Array.make 2#usize [ty, ⟨0#usize, .Scalar .Number⟩])) ty
+      refine ⟨c, by simp [lift, hb, check.scalar_ty, hc], fun h => ⟨?_, ?_⟩⟩
+      · have := hbi rfl; rwa [pair_val] at this
+      · have := hci h; rwa [pair_val] at this
+  | Product =>
+    obtain ⟨b, hb, hbi⟩ := op_is_spec inst hl .Mul (Array.to_slice (Array.make 2#usize [ty, ty])) ty
+    refine ⟨b, by simp [lift, hb], fun h => ?_⟩
+    have := hbi h; rwa [pair_val] at this
+  | Min => exact ⟨true, by simp, fun _ => trivial⟩
+  | Max => exact ⟨true, by simp, fun _ => trivial⟩
+  | Count => exact ⟨true, by simp, fun _ => trivial⟩
+  | Any => exact ⟨true, by simp, fun _ => trivial⟩
+  | All => exact ⟨true, by simp, fun _ => trivial⟩
+
+theorem type_fold_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (k : program.FoldKind)
+    (body : Usize) (zero : Option S) (t : Usize) (syns : Slice check.Syn) (hb : body.val < syns.val.length) :
+    ∃ r, check.type_fold inst k body zero t syns = ok r ∧ ∀ syn, r = .Ok syn →
+      FoldLocal inst syns.val syn body zero k := by
+  have hsum : ∀ k', (k' = .Sum ∨ k' = .Avg ∨ k' = .Product) →
+      ∃ b, check.fold_ok inst k' (pickP syns.val[body.val]) zero = ok b ∧ (b = true →
+        match k' with
+        | .Sum => OpIs inst .Add [pickP syns.val[body.val], pickP syns.val[body.val]] (pickP syns.val[body.val]) ∧
+            ∃ z kd, zero = some z ∧ absTy (pickP syns.val[body.val]) = .scalar kd ∧ inst.kind z = ok kd
+        | .Avg => OpIs inst .Add [pickP syns.val[body.val], pickP syns.val[body.val]] (pickP syns.val[body.val]) ∧
+            OpIs inst .Div [pickP syns.val[body.val], numberTy] (pickP syns.val[body.val])
+        | .Product => OpIs inst .Mul [pickP syns.val[body.val], pickP syns.val[body.val]] (pickP syns.val[body.val])
+        | _ => True) := fun k' _ => fold_ok_spec inst hl k' _ zero
+  unfold check.type_fold
+  cases k with
+  | Count =>
+    refine ⟨_, by simp [check.scalar_ty, syn_of_ty_eq]; rfl, fun syn h => ?_⟩
+    cases h
+    intro ty hty
+    simpa [Sem, wrap, absBase] using hty
+  | Any =>
+    obtain ⟨b, hb', hbi⟩ := fits_spec syns.val[body.val] ⟨0#usize, .Bool⟩
+    cases b with
+    | false => exact ⟨_, by simp [slice_index syns body hb, check.bool_ty, hb']; rfl, fun syn h => by simp at h⟩
+    | true =>
+      refine ⟨_, by simp [slice_index syns body hb, check.bool_ty, hb', check.bool_syn]; rfl, fun syn h => ?_⟩
+      cases h
+      exact ⟨by rw [get!_eq _ _ hb]; simpa [absTy, wrap, absBase] using hbi rfl, fun ty h => (bool_sem ty).1 h⟩
+  | All =>
+    obtain ⟨b, hb', hbi⟩ := fits_spec syns.val[body.val] ⟨0#usize, .Bool⟩
+    cases b with
+    | false => exact ⟨_, by simp [slice_index syns body hb, check.bool_ty, hb']; rfl, fun syn h => by simp at h⟩
+    | true =>
+      refine ⟨_, by simp [slice_index syns body hb, check.bool_ty, hb', check.bool_syn]; rfl, fun syn h => ?_⟩
+      cases h
+      exact ⟨by rw [get!_eq _ _ hb]; simpa [absTy, wrap, absBase] using hbi rfl, fun ty h => (bool_sem ty).1 h⟩
+  | Min =>
+    refine ⟨_, by simp [slice_index syns body hb]; rfl, fun syn h => ?_⟩
+    cases h
+    intro ty hty; rw [get!_eq _ _ hb]; exact hty
+  | Max =>
+    refine ⟨_, by simp [slice_index syns body hb]; rfl, fun syn h => ?_⟩
+    cases h
+    intro ty hty; rw [get!_eq _ _ hb]; exact hty
+  | Sum =>
+    obtain ⟨b, hb', hbi⟩ := hsum .Sum (Or.inl rfl)
+    cases b with
+    | false => exact ⟨_, by simp [slice_index syns body hb, pick_eq, hb']; rfl, fun syn h => by simp at h⟩
+    | true =>
+      refine ⟨_, by simp [slice_index syns body hb, pick_eq, hb', syn_of_ty_eq]; rfl, fun syn h => ?_⟩
+      cases h
+      obtain ⟨h1, h2⟩ := hbi rfl
+      exact ⟨_, by rw [get!_eq _ _ hb]; exact sem_pick _, h1, h2, fun ty h => (sem_syn_of_ty _ ty).1 h⟩
+  | Avg =>
+    obtain ⟨b, hb', hbi⟩ := hsum .Avg (Or.inr (Or.inl rfl))
+    cases b with
+    | false => exact ⟨_, by simp [slice_index syns body hb, pick_eq, hb']; rfl, fun syn h => by simp at h⟩
+    | true =>
+      refine ⟨_, by simp [slice_index syns body hb, pick_eq, hb', syn_of_ty_eq]; rfl, fun syn h => ?_⟩
+      cases h
+      obtain ⟨h1, h2⟩ := hbi rfl
+      exact ⟨_, by rw [get!_eq _ _ hb]; exact sem_pick _, h1, h2, fun ty h => (sem_syn_of_ty _ ty).1 h⟩
+  | Product =>
+    obtain ⟨b, hb', hbi⟩ := hsum .Product (Or.inr (Or.inr rfl))
+    cases b with
+    | false => exact ⟨_, by simp [slice_index syns body hb, pick_eq, hb']; rfl, fun syn h => by simp at h⟩
+    | true =>
+      refine ⟨_, by simp [slice_index syns body hb, pick_eq, hb', syn_of_ty_eq]; rfl, fun syn h => ?_⟩
+      cases h
+      exact ⟨_, by rw [get!_eq _ _ hb]; exact sem_pick _, hbi rfl, fun ty h => (sem_syn_of_ty _ ty).1 h⟩
+
+theorem type_lit_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (l : program.Lit S) :
+    ∃ syn, check.type_lit inst l = ok syn ∧
+      match l with
+      | .Bool _ => ∀ ty, Sem syn ty → ty = .bool
+      | .Scalar s => ∃ k, inst.kind s = ok k ∧ ∀ ty, Sem syn ty → ty = .scalar k := by
+  cases l with
+  | Bool b => exact ⟨_, by simp [check.type_lit, check.bool_syn], fun ty h => (bool_sem ty).1 h⟩
+  | Scalar s =>
+    obtain ⟨k, hk⟩ := hl.kind s
+    refine ⟨_, by simp [check.type_lit, hk, check.scalar_ty, syn_of_ty_eq]; rfl, k, hk, fun ty h => ?_⟩
+    simpa [Sem, wrap, absBase] using h
+
+/-- Typing a term returns `ok`, and on acceptance establishes `TLocal`. -/
+theorem type_term_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (P : program.Program S)
+    (term : program.Term S) (t : Usize) (syns : Slice check.Syn) (lists : Slice (Option Usize))
+    (hlen : syns.val.length = t.val) (hk : ∀ k ∈ kidsOf term, k.1.val < t.val) :
+    ∃ r, check.type_term inst P term t syns lists = ok r ∧ ∀ syn, r = .Ok syn →
+      TLocal inst P syns.val lists.val t.val syn term := by
+  have hk' : ∀ k ∈ kidsOf term, k.1.val < syns.val.length := fun k h => hlen ▸ hk k h
+  cases term with
+  | Lit l =>
+    obtain ⟨syn, hs, hi⟩ := type_lit_spec inst hl l
+    refine ⟨_, by simp only [check.type_term, hs, bind_ok]; rfl, fun syn' h => ?_⟩
+    cases h
+    cases l <;> exact hi
+  | Veto m => exact ⟨_, rfl, fun _ _ => trivial⟩
+  | Param d i =>
+    obtain ⟨r, hr, hi⟩ := type_param_spec P d i t
+    exact ⟨r, hr, hi⟩
+  | Result d i =>
+    obtain ⟨r, hr, hi⟩ := type_result_spec P d i t
+    exact ⟨r, hr, hi⟩
+  | Rows d i =>
+    obtain ⟨r, hr, hi⟩ := type_rows_spec P d i t
+    exact ⟨r, hr, hi⟩
+  | Bound b =>
+    obtain ⟨r, hr, hi⟩ := type_bound_spec b t syns lists hlen
+    exact ⟨r, hr, hi⟩
+  | Implicit g =>
+    obtain ⟨r, hr, hi⟩ := type_implicit_spec P g t
+    exact ⟨r, hr, hi⟩
+  | Project r f =>
+    obtain ⟨x, hx, hi⟩ := type_project_spec P r f t syns (hk' (r, none) (by simp [kidsOf]))
+    exact ⟨x, hx, fun syn h => by
+      obtain ⟨h1, ds, fty, h2, h3, h4, h5⟩ := hi syn h
+      exact ⟨h1, ds, fty, h2, h3, h4, h5⟩⟩
+  | Apply d n args provides =>
+    obtain ⟨x, hx, hi⟩ := type_apply_spec P d (alloc.vec.Vec.deref args) (alloc.vec.Vec.deref provides) t syns
+      (fun a ha => hk' (a.2, none) (by simp [kidsOf]; exact Or.inl ⟨a.1, by simpa using ha⟩))
+      (fun a ha => hk' (a.2, none) (by simp [kidsOf]; exact Or.inr ⟨a.1, by simpa using ha⟩))
+    exact ⟨x, by simp only [check.type_term]; exact hx, fun syn h => by have := hi syn h; simp only [deref_val] at this; exact this⟩
+  | Select key cands =>
+    obtain ⟨x, hx, hi⟩ := type_select_spec key (alloc.vec.Vec.deref cands) t syns
+      (hk' (key, none) (by simp [kidsOf]))
+      (fun c hc => hk' (c.2, none) (by simp [kidsOf]; exact Or.inr ⟨c.1, by simpa using hc⟩))
+    exact ⟨x, by simp only [check.type_term]; exact hx, fun syn h => by have := hi syn h; simp only [deref_val] at this; exact this⟩
+  | Op o ts =>
+    obtain ⟨x, hx, hi⟩ := type_op_spec inst hl o (alloc.vec.Vec.deref ts) t syns
+      (fun c hc => hk' (c, none) (by simp [kidsOf]; simpa using hc))
+    exact ⟨x, by simp only [check.type_term]; exact hx, fun syn h => by have := hi syn h; simp only [deref_val] at this; exact this⟩
+  | And ts =>
+    obtain ⟨x, hx, hi⟩ := type_junction_spec (alloc.vec.Vec.deref ts) syns
+      (fun c hc => hk' (c, none) (by simp [kidsOf]; simpa using hc))
+    exact ⟨x, by simp only [check.type_term]; exact hx, fun syn h => by have := hi syn h; simp only [deref_val] at this; exact this⟩
+  | Or ts =>
+    obtain ⟨x, hx, hi⟩ := type_junction_spec (alloc.vec.Vec.deref ts) syns
+      (fun c hc => hk' (c, none) (by simp [kidsOf]; simpa using hc))
+    exact ⟨x, by simp only [check.type_term]; exact hx, fun syn h => by have := hi syn h; simp only [deref_val] at this; exact this⟩
+  | Choose d bs =>
+    obtain ⟨x, hx, hi⟩ := type_choose_spec d (alloc.vec.Vec.deref bs) t syns
+      (hk' (d, none) (by simp [kidsOf]))
+      (fun b hb => ⟨hk' (b.1, none) (by simp [kidsOf]; exact Or.inr ⟨b.1, b.2, by simpa using hb, by simp⟩),
+        hk' (b.2, none) (by simp [kidsOf]; exact Or.inr ⟨b.1, b.2, by simpa using hb, by simp⟩)⟩)
+    exact ⟨x, by simp only [check.type_term]; exact hx, fun syn h => by have := hi syn h; simp only [deref_val] at this; exact this⟩
+  | IsVeto c =>
+    exact ⟨_, by simp [check.type_term, check.bool_syn]; rfl, fun syn h => by
+      cases h; exact fun ty h => (bool_sem ty).1 h⟩
+  | ListLit ts =>
+    obtain ⟨x, hx, hi⟩ := type_list_lit_spec (alloc.vec.Vec.deref ts) t syns
+      (fun c hc => hk' (c, none) (by simp [kidsOf]; simpa using hc))
+    exact ⟨x, by simp only [check.type_term]; exact hx, fun syn h => by have := hi syn h; simp only [deref_val] at this; exact this⟩
+  | EmptyList =>
+    refine ⟨_, rfl, fun syn h => ?_⟩
+    cases h
+    intro ty hty
+    obtain ⟨u, hu⟩ := hty
+    exact ⟨u, by simpa [wrap] using hu⟩
+  | Map l b body =>
+    obtain ⟨x, hx, hi⟩ := list_elem_spec l b t syns lists (hk' (l, none) (by simp [kidsOf]))
+    have hbd := hk' (body, some b) (by simp [kidsOf])
+    cases x with
+    | Err e => exact ⟨_, by simp [check.type_term, hx]; rfl, fun syn h => by cases h⟩
+    | Ok te =>
+      obtain ⟨n, hn, hni⟩ := succ_spec syns.val[body.val].lists t
+      cases n with
+      | Err e => exact ⟨_, by simp [check.type_term, hx, slice_index syns body hbd, hn]; rfl,
+          fun syn h => by cases h⟩
+      | Ok m =>
+        refine ⟨_, by simp [check.type_term, hx, slice_index syns body hbd, hn]; rfl, fun syn h => ?_⟩
+        cases h
+        refine ⟨te, hi te rfl, fun ty hty => ?_⟩
+        rw [get!_eq _ _ hbd]
+        have hm := hni m rfl
+        unfold Sem at hty ⊢
+        simp only at hty ⊢
+        rw [hm] at hty
+        rcases hf : syns.val[body.val].flex with _ | bs | ds <;> simp only [hf] at hty ⊢
+        · obtain ⟨u, rfl⟩ := hty; exact ⟨_, rfl, u, rfl⟩
+        · exact ⟨_, hty, rfl⟩
+        · obtain ⟨es, rfl, hes⟩ := hty; exact ⟨_, rfl, es, rfl, hes⟩
+  | Fold k l b body z =>
+    obtain ⟨x, hx, hi⟩ := list_elem_spec l b t syns lists (hk' (l, none) (by simp [kidsOf]))
+    have hbd := hk' (body, some b) (by simp [kidsOf])
+    cases x with
+    | Err e => exact ⟨_, by simp [check.type_term, hx]; rfl, fun syn h => by cases h⟩
+    | Ok te =>
+      obtain ⟨r, hr, hri⟩ := type_fold_spec inst hl k body z t syns hbd
+      exact ⟨r, by simp [check.type_term, hx, hr], fun syn h => ⟨te, hi te rfl, hri syn h⟩⟩
+  | Filter l b body =>
+    obtain ⟨x, hx, hi⟩ := list_elem_spec l b t syns lists (hk' (l, none) (by simp [kidsOf]))
+    have hbd := hk' (body, some b) (by simp [kidsOf])
+    cases x with
+    | Err e => exact ⟨_, by simp [check.type_term, hx]; rfl, fun syn h => by cases h⟩
+    | Ok te =>
+      obtain ⟨rb, hrb, hrbi⟩ := require_bool_spec body syns hbd
+      cases rb with
+      | Err e => exact ⟨_, by simp [check.type_term, hx, hrb]; rfl, fun syn h => by cases h⟩
+      | Ok u =>
+        obtain ⟨r, hr, hri⟩ := list_syn_spec te t
+        exact ⟨r, by simp [check.type_term, hx, hrb, hr], fun syn h =>
+          ⟨te, hi te rfl, hrbi rfl, hri syn h⟩⟩
+  | «Sort» l b body desc =>
+    obtain ⟨x, hx, hi⟩ := list_elem_spec l b t syns lists (hk' (l, none) (by simp [kidsOf]))
+    cases x with
+    | Err e => exact ⟨_, by simp [check.type_term, hx]; rfl, fun syn h => by cases h⟩
+    | Ok te =>
+      obtain ⟨r, hr, hri⟩ := list_syn_spec te t
+      exact ⟨r, by simp [check.type_term, hx, hr], fun syn h => ⟨te, hi te rfl, hri syn h⟩⟩
+  | Find l b body =>
+    obtain ⟨x, hx, hi⟩ := list_elem_spec l b t syns lists (hk' (l, none) (by simp [kidsOf]))
+    have hbd := hk' (body, some b) (by simp [kidsOf])
+    cases x with
+    | Err e => exact ⟨_, by simp [check.type_term, hx]; rfl, fun syn h => by cases h⟩
+    | Ok te =>
+      obtain ⟨rb, hrb, hrbi⟩ := require_bool_spec body syns hbd
+      cases rb with
+      | Err e => exact ⟨_, by simp [check.type_term, hx, hrb]; rfl, fun syn h => by cases h⟩
+      | Ok u =>
+        refine ⟨_, by simp [check.type_term, hx, hrb, syn_of_ty_eq]; rfl, fun syn h => ?_⟩
+        cases h
+        exact ⟨te, hi te rfl, hrbi rfl, fun ty h => (sem_syn_of_ty _ ty).1 h⟩
+  | First c =>
+    have hc := hk' (c, none) (by simp [kidsOf])
+    obtain ⟨o, ho, hoi⟩ := elem_spec syns.val[c.val]
+    cases o with
+    | none => exact ⟨_, by simp [check.type_term, slice_index syns c hc, ho]; rfl, fun syn h => by simp at h⟩
+    | some e =>
+      refine ⟨_, by simp [check.type_term, slice_index syns c hc, ho]; rfl, fun syn h => ?_⟩
+      cases h
+      intro ty hty; rw [get!_eq _ _ hc]; exact hoi e rfl ty hty
+  | Last c =>
+    have hc := hk' (c, none) (by simp [kidsOf])
+    obtain ⟨o, ho, hoi⟩ := elem_spec syns.val[c.val]
+    cases o with
+    | none => exact ⟨_, by simp [check.type_term, slice_index syns c hc, ho]; rfl, fun syn h => by simp at h⟩
+    | some e =>
+      refine ⟨_, by simp [check.type_term, slice_index syns c hc, ho]; rfl, fun syn h => ?_⟩
+      cases h
+      intro ty hty; rw [get!_eq _ _ hc]; exact hoi e rfl ty hty
+  | Top l c =>
+    have hl' := hk' (l, none) (by simp [kidsOf])
+    have hc := hk' (c, none) (by simp [kidsOf])
+    obtain ⟨b, hb, hbi⟩ := fits_spec syns.val[c.val] ⟨0#usize, .Scalar .Number⟩
+    cases b with
+    | false => exact ⟨_, by simp [check.type_term, slice_index syns c hc, check.scalar_ty, hb]; rfl,
+        fun syn h => by simp at h⟩
+    | true =>
+      obtain ⟨o, ho, hoi⟩ := as_list_spec syns.val[l.val]
+      cases o with
+      | none => exact ⟨_, by simp [check.type_term, slice_index syns c hc, check.scalar_ty, hb,
+          slice_index syns l hl', ho]; rfl, fun syn h => by simp at h⟩
+      | some x =>
+        refine ⟨_, by simp [check.type_term, slice_index syns c hc, check.scalar_ty, hb,
+          slice_index syns l hl', ho]; rfl, fun syn h => ?_⟩
+        cases h
+        refine ⟨by rw [get!_eq _ _ hc]; simpa [absTy, wrap, absBase] using hbi rfl, fun ty hty => ?_⟩
+        rw [get!_eq _ _ hl']
+        exact hoi x rfl ty hty
+  | Append l r =>
+    have hl' := hk' (l, none) (by simp [kidsOf])
+    have hr' := hk' (r, none) (by simp [kidsOf])
+    obtain ⟨x, hx, hxi⟩ := join_spec syns.val[l.val] syns.val[r.val] t
+    cases x with
+    | Err e => exact ⟨_, by simp [check.type_term, slice_index syns l hl', slice_index syns r hr', hx]; rfl,
+        fun syn h => by cases h⟩
+    | Ok o =>
+      cases o with
+      | none => exact ⟨_, by simp [check.type_term, slice_index syns l hl', slice_index syns r hr', hx]; rfl,
+          fun syn h => by simp at h⟩
+      | some j =>
+        obtain ⟨o2, ho2, ho2i⟩ := as_list_spec j
+        cases o2 with
+        | none =>
+          have e : check.type_term inst P (.Append l r) t syns lists =
+              ok (.Err ⟨.Term t, .NotAList⟩) := by
+            simp [check.type_term, slice_index syns l hl', slice_index syns r hr', hx, ho2]
+          exact ⟨_, e, fun syn h => by simp at h⟩
+        | some y =>
+          refine ⟨_, by simp [check.type_term, slice_index syns l hl', slice_index syns r hr', hx, ho2]; rfl,
+            fun syn h => ?_⟩
+          cases h
+          intro ty hty
+          obtain ⟨h1, h2⟩ := ho2i y rfl ty hty
+          obtain ⟨h3, h4⟩ := hxi j rfl ty h1
+          rw [get!_eq _ _ hl', get!_eq _ _ hr']
+          exact ⟨h3, h4, h2⟩
+
+end LemmaVerified

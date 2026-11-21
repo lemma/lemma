@@ -1,0 +1,2217 @@
+//! The checker (`CORE.md` 6): typing and the one cycle check.
+//!
+//! [`check`] accepts a program or rejects it with the site and the reason.
+//! `core/verified/LemmaVerified/Checker.lean` proves that an accepted program is
+//! well typed (`LemmaCore.WTProgram`) and ranked (`LemmaCore.Ranked`), so type
+//! soundness and termination hold for it.
+//!
+//! It runs in passes, each a loop:
+//!
+//! 1. Per term, in id order: its children come before it, its scope (the definition
+//!    whose parameters it reads, the element binders it reads freely), and its type.
+//!    Terms are shared, so a term's facts hold in every context that binds its free
+//!    binders: an element binder is bound by one list operator, whose list fixes the
+//!    binder's type.
+//! 2. Per member (parameter, result, provider, implicit): its terms have no free
+//!    binder, read only its own definition, and fit its declared type.
+//! 3. Ranks (`LemmaCore.Ranked`): the bound a term needs (`Bnd`) is computed from the
+//!    ranks of the members it reads, and a member's rank must be at least the bound of
+//!    every term that binds it. Starting from zero, a pass computes the bounds from the
+//!    ranks and raises the ranks to the bounds; the program is accepted when a pass
+//!    raises nothing. A cycle raises some rank on every pass and is rejected.
+//!
+//! A type is synthesized with what the model leaves open: `veto` has every type, and
+//! an application of `d` is an instance of every set of definitions containing `d`
+//! ([`Flex`]).
+
+use crate::program::{
+    Base, Def, DefId, FoldKind, ImplicitId, Lit, NameId, Op, ParamDecl, ParamKind, Pred, Program,
+    ResultDecl, RootBinding, Scalar, ScalarKind, Term, TermId, Ty,
+};
+
+/// The base of a synthesized type.
+#[derive(Clone)]
+pub enum Flex {
+    /// Every type: a `veto`.
+    Any,
+    Exact(Base),
+    /// An instance of every set of definitions containing these.
+    AtLeast(Vec<DefId>),
+}
+
+/// A synthesized type: `lists` list constructors around a [`Flex`]. The term has
+/// every type the shape describes.
+#[derive(Clone)]
+pub struct Syn {
+    pub lists: usize,
+    pub flex: Flex,
+}
+
+/// Where a rejection is.
+pub enum Site {
+    Term(TermId),
+    Param(DefId, usize),
+    Result(DefId, usize),
+    Provider(DefId, usize),
+    Implicit(ImplicitId),
+}
+
+pub enum Reason {
+    /// A child id is not smaller than its parent's.
+    ChildNotBefore,
+    /// A term id outside the program.
+    UnknownTerm,
+    UnknownDef,
+    UnknownParam,
+    UnknownResult,
+    UnknownImplicit,
+    UnknownBinder,
+    UnknownName,
+    /// A term reads parameters of two definitions.
+    OwnerConflict,
+    /// A member's term reads parameters of another definition.
+    WrongOwner,
+    /// A member's term reads an element binder outside its list operator.
+    Unscoped,
+    /// An element binder that no list operator binds, or two list operators bind.
+    BinderNotBound,
+    /// An element binder read in a term that comes before its list.
+    BinderAfterList,
+    TypeMismatch,
+    NotAList,
+    NotARecord,
+    NotAScalar,
+    NoField,
+    FieldTypesDiffer,
+    /// An operator whose operands all have every type.
+    NoOperandType,
+    OperatorType,
+    FoldType,
+    /// A parameter whose kind does not fit its type.
+    KindMismatch,
+    /// A dependency cycle (`CORE.md` 6.2) through the member at the site.
+    Cycle,
+    /// A vector or a number beyond the machine's size.
+    TooLarge,
+}
+
+pub struct Rejection {
+    pub site: Site,
+    pub reason: Reason,
+}
+
+/// The facts of a term that depend on its context: the definition whose parameters
+/// and results it reads, and the element binders it reads freely.
+pub struct Scope {
+    pub owner: Option<DefId>,
+    pub free: Vec<usize>,
+}
+
+/// The rank of every member.
+pub struct Ranks {
+    pub params: Vec<Vec<usize>>,
+    pub results: Vec<Vec<usize>>,
+    pub implicits: Vec<usize>,
+}
+
+/// An accepted program's types, bounds and ranks.
+pub struct Checked {
+    pub syns: Vec<Syn>,
+    pub needs: Vec<usize>,
+    pub ranks: Ranks,
+}
+
+fn reject<T>(site: Site, reason: Reason) -> Result<T, Rejection> {
+    Err(Rejection { site, reason })
+}
+
+fn push_checked<T>(v: Vec<T>, x: T, t: TermId) -> Result<Vec<T>, Rejection> {
+    if v.len() == usize::MAX {
+        return reject(Site::Term(t), Reason::TooLarge);
+    }
+    let mut v = v;
+    v.push(x);
+    Ok(v)
+}
+
+fn succ(x: usize, t: TermId) -> Result<usize, Rejection> {
+    if x == usize::MAX {
+        return reject(Site::Term(t), Reason::TooLarge);
+    }
+    Ok(x + 1)
+}
+
+fn larger(a: usize, b: usize) -> usize {
+    if a < b {
+        b
+    } else {
+        a
+    }
+}
+
+/* ---------------------------------------------------------------- types */
+
+fn contains(v: &[usize], x: usize) -> bool {
+    let mut found = false;
+    for y in v {
+        if *y == x {
+            found = true;
+        }
+    }
+    found
+}
+
+fn subset(a: &[usize], b: &[usize]) -> bool {
+    let mut all = true;
+    for x in a {
+        if !contains(b, *x) {
+            all = false;
+        }
+    }
+    all
+}
+
+fn same_ids(a: &[usize], b: &[usize]) -> bool {
+    let mut same = a.len() == b.len();
+    let mut i = 0;
+    while i < a.len() {
+        if same && a[i] != b[i] {
+            same = false;
+        }
+        i += 1;
+    }
+    same
+}
+
+/// The first index found: `found`, or `i` when it is a hit.
+fn first_index(found: Option<usize>, i: usize, hit: bool) -> Option<usize> {
+    match found {
+        Some(j) => Some(j),
+        None => {
+            if hit {
+                Some(i)
+            } else {
+                None
+            }
+        }
+    }
+}
+
+fn base_eq(a: &Base, b: &Base) -> bool {
+    match a {
+        Base::Bool => matches!(b, Base::Bool),
+        Base::Scalar(k) => match b {
+            Base::Scalar(l) => k.same(*l),
+            Base::Bool | Base::Inst(_) => false,
+        },
+        Base::Inst(ds) => match b {
+            Base::Inst(es) => same_ids(ds, es),
+            Base::Bool | Base::Scalar(_) => false,
+        },
+    }
+}
+
+fn ty_eq(a: &Ty, b: &Ty) -> bool {
+    a.lists == b.lists && base_eq(&a.base, &b.base)
+}
+
+fn scalar_ty(kind: ScalarKind) -> Ty {
+    Ty {
+        lists: 0,
+        base: Base::Scalar(kind),
+    }
+}
+
+fn bool_syn() -> Syn {
+    Syn {
+        lists: 0,
+        flex: Flex::Exact(Base::Bool),
+    }
+}
+
+fn bool_ty() -> Ty {
+    Ty {
+        lists: 0,
+        base: Base::Bool,
+    }
+}
+
+fn syn_of_ty(ty: Ty) -> Syn {
+    Syn {
+        lists: ty.lists,
+        flex: Flex::Exact(ty.base),
+    }
+}
+
+/// A type the term has.
+fn pick(s: Syn) -> Ty {
+    match s.flex {
+        Flex::Any => Ty {
+            lists: s.lists,
+            base: Base::Bool,
+        },
+        Flex::Exact(base) => Ty {
+            lists: s.lists,
+            base,
+        },
+        Flex::AtLeast(ds) => Ty {
+            lists: s.lists,
+            base: Base::Inst(ds),
+        },
+    }
+}
+
+fn is_any(f: &Flex) -> bool {
+    matches!(f, Flex::Any)
+}
+
+/// Whether the term has type `ty`.
+fn fits(s: &Syn, ty: &Ty) -> bool {
+    match &s.flex {
+        Flex::Any => s.lists <= ty.lists,
+        Flex::Exact(base) => s.lists == ty.lists && base_eq(base, &ty.base),
+        Flex::AtLeast(ds) => {
+            s.lists == ty.lists
+                && match &ty.base {
+                    Base::Inst(es) => subset(ds, es),
+                    Base::Bool | Base::Scalar(_) => false,
+                }
+        }
+    }
+}
+
+fn union_step(
+    out: Result<Vec<usize>, Rejection>,
+    x: usize,
+    t: TermId,
+) -> Result<Vec<usize>, Rejection> {
+    let out = out?;
+    if contains(&out, x) {
+        Ok(out)
+    } else {
+        push_checked(out, x, t)
+    }
+}
+
+fn union(ds: Vec<usize>, es: &[usize], t: TermId) -> Result<Vec<usize>, Rejection> {
+    let mut out = Ok(ds);
+    for x in es {
+        out = union_step(out, *x, t);
+    }
+    out
+}
+
+/// The types two terms both have, if they share one.
+fn join(a: Syn, b: Syn, t: TermId) -> Result<Option<Syn>, Rejection> {
+    if is_any(&a.flex) {
+        if a.lists <= b.lists {
+            return Ok(Some(b));
+        }
+        if is_any(&b.flex) {
+            return Ok(Some(a));
+        }
+        return Ok(None);
+    }
+    if is_any(&b.flex) {
+        if b.lists <= a.lists {
+            return Ok(Some(a));
+        }
+        return Ok(None);
+    }
+    if a.lists != b.lists {
+        return Ok(None);
+    }
+    let lists = a.lists;
+    match a.flex {
+        Flex::Any => Ok(None),
+        Flex::Exact(x) => match b.flex {
+            Flex::Exact(y) => {
+                if base_eq(&x, &y) {
+                    Ok(Some(Syn {
+                        lists,
+                        flex: Flex::Exact(x),
+                    }))
+                } else {
+                    Ok(None)
+                }
+            }
+            Flex::AtLeast(ds) => match x {
+                Base::Inst(es) => {
+                    if subset(&ds, &es) {
+                        Ok(Some(Syn {
+                            lists,
+                            flex: Flex::Exact(Base::Inst(es)),
+                        }))
+                    } else {
+                        Ok(None)
+                    }
+                }
+                Base::Bool | Base::Scalar(_) => Ok(None),
+            },
+            Flex::Any => Ok(None),
+        },
+        Flex::AtLeast(ds) => match b.flex {
+            Flex::Exact(y) => match y {
+                Base::Inst(es) => {
+                    if subset(&ds, &es) {
+                        Ok(Some(Syn {
+                            lists,
+                            flex: Flex::Exact(Base::Inst(es)),
+                        }))
+                    } else {
+                        Ok(None)
+                    }
+                }
+                Base::Bool | Base::Scalar(_) => Ok(None),
+            },
+            Flex::AtLeast(es) => {
+                let all = union(ds, &es, t)?;
+                Ok(Some(Syn {
+                    lists,
+                    flex: Flex::AtLeast(all),
+                }))
+            }
+            Flex::Any => Ok(None),
+        },
+    }
+}
+
+/// The types of a term that are lists.
+fn as_list(s: Syn) -> Option<Syn> {
+    if s.lists >= 1 {
+        return Some(s);
+    }
+    if is_any(&s.flex) {
+        return Some(Syn {
+            lists: 1,
+            flex: Flex::Any,
+        });
+    }
+    None
+}
+
+/// The element types of a list term.
+fn elem(s: Syn) -> Option<Syn> {
+    if s.lists >= 1 {
+        return Some(Syn {
+            lists: s.lists - 1,
+            flex: s.flex,
+        });
+    }
+    if is_any(&s.flex) {
+        return Some(s);
+    }
+    None
+}
+
+/// The type of the element binder of a list operator over a term of type `s`.
+fn binder_ty(s: &Syn) -> Option<Ty> {
+    if s.lists >= 1 {
+        return Some(pick(Syn {
+            lists: s.lists - 1,
+            flex: s.flex.clone(),
+        }));
+    }
+    if is_any(&s.flex) {
+        return Some(bool_ty());
+    }
+    None
+}
+
+/// The definitions a record term is an instance of.
+fn inst_defs(s: &Syn) -> Option<Vec<DefId>> {
+    if s.lists != 0 {
+        return None;
+    }
+    match &s.flex {
+        Flex::Exact(Base::Inst(ds)) => Some(ds.clone()),
+        Flex::AtLeast(ds) => Some(ds.clone()),
+        Flex::Exact(Base::Bool) | Flex::Exact(Base::Scalar(_)) | Flex::Any => None,
+    }
+}
+
+fn is_scalar(s: &Syn) -> bool {
+    s.lists == 0
+        && match &s.flex {
+            Flex::Any => true,
+            Flex::Exact(Base::Scalar(_)) => true,
+            Flex::Exact(Base::Bool) | Flex::Exact(Base::Inst(_)) | Flex::AtLeast(_) => false,
+        }
+}
+
+/// A field of a definition: its parameter or its result of that name, the
+/// parameter first (`LemmaCore.fieldTerm`).
+enum Field {
+    Param(usize),
+    Result(usize),
+}
+
+fn find_param(params: &[ParamDecl], f: NameId) -> Option<usize> {
+    let mut found = None;
+    let mut i = 0;
+    while i < params.len() {
+        found = first_index(found, i, params[i].name == f);
+        i += 1;
+    }
+    found
+}
+
+fn find_result(results: &[ResultDecl], f: NameId) -> Option<usize> {
+    let mut found = None;
+    let mut i = 0;
+    while i < results.len() {
+        found = first_index(found, i, results[i].name == f);
+        i += 1;
+    }
+    found
+}
+
+fn field_of(def: &Def, f: NameId) -> Option<Field> {
+    if let Some(i) = find_param(&def.params, f) {
+        return Some(Field::Param(i));
+    }
+    if let Some(i) = find_result(&def.results, f) {
+        return Some(Field::Result(i));
+    }
+    None
+}
+
+fn field_ty(def: &Def, f: NameId) -> Option<Ty> {
+    match field_of(def, f) {
+        Some(Field::Param(i)) => Some(def.params[i].ty.clone()),
+        Some(Field::Result(i)) => Some(def.results[i].ty.clone()),
+        None => None,
+    }
+}
+
+/* ---------------------------------------------------------------- scopes */
+
+type Kids = Vec<(TermId, Option<usize>)>;
+
+fn kid_step(out: Result<Kids, Rejection>, c: TermId, t: TermId) -> Result<Kids, Rejection> {
+    push_checked(out?, (c, None), t)
+}
+
+fn kids_ids(out: Kids, ids: &[TermId], t: TermId) -> Result<Kids, Rejection> {
+    let mut out = Ok(out);
+    for c in ids {
+        out = kid_step(out, *c, t);
+    }
+    out
+}
+
+fn kids_pairs(out: Kids, pairs: &[(usize, TermId)], t: TermId) -> Result<Kids, Rejection> {
+    let mut out = Ok(out);
+    for pair in pairs {
+        out = kid_step(out, pair.1, t);
+    }
+    out
+}
+
+fn kids_candidates<S>(
+    out: Kids,
+    candidates: &[(Option<S>, TermId)],
+    t: TermId,
+) -> Result<Kids, Rejection> {
+    let mut out = Ok(out);
+    for candidate in candidates {
+        out = kid_step(out, candidate.1, t);
+    }
+    out
+}
+
+fn kids_branches(out: Kids, branches: &[(TermId, TermId)], t: TermId) -> Result<Kids, Rejection> {
+    let mut out = Ok(out);
+    for branch in branches {
+        out = kid_step(kid_step(out, branch.0, t), branch.1, t);
+    }
+    out
+}
+
+fn kids_list_op(list: TermId, binder: usize, body: TermId, t: TermId) -> Result<Kids, Rejection> {
+    push_checked(
+        push_checked(Vec::new(), (list, None), t)?,
+        (body, Some(binder)),
+        t,
+    )
+}
+
+fn kids_one(c: TermId, t: TermId) -> Result<Kids, Rejection> {
+    push_checked(Vec::new(), (c, None), t)
+}
+
+fn kids_two(a: TermId, b: TermId, t: TermId) -> Result<Kids, Rejection> {
+    push_checked(push_checked(Vec::new(), (a, None), t)?, (b, None), t)
+}
+
+/// The children of a term, each with the binder its list operator binds in it.
+fn children<S>(term: &Term<S>, t: TermId) -> Result<Kids, Rejection> {
+    match term {
+        Term::Lit(_)
+        | Term::Veto(_)
+        | Term::Param(_, _)
+        | Term::Result(_, _)
+        | Term::Bound(_)
+        | Term::Implicit(_)
+        | Term::Rows(_, _)
+        | Term::EmptyList => Ok(Vec::new()),
+        Term::Project(r, _) => kids_one(*r, t),
+        Term::Apply { args, provides, .. } => {
+            let out = kids_pairs(Vec::new(), args, t)?;
+            kids_pairs(out, provides, t)
+        }
+        Term::Select { key, candidates } => kids_candidates(kids_one(*key, t)?, candidates, t),
+        Term::Op(_, ts) | Term::And(ts) | Term::Or(ts) | Term::ListLit(ts) => {
+            kids_ids(Vec::new(), ts, t)
+        }
+        Term::Choose { default, branches } => kids_branches(kids_one(*default, t)?, branches, t),
+        Term::IsVeto(c) | Term::First(c) | Term::Last(c) => kids_one(*c, t),
+        Term::Map { list, binder, body }
+        | Term::Fold {
+            list, binder, body, ..
+        }
+        | Term::Filter { list, binder, body }
+        | Term::Sort {
+            list, binder, body, ..
+        }
+        | Term::Find { list, binder, body } => kids_list_op(*list, *binder, *body, t),
+        Term::Top { list, count } => kids_two(*list, *count, t),
+        Term::Append { left, right } => kids_two(*left, *right, t),
+    }
+}
+
+fn join_owner(a: Option<DefId>, b: Option<DefId>) -> Option<Option<DefId>> {
+    match a {
+        None => Some(b),
+        Some(d) => match b {
+            None => Some(Some(d)),
+            Some(e) => {
+                if d == e {
+                    Some(Some(d))
+                } else {
+                    None
+                }
+            }
+        },
+    }
+}
+
+fn is_under(under: Option<usize>, x: usize) -> bool {
+    match under {
+        Some(b) => b == x,
+        None => false,
+    }
+}
+
+fn free_step(
+    out: Result<Vec<usize>, Rejection>,
+    x: usize,
+    under: Option<usize>,
+    t: TermId,
+) -> Result<Vec<usize>, Rejection> {
+    let out = out?;
+    if is_under(under, x) || contains(&out, x) {
+        Ok(out)
+    } else {
+        push_checked(out, x, t)
+    }
+}
+
+/// `out` with the binders of `more` that `under` does not bind.
+fn add_free(
+    out: Vec<usize>,
+    more: &[usize],
+    under: Option<usize>,
+    t: TermId,
+) -> Result<Vec<usize>, Rejection> {
+    let mut out = Ok(out);
+    for x in more {
+        out = free_step(out, *x, under, t);
+    }
+    out
+}
+
+fn scope_kid(
+    acc: Result<Scope, Rejection>,
+    kid: (TermId, Option<usize>),
+    t: TermId,
+    scopes: &[Scope],
+) -> Result<Scope, Rejection> {
+    let acc = acc?;
+    let c = kid.0;
+    if c >= t {
+        return reject(Site::Term(t), Reason::ChildNotBefore);
+    }
+    let owner = match join_owner(acc.owner, scopes[c].owner) {
+        Some(o) => o,
+        None => return reject(Site::Term(t), Reason::OwnerConflict),
+    };
+    let free = add_free(acc.free, &scopes[c].free, kid.1, t)?;
+    Ok(Scope { owner, free })
+}
+
+fn base_scope<S>(term: &Term<S>) -> Scope {
+    match term {
+        Term::Param(d, _) | Term::Result(d, _) | Term::Rows(d, _) => Scope {
+            owner: Some(*d),
+            free: Vec::new(),
+        },
+        Term::Bound(b) => Scope {
+            owner: None,
+            free: [*b].to_vec(),
+        },
+        _ => Scope {
+            owner: None,
+            free: Vec::new(),
+        },
+    }
+}
+
+fn scope_term<S>(term: &Term<S>, t: TermId, scopes: &[Scope]) -> Result<Scope, Rejection> {
+    let kids = children(term, t)?;
+    let mut acc = Ok(base_scope(term));
+    for kid in kids {
+        acc = scope_kid(acc, kid, t, scopes);
+    }
+    acc
+}
+
+/* ---------------------------------------------------------------- typing */
+
+fn type_lit<S: Scalar>(l: &Lit<S>) -> Syn {
+    match l {
+        Lit::Bool(_) => bool_syn(),
+        Lit::Scalar(s) => syn_of_ty(scalar_ty(s.kind())),
+    }
+}
+
+fn param_decl<S>(p: &Program<S>, d: DefId, i: usize, t: TermId) -> Result<&ParamDecl, Rejection> {
+    if d >= p.defs.len() {
+        return reject(Site::Term(t), Reason::UnknownDef);
+    }
+    if i >= p.defs[d].params.len() {
+        return reject(Site::Term(t), Reason::UnknownParam);
+    }
+    Ok(&p.defs[d].params[i])
+}
+
+fn type_result<S>(p: &Program<S>, d: DefId, i: usize, t: TermId) -> Result<Syn, Rejection> {
+    if d >= p.defs.len() {
+        return reject(Site::Term(t), Reason::UnknownDef);
+    }
+    if i >= p.defs[d].results.len() {
+        return reject(Site::Term(t), Reason::UnknownResult);
+    }
+    Ok(syn_of_ty(p.defs[d].results[i].ty.clone()))
+}
+
+fn type_rows<S>(p: &Program<S>, d: DefId, i: usize, t: TermId) -> Result<Syn, Rejection> {
+    let decl = param_decl(p, d, i, t)?;
+    match decl.kind {
+        ParamKind::Rows(_) => Ok(syn_of_ty(decl.ty.clone())),
+        ParamKind::Scalar | ParamKind::List => reject(Site::Term(t), Reason::KindMismatch),
+    }
+}
+
+fn type_bound(
+    b: usize,
+    t: TermId,
+    syns: &[Syn],
+    lists: &[Option<TermId>],
+) -> Result<Syn, Rejection> {
+    if b >= lists.len() {
+        return reject(Site::Term(t), Reason::UnknownBinder);
+    }
+    let entry = lists[b];
+    match entry {
+        None => reject(Site::Term(t), Reason::BinderNotBound),
+        Some(l) => {
+            if l >= t {
+                return reject(Site::Term(t), Reason::BinderAfterList);
+            }
+            match binder_ty(&syns[l]) {
+                Some(ty) => Ok(syn_of_ty(ty)),
+                None => reject(Site::Term(l), Reason::NotAList),
+            }
+        }
+    }
+}
+
+fn type_implicit<S>(p: &Program<S>, g: ImplicitId, t: TermId) -> Result<Syn, Rejection> {
+    if g >= p.implicits.len() {
+        return reject(Site::Term(t), Reason::UnknownImplicit);
+    }
+    Ok(syn_of_ty(p.implicits[g].ty.clone()))
+}
+
+fn project_step<S>(
+    found: Result<Option<Ty>, Rejection>,
+    p: &Program<S>,
+    d: DefId,
+    f: NameId,
+    t: TermId,
+) -> Result<Option<Ty>, Rejection> {
+    let found = found?;
+    if d >= p.defs.len() {
+        return reject(Site::Term(t), Reason::UnknownDef);
+    }
+    let ty = match field_ty(&p.defs[d], f) {
+        Some(ty) => ty,
+        None => return reject(Site::Term(t), Reason::NoField),
+    };
+    match found {
+        None => Ok(Some(ty)),
+        Some(prev) => {
+            if ty_eq(&prev, &ty) {
+                Ok(Some(prev))
+            } else {
+                reject(Site::Term(t), Reason::FieldTypesDiffer)
+            }
+        }
+    }
+}
+
+/// The type of field `f` of every definition of `ds`, which must agree.
+fn project_ty<S>(p: &Program<S>, ds: &[DefId], f: NameId, t: TermId) -> Result<Ty, Rejection> {
+    let mut found = Ok(None);
+    for d in ds {
+        found = project_step(found, p, *d, f, t);
+    }
+    match found? {
+        Some(ty) => Ok(ty),
+        None => reject(Site::Term(t), Reason::NotARecord),
+    }
+}
+
+fn type_project<S>(
+    p: &Program<S>,
+    r: TermId,
+    f: NameId,
+    t: TermId,
+    syns: &[Syn],
+) -> Result<Syn, Rejection> {
+    if f >= p.names.len() {
+        return reject(Site::Term(t), Reason::UnknownName);
+    }
+    match inst_defs(&syns[r]) {
+        Some(ds) => {
+            let ty = project_ty(p, &ds, f, t)?;
+            Ok(syn_of_ty(ty))
+        }
+        None => reject(Site::Term(r), Reason::NotARecord),
+    }
+}
+
+fn arg_step(
+    st: Result<(), Rejection>,
+    params: &[ParamDecl],
+    arg: (usize, TermId),
+    t: TermId,
+    syns: &[Syn],
+) -> Result<(), Rejection> {
+    st?;
+    if arg.0 >= params.len() {
+        return reject(Site::Term(t), Reason::UnknownParam);
+    }
+    if !fits(&syns[arg.1], &params[arg.0].ty) {
+        return reject(Site::Term(arg.1), Reason::TypeMismatch);
+    }
+    Ok(())
+}
+
+fn type_args(
+    params: &[ParamDecl],
+    args: &[(usize, TermId)],
+    t: TermId,
+    syns: &[Syn],
+) -> Result<(), Rejection> {
+    let mut st = Ok(());
+    for arg in args {
+        st = arg_step(st, params, *arg, t, syns);
+    }
+    st
+}
+
+fn provide_step<S>(
+    st: Result<(), Rejection>,
+    p: &Program<S>,
+    provide: (ImplicitId, TermId),
+    t: TermId,
+    syns: &[Syn],
+) -> Result<(), Rejection> {
+    st?;
+    if provide.0 >= p.implicits.len() {
+        return reject(Site::Term(t), Reason::UnknownImplicit);
+    }
+    if !fits(&syns[provide.1], &p.implicits[provide.0].ty) {
+        return reject(Site::Term(provide.1), Reason::TypeMismatch);
+    }
+    Ok(())
+}
+
+fn type_provides<S>(
+    p: &Program<S>,
+    provides: &[(ImplicitId, TermId)],
+    t: TermId,
+    syns: &[Syn],
+) -> Result<(), Rejection> {
+    let mut st = Ok(());
+    for provide in provides {
+        st = provide_step(st, p, *provide, t, syns);
+    }
+    st
+}
+
+fn type_apply<S>(
+    p: &Program<S>,
+    d: DefId,
+    args: &[(usize, TermId)],
+    provides: &[(ImplicitId, TermId)],
+    t: TermId,
+    syns: &[Syn],
+) -> Result<Syn, Rejection> {
+    if d >= p.defs.len() {
+        return reject(Site::Term(t), Reason::UnknownDef);
+    }
+    type_args(&p.defs[d].params, args, t, syns)?;
+    type_provides(p, provides, t, syns)?;
+    Ok(Syn {
+        lists: 0,
+        flex: Flex::AtLeast([d].to_vec()),
+    })
+}
+
+/// The join of `acc` with the type of term `c`.
+fn join_step(
+    acc: Result<Syn, Rejection>,
+    c: TermId,
+    t: TermId,
+    syns: &[Syn],
+) -> Result<Syn, Rejection> {
+    match join(acc?, syns[c].clone(), t)? {
+        Some(s) => Ok(s),
+        None => reject(Site::Term(c), Reason::TypeMismatch),
+    }
+}
+
+fn any_syn() -> Syn {
+    Syn {
+        lists: 0,
+        flex: Flex::Any,
+    }
+}
+
+fn type_candidates<S>(
+    candidates: &[(Option<S>, TermId)],
+    t: TermId,
+    syns: &[Syn],
+) -> Result<Syn, Rejection> {
+    let mut acc = Ok(any_syn());
+    for candidate in candidates {
+        acc = join_step(acc, candidate.1, t, syns);
+    }
+    acc
+}
+
+fn type_select<S>(
+    key: TermId,
+    candidates: &[(Option<S>, TermId)],
+    t: TermId,
+    syns: &[Syn],
+) -> Result<Syn, Rejection> {
+    if !is_scalar(&syns[key]) {
+        return reject(Site::Term(key), Reason::NotAScalar);
+    }
+    type_candidates(candidates, t, syns)
+}
+
+fn is_free(s: &Syn) -> bool {
+    s.lists == 0 && is_any(&s.flex)
+}
+
+fn fallback_step(found: Option<Ty>, s: &Syn) -> Option<Ty> {
+    match found {
+        Some(ty) => Some(ty),
+        None => {
+            if is_free(s) {
+                None
+            } else {
+                Some(pick(s.clone()))
+            }
+        }
+    }
+}
+
+/// The type of the first operand that does not have every type.
+fn op_fallback(ts: &[TermId], syns: &[Syn]) -> Option<Ty> {
+    let mut found = None;
+    for c in ts {
+        found = fallback_step(found, &syns[*c]);
+    }
+    found
+}
+
+fn op_arg_step(
+    out: Result<Vec<Ty>, Rejection>,
+    s: &Syn,
+    fallback: &Option<Ty>,
+    t: TermId,
+) -> Result<Vec<Ty>, Rejection> {
+    let out = out?;
+    let ty = if is_free(s) {
+        match fallback {
+            Some(ty) => ty.clone(),
+            None => return reject(Site::Term(t), Reason::NoOperandType),
+        }
+    } else {
+        pick(s.clone())
+    };
+    push_checked(out, ty, t)
+}
+
+/// The operand types an operator is typed at: an operand with every type takes the
+/// fallback's.
+fn op_args(
+    ts: &[TermId],
+    syns: &[Syn],
+    fallback: &Option<Ty>,
+    t: TermId,
+) -> Result<Vec<Ty>, Rejection> {
+    let mut out = Ok(Vec::new());
+    for c in ts {
+        out = op_arg_step(out, &syns[*c], fallback, t);
+    }
+    out
+}
+
+fn type_op<S: Scalar>(o: Op, ts: &[TermId], t: TermId, syns: &[Syn]) -> Result<Syn, Rejection> {
+    let fallback = op_fallback(ts, syns);
+    let args = op_args(ts, syns, &fallback, t)?;
+    match S::op_type(o, &args) {
+        Some(ty) => Ok(syn_of_ty(ty)),
+        None => reject(Site::Term(t), Reason::OperatorType),
+    }
+}
+
+fn bool_step(st: Result<(), Rejection>, c: TermId, syns: &[Syn]) -> Result<(), Rejection> {
+    st?;
+    require_bool(c, syns)
+}
+
+fn type_junction(ts: &[TermId], syns: &[Syn]) -> Result<Syn, Rejection> {
+    let mut st = Ok(());
+    for c in ts {
+        st = bool_step(st, *c, syns);
+    }
+    st?;
+    Ok(bool_syn())
+}
+
+fn branch_step(
+    acc: Result<Syn, Rejection>,
+    branch: (TermId, TermId),
+    t: TermId,
+    syns: &[Syn],
+) -> Result<Syn, Rejection> {
+    let acc = acc?;
+    require_bool(branch.0, syns)?;
+    join_step(Ok(acc), branch.1, t, syns)
+}
+
+fn type_choose(
+    default: TermId,
+    branches: &[(TermId, TermId)],
+    t: TermId,
+    syns: &[Syn],
+) -> Result<Syn, Rejection> {
+    let mut acc = Ok(syns[default].clone());
+    for branch in branches {
+        acc = branch_step(acc, *branch, t, syns);
+    }
+    acc
+}
+
+fn type_list_lit(ts: &[TermId], t: TermId, syns: &[Syn]) -> Result<Syn, Rejection> {
+    let mut acc = Ok(any_syn());
+    for c in ts {
+        acc = join_step(acc, *c, t, syns);
+    }
+    let acc = acc?;
+    let lists = succ(acc.lists, t)?;
+    Ok(Syn {
+        lists,
+        flex: acc.flex,
+    })
+}
+
+fn is_list_of(entry: Option<TermId>, list: TermId) -> bool {
+    match entry {
+        Some(l) => l == list,
+        None => false,
+    }
+}
+
+/// The element type of a list operator's binder.
+fn list_elem(
+    list: TermId,
+    binder: usize,
+    t: TermId,
+    syns: &[Syn],
+    lists: &[Option<TermId>],
+) -> Result<Ty, Rejection> {
+    if binder >= lists.len() {
+        return reject(Site::Term(t), Reason::UnknownBinder);
+    }
+    if !is_list_of(lists[binder], list) {
+        return reject(Site::Term(t), Reason::BinderNotBound);
+    }
+    match binder_ty(&syns[list]) {
+        Some(ty) => Ok(ty),
+        None => reject(Site::Term(list), Reason::NotAList),
+    }
+}
+
+fn list_syn(ty: Ty, t: TermId) -> Result<Syn, Rejection> {
+    let lists = succ(ty.lists, t)?;
+    Ok(Syn {
+        lists,
+        flex: Flex::Exact(ty.base),
+    })
+}
+
+fn op_is<S: Scalar>(o: Op, args: &[Ty], ty: &Ty) -> bool {
+    match S::op_type(o, args) {
+        Some(r) => ty_eq(&r, ty),
+        None => false,
+    }
+}
+
+fn zero_fits<S: Scalar>(zero: &Option<S>, ty: &Ty) -> bool {
+    match zero {
+        Some(z) => {
+            ty.lists == 0
+                && match &ty.base {
+                    Base::Scalar(k) => k.same(z.kind()),
+                    Base::Bool | Base::Inst(_) => false,
+                }
+        }
+        None => false,
+    }
+}
+
+/// The side conditions of a `sum`, `avg` or `product` over `ty` (`LemmaCore.FoldOK`).
+fn fold_ok<S: Scalar>(kind: FoldKind, ty: &Ty, zero: &Option<S>) -> bool {
+    let both = [ty.clone(), ty.clone()];
+    match kind {
+        FoldKind::Sum => op_is::<S>(Op::Add, &both, ty) && zero_fits(zero, ty),
+        FoldKind::Avg => {
+            op_is::<S>(Op::Add, &both, ty)
+                && op_is::<S>(Op::Div, &[ty.clone(), scalar_ty(ScalarKind::Number)], ty)
+        }
+        FoldKind::Product => op_is::<S>(Op::Mul, &both, ty),
+        FoldKind::Min | FoldKind::Max | FoldKind::Count | FoldKind::Any | FoldKind::All => true,
+    }
+}
+
+fn type_fold<S: Scalar>(
+    kind: FoldKind,
+    body: TermId,
+    zero: &Option<S>,
+    t: TermId,
+    syns: &[Syn],
+) -> Result<Syn, Rejection> {
+    match kind {
+        FoldKind::Count => Ok(syn_of_ty(scalar_ty(ScalarKind::Number))),
+        FoldKind::Any | FoldKind::All => {
+            if fits(&syns[body], &bool_ty()) {
+                Ok(bool_syn())
+            } else {
+                reject(Site::Term(body), Reason::TypeMismatch)
+            }
+        }
+        FoldKind::Min | FoldKind::Max => Ok(syns[body].clone()),
+        FoldKind::Sum | FoldKind::Avg | FoldKind::Product => {
+            let ty = pick(syns[body].clone());
+            if fold_ok::<S>(kind, &ty, zero) {
+                Ok(syn_of_ty(ty))
+            } else {
+                reject(Site::Term(t), Reason::FoldType)
+            }
+        }
+    }
+}
+
+fn require_bool(body: TermId, syns: &[Syn]) -> Result<(), Rejection> {
+    if fits(&syns[body], &bool_ty()) {
+        Ok(())
+    } else {
+        reject(Site::Term(body), Reason::TypeMismatch)
+    }
+}
+
+fn type_term<S: Scalar>(
+    p: &Program<S>,
+    term: &Term<S>,
+    t: TermId,
+    syns: &[Syn],
+    lists: &[Option<TermId>],
+) -> Result<Syn, Rejection> {
+    match term {
+        Term::Lit(l) => Ok(type_lit(l)),
+        Term::Veto(_) => Ok(Syn {
+            lists: 0,
+            flex: Flex::Any,
+        }),
+        Term::Param(d, i) => {
+            let decl = param_decl(p, *d, *i, t)?;
+            Ok(syn_of_ty(decl.ty.clone()))
+        }
+        Term::Result(d, i) => type_result(p, *d, *i, t),
+        Term::Rows(d, i) => type_rows(p, *d, *i, t),
+        Term::Bound(b) => type_bound(*b, t, syns, lists),
+        Term::Implicit(g) => type_implicit(p, *g, t),
+        Term::Project(r, f) => type_project(p, *r, *f, t, syns),
+        Term::Apply {
+            def,
+            args,
+            provides,
+            ..
+        } => type_apply(p, *def, args, provides, t, syns),
+        Term::Select { key, candidates } => type_select(*key, candidates, t, syns),
+        Term::Op(o, ts) => type_op::<S>(*o, ts, t, syns),
+        Term::And(ts) | Term::Or(ts) => type_junction(ts, syns),
+        Term::Choose { default, branches } => type_choose(*default, branches, t, syns),
+        Term::IsVeto(_) => Ok(bool_syn()),
+        Term::ListLit(ts) => type_list_lit(ts, t, syns),
+        Term::EmptyList => Ok(Syn {
+            lists: 1,
+            flex: Flex::Any,
+        }),
+        Term::Map { list, binder, body } => {
+            list_elem(*list, *binder, t, syns, lists)?;
+            let s = syns[*body].clone();
+            let n = succ(s.lists, t)?;
+            Ok(Syn {
+                lists: n,
+                flex: s.flex,
+            })
+        }
+        Term::Fold {
+            kind,
+            list,
+            binder,
+            body,
+            zero,
+        } => {
+            list_elem(*list, *binder, t, syns, lists)?;
+            type_fold::<S>(*kind, *body, zero, t, syns)
+        }
+        Term::Filter { list, binder, body } => {
+            let te = list_elem(*list, *binder, t, syns, lists)?;
+            require_bool(*body, syns)?;
+            list_syn(te, t)
+        }
+        Term::Sort { list, binder, .. } => {
+            let te = list_elem(*list, *binder, t, syns, lists)?;
+            list_syn(te, t)
+        }
+        Term::Find { list, binder, body } => {
+            let te = list_elem(*list, *binder, t, syns, lists)?;
+            require_bool(*body, syns)?;
+            Ok(syn_of_ty(te))
+        }
+        Term::First(l) | Term::Last(l) => match elem(syns[*l].clone()) {
+            Some(s) => Ok(s),
+            None => reject(Site::Term(*l), Reason::NotAList),
+        },
+        Term::Top { list, count } => {
+            if !fits(&syns[*count], &scalar_ty(ScalarKind::Number)) {
+                return reject(Site::Term(*count), Reason::TypeMismatch);
+            }
+            match as_list(syns[*list].clone()) {
+                Some(s) => Ok(s),
+                None => reject(Site::Term(*list), Reason::NotAList),
+            }
+        }
+        Term::Append { left, right } => match join(syns[*left].clone(), syns[*right].clone(), t)? {
+            Some(s) => match as_list(s) {
+                Some(l) => Ok(l),
+                None => reject(Site::Term(t), Reason::NotAList),
+            },
+            None => reject(Site::Term(t), Reason::TypeMismatch),
+        },
+    }
+}
+
+/// Per binder, the list of the first list operator that binds it.
+fn binder_lists<S>(p: &Program<S>) -> Vec<Option<TermId>> {
+    let mut lists = Vec::new();
+    let mut pass = 0;
+    while pass < p.binders.len() {
+        lists.push(None);
+        pass += 1;
+    }
+    let terms: &[Term<S>] = &p.terms;
+    for term in terms {
+        lists = note_binder(lists, term);
+    }
+    lists
+}
+
+fn note_binder<S>(lists: Vec<Option<TermId>>, term: &Term<S>) -> Vec<Option<TermId>> {
+    let mut lists = lists;
+    let bound = match term {
+        Term::Map { list, binder, .. }
+        | Term::Fold { list, binder, .. }
+        | Term::Filter { list, binder, .. }
+        | Term::Sort { list, binder, .. }
+        | Term::Find { list, binder, .. } => Some((*binder, *list)),
+        _ => None,
+    };
+    if let Some((b, l)) = bound {
+        if b < lists.len() {
+            lists[b] = match lists[b] {
+                Some(first) => Some(first),
+                None => Some(l),
+            };
+        }
+    }
+    lists
+}
+
+/* ---------------------------------------------------------------- members */
+
+/// A member's term: no free binder, and it reads only definition `d`.
+fn member_scope(scope: &Scope, d: Option<DefId>) -> Option<Reason> {
+    if !scope.free.is_empty() {
+        return Some(Reason::Unscoped);
+    }
+    match scope.owner {
+        None => None,
+        Some(o) => match d {
+            Some(e) => {
+                if o == e {
+                    None
+                } else {
+                    Some(Reason::WrongOwner)
+                }
+            }
+            None => Some(Reason::WrongOwner),
+        },
+    }
+}
+
+/// A term of a member of definition `d` (none for a global), of type `ty` if given.
+fn member_term(
+    a: TermId,
+    d: Option<DefId>,
+    ty: Option<&Ty>,
+    scopes: &[Scope],
+    syns: &[Syn],
+) -> Option<Reason> {
+    if a >= scopes.len() {
+        return Some(Reason::UnknownTerm);
+    }
+    if let Some(reason) = member_scope(&scopes[a], d) {
+        return Some(reason);
+    }
+    match ty {
+        Some(ty) => {
+            if fits(&syns[a], ty) {
+                None
+            } else {
+                Some(Reason::TypeMismatch)
+            }
+        }
+        None => None,
+    }
+}
+
+/// The first reason: `found`, or `next`.
+fn first_reason(found: Option<Reason>, next: Option<Reason>) -> Option<Reason> {
+    match found {
+        Some(reason) => Some(reason),
+        None => next,
+    }
+}
+
+fn member_terms(ts: &[TermId], d: DefId, scopes: &[Scope], syns: &[Syn]) -> Option<Reason> {
+    let mut found = None;
+    for a in ts {
+        found = first_reason(found, member_term(*a, Some(d), None, scopes, syns));
+    }
+    found
+}
+
+fn pred_reason(pred: &Pred, d: DefId, scopes: &[Scope], syns: &[Syn]) -> Option<Reason> {
+    match pred {
+        Pred::Minimum(a) | Pred::Maximum(a) => member_term(*a, Some(d), None, scopes, syns),
+        Pred::Options(ts) => member_terms(ts, d, scopes, syns),
+    }
+}
+
+fn check_preds(preds: &[Pred], d: DefId, scopes: &[Scope], syns: &[Syn]) -> Option<Reason> {
+    let mut found = None;
+    for pred in preds {
+        found = first_reason(found, pred_reason(pred, d, scopes, syns));
+    }
+    found
+}
+
+/// `LemmaCore.ParamOK`: a parameter's kind agrees with its type.
+fn kind_ok<S>(p: &Program<S>, decl: &ParamDecl) -> bool {
+    match decl.kind {
+        ParamKind::Scalar => true,
+        ParamKind::List => decl.ty.lists >= 1,
+        ParamKind::Rows(rd) => {
+            rd < p.defs.len()
+                && decl.ty.lists == 1
+                && match &decl.ty.base {
+                    Base::Inst(ds) => ds.len() == 1 && ds[0] == rd,
+                    Base::Bool | Base::Scalar(_) => false,
+                }
+        }
+    }
+}
+
+fn check_param<S>(
+    p: &Program<S>,
+    d: DefId,
+    i: usize,
+    scopes: &[Scope],
+    syns: &[Syn],
+) -> Result<(), Rejection> {
+    let decl = &p.defs[d].params[i];
+    if decl.name >= p.names.len() {
+        return reject(Site::Param(d, i), Reason::UnknownName);
+    }
+    if !kind_ok(p, decl) {
+        return reject(Site::Param(d, i), Reason::KindMismatch);
+    }
+    if let Some(a) = decl.default {
+        if let Some(reason) = member_term(a, Some(d), Some(&decl.ty), scopes, syns) {
+            return reject(Site::Param(d, i), reason);
+        }
+    }
+    match check_preds(&decl.preds, d, scopes, syns) {
+        Some(reason) => reject(Site::Param(d, i), reason),
+        None => Ok(()),
+    }
+}
+
+fn check_params<S>(
+    p: &Program<S>,
+    d: DefId,
+    scopes: &[Scope],
+    syns: &[Syn],
+) -> Result<(), Rejection> {
+    let mut st = Ok(());
+    let mut i = 0;
+    while i < p.defs[d].params.len() {
+        st = match st {
+            Ok(()) => check_param(p, d, i, scopes, syns),
+            Err(e) => Err(e),
+        };
+        i += 1;
+    }
+    st
+}
+
+fn check_result<S>(
+    p: &Program<S>,
+    d: DefId,
+    i: usize,
+    scopes: &[Scope],
+    syns: &[Syn],
+) -> Result<(), Rejection> {
+    let decl = &p.defs[d].results[i];
+    if decl.name >= p.names.len() {
+        return reject(Site::Result(d, i), Reason::UnknownName);
+    }
+    match member_term(decl.body, Some(d), Some(&decl.ty), scopes, syns) {
+        Some(reason) => reject(Site::Result(d, i), reason),
+        None => Ok(()),
+    }
+}
+
+fn check_results<S>(
+    p: &Program<S>,
+    d: DefId,
+    scopes: &[Scope],
+    syns: &[Syn],
+) -> Result<(), Rejection> {
+    let mut st = Ok(());
+    let mut i = 0;
+    while i < p.defs[d].results.len() {
+        st = match st {
+            Ok(()) => check_result(p, d, i, scopes, syns),
+            Err(e) => Err(e),
+        };
+        i += 1;
+    }
+    st
+}
+
+fn check_provider<S>(
+    p: &Program<S>,
+    d: DefId,
+    k: usize,
+    scopes: &[Scope],
+    syns: &[Syn],
+) -> Result<(), Rejection> {
+    let provider = &p.defs[d].providers[k];
+    if provider.0 >= p.implicits.len() {
+        return reject(Site::Provider(d, k), Reason::UnknownImplicit);
+    }
+    let ty = &p.implicits[provider.0].ty;
+    match member_term(provider.1, Some(d), Some(ty), scopes, syns) {
+        Some(reason) => reject(Site::Provider(d, k), reason),
+        None => Ok(()),
+    }
+}
+
+fn check_providers<S>(
+    p: &Program<S>,
+    d: DefId,
+    scopes: &[Scope],
+    syns: &[Syn],
+) -> Result<(), Rejection> {
+    let mut st = Ok(());
+    let mut k = 0;
+    while k < p.defs[d].providers.len() {
+        st = match st {
+            Ok(()) => check_provider(p, d, k, scopes, syns),
+            Err(e) => Err(e),
+        };
+        k += 1;
+    }
+    st
+}
+
+fn check_implicit<S>(
+    p: &Program<S>,
+    g: ImplicitId,
+    scopes: &[Scope],
+    syns: &[Syn],
+) -> Result<(), Rejection> {
+    let implicit = &p.implicits[g];
+    let found = implicit_reason(&implicit.root, &implicit.ty, scopes, syns);
+    match found {
+        Some(reason) => reject(Site::Implicit(g), reason),
+        None => Ok(()),
+    }
+}
+
+fn implicit_reason(root: &RootBinding, ty: &Ty, scopes: &[Scope], syns: &[Syn]) -> Option<Reason> {
+    match root {
+        RootBinding::Now | RootBinding::Effective => {
+            if ty_eq(ty, &scalar_ty(ScalarKind::Date)) {
+                None
+            } else {
+                Some(Reason::KindMismatch)
+            }
+        }
+        RootBinding::Global(a) => member_term(*a, None, Some(ty), scopes, syns),
+    }
+}
+
+fn check_implicits<S>(p: &Program<S>, scopes: &[Scope], syns: &[Syn]) -> Result<(), Rejection> {
+    let mut st = Ok(());
+    let mut g = 0;
+    while g < p.implicits.len() {
+        st = match st {
+            Ok(()) => check_implicit(p, g, scopes, syns),
+            Err(e) => Err(e),
+        };
+        g += 1;
+    }
+    st
+}
+
+fn check_def<S>(p: &Program<S>, d: DefId, scopes: &[Scope], syns: &[Syn]) -> Result<(), Rejection> {
+    check_params(p, d, scopes, syns)?;
+    check_results(p, d, scopes, syns)?;
+    check_providers(p, d, scopes, syns)
+}
+
+fn check_members<S>(p: &Program<S>, scopes: &[Scope], syns: &[Syn]) -> Result<(), Rejection> {
+    let mut st = Ok(());
+    let mut d = 0;
+    while d < p.defs.len() {
+        st = match st {
+            Ok(()) => check_def(p, d, scopes, syns),
+            Err(e) => Err(e),
+        };
+        d += 1;
+    }
+    st?;
+    check_implicits(p, scopes, syns)
+}
+
+/* ---------------------------------------------------------------- ranks */
+
+fn zeros(n: usize) -> Vec<usize> {
+    vec![0; n]
+}
+
+fn zero_ranks<S>(p: &Program<S>) -> Ranks {
+    let mut params = Vec::new();
+    let mut results = Vec::new();
+    let defs: &[Def] = &p.defs;
+    for def in defs {
+        params.push(zeros(def.params.len()));
+        results.push(zeros(def.results.len()));
+    }
+    Ranks {
+        params,
+        results,
+        implicits: zeros(p.implicits.len()),
+    }
+}
+
+fn need_ids(acc: usize, ids: &[TermId], needs: &[usize]) -> usize {
+    let mut acc = acc;
+    for c in ids {
+        acc = larger(acc, needs[*c]);
+    }
+    acc
+}
+
+fn need_candidates<S>(acc: usize, candidates: &[(Option<S>, TermId)], needs: &[usize]) -> usize {
+    let mut acc = acc;
+    for candidate in candidates {
+        acc = larger(acc, needs[candidate.1]);
+    }
+    acc
+}
+
+fn need_branches(acc: usize, branches: &[(TermId, TermId)], needs: &[usize]) -> usize {
+    let mut acc = acc;
+    for branch in branches {
+        acc = larger(larger(acc, needs[branch.0]), needs[branch.1]);
+    }
+    acc
+}
+
+fn need_fields<S>(
+    p: &Program<S>,
+    acc: usize,
+    ds: &[DefId],
+    f: NameId,
+    t: TermId,
+    ranks: &Ranks,
+) -> Result<usize, Rejection> {
+    let mut acc = Ok(acc);
+    for d in ds {
+        acc = field_need_step(p, acc, *d, f, t, ranks);
+    }
+    acc
+}
+
+fn field_need_step<S>(
+    p: &Program<S>,
+    acc: Result<usize, Rejection>,
+    d: DefId,
+    f: NameId,
+    t: TermId,
+    ranks: &Ranks,
+) -> Result<usize, Rejection> {
+    let acc = acc?;
+    let rank = match field_of(&p.defs[d], f) {
+        Some(Field::Param(i)) => ranks.params[d][i],
+        Some(Field::Result(i)) => ranks.results[d][i],
+        None => panic!("BUG: a typed projection has its field in every definition"),
+    };
+    Ok(larger(acc, succ(rank, t)?))
+}
+
+fn binder_list(lists: &[Option<TermId>], b: usize) -> Option<TermId> {
+    lists[b]
+}
+
+/// The bound a term needs (`LemmaCore.Bnd`), from its children's and the ranks.
+fn need_term<S>(
+    p: &Program<S>,
+    term: &Term<S>,
+    t: TermId,
+    needs: &[usize],
+    syns: &[Syn],
+    lists: &[Option<TermId>],
+    ranks: &Ranks,
+) -> Result<usize, Rejection> {
+    match term {
+        Term::Lit(_) | Term::Veto(_) | Term::EmptyList | Term::Apply { .. } => Ok(0),
+        Term::Param(d, i) | Term::Rows(d, i) => succ(ranks.params[*d][*i], t),
+        Term::Result(d, i) => succ(ranks.results[*d][*i], t),
+        Term::Implicit(g) => succ(ranks.implicits[*g], t),
+        Term::Bound(b) => match binder_list(lists, *b) {
+            Some(l) => succ(needs[l], t),
+            None => panic!("BUG: a typed element binder has its list"),
+        },
+        Term::Project(r, f) => match inst_defs(&syns[*r]) {
+            Some(ds) => need_fields(p, needs[*r], &ds, *f, t, ranks),
+            None => panic!("BUG: a typed projection reads an instance"),
+        },
+        Term::Select { key, candidates } => Ok(need_candidates(needs[*key], candidates, needs)),
+        Term::Op(_, ts) | Term::And(ts) | Term::Or(ts) | Term::ListLit(ts) => {
+            Ok(need_ids(0, ts, needs))
+        }
+        Term::Choose { default, branches } => Ok(need_branches(needs[*default], branches, needs)),
+        Term::IsVeto(c) | Term::First(c) | Term::Last(c) => Ok(needs[*c]),
+        Term::Top { list, count } => Ok(larger(needs[*list], needs[*count])),
+        Term::Append { left, right } => Ok(larger(needs[*left], needs[*right])),
+        Term::Map { list, body, .. }
+        | Term::Fold { list, body, .. }
+        | Term::Filter { list, body, .. }
+        | Term::Sort { list, body, .. }
+        | Term::Find { list, body, .. } => Ok(larger(succ(needs[*list], t)?, needs[*body])),
+    }
+}
+
+/// Raising the ranks to the bounds of the terms that bind each member. `failed` is
+/// the first member whose current rank is below such a bound.
+struct Raise {
+    next: Ranks,
+    failed: Option<Site>,
+}
+
+fn note(st: Raise, holds: bool, site: Site) -> Raise {
+    let mut st = st;
+    st.failed = match st.failed {
+        Some(first) => Some(first),
+        None => {
+            if holds {
+                None
+            } else {
+                Some(site)
+            }
+        }
+    };
+    st
+}
+
+fn raise_param(st: Raise, d: DefId, i: usize, need: usize, ranks: &Ranks) -> Raise {
+    let mut st = st;
+    st.next.params[d][i] = larger(st.next.params[d][i], need);
+    note(st, need <= ranks.params[d][i], Site::Param(d, i))
+}
+
+fn raise_result(st: Raise, d: DefId, i: usize, need: usize, ranks: &Ranks) -> Raise {
+    let mut st = st;
+    st.next.results[d][i] = larger(st.next.results[d][i], need);
+    note(st, need <= ranks.results[d][i], Site::Result(d, i))
+}
+
+fn raise_implicit(st: Raise, g: ImplicitId, need: usize, ranks: &Ranks) -> Raise {
+    let mut st = st;
+    st.next.implicits[g] = larger(st.next.implicits[g], need);
+    note(st, need <= ranks.implicits[g], Site::Implicit(g))
+}
+
+fn raise_param_terms(
+    st: Raise,
+    d: DefId,
+    i: usize,
+    ts: &[TermId],
+    needs: &[usize],
+    ranks: &Ranks,
+) -> Raise {
+    let mut st = st;
+    for a in ts {
+        st = raise_param(st, d, i, needs[*a], ranks);
+    }
+    st
+}
+
+fn raise_preds(
+    st: Raise,
+    d: DefId,
+    i: usize,
+    preds: &[Pred],
+    needs: &[usize],
+    ranks: &Ranks,
+) -> Raise {
+    let mut st = st;
+    for pred in preds {
+        st = match pred {
+            Pred::Minimum(a) | Pred::Maximum(a) => raise_param(st, d, i, needs[*a], ranks),
+            Pred::Options(ts) => raise_param_terms(st, d, i, ts, needs, ranks),
+        };
+    }
+    st
+}
+
+fn raise_params<S>(st: Raise, p: &Program<S>, d: DefId, needs: &[usize], ranks: &Ranks) -> Raise {
+    let mut st = st;
+    let mut i = 0;
+    while i < p.defs[d].params.len() {
+        let decl = &p.defs[d].params[i];
+        if let Some(a) = decl.default {
+            st = raise_param(st, d, i, needs[a], ranks);
+        }
+        st = raise_preds(st, d, i, &decl.preds, needs, ranks);
+        i += 1;
+    }
+    st
+}
+
+fn raise_results<S>(st: Raise, p: &Program<S>, d: DefId, needs: &[usize], ranks: &Ranks) -> Raise {
+    let mut st = st;
+    let mut i = 0;
+    while i < p.defs[d].results.len() {
+        st = raise_result(st, d, i, needs[p.defs[d].results[i].body], ranks);
+        i += 1;
+    }
+    st
+}
+
+fn raise_bindings(
+    st: Raise,
+    bindings: &[(ImplicitId, TermId)],
+    needs: &[usize],
+    ranks: &Ranks,
+) -> Raise {
+    let mut st = st;
+    for binding in bindings {
+        st = raise_implicit(st, binding.0, needs[binding.1], ranks);
+    }
+    st
+}
+
+fn raise_args(
+    st: Raise,
+    d: DefId,
+    args: &[(usize, TermId)],
+    needs: &[usize],
+    ranks: &Ranks,
+) -> Raise {
+    let mut st = st;
+    for arg in args {
+        st = raise_param(st, d, arg.0, needs[arg.1], ranks);
+    }
+    st
+}
+
+fn raise_all<S>(p: &Program<S>, needs: &[usize], ranks: &Ranks) -> Raise {
+    let mut st = Raise {
+        next: zero_ranks(p),
+        failed: None,
+    };
+    let mut d = 0;
+    while d < p.defs.len() {
+        st = raise_params(st, p, d, needs, ranks);
+        st = raise_results(st, p, d, needs, ranks);
+        st = raise_bindings(st, &p.defs[d].providers, needs, ranks);
+        d += 1;
+    }
+    let mut g = 0;
+    while g < p.implicits.len() {
+        if let RootBinding::Global(a) = p.implicits[g].root {
+            st = raise_implicit(st, g, needs[a], ranks);
+        }
+        g += 1;
+    }
+    let terms: &[Term<S>] = &p.terms;
+    for term in terms {
+        if let Term::Apply {
+            def,
+            args,
+            provides,
+            ..
+        } = term
+        {
+            st = raise_args(st, *def, args, needs, ranks);
+            st = raise_bindings(st, provides, needs, ranks);
+        }
+    }
+    st
+}
+
+fn need_step<S>(
+    needs: Result<Vec<usize>, Rejection>,
+    p: &Program<S>,
+    t: TermId,
+    syns: &[Syn],
+    lists: &[Option<TermId>],
+    ranks: &Ranks,
+) -> Result<Vec<usize>, Rejection> {
+    let mut needs = needs?;
+    let n = need_term(p, &p.terms[t], t, &needs, syns, lists, ranks)?;
+    needs.push(n);
+    Ok(needs)
+}
+
+fn needs_of<S>(
+    p: &Program<S>,
+    syns: &[Syn],
+    lists: &[Option<TermId>],
+    ranks: &Ranks,
+) -> Result<Vec<usize>, Rejection> {
+    let mut needs = Ok(Vec::new());
+    let mut t = 0;
+    while t < p.terms.len() {
+        needs = need_step(needs, p, t, syns, lists, ranks);
+        t += 1;
+    }
+    needs
+}
+
+/// How far ranking has come: ranks to try, or the outcome.
+enum Ranking {
+    Trying(Ranks),
+    Done(Result<(Vec<usize>, Ranks), Rejection>),
+}
+
+fn rank_step<S>(st: Ranking, p: &Program<S>, syns: &[Syn], lists: &[Option<TermId>]) -> Ranking {
+    match st {
+        Ranking::Done(outcome) => Ranking::Done(outcome),
+        Ranking::Trying(ranks) => match needs_of(p, syns, lists, &ranks) {
+            Err(e) => Ranking::Done(Err(e)),
+            Ok(needs) => {
+                let raised = raise_all(p, &needs, &ranks);
+                match raised.failed {
+                    None => Ranking::Done(Ok((needs, ranks))),
+                    Some(_) => Ranking::Trying(raised.next),
+                }
+            }
+        },
+    }
+}
+
+/// The bounds and the ranks: a pass computes the bounds from the ranks and raises
+/// the ranks to them, until no rank is below a bound.
+fn rank<S>(
+    p: &Program<S>,
+    syns: &[Syn],
+    lists: &[Option<TermId>],
+) -> Result<(Vec<usize>, Ranks), Rejection> {
+    let mut st = Ranking::Trying(zero_ranks(p));
+    let mut pass = 0;
+    while pass < p.terms.len() {
+        st = rank_step(st, p, syns, lists);
+        pass += 1;
+    }
+    match st {
+        Ranking::Done(outcome) => outcome,
+        Ranking::Trying(ranks) => {
+            let needs = needs_of(p, syns, lists, &ranks)?;
+            let raised = raise_all(p, &needs, &ranks);
+            match raised.failed {
+                None => Ok((needs, ranks)),
+                Some(site) => reject(site, Reason::Cycle),
+            }
+        }
+    }
+}
+
+/* ---------------------------------------------------------------- check */
+
+/// The scope and the type of term `t`.
+fn term_step<S: Scalar>(
+    st: Result<(Vec<Scope>, Vec<Syn>), Rejection>,
+    p: &Program<S>,
+    t: TermId,
+    lists: &[Option<TermId>],
+) -> Result<(Vec<Scope>, Vec<Syn>), Rejection> {
+    let (mut scopes, mut syns) = st?;
+    let term = &p.terms[t];
+    let scope = scope_term(term, t, &scopes)?;
+    let syn = type_term(p, term, t, &syns, lists)?;
+    scopes.push(scope);
+    syns.push(syn);
+    Ok((scopes, syns))
+}
+
+/// Checks a program: [`Checked`], or the first rejection.
+pub fn check<S: Scalar>(p: &Program<S>) -> Result<Checked, Rejection> {
+    let lists = binder_lists(p);
+    let mut st = Ok((Vec::new(), Vec::new()));
+    let mut t = 0;
+    while t < p.terms.len() {
+        st = term_step(st, p, t, &lists);
+        t += 1;
+    }
+    let (scopes, syns) = st?;
+    check_members(p, &scopes, &syns)?;
+    let (needs, ranks) = rank(p, &syns, &lists)?;
+    Ok(Checked { syns, needs, ranks })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::program::{Implicit, Lit, ParamDecl, ResultDecl};
+
+    /// Scalars as their kinds: the checker reads nothing else of a literal.
+    enum Int {
+        Number,
+        Date,
+    }
+
+    impl Scalar for Int {
+        fn kind(&self) -> ScalarKind {
+            match self {
+                Int::Number => ScalarKind::Number,
+                Int::Date => ScalarKind::Date,
+            }
+        }
+
+        fn op_type(op: Op, args: &[Ty]) -> Option<Ty> {
+            let numbers = args.len() == 2
+                && args
+                    .iter()
+                    .all(|a| a.lists == 0 && matches!(a.base, Base::Scalar(ScalarKind::Number)));
+            match op {
+                Op::Add if numbers => Some(scalar_ty(ScalarKind::Number)),
+                Op::Gt if numbers => Some(bool_ty()),
+                _ => None,
+            }
+        }
+    }
+
+    fn number() -> Ty {
+        scalar_ty(ScalarKind::Number)
+    }
+
+    fn param(name: NameId, kind: ParamKind, ty: Ty) -> ParamDecl {
+        ParamDecl {
+            name,
+            kind,
+            ty,
+            default: None,
+            preds: Vec::new(),
+        }
+    }
+
+    fn result(name: NameId, ty: Ty, body: TermId) -> ResultDecl {
+        ResultDecl { name, ty, body }
+    }
+
+    fn def(name: NameId, params: Vec<ParamDecl>, results: Vec<ResultDecl>) -> Def {
+        Def {
+            name,
+            params,
+            results,
+            providers: Vec::new(),
+        }
+    }
+
+    fn names(ns: &[&str]) -> Vec<String> {
+        ns.iter().map(|n| n.to_string()).collect()
+    }
+
+    /// `price`: a parameter `x` and `r = x + 1 > 0`; `order`: `s = price(x = 2).r`.
+    fn price_and_order() -> Program<Int> {
+        Program {
+            terms: vec![
+                Term::Param(0, 0),
+                Term::Lit(Lit::Scalar(Int::Number)),
+                Term::Op(Op::Add, vec![0, 1]),
+                Term::Lit(Lit::Scalar(Int::Number)),
+                Term::Op(Op::Gt, vec![2, 3]),
+                Term::Lit(Lit::Scalar(Int::Number)),
+                Term::Apply {
+                    def: 0,
+                    name: 4,
+                    args: vec![(0, 5)],
+                    provides: Vec::new(),
+                },
+                Term::Project(6, 2),
+            ],
+            defs: vec![
+                def(
+                    0,
+                    vec![param(1, ParamKind::Scalar, number())],
+                    vec![result(2, bool_ty(), 4)],
+                ),
+                def(3, Vec::new(), vec![result(5, bool_ty(), 7)]),
+            ],
+            implicits: Vec::new(),
+            binders: Vec::new(),
+            names: names(&["price", "x", "r", "order", "p", "s"]),
+        }
+    }
+
+    fn rejection(p: &Program<Int>) -> Rejection {
+        match check(p) {
+            Ok(_) => panic!("expected a rejection"),
+            Err(rejection) => rejection,
+        }
+    }
+
+    #[test]
+    fn a_projection_of_an_application_is_ranked_above_its_field() {
+        let checked = match check(&price_and_order()) {
+            Ok(checked) => checked,
+            Err(_) => panic!("the program checks"),
+        };
+        // x ↦ 0, r ↦ 1 (reads x), s ↦ 2 (reads r through the projection); the
+        // argument `2` is bounded by the rank of `x`.
+        assert_eq!(checked.ranks.params, vec![vec![0], Vec::new()]);
+        assert_eq!(checked.ranks.results, vec![vec![1], vec![2]]);
+        assert_eq!(checked.needs, vec![1, 0, 1, 0, 1, 0, 0, 2]);
+    }
+
+    /// `rows`: a list parameter `xs` of instances of `row`, with `n = count(xs)`,
+    /// `total = sum(xs, y. y.v)` and `big = filter(xs, y. y.v > 0)`.
+    #[test]
+    fn list_operators_over_rows_are_accepted() {
+        let row_list = Ty {
+            lists: 1,
+            base: Base::Inst(vec![1]),
+        };
+        let p: Program<Int> = Program {
+            terms: vec![
+                Term::Rows(0, 0),
+                Term::Bound(0),
+                Term::Fold {
+                    kind: FoldKind::Count,
+                    list: 0,
+                    binder: 0,
+                    body: 1,
+                    zero: None,
+                },
+                Term::Bound(1),
+                Term::Project(3, 4),
+                Term::Fold {
+                    kind: FoldKind::Sum,
+                    list: 0,
+                    binder: 1,
+                    body: 4,
+                    zero: Some(Int::Number),
+                },
+                Term::Bound(2),
+                Term::Project(6, 4),
+                Term::Lit(Lit::Scalar(Int::Number)),
+                Term::Op(Op::Gt, vec![7, 8]),
+                Term::Filter {
+                    list: 0,
+                    binder: 2,
+                    body: 9,
+                },
+                Term::Veto(None),
+            ],
+            defs: vec![
+                def(
+                    0,
+                    vec![param(1, ParamKind::Rows(1), row_list.clone())],
+                    vec![
+                        result(2, number(), 2),
+                        result(3, number(), 5),
+                        result(6, row_list, 10),
+                    ],
+                ),
+                def(5, vec![param(4, ParamKind::Scalar, number())], Vec::new()),
+            ],
+            implicits: Vec::new(),
+            binders: vec![7, 7, 7],
+            names: names(&["rows", "xs", "n", "total", "v", "row", "big", "y"]),
+        };
+        let checked = match check(&p) {
+            Ok(checked) => checked,
+            Err(_) => panic!("the program checks"),
+        };
+        // xs ↦ 0, row.v ↦ 0; the lists are bounded by 1, the folds need 2.
+        assert_eq!(checked.needs[2], 2);
+        assert_eq!(checked.needs[5], 2);
+        assert_eq!(checked.ranks.results, vec![vec![2, 2, 2], Vec::new()]);
+    }
+
+    #[test]
+    fn a_veto_has_every_type() {
+        let p: Program<Int> = Program {
+            terms: vec![Term::Veto(None)],
+            defs: vec![def(0, Vec::new(), vec![result(1, bool_ty(), 0)])],
+            implicits: vec![Implicit {
+                root: RootBinding::Now,
+                ty: scalar_ty(ScalarKind::Date),
+            }],
+            binders: Vec::new(),
+            names: names(&["d", "r"]),
+        };
+        assert!(check(&p).is_ok());
+    }
+
+    #[test]
+    fn two_results_that_read_each_other_are_a_cycle() {
+        let p: Program<Int> = Program {
+            terms: vec![Term::Result(0, 1), Term::Result(0, 0)],
+            defs: vec![def(
+                0,
+                Vec::new(),
+                vec![result(1, number(), 0), result(2, number(), 1)],
+            )],
+            implicits: Vec::new(),
+            binders: Vec::new(),
+            names: names(&["d", "a", "b"]),
+        };
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::Cycle));
+        assert!(matches!(rejection.site, Site::Result(0, _)));
+    }
+
+    #[test]
+    fn an_argument_of_the_wrong_type_is_rejected() {
+        let mut p = price_and_order();
+        p.terms[5] = Term::Lit(Lit::Bool(true));
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::TypeMismatch));
+        assert!(matches!(rejection.site, Site::Term(5)));
+    }
+
+    #[test]
+    fn a_result_of_the_wrong_type_is_rejected() {
+        let mut p = price_and_order();
+        p.defs[0].results[0].ty = number();
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::TypeMismatch));
+        assert!(matches!(rejection.site, Site::Result(0, 0)));
+    }
+
+    #[test]
+    fn a_child_must_come_before_its_parent() {
+        let mut p = price_and_order();
+        p.terms[2] = Term::Op(Op::Add, vec![0, 3]);
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::ChildNotBefore));
+        assert!(matches!(rejection.site, Site::Term(2)));
+    }
+
+    #[test]
+    fn a_binder_outside_its_list_operator_is_unscoped() {
+        let p: Program<Int> = Program {
+            terms: vec![
+                Term::EmptyList,
+                Term::Bound(0),
+                Term::Map {
+                    list: 0,
+                    binder: 0,
+                    body: 1,
+                },
+            ],
+            defs: vec![def(0, Vec::new(), vec![result(1, bool_ty(), 1)])],
+            implicits: Vec::new(),
+            binders: vec![2],
+            names: names(&["d", "r", "y"]),
+        };
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::Unscoped));
+    }
+
+    #[test]
+    fn a_projection_of_a_field_the_definition_lacks_is_rejected() {
+        let mut p = price_and_order();
+        p.terms[7] = Term::Project(6, 5);
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::NoField));
+    }
+
+    #[test]
+    fn an_operator_outside_its_typing_is_rejected() {
+        let mut p = price_and_order();
+        p.terms[1] = Term::Lit(Lit::Scalar(Int::Date));
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::OperatorType));
+        assert!(matches!(rejection.site, Site::Term(2)));
+    }
+}

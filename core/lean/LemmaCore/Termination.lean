@@ -203,6 +203,10 @@ inductive Bnd : RCtx K → Nat → Term S → Ty K → Prop
       Bnd (Γ.push b ρl te) ρ body ty → Bnd Γ ρ (.map l b body) (.list ty)
   | fold {Γ ρ ρl k l b body zero te ty} : ρl < ρ → Bnd Γ ρl l (.list te) →
       Bnd (Γ.push b ρl te) ρ body ty → Bnd Γ ρ (.fold k l b body zero) ty
+  /-- `count` never evaluates its body, and its number has no instance type to track,
+  so the body may have any type and the count any type. -/
+  | foldCount {Γ ρ ρl l b body zero te tb ty} : ρl < ρ → Bnd Γ ρl l (.list te) →
+      Bnd (Γ.push b ρl te) ρ body tb → Bnd Γ ρ (.fold .count l b body zero) ty
   | filter {Γ ρ ρl l b body te tb} : ρl < ρ → Bnd Γ ρl l (.list te) →
       Bnd (Γ.push b ρl te) ρ body tb → Bnd Γ ρ (.filter l b body) (.list te)
   | sort {Γ ρ ρl l b body desc te tb} : ρl < ρ → Bnd Γ ρl l (.list te) →
@@ -1099,6 +1103,14 @@ theorem step_good (hR : Ranked P rank W) (hflat : PrimFlat pr) {fr : Frame S} {�
           have := (hbody f hf).2
           rw [hv] at this
           exact this)))
+  | @foldCount _ _ ρl l b body zero _ _ _ hρ hl _ =>
+    simp only [step]
+    have hc := cap_le (W := W) hρ
+    have hsz : (Term.fold FoldKind.count l b body zero).size = l.size + body.size + 1 := rfl
+    have hm := meas_lt (W := W) (ρ := ρl) (s := l.size) (by omega)
+    apply listOp_agree hev hfr hl (by omega) (by omega)
+    intro es name _ _
+    exact ⟨rfl, ValR.scalar⟩
   | @filter _ _ ρl l b body _ _ hρ hl hbd =>
     simp only [step]
     have hc := cap_le (W := W) hρ
@@ -1423,6 +1435,55 @@ example : Ranked exampleProgram exampleRank 4 where
   rows := by
     intro d dd i pd rd hd hp hk
     rcases d with _ | _ | d <;> simp [exampleProgram] at hd <;> subst hd <;>
+      rcases i with _ | i <;> simp at hp <;> subst hp <;> simp at hk
+
+/-! ## A ranked count
+
+Definition 0 has a list parameter `xs` of instances of definition 1 and a result `n`
+that counts it, as the elaborator builds `count`: the body is the element itself, an
+instance, while the count is a number. The ranks are `xs ↦ 0`, `n ↦ 2`; the list is
+bounded by `1`, and every term is smaller than `4`. -/
+
+def countProgram : Program Nat Unit where
+  defs := [
+    { name := "a",
+      params := [{ name := "xs", kind := .list, ty := .list (.inst [1]), default := none, preds := [] }],
+      results := [{ name := "n", ty := .scalar (), body := .fold .count (.param 0 0) 0 (.bound 0) none }],
+      providers := [] },
+    { name := "row", params := [], results := [], providers := [] }]
+  implicits := []
+  binders := ["y"]
+
+def countRank : Member → Nat
+  | .param _ _ => 0
+  | .result _ _ => 2
+  | .implicit _ => 0
+
+example : Ranked countProgram countRank 4 where
+  defaults := by
+    intro d dd i pd t hd hp ht
+    rcases d with _ | _ | d <;> simp [countProgram] at hd <;> subst hd <;>
+      rcases i with _ | i <;> simp at hp <;> subst hp <;> simp at ht
+  bounds := by
+    intro d dd i pd t hd hp ht
+    rcases d with _ | _ | d <;> simp [countProgram] at hd <;> subst hd <;>
+      rcases i with _ | i <;> simp at hp <;> subst hp <;> simp at ht
+  results := by
+    intro d dd i r hd hr
+    rcases d with _ | _ | d <;> simp [countProgram] at hd <;> subst hd <;>
+      rcases i with _ | i <;> simp at hr <;> subst hr
+    refine ⟨Bnd.foldCount (ρl := 1) (te := .inst [1]) (tb := .inst [1]) (by decide) ?_ ?_, by decide⟩
+    · exact @Bnd.param _ _ countProgram countRank [] 1 0 0 _ _ rfl rfl (by decide)
+    · exact Bnd.bound (ρb := 1) (by simp [RCtx.push, lookup]) (by decide)
+  providers := by
+    intro d dd g t ty hd hm
+    rcases d with _ | _ | d <;> simp [countProgram] at hd <;> subst hd <;> simp at hm
+  globals := by
+    intro g t ty h
+    simp [countProgram] at h
+  rows := by
+    intro d dd i pd rd hd hp hk
+    rcases d with _ | _ | d <;> simp [countProgram] at hd <;> subst hd <;>
       rcases i with _ | i <;> simp at hp <;> subst hp <;> simp at hk
 
 end Example

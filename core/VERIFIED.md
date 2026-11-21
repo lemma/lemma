@@ -23,7 +23,14 @@ tested instead of proven.
    They bound the keys of their inputs by `Usize.max`, the most a `Vec` holds.
 2. **Checker.** A program the translated checker accepts satisfies `WTProgram` and
    `Ranked`, so type soundness and termination hold for it without further
-   assumption.
+   assumption (`LemmaVerified.check_sound`), and the checker returns on every
+   program (`check_total`). The theorems assume what the scalar type leaves open: its
+   `kind` and `op_type` return, and a literal fits its kind (`LawfulKinds`); and that
+   the name table holds no name twice. Operator typing is a parameter: the model's
+   `PrimTyping.opTy` is the translated `op_type`.
+   The hypotheses are satisfiable: `LemmaVerified/CheckerExample.lean` builds a
+   program through the translated constructors, evaluates the translated checker on
+   it to acceptance (`exCheck`), and applies `check_sound` to it (`ex_sound`).
 3. **Evaluator.** For every accepted program and every request, the translated
    `evaluate` equals `LemmaCore.evaluate` at a fuel beyond its bound.
 4. **Primitives.** The translated primitives (rationals, dates) satisfy
@@ -52,6 +59,24 @@ The subset Aeneas translates, and the repository's rules:
 - Invariant violations panic with `"BUG: ..."` (`AGENTS.md` rule 2); the
   translation turns a panic into a failure, and proof 3 shows that an accepted
   program never reaches one.
+- No `return` or `?` inside a loop (Aeneas rejects early returns from loops). A
+  loop that can reject carries a Rust `Result` as its state, and its body calls a
+  step function that uses `?` and leaves an `Err` unchanged.
+- No `for i in 0..n`: the Aeneas library's model of `Step` lacks items Charon emits.
+  An index loop is `while i < n { ...; i += 1; }`.
+- A `Vec` field is iterated as a slice (`let xs: &[T] = &v.field; for x in xs`):
+  `IntoIterator` for `&Vec` has no model.
+- No `match` on a place inside a vector (`match v[i]`): copy the element first
+  (`let e = v[i]; match e`), or match in a helper that takes the element.
+- No string comparison: Aeneas models `String` as opaque. Names are ids into the
+  program's name table (`Program::names`), compared as ids; proof 2 assumes the table
+  holds no name twice.
+- No function named like a Lean or Aeneas combinator the translation calls
+  unqualified (`fail`, `ok`, `loop`, `lift`): a translated body resolves the name to
+  the crate's function.
+- Clippy lints that suggest closures or iterator adapters (`manual_map`,
+  `manual_find`, `needless_range_loop`, `vec_init_then_push`) are met within the
+  subset: `if let ... return`, `while` loops, `vec!` and `to_vec`.
 
 ## The gate
 
@@ -72,3 +97,39 @@ the pinned Aeneas flake input, Lean from `elan` with the version in
    `lemma-ir`; the oracle (`oracle/`) is retired once proof 3 covers every
    construct it generates.
 4. Primitives, with proof 4.
+
+## The checker (increment 2)
+
+`core/ir/src/check.rs` checks a `core/ir/src/program.rs` program in three passes:
+
+1. Per term, in id order: every child comes before its parent, the term's scope (the
+   definition whose parameters and results it reads, and the element binders it
+   reads freely), and a synthesized type. Terms are shared (the front end
+   hash-conses them), so every fact holds in each context that binds the term's free
+   binders. An element binder is bound by one list operator, whose list term comes
+   first, and its element type is the binder's type.
+2. Per member (parameter default and predicates, result, provider, global): no free
+   binder, only its own definition, its declared type.
+3. Ranks: the bound a term needs (`Bnd`) from the ranks of the members it reads, and
+   the ranks raised to the bounds of every term that binds a member, from zero, until
+   no rank is below a bound. The first ranks that pass are returned. A cycle raises a
+   rank on every pass and is rejected after as many passes as there are terms.
+
+A synthesized type is `lists` list constructors around a base that may be open:
+`veto` has every type, and an application of `d` is an instance of every set of
+definitions containing `d`. `Ty` is likewise `lists` list constructors around a base
+type, the one recursive constructor of `LemmaCore.Ty`.
+
+Known incompleteness, against `core/src/check.rs`:
+
+- A provider that passes a field of the outer binding through to the same parameter
+  (`CORE.md` 5.5: `with ?global(R, x) := x(f = e, h = (?global(R, x)).h)`) is rejected
+  as a cycle: `Bnd` bounds an argument by the rank of the parameter it binds, and ranks
+  are per member, not per instance. Accepting it needs a model change: ranks per
+  instance level, or a core term for a provider that copies the outer binding's
+  unbound arguments. The decision is open. The elaborator does not produce such
+  providers today; only `core/src/tests.rs` builds one.
+- An operator whose operands are all `veto` is rejected (no operand type to type the
+  operator at), and a list operator over a list of only vetoes binds booleans.
+- Measures are not modeled.
+

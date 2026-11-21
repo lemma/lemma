@@ -2,3 +2,5 @@
 //! `core/VERIFIED.md` lists the subset and the proofs; `core/verified` holds them.
 
 pub mod analysis;
+pub mod check;
+pub mod program;

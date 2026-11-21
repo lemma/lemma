@@ -18,7 +18,7 @@ Facts about today's behavior come from `cli/documentation/` unless marked as che
 | `repo name` block (`LemmaRepository`) | A namespace for definition names. Global instances are owned per repository: `?global(R, x)` (5.5). | Sugar |
 | Repository qualifier on `uses` (`accounting invoice`, `@owner/name x`) | Name resolution to a definition. | Sugar |
 | `spec name` (`LemmaSpec`) | A definition `def name(…) = letrec {…}`. | Sugar |
-| `spec name 2025-01-01` (`EffectiveDate`) | A version: see section 7. | Sugar, with gaps G7 to G9 |
+| `spec name 2025-01-01` (`EffectiveDate`) | A version: see section 7. | Sugar, with gaps G8 and G9 |
 | Commentary `"""…"""` | Annotation on the definition. | Surface only |
 | `meta key: value` (`MetaField`) | Annotation on the definition. Duplicate keys are a static error of the surface. | Surface only |
 
@@ -74,12 +74,12 @@ A `data` declaration does two jobs at once: it declares a parameter, and it may 
 | `-> with x: src`, `-> with x: p.doubled` | An argument that reads a data item or rule of the caller. | Sugar |
 | `-> with pricing.tax_rate: x` (a path into an instance inside the imported spec) | An argument for an open parameter of a nested instance. Core application binds only the callee's own parameters. | Core gap G6 |
 | `-> with x: i` with `i` an alias | A type error: a record where a scalar is expected. Lemma rejects it with "a Spec reference, not a value". | Sugar |
-| A single-instance data slot (`data buyer: party`) | A parameter of record type. Not in today's surface: only list slots take instances. | Core gap G12 |
+| A single-instance data slot (`data buyer: party`) | A parameter of record type. Not in today's surface: only list slots take instances. | Core gap G11 |
 | `uses global rates` | An implicit read `?global(R, rates)`. | Sugar |
 | `uses global rates -> with usd_per_eur: 1.25` (provider) | A provider binding `?global := rates(usd_per_eur = 1.25, f = (?global).f …)`: the fields it does not bind pass through from outside (5.5, 6.4). | Sugar |
 | Provider restrictions: no second `uses global x` in a providing spec; one version per repository; no `-> with` into a provided global from outside; global keys sealed when no rule reads them outside a provider | Static checks and request checks expressible as queries over the core graph (`implicits`, `request_keys`). | Sugar |
-| Pinned `uses dep 2025-06-01` | See section 7. | Sugar, with gaps G7 and G9 |
-| Dynamic pin `uses dep -> effective birth_date` | See section 7. | Sugar, with gaps G7 and G9 |
+| Pinned `uses dep 2025-06-01` | See section 7. | Sugar, with gaps G8 and G9 |
+| Dynamic pin `uses dep -> effective birth_date` | See section 7. | Sugar, with gaps G8 and G9 |
 
 ## 5. Rules
 
@@ -101,9 +101,9 @@ A `data` declaration does two jobs at once: it declares a parameter, and it may 
 | `Reference` (`age`, `employee.salary`, `staff.salary` in a row) | After name resolution: a parameter, a result, a projection, or an element binder. The rules for row scope and qualification are resolved before the core (5.2). | Sugar |
 | `ImplicitRowValue` (the row in `fares -> where >= 100 eur`) | The element binder of the list operator. | Sugar |
 | `now` | `?now`. | Sugar |
-| `x in past`, `x in future` (`DateRelative`) | A comparison of `x` with `?now`. Its change points are found by the sweep (10.4). | Sugar |
-| `x in calendar year`, `in past calendar month`, `not in calendar week` (`DateCalendar`) | A calendar primitive of `x` and `?now`. The sweep has no boundary rule for it yet: its outcome changes at calendar period starts. | Core gap G11 |
-| `past 7 day`, `future 30 day` (`PastFutureRange`) | A range computed from `?now`. The sweep has no boundary rule for it yet. | Core gap G11 |
+| `x in past`, `x in future` (`DateRelative`) | A comparison of `x` with `?now`. | Sugar |
+| `x in calendar year`, `in past calendar month`, `not in calendar week` (`DateCalendar`) | A calendar primitive of `x` and `?now`. `?now` is fixed within a scope, so it has no change points to find. | Sugar, not implemented |
+| `past 7 day`, `future 30 day` (`PastFutureRange`) | A range primitive of `?now`. | Sugar, not implemented |
 | `x in r` (`RangeContainment`), `lower r`, `upper r` (`RangeBound`) | Range primitives. | Sugar, not implemented |
 | `and`, `or` (`Logical`) | `and` / `or` (7.5). | Sugar |
 | `not` (`LogicalNegation`) | Strict `not`. | Sugar |
@@ -137,19 +137,20 @@ Checked against the engine with `lemma evaluate` on a spec with two versions, im
 So the language has two independent time values, which coincide at the root:
 
 - `now` is a global value: the request's effective date, and Lemma has no system clock. A spec can override it for a dependency, the way it provides any global. Overriding it never selects a version.
-- The version instant selects which temporal version of a spec applies. A pin rebinds it for the pinned dependency and everything below it. A pin never changes `now`.
+- The version instant selects which temporal version of a spec applies. A pin selects the version at its date for the pinned dependency and everything below it. A pin never changes `now`.
 
-The core models them as `?now` and `?effective` (gap G9).
+The core models them as `?now` and `?effective` (gap G9). The versions of a spec are a list in the core, so selection is a `find` on that list and a calculation over time is a fold over it (`CORE.md` 5.7 and 9).
 
 | Construct | Core pattern | Class |
 |---|---|---|
-| Versions `spec pricing`, `spec pricing 2025-01-01` | One definition per version. Where a spec name is used, a `choose` on `?effective` over the versions' applications, scanned from the latest version: `choose(veto "no version active"; ?effective >= 2025-01-01 ⇒ pricing@2025(…), …)`. The applications share the alias name, so their request keys are the same in every version. | Sugar, with gap G8 |
-| Unpinned `uses dep` | The version `choose` reads `?effective` from the consumer. | Sugar |
-| Pinned `uses dep 2025-06-01` | The application binds `?effective := 2025-06-01` for the dependency and everything below it. Core providers are per definition, not per application. | Core gap G7 |
-| Dynamic pin `uses dep -> effective birth_date` | The application binds `?effective := birth_date`. | Core gap G7 |
-| Slicing a consumer at dependency boundaries | Not needed: the version `choose` decides at evaluation. `as_of` folds it when the instant is known. | Sugar |
-| Coverage: an unpinned dependency must exist across the consumer's range | Totality of the version `choose` over the static domain of `?effective`: the consumer version's own range. A gap is a static error. For a dynamic pin the domain is not static, so an uncovered instant vetoes, as today. | Sugar |
-| Interface compatibility: names read through an unpinned import keep their type across versions | Typing of a projection on a `choose` whose candidates are different definitions: the projected field must have one type in every candidate within the domain. The core types `choose` over records of one definition only. | Core gap G8 |
+| Versions `spec pricing`, `spec pricing 2025-01-01` | One definition per version, and the list `versions(pricing)`: one element per period between consecutive version boundaries of `pricing` and of its unpinned dependencies, each holding its period and the version's instance (`CORE.md` 5.7). | Sugar, with gap G8 |
+| Unpinned `uses dep` | `find(versions(dep), ?effective).version`. | Sugar, with gap G8 |
+| Pinned `uses dep 2025-06-01` | `find(versions(dep), 2025-06-01).version`. The selected element's instance is bound at its period's start, so the pinned dependency's own imports follow the pin. | Sugar, with gap G8 |
+| Dynamic pin `uses dep -> effective birth_date` | `find(versions(dep), birth_date).version`. | Sugar, with gap G8 |
+| Slicing a consumer at dependency boundaries | Not needed: the periods of `versions(n)` are the slices, and `find` selects at evaluation. `as_of` folds the selection when the instant is known. | Sugar |
+| Coverage: an unpinned dependency must exist across the consumer's range | A `find` whose key has a static domain and that can match nothing is a static error (`CORE.md` 5.7). For a dynamic pin the key is data, so an uncovered instant vetoes, as today. | Sugar |
+| Interface compatibility: names read through an unpinned import keep their type across versions | Typing of a projection on `family(n)`: the field must have one type in every version within the static domain of the selection. | Core gap G8 |
+| A calculation over a period whose rates change between versions (no surface syntax today) | A fold over `within(versions(rates), period)`, with each element's own period and version. A period the versions do not cover vetoes. | Sugar, with gap G8 |
 | Under a dynamic pin, option sets may differ across versions; under an unpinned import, type sameness also covers constraints such as `maximum` and `help` text | In the core, options and constraints are refinements, checked at evaluation, so they never affect typing. The core explains why a dynamic pin can allow differing options. The stricter rule for unpinned imports is a policy that a query can check (`interface_diff` extended with refinements). Including `help`, which has no semantics, in it does not fit. | Does not fit (the `help` part) |
 | Overriding `now` for a dependency | A provider binding `?now := e`, scoped to the application (gap G7). Today's surface has no syntax for it; `uses dep -> with now: e` is one candidate. It leaves version selection alone. | Core gap G7 |
 | Self-reference: a version may import an earlier version of its own name | Different definitions, so no cycle. A version that resolves to itself is a cycle (6.2). | Sugar |
@@ -174,27 +175,26 @@ They translate into core requests and from core outcomes.
 | G5 | An `Options` predicate over a list-valued term. | Small |
 | G6 | Arguments for open parameters of nested instances, by path. One way is to let an application bind any open key below it, the same paths requests use. | Medium |
 | G7 | Implicit bindings scoped to one application, not to a whole definition. | Small |
-| G8 | A version family: `choose` over instances of different definitions, with projection typed field by field over the candidates in the static domain. | Medium |
+| G8 | Versions as a list: `versions(n)` with its static boundaries, `within` with its coverage veto, and the record type `family(n)`, typed field by field over the versions in the static domain (`CORE.md` 5.7). Needs date ranges with an open upper bound, intersection and span. | Medium |
 | G9 | A second time parameter, `?effective`, for version selection, independent of `?now`. | Small |
 | G10 | Seeded typing of a result read through its own self-list, as the engine does today. | Small |
-| G11 | Change-point rules for calendar windows and ranges relative to `?now`. | Medium |
-| G12 | A parameter of record type (a single-instance data slot). | Small |
-| G13 | The display unit and scales of an empty sum of measures (`CORE.md` section 11). | Small |
+| G11 | A parameter of record type (a single-instance data slot). | Small |
+| G12 | The display unit and scales of an empty sum of measures (`CORE.md` section 11). | Small |
 
 ## 10. Summary
 
-Sections 1 to 7 have 94 rows. Several rows can share one gap.
+Sections 1 to 7 have 95 rows. Several rows can share one gap.
 
 | Class | Rows |
 |---|---|
-| Sugar: maps onto concepts `CORE.md` defines | 69 |
-| of which the Rust core does not implement the primitive or type yet | 12 |
-| Sugar that also needs a core gap | 4 |
-| Core gap | 15 |
+| Sugar: maps onto concepts `CORE.md` defines | 70 |
+| of which the Rust core does not implement the primitive or type yet | 14 |
+| Sugar that also needs a core gap | 8 |
+| Core gap | 11 |
 | Surface only | 4 |
 | Does not fit | 1 (`help` text as part of interface compatibility) |
 | Rejected by planning, not part of the language | 1 (`-> option` rows on instance lists) |
 
-The core gaps are 13 concepts (section 9). Two are large or medium in the type system (compound units, family extension), three are medium elsewhere (nested-path arguments, version families, calendar change points), and the rest are small. None of them breaks totality, determinism or first-order application, so the stop criterion of the plan is not met.
+The core gaps are 12 concepts (section 9). Two are large or medium in the type system (compound units, family extension), two are medium elsewhere (nested-path arguments, versions as a list), and the rest are small. None of them breaks totality, determinism or first-order application, so the stop criterion of the plan is not met.
 
 Elaboration (phase 4) implements none of this yet: it is the mapping it will follow.

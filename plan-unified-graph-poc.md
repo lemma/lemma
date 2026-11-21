@@ -31,7 +31,7 @@ These are the semantic commitments already agreed. Phase 0 makes them precise.
 - **Application with arguments is the only way to combine specs.** Applying some arguments is partial application. A bound argument is removed from the function's type, which is what sealing means.
 - **Only parameters can be provided.** A result can never be overridden. This holds by construction.
 - **Implicit parameters, bound by the nearest provider in scope.** These replace globals.
-- **Time is one implicit parameter, the effective instant.** `now` reads it. There is no separate wall clock.
+- **Two independent time parameters, and no system clock.** `?now` is a global value: the request's effective date, overridable by a provider for a scope. `?effective` is the version instant that selects temporal versions. A pin selects a version and never changes `now`.
 - **Values:** primitives, records, lists, and `Veto` with a reason and provenance (missing data, computation, user-defined).
 - **Primitive operators:** arithmetic, comparison, `and` / `or` / `not`, conversion, `Choose` (ordered branches with a default), and list operators (map, fold, filter, sort, top, first, last, find by key).
 - **Units are small functions.** A scale is a function applied per instance, conversion is application, and dimensions are checked statically by the type system.
@@ -39,7 +39,7 @@ These are the semantic commitments already agreed. Phase 0 makes them precise.
 - **No identity beyond value.** Two applications with equal arguments are equal and may share one evaluation (hash-consing). "Rows agree on factors" therefore means equal values.
 - **The graph is the hash-consed term DAG of the expression.**
 - **"Considered" means the demanded set of a call-by-need evaluation, under a fixed demand order.** Explanation shows exactly that set: the branches taken and rejected, and nothing else. The demand order (for `and`, `or`, `Choose`, list operators) is part of the semantics, so explanation is deterministic (rule 7).
-- **Across** is a fold over applications at successive instants of the time parameter. Change points come from a query. An expression that varies continuously with time needs an explicit step size, or vetoes. A segment with no answer vetoes.
+- **The versions of a spec are a list.** `versions(n)` has one element per period between version boundaries, each holding its period and its version's instance. Selection (unpinned, pinned, dynamic pin) is a `find` on that list, and a calculation over time is a fold over `within(versions(n), period)`, which vetoes when the versions do not cover the period. There is no separate operator for time.
 
 ## Three layers
 
@@ -110,7 +110,7 @@ Written as operations over the core graph, each with tests:
 - `interface(term)`: the function type, meaning the parameters and their types plus the results and their types;
 - `interface_diff(a, b)`: added, removed and changed parameters and results;
 - `demanded(term, arguments)`: the demanded set, which is the explanation;
-- `change_points(term, period)`: the instants inside a period where a result can change because it reads the time parameter;
+- `segments(term, period)`: the periods over which a result does not change because of the version instant, for tooling;
 - `as_of(term, instant)`: partial evaluation with the time parameter fixed, which gives the view of a spec as it reads on a date;
 - reachability and dependencies.
 
@@ -152,10 +152,12 @@ Metric: the share of AST constructs classified as sugar, and the list of everyth
 - Resugar the demanded set into surface terms.
 - Compare its structure with the current engine's explanation on the `explanation_*` scenarios. Compare structure, not text formatting.
 
-### Phase 6: across in the core
+### Phase 6: versions as a list
 
-- Build across directly as a core term: compound interest over three years with a rate that changes, using `change_points`, plus a period that runs into a gap and must veto.
-- Propose a sugar for it, without implementing syntax.
+- Implement `versions(n)` with its static boundaries, `within` with its coverage veto, `family(n)` typing, and the date range primitives they need (`CORE.md` 5.7).
+- Elaborate temporal versions and the three `uses` forms onto `find` over `versions(n)`, and compare with the engine's version selection and coverage errors.
+- Build interest over a period with rates that change between versions as a fold over `within(versions(rates), period)`, plus a period the versions do not cover, which must veto.
+- Propose a surface syntax for pulling the versions of a spec into a list, without implementing it.
 
 ### Phase 7: physical schedule and cost (after a separate decision)
 

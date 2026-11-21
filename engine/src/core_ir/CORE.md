@@ -14,7 +14,7 @@ The core is meant to be mechanized in Lean 4 (phase 1b). Every rule below is wri
 6. **No identity beyond value.** Two applications of the same definition to equal arguments under equal implicit bindings are equal and may share one evaluation.
 7. **Two independent time parameters, and no system clock.**
    - `?now` is a global value: the root binds it to the request's effective date, and a provider may override it for a scope (5.4). It never selects a version.
-   - `?effective` is the version instant: it selects which temporal version of a definition applies. The root binds it to the request's effective date as well. A pin rebinds it for the pinned dependency and everything below it, and `across` rebinds it per segment. It never changes `?now`.
+   - `?effective` is the version instant: it selects which temporal version of a definition applies. The root binds it to the request's effective date as well, and each element of a versions list binds it for its own instance (5.7). It never changes `?now`.
 8. **Planning is the static semantics, evaluation is the dynamic semantics.** A program that passes the static semantics evaluates to an outcome for every request. Evaluation cannot fail (rules 3 and 6 of `AGENTS.md`).
 
 ## 2. Notation
@@ -96,6 +96,7 @@ T ::= B
     | list(T)
     | keyed_list(T, k̄)          T a record type, k̄ its key labels
     | record({ l̄ : T̄ })
+    | family(n)                  the record type shared by the versions of spec name n (5.7)
 ```
 
 Function types exist only for definitions (section 5.1). There is no function type among `T`.
@@ -159,7 +160,8 @@ e ::= c                                   literal
     | sort(e, y. e', asc | desc)          stable
     | top(e, n)  | first(e) | last(e)
     | find(e, ē_k)                        by key, or by row number on a numbered list
-    | across(e_period, step, t. e')       fold over instants (section 9)
+    | versions(n)                         the temporal versions of spec name n, as a list (5.7)
+    | within(e, e_period)                 a versions list clipped to a period (5.7)
 ```
 
 `y. e'` binds `y` to one element in `e'`. Inside `e'`, the enclosing scope stays visible. Name resolution between element and enclosing names is resolved before the core, so core terms contain no ambiguous names.
@@ -184,7 +186,7 @@ The arguments are terms of the caller's scope. An argument that reads, directly 
 
 Because definitions are first-order and named, the set of implicit parameters a definition reads is computed statically.
 
-`?now` is provided like any other implicit parameter: overriding it for a dependency changes what `now` reads there and nothing else. `?effective` is bound only by the root, by pins and by `across` (section 9); it is not a global a spec can provide.
+`?now` is provided like any other implicit parameter: overriding it for a dependency changes what `now` reads there and nothing else. `?effective` is bound only by the root and by the elements of a versions list (5.7); it is not a global a spec can provide.
 
 ### 5.5 Globals
 
@@ -196,6 +198,37 @@ A global instance of a definition `x`, owned by repository `R`, is the implicit 
 ### 5.6 Recursion
 
 A definition may apply itself only as `map(x, y. f(…y…))` over one of its own list-typed parameters `x`, whose elements are records of `f`'s parameters. This is structural recursion over input data. It terminates because a request is finite. Every other cycle among definitions is a static error.
+
+### 5.7 Versions
+
+A spec name `n` has temporal versions: definitions `n@d₁ … n@dₖ`, ordered by their effective-from dates `d₁ < … < dₖ`. A version without a date (origin) starts at the beginning of time.
+
+**Boundaries.** `B(n)` is the set of effective-from dates of the versions of `n` and of every spec name reachable from them through unpinned uses, transitively. Names reached only through a pinned or a dynamically pinned use do not contribute: their version does not depend on `n`'s version instant. Every boundary is a literal, so `B(n)` is static.
+
+**The list.** `versions(n)` is the list, in date order, of one element per pair of consecutive boundaries `bᵢ < bᵢ₊₁` in `B(n)`, the last one open-ended:
+
+```
+{ period = bᵢ ... bᵢ₊₁, version = n@d(bᵢ)(…) with ?effective := bᵢ }
+```
+
+- `n@d(bᵢ)` is the version of `n` active at `bᵢ`. Periods before the first version of `n` are not in the list.
+- Within a period, the version of `n` and of every unpinned dependency below it stays the same, because the period is split at all their boundaries. Binding `?effective` to the period's start therefore selects the right version everywhere below it.
+- If an unpinned dependency has no version active in some period of the list, that is a static error: the coverage check.
+- The element instances share the path of the term that produces the list, so their open parameters have the same request keys in every version. Bindings written on the use apply to every element's instance.
+
+**Selection.** A use of `n` is a `find` on the range key `period`, which matches by containment (7.10):
+
+| Use | Core term |
+|---|---|
+| unpinned `uses n` | `find(versions(n), ?effective).version` |
+| pinned `uses n d` | `find(versions(n), d).version` |
+| dynamic pin `uses n -> effective e` | `find(versions(n), e).version` |
+
+No match vetoes. When the key's possible values are known statically (a literal pin, or `?effective` within the consumer's own period), a key that can match nothing is a static error instead.
+
+**Periods.** `within(e, p)`, with `e` a versions list and `p` a date range, keeps the elements whose period intersects `p`, each with its period clipped to the intersection, in date order. If the clipped periods do not cover `p` completely, the result is `veto(computation("the versions do not cover the period"))`. A calculation over time never silently leaves a gap out.
+
+**Typing.** An element of `versions(n)` has the type `record({ period : range(date), version : family(n) })`. A field `l` is in `family(n)` if every version of `n` has `l` with one type, and `family(n)` gives it that type. A projection on a field whose type differs between versions, or that some version lacks, is a type error that names those versions. For a selection whose key has a static domain, only the versions in that domain count, so an unpinned import may read a field that changed in a version outside the consumer's period.
 
 ## 6. Static semantics
 
@@ -340,16 +373,18 @@ The core is defined and proven relative to these primitives. Each is a total fun
 
 Each primitive states the algebraic properties the proofs may rely on, for example commutativity of `+` on ℚ. The Rust implementations in `engine/src/computation/` are verified or tested against those properties separately.
 
-## 9. Time and across
+## 9. Time
 
 - `now` in the surface is `?now`.
-- `across(e_period, step, t. e')` folds over instants inside the period. For each instant `tᵢ`, it evaluates `e'` with `?effective := tᵢ` and `t := tᵢ`. `?now` keeps the value it has in scope. The instants are:
-  - every multiple of `step` from the period's lower end, when `step` is given;
-  - otherwise the change points of `e'` inside the period (section 10.4), plus the lower end.
-- Segment outcomes combine as in a strict operator (7.4), in time order.
-- `across` binds `?effective` like a provider. It does not need first-class functions: `t. e'` is a binder, like the element binder of `map`.
+- Calculations over time are list operations over versions. Interest on a loan over a period with rates that change between versions of `rates`:
 
-The surface syntax for `across` is not designed yet.
+```
+fold_sum(within(versions(rates), loan_period),
+         v. principal * v.version.annual_rate * (span(v.period) in day) / 365)
+```
+
+  Each element contributes its own period and its own version's rate. If the versions of `rates` do not cover `loan_period`, the calculation vetoes. `?now` is not involved: the dates of each period are values in the element.
+- There is no separate operator for time. Version selection, coverage and calculations over periods are `find`, totality and folds over `versions(n)`.
 
 ## 10. Demanded set, missing sets and change points
 
@@ -403,13 +438,15 @@ Like `open`, `ask` over-approximates, and its emptiness is exact for a veto (the
 
 ### 10.4 Change points
 
+This is a query for tooling, such as showing where a spec's results change over a period. The language itself gets its periods from `versions(n)` (5.7).
+
 Only `?effective` varies over a period: `?now` keeps the value it has in scope.
 
 The change points of a term inside a period are the instants where its outcome may change because it reads `?effective`. They come from the comparisons of `?effective` with a value `d` that does not depend on time: a comparison changes at `d` (`>=`, `<`), or right after `d` (`>`, `<=`), or both (`is`, `is not`). Right after `d` is `d` plus the smallest datetime step, one microsecond.
 
 The period is split by a sweep. Evaluate at the start `t` of the period, collect the boundaries of every comparison with `?effective` that evaluation computed, and end the segment at the earliest boundary after `t`. Repeat from there. Within a segment every comparison with `?effective` keeps its value, so evaluation takes the same path everywhere in it, and the outcome at its start is its outcome. A comparison that evaluation did not compute at `t` sits behind a condition that keeps its value for the whole segment, so it cannot become relevant before the segment ends. The sweep terminates: boundaries are values of evaluated terms, and a request has finitely many.
 
-A term that reads `?effective` other than in such a comparison (as a value, in date arithmetic, or compared with a value that itself depends on time) changes continuously and has no finite change points. A segmentation of such a term is refused. `across` over it requires an explicit `step` (section 9).
+A term that reads `?effective` other than in such a comparison (as a value, in date arithmetic, or compared with a value that itself depends on time) changes continuously and has no finite change points. A segmentation of such a term is refused.
 
 A data-driven boundary needs no special case: `?effective >= start` with `start` provided splits at the provided date.
 

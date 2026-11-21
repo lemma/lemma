@@ -226,7 +226,7 @@ pub(super) struct Family {
 pub(super) enum RootBinding {
     /// The request's effective date. Never rebound (`CORE.md` 1.7).
     Now,
-    /// The version instant: the request's date at the root, rebound by pins and `across`.
+    /// The version instant: the request's date at the root, rebound per element of a versions list.
     Effective,
     /// A global instance: an application evaluated at the root (`CORE.md` 5.5).
     Global(TermId),

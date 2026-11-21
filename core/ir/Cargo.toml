@@ -1,0 +1,14 @@
+[package]
+name = "lemma-ir"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Lemma core IR in the Rust subset Aeneas translates, proven equal to its Lean model (core/VERIFIED.md)."
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

@@ -7,10 +7,13 @@
       url = "github:oxalica/rust-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # Charon and Aeneas translate core/ir to Lean (core/VERIFIED.md). The input keeps
+    # its own pins: following our nixpkgs would rebuild both tools from source.
+    aeneas.url = "github:AeneasVerif/aeneas/2e3d4488280bb8a95411db81019a7854a784861f";
   };
 
   outputs =
-    { nixpkgs, rust-overlay, ... }:
+    { nixpkgs, rust-overlay, aeneas, ... }:
     let
       systems = [
         "aarch64-darwin"
@@ -52,6 +55,9 @@
               # version pinned in core/lean/lean-toolchain, as rustup does for
               # rust-toolchain.toml; Aeneas pins its Lean library to that version.
               pkgs.elan
+              # Charon (Rust to LLBC) and Aeneas (LLBC to Lean) for core/verified.
+              aeneas.packages.${system}.aeneas
+              aeneas.packages.${system}.charon
               pkgs.git
               pkgs.pkg-config
             ]

@@ -17,6 +17,11 @@ use super::tests::{
 };
 use super::value::{Outcome, Value, VetoReason};
 
+/// A date as the core places it under a request without a zone: in UTC.
+fn utc(iso: &str) -> super::date::Date {
+    parse_date(iso).in_zone(0)
+}
+
 fn names(list: &[&str]) -> Vec<String> {
     list.iter().map(|name| name.to_string()).collect()
 }
@@ -249,9 +254,9 @@ fn segments_split_a_period_where_a_version_boundary_falls() {
     assert_eq!(
         bounds,
         vec![
-            (parse_date("2023-06-01"), parse_date("2024-01-01")),
-            (parse_date("2024-01-01"), parse_date("2025-01-01")),
-            (parse_date("2025-01-01"), parse_date("2026-01-01")),
+            (utc("2023-06-01"), utc("2024-01-01")),
+            (utc("2024-01-01"), utc("2025-01-01")),
+            (utc("2025-01-01"), utc("2026-01-01")),
         ]
     );
     let interest: Vec<Outcome> = found
@@ -295,7 +300,7 @@ fn segment_boundaries_come_from_data_and_respect_strictness() {
     )
     .expect("the contract reads time only through comparisons");
     assert_eq!(found.len(), 3);
-    assert_eq!(found[0].to, parse_date("2024-03-15"));
+    assert_eq!(found[0].to, utc("2024-03-15"));
     assert_eq!(
         found[1]
             .results
@@ -370,7 +375,7 @@ fn segments_vary_the_version_instant_and_keep_now() {
     for segment in &found {
         assert_eq!(
             segment.results[1].outcome,
-            Outcome::Val(Value::Date(parse_date("2026-03-01"))),
+            Outcome::Val(Value::Date(parse_date("2026-03-01").in_zone(0))),
             "now keeps the request's date in every segment"
         );
     }

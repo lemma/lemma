@@ -754,7 +754,9 @@ fn literal_value(program: &Program, term: TermId) -> Option<Value> {
         Term::Literal(Literal::Number(value)) => Some(Value::Number(value.clone())),
         Term::Literal(Literal::Ratio(value)) => Some(Value::Ratio(value.clone())),
         Term::Literal(Literal::Text(value)) => Some(Value::Text(value.clone())),
-        Term::Literal(Literal::Date(value)) => Some(Value::Date(value.clone())),
+        // A local date has no zone until evaluation places it (`CORE.md` 3.4), so
+        // date constants are not folded.
+        Term::Literal(Literal::Date(_)) => None,
         _ => None,
     }
 }

@@ -39,7 +39,7 @@ v ::= true | false
                                       u the unit the value is expressed in,
                                       E the scale environment of F (3.3)
     | text(s)
-    | date(d)                         a calendar date, optionally with time of day and offset
+    | date(d)                         a calendar day or an instant, with the zone it is placed in (3.4)
     | time(t)                         a time of day, optionally with offset
     | range(v_lo, v_hi)               half-open, stored with v_lo ≤ v_hi
     | list(ō)                        ordered elements, each an outcome; keyed lists also carry their key fields
@@ -84,6 +84,20 @@ Scales are demanded lazily: `E(u)` is evaluated only when a conversion, a litera
 When two measure values are combined, the result's environment keeps only the units on which both environments agree. Section 11 lists this rule as one to confirm against the engine.
 
 Ratio units are literal only. `percent` and `permille` are part of every ratio type.
+
+### 3.4 Dates and zones
+
+A date is either a calendar day (`2025-03-01`) or an instant (`2025-03-01T10:00`). Either may be written with an offset from UTC (`+01:00`, `Z`) or without one. A date without an offset is local, and evaluation places it in a zone before it is used:
+
+1. the zone declared by the definition the date is written in, when it declares one;
+2. otherwise the zone of the request's effective date;
+3. otherwise UTC.
+
+Where a date is written decides its zone: a literal, a version date or a pin takes the zone of the definition that contains it, and a provided value takes the zone of the definition that declares the parameter. `?now` and `?effective` are the request's effective date in its own zone. A law's version date therefore means midnight where the law applies, whatever the zone of the person evaluating it.
+
+Two calendar days compare as days, whatever zones they were placed in. Otherwise a calendar day stands for the instant its day starts in its zone, and dates compare as instants in UTC.
+
+A declared zone is a fixed offset. Zones with daylight saving time need a time-zone database (`SUGAR.md` gap G13).
 
 ## 4. Types
 
@@ -284,7 +298,7 @@ Evaluation runs in an environment `ρ` that maps parameters, results and element
 
 A request names a root definition `f₀`, an instant `t`, and a map from keys to values.
 
-- `?now` and `?effective` are both bound to `date(t)`.
+- `?now` and `?effective` are both bound to `date(t)`, placed in the request's zone (3.4).
 - Each `?global(R, x)` in `?ḡ(f₀)` is bound as in 5.5.
 - Every open parameter reachable from the root is identified by its path: `x` for a parameter of the root, `a.x` for a parameter of the instance applied as `a`, `l.2.x` for a parameter of the second element of list `l`, `global.x.f` for a global.
 - An open parameter whose key is in the request receives `refine(φ, value)` (7.8). An open parameter with a default receives the default when its key is absent. An open parameter without a default and without a key receives `veto(missing({key}))`.

@@ -105,6 +105,7 @@ pub fn evaluate_reading_time(
         program: &checked.program,
         types: &checked.types,
         request,
+        request_zone: request.now.offset_minutes.unwrap_or(0),
         effective,
         frames: Vec::new(),
         instances: Vec::new(),
@@ -231,6 +232,8 @@ struct Evaluator<'a> {
     program: &'a Program,
     types: &'a HashMap<TermId, Type>,
     request: &'a Request,
+    /// The zone of the request's effective date; UTC when it has none (`CORE.md` 3.4).
+    request_zone: i32,
     effective: &'a Date,
     frames: Vec<Frame>,
     instances: Vec<Instance>,
@@ -290,11 +293,11 @@ impl<'a> Evaluator<'a> {
         for (index, implicit) in self.program.implicits.iter().enumerate() {
             let thunk = match &implicit.root {
                 RootBinding::Now => Thunk::Ready(Box::new(Outcome::Val(Value::Date(
-                    self.request.now.clone(),
+                    self.request.now.in_zone(self.request_zone),
                 )))),
-                RootBinding::Effective => {
-                    Thunk::Ready(Box::new(Outcome::Val(Value::Date(self.effective.clone()))))
-                }
+                RootBinding::Effective => Thunk::Ready(Box::new(Outcome::Val(Value::Date(
+                    self.effective.in_zone(self.request_zone),
+                )))),
                 RootBinding::Global(term) => Thunk::Eval {
                     frame: provider_frame,
                     term: *term,
@@ -345,6 +348,15 @@ impl<'a> Evaluator<'a> {
         analysis
     }
 
+    /// The zone local dates are placed in within `frame`: its definition's zone,
+    /// else the request's (`CORE.md` 3.4).
+    fn zone_of(&self, frame: FrameId) -> i32 {
+        self.program
+            .def(self.instance_of(frame).def)
+            .zone
+            .unwrap_or(self.request_zone)
+    }
+
     fn instance_of(&self, frame: FrameId) -> &Instance {
         &self.instances[self.frames[frame.0].instance.0]
     }
@@ -357,7 +369,7 @@ impl<'a> Evaluator<'a> {
                 Literal::Number(value) => Value::Number(value.clone()),
                 Literal::Ratio(value) => Value::Ratio(value.clone()),
                 Literal::Text(value) => Value::Text(value.clone()),
-                Literal::Date(value) => Value::Date(value.clone()),
+                Literal::Date(value) => Value::Date(value.in_zone(self.zone_of(frame))),
             }),
             Term::Veto(message) => Analysis::new(
                 Outcome::Veto(VetoReason::User(message.clone())),
@@ -730,7 +742,7 @@ impl<'a> Evaluator<'a> {
         }
         match self.request.data.get(&key) {
             Some(RequestValue::Value(value)) => {
-                let value = Analysis::settled_value(value.clone());
+                let value = Analysis::settled_value(place(value, self.zone_of(frame)));
                 self.refine(frame, def, index, value, Some(key))
             }
             Some(RequestValue::Measure { magnitude, unit }) => {
@@ -1485,6 +1497,28 @@ impl<'a> Evaluator<'a> {
             Thunk::Ready(outcome) => outcome.is_value(),
             Thunk::Eval { frame, term } => self.analysis(*frame, *term).outcome.is_value(),
         }
+    }
+}
+
+/// Places the local dates of a provided value in `zone`.
+fn place(value: &Value, zone: i32) -> Value {
+    match value {
+        Value::Date(date) => Value::Date(date.in_zone(zone)),
+        Value::List(elements) => Value::List(Rc::new(
+            elements
+                .iter()
+                .map(|element| match element {
+                    Thunk::Ready(outcome) => match outcome.as_ref() {
+                        Outcome::Val(value) => {
+                            Thunk::Ready(Box::new(Outcome::Val(place(value, zone))))
+                        }
+                        Outcome::Veto(_) => element.clone(),
+                    },
+                    Thunk::Eval { .. } => unreachable!("BUG: a provided list holds values"),
+                })
+                .collect(),
+        )),
+        other => other.clone(),
     }
 }
 

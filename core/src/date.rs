@@ -1,9 +1,18 @@
 //! Dates for the core: an ISO 8601 date or datetime with an optional UTC offset.
-//! Dates compare in UTC, as the engine does (`datetime_comparison` in
-//! `engine/src/computation/datetime.rs`). A date without an offset is UTC, as in
-//! the engine (`create_semantic_timezone_offset`).
+//!
+//! A date written without an offset is local. Before it is compared, evaluation
+//! places it in a zone (`CORE.md` 3.4): the zone of the definition it is written
+//! in, else the request's zone, else UTC. Two date-only values compare as calendar
+//! days; otherwise dates compare as instants in UTC.
 
 use std::cmp::Ordering;
+
+/// Whether a value is a calendar day or an instant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Granularity {
+    Date,
+    DateTime,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Date {
@@ -14,8 +23,9 @@ pub struct Date {
     pub minute: u32,
     pub second: u32,
     pub microsecond: u32,
-    /// Offset from UTC in minutes; `None` is UTC.
+    /// Offset from UTC in minutes; `None` until the date is placed in a zone.
     pub offset_minutes: Option<i32>,
+    pub granularity: Granularity,
 }
 
 const MICROS_PER_DAY: i128 = 86_400_000_000;
@@ -102,6 +112,11 @@ impl Date {
             second: 0,
             microsecond: 0,
             offset_minutes: None,
+            granularity: if time.is_some() {
+                Granularity::DateTime
+            } else {
+                Granularity::Date
+            },
         };
         if let Some(time) = time {
             let (clock, offset) = if let Some(clock) = time.strip_suffix('Z') {
@@ -152,12 +167,19 @@ impl Date {
                 parsed.microsecond = padded.parse().expect("BUG: six ASCII digits parse");
             }
         }
-        parsed.utc_microseconds()?;
+        parsed.validate()?;
         Ok(parsed)
     }
 
-    /// Microseconds since 1970-01-01T00:00:00Z, or why the date is not valid.
-    pub fn utc_microseconds(&self) -> Result<i128, String> {
+    /// The date placed in `offset_minutes`, unless it has an offset of its own.
+    pub fn in_zone(&self, offset_minutes: i32) -> Date {
+        Date {
+            offset_minutes: Some(self.offset_minutes.unwrap_or(offset_minutes)),
+            ..self.clone()
+        }
+    }
+
+    fn validate(&self) -> Result<(), String> {
         if !(1..=12).contains(&self.month)
             || self.day == 0
             || self.day > days_in_month(self.year, self.month)
@@ -173,19 +195,30 @@ impl Date {
                 self.hour, self.minute, self.second, self.microsecond
             ));
         }
+        Ok(())
+    }
+
+    fn offset(&self) -> i128 {
+        let minutes = self
+            .offset_minutes
+            .expect("BUG: evaluation places a date in a zone before it is compared");
+        i128::from(minutes) * 60_000_000
+    }
+
+    /// Microseconds since 1970-01-01T00:00:00Z, or why the date is not valid.
+    pub fn utc_microseconds(&self) -> Result<i128, String> {
+        self.validate()?;
         let local = days_from_civil(self.year, self.month, self.day) * MICROS_PER_DAY
             + ((i128::from(self.hour) * 60 + i128::from(self.minute)) * 60
                 + i128::from(self.second))
                 * 1_000_000
             + i128::from(self.microsecond);
-        let offset = i128::from(self.offset_minutes.unwrap_or(0)) * 60_000_000;
-        Ok(local - offset)
+        Ok(local - self.offset())
     }
 
     /// The instant one microsecond later, in the same offset.
     pub fn plus_microsecond(&self) -> Result<Date, String> {
-        let offset = i128::from(self.offset_minutes.unwrap_or(0)) * 60_000_000;
-        let local = self.utc_microseconds()? + 1 + offset;
+        let local = self.utc_microseconds()? + 1 + self.offset();
         let days = local.div_euclid(MICROS_PER_DAY);
         let within = local.rem_euclid(MICROS_PER_DAY);
         let (year, month, day) = civil_from_days(days);
@@ -199,10 +232,22 @@ impl Date {
             second: narrow(within / 1_000_000 % 60),
             microsecond: narrow(within % 1_000_000),
             offset_minutes: self.offset_minutes,
+            granularity: Granularity::DateTime,
         })
     }
 
+    /// Two calendar days compare as days, wherever they were placed. Otherwise a
+    /// calendar day is the instant its day starts in its zone.
     pub fn compare(&self, other: &Date) -> Result<Ordering, String> {
+        if self.granularity == Granularity::Date && other.granularity == Granularity::Date {
+            self.validate()?;
+            other.validate()?;
+            return Ok((self.year, self.month, self.day).cmp(&(
+                other.year,
+                other.month,
+                other.day,
+            )));
+        }
         Ok(self.utc_microseconds()?.cmp(&other.utc_microseconds()?))
     }
 }
@@ -225,9 +270,41 @@ mod tests {
     fn offsets_compare_in_utc() {
         let amsterdam = Date::parse("2025-03-01T10:00+01:00").expect("valid");
         let utc = Date::parse("2025-03-01T09:00Z").expect("valid");
-        let plain = Date::parse("2025-03-01T09:00").expect("valid");
+        let local = Date::parse("2025-03-01T10:00").expect("valid");
         assert_eq!(amsterdam.compare(&utc), Ok(Ordering::Equal));
-        assert_eq!(plain.compare(&utc), Ok(Ordering::Equal));
+        assert_eq!(local.in_zone(60).compare(&utc), Ok(Ordering::Equal));
+        assert_eq!(local.in_zone(0).compare(&utc), Ok(Ordering::Greater));
+        assert_eq!(
+            amsterdam.in_zone(0),
+            amsterdam,
+            "a date keeps an offset of its own"
+        );
+    }
+
+    #[test]
+    fn calendar_days_compare_as_days_and_meet_instants_at_the_start_of_the_day() {
+        let day = Date::parse("2025-03-01").expect("valid");
+        assert_eq!(
+            day.in_zone(300).compare(&day.in_zone(-300)),
+            Ok(Ordering::Equal)
+        );
+        let just_after_midnight = Date::parse("2025-03-01T00:30+01:00").expect("valid");
+        assert_eq!(
+            just_after_midnight.compare(&day.in_zone(60)),
+            Ok(Ordering::Greater)
+        );
+        assert_eq!(
+            just_after_midnight.compare(&day.in_zone(0)),
+            Ok(Ordering::Less)
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "BUG: evaluation places a date in a zone before it is compared")]
+    fn an_instant_without_a_zone_is_never_compared() {
+        let local = Date::parse("2025-03-01T10:00").expect("valid");
+        let utc = Date::parse("2025-03-01T09:00Z").expect("valid");
+        assert_eq!(local.compare(&utc), Ok(Ordering::Equal));
     }
 
     #[test]
@@ -242,6 +319,7 @@ mod tests {
     #[test]
     fn one_microsecond_later_rolls_over_a_year_end() {
         let last = Date::parse("2024-12-31T23:59:59.999999+02:00").expect("valid");
+        assert_eq!(last.granularity, super::Granularity::DateTime);
         let next = last.plus_microsecond().expect("in range");
         assert_eq!(
             next,

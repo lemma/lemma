@@ -21,6 +21,7 @@ Facts about today's behavior come from `cli/documentation/` unless marked as che
 | `spec name 2025-01-01` (`EffectiveDate`) | A version: see section 7. | Sugar, with gaps G8 and G9 |
 | Commentary `"""…"""` | Annotation on the definition. | Surface only |
 | `meta key: value` (`MetaField`) | Annotation on the definition. Duplicate keys are a static error of the surface. | Surface only |
+| A zone for the local dates of a spec or repository (no surface syntax today) | The definition's zone (`CORE.md` 3.4): local dates written in it are placed in that zone, else in the request's zone, else in UTC. The core takes a fixed offset. | Sugar, with gap G13 |
 
 ## 2. Data declarations (`DataValue::Definition`)
 
@@ -180,21 +181,22 @@ They translate into core requests and from core outcomes.
 | G10 | Seeded typing of a result read through its own self-list, as the engine does today. | Small |
 | G11 | A parameter of record type (a single-instance data slot). | Small |
 | G12 | The display unit and scales of an empty sum of measures (`CORE.md` section 11). | Small |
+| G13 | Named zones with daylight saving time, such as `Europe/Amsterdam`: a time-zone database. Fixed offsets work today. | Medium |
 
 ## 10. Summary
 
-Sections 1 to 7 have 95 rows. Several rows can share one gap.
+Sections 1 to 7 have 96 rows. Several rows can share one gap.
 
 | Class | Rows |
 |---|---|
 | Sugar: maps onto concepts `CORE.md` defines | 70 |
 | of which the Rust core does not implement the primitive or type yet | 12 |
-| Sugar that also needs a core gap | 8 |
+| Sugar that also needs a core gap | 9 |
 | Core gap | 11 |
 | Surface only | 4 |
 | Does not fit | 1 (`help` text as part of interface compatibility) |
 | Rejected by planning, not part of the language | 1 (`-> option` rows on instance lists) |
 
-The core gaps are 12 concepts (section 9). Two are large or medium in the type system (compound units, family extension), two are medium elsewhere (nested-path arguments, versions as a list), and the rest are small. None of them breaks totality, determinism or first-order application, so the stop criterion of the plan is not met.
+The core gaps are 13 concepts (section 9). Two are large or medium in the type system (compound units, family extension), three are medium elsewhere (nested-path arguments, versions as a list, named time zones), and the rest are small. None of them breaks totality, determinism or first-order application, so the stop criterion of the plan is not met.
 
 Elaboration (phase 4) implements none of this yet: it is the mapping it will follow.

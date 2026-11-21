@@ -1141,23 +1141,23 @@ fn now_is_overridable_for_a_dependency_and_does_not_select_versions() {
     let evaluation = evaluate(&checked, consumer, &request("2026-03-01", vec![]));
     assert_eq!(
         rule(&evaluation, "dependency_now").outcome,
-        Outcome::Val(Value::Date(parse_date("2021-06-01"))),
+        Outcome::Val(Value::Date(parse_date("2021-06-01").in_zone(0))),
         "the override applies to the dependency's scope"
     );
     assert_eq!(
         rule(&evaluation, "dependency_effective").outcome,
-        Outcome::Val(Value::Date(parse_date("2026-03-01"))),
+        Outcome::Val(Value::Date(parse_date("2026-03-01").in_zone(0))),
         "overriding now does not change the version instant"
     );
 
     let outside = evaluate(&checked, outer, &request("2026-03-01", vec![]));
     assert_eq!(
         rule(&outside, "inner_now").outcome,
-        Outcome::Val(Value::Date(parse_date("2021-06-01")))
+        Outcome::Val(Value::Date(parse_date("2021-06-01").in_zone(0)))
     );
     assert_eq!(
         rule(&outside, "own_now").outcome,
-        Outcome::Val(Value::Date(parse_date("2026-03-01"))),
+        Outcome::Val(Value::Date(parse_date("2026-03-01").in_zone(0))),
         "the override does not reach the spec that applies the provider"
     );
 }
@@ -1366,4 +1366,87 @@ fn rounding_and_constant_arithmetic_are_checked_statically() {
             "{op:?}"
         );
     }
+}
+
+/// `rate` is 4% from 2025-01-01 (a local date) and 3% before; `zone` declares the
+/// definition's zone in minutes east of UTC.
+fn tariff_program(zone: Option<i32>) -> (ProgramBuilder, DefId) {
+    let mut b = ProgramBuilder::new();
+    let effective = b.effective();
+    let tariff = b.def("tariff");
+    if let Some(zone) = zone {
+        b.zone(tariff, zone);
+    }
+    let rate = b.result(tariff, "rate");
+    let read_effective = b.implicit(effective);
+    let from_2025 = b.date("2025-01-01");
+    let since_2025 = b.op(Op::Ge, vec![read_effective, from_2025]);
+    let three = b.percent(3, 1);
+    let four = b.percent(4, 1);
+    let body = b.choose(three, vec![(since_2025, four)]);
+    b.define(rate, body);
+    (b, tariff)
+}
+
+fn rate_at(zone: Option<i32>, instant: &str) -> Outcome {
+    let (b, tariff) = tariff_program(zone);
+    rule(&run(b, tariff, &request(instant, vec![])), "rate")
+        .outcome
+        .clone()
+}
+
+#[test]
+fn a_local_date_is_placed_in_the_zone_of_the_spec_that_writes_it() {
+    // 2024-12-31T19:00-05:00 is 2025-01-01T00:00Z. The spec's 2025-01-01 at
+    // +01:00 started at 2024-12-31T23:00Z, so the 2025 rate applies.
+    assert_eq!(
+        rate_at(Some(60), "2024-12-31T19:00-05:00"),
+        Outcome::Val(ratio_percent(4)),
+        "the spec's zone wins over the request's"
+    );
+    assert_eq!(
+        rate_at(None, "2024-12-31T19:00-05:00"),
+        Outcome::Val(ratio_percent(3)),
+        "without a spec zone, 2025-01-01 is local to the request's -05:00"
+    );
+}
+
+#[test]
+fn without_a_spec_zone_a_local_date_follows_the_request_zone() {
+    // 2025-01-01T00:30+01:00 is 2024-12-31T23:30Z.
+    assert_eq!(
+        rate_at(None, "2025-01-01T00:30+01:00"),
+        Outcome::Val(ratio_percent(4)),
+        "midnight in the request's zone has passed"
+    );
+    assert_eq!(
+        rate_at(None, "2024-12-31T23:30"),
+        Outcome::Val(ratio_percent(3)),
+        "a request without a zone is UTC"
+    );
+}
+
+#[test]
+fn calendar_days_compare_as_days_whatever_their_zone() {
+    let mut b = ProgramBuilder::new();
+    let spec = b.def("deadline");
+    b.zone(spec, 300);
+    let due = b.param(spec, "due", Type::Date, None, vec![]);
+    let first_of_march = b.date("2025-03-01");
+    let on_the_first = b.result(spec, "on_the_first");
+    let body = b.op(Op::Is, vec![due, first_of_march]);
+    b.define(on_the_first, body);
+    let checked = check(b.finish()).expect("program checks");
+    let evaluation = evaluate(
+        &checked,
+        spec,
+        &request(
+            "2025-03-01T23:00-08:00",
+            vec![("due", provided(Value::Date(parse_date("2025-03-01"))))],
+        ),
+    );
+    assert_eq!(
+        rule(&evaluation, "on_the_first").outcome,
+        Outcome::Val(Value::Bool(true))
+    );
 }

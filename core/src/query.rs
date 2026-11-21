@@ -450,14 +450,22 @@ pub fn as_of(checked: &Checked, instant: &Date) -> Result<Checked, Vec<CoreError
         .iter()
         .position(|implicit| matches!(implicit.root, RootBinding::Effective))
         .map(ImplicitId);
+    let request_zone = instant.offset_minutes.unwrap_or(0);
     let mut rewriter = Rewriter {
         builder: ProgramBuilder::from_program(checked.program.clone()),
         now,
-        instant: instant.clone(),
+        instant: instant.in_zone(request_zone),
+        zone: request_zone,
         memo: HashMap::new(),
     };
     for def in 0..rewriter.builder.program().defs.len() {
         let def = DefId(def);
+        rewriter.zone = rewriter
+            .builder
+            .program()
+            .def(def)
+            .zone
+            .unwrap_or(request_zone);
         for index in 0..rewriter.builder.program().def(def).results.len() {
             let body = rewriter.builder.program().result_body(def, index);
             let folded = rewriter.rewrite(body);
@@ -476,6 +484,13 @@ pub fn as_of(checked: &Checked, instant: &Date) -> Result<Checked, Vec<CoreError
         }
     }
     for family in 0..rewriter.builder.program().families.len() {
+        let owner = rewriter.builder.program().families[family].owner;
+        rewriter.zone = rewriter
+            .builder
+            .program()
+            .def(owner)
+            .zone
+            .unwrap_or(request_zone);
         for unit in 0..rewriter.builder.program().families[family].units.len() {
             if let Scale::Term(term) = rewriter.builder.program().families[family].units[unit].1 {
                 let folded = rewriter.rewrite(term);
@@ -490,7 +505,10 @@ struct Rewriter {
     builder: ProgramBuilder,
     now: Option<ImplicitId>,
     instant: Date,
-    memo: HashMap<TermId, TermId>,
+    /// The zone local dates are placed in, for the definition being rewritten.
+    zone: i32,
+    /// By zone and term: a term shared by definitions with different zones folds differently.
+    memo: HashMap<(i32, TermId), TermId>,
 }
 
 impl Rewriter {
@@ -506,7 +524,7 @@ impl Rewriter {
     }
 
     fn rewrite(&mut self, term: TermId) -> TermId {
-        if let Some(done) = self.memo.get(&term) {
+        if let Some(done) = self.memo.get(&(self.zone, term)) {
             return *done;
         }
         let span = self.builder.program().span(term);
@@ -584,7 +602,7 @@ impl Rewriter {
                 self.builder.term_at(rebuilt, span)
             }
         };
-        self.memo.insert(term, result);
+        self.memo.insert((self.zone, term), result);
         result
     }
 
@@ -595,7 +613,7 @@ impl Rewriter {
         span: Option<super::term::CoreSpan>,
     ) -> TermId {
         let date = |rewriter: &Self, term: TermId| match rewriter.builder.program().term(term) {
-            Term::Literal(Literal::Date(date)) => Some(date.clone()),
+            Term::Literal(Literal::Date(date)) => Some(date.in_zone(rewriter.zone)),
             _ => None,
         };
         if let [left, right] = operands.as_slice() {
@@ -843,8 +861,10 @@ pub fn segments(
     if let Some(continuous) = continuous_use(&checked.program, root) {
         return Err(continuous);
     }
+    let request_zone = request.now.offset_minutes.unwrap_or(0);
+    let to = &to.in_zone(request_zone);
     let mut segments = Vec::new();
-    let mut start = from.clone();
+    let mut start = from.in_zone(request_zone);
     while earlier(&start, to) {
         let (evaluation, reads) = evaluate_reading_time(checked, root, request, &start);
         let next = reads

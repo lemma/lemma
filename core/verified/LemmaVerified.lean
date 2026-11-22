@@ -5,6 +5,9 @@ import LemmaVerified.CheckerType
 import LemmaVerified.CheckerPass
 import LemmaVerified.CheckerMembers
 import LemmaVerified.CheckerNeeds
+import LemmaVerified.CheckerFacts
+import LemmaVerified.CheckerReach
+import LemmaVerified.CheckerHeights
 import LemmaVerified.CheckerRank
 import LemmaVerified.CheckerMain
 import LemmaVerified.CheckerAbs

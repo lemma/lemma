@@ -1,12 +1,12 @@
-import LemmaVerified.CheckerNeeds
+import LemmaVerified.CheckerHeights
 
 /-!
 # Proof 2: ranks
 
 `check.raise_all` raises a copy of the ranks to the bounds of the terms that bind each
-member and records the first member whose current rank is below such a bound. When it
-records none, the current ranks cover every binding (`RaiseOK`). `check.rank` repeats
-until then, or rejects the program.
+member, in the binding's context, and records the first member whose current rank is
+below such a bound. When it records none, the current ranks cover every binding
+(`RaiseOK`). `check.rank` repeats until then, or rejects the program.
 -/
 
 open Aeneas Aeneas.Std Result ControlFlow
@@ -203,11 +203,6 @@ theorem raise_preds_spec (P : program.Program S) (st : check.Raise) (d i : Usize
   obtain ⟨h1, h2⟩ := hi'.2 h
   exact ⟨h1, fun a ha => h2 a (by rwa [List.take_of_length_le (Nat.le_refl _)])⟩
 
-theorem zeros_spec (n : Usize) : ∃ v, check.zeros n = ok v ∧ v.val.length = n.val := by
-  unfold check.zeros alloc.vec.from_elem
-  refine ⟨_, by simp [list_clone_eq clone_usize_lawful]; rfl, ?_⟩
-  simp
-
 theorem zero_ranks_spec (P : program.Program S) : ∃ R, check.zero_ranks P = ok R ∧ Shape P R := by
   unfold check.zero_ranks check.zero_ranks_loop
   simp only [SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter, bind_ok]
@@ -357,29 +352,52 @@ theorem raise_results_spec (P : program.Program S) (st : check.Raise) (d : Usize
     0#usize st ⟨hS, fun h => ⟨h, fun i hi => by simp at hi⟩⟩ (by simp)
   exact ⟨st', hl, mono_weaken hi' (fun q i hi => q i hi hi)⟩
 
+/-- The bounds of context `c` (`check.ctx_needs`): the strict ones, or those of a
+pass-through global. -/
+def cN (needs : List Usize) (pn : List (alloc.vec.Vec Usize)) : Option Usize → List Usize
+  | none => needs
+  | some g => (pn[g.val]!).val
+
+theorem ctx_needs_eq (needs : Slice Usize) (pn : Slice (alloc.vec.Vec Usize)) (o : Option Usize)
+    (h : ∀ g, o = some g → g.val < pn.val.length) :
+    ∃ s, check.ctx_needs needs pn o = ok s ∧ s.val = cN needs.val pn.val o := by
+  cases o with
+  | none => exact ⟨needs, rfl, rfl⟩
+  | some g =>
+    have hg := h g rfl
+    exact ⟨alloc.vec.Vec.deref pn.val[g.val], by simp [check.ctx_needs, slice_index pn g hg],
+      by simp [cN, get!_eq _ _ hg]⟩
+
 theorem raise_bindings_spec (P : program.Program S) (st : check.Raise) (bs : Slice (Usize × Usize))
-    (needs : Slice Usize) (R : check.Ranks) (hS : Shape P st.next) (hR : Shape P R)
-    (ha : ∀ b ∈ bs.val, b.1.val < P.implicits.val.length ∧ b.2.val < needs.val.length) :
-    ∃ st', check.raise_bindings st bs needs R = ok st' ∧
-      Mono P st st' (∀ b ∈ bs.val, (needs.val[b.2.val]!).val ≤ ri R b.1) := by
+    (passes : Slice (Option Usize)) (needs : Slice Usize) (pn : Slice (alloc.vec.Vec Usize)) (R : check.Ranks)
+    (hS : Shape P st.next) (hR : Shape P R)
+    (ha : ∀ b ∈ bs.val, b.1.val < P.implicits.val.length ∧ b.1.val < passes.val.length ∧
+      (∀ g, ctxOf passes.val b.1 = some g → g.val < pn.val.length) ∧
+      b.2.val < (cN needs.val pn.val (ctxOf passes.val b.1)).length) :
+    ∃ st', check.raise_bindings st bs passes needs pn R = ok st' ∧
+      Mono P st st' (∀ b ∈ bs.val, ((cN needs.val pn.val (ctxOf passes.val b.1))[b.2.val]!).val ≤ ri R b.1) := by
   unfold check.raise_bindings check.raise_bindings_loop
   simp only [SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter, bind_ok]
-  obtain ⟨st', hl, hi'⟩ := slice_inv (fun p => check.raise_bindings_loop.body needs R p.1 p.2) bs id
-    (fun k x => Mono P st x (∀ b ∈ bs.val.take k, (needs.val[b.2.val]!).val ≤ ri R b.1))
+  obtain ⟨st', hl, hi'⟩ := slice_inv (fun p => check.raise_bindings_loop.body passes needs pn R p.1 p.2) bs id
+    (fun k x => Mono P st x (∀ b ∈ bs.val.take k,
+      ((cN needs.val pn.val (ctxOf passes.val b.1))[b.2.val]!).val ≤ ri R b.1))
     (by
       intro k x hk ⟨hx1, hx2⟩
       have hb := ha _ (List.getElem_mem hk)
-      simp only [check.raise_bindings_loop.body, next_lt bs k hk, bind_ok]
       rcases hbe : bs.val[k] with ⟨g, a⟩
       rw [hbe] at hb
-      obtain ⟨y, hy, hy1, hy2⟩ := raise_implicit_ok P x g needs.val[a.val] R hx1 hR hb.1
-      refine ⟨y, by simp [slice_index needs _ hb.2, hy], hy1, fun h => ?_⟩
+      obtain ⟨hg1, hg2, hg3, hg4⟩ := hb
+      obtain ⟨s, hs, hsv⟩ := ctx_needs_eq needs pn (ctxOf passes.val g) hg3
+      have has : a.val < s.val.length := by rw [hsv]; exact hg4
+      obtain ⟨y, hy, hy1, hy2⟩ := raise_implicit_ok P x g s.val[a.val] R hx1 hR hg1
+      refine ⟨y, by simp [check.raise_bindings_loop.body, next_lt bs k hk, hbe, ctx_of_eq passes g hg2, hs,
+        slice_index s _ has, hy], hy1, fun h => ?_⟩
       obtain ⟨h1, h2⟩ := hy2 h
       obtain ⟨h3, h4⟩ := hx2 h1
       refine ⟨h3, fun b hbm => ?_⟩
       rcases (mem_take_succ bs.val k hk b).1 hbm with hbm | rfl
       · exact h4 b hbm
-      · rw [hbe, get!_eq _ _ hb.2]; exact h2)
+      · rw [hbe]; simp only; rw [← hsv, get!_eq _ _ has]; exact h2)
     (by intro k x hk; simp [check.raise_bindings_loop.body, next_ge bs k hk])
     0 st ⟨hS, fun h => ⟨h, by simp⟩⟩ (Nat.zero_le _)
   exact ⟨st', hl, mono_weaken hi' (fun q b hb => q b (by rwa [List.take_of_length_le (Nat.le_refl _)]))⟩
@@ -412,82 +430,215 @@ theorem raise_args_spec (P : program.Program S) (st : check.Raise) (d : Usize) (
     0 st ⟨hS, fun h => ⟨h, by simp⟩⟩ (Nat.zero_le _)
   exact ⟨st', hl, mono_weaken hi' (fun q b hb => q b (by rwa [List.take_of_length_le (Nat.le_refl _)]))⟩
 
-/-- The indices `raise_all` reads, which the term and member passes establish. -/
-structure RaisePre (P : program.Program S) (n : Nat) : Prop where
-  params : ∀ d (hd : d < P.defs.val.length), ∀ pd ∈ P.defs.val[d].params.val,
-    (∀ a, pd.default = some a → a.val < n) ∧ ∀ pr ∈ pd.preds.val, ∀ a ∈ predTerms pr, a.val < n
-  results : ∀ d (hd : d < P.defs.val.length), ∀ rd ∈ P.defs.val[d].results.val, rd.body.val < n
-  providers : ∀ d (hd : d < P.defs.val.length), ∀ pv ∈ P.defs.val[d].providers.val,
-    pv.1.val < P.implicits.val.length ∧ pv.2.val < n
-  globals : ∀ g (hg : g < P.implicits.val.length) a, P.implicits.val[g].root = .Global a → a.val < n
-  applies : ∀ t (ht : t < P.terms.val.length) d nm args provides,
-    P.terms.val[t] = .Apply d nm args provides → d.val < P.defs.val.length ∧
-      (∀ b ∈ args.val, ∀ (hd : d.val < P.defs.val.length), b.1.val < P.defs.val[d.val].params.val.length ∧
-        b.2.val < n) ∧ ∀ b ∈ provides.val, b.1.val < P.implicits.val.length ∧ b.2.val < n
+/-- The lengths `raise_all` reads in the facts and the bounds. -/
+structure RaiseFacts (P : program.Program S) (F : check.Facts) (B : check.Bounds) : Prop where
+  passes : F.passes.val.length = P.implicits.val.length
+  needs : B.needs.val.length = P.terms.val.length
+  pneeds : B.pass_needs.val.length = P.implicits.val.length
+  pneed : ∀ (g : Usize), g.val < P.implicits.val.length → (F.passes.val[g.val]!).isSome = true →
+    (B.pass_needs.val[g.val]!).val.length = P.terms.val.length
+  reach : F.reaches.reach.val.length = P.terms.val.length
+  preach : F.reaches.pass_reach.val.length = P.implicits.val.length
+  preach1 : ∀ (g : Usize), g.val < P.implicits.val.length → (F.reaches.pass_reach.val[g.val]!).val ≠ [] →
+    (B.pass_needs.val[g.val]!).val.length = P.terms.val.length ∧
+      (F.reaches.pass_reach.val[g.val]!).val.length = P.terms.val.length
 
-/-- Every binding of a member is below its rank. -/
-structure RaiseOK (P : program.Program S) (needs : List Usize) (R : check.Ranks) : Prop where
+/-- Every binding of a member is below its rank, in its context. -/
+structure RaiseOK (P : program.Program S) (F : check.Facts) (B : check.Bounds) (R : check.Ranks) : Prop where
   params : ∀ (d : Usize) (hd : d.val < P.defs.val.length) (i : Usize)
     (hi : i.val < P.defs.val[d.val].params.val.length),
-    ParamRaised needs R d i P.defs.val[d.val].params.val[i.val]
+    ParamRaised B.needs.val R d i P.defs.val[d.val].params.val[i.val]
   results : ∀ (d : Usize) (hd : d.val < P.defs.val.length) (i : Usize)
     (hi : i.val < P.defs.val[d.val].results.val.length),
-    (needs[(P.defs.val[d.val].results.val[i.val]).body.val]!).val ≤ rr R d i
+    (B.needs.val[(P.defs.val[d.val].results.val[i.val]).body.val]!).val ≤ rr R d i
   providers : ∀ (d : Usize) (hd : d.val < P.defs.val.length), ∀ b ∈ P.defs.val[d.val].providers.val,
-    (needs[b.2.val]!).val ≤ ri R b.1
+    ((cN B.needs.val B.pass_needs.val (ctxOf F.passes.val b.1))[b.2.val]!).val ≤ ri R b.1
   globals : ∀ (g : Usize) (hg : g.val < P.implicits.val.length) a,
-    P.implicits.val[g.val].root = .Global a → (needs[a.val]!).val ≤ ri R g
+    P.implicits.val[g.val].root = .Global a → (B.needs.val[a.val]!).val ≤ ri R g
   applies : ∀ t (ht : t < P.terms.val.length) d nm args provides,
     P.terms.val[t] = .Apply d nm args provides →
-      (∀ b ∈ args.val, (needs[b.2.val]!).val ≤ rp R d b.1) ∧ ∀ b ∈ provides.val, (needs[b.2.val]!).val ≤ ri R b.1
+      (F.reaches.reach.val[t]! = true → ∀ b ∈ args.val, (B.needs.val[b.2.val]!).val ≤ rp R d b.1) ∧
+      (∀ (g : Usize), g.val < P.implicits.val.length → (F.reaches.pass_reach.val[g.val]!).val[t]! = true →
+        ∀ b ∈ args.val, ((B.pass_needs.val[g.val]!).val[b.2.val]!).val ≤ rp R d b.1) ∧
+      ∀ b ∈ provides.val, ((cN B.needs.val B.pass_needs.val (ctxOf F.passes.val b.1))[b.2.val]!).val ≤ ri R b.1
 
-theorem raise_all_spec (P : program.Program S) (needs : Slice Usize) (R : check.Ranks) (hR : Shape P R)
-    (hpre : RaisePre P needs.val.length) :
-    ∃ st, check.raise_all P needs R = ok st ∧ Shape P st.next ∧ (st.failed = none → RaiseOK P needs.val R) := by
+theorem ctxOf_some {passes : List (Option Usize)} {g x : Usize} (h : ctxOf passes g = some x) :
+    x = g ∧ (passes[g.val]!).isSome = true := by
+  unfold ctxOf at h
+  split at h
+  · cases h; rename_i hs; exact ⟨rfl, hs⟩
+  · cases h
+
+theorem cN_len (P : program.Program S) (F : check.Facts) (B : check.Bounds) (hF : RaiseFacts P F B) (g : Usize)
+    (hg : g.val < P.implicits.val.length) :
+    (∀ x, ctxOf F.passes.val g = some x → x.val < B.pass_needs.val.length) ∧
+      (cN B.needs.val B.pass_needs.val (ctxOf F.passes.val g)).length = P.terms.val.length := by
+  refine ⟨fun x hx => ?_, ?_⟩
+  · obtain ⟨rfl, -⟩ := ctxOf_some hx; rw [hF.pneeds]; exact hg
+  · rcases hc : ctxOf F.passes.val g with _ | x
+    · exact hF.needs
+    · obtain ⟨rfl, hs⟩ := ctxOf_some hc
+      exact hF.pneed x hg hs
+
+theorem raise_pass_arg_spec (P : program.Program S) (hpre : FactsPre P) (st : check.Raise) (t g : Usize)
+    (F : check.Facts) (B : check.Bounds) (R : check.Ranks) (hS : Shape P st.next) (hR : Shape P R)
+    (hF : RaiseFacts P F B) (ht : t.val < P.terms.val.length) (hg : g.val < P.implicits.val.length)
+    (d nm : Usize) (args provides : alloc.vec.Vec (Usize × Usize))
+    (hte : P.terms.val[t.val] = .Apply d nm args provides) :
+    ∃ st', check.raise_pass_arg st P t g B F.reaches R = ok st' ∧
+      Mono P st st' ((F.reaches.pass_reach.val[g.val]!).val[t.val]! = true →
+        ∀ b ∈ args.val, ((B.pass_needs.val[g.val]!).val[b.2.val]!).val ≤ rp R d b.1) := by
+  unfold check.raise_pass_arg
+  have hgr : g.val < F.reaches.pass_reach.val.length := by rw [hF.preach]; exact hg
+  have hgn : g.val < B.pass_needs.val.length := by rw [hF.pneeds]; exact hg
+  simp only [vec_index _ _ hgr, bind_ok, is_empty_eq]
+  by_cases he : (F.reaches.pass_reach.val[g.val]).val = []
+  · refine ⟨st, by simp [he], mono_weaken (mono_refl hS) (fun _ h => ?_)⟩
+    rw [get!_eq _ _ hgr, he] at h
+    simp at h
+  · obtain ⟨hl1, hl2⟩ := hF.preach1 g hg (by rw [get!_eq _ _ hgr]; exact he)
+    rw [get!_eq _ _ hgr] at hl2
+    rw [get!_eq _ _ hgn] at hl1
+    have htr : t.val < (F.reaches.pass_reach.val[g.val]).val.length := by omega
+    have hne : (F.reaches.pass_reach.val[g.val]).val.isEmpty = false := by
+      cases h : (F.reaches.pass_reach.val[g.val]).val with
+      | nil => exact absurd h he
+      | cons _ _ => rfl
+    simp only [hne, Bool.false_eq_true, ite_false, vec_index _ _ htr, bind_ok]
+    by_cases hr : (F.reaches.pass_reach.val[g.val]).val[t.val] = true
+    · obtain ⟨hd, ha, -⟩ := hpre.applies t.val ht d nm args provides hte
+      obtain ⟨y, hy, hym⟩ := raise_args_spec P st d (alloc.vec.Vec.deref args)
+        (alloc.vec.Vec.deref B.pass_needs.val[g.val]) R hS hR hd
+        (fun b hb => by
+          have := ha b (by simpa using hb)
+          exact ⟨this.1 hd, by simp; omega⟩)
+      refine ⟨y, by simp [hr, vec_index _ _ ht, hte, vec_index _ _ hgn, hy], mono_weaken hym (fun q _ b hb => ?_)⟩
+      rw [get!_eq _ _ hgn]
+      simpa using q b (by simpa using hb)
+    · simp only [hr, Bool.false_eq_true, ite_false]
+      refine ⟨st, rfl, mono_weaken (mono_refl hS) (fun _ h => ?_)⟩
+      rw [get!_eq _ _ hgr, get!_eq _ _ htr] at h
+      exact absurd h hr
+
+theorem raise_pass_args_spec (P : program.Program S) (hpre : FactsPre P) (st : check.Raise) (t : Usize)
+    (F : check.Facts) (B : check.Bounds) (R : check.Ranks) (hS : Shape P st.next) (hR : Shape P R)
+    (hF : RaiseFacts P F B) (ht : t.val < P.terms.val.length)
+    (d nm : Usize) (args provides : alloc.vec.Vec (Usize × Usize))
+    (hte : P.terms.val[t.val] = .Apply d nm args provides) :
+    ∃ st', check.raise_pass_args st P t B F.reaches R = ok st' ∧
+      Mono P st st' (∀ (g : Usize), g.val < P.implicits.val.length →
+        (F.reaches.pass_reach.val[g.val]!).val[t.val]! = true →
+        ∀ b ∈ args.val, ((B.pass_needs.val[g.val]!).val[b.2.val]!).val ≤ rp R d b.1) := by
+  unfold check.raise_pass_args check.raise_pass_args_loop
+  obtain ⟨st', hl, hi'⟩ := index_inv (fun p => check.raise_pass_args_loop.body P t B F.reaches R p.1 p.2)
+    P.implicits.val.length id
+    (fun k x => Mono P st x (∀ (g : Usize), g.val < k → (F.reaches.pass_reach.val[g.val]!).val[t.val]! = true →
+        ∀ b ∈ args.val, ((B.pass_needs.val[g.val]!).val[b.2.val]!).val ≤ rp R d b.1))
+    (by
+      intro g x hg hx
+      obtain ⟨nx, hnx, hnxv⟩ := succ_ok g P.implicits.val.length hg (by scalar_tac)
+      obtain ⟨y, hy, hym⟩ := raise_pass_arg_spec P hpre x t g F B R hx.1 hR hF ht hg d nm args provides hte
+      refine ⟨y, nx, by simp [check.raise_pass_args_loop.body, hg, hy, hnx], hnxv, ?_⟩
+      refine mono_weaken (mono_trans hx hym) (fun ⟨q1, q2⟩ g' hg' => ?_)
+      by_cases hgg : g'.val < g.val
+      · exact q1 g' hgg
+      · have : g' = g := by scalar_tac
+        subst this
+        exact q2)
+    (by
+      intro g x hg
+      have : ¬ (g.val < P.implicits.val.length) := by omega
+      simp [check.raise_pass_args_loop.body, this])
+    0#usize st ⟨hS, fun h => ⟨h, fun g hg => by simp at hg⟩⟩ (by simp)
+  exact ⟨st', hl, mono_weaken hi' (fun q g hg => q g hg)⟩
+
+/-- A `while i < n` loop whose state also carries a constant `a`. -/
+theorem index_inv_const {A σ β : Type} (body : A × σ × Usize → Result (ControlFlow (A × σ × Usize) β))
+    (n : Nat) (fin : σ → β) (a : A) (Inv : Nat → σ → Prop)
+    (hstep : ∀ (i : Usize) (st : σ), i.val < n → Inv i.val st →
+      ∃ (st' : σ) (j : Usize), body (a, st, i) = ok (cont (a, st', j)) ∧ j.val = i.val + 1 ∧ Inv (i.val + 1) st')
+    (hdone : ∀ (i : Usize) (st : σ), n ≤ i.val → body (a, st, i) = ok (done (fin st)))
+    (i : Usize) (st : σ) (hi : Inv i.val st) (hle : i.val ≤ n) :
+    ∃ st', loop body (a, st, i) = ok (fin st') ∧ Inv n st' := by
+  induction h : n - i.val generalizing i st with
+  | zero =>
+    have he : i.val = n := by omega
+    exact ⟨st, by rw [loop, hdone i st (by omega)]; simp, he ▸ hi⟩
+  | succ k ih =>
+    have hlt : i.val < n := by omega
+    obtain ⟨st', j, hb, hj, hinv⟩ := hstep i st hlt hi
+    obtain ⟨st'', hl, ha⟩ := ih j st' (by rw [hj]; exact hinv) (by omega) (by omega)
+    exact ⟨st'', by rw [loop, hb]; simpa using hl, ha⟩
+
+theorem raise_all_spec (P : program.Program S) (hpre : FactsPre P) (F : check.Facts) (B : check.Bounds)
+    (R : check.Ranks) (hR : Shape P R) (hF : RaiseFacts P F B) :
+    ∃ st, check.raise_all P F B R = ok st ∧ Shape P st.next ∧ (st.failed = none → RaiseOK P F B R) := by
   unfold check.raise_all check.raise_all_loop0 check.raise_all_loop1 check.raise_all_loop2
   obtain ⟨Z, hZ, hZs⟩ := zero_ranks_spec P
+  have hbind : ∀ (bs : alloc.vec.Vec (Usize × Usize)), (∀ b ∈ bs.val, b.1.val < P.implicits.val.length ∧
+      b.2.val < P.terms.val.length) → ∀ b ∈ (alloc.vec.Vec.deref bs).val, b.1.val < P.implicits.val.length ∧
+      b.1.val < (alloc.vec.Vec.deref F.passes).val.length ∧
+      (∀ g, ctxOf (alloc.vec.Vec.deref F.passes).val b.1 = some g →
+        g.val < (alloc.vec.Vec.deref B.pass_needs).val.length) ∧
+      b.2.val < (cN (alloc.vec.Vec.deref B.needs).val (alloc.vec.Vec.deref B.pass_needs).val
+        (ctxOf (alloc.vec.Vec.deref F.passes).val b.1)).length := by
+    intro bs hbs b hb
+    have h := hbs b (by simpa using hb)
+    obtain ⟨c1, c2⟩ := cN_len P F B hF b.1 h.1
+    simp only [deref_val]
+    exact ⟨h.1, by rw [hF.passes]; exact h.1, c1, by rw [c2]; exact h.2⟩
   -- definitions
-  obtain ⟨st1, hl1, hi1⟩ := index_inv (fun p => check.raise_all_loop0.body P needs R p.1 p.2)
-    P.defs.val.length (fun st => (P.terms, P.implicits, st))
+  obtain ⟨st1, hl1, hi1⟩ := index_inv (fun p => check.raise_all_loop0.body P R (alloc.vec.Vec.deref F.passes)
+      (alloc.vec.Vec.deref B.needs) (alloc.vec.Vec.deref B.pass_needs) p.1 p.2)
+    P.defs.val.length (fun st => (P.terms, P.defs, P.implicits, P.binders, P.names, st))
     (fun k x => Mono P ⟨Z, none⟩ x (∀ (d : Usize) (hd' : d.val < k) (hd : d.val < P.defs.val.length),
       (∀ (i : Usize) (hi : i.val < P.defs.val[d.val].params.val.length),
-        ParamRaised needs.val R d i P.defs.val[d.val].params.val[i.val]) ∧
+        ParamRaised B.needs.val R d i P.defs.val[d.val].params.val[i.val]) ∧
       (∀ (i : Usize) (hi : i.val < P.defs.val[d.val].results.val.length),
-        (needs.val[(P.defs.val[d.val].results.val[i.val]).body.val]!).val ≤ rr R d i) ∧
-      (∀ b ∈ P.defs.val[d.val].providers.val, (needs.val[b.2.val]!).val ≤ ri R b.1)))
+        (B.needs.val[(P.defs.val[d.val].results.val[i.val]).body.val]!).val ≤ rr R d i) ∧
+      (∀ b ∈ P.defs.val[d.val].providers.val,
+        ((cN B.needs.val B.pass_needs.val (ctxOf F.passes.val b.1))[b.2.val]!).val ≤ ri R b.1)))
     (by
       intro d x hd hx
       obtain ⟨nx, hnx, hnxv⟩ := succ_ok d P.defs.val.length hd (by scalar_tac)
-      obtain ⟨y, hy, hym⟩ := raise_params_spec P x d needs R hx.1 hR hd (hpre.params d.val hd)
-      obtain ⟨z, hz, hzm⟩ := raise_results_spec P y d needs R hym.1 hR hd (hpre.results d.val hd)
-      obtain ⟨w, hw, hwm⟩ := raise_bindings_spec P z (alloc.vec.Vec.deref P.defs.val[d.val].providers) needs R
-        hzm.1 hR (fun b hb => hpre.providers d.val hd b (by simpa using hb))
-      refine ⟨w, nx, by simp [check.raise_all_loop0.body, hd, hy, hz, vec_index_usize _ _ hd, hw, hnx], hnxv, ?_⟩
+      obtain ⟨y, hy, hym⟩ := raise_params_spec P x d (alloc.vec.Vec.deref B.needs) R hx.1 hR hd
+        (fun pd hpd => by
+          have := hpre.params d.val hd pd hpd
+          exact ⟨fun a ha => by have := this.1 a ha; simp [hF.needs]; omega,
+            fun pr hpr a ha => by have := this.2 pr hpr a ha; simp [hF.needs]; omega⟩)
+      obtain ⟨z, hz, hzm⟩ := raise_results_spec P y d (alloc.vec.Vec.deref B.needs) R hym.1 hR hd
+        (fun rd hrd => by have := hpre.results d.val hd rd hrd; simp [hF.needs]; omega)
+      obtain ⟨w, hw, hwm⟩ := raise_bindings_spec P z (alloc.vec.Vec.deref P.defs.val[d.val].providers)
+        (alloc.vec.Vec.deref F.passes) (alloc.vec.Vec.deref B.needs) (alloc.vec.Vec.deref B.pass_needs) R hzm.1 hR
+        (hbind P.defs.val[d.val].providers (fun b hb => hpre.providers d.val hd b hb))
+      refine ⟨w, nx, by simp [check.raise_all_loop0.body, hd, hy, hz, vec_index _ _ hd, hw, hnx], hnxv, ?_⟩
       have hall := mono_trans hx (mono_trans hym (mono_trans hzm hwm))
       refine mono_weaken hall (fun ⟨q0, q1, q2, q3⟩ d' hd1 hd2 => ?_)
       by_cases hdd : d'.val < d.val
       · exact q0 d' hdd hd2
       · have : d' = d := by scalar_tac
         subst this
-        exact ⟨q1, q2, fun b hb => q3 b (by simpa using hb)⟩)
+        exact ⟨fun i hi => by simpa using q1 i hi, fun i hi => by simpa using q2 i hi,
+          fun b hb => by simpa using q3 b (by simpa using hb)⟩)
     (by
       intro d x hd
       have : ¬ (d.val < P.defs.val.length) := by omega
       simp [check.raise_all_loop0.body, this])
     0#usize ⟨Z, none⟩ ⟨hZs, fun h => ⟨h, fun d hd => by simp at hd⟩⟩ (by simp)
   -- implicits
-  obtain ⟨st2, hl2, hi2⟩ := index_inv (fun p => check.raise_all_loop1.body P.implicits needs R p.1 p.2)
+  obtain ⟨st2, hl2, hi2⟩ := index_inv (fun p => check.raise_all_loop1.body P.implicits R
+      (alloc.vec.Vec.deref B.needs) p.1 p.2)
     P.implicits.val.length id
     (fun k x => Mono P st1 x (∀ (g : Usize) (hg' : g.val < k) (hg : g.val < P.implicits.val.length) a,
-      P.implicits.val[g.val].root = .Global a → (needs.val[a.val]!).val ≤ ri R g))
+      P.implicits.val[g.val].root = .Global a → (B.needs.val[a.val]!).val ≤ ri R g))
     (by
       intro g x hg hx
       obtain ⟨nx, hnx, hnxv⟩ := succ_ok g P.implicits.val.length hg (by scalar_tac)
       generalize hie : P.implicits.val[g.val] = ig
       have hidx : alloc.vec.Vec.index_usize P.implicits g = ok ig := by rw [vec_index_usize _ _ hg, hie]
-      have fin : ∀ y, Mono P x y (∀ a, ig.root = .Global a → (needs.val[a.val]!).val ≤ ri R g) →
+      have fin : ∀ y, Mono P x y (∀ a, ig.root = .Global a → (B.needs.val[a.val]!).val ≤ ri R g) →
           Mono P st1 y (∀ (g' : Usize) (hg' : g'.val < g.val + 1) (hg2 : g'.val < P.implicits.val.length) a,
-            P.implicits.val[g'.val].root = .Global a → (needs.val[a.val]!).val ≤ ri R g') := by
+            P.implicits.val[g'.val].root = .Global a → (B.needs.val[a.val]!).val ≤ ri R g') := by
         intro y hy
         refine mono_weaken (mono_trans hx hy) (fun ⟨q1, q2⟩ g' hg1 hg2 a ha => ?_)
         by_cases hgg : g'.val < g.val
@@ -501,10 +652,11 @@ theorem raise_all_spec (P : program.Program S) (needs : Slice Usize) (R : check.
           fin x ⟨hx.1, fun h => ⟨h, fun a h => by rw [hr] at h; cases h⟩⟩⟩
       · exact ⟨x, nx, by simp [check.raise_all_loop1.body, hg, hidx, hr, hnx], hnxv,
           fin x ⟨hx.1, fun h => ⟨h, fun a h => by rw [hr] at h; cases h⟩⟩⟩
-      · have hal : a.val < needs.val.length := hpre.globals g.val hg a (by rw [hie, hr])
-        obtain ⟨y, hy, hy1, hy2⟩ := raise_implicit_ok P x g needs.val[a.val] R hx.1 hR hg
-        exact ⟨y, nx, by simp [check.raise_all_loop1.body, hg, hidx, hr, slice_index needs _ hal, hy, hnx], hnxv,
-          fin y ⟨hy1, fun h => ⟨(hy2 h).1, fun a' h' => by
+      · have hal : a.val < B.needs.val.length := by
+          rw [hF.needs]; exact hpre.globals g.val hg a (by rw [hie, hr])
+        obtain ⟨y, hy, hy1, hy2⟩ := raise_implicit_ok P x g B.needs.val[a.val] R hx.1 hR hg
+        exact ⟨y, nx, by simp [check.raise_all_loop1.body, hg, hidx, hr, slice_index (alloc.vec.Vec.deref B.needs) a (by simpa using hal), hy,
+          hnx], hnxv, fin y ⟨hy1, fun h => ⟨(hy2 h).1, fun a' h' => by
             rw [hr] at h'; cases h'; rw [get!_eq _ _ hal]; exact (hy2 h).2⟩⟩⟩)
     (by
       intro g x hg
@@ -512,118 +664,250 @@ theorem raise_all_spec (P : program.Program S) (needs : Slice Usize) (R : check.
       simp [check.raise_all_loop1.body, this])
     0#usize st1 ⟨hi1.1, fun h => ⟨h, fun g hg => by simp at hg⟩⟩ (by simp)
   -- terms
-  obtain ⟨st3, hl3, hi3⟩ := slice_inv (fun p => check.raise_all_loop2.body needs R p.1 p.2)
-    (alloc.vec.Vec.deref P.terms) id
-    (fun k x => Mono P st2 x (∀ t (ht' : t < k) (ht : t < P.terms.val.length) d nm args provides,
-      P.terms.val[t] = .Apply d nm args provides →
-        (∀ b ∈ args.val, (needs.val[b.2.val]!).val ≤ rp R d b.1) ∧
-          ∀ b ∈ provides.val, (needs.val[b.2.val]!).val ≤ ri R b.1))
+  obtain ⟨st3, hl3, hi3⟩ := index_inv_const (fun p => check.raise_all_loop2.body P.terms P.defs P.implicits
+      P.binders P.names B.needs B.pass_needs R (alloc.vec.Vec.deref F.passes) (alloc.vec.Vec.deref B.needs)
+      (alloc.vec.Vec.deref B.pass_needs) p.1 p.2.1 p.2.2)
+    P.terms.val.length id F.reaches
+    (fun k (x : check.Raise) => Mono P st2 x
+      (∀ t (ht' : t < k) (ht : t < P.terms.val.length) d nm args provides,
+        P.terms.val[t] = .Apply d nm args provides →
+        (F.reaches.reach.val[t]! = true → ∀ b ∈ args.val, (B.needs.val[b.2.val]!).val ≤ rp R d b.1) ∧
+        (∀ (g : Usize), g.val < P.implicits.val.length → (F.reaches.pass_reach.val[g.val]!).val[t]! = true →
+          ∀ b ∈ args.val, ((B.pass_needs.val[g.val]!).val[b.2.val]!).val ≤ rp R d b.1) ∧
+        ∀ b ∈ provides.val, ((cN B.needs.val B.pass_needs.val (ctxOf F.passes.val b.1))[b.2.val]!).val ≤ ri R b.1))
     (by
-      intro k x hk hx
-      have hk' : k < P.terms.val.length := by simpa using hk
-      have fin : ∀ y, Mono P x y (∀ d nm args provides, P.terms.val[k] = .Apply d nm args provides →
-          (∀ b ∈ args.val, (needs.val[b.2.val]!).val ≤ rp R d b.1) ∧
-            ∀ b ∈ provides.val, (needs.val[b.2.val]!).val ≤ ri R b.1) →
-          Mono P st2 y (∀ t (ht' : t < k + 1) (ht : t < P.terms.val.length) d nm args provides,
-            P.terms.val[t] = .Apply d nm args provides →
-              (∀ b ∈ args.val, (needs.val[b.2.val]!).val ≤ rp R d b.1) ∧
-                ∀ b ∈ provides.val, (needs.val[b.2.val]!).val ≤ ri R b.1) := by
+      intro t x ht hx
+      obtain ⟨nx, hnx, hnxv⟩ := succ_ok t P.terms.val.length ht (by scalar_tac)
+      have fin : ∀ y, Mono P x y (∀ d nm args provides, P.terms.val[t.val] = .Apply d nm args provides →
+          (F.reaches.reach.val[t.val]! = true → ∀ b ∈ args.val, (B.needs.val[b.2.val]!).val ≤ rp R d b.1) ∧
+          (∀ (g : Usize), g.val < P.implicits.val.length → (F.reaches.pass_reach.val[g.val]!).val[t.val]! = true →
+            ∀ b ∈ args.val, ((B.pass_needs.val[g.val]!).val[b.2.val]!).val ≤ rp R d b.1) ∧
+          ∀ b ∈ provides.val, ((cN B.needs.val B.pass_needs.val (ctxOf F.passes.val b.1))[b.2.val]!).val ≤
+            ri R b.1) →
+          Mono P st2 y (∀ t' (ht' : t' < t.val + 1) (ht : t' < P.terms.val.length) d nm args provides,
+            P.terms.val[t'] = .Apply d nm args provides →
+            (F.reaches.reach.val[t']! = true → ∀ b ∈ args.val, (B.needs.val[b.2.val]!).val ≤ rp R d b.1) ∧
+            (∀ (g : Usize), g.val < P.implicits.val.length → (F.reaches.pass_reach.val[g.val]!).val[t']! = true →
+              ∀ b ∈ args.val, ((B.pass_needs.val[g.val]!).val[b.2.val]!).val ≤ rp R d b.1) ∧
+            ∀ b ∈ provides.val, ((cN B.needs.val B.pass_needs.val (ctxOf F.passes.val b.1))[b.2.val]!).val ≤
+              ri R b.1) := by
         intro y hy
-        refine mono_weaken (mono_trans hx hy) (fun ⟨q1, q2⟩ t ht1 ht2 => ?_)
-        by_cases htk : t < k
-        · exact q1 t htk ht2
-        · have : t = k := by omega
+        refine mono_weaken (mono_trans hx hy) (fun ⟨q1, q2⟩ t' ht1 ht2 => ?_)
+        by_cases htk : t' < t.val
+        · exact q1 t' htk ht2
+        · have : t' = t.val := by omega
           subst this
           exact q2
-      simp only [check.raise_all_loop2.body, next_lt _ k hk, bind_ok]
-      have hget : (alloc.vec.Vec.deref P.terms).val[k] = P.terms.val[k] := by simp
-      rw [hget]
-      rcases hte : P.terms.val[k] with _ | _ | _ | _ | _ | _ | _ | ⟨d, nm, args, provides⟩
-      all_goals try exact ⟨x, rfl, fin x ⟨hx.1, fun h => ⟨h, fun d nm args provides he => by
-        rw [hte] at he; cases he⟩⟩⟩
-      obtain ⟨hd, ha, hp⟩ := hpre.applies k hk' d nm args provides hte
-      obtain ⟨y, hy, hym⟩ := raise_args_spec P x d (alloc.vec.Vec.deref args) needs R hx.1 hR hd
-        (fun b hb => ha b (by simpa using hb) hd)
-      obtain ⟨z, hz, hzm⟩ := raise_bindings_spec P y (alloc.vec.Vec.deref provides) needs R hym.1 hR
-        (fun b hb => hp b (by simpa using hb))
-      refine ⟨z, by simp [hy, hz], fin z (mono_weaken (mono_trans hym hzm) (fun ⟨q1, q2⟩ d' nm' args' provides' he => ?_))⟩
-      rw [hte] at he
-      simp only [program.Term.Apply.injEq] at he
-      obtain ⟨rfl, rfl, rfl, rfl⟩ := he
-      exact ⟨fun b hb => q1 b (by simpa using hb), fun b hb => q2 b (by simpa using hb)⟩)
-    (by intro k x hk; simp [check.raise_all_loop2.body, next_ge _ k hk])
-    0 st2 ⟨hi2.1, fun h => ⟨h, fun t ht => by omega⟩⟩ (Nat.zero_le _)
+      simp only [check.raise_all_loop2.body]
+      have hlt' : t < alloc.vec.Vec.len P.terms := by scalar_tac
+      simp only [hlt', ↓reduceIte]
+      simp only [vec_index _ _ ht, bind_ok]
+      rcases hte : P.terms.val[t.val] with _ | _ | _ | _ | _ | _ | _ | ⟨d, nm, args, provides⟩
+      all_goals try
+        (refine ⟨x, nx, ?_, hnxv, fin x ⟨hx.1, fun h => ⟨h, ?_⟩⟩⟩
+         · simp [hnx]
+         · intro d nm args provides he; have := he.symm.trans hte; cases this)
+      obtain ⟨hd, ha, hp⟩ := hpre.applies t.val ht d nm args provides hte
+      have htr : t.val < F.reaches.reach.val.length := by rw [hF.reach]; exact ht
+      -- the strict arguments
+      have hstrict : ∃ y, (if F.reaches.reach.val[t.val] = true then
+            check.raise_args x d (alloc.vec.Vec.deref args) (alloc.vec.Vec.deref B.needs) R else ok x) = ok y ∧
+          Mono P x y (F.reaches.reach.val[t.val]! = true → ∀ b ∈ args.val, (B.needs.val[b.2.val]!).val ≤ rp R d b.1) := by
+        by_cases hr : F.reaches.reach.val[t.val] = true
+        · obtain ⟨y, hy, hym⟩ := raise_args_spec P x d (alloc.vec.Vec.deref args) (alloc.vec.Vec.deref B.needs) R
+            hx.1 hR hd (fun b hb => by
+              have := ha b (by simpa using hb)
+              exact ⟨this.1 hd, by simp [hF.needs]; omega⟩)
+          exact ⟨y, by simp [hr, hy], mono_weaken hym (fun q _ b hb => by simpa using q b (by simpa using hb))⟩
+        · refine ⟨x, by simp [hr], mono_weaken (mono_refl hx.1) (fun _ h => ?_)⟩
+          rw [get!_eq _ _ htr] at h
+          exact absurd h hr
+      obtain ⟨y, hy, hym⟩ := hstrict
+      obtain ⟨z, hz, hzm⟩ := raise_pass_args_spec P hpre y t F B R hym.1 hR hF ht d nm args provides hte
+      obtain ⟨w, hw, hwm⟩ := raise_bindings_spec P z (alloc.vec.Vec.deref provides)
+        (alloc.vec.Vec.deref F.passes) (alloc.vec.Vec.deref B.needs) (alloc.vec.Vec.deref B.pass_needs) R hzm.1 hR
+        (hbind provides (fun b hb => by have := hp b hb; exact ⟨this.1, by omega⟩))
+      refine ⟨w, nx, ?_, hnxv, fin w (mono_weaken (mono_trans hym (mono_trans hzm hwm))
+        (fun ⟨q1, q2, q3⟩ d' nm' args' provides' he => ?_))⟩
+      · simp only [vec_index _ _ htr, bind_ok, hy, hz, hw, hnx]
+        rfl
+      · have he' := he.symm.trans hte
+        simp only [program.Term.Apply.injEq] at he'
+        obtain ⟨rfl, rfl, rfl, rfl⟩ := he'
+        exact ⟨q1, q2, fun b hb => by simpa using q3 b (by simpa using hb)⟩)
+    (by
+      intro t x ht
+      have : ¬ (t.val < P.terms.val.length) := by omega
+      simp [check.raise_all_loop2.body, this])
+    0#usize st2 ⟨hi2.1, fun h => ⟨h, fun t ht => by simp at ht⟩⟩ (by simp)
   refine ⟨st3, ?_, hi3.1, fun h => ?_⟩
-  · simp only [hZ, bind_ok]
-    rw [hl1]
-    simp only [bind_ok]
+  · simp only [hZ, bind_ok, hl1]
     change (do
-      let st1' ← loop (fun x => check.raise_all_loop1.body P.implicits needs R x.1 x.2) (st1, 0#usize)
-      let iter ← SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter
-        (alloc.vec.Vec.deref P.terms)
-      loop (fun x => check.raise_all_loop2.body needs R x.1 x.2) (iter, st1')) = ok st3
+      let st1' ← loop (fun x => check.raise_all_loop1.body P.implicits R (alloc.vec.Vec.deref B.needs) x.1 x.2)
+        (st1, 0#usize)
+      loop (fun x => check.raise_all_loop2.body P.terms P.defs P.implicits P.binders P.names B.needs B.pass_needs R
+        (alloc.vec.Vec.deref F.passes) (alloc.vec.Vec.deref B.needs) (alloc.vec.Vec.deref B.pass_needs)
+        x.1 x.2.1 x.2.2) (F.reaches, st1', 0#usize)) = ok st3
     rw [hl2]
-    simp only [id, bind_ok, SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter]
+    simp only [id, bind_ok]
     exact hl3
   · obtain ⟨h2, q3⟩ := hi3.2 h
     obtain ⟨h1, q2⟩ := hi2.2 h2
     obtain ⟨-, q1⟩ := hi1.2 h1
     exact ⟨fun d hd i hi => (q1 d hd hd).1 i hi, fun d hd i hi => (q1 d hd hd).2.1 i hi,
       fun d hd => (q1 d hd hd).2.2, fun g hg a ha => q2 g hg hg a ha,
-      fun t ht => q3 t (by simpa using ht) ht⟩
+      fun t ht => q3 t ht ht⟩
+
+/-- What the bounds pass establishes: the strict bounds, and the bounds of every
+pass-through global's context, read at the strict bounds of lists. -/
+structure BoundsOK (P : program.Program S) (syns : List check.Syn) (lists : List (Option Usize))
+    (F : check.Facts) (R : check.Ranks) (B : check.Bounds) : Prop where
+  needs : NeedsOK P syns lists F.passes.val R none B.needs.val B.needs.val
+  pneeds : B.pass_needs.val.length = P.implicits.val.length
+  pnone : ∀ (g : Usize), g.val < P.implicits.val.length → F.passes.val[g.val]! = none →
+    (B.pass_needs.val[g.val]!).val = []
+  psome : ∀ (g : Usize), g.val < P.implicits.val.length → (F.passes.val[g.val]!).isSome = true →
+    NeedsOK P syns lists F.passes.val R (some g) (B.pass_needs.val[g.val]!).val B.needs.val
+
+theorem bounds_of_spec (P : program.Program S) (F : check.Facts) (syns : List check.Syn)
+    (lists : List (Option Usize)) (R : check.Ranks) (hR : Shape P R) (hF : FactsN P syns lists F)
+    (hk : ∀ j (h : j < P.terms.val.length), ∀ k ∈ kidsOf P.terms.val[j], k.1.val < j)
+    (hv : ∀ j (h : j < P.terms.val.length), TermValid P syns lists j P.terms.val[j]) :
+    ∃ x, check.bounds_of P F R = ok x ∧ ∀ B, x = .Ok B → BoundsOK P syns lists F R B := by
+  unfold check.bounds_of check.bounds_of_loop
+  obtain ⟨x, hx, hxi⟩ := needs_of_spec P F none (alloc.vec.Vec.deref (alloc.vec.Vec.new Usize)) syns lists R hR hF
+    (fun h => absurd rfl h) hk hv
+  cases x with
+  | Err e => exact ⟨.Err e, by simp [hx], fun B h => by cases h⟩
+  | Ok needs =>
+    have hn := hxi needs rfl
+    have hnl : P.terms.val.length ≤ (alloc.vec.Vec.deref needs).val.length := by simp [hn.1]
+    obtain ⟨r, hl, hr⟩ := index_result (fun p => check.bounds_of_loop.body P F R needs p.1 p.2)
+      P.implicits.val.length id
+      (fun i (out : alloc.vec.Vec (alloc.vec.Vec Usize)) => out.val.length = i ∧
+        (∀ (g : Usize), g.val < i → F.passes.val[g.val]! = none → (out.val[g.val]!).val = []) ∧
+        ∀ (g : Usize), g.val < i → (F.passes.val[g.val]!).isSome = true →
+          NeedsOK P syns lists F.passes.val R (some g) (out.val[g.val]!).val needs.val)
+      (by
+        intro i out hi ⟨h1, h2, h3⟩
+        obtain ⟨nx, hnx, hnxv⟩ := succ_ok i P.implicits.val.length hi (by scalar_tac)
+        have hip : i.val < F.passes.val.length := by rw [hF.passes]; exact hi
+        have hmax : out.val.length < Usize.max := by have := P.implicits.property; omega
+        have fin : ∀ v : alloc.vec.Vec Usize, (F.passes.val[i.val]! = none → v.val = []) →
+            ((F.passes.val[i.val]!).isSome = true → NeedsOK P syns lists F.passes.val R (some i) v.val needs.val) →
+            ∃ w, alloc.vec.Vec.push out v = ok w ∧ w.val.length = i.val + 1 ∧
+              (∀ (g : Usize), g.val < i.val + 1 → F.passes.val[g.val]! = none → (w.val[g.val]!).val = []) ∧
+              ∀ (g : Usize), g.val < i.val + 1 → (F.passes.val[g.val]!).isSome = true →
+                NeedsOK P syns lists F.passes.val R (some g) (w.val[g.val]!).val needs.val := by
+          intro v hv1 hv2
+          obtain ⟨w, hw, hwv⟩ := push_eq out v hmax
+          refine ⟨w, hw, by simp [hwv, h1], fun g hg hn' => ?_, fun g hg hs => ?_⟩
+          · rw [hwv]
+            by_cases hgi : g.val < i.val
+            · rw [get_append_lt _ _ _ (by omega)]; exact h2 g hgi hn'
+            · have : g = i := (usize_eq_iff _ _).2 (by omega)
+              subst this
+              rw [get_len_append _ _ _ h1]; exact hv1 hn'
+          · rw [hwv]
+            by_cases hgi : g.val < i.val
+            · rw [get_append_lt _ _ _ (by omega)]; exact h3 g hgi hs
+            · have : g = i := (usize_eq_iff _ _).2 (by omega)
+              subst this
+              rw [get_len_append _ _ _ h1]; exact hv2 hs
+        rcases hpi : F.passes.val[i.val] with _ | rd
+        · obtain ⟨w, hw, hw1, hw2, hw3⟩ := fin (alloc.vec.Vec.new Usize) (fun _ => rfl)
+            (fun h => by simp [get!_eq _ _ hip, hpi] at h)
+          exact ⟨.Ok w, nx, by simp [check.bounds_of_loop.body, hi, check.pass_needs_step,
+            vec_index _ _ hip, hpi, hw, hnx], hnxv, fun a h => by cases h; exact ⟨hw1, hw2, hw3⟩⟩
+        · obtain ⟨y, hy, hyi⟩ := needs_of_spec P F (some i) (alloc.vec.Vec.deref needs) syns lists R hR hF
+            (fun _ => hnl) hk hv
+          cases y with
+          | Err e =>
+            exact ⟨.Err e, nx, by simp [check.bounds_of_loop.body, hi, check.pass_needs_step,
+              vec_index _ _ hip, hpi, hy, hnx], hnxv, fun a h => by cases h⟩
+          | Ok v =>
+            obtain ⟨w, hw, hw1, hw2, hw3⟩ := fin v (fun h => by simp [get!_eq _ _ hip, hpi] at h)
+              (fun _ => by simpa using hyi v rfl)
+            exact ⟨.Ok w, nx, by simp [check.bounds_of_loop.body, hi, check.pass_needs_step,
+              vec_index _ _ hip, hpi, hy, hw, hnx], hnxv, fun a h => by cases h; exact ⟨hw1, hw2, hw3⟩⟩)
+      (by
+        intro i e hi
+        obtain ⟨nx, hnx, hnxv⟩ := succ_ok i P.implicits.val.length hi (by scalar_tac)
+        exact ⟨e, nx, by simp [check.bounds_of_loop.body, hi, check.pass_needs_step, hnx], hnxv⟩)
+      (by
+        intro i st hi
+        have : ¬ (i.val < P.implicits.val.length) := by omega
+        simp [check.bounds_of_loop.body, this])
+      (alloc.vec.Vec.new _) ⟨by simp, fun g hg => by simp at hg, fun g hg => by simp at hg⟩
+    cases r with
+    | Err e => exact ⟨.Err e, by simp [hx, hl], fun B h => by cases h⟩
+    | Ok pn =>
+      refine ⟨.Ok ⟨needs, pn⟩, by simp [hx, hl], fun B h => ?_⟩
+      cases h
+      obtain ⟨h1, h2, h3⟩ := hr pn rfl
+      exact ⟨hn, h1, h2, h3⟩
 
 /-- What ranking establishes: bounds and ranks with every constraint of `Bnd`. -/
 def RankedOK (P : program.Program S) (syns : List check.Syn) (lists : List (Option Usize))
-    (needs : List Usize) (R : check.Ranks) : Prop :=
-  Shape P R ∧ NeedsOK P syns lists R needs ∧ RaiseOK P needs R
+    (F : check.Facts) (B : check.Bounds) (R : check.Ranks) : Prop :=
+  Shape P R ∧ BoundsOK P syns lists F R B ∧ RaiseOK P F B R
+
+/-- The facts `raise_all` reads, which the facts passes establish. -/
+structure FactsR (P : program.Program S) (F : check.Facts) : Prop where
+  passes : F.passes.val.length = P.implicits.val.length
+  reach : F.reaches.reach.val.length = P.terms.val.length
+  preach : F.reaches.pass_reach.val.length = P.implicits.val.length
+  preach1 : ∀ (g : Usize), g.val < P.implicits.val.length → (F.reaches.pass_reach.val[g.val]!).val ≠ [] →
+    (F.passes.val[g.val]!).isSome = true ∧ (F.reaches.pass_reach.val[g.val]!).val.length = P.terms.val.length
+
+theorem raise_facts (P : program.Program S) (syns : List check.Syn) (lists : List (Option Usize))
+    (F : check.Facts) (R : check.Ranks) (B : check.Bounds) (hF : FactsR P F) (hB : BoundsOK P syns lists F R B) :
+    RaiseFacts P F B :=
+  ⟨hF.passes, hB.needs.1, hB.pneeds, fun g hg hs => (hB.psome g hg hs).1, hF.reach, hF.preach,
+    fun g hg hne => ⟨(hB.psome g hg (hF.preach1 g hg hne).1).1, (hF.preach1 g hg hne).2⟩⟩
 
 /-- Ranking so far: ranks of the right shape to try, or an outcome that, if accepted,
 is ranked. -/
-def RankingOK (P : program.Program S) (syns : List check.Syn) (lists : List (Option Usize)) :
-    check.Ranking → Prop
+def RankingOK (P : program.Program S) (syns : List check.Syn) (lists : List (Option Usize))
+    (F : check.Facts) : check.Ranking → Prop
   | .Trying R => Shape P R
-  | .Done o => ∀ needs R, o = .Ok (needs, R) → RankedOK P syns lists needs.val R
+  | .Done o => ∀ B R, o = .Ok (B, R) → RankedOK P syns lists F B R
 
-theorem rank_step_spec (P : program.Program S) (syns : Slice check.Syn) (lists : Slice (Option Usize))
-    (hsy : P.terms.val.length ≤ syns.val.length)
-    (hk : ∀ j (h : j < P.terms.val.length), ∀ k ∈ kidsOf P.terms.val[j], k.1.val < j)
-    (hv : ∀ j (h : j < P.terms.val.length), TermValid P syns.val lists.val j P.terms.val[j])
-    (hpre : RaisePre P P.terms.val.length) (st : check.Ranking) (hst : RankingOK P syns.val lists.val st) :
-    ∃ st', check.rank_step st P syns lists = ok st' ∧ RankingOK P syns.val lists.val st' := by
+theorem rank_step_spec (P : program.Program S) (hpre : FactsPre P) (F : check.Facts) (syns : List check.Syn)
+    (lists : List (Option Usize)) (hF : FactsN P syns lists F) (hFR : FactsR P F)
+    (hv : ∀ j (h : j < P.terms.val.length), TermValid P syns lists j P.terms.val[j])
+    (st : check.Ranking) (hst : RankingOK P syns lists F st) :
+    ∃ st', check.rank_step st P F = ok st' ∧ RankingOK P syns lists F st' := by
   unfold check.rank_step
   cases st with
   | Done o => exact ⟨_, rfl, hst⟩
   | Trying R =>
-    obtain ⟨r, hr, hri⟩ := needs_of_spec P syns lists R hst hsy hk hv
+    obtain ⟨r, hr, hri⟩ := bounds_of_spec P F syns lists R hst hF hpre.kids hv
     cases r with
-    | Err e => exact ⟨.Done (.Err e), by simp [hr], fun needs R (h : core.result.Result.Err e = _) => by cases h⟩
-    | Ok needs =>
-      have hn := hri needs rfl
-      obtain ⟨st', hs, hs1, hs2⟩ := raise_all_spec P (alloc.vec.Vec.deref needs) R hst
-        (by simpa [hn.1] using hpre)
+    | Err e => exact ⟨.Done (.Err e), by simp [hr], fun B R (h : core.result.Result.Err e = _) => by cases h⟩
+    | Ok B =>
+      have hB := hri B rfl
+      obtain ⟨st', hs, hs1, hs2⟩ := raise_all_spec P hpre F B R hst (raise_facts P syns lists F R B hFR hB)
       rcases hf : st'.failed with _ | site
-      · refine ⟨.Done (.Ok (needs, R)), by simp [hr, hs, hf], fun needs' R' h => ?_⟩
+      · refine ⟨.Done (.Ok (B, R)), by simp [hr, hs, hf], fun B' R' h => ?_⟩
         simp only [core.result.Result.Ok.injEq, Prod.mk.injEq] at h
         obtain ⟨rfl, rfl⟩ := h
-        exact ⟨hst, hn, by simpa using hs2 hf⟩
+        exact ⟨hst, hB, hs2 hf⟩
       · exact ⟨.Trying st'.next, by simp [hr, hs, hf], hs1⟩
 
-theorem rank_spec (P : program.Program S) (syns : Slice check.Syn) (lists : Slice (Option Usize))
-    (hsy : P.terms.val.length ≤ syns.val.length)
-    (hk : ∀ j (h : j < P.terms.val.length), ∀ k ∈ kidsOf P.terms.val[j], k.1.val < j)
-    (hv : ∀ j (h : j < P.terms.val.length), TermValid P syns.val lists.val j P.terms.val[j])
-    (hpre : RaisePre P P.terms.val.length) :
-    ∃ r, check.rank P syns lists = ok r ∧ ∀ needs R, r = .Ok (needs, R) →
-      RankedOK P syns.val lists.val needs.val R := by
+theorem rank_spec (P : program.Program S) (hpre : FactsPre P) (F : check.Facts) (syns : List check.Syn)
+    (lists : List (Option Usize)) (hF : FactsN P syns lists F) (hFR : FactsR P F)
+    (hv : ∀ j (h : j < P.terms.val.length), TermValid P syns lists j P.terms.val[j]) :
+    ∃ r, check.rank P F = ok r ∧ ∀ B R, r = .Ok (B, R) → RankedOK P syns lists F B R := by
   unfold check.rank check.rank_loop
   obtain ⟨Z, hZ, hZs⟩ := zero_ranks_spec P
-  obtain ⟨st, hl, hi⟩ := index_inv (fun p => check.rank_loop.body P syns lists p.1 p.2) P.terms.val.length
+  obtain ⟨st, hl, hi⟩ := index_inv (fun p => check.rank_loop.body P F p.1 p.2) P.terms.val.length
     (fun st => (P.terms, P.defs, P.implicits, P.binders, P.names, st))
-    (fun _ st => RankingOK P syns.val lists.val st)
+    (fun _ st => RankingOK P syns lists F st)
     (by
       intro i st hi hst
       obtain ⟨nx, hnx, hnxv⟩ := succ_ok i P.terms.val.length hi (by scalar_tac)
-      obtain ⟨st', hs, hs'⟩ := rank_step_spec P syns lists hsy hk hv hpre st hst
+      obtain ⟨st', hs, hs'⟩ := rank_step_spec P hpre F syns lists hF hFR hv st hst
       exact ⟨st', nx, by simp [check.rank_loop.body, hi, hs, hnx], hnxv, hs'⟩)
     (by
       intro i st hi
@@ -633,18 +917,17 @@ theorem rank_spec (P : program.Program S) (syns : Slice check.Syn) (lists : Slic
   cases st with
   | Done o => exact ⟨o, by simp [hZ, hl], hi⟩
   | Trying R =>
-    obtain ⟨r, hr, hri⟩ := needs_of_spec P syns lists R hi hsy hk hv
+    obtain ⟨r, hr, hri⟩ := bounds_of_spec P F syns lists R hi hF hpre.kids hv
     cases r with
-    | Err e => exact ⟨_, by simp [hZ, hl, hr]; rfl, fun needs R h => by cases h⟩
-    | Ok needs =>
-      have hn := hri needs rfl
-      obtain ⟨st', hs, hs1, hs2⟩ := raise_all_spec P (alloc.vec.Vec.deref needs) R hi
-        (by simpa [hn.1] using hpre)
+    | Err e => exact ⟨_, by simp [hZ, hl, hr]; rfl, fun B R h => by cases h⟩
+    | Ok B =>
+      have hB := hri B rfl
+      obtain ⟨st', hs, hs1, hs2⟩ := raise_all_spec P hpre F B R hi (raise_facts P syns lists F R B hFR hB)
       rcases hf : st'.failed with _ | site
-      · exact ⟨_, by simp [hZ, hl, hr, hs, hf]; rfl, fun needs' R' h => by
+      · exact ⟨_, by simp [hZ, hl, hr, hs, hf]; rfl, fun B' R' h => by
           simp only [core.result.Result.Ok.injEq, Prod.mk.injEq] at h
           obtain ⟨rfl, rfl⟩ := h
-          exact ⟨hi, hn, by simpa using hs2 hf⟩⟩
-      · exact ⟨_, by simp [hZ, hl, hr, hs, hf]; rfl, fun needs R h => by simp at h⟩
+          exact ⟨hi, hB, hs2 hf⟩⟩
+      · exact ⟨_, by simp [hZ, hl, hr, hs, hf]; rfl, fun B R h => by simp at h⟩
 
 end LemmaVerified

@@ -1,12 +1,22 @@
 import LemmaVerified.Analysis
 import LemmaVerified.Checker
 import LemmaVerified.CheckerExample
+import LemmaCore
 
 /-!
-The axioms of proofs 1 and 2. `cargo run -p xtask -- verified` reads this output and fails on
+The axioms of the model's theorems and of proofs 1 and 2. `cargo run -p xtask -- verified` reads this output and fails on
 any axiom other than `propext`, `Classical.choice` and `Quot.sound`.
 -/
 
+#print axioms LemmaCore.type_soundness
+#print axioms LemmaCore.evaluate_sound
+#print axioms LemmaCore.termination
+#print axioms LemmaCore.evaluate_terminates
+#print axioms LemmaCore.veto_provenance
+#print axioms LemmaCore.evaluate_provenance
+#print axioms LemmaCore.stability
+#print axioms LemmaCore.intake
+#print axioms LemmaCore.ask_sub_opn
 #print axioms LemmaVerified.mk_eq
 #print axioms LemmaVerified.strict_open_eq
 #print axioms LemmaVerified.strict_ask_eq

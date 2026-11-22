@@ -5,8 +5,9 @@ import LemmaVerified.CheckerRanked
 
 `check_sound`: if the translated `check.check` accepts program `P`, then its model
 `absProgram P` is well typed (`LemmaCore.WTProgram`, for every root definition) and
-ranked (`LemmaCore.Ranked`, for the ranks the checker returns and the width `width P`),
-so type soundness (`LemmaCore.type_soundness`) and termination
+ranked (`LemmaCore.Ranked`, for every depth `L` of request rows, with the ranks and the
+heights the checker returns, the width `width P + 1` and the height bound
+`heightBound c`), so type soundness (`LemmaCore.type_soundness`) and termination
 (`LemmaCore.termination`) hold for it.
 
 `check_total`: `check.check` returns `ok` on every program: an acceptance or a
@@ -65,10 +66,24 @@ theorem ctxT_root (scopes : List check.Scope) (syns : List check.Syn) (lists : L
     CtxT scopes syns lists ⟨dn, []⟩ a.val :=
   ⟨fun o ho => hd o (h.2.2.1 o ho), fun b hb => by rw [h.2.1] at hb; cases hb⟩
 
-theorem ctxR_root (scopes : List check.Scope) (syns : List check.Syn) (lists : List (Option Usize))
-    (needs : List Usize) (a : Usize) (d : Option Usize) (ty : Option program.Ty)
-    (h : MemberOK scopes syns a d ty) : CtxR scopes syns lists needs [] a.val :=
+theorem ctxR_root (P : program.Program S) (scopes : List check.Scope) (syns : List check.Syn)
+    (lists : List (Option Usize)) (needs : List Usize) (a : Usize) (d : Option Usize) (ty : Option program.Ty)
+    (h : MemberOK scopes syns a d ty) : CtxR P scopes syns lists needs [] a.val :=
   fun b hb => by rw [h.2.1] at hb; cases hb
+
+/-- A bound on the heights of definitions and on the heights their terms need. -/
+def heightBound (c : check.Checked) : Nat :=
+  (c.heights.val.map (·.val)).sum + (c.aheights.val.map (·.val)).sum
+
+/-- The ranking of an accepted program, for request rows at most `L` segments deep. -/
+def cfgOf (P : program.Program S) (c : check.Checked) (L : Nat) : LemmaCore.Cfg :=
+  ⟨rankOf c.ranks, htOf c.heights.val, width P + 1, L, heightBound c⟩
+
+theorem get_le_sum (l : List Usize) (i : Nat) : (l[i]!).val ≤ (l.map (·.val)).sum := by
+  by_cases h : i < l.length
+  · rw [get!_eq _ _ h]
+    exact List.le_sum_of_mem (List.mem_map.2 ⟨l[i], List.getElem_mem h, rfl⟩)
+  · simp [h]
 
 /-- What the checker assumes of the scalar type: its operations return, and the kind
 of a literal is a kind it fits. -/
@@ -87,16 +102,18 @@ theorem check_sound (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
     (hk : LawfulKinds inst pr) (P : program.Program S) (hn : P.names.val.Nodup) (c : check.Checked)
     (h : check.check inst P = ok (.Ok c)) :
     (∀ root, root < P.defs.val.length → LemmaCore.WTProgram (absProgram P) pr (typingOf inst) root) ∧
-      LemmaCore.Ranked (absProgram P) (rankOf c.ranks) (width P) := by
+      ∀ L, LemmaCore.Ranked (absProgram P) (cfgOf P c L) := by
   obtain ⟨r, hr, hri⟩ := check_spec inst hk.lawful P
   rw [h] at hr
   simp only [ok.injEq] at hr
-  obtain ⟨lists, scopes, hll, hT, hM, hR⟩ := hri c hr.symm
-  obtain ⟨hshape, hN, hRa⟩ := hR
+  obtain ⟨lists, scopes, F, B, hll, hT, hM, hFN, hFR, hpas, hS, hH, hRe, hPR, hBn, hR⟩ := hri c hr.symm
+  obtain ⟨hshape, hBo, hRa⟩ := hR
+  have hK : RankFacts inst P lists scopes c.syns.val F B c.ranks c.aheights.val c.heights.val :=
+    ⟨hT, hM, hFN, hpas, hS, hH, hRe, hPR, hBo, hRa⟩
+  have hpre := facts_pre inst P lists scopes c.syns.val hT hM
   have hsl := hT.1
   have hsy := hT.2.1
   have typed := typed_terms inst pr hk.fits P hn lists scopes c.syns.val hll hT hM
-  have ranked := ranked_terms inst P hn lists scopes c.syns.val c.needs.val c.ranks hT hM hN hRa
   have hdlen : P.defs.val.length ≤ Usize.max := P.defs.property
   have himp : P.implicits.val.length ≤ Usize.max := P.implicits.property
   -- abstract definitions, parameters, results
@@ -135,17 +152,6 @@ theorem check_sound (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
     intro a d ty dn hm hd t ht hnone
     have ha : a.val < P.terms.val.length := by have := hm.1; omega
     refine typed a ha _ ha _ (ctxT_root scopes c.syns.val lists a d ty hm dn hd) t ?_
-    cases hty : ty with
-    | none => exact hnone hty
-    | some t0 => rw [ht t0 hty]; exact hm.2.2.2 t0 hty
-  have term_ranked : ∀ (a : Usize) (d : Option Usize) (ty : Option program.Ty) (ρ : Nat),
-      MemberOK scopes c.syns.val a d ty → (c.needs.val[a.val]!).val ≤ ρ → ∀ t,
-      (∀ t0, ty = some t0 → t = absTy t0) → (ty = none → Sem c.syns.val[a.val]! t) →
-      LemmaCore.Bnd (absProgram P) (rankOf c.ranks) [] ρ (absTerm P a) t ∧ (absTerm P a).size < width P := by
-    intro a d ty ρ hm hρ t ht hnone
-    have ha : a.val < P.terms.val.length := by have := hm.1; omega
-    refine ⟨ranked a ha _ ha [] ρ (ctxR_root scopes c.syns.val lists c.needs.val a d ty hm) hρ t ?_,
-      size_lt_width P a ha⟩
     cases hty : ty with
     | none => exact hnone hty
     | some t0 => rw [ht t0 hty]; exact hm.2.2.2 t0 hty
@@ -250,7 +256,31 @@ theorem check_sound (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
           (fun t0 h => by cases h; rfl) (fun h => by cases h)
     · -- root
       simp [absProgram, hroot]
-  · refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro L
+    have ranked := ranked_terms inst P hn lists scopes c.syns.val F B c.ranks c.aheights.val c.heights.val hK
+      (cfgOf P c L) rfl rfl
+    have term_ranked : ∀ (a : Usize) (d : Option Usize) (ty : Option program.Ty) (c' : Option Usize) (ρ α : Nat),
+        MemberOK scopes c.syns.val a d ty → CtxValid P F.passes.val c' → (cReach F c')[a.val]! = true →
+        ((cN B.needs.val B.pass_needs.val c')[a.val]!).val ≤ ρ → (c.aheights.val[a.val]!).val ≤ α → ∀ t,
+        (∀ t0, ty = some t0 → t = absTy t0) → (ty = none → Sem c.syns.val[a.val]! t) →
+        LemmaCore.Bnd (absProgram P) (cfgOf P c L) α (c'.map (·.val)) [] ρ (absTerm P a) t ∧
+          (absTerm P a).size + 1 < (cfgOf P c L).W := by
+      intro a d ty c' ρ α hm hc' hreach hρ hα t ht hnone
+      have ha : a.val < P.terms.val.length := by have := hm.1; omega
+      refine ⟨ranked a ha _ ha c' hc' hreach [] ρ α
+        (ctxR_root P scopes c.syns.val lists B.needs.val a d ty hm) (Or.inl hρ) hα t ?_, ?_⟩
+      · cases hty : ty with
+        | none => exact hnone hty
+        | some t0 => rw [ht t0 hty]; exact hm.2.2.2 t0 hty
+      · show _ < width P + 1
+        have := size_lt_width P a ha
+        omega
+    refine ⟨fun d => ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    · -- heights
+      show htOf c.heights.val d ≤ heightBound c
+      unfold htOf heightBound
+      have := get_le_sum c.heights.val d
+      omega
     · -- defaults
       intro d dd i pd t hd hpd ht
       obtain ⟨du, dd0, rfl, hdd0, rfl⟩ := getdef d dd hd
@@ -261,15 +291,18 @@ theorem check_sound (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
       simp only [absParam, Option.map_eq_some_iff] at ht
       obtain ⟨a, ha, rfl⟩ := ht
       have hdl : du.val < P.defs.val.length := (List.getElem?_eq_some_iff.1 hdd0).1
+      have hdd : P.defs.val[du.val] = dd0 := (List.getElem?_eq_some_iff.1 hdd0).2
+      have hmem' : pd0 ∈ P.defs.val[du.val].params.val := by rw [hdd]; exact hmem
       have hil : iu.val < P.defs.val[du.val].params.val.length := by
-        rw [(List.getElem?_eq_some_iff.1 hdd0).2]; exact (List.getElem?_eq_some_iff.1 hpd0).1
+        rw [hdd]; exact (List.getElem?_eq_some_iff.1 hpd0).1
       have hraise := (hRa.params du hdl iu hil).1 a
       have hpdeq : P.defs.val[du.val].params.val[iu.val] = pd0 := by
-        have h2 : P.defs.val[du.val].params.val[iu.val]? = some pd0 := by
-          rw [(List.getElem?_eq_some_iff.1 hdd0).2]; exact hpd0
+        have h2 : P.defs.val[du.val].params.val[iu.val]? = some pd0 := by rw [hdd]; exact hpd0
         exact (List.getElem?_eq_some_iff.1 h2).2
       rw [hpdeq] at hraise
-      exact term_ranked a (some du) (some pd0.ty) _ (hdef a ha) (by rw [rankOf_param]; exact hraise ha) _
+      exact term_ranked a (some du) (some pd0.ty) none (rankOf c.ranks (.param du.val iu.val))
+        (htOf c.heights.val du.val) (hdef a ha) trivial ((hRe.roots.params rfl du.val hdl pd0 hmem').1 a ha)
+        (by rw [rankOf_param]; exact hraise ha) ((hH.params du.val hdl pd0 hmem').1 a ha) _
         (fun t0 h => by cases h; rfl) (fun h => by cases h)
     · -- bounds
       intro d dd i pd t hd hpd ht
@@ -283,16 +316,20 @@ theorem check_sound (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
       simp only [Function.comp, predBounds_abs, List.mem_map] at htl
       obtain ⟨a, ha, rfl⟩ := htl
       have hdl : du.val < P.defs.val.length := (List.getElem?_eq_some_iff.1 hdd0).1
+      have hdd : P.defs.val[du.val] = dd0 := (List.getElem?_eq_some_iff.1 hdd0).2
+      have hmem' : pd0 ∈ P.defs.val[du.val].params.val := by rw [hdd]; exact hmem
       have hil : iu.val < P.defs.val[du.val].params.val.length := by
-        rw [(List.getElem?_eq_some_iff.1 hdd0).2]; exact (List.getElem?_eq_some_iff.1 hpd0).1
+        rw [hdd]; exact (List.getElem?_eq_some_iff.1 hpd0).1
       have hraise := (hRa.params du hdl iu hil).2
       have hpdeq : P.defs.val[du.val].params.val[iu.val] = pd0 := by
-        have h2 : P.defs.val[du.val].params.val[iu.val]? = some pd0 := by
-          rw [(List.getElem?_eq_some_iff.1 hdd0).2]; exact hpd0
+        have h2 : P.defs.val[du.val].params.val[iu.val]? = some pd0 := by rw [hdd]; exact hpd0
         exact (List.getElem?_eq_some_iff.1 h2).2
       rw [hpdeq] at hraise
-      obtain ⟨hb, hs⟩ := term_ranked a (some du) none (rankOf c.ranks (.param du.val iu.val)) (hpr pr0 hpr0 a ha)
-        (by rw [rankOf_param]; exact hraise pr0 hpr0 a ha) _ (fun t0 h => by cases h) (fun _ => sem_pick _)
+      obtain ⟨hb, hs⟩ := term_ranked a (some du) none none (rankOf c.ranks (.param du.val iu.val))
+        (htOf c.heights.val du.val) (hpr pr0 hpr0 a ha) trivial
+        ((hRe.roots.params rfl du.val hdl pd0 hmem').2 pr0 hpr0 a ha)
+        (by rw [rankOf_param]; exact hraise pr0 hpr0 a ha) ((hH.params du.val hdl pd0 hmem').2 pr0 hpr0 a ha) _
+        (fun t0 h => by cases h) (fun _ => sem_pick _)
       exact ⟨⟨_, hb⟩, hs⟩
     · -- results
       intro d dd i r hd hr'
@@ -302,15 +339,18 @@ theorem check_sound (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
       rw [(List.getElem?_eq_some_iff.1 hrd0).2] at hmem
       obtain ⟨-, hm⟩ := hM.results du dd0 hdd0 rd0 hmem
       have hdl : du.val < P.defs.val.length := (List.getElem?_eq_some_iff.1 hdd0).1
+      have hdd : P.defs.val[du.val] = dd0 := (List.getElem?_eq_some_iff.1 hdd0).2
+      have hmem' : rd0 ∈ P.defs.val[du.val].results.val := by rw [hdd]; exact hmem
       have hil : iu.val < P.defs.val[du.val].results.val.length := by
-        rw [(List.getElem?_eq_some_iff.1 hdd0).2]; exact (List.getElem?_eq_some_iff.1 hrd0).1
+        rw [hdd]; exact (List.getElem?_eq_some_iff.1 hrd0).1
       have hraise := hRa.results du hdl iu hil
       have hrdeq : P.defs.val[du.val].results.val[iu.val] = rd0 := by
-        have h2 : P.defs.val[du.val].results.val[iu.val]? = some rd0 := by
-          rw [(List.getElem?_eq_some_iff.1 hdd0).2]; exact hrd0
+        have h2 : P.defs.val[du.val].results.val[iu.val]? = some rd0 := by rw [hdd]; exact hrd0
         exact (List.getElem?_eq_some_iff.1 h2).2
       rw [hrdeq] at hraise
-      exact term_ranked _ (some du) (some rd0.ty) _ hm (by rw [rankOf_result]; exact hraise) _
+      exact term_ranked _ (some du) (some rd0.ty) none (rankOf c.ranks (.result du.val iu.val))
+        (htOf c.heights.val du.val) hm trivial (hRe.roots.results rfl du.val hdl rd0 hmem')
+        (by rw [rankOf_result]; exact hraise) (hH.results du.val hdl rd0 hmem') _
         (fun t0 h => by cases h; rfl) (fun h => by cases h)
     · -- providers
       intro d dd g t ty hd hgt hty
@@ -321,9 +361,30 @@ theorem check_sound (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
       rw [abs_implTy_get P hig] at hty
       cases hty
       have hdl : du.val < P.defs.val.length := (List.getElem?_eq_some_iff.1 hdd0).1
-      have hraise := hRa.providers du hdl pv (by rw [(List.getElem?_eq_some_iff.1 hdd0).2]; exact hpv)
-      exact term_ranked _ (some du) (some ig.ty) _ hm (by rw [rankOf_implicit]; exact hraise) _
+      have hdd : P.defs.val[du.val] = dd0 := (List.getElem?_eq_some_iff.1 hdd0).2
+      have hpv' : pv ∈ P.defs.val[du.val].providers.val := by rw [hdd]; exact hpv
+      have hg : pv.1.val < P.implicits.val.length := (List.getElem?_eq_some_iff.1 hig).1
+      have hroot : ∀ x, P.implicits.val[pv.1.val].root = .Global x → x.val < P.terms.val.length :=
+        fun x hx => hpre.globals pv.1.val hg x hx
+      have hpt := ptOf_abs P F.passes.val pv.1 hg hroot (hpas pv.1 hg)
+      have hcv := ctxOf_valid (P := P) F.passes.val pv.1 hg
+      obtain ⟨hb, hs⟩ := term_ranked pv.2 (some du) (some ig.ty) (ctxOf F.passes.val pv.1)
+        (rankOf c.ranks (.implicit pv.1.val)) (htOf c.heights.val du.val) hm hcv
+        ((ctx_reach_ok hK _ hcv).roots.providers du.val hdl pv hpv' rfl)
+        (by rw [rankOf_implicit]; exact hRa.providers du hdl pv hpv') (hH.providers du.val hdl pv hpv') _
         (fun t0 h => by cases h; rfl) (fun h => by cases h)
+      refine ⟨⟨?_, ?_⟩, hs⟩
+      · rw [hpt]; exact hb
+      · intro Rd hRd
+        rw [passOf_abs P pv.1 hg hroot] at hRd
+        obtain ⟨Rd', hRd', rfl⟩ := Option.map_eq_some_iff.1 hRd
+        obtain ⟨nm, args, provides, hte⟩ := hS.providers du.val hdl pv hpv' Rd'
+          (by rw [hpas pv.1 hg]; exact hRd')
+        have hal : pv.2.val < P.terms.val.length := (hpre.providers du.val hdl pv hpv').2
+        obtain ⟨n, hn'⟩ := absTerm_eq P pv.2 hal
+        rw [List.getElem?_eq_getElem hal, Option.some.injEq] at hte
+        rw [hn', hte]
+        exact ⟨_, _, _, rfl⟩
     · -- globals
       intro g t ty hg
       simp only [absProgram, List.getElem?_map, Option.map_eq_some_iff, Prod.mk.injEq] at hg
@@ -341,8 +402,11 @@ theorem check_sound (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
         simp only [absRoot, LemmaCore.RootBinding.global.injEq] at hroot
         subst hroot
         have hraise := hRa.globals gu hgl a (by rw [hige, hr0])
-        exact term_ranked a none (some ig.ty) _ this
-          (by rw [rankOf_implicit]; exact hraise) _ (fun t0 h => by cases h; rfl) (fun h => by cases h)
+        exact term_ranked a none (some ig.ty) none (rankOf c.ranks (.implicit gu.val)) (heightBound c + 1) this
+          trivial (hRe.roots.globals rfl gu.val hgl a (by rw [hige, hr0]))
+          (by rw [rankOf_implicit]; exact hraise)
+          (by have := get_le_sum c.aheights.val a.val; unfold heightBound; omega) _
+          (fun t0 h => by cases h; rfl) (fun h => by cases h)
     · -- rows
       intro d dd i pd rd hd hpd hk'
       obtain ⟨du, dd0, rfl, hdd0, rfl⟩ := getdef d dd hd

@@ -4,7 +4,9 @@ import LemmaVerified.CheckerRank
 # Proof 2: what `check` establishes
 
 `check_spec`: `check.check` returns `ok` on every program, and when it accepts one, the
-term pass (`TermsOK`), the member pass (`MembersOK`) and ranking (`RankedOK`) hold.
+term pass (`TermsOK`), the member pass (`MembersOK`), the facts passes (pass-through
+globals, `ShapesOK`, `HeightsOK`, the reach of every context) and ranking (`RankedOK`)
+hold.
 -/
 
 open Aeneas Aeneas.Std Result ControlFlow
@@ -16,18 +18,23 @@ variable {S : Type}
 
 /-- Everything the checker establishes about an accepted program. -/
 def Accepted (inst : program.Scalar S) (P : program.Program S) (c : check.Checked) : Prop :=
-  ∃ (lists : List (Option Usize)) (scopes : List check.Scope), lists.length = P.binders.val.length ∧
+  ∃ (lists : List (Option Usize)) (scopes : List check.Scope) (F : check.Facts) (B : check.Bounds),
+    lists.length = P.binders.val.length ∧
     TermsOK inst P lists scopes c.syns.val ∧ MembersOK P scopes c.syns.val ∧
-    RankedOK P c.syns.val lists c.needs.val c.ranks
+    FactsN P c.syns.val lists F ∧ FactsR P F ∧
+    (∀ g : Usize, g.val < P.implicits.val.length → F.passes.val[g.val]! = passC P g) ∧
+    ShapesOK P F.passes.val ∧ HeightsOK P c.aheights.val c.heights.val ∧
+    ReachOK P F.passes.val none F.reaches.reach.val ∧ PassReachOK P F.passes.val F.reaches.pass_reach.val ∧
+    B.needs = c.needs ∧ RankedOK P c.syns.val lists F B c.ranks
 
-theorem raise_pre (inst : program.Scalar S) (P : program.Program S) (lists : List (Option Usize))
+theorem facts_pre (inst : program.Scalar S) (P : program.Program S) (lists : List (Option Usize))
     (scopes : List check.Scope) (syns : List check.Syn) (hT : TermsOK inst P lists scopes syns)
-    (hM : MembersOK P scopes syns) : RaisePre P P.terms.val.length := by
+    (hM : MembersOK P scopes syns) : FactsPre P := by
   obtain ⟨hsl, -, hts⟩ := hT
   have hdef : ∀ d (hd : d < P.defs.val.length), P.defs.val[(⟨d, by scalar_tac⟩ : Usize).val]? =
       some P.defs.val[d] := fun d hd => by show P.defs.val[d]? = _; simp [hd]
   refine ⟨fun d hd pd hpd => ?_, fun d hd rd hrd => ?_, fun d hd pv hpv => ?_, fun g hg a ha => ?_,
-    fun t ht d nm args provides he => ?_⟩
+    fun t ht d nm args provides he => ?_, fun t ht => (hts t ht).1.lt⟩
   · obtain ⟨-, -, h1, h2⟩ := hM.params ⟨d, by scalar_tac⟩ _ (hdef d hd) pd hpd
     exact ⟨fun a ha => by have := (h1 a ha).1; omega, fun pr hpr a ha => by have := (h2 pr hpr a ha).1; omega⟩
   · have := (hM.results ⟨d, by scalar_tac⟩ _ (hdef d hd) rd hrd).2.1; omega
@@ -41,17 +48,15 @@ theorem raise_pre (inst : program.Scalar S) (P : program.Program S) (lists : Lis
     obtain ⟨dd, hdd, ha, hp, -⟩ := htl
     have hd : d.val < P.defs.val.length := (List.getElem?_eq_some_iff.1 hdd).1
     have hdd' : P.defs.val[d.val] = dd := (List.getElem?_eq_some_iff.1 hdd).2
-    refine ⟨hd, fun b hb hd' => ?_, fun b hb => ?_⟩
+    refine ⟨hd, fun b hb => ⟨fun hd' => ?_, ?_⟩, fun b hb => ?_⟩
     · obtain ⟨pd, hpd, -⟩ := ha b hb
-      refine ⟨by rw [hdd']; exact (List.getElem?_eq_some_iff.1 hpd).1, ?_⟩
-      have := hso.lt (b.2, none) (by simp [kidsOf]; exact Or.inl ⟨b.1, by simpa using hb⟩)
-      simp only at this
-      omega
+      rw [hdd']; exact (List.getElem?_eq_some_iff.1 hpd).1
+    · have := hso.lt (b.2, none) (by simp [kidsOf]; exact Or.inl ⟨b.1, by simpa using hb⟩)
+      simpa using this
     · obtain ⟨ig, hig, -⟩ := hp b hb
       refine ⟨(List.getElem?_eq_some_iff.1 hig).1, ?_⟩
       have := hso.lt (b.2, none) (by simp [kidsOf]; exact Or.inr ⟨b.1, by simpa using hb⟩)
-      simp only at this
-      omega
+      simpa using this
 
 /-- `check` returns `ok` on every program, and an accepted program satisfies `Accepted`. -/
 theorem check_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (P : program.Program S) :
@@ -71,21 +76,62 @@ theorem check_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (P : progr
     | Err e => exact ⟨_, by simp [hlists, hr, hm]; rfl, fun c h => by cases h⟩
     | Ok u =>
       have hM : MembersOK P scopes.val syns.val := by simpa using hmi rfl
-      have hk : ∀ j (h : j < P.terms.val.length), ∀ k ∈ kidsOf P.terms.val[j], k.1.val < j :=
-        fun j h => (hT.2.2 j h).1.lt
-      have hv : ∀ j (h : j < P.terms.val.length),
-          TermValid P (alloc.vec.Vec.deref syns).val (alloc.vec.Vec.deref lists).val j P.terms.val[j] := by
-        intro j h
-        have := valid_of_tlocal inst P syns.val lists.val j _ P.terms.val[j] (hk j h) (hT.2.2 j h).2
-        simpa using this
-      obtain ⟨x, hx, hxi⟩ := rank_spec P (alloc.vec.Vec.deref syns) (alloc.vec.Vec.deref lists)
-        (by simp [hT.2.1]) hk hv (raise_pre inst P lists.val scopes.val syns.val hT hM)
-      cases x with
-      | Err e => exact ⟨_, by simp [hlists, hr, hm, hx]; rfl, fun c h => by cases h⟩
-      | Ok nr =>
-        rcases nr with ⟨needs, R⟩
-        refine ⟨_, by simp [hlists, hr, hm, hx]; rfl, fun c h => ?_⟩
-        cases h
-        exact ⟨lists.val, scopes.val, hll, hT, hM, by simpa using hxi needs R rfl⟩
+      have hpre := facts_pre inst P lists.val scopes.val syns.val hT hM
+      obtain ⟨passes, hps, hpl, hpv⟩ := passes_of_spec P hpre.globals
+      have hpl' : (alloc.vec.Vec.deref passes).val.length = P.implicits.val.length := by simpa using hpl
+      obtain ⟨sh, hsh, hshi⟩ := shapes_spec P hpre (alloc.vec.Vec.deref passes) hpl'
+      cases sh with
+      | Err e => exact ⟨_, by simp [hlists, hr, hm, hps, hsh]; rfl, fun c h => by cases h⟩
+      | Ok u2 =>
+        have hS : ShapesOK P passes.val := by simpa using hshi (by cases u2; rfl)
+        obtain ⟨hx, hhx, hhxi⟩ := heights_of_spec P hpre
+        cases hx with
+        | Err e => exact ⟨_, by simp [hlists, hr, hm, hps, hsh, hhx]; rfl, fun c h => by cases h⟩
+        | Ok ahs =>
+          rcases ahs with ⟨ah, hs⟩
+          have hH := hhxi ah hs rfl
+          obtain ⟨rx, hrx, hrxi⟩ := reach_of_spec P hpre (alloc.vec.Vec.deref passes) hpl' none
+          cases rx with
+          | Err e => exact ⟨_, by simp [hlists, hr, hm, hps, hsh, hhx, hrx]; rfl, fun c h => by cases h⟩
+          | Ok reach =>
+            have hRe := hrxi reach rfl
+            obtain ⟨px, hpx, hpxi⟩ := pass_reaches_spec P hpre (alloc.vec.Vec.deref passes) hpl'
+            cases px with
+            | Err e => exact ⟨_, by simp [hlists, hr, hm, hps, hsh, hhx, hrx, hpx]; rfl, fun c h => by cases h⟩
+            | Ok preach =>
+              have hPR := hpxi preach rfl
+              obtain ⟨insts, hins, hinl, hini⟩ := insts_of_spec (alloc.vec.Vec.deref syns)
+              let F : check.Facts := ⟨lists, passes, insts, ⟨reach, preach⟩⟩
+              have hFN : FactsN P syns.val lists.val F := by
+                refine ⟨rfl, hpl, fun r hr => ?_⟩
+                have hrs : r < (alloc.vec.Vec.deref syns).val.length := by simp [hT.2.1]; exact hr
+                obtain ⟨h', hh⟩ := hini r hrs
+                refine ⟨h', ?_⟩
+                have : syns.val[r]! = (alloc.vec.Vec.deref syns).val[r] := by
+                  rw [get!_eq _ _ (by simpa using hrs)]; simp
+                rw [this]; exact hh
+              have hFR : FactsR P F := by
+                refine ⟨hpl, by simpa using hRe.len, by simpa using hPR.len, fun g hg hne => ?_⟩
+                by_cases hsome : (passes.val[g.val]!).isSome = true
+                · exact ⟨hsome, by simpa using (hPR.some g hg (by simpa using hsome)).len⟩
+                · have hnone : passes.val[g.val]! = none := by
+                    cases h : passes.val[g.val]! with
+                    | none => rfl
+                    | some x => rw [h] at hsome; simp at hsome
+                  exact absurd (by simpa using hPR.none g hg (by simpa using hnone)) hne
+              have hv : ∀ j (h : j < P.terms.val.length), TermValid P syns.val lists.val j P.terms.val[j] :=
+                fun j h => valid_of_tlocal inst P syns.val lists.val j _ P.terms.val[j] (hpre.kids j h) (hT.2.2 j h).2
+              obtain ⟨x, hx, hxi⟩ := rank_spec P hpre F syns.val lists.val hFN hFR hv
+              cases x with
+              | Err e =>
+                exact ⟨.Err e, by simp [hlists, hr, hm, hps, hsh, hhx, hrx, hpx, hins]; rw [hx]; simp,
+                  fun c h => by cases h⟩
+              | Ok nr =>
+                rcases nr with ⟨B, R⟩
+                refine ⟨.Ok ⟨syns, B.needs, R, hs, ah⟩,
+                  by simp [hlists, hr, hm, hps, hsh, hhx, hrx, hpx, hins]; rw [hx]; simp, fun c h => ?_⟩
+                cases h
+                exact ⟨lists.val, scopes.val, F, B, hll, hT, hM, hFN, hFR, hpv, by simpa using hS, hH,
+                  by simpa using hRe, by simpa using hPR, rfl, hxi B R rfl⟩
 
 end LemmaVerified

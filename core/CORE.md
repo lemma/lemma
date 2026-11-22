@@ -34,10 +34,11 @@ The core is meant to be mechanized in Lean 4 (phase 1b). Every rule below is wri
 ```
 v ::= true | false
     | num(q)                          q ∈ ℚ
-    | ratio(q, u)                     q ∈ ℚ, u a ratio unit label
-    | meas(q, F, u, E)                q ∈ ℚ in the base unit of family F,
+    | ratio(q, u)                     q ∈ ℚ, u a ratio unit label with its literal factor (3.3)
+    | meas(q, F, u, w)                q ∈ ℚ in the base unit of family F,
                                       u the unit the value is expressed in,
-                                      E the scale environment of F (3.3)
+                                      w the instance whose scales size it, or none (3.3)
+    | dimv(q, d)                      q ∈ ℚ, an intermediate of dimension d with no named family (4.2)
     | text(s)
     | date(d)                         a calendar day or an instant, with its offset from UTC (3.4)
     | time(t)                         a time of day, optionally with offset
@@ -73,17 +74,21 @@ Whether more data could change an outcome is not part of the outcome. Two analys
 
 A rule reports its asked keys as missing data. A rule whose outcome is a value reports no missing data, even when its value depends on the absence of a key, as in `price * quantity unless price is veto then 0`.
 
-### 3.3 Units and scale environments
+### 3.3 Units, owners and origins
 
-A measure family `F` has a set of unit labels. Each label `u` has a scale: the number of base units in one `u`. A scale is either a literal in `ℚ` or a term evaluated in the instance that declares `F` (a dynamic scale).
+A measure family `F` has a set of unit labels and an owner definition. Each label `u` has a scale: the number of base units in one `u`. A scale is either a literal in `ℚ` (a literal unit) or a term of the owner definition, evaluated per instance (a dynamic unit). A family with a dynamic unit is dynamic; otherwise it is static.
 
-The scale environment `E` of a value maps each unit label of `F` to the outcome of its scale in the instance where the value was created. A measure value carries `E`. Conversion `as u` reads `E(u)`. This is how "a value read from a row keeps that row's factors" holds without instance identity.
+A measure value `meas(q, F, u, w)` carries its owner `w`: the instance of `F`'s owner whose scales size it, or none for a static family. The scale of `u` is its literal, or the outcome of its scale term in `w`. Scales are demanded lazily: only a literal, a conversion or a reported unit column demands one. This is how "a value read from a row keeps that row's factors" holds: the row is the owner.
 
-Scales are demanded lazily: `E(u)` is evaluated only when a conversion, a literal or a reported unit column needs it.
+Which instance sizes a value is static. A measure type records it as the origin (`measure(F, o)`, 4.1, 6.3):
 
-When two measure values are combined, the result's environment keeps only the units on which both environments agree. Section 11 lists this rule as one to confirm against the engine.
+- `·`: `F` is static, and no instance is needed;
+- `one(π)`: every value of the term is sized by the instance `π` evaluates to, where `π` is `self` (the instance evaluating the term) or a term of the current scope of an instance type of `F`'s owner;
+- `several`: no single instance is known, for example a sum over rows that each carry their own scales.
 
-Ratio units are literal only. `percent` and `permille` are part of every ratio type.
+Combining values of one origin keeps it; combining different origins gives `several`. Converting to a dynamic unit needs one sizing instance, so `as u` or `in u` with a dynamic `u` on a term of origin `several` is a static error (6.3). An accepted program never meets two values that disagree on a scale.
+
+A ratio value carries its display unit together with that unit's literal factor. Ratio units are literal only. `percent` and `permille` are part of every ratio type. All ratio types are one type `ratio` for typing; a declared ratio type's units resolve labels at elaboration.
 
 ### 3.4 Dates and zones
 
@@ -103,9 +108,9 @@ An offset is fixed. A date that follows daylight saving time needs a named zone 
 ### 4.1 Base types
 
 ```
-B ::= boolean | number | ratio(R) | measure(F) | text | date | time
+B ::= boolean | number | ratio | measure(F, o) | dim(d) | text | date | time
 T ::= B
-    | range(B)                   B ∈ { number, ratio(R), measure(F), date, time }
+    | range(B)                   B ∈ { number, ratio, measure(F, o), date, time }
     | list(T)
     | keyed_list(T, k̄)          T a record type, k̄ its key labels
     | record({ l̄ : T̄ })
@@ -118,10 +123,20 @@ Function types exist only for definitions (section 5.1). There is no function ty
 
 A measure family has a dimension, an element of the free abelian group over base dimensions. Compound units (`eur/hour`) have the product dimension of their factors. Arithmetic on measures is typed by dimension:
 
-- `+`, `-`, comparisons and ranges require equal dimensions;
-- `*` and `/` combine dimensions;
-- `^` on a measure requires an integer literal exponent;
-- `as u` requires `u`'s dimension to equal the operand's, except for the explicit cross-family relabel, which keeps the magnitude.
+- `+`, `-`, comparisons and ranges require one family;
+- `*` and `/` combine dimensions (a number and a ratio have the empty dimension). The result is a number for the empty dimension, the one named family visible in the definition with that dimension, or otherwise `dim(d)`, an intermediate;
+- `^` on a measure requires an integer literal exponent, negative allowed, and multiplies the dimension by it; it is typed as a product;
+- `as u` and `in u` require `u`'s family to have the operand's dimension. A different dimension is a static error: there is no relabel. Moving a number across families is written out, as in `(x in eur) * 1 kg`;
+- `dim(d)` is allowed only as an operand of `*`, `/`, `^`, `as` and `in`. It cannot be added, compared, returned, bound or listed.
+
+A family's base is the product of its factors' bases, so base magnitudes agree across families of one dimension, and `as` keeps the base magnitude.
+
+Kinds of arithmetic with ratios: a ratio is a proportion applied to something, and the something keeps its kind.
+
+- In a product, the result has the kind of the operand that is not a ratio: `price * 20%` is a measure, `12 * 20%` and `20% * 12` are numbers, `50% * 20%` is a ratio.
+- In a quotient, the result has the numerator's kind: `annual_rate / 12` is a ratio, `100 / 50%` a number, `price / 80%` a measure, `20% / 50%` a ratio. A ratio divided by a measure is a static error.
+- In a power, the base keeps its kind.
+- A number plus or minus a ratio is a static error: it is ambiguous (`n * (100% + r)` or `n + n * r`).
 
 ### 4.3 Refinements
 
@@ -210,7 +225,7 @@ A global instance of a definition `x`, owned by repository `R`, is the implicit 
 
 ### 5.6 Recursion
 
-A definition may apply itself only as `map(x, y. f(…y…))` over one of its own list-typed parameters `x`, whose elements are records of `f`'s parameters. This is structural recursion over input data. It terminates because a request is finite. Every other cycle among definitions is a static error.
+A definition `f` reaches itself only through `rows(x)` of one of its own list parameters `x` whose elements are instances of `f` (5.3): a result of `f` may read the fields of the elements of `rows(x)`, which are instances of `f` one level down the request. This is structural recursion over input data. It terminates because a request has finitely many keys: an element's path is its parent's followed by `x` and a position, and an instance has rows only where the request gives them. Every other cycle among definitions is a static error (6.2).
 
 ### 5.7 Versions
 
@@ -253,7 +268,14 @@ Every name resolves to a parameter, a result, an element binder, or a definition
 
 ### 6.2 The one cycle check
 
-Build the dependency graph whose nodes are, per definition, its parameters' default terms and its results, and whose edges are the name references inside each term. Add, per application, edges from the application to the argument terms, and from each definition to the definitions it applies, except the structural self-application of 5.6. The graph must be acyclic. A cycle is an error that names the cycle's members.
+Build the dependency graph whose nodes are, per definition, its parameters and its results, and the implicit parameters. Its edges are the reads inside each member's terms (defaults, predicate bounds, result bodies, providers): a name reads its member, a projection `e.l` reads field `l` of every definition `e` may be an instance of, an argument of an application is read by the parameter it binds, and a binding of an implicit by the implicit. The graph must be acyclic except for two kinds of edges, each well-founded for its own reason:
+
+1. **Recursion over rows** (5.6). A read of a field of an element of `rows(x)`, where `x` is a parameter of the reading definition. The element is an instance one level down the request, so a chain of such reads is as long as the request is deep.
+2. **Pass-through of a global** (5.5). In a provider `with ?global(R, x) := x(…, h = e, …)`, the argument `e` may read fields of the outer binding `?global(R, x)` of the same rank as `h` or lower. The outer binding is the provider's binding one level up, so a chain of such reads ends at the root binding. This needs every binding of `?global(R, x)` to be an application of `x`, which 5.5 guarantees.
+
+Separately, the definitions must form an acyclic graph whose edges go from a definition to every definition it applies or whose rows it reads, except the rows of its own parameters (5.6).
+
+A cycle is an error that names the cycle's members. The check is a ranking: a number per member such that every edge goes to a lower rank, and the two kinds above to a rank no higher (`core/lean/LemmaCore/Termination.lean`, `Ranked`).
 
 This is the only cycle check. Reference cycles between data, rule cycles, cycles through rows, scales and keys are all cycles in this graph.
 
@@ -267,6 +289,19 @@ Typing is the usual judgment over the terms of 5.2, with these specific rules:
 - list operators: the element type determines the type of the per-element term. `fold_sum` requires number, ratio or measure; `fold_product` requires number or ratio; `fold_min` and `fold_max` require an ordered type; `find` on a keyed list takes one term per key field, with the key's type, or a containing value for a range key.
 - `as u`: section 4.2.
 - record projection `e.l` requires `l` in the record type.
+
+**Origins of measure terms** (3.3). `D` is the current definition.
+
+- A literal `n u` with owner term `t`: `one(t)`. Without an owner: `·` for a static family, `one(self)` when `D` owns the family, and otherwise a static error. A literal that is a direct argument of an application of the family's owner is sized by the instance it binds: its origin is the parameter's.
+- A parameter of a static family: `·`. Of a family `D` owns: `one(self)`. Of a dynamic family owned by another definition: the declaration names the origin, the `uses` instance its type was named through.
+- A result: its body's origin. An element binder: its list's element origin.
+- A projection `e.l` lifts the field's origin into the caller: `self` becomes `e`, a field `x` of the callee becomes `e.x`, and an origin that reads an implicit parameter becomes `several`.
+- `+`, `-`, `choose`, list literals and `append`: the join of the operands' origins (equal origins keep it, different ones give `several`). Scaling by a number or a ratio, `abs` and rounding keep the operand's origin.
+- A product or power into a named family `G`, a span of a date range, and an empty sum: the scope origin of `G` in `D` (`one(self)` when `D` owns `G`, `one(x)` for the one `uses` instance `x` that owns it, `·` for a static family, otherwise `several`).
+- A list operator whose body's origin mentions its binder gives `several` outside it. `filter`, `sort`, `top`, `first`, `last` and `find` keep the element origin.
+- Origins are equal when they are the same term.
+
+Static checks: `as u` or `in u` with a dynamic `u` on origin `several`; an argument or a default of a dynamic-family parameter whose origin differs from the parameter's (a literal in the binding is sized by the bound instance, so it always fits); a term of origin `several` in a family that has no literal unit.
 
 ### 6.4 Implicit parameter sets
 
@@ -362,7 +397,8 @@ A projection `e.l` demands `e`, then the field `l`. A veto propagates.
 ### 7.10 List operators
 
 - `map(e, y. e')`: the list of outcomes of `e'` per element. Each element is evaluated by need.
-- `fold_k(e, y. e')`: demand the elements' terms in list order, combining vetoes as a strict operator does (7.4): a veto with a reason other than `missing` stops the fold, and missing elements accumulate into `veto(missing(⋃ K))`. On an empty list, `sum` is 0, `count` is 0, `any` is `false`, `all` is `true`; `avg`, `product`, `min` and `max` give `veto(computation(…))`. The display unit and scale environment of an empty sum of measures are not defined yet (section 11).
+- `fold_k(e, y. e')`: demand the elements' terms in list order, combining vetoes as a strict operator does (7.4): a veto with a reason other than `missing` stops the fold, and missing elements accumulate into `veto(missing(⋃ K))`. On an empty list, `sum` is 0, `count` is 0, `any` is `false`, `all` is `true`; `avg`, `product`, `min` and `max` give `veto(computation(…))`. An empty sum of measures of family `F` is the zero term `0 u_F`, the literal in `F`'s fallback unit (the unit with literal factor 1, else the first unit with a literal factor, else the first unit), with the fold's origin as its owner: its outcome, open keys and asked keys are the empty sum's, so a dynamic fallback unit whose scale vetoes makes the empty sum veto. The checker computes the zero term; it is not written in the source.
+- A sum, a difference or a choice of origin `several` has no owner, and is shown in its first operand's unit if that unit is literal, else in `F`'s first literal unit.
 - `count` never demands the per-element term and never vetoes because of an element.
 - `any` and `all` absorb like `or` and `and` (7.5).
 - `filter` and `sort` demand every element's term in list order. A veto in any element vetoes the result with the first such veto. `sort` is stable.
@@ -371,7 +407,9 @@ A projection `e.l` demands `e`, then the field `l`. A veto propagates.
 
 ### 7.11 Conversion
 
-`e as u` on `meas(q, F, u₀, E)`: demand `E(u)`; if it is `val(s)` with `s > 0`, the result is `meas(q, F, u, E)` with display unit `u`. A scale that is `0` or less gives `veto(computation(…))`. A scale that vetoes propagates. Writing a literal `n u` is `meas(n · s, F, u, E)` with `s = E(u)` demanded the same way.
+`e as u` on `meas(q, F, u₀, w)`: for a literal `u`, the result is `meas(q, F, u, w)`. For a dynamic `u`, demand `u`'s scale in `w` (typing guarantees `w`); if it is `val(s)` with `s > 0`, the result is `meas(q, F, u, w)`. A scale that is `0` or less gives `veto(computation(…))`. A scale that vetoes propagates. `e in u` gives `num(q / s)`. A literal `n u` with owner `w` is `meas(n · s, F, u, w)` with `s` demanded the same way. `e as u` on `dimv(q, d)` gives `meas(q, G, u, w)` for `u` of family `G`, with `w` from `G`'s scope origin.
+
+Shifting a date by a duration or a calendar period reads only the base magnitude: the base unit of a `duration` family is the second, of a `calendar` family the month.
 
 ## 8. Primitive interface
 
@@ -381,7 +419,7 @@ The core is defined and proven relative to these primitives. Each is a total fun
 - **Approximate functions:** `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `log`, `exp`, and `^` with a non-integer exponent. They return a deterministic ℚ approximation at 28 decimal digits, or veto where undefined.
 - **Rounding:** `round`, `floor`, `ceil`, with or without a step. Exact in ℚ.
 - **Comparison and equality:** on every ordered base type; equality on every base type. Comparison is a total preorder on the values it compares (`Prim.Ordered` in `core/lean/LemmaCore/Basic.lean`).
-- **Calendar and datetime:** date plus and minus durations and calendar periods (with month-end clamping), spans of date ranges in a unit, `as time`, calendar windows relative to an instant (`past`, `future`, calendar year, month, week). Results beyond the representable range veto.
+- **Calendar and datetime:** date plus and minus durations and calendar periods (with month-end clamping), spans of date ranges in a unit, `as time` (`to_time`: a date's clock time with its offset, `00:00` for a calendar day; a date tested against a time range is `to_time(d) in r`), calendar windows relative to an instant (`past`, `future`, calendar year, month, week). Results beyond the representable range veto.
 - **Ranges:** construction, `in`, `lower`, `upper`, span in a unit.
 
 Each primitive states the algebraic properties the proofs may rely on, for example commutativity of `+` on ℚ. The Rust implementations in `engine/src/computation/` are verified or tested against those properties separately.
@@ -471,9 +509,9 @@ These rules are part of the definition above. Phase 4 compares them with the cur
 2. A rule whose outcome is a value reports no missing data, even when its open keys are not empty (3.2, 10.3). A vetoed rule reports exactly its asked keys.
 7. The outcome of `and` / `or` without an absorbing operand: whether the engine reports only the first deciding operand (7.5), or a missing-data veto that names the keys of every missing operand.
 8. Reason precedence in strict operators: a veto with a reason other than `missing` takes precedence over missing operands before it (7.4).
-9. The display unit and scale environment of an empty sum of measures (7.10). The core does not define them yet.
+9. The empty sum of measures is the zero term in the family's fallback unit (7.10), as the engine gives it.
 3. Which conditions and bodies the engine's explanation includes for `choose` and for `and` / `or` (10.1).
-4. The scale environment when measure values from different instances are combined (3.3).
+4. Measure values from different instances are not merged: the type records the origin, and a conversion to a dynamic unit of origin `several` is a static error (3.3, 6.3). The engine evaluates such conversions and vetoes when the scales disagree.
 5. Which instance path the response reports for a row value when two rows are equal values (7.9). Values have no identity, so the path comes from the demanded set: the element position the operator selected.
 6. Whether a missing set ever keeps a key that cannot yield a value (10.2).
 
@@ -486,7 +524,8 @@ Stated over the core, relative to the primitive interface of section 8. Phase 1b
 3. **Determinism.** For every program and request, the outcome of every term and the demanded set are unique.
 4. **Veto provenance.** Every `veto(r)` outcome originates from an unprovided parameter (`missing`), a `veto` term, a primitive's veto, or a refinement failure. `r` is unchanged on the way, except that missing-data reasons merge by the union of their keys (7.4).
 5. **Explanation faithfulness.** Every outcome recorded in the demanded set equals the outcome evaluation produced for that term occurrence.
-6. **Dimension soundness.** No evaluation of an accepted program adds, compares or converts measure values of different dimensions, except through the explicit relabel.
+6. **Dimension soundness.** No evaluation of an accepted program adds, subtracts, compares, builds a range of, or converts measure values of different dimensions.
+   - **Origin soundness.** If a term has type `measure(F, one(π))` and evaluates to `val(meas(q, F, u, w))`, then `π` evaluates to `val(w)`; a value in a dynamic unit always has an owner. So a conversion to a dynamic unit always finds its scale, and no evaluation meets a scale disagreement.
 7. **Stability and intake.** Under a request, consider any extension that adds values for keys that were unprovided and had no default.
    - If `open(e)` is empty, `e` has the same outcome under every such extension.
    - If `e` vetoes and `ask(e)` is empty, `e` vetoes under every such extension. A vetoed rule that reports no missing data never needs more data.

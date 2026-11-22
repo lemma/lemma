@@ -6,6 +6,7 @@ import LemmaCore.Invariants
 import LemmaCore.Examples
 import LemmaCore.Soundness
 import LemmaCore.Termination
+import LemmaCore.Provenance
 
 /-!
 # Lemma core: the mechanized semantics of `CORE.md`
@@ -18,6 +19,7 @@ import LemmaCore.Termination
 - `LemmaCore.Invariants`: invariants of one evaluation.
 - `LemmaCore.Soundness`: theorem 1 of `CORE.md`, with the typing of terms and values.
 - `LemmaCore.Termination`: theorem 2 of `CORE.md`, with the ranking of terms and values.
+- `LemmaCore.Provenance`: theorem 4 of `CORE.md`, with the justification of veto reasons.
 
 Modeled: literals, `veto`, parameters (arguments, request values, defaults, lists and
 rows, refinements), results, element binders, implicit parameters with providers and
@@ -42,21 +44,27 @@ Proven (`CORE.md` 12), with no axioms beyond Lean's standard ones:
   as the definitive veto `badRequest` (the Rust request layer rejects such requests
   before evaluation, `CORE.md` 7.2), so the theorem covers every fuel and every request.
   `LemmaCore.evaluate_sound` applies it to the root's results;
-- 2, termination, for programs without structural recursion (`CORE.md` 5.6):
-  `LemmaCore.termination`. For a ranked program (`Ranked`: ranks on parameters, results
-  and implicits such that every member's terms, and every binding of an implicit, read
-  only members of lower rank, and every term is smaller than a width `W`) and primitives
-  that return booleans and scalars (`PrimFlat`), every ranked term (`Bnd`) in a ranked
-  frame (`FrameR`), for every request, gives the same analysis for every fuel of at least
-  `ρ * W + size + 1`, and never vetoes with `outOfFuel` there.
-  `LemmaCore.evaluate_terminates` applies it to the root's results;
+- 2, termination: `LemmaCore.termination`. For a ranked program (`Ranked`: ranks on
+  parameters, results and implicits such that every member's terms, and every binding of
+  an implicit, read only members of lower rank, except a field of a request row and a
+  field of a pass-through global's outer binding, which may have the reader's rank;
+  heights on definitions that every application lowers; every term smaller than a width
+  `W`), primitives that return booleans and scalars (`PrimFlat`) and a request whose rows
+  lie at most `L` segments deep, every ranked term (`Bnd`) in a ranked frame (`FrameR`)
+  gives the same analysis for every fuel above its measure, and never vetoes with
+  `outOfFuel` there. `LemmaCore.evaluate_terminates` applies it to the root's results;
 - 3, determinism: `eval` is a function;
+- 4, veto provenance: `LemmaCore.veto_provenance`. For primitives that return booleans and
+  scalars, every outcome of a term whose `veto` messages are the program's, in a justified
+  frame, for every fuel and request, is justified: a missing key is unprovided, an
+  invalid-data or bad-request key is provided, a user message is a message of the
+  program's `veto` terms, and missing reasons merge by the union of their keys.
+  `LemmaCore.evaluate_provenance` applies it to the root's results;
 - 7, stability and intake: `LemmaCore.stability`, `LemmaCore.intake`;
 - the asked keys of every term are among its open keys (`CORE.md` 10.3), which
   `Analysis::new` in `core/src/value.rs` asserts: `LemmaCore.ask_sub_opn`.
 
-To prove: 2 with structural recursion over rows (which also needs the request's
-finiteness), 4 (veto provenance), 6 (dimension soundness).
+To prove: 5 (explanation faithfulness), 6 (dimension soundness), 8 (sharing is invisible).
 
 Build with `nix develop -c lake build` in this directory.
 -/

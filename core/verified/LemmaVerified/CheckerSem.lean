@@ -34,11 +34,12 @@ def CtxT (scopes : List check.Scope) (syns : List check.Syn) (lists : List (Opti
   (∀ d, scopes[t]!.owner = some d → Γ.def_ = d.val) ∧
     ∀ b ∈ scopes[t]!.free.val, LemmaCore.lookup Γ.binders.reverse b.val = some (bty syns lists b.val)
 
-/-- A ranking context for term `t`: binding its free binders. -/
-def CtxR (scopes : List check.Scope) (syns : List check.Syn) (lists : List (Option Usize))
-    (needs : List Usize) (Γ : LemmaCore.RCtx program.ScalarKind) (t : Nat) : Prop :=
+/-- A ranking context for term `t`: binding its free binders, at the strict bounds
+`needs` of their lists. -/
+def CtxR (P : program.Program S) (scopes : List check.Scope) (syns : List check.Syn)
+    (lists : List (Option Usize)) (needs : List Usize) (Γ : LemmaCore.RCtx program.ScalarKind) (t : Nat) : Prop :=
   ∀ b ∈ scopes[t]!.free.val,
-    LemmaCore.lookup Γ.reverse b.val = some (bnd needs lists b.val, bty syns lists b.val)
+    LemmaCore.lookup Γ.reverse b.val = some (bnd needs lists b.val, bty syns lists b.val, rowB P lists b)
 
 theorem lookup_rev_push {α : Type} (l : List (Nat × α)) (b x : Nat) (v : α) :
     LemmaCore.lookup (l ++ [(b, v)]).reverse x = if b = x then some v else LemmaCore.lookup l.reverse x := by
@@ -68,28 +69,52 @@ theorem ctxT_body (hS : ScopeOK (scopes.take t) term t scopes[t]!) {Γ : LemmaCo
     have hne : k.2 ≠ some x := by rw [hb]; intro he; exact hbx (by cases he; rfl)
     exact h.2 x (hS.free k hk x (by rwa [take_get! _ _ _ hlt]) hne)
 
-theorem ctxR_child {needs : List Usize} (hS : ScopeOK (scopes.take t) term t scopes[t]!)
+theorem ctxR_child {P : program.Program S} {needs : List Usize} (hS : ScopeOK (scopes.take t) term t scopes[t]!)
     {Γ : LemmaCore.RCtx program.ScalarKind}
-    (h : CtxR scopes syns lists needs Γ t) (k : Kid) (hk : k ∈ kidsOf term) (hn : k.2 = none) :
-    CtxR scopes syns lists needs Γ k.1.val := by
+    (h : CtxR P scopes syns lists needs Γ t) (k : Kid) (hk : k ∈ kidsOf term) (hn : k.2 = none) :
+    CtxR P scopes syns lists needs Γ k.1.val := by
   have hlt := hS.lt k hk
   exact fun b hb => h b (hS.free k hk b (by rwa [take_get! _ _ _ hlt]) (by rw [hn]; simp))
 
-theorem ctxR_body {needs : List Usize} (hS : ScopeOK (scopes.take t) term t scopes[t]!)
+theorem ctxR_body {P : program.Program S} {needs : List Usize} (hS : ScopeOK (scopes.take t) term t scopes[t]!)
     {Γ : LemmaCore.RCtx program.ScalarKind}
-    (h : CtxR scopes syns lists needs Γ t) (k : Kid) (hk : k ∈ kidsOf term) (b : Usize) (hb : k.2 = some b) :
-    CtxR scopes syns lists needs (Γ.push b.val (bnd needs lists b.val) (bty syns lists b.val)) k.1.val := by
+    (h : CtxR P scopes syns lists needs Γ t) (k : Kid) (hk : k ∈ kidsOf term) (b : Usize) (hb : k.2 = some b) :
+    CtxR P scopes syns lists needs
+      (Γ.push b.val (bnd needs lists b.val) (bty syns lists b.val) (rowB P lists b)) k.1.val := by
   have hlt := hS.lt k hk
   intro x hx
   simp only [LemmaCore.RCtx.push]
   rw [lookup_rev_push]
   by_cases hbx : b.val = x.val
-  · simp only [hbx, ↓reduceIte]
+  · have hbx' : b = x := (usize_eq_iff _ _).2 hbx
+    subst hbx'
+    simp only [↓reduceIte]
   · simp only [hbx, ↓reduceIte]
     have hne : k.2 ≠ some x := by rw [hb]; intro he; exact hbx (by cases he; rfl)
     exact h x (hS.free k hk x (by rwa [take_get! _ _ _ hlt]) hne)
 
 end Ctx
+
+/-- The model's `rowList` of a term is the checker's `row_list`. -/
+theorem rowList_abs (P : program.Program S) (n : Nat) (l : Usize) (hl : l.val < P.terms.val.length) :
+    LemmaCore.rowList (absProgram P) (absT P (n + 1) l) = rowL P l := by
+  rw [absT_succ P n l hl]
+  unfold rowL
+  rw [List.getElem?_eq_getElem hl]
+  generalize P.terms.val[l.val] = tm
+  cases tm
+  case Rows d i =>
+    simp only [absNode, LemmaCore.rowList, absProgram, List.getElem?_map, paramDecl]
+    cases hd : P.defs.val[d.val]? with
+    | none => rfl
+    | some dd =>
+      simp only [Option.map_some, Option.bind_some, absDef, List.getElem?_map]
+      cases hp : dd.params.val[i.val]? with
+      | none => rfl
+      | some pd =>
+        simp only [Option.map_some, absParam]
+        cases pd.kind <;> cases pd.default <;> rfl
+  all_goals rfl
 
 /-- The binder type of a list operator's binder is its list's element type. -/
 theorem bty_listOp {syns : List check.Syn} {lists : List (Option Usize)} {t : Nat} {l b : Usize}

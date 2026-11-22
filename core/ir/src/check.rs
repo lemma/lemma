@@ -54,6 +54,7 @@ pub enum Site {
     Result(DefId, usize),
     Provider(DefId, usize),
     Implicit(ImplicitId),
+    Def(DefId),
 }
 
 pub enum Reason {
@@ -89,8 +90,11 @@ pub enum Reason {
     FoldType,
     /// A parameter whose kind does not fit its type.
     KindMismatch,
-    /// A dependency cycle (`CORE.md` 6.2) through the member at the site.
+    /// A dependency cycle (`CORE.md` 6.2) through the member or definition at the site.
     Cycle,
+    /// A binding of a pass-through global that is not an application of its
+    /// definition (`CORE.md` 5.5).
+    PassThroughShape,
     /// A vector or a number beyond the machine's size.
     TooLarge,
 }
@@ -119,6 +123,10 @@ pub struct Checked {
     pub syns: Vec<Syn>,
     pub needs: Vec<usize>,
     pub ranks: Ranks,
+    /// The height of every definition (`LemmaCore.Cfg.ht`).
+    pub heights: Vec<usize>,
+    /// The height every term needs.
+    pub aheights: Vec<usize>,
 }
 
 fn reject<T>(site: Site, reason: Reason) -> Result<T, Rejection> {
@@ -1608,6 +1616,15 @@ fn need_fields<S>(
     acc
 }
 
+/// The rank of field `f` of definition `d`.
+fn field_rank<S>(p: &Program<S>, d: DefId, f: NameId, ranks: &Ranks) -> usize {
+    match field_of(&p.defs[d], f) {
+        Some(Field::Param(i)) => ranks.params[d][i],
+        Some(Field::Result(i)) => ranks.results[d][i],
+        None => panic!("BUG: a typed projection has its field in every definition"),
+    }
+}
+
 fn field_need_step<S>(
     p: &Program<S>,
     acc: Result<usize, Rejection>,
@@ -1617,41 +1634,192 @@ fn field_need_step<S>(
     ranks: &Ranks,
 ) -> Result<usize, Rejection> {
     let acc = acc?;
-    let rank = match field_of(&p.defs[d], f) {
-        Some(Field::Param(i)) => ranks.params[d][i],
-        Some(Field::Result(i)) => ranks.results[d][i],
-        None => panic!("BUG: a typed projection has its field in every definition"),
-    };
-    Ok(larger(acc, succ(rank, t)?))
+    Ok(larger(acc, succ(field_rank(p, d, f, ranks), t)?))
+}
+
+/// The largest rank of field `f` over definitions `ds`: a field that may have the
+/// reader's rank (`LemmaCore.Bnd.projectRow`, `LemmaCore.Bnd.pass`).
+fn field_ranks<S>(p: &Program<S>, acc: usize, ds: &[DefId], f: NameId, ranks: &Ranks) -> usize {
+    let mut acc = acc;
+    for d in ds {
+        acc = larger(acc, field_rank(p, *d, f, ranks));
+    }
+    acc
 }
 
 fn binder_list(lists: &[Option<TermId>], b: usize) -> Option<TermId> {
     lists[b]
 }
 
-/// The bound a term needs (`LemmaCore.Bnd`), from its children's and the ranks.
-fn need_term<S>(
+/// Whether `l` is `rows(x)` of a parameter `x` without default: its elements are the
+/// request rows of the frame's instance (`LemmaCore.rowList`).
+fn row_list<S>(p: &Program<S>, l: TermId) -> bool {
+    match &p.terms[l] {
+        Term::Rows(d, i) => {
+            let decl = &p.defs[*d].params[*i];
+            match decl.kind {
+                ParamKind::Rows(_) => decl.default.is_none(),
+                ParamKind::Scalar | ParamKind::List => false,
+            }
+        }
+        _ => false,
+    }
+}
+
+/// Whether binder `b` ranges over request rows.
+fn row_binder<S>(p: &Program<S>, lists: &[Option<TermId>], b: usize) -> bool {
+    let list = binder_list(lists, b);
+    match list {
+        Some(l) => row_list(p, l),
+        None => false,
+    }
+}
+
+/// The definition `R` of a global whose bindings pass fields through: its root
+/// binding is `R()`, of type `inst [R]` (`LemmaCore.passOf`).
+fn pass_of<S>(p: &Program<S>, g: ImplicitId) -> Option<DefId> {
+    let implicit = &p.implicits[g];
+    match implicit.root {
+        RootBinding::Global(a) => match &p.terms[a] {
+            Term::Apply {
+                def,
+                args,
+                provides,
+                ..
+            } => {
+                if args.is_empty() && provides.is_empty() && implicit.ty.lists == 0 {
+                    match &implicit.ty.base {
+                        Base::Inst(ds) => {
+                            if same_ids(ds, &[*def]) {
+                                Some(*def)
+                            } else {
+                                None
+                            }
+                        }
+                        Base::Bool | Base::Scalar(_) => None,
+                    }
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        },
+        RootBinding::Now | RootBinding::Effective => None,
+    }
+}
+
+fn passes_of<S>(p: &Program<S>) -> Vec<Option<DefId>> {
+    let mut passes = Vec::new();
+    let mut g = 0;
+    while g < p.implicits.len() {
+        passes.push(pass_of(p, g));
+        g += 1;
+    }
+    passes
+}
+
+/// The context of the terms that bind implicit `g` (`LemmaCore.ptOf`): `g` itself
+/// for a pass-through global, the strict context otherwise.
+fn ctx_of(passes: &[Option<DefId>], g: ImplicitId) -> Option<ImplicitId> {
+    if passes[g].is_some() {
+        Some(g)
+    } else {
+        None
+    }
+}
+
+fn same_ctx(a: Option<ImplicitId>, b: Option<ImplicitId>) -> bool {
+    match a {
+        Some(x) => match b {
+            Some(y) => x == y,
+            None => false,
+        },
+        None => b.is_none(),
+    }
+}
+
+/// What the bounds read besides the ranks, computed once: the binders' lists, the
+/// pass-through globals, the instance definitions of every term's type, and the terms
+/// each context reaches.
+struct Facts {
+    lists: Vec<Option<TermId>>,
+    passes: Vec<Option<DefId>>,
+    insts: Vec<Option<Vec<DefId>>>,
+    reaches: Reaches,
+}
+
+fn insts_of(syns: &[Syn]) -> Vec<Option<Vec<DefId>>> {
+    let mut insts = Vec::new();
+    for syn in syns {
+        insts.push(inst_defs(syn));
+    }
+    insts
+}
+
+/// The bound projection `t` needs in context `c` (`LemmaCore.Bnd`'s `pt`). A field of
+/// a request row, and in the context of a pass-through global a field of its outer
+/// binding, may have the reader's rank.
+fn need_project<S>(
     p: &Program<S>,
-    term: &Term<S>,
+    facts: &Facts,
+    c: Option<ImplicitId>,
     t: TermId,
     needs: &[usize],
-    syns: &[Syn],
-    lists: &[Option<TermId>],
     ranks: &Ranks,
 ) -> Result<usize, Rejection> {
+    let (r, f) = match &p.terms[t] {
+        Term::Project(r, f) => (*r, *f),
+        _ => panic!("BUG: the bound of a projection"),
+    };
+    let ds = match &facts.insts[r] {
+        Some(ds) => ds,
+        None => panic!("BUG: a typed projection reads an instance"),
+    };
+    match &p.terms[r] {
+        Term::Bound(b) => {
+            if row_binder(p, &facts.lists, *b) {
+                Ok(larger(needs[r], field_ranks(p, 0, ds, f, ranks)))
+            } else {
+                need_fields(p, needs[r], ds, f, t, ranks)
+            }
+        }
+        Term::Implicit(g) => {
+            let pass = facts.passes[*g];
+            if same_ctx(c, Some(*g)) && pass.is_some() {
+                Ok(larger(needs[r], field_ranks(p, 0, ds, f, ranks)))
+            } else {
+                need_fields(p, needs[r], ds, f, t, ranks)
+            }
+        }
+        _ => need_fields(p, needs[r], ds, f, t, ranks),
+    }
+}
+
+/// The bound term `t` needs (`LemmaCore.Bnd`) in context `c`, from its children's and
+/// the ranks. The list of a list operator and the operator's element binder are
+/// bounded by the list's strict bound (`strict`) in every context: the binder's bound
+/// is fixed where its operator is, and a binding of an implicit in the operator's body
+/// is checked in the implicit's own context.
+fn need_term<S>(
+    p: &Program<S>,
+    facts: &Facts,
+    c: Option<ImplicitId>,
+    t: TermId,
+    needs: &[usize],
+    strict: &[usize],
+    ranks: &Ranks,
+) -> Result<usize, Rejection> {
+    let term = &p.terms[t];
     match term {
         Term::Lit(_) | Term::Veto(_) | Term::EmptyList | Term::Apply { .. } => Ok(0),
         Term::Param(d, i) | Term::Rows(d, i) => succ(ranks.params[*d][*i], t),
         Term::Result(d, i) => succ(ranks.results[*d][*i], t),
         Term::Implicit(g) => succ(ranks.implicits[*g], t),
-        Term::Bound(b) => match binder_list(lists, *b) {
-            Some(l) => succ(needs[l], t),
+        Term::Bound(b) => match binder_list(&facts.lists, *b) {
+            Some(l) => succ(strict[l], t),
             None => panic!("BUG: a typed element binder has its list"),
         },
-        Term::Project(r, f) => match inst_defs(&syns[*r]) {
-            Some(ds) => need_fields(p, needs[*r], &ds, *f, t, ranks),
-            None => panic!("BUG: a typed projection reads an instance"),
-        },
+        Term::Project(_, _) => need_project(p, facts, c, t, needs, ranks),
         Term::Select { key, candidates } => Ok(need_candidates(needs[*key], candidates, needs)),
         Term::Op(_, ts) | Term::And(ts) | Term::Or(ts) | Term::ListLit(ts) => {
             Ok(need_ids(0, ts, needs))
@@ -1664,9 +1832,447 @@ fn need_term<S>(
         | Term::Fold { list, body, .. }
         | Term::Filter { list, body, .. }
         | Term::Sort { list, body, .. }
-        | Term::Find { list, body, .. } => Ok(larger(succ(needs[*list], t)?, needs[*body])),
+        | Term::Find { list, body, .. } => Ok(larger(succ(strict[*list], t)?, needs[*body])),
     }
 }
+
+/* ---------------------------------------------------------------- contexts */
+
+fn mark(reach: Vec<bool>, t: TermId) -> Vec<bool> {
+    let mut reach = reach;
+    reach[t] = true;
+    reach
+}
+
+fn mark_terms(reach: Vec<bool>, ts: &[TermId]) -> Vec<bool> {
+    let mut reach = reach;
+    for a in ts {
+        reach = mark(reach, *a);
+    }
+    reach
+}
+
+fn mark_preds(reach: Vec<bool>, preds: &[Pred]) -> Vec<bool> {
+    let mut reach = reach;
+    for pred in preds {
+        reach = match pred {
+            Pred::Minimum(a) | Pred::Maximum(a) => mark(reach, *a),
+            Pred::Options(ts) => mark_terms(reach, ts),
+        };
+    }
+    reach
+}
+
+fn mark_params(reach: Vec<bool>, params: &[ParamDecl]) -> Vec<bool> {
+    let mut reach = reach;
+    for decl in params {
+        if let Some(a) = decl.default {
+            reach = mark(reach, a);
+        }
+        reach = mark_preds(reach, &decl.preds);
+    }
+    reach
+}
+
+fn mark_results(reach: Vec<bool>, results: &[ResultDecl]) -> Vec<bool> {
+    let mut reach = reach;
+    for r in results {
+        reach = mark(reach, r.body);
+    }
+    reach
+}
+
+/// Marks the bindings of implicits whose context is `c`.
+fn mark_bindings(
+    reach: Vec<bool>,
+    bindings: &[(ImplicitId, TermId)],
+    passes: &[Option<DefId>],
+    c: Option<ImplicitId>,
+) -> Vec<bool> {
+    let mut reach = reach;
+    for binding in bindings {
+        if same_ctx(ctx_of(passes, binding.0), c) {
+            reach = mark(reach, binding.1);
+        }
+    }
+    reach
+}
+
+/// The roots of context `c`: in the strict context the members' terms and the root
+/// bindings of globals, and in every context the bindings of the implicits whose
+/// context it is.
+fn roots_of<S>(p: &Program<S>, passes: &[Option<DefId>], c: Option<ImplicitId>) -> Vec<bool> {
+    let mut reach = vec![false; p.terms.len()];
+    let defs: &[Def] = &p.defs;
+    for def in defs {
+        if same_ctx(c, None) {
+            reach = mark_params(reach, &def.params);
+            reach = mark_results(reach, &def.results);
+        }
+        reach = mark_bindings(reach, &def.providers, passes, c);
+    }
+    let implicits: &[crate::program::Implicit] = &p.implicits;
+    for implicit in implicits {
+        if same_ctx(c, None) {
+            if let RootBinding::Global(a) = implicit.root {
+                reach = mark(reach, a);
+            }
+        }
+    }
+    let terms: &[Term<S>] = &p.terms;
+    for term in terms {
+        if let Term::Apply { provides, .. } = term {
+            reach = mark_bindings(reach, provides, passes, c);
+        }
+    }
+    reach
+}
+
+fn is_apply<S>(term: &Term<S>) -> bool {
+    matches!(term, Term::Apply { .. })
+}
+
+fn arg_kids<S>(term: &Term<S>, t: TermId) -> Result<Kids, Rejection> {
+    match term {
+        Term::Apply { args, .. } => kids_pairs(Vec::new(), args, t),
+        _ => panic!("BUG: the arguments of an application"),
+    }
+}
+
+/// Marks the children a reached term evaluates in its own context: all but the
+/// bindings of an application, which are roots of their own contexts.
+fn mark_children<S>(reach: Vec<bool>, term: &Term<S>, t: TermId) -> Result<Vec<bool>, Rejection> {
+    let kids = if is_apply(term) {
+        arg_kids(term, t)?
+    } else {
+        children(term, t)?
+    };
+    let ks: &[(TermId, Option<usize>)] = &kids;
+    let mut reach = reach;
+    for kid in ks {
+        reach = mark(reach, kid.0);
+    }
+    Ok(reach)
+}
+
+fn reach_step<S>(
+    reach: Result<Vec<bool>, Rejection>,
+    p: &Program<S>,
+    t: TermId,
+) -> Result<Vec<bool>, Rejection> {
+    let reach = reach?;
+    if reach[t] {
+        mark_children(reach, &p.terms[t], t)
+    } else {
+        Ok(reach)
+    }
+}
+
+/// The terms evaluated in context `c` (`LemmaCore.Bnd`'s `pt`), from its roots down.
+fn reach_of<S>(
+    p: &Program<S>,
+    passes: &[Option<DefId>],
+    c: Option<ImplicitId>,
+) -> Result<Vec<bool>, Rejection> {
+    let mut reach = Ok(roots_of(p, passes, c));
+    let mut t = p.terms.len();
+    while t > 0 {
+        t -= 1;
+        reach = reach_step(reach, p, t);
+    }
+    reach
+}
+
+/// The reach of every pass-through global's context; empty for other implicits.
+fn pass_reaches<S>(p: &Program<S>, passes: &[Option<DefId>]) -> Result<Vec<Vec<bool>>, Rejection> {
+    let mut out = Ok(Vec::new());
+    let mut g = 0;
+    while g < p.implicits.len() {
+        out = pass_reach_step(out, p, passes, g);
+        g += 1;
+    }
+    out
+}
+
+fn pass_reach_step<S>(
+    out: Result<Vec<Vec<bool>>, Rejection>,
+    p: &Program<S>,
+    passes: &[Option<DefId>],
+    g: ImplicitId,
+) -> Result<Vec<Vec<bool>>, Rejection> {
+    let mut out = out?;
+    let pass = passes[g];
+    match pass {
+        Some(_) => out.push(reach_of(p, passes, Some(g))?),
+        None => out.push(Vec::new()),
+    }
+    Ok(out)
+}
+
+/// Every binding of a pass-through global of definition `R` is an application of `R`
+/// (`CORE.md` 5.5).
+fn binding_shape<S>(
+    p: &Program<S>,
+    bindings: &[(ImplicitId, TermId)],
+    passes: &[Option<DefId>],
+    t: TermId,
+) -> Result<(), Rejection> {
+    let mut st = Ok(());
+    for binding in bindings {
+        st = binding_shape_step(st, p, binding.0, binding.1, passes, t);
+    }
+    st
+}
+
+fn binding_shape_step<S>(
+    st: Result<(), Rejection>,
+    p: &Program<S>,
+    g: ImplicitId,
+    a: TermId,
+    passes: &[Option<DefId>],
+    t: TermId,
+) -> Result<(), Rejection> {
+    st?;
+    let pass = passes[g];
+    match pass {
+        Some(rd) => match &p.terms[a] {
+            Term::Apply { def, .. } => {
+                if *def == rd {
+                    Ok(())
+                } else {
+                    reject(Site::Term(t), Reason::PassThroughShape)
+                }
+            }
+            _ => reject(Site::Term(t), Reason::PassThroughShape),
+        },
+        None => Ok(()),
+    }
+}
+
+fn shapes<S>(p: &Program<S>, passes: &[Option<DefId>]) -> Result<(), Rejection> {
+    let mut st = Ok(());
+    let mut d = 0;
+    while d < p.defs.len() {
+        st = match st {
+            Ok(()) => binding_shape(p, &p.defs[d].providers, passes, 0),
+            Err(e) => Err(e),
+        };
+        d += 1;
+    }
+    let mut t = 0;
+    while t < p.terms.len() {
+        st = match st {
+            Ok(()) => term_shape(p, t, passes),
+            Err(e) => Err(e),
+        };
+        t += 1;
+    }
+    st
+}
+
+fn term_shape<S>(p: &Program<S>, t: TermId, passes: &[Option<DefId>]) -> Result<(), Rejection> {
+    match &p.terms[t] {
+        Term::Apply { provides, .. } => binding_shape(p, provides, passes, t),
+        _ => Ok(()),
+    }
+}
+
+/* ---------------------------------------------------------------- heights */
+
+fn aheight_kids(acc: usize, kids: &[(TermId, Option<usize>)], aheights: &[usize]) -> usize {
+    let mut acc = acc;
+    for kid in kids {
+        acc = larger(acc, aheights[kid.0]);
+    }
+    acc
+}
+
+/// The height a term needs (`LemmaCore.Bnd`'s `α`): above the height of every
+/// definition it applies.
+fn aheight_term<S>(
+    term: &Term<S>,
+    t: TermId,
+    aheights: &[usize],
+    heights: &[usize],
+) -> Result<usize, Rejection> {
+    let kids = children(term, t)?;
+    let below = aheight_kids(0, &kids, aheights);
+    match term {
+        Term::Apply { def, .. } => Ok(larger(below, succ(heights[*def], t)?)),
+        _ => Ok(below),
+    }
+}
+
+fn aheight_step<S>(
+    st: Result<Vec<usize>, Rejection>,
+    p: &Program<S>,
+    t: TermId,
+    heights: &[usize],
+) -> Result<Vec<usize>, Rejection> {
+    let mut aheights = st?;
+    let a = aheight_term(&p.terms[t], t, &aheights, heights)?;
+    aheights.push(a);
+    Ok(aheights)
+}
+
+fn aheights_of<S>(p: &Program<S>, heights: &[usize]) -> Result<Vec<usize>, Rejection> {
+    let mut st = Ok(Vec::new());
+    let mut t = 0;
+    while t < p.terms.len() {
+        st = aheight_step(st, p, t, heights);
+        t += 1;
+    }
+    st
+}
+
+/// Raising the heights of definitions to the heights their terms need. `failed` is
+/// the first definition whose current height is below one.
+struct Lift {
+    next: Vec<usize>,
+    failed: Option<DefId>,
+}
+
+fn lift(st: Lift, d: DefId, need: usize, heights: &[usize]) -> Lift {
+    let mut st = st;
+    st.next[d] = larger(st.next[d], need);
+    st.failed = match st.failed {
+        Some(first) => Some(first),
+        None => {
+            if need <= heights[d] {
+                None
+            } else {
+                Some(d)
+            }
+        }
+    };
+    st
+}
+
+fn lift_terms(st: Lift, d: DefId, ts: &[TermId], aheights: &[usize], heights: &[usize]) -> Lift {
+    let mut st = st;
+    for a in ts {
+        st = lift(st, d, aheights[*a], heights);
+    }
+    st
+}
+
+fn lift_preds(st: Lift, d: DefId, preds: &[Pred], aheights: &[usize], heights: &[usize]) -> Lift {
+    let mut st = st;
+    for pred in preds {
+        st = match pred {
+            Pred::Minimum(a) | Pred::Maximum(a) => lift(st, d, aheights[*a], heights),
+            Pred::Options(ts) => lift_terms(st, d, ts, aheights, heights),
+        };
+    }
+    st
+}
+
+fn lift_params(
+    st: Lift,
+    d: DefId,
+    params: &[ParamDecl],
+    aheights: &[usize],
+    heights: &[usize],
+) -> Lift {
+    let mut st = st;
+    for decl in params {
+        if let Some(a) = decl.default {
+            st = lift(st, d, aheights[a], heights);
+        }
+        st = lift_preds(st, d, &decl.preds, aheights, heights);
+    }
+    st
+}
+
+fn lift_results(
+    st: Lift,
+    d: DefId,
+    results: &[ResultDecl],
+    aheights: &[usize],
+    heights: &[usize],
+) -> Lift {
+    let mut st = st;
+    for r in results {
+        st = lift(st, d, aheights[r.body], heights);
+    }
+    st
+}
+
+fn lift_providers(
+    st: Lift,
+    d: DefId,
+    providers: &[(ImplicitId, TermId)],
+    aheights: &[usize],
+    heights: &[usize],
+) -> Lift {
+    let mut st = st;
+    for provider in providers {
+        st = lift(st, d, aheights[provider.1], heights);
+    }
+    st
+}
+
+fn lift_all<S>(p: &Program<S>, aheights: &[usize], heights: &[usize]) -> Lift {
+    let mut st = Lift {
+        next: zeros(p.defs.len()),
+        failed: None,
+    };
+    let mut d = 0;
+    while d < p.defs.len() {
+        st = lift_params(st, d, &p.defs[d].params, aheights, heights);
+        st = lift_results(st, d, &p.defs[d].results, aheights, heights);
+        st = lift_providers(st, d, &p.defs[d].providers, aheights, heights);
+        d += 1;
+    }
+    st
+}
+
+/// How far the heights have come: heights to try, or the outcome.
+enum Heighting {
+    Trying(Vec<usize>),
+    Done(Result<(Vec<usize>, Vec<usize>), Rejection>),
+}
+
+fn height_step<S>(st: Heighting, p: &Program<S>) -> Heighting {
+    match st {
+        Heighting::Done(outcome) => Heighting::Done(outcome),
+        Heighting::Trying(heights) => match aheights_of(p, &heights) {
+            Err(e) => Heighting::Done(Err(e)),
+            Ok(aheights) => {
+                let lifted = lift_all(p, &aheights, &heights);
+                match lifted.failed {
+                    None => Heighting::Done(Ok((aheights, heights))),
+                    Some(_) => Heighting::Trying(lifted.next),
+                }
+            }
+        },
+    }
+}
+
+/// The heights of the definitions: every application goes to a lower height
+/// (`LemmaCore.Ranked.heights`). A cycle of applications raises a height on every
+/// pass and is rejected.
+fn heights_of<S>(p: &Program<S>) -> Result<(Vec<usize>, Vec<usize>), Rejection> {
+    let mut st = Heighting::Trying(zeros(p.defs.len()));
+    let mut pass = 0;
+    while pass < p.defs.len() {
+        st = height_step(st, p);
+        pass += 1;
+    }
+    match st {
+        Heighting::Done(outcome) => outcome,
+        Heighting::Trying(heights) => {
+            let aheights = aheights_of(p, &heights)?;
+            let lifted = lift_all(p, &aheights, &heights);
+            match lifted.failed {
+                None => Ok((aheights, heights)),
+                Some(d) => reject(Site::Def(d), Reason::Cycle),
+            }
+        }
+    }
+}
+
+/* ---------------------------------------------------------------- raising */
 
 /// Raising the ranks to the bounds of the terms that bind each member. `failed` is
 /// the first member whose current rank is below such a bound.
@@ -1765,15 +2371,31 @@ fn raise_results<S>(st: Raise, p: &Program<S>, d: DefId, needs: &[usize], ranks:
     st
 }
 
+/// The bounds of context `c`: the strict bounds, or those of a pass-through global.
+fn ctx_needs<'a>(
+    needs: &'a [usize],
+    pass_needs: &'a [Vec<usize>],
+    c: Option<ImplicitId>,
+) -> &'a [usize] {
+    match c {
+        Some(g) => &pass_needs[g],
+        None => needs,
+    }
+}
+
+/// Raises each implicit to the bound of its binding, in the binding's context.
 fn raise_bindings(
     st: Raise,
     bindings: &[(ImplicitId, TermId)],
+    passes: &[Option<DefId>],
     needs: &[usize],
+    pass_needs: &[Vec<usize>],
     ranks: &Ranks,
 ) -> Raise {
     let mut st = st;
     for binding in bindings {
-        st = raise_implicit(st, binding.0, needs[binding.1], ranks);
+        let bounds = ctx_needs(needs, pass_needs, ctx_of(passes, binding.0));
+        st = raise_implicit(st, binding.0, bounds[binding.1], ranks);
     }
     st
 }
@@ -1792,7 +2414,69 @@ fn raise_args(
     st
 }
 
-fn raise_all<S>(p: &Program<S>, needs: &[usize], ranks: &Ranks) -> Raise {
+/// Raises the parameters application `t` binds, in the context of pass-through
+/// global `g` if it reaches `t`.
+fn raise_pass_arg<S>(
+    st: Raise,
+    p: &Program<S>,
+    t: TermId,
+    g: ImplicitId,
+    bounds: &Bounds,
+    reaches: &Reaches,
+    ranks: &Ranks,
+) -> Raise {
+    let reached = if reaches.pass_reach[g].is_empty() {
+        false
+    } else {
+        reaches.pass_reach[g][t]
+    };
+    if reached {
+        match &p.terms[t] {
+            Term::Apply { def, args, .. } => {
+                raise_args(st, *def, args, &bounds.pass_needs[g], ranks)
+            }
+            _ => panic!("BUG: pass-through arguments of an application"),
+        }
+    } else {
+        st
+    }
+}
+
+/// Raises the parameters application `t` binds, in every pass-through context that
+/// reaches it.
+fn raise_pass_args<S>(
+    st: Raise,
+    p: &Program<S>,
+    t: TermId,
+    bounds: &Bounds,
+    reaches: &Reaches,
+    ranks: &Ranks,
+) -> Raise {
+    let mut st = st;
+    let mut g = 0;
+    while g < p.implicits.len() {
+        st = raise_pass_arg(st, p, t, g, bounds, reaches, ranks);
+        g += 1;
+    }
+    st
+}
+
+/// The contexts' bounds and reaches, which `raise_all` reads.
+struct Bounds {
+    needs: Vec<usize>,
+    pass_needs: Vec<Vec<usize>>,
+}
+
+struct Reaches {
+    reach: Vec<bool>,
+    pass_reach: Vec<Vec<bool>>,
+}
+
+fn raise_all<S>(p: &Program<S>, facts: &Facts, bounds: &Bounds, ranks: &Ranks) -> Raise {
+    let passes: &[Option<DefId>] = &facts.passes;
+    let reaches = &facts.reaches;
+    let needs: &[usize] = &bounds.needs;
+    let pass_needs: &[Vec<usize>] = &bounds.pass_needs;
     let mut st = Raise {
         next: zero_ranks(p),
         failed: None,
@@ -1801,7 +2485,7 @@ fn raise_all<S>(p: &Program<S>, needs: &[usize], ranks: &Ranks) -> Raise {
     while d < p.defs.len() {
         st = raise_params(st, p, d, needs, ranks);
         st = raise_results(st, p, d, needs, ranks);
-        st = raise_bindings(st, &p.defs[d].providers, needs, ranks);
+        st = raise_bindings(st, &p.defs[d].providers, passes, needs, pass_needs, ranks);
         d += 1;
     }
     let mut g = 0;
@@ -1811,66 +2495,112 @@ fn raise_all<S>(p: &Program<S>, needs: &[usize], ranks: &Ranks) -> Raise {
         }
         g += 1;
     }
-    let terms: &[Term<S>] = &p.terms;
-    for term in terms {
+    let mut t = 0;
+    while t < p.terms.len() {
         if let Term::Apply {
             def,
             args,
             provides,
             ..
-        } = term
+        } = &p.terms[t]
         {
-            st = raise_args(st, *def, args, needs, ranks);
-            st = raise_bindings(st, provides, needs, ranks);
+            if reaches.reach[t] {
+                st = raise_args(st, *def, args, needs, ranks);
+            }
+            st = raise_pass_args(st, p, t, bounds, reaches, ranks);
+            st = raise_bindings(st, provides, passes, needs, pass_needs, ranks);
         }
+        t += 1;
     }
     st
 }
 
+/// The bound term `t` needs in context `c`. In the strict context the strict bounds
+/// are the ones being computed.
 fn need_step<S>(
     needs: Result<Vec<usize>, Rejection>,
     p: &Program<S>,
+    facts: &Facts,
+    c: Option<ImplicitId>,
     t: TermId,
-    syns: &[Syn],
-    lists: &[Option<TermId>],
+    strict: &[usize],
     ranks: &Ranks,
 ) -> Result<Vec<usize>, Rejection> {
     let mut needs = needs?;
-    let n = need_term(p, &p.terms[t], t, &needs, syns, lists, ranks)?;
+    let n = match c {
+        None => need_term(p, facts, c, t, &needs, &needs, ranks)?,
+        Some(_) => need_term(p, facts, c, t, &needs, strict, ranks)?,
+    };
     needs.push(n);
     Ok(needs)
 }
 
+/// The bound every term needs in context `c`, with the strict bounds `strict` of a
+/// pass-through context (unread in the strict context).
 fn needs_of<S>(
     p: &Program<S>,
-    syns: &[Syn],
-    lists: &[Option<TermId>],
+    facts: &Facts,
+    c: Option<ImplicitId>,
+    strict: &[usize],
     ranks: &Ranks,
 ) -> Result<Vec<usize>, Rejection> {
     let mut needs = Ok(Vec::new());
     let mut t = 0;
     while t < p.terms.len() {
-        needs = need_step(needs, p, t, syns, lists, ranks);
+        needs = need_step(needs, p, facts, c, t, strict, ranks);
         t += 1;
     }
     needs
 }
 
+fn pass_needs_step<S>(
+    out: Result<Vec<Vec<usize>>, Rejection>,
+    p: &Program<S>,
+    facts: &Facts,
+    g: ImplicitId,
+    strict: &[usize],
+    ranks: &Ranks,
+) -> Result<Vec<Vec<usize>>, Rejection> {
+    let mut out = out?;
+    let pass = facts.passes[g];
+    match pass {
+        Some(_) => out.push(needs_of(p, facts, Some(g), strict, ranks)?),
+        None => out.push(Vec::new()),
+    }
+    Ok(out)
+}
+
+/// The bounds of every context: strict, and per pass-through global.
+fn bounds_of<S>(p: &Program<S>, facts: &Facts, ranks: &Ranks) -> Result<Bounds, Rejection> {
+    let unread: Vec<usize> = Vec::new();
+    let needs = needs_of(p, facts, None, &unread, ranks)?;
+    let mut pass_needs = Ok(Vec::new());
+    let mut g = 0;
+    while g < p.implicits.len() {
+        pass_needs = pass_needs_step(pass_needs, p, facts, g, &needs, ranks);
+        g += 1;
+    }
+    Ok(Bounds {
+        needs,
+        pass_needs: pass_needs?,
+    })
+}
+
 /// How far ranking has come: ranks to try, or the outcome.
 enum Ranking {
     Trying(Ranks),
-    Done(Result<(Vec<usize>, Ranks), Rejection>),
+    Done(Result<(Bounds, Ranks), Rejection>),
 }
 
-fn rank_step<S>(st: Ranking, p: &Program<S>, syns: &[Syn], lists: &[Option<TermId>]) -> Ranking {
+fn rank_step<S>(st: Ranking, p: &Program<S>, facts: &Facts) -> Ranking {
     match st {
         Ranking::Done(outcome) => Ranking::Done(outcome),
-        Ranking::Trying(ranks) => match needs_of(p, syns, lists, &ranks) {
+        Ranking::Trying(ranks) => match bounds_of(p, facts, &ranks) {
             Err(e) => Ranking::Done(Err(e)),
-            Ok(needs) => {
-                let raised = raise_all(p, &needs, &ranks);
+            Ok(bounds) => {
+                let raised = raise_all(p, facts, &bounds, &ranks);
                 match raised.failed {
-                    None => Ranking::Done(Ok((needs, ranks))),
+                    None => Ranking::Done(Ok((bounds, ranks))),
                     Some(_) => Ranking::Trying(raised.next),
                 }
             }
@@ -1880,24 +2610,20 @@ fn rank_step<S>(st: Ranking, p: &Program<S>, syns: &[Syn], lists: &[Option<TermI
 
 /// The bounds and the ranks: a pass computes the bounds from the ranks and raises
 /// the ranks to them, until no rank is below a bound.
-fn rank<S>(
-    p: &Program<S>,
-    syns: &[Syn],
-    lists: &[Option<TermId>],
-) -> Result<(Vec<usize>, Ranks), Rejection> {
+fn rank<S>(p: &Program<S>, facts: &Facts) -> Result<(Bounds, Ranks), Rejection> {
     let mut st = Ranking::Trying(zero_ranks(p));
     let mut pass = 0;
     while pass < p.terms.len() {
-        st = rank_step(st, p, syns, lists);
+        st = rank_step(st, p, facts);
         pass += 1;
     }
     match st {
         Ranking::Done(outcome) => outcome,
         Ranking::Trying(ranks) => {
-            let needs = needs_of(p, syns, lists, &ranks)?;
-            let raised = raise_all(p, &needs, &ranks);
+            let bounds = bounds_of(p, facts, &ranks)?;
+            let raised = raise_all(p, facts, &bounds, &ranks);
             match raised.failed {
-                None => Ok((needs, ranks)),
+                None => Ok((bounds, ranks)),
                 Some(site) => reject(site, Reason::Cycle),
             }
         }
@@ -1933,8 +2659,27 @@ pub fn check<S: Scalar>(p: &Program<S>) -> Result<Checked, Rejection> {
     }
     let (scopes, syns) = st?;
     check_members(p, &scopes, &syns)?;
-    let (needs, ranks) = rank(p, &syns, &lists)?;
-    Ok(Checked { syns, needs, ranks })
+    let passes = passes_of(p);
+    shapes(p, &passes)?;
+    let (aheights, heights) = heights_of(p)?;
+    let reaches = Reaches {
+        reach: reach_of(p, &passes, None)?,
+        pass_reach: pass_reaches(p, &passes)?,
+    };
+    let facts = Facts {
+        lists,
+        passes,
+        insts: insts_of(&syns),
+        reaches,
+    };
+    let (bounds, ranks) = rank(p, &facts)?;
+    Ok(Checked {
+        syns,
+        needs: bounds.needs,
+        ranks,
+        heights,
+        aheights,
+    })
 }
 
 #[cfg(test)]
@@ -2115,6 +2860,228 @@ mod tests {
         assert_eq!(checked.needs[2], 2);
         assert_eq!(checked.needs[5], 2);
         assert_eq!(checked.ranks.results, vec![vec![2, 2, 2], Vec::new()]);
+    }
+
+    /// `part`: `cost = own + sum(rows(components), c. c.cost)`. A component is a request
+    /// row one level down, so its `cost` may have the reader's rank.
+    #[test]
+    fn a_part_reads_its_components_cost_at_its_own_rank() {
+        let parts = Ty {
+            lists: 1,
+            base: Base::Inst(vec![0]),
+        };
+        let p: Program<Int> = Program {
+            terms: vec![
+                Term::Param(0, 1),
+                Term::Rows(0, 0),
+                Term::Bound(0),
+                Term::Project(2, 3),
+                Term::Fold {
+                    kind: FoldKind::Sum,
+                    list: 1,
+                    binder: 0,
+                    body: 3,
+                    zero: Some(Int::Number),
+                },
+                Term::Op(Op::Add, vec![0, 4]),
+            ],
+            defs: vec![def(
+                0,
+                vec![
+                    param(1, ParamKind::Rows(0), parts),
+                    param(2, ParamKind::Scalar, number()),
+                ],
+                vec![result(3, number(), 5)],
+            )],
+            implicits: Vec::new(),
+            binders: vec![4],
+            names: names(&["part", "components", "own", "cost", "c"]),
+        };
+        let checked = match check(&p) {
+            Ok(checked) => checked,
+            Err(_) => panic!("the program checks"),
+        };
+        assert_eq!(checked.ranks.params, vec![vec![0, 0]]);
+        assert_eq!(checked.ranks.results, vec![vec![2]]);
+    }
+
+    /// The global `?g` of `R(h)` is provided by `root` as `R(h = body)`, where `body`
+    /// reads the outer binding's `h`, and `root.r = (?g).h`.
+    fn pass_through(body: Vec<Term<Int>>) -> Program<Int> {
+        let mut terms = vec![
+            Term::Apply {
+                def: 1,
+                name: 4,
+                args: Vec::new(),
+                provides: Vec::new(),
+            },
+            Term::Implicit(0),
+            Term::Project(1, 3),
+        ];
+        terms.extend(body);
+        let arg = terms.len() - 1;
+        terms.push(Term::Apply {
+            def: 1,
+            name: 5,
+            args: vec![(0, arg)],
+            provides: Vec::new(),
+        });
+        let provider = terms.len() - 1;
+        let inst = Ty {
+            lists: 0,
+            base: Base::Inst(vec![1]),
+        };
+        Program {
+            terms,
+            defs: vec![
+                Def {
+                    name: 0,
+                    params: Vec::new(),
+                    results: vec![result(2, number(), 2)],
+                    providers: vec![(0, provider)],
+                },
+                def(1, vec![param(3, ParamKind::Scalar, number())], Vec::new()),
+            ],
+            implicits: vec![Implicit {
+                root: RootBinding::Global(0),
+                ty: inst,
+            }],
+            binders: Vec::new(),
+            names: names(&["root", "R", "r", "h", "global", "provided"]),
+        }
+    }
+
+    #[test]
+    fn a_provider_passes_the_outer_bindings_field_through() {
+        let p = pass_through(Vec::new());
+        let checked = match check(&p) {
+            Ok(checked) => checked,
+            Err(_) => panic!("the program checks"),
+        };
+        // ?g ↦ 0, R.h ↦ 1 (above ?g, read at its own rank), r ↦ 2.
+        assert_eq!(checked.ranks.implicits, vec![0]);
+        assert_eq!(checked.ranks.params, vec![Vec::new(), vec![1]]);
+        assert_eq!(checked.ranks.results, vec![vec![2], Vec::new()]);
+        assert_eq!(checked.heights, vec![1, 0]);
+    }
+
+    #[test]
+    fn a_provider_computes_with_the_outer_bindings_field() {
+        let p = pass_through(vec![
+            Term::Lit(Lit::Scalar(Int::Number)),
+            Term::Op(Op::Add, vec![2, 3]),
+        ]);
+        assert!(check(&p).is_ok());
+    }
+
+    #[test]
+    fn a_binding_of_a_pass_through_global_must_apply_its_definition() {
+        let mut p = pass_through(Vec::new());
+        p.defs[0].providers = vec![(0, 1)];
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::PassThroughShape));
+    }
+
+    /// `R` has `b`, `items = [b]` and `a`; the global `?g` of `R()`. `root.r` maps
+    /// `x` over `(?g).items` to `R()` with `?g` provided as `R(a = x)`. The binder `x`
+    /// is bound by the map, in the strict context, by the strict bound of
+    /// `(?g).items` (2); the provider reads it in the context of `?g`, so `R.a` is
+    /// above that bound.
+    #[test]
+    fn a_binder_read_by_a_pass_through_provider_keeps_its_strict_bound() {
+        let numbers = Ty {
+            lists: 1,
+            base: Base::Scalar(ScalarKind::Number),
+        };
+        let inst = Ty {
+            lists: 0,
+            base: Base::Inst(vec![1]),
+        };
+        let insts = Ty {
+            lists: 1,
+            base: Base::Inst(vec![1]),
+        };
+        let mut items = param(4, ParamKind::List, numbers);
+        items.default = Some(1);
+        let p: Program<Int> = Program {
+            terms: vec![
+                Term::Param(1, 0),
+                Term::ListLit(vec![0]),
+                Term::Apply {
+                    def: 1,
+                    name: 6,
+                    args: Vec::new(),
+                    provides: Vec::new(),
+                },
+                Term::Implicit(0),
+                Term::Project(3, 4),
+                Term::Bound(0),
+                Term::Apply {
+                    def: 1,
+                    name: 6,
+                    args: vec![(2, 5)],
+                    provides: Vec::new(),
+                },
+                Term::Apply {
+                    def: 1,
+                    name: 6,
+                    args: Vec::new(),
+                    provides: vec![(0, 6)],
+                },
+                Term::Map {
+                    list: 4,
+                    binder: 0,
+                    body: 7,
+                },
+            ],
+            defs: vec![
+                def(0, Vec::new(), vec![result(2, insts, 8)]),
+                def(
+                    1,
+                    vec![
+                        param(3, ParamKind::Scalar, number()),
+                        items,
+                        param(5, ParamKind::Scalar, number()),
+                    ],
+                    Vec::new(),
+                ),
+            ],
+            implicits: vec![Implicit {
+                root: RootBinding::Global(2),
+                ty: inst,
+            }],
+            binders: vec![7],
+            names: names(&["root", "R", "r", "b", "items", "a", "global", "x"]),
+        };
+        let checked = match check(&p) {
+            Ok(checked) => checked,
+            Err(_) => panic!("the program checks"),
+        };
+        assert_eq!(checked.needs[4], 2);
+        assert_eq!(checked.ranks.params, vec![Vec::new(), vec![0, 1, 3]]);
+    }
+
+    #[test]
+    fn a_definition_that_applies_itself_is_a_cycle() {
+        let inst = Ty {
+            lists: 0,
+            base: Base::Inst(vec![0]),
+        };
+        let p: Program<Int> = Program {
+            terms: vec![Term::Apply {
+                def: 0,
+                name: 2,
+                args: Vec::new(),
+                provides: Vec::new(),
+            }],
+            defs: vec![def(0, Vec::new(), vec![result(1, inst, 0)])],
+            implicits: Vec::new(),
+            binders: Vec::new(),
+            names: names(&["d", "again", "a"]),
+        };
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::Cycle));
+        assert!(matches!(rejection.site, Site::Def(0)));
     }
 
     #[test]

@@ -49,6 +49,12 @@ pub enum RequestValue {
         magnitude: RationalInteger,
         unit: usize,
     },
+    /// A range of measures, each end written in one of its family's units. Ends
+    /// given in descending order are swapped, as range construction does.
+    MeasureRange {
+        low: (RationalInteger, usize),
+        high: (RationalInteger, usize),
+    },
     /// The number of rows of an instance list parameter.
     Rows(usize),
 }
@@ -594,6 +600,7 @@ impl<'a> Evaluator<'a> {
                 unit,
             } => {
                 let to_measure = matches!(program.term(term), Term::As { .. });
+                let operand_term = operand;
                 let operand = self.eval(frame, *operand);
                 let rest = match &operand.outcome {
                     Outcome::Veto(_) => operand.clone(),
@@ -607,10 +614,25 @@ impl<'a> Evaluator<'a> {
                                 (measure.family == *family).then_some(measure.owner),
                             ),
                             Value::Dim(base, _) => (Ok(base.clone()), None),
+                            // The span of a measure range is `upper - lower`: it keeps
+                            // the owner of a range of one origin and has none for
+                            // `several` (`CORE.md` 7.11). A date span takes the
+                            // target's scope origin.
                             Value::Range(low, high) => (
                                 self.span(low, high, *family),
-                                match low.as_ref() {
-                                    Value::Measure(low) => Some(low.owner),
+                                match (low.as_ref(), high.as_ref()) {
+                                    (Value::Measure(_), Value::Measure(_))
+                                        if self.is_several(*operand_term) =>
+                                    {
+                                        Some(None)
+                                    }
+                                    (Value::Measure(low), Value::Measure(high)) => {
+                                        assert_eq!(
+                                            low.owner, high.owner,
+                                            "BUG: the ends of a range of one origin have one owner (origin soundness)"
+                                        );
+                                        Some(low.owner)
+                                    }
                                     _ => None,
                                 },
                             ),
@@ -921,34 +943,32 @@ impl<'a> Evaluator<'a> {
         }
         match self.request.data.get(&key) {
             Some(RequestValue::Value(value)) => {
-                let value = Analysis::settled_value(place(value, self.request_zone));
+                let value = Analysis::new(
+                    provided(value, self.request_zone),
+                    BTreeSet::new(),
+                    BTreeSet::new(),
+                );
                 self.refine(frame, def, index, value, Some(key))
             }
             Some(RequestValue::Measure { magnitude, unit }) => {
                 let Type::Measure(family) = decl.ty else {
                     unreachable!("BUG: request measure for '{key}', which is not a measure");
                 };
-                // Sized by the parameter's origin: its own instance for a family its
-                // definition owns, else the instance its declaration names (`reqMeasA`).
-                let family_decl = &self.program.families[family.0];
-                let (magnitude, unit) = (magnitude.clone(), *unit);
-                let value = if family_decl.is_static() || family_decl.owner == def {
-                    let instance = self.frames[frame.0].instance;
-                    self.sized(&magnitude, family, unit, Some(instance))
-                } else {
-                    let origin = decl.origin.expect(
-                        "BUG: the checker requires an origin for a parameter of a dynamic family owned by another definition",
-                    );
-                    let owner = self.eval(frame, origin);
-                    let rest = match &owner.outcome {
-                        Outcome::Val(Value::Instance(instance)) => {
-                            self.sized(&magnitude, family, unit, Some(*instance))
-                        }
-                        Outcome::Val(other) => unreachable!("BUG: a parameter origin is {other:?}"),
-                        Outcome::Veto(_) => owner.clone(),
-                    };
-                    dependent(&owner, rest)
+                let ends = [(magnitude.clone(), *unit)];
+                let value = self.provided_measures(frame, def, index, family, &ends);
+                self.refine(frame, def, index, value, Some(key))
+            }
+            Some(RequestValue::MeasureRange { low, high }) => {
+                let Type::Range(element) = &decl.ty else {
+                    unreachable!("BUG: request measure range for '{key}', which is not a range");
                 };
+                let Type::Measure(family) = element.as_ref() else {
+                    unreachable!(
+                        "BUG: request measure range for '{key}', which is not a range of measures"
+                    );
+                };
+                let ends = [low.clone(), high.clone()];
+                let value = self.provided_measures(frame, def, index, *family, &ends);
                 self.refine(frame, def, index, value, Some(key))
             }
             Some(RequestValue::Rows(_)) => {
@@ -971,6 +991,59 @@ impl<'a> Evaluator<'a> {
                     )
                 }
             },
+        }
+    }
+
+    /// A provided measure, or a provided range of measures from its two ends, written
+    /// in units of `family` and sized by the parameter's origin: its own instance for
+    /// a family its definition owns, else the instance its declaration names
+    /// (`reqMeasA` and `reqMRangeA` in `core/lean/LemmaCore/Eval.lean`). The origin
+    /// is evaluated once for both ends.
+    fn provided_measures(
+        &mut self,
+        frame: FrameId,
+        def: DefId,
+        index: usize,
+        family: FamilyId,
+        ends: &[(RationalInteger, usize)],
+    ) -> Analysis {
+        let family_decl = &self.program.families[family.0];
+        let decl = &self.program.def(def).params[index];
+        let size = |evaluator: &mut Self, owner: InstanceId| {
+            let sized: Vec<Analysis> = ends
+                .iter()
+                .map(|(magnitude, unit)| evaluator.sized(magnitude, family, *unit, Some(owner)))
+                .collect();
+            match sized.as_slice() {
+                [single] => single.clone(),
+                [_, _] => {
+                    let parts = strict(&sized);
+                    let outcome = match parts.veto {
+                        Some(reason) => Outcome::Veto(reason),
+                        None => prim::apply(Op::RangeOf, &parts.values),
+                    };
+                    Analysis::new(outcome, parts.open, parts.ask)
+                }
+                other => unreachable!(
+                    "BUG: a provided measure has one or two ends, not {}",
+                    other.len()
+                ),
+            }
+        };
+        if family_decl.is_static() || family_decl.owner == def {
+            let instance = self.frames[frame.0].instance;
+            size(self, instance)
+        } else {
+            let origin = decl.origin.expect(
+                "BUG: the checker requires an origin for a parameter of a dynamic family owned by another definition",
+            );
+            let owner = self.eval(frame, origin);
+            let rest = match &owner.outcome {
+                Outcome::Val(Value::Instance(instance)) => size(self, *instance),
+                Outcome::Val(other) => unreachable!("BUG: a parameter origin is {other:?}"),
+                Outcome::Veto(_) => owner.clone(),
+            };
+            dependent(&owner, rest)
         }
     }
 
@@ -1001,7 +1074,11 @@ impl<'a> Evaluator<'a> {
                     .collect();
                 Analysis::settled_value(Value::List(Rc::new(rows)))
             }
-            Some(RequestValue::Value(_) | RequestValue::Measure { .. }) => {
+            Some(
+                RequestValue::Value(_)
+                | RequestValue::Measure { .. }
+                | RequestValue::MeasureRange { .. },
+            ) => {
                 unreachable!("BUG: request value for instance list '{key}' is not rows")
             }
             None => match decl.default {
@@ -1404,6 +1481,17 @@ impl<'a> Evaluator<'a> {
                         ..self.summand(left, right, several)
                     })),
                     Err(message) => Outcome::computation(message),
+                };
+                Analysis::new(outcome, parts.open, parts.ask)
+            }
+            // An end of a range of origin `several` has no owner and is shown in a
+            // literal unit, as a choice between them is (`CORE.md` 6.3).
+            (Op::Lower | Op::Upper, values) => {
+                let outcome = match prim::apply(op, values) {
+                    Outcome::Val(Value::Measure(end)) if self.is_several(term) => {
+                        Outcome::Val(Value::Measure(self.loose(&end)))
+                    }
+                    other => other,
                 };
                 Analysis::new(outcome, parts.open, parts.ask)
             }
@@ -2184,29 +2272,29 @@ impl<'a> Evaluator<'a> {
     }
 }
 
-/// Places the local dates of a provided value in `zone`.
-fn place(value: &Value, zone: i32) -> Value {
+/// A provided value with its local dates placed in `zone`, and the ends of each range
+/// in ascending order, as range construction orders them (`CORE.md` 7.2).
+fn provided(value: &Value, zone: i32) -> Outcome {
     match value {
-        Value::Date(date) => Value::Date(date.in_zone(zone)),
-        Value::Time(time) => Value::Time(time.in_zone(zone)),
-        Value::Range(low, high) => {
-            Value::Range(Box::new(place(low, zone)), Box::new(place(high, zone)))
-        }
-        Value::List(elements) => Value::List(Rc::new(
+        Value::Date(date) => Outcome::Val(Value::Date(date.in_zone(zone))),
+        Value::Time(time) => Outcome::Val(Value::Time(time.in_zone(zone))),
+        Value::Range(low, high) => match (provided(low, zone), provided(high, zone)) {
+            (Outcome::Val(low), Outcome::Val(high)) => prim::apply(Op::RangeOf, &[low, high]),
+            other => unreachable!("BUG: the end of a provided range is a scalar, not {other:?}"),
+        },
+        Value::List(elements) => Outcome::Val(Value::List(Rc::new(
             elements
                 .iter()
                 .map(|element| match element {
                     Thunk::Ready(outcome) => match outcome.as_ref() {
-                        Outcome::Val(value) => {
-                            Thunk::Ready(Box::new(Outcome::Val(place(value, zone))))
-                        }
+                        Outcome::Val(value) => Thunk::Ready(Box::new(provided(value, zone))),
                         Outcome::Veto(_) => element.clone(),
                     },
                     Thunk::Eval { .. } => unreachable!("BUG: a provided list holds values"),
                 })
                 .collect(),
-        )),
-        other => other.clone(),
+        ))),
+        other => Outcome::Val(other.clone()),
     }
 }
 

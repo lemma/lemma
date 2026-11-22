@@ -742,3 +742,309 @@ fn a_minimum_or_maximum_over_rows_needs_a_literal_unit() {
         );
     }
 }
+
+const WEIGHT: &str = r#"
+spec parcel
+
+data weight: measure
+  -> unit kilogram: 1
+  -> unit gram: 0.001
+
+data parcel: weight
+"#;
+
+fn measure_of(outcome: &Outcome) -> &crate::value::Measure {
+    match outcome {
+        Outcome::Val(Value::Measure(measure)) => measure,
+        other => panic!("a measure, not {other:?}"),
+    }
+}
+
+#[test]
+fn a_range_of_measures_orders_its_ends_by_base_magnitude_and_keeps_their_units() {
+    let elaborated = load(&format!(
+        "{WEIGHT}\nrule low:\n  lower 2 kilogram...500 gram\n\nrule high:\n  upper 2 kilogram...500 gram\n\nrule inside:\n  parcel in 2 kilogram...500 gram\n\nrule width:\n  (2 kilogram...500 gram) as gram as number\n"
+    ));
+    let grams = |magnitude| RequestValue::Measure {
+        magnitude: rational_new(magnitude, 1),
+        unit: 1,
+    };
+    let results = run(&elaborated, "parcel", vec![("parcel", grams(500))]);
+    let low = measure_of(outcome(&results, "low"));
+    assert_eq!((low.base.clone(), low.unit), (rational_new(1, 2), 1));
+    let high = measure_of(outcome(&results, "high"));
+    assert_eq!((high.base.clone(), high.unit), (rational_new(2, 1), 0));
+    assert_eq!(
+        outcome(&results, "inside"),
+        &Outcome::Val(Value::Bool(true)),
+        "the lower end is in the range"
+    );
+    assert_eq!(outcome(&results, "width"), &number(1_500, 1));
+    let results = run(&elaborated, "parcel", vec![("parcel", grams(2_000))]);
+    assert_eq!(
+        outcome(&results, "inside"),
+        &Outcome::Val(Value::Bool(false)),
+        "the upper end is not in the range"
+    );
+}
+
+#[test]
+fn a_bare_measure_range_has_a_family_of_its_own_and_takes_no_unit_rows() {
+    let elaborated = load("spec parcel\n\ndata band: measure range\n\nrule low:\n  lower band\n");
+    let results = run(&elaborated, "parcel", vec![]);
+    assert_eq!(
+        outcome(&results, "low"),
+        &Outcome::Veto(VetoReason::Missing(["band".to_string()].into()))
+    );
+    let errors = elaboration_errors(
+        "spec parcel\n\ndata band: measure range\n\nrule inside:\n  1 kilogram in band\n",
+    );
+    assert!(errors.contains("kilogram"), "{errors}");
+    let errors =
+        elaboration_errors("spec parcel\n\ndata band: measure range\n  -> unit kilogram: 1\n");
+    assert!(
+        errors.contains("The range 'band' takes no unit rows"),
+        "{errors}"
+    );
+}
+
+const BUDGETS: &str = r#"
+spec pricing
+
+data usd_rate: number
+
+data money: measure
+  -> unit eur: 1
+  -> unit usd: usd_rate
+
+data price: money
+
+data budget: money range
+"#;
+
+#[test]
+fn a_request_range_is_sized_by_its_origin_and_ordered() {
+    let elaborated = load(&format!(
+        "{BUDGETS}\n\nspec shop\n\nuses p: pricing\n\ndata budget: p.money range\n\nrule low_eur:\n  lower(budget) as eur as number\n\nrule high_usd:\n  upper(budget) as usd as number\n"
+    ));
+    let results = run(
+        &elaborated,
+        "shop",
+        vec![
+            ("p.usd_rate", provided_number(2, 1)),
+            (
+                "budget",
+                RequestValue::MeasureRange {
+                    low: (rational_new(30, 1), 1),
+                    high: (rational_new(10, 1), 0),
+                },
+            ),
+        ],
+    );
+    assert_eq!(outcome(&results, "low_eur"), &number(10, 1));
+    assert_eq!(outcome(&results, "high_usd"), &number(30, 1));
+}
+
+#[test]
+fn a_request_range_of_numbers_in_descending_order_is_swapped() {
+    let elaborated =
+        load("spec band\n\ndata band: number range\n\nrule low:\n  lower band\n\nrule high:\n  upper band\n");
+    let results = run(
+        &elaborated,
+        "band",
+        vec![(
+            "band",
+            RequestValue::Value(Value::Range(
+                Box::new(Value::Number(rational_new(10, 1))),
+                Box::new(Value::Number(rational_new(5, 1))),
+            )),
+        )],
+    );
+    assert_eq!(outcome(&results, "low"), &number(5, 1));
+    assert_eq!(outcome(&results, "high"), &number(10, 1));
+}
+
+#[test]
+fn a_range_literal_in_a_binding_is_sized_by_the_instance_it_binds() {
+    let elaborated = load(&format!(
+        "{BUDGETS}\n\nspec shop\n\nuses item: pricing\n  -> with usd_rate: 2\n  -> with budget: 30 usd...10 usd\n\nrule low_eur:\n  lower(item.budget) as eur as number\n\nrule width_usd:\n  item.budget as usd as number\n"
+    ));
+    let results = run(&elaborated, "shop", vec![]);
+    assert_eq!(outcome(&results, "low_eur"), &number(20, 1));
+    assert_eq!(outcome(&results, "width_usd"), &number(20, 1));
+}
+
+#[test]
+fn a_range_of_another_instance_does_not_fit_a_dynamic_parameter() {
+    let errors = elaboration_errors(&format!(
+        "{BUDGETS}\n\nspec shop\n\nuses a: pricing\n  -> with usd_rate: 2\n\nuses b: pricing\n  -> with budget: a.budget\n\nrule r:\n  lower b.budget\n"
+    ));
+    assert!(
+        errors.contains("'budget' is sized by the scales of one instance"),
+        "{errors}"
+    );
+}
+
+#[test]
+fn a_range_of_one_instance_keeps_its_owner_for_a_dynamic_span() {
+    let elaborated = load(&format!(
+        "{BUDGETS}\n\nspec shop\n\nuses item: pricing\n  -> with usd_rate: 2\n  -> with price: 10 usd\n\nrule width_usd:\n  (item.price...(item.price * 3)) as usd as number\n\nrule low:\n  lower item.price...(item.price * 3)\n"
+    ));
+    let results = run(&elaborated, "shop", vec![]);
+    assert_eq!(outcome(&results, "width_usd"), &number(20, 1));
+    let low = measure_of(outcome(&results, "low"));
+    assert_eq!(low.unit, 1, "the end keeps its dynamic unit");
+    assert!(low.owner.is_some(), "the end keeps its owner");
+}
+
+#[test]
+fn a_range_over_two_instances_has_ends_and_a_span_without_an_owner() {
+    let elaborated = load(&format!(
+        "{BASKET}\nrule head:\n  lines -> first\n\nrule tail:\n  lines -> last\n\nrule low:\n  lower head.price...tail.price\n\nrule high:\n  upper head.price...tail.price\n\nrule width:\n  (head.price...tail.price) as eur\n\nrule inside:\n  10 eur in head.price...tail.price\n"
+    ));
+    let results = run(&elaborated, "basket", vec![]);
+    for (rule, base) in [("low", 4), ("high", 20), ("width", 16)] {
+        let value = measure_of(outcome(&results, rule));
+        assert_eq!(value.base, rational_new(base, 1), "{rule}");
+        assert_eq!(value.unit, 0, "{rule} is shown in eur, not in a row's usd");
+        assert_eq!(value.owner, None, "{rule} has origin several");
+    }
+    assert_eq!(
+        outcome(&results, "inside"),
+        &Outcome::Val(Value::Bool(true))
+    );
+    let errors = elaboration_errors(&format!(
+        "{BASKET}\nrule head:\n  lines -> first\n\nrule tail:\n  lines -> last\n\nrule width:\n  (head.price...tail.price) as usd as number\n"
+    ));
+    assert!(
+        errors.contains("'usd' has a dynamic scale, and this value is not sized by one instance"),
+        "{errors}"
+    );
+}
+
+#[test]
+fn an_end_of_a_range_over_two_instances_needs_a_literal_unit() {
+    let errors = elaboration_errors(
+        "spec item\n\ndata rate: number\n\ndata credit: measure\n  -> unit token: rate\n\ndata price: credit\n\n\nspec basket\n\nuses item\n\ndata lines: item list\n  -> with rate: 2, price: 1 token\n  -> with rate: 3, price: 1 token\n\nrule head:\n  lines -> first\n\nrule tail:\n  lines -> last\n\nrule low:\n  lower head.price...tail.price\n",
+    );
+    assert!(
+        errors.contains("a measure(token) from several instances has no unit to be shown in: none of its units has a literal scale"),
+        "{errors}"
+    );
+}
+
+#[test]
+fn a_calendar_with_a_dynamic_unit_measures_date_spans() {
+    let elaborated = load(
+        "spec lease\n\ndata term_months: number\n\ndata period: measure\n  -> unit month: 1\n  -> unit term: term_months\n  -> trait calendar\n\ndata start: date\n\nrule terms:\n  (start...(start + 2 term)) as term as number\n",
+    );
+    let results = run(
+        &elaborated,
+        "lease",
+        vec![
+            ("term_months", provided_number(6, 1)),
+            (
+                "start",
+                RequestValue::Value(Value::Date(parse_date("2025-01-31"))),
+            ),
+        ],
+    );
+    assert_eq!(outcome(&results, "terms"), &number(2, 1));
+}
+
+const RATES: &str = r#"
+spec rate
+
+data weight: measure
+  -> unit kilogram: 1
+  -> unit gram: 0.001
+
+data money: measure
+  -> unit eur: 1
+
+data band:  weight range
+data price: money
+
+
+spec shipping
+
+uses rate
+
+data parcel_weight: rate.weight
+"#;
+
+#[test]
+fn a_range_key_matches_by_containment() {
+    let elaborated = load(&format!(
+        "{RATES}\ndata rates: rate list\n  -> key band\n  -> with band: 0 kilogram...2 kilogram, price: 4 eur\n  -> with band: 2000 gram...10 kilogram, price: 6 eur\n\nrule cost:\n  (rates -> find parcel_weight).price as eur as number\n"
+    ));
+    let kilograms = |magnitude| RequestValue::Measure {
+        magnitude: rational_new(magnitude, 1),
+        unit: 0,
+    };
+    for (weight, cost) in [(1, 4), (2, 6)] {
+        let results = run(
+            &elaborated,
+            "shipping",
+            vec![("parcel_weight", kilograms(weight))],
+        );
+        assert_eq!(outcome(&results, "cost"), &number(cost, 1), "{weight} kg");
+    }
+    let results = run(
+        &elaborated,
+        "shipping",
+        vec![("parcel_weight", kilograms(10))],
+    );
+    assert!(
+        matches!(
+            outcome(&results, "cost"),
+            Outcome::Veto(VetoReason::Computation(_))
+        ),
+        "a weight outside every band vetoes"
+    );
+}
+
+#[test]
+fn overlapping_literal_range_keys_are_an_error() {
+    let errors = elaboration_errors(&format!(
+        "{RATES}\ndata rates: rate list\n  -> key band\n  -> with band: 0 kilogram...2 kilogram, price: 4 eur\n  -> with band: 1500 gram...10 kilogram, price: 6 eur\n"
+    ));
+    assert!(
+        errors.contains("The rows 1 and 2 of 'rates' have overlapping keys."),
+        "{errors}"
+    );
+}
+
+#[test]
+fn duplicate_literal_keys_of_a_rule_list_are_an_error() {
+    let errors = elaboration_errors(
+        "spec row\n\ndata name: text\ndata score: number\n\n\nspec catalog\n\nuses row\n\nrule items:\n  row list\n  -> key name\n  -> with name: \"Ada\", score: 10\n  -> with name: \"Grace\", score: 11\n  -> with name: \"Ada\", score: 12\n",
+    );
+    assert!(
+        errors.contains("The rows 1 and 3 of 'row' have the same key."),
+        "{errors}"
+    );
+}
+
+#[test]
+fn a_range_of_two_families_or_of_an_unordered_type_is_an_error() {
+    let errors = elaboration_errors(&format!(
+        "{WEIGHT}\ndata money: measure\n  -> unit eur: 1\n\nrule mixed:\n  1 kilogram...2 eur\n"
+    ));
+    assert!(
+        errors.contains("type error: RangeOf on measure#"),
+        "{errors}"
+    );
+    let errors = elaboration_errors(&format!(
+        "{WEIGHT}\ndata money: measure\n  -> unit eur: 1\n\nrule inside:\n  1 eur in 1 kilogram...2 kilogram\n"
+    ));
+    assert!(
+        errors.contains("type error: In on measure#") && errors.contains(" range"),
+        "{errors}"
+    );
+    let errors = elaboration_errors("spec flags\n\ndata flags: boolean range\n");
+    assert!(
+        errors.contains("The range 'flags' is of boolean, which has no order"),
+        "{errors}"
+    );
+}

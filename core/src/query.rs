@@ -28,6 +28,7 @@ pub fn type_name(program: &Program, ty: &Type) -> String {
                 .collect();
             format!("measure({})", units.join(", "))
         }
+        Type::Range(element) => format!("{} range", type_name(program, element)),
         Type::List(element) => format!("{} list", type_name(program, element)),
         Type::Instance(def) => program.def(*def).name.clone(),
         other => other.to_string(),

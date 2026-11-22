@@ -101,6 +101,32 @@ fn generate(
                 magnitude: rational_new(3, 1),
                 unit: 0,
             },
+            // Ends in descending order, which reading the request swaps (`CORE.md` 7.2).
+            (Type::Range(element), _) => match element.as_ref() {
+                Type::Number => RequestValue::Value(Value::Range(
+                    Box::new(Value::Number(rational_new(9, 1))),
+                    Box::new(Value::Number(rational_new(2, 1))),
+                )),
+                Type::Ratio => RequestValue::Value(Value::Range(
+                    Box::new(Value::Ratio(rational_new(1, 2))),
+                    Box::new(Value::Ratio(rational_new(1, 10))),
+                )),
+                Type::Date => RequestValue::Value(Value::Range(
+                    Box::new(Value::Date(
+                        Date::parse("2025-09-01").expect("a fixed date parses"),
+                    )),
+                    Box::new(Value::Date(
+                        Date::parse("2025-03-01").expect("a fixed date parses"),
+                    )),
+                )),
+                Type::Measure(family) if !program.families[family.0].units.is_empty() => {
+                    RequestValue::MeasureRange {
+                        low: (rational_new(9, 1), 0),
+                        high: (rational_new(2, 1), 0),
+                    }
+                }
+                _ => continue,
+            },
             (Type::List(element), _) => match element.as_ref() {
                 Type::Instance(row) if !stack.contains(row) => {
                     for number in 1..=GENERATED_ROWS {

@@ -42,12 +42,16 @@ v ::= true | false
     | text(s)
     | date(d)                         a calendar day or an instant, with its offset from UTC (3.4)
     | time(t)                         a time of day, optionally with offset
-    | range(v_lo, v_hi)               half-open, stored with v_lo ≤ v_hi
+    | range(v_lo, v_hi)               half-open, stored with v_lo ≤ v_hi (by base magnitude
+                                      for measures); each end is a value of its own, so the
+                                      ends of a measure range keep their own unit and owner
     | list(ō)                        ordered elements, each an outcome; keyed lists also carry their key fields
     | rec({ l̄ = ō })                 an instance: its parameters and results, each an outcome
 ```
 
 A record or a list is a value even when some of its fields or elements are not: an instance whose rule vetoes is still an instance. Fields and elements are evaluated by need.
+
+Range construction `lo...hi` compares the ends (base magnitudes for measures) and swaps them when `lo` is greater; a comparison without a value vetoes with `computation`. `lower r` and `upper r` return the stored ends as they were built, in their own units, except that an end of a range of origin `several` is shown as a `several` value is (6.3). `x in r` is half-open: `lower r ≤ x < upper r`. That `v_lo ≤ v_hi` is an invariant of construction and of request reading (7.2), not part of typing.
 
 ### 3.2 Outcomes
 
@@ -110,7 +114,8 @@ An offset is fixed. A date that follows daylight saving time needs a named zone 
 ```
 B ::= boolean | number | ratio | measure(F, o) | dim(d) | text | date | time
 T ::= B
-    | range(B)                   B ∈ { number, ratio, measure(F, o), date, time }
+    | range(B)                   B ∈ { number, ratio, measure(F, o), date, time }; for a
+                                 range of measures, o is the join of the ends' origins (6.3)
     | list(T)
     | keyed_list(T, k̄)          T a record type, k̄ its key labels
     | record({ l̄ : T̄ })
@@ -297,11 +302,12 @@ Typing is the usual judgment over the terms of 5.2, with these specific rules:
 - A result: its body's origin. An element binder: its list's element origin.
 - A projection `e.l` lifts the field's origin into the caller: `self` becomes `e`, a field `x` of the callee becomes `e.x`, and an origin that reads an implicit parameter becomes `several`.
 - `+`, `-`, `choose`, list literals and `append`: the join of the operands' origins (equal origins keep it, different ones give `several`). Scaling by a number or a ratio, `abs` and rounding keep the operand's origin.
+- Ranges of measures: construction `lo...hi` has the join of its ends' origins, and its type is `range(measure(F, o))` with that join `o`. `lower r`, `upper r` and the span `r as u` (`r in u`) have the range's origin. `x in r` is a boolean and has no origin. An end of a range of origin `several`, like a choice between values of different origins, `min` and `max`, has no owner and is shown in a literal unit (7.10).
 - A product or power into a named family `G`, a span of a date range, and an empty sum: the scope origin of `G` in `D` (`one(self)` when `D` owns `G`, `one(x)` for the one `uses` instance `x` that owns it, `·` for a static family, otherwise `several`).
 - A list operator whose body's origin mentions its binder gives `several` outside it. `filter`, `sort`, `top`, `first`, `last` and `find` keep the element origin.
 - Origins are equal when they are the same term.
 
-Static checks: `as u` or `in u` with a dynamic `u` on origin `several`; an argument or a default of a dynamic-family parameter whose origin differs from the parameter's (a literal in the binding is sized by the bound instance, so it always fits); a term of origin `several` in a family that has no literal unit.
+Static checks: `as u` or `in u` with a dynamic `u` on origin `several`; an argument or a default of a dynamic-family parameter whose origin differs from the parameter's (a literal in the binding is sized by the bound instance, so it always fits, and so is a range of two literals; a range with any other end is an argument like any other and must have the parameter's origin); a term of origin `several` in a family that has no literal unit.
 
 ### 6.4 Implicit parameter sets
 
@@ -315,7 +321,7 @@ It is computed by a fixed point over the definition graph, which is acyclic apar
 ### 6.5 Static checks that are not typing
 
 - **Constant folding.** A term with no parameter, result or implicit inside it is evaluated statically. A constant `veto` from a primitive (for example `1 / 0`, or a numeric limit) is a static error. A constant refinement violation (a literal default outside its `minimum`) is a static error.
-- **Literal keys.** In a keyed list literal, duplicate keys and overlapping range keys are static errors.
+- **Literal keys.** In a keyed list literal, duplicate keys and overlapping range keys are static errors. Two rows conflict when every key field conflicts: equal scalars, equal ranges, or half-open ranges with a non-empty intersection. A row whose key is not all literals is not checked. The check compares literal ends without evaluation: two ends of a measure compare when both units have a literal scale (by base magnitude), or when both are in one dynamic unit sized by one instance (by magnitude, since a positive scale preserves order); two dates or two times compare when both carry an offset or neither does (3.4). When the check has to compare two ends that do not compare this way, it is a static error: the rows may overlap for some scale or zone.
 - **Options on keys.** A literal key on a field with options must be one of those options.
 
 ### 6.6 Errors
@@ -336,6 +342,7 @@ A request names a root definition `f₀`, an instant `t`, and a map from keys to
 - Each `?global(R, x)` in `?ḡ(f₀)` is bound as in 5.5.
 - Every open parameter reachable from the root is identified by its path: `x` for a parameter of the root, `a.x` for a parameter of the instance applied as `a`, `l.2.x` for a parameter of the second element of list `l`, `global.x.f` for a global.
 - An open parameter whose key is in the request receives `refine(φ, value)` (7.8). An open parameter with a default receives the default when its key is absent. An open parameter without a default and without a key receives `veto(missing({key}))`.
+- A provided measure is written as a magnitude in one of its family's units and sized by the parameter's origin (6.3). A provided range of measures is two such ends, both sized by that one instance, which is evaluated once. A provided range of any kind whose lower end is greater than its upper end is stored with its ends swapped, as range construction stores it (3.1).
 
 Checking the request itself (duplicate keys, sealed keys, malformed values, list patches) happens before evaluation. It produces request errors, which are not part of the core.
 
@@ -398,7 +405,7 @@ A projection `e.l` demands `e`, then the field `l`. A veto propagates.
 
 - `map(e, y. e')`: the list of outcomes of `e'` per element. Each element is evaluated by need.
 - `fold_k(e, y. e')`: demand the elements' terms in list order, combining vetoes as a strict operator does (7.4): a veto with a reason other than `missing` stops the fold, and missing elements accumulate into `veto(missing(⋃ K))`. On an empty list, `sum` is 0, `count` is 0, `any` is `false`, `all` is `true`; `avg`, `product`, `min` and `max` give `veto(computation(…))`. An empty sum of measures of family `F` is the zero term `0 u_F`, the literal in `F`'s fallback unit (the unit with literal factor 1, else the first unit with a literal factor, else the first unit), with the fold's origin as its owner: its outcome, open keys and asked keys are the empty sum's, so a dynamic fallback unit whose scale vetoes makes the empty sum veto. The checker computes the zero term; it is not written in the source.
-- A sum, a difference, an average, a minimum, a maximum or a choice of origin `several` has no owner, and is shown in a literal unit: the unit of its first operand (for a minimum, a maximum or a choice, of the value picked) if that unit is literal, else `F`'s first literal unit. A `min` or `max` over rows that each carry their own scales is therefore a value without an owner, like their `sum` and `avg`; the checker rejects it when `F` has no literal unit (6.3).
+- A sum, a difference, an average, a minimum, a maximum, a choice, or an end `lower r` / `upper r` of a range of origin `several` has no owner, and is shown in a literal unit: the unit of its first operand (for a minimum, a maximum, a choice or an end, of the value picked) if that unit is literal, else `F`'s first literal unit. A `min` or `max` over rows that each carry their own scales is therefore a value without an owner, like their `sum` and `avg`; the checker rejects it when `F` has no literal unit (6.3).
 - `count` never demands the per-element term and never vetoes because of an element.
 - `any` and `all` absorb like `or` and `and` (7.5).
 - `filter` and `sort` demand every element's term in list order. A veto in any element vetoes the result with the first such veto. `sort` is stable.
@@ -410,6 +417,12 @@ A projection `e.l` demands `e`, then the field `l`. A veto propagates.
 `e as u` on `meas(q, F, u₀, w)`: for a literal `u`, the result is `meas(q, F, u, w)`. For a dynamic `u`, demand `u`'s scale in `w` (typing guarantees `w`); if it is `val(s)` with `s > 0`, the result is `meas(q, F, u, w)`. A scale that is `0` or less gives `veto(computation(…))`. A scale that vetoes propagates. `e in u` gives `num(q / s)`. A literal `n u` with owner `w` is `meas(n · s, F, u, w)` with `s` demanded the same way. `e as u` on `dimv(q, d)` gives `meas(q, G, u, w)` for `u` of family `G`, with `w` from `G`'s scope origin.
 
 Shifting a date by a duration or a calendar period reads only the base magnitude: the base unit of a `duration` family is the second, of a `calendar` family the month.
+
+The span of a range, `r as u` and `r in u`:
+
+- On a range of measures of family `F`, with `u` of `F`: `(upper r - lower r) as u`. The difference keeps the owner of a range of one origin; for origin `several` it has no owner and a literal unit, so `u` must be literal (6.3). The width is computed before `u`'s scale is demanded.
+- On a date range, with `u` of a `duration` or `calendar` family `G`: the span as a base magnitude (exact seconds for a duration, whole months for a calendar), a fresh value of `G` owned by the scope origin of `G` (6.3), then converted to `u` as above. A dynamic `u` demands its scale in that owner.
+- A span in a family of another dimension is a static error.
 
 ## 8. Primitive interface
 
@@ -569,7 +582,7 @@ Stated over the core, relative to the primitive interface of section 8. Phase 1b
 3. **Determinism.** For every program and request, the outcome of every term and the demanded set are unique.
 4. **Veto provenance.** Every `veto(r)` outcome originates from an unprovided parameter (`missing`), a `veto` term, a primitive's veto, or a refinement failure. `r` is unchanged on the way, except that missing-data reasons merge by the union of their keys (7.4).
 5. **Explanation faithfulness.** Every outcome recorded in the demanded set equals the outcome evaluation produced for that term occurrence.
-6. **Dimension soundness.** No evaluation of an accepted program adds, subtracts, compares, builds a range of, or converts measure values of different dimensions.
+6. **Dimension soundness.** No evaluation of an accepted program adds, subtracts, compares, builds a range of, tests membership in a range of, or converts measure values of different dimensions. The two ends of every range of measures are of one family, and so are a value and the range it is tested against.
    - **Origin soundness.** If a term has type `measure(F, one(π))` and evaluates to `val(meas(q, F, u, w))`, then `π` evaluates to `val(w)`; a value in a dynamic unit always has an owner. So a conversion to a dynamic unit always finds its scale, and no evaluation meets a scale disagreement.
 7. **Stability and intake.** Under a request, consider any extension that adds values for keys that were unprovided and had no default.
    - If `open(e)` is empty, `e` has the same outcome under every such extension.

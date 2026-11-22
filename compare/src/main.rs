@@ -16,7 +16,8 @@ use lemma_core::eval::{evaluate as core_evaluate, Rendered, Request, RequestValu
 use lemma_core::limits::ResourceLimits;
 use lemma_core::parsing::{parse, source::SourceType as CoreSource};
 use lemma_core::rational::RationalInteger;
-use lemma_core::value::{ScaleSource, Value, VetoReason};
+use lemma_core::term::Scale;
+use lemma_core::value::{Value, VetoReason};
 
 const CORPUS: [&str; 3] = [
     "core/documentation/examples",
@@ -105,10 +106,10 @@ fn core_value(elaborated: &Elaborated, value: &Value) -> Normal {
             Box::new(core_value(elaborated, high)),
         ),
         Value::Measure(measure) => {
-            let (unit_name, _) =
+            let (unit_name, scale) =
                 &elaborated.checked.program.families[measure.family.0].units[measure.unit];
-            match measure.scales.get(&measure.unit) {
-                Some(ScaleSource::Literal(scale)) => {
+            match scale {
+                Scale::Literal(scale) => {
                     let magnitude = lemma_core::rational::try_div(&measure.base, scale)
                         .expect("BUG: a literal scale is positive");
                     match decimal(&magnitude) {
@@ -119,7 +120,17 @@ fn core_value(elaborated: &Elaborated, value: &Value) -> Normal {
                         other => other,
                     }
                 }
-                _ => Normal::Uncompared("a measure in a unit with a dynamic scale".to_string()),
+                // Zero is zero in every unit, whatever its positive scale.
+                Scale::Term(_) if measure.base.numer_is_zero() => match decimal(&measure.base) {
+                    Normal::Number(magnitude) => Normal::Measure {
+                        unit: unit_name.clone(),
+                        magnitude,
+                    },
+                    other => other,
+                },
+                Scale::Term(_) => {
+                    Normal::Uncompared("a measure in a unit with a dynamic scale".to_string())
+                }
             }
         }
         other => Normal::Uncompared(format!("{other:?}").chars().take(40).collect()),

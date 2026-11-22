@@ -1,13 +1,13 @@
 //! Values, outcomes and analyses (`CORE.md` sections 3 and 10).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use crate::date::Date;
 use crate::rational::RationalInteger;
 
 use super::eval::{FrameId, InstanceId};
-use super::term::{FamilyId, TermId};
+use super::term::{Dimension, FamilyId, TermId};
 
 /// A request key: the path of an open parameter (`CORE.md` 7.2).
 pub type Key = String;
@@ -42,13 +42,7 @@ impl Outcome {
     }
 }
 
-/// Where a unit's scale comes from (`CORE.md` 3.3).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ScaleSource {
-    Literal(RationalInteger),
-    Dynamic(Thunk),
-}
-
+/// `meas(q, F, u, w)` (`CORE.md` 3.1, 3.3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Measure {
     /// Magnitude in the base unit of the family.
@@ -56,8 +50,9 @@ pub struct Measure {
     pub family: FamilyId,
     /// Index of the unit the value is expressed in.
     pub unit: usize,
-    /// Scale environment, by unit index. A unit absent here has no agreed scale.
-    pub scales: Rc<BTreeMap<usize, ScaleSource>>,
+    /// The instance of the family's owner whose scales size the value: none for a
+    /// static family, and for a value of origin `several`.
+    pub owner: Option<InstanceId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,6 +61,8 @@ pub enum Value {
     Number(RationalInteger),
     Ratio(RationalInteger),
     Measure(Measure),
+    /// `dimv(q, d)`: an intermediate of dimension `d` with no named family (`CORE.md` 4.2).
+    Dim(RationalInteger, Dimension),
     Text(String),
     Date(Date),
     Time(crate::date::Time),

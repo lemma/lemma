@@ -12,7 +12,8 @@ use super::check::{check, node_name, Checked, CoreError, Graph, Node};
 use super::eval::{evaluate_reading_time, Request, RuleReport};
 use super::prim;
 use super::term::{
-    DefId, ImplicitId, Literal, Op, Program, ProgramBuilder, RootBinding, Scale, Term, TermId, Type,
+    DefId, ImplicitId, Literal, Op, Program, ProgramBuilder, RootBinding, Scale, Term, TermId,
+    Type, UnitOwner,
 };
 use super::value::{Outcome, Value};
 
@@ -177,6 +178,7 @@ fn body_terms(program: &Program, def: DefId) -> Vec<TermId> {
         .collect();
     for param in &decl.params {
         terms.extend(param.default);
+        terms.extend(param.origin);
         for predicate in &param.predicates {
             match predicate {
                 super::term::Predicate::Minimum(term) | super::term::Predicate::Maximum(term) => {
@@ -190,7 +192,7 @@ fn body_terms(program: &Program, def: DefId) -> Vec<TermId> {
 }
 
 /// Children of a term, in source order.
-fn children(term: &Term) -> Vec<TermId> {
+pub(crate) fn children(term: &Term) -> Vec<TermId> {
     match term {
         Term::Literal(_)
         | Term::EmptyList(_)
@@ -200,7 +202,10 @@ fn children(term: &Term) -> Vec<TermId> {
         | Term::Bound(_)
         | Term::Implicit(_)
         | Term::Rows { .. } => Vec::new(),
-        Term::MeasureLiteral { owner, .. } => owner.iter().copied().collect(),
+        Term::MeasureLiteral { owner, .. } => match owner {
+            UnitOwner::Term(owner) => vec![*owner],
+            UnitOwner::Scope | UnitOwner::Callee => Vec::new(),
+        },
         Term::Project { record, .. } => vec![*record],
         Term::Apply { args, provides, .. } => args
             .iter()
@@ -488,6 +493,10 @@ pub fn as_of(checked: &Checked, instant: &Date) -> Result<Checked, Vec<CoreError
                 let folded = rewriter.rewrite(default);
                 rewriter.builder.program_mut().defs[def.0].params[index].default = Some(folded);
             }
+            if let Some(origin) = rewriter.builder.program().def(def).params[index].origin {
+                let folded = rewriter.rewrite(origin);
+                rewriter.builder.program_mut().defs[def.0].params[index].origin = Some(folded);
+            }
         }
         for index in 0..rewriter.builder.program().def(def).providers.len() {
             let binding = rewriter.builder.program().def(def).providers[index].1;
@@ -658,7 +667,10 @@ impl Rewriter {
                 magnitude,
                 family,
                 unit,
-                owner: owner.map(|owner| self.rewrite(owner)),
+                owner: match owner {
+                    UnitOwner::Term(owner) => UnitOwner::Term(self.rewrite(owner)),
+                    other => other,
+                },
             },
             Term::Project { record, field } => Term::Project {
                 record: self.rewrite(record),

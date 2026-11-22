@@ -4,8 +4,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::prim;
+use super::query::{children, type_name};
 use super::term::{
-    CoreSpan, DefId, FamilyId, FoldKind, Literal, Op, Predicate, Program, Scale, Term, TermId, Type,
+    BinderId, CoreSpan, DefId, Dimension, FamilyId, FoldKind, Literal, Op, Predicate, Program,
+    Scale, Term, TermId, Type, UnitOwner,
 };
 use super::value::{Outcome, Value};
 
@@ -48,6 +50,129 @@ pub struct Checked {
     /// The static type of every typed term.
     pub types: HashMap<TermId, Type>,
     pub result_types: HashMap<(DefId, usize), Type>,
+    /// The origin of every typed term whose type holds a measure and that can have a
+    /// value (`CORE.md` 6.3), and of every `in` that sizes a value of another family,
+    /// an intermediate or a date span by its target's scope origin.
+    pub origins: HashMap<TermId, Origin>,
+}
+
+/// Which instance sizes the values of a measure term (`CORE.md` 3.3, 6.3).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Origin {
+    /// `·`: a static family; no instance is needed.
+    Static,
+    /// `one(π)`: every value of the term is sized by the instance `π` evaluates to.
+    One(Sizer),
+    /// `several`: no single instance is known.
+    Several,
+}
+
+/// `π` of `one(π)`: the instance evaluating the term or a term of its scope, then
+/// the fields projected from it, outermost last.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Sizer {
+    pub base: SizerBase,
+    pub fields: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SizerBase {
+    /// `self`.
+    Instance,
+    Term(TermId),
+}
+
+impl Sizer {
+    fn instance() -> Self {
+        Sizer {
+            base: SizerBase::Instance,
+            fields: Vec::new(),
+        }
+    }
+
+    /// The sizer a term denotes: a chain of projections from its innermost record.
+    fn of_term(program: &Program, term: TermId) -> Self {
+        let mut fields = Vec::new();
+        let mut base = term;
+        while let Term::Project { record, field } = program.term(base) {
+            fields.push(field.clone());
+            base = *record;
+        }
+        fields.reverse();
+        Sizer {
+            base: SizerBase::Term(base),
+            fields,
+        }
+    }
+}
+
+/// The family of the measures a value of `ty` holds: directly, or as the ends of a
+/// range or the elements of a list.
+pub fn measure_family(ty: &Type) -> Option<FamilyId> {
+    match ty {
+        Type::Measure(family) => Some(*family),
+        Type::Range(element) | Type::List(element) => measure_family(element),
+        _ => None,
+    }
+}
+
+/// The dimension of a scalar type: a family's, an intermediate's, or the empty one of
+/// a number or a ratio (`CORE.md` 4.2).
+fn dimension_of(program: &Program, ty: &Type) -> Option<Dimension> {
+    match ty {
+        Type::Measure(family) => Some(program.families[family.0].dimension.clone()),
+        Type::Dim(dimension) => Some(dimension.clone()),
+        Type::Number | Type::Ratio => Some(Dimension::new()),
+        _ => None,
+    }
+}
+
+/// Whether an operation on operands of these types is typed by dimension: a product,
+/// quotient or power of measures (`CORE.md` 4.2). Scaling a measure by a number or a
+/// ratio, and a quotient of one family, are not.
+pub fn is_product(op: Op, types: &[Type]) -> bool {
+    let dimensional = |ty: &Type| matches!(ty, Type::Measure(_) | Type::Dim(_));
+    match (op, types) {
+        (Op::Mul, [left, right]) => dimensional(left) && dimensional(right),
+        (Op::Div, [Type::Measure(left), Type::Measure(right)]) => left != right,
+        (Op::Div, [left, right]) => {
+            dimensional(right) && (dimensional(left) || *left == Type::Number)
+        }
+        (Op::Pow, [base, _]) => dimensional(base),
+        _ => false,
+    }
+}
+
+/// `+`, `-`, `choose` and lists: equal origins keep it, different ones give `several`.
+/// A term with no measure value adds nothing.
+fn join(left: Option<Origin>, right: Option<Origin>) -> Option<Origin> {
+    match (left, right) {
+        (None, other) | (other, None) => other,
+        (Some(left), Some(right)) if left == right => Some(left),
+        _ => Some(Origin::Several),
+    }
+}
+
+fn mentions(program: &Program, term: TermId, binder: BinderId) -> bool {
+    let mut work = vec![term];
+    while let Some(term) = work.pop() {
+        match program.term(term) {
+            Term::Bound(bound) if *bound == binder => return true,
+            other => work.extend(children(other)),
+        }
+    }
+    false
+}
+
+/// Whether `body` applies `owner`: a `uses` instance, possibly selected among versions.
+fn applies(program: &Program, body: TermId, owner: DefId) -> bool {
+    match program.term(body) {
+        Term::Apply { def, .. } => *def == owner,
+        Term::Select { candidates, .. } => candidates
+            .iter()
+            .all(|(_, candidate)| applies(program, *candidate, owner)),
+        _ => false,
+    }
 }
 
 /// A node of the dependency graph (`CORE.md` 6.2).
@@ -97,6 +222,8 @@ pub fn check(program: Program) -> Result<Checked, Vec<CoreError>> {
         for (index, family) in program.families.iter().enumerate() {
             for (unit, scale) in &family.units {
                 if let Scale::Term(term) = scale {
+                    // A scale is a term of the owner definition.
+                    typer.current = Some(family.owner);
                     match typer.type_of(*term) {
                         Ok(Type::Number) => {}
                         Ok(other) => errors.push(typer.error(
@@ -114,10 +241,12 @@ pub fn check(program: Program) -> Result<Checked, Vec<CoreError>> {
     if errors.is_empty() {
         let types = typer.memo;
         let result_types = typer.result_types;
+        let origins = typer.origins;
         Ok(Checked {
             program,
             types,
             result_types,
+            origins,
         })
     } else {
         Err(errors)
@@ -158,6 +287,9 @@ impl Graph {
                 if let Some(default) = param.default {
                     collect(program, def_id, default, &mut refs);
                 }
+                if let Some(origin) = param.origin {
+                    collect(program, def_id, origin, &mut refs);
+                }
                 for predicate in &param.predicates {
                     for term in predicate_terms(predicate) {
                         collect(program, def_id, term, &mut refs);
@@ -185,6 +317,31 @@ impl Graph {
             }
             nodes.push(Node::Def(def_id));
             edges.insert(Node::Def(def_id), def_refs);
+        }
+        // A literal sized by the instance whose parameter it binds reads that unit's
+        // scale in the callee: the bound parameter depends on the scale.
+        for term in &program.terms {
+            let Term::Apply {
+                def: callee, args, ..
+            } = term
+            else {
+                continue;
+            };
+            for (index, arg) in args {
+                for leaf in callee_sized_literals(program, *arg) {
+                    let Term::MeasureLiteral { family, unit, .. } = program.term(leaf) else {
+                        unreachable!("BUG: a callee-sized leaf is a measure literal");
+                    };
+                    if let Scale::Term(scale) = &program.families[family.0].units[*unit].1 {
+                        let mut refs = BTreeSet::new();
+                        collect(program, *callee, *scale, &mut refs);
+                        edges
+                            .get_mut(&Node::Param(*callee, *index))
+                            .expect("BUG: every parameter is a node")
+                            .extend(refs);
+                    }
+                }
+            }
         }
         Graph { nodes, edges }
     }
@@ -291,12 +448,14 @@ fn collect(program: &Program, def: DefId, term: TermId, refs: &mut BTreeSet<Node
             } => {
                 let family_decl = &program.families[family.0];
                 match owner {
-                    Some(owner) => work.push(*owner),
-                    None => {
+                    UnitOwner::Term(owner) => work.push(*owner),
+                    UnitOwner::Scope => {
                         if let Scale::Term(scale) = &family_decl.units[*unit].1 {
                             work.push(*scale);
                         }
                     }
+                    // Read in the callee's frame; `Graph::build` adds its edges.
+                    UnitOwner::Callee => {}
                 }
             }
             Term::Param { def, index } => {
@@ -375,6 +534,8 @@ fn collect(program: &Program, def: DefId, term: TermId, refs: &mut BTreeSet<Node
     }
 }
 
+const INTERMEDIATE: &str = "a product of measures whose dimension no named type in scope has can only be multiplied, divided, raised to a power or converted with `as` or `in`";
+
 struct Typer<'a> {
     program: &'a Program,
     /// The definition whose terms are being typed.
@@ -382,8 +543,11 @@ struct Typer<'a> {
     /// The unit families each definition sees: its own and those of the definitions it applies.
     visible: HashMap<DefId, Vec<FamilyId>>,
     result_types: HashMap<(DefId, usize), Type>,
-    binder_types: HashMap<super::term::BinderId, Type>,
+    binder_types: HashMap<BinderId, Type>,
     memo: HashMap<TermId, Type>,
+    origins: HashMap<TermId, Origin>,
+    result_origins: HashMap<(DefId, usize), Option<Origin>>,
+    binder_origins: HashMap<BinderId, Option<Origin>>,
 }
 
 fn unify(left: &Type, right: &Type) -> Option<Type> {
@@ -404,6 +568,9 @@ impl<'a> Typer<'a> {
             result_types: HashMap::new(),
             binder_types: HashMap::new(),
             memo: HashMap::new(),
+            origins: HashMap::new(),
+            result_origins: HashMap::new(),
+            binder_origins: HashMap::new(),
         }
     }
 
@@ -422,6 +589,10 @@ impl<'a> Typer<'a> {
             Node::Def(_) => Ok(()),
             Node::Param(def, index) => {
                 let param = &self.program.def(def).params[index];
+                if let Some(origin) = param.origin {
+                    self.type_of(origin)?;
+                }
+                let origin = self.param_origin(def, index, param.term)?;
                 if let Some(default) = param.default {
                     let ty = self.type_of(default)?;
                     if unify(&ty, &param.ty).is_none() {
@@ -430,6 +601,7 @@ impl<'a> Typer<'a> {
                             format!("default of '{}' is {ty}, expected {}", param.name, param.ty),
                         ));
                     }
+                    self.fits_origin(default, &param.name, origin)?;
                     self.constant_refinement(default, &param.predicates)?;
                 }
                 for predicate in &param.predicates {
@@ -461,6 +633,13 @@ impl<'a> Typer<'a> {
                     })?,
                     None => ty,
                 };
+                if let Type::Dim(_) = ty {
+                    return Err(
+                        self.error(body, format!("'{}' is {ty}: {INTERMEDIATE}", decl.name))
+                    );
+                }
+                let origin = self.origins.get(&body).cloned();
+                self.result_origins.insert((def, index), origin);
                 self.result_types.insert((def, index), ty);
                 Ok(())
             }
@@ -541,24 +720,46 @@ impl<'a> Typer<'a> {
             })
     }
 
-    /// The type of a product or quotient of two measures: the named family in scope
-    /// with the resulting dimension, or a number when the dimensions cancel.
+    /// The type of a product, quotient or power typed by dimension (`CORE.md` 4.2): a
+    /// number for the empty dimension, the one named family in scope with the dimension,
+    /// or else an intermediate.
     fn product_type(
         &self,
         term: TermId,
         op: Op,
-        left: FamilyId,
-        right: FamilyId,
+        operands: &[TermId],
+        types: &[Type],
     ) -> Result<Type, CoreError> {
-        let families = &self.program.families;
-        let mut dimension = families[left.0].dimension.clone();
-        let sign = if op == Op::Mul { 1 } else { -1 };
-        for (base, exponent) in &families[right.0].dimension {
-            let entry = dimension.entry(*base).or_insert(0);
-            *entry += sign * exponent;
-            if *entry == 0 {
-                dimension.remove(base);
+        let program = self.program;
+        let dimension_or_error = |ty: &Type| {
+            dimension_of(program, ty).ok_or_else(|| self.error(term, format!("{op:?} on {ty}")))
+        };
+        let scale = |dimension: &mut Dimension, other: &Dimension, factor: i32| {
+            for (base, exponent) in other {
+                let entry = dimension.entry(*base).or_insert(0);
+                *entry += factor * exponent;
+                if *entry == 0 {
+                    dimension.remove(base);
+                }
             }
+        };
+        let mut dimension = dimension_or_error(&types[0])?;
+        match op {
+            Op::Mul | Op::Div => {
+                let right = dimension_or_error(&types[1])?;
+                scale(&mut dimension, &right, if op == Op::Mul { 1 } else { -1 });
+            }
+            Op::Pow => {
+                let Some(exponent) = integer_literal(program, operands[1]) else {
+                    return Err(self.error(
+                        operands[1],
+                        "a power of a measure needs an integer literal exponent".to_string(),
+                    ));
+                };
+                let base = std::mem::take(&mut dimension);
+                scale(&mut dimension, &base, exponent);
+            }
+            _ => unreachable!("BUG: {op:?} is not typed by dimension"),
         }
         if dimension.is_empty() {
             return Ok(Type::Number);
@@ -569,12 +770,15 @@ impl<'a> Typer<'a> {
         let candidates: Vec<FamilyId> = self.visible[&current]
             .iter()
             .copied()
-            .filter(|family| families[family.0].dimension == dimension)
+            .filter(|family| program.families[family.0].dimension == dimension)
             .collect();
         match candidates.as_slice() {
             [family] => Ok(Type::Measure(*family)),
-            [] => todo!("a product of measures whose dimension no named type in scope has; the engine allows it as an intermediate"),
-            _ => Err(self.error(term, "a product of measures matches more than one named type in scope".to_string())),
+            [] => Ok(Type::Dim(dimension)),
+            _ => Err(self.error(
+                term,
+                "a product of measures matches more than one named type in scope".to_string(),
+            )),
         }
     }
 
@@ -583,8 +787,326 @@ impl<'a> Typer<'a> {
             return Ok(ty.clone());
         }
         let ty = self.infer(term)?;
+        self.intermediates_in_products(term)?;
+        if let Some(origin) = self.origin(term, &ty)? {
+            if let (Type::Measure(family), Origin::Several) = (&ty, &origin) {
+                if self.program.families[family.0]
+                    .first_literal_unit()
+                    .is_none()
+                {
+                    return Err(self.error(
+                        term,
+                        format!(
+                            "a {} from several instances has no unit to be shown in: none of its units has a literal scale",
+                            type_name(self.program, &ty)
+                        ),
+                    ));
+                }
+            }
+            self.origins.insert(term, origin);
+        }
         self.memo.insert(term, ty.clone());
         Ok(ty)
+    }
+
+    /// `dim(d)` is only an operand of `*`, `/`, `^`, `as` and `in` (`CORE.md` 4.2).
+    fn intermediates_in_products(&self, term: TermId) -> Result<(), CoreError> {
+        let program = self.program;
+        if matches!(
+            program.term(term),
+            Term::Op {
+                op: Op::Mul | Op::Div | Op::Pow,
+                ..
+            } | Term::As { .. }
+                | Term::InUnit { .. }
+        ) {
+            return Ok(());
+        }
+        for child in children(program.term(term)) {
+            if let Some(ty @ Type::Dim(_)) = self.memo.get(&child) {
+                return Err(self.error(child, format!("this is {ty}: {INTERMEDIATE}")));
+            }
+        }
+        Ok(())
+    }
+
+    /// The scope origin of `family` in the current definition (`CORE.md` 6.3): `self`
+    /// when it owns the family, the one `uses` instance that owns it, `·` for a static
+    /// family, and otherwise `several`.
+    fn scope_origin(&self, family: FamilyId) -> Origin {
+        let program = self.program;
+        let decl = &program.families[family.0];
+        if decl.is_static() {
+            return Origin::Static;
+        }
+        let current = self
+            .current
+            .expect("BUG: terms are typed within a definition");
+        if decl.owner == current {
+            return Origin::One(Sizer::instance());
+        }
+        let instances: Vec<TermId> = program
+            .def(current)
+            .results
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| applies(program, program.result_body(current, *index), decl.owner))
+            .map(|(_, result)| result.term)
+            .collect();
+        match instances.as_slice() {
+            [instance] => Origin::One(Sizer {
+                base: SizerBase::Term(*instance),
+                fields: Vec::new(),
+            }),
+            _ => Origin::Several,
+        }
+    }
+
+    /// The origin of a parameter, in its own definition (`CORE.md` 6.3).
+    fn param_origin(
+        &self,
+        def: DefId,
+        index: usize,
+        at: TermId,
+    ) -> Result<Option<Origin>, CoreError> {
+        let program = self.program;
+        let param = &program.def(def).params[index];
+        let Some(family) = measure_family(&param.ty) else {
+            return Ok(None);
+        };
+        let decl = &program.families[family.0];
+        if decl.is_static() {
+            return Ok(Some(Origin::Static));
+        }
+        if decl.owner == def {
+            return Ok(Some(Origin::One(Sizer::instance())));
+        }
+        match param.origin {
+            Some(origin) => Ok(Some(Origin::One(Sizer::of_term(program, origin)))),
+            None => Err(self.error(
+                at,
+                format!(
+                    "'{}' is a {} owned by '{}', whose scales are dynamic: its type must be named through the uses instance that sizes it",
+                    param.name,
+                    type_name(program, &param.ty),
+                    program.def(decl.owner).name
+                ),
+            )),
+        }
+    }
+
+    /// The origin of field `field` of `callee`, in the callee.
+    fn field_origin(
+        &self,
+        callee: DefId,
+        field: &str,
+        at: TermId,
+    ) -> Result<Option<Origin>, CoreError> {
+        let program = self.program;
+        let decl = program.def(callee);
+        if let Some(index) = decl.params.iter().position(|param| param.name == field) {
+            return self.param_origin(callee, index, at);
+        }
+        let index = decl
+            .results
+            .iter()
+            .position(|result| result.name == field)
+            .expect("BUG: typing resolved the field");
+        match self.result_origins.get(&(callee, index)) {
+            Some(origin) => Ok(origin.clone()),
+            // A result read through a self-list before it is typed: only its declared
+            // type is known, so its values are of no one instance.
+            None => Ok(decl.results[index]
+                .declared
+                .as_ref()
+                .and_then(measure_family)
+                .map(|family| {
+                    if program.families[family.0].is_static() {
+                        Origin::Static
+                    } else {
+                        Origin::Several
+                    }
+                })),
+        }
+    }
+
+    /// A projection lifts the field's origin into the caller (`CORE.md` 6.3): `self`
+    /// becomes the record, a field `x` of the callee becomes `record.x`, and any other
+    /// origin, one that reads an implicit parameter, becomes `several`.
+    fn lift(&self, origin: Option<Origin>, record: TermId, callee: DefId) -> Option<Origin> {
+        let program = self.program;
+        let Some(Origin::One(sizer)) = origin else {
+            return origin;
+        };
+        let mut lifted = Sizer::of_term(program, record);
+        match sizer.base {
+            SizerBase::Instance => {}
+            SizerBase::Term(base) => match program.term(base) {
+                Term::Param { def, index } if *def == callee => {
+                    lifted
+                        .fields
+                        .push(program.def(callee).params[*index].name.clone());
+                }
+                Term::Result { def, index } if *def == callee => {
+                    lifted
+                        .fields
+                        .push(program.def(callee).results[*index].name.clone());
+                }
+                _ => return Some(Origin::Several),
+            },
+        }
+        lifted.fields.extend(sizer.fields);
+        Some(Origin::One(lifted))
+    }
+
+    /// The origin of a list operator's result outside it: `several` when the body's
+    /// origin mentions the binder.
+    fn outside(&self, body: TermId, binder: BinderId) -> Option<Origin> {
+        match self.origins.get(&body) {
+            Some(Origin::One(Sizer {
+                base: SizerBase::Term(base),
+                ..
+            })) if mentions(self.program, *base, binder) => Some(Origin::Several),
+            other => other.cloned(),
+        }
+    }
+
+    /// The origin of a term of type `ty` (`CORE.md` 6.3), from its operands' origins.
+    fn origin(&self, term: TermId, ty: &Type) -> Result<Option<Origin>, CoreError> {
+        let program = self.program;
+        let Some(family) = measure_family(ty) else {
+            return Ok(None);
+        };
+        let decl = &program.families[family.0];
+        if decl.is_static() {
+            return Ok(Some(Origin::Static));
+        }
+        let of = |term: &TermId| self.origins.get(term).cloned();
+        Ok(match program.term(term) {
+            Term::MeasureLiteral { owner, .. } => Some(match owner {
+                UnitOwner::Term(owner) => Origin::One(Sizer::of_term(program, *owner)),
+                // A literal binding a parameter is evaluated in the callee's frame.
+                UnitOwner::Callee => Origin::One(Sizer::instance()),
+                UnitOwner::Scope => {
+                    let current = self
+                        .current
+                        .expect("BUG: terms are typed within a definition");
+                    if decl.owner != current {
+                        return Err(self.error(
+                            term,
+                            format!(
+                                "a literal of a {} owned by '{}', whose scales are dynamic, needs the instance that sizes it",
+                                type_name(program, ty),
+                                program.def(decl.owner).name
+                            ),
+                        ));
+                    }
+                    Origin::One(Sizer::instance())
+                }
+            }),
+            Term::Param { def, index } => self.param_origin(*def, *index, term)?,
+            Term::Result { def, index } => self
+                .result_origins
+                .get(&(*def, *index))
+                .cloned()
+                .expect("BUG: results are typed in dependency order"),
+            Term::Bound(binder) => self
+                .binder_origins
+                .get(binder)
+                .cloned()
+                .expect("BUG: a binder is typed by its list operator before its body"),
+            Term::Project { record, field } => match &self.memo[record] {
+                Type::Instance(callee) => {
+                    let origin = self.field_origin(*callee, field, term)?;
+                    self.lift(origin, *record, *callee)
+                }
+                Type::Versions(callees) => {
+                    let mut joined = None;
+                    for callee in callees {
+                        let origin = self.field_origin(*callee, field, term)?;
+                        joined = join(joined, self.lift(origin, *record, *callee));
+                    }
+                    joined
+                }
+                other => unreachable!("BUG: a projection on {other} is typed"),
+            },
+            Term::Op { op, operands } => {
+                let types: Vec<Type> = operands
+                    .iter()
+                    .map(|operand| self.memo[operand].clone())
+                    .collect();
+                if is_product(*op, &types) {
+                    Some(self.scope_origin(family))
+                } else {
+                    match op {
+                        Op::Add | Op::Sub | Op::RangeOf => join(of(&operands[0]), of(&operands[1])),
+                        // Scaling by a number or a ratio keeps the measure's origin.
+                        Op::Mul | Op::Div => operands
+                            .iter()
+                            .zip(&types)
+                            .filter(|(_, ty)| measure_family(ty).is_some())
+                            .map(|(operand, _)| of(operand))
+                            .fold(None, join),
+                        Op::Abs | Op::Lower | Op::Upper => of(&operands[0]),
+                        other => unreachable!("BUG: {other:?} gives a measure"),
+                    }
+                }
+            }
+            Term::As {
+                operand,
+                family: target,
+                ..
+            } => {
+                if measure_family(&self.memo[operand]) == Some(*target) {
+                    of(operand)
+                } else {
+                    Some(self.scope_origin(*target))
+                }
+            }
+            Term::Choose { default, branches } => branches
+                .iter()
+                .fold(of(default), |joined, (_, body)| join(joined, of(body))),
+            Term::ListLiteral(elements) => elements.iter().map(of).fold(None, join),
+            Term::Append { left, right } => join(of(left), of(right)),
+            Term::EmptyList(_) => None,
+            Term::Map { binder, body, .. } => self.outside(*body, *binder),
+            Term::Fold {
+                kind, binder, body, ..
+            } => match (kind, self.outside(*body, *binder)) {
+                // An empty sum is the zero literal, which fits every origin; with no
+                // element of any origin, it has no owner.
+                (FoldKind::Sum, None) => Some(Origin::Several),
+                (_, origin) => origin,
+            },
+            Term::Filter { list, .. }
+            | Term::Sort { list, .. }
+            | Term::Top { list, .. }
+            | Term::First(list)
+            | Term::Last(list)
+            | Term::Find { list, .. } => of(list),
+            Term::Round { operand, .. } => of(operand),
+            other => unreachable!("BUG: {other:?} has a measure type"),
+        })
+    }
+
+    /// An argument or a default of a parameter of a dynamic family must have the
+    /// parameter's origin (`CORE.md` 6.3).
+    fn fits_origin(
+        &self,
+        value: TermId,
+        name: &str,
+        expected: Option<Origin>,
+    ) -> Result<(), CoreError> {
+        match (expected, self.origins.get(&value)) {
+            (Some(Origin::Static) | None, _) | (_, None) => Ok(()),
+            (Some(expected), Some(actual)) if expected == *actual => Ok(()),
+            _ => Err(self.error(
+                value,
+                format!(
+                    "'{name}' is sized by the scales of one instance and this value by another's; bind a literal, which the bound instance sizes, or a value of the same instance"
+                ),
+            )),
+        }
     }
 
     fn infer(&mut self, term: TermId) -> Result<Type, CoreError> {
@@ -599,14 +1121,24 @@ impl<'a> Typer<'a> {
                 Literal::Time(_) => Type::Time,
             }),
             Term::MeasureLiteral { family, owner, .. } => {
-                if let Some(owner) = owner {
-                    let owner_type = self.type_of(*owner)?;
-                    let expected = Type::Instance(program.families[family.0].owner);
-                    if owner_type != expected {
+                match owner {
+                    UnitOwner::Term(owner) => {
+                        let owner_type = self.type_of(*owner)?;
+                        let expected = Type::Instance(program.families[family.0].owner);
+                        if owner_type != expected {
+                            return Err(self.error(
+                                term,
+                                format!("unit owner is {owner_type}, expected {expected}"),
+                            ));
+                        }
+                    }
+                    UnitOwner::Scope => {}
+                    // Typed by the application whose argument it is.
+                    UnitOwner::Callee => {
                         return Err(self.error(
                             term,
-                            format!("unit owner is {owner_type}, expected {expected}"),
-                        ));
+                            "a literal sized by the instance it binds is only an argument of an application of its family's owner".to_string(),
+                        ))
                     }
                 }
                 Ok(Type::Measure(*family))
@@ -664,12 +1196,40 @@ impl<'a> Typer<'a> {
                 }
                 for (index, arg) in args {
                     let param = &program.def(*def).params[*index];
+                    // A literal in a binding is sized by the instance it binds, so it
+                    // always fits the parameter's origin (`CORE.md` 6.3).
+                    let leaves = callee_sized_literals(program, *arg);
+                    for leaf in &leaves {
+                        let Term::MeasureLiteral { family, .. } = program.term(*leaf) else {
+                            unreachable!("BUG: a callee-sized leaf is a measure literal");
+                        };
+                        if program.families[family.0].owner != *def {
+                            return Err(self.error(
+                                *leaf,
+                                format!(
+                                    "a literal sized by the instance it binds is an argument of '{}', which does not own its unit",
+                                    program.def(*def).name
+                                ),
+                            ));
+                        }
+                        let ty = Type::Measure(*family);
+                        if let Some(origin) = self.origin(*leaf, &ty)? {
+                            self.origins.insert(*leaf, origin);
+                        }
+                        self.memo.insert(*leaf, ty);
+                    }
+                    let callee_sized = !leaves.is_empty();
                     let ty = self.type_of(*arg)?;
                     if unify(&ty, &param.ty).is_none() {
                         return Err(self.error(
                             *arg,
                             format!("argument '{}' is {ty}, expected {}", param.name, param.ty),
                         ));
+                    }
+                    if !callee_sized {
+                        let expected = self.param_origin(*def, *index, *arg)?;
+                        let expected = self.lift(expected, term, *def);
+                        self.fits_origin(*arg, &param.name, expected)?;
                     }
                 }
                 Ok(Type::Instance(*def))
@@ -710,12 +1270,34 @@ impl<'a> Typer<'a> {
                     .iter()
                     .map(|operand| self.type_of(*operand))
                     .collect::<Result<Vec<_>, _>>()?;
-                if let (Op::Mul | Op::Div, [Type::Measure(left), Type::Measure(right)]) =
-                    (op, types.as_slice())
-                {
-                    if !(*op == Op::Div && left == right) {
-                        return self.product_type(term, *op, *left, *right);
+                if !matches!(op, Op::Mul | Op::Div | Op::Pow) {
+                    if let Some((operand, ty)) = operands
+                        .iter()
+                        .zip(&types)
+                        .find(|(_, ty)| matches!(ty, Type::Dim(_)))
+                    {
+                        return Err(self.error(*operand, format!("this is {ty}: {INTERMEDIATE}")));
                     }
+                }
+                match (op, types.as_slice()) {
+                    (
+                        Op::Add | Op::Sub,
+                        [Type::Number, Type::Ratio] | [Type::Ratio, Type::Number],
+                    ) => {
+                        return Err(self.error(
+                            term,
+                            "a number plus or minus a ratio is ambiguous: write `n * (100% + r)` or `n + n * r`".to_string(),
+                        ))
+                    }
+                    (Op::Div, [Type::Ratio, Type::Measure(_) | Type::Dim(_)]) => {
+                        return Err(
+                            self.error(term, "a ratio divided by a measure has no kind".to_string())
+                        )
+                    }
+                    _ => {}
+                }
+                if is_product(*op, &types) {
+                    return self.product_type(term, *op, operands, &types);
                 }
                 let ty = op_type(program, *op, &types).ok_or_else(|| {
                     self.error(
@@ -753,17 +1335,40 @@ impl<'a> Typer<'a> {
                 unit,
             } => {
                 let ty = self.type_of(*operand)?;
-                let family = match ty {
+                let target_decl = &program.families[target.0];
+                let no_relabel = |from: &str| {
+                    let unit = &target_decl.units[*unit].0;
+                    self.error(
+                        term,
+                        format!(
+                            "'{unit}' measures another dimension than this {from}, and a conversion does not relabel; write the number out, as in `(x in {}) * 1 {unit}`",
+                            match &ty {
+                                Type::Measure(family) => {
+                                    let family = &program.families[family.0];
+                                    family.units[family.fallback_unit()].0.clone()
+                                }
+                                _ => "its unit".to_string(),
+                            }
+                        ),
+                    )
+                };
+                let family = match &ty {
                     Type::Measure(family) => {
-                        if family != *target {
-                            todo!("a conversion into another unit family keeps the magnitude (relabel); not implemented in the core yet");
+                        if program.families[family.0].dimension != target_decl.dimension {
+                            return Err(no_relabel(&type_name(program, &ty)));
                         }
-                        family
+                        *target
+                    }
+                    Type::Dim(dimension) => {
+                        if *dimension != target_decl.dimension {
+                            return Err(no_relabel("product"));
+                        }
+                        *target
                     }
                     // `lo...hi as unit`: the width of the range (`SUGAR.md` section 6).
-                    Type::Range(element) => match *element {
-                        Type::Measure(family) if family == *target => family,
-                        Type::Date if program.families[target.0].kind.is_some() => *target,
+                    Type::Range(element) => match element.as_ref() {
+                        Type::Measure(family) if family == target => *family,
+                        Type::Date if target_decl.kind.is_some() => *target,
                         other => {
                             return Err(self.error(
                                 term,
@@ -774,10 +1379,33 @@ impl<'a> Typer<'a> {
                     other => return Err(self.error(term, format!("unit conversion of {other}"))),
                 };
                 assert!(
-                    *unit < program.families[family.0].units.len(),
+                    *unit < target_decl.units.len(),
                     "BUG: unit index {unit} outside family {}",
                     family.0
                 );
+                // A value of another family, an intermediate or a date span takes the
+                // target's scope origin (`CORE.md` 7.11); `in` records it, as its
+                // number has no origin of its own.
+                let origin = if measure_family(&ty) == Some(*target) {
+                    self.origins.get(operand).cloned()
+                } else {
+                    let origin = self.scope_origin(*target);
+                    if matches!(program.term(term), Term::InUnit { .. }) {
+                        self.origins.insert(term, origin.clone());
+                    }
+                    Some(origin)
+                };
+                // Converting to a dynamic unit needs the one instance that sizes the
+                // value (`CORE.md` 3.3, 6.3).
+                if !target_decl.is_literal(*unit) && origin == Some(Origin::Several) {
+                    return Err(self.error(
+                        term,
+                        format!(
+                            "'{}' has a dynamic scale, and this value is not sized by one instance: convert the values before combining them",
+                            target_decl.units[*unit].0
+                        ),
+                    ));
+                }
                 Ok(match program.term(term) {
                     Term::As { .. } => Type::Measure(family),
                     _ => Type::Number,
@@ -833,6 +1461,8 @@ impl<'a> Typer<'a> {
                     other => return Err(self.error(*list, format!("list operator on {other}"))),
                 };
                 self.binder_types.insert(*binder, element.clone());
+                let element_origin = self.origins.get(list).cloned();
+                self.binder_origins.insert(*binder, element_origin);
                 let body_type = self.type_of(*body)?;
                 match program.term(term) {
                     Term::Map { .. } => Ok(Type::List(Box::new(body_type))),
@@ -887,7 +1517,24 @@ impl<'a> Typer<'a> {
                 let step_type = self.type_of(*step)?;
                 match (&ty, &step_type) {
                     (Type::Number, Type::Number) | (Type::Ratio, Type::Ratio) => Ok(step_type),
-                    (Type::Measure(a), Type::Measure(b)) if a == b => Ok(step_type),
+                    (Type::Measure(a), Type::Measure(b)) if a == b => {
+                        // The result keeps the operand's owner and takes the step's
+                        // unit, so a step in a dynamic unit must be the operand's scale.
+                        let Term::MeasureLiteral { unit, .. } = program.term(*step) else {
+                            unreachable!(
+                                "BUG: a positive literal step of a measure is a measure literal"
+                            );
+                        };
+                        if !program.families[b.0].is_literal(*unit)
+                            && self.origins.get(step) != self.origins.get(operand)
+                        {
+                            return Err(self.error(
+                                *step,
+                                "a rounding step in a unit with a dynamic scale must be sized by the instance that sizes the value".to_string(),
+                            ));
+                        }
+                        Ok(step_type)
+                    }
                     (Type::Never, _) => Ok(step_type),
                     _ => Err(self.error(*step, format!("a {step_type} step does not fit a {ty}"))),
                 }
@@ -934,6 +1581,40 @@ impl<'a> Typer<'a> {
                 span: self.program.span(term),
             }),
         }
+    }
+}
+
+/// The literals sized by the instance they bind in an argument: the argument itself,
+/// or both ends of a range literal. Such an argument reads nothing of the caller and
+/// is evaluated in the callee's frame (`CORE.md` 6.3).
+pub fn callee_sized_literals(program: &Program, arg: TermId) -> Vec<TermId> {
+    let callee = |term: &TermId| {
+        matches!(
+            program.term(*term),
+            Term::MeasureLiteral {
+                owner: UnitOwner::Callee,
+                ..
+            }
+        )
+    };
+    match program.term(arg) {
+        Term::MeasureLiteral {
+            owner: UnitOwner::Callee,
+            ..
+        } => vec![arg],
+        Term::Op {
+            op: Op::RangeOf,
+            operands,
+        } if operands.iter().all(callee) => operands.clone(),
+        _ => Vec::new(),
+    }
+}
+
+/// An integer exponent written as a literal, negative allowed (`CORE.md` 4.2).
+fn integer_literal(program: &Program, term: TermId) -> Option<i32> {
+    match program.term(term) {
+        Term::Literal(Literal::Number(value)) if value.is_integer() => value.numer_to_i32(),
+        _ => None,
     }
 }
 
@@ -1034,9 +1715,8 @@ fn op_type(program: &Program, op: Op, types: &[Type]) -> Option<Type> {
                 },
                 Op::In => match (&left, &right) {
                     (value, Range(element)) if unify(value, element).is_some() => Some(Bool),
-                    (Date, Range(element)) if **element == Time => {
-                        todo!("a date tested against a time range projects its clock")
-                    }
+                    // `to_time(d) in r` (`CORE.md` 8).
+                    (Date, Range(element)) if **element == Time => Some(Bool),
                     _ => None,
                 },
                 Op::Add | Op::Sub => match (&left, &right) {
@@ -1047,13 +1727,14 @@ fn op_type(program: &Program, op: Op, types: &[Type]) -> Option<Type> {
                         Some(left.clone())
                     }
                     (Measure(f), Date) if op == Op::Add && kind(f).is_some() => Some(Date),
-                    (Measure(f), Time) if op == Op::Add && kind(f) == Some(crate::term::FamilyKind::Duration) => Some(Time),
+                    (Measure(f), Time)
+                        if op == Op::Add && kind(f) == Some(crate::term::FamilyKind::Duration) =>
+                    {
+                        Some(Time)
+                    }
                     (Number, Number) => Some(Number),
                     (Ratio, Ratio) => Some(Ratio),
                     (Measure(a), Measure(b)) if a == b => Some(Measure(*a)),
-                    (Number, Ratio) | (Ratio, Number) => {
-                        todo!("addition of a number and a ratio is not defined in CORE.md yet")
-                    }
                     (Never, Never) => Some(Never),
                     _ => None,
                 },
@@ -1063,24 +1744,29 @@ fn op_type(program: &Program, op: Op, types: &[Type]) -> Option<Type> {
                     (Measure(f), Number | Ratio) | (Number | Ratio, Measure(f)) => {
                         Some(Measure(*f))
                     }
-                    (Measure(_), Measure(_)) => {
-                        unreachable!("BUG: products of measures are typed by product_type")
-                    }
-                    (Never, Never) => Some(Never),
+                    (Dim(d), Number | Ratio) | (Number | Ratio, Dim(d)) => Some(Dim(d.clone())),
+                    // A product of a measure and a veto: `resolve` gave the veto the
+                    // measure's type, and the term always vetoes.
+                    (Measure(_) | Dim(_), Measure(_) | Dim(_)) | (Never, Never) => Some(Never),
                     _ => None,
                 },
                 Op::Div => match (&left, &right) {
                     (Number, Number) => Some(Number),
                     (Measure(f), Number | Ratio) => Some(Measure(*f)),
+                    (Dim(d), Number | Ratio) => Some(Dim(d.clone())),
                     (Measure(a), Measure(b)) if a == b => Some(Number),
-                    (Ratio, Ratio) | (Number, Ratio) | (Ratio, Number) => {
-                        todo!("division involving ratios is not defined in CORE.md yet")
-                    }
-                    (Never, Never) => Some(Never),
+                    // A quotient has the numerator's kind (`CORE.md` 4.2).
+                    (Ratio, Ratio) | (Ratio, Number) => Some(Ratio),
+                    (Number, Ratio) => Some(Number),
+                    (Measure(_) | Dim(_), Measure(_) | Dim(_)) | (Never, Never) => Some(Never),
                     _ => None,
                 },
                 Op::Gt | Op::Lt | Op::Ge | Op::Le => match (&left, &right) {
-                    (Number, Number) | (Ratio, Ratio) | (Date, Date) | (Time, Time) | (Never, Never) => Some(Bool),
+                    (Number, Number)
+                    | (Ratio, Ratio)
+                    | (Date, Date)
+                    | (Time, Time)
+                    | (Never, Never) => Some(Bool),
                     (Measure(a), Measure(b)) if a == b => Some(Bool),
                     _ => None,
                 },
@@ -1097,9 +1783,8 @@ fn op_type(program: &Program, op: Op, types: &[Type]) -> Option<Type> {
                 },
                 Op::Pow => match (&left, &right) {
                     (Number, Number) | (Never, Never) => Some(Number),
-                    (Ratio | Measure(_), Number) => todo!(
-                        "powers of ratios and measures change their unit; the dimension algebra of CORE.md 4.2 is not implemented"
-                    ),
+                    // A power has the base's kind; one of a measure is typed as a product.
+                    (Ratio, Number) => Some(Ratio),
                     _ => None,
                 },
                 Op::Mod => match (&left, &right) {

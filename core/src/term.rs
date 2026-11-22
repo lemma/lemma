@@ -39,6 +39,9 @@ pub enum Type {
     Number,
     Ratio,
     Measure(FamilyId),
+    /// An intermediate product or quotient of measures whose dimension no named
+    /// family in scope has (`CORE.md` 4.2). Only `*`, `/`, `^`, `as` and `in` take it.
+    Dim(Dimension),
     Text,
     Date,
     Time,
@@ -59,6 +62,15 @@ impl std::fmt::Display for Type {
             Type::Number => write!(f, "number"),
             Type::Ratio => write!(f, "ratio"),
             Type::Measure(family) => write!(f, "measure#{}", family.0),
+            Type::Dim(dimension) => write!(
+                f,
+                "dimension {}",
+                dimension
+                    .iter()
+                    .map(|(base, exponent)| format!("#{}^{exponent}", base.0))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            ),
             Type::Text => write!(f, "text"),
             Type::Date => write!(f, "date"),
             Type::Time => write!(f, "time"),
@@ -160,14 +172,12 @@ pub enum FoldKind {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Term {
     Literal(Literal),
-    /// `magnitude unit`, with the scale read from `owner` (an instance). Without an
-    /// owner, the scales are the enclosing instance's when it owns the family, and
-    /// otherwise the family's literal scales, which need no instance.
+    /// `magnitude unit`, sized by the instance `owner` names (`CORE.md` 3.3, 7.11).
     MeasureLiteral {
         magnitude: RationalInteger,
         family: FamilyId,
         unit: usize,
-        owner: Option<TermId>,
+        owner: UnitOwner,
     },
     Param {
         def: DefId,
@@ -281,6 +291,20 @@ pub enum Term {
     },
 }
 
+/// The instance that sizes a measure literal (`CORE.md` 6.3, `OwnKind` in
+/// `core/lean/LemmaCore/Basic.lean`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum UnitOwner {
+    /// The enclosing instance when its definition owns the family; no instance for a
+    /// static family. A dynamic family owned by another definition needs `Term`.
+    Scope,
+    /// The instance the term evaluates to.
+    Term(TermId),
+    /// The instance whose parameter the literal binds: the literal is a direct argument
+    /// of an application of the family's owner, evaluated in the callee's frame.
+    Callee,
+}
+
 #[derive(Debug, Clone)]
 pub enum Predicate {
     Minimum(TermId),
@@ -294,6 +318,9 @@ pub struct ParamDecl {
     pub ty: Type,
     pub default: Option<TermId>,
     pub predicates: Vec<Predicate>,
+    /// For a measure of a dynamic family owned by another definition: the instance
+    /// term (a `uses` instance) whose scales size the parameter's values (`CORE.md` 6.3).
+    pub origin: Option<TermId>,
     pub term: TermId,
 }
 
@@ -330,6 +357,42 @@ pub struct Family {
     /// Exponents of base families (`CORE.md` 4.2). A family of literal units is its
     /// own base; a family of compound units has the product of its factors'.
     pub dimension: Dimension,
+}
+
+impl Family {
+    /// A family whose units are all literal: no instance sizes its values (`CORE.md` 3.3).
+    pub fn is_static(&self) -> bool {
+        self.units
+            .iter()
+            .all(|(_, scale)| matches!(scale, Scale::Literal(_)))
+    }
+
+    pub fn is_literal(&self, unit: usize) -> bool {
+        matches!(self.units[unit].1, Scale::Literal(_))
+    }
+
+    /// The first unit with a literal scale, if any.
+    pub fn first_literal_unit(&self) -> Option<usize> {
+        self.units
+            .iter()
+            .position(|(_, scale)| matches!(scale, Scale::Literal(_)))
+    }
+
+    /// The unit a value of the family is shown in when no operand gives one: the unit
+    /// with literal factor 1, else the first unit with a literal factor, else the first
+    /// unit (`CORE.md` 7.10).
+    pub fn fallback_unit(&self) -> usize {
+        assert!(
+            !self.units.is_empty(),
+            "BUG: a family that types a term has at least one unit"
+        );
+        let one = crate::rational::rational_new(1, 1);
+        self.units
+            .iter()
+            .position(|(_, scale)| matches!(scale, Scale::Literal(factor) if *factor == one))
+            .or_else(|| self.first_literal_unit())
+            .unwrap_or(0)
+    }
 }
 
 /// A dimension: base families and their non-zero exponents.
@@ -509,9 +572,19 @@ impl ProgramBuilder {
             ty,
             default,
             predicates,
+            origin: None,
             term,
         });
         term
+    }
+
+    /// Names the instance that sizes a parameter of a dynamic family owned by another
+    /// definition: the `uses` instance its type was named through.
+    pub fn param_origin(&mut self, param: TermId, origin: TermId) {
+        let Term::Param { def, index } = self.program.terms[param.0].clone() else {
+            panic!("BUG: param_origin expects a parameter term");
+        };
+        self.program.defs[def.0].params[index].origin = Some(origin);
     }
 
     /// Declares a result; its body is set with `define`.
@@ -652,7 +725,26 @@ impl ProgramBuilder {
             magnitude: crate::rational::rational_new(numer, denom),
             family,
             unit,
-            owner,
+            owner: match owner {
+                Some(owner) => UnitOwner::Term(owner),
+                None => UnitOwner::Scope,
+            },
+        })
+    }
+
+    /// A measure literal sized by the instance whose parameter it binds.
+    pub fn callee_measure(
+        &mut self,
+        numer: i64,
+        denom: i64,
+        family: FamilyId,
+        unit: usize,
+    ) -> TermId {
+        self.term(Term::MeasureLiteral {
+            magnitude: crate::rational::rational_new(numer, denom),
+            family,
+            unit,
+            owner: UnitOwner::Callee,
         })
     }
 

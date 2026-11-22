@@ -181,6 +181,27 @@ impl Date {
         }
     }
 
+    /// `to_time`: the date's clock time with its offset; `00:00` for a calendar day
+    /// (`CORE.md` 8).
+    pub fn to_time(&self) -> Time {
+        match self.granularity {
+            Granularity::Date => Time {
+                hour: 0,
+                minute: 0,
+                second: 0,
+                microsecond: 0,
+                offset_minutes: self.offset_minutes,
+            },
+            Granularity::DateTime => Time {
+                hour: self.hour,
+                minute: self.minute,
+                second: self.second,
+                microsecond: self.microsecond,
+                offset_minutes: self.offset_minutes,
+            },
+        }
+    }
+
     fn validate(&self) -> Result<(), String> {
         if !(1..=12).contains(&self.month)
             || self.day == 0

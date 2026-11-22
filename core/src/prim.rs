@@ -11,7 +11,7 @@ use crate::rational::{
     rational_operation_with_fallback, rational_round, NumericOperation, RationalInteger,
 };
 
-use super::term::{MathFunction, Op, RoundingMode};
+use super::term::{Dimension, MathFunction, Op, RoundingMode};
 use super::value::{Measure, Outcome, Value};
 
 pub(crate) fn rational(
@@ -75,6 +75,13 @@ fn scaled(measure: &Measure, result: Result<RationalInteger, String>) -> Outcome
     }
 }
 
+fn dim(result: Result<RationalInteger, String>, dimension: &Dimension) -> Outcome {
+    match result {
+        Ok(base) => Outcome::Val(Value::Dim(base, dimension.clone())),
+        Err(message) => Outcome::computation(message),
+    }
+}
+
 fn boolean(result: Result<bool, String>) -> Outcome {
     match result {
         Ok(value) => Outcome::Val(Value::Bool(value)),
@@ -94,8 +101,8 @@ fn numeric_operation(op: Op) -> NumericOperation {
     }
 }
 
-/// Applies a strict primitive to values. Addition and subtraction of measures
-/// need the scale merge of the evaluator and are not handled here.
+/// Applies a strict primitive to values. Sums, products and powers of measures
+/// need the owner of their result from the evaluator and are not handled here.
 pub(crate) fn apply(op: Op, values: &[Value]) -> Outcome {
     match op {
         Op::Not => match values {
@@ -124,6 +131,12 @@ pub(crate) fn apply(op: Op, values: &[Value]) -> Outcome {
             }
         }
         Op::In => match values {
+            // A date tested against a time range is `to_time(d) in r` (`CORE.md` 8).
+            [Value::Date(date), range @ Value::Range(low, _)]
+                if matches!(**low, Value::Time(_)) =>
+            {
+                apply(Op::In, &[Value::Time(date.to_time()), range.clone()])
+            }
             [value, Value::Range(low, high)] => boolean(compare(low, value).and_then(|from_low| {
                 Ok(from_low != Ordering::Greater && compare(value, high)? == Ordering::Less)
             })),
@@ -194,12 +207,18 @@ fn arithmetic(op: Op, left: &Value, right: &Value) -> Outcome {
             number(rational_operation_with_fallback(a, operation, b).map_err(|f| f.to_string()))
         }
         (Value::Number(a), Value::Number(b)) => number(rational(a, operation, b)),
+        // Kinds of arithmetic with ratios (`CORE.md` 4.2): in a product the operand that
+        // is not a ratio, in a quotient the numerator, in a power the base.
         (Value::Ratio(a), Value::Ratio(b)) => match op {
-            Op::Add | Op::Sub | Op::Mul => ratio(rational(a, operation, b)),
+            Op::Add | Op::Sub | Op::Mul | Op::Div => ratio(rational(a, operation, b)),
             _ => unreachable!("BUG: ratio {op:?} ratio; typing rejects this"),
         },
+        (Value::Ratio(a), Value::Number(b)) if op == Op::Pow => {
+            ratio(rational_operation_with_fallback(a, operation, b).map_err(|f| f.to_string()))
+        }
+        (Value::Ratio(a), Value::Number(b)) if op == Op::Div => ratio(rational(a, operation, b)),
         (Value::Number(a), Value::Ratio(b)) | (Value::Ratio(a), Value::Number(b))
-            if op == Op::Mul =>
+            if matches!(op, Op::Mul | Op::Div) =>
         {
             number(rational(a, operation, b))
         }
@@ -213,7 +232,16 @@ fn arithmetic(op: Op, left: &Value, right: &Value) -> Outcome {
         {
             scaled(m, rational(q, operation, &m.base))
         }
-        (Value::Measure(a), Value::Measure(b)) if op == Op::Div => {
+        // Scaling an intermediate keeps its dimension (`CORE.md` 4.2).
+        (Value::Dim(base, dimension), Value::Number(q) | Value::Ratio(q))
+            if matches!(op, Op::Mul | Op::Div) =>
+        {
+            dim(rational(base, operation, q), dimension)
+        }
+        (Value::Number(q) | Value::Ratio(q), Value::Dim(base, dimension)) if op == Op::Mul => {
+            dim(rational(q, operation, base), dimension)
+        }
+        (Value::Measure(a), Value::Measure(b)) if op == Op::Div && a.family == b.family => {
             number(rational(&a.base, operation, &b.base))
         }
         _ => unreachable!("BUG: {left:?} {op:?} {right:?}; typing rejects this"),
@@ -258,9 +286,15 @@ pub(crate) fn round(mode: RoundingMode, value: &Value, step: Option<&Value>) -> 
         (Value::Ratio(magnitude), Some(Value::Ratio(step))) => {
             ratio(round_to_step(mode, magnitude, step))
         }
-        (Value::Measure(measure), Some(Value::Measure(step))) => {
-            scaled(step, round_to_step(mode, &measure.base, &step.base))
-        }
+        // The result keeps the operand's owner (its origin, `CORE.md` 6.3) and takes
+        // the step's unit; typing makes the step's scale the operand's.
+        (Value::Measure(measure), Some(Value::Measure(step))) => scaled(
+            &Measure {
+                unit: step.unit,
+                ..measure.clone()
+            },
+            round_to_step(mode, &measure.base, &step.base),
+        ),
         _ => unreachable!("BUG: rounding {value:?} to {step:?}; typing rejects this"),
     }
 }

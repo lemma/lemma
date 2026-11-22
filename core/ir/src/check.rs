@@ -3928,14 +3928,18 @@ fn is_inst_origin(o: &Origin) -> bool {
     matches!(o, Origin::Inst)
 }
 
-/// The join of two origins: equal origins keep it, different ones give `several`, and
-/// a term of every origin adds nothing.
+/// The join of two origins: equal origins keep it, a term of every origin adds nothing,
+/// two different origins without an owner (`·` and loose `several`) give loose `several`,
+/// and any other two different ones give `several`.
 fn join_origin(a: Origin, b: &Origin) -> Origin {
     if is_any_origin(&a) {
         return b.clone();
     }
     if is_any_origin(b) || same_origin(&a, b) {
         return a;
+    }
+    if is_unowned(&a) && is_unowned(b) {
+        return Origin::Loose;
     }
     Origin::Several
 }
@@ -6178,6 +6182,23 @@ mod tests {
         let rejection = rejection(&p);
         assert!(matches!(rejection.reason, Reason::OriginMismatch));
         assert!(matches!(rejection.site, Site::Term(6)));
+    }
+
+    /// A list of a parameter of a static family and a loose value of that family joins
+    /// two origins without an owner: loose `several` (`LemmaCore.OWeak.dotSeveral`).
+    #[test]
+    fn a_join_of_a_static_and_a_loose_value_is_loose() {
+        let mut p = static_param();
+        p.terms.push(Term::Param(0, 2));
+        p.terms.push(Term::ListLit(vec![6, 7]));
+        let list = Ty {
+            lists: 1,
+            base: Base::Measure(1, false),
+        };
+        p.defs[0].params[2].ty = measure(1, false);
+        p.defs[0].results.push(result(6, list, 8));
+        let checked = checked(&p);
+        assert!(matches!(checked.origins[8], Origin::Loose));
     }
 
     /// A literal sized by the instance it binds is for a parameter of origin `self`, not

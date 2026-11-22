@@ -136,12 +136,13 @@ theorem is_inst_origin_eq (o : check.Origin) : check.is_inst_origin o = ok (isIn
 
 /-- The join of two origins (`check.join_origin`). -/
 def joinL (a b : check.Origin) : check.Origin :=
-  if isAnyB a then b else if isAnyB b || sameB a b then a else .Several
+  if isAnyB a then b else if isAnyB b || sameB a b then a
+  else if isUnownedB a && isUnownedB b then .Loose else .Several
 
 theorem join_origin_eq (a b : check.Origin) : check.join_origin a b = ok (joinL a b) := by
   unfold check.join_origin joinL
-  simp only [is_any_origin_eq, bind_ok, clone_origin, same_origin_eq]
-  cases isAnyB a <;> cases isAnyB b <;> cases sameB a b <;> rfl
+  simp only [is_any_origin_eq, bind_ok, clone_origin, same_origin_eq, is_unowned_eq]
+  cases isAnyB a <;> cases isAnyB b <;> cases sameB a b <;> cases isUnownedB a <;> cases isUnownedB b <;> rfl
 
 /-- `a` stands where `b` is required (`check.fits_origin`). -/
 def fitsB (a b : check.Origin) : Bool :=
@@ -358,7 +359,7 @@ theorem join_paths {P : program.Program S} {a b : check.Origin} (ha : OriginPath
   · exact hb
   · split
     · exact ha
-    · trivial
+    · split <;> trivial
 
 /-! ## Joins and fits -/
 
@@ -443,7 +444,9 @@ theorem join_fits_left (a b : check.Origin) : fitsB a (joinL a b) = true := by
   · simp only [Bool.false_eq_true, ite_false]
     split
     · exact fitsB_refl a
-    · simp [fitsB, isOwnedB]
+    · split
+      · next h => simp only [Bool.and_eq_true] at h; simp [fitsB, isLooseB, h.1]
+      · simp [fitsB, isOwnedB]
   · simp [fitsB, ha]
 
 theorem join_fits_right (a b : check.Origin) : fitsB b (joinL a b) = true := by
@@ -451,12 +454,14 @@ theorem join_fits_right (a b : check.Origin) : fitsB b (joinL a b) = true := by
   cases ha : isAnyB a
   · simp only [Bool.false_eq_true, ite_false]
     split
-    · rename_i h
+    · next h =>
       simp only [Bool.or_eq_true] at h
       rcases h with h | h
       · simp [fitsB, h]
       · simp [fitsB, sameB_symm _ _ h]
-    · simp [fitsB, isOwnedB]
+    · split
+      · next h => simp only [Bool.and_eq_true] at h; simp [fitsB, isLooseB, h.2]
+      · simp [fitsB, isOwnedB]
   · simp [fitsB_refl]
 
 theorem join_not_any {a b : check.Origin} (h : isAnyB b = false) : isAnyB (joinL a b) = false := by
@@ -464,9 +469,8 @@ theorem join_not_any {a b : check.Origin} (h : isAnyB b = false) : isAnyB (joinL
   split
   · exact h
   · split
-    · rename_i ha _
-      simpa using ha
-    · rfl
+    · next ha _ => simpa using ha
+    · split <;> rfl
 
 theorem fits_outside (o : check.Origin) : fitsB o (outsideL o) = true := by
   cases o with

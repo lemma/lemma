@@ -512,9 +512,7 @@ theorem range_two_families_untyped {Γ : TyCtx K} {n m : S} {F G u u' : Nat} (hF
   intro h
   cases h with
   | mopRange ha hb =>
-    cases ha
-    cases hb
-    exact hFG rfl
+    cases ha <;> cases hb <;> exact hFG rfl
 
 /-- Membership of a measure in a range of another family is rejected. -/
 theorem member_two_families_untyped {Γ : TyCtx K} {n m : S} {F G u u' : Nat} {y : Term S}
@@ -524,11 +522,9 @@ theorem member_two_families_untyped {Γ : TyCtx K} {n m : S} {F G u u' : Nat} {y
   intro h
   cases h with
   | mopMember hx hr =>
-    cases hx
     cases hr with
     | mopRange ha _ =>
-      cases ha
-      exact hFG rfl
+      cases hx <;> cases ha <;> exact hFG rfl
 
 /-- `lower` and `upper` read only ranges: the lower end of a measure is rejected. -/
 theorem bound_of_measure_untyped {Γ : TyCtx K} {n : S} {F u : Nat} {o : Op} {up : Bool}

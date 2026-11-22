@@ -728,7 +728,7 @@ theorem ranked_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.n
   | MeasLit n f u o w =>
     have hne : ∀ d nm args provides callees, (program.Term.MeasLit n f u o w : program.Term S) ≠
         .Apply d nm args provides callees := fun _ _ _ _ _ h => by cases h
-    obtain ⟨fam, ⟨hfam, hu⟩, -, hown, -⟩ := htl
+    obtain ⟨fam, ⟨hfam, hu⟩, -, hcase⟩ := htl
     obtain ⟨hsc, hw⟩ := hloc
     have hscale : ∀ fam' t, (absProgram P).families[f.val]? = some fam' → fam'.units[u.val]? = some (.term t) →
         Q.rank (.scale f.val u.val) < ρ := by
@@ -739,6 +739,9 @@ theorem ranked_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.n
       rw [hQr, rankOf_scale]
       have := hsc fam a hfam ha
       omega
+    rcases hcase with ⟨hll, -⟩ | ⟨hown, -⟩
+    · obtain ⟨rfl, rfl, -, -⟩ := looseLitB_static hll
+      exact .measLit (ds := []) hscale (fun t ht => by cases ht)
     cases o with
     | Static =>
       obtain ⟨rfl, -⟩ := hown
@@ -801,13 +804,13 @@ theorem ranked_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.n
     obtain ⟨hlρ, hl, hbd⟩ := listop hne l b bd te (by simp [kidsOf]) (by simp [kidsOf]) hop h1 h2
     refine .mfold hlρ hl (hbd _ hbs) (fun zt hz => ?_)
     have hzc : ∃ zc, z = some zc ∧ (∃ zt', P.terms.val[zc.val]? = some zt' ∧ isMeasLitP zt' = true) ∧
-        Sem (syns.take i.val)[zc.val]! (.measure f.val true) := by
+        ∃ sz, Sem (syns.take i.val)[zc.val]! (.measure f.val sz) ∧ (isKeepB r = true → sz = true) := by
       cases k <;> simp only [MfoldLocal] at hml
       · exact hml.1
       · rw [hml.1] at hz; cases hz
       · rw [hml.1] at hz; cases hz
       · rw [hml.1] at hz; cases hz
-    obtain ⟨zc, rfl, ⟨zt', hzt, hml'⟩, hzs⟩ := hzc
+    obtain ⟨zc, rfl, ⟨zt', hzt, hml'⟩, sz, hzs, -⟩ := hzc
     cases hz
     have hzb := child hne zc _ ρ (by simp [kidsOf, optKid]) hzs (Nat.le_trans (h3 zc rfl) hρ0)
     have hzl : zc.val < P.terms.val.length := (List.getElem?_eq_some_iff.1 hzt).1

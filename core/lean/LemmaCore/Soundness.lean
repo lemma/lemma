@@ -194,6 +194,12 @@ inductive Typed : TyCtx K → Term S → Ty K → Prop
   | measLitStatic {Γ n F u fam} : P.families[F]? = some fam → fam.static = true →
       u < fam.units.length → pr.fits n T.number = true →
       Typed Γ (.measLit n F u .static none) (.measure F true)
+  /-- A literal without an owner in a unit with a literal scale: unsized (the zero of a
+  `loose` sum, of origin `several`, in a dynamic family). -/
+  | measLitLoose {Γ n F u fam} : P.families[F]? = some fam →
+      (∀ t, fam.units[u]? = some (.term t) → False) →
+      u < fam.units.length → pr.fits n T.number = true →
+      Typed Γ (.measLit n F u .static none) (.measure F false)
   | measLitSelf {Γ n F u o fam} : P.families[F]? = some fam → fam.owner = Γ.def_ →
       u < fam.units.length → pr.fits n T.number = true →
       Typed Γ (.measLit n F u .self o) (.measure F true)
@@ -237,8 +243,8 @@ inductive Typed : TyCtx K → Term S → Ty K → Prop
   | mfoldSumKeep {Γ l b body x z te F s} : Typed Γ l (.list te) → (P.binders[b]?).isSome →
       Typed (Γ.push b te) body (.measure F s) → Typed Γ z (.measure F true) →
       Typed Γ (.mfold .sum l b body (.keep x) (some z)) (.measure F s)
-  | mfoldSumLoose {Γ l b body u z te F s fam} : Typed Γ l (.list te) → (P.binders[b]?).isSome →
-      Typed (Γ.push b te) body (.measure F s) → Typed Γ z (.measure F true) →
+  | mfoldSumLoose {Γ l b body u z te F s s' fam} : Typed Γ l (.list te) → (P.binders[b]?).isSome →
+      Typed (Γ.push b te) body (.measure F s) → Typed Γ z (.measure F s') →
       P.families[F]? = some fam → u < fam.units.length →
       Typed Γ (.mfold .sum l b body (.loose u) (some z)) (.measure F false)
   | mfoldAvgKeep {Γ l b body x zero te F s} : Typed Γ l (.list te) → (P.binders[b]?).isSome →
@@ -1209,16 +1215,15 @@ theorem scaleA_ok (hwt : WTProgram P pr T C.root) (hev : EvOK P pr T C.root ev) 
     rw [List.getElem?_eq_getElem hu] at hn
     simp at hn
 
-theorem sizedA_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T)
+theorem sizedA_ok_gen (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T)
     (hev : EvOK P pr T C.root ev) {n : S} {F u : Nat} {w : Option (Inst S)} {fam : Family S}
     (hfam : P.families[F]? = some fam) (hu : u < fam.units.length)
     (hn : pr.fits n T.number = true) (hw : ∀ i, w = some i → InstOK P pr T C.root i)
-    (hwd : ∀ i, w = some i → i.def_ = fam.owner) (hdyn : fam.static = true ∨ w.isSome) :
-    OutTy P pr T C.root (sizedA P pr ev n F u w).outcome (.measure F true) := by
-  have hsc := scaleA_ok hwt hev hfam hu hw hwd (fun t ht => by
-    rcases hdyn with hs | hs
-    · exact (static_lit hs ht).elim
-    · exact hs)
+    (hwd : ∀ i, w = some i → i.def_ = fam.owner)
+    (hscale : ∀ t, fam.units[u]? = some (.term t) → w.isSome) {sz : Bool}
+    (hdyn : sz = true → fam.static = true ∨ w.isSome) :
+    OutTy P pr T C.root (sizedA P pr ev n F u w).outcome (.measure F sz) := by
+  have hsc := scaleA_ok hwt hev hfam hu hw hwd hscale
   apply strict_ok
   · intro a ha
     simp only [List.mem_singleton] at ha
@@ -1239,9 +1244,20 @@ theorem sizedA_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T)
           split
           · split
             · rename_i q hq
-              exact HasTy.meas hfam hu (hps.mulS _ _ _ hn hs hq) hw hwd (fun _ => hdyn)
+              exact HasTy.meas hfam hu (hps.mulS _ _ _ hn hs hq) hw hwd hdyn
             · exact outTy_veto (by simp)
           · exact outTy_veto (by simp)
+
+theorem sizedA_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T)
+    (hev : EvOK P pr T C.root ev) {n : S} {F u : Nat} {w : Option (Inst S)} {fam : Family S}
+    (hfam : P.families[F]? = some fam) (hu : u < fam.units.length)
+    (hn : pr.fits n T.number = true) (hw : ∀ i, w = some i → InstOK P pr T C.root i)
+    (hwd : ∀ i, w = some i → i.def_ = fam.owner) (hdyn : fam.static = true ∨ w.isSome) :
+    OutTy P pr T C.root (sizedA P pr ev n F u w).outcome (.measure F true) :=
+  sizedA_ok_gen hwt hps hev hfam hu hn hw hwd (fun t ht => by
+    rcases hdyn with hs | hs
+    · exact (static_lit hs ht).elim
+    · exact hs) (fun _ => hdyn)
 
 /-- A literal of a type: sized by the frame's instance or a term's, or no owner. -/
 theorem measLit_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T)
@@ -1253,6 +1269,9 @@ theorem measLit_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T)
   | measLitStatic hfam hst hu hn =>
     exact sizedA_ok hwt hps hev hfam hu hn (fun i h => by cases h) (fun i h => by cases h)
       (Or.inl hst)
+  | measLitLoose hfam hlit hu hn =>
+    exact sizedA_ok_gen hwt hps hev hfam hu hn (fun i h => by cases h) (fun i h => by cases h)
+      (fun t ht => (hlit t ht).elim) (fun h => by cases h)
   | measLitSelf hfam hown hu hn =>
     simp only [ownerA]
     exact sizedA_ok hwt hps hev hfam hu hn (fun i h => by obtain rfl := Option.some_inj.1 h; exact hfr.inst)
@@ -1266,6 +1285,15 @@ theorem measLit_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T)
       simp only [List.mem_singleton] at hm
       exact sizedA_ok hwt hps hev hfam hu hn (fun i' h => by cases h; exact hi)
         (fun i' h => by cases h; exact hm) (Or.inr rfl)
+
+/-- A measure also has its family's unsized type. -/
+theorem outTy_drop {o : Outcome S} {F : Nat} {s : Bool}
+    (h : OutTy P pr T C.root o (.measure F s)) : OutTy P pr T C.root o (.measure F false) := by
+  cases o with
+  | veto r => exact h
+  | val v =>
+    cases h with
+    | meas a b c d e f => exact HasTy.meas a b c d e (fun h => by cases h)
 
 /-- A sized measure also has its family's unsized type. -/
 theorem outTy_unsize {o : Outcome S} {F : Nat} {s : Bool}
@@ -1950,6 +1978,9 @@ theorem step_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T) (hroot : 
   | measLitStatic hfam hst hu hn =>
     simp only [step]
     exact measLit_ok hwt hps hev hfr (Typed.measLitStatic hfam hst hu hn)
+  | measLitLoose hfam hlit hu hn =>
+    simp only [step]
+    exact measLit_ok hwt hps hev hfr (Typed.measLitLoose hfam hlit hu hn)
   | measLitSelf hfam hown hu hn =>
     simp only [step]
     exact measLit_ok hwt hps hev hfr (Typed.measLitSelf hfam hown hu hn)
@@ -2111,13 +2142,13 @@ theorem step_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T) (hroot : 
           | some y =>
             exact HasTy.meas hfam hu (mtotal_fits hps vs q y hq
               (fun w' hw' => hvt w' (List.mem_cons_of_mem _ hw')) hy) hw hwd hs
-  | @mfoldSumLoose _ l b body u z te F s fam hl hb hbd hz hfam hu =>
+  | @mfoldSumLoose _ l b body u z te F s s' fam hl hb hbd hz hfam hu =>
     simp only [step]
     apply listOp_ok (hev _ _ _ _ hfr hl) hb
     intro es name _ hes
     have hb' := hbody (elementFrames_ok (name := name) hfr hes) hbd
     cases es with
-    | nil => exact outTy_unsize (hev _ _ _ _ hfr hz)
+    | nil => exact outTy_drop (hev _ _ _ _ hfr hz)
     | cons e es =>
       dsimp only
       apply strict_ok (fun a ha => (hb' a ha).ne_bug)

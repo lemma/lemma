@@ -138,14 +138,14 @@ pub enum Reason {
     OriginNotLocal,
     /// A measure of origin several in a family that has no literal unit to show it in.
     NoLiteralUnit,
-    /// A measure of a dynamic family, or a list of them, of origin several whose values
+    /// A measure, or a list of them, a term or a result, of origin several whose values
     /// may keep an owner or a dynamic unit (`CORE.md` 6.3, 7.10): values of different
     /// origins are combined only after a loose operation (a measure operation or a fold
     /// with a `loose` result) has put each in a literal unit without an owner.
     OwnedSeveral,
     /// A measure operation or a fold that keeps an operand's or an element's owner where
-    /// that has origin several (in a dynamic family for an operation, in every family for
-    /// a fold): values of several origins are combined by a `loose` result.
+    /// that has origin several: values of several origins are combined by a `loose`
+    /// result.
     KeptSeveral,
 }
 
@@ -1446,6 +1446,16 @@ fn is_none_term(c: &Option<TermId>) -> bool {
     c.is_none()
 }
 
+/// A literal without an owner in a unit with a literal scale of a dynamic family
+/// (`LemmaCore.Typed.measLitLoose`): unsized, of origin `several` (the zero of a `loose`
+/// sum, `CORE.md` 6.3).
+fn is_loose_lit<S>(fam: &Family<S>, u: usize, own: OwnKind, owner: &Option<TermId>) -> bool {
+    match own {
+        OwnKind::Static => is_none_term(owner) && !is_static(fam) && !dynamic_unit(fam, u),
+        OwnKind::Frame | OwnKind::Term => false,
+    }
+}
+
 /// The owner of a literal or of a fresh result (`LemmaCore.Typed.measLitStatic`,
 /// `measLitSelf`, `measLitTerm`, `mopFresh`, `mopFreshTerm`): none for a static family,
 /// the frame's instance (the scope reads the family's owner), or a term of an instance
@@ -1780,11 +1790,13 @@ fn sum_result<S>(
     }
 }
 
-/// An empty sum's zero: a measure literal of the family, sized.
+/// An empty sum's zero: a measure literal of the family, sized for a sum that keeps an
+/// element's owner (the zero of a `loose` sum has no owner, `LemmaCore.Typed.measLitLoose`).
 fn zero_ok<S>(
     p: &Program<S>,
     zero: &Option<TermId>,
     f: FamilyId,
+    sized: bool,
     t: TermId,
     syns: &[Syn],
 ) -> Result<(), Rejection> {
@@ -1793,7 +1805,9 @@ fn zero_ok<S>(
             if !is_meas_lit(&p.terms[*z]) {
                 return reject(Site::Term(*z), Reason::FoldType);
             }
-            if fits(&syns[*z], &measure_ty(f, true)) {
+            if fits(&syns[*z], &measure_ty(f, true))
+                || (!sized && fits(&syns[*z], &measure_ty(f, false)))
+            {
                 Ok(())
             } else {
                 reject(Site::Term(*z), Reason::TypeMismatch)
@@ -1801,6 +1815,10 @@ fn zero_ok<S>(
         }
         None => reject(Site::Term(t), Reason::FoldType),
     }
+}
+
+fn is_keep_res(res: &MRes) -> bool {
+    matches!(res, MRes::Keep(_))
 }
 
 /// A fold over measures (`LemmaCore.Typed.mfoldPickKeep`, `mfoldPickLoose`,
@@ -1827,7 +1845,7 @@ fn type_mfold<S>(
             sum_result(p, f, sized, res, t)
         }
         FoldKind::Sum => {
-            zero_ok(p, zero, f, t, syns)?;
+            zero_ok(p, zero, f, is_keep_res(res), t, syns)?;
             sum_result(p, f, sized, res, t)
         }
         FoldKind::Avg => {
@@ -1946,6 +1964,9 @@ fn type_term<S: Scalar>(
         } => {
             let fam = unit_of(p, *family, *unit, t)?;
             require_number(n, t)?;
+            if is_loose_lit(fam, *unit, *own, owner) {
+                return Ok(measure_syn(*family, false));
+            }
             owner_ok(fam, *own, owner, t, syns)?;
             Ok(measure_syn(*family, true))
         }
@@ -3904,9 +3925,20 @@ fn join_origin(a: Origin, b: &Origin) -> Origin {
 }
 
 /// Whether a term of origin `a` may stand where origin `b` is required: it has every
-/// origin, `b` is `several`, or they are the same.
+/// origin, `b` makes no claim (`several` whose values may keep an owner), `a` and `b`
+/// have no owner (`·` or loose `several` where loose `several` is required), or they are
+/// the same.
 fn fits_origin(a: &Origin, b: &Origin) -> bool {
-    is_any_origin(a) || is_several(b) || same_origin(a, b)
+    is_any_origin(a) || is_owned_several(b) || (is_loose(b) && is_unowned(a)) || same_origin(a, b)
+}
+
+fn is_loose(o: &Origin) -> bool {
+    matches!(o, Origin::Loose)
+}
+
+/// `·` or loose `several`: a value without an owner.
+fn is_unowned(o: &Origin) -> bool {
+    matches!(o, Origin::Static | Origin::Loose)
 }
 
 fn is_member_root(r: Root) -> bool {
@@ -3950,22 +3982,23 @@ fn leaf(o: &Origin) -> Origin {
     }
 }
 
-/// The declared origin of a parameter (`CORE.md` 6.3): an instance's definitions for an
-/// instance type, or a list of instances; for a measure of a dynamic family, or a list of
-/// them, its origin term, or `self` when its definition owns the family; `several`
-/// otherwise, which a static family needs no more than.
+/// The declared origin of a parameter (`CORE.md` 6.3, `LemmaCore.reqOrig`): an instance's
+/// definitions for an instance type, or a list of instances; for a measure, or a list of
+/// them, its origin term, else `·` in a static family and `self` in a family its definition
+/// owns; no claim otherwise (a parameter without measures).
 fn decl_origin<S>(p: &Program<S>, decl: &ParamDecl, paths: &[Path]) -> Origin {
     match &decl.ty.base {
         Base::Inst(_) => Origin::Inst,
-        Base::Measure(f, _) => {
-            if is_static(&p.families[*f]) {
-                return Origin::Several;
+        Base::Measure(f, _) => match decl.origin {
+            Some(o) => Origin::One(Sizer::Path(paths[o].clone())),
+            None => {
+                if is_static(&p.families[*f]) {
+                    Origin::Static
+                } else {
+                    Origin::One(Sizer::Frame)
+                }
             }
-            match decl.origin {
-                Some(o) => Origin::One(Sizer::Path(paths[o].clone())),
-                None => Origin::One(Sizer::Frame),
-            }
-        }
+        },
         Base::Bool | Base::Scalar(_) => Origin::Several,
     }
 }
@@ -4186,8 +4219,8 @@ fn bound_path<S>(
 }
 
 /// Whether an argument of origin `oa` binds a parameter of origin `po` of the callee `e`
-/// (`LemmaCore.BindL`): any argument a parameter of origin `several`; one of every
-/// origin or of the same one a static or an instance parameter; for a parameter sized by
+/// (`LemmaCore.BindL`): any argument a parameter without a claim; one of every origin or
+/// of the same one a static or an instance parameter; for a parameter sized by
 /// a path from a parameter of `e`, an argument of the same path from that parameter's
 /// argument. Nothing but a literal sized by the instance it binds binds a parameter of
 /// origin `self`.
@@ -4249,12 +4282,12 @@ fn bind_args<S>(
     st
 }
 
-/// Whether a literal sized by the instance it binds may bind a parameter of origin `o`.
+/// Whether a literal sized by the instance it binds may bind a parameter of origin `o`:
+/// only one of origin `self`, which the bound instance sizes.
 fn callee_fits(o: &Origin) -> bool {
     match o {
-        Origin::Several => true,
         Origin::One(s) => matches!(s, Sizer::Frame),
-        Origin::Any | Origin::Static | Origin::Loose | Origin::Inst => false,
+        Origin::Any | Origin::Static | Origin::Several | Origin::Loose | Origin::Inst => false,
     }
 }
 
@@ -4274,8 +4307,8 @@ fn callee_origin_step<S>(
     }
 }
 
-/// A literal sized by the instance it binds is for a parameter of origin `self` or
-/// `several` (`LemmaCore.Og.apply`): not for one sized by a path.
+/// A literal sized by the instance it binds is for a parameter of origin `self`
+/// (`LemmaCore.Og.apply`): not for one sized by a path or of a static family.
 fn bind_callees<S>(
     p: &Program<S>,
     e: DefId,
@@ -4290,12 +4323,21 @@ fn bind_callees<S>(
     st
 }
 
-/// The origin of implicit `g` (`LemmaCore.Og.implicit`): the definitions of an instance
-/// type, or a list of instances, which its bindings must have; `several` otherwise.
+/// The origin of implicit `g` (`LemmaCore.Og.implicit`, `LemmaCore.implOT`), which its
+/// bindings must have: the definitions of an instance type, or a list of instances; no
+/// owner for a measure, or a list of them (`·` in a static family, loose `several`
+/// otherwise: its value is not sized by an instance of the scope); no claim otherwise.
 fn implicit_origin<S>(p: &Program<S>, g: ImplicitId) -> Origin {
     match &p.implicits[g].ty.base {
         Base::Inst(_) => Origin::Inst,
-        Base::Bool | Base::Scalar(_) | Base::Measure(_, _) => Origin::Several,
+        Base::Measure(f, _) => {
+            if is_static(&p.families[*f]) {
+                Origin::Static
+            } else {
+                Origin::Loose
+            }
+        }
+        Base::Bool | Base::Scalar(_) => Origin::Several,
     }
 }
 
@@ -4455,25 +4497,16 @@ fn keep_origin<S>(
     }
     let kept = leaf(ko);
     if is_several(&kept) {
-        kept_several(p, &syns[t], t)?;
+        kept_several(t)?;
     }
     Ok(kept)
 }
 
-/// A measure operation that keeps an operand of origin `several` in a dynamic family:
-/// the value would keep that operand's owner and unit (`CORE.md` 6.3: values of several
-/// origins are combined by a `loose` result).
-fn kept_several<S>(p: &Program<S>, s: &Syn, t: TermId) -> Result<(), Rejection> {
-    match syn_family(s) {
-        Some(f) => {
-            if is_static(family_of(p, f, t)?) {
-                Ok(())
-            } else {
-                reject(Site::Term(t), Reason::KeptSeveral)
-            }
-        }
-        None => Ok(()),
-    }
+/// A measure operation that keeps an operand of origin `several` (`LemmaCore.Og.keep`):
+/// a kept operand never yields a value of origin `several` (`CORE.md` 6.3: values of
+/// several origins are combined by a `loose` result).
+fn kept_several(t: TermId) -> Result<(), Rejection> {
+    reject(Site::Term(t), Reason::KeptSeveral)
 }
 
 /// The origin of a literal or a fresh result sized by its owner (`LemmaCore.Og.litStatic`,
@@ -4486,6 +4519,23 @@ fn owner_origin(own: OwnKind, owner: &Option<TermId>, paths: &[Path]) -> Origin 
             Some(c) => Origin::One(Sizer::Path(paths[*c].clone())),
             None => panic!("BUG: typing found the owner term"),
         },
+    }
+}
+
+/// The origin of a literal: its owner's, loose `several` without an owner in a dynamic
+/// family (`LemmaCore.Typed.measLitLoose`).
+fn lit_origin<S>(
+    p: &Program<S>,
+    f: FamilyId,
+    own: OwnKind,
+    owner: &Option<TermId>,
+    paths: &[Path],
+) -> Origin {
+    let o = owner_origin(own, owner, paths);
+    if matches!(o, Origin::Static) && !is_static(&p.families[f]) {
+        Origin::Loose
+    } else {
+        o
     }
 }
 
@@ -4531,7 +4581,7 @@ fn veto_fold_origin(zero: &Option<TermId>, origs: &[Origin]) -> Origin {
 /// origin as read outside it, which the zero of an empty sum must have, and which is not
 /// `several` (`CORE.md` 6.3: values of several origins are summed or picked by a `loose`
 /// result); `loose` is `several`, with loose values, and the zero of an empty sum, the
-/// value it stands for, is in a literal unit.
+/// value it stands for, is a literal in a literal unit without an owner.
 fn mfold_origin<S>(
     p: &Program<S>,
     res: &MRes,
@@ -4561,6 +4611,9 @@ fn mfold_origin<S>(
             if let Some(z) = zero {
                 if !literal_step(p, *z) {
                     return reject(Site::Term(*z), Reason::Unsized);
+                }
+                if !fits_origin(&origs[*z], &Origin::Loose) {
+                    return reject(Site::Term(*z), Reason::OriginMismatch);
                 }
             }
             Ok(Origin::Loose)
@@ -4624,7 +4677,9 @@ fn origin_term<S>(
         | Term::First(list)
         | Term::Last(list) => Ok(origs[*list].clone()),
         Term::Append { left, right } => Ok(join_origin(origs[*left].clone(), &origs[*right])),
-        Term::MeasLit { own, owner, .. } => Ok(owner_origin(*own, owner, paths)),
+        Term::MeasLit {
+            family, own, owner, ..
+        } => Ok(lit_origin(p, *family, *own, owner, paths)),
         Term::Conv {
             operand,
             family,
@@ -4673,12 +4728,12 @@ fn syn_elem_family(s: &Syn) -> Option<FamilyId> {
     }
 }
 
-/// A measure, or a list of measures, of origin `several` whose values may keep an owner
-/// (not [`Origin::Loose`]): its family has a literal unit to show it in, and is static
-/// (`CORE.md` 6.3, 7.10: a value of origin several has no owner and is shown in a
-/// literal unit, so values of several origins are combined by a `loose` result).
+/// A measure, or a list of measures, of origin `several`: its family has a literal unit to
+/// show it in, and its values keep no owner ([`Origin::Loose`]) (`CORE.md` 6.3, 7.10: a
+/// value of origin several has no owner and is shown in a literal unit, so values of
+/// several origins are combined by a `loose` result).
 fn several_ok<S>(p: &Program<S>, o: &Origin, s: &Syn, t: TermId) -> Result<(), Rejection> {
-    if !is_owned_several(o) {
+    if !is_several(o) {
         return Ok(());
     }
     match syn_elem_family(s) {
@@ -4686,10 +4741,10 @@ fn several_ok<S>(p: &Program<S>, o: &Origin, s: &Syn, t: TermId) -> Result<(), R
             let fam = family_of(p, f, t)?;
             if !has_literal_unit(fam) {
                 reject(Site::Term(t), Reason::NoLiteralUnit)
-            } else if is_static(fam) {
-                Ok(())
-            } else {
+            } else if is_owned_several(o) {
                 reject(Site::Term(t), Reason::OwnedSeveral)
+            } else {
+                Ok(())
             }
         }
         None => Ok(()),
@@ -4904,6 +4959,36 @@ fn origin_providers<S>(p: &Program<S>, d: DefId, origs: &[Origin]) -> Result<(),
     st
 }
 
+/// A result of a measure type, or a list of them, has an origin whose values keep no
+/// owner of several instances (`LemmaCore.OrigOK.res_measured`): its body's, as read
+/// outside it, is not `several` with owners (a body sized by a path that is not local).
+fn origin_result<S>(p: &Program<S>, d: DefId, i: usize, origs: &[Origin]) -> Result<(), Rejection> {
+    let r = &p.defs[d].results[i];
+    match r.ty.base {
+        Base::Measure(_, _) => {
+            if is_owned_several(&outside(&origs[r.body])) {
+                reject(Site::Result(d, i), Reason::OwnedSeveral)
+            } else {
+                Ok(())
+            }
+        }
+        Base::Bool | Base::Scalar(_) | Base::Inst(_) => Ok(()),
+    }
+}
+
+fn origin_results<S>(p: &Program<S>, d: DefId, origs: &[Origin]) -> Result<(), Rejection> {
+    let mut st = Ok(());
+    let mut i = 0;
+    while i < p.defs[d].results.len() {
+        st = match st {
+            Ok(()) => origin_result(p, d, i, origs),
+            Err(e) => Err(e),
+        };
+        i += 1;
+    }
+    st
+}
+
 fn origin_def<S>(
     p: &Program<S>,
     d: DefId,
@@ -4911,6 +4996,7 @@ fn origin_def<S>(
     origs: &[Origin],
 ) -> Result<(), Rejection> {
     origin_params(p, d, paths, origs)?;
+    origin_results(p, d, origs)?;
     origin_providers(p, d, origs)
 }
 
@@ -5567,7 +5653,7 @@ mod tests {
                         unit: 1,
                     }],
                 },
-                Term::Project(2, 2),
+                Term::Project(2, 1),
             ],
             defs: vec![
                 def(
@@ -5578,7 +5664,7 @@ mod tests {
                     ],
                     vec![result(2, measure(0, true), 1)],
                 ),
-                def(3, Vec::new(), vec![result(4, measure(0, true), 3)]),
+                def(3, Vec::new(), vec![result(4, number(), 3)]),
             ],
             implicits: Vec::new(),
             binders: Vec::new(),
@@ -5597,10 +5683,10 @@ mod tests {
             Err(_) => panic!("the program checks"),
         };
         // x ↦ 0, the scale of unit 1 ↦ 1 (reads x), r ↦ 2 (reads the scale); m and the
-        // literal it binds read the scale, so m ↦ 2; s ↦ 3.
+        // literal it binds read the scale, so m ↦ 2; s = d(...).x ↦ 1.
         assert_eq!(checked.ranks.scales, vec![vec![0, 1]]);
         assert_eq!(checked.ranks.params, vec![vec![0, 2], Vec::new()]);
-        assert_eq!(checked.ranks.results, vec![vec![2], vec![3]]);
+        assert_eq!(checked.ranks.results, vec![vec![2], vec![1]]);
     }
 
     #[test]
@@ -5741,15 +5827,15 @@ mod tests {
     }
 
     /// The parameters of a static family have origin `several` (they bind arguments of
-    /// every origin), so a fold over them that keeps an element's owner is rejected: it
-    /// is a `loose` fold.
+    /// has origin `·` (`CORE.md` 6.3), so a fold over them that keeps an element's
+    /// owner has origin `·`.
     #[test]
-    fn a_kept_sum_over_measures_of_origin_several_is_rejected() {
+    fn a_kept_sum_over_measures_of_a_static_family_has_no_owner() {
         let mut p = summed(MRes::Keep(0));
         p.defs[0].results.push(result(4, measure(1, true), 7));
-        let rejection = rejection(&p);
-        assert!(matches!(rejection.reason, Reason::KeptSeveral));
-        assert!(matches!(rejection.site, Site::Term(7)));
+        let checked = checked(&p);
+        assert!(matches!(checked.origins[5], Origin::Static));
+        assert!(matches!(checked.origins[7], Origin::Static));
     }
 
     /// The body of a fold is ranked at its own type (`LemmaCore.Bnd.mfold`): a loose sum
@@ -6007,6 +6093,206 @@ mod tests {
 
     /* ---------------------------------------------------------- origins */
 
+    fn static_lit() -> Term<Int> {
+        Term::MeasLit {
+            n: Int::Number,
+            family: 1,
+            unit: 0,
+            own: OwnKind::Static,
+            owner: None,
+        }
+    }
+
+    /// `with_static_family` with `d.k` (parameter 2) a measure of the static family 1, and
+    /// in `e` the loose value `v = (5 unit0) * 2` of family 1 (term 6).
+    fn static_param() -> Program<Int> {
+        let mut p = with_static_family();
+        p.defs[0]
+            .params
+            .push(param(6, ParamKind::Scalar, measure(1, true)));
+        p.terms.push(static_lit());
+        p.terms.push(number_lit());
+        p.terms.push(Term::Mop {
+            op: Op::Mul,
+            operands: vec![4, 5],
+            res: MRes::Loose(0),
+            owner: None,
+        });
+        p
+    }
+
+    /// A parameter of a static family has origin `·` (`CORE.md` 6.3).
+    #[test]
+    fn a_parameter_of_a_static_family_has_no_owner() {
+        let mut p = static_param();
+        p.terms.push(Term::Param(0, 2));
+        p.defs[0].results.push(result(6, measure(1, true), 7));
+        let checked = checked(&p);
+        assert!(matches!(checked.origins[7], Origin::Static));
+    }
+
+    #[test]
+    fn a_static_argument_binds_a_parameter_of_a_static_family() {
+        let mut p = static_param();
+        p.terms.push(Term::Apply {
+            def: 0,
+            name: 6,
+            args: vec![(2, 4)],
+            provides: Vec::new(),
+            callees: Vec::new(),
+        });
+        p.defs[1].results.push(result(1, inst(0), 7));
+        assert!(check(&p).is_ok());
+    }
+
+    /// A loose argument has origin `several`, which a parameter of origin `·` does not
+    /// take (`LemmaCore.BindL`): a value of a static family is static.
+    #[test]
+    fn a_loose_argument_of_a_parameter_of_a_static_family_is_rejected() {
+        let mut p = static_param();
+        p.defs[0].params[2].ty = measure(1, false);
+        p.terms.push(Term::Apply {
+            def: 0,
+            name: 6,
+            args: vec![(2, 6)],
+            provides: Vec::new(),
+            callees: Vec::new(),
+        });
+        p.defs[1].results.push(result(1, inst(0), 7));
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::OriginMismatch));
+        assert!(matches!(rejection.site, Site::Term(6)));
+    }
+
+    /// A literal sized by the instance it binds is for a parameter of origin `self`, not
+    /// for one of a static family, whose literal has no owner.
+    #[test]
+    fn a_literal_sized_by_its_callee_for_a_parameter_of_a_static_family_is_rejected() {
+        let mut p = static_param();
+        p.terms.push(Term::Apply {
+            def: 0,
+            name: 6,
+            args: Vec::new(),
+            provides: Vec::new(),
+            callees: vec![CalleeLit {
+                param: 2,
+                n: Int::Number,
+                family: 1,
+                unit: 0,
+            }],
+        });
+        p.defs[1].results.push(result(1, inst(0), 7));
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::OriginMismatch));
+        assert!(matches!(rejection.site, Site::Term(7)));
+    }
+
+    /// A kept operation on a loose operand would yield a value of origin `several` in
+    /// every family, a static one included.
+    #[test]
+    fn a_kept_operation_on_a_loose_operand_of_a_static_family_is_rejected() {
+        let mut p = static_param();
+        p.terms.push(Term::Mop {
+            op: Op::Add,
+            operands: vec![6, 6],
+            res: MRes::Keep(0),
+            owner: None,
+        });
+        p.defs[1].results.push(result(1, measure(1, false), 7));
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::KeptSeveral));
+        assert!(matches!(rejection.site, Site::Term(7)));
+    }
+
+    /// A choice between a literal sized by `d`'s own instance and one without an owner
+    /// has origin `several` with an owner, in a static family too.
+    #[test]
+    fn an_owned_measure_of_several_origins_of_a_static_family_is_rejected() {
+        let mut p = with_static_family();
+        p.terms.push(static_lit());
+        p.terms.push(Term::MeasLit {
+            n: Int::Number,
+            family: 1,
+            unit: 0,
+            own: OwnKind::Frame,
+            owner: None,
+        });
+        p.terms.push(Term::Lit(Lit::Bool(true)));
+        p.terms.push(Term::Choose {
+            default: 4,
+            branches: vec![(6, 5)],
+        });
+        p.defs[0].results.push(result(6, measure(1, true), 7));
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::OwnedSeveral));
+        assert!(matches!(rejection.site, Site::Term(7)));
+    }
+
+    /// A literal without an owner in a unit with a literal scale of a dynamic family is
+    /// unsized and loose (`LemmaCore.Typed.measLitLoose`).
+    #[test]
+    fn a_literal_without_an_owner_of_a_dynamic_family_is_loose() {
+        let mut p = scaled();
+        p.terms.push(Term::MeasLit {
+            n: Int::Number,
+            family: 0,
+            unit: 0,
+            own: OwnKind::Static,
+            owner: None,
+        });
+        p.defs[1].results.push(result(1, measure(0, false), 4));
+        let checked = checked(&p);
+        assert!(matches!(
+            checked.syns[4].flex,
+            Flex::Exact(Base::Measure(0, false))
+        ));
+        assert!(matches!(checked.origins[4], Origin::Loose));
+    }
+
+    #[test]
+    fn a_literal_without_an_owner_in_a_dynamic_unit_is_rejected() {
+        let mut p = scaled();
+        p.terms.push(Term::MeasLit {
+            n: Int::Number,
+            family: 0,
+            unit: 1,
+            own: OwnKind::Static,
+            owner: None,
+        });
+        p.defs[1].results.push(result(1, measure(0, false), 4));
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::OwnerMismatch));
+        assert!(matches!(rejection.site, Site::Term(4)));
+    }
+
+    /// The global `?k` of a measure of the static family 1 is read at `·`, so its
+    /// binding has no owner: a literal sized by an application of `d` does not bind it.
+    #[test]
+    fn a_global_measure_of_a_static_family_bound_to_an_owned_value_is_rejected() {
+        let mut p = with_static_family();
+        p.terms.push(Term::Apply {
+            def: 0,
+            name: 6,
+            args: Vec::new(),
+            provides: Vec::new(),
+            callees: Vec::new(),
+        });
+        p.terms.push(Term::MeasLit {
+            n: Int::Number,
+            family: 1,
+            unit: 0,
+            own: OwnKind::Term,
+            owner: Some(4),
+        });
+        p.implicits.push(Implicit {
+            root: RootBinding::Global(5),
+            ty: measure(1, true),
+        });
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::OriginMismatch));
+        assert!(matches!(rejection.site, Site::Implicit(0)));
+    }
+
     #[test]
     fn a_measure_parameter_of_a_family_another_definition_owns_needs_an_origin() {
         let mut p = scaled();
@@ -6086,7 +6372,8 @@ mod tests {
         p
     }
 
-    /// `e.f = 2 * 2` into unit 1 of `d`'s family 0, sized by the instance `owner`.
+    /// `e.f = (2 * 2 into unit 1 of d's family 0, sized by the instance owner) in unit0`:
+    /// a number, since a result sized by the application is not sized by a member of `e`.
     fn fresh_in_e(own: OwnKind, owner: Option<TermId>) -> Program<Int> {
         let mut p = scaled();
         p.terms.push(number_lit());
@@ -6096,7 +6383,13 @@ mod tests {
             res: MRes::Fresh(0, 1, own),
             owner,
         });
-        p.defs[1].results.push(result(6, measure(0, true), 5));
+        p.terms.push(Term::Conv {
+            operand: 5,
+            family: 0,
+            unit: 0,
+            to_num: true,
+        });
+        p.defs[1].results.push(result(6, number(), 6));
         p
     }
 
@@ -6191,7 +6484,7 @@ mod tests {
         p.defs[0].params.push(param(6, ParamKind::List, list));
         p.terms.push(Term::Param(0, 2));
         p.terms.push(Term::Bound(0));
-        let own = if family == 1 {
+        let own = if family == 1 || matches!(res, MRes::Loose(_)) {
             OwnKind::Static
         } else {
             OwnKind::Frame
@@ -6531,10 +6824,32 @@ mod tests {
 
     #[test]
     fn a_projection_lifts_the_fields_own_instance_to_the_record() {
-        let checked = checked(&scaled());
-        // `e.s = d(...).r`: `r` is sized by `d`'s own instance, so `s` by the application.
+        let mut p = scaled();
+        p.terms.push(Term::Project(2, 2));
+        p.terms.push(Term::Conv {
+            operand: 4,
+            family: 0,
+            unit: 0,
+            to_num: true,
+        });
+        p.defs[1].results.push(result(1, number(), 5));
+        let checked = checked(&p);
+        // `e.x = d(...).r in unit0`: `r` is sized by `d`'s own instance, so `d(...).r` by
+        // the application.
         assert!(matches!(checked.origins[1], Origin::One(Sizer::Frame)));
-        assert!(is_path(&checked.origins[3], 2, &[]));
+        assert!(is_path(&checked.origins[4], 2, &[]));
+    }
+
+    /// `e.s = d(...).r`: a result sized by the application, which is not a member of
+    /// `e`, keeps an owner no member names (`LemmaCore.OrigOK.res_measured`).
+    #[test]
+    fn a_result_sized_by_a_term_that_is_not_a_member_is_rejected() {
+        let mut p = scaled();
+        p.terms.push(Term::Project(2, 2));
+        p.defs[1].results.push(result(1, measure(0, true), 4));
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::OwnedSeveral));
+        assert!(matches!(rejection.site, Site::Result(1, 1)));
     }
 
     #[test]
@@ -6666,11 +6981,29 @@ mod tests {
         assert!(matches!(rejection.site, Site::Term(5)));
     }
 
+    /// A global measure of a dynamic family is not sized by an instance of the scope: it
+    /// is read loose (`LemmaCore.implOT`), and its binding must have no owner.
     #[test]
-    fn a_global_measure_of_a_dynamic_family_is_rejected() {
-        let rejection = rejection(&read_global(0, None));
-        assert!(matches!(rejection.reason, Reason::OwnedSeveral));
-        assert!(matches!(rejection.site, Site::Term(5)));
+    fn a_global_measure_of_a_dynamic_family_is_read_loose() {
+        let checked = checked(&read_global(0, None));
+        assert!(matches!(checked.origins[5], Origin::Loose));
+    }
+
+    #[test]
+    fn a_global_measure_of_a_dynamic_family_bound_to_an_owned_value_is_rejected() {
+        let mut p = read_global(0, None);
+        p.terms.push(Term::Apply {
+            def: 0,
+            name: 6,
+            args: Vec::new(),
+            provides: Vec::new(),
+            callees: Vec::new(),
+        });
+        p.terms.push(owned_lit(1, 6));
+        p.implicits[0].root = RootBinding::Global(7);
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::OriginMismatch));
+        assert!(matches!(rejection.site, Site::Implicit(0)));
     }
 
     #[test]
@@ -6681,7 +7014,7 @@ mod tests {
             units: vec![Scale::Lit(Int::Number)],
         });
         let checked = checked(&p);
-        assert!(matches!(checked.origins[5], Origin::Several));
+        assert!(matches!(checked.origins[5], Origin::Static));
     }
 
     #[test]
@@ -6720,10 +7053,16 @@ mod tests {
     }
 
     #[test]
-    fn a_conversion_of_an_owned_measure_of_several_origins_is_rejected_where_it_is_made() {
-        let rejection = rejection(&read_global(0, Some(0)));
-        assert!(matches!(rejection.reason, Reason::OwnedSeveral));
-        assert!(matches!(rejection.site, Site::Term(5)));
+    fn a_conversion_of_a_global_measure_to_a_literal_unit_is_loose() {
+        let checked = checked(&read_global(0, Some(0)));
+        assert!(matches!(checked.origins[6], Origin::Loose));
+    }
+
+    #[test]
+    fn a_conversion_of_a_global_measure_to_a_dynamic_unit_is_rejected() {
+        let rejection = rejection(&read_global(0, Some(1)));
+        assert!(matches!(rejection.reason, Reason::Unsized));
+        assert!(matches!(rejection.site, Site::Term(6)));
     }
 
     /// `d` has the instance `w` (term 4) and `f = op(5 unit1, step)` keeping the first
@@ -7001,8 +7340,9 @@ mod tests {
         assert!(matches!(checked.origins[6], Origin::One(Sizer::Frame)));
     }
 
-    /// `e.x = d(...).p` (term 4), with `d.p = 5 unit0` sized by `d`'s own instance (term
-    /// 5) after it: the projection lifts the result's origin, read in dependency order.
+    /// `e.x = d(...).p in unit0` (term 4 the projection), with `d.p = 5 unit0` sized by
+    /// `d`'s own instance (term 5) after it: the projection lifts the result's origin, read
+    /// in dependency order.
     #[test]
     fn a_projection_of_a_result_whose_body_comes_later_lifts_its_origin() {
         let mut p = scaled();
@@ -7014,8 +7354,14 @@ mod tests {
             own: OwnKind::Frame,
             owner: None,
         });
+        p.terms.push(Term::Conv {
+            operand: 4,
+            family: 0,
+            unit: 0,
+            to_num: true,
+        });
         p.defs[0].results.push(result(6, measure(0, true), 5));
-        p.defs[1].results.push(result(1, measure(0, true), 4));
+        p.defs[1].results.push(result(1, number(), 6));
         let checked = checked(&p);
         assert!(is_path(&checked.origins[4], 2, &[]));
     }
@@ -7272,6 +7618,26 @@ mod tests {
         );
         let checked = checked(&p);
         assert!(matches!(checked.origins[15], Origin::Loose));
+    }
+
+    /// The zero of an empty loose sum is the value of a fold of origin `several`: it has
+    /// no owner.
+    #[test]
+    fn an_owned_zero_of_a_loose_sum_is_rejected() {
+        let mut p = fold_result(
+            folded(0, false, FoldKind::Sum, MRes::Loose(0), true),
+            measure(0, false),
+        );
+        p.terms[6] = Term::MeasLit {
+            n: Int::Number,
+            family: 0,
+            unit: 0,
+            own: OwnKind::Frame,
+            owner: None,
+        };
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::OriginMismatch));
+        assert!(matches!(rejection.site, Site::Term(6)));
     }
 
     #[test]

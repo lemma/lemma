@@ -30,7 +30,8 @@ def Accepted (inst : program.Scalar S) (P : program.Program S) (c : check.Checke
     B.needs = c.needs ∧ RankedOK P c.syns.val lists F B c.ranks ∧
     PathsL P c.paths.val ∧ OriginsOK P c.syns.val lists c.paths.val c.origins.val ∧
     (∀ (d : Usize) dd, P.defs.val[d.val]? = some dd →
-      (∀ pd ∈ dd.params.val, ParamOrigOK P c.paths.val c.origins.val pd) ∧ ProvOrigOK P c.origins.val dd) ∧
+      (∀ pd ∈ dd.params.val, ParamOrigOK P c.paths.val c.origins.val pd) ∧
+        (∀ rd ∈ dd.results.val, ResOrigOK c.origins.val rd) ∧ ProvOrigOK P c.origins.val dd) ∧
     GlobOrigOK P c.origins.val
 
 theorem facts_pre (inst : program.Scalar S) (P : program.Program S) (lists : List (Option Usize))
@@ -122,12 +123,19 @@ theorem check_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (P : progr
       | Ok origs =>
       have hOK := hoxi origs rfl
       obtain ⟨dx, hdx, hdxi⟩ := origin_defs_spec P (alloc.vec.Vec.deref paths) (alloc.vec.Vec.deref origs)
+        hM.implicitFams
         (fun d dd hdd pd hpd => ⟨by simpa using (hE.declOK hdd hpd).1, fun a ha => by
           have := ((hM.params d dd hdd pd hpd).2.2.1 a ha).1
           have h1 := hOK.1
           have h2 := hT.1
           simp only [deref_val] at h1 ⊢
           omega⟩)
+        (fun d dd hdd rd hrd => by
+          have := (hM.results d dd hdd rd hrd).2.1
+          have h1 := hOK.1
+          have h2 := hT.1
+          simp only [deref_val] at h1 ⊢
+          omega)
         (fun d dd hdd q hq => by
           obtain ⟨ig, hig, hmq⟩ := hM.providers d dd hdd q hq
           refine ⟨(List.getElem?_eq_some_iff.1 hig).1, ?_⟩
@@ -140,7 +148,7 @@ theorem check_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (P : progr
       | Err e => exact ⟨_, by simp [hlists, hr, hm, hpax, hox, hdx]; rfl, fun c h => by cases h⟩
       | Ok u3 =>
       have hPO := hdxi (by cases u3; rfl)
-      obtain ⟨gx, hgx, hgxi⟩ := origin_globals_spec P (alloc.vec.Vec.deref origs)
+      obtain ⟨gx, hgx, hgxi⟩ := origin_globals_spec P (alloc.vec.Vec.deref origs) hM.implicitFams
         (fun g ig a hig hra => by
           have hmi := hM.implicits ig (List.mem_of_getElem? hig)
           rw [hra] at hmi

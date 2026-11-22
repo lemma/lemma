@@ -86,12 +86,16 @@ def SumLocal (P : program.Program S) (syn : check.Syn) (f : Usize) (s : Bool) : 
   | _ => False
 
 /-- What typing a fold over measures establishes, beyond its list and body. -/
+def isKeepB : program.MRes → Bool
+  | .Keep _ => true
+  | _ => false
+
 def MfoldLocal (P : program.Program S) (syns : List check.Syn) (syn : check.Syn) (f : Usize) (s : Bool) :
     program.FoldKind → program.MRes → Option Usize → Prop
   | .Min, r, z => z = none ∧ SumLocal P syn f s r
   | .Max, r, z => z = none ∧ SumLocal P syn f s r
   | .Sum, r, z => (∃ zc, z = some zc ∧ (∃ zt, P.terms.val[zc.val]? = some zt ∧ isMeasLitP zt = true) ∧
-      Sem syns[zc.val]! (.measure f.val true)) ∧ SumLocal P syn f s r
+      ∃ sz, Sem syns[zc.val]! (.measure f.val sz) ∧ (isKeepB r = true → sz = true)) ∧ SumLocal P syn f s r
   | .Avg, r, z => z = none ∧ SumLocal P syn f s r
   | _, _, _ => False
 
@@ -148,8 +152,9 @@ def TLocal (inst : program.Scalar S) (P : program.Program S) (syns : List check.
   | .Top l c => Sem syns[c.val]! (.scalar .Number) ∧
       ∀ ty, Sem syn ty → Sem syns[l.val]! ty ∧ ∃ te, ty = .list te
   | .Append l r => ∀ ty, Sem syn ty → Sem syns[l.val]! ty ∧ Sem syns[r.val]! ty ∧ ∃ te, ty = .list te
-  | .MeasLit n f u o w => ∃ fam, UnitOf P f u fam ∧ inst.kind n = ok .Number ∧ OwnLocal syns fam o w ∧
-      ∀ ty, Sem syn ty → ty = .measure f.val true
+  | .MeasLit n f u o w => ∃ fam, UnitOf P f u fam ∧ inst.kind n = ok .Number ∧
+      ((looseLitB fam u o w = true ∧ ∀ ty, Sem syn ty → ty = .measure f.val false) ∨
+        (OwnLocal syns fam o w ∧ ∀ ty, Sem syn ty → ty = .measure f.val true))
   | .Conv e f u b => ∃ fam s, UnitOf P f u fam ∧ Sem syns[e.val]! (.measure f.val s) ∧
       (∀ a, fam.units.val[u.val]? = some (.Term a) → s = true) ∧
       ∀ ty, Sem syn ty → ty = if b then .scalar .Number else .measure f.val s
@@ -1351,6 +1356,9 @@ theorem type_mop_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (P : pr
                       fun ty hty => ?_⟩⟩
                   cases h; exact (sem_measure g true ty).1 hty
 
+@[simp] theorem is_keep_res_eq (r : program.MRes) : check.is_keep_res r = ok (isKeepB r) := by
+  cases r <;> rfl
+
 theorem sum_result_spec (P : program.Program S) (f : Usize) (sz : Bool) (r : program.MRes) (t : Usize) :
     ∃ x, check.sum_result P f sz r t = ok x ∧ ∀ syn, x = .Ok syn → SumLocal P syn f sz r := by
   unfold check.sum_result
@@ -1371,10 +1379,12 @@ theorem sum_result_spec (P : program.Program S) (f : Usize) (sz : Bool) (r : pro
         exact ⟨_, by simp [hru, dynamic_unit_eq fam u hu.2, hd, check.measure_syn]; rfl,
           fun syn h => ⟨⟨fam, hu⟩, fun ty hty => by cases h; exact (sem_measure f false ty).1 hty⟩⟩
 
-theorem zero_ok_spec (P : program.Program S) (z : Option Usize) (f t : Usize) (syns : Slice check.Syn)
+theorem zero_ok_spec (P : program.Program S) (z : Option Usize) (f : Usize) (sized : Bool) (t : Usize)
+    (syns : Slice check.Syn)
     (hz : ∀ c, z = some c → c.val < syns.val.length) (hzP : ∀ c, z = some c → c.val < P.terms.val.length) :
-    ∃ x, check.zero_ok P z f t syns = ok x ∧ (x = .Ok () → ∃ zc, z = some zc ∧
-      (∃ zt, P.terms.val[zc.val]? = some zt ∧ isMeasLitP zt = true) ∧ Sem syns.val[zc.val]! (.measure f.val true)) := by
+    ∃ x, check.zero_ok P z f sized t syns = ok x ∧ (x = .Ok () → ∃ zc, z = some zc ∧
+      (∃ zt, P.terms.val[zc.val]? = some zt ∧ isMeasLitP zt = true) ∧
+      ∃ sz, Sem syns.val[zc.val]! (.measure f.val sz) ∧ (sized = true → sz = true)) := by
   unfold check.zero_ok
   cases z with
   | none => exact ⟨_, by simp; rfl, fun h => by cases h⟩
@@ -1386,11 +1396,25 @@ theorem zero_ok_spec (P : program.Program S) (z : Option Usize) (f t : Usize) (s
     | true =>
       obtain ⟨b, hb, hbi⟩ := fits_spec syns.val[zc.val] ⟨0#usize, .Measure f true⟩
       cases b with
-      | false => exact ⟨_, by simp [vec_index _ _ hcP, is_meas_lit_eq, hm, slice_index syns zc hc,
-          check.measure_ty, hb]; rfl, fun h => by cases h⟩
+      | false =>
+        cases sized with
+        | true =>
+          exact ⟨_, by simp [vec_index _ _ hcP, is_meas_lit_eq, hm, slice_index syns zc hc, check.measure_ty, hb]; rfl,
+            fun h => by cases h⟩
+        | false =>
+          obtain ⟨b2, hb2, hbi2⟩ := fits_spec syns.val[zc.val] ⟨0#usize, .Measure f false⟩
+          cases b2 with
+          | false =>
+            refine ⟨.Err ⟨.Term zc, .TypeMismatch⟩, ?_, fun h => by cases h⟩
+            simp [vec_index _ _ hcP, is_meas_lit_eq, hm, slice_index syns zc hc, check.measure_ty, hb, hb2]
+          | true =>
+            refine ⟨.Ok (), ?_, fun _ => ⟨zc, rfl, ⟨_, List.getElem?_eq_getElem hcP, hm⟩, false, ?_, fun h => by cases h⟩⟩
+            · simp [vec_index _ _ hcP, is_meas_lit_eq, hm, slice_index syns zc hc, check.measure_ty, hb, hb2]
+            rw [get!_eq _ _ hc]
+            simpa [absTy, wrap, absBase] using hbi2 rfl
       | true =>
         refine ⟨_, by simp [vec_index _ _ hcP, is_meas_lit_eq, hm, slice_index syns zc hc, check.measure_ty, hb]; rfl,
-          fun _ => ⟨zc, rfl, ⟨_, List.getElem?_eq_getElem hcP, hm⟩, ?_⟩⟩
+          fun _ => ⟨zc, rfl, ⟨_, List.getElem?_eq_getElem hcP, hm⟩, true, ?_, fun _ => rfl⟩⟩
         rw [get!_eq _ _ hc]
         simpa [absTy, wrap, absBase] using hbi rfl
 
@@ -1428,12 +1452,12 @@ theorem type_mfold_spec (P : program.Program S) (k : program.FoldKind) (body : U
         exact ⟨rs, by simp [slice_index syns body hb, ho, hzn, hrs], fun syn h =>
           ⟨f, sz, hs, by cases z <;> simp_all, hrsi syn h⟩⟩
     | Sum =>
-      obtain ⟨rz, hrz, hrzi⟩ := zero_ok_spec P z f t syns hz hzP
+      obtain ⟨rz, hrz, hrzi⟩ := zero_ok_spec P z f (isKeepB r) t syns hz hzP
       cases rz with
       | Err e => exact ⟨_, by simp [slice_index syns body hb, ho, hrz]; rfl, fun syn h => by cases h⟩
       | Ok u =>
         obtain ⟨rs, hrs, hrsi⟩ := sum_result_spec P f sz r t
-        exact ⟨rs, by simp [slice_index syns body hb, ho, hrz, hrs], fun syn h =>
+        exact ⟨rs, by simp [slice_index syns body hb, ho, is_keep_res_eq, hrz, hrs], fun syn h =>
           ⟨f, sz, hs, hrzi (by cases u; rfl), hrsi syn h⟩⟩
     | Avg =>
       cases hzn : z.isNone with
@@ -1680,15 +1704,25 @@ theorem type_term_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (P : p
       cases r2 with
       | Err e => exact ⟨_, by simp [check.type_term, hr1, hr2]; rfl, fun syn h => by cases h⟩
       | Ok u2 =>
-        obtain ⟨r3, hr3, hi3⟩ := owner_ok_spec fam o w t syns (fun c hc => hk' (c, none) (by
-          simp [kidsOf, hc, optKid]))
-        cases r3 with
-        | Err e => exact ⟨_, by simp [check.type_term, hr1, hr2, hr3]; rfl, fun syn h => by cases h⟩
-        | Ok u3 =>
-          refine ⟨_, by simp [check.type_term, hr1, hr2, hr3, check.measure_syn]; rfl, fun syn h => ?_⟩
+        have hu := (hi1 fam rfl).2
+        cases hll : looseLitB fam u o w with
+        | true =>
+          refine ⟨_, by simp [check.type_term, hr1, hr2, is_loose_lit_eq fam u hu, hll, check.measure_syn]; rfl,
+            fun syn h => ?_⟩
           cases h
-          exact ⟨fam, hi1 fam rfl, hi2 (by cases u2; rfl), hi3 (by cases u3; rfl),
-            fun ty hty => (sem_measure f true ty).1 hty⟩
+          exact ⟨fam, hi1 fam rfl, hi2 (by cases u2; rfl), Or.inl ⟨hll, fun ty hty => (sem_measure f false ty).1 hty⟩⟩
+        | false =>
+          obtain ⟨r3, hr3, hi3⟩ := owner_ok_spec fam o w t syns (fun c hc => hk' (c, none) (by
+            simp [kidsOf, hc, optKid]))
+          cases r3 with
+          | Err e => exact ⟨_, by simp [check.type_term, hr1, hr2, is_loose_lit_eq fam u hu, hll, hr3]; rfl,
+              fun syn h => by cases h⟩
+          | Ok u3 =>
+            refine ⟨_, by simp [check.type_term, hr1, hr2, is_loose_lit_eq fam u hu, hll, hr3, check.measure_syn]; rfl,
+              fun syn h => ?_⟩
+            cases h
+            exact ⟨fam, hi1 fam rfl, hi2 (by cases u2; rfl), Or.inr ⟨hi3 (by cases u3; rfl),
+              fun ty hty => (sem_measure f true ty).1 hty⟩⟩
   | Conv e f u b =>
     obtain ⟨x, hx, hi⟩ := type_conv_spec P e f u b t syns (hk' (e, none) (by simp [kidsOf]))
     exact ⟨x, by simp only [check.type_term]; exact hx, hi⟩

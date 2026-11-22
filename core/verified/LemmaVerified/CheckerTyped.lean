@@ -289,9 +289,14 @@ theorem typed_terms (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
     obtain ⟨hl, hr, te, rfl⟩ := htl ty hty
     exact .append (child l _ (by simp [kidsOf]) hl) (child r _ (by simp [kidsOf]) hr)
   | MeasLit n f u o w =>
-    obtain ⟨fam, ⟨hfam, hu⟩, hk, hown, hty'⟩ := htl
-    rw [hty' ty hty]
+    obtain ⟨fam, ⟨hfam, hu⟩, hk, hcase⟩ := htl
     have hu' : u.val < (absFamily P fam).units.length := by rw [absFamily_units_len]; exact hu
+    rcases hcase with ⟨hll, hty'⟩ | ⟨hown, hty'⟩
+    · rw [hty' ty hty]
+      obtain ⟨rfl, rfl, -, hlit⟩ := looseLitB_static hll
+      exact .measLitLoose (abs_family_get P hfam)
+        (fun t ht => by obtain ⟨a, ha, -⟩ := absFamily_term P fam u.val t ht; exact hlit a ha) hu' (hfits _ _ hk)
+    rw [hty' ty hty]
     cases o with
     | Static =>
       obtain ⟨rfl, hst⟩ := hown
@@ -368,9 +373,9 @@ theorem typed_terms (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
         (.measure f.val sz) := by
       have := body bd b _ (by simp [kidsOf]) hbs
       rwa [hbty] at this
-    have zero : ∀ zc, z = some zc → Sem (syns.take i.val)[zc.val]! (.measure f.val true) →
-        LemmaCore.Typed (absProgram P) pr (typingOf inst) Γ (absT P m' zc) (.measure f.val true) :=
-      fun zc hz hs => child zc _ (by simp [kidsOf, optKid, hz]) hs
+    have zero : ∀ zc sz, z = some zc → Sem (syns.take i.val)[zc.val]! (.measure f.val sz) →
+        LemmaCore.Typed (absProgram P) pr (typingOf inst) Γ (absT P m' zc) (.measure f.val sz) :=
+      fun zc sz hz hs => child zc _ (by simp [kidsOf, optKid, hz]) hs
     cases k with
     | Min =>
       obtain ⟨-, hsum⟩ := hml
@@ -403,11 +408,14 @@ theorem typed_terms (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
       cases r with
       | Keep x =>
         rw [hsum ty hty]
-        exact .mfoldSumKeep hl hbsm bd' (zero zc rfl hzs)
+        obtain ⟨sz, hzs', hsz⟩ := hzs
+        obtain rfl := hsz rfl
+        exact .mfoldSumKeep hl hbsm bd' (zero zc true rfl hzs')
       | Loose u =>
         obtain ⟨⟨fam, hfam, hu⟩, hty'⟩ := hsum
         rw [hty' ty hty]
-        exact .mfoldSumLoose hl hbsm bd' (zero zc rfl hzs) (abs_family_get P hfam)
+        obtain ⟨sz, hzs', -⟩ := hzs
+        exact .mfoldSumLoose hl hbsm bd' (zero zc sz rfl hzs') (abs_family_get P hfam)
           (by rw [absFamily_units_len]; exact hu)
       | Plain => exact hsum.elim
       | Fresh _ _ _ => exact hsum.elim

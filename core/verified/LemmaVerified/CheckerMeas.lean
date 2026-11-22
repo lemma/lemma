@@ -390,6 +390,38 @@ theorem owner_ok_spec (fam : program.Family S) (o : program.OwnKind) (w : Option
         rw [get!_eq _ _ hc, ← absTy_inst v fam.owner hvv]
         exact hbi rfl
 
+/-- A literal without an owner in a unit with a literal scale of a dynamic family
+(`check.is_loose_lit`). -/
+def looseLitB (fam : program.Family S) (u : Usize) : program.OwnKind → Option Usize → Bool
+  | .Static, w => w.isNone && !staticL fam && (fam.units.val[u.val]?.all (fun sc => !isTermL sc))
+  | _, _ => false
+
+theorem is_loose_lit_eq (fam : program.Family S) (u : Usize) (h : u.val < fam.units.val.length)
+    (o : program.OwnKind) (w : Option Usize) : check.is_loose_lit fam u o w = ok (looseLitB fam u o w) := by
+  unfold check.is_loose_lit
+  cases o with
+  | Static =>
+    cases w with
+    | some c => simp [looseLitB]
+    | none =>
+      cases hs : staticL fam <;>
+        simp [looseLitB, is_static_eq, hs, dynamic_unit_eq fam u h, List.getElem?_eq_getElem h]
+  | Frame => simp [looseLitB]
+  | Term => simp [looseLitB]
+
+theorem looseLitB_static {fam : program.Family S} {u : Usize} {o : program.OwnKind} {w : Option Usize}
+    (h : looseLitB fam u o w = true) : o = .Static ∧ w = none ∧ staticL fam = false ∧
+      ∀ a, fam.units.val[u.val]? = some (.Term a) → False := by
+  cases o with
+  | Static =>
+    simp only [looseLitB, Bool.and_eq_true, Bool.not_eq_true'] at h
+    obtain ⟨⟨hw, hs⟩, hl⟩ := h
+    refine ⟨rfl, Option.isNone_iff_eq_none.1 hw, hs, fun a ha => ?_⟩
+    rw [ha] at hl
+    simp [isTermL] at hl
+  | Frame => simp [looseLitB] at h
+  | Term => simp [looseLitB] at h
+
 theorem require_number_spec (inst : program.Scalar S) (hk : ∀ s, ∃ k, inst.kind s = ok k) (n : S) (t : Usize) :
     ∃ r, check.require_number inst n t = ok r ∧ (r = .Ok () → inst.kind n = ok .Number) := by
   unfold check.require_number
@@ -404,12 +436,18 @@ theorem elem_measure_of_eq (ty : program.Ty) : check.elem_measure_of ty = ok (el
   cases ty.base <;> rfl
 
 theorem family_known_ok (P : program.Program S) (ty : program.Ty) :
-    ∃ b, check.family_known P ty = ok b := by
+    ∃ b, check.family_known P ty = ok b ∧
+      (b = true → ∀ f s, ty.base = .Measure f s → f.val < P.families.val.length) := by
   unfold check.family_known
   rw [elem_measure_of_eq]
-  cases elemMeasP ty with
-  | none => exact ⟨true, by simp⟩
-  | some x => obtain ⟨f, s⟩ := x; exact ⟨_, by simp; rfl⟩
+  cases he : elemMeasP ty with
+  | none => exact ⟨true, by simp, fun _ f s hb => by simp [elemMeasP, hb] at he⟩
+  | some x =>
+    obtain ⟨f, s⟩ := x
+    refine ⟨_, by simp; rfl, fun hb f' s' hb' => ?_⟩
+    simp [elemMeasP, hb'] at he
+    obtain ⟨rfl, rfl⟩ := he
+    simpa using hb
 
 theorem measure_of_eq (ty : program.Ty) : check.measure_of ty = ok (measOfP ty) := by
   unfold check.measure_of measOfP

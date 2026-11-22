@@ -86,6 +86,22 @@ def isInstB : check.Origin → Bool
   | .Inst => true
   | _ => false
 
+def isLooseB : check.Origin → Bool
+  | .Loose => true
+  | _ => false
+
+/-- `·` or loose `several`: no owner (`check.is_unowned`). -/
+def isUnownedB : check.Origin → Bool
+  | .Static => true
+  | .Loose => true
+  | _ => false
+
+theorem is_loose_eq (o : check.Origin) : check.is_loose o = ok (isLooseB o) := by
+  cases o <;> rfl
+
+theorem is_unowned_eq (o : check.Origin) : check.is_unowned o = ok (isUnownedB o) := by
+  cases o <;> rfl
+
 theorem same_root_eq (a b : check.Path) : check.same_root a b = ok (sameRootB a b) := by
   unfold check.same_root sameRootB
   cases a.root <;> cases b.root <;> simp
@@ -124,12 +140,13 @@ theorem join_origin_eq (a b : check.Origin) : check.join_origin a b = ok (joinL 
   cases isAnyB a <;> cases isAnyB b <;> cases sameB a b <;> rfl
 
 /-- `a` stands where `b` is required (`check.fits_origin`). -/
-def fitsB (a b : check.Origin) : Bool := isAnyB a || isSeveralB b || sameB a b
+def fitsB (a b : check.Origin) : Bool :=
+  isAnyB a || isOwnedB b || (isLooseB b && isUnownedB a) || sameB a b
 
 theorem fits_origin_eq (a b : check.Origin) : check.fits_origin a b = ok (fitsB a b) := by
   unfold check.fits_origin fitsB
-  simp only [is_any_origin_eq, bind_ok, is_several_eq, same_origin_eq]
-  cases isAnyB a <;> cases isSeveralB b <;> cases sameB a b <;> rfl
+  simp only [is_any_origin_eq, bind_ok, is_owned_several_eq, is_loose_eq, is_unowned_eq, same_origin_eq]
+  cases isAnyB a <;> cases isOwnedB b <;> cases isLooseB b <;> cases isUnownedB a <;> cases sameB a b <;> rfl
 
 def isMemberRoot : check.Root → Bool
   | .ParamOf _ _ => true
@@ -404,30 +421,13 @@ theorem isSeveralB_iff (o : check.Origin) : isSeveralB o = true ↔ o = .Several
 
 theorem fitsB_trans {a b c : check.Origin} (h1 : fitsB a b = true) (h2 : fitsB b c = true) :
     fitsB a c = true := by
-  unfold fitsB at *
-  simp only [Bool.or_eq_true] at h1 h2 ⊢
-  rcases h1 with (h1 | h1) | h1
-  · exact Or.inl (Or.inl h1)
-  · rw [isSeveralB_iff] at h1
-    rcases h1 with h1 | h1 <;> subst h1
-    · rcases h2 with (h2 | h2) | h2
-      · simp [isAnyB] at h2
-      · exact Or.inl (Or.inr h2)
-      · rw [sameB_several h2]; exact Or.inl (Or.inr rfl)
-    · rcases h2 with (h2 | h2) | h2
-      · simp [isAnyB] at h2
-      · exact Or.inl (Or.inr h2)
-      · rw [sameB_loose h2]; exact Or.inl (Or.inr rfl)
-  · rcases h2 with (h2 | h2) | h2
-    · rw [isAnyB_iff] at h2
-      subst h2
-      rw [sameB_any h1]; exact Or.inl (Or.inl rfl)
-    · exact Or.inl (Or.inr h2)
-    · exact Or.inr (sameB_trans _ _ _ h1 h2)
+  cases a <;> cases b <;> cases c <;>
+    simp_all [fitsB, isAnyB, isOwnedB, isLooseB, isUnownedB, sameB]
+  next x y z => exact sameB_trans (.One x) (.One y) (.One z) h1 h2
 
 theorem fitsB_any {a : check.Origin} (h : fitsB a .Any = true) : a = .Any := by
   unfold fitsB at h
-  cases a <;> simp_all [isAnyB, isSeveralB, sameB]
+  cases a <;> simp_all [isAnyB, isOwnedB, isLooseB, isUnownedB, sameB]
 
 theorem join_fits_left (a b : check.Origin) : fitsB a (joinL a b) = true := by
   unfold joinL
@@ -435,7 +435,7 @@ theorem join_fits_left (a b : check.Origin) : fitsB a (joinL a b) = true := by
   · simp only [Bool.false_eq_true, ite_false]
     split
     · exact fitsB_refl a
-    · simp [fitsB, isSeveralB]
+    · simp [fitsB, isOwnedB]
   · simp [fitsB, ha]
 
 theorem join_fits_right (a b : check.Origin) : fitsB b (joinL a b) = true := by
@@ -448,7 +448,7 @@ theorem join_fits_right (a b : check.Origin) : fitsB b (joinL a b) = true := by
       rcases h with h | h
       · simp [fitsB, h]
       · simp [fitsB, sameB_symm _ _ h]
-    · simp [fitsB, isSeveralB]
+    · simp [fitsB, isOwnedB]
   · simp [fitsB_refl]
 
 theorem join_not_any {a b : check.Origin} (h : isAnyB b = false) : isAnyB (joinL a b) = false := by
@@ -465,11 +465,11 @@ theorem fits_outside (o : check.Origin) : fitsB o (outsideL o) = true := by
   | One s =>
     cases s with
     | Frame => exact fitsB_refl _
-    | Path pa => simp only [outsideL]; split <;> simp [fitsB, isSeveralB, sameB_refl]
-  | _ => simp [outsideL, fitsB, isAnyB, isSeveralB, sameB]
+    | Path pa => simp only [outsideL]; split <;> simp [fitsB, isOwnedB, sameB_refl]
+  | _ => simp [outsideL, fitsB, isAnyB, isOwnedB, isLooseB, isUnownedB, sameB]
 
 theorem fits_leaf (o : check.Origin) : fitsB o (leafL o) = true := by
-  cases o <;> simp [leafL, fitsB, isAnyB, isSeveralB, sameB_refl]
+  cases o <;> simp [leafL, fitsB, isAnyB, isOwnedB, isLooseB, isUnownedB, sameB_refl]
 
 theorem outside_not_any (o : check.Origin) : isAnyB (outsideL o) = false := by
   cases o with
@@ -488,12 +488,11 @@ def declOrigL (P : program.Program S) (paths : List check.Path) (pd : program.Pa
   match pd.ty.base with
   | .Inst _ => .Inst
   | .Measure f _ =>
-    match P.families.val[f.val]? with
-    | some fam => if staticL fam then .Several else
-        match pd.origin with
-        | some o => .One (.Path paths[o.val]!)
-        | none => .One .Frame
-    | none => .Several
+    match pd.origin with
+    | some o => .One (.Path paths[o.val]!)
+    | none => match P.families.val[f.val]? with
+      | some fam => if staticL fam then .Static else .One .Frame
+      | none => .Several
   | _ => .Several
 
 /-- What indexing a parameter's declared origin needs: its family, and its origin term's path. -/
@@ -510,15 +509,13 @@ theorem decl_origin_eq (P : program.Program S) (pd : program.ParamDecl) (paths :
   · rfl
   · rfl
   · have hf := h.1 f sz hb
-    simp only [vec_index _ _ hf, bind_ok, is_static_eq, List.getElem?_eq_getElem hf]
-    cases staticL P.families.val[f.val] with
-    | true => rfl
-    | false =>
-      cases ho : pd.origin with
-      | none => rfl
-      | some o =>
-        have := h.2 o ho
-        simp [slice_index paths o this, get!_eq _ _ this]
+    cases ho : pd.origin with
+    | some o =>
+      have := h.2 o ho
+      simp [slice_index paths o this, get!_eq _ _ this]
+    | none =>
+      simp only [vec_index _ _ hf, bind_ok, is_static_eq, List.getElem?_eq_getElem hf]
+      cases staticL P.families.val[f.val] <;> rfl
 
 theorem paramDecl_at {P : program.Program S} {d i : Usize} {pd : program.ParamDecl}
     (h : paramDecl P d i = some pd) :
@@ -602,26 +599,14 @@ theorem field_origin_eq (P : program.Program S) (d f : Usize) (paths : Slice che
 theorem declOrig_not_loose (P : program.Program S) (paths : List check.Path) (pd : program.ParamDecl) :
     declOrigL P paths pd ≠ .Loose := by
   unfold declOrigL
-  split
-  · nofun
-  · split
-    · split
-      · nofun
-      · split <;> nofun
-    · nofun
-  · nofun
+  repeat' split
+  all_goals nofun
 
 theorem declOrig_not_any (P : program.Program S) (paths : List check.Path) (pd : program.ParamDecl) :
     isAnyB (declOrigL P paths pd) = false := by
   unfold declOrigL
-  split
-  · rfl
-  · split
-    · split
-      · rfl
-      · split <;> rfl
-    · rfl
-  · rfl
+  repeat' split
+  all_goals rfl
 
 theorem resOrig_not_any (origs : List check.Origin) (rd : program.ResultDecl) :
     isAnyB (resOrigL origs rd) = false := by
@@ -1096,7 +1081,6 @@ theorem bind_args_spec (P : program.Program S) (e : Usize) (args : Slice (Usize 
   exact ⟨r, hl, fun h => by have := hr () h; rwa [List.take_of_length_le (Nat.le_refl _)] at this⟩
 
 def calleeFitsB : check.Origin → Bool
-  | .Several => true
   | .One .Frame => true
   | _ => false
 
@@ -1142,23 +1126,35 @@ def implOrigL (P : program.Program S) (g : Usize) : check.Origin :=
   match P.implicits.val[g.val]? with
   | some ig => match ig.ty.base with
     | .Inst _ => .Inst
+    | .Measure f _ => match P.families.val[f.val]? with
+      | some fam => if staticL fam then .Static else .Loose
+      | none => .Several
     | _ => .Several
   | none => .Several
 
-theorem implicit_origin_eq (P : program.Program S) (g : Usize) (hg : g.val < P.implicits.val.length) :
-    check.implicit_origin P g = ok (implOrigL P g) := by
+/-- The families of the implicits' measure types exist (`check.family_known`). -/
+def ImplFams (P : program.Program S) : Prop :=
+  ∀ ig ∈ P.implicits.val, ∀ f s, ig.ty.base = .Measure f s → f.val < P.families.val.length
+
+theorem implicit_origin_eq (P : program.Program S) (g : Usize) (hg : g.val < P.implicits.val.length)
+    (hf : ImplFams P) : check.implicit_origin P g = ok (implOrigL P g) := by
   unfold check.implicit_origin implOrigL
   simp only [vec_index _ _ hg, bind_ok, List.getElem?_eq_getElem hg]
-  cases P.implicits.val[g.val].ty.base <;> rfl
+  cases hb : P.implicits.val[g.val].ty.base with
+  | Measure f sz =>
+    have hfl := hf _ (List.getElem_mem hg) f sz hb
+    simp only [vec_index _ _ hfl, bind_ok, is_static_eq, List.getElem?_eq_getElem hfl]
+    cases staticL P.families.val[f.val] <;> rfl
+  | _ => rfl
 
 theorem provide_fits_eq (P : program.Program S) (g : Usize) (o : check.Origin)
-    (hg : g.val < P.implicits.val.length) :
+    (hg : g.val < P.implicits.val.length) (hf : ImplFams P) :
     check.provide_fits P g o = ok (fitsB o (implOrigL P g)) := by
   unfold check.provide_fits
-  simp [implicit_origin_eq P g hg, fits_origin_eq]
+  simp [implicit_origin_eq P g hg hf, fits_origin_eq]
 
 theorem bind_provides_spec (P : program.Program S) (provides : Slice (Usize × Usize))
-    (origs : Slice check.Origin)
+    (origs : Slice check.Origin) (hf : ImplFams P)
     (h : ∀ q ∈ provides.val, q.1.val < P.implicits.val.length ∧ q.2.val < origs.val.length) :
     ∃ x, check.bind_provides P provides origs = ok x ∧ (x = .Ok () →
       ∀ q ∈ provides.val, fitsB origs.val[q.2.val]! (implOrigL P q.1) = true) := by
@@ -1176,10 +1172,10 @@ theorem bind_provides_spec (P : program.Program S) (provides : Slice (Usize × U
       cases hb : fitsB origs.val[c.val] (implOrigL P g) with
       | false =>
         exact ⟨_, by simp [check.bind_provides_loop.body, hnext, check.provide_origin_step,
-          slice_index _ _ ho, provide_fits_eq P _ _ hg, hb]; rfl, fun u' h => by cases h⟩
+          slice_index _ _ ho, provide_fits_eq P _ _ hg hf, hb]; rfl, fun u' h => by cases h⟩
       | true =>
         refine ⟨.Ok (), by simp [check.bind_provides_loop.body, hnext, check.provide_origin_step,
-          slice_index _ _ ho, provide_fits_eq P _ _ hg, hb], fun u' _ q hmem => ?_⟩
+          slice_index _ _ ho, provide_fits_eq P _ _ hg hf, hb], fun u' _ q hmem => ?_⟩
         rcases (mem_take_succ provides.val i hi q).1 hmem with hmem | rfl
         · exact h1 q hmem
         · rw [hq, get!_eq _ _ ho]; exact hb)
@@ -1299,6 +1295,32 @@ theorem owner_origin_eq (own : program.OwnKind) (owner : Option Usize) (paths : 
     obtain ⟨c, rfl, hc⟩ := h rfl
     simp [check.owner_origin, ownerOrigL, slice_index _ _ hc, get!_eq _ _ hc]
 
+/-- The origin of a literal (`check.lit_origin`): its owner's, loose without an owner in a dynamic
+family. -/
+def litOrigL (P : program.Program S) (f : Usize) (own : program.OwnKind) (owner : Option Usize)
+    (paths : List check.Path) : check.Origin :=
+  match own with
+  | .Static => match P.families.val[f.val]? with
+    | some fam => if staticL fam then .Static else .Loose
+    | none => .Static
+  | _ => ownerOrigL own owner paths
+
+theorem lit_origin_eq (P : program.Program S) (f : Usize) (own : program.OwnKind) (owner : Option Usize)
+    (paths : Slice check.Path) (hf : f.val < P.families.val.length)
+    (h : own = .Term → ∃ c, owner = some c ∧ c.val < paths.val.length) :
+    check.lit_origin P f own owner paths = ok (litOrigL P f own owner paths.val) := by
+  unfold check.lit_origin
+  rw [owner_origin_eq own owner paths h]
+  cases own with
+  | Static =>
+    simp only [ownerOrigL, litOrigL, bind_ok, ite_true, vec_index _ _ hf, is_static_eq,
+      List.getElem?_eq_getElem hf]
+    cases staticL P.families.val[f.val] <;> rfl
+  | Frame => simp [ownerOrigL, litOrigL]
+  | Term =>
+    obtain ⟨c, rfl, hc⟩ := h rfl
+    simp [ownerOrigL, litOrigL]
+
 theorem literal_step_ok (P : program.Program S) (c : Usize) (hc : c.val < P.terms.val.length)
     (hu : ∀ n f u o w, P.terms.val[c.val] = .MeasLit n f u o w → ∃ fam, UnitOf P f u fam) :
     ∃ b, check.literal_step P c = ok b := by
@@ -1368,25 +1390,11 @@ theorem keep_step_ok (P : program.Program S) (o : program.Op) (ko : check.Origin
 (`check.keep_origin`): `·` for an operand that vetoes, else its measure origin. -/
 def keepL (ko : check.Origin) : check.Origin := if isAnyB ko then .Static else leafL ko
 
-theorem kept_several_ok (P : program.Program S) (sy : check.Syn) (t : Usize) :
-    ∃ x, check.kept_several P sy t = ok x := by
-  unfold check.kept_several
-  simp only [syn_family_eq, bind_ok]
-  split
-  · exact ⟨_, rfl⟩
-  · next f _ =>
-    obtain ⟨r, hr, -⟩ := family_of_spec P f t
-    cases r with
-    | Err e => exact ⟨.Err e, by simp [hr]⟩
-    | Ok fam =>
-      simp only [hr, bind_ok, core.result.Result.Insts.CoreOpsTry.branch, is_static_eq, reject_eq]
-      split <;> exact ⟨_, rfl⟩
-
 theorem keep_origin_spec (P : program.Program S) (o : program.Op) (ts : Slice Usize) (k : Usize)
     (syns : Slice check.Syn) (origs : Slice check.Origin) (t : Usize) (hk : k.val < ts.val.length)
-    (hts : ∀ c ∈ ts.val, OperandIn P syns.val origs.val c) (ht : t.val < syns.val.length) :
+    (hts : ∀ c ∈ ts.val, OperandIn P syns.val origs.val c) :
     ∃ x, check.keep_origin P o ts k syns origs t = ok x ∧
-      ∀ o', x = .Ok o' → o' = keepL origs.val[ts.val[k.val].val]! := by
+      ∀ o', x = .Ok o' → o' = keepL origs.val[ts.val[k.val].val]! ∧ isSeveralB o' = false := by
   have hck := (hts _ (List.getElem_mem hk)).2.2.1
   obtain ⟨r, hl, -⟩ := slice_result (fun p => check.keep_origin_loop.body P o syns origs origs.val[ts.val[k.val].val] p.1 p.2)
     ts id (fun _ (_ : Unit) => True)
@@ -1405,36 +1413,18 @@ theorem keep_origin_spec (P : program.Program S) (o : program.Op) (ts : Slice Us
       SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter, check.keep_origin_loop, hl],
       by intro o' h; cases h⟩
   | Ok u =>
-    obtain ⟨y, hy⟩ := kept_several_ok P syns.val[t.val] t
-    have hbase : check.keep_origin P o ts k syns origs t =
-        (if isAnyB origs.val[ts.val[k.val].val] = true then ok (core.result.Result.Ok check.Origin.Static)
-        else if isSeveralB (leafL origs.val[ts.val[k.val].val]) = true then do
-          let r ← check.kept_several P syns.val[t.val] t
-          match r with
-          | .Ok _ => ok (core.result.Result.Ok (leafL origs.val[ts.val[k.val].val]))
-          | .Err e => ok (core.result.Result.Err e)
-        else ok (core.result.Result.Ok (leafL origs.val[ts.val[k.val].val]))) := by
-      unfold check.keep_origin
-      simp only [slice_index _ _ hk, slice_index _ _ hck, bind_ok,
-        SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter, check.keep_origin_loop, hl,
-        core.result.Result.Insts.CoreOpsTry.branch, is_any_origin_eq, leaf_eq, is_several_eq, id,
-        slice_index _ _ ht]
-      rw [hy]
-      cases y
-      all_goals simp only [bind_ok]
-      simp
-    rw [hbase]
+    unfold check.keep_origin
+    simp only [slice_index _ _ hk, slice_index _ _ hck, bind_ok,
+      SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter, check.keep_origin_loop, hl,
+      core.result.Result.Insts.CoreOpsTry.branch, is_any_origin_eq, leaf_eq, is_several_eq, id,
+      check.kept_several, reject_eq]
     cases ha : isAnyB origs.val[ts.val[k.val].val] with
-    | true => exact ⟨.Ok .Static, by simp, fun o' h => by cases h; simp [keepL, ha]⟩
+    | true => exact ⟨.Ok .Static, by simp, fun o' h => by cases h; simp [keepL, ha, isSeveralB]⟩
     | false =>
       cases hs : isSeveralB (leafL origs.val[ts.val[k.val].val]) with
       | false =>
-        exact ⟨.Ok (leafL origs.val[ts.val[k.val].val]), by simp, fun o' h => by cases h; simp [keepL, ha]⟩
-      | true =>
-        cases y with
-        | Err e => exact ⟨.Err e, by simp [hy], fun o' h => by cases h⟩
-        | Ok v =>
-          exact ⟨.Ok (leafL origs.val[ts.val[k.val].val]), by simp [hy], fun o' h => by cases h; simp [keepL, ha]⟩
+        exact ⟨.Ok (leafL origs.val[ts.val[k.val].val]), by simp, fun o' h => by cases h; simp [keepL, ha, hs]⟩
+      | true => exact ⟨.Err ⟨.Term t, .KeptSeveral⟩, by simp, fun o' h => by cases h⟩
 
 theorem conv_origin_spec (P : program.Program S) (e f u : Usize) (toNum : Bool) (t : Usize)
     (origs : Slice check.Origin) {fam : program.Family S} (hf : UnitOf P f u fam)
@@ -1470,7 +1460,7 @@ def MfoldRel (origs : List check.Origin) (body : Usize) (zero : Option Usize) (o
     program.MRes → Prop
   | .Keep _ => o = mfoldKeepL origs body zero ∧ isSeveralB o = false ∧
       ∀ z, zero = some z → fitsB origs[z.val]! o = true
-  | .Loose _ => o = .Loose
+  | .Loose _ => o = .Loose ∧ ∀ z, zero = some z → fitsB origs[z.val]! .Loose = true
   | _ => False
 
 theorem veto_fold_origin_eq (zero : Option Usize) (origs : Slice check.Origin)
@@ -1504,16 +1494,24 @@ theorem mfold_origin_spec (P : program.Program S) (res : program.MRes) (body : U
   | Fresh g u own => exact absurd rfl (hres g u own)
   | Loose u =>
     cases zero with
-    | none => exact ⟨.Ok .Loose, rfl, fun o h => by cases h; rfl⟩
+    | none => exact ⟨.Ok .Loose, rfl, fun o h => by cases h; exact ⟨rfl, fun z hz => by cases hz⟩⟩
     | some z =>
-      obtain ⟨-, hzt, hzu⟩ := hz z rfl
+      obtain ⟨hzl, hzt, hzu⟩ := hz z rfl
       obtain ⟨b, hb'⟩ := literal_step_ok P z hzt (fun n f u ow w ht => hzu n f u ow w (by
         rw [List.getElem?_eq_getElem hzt, ht]))
       cases b with
       | false =>
         exact ⟨.Err { site := .Term z, reason := .Unsized }, by simp [check.mfold_origin, hb', reject_eq],
           fun o h => by cases h⟩
-      | true => exact ⟨.Ok .Loose, by simp [check.mfold_origin, hb'], fun o h => by cases h; rfl⟩
+      | true =>
+        cases hfz : fitsB origs.val[z.val] .Loose with
+        | false =>
+          exact ⟨.Err { site := .Term z, reason := .OriginMismatch },
+            by simp [check.mfold_origin, hb', slice_index _ _ hzl, fits_origin_eq, hfz, reject_eq],
+            fun o h => by cases h⟩
+        | true =>
+          exact ⟨.Ok .Loose, by simp [check.mfold_origin, hb', slice_index _ _ hzl, fits_origin_eq, hfz],
+            fun o h => by cases h; exact ⟨rfl, fun z' hz' => by cases hz'; rw [get!_eq _ _ hzl]; exact hfz⟩⟩
   | Keep k =>
     have hzo : ∀ z, zero = some z → z.val < origs.val.length := fun z h => (hz z h).1
     have ho : check.mfold_origin P (.Keep k) body zero origs t =
@@ -1622,14 +1620,12 @@ theorem OEnv.declOK (h : OEnv inst P lists scopes syns paths) {d : Usize} {dd : 
   split at hpa
   · cases hpa
   · split at hpa
+    · next o ho =>
+      cases hpa
+      exact h.rootIn (h.pathOK o.val (by have := hin.2 o ho; omega))
     · split at hpa
+      · split at hpa <;> cases hpa
       · cases hpa
-      · split at hpa
-        · next o ho =>
-          cases hpa
-          exact h.rootIn (h.pathOK o.val (by have := hin.2 o ho; omega))
-        · cases hpa
-    · cases hpa
   · cases hpa
 
 theorem OEnv.declPaths (h : OEnv inst P lists scopes syns paths) (pd : program.ParamDecl)
@@ -1639,12 +1635,10 @@ theorem OEnv.declPaths (h : OEnv inst P lists scopes syns paths) (pd : program.P
   split
   · trivial
   · split
+    · next o ho => exact h.pathOK o.val (by have := hin.2 o ho; omega)
     · split
+      · split <;> trivial
       · trivial
-      · split
-        · next o ho => exact h.pathOK o.val (by have := hin.2 o ho; omega)
-        · trivial
-    · trivial
   · trivial
 
 end Env
@@ -1671,11 +1665,11 @@ def OLocal (P : program.Program S) (syns : List check.Syn) (lists : List (Option
   | .Map _ _ body => o = outsideL origs[body.val]!
   | .Filter l _ _ | .Sort l _ _ _ | .Top l _ | .Find l _ _ | .First l | .Last l => o = origs[l.val]!
   | .Append l r => fitsB origs[l.val]! o = true ∧ fitsB origs[r.val]! o = true
-  | .MeasLit _ _ _ own w => o = ownerOrigL own w paths
+  | .MeasLit _ f _ own w => o = litOrigL P f own w paths
   | .Conv e _ _ b => o = if b then .Any else leafL origs[e.val]!
   | .Mop _ ts res w => match res with
     | .Plain => o = .Any
-    | .Keep k => ∃ tk, ts.val[k.val]? = some tk ∧ o = keepL origs[tk.val]!
+    | .Keep k => ∃ tk, ts.val[k.val]? = some tk ∧ o = keepL origs[tk.val]! ∧ isSeveralB o = false
     | .Loose _ => o = .Loose
     | .Fresh _ _ own => o = ownerOrigL own w paths
   | .Mfold _ _ _ body res zero => MfoldRel origs body zero o res
@@ -1715,14 +1709,14 @@ theorem origin_term_spec (inst : program.Scalar S) (P : program.Program S) (scop
   case Implicit g =>
     obtain ⟨ig, hig, -⟩ := htl
     have hg : g.val < P.implicits.val.length := (List.getElem?_eq_some_iff.1 hig).1
-    refine ⟨.Ok (implOrigL P g), by simp only [check.origin_term, implicit_origin_eq P g hg, bind_ok],
+    refine ⟨.Ok (implOrigL P g), by
+      simp only [check.origin_term, implicit_origin_eq P g hg hE.members.implicitFams, bind_ok],
       fun o h => ?_⟩
     cases h
     refine ⟨rfl, ?_⟩
     unfold implOrigL
-    split
-    · split <;> trivial
-    · trivial
+    repeat' split
+    all_goals trivial
   case And ts => exact ⟨_, rfl, fun o h => by cases h; exact ⟨rfl, trivial⟩⟩
   case Or ts => exact ⟨_, rfl, fun o h => by cases h; exact ⟨rfl, trivial⟩⟩
   case Fold k l b body z => exact ⟨_, rfl, fun o h => by cases h; exact ⟨rfl, trivial⟩⟩
@@ -1802,7 +1796,7 @@ theorem origin_term_spec (inst : program.Scalar S) (P : program.Program S) (scop
       | Err err =>
         exact ⟨.Err err, by simp [check.origin_term, hx, hy], fun o h => by cases h⟩
       | Ok u' =>
-        obtain ⟨z, hz, hzi⟩ := bind_provides_spec P (alloc.vec.Vec.deref provides) origs
+        obtain ⟨z, hz, hzi⟩ := bind_provides_spec P (alloc.vec.Vec.deref provides) origs hE.members.implicitFams
           (fun q hq => by
             obtain ⟨ig, hig, -⟩ := hprov q (by simpa using hq)
             refine ⟨(List.getElem?_eq_some_iff.1 hig).1, ?_⟩
@@ -1844,7 +1838,10 @@ theorem origin_term_spec (inst : program.Scalar S) (P : program.Program S) (scop
     unfold someL
     split
     · next ha =>
-      exact ⟨⟨rfl, fun c _ => by simp [fitsB, isSeveralB]⟩, trivial⟩
+      refine ⟨⟨rfl, fun c hcm => ?_⟩, trivial⟩
+      have h2 := hf.2 c (by simpa using hcm)
+      rw [(isAnyB_iff _).1 ha] at h2
+      simp [fitsB, fitsB_any h2, isAnyB]
     · next ha =>
       exact ⟨⟨by simpa using ha, fun c hcm => hf.2 c (by simpa using hcm)⟩, hp⟩
   case Map l b body =>
@@ -1884,17 +1881,20 @@ theorem origin_term_spec (inst : program.Scalar S) (P : program.Program S) (scop
     cases h
     exact ⟨⟨join_fits_left _ _, join_fits_right _ _⟩, join_paths (hop l hlo) (hop r hro)⟩
   case MeasLit n f u own w =>
-    obtain ⟨fam, -, -, hown, -⟩ := htl
+    obtain ⟨fam, ⟨hfam, -⟩, -, hown⟩ := htl
     have hw : own = .Term → ∃ c, w = some c ∧ c.val < paths.val.length := fun h' => by
       subst h'
-      obtain ⟨c, rfl, -⟩ := hown
-      exact ⟨c, rfl, (hk c (by simp [kidsOf, optKid])).2.2.1⟩
-    refine ⟨.Ok (ownerOrigL own w paths.val), by simp [check.origin_term, owner_origin_eq own w paths hw],
+      rcases hown with ⟨hll, -⟩ | ⟨⟨c, rfl, -⟩, -⟩
+      · simp [looseLitB] at hll
+      · exact ⟨c, rfl, (hk c (by simp [kidsOf, optKid])).2.2.1⟩
+    have hfl : f.val < P.families.val.length := (List.getElem?_eq_some_iff.1 hfam).1
+    refine ⟨.Ok (litOrigL P f own w paths.val), by simp [check.origin_term, lit_origin_eq P f own w paths hfl hw],
       fun o h => ?_⟩
     cases h
     refine ⟨rfl, ?_⟩
     cases own with
-    | Static => trivial
+    | Static => simp only [litOrigL]; repeat' split
+                all_goals trivial
     | Frame => trivial
     | Term =>
       obtain ⟨c, rfl, hc⟩ := hw rfl
@@ -1937,14 +1937,14 @@ theorem origin_term_spec (inst : program.Scalar S) (P : program.Program S) (scop
         have := (List.getElem?_eq_some_iff.1 hkF).1
         simp at this; omega
       obtain ⟨x, hx, hxi⟩ := keep_origin_spec P op (alloc.vec.Vec.deref ts) k syns origs t (by simpa using hk')
-        (fun c hc => hopnd c (by simp [kidsOf]; exact Or.inl (by simpa using hc))) (by omega)
+        (fun c hc => hopnd c (by simp [kidsOf]; exact Or.inl (by simpa using hc)))
       refine ⟨x, by simp [check.origin_term, hx], fun o h => ?_⟩
       have ho := hxi o h
       simp only [deref_val] at ho
       have htk : ts.val[k.val] ∈ ts.val := List.getElem_mem hk'
       obtain ⟨htko, -, -, -⟩ := hk ts.val[k.val] (by simp [kidsOf, htk])
-      refine ⟨⟨ts.val[k.val], List.getElem?_eq_getElem hk', ho⟩, ?_⟩
-      rw [ho]
+      refine ⟨⟨ts.val[k.val], List.getElem?_eq_getElem hk', ho.1, ho.2⟩, ?_⟩
+      rw [ho.1]
       unfold keepL
       split
       · trivial
@@ -1975,7 +1975,7 @@ theorem origin_term_spec (inst : program.Scalar S) (P : program.Program S) (scop
           · trivial
           · exact leaf_paths (outside_paths (hop z hzo))
       · exact leaf_paths (outside_paths (hop body hbo))
-    | Loose u => simp only [MfoldRel] at hm; rw [hm]; trivial
+    | Loose u => simp only [MfoldRel] at hm; rw [hm.1]; trivial
     | Plain => exact absurd rfl hres.2
     | Fresh g u own => exact absurd rfl (hres.1 g u own)
 
@@ -2008,23 +2008,28 @@ theorem syn_elem_family_eq (s : check.Syn) : check.syn_elem_family s = ok (synEl
   rcases fl with _ | (_ | _ | _ | ⟨f, sz⟩) | _ <;> rfl
 
 theorem several_ok_ok (P : program.Program S) (o : check.Origin) (sy : check.Syn) (t : Usize) :
-    ∃ x, check.several_ok P o sy t = ok x := by
+    ∃ x, check.several_ok P o sy t = ok x ∧ (x = .Ok () → isOwnedB o = true → synElemFamL sy = none) := by
   unfold check.several_ok
-  simp only [is_owned_several_eq, syn_elem_family_eq, bind_ok]
+  simp only [is_several_eq, syn_elem_family_eq, bind_ok]
   split
-  · split
-    · exact ⟨_, rfl⟩
-    · next f _ =>
+  · next hs =>
+    cases hsf : synElemFamL sy with
+    | none => exact ⟨_, by simp; rfl, fun _ _ => rfl⟩
+    | some f =>
       obtain ⟨r, hr, -⟩ := family_of_spec P f t
       cases r with
-      | Err e => exact ⟨.Err e, by simp [hr]⟩
+      | Err e => exact ⟨.Err e, by simp [hr], fun h => by cases h⟩
       | Ok fam =>
         obtain ⟨b, hb⟩ := has_literal_unit_ok fam
-        simp only [hr, bind_ok, core.result.Result.Insts.CoreOpsTry.branch, hb, is_static_eq, reject_eq]
-        split
-        · split <;> exact ⟨_, rfl⟩
-        · exact ⟨_, rfl⟩
-  · exact ⟨_, rfl⟩
+        cases b with
+        | false => exact ⟨_, by simp [hr, hb, reject_eq]; rfl, fun h => by cases h⟩
+        | true =>
+          cases ho : isOwnedB o with
+          | true => exact ⟨_, by simp [hr, hb, is_owned_several_eq, ho, reject_eq]; rfl, fun h => by cases h⟩
+          | false => exact ⟨_, by simp [hr, hb, is_owned_several_eq, ho]; rfl, fun _ h => by cases h⟩
+  · next hs =>
+    refine ⟨_, rfl, fun _ ho => ?_⟩
+    cases o <;> simp_all [isOwnedB, isSeveralB]
 
 theorem checked_origin_spec (inst : program.Scalar S) (P : program.Program S) (scopes : List check.Scope)
     (syns : Slice check.Syn) (lists : Slice (Option Usize)) (paths : Slice check.Path)
@@ -2032,7 +2037,8 @@ theorem checked_origin_spec (inst : program.Scalar S) (P : program.Program S) (s
     (origs : Slice check.Origin) (hlen : origs.val.length = P.terms.val.length)
     (hos : ∀ o ∈ origs.val, OriginPaths P o) :
     ∃ x, check.checked_origin P t syns lists paths origs = ok x ∧ ∀ o, x = .Ok o →
-      OLocal P syns.val lists.val paths.val origs.val o P.terms.val[t.val] ∧ OriginPaths P o := by
+      OLocal P syns.val lists.val paths.val origs.val o P.terms.val[t.val] ∧ OriginPaths P o ∧
+        (isOwnedB o = true → synElemFamL syns.val[t.val]! = none) := by
   unfold check.checked_origin
   have hsl : syns.val.length = P.terms.val.length := hE.terms.2.1
   have hts : t.val < syns.val.length := by omega
@@ -2040,18 +2046,21 @@ theorem checked_origin_spec (inst : program.Scalar S) (P : program.Program S) (s
   cases x with
   | Err e => exact ⟨.Err e, by simp [vec_index _ _ ht, hx], fun o h => by cases h⟩
   | Ok o =>
-    obtain ⟨y, hy⟩ := several_ok_ok P o syns.val[t.val] t
+    obtain ⟨y, hy, hyi⟩ := several_ok_ok P o syns.val[t.val] t
     cases y with
     | Err e => exact ⟨.Err e, by simp [vec_index _ _ ht, hx, slice_index _ _ hts, hy], fun v h => by cases h⟩
     | Ok u => exact ⟨.Ok o, by simp [vec_index _ _ ht, hx, slice_index _ _ hts, hy], fun v h => by
-        cases h; exact hxi o rfl⟩
+        cases h
+        refine ⟨(hxi o rfl).1, (hxi o rfl).2, fun ho => ?_⟩
+        rw [get!_eq _ _ hts]
+        exact hyi (by cases u; rfl) ho⟩
 
 /-- Every term has the origin that the origins `origs` give it, up to `sameB`: `origs` is a fixed
 point of the pass, so a result read before its body has its body's origin. -/
 def FixOK (P : program.Program S) (syns : List check.Syn) (lists : List (Option Usize))
     (paths : List check.Path) (origs : List check.Origin) (n : Nat) : Prop :=
   ∀ j (hj : j < n) (hjn : j < P.terms.val.length), ∃ o, OLocal P syns lists paths origs o P.terms.val[j] ∧
-    OriginPaths P o ∧ sameB o origs[j]! = true
+    OriginPaths P o ∧ sameB o origs[j]! = true ∧ (isOwnedB o = true → synElemFamL syns[j]! = none)
 
 /-- What `check.origins_of` establishes: an origin per term, a fixed point of the pass. -/
 def OriginsOK (P : program.Program S) (syns : List check.Syn) (lists : List (Option Usize))
@@ -2089,7 +2098,7 @@ theorem origin_step_spec (inst : program.Scalar S) (P : program.Program S) (scop
     · refine ⟨st, by simp [hx, check.fail, hf], ⟨hlen, hpaths, hsame, ?_⟩⟩
       intro _ h'; rw [hf] at h'; cases h'
   | Ok o =>
-    obtain ⟨hloc, hop⟩ := hxi o rfl
+    obtain ⟨hloc, hop, hown⟩ := hxi o rfl
     simp only [deref_val] at hloc
     unfold check.settle
     cases hb : sameB o st.origs.val[t.val] with
@@ -2099,7 +2108,7 @@ theorem origin_step_spec (inst : program.Scalar S) (P : program.Program S) (scop
       have hst := hsame hc
       by_cases hjt : j = t.val
       · subst hjt
-        refine ⟨o, by rw [← hst]; exact hloc, hop, ?_⟩
+        refine ⟨o, by rw [← hst]; exact hloc, hop, ?_, hown⟩
         rw [← hst, get!_eq _ _ hto]
         exact hb
       · exact hfix hc hfl j (hext j hj hjt) hjn
@@ -2339,7 +2348,7 @@ def ProvOrigOK (P : program.Program S) (origs : List check.Origin) (dd : program
 def ProvIn (P : program.Program S) (n : Nat) (dd : program.Def) : Prop :=
   ∀ q ∈ dd.providers.val, q.1.val < P.implicits.val.length ∧ q.2.val < n
 
-theorem origin_provider_spec (P : program.Program S) (d k : Usize) (origs : Slice check.Origin)
+theorem origin_provider_spec (P : program.Program S) (d k : Usize) (origs : Slice check.Origin) (hf : ImplFams P)
     (hd : d.val < P.defs.val.length) (hk : k.val < P.defs.val[d.val].providers.val.length)
     (hq : P.defs.val[d.val].providers.val[k.val].1.val < P.implicits.val.length ∧
       P.defs.val[d.val].providers.val[k.val].2.val < origs.val.length) :
@@ -2354,13 +2363,13 @@ theorem origin_provider_spec (P : program.Program S) (d k : Usize) (origs : Slic
   obtain ⟨hg, ho⟩ := hq
   cases hb : fitsB origs.val[c.val] (implOrigL P g) with
   | false =>
-    exact ⟨_, by simp [vec_index _ _ hd, hidx, slice_index _ _ ho, provide_fits_eq P _ _ hg, hb]; rfl,
+    exact ⟨_, by simp [vec_index _ _ hd, hidx, slice_index _ _ ho, provide_fits_eq P _ _ hg hf, hb]; rfl,
       fun h => by cases h⟩
   | true =>
-    exact ⟨.Ok (), by simp [vec_index _ _ hd, hidx, slice_index _ _ ho, provide_fits_eq P _ _ hg, hb],
+    exact ⟨.Ok (), by simp [vec_index _ _ hd, hidx, slice_index _ _ ho, provide_fits_eq P _ _ hg hf, hb],
       fun _ => by simp only; rw [get!_eq _ _ ho]; exact hb⟩
 
-theorem origin_providers_spec (P : program.Program S) (d : Usize) (origs : Slice check.Origin)
+theorem origin_providers_spec (P : program.Program S) (d : Usize) (origs : Slice check.Origin) (hf : ImplFams P)
     (hd : d.val < P.defs.val.length) (hpi : ProvIn P origs.val.length P.defs.val[d.val]) :
     ∃ r, check.origin_providers P d origs = ok r ∧ (r = .Ok () →
       ProvOrigOK P origs.val P.defs.val[d.val]) := by
@@ -2374,7 +2383,7 @@ theorem origin_providers_spec (P : program.Program S) (d : Usize) (origs : Slice
       intro i u hi h1
       have hi' : i < alloc.vec.Vec.len P.defs.val[d.val].providers := hi
       obtain ⟨j, hj, hjv⟩ := succ_ok i P.defs.val[d.val].providers.val.length hi (by scalar_tac)
-      obtain ⟨r, hr, hri⟩ := origin_provider_spec P d i origs hd hi (hpi _ (List.getElem_mem hi))
+      obtain ⟨r, hr, hri⟩ := origin_provider_spec P d i origs hf hd hi (hpi _ (List.getElem_mem hi))
       refine ⟨r, j, by simp [check.origin_providers_loop.body, vec_index _ _ hd, hi, hr, hj], hjv,
         fun u' h k hk' hk => ?_⟩
       by_cases hki : k < i.val
@@ -2396,41 +2405,116 @@ theorem origin_providers_spec (P : program.Program S) (d : Usize) (origs : Slice
   obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem hq
   exact hr () h k hk hk
 
+/-- What the result pass establishes: a result of a measure type does not have origin `several`
+with owners. -/
+def ResOrigOK (origs : List check.Origin) (rd : program.ResultDecl) : Prop :=
+  ∀ f s, rd.ty.base = .Measure f s → isOwnedB (outsideL origs[rd.body.val]!) = false
+
+theorem origin_result_spec (P : program.Program S) (d i : Usize) (origs : Slice check.Origin)
+    (hd : d.val < P.defs.val.length) (hi : i.val < P.defs.val[d.val].results.val.length)
+    (hb : P.defs.val[d.val].results.val[i.val].body.val < origs.val.length) :
+    ∃ r, check.origin_result P d i origs = ok r ∧
+      (r = .Ok () → ResOrigOK origs.val P.defs.val[d.val].results.val[i.val]) := by
+  unfold check.origin_result
+  simp only [vec_index _ _ hd, vec_index _ _ hi, bind_ok]
+  generalize hrd : P.defs.val[d.val].results.val[i.val] = rd at hb ⊢
+  cases hbase : rd.ty.base with
+  | Measure f sz =>
+    cases ho : isOwnedB (outsideL origs.val[rd.body.val]) with
+    | true =>
+      exact ⟨.Err ⟨.Result d i, .OwnedSeveral⟩,
+        by simp [slice_index _ _ hb, outside_eq, is_owned_several_eq, ho, reject_eq], fun h => by cases h⟩
+    | false =>
+      refine ⟨.Ok (), by simp [slice_index _ _ hb, outside_eq, is_owned_several_eq, ho], fun _ => ?_⟩
+      intro f' s' _
+      rw [get!_eq _ _ hb]
+      exact ho
+  | Bool => exact ⟨_, rfl, fun _ f s h => by rw [hbase] at h; cases h⟩
+  | Scalar k => exact ⟨_, rfl, fun _ f s h => by rw [hbase] at h; cases h⟩
+  | Inst ds => exact ⟨_, rfl, fun _ f s h => by rw [hbase] at h; cases h⟩
+
+theorem origin_results_spec (P : program.Program S) (d : Usize) (origs : Slice check.Origin)
+    (hd : d.val < P.defs.val.length)
+    (hri : ∀ rd ∈ P.defs.val[d.val].results.val, rd.body.val < origs.val.length) :
+    ∃ r, check.origin_results P d origs = ok r ∧ (r = .Ok () →
+      ∀ rd ∈ P.defs.val[d.val].results.val, ResOrigOK origs.val rd) := by
+  unfold check.origin_results check.origin_results_loop
+  obtain ⟨r, hl, hr⟩ := index_result (fun p => check.origin_results_loop.body P d origs p.1 p.2)
+    P.defs.val[d.val].results.val.length id
+    (fun i _ => ∀ k (hk' : k < i) (hk : k < P.defs.val[d.val].results.val.length),
+      ResOrigOK origs.val P.defs.val[d.val].results.val[k])
+    (by
+      intro i u hi h1
+      have hi' : i < alloc.vec.Vec.len P.defs.val[d.val].results := hi
+      obtain ⟨j, hj, hjv⟩ := succ_ok i P.defs.val[d.val].results.val.length hi (by scalar_tac)
+      obtain ⟨r, hr, hri'⟩ := origin_result_spec P d i origs hd hi (hri _ (List.getElem_mem hi))
+      refine ⟨r, j, by simp [check.origin_results_loop.body, vec_index _ _ hd, hi, hr, hj], hjv,
+        fun u' h k hk' hk => ?_⟩
+      by_cases hki : k < i.val
+      · exact h1 k hki hk
+      · have hke : k = i.val := by omega
+        subst hke
+        exact hri' (by rw [h]))
+    (by
+      intro i e hi
+      have hi' : i < alloc.vec.Vec.len P.defs.val[d.val].results := hi
+      obtain ⟨j, hj, hjv⟩ := succ_ok i P.defs.val[d.val].results.val.length hi (by scalar_tac)
+      exact ⟨e, j, by simp [check.origin_results_loop.body, vec_index _ _ hd, hi, hj], hjv⟩)
+    (by
+      intro i st hi
+      have : ¬ (i.val < P.defs.val[d.val].results.val.length) := by omega
+      simp [check.origin_results_loop.body, vec_index _ _ hd, this])
+    () (fun k hk => by omega)
+  refine ⟨r, hl, fun h rd hrd => ?_⟩
+  obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem hrd
+  exact hr () h k hk hk
+
 theorem origin_def_spec (P : program.Program S) (d : Usize) (paths : Slice check.Path)
-    (origs : Slice check.Origin) (hd : d.val < P.defs.val.length)
+    (origs : Slice check.Origin) (hf : ImplFams P) (hd : d.val < P.defs.val.length)
     (hdi : ∀ pd ∈ P.defs.val[d.val].params.val, DeclIn P paths.val.length pd ∧
       ∀ a, pd.default = some a → a.val < origs.val.length)
+    (hrb : ∀ rd ∈ P.defs.val[d.val].results.val, rd.body.val < origs.val.length)
     (hpi : ProvIn P origs.val.length P.defs.val[d.val]) :
     ∃ r, check.origin_def P d paths origs = ok r ∧ (r = .Ok () →
       (∀ pd ∈ P.defs.val[d.val].params.val, ParamOrigOK P paths.val origs.val pd) ∧
+        (∀ rd ∈ P.defs.val[d.val].results.val, ResOrigOK origs.val rd) ∧
         ProvOrigOK P origs.val P.defs.val[d.val]) := by
   unfold check.origin_def
   obtain ⟨r, hr, hri⟩ := origin_params_spec P d paths origs hd hdi
   cases r with
   | Err e => exact ⟨.Err e, by simp [hr], fun h => by cases h⟩
   | Ok u =>
-    obtain ⟨q, hq, hqi⟩ := origin_providers_spec P d origs hd hpi
-    exact ⟨q, by simp [hr, hq], fun h => ⟨hri (by cases u; rfl), hqi h⟩⟩
+    obtain ⟨r2, hr2, hri2⟩ := origin_results_spec P d origs hd hrb
+    cases r2 with
+    | Err e => exact ⟨.Err e, by simp [hr, hr2], fun h => by cases h⟩
+    | Ok u2 =>
+      obtain ⟨q, hq, hqi⟩ := origin_providers_spec P d origs hf hd hpi
+      exact ⟨q, by simp [hr, hr2, hq], fun h => ⟨hri (by cases u; rfl), hri2 (by cases u2; rfl), hqi h⟩⟩
 
 theorem origin_defs_spec (P : program.Program S) (paths : Slice check.Path) (origs : Slice check.Origin)
+    (hf : ImplFams P)
     (hdi : ∀ (d : Usize) dd, P.defs.val[d.val]? = some dd → ∀ pd ∈ dd.params.val, DeclIn P paths.val.length pd ∧
       ∀ a, pd.default = some a → a.val < origs.val.length)
+    (hrb : ∀ (d : Usize) dd, P.defs.val[d.val]? = some dd → ∀ rd ∈ dd.results.val, rd.body.val < origs.val.length)
     (hpi : ∀ (d : Usize) dd, P.defs.val[d.val]? = some dd → ProvIn P origs.val.length dd) :
     ∃ r, check.origin_defs P paths origs = ok r ∧ (r = .Ok () →
       ∀ (d : Usize) dd, P.defs.val[d.val]? = some dd →
-        (∀ pd ∈ dd.params.val, ParamOrigOK P paths.val origs.val pd) ∧ ProvOrigOK P origs.val dd) := by
+        (∀ pd ∈ dd.params.val, ParamOrigOK P paths.val origs.val pd) ∧
+        (∀ rd ∈ dd.results.val, ResOrigOK origs.val rd) ∧ ProvOrigOK P origs.val dd) := by
   unfold check.origin_defs check.origin_defs_loop
   obtain ⟨r, hl, hr⟩ := index_result (fun p => check.origin_defs_loop.body P paths origs p.1 p.2)
     P.defs.val.length id
     (fun i _ => ∀ k (hk' : k < i) (hk : k < P.defs.val.length),
       (∀ pd ∈ P.defs.val[k].params.val, ParamOrigOK P paths.val origs.val pd) ∧
+        (∀ rd ∈ P.defs.val[k].results.val, ResOrigOK origs.val rd) ∧
         ProvOrigOK P origs.val P.defs.val[k])
     (by
       intro i u hi h1
       have hi' : i < alloc.vec.Vec.len P.defs := hi
       obtain ⟨j, hj, hjv⟩ := succ_ok i P.defs.val.length hi (by scalar_tac)
-      obtain ⟨r, hr, hri⟩ := origin_def_spec P i paths origs hi
-        (hdi i _ (List.getElem?_eq_getElem hi)) (hpi i _ (List.getElem?_eq_getElem hi))
+      obtain ⟨r, hr, hri⟩ := origin_def_spec P i paths origs hf hi
+        (hdi i _ (List.getElem?_eq_getElem hi)) (hrb i _ (List.getElem?_eq_getElem hi))
+        (hpi i _ (List.getElem?_eq_getElem hi))
       refine ⟨r, j, by simp [check.origin_defs_loop.body, hi', hr, hj], hjv, fun u' h k hk' hk => ?_⟩
       by_cases hki : k < i.val
       · exact h1 k hki hk
@@ -2456,7 +2540,7 @@ def GlobOrigOK (P : program.Program S) (origs : List check.Origin) : Prop :=
   ∀ (g : Usize) ig a, P.implicits.val[g.val]? = some ig → ig.root = .Global a →
     fitsB origs[a.val]! (implOrigL P g) = true
 
-theorem origin_global_spec (P : program.Program S) (g : Usize) (origs : Slice check.Origin)
+theorem origin_global_spec (P : program.Program S) (g : Usize) (origs : Slice check.Origin) (hf : ImplFams P)
     (hg : g.val < P.implicits.val.length)
     (ha : ∀ a, P.implicits.val[g.val].root = .Global a → a.val < origs.val.length) :
     ∃ r, check.origin_global P g origs = ok r ∧ (r = .Ok () → ∀ a,
@@ -2471,12 +2555,12 @@ theorem origin_global_spec (P : program.Program S) (g : Usize) (origs : Slice ch
     have ho := ha a rfl
     cases hb : fitsB origs.val[a.val] (implOrigL P g) with
     | false =>
-      exact ⟨_, by simp [slice_index _ _ ho, provide_fits_eq P _ _ hg, hb]; rfl, fun h => by cases h⟩
+      exact ⟨_, by simp [slice_index _ _ ho, provide_fits_eq P _ _ hg hf, hb]; rfl, fun h => by cases h⟩
     | true =>
-      exact ⟨.Ok (), by simp [slice_index _ _ ho, provide_fits_eq P _ _ hg, hb],
+      exact ⟨.Ok (), by simp [slice_index _ _ ho, provide_fits_eq P _ _ hg hf, hb],
         fun _ a' h => by cases h; rw [get!_eq _ _ ho]; exact hb⟩
 
-theorem origin_globals_spec (P : program.Program S) (origs : Slice check.Origin)
+theorem origin_globals_spec (P : program.Program S) (origs : Slice check.Origin) (hf : ImplFams P)
     (ha : ∀ (g : Usize) ig a, P.implicits.val[g.val]? = some ig → ig.root = .Global a →
       a.val < origs.val.length) :
     ∃ r, check.origin_globals P origs = ok r ∧ (r = .Ok () → GlobOrigOK P origs.val) := by
@@ -2489,7 +2573,7 @@ theorem origin_globals_spec (P : program.Program S) (origs : Slice check.Origin)
       intro i u hi h1
       have hi' : i < alloc.vec.Vec.len P.implicits := hi
       obtain ⟨j, hj, hjv⟩ := succ_ok i P.implicits.val.length hi (by scalar_tac)
-      obtain ⟨r, hr, hri⟩ := origin_global_spec P i origs hi
+      obtain ⟨r, hr, hri⟩ := origin_global_spec P i origs hf hi
         (fun a h => ha i _ a (List.getElem?_eq_getElem hi) h)
       refine ⟨r, j, by simp [check.origin_globals_loop.body, hi', hr, hj], hjv, fun u' h g hg' hg => ?_⟩
       by_cases hki : g.val < i.val

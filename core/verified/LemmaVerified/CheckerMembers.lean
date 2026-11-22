@@ -76,6 +76,7 @@ structure MembersOK (P : program.Program S) (scopes : List check.Scope) (syns : 
   implicits : ∀ ig ∈ P.implicits.val, match ig.root with
     | .Global a => MemberOK scopes syns a none (some ig.ty)
     | _ => absTy ig.ty = .scalar .Date
+  implicitFams : ∀ ig ∈ P.implicits.val, ∀ f s, ig.ty.base = .Measure f s → f.val < P.families.val.length
 
 theorem member_scope_spec (sc : check.Scope) (d : Option Usize) :
     ∃ r, check.member_scope sc d = ok r ∧
@@ -332,36 +333,38 @@ theorem check_implicit_ok (P : program.Program S) (g : Usize) (scopes : Slice ch
     (syns : Slice check.Syn) (hlen : syns.val.length = scopes.val.length)
     (hg : g.val < P.implicits.val.length) :
     ∃ r, check.check_implicit P g scopes syns = ok r ∧ (r = .Ok () →
-      match P.implicits.val[g.val].root with
+      (match P.implicits.val[g.val].root with
       | .Global a => MemberOK scopes.val syns.val a none (some P.implicits.val[g.val].ty)
-      | _ => absTy P.implicits.val[g.val].ty = .scalar .Date) := by
+      | _ => absTy P.implicits.val[g.val].ty = .scalar .Date) ∧
+      ∀ f s, P.implicits.val[g.val].ty.base = .Measure f s → f.val < P.families.val.length) := by
   unfold check.check_implicit check.implicit_reason
   generalize hig : P.implicits.val[g.val] = ig
   have hidx : alloc.vec.Vec.index_usize P.implicits g = ok ig := by
     rw [vec_index_usize _ _ hg, hig]
   rcases ig with ⟨root, ty⟩
-  obtain ⟨k, hk⟩ := family_known_ok P ty
+  obtain ⟨k, hk, hki⟩ := family_known_ok P ty
   cases k with
   | false => exact ⟨_, by simp [hidx, hk]; rfl, fun h => by simp at h⟩
   | true =>
+  have hf := hki rfl
   cases root with
   | Global a =>
     obtain ⟨m, hm, hmi⟩ := member_term_spec a none (some ty) scopes syns hlen
     cases m with
     | some x => exact ⟨_, by simp [hidx, hk, hm]; rfl, fun h => by simp at h⟩
-    | none => exact ⟨_, by simp [hidx, hk, hm]; rfl, fun _ => hmi rfl⟩
+    | none => exact ⟨_, by simp [hidx, hk, hm]; rfl, fun _ => ⟨hmi rfl, hf⟩⟩
   | Now =>
     obtain ⟨b, hb, hbi⟩ := ty_eq_spec ty ⟨0#usize, .Scalar .Date⟩
     cases b with
     | false => exact ⟨_, by simp [hidx, hk, check.scalar_ty, hb]; rfl, fun h => by simp at h⟩
-    | true => exact ⟨_, by simp [hidx, hk, check.scalar_ty, hb]; rfl, fun _ => by
-        simpa [absTy, wrap, absBase] using hbi rfl⟩
+    | true => exact ⟨_, by simp [hidx, hk, check.scalar_ty, hb]; rfl, fun _ => ⟨by
+        simpa [absTy, wrap, absBase] using hbi rfl, hf⟩⟩
   | Effective =>
     obtain ⟨b, hb, hbi⟩ := ty_eq_spec ty ⟨0#usize, .Scalar .Date⟩
     cases b with
     | false => exact ⟨_, by simp [hidx, hk, check.scalar_ty, hb]; rfl, fun h => by simp at h⟩
-    | true => exact ⟨_, by simp [hidx, hk, check.scalar_ty, hb]; rfl, fun _ => by
-        simpa [absTy, wrap, absBase] using hbi rfl⟩
+    | true => exact ⟨_, by simp [hidx, hk, check.scalar_ty, hb]; rfl, fun _ => ⟨by
+        simpa [absTy, wrap, absBase] using hbi rfl, hf⟩⟩
 
 theorem check_params_spec (P : program.Program S) (d : Usize) (scopes : Slice check.Scope)
     (syns : Slice check.Syn) (hlen : syns.val.length = scopes.val.length)
@@ -499,16 +502,18 @@ theorem check_def_spec (P : program.Program S) (d : Usize) (scopes : Slice check
 theorem check_implicits_spec (P : program.Program S) (scopes : Slice check.Scope)
     (syns : Slice check.Syn) (hlen : syns.val.length = scopes.val.length) :
     ∃ r, check.check_implicits P scopes syns = ok r ∧ (r = .Ok () →
-      ∀ ig ∈ P.implicits.val, match ig.root with
+      ∀ ig ∈ P.implicits.val, (match ig.root with
         | .Global a => MemberOK scopes.val syns.val a none (some ig.ty)
-        | _ => absTy ig.ty = .scalar .Date) := by
+        | _ => absTy ig.ty = .scalar .Date) ∧
+        ∀ f s, ig.ty.base = .Measure f s → f.val < P.families.val.length) := by
   unfold check.check_implicits check.check_implicits_loop
   obtain ⟨r, hl, hr⟩ := index_result (fun p => check.check_implicits_loop.body P scopes syns p.1 p.2)
     P.implicits.val.length id
     (fun i _ => ∀ k (hk' : k < i) (hk : k < P.implicits.val.length),
-      match P.implicits.val[k].root with
+      (match P.implicits.val[k].root with
       | .Global a => MemberOK scopes.val syns.val a none (some P.implicits.val[k].ty)
-      | _ => absTy P.implicits.val[k].ty = .scalar .Date)
+      | _ => absTy P.implicits.val[k].ty = .scalar .Date) ∧
+      ∀ f s, P.implicits.val[k].ty.base = .Measure f s → f.val < P.families.val.length)
     (by
       intro i u hi h1
       obtain ⟨j, hj, hjv⟩ := succ_ok i P.implicits.val.length hi (by scalar_tac)
@@ -683,7 +688,8 @@ theorem check_members_spec (inst : program.Scalar S) (hlw : LawfulScalar inst) (
         P.defs.val[d.val] = dd := fun d dd h => by
       obtain ⟨hk, he⟩ := List.getElem?_eq_some_iff.1 h
       exact ⟨hk, he⟩
-    refine ⟨fun d dd hdd pd hpd => ?_, fun d dd hdd rd hrd => ?_, fun d dd hdd pv hpv => ?_, hi2 (by cases u2; rfl)⟩
+    refine ⟨fun d dd hdd pd hpd => ?_, fun d dd hdd rd hrd => ?_, fun d dd hdd pv hpv => ?_,
+      fun ig hig => (hi2 (by cases u2; rfl) ig hig).1, fun ig hig => (hi2 (by cases u2; rfl) ig hig).2⟩
     · obtain ⟨hk, rfl⟩ := get d dd hdd
       exact (hall d.val hk hk).1 pd hpd
     · obtain ⟨hk, rfl⟩ := get d dd hdd

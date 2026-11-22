@@ -1371,24 +1371,65 @@ def isRoundingB : program.Op → Bool
 theorem is_rounding_eq (o : program.Op) : check.is_rounding o = ok (isRoundingB o) := by
   cases o <;> rfl
 
+/-- What `check.keep_step` establishes of an operand `c` of a measure operation `o` that keeps
+an operand of origin `ko`: if `c` is exactly a measure of a family with a dynamic unit, and not
+a rounding step that is a literal in a unit with a literal scale, it has the origin `ko`, or one
+of them has every origin (it vetoes). -/
+def KeepArgL (P : program.Program S) (syns : List check.Syn) (origs : List check.Origin) (o : program.Op)
+    (ko : check.Origin) (c : Usize) : Prop :=
+  ∀ f fam, synFamL syns[c.val]! = some f → P.families.val[f.val]? = some fam → staticL fam = false →
+    (isRoundingB o = true → check.literal_step P c = ok false) →
+    isAnyB origs[c.val]! = true ∨ isAnyB ko = true ∨ sameB origs[c.val]! ko = true
+
 theorem keep_step_ok (P : program.Program S) (o : program.Op) (ko : check.Origin) (c : Usize)
     (syns : Slice check.Syn) (origs : Slice check.Origin) (h : OperandIn P syns.val origs.val c) :
-    ∃ x, check.keep_step (.Ok ()) P o ko c syns origs = ok x := by
+    ∃ x, check.keep_step (.Ok ()) P o ko c syns origs = ok x ∧
+      (x = .Ok () → KeepArgL P syns.val origs.val o ko c) := by
   obtain ⟨hct, hcs, hco, hu⟩ := h
   obtain ⟨b, hb⟩ := literal_step_ok P c hct (fun n f u ow w ht => hu n f u ow w (by
     rw [List.getElem?_eq_getElem hct, ht]))
+  have hsg : syns.val[c.val]! = syns.val[c.val] := get!_eq _ _ hcs
+  have hog : origs.val[c.val]! = origs.val[c.val] := get!_eq _ _ hco
   cases hm : synFamL syns.val[c.val] with
-  | none => exact ⟨_, by simp [check.keep_step, slice_index _ _ hcs, syn_family_eq, hm]; rfl⟩
+  | none =>
+    refine ⟨_, by simp [check.keep_step, slice_index _ _ hcs, syn_family_eq, hm]; rfl, fun _ f fam hf => ?_⟩
+    rw [hsg, hm] at hf
+    cases hf
   | some f =>
-    obtain ⟨r, hr, -⟩ := family_of_spec P f c
+    obtain ⟨r, hr, hri⟩ := family_of_spec P f c
     unfold check.keep_step
     simp only [slice_index _ _ hcs, syn_family_eq, hm, bind_ok, core.result.Result.Insts.CoreOpsTry.branch, hr]
     cases r with
-    | Err e => exact ⟨.Err e, by simp⟩
+    | Err e => exact ⟨.Err e, by simp, fun h => by cases h⟩
     | Ok fam =>
+      have hfam := hri fam rfl
+      have key : ∀ f' fam', synFamL syns.val[c.val]! = some f' → P.families.val[f'.val]? = some fam' →
+          fam' = fam := by
+        intro f' fam' h1 h2
+        rw [hsg, hm] at h1
+        cases h1
+        rw [hfam] at h2
+        cases h2
+        rfl
       simp only [bind_ok, is_static_eq, is_rounding_eq, hb, slice_index _ _ hco, is_any_origin_eq,
         same_origin_eq, reject_eq]
-      split_ifs <;> exact ⟨_, rfl⟩
+      split_ifs
+      all_goals
+        refine ⟨_, rfl, fun hx => ?_⟩
+        first
+          | (cases hx; done)
+          | (intro f' fam' h1 h2 h3 h4
+             obtain rfl := key f' fam' h1 h2
+             rw [hog]
+             first
+               | exact Or.inl ‹isAnyB origs.val[c.val] = true›
+               | exact Or.inr (Or.inl ‹isAnyB ko = true›)
+               | exact Or.inr (Or.inr ‹sameB origs.val[c.val] ko = true›)
+               | (exfalso; rw [‹staticL fam' = true›] at h3; cases h3)
+               | (exfalso
+                  have h5 := h4 ‹isRoundingB o = true›
+                  rw [hb, ‹b = true›] at h5
+                  simp at h5))
 
 @[simp] theorem keep_step_err (P : program.Program S) (o : program.Op) (ko : check.Origin) (c : Usize)
     (syns : Slice check.Syn) (origs : Slice check.Origin) (e : check.Rejection) :
@@ -1403,18 +1444,25 @@ theorem keep_origin_spec (P : program.Program S) (o : program.Op) (ts : Slice Us
     (syns : Slice check.Syn) (origs : Slice check.Origin) (t : Usize) (hk : k.val < ts.val.length)
     (hts : ∀ c ∈ ts.val, OperandIn P syns.val origs.val c) :
     ∃ x, check.keep_origin P o ts k syns origs t = ok x ∧
-      ∀ o', x = .Ok o' → o' = keepL origs.val[ts.val[k.val].val]! ∧ isSeveralB o' = false := by
+      ∀ o', x = .Ok o' → o' = keepL origs.val[ts.val[k.val].val]! ∧ isSeveralB o' = false ∧
+        ∀ c ∈ ts.val, KeepArgL P syns.val origs.val o origs.val[ts.val[k.val].val]! c := by
   have hck := (hts _ (List.getElem_mem hk)).2.2.1
-  obtain ⟨r, hl, -⟩ := slice_result (fun p => check.keep_origin_loop.body P o syns origs origs.val[ts.val[k.val].val] p.1 p.2)
-    ts id (fun _ (_ : Unit) => True)
+  obtain ⟨r, hl, hri⟩ := slice_result (fun p => check.keep_origin_loop.body P o syns origs origs.val[ts.val[k.val].val] p.1 p.2)
+    ts id (fun i (_ : Unit) => ∀ j (hj : j < ts.val.length), j < i →
+      KeepArgL P syns.val origs.val o origs.val[ts.val[k.val].val] ts.val[j])
     (by
-      intro i u hi _
-      obtain ⟨x, hx⟩ := keep_step_ok P o origs.val[ts.val[k.val].val] ts.val[i] syns origs
+      intro i u hi hinv
+      obtain ⟨x, hx, hxi⟩ := keep_step_ok P o origs.val[ts.val[k.val].val] ts.val[i] syns origs
         (hts _ (List.getElem_mem hi))
-      exact ⟨x, by simp [check.keep_origin_loop.body, next_lt ts i hi, hx], fun _ _ => trivial⟩)
+      refine ⟨x, by simp [check.keep_origin_loop.body, next_lt ts i hi, hx], fun u' hu' j hj hji => ?_⟩
+      cases u
+      cases u'
+      rcases Nat.lt_succ_iff_lt_or_eq.1 hji with hlt | rfl
+      · exact hinv j hj hlt
+      · exact hxi hu')
     (by intro i e hi; exact ⟨e, by simp [check.keep_origin_loop.body, next_lt ts i hi]⟩)
     (by intro i st hi; simp [check.keep_origin_loop.body, next_ge ts i hi])
-    () trivial
+    () (fun j _ h => absurd h (Nat.not_lt_zero j))
   rw [get!_eq _ _ hck]
   cases r with
   | Err e =>
@@ -1422,17 +1470,22 @@ theorem keep_origin_spec (P : program.Program S) (o : program.Op) (ts : Slice Us
       SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter, check.keep_origin_loop, hl],
       by intro o' h; cases h⟩
   | Ok u =>
+    have hall : ∀ c ∈ ts.val, KeepArgL P syns.val origs.val o origs.val[ts.val[k.val].val] c := by
+      intro c hc
+      obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hc
+      exact hri u rfl j hj hj
     unfold check.keep_origin
     simp only [slice_index _ _ hk, slice_index _ _ hck, bind_ok,
       SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter, check.keep_origin_loop, hl,
       core.result.Result.Insts.CoreOpsTry.branch, is_any_origin_eq, leaf_eq, is_several_eq, id,
       check.kept_several, reject_eq]
     cases ha : isAnyB origs.val[ts.val[k.val].val] with
-    | true => exact ⟨.Ok .Static, by simp, fun o' h => by cases h; simp [keepL, ha, isSeveralB]⟩
+    | true => exact ⟨.Ok .Static, by simp, fun o' h => by cases h; exact ⟨by simp [keepL, ha], by simp [isSeveralB], hall⟩⟩
     | false =>
       cases hs : isSeveralB (leafL origs.val[ts.val[k.val].val]) with
       | false =>
-        exact ⟨.Ok (leafL origs.val[ts.val[k.val].val]), by simp, fun o' h => by cases h; simp [keepL, ha, hs]⟩
+        exact ⟨.Ok (leafL origs.val[ts.val[k.val].val]), by simp,
+          fun o' h => by cases h; exact ⟨by simp [keepL, ha], hs, hall⟩⟩
       | true => exact ⟨.Err ⟨.Term t, .KeptSeveral⟩, by simp, fun o' h => by cases h⟩
 
 theorem conv_origin_spec (P : program.Program S) (e f u : Usize) (toNum : Bool) (t : Usize)
@@ -1676,9 +1729,10 @@ def OLocal (P : program.Program S) (syns : List check.Syn) (lists : List (Option
   | .Append l r => fitsB origs[l.val]! o = true ∧ fitsB origs[r.val]! o = true
   | .MeasLit _ f _ own w => o = litOrigL P f own w paths
   | .Conv e _ _ b => o = if b then .Any else leafL origs[e.val]!
-  | .Mop _ ts res w => match res with
+  | .Mop op ts res w => match res with
     | .Plain => o = .Any
-    | .Keep k => ∃ tk, ts.val[k.val]? = some tk ∧ o = keepL origs[tk.val]! ∧ isSeveralB o = false
+    | .Keep k => ∃ tk, ts.val[k.val]? = some tk ∧ o = keepL origs[tk.val]! ∧ isSeveralB o = false ∧
+        ∀ c ∈ ts.val, KeepArgL P syns origs op origs[tk.val]! c
     | .Loose _ => o = .Loose
     | .Fresh _ _ own => o = ownerOrigL own w paths
   | .Mfold _ _ _ body res zero => MfoldRel origs body zero o res
@@ -1952,7 +2006,8 @@ theorem origin_term_spec (inst : program.Scalar S) (P : program.Program S) (scop
       simp only [deref_val] at ho
       have htk : ts.val[k.val] ∈ ts.val := List.getElem_mem hk'
       obtain ⟨htko, -, -, -⟩ := hk ts.val[k.val] (by simp [kidsOf, htk])
-      refine ⟨⟨ts.val[k.val], List.getElem?_eq_getElem hk', ho.1, ho.2⟩, ?_⟩
+      refine ⟨⟨ts.val[k.val], List.getElem?_eq_getElem hk', ho.1, ho.2.1, ?_⟩, ?_⟩
+      · exact ho.2.2
       rw [ho.1]
       unfold keepL
       split

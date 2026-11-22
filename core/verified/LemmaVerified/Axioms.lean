@@ -72,6 +72,7 @@ any axiom other than `propext`, `Classical.choice` and `Quot.sound`.
 #print axioms LemmaVerified.origins_of_spec
 #print axioms LemmaVerified.og_terms
 #print axioms LemmaVerified.check_origins
+#print axioms LemmaVerified.check_keep_operands
 #print axioms LemmaVerified.CheckerExample.exCheck
 #print axioms LemmaVerified.CheckerExample.ex_sound
 #print axioms LemmaVerified.CheckerExample.ex_origins

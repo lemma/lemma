@@ -1119,7 +1119,7 @@ theorem og_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.names
       rw [hft ty hty] at hot
       rw [notAny _ rfl hot]; exact .loose
     | Keep k =>
-      obtain ⟨tk, htkk, rfl, hksev⟩ := hloc
+      obtain ⟨tk, htkk, rfl, hksev, -⟩ := hloc
       obtain ⟨-, -, F, sz, hkF, hft⟩ := hml
       have hk : k.val < ts.val.length := (List.getElem?_eq_some_iff.1 htkk).1
       have hka : k.val < args.val.length := by omega
@@ -1703,5 +1703,28 @@ theorem check_origins (inst : program.Scalar S) (hl : LawfulScalar inst) (P : pr
       rw [impOT_of P hig]
       exact og_fits (hGO gu ig a hig hroot) (term_og a none (some ig.ty) C.root hm (fun o h => by cases h)
         (absTy ig.ty) (fun t0 h => by cases h; rfl) (fun h => by cases h)) _ (Or.inr rfl)
+
+/-- The operands of a kept measure operation in an accepted program (`check.keep_step`,
+`CORE.md` 6.3): every operand that is exactly a measure of a family with a dynamic unit, other
+than a rounding step that is a literal in a unit with a literal scale, has the origin of the
+kept operand `tk`, or one of them has every origin (it vetoes). Every term is judged at the
+origin type of its origin (`og_terms`), and terms of the same origin have the same origin
+type (`oshape_same`), so such an operand is judged at the kept operand's origin: a step in a
+dynamic unit is sized by the instance that sizes the operand. -/
+theorem check_keep_operands (inst : program.Scalar S) (hl : LawfulScalar inst) (P : program.Program S)
+    (c : check.Checked) (h : check.check inst P = ok (.Ok c)) (j : Nat) (hj : j < P.terms.val.length)
+    {op : program.Op} {ts : alloc.vec.Vec Usize} {k : Usize} {w : Option Usize}
+    (ht : P.terms.val[j] = .Mop op ts (.Keep k) w) :
+    ∃ tk, ts.val[k.val]? = some tk ∧
+      ∀ a ∈ ts.val, KeepArgL P c.syns.val c.origins.val op c.origins.val[tk.val]! a := by
+  obtain ⟨r, hr, hri⟩ := check_spec inst hl P
+  rw [h] at hr
+  simp only [ok.injEq] at hr
+  obtain ⟨lists, scopes, F, B, hll, hT, hM, hFm, hFN, hFR, hpas, hS, hH, hRe, hPR, hBn, hR, hPL, hO, hPO, hGO⟩ :=
+    hri c hr.symm
+  obtain ⟨o, hloc, -, -, -⟩ := hO.2.2 j hj hj
+  rw [ht] at hloc
+  obtain ⟨tk, htk, -, -, hargs⟩ := hloc
+  exact ⟨tk, htk, hargs⟩
 
 end LemmaVerified

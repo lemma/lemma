@@ -573,6 +573,37 @@ theorem result_origin_eq (P : program.Program S) (d i : Usize) (origs : Slice ch
   unfold check.result_origin resOrigL
   simp only [vec_index _ _ hd, vec_index _ _ hi, bind_ok, slice_index _ _ hb, outside_eq, get!_eq _ _ hb]
 
+/-- Whether a term is a veto (`check.is_veto_term`). -/
+def isVetoB : program.Term S → Bool
+  | .Veto _ => true
+  | _ => false
+
+theorem is_veto_term_eq (t : program.Term S) : check.is_veto_term t = ok (isVetoB t) := by
+  cases t <;> rfl
+
+/-- Term `a` of the program is a veto. -/
+def VetoArg (P : program.Program S) (a : Usize) : Prop :=
+  ∃ m, P.terms.val[a.val]? = some (.Veto m)
+
+/-- The origin of a read of a result (`check.read_origin`): every origin for a result whose
+body is a veto, else its body's as read outside it. -/
+def readOrigL (P : program.Program S) (origs : List check.Origin) (rd : program.ResultDecl) :
+    check.Origin :=
+  match P.terms.val[rd.body.val]? with
+  | some t => if isVetoB t then .Any else resOrigL origs rd
+  | none => resOrigL origs rd
+
+theorem read_origin_eq (P : program.Program S) (d i : Usize) (origs : Slice check.Origin)
+    {rd : program.ResultDecl} (hrd : resultDecl P d i = some rd) (hb : rd.body.val < origs.val.length)
+    (ht : rd.body.val < P.terms.val.length) :
+    check.read_origin P d i origs = ok (readOrigL P origs.val rd) := by
+  have hro := result_origin_eq P d i origs hrd hb
+  obtain ⟨hd, hi, rfl⟩ := resultDecl_at hrd
+  unfold check.read_origin readOrigL
+  simp only [vec_index _ _ hd, vec_index _ _ hi, bind_ok, vec_index _ _ ht, is_veto_term_eq,
+    List.getElem?_eq_getElem ht]
+  cases isVetoB P.terms.val[P.defs.val[d.val].results.val[i.val].body.val] <;> simp [hro]
+
 /-- The origin of field `fld` of definition `dd`, in `dd`. -/
 def fieldOrigL (P : program.Program S) (paths : List check.Path) (origs : List check.Origin)
     (dd : program.Def) : check.Field → check.Origin
@@ -1042,24 +1073,34 @@ def DeclOK (P : program.Program S) (paths : List check.Path) (pd : program.Param
 theorem bind_step_spec (P : program.Program S) (e : Usize) (args : Slice (Usize × Usize))
     (arg : Usize × Usize) (paths : Slice check.Path) (origs : Slice check.Origin) {pd : program.ParamDecl}
     (hpd : paramDecl P e arg.1 = some pd) (hd : DeclOK P paths.val pd) (hao : arg.2.val < origs.val.length)
-    (ha : ∀ a ∈ args.val, a.2.val < paths.val.length) :
+    (hat : arg.2.val < P.terms.val.length) (ha : ∀ a ∈ args.val, a.2.val < paths.val.length) :
     ∃ x, check.bind_step (.Ok ()) P e args arg paths origs = ok x ∧
-      (x = .Ok () → BindsRel P e args.val paths.val origs.val[arg.2.val]! (declOrigL P paths.val pd)) := by
+      (x = .Ok () → VetoArg P arg.2 ∨
+        BindsRel P e args.val paths.val origs.val[arg.2.val]! (declOrigL P paths.val pd)) := by
   obtain ⟨y, hy, hyi⟩ := binds_spec P e args origs.val[arg.2.val] (declOrigL P paths.val pd) paths
     (declOrig_not_any _ _ _) (declOrig_not_loose _ _ _) hd.2 ha
   rcases arg with ⟨j, a⟩
+  have hat' : a.val < P.terms.val.length := hat
+  cases hv : isVetoB P.terms.val[a.val] with
+  | true =>
+    refine ⟨.Ok (), by simp [check.bind_step, vec_index_usize _ _ hat', is_veto_term_eq, hv], fun _ => Or.inl ?_⟩
+    simp only [VetoArg, List.getElem?_eq_getElem hat', Option.some.injEq]
+    revert hv
+    cases P.terms.val[a.val] <;> simp [isVetoB]
+  | false =>
   cases y with
   | Err err =>
-    exact ⟨.Err err, by simp [check.bind_step, param_origin_eq P e j paths hpd hd.1, slice_index _ _ hao, hy],
-      fun h => by cases h⟩
+    exact ⟨.Err err, by simp [check.bind_step, vec_index_usize _ _ hat', is_veto_term_eq, hv,
+      param_origin_eq P e j paths hpd hd.1, slice_index _ _ hao, hy], fun h => by cases h⟩
   | Ok b =>
     cases b with
     | true =>
-      exact ⟨.Ok (), by simp [check.bind_step, param_origin_eq P e j paths hpd hd.1, slice_index _ _ hao, hy],
-        fun _ => by rw [get!_eq _ _ hao]; exact hyi rfl⟩
+      exact ⟨.Ok (), by simp [check.bind_step, vec_index_usize _ _ hat', is_veto_term_eq,
+        param_origin_eq P e j paths hpd hd.1, slice_index _ _ hao, hy],
+        fun _ => Or.inr (by rw [get!_eq _ _ hao]; exact hyi rfl)⟩
     | false =>
-      exact ⟨_, by simp [check.bind_step, param_origin_eq P e j paths hpd hd.1, slice_index _ _ hao, hy]; rfl,
-        fun h => by cases h⟩
+      exact ⟨_, by simp [check.bind_step, vec_index_usize _ _ hat', is_veto_term_eq, hv,
+        param_origin_eq P e j paths hpd hd.1, slice_index _ _ hao, hy]; rfl, fun h => by cases h⟩
 
 @[simp] theorem bind_step_err (P : program.Program S) (e : Usize) (args : Slice (Usize × Usize))
     (arg : Usize × Usize) (paths : Slice check.Path) (origs : Slice check.Origin) (err : check.Rejection) :
@@ -1069,19 +1110,21 @@ theorem bind_step_spec (P : program.Program S) (e : Usize) (args : Slice (Usize 
 theorem bind_args_spec (P : program.Program S) (e : Usize) (args : Slice (Usize × Usize))
     (paths : Slice check.Path) (origs : Slice check.Origin)
     (hargs : ∀ a ∈ args.val, ∃ pd, paramDecl P e a.1 = some pd ∧ DeclOK P paths.val pd)
-    (ha : ∀ a ∈ args.val, a.2.val < paths.val.length ∧ a.2.val < origs.val.length) :
+    (ha : ∀ a ∈ args.val, a.2.val < paths.val.length ∧ a.2.val < origs.val.length)
+    (hat : ∀ a ∈ args.val, a.2.val < P.terms.val.length) :
     ∃ x, check.bind_args P e args paths origs = ok x ∧ (x = .Ok () → ∀ a ∈ args.val, ∃ pd,
-      paramDecl P e a.1 = some pd ∧ BindsRel P e args.val paths.val origs.val[a.2.val]! (declOrigL P paths.val pd)) := by
+      paramDecl P e a.1 = some pd ∧ (VetoArg P a.2 ∨
+        BindsRel P e args.val paths.val origs.val[a.2.val]! (declOrigL P paths.val pd))) := by
   unfold check.bind_args check.bind_args_loop
   simp only [SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter, bind_ok]
   obtain ⟨r, hl, hr⟩ := slice_result (fun p => check.bind_args_loop.body P e args paths origs p.1 p.2) args id
-    (fun i (_ : Unit) => ∀ a ∈ args.val.take i, ∃ pd, paramDecl P e a.1 = some pd ∧
-      BindsRel P e args.val paths.val origs.val[a.2.val]! (declOrigL P paths.val pd))
+    (fun i (_ : Unit) => ∀ a ∈ args.val.take i, ∃ pd, paramDecl P e a.1 = some pd ∧ (VetoArg P a.2 ∨
+      BindsRel P e args.val paths.val origs.val[a.2.val]! (declOrigL P paths.val pd)))
     (by
       intro i u hi h1
       obtain ⟨pd, hpd, hdk⟩ := hargs args.val[i] (List.getElem_mem hi)
       obtain ⟨x, hx, hxi⟩ := bind_step_spec P e args args.val[i] paths origs hpd hdk
-        (ha _ (List.getElem_mem hi)).2 (fun a h => (ha a h).1)
+        (ha _ (List.getElem_mem hi)).2 (hat _ (List.getElem_mem hi)) (fun a h => (ha a h).1)
       refine ⟨x, by simp [check.bind_args_loop.body, next_lt args i hi, hx], fun u' h => ?_⟩
       cases u'
       intro a hmem
@@ -1715,14 +1758,14 @@ def OLocal (P : program.Program S) (syns : List check.Syn) (lists : List (Option
     (paths : List check.Path) (origs : List check.Origin) (o : check.Origin) : program.Term S → Prop
   | .Lit _ | .Veto _ | .Op _ _ | .IsVeto _ | .EmptyList => o = .Any
   | .Param d i | .Rows d i => ∃ pd, paramDecl P d i = some pd ∧ o = declOrigL P paths pd
-  | .Result d i => ∃ rd, resultDecl P d i = some rd ∧ o = resOrigL origs rd
+  | .Result d i => ∃ rd, resultDecl P d i = some rd ∧ o = readOrigL P origs rd
   | .Bound b => ∃ l, lists[b.val]? = some (some l) ∧ o = outsideL origs[l.val]!
   | .Implicit g => o = implOrigL P g
   | .And _ | .Or _ | .Fold _ _ _ _ _ => o = .Several
   | .Project r f => ProjRel P syns paths origs r f o
   | .Apply e _ args provides callees => o = .Inst ∧
-      (∀ a ∈ args.val, ∃ pd, paramDecl P e a.1 = some pd ∧
-        BindsRel P e args.val paths origs[a.2.val]! (declOrigL P paths pd)) ∧
+      (∀ a ∈ args.val, ∃ pd, paramDecl P e a.1 = some pd ∧ (VetoArg P a.2 ∨
+        BindsRel P e args.val paths origs[a.2.val]! (declOrigL P paths pd))) ∧
       (∀ c ∈ callees.val, ∃ pd, paramDecl P e c.param = some pd ∧ calleeFitsB (declOrigL P paths pd) = true) ∧
       ∀ q ∈ provides.val, fitsB origs[q.2.val]! (implOrigL P q.1) = true
   | .Select _ cands => ∀ c ∈ cands.val, fitsB origs[c.2.val]! o = true
@@ -1804,10 +1847,17 @@ theorem origin_term_spec (inst : program.Scalar S) (P : program.Program S) (scop
     obtain ⟨hd, hi, hre⟩ := resultDecl_at hrd
     have hb : rd.body.val < origs.val.length := by
       rw [hlen]; exact hE.bodyLt (List.getElem?_eq_getElem hd) (by rw [← hre]; exact List.getElem_mem hi)
-    refine ⟨.Ok (resOrigL origs.val rd), by
-      simp only [check.origin_term, result_origin_eq P d i origs hrd hb, bind_ok], fun o h => ?_⟩
+    refine ⟨.Ok (readOrigL P origs.val rd), by
+      simp only [check.origin_term, read_origin_eq P d i origs hrd hb (by rw [← hlen]; exact hb), bind_ok],
+      fun o h => ?_⟩
     cases h
-    exact ⟨⟨rd, hrd, rfl⟩, outside_paths (hop rd.body hb)⟩
+    refine ⟨⟨rd, hrd, rfl⟩, ?_⟩
+    unfold readOrigL
+    split
+    · split
+      · trivial
+      · exact outside_paths (hop rd.body hb)
+    · exact outside_paths (hop rd.body hb)
   case Bound b =>
     obtain ⟨l, te, -, hl, hlt, -⟩ := htl
     have hl' : lists.val[b.val]? = some (some l) := hl
@@ -1851,6 +1901,9 @@ theorem origin_term_spec (inst : program.Scalar S) (P : program.Program S) (scop
       (fun a ha => by
         have := hk a.2 (by simp [kidsOf]; exact Or.inl ⟨a.1, by simpa using ha⟩)
         exact ⟨this.2.2.1, this.1⟩)
+      (fun a ha => by
+        have := hk a.2 (by simp [kidsOf]; exact Or.inl ⟨a.1, by simpa using ha⟩)
+        omega)
     cases x with
     | Err err =>
       exact ⟨.Err err, by simp [check.origin_term, hx], fun o h => by cases h⟩

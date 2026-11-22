@@ -4035,6 +4035,19 @@ fn result_origin<S>(p: &Program<S>, d: DefId, i: usize, origs: &[Origin]) -> Ori
     outside(&origs[p.defs[d].results[i].body])
 }
 
+fn is_veto_term<S>(term: &Term<S>) -> bool {
+    matches!(term, Term::Veto(_))
+}
+
+/// A read of a result: a result whose body is a veto has every origin
+/// (`LemmaCore.Og.resultFlat`: a veto satisfies every claim), any other its body's.
+fn read_origin<S>(p: &Program<S>, d: DefId, i: usize, origs: &[Origin]) -> Origin {
+    if is_veto_term(&p.terms[p.defs[d].results[i].body]) {
+        return Origin::Any;
+    }
+    result_origin(p, d, i, origs)
+}
+
 /// The origin of field `f` of definition `d`, in `d`.
 fn field_origin<S>(
     p: &Program<S>,
@@ -4279,6 +4292,9 @@ fn bind_step<S>(
     origs: &[Origin],
 ) -> Result<(), Rejection> {
     st?;
+    if is_veto_term(&p.terms[arg.1]) {
+        return Ok(());
+    }
     let po = param_origin(p, e, arg.0, paths);
     if binds(p, e, args, &origs[arg.1], &po, paths)? {
         Ok(())
@@ -4287,7 +4303,8 @@ fn bind_step<S>(
     }
 }
 
-/// Every argument has the origin of the parameter it binds (`CORE.md` 6.3).
+/// Every argument has the origin of the parameter it binds (`CORE.md` 6.3), or is a veto,
+/// which binds every parameter (`LemmaCore.Og.apply`: a veto satisfies every claim).
 fn bind_args<S>(
     p: &Program<S>,
     e: DefId,
@@ -4667,7 +4684,7 @@ fn origin_term<S>(
             Ok(Origin::Any)
         }
         Term::Param(d, i) | Term::Rows(d, i) => Ok(param_origin(p, *d, *i, paths)),
-        Term::Result(d, i) => Ok(result_origin(p, *d, *i, origs)),
+        Term::Result(d, i) => Ok(read_origin(p, *d, *i, origs)),
         Term::Bound(b) => Ok(bound_origin(*b, lists, origs)),
         Term::Implicit(g) => Ok(implicit_origin(p, *g)),
         Term::And(_) | Term::Or(_) | Term::Fold { .. } => Ok(Origin::Several),
@@ -6182,6 +6199,41 @@ mod tests {
         let rejection = rejection(&p);
         assert!(matches!(rejection.reason, Reason::OriginMismatch));
         assert!(matches!(rejection.site, Site::Term(6)));
+    }
+
+    /// A plain veto binds every parameter (`LemmaCore.Og.apply`): here `m` of origin
+    /// `self`, in `e.s = d(m = veto).x`.
+    #[test]
+    fn a_veto_argument_binds_a_parameter_of_origin_self() {
+        let mut p = scaled();
+        p.terms[2] = Term::Veto(None);
+        p.terms[3] = Term::Apply {
+            def: 0,
+            name: 6,
+            args: vec![(1, 2)],
+            provides: Vec::new(),
+            callees: Vec::new(),
+        };
+        p.terms.push(Term::Project(3, 1));
+        p.defs[1].results[0].body = 4;
+        assert!(check(&p).is_ok());
+    }
+
+    /// A read of a result whose body is a veto has every origin (`LemmaCore.Og.resultFlat`),
+    /// so it is not `several` in a family without a literal unit: `d.s = veto`, `d.t = d.s`.
+    #[test]
+    fn a_read_of_a_vetoing_result_has_every_origin() {
+        let mut p = scaled();
+        p.families.push(Family {
+            owner: 0,
+            units: vec![Scale::Term(0)],
+        });
+        p.terms.push(Term::Veto(None));
+        p.terms.push(Term::Result(0, 1));
+        p.defs[0].results.push(result(4, measure(1, true), 4));
+        p.defs[0].results.push(result(5, measure(1, true), 5));
+        let checked = checked(&p);
+        assert!(matches!(checked.origins[5], Origin::Any));
     }
 
     /// A list of a parameter of a static family and a loose value of that family joins

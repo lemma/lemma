@@ -106,8 +106,10 @@ Proven (`CORE.md` 12), with no axioms beyond Lean's standard ones:
   providers and globals hold of a program with a global instance that a definition also
   provides (`globalProgram`, judged by `global_origins`). A loose result is in its unit,
   which has a literal scale, without an owner, or it is the zero of an empty loose sum
-  (`loose_literal_unit`, `loose_fold_literal_unit`). A kept operand or kept fold is judged
-  at `several` only by weakening `·` (`kept_several_dot`). Measure implicits have origin
+  (`loose_literal_unit`, `loose_fold_literal_unit`). A kept operand or kept fold is never judged
+  at `several` (`kept_not_several`, `loose_kept_not_several`); a join weakens its operands
+  (`loose_join`). A veto binds every parameter and a read of a result whose body is a veto
+  has every origin (`Og.apply`, `Og.resultFlat`; `veto_arg`, `veto_read`). Measure implicits have origin
   type `·` in a static family and `several` otherwise, and a result is judged at `several`
   (`looseProgram`, judged by `loose_origins`).
 

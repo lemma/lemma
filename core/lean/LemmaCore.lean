@@ -7,6 +7,7 @@ import LemmaCore.Examples
 import LemmaCore.Soundness
 import LemmaCore.Termination
 import LemmaCore.Provenance
+import LemmaCore.Origin
 
 /-!
 # Lemma core: the mechanized semantics of `CORE.md`
@@ -20,6 +21,8 @@ import LemmaCore.Provenance
 - `LemmaCore.Soundness`: theorem 1 of `CORE.md`, with the typing of terms and values.
 - `LemmaCore.Termination`: theorem 2 of `CORE.md`, with the ranking of terms and values.
 - `LemmaCore.Provenance`: theorem 4 of `CORE.md`, with the justification of veto reasons.
+- `LemmaCore.Origin`: origin soundness (`CORE.md` 12.6), with the origin judgment of
+  `CORE.md` 6.3.
 
 Modeled: measures with their owners (`CORE.md` 3.3: literals, conversions, measure
 arithmetic and folds, request measures, literals sized by the instance they bind; a
@@ -73,8 +76,22 @@ Proven (`CORE.md` 12), with no axioms beyond Lean's standard ones:
   conversion is within one family by its typing. `LemmaCore.fold_dimension_soundness`:
   the measure values a fold over measures combines are of the result's family.
 
-To prove: origin soundness (`CORE.md` 12.6); 5 and 8 are proven with proof 3
-(`core/VERIFIED.md`).
+- 6, origin soundness: `LemmaCore.origin_soundness`. For a ranked program (as for 2) whose
+  origins are judged (`OrigOK`: every result body, default, provider and global is judged
+  by the origin judgment `Og` of `CORE.md` 6.3 at its declared origin, a request measure is
+  sized as its parameter's declared origin says, and declared origins are paths of the
+  instance), primitives that return booleans and scalars and a request whose rows lie at
+  most `L` segments deep: a ranked term of origin `o` in a ranked frame that keeps the
+  claims of origins (`FrameO`), at every fuel at or above its termination bound, has as a
+  measure value an owner that `o` allows: none for `·`, the frame's instance for
+  `one(self)` (`origin_self`), and for `one(π)` exactly the instance `π` evaluates to in
+  the same frame at every fuel at or above its bound (`origin_term`). A `keep` over
+  operands of one origin `one(π)` or `one(self)` keeps the owner they all share
+  (`keep_owner_term`, `keep_owner_self`). `LemmaCore.origin_root` applies it to the root's
+  results, and `LemmaCore.shop_price_owner` to a program with a dynamic unit and an origin
+  term (`shopProgram`, ranked by `shop_ranked`, judged by `shop_origins`).
+
+5 and 8 are proven with proof 3 (`core/VERIFIED.md`).
 
 Build with `nix develop -c lake build` in this directory.
 -/

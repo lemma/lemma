@@ -117,7 +117,11 @@ once, against the final model:
   measure operations and folds (a `min` or `max` over values of origin several is loose,
   like `sum` and `avg`), ordered keys for `sort`, `min` and `max`, and theorem 6
   (`dimension_soundness`, `fold_dimension_soundness`);
-- open: origins (`CORE.md` 6.3) in the model and origin soundness; ranges of measures.
+- done: origins (`CORE.md` 6.3) in the model and origin soundness
+  (`LemmaCore/Origin.lean`): the origin judgment `Og` and its program conditions
+  `OrigOK`, and `origin_soundness` at fuels at or above the termination bound; the
+  checker does not certify `OrigOK` yet;
+- open: ranges of measures.
 
 Theorems 5 (explanation faithfulness) and 8 (sharing is invisible) are about the
 evaluator's demanded set and memo table, which the model does not have. They are proven
@@ -182,10 +186,13 @@ Measures follow `CORE.md` 3.3 with the owner in the value. The model's forms:
   owner `w : Option Inst` (the instance whose scales size it; none for a static family,
   and for a value of origin `several`).
 - **Types.** `Ty.measure F sized`: `sized` is that every value of the term has an owner
-  (or `F` is static), which a conversion to a dynamic unit needs. Origins (`CORE.md` 6.3)
-  are a separate static judgment, `Orig`, over terms: `·`, `one π` or `several`; typing
-  reads it where the origin decides the type (a sum is sized when both origins are one
-  and the same, a conversion to a dynamic unit needs `one π`).
+  (or `F` is static), which a conversion to a dynamic unit needs. The typing does not
+  read origins: the checker decides from them what the term records (`keep` or `loose`
+  for a sum, the sized flag of a conversion's operand). Origins (`CORE.md` 6.3) are a
+  separate static judgment, `Og` in `LemmaCore/Origin.lean`, over terms, with origins
+  `Orig`: `·`, `one π` (`π` is `self` or a term) or `several`, element origins of lists,
+  and the definitions of an instance term (`OTy.inst`, which a projection reads to lift
+  only the fields of its record's definitions).
 - **Terms.**
   - `measLit n F u own ownTerm`: the literal `n u`, sized by its owner: `static`, `self`
     (the frame's instance), `term` (the instance `ownTerm` evaluates to) or `callee` (the
@@ -218,8 +225,14 @@ Measures follow `CORE.md` 3.3 with the owner in the value. The model's forms:
   (dimension soundness) follows from the typing of `mop` and `conv`, which admits only
   one family for `+`, `-`, comparisons and conversions (`dimension_soundness`), and of
   `mfold`, whose elements are of the result's family (`fold_dimension_soundness`); origin
-  soundness states that a term of origin `one π` evaluates to a value whose owner is the
-  instance `π` evaluates to.
+  soundness (`origin_soundness`, `origin_term`) states that in a ranked program whose
+  origins are judged (`OrigOK`), at every fuel at or above the termination bound, a term
+  of origin `one π` evaluates to a value whose owner is the instance `π` evaluates to in
+  the same frame there, a term of origin `one(self)` to one owned by the frame's
+  instance, and a term of origin `·` to one with no owner; the operands of a `keep` of
+  one origin share their owner (`keep_owner_term`, `keep_owner_self`). Below the bound
+  the claim does not hold in general: evaluation is not monotone in fuel (`isVeto` of a
+  term that runs out of fuel is `true`).
 
 Not covered yet: ranges of measures (`range(measure(F))`): a range is a primitive
 scalar, which cannot carry the owners of its ends.

@@ -291,16 +291,19 @@ def mpick (k : FoldKind) (acc : Value S) : List (Value S) → Option (Value S)
     | none => none
 
 /-- A fold over measure values: the sum or average of their base magnitudes with the
-family and unit of the first and the owner `res` gives, or the element `min` or `max`
-picks with its own owner. -/
+family and unit of the first, or the element `min` or `max` picks with its family and
+unit. `res` gives the owner: the first element's (`keep`, one origin; a pick keeps its
+own), or none in literal unit `u` (`loose`, origin `several`). -/
 def mfoldOutcome (k : FoldKind) (res : MRes) : List (Value S) → Outcome S
   | [] => .veto .bug
   | v :: vs =>
     match k with
     | .min | .max =>
-      match mpick pr k v vs with
-      | some x => .val x
-      | none => .veto .computation
+      match mpick pr k v vs, res with
+      | some (.meas q F u w), .keep _ => .val (.meas q F u w)
+      | some (.meas q F _ _), .loose u' => .val (.meas q F u' none)
+      | some _, _ => .veto .bug
+      | none, _ => .veto .computation
     | .sum | .avg =>
       match v with
       | .meas q F u w =>

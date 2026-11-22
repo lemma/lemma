@@ -34,6 +34,9 @@ structure PrimTyping (K : Type) where
   opTy : Op → List (Ty K) → Ty K → Prop
   number : K
   date : K
+  /-- The scalar kinds a `sort` key, `min` and `max` may have: numbers, ratios and
+  dates in `core/src/check.rs` (`Term::Sort`, `fold_type`). -/
+  ordered : K → Bool
 
 /-- A typing context: the definition whose terms are typed and the element binders in
 scope, innermost last (looked up like `Frame.binders`). -/
@@ -52,16 +55,23 @@ section Typing
 
 variable (P : Program S K) (pr : Prim S K) (T : PrimTyping K)
 
+/-- A type with an order (`CORE.md` 4.1): an ordered scalar kind or a measure. Booleans,
+lists and instances have none. -/
+def OrdTy : Ty K → Prop
+  | .scalar k => T.ordered k = true
+  | .measure _ _ => True
+  | _ => False
+
 /-- The side conditions of a `sum`, `avg`, `product`, `min` or `max` fold over elements
-of type `ty`: the operators it applies are typed, and an empty `sum` has a zero of the
-type. -/
+of type `ty`: the operators it applies are typed, an empty `sum` has a zero of the type,
+and `min` and `max` compare values of an ordered type. -/
 def FoldOK (k : FoldKind) (ty : Ty K) (zero : Option S) : Prop :=
   match k with
   | .sum => T.opTy .add [ty, ty] ty ∧ ∃ z, zero = some z ∧ fitsTy pr (.scalar z) ty = true
   | .avg => T.opTy .add [ty, ty] ty ∧ T.opTy .div [ty, .scalar T.number] ty
   | .product => T.opTy .mul [ty, ty] ty
-  | .min => True
-  | .max => True
+  | .min => OrdTy T ty
+  | .max => OrdTy T ty
   | .count => False
   | .any => False
   | .all => False
@@ -148,8 +158,9 @@ inductive Typed : TyCtx K → Term S → Ty K → Prop
       Typed (Γ.push b te) body ty → FoldOK pr T k ty zero → Typed Γ (.fold k l b body zero) ty
   | filter {Γ l b body te} : Typed Γ l (.list te) → (P.binders[b]?).isSome →
       Typed (Γ.push b te) body .bool → Typed Γ (.filter l b body) (.list te)
+  /-- The key has an ordered type. -/
   | sort {Γ l b body desc te ty} : Typed Γ l (.list te) → (P.binders[b]?).isSome →
-      Typed (Γ.push b te) body ty → Typed Γ (.sort l b body desc) (.list te)
+      Typed (Γ.push b te) body ty → OrdTy T ty → Typed Γ (.sort l b body desc) (.list te)
   | find {Γ l b body te} : Typed Γ l (.list te) → (P.binders[b]?).isSome →
       Typed (Γ.push b te) body .bool → Typed Γ (.find l b body) te
   | first {Γ l te} : Typed Γ l (.list te) → Typed Γ (.first l) te
@@ -191,11 +202,17 @@ inductive Typed : TyCtx K → Term S → Ty K → Prop
       (∀ p ∈ ts.zip tys, Typed Γ p.1 p.2) → P.families[F]? = some fam → u < fam.units.length →
       OneFam o tys → T.opTy o (tys.map (baseTy T)) (.scalar T.number) → Typed Γ t (.inst [fam.owner]) →
       Typed Γ (.mop o ts (.fresh F u .term) (some t)) (.measure F true)
-  /-- Folds over measures: `min` and `max` pick an element, `sum` and `avg` keep the first
-  element's family, unit and owner, or drop the owner in a literal unit. -/
-  | mfoldPick {Γ k l b body res zero te F s} : (k = .min ∨ k = .max) → Typed Γ l (.list te) →
+  /-- Folds over measures (ordered, so `min` and `max` need no further condition): `min`
+  and `max` pick an element and keep its unit and owner (one origin), `sum` and `avg` keep
+  the first element's family, unit and owner; over values of origin `several` each drops
+  the owner in a literal unit. -/
+  | mfoldPickKeep {Γ k l b body x zero te F s} : (k = .min ∨ k = .max) → Typed Γ l (.list te) →
       (P.binders[b]?).isSome → Typed (Γ.push b te) body (.measure F s) →
-      Typed Γ (.mfold k l b body res zero) (.measure F s)
+      Typed Γ (.mfold k l b body (.keep x) zero) (.measure F s)
+  | mfoldPickLoose {Γ k l b body u zero te F s fam} : (k = .min ∨ k = .max) →
+      Typed Γ l (.list te) → (P.binders[b]?).isSome → Typed (Γ.push b te) body (.measure F s) →
+      P.families[F]? = some fam → u < fam.units.length →
+      Typed Γ (.mfold k l b body (.loose u) zero) (.measure F false)
   | mfoldSumKeep {Γ l b body x z te F s} : Typed Γ l (.list te) → (P.binders[b]?).isSome →
       Typed (Γ.push b te) body (.measure F s) → Typed Γ z (.measure F true) →
       Typed Γ (.mfold .sum l b body (.keep x) (some z)) (.measure F s)
@@ -1381,7 +1398,17 @@ theorem mpick_mem {k : FoldKind} : ∀ (vs : List (Value S)) (acc x : Value S),
         · exact Or.inr (List.mem_cons_of_mem _ hm)
     · cases h
 
+/-- The element `min` or `max` picks has the type of the elements. -/
+theorem mpick_ty {k : FoldKind} {v : Value S} {vs : List (Value S)} {ty : Ty K}
+    (hvt : ∀ w ∈ v :: vs, HasTy P pr T C.root w ty) :
+    ∀ x, mpick pr k v vs = some x → HasTy P pr T C.root x ty := by
+  intro x hx
+  rcases mpick_mem vs v x hx with rfl | hm
+  · exact hvt _ List.mem_cons_self
+  · exact hvt x (List.mem_cons_of_mem _ hm)
+
 /-- An argument as its parameter reads it. -/
+
 theorem argA_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T) (hroot : RootOK pr T C)
     (hev : EvOK P pr T C.root ev) {fr : Frame S} {e : Lazy S} {ty : Ty K}
     (hfr : FrameOK P pr T C.root fr ⟨fr.inst.def_, []⟩)
@@ -1745,7 +1772,7 @@ theorem step_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T) (hroot : 
       exact (hb' a ha).ne_bug
     · intro vs _
       exact filterOutcome_ok hes
-  | sort hl hb hbd =>
+  | sort hl hb hbd _ =>
     simp only [step]
     apply listOp_ok (hev _ _ _ _ hfr hl) hb
     intro es name _ hes
@@ -1892,7 +1919,7 @@ theorem step_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T) (hroot : 
       exact wrapM_ok (apply_ok hps ho (by simp [hl']) (zip_base hz)) hfam hu
         (fun i' h => by obtain rfl := Option.some_inj.1 h; exact hi)
         (fun i' h => by obtain rfl := Option.some_inj.1 h; exact hm) (fun _ => Or.inr rfl)
-  | @mfoldPick _ k l b body res zero te F s hk hl hb hbd =>
+  | @mfoldPickKeep _ k l b body x zero te F s hk hl hb hbd =>
     simp only [step]
     apply listOp_ok (hev _ _ _ _ hfr hl) hb
     intro es name _ hes
@@ -1912,21 +1939,44 @@ theorem step_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T) (hroot : 
         have := congrArg List.length hvs
         simp [elementFrames] at this
       | cons v vs =>
-        rcases hk with rfl | rfl
-        · simp only [mfoldOutcome]
-          split
-          · rename_i x hx
-            rcases mpick_mem vs v x hx with rfl | hm
-            · exact hvt _ List.mem_cons_self
-            · exact hvt x (List.mem_cons_of_mem _ hm)
-          · exact outTy_veto (by simp)
-        · simp only [mfoldOutcome]
-          split
-          · rename_i x hx
-            rcases mpick_mem vs v x hx with rfl | hm
-            · exact hvt _ List.mem_cons_self
-            · exact hvt x (List.mem_cons_of_mem _ hm)
-          · exact outTy_veto (by simp)
+        have hpick := mpick_ty (k := k) hvt
+        rcases hk with rfl | rfl <;> simp only [mfoldOutcome] <;>
+        · cases hm : mpick pr _ v vs with
+          | none => exact outTy_veto (by simp)
+          | some y =>
+            have hy := hpick y hm
+            cases hy with
+            | meas a b c d e f => exact HasTy.meas a b c d e f
+  | @mfoldPickLoose _ k l b body u zero te F s fam hk hl hb hbd hfam hu =>
+    simp only [step]
+    apply listOp_ok (hev _ _ _ _ hfr hl) hb
+    intro es name _ hes
+    have hb' := hbody (elementFrames_ok (name := name) hfr hes) hbd
+    cases es with
+    | nil => rcases hk with rfl | rfl <;> exact outTy_veto (by simp)
+    | cons e es =>
+      dsimp only
+      apply strict_ok (fun a ha => (hb' a ha).ne_bug)
+      intro vs hvs
+      have hvt : ∀ v ∈ vs, HasTy P pr T C.root v (.measure F s) := vals_of_map hvs (fun a ha v hv => by
+        have := hb' a ha
+        rw [hv] at this
+        exact this)
+      cases vs with
+      | nil =>
+        have := congrArg List.length hvs
+        simp [elementFrames] at this
+      | cons v vs =>
+        have hpick := mpick_ty (k := k) hvt
+        rcases hk with rfl | rfl <;> simp only [mfoldOutcome] <;>
+        · cases hm : mpick pr _ v vs with
+          | none => exact outTy_veto (by simp)
+          | some y =>
+            have hy := hpick y hm
+            cases hy with
+            | meas _ _ hq _ _ _ =>
+              exact HasTy.meas hfam hu hq (fun i h => by cases h) (fun i h => by cases h)
+                (fun h => by cases h)
   | @mfoldSumKeep _ l b body x z te F s hl hb hbd hz =>
     simp only [step]
     apply listOp_ok (hev _ _ _ _ hfr hl) hb
@@ -2145,6 +2195,37 @@ theorem dimension_soundness (hwt : WTProgram P pr T C.root) (hps : PrimSound pr 
   | mopLoose hl hts _ _ _ hone _ => exact key _ hl hts hone
   | mopFresh hl hts _ _ hone _ _ => exact key _ hl hts hone
   | mopFreshTerm hl hts _ _ hone _ _ => exact key _ hl hts hone
+
+/-- Dimension soundness of folds over measures: in a well-typed program, under every
+request and fuel, the measure values a `sum`, `avg`, `min` or `max` over measures folds
+are of one family, the family of its result. -/
+theorem fold_dimension_soundness (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T)
+    (hroot : RootOK pr T C) (n : Nat) {fr : Frame S} {Γ : TyCtx K} {k : FoldKind}
+    {l : Term S} {b : Nat} {body : Term S} {res : MRes} {zero : Option (Term S)} {ty : Ty K}
+    (hfr : FrameOK P pr T C.root fr Γ) (ht : Typed P pr T Γ (.mfold k l b body res zero) ty)
+    {es : List (Lazy S)} (hl : (eval P pr C σ n fr l).outcome = .val (.list es)) (name : String) :
+    ∃ F s, ty = .measure F s ∧ ∀ f ∈ elementFrames fr name b es, ∀ q G u w,
+      (eval P pr C σ n f body).outcome = .val (.meas q G u w) → G = F := by
+  have hev := eval_ok P pr T C hwt hps hroot σ n
+  have key : ∀ te F s, Typed P pr T Γ l (.list te) → Typed P pr T (Γ.push b te) body (.measure F s) →
+      ∀ f ∈ elementFrames fr name b es, ∀ q G u w,
+        (eval P pr C σ n f body).outcome = .val (.meas q G u w) → G = F := by
+    intro te F s htl htb f hf q G u w hv
+    have hlt := hev _ _ _ _ hfr htl
+    rw [hl] at hlt
+    cases hlt with
+    | list hes =>
+      have hbt := hev _ _ _ _ (elementFrames_ok hfr hes f hf) htb
+      rw [hv] at hbt
+      cases hbt
+      rfl
+  cases ht with
+  | mfoldPickKeep _ htl _ htb => exact ⟨_, _, rfl, key _ _ _ htl htb⟩
+  | mfoldPickLoose _ htl _ htb _ _ => exact ⟨_, _, rfl, key _ _ _ htl htb⟩
+  | mfoldSumKeep htl _ htb _ => exact ⟨_, _, rfl, key _ _ _ htl htb⟩
+  | mfoldSumLoose htl _ htb _ _ _ => exact ⟨_, _, rfl, key _ _ _ htl htb⟩
+  | mfoldAvgKeep htl _ htb => exact ⟨_, _, rfl, key _ _ _ htl htb⟩
+  | mfoldAvgLoose htl _ htb _ _ => exact ⟨_, _, rfl, key _ _ _ htl htb⟩
 
 end Dimension
 

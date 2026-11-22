@@ -1,4 +1,4 @@
-import LemmaCore.Soundness
+import LemmaCore.Termination
 
 /-!
 # The hypotheses of type soundness are satisfiable
@@ -7,6 +7,11 @@ A concrete program, primitive implementation and request context meet every
 hypothesis of `type_soundness`, so the theorem is not vacuous. The program has one
 definition with a number parameter `x` and a boolean result `r = x + 1 > 0`; the
 primitives are integer addition and comparison.
+
+The rules of ordered keys and of folds over measures, each with an example: a `sort`
+key and the elements of `min` have an ordered type, a pick over measures keeps its
+owner or drops it in a literal unit, and the body of a fold over measures is ranked at
+its own type.
 -/
 
 namespace LemmaCore.Examples
@@ -52,6 +57,7 @@ def exampleTyping : PrimTyping Unit where
       (o = .gt ∧ args = [.scalar (), .scalar ()] ∧ result = .bool)
   number := ()
   date := ()
+  ordered _ := true
 
 def exampleCtx : Ctx Int where
   root := 0
@@ -160,5 +166,62 @@ theorem example_sound (σ : Request Int) (n : Nat) :
   evaluate_sound exampleProgram examplePrim exampleTyping exampleCtx example_wtProgram
     example_primSound example_rootOK σ n (d := exampleProgram.defs[0]) rfl
     (r := exampleProgram.defs[0].results[0]) (by simp [exampleProgram])
+
+/-! ## Ordered keys and folds over measures -/
+
+section Rules
+
+variable {S K : Type} (P : Program S K) (pr : Prim S K) (T : PrimTyping K)
+
+/-- A `sort` key must have an ordered type: a boolean key is rejected. -/
+theorem sort_bool_key_untyped {Γ : TyCtx K} {l : Term S} {b : Nat} {desc : Bool} {ty : Ty K} :
+    ¬ Typed P pr T Γ (.sort l b (.lit (.bool true)) desc) ty := by
+  intro h
+  cases h with
+  | sort _ _ hbd hord =>
+    cases hbd
+    exact hord
+
+/-- `min` and `max` compare values of an ordered type: a `min` of booleans is rejected. -/
+theorem min_bool_untyped {Γ : TyCtx K} {l : Term S} {b : Nat} {zero : Option S} {ty : Ty K} :
+    ¬ Typed P pr T Γ (.fold .min l b (.lit (.bool true)) zero) ty := by
+  intro h
+  cases h with
+  | fold _ _ hbd hk =>
+    cases hbd
+    exact hk
+
+/-- A `sort` key of a scalar kind has an ordered kind. -/
+theorem sort_scalar_key_ordered {Γ : TyCtx K} {l : Term S} {b : Nat} {desc : Bool} {s : S}
+    {ty : Ty K} (h : Typed P pr T Γ (.sort l b (.lit (.scalar s)) desc) ty) :
+    ∃ k, pr.fits s k = true ∧ T.ordered k = true := by
+  cases h with
+  | sort _ _ hbd hord =>
+    cases hbd with
+    | litScalar hf => exact ⟨_, hf, hord⟩
+
+/-- A `min` or `max` over measures picks with a kept owner or a literal unit, never a
+plain or fresh result. -/
+theorem pick_plain_untyped {Γ : TyCtx K} {l : Term S} {b : Nat} {body : Term S}
+    {zero : Option (Term S)} {ty : Ty K} : ¬ Typed P pr T Γ (.mfold .min l b body .plain zero) ty := by
+  intro h
+  cases h
+
+/-- A loose `min` over values of origin `several` has no owner and the literal unit `u`;
+the kept pick keeps the element's unit and owner. -/
+theorem pick_loose_drops_owner (q : S) (F u u0 : Nat) (i : Inst S) :
+    mfoldOutcome pr .min (.loose u) [.meas q F u0 (some i)] = .val (.meas q F u none) ∧
+      mfoldOutcome pr .min (.keep 0) [.meas q F u0 (some i)] = .val (.meas q F u0 (some i)) := by
+  simp [mfoldOutcome, mpick]
+
+/-- The body of a fold over measures is ranked at its own type: a loose `sum` of type
+`measure F false` over a binder of sized type `measure F true` is ranked. -/
+theorem loose_sum_ranked (Q : Cfg) (F u : Nat) :
+    Bnd P Q 0 none [] 2 (.mfold .sum .emptyList 0 (.bound 0) (.loose u) (some (.veto none)))
+      (.measure F false : Ty K) :=
+  Bnd.mfold (ρl := 1) (te := .measure F true) (tb := .measure F true) (by decide) Bnd.emptyList
+    (Bnd.bound (ρb := 1) (row := false) (by simp [RCtx.push, rowList, lookup]) (by decide)) (fun z h => by cases h; exact Bnd.veto)
+
+end Rules
 
 end LemmaCore.Examples

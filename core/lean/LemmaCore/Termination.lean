@@ -317,8 +317,9 @@ inductive Bnd : Nat → Option Nat → RCtx K → Nat → Term S → Ty K → Pr
   /-- `tys` gives each operand a type. -/
   | mop {α pt Γ ρ o ts res owner ty ds} {tys : Term S → Ty K} : (∀ t ∈ ts, Bnd α pt Γ ρ t (tys t)) →
       (∀ t, owner = some t → Bnd α pt Γ ρ t (.inst ds)) → Bnd α pt Γ ρ (.mop o ts res owner) ty
-  | mfold {α pt Γ ρ ρl k l b body res zero te ty} : ρl < ρ → Bnd α pt Γ ρl l (.list te) →
-      Bnd α pt (Γ.push b ρl te (rowList P l)) ρ body ty →
+  /-- The body has its own type: a loose fold over sized measures is not sized. -/
+  | mfold {α pt Γ ρ ρl k l b body res zero te tb ty} : ρl < ρ → Bnd α pt Γ ρl l (.list te) →
+      Bnd α pt (Γ.push b ρl te (rowList P l)) ρ body tb →
       (∀ z, zero = some z → Bnd α pt Γ ρ z ty) → Bnd α pt Γ ρ (.mfold k l b body res zero) ty
 
 /-- A ranked program: every member's terms are bounded by its rank and the height of its
@@ -1655,18 +1656,38 @@ theorem mopOutcome_R (hflat : PrimFlat pr) {o : Op} {res : MRes} {w : Option (In
     · exact outR_veto (by simp)
   · exact wrapM_R hw
 
-/-- A fold over ranked measure values. -/
-theorem mfoldOutcome_R {k : FoldKind} {res : MRes} {vs : List (Value S)} {c : Nat} {ty : Ty K}
-    (hvs : ∀ v ∈ vs, ValR P Q c v ty) : OutR P Q c (mfoldOutcome pr k res vs) ty := by
+/-- A fold over ranked measure values: its outcome is a measure whose owner, if any, is
+an element's, so it is ranked at every type. -/
+theorem mfoldOutcome_R {k : FoldKind} {res : MRes} {vs : List (Value S)} {c : Nat} {tb ty : Ty K}
+    (hvs : ∀ v ∈ vs, ValR P Q c v tb) : OutR P Q c (mfoldOutcome pr k res vs) ty := by
   cases vs with
   | nil => exact outR_veto (by simp)
   | cons v vs =>
     have hv0 := hvs v List.mem_cons_self
-    have pick : ∀ x, mpick pr k v vs = some x → ValR P Q c x ty := by
-      intro x hx
-      rcases mpick_mem vs v x hx with rfl | hm
-      · exact hv0
-      · exact hvs x (List.mem_cons_of_mem _ hm)
+    have pick : ∀ q F u w, mpick pr k v vs = some (.meas q F u w) →
+        ∀ i, w = some i → ∃ ℓ η lam, InstR P Q i ℓ η lam := by
+      intro q F u w hx
+      rcases mpick_mem vs v _ hx with h | hm
+      · subst h
+        exact meas_owner hv0
+      · exact meas_owner (hvs _ (List.mem_cons_of_mem _ hm))
+    have picks : (k = .min ∨ k = .max) → OutR P Q c (mfoldOutcome pr k res (v :: vs)) ty := by
+      intro hk
+      rcases hk with rfl | rfl <;> simp only [mfoldOutcome] <;>
+      · cases hm : mpick pr _ v vs with
+        | none => exact outR_veto (by simp)
+        | some x =>
+          cases x with
+          | meas q F u w =>
+            cases res with
+            | keep _ => exact ownerR (pick q F u w hm)
+            | loose _ => exact ownerR (fun i h => by cases h)
+            | plain => exact outR_veto (by simp)
+            | fresh _ _ _ => exact outR_veto (by simp)
+          | bool _ => exact outR_veto (by simp)
+          | scalar _ => exact outR_veto (by simp)
+          | list _ => exact outR_veto (by simp)
+          | inst _ => exact outR_veto (by simp)
     have sums : (k = .sum ∨ k = .avg) → OutR P Q c (mfoldOutcome pr k res (v :: vs)) ty := by
       intro hk
       cases v with
@@ -1676,16 +1697,8 @@ theorem mfoldOutcome_R {k : FoldKind} {res : MRes} {vs : List (Value S)} {c : Na
           first | exact ownerR hw | exact ownerR (fun i h => by cases h) | exact outR_veto (by simp)
       | _ => rcases hk with rfl | rfl <;> exact outR_veto (by simp)
     cases k with
-    | min =>
-      simp only [mfoldOutcome]
-      split
-      · rename_i x hx; exact pick x hx
-      · exact outR_veto (by simp)
-    | max =>
-      simp only [mfoldOutcome]
-      split
-      · rename_i x hx; exact pick x hx
-      · exact outR_veto (by simp)
+    | min => exact picks (Or.inl rfl)
+    | max => exact picks (Or.inr rfl)
     | sum => exact sums (Or.inl rfl)
     | avg => exact sums (Or.inr rfl)
     | product => exact outR_veto (by simp)
@@ -2255,7 +2268,7 @@ theorem step_good (hR : Ranked P Q) (hflat : PrimFlat pr)
         · exact agree_bug
       · exact agree_bug
     · exact hvals none (fun i h => by cases h)
-  | @mfold _ _ _ _ ρl k l b body res zero te _ hρ hl hbd hz =>
+  | @mfold _ _ _ _ ρl k l b body res zero te tb _ hρ hl hbd hz =>
     simp only [step]
     have hsz : (Term.mfold k l b body res zero).size = l.size + body.size + Term.sizeP zero + 1 := rfl
     have hm := meas_rank Q (ρ' := ρl) (ℓ' := ℓ) (η' := Q.hgt fr.inst.path) (s' := l.size)
@@ -2267,7 +2280,7 @@ theorem step_good (hR : Ranked P Q) (hflat : PrimFlat pr)
       (fun e he => (hes e he).mono (Nat.le_of_lt (meas_lt_band Q hdl hh (by omega))))
       (fun hr e he => rowList_elems hR hσ hfr hr hl (by have := hev.2.2.1; omega) hv e he)
     have hbody : ∀ f ∈ elementFrames fr name b es,
-        Agree P Q (Q.meas ρ ℓ (Q.hgt fr.inst.path) (Term.mfold k l b body res zero).size) ty
+        Agree P Q (Q.meas ρ ℓ (Q.hgt fr.inst.path) (Term.mfold k l b body res zero).size) tb
           (eval P pr C σ n f body) (eval P pr C σ n' f body) := by
       intro f hf
       have hinst := elementFrames_inst hf

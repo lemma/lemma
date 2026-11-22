@@ -22,7 +22,10 @@ import LemmaCore.Provenance
 - `LemmaCore.Provenance`: theorem 4 of `CORE.md`, with the justification of veto reasons.
 
 Modeled: measures with their owners (`CORE.md` 3.3: literals, conversions, measure
-arithmetic and folds, request measures, literals sized by the instance they bind),
+arithmetic and folds, request measures, literals sized by the instance they bind; a
+`sum`, `avg`, `min` or `max` over values of origin several has no owner and a literal
+unit), ordered keys (a `sort` key and the elements of `min` and `max` have an ordered
+type, `OrdTy`),
 literals, `veto`, parameters (arguments, request values, defaults, lists and
 rows, refinements), results, element binders, implicit parameters with providers and
 root bindings (`?now`, `?effective`, globals), projection, application, version
@@ -67,7 +70,8 @@ Proven (`CORE.md` 12), with no axioms beyond Lean's standard ones:
 
 - 6, dimension soundness: `LemmaCore.dimension_soundness`. In a well-typed program the
   measure values a sum, difference or comparison combines are of one family; a
-  conversion is within one family by its typing.
+  conversion is within one family by its typing. `LemmaCore.fold_dimension_soundness`:
+  the measure values a fold over measures combines are of the result's family.
 
 To prove: origin soundness (`CORE.md` 12.6); 5 and 8 are proven with proof 3
 (`core/VERIFIED.md`).

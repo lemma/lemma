@@ -766,17 +766,26 @@ theorem mfoldOutcome_prov {k : FoldKind} {res : MRes} {vs : List (Value S)}
         rcases hk with rfl | rfl <;> simp only [mfoldOutcome] <;> split <;>
           first | exact ownerP hw | exact ownerP (fun i h => by cases h) | trivial
       | _ => rcases hk with rfl | rfl <;> (simp only [mfoldOutcome]; trivial)
+    have picks : (k = .min ∨ k = .max) → OutP σ M (mfoldOutcome pr k res (v :: vs)) := by
+      intro hk
+      rcases hk with rfl | rfl <;> simp only [mfoldOutcome] <;>
+      · cases hm : mpick pr _ v vs with
+        | none => trivial
+        | some x =>
+          cases x with
+          | meas q F u w =>
+            cases res with
+            | keep _ => exact pick _ hm
+            | loose _ => exact ValP.measNone
+            | plain => trivial
+            | fresh _ _ _ => trivial
+          | bool _ => trivial
+          | scalar _ => trivial
+          | list _ => trivial
+          | inst _ => trivial
     cases k with
-    | min =>
-      simp only [mfoldOutcome]
-      split
-      · rename_i x hx; exact pick x hx
-      · trivial
-    | max =>
-      simp only [mfoldOutcome]
-      split
-      · rename_i x hx; exact pick x hx
-      · trivial
+    | min => exact picks (Or.inl rfl)
+    | max => exact picks (Or.inr rfl)
     | sum => exact sums (Or.inl rfl)
     | avg => exact sums (Or.inr rfl)
     | product => simp only [mfoldOutcome]; trivial

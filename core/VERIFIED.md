@@ -113,8 +113,11 @@ once, against the final model:
   the new `Ranked`;
 - done: an operator whose operands all have every type is accepted (`Typed.opVeto`);
 - done: theorem 4, veto provenance (`LemmaCore/Provenance.lean`);
-- open: measures (`CORE.md` 3.3, 4.2, 6.3, 7.10, 7.11): families, owners and origins in
-  the model, theorem 6 and origin soundness.
+- done: measures in the model (`CORE.md` 3.3, 4.2, 7.10, 7.11): families, owners,
+  measure operations and folds (a `min` or `max` over values of origin several is loose,
+  like `sum` and `avg`), ordered keys for `sort`, `min` and `max`, and theorem 6
+  (`dimension_soundness`, `fold_dimension_soundness`);
+- open: origins (`CORE.md` 6.3) in the model and origin soundness; ranges of measures.
 
 Theorems 5 (explanation faithfulness) and 8 (sharing is invisible) are about the
 evaluator's demanded set and memo table, which the model does not have. They are proven
@@ -196,13 +199,27 @@ Measures follow `CORE.md` 3.3 with the owner in the value. The model's forms:
     owner of operand `k`: scaling, `abs`, rounding, a sum of origin one), `loose u` (a sum
     of origin several: no owner, literal unit `u`), `fresh G u own` (a product or power
     into family `G`, unit `u`, owner from `own` and `ownTerm`).
-  - Folds over measures carry the same `res`; an empty sum is its zero literal.
+  - `mfold k l b body res zero`: `sum`, `avg`, `min` or `max` over measures, with `res`
+    `keep` (one origin: a sum or average keeps the first element's family, unit and owner,
+    a pick keeps the picked element's) or `loose u` (origin several: the total, or the
+    picked element's base magnitude, in literal unit `u` with no owner, of type
+    `measure F false`: `Typed.mfoldSumLoose`, `mfoldAvgLoose`, `mfoldPickLoose`). An
+    empty sum is its zero literal; an empty `avg`, `min` or `max` is a computation veto.
+    The body of a fold is ranked at its own type (`Bnd.mfold`), so a loose fold over
+    sized elements (a row field, a binder) is ranked.
   - A request value of a measure parameter is a magnitude in a unit, sized by the
     parameter's origin when read.
+- **Ordered keys.** A `sort` key, and the elements of a scalar `min` or `max`, have an
+  ordered type (`OrdTy`): a measure, or a scalar of a kind `PrimTyping.ordered` admits
+  (numbers, ratios and dates in `core/src/check.rs`: `Term::Sort`, `fold_type`).
+  Booleans, lists and instances have no order. Measures are ordered, so a measure `min`
+  or `max` needs no further condition.
 - **Theorems.** Type soundness and termination cover the new forms; theorem 6
   (dimension soundness) follows from the typing of `mop` and `conv`, which admits only
-  one family for `+`, `-`, comparisons and conversions; origin soundness states that a
-  term of origin `one π` evaluates to a value whose owner is the instance `π` evaluates to.
+  one family for `+`, `-`, comparisons and conversions (`dimension_soundness`), and of
+  `mfold`, whose elements are of the result's family (`fold_dimension_soundness`); origin
+  soundness states that a term of origin `one π` evaluates to a value whose owner is the
+  instance `π` evaluates to.
 
 Not covered yet: ranges of measures (`range(measure(F))`): a range is a primitive
 scalar, which cannot carry the owners of its ends.

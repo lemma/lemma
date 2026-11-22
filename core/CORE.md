@@ -297,6 +297,7 @@ Typing is the usual judgment over the terms of 5.2, with these specific rules:
 - A result: its body's origin. An element binder: its list's element origin.
 - A projection `e.l` lifts the field's origin into the caller: `self` becomes `e`, a field `x` of the callee becomes `e.x`, and an origin that reads an implicit parameter becomes `several`.
 - `+`, `-`, `choose`, list literals and `append`: the join of the operands' origins (equal origins keep it, different ones give `several`). Scaling by a number or a ratio, `abs` and rounding keep the operand's origin.
+- A range of measures: the join of its ends' origins. Its `lower`, its `upper` and its span: the range's origin.
 - A product or power into a named family `G`, a span of a date range, and an empty sum: the scope origin of `G` in `D` (`one(self)` when `D` owns `G`, `one(x)` for the one `uses` instance `x` that owns it, `·` for a static family, otherwise `several`).
 - A list operator whose body's origin mentions its binder gives `several` outside it. `filter`, `sort`, `top`, `first`, `last` and `find` keep the element origin.
 - Origins are equal when they are the same term.

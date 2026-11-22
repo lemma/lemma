@@ -21,7 +21,10 @@ implicit parameter); joins for `choose`, `select`, `and`, `or`, list literals an
 operand's origin; `loose` results `several`; products and powers into a family (`fresh`) at
 their owner's origin; measure folds that keep an element's owner at their body's origin when
 it is local (an empty sum at the origin of its zero literal), and loose folds (a `sum`,
-`avg`, `min` or `max` over values of origin `several`) at `several`. Every flowing subterm
+`avg`, `min` or `max` over values of origin `several`) at `several`; a range of measures
+at the join of its ends' origins, and its `lower` and `upper` end at the range's origin (a
+span, the conversion of their difference, too: `og_span`); membership in a range is a
+boolean. Every flowing subterm
 is judged, since its instances and lists flow into the result. An application's arguments
 are part of the `apply` rule: a literal sized by the instance it binds is for a parameter of
 origin `one(self)` or `several`; any other argument has the parameter's origin read through
@@ -29,7 +32,7 @@ the binding (`BindL`, `BindP`: a callee origin that is a path `x.f₁…fₙ` fr
 is the caller's path `a.f₁…fₙ` from the argument `a` bound to `x`).
 
 `OrigOK` states the program-level conditions: result bodies and parameter defaults have their
-declared origins; a request value of a measure parameter is sized as its declared origin says
+declared origins; a request value of a measure or range parameter is sized as its declared origin says
 (`reqOrig`); providers and globals are judged; the rows of a rows parameter fit its declared
 origin; declared origins are local (`Path`: parameters, results and projections of them,
 which read only the frame's instance).
@@ -1644,6 +1647,70 @@ theorem paramA_o (hA : OrigOK P C A) {ev : Frame S → Term S → Analysis S} (h
 
 end Params
 
+/-! ## Ordered ranges and spans
+
+A range is stored with its lower end at or below its upper end (`CORE.md` 3.1). The typing
+does not carry the order (`HasTy.mrange`); it is a property of the two places that build a
+range of measures, construction and request reading (`range_ordered`,
+`reqMRangeA_ordered`), for primitives whose `compare` is a total preorder. -/
+
+section Ordered
+
+variable {P : Program S K} {pr : Prim S K}
+
+theorem range_ordered (hord : pr.Ordered) {o : Op} {w : Option (Inst S)} {vs : List (Value S)}
+    {lo hi : Value S} (h : mopOutcome pr o .range w vs = .val (.mrange lo hi)) :
+    pr.compare (base lo) (base hi) ≠ some .gt := by
+  unfold mopOutcome at h
+  dsimp only at h
+  split at h
+  · rename_i qa Fa ua wa qb Fb ub wb
+    split at h
+    · rename_i hgt
+      cases h
+      simp only [base]
+      rw [hord.swap, hgt]
+      simp [Ordering.swap]
+    · rename_i c hngt hc
+      cases h
+      simp only [base]
+      rw [hc]
+      intro he
+      exact hngt (Option.some.inj he)
+    · cases h
+  · cases h
+
+theorem rangeA_ordered (hord : pr.Ordered) {a b : Analysis S} {lo hi : Value S}
+    (h : (rangeA pr a b).outcome = .val (.mrange lo hi)) :
+    pr.compare (base lo) (base hi) ≠ some .gt := by
+  obtain ⟨vs, _, hf⟩ := strict_val h
+  exact range_ordered hord hf
+
+/-- A request range is read in order, its ends swapped when given the other way round. -/
+theorem reqMRangeA_ordered (hord : pr.Ordered) {ev : Frame S → Term S → Analysis S}
+    {fr : Frame S} {pd : ParamDecl S K} {nlo nhi : S} {ulo uhi : Nat} {key : Key} {lo hi : Value S}
+    (h : (reqMRangeA P pr ev fr pd nlo ulo nhi uhi key).outcome = .val (.mrange lo hi)) :
+    pr.compare (base lo) (base hi) ≠ some .gt := by
+  unfold reqMRangeA at h
+  split at h
+  · split at h
+    · split at h
+      · obtain ⟨w, hk, _, _⟩ := reqOwnerA_val h
+        exact rangeA_ordered hord hk
+      · simp [badRequestA, mk] at h
+    · exact (bugA_val h).elim
+  · simp [badRequestA, mk] at h
+
+/-- A span `r as u` of a range of measures (`CORE.md` 7.11), the conversion of the
+difference of its ends that keeps the upper end's owner, has the range's origin. -/
+theorem og_span {A : OAssign S} {d : Nat} {Δ : List (Nat × OTy S)} {r : Term S} {o : Orig S}
+    {F u : Nat} (hr : Og P A d Δ r (.leaf o)) :
+    Og P A d Δ (.conv (.mop .sub [.mop .upper [r] (.bound true) none,
+      .mop .lower [r] (.bound false) none] (.keep 0) none) F u false) (.leaf o) :=
+  Og.conv (Og.keep rfl (Og.rangeEnd hr))
+
+end Ordered
+
 /-! ## One step keeps the claims -/
 
 section Step
@@ -2494,6 +2561,24 @@ theorem origin_term (hR : Ranked P Q) (hflat : PrimFlat pr)
       (eval P pr C σ m fr π).outcome = .val (.inst i) := by
   obtain ⟨i, hw, hi⟩ := origin_soundness hR hflat hσ hA hfr ht hd hfo ho hn hv
   exact ⟨i, hw, hi.at_bound hR hflat hσ hfr' hπ hd'⟩
+
+/-- Origin soundness for ranges of measures: both ends of a range value of a ranked term of
+origin `o` have an owner `o` allows, at every fuel at or above the term's bound. -/
+theorem origin_soundness_range (hR : Ranked P Q) (hflat : PrimFlat pr)
+    (hσ : ∀ k m, σ k = some (.rows m) → k.length ≤ Q.L) (hA : OrigOK P C A)
+    {fr : Frame S} {Γ : RCtx K} {α lam : Nat} {pt : Option Nat} {ρ ℓ : Nat} {t : Term S}
+    {ty : Ty K} (hfr : FrameR P Q fr Γ α lam) (ht : Bnd P Q α pt Γ ρ t ty)
+    (hd : DemOK Q Γ lam pt ℓ t) {Δ : List (Nat × OTy S)} {o : Orig S}
+    (hfo : FrameO P pr C σ A fr Δ) (ho : Og P A fr.inst.def_ Δ t (.leaf o)) {n : Nat}
+    (hn : Q.meas ρ ℓ (Q.hgt fr.inst.path) t.size + 1 ≤ n) {lo hi : Value S}
+    (hv : (eval P pr C σ n fr t).outcome = .val (.mrange lo hi)) :
+    ∃ qlo Flo ulo wlo qhi Fhi uhi whi, lo = .meas qlo Flo ulo wlo ∧ hi = .meas qhi Fhi uhi whi ∧
+      OwnOK P pr C σ fr o wlo ∧ OwnOK P pr C σ fr o whi := by
+  have h := (big_o hR hflat hσ hA _).1 fr Γ α lam pt ρ ℓ t ty hfr ht hd rfl n (by omega)
+    Δ _ _ hfo ho hv
+  simp only [oclaim] at h
+  cases h with
+  | mrange hlo hhi => exact ⟨_, _, _, _, _, _, _, _, rfl, rfl, hlo, hhi⟩
 
 /-- The root's frame keeps the claims. -/
 theorem rootFrame_o (hA : OrigOK P C A) {dd : Def S K} (hdd : P.defs[C.root]? = some dd) :

@@ -344,8 +344,8 @@ def mfoldOutcome (k : FoldKind) (res : MRes) : List (Value S) → Outcome S
       | _ => .veto .bug
     | _ => .veto .bug
 
-/-- An argument as its parameter reads it: a literal sized by the instance it binds is
-evaluated with that instance's scales (`CORE.md` 6.3). -/
+/-- An argument as its parameter reads it: a literal sized by the instance it binds, or a
+range of two such literals, is evaluated with that instance's scales (`CORE.md` 6.3). -/
 def argA (ev : Frame S → Term S → Analysis S) (fr : Frame S) : Lazy S → Analysis S
   | .eval _ (.measLit n F u .callee _) => sizedA P pr ev n F u (some fr.inst)
   | .eval _ (.mop .rangeOf [.measLit n₁ F₁ u₁ .callee _, .measLit n₂ F₂ u₂ .callee _] .range none) =>
@@ -398,7 +398,8 @@ def reqMRangeA (ev : Frame S → Term S → Analysis S) (fr : Frame S) (pd : Par
 
 /-- A parameter, read in its instance's frame `fr` (`param` of `core/src/eval.rs`).
 A request value is checked against the parameter's type when read: one that does not
-fit (`fitsTy`), or a row count, is the definitive veto `badRequest`. The Rust request
+fit (`fitsTy`, `reqMeasA`, `reqMRangeA`), or a row count, is the definitive veto
+`badRequest`. The Rust request
 layer rejects such requests before evaluation (`CORE.md` 7.2); the model reads them as
 this veto so that type soundness covers every request. -/
 def paramA (σ : Request S) (ev : Frame S → Term S → Analysis S) (fr : Frame S)

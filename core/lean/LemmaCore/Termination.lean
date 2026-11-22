@@ -350,8 +350,8 @@ structure Ranked : Prop where
   scales : ∀ (F : Nat) (fam : Family S) (u : Nat) (t : Term S), P.families[F]? = some fam →
     fam.units[u]? = some (.term t) →
     (∃ ty, Bnd P Q (Q.ht fam.owner) none [] (Q.rank (.scale F u)) t ty) ∧ t.size + 1 < Q.W
-  /-- A measure parameter's origin is bounded by the parameter's rank, and so are the
-  scales of its family's units. -/
+  /-- A measure or range parameter's origin is bounded by the parameter's rank, and so
+  are the scales of its family's units. -/
   origins : ∀ (d : Nat) (dd : Def S K) (i : Nat) (pd : ParamDecl S K) (t : Term S),
     P.defs[d]? = some dd → dd.params[i]? = some pd → pd.origin = some t →
     (∃ ds, Bnd P Q (Q.ht d) none [] (Q.rank (.param d i)) t (.inst ds)) ∧ t.size + 1 < Q.W

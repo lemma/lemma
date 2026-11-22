@@ -7,8 +7,11 @@ is the term `x`), and a result `r : measure` that is a literal in that unit size
 own instance. The checker is evaluated stage by stage (`exA`: binder lists; `exT`: the
 term pass; `exC`: the member pass, the family's scale term among the members; `exP`,
 `exSh`: no pass-through globals; `exH`: heights; `exRe`, `exPR`: the terms each context
-reaches; `exK`: ranking, three passes: `x` at 0, the scale at 1, `r` at 2), `exCheck`
-composes the stages, and `ex_sound` applies `check_sound`. -/
+reaches; `exK`: ranking, a pass per member, the third accepting the ranks `x` at 0, the
+scale at 1, `r` at 2), `exCheck` composes the stages, and `ex_sound` applies
+`check_sound`. A stage runs its loops (`run_loops`) on lemmas about the program's parts
+(`exDef0`, `exPar0`, `exRes0`, `exFam0`, the terms `exTm0` and `exTm1`) and about the
+steps it repeats, so no simplification unfolds the whole program. -/
 
 open Aeneas Aeneas.Std Result ControlFlow
 open LemmaIr
@@ -94,6 +97,9 @@ theorem usizeOf_one : usizeOf 1 = 1#usize :=
 theorem usizeOf_two : usizeOf 2 = 2#usize :=
   (usize_eq_iff _ _).2 (by rw [usizeOf_val 2 (by scalar_tac)]; rfl)
 
+theorem usizeOf_three : usizeOf 3 = 3#usize :=
+  (usize_eq_iff _ _).2 (by rw [usizeOf_val 3 (by scalar_tac)]; rfl)
+
 theorem exP_terms : exProgram.terms = exTerms := rfl
 theorem exP_defs : exProgram.defs = exDefs := rfl
 theorem exP_implicits : exProgram.implicits = vecOf [] := rfl
@@ -128,54 +134,135 @@ macro "eval_loops" "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
         into_iter_bind, slice_from_getElem, slice_from_val_getElem,
         SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter, $ls,*])))
 
+/-- `eval_loops` without unfolding the program: the steps are lemmas about its parts. -/
+macro "run_loops" "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
+  `(tactic| repeat (first
+    | (rw [loop]; simp (disch := first | (simp; scalar_tac) | simp | scalar_tac)
+        [usize_add_eq, usizeOf_val, usizeOf_one, usizeOf_two, vec_push_eq, lift, next_lt, next_ge, deref_val,
+        into_iter_bind, SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter, $ls,*])
+    | (simp (disch := first | (simp; scalar_tac) | simp | scalar_tac)
+        [usize_add_eq, usizeOf_val, usizeOf_one, usizeOf_two, vec_push_eq, lift, next_lt, next_ge, deref_val,
+        into_iter_bind, SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter, $ls,*])))
+
 theorem exA : check.binder_lists exProgram = ok (vecOf []) := by
   simp only [check.binder_lists, check.binder_lists_loop0, check.binder_lists_loop1]
   eval_loops [check.binder_lists_loop0.body, check.binder_lists_loop1.body, check.note_binder]
 
-set_option maxHeartbeats 0 in
+def exTm0 : program.Term Unit := .Param 0#usize 0#usize
+def exTm1 : program.Term Unit := .MeasLit () 0#usize 0#usize .Frame none
+def exSc : check.Scope := ⟨some 0#usize, vecOf []⟩
+def exSy0 : check.Syn := ⟨0#usize, .Exact (.Scalar .Number)⟩
+def exSy1 : check.Syn := ⟨0#usize, .Exact (.Measure 0#usize true)⟩
+
+theorem exIx0 : exProgram.terms.index_usize 0#usize = ok exTm0 := by
+  simp [alloc.vec.Vec.index_usize, exP_terms, exTerms, vecOf, exTm0]
+theorem exIx1 : exProgram.terms.index_usize 1#usize = ok exTm1 := by
+  simp [alloc.vec.Vec.index_usize, exP_terms, exTerms, vecOf, exTm1]
+
+theorem exLenT : alloc.vec.Vec.len exProgram.terms = 2#usize := by
+  apply (usize_eq_iff _ _).2; simp [exP_terms, exTerms, vecOf]
+
+theorem exSc0 (s : Slice check.Scope) : check.scope_term exProgram exTm0 0#usize s = ok (.Ok exSc) := by
+  simp [check.scope_term, exTm0, check.children, check.base_scope, into_iter_bind, scope_term_loop_nil, exSc, vecOf]
+
+theorem exSc1 (s : Slice check.Scope) : check.scope_term exProgram exTm1 1#usize s = ok (.Ok exSc) := by
+  simp only [check.scope_term, exTm1]
+  eval_loops [check.children, check.kids_opt, check.base_scope, check.frame_owner, check.family_owner,
+    scope_term_loop_nil, exSc]
+
+theorem exTy0 (syns : Slice check.Syn) (lists : Slice (Option Usize)) :
+    check.type_term exInst exProgram exTm0 0#usize syns lists = ok (.Ok exSy0) := by
+  simp only [check.type_term, exTm0]
+  eval_loops [check.param_decl, check.syn_of_ty, clone_ty, exSy0]
+
+theorem exTy1 (syns : Slice check.Syn) (lists : Slice (Option Usize)) :
+    check.type_term exInst exProgram exTm1 1#usize syns lists = ok (.Ok exSy1) := by
+  simp only [check.type_term, exTm1]
+  eval_loops [check.unit_of, check.family_of, check.require_number, program.ScalarKind.same,
+    program.ScalarKind.code, check.owner_ok, check.is_none_term, check.measure_syn, exSy1]
+
 theorem exT : check.check_loop exInst exProgram (vecOf []) (.Ok (alloc.vec.Vec.new _, alloc.vec.Vec.new _)) 0#usize =
     ok (exProgram.terms, exProgram.defs, exProgram.implicits, exProgram.binders, exProgram.names,
       exProgram.families, .Ok (exScopes, exSyns)) := by
   simp only [check.check_loop]
-  eval_loops [check.check_loop.body, check.term_step, check.scope_term, check.children, check.base_scope,
-    check.frame_owner, check.family_owner, check.kids_opt, scope_term_loop_nil,
-    check.type_term, check.param_decl, check.syn_of_ty, clone_ty, check.unit_of, check.family_of,
-    check.require_number, program.ScalarKind.same, program.ScalarKind.code, check.owner_ok, check.is_none_term,
-    check.measure_syn]
-  simp [exScopes, exSyns, vecOf]
+  run_loops [check.check_loop.body, exLenT, check.term_step, exIx0, exIx1, exSc0, exSc1, exTy0, exTy1]
+  simp [exScopes, exSyns, vecOf, exSc, exSy0, exSy1]
 
 theorem exE : (⟨exProgram.terms, exProgram.defs, exProgram.implicits, exProgram.binders,
     exProgram.names, exProgram.families⟩ : program.Program Unit) = exProgram := rfl
 
-set_option maxHeartbeats 0 in
+def exPar0 : program.ParamDecl := ⟨1#usize, .Scalar, numberT, none, vecOf [], none⟩
+def exRes0 : program.ResultDecl := ⟨2#usize, measT, 1#usize⟩
+def exDef0 : program.Def := ⟨0#usize, vecOf [exPar0], vecOf [exRes0], vecOf []⟩
+def exFam0 : program.Family Unit := ⟨0#usize, vecOf [.Term 0#usize]⟩
+
+theorem exIxD : exProgram.defs.index_usize 0#usize = ok exDef0 := by
+  simp [alloc.vec.Vec.index_usize, exP_defs, exDefs, vecOf, exDef0, exPar0, exRes0]
+theorem exIxP : exDef0.params.index_usize 0#usize = ok exPar0 := by
+  simp [alloc.vec.Vec.index_usize, exDef0, vecOf]
+theorem exIxR : exDef0.results.index_usize 0#usize = ok exRes0 := by
+  simp [alloc.vec.Vec.index_usize, exDef0, vecOf]
+theorem exIxF : exProgram.families.index_usize 0#usize = ok exFam0 := by
+  simp [alloc.vec.Vec.index_usize, exP_fams, exFams, vecOf, exFam0]
+theorem exFamO : exFam0.owner = 0#usize := rfl
+theorem exIxU : exFam0.units.index_usize 0#usize = ok (.Term 0#usize) := by
+  simp [alloc.vec.Vec.index_usize, exFam0, vecOf]
+theorem exLenN : alloc.vec.Vec.len exProgram.names = 3#usize := by
+  apply (usize_eq_iff _ _).2; simp [exP_names, vecOf]
+theorem exLenD : alloc.vec.Vec.len exProgram.defs = 1#usize := by
+  apply (usize_eq_iff _ _).2; simp [exP_defs, exDefs, vecOf]
+theorem exLenF : alloc.vec.Vec.len exProgram.families = 1#usize := by
+  apply (usize_eq_iff _ _).2; simp [exP_fams, exFams, vecOf]
+theorem exLenU' : exFam0.units.val.length = 1 := by simp [exFam0, vecOf]
+theorem exLenU : alloc.vec.Vec.len exFam0.units = 1#usize := by
+  apply (usize_eq_iff _ _).2; simp [exFam0, vecOf]
+theorem exLenR : alloc.vec.Vec.len exDef0.results = 1#usize := by
+  apply (usize_eq_iff _ _).2; simp [exDef0, vecOf]
+theorem exLenP : alloc.vec.Vec.len exDef0.params = 1#usize := by
+  apply (usize_eq_iff _ _).2; simp [exDef0, vecOf]
+
+/-- The result `r` and the scale: members of `d` of their declared types. -/
+theorem exMT1 : check.member_term 1#usize (some 0#usize) (some measT) (alloc.vec.Vec.deref exScopes)
+    (alloc.vec.Vec.deref exSyns) = ok none := by
+  simp [check.member_term, check.member_scope, check.fits, check.base_eq, exS_val, exY_val, Slice.index_usize,
+    measT, vecOf, alloc.vec.Vec.is_empty]
+theorem exMT0 : check.member_term 0#usize (some 0#usize) (some numberTy) (alloc.vec.Vec.deref exScopes)
+    (alloc.vec.Vec.deref exSyns) = ok none := by
+  simp [check.member_term, check.member_scope, check.fits, check.base_eq, exS_val, exY_val, Slice.index_usize,
+    numberTy, vecOf, alloc.vec.Vec.is_empty, program.ScalarKind.same, program.ScalarKind.code]
+
+theorem exPar0n : exPar0.name = 1#usize := rfl
+theorem exPar0k : exPar0.kind = .Scalar := rfl
+theorem exPar0d : exPar0.default = none := rfl
+theorem exPar0t : exPar0.ty = numberT := rfl
+theorem exPar0o : exPar0.origin = none := rfl
+theorem exPreds (d : Usize) (s : Slice check.Scope) (y : Slice check.Syn) :
+    check.check_preds (alloc.vec.Vec.deref exPar0.preds) d s y = ok none := by
+  simp only [check.check_preds, check.check_preds_loop]
+  run_loops [check.check_preds_loop.body, exPar0, vecOf]
+
 theorem exC1 : check.check_param exProgram 0#usize 0#usize (alloc.vec.Vec.deref exScopes)
     (alloc.vec.Vec.deref exSyns) = ok (.Ok ()) := by
-  simp only [check.check_param]
-  eval_loops [check.kind_ok, check.check_preds, check.check_preds_loop,
-    check.check_preds_loop.body, check.origin_reason, check.measure_of]
+  simp [check.check_param, exIxD, exIxP, exLenN, exPar0n, exPar0k, exPar0d, exPar0t, exPar0o, check.kind_ok,
+    check.origin_reason, check.measure_of, numberT, exPreds]
 
-set_option maxHeartbeats 0 in
 theorem exC2 : check.check_result exProgram 0#usize 0#usize (alloc.vec.Vec.deref exScopes)
     (alloc.vec.Vec.deref exSyns) = ok (.Ok ()) := by
-  simp only [check.check_result]
-  eval_loops [check.member_term, check.member_scope, check.fits, check.base_eq,
-    program.ScalarKind.same, program.ScalarKind.code, alloc.vec.Vec.is_empty]
+  simp [check.check_result, exIxD, exIxR, exLenN, exRes0, exMT1]
 
 theorem exC3 : check.check_def exProgram 0#usize (alloc.vec.Vec.deref exScopes) (alloc.vec.Vec.deref exSyns) =
     ok (.Ok ()) := by
   simp only [check.check_def, check.check_params, check.check_params_loop, check.check_results,
     check.check_results_loop, check.check_providers, check.check_providers_loop]
-  eval_loops [exC1, exC2, check.check_params_loop.body, check.check_results_loop.body,
-    check.check_providers_loop.body]
+  run_loops [exC1, exC2, check.check_params_loop.body, check.check_results_loop.body,
+    check.check_providers_loop.body, exIxD, exLenP, exLenR, exDef0, vecOf]
 
-set_option maxHeartbeats 0 in
 theorem exCF : check.check_families exInst exProgram (alloc.vec.Vec.deref exScopes) (alloc.vec.Vec.deref exSyns) =
     ok (.Ok ()) := by
   simp only [check.check_families, check.check_families_loop]
-  eval_loops [check.check_families_loop.body, check.check_family, check.check_family_loop,
-    check.check_family_loop.body, check.check_scale,
-    check.scale_reason, check.number_ty, check.scalar_ty, check.member_term, check.member_scope, check.fits,
-    check.base_eq, program.ScalarKind.same, program.ScalarKind.code, alloc.vec.Vec.is_empty]
+  run_loops [check.check_families_loop.body, exLenF, check.check_family, exIxF, exLenD,
+    check.check_family_loop, check.check_family_loop.body, exE, exFamO, exLenU, exLenU', check.check_scale, exIxU, check.scale_reason,
+    exMT0]
 
 theorem exCI : check.check_implicits exProgram (alloc.vec.Vec.deref exScopes) (alloc.vec.Vec.deref exSyns) =
     ok (.Ok ()) := by
@@ -201,53 +288,106 @@ def N12 : alloc.vec.Vec Usize := vecOf [1#usize, 2#usize]
 def H0 : alloc.vec.Vec Usize := vecOf [0#usize]
 def AH0 : alloc.vec.Vec Usize := vecOf [0#usize, 0#usize]
 
-set_option maxHeartbeats 0 in
 theorem exD1 : check.zero_ranks exProgram = ok R0 := by
   simp only [check.zero_ranks, check.zero_ranks_loop0, check.zero_ranks_loop1]
   eval_loops [check.zero_ranks_loop0.body, check.zero_ranks_loop1.body, check.zeros, alloc.vec.from_elem,
     list_clone_eq clone_usize_lawful]
   rfl
 
-set_option maxHeartbeats 0 in
 theorem exP : check.passes_of exProgram = ok (vecOf []) := by
   simp only [check.passes_of, check.passes_of_loop]
   eval_loops [check.passes_of_loop.body]
 
-set_option maxHeartbeats 0 in
+theorem exLenT' : exProgram.terms.val.length = 2 := by simp [exP_terms, exTerms, vecOf]
+theorem exLenD' : exProgram.defs.val.length = 1 := by simp [exP_defs, exDefs, vecOf]
+theorem exLenF' : exProgram.families.val.length = 1 := by simp [exP_fams, exFams, vecOf]
+
+theorem exBS (bs : alloc.vec.Vec (Usize × Usize)) (hb : bs.val = []) (passes : Slice (Option Usize)) (t : Usize) :
+    check.binding_shape exProgram (alloc.vec.Vec.deref bs) passes t = ok (.Ok ()) := by
+  simp only [check.binding_shape, check.binding_shape_loop]
+  run_loops [check.binding_shape_loop.body, hb]
+
+theorem exTS0 (passes : Slice (Option Usize)) : check.term_shape exProgram 0#usize passes = ok (.Ok ()) := by
+  simp [check.term_shape, exIx0, exTm0]
+theorem exTS1 (passes : Slice (Option Usize)) : check.term_shape exProgram 1#usize passes = ok (.Ok ()) := by
+  simp [check.term_shape, exIx1, exTm1]
+
 theorem exSh : check.shapes exProgram (alloc.vec.Vec.deref (vecOf [])) = ok (.Ok ()) := by
   simp only [check.shapes, check.shapes_loop0, check.shapes_loop1]
-  eval_loops [check.shapes_loop0.body, check.shapes_loop1.body, check.binding_shape, check.binding_shape_loop,
-    check.binding_shape_loop.body, check.term_shape]
+  run_loops [check.shapes_loop0.body, check.shapes_loop1.body, exLenD, exIxD, exBS exDef0.providers rfl, exE,
+    exLenT', exTS0, exTS1]
 
-set_option maxHeartbeats 0 in
+theorem exKids0 (t : Usize) : check.children exTm0 t = ok (.Ok (alloc.vec.Vec.new _)) := by
+  simp [check.children, exTm0]
+theorem exKids1 (t : Usize) : check.children exTm1 t = ok (.Ok (alloc.vec.Vec.new _)) := by
+  simp [check.children, exTm1, check.kids_opt]
+theorem exAHK (acc : Usize) (ah : Slice Usize) :
+    check.aheight_kids acc (alloc.vec.Vec.deref (alloc.vec.Vec.new _)) ah = ok acc := by
+  simp only [check.aheight_kids, check.aheight_kids_loop]
+  run_loops [check.aheight_kids_loop.body]
+theorem exAH0 (ah h : Slice Usize) : check.aheight_term exTm0 0#usize ah h = ok (.Ok 0#usize) := by
+  simp only [check.aheight_term, exKids0, bind_ok, branch_ok]
+  simp [exAHK, exTm0]
+theorem exAH1 (ah h : Slice Usize) : check.aheight_term exTm1 1#usize ah h = ok (.Ok 0#usize) := by
+  simp only [check.aheight_term, exKids1, bind_ok, branch_ok]
+  simp [exAHK, exTm1]
+
 theorem exAh : check.aheights_of exProgram (alloc.vec.Vec.deref H0) = ok (.Ok AH0) := by
   simp only [check.aheights_of, check.aheights_of_loop]
-  eval_loops [H0, AH0, check.aheights_of_loop.body, check.aheight_step, check.aheight_term, check.children,
-    check.kids_opt, check.aheight_kids, check.aheight_kids_loop, check.aheight_kids_loop.body]
+  run_loops [check.aheights_of_loop.body, exLenT, check.aheight_step, exIx0, exIx1, exAH0, exAH1]
+  simp [AH0, vecOf]
 
-set_option maxHeartbeats 0 in
-theorem exLift : check.lift_all exProgram (alloc.vec.Vec.deref AH0) (alloc.vec.Vec.deref H0) = ok ⟨H0, none⟩ := by
-  simp only [check.lift_all, check.lift_all_loop0, check.lift_all_loop1]
-  eval_loops [H0, AH0, check.lift_all_loop0.body, check.lift_all_loop1.body, check.zeros, alloc.vec.from_elem,
-    list_clone_eq clone_usize_lawful,
-    check.lift_params, check.lift_params_loop, check.lift_params_loop.body, check.lift_preds,
-    check.lift_preds_loop, check.lift_preds_loop.body, check.lift_results, check.lift_results_loop,
-    check.lift_results_loop.body, check.lift_providers, check.lift_providers_loop, check.lift_providers_loop.body,
-    check.lift_scales, check.lift_scales_loop, check.lift_scales_loop.body,
-    check.lift, check.larger, vec_index_mut_usize]
+/-- Lifting the heights `H0` by a need of 0 changes nothing. -/
+theorem exLift0 (st : check.Lift) (hs : st = ⟨H0, none⟩) :
+    check.lift st 0#usize 0#usize (alloc.vec.Vec.deref H0) = ok st := by
+  subst hs
+  simp [check.lift, H0, vecOf, check.larger, vec_index_mut_usize, alloc.vec.Vec.index_usize, Slice.index_usize]
   apply (alloc.vec.Vec.eq_iff _ _).2
   simp
 
-set_option maxHeartbeats 0 in
+theorem exAHv (i : Usize) (hi : i.val < 2) : (alloc.vec.Vec.deref AH0).index_usize i = ok 0#usize := by
+  have : i.val = 0 ∨ i.val = 1 := by omega
+  rcases this with h | h <;> simp [Slice.index_usize, AH0, vecOf, h]
+
+theorem exDef0p : exDef0.params = vecOf [exPar0] := rfl
+theorem exDef0r : exDef0.results = vecOf [exRes0] := rfl
+theorem exDef0v : exDef0.providers = vecOf [] := rfl
+theorem exFam0u : exFam0.units = vecOf [.Term 0#usize] := rfl
+theorem exRes0b : exRes0.body = 1#usize := rfl
+
+theorem exLP : check.lift_params ⟨H0, none⟩ 0#usize (alloc.vec.Vec.deref exDef0.params) (alloc.vec.Vec.deref AH0)
+    (alloc.vec.Vec.deref H0) = ok ⟨H0, none⟩ := by
+  simp only [check.lift_params, check.lift_params_loop, exDef0p]
+  run_loops [check.lift_params_loop.body, exPar0d, exPar0o, check.lift_preds, check.lift_preds_loop,
+    check.lift_preds_loop.body, exPar0, vecOf]
+
+theorem exLR : check.lift_results ⟨H0, none⟩ 0#usize (alloc.vec.Vec.deref exDef0.results) (alloc.vec.Vec.deref AH0)
+    (alloc.vec.Vec.deref H0) = ok ⟨H0, none⟩ := by
+  simp only [check.lift_results, check.lift_results_loop, exDef0r]
+  run_loops [check.lift_results_loop.body, exRes0b, exAHv, exLift0, vecOf]
+
+theorem exLV : check.lift_providers ⟨H0, none⟩ 0#usize (alloc.vec.Vec.deref exDef0.providers)
+    (alloc.vec.Vec.deref AH0) (alloc.vec.Vec.deref H0) = ok ⟨H0, none⟩ := by
+  simp only [check.lift_providers, check.lift_providers_loop, exDef0v]
+  run_loops [check.lift_providers_loop.body, vecOf]
+
+theorem exLS : check.lift_scales ⟨H0, none⟩ 0#usize (alloc.vec.Vec.deref exFam0.units) (alloc.vec.Vec.deref AH0)
+    (alloc.vec.Vec.deref H0) = ok ⟨H0, none⟩ := by
+  simp only [check.lift_scales, check.lift_scales_loop, exFam0u]
+  run_loops [check.lift_scales_loop.body, exAHv, exLift0, vecOf]
+
 theorem exZ : check.zeros (alloc.vec.Vec.len exProgram.defs) = ok H0 := by
   simp only [check.zeros, alloc.vec.from_elem]
   eval_loops [H0, list_clone_eq clone_usize_lawful]
 
-set_option maxHeartbeats 0 in
+theorem exLift : check.lift_all exProgram (alloc.vec.Vec.deref AH0) (alloc.vec.Vec.deref H0) = ok ⟨H0, none⟩ := by
+  simp only [check.lift_all, check.lift_all_loop0, check.lift_all_loop1, exZ, bind_ok]
+  run_loops [check.lift_all_loop0.body, check.lift_all_loop1.body, exLenD, exLenF, exIxD, exIxF, exFamO, exLP,
+    exLR, exLV, exLS]
+
 theorem exHs : check.height_step (.Trying H0) exProgram = ok (.Done (.Ok (AH0, H0))) := by
   simp only [check.height_step, exAh, bind_ok, exLift]
 
-set_option maxHeartbeats 0 in
 theorem exH : check.heights_of exProgram = ok (.Ok (AH0, H0)) := by
   unfold check.heights_of check.heights_of_loop
   simp only [exZ, bind_ok]
@@ -268,20 +408,59 @@ theorem usize_sub_eq (x y : Usize) (h : y.val ≤ x.val) : x - y = ok (usizeOf (
   apply (usize_eq_iff _ _).2
   rw [hv, usizeOf_val _ (by scalar_tac)]
 
-set_option maxHeartbeats 0 in
-theorem exRoots : check.roots_of exProgram (alloc.vec.Vec.deref (vecOf [])) none = ok (vecOf [true, true]) := by
-  simp only [check.roots_of, check.roots_of_loop0, check.roots_of_loop1, check.roots_of_loop2, check.roots_of_loop3]
-  eval_loops [alloc.vec.from_elem, list_clone_eq (show LawfulClone core.clone.CloneBool from fun _ => rfl),
-    check.roots_of_loop0.body, check.roots_of_loop1.body, check.roots_of_loop2.body, check.roots_of_loop3.body,
-    check.same_ctx,
-    check.mark_params, check.mark_params_loop, check.mark_params_loop.body, check.mark_results,
-    check.mark_results_loop, check.mark_results_loop.body, check.mark_bindings, check.mark_bindings_loop,
-    check.mark_bindings_loop.body, check.mark, vec_index_mut_usize, check.mark_preds, check.mark_preds_loop,
-    check.mark_preds_loop.body, check.mark_scales, check.mark_scales_loop, check.mark_scales_loop.body]
+theorem exDefsV : exProgram.defs.val = [exDef0] := by
+  simp [exP_defs, exDefs, vecOf, exDef0, exPar0, exRes0]
+theorem exFamsV : exProgram.families.val = [exFam0] := by
+  simp [exP_fams, exFams, vecOf, exFam0]
+theorem exTermsV : exProgram.terms.val = [exTm0, exTm1] := by
+  simp [exP_terms, exTerms, vecOf, exTm0, exTm1]
+theorem exImpV : exProgram.implicits.val = [] := by
+  simp [exP_implicits, vecOf]
+
+theorem exMP (r : alloc.vec.Vec Bool) : check.mark_params r (alloc.vec.Vec.deref exDef0.params) = ok r := by
+  simp only [check.mark_params, check.mark_params_loop, exDef0p]
+  run_loops [check.mark_params_loop.body, exPar0d, exPar0o, check.mark_preds, check.mark_preds_loop,
+    check.mark_preds_loop.body, exPar0, vecOf]
+
+theorem exMR : check.mark_results (vecOf [false, false]) (alloc.vec.Vec.deref exDef0.results) =
+    ok (vecOf [false, true]) := by
+  simp only [check.mark_results, check.mark_results_loop, exDef0r]
+  run_loops [check.mark_results_loop.body, exRes0b, check.mark, vec_index_mut_usize, vecOf]
   apply (alloc.vec.Vec.eq_iff _ _).2
   simp
 
-set_option maxHeartbeats 0 in
+theorem exMS : check.mark_scales (vecOf [false, true]) (alloc.vec.Vec.deref exFam0.units) =
+    ok (vecOf [true, true]) := by
+  simp only [check.mark_scales, check.mark_scales_loop, exFam0u]
+  run_loops [check.mark_scales_loop.body, check.mark, vec_index_mut_usize, vecOf]
+  apply (alloc.vec.Vec.eq_iff _ _).2
+  simp
+
+theorem exMB (r : alloc.vec.Vec Bool) (bs : alloc.vec.Vec (Usize × Usize)) (hb : bs.val = [])
+    (passes : Slice (Option Usize)) (c : Option Usize) :
+    check.mark_bindings r (alloc.vec.Vec.deref bs) passes c = ok r := by
+  simp only [check.mark_bindings, check.mark_bindings_loop]
+  run_loops [check.mark_bindings_loop.body, hb]
+
+theorem exFalse2 : alloc.vec.from_elem core.clone.CloneBool false (alloc.vec.Vec.len exProgram.terms) =
+    ok (vecOf [false, false]) := by
+  simp only [alloc.vec.from_elem]
+  eval_loops [list_clone_eq (show LawfulClone core.clone.CloneBool from fun _ => rfl)]
+
+theorem exRoots : check.roots_of exProgram (alloc.vec.Vec.deref (vecOf [])) none = ok (vecOf [true, true]) := by
+  simp only [check.roots_of, check.roots_of_loop0, check.roots_of_loop1, check.roots_of_loop2, check.roots_of_loop3,
+    exFalse2, bind_ok]
+  run_loops [check.roots_of_loop0.body, check.roots_of_loop1.body, check.roots_of_loop2.body,
+    check.roots_of_loop3.body, check.same_ctx, exMP, exMR, exMS, exMB _ exDef0.providers rfl,
+    next_lt (alloc.vec.Vec.deref exProgram.defs) 0 (by simp [exLenD']),
+    next_ge (alloc.vec.Vec.deref exProgram.defs) 1 (by simp [exLenD']),
+    next_ge (alloc.vec.Vec.deref exProgram.implicits) 0 (by simp [exImpV]),
+    next_lt (alloc.vec.Vec.deref exProgram.families) 0 (by simp [exLenF']),
+    next_ge (alloc.vec.Vec.deref exProgram.families) 1 (by simp [exLenF']),
+    next_lt (alloc.vec.Vec.deref exProgram.terms) 0 (by simp [exLenT']),
+    next_lt (alloc.vec.Vec.deref exProgram.terms) 1 (by simp [exLenT']),
+    next_ge (alloc.vec.Vec.deref exProgram.terms) 2 (by simp [exLenT']), exDefsV, exFamsV, exTermsV, exTm0, exTm1]
+
 theorem exRe : check.reach_of exProgram (alloc.vec.Vec.deref (vecOf [])) none = ok (.Ok (vecOf [true, true])) := by
   unfold check.reach_of check.reach_of_loop
   simp only [exRoots, bind_ok]
@@ -321,12 +500,10 @@ theorem exRe : check.reach_of exProgram (alloc.vec.Vec.deref (vecOf [])) none = 
   rw [loop]
   simp only [hz, ↓reduceIte, bind_ok]
 
-set_option maxHeartbeats 0 in
 theorem exPR : check.pass_reaches exProgram (alloc.vec.Vec.deref (vecOf [])) = ok (.Ok (vecOf [])) := by
   simp only [check.pass_reaches, check.pass_reaches_loop]
   eval_loops [check.pass_reaches_loop.body]
 
-set_option maxHeartbeats 0 in
 theorem exI : check.insts_of (alloc.vec.Vec.deref exSyns) = ok (vecOf [none, none]) := by
   simp only [check.insts_of, check.insts_of_loop]
   eval_loops [check.insts_of_loop.body, check.inst_defs, next_lt (alloc.vec.Vec.deref exSyns) 0 (by simp [exY_val]),
@@ -339,19 +516,43 @@ def exF : check.Facts := ⟨vecOf [], vecOf [], vecOf [none, none], ⟨vecOf [tr
 def B11 : check.Bounds := ⟨N11, alloc.vec.Vec.new _⟩
 def B12 : check.Bounds := ⟨N12, alloc.vec.Vec.new _⟩
 
-set_option maxHeartbeats 0 in
+theorem exIx0' : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (program.Term Unit)) exProgram.terms
+    0#usize = ok exTm0 := by simp [exIx0]
+theorem exIx1' : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (program.Term Unit)) exProgram.terms
+    1#usize = ok exTm1 := by simp [exIx1]
+
+theorem exNT0 (R : check.Ranks) (hp : R.params = vecOf [vecOf [0#usize]]) (needs strict : Slice Usize) :
+    check.need_term exProgram exF none 0#usize needs strict R = ok (.Ok 1#usize) := by
+  have h0 : (0#usize) ≠ core.num.Usize.MAX := by scalar_tac
+  have h1 : (0#usize) + 1#usize = ok 1#usize := by
+    rw [usize_add_eq _ _ (by scalar_tac)]; congr 1; simpa using usizeOf_one
+  simp only [check.need_term, exIx0', bind_ok, exTm0]
+  simp [hp, check.succ, alloc.vec.Vec.index_usize, vecOf, h0, h1]
+
+theorem exNT1 (R : check.Ranks) (k : Usize) (hk : k.val < 2) (hs : R.scales = vecOf [vecOf [k]])
+    (needs strict : Slice Usize) :
+    check.need_term exProgram exF none 1#usize needs strict R = ok (.Ok (usizeOf (k.val + 1))) := by
+  have hm : k ≠ core.num.Usize.MAX := by intro h; rw [h] at hk; simp at hk; scalar_tac
+  have hF : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (program.Family Unit)) exProgram.families
+      0#usize = ok exFam0 := by simp [exIxF]
+  have hU : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (program.Scale Unit)) exFam0.units
+      0#usize = ok (.Term 0#usize) := by simp [exIxU]
+  simp only [check.need_term, exIx1', bind_ok, exTm1, check.scale_need, hF, check.dynamic_unit, hU,
+    check.is_term_scale]
+  simp [hs, check.succ, hm, check.opt_need, check.larger, alloc.vec.Vec.index_usize, vecOf, usize_add_eq,
+    show k.val + 1 ≤ Usize.max by scalar_tac]
+
 theorem exD2a (R : check.Ranks) (hp : R.params = vecOf [vecOf [0#usize]]) (hs : R.scales = vecOf [vecOf [0#usize]])
     (strict : Slice Usize) : check.needs_of exProgram exF none strict R = ok (.Ok N11) := by
   simp only [check.needs_of, check.needs_of_loop]
-  eval_loops [hp, hs, N11, check.needs_of_loop.body, check.need_step, check.need_term, check.succ, check.scale_need,
-    check.dynamic_unit, check.is_term_scale, check.opt_need, check.larger]
+  run_loops [check.needs_of_loop.body, exLenT, check.need_step, exNT0 R hp, exNT1 R 0#usize (by simp) hs]
+  simp [N11, vecOf]
 
-set_option maxHeartbeats 0 in
 theorem exD2b (R : check.Ranks) (hp : R.params = vecOf [vecOf [0#usize]]) (hs : R.scales = vecOf [vecOf [1#usize]])
     (strict : Slice Usize) : check.needs_of exProgram exF none strict R = ok (.Ok N12) := by
   simp only [check.needs_of, check.needs_of_loop]
-  eval_loops [hp, hs, N12, check.needs_of_loop.body, check.need_step, check.need_term, check.succ, check.scale_need,
-    check.dynamic_unit, check.is_term_scale, check.opt_need, check.larger]
+  run_loops [check.needs_of_loop.body, exLenT, check.need_step, exNT0 R hp, exNT1 R 1#usize (by simp) hs]
+  simp [N12, vecOf]
 
 theorem exBnd (R : check.Ranks) (N : alloc.vec.Vec Usize)
     (hN : check.needs_of exProgram exF none (alloc.vec.Vec.deref (alloc.vec.Vec.new Usize)) R = ok (.Ok N)) :
@@ -369,131 +570,144 @@ theorem exB2 : check.bounds_of exProgram exF R2 = ok (.Ok B12) := exBnd R2 N12 (
 def RA : check.Ranks := ⟨vecOf [vecOf [0#usize]], vecOf [vecOf [1#usize]], vecOf [], vecOf [vecOf [0#usize]]⟩
 def RB : check.Ranks := ⟨vecOf [vecOf [0#usize]], vecOf [vecOf [2#usize]], vecOf [], vecOf [vecOf [0#usize]]⟩
 
-set_option maxHeartbeats 0 in
+theorem exLenP' : exDef0.params.val.length = 1 := by simp [exDef0, vecOf]
+theorem exLenR' : exDef0.results.val.length = 1 := by simp [exDef0, vecOf]
+
+theorem exRPr (st : check.Raise) (d i : Usize) (needs : Slice Usize) (R : check.Ranks) :
+    check.raise_preds st d i (alloc.vec.Vec.deref exPar0.preds) needs R = ok st := by
+  simp only [check.raise_preds, check.raise_preds_loop]
+  run_loops [check.raise_preds_loop.body, exPar0, vecOf]
+
+theorem exRM (st : check.Raise) (R : check.Ranks) : check.raise_measure st exProgram 0#usize 0#usize R = ok st := by
+  simp [check.raise_measure, exIxD, exIxP, exPar0t, check.measure_of, numberT]
+
 theorem exRP (st : check.Raise) (R : check.Ranks) (needs : Slice Usize) :
     check.raise_params st exProgram 0#usize needs R = ok st := by
   simp only [check.raise_params, check.raise_params_loop]
-  eval_loops [check.raise_params_loop.body, check.raise_preds, check.raise_preds_loop,
-    check.raise_preds_loop.body, check.raise_measure, check.measure_of]
+  run_loops [check.raise_params_loop.body, exIxD, exLenP, exLenP', exIxP, exPar0d, exPar0o, exRPr, exRM]
 
 theorem exRB (st : check.Raise) (R : check.Ranks) (bs : Slice (Usize × Usize)) (h : bs.val = [])
     (passes : Slice (Option Usize)) (needs : Slice Usize) (pn : Slice (alloc.vec.Vec Usize)) :
     check.raise_bindings st bs passes needs pn R = ok st := by
   simp only [check.raise_bindings, check.raise_bindings_loop]
-  eval_loops [h, check.raise_bindings_loop.body]
+  run_loops [h, check.raise_bindings_loop.body]
 
-set_option maxHeartbeats 0 in
+theorem exRBd (st : check.Raise) (R : check.Ranks) (passes : Slice (Option Usize)) (needs : Slice Usize)
+    (pn : Slice (alloc.vec.Vec Usize)) :
+    check.raise_bindings st (alloc.vec.Vec.deref exDef0.providers) passes needs pn R = ok st :=
+  exRB st R _ (by simp [exDef0v, vecOf]) passes needs pn
+
+theorem exN11i0 : (alloc.vec.Vec.deref N11).index_usize 0#usize = ok 1#usize := by
+  simp [Slice.index_usize, N11, vecOf]
+theorem exN11i1 : (alloc.vec.Vec.deref N11).index_usize 1#usize = ok 1#usize := by
+  simp [Slice.index_usize, N11, vecOf]
+theorem exN12i0 : (alloc.vec.Vec.deref N12).index_usize 0#usize = ok 1#usize := by
+  simp [Slice.index_usize, N12, vecOf]
+theorem exN12i1 : (alloc.vec.Vec.deref N12).index_usize 1#usize = ok 2#usize := by
+  simp [Slice.index_usize, N12, vecOf]
+
+/-- The ranks after a result's or a scale's raise: the vectors are set in place. -/
+macro "eval_raise" "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
+  `(tactic| (simp [check.note, check.larger, vec_index_mut_usize, alloc.vec.Vec.index_usize, vecOf, $ls,*]
+    <;> apply (alloc.vec.Vec.eq_iff _ _).2
+    <;> simp only [set_val, alloc.vec.Vec.from_val]
+    <;> simp only [usize_zero_val, List.set_cons_zero, List.cons.injEq, and_true]
+    <;> apply (alloc.vec.Vec.eq_iff _ _).2
+    <;> simp))
+
+theorem exRR1a : check.raise_result ⟨R0, none⟩ 0#usize 0#usize 1#usize R0 = ok ⟨RA, some (.Result 0#usize 0#usize)⟩ := by
+  eval_raise [check.raise_result, R0, RA]
+
+theorem exRR1b (R : check.Ranks) (hR : R.results = vecOf [vecOf [1#usize]]) :
+    check.raise_result ⟨R0, none⟩ 0#usize 0#usize 2#usize R = ok ⟨RB, some (.Result 0#usize 0#usize)⟩ := by
+  eval_raise [check.raise_result, hR, R0, RB]
+
+theorem exRR1c : check.raise_result ⟨R0, none⟩ 0#usize 0#usize 2#usize R2 = ok ⟨RB, none⟩ := by
+  eval_raise [check.raise_result, R0, RB, R2]
+
 theorem exRRa : check.raise_results ⟨R0, none⟩ exProgram 0#usize (alloc.vec.Vec.deref N11) R0 =
     ok ⟨RA, some (.Result 0#usize 0#usize)⟩ := by
   simp only [check.raise_results, check.raise_results_loop]
-  eval_loops [R0, RA, N11, check.raise_results_loop.body, check.raise_result, check.note, check.larger,
-    vec_index_mut_usize]
-  apply (alloc.vec.Vec.eq_iff _ _).2
-  simp only [set_val, alloc.vec.Vec.from_val]
-  simp only [usize_zero_val, List.set_cons_zero, List.cons.injEq, and_true]
-  apply (alloc.vec.Vec.eq_iff _ _).2
-  simp
+  run_loops [check.raise_results_loop.body, exIxD, exLenR, exLenR', exIxR, exRes0b, exN11i1, exRR1a]
 
-set_option maxHeartbeats 0 in
 theorem exRRb (R : check.Ranks) (hR : R.results = vecOf [vecOf [1#usize]]) :
     check.raise_results ⟨R0, none⟩ exProgram 0#usize (alloc.vec.Vec.deref N12) R =
     ok ⟨RB, some (.Result 0#usize 0#usize)⟩ := by
   simp only [check.raise_results, check.raise_results_loop]
-  eval_loops [hR, R0, RB, N12, check.raise_results_loop.body, check.raise_result, check.note, check.larger,
-    vec_index_mut_usize]
-  apply (alloc.vec.Vec.eq_iff _ _).2
-  simp only [set_val, alloc.vec.Vec.from_val]
-  simp only [usize_zero_val, List.set_cons_zero, List.cons.injEq, and_true]
-  apply (alloc.vec.Vec.eq_iff _ _).2
-  simp
+  run_loops [check.raise_results_loop.body, exIxD, exLenR, exLenR', exIxR, exRes0b, exN12i1, exRR1b R hR]
 
-set_option maxHeartbeats 0 in
 theorem exRRc : check.raise_results ⟨R0, none⟩ exProgram 0#usize (alloc.vec.Vec.deref N12) R2 =
     ok ⟨RB, none⟩ := by
   simp only [check.raise_results, check.raise_results_loop]
-  eval_loops [R0, RB, R2, N12, check.raise_results_loop.body, check.raise_result, check.note, check.larger,
-    vec_index_mut_usize]
-  apply (alloc.vec.Vec.eq_iff _ _).2
-  simp only [set_val, alloc.vec.Vec.from_val]
-  simp only [usize_zero_val, List.set_cons_zero, List.cons.injEq, and_true]
-  apply (alloc.vec.Vec.eq_iff _ _).2
-  simp
+  run_loops [check.raise_results_loop.body, exIxD, exLenR, exLenR', exIxR, exRes0b, exN12i1, exRR1c]
 
-set_option maxHeartbeats 0 in
 theorem exL0a : check.raise_all_loop0 exProgram R0 (alloc.vec.Vec.deref exF.passes) (alloc.vec.Vec.deref B11.needs)
     (alloc.vec.Vec.deref B11.pass_needs) ⟨R0, none⟩ 0#usize =
     ok (exProgram.terms, exProgram.defs, exProgram.implicits, exProgram.binders, exProgram.names,
       exProgram.families, ⟨RA, some (.Result 0#usize 0#usize)⟩) := by
   simp only [check.raise_all_loop0, B11]
-  eval_loops [exRP, exRRa, exRB, check.raise_all_loop0.body]
+  run_loops [check.raise_all_loop0.body, exLenD, exIxD, exRP, exRRa, exRBd]
 
-set_option maxHeartbeats 0 in
 theorem exL0b : check.raise_all_loop0 exProgram R1 (alloc.vec.Vec.deref exF.passes) (alloc.vec.Vec.deref B12.needs)
     (alloc.vec.Vec.deref B12.pass_needs) ⟨R0, none⟩ 0#usize =
     ok (exProgram.terms, exProgram.defs, exProgram.implicits, exProgram.binders, exProgram.names,
       exProgram.families, ⟨RB, some (.Result 0#usize 0#usize)⟩) := by
   simp only [check.raise_all_loop0, B12]
-  eval_loops [exRP, exRRb R1 rfl, exRB, check.raise_all_loop0.body]
+  run_loops [check.raise_all_loop0.body, exLenD, exIxD, exRP, exRRb R1 rfl, exRBd]
 
-set_option maxHeartbeats 0 in
 theorem exL0c : check.raise_all_loop0 exProgram R2 (alloc.vec.Vec.deref exF.passes) (alloc.vec.Vec.deref B12.needs)
     (alloc.vec.Vec.deref B12.pass_needs) ⟨R0, none⟩ 0#usize =
     ok (exProgram.terms, exProgram.defs, exProgram.implicits, exProgram.binders, exProgram.names,
       exProgram.families, ⟨RB, none⟩) := by
   simp only [check.raise_all_loop0, B12]
-  eval_loops [exRP, exRRc, exRB, check.raise_all_loop0.body]
+  run_loops [check.raise_all_loop0.body, exLenD, exIxD, exRP, exRRc, exRBd]
 
-set_option maxHeartbeats 0 in
+theorem exRSa : check.raise_scale ⟨RA, some (.Result 0#usize 0#usize)⟩ 0#usize 0#usize 1#usize R0 =
+    ok ⟨R1, some (.Result 0#usize 0#usize)⟩ := by
+  eval_raise [check.raise_scale, R0, RA, R1]
+
+theorem exRSb : check.raise_scale ⟨RB, some (.Result 0#usize 0#usize)⟩ 0#usize 0#usize 1#usize R1 =
+    ok ⟨R2, some (.Result 0#usize 0#usize)⟩ := by
+  eval_raise [check.raise_scale, R1, RB, R2]
+
+theorem exRSc : check.raise_scale ⟨RB, none⟩ 0#usize 0#usize 1#usize R2 = ok ⟨R2, none⟩ := by
+  eval_raise [check.raise_scale, RB, R2]
+
 theorem exL1a : check.raise_all_loop1 exProgram.terms exProgram.defs exProgram.implicits exProgram.binders
     exProgram.names exProgram.families R0 (alloc.vec.Vec.deref B11.needs) ⟨RA, some (.Result 0#usize 0#usize)⟩
     0#usize = ok ⟨R1, some (.Result 0#usize 0#usize)⟩ := by
   simp only [check.raise_all_loop1, B11]
-  eval_loops [R0, RA, R1, N11, check.raise_all_loop1.body, check.raise_family, check.raise_family_loop,
-    check.raise_family_loop.body, check.raise_unit, check.raise_scale, check.note, check.larger, vec_index_mut_usize]
-  apply (alloc.vec.Vec.eq_iff _ _).2
-  simp only [set_val, alloc.vec.Vec.from_val]
-  simp only [usize_zero_val, List.set_cons_zero, List.cons.injEq, and_true]
-  apply (alloc.vec.Vec.eq_iff _ _).2
-  simp
+  run_loops [check.raise_all_loop1.body, exLenF, exE, check.raise_family, check.raise_family_loop,
+    check.raise_family_loop.body, exIxF, exLenU, exLenU', exIxU, check.raise_unit, exN11i0, exRSa]
 
-set_option maxHeartbeats 0 in
 theorem exL1b : check.raise_all_loop1 exProgram.terms exProgram.defs exProgram.implicits exProgram.binders
     exProgram.names exProgram.families R1 (alloc.vec.Vec.deref B12.needs) ⟨RB, some (.Result 0#usize 0#usize)⟩
     0#usize = ok ⟨R2, some (.Result 0#usize 0#usize)⟩ := by
   simp only [check.raise_all_loop1, B12]
-  eval_loops [R1, RB, R2, N12, check.raise_all_loop1.body, check.raise_family, check.raise_family_loop,
-    check.raise_family_loop.body, check.raise_unit, check.raise_scale, check.note, check.larger, vec_index_mut_usize]
-  apply (alloc.vec.Vec.eq_iff _ _).2
-  simp only [set_val, alloc.vec.Vec.from_val]
-  simp only [usize_zero_val, List.set_cons_zero, List.cons.injEq, and_true]
-  apply (alloc.vec.Vec.eq_iff _ _).2
-  simp
+  run_loops [check.raise_all_loop1.body, exLenF, exE, check.raise_family, check.raise_family_loop,
+    check.raise_family_loop.body, exIxF, exLenU, exLenU', exIxU, check.raise_unit, exN12i0, exRSb]
 
-set_option maxHeartbeats 0 in
 theorem exL1c : check.raise_all_loop1 exProgram.terms exProgram.defs exProgram.implicits exProgram.binders
     exProgram.names exProgram.families R2 (alloc.vec.Vec.deref B12.needs) ⟨RB, none⟩
     0#usize = ok ⟨R2, none⟩ := by
   simp only [check.raise_all_loop1, B12]
-  eval_loops [R2, RB, N12, check.raise_all_loop1.body, check.raise_family, check.raise_family_loop,
-    check.raise_family_loop.body, check.raise_unit, check.raise_scale, check.note, check.larger, vec_index_mut_usize]
-  apply (alloc.vec.Vec.eq_iff _ _).2
-  simp only [set_val, alloc.vec.Vec.from_val]
-  simp only [usize_zero_val, List.set_cons_zero, List.cons.injEq, and_true]
-  apply (alloc.vec.Vec.eq_iff _ _).2
-  simp
+  run_loops [check.raise_all_loop1.body, exLenF, exE, check.raise_family, check.raise_family_loop,
+    check.raise_family_loop.body, exIxF, exLenU, exLenU', exIxU, check.raise_unit, exN12i0, exRSc]
+
+theorem exLenI : alloc.vec.Vec.len exProgram.implicits = 0#usize := by
+  apply (usize_eq_iff _ _).2; simp [exP_implicits, vecOf]
 
 theorem exL2 (st : check.Raise) (R : check.Ranks) (needs : Slice Usize) :
     check.raise_all_loop2 exProgram.implicits R needs st 0#usize = ok st := by
   simp only [check.raise_all_loop2]
-  eval_loops [check.raise_all_loop2.body]
+  run_loops [check.raise_all_loop2.body, exLenI]
 
-set_option maxHeartbeats 0 in
 theorem exL3 (st : check.Raise) (R : check.Ranks) (B : check.Bounds) (needs : Slice Usize) :
     check.raise_all_loop3 exProgram.terms exProgram.defs exProgram.implicits exProgram.binders exProgram.names
       exProgram.families B.needs B.pass_needs R (alloc.vec.Vec.deref exF.passes) exF.reaches needs
       (alloc.vec.Vec.deref B.pass_needs) st 0#usize = ok st := by
   simp only [check.raise_all_loop3]
-  eval_loops [check.raise_all_loop3.body]
+  run_loops [check.raise_all_loop3.body, exLenT, exLenT', exIx0, exIx1, exTm0, exTm1]
 
 theorem exD3a : check.raise_all exProgram exF B11 R0 = ok ⟨R1, some (.Result 0#usize 0#usize)⟩ := by
   simp [check.raise_all, exD1, exL0a, exL1a, exL2, exL3]
@@ -512,16 +726,37 @@ theorem exK2 : check.rank_step (.Trying R1) exProgram exF = ok (.Trying R2) := b
   rw [check.rank_step]
   simp only [exB1, bind_ok, exD3b]
 
-set_option maxHeartbeats 0 in
-theorem exKl : check.rank_loop exProgram exF (.Trying R0) 0#usize =
-    ok (exProgram.terms, exProgram.defs, exProgram.implicits, exProgram.binders, exProgram.names,
-      exProgram.families, .Trying R2) := by
+theorem exK3 : check.rank_step (.Trying R2) exProgram exF = ok (.Done (.Ok (B12, R2))) := by
+  rw [check.rank_step]
+  simp only [exB2, bind_ok, exD3c]
+
+theorem add_or_max_small (a b : Usize) (h : a.val + b.val ≤ Usize.max) :
+    check.add_or_max a b = ok (usizeOf (a.val + b.val)) := by
+  unfold check.add_or_max
+  rw [usize_sub_eq core.num.Usize.MAX b (by scalar_tac)]
+  simp only [bind_ok]
+  have : a ≤ usizeOf (core.num.Usize.MAX.val - b.val) := by
+    show a.val ≤ (usizeOf _).val
+    rw [usizeOf_val _ (by scalar_tac)]; scalar_tac
+  simp only [this, ↓reduceIte]
+  exact usize_add_eq a b h
+
+theorem exMC : check.member_count exProgram = ok 3#usize := by
+  simp only [check.member_count, check.member_count_loop0, check.member_count_loop1]
+  run_loops [check.member_count_loop0.body, check.member_count_loop1.body, exLenI, exLenP', exLenR', exLenU',
+    next_lt (alloc.vec.Vec.deref exProgram.defs) 0 (by simp [exLenD']),
+    next_ge (alloc.vec.Vec.deref exProgram.defs) 1 (by simp [exLenD']),
+    next_lt (alloc.vec.Vec.deref exProgram.families) 0 (by simp [exLenF']),
+    next_ge (alloc.vec.Vec.deref exProgram.families) 1 (by simp [exLenF']), exDefsV, exFamsV,
+    add_or_max_small, usizeOf_three]
+
+theorem exKl : check.rank_loop exProgram exF (.Trying R0) 3#usize 0#usize = ok (.Done (.Ok (B12, R2))) := by
   simp only [check.rank_loop]
-  eval_loops [check.rank_loop.body, exK1, exK2]
+  eval_loops [check.rank_loop.body, exK1, exK2, exK3]
 
 theorem exK : check.rank exProgram exF = ok (.Ok (B12, R2)) := by
-  rw [check.rank, exD1, bind_ok, exKl]
-  simp [exE, exB2, exD3c]
+  rw [check.rank, exD1, bind_ok, exMC, bind_ok, exKl]
+  simp only [bind_ok]
 
 theorem exCheck : check.check exInst exProgram = ok (.Ok ⟨exSyns, N12, R2, H0, AH0⟩) := by
   rw [check.check, exA, bind_ok, exT]

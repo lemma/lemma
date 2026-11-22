@@ -149,7 +149,10 @@ model's, and its sharing of equal applications gives the model's outcomes.
    reads, and the ranks raised to the bounds of every term that binds a member, in the
    binding's context, from zero, until no rank is below a bound. The first ranks that
    pass are returned. A cycle raises a rank on every pass and is rejected after as
-   many passes as there are terms. Two reads may have the reader's rank: a field of a
+   many passes as there are members (parameters, results, implicits, unit scales):
+   without one, a rank is reached along a chain of distinct members, and a measure
+   parameter reads its family's scales through no term, so the number of terms does
+   not bound such a chain. Two reads may have the reader's rank: a field of a
    request row, an element of `rows(x)` for a parameter `x` without default
    (`Bnd.projectRow`), and, in the context of a pass-through global, a field of its
    outer binding (`Bnd.pass`). The list of a list operator, and so its element

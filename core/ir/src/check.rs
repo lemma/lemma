@@ -106,7 +106,8 @@ pub enum Reason {
     NotAMeasure,
     /// Measures of two families where one is required (`CORE.md` 4.2).
     MeasureMismatch,
-    /// A conversion to a dynamic unit of a value that may have no owner (`CORE.md` 6.3).
+    /// A conversion to a dynamic unit of a value that may have no owner, or a result of
+    /// origin several in a dynamic unit (`CORE.md` 6.3, 7.10).
     Unsized,
     /// An owner that does not fit its kind: a term where none is read, none where one
     /// is, or a static owner of a dynamic family.
@@ -1577,10 +1578,15 @@ fn keep_result(args: &[Ty], k: usize, t: TermId) -> Result<Syn, Rejection> {
     }
 }
 
+/// A result of origin several in a literal unit of the operands' family: it has no
+/// owner, so no scale term sizes it.
 fn loose_result<S>(p: &Program<S>, args: &[Ty], u: usize, t: TermId) -> Result<Syn, Rejection> {
     match first_family(args) {
         Some(f) => {
-            unit_of(p, f, u, t)?;
+            let fam = unit_of(p, f, u, t)?;
+            if dynamic_unit(fam, u) {
+                return reject(Site::Term(t), Reason::Unsized);
+            }
             Ok(measure_syn(f, false))
         }
         None => reject(Site::Term(t), Reason::NotAMeasure),
@@ -1666,9 +1672,9 @@ fn is_meas_lit<S>(term: &Term<S>) -> bool {
 }
 
 /// The result of a `sum` or `avg` over measures of family `f`: the elements' family,
-/// unit and owner (`keep`), or no owner in a literal unit (`loose`). A loose result is
-/// of an unsized body: the ranking judgment (`LemmaCore.Bnd.mfold`) reads the body at
-/// the fold's type.
+/// unit and owner (`keep`), or no owner in a literal unit (`loose`); a unit with a
+/// scale term is not literal. A loose result is of an unsized body: the ranking
+/// judgment (`LemmaCore.Bnd.mfold`) reads the body at the fold's type.
 fn sum_result<S>(
     p: &Program<S>,
     f: FamilyId,
@@ -1682,7 +1688,10 @@ fn sum_result<S>(
             if sized {
                 return reject(Site::Term(t), Reason::FoldType);
             }
-            unit_of(p, f, *u, t)?;
+            let fam = unit_of(p, f, *u, t)?;
+            if dynamic_unit(fam, *u) {
+                return reject(Site::Term(t), Reason::Unsized);
+            }
             Ok(measure_syn(f, false))
         }
         MRes::Plain | MRes::Fresh(_, _, _) => reject(Site::Term(t), Reason::FoldType),
@@ -3539,12 +3548,43 @@ fn rank_step<S>(st: Ranking, p: &Program<S>, facts: &Facts) -> Ranking {
     }
 }
 
+/// `a + b`, or `usize::MAX` if it has no machine size.
+fn add_or_max(a: usize, b: usize) -> usize {
+    if a <= usize::MAX - b {
+        a + b
+    } else {
+        usize::MAX
+    }
+}
+
+/// The number of members (parameters, results, implicits, unit scales). A pass sets
+/// every rank to the largest bound over the members it reads, each read at its rank or
+/// one above. Without a cycle that raises a rank, a member's least rank is reached
+/// along a chain of distinct members, which has at most this many, and pass `k` has
+/// the ranks of every chain of `k` members. A member reads another through a term, and
+/// a measure parameter reads its family's scales through none, so the number of terms
+/// does not bound a chain.
+fn member_count<S>(p: &Program<S>) -> usize {
+    let mut n = p.implicits.len();
+    let defs: &[Def] = &p.defs;
+    for def in defs {
+        n = add_or_max(n, add_or_max(def.params.len(), def.results.len()));
+    }
+    let families: &[Family<S>] = &p.families;
+    for fam in families {
+        n = add_or_max(n, fam.units.len());
+    }
+    n
+}
+
 /// The bounds and the ranks: a pass computes the bounds from the ranks and raises
-/// the ranks to them, until no rank is below a bound.
+/// the ranks to them, until no rank is below a bound. Without a cycle the ranks are
+/// fixed after as many passes as there are members.
 fn rank<S>(p: &Program<S>, facts: &Facts) -> Result<(Bounds, Ranks), Rejection> {
     let mut st = Ranking::Trying(zero_ranks(p));
+    let passes = member_count(p);
     let mut pass = 0;
-    while pass < p.terms.len() {
+    while pass < passes {
         st = rank_step(st, p, facts);
         pass += 1;
     }
@@ -3638,7 +3678,7 @@ mod tests {
                     .iter()
                     .all(|a| a.lists == 0 && matches!(a.base, Base::Scalar(ScalarKind::Number)));
             match op {
-                Op::Add if numbers => Some(scalar_ty(ScalarKind::Number)),
+                Op::Add | Op::Mul if numbers => Some(scalar_ty(ScalarKind::Number)),
                 Op::Gt if numbers => Some(bool_ty()),
                 _ => None,
             }
@@ -4367,5 +4407,496 @@ mod tests {
         let rejection = rejection(&p);
         assert!(matches!(rejection.reason, Reason::OperatorType));
         assert!(matches!(rejection.site, Site::Term(2)));
+    }
+
+    fn checked(p: &Program<Int>) -> Checked {
+        match check(p) {
+            Ok(checked) => checked,
+            Err(_) => panic!("the program checks"),
+        }
+    }
+
+    fn number_lit() -> Term<Int> {
+        Term::Lit(Lit::Scalar(Int::Number))
+    }
+
+    fn inst(d: DefId) -> Ty {
+        Ty {
+            lists: 0,
+            base: Base::Inst(vec![d]),
+        }
+    }
+
+    /// `scaled` with a static family 1 owned by `d`, whose one unit has a literal scale.
+    fn with_static_family() -> Program<Int> {
+        let mut p = scaled();
+        p.families.push(Family {
+            owner: 0,
+            units: vec![Scale::Lit(Int::Number)],
+        });
+        p
+    }
+
+    /* ---------------------------------------------------------- origins */
+
+    #[test]
+    fn a_measure_parameter_of_a_family_another_definition_owns_needs_an_origin() {
+        let mut p = scaled();
+        p.defs[1]
+            .params
+            .push(param(6, ParamKind::Scalar, measure(0, true)));
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::OwnerMismatch));
+        assert!(matches!(rejection.site, Site::Param(1, 0)));
+    }
+
+    #[test]
+    fn a_parameter_that_is_not_a_measure_has_no_origin() {
+        let mut p = scaled();
+        p.defs[0].params[0].origin = Some(2);
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::OwnerMismatch));
+        assert!(matches!(rejection.site, Site::Param(0, 0)));
+    }
+
+    #[test]
+    fn an_origin_must_be_an_instance_of_the_familys_owner() {
+        let mut p = with_static_family();
+        p.terms.push(number_lit());
+        let mut q = param(6, ParamKind::Scalar, measure(1, true));
+        q.origin = Some(4);
+        p.defs[1].params.push(q);
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::TypeMismatch));
+        assert!(matches!(rejection.site, Site::Param(1, 0)));
+    }
+
+    /// `e` has `w`, an instance of `d`, and `q`, a measure of `d`'s static family 1
+    /// whose origin is `w`: `q` is ranked above its origin (`LemmaCore.Ranked.origins`).
+    #[test]
+    fn a_measure_parameter_is_ranked_above_its_origin() {
+        let mut p = with_static_family();
+        p.terms.push(Term::Param(1, 0));
+        let mut q = param(6, ParamKind::Scalar, measure(1, true));
+        q.origin = Some(4);
+        p.defs[1].params.push(param(5, ParamKind::Scalar, inst(0)));
+        p.defs[1].params.push(q);
+        let checked = checked(&p);
+        assert_eq!(checked.ranks.params[1], vec![0, 1]);
+        assert_eq!(checked.needs[4], 1);
+    }
+
+    #[test]
+    fn a_measure_parameter_of_an_unknown_family_is_rejected() {
+        let mut p = scaled();
+        p.defs[1]
+            .params
+            .push(param(6, ParamKind::Scalar, measure(7, true)));
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::UnknownFamily));
+        assert!(matches!(rejection.site, Site::Param(1, 0)));
+    }
+
+    /* ---------------------------------------------------------- fresh results */
+
+    /// `d.f = (5 unit1) * 2` into `family`'s `unit`, with an owner of kind `own`.
+    fn fresh_in_d(
+        family: FamilyId,
+        unit: usize,
+        own: OwnKind,
+        owner: Option<TermId>,
+    ) -> Program<Int> {
+        let mut p = with_static_family();
+        p.terms.push(number_lit());
+        p.terms.push(Term::Mop {
+            op: Op::Mul,
+            operands: vec![1, 4],
+            res: MRes::Fresh(family, unit, own),
+            owner,
+        });
+        p.defs[0].results.push(result(6, measure(family, true), 5));
+        p
+    }
+
+    /// `e.f = 2 * 2` into unit 1 of `d`'s family 0, sized by the instance `owner`.
+    fn fresh_in_e(own: OwnKind, owner: Option<TermId>) -> Program<Int> {
+        let mut p = scaled();
+        p.terms.push(number_lit());
+        p.terms.push(Term::Mop {
+            op: Op::Mul,
+            operands: vec![4, 4],
+            res: MRes::Fresh(0, 1, own),
+            owner,
+        });
+        p.defs[1].results.push(result(6, measure(0, true), 5));
+        p
+    }
+
+    #[test]
+    fn a_product_into_a_static_family_has_no_owner() {
+        let checked = checked(&fresh_in_d(1, 0, OwnKind::Static, None));
+        assert!(matches!(
+            checked.syns[5].flex,
+            Flex::Exact(Base::Measure(1, true))
+        ));
+    }
+
+    #[test]
+    fn a_static_owner_of_a_dynamic_family_is_rejected() {
+        let rejection = rejection(&fresh_in_d(0, 1, OwnKind::Static, None));
+        assert!(matches!(rejection.reason, Reason::OwnerMismatch));
+        assert!(matches!(rejection.site, Site::Term(5)));
+    }
+
+    #[test]
+    fn a_static_owner_has_no_owner_term() {
+        let rejection = rejection(&fresh_in_d(1, 0, OwnKind::Static, Some(4)));
+        assert!(matches!(rejection.reason, Reason::OwnerMismatch));
+        assert!(matches!(rejection.site, Site::Term(5)));
+    }
+
+    #[test]
+    fn a_product_sized_by_the_frame_is_ranked_above_its_scale() {
+        let checked = checked(&fresh_in_d(0, 1, OwnKind::Frame, None));
+        assert!(matches!(
+            checked.syns[5].flex,
+            Flex::Exact(Base::Measure(0, true))
+        ));
+        // The operand `5 unit1` reads the scale of unit 1, ranked 1.
+        assert_eq!(checked.needs[5], 2);
+        assert_eq!(checked.ranks.results[0][1], 2);
+    }
+
+    #[test]
+    fn a_frame_owner_has_no_owner_term() {
+        let rejection = rejection(&fresh_in_d(0, 1, OwnKind::Frame, Some(4)));
+        assert!(matches!(rejection.reason, Reason::OwnerMismatch));
+        assert!(matches!(rejection.site, Site::Term(5)));
+    }
+
+    #[test]
+    fn a_product_sized_by_the_frame_reads_the_familys_owner() {
+        let rejection = rejection(&fresh_in_e(OwnKind::Frame, None));
+        assert!(matches!(rejection.reason, Reason::WrongOwner));
+        assert!(matches!(rejection.site, Site::Result(1, 1)));
+    }
+
+    #[test]
+    fn a_product_sized_by_a_term_of_the_familys_owner_is_accepted() {
+        let checked = checked(&fresh_in_e(OwnKind::Term, Some(2)));
+        assert!(matches!(
+            checked.syns[5].flex,
+            Flex::Exact(Base::Measure(0, true))
+        ));
+    }
+
+    #[test]
+    fn a_product_sized_by_a_term_needs_the_term() {
+        let rejection = rejection(&fresh_in_e(OwnKind::Term, None));
+        assert!(matches!(rejection.reason, Reason::OwnerMismatch));
+        assert!(matches!(rejection.site, Site::Term(5)));
+    }
+
+    #[test]
+    fn a_product_sized_by_a_term_needs_an_instance_of_the_familys_owner() {
+        let rejection = rejection(&fresh_in_e(OwnKind::Term, Some(4)));
+        assert!(matches!(rejection.reason, Reason::TypeMismatch));
+        assert!(matches!(rejection.site, Site::Term(4)));
+    }
+
+    /* ---------------------------------------------------------- folds */
+
+    /// `d.ms` is a list of measures of `family` (sized or not); `fold(ms, y. y)` of
+    /// `kind` with `res`, and the zero `0 unit0` of the family if `with_zero`.
+    fn folded(
+        family: FamilyId,
+        sized: bool,
+        kind: FoldKind,
+        res: MRes,
+        with_zero: bool,
+    ) -> Program<Int> {
+        let mut p = with_static_family();
+        let list = Ty {
+            lists: 1,
+            base: Base::Measure(family, sized),
+        };
+        p.defs[0].params.push(param(6, ParamKind::List, list));
+        p.terms.push(Term::Param(0, 2));
+        p.terms.push(Term::Bound(0));
+        let own = if family == 1 {
+            OwnKind::Static
+        } else {
+            OwnKind::Frame
+        };
+        p.terms.push(Term::MeasLit {
+            n: Int::Number,
+            family,
+            unit: 0,
+            own,
+            owner: None,
+        });
+        p.terms.push(Term::Mfold {
+            kind,
+            list: 4,
+            binder: 0,
+            body: 5,
+            res,
+            zero: if with_zero { Some(6) } else { None },
+        });
+        p.binders.push(6);
+        p
+    }
+
+    fn fold_result(mut p: Program<Int>, ty: Ty) -> Program<Int> {
+        p.defs[0].results.push(result(4, ty, 7));
+        p
+    }
+
+    #[test]
+    fn min_max_and_avg_of_measures_keep_the_elements_family() {
+        for kind in [FoldKind::Min, FoldKind::Max, FoldKind::Avg] {
+            let p = fold_result(
+                folded(1, true, kind, MRes::Keep(0), false),
+                measure(1, true),
+            );
+            let checked = checked(&p);
+            assert!(matches!(
+                checked.syns[7].flex,
+                Flex::Exact(Base::Measure(1, true))
+            ));
+        }
+    }
+
+    #[test]
+    fn min_max_and_avg_of_measures_have_no_zero() {
+        for kind in [FoldKind::Min, FoldKind::Max, FoldKind::Avg] {
+            let p = fold_result(folded(1, true, kind, MRes::Keep(0), true), measure(1, true));
+            let rejection = rejection(&p);
+            assert!(matches!(rejection.reason, Reason::FoldType));
+            assert!(matches!(rejection.site, Site::Term(7)));
+        }
+    }
+
+    #[test]
+    fn a_sum_of_measures_needs_its_zero() {
+        let p = fold_result(
+            folded(1, true, FoldKind::Sum, MRes::Keep(0), false),
+            measure(1, true),
+        );
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::FoldType));
+        assert!(matches!(rejection.site, Site::Term(7)));
+    }
+
+    #[test]
+    fn a_loose_sum_and_avg_are_in_a_literal_unit() {
+        for (kind, zero) in [(FoldKind::Sum, true), (FoldKind::Avg, false)] {
+            let p = fold_result(
+                folded(0, false, kind, MRes::Loose(0), zero),
+                measure(0, false),
+            );
+            let checked = checked(&p);
+            assert!(matches!(
+                checked.syns[7].flex,
+                Flex::Exact(Base::Measure(0, false))
+            ));
+        }
+    }
+
+    #[test]
+    fn a_loose_sum_or_avg_in_a_dynamic_unit_is_rejected() {
+        for (kind, zero) in [(FoldKind::Sum, true), (FoldKind::Avg, false)] {
+            let p = fold_result(
+                folded(0, false, kind, MRes::Loose(1), zero),
+                measure(0, false),
+            );
+            let rejection = rejection(&p);
+            assert!(matches!(rejection.reason, Reason::Unsized));
+            assert!(matches!(rejection.site, Site::Term(7)));
+        }
+    }
+
+    /// `d.a` and `d.b` are measures of family 0 that may have no owner; `a + b` with
+    /// `res`.
+    fn loose_sum(res: MRes) -> Program<Int> {
+        let mut p = scaled();
+        p.defs[0]
+            .params
+            .push(param(6, ParamKind::Scalar, measure(0, false)));
+        p.terms.push(Term::Param(0, 2));
+        p.terms.push(Term::Mop {
+            op: Op::Add,
+            operands: vec![4, 4],
+            res,
+            owner: None,
+        });
+        p.defs[0].results.push(result(4, measure(0, false), 5));
+        p
+    }
+
+    #[test]
+    fn a_loose_sum_of_two_measures_is_in_a_literal_unit() {
+        let checked = checked(&loose_sum(MRes::Loose(0)));
+        assert!(matches!(
+            checked.syns[5].flex,
+            Flex::Exact(Base::Measure(0, false))
+        ));
+    }
+
+    #[test]
+    fn a_loose_sum_of_two_measures_in_a_dynamic_unit_is_rejected() {
+        let rejection = rejection(&loose_sum(MRes::Loose(1)));
+        assert!(matches!(rejection.reason, Reason::Unsized));
+        assert!(matches!(rejection.site, Site::Term(5)));
+    }
+
+    /* ---------------------------------------------------------- measure ranks */
+
+    #[test]
+    fn a_measure_parameter_is_raised_above_its_dynamic_scales() {
+        let p = scaled();
+        let mut ranks = zero_ranks(&p);
+        ranks.scales[0][1] = 3;
+        let st = Raise {
+            next: zero_ranks(&p),
+            failed: None,
+        };
+        let raised = raise_measure(st, &p, 0, 1, &ranks);
+        assert_eq!(raised.next.params[0][1], 4);
+        assert!(matches!(raised.failed, Some(Site::Param(0, 1))));
+        // Unit 0 has a literal scale; the number parameter reads no scale.
+        let st = Raise {
+            next: zero_ranks(&p),
+            failed: None,
+        };
+        let raised = raise_measure(st, &p, 0, 0, &ranks);
+        assert_eq!(raised.next.params[0], vec![0, 0]);
+        assert!(raised.failed.is_none());
+    }
+
+    #[test]
+    fn a_measure_parameter_above_the_largest_rank_fails() {
+        let p = scaled();
+        let mut ranks = zero_ranks(&p);
+        ranks.scales[0][1] = usize::MAX;
+        ranks.params[0][1] = usize::MAX;
+        let st = Raise {
+            next: zero_ranks(&p),
+            failed: None,
+        };
+        let raised = raise_measure(st, &p, 0, 1, &ranks);
+        assert_eq!(raised.next.params[0][1], 0);
+        assert!(matches!(raised.failed, Some(Site::Param(0, 1))));
+        let st = Raise {
+            next: zero_ranks(&p),
+            failed: None,
+        };
+        let raised = raise_above(st, 0, 1, usize::MAX - 1, &ranks);
+        assert_eq!(raised.next.params[0][1], usize::MAX);
+        assert!(raised.failed.is_none());
+    }
+
+    /// `d.n` a number, `d.m1` a measure of family 0 whose one unit has the scale `n`;
+    /// family `k` (from 1) has the scale `m_k in unit0` and `d.m_(k+1)` is a measure of
+    /// it. Each scale is above the measure it reads and each measure above its scale,
+    /// with no term between a scale and the measure of its family: the chain has
+    /// `2 * links + 2` members and `2 * links + 1` terms.
+    fn scale_chain(links: usize) -> Program<Int> {
+        let mut terms = vec![Term::Param(0, 0)];
+        let mut params = vec![
+            param(1, ParamKind::Scalar, number()),
+            param(2, ParamKind::Scalar, measure(0, true)),
+        ];
+        let mut families = vec![Family {
+            owner: 0,
+            units: vec![Scale::Term(0)],
+        }];
+        let mut k = 0;
+        while k < links {
+            terms.push(Term::Param(0, k + 1));
+            terms.push(Term::Conv {
+                operand: terms.len() - 1,
+                family: k,
+                unit: 0,
+                to_num: true,
+            });
+            families.push(Family {
+                owner: 0,
+                units: vec![Scale::Term(terms.len() - 1)],
+            });
+            params.push(param(2, ParamKind::Scalar, measure(k + 1, true)));
+            k += 1;
+        }
+        Program {
+            terms,
+            defs: vec![def(0, params, Vec::new())],
+            implicits: Vec::new(),
+            binders: Vec::new(),
+            names: names(&["d", "n", "m"]),
+            families,
+        }
+    }
+
+    #[test]
+    fn a_measure_parameter_of_a_family_scaled_by_a_parameter_is_ranked() {
+        let p = scale_chain(0);
+        assert_eq!(p.terms.len(), 1);
+        let checked = checked(&p);
+        assert_eq!(checked.ranks.params, vec![vec![0, 2]]);
+        assert_eq!(checked.ranks.scales, vec![vec![1]]);
+    }
+
+    #[test]
+    fn a_chain_of_scales_longer_than_the_terms_is_ranked() {
+        let p = scale_chain(2);
+        assert_eq!(p.terms.len(), 5);
+        let checked = checked(&p);
+        assert_eq!(checked.ranks.params, vec![vec![0, 2, 4, 6]]);
+        assert_eq!(checked.ranks.scales, vec![vec![1], vec![3], vec![5]]);
+    }
+
+    /* ---------------------------------------------------------- unknown and not a number */
+
+    fn lit_in(family: FamilyId, unit: usize, n: Int) -> Program<Int> {
+        let mut p = scaled();
+        p.terms.push(Term::MeasLit {
+            n,
+            family,
+            unit,
+            own: OwnKind::Frame,
+            owner: None,
+        });
+        p.defs[0].results.push(result(6, measure(0, true), 4));
+        p
+    }
+
+    #[test]
+    fn a_literal_of_an_unknown_family_is_rejected() {
+        let rejection = rejection(&lit_in(5, 0, Int::Number));
+        assert!(matches!(rejection.reason, Reason::UnknownFamily));
+        assert!(matches!(rejection.site, Site::Term(4)));
+    }
+
+    #[test]
+    fn a_literal_in_an_unknown_unit_is_rejected() {
+        let rejection = rejection(&lit_in(0, 2, Int::Number));
+        assert!(matches!(rejection.reason, Reason::UnknownUnit));
+        assert!(matches!(rejection.site, Site::Term(4)));
+    }
+
+    #[test]
+    fn a_measure_literal_that_is_not_a_number_is_rejected() {
+        let rejection = rejection(&lit_in(0, 0, Int::Date));
+        assert!(matches!(rejection.reason, Reason::NotANumber));
+        assert!(matches!(rejection.site, Site::Term(4)));
+    }
+
+    #[test]
+    fn a_literal_scale_that_is_not_a_number_is_rejected() {
+        let mut p = scaled();
+        p.families[0].units[0] = Scale::Lit(Int::Date);
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::NotANumber));
+        assert!(matches!(rejection.site, Site::Scale(0, 0)));
     }
 }

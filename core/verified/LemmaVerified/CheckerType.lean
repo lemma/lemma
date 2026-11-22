@@ -640,12 +640,18 @@ theorem loose_result_spec (P : program.Program S) (args : Slice program.Ty) (u t
     cases r with
     | Err e => exact ⟨_, by simp [first_family_eq, hf, hr]; rfl, fun syn h => by cases h⟩
     | Ok fam =>
-      refine ⟨_, by simp [first_family_eq, hf, hr, check.measure_syn]; rfl, fun syn h => ⟨f, fam, ?_, hri fam rfl,
-        fun ty hty => ?_⟩⟩
-      · have := firstFamP_abs args.val
-        rw [hf] at this
-        exact this.symm
-      · cases h; exact (sem_measure f false ty).1 hty
+      have hu := hri fam rfl
+      cases hd : isTermL (fam.units.val[u.val]'hu.2) with
+      | true =>
+        exact ⟨_, by simp [first_family_eq, hf, hr, dynamic_unit_eq fam u hu.2, hd]; rfl,
+          fun syn h => by cases h⟩
+      | false =>
+        refine ⟨_, by simp [first_family_eq, hf, hr, dynamic_unit_eq fam u hu.2, hd, check.measure_syn]; rfl,
+          fun syn h => ⟨f, fam, ?_, hu, fun ty hty => ?_⟩⟩
+        · have := firstFamP_abs args.val
+          rw [hf] at this
+          exact this.symm
+        · cases h; exact (sem_measure f false ty).1 hty
 
 theorem to_vec_single (d : Usize) :
     ∃ v, alloc.slice.Slice.to_vec core.clone.CloneUsize (Array.to_slice (Array.make 1#usize [d])) = ok v ∧
@@ -1314,8 +1320,12 @@ theorem sum_result_spec (P : program.Program S) (f : Usize) (sz : Bool) (r : pro
       cases ru with
       | Err e => exact ⟨_, by simp [hru]; rfl, fun syn h => by cases h⟩
       | Ok fam =>
-        exact ⟨_, by simp [hru, check.measure_syn]; rfl, fun syn h => ⟨rfl, ⟨fam, hrui fam rfl⟩,
-          fun ty hty => by cases h; exact (sem_measure f false ty).1 hty⟩⟩
+        have hu := hrui fam rfl
+        cases hd : isTermL (fam.units.val[u.val]'hu.2) with
+        | true => exact ⟨_, by simp [hru, dynamic_unit_eq fam u hu.2, hd]; rfl, fun syn h => by cases h⟩
+        | false =>
+          exact ⟨_, by simp [hru, dynamic_unit_eq fam u hu.2, hd, check.measure_syn]; rfl,
+            fun syn h => ⟨rfl, ⟨fam, hu⟩, fun ty hty => by cases h; exact (sem_measure f false ty).1 hty⟩⟩
 
 theorem zero_ok_spec (P : program.Program S) (z : Option Usize) (f t : Usize) (syns : Slice check.Syn)
     (hz : ∀ c, z = some c → c.val < syns.val.length) (hzP : ∀ c, z = some c → c.val < P.terms.val.length) :

@@ -1149,39 +1149,72 @@ theorem rank_step_spec (P : program.Program S) (hpre : FactsPre P) (F : check.Fa
         exact ⟨hst, hB, hs2 hf⟩
       · exact ⟨.Trying st'.next, by simp [hr, hs, hf], hs1⟩
 
+theorem add_or_max_ok (a b : Usize) : ∃ c, check.add_or_max a b = ok c := by
+  unfold check.add_or_max
+  obtain ⟨i, hi, hiv⟩ := usize_sub_ok core.num.Usize.MAX b (by simp; scalar_tac)
+  simp only [hi, bind_ok]
+  split
+  · obtain ⟨z, hz, -⟩ := usize_add_ok a b (by simp at hiv; scalar_tac)
+    exact ⟨z, hz⟩
+  · exact ⟨_, rfl⟩
+
+/-- What `check.add_or_max` returns. -/
+noncomputable def addOrMaxV (a b : Usize) : Usize := Classical.choose (add_or_max_ok a b)
+
+theorem add_or_max_eq (a b : Usize) : check.add_or_max a b = ok (addOrMaxV a b) :=
+  Classical.choose_spec (add_or_max_ok a b)
+
+/-- The number of passes `check.rank` takes: the checker returns on every program. -/
+theorem member_count_ok (P : program.Program S) : ∃ n, check.member_count P = ok n := by
+  unfold check.member_count check.member_count_loop0 check.member_count_loop1
+  simp only [SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter, bind_ok]
+  obtain ⟨n1, hl1, -⟩ := slice_inv (fun p => check.member_count_loop0.body p.1 p.2)
+    (alloc.vec.Vec.deref P.defs) id (fun _ _ => True)
+    (fun k n hk _ => ⟨_, by simp [check.member_count_loop0.body, next_lt _ k hk, add_or_max_eq]; rfl, trivial⟩)
+    (by intro k n hk; simp [check.member_count_loop0.body, next_ge _ k hk])
+    0 (alloc.vec.Vec.len P.implicits) trivial (Nat.zero_le _)
+  obtain ⟨n2, hl2, -⟩ := slice_inv (fun p => check.member_count_loop1.body p.1 p.2)
+    (alloc.vec.Vec.deref P.families) id (fun _ _ => True)
+    (fun k n hk _ => ⟨_, by simp [check.member_count_loop1.body, next_lt _ k hk, add_or_max_eq]; rfl, trivial⟩)
+    (by intro k n hk; simp [check.member_count_loop1.body, next_ge _ k hk])
+    0 n1 trivial (Nat.zero_le _)
+  exact ⟨n2, by simp only [id] at hl1 hl2; rw [hl1]; simp only [bind_ok]; exact hl2⟩
+
 theorem rank_spec (P : program.Program S) (hpre : FactsPre P) (F : check.Facts) (syns : List check.Syn)
     (lists : List (Option Usize)) (hF : FactsN P syns lists F) (hFR : FactsR P F)
     (hv : ∀ j (h : j < P.terms.val.length), TermValid P syns lists j P.terms.val[j]) :
     ∃ r, check.rank P F = ok r ∧ ∀ B R, r = .Ok (B, R) → RankedOK P syns lists F B R := by
   unfold check.rank check.rank_loop
   obtain ⟨Z, hZ, hZs⟩ := zero_ranks_spec P
-  obtain ⟨st, hl, hi⟩ := index_inv (fun p => check.rank_loop.body P F p.1 p.2) P.terms.val.length
-    (fun st => (P.terms, P.defs, P.implicits, P.binders, P.names, P.families, st))
+  obtain ⟨M, hM⟩ := member_count_ok P
+  obtain ⟨st, hl, hi⟩ := index_inv (fun p => check.rank_loop.body P F M p.1 p.2) M.val id
     (fun _ st => RankingOK P syns lists F st)
     (by
       intro i st hi hst
-      obtain ⟨nx, hnx, hnxv⟩ := succ_ok i P.terms.val.length hi (by scalar_tac)
+      obtain ⟨nx, hnx, hnxv⟩ := succ_ok i M.val hi (by scalar_tac)
       obtain ⟨st', hs, hs'⟩ := rank_step_spec P hpre F syns lists hF hFR hv st hst
-      exact ⟨st', nx, by simp [check.rank_loop.body, hi, hs, hnx], hnxv, hs'⟩)
+      have hlt : i < M := hi
+      exact ⟨st', nx, by simp [check.rank_loop.body, hlt, hs, hnx], hnxv, hs'⟩)
     (by
       intro i st hi
-      have : ¬ (i.val < P.terms.val.length) := by omega
+      have : ¬ (i < M) := by scalar_tac
       simp [check.rank_loop.body, this])
     0#usize (.Trying Z) hZs (by simp)
+  simp only [id] at hl
   cases st with
-  | Done o => exact ⟨o, by simp [hZ, hl], hi⟩
+  | Done o => exact ⟨o, by simp [hZ, hM, hl], hi⟩
   | Trying R =>
     obtain ⟨r, hr, hri⟩ := bounds_of_spec P F syns lists R hi hF hpre.kids hv
     cases r with
-    | Err e => exact ⟨_, by simp [hZ, hl, hr]; rfl, fun B R h => by cases h⟩
+    | Err e => exact ⟨_, by simp [hZ, hM, hl, hr]; rfl, fun B R h => by cases h⟩
     | Ok B =>
       have hB := hri B rfl
       obtain ⟨st', hs, hs1, hs2⟩ := raise_all_spec P hpre F B R hi (raise_facts P syns lists F R B hFR hB)
       rcases hf : st'.failed with _ | site
-      · exact ⟨_, by simp [hZ, hl, hr, hs, hf]; rfl, fun B' R' h => by
+      · exact ⟨_, by simp [hZ, hM, hl, hr, hs, hf]; rfl, fun B' R' h => by
           simp only [core.result.Result.Ok.injEq, Prod.mk.injEq] at h
           obtain ⟨rfl, rfl⟩ := h
           exact ⟨hi, hB, hs2 hf⟩⟩
-      · exact ⟨_, by simp [hZ, hl, hr, hs, hf]; rfl, fun B R h => by simp at h⟩
+      · exact ⟨_, by simp [hZ, hM, hl, hr, hs, hf]; rfl, fun B R h => by simp at h⟩
 
 end LemmaVerified

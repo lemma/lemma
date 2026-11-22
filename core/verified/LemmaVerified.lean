@@ -1,6 +1,7 @@
 import LemmaVerified.Analysis
 import LemmaVerified.CheckerBase
 import LemmaVerified.CheckerScope
+import LemmaVerified.CheckerMeas
 import LemmaVerified.CheckerType
 import LemmaVerified.CheckerPass
 import LemmaVerified.CheckerMembers

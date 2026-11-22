@@ -36,10 +36,22 @@ tested instead of proven.
    (`LemmaCore.origin_soundness`, `origin_root`, `keep_owner_term`) holds for it: a value of
    origin `·` or `several` has no owner (`origin_dot`, `origin_several`), and every measure
    result and parameter claims one of `·`, `one(π)` and `several` (`OrigOK.res_measured`,
-   `par_measured`). The rules for an implicit at its instance type and a fold that keeps an
-   element's owner, not at `several`, are satisfiable (`LemmaCore.global_inst`,
-   `kept_sum_self`), and so are the conditions on providers and globals
-   (`LemmaCore.global_origins`, a program with a global instance a definition also provides).
+   `par_measured`). A loose result is in its unit, which has a literal scale, without an
+   owner, or is the zero of an empty loose sum (`LemmaCore.loose_literal_unit`,
+   `loose_fold_literal_unit`, from the literal-scale premise of `Typed.mopLoose` and the loose
+   folds). A kept operand or kept fold is judged at `several` only by weakening `·`
+   (`LemmaCore.kept_several_dot`). In an accepted program, every operand of a kept operation
+   that is a measure of a family with a dynamic unit, other than a rounding step that is a
+   literal in a unit with a literal scale, has the kept operand's origin
+   (`LemmaVerified.check_keep_operands`). The rules for an implicit at its instance type and
+   a fold that keeps an element's owner, not at `several`, are satisfiable
+   (`LemmaCore.global_inst`, `kept_sum_self`), and so are the conditions on providers and
+   globals (`LemmaCore.global_origins`, a program with a global instance a definition also
+   provides); so are measure implicits at `·` in a static family and `several` otherwise, a
+   result judged at `several` and a kept result judged at `several` by weakening `·`
+   (`LemmaCore.loose_origins`, `loose_impOT_static`, `loose_impOT_dynamic`, `loose_several`,
+   `loose_kept_dot`), and the hypotheses of `loose_literal_unit`
+   (`LemmaCore.Examples.shop_total_literal`, a loose sum evaluated in a well-typed program).
    The hypotheses are satisfiable: `LemmaVerified/CheckerExample.lean` builds a
    program through the translated constructors, evaluates the translated checker on
    it to acceptance (`exCheck`), and applies `check_sound` to it (`ex_sound`) and
@@ -221,10 +233,10 @@ definitions are its type's: the projection rule `Og.projectT` reads them). Its m
 model is an origin type (`oshape`): the origin under the list constructors of the term's
 type, or the definitions of an instance type; `Loose` means `several`, which claims no
 owner, and `Several` means no claim (`OTy.top`), which no measure term of an accepted
-program has. Origins are equal when they are the same term: two paths from a parameter or a
-result are compared by the member they read (two nodes of one parameter are one term,
-`check.same_root`), any other base by its id, then by their fields; the model's term of a
-path is read from its root (`rootTerm`).
+program has. Origins are equal when they are the same term: two paths from a parameter, a
+result, an implicit parameter or an element binder are compared by what they read (two
+nodes of one of them are one term, `check.same_root`), any other base by its id, then by
+their fields; the model's term of a path is read from its root (`rootTerm`).
 
 The pass is a fixed point (`check.origins_of`, `OriginsOK`): a term reads its children's
 origins from the pass and a result's body's from the pass or, for a body after the read, the
@@ -293,12 +305,16 @@ Known incompleteness, against `core/src/check.rs`:
   range literals sized by the instance they bind) are in the model only: `lemma-ir` has
   no range of measures, so the proof shows that no program type or term abstracts to one
   (`absTy_not_mrange`, `absNode_not_callee`).
-- That a value of origin `several` is in a literal unit is not part of the origin claim
-  (`LemmaCore.OwnOK` claims no owner) nor of the model's typing: the checker rejects a loose
-  result, a loose zero and a literal without an owner in a dynamic unit (`Reason::Unsized`,
-  `Reason::OwnerMismatch`), but `LemmaCore.Typed.mopLoose` and the loose folds take any unit.
+- Two paths from equal compound bases (for example two nodes of one application) are
+  compared by id, so a program that does not share them may be rejected
+  (`Reason::OriginMismatch`) where the model judges both at one origin.
 - `Reason::Cycle` when the passes do not settle within a pass per term has no test: no
   program is known to reach it, and no proof yet shows that the passes always settle.
+- `check_keep_operands` holds for every accepted program, but the example program of
+  `CheckerExample` has no kept operation, so no accepted program with one is evaluated in
+  Lean (the nextest tests accept several).
+- The zero of an empty loose sum is checked to be a literal in a literal unit without an
+  owner, not to be in the family's fallback unit (`CORE.md` 7.10).
 - A fold over measures whose body vetoes is rejected by typing (`Reason::NotAMeasure`).
 - `lemma-ir` has no evaluator yet (increment 3).
 

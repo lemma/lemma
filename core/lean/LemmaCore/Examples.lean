@@ -238,7 +238,8 @@ end Rules
 own unit `1`, scaled by its parameter `rate`, so the family is dynamic and `shop` owns it.
 Its parameter `allowance` is a range of that family. Its results: `band`, the range from
 20 to 10 of unit 1 (written high end first, so construction swaps the ends); `inside`,
-whether 15 of unit 1 lies in `band`; `allowanceLow`, the lower end of `allowance`.
+whether 15 of unit 1 lies in `band`; `allowanceLow`, the lower end of `allowance`; `total`,
+the loose sum of 20 of unit 1 and 5 of unit 0, in the literal unit 0 without an owner.
 `order` applies `shop` with `rate = 3` and the range literal from 4 to 1 of unit 1 for
 `allowance`, sized by the instance it binds (`CORE.md` 6.3), and reads `allowanceLow`. -/
 

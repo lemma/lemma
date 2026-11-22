@@ -104,11 +104,17 @@ Proven (`CORE.md` 12), with no axioms beyond Lean's standard ones:
   results, and `LemmaCore.shop_price_owner` to a program with a dynamic unit and an origin
   term (`shopProgram`, ranked by `shop_ranked`, judged by `shop_origins`). The conditions on
   providers and globals hold of a program with a global instance that a definition also
-  provides (`globalProgram`, judged by `global_origins`).
+  provides (`globalProgram`, judged by `global_origins`). A loose result is in its unit,
+  which has a literal scale, without an owner, or it is the zero of an empty loose sum
+  (`loose_literal_unit`, `loose_fold_literal_unit`). A kept operand or kept fold is judged
+  at `several` only by weakening `·` (`kept_several_dot`). Measure implicits have origin
+  type `·` in a static family and `several` otherwise, and a result is judged at `several`
+  (`looseProgram`, judged by `loose_origins`).
 
 `LemmaCore.Examples.shopRangeProgram` is a program with a range of measures in a dynamic
 family, well typed (`shopRange_wt`), evaluated on concrete requests (`shop_band`,
-`shop_allowanceLow`, `order_low`).
+`shop_allowanceLow`, `order_low`), with a loose sum in the literal unit (`shop_total`,
+`shop_total_literal`).
 
 5 and 8 are proven with proof 3 (`core/VERIFIED.md`).
 

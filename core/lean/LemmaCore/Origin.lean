@@ -26,7 +26,9 @@ under the record) for every definition the record's origin allows (`projectT`), 
 definition with the field when the record has no instance origin (`project`, for example a
 record read from an implicit parameter); joins for `choose`, `select`, `and`, `or`, list
 literals and `append` (equal origins); conversions keeping their operand's origin; `keep`
-results keeping their operand's origin, which is not `several`; `loose` results `several`;
+results keeping their operand's origin, which is not `several` (a kept result is judged at
+`several` only by weakening `·`, `kept_several_dot`); `loose` results `several`, in a unit
+with a literal scale by their typing (`loose_literal_unit`, `loose_fold_literal_unit`);
 products and powers into a family (`fresh`) at their owner's origin; measure folds that keep
 an element's owner at their body's origin when it is local and not `several` (an empty sum at
 the origin of its zero literal), and loose folds (a `sum`, `avg`, `min` or `max` over values

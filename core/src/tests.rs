@@ -6,7 +6,9 @@ use crate::rational::rational_new;
 
 use super::check::{check, CoreErrorKind};
 use super::eval::{evaluate, Evaluation, Request, RequestValue, RuleReport};
-use super::term::{parse_date, DefId, FoldKind, Op, Predicate, ProgramBuilder, Scale, Type};
+use super::term::{
+    parse_date, DefId, FoldKind, Op, Predicate, ProgramBuilder, Scale, TermId, Type,
+};
 use super::value::{Outcome, Value, VetoReason};
 
 pub fn number(numer: i64, denom: i64) -> Value {
@@ -1206,18 +1208,14 @@ fn power_is_exact_when_rational_and_approximate_when_irrational() {
         power(number(2, 1), number(-2, 1)),
         Outcome::Val(number(1, 4))
     );
-    let Outcome::Val(Value::Number(root_two)) = power(number(2, 1), number(1, 2)) else {
-        panic!("the square root of two has a value");
-    };
-    let squared = crate::rational::try_mul(&root_two, &root_two).expect("exact");
-    let error = crate::rational::try_sub(&squared, &rational_new(2, 1)).expect("exact");
-    let bound = rational_new(1, 1_000_000_000_000_000_000);
+    let root_two = crate::rational::decimal_to_rational(
+        "1.4142135623730950488016887242".parse().expect("decimal"),
+    )
+    .expect("rational");
     assert_eq!(
-        crate::rational::rational_abs(&error)
-            .expect("exact")
-            .try_cmp(&bound),
-        Ok(std::cmp::Ordering::Less),
-        "the 28-digit approximation squares to two"
+        power(number(2, 1), number(1, 2)),
+        Outcome::Val(Value::Number(root_two)),
+        "the square root of two correctly rounded to 28 decimal places (`CORE.md` 8.1)"
     );
     assert!(matches!(
         power(number(-4, 1), number(1, 2)),
@@ -1682,5 +1680,301 @@ fn a_product_with_a_veto_is_a_veto() {
     assert_eq!(
         rule(&evaluation, "r").outcome,
         Outcome::Veto(VetoReason::User(Some("no rate".to_string())))
+    );
+}
+
+fn clock(hour: u32) -> crate::date::Time {
+    crate::date::Time {
+        hour,
+        minute: 0,
+        second: 0,
+        microsecond: 0,
+        offset_minutes: None,
+    }
+}
+
+/// `keys` sorted, or folded by `kind`, with the element itself as the key.
+fn ordered_by(
+    keys: Vec<super::term::Literal>,
+    fold: Option<FoldKind>,
+) -> Result<Evaluation, String> {
+    let mut b = ProgramBuilder::new();
+    let spec = b.def("keys");
+    let elements: Vec<_> = keys
+        .into_iter()
+        .map(|key| b.term(super::term::Term::Literal(key)))
+        .collect();
+    let list = b.list(elements);
+    let key = b.binder("key");
+    let key_ref = b.bound(key);
+    let body = match fold {
+        Some(kind) => b.fold(kind, list, key, key_ref),
+        None => b.sort(list, key, key_ref, false),
+    };
+    let r = b.result(spec, "r");
+    b.define(r, body);
+    match check(b.finish()) {
+        Ok(checked) => Ok(evaluate(&checked, spec, &request("2025-01-01", vec![]))),
+        Err(errors) => Err(errors
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("; ")),
+    }
+}
+
+#[test]
+fn sort_min_and_max_keys_must_have_an_ordered_type() {
+    use super::term::Literal;
+    let unordered = [
+        ("boolean", vec![Literal::Bool(true), Literal::Bool(false)]),
+        (
+            "text",
+            vec![
+                Literal::Text("small".to_string()),
+                Literal::Text("large".to_string()),
+            ],
+        ),
+    ];
+    for (name, keys) in unordered {
+        let errors = ordered_by(keys.clone(), None).expect_err("an unordered sort key");
+        assert!(
+            errors.contains(&format!("sort by {name}, which has no order")),
+            "{errors}"
+        );
+        for kind in [FoldKind::Min, FoldKind::Max] {
+            let errors = ordered_by(keys.clone(), Some(kind)).expect_err("an unordered key");
+            assert!(
+                errors.contains(&format!("{kind:?} by {name}, which has no order")),
+                "{errors}"
+            );
+        }
+    }
+    let times = vec![
+        Literal::Time(clock(17)),
+        Literal::Time(clock(9)),
+        Literal::Time(clock(12)),
+    ];
+    for (kind, hour) in [(FoldKind::Min, 9), (FoldKind::Max, 17)] {
+        let evaluation = ordered_by(times.clone(), Some(kind)).expect("a time is ordered");
+        match &rule(&evaluation, "r").outcome {
+            Outcome::Val(Value::Time(time)) => assert_eq!(time.hour, hour, "{kind:?}"),
+            other => panic!("{kind:?} of times is a time, not {other:?}"),
+        }
+    }
+    ordered_by(times, None).expect("a time is a sort key");
+}
+
+#[test]
+fn sort_min_and_max_keys_of_ranges_have_no_order() {
+    let mut b = ProgramBuilder::new();
+    let spec = b.def("keys");
+    let low = b.number(1, 1);
+    let high = b.number(2, 1);
+    let range = b.op(Op::RangeOf, vec![low, high]);
+    let list = b.list(vec![range]);
+    let key = b.binder("key");
+    let key_ref = b.bound(key);
+    let sorted = b.sort(list, key, key_ref, false);
+    let highest = b.fold(FoldKind::Max, list, key, key_ref);
+    let r = b.result(spec, "sorted");
+    b.define(r, sorted);
+    let s = b.result(spec, "highest");
+    b.define(s, highest);
+    let errors: Vec<String> = check(b.finish())
+        .err()
+        .expect("a range is not a key")
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert!(
+        errors
+            .iter()
+            .any(|error| error.contains("sort by number range, which has no order")),
+        "{errors:?}"
+    );
+    assert!(
+        errors
+            .iter()
+            .any(|error| error.contains("Max by number range, which has no order")),
+        "{errors:?}"
+    );
+}
+
+fn type_errors(b: ProgramBuilder) -> String {
+    check(b.finish())
+        .err()
+        .expect("the program is invalid")
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// `shop` applies `pricing` twice, as `a` and `b`.
+fn two_pricings(
+    b: &mut ProgramBuilder,
+) -> (DefId, super::term::FamilyId, usize, usize, TermId, TermId) {
+    let (pricing, money, eur, usd) = pricing_with_usd(b);
+    let shop = b.def("shop");
+    let a = b.result(shop, "a");
+    let a_body = b.apply(pricing, "a", vec![]);
+    b.define(a, a_body);
+    let other = b.result(shop, "b");
+    let other_body = b.apply(pricing, "b", vec![]);
+    b.define(other, other_body);
+    (shop, money, eur, usd, a, other)
+}
+
+#[test]
+fn a_default_of_another_instance_does_not_fit_a_dynamic_parameter() {
+    for (default_of_b, fits) in [(false, false), (true, true)] {
+        let mut b = ProgramBuilder::new();
+        let (shop, money, eur, _, a, other) = two_pricings(&mut b);
+        let default = b.project(if default_of_b { other } else { a }, "price");
+        let cost = b.param(shop, "cost", Type::Measure(money), Some(default), vec![]);
+        b.param_origin(cost, other);
+        let r = b.result(shop, "cost_eur");
+        let body = b.in_unit(cost, money, eur);
+        b.define(r, body);
+        if fits {
+            check(b.finish()).expect("a default of the parameter's own instance fits");
+        } else {
+            let errors = type_errors(b);
+            assert!(
+                errors.contains(
+                    "'cost' is sized by the scales of one instance and this value by another's"
+                ),
+                "{errors}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_literal_of_a_dynamic_family_owned_elsewhere_needs_its_sizing_instance() {
+    let mut b = ProgramBuilder::new();
+    let (shop, money, eur, usd, _, _) = two_pricings(&mut b);
+    let loose = b.measure(10, 1, money, usd, None);
+    let r = b.result(shop, "r");
+    let body = b.in_unit(loose, money, eur);
+    b.define(r, body);
+    let errors = type_errors(b);
+    assert!(
+        errors.contains(
+            "owned by 'pricing', whose scales are dynamic, needs the instance that sizes it"
+        ),
+        "{errors}"
+    );
+}
+
+#[test]
+fn a_literal_sized_by_the_instance_it_binds_is_only_an_argument_of_the_owner() {
+    let mut b = ProgramBuilder::new();
+    let (shop, money, eur, usd, _, _) = two_pricings(&mut b);
+    let bound = b.callee_measure(10, 1, money, usd);
+    let r = b.result(shop, "r");
+    let body = b.in_unit(bound, money, eur);
+    b.define(r, body);
+    let errors = type_errors(b);
+    assert!(
+        errors.contains(
+            "a literal sized by the instance it binds is only an argument of an application of its family's owner"
+        ),
+        "{errors}"
+    );
+
+    let mut b = ProgramBuilder::new();
+    let (pricing, money, eur, usd) = pricing_with_usd(&mut b);
+    let ledger = b.def("ledger");
+    let p = b.result(ledger, "p");
+    let p_body = b.apply(pricing, "p", vec![]);
+    b.define(p, p_body);
+    let amount = b.param(ledger, "amount", Type::Measure(money), None, vec![]);
+    b.param_origin(amount, p);
+    let shop = b.def("shop");
+    let bound = b.callee_measure(10, 1, money, usd);
+    let entry = b.result(shop, "entry");
+    let entry_body = b.apply(ledger, "entry", vec![(0, bound)]);
+    b.define(entry, entry_body);
+    let r = b.result(shop, "r");
+    let amount = b.project(entry, "amount");
+    let body = b.in_unit(amount, money, eur);
+    b.define(r, body);
+    let errors = type_errors(b);
+    assert!(
+        errors.contains(
+            "a literal sized by the instance it binds is an argument of 'ledger', which does not own its unit"
+        ),
+        "{errors}"
+    );
+}
+
+#[test]
+fn a_rounding_step_in_a_dynamic_unit_must_be_sized_by_the_values_instance() {
+    use super::term::RoundingMode;
+    for (step_of_a, fits) in [(false, false), (true, true)] {
+        let mut b = ProgramBuilder::new();
+        let (shop, money, eur, usd, a, other) = two_pricings(&mut b);
+        let price = b.project(a, "price");
+        let step = b.measure(1, 2, money, usd, Some(if step_of_a { a } else { other }));
+        let rounded = b.round(RoundingMode::Round, price, Some(step));
+        let r = b.result(shop, "rounded_eur");
+        let body = b.in_unit(rounded, money, eur);
+        b.define(r, body);
+        if fits {
+            let data = request(
+                "2025-01-01",
+                vec![
+                    ("a.usd_rate", provided(number(2, 1))),
+                    ("b.usd_rate", provided(number(3, 1))),
+                    (
+                        "a.price",
+                        RequestValue::Measure {
+                            magnitude: rational_new(13, 10),
+                            unit: usd,
+                        },
+                    ),
+                ],
+            );
+            let evaluation = run(b, shop, &data);
+            assert_eq!(
+                rule(&evaluation, "rounded_eur").outcome,
+                Outcome::Val(number(3, 1)),
+                "1.3 usd rounds to 1.5 usd, 3 eur at a's rate"
+            );
+        } else {
+            let errors = type_errors(b);
+            assert!(
+                errors.contains("a rounding step in a unit with a dynamic scale must be sized by the instance that sizes the value"),
+                "{errors}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_empty_list_default_fits_a_dynamic_list_parameter() {
+    let mut b = ProgramBuilder::new();
+    let (shop, money, eur, _, _, other) = two_pricings(&mut b);
+    let none = b.empty_list(Type::Measure(money));
+    let costs = b.param(
+        shop,
+        "costs",
+        Type::List(Box::new(Type::Measure(money))),
+        Some(none),
+        vec![],
+    );
+    b.param_origin(costs, other);
+    let cost = b.binder("cost");
+    let cost_ref = b.bound(cost);
+    let total = b.fold(FoldKind::Sum, costs, cost, cost_ref);
+    let r = b.result(shop, "total_eur");
+    let body = b.in_unit(total, money, eur);
+    b.define(r, body);
+    let evaluation = run(b, shop, &request("2025-01-01", vec![]));
+    assert_eq!(
+        rule(&evaluation, "total_eur").outcome,
+        Outcome::Val(number(0, 1))
     );
 }

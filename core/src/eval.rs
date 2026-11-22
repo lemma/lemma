@@ -369,6 +369,10 @@ impl<'a> Evaluator<'a> {
             "BUG: term {term:?} re-entered in frame {frame:?}; the cycle check rejects cycles"
         );
         let analysis = self.compute(frame, term);
+        if let Outcome::Val(Value::Measure(_)) = &analysis.outcome {
+            // Origin soundness rests on every measure value having a static origin.
+            self.origin(term);
+        }
         self.in_progress.remove(&(frame, term));
         self.memo.insert((frame, term), analysis.clone());
         analysis
@@ -535,9 +539,7 @@ impl<'a> Evaluator<'a> {
                 let chosen = self.scan(frame, *default, branches);
                 // A choice of origin `several` has no owner (`CORE.md` 7.10).
                 match &chosen.outcome {
-                    Outcome::Val(Value::Measure(measure))
-                        if self.origins.get(&term) == Some(&Origin::Several) =>
-                    {
+                    Outcome::Val(Value::Measure(measure)) if self.is_several(term) => {
                         let loose = self.loose(measure);
                         Analysis::new(Outcome::Val(Value::Measure(loose)), chosen.open, chosen.ask)
                     }
@@ -1215,8 +1217,8 @@ impl<'a> Evaluator<'a> {
         term: TermId,
         then: impl FnOnce(&mut Self, Option<InstanceId>) -> Analysis,
     ) -> Analysis {
-        match self.origins.get(&term) {
-            Some(Origin::One(sizer)) => {
+        match self.origin(term) {
+            Origin::One(sizer) => {
                 let owner = self.sizer(frame, sizer);
                 let rest = match &owner.outcome {
                     Outcome::Val(Value::Instance(instance)) => then(self, Some(*instance)),
@@ -1227,8 +1229,20 @@ impl<'a> Evaluator<'a> {
                 };
                 dependent(&owner, rest)
             }
-            Some(Origin::Static | Origin::Several) | None => then(self, None),
+            Origin::Static | Origin::Several => then(self, None),
         }
+    }
+
+    /// The origin the checker recorded for `term`, a term with a measure value.
+    fn origin(&self, term: TermId) -> &'a Origin {
+        self.origins
+            .get(&term)
+            .expect("BUG: the checker records the origin of every term with a measure value")
+    }
+
+    /// Whether `term`, a term with a measure value, has origin `several`.
+    fn is_several(&self, term: TermId) -> bool {
+        *self.origin(term) == Origin::Several
     }
 
     /// The field `field` of the instance `record` evaluates to.
@@ -1378,7 +1392,7 @@ impl<'a> Evaluator<'a> {
                 Analysis::new(self.shift(moved, by, false), parts.open, parts.ask)
             }
             (Op::Add | Op::Sub, [Value::Measure(left), Value::Measure(right)]) => {
-                let several = self.origins.get(&term) == Some(&Origin::Several);
+                let several = self.is_several(term);
                 let operation = if op == Op::Add {
                     NumericOperation::Add
                 } else {
@@ -1505,11 +1519,12 @@ impl<'a> Evaluator<'a> {
                 ),
             };
         };
-        let several = self.origins.get(&term) == Some(&Origin::Several);
+        // A fold of measures of origin `several` has no owner and a literal unit
+        // (`CORE.md` 7.10): a sum and an average from their first operand on, a minimum
+        // and a maximum once the value is picked.
+        let several = matches!(first, Value::Measure(_)) && self.is_several(term);
         let mut accumulator = match first {
-            Value::Measure(measure) if several && matches!(kind, FoldKind::Sum | FoldKind::Avg) => {
-                Value::Measure(self.loose(measure))
-            }
+            Value::Measure(measure) if several => Value::Measure(self.loose(measure)),
             other => other.clone(),
         };
         for value in rest {
@@ -1534,10 +1549,12 @@ impl<'a> Evaluator<'a> {
                         } else {
                             ordering == std::cmp::Ordering::Greater
                         };
-                        Outcome::Val(if replace {
-                            value.clone()
-                        } else {
-                            accumulator.clone()
+                        Outcome::Val(match value {
+                            Value::Measure(measure) if replace && several => {
+                                Value::Measure(self.loose(measure))
+                            }
+                            _ if replace => value.clone(),
+                            _ => accumulator.clone(),
                         })
                     }
                     Err(message) => Outcome::computation(message),
@@ -2114,7 +2131,7 @@ impl<'a> Evaluator<'a> {
         out: &mut Vec<Demand>,
         seen: &mut HashSet<(FrameId, TermId)>,
     ) -> Option<InstanceId> {
-        let Some(Origin::One(sizer)) = self.origins.get(&term) else {
+        let Origin::One(sizer) = self.origin(term) else {
             return None;
         };
         let mut instance = match sizer.base {

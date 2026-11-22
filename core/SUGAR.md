@@ -109,7 +109,7 @@ A `data` declaration does two jobs at once: it declares a parameter, and it may 
 | `and`, `or` (`Logical`) | `and` / `or` (7.5). | Sugar |
 | `not` (`LogicalNegation`) | Strict `not`. | Sugar |
 | `+`, `-`, `*`, `/` (`Arithmetic`) | Strict primitives. | Sugar |
-| `mod`, `^` | Strict primitives (section 8): floored `mod`, and `^` exact when rational, else a 28-digit approximation. Powers of ratios and measures need gap G1. | Sugar |
+| `mod`, `^` | Strict primitives (section 8): floored `mod`, and `^` exact when rational, else correctly rounded to 28 decimal places (`CORE.md` 8.1). A power keeps the base's kind, with a number or a ratio exponent (`2 ^ 50%` is a number); a power of a measure needs an integer literal exponent and is typed as a product (`CORE.md` 4.2). | Sugar |
 | `>`, `<`, `>=`, `<=`, `is`, `is not` (`Comparison`) | Strict comparisons. | Sugar |
 | `x as eur` (`UnitConversion` to a unit) | `as`. | Sugar |
 | `x as eur as number` | Magnitude in a unit (`in_unit`). | Sugar |

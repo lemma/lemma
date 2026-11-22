@@ -354,7 +354,7 @@ rule cube:     side ^ (1 / 3)
         );
     }
     let ratio = elaboration_errors("spec t\nrule r: sqrt 50%\n");
-    assert!(!ratio.is_empty());
+    assert!(ratio.contains("type error: Math(Sqrt) on ratio"), "{ratio}");
 }
 
 fn number(numer: i64, denom: i64) -> Outcome {
@@ -651,4 +651,94 @@ fn a_sum_of_one_instance_keeps_its_owner_for_a_dynamic_conversion() {
     ));
     let results = run(&elaborated, "shop", vec![]);
     assert_eq!(outcome(&results, "total_usd"), &number(15, 1));
+}
+
+#[test]
+fn a_power_with_a_ratio_exponent_keeps_the_base_kind() {
+    let elaborated = load(
+        "spec powers\n\ndata rate: ratio\n\nrule root:\n  2 ^ 50%\n\nrule exact:\n  4 ^ 50%\n\nrule shrink:\n  rate ^ 50%\n\nrule halved:\n  50% ^ 50%\n",
+    );
+    let results = run(
+        &elaborated,
+        "powers",
+        vec![(
+            "rate",
+            RequestValue::Value(Value::Ratio(rational_new(1, 4))),
+        )],
+    );
+    let decimal = |text: &str| {
+        crate::rational::decimal_to_rational(text.parse().expect("decimal")).expect("rational")
+    };
+    assert_eq!(
+        outcome(&results, "root"),
+        &Outcome::Val(Value::Number(decimal("1.4142135623730950488016887242")))
+    );
+    assert_eq!(outcome(&results, "exact"), &number(2, 1));
+    assert_eq!(
+        outcome(&results, "shrink"),
+        &Outcome::Val(Value::Ratio(rational_new(1, 2)))
+    );
+    assert_eq!(
+        outcome(&results, "halved"),
+        &Outcome::Val(Value::Ratio(decimal("0.7071067811865475244008443621")))
+    );
+}
+
+#[test]
+fn a_power_of_a_measure_needs_an_integer_literal_exponent() {
+    for exponent in ["50%", "n", "(1 / 2)"] {
+        let errors = elaboration_errors(&format!(
+            "spec box\n\ndata length: measure\n  -> unit meter: 1\n\ndata a: length\n\ndata n: number\n\nrule root:\n  (a ^ {exponent}) as meter as number\n"
+        ));
+        assert!(
+            errors.contains("a power of a measure needs an integer literal exponent"),
+            "{exponent}: {errors}"
+        );
+    }
+}
+
+#[test]
+fn a_minimum_or_maximum_over_rows_has_no_owner_and_a_literal_unit() {
+    let elaborated = load(&format!(
+        "{BASKET}\nrule cheapest:\n  lines -> min price\n\nrule dearest:\n  lines -> max price\n\nrule dearest_eur:\n  (lines -> max price) as eur as number\n"
+    ));
+    let results = run(&elaborated, "basket", vec![]);
+    for (rule, base) in [("cheapest", 4), ("dearest", 20)] {
+        match outcome(&results, rule) {
+            Outcome::Val(Value::Measure(picked)) => {
+                assert_eq!(picked.base, rational_new(base, 1), "{rule}");
+                assert_eq!(picked.unit, 0, "{rule} is shown in eur, not in a row's usd");
+                assert_eq!(picked.owner, None, "{rule} over rows has origin several");
+            }
+            other => panic!("{rule} is a measure, not {other:?}"),
+        }
+    }
+    assert_eq!(outcome(&results, "dearest_eur"), &number(20, 1));
+}
+
+#[test]
+fn a_minimum_or_maximum_over_rows_converts_to_a_dynamic_unit_is_an_error() {
+    for fold in ["min", "max"] {
+        let errors = elaboration_errors(&format!(
+            "{BASKET}\nrule picked_usd:\n  (lines -> {fold} price) as usd as number\n"
+        ));
+        assert!(
+            errors
+                .contains("'usd' has a dynamic scale, and this value is not sized by one instance"),
+            "{fold}: {errors}"
+        );
+    }
+}
+
+#[test]
+fn a_minimum_or_maximum_over_rows_needs_a_literal_unit() {
+    for fold in ["min", "max"] {
+        let errors = elaboration_errors(&format!(
+            "spec item\n\ndata rate: number\n\ndata credit: measure\n  -> unit token: rate\n\ndata price: credit\n\n\nspec basket\n\nuses item\n\ndata lines: item list\n  -> with rate: 2, price: 1 token\n  -> with rate: 3, price: 1 token\n\nrule picked:\n  lines -> {fold} price\n"
+        ));
+        assert!(
+            errors.contains("a measure(token) from several instances has no unit to be shown in: none of its units has a literal scale"),
+            "{fold}: {errors}"
+        );
+    }
 }

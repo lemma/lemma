@@ -135,7 +135,7 @@ Kinds of arithmetic with ratios: a ratio is a proportion applied to something, a
 
 - In a product, the result has the kind of the operand that is not a ratio: `price * 20%` is a measure, `12 * 20%` and `20% * 12` are numbers, `50% * 20%` is a ratio.
 - In a quotient, the result has the numerator's kind: `annual_rate / 12` is a ratio, `100 / 50%` a number, `price / 80%` a measure, `20% / 50%` a ratio. A ratio divided by a measure is a static error.
-- In a power, the base keeps its kind.
+- In a power, the base keeps its kind, and the exponent is a number or a ratio: `2 ^ 50%` is a number (the square root of 2), `rate ^ 2` and `rate ^ 50%` are ratios. A power of a measure needs an integer literal exponent (above), so `price ^ 50%` is a static error.
 - A number plus or minus a ratio is a static error: it is ambiguous (`n * (100% + r)` or `n + n * r`).
 
 ### 4.3 Refinements
@@ -286,7 +286,7 @@ Typing is the usual judgment over the terms of 5.2, with these specific rules:
 - `choose`: every condition is `boolean`. The default and every branch have the same type. For record types, they must be the same definition's record type.
 - `is_veto(e)`: `boolean`, for any type of `e`.
 - `refine(φ, e)`: the type of `e`; the predicates of `φ` must apply to that base type.
-- list operators: the element type determines the type of the per-element term. `fold_sum` requires number, ratio or measure; `fold_product` requires number or ratio; `fold_min` and `fold_max` require an ordered type; `find` on a keyed list takes one term per key field, with the key's type, or a containing value for a range key.
+- list operators: the element type determines the type of the per-element term. `fold_sum` requires number, ratio or measure; `fold_product` requires number or ratio; `fold_min` and `fold_max` require an ordered type, and so does the key of `sort`: number, ratio, measure, date or time, the types comparison is defined on (8). A key of any other type (boolean, text, a range, a list, a record) is a static error; `find` on a keyed list takes one term per key field, with the key's type, or a containing value for a range key.
 - `as u`: section 4.2.
 - record projection `e.l` requires `l` in the record type.
 
@@ -398,7 +398,7 @@ A projection `e.l` demands `e`, then the field `l`. A veto propagates.
 
 - `map(e, y. e')`: the list of outcomes of `e'` per element. Each element is evaluated by need.
 - `fold_k(e, y. e')`: demand the elements' terms in list order, combining vetoes as a strict operator does (7.4): a veto with a reason other than `missing` stops the fold, and missing elements accumulate into `veto(missing(⋃ K))`. On an empty list, `sum` is 0, `count` is 0, `any` is `false`, `all` is `true`; `avg`, `product`, `min` and `max` give `veto(computation(…))`. An empty sum of measures of family `F` is the zero term `0 u_F`, the literal in `F`'s fallback unit (the unit with literal factor 1, else the first unit with a literal factor, else the first unit), with the fold's origin as its owner: its outcome, open keys and asked keys are the empty sum's, so a dynamic fallback unit whose scale vetoes makes the empty sum veto. The checker computes the zero term; it is not written in the source.
-- A sum, a difference or a choice of origin `several` has no owner, and is shown in its first operand's unit if that unit is literal, else in `F`'s first literal unit.
+- A sum, a difference, an average, a minimum, a maximum or a choice of origin `several` has no owner, and is shown in a literal unit: the unit of its first operand (for a minimum, a maximum or a choice, of the value picked) if that unit is literal, else `F`'s first literal unit. A `min` or `max` over rows that each carry their own scales is therefore a value without an owner, like their `sum` and `avg`; the checker rejects it when `F` has no literal unit (6.3).
 - `count` never demands the per-element term and never vetoes because of an element.
 - `any` and `all` absorb like `or` and `and` (7.5).
 - `filter` and `sort` demand every element's term in list order. A veto in any element vetoes the result with the first such veto. `sort` is stable.
@@ -416,7 +416,7 @@ Shifting a date by a duration or a calendar period reads only the base magnitude
 The core is defined and proven relative to these primitives. Each is a total function from values to `val(v)` or `veto(computation(…))`, and each is deterministic. A primitive returns a boolean or a scalar, never a list or an instance: a list built by a primitive could hold a thunk that evaluates the primitive again (`PrimFlat` in `core/lean/LemmaCore/Termination.lean`).
 
 - **Rational arithmetic:** `+`, `-`, `*`, `/`, `mod` (floored), integer `^`. Exact in ℚ. Division by zero and results beyond the 32,768-bit limit veto.
-- **Approximate functions:** `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `log`, `exp`, and `^` with a non-integer exponent. Each takes a number and gives a number: the exact value when it is rational, else the value correctly rounded to 28 decimal places, or a veto (8.1).
+- **Approximate functions:** `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `log`, `exp`, and `^` with a non-integer exponent. Each takes a number and gives a number (`^` also takes a ratio base or exponent and gives the base's kind, 4.2): the exact value when it is rational, else the value correctly rounded to 28 decimal places, or a veto (8.1).
 - **Rounding:** `round`, `floor`, `ceil`, with or without a step. Exact in ℚ.
 - **Comparison and equality:** on every ordered base type; equality on every base type. Comparison is a total preorder on the values it compares (`Prim.Ordered` in `core/lean/LemmaCore/Basic.lean`).
 - **Calendar and datetime:** date plus and minus durations and calendar periods (with month-end clamping), spans of date ranges in a unit, `as time` (`to_time`: a date's clock time with its offset, `00:00` for a calendar day; a date tested against a time range is `to_time(d) in r`), calendar windows relative to an instant (`past`, `future`, calendar year, month, week). Results beyond the representable range veto.
@@ -454,7 +454,7 @@ So an irrational result has exactly 28 decimal places: `sqrt(2)` is `1.414213562
 - the operand is outside the domain above (`0 ^ y` with `y < 0` is a division by zero), or
 - the result, exact or rounded, has a numerator or a denominator of more than 32,768 bits, the limit of rational arithmetic.
 
-Operands are values, so they are within the limit already. Nothing else vetoes: an operand is never converted to a narrower format first, so an approximate function vetoes only where its own result is beyond the limit of exact arithmetic. `sqrt`, `log`, `sin`, `cos`, `asin`, `acos` and `atan` have a value at every operand in their domain. `exp(x)` vetoes from about `x = 22,650` on, where the numerator of `N / 10^28` needs more than 32,768 bits.
+Operands are values, so they are within the limit already. Nothing else vetoes: an operand is never converted to a narrower format first, so an approximate function vetoes only where its own result is beyond the limit of exact arithmetic. `sqrt`, `log`, `sin`, `cos`, `asin`, `acos` and `atan` have a value at every operand in their domain. `exp(x)` has a value up to about `x = 22,648`, and vetoes from `x = 32,768 · ln 2 ≈ 22,713.05` on, where `exp(x)` itself is beyond `2^32768`. In between, `N` has more than 32,768 bits, and whether the numerator of `N / 10^28` in lowest terms has too depends on the factors 2 and 5 it shares with `10^28`: `exp(22,649)` has a value, `exp(22,650)` vetoes. The core decides it by computing `N`.
 
 **Computation.** The core computes the result with integer arithmetic only. For a precision `w` it computes an enclosure, integers `m` and `r` with `f(x)` in `[(m - r) / 2^w, (m + r) / 2^w]`, by interval arithmetic on integers scaled by `2^w` that adds every truncation and every series remainder to `r`. If both ends of the enclosure give the same `N`, that `N` is the result; otherwise `w` grows and the enclosure is computed again. This ends at every operand: under case 2, `f(x)` is irrational, so it lies strictly inside one rounding interval, and the enclosure shrinks to `f(x)` as `w` grows. The enclosures are:
 
@@ -464,7 +464,7 @@ Operands are values, so they are within the limit already. Nothing else vetoes: 
 - `sin(x)`, `cos(x)`: `q` an integer nearest `x / (π/2)`, `r = x - q · π/2`, the Taylor series of `sin(r)` and `cos(r)`, and the quadrant `q mod 4`. `tan(x) = sin(x) / cos(x)`.
 - `atan(x)`: `atan(-x) = -atan(x)`, `atan(x) = π/2 - atan(1/x)` for `x > 1`, `atan(x) = π/4 + atan((x - 1) / (x + 1))` for `1/2 < x ≤ 1`, and the series for `|x| ≤ 1/2`.
 - `asin(x) = atan(x / sqrt(1 - x²))` when `x² ≤ 1/2`, else `sign(x) · (π/2 - atan(sqrt(1 - x²) / |x|))`, with the integer square root for `sqrt(1 - x²)`. `acos(x) = π/2 - asin(x)`.
-- `x ^ (p/q)` for `x > 0`: when `q ≤ 64` and the integers involved stay below 131,072 bits, exactly by integer roots: `N` is `k` or `k + 1` for `k = ⌊(x^p · 10^(28q))^(1/q)⌋`, by comparing `(k + 1/2)^q` with `x^p · 10^(28q)`. Otherwise `exp(y · log(x))`. A negative `x` with odd `q` uses `|x|` and the sign `(-1)^p`.
+- `x ^ (p/q)` for `x > 0`: when `q ≤ 64` and `|p| · (b(n) + b(d)) + 94 · q ≤ 131,072`, where `b(n)` and `b(d)` are the bit lengths of the numerator and the denominator of `x` (an estimate of the bits of `x^p · 10^(28q)`, as `10^28 < 2^94`), exactly by integer roots: `N` is `k` or `k + 1` for `k = ⌊(x^p · 10^(28q))^(1/q)⌋`, by comparing `(k + 1/2)^q` with `x^p · 10^(28q)`. Otherwise `exp(y · log(x))`. A negative `x` with odd `q` uses `|x|` and the sign `(-1)^p`.
 
 Because the value rule defines the result, any algorithm that gives the same `N` conforms; this one fixes how the core computes it (`core/src/approx.rs`).
 

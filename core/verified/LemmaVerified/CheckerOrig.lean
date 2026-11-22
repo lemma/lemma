@@ -26,6 +26,8 @@ instance : Inhabited check.Origin := ⟨.Any⟩
 def rootL : program.Term S → check.Root
   | .Param d i => .ParamOf d i
   | .Result d i => .ResultOf d i
+  | .Implicit g => .ImplicitOf g
+  | .Bound b => .BoundOf b
   | _ => .Other
 
 theorem root_of_eq (tm : program.Term S) : check.root_of tm = ok (rootL tm) := by
@@ -42,11 +44,13 @@ theorem root_of_eq (tm : program.Term S) : check.root_of tm = ok (rootL tm) := b
   cases o <;> simp [check.Origin.Insts.CoreCloneClone.clone]
 
 /-- The same root (`check.same_root`): the same member for a parameter or a result, the same
-base term otherwise. -/
+implicit parameter or element binder, the same base term otherwise. -/
 def sameRootB (a b : check.Path) : Bool :=
   match a.root, b.root with
   | .ParamOf d i, .ParamOf e j => decide (d = e ∧ i = j)
   | .ResultOf d i, .ResultOf e j => decide (d = e ∧ i = j)
+  | .ImplicitOf g, .ImplicitOf h => decide (g = h)
+  | .BoundOf x, .BoundOf y => decide (x = y)
   | .Other, .Other => decide (a.base = b.base)
   | _, _ => false
 
@@ -151,6 +155,8 @@ theorem fits_origin_eq (a b : check.Origin) : check.fits_origin a b = ok (fitsB 
 def isMemberRoot : check.Root → Bool
   | .ParamOf _ _ => true
   | .ResultOf _ _ => true
+  | .ImplicitOf _ => false
+  | .BoundOf _ => false
   | .Other => false
 
 theorem is_member_root_eq (r : check.Root) : check.is_member_root r = ok (isMemberRoot r) := by
@@ -326,6 +332,8 @@ def OriginPaths (P : program.Program S) : check.Origin → Prop
 def RootIn (P : program.Program S) : check.Root → Prop
   | .ParamOf d i => (paramDecl P d i).isSome
   | .ResultOf d i => (resultDecl P d i).isSome
+  | .ImplicitOf _ => True
+  | .BoundOf _ => True
   | .Other => True
 
 theorem outside_paths {P : program.Program S} {o : check.Origin} (h : OriginPaths P o) :
@@ -641,6 +649,8 @@ theorem field_name_spec (P : program.Program S) (root : check.Root) (d : Usize)
     ∃ r, check.field_name P root d = ok r ∧ ∀ nm, r = some nm → FieldRoot P d root nm := by
   cases root with
   | Other => exact ⟨none, rfl, fun _ h => by cases h⟩
+  | ImplicitOf _ => exact ⟨none, rfl, fun _ h => by cases h⟩
+  | BoundOf _ => exact ⟨none, rfl, fun _ h => by cases h⟩
   | ParamOf e i =>
     by_cases he : e = d
     · subst he
@@ -924,7 +934,7 @@ theorem bound_path_spec (P : program.Program S) (e : Usize) (args : Slice (Usize
     ∃ x, check.bound_path P e args pa paths = ok x ∧ ∀ q, x = .Ok (some q) →
       BoundRel P e args.val paths.val pa q := by
   unfold check.bound_path
-  rcases hroot : pa.root with ⟨e2, k⟩ | ⟨e2, k⟩ | _
+  rcases hroot : pa.root with ⟨e2, k⟩ | ⟨e2, k⟩ | _ | _ | _
   · rw [hroot] at hr
     by_cases he : e2 = e
     · subst he
@@ -966,8 +976,7 @@ theorem bound_path_spec (P : program.Program S) (e : Usize) (args : Slice (Usize
                 · rw [get!_eq _ _ hap]
                 · rw [get!_eq _ _ hap]; simpa using hyi w rfl
     · exact ⟨.Ok none, by simp [he], fun q h => by cases h⟩
-  · exact ⟨.Ok none, rfl, fun q h => by cases h⟩
-  · exact ⟨.Ok none, rfl, fun q h => by cases h⟩
+  all_goals exact ⟨.Ok none, rfl, fun q h => by cases h⟩
 
 /-- What `check.binds` establishes when an argument of origin `oa` binds a parameter of origin
 `po` (`LemmaCore.BindL`). -/

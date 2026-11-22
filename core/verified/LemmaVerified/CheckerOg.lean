@@ -23,12 +23,15 @@ variable {S : Type}
 
 /-! ## The meaning of an origin -/
 
-/-- The model's term of a path's base: the member it reads for a parameter or a result, which
-is the same term wherever its node is (`check.same_root`), else the base term. -/
+/-- The model's term of a path's base: the member it reads for a parameter or a result, the
+implicit parameter or the element binder, each the same term wherever its node is
+(`check.same_root`), else the base term. -/
 def rootTerm (P : program.Program S) (pa : check.Path) : LemmaCore.Term S :=
   match pa.root with
   | .ParamOf d i => .param d.val i.val
   | .ResultOf d i => .result d.val i.val
+  | .ImplicitOf g => .implicit g.val
+  | .BoundOf b => .bound b.val
   | .Other => absTerm P pa.base
 
 /-- A path as the model's term: its base, then its fields. -/
@@ -256,6 +259,8 @@ theorem absPath_local (P : program.Program S) {pa : check.Path}
   cases pa.root with
   | ParamOf d i => intro _; exact .param _ _
   | ResultOf d i => intro _; exact .result _ _
+  | ImplicitOf _ => intro hm; simp [isMemberRoot] at hm
+  | BoundOf _ => intro hm; simp [isMemberRoot] at hm
   | Other => intro hm; simp [isMemberRoot] at hm
 
 /-! ## Origin types -/

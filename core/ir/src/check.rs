@@ -3725,12 +3725,15 @@ fn rank<S>(p: &Program<S>, facts: &Facts) -> Result<(Bounds, Ranks), Rejection> 
 
 /* ---------------------------------------------------------------- origins */
 
-/// The member a path's base term reads: a parameter or a result, the bases of the
-/// paths an origin may name (`LemmaCore.Path`), or another term.
+/// What a path's base term reads: a parameter or a result, the bases of the paths a
+/// declared origin may name (`LemmaCore.Path`), an implicit parameter, an element binder,
+/// or another term. A node of each of the first four is the same term wherever it is.
 #[derive(Clone, Copy)]
 pub enum Root {
     ParamOf(DefId, usize),
     ResultOf(DefId, usize),
+    ImplicitOf(ImplicitId),
+    BoundOf(usize),
     Other,
 }
 
@@ -3780,6 +3783,8 @@ fn root_of<S>(term: &Term<S>) -> Root {
     match term {
         Term::Param(d, i) => Root::ParamOf(*d, *i),
         Term::Result(d, i) => Root::ResultOf(*d, *i),
+        Term::Implicit(g) => Root::ImplicitOf(*g),
+        Term::Bound(b) => Root::BoundOf(*b),
         _ => Root::Other,
     }
 }
@@ -3844,10 +3849,11 @@ fn paths_of<S>(p: &Program<S>) -> Result<Vec<Path>, Rejection> {
     st
 }
 
-/// Whether two paths are the same term (`LemmaCore.Term` equality): a parameter or a
-/// result is the same term wherever its node is, so two paths from one are compared by
-/// the member they read; any other base is compared by its id, which is sound because
-/// one id is one term, and only weaker for two equal terms that are not shared.
+/// Whether two paths are the same term (`LemmaCore.Term` equality): a parameter, a
+/// result, an implicit parameter or an element binder is the same term wherever its node
+/// is, so two paths from one are compared by what they read; any other base is compared
+/// by its id, which is sound because one id is one term, and only weaker for two equal
+/// compound terms that are not shared.
 fn same_path(a: &Path, b: &Path) -> bool {
     same_root(a, b) && same_ids(&a.fields, &b.fields)
 }
@@ -3856,15 +3862,25 @@ fn same_root(a: &Path, b: &Path) -> bool {
     match a.root {
         Root::ParamOf(d, i) => match b.root {
             Root::ParamOf(e, j) => d == e && i == j,
-            Root::ResultOf(_, _) | Root::Other => false,
+            Root::ResultOf(_, _) | Root::ImplicitOf(_) | Root::BoundOf(_) | Root::Other => false,
         },
         Root::ResultOf(d, i) => match b.root {
             Root::ResultOf(e, j) => d == e && i == j,
-            Root::ParamOf(_, _) | Root::Other => false,
+            Root::ParamOf(_, _) | Root::ImplicitOf(_) | Root::BoundOf(_) | Root::Other => false,
+        },
+        Root::ImplicitOf(g) => match b.root {
+            Root::ImplicitOf(h) => g == h,
+            Root::ParamOf(_, _) | Root::ResultOf(_, _) | Root::BoundOf(_) | Root::Other => false,
+        },
+        Root::BoundOf(x) => match b.root {
+            Root::BoundOf(y) => x == y,
+            Root::ParamOf(_, _) | Root::ResultOf(_, _) | Root::ImplicitOf(_) | Root::Other => false,
         },
         Root::Other => match b.root {
             Root::Other => a.base == b.base,
-            Root::ParamOf(_, _) | Root::ResultOf(_, _) => false,
+            Root::ParamOf(_, _) | Root::ResultOf(_, _) | Root::ImplicitOf(_) | Root::BoundOf(_) => {
+                false
+            }
         },
     }
 }
@@ -3944,7 +3960,7 @@ fn is_unowned(o: &Origin) -> bool {
 fn is_member_root(r: Root) -> bool {
     match r {
         Root::ParamOf(_, _) | Root::ResultOf(_, _) => true,
-        Root::Other => false,
+        Root::ImplicitOf(_) | Root::BoundOf(_) | Root::Other => false,
     }
 }
 
@@ -4082,7 +4098,7 @@ fn field_name<S>(p: &Program<S>, root: Root, d: DefId) -> Option<NameId> {
                 None
             }
         }
-        Root::Other => None,
+        Root::ImplicitOf(_) | Root::BoundOf(_) | Root::Other => None,
     }
 }
 
@@ -4214,7 +4230,7 @@ fn bound_path<S>(
                 None => Ok(None),
             }
         }
-        Root::ResultOf(_, _) | Root::Other => Ok(None),
+        Root::ResultOf(_, _) | Root::ImplicitOf(_) | Root::BoundOf(_) | Root::Other => Ok(None),
     }
 }
 
@@ -7184,6 +7200,70 @@ mod tests {
         let mut p = global_instance();
         p.defs[2].params[0].default = Some(11);
         assert!(check(&p).is_ok());
+    }
+
+    /// `e.s = ((?w).r + (?w).r) in unit0`, where the two reads of `?w` are distinct nodes
+    /// (terms 11 and 12): an implicit parameter is the same term wherever its node is, so
+    /// both operands are sized by `(?w)` and the kept sum by it.
+    #[test]
+    fn two_nodes_of_one_implicit_size_a_kept_operation_alike() {
+        let mut p = global_instance();
+        p.terms.push(Term::Implicit(0));
+        p.terms.push(Term::Project(11, 2));
+        p.terms.push(Term::Project(12, 2));
+        p.terms.push(Term::Mop {
+            op: Op::Add,
+            operands: vec![13, 14],
+            res: MRes::Keep(0),
+            owner: None,
+        });
+        p.terms.push(Term::Conv {
+            operand: 15,
+            family: 0,
+            unit: 0,
+            to_num: true,
+        });
+        p.defs[1].results.push(result(1, number(), 16));
+        let checked = checked(&p);
+        assert!(is_path(&checked.origins[15], 11, &[]));
+    }
+
+    /// `e.s = map([w], y. (y.r + y.r) in unit0)`, where the two reads of `y` are distinct
+    /// nodes (terms 11 and 12): an element binder is the same term wherever its node is.
+    #[test]
+    fn two_nodes_of_one_binder_size_a_kept_operation_alike() {
+        let mut p = sized_by_paths();
+        let b = p.binders.len();
+        p.binders.push(1);
+        p.terms.push(Term::ListLit(vec![4]));
+        p.terms.push(Term::Bound(b));
+        p.terms.push(Term::Bound(b));
+        p.terms.push(Term::Project(11, 2));
+        p.terms.push(Term::Project(12, 2));
+        p.terms.push(Term::Mop {
+            op: Op::Add,
+            operands: vec![13, 14],
+            res: MRes::Keep(0),
+            owner: None,
+        });
+        p.terms.push(Term::Conv {
+            operand: 15,
+            family: 0,
+            unit: 0,
+            to_num: true,
+        });
+        p.terms.push(Term::Map {
+            list: 10,
+            binder: b,
+            body: 16,
+        });
+        let numbers = Ty {
+            lists: 1,
+            base: number().base,
+        };
+        p.defs[1].results.push(result(1, numbers, 17));
+        let checked = checked(&p);
+        assert!(is_path(&checked.origins[15], 11, &[]));
     }
 
     /// `sized_by_paths` with `first(map([w], y. veto))` in `e` (term 13), a record of

@@ -199,6 +199,7 @@ theorem rowsA_rel (hext : Extends σ σ') (hev : StableEv σ σ' ev ev') (fr : F
     | rows n => exact RelA.refl _
     | value v => exact RelA.refl _
     | measure n u => exact RelA.refl _
+    | mrange _ _ _ _ => exact RelA.refl _
   | none =>
     cases hdf : pd.default with
     | some t =>
@@ -250,12 +251,34 @@ theorem convA_rel (hev : StableEv σ σ' ev ev') (v : Value S) (F u : Nat) (toNu
     · exact RelA.refl _
   · exact RelA.refl _
 
+theorem rangeA_rel {lo lo' hi hi' : Analysis S} (hlo : RelA σ σ' lo lo') (hhi : RelA σ σ' hi hi') :
+    RelA σ σ' (rangeA pr lo hi) (rangeA pr lo' hi') :=
+  strict_rel [(lo, lo'), (hi, hi')] Prod.fst Prod.snd (by
+    intro x hx
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl
+    · exact hlo
+    · exact hhi) _
+
 theorem argA_rel (hev : StableEv σ σ' ev ev') (fr : Frame S) (e : Lazy S) :
     RelA σ σ' (argA P pr C ev fr e) (argA P pr C ev' fr e) := by
   unfold argA
   split
   · exact sizedA_rel P pr hev _ _ _ _
+  · exact rangeA_rel pr (sizedA_rel P pr hev _ _ _ _) (sizedA_rel P pr hev _ _ _ _)
   · exact force_rel P pr C hev _
+
+theorem reqOwnerA_rel (hev : StableEv σ σ' ev ev') (fr : Frame S) (pd : ParamDecl S K)
+    (fam : Family S) {k k' : Option (Inst S) → Analysis S} (hk : ∀ w, RelA σ σ' (k w) (k' w)) :
+    RelA σ σ' (reqOwnerA ev fr pd fam k) (reqOwnerA ev' fr pd fam k') := by
+  unfold reqOwnerA
+  split
+  · apply dependent_rel (hev _ _)
+    intro v _
+    cases v with
+    | inst i => exact hk _
+    | _ => exact RelA.refl _
+  · exact hk _
 
 theorem reqMeasA_rel (hev : StableEv σ σ' ev ev') (fr : Frame S) (pd : ParamDecl S K) (n : S)
     (u : Nat) (key : Key) : RelA σ σ' (reqMeasA P pr ev fr pd n u key) (reqMeasA P pr ev' fr pd n u key) := by
@@ -263,13 +286,21 @@ theorem reqMeasA_rel (hev : StableEv σ σ' ev ev') (fr : Frame S) (pd : ParamDe
   split
   · split
     · split
-      · split
-        · apply dependent_rel (hev _ _)
-          intro v _
-          cases v with
-          | inst i => exact sizedA_rel P pr hev _ _ _ _
-          | _ => exact RelA.refl _
-        · exact sizedA_rel P pr hev _ _ _ _
+      · exact reqOwnerA_rel hev fr pd _ (fun w => sizedA_rel P pr hev _ _ _ _)
+      · exact RelA.refl _
+    · exact RelA.refl _
+  · exact RelA.refl _
+
+theorem reqMRangeA_rel (hev : StableEv σ σ' ev ev') (fr : Frame S) (pd : ParamDecl S K)
+    (nlo : S) (ulo : Nat) (nhi : S) (uhi : Nat) (key : Key) :
+    RelA σ σ' (reqMRangeA P pr ev fr pd nlo ulo nhi uhi key)
+      (reqMRangeA P pr ev' fr pd nlo ulo nhi uhi key) := by
+  unfold reqMRangeA
+  split
+  · split
+    · split
+      · exact reqOwnerA_rel hev fr pd _ (fun w =>
+          rangeA_rel pr (sizedA_rel P pr hev _ _ _ _) (sizedA_rel P pr hev _ _ _ _))
       · exact RelA.refl _
     · exact RelA.refl _
   · exact RelA.refl _
@@ -300,6 +331,8 @@ theorem paramA_rel (hext : Extends σ σ') (hev : StableEv σ σ' ev ev') (fr : 
             · exact refineA_rel pr _ _ _ (RelA.refl _) hb _ _
             · exact RelA.refl _
           | measure n u => exact refineA_rel pr _ _ _ (reqMeasA_rel P pr hev fr pd n u _) hb _ _
+          | mrange nlo ulo nhi uhi =>
+            exact refineA_rel pr _ _ _ (reqMRangeA_rel P pr hev fr pd nlo ulo nhi uhi _) hb _ _
         | none =>
           cases hdf : pd.default with
           | some t =>

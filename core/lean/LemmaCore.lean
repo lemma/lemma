@@ -7,6 +7,7 @@ import LemmaCore.Examples
 import LemmaCore.Soundness
 import LemmaCore.Termination
 import LemmaCore.Provenance
+import LemmaCore.Origin
 
 /-!
 # Lemma core: the mechanized semantics of `CORE.md`
@@ -20,16 +21,24 @@ import LemmaCore.Provenance
 - `LemmaCore.Soundness`: theorem 1 of `CORE.md`, with the typing of terms and values.
 - `LemmaCore.Termination`: theorem 2 of `CORE.md`, with the ranking of terms and values.
 - `LemmaCore.Provenance`: theorem 4 of `CORE.md`, with the justification of veto reasons.
+- `LemmaCore.Origin`: origin soundness (`CORE.md` 12.6), with the origin judgment of
+  `CORE.md` 6.3.
 
 Modeled: measures with their owners (`CORE.md` 3.3: literals, conversions, measure
-arithmetic and folds, request measures, literals sized by the instance they bind),
-literals, `veto`, parameters (arguments, request values, defaults, lists and
+arithmetic and folds, request measures, literals sized by the instance they bind; a
+`sum`, `avg`, `min` or `max` over values of origin several has no owner and a literal
+unit), ranges of measures (`Value.mrange`, `Ty.mrange`: construction, `lower`,
+`upper`, membership, request ranges, range literals sized by the instance they bind,
+spans as conversions of the difference of the ends; ends stored in order,
+`range_ordered`, `reqMRangeA_ordered`), ordered keys (a `sort` key and the elements of
+`min` and `max` have an ordered type, `OrdTy`; ranges are not ordered), literals, `veto`, parameters (arguments, request values, defaults, lists and
 rows, refinements), results, element binders, implicit parameters with providers and
 root bindings (`?now`, `?effective`, globals), projection, application, version
 selection, primitive operators, `and`, `or`, `choose`, `is_veto`, list literals,
 `map`, folds, `filter`, `sort`, `top`, `find`, `first`, `last`, `append`.
 
-Not modeled yet: ranges of measures.
+Not modeled yet: the range refinements of `CORE.md` 4.3 (`lower` / `upper` bounds, span
+`minimum` / `maximum`) and open-ended date ranges (`SUGAR.md` G8).
 
 Proven (`CORE.md` 12), with no axioms beyond Lean's standard ones:
 - 1, type soundness: `LemmaCore.type_soundness`. For a well-typed program
@@ -66,11 +75,36 @@ Proven (`CORE.md` 12), with no axioms beyond Lean's standard ones:
   `Analysis::new` in `core/src/value.rs` asserts: `LemmaCore.ask_sub_opn`.
 
 - 6, dimension soundness: `LemmaCore.dimension_soundness`. In a well-typed program the
-  measure values a sum, difference or comparison combines are of one family; a
-  conversion is within one family by its typing.
+  measure values a sum, difference, comparison, range construction or range membership
+  combines, and the ends of the ranges among them, are of one family; a conversion, and
+  so a span, is within one family by its typing. `LemmaCore.range_dimension_soundness`:
+  a range construction builds a range whose ends are of its type's family.
+  `LemmaCore.fold_dimension_soundness`: the measure values a fold over measures combines
+  are of the result's family.
 
-To prove: origin soundness (`CORE.md` 12.6); 5 and 8 are proven with proof 3
-(`core/VERIFIED.md`).
+- 6, origin soundness: `LemmaCore.origin_soundness`. For a ranked program (as for 2) whose
+  origins are judged (`OrigOK`: every result body, default, provider and global is judged
+  by the origin judgment `Og` of `CORE.md` 6.3 at its declared origin, a request measure is
+  sized as its parameter's declared origin says, and declared origins are paths of the
+  instance), primitives that return booleans and scalars and a request whose rows lie at
+  most `L` segments deep: a ranked term of origin `o` in a ranked frame that keeps the
+  claims of origins (`FrameO`), at every fuel at or above its termination bound, has as a
+  measure value an owner that `o` allows: none for `·`, the frame's instance for
+  `one(self)` (`origin_self`), and for `one(π)` exactly the instance `π` evaluates to in
+  the same frame at every fuel at or above its bound (`origin_term`). A `keep` over
+  operands of one origin `one(π)` or `one(self)` keeps the owner they all share
+  (`keep_owner_term`, `keep_owner_self`). A range has the join of its ends' origins, and
+  `lower`, `upper` and a span the range's (`Og.range`, `Og.rangeEnd`, `og_span`); both
+  ends of a range value have an owner its origin allows (`origin_soundness_range`).
+  `LemmaCore.origin_root` applies it to the root's
+  results, and `LemmaCore.shop_price_owner` to a program with a dynamic unit and an origin
+  term (`shopProgram`, ranked by `shop_ranked`, judged by `shop_origins`).
+
+`LemmaCore.Examples.shopRangeProgram` is a program with a range of measures in a dynamic
+family, well typed (`shopRange_wt`), evaluated on concrete requests (`shop_band`,
+`shop_allowanceLow`, `order_low`).
+
+5 and 8 are proven with proof 3 (`core/VERIFIED.md`).
 
 Build with `nix develop -c lake build` in this directory.
 -/

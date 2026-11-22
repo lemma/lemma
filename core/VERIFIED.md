@@ -113,8 +113,18 @@ once, against the final model:
   the new `Ranked`;
 - done: an operator whose operands all have every type is accepted (`Typed.opVeto`);
 - done: theorem 4, veto provenance (`LemmaCore/Provenance.lean`);
-- open: measures (`CORE.md` 3.3, 4.2, 6.3, 7.10, 7.11): families, owners and origins in
-  the model, theorem 6 and origin soundness.
+- done: measures in the model (`CORE.md` 3.3, 4.2, 7.10, 7.11): families, owners,
+  measure operations and folds (a `min` or `max` over values of origin several is loose,
+  like `sum` and `avg`), ordered keys for `sort`, `min` and `max`, and theorem 6
+  (`dimension_soundness`, `fold_dimension_soundness`);
+- done: origins (`CORE.md` 6.3) in the model and origin soundness
+  (`LemmaCore/Origin.lean`): the origin judgment `Og` and its program conditions
+  `OrigOK`, and `origin_soundness` at fuels at or above the termination bound; the
+  checker does not certify `OrigOK` yet;
+- done in the model: ranges of measures (`CORE.md` 3.1, 4.1, 7.11): range values and
+  types, construction, `lower`, `upper`, membership, request ranges, range literals sized
+  by the instance they bind, and every theorem over them; the checker and the evaluator
+  of `lemma-ir` do not have them yet.
 
 Theorems 5 (explanation faithfulness) and 8 (sharing is invisible) are about the
 evaluator's demanded set and memo table, which the model does not have. They are proven
@@ -180,12 +190,18 @@ Measures follow `CORE.md` 3.3 with the owner in the value. The model's forms:
   are all literal is static.
 - **Values.** `Value.meas q F u w`: base magnitude `q : S`, family `F`, display unit `u`,
   owner `w : Option Inst` (the instance whose scales size it; none for a static family,
-  and for a value of origin `several`).
+  and for a value of origin `several`). `Value.mrange lo hi`: a range of measures, whose
+  ends are measures with their own units and owners (`Value::Range` of `core/src/value.rs`).
 - **Types.** `Ty.measure F sized`: `sized` is that every value of the term has an owner
-  (or `F` is static), which a conversion to a dynamic unit needs. Origins (`CORE.md` 6.3)
-  are a separate static judgment, `Orig`, over terms: `·`, `one π` or `several`; typing
-  reads it where the origin decides the type (a sum is sized when both origins are one
-  and the same, a conversion to a dynamic unit needs `one π`).
+  (or `F` is static), which a conversion to a dynamic unit needs. `Ty.mrange F sized`: a
+  range of measures of `F`, sized when both ends are; it is not a base type, so no
+  primitive takes it. The typing does not
+  read origins: the checker decides from them what the term records (`keep` or `loose`
+  for a sum, the sized flag of a conversion's operand). Origins (`CORE.md` 6.3) are a
+  separate static judgment, `Og` in `LemmaCore/Origin.lean`, over terms, with origins
+  `Orig`: `·`, `one π` (`π` is `self` or a term) or `several`, element origins of lists,
+  and the definitions of an instance term (`OTy.inst`, which a projection reads to lift
+  only the fields of its record's definitions).
 - **Terms.**
   - `measLit n F u own ownTerm`: the literal `n u`, sized by its owner: `static`, `self`
     (the frame's instance), `term` (the instance `ownTerm` evaluates to) or `callee` (the
@@ -198,14 +214,57 @@ Measures follow `CORE.md` 3.3 with the owner in the value. The model's forms:
     a quotient of one family, a date shifted by a duration), `keep k` (the family, unit and
     owner of operand `k`: scaling, `abs`, rounding, a sum of origin one), `loose u` (a sum
     of origin several: no owner, literal unit `u`), `fresh G u own` (a product or power
-    into family `G`, unit `u`, owner from `own` and `ownTerm`).
-  - Folds over measures carry the same `res`; an empty sum is its zero literal.
+    into family `G`, unit `u`, owner from `own` and `ownTerm`), `range` (the range of the
+    two measure operands, ends swapped when the first is above the second, as `RangeOf`),
+    `bound up` (the upper or lower end of the range operand), `member` (whether the
+    measure operand lies in the range operand: at or above the lower end and below the
+    upper end, as `In`). Incomparable ends veto with `computation`.
+  - Spans need no term of their own. The span of a range of measures, `r as u`, is
+    `conv (mop sub [upper r, lower r] res) F u toNum`, with `res` `keep 0` for a range of
+    origin `·` or `one π` and `loose u'` in a literal unit for origin several. The span of a
+    date range is `conv (mop spanDuration|spanCalendar [r] (fresh G u own)) G u toNum`, a
+    fresh value of the duration or calendar family `G` at its scope origin.
+  - `mfold k l b body res zero`: `sum`, `avg`, `min` or `max` over measures, with `res`
+    `keep` (one origin: a sum or average keeps the first element's family, unit and owner,
+    a pick keeps the picked element's) or `loose u` (origin several: the total, or the
+    picked element's base magnitude, in literal unit `u` with no owner, of type
+    `measure F false`: `Typed.mfoldSumLoose`, `mfoldAvgLoose`, `mfoldPickLoose`). An
+    empty sum is its zero literal; an empty `avg`, `min` or `max` is a computation veto.
+    The body of a fold is ranked at its own type (`Bnd.mfold`), so a loose fold over
+    sized elements (a row field, a binder) is ranked.
   - A request value of a measure parameter is a magnitude in a unit, sized by the
-    parameter's origin when read.
-- **Theorems.** Type soundness and termination cover the new forms; theorem 6
-  (dimension soundness) follows from the typing of `mop` and `conv`, which admits only
-  one family for `+`, `-`, comparisons and conversions; origin soundness states that a
-  term of origin `one π` evaluates to a value whose owner is the instance `π` evaluates to.
+    parameter's origin when read. A request value of a range parameter is two magnitudes
+    in units (`ReqVal.mrange`), both sized so, then ordered as construction orders them
+    (`reqMRangeA`). Any other shape, a unit outside the family or a magnitude that is not
+    a number is the veto `badRequest`.
+  - An argument that is a range of two literals sized by the instance it binds is sized
+    with that instance's scales, as a single such literal is (`argA`, `CalleeLit`).
+- **Ordered keys.** A `sort` key, and the elements of a scalar `min` or `max`, have an
+  ordered type (`OrdTy`): a measure, or a scalar of a kind `PrimTyping.ordered` admits
+  (numbers, ratios and dates in `core/src/check.rs`: `Term::Sort`, `fold_type`).
+  Booleans, lists, instances and ranges of measures have no order. Measures are ordered,
+  so a measure `min` or `max` needs no further condition.
+- **Theorems.** Type soundness, termination, stability, provenance and the invariants
+  cover the new forms; theorem 6 (dimension soundness) follows from the typing of `mop`
+  and `conv`, which admits only one family for `+`, `-`, comparisons, range construction,
+  range membership and conversions (`dimension_soundness`, `range_dimension_soundness`),
+  and of `mfold`, whose elements are of the result's family (`fold_dimension_soundness`).
+  Ranges are stored in order (`CORE.md` 3.1), which the typing does not carry: a range
+  built by construction or read from a request has its lower end at or below its upper
+  end, for primitives whose `compare` is a total preorder (`range_ordered`,
+  `reqMRangeA_ordered`). Origin
+  soundness (`origin_soundness`, `origin_term`) states that in a ranked program whose
+  origins are judged (`OrigOK`), at every fuel at or above the termination bound, a term
+  of origin `one π` evaluates to a value whose owner is the instance `π` evaluates to in
+  the same frame there, a term of origin `one(self)` to one owned by the frame's
+  instance, and a term of origin `·` to one with no owner; the operands of a `keep` of
+  one origin share their owner (`keep_owner_term`, `keep_owner_self`). Below the bound
+  the claim does not hold in general: evaluation is not monotone in fuel (`isVeto` of a
+  term that runs out of fuel is `true`). A range of measures has the join of its ends'
+  origins, and `lower`, `upper` and a span have the range's origin (`Og.range`,
+  `Og.rangeEnd`, `og_span`); both ends of a range value of origin `one π` are owned by
+  the instance `π` evaluates to (`origin_soundness_range`).
 
-Not covered yet: ranges of measures (`range(measure(F))`): a range is a primitive
-scalar, which cannot carry the owners of its ends.
+Not covered yet: the range refinements of `CORE.md` 4.3 (`lower` / `upper` bounds and
+span `minimum` / `maximum`) and open-ended date ranges (`SUGAR.md` G8). Ranges of
+numbers, ratios, dates and times stay primitive scalars of `S`.

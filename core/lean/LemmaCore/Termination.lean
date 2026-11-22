@@ -317,8 +317,9 @@ inductive Bnd : Nat → Option Nat → RCtx K → Nat → Term S → Ty K → Pr
   /-- `tys` gives each operand a type. -/
   | mop {α pt Γ ρ o ts res owner ty ds} {tys : Term S → Ty K} : (∀ t ∈ ts, Bnd α pt Γ ρ t (tys t)) →
       (∀ t, owner = some t → Bnd α pt Γ ρ t (.inst ds)) → Bnd α pt Γ ρ (.mop o ts res owner) ty
-  | mfold {α pt Γ ρ ρl k l b body res zero te ty} : ρl < ρ → Bnd α pt Γ ρl l (.list te) →
-      Bnd α pt (Γ.push b ρl te (rowList P l)) ρ body ty →
+  /-- The body has its own type: a loose fold over sized measures is not sized. -/
+  | mfold {α pt Γ ρ ρl k l b body res zero te tb ty} : ρl < ρ → Bnd α pt Γ ρl l (.list te) →
+      Bnd α pt (Γ.push b ρl te (rowList P l)) ρ body tb →
       (∀ z, zero = some z → Bnd α pt Γ ρ z ty) → Bnd α pt Γ ρ (.mfold k l b body res zero) ty
 
 /-- A ranked program: every member's terms are bounded by its rank and the height of its
@@ -349,14 +350,15 @@ structure Ranked : Prop where
   scales : ∀ (F : Nat) (fam : Family S) (u : Nat) (t : Term S), P.families[F]? = some fam →
     fam.units[u]? = some (.term t) →
     (∃ ty, Bnd P Q (Q.ht fam.owner) none [] (Q.rank (.scale F u)) t ty) ∧ t.size + 1 < Q.W
-  /-- A measure parameter's origin is bounded by the parameter's rank, and so are the
-  scales of its family's units. -/
+  /-- A measure or range parameter's origin is bounded by the parameter's rank, and so
+  are the scales of its family's units. -/
   origins : ∀ (d : Nat) (dd : Def S K) (i : Nat) (pd : ParamDecl S K) (t : Term S),
     P.defs[d]? = some dd → dd.params[i]? = some pd → pd.origin = some t →
     (∃ ds, Bnd P Q (Q.ht d) none [] (Q.rank (.param d i)) t (.inst ds)) ∧ t.size + 1 < Q.W
   measParams : ∀ (d : Nat) (dd : Def S K) (i : Nat) (pd : ParamDecl S K) (F : Nat) (s : Bool)
     (fam : Family S) (u : Nat) (t : Term S), P.defs[d]? = some dd → dd.params[i]? = some pd →
-    pd.ty = .measure F s → P.families[F]? = some fam → fam.units[u]? = some (.term t) →
+    (pd.ty = .measure F s ∨ pd.ty = .mrange F s) → P.families[F]? = some fam →
+    fam.units[u]? = some (.term t) →
     Q.rank (.scale F u) < Q.rank (.param d i)
 
 end Judgment
@@ -384,6 +386,14 @@ mutual
     /-- A measure, without an owner or owned by a ranked instance. -/
     | measNone {c q F u ty} : ValR P Q c (.meas q F u none) ty
     | measSome {c q F u i ℓ η lam ty} : InstR P Q i ℓ η lam → ValR P Q c (.meas q F u (some i)) ty
+    /-- A range of two measures, each without an owner or owned by a ranked instance. -/
+    | mrange {c qlo Flo ulo wlo qhi Fhi uhi whi ty} : OwnR P Q wlo → OwnR P Q whi →
+        ValR P Q c (.mrange (.meas qlo Flo ulo wlo) (.meas qhi Fhi uhi whi)) ty
+
+  /-- The owner of a measure: none, or a ranked instance. -/
+  inductive OwnR (P : Program S K) (Q : Cfg) : Option (Inst S) → Prop
+    | none : OwnR P Q none
+    | some {i ℓ η lam} : InstR P Q i ℓ η lam → OwnR P Q (some i)
 
   /-- A thunk with cap `c`: evaluating it has a measure below `c`. -/
   inductive LazyR (P : Program S K) (Q : Cfg) : Nat → Lazy S → Ty K → Prop
@@ -459,22 +469,24 @@ def Agree (c : Nat) (ty : Ty K) (a a' : Analysis S) : Prop :=
 
 variable (pr : Prim S K) (C : Ctx S) (σ : Request S)
 
-/-- Fuels `n` and `n'` agree on every demand with a measure below `μ`, and its outcome has
-the demand's measure as cap: a ranked term in a ranked frame, and a read of a field of a
-ranked instance in its own frame, whose measure is that of the instance's arguments. -/
-def GoodEv (μ n n' : Nat) : Prop :=
+/-- Fuel `n` and the evaluator `ev'` agree on every demand with a measure below `μ`, and its
+outcome has the demand's measure as cap: a ranked term in a ranked frame, and a read of a
+field of a ranked instance in its own frame, whose measure is that of the instance's
+arguments. `ev'` is another fuel (`eval_good`), or `eval n` restricted to these demands
+(origin soundness, `LemmaCore.Origin`). -/
+def GoodEv (μ n : Nat) (ev' : Frame S → Term S → Analysis S) : Prop :=
   (∀ (fr : Frame S) (Γ : RCtx K) (α lam : Nat) (pt : Option Nat) (ρ ℓ : Nat) (t : Term S)
     (ty : Ty K), FrameR P Q fr Γ α lam → Bnd P Q α pt Γ ρ t ty →
     DemOK Q Γ lam pt ℓ t → Q.meas ρ ℓ (Q.hgt fr.inst.path) t.size < μ →
     Agree P Q (Q.meas ρ ℓ (Q.hgt fr.inst.path) t.size) ty
-      (eval P pr C σ n fr t) (eval P pr C σ n' fr t)) ∧
+      (eval P pr C σ n fr t) (ev' fr t)) ∧
   (∀ (i : Inst S) (ℓ η lam : Nat) (dd : Def S K) (f : String) (ft : Term S) (ρ : Nat)
     (ty : Ty K), InstR P Q i ℓ η lam → P.defs[i.def_]? = some dd →
     fieldTerm dd f i.def_ = some ft → Bnd P Q 0 none [] (ρ + 1) ft ty →
     Q.meas ρ ℓ η (Q.W - 1) < μ →
     Agree P Q (Q.meas ρ ℓ η (Q.W - 1)) ty
-      (eval P pr C σ n (instFrame i dd) ft) (eval P pr C σ n' (instFrame i dd) ft)) ∧
-  μ ≤ n ∧ μ ≤ n'
+      (eval P pr C σ n (instFrame i dd) ft) (ev' (instFrame i dd) ft)) ∧
+  μ ≤ n
 
 end Defs
 
@@ -564,6 +576,7 @@ theorem ValR.mono {c c' : Nat} {v : Value S} {ty : Ty K} (h : ValR P Q c v ty)
   | inst hi hm => exact ValR.inst hi hm
   | measNone => exact ValR.measNone
   | measSome hi => exact ValR.measSome hi
+  | mrange hlo hhi => exact ValR.mrange hlo hhi
 
 theorem OutR.mono {c c' : Nat} {o : Outcome S} {ty : Ty K} (h : OutR P Q c o ty)
     (hc : c ≤ c') : OutR P Q c' o ty := by
@@ -1087,7 +1100,7 @@ end Combinators
 section Step
 
 variable {P : Program S K} {Q : Cfg} {pr : Prim S K} {C : Ctx S} {σ : Request S}
-  {μ n n' : Nat}
+  {μ n : Nat} {ev' : Frame S → Term S → Analysis S}
 
 theorem instFrame_inst {i : Inst S} {dd : Def S K} : (instFrame i dd).inst = i := rfl
 
@@ -1112,25 +1125,25 @@ theorem read_pos {dd : Def S K} {f : String} {di ρ : Nat} {ft : Term S} {ty : T
   · cases hb with | param _ _ hlt => omega
   · cases hb with | result _ _ hlt => omega
 
-theorem call_agree (hev : GoodEv P Q pr C σ μ n n') {fr : Frame S} {Γ : RCtx K} {α lam : Nat}
+theorem call_agree (hev : GoodEv P Q pr C σ μ n ev') {fr : Frame S} {Γ : RCtx K} {α lam : Nat}
     {pt : Option Nat} {ρ ℓ : Nat} {t : Term S} {ty : Ty K} {c : Nat}
     (hfr : FrameR P Q fr Γ α lam) (ht : Bnd P Q α pt Γ ρ t ty) (hd : DemOK Q Γ lam pt ℓ t)
     (hlt : Q.meas ρ ℓ (Q.hgt fr.inst.path) t.size < μ)
     (hc : Q.meas ρ ℓ (Q.hgt fr.inst.path) t.size ≤ c) :
-    Agree P Q c ty (eval P pr C σ n fr t) (eval P pr C σ n' fr t) :=
+    Agree P Q c ty (eval P pr C σ n fr t) (ev' fr t) :=
   (hev.1 fr Γ α lam pt ρ ℓ t ty hfr ht hd hlt).mono hc
 
-theorem read_agree (hev : GoodEv P Q pr C σ μ n n') {i : Inst S} {ℓ η lam : Nat}
+theorem read_agree (hev : GoodEv P Q pr C σ μ n ev') {i : Inst S} {ℓ η lam : Nat}
     {dd : Def S K} {f : String} {ft : Term S} {ρ : Nat} {ty : Ty K} {c : Nat}
     (hi : InstR P Q i ℓ η lam) (hd : P.defs[i.def_]? = some dd)
     (hf : fieldTerm dd f i.def_ = some ft) (hb : Bnd P Q 0 none [] (ρ + 1) ft ty)
     (hlt : Q.meas ρ ℓ η (Q.W - 1) < μ) (hc : Q.meas ρ ℓ η (Q.W - 1) ≤ c) :
-    Agree P Q c ty (eval P pr C σ n (instFrame i dd) ft) (eval P pr C σ n' (instFrame i dd) ft) :=
+    Agree P Q c ty (eval P pr C σ n (instFrame i dd) ft) (ev' (instFrame i dd) ft) :=
   (hev.2.1 i ℓ η lam dd f ft ρ ty hi hd hf hb hlt).mono hc
 
-theorem force_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n n') {e : Lazy S}
+theorem force_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n ev') {e : Lazy S}
     {c : Nat} {ty : Ty K} (he : LazyR P Q c e ty) (hc : c ≤ μ) :
-    Agree P Q c ty (force P pr C (eval P pr C σ n) e) (force P pr C (eval P pr C σ n') e) := by
+    Agree P Q c ty (force P pr C (eval P pr C σ n) e) (force P pr C ev' e) := by
   cases he with
   | val hv hle => exact ⟨rfl, ValR.mono (P := P) hv hle⟩
   | veto hr => exact ⟨rfl, hr⟩
@@ -1163,11 +1176,11 @@ theorem rowInst_R (hR : Ranked P Q) (hσ : ∀ k m, σ k = some (.rows m) → k.
 
 /-- The scale of a unit: a literal, or the scale term in the owner's frame, below the
 scale's band. -/
-theorem scaleA_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n n') {F u : Nat}
+theorem scaleA_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n ev') {F u : Nat}
     {w : Option (Inst S)} (hw : ∀ i, w = some i → ∃ ℓ η lam, InstR P Q i ℓ η lam)
     (hc : ∀ fam t, P.families[F]? = some fam → fam.units[u]? = some (.term t) →
       Q.band (Q.rank (.scale F u)) ≤ μ) :
-    scaleA P (eval P pr C σ n) F u w = scaleA P (eval P pr C σ n') F u w ∧
+    scaleA P (eval P pr C σ n) F u w = scaleA P ev' F u w ∧
       (scaleA P (eval P pr C σ n) F u w).outcome ≠ .veto .outOfFuel := by
   unfold scaleA
   split
@@ -1207,15 +1220,50 @@ theorem ownerR {w : Option (Inst S)} (hw : ∀ i, w = some i → ∃ ℓ η lam,
     obtain ⟨_, _, _, hi⟩ := hw i rfl
     exact ValR.measSome hi
 
-theorem sizedA_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n n') {m : S} {F u : Nat}
+theorem ownR_of {w : Option (Inst S)} (hw : ∀ i, w = some i → ∃ ℓ η lam, InstR P Q i ℓ η lam) :
+    OwnR P Q w := by
+  cases w with
+  | none => exact OwnR.none
+  | some i =>
+    obtain ⟨_, _, _, hi⟩ := hw i rfl
+    exact OwnR.some hi
+
+theorem OwnR.elim {w : Option (Inst S)} (h : OwnR P Q w) :
+    ∀ i, w = Option.some i → ∃ ℓ η lam, InstR P Q i ℓ η lam := by
+  intro i hi
+  subst hi
+  cases h with
+  | some hi => exact ⟨_, _, _, hi⟩
+
+theorem ValR.measR {c : Nat} {qq : S} {F u : Nat} {w : Option (Inst S)} {ty : Ty K}
+    (h : OwnR P Q w) : ValR P Q c (.meas qq F u w) ty := ownerR h.elim
+
+theorem ValR.ownR {c : Nat} {qq : S} {F u : Nat} {w : Option (Inst S)} {ty : Ty K}
+    (h : ValR P Q c (.meas qq F u w) ty) : OwnR P Q w := by
+  cases h with
+  | measNone => exact OwnR.none
+  | measSome hi => exact OwnR.some hi
+
+/-- A range of two ranked values is ranked at every type: a range of measures, whose
+owners are their operands'. -/
+theorem range_R {pr : Prim S K} {o : Op} {w : Option (Inst S)} {a b : Value S} {c : Nat}
+    {ta tb ty : Ty K} (ha : ValR P Q c a ta) (hb : ValR P Q c b tb) :
+    OutR P Q c (mopOutcome pr o .range w [a, b]) ty := by
+  cases a <;> cases b <;> simp only [mopOutcome] <;> try exact outR_veto (by simp)
+  split
+  · exact ValR.mrange hb.ownR ha.ownR
+  · exact ValR.mrange ha.ownR hb.ownR
+  · exact outR_veto (by simp)
+
+theorem sizedA_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n ev') {m : S} {F u : Nat}
     {w : Option (Inst S)} {c : Nat} {ty : Ty K}
     (hw : ∀ i, w = some i → ∃ ℓ η lam, InstR P Q i ℓ η lam)
     (hc : ∀ fam t, P.families[F]? = some fam → fam.units[u]? = some (.term t) →
       Q.band (Q.rank (.scale F u)) ≤ μ) :
-    Agree P Q c ty (sizedA P pr (eval P pr C σ n) m F u w) (sizedA P pr (eval P pr C σ n') m F u w) := by
+    Agree P Q c ty (sizedA P pr (eval P pr C σ n) m F u w) (sizedA P pr ev' m F u w) := by
   obtain ⟨he, hne⟩ := scaleA_agree hR hev hw hc
   apply strict_agree (xs := [()]) (F := fun _ => scaleA P (eval P pr C σ n) F u w)
-    (F' := fun _ => scaleA P (eval P pr C σ n') F u w) (fun _ _ => he) (fun _ _ => hne)
+    (F' := fun _ => scaleA P ev' F u w) (fun _ _ => he) (fun _ _ => hne)
   intro vs _
   simp only [sizeOutcome]
   split
@@ -1226,12 +1274,30 @@ theorem sizedA_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n n') {m : S
     · exact outR_veto (by simp)
   · exact outR_veto (by simp)
 
+/-- A range of two analyses that agree: its value is a ranked range. -/
+theorem rangeA_agree {lo lo' hi hi' : Analysis S} {c : Nat} {ty t₁ t₂ : Ty K}
+    (hlo : Agree P Q c t₁ lo lo') (hhi : Agree P Q c t₂ hi hi') :
+    Agree P Q c ty (rangeA pr lo hi) (rangeA pr lo' hi') := by
+  obtain ⟨rfl, ho₁⟩ := hlo
+  obtain ⟨rfl, ho₂⟩ := hhi
+  refine ⟨rfl, strict_out ?_ ?_⟩
+  · intro a ha
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl
+    · exact ho₁.ne
+    · exact ho₂.ne
+  · intro vs hvs
+    rcases vs with _ | ⟨v₁, _ | ⟨v₂, _ | _⟩⟩ <;> simp at hvs
+    rw [hvs.1] at ho₁
+    rw [hvs.2] at ho₂
+    exact range_R ho₁ ho₂
+
 /-- A conversion of a ranked measure value. -/
-theorem convA_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n n') {v : Value S} {c' c : Nat}
+theorem convA_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n ev') {v : Value S} {c' c : Nat}
     {ty' ty : Ty K} {F u : Nat} {toNum : Bool} (hv : ValR P Q c' v ty')
     (hc : ∀ fam t, P.families[F]? = some fam → fam.units[u]? = some (.term t) →
       Q.band (Q.rank (.scale F u)) ≤ μ) :
-    Agree P Q c ty (convA P pr (eval P pr C σ n) v F u toNum) (convA P pr (eval P pr C σ n') v F u toNum) := by
+    Agree P Q c ty (convA P pr (eval P pr C σ n) v F u toNum) (convA P pr ev' v F u toNum) := by
   unfold convA
   split
   · rename_i q F' u0 w
@@ -1245,7 +1311,7 @@ theorem convA_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n n') {v : Va
       subst hF
       obtain ⟨he, hne⟩ := scaleA_agree hR hev hw hc
       apply strict_agree (xs := [()]) (F := fun _ => scaleA P (eval P pr C σ n) F' u w)
-        (F' := fun _ => scaleA P (eval P pr C σ n') F' u w) (fun _ _ => he) (fun _ _ => hne)
+        (F' := fun _ => scaleA P ev' F' u w) (fun _ _ => he) (fun _ _ => hne)
       intro vs _
       simp only [convOutcome]
       split
@@ -1261,10 +1327,12 @@ theorem convA_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n n') {v : Va
   · exact agree_bug
 
 /-- An argument as its parameter reads it, in the parameter's instance frame. -/
-theorem argA_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n n') {fr : Frame S}
+theorem argA_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n ev') {fr : Frame S}
     {e : Lazy S} {c : Nat} {ty : Ty K} (hfi : ∃ ℓ η lam, InstR P Q fr.inst ℓ η lam)
     (he : LazyR P Q c e ty) (hc : c ≤ μ) :
-    Agree P Q c ty (argA P pr C (eval P pr C σ n) fr e) (argA P pr C (eval P pr C σ n') fr e) := by
+    Agree P Q c ty (argA P pr C (eval P pr C σ n) fr e) (argA P pr C ev' fr e) := by
+  have hw : ∀ i, some fr.inst = some i → ∃ ℓ η lam, InstR P Q i ℓ η lam :=
+    fun i h => by obtain rfl := Option.some_inj.1 h; exact hfi
   unfold argA
   split
   · rename_i f m F u o
@@ -1272,65 +1340,127 @@ theorem argA_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n n') {fr : Fr
     | eval hfr hb hd hlt =>
       cases hb with
       | measLit hsc _ =>
-        refine sizedA_agree hR hev (fun i h => by obtain rfl := Option.some_inj.1 h; exact hfi) ?_
+        refine sizedA_agree hR hev hw ?_
         intro fam t hfam ht
         exact Nat.le_trans (band_le Q (hsc fam t hfam ht)) (Nat.le_trans (Nat.le_of_lt hlt) hc)
+  · rename_i f m₁ F₁ u₁ o₁ m₂ F₂ u₂ o₂
+    cases he with
+    | eval hfr hb hd hlt =>
+      cases hb with
+      | @mop _ _ _ _ _ _ _ _ _ _ tys hts _ =>
+        have hlit : ∀ m F u o, Term.measLit m F u .callee o ∈
+            [Term.measLit m₁ F₁ u₁ .callee o₁, Term.measLit m₂ F₂ u₂ .callee o₂] →
+            Agree P Q c ty
+              (sizedA P pr (eval P pr C σ n) m F u (some fr.inst)) (sizedA P pr ev' m F u (some fr.inst)) := by
+          intro m F u o hm
+          have hbm := hts _ hm
+          cases hbm with
+          | measLit hsc _ =>
+            refine sizedA_agree hR hev hw ?_
+            intro fam t hfam ht
+            exact Nat.le_trans (band_le Q (hsc fam t hfam ht)) (Nat.le_trans (Nat.le_of_lt hlt) hc)
+        exact rangeA_agree (hlit m₁ F₁ u₁ o₁ List.mem_cons_self)
+          (hlit m₂ F₂ u₂ o₂ (List.mem_cons_of_mem _ List.mem_cons_self))
   · exact force_agree hR hev he hc
 
+/-- The owner of a request value: the instance of the parameter's origin, read below the
+parameter's cap, or the parameter's own instance. -/
+theorem reqOwnerA_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n ev') {i : Inst S}
+    {ℓ η lo : Nat} {dd : Def S K} {j : Nat} {pd : ParamDecl S K} {fam : Family S} {ty : Ty K}
+    {k k' : Option (Inst S) → Analysis S}
+    (hi : InstR P Q i ℓ η lo) (hd : P.defs[i.def_]? = some dd) (hpd : dd.params[j]? = some pd)
+    (hμ : Q.meas (Q.rank (.param i.def_ j)) ℓ η (Q.W - 1) ≤ μ)
+    (hk : ∀ w, (∀ x, w = some x → ∃ ℓ η lam, InstR P Q x ℓ η lam) →
+      Agree P Q (Q.meas (Q.rank (.param i.def_ j)) ℓ η (Q.W - 1)) ty (k w) (k' w)) :
+    Agree P Q (Q.meas (Q.rank (.param i.def_ j)) ℓ η (Q.W - 1)) ty
+      (reqOwnerA (eval P pr C σ n) (instFrame i dd) pd fam k)
+      (reqOwnerA ev' (instFrame i dd) pd fam k') := by
+  have hfr := instFrame_R hR hi hd
+  unfold reqOwnerA
+  split
+  · rename_i t ht
+    obtain ⟨⟨ds, hb⟩, hs⟩ := hR.origins _ dd j pd t hd hpd ht
+    have h1 := meas_mono Q (Nat.le_refl (Q.rank (.param i.def_ j))) (Nat.zero_le ℓ) hi.hgt_le
+      (Nat.le_refl t.size)
+    have h2 := meas_size Q (ρ := Q.rank (.param i.def_ j)) (ℓ := ℓ) (η := η)
+      (s := Q.W - 1) (s' := t.size) (by omega)
+    obtain ⟨he, ho⟩ := call_agree (ℓ := 0)
+      (c := Q.meas (Q.rank (.param i.def_ j)) ℓ η (Q.W - 1)) hev hfr hb
+      ⟨by simp; omega, by unfold Cfg.lev; omega, fun _ h => by cases h⟩
+      (by simp only [instFrame_inst]; omega) (by simp only [instFrame_inst]; omega)
+    apply dependent_agree he ho.ne
+    intro v hv
+    rw [hv] at ho
+    cases v with
+    | inst i' =>
+      obtain ⟨⟨_, _, _, hi'⟩, _⟩ := ValR.inst_elim ho
+      exact hk _ (fun x h => by obtain rfl := Option.some_inj.1 h; exact ⟨_, _, _, hi'⟩)
+    | _ => exact agree_bug
+  · exact hk _ (fun x h => by
+      split at h
+      · cases h
+      · obtain rfl := Option.some_inj.1 h; exact ⟨_, _, _, hi⟩)
+
+/-- The scales of a measure or range parameter's family are read below the parameter's
+cap. -/
+theorem measParam_band (hR : Ranked P Q) {i : Inst S} {ℓ η : Nat} {dd : Def S K} {j : Nat}
+    {pd : ParamDecl S K} {F : Nat} {s : Bool} (hd : P.defs[i.def_]? = some dd)
+    (hpd : dd.params[j]? = some pd) (hty : pd.ty = .measure F s ∨ pd.ty = .mrange F s)
+    (hμ : Q.meas (Q.rank (.param i.def_ j)) ℓ η (Q.W - 1) ≤ μ) (u : Nat) :
+    ∀ fam t, P.families[F]? = some fam → fam.units[u]? = some (.term t) →
+      Q.band (Q.rank (.scale F u)) ≤ μ := by
+  intro fam t hfam ht
+  have := hR.measParams _ dd j pd F s fam u t hd hpd hty hfam ht
+  exact Nat.le_trans (band_le Q this) hμ
+
 /-- A request measure, sized by the parameter's origin or instance. -/
-theorem reqMeasA_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n n') {i : Inst S}
+theorem reqMeasA_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n ev') {i : Inst S}
     {ℓ η lo : Nat} {dd : Def S K} {j : Nat} {pd : ParamDecl S K} {m : S} {u : Nat} {key : Key}
     (hi : InstR P Q i ℓ η lo) (hd : P.defs[i.def_]? = some dd) (hpd : dd.params[j]? = some pd)
     (hμ : Q.meas (Q.rank (.param i.def_ j)) ℓ η (Q.W - 1) ≤ μ) :
     Agree P Q (Q.meas (Q.rank (.param i.def_ j)) ℓ η (Q.W - 1)) pd.ty
       (reqMeasA P pr (eval P pr C σ n) (instFrame i dd) pd m u key)
-      (reqMeasA P pr (eval P pr C σ n') (instFrame i dd) pd m u key) := by
-  have hfr := instFrame_R hR hi hd
+      (reqMeasA P pr ev' (instFrame i dd) pd m u key) := by
   unfold reqMeasA
   split
   · rename_i F s hty
-    have hsc : ∀ fam t, P.families[F]? = some fam → fam.units[u]? = some (.term t) →
-        Q.band (Q.rank (.scale F u)) ≤ μ := by
-      intro fam t hfam ht
-      have := hR.measParams _ dd j pd F s fam u t hd hpd hty hfam ht
-      exact Nat.le_trans (band_le Q this) hμ
+    have hsc := measParam_band hR hd hpd (Or.inl hty) hμ u
     split
     · split
-      · split
-        · rename_i t ht
-          obtain ⟨⟨ds, hb⟩, hs⟩ := hR.origins _ dd j pd t hd hpd ht
-          have h1 := meas_mono Q (Nat.le_refl (Q.rank (.param i.def_ j))) (Nat.zero_le ℓ) hi.hgt_le
-            (Nat.le_refl t.size)
-          have h2 := meas_size Q (ρ := Q.rank (.param i.def_ j)) (ℓ := ℓ) (η := η)
-            (s := Q.W - 1) (s' := t.size) (by omega)
-          obtain ⟨he, ho⟩ := call_agree (ℓ := 0)
-            (c := Q.meas (Q.rank (.param i.def_ j)) ℓ η (Q.W - 1)) hev hfr hb
-            ⟨by simp; omega, by unfold Cfg.lev; omega, fun _ h => by cases h⟩
-            (by simp only [instFrame_inst]; omega) (by simp only [instFrame_inst]; omega)
-          apply dependent_agree he ho.ne
-          intro v hv
-          rw [hv] at ho
-          cases v with
-          | inst i' =>
-            obtain ⟨⟨_, _, _, hi'⟩, _⟩ := ValR.inst_elim ho
-            exact sizedA_agree hR hev (fun x h => by obtain rfl := Option.some_inj.1 h; exact ⟨_, _, _, hi'⟩) hsc
-          | _ => exact agree_bug
-        · exact sizedA_agree hR hev (fun x h => by
-            split at h
-            · cases h
-            · obtain rfl := Option.some_inj.1 h; exact ⟨_, _, _, hi⟩) hsc
+      · exact reqOwnerA_agree hR hev hi hd hpd hμ (fun w hw => sizedA_agree hR hev hw hsc)
+      · exact agree_veto (by simp)
+    · exact agree_bug
+  · exact agree_veto (by simp)
+
+/-- A request range, both ends sized by the parameter's origin or instance. -/
+theorem reqMRangeA_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n ev') {i : Inst S}
+    {ℓ η lo : Nat} {dd : Def S K} {j : Nat} {pd : ParamDecl S K} {mlo mhi : S} {ulo uhi : Nat}
+    {key : Key} (hi : InstR P Q i ℓ η lo) (hd : P.defs[i.def_]? = some dd)
+    (hpd : dd.params[j]? = some pd) (hμ : Q.meas (Q.rank (.param i.def_ j)) ℓ η (Q.W - 1) ≤ μ) :
+    Agree P Q (Q.meas (Q.rank (.param i.def_ j)) ℓ η (Q.W - 1)) pd.ty
+      (reqMRangeA P pr (eval P pr C σ n) (instFrame i dd) pd mlo ulo mhi uhi key)
+      (reqMRangeA P pr ev' (instFrame i dd) pd mlo ulo mhi uhi key) := by
+  unfold reqMRangeA
+  split
+  · rename_i F s hty
+    have hsc := measParam_band hR hd hpd (Or.inr hty) hμ
+    split
+    · split
+      · exact reqOwnerA_agree hR hev hi hd hpd hμ (fun w hw =>
+          rangeA_agree (sizedA_agree (ty := pd.ty) hR hev hw (hsc ulo))
+            (sizedA_agree (ty := pd.ty) hR hev hw (hsc uhi)))
       · exact agree_veto (by simp)
     · exact agree_bug
   · exact agree_veto (by simp)
 
 theorem rowsA_agree (hR : Ranked P Q) (hσ : ∀ k m, σ k = some (.rows m) → k.length ≤ Q.L)
-    (hev : GoodEv P Q pr C σ μ n n') {i : Inst S} {ℓ η lo : Nat} {dd : Def S K} {j : Nat}
+    (hev : GoodEv P Q pr C σ μ n ev') {i : Inst S} {ℓ η lo : Nat} {dd : Def S K} {j : Nat}
     {pd : ParamDecl S K} {rd : Nat} (hi : InstR P Q i ℓ η lo) (hd : P.defs[i.def_]? = some dd)
     (hpd : dd.params[j]? = some pd) (hk : pd.kind = .rows rd)
     (hμ : Q.meas (Q.rank (.param i.def_ j)) ℓ η (Q.W - 1) ≤ μ) :
     Agree P Q (Q.meas (Q.rank (.param i.def_ j)) ℓ η (Q.W - 1)) pd.ty
       (rowsA σ (eval P pr C σ n) (instFrame i dd) pd rd)
-      (rowsA σ (eval P pr C σ n') (instFrame i dd) pd rd) := by
+      (rowsA σ ev' (instFrame i dd) pd rd) := by
   obtain ⟨ds, hty, hrd⟩ := hR.rows _ dd j pd rd hd hpd hk
   have hfr := instFrame_R hR hi hd
   unfold rowsA
@@ -1343,6 +1473,7 @@ theorem rowsA_agree (hR : Ranked P Q) (hσ : ∀ k m, σ k = some (.rows m) → 
     intro e he
     obtain ⟨r, _, rfl⟩ := List.mem_map.1 he
     exact LazyR.val (ValR.inst (rowInst_R hR hσ (r := r) hi hd hm).1 hrd) (Nat.le_refl _)
+  · exact agree_veto (by simp)
   · exact agree_veto (by simp)
   · exact agree_veto (by simp)
   · split
@@ -1359,13 +1490,13 @@ theorem rowsA_agree (hR : Ranked P Q) (hσ : ∀ k m, σ k = some (.rows m) → 
     · exact ⟨rfl, ValR.nil⟩
 
 theorem paramA_agree (hR : Ranked P Q) (hσ : ∀ k m, σ k = some (.rows m) → k.length ≤ Q.L)
-    (hev : GoodEv P Q pr C σ μ n n') {i : Inst S} {ℓ η lo : Nat} {dd : Def S K} {j : Nat}
+    (hev : GoodEv P Q pr C σ μ n ev') {i : Inst S} {ℓ η lo : Nat} {dd : Def S K} {j : Nat}
     {pd : ParamDecl S K} (hi : InstR P Q i ℓ η lo) (hd : P.defs[i.def_]? = some dd)
     (hpd : dd.params[j]? = some pd)
     (hμ : Q.meas (Q.rank (.param i.def_ j)) ℓ η (Q.W - 1) ≤ μ) :
     Agree P Q (Q.meas (Q.rank (.param i.def_ j)) ℓ η (Q.W - 1)) pd.ty
       (paramA P pr C σ (eval P pr C σ n) (instFrame i dd) pd j)
-      (paramA P pr C σ (eval P pr C σ n') (instFrame i dd) pd j) := by
+      (paramA P pr C σ ev' (instFrame i dd) pd j) := by
   have hfr := instFrame_R hR hi hd
   have hlow : ∀ t : Term S, t.size + 1 < Q.W →
       Q.meas (Q.rank (.param i.def_ j)) 0 (Q.hgt (instFrame i dd).inst.path) t.size <
@@ -1377,7 +1508,7 @@ theorem paramA_agree (hR : Ranked P Q) (hσ : ∀ k m, σ k = some (.rows m) →
       (s := Q.W - 1) (s' := t.size) (by omega)
     simp only [instFrame_inst]; omega
   have hbs : ∀ t ∈ (pd.preds.map predBounds).flatten,
-      eval P pr C σ n (instFrame i dd) t = eval P pr C σ n' (instFrame i dd) t ∧
+      eval P pr C σ n (instFrame i dd) t = ev' (instFrame i dd) t ∧
         (eval P pr C σ n (instFrame i dd) t).outcome ≠ .veto .outOfFuel := by
     intro t ht
     obtain ⟨⟨ty', hb⟩, hs⟩ := hR.bounds _ dd j pd t hd hpd ht
@@ -1386,7 +1517,7 @@ theorem paramA_agree (hR : Ranked P Q) (hσ : ∀ k m, σ k = some (.rows m) →
       (Nat.lt_of_lt_of_le (hlow t hs) hμ) (Nat.le_refl _)
     exact ⟨he, ho.ne⟩
   have hbeq : ((pd.preds.map predBounds).flatten).map (eval P pr C σ n (instFrame i dd)) =
-      ((pd.preds.map predBounds).flatten).map (eval P pr C σ n' (instFrame i dd)) :=
+      ((pd.preds.map predBounds).flatten).map (ev' (instFrame i dd)) :=
     List.map_congr_left (fun t ht => (hbs t ht).1)
   have hbne : ∀ a ∈ ((pd.preds.map predBounds).flatten).map (eval P pr C σ n (instFrame i dd)),
       a.outcome ≠ .veto .outOfFuel := by
@@ -1415,9 +1546,11 @@ theorem paramA_agree (hR : Ranked P Q) (hσ : ∀ k m, σ k = some (.rows m) →
           | list es => cases pd.ty <;> simp [fitsTy] at hfit
           | inst i => cases pd.ty <;> simp [fitsTy] at hfit
           | meas _ _ _ _ => cases pd.ty <;> simp [fitsTy] at hfit
+          | mrange _ _ => cases pd.ty <;> simp [fitsTy] at hfit
         · exact agree_veto (by simp)
       · exact agree_veto (by simp)
       · exact refineA_agree pr (reqMeasA_agree hR hev hi hd hpd hμ) hbeq hbne
+      · exact refineA_agree pr (reqMRangeA_agree hR hev hi hd hpd hμ) hbeq hbne
       · split
         · rename_i t ht
           obtain ⟨hb, hs⟩ := hR.defaults _ dd j pd t hd hpd ht
@@ -1442,7 +1575,7 @@ theorem member_agree {fr : Frame S} {d : Nat} {k k' : Def S K → Frame S → An
     · exact agree_bug
   · exact agree_bug
 
-theorem listOp_agree (hev : GoodEv P Q pr C σ μ n n') {fr : Frame S} {Γ : RCtx K}
+theorem listOp_agree (hev : GoodEv P Q pr C σ μ n ev') {fr : Frame S} {Γ : RCtx K}
     {α lam : Nat} {pt : Option Nat} {ρl ℓ : Nat} {l : Term S} {b : Nat} {te ty : Ty K} {c : Nat}
     {k k' : List (Lazy S) → List (Frame S) → Analysis S}
     (hfr : FrameR P Q fr Γ α lam) (hl : Bnd P Q α pt Γ ρl l (.list te))
@@ -1451,7 +1584,7 @@ theorem listOp_agree (hev : GoodEv P Q pr C σ μ n n') {fr : Frame S} {Γ : RCt
       (∀ e ∈ es, LazyR P Q (Q.meas ρl ℓ (Q.hgt fr.inst.path) l.size) e te) →
       (eval P pr C σ n fr l).outcome = .val (.list es) →
       Agree P Q c ty (k es (elementFrames fr name b es)) (k' es (elementFrames fr name b es))) :
-    Agree P Q c ty (listOp P (eval P pr C σ n) fr l b k) (listOp P (eval P pr C σ n') fr l b k') := by
+    Agree P Q c ty (listOp P (eval P pr C σ n) fr l b k) (listOp P ev' fr l b k') := by
   obtain ⟨he, ho⟩ := call_agree hev hfr hl hd hlt (Nat.le_refl _)
   unfold listOp
   apply dependent_agree he ho.ne
@@ -1504,6 +1637,7 @@ theorem rowList_elems (hR : Ranked P Q) (hσ : ∀ k m, σ k = some (.rows m) �
             obtain ⟨r, _, rfl⟩ := List.mem_map.1 he
             obtain ⟨hrow, hlt⟩ := rowInst_R hR hσ (r := r) hi hdd hcnt
             exact RowR.mk hrd hrow hlt
+          · simp [badRequestA, mk] at ho
           · simp [badRequestA, mk] at ho
           · simp [badRequestA, mk] at ho
           · rw [hdef] at ho
@@ -1654,19 +1788,66 @@ theorem mopOutcome_R (hflat : PrimFlat pr) {o : Op} {res : MRes} {w : Option (In
     · exact wrapM_R (fun i h => by cases h)
     · exact outR_veto (by simp)
   · exact wrapM_R hw
+  · split
+    · rename_i qa Fa ua wa qb Fb ub wb
+      obtain ⟨_, ha⟩ := hvs (.meas qa Fa ua wa) List.mem_cons_self
+      obtain ⟨_, hb⟩ := hvs (.meas qb Fb ub wb) (List.mem_cons_of_mem _ List.mem_cons_self)
+      split
+      · exact ValR.mrange hb.ownR ha.ownR
+      · exact ValR.mrange ha.ownR hb.ownR
+      · exact outR_veto (by simp)
+    · exact outR_veto (by simp)
+  · split
+    · rename_i lo hi
+      obtain ⟨_, hr⟩ := hvs _ List.mem_cons_self
+      cases hr with
+      | mrange hlo hhi =>
+        split
+        · exact ValR.measR hhi
+        · exact ValR.measR hlo
+    · exact outR_veto (by simp)
+  · split
+    · split
+      · exact ValR.bool
+      · exact outR_veto (by simp)
+    · exact outR_veto (by simp)
 
-/-- A fold over ranked measure values. -/
-theorem mfoldOutcome_R {k : FoldKind} {res : MRes} {vs : List (Value S)} {c : Nat} {ty : Ty K}
-    (hvs : ∀ v ∈ vs, ValR P Q c v ty) : OutR P Q c (mfoldOutcome pr k res vs) ty := by
+/-- A fold over ranked measure values: its outcome is a measure whose owner, if any, is
+an element's, so it is ranked at every type. -/
+theorem mfoldOutcome_R {k : FoldKind} {res : MRes} {vs : List (Value S)} {c : Nat} {tb ty : Ty K}
+    (hvs : ∀ v ∈ vs, ValR P Q c v tb) : OutR P Q c (mfoldOutcome pr k res vs) ty := by
   cases vs with
   | nil => exact outR_veto (by simp)
   | cons v vs =>
     have hv0 := hvs v List.mem_cons_self
-    have pick : ∀ x, mpick pr k v vs = some x → ValR P Q c x ty := by
-      intro x hx
-      rcases mpick_mem vs v x hx with rfl | hm
-      · exact hv0
-      · exact hvs x (List.mem_cons_of_mem _ hm)
+    have pick : ∀ q F u w, mpick pr k v vs = some (.meas q F u w) →
+        ∀ i, w = some i → ∃ ℓ η lam, InstR P Q i ℓ η lam := by
+      intro q F u w hx
+      rcases mpick_mem vs v _ hx with h | hm
+      · subst h
+        exact meas_owner hv0
+      · exact meas_owner (hvs _ (List.mem_cons_of_mem _ hm))
+    have picks : (k = .min ∨ k = .max) → OutR P Q c (mfoldOutcome pr k res (v :: vs)) ty := by
+      intro hk
+      rcases hk with rfl | rfl <;> simp only [mfoldOutcome] <;>
+      · cases hm : mpick pr _ v vs with
+        | none => exact outR_veto (by simp)
+        | some x =>
+          cases x with
+          | meas q F u w =>
+            cases res with
+            | keep _ => exact ownerR (pick q F u w hm)
+            | loose _ => exact ownerR (fun i h => by cases h)
+            | plain => exact outR_veto (by simp)
+            | fresh _ _ _ => exact outR_veto (by simp)
+            | range => exact outR_veto (by simp)
+            | bound _ => exact outR_veto (by simp)
+            | member => exact outR_veto (by simp)
+          | bool _ => exact outR_veto (by simp)
+          | scalar _ => exact outR_veto (by simp)
+          | list _ => exact outR_veto (by simp)
+          | inst _ => exact outR_veto (by simp)
+          | mrange _ _ => exact outR_veto (by simp)
     have sums : (k = .sum ∨ k = .avg) → OutR P Q c (mfoldOutcome pr k res (v :: vs)) ty := by
       intro hk
       cases v with
@@ -1676,16 +1857,8 @@ theorem mfoldOutcome_R {k : FoldKind} {res : MRes} {vs : List (Value S)} {c : Na
           first | exact ownerR hw | exact ownerR (fun i h => by cases h) | exact outR_veto (by simp)
       | _ => rcases hk with rfl | rfl <;> exact outR_veto (by simp)
     cases k with
-    | min =>
-      simp only [mfoldOutcome]
-      split
-      · rename_i x hx; exact pick x hx
-      · exact outR_veto (by simp)
-    | max =>
-      simp only [mfoldOutcome]
-      split
-      · rename_i x hx; exact pick x hx
-      · exact outR_veto (by simp)
+    | min => exact picks (Or.inl rfl)
+    | max => exact picks (Or.inr rfl)
     | sum => exact sums (Or.inl rfl)
     | avg => exact sums (Or.inr rfl)
     | product => exact outR_veto (by simp)
@@ -1693,15 +1866,44 @@ theorem mfoldOutcome_R {k : FoldKind} {res : MRes} {vs : List (Value S)} {c : Na
     | any => exact outR_veto (by simp)
     | all => exact outR_veto (by simp)
 
-/-- `step` demands only ranked terms of smaller measure, on which fuels `n` and `n'` agree:
+/-- The outer binding of a pass-through global `g` of definition `R`, in a frame whose
+bindings are at levels below `ℓ`: an instance of `R` at a level below `ℓ`. -/
+theorem ptb_force (hR : Ranked P Q) {fr : Frame S} {Γ : RCtx K} {α lam : Nat} {g R : Nat}
+    {e : Lazy S} {ℓ : Nat} (hfr : FrameR P Q fr Γ α lam) (hp : passOf P g = some R)
+    (he : lookup fr.env g = some e) (hpt : lam < ℓ) (m : Nat) :
+    ∃ Z ℓZ lZ, force P pr C (eval P pr C σ (m + 1)) e = settled (.inst Z) ∧
+      InstR P Q Z ℓZ (Q.L + 1) lZ ∧ Z.def_ = R ∧ ℓZ < ℓ := by
+  have hptb := hfr.ptb g R e hp he
+  cases hptb with
+  | @root _ R' nm _ hp' =>
+    rw [hp] at hp'
+    cases hp'
+    have := two_W_ht_le hR R
+    have := top_eq (Q := Q)
+    refine ⟨.mk R ((rootProvider P pr C).path ++ [nm]) []
+      ([] ++ (rootProvider P pr C).env), 0, 0, rfl, ?_, rfl, by omega⟩
+    refine InstR.mk (by unfold Cfg.lev; omega) (by omega) (by unfold Cfg.hgt; omega) ?_
+      (by simp) (by intro j e h; simp at h) ?_ ?_
+    · simp only [rootProvider, Frame.path, List.nil_append, List.length_singleton]; omega
+    · intro g' e' ty' hg' he'
+      exact rootEnv_R hR pr C g' e' ty' hg' (by simpa [rootProvider, Frame.env] using he')
+    · intro g' R'' e' hp'' he'
+      exact rootEnv_PTB (Q := Q) pr C g' R'' e' hp'' (by simpa [rootProvider, Frame.env] using he')
+  | @eval _ R' nm as ps F Γb αb lb _ tyb hp' hF hlb hbb hdb =>
+    rw [hp] at hp'
+    cases hp'
+    obtain ⟨hZ, -⟩ := applyInst_R hF hbb hdb
+    exact ⟨_, _, _, rfl, hZ, rfl, by omega⟩
+
+/-- `step` demands only ranked terms of smaller measure, on which fuel `n` and `ev'` agree:
 the two steps agree, and the outcome is ranked with the term's measure as cap. -/
 theorem step_good (hR : Ranked P Q) (hflat : PrimFlat pr)
     (hσ : ∀ k m, σ k = some (.rows m) → k.length ≤ Q.L) {fr : Frame S} {Γ : RCtx K}
     {α lam : Nat} {pt : Option Nat} {ρ ℓ : Nat} {t : Term S} {ty : Ty K}
     (hfr : FrameR P Q fr Γ α lam) (ht : Bnd P Q α pt Γ ρ t ty) (hd : DemOK Q Γ lam pt ℓ t)
-    (hev : GoodEv P Q pr C σ (Q.meas ρ ℓ (Q.hgt fr.inst.path) t.size) n n') :
+    (hev : GoodEv P Q pr C σ (Q.meas ρ ℓ (Q.hgt fr.inst.path) t.size) n ev') :
     Agree P Q (Q.meas ρ ℓ (Q.hgt fr.inst.path) t.size) ty
-      (step P pr C σ (eval P pr C σ n) fr t) (step P pr C σ (eval P pr C σ n') fr t) := by
+      (step P pr C σ (eval P pr C σ n) fr t) (step P pr C σ ev' fr t) := by
   obtain ⟨hdW, hdl, hdp⟩ := hd
   have hW : 1 ≤ Q.W := by omega
   have hh := hgt_lt Q fr.inst.path
@@ -1709,7 +1911,7 @@ theorem step_good (hR : Ranked P Q) (hflat : PrimFlat pr)
   /- A subterm, at the same bound. -/
   have sub : ∀ {t' : Term S} {ty' : Ty K}, Bnd P Q α pt Γ ρ t' ty' → t'.size < t.size →
       Agree P Q (Q.meas ρ ℓ (Q.hgt fr.inst.path) t.size) ty'
-        (eval P pr C σ n fr t') (eval P pr C σ n' fr t') := fun ht' hlt =>
+        (eval P pr C σ n fr t') (ev' fr t') := fun ht' hlt =>
     call_agree hev hfr ht' ⟨by omega, hdl, hdp⟩ (meas_size Q hlt) (Nat.le_of_lt (meas_size Q hlt))
   /- A read of a member of rank below `ρ`, capped at the arguments of the frame's instance. -/
   have below : ∀ {r : Nat}, r < ρ →
@@ -1803,14 +2005,15 @@ theorem step_good (hR : Ranked P Q) (hflat : PrimFlat pr)
       · exact agree_bug
     | _ => exact agree_bug
   | @projectRow _ _ _ _ b f ρb ds _ hb hlt hfield =>
-    obtain ⟨m, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by have := hev.2.2.1; omega⟩
-    obtain ⟨m', rfl⟩ : ∃ m', n' = m' + 1 := ⟨n' - 1, by have := hev.2.2.2; omega⟩
+    have hrec := sub (Bnd.bound (α := α) (pt := pt) hb hlt) (by simp only [Term.size]; omega)
+    obtain ⟨m, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by have := hev.2.2; omega⟩
     simp only [step]
+    rw [← hrec.1]
     show Agree P Q _ ty
       (dependent (step P pr C σ (eval P pr C σ m) fr (.bound b))
         (restOf (step P pr C σ (eval P pr C σ m) fr (.bound b)) _))
-      (dependent (step P pr C σ (eval P pr C σ m') fr (.bound b))
-        (restOf (step P pr C σ (eval P pr C σ m') fr (.bound b)) _))
+      (dependent (step P pr C σ (eval P pr C σ m) fr (.bound b))
+        (restOf (step P pr C σ (eval P pr C σ m) fr (.bound b)) _))
     simp only [step]
     split
     · rename_i e he
@@ -1843,44 +2046,25 @@ theorem step_good (hR : Ranked P Q) (hflat : PrimFlat pr)
     have h2 : 2 ≤ Q.meas ρ ℓ (Q.hgt fr.inst.path) (Term.project (.implicit g : Term S) f).size := by
       show 2 ≤ Q.meas ρ ℓ (Q.hgt fr.inst.path) 2
       unfold Cfg.meas; omega
-    obtain ⟨m, rfl⟩ : ∃ m, n = m + 2 := ⟨n - 2, by have := hev.2.2.1; omega⟩
-    obtain ⟨m', rfl⟩ : ∃ m', n' = m' + 2 := ⟨n' - 2, by have := hev.2.2.2; omega⟩
+    have himpl : implTy P g = some (.inst [R]) := by
+      obtain ⟨_, hn⟩ := passOf_root hp
+      simp [implTy, hn]
+    have hrec := sub (Bnd.implicit (α := α) (pt := some g) (Γ := Γ) himpl hlt)
+      (by simp only [Term.size]; omega)
+    obtain ⟨m, rfl⟩ : ∃ m, n = m + 2 := ⟨n - 2, by have := hev.2.2; omega⟩
     simp only [step]
+    rw [← hrec.1]
     show Agree P Q _ ty
       (dependent (step P pr C σ (eval P pr C σ (m + 1)) fr (.implicit g))
         (restOf (step P pr C σ (eval P pr C σ (m + 1)) fr (.implicit g)) _))
-      (dependent (step P pr C σ (eval P pr C σ (m' + 1)) fr (.implicit g))
-        (restOf (step P pr C σ (eval P pr C σ (m' + 1)) fr (.implicit g)) _))
+      (dependent (step P pr C σ (eval P pr C σ (m + 1)) fr (.implicit g))
+        (restOf (step P pr C σ (eval P pr C σ (m + 1)) fr (.implicit g)) _))
     simp only [step]
     split
     · rename_i e he
-      have hptb := hfr.ptb g R e hp he
       /- The outer binding evaluates to an instance of `R` at a level below `ℓ`. -/
-      obtain ⟨Z, ℓZ, lZ, hZe, hZe', hZ, hZd, hℓZ⟩ : ∃ Z ℓZ lZ,
-          force P pr C (eval P pr C σ (m + 1)) e = settled (.inst Z) ∧
-          force P pr C (eval P pr C σ (m' + 1)) e = settled (.inst Z) ∧
-          InstR P Q Z ℓZ (Q.L + 1) lZ ∧ Z.def_ = R ∧ ℓZ < ℓ := by
-        cases hptb with
-        | @root _ R' nm _ hp' =>
-          rw [hp] at hp'
-          cases hp'
-          have := two_W_ht_le hR R
-          have := top_eq (Q := Q)
-          refine ⟨.mk R ((rootProvider P pr C).path ++ [nm]) []
-            ([] ++ (rootProvider P pr C).env), 0, 0, rfl, rfl, ?_, rfl, by omega⟩
-          refine InstR.mk (by unfold Cfg.lev; omega) (by omega) (by unfold Cfg.hgt; omega) ?_
-            (by simp) (by intro j e h; simp at h) ?_ ?_
-          · simp only [rootProvider, Frame.path, List.nil_append, List.length_singleton]; omega
-          · intro g' e' ty' hg' he'
-            exact rootEnv_R hR pr C g' e' ty' hg' (by simpa [rootProvider, Frame.env] using he')
-          · intro g' R'' e' hp'' he'
-            exact rootEnv_PTB (Q := Q) pr C g' R'' e' hp'' (by simpa [rootProvider, Frame.env] using he')
-        | @eval _ R' nm as ps F Γb αb lb _ tyb hp' hF hlb hbb hdb =>
-          rw [hp] at hp'
-          cases hp'
-          obtain ⟨hZ, -⟩ := applyInst_R hF hbb hdb
-          exact ⟨_, _, _, rfl, rfl, hZ, rfl, by omega⟩
-      rw [hZe, hZe']
+      obtain ⟨Z, ℓZ, lZ, hZe, hZ, hZd, hℓZ⟩ := ptb_force hR hfr hp he hpt m
+      rw [hZe]
       apply dependent_agree rfl (by simp [settled, mk])
       intro v hv
       change Outcome.val (Value.inst Z) = Outcome.val v at hv
@@ -1920,7 +2104,7 @@ theorem step_good (hR : Ranked P Q) (hflat : PrimFlat pr)
     | _ => exact agree_bug
   | @op _ _ _ _ o ts _ _ hts =>
     simp only [step]
-    have hsub : ∀ x ∈ ts, eval P pr C σ n fr x = eval P pr C σ n' fr x ∧
+    have hsub : ∀ x ∈ ts, eval P pr C σ n fr x = ev' fr x ∧
         (eval P pr C σ n fr x).outcome ≠ .veto .outOfFuel := by
       intro x hx
       have := Term.sizeL_le hx
@@ -1931,18 +2115,18 @@ theorem step_good (hR : Ranked P Q) (hflat : PrimFlat pr)
   | @and _ _ _ _ ts _ hts =>
     simp only [step]
     have hsub : ∀ x ∈ ts, Agree P Q (Q.meas ρ ℓ (Q.hgt fr.inst.path) (Term.and ts).size) _
-        (eval P pr C σ n fr x) (eval P pr C σ n' fr x) :=
+        (eval P pr C σ n fr x) (ev' fr x) :=
       fun x hx => sub (hts x hx) (by have := Term.sizeL_le hx; simp only [Term.size]; omega)
     exact junction_agree false (fun x hx => (hsub x hx).1) (fun x hx => (hsub x hx).2)
   | @or _ _ _ _ ts _ hts =>
     simp only [step]
     have hsub : ∀ x ∈ ts, Agree P Q (Q.meas ρ ℓ (Q.hgt fr.inst.path) (Term.or ts).size) _
-        (eval P pr C σ n fr x) (eval P pr C σ n' fr x) :=
+        (eval P pr C σ n fr x) (ev' fr x) :=
       fun x hx => sub (hts x hx) (by have := Term.sizeL_le hx; simp only [Term.size]; omega)
     exact junction_agree true (fun x hx => (hsub x hx).1) (fun x hx => (hsub x hx).2)
   | @choose _ _ _ _ d bs _ _ hd' hc hb =>
     simp only [step]
-    apply choose_agree (eval P pr C σ n fr) (eval P pr C σ n' fr) bs
+    apply choose_agree (eval P pr C σ n fr) (ev' fr) bs
     · intro p hp
       have := Term.sizeT_le hp
       obtain ⟨h1, h2⟩ := sub (hc p hp) (by simp only [Term.size]; omega)
@@ -1973,7 +2157,7 @@ theorem step_good (hR : Ranked P Q) (hflat : PrimFlat pr)
     obtain ⟨f, hf, rfl⟩ := List.mem_map.1 he
     have hfr' := elementFrames_R hfr
       (fun e he => (hes e he).mono (Nat.le_of_lt (meas_lt_band Q hdl hh (by omega))))
-      (fun hr e he => rowList_elems hR hσ hfr hr hl (by have := hev.2.2.1; omega) hv e he) f hf
+      (fun hr e he => rowList_elems hR hσ hfr hr hl (by have := hev.2.2; omega) hv e he) f hf
     have hinst := elementFrames_inst hf
     exact LazyR.eval hfr' hbd ⟨by simp [RCtx.push]; omega, hdl, hdp⟩
       (by rw [hinst]; exact meas_size Q (by omega))
@@ -1987,10 +2171,10 @@ theorem step_good (hR : Ranked P Q) (hflat : PrimFlat pr)
     intro es name _ hes hv
     have hfrs := elementFrames_R (name := name) (b := b) hfr
       (fun e he => (hes e he).mono (Nat.le_of_lt (meas_lt_band Q hdl hh (by omega))))
-      (fun hr e he => rowList_elems hR hσ hfr hr hl (by have := hev.2.2.1; omega) hv e he)
+      (fun hr e he => rowList_elems hR hσ hfr hr hl (by have := hev.2.2; omega) hv e he)
     have hbody : ∀ f ∈ elementFrames fr name b es,
         Agree P Q (Q.meas ρ ℓ (Q.hgt fr.inst.path) (Term.fold k l b body zero).size) ty
-          (eval P pr C σ n f body) (eval P pr C σ n' f body) := by
+          (eval P pr C σ n f body) (ev' f body) := by
       intro f hf
       have hinst := elementFrames_inst hf
       exact call_agree hev (hfrs f hf) hbd ⟨by simp [RCtx.push]; omega, hdl, hdp⟩
@@ -2025,10 +2209,10 @@ theorem step_good (hR : Ranked P Q) (hflat : PrimFlat pr)
     intro es name _ hes hv
     have hfrs := elementFrames_R (name := name) (b := b) hfr
       (fun e he => (hes e he).mono (Nat.le_of_lt (meas_lt_band Q hdl hh (by omega))))
-      (fun hr e he => rowList_elems hR hσ hfr hr hl (by have := hev.2.2.1; omega) hv e he)
+      (fun hr e he => rowList_elems hR hσ hfr hr hl (by have := hev.2.2; omega) hv e he)
     have hbody : ∀ f ∈ elementFrames fr name b es,
         Agree P Q (Q.meas ρ ℓ (Q.hgt fr.inst.path) (Term.filter l b body).size) tb
-          (eval P pr C σ n f body) (eval P pr C σ n' f body) := by
+          (eval P pr C σ n f body) (ev' f body) := by
       intro f hf
       have hinst := elementFrames_inst hf
       exact call_agree hev (hfrs f hf) hbd ⟨by simp [RCtx.push]; omega, hdl, hdp⟩
@@ -2056,10 +2240,10 @@ theorem step_good (hR : Ranked P Q) (hflat : PrimFlat pr)
     intro es name _ hes hv
     have hfrs := elementFrames_R (name := name) (b := b) hfr
       (fun e he => (hes e he).mono (Nat.le_of_lt (meas_lt_band Q hdl hh (by omega))))
-      (fun hr e he => rowList_elems hR hσ hfr hr hl (by have := hev.2.2.1; omega) hv e he)
+      (fun hr e he => rowList_elems hR hσ hfr hr hl (by have := hev.2.2; omega) hv e he)
     have hbody : ∀ f ∈ elementFrames fr name b es,
         Agree P Q (Q.meas ρ ℓ (Q.hgt fr.inst.path) (Term.sort l b body desc).size) tb
-          (eval P pr C σ n f body) (eval P pr C σ n' f body) := by
+          (eval P pr C σ n f body) (ev' f body) := by
       intro f hf
       have hinst := elementFrames_inst hf
       exact call_agree hev (hfrs f hf) hbd ⟨by simp [RCtx.push]; omega, hdl, hdp⟩
@@ -2084,7 +2268,7 @@ theorem step_good (hR : Ranked P Q) (hflat : PrimFlat pr)
     intro es name _ hes hv
     have hfrs := elementFrames_R (name := name) (b := b) hfr
       (fun e he => (hes e he).mono (Nat.le_of_lt (meas_lt_band Q hdl hh (by omega))))
-      (fun hr e he => rowList_elems hR hσ hfr hr hl (by have := hev.2.2.1; omega) hv e he)
+      (fun hr e he => rowList_elems hR hσ hfr hr hl (by have := hev.2.2; omega) hv e he)
     apply findA_agree
     intro p hp
     have hp' := List.of_mem_zip hp
@@ -2215,7 +2399,7 @@ theorem step_good (hR : Ranked P Q) (hflat : PrimFlat pr)
     exact convA_agree hR hev ho (fun fam t hfam ht => bandle (hsc fam t hfam ht))
   | @mop _ _ _ _ o ts res owner _ ds tys hts hown =>
     simp only [step]
-    have hsub : ∀ x ∈ ts, eval P pr C σ n fr x = eval P pr C σ n' fr x ∧
+    have hsub : ∀ x ∈ ts, eval P pr C σ n fr x = ev' fr x ∧
         OutR P Q (Q.meas ρ ℓ (Q.hgt fr.inst.path) (Term.mop o ts res owner).size)
           (eval P pr C σ n fr x).outcome (tys x) := by
       intro x hx
@@ -2224,7 +2408,7 @@ theorem step_good (hR : Ranked P Q) (hflat : PrimFlat pr)
     have hvals : ∀ (w : Option (Inst S)), (∀ i, w = some i → ∃ ℓ η lam, InstR P Q i ℓ η lam) →
         Agree P Q (Q.meas ρ ℓ (Q.hgt fr.inst.path) (Term.mop o ts res owner).size) ty
           (strict (ts.map (eval P pr C σ n fr)) (mopOutcome pr o res w))
-          (strict (ts.map (eval P pr C σ n' fr)) (mopOutcome pr o res w)) := by
+          (strict (ts.map (ev' fr)) (mopOutcome pr o res w)) := by
       intro w hw
       apply strict_agree (fun x hx => (hsub x hx).1) (fun x hx => (hsub x hx).2.ne)
       intro vs hvs
@@ -2255,7 +2439,7 @@ theorem step_good (hR : Ranked P Q) (hflat : PrimFlat pr)
         · exact agree_bug
       · exact agree_bug
     · exact hvals none (fun i h => by cases h)
-  | @mfold _ _ _ _ ρl k l b body res zero te _ hρ hl hbd hz =>
+  | @mfold _ _ _ _ ρl k l b body res zero te tb _ hρ hl hbd hz =>
     simp only [step]
     have hsz : (Term.mfold k l b body res zero).size = l.size + body.size + Term.sizeP zero + 1 := rfl
     have hm := meas_rank Q (ρ' := ρl) (ℓ' := ℓ) (η' := Q.hgt fr.inst.path) (s' := l.size)
@@ -2265,10 +2449,10 @@ theorem step_good (hR : Ranked P Q) (hflat : PrimFlat pr)
     intro es name _ hes hv
     have hfrs := elementFrames_R (name := name) (b := b) hfr
       (fun e he => (hes e he).mono (Nat.le_of_lt (meas_lt_band Q hdl hh (by omega))))
-      (fun hr e he => rowList_elems hR hσ hfr hr hl (by have := hev.2.2.1; omega) hv e he)
+      (fun hr e he => rowList_elems hR hσ hfr hr hl (by have := hev.2.2; omega) hv e he)
     have hbody : ∀ f ∈ elementFrames fr name b es,
-        Agree P Q (Q.meas ρ ℓ (Q.hgt fr.inst.path) (Term.mfold k l b body res zero).size) ty
-          (eval P pr C σ n f body) (eval P pr C σ n' f body) := by
+        Agree P Q (Q.meas ρ ℓ (Q.hgt fr.inst.path) (Term.mfold k l b body res zero).size) tb
+          (eval P pr C σ n f body) (ev' f body) := by
       intro f hf
       have hinst := elementFrames_inst hf
       exact call_agree hev (hfrs f hf) hbd ⟨by simp [RCtx.push]; omega, hdl, hdp⟩
@@ -2299,9 +2483,9 @@ theorem read_good (hR : Ranked P Q) (hσ : ∀ k m, σ k = some (.rows m) → k.
     {i : Inst S} {ℓ η lam : Nat} {dd : Def S K} {f : String} {ft : Term S} {ρ : Nat} {ty : Ty K}
     (hi : InstR P Q i ℓ η lam) (hd : P.defs[i.def_]? = some dd)
     (hf : fieldTerm dd f i.def_ = some ft) (hb : Bnd P Q 0 none [] (ρ + 1) ft ty)
-    (hev : GoodEv P Q pr C σ (Q.meas ρ ℓ η (Q.W - 1)) n n') :
+    (hev : GoodEv P Q pr C σ (Q.meas ρ ℓ η (Q.W - 1)) n ev') :
     Agree P Q (Q.meas ρ ℓ η (Q.W - 1)) ty (step P pr C σ (eval P pr C σ n) (instFrame i dd) ft)
-      (step P pr C σ (eval P pr C σ n') (instFrame i dd) ft) := by
+      (step P pr C σ ev' (instFrame i dd) ft) := by
   rcases fieldTerm_shape hf with ⟨j, rfl⟩ | ⟨j, rfl⟩
   · cases hb with
     | @param _ _ _ _ _ _ dd' pd hdd hpd hlt =>
@@ -2359,9 +2543,9 @@ theorem eval_good (hR : Ranked P Q) (hflat : PrimFlat pr) (σ : Request S)
   intro k
   induction k using Nat.strongRecOn with
   | ind k ih =>
-    have hgood : ∀ n m, k ≤ n → k ≤ m → GoodEv P Q pr C σ k n m := by
+    have hgood : ∀ n m, k ≤ n → k ≤ m → GoodEv P Q pr C σ k n (eval P pr C σ m) := by
       intro n m hn hm
-      refine ⟨?_, ?_, hn, hm⟩
+      refine ⟨?_, ?_, hn⟩
       · intro fr Γ α lam pt ρ ℓ t ty hfr ht hd hlt
         exact (ih _ hlt).1 fr Γ α lam pt ρ ℓ t ty hfr ht hd rfl n m (by omega) (by omega)
       · intro i ℓ η lam dd f ft ρ ty hi hd hf hb hlt

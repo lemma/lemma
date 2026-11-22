@@ -148,6 +148,7 @@ def rowsA (σ : Request S) (ev : Frame S → Term S → Analysis S) (fr : Frame 
       Lazy.ready (.val (.inst (.mk rd (key ++ [toString (r + 1)]) [] fr.env))))))
   | some (.value _) => badRequestA key
   | some (.measure _ _) => badRequestA key
+  | some (.mrange _ _ _ _) => badRequestA key
   | none =>
     match pd.default with
     | some t => addDflt (ev fr t) [key]
@@ -251,7 +252,9 @@ def wrapM (F u : Nat) (w : Option (Inst S)) : PrimOut S → Outcome S
   | .bug => .veto .bug
 
 /-- What a measure operation returns, from its operand values and the owner of a fresh
-result. -/
+result. A range of two measures orders them by base magnitude, as `RangeOf` of
+`core/src/eval.rs` does; membership is half open, at or above the lower end and below the upper end
+(`In`). Incomparable magnitudes are a computation veto. -/
 def mopOutcome (o : Op) (res : MRes) (w : Option (Inst S)) (vs : List (Value S)) : Outcome S :=
   let r := pr.apply o (vs.map base)
   match res with
@@ -265,6 +268,28 @@ def mopOutcome (o : Op) (res : MRes) (w : Option (Inst S)) (vs : List (Value S))
     | some F => wrapM F u none r
     | none => .veto .bug
   | .fresh F u _ => wrapM F u w r
+  | .range =>
+    match vs with
+    | [.meas qa Fa ua wa, .meas qb Fb ub wb] =>
+      match pr.compare (.scalar qa) (.scalar qb) with
+      | some .gt => .val (.mrange (.meas qb Fb ub wb) (.meas qa Fa ua wa))
+      | some _ => .val (.mrange (.meas qa Fa ua wa) (.meas qb Fb ub wb))
+      | none => .veto .computation
+    | _ => .veto .bug
+  | .bound up =>
+    match vs with
+    | [.mrange lo hi] => .val (if up then hi else lo)
+    | _ => .veto .bug
+  | .member =>
+    match vs with
+    | [x, .mrange lo hi] =>
+      match pr.compare (base lo) (base x), pr.compare (base x) (base hi) with
+      | some o₁, some o₂ => .val (.bool (o₁ != .gt && o₂ == .lt))
+      | _, _ => .veto .computation
+    | _ => .veto .bug
+
+/-- A range of two measures, strict over both ends (`CORE.md` 7.4). -/
+def rangeA (lo hi : Analysis S) : Analysis S := strict [lo, hi] (mopOutcome pr .rangeOf .range none)
 
 def baseOf : Value S → Option S
   | .meas q _ _ _ => some q
@@ -291,16 +316,19 @@ def mpick (k : FoldKind) (acc : Value S) : List (Value S) → Option (Value S)
     | none => none
 
 /-- A fold over measure values: the sum or average of their base magnitudes with the
-family and unit of the first and the owner `res` gives, or the element `min` or `max`
-picks with its own owner. -/
+family and unit of the first, or the element `min` or `max` picks with its family and
+unit. `res` gives the owner: the first element's (`keep`, one origin; a pick keeps its
+own), or none in literal unit `u` (`loose`, origin `several`). -/
 def mfoldOutcome (k : FoldKind) (res : MRes) : List (Value S) → Outcome S
   | [] => .veto .bug
   | v :: vs =>
     match k with
     | .min | .max =>
-      match mpick pr k v vs with
-      | some x => .val x
-      | none => .veto .computation
+      match mpick pr k v vs, res with
+      | some (.meas q F u w), .keep _ => .val (.meas q F u w)
+      | some (.meas q F _ _), .loose u' => .val (.meas q F u' none)
+      | some _, _ => .veto .bug
+      | none, _ => .veto .computation
     | .sum | .avg =>
       match v with
       | .meas q F u w =>
@@ -316,11 +344,26 @@ def mfoldOutcome (k : FoldKind) (res : MRes) : List (Value S) → Outcome S
       | _ => .veto .bug
     | _ => .veto .bug
 
-/-- An argument as its parameter reads it: a literal sized by the instance it binds is
-evaluated with that instance's scales (`CORE.md` 6.3). -/
+/-- An argument as its parameter reads it: a literal sized by the instance it binds, or a
+range of two such literals, is evaluated with that instance's scales (`CORE.md` 6.3). -/
 def argA (ev : Frame S → Term S → Analysis S) (fr : Frame S) : Lazy S → Analysis S
   | .eval _ (.measLit n F u .callee _) => sizedA P pr ev n F u (some fr.inst)
+  | .eval _ (.mop .rangeOf [.measLit n₁ F₁ u₁ .callee _, .measLit n₂ F₂ u₂ .callee _] .range none) =>
+    rangeA pr (sizedA P pr ev n₁ F₁ u₁ (some fr.inst)) (sizedA P pr ev n₂ F₂ u₂ (some fr.inst))
   | e => force P pr C ev e
+
+/-- The owner of a request value of a measure or range parameter: the instance of its
+origin, its own instance, or none for a static family; then `k` of it. -/
+def reqOwnerA (ev : Frame S → Term S → Analysis S) (fr : Frame S) (pd : ParamDecl S K)
+    (fam : Family S) (k : Option (Inst S) → Analysis S) : Analysis S :=
+  match pd.origin with
+  | some t =>
+    let oa := ev fr t
+    dependent oa (restOf oa (fun v =>
+      match v with
+      | .inst i => k (some i)
+      | _ => bugA))
+  | none => k (if fam.static then none else some fr.inst)
 
 /-- A request measure `n u` for a parameter: a unit of its family and a number, sized by
 the parameter's origin, the parameter's own instance, or no owner for a static family;
@@ -332,21 +375,31 @@ def reqMeasA (ev : Frame S → Term S → Analysis S) (fr : Frame S) (pd : Param
     match P.families[F]? with
     | some fam =>
       if u < fam.units.length ∧ pr.number n = true then
-        match pd.origin with
-        | some t =>
-          let oa := ev fr t
-          dependent oa (restOf oa (fun v =>
-            match v with
-            | .inst i => sizedA P pr ev n F u (some i)
-            | _ => bugA))
-        | none => sizedA P pr ev n F u (if fam.static then none else some fr.inst)
+        reqOwnerA ev fr pd fam (fun w => sizedA P pr ev n F u w)
+      else badRequestA key
+    | none => bugA
+  | _ => badRequestA key
+
+/-- A request range `nlo ulo...nhi uhi` for a range parameter: both ends units of its
+family and numbers, sized as `reqMeasA` sizes a measure, then ordered as a range term
+orders them; anything else is a bad request. -/
+def reqMRangeA (ev : Frame S → Term S → Analysis S) (fr : Frame S) (pd : ParamDecl S K)
+    (nlo : S) (ulo : Nat) (nhi : S) (uhi : Nat) (key : Key) : Analysis S :=
+  match pd.ty with
+  | .mrange F _ =>
+    match P.families[F]? with
+    | some fam =>
+      if ulo < fam.units.length ∧ uhi < fam.units.length ∧ pr.number nlo = true ∧
+          pr.number nhi = true then
+        reqOwnerA ev fr pd fam (fun w => rangeA pr (sizedA P pr ev nlo F ulo w) (sizedA P pr ev nhi F uhi w))
       else badRequestA key
     | none => bugA
   | _ => badRequestA key
 
 /-- A parameter, read in its instance's frame `fr` (`param` of `core/src/eval.rs`).
 A request value is checked against the parameter's type when read: one that does not
-fit (`fitsTy`), or a row count, is the definitive veto `badRequest`. The Rust request
+fit (`fitsTy`, `reqMeasA`, `reqMRangeA`), or a row count, is the definitive veto
+`badRequest`. The Rust request
 layer rejects such requests before evaluation (`CORE.md` 7.2); the model reads them as
 this veto so that type soundness covers every request. -/
 def paramA (σ : Request S) (ev : Frame S → Term S → Analysis S) (fr : Frame S)
@@ -365,6 +418,8 @@ def paramA (σ : Request S) (ev : Frame S → Term S → Analysis S) (fr : Frame
         else badRequestA key
       | some (.rows _) => badRequestA key
       | some (.measure n u) => refineA pr (reqMeasA P pr ev fr pd n u key) bounds (some key) pd.preds
+      | some (.mrange nlo ulo nhi uhi) =>
+        refineA pr (reqMRangeA P pr ev fr pd nlo ulo nhi uhi key) bounds (some key) pd.preds
       | none =>
         match pd.default, kind with
         | some t, _ => addDflt (refineA pr (ev fr t) bounds none pd.preds) [key]

@@ -164,6 +164,7 @@ mutual
     | inst {i} : InstP i → ValP (.inst i)
     | measNone {q F u} : ValP (.meas q F u none)
     | measSome {q F u i} : InstP i → ValP (.meas q F u (some i))
+    | mrange {lo hi} : ValP lo → ValP hi → ValP (.mrange lo hi)
 
   /-- A justified thunk: a justified outcome, or a term with messages in `M`. -/
   inductive LazyP : Lazy S → Prop
@@ -680,12 +681,62 @@ theorem convA_prov (hP : ProgIn M P) (hev : EvP σ M ev) {v : Value S} {F u : Na
     · trivial
   · trivial
 
+/-- A range of two measures with justified values: its ends are those values. -/
+theorem range_prov {o : Op} {w : Option (Inst S)} {vs : List (Value S)}
+    (hvs : ∀ v ∈ vs, ValP σ M v) : OutP σ M (mopOutcome pr o .range w vs) := by
+  unfold mopOutcome
+  dsimp only
+  split
+  · have ha := hvs _ List.mem_cons_self
+    have hb := hvs _ (List.mem_cons_of_mem _ List.mem_cons_self)
+    split
+    · exact ValP.mrange hb ha
+    · exact ValP.mrange ha hb
+    · trivial
+  · trivial
+
+theorem rangeA_prov {lo hi : Analysis S} (hlo : OutP σ M lo.outcome) (hhi : OutP σ M hi.outcome) :
+    OutP σ M (rangeA pr lo hi).outcome := by
+  apply strict_prov
+  · intro a ha
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl
+    · exact hlo
+    · exact hhi
+  · intro vs hvs
+    exact range_prov hvs
+
 theorem argA_prov (hP : ProgIn M P) (hev : EvP σ M ev) {fr : Frame S} {e : Lazy S}
     (hfr : FrameP σ M fr) (he : LazyP σ M e) : OutP σ M (argA P pr C ev fr e).outcome := by
+  have hw : ∀ i, some fr.inst = some i → InstP σ M i :=
+    fun i h => by obtain rfl := Option.some_inj.1 h; exact hfr.inst
   unfold argA
   split
-  · exact sizedA_prov hP hev (fun i h => by obtain rfl := Option.some_inj.1 h; exact hfr.inst)
+  · exact sizedA_prov hP hev hw
+  · exact rangeA_prov (sizedA_prov hP hev hw) (sizedA_prov hP hev hw)
   · exact force_prov hP hev he
+
+theorem reqOwnerA_prov (hP : ProgIn M P) (hev : EvP σ M ev) {fr : Frame S} {d : Nat}
+    {dd : Def S K} {i : Nat} {pd : ParamDecl S K} {fam : Family S} {k : Option (Inst S) → Analysis S}
+    (hfr : FrameP σ M fr) (hd : P.defs[d]? = some dd) (hpd : dd.params[i]? = some pd)
+    (hk : ∀ w, (∀ x, w = some x → InstP σ M x) → OutP σ M (k w).outcome) :
+    OutP σ M (reqOwnerA ev fr pd fam k).outcome := by
+  unfold reqOwnerA
+  split
+  · rename_i t ht
+    apply dependent_prov (hev _ _ hfr (hP.origins d dd i pd t hd hpd ht))
+    intro v hv
+    have ho := hev _ _ hfr (hP.origins d dd i pd t hd hpd ht)
+    rw [hv] at ho
+    cases v with
+    | inst i' =>
+      cases ho with
+      | inst hi' => exact hk _ (fun x h => by obtain rfl := Option.some_inj.1 h; exact hi')
+    | _ => trivial
+  · exact hk _ (fun x h => by
+      split at h
+      · cases h
+      · obtain rfl := Option.some_inj.1 h; exact hfr.inst)
 
 theorem reqMeasA_prov (hP : ProgIn M P) (hev : EvP σ M ev) {fr : Frame S} {d : Nat}
     {dd : Def S K} {i : Nat} {pd : ParamDecl S K} {m : S} {u : Nat} {key : Key}
@@ -695,21 +746,21 @@ theorem reqMeasA_prov (hP : ProgIn M P) (hev : EvP σ M ev) {fr : Frame S} {d : 
   split
   · split
     · split
-      · split
-        · rename_i t ht
-          apply dependent_prov (hev _ _ hfr (hP.origins d dd i pd t hd hpd ht))
-          intro v hv
-          have ho := hev _ _ hfr (hP.origins d dd i pd t hd hpd ht)
-          rw [hv] at ho
-          cases v with
-          | inst i' =>
-            cases ho with
-            | inst hi' => exact sizedA_prov hP hev (fun x h => by obtain rfl := Option.some_inj.1 h; exact hi')
-          | _ => trivial
-        · exact sizedA_prov hP hev (fun x h => by
-            split at h
-            · cases h
-            · obtain rfl := Option.some_inj.1 h; exact hfr.inst)
+      · exact reqOwnerA_prov hP hev hfr hd hpd (fun w hw => sizedA_prov hP hev hw)
+      · exact hkey
+    · trivial
+  · exact hkey
+
+theorem reqMRangeA_prov (hP : ProgIn M P) (hev : EvP σ M ev) {fr : Frame S} {d : Nat}
+    {dd : Def S K} {i : Nat} {pd : ParamDecl S K} {mlo mhi : S} {ulo uhi : Nat} {key : Key}
+    (hfr : FrameP σ M fr) (hd : P.defs[d]? = some dd) (hpd : dd.params[i]? = some pd)
+    (hkey : σ key ≠ none) : OutP σ M (reqMRangeA P pr ev fr pd mlo ulo mhi uhi key).outcome := by
+  unfold reqMRangeA
+  split
+  · split
+    · split
+      · exact reqOwnerA_prov hP hev hfr hd hpd (fun w hw =>
+          rangeA_prov (sizedA_prov hP hev hw) (sizedA_prov hP hev hw))
       · exact hkey
     · trivial
   · exact hkey
@@ -742,6 +793,20 @@ theorem mopOutcome_prov {o : Op} {res : MRes} {w : Option (Inst S)} {vs : List (
     · exact wrapM_prov (fun i h => by cases h)
     · trivial
   · exact wrapM_prov hw
+  · exact range_prov (o := o) (w := w) hvs
+  · split
+    · rename_i lo hi
+      cases hvs _ List.mem_cons_self with
+      | mrange hlo hhi =>
+        split
+        · exact hhi
+        · exact hlo
+    · trivial
+  · split
+    · split
+      · exact ValP.bool
+      · trivial
+    · trivial
 
 theorem mfoldOutcome_prov {k : FoldKind} {res : MRes} {vs : List (Value S)}
     (hvs : ∀ v ∈ vs, ValP σ M v) : OutP σ M (mfoldOutcome pr k res vs) := by
@@ -766,17 +831,30 @@ theorem mfoldOutcome_prov {k : FoldKind} {res : MRes} {vs : List (Value S)}
         rcases hk with rfl | rfl <;> simp only [mfoldOutcome] <;> split <;>
           first | exact ownerP hw | exact ownerP (fun i h => by cases h) | trivial
       | _ => rcases hk with rfl | rfl <;> (simp only [mfoldOutcome]; trivial)
+    have picks : (k = .min ∨ k = .max) → OutP σ M (mfoldOutcome pr k res (v :: vs)) := by
+      intro hk
+      rcases hk with rfl | rfl <;> simp only [mfoldOutcome] <;>
+      · cases hm : mpick pr _ v vs with
+        | none => trivial
+        | some x =>
+          cases x with
+          | meas q F u w =>
+            cases res with
+            | keep _ => exact pick _ hm
+            | loose _ => exact ValP.measNone
+            | plain => trivial
+            | fresh _ _ _ => trivial
+            | range => trivial
+            | bound _ => trivial
+            | member => trivial
+          | bool _ => trivial
+          | scalar _ => trivial
+          | list _ => trivial
+          | inst _ => trivial
+          | mrange _ _ => trivial
     cases k with
-    | min =>
-      simp only [mfoldOutcome]
-      split
-      · rename_i x hx; exact pick x hx
-      · trivial
-    | max =>
-      simp only [mfoldOutcome]
-      split
-      · rename_i x hx; exact pick x hx
-      · trivial
+    | min => exact picks (Or.inl rfl)
+    | max => exact picks (Or.inr rfl)
     | sum => exact sums (Or.inl rfl)
     | avg => exact sums (Or.inr rfl)
     | product => simp only [mfoldOutcome]; trivial
@@ -799,6 +877,9 @@ theorem rowsA_prov (hev : EvP σ M ev) (hP : ProgIn M P) {fr : Frame S} {d : Nat
     show σ _ ≠ none
     rw [hv]; simp
   next n u hv =>
+    show σ _ ≠ none
+    rw [hv]; simp
+  next nlo ulo nhi uhi hv =>
     show σ _ ≠ none
     rw [hv]; simp
   next hv =>
@@ -835,6 +916,7 @@ theorem paramA_prov (hev : EvP σ M ev) (hP : ProgIn M P) {fr : Frame S} {d : Na
           | list es => cases pd.ty <;> simp [fitsTy] at hfit
           | inst i => cases pd.ty <;> simp [fitsTy] at hfit
           | meas _ _ _ _ => cases pd.ty <;> simp [fitsTy] at hfit
+          | mrange _ _ => cases pd.ty <;> simp [fitsTy] at hfit
         next hfit =>
           show σ _ ≠ none
           rw [hv]; simp
@@ -843,6 +925,9 @@ theorem paramA_prov (hev : EvP σ M ev) (hP : ProgIn M P) {fr : Frame S} {d : Na
         rw [hv]; simp
       next n u hv =>
         exact refineA_prov (reqMeasA_prov hP hev hfr hd hpd (by rw [hv]; simp)) hbs
+          (fun k h => by cases h; rw [hv]; simp)
+      next nlo ulo nhi uhi hv =>
+        exact refineA_prov (reqMRangeA_prov hP hev hfr hd hpd (by rw [hv]; simp)) hbs
           (fun k h => by cases h; rw [hv]; simp)
       next hv =>
         split

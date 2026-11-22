@@ -1,4 +1,4 @@
-import LemmaVerified.Checker
+import LemmaVerified.CheckerOg
 
 /-! Non-vacuity of proof 2 (`core/VERIFIED.md`): a program built through the translated
 constructors that the translated checker accepts. It has one definition `d` with a
@@ -8,8 +8,10 @@ own instance. The checker is evaluated stage by stage (`exA`: binder lists; `exT
 term pass; `exC`: the member pass, the family's scale term among the members; `exP`,
 `exSh`: no pass-through globals; `exH`: heights; `exRe`, `exPR`: the terms each context
 reaches; `exK`: ranking, a pass per member, the third accepting the ranks `x` at 0, the
-scale at 1, `r` at 2), `exCheck` composes the stages, and `ex_sound` applies
-`check_sound`. A stage runs its loops (`run_loops`) on lemmas about the program's parts
+scale at 1, `r` at 2; `exPa`, `exO`, `exOD`: the origin pass, `x` of origin several and
+`r` of origin `self`), `exCheck` composes the stages, `ex_sound` applies `check_sound`, and
+`ex_origins` applies `check_origins`, from which `ex_root_owner` reads, by
+`LemmaCore.origin_root`, that the value of `r` is owned by the root's own instance. A stage runs its loops (`run_loops`) on lemmas about the program's parts
 (`exDef0`, `exPar0`, `exRes0`, `exFam0`, the terms `exTm0` and `exTm1`) and about the
 steps it repeats, so no simplification unfolds the whole program. -/
 
@@ -339,9 +341,9 @@ theorem exAh : check.aheights_of exProgram (alloc.vec.Vec.deref H0) = ok (.Ok AH
 
 /-- Lifting the heights `H0` by a need of 0 changes nothing. -/
 theorem exLift0 (st : check.Lift) (hs : st = ⟨H0, none⟩) :
-    check.lift st 0#usize 0#usize (alloc.vec.Vec.deref H0) = ok st := by
+    check.lift_height st 0#usize 0#usize (alloc.vec.Vec.deref H0) = ok st := by
   subst hs
-  simp [check.lift, H0, vecOf, check.larger, vec_index_mut_usize, alloc.vec.Vec.index_usize, Slice.index_usize]
+  simp [check.lift_height, H0, vecOf, check.larger, vec_index_mut_usize, alloc.vec.Vec.index_usize, Slice.index_usize]
   apply (alloc.vec.Vec.eq_iff _ _).2
   simp
 
@@ -758,10 +760,72 @@ theorem exK : check.rank exProgram exF = ok (.Ok (B12, R2)) := by
   rw [check.rank, exD1, bind_ok, exMC, bind_ok, exKl]
   simp only [bind_ok]
 
-theorem exCheck : check.check exInst exProgram = ok (.Ok ⟨exSyns, N12, R2, H0, AH0⟩) := by
+theorem push_checked_small {X : Type} (v : alloc.vec.Vec X) (x : X) (t : Usize) (h : v.val.length < Usize.max) :
+    check.push_checked v x t = ok (.Ok (alloc.vec.Vec.from (v.val ++ [x]) (by simp; omega))) := by
+  unfold check.push_checked
+  have hne : ¬ (alloc.vec.Vec.len v = core.num.Usize.MAX) := by
+    intro he
+    have := congrArg UScalar.val he
+    simp [core.num.Usize.MAX] at this
+    scalar_tac
+  simp only [hne, ↓reduceIte, vec_push_eq _ _ h, bind_ok]
+
+def exPath0 : check.Path := ⟨0#usize, .ParamOf 0#usize 0#usize, vecOf []⟩
+def exPath1 : check.Path := ⟨1#usize, .Other, vecOf []⟩
+def PA : alloc.vec.Vec check.Path := vecOf [exPath0, exPath1]
+def OR : alloc.vec.Vec check.Origin := vecOf [.Several, .One .Frame]
+
+theorem exPa : check.paths_of exProgram = ok (.Ok PA) := by
+  simp only [check.paths_of, check.paths_of_loop]
+  run_loops [check.paths_of_loop.body, exLenT, check.path_step, exIx0, exIx1, check.path_of, check.root_of,
+    exTm0, exTm1, push_checked_small]
+  simp [PA, vecOf, exPath0, exPath1]
+
+theorem exOT0 (syns : Slice check.Syn) (lists : Slice (Option Usize)) (paths : Slice check.Path)
+    (origs : Slice check.Origin) :
+    check.origin_term exProgram exTm0 0#usize syns lists paths origs = ok (.Ok .Several) := by
+  simp [check.origin_term, exTm0, check.param_origin, exIxD, exIxP, check.decl_origin, exPar0t, numberT]
+
+theorem exOT1 (syns : Slice check.Syn) (lists : Slice (Option Usize)) (paths : Slice check.Path)
+    (origs : Slice check.Origin) :
+    check.origin_term exProgram exTm1 1#usize syns lists paths origs = ok (.Ok (.One .Frame)) := by
+  simp [check.origin_term, exTm1, check.owner_origin]
+
+theorem exOS0 (lists : Slice (Option Usize)) (paths : Slice check.Path) :
+    check.origin_step (.Ok (alloc.vec.Vec.new _)) exProgram 0#usize (alloc.vec.Vec.deref exSyns) lists paths =
+      ok (.Ok (vecOf [.Several])) := by
+  unfold check.origin_step
+  simp [exIx0, exOT0, check.several_ok, check.is_several, exY_val, Slice.index_usize,
+    check.syn_family, vecOf]
+  rw [push_checked_small _ _ _ (by simp; scalar_tac)]
+  simp
+
+theorem exOS1 (lists : Slice (Option Usize)) (paths : Slice check.Path) :
+    check.origin_step (.Ok (vecOf [.Several])) exProgram 1#usize (alloc.vec.Vec.deref exSyns) lists paths =
+      ok (.Ok OR) := by
+  unfold check.origin_step
+  simp [exIx1, exOT1, check.several_ok, check.is_several, exY_val, Slice.index_usize, OR, vecOf]
+  rw [push_checked_small _ _ _ (by simp; scalar_tac)]
+  simp
+
+theorem exO : check.origins_of exProgram (alloc.vec.Vec.deref exSyns) (alloc.vec.Vec.deref (vecOf []))
+    (alloc.vec.Vec.deref PA) = ok (.Ok OR) := by
+  simp only [check.origins_of, check.origins_of_loop]
+  run_loops [check.origins_of_loop.body, exLenT, exOS0, exOS1]
+
+theorem exOP : check.origin_params exProgram 0#usize (alloc.vec.Vec.deref PA) (alloc.vec.Vec.deref OR) =
+    ok (.Ok ()) := by
+  simp only [check.origin_params, check.origin_params_loop]
+  run_loops [check.origin_params_loop.body, exIxD, exLenP, exLenP', check.origin_param, exIxP, exPar0o, exPar0d]
+
+theorem exOD : check.origin_defs exProgram (alloc.vec.Vec.deref PA) (alloc.vec.Vec.deref OR) = ok (.Ok ()) := by
+  simp only [check.origin_defs, check.origin_defs_loop]
+  run_loops [check.origin_defs_loop.body, exLenD, exOP]
+
+theorem exCheck : check.check exInst exProgram = ok (.Ok ⟨exSyns, N12, R2, H0, AH0, PA, OR⟩) := by
   rw [check.check, exA, bind_ok, exT]
   simp only [bind_ok]
-  simp [exE, exC, exP, exSh, exH, exRe, exPR, exI]
+  simp [exE, exC, exPa, exO, exOD, exP, exSh, exH, exRe, exPR, exI]
   rw [show (⟨vecOf ([] : List (Option Usize)), vecOf [], vecOf [none, none], ⟨vecOf [true, true], vecOf []⟩⟩ :
     check.Facts) = exF from rfl, exK]
   simp [B12]
@@ -791,7 +855,36 @@ theorem exNodup : exProgram.names.val.Nodup := by
 theorem ex_sound :
     (∀ root, root < exProgram.defs.val.length →
       LemmaCore.WTProgram (absProgram exProgram) exPrim (typingOf exInst) root) ∧
-      ∀ L, LemmaCore.Ranked (absProgram exProgram) (cfgOf exProgram ⟨exSyns, N12, R2, H0, AH0⟩ L) :=
-  check_sound exInst exPrim exKinds exProgram exNodup ⟨exSyns, N12, R2, H0, AH0⟩ exCheck
+      ∀ L, LemmaCore.Ranked (absProgram exProgram) (cfgOf exProgram ⟨exSyns, N12, R2, H0, AH0, PA, OR⟩ L) :=
+  check_sound exInst exPrim exKinds exProgram exNodup ⟨exSyns, N12, R2, H0, AH0, PA, OR⟩ exCheck
+
+/-- Non-vacuity of the origin theorem: the example's origins are judged, for every root. -/
+theorem ex_origins (C : LemmaCore.Ctx Unit) :
+    LemmaCore.OrigOK (absProgram exProgram) C (oassign exProgram ⟨exSyns, N12, R2, H0, AH0, PA, OR⟩) :=
+  check_origins exInst exKinds.lawful exProgram exNodup _ exCheck C
+
+theorem exFlat : LemmaCore.PrimFlat exPrim := fun _ _ _ h => by cases h
+
+/-- The result `r = 5 u`, a literal in a unit `d` owns, has origin `one(self)`. -/
+theorem exResOrig : (oassign exProgram ⟨exSyns, N12, R2, H0, AH0, PA, OR⟩).res 0 0 = .leaf (.one .self) := by
+  simp [oassign, oassignL, exP_defs, exDefs, vecOf, OR, outsideL, oshape, measT, absTy, wrap, absBase, leafShape,
+    absSizer]
+
+/-- Origin soundness for the example: at every fuel above the termination bound, a value of
+the root's result `r` is owned by the root's own instance. -/
+theorem ex_root_owner (C : LemmaCore.Ctx Unit) (hC : C.root = 0) (σ : LemmaCore.Request Unit) (L : Nat)
+    (hσ : ∀ k m, σ k = some (.rows m) → k.length ≤ L) {dd : LemmaCore.Def Unit program.ScalarKind}
+    (hdd : (absProgram exProgram).defs[C.root]? = some dd) {r : LemmaCore.ResultDecl Unit program.ScalarKind}
+    (hr : dd.results[0]? = some r) {n : Nat}
+    (hn : (cfgOf exProgram ⟨exSyns, N12, R2, H0, AH0, PA, OR⟩ L).meas
+      ((cfgOf exProgram ⟨exSyns, N12, R2, H0, AH0, PA, OR⟩ L).rank (.result C.root 0)) 0
+      ((cfgOf exProgram ⟨exSyns, N12, R2, H0, AH0, PA, OR⟩ L).hgt []) r.body.size + 1 ≤ n)
+    {q : Unit} {F u : Nat} {w : Option (LemmaCore.Inst Unit)}
+    (hv : (LemmaCore.eval (absProgram exProgram) exPrim C σ n
+      (LemmaCore.instFrame (LemmaCore.rootInst (absProgram exProgram) exPrim C) dd) r.body).outcome =
+        .val (.meas q F u w)) :
+    w = some (LemmaCore.instFrame (LemmaCore.rootInst (absProgram exProgram) exPrim C) dd).inst :=
+  LemmaCore.origin_root (o := .one .self) (ex_sound.2 L) exFlat hσ (ex_origins C) hdd hr
+    (by rw [hC]; exact exResOrig) hn hv
 
 end LemmaVerified.CheckerExample

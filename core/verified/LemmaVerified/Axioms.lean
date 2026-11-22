@@ -1,10 +1,11 @@
 import LemmaVerified.Analysis
 import LemmaVerified.Checker
+import LemmaVerified.CheckerOg
 import LemmaVerified.CheckerExample
 import LemmaCore
 
 /-!
-The axioms of the model's theorems and of proofs 1 and 2. `cargo run -p xtask -- verified` reads this output and fails on
+The axioms of the model's theorems and of proofs 1 and 2 (with the origin theorems). `cargo run -p xtask -- verified` reads this output and fails on
 any axiom other than `propext`, `Classical.choice` and `Quot.sound`.
 -/
 
@@ -21,6 +22,13 @@ any axiom other than `propext`, `Classical.choice` and `Quot.sound`.
 #print axioms LemmaCore.reqMRangeA_ordered
 #print axioms LemmaCore.origin_soundness
 #print axioms LemmaCore.origin_root
+#print axioms LemmaCore.origin_self
+#print axioms LemmaCore.origin_term
+#print axioms LemmaCore.origin_soundness_range
+#print axioms LemmaCore.keep_owner
+#print axioms LemmaCore.keep_owner_term
+#print axioms LemmaCore.keep_owner_self
+#print axioms LemmaCore.og_span
 #print axioms LemmaCore.stability
 #print axioms LemmaCore.intake
 #print axioms LemmaCore.ask_sub_opn
@@ -44,5 +52,9 @@ any axiom other than `propext`, `Classical.choice` and `Quot.sound`.
 #print axioms LemmaVerified.ranked_terms
 #print axioms LemmaVerified.check_total
 #print axioms LemmaVerified.check_sound
+#print axioms LemmaVerified.og_terms
+#print axioms LemmaVerified.check_origins
 #print axioms LemmaVerified.CheckerExample.exCheck
 #print axioms LemmaVerified.CheckerExample.ex_sound
+#print axioms LemmaVerified.CheckerExample.ex_origins
+#print axioms LemmaVerified.CheckerExample.ex_root_owner

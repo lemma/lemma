@@ -5,6 +5,7 @@ import LemmaVerified.CheckerMeas
 import LemmaVerified.CheckerType
 import LemmaVerified.CheckerPass
 import LemmaVerified.CheckerMembers
+import LemmaVerified.CheckerOrig
 import LemmaVerified.CheckerNeeds
 import LemmaVerified.CheckerFacts
 import LemmaVerified.CheckerReach
@@ -16,5 +17,6 @@ import LemmaVerified.CheckerSem
 import LemmaVerified.CheckerTyped
 import LemmaVerified.CheckerRanked
 import LemmaVerified.Checker
+import LemmaVerified.CheckerOg
 import LemmaVerified.CheckerExample
 import LemmaVerified.Axioms

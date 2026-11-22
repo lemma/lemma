@@ -14,7 +14,12 @@
 //!    binder's type.
 //! 2. Per member (parameter, result, provider, implicit): its terms have no free
 //!    binder, read only its own definition, and fit its declared type.
-//! 3. Ranks (`LemmaCore.Ranked`): the bound a term needs (`Bnd`) is computed from the
+//! 3. Origins (`CORE.md` 6.3, `LemmaCore.Og`): per term, in id order, its [`Path`]
+//!    and its [`Origin`], and the checks that read origins: an argument or a default
+//!    has its parameter's origin, a kept operand or a rounding step in a dynamic unit
+//!    has the result's, a conversion to a dynamic unit is not of origin `several`, and
+//!    a measure of origin `several` has a literal unit to be shown in.
+//! 4. Ranks (`LemmaCore.Ranked`): the bound a term needs (`Bnd`) is computed from the
 //!    ranks of the members it reads, and a member's rank must be at least the bound of
 //!    every term that binds it. Starting from zero, a pass computes the bounds from the
 //!    ranks and raises the ranks to the bounds; the program is accepted when a pass
@@ -118,6 +123,17 @@ pub enum Reason {
     /// A literal sized by the instance it binds, for a parameter that is not a measure
     /// of a family the instance's definition owns.
     CalleeMismatch,
+    /// An origin that differs from the one required (`CORE.md` 6.3): an argument or a
+    /// default of another origin than its parameter's, a literal sized by the instance
+    /// it binds for a parameter sized by a path, the zero of an empty sum or an operand
+    /// of a measure operation that keeps another operand's owner of another origin than
+    /// the result's.
+    OriginMismatch,
+    /// A parameter's origin term that is not a parameter or a result of its definition,
+    /// or a field of one.
+    OriginNotLocal,
+    /// A measure of origin several in a family that has no literal unit to show it in.
+    NoLiteralUnit,
 }
 
 pub struct Rejection {
@@ -150,6 +166,10 @@ pub struct Checked {
     pub heights: Vec<usize>,
     /// The height every term needs.
     pub aheights: Vec<usize>,
+    /// The path of every term.
+    pub paths: Vec<Path>,
+    /// The origin of every term (`CORE.md` 6.3).
+    pub origins: Vec<Origin>,
 }
 
 fn reject<T>(site: Site, reason: Reason) -> Result<T, Rejection> {
@@ -3011,7 +3031,7 @@ struct Lift {
     failed: Option<DefId>,
 }
 
-fn lift(st: Lift, d: DefId, need: usize, heights: &[usize]) -> Lift {
+fn lift_height(st: Lift, d: DefId, need: usize, heights: &[usize]) -> Lift {
     let mut st = st;
     st.next[d] = larger(st.next[d], need);
     st.failed = match st.failed {
@@ -3030,7 +3050,7 @@ fn lift(st: Lift, d: DefId, need: usize, heights: &[usize]) -> Lift {
 fn lift_terms(st: Lift, d: DefId, ts: &[TermId], aheights: &[usize], heights: &[usize]) -> Lift {
     let mut st = st;
     for a in ts {
-        st = lift(st, d, aheights[*a], heights);
+        st = lift_height(st, d, aheights[*a], heights);
     }
     st
 }
@@ -3039,7 +3059,7 @@ fn lift_preds(st: Lift, d: DefId, preds: &[Pred], aheights: &[usize], heights: &
     let mut st = st;
     for pred in preds {
         st = match pred {
-            Pred::Minimum(a) | Pred::Maximum(a) => lift(st, d, aheights[*a], heights),
+            Pred::Minimum(a) | Pred::Maximum(a) => lift_height(st, d, aheights[*a], heights),
             Pred::Options(ts) => lift_terms(st, d, ts, aheights, heights),
         };
     }
@@ -3056,11 +3076,11 @@ fn lift_params(
     let mut st = st;
     for decl in params {
         if let Some(a) = decl.default {
-            st = lift(st, d, aheights[a], heights);
+            st = lift_height(st, d, aheights[a], heights);
         }
         st = lift_preds(st, d, &decl.preds, aheights, heights);
         if let Some(a) = decl.origin {
-            st = lift(st, d, aheights[a], heights);
+            st = lift_height(st, d, aheights[a], heights);
         }
     }
     st
@@ -3077,7 +3097,7 @@ fn lift_scales<S>(
     let mut st = st;
     for scale in units {
         if let Scale::Term(a) = scale {
-            st = lift(st, d, aheights[*a], heights);
+            st = lift_height(st, d, aheights[*a], heights);
         }
     }
     st
@@ -3092,7 +3112,7 @@ fn lift_results(
 ) -> Lift {
     let mut st = st;
     for r in results {
-        st = lift(st, d, aheights[r.body], heights);
+        st = lift_height(st, d, aheights[r.body], heights);
     }
     st
 }
@@ -3106,7 +3126,7 @@ fn lift_providers(
 ) -> Lift {
     let mut st = st;
     for provider in providers {
-        st = lift(st, d, aheights[provider.1], heights);
+        st = lift_height(st, d, aheights[provider.1], heights);
     }
     st
 }
@@ -3645,6 +3665,953 @@ fn rank<S>(p: &Program<S>, facts: &Facts) -> Result<(Bounds, Ranks), Rejection> 
     }
 }
 
+/* ---------------------------------------------------------------- origins */
+
+/// The member a path's base term reads: a parameter or a result, the bases of the
+/// paths an origin may name (`LemmaCore.Path`), or another term.
+#[derive(Clone, Copy)]
+pub enum Root {
+    ParamOf(DefId, usize),
+    ResultOf(DefId, usize),
+    Other,
+}
+
+/// A term as a chain of projections: its base, a term that is not a projection, the
+/// member the base reads, and the fields projected from it, outermost last. Two paths
+/// are the same term when their bases and fields are.
+#[derive(Clone)]
+pub struct Path {
+    pub base: TermId,
+    pub root: Root,
+    pub fields: Vec<NameId>,
+}
+
+/// `π` of `one(π)` (`LemmaCore.Pi`): the instance evaluating the term, or the instance
+/// a path evaluates to.
+#[derive(Clone)]
+pub enum Sizer {
+    Frame,
+    Path(Path),
+}
+
+/// The origin of a term (`CORE.md` 6.3, `LemmaCore.Og`). The origin of a measure term
+/// is `·`, `one(π)` or `several`; a list term has the origin of its elements. A term of
+/// an instance type has the definitions of its type ([`Origin::Inst`]), which a
+/// projection reads to lift its field's origin.
+#[derive(Clone)]
+pub enum Origin {
+    /// Every origin: a term with no measure value of its own (a literal, a veto, an
+    /// operator on scalars).
+    Any,
+    /// `·`: a static family.
+    Static,
+    /// `one(π)`.
+    One(Sizer),
+    /// `several`: no single instance is known, of a value, an instance or a list.
+    Several,
+    /// An instance, or a list of them, of the definitions of the term's type.
+    Inst,
+}
+
+fn root_of<S>(term: &Term<S>) -> Root {
+    match term {
+        Term::Param(d, i) => Root::ParamOf(*d, *i),
+        Term::Result(d, i) => Root::ResultOf(*d, *i),
+        _ => Root::Other,
+    }
+}
+
+/// `xs` followed by `more`.
+fn extend_step(
+    out: Result<Vec<usize>, Rejection>,
+    x: usize,
+    t: TermId,
+) -> Result<Vec<usize>, Rejection> {
+    push_checked(out?, x, t)
+}
+
+fn extend_ids(xs: Vec<usize>, more: &[usize], t: TermId) -> Result<Vec<usize>, Rejection> {
+    let mut out = Ok(xs);
+    for x in more {
+        out = extend_step(out, *x, t);
+    }
+    out
+}
+
+/// The path of term `t`: the path of its record with one more field for a projection,
+/// else the term itself.
+fn path_of<S>(term: &Term<S>, t: TermId, paths: &[Path]) -> Result<Path, Rejection> {
+    let root = root_of(term);
+    match term {
+        Term::Project(r, f) => {
+            let record = &paths[*r];
+            let fields = push_checked(record.fields.clone(), *f, t)?;
+            Ok(Path {
+                base: record.base,
+                root: record.root,
+                fields,
+            })
+        }
+        _ => Ok(Path {
+            base: t,
+            root,
+            fields: Vec::new(),
+        }),
+    }
+}
+
+fn path_step<S>(
+    st: Result<Vec<Path>, Rejection>,
+    p: &Program<S>,
+    t: TermId,
+) -> Result<Vec<Path>, Rejection> {
+    let paths = st?;
+    let path = path_of(&p.terms[t], t, &paths)?;
+    push_checked(paths, path, t)
+}
+
+/// The path of every term, in id order.
+fn paths_of<S>(p: &Program<S>) -> Result<Vec<Path>, Rejection> {
+    let mut st = Ok(Vec::new());
+    let mut t = 0;
+    while t < p.terms.len() {
+        st = path_step(st, p, t);
+        t += 1;
+    }
+    st
+}
+
+fn same_path(a: &Path, b: &Path) -> bool {
+    a.base == b.base && same_ids(&a.fields, &b.fields)
+}
+
+fn same_sizer(a: &Sizer, b: &Sizer) -> bool {
+    match a {
+        Sizer::Frame => matches!(b, Sizer::Frame),
+        Sizer::Path(x) => match b {
+            Sizer::Path(y) => same_path(x, y),
+            Sizer::Frame => false,
+        },
+    }
+}
+
+/// Whether two origins are the same: origins are equal when they are the same term.
+fn same_origin(a: &Origin, b: &Origin) -> bool {
+    match a {
+        Origin::Any => matches!(b, Origin::Any),
+        Origin::Static => matches!(b, Origin::Static),
+        Origin::Several => matches!(b, Origin::Several),
+        Origin::Inst => matches!(b, Origin::Inst),
+        Origin::One(x) => match b {
+            Origin::One(y) => same_sizer(x, y),
+            Origin::Any | Origin::Static | Origin::Several | Origin::Inst => false,
+        },
+    }
+}
+
+fn is_any_origin(o: &Origin) -> bool {
+    matches!(o, Origin::Any)
+}
+
+fn is_several(o: &Origin) -> bool {
+    matches!(o, Origin::Several)
+}
+
+fn is_inst_origin(o: &Origin) -> bool {
+    matches!(o, Origin::Inst)
+}
+
+/// The join of two origins: equal origins keep it, different ones give `several`, and
+/// a term of every origin adds nothing.
+fn join_origin(a: Origin, b: &Origin) -> Origin {
+    if is_any_origin(&a) {
+        return b.clone();
+    }
+    if is_any_origin(b) || same_origin(&a, b) {
+        return a;
+    }
+    Origin::Several
+}
+
+/// Whether a term of origin `a` may stand where origin `b` is required: it has every
+/// origin, `b` is `several`, or they are the same.
+fn fits_origin(a: &Origin, b: &Origin) -> bool {
+    is_any_origin(a) || is_several(b) || same_origin(a, b)
+}
+
+fn is_member_root(r: Root) -> bool {
+    match r {
+        Root::ParamOf(_, _) | Root::ResultOf(_, _) => true,
+        Root::Other => false,
+    }
+}
+
+/// The origin as it is read outside the term (`LemmaCore.OTy.Local`): an origin
+/// whose instance is a path from a parameter or a result keeps it, any other path gives
+/// `several`, and a term of every origin is `several`.
+fn outside(o: &Origin) -> Origin {
+    match o {
+        Origin::Any | Origin::Several => Origin::Several,
+        Origin::Static => Origin::Static,
+        Origin::Inst => Origin::Inst,
+        Origin::One(s) => match s {
+            Sizer::Frame => Origin::One(Sizer::Frame),
+            Sizer::Path(pa) => {
+                if is_member_root(pa.root) {
+                    Origin::One(Sizer::Path(pa.clone()))
+                } else {
+                    Origin::Several
+                }
+            }
+        },
+    }
+}
+
+/// The origin of a measure value: `·` or `one(π)`, else `several`.
+fn leaf(o: &Origin) -> Origin {
+    match o {
+        Origin::Static => Origin::Static,
+        Origin::One(s) => Origin::One(s.clone()),
+        Origin::Any | Origin::Several | Origin::Inst => Origin::Several,
+    }
+}
+
+/// The declared origin of a parameter (`CORE.md` 6.3): an instance's definitions for an
+/// instance type; for a measure of a dynamic family, its origin term, or `self` when its
+/// definition owns the family; `several` otherwise, which a static family needs no more
+/// than.
+fn decl_origin<S>(p: &Program<S>, decl: &ParamDecl, paths: &[Path]) -> Origin {
+    match &decl.ty.base {
+        Base::Inst(_) => Origin::Inst,
+        Base::Measure(f, _) => {
+            if decl.ty.lists != 0 || is_static(&p.families[*f]) {
+                return Origin::Several;
+            }
+            match decl.origin {
+                Some(o) => Origin::One(Sizer::Path(paths[o].clone())),
+                None => Origin::One(Sizer::Frame),
+            }
+        }
+        Base::Bool | Base::Scalar(_) => Origin::Several,
+    }
+}
+
+fn param_origin<S>(p: &Program<S>, d: DefId, i: usize, paths: &[Path]) -> Origin {
+    decl_origin(p, &p.defs[d].params[i], paths)
+}
+
+/// The origin of a result: its body's, as read outside it, once the body has one; a
+/// body that comes later is read as `several`.
+fn result_origin<S>(p: &Program<S>, d: DefId, i: usize, origs: &[Origin]) -> Origin {
+    let body = p.defs[d].results[i].body;
+    if body < origs.len() {
+        outside(&origs[body])
+    } else {
+        Origin::Several
+    }
+}
+
+/// The origin of field `f` of definition `d`, in `d`.
+fn field_origin<S>(
+    p: &Program<S>,
+    d: DefId,
+    f: NameId,
+    paths: &[Path],
+    origs: &[Origin],
+) -> Origin {
+    match field_of(&p.defs[d], f) {
+        Some(Field::Param(i)) => param_origin(p, d, i, paths),
+        Some(Field::Result(i)) => result_origin(p, d, i, origs),
+        None => panic!("BUG: typing found the field in every definition of the record"),
+    }
+}
+
+fn is_param_field(field: Option<Field>, i: usize) -> bool {
+    match field {
+        Some(Field::Param(j)) => j == i,
+        Some(Field::Result(_)) | None => false,
+    }
+}
+
+fn is_result_field(field: Option<Field>, i: usize) -> bool {
+    match field {
+        Some(Field::Result(j)) => j == i,
+        Some(Field::Param(_)) | None => false,
+    }
+}
+
+/// `record`, then `name`, then `fields`.
+fn under(record: &Path, name: NameId, fields: &[NameId]) -> Result<Path, Rejection> {
+    let t = record.base;
+    let mut out = push_checked(record.fields.clone(), name, t)?;
+    out = extend_ids(out, fields, t)?;
+    Ok(Path {
+        base: record.base,
+        root: record.root,
+        fields: out,
+    })
+}
+
+/// The name of the field `root` reads in definition `d`, if it is a field of `d` that
+/// its name finds (`LemmaCore.LiftP.field`).
+fn field_name<S>(p: &Program<S>, root: Root, d: DefId) -> Option<NameId> {
+    match root {
+        Root::ParamOf(e, i) => {
+            if e != d {
+                return None;
+            }
+            let name = p.defs[d].params[i].name;
+            if is_param_field(field_of(&p.defs[d], name), i) {
+                Some(name)
+            } else {
+                None
+            }
+        }
+        Root::ResultOf(e, i) => {
+            if e != d {
+                return None;
+            }
+            let name = p.defs[d].results[i].name;
+            if is_result_field(field_of(&p.defs[d], name), i) {
+                Some(name)
+            } else {
+                None
+            }
+        }
+        Root::Other => None,
+    }
+}
+
+/// A field's origin in definition `d`, read in the caller of a projection whose record
+/// has path `record` (`LemmaCore.Lift`): `self` becomes the record, a path from a field
+/// of `d` becomes the same path under the record, and any other path gives `several`.
+fn lift_origin<S>(
+    p: &Program<S>,
+    fo: Origin,
+    record: &Path,
+    d: DefId,
+) -> Result<Origin, Rejection> {
+    match fo {
+        Origin::Any => panic!("BUG: a field has a declared or a computed origin"),
+        Origin::Static => Ok(Origin::Static),
+        Origin::Several => Ok(Origin::Several),
+        Origin::Inst => Ok(Origin::Inst),
+        Origin::One(s) => match s {
+            Sizer::Frame => Ok(Origin::One(Sizer::Path(record.clone()))),
+            Sizer::Path(pa) => match field_name(p, pa.root, d) {
+                Some(name) => Ok(Origin::One(Sizer::Path(under(record, name, &pa.fields)?))),
+                None => Ok(Origin::Several),
+            },
+        },
+    }
+}
+
+fn project_origin_step<S>(
+    acc: Result<Origin, Rejection>,
+    p: &Program<S>,
+    d: DefId,
+    f: NameId,
+    record: &Path,
+    paths: &[Path],
+    origs: &[Origin],
+) -> Result<Origin, Rejection> {
+    let acc = acc?;
+    let lifted = lift_origin(p, field_origin(p, d, f, paths, origs), record, d)?;
+    Ok(join_origin(acc, &lifted))
+}
+
+/// A projection (`LemmaCore.Og.projectT`): the join, over the definitions of the
+/// record's type, of the lifted field origins. A record with no instance origin (an
+/// implicit parameter) gives `several` (`LemmaCore.Og.project`).
+fn project_origin<S>(
+    p: &Program<S>,
+    r: TermId,
+    f: NameId,
+    syns: &[Syn],
+    paths: &[Path],
+    origs: &[Origin],
+) -> Result<Origin, Rejection> {
+    if !is_inst_origin(&origs[r]) {
+        return Ok(Origin::Several);
+    }
+    let ds = match inst_defs(&syns[r]) {
+        Some(ds) => ds,
+        None => panic!("BUG: typing found the record's definitions"),
+    };
+    let defs: &[DefId] = &ds;
+    let mut acc = Ok(Origin::Any);
+    for d in defs {
+        acc = project_origin_step(acc, p, *d, f, &paths[r], paths, origs);
+    }
+    acc
+}
+
+/// The first argument of parameter `k`.
+fn arg_of_step(found: Option<TermId>, arg: (usize, TermId), k: usize) -> Option<TermId> {
+    match found {
+        Some(a) => Some(a),
+        None => {
+            if arg.0 == k {
+                Some(arg.1)
+            } else {
+                None
+            }
+        }
+    }
+}
+
+fn arg_of(args: &[(usize, TermId)], k: usize) -> Option<TermId> {
+    let mut found = None;
+    for arg in args {
+        found = arg_of_step(found, *arg, k);
+    }
+    found
+}
+
+fn is_rows_kind(kind: &ParamKind) -> bool {
+    matches!(kind, ParamKind::Rows(_))
+}
+
+/// A path from parameter `k` of the callee `e`, read in the caller as the same path
+/// from the argument bound to `k` (`LemmaCore.BindP`): only for a parameter without
+/// predicates (a failed predicate vetoes the parameter, not its argument) that is not a
+/// rows parameter (which reads the request).
+fn bound_path<S>(
+    p: &Program<S>,
+    e: DefId,
+    args: &[(usize, TermId)],
+    pa: &Path,
+    paths: &[Path],
+) -> Result<Option<Path>, Rejection> {
+    match pa.root {
+        Root::ParamOf(e2, k) => {
+            if e2 != e {
+                return Ok(None);
+            }
+            let decl = &p.defs[e].params[k];
+            if !decl.preds.is_empty() || is_rows_kind(&decl.kind) {
+                return Ok(None);
+            }
+            match arg_of(args, k) {
+                Some(a) => {
+                    let record = &paths[a];
+                    let fields = extend_ids(record.fields.clone(), &pa.fields, a)?;
+                    Ok(Some(Path {
+                        base: record.base,
+                        root: record.root,
+                        fields,
+                    }))
+                }
+                None => Ok(None),
+            }
+        }
+        Root::ResultOf(_, _) | Root::Other => Ok(None),
+    }
+}
+
+/// Whether an argument of origin `oa` binds a parameter of origin `po` of the callee `e`
+/// (`LemmaCore.BindL`): any argument a parameter of origin `several`; one of every
+/// origin or of the same one a static or an instance parameter; for a parameter sized by
+/// a path from a parameter of `e`, an argument of the same path from that parameter's
+/// argument. Nothing but a literal sized by the instance it binds binds a parameter of
+/// origin `self`.
+fn binds<S>(
+    p: &Program<S>,
+    e: DefId,
+    args: &[(usize, TermId)],
+    oa: &Origin,
+    po: &Origin,
+    paths: &[Path],
+) -> Result<bool, Rejection> {
+    match po {
+        Origin::Several => Ok(true),
+        Origin::Any => panic!("BUG: a parameter has a declared origin"),
+        Origin::Static => Ok(is_any_origin(oa) || matches!(oa, Origin::Static)),
+        Origin::Inst => Ok(is_any_origin(oa) || is_inst_origin(oa)),
+        Origin::One(s) => match s {
+            Sizer::Frame => Ok(false),
+            Sizer::Path(pa) => match bound_path(p, e, args, pa, paths)? {
+                Some(expected) => {
+                    Ok(is_any_origin(oa) || same_origin(oa, &Origin::One(Sizer::Path(expected))))
+                }
+                None => Ok(false),
+            },
+        },
+    }
+}
+
+fn bind_step<S>(
+    st: Result<(), Rejection>,
+    p: &Program<S>,
+    e: DefId,
+    args: &[(usize, TermId)],
+    arg: (usize, TermId),
+    paths: &[Path],
+    origs: &[Origin],
+) -> Result<(), Rejection> {
+    st?;
+    let po = param_origin(p, e, arg.0, paths);
+    if binds(p, e, args, &origs[arg.1], &po, paths)? {
+        Ok(())
+    } else {
+        reject(Site::Term(arg.1), Reason::OriginMismatch)
+    }
+}
+
+/// Every argument has the origin of the parameter it binds (`CORE.md` 6.3).
+fn bind_args<S>(
+    p: &Program<S>,
+    e: DefId,
+    args: &[(usize, TermId)],
+    paths: &[Path],
+    origs: &[Origin],
+) -> Result<(), Rejection> {
+    let mut st = Ok(());
+    for arg in args {
+        st = bind_step(st, p, e, args, *arg, paths, origs);
+    }
+    st
+}
+
+/// Whether a literal sized by the instance it binds may bind a parameter of origin `o`.
+fn callee_fits(o: &Origin) -> bool {
+    match o {
+        Origin::Several => true,
+        Origin::One(s) => matches!(s, Sizer::Frame),
+        Origin::Any | Origin::Static | Origin::Inst => false,
+    }
+}
+
+fn callee_origin_step<S>(
+    st: Result<(), Rejection>,
+    p: &Program<S>,
+    e: DefId,
+    c: &CalleeLit<S>,
+    t: TermId,
+    paths: &[Path],
+) -> Result<(), Rejection> {
+    st?;
+    if callee_fits(&param_origin(p, e, c.param, paths)) {
+        Ok(())
+    } else {
+        reject(Site::Term(t), Reason::OriginMismatch)
+    }
+}
+
+/// A literal sized by the instance it binds is for a parameter of origin `self` or
+/// `several` (`LemmaCore.Og.apply`): not for one sized by a path.
+fn bind_callees<S>(
+    p: &Program<S>,
+    e: DefId,
+    callees: &[CalleeLit<S>],
+    t: TermId,
+    paths: &[Path],
+) -> Result<(), Rejection> {
+    let mut st = Ok(());
+    for c in callees {
+        st = callee_origin_step(st, p, e, c, t, paths);
+    }
+    st
+}
+
+fn join_step_origin(acc: Origin, c: TermId, origs: &[Origin]) -> Origin {
+    join_origin(acc, &origs[c])
+}
+
+fn join_ids(ts: &[TermId], origs: &[Origin]) -> Origin {
+    let mut acc = Origin::Any;
+    for c in ts {
+        acc = join_step_origin(acc, *c, origs);
+    }
+    acc
+}
+
+fn join_candidates<S>(candidates: &[(Option<S>, TermId)], origs: &[Origin]) -> Origin {
+    let mut acc = Origin::Any;
+    for candidate in candidates {
+        acc = join_step_origin(acc, candidate.1, origs);
+    }
+    acc
+}
+
+fn join_branches(acc: Origin, branches: &[(TermId, TermId)], origs: &[Origin]) -> Origin {
+    let mut acc = acc;
+    for branch in branches {
+        acc = join_step_origin(acc, branch.1, origs);
+    }
+    acc
+}
+
+/// The origin of a list literal: its elements' join, `several` when no element has a
+/// measure value of its own.
+fn some_origin(o: Origin) -> Origin {
+    if is_any_origin(&o) {
+        Origin::Several
+    } else {
+        o
+    }
+}
+
+fn is_rounding(o: Op) -> bool {
+    matches!(o, Op::Round | Op::Floor | Op::Ceil)
+}
+
+/// The family of a term that has exactly a measure type.
+fn syn_family(s: &Syn) -> Option<FamilyId> {
+    if s.lists != 0 {
+        return None;
+    }
+    match &s.flex {
+        Flex::Exact(Base::Measure(f, _)) => Some(*f),
+        Flex::Exact(Base::Bool)
+        | Flex::Exact(Base::Scalar(_))
+        | Flex::Exact(Base::Inst(_))
+        | Flex::AtLeast(_)
+        | Flex::Any => None,
+    }
+}
+
+fn literal_step_term<S>(p: &Program<S>, term: &Term<S>) -> bool {
+    match term {
+        Term::MeasLit { family, unit, .. } => !dynamic_unit(&p.families[*family], *unit),
+        _ => false,
+    }
+}
+
+/// Whether operand `c` of a rounding is a literal in a unit with a literal scale.
+fn literal_step<S>(p: &Program<S>, c: TermId) -> bool {
+    literal_step_term(p, &p.terms[c])
+}
+
+/// An operand of a measure operation that keeps operand `k` of origin `ko`: in a dynamic
+/// family it has the same origin (`CORE.md` 6.3: operands of different origins give
+/// `several`, which has no owner and a literal unit, a `loose` result), except a rounding
+/// step in a unit with a literal scale, which sizes nothing.
+fn keep_step<S>(
+    st: Result<(), Rejection>,
+    p: &Program<S>,
+    o: Op,
+    ko: &Origin,
+    c: TermId,
+    syns: &[Syn],
+    origs: &[Origin],
+) -> Result<(), Rejection> {
+    st?;
+    let f = match syn_family(&syns[c]) {
+        Some(f) => f,
+        None => return Ok(()),
+    };
+    if is_static(family_of(p, f, c)?) {
+        return Ok(());
+    }
+    if is_rounding(o) && literal_step(p, c) {
+        return Ok(());
+    }
+    let oc = &origs[c];
+    if is_any_origin(oc) || is_any_origin(ko) || same_origin(oc, ko) {
+        Ok(())
+    } else {
+        reject(Site::Term(c), Reason::OriginMismatch)
+    }
+}
+
+/// A measure operation that keeps operand `k` (`LemmaCore.Og.keep`): its origin. The
+/// other operands are checked against operand `k`'s origin, which is every origin for
+/// a veto.
+fn keep_origin<S>(
+    p: &Program<S>,
+    o: Op,
+    ts: &[TermId],
+    k: usize,
+    syns: &[Syn],
+    origs: &[Origin],
+) -> Result<Origin, Rejection> {
+    let ko = &origs[ts[k]];
+    let mut st = Ok(());
+    for c in ts {
+        st = keep_step(st, p, o, ko, *c, syns, origs);
+    }
+    st?;
+    Ok(leaf(ko))
+}
+
+/// The origin of a literal or a fresh result sized by its owner (`LemmaCore.Og.litStatic`,
+/// `litSelf`, `litTerm`, `freshStatic`, `freshSelf`, `freshTerm`).
+fn owner_origin(own: OwnKind, owner: &Option<TermId>, paths: &[Path]) -> Origin {
+    match own {
+        OwnKind::Static => Origin::Static,
+        OwnKind::Frame => Origin::One(Sizer::Frame),
+        OwnKind::Term => match owner {
+            Some(c) => Origin::One(Sizer::Path(paths[*c].clone())),
+            None => panic!("BUG: typing found the owner term"),
+        },
+    }
+}
+
+/// The origin of a fresh result of a measure operation, sized by its owner; a result
+/// that is not fresh has none of its own.
+fn fresh_origin(res: &MRes, owner: &Option<TermId>, paths: &[Path]) -> Origin {
+    match res {
+        MRes::Fresh(_, _, own) => owner_origin(*own, owner, paths),
+        MRes::Plain | MRes::Keep(_) | MRes::Loose(_) => Origin::Any,
+    }
+}
+
+/// A measure operation (`LemmaCore.Og.keep`, `loose`, `freshStatic`, `freshSelf`,
+/// `freshTerm`; a plain result is flat), with `fresh` the origin of a fresh result.
+fn mop_origin<S>(
+    p: &Program<S>,
+    o: Op,
+    ts: &[TermId],
+    res: &MRes,
+    syns: &[Syn],
+    origs: &[Origin],
+    fresh: Origin,
+) -> Result<Origin, Rejection> {
+    match res {
+        MRes::Plain => Ok(Origin::Any),
+        MRes::Keep(k) => keep_origin(p, o, ts, *k, syns, origs),
+        MRes::Loose(_) => Ok(Origin::Several),
+        MRes::Fresh(_, _, _) => Ok(fresh),
+    }
+}
+
+/// A conversion keeps its operand's origin (`LemmaCore.Og.conv`); `in` gives a number.
+/// A conversion to a dynamic unit of a value of origin `several` is rejected (`CORE.md`
+/// 6.3).
+fn conv_origin<S>(
+    p: &Program<S>,
+    e: TermId,
+    f: FamilyId,
+    u: usize,
+    to_num: bool,
+    t: TermId,
+    origs: &[Origin],
+) -> Result<Origin, Rejection> {
+    let oe = &origs[e];
+    if dynamic_unit(&p.families[f], u) && (is_several(oe) || is_inst_origin(oe)) {
+        return reject(Site::Term(t), Reason::Unsized);
+    }
+    if to_num {
+        Ok(Origin::Any)
+    } else {
+        Ok(leaf(oe))
+    }
+}
+
+/// A fold over measures (`LemmaCore.Og.mfoldKeep`, `mfoldLoose`): `keep` has its body's
+/// origin as read outside it, which the zero of an empty sum must have; `loose` is
+/// `several`.
+fn mfold_origin(
+    res: &MRes,
+    body: TermId,
+    zero: &Option<TermId>,
+    origs: &[Origin],
+) -> Result<Origin, Rejection> {
+    match res {
+        MRes::Keep(_) => {
+            let o = leaf(&outside(&origs[body]));
+            if let Some(z) = zero {
+                if !fits_origin(&origs[*z], &o) {
+                    return reject(Site::Term(*z), Reason::OriginMismatch);
+                }
+            }
+            Ok(o)
+        }
+        MRes::Loose(_) => Ok(Origin::Several),
+        MRes::Plain | MRes::Fresh(_, _, _) => panic!("BUG: typing admits a keep or a loose fold"),
+    }
+}
+
+/// An element binder: its list's element origin, as read outside the list.
+fn bound_origin(b: usize, lists: &[Option<TermId>], origs: &[Origin]) -> Origin {
+    let entry = lists[b];
+    match entry {
+        Some(l) => outside(&origs[l]),
+        None => panic!("BUG: typing found the binder's list"),
+    }
+}
+
+/// The origin of term `t` (`LemmaCore.Og`), from its children's, with the checks that
+/// need it.
+fn origin_term<S>(
+    p: &Program<S>,
+    term: &Term<S>,
+    t: TermId,
+    syns: &[Syn],
+    lists: &[Option<TermId>],
+    paths: &[Path],
+    origs: &[Origin],
+) -> Result<Origin, Rejection> {
+    match term {
+        Term::Lit(_) | Term::Veto(_) | Term::Op(_, _) | Term::IsVeto(_) | Term::EmptyList => {
+            Ok(Origin::Any)
+        }
+        Term::Param(d, i) | Term::Rows(d, i) => Ok(param_origin(p, *d, *i, paths)),
+        Term::Result(d, i) => Ok(result_origin(p, *d, *i, origs)),
+        Term::Bound(b) => Ok(bound_origin(*b, lists, origs)),
+        Term::Implicit(_) | Term::And(_) | Term::Or(_) | Term::Fold { .. } => Ok(Origin::Several),
+        Term::Project(r, f) => project_origin(p, *r, *f, syns, paths, origs),
+        Term::Apply {
+            def, args, callees, ..
+        } => {
+            bind_args(p, *def, args, paths, origs)?;
+            bind_callees(p, *def, callees, t, paths)?;
+            Ok(Origin::Inst)
+        }
+        Term::Select { candidates, .. } => Ok(join_candidates(candidates, origs)),
+        Term::Choose { default, branches } => {
+            Ok(join_branches(origs[*default].clone(), branches, origs))
+        }
+        Term::ListLit(ts) => Ok(some_origin(join_ids(ts, origs))),
+        Term::Map { body, .. } => Ok(outside(&origs[*body])),
+        Term::Filter { list, .. }
+        | Term::Sort { list, .. }
+        | Term::Top { list, .. }
+        | Term::Find { list, .. }
+        | Term::First(list)
+        | Term::Last(list) => Ok(origs[*list].clone()),
+        Term::Append { left, right } => Ok(join_origin(origs[*left].clone(), &origs[*right])),
+        Term::MeasLit { own, owner, .. } => Ok(owner_origin(*own, owner, paths)),
+        Term::Conv {
+            operand,
+            family,
+            unit,
+            to_num,
+        } => conv_origin(p, *operand, *family, *unit, *to_num, t, origs),
+        Term::Mop {
+            op,
+            operands,
+            res,
+            owner,
+        } => mop_origin(
+            p,
+            *op,
+            operands,
+            res,
+            syns,
+            origs,
+            fresh_origin(res, owner, paths),
+        ),
+        Term::Mfold {
+            body, res, zero, ..
+        } => mfold_origin(res, *body, zero, origs),
+    }
+}
+
+fn has_literal_unit<S>(fam: &Family<S>) -> bool {
+    let mut found = false;
+    let units: &[Scale<S>] = &fam.units;
+    for scale in units {
+        if !is_term_scale(scale) {
+            found = true;
+        }
+    }
+    found
+}
+
+/// A measure of origin `several` is shown in a literal unit (`CORE.md` 6.3, 7.10): its
+/// family has one.
+fn several_ok<S>(p: &Program<S>, o: &Origin, s: &Syn, t: TermId) -> Result<(), Rejection> {
+    if !is_several(o) {
+        return Ok(());
+    }
+    match syn_family(s) {
+        Some(f) => {
+            if has_literal_unit(family_of(p, f, t)?) {
+                Ok(())
+            } else {
+                reject(Site::Term(t), Reason::NoLiteralUnit)
+            }
+        }
+        None => Ok(()),
+    }
+}
+
+fn origin_step<S>(
+    st: Result<Vec<Origin>, Rejection>,
+    p: &Program<S>,
+    t: TermId,
+    syns: &[Syn],
+    lists: &[Option<TermId>],
+    paths: &[Path],
+) -> Result<Vec<Origin>, Rejection> {
+    let origs = st?;
+    let o = origin_term(p, &p.terms[t], t, syns, lists, paths, &origs)?;
+    several_ok(p, &o, &syns[t], t)?;
+    push_checked(origs, o, t)
+}
+
+/// The origin of every term, in id order.
+fn origins_of<S>(
+    p: &Program<S>,
+    syns: &[Syn],
+    lists: &[Option<TermId>],
+    paths: &[Path],
+) -> Result<Vec<Origin>, Rejection> {
+    let mut st = Ok(Vec::new());
+    let mut t = 0;
+    while t < p.terms.len() {
+        st = origin_step(st, p, t, syns, lists, paths);
+        t += 1;
+    }
+    st
+}
+
+/// A parameter's origin term is a path from a parameter or a result (`LemmaCore.Path`),
+/// and its default has its origin (`CORE.md` 6.3).
+fn origin_param<S>(
+    p: &Program<S>,
+    d: DefId,
+    i: usize,
+    paths: &[Path],
+    origs: &[Origin],
+) -> Result<(), Rejection> {
+    let decl = &p.defs[d].params[i];
+    if let Some(o) = decl.origin {
+        if !is_member_root(paths[o].root) {
+            return reject(Site::Param(d, i), Reason::OriginNotLocal);
+        }
+    }
+    if let Some(a) = decl.default {
+        if !fits_origin(&origs[a], &decl_origin(p, decl, paths)) {
+            return reject(Site::Param(d, i), Reason::OriginMismatch);
+        }
+    }
+    Ok(())
+}
+
+fn origin_params<S>(
+    p: &Program<S>,
+    d: DefId,
+    paths: &[Path],
+    origs: &[Origin],
+) -> Result<(), Rejection> {
+    let mut st = Ok(());
+    let mut i = 0;
+    while i < p.defs[d].params.len() {
+        st = match st {
+            Ok(()) => origin_param(p, d, i, paths, origs),
+            Err(e) => Err(e),
+        };
+        i += 1;
+    }
+    st
+}
+
+fn origin_defs<S>(p: &Program<S>, paths: &[Path], origs: &[Origin]) -> Result<(), Rejection> {
+    let mut st = Ok(());
+    let mut d = 0;
+    while d < p.defs.len() {
+        st = match st {
+            Ok(()) => origin_params(p, d, paths, origs),
+            Err(e) => Err(e),
+        };
+        d += 1;
+    }
+    st
+}
+
 /* ---------------------------------------------------------------- check */
 
 /// The scope and the type of term `t`.
@@ -3674,6 +4641,9 @@ pub fn check<S: Scalar>(p: &Program<S>) -> Result<Checked, Rejection> {
     }
     let (scopes, syns) = st?;
     check_members(p, &scopes, &syns)?;
+    let paths = paths_of(p)?;
+    let origins = origins_of(p, &syns, &lists, &paths)?;
+    origin_defs(p, &paths, &origins)?;
     let passes = passes_of(p);
     shapes(p, &passes)?;
     let (aheights, heights) = heights_of(p)?;
@@ -3694,6 +4664,8 @@ pub fn check<S: Scalar>(p: &Program<S>) -> Result<Checked, Rejection> {
         ranks,
         heights,
         aheights,
+        paths,
+        origins,
     })
 }
 
@@ -3722,7 +4694,7 @@ mod tests {
                     .iter()
                     .all(|a| a.lists == 0 && matches!(a.base, Base::Scalar(ScalarKind::Number)));
             match op {
-                Op::Add | Op::Mul if numbers => Some(scalar_ty(ScalarKind::Number)),
+                Op::Add | Op::Mul | Op::Round if numbers => Some(scalar_ty(ScalarKind::Number)),
                 Op::Gt if numbers => Some(bool_ty()),
                 _ => None,
             }
@@ -5126,5 +6098,342 @@ mod tests {
         let rejection = rejection(&p);
         assert!(matches!(rejection.reason, Reason::NotANumber));
         assert!(matches!(rejection.site, Site::Scale(0, 0)));
+    }
+
+    /* ---------------------------------------------------------- origin checks */
+
+    /// A literal of family 0 in `unit`, sized by the instance the term `owner` evaluates to.
+    fn owned_lit(unit: usize, owner: TermId) -> Term<Int> {
+        Term::MeasLit {
+            n: Int::Number,
+            family: 0,
+            unit,
+            own: OwnKind::Term,
+            owner: Some(owner),
+        }
+    }
+
+    fn is_path(o: &Origin, base: TermId, fields: &[NameId]) -> bool {
+        match o {
+            Origin::One(Sizer::Path(pa)) => pa.base == base && pa.fields == fields,
+            Origin::Any
+            | Origin::Static
+            | Origin::One(Sizer::Frame)
+            | Origin::Several
+            | Origin::Inst => false,
+        }
+    }
+
+    /// `scaled`, where `e` has the instances `w` and `v` of `d` (terms 4 and 5), and the
+    /// literals `5 unit1` and `5 unit0` sized by `w` (terms 6 and 7) and `5 unit1` sized
+    /// by `v` (term 8). `g` has the instance `k` (term 9) and `q`, a measure of `d`'s
+    /// family sized by `k`.
+    fn sized_by_paths() -> Program<Int> {
+        let mut p = scaled();
+        p.defs[1].params.push(param(6, ParamKind::Scalar, inst(0)));
+        p.defs[1].params.push(param(1, ParamKind::Scalar, inst(0)));
+        p.terms.push(Term::Param(1, 0));
+        p.terms.push(Term::Param(1, 1));
+        p.terms.push(owned_lit(1, 4));
+        p.terms.push(owned_lit(0, 4));
+        p.terms.push(owned_lit(1, 5));
+        p.terms.push(Term::Param(2, 0));
+        let mut q = param(5, ParamKind::Scalar, measure(0, true));
+        q.origin = Some(9);
+        p.defs.push(def(
+            4,
+            vec![param(6, ParamKind::Scalar, inst(0)), q],
+            Vec::new(),
+        ));
+        p
+    }
+
+    /// `g(k = w, q = arg)` in `e`.
+    fn apply_g(mut p: Program<Int>, arg: TermId) -> Program<Int> {
+        p.terms.push(Term::Apply {
+            def: 2,
+            name: 4,
+            args: vec![(0, 4), (1, arg)],
+            provides: Vec::new(),
+            callees: Vec::new(),
+        });
+        p
+    }
+
+    #[test]
+    fn a_projection_lifts_the_fields_own_instance_to_the_record() {
+        let checked = checked(&scaled());
+        // `e.s = d(...).r`: `r` is sized by `d`'s own instance, so `s` by the application.
+        assert!(matches!(checked.origins[1], Origin::One(Sizer::Frame)));
+        assert!(is_path(&checked.origins[3], 2, &[]));
+    }
+
+    #[test]
+    fn an_argument_sized_by_the_parameter_it_reads_is_accepted() {
+        let p = apply_g(sized_by_paths(), 6);
+        let checked = checked(&p);
+        assert!(is_path(&checked.origins[6], 4, &[]));
+        assert!(matches!(checked.origins[10], Origin::Inst));
+    }
+
+    #[test]
+    fn an_argument_of_another_origin_than_its_parameter_is_rejected() {
+        let p = apply_g(sized_by_paths(), 8);
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::OriginMismatch));
+        assert!(matches!(rejection.site, Site::Term(8)));
+    }
+
+    #[test]
+    fn an_argument_of_a_parameter_sized_by_its_definition_is_rejected() {
+        let mut p = sized_by_paths();
+        p.terms.push(Term::Apply {
+            def: 0,
+            name: 6,
+            args: vec![(1, 6)],
+            provides: Vec::new(),
+            callees: Vec::new(),
+        });
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::OriginMismatch));
+        assert!(matches!(rejection.site, Site::Term(6)));
+    }
+
+    #[test]
+    fn a_literal_sized_by_the_instance_it_binds_needs_a_parameter_of_its_own_family() {
+        let mut p = sized_by_paths();
+        p.defs[0].params.push(param(6, ParamKind::Scalar, inst(0)));
+        p.terms.push(Term::Param(0, 2));
+        p.defs[0].params[1].origin = Some(10);
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::OriginMismatch));
+        assert!(matches!(rejection.site, Site::Term(2)));
+    }
+
+    /// `g.q` defaults to a literal sized by `g`'s instance `k` (term 9), or by `g`'s
+    /// other instance `j` (term 10).
+    fn defaulted(owner: TermId) -> Program<Int> {
+        let mut p = sized_by_paths();
+        p.defs[2].params.push(param(1, ParamKind::Scalar, inst(0)));
+        p.terms.push(Term::Param(2, 2));
+        p.terms.push(owned_lit(1, owner));
+        p.defs[2].params[1].default = Some(11);
+        p
+    }
+
+    #[test]
+    fn a_default_of_its_parameters_origin_is_accepted() {
+        assert!(check(&defaulted(9)).is_ok());
+    }
+
+    #[test]
+    fn a_default_of_another_origin_than_its_parameter_is_rejected() {
+        let rejection = rejection(&defaulted(10));
+        assert!(matches!(rejection.reason, Reason::OriginMismatch));
+        assert!(matches!(rejection.site, Site::Param(2, 1)));
+    }
+
+    #[test]
+    fn an_origin_that_is_not_a_member_is_rejected() {
+        let mut p = sized_by_paths();
+        p.terms.push(Term::Apply {
+            def: 0,
+            name: 6,
+            args: Vec::new(),
+            provides: Vec::new(),
+            callees: Vec::new(),
+        });
+        p.defs[2].params[1].origin = Some(10);
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::OriginNotLocal));
+        assert!(matches!(rejection.site, Site::Param(2, 1)));
+    }
+
+    /// `scaled` with the global `?m` (term 4 its root, term 5 its read) of a measure of
+    /// `family`, and `d.u = ?m` (or `?m` as `unit` of family 0 when `conv`).
+    fn read_global(family: FamilyId, conv: Option<usize>) -> Program<Int> {
+        let mut p = scaled();
+        p.terms.push(Term::Veto(None));
+        p.terms.push(Term::Implicit(0));
+        p.implicits.push(Implicit {
+            root: RootBinding::Global(4),
+            ty: measure(family, true),
+        });
+        match conv {
+            Some(unit) => {
+                p.terms.push(Term::Conv {
+                    operand: 5,
+                    family: 0,
+                    unit,
+                    to_num: false,
+                });
+                p.defs[0].results.push(result(6, measure(0, true), 6));
+            }
+            None => p.defs[0].results.push(result(6, measure(family, true), 5)),
+        }
+        p
+    }
+
+    #[test]
+    fn a_measure_of_several_origins_in_a_family_without_a_literal_unit_is_rejected() {
+        let mut p = read_global(1, None);
+        p.families.push(Family {
+            owner: 0,
+            units: vec![Scale::Term(0)],
+        });
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::NoLiteralUnit));
+        assert!(matches!(rejection.site, Site::Term(5)));
+    }
+
+    #[test]
+    fn a_measure_of_several_origins_in_a_family_with_a_literal_unit_is_accepted() {
+        let checked = checked(&read_global(0, None));
+        assert!(matches!(checked.origins[5], Origin::Several));
+    }
+
+    #[test]
+    fn a_conversion_of_several_origins_to_a_dynamic_unit_is_rejected() {
+        let rejection = rejection(&read_global(0, Some(1)));
+        assert!(matches!(rejection.reason, Reason::Unsized));
+        assert!(matches!(rejection.site, Site::Term(6)));
+    }
+
+    #[test]
+    fn a_conversion_of_several_origins_to_a_literal_unit_is_accepted() {
+        assert!(check(&read_global(0, Some(0))).is_ok());
+    }
+
+    /// `d` has the instance `w` (term 4) and `f = op(5 unit1, step)` keeping the first
+    /// operand, with `step` a literal in `unit` sized by `w` (term 5).
+    fn kept(op: Op, unit: usize) -> Program<Int> {
+        let mut p = scaled();
+        p.defs[0].params.push(param(6, ParamKind::Scalar, inst(0)));
+        p.terms.push(Term::Param(0, 2));
+        p.terms.push(owned_lit(unit, 4));
+        p.terms.push(Term::Mop {
+            op,
+            operands: vec![1, 5],
+            res: MRes::Keep(0),
+            owner: None,
+        });
+        p.defs[0].results.push(result(6, measure(0, true), 6));
+        p
+    }
+
+    #[test]
+    fn a_rounding_step_in_a_dynamic_unit_of_another_origin_is_rejected() {
+        let rejection = rejection(&kept(Op::Round, 1));
+        assert!(matches!(rejection.reason, Reason::OriginMismatch));
+        assert!(matches!(rejection.site, Site::Term(5)));
+    }
+
+    #[test]
+    fn a_rounding_step_in_a_literal_unit_needs_no_origin() {
+        let checked = checked(&kept(Op::Round, 0));
+        assert!(matches!(checked.origins[6], Origin::One(Sizer::Frame)));
+    }
+
+    #[test]
+    fn a_kept_sum_of_two_origins_is_rejected() {
+        let rejection = rejection(&kept(Op::Add, 0));
+        assert!(matches!(rejection.reason, Reason::OriginMismatch));
+        assert!(matches!(rejection.site, Site::Term(5)));
+    }
+
+    /// `d` has the instance `w` (term 4) and `t = sum([5 unit1], y. y)` keeping the
+    /// element's owner, with the zero of an empty sum `zero`.
+    fn kept_sum(zero: Term<Int>) -> Program<Int> {
+        let mut p = scaled();
+        p.defs[0].params.push(param(6, ParamKind::Scalar, inst(0)));
+        p.terms.push(Term::Param(0, 2));
+        p.terms.push(Term::ListLit(vec![1]));
+        p.terms.push(Term::Bound(0));
+        p.terms.push(zero);
+        p.terms.push(Term::Mfold {
+            kind: FoldKind::Sum,
+            list: 5,
+            binder: 0,
+            body: 6,
+            res: MRes::Keep(0),
+            zero: Some(7),
+        });
+        p.binders.push(6);
+        p.defs[0].results.push(result(6, measure(0, true), 8));
+        p
+    }
+
+    #[test]
+    fn an_empty_sum_of_the_elements_origin_is_accepted() {
+        let checked = checked(&kept_sum(Term::MeasLit {
+            n: Int::Number,
+            family: 0,
+            unit: 0,
+            own: OwnKind::Frame,
+            owner: None,
+        }));
+        assert!(matches!(checked.origins[6], Origin::One(Sizer::Frame)));
+        assert!(matches!(checked.origins[8], Origin::One(Sizer::Frame)));
+    }
+
+    #[test]
+    fn an_empty_sum_of_another_origin_than_its_elements_is_rejected() {
+        let rejection = rejection(&kept_sum(owned_lit(0, 4)));
+        assert!(matches!(rejection.reason, Reason::OriginMismatch));
+        assert!(matches!(rejection.site, Site::Term(7)));
+    }
+
+    /// `g(k = ?w)` in `e`, with `?w` an instance of `d` read from the global of `d()`.
+    #[test]
+    fn an_argument_of_an_instance_parameter_without_an_instance_origin_is_rejected() {
+        let mut p = sized_by_paths();
+        p.terms.push(Term::Apply {
+            def: 0,
+            name: 6,
+            args: Vec::new(),
+            provides: Vec::new(),
+            callees: Vec::new(),
+        });
+        p.terms.push(Term::Implicit(0));
+        p.implicits.push(Implicit {
+            root: RootBinding::Global(10),
+            ty: inst(0),
+        });
+        p.terms.push(Term::Apply {
+            def: 2,
+            name: 4,
+            args: vec![(0, 11)],
+            provides: Vec::new(),
+            callees: Vec::new(),
+        });
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::OriginMismatch));
+        assert!(matches!(rejection.site, Site::Term(11)));
+    }
+
+    #[test]
+    fn a_kept_operand_that_vetoes_fits_every_origin() {
+        let mut p = kept(Op::Add, 1);
+        p.terms[1] = Term::Veto(None);
+        let checked = checked(&p);
+        assert!(matches!(checked.origins[6], Origin::Several));
+    }
+
+    #[test]
+    fn a_result_read_before_its_body_has_origin_several() {
+        let mut p = scaled();
+        p.terms.push(Term::Result(0, 1));
+        p.terms.push(Term::MeasLit {
+            n: Int::Number,
+            family: 0,
+            unit: 0,
+            own: OwnKind::Frame,
+            owner: None,
+        });
+        p.defs[0].results.push(result(6, measure(0, true), 5));
+        p.terms.push(Term::Result(0, 1));
+        let checked = checked(&p);
+        assert!(matches!(checked.origins[4], Origin::Several));
+        assert!(matches!(checked.origins[6], Origin::One(Sizer::Frame)));
     }
 }

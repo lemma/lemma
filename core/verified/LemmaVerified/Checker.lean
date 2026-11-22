@@ -106,7 +106,7 @@ theorem check_sound (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
   obtain ⟨r, hr, hri⟩ := check_spec inst hk.lawful P
   rw [h] at hr
   simp only [ok.injEq] at hr
-  obtain ⟨lists, scopes, F, B, hll, hT, hM, hFm, hFN, hFR, hpas, hS, hH, hRe, hPR, hBn, hR⟩ := hri c hr.symm
+  obtain ⟨lists, scopes, F, B, hll, hT, hM, hFm, hFN, hFR, hpas, hS, hH, hRe, hPR, hBn, hR, -⟩ := hri c hr.symm
   obtain ⟨hshape, hBo, hRa⟩ := hR
   have hK : RankFacts inst P lists scopes c.syns.val F B c.ranks c.aheights.val c.heights.val :=
     ⟨hT, hM, hFm, hFN, hpas, hS, hH, hRe, hPR, hBo, hRa⟩

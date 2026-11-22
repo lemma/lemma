@@ -177,8 +177,8 @@ theorem lmono_weaken {P : program.Program S} {st0 st : check.Lift} {Q Q' : Prop}
 theorem lift_spec (P : program.Program S) (st : check.Lift) (d need : Usize) (hs : Slice Usize)
     (hl : st.next.val.length = P.defs.val.length) (hhs : hs.val.length = P.defs.val.length)
     (hd : d.val < P.defs.val.length) :
-    ∃ st', check.lift st d need hs = ok st' ∧ LMono P st st' (need.val ≤ (hs.val[d.val]!).val) := by
-  unfold check.lift
+    ∃ st', check.lift_height st d need hs = ok st' ∧ LMono P st st' (need.val ≤ (hs.val[d.val]!).val) := by
+  unfold check.lift_height
   have hd1 : d.val < st.next.val.length := by omega
   have hd2 : d.val < hs.val.length := by omega
   obtain ⟨x, hx, -, -⟩ := larger_eq st.next.val[d.val] need
@@ -310,7 +310,7 @@ theorem lift_params_spec (P : program.Program S) (st : check.Lift) (d : Usize) (
             | none => ok (cont (({ slice := params, i := k + 1 } : core.slice.iter.Iter program.ParamDecl), z))
             | some a => do
               let i ← Slice.index_usize ah a
-              let st3 ← check.lift z d i hs
+              let st3 ← check.lift_height z d i hs
               ok (cont (({ slice := params, i := k + 1 } : core.slice.iter.Iter program.ParamDecl), st3))) :
               Result (ControlFlow (core.slice.iter.Iter program.ParamDecl × check.Lift) check.Lift)) =
             ok (cont (⟨params, k + 1⟩, w)) ∧

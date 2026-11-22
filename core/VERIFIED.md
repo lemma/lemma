@@ -29,9 +29,16 @@ tested instead of proven.
    `kind` and `op_type` return, and a literal fits its kind (`LawfulKinds`); and that
    the name table holds no name twice. Operator typing is a parameter: the model's
    `PrimTyping.opTy` is the translated `op_type`.
+   An accepted program's origins are judged: it satisfies `LemmaCore.OrigOK` under the
+   origins the checker computes (`oassign`), for every root (`LemmaVerified.check_origins`,
+   from `og_terms`: every term is judged, `LemmaCore.Og`, at the meaning of its origin), so
+   origin soundness (`LemmaCore.origin_soundness`, `origin_root`, `keep_owner_term`) holds
+   for it.
    The hypotheses are satisfiable: `LemmaVerified/CheckerExample.lean` builds a
    program through the translated constructors, evaluates the translated checker on
-   it to acceptance (`exCheck`), and applies `check_sound` to it (`ex_sound`).
+   it to acceptance (`exCheck`), and applies `check_sound` to it (`ex_sound`) and
+   `check_origins` (`ex_origins`): the value of its root's result is owned by the root's
+   own instance at every fuel above the termination bound (`ex_root_owner`).
 3. **Evaluator.** For every accepted program and every request, the translated
    `evaluate` equals `LemmaCore.evaluate` at a fuel beyond its bound.
 4. **Primitives.** The translated primitives (rationals, dates) satisfy
@@ -120,7 +127,7 @@ once, against the final model:
 - done: origins (`CORE.md` 6.3) in the model and origin soundness
   (`LemmaCore/Origin.lean`): the origin judgment `Og` and its program conditions
   `OrigOK`, and `origin_soundness` at fuels at or above the termination bound; the
-  checker does not certify `OrigOK` yet;
+  checker computes origins and certifies `OrigOK` (`check_origins`);
 - done in the model: ranges of measures (`CORE.md` 3.1, 4.1, 7.11): range values and
   types, construction, `lower`, `upper`, membership, request ranges, range literals sized
   by the instance they bind, and every theorem over them; the checker and the evaluator
@@ -144,18 +151,21 @@ model's, and its sharing of equal applications gives the model's outcomes.
    first, and its element type is the binder's type.
 2. Per member (parameter default and predicates, result, provider, global): no free
    binder, only its own definition, its declared type.
-3. Pass-through globals (`LemmaCore.passOf`): a global whose root binding is `R()`, of
+3. Origins (`check.paths_of`, `check.origins_of`, `check.origin_defs`): per term, in id
+   order, its path (its base term, the member the base reads, and the fields projected
+   from it) and its origin, and the checks of `CORE.md` 6.3 that read origins (below).
+4. Pass-through globals (`LemmaCore.passOf`): a global whose root binding is `R()`, of
    type `inst [R]`. Every binding of one, by a provider or an application, must be an
    application of `R`; any other is rejected.
-4. Heights (`LemmaCore.Ranked.heights`): every term needs a height above the height of
+5. Heights (`LemmaCore.Ranked.heights`): every term needs a height above the height of
    every definition it applies, and a definition's height is at least that of its
    member terms, from zero, until no height is below a need. A cycle of applications
    raises a height on every pass and is rejected.
-5. Contexts (`Bnd`'s `pt`): the terms each context evaluates. The strict context starts
+6. Contexts (`Bnd`'s `pt`): the terms each context evaluates. The strict context starts
    from the members' terms and the root bindings of globals, the context of a
    pass-through global `g` from the bindings of `g`; each takes every child of a term
    it evaluates, except an application's bindings, which start their own context.
-6. Ranks: the bound a term needs (`Bnd`) in a context, from the ranks of the members it
+7. Ranks: the bound a term needs (`Bnd`) in a context, from the ranks of the members it
    reads, and the ranks raised to the bounds of every term that binds a member, in the
    binding's context, from zero, until no rank is below a bound. The first ranks that
    pass are returned. A cycle raises a rank on every pass and is rejected after as
@@ -194,6 +204,43 @@ The typing of pass 1 follows `LemmaCore.Typed`:
 - The measure operands of an additive operator (`Op.additive`: sums, differences,
   comparisons, `RangeOf` and `InRange`) are of one family, else `Reason::MeasureMismatch`.
 
+The origins of pass 3 follow `LemmaCore.Og`. A `check.Origin` is `Any` (a term with no
+measure value of its own: a literal, a veto, an operator on scalars, an empty list; it has
+every origin), `Static` (`·`), `One` of a sizer (`self`, or a path), `Several`, or `Inst` (an
+instance, or a list of them, whose definitions are its type's: the projection rule
+`Og.projectT` reads them). Its meaning in the model is an origin type (`oshape`): the origin
+under the list constructors of the term's type, or the definitions of an instance type.
+Origins are equal when they are the same term: the same base term and fields.
+
+- Declared origins (`decl_origin`): an instance type gives `Inst`; a measure of a dynamic
+  family its origin term's path, or `self` without one (the definition owns the family); a
+  measure of a static family, a list of measures and any other type `several`, which no
+  argument breaks. A parameter's origin term must be a path from a parameter or a result
+  (`LemmaCore.Path`), else `Reason::OriginNotLocal`.
+- Results: the origin of the body, as read outside it (`outside`: a path from a member
+  keeps it, any other path gives `several`). A result read by a term that comes before
+  its body is read as `several`, which its body's origin weakens to.
+- Projections lift the field's origin of every definition of the record's type (`Lift`):
+  `self` becomes the record, a path from a field of the definition the same path under the
+  record, any other path `several`. A record with no instance origin (an implicit
+  parameter, `LemmaCore.Og.implicit`) gives `several`.
+- Arguments (`binds`, `LemmaCore.BindL`, `BindP`): an argument of a parameter sized by a
+  path from parameter `k` of the callee has the same path from `k`'s argument (`k` without
+  predicates, not a rows parameter); an argument of a parameter of origin `self` is a
+  literal sized by the instance it binds (`Reason::OriginMismatch` otherwise, as for a
+  callee literal of a parameter sized by a path); an argument of an instance parameter has
+  an instance origin. A default has its parameter's origin.
+- Joins (`choose`, `select`, list literals, `append`): equal origins keep it, others give
+  `several`. List operators read their element binder at the list's element origin as read
+  outside it; `map`, `fold` and a `keep` fold give their body's origin as read outside it,
+  and an empty sum's zero must have it.
+- Measure operations that keep operand `k`: operand `k`'s origin, and every other measure
+  operand of a dynamic family has it (operands of different origins give `several`, which a
+  `loose` result shows in a literal unit), except a rounding step in a unit with a literal
+  scale. A conversion to a dynamic unit of a value of origin `several` is rejected with
+  `Reason::Unsized`; a term of origin `several` of a family without a literal unit with
+  `Reason::NoLiteralUnit`.
+
 Known incompleteness, against `core/src/check.rs`:
 
 - A list operator over a list of only vetoes binds booleans. (An operator whose operands
@@ -202,7 +249,12 @@ Known incompleteness, against `core/src/check.rs`:
   range literals sized by the instance they bind) are in the model only: `lemma-ir` has
   no range of measures, so the proof shows that no program type or term abstracts to one
   (`absTy_not_mrange`, `absNode_not_callee`).
-- The checker does not certify the origin conditions `OrigOK` of `LemmaCore/Origin.lean`.
+- An implicit parameter has origin `several` (`LemmaCore.Og.implicit`), even of an instance
+  type: its projections give `several`, and it is no argument or default of an instance
+  parameter.
+- A result read by a term that comes before its body is read as `several`.
+- A join of origins (`choose`, `select`, list literals, `append`) does not fix the display
+  unit of a value of origin `several`: the front end converts it to a literal unit.
 - `lemma-ir` has no evaluator yet (increment 3).
 
 

@@ -441,6 +441,39 @@ theorem shop_band_sound (σ : Request Int) (n : Nat) :
     (Typed.result (dd := shopRangeProgram.defs[0]) (r := shopRangeProgram.defs[0].results[0])
       rfl rfl rfl)
 
+/-- `examplePrim` with partial comparison and numbers: negative magnitudes are not
+comparable and not numbers, so the veto of incomparable range ends and the bad request
+of a magnitude that is not a number can be exercised. -/
+def partialPrim : Prim Int Unit :=
+  { examplePrim with
+    compare := fun a b =>
+      match a, b with
+      | .scalar x, .scalar y => if x < 0 ∨ y < 0 then none else some (Ord.compare x y)
+      | _, _ => none
+    number := fun n => decide (0 ≤ n) }
+
+def partialFrame : Frame Int :=
+  instFrame (rootInst shopRangeProgram partialPrim shopCtx) shopRangeProgram.defs[0]
+
+/-- `band` at `rate = -2`: its ends -40 and -20 cannot be compared, so the range is a
+computation veto. -/
+theorem shop_band_incomparable :
+    (eval shopRangeProgram partialPrim shopCtx
+      (fun k => if k = ["rate"] then some (.value (.scalar (-2))) else none) 10
+      partialFrame (.result 0 0)).outcome = .veto .computation := by
+  rfl
+
+/-- `allowance` with a lower magnitude that is not a number (-30), and with an upper one
+that is not (-5): each is a bad request. -/
+theorem shop_allowance_not_number (v : ReqVal Int)
+    (hv : v = .mrange (-30) 0 5 1 ∨ v = .mrange 30 0 (-5) 1) :
+    (eval shopRangeProgram partialPrim shopCtx
+      (fun k => if k = ["rate"] then some (.value (.scalar 2))
+        else if k = ["allowance"] then some v else none) 10
+      partialFrame (.result 0 2)).outcome =
+      .veto (.badRequest ["allowance"]) := by
+  rcases hv with rfl | rfl <;> rfl
+
 end Ranges
 
 /-! ## Rules of ranges of measures -/
@@ -571,6 +604,30 @@ theorem request_shape_bad {ev : Frame S → Term S → Analysis S} {fr : Frame S
     rw [h]
   · unfold reqMeasA
     rw [h]
+
+/-- A range of two measures whose base magnitudes cannot be compared is a computation
+veto. -/
+theorem range_incomparable_veto {qa qb : S} {Fa Fb ua ub : Nat} {wa wb w : Option (Inst S)}
+    (h : pr.compare (.scalar qa) (.scalar qb) = none) :
+    mopOutcome pr .rangeOf .range w [.meas qa Fa ua wa, .meas qb Fb ub wb] = .veto .computation := by
+  simp only [mopOutcome, h]
+
+/-- Membership in a range is a computation veto when the value cannot be compared with
+the lower end, or with the upper end. -/
+theorem member_incomparable_veto {x lo hi : Value S} {w : Option (Inst S)}
+    (h : pr.compare (base lo) (base x) = none ∨ pr.compare (base x) (base hi) = none) :
+    mopOutcome pr .inRange .member w [x, .mrange lo hi] = .veto .computation := by
+  rcases h with h | h <;> simp only [mopOutcome, h] <;> split <;> simp_all
+
+/-- A request range with a lower or upper magnitude that is not a number is a bad
+request. -/
+theorem request_range_not_number {ev : Frame S → Term S → Analysis S} {fr : Frame S}
+    {pd : ParamDecl S K} {F : Nat} {s : Bool} {nlo nhi : S} {ulo uhi : Nat} {key : Key}
+    {fam : Family S} (hty : pd.ty = .mrange F s) (hfam : P.families[F]? = some fam) (hn : pr.number nlo = false ∨ pr.number nhi = false) :
+    reqMRangeA P pr ev fr pd nlo ulo nhi uhi key = badRequestA key := by
+  unfold reqMRangeA
+  rw [hty]
+  rcases hn with hn | hn <;> simp [hfam, hn]
 
 end RangeRules
 

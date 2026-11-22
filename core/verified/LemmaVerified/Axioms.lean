@@ -23,12 +23,18 @@ any axiom other than `propext`, `Classical.choice` and `Quot.sound`.
 #print axioms LemmaCore.origin_soundness
 #print axioms LemmaCore.origin_root
 #print axioms LemmaCore.origin_self
+#print axioms LemmaCore.origin_dot
 #print axioms LemmaCore.origin_term
 #print axioms LemmaCore.origin_soundness_range
 #print axioms LemmaCore.keep_owner
 #print axioms LemmaCore.keep_owner_term
 #print axioms LemmaCore.keep_owner_self
 #print axioms LemmaCore.og_span
+#print axioms LemmaCore.shop_ranked
+#print axioms LemmaCore.shop_origins
+#print axioms LemmaCore.shop_price_owner
+#print axioms LemmaCore.global_inst
+#print axioms LemmaCore.kept_sum_self
 #print axioms LemmaCore.stability
 #print axioms LemmaCore.intake
 #print axioms LemmaCore.ask_sub_opn
@@ -52,6 +58,7 @@ any axiom other than `propext`, `Classical.choice` and `Quot.sound`.
 #print axioms LemmaVerified.ranked_terms
 #print axioms LemmaVerified.check_total
 #print axioms LemmaVerified.check_sound
+#print axioms LemmaVerified.origins_of_spec
 #print axioms LemmaVerified.og_terms
 #print axioms LemmaVerified.check_origins
 #print axioms LemmaVerified.CheckerExample.exCheck

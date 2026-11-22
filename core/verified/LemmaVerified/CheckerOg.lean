@@ -23,9 +23,17 @@ variable {S : Type}
 
 /-! ## The meaning of an origin -/
 
+/-- The model's term of a path's base: the member it reads for a parameter or a result, which
+is the same term wherever its node is (`check.same_root`), else the base term. -/
+def rootTerm (P : program.Program S) (pa : check.Path) : LemmaCore.Term S :=
+  match pa.root with
+  | .ParamOf d i => .param d.val i.val
+  | .ResultOf d i => .result d.val i.val
+  | .Other => absTerm P pa.base
+
 /-- A path as the model's term: its base, then its fields. -/
 def absPath (P : program.Program S) (pa : check.Path) : LemmaCore.Term S :=
-  pa.fields.val.foldl (fun tm f => .project tm (nameOf P f)) (absTerm P pa.base)
+  pa.fields.val.foldl (fun tm f => .project tm (nameOf P f)) (rootTerm P pa)
 
 def absSizer (P : program.Program S) : check.Sizer → LemmaCore.Pi S
   | .Frame => .self
@@ -49,6 +57,7 @@ def oshape (P : program.Program S) : check.Origin → LTy → LemmaCore.OTy S
   | .Inst, ty => instShape ty
   | .Static, ty => leafShape .dot ty
   | .One s, ty => leafShape (.one (absSizer P s)) ty
+  | .Loose, _ => .leaf .several
 
 /-- The origin types of a term of origin `o` and type `ty`: every one for a term of every origin. -/
 def OSem (P : program.Program S) (o : check.Origin) (ty : LTy) (ot : LemmaCore.OTy S) : Prop :=
@@ -211,19 +220,25 @@ theorem absPath_eq (P : program.Program S) (paths : List check.Path) (hp : Paths
   case Project r f =>
     have hr := hkids j.val hj (r, none) (by rw [hterm]; simp [kidsOf])
     simp only at hr
-    obtain ⟨h1, -, h3⟩ := hs
-    rw [take_get! _ _ _ hr] at h1 h3
+    obtain ⟨h1, h2, h3⟩ := hs
+    rw [take_get! _ _ _ hr] at h1 h2 h3
+    have hrt : rootTerm P paths[j.val]! = rootTerm P paths[r.val]! := by
+      unfold rootTerm; rw [h1, h2]
     unfold absPath
-    rw [h3, h1, foldl_project_append, hnode]
+    rw [h3, hrt, foldl_project_append, hnode]
     simp only [List.foldl_cons, List.foldl_nil, absNode]
     have := ih r.val hr r rfl (by omega)
     unfold absPath at this
     rw [this, absT_term P hkids r (by omega) _ (by omega)]
   all_goals
-    obtain ⟨h1, -, h3⟩ := hs
+    obtain ⟨h1, h2, h3⟩ := hs
     have hb : paths[j.val]!.base = j := (usize_eq_iff _ _).2 h1
-    unfold absPath
-    rw [h3, List.foldl_nil, hb]
+    unfold absPath rootTerm
+    rw [h3, List.foldl_nil, h2]
+    simp only [rootL]
+    first
+      | rw [hb]
+      | rw [hnode]; rfl
 
 /-- A path from a member of the program is a path of the model (`LemmaCore.Path`). -/
 theorem path_foldl (P : program.Program S) (fs : List Usize) :
@@ -232,16 +247,15 @@ theorem path_foldl (P : program.Program S) (fs : List Usize) :
   | nil => intro t h; exact h
   | cons f fs ih => intro t h; exact ih _ (.project _ h)
 
-theorem absPath_local (P : program.Program S) {pa : check.Path} (hp : PathOK P pa)
+theorem absPath_local (P : program.Program S) {pa : check.Path}
     (hm : isMemberRoot pa.root = true) : LemmaCore.Path (absPath P pa) := by
-  obtain ⟨hb, hr⟩ := hp
   refine path_foldl P _ _ ?_
-  rw [absTerm_node P pa.base hb]
-  generalize hterm : P.terms.val[pa.base.val] = tm at hr
-  cases tm
-  case Param d i => exact .param _ _
-  case Result d i => exact .result _ _
-  all_goals simp [rootL] at hr; rw [← hr] at hm; simp [isMemberRoot] at hm
+  unfold rootTerm
+  revert hm
+  cases pa.root with
+  | ParamOf d i => intro _; exact .param _ _
+  | ResultOf d i => intro _; exact .result _ _
+  | Other => intro hm; simp [isMemberRoot] at hm
 
 /-! ## Origin types -/
 
@@ -256,7 +270,7 @@ theorem elemOf_oshape (P : program.Program S) {o : check.Origin} (h1 : isAnyB o 
     LemmaCore.ElemOf (oshape P o (.list t)) (oshape P o t) := by
   cases hs : isSeveralB o
   · rw [oshape_list P h1 hs]; rfl
-  · rw [isSeveralB_iff] at hs; subst hs; rfl
+  · rw [isSeveralB_iff] at hs; rcases hs with rfl | rfl <;> rfl
 
 theorem leafShape_local {o : LemmaCore.Orig S} (h : o.Local) : ∀ ty : LTy, (leafShape o ty).Local
   | .list t => leafShape_local h t
@@ -283,7 +297,7 @@ theorem oshape_outside_local (P : program.Program S) {o : check.Origin} (h : Ori
     | Path pa =>
       simp only [outsideL]
       split
-      · next hm => exact leafShape_local (o := .one (.term (absPath P pa))) (absPath_local P h hm) ty
+      · next hm => exact leafShape_local (o := .one (.term (absPath P pa))) (absPath_local P hm) ty
       · trivial
   | Inst => exact instShape_local ty
   | Static => exact leafShape_local (o := .dot) trivial ty
@@ -293,12 +307,71 @@ theorem oshape_same (P : program.Program S) {a b : check.Origin} (h : sameB a b 
     oshape P a ty = oshape P b ty := by
   cases a <;> cases b <;> simp_all [sameB]
   rename_i x y
-  cases x <;> cases y <;> simp_all [sameSizerB, samePathB, oshape, absSizer, absPath]
+  cases x <;> cases y <;> simp_all [sameSizerB, samePathB, oshape, absSizer]
+  rename_i x y
+  have hr : rootTerm P x = rootTerm P y := by
+    have h1 := h.1
+    unfold sameRootB at h1
+    unfold rootTerm
+    revert h1
+    cases x.root <;> cases y.root <;> simp <;> intros <;> simp_all
+  unfold absPath
+  rw [hr, h.2]
 
 section Og
 
 variable {P : program.Program S} {A : LemmaCore.OAssign S} {d : Nat} {Δ : List (Nat × LemmaCore.OTy S)}
   {tm : LemmaCore.Term S}
+
+theorem instShape_wrap_inst (es : List Nat) :
+    ∀ n, (instShape (wrap n (.inst es)) : LemmaCore.OTy S) = LemmaCore.instOT (wrap n (.inst es))
+  | 0 => rfl
+  | n + 1 => by
+    have ih := instShape_wrap_inst es n
+    simp only [wrap, instShape, LemmaCore.instOT]
+    rw [← ih]
+    cases n with
+    | zero => rfl
+    | succ k => rfl
+
+theorem instOT_wrap_other {b : LTy} (hb : ∀ es, b ≠ .inst es) (hl : ∀ t, b ≠ .list t) :
+    ∀ n, (LemmaCore.instOT (wrap n b) : LemmaCore.OTy S) = .leaf .several
+  | 0 => by
+    cases b with
+    | inst es => exact absurd rfl (hb es)
+    | list t => exact absurd rfl (hl t)
+    | _ => rfl
+  | n + 1 => by simp only [wrap, LemmaCore.instOT, instOT_wrap_other hb hl n]; rfl
+
+/-- The origin type of implicit `g` of type `ty` (`LemmaCore.impOT`), and what a binding of it
+needs: the definitions of an instance type, or `several`. -/
+theorem impOT_of (P : program.Program S) {g : Usize} {ig : program.Implicit}
+    (hig : P.implicits.val[g.val]? = some ig) :
+    LemmaCore.impOT (absProgram P) g.val = (oshape P (implOrigL P g) (absTy ig.ty) : LemmaCore.OTy S) := by
+  have himp : LemmaCore.impOT (absProgram P) g.val = (LemmaCore.instOT (absTy ig.ty) : LemmaCore.OTy S) := by
+    simp [LemmaCore.impOT, absProgram, List.getElem?_map, hig]
+  rw [himp]
+  unfold implOrigL
+  rw [hig]
+  simp only
+  unfold absTy
+  cases hb : ig.ty.base with
+  | Inst ds => simp only [oshape, absBase]; exact (instShape_wrap_inst _ _).symm
+  | Bool => exact instOT_wrap_other (by simp [absBase]) (by simp [absBase]) _
+  | Scalar k => exact instOT_wrap_other (by simp [absBase]) (by simp [absBase]) _
+  | Measure f sz => exact instOT_wrap_other (by simp [absBase]) (by simp [absBase]) _
+
+theorem implOrig_not_any (P : program.Program S) (g : Usize) : isAnyB (implOrigL P g) = false := by
+  unfold implOrigL
+  split
+  · split <;> rfl
+  · rfl
+
+theorem osem_same {a b : check.Origin} {ty : LTy} {ot : LemmaCore.OTy S} (h : sameB a b = true)
+    (hb : OSem P b ty ot) : OSem P a ty ot := by
+  rcases hb with hb | hb
+  · subst hb; exact Or.inl (sameB_any h)
+  · exact Or.inr (by rw [hb]; exact (oshape_same P h ty).symm)
 
 theorem og_several_of {a : check.Origin} {ty : LTy}
     (h : ∀ ot, OSem P a ty ot → LemmaCore.Og (absProgram P) A d Δ tm ot) :
@@ -314,10 +387,13 @@ theorem og_fits {a b : check.Origin} {ty : LTy} (hf : fitsB a b = true)
   rcases hf with (ha | hb) | hs
   · rw [isAnyB_iff] at ha; exact h ot (Or.inl ha)
   · rw [isSeveralB_iff] at hb
-    subst hb
-    rcases hot with hot | hot
-    · cases hot
-    · rw [hot]; exact og_several_of h
+    rcases hb with rfl | rfl
+    · rcases hot with hot | hot
+      · cases hot
+      · rw [hot]; exact og_several_of h
+    · rcases hot with hot | hot
+      · cases hot
+      · rw [hot]; exact og_several_of h
   · rcases hot with hot | hot
     · subst hot; exact h ot (Or.inl (sameB_any hs))
     · exact h ot (Or.inr (by rw [hot]; exact (oshape_same P hs ty).symm))
@@ -380,6 +456,7 @@ theorem lift_oshape (hn : P.names.val.Nodup) {record : check.Path} {d : Usize} {
   | Any => cases hrel
   | Static => simp only [LiftRel] at hrel; subst hrel; exact lift_leafShape .dot ty
   | Several => simp only [LiftRel] at hrel; subst hrel; exact .several _
+  | Loose => simp only [LiftRel] at hrel; subst hrel; exact .several _
   | Inst => simp only [LiftRel] at hrel; subst hrel; exact lift_instShape _ _ ty
   | One s =>
     cases s with
@@ -392,17 +469,20 @@ theorem lift_oshape (hn : P.names.val.Nodup) {record : check.Path} {d : Usize} {
         refine lift_leafShape (.term ?_) ty
         have hq : absPath P q = pa.fields.val.foldl (fun tm f => .project tm (nameOf P f))
             (.project (absPath P record) (nameOf P nm)) := by
+          have hrq : rootTerm P q = rootTerm P record := by unfold rootTerm; rw [hqr, hqb]
           unfold absPath
-          rw [hqf, hqb, List.append_assoc, foldl_project_append]
+          rw [hqf, hrq, List.append_assoc, foldl_project_append]
           rfl
         rw [hq]
         unfold absPath
         refine liftP_foldl _ _ _ ?_
         rcases hroot with ⟨i, pd, hr, hpd, hpn, hfi⟩ | ⟨i, rd, hr, hrd, hrn, hfi⟩
-        · rw [(absTerm_root hpa).1 d i hr]
+        · have hrt : rootTerm P pa = .param d.val i.val := by unfold rootTerm; rw [hr]
+          rw [hrt]
           have hnl : nm.val < P.names.val.length := by rw [← hpn]; exact hnm.1 pd (List.mem_of_getElem? hpd)
           exact .field (abs_def_get P hdd) (fieldTerm_abs P hn dd hnm nm hnl _ hfi d.val)
-        · rw [(absTerm_root hpa).2 d i hr]
+        · have hrt : rootTerm P pa = .result d.val i.val := by unfold rootTerm; rw [hr]
+          rw [hrt]
           have hnl : nm.val < P.names.val.length := by rw [← hrn]; exact hnm.2 rd (List.mem_of_getElem? hrd)
           exact .field (abs_def_get P hdd) (fieldTerm_abs P hn dd hnm nm hnl _ hfi d.val)
 
@@ -415,7 +495,7 @@ theorem lift_fits (hn : P.names.val.Nodup) {record : check.Path} {d : Usize} {fo
   simp only [Bool.or_eq_true] at hf
   rcases hf with (ha | hs) | hs
   · rw [isAnyB_iff] at ha; subst ha; exact absurd (liftRel_not_any hrel) (by simp [isAnyB])
-  · rw [isSeveralB_iff] at hs; subst hs; exact .several _
+  · rw [isSeveralB_iff] at hs; rcases hs with rfl | rfl <;> exact .several _
   · rw [← oshape_same P hs ty]; exact lift_oshape hn hrel hfo hnames ty
 
 theorem bindL_leafShape {args : List (Nat × LemmaCore.Term S)} {e : Nat} {a b : LemmaCore.Orig S}
@@ -487,6 +567,7 @@ theorem bind_exists {A : LemmaCore.OAssign S} {d : Nat} {Δ : List (Nat × Lemma
         (oshape P po ty) := by
   cases po with
   | Any => cases hb
+  | Loose => cases hb
   | Several => exact ⟨.leaf .several, og_several_of hog, .several _⟩
   | Static =>
     refine ⟨oshape P .Static ty, hog _ ?_, bindL_leafShape .dot ty⟩
@@ -510,11 +591,13 @@ theorem bind_exists {A : LemmaCore.OAssign S} {d : Nat} {Δ : List (Nat × Lemma
       · have hq : absPath P q = pa.fields.val.foldl (fun tm f => .project tm (nameOf P f)) (g a) := by
           obtain ⟨x, hx, rfl⟩ := argOfL_mem harg
           rw [← hargs x hx]
+          have hrq : rootTerm P q = rootTerm P paths[x.2.val]! := by unfold rootTerm; rw [hqr, hqb]
           unfold absPath
-          rw [hqf, hqb, foldl_project_append]
+          rw [hqf, hrq, foldl_project_append]
         rw [hq]
         unfold absPath
-        rw [(absTerm_root (hpa pa rfl)).1 e k hr]
+        have hrt : rootTerm P pa = .param e.val k.val := by unfold rootTerm; rw [hr]
+        rw [hrt]
         refine bindP_foldl _ _ _ ?_
         obtain ⟨dd', hdd', hpd'⟩ : ∃ dd', P.defs.val[e.val]? = some dd' ∧ dd'.params.val[k.val]? = some pd := by
           unfold paramDecl at hpd
@@ -587,6 +670,16 @@ theorem oshape_leaf_measure (P : program.Program S) (o : check.Origin) (F : Nat)
     oshape P (leafL o) (.measure F sz) = .leaf (leafOrig P o) := by
   cases o <;> rfl
 
+theorem oshape_measure_sz (P : program.Program S) (o : check.Origin) (F : Nat) (s s' : Bool) :
+    oshape P o (.measure F s) = oshape P o (.measure F s') := by
+  cases o <;> rfl
+
+theorem leafOrig_ne (P : program.Program S) {o : check.Origin} (h : isSeveralB (leafL o) = false) :
+    leafOrig P o ≠ .several := by
+  unfold leafOrig
+  revert h
+  cases o <;> simp [leafL, isSeveralB]
+
 theorem leafOrig_local (P : program.Program S) {o : check.Origin} (h : OriginPaths P o) :
     (leafOrig P (outsideL o)).Local := by
   cases o with
@@ -596,7 +689,7 @@ theorem leafOrig_local (P : program.Program S) {o : check.Origin} (h : OriginPat
     | Path pa =>
       simp only [outsideL]
       split
-      · next hm => exact absPath_local P h hm
+      · next hm => exact absPath_local P hm
       · trivial
   | _ => trivial
 
@@ -615,7 +708,9 @@ theorem og_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.names
   have hol : origs.length = P.terms.val.length := hO.1
   have hpath : ∀ c : Usize, c.val < P.terms.val.length → absPath P paths[c.val]! = absTerm P c :=
     absPath_eq P paths hPL hkids
-  have hpok : ∀ c : Usize, c.val < P.terms.val.length → OriginPaths P origs[c.val]! := fun c hc => (hO.2 c.val hc).2
+  have hpok : ∀ c : Usize, c.val < P.terms.val.length → OriginPaths P origs[c.val]! := fun c hc => by
+    have hc' : c.val < origs.length := by omega
+    rw [get!_eq _ _ hc']; exact hO.2.1 _ (List.getElem_mem hc')
   intro i
   obtain ⟨t, ht⟩ : ∃ t, i.val = t := ⟨_, rfl⟩
   induction t using Nat.strong_induction_on generalizing i with
@@ -625,12 +720,10 @@ theorem og_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.names
   obtain ⟨m', rfl⟩ : ∃ m', m = m' + 1 := ⟨m - 1, by omega⟩
   rw [absT_succ P m' i hi]
   obtain ⟨hso, htl⟩ := hT.2.2 i.val hi
-  have hloc := (hO.2 i.val hi).1
+  obtain ⟨o, hloc, -, hso'⟩ := hO.2.2 i.val hi hi
+  replace hot := osem_same hso' hot
   generalize hterm : P.terms.val[i.val] = term at hso htl hloc
-  generalize ho : origs[i.val]! = o at hot hloc
   have hlt : ∀ k ∈ kidsOf term, k.1.val < i.val := hso.lt
-  have htk : ∀ c : Usize, c.val < i.val → (origs.take i.val)[c.val]! = origs[c.val]! :=
-    fun c hc => take_get! _ _ _ hc
   have hts : ∀ c : Usize, c.val < i.val → (syns.take i.val)[c.val]! = syns[c.val]! :=
     fun c hc => take_get! _ _ _ hc
   have child : ∀ (c : Usize) ty', (c, none) ∈ kidsOf term → Sem syns[c.val]! ty' → ∀ ot',
@@ -701,15 +794,10 @@ theorem og_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.names
     rw [hrd] at hrd2; cases hrd2
     have hdd : d = d'.val := hΔ.1 d' (hso.base_owner d' rfl)
     subst hdd
-    have htl' : (origs.take i.val).length = i.val := by simp; omega
     rw [notAny _ (resOrig_not_any _ _) hot, hrt ty hty]
     unfold resOrigL
-    rw [htl']
-    split
-    · next hb =>
-      rw [htk rd.body hb, ← oassign_res P paths origs hrd]
-      exact .result
-    · exact .weak .result (.several _)
+    rw [← oassign_res P paths origs hrd]
+    exact .result
   case Bound b =>
     obtain ⟨l, te, -, hl, hli, hbt, hte⟩ := htl
     obtain ⟨l2, hl2, rfl⟩ := hloc
@@ -719,11 +807,12 @@ theorem og_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.names
     have hb2 : bty syns lists b.val = absTy te := by
       simp only [bty, hl]; rw [hts l hli] at hbt; rw [hbt]; rfl
     rw [hb1, hb2] at hlk
-    rw [notAny _ (outside_not_any _) hot, hte ty hty, htk l hli]
+    rw [notAny _ (outside_not_any _) hot, hte ty hty]
     exact .bound hlk
   case Implicit g =>
+    obtain ⟨ig, hig, hgt⟩ := htl
     subst hloc
-    rw [notAny _ rfl hot]
+    rw [notAny _ (implOrig_not_any P g) hot, hgt ty hty, ← impOT_of P hig]
     exact .implicit
   case And ts =>
     subst hloc
@@ -751,7 +840,6 @@ theorem og_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.names
     obtain ⟨u, rfl, hu⟩ := hbt ty hty
     obtain ⟨hl, hel, hloc'⟩ := listop l b te (by simp [kidsOf]) hop
     have hbd : bd.val < i.val := by have := hlt (bd, some b) (by simp [kidsOf]); simpa using this
-    rw [htk bd hbd] at hloc
     rw [hts bd hbd] at hu
     subst hloc
     have hm := LemmaCore.Og.map (P := absProgram P) (A := oassignL P paths origs) (b := b.val) hl hel hloc'
@@ -760,12 +848,12 @@ theorem og_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.names
     rw [notAny _ (outside_not_any _) hot]
     cases hs : isSeveralB (outsideL origs[bd.val]!)
     · rw [oshape_list P (outside_not_any _) hs]; exact hm
-    · rw [isSeveralB_iff] at hs; rw [hs]; exact .weak (hs ▸ hm) (.several _)
+    · rw [isSeveralB_iff] at hs
+      rcases hs with hs | hs <;> (rw [hs]; exact .weak (hs ▸ hm) (.several _))
   case Filter l b bd =>
     simp only [OLocal] at hloc
     obtain ⟨te, hop, -, hft⟩ := htl
     have hl : l.val < i.val := by have := hlt (l, none) (by simp [kidsOf]); simpa using this
-    rw [htk l hl] at hloc
     subst hloc
     rw [hft ty hty] at hot
     have hsl : Sem syns[l.val]! (.list (absTy te)) := by have := hop.2.2.2; rwa [hts l hl] at this
@@ -774,7 +862,6 @@ theorem og_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.names
     simp only [OLocal] at hloc
     obtain ⟨te, hop, -, hft⟩ := htl
     have hl : l.val < i.val := by have := hlt (l, none) (by simp [kidsOf]); simpa using this
-    rw [htk l hl] at hloc
     subst hloc
     rw [hft ty hty] at hot
     have hsl : Sem syns[l.val]! (.list (absTy te)) := by have := hop.2.2.2; rwa [hts l hl] at this
@@ -784,7 +871,6 @@ theorem og_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.names
     obtain ⟨-, htt⟩ := htl
     obtain ⟨hsl, -⟩ := htt ty hty
     have hl : l.val < i.val := by have := hlt (l, none) (by simp [kidsOf]); simpa using this
-    rw [htk l hl] at hloc
     subst hloc
     rw [hts l hl] at hsl
     exact .top (child l _ (by simp [kidsOf]) hsl ot hot)
@@ -792,7 +878,6 @@ theorem og_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.names
     simp only [OLocal] at hloc
     obtain ⟨te, hop, -, hft⟩ := htl
     have hl : l.val < i.val := by have := hlt (l, none) (by simp [kidsOf]); simpa using this
-    rw [htk l hl] at hloc
     subst hloc
     have hsl : Sem syns[l.val]! (.list (absTy te)) := by have := hop.2.2.2; rwa [hts l hl] at this
     rw [hft ty hty] at hot
@@ -806,7 +891,6 @@ theorem og_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.names
     simp only [OLocal] at hloc
     have hsl := htl ty hty
     have hl : l.val < i.val := by have := hlt (l, none) (by simp [kidsOf]); simpa using this
-    rw [htk l hl] at hloc
     subst hloc
     rw [hts l hl] at hsl
     rcases hot with ha | rfl
@@ -819,7 +903,6 @@ theorem og_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.names
     simp only [OLocal] at hloc
     have hsl := htl ty hty
     have hl : l.val < i.val := by have := hlt (l, none) (by simp [kidsOf]); simpa using this
-    rw [htk l hl] at hloc
     subst hloc
     rw [hts l hl] at hsl
     rcases hot with ha | rfl
@@ -833,7 +916,6 @@ theorem og_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.names
     obtain ⟨hsl, hsr, -⟩ := htl ty hty
     have hl : l.val < i.val := by have := hlt (l, none) (by simp [kidsOf]); simpa using this
     have hr : r.val < i.val := by have := hlt (r, none) (by simp [kidsOf]); simpa using this
-    rw [htk l hl, htk r hr] at hloc
     rw [hts l hl] at hsl
     rw [hts r hr] at hsr
     exact .append (og_fits hloc.1 (child l _ (by simp [kidsOf]) hsl) ot hot)
@@ -850,7 +932,6 @@ theorem og_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.names
     have hs := hc ty hty c' hc'
     rw [hts _ hcl] at hs
     have hf := hloc c' hc'
-    rw [htk _ hcl] at hf
     exact og_fits hf (child _ _ hk hs) ot hot
   case Choose dft bs =>
     simp only [OLocal] at hloc
@@ -859,7 +940,6 @@ theorem og_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.names
     have hdl : dft.val < i.val := by have := hlt (dft, none) (by simp [kidsOf]); simpa using this
     rw [hts _ hdl] at hsd
     have hfd := hloc.1
-    rw [htk _ hdl] at hfd
     refine .choose (og_fits hfd (child _ _ (by simp [kidsOf]) hsd) ot hot) (fun p hp => ?_)
     simp only [List.mem_map] at hp
     obtain ⟨b, hb', rfl⟩ := hp
@@ -869,7 +949,6 @@ theorem og_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.names
     have hs := hsb b hb'
     rw [hts _ hbl] at hs
     have hf := hloc.2 b hb'
-    rw [htk _ hbl] at hf
     exact og_fits hf (child _ _ hk hs) ot hot
   case ListLit ts =>
     simp only [OLocal] at hloc
@@ -885,15 +964,14 @@ theorem og_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.names
       have hs := hts' c' hc'
       rw [hts _ hcl] at hs
       have hf := hfit c' hc'
-      rw [htk _ hcl] at hf
       exact og_fits hf (child _ _ hk hs) ot' ho'
     rw [notAny _ hna hot]
     cases hs : isSeveralB o
     · rw [oshape_list P hna hs]
       exact .listLit (fun c hc => hall c hc _ (Or.inr rfl))
     · rw [isSeveralB_iff] at hs
-      subst hs
-      exact .weak (.listLit (ot := .leaf .several) (fun c hc => hall c hc _ (Or.inr rfl))) (.several _)
+      rcases hs with rfl | rfl <;>
+        exact .weak (.listLit (ot := .leaf .several) (fun c hc => hall c hc _ (Or.inr rfl))) (.several _)
   case MeasLit n f u own w =>
     obtain ⟨fam, -, -, hown, hft⟩ := htl
     simp only [OLocal] at hloc
@@ -917,7 +995,6 @@ theorem og_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.names
     | false =>
       obtain ⟨fam, sz, -, hse, -, hft⟩ := htl
       have he : e.val < i.val := by have := hlt (e, none) (by simp [kidsOf]); simpa using this
-      rw [htk e he] at hloc
       rw [hts e he] at hse
       simp only [Bool.false_eq_true, ite_false] at hloc hft
       subst hloc
@@ -947,13 +1024,17 @@ theorem og_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.names
         simp [kidsOf]; exact Or.inl (htke ▸ List.getElem_mem hk)
       have htkl : tk.val < i.val := by have := hlt _ hkk; simpa using this
       rw [hts tk htkl] at hs
-      rw [htk tk htkl] at hot
       rw [hft ty hty] at hot
-      rw [notAny _ (leaf_not_any _) hot, oshape_leaf_measure]
-      have := og_fits (fits_leaf _) (child tk _ hkk hs) _ (Or.inr rfl)
-      rw [oshape_leaf_measure] at this
-      refine .keep (tk := absT P m' tk) ?_ this
-      simp [List.getElem?_map, htkk]
+      have htk' : (ts.val.map (absT P m'))[k.val]? = some (absT P m' tk) := by simp [List.getElem?_map, htkk]
+      unfold keepL at hot
+      split at hot
+      · next ha =>
+        rw [notAny _ rfl hot]
+        exact .keep (tk := absT P m' tk) (o := .dot) htk' (child tk _ hkk hs _ (Or.inl ((isAnyB_iff _).1 ha)))
+      · rw [notAny _ (leaf_not_any _) hot, oshape_leaf_measure]
+        have := og_fits (fits_leaf _) (child tk _ hkk hs) _ (Or.inr rfl)
+        rw [oshape_leaf_measure] at this
+        exact .keep (tk := absT P m' tk) htk' this
     | Fresh g u own =>
       obtain ⟨-, fam, -, hown, hft⟩ := hml
       subst hloc
@@ -994,21 +1075,51 @@ theorem og_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.names
     cases res with
     | Keep x =>
       obtain ⟨hft, hzs⟩ := hsum x rfl
-      obtain ⟨rfl, hzf⟩ := hloc
-      rw [htk bd hbd] at hot
+      obtain ⟨rfl, hsev, hzf⟩ := hloc
       rw [hft ty hty] at hot
-      rw [notAny _ (leaf_not_any _) hot, oshape_leaf_measure]
-      have hb := og_fits (fits_leaf_outside _) (body bd b _ (by simp [kidsOf]) hsb) _ (Or.inr rfl)
-      rw [oshape_leaf_measure] at hb
-      refine .mfoldKeep hl hel hloc' hb (leafOrig_local P (hpok bd (by omega))) (fun z hz => ?_)
-      simp only [Option.map_eq_some_iff] at hz
-      obtain ⟨zc, rfl, rfl⟩ := hz
-      have hzl : zc.val < i.val := by
-        have := hlt (zc, none) (by simp [kidsOf, optKid]); simpa using this
-      have hzz := hzf zc rfl
-      rw [htk zc hzl, htk bd hbd] at hzz
-      have := og_fits hzz (child zc _ (by simp [kidsOf, optKid]) (hzs zc rfl)) _ (Or.inr rfl)
-      rwa [oshape_leaf_measure] at this
+      -- the zero, judged at the fold's origin
+      have hzero : ∀ (o' : check.Origin), (∀ zc, zero = some zc → fitsB origs[zc.val]! o' = true) →
+          ∀ z, zero.map (absT P m') = some z →
+            LemmaCore.Og (absProgram P) (oassignL P paths origs) d Δ z (oshape P o' (.measure f.val sz)) := by
+        intro o' hz' z hz
+        simp only [Option.map_eq_some_iff] at hz
+        obtain ⟨zc, rfl, rfl⟩ := hz
+        have hzc := child zc _ (by simp [kidsOf, optKid]) (hzs zc rfl)
+        rw [oshape_measure_sz P o' f.val sz true]
+        exact og_fits (hz' zc rfl) hzc _ (Or.inr rfl)
+      unfold mfoldKeepL at hot hsev hzf
+      split at hot
+      · next ha =>
+        simp only [ha, reduceIte] at hsev hzf
+        have hbody := fun ot' => body bd b _ (by simp [kidsOf]) hsb ot' (Or.inl ((isAnyB_iff _).1 ha))
+        cases zero with
+        | none =>
+          simp only [vetoFoldL] at hot
+          rw [notAny _ rfl hot]
+          exact .mfoldKeep hl hel hloc' (hbody _) trivial (by intro h; cases h) (fun z hz => by cases hz)
+        | some zc =>
+          simp only [vetoFoldL] at hot hsev hzf
+          split at hot
+          · next hza =>
+            rw [notAny _ rfl hot]
+            exact .mfoldKeep hl hel hloc' (hbody _) trivial (by intro h; cases h) (hzero .Static (by
+              intro zc' hzc'; cases hzc'; simp only [fitsB, hza, Bool.true_or]))
+          · next hza =>
+            simp only [hza, Bool.false_eq_true, reduceIte] at hsev hzf
+            rw [notAny _ (leaf_not_any _) hot, oshape_leaf_measure]
+            have hz := hzero _ hzf
+            rw [oshape_leaf_measure] at hz
+            exact .mfoldKeep hl hel hloc' (hbody _)
+              (leafOrig_local P (hpok zc (by have := hlt (zc, none) (by simp [kidsOf, optKid]); simp at this; omega)))
+              (leafOrig_ne P hsev) hz
+      · next ha =>
+        simp only [ha, Bool.false_eq_true, reduceIte] at hsev hzf
+        rw [notAny _ (leaf_not_any _) hot, oshape_leaf_measure]
+        have hb := og_fits (fits_leaf_outside _) (body bd b _ (by simp [kidsOf]) hsb) _ (Or.inr rfl)
+        rw [oshape_leaf_measure] at hb
+        have hz := hzero _ hzf
+        rw [oshape_leaf_measure] at hz
+        exact .mfoldKeep hl hel hloc' hb (leafOrig_local P (hpok bd (by omega))) (leafOrig_ne P hsev) hz
     | Loose u =>
       simp only [MfoldRel] at hloc
       subst hloc
@@ -1024,8 +1135,10 @@ theorem og_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.names
     simp only [OLocal, ProjRel] at hloc
     have hr : r.val < i.val := by have := hlt (r, none) (by simp [kidsOf]); simpa using this
     rw [hts r hr] at hds'
-    rw [htk r hr] at hloc
-    rcases hloc with ⟨-, rfl⟩ | ⟨hinst, ds, hds, hna, hlifts⟩
+    rcases hloc with ⟨hra, rfl⟩ | ⟨-, -, rfl⟩ | ⟨hinst, ds, hds, hna, hlifts⟩
+    · -- a record that vetoes: an instance of no definition
+      have hrec := child r _ (by simp [kidsOf]) (inst_defs_sem (ds := ds') hds') (.inst []) (Or.inl ((isAnyB_iff _).1 hra))
+      exact .projectT hrec (fun d' hd' => by simp at hd')
     · rw [notAny _ rfl hot]
       exact .project (childSev r (by simp [kidsOf])) (fun _ _ _ _ _ => .several _)
     · rw [hds] at hds'
@@ -1058,7 +1171,7 @@ theorem og_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.names
         have hj : j.val < dd.params.val.length := by obtain ⟨h1, _⟩ := hfi; simpa using h1
         have hpd : paramDecl P x j = some dd.params.val[j.val] := by
           simp [paramDecl, hdd, List.getElem?_eq_getElem hj]
-        have hfoe : fieldOrigL P paths (origs.take i.val) dd (.Param j) = declOrigL P paths dd.params.val[j.val] := by
+        have hfoe : fieldOrigL P paths origs dd (.Param j) = declOrigL P paths dd.params.val[j.val] := by
           simp [fieldOrigL, List.getElem?_eq_getElem hj]
         rw [hfoe] at hlr
         simp only [fieldTyOf, List.getElem?_eq_getElem hj, Option.map_some, Option.some.injEq] at hfty
@@ -1072,39 +1185,25 @@ theorem og_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.names
         have hj : j.val < dd.results.val.length := by obtain ⟨-, h1, _⟩ := hfi; simpa using h1
         have hrd : resultDecl P x j = some dd.results.val[j.val] := by
           simp [resultDecl, hdd, List.getElem?_eq_getElem hj]
-        have hfoe : fieldOrigL P paths (origs.take i.val) dd (.Result j) =
-            resOrigL (origs.take i.val) dd.results.val[j.val] := by
+        have hfoe : fieldOrigL P paths origs dd (.Result j) =
+            resOrigL origs dd.results.val[j.val] := by
           simp [fieldOrigL, List.getElem?_eq_getElem hj]
         rw [hfoe] at hlr
         simp only [fieldTyOf, List.getElem?_eq_getElem hj, Option.map_some, Option.some.injEq] at hfty
         subst hfty
         show LemmaCore.Lift _ _ _ ((oassignL P paths origs).res x.val j.val) _
         rw [oassign_res P paths origs hrd, hfta]
-        have htl' : (origs.take i.val).length = i.val := by simp; omega
         unfold resOrigL at hlr
-        rw [htl'] at hlr
-        split at hlr
-        · next hb =>
-          rw [htk _ hb] at hlr
-          exact lift_fits hn hlr (fun pa h => by
-            have := outside_paths (hpok dd.results.val[j.val].body (by omega))
-            rw [h] at this; exact this) hnames hfit _
-        · simp only [LiftRel] at hlr
-          subst hlr
-          have hos : o = .Several := by
-            unfold fitsB at hfit
-            simp only [Bool.or_eq_true] at hfit
-            rcases hfit with (h | h) | h
-            · simp [isAnyB] at h
-            · exact (isSeveralB_iff _).1 h
-            · exact sameB_several h
-          subst hos
-          exact .several _
+        have hb : dd.results.val[j.val].body.val < P.terms.val.length :=
+          hE.bodyLt hdd (List.getElem_mem hj)
+        exact lift_fits hn hlr (fun pa h => by
+          have := outside_paths (hpok dd.results.val[j.val].body hb)
+          rw [h] at this; exact this) hnames hfit _
   case Apply e nm args provides callees =>
     classical
-    obtain ⟨dd, hdd, hargs, -, hinst, hcal⟩ := htl
+    obtain ⟨dd, hdd, hargs, hprov, hinst, hcal⟩ := htl
     simp only [OLocal] at hloc
-    obtain ⟨rfl, hbinds, hcfits⟩ := hloc
+    obtain ⟨rfl, hbinds, hcfits, hpfits⟩ := hloc
     obtain ⟨es, rfl, hes⟩ := hinst ty hty
     rw [notAny _ rfl hot]
     have hE : OEnv inst P lists scopes syns paths := ⟨hT, hM, hPL⟩
@@ -1120,7 +1219,6 @@ theorem og_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.names
       have hk : (a.2, none) ∈ kidsOf (program.Term.Apply e nm args provides callees : program.Term S) := by
         simp [kidsOf]; exact Or.inl ⟨a.1, ha⟩
       have hal : a.2.val < i.val := by have := hlt _ hk; simpa using this
-      rw [htk _ hal] at hbr
       rw [hts _ hal] at hsem
       have hpd3 := hpd
       obtain ⟨hdl, hil, hpe⟩ := paramDecl_at hpd3
@@ -1136,7 +1234,7 @@ theorem og_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.names
         (fun x => absT_not_callee P m' x)
     refine .apply (fun j t => if h : ∃ ot', LemmaCore.Og (absProgram P) A d Δ t ot' ∧
         LemmaCore.BindL (absProgram P) args' e.val ot' (A.par e.val j) then Classical.choose h else .leaf .several)
-      (fun _ _ => .leaf .several) (fun ds h => by simp only [instShape, oshape] at h; cases h; exact hes) ?_ ?_ ?_ ?_
+      (fun ds h => by simp only [instShape, oshape] at h; cases h; exact hes) ?_ ?_ ?_ ?_
     · intro j t hjt hc
       rcases List.mem_append.1 hjt with hjt | hjt
       · simp only [List.mem_map] at hjt
@@ -1187,7 +1285,14 @@ theorem og_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.names
     · intro p hp
       simp only [List.mem_map] at hp
       obtain ⟨a, ha, rfl⟩ := hp
-      exact childSev a.2 (by simp [kidsOf]; exact Or.inr ⟨a.1, ha⟩)
+      obtain ⟨ig, hig, hsem⟩ := hprov a ha
+      have hk : (a.2, none) ∈ kidsOf (program.Term.Apply e nm args provides callees : program.Term S) := by
+        simp [kidsOf]; exact Or.inr ⟨a.1, ha⟩
+      have hal : a.2.val < i.val := by have := hlt _ hk; simpa using this
+      rw [hts _ hal] at hsem
+      show LemmaCore.Og _ _ _ _ _ (LemmaCore.impOT (absProgram P) a.1.val)
+      rw [impOT_of P hig]
+      exact og_fits (hpfits a ha) (child a.2 _ hk hsem) _ (Or.inr rfl)
 
 end LemmaVerified
 
@@ -1208,12 +1313,13 @@ theorem oshape_local (P : program.Program S) {o : check.Origin} (hp : OriginPath
   cases o with
   | Any => trivial
   | Several => trivial
+  | Loose => trivial
   | Inst => exact instShape_local ty
   | Static => exact leafShape_local (o := .dot) trivial ty
   | One s =>
     cases s with
     | Frame => exact leafShape_local (o := .one .self) trivial ty
-    | Path pa => exact leafShape_local (o := .one (.term (absPath P pa))) (absPath_local P hp (hm pa rfl)) ty
+    | Path pa => exact leafShape_local (o := .one (.term (absPath P pa))) (absPath_local P (hm pa rfl)) ty
 
 theorem declOrig_local (P : program.Program S) (paths : List check.Path) (pd : program.ParamDecl)
     (hp : OriginPaths P (declOrigL P paths pd))
@@ -1224,14 +1330,12 @@ theorem declOrig_local (P : program.Program S) (paths : List check.Path) (pd : p
   split at hpa
   · cases hpa
   · split at hpa
-    · cases hpa
     · split at hpa
-      · split at hpa
-        · cases hpa
-        · split at hpa
-          · next o ho => cases hpa; exact hm o ho
-          · cases hpa
       · cases hpa
+      · split at hpa
+        · next o ho => cases hpa; exact hm o ho
+        · cases hpa
+    · cases hpa
   · cases hpa
 
 /-- Proof 2 for origins: an accepted program satisfies `LemmaCore.OrigOK` under the origins the
@@ -1242,14 +1346,14 @@ theorem check_origins (inst : program.Scalar S) (hl : LawfulScalar inst) (P : pr
   obtain ⟨r, hr, hri⟩ := check_spec inst hl P
   rw [h] at hr
   simp only [ok.injEq] at hr
-  obtain ⟨lists, scopes, F, B, hll, hT, hM, hFm, hFN, hFR, hpas, hS, hH, hRe, hPR, hBn, hR, hPL, hO, hPO⟩ :=
+  obtain ⟨lists, scopes, F, B, hll, hT, hM, hFm, hFN, hFR, hpas, hS, hH, hRe, hPR, hBn, hR, hPL, hO, hPO, hGO⟩ :=
     hri c hr.symm
   have hE : OEnv inst P lists scopes c.syns.val c.paths.val := ⟨hT, hM, hPL⟩
   have hkids : ∀ j (h : j < P.terms.val.length), ∀ k ∈ kidsOf P.terms.val[j], k.1.val < j :=
     fun j h => (hT.2.2 j h).1.lt
   have hsc : scopes.length = P.terms.val.length := hT.1
   have hop : ∀ j, OriginPaths P c.origins.val[j]! :=
-    origPaths_get P _ (fun j hj => by have := (hO.2 j (by rw [← hO.1]; exact hj)).2; rwa [get!_eq _ _ hj] at this)
+    origPaths_get P _ (fun j hj => hO.2.1 _ (List.getElem_mem hj))
   have og := og_terms inst P hn lists scopes c.syns.val c.paths.val c.origins.val hT hM hPL hO
   have term_og : ∀ (a : Usize) (dopt : Option Usize) (ty : Option program.Ty) (dn : Nat),
       MemberOK scopes c.syns.val a dopt ty → (∀ o, dopt = some o → dn = o.val) → ∀ t,
@@ -1291,7 +1395,7 @@ theorem check_origins (inst : program.Scalar S) (hl : LawfulScalar inst) (P : pr
     simp [resultDecl, h1, h2]
   refine ⟨fun d i => ?_, fun d i => ?_, fun d dd i r hd hr' => ?_, fun d dd i pd t hd hpd ht => ?_,
     fun d dd i pd F sz fam hd hpd hty hfam => ?_, fun d dd i pd rd hd hpd hk => ?_,
-    fun d dd g t hd hgt => ?_, fun t ty hgt => ?_⟩
+    fun d dd g t hd hgt => ?_, ?_⟩
   · -- result origins are local
     simp only [oassign, oassignL]
     split
@@ -1308,7 +1412,7 @@ theorem check_origins (inst : program.Scalar S) (hl : LawfulScalar inst) (P : pr
         obtain ⟨du, hdu⟩ := exists_usize d (by have := (List.getElem?_eq_some_iff.1 hdd0).1; have := P.defs.property; omega)
         subst hdu
         have hmem := List.mem_of_getElem? hpd0
-        exact declOrig_local P _ pd0 (hE.declPaths pd0 (hE.declOK hdd0 hmem).1) (hPO du dd0 hdd0 pd0 hmem).1 _
+        exact declOrig_local P _ pd0 (hE.declPaths pd0 (hE.declOK hdd0 hmem).1) ((hPO du dd0 hdd0).1 pd0 hmem).1 _
       · trivial
     · trivial
   · -- result bodies have their origins
@@ -1327,7 +1431,7 @@ theorem check_origins (inst : program.Scalar S) (hl : LawfulScalar inst) (P : pr
     simp only [absParam, Option.map_eq_some_iff] at ht
     obtain ⟨a, ha, rfl⟩ := ht
     have hm := (hM.params du dd0 hdd0 pd0 hmem).2.2.1 a ha
-    have hfit := (hPO du dd0 hdd0 pd0 hmem).2 a ha
+    have hfit := ((hPO du dd0 hdd0).1 pd0 hmem).2 a ha
     show LemmaCore.Og _ _ _ _ (absTerm P a) ((oassignL P c.paths.val c.origins.val).par du.val iu.val)
     rw [oassign_par P _ _ (pdecl du iu dd0 pd0 hdd0 hpd0)]
     exact og_fits hfit (term_og a (some du) (some pd0.ty) du.val hm (fun o h => by cases h; rfl)
@@ -1345,7 +1449,7 @@ theorem check_origins (inst : program.Scalar S) (hl : LawfulScalar inst) (P : pr
     have hin := (hE.declOK hdd0 hmem).1
     unfold declOrigL
     rw [hb]
-    simp only [hl0, ne_eq, not_true_eq_false, ite_false, hfam0]
+    simp only [hfam0]
     split
     · exact .several _
     · next hst =>
@@ -1379,26 +1483,35 @@ theorem check_origins (inst : program.Scalar S) (hl : LawfulScalar inst) (P : pr
       have hdo : declOrigL P c.paths.val pd0 = .Inst := by simp [declOrigL, hb]
       rw [hdo]
       simp [oshape, absTy, hl1, hb, absBase, ids, hds, wrap, instShape, LemmaCore.RowsOT]
-  · -- provider bindings are judged
+  · -- provider bindings are judged at their implicit's origin type
     obtain ⟨du, dd0, rfl, hdd0, rfl⟩ := getdef d dd hd
     simp only [absDef, List.mem_map] at hgt
     obtain ⟨pv, hpv, he⟩ := hgt
     cases he
-    obtain ⟨ig, -, hm⟩ := hM.providers du dd0 hdd0 pv hpv
-    exact ⟨_, term_og pv.2 (some du) (some ig.ty) du.val hm (fun o h => by cases h; rfl) (absTy ig.ty)
-      (fun t0 h => by cases h; rfl) (fun h => by cases h) _ (Or.inr rfl)⟩
-  · -- globals are judged
-    simp only [absProgram, List.mem_map] at hgt
+    obtain ⟨ig, hig, hm⟩ := hM.providers du dd0 hdd0 pv hpv
+    rw [impOT_of P hig]
+    exact og_fits ((hPO du dd0 hdd0).2 pv hpv) (term_og pv.2 (some du) (some ig.ty) du.val hm
+      (fun o h => by cases h; rfl) (absTy ig.ty) (fun t0 h => by cases h; rfl) (fun h => by cases h)) _
+      (Or.inr rfl)
+  · -- globals are judged at their implicit's origin type
+    intro g t ty hgt
+    simp only [absProgram, List.getElem?_map, Option.map_eq_some_iff] at hgt
     obtain ⟨ig, hig, he⟩ := hgt
+    have hgl : g < P.implicits.val.length := (List.getElem?_eq_some_iff.1 hig).1
+    obtain ⟨gu, hgu⟩ := exists_usize g (by have := P.implicits.property; omega)
+    subst hgu
     rcases hroot : ig.root with _ | _ | a
     · rw [hroot] at he; simp [absRoot] at he
     · rw [hroot] at he; simp [absRoot] at he
     · rw [hroot] at he
       simp only [absRoot, Prod.mk.injEq, LemmaCore.RootBinding.global.injEq] at he
-      obtain ⟨rfl, -⟩ := he
-      have hm := hM.implicits ig hig
+      obtain ⟨rfl, rfl⟩ := he
+      have hm := hM.implicits ig (List.mem_of_getElem? hig)
       rw [hroot] at hm
-      exact ⟨_, term_og a none (some ig.ty) C.root hm (fun o h => by cases h) (absTy ig.ty)
-        (fun t0 h => by cases h; rfl) (fun h => by cases h) _ (Or.inr rfl)⟩
+      have hio : (LemmaCore.instOT (absTy ig.ty) : LemmaCore.OTy S) = LemmaCore.impOT (absProgram P) gu.val := by
+        simp [LemmaCore.impOT, absProgram, List.getElem?_map, hig]
+      rw [hio, impOT_of P hig]
+      exact og_fits (hGO gu ig a hig hroot) (term_og a none (some ig.ty) C.root hm (fun o h => by cases h)
+        (absTy ig.ty) (fun t0 h => by cases h; rfl) (fun h => by cases h)) _ (Or.inr rfl)
 
 end LemmaVerified

@@ -29,8 +29,9 @@ def Accepted (inst : program.Scalar S) (P : program.Program S) (c : check.Checke
     ReachOK P F.passes.val none F.reaches.reach.val ∧ PassReachOK P F.passes.val F.reaches.pass_reach.val ∧
     B.needs = c.needs ∧ RankedOK P c.syns.val lists F B c.ranks ∧
     PathsL P c.paths.val ∧ OriginsOK P c.syns.val lists c.paths.val c.origins.val ∧
-    ∀ (d : Usize) dd, P.defs.val[d.val]? = some dd → ∀ pd ∈ dd.params.val,
-      ParamOrigOK P c.paths.val c.origins.val pd
+    (∀ (d : Usize) dd, P.defs.val[d.val]? = some dd →
+      (∀ pd ∈ dd.params.val, ParamOrigOK P c.paths.val c.origins.val pd) ∧ ProvOrigOK P c.origins.val dd) ∧
+    GlobOrigOK P c.origins.val
 
 theorem facts_pre (inst : program.Scalar S) (P : program.Program S) (lists : List (Option Usize))
     (scopes : List check.Scope) (syns : List check.Syn) (hT : TermsOK inst P lists scopes syns)
@@ -65,7 +66,7 @@ theorem facts_pre (inst : program.Scalar S) (P : program.Program S) (lists : Lis
       simpa using this
   · obtain ⟨-, -, -, -, hor⟩ := hM.params ⟨d, by scalar_tac⟩ _ (hdef d hd) pd hpd
     unfold OriginOK at hor
-    cases hm : measOfP pd.ty with
+    cases hm : elemMeasP pd.ty with
     | none => rw [hm] at hor; rw [hor] at ha; cases ha
     | some x =>
       obtain ⟨f, sz⟩ := x
@@ -80,7 +81,7 @@ theorem facts_pre (inst : program.Scalar S) (P : program.Program S) (lists : Lis
     have := this.1; omega
   · obtain ⟨-, -, -, -, hor⟩ := hM.params ⟨d, by scalar_tac⟩ _ (hdef d hd) pd hpd
     unfold OriginOK at hor
-    rw [hm] at hor
+    rw [elemMeasP_of_meas hm] at hor
     obtain ⟨fam, hfam, -⟩ := hor
     exact (List.getElem?_eq_some_iff.1 hfam).1
 
@@ -127,33 +128,54 @@ theorem check_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (P : progr
           have h2 := hT.1
           simp only [deref_val] at h1 ⊢
           omega⟩)
+        (fun d dd hdd q hq => by
+          obtain ⟨ig, hig, hmq⟩ := hM.providers d dd hdd q hq
+          refine ⟨(List.getElem?_eq_some_iff.1 hig).1, ?_⟩
+          have h1 := hOK.1
+          have h2 := hT.1
+          have h3 := hmq.1
+          simp only [deref_val] at h1 ⊢
+          omega)
       cases dx with
       | Err e => exact ⟨_, by simp [hlists, hr, hm, hpax, hox, hdx]; rfl, fun c h => by cases h⟩
       | Ok u3 =>
       have hPO := hdxi (by cases u3; rfl)
+      obtain ⟨gx, hgx, hgxi⟩ := origin_globals_spec P (alloc.vec.Vec.deref origs)
+        (fun g ig a hig hra => by
+          have hmi := hM.implicits ig (List.mem_of_getElem? hig)
+          rw [hra] at hmi
+          have h1 := hOK.1
+          have h2 := hT.1
+          have h3 := hmi.1
+          simp only [deref_val] at h1 ⊢
+          omega)
+      cases gx with
+      | Err e => exact ⟨_, by simp [hlists, hr, hm, hpax, hox, hdx, hgx]; rfl, fun c h => by cases h⟩
+      | Ok u4 =>
+      have hGO := hgxi (by cases u4; rfl)
       have hpre := facts_pre inst P lists.val scopes.val syns.val hT hM hFm
       obtain ⟨passes, hps, hpl, hpv⟩ := passes_of_spec P hpre.globals
       have hpl' : (alloc.vec.Vec.deref passes).val.length = P.implicits.val.length := by simpa using hpl
       obtain ⟨sh, hsh, hshi⟩ := shapes_spec P hpre (alloc.vec.Vec.deref passes) hpl'
       cases sh with
-      | Err e => exact ⟨_, by simp [hlists, hr, hm, hpax, hox, hdx, hps, hsh]; rfl, fun c h => by cases h⟩
+      | Err e => exact ⟨_, by simp [hlists, hr, hm, hpax, hox, hdx, hgx, hps, hsh]; rfl, fun c h => by cases h⟩
       | Ok u2 =>
         have hS : ShapesOK P passes.val := by simpa using hshi (by cases u2; rfl)
         obtain ⟨hx, hhx, hhxi⟩ := heights_of_spec P hpre
         cases hx with
-        | Err e => exact ⟨_, by simp [hlists, hr, hm, hpax, hox, hdx, hps, hsh, hhx]; rfl, fun c h => by cases h⟩
+        | Err e => exact ⟨_, by simp [hlists, hr, hm, hpax, hox, hdx, hgx, hps, hsh, hhx]; rfl, fun c h => by cases h⟩
         | Ok ahs =>
           rcases ahs with ⟨ah, hs⟩
           have hH := hhxi ah hs rfl
           obtain ⟨rx, hrx, hrxi⟩ := reach_of_spec P hpre (alloc.vec.Vec.deref passes) hpl' none
           cases rx with
-          | Err e => exact ⟨_, by simp [hlists, hr, hm, hpax, hox, hdx, hps, hsh, hhx, hrx]; rfl,
+          | Err e => exact ⟨_, by simp [hlists, hr, hm, hpax, hox, hdx, hgx, hps, hsh, hhx, hrx]; rfl,
               fun c h => by cases h⟩
           | Ok reach =>
             have hRe := hrxi reach rfl
             obtain ⟨px, hpx, hpxi⟩ := pass_reaches_spec P hpre (alloc.vec.Vec.deref passes) hpl'
             cases px with
-            | Err e => exact ⟨_, by simp [hlists, hr, hm, hpax, hox, hdx, hps, hsh, hhx, hrx, hpx]; rfl,
+            | Err e => exact ⟨_, by simp [hlists, hr, hm, hpax, hox, hdx, hgx, hps, hsh, hhx, hrx, hpx]; rfl,
                 fun c h => by cases h⟩
             | Ok preach =>
               have hPR := hpxi preach rfl
@@ -181,16 +203,16 @@ theorem check_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (P : progr
               obtain ⟨x, hx, hxi⟩ := rank_spec P hpre F syns.val lists.val hFN hFR hv
               cases x with
               | Err e =>
-                exact ⟨.Err e, by simp [hlists, hr, hm, hpax, hox, hdx, hps, hsh, hhx, hrx, hpx, hins]; rw [hx]; simp,
+                exact ⟨.Err e, by simp [hlists, hr, hm, hpax, hox, hdx, hgx, hps, hsh, hhx, hrx, hpx, hins]; rw [hx]; simp,
                   fun c h => by cases h⟩
               | Ok nr =>
                 rcases nr with ⟨B, R⟩
                 refine ⟨.Ok ⟨syns, B.needs, R, hs, ah, paths, origs⟩,
-                  by simp [hlists, hr, hm, hpax, hox, hdx, hps, hsh, hhx, hrx, hpx, hins]; rw [hx]; simp,
+                  by simp [hlists, hr, hm, hpax, hox, hdx, hgx, hps, hsh, hhx, hrx, hpx, hins]; rw [hx]; simp,
                   fun c h => ?_⟩
                 cases h
                 exact ⟨lists.val, scopes.val, F, B, hll, hT, hM, hFm, hFN, hFR, hpv, by simpa using hS, hH,
                   by simpa using hRe, by simpa using hPR, rfl, hxi B R rfl, hPL, by simpa using hOK,
-                  by simpa using hPO⟩
+                  by simpa using hPO, by simpa using hGO⟩
 
 end LemmaVerified

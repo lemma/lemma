@@ -14,11 +14,15 @@
 //!    binder's type.
 //! 2. Per member (parameter, result, provider, implicit): its terms have no free
 //!    binder, read only its own definition, and fit its declared type.
-//! 3. Origins (`CORE.md` 6.3, `LemmaCore.Og`): per term, in id order, its [`Path`]
-//!    and its [`Origin`], and the checks that read origins: an argument or a default
-//!    has its parameter's origin, a kept operand or a rounding step in a dynamic unit
-//!    has the result's, a conversion to a dynamic unit is not of origin `several`, and
-//!    a measure of origin `several` has a literal unit to be shown in.
+//! 3. Origins (`CORE.md` 6.3, `LemmaCore.Og`): per term, in id order, its [`Path`];
+//!    then its [`Origin`] in passes in id order, a result read at its body's origin
+//!    from the previous pass when the body comes later, until a pass changes nothing;
+//!    and the checks that read origins: an argument, a default or an implicit's binding
+//!    has its parameter's or implicit's origin, a kept operand or a rounding step in a
+//!    dynamic unit has the result's, a kept operand or element is not of origin
+//!    `several`, a conversion to a dynamic unit is not of origin `several`, and a
+//!    measure of origin `several` is loose (no owner, a literal unit) unless its family
+//!    is static.
 //! 4. Ranks (`LemmaCore.Ranked`): the bound a term needs (`Bnd`) is computed from the
 //!    ranks of the members it reads, and a member's rank must be at least the bound of
 //!    every term that binds it. Starting from zero, a pass computes the bounds from the
@@ -134,6 +138,15 @@ pub enum Reason {
     OriginNotLocal,
     /// A measure of origin several in a family that has no literal unit to show it in.
     NoLiteralUnit,
+    /// A measure of a dynamic family, or a list of them, of origin several whose values
+    /// may keep an owner or a dynamic unit (`CORE.md` 6.3, 7.10): values of different
+    /// origins are combined only after a loose operation (a measure operation or a fold
+    /// with a `loose` result) has put each in a literal unit without an owner.
+    OwnedSeveral,
+    /// A measure operation or a fold that keeps an operand's or an element's owner where
+    /// that has origin several (in a dynamic family for an operation, in every family for
+    /// a fold): values of several origins are combined by a `loose` result.
+    KeptSeveral,
 }
 
 pub struct Rejection {
@@ -980,6 +993,14 @@ fn type_provides<S>(
         st = provide_step(st, p, *provide, t, syns);
     }
     st
+}
+
+/// The family and sizedness of the measures of a type, under its list constructors.
+fn elem_measure_of(ty: &Ty) -> Option<(FamilyId, bool)> {
+    match &ty.base {
+        Base::Measure(f, sized) => Some((*f, *sized)),
+        Base::Bool | Base::Scalar(_) | Base::Inst(_) => None,
+    }
 }
 
 /// The family and sizedness of a measure type.
@@ -2114,9 +2135,11 @@ fn check_param<S>(
     }
 }
 
-/// `LemmaCore.ParamOK.measure`: the family of a measure parameter exists, and a request
-/// value is sized by its origin, a term of an instance of the family's owner, or by the
-/// parameter's own instance or no owner. Only a measure parameter has an origin.
+/// `LemmaCore.ParamOK.measure`: the family of a measure parameter, or of a list of
+/// measures, exists, and its values are sized by its origin, a term of an instance of the
+/// family's owner, or by the parameter's own instance or no owner (`CORE.md` 6.3: a
+/// parameter of a family another definition owns is named through the `uses` instance
+/// that sizes it). Only a measure parameter or a list of measures has an origin.
 fn origin_reason<S>(
     p: &Program<S>,
     d: DefId,
@@ -2124,7 +2147,7 @@ fn origin_reason<S>(
     scopes: &[Scope],
     syns: &[Syn],
 ) -> Option<Reason> {
-    match measure_of(&decl.ty) {
+    match elem_measure_of(&decl.ty) {
         Some((f, _)) => {
             if f >= p.families.len() {
                 return Some(Reason::UnknownFamily);
@@ -2180,9 +2203,20 @@ fn check_result<S>(
     if decl.name >= p.names.len() {
         return reject(Site::Result(d, i), Reason::UnknownName);
     }
+    if !family_known(p, &decl.ty) {
+        return reject(Site::Result(d, i), Reason::UnknownFamily);
+    }
     match member_term(decl.body, Some(d), Some(&decl.ty), scopes, syns) {
         Some(reason) => reject(Site::Result(d, i), reason),
         None => Ok(()),
+    }
+}
+
+/// Whether the family of the measures of a declared type, if it has one, exists.
+fn family_known<S>(p: &Program<S>, ty: &Ty) -> bool {
+    match elem_measure_of(ty) {
+        Some((f, _)) => f < p.families.len(),
+        None => true,
     }
 }
 
@@ -2247,6 +2281,9 @@ fn check_implicit<S>(
     syns: &[Syn],
 ) -> Result<(), Rejection> {
     let implicit = &p.implicits[g];
+    if !family_known(p, &implicit.ty) {
+        return reject(Site::Implicit(g), Reason::UnknownFamily);
+    }
     let found = implicit_reason(&implicit.root, &implicit.ty, scopes, syns);
     match found {
         Some(reason) => reject(Site::Implicit(g), reason),
@@ -3709,6 +3746,11 @@ pub enum Origin {
     One(Sizer),
     /// `several`: no single instance is known, of a value, an instance or a list.
     Several,
+    /// `several`, where every value has no owner and is in a literal unit, or vetoes
+    /// (`CORE.md` 6.3, 7.10): the result of a loose operation (a measure operation or a
+    /// fold with a `loose` result), a join or a conversion of such, or a term of every
+    /// origin read outside it.
+    Loose,
     /// An instance, or a list of them, of the definitions of the term's type.
     Inst,
 }
@@ -3781,8 +3823,29 @@ fn paths_of<S>(p: &Program<S>) -> Result<Vec<Path>, Rejection> {
     st
 }
 
+/// Whether two paths are the same term (`LemmaCore.Term` equality): a parameter or a
+/// result is the same term wherever its node is, so two paths from one are compared by
+/// the member they read; any other base is compared by its id, which is sound because
+/// one id is one term, and only weaker for two equal terms that are not shared.
 fn same_path(a: &Path, b: &Path) -> bool {
-    a.base == b.base && same_ids(&a.fields, &b.fields)
+    same_root(a, b) && same_ids(&a.fields, &b.fields)
+}
+
+fn same_root(a: &Path, b: &Path) -> bool {
+    match a.root {
+        Root::ParamOf(d, i) => match b.root {
+            Root::ParamOf(e, j) => d == e && i == j,
+            Root::ResultOf(_, _) | Root::Other => false,
+        },
+        Root::ResultOf(d, i) => match b.root {
+            Root::ResultOf(e, j) => d == e && i == j,
+            Root::ParamOf(_, _) | Root::Other => false,
+        },
+        Root::Other => match b.root {
+            Root::Other => a.base == b.base,
+            Root::ParamOf(_, _) | Root::ResultOf(_, _) => false,
+        },
+    }
 }
 
 fn same_sizer(a: &Sizer, b: &Sizer) -> bool {
@@ -3801,10 +3864,11 @@ fn same_origin(a: &Origin, b: &Origin) -> bool {
         Origin::Any => matches!(b, Origin::Any),
         Origin::Static => matches!(b, Origin::Static),
         Origin::Several => matches!(b, Origin::Several),
+        Origin::Loose => matches!(b, Origin::Loose),
         Origin::Inst => matches!(b, Origin::Inst),
         Origin::One(x) => match b {
             Origin::One(y) => same_sizer(x, y),
-            Origin::Any | Origin::Static | Origin::Several | Origin::Inst => false,
+            Origin::Any | Origin::Static | Origin::Several | Origin::Loose | Origin::Inst => false,
         },
     }
 }
@@ -3813,7 +3877,13 @@ fn is_any_origin(o: &Origin) -> bool {
     matches!(o, Origin::Any)
 }
 
+/// `several`, with or without the knowledge that its values are loose.
 fn is_several(o: &Origin) -> bool {
+    matches!(o, Origin::Several | Origin::Loose)
+}
+
+/// `several`, where a value may keep an owner and a dynamic unit.
+fn is_owned_several(o: &Origin) -> bool {
     matches!(o, Origin::Several)
 }
 
@@ -3848,10 +3918,12 @@ fn is_member_root(r: Root) -> bool {
 
 /// The origin as it is read outside the term (`LemmaCore.OTy.Local`): an origin
 /// whose instance is a path from a parameter or a result keeps it, any other path gives
-/// `several`, and a term of every origin is `several`.
+/// `several`, and a term of every origin is `several` with loose values (it vetoes or
+/// has no measure value).
 fn outside(o: &Origin) -> Origin {
     match o {
-        Origin::Any | Origin::Several => Origin::Several,
+        Origin::Several => Origin::Several,
+        Origin::Any | Origin::Loose => Origin::Loose,
         Origin::Static => Origin::Static,
         Origin::Inst => Origin::Inst,
         Origin::One(s) => match s {
@@ -3867,24 +3939,26 @@ fn outside(o: &Origin) -> Origin {
     }
 }
 
-/// The origin of a measure value: `·` or `one(π)`, else `several`.
+/// The origin of a measure value: `·` or `one(π)`, else `several`, loose for a term
+/// of every origin (a veto) or of loose values.
 fn leaf(o: &Origin) -> Origin {
     match o {
         Origin::Static => Origin::Static,
         Origin::One(s) => Origin::One(s.clone()),
-        Origin::Any | Origin::Several | Origin::Inst => Origin::Several,
+        Origin::Any | Origin::Loose => Origin::Loose,
+        Origin::Several | Origin::Inst => Origin::Several,
     }
 }
 
 /// The declared origin of a parameter (`CORE.md` 6.3): an instance's definitions for an
-/// instance type; for a measure of a dynamic family, its origin term, or `self` when its
-/// definition owns the family; `several` otherwise, which a static family needs no more
-/// than.
+/// instance type, or a list of instances; for a measure of a dynamic family, or a list of
+/// them, its origin term, or `self` when its definition owns the family; `several`
+/// otherwise, which a static family needs no more than.
 fn decl_origin<S>(p: &Program<S>, decl: &ParamDecl, paths: &[Path]) -> Origin {
     match &decl.ty.base {
         Base::Inst(_) => Origin::Inst,
         Base::Measure(f, _) => {
-            if decl.ty.lists != 0 || is_static(&p.families[*f]) {
+            if is_static(&p.families[*f]) {
                 return Origin::Several;
             }
             match decl.origin {
@@ -3900,15 +3974,12 @@ fn param_origin<S>(p: &Program<S>, d: DefId, i: usize, paths: &[Path]) -> Origin
     decl_origin(p, &p.defs[d].params[i], paths)
 }
 
-/// The origin of a result: its body's, as read outside it, once the body has one; a
-/// body that comes later is read as `several`.
+/// The origin of a result: its body's, as read outside it. The origin passes read it
+/// from the origins so far: this pass's for a body before the read, the previous pass's
+/// for one after it (a result read before its body, or a projection of a row of the
+/// definition it is in), until no pass changes an origin.
 fn result_origin<S>(p: &Program<S>, d: DefId, i: usize, origs: &[Origin]) -> Origin {
-    let body = p.defs[d].results[i].body;
-    if body < origs.len() {
-        outside(&origs[body])
-    } else {
-        Origin::Several
-    }
+    outside(&origs[p.defs[d].results[i].body])
 }
 
 /// The origin of field `f` of definition `d`, in `d`.
@@ -3995,6 +4066,7 @@ fn lift_origin<S>(
         Origin::Any => panic!("BUG: a field has a declared or a computed origin"),
         Origin::Static => Ok(Origin::Static),
         Origin::Several => Ok(Origin::Several),
+        Origin::Loose => Ok(Origin::Loose),
         Origin::Inst => Ok(Origin::Inst),
         Origin::One(s) => match s {
             Sizer::Frame => Ok(Origin::One(Sizer::Path(record.clone()))),
@@ -4021,8 +4093,9 @@ fn project_origin_step<S>(
 }
 
 /// A projection (`LemmaCore.Og.projectT`): the join, over the definitions of the
-/// record's type, of the lifted field origins. A record with no instance origin (an
-/// implicit parameter) gives `several` (`LemmaCore.Og.project`).
+/// record's type, of the lifted field origins. A record of every origin (a veto) is an
+/// instance of no definition, so its projection has every origin; one with no instance
+/// origin gives `several` (`LemmaCore.Og.project`).
 fn project_origin<S>(
     p: &Program<S>,
     r: TermId,
@@ -4031,6 +4104,9 @@ fn project_origin<S>(
     paths: &[Path],
     origs: &[Origin],
 ) -> Result<Origin, Rejection> {
+    if is_any_origin(&origs[r]) {
+        return Ok(Origin::Any);
+    }
     if !is_inst_origin(&origs[r]) {
         return Ok(Origin::Several);
     }
@@ -4125,7 +4201,7 @@ fn binds<S>(
 ) -> Result<bool, Rejection> {
     match po {
         Origin::Several => Ok(true),
-        Origin::Any => panic!("BUG: a parameter has a declared origin"),
+        Origin::Any | Origin::Loose => panic!("BUG: a parameter has a declared origin"),
         Origin::Static => Ok(is_any_origin(oa) || matches!(oa, Origin::Static)),
         Origin::Inst => Ok(is_any_origin(oa) || is_inst_origin(oa)),
         Origin::One(s) => match s {
@@ -4178,7 +4254,7 @@ fn callee_fits(o: &Origin) -> bool {
     match o {
         Origin::Several => true,
         Origin::One(s) => matches!(s, Sizer::Frame),
-        Origin::Any | Origin::Static | Origin::Inst => false,
+        Origin::Any | Origin::Static | Origin::Loose | Origin::Inst => false,
     }
 }
 
@@ -4214,6 +4290,47 @@ fn bind_callees<S>(
     st
 }
 
+/// The origin of implicit `g` (`LemmaCore.Og.implicit`): the definitions of an instance
+/// type, or a list of instances, which its bindings must have; `several` otherwise.
+fn implicit_origin<S>(p: &Program<S>, g: ImplicitId) -> Origin {
+    match &p.implicits[g].ty.base {
+        Base::Inst(_) => Origin::Inst,
+        Base::Bool | Base::Scalar(_) | Base::Measure(_, _) => Origin::Several,
+    }
+}
+
+/// Whether a binding of origin `o` fits implicit `g`.
+fn provide_fits<S>(p: &Program<S>, g: ImplicitId, o: &Origin) -> bool {
+    fits_origin(o, &implicit_origin(p, g))
+}
+
+fn provide_origin_step<S>(
+    st: Result<(), Rejection>,
+    p: &Program<S>,
+    provide: (ImplicitId, TermId),
+    origs: &[Origin],
+) -> Result<(), Rejection> {
+    st?;
+    if provide_fits(p, provide.0, &origs[provide.1]) {
+        Ok(())
+    } else {
+        reject(Site::Term(provide.1), Reason::OriginMismatch)
+    }
+}
+
+/// Every binding an application provides has its implicit's origin.
+fn bind_provides<S>(
+    p: &Program<S>,
+    provides: &[(ImplicitId, TermId)],
+    origs: &[Origin],
+) -> Result<(), Rejection> {
+    let mut st = Ok(());
+    for provide in provides {
+        st = provide_origin_step(st, p, *provide, origs);
+    }
+    st
+}
+
 fn join_step_origin(acc: Origin, c: TermId, origs: &[Origin]) -> Origin {
     join_origin(acc, &origs[c])
 }
@@ -4242,11 +4359,11 @@ fn join_branches(acc: Origin, branches: &[(TermId, TermId)], origs: &[Origin]) -
     acc
 }
 
-/// The origin of a list literal: its elements' join, `several` when no element has a
-/// measure value of its own.
+/// The origin of a list literal: its elements' join, `several` with loose values when
+/// no element has a measure value of its own.
 fn some_origin(o: Origin) -> Origin {
     if is_any_origin(&o) {
-        Origin::Several
+        Origin::Loose
     } else {
         o
     }
@@ -4325,6 +4442,7 @@ fn keep_origin<S>(
     k: usize,
     syns: &[Syn],
     origs: &[Origin],
+    t: TermId,
 ) -> Result<Origin, Rejection> {
     let ko = &origs[ts[k]];
     let mut st = Ok(());
@@ -4332,7 +4450,30 @@ fn keep_origin<S>(
         st = keep_step(st, p, o, ko, *c, syns, origs);
     }
     st?;
-    Ok(leaf(ko))
+    if is_any_origin(ko) {
+        return Ok(Origin::Static);
+    }
+    let kept = leaf(ko);
+    if is_several(&kept) {
+        kept_several(p, &syns[t], t)?;
+    }
+    Ok(kept)
+}
+
+/// A measure operation that keeps an operand of origin `several` in a dynamic family:
+/// the value would keep that operand's owner and unit (`CORE.md` 6.3: values of several
+/// origins are combined by a `loose` result).
+fn kept_several<S>(p: &Program<S>, s: &Syn, t: TermId) -> Result<(), Rejection> {
+    match syn_family(s) {
+        Some(f) => {
+            if is_static(family_of(p, f, t)?) {
+                Ok(())
+            } else {
+                reject(Site::Term(t), Reason::KeptSeveral)
+            }
+        }
+        None => Ok(()),
+    }
 }
 
 /// The origin of a literal or a fresh result sized by its owner (`LemmaCore.Og.litStatic`,
@@ -4345,34 +4486,6 @@ fn owner_origin(own: OwnKind, owner: &Option<TermId>, paths: &[Path]) -> Origin 
             Some(c) => Origin::One(Sizer::Path(paths[*c].clone())),
             None => panic!("BUG: typing found the owner term"),
         },
-    }
-}
-
-/// The origin of a fresh result of a measure operation, sized by its owner; a result
-/// that is not fresh has none of its own.
-fn fresh_origin(res: &MRes, owner: &Option<TermId>, paths: &[Path]) -> Origin {
-    match res {
-        MRes::Fresh(_, _, own) => owner_origin(*own, owner, paths),
-        MRes::Plain | MRes::Keep(_) | MRes::Loose(_) => Origin::Any,
-    }
-}
-
-/// A measure operation (`LemmaCore.Og.keep`, `loose`, `freshStatic`, `freshSelf`,
-/// `freshTerm`; a plain result is flat), with `fresh` the origin of a fresh result.
-fn mop_origin<S>(
-    p: &Program<S>,
-    o: Op,
-    ts: &[TermId],
-    res: &MRes,
-    syns: &[Syn],
-    origs: &[Origin],
-    fresh: Origin,
-) -> Result<Origin, Rejection> {
-    match res {
-        MRes::Plain => Ok(Origin::Any),
-        MRes::Keep(k) => keep_origin(p, o, ts, *k, syns, origs),
-        MRes::Loose(_) => Ok(Origin::Several),
-        MRes::Fresh(_, _, _) => Ok(fresh),
     }
 }
 
@@ -4399,18 +4512,44 @@ fn conv_origin<S>(
     }
 }
 
+/// The origin a fold that keeps an element's owner has when its body vetoes: its zero's,
+/// as read outside it, or `·` (a value it never has).
+fn veto_fold_origin(zero: &Option<TermId>, origs: &[Origin]) -> Origin {
+    match zero {
+        Some(z) => {
+            if is_any_origin(&origs[*z]) {
+                Origin::Static
+            } else {
+                leaf(&outside(&origs[*z]))
+            }
+        }
+        None => Origin::Static,
+    }
+}
+
 /// A fold over measures (`LemmaCore.Og.mfoldKeep`, `mfoldLoose`): `keep` has its body's
-/// origin as read outside it, which the zero of an empty sum must have; `loose` is
-/// `several`.
-fn mfold_origin(
+/// origin as read outside it, which the zero of an empty sum must have, and which is not
+/// `several` (`CORE.md` 6.3: values of several origins are summed or picked by a `loose`
+/// result); `loose` is `several`, with loose values, and the zero of an empty sum, the
+/// value it stands for, is in a literal unit.
+fn mfold_origin<S>(
+    p: &Program<S>,
     res: &MRes,
     body: TermId,
     zero: &Option<TermId>,
     origs: &[Origin],
+    t: TermId,
 ) -> Result<Origin, Rejection> {
     match res {
         MRes::Keep(_) => {
-            let o = leaf(&outside(&origs[body]));
+            let o = if is_any_origin(&origs[body]) {
+                veto_fold_origin(zero, origs)
+            } else {
+                leaf(&outside(&origs[body]))
+            };
+            if is_several(&o) {
+                return reject(Site::Term(t), Reason::KeptSeveral);
+            }
             if let Some(z) = zero {
                 if !fits_origin(&origs[*z], &o) {
                     return reject(Site::Term(*z), Reason::OriginMismatch);
@@ -4418,7 +4557,14 @@ fn mfold_origin(
             }
             Ok(o)
         }
-        MRes::Loose(_) => Ok(Origin::Several),
+        MRes::Loose(_) => {
+            if let Some(z) = zero {
+                if !literal_step(p, *z) {
+                    return reject(Site::Term(*z), Reason::Unsized);
+                }
+            }
+            Ok(Origin::Loose)
+        }
         MRes::Plain | MRes::Fresh(_, _, _) => panic!("BUG: typing admits a keep or a loose fold"),
     }
 }
@@ -4450,13 +4596,19 @@ fn origin_term<S>(
         Term::Param(d, i) | Term::Rows(d, i) => Ok(param_origin(p, *d, *i, paths)),
         Term::Result(d, i) => Ok(result_origin(p, *d, *i, origs)),
         Term::Bound(b) => Ok(bound_origin(*b, lists, origs)),
-        Term::Implicit(_) | Term::And(_) | Term::Or(_) | Term::Fold { .. } => Ok(Origin::Several),
+        Term::Implicit(g) => Ok(implicit_origin(p, *g)),
+        Term::And(_) | Term::Or(_) | Term::Fold { .. } => Ok(Origin::Several),
         Term::Project(r, f) => project_origin(p, *r, *f, syns, paths, origs),
         Term::Apply {
-            def, args, callees, ..
+            def,
+            args,
+            provides,
+            callees,
+            ..
         } => {
             bind_args(p, *def, args, paths, origs)?;
             bind_callees(p, *def, callees, t, paths)?;
+            bind_provides(p, provides, origs)?;
             Ok(Origin::Inst)
         }
         Term::Select { candidates, .. } => Ok(join_candidates(candidates, origs)),
@@ -4479,23 +4631,22 @@ fn origin_term<S>(
             unit,
             to_num,
         } => conv_origin(p, *operand, *family, *unit, *to_num, t, origs),
+        // A measure operation (`LemmaCore.Og.keep`, `loose`, `freshStatic`,
+        // `freshSelf`, `freshTerm`; a plain result is flat).
         Term::Mop {
             op,
             operands,
             res,
             owner,
-        } => mop_origin(
-            p,
-            *op,
-            operands,
-            res,
-            syns,
-            origs,
-            fresh_origin(res, owner, paths),
-        ),
+        } => match res {
+            MRes::Plain => Ok(Origin::Any),
+            MRes::Keep(k) => keep_origin(p, *op, operands, *k, syns, origs, t),
+            MRes::Loose(_) => Ok(Origin::Loose),
+            MRes::Fresh(_, _, own) => Ok(owner_origin(*own, owner, paths)),
+        },
         Term::Mfold {
             body, res, zero, ..
-        } => mfold_origin(res, *body, zero, origs),
+        } => mfold_origin(p, res, *body, zero, origs, t),
     }
 }
 
@@ -4510,52 +4661,178 @@ fn has_literal_unit<S>(fam: &Family<S>) -> bool {
     found
 }
 
-/// A measure of origin `several` is shown in a literal unit (`CORE.md` 6.3, 7.10): its
-/// family has one.
+/// The family of the measures of a term's type, under its list constructors.
+fn syn_elem_family(s: &Syn) -> Option<FamilyId> {
+    match &s.flex {
+        Flex::Exact(Base::Measure(f, _)) => Some(*f),
+        Flex::Exact(Base::Bool)
+        | Flex::Exact(Base::Scalar(_))
+        | Flex::Exact(Base::Inst(_))
+        | Flex::AtLeast(_)
+        | Flex::Any => None,
+    }
+}
+
+/// A measure, or a list of measures, of origin `several` whose values may keep an owner
+/// (not [`Origin::Loose`]): its family has a literal unit to show it in, and is static
+/// (`CORE.md` 6.3, 7.10: a value of origin several has no owner and is shown in a
+/// literal unit, so values of several origins are combined by a `loose` result).
 fn several_ok<S>(p: &Program<S>, o: &Origin, s: &Syn, t: TermId) -> Result<(), Rejection> {
-    if !is_several(o) {
+    if !is_owned_several(o) {
         return Ok(());
     }
-    match syn_family(s) {
+    match syn_elem_family(s) {
         Some(f) => {
-            if has_literal_unit(family_of(p, f, t)?) {
+            let fam = family_of(p, f, t)?;
+            if !has_literal_unit(fam) {
+                reject(Site::Term(t), Reason::NoLiteralUnit)
+            } else if is_static(fam) {
                 Ok(())
             } else {
-                reject(Site::Term(t), Reason::NoLiteralUnit)
+                reject(Site::Term(t), Reason::OwnedSeveral)
             }
         }
         None => Ok(()),
     }
 }
 
-fn origin_step<S>(
-    st: Result<Vec<Origin>, Rejection>,
+/// The state of an origin pass: the origin of every term so far, the first term whose
+/// origin the pass changed, and the pass's first rejection.
+struct Pass {
+    origs: Vec<Origin>,
+    changed: Option<TermId>,
+    failed: Option<Rejection>,
+}
+
+/// The origin of term `t`, with the checks that need it.
+fn checked_origin<S>(
     p: &Program<S>,
     t: TermId,
     syns: &[Syn],
     lists: &[Option<TermId>],
     paths: &[Path],
-) -> Result<Vec<Origin>, Rejection> {
-    let origs = st?;
-    let o = origin_term(p, &p.terms[t], t, syns, lists, paths, &origs)?;
+    origs: &[Origin],
+) -> Result<Origin, Rejection> {
+    let o = origin_term(p, &p.terms[t], t, syns, lists, paths, origs)?;
     several_ok(p, &o, &syns[t], t)?;
-    push_checked(origs, o, t)
+    Ok(o)
 }
 
-/// The origin of every term, in id order.
-fn origins_of<S>(
+/// Term `t` takes its origin `o`, unless it has it.
+fn settle(st: Pass, o: Origin, t: TermId) -> Pass {
+    let Pass {
+        origs,
+        changed,
+        failed,
+    } = st;
+    if same_origin(&o, &origs[t]) {
+        return Pass {
+            origs,
+            changed,
+            failed,
+        };
+    }
+    let mut origs = origs;
+    origs[t] = o;
+    let changed = match changed {
+        Some(c) => Some(c),
+        None => Some(t),
+    };
+    Pass {
+        origs,
+        changed,
+        failed,
+    }
+}
+
+/// The pass keeps its first rejection.
+fn fail(st: Pass, e: Rejection) -> Pass {
+    let Pass {
+        origs,
+        changed,
+        failed,
+    } = st;
+    let failed = match failed {
+        Some(f) => Some(f),
+        None => Some(e),
+    };
+    Pass {
+        origs,
+        changed,
+        failed,
+    }
+}
+
+fn origin_step<S>(
+    st: Pass,
+    p: &Program<S>,
+    t: TermId,
+    syns: &[Syn],
+    lists: &[Option<TermId>],
+    paths: &[Path],
+) -> Pass {
+    let found = checked_origin(p, t, syns, lists, paths, &st.origs);
+    match found {
+        Ok(o) => settle(st, o, t),
+        Err(e) => fail(st, e),
+    }
+}
+
+/// One pass: the origin of every term, in id order, from the origins so far (`CORE.md`
+/// 6.3). A term reads its children's from this pass and a result's body's from this
+/// pass or, for a body after it, the previous one.
+fn origin_pass<S>(
     p: &Program<S>,
     syns: &[Syn],
     lists: &[Option<TermId>],
     paths: &[Path],
-) -> Result<Vec<Origin>, Rejection> {
-    let mut st = Ok(Vec::new());
+    origs: Vec<Origin>,
+) -> Pass {
+    let mut st = Pass {
+        origs,
+        changed: None,
+        failed: None,
+    };
     let mut t = 0;
     while t < p.terms.len() {
         st = origin_step(st, p, t, syns, lists, paths);
         t += 1;
     }
     st
+}
+
+/// Whether another pass is due: the last one changed an origin, and fewer than `n` have
+/// run since the first two.
+fn again(pass: usize, n: usize, st: &Pass) -> bool {
+    pass < n && st.changed.is_some()
+}
+
+/// The origin of every term: passes in id order until one changes nothing, so that the
+/// origin of a result is its body's in dependency order (`LemmaCore.Og.result`). Each
+/// pass settles the results whose bodies read only settled ones, so a program whose
+/// results do not read each other in a cycle settles within a pass per term; one that
+/// does not settle by then is rejected. The rejections of the pass that changes nothing
+/// are the program's.
+fn origins_of<S>(
+    p: &Program<S>,
+    syns: &[Syn],
+    lists: &[Option<TermId>],
+    paths: &[Path],
+) -> Result<Vec<Origin>, Rejection> {
+    let first = origin_pass(p, syns, lists, paths, vec![Origin::Any; p.terms.len()]);
+    let mut st = origin_pass(p, syns, lists, paths, first.origs);
+    let mut pass = 0;
+    while again(pass, p.terms.len(), &st) {
+        st = origin_pass(p, syns, lists, paths, st.origs);
+        pass += 1;
+    }
+    match st.changed {
+        Some(t) => reject(Site::Term(t), Reason::Cycle),
+        None => match st.failed {
+            Some(e) => Err(e),
+            None => Ok(st.origs),
+        },
+    }
 }
 
 /// A parameter's origin term is a path from a parameter or a result (`LemmaCore.Path`),
@@ -4599,15 +4876,80 @@ fn origin_params<S>(
     st
 }
 
+/// A provider of definition `d` has its implicit's origin.
+fn origin_provider<S>(
+    p: &Program<S>,
+    d: DefId,
+    k: usize,
+    origs: &[Origin],
+) -> Result<(), Rejection> {
+    let provider = p.defs[d].providers[k];
+    if provide_fits(p, provider.0, &origs[provider.1]) {
+        Ok(())
+    } else {
+        reject(Site::Provider(d, k), Reason::OriginMismatch)
+    }
+}
+
+fn origin_providers<S>(p: &Program<S>, d: DefId, origs: &[Origin]) -> Result<(), Rejection> {
+    let mut st = Ok(());
+    let mut k = 0;
+    while k < p.defs[d].providers.len() {
+        st = match st {
+            Ok(()) => origin_provider(p, d, k, origs),
+            Err(e) => Err(e),
+        };
+        k += 1;
+    }
+    st
+}
+
+fn origin_def<S>(
+    p: &Program<S>,
+    d: DefId,
+    paths: &[Path],
+    origs: &[Origin],
+) -> Result<(), Rejection> {
+    origin_params(p, d, paths, origs)?;
+    origin_providers(p, d, origs)
+}
+
 fn origin_defs<S>(p: &Program<S>, paths: &[Path], origs: &[Origin]) -> Result<(), Rejection> {
     let mut st = Ok(());
     let mut d = 0;
     while d < p.defs.len() {
         st = match st {
-            Ok(()) => origin_params(p, d, paths, origs),
+            Ok(()) => origin_def(p, d, paths, origs),
             Err(e) => Err(e),
         };
         d += 1;
+    }
+    st
+}
+
+/// The root binding of a global has its implicit's origin.
+fn origin_global<S>(p: &Program<S>, g: ImplicitId, origs: &[Origin]) -> Result<(), Rejection> {
+    match &p.implicits[g].root {
+        RootBinding::Global(a) => {
+            if provide_fits(p, g, &origs[*a]) {
+                Ok(())
+            } else {
+                reject(Site::Implicit(g), Reason::OriginMismatch)
+            }
+        }
+        RootBinding::Now | RootBinding::Effective => Ok(()),
+    }
+}
+
+fn origin_globals<S>(p: &Program<S>, origs: &[Origin]) -> Result<(), Rejection> {
+    let mut st = Ok(());
+    let mut g = 0;
+    while g < p.implicits.len() {
+        st = match st {
+            Ok(()) => origin_global(p, g, origs),
+            Err(e) => Err(e),
+        };
+        g += 1;
     }
     st
 }
@@ -4644,6 +4986,7 @@ pub fn check<S: Scalar>(p: &Program<S>) -> Result<Checked, Rejection> {
     let paths = paths_of(p)?;
     let origins = origins_of(p, &syns, &lists, &paths)?;
     origin_defs(p, &paths, &origins)?;
+    origin_globals(p, &origins)?;
     let passes = passes_of(p);
     shapes(p, &passes)?;
     let (aheights, heights) = heights_of(p)?;
@@ -5385,9 +5728,28 @@ mod tests {
 
     #[test]
     fn a_sum_of_measures_keeps_the_elements_family() {
+        let p = fold_result(
+            folded(0, true, FoldKind::Sum, MRes::Keep(0), true),
+            measure(0, true),
+        );
+        let checked = checked(&p);
+        assert!(matches!(
+            checked.syns[7].flex,
+            Flex::Exact(Base::Measure(0, true))
+        ));
+        assert!(matches!(checked.origins[7], Origin::One(Sizer::Frame)));
+    }
+
+    /// The parameters of a static family have origin `several` (they bind arguments of
+    /// every origin), so a fold over them that keeps an element's owner is rejected: it
+    /// is a `loose` fold.
+    #[test]
+    fn a_kept_sum_over_measures_of_origin_several_is_rejected() {
         let mut p = summed(MRes::Keep(0));
         p.defs[0].results.push(result(4, measure(1, true), 7));
-        assert!(check(&p).is_ok());
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::KeptSeveral));
+        assert!(matches!(rejection.site, Site::Term(7)));
     }
 
     /// The body of a fold is ranked at its own type (`LemmaCore.Bnd.mfold`): a loose sum
@@ -5419,9 +5781,15 @@ mod tests {
 
     #[test]
     fn a_max_of_measures_keeps_the_picked_elements_type() {
-        let mut p = picked(FoldKind::Max, MRes::Keep(0));
-        p.defs[0].results.push(result(4, measure(1, true), 7));
-        assert!(check(&p).is_ok());
+        let p = fold_result(
+            folded(0, true, FoldKind::Max, MRes::Keep(0), false),
+            measure(0, true),
+        );
+        let checked = checked(&p);
+        assert!(matches!(
+            checked.syns[7].flex,
+            Flex::Exact(Base::Measure(0, true))
+        ));
     }
 
     /// A `min` over values of origin several is loose, like `sum` and `avg`: no owner, in
@@ -5856,13 +6224,13 @@ mod tests {
     fn min_max_and_avg_of_measures_keep_the_elements_family() {
         for kind in [FoldKind::Min, FoldKind::Max, FoldKind::Avg] {
             let p = fold_result(
-                folded(1, true, kind, MRes::Keep(0), false),
-                measure(1, true),
+                folded(0, true, kind, MRes::Keep(0), false),
+                measure(0, true),
             );
             let checked = checked(&p);
             assert!(matches!(
                 checked.syns[7].flex,
-                Flex::Exact(Base::Measure(1, true))
+                Flex::Exact(Base::Measure(0, true))
             ));
         }
     }
@@ -6120,6 +6488,7 @@ mod tests {
             | Origin::Static
             | Origin::One(Sizer::Frame)
             | Origin::Several
+            | Origin::Loose
             | Origin::Inst => false,
         }
     }
@@ -6174,6 +6543,17 @@ mod tests {
         let checked = checked(&p);
         assert!(is_path(&checked.origins[6], 4, &[]));
         assert!(matches!(checked.origins[10], Origin::Inst));
+    }
+
+    /// `g(k = w, q = 5 unit1)` with the literal sized by another node (term 10) of `e`'s
+    /// parameter `w`: the same term, so the same origin.
+    #[test]
+    fn an_argument_sized_by_another_node_of_the_same_parameter_is_accepted() {
+        let mut p = sized_by_paths();
+        p.terms.push(Term::Param(1, 0));
+        p.terms.push(owned_lit(1, 10));
+        let checked = checked(&apply_g(p, 11));
+        assert!(is_path(&checked.origins[11], 10, &[]));
     }
 
     #[test]
@@ -6287,21 +6667,63 @@ mod tests {
     }
 
     #[test]
-    fn a_measure_of_several_origins_in_a_family_with_a_literal_unit_is_accepted() {
-        let checked = checked(&read_global(0, None));
+    fn a_global_measure_of_a_dynamic_family_is_rejected() {
+        let rejection = rejection(&read_global(0, None));
+        assert!(matches!(rejection.reason, Reason::OwnedSeveral));
+        assert!(matches!(rejection.site, Site::Term(5)));
+    }
+
+    #[test]
+    fn a_global_measure_of_a_static_family_is_accepted() {
+        let mut p = read_global(1, None);
+        p.families.push(Family {
+            owner: 0,
+            units: vec![Scale::Lit(Int::Number)],
+        });
+        let checked = checked(&p);
         assert!(matches!(checked.origins[5], Origin::Several));
     }
 
     #[test]
+    fn a_loose_measure_of_several_origins_is_accepted() {
+        let checked = checked(&loose_sum(MRes::Loose(0)));
+        assert!(matches!(checked.origins[5], Origin::Loose));
+    }
+
+    #[test]
     fn a_conversion_of_several_origins_to_a_dynamic_unit_is_rejected() {
-        let rejection = rejection(&read_global(0, Some(1)));
+        let mut p = loose_sum(MRes::Loose(0));
+        p.terms.push(Term::Conv {
+            operand: 5,
+            family: 0,
+            unit: 1,
+            to_num: false,
+        });
+        p.defs[0].results.push(result(4, measure(0, true), 6));
+        let rejection = rejection(&p);
         assert!(matches!(rejection.reason, Reason::Unsized));
         assert!(matches!(rejection.site, Site::Term(6)));
     }
 
     #[test]
-    fn a_conversion_of_several_origins_to_a_literal_unit_is_accepted() {
-        assert!(check(&read_global(0, Some(0))).is_ok());
+    fn a_conversion_of_a_loose_measure_to_a_literal_unit_is_accepted() {
+        let mut p = loose_sum(MRes::Loose(0));
+        p.terms.push(Term::Conv {
+            operand: 5,
+            family: 0,
+            unit: 0,
+            to_num: false,
+        });
+        p.defs[0].results.push(result(4, measure(0, false), 6));
+        let checked = checked(&p);
+        assert!(matches!(checked.origins[6], Origin::Loose));
+    }
+
+    #[test]
+    fn a_conversion_of_an_owned_measure_of_several_origins_is_rejected_where_it_is_made() {
+        let rejection = rejection(&read_global(0, Some(0)));
+        assert!(matches!(rejection.reason, Reason::OwnedSeveral));
+        assert!(matches!(rejection.site, Site::Term(5)));
     }
 
     /// `d` has the instance `w` (term 4) and `f = op(5 unit1, step)` keeping the first
@@ -6383,9 +6805,9 @@ mod tests {
         assert!(matches!(rejection.site, Site::Term(7)));
     }
 
-    /// `g(k = ?w)` in `e`, with `?w` an instance of `d` read from the global of `d()`.
-    #[test]
-    fn an_argument_of_an_instance_parameter_without_an_instance_origin_is_rejected() {
+    /// `sized_by_paths` with the global `?w` of an instance of `d`, bound to `d()` (term
+    /// 10) and read at term 11.
+    fn global_instance() -> Program<Int> {
         let mut p = sized_by_paths();
         p.terms.push(Term::Apply {
             def: 0,
@@ -6399,6 +6821,13 @@ mod tests {
             root: RootBinding::Global(10),
             ty: inst(0),
         });
+        p
+    }
+
+    /// `g(k = ?w)` in `e`.
+    #[test]
+    fn an_implicit_instance_binds_an_instance_parameter() {
+        let mut p = global_instance();
         p.terms.push(Term::Apply {
             def: 2,
             name: 4,
@@ -6406,23 +6835,178 @@ mod tests {
             provides: Vec::new(),
             callees: Vec::new(),
         });
-        let rejection = rejection(&p);
-        assert!(matches!(rejection.reason, Reason::OriginMismatch));
-        assert!(matches!(rejection.site, Site::Term(11)));
+        let checked = checked(&p);
+        assert!(matches!(checked.origins[11], Origin::Inst));
     }
 
+    /// `g.k` defaults to `?w`.
+    #[test]
+    fn an_implicit_instance_is_the_default_of_an_instance_parameter() {
+        let mut p = global_instance();
+        p.defs[2].params[0].default = Some(11);
+        assert!(check(&p).is_ok());
+    }
+
+    /// `sized_by_paths` with `first(map([w], y. veto))` in `e` (term 13), a record of
+    /// origin several: no instance is known of the values it may have, and an instance
+    /// of `d`, `d()` (term 14).
+    fn several_instance() -> Program<Int> {
+        let mut p = sized_by_paths();
+        p.terms.push(Term::ListLit(vec![4]));
+        p.terms.push(Term::Veto(None));
+        p.terms.push(Term::Map {
+            list: 10,
+            binder: 0,
+            body: 11,
+        });
+        p.binders.push(6);
+        p.terms.push(Term::First(12));
+        p.terms.push(Term::Apply {
+            def: 0,
+            name: 6,
+            args: Vec::new(),
+            provides: Vec::new(),
+            callees: Vec::new(),
+        });
+        p
+    }
+
+    #[test]
+    fn an_argument_of_an_instance_parameter_without_an_instance_origin_is_rejected() {
+        let mut p = several_instance();
+        p.terms.push(Term::Apply {
+            def: 2,
+            name: 4,
+            args: vec![(0, 13)],
+            provides: Vec::new(),
+            callees: Vec::new(),
+        });
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::OriginMismatch));
+        assert!(matches!(rejection.site, Site::Term(13)));
+    }
+
+    /// `several_instance` with the implicit `?w` of an instance of `d`, bound at the root
+    /// to `d()` (term 14).
+    fn with_global_instance(mut p: Program<Int>) -> Program<Int> {
+        p.implicits.push(Implicit {
+            root: RootBinding::Global(14),
+            ty: inst(0),
+        });
+        p
+    }
+
+    #[test]
+    fn a_binding_an_application_provides_has_its_implicits_origin() {
+        let mut p = with_global_instance(several_instance());
+        p.terms.push(Term::Apply {
+            def: 0,
+            name: 6,
+            args: Vec::new(),
+            provides: vec![(0, 13)],
+            callees: Vec::new(),
+        });
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::OriginMismatch));
+        assert!(matches!(rejection.site, Site::Term(13)));
+    }
+
+    #[test]
+    fn a_binding_a_definition_provides_has_its_implicits_origin() {
+        let mut p = with_global_instance(several_instance());
+        p.defs[1].providers.push((0, 13));
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::OriginMismatch));
+        assert!(matches!(rejection.site, Site::Provider(1, 0)));
+    }
+
+    #[test]
+    fn a_binding_of_an_instance_a_definition_provides_is_accepted() {
+        let mut p = with_global_instance(several_instance());
+        p.defs[1].providers.push((0, 14));
+        assert!(check(&p).is_ok());
+    }
+
+    /// The global `?w` of an instance of `d` bound to `first(map([d()], y. veto))`
+    /// (term 14), of origin several.
+    #[test]
+    fn a_global_bound_to_another_origin_than_its_implicits_is_rejected() {
+        let mut p = sized_by_paths();
+        p.terms.push(Term::Apply {
+            def: 0,
+            name: 6,
+            args: Vec::new(),
+            provides: Vec::new(),
+            callees: Vec::new(),
+        });
+        p.terms.push(Term::ListLit(vec![10]));
+        p.terms.push(Term::Veto(None));
+        p.terms.push(Term::Map {
+            list: 11,
+            binder: 0,
+            body: 12,
+        });
+        p.binders.push(6);
+        p.terms.push(Term::First(13));
+        p.implicits.push(Implicit {
+            root: RootBinding::Global(14),
+            ty: inst(0),
+        });
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::OriginMismatch));
+        assert!(matches!(rejection.site, Site::Implicit(0)));
+    }
+
+    /// The value vetoes, so it has no owner: `·`.
     #[test]
     fn a_kept_operand_that_vetoes_fits_every_origin() {
         let mut p = kept(Op::Add, 1);
         p.terms[1] = Term::Veto(None);
         let checked = checked(&p);
-        assert!(matches!(checked.origins[6], Origin::Several));
+        assert!(matches!(checked.origins[6], Origin::Static));
+    }
+
+    /// `d.c = 5 unit0` of `family` (term 5), read at term 4 before its body and at term
+    /// 6 after it.
+    fn result_read_around_its_body(family: FamilyId) -> Program<Int> {
+        let mut p = with_static_family();
+        p.terms.push(Term::Result(0, 1));
+        p.terms.push(Term::MeasLit {
+            n: Int::Number,
+            family,
+            unit: 0,
+            own: if family == 1 {
+                OwnKind::Static
+            } else {
+                OwnKind::Frame
+            },
+            owner: None,
+        });
+        p.defs[0].results.push(result(6, measure(family, true), 5));
+        p.terms.push(Term::Result(0, 1));
+        p
     }
 
     #[test]
-    fn a_result_read_before_its_body_has_origin_several() {
+    fn a_result_read_before_its_body_has_its_bodys_origin() {
+        let checked = checked(&result_read_around_its_body(1));
+        assert!(matches!(checked.origins[4], Origin::Static));
+        assert!(matches!(checked.origins[6], Origin::Static));
+    }
+
+    #[test]
+    fn a_result_of_a_dynamic_family_read_before_its_body_has_its_bodys_origin() {
+        let checked = checked(&result_read_around_its_body(0));
+        assert!(matches!(checked.origins[4], Origin::One(Sizer::Frame)));
+        assert!(matches!(checked.origins[6], Origin::One(Sizer::Frame)));
+    }
+
+    /// `e.x = d(...).p` (term 4), with `d.p = 5 unit0` sized by `d`'s own instance (term
+    /// 5) after it: the projection lifts the result's origin, read in dependency order.
+    #[test]
+    fn a_projection_of_a_result_whose_body_comes_later_lifts_its_origin() {
         let mut p = scaled();
-        p.terms.push(Term::Result(0, 1));
+        p.terms.push(Term::Project(2, 6));
         p.terms.push(Term::MeasLit {
             n: Int::Number,
             family: 0,
@@ -6431,9 +7015,397 @@ mod tests {
             owner: None,
         });
         p.defs[0].results.push(result(6, measure(0, true), 5));
-        p.terms.push(Term::Result(0, 1));
+        p.defs[1].results.push(result(1, measure(0, true), 4));
         let checked = checked(&p);
-        assert!(matches!(checked.origins[4], Origin::Several));
-        assert!(matches!(checked.origins[6], Origin::One(Sizer::Frame)));
+        assert!(is_path(&checked.origins[4], 2, &[]));
+    }
+
+    /* ---------------------------------------------------------- loose values */
+
+    /// `scaled` with `e.t = fold(res, [d(m = 5 unit1)], y. y.r)` (term 7) of type `ty`.
+    fn picked_by_binder(kind: FoldKind, res: MRes, ty: Ty) -> Program<Int> {
+        let mut p = scaled();
+        p.terms.push(Term::ListLit(vec![2]));
+        p.terms.push(Term::Bound(0));
+        p.terms.push(Term::Project(5, 2));
+        p.terms.push(Term::Mfold {
+            kind,
+            list: 4,
+            binder: 0,
+            body: 6,
+            res,
+            zero: None,
+        });
+        p.binders.push(6);
+        p.defs[1].results.push(result(6, ty, 7));
+        p
+    }
+
+    #[test]
+    fn a_kept_max_over_a_body_that_reads_its_binder_is_rejected() {
+        for kind in [FoldKind::Max, FoldKind::Min, FoldKind::Avg] {
+            let rejection = rejection(&picked_by_binder(kind, MRes::Keep(0), measure(0, true)));
+            assert!(matches!(rejection.reason, Reason::KeptSeveral));
+            assert!(matches!(rejection.site, Site::Term(7)));
+        }
+    }
+
+    #[test]
+    fn a_loose_max_over_a_body_that_reads_its_binder_is_accepted() {
+        for kind in [FoldKind::Max, FoldKind::Min, FoldKind::Avg] {
+            let checked = checked(&picked_by_binder(kind, MRes::Loose(0), measure(0, false)));
+            assert!(is_path(&checked.origins[6], 5, &[]));
+            assert!(matches!(checked.origins[7], Origin::Loose));
+        }
+    }
+
+    /// `sized_by_paths` with `x * 1` loose in unit 0 for `x` the literals sized by `w`
+    /// (term 11) and by `v` (term 12); term 10 is the number `1`.
+    fn loosened() -> Program<Int> {
+        let mut p = sized_by_paths();
+        p.terms.push(number_lit());
+        for x in [6, 8] {
+            p.terms.push(Term::Mop {
+                op: Op::Mul,
+                operands: vec![x, 10],
+                res: MRes::Loose(0),
+                owner: None,
+            });
+        }
+        p
+    }
+
+    /// `loosened` with `term` (the last term) as a result of `e` of type `ty`.
+    fn e_result(mut p: Program<Int>, term: Term<Int>, ty: Ty) -> Program<Int> {
+        p.terms.push(term);
+        let body = p.terms.len() - 1;
+        p.defs[1].results.push(result(6, ty, body));
+        p
+    }
+
+    fn bool_lit() -> Term<Int> {
+        Term::Lit(Lit::Bool(true))
+    }
+
+    fn measures(sized: bool) -> Ty {
+        Ty {
+            lists: 1,
+            base: Base::Measure(0, sized),
+        }
+    }
+
+    #[test]
+    fn a_choice_between_two_origins_is_rejected() {
+        let mut p = loosened();
+        p.terms.push(bool_lit());
+        let p = e_result(
+            p,
+            Term::Choose {
+                default: 6,
+                branches: vec![(13, 8)],
+            },
+            measure(0, true),
+        );
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::OwnedSeveral));
+        assert!(matches!(rejection.site, Site::Term(14)));
+    }
+
+    #[test]
+    fn a_choice_between_loose_measures_is_accepted() {
+        let mut p = loosened();
+        p.terms.push(bool_lit());
+        let p = e_result(
+            p,
+            Term::Choose {
+                default: 11,
+                branches: vec![(13, 12)],
+            },
+            measure(0, false),
+        );
+        let checked = checked(&p);
+        assert!(matches!(checked.origins[14], Origin::Loose));
+    }
+
+    #[test]
+    fn a_choice_of_one_origin_keeps_it() {
+        let mut p = loosened();
+        p.terms.push(bool_lit());
+        let p = e_result(
+            p,
+            Term::Choose {
+                default: 6,
+                branches: vec![(13, 6)],
+            },
+            measure(0, true),
+        );
+        let checked = checked(&p);
+        assert!(is_path(&checked.origins[14], 4, &[]));
+    }
+
+    #[test]
+    fn a_selection_between_two_origins_is_rejected() {
+        let mut p = loosened();
+        p.terms.push(number_lit());
+        let p = e_result(
+            p,
+            Term::Select {
+                key: 13,
+                candidates: vec![(Some(Int::Number), 6), (None, 8)],
+            },
+            measure(0, true),
+        );
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::OwnedSeveral));
+        assert!(matches!(rejection.site, Site::Term(14)));
+    }
+
+    #[test]
+    fn a_list_of_two_origins_is_rejected() {
+        let p = e_result(loosened(), Term::ListLit(vec![6, 8]), measures(true));
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::OwnedSeveral));
+        assert!(matches!(rejection.site, Site::Term(13)));
+    }
+
+    #[test]
+    fn a_list_of_loose_measures_is_accepted() {
+        let p = e_result(loosened(), Term::ListLit(vec![11, 12]), measures(false));
+        let checked = checked(&p);
+        assert!(matches!(checked.origins[13], Origin::Loose));
+    }
+
+    #[test]
+    fn an_append_of_two_origins_is_rejected() {
+        let mut p = loosened();
+        p.terms.push(Term::ListLit(vec![6]));
+        p.terms.push(Term::ListLit(vec![8]));
+        let p = e_result(
+            p,
+            Term::Append {
+                left: 13,
+                right: 14,
+            },
+            measures(true),
+        );
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::OwnedSeveral));
+        assert!(matches!(rejection.site, Site::Term(15)));
+    }
+
+    #[test]
+    fn a_kept_operand_of_origin_several_is_rejected() {
+        let p = e_result(
+            loosened(),
+            Term::Mop {
+                op: Op::Add,
+                operands: vec![11, 12],
+                res: MRes::Keep(0),
+                owner: None,
+            },
+            measure(0, false),
+        );
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::KeptSeveral));
+        assert!(matches!(rejection.site, Site::Term(13)));
+    }
+
+    #[test]
+    fn a_loose_sum_of_loose_measures_is_accepted() {
+        let p = e_result(
+            loosened(),
+            Term::Mop {
+                op: Op::Add,
+                operands: vec![11, 12],
+                res: MRes::Loose(0),
+                owner: None,
+            },
+            measure(0, false),
+        );
+        let checked = checked(&p);
+        assert!(matches!(checked.origins[13], Origin::Loose));
+    }
+
+    /// `e.t = map([w, v], y. body)`: the list of `e`'s instances of `d` (term 10) and
+    /// the binder (term 11).
+    fn mapped(body: Vec<Term<Int>>, ty: Ty) -> Program<Int> {
+        let mut p = sized_by_paths();
+        p.terms.push(Term::ListLit(vec![4, 5]));
+        p.terms.push(Term::Bound(0));
+        for term in body {
+            p.terms.push(term);
+        }
+        let body = p.terms.len() - 1;
+        p.terms.push(Term::Map {
+            list: 10,
+            binder: 0,
+            body,
+        });
+        p.binders.push(6);
+        let map = p.terms.len() - 1;
+        p.defs[1].results.push(result(6, ty, map));
+        p
+    }
+
+    #[test]
+    fn a_map_to_each_elements_own_measures_is_rejected() {
+        let p = mapped(vec![Term::Project(11, 2)], measures(true));
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::OwnedSeveral));
+        assert!(matches!(rejection.site, Site::Term(13)));
+    }
+
+    #[test]
+    fn a_map_to_loose_measures_is_accepted() {
+        let p = mapped(
+            vec![
+                Term::Project(11, 2),
+                number_lit(),
+                Term::Mop {
+                    op: Op::Mul,
+                    operands: vec![12, 13],
+                    res: MRes::Loose(0),
+                    owner: None,
+                },
+            ],
+            measures(false),
+        );
+        let checked = checked(&p);
+        assert!(matches!(checked.origins[15], Origin::Loose));
+    }
+
+    #[test]
+    fn the_zero_of_a_loose_sum_is_in_a_literal_unit() {
+        let mut p = fold_result(
+            folded(0, false, FoldKind::Sum, MRes::Loose(0), true),
+            measure(0, false),
+        );
+        p.terms[6] = Term::MeasLit {
+            n: Int::Number,
+            family: 0,
+            unit: 1,
+            own: OwnKind::Frame,
+            owner: None,
+        };
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::Unsized));
+        assert!(matches!(rejection.site, Site::Term(6)));
+    }
+
+    /* ---------------------------------------------------------- lists of measures */
+
+    /// `sized_by_paths` with `g.qs`, a list of measures of `d`'s family sized by `origin`.
+    fn listed(origin: Option<TermId>) -> Program<Int> {
+        let mut p = sized_by_paths();
+        let mut qs = param(2, ParamKind::List, measures(true));
+        qs.origin = origin;
+        p.defs[2].params.push(qs);
+        p
+    }
+
+    #[test]
+    fn a_list_of_measures_of_a_family_another_definition_owns_needs_an_origin() {
+        let rejection = rejection(&listed(None));
+        assert!(matches!(rejection.reason, Reason::OwnerMismatch));
+        assert!(matches!(rejection.site, Site::Param(2, 2)));
+    }
+
+    #[test]
+    fn a_list_of_measures_has_the_origin_of_its_declaration() {
+        let mut p = listed(Some(9));
+        p.terms.push(Term::Param(2, 2));
+        let checked = checked(&p);
+        assert!(is_path(&checked.origins[10], 9, &[]));
+    }
+
+    /// `g(k = w, qs = [x])` in `e`.
+    fn apply_listed(x: TermId) -> Program<Int> {
+        let mut p = listed(Some(9));
+        p.terms.push(Term::ListLit(vec![x]));
+        p.terms.push(Term::Apply {
+            def: 2,
+            name: 4,
+            args: vec![(0, 4), (2, 10)],
+            provides: Vec::new(),
+            callees: Vec::new(),
+        });
+        p
+    }
+
+    #[test]
+    fn a_list_argument_of_its_parameters_origin_is_accepted() {
+        assert!(check(&apply_listed(6)).is_ok());
+    }
+
+    #[test]
+    fn a_list_argument_of_another_origin_than_its_parameter_is_rejected() {
+        let rejection = rejection(&apply_listed(8));
+        assert!(matches!(rejection.reason, Reason::OriginMismatch));
+        assert!(matches!(rejection.site, Site::Term(10)));
+    }
+
+    /// `g.qs` defaults to a list of a literal sized by `owner`: `k` (term 9) or `j`
+    /// (term 10).
+    fn listed_default(owner: TermId) -> Program<Int> {
+        let mut p = listed(Some(9));
+        p.defs[2].params.push(param(1, ParamKind::Scalar, inst(0)));
+        p.terms.push(Term::Param(2, 3));
+        p.terms.push(owned_lit(1, owner));
+        p.terms.push(Term::ListLit(vec![11]));
+        p.defs[2].params[2].default = Some(12);
+        p
+    }
+
+    #[test]
+    fn a_list_default_of_its_parameters_origin_is_accepted() {
+        assert!(check(&listed_default(9)).is_ok());
+    }
+
+    #[test]
+    fn a_list_default_of_another_origin_than_its_parameter_is_rejected() {
+        let rejection = rejection(&listed_default(10));
+        assert!(matches!(rejection.reason, Reason::OriginMismatch));
+        assert!(matches!(rejection.site, Site::Param(2, 2)));
+    }
+
+    #[test]
+    fn a_list_of_measures_of_an_unknown_family_is_rejected() {
+        let mut p = sized_by_paths();
+        p.defs[2].params.push(param(
+            2,
+            ParamKind::List,
+            Ty {
+                lists: 1,
+                base: Base::Measure(7, true),
+            },
+        ));
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::UnknownFamily));
+        assert!(matches!(rejection.site, Site::Param(2, 2)));
+    }
+
+    /* ---------------------------------------------------------- declared families */
+
+    #[test]
+    fn a_result_of_an_unknown_family_is_rejected() {
+        let mut p = scaled();
+        p.terms.push(Term::Veto(None));
+        p.defs[0].results.push(result(6, measure(7, true), 4));
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::UnknownFamily));
+        assert!(matches!(rejection.site, Site::Result(0, 1)));
+    }
+
+    #[test]
+    fn an_implicit_of_an_unknown_family_is_rejected() {
+        let mut p = scaled();
+        p.terms.push(Term::Veto(None));
+        p.implicits.push(Implicit {
+            root: RootBinding::Global(4),
+            ty: measure(7, true),
+        });
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::UnknownFamily));
+        assert!(matches!(rejection.site, Site::Implicit(0)));
     }
 }

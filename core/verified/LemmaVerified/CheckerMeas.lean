@@ -53,6 +53,20 @@ def measOfP (ty : program.Ty) : Option (Usize × Bool) :=
 
 def measFamP (ty : program.Ty) : Option Usize := (measOfP ty).map (·.1)
 
+/-- The family and sizedness of the measures of a type, under its list constructors. -/
+def elemMeasP (ty : program.Ty) : Option (Usize × Bool) :=
+  match ty.base with
+  | .Measure f s => some (f, s)
+  | _ => none
+
+theorem elemMeasP_of_meas {ty : program.Ty} {x : Usize × Bool} (h : measOfP ty = some x) :
+    elemMeasP ty = some x := by
+  unfold measOfP at h
+  unfold elemMeasP
+  split at h
+  · cases hb : ty.base <;> simp_all
+  · cases h
+
 def firstStepP (found : Option Usize) (ty : program.Ty) : Option Usize :=
   match found with
   | some f => some f
@@ -384,6 +398,18 @@ theorem require_number_spec (inst : program.Scalar S) (hk : ∀ s, ∃ k, inst.k
   cases b with
   | false => exact ⟨_, by simp [hkn, hb]; rfl, fun h => by cases h⟩
   | true => exact ⟨_, by simp [hkn, hb]; rfl, fun _ => by rw [hkn, hbi.1 rfl]⟩
+
+theorem elem_measure_of_eq (ty : program.Ty) : check.elem_measure_of ty = ok (elemMeasP ty) := by
+  unfold check.elem_measure_of elemMeasP
+  cases ty.base <;> rfl
+
+theorem family_known_ok (P : program.Program S) (ty : program.Ty) :
+    ∃ b, check.family_known P ty = ok b := by
+  unfold check.family_known
+  rw [elem_measure_of_eq]
+  cases elemMeasP ty with
+  | none => exact ⟨true, by simp⟩
+  | some x => obtain ⟨f, s⟩ := x; exact ⟨_, by simp; rfl⟩
 
 theorem measure_of_eq (ty : program.Ty) : check.measure_of ty = ok (measOfP ty) := by
   unfold check.measure_of measOfP

@@ -189,7 +189,7 @@ theorem check_sound (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
         obtain ⟨-, -, -, -, hor⟩ := hM.params du dd0 hdd0 pd0 hpd0
         obtain ⟨f, hm, hfv⟩ := measOfP_of_abs (show absTy pd0.ty = .measure F sz from hty.resolve_right (absTy_not_mrange pd0.ty F sz))
         unfold OriginOK at hor
-        rw [hm] at hor
+        rw [elemMeasP_of_meas hm] at hor
         obtain ⟨fam, hfam, horig, hnone⟩ := hor
         refine ⟨absFamily P fam, by rw [← hfv]; exact abs_family_get P hfam, fun t ht => ?_, fun ho => ?_⟩
         · simp only [absParam, Option.map_eq_some_iff] at ht
@@ -484,7 +484,7 @@ theorem check_sound (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
       obtain ⟨a, ha, rfl⟩ := ho
       have hmo : ∃ v : alloc.vec.Vec Usize, MemberOK scopes c.syns.val a (some du) (some ⟨0#usize, .Inst v⟩) := by
         unfold OriginOK at hor
-        cases hm : measOfP pd0.ty with
+        cases hm : elemMeasP pd0.ty with
         | none => rw [hm] at hor; rw [hor] at ha; cases ha
         | some x =>
           obtain ⟨f, sz⟩ := x

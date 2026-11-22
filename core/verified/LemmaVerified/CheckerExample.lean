@@ -246,11 +246,14 @@ theorem exPreds (d : Usize) (s : Slice check.Scope) (y : Slice check.Syn) :
 theorem exC1 : check.check_param exProgram 0#usize 0#usize (alloc.vec.Vec.deref exScopes)
     (alloc.vec.Vec.deref exSyns) = ok (.Ok ()) := by
   simp [check.check_param, exIxD, exIxP, exLenN, exPar0n, exPar0k, exPar0d, exPar0t, exPar0o, check.kind_ok,
-    check.origin_reason, check.measure_of, numberT, exPreds]
+    check.origin_reason, check.elem_measure_of, numberT, exPreds]
+
+theorem exFK : check.family_known exProgram measT = ok true := by
+  simp [check.family_known, check.elem_measure_of, measT, exLenF]
 
 theorem exC2 : check.check_result exProgram 0#usize 0#usize (alloc.vec.Vec.deref exScopes)
     (alloc.vec.Vec.deref exSyns) = ok (.Ok ()) := by
-  simp [check.check_result, exIxD, exIxR, exLenN, exRes0, exMT1]
+  simp [check.check_result, exIxD, exIxR, exLenN, exRes0, exMT1, exFK]
 
 theorem exC3 : check.check_def exProgram 0#usize (alloc.vec.Vec.deref exScopes) (alloc.vec.Vec.deref exSyns) =
     ok (.Ok ()) := by
@@ -791,41 +794,102 @@ theorem exOT1 (syns : Slice check.Syn) (lists : Slice (Option Usize)) (paths : S
     check.origin_term exProgram exTm1 1#usize syns lists paths origs = ok (.Ok (.One .Frame)) := by
   simp [check.origin_term, exTm1, check.owner_origin]
 
-theorem exOS0 (lists : Slice (Option Usize)) (paths : Slice check.Path) :
-    check.origin_step (.Ok (alloc.vec.Vec.new _)) exProgram 0#usize (alloc.vec.Vec.deref exSyns) lists paths =
-      ok (.Ok (vecOf [.Several])) := by
-  unfold check.origin_step
-  simp [exIx0, exOT0, check.several_ok, check.is_several, exY_val, Slice.index_usize,
-    check.syn_family, vecOf]
-  rw [push_checked_small _ _ _ (by simp; scalar_tac)]
-  simp
+theorem exCO0 (lists : Slice (Option Usize)) (paths : Slice check.Path) (origs : Slice check.Origin) :
+    check.checked_origin exProgram 0#usize (alloc.vec.Vec.deref exSyns) lists paths origs = ok (.Ok .Several) := by
+  simp [check.checked_origin, exIx0, exOT0, check.several_ok, check.is_owned_several, check.syn_elem_family,
+    exY_val, Slice.index_usize]
 
-theorem exOS1 (lists : Slice (Option Usize)) (paths : Slice check.Path) :
-    check.origin_step (.Ok (vecOf [.Several])) exProgram 1#usize (alloc.vec.Vec.deref exSyns) lists paths =
-      ok (.Ok OR) := by
-  unfold check.origin_step
-  simp [exIx1, exOT1, check.several_ok, check.is_several, exY_val, Slice.index_usize, OR, vecOf]
-  rw [push_checked_small _ _ _ (by simp; scalar_tac)]
-  simp
+theorem exCO1 (lists : Slice (Option Usize)) (paths : Slice check.Path) (origs : Slice check.Origin) :
+    check.checked_origin exProgram 1#usize (alloc.vec.Vec.deref exSyns) lists paths origs =
+      ok (.Ok (.One .Frame)) := by
+  simp [check.checked_origin, exIx1, exOT1, check.several_ok, check.is_owned_several, exY_val,
+    Slice.index_usize]
+
+def OR0 : alloc.vec.Vec check.Origin := vecOf [.Any, .Any]
+def OR1 : alloc.vec.Vec check.Origin := vecOf [.Several, .Any]
+
+theorem exSet0 : check.settle ⟨OR0, none, none⟩ .Several 0#usize = ok ⟨OR1, some 0#usize, none⟩ := by
+  unfold check.settle
+  rw [vec_index _ _ (by simp [OR0, vecOf]), vec_index_mut _ _ (by simp [OR0, vecOf])]
+  simp only [same_origin_eq, bind_ok]
+  have h : alloc.vec.Vec.set OR0 0#usize .Several = OR1 := by
+    apply (alloc.vec.Vec.eq_iff _ _).2
+    simp [OR0, OR1, vecOf]
+  have hv : OR0.val[0] = .Any := by simp [OR0, vecOf]
+  simp [hv, sameB, h]
+
+theorem exSet1 : check.settle ⟨OR1, some 0#usize, none⟩ (.One .Frame) 1#usize = ok ⟨OR, some 0#usize, none⟩ := by
+  unfold check.settle
+  rw [vec_index _ _ (by simp [OR1, vecOf]), vec_index_mut _ _ (by simp [OR1, vecOf])]
+  simp only [same_origin_eq, bind_ok]
+  have h : alloc.vec.Vec.set OR1 1#usize (.One .Frame) = OR := by
+    apply (alloc.vec.Vec.eq_iff _ _).2
+    simp [OR1, OR, vecOf]
+  have hv : OR1.val[1] = .Any := by simp [OR1, vecOf]
+  simp [hv, sameB, h]
+
+theorem exKeep0 : check.settle ⟨OR, none, none⟩ .Several 0#usize = ok ⟨OR, none, none⟩ := by
+  unfold check.settle
+  rw [vec_index _ _ (by simp [OR, vecOf])]
+  simp [same_origin_eq, OR, vecOf, sameB]
+
+theorem exKeep1 : check.settle ⟨OR, none, none⟩ (.One .Frame) 1#usize = ok ⟨OR, none, none⟩ := by
+  unfold check.settle
+  rw [vec_index _ _ (by simp [OR, vecOf])]
+  simp [same_origin_eq, OR, vecOf, sameB, sameSizerB]
+
+/-- The first pass, from every term of every origin: both origins change. -/
+theorem exPass1 (lists : Slice (Option Usize)) (paths : Slice check.Path) :
+    check.origin_pass exProgram (alloc.vec.Vec.deref exSyns) lists paths OR0 =
+      ok ⟨OR, some 0#usize, none⟩ := by
+  simp only [check.origin_pass, check.origin_pass_loop]
+  run_loops [check.origin_pass_loop.body, exLenT, check.origin_step, exCO0, exCO1, exSet0, exSet1]
+
+/-- The second pass changes nothing: the origins are a fixed point. -/
+theorem exPass2 (lists : Slice (Option Usize)) (paths : Slice check.Path) :
+    check.origin_pass exProgram (alloc.vec.Vec.deref exSyns) lists paths OR = ok ⟨OR, none, none⟩ := by
+  simp only [check.origin_pass, check.origin_pass_loop]
+  run_loops [check.origin_pass_loop.body, exLenT, check.origin_step, exCO0, exCO1, exKeep0, exKeep1]
+
+theorem exAny : alloc.vec.from_elem check.Origin.Insts.CoreCloneClone check.Origin.Any 2#usize = ok OR0 := by
+  have hc : LawfulClone check.Origin.Insts.CoreCloneClone := fun o => clone_origin o
+  unfold alloc.vec.from_elem
+  simp [list_clone_eq hc]
+  apply (alloc.vec.Vec.eq_iff _ _).2
+  simp [OR0, vecOf]
 
 theorem exO : check.origins_of exProgram (alloc.vec.Vec.deref exSyns) (alloc.vec.Vec.deref (vecOf []))
     (alloc.vec.Vec.deref PA) = ok (.Ok OR) := by
-  simp only [check.origins_of, check.origins_of_loop]
-  run_loops [check.origins_of_loop.body, exLenT, exOS0, exOS1]
+  simp only [check.origins_of, exLenT, exAny, bind_ok, exPass1, exPass2]
+  unfold check.origins_of_loop
+  rw [loop]
+  simp [check.origins_of_loop.body, check.again, exLenT]
 
 theorem exOP : check.origin_params exProgram 0#usize (alloc.vec.Vec.deref PA) (alloc.vec.Vec.deref OR) =
     ok (.Ok ()) := by
   simp only [check.origin_params, check.origin_params_loop]
   run_loops [check.origin_params_loop.body, exIxD, exLenP, exLenP', check.origin_param, exIxP, exPar0o, exPar0d]
 
+theorem exLenV : alloc.vec.Vec.len exDef0.providers = 0#usize := by
+  apply (usize_eq_iff _ _).2; simp [exDef0, vecOf]
+theorem exLenV' : exDef0.providers.val.length = 0 := by simp [exDef0, vecOf]
+
+theorem exOPr : check.origin_providers exProgram 0#usize (alloc.vec.Vec.deref OR) = ok (.Ok ()) := by
+  simp only [check.origin_providers, check.origin_providers_loop]
+  run_loops [check.origin_providers_loop.body, exIxD, exLenV, exLenV']
+
 theorem exOD : check.origin_defs exProgram (alloc.vec.Vec.deref PA) (alloc.vec.Vec.deref OR) = ok (.Ok ()) := by
   simp only [check.origin_defs, check.origin_defs_loop]
-  run_loops [check.origin_defs_loop.body, exLenD, exOP]
+  run_loops [check.origin_defs_loop.body, exLenD, check.origin_def, exOP, exOPr]
+
+theorem exOG : check.origin_globals exProgram (alloc.vec.Vec.deref OR) = ok (.Ok ()) := by
+  simp only [check.origin_globals, check.origin_globals_loop]
+  run_loops [check.origin_globals_loop.body, exLenI]
 
 theorem exCheck : check.check exInst exProgram = ok (.Ok ⟨exSyns, N12, R2, H0, AH0, PA, OR⟩) := by
   rw [check.check, exA, bind_ok, exT]
   simp only [bind_ok]
-  simp [exE, exC, exPa, exO, exOD, exP, exSh, exH, exRe, exPR, exI]
+  simp [exE, exC, exPa, exO, exOD, exOG, exP, exSh, exH, exRe, exPR, exI]
   rw [show (⟨vecOf ([] : List (Option Usize)), vecOf [], vecOf [none, none], ⟨vecOf [true, true], vecOf []⟩⟩ :
     check.Facts) = exF from rfl, exK]
   simp [B12]

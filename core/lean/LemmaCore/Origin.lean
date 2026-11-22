@@ -12,6 +12,7 @@ projection rule reads). `A : OAssign` declares the origin of every parameter and
 
 The rules: literals (`one(t)` for an owner term, `·` static, `one(self)`), parameters and
 results at their declared origins, element binders at their list's element origin,
+implicit parameters at the definitions of their instance type (`impOT`),
 projections lifting the field's origin into the caller (`Lift`: `self` becomes the record
 term, a field path of the callee becomes the same path under the record) for every
 definition the record's origin allows (`projectT`), or for every definition with the field
@@ -20,7 +21,7 @@ implicit parameter); joins for `choose`, `select`, `and`, `or`, list literals an
 (equal origins, or `several` by `weak`); conversions and `keep` results keeping their
 operand's origin; `loose` results `several`; products and powers into a family (`fresh`) at
 their owner's origin; measure folds that keep an element's owner at their body's origin when
-it is local (an empty sum at the origin of its zero literal), and loose folds (a `sum`,
+it is local and not `several` (an empty sum at the origin of its zero literal), and loose folds (a `sum`,
 `avg`, `min` or `max` over values of origin `several`) at `several`; a range of measures
 at the join of its ends' origins, and its `lower` and `upper` end at the range's origin (a
 span, the conversion of their difference, too: `og_span`); membership in a range is a
@@ -33,7 +34,8 @@ is the caller's path `a.f₁…fₙ` from the argument `a` bound to `x`).
 
 `OrigOK` states the program-level conditions: result bodies and parameter defaults have their
 declared origins; a request value of a measure or range parameter is sized as its declared origin says
-(`reqOrig`); providers and globals are judged; the rows of a rows parameter fit its declared
+(`reqOrig`); providers and globals are judged at their implicit's origin type; the rows of a
+rows parameter fit its declared
 origin; declared origins are local (`Path`: parameters, results and projections of them,
 which read only the frame's instance).
 
@@ -117,6 +119,25 @@ def memberOrig (A : OAssign S) : Term S → OTy S
   | .result d i => A.res d i
   | _ => .leaf .several
 
+/-- A list of values of origin type `t`: `several` stays `several`. -/
+def listOT : OTy S → OTy S
+  | .leaf o => .leaf o
+  | t => .list t
+
+/-- The origin type of an implicit parameter of type `ty`: the definitions of an instance
+type, under its list constructors, and `several` otherwise. Its claim (`iclaim`) reads no
+frame, so a binding judged at it in one frame is read at it in every other. -/
+def instOT : Ty K → OTy S
+  | .list t => listOT (instOT t)
+  | .inst ds => .inst ds
+  | _ => .leaf .several
+
+/-- The origin type of implicit `g` of program `P`. -/
+def impOT (P : Program S K) (g : Nat) : OTy S :=
+  match P.implicits[g]? with
+  | some (_, ty) => instOT ty
+  | none => .leaf .several
+
 def reqOrig (pd : ParamDecl S K) (fam : Family S) : Orig S :=
   match pd.origin with
   | some t => .one (.term t)
@@ -189,7 +210,8 @@ inductive Og : Nat → List (Nat × OTy S) → Term S → OTy S → Prop
   | result {d Δ i} : Og d Δ (.result d i) (A.res d i)
   | rows {d Δ i} : Og d Δ (.rows d i) (A.par d i)
   | bound {d Δ b ot} : lookup Δ.reverse b = some ot → Og d Δ (.bound b) ot
-  | implicit {d Δ g} : Og d Δ (.implicit g) (.leaf .several)
+  /-- An implicit parameter: its origin type, the definitions of an instance type (`impOT`). -/
+  | implicit {d Δ g} : Og d Δ (.implicit g) (impOT P g)
   /-- A projection of a record without an instance origin: the lifted origin for every
   definition with the field. -/
   | project {d Δ r f otr ot} : Og d Δ r otr →
@@ -202,14 +224,15 @@ inductive Og : Nat → List (Nat × OTy S) → Term S → OTy S → Prop
       (∀ d' ∈ ds, ∀ dd ft, P.defs[d']? = some dd → fieldTerm dd f d' = some ft →
         Lift P r d' (memberOrig A ft) ot) →
       Og d Δ (.project r f) ot
-  /-- `oa` and `op` name the origins of the arguments and the provided bindings. -/
-  | apply {d Δ e name args provides ot} (oa op : Nat → Term S → OTy S) :
+  /-- `oa` names the origins of the arguments; a provided binding has its implicit's origin
+  type. -/
+  | apply {d Δ e name args provides ot} (oa : Nat → Term S → OTy S) :
       (∀ ds, ot = .inst ds → e ∈ ds) →
       (∀ j t, (j, t) ∈ args → IsCallee t →
         ∃ o, A.par e j = .leaf o ∧ (o = .one .self ∨ o = .several)) →
       (∀ j t, (j, t) ∈ args → ¬ IsCallee t → Og d Δ t (oa j t)) →
       (∀ j t, (j, t) ∈ args → ¬ IsCallee t → BindL P args e (oa j t) (A.par e j)) →
-      (∀ p ∈ provides, Og d Δ p.2 (op p.1 p.2)) →
+      (∀ p ∈ provides, Og d Δ p.2 (impOT P p.1)) →
       Og d Δ (.apply e name args provides) ot
   | select {d Δ key cands ot} : (∀ c ∈ cands, Og d Δ c.2 ot) → Og d Δ (.select key cands) ot
   | and {d Δ ts ot} : (∀ t ∈ ts, Og d Δ t ot) → Og d Δ (.and ts) ot
@@ -251,10 +274,11 @@ inductive Og : Nat → List (Nat × OTy S) → Term S → OTy S → Prop
   | rangeEnd {d Δ op r up o} : Og d Δ r (.leaf o) →
       Og d Δ (.mop op [r] (.bound up) none) (.leaf o)
   /-- A `sum`, `avg`, `min` or `max` that keeps an element's owner: the body's origin, which
-  must be local (it reads neither the binder nor anything outside the instance); an empty
-  sum is its zero literal. -/
+  must be local (it reads neither the binder nor anything outside the instance) and is not
+  `several` (values of several origins are summed or picked by a loose fold, `CORE.md` 6.3);
+  an empty sum is its zero literal. -/
   | mfoldKeep {d Δ k l b body x zero lt ote o} : Og d Δ l lt → ElemOf lt ote → ote.Local →
-      Og d (Δ ++ [(b, ote)]) body (.leaf o) → o.Local →
+      Og d (Δ ++ [(b, ote)]) body (.leaf o) → o.Local → o ≠ .several →
       (∀ z, zero = some z → Og d Δ z (.leaf o)) →
       Og d Δ (.mfold k l b body (.keep x) zero) (.leaf o)
   /-- A `sum`, `avg`, `min` or `max` over values of origin `several`: no owner, in a
@@ -282,8 +306,9 @@ structure OrigOK (P : Program S K) (C : Ctx S) (A : OAssign S) : Prop where
   rows : ∀ d (dd : Def S K) i (pd : ParamDecl S K) rd, P.defs[d]? = some dd →
     dd.params[i]? = some pd → pd.kind = .rows rd → RowsOT rd (A.par d i)
   providers : ∀ d (dd : Def S K) g t, P.defs[d]? = some dd → (g, t) ∈ dd.providers →
-    ∃ ot, Og P A d [] t ot
-  globals : ∀ t ty, (RootBinding.global t, ty) ∈ P.implicits → ∃ ot, Og P A C.root [] t ot
+    Og P A d [] t (impOT P g)
+  globals : ∀ (g : Nat) t (ty : Ty K), P.implicits[g]? = some (RootBinding.global t, ty) →
+    Og P A C.root [] t (instOT ty)
 
 /-! ## Claims -/
 
@@ -304,6 +329,13 @@ def Claim.Imp : Claim S → Claim S → Prop
   | .inst ds, .inst ds' => ∀ x ∈ ds, x ∈ ds'
 
 def topC : Claim S := .leaf (fun _ => True)
+
+/-- The claim of an implicit's origin type, which reads no frame: an instance of one of the
+definitions, under list constructors. -/
+def iclaim : OTy S → Claim S
+  | .leaf _ => topC
+  | .list t => .list (iclaim t)
+  | .inst ds => .inst ds
 
 theorem Claim.imp_refl : ∀ c : Claim S, c.Imp c
   | .leaf _ => fun _ h => h
@@ -545,12 +577,12 @@ mutual
           LazyO (oclaim P pr C σ (instFrame (.mk d path args outer) dd) (A.par d j)) e) →
         (∀ j e, (j, e) ∈ args → IsCalleeArg e →
           ∃ o, A.par d j = .leaf o ∧ (o = .one .self ∨ o = .several)) →
-        (∀ p ∈ outer, LazyO topC p.2) →
+        (∀ p ∈ outer, LazyO (iclaim (impOT P p.1)) p.2) →
         InstO (.mk d path args outer)
 
   inductive FrameO : Frame S → List (Nat × OTy S) → Prop
     | mk {i : Inst S} {env bs : List (Nat × Lazy S)} {path : Key} {Δ : List (Nat × OTy S)} :
-        InstO i → (∀ p ∈ env, LazyO topC p.2) →
+        InstO i → (∀ p ∈ env, LazyO (iclaim (impOT P p.1)) p.2) →
         (∀ b ot, lookup Δ.reverse b = some ot → ot.Local) →
         (∀ b ot e, lookup Δ.reverse b = some ot → lookup bs.reverse b = some e →
           LazyO (oclaim P pr C σ (.mk i env bs path) ot) e) →
@@ -698,6 +730,36 @@ theorem imp_several (fr fr' : Frame S) : ∀ a : OTy S,
   | .leaf _ => fun _ _ => trivial
   | .list _ => fun _ => trivial
   | .inst _ => fun _ => trivial
+
+/-- A claim implies the frame-free claim of its origin type. -/
+theorem oclaim_iclaim (fr : Frame S) : ∀ a : OTy S, (oclaim P pr C σ fr a).Imp (iclaim a)
+  | .leaf _ => fun _ _ => trivial
+  | .list t => oclaim_iclaim fr t
+  | .inst _ => fun _ h => h
+
+theorem iclaim_listOT (fr : Frame S) {a : OTy S} (h : (iclaim a).Imp (oclaim P pr C σ fr a)) :
+    (iclaim (listOT a)).Imp (oclaim P pr C σ fr (listOT a)) := by
+  cases a with
+  | leaf o => exact h
+  | list u => exact h
+  | inst ds => exact h
+
+theorem iclaim_instOT (fr : Frame S) : ∀ ty : Ty K,
+    (iclaim (instOT ty : OTy S)).Imp (oclaim P pr C σ fr (instOT ty))
+  | .list t => iclaim_listOT fr (iclaim_instOT fr t)
+  | .inst _ => fun _ h => h
+  | .bool => fun _ _ => trivial
+  | .scalar _ => fun _ _ => trivial
+  | .measure _ _ => fun _ _ => trivial
+  | .mrange _ _ => fun _ _ => trivial
+
+/-- The frame-free claim of an implicit's origin type implies its claim in every frame. -/
+theorem iclaim_impOT (g : Nat) (fr : Frame S) :
+    (iclaim (impOT P g)).Imp (oclaim P pr C σ fr (impOT P g)) := by
+  unfold impOT
+  split
+  · exact iclaim_instOT fr _
+  · exact fun _ _ => trivial
 
 theorem OWeak.imp {a b : OTy S} (h : OWeak a b) (fr : Frame S) :
     (oclaim P pr C σ fr a).Imp (oclaim P pr C σ fr b) := by
@@ -1158,7 +1220,7 @@ def EvFix (P : Program S K) (pr : Prim S K) (C : Ctx S) (σ : Request S)
   ∀ fr t i, (ev fr t).outcome = .val (.inst i) → PathFix P pr C σ fr t i
 
 theorem InstO.outer' {i : Inst S} (h : InstO P pr C σ A i) :
-    ∀ p ∈ i.outer, LazyO P pr C σ A topC p.2 := by
+    ∀ p ∈ i.outer, LazyO P pr C σ A (iclaim (impOT P p.1)) p.2 := by
   cases h with
   | mk _ _ ho => exact ho
 
@@ -1168,7 +1230,7 @@ theorem FrameO.inst' {fr : Frame S} {Δ : List (Nat × OTy S)} (h : FrameO P pr 
   | mk hi _ _ _ => exact hi
 
 theorem FrameO.env' {fr : Frame S} {Δ : List (Nat × OTy S)} (h : FrameO P pr C σ A fr Δ) :
-    ∀ p ∈ fr.env, LazyO P pr C σ A topC p.2 := by
+    ∀ p ∈ fr.env, LazyO P pr C σ A (iclaim (impOT P p.1)) p.2 := by
   cases h with
   | mk _ he _ _ => exact he
 
@@ -1188,25 +1250,25 @@ theorem instFrame_o (hA : OrigOK P C A) {i : Inst S} {dd : Def S K} (hi : InstO 
   intro p hp
   rcases List.mem_append.1 hp with hp | hp
   · obtain ⟨⟨g, t⟩, hm, rfl⟩ := List.mem_map.1 hp
-    obtain ⟨ot, hot⟩ := hA.providers _ _ g t hdd hm
-    exact LazyO.eval hpf hot (Claim.imp_top _)
+    exact LazyO.eval hpf (hA.providers _ _ g t hdd hm) (oclaim_iclaim _ _)
   · exact ho p hp
 
 theorem rootProvider_o (hA : OrigOK P C A) : FrameO P pr C σ A (rootProvider P pr C) [] := by
-  have hroot : ∀ p ∈ rootEnv P pr C, LazyO P pr C σ A topC p.2 := by
+  have hroot : ∀ p ∈ rootEnv P pr C, LazyO P pr C σ A (iclaim (impOT P p.1)) p.2 := by
     intro p hp
     unfold rootEnv at hp
     obtain ⟨⟨⟨rb, ty⟩, j⟩, hm, rfl⟩ := List.mem_map.1 hp
-    have hmem : (rb, ty) ∈ P.implicits := by
-      obtain ⟨_, h2, h3⟩ := List.mem_zipIdx hm
+    have hget : P.implicits[j]? = some (rb, ty) := by
+      obtain ⟨h1, h2, h3⟩ := List.mem_zipIdx hm
+      simp only [Nat.zero_add] at h2 h3
       rw [h3]
-      apply List.getElem_mem
+      exact List.getElem?_eq_getElem h2
     cases rb with
     | now => exact LazyO.ready (ValO.scalar _) (Claim.imp_refl _)
     | effective => exact LazyO.ready (ValO.scalar _) (Claim.imp_refl _)
     | global t =>
-      obtain ⟨ot, hot⟩ := hA.globals t ty hmem
-      exact LazyO.global hot (Claim.imp_top _)
+      have himp : impOT P j = instOT ty := by simp only [impOT, hget]
+      exact LazyO.global (hA.globals j t ty hget) (by rw [himp]; exact oclaim_iclaim _ _)
   have hi : InstO P pr C σ A (rootInst P pr C) :=
     InstO.mk (fun _ _ _ _ h => by simp at h) (fun _ _ h => by simp at h) hroot
   exact FrameO.mk hi hroot (fun b ot h => by simp [lookup] at h) (fun b ot e h => by simp [lookup] at h)
@@ -1474,7 +1536,7 @@ theorem placeValue_flat {v : Value S} {ty : Ty K} (h : fitsTy pr v ty = true) :
 
 /-- The rows of a rows parameter of `rd`, under a claim its declared origin allows. -/
 theorem rowsList_o {rd : Nat} {key : Key} {env : List (Nat × Lazy S)}
-    (henv : ∀ p ∈ env, LazyO P pr C σ A topC p.2) (cnt : Nat) {c : Claim S}
+    (henv : ∀ p ∈ env, LazyO P pr C σ A (iclaim (impOT P p.1)) p.2) (cnt : Nat) {c : Claim S}
     (hc : ∀ ds, c ≠ .inst ds) (hl : ∀ ds, c = .list (.inst ds) → rd ∈ ds) :
     ValO P pr C σ A c (.list ((List.range cnt).map (fun r =>
       Lazy.ready (.val (.inst (.mk rd (key ++ [toString (r + 1)]) [] env)))))) := by
@@ -1836,7 +1898,7 @@ theorem step_o (hA : OrigOK P C A) (hflat : PrimFlat pr) {ev : Frame S → Term 
     | none => simp only [he] at h; exact (bugA_val h).elim
     | some e =>
       simp only [he] at h
-      exact (force_o hA hev (hfr.env' _ (lookup_mem he)) h).imp (fun _ _ => trivial)
+      exact (force_o hA hev (hfr.env' _ (lookup_mem he)) h).imp (iclaim_impOT _ _)
   | @project Δ r f otr ot hr hlift _ =>
     intro fr hd hfr v h
     subst hd
@@ -1883,7 +1945,7 @@ theorem step_o (hA : OrigOK P C A) (hflat : PrimFlat pr) {ev : Frame S → Term 
           have hv := hev _ _ _ _ _ hifr (og_member hft) hk
           exact hv.imp (lift_imp (hlift _ hm dd ft hdd hft) (hfix _ _ _ hv₀) rfl hdd)
     | _ => exact (bugA_val hk).elim
-  | @apply Δ e name args provides ot oa op hds hcal hargs hbind hprov _ _ =>
+  | @apply Δ e name args provides ot oa hds hcal hargs hbind hprov _ _ =>
     intro fr hd hfr v h
     subst hd
     simp only [step, settled, mk] at h
@@ -1905,7 +1967,7 @@ theorem step_o (hA : OrigOK P C A) (hflat : PrimFlat pr) {ev : Frame S → Term 
     · intro p hp
       rcases List.mem_append.1 hp with hp | hp
       · obtain ⟨⟨g, t⟩, hm, rfl⟩ := List.mem_map.1 hp
-        exact LazyO.eval hfr (hprov (g, t) hm) (Claim.imp_top _)
+        exact LazyO.eval hfr (hprov (g, t) hm) (oclaim_iclaim _ _)
       · exact hfr.env' p hp
   | select hc _ =>
     intro fr hd hfr v h
@@ -2158,7 +2220,7 @@ theorem step_o (hA : OrigOK P C A) (hflat : PrimFlat pr) {ev : Frame S → Term 
     simp only [mopOutcome] at hf
     obtain ⟨q, rfl⟩ := wrapM_val hf
     exact ValO.meas ⟨i, rfl, hfix _ _ _ hi⟩
-  | @mfoldKeep Δ k l b body x zero lt ote o hl hel hlo hbody hlocal hzero _ _ _ =>
+  | @mfoldKeep Δ k l b body x zero lt ote o hl hel hlo hbody hlocal _ hzero _ _ _ =>
     intro fr hd hfr v h
     subst hd
     simp only [step] at h
@@ -2813,7 +2875,7 @@ theorem shop_origins (C : Ctx Nat) : OrigOK shopProgram C shopOrigins where
     intro d dd i r hd hr
     rcases d with _ | _ | d <;> simp [shopProgram] at hd <;> subst hd <;>
       rcases i with _ | _ | i <;> simp at hr <;> subst hr
-    · refine Og.apply (fun _ _ => .leaf .several) (fun _ _ => .leaf .several)
+    · refine Og.apply (fun _ _ => .leaf .several)
         (fun ds h => by cases h; exact List.mem_singleton_self 1) ?_ ?_ ?_ (by simp)
       · intro j t hm hc
         simp only [List.mem_singleton, Prod.mk.injEq] at hm
@@ -2842,7 +2904,7 @@ theorem shop_origins (C : Ctx Nat) : OrigOK shopProgram C shopOrigins where
     intro d dd g t hd hm
     rcases d with _ | _ | d <;> simp [shopProgram] at hd <;> subst hd <;> simp at hm
   globals := by
-    intro t ty h
+    intro g t ty h
     simp [shopProgram] at h
 
 /-- Origin soundness applied to the shop: for every request, primitives that return booleans
@@ -2884,6 +2946,27 @@ theorem shop_price_owner (pr : Prim Nat Unit) (hflat : PrimFlat pr) (C : Ctx Nat
   rw [this]
   have := meas_size shopCfg (ρ := 2) (ℓ := 0) (η := shopCfg.hgt []) (s := 2) (s' := 1) (by omega)
   omega
+
+/-! The rules for an implicit and a fold that keeps an element's owner are satisfiable: a
+global instance of the currency is read at the currency's instance type (`impOT`), and the
+sum of a list of `price`-like literals sized by the frame's instance keeps `one(self)`, which
+is not `several`. -/
+
+/-- The shop with the global `?cur`, an instance of the currency bound at the root. -/
+def globalProgram : Program Nat Unit :=
+  { shopProgram with
+    implicits := [(.global (.apply 1 "cur" [(0, .lit (.scalar 2))] []), .inst [1])] }
+
+theorem global_inst :
+    Og globalProgram shopOrigins 0 [] (.implicit 0) (.inst [1]) :=
+  Og.implicit (P := globalProgram)
+
+theorem kept_sum_self :
+    Og shopProgram shopOrigins 1 [] (.mfold .sum (.listLit [.measLit 5 0 1 .self none]) 0
+      (.measLit 5 0 1 .self none) (.keep 0) none) (.leaf (.one .self)) :=
+  Og.mfoldKeep (lt := .list (.leaf (.one .self))) (ote := .leaf (.one .self))
+    (Og.listLit (fun t ht => by simp at ht; subst ht; exact Og.litSelf)) rfl trivial Og.litSelf
+    trivial (by intro h; cases h) (fun z hz => by cases hz)
 
 end Example
 

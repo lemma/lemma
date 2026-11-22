@@ -15,7 +15,7 @@ use lemma_core::elaborate::{elaborate, Elaborated};
 use lemma_core::eval::{evaluate as core_evaluate, Rendered, Request, RequestValue};
 use lemma_core::limits::ResourceLimits;
 use lemma_core::parsing::{parse, source::SourceType as CoreSource};
-use lemma_core::rational::RationalInteger;
+use lemma_core::rational::{NumericFailure, RationalInteger};
 use lemma_core::term::Scale;
 use lemma_core::value::{Value, VetoReason};
 
@@ -28,7 +28,8 @@ const EFFECTIVE: &str = "2025-01-01";
 
 /// A number, compared exactly. The engine reports a `Decimal`, taken exactly as a
 /// rational. The core's value is exact; when no `Decimal` holds it (`1/3`, or more
-/// places than fit 96 bits), the engine can only report the nearest `Decimal`, so
+/// places than fit 96 bits), the engine can only report the nearest `Decimal` (an
+/// exact half away from zero, as [`RationalInteger::try_to_decimal`] gives it), so
 /// that is what it must report. Every other difference, in any place, disagrees.
 #[derive(Clone)]
 struct Number {
@@ -39,10 +40,10 @@ struct Number {
 }
 
 impl Number {
-    fn core(exact: RationalInteger) -> Option<Self> {
-        let nearest = lemma_core::rational::decimal_to_rational(exact.try_to_decimal().ok()?)
+    fn core(exact: RationalInteger) -> Result<Self, NumericFailure> {
+        let nearest = lemma_core::rational::decimal_to_rational(exact.try_to_decimal()?)
             .expect("BUG: a Decimal is a rational");
-        Some(Self { exact, nearest })
+        Ok(Self { exact, nearest })
     }
 
     fn engine(decimal: Decimal) -> Self {
@@ -119,8 +120,14 @@ enum Normal {
 
 fn decimal(value: &RationalInteger) -> Normal {
     match Number::core(value.clone()) {
-        Some(number) => Normal::Number(number),
-        None => Normal::Uncompared("a number beyond the decimal range".to_string()),
+        Ok(number) => Normal::Number(number),
+        Err(NumericFailure::Overflow) => {
+            Normal::Uncompared("a number beyond the decimal range".to_string())
+        }
+        Err(NumericFailure::OutOfMemory) => {
+            Normal::Uncompared("a number too large to convert to a decimal".to_string())
+        }
+        Err(failure) => panic!("BUG: converting a rational to a Decimal failed with {failure:?}"),
     }
 }
 

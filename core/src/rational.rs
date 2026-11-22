@@ -365,9 +365,15 @@ impl RationalInteger {
 
     // -- Decimal conversion --
 
-    /// The nearest [`Decimal`]: the largest scale up to [`Decimal::MAX_SCALE`]
-    /// whose rounded mantissa fits `Decimal`'s 96 bits, an exact half away from
-    /// zero. Exact for every value that has such a `Decimal`.
+    /// The nearest [`Decimal`], an exact half away from zero. Exact for every
+    /// value that a `Decimal` holds.
+    ///
+    /// Let `s` be the largest scale up to [`Decimal::MAX_SCALE`] whose rounded
+    /// mantissa fits `Decimal`'s 96 bits, and `m` that mantissa. Every `Decimal`
+    /// of a lower scale is also one of scale `s`, so the only nearer candidate is
+    /// the largest mantissa `2^96 - 1` at scale `s + 1`, where `|self|` lies just
+    /// beyond it. It is taken when it is strictly nearer than `m` at scale `s`;
+    /// on a tie `m` is farther from zero and is taken.
     ///
     /// Returns [`NumericFailure::Overflow`] only when `|self| > Decimal::MAX`.
     pub fn try_to_decimal(&self) -> Result<Decimal, NumericFailure> {
@@ -384,9 +390,17 @@ impl RationalInteger {
             let magnitude =
                 rounded_scaled_magnitude(&abs_numer, &abs_denom, &power_of_ten(u64::from(scale))?)?;
             if magnitude <= mantissa_limit {
-                let magnitude = magnitude
-                    .to_i128()
-                    .expect("BUG: a mantissa below 2^96 fits i128");
+                let (magnitude, scale) = if scale < Decimal::MAX_SCALE
+                    && largest_mantissa_one_place_finer_is_nearer(
+                        &abs_numer, &abs_denom, &magnitude, scale,
+                    )? {
+                    (DECIMAL_MANTISSA_MAX, scale + 1)
+                } else {
+                    let magnitude = magnitude
+                        .to_i128()
+                        .expect("BUG: a mantissa below 2^96 fits i128");
+                    (magnitude, scale)
+                };
                 let mantissa = if self.numer_is_negative() {
                     -magnitude
                 } else {
@@ -443,6 +457,23 @@ pub const DISPLAY_ROUNDED_PLACES: u64 = 28;
 
 fn power_of_ten(exponent: u64) -> Result<BigInt, NumericFailure> {
     Ok(BigInt::from_i64(10).try_pow(&BigUint::try_from_u64(exponent)?)?)
+}
+
+/// Whether `(2^96 - 1) / 10^(scale + 1)` is strictly nearer to `numer / denom`
+/// (`numer >= 0`, `denom > 0`) than `mantissa / 10^scale`. Both distances are
+/// compared in places of scale `scale + 1`, multiplied by `denom`.
+fn largest_mantissa_one_place_finer_is_nearer(
+    numer: &BigInt,
+    denom: &BigInt,
+    mantissa: &BigInt,
+    scale: u32,
+) -> Result<bool, NumericFailure> {
+    let scaled = numer.try_mul(&power_of_ten(u64::from(scale) + 1)?)?;
+    let largest = BigInt::from_i128(DECIMAL_MANTISSA_MAX).try_mul(denom)?;
+    let coarse = mantissa.try_mul(&BigInt::from_i64(10))?.try_mul(denom)?;
+    let largest_distance = scaled.try_sub(&largest)?.try_abs()?;
+    let coarse_distance = scaled.try_sub(&coarse)?.try_abs()?;
+    Ok(largest_distance < coarse_distance)
 }
 
 /// `round(numer * scale / denom)` for `numer >= 0`, `denom > 0`, an exact half up.
@@ -1592,6 +1623,53 @@ mod tests {
             Decimal::from_str("7.3890560989306502272304274606").unwrap()
         );
         assert_eq!(decimal_to_rational(decimal).unwrap(), stored);
+    }
+
+    /// `(2^96 - 1 + tenths / 10) / 10^28`: just beyond the largest mantissa at scale 28.
+    fn beyond_largest_mantissa(tenths: u32) -> RationalInteger {
+        decimal_fraction(
+            &(BigInt::from_i128(DECIMAL_MANTISSA_MAX)
+                .try_mul(&BigInt::from_i64(10))
+                .unwrap()
+                .try_add(&BigInt::from_i64(i64::from(tenths)))
+                .unwrap()
+                .magnitude()
+                .try_to_string_dec()
+                .unwrap()),
+            "100000000000000000000000000000",
+        )
+    }
+
+    #[test]
+    fn try_to_decimal_takes_the_largest_mantissa_one_place_finer_when_nearer() {
+        let largest = Decimal::from_str("7.9228162514264337593543950335").unwrap();
+        assert_eq!(largest.scale(), 28);
+        for tenths in [6, 20, 24] {
+            assert_eq!(
+                beyond_largest_mantissa(tenths).try_to_decimal().unwrap(),
+                largest,
+                "tenths {tenths}"
+            );
+        }
+        assert_eq!(
+            negate(&beyond_largest_mantissa(20))
+                .try_to_decimal()
+                .unwrap(),
+            -largest
+        );
+    }
+
+    #[test]
+    fn try_to_decimal_keeps_the_coarser_scale_when_nearer_or_tied() {
+        let coarser = Decimal::from_str("7.922816251426433759354395034").unwrap();
+        assert_eq!(coarser.scale(), 27);
+        for tenths in [25, 30] {
+            assert_eq!(
+                beyond_largest_mantissa(tenths).try_to_decimal().unwrap(),
+                coarser,
+                "tenths {tenths}"
+            );
+        }
     }
 
     #[test]

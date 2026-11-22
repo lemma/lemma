@@ -320,6 +320,45 @@ inductive Og : Nat → List (Nat × OTy S) → Term S → OTy S → Prop
 
 end Static
 
+/-- A term that keeps an operand's or an element's owner: a measure operation `keep k` or a
+fold over measures `keep x`. -/
+def IsKept : Term S → Prop
+  | .mop _ _ (.keep _) _ => True
+  | .mfold _ _ _ _ (.keep _) _ => True
+  | _ => False
+
+/-- A kept operand or a kept fold is never judged at `several` of its own (`CORE.md` 6.3: a
+kept result never yields a value of several origins): its rules exclude `several`, so a
+judgment at `several` is the weakening of one at `·`, the claim of no owner that `several`
+also makes. -/
+theorem kept_several_dot {P : Program S K} {A : OAssign S} {d : Nat} {Δ : List (Nat × OTy S)}
+    {t : Term S} (hk : IsKept t) (h : Og P A d Δ t (.leaf .several)) : Og P A d Δ t (.leaf .dot) := by
+  revert hk
+  generalize ho : (OTy.leaf Orig.several : OTy S) = ot at h
+  induction h
+  case weak h1 hw ih =>
+    intro hk
+    subst ho
+    cases hw with
+    | refl => exact ih rfl hk
+    | dotSeveral => exact h1
+  case flat hf =>
+    intro hk
+    cases hf <;> simp [IsKept] at hk
+  case keep _ _ hne _ =>
+    intro _
+    cases ho
+    exact absurd rfl hne
+  case mfoldKeep _ _ _ _ _ hne _ _ _ _ =>
+    intro _
+    cases ho
+    exact absurd rfl hne
+  all_goals
+    intro hk
+    first
+      | (simp [IsKept] at hk; done)
+      | (cases ho; done)
+
 /-- Whether a type has no measures, under its list constructors. -/
 def NoMeasure : Ty K → Prop
   | .measure _ _ => False
@@ -3274,6 +3313,124 @@ theorem kept_sum_self :
   Og.mfoldKeep (lt := .list (.leaf (.one .self))) (ote := .leaf (.one .self))
     (Og.listLit (fun t ht => by simp at ht; subst ht; exact Og.litSelf)) rfl trivial Og.litSelf
     trivial (by intro h; cases h) (fun z hz => by cases hz)
+
+/-! The rules for measure implicits, loose results and kept results judged at `several` are
+satisfiable. A program with a static family `0` (one literal unit) and a dynamic family `1`
+(a literal unit and the currency's unit), and a global of each: `?fee`, a measure of the
+static family, has origin type `·`, and `?base`, a measure of the dynamic family, `several`
+(`implOT`). The shop's results: `fee = ?fee` at `·`; `total`, the loose sum of `?base` and
+`5` of the literal unit, at `several` (the hypothesis of `origin_several`); `kept`, the kept
+sum of `?fee` and `2`, at `·`, and at `several` only by weakening `·` (`kept_several_dot`). -/
+
+def looseProgram : Program Nat Unit where
+  defs := [
+    { name := "shop",
+      params := [],
+      results := [
+        { name := "fee", ty := .measure 0 true, body := .implicit 0 },
+        { name := "total", ty := .measure 1 false,
+          body := .mop .add [.implicit 1, .measLit 5 1 0 .static none] (.loose 0) none },
+        { name := "kept", ty := .measure 0 true,
+          body := .mop .add [.implicit 0, .measLit 2 0 0 .static none] (.keep 0) none }],
+      providers := [] },
+    { name := "currency",
+      params := [
+        { name := "rate", kind := .scalar, ty := .scalar (), default := none, preds := [] }],
+      results := [],
+      providers := [] }]
+  implicits := [(.global (.measLit 3 0 0 .static none), .measure 0 true),
+    (.global (.measLit 2 1 0 .static none), .measure 1 false)]
+  binders := []
+  families := [{ owner := 0, units := [.lit 1] }, { owner := 1, units := [.lit 1, .term (.param 1 0)] }]
+
+/-- `fee` and `kept` have no owner (`·`), `total` has origin `several`. -/
+def looseOrigins : OAssign Nat where
+  par _ _ := .top
+  res
+    | 0, 0 => .leaf .dot
+    | 0, 1 => .leaf .several
+    | 0, 2 => .leaf .dot
+    | _, _ => .top
+
+/-- A measure implicit of a static family has origin type `·`. -/
+theorem loose_impOT_static : impOT looseProgram 0 = (.leaf .dot : OTy Nat) := rfl
+
+/-- A measure implicit of a dynamic family has origin type `several`. -/
+theorem loose_impOT_dynamic : impOT looseProgram 1 = (.leaf .several : OTy Nat) := rfl
+
+theorem loose_fee : Og looseProgram looseOrigins 0 [] (.implicit 0) (.leaf .dot) :=
+  loose_impOT_static ▸ Og.implicit (P := looseProgram)
+
+/-- `total` is judged at `several`. -/
+theorem loose_several :
+    Og looseProgram looseOrigins 0 [] (.mop .add [.implicit 1, .measLit 5 1 0 .static none] (.loose 0) none)
+      (.leaf .several) :=
+  Og.loose
+
+theorem loose_kept :
+    Og looseProgram looseOrigins 0 [] (.mop .add [.implicit 0, .measLit 2 0 0 .static none] (.keep 0) none)
+      (.leaf .dot) :=
+  Og.keep rfl loose_fee (by intro h; cases h)
+
+/-- `kept` is judged at `several`, by weakening `·`, so `kept_several_dot` applies. -/
+theorem loose_kept_several :
+    Og looseProgram looseOrigins 0 [] (.mop .add [.implicit 0, .measLit 2 0 0 .static none] (.keep 0) none)
+      (.leaf .several) :=
+  Og.weak loose_kept .dotSeveral
+
+theorem loose_kept_dot :
+    Og looseProgram looseOrigins 0 [] (.mop .add [.implicit 0, .measLit 2 0 0 .static none] (.keep 0) none)
+      (.leaf .dot) :=
+  kept_several_dot trivial loose_kept_several
+
+/-- The loose program's origins are judged: its globals at `·` and `several`, its results at
+their origins. -/
+theorem loose_origins (C : Ctx Nat) (hC : C.root = 0) :
+    OrigOK looseProgram C looseOrigins where
+  res_local := by
+    intro d i
+    rcases d with _ | d <;> rcases i with _ | _ | _ | i <;> trivial
+  par_local := fun _ _ => trivial
+  res_measured := by
+    intro d dd i r hd hr
+    rcases d with _ | _ | d <;> simp [looseProgram] at hd <;> subst hd <;>
+      rcases i with _ | _ | _ | i <;> simp at hr <;> subst hr <;> exact ⟨_, rfl⟩
+  par_measured := by
+    intro d dd i pd hd hp
+    rcases d with _ | _ | d <;> simp [looseProgram] at hd <;> subst hd <;>
+      rcases i with _ | i <;> simp at hp <;> subst hp
+    trivial
+  results := by
+    intro d dd i r hd hr
+    rcases d with _ | _ | d <;> simp [looseProgram] at hd <;> subst hd <;>
+      rcases i with _ | _ | _ | i <;> simp at hr <;> subst hr
+    · exact loose_fee
+    · exact loose_several
+    · exact loose_kept
+  defaults := by
+    intro d dd i pd t hd hp ht
+    rcases d with _ | _ | d <;> simp [looseProgram] at hd <;> subst hd <;>
+      rcases i with _ | i <;> simp at hp <;> subst hp <;> simp at ht
+  request := by
+    intro d dd i pd F s fam hd hp hty
+    rcases d with _ | _ | d <;> simp [looseProgram] at hd <;> subst hd <;>
+      rcases i with _ | i <;> simp at hp <;> subst hp <;> simp at hty
+  rows := by
+    intro d dd i pd rd hd hp hk
+    rcases d with _ | _ | d <;> simp [looseProgram] at hd <;> subst hd <;>
+      rcases i with _ | i <;> simp at hp <;> subst hp <;> simp at hk
+  providers := by
+    intro d dd g t hd hm
+    rcases d with _ | _ | d <;> simp [looseProgram] at hd <;> subst hd <;> simp at hm
+  globals := by
+    intro g t ty h
+    rcases g with _ | _ | g <;> simp [looseProgram] at h
+    · obtain ⟨rfl, rfl⟩ := h
+      rw [hC, loose_impOT_static]
+      exact Og.litStatic
+    · obtain ⟨rfl, rfl⟩ := h
+      rw [hC, loose_impOT_dynamic]
+      exact Og.weak Og.litStatic .dotSeveral
 
 end Example
 

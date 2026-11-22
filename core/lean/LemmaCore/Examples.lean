@@ -1,4 +1,5 @@
 import LemmaCore.Termination
+import LemmaCore.Origin
 
 /-!
 # The hypotheses of type soundness are satisfiable
@@ -255,7 +256,9 @@ def shopRangeProgram : Program Int Unit where
       { name := "inside", ty := .bool,
         body := .mop .inRange [.measLit 15 0 1 .self none, .result 0 0] .member none },
       { name := "allowanceLow", ty := .measure 0 true,
-        body := .mop .lower [.param 0 1] (.bound false) none }]
+        body := .mop .lower [.param 0 1] (.bound false) none },
+      { name := "total", ty := .measure 0 false,
+        body := .mop .add [.measLit 20 0 1 .self none, .measLit 5 0 0 .static none] (.loose 0) none }]
     providers := [] }, {
     name := "order"
     params := []
@@ -337,6 +340,25 @@ theorem shopRange_params (d : Nat) (dd : Def Int Unit) (pd : ParamDecl Int Unit)
     · cases h
       exact ⟨_, rfl, (fun t h => by cases h), (fun _ => Or.inr rfl)⟩
 
+/-- `total`: the loose sum of 20 of unit 1, sized by the shop, and 5 of the literal unit 0
+without an owner, in unit 0, which has a literal scale (`Typed.mopLoose`). -/
+theorem shop_total_typed :
+    Typed shopRangeProgram examplePrim exampleTyping ⟨0, []⟩
+      (.mop .add [.measLit 20 0 1 .self none, .measLit 5 0 0 .static none] (.loose 0) none)
+      (.measure 0 false) := by
+  refine Typed.mopLoose (tys := [.measure 0 true, .measure 0 false]) (fam := shopRangeProgram.families[0])
+    rfl ?_ rfl rfl (by decide) ?_ ?_ (Or.inl ⟨rfl, rfl, rfl⟩)
+  · intro p hp
+    simp only [List.zip_cons_cons, List.zip_nil_right, List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl
+    · exact Typed.measLitSelf rfl rfl (by decide) rfl
+    · exact Typed.measLitLoose rfl (fun t h => by simp at h) (by decide) rfl
+  · intro t h
+    simp [shopRangeProgram] at h
+  · intro _ a b F₁ F₂ ha hb h₁ h₂
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at ha hb
+    rcases ha with rfl | rfl <;> rcases hb with rfl | rfl <;> cases h₁ <;> cases h₂ <;> rfl
+
 theorem shopRange_results (d : Nat) (dd : Def Int Unit) (r : ResultDecl Int Unit)
     (hd : shopRangeProgram.defs[d]? = some dd) (hr : r ∈ dd.results) :
     Typed shopRangeProgram examplePrim exampleTyping ⟨d, []⟩ r.body r.ty := by
@@ -348,7 +370,7 @@ theorem shopRange_results (d : Nat) (dd : Def Int Unit) (r : ResultDecl Int Unit
       (.mrange 0 true) :=
     Typed.mopRange (hlit 20 1 (by decide)) (hlit 10 1 (by decide))
   rcases d with _ | _ | d <;> simp [shopRangeProgram] at hd <;> subst hd <;> simp at hr
-  · rcases hr with rfl | rfl | rfl
+  · rcases hr with rfl | rfl | rfl | rfl
     · exact hband
     · exact Typed.mopMember (hlit 15 1 (by decide))
         (Typed.result (dd := shopRangeProgram.defs[0]) (r := shopRangeProgram.defs[0].results[0])
@@ -356,6 +378,7 @@ theorem shopRange_results (d : Nat) (dd : Def Int Unit) (r : ResultDecl Int Unit
     · exact Typed.mopBound (Or.inl ⟨rfl, rfl⟩)
         (Typed.param (dd := shopRangeProgram.defs[0]) (pd := shopRangeProgram.defs[0].params[1])
           rfl rfl rfl)
+    · exact shop_total_typed
   · rcases hr with rfl | rfl
     · refine Typed.apply (dd := shopRangeProgram.defs[0]) rfl (List.mem_singleton_self 0) ?_ ?_
         (by simp)
@@ -440,6 +463,24 @@ theorem shop_band_sound (σ : Request Int) (n : Nat) :
       example_primSound example_rootOK rfl)
     (Typed.result (dd := shopRangeProgram.defs[0]) (r := shopRangeProgram.defs[0].results[0])
       rfl rfl rfl)
+
+/-- `total`: 20 of unit 1 is 40 at `rate = 2`, plus 5, is 45 in the literal unit 0, without
+an owner. -/
+theorem shop_total :
+    (eval shopRangeProgram examplePrim shopCtx shopRequest 10 shopFrame
+      (.mop .add [.measLit 20 0 1 .self none, .measLit 5 0 0 .static none] (.loose 0) none)).outcome =
+      .val (.meas 45 0 0 none) := by
+  rfl
+
+/-- The hypotheses of `loose_literal_unit` hold for `total`, so its conclusion does: the
+value is in unit 0 of family 0, whose scale is literal, and has no owner. -/
+theorem shop_total_literal :
+    0 = 0 ∧ (none : Option (Inst Int)) = none ∧ ∃ fam, shopRangeProgram.families[0]? = some fam ∧
+      0 < fam.units.length ∧ ∀ t, fam.units[0]? = some (.term t) → False :=
+  loose_literal_unit (shopRange_wt 0 (by decide)) example_primSound example_rootOK 10
+    (rootFrame_ok shopRangeProgram examplePrim exampleTyping shopCtx (shopRange_wt 0 (by decide))
+      example_primSound example_rootOK rfl)
+    shop_total_typed shop_total
 
 /-- `examplePrim` with partial comparison and numbers: negative magnitudes are not
 comparable and not numbers, so the veto of incomparable range ends and the bad request

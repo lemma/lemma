@@ -39,6 +39,13 @@ any axiom other than `propext`, `Classical.choice` and `Quot.sound`.
 #print axioms LemmaCore.global_inst
 #print axioms LemmaCore.global_origins
 #print axioms LemmaCore.kept_sum_self
+#print axioms LemmaCore.kept_several_dot
+#print axioms LemmaCore.loose_origins
+#print axioms LemmaCore.loose_several
+#print axioms LemmaCore.loose_kept_dot
+#print axioms LemmaCore.loose_impOT_static
+#print axioms LemmaCore.loose_impOT_dynamic
+#print axioms LemmaCore.Examples.shop_total_literal
 #print axioms LemmaCore.stability
 #print axioms LemmaCore.intake
 #print axioms LemmaCore.ask_sub_opn

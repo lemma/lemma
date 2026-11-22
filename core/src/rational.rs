@@ -8,12 +8,12 @@
 //! Copied from `engine/src/computation/rational.rs`.
 //!
 //! Input literals parse through `Decimal::from_str`.
-//! API decimal conversion uses [`RationalInteger::try_to_decimal`], enforcing the same
-//! [`Decimal::MAX_SCALE`] digit limit.
+//! [`RationalInteger::try_display_str`] (and `Display`) give the decimal text of a value
+//! without going through `Decimal`; [`RationalInteger::try_to_decimal`] gives the
+//! nearest `Decimal`.
 
 use rust_decimal::Decimal;
 use std::fmt;
-use std::str::FromStr;
 use std::sync::LazyLock;
 
 use crate::bigint::AllocError;
@@ -22,11 +22,6 @@ pub(crate) use crate::bigint::{BigInt, BigUint};
 /// Numerator and denominator of every operator result are limited to this many
 /// bits. Copied from `engine/src/limits.rs`.
 pub const MAX_RATIONAL_BITS: u64 = 1 << 15;
-
-/// Digit limit for ℚ → [`Decimal`] API conversion.
-///
-/// Matches [`Decimal::MAX_SCALE`] and literal input parsing.
-const DECIMAL_OUTPUT_DIGIT_LIMIT: usize = Decimal::MAX_SCALE as usize;
 
 static DECIMAL_MAX_RATIONAL: LazyLock<RationalInteger> =
     LazyLock::new(|| decimal_to_rational_unchecked(Decimal::MAX.normalize()));
@@ -370,116 +365,118 @@ impl RationalInteger {
 
     // -- Decimal conversion --
 
-    /// Round to [`Decimal::MAX_SCALE`] precision.
+    /// The nearest [`Decimal`]: the largest scale up to [`Decimal::MAX_SCALE`]
+    /// whose rounded mantissa fits `Decimal`'s 96 bits, an exact half away from
+    /// zero. Exact for every value that has such a `Decimal`.
     ///
     /// Returns [`NumericFailure::Overflow`] only when `|self| > Decimal::MAX`.
-    ///
-    /// All `RationalInteger` values are constructed in reduced form, so no
-    /// re-reduction is needed here.
     pub fn try_to_decimal(&self) -> Result<Decimal, NumericFailure> {
-        if self.numer_is_zero() {
-            return Ok(Decimal::ZERO);
-        }
-
         if self.try_cmp(&DECIMAL_MAX_RATIONAL)? == std::cmp::Ordering::Greater {
             return Err(NumericFailure::Overflow);
         }
         if self.try_cmp(&DECIMAL_MIN_RATIONAL)? == std::cmp::Ordering::Less {
             return Err(NumericFailure::Overflow);
         }
-
-        // For small integers with denom==1, fast path via i128 → string → Decimal
-        if let Repr::Small { numer, denom: 1 } = &self.repr {
-            return Decimal::from_str(&numer.to_string()).map_err(|_| NumericFailure::Overflow);
-        }
-
-        let negative = self.numer_is_negative();
         let abs_numer = self.to_big_numer().try_abs()?;
-        let abs_denom = self.to_big_denom().try_abs()?;
+        let abs_denom = self.to_big_denom();
+        let mantissa_limit = BigInt::from_i128(DECIMAL_MANTISSA_MAX);
+        for scale in (0..=Decimal::MAX_SCALE).rev() {
+            let magnitude =
+                rounded_scaled_magnitude(&abs_numer, &abs_denom, &power_of_ten(u64::from(scale))?)?;
+            if magnitude <= mantissa_limit {
+                let magnitude = magnitude
+                    .to_i128()
+                    .expect("BUG: a mantissa below 2^96 fits i128");
+                let mantissa = if self.numer_is_negative() {
+                    -magnitude
+                } else {
+                    magnitude
+                };
+                return Ok(Decimal::from_i128_with_scale(mantissa, scale));
+            }
+        }
+        unreachable!("BUG: a value within Decimal range has a Decimal mantissa at scale 0")
+    }
 
-        let (int_quotient, mut remainder) = abs_numer.try_div_rem(&abs_denom)?;
-
-        let mut digit_string = if int_quotient.is_zero() {
-            String::from("0")
+    /// The decimal text of this value (`CORE.md` 3.1). Exact when the value has a
+    /// finite decimal expansion; otherwise rounded to [`DISPLAY_ROUNDED_PLACES`]
+    /// decimal places, an exact half away from zero. Trailing zeros are dropped,
+    /// and a value that rounds to zero has no sign.
+    ///
+    /// Fails only with [`NumericFailure::OutOfMemory`].
+    pub fn try_display_str(&self) -> Result<String, NumericFailure> {
+        if let Repr::Small { numer, denom: 1 } = &self.repr {
+            return Ok(numer.to_string());
+        }
+        let abs_numer = self.to_big_numer().try_abs()?;
+        let abs_denom = self.to_big_denom();
+        let places = finite_decimal_places(&abs_denom)?.unwrap_or(DISPLAY_ROUNDED_PLACES);
+        let magnitude = rounded_scaled_magnitude(&abs_numer, &abs_denom, &power_of_ten(places)?)?;
+        let digits = magnitude.magnitude().try_to_string_dec()?;
+        let places = usize::try_from(places).expect("BUG: decimal places of a value fit usize");
+        let digits = if digits.len() <= places {
+            format!("{}{digits}", "0".repeat(places + 1 - digits.len()))
         } else {
-            int_quotient.to_string()
+            digits
         };
+        let (integer, fraction) = digits.split_at(digits.len() - places);
+        let fraction = fraction.trim_end_matches('0');
+        let sign = if self.numer_is_negative() && !magnitude.is_zero() {
+            "-"
+        } else {
+            ""
+        };
+        Ok(if fraction.is_empty() {
+            format!("{sign}{integer}")
+        } else {
+            format!("{sign}{integer}.{fraction}")
+        })
+    }
+}
 
+/// Largest `Decimal` mantissa, `2^96 - 1`.
+const DECIMAL_MANTISSA_MAX: i128 = (1 << 96) - 1;
+
+/// Decimal places shown for a value without a finite decimal expansion: the
+/// scale of approximate results (`CORE.md` 8.1).
+pub const DISPLAY_ROUNDED_PLACES: u64 = 28;
+
+fn power_of_ten(exponent: u64) -> Result<BigInt, NumericFailure> {
+    Ok(BigInt::from_i64(10).try_pow(&BigUint::try_from_u64(exponent)?)?)
+}
+
+/// `round(numer * scale / denom)` for `numer >= 0`, `denom > 0`, an exact half up.
+fn rounded_scaled_magnitude(
+    numer: &BigInt,
+    denom: &BigInt,
+    scale: &BigInt,
+) -> Result<BigInt, NumericFailure> {
+    let two = BigInt::from_i64(2);
+    let doubled = numer.try_mul(scale)?.try_mul(&two)?.try_add(denom)?;
+    let (quotient, _) = doubled.try_div_rem(&denom.try_mul(&two)?)?;
+    Ok(quotient)
+}
+
+/// The number of decimal places of `n / denom` for `n` coprime to `denom > 0`
+/// when the expansion is finite (`denom = 2^a * 5^b`, `max(a, b)` places), else
+/// `None`.
+fn finite_decimal_places(denom: &BigInt) -> Result<Option<u64>, NumericFailure> {
+    let mut twos = 0u64;
+    while !denom.magnitude().bit(twos) {
+        twos += 1;
+    }
+    let mut rest = denom.try_shr(twos)?;
+    let five = BigInt::from_i64(5);
+    let mut fives = 0u64;
+    loop {
+        let (quotient, remainder) = rest.try_div_rem(&five)?;
         if !remainder.is_zero() {
-            digit_string.push('.');
-            let integer_significant_digits = if int_quotient.is_zero() {
-                0
-            } else {
-                digit_string.len()
-            };
-
-            if int_quotient.is_zero() {
-                let mut significant_digits = 0usize;
-                while !remainder.is_zero() && significant_digits < DECIMAL_OUTPUT_DIGIT_LIMIT + 1 {
-                    remainder = remainder.try_mul(&BigInt::from_i64(10))?;
-                    let (digit_quotient, new_remainder) = remainder.try_div_rem(&abs_denom)?;
-                    let digit = u8::try_from(
-                        digit_quotient
-                            .to_i32()
-                            .expect("BUG: fractional digit quotient must fit i32"),
-                    )
-                    .expect("BUG: fractional digit must be 0-9");
-                    digit_string.push(char::from(b'0' + digit));
-                    remainder = new_remainder;
-                    if digit != 0 || significant_digits > 0 {
-                        significant_digits += 1;
-                    }
-                }
-            } else {
-                let max_fractional_digits = DECIMAL_OUTPUT_DIGIT_LIMIT
-                    .saturating_sub(integer_significant_digits)
-                    .saturating_add(1);
-                let mut fractional_count = 0usize;
-                while !remainder.is_zero() && fractional_count < max_fractional_digits {
-                    remainder = remainder.try_mul(&BigInt::from_i64(10))?;
-                    let (digit_quotient, new_remainder) = remainder.try_div_rem(&abs_denom)?;
-                    let digit = u8::try_from(
-                        digit_quotient
-                            .to_i32()
-                            .expect("BUG: fractional digit quotient must fit i32"),
-                    )
-                    .expect("BUG: fractional digit must be 0-9");
-                    digit_string.push(char::from(b'0' + digit));
-                    remainder = new_remainder;
-                    fractional_count += 1;
-                }
-            }
+            break;
         }
-
-        if negative {
-            digit_string.insert(0, '-');
-        }
-
-        Decimal::from_str(&digit_string).map_err(|_| NumericFailure::Overflow)
+        rest = quotient;
+        fives += 1;
     }
-
-    pub fn try_to_decimal_string(&self) -> Result<String, NumericFailure> {
-        self.try_to_decimal()
-            .map(|decimal| decimal_to_display_str(&decimal))
-    }
-
-    /// Human-readable decimal when `try_to_decimal` succeeds; fraction string on magnitude overflow.
-    pub fn display_str(&self) -> String {
-        match self.try_to_decimal() {
-            Ok(decimal) => decimal_to_display_str(&decimal),
-            Err(NumericFailure::Overflow) => rational_fraction_str(self),
-            Err(NumericFailure::OutOfMemory) => rational_fraction_str(self),
-            Err(NumericFailure::DivisionByZero) => {
-                unreachable!("BUG: display_str on reduced rational with zero denominator")
-            }
-            Err(NumericFailure::Irrational | NumericFailure::Domain) => {
-                unreachable!("BUG: display_str does not perform irrational operations")
-            }
-            Err(NumericFailure::MagnitudeLimit) => {
-                unreachable!("BUG: try_to_decimal does not apply the arithmetic magnitude limit")
-            }
-        }
-    }
+    Ok((rest == BigInt::one()).then_some(twos.max(fives)))
 }
 
 // -- Eq / Hash / Ord --
@@ -530,7 +527,13 @@ impl std::hash::Hash for RationalInteger {
 
 impl fmt::Display for RationalInteger {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.display_str())
+        match self.try_display_str() {
+            Ok(text) => f.write_str(&text),
+            Err(NumericFailure::OutOfMemory) => Err(fmt::Error),
+            Err(failure) => {
+                unreachable!("BUG: displaying a rational fails only on memory: {failure}")
+            }
+        }
     }
 }
 
@@ -688,7 +691,7 @@ pub fn decimal_to_rational(decimal: Decimal) -> Result<RationalInteger, NumericF
     if scale == 0 {
         return RationalInteger::from_small(mantissa, 1);
     }
-    // 10^scale — try i128 first (10^38 fits in i128)
+    // 10^scale: try i128 first (10^38 fits in i128)
     if scale <= 38 {
         if let Some(denom) = 10i128.checked_pow(scale) {
             return RationalInteger::from_small(mantissa, denom);
@@ -702,27 +705,6 @@ pub fn decimal_to_rational(decimal: Decimal) -> Result<RationalInteger, NumericF
             .map_err(NumericFailure::from)?;
     }
     try_rational_new(BigInt::from_i128(mantissa), denominator)
-}
-
-pub(crate) fn decimal_to_display_str(decimal: &Decimal) -> String {
-    let normalized = decimal.normalize();
-    if normalized.fract().is_zero() {
-        normalized.trunc().to_string()
-    } else {
-        normalized.to_string()
-    }
-}
-
-fn rational_fraction_str(rational: &RationalInteger) -> String {
-    if rational.is_integer() {
-        rational.numer_to_string()
-    } else {
-        format!(
-            "{}/{}",
-            rational.numer_to_string(),
-            rational.denom_to_string()
-        )
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1490,20 +1472,148 @@ mod tests {
         );
     }
 
-    #[test]
-    fn try_to_decimal_string_integer() {
-        let rational = rational_new(37, 1);
-        assert_eq!(rational.try_to_decimal_string().unwrap(), "37");
+    fn shown(rational: &RationalInteger) -> String {
+        let text = rational.try_display_str().unwrap();
+        assert_eq!(rational.to_string(), text);
+        text
+    }
+
+    fn decimal_fraction(numer: &str, denom: &str) -> RationalInteger {
+        RationalInteger::from_bigint_strings(numer, denom).unwrap()
     }
 
     #[test]
-    fn display_str_shows_decimal_when_try_to_decimal_succeeds() {
-        let rational = rational_new(355, 113);
-        let display = rational.display_str();
-        assert!(
-            !display.contains('/'),
-            "rational with successful try_to_decimal must display as decimal, got {display}"
+    fn display_integer() {
+        assert_eq!(shown(&rational_new(37, 1)), "37");
+        assert_eq!(shown(&rational_new(-37, 1)), "-37");
+        assert_eq!(shown(&rational_zero()), "0");
+    }
+
+    #[test]
+    fn display_non_terminating_rounds_to_28_places() {
+        assert_eq!(
+            shown(&rational_new(355, 113)),
+            "3.1415929203539823008849557522"
         );
+        assert_eq!(shown(&rational_new(1, 3)), "0.3333333333333333333333333333");
+        assert_eq!(
+            shown(&rational_new(-2, 3)),
+            "-0.6666666666666666666666666667"
+        );
+    }
+
+    #[test]
+    fn display_exp_2_keeps_every_place() {
+        let stored = decimal_fraction(
+            "36945280494653251136152137303",
+            "5000000000000000000000000000",
+        );
+        assert_eq!(crate::approx::exp(&rational_new(2, 1)).unwrap(), stored);
+        assert_eq!(shown(&stored), "7.3890560989306502272304274606");
+    }
+
+    #[test]
+    fn display_atan_2_keeps_every_place() {
+        let value = crate::approx::atan(&rational_new(2, 1)).unwrap();
+        assert_eq!(shown(&value), "1.1071487177940905030170654602");
+    }
+
+    #[test]
+    fn display_terminating_expansion_is_exact_beyond_28_places() {
+        let power = decimal_fraction("1267650600228229401496703205376", "1");
+        let tiny = try_div(&rational_one(), &power).unwrap();
+        assert_eq!(
+            shown(&tiny),
+            "0.0000000000000000000000000000007888609052210118054117285652827862296732064351090230047702789306640625"
+        );
+        assert_eq!(
+            shown(&decimal_fraction(
+                "1",
+                "10000000000000000000000000000000000000000"
+            )),
+            "0.0000000000000000000000000000000000000001"
+        );
+        assert_eq!(shown(&rational_new(-5, 2)), "-2.5");
+        assert_eq!(shown(&rational_new(3, 40)), "0.075");
+    }
+
+    #[test]
+    fn display_large_values_beyond_decimal_range() {
+        assert_eq!(
+            shown(&decimal_fraction(
+                "1606938044258990275541962092341162602522202993782792835301376",
+                "1"
+            )),
+            "1606938044258990275541962092341162602522202993782792835301376"
+        );
+        assert_eq!(
+            shown(&decimal_fraction(
+                "10000000000000000000000000000000000000001",
+                "3"
+            )),
+            "3333333333333333333333333333333333333333.6666666666666666666666666667"
+        );
+    }
+
+    #[test]
+    fn display_tiny_non_terminating_rounds_to_unsigned_zero() {
+        assert_eq!(
+            shown(&decimal_fraction("1", "3000000000000000000000000000000")),
+            "0"
+        );
+        assert_eq!(
+            shown(&decimal_fraction("-1", "3000000000000000000000000000000")),
+            "0"
+        );
+        assert_eq!(
+            shown(&decimal_fraction("1", "3000000000000000000000000000")),
+            "0.0000000000000000000000000003"
+        );
+    }
+
+    #[test]
+    fn display_drops_trailing_zeros_of_a_rounded_value() {
+        let value = decimal_fraction(
+            "300000000000000000000000000000001",
+            "300000000000000000000000000000000",
+        );
+        assert_eq!(shown(&value), "1");
+    }
+
+    #[test]
+    fn try_to_decimal_keeps_every_place_that_fits() {
+        let stored = decimal_fraction(
+            "36945280494653251136152137303",
+            "5000000000000000000000000000",
+        );
+        let decimal = stored.try_to_decimal().unwrap();
+        assert_eq!(
+            decimal,
+            Decimal::from_str("7.3890560989306502272304274606").unwrap()
+        );
+        assert_eq!(decimal_to_rational(decimal).unwrap(), stored);
+    }
+
+    #[test]
+    fn try_to_decimal_lowers_the_scale_when_the_mantissa_does_not_fit() {
+        let decimal = rational_new(26, 3).try_to_decimal().unwrap();
+        assert_eq!(decimal.scale(), 27);
+        assert_eq!(
+            decimal,
+            Decimal::from_str("8.666666666666666666666666667").unwrap()
+        );
+        assert_eq!(
+            rational_new(-2, 3).try_to_decimal().unwrap(),
+            Decimal::from_str("-0.6666666666666666666666666667").unwrap()
+        );
+    }
+
+    #[test]
+    fn try_to_decimal_of_decimal_max_is_exact() {
+        let max = decimal_to_rational(Decimal::MAX).unwrap();
+        assert_eq!(max.try_to_decimal().unwrap(), Decimal::MAX);
+        let min = decimal_to_rational(Decimal::MIN).unwrap();
+        assert_eq!(min.try_to_decimal().unwrap(), Decimal::MIN);
     }
 
     #[test]
@@ -1727,17 +1837,14 @@ mod tests {
     }
 
     #[test]
-    fn try_to_decimal_string_rejects_magnitude_overflow() {
+    fn try_to_decimal_rejects_magnitude_overflow_and_display_stays_exact() {
         let too_large =
             RationalInteger::from_bigint_strings("10000000000000000000000000000000", "1").unwrap();
         assert_eq!(
             too_large.try_to_decimal().unwrap_err(),
             NumericFailure::Overflow
         );
-        assert_eq!(
-            too_large.try_to_decimal_string().unwrap_err(),
-            NumericFailure::Overflow,
-        );
+        assert_eq!(shown(&too_large), "10000000000000000000000000000000");
     }
 
     #[test]

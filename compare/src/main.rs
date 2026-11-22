@@ -26,19 +26,84 @@ const CORPUS: [&str; 3] = [
 ];
 const EFFECTIVE: &str = "2025-01-01";
 
+/// A number, compared exactly. The engine reports a `Decimal`, taken exactly as a
+/// rational. The core's value is exact; when no `Decimal` holds it (`1/3`, or more
+/// places than fit 96 bits), the engine can only report the nearest `Decimal`, so
+/// that is what it must report. Every other difference, in any place, disagrees.
+#[derive(Clone)]
+struct Number {
+    exact: RationalInteger,
+    /// The nearest `Decimal` to `exact`, as a rational: `exact` itself for an engine
+    /// value and for a core value that a `Decimal` holds.
+    nearest: RationalInteger,
+}
+
+impl Number {
+    fn core(exact: RationalInteger) -> Option<Self> {
+        let nearest = lemma_core::rational::decimal_to_rational(exact.try_to_decimal().ok()?)
+            .expect("BUG: a Decimal is a rational");
+        Some(Self { exact, nearest })
+    }
+
+    fn engine(decimal: Decimal) -> Self {
+        let exact = lemma_core::rational::decimal_to_rational(decimal)
+            .expect("BUG: a Decimal is a rational");
+        Self {
+            nearest: exact.clone(),
+            exact,
+        }
+    }
+
+    fn held_by_a_decimal(&self) -> bool {
+        self.exact == self.nearest
+    }
+}
+
+impl PartialEq for Number {
+    fn eq(&self, other: &Self) -> bool {
+        self.exact == other.exact
+            || (!self.held_by_a_decimal()
+                && other.held_by_a_decimal()
+                && self.nearest == other.exact)
+            || (!other.held_by_a_decimal()
+                && self.held_by_a_decimal()
+                && other.nearest == self.exact)
+    }
+}
+
+impl Eq for Number {}
+
+impl std::fmt::Debug for Number {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.held_by_a_decimal() {
+            write!(f, "{}", self.exact)
+        } else {
+            write!(
+                f,
+                "{} (exactly {}/{}, nearest Decimal {})",
+                self.exact,
+                self.exact.numer_to_string(),
+                self.exact.denom_to_string(),
+                self.nearest
+            )
+        }
+    }
+}
+
 /// A rule outcome in a form both engines produce.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Normal {
     Missing(BTreeSet<String>),
     UserVeto(Option<String>),
     ComputationVeto,
-    Number(Decimal),
+    Number(Number),
     Bool(bool),
     Text(String),
-    Ratio(Decimal),
+    /// A ratio in percent, the unit the engine reports.
+    Ratio(Number),
     Measure {
         unit: String,
-        magnitude: Decimal,
+        magnitude: Number,
     },
     /// An instant, in microseconds since the epoch in UTC; a calendar day at its start.
     Date(i128),
@@ -53,9 +118,9 @@ enum Normal {
 }
 
 fn decimal(value: &RationalInteger) -> Normal {
-    match value.try_to_decimal() {
-        Ok(decimal) => Normal::Number(decimal.normalize()),
-        Err(_) => Normal::Uncompared("a number beyond the decimal range".to_string()),
+    match Number::core(value.clone()) {
+        Some(number) => Normal::Number(number),
+        None => Normal::Uncompared("a number beyond the decimal range".to_string()),
     }
 }
 
@@ -86,8 +151,11 @@ fn core_value(elaborated: &Elaborated, value: &Value) -> Normal {
         Value::Number(value) => decimal(value),
         Value::Bool(value) => Normal::Bool(*value),
         Value::Text(value) => Normal::Text(value.clone()),
-        Value::Ratio(value) => match decimal(value) {
-            Normal::Number(fraction) => Normal::Ratio(fraction),
+        Value::Ratio(value) => match decimal(
+            &lemma_core::rational::try_mul(value, &lemma_core::rational::rational_new(100, 1))
+                .expect("BUG: a ratio times 100 is a rational"),
+        ) {
+            Normal::Number(percent) => Normal::Ratio(percent),
             other => other,
         },
         Value::Date(date) => {
@@ -224,7 +292,7 @@ fn engine_value(value: &lemma::result_value::RuleResultValue, rule_type: &str) -
         return Normal::Row(Some(spec.instance.clone()).filter(|path| !path.is_empty()));
     }
     if let Some(number) = value.number {
-        return Normal::Number(number.normalize());
+        return Normal::Number(Number::engine(number));
     }
     if let Some(boolean) = value.boolean {
         return Normal::Bool(boolean);
@@ -234,13 +302,13 @@ fn engine_value(value: &lemma::result_value::RuleResultValue, rule_type: &str) -
     }
     if let Some(ratio) = &value.ratio {
         if let Some(percent) = ratio.get("percent") {
-            return Normal::Ratio((percent / Decimal::from(100)).normalize());
+            return Normal::Ratio(Number::engine(*percent));
         }
     }
     if let Some(calendar) = &value.calendar {
         return Normal::Measure {
             unit: calendar.unit.clone(),
-            magnitude: calendar.value.normalize(),
+            magnitude: Number::engine(calendar.value),
         };
     }
     if let Some(measure) = &value.measure {
@@ -265,7 +333,7 @@ fn engine_value(value: &lemma::result_value::RuleResultValue, rule_type: &str) -
             if let Some(magnitude) = measure.get(&unit) {
                 return Normal::Measure {
                     unit,
-                    magnitude: magnitude.normalize(),
+                    magnitude: Number::engine(*magnitude),
                 };
             }
         }
@@ -310,13 +378,7 @@ fn generated_data(
                 Predicate::Minimum(bound) => literal(*bound),
                 _ => None,
             });
-        let decimal_text = |value: &RationalInteger| {
-            value
-                .try_to_decimal()
-                .expect("BUG: generated numbers are small")
-                .normalize()
-                .to_string()
-        };
+        let decimal_text = |value: &RationalInteger| value.to_string();
         let (core_value, engine_value) = match (&param.ty, option.or(minimum)) {
             (Type::Number, Some(Literal::Number(value))) => (
                 RequestValue::Value(Value::Number(value.clone())),

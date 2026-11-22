@@ -49,6 +49,8 @@ v ::= true | false
 
 A record or a list is a value even when some of its fields or elements are not: an instance whose rule vetoes is still an instance. Fields and elements are evaluated by need.
 
+**Display.** A rational `q` is shown in decimal notation. When `q` has a finite decimal expansion (its reduced denominator is `2^a · 5^b`), every digit is shown, `max(a, b)` places, whatever their number: `2 ^ -100` shows all 100 places, and an integer shows all its digits. Otherwise `q` is shown rounded to 28 decimal places, the scale of approximate results (8.1); an exact half cannot occur, as a half has a finite expansion. Trailing zeros after the point are dropped, and so is a point with no digits after it; a value shown as `0` has no sign. So every place of a correctly rounded result is shown: `exp(2)` is `7.3890560989306502272304274606`, and `1/3` is `0.3333333333333333333333333333`. Display does not change a value: evaluation uses `q` itself.
+
 ### 3.2 Outcomes
 
 Every term evaluates to an outcome:
@@ -558,7 +560,7 @@ These rules are part of the definition above. Phase 4 compares them with the cur
 4. Measure values from different instances are not merged: the type records the origin, and a conversion to a dynamic unit of origin `several` is a static error (3.3, 6.3). The engine evaluates such conversions and vetoes when the scales disagree.
 5. Which instance path the response reports for a row value when two rows are equal values (7.9). Values have no identity, so the path comes from the demanded set: the element position the operator selected.
 6. Whether a missing set ever keeps a key that cannot yield a value (10.2).
-10. Approximate functions (8.1): the core's results are correctly rounded; the engine's come from `rust_decimal` and may differ in the last places. The engine also vetoes where the core has a value: an operand beyond `Decimal` range, and a negative base with an odd root degree (`(-9) ^ (1/3)`).
+10. Approximate functions (8.1): the core's results are correctly rounded; the engine's come from `rust_decimal` and may differ in the last places. The engine also vetoes where the core has a value: an operand beyond `Decimal` range, and a negative base with an odd root degree (`(-9) ^ (1/3)`). The engine's output conversion from ℚ to `Decimal` also drops the last place or two and truncates instead of rounding (`10/3` is reported as `3.333333333333333333333333333`, `sqrt(2)` as `1.414213562373095048801688724`). `lemma-compare` compares exactly: an engine number agrees with a core value only when it is that value, or, when no `Decimal` holds the core value, the `Decimal` nearest to it.
 
 ## 12. Theorems
 

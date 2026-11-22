@@ -94,6 +94,9 @@ inductive Typed : TyCtx K → Term S → Ty K → Prop
       Typed Γ (.select key cands) ty
   | op {Γ o ts tys ty} : ts.length = tys.length → (∀ p ∈ ts.zip tys, Typed Γ p.1 p.2) →
       T.opTy o tys ty → Typed Γ (.op o ts) ty
+  /-- Operands that have every type (vetoes) can only veto, so the operator vetoes and
+  has every type. -/
+  | opVeto {Γ o ts ty} : ts ≠ [] → (∀ t ∈ ts, ∀ ty', Typed Γ t ty') → Typed Γ (.op o ts) ty
   | and {Γ ts} : (∀ t ∈ ts, Typed Γ t .bool) → Typed Γ (.and ts) .bool
   | or {Γ ts} : (∀ t ∈ ts, Typed Γ t .bool) → Typed Γ (.or ts) .bool
   | choose {Γ d bs ty} : Typed Γ d ty → (∀ p ∈ bs, Typed Γ p.1 .bool) →
@@ -1184,6 +1187,24 @@ theorem step_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T) (hroot : 
         rw [hv] at this
         exact this)
       exact primOutcome_ok (apply_ok hps ho hl' hz)
+  | @opVeto _ o ts _ hne hts =>
+    simp only [step]
+    apply strict_ok
+    · intro a ha
+      obtain ⟨t, htm, rfl⟩ := List.mem_map.1 ha
+      exact (hev _ _ _ _ hfr (hts t htm .bool)).ne_bug
+    · intro vs hvs
+      exfalso
+      obtain ⟨t0, ht0⟩ := List.exists_mem_of_ne_nil _ hne
+      have hm : (ev fr t0).outcome ∈ (ts.map (ev fr)).map Analysis.outcome :=
+        List.mem_map.2 ⟨ev fr t0, List.mem_map.2 ⟨t0, ht0, rfl⟩, rfl⟩
+      rw [hvs] at hm
+      obtain ⟨v, -, heq⟩ := List.mem_map.1 hm
+      have h1 := hev _ _ _ _ hfr (hts t0 ht0 .bool)
+      have h2 := hev _ _ _ _ hfr (hts t0 ht0 (.list .bool))
+      rw [← heq] at h1 h2
+      simp only [OutTy] at h1 h2
+      cases h1 <;> cases h2
   | and hts =>
     simp only [step]
     exact junction_ok false (fun x hx => by

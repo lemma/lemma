@@ -108,14 +108,19 @@ the pinned Aeneas flake input, Lean from `elan` with the version in
 Before increment 3, every known gap of the model is closed, so that proof 3 is proven
 once, against the final model:
 
-- recursion over rows and pass-through of globals (`CORE.md` 5.5, 5.6, 6.2): the
-  termination proof's measure gains provider levels and request heights; the checker
-  certifies the new `Ranked`;
-- measures (`CORE.md` 3.3, 4.2, 6.3, 7.10, 7.11): families, owners and origins in the
-  model, theorems 6 and its origin soundness;
-- an operator whose operands are all `veto` is accepted;
-- theorem 4 (veto provenance), theorem 5 (explanation faithfulness, with the demanded
-  set in the model) and theorem 8 (sharing is invisible).
+- done: recursion over rows and pass-through of globals (`CORE.md` 5.5, 5.6, 6.2): the
+  termination measure has provider levels and request heights, and the checker certifies
+  the new `Ranked`;
+- done: an operator whose operands all have every type is accepted (`Typed.opVeto`);
+- done: theorem 4, veto provenance (`LemmaCore/Provenance.lean`);
+- open: measures (`CORE.md` 3.3, 4.2, 6.3, 7.10, 7.11): families, owners and origins in
+  the model, theorem 6 and origin soundness.
+
+Theorems 5 (explanation faithfulness) and 8 (sharing is invisible) are about the
+evaluator's demanded set and memo table, which the model does not have. They are proven
+with proof 3, each in its own file (`LemmaVerified/Explanation.lean`,
+`LemmaVerified/Sharing.lean`): the translated evaluator's recorded outcomes equal the
+model's, and its sharing of equal applications gives the model's outcomes.
 
 ## The checker (increment 2)
 
@@ -158,7 +163,7 @@ type, the one recursive constructor of `LemmaCore.Ty`.
 
 Known incompleteness, against `core/src/check.rs`:
 
-- An operator whose operands are all `veto` is rejected (no operand type to type the
-  operator at), and a list operator over a list of only vetoes binds booleans.
+- A list operator over a list of only vetoes binds booleans. (An operator whose operands
+  all have every type vetoes and has every type, `LemmaCore.Typed.opVeto`.)
 - Measures are not modeled.
 

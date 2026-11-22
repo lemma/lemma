@@ -84,8 +84,6 @@ pub enum Reason {
     NotAScalar,
     NoField,
     FieldTypesDiffer,
-    /// An operator whose operands all have every type.
-    NoOperandType,
     OperatorType,
     FoldType,
     /// A parameter whose kind does not fit its type.
@@ -969,7 +967,7 @@ fn op_arg_step(
     let ty = if is_free(s) {
         match fallback {
             Some(ty) => ty.clone(),
-            None => return reject(Site::Term(t), Reason::NoOperandType),
+            None => panic!("BUG: an operator with an operand of every type has a fallback"),
         }
     } else {
         pick(s.clone())
@@ -992,8 +990,13 @@ fn op_args(
     out
 }
 
+/// An operator's type. Operands that all have every type (vetoes) make an operator that
+/// vetoes, which has every type (`LemmaCore.Typed.opVeto`).
 fn type_op<S: Scalar>(o: Op, ts: &[TermId], t: TermId, syns: &[Syn]) -> Result<Syn, Rejection> {
     let fallback = op_fallback(ts, syns);
+    if fallback.is_none() && !ts.is_empty() {
+        return Ok(any_syn());
+    }
     let args = op_args(ts, syns, &fallback, t)?;
     match S::op_type(o, &args) {
         Some(ty) => Ok(syn_of_ty(ty)),
@@ -3082,6 +3085,20 @@ mod tests {
         let rejection = rejection(&p);
         assert!(matches!(rejection.reason, Reason::Cycle));
         assert!(matches!(rejection.site, Site::Def(0)));
+    }
+
+    /// `r = veto + veto`: both operands have every type, so the operator vetoes and
+    /// has every type, here number.
+    #[test]
+    fn an_operator_over_vetoes_has_every_type() {
+        let p: Program<Int> = Program {
+            terms: vec![Term::Veto(None), Term::Op(Op::Add, vec![0, 0])],
+            defs: vec![def(0, Vec::new(), vec![result(1, number(), 1)])],
+            implicits: Vec::new(),
+            binders: Vec::new(),
+            names: names(&["d", "r"]),
+        };
+        assert!(check(&p).is_ok());
     }
 
     #[test]

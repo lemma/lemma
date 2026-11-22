@@ -89,10 +89,11 @@ def TLocal (inst : program.Scalar S) (P : program.Program S) (syns : List check.
       ∀ ty, Sem syn ty → ∃ es, ty = .inst es ∧ d.val ∈ es
   | .Select key cands => (∃ k, Sem syns[key.val]! (.scalar k)) ∧
       ∀ ty, Sem syn ty → ∀ c ∈ cands.val, Sem syns[c.2.val]! ty
-  | .Op o ts => ∃ (args : alloc.vec.Vec program.Ty) (r : program.Ty), args.val.length = ts.val.length ∧
+  | .Op o ts => (∃ (args : alloc.vec.Vec program.Ty) (r : program.Ty), args.val.length = ts.val.length ∧
       (∀ k (h1 : k < ts.val.length) (h2 : k < args.val.length),
         Sem syns[(ts.val[k]).val]! (absTy args.val[k])) ∧
-      inst.op_type o (alloc.vec.Vec.deref args) = ok (some r) ∧ ∀ ty, Sem syn ty → ty = absTy r
+      inst.op_type o (alloc.vec.Vec.deref args) = ok (some r) ∧ ∀ ty, Sem syn ty → ty = absTy r) ∨
+      (ts.val ≠ [] ∧ ∀ c ∈ ts.val, ∀ ty, Sem syns[c.val]! ty)
   | .And ts => (∀ c ∈ ts.val, Sem syns[c.val]! .bool) ∧ ∀ ty, Sem syn ty → ty = .bool
   | .Or ts => (∀ c ∈ ts.val, Sem syns[c.val]! .bool) ∧ ∀ ty, Sem syn ty → ty = .bool
   | .Choose d bs => (∀ b ∈ bs.val, Sem syns[b.1.val]! .bool) ∧
@@ -511,29 +512,6 @@ theorem type_select_spec (key : Usize) (cands : Slice (Option S × Usize)) (t : 
     exact ⟨r, by simp [slice_index syns key hk, hb, hr], fun syn h =>
       ⟨by rw [get!_eq _ _ hk]; exact hbi rfl, hri syn h⟩⟩
 
-theorem op_fallback_ok (ts : Slice Usize) (syns : Slice check.Syn) (hs : ∀ c ∈ ts.val, c.val < syns.val.length) :
-    ∃ r, check.op_fallback ts syns = ok r := by
-  unfold check.op_fallback check.op_fallback_loop
-  simp only [SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter, bind_ok]
-  obtain ⟨st, hl, -⟩ := slice_inv (fun p => check.op_fallback_loop.body syns p.1 p.2) ts id
-    (fun _ _ => True)
-    (by
-      intro i st hi _
-      have hc : ts.val[i].val < syns.val.length := hs _ (List.getElem_mem hi)
-      have hf : ∃ r, check.fallback_step st syns.val[ts.val[i].val] = ok r := by
-        unfold check.fallback_step check.is_free
-        cases st with
-        | some ty => exact ⟨_, rfl⟩
-        | none =>
-          by_cases h0 : syns.val[ts.val[i].val].lists = 0#usize
-          · cases hf : syns.val[ts.val[i].val].flex <;> simp [h0, is_any_eq, pick_eq]
-          · exact ⟨_, by simp [h0, pick_eq]; rfl⟩
-      obtain ⟨r, hr⟩ := hf
-      exact ⟨r, by simp [check.op_fallback_loop.body, next_lt ts i hi, slice_index syns _ hc, hr], trivial⟩)
-    (by intro i st hi; simp [check.op_fallback_loop.body, next_ge ts i hi])
-    0 none trivial (Nat.zero_le _)
-  exact ⟨st, hl⟩
-
 theorem is_free_spec (s : check.Syn) :
     ∃ b, check.is_free s = ok b ∧ (b = true → s.lists.val = 0 ∧ s.flex = .Any) := by
   unfold check.is_free
@@ -548,8 +526,44 @@ theorem sem_free (s : check.Syn) (h0 : s.lists.val = 0) (hf : s.flex = .Any) (ty
   simp only [Sem, hf, h0, wrap]
   exact ⟨ty, rfl⟩
 
-theorem op_args_spec (ts : Slice Usize) (syns : Slice check.Syn) (fallback : Option program.Ty) (t : Usize)
+/-- The fallback type of an operator's operands: none only when every operand has
+every type. -/
+theorem op_fallback_spec (ts : Slice Usize) (syns : Slice check.Syn)
     (hs : ∀ c ∈ ts.val, c.val < syns.val.length) :
+    ∃ r, check.op_fallback ts syns = ok r ∧
+      (r = none → ∀ c ∈ ts.val, syns.val[c.val]!.lists.val = 0 ∧ syns.val[c.val]!.flex = .Any) := by
+  unfold check.op_fallback check.op_fallback_loop
+  simp only [SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter, bind_ok]
+  obtain ⟨st, hl, hinv⟩ := slice_inv (fun p => check.op_fallback_loop.body syns p.1 p.2) ts id
+    (fun i st => st = none → ∀ c ∈ ts.val.take i,
+      syns.val[c.val]!.lists.val = 0 ∧ syns.val[c.val]!.flex = .Any)
+    (by
+      intro i st hi hinv
+      have hc : ts.val[i].val < syns.val.length := hs _ (List.getElem_mem hi)
+      have hf : ∃ r, check.fallback_step st syns.val[ts.val[i].val] = ok r ∧
+          (r = none → st = none ∧ syns.val[ts.val[i].val].lists.val = 0 ∧
+            syns.val[ts.val[i].val].flex = .Any) := by
+        unfold check.fallback_step
+        cases st with
+        | some ty => exact ⟨_, rfl, fun h => by cases h⟩
+        | none =>
+          obtain ⟨b, hb, hbi⟩ := is_free_spec syns.val[ts.val[i].val]
+          cases b with
+          | true => exact ⟨none, by simp [hb], fun _ => ⟨rfl, hbi rfl⟩⟩
+          | false => exact ⟨_, by simp [hb, pick_eq]; rfl, fun h => by cases h⟩
+      obtain ⟨r, hr, hri⟩ := hf
+      refine ⟨r, by simp [check.op_fallback_loop.body, next_lt ts i hi, slice_index syns _ hc, hr], ?_⟩
+      intro hn c hcm
+      obtain ⟨hst, h0, hf0⟩ := hri hn
+      rcases (mem_take_succ ts.val i hi c).1 hcm with hcm | rfl
+      · exact hinv hst c hcm
+      · rw [get!_eq _ _ hc]; exact ⟨h0, hf0⟩)
+    (by intro i st hi; simp [check.op_fallback_loop.body, next_ge ts i hi])
+    0 none (fun _ c hc => by simp at hc) (Nat.zero_le _)
+  exact ⟨st, hl, fun hn c hc => hinv hn c (by rwa [List.take_of_length_le (Nat.le_refl _)])⟩
+
+theorem op_args_spec (ts : Slice Usize) (syns : Slice check.Syn) (fallback : Option program.Ty) (t : Usize)
+    (hs : ∀ c ∈ ts.val, c.val < syns.val.length) (hfb : fallback.isSome ∨ ts.val = []) :
     ∃ r, check.op_args ts syns fallback t = ok r ∧ ∀ args, r = .Ok args →
       args.val.length = ts.val.length ∧
       ∀ k (h1 : k < ts.val.length) (h2 : k < args.val.length),
@@ -572,7 +586,11 @@ theorem op_args_spec (ts : Slice Usize) (syns : Slice check.Syn) (fallback : Opt
         | true =>
           obtain ⟨h0, hf⟩ := hbi rfl
           cases fallback with
-          | none => exact ⟨_, by simp [hb]; rfl, fun a h => by simp at h⟩
+          | none =>
+            exfalso
+            rcases hfb with h | h
+            · simp at h
+            · simp [h] at hi
           | some ty =>
             obtain ⟨r, hr, hv⟩ := push_checked_spec args ty t
             exact ⟨r, by simp [hb, hr], fun a h => ⟨ty, hv a h, sem_free _ h0 hf _⟩⟩
@@ -605,24 +623,70 @@ theorem op_args_spec (ts : Slice Usize) (syns : Slice check.Syn) (fallback : Opt
 theorem type_op_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (o : program.Op) (ts : Slice Usize)
     (t : Usize) (syns : Slice check.Syn) (hs : ∀ c ∈ ts.val, c.val < syns.val.length) :
     ∃ r, check.type_op inst o ts t syns = ok r ∧ ∀ syn, r = .Ok syn →
-      ∃ (args : alloc.vec.Vec program.Ty) (rt : program.Ty), args.val.length = ts.val.length ∧
+      (∃ (args : alloc.vec.Vec program.Ty) (rt : program.Ty), args.val.length = ts.val.length ∧
       (∀ k (h1 : k < ts.val.length) (h2 : k < args.val.length),
         Sem syns.val[(ts.val[k]).val]! (absTy args.val[k])) ∧
-      inst.op_type o (alloc.vec.Vec.deref args) = ok (some rt) ∧ ∀ ty, Sem syn ty → ty = absTy rt := by
+      inst.op_type o (alloc.vec.Vec.deref args) = ok (some rt) ∧ ∀ ty, Sem syn ty → ty = absTy rt) ∨
+      (ts.val ≠ [] ∧ ∀ c ∈ ts.val, ∀ ty, Sem syns.val[c.val]! ty) := by
   unfold check.type_op
-  obtain ⟨fb, hfb⟩ := op_fallback_ok ts syns hs
-  obtain ⟨r, hr, hri⟩ := op_args_spec ts syns fb t hs
-  cases r with
-  | Err e => exact ⟨_, by simp [hfb, hr]; rfl, fun syn h => by cases h⟩
-  | Ok args =>
-    obtain ⟨hlen, hsem⟩ := hri args rfl
-    obtain ⟨ro, hro⟩ := hl.op_type o (alloc.vec.Vec.deref args)
-    cases ro with
-    | none => exact ⟨_, by simp [hfb, hr, hro]; rfl, fun syn h => by simp at h⟩
-    | some rt =>
-      refine ⟨_, by simp [hfb, hr, hro, syn_of_ty_eq]; rfl, fun syn h => ?_⟩
+  obtain ⟨fb, hfb, hfbn⟩ := op_fallback_spec ts syns hs
+  /- The path through the operand types, when the fallback exists or there are no operands. -/
+  have args_path : fb.isSome ∨ ts.val = [] →
+      ∃ r, (do
+        let r ← check.op_args ts syns fb t
+        let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+        match cf with
+        | core.ops.control_flow.ControlFlow.Continue val =>
+          let s := alloc.vec.Vec.deref val
+          let o1 ← inst.op_type o s
+          match o1 with
+          | none => check.reject check.Syn (check.Site.Term t) check.Reason.OperatorType
+          | some ty =>
+            let s1 ← check.syn_of_ty ty
+            ok (core.result.Result.Ok s1)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            check.Syn (core.convert.FromSame check.Rejection) residual) = ok r ∧
+        ∀ syn, r = .Ok syn →
+          ∃ (args : alloc.vec.Vec program.Ty) (rt : program.Ty), args.val.length = ts.val.length ∧
+          (∀ k (h1 : k < ts.val.length) (h2 : k < args.val.length),
+            Sem syns.val[(ts.val[k]).val]! (absTy args.val[k])) ∧
+          inst.op_type o (alloc.vec.Vec.deref args) = ok (some rt) ∧
+          ∀ ty, Sem syn ty → ty = absTy rt := by
+    intro hp
+    obtain ⟨r, hr, hri⟩ := op_args_spec ts syns fb t hs hp
+    cases r with
+    | Err e => exact ⟨_, by simp [hr]; rfl, fun syn h => by cases h⟩
+    | Ok args =>
+      obtain ⟨hlen, hsem⟩ := hri args rfl
+      obtain ⟨ro, hro⟩ := hl.op_type o (alloc.vec.Vec.deref args)
+      cases ro with
+      | none => exact ⟨_, by simp [hr, hro]; rfl, fun syn h => by simp at h⟩
+      | some rt =>
+        refine ⟨_, by simp [hr, hro, syn_of_ty_eq]; rfl, fun syn h => ?_⟩
+        cases h
+        exact ⟨args, rt, hlen, hsem, hro, fun ty h => (sem_syn_of_ty _ ty).1 h⟩
+  cases fb with
+  | some ty =>
+    obtain ⟨r, hr, hri⟩ := args_path (Or.inl rfl)
+    refine ⟨r, ?_, fun syn h => Or.inl (hri syn h)⟩
+    simp only [hfb, bind_ok, core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true,
+      ite_false]
+    exact hr
+  | none =>
+    by_cases he : ts.val = []
+    · obtain ⟨r, hr, hri⟩ := args_path (Or.inr he)
+      have hlen : ts.length = 0 := by simp [Slice.length, he]
+      refine ⟨r, ?_, fun syn h => Or.inl (hri syn h)⟩
+      simp only [hfb, bind_ok, core.option.Option.is_none, Option.isNone_none, ite_true,
+        core.slice.Slice.is_empty, hlen, decide_true]
+      exact hr
+    · have hlen : ¬ ts.length = 0 := by simpa [Slice.length] using he
+      refine ⟨_, by simp [hfb, core.slice.Slice.is_empty, hlen, check.any_syn]; rfl, fun syn h => ?_⟩
       cases h
-      exact ⟨args, rt, hlen, hsem, hro, fun ty h => (sem_syn_of_ty _ ty).1 h⟩
+      refine Or.inr ⟨he, fun c hc ty => ?_⟩
+      obtain ⟨h0, hf0⟩ := hfbn rfl c hc
+      exact sem_free _ h0 hf0 ty
 
 theorem type_junction_spec (ts : Slice Usize) (syns : Slice check.Syn)
     (hs : ∀ c ∈ ts.val, c.val < syns.val.length) :

@@ -145,12 +145,16 @@ theorem typed_terms (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
     obtain ⟨c', hc', rfl⟩ := hcm
     exact child c'.2 _ (by simp [kidsOf]; exact Or.inr ⟨c'.1, hc'⟩) (hc ty hty c' hc')
   | Op o ts =>
-    obtain ⟨args, rt, hlen, hsem, hop, hrt⟩ := htl
-    rw [hrt ty hty]
-    refine .op (tys := args.val.map absTy) (by simp [hlen]) ?_ ⟨o, alloc.vec.Vec.deref args, rt, rfl, by simp, hop, rfl⟩
-    refine zip_typed (fun k h1 h2 => ?_)
-    simp only [List.getElem_map]
-    exact child _ _ (by simp [kidsOf]) (hsem k (by simpa using h1) (by simpa using h2))
+    rcases htl with ⟨args, rt, hlen, hsem, hop, hrt⟩ | ⟨hne, hall⟩
+    · rw [hrt ty hty]
+      refine .op (tys := args.val.map absTy) (by simp [hlen]) ?_ ⟨o, alloc.vec.Vec.deref args, rt, rfl, by simp, hop, rfl⟩
+      refine zip_typed (fun k h1 h2 => ?_)
+      simp only [List.getElem_map]
+      exact child _ _ (by simp [kidsOf]) (hsem k (by simpa using h1) (by simpa using h2))
+    · refine .opVeto (by simpa using hne) (fun c hc ty' => ?_)
+      simp only [List.mem_map] at hc
+      obtain ⟨c', hc', rfl⟩ := hc
+      exact child c' _ (by simp [kidsOf]; exact hc') (hall c' hc' ty')
   | And ts =>
     obtain ⟨hb, hbt⟩ := htl
     rw [hbt ty hty]

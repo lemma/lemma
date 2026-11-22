@@ -424,6 +424,8 @@ The core is defined and proven relative to these primitives. Each is a total fun
 
 Each primitive states the algebraic properties the proofs may rely on, for example commutativity of `+` on ℚ. The Rust implementations in `engine/src/computation/` are verified or tested against those properties separately.
 
+**Planned.** The approximate functions are not yet defined by this document: a result must be the correctly rounded value at 28 decimal digits or a veto, a function on ℚ that no library version can change, with its veto boundary stated here. See `PRECISION.md`.
+
 ## 9. Time
 
 - `now` in the surface is `?now`.

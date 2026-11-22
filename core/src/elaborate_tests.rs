@@ -875,6 +875,57 @@ fn a_range_literal_in_a_binding_is_sized_by_the_instance_it_binds() {
 }
 
 #[test]
+fn a_range_literal_in_a_rule_list_row_is_sized_by_the_row_it_binds() {
+    let item = "spec item\n\ndata rate: number\n\ndata credit: measure\n  -> unit coin: 1\n  -> unit token: rate\n\ndata band: credit range\n\n\nspec basket\n\nuses item\n";
+    for (band, width, low) in [
+        ("1 token...3 token", 4, 2),
+        ("1 coin...3 coin", 2, 1),
+        ("3 token...1 coin", 5, 1),
+    ] {
+        let elaborated = load(&format!(
+            "{item}\nrule lines:\n  item list\n  -> with rate: 2, band: {band}\n\nrule head:\n  lines -> first\n\nrule width:\n  head.band as coin as number\n\nrule low:\n  lower(head.band) as coin as number\n"
+        ));
+        let results = run(&elaborated, "basket", vec![]);
+        assert_eq!(outcome(&results, "width"), &number(width, 1), "{band}");
+        assert_eq!(outcome(&results, "low"), &number(low, 1), "{band}");
+    }
+}
+
+#[test]
+fn overlapping_range_literals_of_rule_list_rows_are_an_error() {
+    let errors = elaboration_errors(
+        "spec item\n\ndata credit: measure\n  -> unit coin: 1\n\ndata band: credit range\n\n\nspec basket\n\nuses item\n\nrule lines:\n  item list\n  -> key band\n  -> with band: 1 coin...3 coin\n  -> with band: 2 coin...5 coin\n",
+    );
+    assert!(
+        errors.contains("The rows 1 and 2 of 'row' have overlapping keys."),
+        "{errors}"
+    );
+}
+
+#[test]
+fn a_non_literal_end_in_a_rule_list_row_follows_strict_arguments() {
+    let errors = elaboration_errors(
+        "spec item\n\ndata rate: number\n\ndata credit: measure\n  -> unit token: rate\n\ndata band: credit range\n\ndata price: credit\n\n\nspec basket\n\nuses item\n  -> with rate: 3\n  -> with price: 1 token\n\nrule lines:\n  item list\n  -> with rate: 2, band: 1 token...item.price\n",
+    );
+    assert!(
+        errors.contains("'band' is sized by the scales of one instance"),
+        "{errors}"
+    );
+}
+
+#[test]
+fn a_ratio_range_literal_in_a_rule_list_row_takes_bare_numbers() {
+    let elaborated = load(
+        "spec row\n\ndata k: ratio range\n\n\nspec catalog\n\nuses row\n\nrule items:\n  row list\n  -> key k\n  -> with k: 0.1...0.5\n\nrule head:\n  items -> first\n\nrule low:\n  lower(head.k)\n",
+    );
+    let results = run(&elaborated, "catalog", vec![]);
+    assert_eq!(
+        outcome(&results, "low"),
+        &Outcome::Val(Value::Ratio(rational_new(1, 10)))
+    );
+}
+
+#[test]
 fn a_range_of_another_instance_does_not_fit_a_dynamic_parameter() {
     let errors = elaboration_errors(&format!(
         "{BUDGETS}\n\nspec shop\n\nuses a: pricing\n  -> with usd_rate: 2\n\nuses b: pricing\n  -> with budget: a.budget\n\nrule r:\n  lower b.budget\n"

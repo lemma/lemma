@@ -414,6 +414,15 @@ fn dependency_order(
 
 /// A unit in scope: its family and index, and the instance that sizes it when the
 /// family is imported and has a dynamic scale.
+/// What a `-> with` field value is elaborated against: the field's type, the
+/// units that size its literals, and where it is written.
+#[derive(Clone, Copy)]
+struct RowField<'a> {
+    expected: &'a Type,
+    units: &'a BTreeMap<String, UnitRef>,
+    source: &'a Source,
+}
+
 #[derive(Clone, Copy)]
 struct UnitRef {
     family: FamilyId,
@@ -1730,6 +1739,37 @@ impl Elaborator {
         }
     }
 
+    /// A `-> with` field value: a literal, and each literal end of a range
+    /// `a...b`, is sized by the row instance it binds (`CORE.md` 6.3, D4 of the
+    /// range design), as a literal row of a data list is. Any other value is an
+    /// argument of the rule's scope.
+    fn row_field(
+        &mut self,
+        scope: &Scope,
+        node: ExprRef<'_, ExpressionKind>,
+        field: &RowField<'_>,
+    ) -> TermId {
+        match node.kind() {
+            ExpressionKind::Literal(literal) => {
+                self.literal_with_units(literal, field.expected, field.units, field.source)
+            }
+            ExpressionKind::RangeLiteral(low, high) => {
+                let element = match field.expected {
+                    Type::Range(element) => (**element).clone(),
+                    other => other.clone(),
+                };
+                let ends = RowField {
+                    expected: &element,
+                    ..*field
+                };
+                let low = self.row_field(scope, node.child(*low), &ends);
+                let high = self.row_field(scope, node.child(*high), &ends);
+                self.builder.op(Op::RangeOf, vec![low, high])
+            }
+            _ => self.node(scope, node),
+        }
+    }
+
     /// Units for a row's literal fields: the row spec's own, then the importer's.
     /// A literal in a row is sized by the row instance it binds (`CORE.md` 6.3).
     fn row_literal_units(&self, scope: &Scope, row_def: DefId) -> BTreeMap<String, UnitRef> {
@@ -2020,12 +2060,12 @@ impl Elaborator {
                             let units = self.row_literal_units(scope, row_def);
                             let param_type =
                                 self.builder.program().def(row_def).params[index].ty.clone();
-                            let term = match node.child(*value).kind() {
-                                ExpressionKind::Literal(literal) => {
-                                    self.literal_with_units(literal, &param_type, &units, &source)
-                                }
-                                _ => self.node(scope, node.child(*value)),
+                            let row_field = RowField {
+                                expected: &param_type,
+                                units: &units,
+                                source: &source,
                             };
+                            let term = self.row_field(scope, node.child(*value), &row_field);
                             args.push((index, term));
                         }
                         vec![self.builder.apply(row_def, "with", args)]

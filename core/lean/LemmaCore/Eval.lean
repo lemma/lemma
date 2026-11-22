@@ -147,10 +147,202 @@ def rowsA (σ : Request S) (ev : Frame S → Term S → Analysis S) (fr : Frame 
     settled (.list ((List.range n).map (fun r =>
       Lazy.ready (.val (.inst (.mk rd (key ++ [toString (r + 1)]) [] fr.env))))))
   | some (.value _) => badRequestA key
+  | some (.measure _ _) => badRequestA key
   | none =>
     match pd.default with
     | some t => addDflt (ev fr t) [key]
     | none => mk (.val (.list [])) [] [] [key]
+
+/-! ## Measures (`CORE.md` 3.3, 7.11) -/
+
+/-- Whether a family's units all have literal scales. -/
+def Family.static (fam : Family S) : Bool :=
+  fam.units.all (fun sc => match sc with
+    | .lit _ => true
+    | .term _ => false)
+
+/-- The base magnitude a primitive on measures reads. -/
+def base : Value S → Value S
+  | .meas q _ _ _ => .scalar q
+  | v => v
+
+/-- The scale of unit `u` of family `F`, sized by owner `w`: a literal, or the unit's
+scale term evaluated in the owner's frame. -/
+def scaleA (ev : Frame S → Term S → Analysis S) (F u : Nat) (w : Option (Inst S)) : Analysis S :=
+  match P.families[F]? with
+  | some fam =>
+    match fam.units[u]? with
+    | some (.lit s) => settled (.scalar s)
+    | some (.term t) =>
+      match w with
+      | some i =>
+        if i.def_ = fam.owner then
+          match P.defs[fam.owner]? with
+          | some dd => ev (instFrame i dd) t
+          | none => bugA
+        else bugA
+      | none => bugA
+    | none => bugA
+  | none => bugA
+
+/-- Sizing magnitude `n` with a scale: a positive scale `s` gives base magnitude `n * s`. -/
+def sizeOutcome (n : S) (F u : Nat) (w : Option (Inst S)) : List (Value S) → Outcome S
+  | [.scalar s] =>
+    if pr.pos s then
+      match pr.mulS n s with
+      | some q => .val (.meas q F u w)
+      | none => .veto .computation
+    else .veto .computation
+  | _ => .veto .bug
+
+/-- The literal `n u` of family `F` sized by owner `w`. -/
+def sizedA (ev : Frame S → Term S → Analysis S) (n : S) (F u : Nat) (w : Option (Inst S)) :
+    Analysis S :=
+  strict [scaleA P ev F u w] (sizeOutcome pr n F u w)
+
+/-- The owner of a literal or of a fresh result, then `k` of it. -/
+def ownerA (ev : Frame S → Term S → Analysis S) (fr : Frame S) (own : OwnKind)
+    (owner : Option (Term S)) (k : Option (Inst S) → Analysis S) : Analysis S :=
+  match own with
+  | .static => k none
+  | .self => k (some fr.inst)
+  | .term =>
+    match owner with
+    | some t =>
+      let oa := ev fr t
+      dependent oa (restOf oa (fun v =>
+        match v with
+        | .inst i => k (some i)
+        | _ => bugA))
+    | none => bugA
+  | .callee => bugA
+
+/-- A conversion to unit `u`: the scale of `u` in the value's owner, positive. -/
+def convOutcome (q : S) (F u : Nat) (w : Option (Inst S)) (toNum : Bool) :
+    List (Value S) → Outcome S
+  | [.scalar s] =>
+    if pr.pos s then
+      if toNum then
+        match pr.divS q s with
+        | some x => .val (.scalar x)
+        | none => .veto .computation
+      else .val (.meas q F u w)
+    else .veto .computation
+  | _ => .veto .bug
+
+def convA (ev : Frame S → Term S → Analysis S) (v : Value S) (F u : Nat) (toNum : Bool) :
+    Analysis S :=
+  match v with
+  | .meas q F' _ w =>
+    if F' = F then strict [scaleA P ev F u w] (convOutcome pr q F u w toNum) else bugA
+  | _ => bugA
+
+/-- The family of the first measure among values. -/
+def measFam : List (Value S) → Option Nat
+  | [] => none
+  | .meas _ F _ _ :: _ => some F
+  | _ :: vs => measFam vs
+
+/-- A primitive's base magnitude as a measure of family `F` in unit `u` owned by `w`. -/
+def wrapM (F u : Nat) (w : Option (Inst S)) : PrimOut S → Outcome S
+  | .ok (.scalar q) => .val (.meas q F u w)
+  | .ok _ => .veto .bug
+  | .computation => .veto .computation
+  | .bug => .veto .bug
+
+/-- What a measure operation returns, from its operand values and the owner of a fresh
+result. -/
+def mopOutcome (o : Op) (res : MRes) (w : Option (Inst S)) (vs : List (Value S)) : Outcome S :=
+  let r := pr.apply o (vs.map base)
+  match res with
+  | .plain => primOutcome r
+  | .keep k =>
+    match vs[k]? with
+    | some (.meas _ F u wk) => wrapM F u wk r
+    | _ => .veto .bug
+  | .loose u =>
+    match measFam vs with
+    | some F => wrapM F u none r
+    | none => .veto .bug
+  | .fresh F u _ => wrapM F u w r
+
+def baseOf : Value S → Option S
+  | .meas q _ _ _ => some q
+  | _ => none
+
+/-- The sum of the base magnitudes. -/
+def mtotal (acc : S) : List (Value S) → Option S
+  | [] => some acc
+  | v :: vs =>
+    match baseOf v with
+    | some q =>
+      match pr.addS acc q with
+      | some a => mtotal a vs
+      | none => none
+    | none => none
+
+/-- The element with the least (`min`) or greatest base magnitude, the first on ties. -/
+def mpick (k : FoldKind) (acc : Value S) : List (Value S) → Option (Value S)
+  | [] => some acc
+  | x :: xs =>
+    match pr.compare (base x) (base acc) with
+    | some o =>
+      if (k = .min ∧ o = .lt) ∨ (k = .max ∧ o = .gt) then mpick k x xs else mpick k acc xs
+    | none => none
+
+/-- A fold over measure values: the sum or average of their base magnitudes with the
+family and unit of the first and the owner `res` gives, or the element `min` or `max`
+picks with its own owner. -/
+def mfoldOutcome (k : FoldKind) (res : MRes) : List (Value S) → Outcome S
+  | [] => .veto .bug
+  | v :: vs =>
+    match k with
+    | .min | .max =>
+      match mpick pr k v vs with
+      | some x => .val x
+      | none => .veto .computation
+    | .sum | .avg =>
+      match v with
+      | .meas q F u w =>
+        let total := mtotal pr q vs
+        let q' := match k with
+          | .avg => total.bind (fun t => pr.divS t (pr.ofNat (vs.length + 1)))
+          | _ => total
+        match q', res with
+        | some x, .keep _ => .val (.meas x F u w)
+        | some x, .loose u' => .val (.meas x F u' none)
+        | some _, _ => .veto .bug
+        | none, _ => .veto .computation
+      | _ => .veto .bug
+    | _ => .veto .bug
+
+/-- An argument as its parameter reads it: a literal sized by the instance it binds is
+evaluated with that instance's scales (`CORE.md` 6.3). -/
+def argA (ev : Frame S → Term S → Analysis S) (fr : Frame S) : Lazy S → Analysis S
+  | .eval _ (.measLit n F u .callee _) => sizedA P pr ev n F u (some fr.inst)
+  | e => force P pr C ev e
+
+/-- A request measure `n u` for a parameter: a unit of its family and a number, sized by
+the parameter's origin, the parameter's own instance, or no owner for a static family;
+anything else is a bad request. -/
+def reqMeasA (ev : Frame S → Term S → Analysis S) (fr : Frame S) (pd : ParamDecl S K)
+    (n : S) (u : Nat) (key : Key) : Analysis S :=
+  match pd.ty with
+  | .measure F _ =>
+    match P.families[F]? with
+    | some fam =>
+      if u < fam.units.length ∧ pr.number n = true then
+        match pd.origin with
+        | some t =>
+          let oa := ev fr t
+          dependent oa (restOf oa (fun v =>
+            match v with
+            | .inst i => sizedA P pr ev n F u (some i)
+            | _ => bugA))
+        | none => sizedA P pr ev n F u (if fam.static then none else some fr.inst)
+      else badRequestA key
+    | none => bugA
+  | _ => badRequestA key
 
 /-- A parameter, read in its instance's frame `fr` (`param` of `core/src/eval.rs`).
 A request value is checked against the parameter's type when read: one that does not
@@ -165,13 +357,14 @@ def paramA (σ : Request S) (ev : Frame S → Term S → Analysis S) (fr : Frame
   | .rows rd => rowsA σ ev fr pd rd
   | kind =>
     match lookup fr.inst.args i with
-    | some arg => refineA pr (force P pr C ev arg) bounds none pd.preds
+    | some arg => refineA pr (argA P pr C ev fr arg) bounds none pd.preds
     | none =>
       match σ key with
       | some (.value v) =>
         if fitsTy pr v pd.ty then refineA pr (settled (placeValue pr C v)) bounds (some key) pd.preds
         else badRequestA key
       | some (.rows _) => badRequestA key
+      | some (.measure n u) => refineA pr (reqMeasA P pr ev fr pd n u key) bounds (some key) pd.preds
       | none =>
         match pd.default, kind with
         | some t, _ => addDflt (refineA pr (ev fr t) bounds none pd.preds) [key]
@@ -364,6 +557,21 @@ def step (σ : Request S) (ev : Frame S → Term S → Analysis S) (fr : Frame S
       | _ => bugA))
   | .top l c => strict [ev fr l, ev fr c] (topOutcome pr)
   | .append l r => strict [ev fr l, ev fr r] appendOutcome
+  | .measLit n F u own owner => ownerA ev fr own owner (fun w => sizedA P pr ev n F u w)
+  | .conv e F u toNum =>
+    let ea := ev fr e
+    dependent ea (restOf ea (fun v => convA P pr ev v F u toNum))
+  | .mop o ts res owner =>
+    match res with
+    | .fresh _ _ own => ownerA ev fr own owner (fun w => strict (ts.map (ev fr)) (mopOutcome pr o res w))
+    | _ => strict (ts.map (ev fr)) (mopOutcome pr o res none)
+  | .mfold k l b body res zero =>
+    listOp P ev fr l b (fun es frs =>
+      match es, k, zero with
+      | [], .sum, some z => ev fr z
+      | [], .sum, none => bugA
+      | [], _, _ => mk (.veto .computation) [] [] []
+      | _, _, _ => strict (frs.map (ev · body)) (mfoldOutcome pr k res))
 
 def eval (σ : Request S) : Nat → Frame S → Term S → Analysis S
   | 0 => fun _ _ => mk (.veto .outOfFuel) [] [] []

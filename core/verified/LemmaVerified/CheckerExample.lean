@@ -488,6 +488,11 @@ def exPrim : LemmaCore.Prim Unit program.ScalarKind where
   ofNat _ := ()
   toNat _ := none
   fits _ _ := true
+  addS _ _ := none
+  mulS _ _ := none
+  divS _ _ := none
+  pos _ := false
+  number _ := true
 
 theorem exKinds : LawfulKinds exInst exPrim :=
   ⟨⟨fun _ => ⟨_, rfl⟩, fun _ _ => ⟨_, rfl⟩⟩, fun _ _ _ => rfl⟩

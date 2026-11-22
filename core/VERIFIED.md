@@ -167,3 +167,42 @@ Known incompleteness, against `core/src/check.rs`:
   all have every type vetoes and has every type, `LemmaCore.Typed.opVeto`.)
 - Measures are not modeled.
 
+
+## Measures in the model (in progress)
+
+Measures follow `CORE.md` 3.3 with the owner in the value. The model's forms:
+
+- **Families.** `Program.families`: per family its owner definition and its units, each
+  with a scale: a literal `s : S` or a term of the owner definition. A family whose units
+  are all literal is static.
+- **Values.** `Value.meas q F u w`: base magnitude `q : S`, family `F`, display unit `u`,
+  owner `w : Option Inst` (the instance whose scales size it; none for a static family,
+  and for a value of origin `several`).
+- **Types.** `Ty.measure F sized`: `sized` is that every value of the term has an owner
+  (or `F` is static), which a conversion to a dynamic unit needs. Origins (`CORE.md` 6.3)
+  are a separate static judgment, `Orig`, over terms: `·`, `one π` or `several`; typing
+  reads it where the origin decides the type (a sum is sized when both origins are one
+  and the same, a conversion to a dynamic unit needs `one π`).
+- **Terms.**
+  - `measLit n F u own ownTerm`: the literal `n u`, sized by its owner: `static`, `self`
+    (the frame's instance), `term` (the instance `ownTerm` evaluates to) or `callee` (the
+    instance whose parameter it binds: an argument thunk read by `paramA`, evaluated in the
+    callee's frame).
+  - `conv e F u toNum`: `e as u`, or `e in u` (`toNum`): the scale of `u` in the value's
+    owner; a scale that is not positive, or vetoes, vetoes.
+  - `mop o ts res ownTerm`: a primitive on measure operands, applied to their base
+    magnitudes, with the result described by `res`: `plain` (not a measure: comparisons,
+    a quotient of one family, a date shifted by a duration), `keep k` (the family, unit and
+    owner of operand `k`: scaling, `abs`, rounding, a sum of origin one), `loose u` (a sum
+    of origin several: no owner, literal unit `u`), `fresh G u own` (a product or power
+    into family `G`, unit `u`, owner from `own` and `ownTerm`).
+  - Folds over measures carry the same `res`; an empty sum is its zero literal.
+  - A request value of a measure parameter is a magnitude in a unit, sized by the
+    parameter's origin when read.
+- **Theorems.** Type soundness and termination cover the new forms; theorem 6
+  (dimension soundness) follows from the typing of `mop` and `conv`, which admits only
+  one family for `+`, `-`, comparisons and conversions; origin soundness states that a
+  term of origin `one π` evaluates to a value whose owner is the instance `π` evaluates to.
+
+Not covered yet: ranges of measures (`range(measure(F))`): a range is a primitive
+scalar, which cannot carry the owners of its ends.

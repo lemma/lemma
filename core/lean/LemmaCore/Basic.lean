@@ -10,8 +10,13 @@ Scalars (numbers, ratios, text, dates, times, ranges) are an abstract type `S`:
 the theorems hold for every implementation of the primitives (`CORE.md` 8).
 Booleans are concrete, because conditions branch on them.
 
-Not modeled yet: measures with scale environments (`MeasureLiteral`, `As`,
-`InUnit` and the measure cases of arithmetic) and date arithmetic with measures.
+Measures (`CORE.md` 3.3) carry their owner: `Value.meas q F u w` is the base magnitude
+`q`, family `F`, display unit `u` and the instance `w` whose scales size it. Scales are
+read lazily, in the owner's frame (`measLit`, `conv`); measure arithmetic applies the
+primitives to base magnitudes and describes its result (`mop`, `mfold`, `MRes`).
+
+Not modeled yet: ranges of measures, which are primitive scalars here and cannot carry
+the owners of their ends.
 -/
 
 namespace LemmaCore
@@ -34,6 +39,24 @@ inductive FoldKind where
 inductive Lit (S : Type) where
   | bool (b : Bool)
   | scalar (s : S)
+
+/-- How a measure literal, or a product into a family, finds the instance whose scales
+size it: none (a static family), the frame's instance, the instance a term evaluates to,
+or the instance whose parameter the literal binds (`CORE.md` 6.3). -/
+inductive OwnKind where
+  | static | self | term | callee
+  deriving DecidableEq
+
+/-- What a measure operation returns (`CORE.md` 4.2, 7.10): not a measure (`plain`), the
+family, unit and owner of operand `k` (`keep`), the operands' family without an owner in
+literal unit `u` (`loose`, origin `several`), or a fresh value of family `F` in unit `u`
+sized by `own` (`fresh`, a product or power into a named family). -/
+inductive MRes where
+  | plain
+  | keep (k : Nat)
+  | loose (u : Nat)
+  | fresh (F u : Nat) (own : OwnKind)
+  deriving DecidableEq
 
 inductive Term (S : Type) where
   | lit (l : Lit S)
@@ -69,6 +92,18 @@ inductive Term (S : Type) where
   | top (list : Term S) (count : Term S)
   | find (list : Term S) (binder : Nat) (body : Term S)
   | append (left right : Term S)
+  /-- The measure literal `n u` of family `F`, sized by its owner (`OwnKind`);
+  `owner` is the owner's term for `OwnKind.term`. -/
+  | measLit (n : S) (F u : Nat) (own : OwnKind) (owner : Option (Term S))
+  /-- `e as u` of family `F`, or `e in u` when `toNum`. -/
+  | conv (operand : Term S) (F u : Nat) (toNum : Bool)
+  /-- A primitive on measure operands, applied to their base magnitudes; `owner` is the
+  owner's term of a `fresh` result sized by a term. -/
+  | mop (op : Op) (operands : List (Term S)) (res : MRes) (owner : Option (Term S))
+  /-- A fold over measures: `sum`, `avg`, `min` or `max`; `zero` is the literal of an
+  empty sum. -/
+  | mfold (kind : FoldKind) (list : Term S) (binder : Nat) (body : Term S) (res : MRes)
+      (zero : Option (Term S))
 
 inductive Pred (S : Type) where
   | minimum (bound : Term S)
@@ -91,6 +126,8 @@ inductive Ty (K : Type) where
   | scalar (k : K)
   | list (t : Ty K)
   | inst (defs : List Nat)
+  /-- A measure of family `F`; `sized` when every value has an owner or `F` is static. -/
+  | measure (F : Nat) (sized : Bool)
 
 namespace Ty
 variable {K : Type}
@@ -108,6 +145,9 @@ structure ParamDecl (S K : Type) where
   ty : Ty K
   default : Option (Term S)
   preds : List (Pred S)
+  /-- For a measure of a family another definition owns: the term of this definition's
+  scope whose instance sizes a request value (`CORE.md` 6.3). -/
+  origin : Option (Term S) := none
 
 structure ResultDecl (S K : Type) where
   name : String
@@ -125,11 +165,22 @@ inductive RootBinding (S : Type) where
   | effective
   | global (term : Term S)
 
+/-- The scale of a unit: a literal, or a term of the family's owner definition. -/
+inductive Scale (S : Type) where
+  | lit (s : S)
+  | term (t : Term S)
+
+/-- A measure family: its owner definition and its units' scales. -/
+structure Family (S : Type) where
+  owner : Nat
+  units : List (Scale S)
+
 /-- `implicits` holds, per implicit parameter, its root binding and its type. -/
 structure Program (S K : Type) where
   defs : List (Def S K)
   implicits : List (RootBinding S × Ty K)
   binders : List String
+  families : List (Family S) := []
 
 /-! ## Values -/
 
@@ -155,6 +206,8 @@ mutual
     | scalar (s : S)
     | list (elements : List (Lazy S))
     | inst (i : Inst S)
+    /-- Base magnitude `q`, family `F`, display unit `u`, owner `w`. -/
+    | meas (q : S) (F u : Nat) (w : Option (Inst S))
 
   inductive Outcome (S : Type) where
     | val (v : Value S)
@@ -201,6 +254,8 @@ instance list (`RequestValue` of `core/src/eval.rs`). -/
 inductive ReqVal (S : Type) where
   | value (v : Value S)
   | rows (count : Nat)
+  /-- A measure: magnitude `n` in unit `u`, sized when its parameter is read. -/
+  | measure (n : S) (u : Nat)
 
 /-- A request: the value of each provided key. -/
 abbrev Request (S : Type) := Key → Option (ReqVal S)
@@ -226,6 +281,14 @@ structure Prim (S K : Type) where
   toNat : S → Option Nat
   /-- Whether a scalar is of a kind: decides the scalar typing of values. -/
   fits : S → K → Bool
+  /-- Arithmetic on base magnitudes and scales; `none` is a computation veto. -/
+  addS : S → S → Option S
+  mulS : S → S → Option S
+  divS : S → S → Option S
+  /-- A scale is usable: greater than zero. -/
+  pos : S → Bool
+  /-- A scalar is a number: a request magnitude must be. -/
+  number : S → Bool
 
 /-- `compare` is a total preorder on the values it compares: `sort`, `min` and `max`
 rely on it (`CORE.md` 3.4, 8). For dates, this holds because every date is compared

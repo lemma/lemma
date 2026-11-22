@@ -122,14 +122,18 @@ theorem typed_terms (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
   | Apply d nm args provides =>
     obtain ⟨dd, hdd, hargs, hprov, hty'⟩ := htl
     obtain ⟨es, rfl, hd⟩ := hty' ty hty
-    refine .apply (abs_def_get P hdd) hd ?_ ?_
-    · intro p hp pd hpd
+    refine .apply (abs_def_get P hdd) hd ?_ ?_ ?_
+    · intro p hp pd hpd _
       simp only [List.mem_map] at hp
       obtain ⟨a, ha, rfl⟩ := hp
       obtain ⟨pd0, hpd0, hs⟩ := hargs a ha
       rw [abs_param_get P hpd0] at hpd
       cases hpd
       exact child a.2 _ (by simp [kidsOf]; exact Or.inl ⟨a.1, ha⟩) hs
+    · intro p hp pd _ hc
+      simp only [List.mem_map] at hp
+      obtain ⟨a, _, rfl⟩ := hp
+      exact (absT_not_callee P _ _ hc).elim
     · intro p hp ty' hty''
       simp only [List.mem_map] at hp
       obtain ⟨a, ha, rfl⟩ := hp

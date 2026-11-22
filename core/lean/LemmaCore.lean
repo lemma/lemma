@@ -21,14 +21,15 @@ import LemmaCore.Provenance
 - `LemmaCore.Termination`: theorem 2 of `CORE.md`, with the ranking of terms and values.
 - `LemmaCore.Provenance`: theorem 4 of `CORE.md`, with the justification of veto reasons.
 
-Modeled: literals, `veto`, parameters (arguments, request values, defaults, lists and
+Modeled: measures with their owners (`CORE.md` 3.3: literals, conversions, measure
+arithmetic and folds, request measures, literals sized by the instance they bind),
+literals, `veto`, parameters (arguments, request values, defaults, lists and
 rows, refinements), results, element binders, implicit parameters with providers and
 root bindings (`?now`, `?effective`, globals), projection, application, version
 selection, primitive operators, `and`, `or`, `choose`, `is_veto`, list literals,
 `map`, folds, `filter`, `sort`, `top`, `find`, `first`, `last`, `append`.
 
-Not modeled yet: measures with scale environments and date arithmetic with measures
-(`MeasureLiteral`, `As`, `InUnit`).
+Not modeled yet: ranges of measures.
 
 Proven (`CORE.md` 12), with no axioms beyond Lean's standard ones:
 - 1, type soundness: `LemmaCore.type_soundness`. For a well-typed program
@@ -64,7 +65,12 @@ Proven (`CORE.md` 12), with no axioms beyond Lean's standard ones:
 - the asked keys of every term are among its open keys (`CORE.md` 10.3), which
   `Analysis::new` in `core/src/value.rs` asserts: `LemmaCore.ask_sub_opn`.
 
-To prove: 5 (explanation faithfulness), 6 (dimension soundness), 8 (sharing is invisible).
+- 6, dimension soundness: `LemmaCore.dimension_soundness`. In a well-typed program the
+  measure values a sum, difference or comparison combines are of one family; a
+  conversion is within one family by its typing.
+
+To prove: origin soundness (`CORE.md` 12.6); 5 and 8 are proven with proof 3
+(`core/VERIFIED.md`).
 
 Build with `nix develop -c lake build` in this directory.
 -/

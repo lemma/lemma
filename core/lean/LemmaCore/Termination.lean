@@ -73,6 +73,14 @@ def Term.size : Term S → Nat
   | .top l c => l.size + c.size + 1
   | .find l _ body => l.size + body.size + 1
   | .append l r => l.size + r.size + 1
+  | .measLit _ _ _ _ owner => Term.sizeP owner + 1
+  | .conv e _ _ _ => e.size + 1
+  | .mop _ ts _ owner => Term.sizeL ts + Term.sizeP owner + 1
+  | .mfold _ l _ body _ zero => l.size + body.size + Term.sizeP zero + 1
+
+def Term.sizeP : Option (Term S) → Nat
+  | none => 0
+  | some t => t.size
 
 def Term.sizeL : List (Term S) → Nat
   | [] => 0
@@ -153,6 +161,8 @@ inductive Member where
   | param (d i : Nat)
   | result (d i : Nat)
   | implicit (g : Nat)
+  /-- The scale term of unit `u` of family `F`. -/
+  | scale (F u : Nat)
 
 /-- A ranking context: per element binder in scope, innermost last, the bound of its list
 term, its element type, and whether its elements are request rows of the frame's
@@ -296,6 +306,20 @@ inductive Bnd : Nat → Option Nat → RCtx K → Nat → Term S → Ty K → Pr
       Bnd α pt Γ ρ (.top l c) (.list te)
   | append {α pt Γ ρ l r te} : Bnd α pt Γ ρ l (.list te) → Bnd α pt Γ ρ r (.list te) →
       Bnd α pt Γ ρ (.append l r) (.list te)
+  /-- A literal reads its unit's scale, of the scale's rank, and its owner's term. -/
+  | measLit {α pt Γ ρ n F u own owner ty ds} :
+      (∀ fam t, P.families[F]? = some fam → fam.units[u]? = some (.term t) →
+        Q.rank (.scale F u) < ρ) →
+      (∀ t, owner = some t → Bnd α pt Γ ρ t (.inst ds)) → Bnd α pt Γ ρ (.measLit n F u own owner) ty
+  | conv {α pt Γ ρ e F u toNum ty' ty} : Bnd α pt Γ ρ e ty' →
+      (∀ fam t, P.families[F]? = some fam → fam.units[u]? = some (.term t) →
+        Q.rank (.scale F u) < ρ) → Bnd α pt Γ ρ (.conv e F u toNum) ty
+  /-- `tys` gives each operand a type. -/
+  | mop {α pt Γ ρ o ts res owner ty ds} {tys : Term S → Ty K} : (∀ t ∈ ts, Bnd α pt Γ ρ t (tys t)) →
+      (∀ t, owner = some t → Bnd α pt Γ ρ t (.inst ds)) → Bnd α pt Γ ρ (.mop o ts res owner) ty
+  | mfold {α pt Γ ρ ρl k l b body res zero te ty} : ρl < ρ → Bnd α pt Γ ρl l (.list te) →
+      Bnd α pt (Γ.push b ρl te (rowList P l)) ρ body ty →
+      (∀ z, zero = some z → Bnd α pt Γ ρ z ty) → Bnd α pt Γ ρ (.mfold k l b body res zero) ty
 
 /-- A ranked program: every member's terms are bounded by its rank and the height of its
 definition, the bindings of an implicit by the implicit's rank, every term of the
@@ -321,6 +345,19 @@ structure Ranked : Prop where
   rows : ∀ (d : Nat) (dd : Def S K) (i : Nat) (pd : ParamDecl S K) (rd : Nat),
     P.defs[d]? = some dd → dd.params[i]? = some pd →
     pd.kind = .rows rd → ∃ ds, pd.ty = .list (.inst ds) ∧ rd ∈ ds
+  /-- A unit's scale term is bounded by its rank, in its owner's terms. -/
+  scales : ∀ (F : Nat) (fam : Family S) (u : Nat) (t : Term S), P.families[F]? = some fam →
+    fam.units[u]? = some (.term t) →
+    (∃ ty, Bnd P Q (Q.ht fam.owner) none [] (Q.rank (.scale F u)) t ty) ∧ t.size + 1 < Q.W
+  /-- A measure parameter's origin is bounded by the parameter's rank, and so are the
+  scales of its family's units. -/
+  origins : ∀ (d : Nat) (dd : Def S K) (i : Nat) (pd : ParamDecl S K) (t : Term S),
+    P.defs[d]? = some dd → dd.params[i]? = some pd → pd.origin = some t →
+    (∃ ds, Bnd P Q (Q.ht d) none [] (Q.rank (.param d i)) t (.inst ds)) ∧ t.size + 1 < Q.W
+  measParams : ∀ (d : Nat) (dd : Def S K) (i : Nat) (pd : ParamDecl S K) (F : Nat) (s : Bool)
+    (fam : Family S) (u : Nat) (t : Term S), P.defs[d]? = some dd → dd.params[i]? = some pd →
+    pd.ty = .measure F s → P.families[F]? = some fam → fam.units[u]? = some (.term t) →
+    Q.rank (.scale F u) < Q.rank (.param d i)
 
 end Judgment
 
@@ -344,6 +381,9 @@ mutual
     | nil {c ty} : ValR P Q c (.list []) ty
     | list {c es te} : (∀ e ∈ es, LazyR P Q c e te) → ValR P Q c (.list es) (.list te)
     | inst {c i ds ℓ η lam} : InstR P Q i ℓ η lam → i.def_ ∈ ds → ValR P Q c (.inst i) (.inst ds)
+    /-- A measure, without an owner or owned by a ranked instance. -/
+    | measNone {c q F u ty} : ValR P Q c (.meas q F u none) ty
+    | measSome {c q F u i ℓ η lam ty} : InstR P Q i ℓ η lam → ValR P Q c (.meas q F u (some i)) ty
 
   /-- A thunk with cap `c`: evaluating it has a measure below `c`. -/
   inductive LazyR (P : Program S K) (Q : Cfg) : Nat → Lazy S → Ty K → Prop
@@ -522,6 +562,8 @@ theorem ValR.mono {c c' : Nat} {v : Value S} {ty : Ty K} (h : ValR P Q c v ty)
   | nil => exact ValR.nil
   | list hes => exact ValR.list (fun e he => (hes e he).mono hc)
   | inst hi hm => exact ValR.inst hi hm
+  | measNone => exact ValR.measNone
+  | measSome hi => exact ValR.measSome hi
 
 theorem OutR.mono {c c' : Nat} {o : Outcome S} {ty : Ty K} (h : OutR P Q c o ty)
     (hc : c ≤ c') : OutR P Q c' o ty := by
@@ -1119,6 +1161,168 @@ theorem rowInst_R (hR : Ranked P Q) (hσ : ∀ k m, σ k = some (.rows m) → k.
   · simp only [List.length_append, List.length_singleton]; omega
   · unfold Cfg.hgt; simp only [List.length_append, List.length_singleton]; omega
 
+/-- The scale of a unit: a literal, or the scale term in the owner's frame, below the
+scale's band. -/
+theorem scaleA_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n n') {F u : Nat}
+    {w : Option (Inst S)} (hw : ∀ i, w = some i → ∃ ℓ η lam, InstR P Q i ℓ η lam)
+    (hc : ∀ fam t, P.families[F]? = some fam → fam.units[u]? = some (.term t) →
+      Q.band (Q.rank (.scale F u)) ≤ μ) :
+    scaleA P (eval P pr C σ n) F u w = scaleA P (eval P pr C σ n') F u w ∧
+      (scaleA P (eval P pr C σ n) F u w).outcome ≠ .veto .outOfFuel := by
+  unfold scaleA
+  split
+  · rename_i fam hfam
+    split
+    · exact ⟨rfl, by simp [settled, mk]⟩
+    · rename_i t ht
+      split
+      · rename_i i
+        split
+        · rename_i hdef
+          split
+          · rename_i dd hdd
+            obtain ⟨ℓ', η', lam', hi⟩ := hw i rfl
+            have hd' : P.defs[i.def_]? = some dd := by rw [hdef]; exact hdd
+            obtain ⟨⟨ty', hb⟩, hs⟩ := hR.scales F fam u t hfam ht
+            have hfr := instFrame_R hR hi hd'
+            rw [← hdef] at hb
+            have hlt := meas_lt_band Q (ρ := Q.rank (.scale F u)) (ℓ := 0)
+              (η := Q.hgt (instFrame i dd).inst.path) (s := t.size) (by unfold Cfg.lev; omega)
+              (hgt_lt Q _) (by omega)
+            obtain ⟨he, ho⟩ := call_agree (ℓ := 0) hev hfr hb
+              ⟨by simp; omega, by unfold Cfg.lev; omega, fun _ h => by cases h⟩
+              (Nat.lt_of_lt_of_le hlt (hc fam t hfam ht)) (Nat.le_refl _)
+            exact ⟨he, ho.ne⟩
+          · exact ⟨rfl, by simp [bugA, mk]⟩
+        · exact ⟨rfl, by simp [bugA, mk]⟩
+      · exact ⟨rfl, by simp [bugA, mk]⟩
+    · exact ⟨rfl, by simp [bugA, mk]⟩
+  · exact ⟨rfl, by simp [bugA, mk]⟩
+
+theorem ownerR {w : Option (Inst S)} (hw : ∀ i, w = some i → ∃ ℓ η lam, InstR P Q i ℓ η lam)
+    {c F u : Nat} {qq : S} {ty : Ty K} : ValR P Q c (.meas qq F u w) ty := by
+  cases w with
+  | none => exact ValR.measNone
+  | some i =>
+    obtain ⟨_, _, _, hi⟩ := hw i rfl
+    exact ValR.measSome hi
+
+theorem sizedA_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n n') {m : S} {F u : Nat}
+    {w : Option (Inst S)} {c : Nat} {ty : Ty K}
+    (hw : ∀ i, w = some i → ∃ ℓ η lam, InstR P Q i ℓ η lam)
+    (hc : ∀ fam t, P.families[F]? = some fam → fam.units[u]? = some (.term t) →
+      Q.band (Q.rank (.scale F u)) ≤ μ) :
+    Agree P Q c ty (sizedA P pr (eval P pr C σ n) m F u w) (sizedA P pr (eval P pr C σ n') m F u w) := by
+  obtain ⟨he, hne⟩ := scaleA_agree hR hev hw hc
+  apply strict_agree (xs := [()]) (F := fun _ => scaleA P (eval P pr C σ n) F u w)
+    (F' := fun _ => scaleA P (eval P pr C σ n') F u w) (fun _ _ => he) (fun _ _ => hne)
+  intro vs _
+  simp only [sizeOutcome]
+  split
+  · split
+    · split
+      · exact ownerR hw
+      · exact outR_veto (by simp)
+    · exact outR_veto (by simp)
+  · exact outR_veto (by simp)
+
+/-- A conversion of a ranked measure value. -/
+theorem convA_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n n') {v : Value S} {c' c : Nat}
+    {ty' ty : Ty K} {F u : Nat} {toNum : Bool} (hv : ValR P Q c' v ty')
+    (hc : ∀ fam t, P.families[F]? = some fam → fam.units[u]? = some (.term t) →
+      Q.band (Q.rank (.scale F u)) ≤ μ) :
+    Agree P Q c ty (convA P pr (eval P pr C σ n) v F u toNum) (convA P pr (eval P pr C σ n') v F u toNum) := by
+  unfold convA
+  split
+  · rename_i q F' u0 w
+    have hw : ∀ i, w = some i → ∃ ℓ η lam, InstR P Q i ℓ η lam := by
+      intro i h
+      subst h
+      cases hv with
+      | measSome hi => exact ⟨_, _, _, hi⟩
+    split
+    · rename_i hF
+      subst hF
+      obtain ⟨he, hne⟩ := scaleA_agree hR hev hw hc
+      apply strict_agree (xs := [()]) (F := fun _ => scaleA P (eval P pr C σ n) F' u w)
+        (F' := fun _ => scaleA P (eval P pr C σ n') F' u w) (fun _ _ => he) (fun _ _ => hne)
+      intro vs _
+      simp only [convOutcome]
+      split
+      · split
+        · split
+          · split
+            · exact ValR.scalar
+            · exact outR_veto (by simp)
+          · exact ownerR hw
+        · exact outR_veto (by simp)
+      · exact outR_veto (by simp)
+    · exact agree_bug
+  · exact agree_bug
+
+/-- An argument as its parameter reads it, in the parameter's instance frame. -/
+theorem argA_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n n') {fr : Frame S}
+    {e : Lazy S} {c : Nat} {ty : Ty K} (hfi : ∃ ℓ η lam, InstR P Q fr.inst ℓ η lam)
+    (he : LazyR P Q c e ty) (hc : c ≤ μ) :
+    Agree P Q c ty (argA P pr C (eval P pr C σ n) fr e) (argA P pr C (eval P pr C σ n') fr e) := by
+  unfold argA
+  split
+  · rename_i f m F u o
+    cases he with
+    | eval hfr hb hd hlt =>
+      cases hb with
+      | measLit hsc _ =>
+        refine sizedA_agree hR hev (fun i h => by obtain rfl := Option.some_inj.1 h; exact hfi) ?_
+        intro fam t hfam ht
+        exact Nat.le_trans (band_le Q (hsc fam t hfam ht)) (Nat.le_trans (Nat.le_of_lt hlt) hc)
+  · exact force_agree hR hev he hc
+
+/-- A request measure, sized by the parameter's origin or instance. -/
+theorem reqMeasA_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n n') {i : Inst S}
+    {ℓ η lo : Nat} {dd : Def S K} {j : Nat} {pd : ParamDecl S K} {m : S} {u : Nat} {key : Key}
+    (hi : InstR P Q i ℓ η lo) (hd : P.defs[i.def_]? = some dd) (hpd : dd.params[j]? = some pd)
+    (hμ : Q.meas (Q.rank (.param i.def_ j)) ℓ η (Q.W - 1) ≤ μ) :
+    Agree P Q (Q.meas (Q.rank (.param i.def_ j)) ℓ η (Q.W - 1)) pd.ty
+      (reqMeasA P pr (eval P pr C σ n) (instFrame i dd) pd m u key)
+      (reqMeasA P pr (eval P pr C σ n') (instFrame i dd) pd m u key) := by
+  have hfr := instFrame_R hR hi hd
+  unfold reqMeasA
+  split
+  · rename_i F s hty
+    have hsc : ∀ fam t, P.families[F]? = some fam → fam.units[u]? = some (.term t) →
+        Q.band (Q.rank (.scale F u)) ≤ μ := by
+      intro fam t hfam ht
+      have := hR.measParams _ dd j pd F s fam u t hd hpd hty hfam ht
+      exact Nat.le_trans (band_le Q this) hμ
+    split
+    · split
+      · split
+        · rename_i t ht
+          obtain ⟨⟨ds, hb⟩, hs⟩ := hR.origins _ dd j pd t hd hpd ht
+          have h1 := meas_mono Q (Nat.le_refl (Q.rank (.param i.def_ j))) (Nat.zero_le ℓ) hi.hgt_le
+            (Nat.le_refl t.size)
+          have h2 := meas_size Q (ρ := Q.rank (.param i.def_ j)) (ℓ := ℓ) (η := η)
+            (s := Q.W - 1) (s' := t.size) (by omega)
+          obtain ⟨he, ho⟩ := call_agree (ℓ := 0)
+            (c := Q.meas (Q.rank (.param i.def_ j)) ℓ η (Q.W - 1)) hev hfr hb
+            ⟨by simp; omega, by unfold Cfg.lev; omega, fun _ h => by cases h⟩
+            (by simp only [instFrame_inst]; omega) (by simp only [instFrame_inst]; omega)
+          apply dependent_agree he ho.ne
+          intro v hv
+          rw [hv] at ho
+          cases v with
+          | inst i' =>
+            obtain ⟨⟨_, _, _, hi'⟩, _⟩ := ValR.inst_elim ho
+            exact sizedA_agree hR hev (fun x h => by obtain rfl := Option.some_inj.1 h; exact ⟨_, _, _, hi'⟩) hsc
+          | _ => exact agree_bug
+        · exact sizedA_agree hR hev (fun x h => by
+            split at h
+            · cases h
+            · obtain rfl := Option.some_inj.1 h; exact ⟨_, _, _, hi⟩) hsc
+      · exact agree_veto (by simp)
+    · exact agree_bug
+  · exact agree_veto (by simp)
+
 theorem rowsA_agree (hR : Ranked P Q) (hσ : ∀ k m, σ k = some (.rows m) → k.length ≤ Q.L)
     (hev : GoodEv P Q pr C σ μ n n') {i : Inst S} {ℓ η lo : Nat} {dd : Def S K} {j : Nat}
     {pd : ParamDecl S K} {rd : Nat} (hi : InstR P Q i ℓ η lo) (hd : P.defs[i.def_]? = some dd)
@@ -1139,6 +1343,7 @@ theorem rowsA_agree (hR : Ranked P Q) (hσ : ∀ k m, σ k = some (.rows m) → 
     intro e he
     obtain ⟨r, _, rfl⟩ := List.mem_map.1 he
     exact LazyR.val (ValR.inst (rowInst_R hR hσ (r := r) hi hd hm).1 hrd) (Nat.le_refl _)
+  · exact agree_veto (by simp)
   · exact agree_veto (by simp)
   · split
     · rename_i t ht
@@ -1196,7 +1401,7 @@ theorem paramA_agree (hR : Ranked P Q) (hσ : ∀ k m, σ k = some (.rows m) →
   · split
     · rename_i arg harg
       have ha := hi.args j arg (lookup_mem harg) dd pd hd hpd
-      exact refineA_agree pr (force_agree hR hev ha hμ) hbeq hbne
+      exact refineA_agree pr (argA_agree hR hev ⟨_, _, _, hi⟩ ha hμ) hbeq hbne
     · split
       · rename_i v hv
         split
@@ -1209,8 +1414,10 @@ theorem paramA_agree (hR : Ranked P Q) (hσ : ∀ k m, σ k = some (.rows m) →
           | scalar s => exact Or.inr ⟨_, rfl⟩
           | list es => cases pd.ty <;> simp [fitsTy] at hfit
           | inst i => cases pd.ty <;> simp [fitsTy] at hfit
+          | meas _ _ _ _ => cases pd.ty <;> simp [fitsTy] at hfit
         · exact agree_veto (by simp)
       · exact agree_veto (by simp)
+      · exact refineA_agree pr (reqMeasA_agree hR hev hi hd hpd hμ) hbeq hbne
       · split
         · rename_i t ht
           obtain ⟨hb, hs⟩ := hR.defaults _ dd j pd t hd hpd ht
@@ -1297,6 +1504,7 @@ theorem rowList_elems (hR : Ranked P Q) (hσ : ∀ k m, σ k = some (.rows m) �
             obtain ⟨r, _, rfl⟩ := List.mem_map.1 he
             obtain ⟨hrow, hlt⟩ := rowInst_R hR hσ (r := r) hi hdd hcnt
             exact RowR.mk hrd hrow hlt
+          · simp [badRequestA, mk] at ho
           · simp [badRequestA, mk] at ho
           · rw [hdef] at ho
             simp only [mk, Outcome.isVal, Outcome.val.injEq, Value.list.injEq] at ho
@@ -1409,6 +1617,81 @@ theorem applyInst_R {fr : Frame S} {Γ : RCtx K} {α lam : Nat}
         exact PTB.eval hp hfr (Nat.lt_succ_self lam) hbt
           ⟨by omega, by unfold Cfg.lev; omega, fun _ _ => Nat.lt_succ_self lam⟩
       · exact (hfr.ptb g R e hp he).mono (Nat.le_succ lam)
+
+/-- A primitive's number as a measure with a ranked owner. -/
+theorem wrapM_R {po : PrimOut S} {F u : Nat} {w : Option (Inst S)} {c : Nat} {ty : Ty K}
+    (hw : ∀ i, w = some i → ∃ ℓ η lam, InstR P Q i ℓ η lam) : OutR P Q c (wrapM F u w po) ty := by
+  cases po with
+  | ok v =>
+    cases v with
+    | scalar q => exact ownerR hw
+    | _ => exact outR_veto (by simp)
+  | computation => exact outR_veto (by simp)
+  | bug => exact outR_veto (by simp)
+
+theorem meas_owner {c : Nat} {qq : S} {F u : Nat} {w : Option (Inst S)} {ty : Ty K}
+    (h : ValR P Q c (.meas qq F u w) ty) : ∀ i, w = some i → ∃ ℓ η lam, InstR P Q i ℓ η lam := by
+  intro i hi
+  subst hi
+  cases h with
+  | measSome hi => exact ⟨_, _, _, hi⟩
+
+/-- A measure operation's outcome over ranked operand values. -/
+theorem mopOutcome_R (hflat : PrimFlat pr) {o : Op} {res : MRes} {w : Option (Inst S)}
+    {vs : List (Value S)} {c : Nat} {ty : Ty K}
+    (hvs : ∀ v ∈ vs, ∃ ty', ValR P Q c v ty')
+    (hw : ∀ i, w = some i → ∃ ℓ η lam, InstR P Q i ℓ η lam) :
+    OutR P Q c (mopOutcome pr o res w vs) ty := by
+  unfold mopOutcome
+  split
+  · exact primOutcome_R (apply_R hflat o _)
+  · split
+    · rename_i k q F u wk hk
+      obtain ⟨ty', hv⟩ := hvs _ (List.mem_of_getElem? hk)
+      exact wrapM_R (meas_owner hv)
+    · exact outR_veto (by simp)
+  · split
+    · exact wrapM_R (fun i h => by cases h)
+    · exact outR_veto (by simp)
+  · exact wrapM_R hw
+
+/-- A fold over ranked measure values. -/
+theorem mfoldOutcome_R {k : FoldKind} {res : MRes} {vs : List (Value S)} {c : Nat} {ty : Ty K}
+    (hvs : ∀ v ∈ vs, ValR P Q c v ty) : OutR P Q c (mfoldOutcome pr k res vs) ty := by
+  cases vs with
+  | nil => exact outR_veto (by simp)
+  | cons v vs =>
+    have hv0 := hvs v List.mem_cons_self
+    have pick : ∀ x, mpick pr k v vs = some x → ValR P Q c x ty := by
+      intro x hx
+      rcases mpick_mem vs v x hx with rfl | hm
+      · exact hv0
+      · exact hvs x (List.mem_cons_of_mem _ hm)
+    have sums : (k = .sum ∨ k = .avg) → OutR P Q c (mfoldOutcome pr k res (v :: vs)) ty := by
+      intro hk
+      cases v with
+      | meas q F u w =>
+        have hw := meas_owner hv0
+        rcases hk with rfl | rfl <;> simp only [mfoldOutcome] <;> split <;>
+          first | exact ownerR hw | exact ownerR (fun i h => by cases h) | exact outR_veto (by simp)
+      | _ => rcases hk with rfl | rfl <;> exact outR_veto (by simp)
+    cases k with
+    | min =>
+      simp only [mfoldOutcome]
+      split
+      · rename_i x hx; exact pick x hx
+      · exact outR_veto (by simp)
+    | max =>
+      simp only [mfoldOutcome]
+      split
+      · rename_i x hx; exact pick x hx
+      · exact outR_veto (by simp)
+    | sum => exact sums (Or.inl rfl)
+    | avg => exact sums (Or.inr rfl)
+    | product => exact outR_veto (by simp)
+    | count => exact outR_veto (by simp)
+    | any => exact outR_veto (by simp)
+    | all => exact outR_veto (by simp)
 
 /-- `step` demands only ranked terms of smaller measure, on which fuels `n` and `n'` agree:
 the two steps agree, and the outcome is ranked with the term's measure as cap. -/
@@ -1898,6 +2181,116 @@ theorem step_good (hR : Ranked P Q) (hflat : PrimFlat pr)
         · exact ValR.elems ho1 e he
         · exact ValR.elems ho2 e he
       · exact outR_veto (by simp)
+  | @measLit _ _ _ _ m F u own owner _ ds hsc hown =>
+    simp only [step]
+    have hc : ∀ fam t, P.families[F]? = some fam → fam.units[u]? = some (.term t) →
+        Q.band (Q.rank (.scale F u)) ≤ Q.meas ρ ℓ (Q.hgt fr.inst.path) (Term.measLit m F u own owner).size :=
+      fun fam t hfam ht => bandle (hsc fam t hfam ht)
+    unfold ownerA
+    split
+    · exact sizedA_agree hR hev (fun i h => by cases h) hc
+    · exact sizedA_agree hR hev (fun i h => by obtain rfl := Option.some_inj.1 h; exact ⟨_, _, _, hi⟩) hc
+    · split
+      · rename_i t
+        have hsz : t.size < (Term.measLit m F u .term (some t)).size := by
+          simp only [Term.size, Term.sizeP]; omega
+        obtain ⟨he, ho⟩ := sub (hown t rfl) hsz
+        apply dependent_agree he ho.ne
+        intro v hv
+        rw [hv] at ho
+        cases v with
+        | inst i' =>
+          obtain ⟨⟨_, _, _, hi'⟩, _⟩ := ValR.inst_elim ho
+          exact sizedA_agree hR hev (fun x h => by obtain rfl := Option.some_inj.1 h; exact ⟨_, _, _, hi'⟩) hc
+        | _ => exact agree_bug
+      · exact agree_bug
+    · exact agree_bug
+  | @conv _ _ _ _ e F u toNum ty' _ he hsc =>
+    simp only [step]
+    have hsz : e.size < (Term.conv e F u toNum).size := by simp only [Term.size]; omega
+    obtain ⟨hae, ho⟩ := sub he hsz
+    apply dependent_agree hae ho.ne
+    intro v hv
+    rw [hv] at ho
+    exact convA_agree hR hev ho (fun fam t hfam ht => bandle (hsc fam t hfam ht))
+  | @mop _ _ _ _ o ts res owner _ ds tys hts hown =>
+    simp only [step]
+    have hsub : ∀ x ∈ ts, eval P pr C σ n fr x = eval P pr C σ n' fr x ∧
+        OutR P Q (Q.meas ρ ℓ (Q.hgt fr.inst.path) (Term.mop o ts res owner).size)
+          (eval P pr C σ n fr x).outcome (tys x) := by
+      intro x hx
+      have := Term.sizeL_le hx
+      exact sub (hts x hx) (by simp only [Term.size]; omega)
+    have hvals : ∀ (w : Option (Inst S)), (∀ i, w = some i → ∃ ℓ η lam, InstR P Q i ℓ η lam) →
+        Agree P Q (Q.meas ρ ℓ (Q.hgt fr.inst.path) (Term.mop o ts res owner).size) ty
+          (strict (ts.map (eval P pr C σ n fr)) (mopOutcome pr o res w))
+          (strict (ts.map (eval P pr C σ n' fr)) (mopOutcome pr o res w)) := by
+      intro w hw
+      apply strict_agree (fun x hx => (hsub x hx).1) (fun x hx => (hsub x hx).2.ne)
+      intro vs hvs
+      refine mopOutcome_R hflat (vals_of_map hvs (fun a ha v hv => ?_)) hw
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.1 ha
+      have := (hsub x hx).2
+      rw [hv] at this
+      exact ⟨_, this⟩
+    split
+    · rename_i F' u' own
+      unfold ownerA
+      split
+      · exact hvals none (fun i h => by cases h)
+      · exact hvals (some fr.inst) (fun i h => by obtain rfl := Option.some_inj.1 h; exact ⟨_, _, _, hi⟩)
+      · split
+        · rename_i t
+          have hsz : t.size < (Term.mop o ts (.fresh F' u' .term) (some t)).size := by
+            simp only [Term.size, Term.sizeP]; omega
+          obtain ⟨he, ho⟩ := sub (hown t rfl) hsz
+          apply dependent_agree he ho.ne
+          intro v hv
+          rw [hv] at ho
+          cases v with
+          | inst i' =>
+            obtain ⟨⟨_, _, _, hi'⟩, _⟩ := ValR.inst_elim ho
+            exact hvals (some i') (fun x h => by obtain rfl := Option.some_inj.1 h; exact ⟨_, _, _, hi'⟩)
+          | _ => exact agree_bug
+        · exact agree_bug
+      · exact agree_bug
+    · exact hvals none (fun i h => by cases h)
+  | @mfold _ _ _ _ ρl k l b body res zero te _ hρ hl hbd hz =>
+    simp only [step]
+    have hsz : (Term.mfold k l b body res zero).size = l.size + body.size + Term.sizeP zero + 1 := rfl
+    have hm := meas_rank Q (ρ' := ρl) (ℓ' := ℓ) (η' := Q.hgt fr.inst.path) (s' := l.size)
+      (ℓ := ℓ) (η := Q.hgt fr.inst.path) (s := (Term.mfold k l b body res zero).size) hρ hdl hh
+      (by omega)
+    apply listOp_agree hev hfr hl ⟨by omega, hdl, hdp⟩ hm
+    intro es name _ hes hv
+    have hfrs := elementFrames_R (name := name) (b := b) hfr
+      (fun e he => (hes e he).mono (Nat.le_of_lt (meas_lt_band Q hdl hh (by omega))))
+      (fun hr e he => rowList_elems hR hσ hfr hr hl (by have := hev.2.2.1; omega) hv e he)
+    have hbody : ∀ f ∈ elementFrames fr name b es,
+        Agree P Q (Q.meas ρ ℓ (Q.hgt fr.inst.path) (Term.mfold k l b body res zero).size) ty
+          (eval P pr C σ n f body) (eval P pr C σ n' f body) := by
+      intro f hf
+      have hinst := elementFrames_inst hf
+      exact call_agree hev (hfrs f hf) hbd ⟨by simp [RCtx.push]; omega, hdl, hdp⟩
+        (by rw [hinst]; exact meas_size Q (by omega))
+        (by rw [hinst]; exact Nat.le_of_lt (meas_size Q (by omega)))
+    cases es with
+    | nil =>
+      cases zero with
+      | none => cases k <;> first | exact agree_bug | exact agree_veto (by simp)
+      | some z =>
+        cases k
+        case sum => exact sub (hz z rfl) (by simp only [Term.size, Term.sizeP]; omega)
+        all_goals exact agree_veto (by simp)
+    | cons e es =>
+      dsimp only
+      apply strict_agree (fun f hf => (hbody f hf).1) (fun f hf => (hbody f hf).2.ne)
+      intro vs hvs
+      exact mfoldOutcome_R (vals_of_map hvs (fun a ha v hv => by
+        obtain ⟨f, hf, rfl⟩ := List.mem_map.1 ha
+        have := (hbody f hf).2
+        rw [hv] at this
+        exact this))
 
 /-- A read of a field of a ranked instance, in the instance's own frame, demands only
 smaller measures: the parameter's argument, request value, default and bounds, or the
@@ -2137,6 +2530,14 @@ example : Ranked partProgram partCfg where
       rcases i with _ | _ | i <;> simp at hp <;> subst hp <;> simp at hk
     subst hk
     exact ⟨[0], rfl, List.mem_singleton_self 0⟩
+  scales := by intro F fam u t h; simp [partProgram] at h
+  origins := by
+    intro d dd i pd t hd hp ho
+    rcases d with _ | d <;> simp [partProgram] at hd <;> subst hd <;>
+      rcases i with _ | _ | i <;> simp at hp <;> subst hp <;> simp at ho
+  measParams := by
+    intro d dd i pd F s fam u t hd hp hty hfam
+    simp [partProgram] at hfam
 
 /-- Pass-through of a global: the global `?g` of definition `R` (parameter `h`) is
 provided by the root as `R(h = (?g).h)`, passing the outer binding's field through, and
@@ -2160,6 +2561,7 @@ def passCfg : Cfg where
     | .implicit _ => 0
     | .param _ _ => 1
     | .result _ _ => 2
+    | .scale _ _ => 0
   ht
     | 0 => 1
     | _ => 0
@@ -2231,6 +2633,14 @@ example : Ranked passProgram passCfg where
     intro d dd i pd rd hd hp hk
     rcases d with _ | _ | d <;> simp [passProgram] at hd <;> subst hd <;>
       rcases i with _ | i <;> simp at hp <;> subst hp <;> simp at hk
+  scales := by intro F fam u t h; simp [passProgram] at h
+  origins := by
+    intro d dd i pd t hd hp ho
+    rcases d with _ | _ | d <;> simp [passProgram] at hd <;> subst hd <;>
+      rcases i with _ | i <;> simp at hp <;> subst hp <;> simp at ho
+  measParams := by
+    intro d dd i pd F s fam u t hd hp hty hfam
+    simp [passProgram] at hfam
 
 end Example
 

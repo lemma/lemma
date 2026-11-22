@@ -198,6 +198,7 @@ theorem rowsA_rel (hext : Extends σ σ') (hev : StableEv σ σ' ev ev') (fr : F
     cases rv with
     | rows n => exact RelA.refl _
     | value v => exact RelA.refl _
+    | measure n u => exact RelA.refl _
   | none =>
     cases hdf : pd.default with
     | some t =>
@@ -212,6 +213,67 @@ theorem rowsA_rel (hext : Extends σ σ') (hev : StableEv σ σ' ev ev') (fr : F
       rw [hk]
       exact Stable.of_eq rfl
 
+theorem scaleA_rel (hev : StableEv σ σ' ev ev') (F u : Nat) (w : Option (Inst S)) :
+    RelA σ σ' (scaleA P ev F u w) (scaleA P ev' F u w) := by
+  unfold scaleA
+  repeat' split
+  all_goals first | exact RelA.refl _ | exact hev _ _
+
+theorem sizedA_rel (hev : StableEv σ σ' ev ev') (n : S) (F u : Nat) (w : Option (Inst S)) :
+    RelA σ σ' (sizedA P pr ev n F u w) (sizedA P pr ev' n F u w) :=
+  strict_rel [()] (fun _ => scaleA P ev F u w) (fun _ => scaleA P ev' F u w)
+    (fun _ _ => scaleA_rel P hev F u w) _
+
+theorem ownerA_rel (hev : StableEv σ σ' ev ev') (fr : Frame S) (own : OwnKind)
+    (owner : Option (Term S)) {k k' : Option (Inst S) → Analysis S}
+    (hk : ∀ w, RelA σ σ' (k w) (k' w)) : RelA σ σ' (ownerA ev fr own owner k) (ownerA ev' fr own owner k') := by
+  unfold ownerA
+  split
+  · exact hk _
+  · exact hk _
+  · split
+    · apply dependent_rel (hev _ _)
+      intro v _
+      cases v with
+      | inst i => exact hk _
+      | _ => exact RelA.refl _
+    · exact RelA.refl _
+  · exact RelA.refl _
+
+theorem convA_rel (hev : StableEv σ σ' ev ev') (v : Value S) (F u : Nat) (toNum : Bool) :
+    RelA σ σ' (convA P pr ev v F u toNum) (convA P pr ev' v F u toNum) := by
+  unfold convA
+  split
+  · split
+    · exact strict_rel [()] (fun _ => scaleA P ev _ u _) (fun _ => scaleA P ev' _ u _)
+        (fun _ _ => scaleA_rel P hev _ u _) _
+    · exact RelA.refl _
+  · exact RelA.refl _
+
+theorem argA_rel (hev : StableEv σ σ' ev ev') (fr : Frame S) (e : Lazy S) :
+    RelA σ σ' (argA P pr C ev fr e) (argA P pr C ev' fr e) := by
+  unfold argA
+  split
+  · exact sizedA_rel P pr hev _ _ _ _
+  · exact force_rel P pr C hev _
+
+theorem reqMeasA_rel (hev : StableEv σ σ' ev ev') (fr : Frame S) (pd : ParamDecl S K) (n : S)
+    (u : Nat) (key : Key) : RelA σ σ' (reqMeasA P pr ev fr pd n u key) (reqMeasA P pr ev' fr pd n u key) := by
+  unfold reqMeasA
+  split
+  · split
+    · split
+      · split
+        · apply dependent_rel (hev _ _)
+          intro v _
+          cases v with
+          | inst i => exact sizedA_rel P pr hev _ _ _ _
+          | _ => exact RelA.refl _
+        · exact sizedA_rel P pr hev _ _ _ _
+      · exact RelA.refl _
+    · exact RelA.refl _
+  · exact RelA.refl _
+
 theorem paramA_rel (hext : Extends σ σ') (hev : StableEv σ σ' ev ev') (fr : Frame S)
     (pd : ParamDecl S K) (i : Nat) :
     RelA σ σ' (paramA P pr C σ ev fr pd i) (paramA P pr C σ' ev' fr pd i) := by
@@ -225,7 +287,7 @@ theorem paramA_rel (hext : Extends σ σ') (hev : StableEv σ σ' ev ev') (fr : 
     all_goals
       simp only []
       cases ha : lookup fr.inst.args i with
-      | some arg => exact refineA_rel pr _ _ _ (force_rel P pr C hev arg) hb _ _
+      | some arg => exact refineA_rel pr _ _ _ (argA_rel P pr C hev fr arg) hb _ _
       | none =>
         cases h : σ (fr.inst.path ++ [pd.name]) with
         | some rv =>
@@ -237,6 +299,7 @@ theorem paramA_rel (hext : Extends σ σ') (hev : StableEv σ σ' ev ev') (fr : 
             split
             · exact refineA_rel pr _ _ _ (RelA.refl _) hb _ _
             · exact RelA.refl _
+          | measure n u => exact refineA_rel pr _ _ _ (reqMeasA_rel P pr hev fr pd n u _) hb _ _
         | none =>
           cases hdf : pd.default with
           | some t =>
@@ -417,6 +480,27 @@ theorem step_stable (hext : Extends σ σ') (hev : StableEv σ σ' ev ev') :
     | _ => exact RelA.refl _
   | top l c => exact strict_rel [l, c] (ev fr) (ev' fr) (fun t _ => hev fr t) _
   | append l r => exact strict_rel [l, r] (ev fr) (ev' fr) (fun t _ => hev fr t) _
+  | measLit n F u own owner =>
+    exact ownerA_rel hev fr own owner (fun w => sizedA_rel P pr hev n F u w)
+  | conv e F u toNum =>
+    simp only [step]
+    apply dependent_rel (hev fr e)
+    intro v _
+    exact convA_rel P pr hev v F u toNum
+  | mop o ts res owner =>
+    simp only [step]
+    split
+    · exact ownerA_rel hev fr _ owner (fun w => strict_rel ts (ev fr) (ev' fr) (fun t _ => hev fr t) _)
+    · exact strict_rel ts (ev fr) (ev' fr) (fun t _ => hev fr t) _
+  | mfold k l b body res zero =>
+    simp only [step]
+    apply listOp_rel P hev fr l b
+    intro es frs
+    split
+    · exact hev _ _
+    · exact RelA.refl _
+    · exact RelA.refl _
+    · exact strict_rel frs (ev · body) (ev' · body) (fun f _ => hev f body) _
 
 end Step
 

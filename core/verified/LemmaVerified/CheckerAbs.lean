@@ -72,6 +72,21 @@ def absT (P : program.Program S) : Nat → Usize → LemmaCore.Term S
     | some tm => absNode P (absT P n) tm
     | none => .veto none
 
+/-- The checker's programs have no measures yet: no term is a literal sized by the
+instance it binds. -/
+theorem absNode_not_callee (P : program.Program S) (f : Usize → LemmaCore.Term S)
+    (tm : program.Term S) : ¬ LemmaCore.IsCallee (absNode P f tm) := by
+  rintro ⟨n, F, u, o, h⟩
+  cases tm <;> simp [absNode] at h
+
+theorem absT_not_callee (P : program.Program S) : ∀ m i, ¬ LemmaCore.IsCallee (absT P m i)
+  | 0, _ => by rintro ⟨_, _, _, _, h⟩; simp [absT] at h
+  | n + 1, i => by
+    unfold absT
+    split
+    · exact absNode_not_callee P _ _
+    · rintro ⟨_, _, _, _, h⟩; cases h
+
 /-- Term `i` of the program. -/
 def absTerm (P : program.Program S) (i : Usize) : LemmaCore.Term S := absT P P.terms.val.length i
 

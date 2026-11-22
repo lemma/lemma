@@ -31,6 +31,7 @@ def rankOf (R : check.Ranks) : LemmaCore.Member → Nat
   | .implicit g => match R.implicits.val[g]? with
     | some x => x.val
     | none => 0
+  | .scale _ _ => 0
 
 theorem rankOf_param (R : check.Ranks) (d i : Usize) : rankOf R (.param d.val i.val) = rp R d i := rfl
 theorem rankOf_result (R : check.Ranks) (d i : Usize) : rankOf R (.result d.val i.val) = rr R d i := rfl

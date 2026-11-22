@@ -194,6 +194,15 @@ def absBase : program.Base → LTy
 /-- `program.Ty` as `LemmaCore.Ty`. -/
 def absTy (t : program.Ty) : LTy := wrap t.lists.val (absBase t.base)
 
+theorem wrap_ne_measure (n : Nat) (b : program.Base) (F : Nat) (sz : Bool) :
+    wrap n (absBase b) ≠ .measure F sz := by
+  cases n with
+  | zero => cases b <;> simp [wrap, absBase]
+  | succ n => simp [wrap]
+
+theorem absTy_ne_measure (t : program.Ty) (F : Nat) (sz : Bool) : absTy t ≠ .measure F sz :=
+  wrap_ne_measure _ _ F sz
+
 /-- The types a synthesized type describes: a term of synthesized type `s` has every
 type `ty` with `Sem s ty`. -/
 def Sem (s : check.Syn) (ty : LTy) : Prop :=

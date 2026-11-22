@@ -14,6 +14,7 @@ any axiom other than `propext`, `Classical.choice` and `Quot.sound`.
 #print axioms LemmaCore.evaluate_terminates
 #print axioms LemmaCore.veto_provenance
 #print axioms LemmaCore.evaluate_provenance
+#print axioms LemmaCore.dimension_soundness
 #print axioms LemmaCore.stability
 #print axioms LemmaCore.intake
 #print axioms LemmaCore.ask_sub_opn

@@ -58,6 +58,14 @@ def Term.msgs : Term S → List (Option String)
   | .top l c => l.msgs ++ c.msgs
   | .find l _ body => l.msgs ++ body.msgs
   | .append l r => l.msgs ++ r.msgs
+  | .measLit _ _ _ _ owner => Term.msgsP owner
+  | .conv e _ _ _ => e.msgs
+  | .mop _ ts _ owner => Term.msgsL ts ++ Term.msgsP owner
+  | .mfold _ l _ body _ zero => l.msgs ++ body.msgs ++ Term.msgsP zero
+
+def Term.msgsP : Option (Term S) → List (Option String)
+  | none => []
+  | some t => t.msgs
 
 def Term.msgsL : List (Term S) → List (Option String)
   | [] => []
@@ -154,6 +162,8 @@ mutual
     | scalar {s} : ValP (.scalar s)
     | list {es} : (∀ e ∈ es, LazyP e) → ValP (.list es)
     | inst {i} : InstP i → ValP (.inst i)
+    | measNone {q F u} : ValP (.meas q F u none)
+    | measSome {q F u i} : InstP i → ValP (.meas q F u (some i))
 
   /-- A justified thunk: a justified outcome, or a term with messages in `M`. -/
   inductive LazyP : Lazy S → Prop
@@ -191,6 +201,10 @@ structure ProgIn (P : Program S K) : Prop where
     P.defs[d]? = some dd → (g, t) ∈ dd.providers → TermIn M t
   globals : ∀ (g : Nat) (t : Term S) (ty : Ty K),
     P.implicits[g]? = some (.global t, ty) → TermIn M t
+  scales : ∀ (F : Nat) (fam : Family S) (u : Nat) (t : Term S),
+    P.families[F]? = some fam → fam.units[u]? = some (.term t) → TermIn M t
+  origins : ∀ (d : Nat) (dd : Def S K) (i : Nat) (pd : ParamDecl S K) (t : Term S),
+    P.defs[d]? = some dd → dd.params[i]? = some pd → pd.origin = some t → TermIn M t
 
 end Prov
 
@@ -199,7 +213,8 @@ end Prov
 /-- The messages of the `veto` terms of a definition. -/
 def Def.msgs (dd : Def S K) : List (Option String) :=
   (dd.params.map (fun pd =>
-      (pd.default.map Term.msgs).getD [] ++ ((pd.preds.map predBounds).flatten.map Term.msgs).flatten)).flatten ++
+      (pd.default.map Term.msgs).getD [] ++ ((pd.preds.map predBounds).flatten.map Term.msgs).flatten ++
+        (pd.origin.map Term.msgs).getD [])).flatten ++
     (dd.results.map (fun r => r.body.msgs)).flatten ++
     (dd.providers.map (fun p => p.2.msgs)).flatten
 
@@ -207,9 +222,14 @@ def RootBinding.msgs : RootBinding S → List (Option String)
   | .global t => t.msgs
   | _ => []
 
+def Scale.msgs : Scale S → List (Option String)
+  | .lit _ => []
+  | .term t => t.msgs
+
 /-- The messages of the `veto` terms of a program. -/
 def progMsgs (P : Program S K) : List (Option String) :=
-  (P.defs.map Def.msgs).flatten ++ (P.implicits.map (fun b => b.1.msgs)).flatten
+  (P.defs.map Def.msgs).flatten ++ (P.implicits.map (fun b => b.1.msgs)).flatten ++
+    (P.families.map (fun fam => (fam.units.map Scale.msgs).flatten)).flatten
 
 theorem mem_flatten_map {α β : Type} {f : α → List β} {l : List α} {a : α} {b : β}
     (ha : a ∈ l) (hb : b ∈ f a) : b ∈ (l.map f).flatten :=
@@ -217,21 +237,26 @@ theorem mem_flatten_map {α β : Type} {f : α → List β} {l : List α} {a : �
 
 theorem def_msgs_sub (P : Program S K) {d : Nat} {dd : Def S K} (h : P.defs[d]? = some dd) :
     ∀ m ∈ dd.msgs, m ∈ progMsgs P := fun _ hm =>
-  List.mem_append_left _ (mem_flatten_map (List.mem_of_getElem? h) hm)
+  List.mem_append_left _ (List.mem_append_left _ (mem_flatten_map (List.mem_of_getElem? h) hm))
+
+theorem param_msgs_sub (P : Program S K) {d : Nat} {dd : Def S K} {i : Nat} {pd : ParamDecl S K}
+    (hd : P.defs[d]? = some dd) (hp : dd.params[i]? = some pd) {m : Option String}
+    (hm : m ∈ (pd.default.map Term.msgs).getD [] ++
+      ((pd.preds.map predBounds).flatten.map Term.msgs).flatten ++ (pd.origin.map Term.msgs).getD []) :
+    m ∈ progMsgs P :=
+  def_msgs_sub P hd m (List.mem_append_left _ (List.mem_append_left _
+    (mem_flatten_map (f := fun pd : ParamDecl S K => (pd.default.map Term.msgs).getD [] ++
+      ((pd.preds.map predBounds).flatten.map Term.msgs).flatten ++ (pd.origin.map Term.msgs).getD [])
+      (List.mem_of_getElem? hp) hm)))
 
 theorem progIn (P : Program S K) : ProgIn (progMsgs P) P where
   defaults := by
     intro d dd i pd t hd hp ht m hm
-    refine def_msgs_sub P hd m ?_
-    refine List.mem_append_left _ (List.mem_append_left _ ?_)
-    refine mem_flatten_map (List.mem_of_getElem? hp) (List.mem_append_left _ ?_)
-    simp [ht, hm]
+    exact param_msgs_sub P hd hp (List.mem_append_left _ (List.mem_append_left _ (by simp [ht, hm])))
   bounds := by
     intro d dd i pd t hd hp ht m hm
-    refine def_msgs_sub P hd m ?_
-    refine List.mem_append_left _ (List.mem_append_left _ ?_)
-    exact mem_flatten_map (List.mem_of_getElem? hp)
-      (List.mem_append_right _ (mem_flatten_map ht hm))
+    exact param_msgs_sub P hd hp (List.mem_append_left _ (List.mem_append_right _
+      (mem_flatten_map ht hm)))
   results := by
     intro d dd i r hd hr m hm
     exact def_msgs_sub P hd m (List.mem_append_left _
@@ -241,8 +266,15 @@ theorem progIn (P : Program S K) : ProgIn (progMsgs P) P where
     exact def_msgs_sub P hd m (List.mem_append_right _ (mem_flatten_map hp hm))
   globals := by
     intro g t ty h m hm
-    exact List.mem_append_right _ (mem_flatten_map (b := m) (f := fun b => b.1.msgs)
-      (List.mem_of_getElem? h) hm)
+    exact List.mem_append_left _ (List.mem_append_right _ (mem_flatten_map (b := m)
+      (f := fun b => b.1.msgs) (List.mem_of_getElem? h) hm))
+  scales := by
+    intro F fam u t hfam hu m hm
+    refine List.mem_append_right _ (mem_flatten_map (List.mem_of_getElem? hfam) ?_)
+    exact mem_flatten_map (f := Scale.msgs) (List.mem_of_getElem? hu) hm
+  origins := by
+    intro d dd i pd t hd hp ho m hm
+    exact param_msgs_sub P hd hp (List.mem_append_right _ (by simp [ho, hm]))
 
 /-! ## Combinators keep reasons justified -/
 
@@ -581,6 +613,177 @@ theorem refineA_prov {v : Analysis S} {bounds : List (Analysis S)} {key : Option
           · trivial
     · exact hv
 
+theorem ownerP {w : Option (Inst S)} (hw : ∀ i, w = some i → InstP σ M i) {qq : S} {F u : Nat} :
+    ValP σ M (.meas qq F u w) := by
+  cases w with
+  | none => exact ValP.measNone
+  | some i => exact ValP.measSome (hw i rfl)
+
+theorem scaleA_prov (hP : ProgIn M P) (hev : EvP σ M ev) {F u : Nat} {w : Option (Inst S)}
+    (hw : ∀ i, w = some i → InstP σ M i) : OutP σ M (scaleA P ev F u w).outcome := by
+  unfold scaleA
+  split
+  · rename_i fam hfam
+    split
+    · exact ValP.scalar
+    · rename_i t ht
+      split
+      · rename_i i
+        split
+        · split
+          · rename_i dd hdd
+            exact hev _ _ (instFrame_P hP (hw i rfl) hdd) (hP.scales F fam u t hfam ht)
+          · trivial
+        · trivial
+      · trivial
+    · trivial
+  · trivial
+
+theorem sizedA_prov (hP : ProgIn M P) (hev : EvP σ M ev) {m : S} {F u : Nat}
+    {w : Option (Inst S)} (hw : ∀ i, w = some i → InstP σ M i) :
+    OutP σ M (sizedA P pr ev m F u w).outcome := by
+  apply strict_prov
+  · intro a ha
+    simp only [List.mem_singleton] at ha
+    subst ha
+    exact scaleA_prov hP hev hw
+  · intro vs _
+    simp only [sizeOutcome]
+    split
+    · split
+      · split
+        · exact ownerP hw
+        · trivial
+      · trivial
+    · trivial
+
+theorem convA_prov (hP : ProgIn M P) (hev : EvP σ M ev) {v : Value S} {F u : Nat} {toNum : Bool}
+    (hv : ValP σ M v) : OutP σ M (convA P pr ev v F u toNum).outcome := by
+  unfold convA
+  split
+  · rename_i q F' u0 w
+    have hw : ∀ i, w = some i → InstP σ M i := by
+      intro i h
+      subst h
+      cases hv with
+      | measSome hi => exact hi
+    split
+    · apply strict_prov
+      · intro a ha
+        simp only [List.mem_singleton] at ha
+        subst ha
+        exact scaleA_prov hP hev hw
+      · intro vs _
+        simp only [convOutcome]
+        repeat' split
+        all_goals first | exact ValP.scalar | exact ownerP hw | trivial
+    · trivial
+  · trivial
+
+theorem argA_prov (hP : ProgIn M P) (hev : EvP σ M ev) {fr : Frame S} {e : Lazy S}
+    (hfr : FrameP σ M fr) (he : LazyP σ M e) : OutP σ M (argA P pr C ev fr e).outcome := by
+  unfold argA
+  split
+  · exact sizedA_prov hP hev (fun i h => by obtain rfl := Option.some_inj.1 h; exact hfr.inst)
+  · exact force_prov hP hev he
+
+theorem reqMeasA_prov (hP : ProgIn M P) (hev : EvP σ M ev) {fr : Frame S} {d : Nat}
+    {dd : Def S K} {i : Nat} {pd : ParamDecl S K} {m : S} {u : Nat} {key : Key}
+    (hfr : FrameP σ M fr) (hd : P.defs[d]? = some dd) (hpd : dd.params[i]? = some pd)
+    (hkey : σ key ≠ none) : OutP σ M (reqMeasA P pr ev fr pd m u key).outcome := by
+  unfold reqMeasA
+  split
+  · split
+    · split
+      · split
+        · rename_i t ht
+          apply dependent_prov (hev _ _ hfr (hP.origins d dd i pd t hd hpd ht))
+          intro v hv
+          have ho := hev _ _ hfr (hP.origins d dd i pd t hd hpd ht)
+          rw [hv] at ho
+          cases v with
+          | inst i' =>
+            cases ho with
+            | inst hi' => exact sizedA_prov hP hev (fun x h => by obtain rfl := Option.some_inj.1 h; exact hi')
+          | _ => trivial
+        · exact sizedA_prov hP hev (fun x h => by
+            split at h
+            · cases h
+            · obtain rfl := Option.some_inj.1 h; exact hfr.inst)
+      · exact hkey
+    · trivial
+  · exact hkey
+
+theorem wrapM_prov {po : PrimOut S} {F u : Nat} {w : Option (Inst S)}
+    (hw : ∀ i, w = some i → InstP σ M i) : OutP σ M (wrapM F u w po) := by
+  cases po with
+  | ok v =>
+    cases v with
+    | scalar q => exact ownerP hw
+    | _ => trivial
+  | computation => trivial
+  | bug => trivial
+
+theorem mopOutcome_prov {o : Op} {res : MRes} {w : Option (Inst S)} {vs : List (Value S)}
+    (hflat : PrimFlat pr) (hvs : ∀ v ∈ vs, ValP σ M v) (hw : ∀ i, w = some i → InstP σ M i) :
+    OutP σ M (mopOutcome pr o res w vs) := by
+  unfold mopOutcome
+  split
+  · exact primOutcome_prov hflat
+  · split
+    · rename_i k q F u wk hk
+      have hv := hvs _ (List.mem_of_getElem? hk)
+      refine wrapM_prov (fun i h => ?_)
+      subst h
+      cases hv with
+      | measSome hi => exact hi
+    · trivial
+  · split
+    · exact wrapM_prov (fun i h => by cases h)
+    · trivial
+  · exact wrapM_prov hw
+
+theorem mfoldOutcome_prov {k : FoldKind} {res : MRes} {vs : List (Value S)}
+    (hvs : ∀ v ∈ vs, ValP σ M v) : OutP σ M (mfoldOutcome pr k res vs) := by
+  cases vs with
+  | nil => simp only [mfoldOutcome]; trivial
+  | cons v vs =>
+    have hv0 := hvs v List.mem_cons_self
+    have pick : ∀ x, mpick pr k v vs = some x → ValP σ M x := by
+      intro x hx
+      rcases mpick_mem vs v x hx with rfl | hm
+      · exact hv0
+      · exact hvs x (List.mem_cons_of_mem _ hm)
+    have sums : (k = .sum ∨ k = .avg) → OutP σ M (mfoldOutcome pr k res (v :: vs)) := by
+      intro hk
+      cases v with
+      | meas q F u w =>
+        have hw : ∀ i, w = some i → InstP σ M i := by
+          intro i h
+          subst h
+          cases hv0 with
+          | measSome hi => exact hi
+        rcases hk with rfl | rfl <;> simp only [mfoldOutcome] <;> split <;>
+          first | exact ownerP hw | exact ownerP (fun i h => by cases h) | trivial
+      | _ => rcases hk with rfl | rfl <;> (simp only [mfoldOutcome]; trivial)
+    cases k with
+    | min =>
+      simp only [mfoldOutcome]
+      split
+      · rename_i x hx; exact pick x hx
+      · trivial
+    | max =>
+      simp only [mfoldOutcome]
+      split
+      · rename_i x hx; exact pick x hx
+      · trivial
+    | sum => exact sums (Or.inl rfl)
+    | avg => exact sums (Or.inr rfl)
+    | product => simp only [mfoldOutcome]; trivial
+    | count => simp only [mfoldOutcome]; trivial
+    | any => simp only [mfoldOutcome]; trivial
+    | all => simp only [mfoldOutcome]; trivial
+
 theorem rowsA_prov (hev : EvP σ M ev) (hP : ProgIn M P) {fr : Frame S} {d : Nat} {dd : Def S K}
     {i : Nat} {pd : ParamDecl S K} {rd : Nat} (hfr : FrameP σ M fr) (hd : P.defs[d]? = some dd)
     (hpd : dd.params[i]? = some pd) : OutP σ M (rowsA σ ev fr pd rd).outcome := by
@@ -593,6 +796,9 @@ theorem rowsA_prov (hev : EvP σ M ev) (hP : ProgIn M P) {fr : Frame S} {d : Nat
     obtain ⟨r, _, rfl⟩ := List.mem_map.1 he
     exact LazyP.val (ValP.inst (InstP.mk (by intro j e h; cases h) hfr.env))
   next v hv =>
+    show σ _ ≠ none
+    rw [hv]; simp
+  next n u hv =>
     show σ _ ≠ none
     rw [hv]; simp
   next hv =>
@@ -614,7 +820,7 @@ theorem paramA_prov (hev : EvP σ M ev) (hP : ProgIn M P) {fr : Frame S} {d : Na
   next hk =>
     split
     next arg harg =>
-      exact refineA_prov (force_prov hP hev (hfr.inst.args i arg (lookup_mem harg))) hbs
+      exact refineA_prov (argA_prov hP hev hfr (hfr.inst.args i arg (lookup_mem harg))) hbs
         (fun k h => by cases h)
     next harg =>
       split
@@ -628,12 +834,16 @@ theorem paramA_prov (hev : EvP σ M ev) (hP : ProgIn M P) {fr : Frame S} {d : Na
           | scalar s => exact ValP.scalar
           | list es => cases pd.ty <;> simp [fitsTy] at hfit
           | inst i => cases pd.ty <;> simp [fitsTy] at hfit
+          | meas _ _ _ _ => cases pd.ty <;> simp [fitsTy] at hfit
         next hfit =>
           show σ _ ≠ none
           rw [hv]; simp
       next n hv =>
         show σ _ ≠ none
         rw [hv]; simp
+      next n u hv =>
+        exact refineA_prov (reqMeasA_prov hP hev hfr hd hpd (by rw [hv]; simp)) hbs
+          (fun k h => by cases h; rw [hv]; simp)
       next hv =>
         split
         next t ht =>
@@ -1022,6 +1232,89 @@ theorem step_prov (hflat : PrimFlat pr) (hP : ProgIn M P) (hev : EvP σ M ev) :
             · exact hes1 e he
             · exact hes2 e he
       · trivial
+  | measLit n F u own owner =>
+    simp only [step]
+    unfold ownerA
+    split
+    · exact sizedA_prov hP hev (fun i h => by cases h)
+    · exact sizedA_prov hP hev (fun i h => by obtain rfl := Option.some_inj.1 h; exact hfr.inst)
+    · split
+      · rename_i t
+        have hot : TermIn M t := fun m hm => ht m (by simp only [Term.msgs, Term.msgsP]; exact hm)
+        apply dependent_prov (hev _ _ hfr hot)
+        intro v hv
+        have ho := hev _ _ hfr hot
+        rw [hv] at ho
+        cases v with
+        | inst i' =>
+          cases ho with
+          | inst hi' => exact sizedA_prov hP hev (fun x h => by obtain rfl := Option.some_inj.1 h; exact hi')
+        | _ => trivial
+      · trivial
+    · trivial
+  | conv e F u toNum =>
+    simp only [step]
+    have ho0 := sub (t' := e) (fun m hm => hm)
+    apply dependent_prov ho0
+    intro v hv
+    have ho := ho0
+    rw [hv] at ho
+    exact convA_prov hP hev ho
+  | mop o ts res owner =>
+    simp only [step]
+    have hts : ∀ a ∈ ts.map (ev fr), OutP σ M a.outcome := by
+      intro a ha
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.1 ha
+      exact sub (fun m hm => by simp only [Term.msgs]; exact List.mem_append_left _ (msgsL_sub hx m hm))
+    have hvals : ∀ w, (∀ i, w = some i → InstP σ M i) →
+        OutP σ M (strict (ts.map (ev fr)) (mopOutcome pr o res w)).outcome := by
+      intro w hw
+      apply strict_prov hts
+      intro vs hvs
+      exact mopOutcome_prov hflat hvs hw
+    split
+    · unfold ownerA
+      split
+      · exact hvals none (fun i h => by cases h)
+      · exact hvals (some fr.inst) (fun i h => by obtain rfl := Option.some_inj.1 h; exact hfr.inst)
+      · split
+        · rename_i t
+          have hot : TermIn M t := fun m hm => ht m (by
+            simp only [Term.msgs, Term.msgsP]; exact List.mem_append_right _ hm)
+          apply dependent_prov (hev _ _ hfr hot)
+          intro v hv
+          have ho := hev _ _ hfr hot
+          rw [hv] at ho
+          cases v with
+          | inst i' =>
+            cases ho with
+            | inst hi' => exact hvals (some i') (fun x h => by obtain rfl := Option.some_inj.1 h; exact hi')
+          | _ => trivial
+        · trivial
+      · trivial
+    · exact hvals none (fun i h => by cases h)
+  | mfold k l b body res zero =>
+    simp only [step]
+    apply listOp_prov hev hfr (fun m hm => ht m (by
+      simp only [Term.msgs]; exact List.mem_append_left _ (List.mem_append_left _ hm)))
+    intro es name hes
+    cases es with
+    | nil =>
+      cases zero with
+      | none => cases k <;> trivial
+      | some z =>
+        cases k
+        case sum => exact hev _ _ hfr (fun m hm => ht m (by
+          simp only [Term.msgs, Term.msgsP]; exact List.mem_append_right _ hm))
+        all_goals trivial
+    | cons e es =>
+      apply strict_prov
+      · intro a ha
+        obtain ⟨f, hf, rfl⟩ := List.mem_map.1 ha
+        exact hev _ _ (elementFrames_P hfr hes f hf) (fun m hm => ht m (by
+          simp only [Term.msgs]; exact List.mem_append_left _ (List.mem_append_right _ hm)))
+      · intro vs hvs
+        exact mfoldOutcome_prov hvs
 
 end Step
 

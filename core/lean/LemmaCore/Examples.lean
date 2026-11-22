@@ -40,6 +40,11 @@ def examplePrim : Prim Int Unit where
   ofNat n := Int.ofNat n
   toNat s := if 0 ≤ s then some s.toNat else none
   fits _ _ := true
+  addS a b := some (a + b)
+  mulS a b := some (a * b)
+  divS a b := if b = 0 then none else some (a / b)
+  pos s := decide (0 < s)
+  number _ := true
 
 def exampleTyping : PrimTyping Unit where
   opTy o args result :=
@@ -71,6 +76,10 @@ theorem example_primSound : PrimSound examplePrim exampleTyping where
       split at h <;> cases h <;> simp_all [fitsTy, examplePrim]
   place := fun _ _ _ h => h
   ofNat := fun _ => rfl
+  addS := fun _ _ _ _ _ _ => rfl
+  mulS := fun _ _ _ _ _ _ => rfl
+  divS := fun _ _ _ _ _ _ => rfl
+  number := fun _ h => h
 
 theorem example_rootOK : RootOK examplePrim exampleTyping exampleCtx := ⟨rfl, rfl⟩
 
@@ -108,7 +117,8 @@ theorem example_wtProgram : WTProgram exampleProgram examplePrim exampleTyping 0
     subst hd
     simp at hp
     subst hp
-    exact ⟨(fun _ h => by cases h), (fun h => by cases h)⟩
+    exact ⟨(fun _ h => by cases h), (fun h => by cases h), (fun _ _ h => by cases h)⟩
+  families := by intro F fam h; simp [exampleProgram] at h
   defaults := by
     intro d dd pd t hd hp ht
     rcases d with _ | d <;> simp [exampleProgram] at hd

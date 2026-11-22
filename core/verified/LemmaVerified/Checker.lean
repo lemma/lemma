@@ -156,7 +156,7 @@ theorem check_sound (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
     | none => exact hnone hty
     | some t0 => rw [ht t0 hty]; exact hm.2.2.2 t0 hty
   refine ⟨fun root hroot => ?_, ?_⟩
-  · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · -- params
       intro d dd pd hd hpd
       obtain ⟨du, dd0, rfl, hdd0, rfl⟩ := getdef d dd hd
@@ -185,6 +185,11 @@ theorem check_sound (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
           obtain ⟨k, hk⟩ : ∃ k, pd0.ty.lists.val = k + 1 := ⟨pd0.ty.lists.val - 1, by omega⟩
           exact ⟨wrap k (absBase pd0.ty.base), by simp [absTy, hk, wrap]⟩
         · rw [hkk] at hlist; cases hlist
+      · intro F sz hty
+        exact (absTy_ne_measure _ F sz hty).elim
+    · -- families: the checker's programs have none
+      intro F fam h
+      simp [absProgram] at h
     · -- defaults
       intro d dd pd t hd hpd ht
       obtain ⟨du, dd0, rfl, hdd0, rfl⟩ := getdef d dd hd
@@ -275,7 +280,7 @@ theorem check_sound (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
       · show _ < width P + 1
         have := size_lt_width P a ha
         omega
-    refine ⟨fun d => ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨fun d => ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · -- heights
       show htOf c.heights.val d ≤ heightBound c
       unfold htOf heightBound
@@ -424,5 +429,18 @@ theorem check_sound (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
         subst hk'
         obtain ⟨-, hl1, ds, hb, hds⟩ := hkind
         exact ⟨[rd0.val], by simp [absTy, hl1, hb, absBase, ids, hds, wrap], by simp⟩
+    · -- scales: the checker's programs have no families
+      intro F fam u t h
+      simp [absProgram] at h
+    · -- origins: the checker's parameters have none
+      intro d dd i pd t hd hpd ho
+      obtain ⟨du, dd0, rfl, hdd0, rfl⟩ := getdef d dd hd
+      obtain ⟨iu, pd0, rfl, hpd0, rfl⟩ := get_param dd0 i pd hpd
+      simp [absParam] at ho
+    · -- measure parameters: none
+      intro d dd i pd F sz fam u t hd hpd hty
+      obtain ⟨du, dd0, rfl, hdd0, rfl⟩ := getdef d dd hd
+      obtain ⟨iu, pd0, rfl, hpd0, rfl⟩ := get_param dd0 i pd hpd
+      exact (absTy_ne_measure _ F sz hty).elim
 
 end LemmaVerified

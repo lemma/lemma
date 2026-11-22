@@ -152,9 +152,73 @@ theorem rowsA_sub (hev : SubEv ev) (fr : Frame S) (pd : ParamDecl S K) (rd : Nat
   split
   · exact settled_sub _
   · exact badRequestA_sub _
+  · exact badRequestA_sub _
   · split
     · exact addDflt_sub _ (hev _ _)
     · exact mk_sub (fun _ _ hk => by simp at hk)
+
+theorem scaleA_sub (hev : SubEv ev) (F u : Nat) (w : Option (Inst S)) :
+    SubA (scaleA P ev F u w) := by
+  unfold scaleA
+  repeat' split
+  all_goals first | exact settled_sub _ | exact hev _ _ | exact bugA_sub
+
+theorem sizedA_sub (hev : SubEv ev) (n : S) (F u : Nat) (w : Option (Inst S)) :
+    SubA (sizedA P pr ev n F u w) :=
+  strict_sub _ (fun a ha => by
+    simp only [List.mem_singleton] at ha
+    subst ha
+    exact scaleA_sub P hev F u w) _
+
+theorem ownerA_sub (hev : SubEv ev) (fr : Frame S) (own : OwnKind) (owner : Option (Term S))
+    {k : Option (Inst S) → Analysis S} (hk : ∀ w, SubA (k w)) : SubA (ownerA ev fr own owner k) := by
+  unfold ownerA
+  split
+  · exact hk _
+  · exact hk _
+  · split
+    · apply dependent_sub (hev _ _)
+      intro v _
+      split
+      · exact hk _
+      · exact bugA_sub
+    · exact bugA_sub
+  · exact bugA_sub
+
+theorem convA_sub (hev : SubEv ev) (v : Value S) (F u : Nat) (toNum : Bool) :
+    SubA (convA P pr ev v F u toNum) := by
+  unfold convA
+  split
+  · split
+    · exact strict_sub _ (fun a ha => by
+        simp only [List.mem_singleton] at ha
+        subst ha
+        exact scaleA_sub P hev _ _ _) _
+    · exact bugA_sub
+  · exact bugA_sub
+
+theorem argA_sub (hev : SubEv ev) (fr : Frame S) (e : Lazy S) : SubA (argA P pr C ev fr e) := by
+  unfold argA
+  split
+  · exact sizedA_sub P pr hev _ _ _ _
+  · exact force_sub P pr C hev _
+
+theorem reqMeasA_sub (hev : SubEv ev) (fr : Frame S) (pd : ParamDecl S K) (n : S) (u : Nat)
+    (key : Key) : SubA (reqMeasA P pr ev fr pd n u key) := by
+  unfold reqMeasA
+  split
+  · split
+    · split
+      · split
+        · apply dependent_sub (hev _ _)
+          intro v _
+          split
+          · exact sizedA_sub P pr hev _ _ _ _
+          · exact bugA_sub
+        · exact sizedA_sub P pr hev _ _ _ _
+      · exact badRequestA_sub _
+    · exact bugA_sub
+  · exact badRequestA_sub _
 
 theorem paramA_sub (hev : SubEv ev) (fr : Frame S) (pd : ParamDecl S K) (i : Nat) :
     SubA (paramA P pr C σ ev fr pd i) := by
@@ -167,12 +231,13 @@ theorem paramA_sub (hev : SubEv ev) (fr : Frame S) (pd : ParamDecl S K) (i : Nat
   split
   · exact rowsA_sub hev fr pd _
   · split
-    · exact refineA_sub pr (force_sub P pr C hev _) hb _ _
+    · exact refineA_sub pr (argA_sub P pr C hev _ _) hb _ _
     · split
       · split
         · exact refineA_sub pr (settled_sub _) hb _ _
         · exact badRequestA_sub _
       · exact badRequestA_sub _
+      · exact refineA_sub pr (reqMeasA_sub P pr hev _ _ _ _ _) hb _ _
       · split
         · exact addDflt_sub _ (refineA_sub pr (hev _ _) hb _ _)
         · exact mk_sub (fun _ _ hk => by simp at hk)
@@ -345,6 +410,31 @@ theorem step_sub (hev : SubEv ev) : SubEv (step P pr C σ ev) := by
     exact strict_sub _ (fun a ha => by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
       rcases ha with rfl | rfl <;> exact hev _ _) _
+  | measLit n F u own owner =>
+    exact ownerA_sub hev fr own owner (fun w => sizedA_sub P pr hev n F u w)
+  | conv e F u toNum =>
+    simp only [step]
+    apply dependent_sub (hev fr e)
+    intro v _
+    exact convA_sub P pr hev v F u toNum
+  | mop o ts res owner =>
+    simp only [step]
+    have hts : ∀ a ∈ ts.map (ev fr), SubA a := by
+      intro a ha
+      obtain ⟨t, _, rfl⟩ := List.mem_map.1 ha
+      exact hev fr t
+    split
+    · exact ownerA_sub hev fr _ owner (fun w => strict_sub _ hts _)
+    · exact strict_sub _ hts _
+  | mfold k l b body res zero =>
+    simp only [step]
+    apply listOp_sub P hev fr l b
+    intro es frs
+    split
+    · exact hev _ _
+    · exact bugA_sub
+    · exact mk_sub (fun _ _ hk => by simp at hk)
+    · exact strict_sub _ (hmap frs body) _
 
 end Step
 

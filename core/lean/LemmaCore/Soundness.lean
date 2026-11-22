@@ -56,11 +56,15 @@ section Typing
 variable (P : Program S K) (pr : Prim S K) (T : PrimTyping K)
 
 /-- A type with an order (`CORE.md` 4.1): an ordered scalar kind or a measure. Booleans,
-lists and instances have none. -/
+lists, instances and ranges of measures have none (`ordered` of `core/src/check.rs`
+excludes `Range`). -/
 def OrdTy : Ty K → Prop
   | .scalar k => T.ordered k = true
   | .measure _ _ => True
-  | _ => False
+  | .bool => False
+  | .list _ => False
+  | .inst _ => False
+  | .mrange _ _ => False
 
 /-- The side conditions of a `sum`, `avg`, `product`, `min` or `max` fold over elements
 of type `ty`: the operators it applies are typed, an empty `sum` has a zero of the type,
@@ -88,23 +92,40 @@ def measFamTy : List (Ty K) → Option Nat
   | _ :: tys => measFamTy tys
 
 /-- The operators that combine measures of one dimension (`CORE.md` 4.2): sums,
-differences and comparisons. -/
+differences, comparisons, range construction and range membership. -/
 def Op.additive : Op → Bool
-  | .add | .sub | .gt | .lt | .ge | .le | .is | .isNot => true
+  | .add | .sub | .gt | .lt | .ge | .le | .is | .isNot | .rangeOf | .inRange => true
   | _ => false
 
-/-- The measure operands of an additive operator are of one family. -/
-def OneFam (o : Op) (tys : List (Ty K)) : Prop :=
-  o.additive = true → ∀ F G s r, Ty.measure F s ∈ tys → Ty.measure G r ∈ tys → F = G
+/-- The family of a measure or range type. -/
+def Ty.fam : Ty K → Option Nat
+  | .measure F _ => some F
+  | .mrange F _ => some F
+  | _ => none
 
-/-- A term that is a literal sized by the instance whose parameter it binds. -/
-def IsCallee (t : Term S) : Prop := ∃ n F u o, t = .measLit n F u .callee o
+/-- The measure and range operands of an additive operator are of one family. -/
+def OneFam (o : Op) (tys : List (Ty K)) : Prop :=
+  o.additive = true → ∀ a b F G, a ∈ tys → b ∈ tys → a.fam = some F → b.fam = some G → F = G
+
+/-- A term that is a literal sized by the instance whose parameter it binds, or a range
+of two such literals. -/
+inductive IsCallee : Term S → Prop
+  | lit (n : S) (F u : Nat) (o : Option (Term S)) : IsCallee (.measLit n F u .callee o)
+  | range (n₁ : S) (F₁ u₁ : Nat) (o₁ : Option (Term S)) (n₂ : S) (F₂ u₂ : Nat)
+      (o₂ : Option (Term S)) :
+      IsCallee (.mop .rangeOf [.measLit n₁ F₁ u₁ .callee o₁, .measLit n₂ F₂ u₂ .callee o₂] .range none)
 
 /-- A literal sized by the instance whose parameter it binds, of a family `d` owns, at a
-measure type of that family. -/
+measure type of that family; or a range of two such literals of one family at a range
+type of that family. -/
 def CalleeLit (d : Nat) (t : Term S) (ty : Ty K) : Prop :=
-  ∃ n F u o fam s, t = .measLit n F u .callee o ∧ P.families[F]? = some fam ∧
-    fam.owner = d ∧ u < fam.units.length ∧ pr.fits n T.number = true ∧ ty = .measure F s
+  (∃ n F u o fam s, t = .measLit n F u .callee o ∧ P.families[F]? = some fam ∧
+    fam.owner = d ∧ u < fam.units.length ∧ pr.fits n T.number = true ∧ ty = .measure F s) ∨
+  ∃ n₁ u₁ o₁ n₂ u₂ o₂ F fam s,
+    t = .mop .rangeOf [.measLit n₁ F u₁ .callee o₁, .measLit n₂ F u₂ .callee o₂] .range none ∧
+    P.families[F]? = some fam ∧ fam.owner = d ∧ u₁ < fam.units.length ∧
+    u₂ < fam.units.length ∧ pr.fits n₁ T.number = true ∧ pr.fits n₂ T.number = true ∧
+    ty = .mrange F s
 
 /-- The typing judgment (`CORE.md` 6.3). -/
 inductive Typed : TyCtx K → Term S → Ty K → Prop
@@ -226,13 +247,22 @@ inductive Typed : TyCtx K → Term S → Ty K → Prop
   | mfoldAvgLoose {Γ l b body u zero te F s fam} : Typed Γ l (.list te) → (P.binders[b]?).isSome →
       Typed (Γ.push b te) body (.measure F s) → P.families[F]? = some fam →
       u < fam.units.length → Typed Γ (.mfold .avg l b body (.loose u) zero) (.measure F false)
+  /-- Ranges of measures (`CORE.md` 4.1, 7.11): a range of two measures of one family,
+  sized when both ends are; its lower or upper end; whether a measure of its family lies
+  in it. A span is a conversion of the difference of the ends. -/
+  | mopRange {Γ a b F s₁ s₂} : Typed Γ a (.measure F s₁) → Typed Γ b (.measure F s₂) →
+      Typed Γ (.mop .rangeOf [a, b] .range none) (.mrange F (s₁ && s₂))
+  | mopBound {Γ o r up F s} : (up = false ∧ o = .lower) ∨ (up = true ∧ o = .upper) →
+      Typed Γ r (.mrange F s) → Typed Γ (.mop o [r] (.bound up) none) (.measure F s)
+  | mopMember {Γ x r F s₁ s₂} : Typed Γ x (.measure F s₁) → Typed Γ r (.mrange F s₂) →
+      Typed Γ (.mop .inRange [x, r] .member none) .bool
 
 end Typing
 
 /-! ## Typing of values -/
 
-/-- An argument thunk that is a literal sized by the instance it binds. -/
-def IsCalleeArg (e : Lazy S) : Prop := ∃ fr n F u o, e = .eval fr (.measLit n F u .callee o)
+/-- An argument thunk that is a literal sized by the instance it binds, or a range of two. -/
+def IsCalleeArg (e : Lazy S) : Prop := ∃ fr t, e = .eval fr t ∧ IsCallee t
 
 /-- Such an argument of an instance of `d`, at its parameter's type. -/
 def CalleeArg (P : Program S K) (pr : Prim S K) (T : PrimTyping K) (d : Nat) (e : Lazy S)
@@ -254,6 +284,10 @@ mutual
         (∀ i, w = some i → InstOK P pr T root i) → (∀ i, w = some i → i.def_ = fam.owner) →
         (s = true → fam.static = true ∨ w.isSome) →
         HasTy P pr T root (.meas q F u w) (.measure F s)
+    /-- A range of measures: both ends of its family, sized when it is. The order of the
+    ends is not part of the type (`range_ordered`). -/
+    | mrange {lo hi F s} : HasTy P pr T root lo (.measure F s) → HasTy P pr T root hi (.measure F s) →
+        HasTy P pr T root (.mrange lo hi) (.mrange F s)
 
   /-- A thunk of a type: a typed outcome, a typed term in a typed frame, or a global
   typed in the root's context `root`. -/
@@ -317,9 +351,9 @@ of `rd`, which exists, and a list parameter has a list type. -/
 structure ParamOK (d : Nat) (pd : ParamDecl S K) : Prop where
   rows : ∀ rd, pd.kind = .rows rd → pd.ty = .list (.inst [rd]) ∧ (P.defs[rd]?).isSome
   list : pd.kind = .list → ∃ t, pd.ty = .list t
-  /-- A measure parameter's request value is sized by its origin, its own instance, or
-  no owner for a static family. -/
-  measure : ∀ F s, pd.ty = .measure F s → ∃ fam, P.families[F]? = some fam ∧
+  /-- A measure or range parameter's request value is sized by its origin, its own
+  instance, or no owner for a static family. -/
+  measure : ∀ F s, (pd.ty = .measure F s ∨ pd.ty = .mrange F s) → ∃ fam, P.families[F]? = some fam ∧
     (∀ t, pd.origin = some t → Typed P pr T ⟨d, []⟩ t (.inst [fam.owner])) ∧
     (pd.origin = none → fam.static = true ∨ fam.owner = d)
 
@@ -668,6 +702,7 @@ theorem fitsTy_of_hasTy {v : Value S} {ty : Ty K} (h : HasTy P pr T root v ty)
   | list _ => simp [Ty.isBase] at hb
   | inst _ _ => simp [Ty.isBase] at hb
   | meas _ _ _ _ _ _ => simp [Ty.isBase] at hb
+  | mrange _ _ => simp [Ty.isBase] at hb
 
 theorem primOutcome_ok {po : PrimOut S} {ty : Ty K} (h : PrimOK P pr T root po ty) :
     OutTy P pr T root (primOutcome po) ty := by
@@ -1082,6 +1117,44 @@ theorem appendOutcome_ok {v₁ v₂ : Value S} {te : Ty K}
       · exact hes₁ e he
       · exact hes₂ e he
 
+/-- A measure of a sized type has the type of every sizedness it implies. -/
+theorem hasTy_meas_weaken {v : Value S} {F : Nat} {s s' : Bool}
+    (h : HasTy P pr T root v (.measure F s)) (hs : s' = true → s = true) :
+    HasTy P pr T root v (.measure F s') := by
+  cases h with
+  | meas a b c d e f => exact HasTy.meas a b c d e (fun h => f (hs h))
+
+/-- A range of two measures of one family: its ends, in order of base magnitude. -/
+theorem range_ok {o : Op} {w : Option (Inst S)} {a b : Value S} {F : Nat} {s₁ s₂ s : Bool}
+    (ha : HasTy P pr T root a (.measure F s₁)) (hb : HasTy P pr T root b (.measure F s₂))
+    (h₁ : s = true → s₁ = true) (h₂ : s = true → s₂ = true) :
+    OutTy P pr T root (mopOutcome pr o .range w [a, b]) (.mrange F s) := by
+  have ha' := hasTy_meas_weaken ha h₁
+  have hb' := hasTy_meas_weaken hb h₂
+  cases ha
+  cases hb
+  simp only [mopOutcome]
+  split
+  · exact HasTy.mrange hb' ha'
+  · exact HasTy.mrange ha' hb'
+  · exact outTy_veto (by simp)
+
+theorem rangeA_ok {lo hi : Analysis S} {F : Nat} {s₁ s₂ s : Bool}
+    (hlo : OutTy P pr T root lo.outcome (.measure F s₁))
+    (hhi : OutTy P pr T root hi.outcome (.measure F s₂)) (h₁ : s = true → s₁ = true)
+    (h₂ : s = true → s₂ = true) : OutTy P pr T root (rangeA pr lo hi).outcome (.mrange F s) := by
+  apply strict_ok
+  · intro a ha
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl
+    · exact hlo.ne_bug
+    · exact hhi.ne_bug
+  · intro vs hvs
+    rcases vs with _ | ⟨v₁, _ | ⟨v₂, _ | _⟩⟩ <;> simp at hvs
+    rw [hvs.1] at hlo
+    rw [hvs.2] at hhi
+    exact range_ok hlo hhi h₁ h₂
+
 end Ops
 
 /-! ## `step` preserves type soundness -/
@@ -1203,6 +1276,37 @@ theorem outTy_unsize {o : Outcome S} {F : Nat} {s : Bool}
     cases h with
     | meas a b c d e f => exact HasTy.meas a b c d e (fun _ => f rfl)
 
+/-- The owner of a request value: the instance of the parameter's origin, the
+parameter's own instance, or no owner for a static family. -/
+theorem reqOwnerA_ok (hev : EvOK P pr T C.root ev) {fr : Frame S} {d : Nat}
+    {pd : ParamDecl S K} {fam : Family S} {k : Option (Inst S) → Analysis S} {ty : Ty K}
+    (hfr : FrameOK P pr T C.root fr ⟨d, []⟩)
+    (horig : ∀ t, pd.origin = some t → Typed P pr T ⟨d, []⟩ t (.inst [fam.owner]))
+    (hnone : pd.origin = none → fam.static = true ∨ fam.owner = d)
+    (hk : ∀ w, (∀ i, w = some i → InstOK P pr T C.root i) → (∀ i, w = some i → i.def_ = fam.owner) →
+      (fam.static = true ∨ w.isSome) → OutTy P pr T C.root (k w).outcome ty) :
+    OutTy P pr T C.root (reqOwnerA ev fr pd fam k).outcome ty := by
+  unfold reqOwnerA
+  split
+  · rename_i t ht
+    apply dependent_ok (hev _ _ _ _ hfr (horig t ht))
+    intro v _ hv
+    cases hv with
+    | inst hi hm =>
+      simp only [List.mem_singleton] at hm
+      exact hk _ (fun i' h => by obtain rfl := Option.some_inj.1 h; exact hi)
+        (fun i' h => by obtain rfl := Option.some_inj.1 h; exact hm) (Or.inr rfl)
+  · rename_i ht
+    cases hst : fam.static
+    · rcases hnone ht with h | h
+      · rw [hst] at h; cases h
+      · simp only [Bool.false_eq_true, ite_false]
+        exact hk _ (fun i' h' => by obtain rfl := Option.some_inj.1 h'; exact hfr.inst)
+          (fun i' h' => by obtain rfl := Option.some_inj.1 h'; exact hfr.def_eq.trans h.symm)
+          (Or.inr rfl)
+    · simp only [ite_true]
+      exact hk _ (fun i' h => by cases h) (fun i' h => by cases h) (Or.inl hst)
+
 /-- A request measure of a parameter's type, sized by the parameter's origin. -/
 theorem reqMeasA_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T)
     (hev : EvOK P pr T C.root ev) {fr : Frame S} {d : Nat} {pd : ParamDecl S K} {n : S} {u : Nat}
@@ -1211,36 +1315,34 @@ theorem reqMeasA_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T)
   unfold reqMeasA
   split
   · rename_i F s hty
-    obtain ⟨fam, hfam, horig, hnone⟩ := hpd.measure F s hty
+    obtain ⟨fam, hfam, horig, hnone⟩ := hpd.measure F s (Or.inl hty)
     rw [hty, hfam]
     dsimp only
     split
     · rename_i hc
       obtain ⟨hu, hn⟩ := hc
-      have hfit := hps.number n hn
-      split
-      · rename_i t ht
-        apply dependent_ok (hev _ _ _ _ hfr (horig t ht))
-        intro v _ hv
-        cases hv with
-        | inst hi hm =>
-          simp only [List.mem_singleton] at hm
-          exact outTy_unsize (sizedA_ok hwt hps hev hfam hu hfit
-            (fun i' h => by obtain rfl := Option.some_inj.1 h; exact hi)
-            (fun i' h => by obtain rfl := Option.some_inj.1 h; exact hm) (Or.inr rfl))
-      · rename_i ht
-        apply outTy_unsize
-        cases hst : fam.static
-        · rcases hnone ht with h | h
-          · rw [hst] at h; cases h
-          · simp only [Bool.false_eq_true, ite_false]
-            exact sizedA_ok hwt hps hev hfam hu hfit
-              (fun i' h' => by obtain rfl := Option.some_inj.1 h'; exact hfr.inst)
-              (fun i' h' => by obtain rfl := Option.some_inj.1 h'; exact hfr.def_eq.trans h.symm)
-              (Or.inr rfl)
-        · simp only [ite_true]
-          exact sizedA_ok hwt hps hev hfam hu hfit (fun i' h => by cases h)
-            (fun i' h => by cases h) (Or.inl hst)
+      exact reqOwnerA_ok hev hfr horig hnone (fun w hw hwd hs =>
+        outTy_unsize (sizedA_ok hwt hps hev hfam hu (hps.number n hn) hw hwd hs))
+    · exact outTy_veto (by simp)
+  · exact outTy_veto (by simp)
+
+/-- A request range of a parameter's type: both ends sized by the parameter's origin. -/
+theorem reqMRangeA_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T)
+    (hev : EvOK P pr T C.root ev) {fr : Frame S} {d : Nat} {pd : ParamDecl S K} {nlo nhi : S}
+    {ulo uhi : Nat} {key : Key} (hfr : FrameOK P pr T C.root fr ⟨d, []⟩) (hpd : ParamOK P pr T d pd) :
+    OutTy P pr T C.root (reqMRangeA P pr ev fr pd nlo ulo nhi uhi key).outcome pd.ty := by
+  unfold reqMRangeA
+  split
+  · rename_i F s hty
+    obtain ⟨fam, hfam, horig, hnone⟩ := hpd.measure F s (Or.inr hty)
+    rw [hty, hfam]
+    dsimp only
+    split
+    · rename_i hc
+      obtain ⟨hlo, hhi, hnlo, hnhi⟩ := hc
+      exact reqOwnerA_ok hev hfr horig hnone (fun w hw hwd hs =>
+        rangeA_ok (sizedA_ok hwt hps hev hfam hlo (hps.number _ hnlo) hw hwd hs)
+          (sizedA_ok hwt hps hev hfam hhi (hps.number _ hnhi) hw hwd hs) (fun _ => rfl) (fun _ => rfl))
     · exact outTy_veto (by simp)
   · exact outTy_veto (by simp)
 
@@ -1296,6 +1398,7 @@ theorem hasTy_base {v : Value S} {ty : Ty K} (h : HasTy P pr T root v ty) :
   | list hes => exact HasTy.list hes
   | inst hi hm => exact HasTy.inst hi hm
   | meas _ _ hq _ _ _ => exact HasTy.scalar hq
+  | mrange hlo hhi => exact HasTy.mrange hlo hhi
 
 theorem zip_base {vs : List (Value S)} {tys : List (Ty K)}
     (h : ∀ p ∈ vs.zip tys, HasTy P pr T root p.1 p.2) :
@@ -1325,6 +1428,7 @@ theorem measFam_eq : ∀ {vs : List (Value S)} {tys : List (Ty K)}, vs.length = 
       | scalar _ => simpa [measFam, measFamTy] using hrest
       | list _ => simpa [measFam, measFamTy] using hrest
       | inst _ _ => simpa [measFam, measFamTy] using hrest
+      | mrange _ _ => simpa [measFam, measFamTy] using hrest
 
 /-- A primitive's number as a measure of a family and unit, owned by `w`. -/
 theorem wrapM_ok {po : PrimOut S} {F u : Nat} {w : Option (Inst S)} {s : Bool} {fam : Family S}
@@ -1416,27 +1520,26 @@ theorem argA_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T) (hroot : 
     (hc : IsCalleeArg e → CalleeArg P pr T fr.inst.def_ e ty) :
     OutTy P pr T C.root (argA P pr C ev fr e).outcome ty := by
   by_cases hce : IsCalleeArg e
-  · obtain ⟨f, n, F, u, o, rfl⟩ := hce
-    obtain ⟨f', t, heq, n', F', u', o', fam, s, ht, hfam, hown, hu, hn, hty⟩ :=
-      hc ⟨f, n, F, u, o, rfl⟩
+  · obtain ⟨f, t, rfl, hct⟩ := hce
+    obtain ⟨f', t', heq, hcl⟩ := hc ⟨f, t, rfl, hct⟩
     cases heq
-    cases ht
-    subst hty
-    simp only [argA]
-    have := sizedA_ok hwt hps hev hfam hu hn (fun i h => by obtain rfl := Option.some_inj.1 h; exact hfr.inst)
-      (fun i h => by obtain rfl := Option.some_inj.1 h; exact hown.symm) (Or.inr rfl)
-    revert this
-    generalize (sizedA P pr ev n F u (some fr.inst)).outcome = oc
-    intro h
-    cases oc with
-    | veto r => exact h
-    | val v =>
-      cases h with
-      | meas a b c d' e' f => exact HasTy.meas a b c d' e' (fun _ => f rfl)
+    have hw : ∀ i, some fr.inst = some i → InstOK P pr T C.root i :=
+      fun i h => by obtain rfl := Option.some_inj.1 h; exact hfr.inst
+    rcases hcl with ⟨n, F, u, o, fam, s, rfl, hfam, hown, hu, hn, rfl⟩ |
+      ⟨n₁, u₁, o₁, n₂, u₂, o₂, F, fam, s, rfl, hfam, hown, hu₁, hu₂, hn₁, hn₂, rfl⟩
+    · simp only [argA]
+      exact outTy_unsize (sizedA_ok hwt hps hev hfam hu hn hw
+        (fun i h => by obtain rfl := Option.some_inj.1 h; exact hown.symm) (Or.inr rfl))
+    · simp only [argA]
+      have hwd : ∀ i, some fr.inst = some i → i.def_ = fam.owner :=
+        fun i h => by obtain rfl := Option.some_inj.1 h; exact hown.symm
+      exact rangeA_ok (sizedA_ok hwt hps hev hfam hu₁ hn₁ hw hwd (Or.inr rfl))
+        (sizedA_ok hwt hps hev hfam hu₂ hn₂ hw hwd (Or.inr rfl)) (fun _ => rfl) (fun _ => rfl)
   · have hl' := hl hce
     unfold argA
     split
-    · exact (hce ⟨_, _, _, _, _, rfl⟩).elim
+    · exact (hce ⟨_, _, rfl, IsCallee.lit _ _ _ _⟩).elim
+    · exact (hce ⟨_, _, rfl, IsCallee.range _ _ _ _ _ _ _ _⟩).elim
     · exact force_ok hwt hps hroot hev hl'
 
 theorem rowsA_ok (hwt : WTProgram P pr T C.root) (hev : EvOK P pr T C.root ev) {fr : Frame S}
@@ -1454,6 +1557,7 @@ theorem rowsA_ok (hwt : WTProgram P pr T C.root) (hev : EvOK P pr T C.root ev) {
     obtain ⟨r, _, rfl⟩ := List.mem_map.1 he
     exact LazyTy.val (HasTy.inst (InstOK.mk rdd hrdd (by intro j e pd h; simp at h)
       (by intro j e pd h; simp at h) hfr.env_some hfr.env_ty) (List.mem_singleton_self _))
+  · exact outTy_veto (by simp)
   · exact outTy_veto (by simp)
   · exact outTy_veto (by simp)
   · split
@@ -1500,6 +1604,7 @@ theorem paramA_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T) (hroot 
         · exact outTy_veto (by simp)
       · exact outTy_veto (by simp)
       · exact refineA_ok (reqMeasA_ok hwt hps hev hfr (hwt.params d dd pd hd hpd)) hbounds hlen
+      · exact refineA_ok (reqMRangeA_ok hwt hps hev hfr (hwt.params d dd pd hd hpd)) hbounds hlen
       · split
         · rename_i t ht
           exact refineA_ok (hev _ _ _ _ hfr (hwt.defaults d dd pd t hd hpd ht)) hbounds hlen
@@ -1636,14 +1741,14 @@ theorem step_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T) (hroot : 
       obtain ⟨⟨j', t⟩, hm', heq⟩ := List.mem_map.1 hm
       simp only [Prod.mk.injEq] at heq
       obtain ⟨rfl, rfl⟩ := heq
-      exact LazyTy.eval hfr (hargs _ hm' pd hpd (fun ⟨n, F, u, o, h⟩ => hnc ⟨fr, n, F, u, o, by simp only at h; rw [h]⟩))
+      exact LazyTy.eval hfr (hargs _ hm' pd hpd (fun h => hnc ⟨fr, _, rfl, h⟩))
     · intro j e pd hm hpd hc
       obtain ⟨⟨j', t⟩, hm', heq⟩ := List.mem_map.1 hm
       simp only [Prod.mk.injEq] at heq
       obtain ⟨rfl, rfl⟩ := heq
-      obtain ⟨f, n, F, u, o, he⟩ := hc
+      obtain ⟨f, t', he, hct⟩ := hc
       cases he
-      exact ⟨fr, _, rfl, hcal _ hm' pd hpd ⟨n, F, u, o, rfl⟩⟩
+      exact ⟨fr, _, rfl, hcal _ hm' pd hpd hct⟩
     · intro g t' hg
       rw [lookup_append]
       split
@@ -2103,6 +2208,47 @@ theorem step_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T) (hroot : 
               exact HasTy.meas hfam hu (hps.divS _ _ _ (mtotal_fits hps vs q t hq
                 (fun w' hw' => hvt w' (List.mem_cons_of_mem _ hw')) hy) (hps.ofNat _) hd)
                 (fun i h => by cases h) (fun i h => by cases h) (fun h => by cases h)
+  | mopRange ha hb =>
+    simp only [step, List.map_cons, List.map_nil]
+    exact rangeA_ok (hev _ _ _ _ hfr ha) (hev _ _ _ _ hfr hb)
+      (fun h => by simp only [Bool.and_eq_true] at h; exact h.1)
+      (fun h => by simp only [Bool.and_eq_true] at h; exact h.2)
+  | @mopBound _ o r up F s _ hr =>
+    simp only [step, List.map_cons, List.map_nil]
+    have h₁ := hev _ _ _ _ hfr hr
+    apply strict_ok
+    · intro a ha
+      simp only [List.mem_singleton] at ha
+      subst ha
+      exact h₁.ne_bug
+    · intro vs hvs
+      rcases vs with _ | ⟨v₁, _ | _⟩ <;> simp at hvs
+      rw [hvs] at h₁
+      cases h₁ with
+      | mrange hlo hhi =>
+        simp only [mopOutcome]
+        cases up
+        · exact hlo
+        · exact hhi
+  | mopMember hx hr =>
+    simp only [step, List.map_cons, List.map_nil]
+    have h₁ := hev _ _ _ _ hfr hx
+    have h₂ := hev _ _ _ _ hfr hr
+    apply strict_ok
+    · intro a ha
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+      rcases ha with rfl | rfl
+      · exact h₁.ne_bug
+      · exact h₂.ne_bug
+    · intro vs hvs
+      rcases vs with _ | ⟨v₁, _ | ⟨v₂, _ | _⟩⟩ <;> simp at hvs
+      rw [hvs.2] at h₂
+      cases h₂ with
+      | mrange _ _ =>
+        simp only [mopOutcome]
+        split
+        · exact HasTy.bool _
+        · exact outTy_veto (by simp)
 
 end Step
 
@@ -2157,25 +2303,63 @@ section Dimension
 
 variable {P : Program S K} {pr : Prim S K} {T : PrimTyping K} {C : Ctx S} {σ : Request S}
 
+/-- The families of the measures a value is, or has as the ends of a range. -/
+def endFams : Value S → List Nat
+  | .meas _ F _ _ => [F]
+  | _ => []
+
+def measFams : Value S → List Nat
+  | .meas _ F _ _ => [F]
+  | .mrange lo hi => endFams lo ++ endFams hi
+  | _ => []
+
+/-- A typed value's measures are of its type's family. -/
+theorem hasTy_fams {v : Value S} {ty : Ty K} (h : HasTy P pr T C.root v ty) :
+    ∀ F ∈ measFams v, ty.fam = some F := by
+  cases h with
+  | meas _ _ _ _ _ _ => intro F hF; simp only [measFams, List.mem_singleton] at hF; subst hF; rfl
+  | mrange hlo hhi =>
+    cases hlo
+    cases hhi
+    intro F hF
+    simp only [measFams, endFams, List.cons_append, List.nil_append, List.mem_cons,
+      List.not_mem_nil, or_false] at hF
+    rcases hF with rfl | rfl <;> rfl
+  | bool _ => intro F hF; simp [measFams] at hF
+  | scalar _ => intro F hF; simp [measFams] at hF
+  | list _ => intro F hF; simp [measFams] at hF
+  | inst _ _ => intro F hF; simp [measFams] at hF
+
+/-- Operand types all of family `F`, or of none, are of one family. -/
+theorem oneFam_of {o : Op} {tys : List (Ty K)} {F : Nat} (h : ∀ a ∈ tys, a.fam = some F) :
+    OneFam o tys := by
+  intro _ a b F₁ F₂ ha hb h₁ h₂
+  rw [h a ha] at h₁
+  rw [h b hb] at h₂
+  cases h₁
+  cases h₂
+  rfl
+
 /-- Dimension soundness (theorem 6 of `CORE.md`): in a well-typed program, under every
-request and fuel, the measure values a sum, difference or comparison combines are of
-one family, so of one dimension. A conversion is within one family by its typing. -/
+request and fuel, the measure values a sum, difference, comparison, range construction or
+range membership combines are of one family, so of one dimension, and so are the ends of
+the ranges among them. A conversion is within one family by its typing, and so is a span,
+a conversion of the difference of a range's ends. -/
 theorem dimension_soundness (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T)
     (hroot : RootOK pr T C) (n : Nat) {fr : Frame S} {Γ : TyCtx K} {o : Op} {ts : List (Term S)}
     {res : MRes} {owner : Option (Term S)} {ty : Ty K}
     (hfr : FrameOK P pr T C.root fr Γ) (ht : Typed P pr T Γ (.mop o ts res owner) ty)
     (ho : o.additive = true) {vs : List (Value S)}
     (hvs : (ts.map (eval P pr C σ n fr)).map Analysis.outcome = vs.map Outcome.val) :
-    ∀ q₁ F₁ u₁ w₁ q₂ F₂ u₂ w₂, Value.meas q₁ F₁ u₁ w₁ ∈ vs → Value.meas q₂ F₂ u₂ w₂ ∈ vs → F₁ = F₂ := by
+    ∀ v₁ ∈ vs, ∀ v₂ ∈ vs, ∀ F₁ ∈ measFams v₁, ∀ F₂ ∈ measFams v₂, F₁ = F₂ := by
   have hev := eval_ok P pr T C hwt hps hroot σ n
   have key : ∀ (tys : List (Ty K)), ts.length = tys.length →
       (∀ p ∈ ts.zip tys, Typed P pr T Γ p.1 p.2) → OneFam o tys →
-      ∀ q₁ F₁ u₁ w₁ q₂ F₂ u₂ w₂, Value.meas q₁ F₁ u₁ w₁ ∈ vs → Value.meas q₂ F₂ u₂ w₂ ∈ vs →
-        F₁ = F₂ := by
-    intro tys hl hts hone q₁ F₁ u₁ w₁ q₂ F₂ u₂ w₂ h₁ h₂
+      ∀ v₁ ∈ vs, ∀ v₂ ∈ vs, ∀ F₁ ∈ measFams v₁, ∀ F₂ ∈ measFams v₂, F₁ = F₂ := by
+    intro tys hl hts hone v₁ h₁ v₂ h₂ F₁ hF₁ F₂ hF₂
     obtain ⟨hl', hz⟩ := vals_typed hev hfr hl hts hvs
-    have tyOf : ∀ q F u w, Value.meas q F u w ∈ vs → ∃ s, Ty.measure F s ∈ tys := by
-      intro q F u w hm
+    have tyOf : ∀ v ∈ vs, ∀ F ∈ measFams v, ∃ a ∈ tys, a.fam = some F := by
+      intro v hm F hF
       obtain ⟨k, hk, hkv⟩ := List.mem_iff_getElem.1 hm
       have hkt : k < tys.length := by omega
       have hv := hz (vs[k], tys[k]) (by
@@ -2183,18 +2367,65 @@ theorem dimension_soundness (hwt : WTProgram P pr T C.root) (hps : PrimSound pr 
         exact ⟨k, by simp [List.getElem?_zip_eq_some, List.getElem?_eq_getElem hk,
           List.getElem?_eq_getElem hkt]⟩)
       simp only [hkv] at hv
-      generalize htk : tys[k] = tk at hv
-      cases hv with
-      | @meas _ _ _ _ s _ _ _ _ _ _ _ => exact ⟨s, htk ▸ List.getElem_mem hkt⟩
-    obtain ⟨s₁, hs₁⟩ := tyOf _ _ _ _ h₁
-    obtain ⟨s₂, hs₂⟩ := tyOf _ _ _ _ h₂
-    exact hone ho F₁ F₂ s₁ s₂ hs₁ hs₂
+      exact ⟨tys[k], List.getElem_mem hkt, hasTy_fams hv F hF⟩
+    obtain ⟨a, ha, haF⟩ := tyOf _ h₁ _ hF₁
+    obtain ⟨b, hb, hbF⟩ := tyOf _ h₂ _ hF₂
+    exact hone ho a b F₁ F₂ ha hb haF hbF
   cases ht with
   | mopPlain hl hts hone _ => exact key _ hl hts hone
   | mopKeep hl hts _ hone _ => exact key _ hl hts hone
   | mopLoose hl hts _ _ _ hone _ => exact key _ hl hts hone
   | mopFresh hl hts _ _ hone _ _ => exact key _ hl hts hone
   | mopFreshTerm hl hts _ _ hone _ _ => exact key _ hl hts hone
+  | @mopRange _ a b F s₁ s₂ ha hb =>
+    refine key [.measure F s₁, .measure F s₂] rfl ?_ (oneFam_of (F := F) ?_)
+    · intro p hp
+      simp only [List.zip_cons_cons, List.zip_nil_right, List.mem_cons, List.not_mem_nil,
+        or_false] at hp
+      rcases hp with rfl | rfl
+      · exact ha
+      · exact hb
+    · intro a ha
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+      rcases ha with rfl | rfl <;> rfl
+  | @mopBound _ _ r _ F s _ hr =>
+    refine key [.mrange F s] rfl ?_ (oneFam_of (F := F) ?_)
+    · intro p hp
+      simp only [List.zip_cons_cons, List.zip_nil_right, List.mem_cons, List.not_mem_nil,
+        or_false] at hp
+      subst hp
+      exact hr
+    · intro a ha
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+      subst ha
+      rfl
+  | @mopMember _ x r F s₁ s₂ hx hr =>
+    refine key [.measure F s₁, .mrange F s₂] rfl ?_ (oneFam_of (F := F) ?_)
+    · intro p hp
+      simp only [List.zip_cons_cons, List.zip_nil_right, List.mem_cons, List.not_mem_nil,
+        or_false] at hp
+      rcases hp with rfl | rfl
+      · exact hx
+      · exact hr
+    · intro a ha
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+      rcases ha with rfl | rfl <;> rfl
+
+/-- The range a range construction builds has both ends of one family, the family of its
+operands (`CORE.md` 12.6, "builds a range of"). -/
+theorem range_dimension_soundness (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T)
+    (hroot : RootOK pr T C) (n : Nat) {fr : Frame S} {Γ : TyCtx K} {a b : Term S} {ty : Ty K}
+    (hfr : FrameOK P pr T C.root fr Γ) (ht : Typed P pr T Γ (.mop .rangeOf [a, b] .range none) ty)
+    {v : Value S} (hv : (eval P pr C σ n fr (.mop .rangeOf [a, b] .range none)).outcome = .val v) :
+    ∃ F, ty.fam = some F ∧ ∀ G ∈ measFams v, G = F := by
+  have h := eval_ok P pr T C hwt hps hroot σ n fr Γ _ ty hfr ht
+  rw [hv] at h
+  cases ht with
+  | mopRange _ _ =>
+    exact ⟨_, rfl, fun G hG => by
+      have := hasTy_fams (C := C) h G hG
+      simp only [Ty.fam, Option.some.injEq] at this
+      exact this.symm⟩
 
 /-- Dimension soundness of folds over measures: in a well-typed program, under every
 request and fuel, the measure values a `sum`, `avg`, `min` or `max` over measures folds

@@ -15,8 +15,11 @@ Measures (`CORE.md` 3.3) carry their owner: `Value.meas q F u w` is the base mag
 read lazily, in the owner's frame (`measLit`, `conv`); measure arithmetic applies the
 primitives to base magnitudes and describes its result (`mop`, `mfold`, `MRes`).
 
-Not modeled yet: ranges of measures, which are primitive scalars here and cannot carry
-the owners of their ends.
+Ranges of numbers, ratios, dates and times are scalars of `S`, built and read by the
+primitives. A range of measures is the value `Value.mrange lo hi`: its ends are measures,
+each with its own unit and owner, as `Value::Range` of `core/src/value.rs`. Measure
+operations build one (`MRes.range`), read an end (`MRes.bound`) or test membership
+(`MRes.member`); its type is `Ty.mrange`.
 -/
 
 namespace LemmaCore
@@ -30,6 +33,9 @@ inductive Op where
   | add | sub | mul | div | gt | lt | ge | le | is | isNot | not | pow | mod | abs
   | toRatio | rangeOf | inRange | lower | upper | toNumber
   | round | floor | ceil
+  /-- The span of a date range as a base magnitude of a duration family (seconds) or a
+  calendar family (months) (`CORE.md` 7.11). -/
+  | spanDuration | spanCalendar
   deriving DecidableEq
 
 inductive FoldKind where
@@ -49,13 +55,18 @@ inductive OwnKind where
 
 /-- What a measure operation returns (`CORE.md` 4.2, 7.10): not a measure (`plain`), the
 family, unit and owner of operand `k` (`keep`), the operands' family without an owner in
-literal unit `u` (`loose`, origin `several`), or a fresh value of family `F` in unit `u`
-sized by `own` (`fresh`, a product or power into a named family). -/
+literal unit `u` (`loose`, origin `several`), a fresh value of family `F` in unit `u`
+sized by `own` (`fresh`, a product or power into a named family), a range of the two
+operands (`range`), the lower or upper end of a range operand (`bound`), or whether the
+first operand lies in the range operand (`member`). -/
 inductive MRes where
   | plain
   | keep (k : Nat)
   | loose (u : Nat)
   | fresh (F u : Nat) (own : OwnKind)
+  | range
+  | bound (upper : Bool)
+  | member
   deriving DecidableEq
 
 inductive Term (S : Type) where
@@ -128,6 +139,9 @@ inductive Ty (K : Type) where
   | inst (defs : List Nat)
   /-- A measure of family `F`; `sized` when every value has an owner or `F` is static. -/
   | measure (F : Nat) (sized : Bool)
+  /-- A range of measures of family `F`; `sized` when both ends are. Ranges are not
+  ordered and take no primitive (`isBase` is false). -/
+  | mrange (F : Nat) (sized : Bool)
 
 namespace Ty
 variable {K : Type}
@@ -208,6 +222,8 @@ mutual
     | inst (i : Inst S)
     /-- Base magnitude `q`, family `F`, display unit `u`, owner `w`. -/
     | meas (q : S) (F u : Nat) (w : Option (Inst S))
+    /-- A range of measures: its ends, each a measure with its own unit and owner. -/
+    | mrange (lo hi : Value S)
 
   inductive Outcome (S : Type) where
     | val (v : Value S)
@@ -256,6 +272,9 @@ inductive ReqVal (S : Type) where
   | rows (count : Nat)
   /-- A measure: magnitude `n` in unit `u`, sized when its parameter is read. -/
   | measure (n : S) (u : Nat)
+  /-- A range of measures: magnitude `nlo` in unit `ulo` to `nhi` in unit `uhi`, sized
+  when its parameter is read. -/
+  | mrange (nlo : S) (ulo : Nat) (nhi : S) (uhi : Nat)
 
 /-- A request: the value of each provided key. -/
 abbrev Request (S : Type) := Key → Option (ReqVal S)

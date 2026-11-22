@@ -153,6 +153,7 @@ theorem rowsA_sub (hev : SubEv ev) (fr : Frame S) (pd : ParamDecl S K) (rd : Nat
   · exact settled_sub _
   · exact badRequestA_sub _
   · exact badRequestA_sub _
+  · exact badRequestA_sub _
   · split
     · exact addDflt_sub _ (hev _ _)
     · exact mk_sub (fun _ _ hk => by simp at hk)
@@ -197,11 +198,30 @@ theorem convA_sub (hev : SubEv ev) (v : Value S) (F u : Nat) (toNum : Bool) :
     · exact bugA_sub
   · exact bugA_sub
 
+theorem rangeA_sub {lo hi : Analysis S} (hlo : SubA lo) (hhi : SubA hi) : SubA (rangeA pr lo hi) :=
+  strict_sub _ (fun a ha => by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl
+    · exact hlo
+    · exact hhi) _
+
 theorem argA_sub (hev : SubEv ev) (fr : Frame S) (e : Lazy S) : SubA (argA P pr C ev fr e) := by
   unfold argA
   split
   · exact sizedA_sub P pr hev _ _ _ _
+  · exact rangeA_sub pr (sizedA_sub P pr hev _ _ _ _) (sizedA_sub P pr hev _ _ _ _)
   · exact force_sub P pr C hev _
+
+theorem reqOwnerA_sub (hev : SubEv ev) (fr : Frame S) (pd : ParamDecl S K) (fam : Family S)
+    {k : Option (Inst S) → Analysis S} (hk : ∀ w, SubA (k w)) : SubA (reqOwnerA ev fr pd fam k) := by
+  unfold reqOwnerA
+  split
+  · apply dependent_sub (hev _ _)
+    intro v _
+    split
+    · exact hk _
+    · exact bugA_sub
+  · exact hk _
 
 theorem reqMeasA_sub (hev : SubEv ev) (fr : Frame S) (pd : ParamDecl S K) (n : S) (u : Nat)
     (key : Key) : SubA (reqMeasA P pr ev fr pd n u key) := by
@@ -209,13 +229,19 @@ theorem reqMeasA_sub (hev : SubEv ev) (fr : Frame S) (pd : ParamDecl S K) (n : S
   split
   · split
     · split
-      · split
-        · apply dependent_sub (hev _ _)
-          intro v _
-          split
-          · exact sizedA_sub P pr hev _ _ _ _
-          · exact bugA_sub
-        · exact sizedA_sub P pr hev _ _ _ _
+      · exact reqOwnerA_sub hev fr pd _ (fun _ => sizedA_sub P pr hev _ _ _ _)
+      · exact badRequestA_sub _
+    · exact bugA_sub
+  · exact badRequestA_sub _
+
+theorem reqMRangeA_sub (hev : SubEv ev) (fr : Frame S) (pd : ParamDecl S K) (nlo : S) (ulo : Nat)
+    (nhi : S) (uhi : Nat) (key : Key) : SubA (reqMRangeA P pr ev fr pd nlo ulo nhi uhi key) := by
+  unfold reqMRangeA
+  split
+  · split
+    · split
+      · exact reqOwnerA_sub hev fr pd _ (fun _ =>
+          rangeA_sub pr (sizedA_sub P pr hev _ _ _ _) (sizedA_sub P pr hev _ _ _ _))
       · exact badRequestA_sub _
     · exact bugA_sub
   · exact badRequestA_sub _
@@ -238,6 +264,7 @@ theorem paramA_sub (hev : SubEv ev) (fr : Frame S) (pd : ParamDecl S K) (i : Nat
         · exact badRequestA_sub _
       · exact badRequestA_sub _
       · exact refineA_sub pr (reqMeasA_sub P pr hev _ _ _ _ _) hb _ _
+      · exact refineA_sub pr (reqMRangeA_sub P pr hev _ _ _ _ _ _ _) hb _ _
       · split
         · exact addDflt_sub _ (refineA_sub pr (hev _ _) hb _ _)
         · exact mk_sub (fun _ _ hk => by simp at hk)

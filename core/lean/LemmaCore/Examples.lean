@@ -123,7 +123,8 @@ theorem example_wtProgram : WTProgram exampleProgram examplePrim exampleTyping 0
     subst hd
     simp at hp
     subst hp
-    exact ⟨(fun _ h => by cases h), (fun h => by cases h), (fun _ _ h => by cases h)⟩
+    exact ⟨(fun _ h => by cases h), (fun h => by cases h),
+      (fun _ _ h => by rcases h with h | h <;> cases h)⟩
   families := by intro F fam h; simp [exampleProgram] at h
   defaults := by
     intro d dd pd t hd hp ht

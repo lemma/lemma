@@ -137,6 +137,8 @@ inductive Flat : Term S → Prop
   | litCallee (n : S) (F u : Nat) (owner : Option (Term S)) : Flat (.measLit n F u .callee owner)
   | freshCallee (o : Op) (ts : List (Term S)) (F u : Nat) (owner : Option (Term S)) :
       Flat (.mop o ts (.fresh F u .callee) owner)
+  /-- Membership in a range is a boolean. -/
+  | member (o : Op) (ts : List (Term S)) (owner : Option (Term S)) : Flat (.mop o ts .member owner)
 
 section Static
 
@@ -237,6 +239,14 @@ inductive Og : Nat → List (Nat × OTy S) → Term S → OTy S → Prop
       Og d Δ (.mop op ts (.fresh F u .self) owner) (.leaf (.one .self))
   | freshTerm {d Δ op ts F u t} :
       Og d Δ (.mop op ts (.fresh F u .term) (some t)) (.leaf (.one (.term t)))
+  /-- A range of two measures: the join of its ends' origins (equal origins, or `several`
+  by `weak`). -/
+  | range {d Δ a b o} : Og d Δ a (.leaf o) → Og d Δ b (.leaf o) →
+      Og d Δ (.mop .rangeOf [a, b] .range none) (.leaf o)
+  /-- The lower or upper end of a range: the range's origin. A span is a conversion of the
+  difference of the ends (`keep`), so it has the range's origin too. -/
+  | rangeEnd {d Δ op r up o} : Og d Δ r (.leaf o) →
+      Og d Δ (.mop op [r] (.bound up) none) (.leaf o)
   /-- A `sum`, `avg`, `min` or `max` that keeps an element's owner: the body's origin, which
   must be local (it reads neither the binder nor anything outside the instance); an empty
   sum is its zero literal. -/
@@ -264,7 +274,8 @@ structure OrigOK (P : Program S K) (C : Ctx S) (A : OAssign S) : Prop where
   defaults : ∀ d (dd : Def S K) i pd t, P.defs[d]? = some dd → dd.params[i]? = some pd →
     pd.default = some t → Og P A d [] t (A.par d i)
   request : ∀ d (dd : Def S K) i pd F s fam, P.defs[d]? = some dd → dd.params[i]? = some pd →
-    pd.ty = .measure F s → P.families[F]? = some fam → OWeak (.leaf (reqOrig pd fam)) (A.par d i)
+    (pd.ty = .measure F s ∨ pd.ty = .mrange F s) → P.families[F]? = some fam →
+    OWeak (.leaf (reqOrig pd fam)) (A.par d i)
   rows : ∀ d (dd : Def S K) i (pd : ParamDecl S K) rd, P.defs[d]? = some dd →
     dd.params[i]? = some pd → pd.kind = .rows rd → RowsOT rd (A.par d i)
   providers : ∀ d (dd : Def S K) g t, P.defs[d]? = some dd → (g, t) ∈ dd.providers →
@@ -474,7 +485,10 @@ theorem Fix.arg {fr fr' : Frame S} {e k : Nat} {dd : Def S K} {pd : ParamDecl S 
     split
     · rename_i f n' F u o heq
       cases heq
-      exact (hnc ⟨n', F, u, o, rfl⟩).elim
+      exact (hnc (IsCallee.lit _ _ _ _)).elim
+    · rename_i f n₁ F₁ u₁ o₁ n₂ F₂ u₂ o₂ heq
+      cases heq
+      exact (hnc (IsCallee.range _ _ _ _ _ _ _ _)).elim
     · rfl
   cases hkind : pd.kind with
   | rows rd => exact (hk rd hkind).elim
@@ -503,6 +517,10 @@ mutual
         ValO c (.inst i)
     | meas {p : Option (Inst S) → Prop} {q : S} {F u : Nat} {w : Option (Inst S)} :
         p w → ValO (.leaf p) (.meas q F u w)
+    /-- A range of two measures of a claim: both ends' owners satisfy it. -/
+    | mrange {p : Option (Inst S) → Prop} {qlo qhi : S} {Flo ulo Fhi uhi : Nat}
+        {wlo whi : Option (Inst S)} : p wlo → p whi →
+        ValO (.leaf p) (.mrange (.meas qlo Flo ulo wlo) (.meas qhi Fhi uhi whi))
     | list {c : Claim S} {es : List (Lazy S)} : (∀ e ∈ es, LazyO c e) → ValO (.list c) (.list es)
     | listLeaf {p : Option (Inst S) → Prop} {es : List (Lazy S)} : (∀ e ∈ es, LazyO topC e) →
         ValO (.leaf p) (.list es)
@@ -568,6 +586,11 @@ theorem ValO.imp {c c' : Claim S} {v : Value S} (h : ValO P pr C σ A c v) (hi :
   | meas hp =>
     cases c' with
     | leaf q => exact ValO.meas (hi _ hp)
+    | list _ => exact hi.elim
+    | inst _ => exact hi.elim
+  | mrange hlo hhi =>
+    cases c' with
+    | leaf q => exact ValO.mrange (hi _ hlo) (hi _ hhi)
     | list _ => exact hi.elim
     | inst _ => exact hi.elim
   | list hes =>
@@ -1085,6 +1108,33 @@ theorem appendOutcome_val {vs : List (Value S)} {v : Value S} (h : appendOutcome
     exact ⟨_, _, rfl, rfl⟩
   · cases h
 
+/-- A range is of two measure operands, in one order or the other. -/
+theorem range_val {o : Op} {w : Option (Inst S)} {vs : List (Value S)} {v : Value S}
+    (h : mopOutcome pr o .range w vs = .val v) :
+    ∃ qa Fa ua wa qb Fb ub wb, vs = [.meas qa Fa ua wa, .meas qb Fb ub wb] ∧
+      (v = .mrange (.meas qa Fa ua wa) (.meas qb Fb ub wb) ∨
+        v = .mrange (.meas qb Fb ub wb) (.meas qa Fa ua wa)) := by
+  unfold mopOutcome at h
+  dsimp only at h
+  split at h
+  · split at h
+    · cases h
+      exact ⟨_, _, _, _, _, _, _, _, rfl, Or.inr rfl⟩
+    · cases h
+      exact ⟨_, _, _, _, _, _, _, _, rfl, Or.inl rfl⟩
+    · cases h
+  · cases h
+
+theorem rangeA_val {lo hi : Analysis S} {v : Value S} (h : (rangeA pr lo hi).outcome = .val v) :
+    ∃ qa Fa ua wa qb Fb ub wb, lo.outcome = .val (.meas qa Fa ua wa) ∧
+      hi.outcome = .val (.meas qb Fb ub wb) ∧
+      (v = .mrange (.meas qa Fa ua wa) (.meas qb Fb ub wb) ∨
+        v = .mrange (.meas qb Fb ub wb) (.meas qa Fa ua wa)) := by
+  obtain ⟨vs, hvs, hf⟩ := strict_val h
+  obtain ⟨qa, Fa, ua, wa, qb, Fb, ub, wb, rfl, hv⟩ := range_val hf
+  simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at hvs
+  exact ⟨qa, Fa, ua, wa, qb, Fb, ub, wb, hvs.1, hvs.2, hv⟩
+
 end Outcomes
 
 /-! ## Evaluators that keep the claims -/
@@ -1334,6 +1384,35 @@ section Params
 
 variable {P : Program S K} {pr : Prim S K} {C : Ctx S} {σ : Request S} {A : OAssign S}
 
+/-- The owner a request value is sized by: the instance of the parameter's origin, or the
+parameter's own instance or none. -/
+theorem reqOwnerA_val {ev : Frame S → Term S → Analysis S} {fr : Frame S} {pd : ParamDecl S K}
+    {fam : Family S} {k : Option (Inst S) → Analysis S} {v : Value S}
+    (h : (reqOwnerA ev fr pd fam k).outcome = .val v) :
+    ∃ w, (k w).outcome = .val v ∧
+      (∀ t, pd.origin = some t → ∃ i, w = some i ∧ (ev fr t).outcome = .val (.inst i)) ∧
+      (pd.origin = none → w = if fam.static then none else some fr.inst) := by
+  unfold reqOwnerA at h
+  split at h
+  · rename_i t ht
+    obtain ⟨v₀, hv₀, hk⟩ := dep_val h
+    cases v₀ with
+    | inst i =>
+      refine ⟨some i, hk, ?_, ?_⟩
+      · intro t' ht'
+        rw [ht] at ht'
+        cases ht'
+        exact ⟨i, rfl, hv₀⟩
+      · intro hn
+        rw [ht] at hn
+        cases hn
+    | _ => exact (bugA_val hk).elim
+  · rename_i ht
+    refine ⟨_, h, ?_, fun _ => rfl⟩
+    intro t' ht'
+    rw [ht] at ht'
+    cases ht'
+
 theorem reqMeasA_val {ev : Frame S → Term S → Analysis S} {fr : Frame S} {pd : ParamDecl S K}
     {n : S} {u : Nat} {key : Key} {v : Value S} (h : (reqMeasA P pr ev fr pd n u key).outcome = .val v) :
     ∃ F s fam q w, pd.ty = .measure F s ∧ P.families[F]? = some fam ∧ v = .meas q F u w ∧
@@ -1345,27 +1424,35 @@ theorem reqMeasA_val {ev : Frame S → Term S → Analysis S} {fr : Frame S} {pd
     split at h
     · rename_i fam hfam
       split at h
-      · split at h
-        · rename_i t ht
-          obtain ⟨v₀, hv₀, hk⟩ := dep_val h
-          cases v₀ with
-          | inst i =>
-            obtain ⟨q, rfl⟩ := sizedA_val hk
-            refine ⟨F, s, fam, q, some i, hty, hfam, rfl, ?_, ?_⟩
-            · intro t' ht'
-              rw [ht] at ht'
-              cases ht'
-              exact ⟨i, rfl, hv₀⟩
-            · intro hn
-              rw [ht] at hn
-              cases hn
-          | _ => exact (bugA_val hk).elim
-        · rename_i ht
-          obtain ⟨q, rfl⟩ := sizedA_val h
-          refine ⟨F, s, fam, q, _, hty, hfam, rfl, ?_, fun _ => rfl⟩
-          intro t' ht'
-          rw [ht] at ht'
-          cases ht'
+      · obtain ⟨w, hk, hsome, hnone⟩ := reqOwnerA_val h
+        obtain ⟨q, rfl⟩ := sizedA_val hk
+        exact ⟨F, s, fam, q, w, hty, hfam, rfl, hsome, hnone⟩
+      · simp [badRequestA, mk] at h
+    · exact (bugA_val h).elim
+  · simp [badRequestA, mk] at h
+
+theorem reqMRangeA_val {ev : Frame S → Term S → Analysis S} {fr : Frame S} {pd : ParamDecl S K}
+    {nlo nhi : S} {ulo uhi : Nat} {key : Key} {v : Value S}
+    (h : (reqMRangeA P pr ev fr pd nlo ulo nhi uhi key).outcome = .val v) :
+    ∃ F s fam qa ua qb ub w, pd.ty = .mrange F s ∧ P.families[F]? = some fam ∧
+      v = .mrange (.meas qa F ua w) (.meas qb F ub w) ∧
+      (∀ t, pd.origin = some t → ∃ i, w = some i ∧ (ev fr t).outcome = .val (.inst i)) ∧
+      (pd.origin = none → w = if fam.static then none else some fr.inst) := by
+  unfold reqMRangeA at h
+  split at h
+  · rename_i F s hty
+    split at h
+    · rename_i fam hfam
+      split at h
+      · obtain ⟨w, hk, hsome, hnone⟩ := reqOwnerA_val h
+        obtain ⟨qa, Fa, ua, wa, qb, Fb, ub, wb, ha, hb, hv⟩ := rangeA_val hk
+        obtain ⟨_, ha'⟩ := sizedA_val ha
+        obtain ⟨_, hb'⟩ := sizedA_val hb
+        cases ha'
+        cases hb'
+        rcases hv with rfl | rfl
+        · exact ⟨F, s, fam, _, _, _, _, w, hty, hfam, rfl, hsome, hnone⟩
+        · exact ⟨F, s, fam, _, _, _, _, w, hty, hfam, rfl, hsome, hnone⟩
       · simp [badRequestA, mk] at h
     · exact (bugA_val h).elim
   · simp [badRequestA, mk] at h
@@ -1374,7 +1461,8 @@ theorem argA_eq {ev : Frame S → Term S → Analysis S} {fr : Frame S} {e : Laz
     (h : ¬ IsCalleeArg e) : argA P pr C ev fr e = force P pr C ev e := by
   unfold argA
   split
-  · exact (h ⟨_, _, _, _, _, rfl⟩).elim
+  · exact (h ⟨_, _, rfl, IsCallee.lit _ _ _ _⟩).elim
+  · exact (h ⟨_, _, rfl, IsCallee.range _ _ _ _ _ _ _ _⟩).elim
   · rfl
 
 theorem placeValue_flat {v : Value S} {ty : Ty K} (h : fitsTy pr v ty = true) :
@@ -1449,6 +1537,24 @@ theorem rowsA_o (hA : OrigOK P C A) {ev : Frame S → Term S → Analysis S} (he
       exact rowsList_o hifr.env' _ hc hl
     | value _ => simp [hs, badRequestA, mk] at h
     | measure _ _ => simp [hs, badRequestA, mk] at h
+    | mrange _ _ _ _ => simp [hs, badRequestA, mk] at h
+
+/-- The owner of a request value satisfies the claim of the origin it is sized by. -/
+theorem reqOrig_own (hfix : EvFix P pr C σ ev) {fr : Frame S} {pd : ParamDecl S K}
+    {fam : Family S} {w : Option (Inst S)}
+    (hsome : ∀ t, pd.origin = some t → ∃ i, w = some i ∧ (ev fr t).outcome = .val (.inst i))
+    (hnone : pd.origin = none → w = if fam.static then none else some fr.inst) :
+    OwnOK P pr C σ fr (reqOrig pd fam) w := by
+  unfold reqOrig
+  cases ho : pd.origin with
+  | some t =>
+    obtain ⟨j, rfl, hj⟩ := hsome t ho
+    exact ⟨j, rfl, hfix _ _ _ hj⟩
+  | none =>
+    have hw := hnone ho
+    cases hst : fam.static with
+    | true => simp only [hst, ↓reduceIte] at hw ⊢; exact hw
+    | false => simp only [hst, Bool.false_eq_true, ↓reduceIte] at hw ⊢; exact hw
 
 theorem paramA_o (hA : OrigOK P C A) {ev : Frame S → Term S → Analysis S} (hev : EvO P pr C σ A ev)
     (hfix : EvFix P pr C σ ev) {i : Inst S}
@@ -1471,18 +1577,30 @@ theorem paramA_o (hA : OrigOK P C A) {ev : Frame S → Term S → Analysis S} (h
       have h' := refineA_val h
       have hmem : (k, arg) ∈ i.args := lookup_mem ha
       by_cases hc : IsCalleeArg arg
-      · obtain ⟨f, n', F, u, o, rfl⟩ := hc
-        simp only [argA] at h'
-        obtain ⟨q, rfl⟩ := sizedA_val h'
+      · obtain ⟨f, t, rfl, hct⟩ := hc
         cases hi with
-        | mk _ hcal _ =>
-          obtain ⟨o', ho', hself⟩ := hcal k _ hmem ⟨f, n', F, u, o, rfl⟩
+        | @mk d' path args outer _ hcal _ =>
+          obtain ⟨o', ho', hself⟩ := hcal k _ hmem ⟨f, t, rfl, hct⟩
           simp only [Inst.def_] at ho' ⊢
           rw [ho']
-          refine ValO.meas ?_
-          rcases hself with rfl | rfl
-          · rfl
-          · trivial
+          have hown : OwnOK P pr C σ (instFrame (.mk d' path args outer) dd) o'
+              (some (instFrame (.mk d' path args outer) dd).inst) := by
+            rcases hself with rfl | rfl
+            · rfl
+            · trivial
+          cases hct with
+          | lit n' F u o =>
+            simp only [argA] at h'
+            obtain ⟨q, rfl⟩ := sizedA_val h'
+            exact ValO.meas hown
+          | range n₁ F₁ u₁ o₁ n₂ F₂ u₂ o₂ =>
+            simp only [argA] at h'
+            obtain ⟨qa, Fa, ua, wa, qb, Fb, ub, wb, ha, hb, hv⟩ := rangeA_val h'
+            obtain ⟨_, ha'⟩ := sizedA_val ha
+            obtain ⟨_, hb'⟩ := sizedA_val hb
+            cases ha'
+            cases hb'
+            rcases hv with rfl | rfl <;> exact ValO.mrange hown hown
       · rw [argA_eq hc] at h'
         cases hi with
         | mk hargs _ _ => exact force_o hA hev (hargs dd k arg hdd hmem hc) h'
@@ -1515,18 +1633,14 @@ theorem paramA_o (hA : OrigOK P C A) {ev : Frame S → Term S → Analysis S} (h
         | measure nm u =>
           simp only [hs] at h
           obtain ⟨F, s, fam, q, w, hty, hfam, rfl, hsome, hnone⟩ := reqMeasA_val (refineA_val h)
-          refine ValO.imp ?_ ((hA.request _ dd k pd F s fam hdd hpd hty hfam).imp _)
-          refine ValO.meas ?_
-          unfold reqOrig
-          cases ho : pd.origin with
-          | some t =>
-            obtain ⟨j, rfl, hj⟩ := hsome t ho
-            exact ⟨j, rfl, hfix _ _ _ hj⟩
-          | none =>
-            have hw := hnone ho
-            cases hst : fam.static with
-            | true => simp only [hst, ↓reduceIte] at hw ⊢; exact hw
-            | false => simp only [hst, Bool.false_eq_true, ↓reduceIte] at hw ⊢; exact hw
+          refine ValO.imp ?_ ((hA.request _ dd k pd F s fam hdd hpd (Or.inl hty) hfam).imp _)
+          exact ValO.meas (reqOrig_own hfix hsome hnone)
+        | mrange nlo ulo nhi uhi =>
+          simp only [hs] at h
+          obtain ⟨F, s, fam, qa, ua, qb, ub, w, hty, hfam, rfl, hsome, hnone⟩ :=
+            reqMRangeA_val (refineA_val h)
+          refine ValO.imp ?_ ((hA.request _ dd k pd F s fam hdd hpd (Or.inr hty) hfam).imp _)
+          exact ValO.mrange (reqOrig_own hfix hsome hnone) (reqOrig_own hfix hsome hnone)
 
 end Params
 
@@ -1576,6 +1690,17 @@ theorem flat_val (hflat : PrimFlat pr) {ev : Frame S → Term S → Analysis S} 
   | freshCallee o ts F u owner =>
     simp only [step, ownerA] at h
     exact (bugA_val h).elim
+  | member o ts owner =>
+    simp only [step] at h
+    obtain ⟨vs, _, hf⟩ := strict_val h
+    unfold mopOutcome at hf
+    dsimp only at hf
+    split at hf
+    · split at hf
+      · cases hf
+        exact Or.inl ⟨_, rfl⟩
+      · cases hf
+    · cases hf
 
 /-- One step keeps the claims, for an evaluator that keeps them and whose instance values are
 fixed. -/
@@ -1701,15 +1826,15 @@ theorem step_o (hA : OrigOK P C A) (hflat : PrimFlat pr) {ev : Frame S → Term 
       obtain ⟨⟨j', t⟩, hm', heq⟩ := List.mem_map.1 hm
       simp only [Prod.mk.injEq] at heq
       obtain ⟨rfl, rfl⟩ := heq
-      have hnc' : ¬ IsCallee t := fun ⟨n', F, u, o, h'⟩ => hnc ⟨fr, n', F, u, o, by rw [h']⟩
+      have hnc' : ¬ IsCallee t := fun h' => hnc ⟨fr, t, rfl, h'⟩
       exact LazyO.eval hfr (hargs _ t hm' hnc') (bindL_imp (hbind _ t hm' hnc'))
     · intro j e' hm hc
       obtain ⟨⟨j', t⟩, hm', heq⟩ := List.mem_map.1 hm
       simp only [Prod.mk.injEq] at heq
       obtain ⟨rfl, rfl⟩ := heq
-      obtain ⟨f, n', F, u, o, he⟩ := hc
+      obtain ⟨f, t', he, hct⟩ := hc
       cases he
-      exact hcal _ _ hm' ⟨n', F, u, o, rfl⟩
+      exact hcal _ _ hm' hct
     · intro p hp
       rcases List.mem_append.1 hp with hp | hp
       · obtain ⟨⟨g, t⟩, hm, rfl⟩ := List.mem_map.1 hp
@@ -2006,6 +2131,35 @@ theorem step_o (hA : OrigOK P C A) (hflat : PrimFlat pr) {ev : Frame S → Term 
       rcases mfoldOutcome_val hf with ⟨⟨x, hx⟩, _⟩ | ⟨u', q, F, _, rfl⟩
       · cases hx
       · exact ValO.meas trivial
+  | @range Δ a b o ha hb _ _ =>
+    intro fr hd hfr v h
+    subst hd
+    simp only [step, List.map_cons, List.map_nil] at h
+    obtain ⟨qa, Fa, ua, wa, qb, Fb, ub, wb, h₁, h₂, hv⟩ := rangeA_val (pr := pr) h
+    have ho₁ := ValO.meas_inv (hev _ _ _ _ _ hfr ha h₁)
+    have ho₂ := ValO.meas_inv (hev _ _ _ _ _ hfr hb h₂)
+    rcases hv with rfl | rfl
+    · exact ValO.mrange ho₁ ho₂
+    · exact ValO.mrange ho₂ ho₁
+  | @rangeEnd Δ op r up o hr _ =>
+    intro fr hd hfr v h
+    subst hd
+    simp only [step, List.map_cons, List.map_nil] at h
+    obtain ⟨vs, hvs, hf⟩ := strict_val h
+    unfold mopOutcome at hf
+    dsimp only at hf
+    split at hf
+    · rename_i lo hi
+      cases hf
+      simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at hvs
+      have hro := hev _ _ _ _ _ hfr hr hvs
+      simp only [oclaim] at hro ⊢
+      cases hro with
+      | mrange hlo hhi =>
+        cases up
+        · exact ValO.meas hlo
+        · exact ValO.meas hhi
+    · cases hf
 
 end Step
 
@@ -2579,8 +2733,7 @@ theorem shop_origins (C : Ctx Nat) : OrigOK shopProgram C shopOrigins where
       · intro j t hm hc
         simp only [List.mem_singleton, Prod.mk.injEq] at hm
         obtain ⟨-, rfl⟩ := hm
-        obtain ⟨_, _, _, _, h⟩ := hc
-        cases h
+        cases hc
       · intro j t hm _
         simp only [List.mem_singleton, Prod.mk.injEq] at hm
         obtain ⟨-, rfl⟩ := hm

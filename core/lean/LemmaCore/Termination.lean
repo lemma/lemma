@@ -357,7 +357,8 @@ structure Ranked : Prop where
     (∃ ds, Bnd P Q (Q.ht d) none [] (Q.rank (.param d i)) t (.inst ds)) ∧ t.size + 1 < Q.W
   measParams : ∀ (d : Nat) (dd : Def S K) (i : Nat) (pd : ParamDecl S K) (F : Nat) (s : Bool)
     (fam : Family S) (u : Nat) (t : Term S), P.defs[d]? = some dd → dd.params[i]? = some pd →
-    pd.ty = .measure F s → P.families[F]? = some fam → fam.units[u]? = some (.term t) →
+    (pd.ty = .measure F s ∨ pd.ty = .mrange F s) → P.families[F]? = some fam →
+    fam.units[u]? = some (.term t) →
     Q.rank (.scale F u) < Q.rank (.param d i)
 
 end Judgment
@@ -385,6 +386,14 @@ mutual
     /-- A measure, without an owner or owned by a ranked instance. -/
     | measNone {c q F u ty} : ValR P Q c (.meas q F u none) ty
     | measSome {c q F u i ℓ η lam ty} : InstR P Q i ℓ η lam → ValR P Q c (.meas q F u (some i)) ty
+    /-- A range of two measures, each without an owner or owned by a ranked instance. -/
+    | mrange {c qlo Flo ulo wlo qhi Fhi uhi whi ty} : OwnR P Q wlo → OwnR P Q whi →
+        ValR P Q c (.mrange (.meas qlo Flo ulo wlo) (.meas qhi Fhi uhi whi)) ty
+
+  /-- The owner of a measure: none, or a ranked instance. -/
+  inductive OwnR (P : Program S K) (Q : Cfg) : Option (Inst S) → Prop
+    | none : OwnR P Q none
+    | some {i ℓ η lam} : InstR P Q i ℓ η lam → OwnR P Q (some i)
 
   /-- A thunk with cap `c`: evaluating it has a measure below `c`. -/
   inductive LazyR (P : Program S K) (Q : Cfg) : Nat → Lazy S → Ty K → Prop
@@ -567,6 +576,7 @@ theorem ValR.mono {c c' : Nat} {v : Value S} {ty : Ty K} (h : ValR P Q c v ty)
   | inst hi hm => exact ValR.inst hi hm
   | measNone => exact ValR.measNone
   | measSome hi => exact ValR.measSome hi
+  | mrange hlo hhi => exact ValR.mrange hlo hhi
 
 theorem OutR.mono {c c' : Nat} {o : Outcome S} {ty : Ty K} (h : OutR P Q c o ty)
     (hc : c ≤ c') : OutR P Q c' o ty := by
@@ -1210,6 +1220,41 @@ theorem ownerR {w : Option (Inst S)} (hw : ∀ i, w = some i → ∃ ℓ η lam,
     obtain ⟨_, _, _, hi⟩ := hw i rfl
     exact ValR.measSome hi
 
+theorem ownR_of {w : Option (Inst S)} (hw : ∀ i, w = some i → ∃ ℓ η lam, InstR P Q i ℓ η lam) :
+    OwnR P Q w := by
+  cases w with
+  | none => exact OwnR.none
+  | some i =>
+    obtain ⟨_, _, _, hi⟩ := hw i rfl
+    exact OwnR.some hi
+
+theorem OwnR.elim {w : Option (Inst S)} (h : OwnR P Q w) :
+    ∀ i, w = Option.some i → ∃ ℓ η lam, InstR P Q i ℓ η lam := by
+  intro i hi
+  subst hi
+  cases h with
+  | some hi => exact ⟨_, _, _, hi⟩
+
+theorem ValR.measR {c : Nat} {qq : S} {F u : Nat} {w : Option (Inst S)} {ty : Ty K}
+    (h : OwnR P Q w) : ValR P Q c (.meas qq F u w) ty := ownerR h.elim
+
+theorem ValR.ownR {c : Nat} {qq : S} {F u : Nat} {w : Option (Inst S)} {ty : Ty K}
+    (h : ValR P Q c (.meas qq F u w) ty) : OwnR P Q w := by
+  cases h with
+  | measNone => exact OwnR.none
+  | measSome hi => exact OwnR.some hi
+
+/-- A range of two ranked values is ranked at every type: a range of measures, whose
+owners are their operands'. -/
+theorem range_R {pr : Prim S K} {o : Op} {w : Option (Inst S)} {a b : Value S} {c : Nat}
+    {ta tb ty : Ty K} (ha : ValR P Q c a ta) (hb : ValR P Q c b tb) :
+    OutR P Q c (mopOutcome pr o .range w [a, b]) ty := by
+  cases a <;> cases b <;> simp only [mopOutcome] <;> try exact outR_veto (by simp)
+  split
+  · exact ValR.mrange hb.ownR ha.ownR
+  · exact ValR.mrange ha.ownR hb.ownR
+  · exact outR_veto (by simp)
+
 theorem sizedA_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n ev') {m : S} {F u : Nat}
     {w : Option (Inst S)} {c : Nat} {ty : Ty K}
     (hw : ∀ i, w = some i → ∃ ℓ η lam, InstR P Q i ℓ η lam)
@@ -1228,6 +1273,24 @@ theorem sizedA_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n ev') {m : 
       · exact outR_veto (by simp)
     · exact outR_veto (by simp)
   · exact outR_veto (by simp)
+
+/-- A range of two analyses that agree: its value is a ranked range. -/
+theorem rangeA_agree {lo lo' hi hi' : Analysis S} {c : Nat} {ty t₁ t₂ : Ty K}
+    (hlo : Agree P Q c t₁ lo lo') (hhi : Agree P Q c t₂ hi hi') :
+    Agree P Q c ty (rangeA pr lo hi) (rangeA pr lo' hi') := by
+  obtain ⟨rfl, ho₁⟩ := hlo
+  obtain ⟨rfl, ho₂⟩ := hhi
+  refine ⟨rfl, strict_out ?_ ?_⟩
+  · intro a ha
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl
+    · exact ho₁.ne
+    · exact ho₂.ne
+  · intro vs hvs
+    rcases vs with _ | ⟨v₁, _ | ⟨v₂, _ | _⟩⟩ <;> simp at hvs
+    rw [hvs.1] at ho₁
+    rw [hvs.2] at ho₂
+    exact range_R ho₁ ho₂
 
 /-- A conversion of a ranked measure value. -/
 theorem convA_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n ev') {v : Value S} {c' c : Nat}
@@ -1268,6 +1331,8 @@ theorem argA_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n ev') {fr : F
     {e : Lazy S} {c : Nat} {ty : Ty K} (hfi : ∃ ℓ η lam, InstR P Q fr.inst ℓ η lam)
     (he : LazyR P Q c e ty) (hc : c ≤ μ) :
     Agree P Q c ty (argA P pr C (eval P pr C σ n) fr e) (argA P pr C ev' fr e) := by
+  have hw : ∀ i, some fr.inst = some i → ∃ ℓ η lam, InstR P Q i ℓ η lam :=
+    fun i h => by obtain rfl := Option.some_inj.1 h; exact hfi
   unfold argA
   split
   · rename_i f m F u o
@@ -1275,10 +1340,78 @@ theorem argA_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n ev') {fr : F
     | eval hfr hb hd hlt =>
       cases hb with
       | measLit hsc _ =>
-        refine sizedA_agree hR hev (fun i h => by obtain rfl := Option.some_inj.1 h; exact hfi) ?_
+        refine sizedA_agree hR hev hw ?_
         intro fam t hfam ht
         exact Nat.le_trans (band_le Q (hsc fam t hfam ht)) (Nat.le_trans (Nat.le_of_lt hlt) hc)
+  · rename_i f m₁ F₁ u₁ o₁ m₂ F₂ u₂ o₂
+    cases he with
+    | eval hfr hb hd hlt =>
+      cases hb with
+      | @mop _ _ _ _ _ _ _ _ _ _ tys hts _ =>
+        have hlit : ∀ m F u o, Term.measLit m F u .callee o ∈
+            [Term.measLit m₁ F₁ u₁ .callee o₁, Term.measLit m₂ F₂ u₂ .callee o₂] →
+            Agree P Q c ty
+              (sizedA P pr (eval P pr C σ n) m F u (some fr.inst)) (sizedA P pr ev' m F u (some fr.inst)) := by
+          intro m F u o hm
+          have hbm := hts _ hm
+          cases hbm with
+          | measLit hsc _ =>
+            refine sizedA_agree hR hev hw ?_
+            intro fam t hfam ht
+            exact Nat.le_trans (band_le Q (hsc fam t hfam ht)) (Nat.le_trans (Nat.le_of_lt hlt) hc)
+        exact rangeA_agree (hlit m₁ F₁ u₁ o₁ List.mem_cons_self)
+          (hlit m₂ F₂ u₂ o₂ (List.mem_cons_of_mem _ List.mem_cons_self))
   · exact force_agree hR hev he hc
+
+/-- The owner of a request value: the instance of the parameter's origin, read below the
+parameter's cap, or the parameter's own instance. -/
+theorem reqOwnerA_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n ev') {i : Inst S}
+    {ℓ η lo : Nat} {dd : Def S K} {j : Nat} {pd : ParamDecl S K} {fam : Family S} {ty : Ty K}
+    {k k' : Option (Inst S) → Analysis S}
+    (hi : InstR P Q i ℓ η lo) (hd : P.defs[i.def_]? = some dd) (hpd : dd.params[j]? = some pd)
+    (hμ : Q.meas (Q.rank (.param i.def_ j)) ℓ η (Q.W - 1) ≤ μ)
+    (hk : ∀ w, (∀ x, w = some x → ∃ ℓ η lam, InstR P Q x ℓ η lam) →
+      Agree P Q (Q.meas (Q.rank (.param i.def_ j)) ℓ η (Q.W - 1)) ty (k w) (k' w)) :
+    Agree P Q (Q.meas (Q.rank (.param i.def_ j)) ℓ η (Q.W - 1)) ty
+      (reqOwnerA (eval P pr C σ n) (instFrame i dd) pd fam k)
+      (reqOwnerA ev' (instFrame i dd) pd fam k') := by
+  have hfr := instFrame_R hR hi hd
+  unfold reqOwnerA
+  split
+  · rename_i t ht
+    obtain ⟨⟨ds, hb⟩, hs⟩ := hR.origins _ dd j pd t hd hpd ht
+    have h1 := meas_mono Q (Nat.le_refl (Q.rank (.param i.def_ j))) (Nat.zero_le ℓ) hi.hgt_le
+      (Nat.le_refl t.size)
+    have h2 := meas_size Q (ρ := Q.rank (.param i.def_ j)) (ℓ := ℓ) (η := η)
+      (s := Q.W - 1) (s' := t.size) (by omega)
+    obtain ⟨he, ho⟩ := call_agree (ℓ := 0)
+      (c := Q.meas (Q.rank (.param i.def_ j)) ℓ η (Q.W - 1)) hev hfr hb
+      ⟨by simp; omega, by unfold Cfg.lev; omega, fun _ h => by cases h⟩
+      (by simp only [instFrame_inst]; omega) (by simp only [instFrame_inst]; omega)
+    apply dependent_agree he ho.ne
+    intro v hv
+    rw [hv] at ho
+    cases v with
+    | inst i' =>
+      obtain ⟨⟨_, _, _, hi'⟩, _⟩ := ValR.inst_elim ho
+      exact hk _ (fun x h => by obtain rfl := Option.some_inj.1 h; exact ⟨_, _, _, hi'⟩)
+    | _ => exact agree_bug
+  · exact hk _ (fun x h => by
+      split at h
+      · cases h
+      · obtain rfl := Option.some_inj.1 h; exact ⟨_, _, _, hi⟩)
+
+/-- The scales of a measure or range parameter's family are read below the parameter's
+cap. -/
+theorem measParam_band (hR : Ranked P Q) {i : Inst S} {ℓ η : Nat} {dd : Def S K} {j : Nat}
+    {pd : ParamDecl S K} {F : Nat} {s : Bool} (hd : P.defs[i.def_]? = some dd)
+    (hpd : dd.params[j]? = some pd) (hty : pd.ty = .measure F s ∨ pd.ty = .mrange F s)
+    (hμ : Q.meas (Q.rank (.param i.def_ j)) ℓ η (Q.W - 1) ≤ μ) (u : Nat) :
+    ∀ fam t, P.families[F]? = some fam → fam.units[u]? = some (.term t) →
+      Q.band (Q.rank (.scale F u)) ≤ μ := by
+  intro fam t hfam ht
+  have := hR.measParams _ dd j pd F s fam u t hd hpd hty hfam ht
+  exact Nat.le_trans (band_le Q this) hμ
 
 /-- A request measure, sized by the parameter's origin or instance. -/
 theorem reqMeasA_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n ev') {i : Inst S}
@@ -1288,40 +1421,34 @@ theorem reqMeasA_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n ev') {i 
     Agree P Q (Q.meas (Q.rank (.param i.def_ j)) ℓ η (Q.W - 1)) pd.ty
       (reqMeasA P pr (eval P pr C σ n) (instFrame i dd) pd m u key)
       (reqMeasA P pr ev' (instFrame i dd) pd m u key) := by
-  have hfr := instFrame_R hR hi hd
   unfold reqMeasA
   split
   · rename_i F s hty
-    have hsc : ∀ fam t, P.families[F]? = some fam → fam.units[u]? = some (.term t) →
-        Q.band (Q.rank (.scale F u)) ≤ μ := by
-      intro fam t hfam ht
-      have := hR.measParams _ dd j pd F s fam u t hd hpd hty hfam ht
-      exact Nat.le_trans (band_le Q this) hμ
+    have hsc := measParam_band hR hd hpd (Or.inl hty) hμ u
     split
     · split
-      · split
-        · rename_i t ht
-          obtain ⟨⟨ds, hb⟩, hs⟩ := hR.origins _ dd j pd t hd hpd ht
-          have h1 := meas_mono Q (Nat.le_refl (Q.rank (.param i.def_ j))) (Nat.zero_le ℓ) hi.hgt_le
-            (Nat.le_refl t.size)
-          have h2 := meas_size Q (ρ := Q.rank (.param i.def_ j)) (ℓ := ℓ) (η := η)
-            (s := Q.W - 1) (s' := t.size) (by omega)
-          obtain ⟨he, ho⟩ := call_agree (ℓ := 0)
-            (c := Q.meas (Q.rank (.param i.def_ j)) ℓ η (Q.W - 1)) hev hfr hb
-            ⟨by simp; omega, by unfold Cfg.lev; omega, fun _ h => by cases h⟩
-            (by simp only [instFrame_inst]; omega) (by simp only [instFrame_inst]; omega)
-          apply dependent_agree he ho.ne
-          intro v hv
-          rw [hv] at ho
-          cases v with
-          | inst i' =>
-            obtain ⟨⟨_, _, _, hi'⟩, _⟩ := ValR.inst_elim ho
-            exact sizedA_agree hR hev (fun x h => by obtain rfl := Option.some_inj.1 h; exact ⟨_, _, _, hi'⟩) hsc
-          | _ => exact agree_bug
-        · exact sizedA_agree hR hev (fun x h => by
-            split at h
-            · cases h
-            · obtain rfl := Option.some_inj.1 h; exact ⟨_, _, _, hi⟩) hsc
+      · exact reqOwnerA_agree hR hev hi hd hpd hμ (fun w hw => sizedA_agree hR hev hw hsc)
+      · exact agree_veto (by simp)
+    · exact agree_bug
+  · exact agree_veto (by simp)
+
+/-- A request range, both ends sized by the parameter's origin or instance. -/
+theorem reqMRangeA_agree (hR : Ranked P Q) (hev : GoodEv P Q pr C σ μ n ev') {i : Inst S}
+    {ℓ η lo : Nat} {dd : Def S K} {j : Nat} {pd : ParamDecl S K} {mlo mhi : S} {ulo uhi : Nat}
+    {key : Key} (hi : InstR P Q i ℓ η lo) (hd : P.defs[i.def_]? = some dd)
+    (hpd : dd.params[j]? = some pd) (hμ : Q.meas (Q.rank (.param i.def_ j)) ℓ η (Q.W - 1) ≤ μ) :
+    Agree P Q (Q.meas (Q.rank (.param i.def_ j)) ℓ η (Q.W - 1)) pd.ty
+      (reqMRangeA P pr (eval P pr C σ n) (instFrame i dd) pd mlo ulo mhi uhi key)
+      (reqMRangeA P pr ev' (instFrame i dd) pd mlo ulo mhi uhi key) := by
+  unfold reqMRangeA
+  split
+  · rename_i F s hty
+    have hsc := measParam_band hR hd hpd (Or.inr hty) hμ
+    split
+    · split
+      · exact reqOwnerA_agree hR hev hi hd hpd hμ (fun w hw =>
+          rangeA_agree (sizedA_agree (ty := pd.ty) hR hev hw (hsc ulo))
+            (sizedA_agree (ty := pd.ty) hR hev hw (hsc uhi)))
       · exact agree_veto (by simp)
     · exact agree_bug
   · exact agree_veto (by simp)
@@ -1346,6 +1473,7 @@ theorem rowsA_agree (hR : Ranked P Q) (hσ : ∀ k m, σ k = some (.rows m) → 
     intro e he
     obtain ⟨r, _, rfl⟩ := List.mem_map.1 he
     exact LazyR.val (ValR.inst (rowInst_R hR hσ (r := r) hi hd hm).1 hrd) (Nat.le_refl _)
+  · exact agree_veto (by simp)
   · exact agree_veto (by simp)
   · exact agree_veto (by simp)
   · split
@@ -1418,9 +1546,11 @@ theorem paramA_agree (hR : Ranked P Q) (hσ : ∀ k m, σ k = some (.rows m) →
           | list es => cases pd.ty <;> simp [fitsTy] at hfit
           | inst i => cases pd.ty <;> simp [fitsTy] at hfit
           | meas _ _ _ _ => cases pd.ty <;> simp [fitsTy] at hfit
+          | mrange _ _ => cases pd.ty <;> simp [fitsTy] at hfit
         · exact agree_veto (by simp)
       · exact agree_veto (by simp)
       · exact refineA_agree pr (reqMeasA_agree hR hev hi hd hpd hμ) hbeq hbne
+      · exact refineA_agree pr (reqMRangeA_agree hR hev hi hd hpd hμ) hbeq hbne
       · split
         · rename_i t ht
           obtain ⟨hb, hs⟩ := hR.defaults _ dd j pd t hd hpd ht
@@ -1507,6 +1637,7 @@ theorem rowList_elems (hR : Ranked P Q) (hσ : ∀ k m, σ k = some (.rows m) �
             obtain ⟨r, _, rfl⟩ := List.mem_map.1 he
             obtain ⟨hrow, hlt⟩ := rowInst_R hR hσ (r := r) hi hdd hcnt
             exact RowR.mk hrd hrow hlt
+          · simp [badRequestA, mk] at ho
           · simp [badRequestA, mk] at ho
           · simp [badRequestA, mk] at ho
           · rw [hdef] at ho
@@ -1657,6 +1788,29 @@ theorem mopOutcome_R (hflat : PrimFlat pr) {o : Op} {res : MRes} {w : Option (In
     · exact wrapM_R (fun i h => by cases h)
     · exact outR_veto (by simp)
   · exact wrapM_R hw
+  · split
+    · rename_i qa Fa ua wa qb Fb ub wb
+      obtain ⟨_, ha⟩ := hvs (.meas qa Fa ua wa) List.mem_cons_self
+      obtain ⟨_, hb⟩ := hvs (.meas qb Fb ub wb) (List.mem_cons_of_mem _ List.mem_cons_self)
+      split
+      · exact ValR.mrange hb.ownR ha.ownR
+      · exact ValR.mrange ha.ownR hb.ownR
+      · exact outR_veto (by simp)
+    · exact outR_veto (by simp)
+  · split
+    · rename_i lo hi
+      obtain ⟨_, hr⟩ := hvs _ List.mem_cons_self
+      cases hr with
+      | mrange hlo hhi =>
+        split
+        · exact ValR.measR hhi
+        · exact ValR.measR hlo
+    · exact outR_veto (by simp)
+  · split
+    · split
+      · exact ValR.bool
+      · exact outR_veto (by simp)
+    · exact outR_veto (by simp)
 
 /-- A fold over ranked measure values: its outcome is a measure whose owner, if any, is
 an element's, so it is ranked at every type. -/
@@ -1686,10 +1840,14 @@ theorem mfoldOutcome_R {k : FoldKind} {res : MRes} {vs : List (Value S)} {c : Na
             | loose _ => exact ownerR (fun i h => by cases h)
             | plain => exact outR_veto (by simp)
             | fresh _ _ _ => exact outR_veto (by simp)
+            | range => exact outR_veto (by simp)
+            | bound _ => exact outR_veto (by simp)
+            | member => exact outR_veto (by simp)
           | bool _ => exact outR_veto (by simp)
           | scalar _ => exact outR_veto (by simp)
           | list _ => exact outR_veto (by simp)
           | inst _ => exact outR_veto (by simp)
+          | mrange _ _ => exact outR_veto (by simp)
     have sums : (k = .sum ∨ k = .avg) → OutR P Q c (mfoldOutcome pr k res (v :: vs)) ty := by
       intro hk
       cases v with

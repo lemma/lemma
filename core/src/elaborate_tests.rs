@@ -1027,6 +1027,36 @@ fn duplicate_literal_keys_of_a_rule_list_are_an_error() {
 }
 
 #[test]
+fn literal_keys_of_another_type_are_a_type_error_not_a_crash() {
+    let errors = elaboration_errors(
+        "spec row\n\ndata name: number\n\n\nspec catalog\n\nuses row\n\nrule items:\n  row list\n  -> key name\n  -> with name: 1\n  -> with name: \"x\"\n",
+    );
+    assert!(
+        errors.contains("type error: argument 'name' is text, expected number"),
+        "{errors}"
+    );
+    for (row, expected) in [
+        (
+            "0...5",
+            "type error: argument 'band' is number range, expected measure#",
+        ),
+        ("\"a\"...\"b\"", "type error: RangeOf on text, text"),
+    ] {
+        let errors = elaboration_errors(&format!(
+            "{RATES}\ndata rates: rate list\n  -> key band\n  -> with band: 0 kilogram...2 kilogram, price: 4 eur\n  -> with band: {row}, price: 6 eur\n"
+        ));
+        assert!(errors.contains(expected), "{row}: {errors}");
+    }
+    let errors = elaboration_errors(&format!(
+        "{RATES}\ndata rates: rate list\n  -> key band\n  -> with band: 0 kilogram...2 kilogram, price: 4 eur\n  -> with band: 5, price: 6 eur\n"
+    ));
+    assert!(
+        errors.contains("type error: argument 'band' is number, expected measure#"),
+        "{errors}"
+    );
+}
+
+#[test]
 fn a_range_of_two_families_or_of_an_unordered_type_is_an_error() {
     let errors = elaboration_errors(&format!(
         "{WEIGHT}\ndata money: measure\n  -> unit eur: 1\n\nrule mixed:\n  1 kilogram...2 eur\n"

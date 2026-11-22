@@ -231,6 +231,7 @@ pub fn elaborate(parsed: &ParseResult) -> Result<Elaborated, Vec<Error>> {
         effective: None,
         errors: Vec::new(),
         rows: Vec::new(),
+        key_checks: Vec::new(),
     };
     let mut versions: BTreeMap<String, Vec<(Option<Date>, DefId)>> = BTreeMap::new();
     let mut rules = BTreeMap::new();
@@ -265,6 +266,26 @@ pub fn elaborate(parsed: &ParseResult) -> Result<Elaborated, Vec<Error>> {
             .map(|error| Error::validation(error.to_string(), None, None::<String>))
             .collect::<Vec<_>>()
     })?;
+    // The literal keys are compared once every key has its field's type: a key of
+    // another type is a type error, which the check above reports.
+    let key_errors: Vec<Error> = elaborator
+        .key_checks
+        .iter()
+        .flat_map(|pending| {
+            literal_key_errors(
+                &checked.program,
+                &pending.list,
+                &pending.rows,
+                pending.added,
+                &pending.fields,
+            )
+            .into_iter()
+            .map(|message| Error::validation(message, Some(pending.source.clone()), None::<String>))
+        })
+        .collect();
+    if !key_errors.is_empty() {
+        return Err(key_errors);
+    }
     Ok(Elaborated {
         checked,
         versions,
@@ -463,6 +484,18 @@ struct Elaborator {
     effective: Option<ImplicitId>,
     errors: Vec<Error>,
     rows: Vec<RowContext>,
+    /// The literal key checks of keyed list literals, run after type checking.
+    key_checks: Vec<KeyCheck>,
+}
+
+/// A keyed list literal whose literal keys are compared (`CORE.md` 6.5): the rows
+/// from position `added` on against all rows before them.
+struct KeyCheck {
+    list: String,
+    rows: Vec<TermId>,
+    added: usize,
+    fields: Vec<String>,
+    source: Source,
 }
 
 /// The `uses` instance a type is named through, as in `pricing.money`, directly or
@@ -2038,7 +2071,8 @@ impl Elaborator {
         }
     }
 
-    /// Duplicate and overlapping literal keys are static errors (`CORE.md` 6.5).
+    /// Duplicate and overlapping literal keys are static errors (`CORE.md` 6.5). The
+    /// keys are compared after type checking, when every key has its field's type.
     fn literal_keys(
         &mut self,
         list: &str,
@@ -2047,9 +2081,13 @@ impl Elaborator {
         fields: &[String],
         source: &Source,
     ) {
-        for message in literal_key_errors(self.builder.program(), list, rows, added, fields) {
-            self.error(message, Some(source));
-        }
+        self.key_checks.push(KeyCheck {
+            list: list.to_string(),
+            rows: rows.to_vec(),
+            added,
+            fields: fields.to_vec(),
+            source: source.clone(),
+        });
     }
 
     /// Whether a row's spec has a data, rule or alias named `name`.

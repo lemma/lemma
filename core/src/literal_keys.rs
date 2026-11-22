@@ -8,6 +8,9 @@
 //! or neither does, since local values are placed in one zone (`CORE.md` 3.4). Any
 //! other pair of ends that the check must compare is a static error: the rows could
 //! overlap for some scale or zone.
+//!
+//! The check runs on a type-checked program, so the keys of one field have its type;
+//! a key of another type is the type error the checker reports first.
 
 use std::cmp::Ordering;
 
@@ -122,7 +125,7 @@ fn compare(left: &End, right: &End) -> Result<Option<Ordering>, String> {
                 (None, None) => a.in_zone(0).compare(&b.in_zone(0)).map(Some),
                 _ => Err(anchored.to_string()),
             },
-            other => unreachable!("BUG: the key literals {other:?} of one field have one type"),
+            other => unreachable!("BUG: after type checking, the key literals {other:?} of one field have one type"),
         },
         (End::Base(a), End::Base(b)) => order(a, b).map(Some),
         (
@@ -145,7 +148,7 @@ fn compare(left: &End, right: &End) -> Result<Option<Ordering>, String> {
             "ends in a unit with a dynamic scale compare only with ends in that unit of the same instance"
                 .to_string(),
         ),
-        other => unreachable!("BUG: the key ends {other:?} of one field have one type"),
+        other => unreachable!("BUG: after type checking, the key ends {other:?} of one field have one type"),
     }
 }
 
@@ -178,7 +181,9 @@ fn conflict(left: &Key, right: &Key) -> Conflict {
                         && less(a_low, a_high)?
                         && less(b_low, b_high)?))
             }
-            other => unreachable!("BUG: the keys {other:?} of one field have one type"),
+            other => unreachable!(
+                "BUG: after type checking, the keys {other:?} of one field have one type"
+            ),
         }
     };
     match decided() {

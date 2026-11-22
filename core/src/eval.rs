@@ -11,13 +11,13 @@ use std::rc::Rc;
 use crate::date::{Date, Granularity};
 use crate::rational::{rational_new, NumericOperation, RationalInteger};
 
-use super::check::Checked;
+use super::check::{callee_sized_literals, is_product, Checked, Origin, Sizer, SizerBase};
 use super::prim;
 use super::term::{
     BinderId, DefId, FamilyId, FamilyKind, FoldKind, ImplicitId, Literal, Op, Predicate, Program,
-    RootBinding, Scale, Term, TermId, Type,
+    RootBinding, Scale, Term, TermId, Type, UnitOwner,
 };
-use super::value::{Analysis, Key, Measure, Outcome, ScaleSource, Thunk, Value, VetoReason};
+use super::value::{Analysis, Key, Measure, Outcome, Thunk, Value, VetoReason};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct FrameId(usize);
@@ -116,6 +116,7 @@ pub fn evaluate_reading_time(
     let mut evaluator = Evaluator {
         program: &checked.program,
         types: &checked.types,
+        origins: &checked.origins,
         request,
         request_zone: request.now.offset_minutes.unwrap_or(0),
         effective,
@@ -255,6 +256,7 @@ fn dependent(selector: &Analysis, rest: Analysis) -> Analysis {
 struct Evaluator<'a> {
     program: &'a Program,
     types: &'a HashMap<TermId, Type>,
+    origins: &'a HashMap<TermId, Origin>,
     request: &'a Request,
     /// The zone of the request's effective date; UTC when it has none (`CORE.md` 3.4).
     request_zone: i32,
@@ -440,31 +442,7 @@ impl<'a> Evaluator<'a> {
             }
             Term::Project { record, field } => {
                 let record = self.eval(frame, *record);
-                let rest = match &record.outcome {
-                    Outcome::Val(Value::Instance(instance)) => {
-                        let instance = &self.instances[instance.0];
-                        let def = program.def(instance.def);
-                        let field_term = def
-                            .params
-                            .iter()
-                            .find(|param| &param.name == field)
-                            .map(|param| param.term)
-                            .or_else(|| {
-                                def.results
-                                    .iter()
-                                    .find(|result| &result.name == field)
-                                    .map(|result| result.term)
-                            })
-                            .expect("BUG: typing resolves every projected field");
-                        let instance_frame = instance.frame;
-                        self.eval(instance_frame, field_term)
-                    }
-                    Outcome::Val(other) => {
-                        unreachable!("BUG: projection on {other:?}; typing rejects this")
-                    }
-                    Outcome::Veto(_) => record.clone(),
-                };
-                dependent(&record, rest)
+                self.project(record, field)
             }
             Term::Apply {
                 def,
@@ -473,10 +451,6 @@ impl<'a> Evaluator<'a> {
                 provides,
             } => {
                 let path = join(&self.frames[frame.0].path, name);
-                let args = args
-                    .iter()
-                    .map(|(index, arg)| (*index, Thunk::Eval { frame, term: *arg }))
-                    .collect();
                 let mut env = self.frames[frame.0].env.clone();
                 if !provides.is_empty() {
                     let mut bound = (*env).clone();
@@ -491,7 +465,27 @@ impl<'a> Evaluator<'a> {
                     }
                     env = Rc::new(bound);
                 }
-                let instance = self.new_instance(*def, path, args, env);
+                let instance = self.new_instance(*def, path, BTreeMap::new(), env);
+                // A literal sized by the instance it binds is evaluated in the callee's
+                // frame (`argA` in `core/lean/LemmaCore/Eval.lean`).
+                let callee_frame = self.instances[instance.0].frame;
+                self.instances[instance.0].args = args
+                    .iter()
+                    .map(|(index, arg)| {
+                        let arg_frame = if callee_sized_literals(program, *arg).is_empty() {
+                            frame
+                        } else {
+                            callee_frame
+                        };
+                        (
+                            *index,
+                            Thunk::Eval {
+                                frame: arg_frame,
+                                term: *arg,
+                            },
+                        )
+                    })
+                    .collect();
                 Analysis::settled_value(Value::Instance(instance))
             }
             Term::Select { key, candidates } => {
@@ -527,7 +521,7 @@ impl<'a> Evaluator<'a> {
                     .iter()
                     .map(|operand| self.eval(frame, *operand))
                     .collect();
-                self.op(term, *op, &analyses)
+                self.op(frame, term, *op, operands, &analyses)
             }
             Term::And(operands) | Term::Or(operands) => {
                 let absorbing = matches!(program.term(term), Term::Or(_));
@@ -537,7 +531,19 @@ impl<'a> Evaluator<'a> {
                     .collect();
                 junction(&analyses, absorbing)
             }
-            Term::Choose { default, branches } => self.scan(frame, *default, branches),
+            Term::Choose { default, branches } => {
+                let chosen = self.scan(frame, *default, branches);
+                // A choice of origin `several` has no owner (`CORE.md` 7.10).
+                match &chosen.outcome {
+                    Outcome::Val(Value::Measure(measure))
+                        if self.origins.get(&term) == Some(&Origin::Several) =>
+                    {
+                        let loose = self.loose(measure);
+                        Analysis::new(Outcome::Val(Value::Measure(loose)), chosen.open, chosen.ask)
+                    }
+                    _ => chosen,
+                }
+            }
             Term::IsVeto(operand) => {
                 let operand = self.eval(frame, *operand);
                 let is_veto = !operand.outcome.is_value();
@@ -552,42 +558,29 @@ impl<'a> Evaluator<'a> {
                 family,
                 unit,
                 owner,
-            } => {
-                let owner_analysis = match owner {
-                    Some(owner) => self.eval(frame, *owner),
-                    None => Analysis::settled_value(Value::Instance(self.frames[frame.0].instance)),
-                };
-                let rest = match &owner_analysis.outcome {
-                    Outcome::Val(Value::Instance(instance)) => {
-                        let scales = self.scale_env(*family, *instance);
-                        let scale = self.scale(&scales[unit]);
-                        let parts = strict(std::slice::from_ref(&scale));
-                        let outcome = match parts.veto {
-                            Some(reason) => Outcome::Veto(reason),
-                            None => match positive(&parts.values[0]) {
-                                Err(outcome) => outcome,
-                                Ok(factor) => match prim::rational(
-                                    magnitude,
-                                    NumericOperation::Multiply,
-                                    factor,
-                                ) {
-                                    Ok(base) => Outcome::Val(Value::Measure(Measure {
-                                        base,
-                                        family: *family,
-                                        unit: *unit,
-                                        scales: Rc::new(scales),
-                                    })),
-                                    Err(message) => Outcome::computation(message),
-                                },
-                            },
-                        };
-                        Analysis::new(outcome, parts.open, parts.ask)
-                    }
-                    Outcome::Val(other) => unreachable!("BUG: unit owner {other:?}"),
-                    Outcome::Veto(_) => owner_analysis.clone(),
-                };
-                dependent(&owner_analysis, rest)
-            }
+            } => match owner {
+                UnitOwner::Term(owner) => {
+                    let owner_analysis = self.eval(frame, *owner);
+                    let rest = match &owner_analysis.outcome {
+                        Outcome::Val(Value::Instance(instance)) => {
+                            self.sized(magnitude, *family, *unit, Some(*instance))
+                        }
+                        Outcome::Val(other) => unreachable!("BUG: unit owner {other:?}"),
+                        Outcome::Veto(_) => owner_analysis.clone(),
+                    };
+                    dependent(&owner_analysis, rest)
+                }
+                UnitOwner::Scope | UnitOwner::Callee => {
+                    let instance = self.frames[frame.0].instance;
+                    let family_decl = &program.families[family.0];
+                    assert!(
+                        family_decl.is_static()
+                            || self.instances[instance.0].def == family_decl.owner,
+                        "BUG: a literal of a dynamic family without an owner term is read in an instance of the family's owner"
+                    );
+                    self.sized(magnitude, *family, *unit, Some(instance))
+                }
+            },
             Term::As {
                 operand,
                 family,
@@ -598,58 +591,44 @@ impl<'a> Evaluator<'a> {
                 family,
                 unit,
             } => {
-                let convert = matches!(program.term(term), Term::As { .. });
+                let to_measure = matches!(program.term(term), Term::As { .. });
                 let operand = self.eval(frame, *operand);
-                let measure = match &operand.outcome {
-                    Outcome::Val(Value::Measure(measure)) => Ok(measure.clone()),
-                    Outcome::Val(Value::Range(low, high)) => self.span(low, high, *family),
-                    Outcome::Val(other) => unreachable!("BUG: conversion of {other:?}"),
-                    Outcome::Veto(reason) => Err(Outcome::Veto(reason.clone())),
-                };
-                let rest = match &measure {
-                    Err(outcome) => {
-                        Analysis::new(outcome.clone(), operand.open.clone(), operand.ask.clone())
-                    }
-                    Ok(measure) => match measure.scales.get(unit) {
-                        None => Analysis::new(
-                            Outcome::computation(
-                                "the values combined disagree on this unit's scale",
+                let rest = match &operand.outcome {
+                    Outcome::Veto(_) => operand.clone(),
+                    Outcome::Val(value) => {
+                        // The base magnitude, and the owner of a value of the target's
+                        // own family; a value of another family, an intermediate or a
+                        // date span takes the target's scope origin (`CORE.md` 7.11).
+                        let (base, owner) = match value {
+                            Value::Measure(measure) => (
+                                Ok(measure.base.clone()),
+                                (measure.family == *family).then_some(measure.owner),
                             ),
-                            BTreeSet::new(),
-                            BTreeSet::new(),
-                        ),
-                        Some(source) => {
-                            let source = source.clone();
-                            let scale = self.scale(&source);
-                            let parts = strict(std::slice::from_ref(&scale));
-                            let outcome = match parts.veto {
-                                Some(reason) => Outcome::Veto(reason),
-                                None => match positive(&parts.values[0]) {
-                                    Err(outcome) => outcome,
-                                    Ok(factor) => {
-                                        if convert {
-                                            Outcome::Val(Value::Measure(Measure {
-                                                unit: *unit,
-                                                ..measure.clone()
-                                            }))
-                                        } else {
-                                            match prim::rational(
-                                                &measure.base,
-                                                NumericOperation::Divide,
-                                                factor,
-                                            ) {
-                                                Ok(magnitude) => {
-                                                    Outcome::Val(Value::Number(magnitude))
-                                                }
-                                                Err(message) => Outcome::computation(message),
-                                            }
-                                        }
-                                    }
+                            Value::Dim(base, _) => (Ok(base.clone()), None),
+                            Value::Range(low, high) => (
+                                self.span(low, high, *family),
+                                match low.as_ref() {
+                                    Value::Measure(low) => Some(low.owner),
+                                    _ => None,
                                 },
-                            };
-                            Analysis::new(outcome, parts.open, parts.ask)
+                            ),
+                            other => unreachable!("BUG: conversion of {other:?}"),
+                        };
+                        match (base, owner) {
+                            (Err(outcome), _) => {
+                                Analysis::new(outcome, BTreeSet::new(), BTreeSet::new())
+                            }
+                            (Ok(base), Some(owner)) => {
+                                self.convert(base, *family, *unit, owner, to_measure)
+                            }
+                            (Ok(base), None) => {
+                                let (family, unit) = (*family, *unit);
+                                self.with_owner(frame, term, |evaluator, owner| {
+                                    evaluator.convert(base, family, unit, owner, to_measure)
+                                })
+                            }
                         }
-                    },
+                    }
                 };
                 dependent(&operand, rest)
             }
@@ -709,7 +688,7 @@ impl<'a> Evaluator<'a> {
                                 .get(&term)
                                 .cloned()
                                 .expect("BUG: every fold is typed");
-                            self.fold(*kind, &bodies, &ty)
+                            self.fold(frame, term, *kind, &bodies, &ty)
                         }
                     }
                     Outcome::Val(other) => unreachable!("BUG: fold over {other:?}"),
@@ -947,38 +926,27 @@ impl<'a> Evaluator<'a> {
                 let Type::Measure(family) = decl.ty else {
                     unreachable!("BUG: request measure for '{key}', which is not a measure");
                 };
+                // Sized by the parameter's origin: its own instance for a family its
+                // definition owns, else the instance its declaration names (`reqMeasA`).
                 let family_decl = &self.program.families[family.0];
-                if family_decl.owner != def
-                    && family_decl
-                        .units
-                        .iter()
-                        .any(|(_, scale)| matches!(scale, Scale::Term(_)))
-                {
-                    todo!("request measures for a family with a dynamic scale declared by another definition");
-                }
                 let (magnitude, unit) = (magnitude.clone(), *unit);
-                let owner = self.frames[frame.0].instance;
-                let scales = self.scale_env(family, owner);
-                let scale = self.scale(&scales[&unit]);
-                let parts = strict(std::slice::from_ref(&scale));
-                let outcome = match parts.veto {
-                    Some(reason) => Outcome::Veto(reason),
-                    None => match positive(&parts.values[0]) {
-                        Err(outcome) => outcome,
-                        Ok(factor) => {
-                            match prim::rational(&magnitude, NumericOperation::Multiply, factor) {
-                                Ok(base) => Outcome::Val(Value::Measure(Measure {
-                                    base,
-                                    family,
-                                    unit,
-                                    scales: Rc::new(scales),
-                                })),
-                                Err(message) => Outcome::computation(message),
-                            }
+                let value = if family_decl.is_static() || family_decl.owner == def {
+                    let instance = self.frames[frame.0].instance;
+                    self.sized(&magnitude, family, unit, Some(instance))
+                } else {
+                    let origin = decl.origin.expect(
+                        "BUG: the checker requires an origin for a parameter of a dynamic family owned by another definition",
+                    );
+                    let owner = self.eval(frame, origin);
+                    let rest = match &owner.outcome {
+                        Outcome::Val(Value::Instance(instance)) => {
+                            self.sized(&magnitude, family, unit, Some(*instance))
                         }
-                    },
+                        Outcome::Val(other) => unreachable!("BUG: a parameter origin is {other:?}"),
+                        Outcome::Veto(_) => owner.clone(),
+                    };
+                    dependent(&owner, rest)
                 };
-                let value = Analysis::new(outcome, parts.open, parts.ask);
                 self.refine(frame, def, index, value, Some(key))
             }
             Some(RequestValue::Rows(_)) => {
@@ -1114,134 +1082,218 @@ impl<'a> Evaluator<'a> {
         Analysis::new(outcome, parts.open, parts.ask)
     }
 
-    fn scale_env(
-        &self,
-        family: super::term::FamilyId,
-        owner: InstanceId,
-    ) -> BTreeMap<usize, ScaleSource> {
+    /// The scale of `unit` of `family` in `owner` (`scaleA` in
+    /// `core/lean/LemmaCore/Eval.lean`): a literal, or the unit's scale term evaluated in
+    /// the owner's frame.
+    fn scale(&mut self, family: FamilyId, unit: usize, owner: Option<InstanceId>) -> Analysis {
         let family_decl = &self.program.families[family.0];
-        let owner = &self.instances[owner.0];
-        if owner.def != family_decl.owner {
-            return family_decl
-                .units
-                .iter()
-                .enumerate()
-                .map(|(index, (_, scale))| match scale {
-                    Scale::Literal(factor) => (index, ScaleSource::Literal(factor.clone())),
-                    Scale::Term(_) => unreachable!(
-                        "BUG: a measure literal of a family with a dynamic scale names its owner instance"
-                    ),
-                })
-                .collect();
-        }
-        family_decl
-            .units
-            .iter()
-            .enumerate()
-            .map(|(index, (_, scale))| {
-                let source = match scale {
-                    Scale::Literal(factor) => ScaleSource::Literal(factor.clone()),
-                    Scale::Term(term) => ScaleSource::Dynamic(Thunk::Eval {
-                        frame: owner.frame,
-                        term: *term,
-                    }),
-                };
-                (index, source)
-            })
-            .collect()
-    }
-
-    fn scale(&mut self, source: &ScaleSource) -> Analysis {
-        match source {
-            ScaleSource::Literal(factor) => Analysis::settled_value(Value::Number(factor.clone())),
-            ScaleSource::Dynamic(thunk) => self.force(thunk),
+        match &family_decl.units[unit].1 {
+            Scale::Literal(factor) => Analysis::settled_value(Value::Number(factor.clone())),
+            Scale::Term(term) => {
+                let owner = owner.expect(
+                    "BUG: a value in a unit with a dynamic scale has an owner; the checker requires one origin",
+                );
+                let instance = &self.instances[owner.0];
+                assert_eq!(
+                    instance.def, family_decl.owner,
+                    "BUG: a measure is owned by an instance of its family's owner"
+                );
+                let frame = instance.frame;
+                self.eval(frame, *term)
+            }
         }
     }
 
-    /// Keeps the units on which both scale environments agree (`CORE.md` 3.3).
-    fn merge_scales(
+    /// A value of a static family has no owner (`CORE.md` 3.3).
+    fn owned(&self, family: FamilyId, owner: Option<InstanceId>) -> Option<InstanceId> {
+        if self.program.families[family.0].is_static() {
+            None
+        } else {
+            owner
+        }
+    }
+
+    /// The literal `magnitude unit` sized by `owner` (`sizedA`): `meas(n · s, F, u, w)`
+    /// for a positive scale `s` (`CORE.md` 7.11).
+    fn sized(
         &mut self,
-        left: &Measure,
-        right: &Measure,
-    ) -> (Rc<BTreeMap<usize, ScaleSource>>, BTreeSet<Key>) {
-        if Rc::ptr_eq(&left.scales, &right.scales) || left.scales == right.scales {
-            return (left.scales.clone(), BTreeSet::new());
-        }
-        let mut merged = BTreeMap::new();
-        let mut open = BTreeSet::new();
-        for (unit, source) in left.scales.iter() {
-            let Some(other) = right.scales.get(unit) else {
-                continue;
-            };
-            if source == other {
-                merged.insert(*unit, source.clone());
-                continue;
-            }
-            let a = self.scale(source);
-            let b = self.scale(other);
-            open.extend(a.open.iter().cloned());
-            open.extend(b.open.iter().cloned());
-            if let (Outcome::Val(x), Outcome::Val(y)) = (&a.outcome, &b.outcome) {
-                if x == y {
-                    merged.insert(*unit, source.clone());
-                }
-            }
-        }
-        (Rc::new(merged), open)
-    }
-
-    /// The scale environment of a family whose scales are all literals.
-    fn literal_scales(&self, family: FamilyId) -> Rc<BTreeMap<usize, ScaleSource>> {
-        Rc::new(
-            self.program.families[family.0]
-                .units
-                .iter()
-                .enumerate()
-                .map(|(index, (_, scale))| match scale {
-                    Scale::Literal(factor) => (index, ScaleSource::Literal(factor.clone())),
-                    Scale::Term(_) => todo!("a duration or calendar family with a dynamic scale"),
-                })
-                .collect(),
-        )
-    }
-
-    /// The width of a range as a measure: a measure range in its own family, a date
-    /// range as a duration (exact seconds) or a calendar span (whole months), as the
-    /// engine does.
-    fn span(&self, low: &Value, high: &Value, family: FamilyId) -> Result<Measure, Outcome> {
-        match (low, high) {
-            (Value::Measure(low), Value::Measure(high)) => {
-                match prim::rational(&high.base, NumericOperation::Subtract, &low.base) {
-                    Ok(base) => Ok(Measure {
+        magnitude: &RationalInteger,
+        family: FamilyId,
+        unit: usize,
+        owner: Option<InstanceId>,
+    ) -> Analysis {
+        let owner = self.owned(family, owner);
+        let scale = self.scale(family, unit, owner);
+        let parts = strict(std::slice::from_ref(&scale));
+        let outcome = match parts.veto {
+            Some(reason) => Outcome::Veto(reason),
+            None => match positive(&parts.values[0]) {
+                Err(outcome) => outcome,
+                Ok(factor) => match prim::rational(magnitude, NumericOperation::Multiply, factor) {
+                    Ok(base) => Outcome::Val(Value::Measure(Measure {
                         base,
-                        ..low.clone()
-                    }),
-                    Err(message) => Err(Outcome::computation(message)),
-                }
-            }
-            (Value::Date(low), Value::Date(high)) => {
-                let base = match self.program.families[family.0].kind {
-                    Some(FamilyKind::Duration) => low.microseconds_until(high).map(|micros| {
-                        rational_new(
-                            i64::try_from(micros).expect("BUG: a date span fits i64 microseconds"),
-                            1_000_000,
-                        )
-                    }),
-                    Some(FamilyKind::Calendar) => low
-                        .full_months_until(high)
-                        .map(|months| rational_new(months.abs(), 1)),
-                    None => unreachable!(
-                        "BUG: typing allows a date span only in a duration or calendar family"
-                    ),
-                }
-                .map_err(Outcome::computation)?;
-                Ok(Measure {
+                        family,
+                        unit,
+                        owner,
+                    })),
+                    Err(message) => Outcome::computation(message),
+                },
+            },
+        };
+        Analysis::new(outcome, parts.open, parts.ask)
+    }
+
+    /// `as u` or `in u` on base magnitude `base` owned by `owner` (`convA`): the scale of
+    /// `u` in the owner must be positive.
+    fn convert(
+        &mut self,
+        base: RationalInteger,
+        family: FamilyId,
+        unit: usize,
+        owner: Option<InstanceId>,
+        to_measure: bool,
+    ) -> Analysis {
+        let owner = self.owned(family, owner);
+        let scale = self.scale(family, unit, owner);
+        let parts = strict(std::slice::from_ref(&scale));
+        let outcome = match parts.veto {
+            Some(reason) => Outcome::Veto(reason),
+            None => match positive(&parts.values[0]) {
+                Err(outcome) => outcome,
+                Ok(_) if to_measure => Outcome::Val(Value::Measure(Measure {
                     base,
                     family,
-                    unit: 0,
-                    scales: self.literal_scales(family),
-                })
+                    unit,
+                    owner,
+                })),
+                Ok(factor) => match prim::rational(&base, NumericOperation::Divide, factor) {
+                    Ok(magnitude) => Outcome::Val(Value::Number(magnitude)),
+                    Err(message) => Outcome::computation(message),
+                },
+            },
+        };
+        Analysis::new(outcome, parts.open, parts.ask)
+    }
+
+    /// A value of origin `several` has no owner and is shown in its own unit if that
+    /// unit is literal, else in its family's first literal unit (`CORE.md` 7.10).
+    fn loose(&self, measure: &Measure) -> Measure {
+        let family = &self.program.families[measure.family.0];
+        let unit = if family.is_literal(measure.unit) {
+            measure.unit
+        } else {
+            family.first_literal_unit().expect(
+                "BUG: the checker requires a literal unit in a family with values of origin several",
+            )
+        };
+        Measure {
+            unit,
+            owner: None,
+            ..measure.clone()
+        }
+    }
+
+    /// The instance `sizer` names, evaluated in `frame`.
+    fn sizer(&mut self, frame: FrameId, sizer: &Sizer) -> Analysis {
+        let mut analysis = match sizer.base {
+            SizerBase::Instance => {
+                Analysis::settled_value(Value::Instance(self.frames[frame.0].instance))
             }
+            SizerBase::Term(term) => self.eval(frame, term),
+        };
+        for field in &sizer.fields {
+            analysis = self.project(analysis, field);
+        }
+        analysis
+    }
+
+    /// The owner of a fresh measure of `term` (a product, a conversion from another
+    /// family, a date span or an empty sum), from its origin, then `then` of it.
+    fn with_owner(
+        &mut self,
+        frame: FrameId,
+        term: TermId,
+        then: impl FnOnce(&mut Self, Option<InstanceId>) -> Analysis,
+    ) -> Analysis {
+        match self.origins.get(&term) {
+            Some(Origin::One(sizer)) => {
+                let owner = self.sizer(frame, sizer);
+                let rest = match &owner.outcome {
+                    Outcome::Val(Value::Instance(instance)) => then(self, Some(*instance)),
+                    Outcome::Val(other) => {
+                        unreachable!("BUG: a sizer evaluates to an instance, not {other:?}")
+                    }
+                    Outcome::Veto(_) => owner.clone(),
+                };
+                dependent(&owner, rest)
+            }
+            Some(Origin::Static | Origin::Several) | None => then(self, None),
+        }
+    }
+
+    /// The field `field` of the instance `record` evaluates to.
+    fn project(&mut self, record: Analysis, field: &str) -> Analysis {
+        let rest = match &record.outcome {
+            Outcome::Val(Value::Instance(instance)) => {
+                let (frame, term) = self.field_term(*instance, field);
+                self.eval(frame, term)
+            }
+            Outcome::Val(other) => {
+                unreachable!("BUG: projection on {other:?}; typing rejects this")
+            }
+            Outcome::Veto(_) => record.clone(),
+        };
+        dependent(&record, rest)
+    }
+
+    /// The frame and term of field `field` of `instance`.
+    fn field_term(&self, instance: InstanceId, field: &str) -> (FrameId, TermId) {
+        let instance = &self.instances[instance.0];
+        let def = self.program.def(instance.def);
+        let term = def
+            .params
+            .iter()
+            .find(|param| param.name == field)
+            .map(|param| param.term)
+            .or_else(|| {
+                def.results
+                    .iter()
+                    .find(|result| result.name == field)
+                    .map(|result| result.term)
+            })
+            .expect("BUG: typing resolves every projected field");
+        (instance.frame, term)
+    }
+
+    /// The width of a range as a base magnitude: of a measure range in its own family,
+    /// of a date range as a duration (exact seconds) or a calendar span (whole months),
+    /// as the engine does.
+    fn span(
+        &self,
+        low: &Value,
+        high: &Value,
+        family: FamilyId,
+    ) -> Result<RationalInteger, Outcome> {
+        match (low, high) {
+            (Value::Measure(low), Value::Measure(high)) => {
+                prim::rational(&high.base, NumericOperation::Subtract, &low.base)
+                    .map_err(Outcome::computation)
+            }
+            (Value::Date(low), Value::Date(high)) => match self.program.families[family.0].kind {
+                Some(FamilyKind::Duration) => low.microseconds_until(high).map(|micros| {
+                    rational_new(
+                        i64::try_from(micros).expect("BUG: a date span fits i64 microseconds"),
+                        1_000_000,
+                    )
+                }),
+                Some(FamilyKind::Calendar) => low
+                    .full_months_until(high)
+                    .map(|months| rational_new(months.abs(), 1)),
+                None => unreachable!(
+                    "BUG: typing allows a date span only in a duration or calendar family"
+                ),
+            }
+            .map_err(Outcome::computation),
             other => unreachable!("BUG: the width of a range of {other:?}; typing rejects this"),
         }
     }
@@ -1293,48 +1345,31 @@ impl<'a> Evaluator<'a> {
         }
     }
 
-    fn op(&mut self, term: TermId, op: Op, analyses: &[Analysis]) -> Analysis {
+    fn op(
+        &mut self,
+        frame: FrameId,
+        term: TermId,
+        op: Op,
+        operands: &[TermId],
+        analyses: &[Analysis],
+    ) -> Analysis {
         let parts = strict(analyses);
         if let Some(reason) = parts.veto {
             return Analysis::new(Outcome::Veto(reason), parts.open, parts.ask);
         }
+        let types: Vec<Type> = operands
+            .iter()
+            .map(|operand| {
+                self.types
+                    .get(operand)
+                    .cloned()
+                    .expect("BUG: every operand is typed")
+            })
+            .collect();
+        if is_product(op, &types) {
+            return self.product(frame, term, op, parts);
+        }
         match (op, parts.values.as_slice()) {
-            (Op::Mul | Op::Div, [Value::Measure(left), Value::Measure(right)])
-                if !(op == Op::Div && left.family == right.family) =>
-            {
-                let operation = if op == Op::Mul {
-                    NumericOperation::Multiply
-                } else {
-                    NumericOperation::Divide
-                };
-                let outcome = match prim::rational(&left.base, operation, &right.base) {
-                    Err(message) => Outcome::computation(message),
-                    Ok(base) => match self
-                        .types
-                        .get(&term)
-                        .expect("BUG: every operation is typed")
-                    {
-                        Type::Number => Outcome::Val(Value::Number(base)),
-                        Type::Measure(family) => {
-                            let scales = self.literal_scales(*family);
-                            // Shown in the family's base unit (scale 1) when it has one.
-                            let unit = self.program.families[family.0]
-                                .units
-                                .iter()
-                                .position(|(_, scale)| matches!(scale, Scale::Literal(factor) if *factor == rational_new(1, 1)))
-                                .unwrap_or(0);
-                            Outcome::Val(Value::Measure(Measure {
-                                base,
-                                family: *family,
-                                unit,
-                                scales,
-                            }))
-                        }
-                        other => unreachable!("BUG: a product of measures has type {other}"),
-                    },
-                };
-                Analysis::new(outcome, parts.open, parts.ask)
-            }
             (
                 Op::Add | Op::Sub,
                 [moved @ (Value::Date(_) | Value::Time(_)), Value::Measure(by)],
@@ -1343,7 +1378,7 @@ impl<'a> Evaluator<'a> {
                 Analysis::new(self.shift(moved, by, false), parts.open, parts.ask)
             }
             (Op::Add | Op::Sub, [Value::Measure(left), Value::Measure(right)]) => {
-                let (scales, merge_open) = self.merge_scales(left, right);
+                let several = self.origins.get(&term) == Some(&Origin::Several);
                 let operation = if op == Op::Add {
                     NumericOperation::Add
                 } else {
@@ -1352,19 +1387,90 @@ impl<'a> Evaluator<'a> {
                 let outcome = match prim::rational(&left.base, operation, &right.base) {
                     Ok(base) => Outcome::Val(Value::Measure(Measure {
                         base,
-                        family: left.family,
-                        unit: left.unit,
-                        scales,
+                        ..self.summand(left, right, several)
                     })),
                     Err(message) => Outcome::computation(message),
                 };
-                Analysis::new(outcome, union([&parts.open, &merge_open]), parts.ask)
+                Analysis::new(outcome, parts.open, parts.ask)
             }
             (_, values) => Analysis::new(prim::apply(op, values), parts.open, parts.ask),
         }
     }
 
-    fn fold(&mut self, kind: FoldKind, bodies: &[Analysis], ty: &Type) -> Analysis {
+    /// The family, unit and owner a sum takes from its first operand: kept for one
+    /// origin, loose for `several` (`mopOutcome`, `keep` and `loose`).
+    fn summand(&self, left: &Measure, right: &Measure, several: bool) -> Measure {
+        if several {
+            self.loose(left)
+        } else {
+            assert_eq!(
+                left.owner, right.owner,
+                "BUG: values of one origin have one owner (origin soundness)"
+            );
+            left.clone()
+        }
+    }
+
+    /// A product, quotient or power typed by dimension: a number, a fresh measure of the
+    /// named family in its fallback unit with the owner of its scope origin, or an
+    /// intermediate (`CORE.md` 4.2, `fresh` in `core/lean/LemmaCore/Basic.lean`).
+    fn product(&mut self, frame: FrameId, term: TermId, op: Op, parts: Strict) -> Analysis {
+        let base = |value: &Value| match value {
+            Value::Measure(measure) => measure.base.clone(),
+            Value::Dim(base, _) | Value::Number(base) => base.clone(),
+            other => unreachable!("BUG: an operand of a product of measures is {other:?}"),
+        };
+        let operation = match op {
+            Op::Mul => NumericOperation::Multiply,
+            Op::Div => NumericOperation::Divide,
+            Op::Pow => NumericOperation::Power,
+            other => unreachable!("BUG: {other:?} is not typed by dimension"),
+        };
+        let rest = match prim::rational(&base(&parts.values[0]), operation, &base(&parts.values[1]))
+        {
+            Err(message) => Analysis::new(
+                Outcome::computation(message),
+                BTreeSet::new(),
+                BTreeSet::new(),
+            ),
+            Ok(base) => match self
+                .types
+                .get(&term)
+                .expect("BUG: every operation is typed")
+            {
+                Type::Number => Analysis::settled_value(Value::Number(base)),
+                Type::Dim(dimension) => {
+                    Analysis::settled_value(Value::Dim(base, dimension.clone()))
+                }
+                Type::Measure(family) => {
+                    let family = *family;
+                    let unit = self.program.families[family.0].fallback_unit();
+                    self.with_owner(frame, term, |evaluator, owner| {
+                        let owner = evaluator.owned(family, owner);
+                        Analysis::settled_value(Value::Measure(Measure {
+                            base,
+                            family,
+                            unit,
+                            owner,
+                        }))
+                    })
+                }
+                other => unreachable!("BUG: a product of measures has type {other}"),
+            },
+        };
+        let open = union([&parts.open, &rest.open]);
+        let ask = union([&parts.ask, &rest.ask]);
+        Analysis::new(rest.outcome, open, ask)
+    }
+
+    fn fold(
+        &mut self,
+        frame: FrameId,
+        term: TermId,
+        kind: FoldKind,
+        bodies: &[Analysis],
+        ty: &Type,
+    ) -> Analysis {
         match kind {
             FoldKind::Any => return junction(bodies, true),
             FoldKind::All => return junction(bodies, false),
@@ -1381,9 +1487,15 @@ impl<'a> Evaluator<'a> {
                 FoldKind::Sum => match ty {
                     Type::Number => Analysis::settled_value(Value::Number(rational_new(0, 1))),
                     Type::Ratio => Analysis::settled_value(Value::Ratio(rational_new(0, 1))),
-                    Type::Measure(_) => todo!(
-                        "CORE.md 7.10 does not define the display unit and scales of an empty measure sum"
-                    ),
+                    // The zero literal in the family's fallback unit, owned by the
+                    // fold's origin (`CORE.md` 7.10).
+                    Type::Measure(family) => {
+                        let family = *family;
+                        let unit = self.program.families[family.0].fallback_unit();
+                        self.with_owner(frame, term, |evaluator, owner| {
+                            evaluator.sized(&rational_new(0, 1), family, unit, owner)
+                        })
+                    }
                     other => unreachable!("BUG: sum of type {other}; typing rejects this"),
                 },
                 _ => Analysis::new(
@@ -1393,13 +1505,27 @@ impl<'a> Evaluator<'a> {
                 ),
             };
         };
-        let mut accumulator = first.clone();
-        let mut merge_open = BTreeSet::new();
+        let several = self.origins.get(&term) == Some(&Origin::Several);
+        let mut accumulator = match first {
+            Value::Measure(measure) if several && matches!(kind, FoldKind::Sum | FoldKind::Avg) => {
+                Value::Measure(self.loose(measure))
+            }
+            other => other.clone(),
+        };
         for value in rest {
             let outcome = match kind {
-                FoldKind::Sum | FoldKind::Avg => {
-                    self.add_values(&accumulator, value, &mut merge_open)
-                }
+                FoldKind::Sum | FoldKind::Avg => match (&accumulator, value) {
+                    (Value::Measure(a), Value::Measure(b)) => {
+                        match prim::rational(&a.base, NumericOperation::Add, &b.base) {
+                            Ok(base) => Outcome::Val(Value::Measure(Measure {
+                                base,
+                                ..self.summand(a, b, several)
+                            })),
+                            Err(message) => Outcome::computation(message),
+                        }
+                    }
+                    _ => prim::apply(Op::Add, &[accumulator.clone(), value.clone()]),
+                },
                 FoldKind::Product => prim::apply(Op::Mul, &[accumulator.clone(), value.clone()]),
                 FoldKind::Min | FoldKind::Max => match prim::compare(value, &accumulator) {
                     Ok(ordering) => {
@@ -1423,11 +1549,7 @@ impl<'a> Evaluator<'a> {
             match outcome {
                 Outcome::Val(next) => accumulator = next,
                 Outcome::Veto(reason) => {
-                    return Analysis::new(
-                        Outcome::Veto(reason),
-                        union([&parts.open, &merge_open]),
-                        parts.ask,
-                    )
+                    return Analysis::new(Outcome::Veto(reason), parts.open, parts.ask)
                 }
             }
         }
@@ -1437,37 +1559,9 @@ impl<'a> Evaluator<'a> {
                 1,
             );
             let outcome = prim::apply(Op::Div, &[accumulator, Value::Number(count)]);
-            return Analysis::new(outcome, union([&parts.open, &merge_open]), parts.ask);
+            return Analysis::new(outcome, parts.open, parts.ask);
         }
-        Analysis::new(
-            Outcome::Val(accumulator),
-            union([&parts.open, &merge_open]),
-            parts.ask,
-        )
-    }
-
-    fn add_values(
-        &mut self,
-        left: &Value,
-        right: &Value,
-        merge_open: &mut BTreeSet<Key>,
-    ) -> Outcome {
-        match (left, right) {
-            (Value::Measure(a), Value::Measure(b)) => {
-                let (scales, open) = self.merge_scales(a, b);
-                merge_open.extend(open);
-                match prim::rational(&a.base, NumericOperation::Add, &b.base) {
-                    Ok(base) => Outcome::Val(Value::Measure(Measure {
-                        base,
-                        family: a.family,
-                        unit: a.unit,
-                        scales,
-                    })),
-                    Err(message) => Outcome::computation(message),
-                }
-            }
-            _ => prim::apply(Op::Add, &[left.clone(), right.clone()]),
-        }
+        Analysis::new(Outcome::Val(accumulator), parts.open, parts.ask)
     }
 
     fn scan(&mut self, frame: FrameId, default: TermId, branches: &[(TermId, TermId)]) -> Analysis {
@@ -1780,7 +1874,22 @@ impl<'a> Evaluator<'a> {
                     self.demand(instance.frame, field_term, out, seen);
                 }
             }
-            Term::Op { operands, .. } => self.demand_strict(frame, operands, out, seen),
+            Term::Op { op, operands } => {
+                self.demand_strict(frame, operands, out, seen);
+                let types: Vec<Type> = operands
+                    .iter()
+                    .map(|operand| self.types[operand].clone())
+                    .collect();
+                let values = operands
+                    .iter()
+                    .all(|operand| self.analysis(frame, *operand).outcome.is_value());
+                if values
+                    && is_product(*op, &types)
+                    && matches!(self.types[&term], Type::Measure(_))
+                {
+                    self.demand_owner(frame, term, out, seen);
+                }
+            }
             Term::And(operands) | Term::Or(operands) => {
                 let absorbing = matches!(program.term(term), Term::Or(_));
                 for operand in operands {
@@ -1815,29 +1924,44 @@ impl<'a> Evaluator<'a> {
                 ..
             } => {
                 let owner_instance = match owner {
-                    Some(owner) => {
+                    UnitOwner::Term(owner) => {
                         self.demand(frame, *owner, out, seen);
                         match &self.analysis(frame, *owner).outcome {
                             Outcome::Val(Value::Instance(instance)) => Some(*instance),
                             _ => None,
                         }
                     }
-                    None => Some(self.frames[frame.0].instance),
+                    UnitOwner::Scope | UnitOwner::Callee => Some(self.frames[frame.0].instance),
                 };
-                if let Some(instance) = owner_instance {
-                    if let Scale::Term(scale) = &program.families[family.0].units[*unit].1 {
-                        self.demand(self.instances[instance.0].frame, *scale, out, seen);
-                    }
-                }
+                self.demand_scale(*family, *unit, owner_instance, out, seen);
             }
-            Term::As { operand, unit, .. } | Term::InUnit { operand, unit, .. } => {
+            Term::As {
+                operand,
+                family,
+                unit,
+            }
+            | Term::InUnit {
+                operand,
+                family,
+                unit,
+            } => {
                 self.demand(frame, *operand, out, seen);
-                if let Outcome::Val(Value::Measure(measure)) =
-                    &self.analysis(frame, *operand).outcome
-                {
-                    if let Some(ScaleSource::Dynamic(thunk)) = measure.scales.get(unit) {
-                        self.demand_thunk(thunk, out, seen);
+                match &self.analysis(frame, *operand).outcome {
+                    Outcome::Val(Value::Measure(measure)) if measure.family == *family => {
+                        self.demand_scale(*family, *unit, measure.owner, out, seen);
                     }
+                    Outcome::Val(Value::Range(low, _))
+                        if matches!(low.as_ref(), Value::Measure(_)) =>
+                    {
+                        if let Value::Measure(low) = low.as_ref() {
+                            self.demand_scale(*family, *unit, low.owner, out, seen);
+                        }
+                    }
+                    Outcome::Val(_) => {
+                        let owner = self.demand_owner(frame, term, out, seen);
+                        self.demand_scale(*family, *unit, owner, out, seen);
+                    }
+                    Outcome::Veto(_) => {}
                 }
             }
             Term::Map { list, .. } => self.demand(frame, *list, out, seen),
@@ -1894,6 +2018,23 @@ impl<'a> Evaluator<'a> {
                 {
                     return;
                 }
+                // The zero term of an empty sum of measures (`CORE.md` 7.10).
+                if let (
+                    Some(FoldKind::Sum),
+                    Outcome::Val(Value::List(elements)),
+                    Type::Measure(family),
+                ) = (
+                    kind,
+                    &self.analysis(frame, *list).outcome,
+                    &self.types[&term],
+                ) {
+                    if elements.is_empty() {
+                        let owner = self.demand_owner(frame, term, out, seen);
+                        let unit = program.families[family.0].fallback_unit();
+                        self.demand_scale(*family, unit, self.owned(*family, owner), out, seen);
+                        return;
+                    }
+                }
                 let frames = self
                     .element_frames
                     .get(&(frame, term))
@@ -1944,6 +2085,60 @@ impl<'a> Evaluator<'a> {
                 }
             }
         }
+    }
+
+    /// The scale of a dynamic unit in `owner`, when evaluation read it.
+    fn demand_scale(
+        &self,
+        family: FamilyId,
+        unit: usize,
+        owner: Option<InstanceId>,
+        out: &mut Vec<Demand>,
+        seen: &mut HashSet<(FrameId, TermId)>,
+    ) {
+        if let (Scale::Term(scale), Some(owner)) =
+            (&self.program.families[family.0].units[unit].1, owner)
+        {
+            let frame = self.instances[owner.0].frame;
+            if self.memo.contains_key(&(frame, *scale)) {
+                self.demand(frame, *scale, out, seen);
+            }
+        }
+    }
+
+    /// The owner a fresh measure of `term` read from its origin, when evaluation read it.
+    fn demand_owner(
+        &self,
+        frame: FrameId,
+        term: TermId,
+        out: &mut Vec<Demand>,
+        seen: &mut HashSet<(FrameId, TermId)>,
+    ) -> Option<InstanceId> {
+        let Some(Origin::One(sizer)) = self.origins.get(&term) else {
+            return None;
+        };
+        let mut instance = match sizer.base {
+            SizerBase::Instance => self.frames[frame.0].instance,
+            SizerBase::Term(base) => {
+                if !self.memo.contains_key(&(self.canonical(frame, base), base)) {
+                    return None;
+                }
+                self.demand(frame, base, out, seen);
+                match &self.analysis(frame, base).outcome {
+                    Outcome::Val(Value::Instance(instance)) => *instance,
+                    _ => return None,
+                }
+            }
+        };
+        for field in &sizer.fields {
+            let (field_frame, field_term) = self.field_term(instance, field);
+            self.demand(field_frame, field_term, out, seen);
+            instance = match &self.analysis(field_frame, field_term).outcome {
+                Outcome::Val(Value::Instance(next)) => *next,
+                _ => return None,
+            };
+        }
+        Some(instance)
     }
 
     fn demand_strict(

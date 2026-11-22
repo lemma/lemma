@@ -295,3 +295,299 @@ fn a_name_declared_twice_in_a_spec_is_an_error() {
         "{mixed}"
     );
 }
+
+fn number(numer: i64, denom: i64) -> Outcome {
+    Outcome::Val(Value::Number(rational_new(numer, denom)))
+}
+
+fn provided_number(numer: i64, denom: i64) -> RequestValue {
+    RequestValue::Value(Value::Number(rational_new(numer, denom)))
+}
+
+const PRICING: &str = r#"
+spec pricing
+
+data usd_rate: number
+
+data money: measure
+  -> unit eur: 1
+  -> unit usd: usd_rate
+
+data price: money
+"#;
+
+#[test]
+fn a_literal_in_a_binding_is_sized_by_the_instance_it_binds() {
+    let elaborated = load(&format!(
+        "{PRICING}\n\nspec shop\n\nuses item: pricing\n  -> with usd_rate: 2\n  -> with price: 10 usd\n\nrule price_eur:\n  item.price as eur as number\n"
+    ));
+    let results = run(&elaborated, "shop", vec![]);
+    assert_eq!(outcome(&results, "price_eur"), &number(20, 1));
+}
+
+#[test]
+fn a_request_measure_is_sized_by_the_instance_its_type_is_named_through() {
+    let elaborated = load(&format!(
+        "{PRICING}\n\nspec shop\n\nuses p: pricing\n\ndata cost: p.money\n\nrule cost_eur:\n  cost as eur as number\n"
+    ));
+    let results = run(
+        &elaborated,
+        "shop",
+        vec![
+            ("p.usd_rate", provided_number(3, 1)),
+            (
+                "cost",
+                RequestValue::Measure {
+                    magnitude: rational_new(10, 1),
+                    unit: 1,
+                },
+            ),
+        ],
+    );
+    assert_eq!(outcome(&results, "cost_eur"), &number(30, 1));
+}
+
+#[test]
+fn an_argument_of_another_instance_does_not_fit_a_dynamic_parameter() {
+    let errors = elaboration_errors(&format!(
+        "{PRICING}\n\nspec shop\n\nuses a: pricing\n\nuses b: pricing\n  -> with price: a.price\n\nrule r:\n  b.price\n"
+    ));
+    assert!(
+        errors.contains("'price' is sized by the scales of one instance"),
+        "{errors}"
+    );
+}
+
+const BASKET: &str = r#"
+spec item
+
+data usd_rate: number
+
+data money: measure
+  -> unit eur: 1
+  -> unit usd: usd_rate
+
+data price: money
+
+
+spec basket
+
+uses item
+
+data lines: item list
+  -> with usd_rate: 2, price: 10 usd
+  -> with usd_rate: 4, price: 1 usd
+"#;
+
+#[test]
+fn rows_size_their_literals_and_a_sum_over_them_is_shown_in_a_literal_unit() {
+    let elaborated = load(&format!(
+        "{BASKET}\nrule total:\n  lines -> sum price\n\nrule total_eur:\n  (lines -> sum price) as eur as number\n"
+    ));
+    let results = run(&elaborated, "basket", vec![]);
+    assert_eq!(outcome(&results, "total_eur"), &number(24, 1));
+    match outcome(&results, "total") {
+        Outcome::Val(Value::Measure(total)) => {
+            assert_eq!(total.base, rational_new(24, 1));
+            assert_eq!(total.unit, 0, "shown in eur, the literal unit");
+            assert_eq!(total.owner, None, "a sum over rows has origin several");
+        }
+        other => panic!("the total is a measure, not {other:?}"),
+    }
+}
+
+#[test]
+fn a_conversion_to_a_dynamic_unit_of_values_from_several_instances_is_an_error() {
+    let errors = elaboration_errors(&format!(
+        "{BASKET}\nrule total_usd:\n  (lines -> sum price) as usd as number\n"
+    ));
+    assert!(
+        errors.contains("'usd' has a dynamic scale, and this value is not sized by one instance"),
+        "{errors}"
+    );
+}
+
+#[test]
+fn values_from_several_instances_need_a_literal_unit() {
+    let errors = elaboration_errors(
+        "spec item\n\ndata rate: number\n\ndata credit: measure\n  -> unit token: rate\n\ndata price: credit\n\n\nspec basket\n\nuses item\n\ndata lines: item list\n  -> with rate: 2, price: 1 token\n  -> with rate: 3, price: 1 token\n\nrule total:\n  lines -> sum price\n",
+    );
+    assert!(errors.contains("has no unit to be shown in"), "{errors}");
+}
+
+#[test]
+fn an_empty_sum_is_zero_in_the_fallback_unit_sized_by_the_folds_origin() {
+    let elaborated = load(
+        "spec ledger\n\ndata usd_rate: number\n\ndata money: measure\n  -> unit usd: usd_rate\n  -> unit eur: 1\n\ndata amounts: money list\n\ndata token_rate: number\n\ndata credit: measure\n  -> unit token: token_rate\n\ndata credits: credit list\n\nrule total:\n  amounts -> sum\n\nrule total_credit:\n  credits -> sum\n",
+    );
+    let results = run(&elaborated, "ledger", vec![]);
+    match outcome(&results, "total") {
+        Outcome::Val(Value::Measure(total)) => {
+            assert_eq!(total.base, rational_new(0, 1));
+            assert_eq!(total.unit, 1, "eur, the unit with factor 1");
+            assert!(total.owner.is_some(), "the fold's origin is the ledger");
+        }
+        other => panic!("the empty sum is a measure, not {other:?}"),
+    }
+    assert_eq!(
+        outcome(&results, "total_credit"),
+        &Outcome::Veto(VetoReason::Missing(["token_rate".to_string()].into())),
+        "a dynamic fallback unit whose scale vetoes makes the empty sum veto"
+    );
+    let results = run(
+        &elaborated,
+        "ledger",
+        vec![("token_rate", provided_number(5, 1))],
+    );
+    match outcome(&results, "total_credit") {
+        Outcome::Val(Value::Measure(total)) => {
+            assert_eq!(total.base, rational_new(0, 1));
+            assert!(total.owner.is_some());
+        }
+        other => panic!("the empty sum is a measure, not {other:?}"),
+    }
+}
+
+#[test]
+fn a_conversion_across_dimensions_is_an_error() {
+    let errors = elaboration_errors(
+        "spec t\n\ndata money: measure\n  -> unit eur: 1\n\ndata weight: measure\n  -> unit gram: 1\n\ndata price: money\n\nrule r:\n  price as gram\n",
+    );
+    assert!(errors.contains("`(x in eur) * 1 gram`"), "{errors}");
+}
+
+#[test]
+fn ratio_arithmetic_keeps_the_kind_of_the_operand_it_applies_to() {
+    let elaborated = load(
+        "spec rates\n\ndata annual_rate: ratio\n\ndata n: number\n\nrule monthly:\n  annual_rate / 12\n\nrule share:\n  20% / 50%\n\nrule times:\n  100 / 50%\n\nrule squared:\n  annual_rate ^ 2\n\nrule scaled:\n  n * annual_rate\n",
+    );
+    let results = run(
+        &elaborated,
+        "rates",
+        vec![
+            (
+                "annual_rate",
+                RequestValue::Value(Value::Ratio(rational_new(6, 100))),
+            ),
+            ("n", provided_number(10, 1)),
+        ],
+    );
+    let ratio = |numer, denom| Outcome::Val(Value::Ratio(rational_new(numer, denom)));
+    assert_eq!(outcome(&results, "monthly"), &ratio(1, 200));
+    assert_eq!(outcome(&results, "share"), &ratio(2, 5));
+    assert_eq!(outcome(&results, "times"), &number(200, 1));
+    assert_eq!(outcome(&results, "squared"), &ratio(9, 2500));
+    assert_eq!(outcome(&results, "scaled"), &number(3, 5));
+}
+
+#[test]
+fn a_number_plus_a_ratio_and_a_ratio_over_a_measure_are_errors() {
+    let errors = elaboration_errors("spec t\n\ndata n: number\n\nrule r:\n  n + 10%\n");
+    assert!(errors.contains("is ambiguous"), "{errors}");
+    let errors = elaboration_errors(
+        "spec t\n\ndata money: measure\n  -> unit eur: 1\n\ndata price: money\n\nrule r:\n  10% / price\n",
+    );
+    assert!(
+        errors.contains("a ratio divided by a measure has no kind"),
+        "{errors}"
+    );
+}
+
+#[test]
+fn a_date_in_a_time_range_tests_its_clock() {
+    let elaborated = load("spec hours\n\ndata at: date\n\nrule open:\n  at in 09:00...17:00\n");
+    let at = |iso: &str| RequestValue::Value(Value::Date(parse_date(iso)));
+    let morning = run(&elaborated, "hours", vec![("at", at("2025-03-04T10:30"))]);
+    assert_eq!(outcome(&morning, "open"), &Outcome::Val(Value::Bool(true)));
+    let day = run(&elaborated, "hours", vec![("at", at("2025-03-04"))]);
+    assert_eq!(
+        outcome(&day, "open"),
+        &Outcome::Val(Value::Bool(false)),
+        "a calendar day is 00:00"
+    );
+}
+
+#[test]
+fn an_intermediate_product_is_only_multiplied_divided_or_converted() {
+    let elaborated = load(
+        "spec box\n\ndata length: measure\n  -> unit meter: 1\n\ndata a: length\n\ndata b: length\n\ndata c: length\n\nrule depth:\n  ((a * b) / c) as meter as number\n\nrule side:\n  ((a ^ 3) / (b * c)) as meter as number\n",
+    );
+    let meters = |magnitude| RequestValue::Measure {
+        magnitude: rational_new(magnitude, 1),
+        unit: 0,
+    };
+    let results = run(
+        &elaborated,
+        "box",
+        vec![("a", meters(6)), ("b", meters(4)), ("c", meters(3))],
+    );
+    assert_eq!(outcome(&results, "depth"), &number(8, 1));
+    assert_eq!(outcome(&results, "side"), &number(18, 1));
+    let errors = elaboration_errors(
+        "spec box\n\ndata length: measure\n  -> unit meter: 1\n\ndata a: length\n\nrule area:\n  a * a\n",
+    );
+    assert!(
+        errors.contains("can only be multiplied, divided"),
+        "{errors}"
+    );
+    let errors = elaboration_errors(
+        "spec box\n\ndata length: measure\n  -> unit meter: 1\n\ndata a: length\n\nrule bigger:\n  a * a > a * a\n",
+    );
+    assert!(
+        errors.contains("can only be multiplied, divided"),
+        "{errors}"
+    );
+}
+
+#[test]
+fn a_duration_with_a_dynamic_unit_shifts_dates_and_measures_spans() {
+    let elaborated = load(
+        "spec rota\n\ndata shift_seconds: number\n\ndata span: measure\n  -> unit second: 1\n  -> unit shift: shift_seconds\n  -> trait duration\n\ndata start: date\n\nrule finish:\n  start + 2 shift\n\nrule shifts:\n  (start...finish) as shift as number\n",
+    );
+    let results = run(
+        &elaborated,
+        "rota",
+        vec![
+            ("shift_seconds", provided_number(3_600, 1)),
+            (
+                "start",
+                RequestValue::Value(Value::Date(parse_date("2025-03-04T08:00"))),
+            ),
+        ],
+    );
+    match outcome(&results, "finish") {
+        Outcome::Val(Value::Date(finish)) => {
+            assert_eq!((finish.hour, finish.minute), (10, 0));
+        }
+        other => panic!("the finish is a date, not {other:?}"),
+    }
+    assert_eq!(outcome(&results, "shifts"), &number(2, 1));
+}
+
+#[test]
+fn a_choice_between_instances_has_no_owner_and_a_literal_unit() {
+    let elaborated = load(&format!(
+        "{PRICING}\n\nspec shop\n\nuses a: pricing\n  -> with usd_rate: 2\n  -> with price: 10 usd\n\nuses b: pricing\n  -> with usd_rate: 3\n  -> with price: 1 usd\n\ndata flag: boolean\n\nrule pick:\n  a.price\n  unless flag then b.price\n"
+    ));
+    let flag = |value| RequestValue::Value(Value::Bool(value));
+    for (value, base) in [(false, 20), (true, 3)] {
+        let results = run(&elaborated, "shop", vec![("flag", flag(value))]);
+        match outcome(&results, "pick") {
+            Outcome::Val(Value::Measure(pick)) => {
+                assert_eq!(pick.base, rational_new(base, 1));
+                assert_eq!(pick.unit, 0, "shown in eur, not in either instance's usd");
+                assert_eq!(pick.owner, None);
+            }
+            other => panic!("the pick is a measure, not {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_sum_of_one_instance_keeps_its_owner_for_a_dynamic_conversion() {
+    let elaborated = load(&format!(
+        "{PRICING}\n\nspec shop\n\nuses item: pricing\n  -> with usd_rate: 2\n  -> with price: 10 usd\n\nrule total_usd:\n  (item.price + 5 usd) as usd as number\n"
+    ));
+    let results = run(&elaborated, "shop", vec![]);
+    assert_eq!(outcome(&results, "total_usd"), &number(15, 1));
+}

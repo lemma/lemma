@@ -1531,3 +1531,156 @@ fn find_keeps_the_open_keys_of_the_matching_condition() {
     );
     assert_eq!(rule(&evaluation, "picked").open, keys(&["flag"]));
 }
+
+/// `pricing` owns `money`: `eur` is the base, `usd` is `usd_rate` euros.
+fn pricing_with_usd(b: &mut ProgramBuilder) -> (DefId, super::term::FamilyId, usize, usize) {
+    let pricing = b.def("pricing");
+    let usd_rate = b.param(pricing, "usd_rate", Type::Number, None, vec![]);
+    let money = b.family(pricing);
+    let eur = b.unit(money, "eur", Scale::Literal(rational_new(1, 1)));
+    let usd = b.unit(money, "usd", Scale::Term(usd_rate));
+    b.param(pricing, "price", Type::Measure(money), None, vec![]);
+    (pricing, money, eur, usd)
+}
+
+#[test]
+fn a_parameter_of_another_definitions_dynamic_family_is_sized_by_its_declared_origin() {
+    let mut b = ProgramBuilder::new();
+    let (_, money, eur, _) = pricing_with_usd(&mut b);
+    let shop = b.def("shop");
+    let cost = b.param(shop, "cost", Type::Measure(money), None, vec![]);
+    let r = b.result(shop, "cost_eur");
+    let body = b.in_unit(cost, money, eur);
+    b.define(r, body);
+    let errors = check(b.finish())
+        .err()
+        .expect("a parameter of a dynamic family owned elsewhere names its origin");
+    assert!(
+        errors[0].to_string().contains("must be named through"),
+        "{}",
+        errors[0]
+    );
+
+    let mut b = ProgramBuilder::new();
+    let (pricing, money, eur, usd) = pricing_with_usd(&mut b);
+    let shop = b.def("shop");
+    let p = b.result(shop, "p");
+    let p_body = b.apply(pricing, "p", vec![]);
+    b.define(p, p_body);
+    let cost = b.param(shop, "cost", Type::Measure(money), None, vec![]);
+    b.param_origin(cost, p);
+    let r = b.result(shop, "cost_eur");
+    let body = b.in_unit(cost, money, eur);
+    b.define(r, body);
+    let data = request(
+        "2025-01-01",
+        vec![
+            ("p.usd_rate", provided(number(3, 2))),
+            (
+                "cost",
+                RequestValue::Measure {
+                    magnitude: rational_new(10, 1),
+                    unit: usd,
+                },
+            ),
+        ],
+    );
+    let evaluation = run(b, shop, &data);
+    assert_eq!(
+        rule(&evaluation, "cost_eur").outcome,
+        Outcome::Val(number(15, 1))
+    );
+}
+
+#[test]
+fn a_literal_that_binds_a_parameter_its_scale_reads_is_a_cycle() {
+    let mut b = ProgramBuilder::new();
+    let pricing = b.def("pricing");
+    let money = b.family(pricing);
+    let eur = b.unit(money, "eur", Scale::Literal(rational_new(1, 1)));
+    let price = b.param(pricing, "price", Type::Measure(money), None, vec![]);
+    let rate = b.result(pricing, "usd_rate");
+    let rate_body = b.in_unit(price, money, eur);
+    b.define(rate, rate_body);
+    let usd = b.unit(money, "usd", Scale::Term(rate));
+    let shop = b.def("shop");
+    let ten_usd = b.callee_measure(10, 1, money, usd);
+    let item = b.result(shop, "item");
+    let item_body = b.apply(pricing, "item", vec![(0, ten_usd)]);
+    b.define(item, item_body);
+    let r = b.result(shop, "r");
+    let r_body = b.project(item, "price");
+    b.define(r, r_body);
+    let errors = check(b.finish())
+        .err()
+        .expect("the bound parameter reads the scale that sizes it");
+    assert!(matches!(&errors[0].kind, CoreErrorKind::Cycle(_)));
+}
+
+#[test]
+fn a_product_is_shown_in_its_familys_fallback_unit_and_sized_by_its_scope() {
+    let mut b = ProgramBuilder::new();
+    let plot = b.def("plot");
+    let length = b.family(plot);
+    b.unit(length, "meter", Scale::Literal(rational_new(1, 1)));
+    let hectare_size = b.param(plot, "hectare_size", Type::Number, None, vec![]);
+    let area = b.family(plot);
+    b.family_dimension(area, BTreeMap::from([(length, 2)]));
+    let hectare = b.unit(area, "hectare", Scale::Term(hectare_size));
+    let are = b.unit(area, "are", Scale::Literal(rational_new(100, 1)));
+    let side = b.param(plot, "side", Type::Measure(length), None, vec![]);
+    let product = b.op(Op::Mul, vec![side, side]);
+    let surface = b.result(plot, "surface");
+    b.define(surface, product);
+    let in_hectare = b.result(plot, "hectares");
+    let in_hectare_body = b.in_unit(product, area, hectare);
+    b.define(in_hectare, in_hectare_body);
+    let data = request(
+        "2025-01-01",
+        vec![
+            ("hectare_size", provided(number(10_000, 1))),
+            (
+                "side",
+                RequestValue::Measure {
+                    magnitude: rational_new(20, 1),
+                    unit: 0,
+                },
+            ),
+        ],
+    );
+    let evaluation = run(b, plot, &data);
+    match &rule(&evaluation, "surface").outcome {
+        Outcome::Val(Value::Measure(surface)) => {
+            assert_eq!(surface.base, rational_new(400, 1));
+            assert_eq!(
+                surface.unit, are,
+                "no unit has factor 1, so the first literal unit"
+            );
+            assert!(surface.owner.is_some(), "plot owns the area family");
+        }
+        other => panic!("the surface is a measure, not {other:?}"),
+    }
+    assert_eq!(
+        rule(&evaluation, "hectares").outcome,
+        Outcome::Val(number(1, 25))
+    );
+}
+
+#[test]
+fn a_product_with_a_veto_is_a_veto() {
+    let mut b = ProgramBuilder::new();
+    let spec = b.def("vetoed_product");
+    let money = b.family(spec);
+    b.unit(money, "eur", Scale::Literal(rational_new(1, 1)));
+    let price = b.param(spec, "price", Type::Measure(money), None, vec![]);
+    let no_value = b.veto(Some("no rate"));
+    let r = b.result(spec, "r");
+    let body = b.op(Op::Mul, vec![no_value, price]);
+    b.define(r, body);
+    let data = request("2025-01-01", vec![("price", eur(5))]);
+    let evaluation = run(b, spec, &data);
+    assert_eq!(
+        rule(&evaluation, "r").outcome,
+        Outcome::Veto(VetoReason::User(Some("no rate".to_string())))
+    );
+}

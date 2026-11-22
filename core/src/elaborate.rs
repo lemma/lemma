@@ -25,7 +25,7 @@ use crate::parsing::ParseResult;
 use crate::rational::{decimal_to_rational, RationalInteger};
 use crate::term::{
     DefId, FamilyId, FamilyKind, FoldKind, ImplicitId, Literal, Op, Predicate, ProgramBuilder,
-    RoundingMode, Scale, Term, TermId, Type,
+    RoundingMode, Scale, Term, TermId, Type, UnitOwner,
 };
 
 /// An elaborated program: the checked core program and the versions of each spec.
@@ -382,15 +382,17 @@ fn dependency_order(
 struct UnitRef {
     family: FamilyId,
     unit: usize,
-    owner: Option<TermId>,
+    owner: UnitOwner,
 }
 
-/// The type a data declaration gives: what a parameter of it holds and the
-/// refinements it carries.
+/// The type a data declaration gives: what a parameter of it holds, the
+/// refinements it carries, and for a measure of a dynamic family declared by
+/// another spec, the `uses` instance its type was named through (its origin).
 #[derive(Clone)]
 struct DataType {
     ty: Type,
     predicates: Vec<Predicate>,
+    origin: Option<TermId>,
 }
 
 /// A `uses` of a spec: the result that holds the instance, the versions it can
@@ -446,6 +448,18 @@ struct Elaborator {
     effective: Option<ImplicitId>,
     errors: Vec<Error>,
     rows: Vec<RowContext>,
+}
+
+/// The `uses` instance a type is named through, as in `pricing.money`, directly or
+/// as the element of a range or a list.
+fn named_through(base: &ParentType, scope: &Scope) -> Option<TermId> {
+    match base {
+        ParentType::Qualified { spec_alias, .. } => {
+            scope.aliases.get(spec_alias).map(|alias| alias.result)
+        }
+        ParentType::Ranged { inner } | ParentType::List { inner } => named_through(inner, scope),
+        ParentType::Primitive { .. } | ParentType::Custom { .. } => None,
+    }
 }
 
 fn decimal(value: Decimal) -> RationalInteger {
@@ -644,49 +658,60 @@ impl Elaborator {
                     PrimitiveKind::Boolean => DataType {
                         ty: Type::Bool,
                         predicates: Vec::new(),
+                        origin: None,
                     },
                     PrimitiveKind::Number => DataType {
                         ty: Type::Number,
                         predicates: Vec::new(),
+                        origin: None,
                     },
                     PrimitiveKind::Text => DataType {
                         ty: Type::Text,
                         predicates: Vec::new(),
+                        origin: None,
                     },
                     PrimitiveKind::Date => DataType {
                         ty: Type::Date,
                         predicates: Vec::new(),
+                        origin: None,
                     },
                     PrimitiveKind::Ratio => DataType {
                         ty: Type::Ratio,
                         predicates: Vec::new(),
+                        origin: None,
                     },
                     PrimitiveKind::Measure => {
                         let family = self.builder.family(def);
                         DataType {
                             ty: Type::Measure(family),
                             predicates: Vec::new(),
+                            origin: None,
                         }
                     }
                     PrimitiveKind::Time => DataType {
                         ty: Type::Time,
                         predicates: Vec::new(),
+                        origin: None,
                     },
                     PrimitiveKind::NumberRange => DataType {
                         ty: Type::Range(Box::new(Type::Number)),
                         predicates: Vec::new(),
+                        origin: None,
                     },
                     PrimitiveKind::RatioRange => DataType {
                         ty: Type::Range(Box::new(Type::Ratio)),
                         predicates: Vec::new(),
+                        origin: None,
                     },
                     PrimitiveKind::DateRange => DataType {
                         ty: Type::Range(Box::new(Type::Date)),
                         predicates: Vec::new(),
+                        origin: None,
                     },
                     PrimitiveKind::TimeRange => DataType {
                         ty: Type::Range(Box::new(Type::Time)),
                         predicates: Vec::new(),
+                        origin: None,
                     },
                     PrimitiveKind::MeasureRange => {
                         todo!("a measure range without a named measure type")
@@ -749,6 +774,7 @@ impl Elaborator {
                         Some(element) => DataType {
                             ty: Type::Range(Box::new(element)),
                             predicates: Vec::new(),
+                            origin: None,
                         },
                         None => {
                             self.error(
@@ -795,6 +821,7 @@ impl Elaborator {
                             DataType {
                                 ty: Type::List(Box::new(Type::Instance(row_def))),
                                 predicates: Vec::new(),
+                                origin: None,
                             }
                         }
                         None => {
@@ -861,6 +888,7 @@ impl Elaborator {
                             DataType {
                                 ty: Type::List(Box::new(element_type)),
                                 predicates: Vec::new(),
+                                origin: None,
                             }
                         }
                     }
@@ -868,11 +896,28 @@ impl Elaborator {
                 (None, Some(literal)) => DataType {
                     ty: self.literal_type(literal, &scope, &data.source_location),
                     predicates: Vec::new(),
+                    origin: None,
                 },
                 (None, None) => {
                     unreachable!("BUG: the parser gives every data declaration a type or a value")
                 }
             };
+            // A type named through a `uses` instance is sized by that instance, as is a
+            // value written in one of its units (`CORE.md` 6.3).
+            let named_through = match (base, value) {
+                (Some(base), _) => named_through(base, &scope),
+                (None, Some(literal)) => self.literal_owner(literal, &scope),
+                (None, None) => None,
+            };
+            let foreign_dynamic =
+                crate::check::measure_family(&data_type.ty).is_some_and(|family| {
+                    let family = &self.builder.program().families[family.0];
+                    family.owner != def && !family.is_static()
+                });
+            // A type read from an imported spec drops that spec's own origin.
+            if named_through.is_some() {
+                data_type.origin = named_through.filter(|_| foreign_dynamic);
+            }
             if !unit_rows.is_empty() {
                 let Type::Measure(family) = data_type.ty else {
                     todo!("units on ratio types (`SUGAR.md` section 2)");
@@ -897,7 +942,7 @@ impl Elaborator {
                         UnitRef {
                             family,
                             unit: index,
-                            owner: None,
+                            owner: UnitOwner::Scope,
                         },
                     );
                 }
@@ -1033,6 +1078,9 @@ impl Elaborator {
                 default,
                 data_type.predicates.clone(),
             );
+            if let Some(origin) = data_type.origin {
+                self.builder.param_origin(term, origin);
+            }
             if let (
                 Some(body),
                 Some(ListInfo {
@@ -1291,7 +1339,7 @@ impl Elaborator {
                             let mut units = scope.units.clone();
                             for (name, unit) in callee_units {
                                 units.entry(name).or_insert(UnitRef {
-                                    owner: None,
+                                    owner: UnitOwner::Callee,
                                     ..unit
                                 });
                             }
@@ -1448,7 +1496,11 @@ impl Elaborator {
                     .iter()
                     .any(|(_, scale)| matches!(scale, Scale::Term(_)));
                 units.entry(name.clone()).or_default().push(UnitRef {
-                    owner: if dynamic { Some(*alias_result) } else { None },
+                    owner: if dynamic {
+                        UnitOwner::Term(*alias_result)
+                    } else {
+                        UnitOwner::Scope
+                    },
                     ..*unit
                 });
             }
@@ -1473,6 +1525,25 @@ impl Elaborator {
                 self.error(format!("Unknown unit '{name}'."), Some(source));
                 None
             }
+        }
+    }
+
+    /// The instance that sizes a literal written in an imported unit with a dynamic scale.
+    fn literal_owner(&self, literal: &Value, scope: &Scope) -> Option<TermId> {
+        match literal {
+            Value::NumberWithUnit(_, unit) => {
+                match self.units_in_scope(scope).get(unit).map(Vec::as_slice) {
+                    Some(
+                        [UnitRef {
+                            owner: UnitOwner::Term(owner),
+                            ..
+                        }],
+                    ) => Some(*owner),
+                    _ => None,
+                }
+            }
+            Value::Range(low, _) => self.literal_owner(low, scope),
+            _ => None,
         }
     }
 
@@ -1581,26 +1652,29 @@ impl Elaborator {
     }
 
     /// Units for a row's literal fields: the row spec's own, then the importer's.
+    /// A literal in a row is sized by the row instance it binds (`CORE.md` 6.3).
     fn row_literal_units(&self, scope: &Scope, row_def: DefId) -> BTreeMap<String, UnitRef> {
-        let mut units: BTreeMap<String, UnitRef> = self
+        // The rows of a self-list are instances of the spec being elaborated.
+        let row_units = match self
             .scopes
             .values()
             .find(|candidate| candidate.def == row_def)
-            .map(|row| {
-                row.units
-                    .iter()
-                    .map(|(name, unit)| {
-                        (
-                            name.clone(),
-                            UnitRef {
-                                owner: None,
-                                ..*unit
-                            },
-                        )
-                    })
-                    .collect()
+        {
+            Some(row) => &row.units,
+            None => &scope.units,
+        };
+        let mut units: BTreeMap<String, UnitRef> = row_units
+            .iter()
+            .map(|(name, unit)| {
+                (
+                    name.clone(),
+                    UnitRef {
+                        owner: UnitOwner::Callee,
+                        ..*unit
+                    },
+                )
             })
-            .unwrap_or_else(|| scope.units.clone());
+            .collect();
         for (name, unit) in self.units_in_scope(scope) {
             if let [unit] = unit.as_slice() {
                 units.entry(name).or_insert(*unit);

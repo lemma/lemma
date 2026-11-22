@@ -287,6 +287,27 @@ impl BigInt {
         })
     }
 
+    /// `self · 2^bits`.
+    pub fn try_shl(&self, bits: u64) -> Result<Self, AllocError> {
+        Ok(Self {
+            sign: self.sign,
+            magnitude: self.magnitude.try_shl(bits)?,
+        })
+    }
+
+    /// `self / 2^bits`, rounded toward zero.
+    pub fn try_shr(&self, bits: u64) -> Result<Self, AllocError> {
+        let magnitude = self.magnitude.try_shr_bits(bits)?;
+        Ok(Self {
+            sign: if magnitude.is_zero() {
+                Sign::Zero
+            } else {
+                self.sign
+            },
+            magnitude,
+        })
+    }
+
     pub fn to_i32(&self) -> Option<i32> {
         if self.magnitude.as_digits().len() > 1 {
             return None;

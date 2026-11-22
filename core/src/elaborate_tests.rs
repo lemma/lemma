@@ -295,3 +295,64 @@ fn a_name_declared_twice_in_a_spec_is_an_error() {
         "{mixed}"
     );
 }
+
+#[test]
+fn approximate_functions_are_correctly_rounded_or_veto() {
+    let elaborated = load(
+        r#"
+spec geometry
+
+data side: number
+
+rule diagonal: sqrt (side * side * 2)
+rule rise:     sin side
+rule run:      cos side
+rule slope:    tan side
+rule angle:    atan side
+rule growth:   exp side
+rule scale:    log side
+rule wedge:    asin (side / 2)
+rule spread:   acos (side / 2)
+rule cube:     side ^ (1 / 3)
+"#,
+    );
+    let decimal = |text: &str| {
+        Outcome::Val(Value::Number(
+            crate::rational::decimal_to_rational(text.parse().expect("decimal")).expect("rational"),
+        ))
+    };
+    let side = |value: i64| {
+        vec![(
+            "side",
+            RequestValue::Value(Value::Number(rational_new(value, 1))),
+        )]
+    };
+    let results = run(&elaborated, "geometry", side(1));
+    for (rule, expected) in [
+        ("diagonal", "1.4142135623730950488016887242"),
+        ("rise", "0.8414709848078965066525023216"),
+        ("run", "0.5403023058681397174009366074"),
+        ("slope", "1.5574077246549022305069748075"),
+        ("angle", "0.7853981633974483096156608458"),
+        ("growth", "2.7182818284590452353602874714"),
+        ("scale", "0"),
+        ("wedge", "0.5235987755982988730771072305"),
+        ("spread", "1.0471975511965977461542144611"),
+        ("cube", "1"),
+    ] {
+        assert_eq!(outcome(&results, rule), &decimal(expected), "{rule}");
+    }
+    let negative = run(&elaborated, "geometry", side(-8));
+    assert_eq!(outcome(&negative, "cube"), &decimal("-2"));
+    for rule in ["scale", "wedge", "spread"] {
+        assert!(
+            matches!(
+                outcome(&negative, rule),
+                Outcome::Veto(VetoReason::Computation(_))
+            ),
+            "{rule} is outside its domain"
+        );
+    }
+    let ratio = elaboration_errors("spec t\nrule r: sqrt 50%\n");
+    assert!(!ratio.is_empty());
+}

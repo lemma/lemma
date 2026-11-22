@@ -4,13 +4,14 @@
 
 use std::cmp::Ordering;
 
+use crate::approx;
 use crate::date::Date;
 use crate::rational::{
     rational_abs, rational_ceil, rational_floor, rational_operation,
     rational_operation_with_fallback, rational_round, NumericOperation, RationalInteger,
 };
 
-use super::term::{Op, RoundingMode};
+use super::term::{MathFunction, Op, RoundingMode};
 use super::value::{Measure, Outcome, Value};
 
 pub(crate) fn rational(
@@ -172,6 +173,10 @@ pub(crate) fn apply(op: Op, values: &[Value]) -> Outcome {
             };
             boolean(equal(left, right).map(|same| if op == Op::Is { same } else { !same }))
         }
+        Op::Math(function) => match values {
+            [Value::Number(value)] => number(math(function, value).map_err(|f| f.to_string())),
+            _ => unreachable!("BUG: {function:?} on {values:?}; typing rejects this"),
+        },
         Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow | Op::Mod => {
             let [left, right] = values else {
                 unreachable!("BUG: arithmetic with {} operands", values.len());
@@ -184,7 +189,7 @@ pub(crate) fn apply(op: Op, values: &[Value]) -> Outcome {
 fn arithmetic(op: Op, left: &Value, right: &Value) -> Outcome {
     let operation = numeric_operation(op);
     match (left, right) {
-        // As the engine: an irrational power falls back to a 28-digit decimal result.
+        // An irrational power is correctly rounded to 28 decimal places (`CORE.md` 8.1).
         (Value::Number(a), Value::Number(b)) if op == Op::Pow => {
             number(rational_operation_with_fallback(a, operation, b).map_err(|f| f.to_string()))
         }
@@ -212,6 +217,23 @@ fn arithmetic(op: Op, left: &Value, right: &Value) -> Outcome {
             number(rational(&a.base, operation, &b.base))
         }
         _ => unreachable!("BUG: {left:?} {op:?} {right:?}; typing rejects this"),
+    }
+}
+
+fn math(
+    function: MathFunction,
+    value: &RationalInteger,
+) -> Result<RationalInteger, crate::rational::NumericFailure> {
+    match function {
+        MathFunction::Sqrt => approx::sqrt(value),
+        MathFunction::Sin => approx::sin(value),
+        MathFunction::Cos => approx::cos(value),
+        MathFunction::Tan => approx::tan(value),
+        MathFunction::Asin => approx::asin(value),
+        MathFunction::Acos => approx::acos(value),
+        MathFunction::Atan => approx::atan(value),
+        MathFunction::Log => approx::log(value),
+        MathFunction::Exp => approx::exp(value),
     }
 }
 

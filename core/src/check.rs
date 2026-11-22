@@ -1017,6 +1017,10 @@ fn op_type(program: &Program, op: Op, types: &[Type]) -> Option<Type> {
             [Number | Ratio | Never] => Some(Ratio),
             _ => None,
         },
+        Op::Math(_) => match types {
+            [Number | Never] => Some(Number),
+            _ => None,
+        },
         _ => {
             let [left, right] = types else {
                 return None;
@@ -1102,7 +1106,13 @@ fn op_type(program: &Program, op: Op, types: &[Type]) -> Option<Type> {
                     (Number, Number) | (Never, Never) => Some(Number),
                     _ => None,
                 },
-                Op::Not | Op::Abs | Op::ToRatio | Op::Lower | Op::Upper | Op::ToNumber => {
+                Op::Not
+                | Op::Abs
+                | Op::ToRatio
+                | Op::Lower
+                | Op::Upper
+                | Op::ToNumber
+                | Op::Math(_) => {
                     unreachable!("BUG: handled above")
                 }
             }

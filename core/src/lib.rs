@@ -1,7 +1,8 @@
 //! Lemma core: the core IR defined in `CORE.md`, beside the current engine.
 //!
 //! The crate has no dependencies. Exact arithmetic (`rational`, `bigint`) is copied
-//! from the engine and trimmed to what the core uses; dates (`date`) are its own.
+//! from the engine and trimmed to what the core uses; dates (`date`) and the
+//! correctly rounded approximate functions (`approx`, `CORE.md` 8.1) are its own.
 //! Programs are built directly as core terms; elaboration from the surface
 //! language follows in phase 4 of `plan-unified-graph-poc.md`.
 //!
@@ -16,6 +17,7 @@
 //! Queries (`query.rs`): interface and interface diff, dependencies, implicit
 //! parameter sets, request keys, the program as of an instant, and time segments.
 
+mod approx;
 mod bigint;
 pub mod check;
 pub mod date;

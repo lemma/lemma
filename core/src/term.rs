@@ -101,7 +101,8 @@ pub enum Op {
     Is,
     IsNot,
     Not,
-    /// `^`: exact when the result is rational, else a 28-digit approximation.
+    /// `^`: exact when the result is rational, else correctly rounded to 28 decimal
+    /// places (`CORE.md` 8.1).
     Pow,
     /// Floored `mod`: the result takes the sign of the divisor.
     Mod,
@@ -116,6 +117,24 @@ pub enum Op {
     Upper,
     /// `as number`: a number unchanged, or the width of a number range.
     ToNumber,
+    /// An approximate function of a number (`CORE.md` 8.1).
+    Math(MathFunction),
+}
+
+/// The approximate functions of `CORE.md` 8.1 besides `^`: the exact value when it is
+/// rational, else the value correctly rounded to 28 decimal places.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MathFunction {
+    Sqrt,
+    Sin,
+    Cos,
+    Tan,
+    Asin,
+    Acos,
+    Atan,
+    /// The natural logarithm.
+    Log,
+    Exp,
 }
 
 /// `-> round`, `-> floor`, `-> ceil`. An exact half rounds away from zero.

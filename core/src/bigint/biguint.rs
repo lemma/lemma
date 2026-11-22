@@ -411,8 +411,12 @@ impl BigUint {
         let degree = n
             .to_u128()
             .expect("BUG: root degree is at most the bit length of the value");
+        let root_bits = u128::from(self.bits()) / degree + 1;
+        if root_bits > degree {
+            return self.try_nth_root_newton(n, root_bits);
+        }
         let two = Self::try_from_u32(2)?;
-        let root_bits_bound = Self::try_from_u128(u128::from(self.bits()) / degree + 1)?;
+        let root_bits_bound = Self::try_from_u128(root_bits)?;
         let mut lo = Self::zero();
         let mut hi = two.try_pow(&root_bits_bound)?;
         while lo.cmp(&hi) == Ordering::Less {
@@ -437,6 +441,34 @@ impl BigUint {
             }
         }
         Ok(lo)
+    }
+
+    /// Integer Newton iteration `x' = ((n - 1) x + v / x^(n - 1)) / n` from `2^root_bits`,
+    /// which is above the root. Every iterate stays at or above the floor of the root
+    /// (AM-GM), so the first iterate that does not decrease is the floor. Used when the
+    /// root has more bits than the degree: bisection would take one step per root bit.
+    fn try_nth_root_newton(&self, n: &Self, root_bits: u128) -> Result<Self, AllocError> {
+        let degree_minus_one = n.try_sub(&Self::one())?;
+        let mut x = Self::one()
+            .try_shl(u64::try_from(root_bits).expect("BUG: root bit length fits u64"))?;
+        loop {
+            let (quotient, _) = self.try_div_rem(&x.try_pow(&degree_minus_one)?)?;
+            let (next, _) = x
+                .try_mul(&degree_minus_one)?
+                .try_add(&quotient)?
+                .try_div_rem(n)?;
+            if next.cmp(&x) != Ordering::Less {
+                return Ok(x);
+            }
+            x = next;
+        }
+    }
+
+    /// `self / 2^bits`, rounded toward zero.
+    pub fn try_shr_bits(&self, bits: u64) -> Result<Self, AllocError> {
+        let mut shifted = self.try_clone()?;
+        shifted.shr_in_place(bits);
+        Ok(shifted)
     }
 
     pub fn to_u32(&self) -> Option<u32> {
@@ -485,7 +517,7 @@ impl BigUint {
         Some(result)
     }
 
-    fn try_shl(&self, bits: u64) -> Result<Self, AllocError> {
+    pub fn try_shl(&self, bits: u64) -> Result<Self, AllocError> {
         if bits == 0 || self.is_zero() {
             return self.try_clone();
         }

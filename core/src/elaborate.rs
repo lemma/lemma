@@ -24,8 +24,8 @@ use crate::parsing::source::Source;
 use crate::parsing::ParseResult;
 use crate::rational::{decimal_to_rational, RationalInteger};
 use crate::term::{
-    DefId, FamilyId, FamilyKind, FoldKind, ImplicitId, Literal, Op, Predicate, ProgramBuilder,
-    RoundingMode, Scale, Term, TermId, Type,
+    DefId, FamilyId, FamilyKind, FoldKind, ImplicitId, Literal, MathFunction, Op, Predicate,
+    ProgramBuilder, RoundingMode, Scale, Term, TermId, Type,
 };
 
 /// An elaborated program: the checked core program and the versions of each spec.
@@ -2052,8 +2052,23 @@ impl Elaborator {
                 let operand = self.node(scope, node.child(*operand));
                 self.builder.op(Op::Abs, vec![operand])
             }
-            ExpressionKind::MathematicalComputation(..) => {
-                todo!("sqrt, sin and the other approximate functions (`SUGAR.md` section 6)")
+            ExpressionKind::MathematicalComputation(function, operand) => {
+                let function = match function {
+                    MathematicalComputation::Sqrt => MathFunction::Sqrt,
+                    MathematicalComputation::Sin => MathFunction::Sin,
+                    MathematicalComputation::Cos => MathFunction::Cos,
+                    MathematicalComputation::Tan => MathFunction::Tan,
+                    MathematicalComputation::Asin => MathFunction::Asin,
+                    MathematicalComputation::Acos => MathFunction::Acos,
+                    MathematicalComputation::Atan => MathFunction::Atan,
+                    MathematicalComputation::Log => MathFunction::Log,
+                    MathematicalComputation::Exp => MathFunction::Exp,
+                    MathematicalComputation::Abs => {
+                        unreachable!("BUG: abs is elaborated above")
+                    }
+                };
+                let operand = self.node(scope, node.child(*operand));
+                self.builder.op(Op::Math(function), vec![operand])
             }
             ExpressionKind::Veto(veto) => self.builder.veto(veto.message.as_deref()),
             ExpressionKind::ResultIsVeto(operand) => {

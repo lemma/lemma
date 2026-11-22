@@ -12,7 +12,6 @@
 //! [`Decimal::MAX_SCALE`] digit limit.
 
 use rust_decimal::Decimal;
-use rust_decimal::MathematicalOps;
 use std::fmt;
 use std::str::FromStr;
 use std::sync::LazyLock;
@@ -93,14 +92,14 @@ pub struct RationalInteger {
 }
 
 impl RationalInteger {
-    fn to_big_numer(&self) -> BigInt {
+    pub(crate) fn to_big_numer(&self) -> BigInt {
         match &self.repr {
             Repr::Small { numer, .. } => BigInt::from_i128(*numer),
             Repr::Big { numer, .. } => numer.clone(),
         }
     }
 
-    fn to_big_denom(&self) -> BigInt {
+    pub(crate) fn to_big_denom(&self) -> BigInt {
         match &self.repr {
             Repr::Small { denom, .. } => BigInt::from_i128(*denom),
             Repr::Big { denom, .. } => denom.clone(),
@@ -473,7 +472,7 @@ impl RationalInteger {
             Err(NumericFailure::DivisionByZero) => {
                 unreachable!("BUG: display_str on reduced rational with zero denominator")
             }
-            Err(NumericFailure::Irrational) => {
+            Err(NumericFailure::Irrational | NumericFailure::Domain) => {
                 unreachable!("BUG: display_str does not perform irrational operations")
             }
             Err(NumericFailure::MagnitudeLimit) => {
@@ -546,7 +545,11 @@ pub enum NumericFailure {
     OutOfMemory,
     /// Arithmetic result exceeds [`MAX_RATIONAL_BITS`].
     MagnitudeLimit,
+    /// The exact result is irrational; [`rational_operation_with_fallback`] then
+    /// approximates it.
     Irrational,
+    /// The operand is outside the function's domain (`CORE.md` 8.1).
+    Domain,
 }
 
 impl fmt::Display for NumericFailure {
@@ -565,6 +568,9 @@ impl fmt::Display for NumericFailure {
             ),
             NumericFailure::Irrational => formatter
                 .write_str("The numeric result is irrational and cannot be represented exactly."),
+            NumericFailure::Domain => {
+                formatter.write_str("The function is not defined for this operand.")
+            }
         }
     }
 }
@@ -768,83 +774,24 @@ fn rational_operation_unbounded(
     }
 }
 
+/// [`rational_operation`], with a power whose exact result is irrational correctly
+/// rounded to 28 decimal places (`CORE.md` 8.1, [`crate::approx::power`]).
 pub fn rational_operation_with_fallback(
     left: &RationalInteger,
     operation: NumericOperation,
     right: &RationalInteger,
 ) -> Result<RationalInteger, NumericFailure> {
     match rational_operation(left, operation, right) {
-        Ok(result) => Ok(result),
-        Err(NumericFailure::DivisionByZero) => Err(NumericFailure::DivisionByZero),
-        Err(NumericFailure::Overflow) => Err(NumericFailure::Overflow),
-        Err(NumericFailure::OutOfMemory) => Err(NumericFailure::OutOfMemory),
-        Err(NumericFailure::MagnitudeLimit) => Err(NumericFailure::MagnitudeLimit),
-        Err(NumericFailure::Irrational) => approximate_rational_operation(left, operation, right),
-    }
-}
-
-fn approximate_rational_operation(
-    left: &RationalInteger,
-    operation: NumericOperation,
-    right: &RationalInteger,
-) -> Result<RationalInteger, NumericFailure> {
-    let left_decimal = left.try_to_decimal()?;
-    let right_decimal = right.try_to_decimal()?;
-    let result_decimal = decimal_arithmetic(left_decimal, operation, right_decimal)?;
-    decimal_to_rational(result_decimal)
-}
-
-fn decimal_arithmetic(
-    left: Decimal,
-    operation: NumericOperation,
-    right: Decimal,
-) -> Result<Decimal, NumericFailure> {
-    match operation {
-        NumericOperation::Add => left.checked_add(right).ok_or(NumericFailure::Overflow),
-        NumericOperation::Subtract => left.checked_sub(right).ok_or(NumericFailure::Overflow),
-        NumericOperation::Multiply => left.checked_mul(right).ok_or(NumericFailure::Overflow),
-        NumericOperation::Divide => {
-            if right.is_zero() {
-                return Err(NumericFailure::DivisionByZero);
-            }
-            left.checked_div(right).ok_or(NumericFailure::Overflow)
+        Err(NumericFailure::Irrational) => {
+            assert_eq!(
+                operation,
+                NumericOperation::Power,
+                "BUG: only a power has an irrational exact result"
+            );
+            crate::approx::power(left, right)
         }
-        NumericOperation::Modulo => {
-            if right.is_zero() {
-                return Err(NumericFailure::DivisionByZero);
-            }
-            let quotient = left.checked_div(right).ok_or(NumericFailure::Overflow)?;
-            let floored = quotient.floor();
-            let product = floored.checked_mul(right).ok_or(NumericFailure::Overflow)?;
-            left.checked_sub(product).ok_or(NumericFailure::Overflow)
-        }
-        NumericOperation::Power => decimal_power(left, right),
+        other => other,
     }
-}
-
-fn decimal_is_half(exponent: Decimal) -> bool {
-    exponent
-        .checked_mul(Decimal::TWO)
-        .is_some_and(|doubled| doubled == Decimal::ONE)
-}
-
-fn decimal_power(base: Decimal, exponent: Decimal) -> Result<Decimal, NumericFailure> {
-    if exponent.fract().is_zero() {
-        let exponent_i64 =
-            i64::try_from(exponent.trunc().mantissa()).map_err(|_| NumericFailure::Overflow)?;
-        return base
-            .checked_powi(exponent_i64)
-            .ok_or(NumericFailure::Overflow);
-    }
-    if decimal_is_half(exponent) {
-        return base.sqrt().ok_or(NumericFailure::Irrational);
-    }
-    // Real non-integer powers: a^b = exp(b·ln(a)). Reject negative bases; rust_decimal's
-    // checked_powd would flip the sign of |a|^b, which is not real-valued for general b.
-    if base.is_sign_negative() {
-        return Err(NumericFailure::Irrational);
-    }
-    base.checked_powd(exponent).ok_or(NumericFailure::Overflow)
 }
 
 // -- Core four + power ---
@@ -1113,7 +1060,6 @@ pub use {try_div as checked_div, try_mul as checked_mul, try_pow_integer as chec
 mod tests {
     use super::*;
     use rust_decimal::Decimal;
-    use rust_decimal::MathematicalOps;
     use std::str::FromStr;
 
     #[test]
@@ -1721,84 +1667,6 @@ mod tests {
         let right = rational_new(1, 6);
         let sum = rational_operation_with_fallback(&left, NumericOperation::Add, &right).unwrap();
         assert_eq!(sum, rational_new(1, 2));
-    }
-
-    #[test]
-    fn rational_operation_with_fallback_power_sqrt_via_decimal() {
-        let result = rational_operation_with_fallback(
-            &rational_new(2, 1),
-            NumericOperation::Power,
-            &rational_new(1, 2),
-        )
-        .unwrap();
-        let expected = rational_new(2, 1).try_to_decimal().unwrap().sqrt().unwrap();
-        assert_eq!(
-            result.try_to_decimal().unwrap().round_dp(27),
-            expected.round_dp(27),
-        );
-    }
-
-    #[test]
-    fn rational_operation_with_fallback_power_compound_day_fraction() {
-        let base = decimal_to_rational(Decimal::from_str("1.04").expect("1.04")).expect("rational");
-        let result = rational_operation_with_fallback(
-            &base,
-            NumericOperation::Power,
-            &rational_new(28, 365),
-        )
-        .expect("1.04^(28/365) must use Decimal fallback");
-        let decimal = result
-            .try_to_decimal()
-            .expect("fallback power must fit Decimal::MAX_SCALE");
-        let expected = base
-            .try_to_decimal()
-            .expect("1.04")
-            .checked_powd(Decimal::from_str("28").expect("28") / Decimal::from(365))
-            .expect("checked_powd");
-        // ℚ round-trip can move the last Decimal digit by 1 ULP.
-        let diff = (decimal - expected).abs();
-        assert!(
-            diff <= Decimal::new(1, 27),
-            "1.04^(28/365) ≈ checked_powd within 1e-27, got {decimal} vs {expected} (diff {diff})"
-        );
-    }
-
-    #[test]
-    fn rational_operation_with_fallback_power_cube_root_irrational() {
-        let base = decimal_to_rational(Decimal::from_str("1.04").expect("1.04")).expect("rational");
-        let result =
-            rational_operation_with_fallback(&base, NumericOperation::Power, &rational_new(1, 3))
-                .expect("1.04^(1/3) must use Decimal fallback");
-        assert!(result.try_to_decimal().is_ok());
-    }
-
-    #[test]
-    fn rational_operation_with_fallback_power_negative_half() {
-        let result = rational_operation_with_fallback(
-            &rational_new(2, 1),
-            NumericOperation::Power,
-            &rational_new(-1, 2),
-        )
-        .expect("2^(-1/2) must use Decimal fallback");
-        let actual = result.try_to_decimal().expect("fits Decimal");
-        let expected = Decimal::ONE
-            / rational_new(2, 1)
-                .try_to_decimal()
-                .expect("2")
-                .sqrt()
-                .expect("sqrt(2)");
-        assert_eq!(actual.round_dp(26), expected.round_dp(26));
-    }
-
-    #[test]
-    fn rational_operation_with_fallback_power_negative_base_fraction_stays_irrational() {
-        let err = rational_operation_with_fallback(
-            &rational_new(-2, 1),
-            NumericOperation::Power,
-            &rational_new(1, 3),
-        )
-        .expect_err("negative base with non-integer exponent stays irrational on R");
-        assert_eq!(err, NumericFailure::Irrational);
     }
 
     #[test]

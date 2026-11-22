@@ -6,38 +6,47 @@ import LemmaCore.Termination
 `Og P A d Δ t ot` is the static origin judgment of `CORE.md` 6.3 over the model's terms, in
 definition `d` with element binders of origins `Δ`. An origin (`Orig`) is `·` (`dot`),
 `one(π)` with `π` the frame's instance (`Pi.self`) or a term (`Pi.term`), or `several`. An
-`OTy` is an origin for a measure term, the element origin of a list term, or, for a term of
-an instance type, the definitions its instance may be of (`OTy.inst`, the typing the
-projection rule reads). `A : OAssign` declares the origin of every parameter and result.
+`OTy` is an origin for a measure term, the element origin of a list term, for a term of
+an instance type the definitions its instance may be of (`OTy.inst`, the typing the
+projection rule reads), or no claim (`top`, for a term without a measure value of its own).
+`A : OAssign` declares the origin of every parameter and result.
 
-The rules: literals (`one(t)` for an owner term, `·` static, `one(self)`), parameters and
-results at their declared origins, element binders at their list's element origin,
-implicit parameters at the definitions of their instance type (`impOT`),
-projections lifting the field's origin into the caller (`Lift`: `self` becomes the record
-term, a field path of the callee becomes the same path under the record) for every
-definition the record's origin allows (`projectT`), or for every definition with the field
-when the record has no instance origin (`project`, for example a record read from an
-implicit parameter); joins for `choose`, `select`, `and`, `or`, list literals and `append`
-(equal origins, or `several` by `weak`); conversions and `keep` results keeping their
-operand's origin; `loose` results `several`; products and powers into a family (`fresh`) at
-their owner's origin; measure folds that keep an element's owner at their body's origin when
-it is local and not `several` (an empty sum at the origin of its zero literal), and loose folds (a `sum`,
-`avg`, `min` or `max` over values of origin `several`) at `several`; a range of measures
-at the join of its ends' origins, and its `lower` and `upper` end at the range's origin (a
-span, the conversion of their difference, too: `og_span`); membership in a range is a
-boolean. Every flowing subterm
-is judged, since its instances and lists flow into the result. An application's arguments
-are part of the `apply` rule: a literal sized by the instance it binds is for a parameter of
-origin `one(self)` or `several`; any other argument has the parameter's origin read through
-the binding (`BindL`, `BindP`: a callee origin that is a path `x.f₁…fₙ` from a parameter `x`
-is the caller's path `a.f₁…fₙ` from the argument `a` bound to `x`).
+The claims: `·` and `several` mean no owner, `one(π)` the instance `π` evaluates to. So a
+value of origin `several` has no owner: values of several origins are combined only by a
+`loose` result, which drops the owner in a literal unit (`CORE.md` 6.3, 7.10). Weakening
+(`OWeak`) goes from any origin type to no claim and from `·` to `several`, never from
+`one(π)` to `several`.
+
+The rules: literals (`one(t)` for an owner term, `·` without an owner, `one(self)`),
+parameters and results at their declared origins, element binders at their list's element
+origin, implicit parameters at their origin type (`impOT`: the definitions of an instance
+type, no owner for a measure), projections lifting the field's origin into the caller
+(`Lift`: `self` becomes the record term, a field path of the callee becomes the same path
+under the record) for every definition the record's origin allows (`projectT`), or for every
+definition with the field when the record has no instance origin (`project`, for example a
+record read from an implicit parameter); joins for `choose`, `select`, `and`, `or`, list
+literals and `append` (equal origins); conversions keeping their operand's origin; `keep`
+results keeping their operand's origin, which is not `several`; `loose` results `several`;
+products and powers into a family (`fresh`) at their owner's origin; measure folds that keep
+an element's owner at their body's origin when it is local and not `several` (an empty sum at
+the origin of its zero literal), and loose folds (a `sum`, `avg`, `min` or `max` over values
+of several origins) at `several`, with a zero without an owner; a range of measures at the
+join of its ends' origins, and its `lower` and `upper` end at the range's origin (a span, the
+conversion of their difference, too, when it is not `several`: `og_span`); membership in a
+range is a boolean. Every flowing subterm is judged, since its instances and lists flow into
+the result. An application's arguments are part of the `apply` rule: a literal sized by the
+instance it binds is for a parameter of origin `one(self)`; any other argument has the
+parameter's origin read through the binding (`BindL`, `BindP`: a callee origin that is a path
+`x.f₁…fₙ` from a parameter `x` is the caller's path `a.f₁…fₙ` from the argument `a` bound to
+`x`).
 
 `OrigOK` states the program-level conditions: result bodies and parameter defaults have their
-declared origins; a request value of a measure or range parameter is sized as its declared origin says
-(`reqOrig`); providers and globals are judged at their implicit's origin type; the rows of a
-rows parameter fit its declared
-origin; declared origins are local (`Path`: parameters, results and projections of them,
-which read only the frame's instance).
+declared origins; a request value of a measure or range parameter is sized as its declared
+origin says (`reqOrig`); providers and globals are judged at their implicit's origin type;
+the rows of a rows parameter fit its declared origin; declared origins are local (`Path`:
+parameters, results and projections of them, which read only the frame's instance); and they
+claim an origin for every measure of the member's type (`Measured`), so a measure result is
+never without a claim.
 
 ## The semantics of an origin term
 
@@ -58,8 +67,9 @@ instance values are fixed (`EvO`, `EvFix`). For a ranked program (`Ranked`, theo
 `step` at fuel `n + 1` above a demand's measure only reads ranked demands of smaller measure
 (`step_good`), so it is the step of `eval n` restricted to those (`restrictEv`), whose values
 are fixed by termination (`ranked_pathFix`). Induction on the measure (`big_o`) gives origin
-soundness at every fuel above the termination bound (`origin_soundness`): the owner of a
-value of origin `one(π)` is exactly the instance `π` evaluates to there (`origin_term`), so
+soundness at every fuel above the termination bound (`origin_soundness`): a value of origin
+`·` or `several` has no owner (`origin_dot`, `origin_several`), the owner of a value of
+origin `one(π)` is exactly the instance `π` evaluates to there (`origin_term`), so
 the operands of a `keep` of one origin share their owner (`keep_owner_term`,
 `keep_owner_self`).
 -/

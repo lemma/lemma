@@ -33,9 +33,13 @@ tested instead of proven.
    origins the checker computes (`oassign`), for every root (`LemmaVerified.check_origins`,
    from `origins_of_spec`, the origins are a fixed point of the pass, and `og_terms`: every
    term is judged, `LemmaCore.Og`, at the meaning of its origin), so origin soundness
-   (`LemmaCore.origin_soundness`, `origin_root`, `keep_owner_term`) holds for it. The rules
-   for an implicit at its instance type and a fold that keeps an element's owner, not at
-   `several`, are satisfiable (`LemmaCore.global_inst`, `kept_sum_self`).
+   (`LemmaCore.origin_soundness`, `origin_root`, `keep_owner_term`) holds for it: a value of
+   origin `·` or `several` has no owner (`origin_dot`, `origin_several`), and every measure
+   result and parameter claims one of `·`, `one(π)` and `several` (`OrigOK.res_measured`,
+   `par_measured`). The rules for an implicit at its instance type and a fold that keeps an
+   element's owner, not at `several`, are satisfiable (`LemmaCore.global_inst`,
+   `kept_sum_self`), and so are the conditions on providers and globals
+   (`LemmaCore.global_origins`, a program with a global instance a definition also provides).
    The hypotheses are satisfiable: `LemmaVerified/CheckerExample.lean` builds a
    program through the translated constructors, evaluates the translated checker on
    it to acceptance (`exCheck`), and applies `check_sound` to it (`ex_sound`) and
@@ -211,12 +215,13 @@ The typing of pass 1 follows `LemmaCore.Typed`:
 The origins of pass 3 follow `LemmaCore.Og`. A `check.Origin` is `Any` (a term with no
 measure value of its own: a literal, a veto, an operator on scalars, an empty list; it has
 every origin), `Static` (`·`), `One` of a sizer (`self`, or a path), `Several` (no single
-instance is known, and a value may keep an owner), `Loose` (`several`, where every value has
-no owner and is in a literal unit, or vetoes), or `Inst` (an instance, or a list of them,
-whose definitions are its type's: the projection rule `Og.projectT` reads them). Its meaning
-in the model is an origin type (`oshape`): the origin under the list constructors of the
-term's type, or the definitions of an instance type; `Several` and `Loose` both mean
-`several`. Origins are equal when they are the same term: two paths from a parameter or a
+instance is known, and a value may keep an owner), `Loose` (`several`: every value has no
+owner and is in a literal unit, or vetoes), or `Inst` (an instance, or a list of them, whose
+definitions are its type's: the projection rule `Og.projectT` reads them). Its meaning in the
+model is an origin type (`oshape`): the origin under the list constructors of the term's
+type, or the definitions of an instance type; `Loose` means `several`, which claims no
+owner, and `Several` means no claim (`OTy.top`), which no measure term of an accepted
+program has. Origins are equal when they are the same term: two paths from a parameter or a
 result are compared by the member they read (two nodes of one parameter are one term,
 `check.same_root`), any other base by its id, then by their fields; the model's term of a
 path is read from its root (`rootTerm`).
@@ -229,49 +234,54 @@ result of a row of its own definition, has its body's origin in dependency order
 rejections of that pass are the program's; one that still changes an origin after a pass per
 term is rejected with `Reason::Cycle`.
 
-- Declared origins (`decl_origin`): an instance type, or a list of instances, gives `Inst`;
-  a measure of a dynamic family, or a list of them, its origin term's path, or `self`
-  without one (the definition owns the family); a measure of a static family and any other
-  type `several`, which no argument breaks. A parameter's origin term must be a path from a
-  parameter or a result (`LemmaCore.Path`), else `Reason::OriginNotLocal`; a list of
-  measures of a family another definition owns needs one (`Reason::OwnerMismatch`).
+- Declared origins (`decl_origin`, `LemmaCore.reqOrig`): an instance type, or a list of
+  instances, gives `Inst`; a measure, or a list of them, its origin term's path, else `·` in
+  a static family and `self` in a family the definition owns; any other type no claim. A
+  parameter's origin term must be a path from a parameter or a result (`LemmaCore.Path`),
+  else `Reason::OriginNotLocal`; a list of measures of a family another definition owns
+  needs one (`Reason::OwnerMismatch`).
 - Results: the origin of the body, as read outside it (`outside`: a path from a member
-  keeps it, any other path gives `several`, a term of every origin `Loose`).
+  keeps it, any other path gives `Several`, a term of every origin `Loose`). A result of a
+  measure type, or a list of them, whose body as read outside it is `Several` is rejected
+  with `Reason::OwnedSeveral` at `Site::Result` (`LemmaCore.OrigOK.res_measured`).
 - Implicits (`implicit_origin`, `LemmaCore.Og.implicit` at `impOT`): the definitions of an
-  instance type, under its list constructors, and `several` otherwise. A binding of an
-  implicit, by a provider, an application or the root, has the implicit's origin
-  (`Reason::OriginMismatch`, at `Site::Provider`, the binding term or `Site::Implicit`).
+  instance type, under its list constructors; for a measure, `·` in a static family and
+  `Loose` otherwise (its value is not sized by an instance of the scope); no claim otherwise.
+  A binding of an implicit, by a provider, an application or the root, has the implicit's
+  origin (`Reason::OriginMismatch`, at `Site::Provider`, the binding term or
+  `Site::Implicit`): a measure binding has no owner.
 - Projections lift the field's origin of every definition of the record's type (`Lift`):
   `self` becomes the record, a path from a field of the definition the same path under the
-  record, any other path `several`. A record of every origin (a veto) is an instance of no
+  record, any other path `Several`. A record of every origin (a veto) is an instance of no
   definition, and its projection has every origin; a record with no instance origin gives
-  `several`.
+  `Several`.
 - Arguments (`binds`, `LemmaCore.BindL`, `BindP`): an argument of a parameter sized by a
   path from parameter `k` of the callee has the same path from `k`'s argument (`k` without
   predicates, not a rows parameter), for a list of measures too; an argument of a
-  parameter of origin `self` is a literal sized by the instance it binds
-  (`Reason::OriginMismatch` otherwise, as for a callee literal of a parameter sized by a
-  path); an argument of an instance parameter has an instance origin. A default has its
-  parameter's origin.
+  parameter of origin `self` is a literal sized by the instance it binds; an argument of a
+  parameter of origin `·` has origin `·` (a loose value of a static family binds none); an
+  argument of an instance parameter has an instance origin (`Reason::OriginMismatch`
+  otherwise, as for a callee literal of a parameter not of origin `self`). A default has
+  its parameter's origin.
 - Joins (`choose`, `select`, list literals, `append`): equal origins keep it, others give
-  `several`, `Loose` when all are loose. List operators read their element binder at the
-  list's element origin as read outside it; `map` and `fold` give their body's origin as
-  read outside it.
+  `Several`. List operators read their element binder at the list's element origin as read
+  outside it; `map` and `fold` give their body's origin as read outside it.
+- Literals: their owner's origin; a literal without an owner in a unit with a literal scale
+  of a dynamic family is unsized (`LemmaCore.Typed.measLitLoose`) and `Loose`.
 - Measure operations that keep operand `k`: operand `k`'s origin (`·` for one that
   vetoes), and every other measure operand of a dynamic family has it, except a rounding
-  step in a unit with a literal scale. A kept operand of origin `several` in a dynamic
-  family is rejected with `Reason::KeptSeveral`: values of several origins are combined by
-  a `loose` result.
+  step in a unit with a literal scale. A kept operand of origin `several`, in every family,
+  is rejected with `Reason::KeptSeveral` (`LemmaCore.Og.keep`): values of several origins
+  are combined by a `loose` result.
 - Folds over measures that keep an element's owner (`LemmaCore.Og.mfoldKeep`): the body's
-  origin as read outside it (the zero's for a body that vetoes), which is not `several` in
-  any family (`Reason::KeptSeveral`), and which the zero of an empty sum has. A `loose`
-  fold is `Loose`, and the zero of an empty loose sum is in a literal unit
-  (`Reason::Unsized`).
+  origin as read outside it (the zero's for a body that vetoes), which is not `several`
+  (`Reason::KeptSeveral`), and which the zero of an empty sum has. A `loose` fold is
+  `Loose`, and the zero of an empty loose sum is a literal in a literal unit
+  (`Reason::Unsized`) without an owner (`Reason::OriginMismatch`).
 - A conversion to a dynamic unit of a value of origin `several` is rejected with
-  `Reason::Unsized`. A measure, or a list of them, of origin `Several` (not loose) is
-  rejected in a family without a literal unit with `Reason::NoLiteralUnit`, and in any
-  other dynamic family with `Reason::OwnedSeveral`: a value of origin several has no owner
-  and is shown in a literal unit.
+  `Reason::Unsized`. A measure, or a list of them, of origin `several` is rejected in a
+  family without a literal unit with `Reason::NoLiteralUnit`, and one of origin `Several`
+  (not loose) in every family with `Reason::OwnedSeveral`.
 - The family of a result's or an implicit's measure type must exist
   (`Reason::UnknownFamily`).
 
@@ -283,12 +293,12 @@ Known incompleteness, against `core/src/check.rs`:
   range literals sized by the instance they bind) are in the model only: `lemma-ir` has
   no range of measures, so the proof shows that no program type or term abstracts to one
   (`absTy_not_mrange`, `absNode_not_callee`).
-- The parameters of a static family have origin `several` (any argument binds them), so a
-  fold over them that keeps an element's owner is rejected (`Reason::KeptSeveral`): it is
-  a `loose` fold. `CORE.md` 6.3 gives them `·`.
-- That a value of origin `several` has no owner and a literal unit is a check of the
-  checker (`Loose`, `Reason::OwnedSeveral`), not a theorem: the model's claim of `several`
-  (`LemmaCore.OwnOK`) is every owner.
+- That a value of origin `several` is in a literal unit is not part of the origin claim
+  (`LemmaCore.OwnOK` claims no owner) nor of the model's typing: the checker rejects a loose
+  result, a loose zero and a literal without an owner in a dynamic unit (`Reason::Unsized`,
+  `Reason::OwnerMismatch`), but `LemmaCore.Typed.mopLoose` and the loose folds take any unit.
+- `Reason::Cycle` when the passes do not settle within a pass per term has no test: no
+  program is known to reach it, and no proof yet shows that the passes always settle.
 - A fold over measures whose body vetoes is rejected by typing (`Reason::NotAMeasure`).
 - `lemma-ir` has no evaluator yet (increment 3).
 

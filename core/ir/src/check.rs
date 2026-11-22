@@ -21,8 +21,8 @@
 //!    has its parameter's or implicit's origin, a kept operand or a rounding step in a
 //!    dynamic unit has the result's, a kept operand or element is not of origin
 //!    `several`, a conversion to a dynamic unit is not of origin `several`, and a
-//!    measure of origin `several` is loose (no owner, a literal unit) unless its family
-//!    is static.
+//!    measure, a term or a result, of origin `several` is loose (no owner, a literal
+//!    unit).
 //! 4. Ranks (`LemmaCore.Ranked`): the bound a term needs (`Bnd`) is computed from the
 //!    ranks of the members it reads, and a member's rank must be at least the bound of
 //!    every term that binds it. Starting from zero, a pass computes the bounds from the
@@ -5826,9 +5826,9 @@ mod tests {
         assert!(matches!(checked.origins[7], Origin::One(Sizer::Frame)));
     }
 
-    /// The parameters of a static family have origin `several` (they bind arguments of
-    /// has origin `·` (`CORE.md` 6.3), so a fold over them that keeps an element's
-    /// owner has origin `·`.
+    /// A parameter of a static family, and so an element of a list parameter of one, has
+    /// origin `·` (`CORE.md` 6.3), so a fold over them that keeps an element's owner has
+    /// origin `·`.
     #[test]
     fn a_kept_sum_over_measures_of_a_static_family_has_no_owner() {
         let mut p = summed(MRes::Keep(0));

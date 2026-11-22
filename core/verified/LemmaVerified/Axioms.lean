@@ -24,6 +24,7 @@ any axiom other than `propext`, `Classical.choice` and `Quot.sound`.
 #print axioms LemmaCore.origin_root
 #print axioms LemmaCore.origin_self
 #print axioms LemmaCore.origin_dot
+#print axioms LemmaCore.origin_several
 #print axioms LemmaCore.origin_term
 #print axioms LemmaCore.origin_soundness_range
 #print axioms LemmaCore.keep_owner
@@ -34,6 +35,7 @@ any axiom other than `propext`, `Classical.choice` and `Quot.sound`.
 #print axioms LemmaCore.shop_origins
 #print axioms LemmaCore.shop_price_owner
 #print axioms LemmaCore.global_inst
+#print axioms LemmaCore.global_origins
 #print axioms LemmaCore.kept_sum_self
 #print axioms LemmaCore.stability
 #print axioms LemmaCore.intake

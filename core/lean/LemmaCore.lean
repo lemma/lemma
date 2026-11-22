@@ -89,16 +89,22 @@ Proven (`CORE.md` 12), with no axioms beyond Lean's standard ones:
   instance), primitives that return booleans and scalars and a request whose rows lie at
   most `L` segments deep: a ranked term of origin `o` in a ranked frame that keeps the
   claims of origins (`FrameO`), at every fuel at or above its termination bound, has as a
-  measure value an owner that `o` allows: none for `·`, the frame's instance for
-  `one(self)` (`origin_self`), and for `one(π)` exactly the instance `π` evaluates to in
-  the same frame at every fuel at or above its bound (`origin_term`). A `keep` over
+  measure value an owner that `o` allows: none for `·` (`origin_dot`) and for `several`
+  (`origin_several`: values of several origins are combined only by a `loose` result, in
+  a literal unit without an owner), the frame's instance for `one(self)` (`origin_self`),
+  and for `one(π)` exactly the instance `π` evaluates to in the same frame at every fuel at
+  or above its bound (`origin_term`). Declared origins claim an origin for every measure
+  of a member's type (`OrigOK.res_measured`, `par_measured`), so a measure result always
+  has one of these three origins. A `keep` over
   operands of one origin `one(π)` or `one(self)` keeps the owner they all share
   (`keep_owner_term`, `keep_owner_self`). A range has the join of its ends' origins, and
   `lower`, `upper` and a span the range's (`Og.range`, `Og.rangeEnd`, `og_span`); both
   ends of a range value have an owner its origin allows (`origin_soundness_range`).
   `LemmaCore.origin_root` applies it to the root's
   results, and `LemmaCore.shop_price_owner` to a program with a dynamic unit and an origin
-  term (`shopProgram`, ranked by `shop_ranked`, judged by `shop_origins`).
+  term (`shopProgram`, ranked by `shop_ranked`, judged by `shop_origins`). The conditions on
+  providers and globals hold of a program with a global instance that a definition also
+  provides (`globalProgram`, judged by `global_origins`).
 
 `LemmaCore.Examples.shopRangeProgram` is a program with a range of measures in a dynamic
 family, well typed (`shopRange_wt`), evaluated on concrete requests (`shop_band`,

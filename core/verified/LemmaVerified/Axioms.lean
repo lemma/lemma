@@ -31,6 +31,8 @@ any axiom other than `propext`, `Classical.choice` and `Quot.sound`.
 #print axioms LemmaCore.keep_owner_term
 #print axioms LemmaCore.keep_owner_self
 #print axioms LemmaCore.og_span
+#print axioms LemmaCore.loose_literal_unit
+#print axioms LemmaCore.loose_fold_literal_unit
 #print axioms LemmaCore.shop_ranked
 #print axioms LemmaCore.shop_origins
 #print axioms LemmaCore.shop_price_owner

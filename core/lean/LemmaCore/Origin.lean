@@ -2855,6 +2855,85 @@ theorem keep_owner_self (hR : Ranked P Q) (hflat : PrimFlat pr)
 
 end Main
 
+/-! ## Loose results are in a literal unit
+
+A value of origin `several` has no owner (`origin_several`) and is shown in a literal unit:
+a `loose u` result converts its value to unit `u`, which its typing requires to have a
+literal scale (`Typed.mopLoose`, `mfoldPickLoose`, `mfoldSumLoose`, `mfoldAvgLoose`), so a
+family without a literal unit has no loose result (`CORE.md` 6.3, 7.10). An empty loose sum
+is its zero literal, which has no owner (`Og.mfoldLoose`). -/
+
+section Loose
+
+variable {P : Program S K} {pr : Prim S K} {T : PrimTyping K} {C : Ctx S} {σ : Request S}
+
+/-- A loose measure operation's value is in its unit `u`, a unit of the value's family with
+a literal scale, and has no owner. -/
+theorem loose_literal_unit (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T)
+    (hroot : RootOK pr T C) (n : Nat) {fr : Frame S} {Γ : TyCtx K} {o : Op} {ts : List (Term S)}
+    {u : Nat} {owner : Option (Term S)} {ty : Ty K} (hfr : FrameOK P pr T C.root fr Γ)
+    (ht : Typed P pr T Γ (.mop o ts (.loose u) owner) ty) {q : S} {F u' : Nat}
+    {w : Option (Inst S)} (hv : (eval P pr C σ n fr (.mop o ts (.loose u) owner)).outcome =
+      .val (.meas q F u' w)) :
+    u' = u ∧ w = none ∧ ∃ fam, P.families[F]? = some fam ∧ u < fam.units.length ∧
+      ∀ t, fam.units[u]? = some (.term t) → False := by
+  have hty := (type_soundness P pr T C hwt hps hroot σ n fr Γ _ ty hfr ht).2 _ hv
+  cases n with
+  | zero => simp [eval, mk] at hv
+  | succ n =>
+    simp only [eval, step] at hv
+    obtain ⟨vs, -, hf⟩ := strict_val hv
+    simp only [mopOutcome] at hf
+    have hval : u' = u ∧ w = none := by
+      split at hf
+      · obtain ⟨q', h'⟩ := wrapM_val hf
+        cases h'
+        exact ⟨rfl, rfl⟩
+      · cases hf
+    refine ⟨hval.1, hval.2, ?_⟩
+    cases ht with
+    | mopLoose _ _ _ hfam hu hlit _ _ =>
+      cases hty
+      exact ⟨_, hfam, hu, hlit⟩
+
+/-- A loose fold over measures (a `sum`, `avg`, `min` or `max` over values of several
+origins): its value has no owner, and it is in its unit `u`, a unit of the value's family
+with a literal scale, or it is the zero of an empty sum. -/
+theorem loose_fold_literal_unit (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T)
+    (hroot : RootOK pr T C) (n : Nat) {fr : Frame S} {Γ : TyCtx K} {k : FoldKind} {l : Term S}
+    {b : Nat} {body : Term S} {u : Nat} {zero : Option (Term S)} {ty : Ty K}
+    (hfr : FrameOK P pr T C.root fr Γ) (ht : Typed P pr T Γ (.mfold k l b body (.loose u) zero) ty)
+    {q : S} {F u' : Nat} {w : Option (Inst S)}
+    (hv : (eval P pr C σ n fr (.mfold k l b body (.loose u) zero)).outcome = .val (.meas q F u' w)) :
+    (u' = u ∧ w = none ∧ ∃ fam, P.families[F]? = some fam ∧ u < fam.units.length ∧
+      ∀ t, fam.units[u]? = some (.term t) → False) ∨
+    ∃ z m, k = .sum ∧ zero = some z ∧ n = m + 1 ∧
+      (eval P pr C σ m fr z).outcome = .val (.meas q F u' w) := by
+  have hty := (type_soundness P pr T C hwt hps hroot σ n fr Γ _ ty hfr ht).2 _ hv
+  cases n with
+  | zero => simp [eval, mk] at hv
+  | succ n =>
+    have hlitu : ∃ fam, P.families[F]? = some fam ∧ u < fam.units.length ∧
+        ∀ t, fam.units[u]? = some (.term t) → False := by
+      cases ht with
+      | mfoldPickLoose _ _ _ _ hfam hu hlit => cases hty; exact ⟨_, hfam, hu, hlit⟩
+      | mfoldSumLoose _ _ _ _ hfam hu hlit => cases hty; exact ⟨_, hfam, hu, hlit⟩
+      | mfoldAvgLoose _ _ _ hfam hu hlit => cases hty; exact ⟨_, hfam, hu, hlit⟩
+    simp only [eval, step] at hv
+    obtain ⟨es, name, -, -, hk⟩ := listOp_val hv
+    split at hk
+    · next z => exact Or.inr ⟨z, n, rfl, rfl, rfl, hk⟩
+    · exact (bugA_val hk).elim
+    · simp [mk] at hk
+    · obtain ⟨vs, -, hf⟩ := strict_val hk
+      rcases mfoldOutcome_val hf with ⟨⟨x, hx⟩, -⟩ | ⟨u'', q', F', hres, hm⟩
+      · cases hx
+      · cases hres
+        cases hm
+        exact Or.inl ⟨rfl, rfl, hlitu⟩
+
+end Loose
+
 /-! ## A program with a dynamic unit and an origin term
 
 The hypotheses of `origin_root` and `origin_term` are satisfiable. A shop (definition `0`,

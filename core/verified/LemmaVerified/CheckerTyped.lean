@@ -344,9 +344,10 @@ theorem typed_terms (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
       rw [hty' ty hty]
       exact .mopKeep hlen' hts hk honef (hopT _ hrt)
     | Loose u =>
-      obtain ⟨rfl, hrt, f, fam, hmf, ⟨hfam, hu⟩, hty'⟩ := hmop
+      obtain ⟨rfl, hrt, f, fam, hmf, ⟨⟨hfam, hu⟩, hlit⟩, hty'⟩ := hmop
       rw [hty' ty hty]
-      exact .mopLoose hlen' hts hmf (abs_family_get P hfam) (by rw [absFamily_units_len]; exact hu) honef (hopT _ hrt)
+      exact .mopLoose hlen' hts hmf (abs_family_get P hfam) (by rw [absFamily_units_len]; exact hu)
+        (fun t ht => by obtain ⟨a, ha, -⟩ := absFamily_term P fam u.val t ht; exact hlit a ha) honef (hopT _ hrt)
     | Fresh g u own =>
       obtain ⟨hrt, fam, ⟨hfam, hu⟩, hown, hty'⟩ := hmop
       rw [hty' ty hty]
@@ -384,10 +385,10 @@ theorem typed_terms (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
         rw [hsum ty hty]
         exact .mfoldPickKeep (Or.inl rfl) hl hbsm bd'
       | Loose u =>
-        obtain ⟨⟨fam, hfam, hu⟩, hty'⟩ := hsum
+        obtain ⟨⟨fam, ⟨hfam, hu⟩, hlit⟩, hty'⟩ := hsum
         rw [hty' ty hty]
         exact .mfoldPickLoose (Or.inl rfl) hl hbsm bd' (abs_family_get P hfam)
-          (by rw [absFamily_units_len]; exact hu)
+          (by rw [absFamily_units_len]; exact hu) (fun t ht => by obtain ⟨a, ha, -⟩ := absFamily_term P fam u.val t ht; exact hlit a ha)
       | Plain => exact hsum.elim
       | Fresh _ _ _ => exact hsum.elim
     | Max =>
@@ -397,10 +398,10 @@ theorem typed_terms (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
         rw [hsum ty hty]
         exact .mfoldPickKeep (Or.inr rfl) hl hbsm bd'
       | Loose u =>
-        obtain ⟨⟨fam, hfam, hu⟩, hty'⟩ := hsum
+        obtain ⟨⟨fam, ⟨hfam, hu⟩, hlit⟩, hty'⟩ := hsum
         rw [hty' ty hty]
         exact .mfoldPickLoose (Or.inr rfl) hl hbsm bd' (abs_family_get P hfam)
-          (by rw [absFamily_units_len]; exact hu)
+          (by rw [absFamily_units_len]; exact hu) (fun t ht => by obtain ⟨a, ha, -⟩ := absFamily_term P fam u.val t ht; exact hlit a ha)
       | Plain => exact hsum.elim
       | Fresh _ _ _ => exact hsum.elim
     | Sum =>
@@ -412,11 +413,11 @@ theorem typed_terms (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
         obtain rfl := hsz rfl
         exact .mfoldSumKeep hl hbsm bd' (zero zc true rfl hzs')
       | Loose u =>
-        obtain ⟨⟨fam, hfam, hu⟩, hty'⟩ := hsum
+        obtain ⟨⟨fam, ⟨hfam, hu⟩, hlit⟩, hty'⟩ := hsum
         rw [hty' ty hty]
         obtain ⟨sz, hzs', -⟩ := hzs
         exact .mfoldSumLoose hl hbsm bd' (zero zc sz rfl hzs') (abs_family_get P hfam)
-          (by rw [absFamily_units_len]; exact hu)
+          (by rw [absFamily_units_len]; exact hu) (fun t ht => by obtain ⟨a, ha, -⟩ := absFamily_term P fam u.val t ht; exact hlit a ha)
       | Plain => exact hsum.elim
       | Fresh _ _ _ => exact hsum.elim
     | Avg =>
@@ -426,9 +427,10 @@ theorem typed_terms (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
         rw [hsum ty hty]
         exact .mfoldAvgKeep hl hbsm bd'
       | Loose u =>
-        obtain ⟨⟨fam, hfam, hu⟩, hty'⟩ := hsum
+        obtain ⟨⟨fam, ⟨hfam, hu⟩, hlit⟩, hty'⟩ := hsum
         rw [hty' ty hty]
         exact .mfoldAvgLoose hl hbsm bd' (abs_family_get P hfam) (by rw [absFamily_units_len]; exact hu)
+          (fun t ht => by obtain ⟨a, ha, -⟩ := absFamily_term P fam u.val t ht; exact hlit a ha)
       | Plain => exact hsum.elim
       | Fresh _ _ _ => exact hsum.elim
     | Product => exact hml.elim

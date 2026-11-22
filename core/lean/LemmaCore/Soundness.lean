@@ -218,7 +218,8 @@ inductive Typed : TyCtx K → Term S → Ty K → Prop
       T.opTy o (tys.map (baseTy T)) (.scalar T.number) → Typed Γ (.mop o ts (.keep k) owner) (.measure F s)
   | mopLoose {Γ o ts tys u owner F fam} : ts.length = tys.length →
       (∀ p ∈ ts.zip tys, Typed Γ p.1 p.2) → measFamTy tys = some F → P.families[F]? = some fam →
-      u < fam.units.length → OneFam o tys → T.opTy o (tys.map (baseTy T)) (.scalar T.number) →
+      u < fam.units.length → (∀ t, fam.units[u]? = some (.term t) → False) →
+      OneFam o tys → T.opTy o (tys.map (baseTy T)) (.scalar T.number) →
       Typed Γ (.mop o ts (.loose u) owner) (.measure F false)
   | mopFresh {Γ o ts tys F u own owner fam} : ts.length = tys.length →
       (∀ p ∈ ts.zip tys, Typed Γ p.1 p.2) → P.families[F]? = some fam → u < fam.units.length →
@@ -238,21 +239,22 @@ inductive Typed : TyCtx K → Term S → Ty K → Prop
       Typed Γ (.mfold k l b body (.keep x) zero) (.measure F s)
   | mfoldPickLoose {Γ k l b body u zero te F s fam} : (k = .min ∨ k = .max) →
       Typed Γ l (.list te) → (P.binders[b]?).isSome → Typed (Γ.push b te) body (.measure F s) →
-      P.families[F]? = some fam → u < fam.units.length →
+      P.families[F]? = some fam → u < fam.units.length → (∀ t, fam.units[u]? = some (.term t) → False) →
       Typed Γ (.mfold k l b body (.loose u) zero) (.measure F false)
   | mfoldSumKeep {Γ l b body x z te F s} : Typed Γ l (.list te) → (P.binders[b]?).isSome →
       Typed (Γ.push b te) body (.measure F s) → Typed Γ z (.measure F true) →
       Typed Γ (.mfold .sum l b body (.keep x) (some z)) (.measure F s)
   | mfoldSumLoose {Γ l b body u z te F s s' fam} : Typed Γ l (.list te) → (P.binders[b]?).isSome →
       Typed (Γ.push b te) body (.measure F s) → Typed Γ z (.measure F s') →
-      P.families[F]? = some fam → u < fam.units.length →
+      P.families[F]? = some fam → u < fam.units.length → (∀ t, fam.units[u]? = some (.term t) → False) →
       Typed Γ (.mfold .sum l b body (.loose u) (some z)) (.measure F false)
   | mfoldAvgKeep {Γ l b body x zero te F s} : Typed Γ l (.list te) → (P.binders[b]?).isSome →
       Typed (Γ.push b te) body (.measure F s) →
       Typed Γ (.mfold .avg l b body (.keep x) zero) (.measure F s)
   | mfoldAvgLoose {Γ l b body u zero te F s fam} : Typed Γ l (.list te) → (P.binders[b]?).isSome →
       Typed (Γ.push b te) body (.measure F s) → P.families[F]? = some fam →
-      u < fam.units.length → Typed Γ (.mfold .avg l b body (.loose u) zero) (.measure F false)
+      u < fam.units.length → (∀ t, fam.units[u]? = some (.term t) → False) →
+      Typed Γ (.mfold .avg l b body (.loose u) zero) (.measure F false)
   /-- Ranges of measures (`CORE.md` 4.1, 7.11): a range of two measures of one family,
   sized when both ends are; its lower or upper end; whether a measure of its family lies
   in it. A span is a conversion of the difference of the ends. -/
@@ -2018,7 +2020,7 @@ theorem step_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T) (hroot : 
     intro hvk
     cases hvk with
     | meas hfam hu _ hw hwd hs => exact wrapM_ok hpo hfam hu hw hwd hs
-  | @mopLoose _ o ts tys u _ F fam hl hts hf hfam hu _ ho =>
+  | @mopLoose _ o ts tys u _ F fam hl hts hf hfam hu _ _ ho =>
     simp only [step]
     apply strict_ok (ops_ne_bug hev hfr hl hts)
     intro vs hvs
@@ -2083,7 +2085,7 @@ theorem step_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T) (hroot : 
             have hy := hpick y hm
             cases hy with
             | meas a b c d e f => exact HasTy.meas a b c d e f
-  | @mfoldPickLoose _ k l b body u zero te F s fam hk hl hb hbd hfam hu =>
+  | @mfoldPickLoose _ k l b body u zero te F s fam hk hl hb hbd hfam hu _ =>
     simp only [step]
     apply listOp_ok (hev _ _ _ _ hfr hl) hb
     intro es name _ hes
@@ -2142,7 +2144,7 @@ theorem step_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T) (hroot : 
           | some y =>
             exact HasTy.meas hfam hu (mtotal_fits hps vs q y hq
               (fun w' hw' => hvt w' (List.mem_cons_of_mem _ hw')) hy) hw hwd hs
-  | @mfoldSumLoose _ l b body u z te F s s' fam hl hb hbd hz hfam hu =>
+  | @mfoldSumLoose _ l b body u z te F s s' fam hl hb hbd hz hfam hu _ =>
     simp only [step]
     apply listOp_ok (hev _ _ _ _ hfr hl) hb
     intro es name _ hes
@@ -2205,7 +2207,7 @@ theorem step_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T) (hroot : 
               simp only [Option.bind_some, hd]
               exact HasTy.meas hfam hu (hps.divS _ _ _ (mtotal_fits hps vs q t hq
                 (fun w' hw' => hvt w' (List.mem_cons_of_mem _ hw')) hy) (hps.ofNat _) hd) hw hwd hs
-  | @mfoldAvgLoose _ l b body u zero te F s fam hl hb hbd hfam hu =>
+  | @mfoldAvgLoose _ l b body u zero te F s fam hl hb hbd hfam hu _ =>
     simp only [step]
     apply listOp_ok (hev _ _ _ _ hfr hl) hb
     intro es name _ hes
@@ -2405,7 +2407,7 @@ theorem dimension_soundness (hwt : WTProgram P pr T C.root) (hps : PrimSound pr 
   cases ht with
   | mopPlain hl hts hone _ => exact key _ hl hts hone
   | mopKeep hl hts _ hone _ => exact key _ hl hts hone
-  | mopLoose hl hts _ _ _ hone _ => exact key _ hl hts hone
+  | mopLoose hl hts _ _ _ _ hone _ => exact key _ hl hts hone
   | mopFresh hl hts _ _ hone _ _ => exact key _ hl hts hone
   | mopFreshTerm hl hts _ _ hone _ _ => exact key _ hl hts hone
   | @mopRange _ a b F s₁ s₂ ha hb =>
@@ -2483,11 +2485,11 @@ theorem fold_dimension_soundness (hwt : WTProgram P pr T C.root) (hps : PrimSoun
       rfl
   cases ht with
   | mfoldPickKeep _ htl _ htb => exact ⟨_, _, rfl, key _ _ _ htl htb⟩
-  | mfoldPickLoose _ htl _ htb _ _ => exact ⟨_, _, rfl, key _ _ _ htl htb⟩
+  | mfoldPickLoose _ htl _ htb _ _ _ => exact ⟨_, _, rfl, key _ _ _ htl htb⟩
   | mfoldSumKeep htl _ htb _ => exact ⟨_, _, rfl, key _ _ _ htl htb⟩
-  | mfoldSumLoose htl _ htb _ _ _ => exact ⟨_, _, rfl, key _ _ _ htl htb⟩
+  | mfoldSumLoose htl _ htb _ _ _ _ => exact ⟨_, _, rfl, key _ _ _ htl htb⟩
   | mfoldAvgKeep htl _ htb => exact ⟨_, _, rfl, key _ _ _ htl htb⟩
-  | mfoldAvgLoose htl _ htb _ _ => exact ⟨_, _, rfl, key _ _ _ htl htb⟩
+  | mfoldAvgLoose htl _ htb _ _ _ => exact ⟨_, _, rfl, key _ _ _ htl htb⟩
 
 end Dimension
 

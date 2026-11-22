@@ -73,16 +73,16 @@ def MopLocal (P : program.Program S) (syns : List check.Syn) (syn : check.Syn)
   | .Keep k, w => w = none ∧ absTy rt = .scalar .Number ∧ ∃ F s,
       (args.map absTy)[k.val]? = some (.measure F s) ∧ ∀ ty, Sem syn ty → ty = .measure F s
   | .Loose u, w => w = none ∧ absTy rt = .scalar .Number ∧ ∃ f fam,
-      LemmaCore.measFamTy (args.map absTy) = some f.val ∧ UnitOf P f u fam ∧
+      LemmaCore.measFamTy (args.map absTy) = some f.val ∧ (UnitOf P f u fam ∧ LitUnit fam u) ∧
       ∀ ty, Sem syn ty → ty = .measure f.val false
   | .Fresh g u o, w => absTy rt = .scalar .Number ∧ ∃ fam, UnitOf P g u fam ∧ OwnLocal syns fam o w ∧
       ∀ ty, Sem syn ty → ty = .measure g.val true
 
 /-- The result of a fold over measures of family `f` and sizedness `s`: the elements' type
-(`keep`), or not sized in a unit of the family (`loose`). -/
+(`keep`), or not sized in a unit of the family with a literal scale (`loose`). -/
 def SumLocal (P : program.Program S) (syn : check.Syn) (f : Usize) (s : Bool) : program.MRes → Prop
   | .Keep _ => ∀ ty, Sem syn ty → ty = .measure f.val s
-  | .Loose u => (∃ fam, UnitOf P f u fam) ∧ ∀ ty, Sem syn ty → ty = .measure f.val false
+  | .Loose u => (∃ fam, UnitOf P f u fam ∧ LitUnit fam u) ∧ ∀ ty, Sem syn ty → ty = .measure f.val false
   | _ => False
 
 /-- What typing a fold over measures establishes, beyond its list and body. -/
@@ -670,7 +670,7 @@ theorem keep_result_spec (args : Slice program.Ty) (k t : Usize) :
 
 theorem loose_result_spec (P : program.Program S) (args : Slice program.Ty) (u t : Usize) :
     ∃ x, check.loose_result P args u t = ok x ∧ ∀ syn, x = .Ok syn → ∃ f fam,
-      LemmaCore.measFamTy (args.val.map absTy) = some f.val ∧ UnitOf P f u fam ∧
+      LemmaCore.measFamTy (args.val.map absTy) = some f.val ∧ (UnitOf P f u fam ∧ LitUnit fam u) ∧
       ∀ ty, Sem syn ty → ty = .measure f.val false := by
   unfold check.loose_result
   cases hf : firstFamP args.val with
@@ -687,7 +687,7 @@ theorem loose_result_spec (P : program.Program S) (args : Slice program.Ty) (u t
           fun syn h => by cases h⟩
       | false =>
         refine ⟨_, by simp [first_family_eq, hf, hr, dynamic_unit_eq fam u hu.2, hd, check.measure_syn]; rfl,
-          fun syn h => ⟨f, fam, ?_, hu, fun ty hty => ?_⟩⟩
+          fun syn h => ⟨f, fam, ?_, ⟨hu, litUnit_of hu.2 hd⟩, fun ty hty => ?_⟩⟩
         · have := firstFamP_abs args.val
           rw [hf] at this
           exact this.symm
@@ -1377,7 +1377,7 @@ theorem sum_result_spec (P : program.Program S) (f : Usize) (sz : Bool) (r : pro
       | true => exact ⟨_, by simp [hru, dynamic_unit_eq fam u hu.2, hd]; rfl, fun syn h => by cases h⟩
       | false =>
         exact ⟨_, by simp [hru, dynamic_unit_eq fam u hu.2, hd, check.measure_syn]; rfl,
-          fun syn h => ⟨⟨fam, hu⟩, fun ty hty => by cases h; exact (sem_measure f false ty).1 hty⟩⟩
+          fun syn h => ⟨⟨fam, hu, litUnit_of hu.2 hd⟩, fun ty hty => by cases h; exact (sem_measure f false ty).1 hty⟩⟩
 
 theorem zero_ok_spec (P : program.Program S) (z : Option Usize) (f : Usize) (sized : Bool) (t : Usize)
     (syns : Slice check.Syn)

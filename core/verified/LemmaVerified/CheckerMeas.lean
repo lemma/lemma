@@ -37,6 +37,17 @@ def staticL (fam : program.Family S) : Bool := fam.units.val.all (fun sc => !isT
 def UnitOf (P : program.Program S) (f u : Usize) (fam : program.Family S) : Prop :=
   P.families.val[f.val]? = some fam ∧ u.val < fam.units.val.length
 
+/-- Unit `u` of `fam` has a literal scale (`check.dynamic_unit` is false). -/
+def LitUnit (fam : program.Family S) (u : Usize) : Prop :=
+  ∀ a, fam.units.val[u.val]? = some (.Term a) → False
+
+theorem litUnit_of {fam : program.Family S} {u : Usize} (h : u.val < fam.units.val.length)
+    (hd : isTermL (fam.units.val[u.val]'h) = false) : LitUnit fam u := by
+  intro a ha
+  rw [List.getElem?_eq_getElem h] at ha
+  rw [Option.some.inj ha] at hd
+  simp [isTermL] at hd
+
 /-- What `owner_ok` establishes of the owner of a literal or of a fresh result. -/
 def OwnLocal (syns : List check.Syn) (fam : program.Family S) : program.OwnKind → Option Usize → Prop
   | .Static, w => w = none ∧ staticL fam = true

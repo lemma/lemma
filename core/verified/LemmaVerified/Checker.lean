@@ -106,11 +106,11 @@ theorem check_sound (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
   obtain ⟨r, hr, hri⟩ := check_spec inst hk.lawful P
   rw [h] at hr
   simp only [ok.injEq] at hr
-  obtain ⟨lists, scopes, F, B, hll, hT, hM, hFN, hFR, hpas, hS, hH, hRe, hPR, hBn, hR⟩ := hri c hr.symm
+  obtain ⟨lists, scopes, F, B, hll, hT, hM, hFm, hFN, hFR, hpas, hS, hH, hRe, hPR, hBn, hR⟩ := hri c hr.symm
   obtain ⟨hshape, hBo, hRa⟩ := hR
   have hK : RankFacts inst P lists scopes c.syns.val F B c.ranks c.aheights.val c.heights.val :=
-    ⟨hT, hM, hFN, hpas, hS, hH, hRe, hPR, hBo, hRa⟩
-  have hpre := facts_pre inst P lists scopes c.syns.val hT hM
+    ⟨hT, hM, hFm, hFN, hpas, hS, hH, hRe, hPR, hBo, hRa⟩
+  have hpre := facts_pre inst P lists scopes c.syns.val hT hM hFm
   have hsl := hT.1
   have hsy := hT.2.1
   have typed := typed_terms inst pr hk.fits P hn lists scopes c.syns.val hll hT hM
@@ -161,7 +161,7 @@ theorem check_sound (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
       intro d dd pd hd hpd
       obtain ⟨du, dd0, rfl, hdd0, rfl⟩ := getdef d dd hd
       obtain ⟨pd0, hpd0, rfl⟩ := mem_param dd0 pd hpd
-      obtain ⟨-, hkind, -, -⟩ := hM.params du dd0 hdd0 pd0 hpd0
+      obtain ⟨-, hkind, -, -, -⟩ := hM.params du dd0 hdd0 pd0 hpd0
       constructor
       · intro rd hrd
         unfold KindOK at hkind
@@ -186,15 +186,38 @@ theorem check_sound (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
           exact ⟨wrap k (absBase pd0.ty.base), by simp [absTy, hk, wrap]⟩
         · rw [hkk] at hlist; cases hlist
       · intro F sz hty
-        exact (absTy_ne_measure _ F sz hty).elim
-    · -- families: the checker's programs have none
+        obtain ⟨-, -, -, -, hor⟩ := hM.params du dd0 hdd0 pd0 hpd0
+        obtain ⟨f, hm, hfv⟩ := measOfP_of_abs (show absTy pd0.ty = .measure F sz from hty)
+        unfold OriginOK at hor
+        rw [hm] at hor
+        obtain ⟨fam, hfam, horig, hnone⟩ := hor
+        refine ⟨absFamily P fam, by rw [← hfv]; exact abs_family_get P hfam, fun t ht => ?_, fun ho => ?_⟩
+        · simp only [absParam, Option.map_eq_some_iff] at ht
+          obtain ⟨a, ha, rfl⟩ := ht
+          obtain ⟨v, hv, hmo⟩ := horig a ha
+          exact term_typed a (some du) (some ⟨0#usize, .Inst v⟩) du.val hmo (fun o h => by cases h; rfl) _
+            (fun t0 h => by cases h; exact (absTy_inst v fam.owner hv).symm) (fun h => by cases h)
+        · simp only [absParam, Option.map_eq_none_iff] at ho
+          rcases hnone ho with h | h
+          · exact Or.inl (by rw [absFamily_static]; exact h)
+          · exact Or.inr (by simp [absFamily, h])
+    · -- families: owned by a definition; literal scales are numbers, scale terms numbers of the owner
       intro F fam h
-      simp [absProgram] at h
+      simp only [absProgram, List.getElem?_map, Option.map_eq_some_iff] at h
+      obtain ⟨fam0, hfam0, rfl⟩ := h
+      obtain ⟨hown, hsc⟩ := hFm F fam0 hfam0
+      refine ⟨by simp [absProgram, absFamily, hown], fun u sc hu => ?_, fun u t hu => ?_⟩
+      · have := hsc u _ (absFamily_lit P fam0 u sc hu)
+        exact hk.fits sc .Number this
+      · obtain ⟨a, ha, rfl⟩ := absFamily_term P fam0 u t hu
+        have hmo := hsc u _ ha
+        exact term_typed a (some fam0.owner) (some numberTy) fam0.owner.val hmo (fun o h => by cases h; rfl) _
+          (fun t0 h => by cases h; rfl) (fun h => by cases h)
     · -- defaults
       intro d dd pd t hd hpd ht
       obtain ⟨du, dd0, rfl, hdd0, rfl⟩ := getdef d dd hd
       obtain ⟨pd0, hpd0, rfl⟩ := mem_param dd0 pd hpd
-      obtain ⟨-, -, hdef, -⟩ := hM.params du dd0 hdd0 pd0 hpd0
+      obtain ⟨-, -, hdef, -, -⟩ := hM.params du dd0 hdd0 pd0 hpd0
       simp only [absParam, Option.map_eq_some_iff] at ht
       obtain ⟨a, ha, rfl⟩ := ht
       exact term_typed a (some du) (some pd0.ty) du.val (hdef a ha) (fun o h => by cases h; rfl) _
@@ -203,7 +226,7 @@ theorem check_sound (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
       intro d dd pd t hd hpd ht
       obtain ⟨du, dd0, rfl, hdd0, rfl⟩ := getdef d dd hd
       obtain ⟨pd0, hpd0, rfl⟩ := mem_param dd0 pd hpd
-      obtain ⟨-, -, -, hpr⟩ := hM.params du dd0 hdd0 pd0 hpd0
+      obtain ⟨-, -, -, hpr, -⟩ := hM.params du dd0 hdd0 pd0 hpd0
       simp only [absParam, List.map_map, List.mem_flatten, List.mem_map] at ht
       obtain ⟨l, ⟨pr0, hpr0, rfl⟩, htl⟩ := ht
       simp only [Function.comp, predBounds_abs, List.mem_map] at htl
@@ -292,7 +315,7 @@ theorem check_sound (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
       obtain ⟨iu, pd0, rfl, hpd0, rfl⟩ := get_param dd0 i pd hpd
       have hmem := List.getElem_mem (List.getElem?_eq_some_iff.1 hpd0).1
       rw [(List.getElem?_eq_some_iff.1 hpd0).2] at hmem
-      obtain ⟨-, -, hdef, -⟩ := hM.params du dd0 hdd0 pd0 hmem
+      obtain ⟨-, -, hdef, -, -⟩ := hM.params du dd0 hdd0 pd0 hmem
       simp only [absParam, Option.map_eq_some_iff] at ht
       obtain ⟨a, ha, rfl⟩ := ht
       have hdl : du.val < P.defs.val.length := (List.getElem?_eq_some_iff.1 hdd0).1
@@ -300,7 +323,7 @@ theorem check_sound (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
       have hmem' : pd0 ∈ P.defs.val[du.val].params.val := by rw [hdd]; exact hmem
       have hil : iu.val < P.defs.val[du.val].params.val.length := by
         rw [hdd]; exact (List.getElem?_eq_some_iff.1 hpd0).1
-      have hraise := (hRa.params du hdl iu hil).1 a
+      have hraise := (hRa.params du hdl iu hil).1.1 a
       have hpdeq : P.defs.val[du.val].params.val[iu.val] = pd0 := by
         have h2 : P.defs.val[du.val].params.val[iu.val]? = some pd0 := by rw [hdd]; exact hpd0
         exact (List.getElem?_eq_some_iff.1 h2).2
@@ -315,7 +338,7 @@ theorem check_sound (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
       obtain ⟨iu, pd0, rfl, hpd0, rfl⟩ := get_param dd0 i pd hpd
       have hmem := List.getElem_mem (List.getElem?_eq_some_iff.1 hpd0).1
       rw [(List.getElem?_eq_some_iff.1 hpd0).2] at hmem
-      obtain ⟨-, -, -, hpr⟩ := hM.params du dd0 hdd0 pd0 hmem
+      obtain ⟨-, -, -, hpr, -⟩ := hM.params du dd0 hdd0 pd0 hmem
       simp only [absParam, List.map_map, List.mem_flatten, List.mem_map] at ht
       obtain ⟨l, ⟨pr0, hpr0, rfl⟩, htl⟩ := ht
       simp only [Function.comp, predBounds_abs, List.mem_map] at htl
@@ -325,7 +348,7 @@ theorem check_sound (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
       have hmem' : pd0 ∈ P.defs.val[du.val].params.val := by rw [hdd]; exact hmem
       have hil : iu.val < P.defs.val[du.val].params.val.length := by
         rw [hdd]; exact (List.getElem?_eq_some_iff.1 hpd0).1
-      have hraise := (hRa.params du hdl iu hil).2
+      have hraise := (hRa.params du hdl iu hil).1.2
       have hpdeq : P.defs.val[du.val].params.val[iu.val] = pd0 := by
         have h2 : P.defs.val[du.val].params.val[iu.val]? = some pd0 := by rw [hdd]; exact hpd0
         exact (List.getElem?_eq_some_iff.1 h2).2
@@ -383,7 +406,7 @@ theorem check_sound (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
       · intro Rd hRd
         rw [passOf_abs P pv.1 hg hroot] at hRd
         obtain ⟨Rd', hRd', rfl⟩ := Option.map_eq_some_iff.1 hRd
-        obtain ⟨nm, args, provides, hte⟩ := hS.providers du.val hdl pv hpv' Rd'
+        obtain ⟨nm, args, provides, callees, hte⟩ := hS.providers du.val hdl pv hpv' Rd'
           (by rw [hpas pv.1 hg]; exact hRd')
         have hal : pv.2.val < P.terms.val.length := (hpre.providers du.val hdl pv hpv').2
         obtain ⟨n, hn'⟩ := absTerm_eq P pv.2 hal
@@ -418,7 +441,7 @@ theorem check_sound (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
       obtain ⟨iu, pd0, rfl, hpd0, rfl⟩ := get_param dd0 i pd hpd
       have hmem := List.getElem_mem (List.getElem?_eq_some_iff.1 hpd0).1
       rw [(List.getElem?_eq_some_iff.1 hpd0).2] at hmem
-      obtain ⟨-, hkind, -, -⟩ := hM.params du dd0 hdd0 pd0 hmem
+      obtain ⟨-, hkind, -, -, -⟩ := hM.params du dd0 hdd0 pd0 hmem
       unfold KindOK at hkind
       simp only [absParam] at hk' ⊢
       rcases hkk : pd0.kind with _ | _ | rd0
@@ -429,18 +452,85 @@ theorem check_sound (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
         subst hk'
         obtain ⟨-, hl1, ds, hb, hds⟩ := hkind
         exact ⟨[rd0.val], by simp [absTy, hl1, hb, absBase, ids, hds, wrap], by simp⟩
-    · -- scales: the checker's programs have no families
-      intro F fam u t h
-      simp [absProgram] at h
-    · -- origins: the checker's parameters have none
+    · -- scales: a scale term is bounded by its rank, in its owner's terms
+      intro F fam u t h hu
+      simp only [absProgram, List.getElem?_map, Option.map_eq_some_iff] at h
+      obtain ⟨fam0, hfam0, rfl⟩ := h
+      obtain ⟨a, ha, rfl⟩ := absFamily_term P fam0 u t hu
+      have hFl : F < P.families.val.length := (List.getElem?_eq_some_iff.1 hfam0).1
+      have hfe : P.families.val[F] = fam0 := (List.getElem?_eq_some_iff.1 hfam0).2
+      obtain ⟨Fu, hFu⟩ := exists_usize F (by have := P.families.property; omega)
+      have hul : u < fam0.units.val.length := (List.getElem?_eq_some_iff.1 ha).1
+      obtain ⟨uu, huu⟩ := exists_usize u (by have := fam0.units.property; omega)
+      subst hFu huu
+      obtain ⟨hown, hsc⟩ := hFm Fu.val fam0 hfam0
+      have hmo := hsc uu.val _ ha
+      have hraise := hRa.scales Fu hFl uu a (by rw [hfe]; exact ha)
+      obtain ⟨hb, hs⟩ := term_ranked a (some fam0.owner) (some numberTy) none (rankOf c.ranks (.scale Fu.val uu.val))
+        (htOf c.heights.val fam0.owner.val) hmo trivial
+        (hRe.roots.scales rfl Fu.val hFl uu.val a (by rw [hfe]; exact ha))
+        (by rw [rankOf_scale]; exact hraise)
+        (by have := hH.scales Fu.val hFl uu.val a (by rw [hfe]; exact ha); rw [hfe] at this; exact this) _
+        (fun t0 h => by cases h; rfl) (fun h => by cases h)
+      exact ⟨⟨_, hb⟩, hs⟩
+    · -- origins: bounded by the parameter's rank
       intro d dd i pd t hd hpd ho
       obtain ⟨du, dd0, rfl, hdd0, rfl⟩ := getdef d dd hd
       obtain ⟨iu, pd0, rfl, hpd0, rfl⟩ := get_param dd0 i pd hpd
-      simp [absParam] at ho
-    · -- measure parameters: none
-      intro d dd i pd F sz fam u t hd hpd hty
+      have hmem := List.getElem_mem (List.getElem?_eq_some_iff.1 hpd0).1
+      rw [(List.getElem?_eq_some_iff.1 hpd0).2] at hmem
+      obtain ⟨-, -, -, -, hor⟩ := hM.params du dd0 hdd0 pd0 hmem
+      simp only [absParam, Option.map_eq_some_iff] at ho
+      obtain ⟨a, ha, rfl⟩ := ho
+      have hmo : ∃ v : alloc.vec.Vec Usize, MemberOK scopes c.syns.val a (some du) (some ⟨0#usize, .Inst v⟩) := by
+        unfold OriginOK at hor
+        cases hm : measOfP pd0.ty with
+        | none => rw [hm] at hor; rw [hor] at ha; cases ha
+        | some x =>
+          obtain ⟨f, sz⟩ := x
+          rw [hm] at hor
+          obtain ⟨fam, -, horig, -⟩ := hor
+          obtain ⟨v, -, hv⟩ := horig a ha
+          exact ⟨v, hv⟩
+      obtain ⟨v, hmo⟩ := hmo
+      have hdl : du.val < P.defs.val.length := (List.getElem?_eq_some_iff.1 hdd0).1
+      have hdd : P.defs.val[du.val] = dd0 := (List.getElem?_eq_some_iff.1 hdd0).2
+      have hmem' : pd0 ∈ P.defs.val[du.val].params.val := by rw [hdd]; exact hmem
+      have hil : iu.val < P.defs.val[du.val].params.val.length := by
+        rw [hdd]; exact (List.getElem?_eq_some_iff.1 hpd0).1
+      have hraise := (hRa.params du hdl iu hil).2.1 a
+      have hpdeq : P.defs.val[du.val].params.val[iu.val] = pd0 := by
+        have h2 : P.defs.val[du.val].params.val[iu.val]? = some pd0 := by rw [hdd]; exact hpd0
+        exact (List.getElem?_eq_some_iff.1 h2).2
+      rw [hpdeq] at hraise
+      obtain ⟨hb, hs⟩ := term_ranked a (some du) (some ⟨0#usize, .Inst v⟩) none
+        (rankOf c.ranks (.param du.val iu.val)) (htOf c.heights.val du.val) hmo trivial
+        (hRe.roots.origins rfl du.val hdl pd0 hmem' a ha)
+        (by rw [rankOf_param]; exact hraise ha) (hH.origins du.val hdl pd0 hmem' a ha) _
+        (fun t0 h => by cases h; rfl) (fun h => by cases h)
+      exact ⟨⟨_, hb⟩, hs⟩
+    · -- measure parameters: above the scales of their family's units
+      intro d dd i pd F sz fam u t hd hpd hty hfam hu
       obtain ⟨du, dd0, rfl, hdd0, rfl⟩ := getdef d dd hd
       obtain ⟨iu, pd0, rfl, hpd0, rfl⟩ := get_param dd0 i pd hpd
-      exact (absTy_ne_measure _ F sz hty).elim
+      obtain ⟨f, hm, hfv⟩ := measOfP_of_abs (show absTy pd0.ty = .measure F sz from hty)
+      subst hfv
+      simp only [absProgram, List.getElem?_map, Option.map_eq_some_iff] at hfam
+      obtain ⟨fam0, hfam0, rfl⟩ := hfam
+      obtain ⟨a, ha, -⟩ := absFamily_term P fam0 u t hu
+      have hul : u < fam0.units.val.length := (List.getElem?_eq_some_iff.1 ha).1
+      obtain ⟨uu, huu⟩ := exists_usize u (by have := fam0.units.property; omega)
+      subst huu
+      have hdl : du.val < P.defs.val.length := (List.getElem?_eq_some_iff.1 hdd0).1
+      have hdd : P.defs.val[du.val] = dd0 := (List.getElem?_eq_some_iff.1 hdd0).2
+      have hil : iu.val < P.defs.val[du.val].params.val.length := by
+        rw [hdd]; exact (List.getElem?_eq_some_iff.1 hpd0).1
+      have hpdeq : P.defs.val[du.val].params.val[iu.val] = pd0 := by
+        have h2 : P.defs.val[du.val].params.val[iu.val]? = some pd0 := by rw [hdd]; exact hpd0
+        exact (List.getElem?_eq_some_iff.1 h2).2
+      have hraise := (hRa.params du hdl iu hil).2.2 f sz (by rw [hpdeq]; exact hm) uu a fam0 hfam0 ha
+      show rankOf c.ranks (.scale f.val uu.val) < rankOf c.ranks (.param du.val iu.val)
+      rw [rankOf_scale, rankOf_param]
+      exact hraise
 
 end LemmaVerified

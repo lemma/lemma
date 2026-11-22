@@ -179,6 +179,17 @@ attribute [simp] deref_val
 
 abbrev LTy := LemmaCore.Ty program.ScalarKind
 
+def absOp : program.Op → LemmaCore.Op
+  | .Add => .add | .Sub => .sub | .Mul => .mul | .Div => .div | .Gt => .gt | .Lt => .lt
+  | .Ge => .ge | .Le => .le | .Is => .is | .IsNot => .isNot | .Not => .not | .Pow => .pow
+  | .Mod => .mod | .Abs => .abs | .ToRatio => .toRatio | .RangeOf => .rangeOf
+  | .InRange => .inRange | .Lower => .lower | .Upper => .upper | .ToNumber => .toNumber
+  | .Round => .round | .Floor => .floor | .Ceil => .ceil
+
+def absFold : program.FoldKind → LemmaCore.FoldKind
+  | .Sum => .sum | .Avg => .avg | .Product => .product | .Min => .min | .Max => .max
+  | .Count => .count | .Any => .any | .All => .all
+
 /-- `n` list constructors around `t`. -/
 def wrap : Nat → LTy → LTy
   | 0, t => t
@@ -190,18 +201,23 @@ def absBase : program.Base → LTy
   | .Bool => .bool
   | .Scalar k => .scalar k
   | .Inst ds => .inst (ids ds)
+  | .Measure f s => .measure f.val s
 
 /-- `program.Ty` as `LemmaCore.Ty`. -/
 def absTy (t : program.Ty) : LTy := wrap t.lists.val (absBase t.base)
 
-theorem wrap_ne_measure (n : Nat) (b : program.Base) (F : Nat) (sz : Bool) :
-    wrap n (absBase b) ≠ .measure F sz := by
+theorem wrap_measure (n : Nat) (b : program.Base) (F : Nat) (sz : Bool)
+    (h : wrap n (absBase b) = .measure F sz) : n = 0 ∧ ∃ f : Usize, b = .Measure f sz ∧ f.val = F := by
   cases n with
-  | zero => cases b <;> simp [wrap, absBase]
-  | succ n => simp [wrap]
+  | zero =>
+    cases b <;> simp [wrap, absBase] at h
+    obtain ⟨rfl, rfl⟩ := h
+    exact ⟨rfl, _, rfl, rfl⟩
+  | succ n => simp [wrap] at h
 
-theorem absTy_ne_measure (t : program.Ty) (F : Nat) (sz : Bool) : absTy t ≠ .measure F sz :=
-  wrap_ne_measure _ _ F sz
+theorem absTy_measure {t : program.Ty} {F : Nat} {sz : Bool} (h : absTy t = .measure F sz) :
+    t.lists.val = 0 ∧ ∃ f : Usize, t.base = .Measure f sz ∧ f.val = F :=
+  wrap_measure _ _ F sz h
 
 /-- The types a synthesized type describes: a term of synthesized type `s` has every
 type `ty` with `Sem s ty`. -/
@@ -388,7 +404,7 @@ theorem clone_usize_lawful : LawfulClone core.clone.CloneUsize := fun _ => rfl
     alloc.vec.CloneVec.clone core.clone.CloneUsize v = ok v := clone_vec_eq clone_usize_lawful v
 
 @[simp] theorem clone_base (b : program.Base) : program.Base.Insts.CoreCloneClone.clone b = ok b := by
-  cases b <;> simp [program.Base.Insts.CoreCloneClone.clone, program.ScalarKind.Insts.CoreCloneClone.clone]
+  cases b <;> simp [program.Base.Insts.CoreCloneClone.clone, program.ScalarKind.Insts.CoreCloneClone.clone, lift]
 
 @[simp] theorem clone_ty (t : program.Ty) : program.Ty.Insts.CoreCloneClone.clone t = ok t := by
   simp [program.Ty.Insts.CoreCloneClone.clone, lift]
@@ -414,6 +430,11 @@ theorem base_eq_spec (a b : program.Base) :
     have := hi h
     simp only [deref_val] at this
     simp [absBase, ids, this]
+  case Measure.Measure f s g r =>
+    by_cases hfg : f = g
+    · subst hfg
+      exact ⟨decide (s = r), by simp [check.base_eq], fun h => by simp at h; simp [absBase, h]⟩
+    · exact ⟨false, by simp [check.base_eq, hfg], fun h => by cases h⟩
 
 theorem ty_eq_spec (a b : program.Ty) :
     ∃ r, check.ty_eq a b = ok r ∧ (r = true → absTy a = absTy b) := by
@@ -483,6 +504,7 @@ theorem fits_spec (s : check.Syn) (t : program.Ty) :
     · cases tb with
       | Bool => exact ⟨false, by simp [h], fun h' => by cases h'⟩
       | Scalar k => exact ⟨false, by simp [h], fun h' => by cases h'⟩
+      | Measure f s => exact ⟨false, by simp [h], fun h' => by cases h'⟩
       | Inst es =>
         refine ⟨decide (∀ x ∈ ds.val, x ∈ es.val), by simp [h, subset_eq], fun h' => ?_⟩
         simp only [decide_eq_true_eq] at h'
@@ -619,6 +641,7 @@ theorem join_spec (a b : check.Syn) (t : Usize) :
         cases x with
         | Bool => exact ⟨_, by simp [is_any_eq]; rfl, fun c hc => by cases hc⟩
         | Scalar k => exact ⟨_, by simp [is_any_eq]; rfl, fun c hc => by cases hc⟩
+        | Measure f s => exact ⟨_, by simp [is_any_eq]; rfl, fun c hc => by cases hc⟩
         | Inst es =>
           obtain ⟨sb, hsb, hs'⟩ := subset_spec (alloc.vec.Vec.deref ds) (alloc.vec.Vec.deref es)
           cases sb with
@@ -647,6 +670,7 @@ theorem join_spec (a b : check.Syn) (t : Usize) :
         cases y with
         | Bool => exact ⟨_, by simp [is_any_eq]; rfl, fun c hc => by cases hc⟩
         | Scalar k => exact ⟨_, by simp [is_any_eq]; rfl, fun c hc => by cases hc⟩
+        | Measure f s => exact ⟨_, by simp [is_any_eq]; rfl, fun c hc => by cases hc⟩
         | Inst es =>
           obtain ⟨sb, hsb, hs'⟩ := subset_spec (alloc.vec.Vec.deref ds) (alloc.vec.Vec.deref es)
           cases sb with
@@ -783,6 +807,7 @@ theorem inst_defs_spec (s : check.Syn) :
       cases b with
       | Bool => exact ⟨_, by simp; rfl, fun ds hd => by cases hd⟩
       | Scalar k => exact ⟨_, by simp; rfl, fun ds hd => by cases hd⟩
+      | Measure f s => exact ⟨_, by simp; rfl, fun ds hd => by cases hd⟩
       | Inst es =>
         refine ⟨_, by simp; rfl, fun ds hd => ?_⟩
         cases hd
@@ -805,6 +830,7 @@ theorem is_scalar_spec (s : check.Syn) :
       cases b with
       | Bool => exact ⟨_, by simp; rfl, fun h => by cases h⟩
       | Scalar k => exact ⟨_, by simp; rfl, fun _ => ⟨k, by simp [Sem, wrap, absBase]⟩⟩
+      | Measure f s => exact ⟨_, by simp; rfl, fun h => by cases h⟩
       | Inst es => exact ⟨_, by simp; rfl, fun h => by cases h⟩
     | AtLeast es => exact ⟨_, by simp; rfl, fun h => by cases h⟩
   · exact ⟨_, by simp [h]; rfl, fun h => by cases h⟩

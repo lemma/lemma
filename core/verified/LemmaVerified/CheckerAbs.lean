@@ -17,20 +17,24 @@ namespace LemmaVerified
 
 variable {S : Type}
 
-def absOp : program.Op → LemmaCore.Op
-  | .Add => .add | .Sub => .sub | .Mul => .mul | .Div => .div | .Gt => .gt | .Lt => .lt
-  | .Ge => .ge | .Le => .le | .Is => .is | .IsNot => .isNot | .Not => .not | .Pow => .pow
-  | .Mod => .mod | .Abs => .abs | .ToRatio => .toRatio | .RangeOf => .rangeOf
-  | .InRange => .inRange | .Lower => .lower | .Upper => .upper | .ToNumber => .toNumber
-  | .Round => .round | .Floor => .floor | .Ceil => .ceil
-
-def absFold : program.FoldKind → LemmaCore.FoldKind
-  | .Sum => .sum | .Avg => .avg | .Product => .product | .Min => .min | .Max => .max
-  | .Count => .count | .Any => .any | .All => .all
-
 def absLit : program.Lit S → LemmaCore.Lit S
   | .Bool b => .bool b
   | .Scalar s => .scalar s
+
+def absOwn : program.OwnKind → LemmaCore.OwnKind
+  | .Static => .static
+  | .Frame => .self
+  | .Term => .term
+
+def absMRes : program.MRes → LemmaCore.MRes
+  | .Plain => .plain
+  | .Keep k => .keep k.val
+  | .Loose u => .loose u.val
+  | .Fresh f u o => .fresh f.val u.val (absOwn o)
+
+/-- A literal of an application sized by the instance it binds, as the model's argument. -/
+def absCallee (c : program.CalleeLit S) : Nat × LemmaCore.Term S :=
+  (c.param.val, .measLit c.n c.family.val c.unit.val .callee none)
 
 /-- The name with id `n`. -/
 def nameOf (P : program.Program S) (n : Usize) : String := P.names.val[n.val]!
@@ -44,8 +48,9 @@ def absNode (P : program.Program S) (f : Usize → LemmaCore.Term S) : program.T
   | .Bound b => .bound b.val
   | .Implicit g => .implicit g.val
   | .Project r fl => .project (f r) (nameOf P fl)
-  | .Apply d nm args provides => .apply d.val (nameOf P nm)
-      (args.val.map fun a => (a.1.val, f a.2)) (provides.val.map fun a => (a.1.val, f a.2))
+  | .Apply d nm args provides callees => .apply d.val (nameOf P nm)
+      (args.val.map (fun a => (a.1.val, f a.2)) ++ callees.val.map absCallee)
+      (provides.val.map fun a => (a.1.val, f a.2))
   | .Select key cands => .select (f key) (cands.val.map fun c => (c.1, f c.2))
   | .Rows d i => .rows d.val i.val
   | .Op o ts => .op (absOp o) (ts.val.map f)
@@ -64,6 +69,10 @@ def absNode (P : program.Program S) (f : Usize → LemmaCore.Term S) : program.T
   | .Top l c => .top (f l) (f c)
   | .Find l b body => .find (f l) b.val (f body)
   | .Append l r => .append (f l) (f r)
+  | .MeasLit n F u o w => .measLit n F.val u.val (absOwn o) (w.map f)
+  | .Conv e F u b => .conv (f e) F.val u.val b
+  | .Mop o ts r w => .mop (absOp o) (ts.val.map f) (absMRes r) (w.map f)
+  | .Mfold k l b body r z => .mfold (absFold k) (f l) b.val (f body) (absMRes r) (z.map f)
 
 /-- Term `i`, read with fuel `n`. -/
 def absT (P : program.Program S) : Nat → Usize → LemmaCore.Term S
@@ -72,12 +81,13 @@ def absT (P : program.Program S) : Nat → Usize → LemmaCore.Term S
     | some tm => absNode P (absT P n) tm
     | none => .veto none
 
-/-- The checker's programs have no measures yet: no term is a literal sized by the
-instance it binds. -/
+/-- No term is a literal sized by the instance it binds: such literals are the
+`callees` of an application. -/
 theorem absNode_not_callee (P : program.Program S) (f : Usize → LemmaCore.Term S)
     (tm : program.Term S) : ¬ LemmaCore.IsCallee (absNode P f tm) := by
   rintro ⟨n, F, u, o, h⟩
   cases tm <;> simp [absNode] at h
+  case MeasLit o' w => cases o' <;> simp [absOwn] at h
 
 theorem absT_not_callee (P : program.Program S) : ∀ m i, ¬ LemmaCore.IsCallee (absT P m i)
   | 0, _ => by rintro ⟨_, _, _, _, h⟩; simp [absT] at h
@@ -106,6 +116,7 @@ def absParam (P : program.Program S) (pd : program.ParamDecl) : LemmaCore.ParamD
   ty := absTy pd.ty
   default := pd.default.map (absTerm P)
   preds := pd.preds.val.map (absPred P)
+  origin := pd.origin.map (absTerm P)
 
 def absResult (P : program.Program S) (rd : program.ResultDecl) : LemmaCore.ResultDecl S program.ScalarKind where
   «name» := nameOf P rd.name
@@ -123,11 +134,20 @@ def absRoot (P : program.Program S) : program.RootBinding → LemmaCore.RootBind
   | .Effective => .effective
   | .Global a => .global (absTerm P a)
 
+def absScale (P : program.Program S) : program.Scale S → LemmaCore.Scale S
+  | .Lit s => .lit s
+  | .Term a => .term (absTerm P a)
+
+def absFamily (P : program.Program S) (fam : program.Family S) : LemmaCore.Family S where
+  owner := fam.owner.val
+  units := fam.units.val.map (absScale P)
+
 /-- The program in the model. -/
 def absProgram (P : program.Program S) : LemmaCore.Program S program.ScalarKind where
   defs := P.defs.val.map (absDef P)
   implicits := P.implicits.val.map fun ig => (absRoot P ig.root, absTy ig.ty)
   binders := P.binders.val.map (nameOf P)
+  families := P.families.val.map (absFamily P)
 
 /-- The operator typing of the scalar instance (`LemmaCore.PrimTyping`): `op_type` on the
 argument types, with numbers and dates of their kinds. -/

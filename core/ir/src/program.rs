@@ -13,6 +13,12 @@
 //! The program is generic over the scalar type `S` of literals, version starts and
 //! the zeros of `sum`. Types are [`Ty`]: a base type under a number of list
 //! constructors, the one recursive constructor of `LemmaCore.Ty`.
+//!
+//! Measures (`CORE.md` 3.3) mirror the model's forms: [`Family`] per measure family,
+//! with its owner definition and a [`Scale`] per unit; the type [`Base::Measure`]; the
+//! terms [`Term::MeasLit`], [`Term::Conv`], [`Term::Mop`] and [`Term::Mfold`]; the
+//! literals of an application sized by the instance they bind ([`CalleeLit`]); and the
+//! origin of a parameter of a family another definition owns ([`ParamDecl::origin`]).
 
 /// An index into [`Program::terms`].
 pub type TermId = usize;
@@ -24,6 +30,8 @@ pub type BinderId = usize;
 pub type ImplicitId = usize;
 /// An index into [`Program::names`].
 pub type NameId = usize;
+/// An index into [`Program::families`].
+pub type FamilyId = usize;
 
 /// The scalar kinds: `K` of `LemmaCore.Ty K`.
 #[derive(Clone, Copy)]
@@ -66,6 +74,9 @@ pub enum Base {
     Scalar(ScalarKind),
     /// An instance of one of the definitions.
     Inst(Vec<DefId>),
+    /// A measure of a family; `sized` when every value has an owner or the family is
+    /// static (`LemmaCore.Ty.measure`).
+    Measure(FamilyId, bool),
 }
 
 /// `LemmaCore.Ty`: `lists` list constructors around `base`.
@@ -127,6 +138,37 @@ pub enum FoldKind {
     All,
 }
 
+/// How a measure literal, or a product into a family, finds the instance whose scales
+/// size it (`LemmaCore.OwnKind`): none (a static family), the frame's instance, or the
+/// instance a term evaluates to. A literal sized by the instance whose parameter it
+/// binds is a [`CalleeLit`] of its application.
+#[derive(Clone, Copy)]
+pub enum OwnKind {
+    Static,
+    Frame,
+    Term,
+}
+
+/// What a measure operation returns (`LemmaCore.MRes`): not a measure, the family,
+/// unit and owner of an operand, the operands' family without an owner in a literal
+/// unit, or a fresh value of a family in a unit.
+#[derive(Clone, Copy)]
+pub enum MRes {
+    Plain,
+    Keep(usize),
+    Loose(usize),
+    Fresh(FamilyId, usize, OwnKind),
+}
+
+/// An argument of an application that is the literal `n unit` of `family`, sized by
+/// the instance it binds (`LemmaCore.CalleeLit`).
+pub struct CalleeLit<S> {
+    pub param: usize,
+    pub n: S,
+    pub family: FamilyId,
+    pub unit: usize,
+}
+
 /// `LemmaCore.Term`, with children as ids.
 pub enum Term<S> {
     Lit(Lit<S>),
@@ -141,6 +183,9 @@ pub enum Term<S> {
         name: NameId,
         args: Vec<(usize, TermId)>,
         provides: Vec<(ImplicitId, TermId)>,
+        /// Arguments that are literals sized by the instance they bind; in the model they
+        /// follow `args`.
+        callees: Vec<CalleeLit<S>>,
     },
     Select {
         key: TermId,
@@ -195,6 +240,40 @@ pub enum Term<S> {
         left: TermId,
         right: TermId,
     },
+    /// The measure literal `n unit` of `family`, sized by its owner; `owner` is the
+    /// owner's term for [`OwnKind::Term`].
+    MeasLit {
+        n: S,
+        family: FamilyId,
+        unit: usize,
+        own: OwnKind,
+        owner: Option<TermId>,
+    },
+    /// `operand as unit`, or `operand in unit` when `to_num`.
+    Conv {
+        operand: TermId,
+        family: FamilyId,
+        unit: usize,
+        to_num: bool,
+    },
+    /// A primitive on measure operands, applied to their base magnitudes; `owner` is
+    /// the owner's term of a fresh result sized by a term.
+    Mop {
+        op: Op,
+        operands: Vec<TermId>,
+        res: MRes,
+        owner: Option<TermId>,
+    },
+    /// A fold over measures: `sum`, `avg`, `min` or `max`; `zero` is the literal of an
+    /// empty sum.
+    Mfold {
+        kind: FoldKind,
+        list: TermId,
+        binder: BinderId,
+        body: TermId,
+        res: MRes,
+        zero: Option<TermId>,
+    },
 }
 
 pub enum Pred {
@@ -215,6 +294,9 @@ pub struct ParamDecl {
     pub ty: Ty,
     pub default: Option<TermId>,
     pub preds: Vec<Pred>,
+    /// For a measure of a family another definition owns: the term of this definition's
+    /// scope whose instance sizes a request value (`CORE.md` 6.3).
+    pub origin: Option<TermId>,
 }
 
 pub struct ResultDecl {
@@ -241,6 +323,18 @@ pub struct Implicit {
     pub ty: Ty,
 }
 
+/// The scale of a unit: a literal, or a term of the family's owner definition.
+pub enum Scale<S> {
+    Lit(S),
+    Term(TermId),
+}
+
+/// A measure family: its owner definition and its units' scales.
+pub struct Family<S> {
+    pub owner: DefId,
+    pub units: Vec<Scale<S>>,
+}
+
 pub struct Program<S> {
     pub terms: Vec<Term<S>>,
     pub defs: Vec<Def>,
@@ -249,4 +343,5 @@ pub struct Program<S> {
     pub binders: Vec<NameId>,
     /// Every name of the program, each once.
     pub names: Vec<String>,
+    pub families: Vec<Family<S>>,
 }

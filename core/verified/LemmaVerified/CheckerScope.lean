@@ -18,10 +18,15 @@ variable {S X : Type}
 
 abbrev Kid := Usize × Option Usize
 
+/-- An optional child: an owner term or the zero of a fold. -/
+def optKid : Option Usize → List Kid
+  | some c => [(c, none)]
+  | none => []
+
 /-- The children of a term, each with the binder its list operator binds in it. -/
 def kidsOf : program.Term S → List Kid
   | .Project r _ => [(r, none)]
-  | .Apply _ _ args provides => args.val.map (fun p => (p.2, none)) ++ provides.val.map (fun p => (p.2, none))
+  | .Apply _ _ args provides _ => args.val.map (fun p => (p.2, none)) ++ provides.val.map (fun p => (p.2, none))
   | .Select key cands => (key, none) :: cands.val.map (fun c => (c.2, none))
   | .Op _ ts => ts.val.map (fun c => (c, none))
   | .And ts => ts.val.map (fun c => (c, none))
@@ -38,6 +43,10 @@ def kidsOf : program.Term S → List Kid
   | .Find l b body => [(l, none), (body, some b)]
   | .Top l c => [(l, none), (c, none)]
   | .Append l r => [(l, none), (r, none)]
+  | .MeasLit _ _ _ _ w => optKid w
+  | .Conv e _ _ _ => [(e, none)]
+  | .Mop _ ts _ w => ts.val.map (fun c => (c, none)) ++ optKid w
+  | .Mfold _ l b body _ z => [(l, none), (body, some b)] ++ optKid z
   | _ => []
 
 theorem flatMap_single {α β : Type} (f : α → β) (l : List α) :
@@ -190,13 +199,21 @@ theorem kids_two_spec (a b t : Usize) (u : Option Usize) :
     exact ⟨r2, by simp [hr1, hr2], fun v h => by rw [hv2 v h, hv1 v1 rfl]; simp⟩
   | Err e => exact ⟨.Err e, by simp [hr1], fun v h => by cases h⟩
 
+theorem kids_opt_spec (out : alloc.vec.Vec Kid) (c : Option Usize) (t : Usize) :
+    ∃ r, check.kids_opt out c t = ok r ∧ ∀ v, r = .Ok v → v.val = out.val ++ optKid c := by
+  cases c with
+  | none => exact ⟨_, rfl, fun v h => by cases h; simp [optKid]⟩
+  | some c =>
+    obtain ⟨r, hr, hv⟩ := push_checked_spec out (c, none) t
+    exact ⟨r, by simp [check.kids_opt, hr], fun v h => by rw [hv v h]; rfl⟩
+
 theorem children_spec (term : program.Term S) (t : Usize) :
     ∃ r, check.children term t = ok r ∧ ∀ v, r = .Ok v → v.val = kidsOf term := by
   cases term with
   | Project r f =>
     obtain ⟨x, hx, hv⟩ := kids_one_spec r t
     exact ⟨x, by simp [check.children, hx], fun v h => by rw [hv v h]; rfl⟩
-  | Apply d n args provides =>
+  | Apply d n args provides callees =>
     obtain ⟨x, hx, hv⟩ := kids_pairs_spec (alloc.vec.Vec.new Kid) (alloc.vec.Vec.deref args) t
     cases x with
     | Ok v1 =>
@@ -265,6 +282,32 @@ theorem children_spec (term : program.Term S) (t : Usize) :
   | Append l r =>
     obtain ⟨x, hx, hv⟩ := kids_two_spec l r t none
     exact ⟨x, by simp only [check.children, check.kids_two]; exact hx, hv⟩
+  | MeasLit n f u o w =>
+    obtain ⟨x, hx, hv⟩ := kids_opt_spec (alloc.vec.Vec.new Kid) w t
+    exact ⟨x, by simp only [check.children]; exact hx, fun v h => by rw [hv v h]; simp [kidsOf]⟩
+  | Conv e f u b =>
+    obtain ⟨x, hx, hv⟩ := kids_one_spec e t
+    exact ⟨x, by simp [check.children, hx], fun v h => by rw [hv v h]; rfl⟩
+  | Mop o ts r w =>
+    obtain ⟨x, hx, hv⟩ := kids_ids_spec (alloc.vec.Vec.new Kid) (alloc.vec.Vec.deref ts) t
+    cases x with
+    | Ok v1 =>
+      obtain ⟨y, hy, hw⟩ := kids_opt_spec v1 w t
+      refine ⟨y, by simp [check.children, hx, hy], fun v h => ?_⟩
+      rw [hw v h, hv v1 rfl]
+      simp [kidsOf]
+    | Err e => exact ⟨.Err e, by simp [check.children, hx], fun v h => by cases h⟩
+  | Mfold k l b body r z =>
+    have hx0 : ∃ x, check.kids_list_op l b body t = ok x ∧ ∀ v, x = .Ok v → v.val = [(l, none), (body, some b)] := by
+      simp only [check.kids_list_op]; exact kids_two_spec l body t (some b)
+    obtain ⟨x, hx, hv⟩ := hx0
+    cases x with
+    | Ok v1 =>
+      obtain ⟨y, hy, hw⟩ := kids_opt_spec v1 z t
+      refine ⟨y, by simp [check.children, hx, hy], fun v h => ?_⟩
+      rw [hw v h, hv v1 rfl]
+      simp [kidsOf]
+    | Err e => exact ⟨.Err e, by simp [check.children, hx], fun v h => by cases h⟩
   | Lit l => exact ⟨_, by simp [check.children]; rfl, fun v h => by cases h; rfl⟩
   | Veto m => exact ⟨_, by simp [check.children]; rfl, fun v h => by cases h; rfl⟩
   | Param d i => exact ⟨_, by simp [check.children]; rfl, fun v h => by cases h; rfl⟩
@@ -276,21 +319,36 @@ theorem children_spec (term : program.Term S) (t : Usize) :
 
 instance : Inhabited check.Scope := ⟨⟨none, alloc.vec.Vec.new _⟩⟩
 
-/-- The definition a term reads directly. -/
-def baseOwner : program.Term S → Option Usize
+/-- The owner definition of family `f`. -/
+def famOwner (P : program.Program S) (f : Usize) : Option Usize := (P.families.val[f.val]?).map (·.owner)
+
+/-- The definition a value sized by the frame's instance reads: its family's owner. -/
+def frameOwnerL (P : program.Program S) (f : Usize) : program.OwnKind → Option Usize
+  | .Frame => famOwner P f
+  | _ => none
+
+def freshOwnerL (P : program.Program S) : program.MRes → Option Usize
+  | .Fresh g _ o => frameOwnerL P g o
+  | _ => none
+
+/-- The definition a term reads directly: whose parameters or results it reads, or whose
+own instance sizes it. -/
+def baseOwner (P : program.Program S) : program.Term S → Option Usize
   | .Param d _ => some d
   | .Result d _ => some d
   | .Rows d _ => some d
+  | .MeasLit _ f _ o _ => frameOwnerL P f o
+  | .Mop _ _ r _ => freshOwnerL P r
   | _ => none
 
 /-- What `scope_term` establishes for term `t` with scope `sc`: its children come before
 it, and its scope covers theirs. -/
-structure ScopeOK (scopes : List check.Scope) (term : program.Term S) (t : Nat) (sc : check.Scope) :
-    Prop where
+structure ScopeOK (P : program.Program S) (scopes : List check.Scope) (term : program.Term S) (t : Nat)
+    (sc : check.Scope) : Prop where
   lt : ∀ k ∈ kidsOf term, k.1.val < t
   owner : ∀ k ∈ kidsOf term, ∀ d, (scopes[k.1.val]!).owner = some d → sc.owner = some d
   free : ∀ k ∈ kidsOf term, ∀ x ∈ (scopes[k.1.val]!).free.val, k.2 ≠ some x → x ∈ sc.free.val
-  base_owner : ∀ d, baseOwner term = some d → sc.owner = some d
+  base_owner : ∀ d, baseOwner P term = some d → sc.owner = some d
   base_free : ∀ b, term = .Bound b → b ∈ sc.free.val
 
 theorem join_owner_spec (a b : Option Usize) :
@@ -373,10 +431,31 @@ theorem add_free_spec (out : alloc.vec.Vec Usize) (more : Slice Usize) (under : 
   obtain ⟨h1, h2⟩ := hr v hv
   exact ⟨h1, fun x hx hu => h2 x (by rwa [List.take_of_length_le (Nat.le_refl _)]) hu⟩
 
-theorem base_scope_spec (term : program.Term S) :
-    ∃ sc, check.base_scope term = ok sc ∧ sc.owner = baseOwner term ∧
+theorem family_owner_eq (P : program.Program S) (f : Usize) :
+    check.family_owner P f = ok (famOwner P f) := by
+  unfold check.family_owner famOwner
+  by_cases h : f.val < P.families.val.length
+  · have h' : f < alloc.vec.Vec.len P.families := h
+    simp [h', vec_index _ _ h, h]
+  · have h' : ¬ f < alloc.vec.Vec.len P.families := h
+    simp [h', h]
+
+theorem frame_owner_eq (P : program.Program S) (f : Usize) (o : program.OwnKind) :
+    check.frame_owner P f o = ok (frameOwnerL P f o) := by
+  cases o <;> simp [check.frame_owner, frameOwnerL, family_owner_eq]
+
+theorem fresh_owner_eq (P : program.Program S) (r : program.MRes) :
+    check.fresh_owner P r = ok (freshOwnerL P r) := by
+  cases r <;> simp [check.fresh_owner, freshOwnerL, frame_owner_eq]
+
+theorem base_scope_spec (P : program.Program S) (term : program.Term S) :
+    ∃ sc, check.base_scope P term = ok sc ∧ sc.owner = baseOwner P term ∧
       ∀ b, term = .Bound b → b ∈ sc.free.val := by
   cases term
+  case MeasLit n f u o w =>
+    exact ⟨_, by simp [check.base_scope, frame_owner_eq]; rfl, rfl, fun b h => by cases h⟩
+  case Mop o ts r w =>
+    exact ⟨_, by simp [check.base_scope, fresh_owner_eq]; rfl, rfl, fun b h => by cases h⟩
   case Bound b =>
     have hv : ∃ v, alloc.slice.Slice.to_vec core.clone.CloneUsize
         (Array.to_slice (Array.make 1#usize [b])) = ok v ∧ v.val = [b] := by
@@ -428,21 +507,21 @@ theorem into_iter_vec (v : alloc.vec.Vec X) :
 
 theorem itList_vec (v : alloc.vec.Vec X) : itList v = v.val := rfl
 
-theorem scope_term_spec (term : program.Term S) (t : Usize) (scopes : Slice check.Scope)
+theorem scope_term_spec (P : program.Program S) (term : program.Term S) (t : Usize) (scopes : Slice check.Scope)
     (hs : scopes.val.length = t.val) :
-    ∃ r, check.scope_term term t scopes = ok r ∧ ∀ sc, r = .Ok sc → ScopeOK scopes.val term t.val sc := by
+    ∃ r, check.scope_term P term t scopes = ok r ∧ ∀ sc, r = .Ok sc → ScopeOK P scopes.val term t.val sc := by
   unfold check.scope_term check.scope_term_loop
   obtain ⟨r, hr, hv⟩ := children_spec term t
   cases r with
   | Err e => exact ⟨_, by simp [hr]; rfl, fun sc h => by cases h⟩
   | Ok kids =>
     have hk := hv kids rfl
-    obtain ⟨sc0, hb, hbo, hbf⟩ := base_scope_spec term
+    obtain ⟨sc0, hb, hbo, hbf⟩ := base_scope_spec P term
     let Facts (pre : List Kid) (sc : check.Scope) : Prop :=
       (∀ k ∈ pre, k.1.val < t.val ∧
         (∀ d, (scopes.val[k.1.val]!).owner = some d → sc.owner = some d) ∧
         (∀ x ∈ (scopes.val[k.1.val]!).free.val, k.2 ≠ some x → x ∈ sc.free.val)) ∧
-      (∀ d, baseOwner term = some d → sc.owner = some d) ∧
+      (∀ d, baseOwner P term = some d → sc.owner = some d) ∧
       (∀ b, term = .Bound b → b ∈ sc.free.val)
     obtain ⟨st, hl, hinv⟩ := vec_inv (fun p => check.scope_term_loop.body t scopes p.1 p.2) id
       (fun l st => ∃ pre, pre ++ l = kids.val ∧ ∀ sc, st = .Ok sc → Facts pre sc)

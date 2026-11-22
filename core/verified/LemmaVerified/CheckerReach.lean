@@ -19,7 +19,7 @@ variable {S : Type}
 
 /-- The children a term evaluates in its own context. -/
 def reachKids : program.Term S → List Usize
-  | .Apply _ _ args _ => args.val.map (·.2)
+  | .Apply _ _ args _ _ => args.val.map (·.2)
   | t => (kidsOf t).map (·.1)
 
 /-- The roots of context `c` are marked in `r`. -/
@@ -33,8 +33,12 @@ structure RootsOK (P : program.Program S) (passes : List (Option Usize)) (c : Op
     r[a.val]! = true
   providers : ∀ d (hd : d < P.defs.val.length), ∀ b ∈ P.defs.val[d].providers.val, ctxOf passes b.1 = c →
     r[b.2.val]! = true
-  provides : ∀ t (ht : t < P.terms.val.length) d nm args provides, P.terms.val[t] = .Apply d nm args provides →
+  provides : ∀ t (ht : t < P.terms.val.length) d nm args provides callees, P.terms.val[t] = .Apply d nm args provides callees →
     ∀ b ∈ provides.val, ctxOf passes b.1 = c → r[b.2.val]! = true
+  origins : c = none → ∀ d (hd : d < P.defs.val.length), ∀ pd ∈ P.defs.val[d].params.val, ∀ a,
+    pd.origin = some a → r[a.val]! = true
+  scales : c = none → ∀ f (hf : f < P.families.val.length) (u : Nat) a,
+    P.families.val[f].units.val[u]? = some (.Term a) → r[a.val]! = true
 
 /-- The terms marked in `r` are those context `c` evaluates: its roots, and what every
 marked term evaluates in the same context. -/
@@ -134,45 +138,102 @@ theorem mark_preds_spec (r : alloc.vec.Vec Bool) (preds : Slice program.Pred)
 
 theorem mark_params_spec (r : alloc.vec.Vec Bool) (params : Slice program.ParamDecl)
     (ha : ∀ pd ∈ params.val, (∀ a, pd.default = some a → a.val < r.val.length) ∧
-      ∀ pr ∈ pd.preds.val, ∀ a ∈ predTerms pr, a.val < r.val.length) :
-    ∃ r', check.mark_params r params = ok r' ∧ Grows r.val r'.val ∧ ∀ pd ∈ params.val,
+      ∀ pr ∈ pd.preds.val, ∀ a ∈ predTerms pr, a.val < r.val.length)
+    (ho : ∀ pd ∈ params.val, ∀ a, pd.origin = some a → a.val < r.val.length) :
+    ∃ r', check.mark_params r params = ok r' ∧ Grows r.val r'.val ∧ (∀ pd ∈ params.val,
       (∀ a, pd.default = some a → r'.val[a.val]! = true) ∧
-        ∀ pr ∈ pd.preds.val, ∀ a ∈ predTerms pr, r'.val[a.val]! = true := by
+        ∀ pr ∈ pd.preds.val, ∀ a ∈ predTerms pr, r'.val[a.val]! = true) ∧
+      ∀ pd ∈ params.val, ∀ a, pd.origin = some a → r'.val[a.val]! = true := by
   unfold check.mark_params check.mark_params_loop
   simp only [SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter, bind_ok]
   obtain ⟨st, hl, hi⟩ := slice_inv (fun p => check.mark_params_loop.body p.1 p.2) params id
-    (fun i (x : alloc.vec.Vec Bool) => Grows r.val x.val ∧ ∀ pd ∈ params.val.take i,
+    (fun i (x : alloc.vec.Vec Bool) => Grows r.val x.val ∧ (∀ pd ∈ params.val.take i,
       (∀ a, pd.default = some a → x.val[a.val]! = true) ∧
-        ∀ pr ∈ pd.preds.val, ∀ a ∈ predTerms pr, x.val[a.val]! = true)
+        ∀ pr ∈ pd.preds.val, ∀ a ∈ predTerms pr, x.val[a.val]! = true) ∧
+      ∀ pd ∈ params.val.take i, ∀ a, pd.origin = some a → x.val[a.val]! = true)
     (by
-      intro i x hi ⟨h1, h2⟩
+      intro i x hi ⟨h1, h2, h2o⟩
       have hak := ha _ (List.getElem_mem hi)
-      generalize hpe : params.val[i] = pd at hak
-      have fin : ∀ y z : alloc.vec.Vec Bool, Grows x.val y.val → (∀ a, pd.default = some a → y.val[a.val]! = true) →
+      have hok := ho _ (List.getElem_mem hi)
+      generalize hpe : params.val[i] = pd at hak hok
+      have fin : ∀ y z w : alloc.vec.Vec Bool, Grows x.val y.val → (∀ a, pd.default = some a → y.val[a.val]! = true) →
           Grows y.val z.val → (∀ pr ∈ pd.preds.val, ∀ a ∈ predTerms pr, z.val[a.val]! = true) →
-          Grows r.val z.val ∧ ∀ pd' ∈ params.val.take (i + 1),
-            (∀ a, pd'.default = some a → z.val[a.val]! = true) ∧
-              ∀ pr ∈ pd'.preds.val, ∀ a ∈ predTerms pr, z.val[a.val]! = true := by
-        intro y z hy1 hy2 hz1 hz2
-        refine ⟨grows_trans h1 (grows_trans hy1 hz1), fun pd' hpd => ?_⟩
-        rcases (mem_take_succ params.val i hi pd').1 hpd with hpd | rfl
-        · obtain ⟨q1, q2⟩ := h2 pd' hpd
-          exact ⟨fun a h => hz1.2 _ (hy1.2 _ (q1 a h)), fun pr h a ha => hz1.2 _ (hy1.2 _ (q2 pr h a ha))⟩
-        · rw [hpe]; exact ⟨fun a h => hz1.2 _ (hy2 a h), hz2⟩
+          Grows z.val w.val → (∀ a, pd.origin = some a → w.val[a.val]! = true) →
+          Grows r.val w.val ∧ (∀ pd' ∈ params.val.take (i + 1),
+            (∀ a, pd'.default = some a → w.val[a.val]! = true) ∧
+              ∀ pr ∈ pd'.preds.val, ∀ a ∈ predTerms pr, w.val[a.val]! = true) ∧
+            ∀ pd' ∈ params.val.take (i + 1), ∀ a, pd'.origin = some a → w.val[a.val]! = true := by
+        intro y z w hy1 hy2 hz1 hz2 hw1 hw2
+        refine ⟨grows_trans h1 (grows_trans hy1 (grows_trans hz1 hw1)), fun pd' hpd => ?_, fun pd' hpd => ?_⟩
+        · rcases (mem_take_succ params.val i hi pd').1 hpd with hpd | rfl
+          · obtain ⟨q1, q2⟩ := h2 pd' hpd
+            exact ⟨fun a h => hw1.2 _ (hz1.2 _ (hy1.2 _ (q1 a h))),
+              fun pr h a ha => hw1.2 _ (hz1.2 _ (hy1.2 _ (q2 pr h a ha)))⟩
+          · rw [hpe]; exact ⟨fun a h => hw1.2 _ (hz1.2 _ (hy2 a h)), fun pr h a ha => hw1.2 _ (hz2 pr h a ha)⟩
+        · rcases (mem_take_succ params.val i hi pd').1 hpd with hpd | rfl
+          · exact fun a h => hw1.2 _ (hz1.2 _ (hy1.2 _ (h2o pd' hpd a h)))
+          · rw [hpe]; exact hw2
+      have orig : ∀ z : alloc.vec.Vec Bool, z.val.length = r.val.length →
+          ∃ w, ((match pd.origin with
+            | none => ok (cont (({ slice := params, i := i + 1 } : core.slice.iter.Iter program.ParamDecl), z))
+            | some a => do
+              let reach3 ← check.mark z a
+              ok (cont (({ slice := params, i := i + 1 } : core.slice.iter.Iter program.ParamDecl), reach3))) :
+              Result (ControlFlow (core.slice.iter.Iter program.ParamDecl × alloc.vec.Vec Bool) (alloc.vec.Vec Bool))) =
+            ok (cont (⟨params, i + 1⟩, w)) ∧ Grows z.val w.val ∧ ∀ a, pd.origin = some a → w.val[a.val]! = true := by
+        intro z hzl
+        rcases hor : pd.origin with _ | a
+        · exact ⟨z, rfl, grows_refl _, fun a h => by cases h⟩
+        · obtain ⟨w, hw, hw1, hw2, -⟩ := mark_spec z a (by rw [hzl]; exact hok a hor)
+          exact ⟨w, by simp [hw], hw1, fun a' h => by cases h; exact hw2⟩
       simp only [check.mark_params_loop.body, next_lt params i hi, bind_ok, hpe]
       rcases hdf : pd.default with _ | a
       · obtain ⟨z, hz, hz1, hz2⟩ := mark_preds_spec x (alloc.vec.Vec.deref pd.preds)
           (fun pr h a ha => by rw [h1.1]; exact hak.2 pr (by simpa using h) a ha)
-        exact ⟨z, by simp [hdf, hz], fin x z (grows_refl _) (fun a h => by rw [hdf] at h; cases h) hz1
-          (fun pr h => hz2 pr (by simpa using h))⟩
+        obtain ⟨w, hw, hw1, hw2⟩ := orig z (by rw [hz1.1, h1.1])
+        exact ⟨w, by simp [hz, hdf]; exact hw, fin x z w (grows_refl _) (fun a h => by rw [hdf] at h; cases h) hz1
+          (fun pr h => hz2 pr (by simpa using h)) hw1 hw2⟩
       · obtain ⟨y, hy, hy1, hy2, -⟩ := mark_spec x a (by rw [h1.1]; exact hak.1 a hdf)
         obtain ⟨z, hz, hz1, hz2⟩ := mark_preds_spec y (alloc.vec.Vec.deref pd.preds)
           (fun pr h a ha => by rw [hy1.1, h1.1]; exact hak.2 pr (by simpa using h) a ha)
-        exact ⟨z, by simp [hdf, hy, hz], fin y z hy1 (fun a' h => by rw [hdf] at h; cases h; exact hy2) hz1
-          (fun pr h => hz2 pr (by simpa using h))⟩)
+        obtain ⟨w, hw, hw1, hw2⟩ := orig z (by rw [hz1.1, hy1.1, h1.1])
+        exact ⟨w, by simp [hy, hz, hdf]; exact hw, fin y z w hy1 (fun a' h => by rw [hdf] at h; cases h; exact hy2) hz1
+          (fun pr h => hz2 pr (by simpa using h)) hw1 hw2⟩)
     (by intro i st hi; simp [check.mark_params_loop.body, next_ge params i hi])
-    0 r ⟨grows_refl _, by simp⟩ (Nat.zero_le _)
-  exact ⟨st, hl, hi.1, fun a h => hi.2 a (by rwa [List.take_of_length_le (Nat.le_refl _)])⟩
+    0 r ⟨grows_refl _, by simp, by simp⟩ (Nat.zero_le _)
+  exact ⟨st, hl, hi.1, fun a h => hi.2.1 a (by rwa [List.take_of_length_le (Nat.le_refl _)]),
+    fun a h => hi.2.2 a (by rwa [List.take_of_length_le (Nat.le_refl _)])⟩
+
+theorem mark_scales_spec (r : alloc.vec.Vec Bool) (units : Slice (program.Scale S))
+    (ha : ∀ (u : Nat) a, units.val[u]? = some (.Term a) → a.val < r.val.length) :
+    ∃ r', check.mark_scales r units = ok r' ∧ Grows r.val r'.val ∧
+      ∀ (u : Nat) a, units.val[u]? = some (.Term a) → r'.val[a.val]! = true := by
+  unfold check.mark_scales check.mark_scales_loop
+  simp only [SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter, bind_ok]
+  obtain ⟨st, hl, hi⟩ := slice_inv (fun p => check.mark_scales_loop.body p.1 p.2) units id
+    (fun i (x : alloc.vec.Vec Bool) => Grows r.val x.val ∧
+      ∀ (u : Nat) a, u < i → units.val[u]? = some (.Term a) → x.val[a.val]! = true)
+    (by
+      intro i x hi ⟨h1, h2⟩
+      rcases hsc : units.val[i] with s | a
+      · refine ⟨x, by simp [check.mark_scales_loop.body, next_lt units i hi, hsc], h1, fun u a hu hua => ?_⟩
+        by_cases hui : u < i
+        · exact h2 u a hui hua
+        · have : u = i := by omega
+          subst this; rw [List.getElem?_eq_getElem hi, hsc] at hua; cases hua
+      · have hal : a.val < x.val.length := by
+          rw [h1.1]; exact ha i a (by rw [List.getElem?_eq_getElem hi, hsc])
+        obtain ⟨y, hy, hy1, hy2, -⟩ := mark_spec x a hal
+        refine ⟨y, by simp [check.mark_scales_loop.body, next_lt units i hi, hsc, hy], grows_trans h1 hy1,
+          fun u a' hu hua => ?_⟩
+        by_cases hui : u < i
+        · exact hy1.2 _ (h2 u a' hui hua)
+        · have : u = i := by omega
+          subst this; rw [List.getElem?_eq_getElem hi, hsc] at hua; cases hua; exact hy2)
+    (by intro i st hi; simp [check.mark_scales_loop.body, next_ge units i hi])
+    0 r ⟨grows_refl _, fun u a hu => by omega⟩ (Nat.zero_le _)
+  refine ⟨st, hl, hi.1, fun u a hua => hi.2 u a ?_ hua⟩
+  exact (List.getElem?_eq_some_iff.1 hua).1
 
 theorem mark_results_spec (r : alloc.vec.Vec Bool) (results : Slice program.ResultDecl)
     (ha : ∀ rd ∈ results.val, rd.body.val < r.val.length) :
@@ -232,12 +293,14 @@ theorem roots_grow {P : program.Program S} {passes : List (Option Usize)} {c : O
     fun hc d hd rd hrd => hg.2 _ (h.results hc d hd rd hrd),
     fun hc g hg' a ha => hg.2 _ (h.globals hc g hg' a ha),
     fun d hd b hb hc => hg.2 _ (h.providers d hd b hb hc),
-    fun t ht d nm args provides he b hb hc => hg.2 _ (h.provides t ht d nm args provides he b hb hc)⟩
+    fun t ht d nm args provides callees he b hb hc => hg.2 _ (h.provides t ht d nm args provides callees he b hb hc),
+    fun hc d hd pd hpd a ha => hg.2 _ (h.origins hc d hd pd hpd a ha),
+    fun hc f hf u a ha => hg.2 _ (h.scales hc f hf u a ha)⟩
 
 theorem roots_of_spec (P : program.Program S) (hpre : FactsPre P) (passes : Slice (Option Usize))
     (hp : passes.val.length = P.implicits.val.length) (c : Option Usize) :
     ∃ r, check.roots_of P passes c = ok r ∧ r.val.length = P.terms.val.length ∧ RootsOK P passes.val c r.val := by
-  unfold check.roots_of check.roots_of_loop0 check.roots_of_loop1 check.roots_of_loop2
+  unfold check.roots_of check.roots_of_loop0 check.roots_of_loop1 check.roots_of_loop2 check.roots_of_loop3
   have hz : alloc.vec.from_elem core.clone.CloneBool false (alloc.vec.Vec.len P.terms) =
       ok (alloc.vec.Vec.from (List.replicate P.terms.val.length false) (by simp)) := by
     unfold alloc.vec.from_elem
@@ -249,8 +312,9 @@ theorem roots_of_spec (P : program.Program S) (hpre : FactsPre P) (passes : Slic
   obtain ⟨r1, hl1, hi1⟩ := slice_inv (fun p => check.roots_of_loop0.body passes c p.1 p.2)
     (alloc.vec.Vec.deref P.defs) id
     (fun k (x : alloc.vec.Vec Bool) => Grows r0.val x.val ∧ ∀ d (hd' : d < k) (hd : d < P.defs.val.length),
-      (c = none → ∀ pd ∈ P.defs.val[d].params.val, (∀ a, pd.default = some a → x.val[a.val]! = true) ∧
+      (c = none → ∀ pd ∈ P.defs.val[d].params.val, ((∀ a, pd.default = some a → x.val[a.val]! = true) ∧
         ∀ pr ∈ pd.preds.val, ∀ a ∈ predTerms pr, x.val[a.val]! = true) ∧
+        ∀ a, pd.origin = some a → x.val[a.val]! = true) ∧
       (c = none → ∀ rd ∈ P.defs.val[d].results.val, x.val[rd.body.val]! = true) ∧
       ∀ b ∈ P.defs.val[d].providers.val, ctxOf passes.val b.1 = c → x.val[b.2.val]! = true)
     (by
@@ -259,26 +323,30 @@ theorem roots_of_spec (P : program.Program S) (hpre : FactsPre P) (passes : Slic
       have hxl : x.val.length = P.terms.val.length := by rw [h1.1, hr0l]
       have hdef : (alloc.vec.Vec.deref P.defs).val[k] = P.defs.val[k] := by simp
       have fin : ∀ y z : alloc.vec.Vec Bool, Grows x.val y.val → Grows y.val z.val →
-          (c = none → ∀ pd ∈ P.defs.val[k].params.val, (∀ a, pd.default = some a → y.val[a.val]! = true) ∧
-            ∀ pr ∈ pd.preds.val, ∀ a ∈ predTerms pr, y.val[a.val]! = true) →
+          (c = none → ∀ pd ∈ P.defs.val[k].params.val, ((∀ a, pd.default = some a → y.val[a.val]! = true) ∧
+            ∀ pr ∈ pd.preds.val, ∀ a ∈ predTerms pr, y.val[a.val]! = true) ∧
+            ∀ a, pd.origin = some a → y.val[a.val]! = true) →
           (c = none → ∀ rd ∈ P.defs.val[k].results.val, y.val[rd.body.val]! = true) →
           (∀ b ∈ P.defs.val[k].providers.val, ctxOf passes.val b.1 = c → z.val[b.2.val]! = true) →
           Grows r0.val z.val ∧ ∀ d (hd' : d < k + 1) (hd : d < P.defs.val.length),
-            (c = none → ∀ pd ∈ P.defs.val[d].params.val, (∀ a, pd.default = some a → z.val[a.val]! = true) ∧
+            (c = none → ∀ pd ∈ P.defs.val[d].params.val, ((∀ a, pd.default = some a → z.val[a.val]! = true) ∧
               ∀ pr ∈ pd.preds.val, ∀ a ∈ predTerms pr, z.val[a.val]! = true) ∧
+              ∀ a, pd.origin = some a → z.val[a.val]! = true) ∧
             (c = none → ∀ rd ∈ P.defs.val[d].results.val, z.val[rd.body.val]! = true) ∧
             ∀ b ∈ P.defs.val[d].providers.val, ctxOf passes.val b.1 = c → z.val[b.2.val]! = true := by
         intro y z hy hz q1 q2 q3
         refine ⟨grows_trans h1 (grows_trans hy hz), fun d hd1 hd2 => ?_⟩
         by_cases hdk : d < k
         · obtain ⟨p1, p2, p3⟩ := h2 d hdk hd2
-          refine ⟨fun hc pd hpd => ⟨fun a ha => hz.2 _ (hy.2 _ ((p1 hc pd hpd).1 a ha)),
-            fun pr hpr a ha => hz.2 _ (hy.2 _ ((p1 hc pd hpd).2 pr hpr a ha))⟩,
+          refine ⟨fun hc pd hpd => ⟨⟨fun a ha => hz.2 _ (hy.2 _ ((p1 hc pd hpd).1.1 a ha)),
+            fun pr hpr a ha => hz.2 _ (hy.2 _ ((p1 hc pd hpd).1.2 pr hpr a ha))⟩,
+            fun a ha => hz.2 _ (hy.2 _ ((p1 hc pd hpd).2 a ha))⟩,
             fun hc rd hrd => hz.2 _ (hy.2 _ (p2 hc rd hrd)), fun b hb hc => hz.2 _ (hy.2 _ (p3 b hb hc))⟩
         · have : d = k := by omega
           subst this
-          exact ⟨fun hc pd hpd => ⟨fun a ha => hz.2 _ ((q1 hc pd hpd).1 a ha),
-            fun pr hpr a ha => hz.2 _ ((q1 hc pd hpd).2 pr hpr a ha)⟩,
+          exact ⟨fun hc pd hpd => ⟨⟨fun a ha => hz.2 _ ((q1 hc pd hpd).1.1 a ha),
+            fun pr hpr a ha => hz.2 _ ((q1 hc pd hpd).1.2 pr hpr a ha)⟩,
+            fun a ha => hz.2 _ ((q1 hc pd hpd).2 a ha)⟩,
             fun hc rd hrd => hz.2 _ (q2 hc rd hrd), q3⟩
       have hprov : ∀ y : alloc.vec.Vec Bool, y.val.length = P.terms.val.length →
           ∃ z, check.mark_bindings y (alloc.vec.Vec.deref P.defs.val[k].providers) passes c = ok z ∧
@@ -292,19 +360,21 @@ theorem roots_of_spec (P : program.Program S) (hpre : FactsPre P) (passes : Slic
       simp only [check.roots_of_loop0.body, next_lt _ k hk, bind_ok, hdef, same_ctx_eq]
       by_cases hc : c = none
       · subst hc
-        obtain ⟨y1, hy1, hy11, hy12⟩ := mark_params_spec x (alloc.vec.Vec.deref P.defs.val[k].params)
+        obtain ⟨y1, hy1, hy11, hy12, hy13⟩ := mark_params_spec x (alloc.vec.Vec.deref P.defs.val[k].params)
           (fun pd hpd => by
             have := hpre.params k hk' pd (by simpa using hpd)
             exact ⟨fun a ha => by have := this.1 a ha; omega, fun pr hpr a ha => by
               have := this.2 pr hpr a ha; omega⟩)
+          (fun pd hpd a ha => by have := hpre.origins k hk' pd (by simpa using hpd) a ha; omega)
         obtain ⟨y2, hy2, hy21, hy22⟩ := mark_results_spec y1 (alloc.vec.Vec.deref P.defs.val[k].results)
           (fun rd hrd => by
             have := hpre.results k hk' rd (by simpa using hrd)
             rw [hy11.1]; omega)
         obtain ⟨z, hz, hz1, hz2⟩ := hprov y2 (by rw [hy21.1, hy11.1, hxl])
         refine ⟨z, by simp [hy1, hy2, hz], fin y2 z (grows_trans hy11 hy21) hz1
-          (fun _ pd hpd => ⟨fun a ha => hy21.2 _ ((hy12 pd (by simpa using hpd)).1 a ha),
-            fun pr hpr a ha => hy21.2 _ ((hy12 pd (by simpa using hpd)).2 pr hpr a ha)⟩)
+          (fun _ pd hpd => ⟨⟨fun a ha => hy21.2 _ ((hy12 pd (by simpa using hpd)).1 a ha),
+            fun pr hpr a ha => hy21.2 _ ((hy12 pd (by simpa using hpd)).2 pr hpr a ha)⟩,
+            fun a ha => hy21.2 _ (hy13 pd (by simpa using hpd) a ha)⟩)
           (fun _ rd hrd => hy22 rd (by simpa using hrd)) hz2⟩
       · obtain ⟨z, hz, hz1, hz2⟩ := hprov x hxl
         refine ⟨z, by simp [hc, hz], fin x z (grows_refl _) hz1 (fun h => absurd h hc) (fun h => absurd h hc) hz2⟩)
@@ -343,47 +413,73 @@ theorem roots_of_spec (P : program.Program S) (hpre : FactsPre P) (passes : Slic
       · refine ⟨x, by simp [hc], h1, fun g hg1 hg2 a' hc' _ => absurd hc' hc⟩)
     (by intro k x hk; simp [check.roots_of_loop1.body, next_ge _ k hk])
     0 r1 ⟨grows_refl _, fun g hg => by omega⟩ (Nat.zero_le _)
+  -- families
+  obtain ⟨r2f, hl2f, hi2f⟩ := slice_inv (fun p => check.roots_of_loop2.body c p.1 p.2)
+    (alloc.vec.Vec.deref P.families) id
+    (fun k (x : alloc.vec.Vec Bool) => Grows r2.val x.val ∧ ∀ f (hf' : f < k) (hf : f < P.families.val.length)
+      (u : Nat) a, c = none → P.families.val[f].units.val[u]? = some (.Term a) → x.val[a.val]! = true)
+    (by
+      intro k x hk ⟨h1, h2⟩
+      have hk' : k < P.families.val.length := by simpa using hk
+      have hxl : x.val.length = P.terms.val.length := by rw [h1.1, hi2.1.1, hi1.1.1, hr0l]
+      have hfam : (alloc.vec.Vec.deref P.families).val[k] = P.families.val[k] := by simp
+      simp only [check.roots_of_loop2.body, next_lt _ k hk, bind_ok, hfam, same_ctx_eq]
+      by_cases hc : c = none
+      · subst hc
+        obtain ⟨y, hy, hy1, hy2⟩ := mark_scales_spec x (alloc.vec.Vec.deref P.families.val[k].units)
+          (fun u a hua => by have := (hpre.families k hk').2 u a (by simpa using hua); omega)
+        refine ⟨y, by simp [hy], grows_trans h1 hy1, fun f hf1 hf2 u a _ hua => ?_⟩
+        by_cases hfk : f < k
+        · exact hy1.2 _ (h2 f hfk hf2 u a rfl hua)
+        · have : f = k := by omega
+          subst this; exact hy2 u a (by simpa using hua)
+      · refine ⟨x, by simp [hc], h1, fun f hf1 hf2 u a hc' _ => absurd hc' hc⟩)
+    (by intro k x hk; simp [check.roots_of_loop2.body, next_ge _ k hk])
+    0 r2 ⟨grows_refl _, fun f hf => by omega⟩ (Nat.zero_le _)
   -- terms
-  obtain ⟨r3, hl3, hi3⟩ := slice_inv (fun p => check.roots_of_loop2.body passes c p.1 p.2)
+  obtain ⟨r3, hl3, hi3⟩ := slice_inv (fun p => check.roots_of_loop3.body passes c p.1 p.2)
     (alloc.vec.Vec.deref P.terms) id
-    (fun k (x : alloc.vec.Vec Bool) => Grows r2.val x.val ∧ ∀ t (ht' : t < k) (ht : t < P.terms.val.length)
-      d nm args provides, P.terms.val[t] = .Apply d nm args provides →
+    (fun k (x : alloc.vec.Vec Bool) => Grows r2f.val x.val ∧ ∀ t (ht' : t < k) (ht : t < P.terms.val.length)
+      d nm args provides callees, P.terms.val[t] = .Apply d nm args provides callees →
       ∀ b ∈ provides.val, ctxOf passes.val b.1 = c → x.val[b.2.val]! = true)
     (by
       intro k x hk ⟨h1, h2⟩
       have hk' : k < P.terms.val.length := by simpa using hk
-      have hxl : x.val.length = P.terms.val.length := by rw [h1.1, hi2.1.1, hi1.1.1, hr0l]
+      have hxl : x.val.length = P.terms.val.length := by rw [h1.1, hi2f.1.1, hi2.1.1, hi1.1.1, hr0l]
       have hget : (alloc.vec.Vec.deref P.terms).val[k] = P.terms.val[k] := by simp
-      simp only [check.roots_of_loop2.body, next_lt _ k hk, bind_ok, hget]
-      rcases hte : P.terms.val[k] with _ | _ | _ | _ | _ | _ | _ | ⟨d, nm, args, provides⟩
-      all_goals try exact ⟨x, rfl, h1, fun t ht1 ht2 d nm args provides he => by
+      simp only [check.roots_of_loop3.body, next_lt _ k hk, bind_ok, hget]
+      rcases hte : P.terms.val[k] with _ | _ | _ | _ | _ | _ | _ | ⟨d, nm, args, provides, callees⟩
+      all_goals try exact ⟨x, rfl, h1, fun t ht1 ht2 d nm args provides callees he => by
         by_cases htk : t < k
-        · exact h2 t htk ht2 d nm args provides he
+        · exact h2 t htk ht2 d nm args provides callees he
         · have : t = k := by omega
           subst this; rw [hte] at he; cases he⟩
-      obtain ⟨-, -, hpv⟩ := hpre.applies k hk' d nm args provides hte
+      obtain ⟨-, -, hpv⟩ := hpre.applies k hk' d nm args provides callees hte
       obtain ⟨y, hy, hy1, hy2⟩ := mark_bindings_spec x (alloc.vec.Vec.deref provides) passes c
         (fun b hb => by have := hpv b (by simpa using hb); exact ⟨by omega, by omega⟩)
-      refine ⟨y, by simp [hy], grows_trans h1 hy1, fun t ht1 ht2 d' nm' args' provides' he => ?_⟩
+      refine ⟨y, by simp [hy], grows_trans h1 hy1, fun t ht1 ht2 d' nm' args' provides' callees' he => ?_⟩
       by_cases htk : t < k
-      · exact fun b hb hc => hy1.2 _ (h2 t htk ht2 d' nm' args' provides' he b hb hc)
+      · exact fun b hb hc => hy1.2 _ (h2 t htk ht2 d' nm' args' provides' callees' he b hb hc)
       · have : t = k := by omega
         subst this
         rw [hte] at he
         simp only [program.Term.Apply.injEq] at he
-        obtain ⟨-, -, -, rfl⟩ := he
+        obtain ⟨-, -, -, rfl, -⟩ := he
         exact fun b hb hc => hy2 b (by simpa using hb) hc)
-    (by intro k x hk; simp [check.roots_of_loop2.body, next_ge _ k hk])
-    0 r2 ⟨grows_refl _, fun t ht => by omega⟩ (Nat.zero_le _)
-  refine ⟨r3, ?_, by rw [hi3.1.1, hi2.1.1, hi1.1.1, hr0l], ?_⟩
-  · simp only [hl1, id, bind_ok, hl2, hl3]
-  · have g23 := hi3.1
+    (by intro k x hk; simp [check.roots_of_loop3.body, next_ge _ k hk])
+    0 r2f ⟨grows_refl _, fun t ht => by omega⟩ (Nat.zero_le _)
+  refine ⟨r3, ?_, by rw [hi3.1.1, hi2f.1.1, hi2.1.1, hi1.1.1, hr0l], ?_⟩
+  · simp only [hl1, id, bind_ok, hl2, hl2f, hl3]
+  · have g3 := hi3.1
+    have g23 := grows_trans hi2f.1 g3
     have g13 := grows_trans hi2.1 g23
     refine ⟨fun hc d hd pd hpd => ?_, fun hc d hd rd hrd => g13.2 _ ((hi1.2 d (by simpa using hd) hd).2.1 hc rd hrd),
       fun hc g hg a ha => g23.2 _ (hi2.2 g (by simpa using hg) hg a hc ha),
       fun d hd b hb hc => g13.2 _ ((hi1.2 d (by simpa using hd) hd).2.2 b hb hc),
-      fun t ht d nm args provides he b hb hc => hi3.2 t (by simpa using ht) ht d nm args provides he b hb hc⟩
-    obtain ⟨p1, p2⟩ := (hi1.2 d (by simpa using hd) hd).1 hc pd hpd
+      fun t ht d nm args provides callees he b hb hc => hi3.2 t (by simpa using ht) ht d nm args provides callees he b hb hc,
+      fun hc d hd pd hpd a ha => g13.2 _ (((hi1.2 d (by simpa using hd) hd).1 hc pd hpd).2 a ha),
+      fun hc f hf u a ha => g3.2 _ (hi2f.2 f (by simpa using hf) hf u a hc ha)⟩
+    obtain ⟨p1, p2⟩ := ((hi1.2 d (by simpa using hd) hd).1 hc pd hpd).1
     exact ⟨fun a ha => g13.2 _ (p1 a ha), fun pr hpr a ha => g13.2 _ (p2 pr hpr a ha)⟩
 
 /-! ## Reaching -/
@@ -422,12 +518,12 @@ theorem mark_kids_loop
   · exact Or.inl h
   · exact Or.inr ⟨k, by rwa [List.take_of_length_le (Nat.le_refl _)] at hk, hka⟩
 
-theorem reachKids_apply (d nm : Usize) (args provides : alloc.vec.Vec (Usize × Usize)) :
-    reachKids (program.Term.Apply d nm args provides : program.Term S) = args.val.map (·.2) := rfl
+theorem reachKids_apply (d nm : Usize) (args provides : alloc.vec.Vec (Usize × Usize)) (callees : alloc.vec.Vec (program.CalleeLit S)) :
+    reachKids (program.Term.Apply d nm args provides callees : program.Term S) = args.val.map (·.2) := rfl
 
-theorem reachKids_other (term : program.Term S) (h : ∀ d nm args provides, term ≠ .Apply d nm args provides) :
+theorem reachKids_other (term : program.Term S) (h : ∀ d nm args provides callees, term ≠ .Apply d nm args provides callees) :
     reachKids term = (kidsOf term).map (·.1) := by
-  cases term <;> first | rfl | exact absurd rfl (h _ _ _ _)
+  cases term <;> first | rfl | exact absurd rfl (h _ _ _ _ _)
 
 theorem mark_children_spec (r : alloc.vec.Vec Bool) (term : program.Term S) (t : Usize)
     (ha : ∀ k ∈ kidsOf term, k.1.val < r.val.length) :
@@ -435,8 +531,8 @@ theorem mark_children_spec (r : alloc.vec.Vec Bool) (term : program.Term S) (t :
       (∀ k ∈ reachKids term, r'.val[k.val]! = true) ∧
       ∀ a, r'.val[a]! = true → r.val[a]! = true ∨ ∃ k ∈ reachKids term, k.val = a := by
   unfold check.mark_children
-  by_cases hap : ∃ d nm args provides, term = .Apply d nm args provides
-  · obtain ⟨d, nm, args, provides, rfl⟩ := hap
+  by_cases hap : ∃ d nm args provides callees, term = .Apply d nm args provides callees
+  · obtain ⟨d, nm, args, provides, callees, rfl⟩ := hap
     obtain ⟨x, hx, hxv⟩ := kids_pairs_spec (alloc.vec.Vec.new Kid) (alloc.vec.Vec.deref args) t
     cases x with
     | Err e => exact ⟨.Err e, by simp [check.is_apply, check.arg_kids, hx], fun r' h => by cases h⟩
@@ -467,10 +563,10 @@ theorem mark_children_spec (r : alloc.vec.Vec Bool) (term : program.Term S) (t :
         · simp only [deref_val, hk, List.mem_map] at hkm
           obtain ⟨p, hp, rfl⟩ := hkm
           exact Or.inr ⟨p.2, List.mem_map.2 ⟨p, hp, rfl⟩, hka⟩
-  · have hne : ∀ d nm args provides, term ≠ .Apply d nm args provides := fun d nm args provides h =>
-      hap ⟨d, nm, args, provides, h⟩
+  · have hne : ∀ d nm args provides callees, term ≠ .Apply d nm args provides callees := fun d nm args provides callees h =>
+      hap ⟨d, nm, args, provides, callees, h⟩
     have hia : check.is_apply term = ok false := by
-      cases term <;> first | rfl | exact absurd rfl (hne _ _ _ _)
+      cases term <;> first | rfl | exact absurd rfl (hne _ _ _ _ _)
     obtain ⟨x, hx, hxv⟩ := children_spec term t
     cases x with
     | Err e => exact ⟨.Err e, by simp [hia, hx], fun r' h => by cases h⟩
@@ -503,13 +599,13 @@ def ReachInv (P : program.Program S) (r0 : List Bool) (k : Nat) (r : List Bool) 
 theorem reach_kids_lt (P : program.Program S) (hpre : FactsPre P) (t : Nat) (ht : t < P.terms.val.length) :
     ∀ x ∈ reachKids P.terms.val[t], x.val < t := by
   intro x hx
-  by_cases hap : ∃ d nm args provides, P.terms.val[t] = .Apply d nm args provides
-  · obtain ⟨d, nm, args, provides, he⟩ := hap
+  by_cases hap : ∃ d nm args provides callees, P.terms.val[t] = .Apply d nm args provides callees
+  · obtain ⟨d, nm, args, provides, callees, he⟩ := hap
     rw [he, reachKids_apply] at hx
     simp only [List.mem_map] at hx
     obtain ⟨p, hp, rfl⟩ := hx
-    exact ((hpre.applies t ht d nm args provides he).2.1 p hp).2
-  · rw [reachKids_other _ (fun d nm args provides h => hap ⟨d, nm, args, provides, h⟩)] at hx
+    exact ((hpre.applies t ht d nm args provides callees he).2.1 p hp).2
+  · rw [reachKids_other _ (fun d nm args provides callees h => hap ⟨d, nm, args, provides, callees, h⟩)] at hx
     simp only [List.mem_map] at hx
     obtain ⟨k, hk, rfl⟩ := hx
     exact hpre.kids t ht k hk
@@ -517,7 +613,7 @@ theorem reach_kids_lt (P : program.Program S) (hpre : FactsPre P) (t : Nat) (ht 
 theorem reach_of_loop_spec (P : program.Program S) (hpre : FactsPre P) (r0 : List Bool) :
     ∀ n (t : Usize) (st : core.result.Result (alloc.vec.Vec Bool) check.Rejection), t.val = n →
       n ≤ P.terms.val.length → (∀ r, st = .Ok r → ReachInv P r0 n r.val) →
-      ∃ x, check.reach_of_loop P.terms P.defs P.implicits P.binders P.names st t = ok x ∧
+      ∃ x, check.reach_of_loop P.terms P.defs P.implicits P.binders P.names P.families st t = ok x ∧
         ∀ r, x = .Ok r → ReachInv P r0 0 r.val := by
   intro n
   induction n with

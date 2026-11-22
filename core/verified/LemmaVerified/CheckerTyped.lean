@@ -119,21 +119,34 @@ theorem typed_terms (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
         obtain ⟨rd, hrd, rfl⟩ := h4
         rw [← h5]
         exact .result rfl (abs_def_get P h1) (abs_result_get P hrd)
-  | Apply d nm args provides =>
-    obtain ⟨dd, hdd, hargs, hprov, hty'⟩ := htl
+  | Apply d nm args provides callees =>
+    obtain ⟨dd, hdd, hargs, hprov, hty', hcal⟩ := htl
     obtain ⟨es, rfl, hd⟩ := hty' ty hty
     refine .apply (abs_def_get P hdd) hd ?_ ?_ ?_
-    · intro p hp pd hpd _
-      simp only [List.mem_map] at hp
-      obtain ⟨a, ha, rfl⟩ := hp
-      obtain ⟨pd0, hpd0, hs⟩ := hargs a ha
-      rw [abs_param_get P hpd0] at hpd
-      cases hpd
-      exact child a.2 _ (by simp [kidsOf]; exact Or.inl ⟨a.1, ha⟩) hs
-    · intro p hp pd _ hc
-      simp only [List.mem_map] at hp
-      obtain ⟨a, _, rfl⟩ := hp
-      exact (absT_not_callee P _ _ hc).elim
+    · intro p hp pd hpd hnc
+      rcases List.mem_append.1 hp with hp | hp
+      · simp only [List.mem_map] at hp
+        obtain ⟨a, ha, rfl⟩ := hp
+        obtain ⟨pd0, hpd0, hs⟩ := hargs a ha
+        rw [abs_param_get P hpd0] at hpd
+        cases hpd
+        exact child a.2 _ (by simp [kidsOf]; exact Or.inl ⟨a.1, ha⟩) hs
+      · simp only [List.mem_map] at hp
+        obtain ⟨c, _, rfl⟩ := hp
+        exact (hnc ⟨_, _, _, _, rfl⟩).elim
+    · intro p hp pd hpd hc
+      rcases List.mem_append.1 hp with hp | hp
+      · simp only [List.mem_map] at hp
+        obtain ⟨a, _, rfl⟩ := hp
+        exact (absT_not_callee P _ _ hc).elim
+      · simp only [List.mem_map] at hp
+        obtain ⟨c, hcm, rfl⟩ := hp
+        obtain ⟨fam, pd0, sz, ⟨hfam, hu⟩, hk, ho, hpd0, hpt⟩ := hcal c hcm
+        simp only [absCallee] at hpd
+        rw [abs_param_get P hpd0] at hpd
+        cases hpd
+        exact ⟨c.n, c.family.val, c.unit.val, none, absFamily P fam, sz, rfl, abs_family_get P hfam,
+          by rw [← ho]; rfl, by rw [absFamily_units_len]; exact hu, hfits _ _ hk, hpt⟩
     · intro p hp ty' hty''
       simp only [List.mem_map] at hp
       obtain ⟨a, ha, rfl⟩ := hp
@@ -269,5 +282,126 @@ theorem typed_terms (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
   | Append l r =>
     obtain ⟨hl, hr, te, rfl⟩ := htl ty hty
     exact .append (child l _ (by simp [kidsOf]) hl) (child r _ (by simp [kidsOf]) hr)
+  | MeasLit n f u o w =>
+    obtain ⟨fam, ⟨hfam, hu⟩, hk, hown, hty'⟩ := htl
+    rw [hty' ty hty]
+    have hu' : u.val < (absFamily P fam).units.length := by rw [absFamily_units_len]; exact hu
+    cases o with
+    | Static =>
+      obtain ⟨rfl, hst⟩ := hown
+      exact .measLitStatic (abs_family_get P hfam) (by rw [absFamily_static]; exact hst) hu' (hfits _ _ hk)
+    | Frame =>
+      have hown' : scopes[i.val]!.owner = some fam.owner := hso.base_owner fam.owner (by
+        simp [baseOwner, frameOwnerL, famOwner, hfam])
+      exact .measLitSelf (abs_family_get P hfam) (by simp [absFamily, hΓ.1 _ hown']) hu' (hfits _ _ hk)
+    | Term =>
+      obtain ⟨c, rfl, hc⟩ := hown
+      exact .measLitTerm (abs_family_get P hfam)
+        (child c _ (by simp [kidsOf, optKid]) hc)
+        hu' (hfits _ _ hk)
+  | Conv e f u b =>
+    obtain ⟨fam, sz, ⟨hfam, hu⟩, hse, hdyn, hty'⟩ := htl
+    rw [hty' ty hty]
+    have hu' : u.val < (absFamily P fam).units.length := by rw [absFamily_units_len]; exact hu
+    have := LemmaCore.Typed.conv (P := absProgram P) (pr := pr) (T := typingOf inst) (toNum := b)
+      (child e _ (by simp [kidsOf]) hse) (abs_family_get P hfam) hu'
+      (fun t ht => by obtain ⟨a, ha, -⟩ := absFamily_term P fam u.val t ht; exact hdyn a ha)
+    cases b <;> exact this
+  | Mop o ts r w =>
+    obtain ⟨args, bases, rt, hlen, hsem, honef, hbv, hop, hmop⟩ := htl
+    have hts : ∀ p ∈ (ts.val.map (absT P m')).zip (args.val.map absTy),
+        LemmaCore.Typed (absProgram P) pr (typingOf inst) Γ p.1 p.2 := by
+      refine zip_typed (fun k h1 h2 => ?_)
+      simp only [List.getElem_map]
+      exact child _ _ (by simp [kidsOf]) (hsem k (by simpa using h1) (by simpa using h2))
+    have hlen' : (ts.val.map (absT P m')).length = (args.val.map absTy).length := by simp [hlen]
+    have hbase : bases.val.map absTy = (args.val.map absTy).map (LemmaCore.baseTy (typingOf inst)) := by
+      rw [hbv, List.map_map, List.map_map]
+      congr 1
+      funext a
+      exact baseTyP_abs (typingOf inst) rfl a
+    have hopT : ∀ r', absTy rt = r' → (typingOf inst).opTy (absOp o)
+        ((args.val.map absTy).map (LemmaCore.baseTy (typingOf inst))) r' :=
+      fun r' hr' => ⟨o, alloc.vec.Vec.deref bases, rt, rfl, by simpa using hbase, hop, hr'⟩
+    cases r with
+    | Plain =>
+      obtain ⟨rfl, hty'⟩ := hmop
+      rw [hty' ty hty]
+      exact .mopPlain hlen' hts honef (hopT _ rfl)
+    | Keep k =>
+      obtain ⟨rfl, hrt, F, sz, hk, hty'⟩ := hmop
+      rw [hty' ty hty]
+      exact .mopKeep hlen' hts hk honef (hopT _ hrt)
+    | Loose u =>
+      obtain ⟨rfl, hrt, f, fam, hmf, ⟨hfam, hu⟩, hty'⟩ := hmop
+      rw [hty' ty hty]
+      exact .mopLoose hlen' hts hmf (abs_family_get P hfam) (by rw [absFamily_units_len]; exact hu) honef (hopT _ hrt)
+    | Fresh g u own =>
+      obtain ⟨hrt, fam, ⟨hfam, hu⟩, hown, hty'⟩ := hmop
+      rw [hty' ty hty]
+      have hu' : u.val < (absFamily P fam).units.length := by rw [absFamily_units_len]; exact hu
+      cases own with
+      | Static =>
+        obtain ⟨rfl, hst⟩ := hown
+        exact .mopFresh hlen' hts (abs_family_get P hfam) hu' honef (hopT _ hrt)
+          (Or.inl ⟨rfl, by rw [absFamily_static]; exact hst⟩)
+      | Frame =>
+        obtain rfl := hown
+        have hown' : scopes[i.val]!.owner = some fam.owner := hso.base_owner fam.owner (by
+          simp [baseOwner, freshOwnerL, frameOwnerL, famOwner, hfam])
+        exact .mopFresh hlen' hts (abs_family_get P hfam) hu' honef (hopT _ hrt)
+          (Or.inr ⟨rfl, by simp [absFamily, hΓ.1 _ hown']⟩)
+      | Term =>
+        obtain ⟨c, rfl, hc⟩ := hown
+        exact .mopFreshTerm hlen' hts (abs_family_get P hfam) hu' honef (hopT _ hrt)
+          (child c _ (by simp [kidsOf, optKid]) hc)
+  | Mfold k l b bd r z =>
+    obtain ⟨te, f, sz, hop, hbs, hml⟩ := htl
+    obtain ⟨hl, hbsm, hbty⟩ := listop l b te (by simp [kidsOf]) hop
+    have bd' : LemmaCore.Typed (absProgram P) pr (typingOf inst) (Γ.push b.val (absTy te)) (absT P m' bd)
+        (.measure f.val sz) := by
+      have := body bd b _ (by simp [kidsOf]) hbs
+      rwa [hbty] at this
+    have zero : ∀ zc, z = some zc → Sem (syns.take i.val)[zc.val]! (.measure f.val true) →
+        LemmaCore.Typed (absProgram P) pr (typingOf inst) Γ (absT P m' zc) (.measure f.val true) :=
+      fun zc hz hs => child zc _ (by simp [kidsOf, optKid, hz]) hs
+    cases k with
+    | Min =>
+      obtain ⟨-, hty'⟩ := hml
+      rw [hty' ty hty]
+      exact .mfoldPick (Or.inl rfl) hl hbsm bd'
+    | Max =>
+      obtain ⟨-, hty'⟩ := hml
+      rw [hty' ty hty]
+      exact .mfoldPick (Or.inr rfl) hl hbsm bd'
+    | Sum =>
+      obtain ⟨⟨zc, rfl, -, hzs⟩, hsum⟩ := hml
+      cases r with
+      | Keep x =>
+        rw [hsum ty hty]
+        exact .mfoldSumKeep hl hbsm bd' (zero zc rfl hzs)
+      | Loose u =>
+        obtain ⟨rfl, ⟨fam, hfam, hu⟩, hty'⟩ := hsum
+        rw [hty' ty hty]
+        exact .mfoldSumLoose hl hbsm bd' (zero zc rfl hzs) (abs_family_get P hfam)
+          (by rw [absFamily_units_len]; exact hu)
+      | Plain => exact hsum.elim
+      | Fresh _ _ _ => exact hsum.elim
+    | Avg =>
+      obtain ⟨rfl, hsum⟩ := hml
+      cases r with
+      | Keep x =>
+        rw [hsum ty hty]
+        exact .mfoldAvgKeep hl hbsm bd'
+      | Loose u =>
+        obtain ⟨rfl, ⟨fam, hfam, hu⟩, hty'⟩ := hsum
+        rw [hty' ty hty]
+        exact .mfoldAvgLoose hl hbsm bd' (abs_family_get P hfam) (by rw [absFamily_units_len]; exact hu)
+      | Plain => exact hsum.elim
+      | Fresh _ _ _ => exact hsum.elim
+    | Product => exact hml.elim
+    | Count => exact hml.elim
+    | Any => exact hml.elim
+    | All => exact hml.elim
 
 end LemmaVerified

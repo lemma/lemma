@@ -31,7 +31,13 @@ def rankOf (R : check.Ranks) : LemmaCore.Member → Nat
   | .implicit g => match R.implicits.val[g]? with
     | some x => x.val
     | none => 0
-  | .scale _ _ => 0
+  | .scale f u => match R.scales.val[f]? with
+    | some v => match v.val[u]? with
+      | some x => x.val
+      | none => 0
+    | none => 0
+
+theorem rankOf_scale (R : check.Ranks) (f u : Usize) : rankOf R (.scale f.val u.val) = rs R f u := rfl
 
 theorem rankOf_param (R : check.Ranks) (d i : Usize) : rankOf R (.param d.val i.val) = rp R d i := rfl
 theorem rankOf_result (R : check.Ranks) (d i : Usize) : rankOf R (.result d.val i.val) = rr R d i := rfl
@@ -72,11 +78,14 @@ theorem passOf_abs (P : program.Program S) (g : Usize) (hg : g.val < P.implicits
     simp only [absRoot, hn, List.getElem?_eq_getElem hal]
     generalize P.terms.val[a.val] = tm
     cases tm
-    case Apply d nm args provides =>
+    case Apply d nm args provides callees =>
       simp only [absNode]
       rcases hargs : args.val with _ | ⟨x, xs⟩
-      · rcases hprov : provides.val with _ | ⟨y, ys⟩
-        · simp only [List.map_nil, true_and]
+      · rcases hcal : callees.val with _ | ⟨z, zs⟩
+        swap
+        · simp
+        rcases hprov : provides.val with _ | ⟨y, ys⟩
+        · simp only [List.map_nil, true_and, List.nil_append]
           rcases ty with ⟨lists, base⟩
           by_cases hl : lists.val = 0
           · have hl' : lists = 0#usize := (usize_eq_iff _ _).2 hl
@@ -84,6 +93,7 @@ theorem passOf_abs (P : program.Program S) (g : Usize) (hg : g.val < P.implicits
             cases base with
             | Bool => simp [absTy, wrap, absBase]
             | Scalar k => simp [absTy, wrap, absBase]
+            | Measure f sz => simp [absTy, wrap, absBase]
             | Inst ds =>
               simp only [absTy, absBase, ids]
               have hw : wrap (0#usize).val (LemmaCore.Ty.inst (ds.val.map (·.val))) =
@@ -131,6 +141,7 @@ structure RankFacts (inst : program.Scalar S) (P : program.Program S) (lists : L
     (R : check.Ranks) (ah hs : List Usize) : Prop where
   terms : TermsOK inst P lists scopes syns
   members : MembersOK P scopes syns
+  families : FamiliesOK inst P scopes syns
   factsN : FactsN P syns lists F
   passes : ∀ g : Usize, g.val < P.implicits.val.length → F.passes.val[g.val]! = passC P g
   shapes : ShapesOK P F.passes.val
@@ -161,10 +172,10 @@ theorem ctx_reach_ok (hK : RankFacts inst P lists scopes syns F B R ah hs) (c : 
 
 theorem ctx_raise (hK : RankFacts inst P lists scopes syns F B R ah hs) (c : Option Usize)
     (hc : CtxValid P F.passes.val c) (t : Nat) (ht : t < P.terms.val.length) (d nm : Usize)
-    (args provides : alloc.vec.Vec (Usize × Usize)) (he : P.terms.val[t] = .Apply d nm args provides)
+    (args provides : alloc.vec.Vec (Usize × Usize)) (callees : alloc.vec.Vec (program.CalleeLit S)) (he : P.terms.val[t] = .Apply d nm args provides callees)
     (hr : (cReach F c)[t]! = true) :
     ∀ b ∈ args.val, ((cN B.needs.val B.pass_needs.val c)[b.2.val]!).val ≤ rp R d b.1 := by
-  obtain ⟨h1, h2, -⟩ := hK.raise.applies t ht d nm args provides he
+  obtain ⟨h1, h2, -⟩ := hK.raise.applies t ht d nm args provides callees he
   cases c with
   | none => exact h1 hr
   | some g => exact h2 g hc.1 hr
@@ -179,6 +190,14 @@ theorem ctxOf_valid (passes : List (Option Usize)) (g : Usize) (hg : g.val < P.i
 end Ctx
 
 /-! ## The ranking of terms -/
+
+/-- A measure literal is ranked at every type. -/
+theorem bnd_measLit_any {P : LemmaCore.Program S program.ScalarKind} {Q : LemmaCore.Cfg} {α : Nat}
+    {pt : Option Nat} {Γ : LemmaCore.RCtx program.ScalarKind} {ρ : Nat} {n : S} {F u : Nat}
+    {o : LemmaCore.OwnKind} {w : Option (LemmaCore.Term S)} {ty ty' : LTy}
+    (h : LemmaCore.Bnd P Q α pt Γ ρ (.measLit n F u o w) ty) : LemmaCore.Bnd P Q α pt Γ ρ (.measLit n F u o w) ty' := by
+  cases h with
+  | measLit h1 h2 => exact .measLit h1 h2
 
 theorem take_get_lt {T : Type} [Inhabited T] (l : List T) (t r : Nat) (h : r < t) : (l.take t)[r]! = l[r]! :=
   take_get! l t r h
@@ -203,7 +222,7 @@ theorem ranked_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.n
   rw [absT_succ P m' i hi]
   have hT := hK.terms
   have hM := hK.members
-  have hpre := facts_pre inst P lists scopes syns hT hM
+  have hpre := facts_pre inst P lists scopes syns hT hM hK.families
   obtain ⟨hso, htl⟩ := hT.2.2 i.val hi
   have hNc := ctx_needs_ok hK c hc
   have hN0 := hK.bounds.needs
@@ -222,8 +241,8 @@ theorem ranked_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.n
   have hahk : ∀ k ∈ kidsOf P.terms.val[i.val], (ah[k.1.val]!).val ≤ α := fun k hk =>
     Nat.le_trans (hK.heights.kids i.val hi k hk) hα
   -- a non-application evaluates all its children in its own context
-  have kid_reach : ∀ k ∈ kidsOf P.terms.val[i.val], (∀ d nm args provides,
-      P.terms.val[i.val] ≠ .Apply d nm args provides) → (cReach F c)[k.1.val]! = true := by
+  have kid_reach : ∀ k ∈ kidsOf P.terms.val[i.val], (∀ d nm args provides callees,
+      P.terms.val[i.val] ≠ .Apply d nm args provides callees) → (cReach F c)[k.1.val]! = true := by
     intro k hk hne
     exact hkids k.1 (by rw [reachKids_other _ hne]; exact List.mem_map.2 ⟨k, hk, rfl⟩)
   -- the bound the term is checked at: in context `c`, or strict
@@ -251,10 +270,10 @@ theorem ranked_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.n
     · exact Or.inr h
   generalize hterm : P.terms.val[i.val] = term at hso htl hnlc hnl0 hloc hkids hahk kid_reach
   have hlt : ∀ (k : Kid), k ∈ kidsOf term → k.1.val < i.val := fun k hk => hso.lt k hk
-  have hne_app : (∀ d nm args provides, term ≠ .Apply d nm args provides) →
+  have hne_app : (∀ d nm args provides callees, term ≠ .Apply d nm args provides callees) →
       ∀ k ∈ kidsOf term, (cReach F c)[k.1.val]! = true := fun hne k hk => kid_reach k hk hne
   -- a child read in the same context and binders, at a bound at least its own
-  have child : (∀ d nm args provides, term ≠ .Apply d nm args provides) → ∀ (c' : Usize) ty' ρ',
+  have child : (∀ d nm args provides callees, term ≠ .Apply d nm args provides callees) → ∀ (c' : Usize) ty' ρ',
       (c', none) ∈ kidsOf term → Sem (syns.take i.val)[c'.val]! ty' →
       ((needs0.take i.val)[c'.val]!).val ≤ ρ' →
       LemmaCore.Bnd (absProgram P) Q α (c.map (·.val)) Γ ρ' (absT P m' c') ty' := by
@@ -266,7 +285,7 @@ theorem ranked_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.n
     exact IH c' hc' (hne_app hne _ hk) Γ ρ' α (ctxR_child hso hΓ (c', none) hk rfl) (hchild_or c' ρ' hr)
       (hahk _ hk) ty' hs'
   -- a list operator with list `l`, binder `b` and body `bd`
-  have listop : (∀ d nm args provides, term ≠ .Apply d nm args provides) → ∀ (l b bd : Usize) (te : program.Ty),
+  have listop : (∀ d nm args provides callees, term ≠ .Apply d nm args provides callees) → ∀ (l b bd : Usize) (te : program.Ty),
       (l, none) ∈ kidsOf term → (bd, some b) ∈ kidsOf term →
       ListOp (syns.take i.val) lists l b te →
       ((lneedsOf c0 needs0 B.needs.val i.val)[l.val]!).val < (needs0[i.val]!).val →
@@ -334,8 +353,8 @@ theorem ranked_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.n
     rw [hbt]
     rfl
   | Project r fl =>
-    have hne : ∀ d nm args provides, (program.Term.Project r fl : program.Term S) ≠ .Apply d nm args provides :=
-      fun _ _ _ _ h => by cases h
+    have hne : ∀ d nm args provides callees, (program.Term.Project r fl : program.Term S) ≠ .Apply d nm args provides callees :=
+      fun _ _ _ _ _ h => by cases h
     obtain ⟨hfl, ds, fty, hds, hdsne, hfields, hft⟩ := htl
     obtain ⟨hnr, hnf⟩ := hloc
     rw [hft ty hty]
@@ -460,16 +479,43 @@ theorem ranked_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.n
       obtain ⟨x, hx, rfl⟩ := mem_ids hd
       exact field x hx dd' ft hdd' hft' ρ (fun dd fld h1 h2 => by
         have := (hrank x hx dd fld h1 h2).2 hrel; omega)
-  | Apply d nm args provides =>
-    obtain ⟨dd, hdd, hargs, hprov, hty'⟩ := htl
+  | Apply d nm args provides callees =>
+    obtain ⟨dd, hdd, hargs, hprov, hty', hcal⟩ := htl
     obtain ⟨es, rfl, hd⟩ := hty' ty hty
     have hdl : d.val < P.defs.val.length := (List.getElem?_eq_some_iff.1 hdd).1
-    have hcr := ctx_raise hK c hc i.val hi d nm args provides hterm hreach
-    obtain ⟨-, -, hrp⟩ := hK.raise.applies i.val hi d nm args provides hterm
+    have hdde : P.defs.val[d.val] = dd := (List.getElem?_eq_some_iff.1 hdd).2
+    have hcr := ctx_raise hK c hc i.val hi d nm args provides callees hterm hreach
+    obtain ⟨-, -, hrp⟩ := hK.raise.applies i.val hi d nm args provides callees hterm
     refine .apply ?_ hd ?_ ?_ ?_
     · rw [hQh]
-      exact Nat.lt_of_lt_of_le (hK.heights.applies i.val hi d nm args provides hterm) hα
+      exact Nat.lt_of_lt_of_le (hK.heights.applies i.val hi d nm args provides callees hterm) hα
     · intro p hp dd' pd hdd' hpd
+      rcases List.mem_append.1 hp with hp | hp
+      swap
+      · simp only [List.mem_map] at hp
+        obtain ⟨cl, hcm, rfl⟩ := hp
+        obtain ⟨fam, pd0, sz, ⟨hfam, hu⟩, hk, ho, hpd0, hpt⟩ := hcal cl hcm
+        rw [abs_def_get P hdd] at hdd'
+        cases hdd'
+        simp only [absCallee] at hpd ⊢
+        rw [abs_param_get P hpd0] at hpd
+        cases hpd
+        have hcp : cl.param.val < P.defs.val[d.val].params.val.length := by
+          rw [hdde]; exact (List.getElem?_eq_some_iff.1 hpd0).1
+        have hpe : P.defs.val[d.val].params.val[cl.param.val] = pd0 := by
+          have := (List.getElem?_eq_some_iff.1 hpd0).2
+          simp only [hdde]; exact this
+        refine .measLit (ds := []) (fun fam' t hfam' ht => ?_) (fun t ht => by cases ht)
+        rw [abs_family_get P hfam] at hfam'
+        cases hfam'
+        obtain ⟨a, ha, -⟩ := absFamily_term P fam _ t ht
+        obtain ⟨f', hf', hf'v⟩ := measOfP_of_abs hpt
+        have hfe : f' = cl.family := (usize_eq_iff _ _).2 hf'v
+        subst hfe
+        have hraised := (hK.raise.params d hdl cl.param hcp).2.2 cl.family sz (by rw [hpe]; exact hf') cl.unit a fam
+          hfam ha
+        rw [hQr, rankOf_scale, rankOf_param]
+        exact hraised
       simp only [List.mem_map] at hp
       obtain ⟨a, ha, rfl⟩ := hp
       obtain ⟨pd0, hpd0, hs⟩ := hargs a ha
@@ -477,7 +523,7 @@ theorem ranked_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.n
       cases hdd'
       rw [abs_param_get P hpd0] at hpd
       cases hpd
-      have hk : (a.2, none) ∈ kidsOf (program.Term.Apply d nm args provides : program.Term S) := by
+      have hk : (a.2, none) ∈ kidsOf (program.Term.Apply d nm args provides callees : program.Term S) := by
         simp [kidsOf]; exact Or.inl ⟨a.1, ha⟩
       have hc' := hso.lt _ hk
       simp only at hc'
@@ -492,7 +538,7 @@ theorem ranked_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.n
       obtain ⟨ig, hig, hs⟩ := hprov a ha
       rw [abs_implTy_get P hig] at hty''
       cases hty''
-      have hk : (a.2, none) ∈ kidsOf (program.Term.Apply d nm args provides : program.Term S) := by
+      have hk : (a.2, none) ∈ kidsOf (program.Term.Apply d nm args provides callees : program.Term S) := by
         simp [kidsOf]; exact Or.inr ⟨a.1, ha⟩
       have hc' := hso.lt _ hk
       simp only at hc'
@@ -502,7 +548,7 @@ theorem ranked_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.n
       rw [hpt]
       have hcv := ctxOf_valid (P := P) F.passes.val a.1 hg
       have hra : (cReach F (ctxOf F.passes.val a.1))[a.2.val]! = true :=
-        (ctx_reach_ok hK _ hcv).roots.provides i.val hi d nm args provides hterm a ha rfl
+        (ctx_reach_ok hK _ hcv).roots.provides i.val hi d nm args provides callees hterm a ha rfl
       exact ih a.2.val hc' a.2 rfl (by omega) m' (by omega) _ hcv hra Γ _ α (ctxR_child hso hΓ _ hk rfl)
         (Or.inl (by rw [hQr, rankOf_implicit]; exact hrp a ha)) (hahk _ hk) _ hs
     · intro p hp Rd hRd
@@ -513,10 +559,10 @@ theorem ranked_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.n
       have hpo := passOf_abs P a.1 hg (fun x hx => hpre.globals a.1.val hg x hx)
       rw [hpo] at hRd
       obtain ⟨Rd', hRd', rfl⟩ := Option.map_eq_some_iff.1 hRd
-      have hsh := hK.shapes.provides i.val hi d nm args provides hterm a ha Rd'
+      have hsh := hK.shapes.provides i.val hi d nm args provides callees hterm a ha Rd'
         (by rw [hK.passes a.1 hg]; exact hRd')
-      obtain ⟨nm', args', provides', hte⟩ := hsh
-      have hk : (a.2, none) ∈ kidsOf (program.Term.Apply d nm args provides : program.Term S) := by
+      obtain ⟨nm', args', provides', callees', hte⟩ := hsh
+      have hk : (a.2, none) ∈ kidsOf (program.Term.Apply d nm args provides callees : program.Term S) := by
         simp [kidsOf]; exact Or.inr ⟨a.1, ha⟩
       have hc' := hso.lt _ hk
       simp only at hc'
@@ -528,8 +574,8 @@ theorem ranked_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.n
       rw [absT_succ P m'' a.2 hal, hte]
       exact ⟨_, _, _, rfl⟩
   | Select key cands =>
-    have hne : ∀ d nm args provides, (program.Term.Select key cands : program.Term S) ≠ .Apply d nm args provides :=
-      fun _ _ _ _ h => by cases h
+    have hne : ∀ d nm args provides callees, (program.Term.Select key cands : program.Term S) ≠ .Apply d nm args provides callees :=
+      fun _ _ _ _ _ h => by cases h
     obtain ⟨⟨k, hk⟩, hc'⟩ := htl
     obtain ⟨hnk, hnc⟩ := hloc
     refine .select (child hne key _ ρ (by simp [kidsOf]) hk (by omega)) ?_
@@ -539,8 +585,8 @@ theorem ranked_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.n
     exact child hne c''.2 _ ρ (by simp [kidsOf]; exact Or.inr ⟨c''.1, hc''⟩) (hc' ty hty c'' hc'') (by
       have := hnc c'' hc''; omega)
   | Op o ts =>
-    have hne : ∀ d nm args provides, (program.Term.Op o ts : program.Term S) ≠ .Apply d nm args provides :=
-      fun _ _ _ _ h => by cases h
+    have hne : ∀ d nm args provides callees, (program.Term.Op o ts : program.Term S) ≠ .Apply d nm args provides callees :=
+      fun _ _ _ _ _ h => by cases h
     obtain ⟨tys, htys⟩ := exists_tys (ts.val.map (absT P m'))
       (fun x ty' => LemmaCore.Bnd (absProgram P) Q α (c.map (·.val)) Γ ρ x ty') (by
         intro x hx
@@ -549,8 +595,8 @@ theorem ranked_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.n
         exact ⟨_, child hne c' _ ρ (by simp [kidsOf]; exact hc') (sem_pick _) (by have := hloc c' hc'; omega)⟩)
     exact .op (tys := tys) htys
   | And ts =>
-    have hne : ∀ d nm args provides, (program.Term.And ts : program.Term S) ≠ .Apply d nm args provides :=
-      fun _ _ _ _ h => by cases h
+    have hne : ∀ d nm args provides callees, (program.Term.And ts : program.Term S) ≠ .Apply d nm args provides callees :=
+      fun _ _ _ _ _ h => by cases h
     obtain ⟨hb, hbt⟩ := htl
     rw [hbt ty hty]
     refine .and (fun c' hc' => ?_)
@@ -558,8 +604,8 @@ theorem ranked_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.n
     obtain ⟨c'', hc'', rfl⟩ := hc'
     exact child hne c'' _ ρ (by simp [kidsOf]; exact hc'') (hb c'' hc'') (by have := hloc c'' hc''; omega)
   | Or ts =>
-    have hne : ∀ d nm args provides, (program.Term.Or ts : program.Term S) ≠ .Apply d nm args provides :=
-      fun _ _ _ _ h => by cases h
+    have hne : ∀ d nm args provides callees, (program.Term.Or ts : program.Term S) ≠ .Apply d nm args provides callees :=
+      fun _ _ _ _ _ h => by cases h
     obtain ⟨hb, hbt⟩ := htl
     rw [hbt ty hty]
     refine .or (fun c' hc' => ?_)
@@ -567,8 +613,8 @@ theorem ranked_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.n
     obtain ⟨c'', hc'', rfl⟩ := hc'
     exact child hne c'' _ ρ (by simp [kidsOf]; exact hc'') (hb c'' hc'') (by have := hloc c'' hc''; omega)
   | Choose d bs =>
-    have hne : ∀ d' nm args provides, (program.Term.Choose d bs : program.Term S) ≠ .Apply d' nm args provides :=
-      fun _ _ _ _ h => by cases h
+    have hne : ∀ d' nm args provides callees, (program.Term.Choose d bs : program.Term S) ≠ .Apply d' nm args provides callees :=
+      fun _ _ _ _ _ h => by cases h
     obtain ⟨hcond, hbr⟩ := htl
     obtain ⟨hd, hb⟩ := hbr ty hty
     obtain ⟨hnd, hnb⟩ := hloc
@@ -584,12 +630,12 @@ theorem ranked_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.n
       exact child hne b.2 _ ρ (by simp [kidsOf]; exact Or.inr ⟨b.1, b.2, hb', by simp⟩) (hb b hb')
         (by have := (hnb b hb').2; omega)
   | IsVeto c' =>
-    have hne : ∀ d nm args provides, (program.Term.IsVeto c' : program.Term S) ≠ .Apply d nm args provides :=
-      fun _ _ _ _ h => by cases h
+    have hne : ∀ d nm args provides callees, (program.Term.IsVeto c' : program.Term S) ≠ .Apply d nm args provides callees :=
+      fun _ _ _ _ _ h => by cases h
     exact .isVeto (child hne c' _ ρ (by simp [kidsOf]) (sem_pick _) (Nat.le_trans hloc hρ0))
   | ListLit ts =>
-    have hne : ∀ d nm args provides, (program.Term.ListLit ts : program.Term S) ≠ .Apply d nm args provides :=
-      fun _ _ _ _ h => by cases h
+    have hne : ∀ d nm args provides callees, (program.Term.ListLit ts : program.Term S) ≠ .Apply d nm args provides callees :=
+      fun _ _ _ _ _ h => by cases h
     obtain ⟨te, rfl, hts⟩ := htl ty hty
     refine .listLit (fun c' hc' => ?_)
     simp only [List.mem_map] at hc'
@@ -597,16 +643,16 @@ theorem ranked_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.n
     exact child hne c'' _ ρ (by simp [kidsOf]; exact hc'') (hts c'' hc'') (by have := hloc c'' hc''; omega)
   | EmptyList => exact .emptyList
   | Map l b bd =>
-    have hne : ∀ d nm args provides, (program.Term.Map l b bd : program.Term S) ≠ .Apply d nm args provides :=
-      fun _ _ _ _ h => by cases h
+    have hne : ∀ d nm args provides callees, (program.Term.Map l b bd : program.Term S) ≠ .Apply d nm args provides callees :=
+      fun _ _ _ _ _ h => by cases h
     obtain ⟨te, hop, hbt⟩ := htl
     obtain ⟨u, rfl, hu⟩ := hbt ty hty
     obtain ⟨h1, h2⟩ := hloc
     obtain ⟨hlρ, hl, hbd⟩ := listop hne l b bd te (by simp [kidsOf]) (by simp [kidsOf]) hop h1 h2
     exact .map hlρ hl (hbd u hu)
   | Fold k l b bd z =>
-    have hne : ∀ d nm args provides, (program.Term.Fold k l b bd z : program.Term S) ≠ .Apply d nm args provides :=
-      fun _ _ _ _ h => by cases h
+    have hne : ∀ d nm args provides callees, (program.Term.Fold k l b bd z : program.Term S) ≠ .Apply d nm args provides callees :=
+      fun _ _ _ _ _ h => by cases h
     obtain ⟨te, hop, hfl⟩ := htl
     obtain ⟨h1, h2⟩ := hloc
     obtain ⟨hlρ, hl, hbd⟩ := listop hne l b bd te (by simp [kidsOf]) (by simp [kidsOf]) hop h1 h2
@@ -629,49 +675,154 @@ theorem ranked_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.n
       rw [hft ty hty]
       exact .fold hlρ hl (hbd _ hs)
   | Filter l b bd =>
-    have hne : ∀ d nm args provides, (program.Term.Filter l b bd : program.Term S) ≠ .Apply d nm args provides :=
-      fun _ _ _ _ h => by cases h
+    have hne : ∀ d nm args provides callees, (program.Term.Filter l b bd : program.Term S) ≠ .Apply d nm args provides callees :=
+      fun _ _ _ _ _ h => by cases h
     obtain ⟨te, hop, hbb, hft⟩ := htl
     obtain ⟨h1, h2⟩ := hloc
     obtain ⟨hlρ, hl, hbd⟩ := listop hne l b bd te (by simp [kidsOf]) (by simp [kidsOf]) hop h1 h2
     rw [hft ty hty]
     exact .filter hlρ hl (hbd _ hbb)
   | «Sort» l b bd desc =>
-    have hne : ∀ d nm args provides, (program.Term.Sort l b bd desc : program.Term S) ≠ .Apply d nm args provides :=
-      fun _ _ _ _ h => by cases h
+    have hne : ∀ d nm args provides callees, (program.Term.Sort l b bd desc : program.Term S) ≠ .Apply d nm args provides callees :=
+      fun _ _ _ _ _ h => by cases h
     obtain ⟨te, hop, hft⟩ := htl
     obtain ⟨h1, h2⟩ := hloc
     obtain ⟨hlρ, hl, hbd⟩ := listop hne l b bd te (by simp [kidsOf]) (by simp [kidsOf]) hop h1 h2
     rw [hft ty hty]
     exact .sort hlρ hl (hbd _ (sem_pick _))
   | Find l b bd =>
-    have hne : ∀ d nm args provides, (program.Term.Find l b bd : program.Term S) ≠ .Apply d nm args provides :=
-      fun _ _ _ _ h => by cases h
+    have hne : ∀ d nm args provides callees, (program.Term.Find l b bd : program.Term S) ≠ .Apply d nm args provides callees :=
+      fun _ _ _ _ _ h => by cases h
     obtain ⟨te, hop, hbb, hft⟩ := htl
     obtain ⟨h1, h2⟩ := hloc
     obtain ⟨hlρ, hl, hbd⟩ := listop hne l b bd te (by simp [kidsOf]) (by simp [kidsOf]) hop h1 h2
     rw [hft ty hty]
     exact .find hlρ hl (hbd _ hbb)
   | First c' =>
-    have hne : ∀ d nm args provides, (program.Term.First c' : program.Term S) ≠ .Apply d nm args provides :=
-      fun _ _ _ _ h => by cases h
+    have hne : ∀ d nm args provides callees, (program.Term.First c' : program.Term S) ≠ .Apply d nm args provides callees :=
+      fun _ _ _ _ _ h => by cases h
     exact .first (child hne c' _ ρ (by simp [kidsOf]) (htl ty hty) (Nat.le_trans hloc hρ0))
   | Last c' =>
-    have hne : ∀ d nm args provides, (program.Term.Last c' : program.Term S) ≠ .Apply d nm args provides :=
-      fun _ _ _ _ h => by cases h
+    have hne : ∀ d nm args provides callees, (program.Term.Last c' : program.Term S) ≠ .Apply d nm args provides callees :=
+      fun _ _ _ _ _ h => by cases h
     exact .last (child hne c' _ ρ (by simp [kidsOf]) (htl ty hty) (Nat.le_trans hloc hρ0))
   | Top l c' =>
-    have hne : ∀ d nm args provides, (program.Term.Top l c' : program.Term S) ≠ .Apply d nm args provides :=
-      fun _ _ _ _ h => by cases h
+    have hne : ∀ d nm args provides callees, (program.Term.Top l c' : program.Term S) ≠ .Apply d nm args provides callees :=
+      fun _ _ _ _ _ h => by cases h
     obtain ⟨hc', hl⟩ := htl
     obtain ⟨hls, te, rfl⟩ := hl ty hty
     obtain ⟨h1, h2⟩ := hloc
     exact .top (child hne l _ ρ (by simp [kidsOf]) hls (by omega)) (child hne c' _ ρ (by simp [kidsOf]) hc' (by omega))
   | Append l r =>
-    have hne : ∀ d nm args provides, (program.Term.Append l r : program.Term S) ≠ .Apply d nm args provides :=
-      fun _ _ _ _ h => by cases h
+    have hne : ∀ d nm args provides callees, (program.Term.Append l r : program.Term S) ≠ .Apply d nm args provides callees :=
+      fun _ _ _ _ _ h => by cases h
     obtain ⟨hl, hr, te, rfl⟩ := htl ty hty
     obtain ⟨h1, h2⟩ := hloc
     exact .append (child hne l _ ρ (by simp [kidsOf]) hl (by omega)) (child hne r _ ρ (by simp [kidsOf]) hr (by omega))
+  | MeasLit n f u o w =>
+    have hne : ∀ d nm args provides callees, (program.Term.MeasLit n f u o w : program.Term S) ≠
+        .Apply d nm args provides callees := fun _ _ _ _ _ h => by cases h
+    obtain ⟨fam, ⟨hfam, hu⟩, -, hown, -⟩ := htl
+    obtain ⟨hsc, hw⟩ := hloc
+    have hscale : ∀ fam' t, (absProgram P).families[f.val]? = some fam' → fam'.units[u.val]? = some (.term t) →
+        Q.rank (.scale f.val u.val) < ρ := by
+      intro fam' t hfam' ht
+      rw [abs_family_get P hfam] at hfam'
+      cases hfam'
+      obtain ⟨a, ha, -⟩ := absFamily_term P fam _ t ht
+      rw [hQr, rankOf_scale]
+      have := hsc fam a hfam ha
+      omega
+    cases o with
+    | Static =>
+      obtain ⟨rfl, -⟩ := hown
+      exact .measLit (ds := []) hscale (fun t ht => by cases ht)
+    | Frame =>
+      obtain rfl := hown
+      exact .measLit (ds := []) hscale (fun t ht => by cases ht)
+    | Term =>
+      obtain ⟨c', rfl, hc'⟩ := hown
+      refine .measLit (ds := [fam.owner.val]) hscale (fun t ht => ?_)
+      cases ht
+      exact child hne c' _ ρ (by simp [kidsOf, optKid]) hc' (by have := hw c' rfl; omega)
+  | Conv e f u b =>
+    have hne : ∀ d nm args provides callees, (program.Term.Conv e f u b : program.Term S) ≠
+        .Apply d nm args provides callees := fun _ _ _ _ _ h => by cases h
+    obtain ⟨fam, sz, ⟨hfam, hu⟩, hse, -, -⟩ := htl
+    obtain ⟨he, hsc⟩ := hloc
+    refine .conv (child hne e _ ρ (by simp [kidsOf]) hse (by omega)) (fun fam' t hfam' ht => ?_)
+    rw [abs_family_get P hfam] at hfam'
+    cases hfam'
+    obtain ⟨a, ha, -⟩ := absFamily_term P fam _ t ht
+    rw [hQr, rankOf_scale]
+    have := hsc fam a hfam ha
+    omega
+  | Mop o ts r w =>
+    have hne : ∀ d nm args provides callees, (program.Term.Mop o ts r w : program.Term S) ≠
+        .Apply d nm args provides callees := fun _ _ _ _ _ h => by cases h
+    obtain ⟨args, bases, rt, -, -, -, -, -, hmop⟩ := htl
+    obtain ⟨hts, hw⟩ := hloc
+    obtain ⟨tys, htys⟩ := exists_tys (ts.val.map (absT P m'))
+      (fun x ty' => LemmaCore.Bnd (absProgram P) Q α (c.map (·.val)) Γ ρ x ty') (by
+        intro x hx
+        simp only [List.mem_map] at hx
+        obtain ⟨c', hc', rfl⟩ := hx
+        exact ⟨_, child hne c' _ ρ (by simp [kidsOf]; exact Or.inl hc') (sem_pick _) (by have := hts c' hc'; omega)⟩)
+    have hnone : w = none → LemmaCore.Bnd (absProgram P) Q α (c.map (·.val)) Γ ρ
+        (absNode P (absT P m') (program.Term.Mop o ts r w)) ty := by
+      intro hw0
+      subst hw0
+      exact .mop (tys := tys) (ds := []) htys (fun t ht => by cases ht)
+    cases r with
+    | Plain => exact hnone hmop.1
+    | Keep k => exact hnone hmop.1
+    | Loose u => exact hnone hmop.1
+    | Fresh g u own =>
+      obtain ⟨-, fam, -, hown, -⟩ := hmop
+      cases own with
+      | Static => exact hnone hown.1
+      | Frame => exact hnone hown
+      | Term =>
+        obtain ⟨c', rfl, hc'⟩ := hown
+        refine .mop (tys := tys) (ds := [fam.owner.val]) htys (fun t ht => ?_)
+        cases ht
+        exact child hne c' _ ρ (by simp [kidsOf, optKid]) hc' (by have := hw c' rfl; omega)
+  | Mfold k l b bd r z =>
+    have hne : ∀ d nm args provides callees, (program.Term.Mfold k l b bd r z : program.Term S) ≠
+        .Apply d nm args provides callees := fun _ _ _ _ _ h => by cases h
+    obtain ⟨te, f, sz, hop, hbs, hml⟩ := htl
+    obtain ⟨h1, h2, h3⟩ := hloc
+    obtain ⟨hlρ, hl, hbd⟩ := listop hne l b bd te (by simp [kidsOf]) (by simp [kidsOf]) hop h1 h2
+    have hty' : ty = .measure f.val sz := by
+      cases k <;> simp only [MfoldLocal] at hml
+      · obtain ⟨-, hsum⟩ := hml
+        cases r <;> simp only [SumLocal] at hsum
+        · exact hsum ty hty
+        · obtain ⟨rfl, -, h⟩ := hsum; exact h ty hty
+      · obtain ⟨-, hsum⟩ := hml
+        cases r <;> simp only [SumLocal] at hsum
+        · exact hsum ty hty
+        · obtain ⟨rfl, -, h⟩ := hsum; exact h ty hty
+      · exact hml.2 ty hty
+      · exact hml.2 ty hty
+    subst hty'
+    refine .mfold hlρ hl (hbd _ hbs) (fun zt hz => ?_)
+    have hzc : ∃ zc, z = some zc ∧ (∃ zt', P.terms.val[zc.val]? = some zt' ∧ isMeasLitP zt' = true) ∧
+        Sem (syns.take i.val)[zc.val]! (.measure f.val true) := by
+      cases k <;> simp only [MfoldLocal] at hml
+      · exact hml.1
+      · rw [hml.1] at hz; cases hz
+      · rw [hml.1] at hz; cases hz
+      · rw [hml.1] at hz; cases hz
+    obtain ⟨zc, rfl, ⟨zt', hzt, hml'⟩, hzs⟩ := hzc
+    cases hz
+    have hzb := child hne zc _ ρ (by simp [kidsOf, optKid]) hzs (Nat.le_trans (h3 zc rfl) hρ0)
+    have hzl : zc.val < P.terms.val.length := (List.getElem?_eq_some_iff.1 hzt).1
+    have hzi : zc.val < i.val := hso.lt (zc, none) (by simp [kidsOf, optKid])
+    obtain ⟨m'', rfl⟩ : ∃ m'', m' = m'' + 1 := ⟨m' - 1, by omega⟩
+    rw [absT_succ P m'' zc hzl] at hzb ⊢
+    rw [(List.getElem?_eq_some_iff.1 hzt).2] at hzb ⊢
+    cases zt' <;> simp [isMeasLitP] at hml'
+    exact bnd_measLit_any hzb
 
 end LemmaVerified

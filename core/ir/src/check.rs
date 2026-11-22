@@ -25,8 +25,9 @@
 //! ([`Flex`]).
 
 use crate::program::{
-    Base, Def, DefId, FoldKind, ImplicitId, Lit, NameId, Op, ParamDecl, ParamKind, Pred, Program,
-    ResultDecl, RootBinding, Scalar, ScalarKind, Term, TermId, Ty,
+    Base, CalleeLit, Def, DefId, Family, FamilyId, FoldKind, ImplicitId, Lit, MRes, NameId, Op,
+    OwnKind, ParamDecl, ParamKind, Pred, Program, ResultDecl, RootBinding, Scalar, ScalarKind,
+    Scale, Term, TermId, Ty,
 };
 
 /// The base of a synthesized type.
@@ -55,6 +56,9 @@ pub enum Site {
     Provider(DefId, usize),
     Implicit(ImplicitId),
     Def(DefId),
+    Family(FamilyId),
+    /// The scale of a unit of a family.
+    Scale(FamilyId, usize),
 }
 
 pub enum Reason {
@@ -95,6 +99,21 @@ pub enum Reason {
     PassThroughShape,
     /// A vector or a number beyond the machine's size.
     TooLarge,
+    UnknownFamily,
+    UnknownUnit,
+    /// A measure literal, or a literal scale, that is not a number.
+    NotANumber,
+    NotAMeasure,
+    /// Measures of two families where one is required (`CORE.md` 4.2).
+    MeasureMismatch,
+    /// A conversion to a dynamic unit of a value that may have no owner (`CORE.md` 6.3).
+    Unsized,
+    /// An owner that does not fit its kind: a term where none is read, none where one
+    /// is, or a static owner of a dynamic family.
+    OwnerMismatch,
+    /// A literal sized by the instance it binds, for a parameter that is not a measure
+    /// of a family the instance's definition owns.
+    CalleeMismatch,
 }
 
 pub struct Rejection {
@@ -114,6 +133,8 @@ pub struct Ranks {
     pub params: Vec<Vec<usize>>,
     pub results: Vec<Vec<usize>>,
     pub implicits: Vec<usize>,
+    /// Per family, per unit: the rank of its scale term (0 for a literal scale).
+    pub scales: Vec<Vec<usize>>,
 }
 
 /// An accepted program's types, bounds and ranks.
@@ -208,11 +229,15 @@ fn base_eq(a: &Base, b: &Base) -> bool {
         Base::Bool => matches!(b, Base::Bool),
         Base::Scalar(k) => match b {
             Base::Scalar(l) => k.same(*l),
-            Base::Bool | Base::Inst(_) => false,
+            Base::Bool | Base::Inst(_) | Base::Measure(_, _) => false,
         },
         Base::Inst(ds) => match b {
             Base::Inst(es) => same_ids(ds, es),
-            Base::Bool | Base::Scalar(_) => false,
+            Base::Bool | Base::Scalar(_) | Base::Measure(_, _) => false,
+        },
+        Base::Measure(f, sized) => match b {
+            Base::Measure(g, other) => *f == *g && *sized == *other,
+            Base::Bool | Base::Scalar(_) | Base::Inst(_) => false,
         },
     }
 }
@@ -280,7 +305,7 @@ fn fits(s: &Syn, ty: &Ty) -> bool {
             s.lists == ty.lists
                 && match &ty.base {
                     Base::Inst(es) => subset(ds, es),
-                    Base::Bool | Base::Scalar(_) => false,
+                    Base::Bool | Base::Scalar(_) | Base::Measure(_, _) => false,
                 }
         }
     }
@@ -352,7 +377,7 @@ fn join(a: Syn, b: Syn, t: TermId) -> Result<Option<Syn>, Rejection> {
                         Ok(None)
                     }
                 }
-                Base::Bool | Base::Scalar(_) => Ok(None),
+                Base::Bool | Base::Scalar(_) | Base::Measure(_, _) => Ok(None),
             },
             Flex::Any => Ok(None),
         },
@@ -368,7 +393,7 @@ fn join(a: Syn, b: Syn, t: TermId) -> Result<Option<Syn>, Rejection> {
                         Ok(None)
                     }
                 }
-                Base::Bool | Base::Scalar(_) => Ok(None),
+                Base::Bool | Base::Scalar(_) | Base::Measure(_, _) => Ok(None),
             },
             Flex::AtLeast(es) => {
                 let all = union(ds, &es, t)?;
@@ -432,7 +457,10 @@ fn inst_defs(s: &Syn) -> Option<Vec<DefId>> {
     match &s.flex {
         Flex::Exact(Base::Inst(ds)) => Some(ds.clone()),
         Flex::AtLeast(ds) => Some(ds.clone()),
-        Flex::Exact(Base::Bool) | Flex::Exact(Base::Scalar(_)) | Flex::Any => None,
+        Flex::Exact(Base::Bool)
+        | Flex::Exact(Base::Scalar(_))
+        | Flex::Exact(Base::Measure(_, _))
+        | Flex::Any => None,
     }
 }
 
@@ -441,7 +469,10 @@ fn is_scalar(s: &Syn) -> bool {
         && match &s.flex {
             Flex::Any => true,
             Flex::Exact(Base::Scalar(_)) => true,
-            Flex::Exact(Base::Bool) | Flex::Exact(Base::Inst(_)) | Flex::AtLeast(_) => false,
+            Flex::Exact(Base::Bool)
+            | Flex::Exact(Base::Inst(_))
+            | Flex::Exact(Base::Measure(_, _))
+            | Flex::AtLeast(_) => false,
         }
 }
 
@@ -550,6 +581,14 @@ fn kids_two(a: TermId, b: TermId, t: TermId) -> Result<Kids, Rejection> {
     push_checked(push_checked(Vec::new(), (a, None), t)?, (b, None), t)
 }
 
+/// `out` with the term `c`, if any: an owner term or the zero of a fold.
+fn kids_opt(out: Kids, c: &Option<TermId>, t: TermId) -> Result<Kids, Rejection> {
+    match c {
+        Some(c) => push_checked(out, (*c, None), t),
+        None => Ok(out),
+    }
+}
+
 /// The children of a term, each with the binder its list operator binds in it.
 fn children<S>(term: &Term<S>, t: TermId) -> Result<Kids, Rejection> {
     match term {
@@ -583,6 +622,18 @@ fn children<S>(term: &Term<S>, t: TermId) -> Result<Kids, Rejection> {
         | Term::Find { list, binder, body } => kids_list_op(*list, *binder, *body, t),
         Term::Top { list, count } => kids_two(*list, *count, t),
         Term::Append { left, right } => kids_two(*left, *right, t),
+        Term::MeasLit { owner, .. } => kids_opt(Vec::new(), owner, t),
+        Term::Conv { operand, .. } => kids_one(*operand, t),
+        Term::Mop {
+            operands, owner, ..
+        } => kids_opt(kids_ids(Vec::new(), operands, t)?, owner, t),
+        Term::Mfold {
+            list,
+            binder,
+            body,
+            zero,
+            ..
+        } => kids_opt(kids_list_op(*list, *binder, *body, t)?, zero, t),
     }
 }
 
@@ -656,7 +707,33 @@ fn scope_kid(
     Ok(Scope { owner, free })
 }
 
-fn base_scope<S>(term: &Term<S>) -> Scope {
+/// The owner definition of family `f`, if it exists.
+fn family_owner<S>(p: &Program<S>, f: FamilyId) -> Option<DefId> {
+    if f < p.families.len() {
+        Some(p.families[f].owner)
+    } else {
+        None
+    }
+}
+
+/// The definition a value sized by the frame's instance reads: the family's owner.
+fn frame_owner<S>(p: &Program<S>, f: FamilyId, own: OwnKind) -> Option<DefId> {
+    match own {
+        OwnKind::Frame => family_owner(p, f),
+        OwnKind::Static | OwnKind::Term => None,
+    }
+}
+
+fn fresh_owner<S>(p: &Program<S>, res: &MRes) -> Option<DefId> {
+    match res {
+        MRes::Fresh(g, _, own) => frame_owner(p, *g, *own),
+        MRes::Plain | MRes::Keep(_) | MRes::Loose(_) => None,
+    }
+}
+
+/// The scope of a term before its children's: the definition whose parameters,
+/// results or own instance it reads, and the binder it reads.
+fn base_scope<S>(p: &Program<S>, term: &Term<S>) -> Scope {
     match term {
         Term::Param(d, _) | Term::Result(d, _) | Term::Rows(d, _) => Scope {
             owner: Some(*d),
@@ -666,6 +743,14 @@ fn base_scope<S>(term: &Term<S>) -> Scope {
             owner: None,
             free: [*b].to_vec(),
         },
+        Term::MeasLit { family, own, .. } => Scope {
+            owner: frame_owner(p, *family, *own),
+            free: Vec::new(),
+        },
+        Term::Mop { res, .. } => Scope {
+            owner: fresh_owner(p, res),
+            free: Vec::new(),
+        },
         _ => Scope {
             owner: None,
             free: Vec::new(),
@@ -673,9 +758,14 @@ fn base_scope<S>(term: &Term<S>) -> Scope {
     }
 }
 
-fn scope_term<S>(term: &Term<S>, t: TermId, scopes: &[Scope]) -> Result<Scope, Rejection> {
+fn scope_term<S>(
+    p: &Program<S>,
+    term: &Term<S>,
+    t: TermId,
+    scopes: &[Scope],
+) -> Result<Scope, Rejection> {
     let kids = children(term, t)?;
-    let mut acc = Ok(base_scope(term));
+    let mut acc = Ok(base_scope(p, term));
     for kid in kids {
         acc = scope_kid(acc, kid, t, scopes);
     }
@@ -868,11 +958,68 @@ fn type_provides<S>(
     st
 }
 
-fn type_apply<S>(
+/// The family and sizedness of a measure type.
+fn measure_of(ty: &Ty) -> Option<(FamilyId, bool)> {
+    if ty.lists != 0 {
+        return None;
+    }
+    match &ty.base {
+        Base::Measure(f, sized) => Some((*f, *sized)),
+        Base::Bool | Base::Scalar(_) | Base::Inst(_) => None,
+    }
+}
+
+/// A literal sized by the instance whose parameter it binds (`LemmaCore.CalleeLit`):
+/// a number in a unit of a family `d` owns, for a parameter of a measure type of that
+/// family.
+fn callee_step<S: Scalar>(
+    st: Result<(), Rejection>,
+    p: &Program<S>,
+    d: DefId,
+    c: &CalleeLit<S>,
+    t: TermId,
+) -> Result<(), Rejection> {
+    st?;
+    let params: &[ParamDecl] = &p.defs[d].params;
+    if c.param >= params.len() {
+        return reject(Site::Term(t), Reason::UnknownParam);
+    }
+    let fam = unit_of(p, c.family, c.unit, t)?;
+    require_number(&c.n, t)?;
+    if fam.owner != d {
+        return reject(Site::Term(t), Reason::CalleeMismatch);
+    }
+    match measure_of(&params[c.param].ty) {
+        Some((f, _)) => {
+            if f == c.family {
+                Ok(())
+            } else {
+                reject(Site::Term(t), Reason::CalleeMismatch)
+            }
+        }
+        None => reject(Site::Term(t), Reason::CalleeMismatch),
+    }
+}
+
+fn type_callees<S: Scalar>(
+    p: &Program<S>,
+    d: DefId,
+    callees: &[CalleeLit<S>],
+    t: TermId,
+) -> Result<(), Rejection> {
+    let mut st = Ok(());
+    for c in callees {
+        st = callee_step(st, p, d, c, t);
+    }
+    st
+}
+
+fn type_apply<S: Scalar>(
     p: &Program<S>,
     d: DefId,
     args: &[(usize, TermId)],
     provides: &[(ImplicitId, TermId)],
+    callees: &[CalleeLit<S>],
     t: TermId,
     syns: &[Syn],
 ) -> Result<Syn, Rejection> {
@@ -881,6 +1028,7 @@ fn type_apply<S>(
     }
     type_args(&p.defs[d].params, args, t, syns)?;
     type_provides(p, provides, t, syns)?;
+    type_callees(p, d, callees, t)?;
     Ok(Syn {
         lists: 0,
         flex: Flex::AtLeast([d].to_vec()),
@@ -1103,7 +1251,7 @@ fn zero_fits<S: Scalar>(zero: &Option<S>, ty: &Ty) -> bool {
             ty.lists == 0
                 && match &ty.base {
                     Base::Scalar(k) => k.same(z.kind()),
-                    Base::Bool | Base::Inst(_) => false,
+                    Base::Bool | Base::Inst(_) | Base::Measure(_, _) => false,
                 }
         }
         None => false,
@@ -1160,6 +1308,449 @@ fn require_bool(body: TermId, syns: &[Syn]) -> Result<(), Rejection> {
     }
 }
 
+/* ---------------------------------------------------------------- measures */
+
+fn family_of<S>(p: &Program<S>, f: FamilyId, t: TermId) -> Result<&Family<S>, Rejection> {
+    if f >= p.families.len() {
+        return reject(Site::Term(t), Reason::UnknownFamily);
+    }
+    Ok(&p.families[f])
+}
+
+fn is_term_scale<S>(scale: &Scale<S>) -> bool {
+    match scale {
+        Scale::Term(_) => true,
+        Scale::Lit(_) => false,
+    }
+}
+
+/// Whether every unit of a family has a literal scale (`LemmaCore.Family.static`).
+fn is_static<S>(fam: &Family<S>) -> bool {
+    let mut all = true;
+    let units: &[Scale<S>] = &fam.units;
+    for scale in units {
+        if is_term_scale(scale) {
+            all = false;
+        }
+    }
+    all
+}
+
+/// Whether unit `u` of a family has a scale term.
+fn dynamic_unit<S>(fam: &Family<S>, u: usize) -> bool {
+    is_term_scale(&fam.units[u])
+}
+
+fn number_ty() -> Ty {
+    scalar_ty(ScalarKind::Number)
+}
+
+fn inst_ty(d: DefId) -> Ty {
+    Ty {
+        lists: 0,
+        base: Base::Inst([d].to_vec()),
+    }
+}
+
+fn measure_ty(f: FamilyId, sized: bool) -> Ty {
+    Ty {
+        lists: 0,
+        base: Base::Measure(f, sized),
+    }
+}
+
+fn measure_syn(f: FamilyId, sized: bool) -> Syn {
+    Syn {
+        lists: 0,
+        flex: Flex::Exact(Base::Measure(f, sized)),
+    }
+}
+
+fn is_none_term(c: &Option<TermId>) -> bool {
+    c.is_none()
+}
+
+/// The owner of a literal or of a fresh result (`LemmaCore.Typed.measLitStatic`,
+/// `measLitSelf`, `measLitTerm`, `mopFresh`, `mopFreshTerm`): none for a static family,
+/// the frame's instance (the scope reads the family's owner), or a term of an instance
+/// of the family's owner.
+fn owner_ok<S>(
+    fam: &Family<S>,
+    own: OwnKind,
+    owner: &Option<TermId>,
+    t: TermId,
+    syns: &[Syn],
+) -> Result<(), Rejection> {
+    match own {
+        OwnKind::Static => {
+            if is_none_term(owner) && is_static(fam) {
+                Ok(())
+            } else {
+                reject(Site::Term(t), Reason::OwnerMismatch)
+            }
+        }
+        OwnKind::Frame => {
+            if is_none_term(owner) {
+                Ok(())
+            } else {
+                reject(Site::Term(t), Reason::OwnerMismatch)
+            }
+        }
+        OwnKind::Term => match owner {
+            Some(c) => {
+                if fits(&syns[*c], &inst_ty(fam.owner)) {
+                    Ok(())
+                } else {
+                    reject(Site::Term(*c), Reason::TypeMismatch)
+                }
+            }
+            None => reject(Site::Term(t), Reason::OwnerMismatch),
+        },
+    }
+}
+
+/// A unit of family `f`.
+fn unit_of<S>(p: &Program<S>, f: FamilyId, u: usize, t: TermId) -> Result<&Family<S>, Rejection> {
+    let fam = family_of(p, f, t)?;
+    if u >= fam.units.len() {
+        return reject(Site::Term(t), Reason::UnknownUnit);
+    }
+    Ok(fam)
+}
+
+fn require_number<S: Scalar>(n: &S, t: TermId) -> Result<(), Rejection> {
+    if n.kind().same(ScalarKind::Number) {
+        Ok(())
+    } else {
+        reject(Site::Term(t), Reason::NotANumber)
+    }
+}
+
+/// The sizedness of a term of a measure type of family `f`: a veto has every type, a
+/// sized one among them.
+fn measure_in(s: &Syn, f: FamilyId) -> Option<bool> {
+    if s.lists != 0 {
+        return None;
+    }
+    match &s.flex {
+        Flex::Any => Some(true),
+        Flex::Exact(Base::Measure(g, sized)) => {
+            if *g == f {
+                Some(*sized)
+            } else {
+                None
+            }
+        }
+        Flex::Exact(Base::Bool)
+        | Flex::Exact(Base::Scalar(_))
+        | Flex::Exact(Base::Inst(_))
+        | Flex::AtLeast(_) => None,
+    }
+}
+
+/// A conversion within one family; to a dynamic unit only of a sized value
+/// (`LemmaCore.Typed.conv`).
+fn type_conv<S>(
+    p: &Program<S>,
+    e: TermId,
+    f: FamilyId,
+    u: usize,
+    to_num: bool,
+    t: TermId,
+    syns: &[Syn],
+) -> Result<Syn, Rejection> {
+    let sized = match measure_in(&syns[e], f) {
+        Some(sized) => sized,
+        None => return reject(Site::Term(e), Reason::MeasureMismatch),
+    };
+    let fam = unit_of(p, f, u, t)?;
+    if !sized && dynamic_unit(fam, u) {
+        return reject(Site::Term(t), Reason::Unsized);
+    }
+    if to_num {
+        Ok(syn_of_ty(number_ty()))
+    } else {
+        Ok(measure_syn(f, sized))
+    }
+}
+
+/// The operators that combine measures of one dimension (`LemmaCore.Op.additive`).
+fn additive(o: Op) -> bool {
+    matches!(
+        o,
+        Op::Add | Op::Sub | Op::Gt | Op::Lt | Op::Ge | Op::Le | Op::Is | Op::IsNot
+    )
+}
+
+/// The family of a measure type.
+fn measure_family(ty: &Ty) -> Option<FamilyId> {
+    if ty.lists != 0 {
+        return None;
+    }
+    match &ty.base {
+        Base::Measure(f, _) => Some(*f),
+        Base::Bool | Base::Scalar(_) | Base::Inst(_) => None,
+    }
+}
+
+fn first_step(found: Option<FamilyId>, ty: &Ty) -> Option<FamilyId> {
+    match found {
+        Some(f) => Some(f),
+        None => measure_family(ty),
+    }
+}
+
+/// The family of the first measure among types (`LemmaCore.measFamTy`).
+fn first_family(tys: &[Ty]) -> Option<FamilyId> {
+    let mut found = None;
+    for ty in tys {
+        found = first_step(found, ty);
+    }
+    found
+}
+
+fn in_family(ty: &Ty, f: FamilyId) -> bool {
+    match measure_family(ty) {
+        Some(g) => g == f,
+        None => true,
+    }
+}
+
+/// The measures among `tys` are of one family (`LemmaCore.OneFam`).
+fn one_family(o: Op, tys: &[Ty]) -> bool {
+    if !additive(o) {
+        return true;
+    }
+    match first_family(tys) {
+        None => true,
+        Some(f) => {
+            let mut all = true;
+            for ty in tys {
+                if !in_family(ty, f) {
+                    all = false;
+                }
+            }
+            all
+        }
+    }
+}
+
+/// The type a primitive reads for an operand: a measure's base magnitude is a number
+/// (`LemmaCore.baseTy`).
+fn base_ty(ty: &Ty) -> Ty {
+    match measure_of(ty) {
+        Some(_) => number_ty(),
+        None => ty.clone(),
+    }
+}
+
+fn base_step(out: Result<Vec<Ty>, Rejection>, ty: &Ty, t: TermId) -> Result<Vec<Ty>, Rejection> {
+    push_checked(out?, base_ty(ty), t)
+}
+
+fn base_tys(tys: &[Ty], t: TermId) -> Result<Vec<Ty>, Rejection> {
+    let mut out = Ok(Vec::new());
+    for ty in tys {
+        out = base_step(out, ty, t);
+    }
+    out
+}
+
+/// A result that is a measure: the primitive returns a number, and no owner term.
+fn number_result(r: &Ty, owner: &Option<TermId>, t: TermId) -> Result<(), Rejection> {
+    if !ty_eq(r, &number_ty()) {
+        return reject(Site::Term(t), Reason::OperatorType);
+    }
+    if !is_none_term(owner) {
+        return reject(Site::Term(t), Reason::OwnerMismatch);
+    }
+    Ok(())
+}
+
+fn keep_result(args: &[Ty], k: usize, t: TermId) -> Result<Syn, Rejection> {
+    if k >= args.len() {
+        return reject(Site::Term(t), Reason::NotAMeasure);
+    }
+    match measure_of(&args[k]) {
+        Some((f, sized)) => Ok(measure_syn(f, sized)),
+        None => reject(Site::Term(t), Reason::NotAMeasure),
+    }
+}
+
+fn loose_result<S>(p: &Program<S>, args: &[Ty], u: usize, t: TermId) -> Result<Syn, Rejection> {
+    match first_family(args) {
+        Some(f) => {
+            unit_of(p, f, u, t)?;
+            Ok(measure_syn(f, false))
+        }
+        None => reject(Site::Term(t), Reason::NotAMeasure),
+    }
+}
+
+/// The type an operand of a measure operation with every type takes: that of the first
+/// operand that has not, or number.
+fn mop_fallback(ts: &[TermId], syns: &[Syn]) -> Ty {
+    match op_fallback(ts, syns) {
+        Some(ty) => ty,
+        None => number_ty(),
+    }
+}
+
+/// A measure operation (`LemmaCore.Typed.mopPlain`, `mopKeep`, `mopLoose`, `mopFresh`,
+/// `mopFreshTerm`): the primitive is typed at the operands' base types, and the
+/// measures of an additive operator are of one family. An operand with every type takes
+/// the type of the first that has not, or number.
+fn type_mop<S: Scalar>(
+    p: &Program<S>,
+    o: Op,
+    ts: &[TermId],
+    res: &MRes,
+    owner: &Option<TermId>,
+    t: TermId,
+    syns: &[Syn],
+) -> Result<Syn, Rejection> {
+    let fallback = Some(mop_fallback(ts, syns));
+    let args = op_args(ts, syns, &fallback, t)?;
+    if !one_family(o, &args) {
+        return reject(Site::Term(t), Reason::MeasureMismatch);
+    }
+    let bases = base_tys(&args, t)?;
+    let r = match S::op_type(o, &bases) {
+        Some(r) => r,
+        None => return reject(Site::Term(t), Reason::OperatorType),
+    };
+    match res {
+        MRes::Plain => {
+            if is_none_term(owner) {
+                Ok(syn_of_ty(r))
+            } else {
+                reject(Site::Term(t), Reason::OwnerMismatch)
+            }
+        }
+        MRes::Keep(k) => {
+            number_result(&r, owner, t)?;
+            keep_result(&args, *k, t)
+        }
+        MRes::Loose(u) => {
+            number_result(&r, owner, t)?;
+            loose_result(p, &args, *u, t)
+        }
+        MRes::Fresh(g, u, own) => {
+            if !ty_eq(&r, &number_ty()) {
+                return reject(Site::Term(t), Reason::OperatorType);
+            }
+            let fam = unit_of(p, *g, *u, t)?;
+            owner_ok(fam, *own, owner, t, syns)?;
+            Ok(measure_syn(*g, true))
+        }
+    }
+}
+
+/// The family and sizedness of a term that has exactly a measure type.
+fn measure_syn_of(s: &Syn) -> Option<(FamilyId, bool)> {
+    if s.lists != 0 {
+        return None;
+    }
+    match &s.flex {
+        Flex::Exact(Base::Measure(f, sized)) => Some((*f, *sized)),
+        Flex::Exact(Base::Bool)
+        | Flex::Exact(Base::Scalar(_))
+        | Flex::Exact(Base::Inst(_))
+        | Flex::AtLeast(_)
+        | Flex::Any => None,
+    }
+}
+
+fn is_meas_lit<S>(term: &Term<S>) -> bool {
+    matches!(term, Term::MeasLit { .. })
+}
+
+/// The result of a `sum` or `avg` over measures of family `f`: the elements' family,
+/// unit and owner (`keep`), or no owner in a literal unit (`loose`). A loose result is
+/// of an unsized body: the ranking judgment (`LemmaCore.Bnd.mfold`) reads the body at
+/// the fold's type.
+fn sum_result<S>(
+    p: &Program<S>,
+    f: FamilyId,
+    sized: bool,
+    res: &MRes,
+    t: TermId,
+) -> Result<Syn, Rejection> {
+    match res {
+        MRes::Keep(_) => Ok(measure_syn(f, sized)),
+        MRes::Loose(u) => {
+            if sized {
+                return reject(Site::Term(t), Reason::FoldType);
+            }
+            unit_of(p, f, *u, t)?;
+            Ok(measure_syn(f, false))
+        }
+        MRes::Plain | MRes::Fresh(_, _, _) => reject(Site::Term(t), Reason::FoldType),
+    }
+}
+
+/// An empty sum's zero: a measure literal of the family, sized.
+fn zero_ok<S>(
+    p: &Program<S>,
+    zero: &Option<TermId>,
+    f: FamilyId,
+    t: TermId,
+    syns: &[Syn],
+) -> Result<(), Rejection> {
+    match zero {
+        Some(z) => {
+            if !is_meas_lit(&p.terms[*z]) {
+                return reject(Site::Term(*z), Reason::FoldType);
+            }
+            if fits(&syns[*z], &measure_ty(f, true)) {
+                Ok(())
+            } else {
+                reject(Site::Term(*z), Reason::TypeMismatch)
+            }
+        }
+        None => reject(Site::Term(t), Reason::FoldType),
+    }
+}
+
+/// A fold over measures (`LemmaCore.Typed.mfoldPick`, `mfoldSumKeep`, `mfoldSumLoose`,
+/// `mfoldAvgKeep`, `mfoldAvgLoose`).
+fn type_mfold<S>(
+    p: &Program<S>,
+    kind: FoldKind,
+    body: TermId,
+    res: &MRes,
+    zero: &Option<TermId>,
+    t: TermId,
+    syns: &[Syn],
+) -> Result<Syn, Rejection> {
+    let (f, sized) = match measure_syn_of(&syns[body]) {
+        Some(x) => x,
+        None => return reject(Site::Term(body), Reason::NotAMeasure),
+    };
+    match kind {
+        FoldKind::Min | FoldKind::Max => {
+            if is_none_term(zero) {
+                Ok(measure_syn(f, sized))
+            } else {
+                reject(Site::Term(t), Reason::FoldType)
+            }
+        }
+        FoldKind::Sum => {
+            zero_ok(p, zero, f, t, syns)?;
+            sum_result(p, f, sized, res, t)
+        }
+        FoldKind::Avg => {
+            if !is_none_term(zero) {
+                return reject(Site::Term(t), Reason::FoldType);
+            }
+            sum_result(p, f, sized, res, t)
+        }
+        FoldKind::Product | FoldKind::Count | FoldKind::Any | FoldKind::All => {
+            reject(Site::Term(t), Reason::FoldType)
+        }
+    }
+}
+
 fn type_term<S: Scalar>(
     p: &Program<S>,
     term: &Term<S>,
@@ -1186,8 +1777,9 @@ fn type_term<S: Scalar>(
             def,
             args,
             provides,
+            callees,
             ..
-        } => type_apply(p, *def, args, provides, t, syns),
+        } => type_apply(p, *def, args, provides, callees, t, syns),
         Term::Select { key, candidates } => type_select(*key, candidates, t, syns),
         Term::Op(o, ts) => type_op::<S>(*o, ts, t, syns),
         Term::And(ts) | Term::Or(ts) => type_junction(ts, syns),
@@ -1251,6 +1843,41 @@ fn type_term<S: Scalar>(
             },
             None => reject(Site::Term(t), Reason::TypeMismatch),
         },
+        Term::MeasLit {
+            n,
+            family,
+            unit,
+            own,
+            owner,
+        } => {
+            let fam = unit_of(p, *family, *unit, t)?;
+            require_number(n, t)?;
+            owner_ok(fam, *own, owner, t, syns)?;
+            Ok(measure_syn(*family, true))
+        }
+        Term::Conv {
+            operand,
+            family,
+            unit,
+            to_num,
+        } => type_conv(p, *operand, *family, *unit, *to_num, t, syns),
+        Term::Mop {
+            op,
+            operands,
+            res,
+            owner,
+        } => type_mop::<S>(p, *op, operands, res, owner, t, syns),
+        Term::Mfold {
+            kind,
+            list,
+            binder,
+            body,
+            res,
+            zero,
+        } => {
+            list_elem(*list, *binder, t, syns, lists)?;
+            type_mfold(p, *kind, *body, res, zero, t, syns)
+        }
     }
 }
 
@@ -1276,7 +1903,8 @@ fn note_binder<S>(lists: Vec<Option<TermId>>, term: &Term<S>) -> Vec<Option<Term
         | Term::Fold { list, binder, .. }
         | Term::Filter { list, binder, .. }
         | Term::Sort { list, binder, .. }
-        | Term::Find { list, binder, .. } => Some((*binder, *list)),
+        | Term::Find { list, binder, .. }
+        | Term::Mfold { list, binder, .. } => Some((*binder, *list)),
         _ => None,
     };
     if let Some((b, l)) = bound {
@@ -1379,7 +2007,7 @@ fn kind_ok<S>(p: &Program<S>, decl: &ParamDecl) -> bool {
                 && decl.ty.lists == 1
                 && match &decl.ty.base {
                     Base::Inst(ds) => ds.len() == 1 && ds[0] == rd,
-                    Base::Bool | Base::Scalar(_) => false,
+                    Base::Bool | Base::Scalar(_) | Base::Measure(_, _) => false,
                 }
         }
     }
@@ -1404,9 +2032,49 @@ fn check_param<S>(
             return reject(Site::Param(d, i), reason);
         }
     }
+    if let Some(reason) = origin_reason(p, d, decl, scopes, syns) {
+        return reject(Site::Param(d, i), reason);
+    }
     match check_preds(&decl.preds, d, scopes, syns) {
         Some(reason) => reject(Site::Param(d, i), reason),
         None => Ok(()),
+    }
+}
+
+/// `LemmaCore.ParamOK.measure`: the family of a measure parameter exists, and a request
+/// value is sized by its origin, a term of an instance of the family's owner, or by the
+/// parameter's own instance or no owner. Only a measure parameter has an origin.
+fn origin_reason<S>(
+    p: &Program<S>,
+    d: DefId,
+    decl: &ParamDecl,
+    scopes: &[Scope],
+    syns: &[Syn],
+) -> Option<Reason> {
+    match measure_of(&decl.ty) {
+        Some((f, _)) => {
+            if f >= p.families.len() {
+                return Some(Reason::UnknownFamily);
+            }
+            let fam = &p.families[f];
+            match decl.origin {
+                Some(a) => member_term(a, Some(d), Some(&inst_ty(fam.owner)), scopes, syns),
+                None => {
+                    if is_static(fam) || fam.owner == d {
+                        None
+                    } else {
+                        Some(Reason::OwnerMismatch)
+                    }
+                }
+            }
+        }
+        None => {
+            if decl.origin.is_some() {
+                Some(Reason::OwnerMismatch)
+            } else {
+                None
+            }
+        }
     }
 }
 
@@ -1545,7 +2213,82 @@ fn check_def<S>(p: &Program<S>, d: DefId, scopes: &[Scope], syns: &[Syn]) -> Res
     check_providers(p, d, scopes, syns)
 }
 
-fn check_members<S>(p: &Program<S>, scopes: &[Scope], syns: &[Syn]) -> Result<(), Rejection> {
+/// A unit's scale (`LemmaCore.WTProgram.families`): a number, or a term of the owner
+/// definition of type number.
+fn scale_reason<S: Scalar>(
+    scale: &Scale<S>,
+    owner: DefId,
+    scopes: &[Scope],
+    syns: &[Syn],
+) -> Option<Reason> {
+    match scale {
+        Scale::Lit(s) => {
+            if s.kind().same(ScalarKind::Number) {
+                None
+            } else {
+                Some(Reason::NotANumber)
+            }
+        }
+        Scale::Term(a) => member_term(*a, Some(owner), Some(&number_ty()), scopes, syns),
+    }
+}
+
+fn check_scale<S: Scalar>(
+    st: Result<(), Rejection>,
+    p: &Program<S>,
+    f: FamilyId,
+    u: usize,
+    scopes: &[Scope],
+    syns: &[Syn],
+) -> Result<(), Rejection> {
+    st?;
+    let fam = &p.families[f];
+    match scale_reason(&fam.units[u], fam.owner, scopes, syns) {
+        Some(reason) => reject(Site::Scale(f, u), reason),
+        None => Ok(()),
+    }
+}
+
+fn check_family<S: Scalar>(
+    p: &Program<S>,
+    f: FamilyId,
+    scopes: &[Scope],
+    syns: &[Syn],
+) -> Result<(), Rejection> {
+    if p.families[f].owner >= p.defs.len() {
+        return reject(Site::Family(f), Reason::UnknownDef);
+    }
+    let mut st = Ok(());
+    let mut u = 0;
+    while u < p.families[f].units.len() {
+        st = check_scale(st, p, f, u, scopes, syns);
+        u += 1;
+    }
+    st
+}
+
+fn check_families<S: Scalar>(
+    p: &Program<S>,
+    scopes: &[Scope],
+    syns: &[Syn],
+) -> Result<(), Rejection> {
+    let mut st = Ok(());
+    let mut f = 0;
+    while f < p.families.len() {
+        st = match st {
+            Ok(()) => check_family(p, f, scopes, syns),
+            Err(e) => Err(e),
+        };
+        f += 1;
+    }
+    st
+}
+
+fn check_members<S: Scalar>(
+    p: &Program<S>,
+    scopes: &[Scope],
+    syns: &[Syn],
+) -> Result<(), Rejection> {
     let mut st = Ok(());
     let mut d = 0;
     while d < p.defs.len() {
@@ -1556,7 +2299,8 @@ fn check_members<S>(p: &Program<S>, scopes: &[Scope], syns: &[Syn]) -> Result<()
         d += 1;
     }
     st?;
-    check_implicits(p, scopes, syns)
+    check_implicits(p, scopes, syns)?;
+    check_families(p, scopes, syns)
 }
 
 /* ---------------------------------------------------------------- ranks */
@@ -1573,10 +2317,16 @@ fn zero_ranks<S>(p: &Program<S>) -> Ranks {
         params.push(zeros(def.params.len()));
         results.push(zeros(def.results.len()));
     }
+    let mut scales = Vec::new();
+    let families: &[Family<S>] = &p.families;
+    for fam in families {
+        scales.push(zeros(fam.units.len()));
+    }
     Ranks {
         params,
         results,
         implicits: zeros(p.implicits.len()),
+        scales,
     }
 }
 
@@ -1688,9 +2438,14 @@ fn pass_of<S>(p: &Program<S>, g: ImplicitId) -> Option<DefId> {
                 def,
                 args,
                 provides,
+                callees,
                 ..
             } => {
-                if args.is_empty() && provides.is_empty() && implicit.ty.lists == 0 {
+                if args.is_empty()
+                    && provides.is_empty()
+                    && callees.is_empty()
+                    && implicit.ty.lists == 0
+                {
                     match &implicit.ty.base {
                         Base::Inst(ds) => {
                             if same_ids(ds, &[*def]) {
@@ -1699,7 +2454,7 @@ fn pass_of<S>(p: &Program<S>, g: ImplicitId) -> Option<DefId> {
                                 None
                             }
                         }
-                        Base::Bool | Base::Scalar(_) => None,
+                        Base::Bool | Base::Scalar(_) | Base::Measure(_, _) => None,
                     }
                 } else {
                     None
@@ -1836,6 +2591,55 @@ fn need_term<S>(
         | Term::Filter { list, body, .. }
         | Term::Sort { list, body, .. }
         | Term::Find { list, body, .. } => Ok(larger(succ(strict[*list], t)?, needs[*body])),
+        Term::MeasLit {
+            family,
+            unit,
+            owner,
+            ..
+        } => Ok(larger(
+            scale_need(p, *family, *unit, t, ranks)?,
+            opt_need(owner, needs),
+        )),
+        Term::Conv {
+            operand,
+            family,
+            unit,
+            ..
+        } => Ok(larger(
+            needs[*operand],
+            scale_need(p, *family, *unit, t, ranks)?,
+        )),
+        Term::Mop {
+            operands, owner, ..
+        } => Ok(larger(need_ids(0, operands, needs), opt_need(owner, needs))),
+        Term::Mfold {
+            list, body, zero, ..
+        } => Ok(larger(
+            larger(succ(strict[*list], t)?, needs[*body]),
+            opt_need(zero, needs),
+        )),
+    }
+}
+
+/// The bound a read of unit `u`'s scale needs: above the scale's rank if it is a term.
+fn scale_need<S>(
+    p: &Program<S>,
+    f: FamilyId,
+    u: usize,
+    t: TermId,
+    ranks: &Ranks,
+) -> Result<usize, Rejection> {
+    if dynamic_unit(&p.families[f], u) {
+        succ(ranks.scales[f][u], t)
+    } else {
+        Ok(0)
+    }
+}
+
+fn opt_need(c: &Option<TermId>, needs: &[usize]) -> usize {
+    match c {
+        Some(c) => needs[*c],
+        None => 0,
     }
 }
 
@@ -1873,6 +2677,19 @@ fn mark_params(reach: Vec<bool>, params: &[ParamDecl]) -> Vec<bool> {
             reach = mark(reach, a);
         }
         reach = mark_preds(reach, &decl.preds);
+        if let Some(a) = decl.origin {
+            reach = mark(reach, a);
+        }
+    }
+    reach
+}
+
+fn mark_scales<S>(reach: Vec<bool>, units: &[Scale<S>]) -> Vec<bool> {
+    let mut reach = reach;
+    for scale in units {
+        if let Scale::Term(a) = scale {
+            reach = mark(reach, *a);
+        }
     }
     reach
 }
@@ -1901,9 +2718,9 @@ fn mark_bindings(
     reach
 }
 
-/// The roots of context `c`: in the strict context the members' terms and the root
-/// bindings of globals, and in every context the bindings of the implicits whose
-/// context it is.
+/// The roots of context `c`: in the strict context the members' terms (scale terms
+/// and origins among them) and the root bindings of globals, and in every context the
+/// bindings of the implicits whose context it is.
 fn roots_of<S>(p: &Program<S>, passes: &[Option<DefId>], c: Option<ImplicitId>) -> Vec<bool> {
     let mut reach = vec![false; p.terms.len()];
     let defs: &[Def] = &p.defs;
@@ -1920,6 +2737,12 @@ fn roots_of<S>(p: &Program<S>, passes: &[Option<DefId>], c: Option<ImplicitId>) 
             if let RootBinding::Global(a) = implicit.root {
                 reach = mark(reach, a);
             }
+        }
+    }
+    let families: &[Family<S>] = &p.families;
+    for fam in families {
+        if same_ctx(c, None) {
+            reach = mark_scales(reach, &fam.units);
         }
     }
     let terms: &[Term<S>] = &p.terms;
@@ -2183,6 +3006,26 @@ fn lift_params(
             st = lift(st, d, aheights[a], heights);
         }
         st = lift_preds(st, d, &decl.preds, aheights, heights);
+        if let Some(a) = decl.origin {
+            st = lift(st, d, aheights[a], heights);
+        }
+    }
+    st
+}
+
+/// Raises the owner `d` of a family to the heights its scale terms need.
+fn lift_scales<S>(
+    st: Lift,
+    d: DefId,
+    units: &[Scale<S>],
+    aheights: &[usize],
+    heights: &[usize],
+) -> Lift {
+    let mut st = st;
+    for scale in units {
+        if let Scale::Term(a) = scale {
+            st = lift(st, d, aheights[*a], heights);
+        }
     }
     st
 }
@@ -2226,6 +3069,17 @@ fn lift_all<S>(p: &Program<S>, aheights: &[usize], heights: &[usize]) -> Lift {
         st = lift_results(st, d, &p.defs[d].results, aheights, heights);
         st = lift_providers(st, d, &p.defs[d].providers, aheights, heights);
         d += 1;
+    }
+    let mut f = 0;
+    while f < p.families.len() {
+        st = lift_scales(
+            st,
+            p.families[f].owner,
+            &p.families[f].units,
+            aheights,
+            heights,
+        );
+        f += 1;
     }
     st
 }
@@ -2311,6 +3165,71 @@ fn raise_result(st: Raise, d: DefId, i: usize, need: usize, ranks: &Ranks) -> Ra
     note(st, need <= ranks.results[d][i], Site::Result(d, i))
 }
 
+fn raise_scale(st: Raise, f: FamilyId, u: usize, need: usize, ranks: &Ranks) -> Raise {
+    let mut st = st;
+    st.next.scales[f][u] = larger(st.next.scales[f][u], need);
+    note(st, need <= ranks.scales[f][u], Site::Scale(f, u))
+}
+
+/// Raises parameter `i` of `d` above rank `r`; a rank that has no successor fails.
+fn raise_above(st: Raise, d: DefId, i: usize, r: usize, ranks: &Ranks) -> Raise {
+    if r < usize::MAX {
+        raise_param(st, d, i, r + 1, ranks)
+    } else {
+        note(st, false, Site::Param(d, i))
+    }
+}
+
+/// A measure parameter is above the scales of its family's units
+/// (`LemmaCore.Ranked.measParams`): a request value, and a literal it binds, read them.
+fn raise_measure<S>(st: Raise, p: &Program<S>, d: DefId, i: usize, ranks: &Ranks) -> Raise {
+    match measure_of(&p.defs[d].params[i].ty) {
+        Some((f, _)) => {
+            let mut st = st;
+            let mut u = 0;
+            while u < p.families[f].units.len() {
+                if dynamic_unit(&p.families[f], u) {
+                    st = raise_above(st, d, i, ranks.scales[f][u], ranks);
+                }
+                u += 1;
+            }
+            st
+        }
+        None => st,
+    }
+}
+
+fn raise_unit<S>(
+    st: Raise,
+    scale: &Scale<S>,
+    f: FamilyId,
+    u: usize,
+    needs: &[usize],
+    ranks: &Ranks,
+) -> Raise {
+    match scale {
+        Scale::Term(a) => raise_scale(st, f, u, needs[*a], ranks),
+        Scale::Lit(_) => st,
+    }
+}
+
+/// Raises each scale term's rank to its bound.
+fn raise_family<S>(
+    st: Raise,
+    p: &Program<S>,
+    f: FamilyId,
+    needs: &[usize],
+    ranks: &Ranks,
+) -> Raise {
+    let mut st = st;
+    let mut u = 0;
+    while u < p.families[f].units.len() {
+        st = raise_unit(st, &p.families[f].units[u], f, u, needs, ranks);
+        u += 1;
+    }
+    st
+}
+
 fn raise_implicit(st: Raise, g: ImplicitId, need: usize, ranks: &Ranks) -> Raise {
     let mut st = st;
     st.next.implicits[g] = larger(st.next.implicits[g], need);
@@ -2359,6 +3278,10 @@ fn raise_params<S>(st: Raise, p: &Program<S>, d: DefId, needs: &[usize], ranks: 
             st = raise_param(st, d, i, needs[a], ranks);
         }
         st = raise_preds(st, d, i, &decl.preds, needs, ranks);
+        if let Some(a) = decl.origin {
+            st = raise_param(st, d, i, needs[a], ranks);
+        }
+        st = raise_measure(st, p, d, i, ranks);
         i += 1;
     }
     st
@@ -2490,6 +3413,11 @@ fn raise_all<S>(p: &Program<S>, facts: &Facts, bounds: &Bounds, ranks: &Ranks) -
         st = raise_results(st, p, d, needs, ranks);
         st = raise_bindings(st, &p.defs[d].providers, passes, needs, pass_needs, ranks);
         d += 1;
+    }
+    let mut f = 0;
+    while f < p.families.len() {
+        st = raise_family(st, p, f, needs, ranks);
+        f += 1;
     }
     let mut g = 0;
     while g < p.implicits.len() {
@@ -2644,7 +3572,7 @@ fn term_step<S: Scalar>(
 ) -> Result<(Vec<Scope>, Vec<Syn>), Rejection> {
     let (mut scopes, mut syns) = st?;
     let term = &p.terms[t];
-    let scope = scope_term(term, t, &scopes)?;
+    let scope = scope_term(p, term, t, &scopes)?;
     let syn = type_term(p, term, t, &syns, lists)?;
     scopes.push(scope);
     syns.push(syn);
@@ -2728,6 +3656,7 @@ mod tests {
             ty,
             default: None,
             preds: Vec::new(),
+            origin: None,
         }
     }
 
@@ -2763,6 +3692,7 @@ mod tests {
                     name: 4,
                     args: vec![(0, 5)],
                     provides: Vec::new(),
+                    callees: Vec::new(),
                 },
                 Term::Project(6, 2),
             ],
@@ -2777,6 +3707,7 @@ mod tests {
             implicits: Vec::new(),
             binders: Vec::new(),
             names: names(&["price", "x", "r", "order", "p", "s"]),
+            families: Vec::new(),
         }
     }
 
@@ -2854,6 +3785,7 @@ mod tests {
             implicits: Vec::new(),
             binders: vec![7, 7, 7],
             names: names(&["rows", "xs", "n", "total", "v", "row", "big", "y"]),
+            families: Vec::new(),
         };
         let checked = match check(&p) {
             Ok(checked) => checked,
@@ -2899,6 +3831,7 @@ mod tests {
             implicits: Vec::new(),
             binders: vec![4],
             names: names(&["part", "components", "own", "cost", "c"]),
+            families: Vec::new(),
         };
         let checked = match check(&p) {
             Ok(checked) => checked,
@@ -2917,6 +3850,7 @@ mod tests {
                 name: 4,
                 args: Vec::new(),
                 provides: Vec::new(),
+                callees: Vec::new(),
             },
             Term::Implicit(0),
             Term::Project(1, 3),
@@ -2928,6 +3862,7 @@ mod tests {
             name: 5,
             args: vec![(0, arg)],
             provides: Vec::new(),
+            callees: Vec::new(),
         });
         let provider = terms.len() - 1;
         let inst = Ty {
@@ -2951,6 +3886,7 @@ mod tests {
             }],
             binders: Vec::new(),
             names: names(&["root", "R", "r", "h", "global", "provided"]),
+            families: Vec::new(),
         }
     }
 
@@ -3015,6 +3951,7 @@ mod tests {
                     name: 6,
                     args: Vec::new(),
                     provides: Vec::new(),
+                    callees: Vec::new(),
                 },
                 Term::Implicit(0),
                 Term::Project(3, 4),
@@ -3024,12 +3961,14 @@ mod tests {
                     name: 6,
                     args: vec![(2, 5)],
                     provides: Vec::new(),
+                    callees: Vec::new(),
                 },
                 Term::Apply {
                     def: 1,
                     name: 6,
                     args: Vec::new(),
                     provides: vec![(0, 6)],
+                    callees: Vec::new(),
                 },
                 Term::Map {
                     list: 4,
@@ -3055,6 +3994,7 @@ mod tests {
             }],
             binders: vec![7],
             names: names(&["root", "R", "r", "b", "items", "a", "global", "x"]),
+            families: Vec::new(),
         };
         let checked = match check(&p) {
             Ok(checked) => checked,
@@ -3076,11 +4016,13 @@ mod tests {
                 name: 2,
                 args: Vec::new(),
                 provides: Vec::new(),
+                callees: Vec::new(),
             }],
             defs: vec![def(0, Vec::new(), vec![result(1, inst, 0)])],
             implicits: Vec::new(),
             binders: Vec::new(),
             names: names(&["d", "again", "a"]),
+            families: Vec::new(),
         };
         let rejection = rejection(&p);
         assert!(matches!(rejection.reason, Reason::Cycle));
@@ -3097,6 +4039,7 @@ mod tests {
             implicits: Vec::new(),
             binders: Vec::new(),
             names: names(&["d", "r"]),
+            families: Vec::new(),
         };
         assert!(check(&p).is_ok());
     }
@@ -3112,6 +4055,7 @@ mod tests {
             }],
             binders: Vec::new(),
             names: names(&["d", "r"]),
+            families: Vec::new(),
         };
         assert!(check(&p).is_ok());
     }
@@ -3128,6 +4072,7 @@ mod tests {
             implicits: Vec::new(),
             binders: Vec::new(),
             names: names(&["d", "a", "b"]),
+            families: Vec::new(),
         };
         let rejection = rejection(&p);
         assert!(matches!(rejection.reason, Reason::Cycle));
@@ -3177,6 +4122,7 @@ mod tests {
             implicits: Vec::new(),
             binders: vec![2],
             names: names(&["d", "r", "y"]),
+            families: Vec::new(),
         };
         let rejection = rejection(&p);
         assert!(matches!(rejection.reason, Reason::Unscoped));
@@ -3188,6 +4134,230 @@ mod tests {
         p.terms[7] = Term::Project(6, 5);
         let rejection = rejection(&p);
         assert!(matches!(rejection.reason, Reason::NoField));
+    }
+
+    fn measure(f: FamilyId, sized: bool) -> Ty {
+        measure_ty(f, sized)
+    }
+
+    /// `d` owns family 0, whose unit 0 has scale 1 and unit 1 the scale `x`; `d.m` is a
+    /// measure of that family and `r = 5 unit1` is sized by `d`'s own instance. `e.s`
+    /// applies `d` with `m = 5 unit1`, a literal sized by the instance it binds, and
+    /// reads its `r`.
+    fn scaled() -> Program<Int> {
+        let lit = Term::MeasLit {
+            n: Int::Number,
+            family: 0,
+            unit: 1,
+            own: OwnKind::Frame,
+            owner: None,
+        };
+        Program {
+            terms: vec![
+                Term::Param(0, 0),
+                lit,
+                Term::Apply {
+                    def: 0,
+                    name: 6,
+                    args: Vec::new(),
+                    provides: Vec::new(),
+                    callees: vec![CalleeLit {
+                        param: 1,
+                        n: Int::Number,
+                        family: 0,
+                        unit: 1,
+                    }],
+                },
+                Term::Project(2, 2),
+            ],
+            defs: vec![
+                def(
+                    0,
+                    vec![
+                        param(1, ParamKind::Scalar, number()),
+                        param(5, ParamKind::Scalar, measure(0, true)),
+                    ],
+                    vec![result(2, measure(0, true), 1)],
+                ),
+                def(3, Vec::new(), vec![result(4, measure(0, true), 3)]),
+            ],
+            implicits: Vec::new(),
+            binders: Vec::new(),
+            names: names(&["d", "x", "r", "e", "s", "m", "p"]),
+            families: vec![Family {
+                owner: 0,
+                units: vec![Scale::Lit(Int::Number), Scale::Term(0)],
+            }],
+        }
+    }
+
+    #[test]
+    fn a_literal_in_a_dynamic_unit_is_ranked_above_its_scale() {
+        let checked = match check(&scaled()) {
+            Ok(checked) => checked,
+            Err(_) => panic!("the program checks"),
+        };
+        // x ↦ 0, the scale of unit 1 ↦ 1 (reads x), r ↦ 2 (reads the scale); m and the
+        // literal it binds read the scale, so m ↦ 2; s ↦ 3.
+        assert_eq!(checked.ranks.scales, vec![vec![0, 1]]);
+        assert_eq!(checked.ranks.params, vec![vec![0, 2], Vec::new()]);
+        assert_eq!(checked.ranks.results, vec![vec![2], vec![3]]);
+    }
+
+    #[test]
+    fn a_literal_sized_by_the_instance_it_binds_needs_a_family_the_callee_owns() {
+        let mut p = scaled();
+        p.families.push(Family {
+            owner: 1,
+            units: vec![Scale::Lit(Int::Number)],
+        });
+        p.terms[2] = Term::Apply {
+            def: 0,
+            name: 6,
+            args: Vec::new(),
+            provides: Vec::new(),
+            callees: vec![CalleeLit {
+                param: 1,
+                n: Int::Number,
+                family: 1,
+                unit: 0,
+            }],
+        };
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::CalleeMismatch));
+    }
+
+    #[test]
+    fn a_literal_of_a_family_another_definition_owns_needs_an_owner() {
+        let mut p = scaled();
+        p.defs[1].results[0].body = 1;
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::WrongOwner));
+        assert!(matches!(rejection.site, Site::Result(1, 0)));
+    }
+
+    #[test]
+    fn a_conversion_to_a_dynamic_unit_needs_a_sized_value() {
+        let mut p = scaled();
+        p.defs[0]
+            .params
+            .push(param(5, ParamKind::Scalar, measure(0, false)));
+        p.terms.push(Term::Param(0, 2));
+        p.terms.push(Term::Conv {
+            operand: 4,
+            family: 0,
+            unit: 1,
+            to_num: true,
+        });
+        p.defs[0].results.push(result(4, number(), 5));
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::Unsized));
+        assert!(matches!(rejection.site, Site::Term(5)));
+    }
+
+    #[test]
+    fn a_sum_of_measures_of_two_families_is_rejected() {
+        let mut p = scaled();
+        p.families.push(Family {
+            owner: 0,
+            units: vec![Scale::Lit(Int::Number)],
+        });
+        p.terms.push(Term::MeasLit {
+            n: Int::Number,
+            family: 1,
+            unit: 0,
+            own: OwnKind::Static,
+            owner: None,
+        });
+        p.terms.push(Term::Mop {
+            op: Op::Add,
+            operands: vec![1, 4],
+            res: MRes::Keep(0),
+            owner: None,
+        });
+        p.defs[0].results.push(result(4, measure(0, true), 5));
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::MeasureMismatch));
+    }
+
+    #[test]
+    fn a_sum_of_measures_of_one_family_keeps_its_operand() {
+        let mut p = scaled();
+        p.terms.push(Term::Mop {
+            op: Op::Add,
+            operands: vec![1, 1],
+            res: MRes::Keep(0),
+            owner: None,
+        });
+        p.defs[0].results.push(result(4, measure(0, true), 4));
+        assert!(check(&p).is_ok());
+    }
+
+    /// `d.ms` is a list of measures of the static family 1; `t = sum(ms, y. y)` with the
+    /// zero literal of an empty sum.
+    fn summed(res: MRes) -> Program<Int> {
+        let mut p = scaled();
+        p.families.push(Family {
+            owner: 0,
+            units: vec![Scale::Lit(Int::Number)],
+        });
+        let list = Ty {
+            lists: 1,
+            base: Base::Measure(1, true),
+        };
+        p.defs[0].params.push(param(5, ParamKind::List, list));
+        p.terms.push(Term::Param(0, 2));
+        p.terms.push(Term::Bound(0));
+        p.terms.push(Term::MeasLit {
+            n: Int::Number,
+            family: 1,
+            unit: 0,
+            own: OwnKind::Static,
+            owner: None,
+        });
+        p.terms.push(Term::Mfold {
+            kind: FoldKind::Sum,
+            list: 4,
+            binder: 0,
+            body: 5,
+            res,
+            zero: Some(6),
+        });
+        p.binders.push(6);
+        p
+    }
+
+    #[test]
+    fn a_sum_of_measures_keeps_the_elements_family() {
+        let mut p = summed(MRes::Keep(0));
+        p.defs[0].results.push(result(4, measure(1, true), 7));
+        assert!(check(&p).is_ok());
+    }
+
+    #[test]
+    fn a_loose_sum_of_sized_measures_is_rejected() {
+        let mut p = summed(MRes::Loose(0));
+        p.defs[0].results.push(result(4, measure(1, false), 7));
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::FoldType));
+    }
+
+    #[test]
+    fn a_conversion_across_families_is_rejected() {
+        let mut p = scaled();
+        p.families.push(Family {
+            owner: 0,
+            units: vec![Scale::Lit(Int::Number)],
+        });
+        p.terms.push(Term::Conv {
+            operand: 1,
+            family: 1,
+            unit: 0,
+            to_num: false,
+        });
+        p.defs[0].results.push(result(4, measure(1, true), 4));
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::MeasureMismatch));
     }
 
     #[test]

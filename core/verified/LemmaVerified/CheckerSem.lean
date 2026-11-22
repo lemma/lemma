@@ -46,17 +46,17 @@ theorem lookup_rev_push {α : Type} (l : List (Nat × α)) (b x : Nat) (v : α) 
   rw [List.reverse_append, List.reverse_singleton, List.singleton_append, LemmaCore.lookup_cons]
 
 section Ctx
-variable {scopes : List check.Scope} {syns : List check.Syn} {lists : List (Option Usize)}
+variable {P : program.Program S} {scopes : List check.Scope} {syns : List check.Syn} {lists : List (Option Usize)}
 variable {term : program.Term S} {t : Nat}
 
-theorem ctxT_child (hS : ScopeOK (scopes.take t) term t scopes[t]!) {Γ : LemmaCore.TyCtx program.ScalarKind}
+theorem ctxT_child (hS : ScopeOK P (scopes.take t) term t scopes[t]!) {Γ : LemmaCore.TyCtx program.ScalarKind}
     (h : CtxT scopes syns lists Γ t) (k : Kid) (hk : k ∈ kidsOf term) (hn : k.2 = none) :
     CtxT scopes syns lists Γ k.1.val := by
   have hlt := hS.lt k hk
   refine ⟨fun d hd => h.1 d (hS.owner k hk d (by rwa [take_get! _ _ _ hlt])), fun b hb => ?_⟩
   exact h.2 b (hS.free k hk b (by rwa [take_get! _ _ _ hlt]) (by rw [hn]; simp))
 
-theorem ctxT_body (hS : ScopeOK (scopes.take t) term t scopes[t]!) {Γ : LemmaCore.TyCtx program.ScalarKind}
+theorem ctxT_body (hS : ScopeOK P (scopes.take t) term t scopes[t]!) {Γ : LemmaCore.TyCtx program.ScalarKind}
     (h : CtxT scopes syns lists Γ t) (k : Kid) (hk : k ∈ kidsOf term) (b : Usize) (hb : k.2 = some b) :
     CtxT scopes syns lists (Γ.push b.val (bty syns lists b.val)) k.1.val := by
   have hlt := hS.lt k hk
@@ -69,14 +69,14 @@ theorem ctxT_body (hS : ScopeOK (scopes.take t) term t scopes[t]!) {Γ : LemmaCo
     have hne : k.2 ≠ some x := by rw [hb]; intro he; exact hbx (by cases he; rfl)
     exact h.2 x (hS.free k hk x (by rwa [take_get! _ _ _ hlt]) hne)
 
-theorem ctxR_child {P : program.Program S} {needs : List Usize} (hS : ScopeOK (scopes.take t) term t scopes[t]!)
+theorem ctxR_child {needs : List Usize} (hS : ScopeOK P (scopes.take t) term t scopes[t]!)
     {Γ : LemmaCore.RCtx program.ScalarKind}
     (h : CtxR P scopes syns lists needs Γ t) (k : Kid) (hk : k ∈ kidsOf term) (hn : k.2 = none) :
     CtxR P scopes syns lists needs Γ k.1.val := by
   have hlt := hS.lt k hk
   exact fun b hb => h b (hS.free k hk b (by rwa [take_get! _ _ _ hlt]) (by rw [hn]; simp))
 
-theorem ctxR_body {P : program.Program S} {needs : List Usize} (hS : ScopeOK (scopes.take t) term t scopes[t]!)
+theorem ctxR_body {needs : List Usize} (hS : ScopeOK P (scopes.take t) term t scopes[t]!)
     {Γ : LemmaCore.RCtx program.ScalarKind}
     (h : CtxR P scopes syns lists needs Γ t) (k : Kid) (hk : k ∈ kidsOf term) (b : Usize) (hb : k.2 = some b) :
     CtxR P scopes syns lists needs
@@ -149,6 +149,37 @@ theorem abs_result_get (P : program.Program S) {dd : program.Def} {i : Nat} {rd 
 theorem abs_implTy_get (P : program.Program S) {g : Nat} {ig : program.Implicit}
     (h : P.implicits.val[g]? = some ig) : LemmaCore.implTy (absProgram P) g = some (absTy ig.ty) := by
   simp [LemmaCore.implTy, absProgram, h]
+
+theorem abs_family_get (P : program.Program S) {f : Nat} {fam : program.Family S}
+    (h : P.families.val[f]? = some fam) : (absProgram P).families[f]? = some (absFamily P fam) := by
+  simp [absProgram, h]
+
+theorem absFamily_static (P : program.Program S) (fam : program.Family S) :
+    (absFamily P fam).static = staticL fam := by
+  simp only [LemmaCore.Family.static, absFamily, staticL, List.all_map]
+  congr 1
+  funext sc
+  cases sc <;> rfl
+
+theorem absFamily_units_len (P : program.Program S) (fam : program.Family S) :
+    (absFamily P fam).units.length = fam.units.val.length := by
+  simp [absFamily]
+
+theorem absFamily_term (P : program.Program S) (fam : program.Family S) (u : Nat) (t : LemmaCore.Term S)
+    (h : (absFamily P fam).units[u]? = some (.term t)) : ∃ a, fam.units.val[u]? = some (.Term a) ∧ t = absTerm P a := by
+  simp only [absFamily, List.getElem?_map, Option.map_eq_some_iff] at h
+  obtain ⟨sc, hsc, he⟩ := h
+  cases sc with
+  | Lit x => cases he
+  | Term a => cases he; exact ⟨a, hsc, rfl⟩
+
+theorem absFamily_lit (P : program.Program S) (fam : program.Family S) (u : Nat) (x : S)
+    (h : (absFamily P fam).units[u]? = some (.lit x)) : fam.units.val[u]? = some (.Lit x) := by
+  simp only [absFamily, List.getElem?_map, Option.map_eq_some_iff] at h
+  obtain ⟨sc, hsc, he⟩ := h
+  cases sc with
+  | Lit y => cases he; exact hsc
+  | Term a => cases he
 
 theorem paramDecl_split {P : program.Program S} {d i : Usize} {pd : program.ParamDecl}
     (h : paramDecl P d i = some pd) : ∃ dd, P.defs.val[d.val]? = some dd ∧ dd.params.val[i.val]? = some pd := by

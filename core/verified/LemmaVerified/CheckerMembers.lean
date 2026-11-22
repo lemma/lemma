@@ -33,11 +33,37 @@ def KindOK (P : program.Program S) (pd : program.ParamDecl) : Prop :=
   | .List => 1 ≤ pd.ty.lists.val
   | .Rows rd => rd.val < P.defs.val.length ∧ pd.ty.lists.val = 1 ∧ ∃ ds, pd.ty.base = .Inst ds ∧ ds.val = [rd]
 
+/-- `LemmaCore.ParamOK.measure`, on the Rust declaration: the family of a measure
+parameter exists, its origin is a member term of an instance of the family's owner, and
+without an origin the family is static or the parameter's definition owns it. Only a
+measure parameter has an origin. -/
+def OriginOK (P : program.Program S) (scopes : List check.Scope) (syns : List check.Syn) (d : Usize)
+    (pd : program.ParamDecl) : Prop :=
+  match measOfP pd.ty with
+  | some (f, _) => ∃ fam, P.families.val[f.val]? = some fam ∧
+      (∀ a, pd.origin = some a → ∃ v : alloc.vec.Vec Usize, v.val = [fam.owner] ∧
+        MemberOK scopes syns a (some d) (some ⟨0#usize, .Inst v⟩)) ∧
+      (pd.origin = none → staticL fam = true ∨ fam.owner = d)
+  | none => pd.origin = none
+
 def ParamMembersOK (P : program.Program S) (scopes : List check.Scope) (syns : List check.Syn)
     (d : Usize) (pd : program.ParamDecl) : Prop :=
   pd.name.val < P.names.val.length ∧ KindOK P pd ∧
     (∀ a, pd.default = some a → MemberOK scopes syns a (some d) (some pd.ty)) ∧
-    ∀ pr ∈ pd.preds.val, ∀ a ∈ predTerms pr, MemberOK scopes syns a (some d) none
+    (∀ pr ∈ pd.preds.val, ∀ a ∈ predTerms pr, MemberOK scopes syns a (some d) none) ∧
+    OriginOK P scopes syns d pd
+
+/-- A unit's scale: a number, or a member term of the family's owner of type number. -/
+def ScaleOK (inst : program.Scalar S) (scopes : List check.Scope) (syns : List check.Syn) (owner : Usize) :
+    program.Scale S → Prop
+  | .Lit s => inst.kind s = ok .Number
+  | .Term a => MemberOK scopes syns a (some owner) (some numberTy)
+
+/-- What the member pass establishes of the families (`LemmaCore.WTProgram.families`). -/
+def FamiliesOK (inst : program.Scalar S) (P : program.Program S) (scopes : List check.Scope)
+    (syns : List check.Syn) : Prop :=
+  ∀ (f : Nat) fam, P.families.val[f]? = some fam → fam.owner.val < P.defs.val.length ∧
+    ∀ (u : Nat) sc, fam.units.val[u]? = some sc → ScaleOK inst scopes syns fam.owner sc
 
 /-- What the member pass establishes. -/
 structure MembersOK (P : program.Program S) (scopes : List check.Scope) (syns : List check.Syn) : Prop where
@@ -164,7 +190,7 @@ theorem kind_ok_spec (P : program.Program S) (pd : program.ParamDecl) :
   · by_cases hr : rd.val < P.defs.val.length
     · have hr' : rd < alloc.vec.Vec.len P.defs := hr
       by_cases h1 : pd.ty.lists = 1#usize
-      · rcases hb : pd.ty.base with _ | _ | ds
+      · rcases hb : pd.ty.base with _ | _ | ds | ⟨f, sz⟩
         · exact ⟨false, by simp [hr', h1], fun h => by cases h⟩
         · exact ⟨false, by simp [hr', h1], fun h => by cases h⟩
         · by_cases hl : ds.val.length = 1
@@ -178,9 +204,45 @@ theorem kind_ok_spec (P : program.Program S) (pd : program.ParamDecl) :
             rw [hx, h]
           · have hl' : ¬ alloc.vec.Vec.len ds = 1#usize := fun h => hl (by scalar_tac)
             exact ⟨false, by simp [hr', h1, hl'], fun h => by cases h⟩
+        · exact ⟨false, by simp [hr', h1], fun h => by cases h⟩
       · exact ⟨false, by simp [hr', h1], fun h => by cases h⟩
     · have hr' : ¬ rd < alloc.vec.Vec.len P.defs := hr
       exact ⟨false, by simp [hr'], fun h => by cases h⟩
+
+theorem origin_reason_spec (P : program.Program S) (d : Usize) (pd : program.ParamDecl)
+    (scopes : Slice check.Scope) (syns : Slice check.Syn) (hlen : syns.val.length = scopes.val.length) :
+    ∃ r, check.origin_reason P d pd scopes syns = ok r ∧ (r = none → OriginOK P scopes.val syns.val d pd) := by
+  unfold check.origin_reason OriginOK
+  cases hm : measOfP pd.ty with
+  | none =>
+    cases ho : pd.origin with
+    | none => exact ⟨none, by simp [measure_of_eq, hm], fun _ => rfl⟩
+    | some a => exact ⟨_, by simp [measure_of_eq, hm]; rfl, fun h => by cases h⟩
+  | some x =>
+    obtain ⟨f, sz⟩ := x
+    by_cases hf : P.families.val.length ≤ f.val
+    · exact ⟨_, by simp [measure_of_eq, hm, hf]; rfl, fun h => by cases h⟩
+    · have hf' : f.val < P.families.val.length := by omega
+      have hfam : P.families.val[f.val]? = some P.families.val[f.val] := List.getElem?_eq_getElem hf'
+      cases ho : pd.origin with
+      | none =>
+        cases hs : staticL P.families.val[f.val] with
+        | true =>
+          refine ⟨none, by simp [measure_of_eq, hm, hf, vec_index_usize _ _ hf', is_static_eq, hs], fun _ => ?_⟩
+          exact ⟨_, hfam, (fun a h => by cases h), fun _ => Or.inl hs⟩
+        | false =>
+          by_cases hd : P.families.val[f.val].owner = d
+          · have hd' : P.families.val[f.val].owner.val = d.val := by rw [hd]
+            exact ⟨none, by simp [measure_of_eq, hm, hf, vec_index_usize _ _ hf', is_static_eq, hs, hd'], fun _ =>
+              ⟨_, hfam, (fun a h => by cases h), fun _ => Or.inr hd⟩⟩
+          · have hd' : ¬ P.families.val[f.val].owner.val = d.val := fun e => hd ((usize_eq_iff _ _).2 e)
+            exact ⟨_, by simp [measure_of_eq, hm, hf, vec_index_usize _ _ hf', is_static_eq, hs, hd']; rfl,
+              fun h => by cases h⟩
+      | some a =>
+        obtain ⟨v, hv, hvv⟩ := inst_ty_spec P.families.val[f.val].owner
+        obtain ⟨m, hmm, hmi⟩ := member_term_spec a (some d) (some ⟨0#usize, .Inst v⟩) scopes syns hlen
+        exact ⟨m, by simp [measure_of_eq, hm, hf, vec_index_usize _ _ hf', hv, hmm], fun h =>
+          ⟨_, hfam, (fun a' h' => by cases h'; exact ⟨v, hvv, hmi h⟩), fun h' => by cases h'⟩⟩
 
 theorem check_param_ok (P : program.Program S) (d i : Usize) (scopes : Slice check.Scope)
     (syns : Slice check.Syn) (hlen : syns.val.length = scopes.val.length)
@@ -198,22 +260,30 @@ theorem check_param_ok (P : program.Program S) (d i : Usize) (scopes : Slice che
     | false => exact ⟨_, by simp [vec_index _ _ hd, hidx, hn, hb]; rfl, fun h => by simp at h⟩
     | true =>
       obtain ⟨q, hq, hqi⟩ := check_preds_spec (alloc.vec.Vec.deref pd.preds) d scopes syns hlen
+      obtain ⟨og, hog, hogi⟩ := origin_reason_spec P d pd scopes syns hlen
       rcases hdf : pd.default with _ | a
-      · cases q with
-        | some x => exact ⟨_, by simp [vec_index _ _ hd, hidx, hn, hb, hdf, hq]; rfl, fun h => by simp at h⟩
+      · cases og with
+        | some x => exact ⟨_, by simp [vec_index _ _ hd, hidx, hn, hb, hdf, hog]; rfl, fun h => by simp at h⟩
         | none =>
-          exact ⟨_, by simp [vec_index _ _ hd, hidx, hn, hb, hdf, hq]; rfl, fun _ =>
-            ⟨by omega, hbi rfl, fun a h => (by rw [hdf] at h; cases h), by simpa using hqi rfl⟩⟩
+          cases q with
+          | some x => exact ⟨_, by simp [vec_index _ _ hd, hidx, hn, hb, hdf, hog, hq]; rfl, fun h => by simp at h⟩
+          | none =>
+            exact ⟨_, by simp [vec_index _ _ hd, hidx, hn, hb, hdf, hog, hq]; rfl, fun _ =>
+              ⟨by omega, hbi rfl, fun a h => (by rw [hdf] at h; cases h), by simpa using hqi rfl, hogi rfl⟩⟩
       · obtain ⟨m, hm, hmi⟩ := member_term_spec a (some d) (some pd.ty) scopes syns hlen
         cases m with
         | some x => exact ⟨_, by simp [vec_index _ _ hd, hidx, hn, hb, hdf, hm]; rfl, fun h => by simp at h⟩
         | none =>
-          cases q with
-          | some x => exact ⟨_, by simp [vec_index _ _ hd, hidx, hn, hb, hdf, hm, hq]; rfl,
-              fun h => by simp at h⟩
+          cases og with
+          | some x => exact ⟨_, by simp [vec_index _ _ hd, hidx, hn, hb, hdf, hm, hog]; rfl, fun h => by simp at h⟩
           | none =>
-            exact ⟨_, by simp [vec_index _ _ hd, hidx, hn, hb, hdf, hm, hq]; rfl, fun _ =>
-              ⟨by omega, hbi rfl, fun a' h => (by rw [hdf] at h; cases h; exact hmi rfl), by simpa using hqi rfl⟩⟩
+            cases q with
+            | some x => exact ⟨_, by simp [vec_index _ _ hd, hidx, hn, hb, hdf, hm, hog, hq]; rfl,
+                fun h => by simp at h⟩
+            | none =>
+              exact ⟨_, by simp [vec_index _ _ hd, hidx, hn, hb, hdf, hm, hog, hq]; rfl, fun _ =>
+                ⟨by omega, hbi rfl, fun a' h => (by rw [hdf] at h; cases h; exact hmi rfl), by simpa using hqi rfl,
+                  hogi rfl⟩⟩
 
 theorem check_result_ok (P : program.Program S) (d i : Usize) (scopes : Slice check.Scope)
     (syns : Slice check.Syn) (hlen : syns.val.length = scopes.val.length)
@@ -454,12 +524,118 @@ theorem check_implicits_spec (P : program.Program S) (scopes : Slice check.Scope
   obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem hig
   exact hr () h k hk hk
 
-theorem check_members_spec (P : program.Program S) (scopes : Slice check.Scope)
+theorem scale_reason_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (sc : program.Scale S) (owner : Usize)
+    (scopes : Slice check.Scope) (syns : Slice check.Syn) (hlen : syns.val.length = scopes.val.length) :
+    ∃ r, check.scale_reason inst sc owner scopes syns = ok r ∧ (r = none → ScaleOK inst scopes.val syns.val owner sc) := by
+  unfold check.scale_reason
+  cases sc with
+  | Lit x =>
+    obtain ⟨k, hk⟩ := hl.kind x
+    obtain ⟨b, hb, hbi⟩ := same_eq k .Number
+    cases b with
+    | false => exact ⟨_, by simp [hk, hb]; rfl, fun h => by cases h⟩
+    | true => exact ⟨none, by simp [hk, hb], fun _ => by show inst.kind x = _; rw [hk, hbi.1 rfl]⟩
+  | Term a =>
+    obtain ⟨m, hm, hmi⟩ := member_term_spec a (some owner) (some numberTy) scopes syns hlen
+    exact ⟨m, by simp [hm], hmi⟩
+
+theorem check_scale_ok (inst : program.Scalar S) (hl : LawfulScalar inst) (P : program.Program S) (f u : Usize)
+    (scopes : Slice check.Scope) (syns : Slice check.Syn) (hlen : syns.val.length = scopes.val.length)
+    (hf : f.val < P.families.val.length) (hu : u.val < P.families.val[f.val].units.val.length) :
+    ∃ r, check.check_scale inst (.Ok ()) P f u scopes syns = ok r ∧
+      (r = .Ok () → ScaleOK inst scopes.val syns.val P.families.val[f.val].owner P.families.val[f.val].units.val[u.val]) := by
+  unfold check.check_scale
+  obtain ⟨m, hm, hmi⟩ := scale_reason_spec inst hl P.families.val[f.val].units.val[u.val] P.families.val[f.val].owner
+    scopes syns hlen
+  cases m with
+  | some x => exact ⟨_, by simp [vec_index _ _ hf, vec_index_usize _ _ hu, hm]; rfl, fun h => by cases h⟩
+  | none => exact ⟨_, by simp [vec_index _ _ hf, vec_index_usize _ _ hu, hm]; rfl, fun _ => hmi rfl⟩
+
+@[simp] theorem check_scale_err (inst : program.Scalar S) (e : check.Rejection) (P : program.Program S) (f u : Usize)
+    (scopes : Slice check.Scope) (syns : Slice check.Syn) :
+    check.check_scale inst (.Err e) P f u scopes syns = ok (.Err e) := by
+  simp [check.check_scale]
+
+theorem check_family_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (P : program.Program S) (f : Usize)
+    (scopes : Slice check.Scope) (syns : Slice check.Syn) (hlen : syns.val.length = scopes.val.length)
+    (hf : f.val < P.families.val.length) :
+    ∃ r, check.check_family inst P f scopes syns = ok r ∧ (r = .Ok () →
+      P.families.val[f.val].owner.val < P.defs.val.length ∧ ∀ u (hu : u < P.families.val[f.val].units.val.length),
+        ScaleOK inst scopes.val syns.val P.families.val[f.val].owner P.families.val[f.val].units.val[u]) := by
+  unfold check.check_family check.check_family_loop
+  by_cases ho : P.defs.val.length ≤ P.families.val[f.val].owner.val
+  · exact ⟨_, by simp [vec_index _ _ hf, ho]; rfl, fun h => by cases h⟩
+  · have hP : (⟨P.terms, P.defs, P.implicits, P.binders, P.names, P.families⟩ : program.Program S) = P := rfl
+    obtain ⟨r, hl', hr⟩ := index_result (fun p => check.check_family_loop.body inst P.terms P.defs P.implicits
+        P.binders P.names P.families f scopes syns p.1 p.2)
+      P.families.val[f.val].units.val.length id
+      (fun i _ => ∀ k (hk' : k < i) (hk : k < P.families.val[f.val].units.val.length),
+        ScaleOK inst scopes.val syns.val P.families.val[f.val].owner P.families.val[f.val].units.val[k])
+      (by
+        intro i u hi h1
+        obtain ⟨j, hj, hjv⟩ := succ_ok i P.families.val[f.val].units.val.length hi (by scalar_tac)
+        obtain ⟨r, hr, hri⟩ := check_scale_ok inst hl P f i scopes syns hlen hf hi
+        refine ⟨r, j, by simp [check.check_family_loop.body, vec_index _ _ hf, hi, hP, hr, hj], hjv,
+          fun u' h k hk' hk => ?_⟩
+        by_cases hki : k < i.val
+        · exact h1 k hki hk
+        · have hke : k = i.val := by omega
+          subst hke
+          exact hri (by rw [h]))
+      (by
+        intro i e hi
+        obtain ⟨j, hj, hjv⟩ := succ_ok i P.families.val[f.val].units.val.length hi (by scalar_tac)
+        exact ⟨e, j, by simp [check.check_family_loop.body, vec_index _ _ hf, hi, hP, hj], hjv⟩)
+      (by
+        intro i st hi
+        have : ¬ (i.val < P.families.val[f.val].units.val.length) := by omega
+        simp [check.check_family_loop.body, vec_index _ _ hf, this])
+      () (fun k hk => by omega)
+    exact ⟨r, by simp [vec_index _ _ hf, ho]; exact hl', fun h => ⟨by omega, fun u hu => hr () h u hu hu⟩⟩
+
+theorem check_families_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (P : program.Program S)
+    (scopes : Slice check.Scope) (syns : Slice check.Syn) (hlen : syns.val.length = scopes.val.length) :
+    ∃ r, check.check_families inst P scopes syns = ok r ∧ (r = .Ok () → FamiliesOK inst P scopes.val syns.val) := by
+  unfold check.check_families check.check_families_loop
+  obtain ⟨r, hl', hr⟩ := index_result (fun p => check.check_families_loop.body inst P scopes syns p.1 p.2)
+    P.families.val.length id
+    (fun i _ => ∀ k (hk' : k < i) (hk : k < P.families.val.length),
+      P.families.val[k].owner.val < P.defs.val.length ∧ ∀ u (hu : u < P.families.val[k].units.val.length),
+        ScaleOK inst scopes.val syns.val P.families.val[k].owner P.families.val[k].units.val[u])
+    (by
+      intro i u hi h1
+      obtain ⟨j, hj, hjv⟩ := succ_ok i P.families.val.length hi (by scalar_tac)
+      obtain ⟨r, hr, hri⟩ := check_family_spec inst hl P i scopes syns hlen hi
+      refine ⟨r, j, by simp [check.check_families_loop.body, hi, hr, hj], hjv, fun u' h k hk' hk => ?_⟩
+      by_cases hki : k < i.val
+      · exact h1 k hki hk
+      · have hke : k = i.val := by omega
+        subst hke
+        exact hri (by rw [h]))
+    (by
+      intro i e hi
+      obtain ⟨j, hj, hjv⟩ := succ_ok i P.families.val.length hi (by scalar_tac)
+      exact ⟨e, j, by simp [check.check_families_loop.body, hi, hj], hjv⟩)
+    (by
+      intro i st hi
+      have : ¬ (i.val < P.families.val.length) := by omega
+      simp [check.check_families_loop.body, this])
+    () (fun k hk => by omega)
+  refine ⟨r, hl', fun h f fam hfam => ?_⟩
+  obtain ⟨hk, rfl⟩ := List.getElem?_eq_some_iff.1 hfam
+  obtain ⟨h1, h2⟩ := hr () h f hk hk
+  refine ⟨h1, fun u sc hsc => ?_⟩
+  obtain ⟨hu, rfl⟩ := List.getElem?_eq_some_iff.1 hsc
+  exact h2 u hu
+
+theorem check_members_spec (inst : program.Scalar S) (hlw : LawfulScalar inst) (P : program.Program S)
+    (scopes : Slice check.Scope)
     (syns : Slice check.Syn) (hlen : syns.val.length = scopes.val.length) :
-    ∃ r, check.check_members P scopes syns = ok r ∧ (r = .Ok () → MembersOK P scopes.val syns.val) := by
+    ∃ r, check.check_members inst P scopes syns = ok r ∧
+      (r = .Ok () → MembersOK P scopes.val syns.val ∧ FamiliesOK inst P scopes.val syns.val) := by
   unfold check.check_members check.check_members_loop
   obtain ⟨r, hl, hr⟩ := index_result (fun p => check.check_members_loop.body P scopes syns p.1 p.2)
-    P.defs.val.length (fun st => (P.terms, P.defs, P.implicits, P.binders, P.names, st))
+    P.defs.val.length (fun st => (P.terms, P.defs, P.implicits, P.binders, P.names, P.families, st))
     (fun i _ => ∀ k (hk' : k < i) (hk : k < P.defs.val.length),
       (∀ pd ∈ P.defs.val[k].params.val, ParamMembersOK P scopes.val syns.val ⟨k, by scalar_tac⟩ pd) ∧
       (∀ rd ∈ P.defs.val[k].results.val, rd.name.val < P.names.val.length ∧
@@ -489,13 +665,17 @@ theorem check_members_spec (P : program.Program S) (scopes : Slice check.Scope)
   | Err e => exact ⟨_, by simp [hl]; rfl, fun h => by cases h⟩
   | Ok u =>
     obtain ⟨r2, hr2, hi2⟩ := check_implicits_spec P scopes syns hlen
-    refine ⟨r2, by simp [hl, hr2], fun h => ?_⟩
+    cases r2 with
+    | Err e => exact ⟨_, by simp [hl, hr2]; rfl, fun h => by cases h⟩
+    | Ok u2 =>
+    obtain ⟨r3, hr3, hi3⟩ := check_families_spec inst hlw P scopes syns hlen
+    refine ⟨r3, by simp [hl, hr2, hr3], fun h => ⟨?_, hi3 h⟩⟩
     have hall := hr u rfl
     have get : ∀ (d : Usize) dd, P.defs.val[d.val]? = some dd → ∃ hk : d.val < P.defs.val.length,
         P.defs.val[d.val] = dd := fun d dd h => by
       obtain ⟨hk, he⟩ := List.getElem?_eq_some_iff.1 h
       exact ⟨hk, he⟩
-    refine ⟨fun d dd hdd pd hpd => ?_, fun d dd hdd rd hrd => ?_, fun d dd hdd pv hpv => ?_, hi2 h⟩
+    refine ⟨fun d dd hdd pd hpd => ?_, fun d dd hdd rd hrd => ?_, fun d dd hdd pv hpv => ?_, hi2 (by cases u2; rfl)⟩
     · obtain ⟨hk, rfl⟩ := get d dd hdd
       exact (hall d.val hk hk).1 pd hpd
     · obtain ⟨hk, rfl⟩ := get d dd hdd

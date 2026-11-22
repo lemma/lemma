@@ -21,6 +21,7 @@ def Accepted (inst : program.Scalar S) (P : program.Program S) (c : check.Checke
   ∃ (lists : List (Option Usize)) (scopes : List check.Scope) (F : check.Facts) (B : check.Bounds),
     lists.length = P.binders.val.length ∧
     TermsOK inst P lists scopes c.syns.val ∧ MembersOK P scopes c.syns.val ∧
+    FamiliesOK inst P scopes c.syns.val ∧
     FactsN P c.syns.val lists F ∧ FactsR P F ∧
     (∀ g : Usize, g.val < P.implicits.val.length → F.passes.val[g.val]! = passC P g) ∧
     ShapesOK P F.passes.val ∧ HeightsOK P c.aheights.val c.heights.val ∧
@@ -29,13 +30,14 @@ def Accepted (inst : program.Scalar S) (P : program.Program S) (c : check.Checke
 
 theorem facts_pre (inst : program.Scalar S) (P : program.Program S) (lists : List (Option Usize))
     (scopes : List check.Scope) (syns : List check.Syn) (hT : TermsOK inst P lists scopes syns)
-    (hM : MembersOK P scopes syns) : FactsPre P := by
+    (hM : MembersOK P scopes syns) (hFm : FamiliesOK inst P scopes syns) : FactsPre P := by
   obtain ⟨hsl, -, hts⟩ := hT
   have hdef : ∀ d (hd : d < P.defs.val.length), P.defs.val[(⟨d, by scalar_tac⟩ : Usize).val]? =
       some P.defs.val[d] := fun d hd => by show P.defs.val[d]? = _; simp [hd]
   refine ⟨fun d hd pd hpd => ?_, fun d hd rd hrd => ?_, fun d hd pv hpv => ?_, fun g hg a ha => ?_,
-    fun t ht d nm args provides he => ?_, fun t ht => (hts t ht).1.lt⟩
-  · obtain ⟨-, -, h1, h2⟩ := hM.params ⟨d, by scalar_tac⟩ _ (hdef d hd) pd hpd
+    fun t ht d nm args provides callees he => ?_, fun t ht => (hts t ht).1.lt, fun d hd pd hpd a ha => ?_,
+    fun f hf => ?_, fun d hd pd hpd f sz hm => ?_⟩
+  · obtain ⟨-, -, h1, h2, -⟩ := hM.params ⟨d, by scalar_tac⟩ _ (hdef d hd) pd hpd
     exact ⟨fun a ha => by have := (h1 a ha).1; omega, fun pr hpr a ha => by have := (h2 pr hpr a ha).1; omega⟩
   · have := (hM.results ⟨d, by scalar_tac⟩ _ (hdef d hd) rd hrd).2.1; omega
   · obtain ⟨ig, hig, hm⟩ := hM.providers ⟨d, by scalar_tac⟩ _ (hdef d hd) pv hpv
@@ -57,6 +59,26 @@ theorem facts_pre (inst : program.Scalar S) (P : program.Program S) (lists : Lis
       refine ⟨(List.getElem?_eq_some_iff.1 hig).1, ?_⟩
       have := hso.lt (b.2, none) (by simp [kidsOf]; exact Or.inr ⟨b.1, by simpa using hb⟩)
       simpa using this
+  · obtain ⟨-, -, -, -, hor⟩ := hM.params ⟨d, by scalar_tac⟩ _ (hdef d hd) pd hpd
+    unfold OriginOK at hor
+    cases hm : measOfP pd.ty with
+    | none => rw [hm] at hor; rw [hor] at ha; cases ha
+    | some x =>
+      obtain ⟨f, sz⟩ := x
+      rw [hm] at hor
+      obtain ⟨fam, -, h1, -⟩ := hor
+      obtain ⟨v, -, hv⟩ := h1 a ha
+      have := hv.1; omega
+  · have hfam : P.families.val[f]? = some P.families.val[f] := List.getElem?_eq_getElem hf
+    obtain ⟨h1, h2⟩ := hFm f _ hfam
+    refine ⟨h1, fun u a hu => ?_⟩
+    have := h2 u _ hu
+    have := this.1; omega
+  · obtain ⟨-, -, -, -, hor⟩ := hM.params ⟨d, by scalar_tac⟩ _ (hdef d hd) pd hpd
+    unfold OriginOK at hor
+    rw [hm] at hor
+    obtain ⟨fam, hfam, -⟩ := hor
+    exact (List.getElem?_eq_some_iff.1 hfam).1
 
 /-- `check` returns `ok` on every program, and an accepted program satisfies `Accepted`. -/
 theorem check_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (P : program.Program S) :
@@ -71,12 +93,13 @@ theorem check_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (P : progr
     have hT := hri scopes syns rfl
     have hlen : (alloc.vec.Vec.deref syns).val.length = (alloc.vec.Vec.deref scopes).val.length := by
       simp [hT.1, hT.2.1]
-    obtain ⟨m, hm, hmi⟩ := check_members_spec P (alloc.vec.Vec.deref scopes) (alloc.vec.Vec.deref syns) hlen
+    obtain ⟨m, hm, hmi⟩ := check_members_spec inst hl P (alloc.vec.Vec.deref scopes) (alloc.vec.Vec.deref syns) hlen
     cases m with
     | Err e => exact ⟨_, by simp [hlists, hr, hm]; rfl, fun c h => by cases h⟩
     | Ok u =>
-      have hM : MembersOK P scopes.val syns.val := by simpa using hmi rfl
-      have hpre := facts_pre inst P lists.val scopes.val syns.val hT hM
+      have hM : MembersOK P scopes.val syns.val := by simpa using (hmi rfl).1
+      have hFm : FamiliesOK inst P scopes.val syns.val := by simpa using (hmi rfl).2
+      have hpre := facts_pre inst P lists.val scopes.val syns.val hT hM hFm
       obtain ⟨passes, hps, hpl, hpv⟩ := passes_of_spec P hpre.globals
       have hpl' : (alloc.vec.Vec.deref passes).val.length = P.implicits.val.length := by simpa using hpl
       obtain ⟨sh, hsh, hshi⟩ := shapes_spec P hpre (alloc.vec.Vec.deref passes) hpl'
@@ -131,7 +154,7 @@ theorem check_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (P : progr
                 refine ⟨.Ok ⟨syns, B.needs, R, hs, ah⟩,
                   by simp [hlists, hr, hm, hps, hsh, hhx, hrx, hpx, hins]; rw [hx]; simp, fun c h => ?_⟩
                 cases h
-                exact ⟨lists.val, scopes.val, F, B, hll, hT, hM, hFN, hFR, hpv, by simpa using hS, hH,
+                exact ⟨lists.val, scopes.val, F, B, hll, hT, hM, hFm, hFN, hFR, hpv, by simpa using hS, hH,
                   by simpa using hRe, by simpa using hPR, rfl, hxi B R rfl⟩
 
 end LemmaVerified

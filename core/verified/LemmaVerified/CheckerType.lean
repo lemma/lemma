@@ -1,4 +1,4 @@
-import LemmaVerified.CheckerScope
+import LemmaVerified.CheckerMeas
 
 /-!
 # Proof 2: what typing a term establishes
@@ -16,8 +16,6 @@ namespace LemmaVerified
 
 variable {S X : Type}
 
-instance : Inhabited check.Syn := ⟨⟨0#usize, .Any⟩⟩
-
 /-- What the checker assumes of the primitive scalar type: its kind and operator
 typing always return. -/
 structure LawfulScalar (inst : program.Scalar S) : Prop where
@@ -27,8 +25,6 @@ structure LawfulScalar (inst : program.Scalar S) : Prop where
 @[simp] theorem reject_eq (T : Type) (site : check.Site) (reason : check.Reason) :
     check.reject T site reason = ok (.Err ⟨site, reason⟩) := rfl
 
-theorem get!_eq {T : Type} [Inhabited T] (l : List T) (i : Nat) (h : i < l.length) : l[i]! = l[i] := by
-  simp [h]
 
 def paramDecl (P : program.Program S) (d i : Usize) : Option program.ParamDecl :=
   (P.defs.val[d.val]?).bind (fun dd => dd.params.val[i.val]?)
@@ -45,8 +41,6 @@ def ListOp (syns : List check.Syn) (lists : List (Option Usize)) (l b : Usize) (
 def OpIs (inst : program.Scalar S) (o : program.Op) (args : List program.Ty) (fty : program.Ty) : Prop :=
   ∃ (s : Slice program.Ty) (r : program.Ty), s.val = args ∧ inst.op_type o s = ok (some r) ∧ absTy r = absTy fty
 
-def numberTy : program.Ty := ⟨0#usize, .Scalar .Number⟩
-
 /-- What typing a fold establishes, beyond its list. -/
 def FoldLocal (inst : program.Scalar S) (syns : List check.Syn) (syn : check.Syn) (body : Usize)
     (zero : Option S) : program.FoldKind → Prop
@@ -62,6 +56,43 @@ def FoldLocal (inst : program.Scalar S) (syns : List check.Syn) (syn : check.Syn
       OpIs inst .Div [fty, numberTy] fty ∧ ∀ ty, Sem syn ty → ty = absTy fty
   | .Product => ∃ fty, Sem syns[body.val]! (absTy fty) ∧ OpIs inst .Mul [fty, fty] fty ∧
       ∀ ty, Sem syn ty → ty = absTy fty
+
+/-- A literal of an application sized by the instance it binds (`LemmaCore.CalleeLit`): a
+number in a unit of a family the callee `d` owns, for a parameter of a measure type of
+that family. -/
+def CalleeOK (inst : program.Scalar S) (P : program.Program S) (dd : program.Def) (d : Usize)
+    (c : program.CalleeLit S) : Prop :=
+  ∃ fam pd s, UnitOf P c.family c.unit fam ∧ inst.kind c.n = ok .Number ∧ fam.owner = d ∧
+    dd.params.val[c.param.val]? = some pd ∧ absTy pd.ty = .measure c.family.val s
+
+/-- What typing a measure operation establishes of its result, from the operand types
+`args` and the primitive's result type `rt`. -/
+def MopLocal (P : program.Program S) (syns : List check.Syn) (syn : check.Syn)
+    (args : List program.Ty) (rt : program.Ty) : program.MRes → Option Usize → Prop
+  | .Plain, w => w = none ∧ ∀ ty, Sem syn ty → ty = absTy rt
+  | .Keep k, w => w = none ∧ absTy rt = .scalar .Number ∧ ∃ F s,
+      (args.map absTy)[k.val]? = some (.measure F s) ∧ ∀ ty, Sem syn ty → ty = .measure F s
+  | .Loose u, w => w = none ∧ absTy rt = .scalar .Number ∧ ∃ f fam,
+      LemmaCore.measFamTy (args.map absTy) = some f.val ∧ UnitOf P f u fam ∧
+      ∀ ty, Sem syn ty → ty = .measure f.val false
+  | .Fresh g u o, w => absTy rt = .scalar .Number ∧ ∃ fam, UnitOf P g u fam ∧ OwnLocal syns fam o w ∧
+      ∀ ty, Sem syn ty → ty = .measure g.val true
+
+/-- The result of a `sum` or `avg` over measures of family `f` and sizedness `s`. -/
+def SumLocal (P : program.Program S) (syn : check.Syn) (f : Usize) (s : Bool) : program.MRes → Prop
+  | .Keep _ => ∀ ty, Sem syn ty → ty = .measure f.val s
+  | .Loose u => s = false ∧ (∃ fam, UnitOf P f u fam) ∧ ∀ ty, Sem syn ty → ty = .measure f.val false
+  | _ => False
+
+/-- What typing a fold over measures establishes, beyond its list and body. -/
+def MfoldLocal (P : program.Program S) (syns : List check.Syn) (syn : check.Syn) (f : Usize) (s : Bool) :
+    program.FoldKind → program.MRes → Option Usize → Prop
+  | .Min, _, z => z = none ∧ ∀ ty, Sem syn ty → ty = .measure f.val s
+  | .Max, _, z => z = none ∧ ∀ ty, Sem syn ty → ty = .measure f.val s
+  | .Sum, r, z => (∃ zc, z = some zc ∧ (∃ zt, P.terms.val[zc.val]? = some zt ∧ isMeasLitP zt = true) ∧
+      Sem syns[zc.val]! (.measure f.val true)) ∧ SumLocal P syn f s r
+  | .Avg, r, z => z = none ∧ SumLocal P syn f s r
+  | _, _, _ => False
 
 /-- What `type_term` establishes when it gives term `t` the synthesized type `syn`. -/
 def TLocal (inst : program.Scalar S) (P : program.Program S) (syns : List check.Syn)
@@ -82,11 +113,12 @@ def TLocal (inst : program.Scalar S) (P : program.Program S) (syns : List check.
         check.field_of dd f = ok (some fld) ∧ FieldIs dd f (some fld) ∧
         fieldTyOf dd fld = some fty' ∧ absTy fty' = absTy fty) ∧
       ∀ ty, Sem syn ty → ty = absTy fty
-  | .Apply d _ args provides => ∃ dd, P.defs.val[d.val]? = some dd ∧
+  | .Apply d _ args provides callees => ∃ dd, P.defs.val[d.val]? = some dd ∧
       (∀ a ∈ args.val, ∃ pd, dd.params.val[a.1.val]? = some pd ∧ Sem syns[a.2.val]! (absTy pd.ty)) ∧
       (∀ a ∈ provides.val, ∃ ig, P.implicits.val[a.1.val]? = some ig ∧
         Sem syns[a.2.val]! (absTy ig.ty)) ∧
-      ∀ ty, Sem syn ty → ∃ es, ty = .inst es ∧ d.val ∈ es
+      (∀ ty, Sem syn ty → ∃ es, ty = .inst es ∧ d.val ∈ es) ∧
+      ∀ c ∈ callees.val, CalleeOK inst P dd d c
   | .Select key cands => (∃ k, Sem syns[key.val]! (.scalar k)) ∧
       ∀ ty, Sem syn ty → ∀ c ∈ cands.val, Sem syns[c.2.val]! ty
   | .Op o ts => (∃ (args : alloc.vec.Vec program.Ty) (r : program.Ty), args.val.length = ts.val.length ∧
@@ -114,6 +146,19 @@ def TLocal (inst : program.Scalar S) (P : program.Program S) (syns : List check.
   | .Top l c => Sem syns[c.val]! (.scalar .Number) ∧
       ∀ ty, Sem syn ty → Sem syns[l.val]! ty ∧ ∃ te, ty = .list te
   | .Append l r => ∀ ty, Sem syn ty → Sem syns[l.val]! ty ∧ Sem syns[r.val]! ty ∧ ∃ te, ty = .list te
+  | .MeasLit n f u o w => ∃ fam, UnitOf P f u fam ∧ inst.kind n = ok .Number ∧ OwnLocal syns fam o w ∧
+      ∀ ty, Sem syn ty → ty = .measure f.val true
+  | .Conv e f u b => ∃ fam s, UnitOf P f u fam ∧ Sem syns[e.val]! (.measure f.val s) ∧
+      (∀ a, fam.units.val[u.val]? = some (.Term a) → s = true) ∧
+      ∀ ty, Sem syn ty → ty = if b then .scalar .Number else .measure f.val s
+  | .Mop o ts r w => ∃ (args bases : alloc.vec.Vec program.Ty) (rt : program.Ty),
+      args.val.length = ts.val.length ∧
+      (∀ k (h1 : k < ts.val.length) (h2 : k < args.val.length),
+        Sem syns[(ts.val[k]).val]! (absTy args.val[k])) ∧
+      LemmaCore.OneFam (absOp o) (args.val.map absTy) ∧ bases.val = args.val.map baseTyP ∧
+      inst.op_type o (alloc.vec.Vec.deref bases) = ok (some rt) ∧ MopLocal P syns syn args.val rt r w
+  | .Mfold k l b body r z => ∃ te f s, ListOp syns lists l b te ∧ Sem syns[body.val]! (.measure f.val s) ∧
+      MfoldLocal P syns syn f s k r z
 
 /-! ## Helpers -/
 
@@ -435,21 +480,190 @@ theorem type_provides_spec (P : program.Program S) (provides : Slice (Usize × U
     () (by simp)
   exact ⟨r, hl, fun h => by simpa [List.take_of_length_le (Nat.le_refl _)] using hr () h⟩
 
+/-! ## Measures -/
+
+theorem callee_step_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (P : program.Program S) (d : Usize)
+    (hd : d.val < P.defs.val.length) (c : program.CalleeLit S) (t : Usize) :
+    ∃ r, check.callee_step inst (.Ok ()) P d c t = ok r ∧
+      (r = .Ok () → CalleeOK inst P P.defs.val[d.val] d c) := by
+  unfold check.callee_step
+  simp only [branch_ok, bind_ok, vec_index _ _ hd]
+  generalize hps : alloc.vec.Vec.deref P.defs.val[d.val].params = ps
+  have hpsv : ps.val = P.defs.val[d.val].params.val := by rw [← hps]; simp
+  by_cases hp : ps.val.length ≤ c.param.val
+  · exact ⟨_, by simp [hp]; rfl, fun h => by cases h⟩
+  · have hp' : c.param.val < ps.val.length := by omega
+    obtain ⟨r1, hr1, hi1⟩ := unit_of_spec P c.family c.unit t
+    cases r1 with
+    | Err e => exact ⟨_, by simp [hp, hr1]; rfl, fun h => by cases h⟩
+    | Ok fam =>
+      obtain ⟨r2, hr2, hi2⟩ := require_number_spec inst hl.kind c.n t
+      cases r2 with
+      | Err e => exact ⟨_, by simp [hp, hr1, hr2]; rfl, fun h => by cases h⟩
+      | Ok u =>
+        by_cases ho : fam.owner = d
+        · have ho' : fam.owner.val = d.val := by rw [ho]
+          cases hm : measOfP ps.val[c.param.val].ty with
+          | none =>
+            exact ⟨_, by simp [hp, hr1, hr2, slice_index ps _ hp', measure_of_eq, hm]; rfl,
+              fun h => by cases h⟩
+          | some x =>
+            obtain ⟨f, sz⟩ := x
+            by_cases hf : f = c.family
+            · subst hf
+              refine ⟨_, by simp [hp, hr1, hr2, ho', slice_index ps _ hp', measure_of_eq, hm]; rfl, fun _ => ?_⟩
+              refine ⟨fam, ps.val[c.param.val], sz, hi1 fam rfl, hi2 (by cases u; rfl), ho, ?_,
+                measOfP_abs hm⟩
+              rw [← hpsv]; exact List.getElem?_eq_getElem hp'
+            · exact ⟨_, by simp [hp, hr1, hr2, slice_index ps _ hp', measure_of_eq, hm, hf]; rfl,
+                fun h => by cases h⟩
+        · have ho' : ¬ fam.owner.val = d.val := fun e => ho ((usize_eq_iff _ _).2 e)
+          exact ⟨_, by simp [hp, hr1, hr2, ho']; rfl, fun h => by cases h⟩
+
+@[simp] theorem callee_step_err (inst : program.Scalar S) (e : check.Rejection) (P : program.Program S)
+    (d : Usize) (c : program.CalleeLit S) (t : Usize) :
+    check.callee_step inst (.Err e) P d c t = ok (.Err e) := by
+  simp [check.callee_step]
+
+theorem type_callees_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (P : program.Program S)
+    (d : Usize) (hd : d.val < P.defs.val.length) (callees : Slice (program.CalleeLit S)) (t : Usize) :
+    ∃ r, check.type_callees inst P d callees t = ok r ∧
+      (r = .Ok () → ∀ c ∈ callees.val, CalleeOK inst P P.defs.val[d.val] d c) := by
+  unfold check.type_callees check.type_callees_loop
+  simp only [SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter, bind_ok]
+  obtain ⟨r, hl', hr⟩ := slice_result (fun p => check.type_callees_loop.body inst P d t p.1 p.2) callees id
+    (fun i _ => ∀ c ∈ callees.val.take i, CalleeOK inst P P.defs.val[d.val] d c)
+    (by
+      intro i u hi h1
+      obtain ⟨r, hr, hri⟩ := callee_step_spec inst hl P d hd callees.val[i] t
+      cases u
+      refine ⟨r, by simp [check.type_callees_loop.body, next_lt callees i hi, hr], fun u' h => ?_⟩
+      intro c hc
+      rcases (mem_take_succ callees.val i hi c).1 hc with hc | rfl
+      · exact h1 c hc
+      · exact hri (by cases u'; exact h))
+    (by intro i e hi; exact ⟨e, by simp [check.type_callees_loop.body, next_lt callees i hi]⟩)
+    (by intro i st hi; simp [check.type_callees_loop.body, next_ge callees i hi])
+    () (by simp)
+  exact ⟨r, hl', fun h => by simpa [List.take_of_length_le (Nat.le_refl _)] using hr () h⟩
+
+theorem type_conv_spec (P : program.Program S) (e f u : Usize) (b : Bool) (t : Usize) (syns : Slice check.Syn)
+    (he : e.val < syns.val.length) :
+    ∃ r, check.type_conv P e f u b t syns = ok r ∧ ∀ syn, r = .Ok syn →
+      ∃ fam s, UnitOf P f u fam ∧ Sem syns.val[e.val]! (.measure f.val s) ∧
+        (∀ a, fam.units.val[u.val]? = some (.Term a) → s = true) ∧
+        ∀ ty, Sem syn ty → ty = if b then .scalar .Number else .measure f.val s := by
+  unfold check.type_conv
+  obtain ⟨o, ho, hoi⟩ := measure_in_spec syns.val[e.val] f
+  cases o with
+  | none => exact ⟨_, by simp [slice_index syns e he, ho]; rfl, fun syn h => by cases h⟩
+  | some sz =>
+    obtain ⟨r1, hr1, hi1⟩ := unit_of_spec P f u t
+    cases r1 with
+    | Err er => exact ⟨_, by simp [slice_index syns e he, ho, hr1]; rfl, fun syn h => by cases h⟩
+    | Ok fam =>
+      have hu := hi1 fam rfl
+      have hsem : Sem syns.val[e.val]! (.measure f.val sz) := by rw [get!_eq _ _ he]; exact hoi sz rfl
+      have hnum : ∀ ty, Sem ⟨0#usize, .Exact (.Scalar .Number)⟩ ty → ty = .scalar .Number := by
+        intro ty hty; simpa [Sem, wrap, absBase] using hty
+      have hsz : sz = false → isTermL (fam.units.val[u.val]'hu.2) = false →
+          ∀ a, fam.units.val[u.val]? = some (.Term a) → sz = true := by
+        intro _ hd a ha
+        rw [List.getElem?_eq_getElem hu.2] at ha
+        rw [Option.some.inj ha] at hd
+        simp [isTermL] at hd
+      cases sz with
+      | true =>
+        cases b with
+        | true =>
+          refine ⟨_, by simp [slice_index syns e he, ho, hr1, syn_of_ty_eq, numberTy]; rfl,
+            fun syn h => ⟨fam, true, hu, hsem, fun _ _ => rfl, fun ty hty => ?_⟩⟩
+          cases h; simpa using hnum ty hty
+        | false =>
+          refine ⟨_, by simp [slice_index syns e he, ho, hr1, check.measure_syn]; rfl,
+            fun syn h => ⟨fam, true, hu, hsem, fun _ _ => rfl, fun ty hty => ?_⟩⟩
+          cases h; simpa using (sem_measure f true ty).1 hty
+      | false =>
+        cases hd : isTermL (fam.units.val[u.val]'hu.2) with
+        | true =>
+          exact ⟨_, by simp [slice_index syns e he, ho, hr1, dynamic_unit_eq fam u hu.2, hd]; rfl,
+            fun syn h => by cases h⟩
+        | false =>
+          cases b with
+          | true =>
+            have hx : check.type_conv P e f u true t syns = ok (.Ok ⟨0#usize, .Exact (.Scalar .Number)⟩) := by
+              simp [check.type_conv, slice_index syns e he, ho, hr1, dynamic_unit_eq fam u hu.2, hd, syn_of_ty_eq, numberTy]
+            refine ⟨_, by unfold check.type_conv at hx; exact hx, fun syn h => ⟨fam, false, hu, hsem, hsz rfl hd, fun ty hty => ?_⟩⟩
+            cases h; simpa using hnum ty hty
+          | false =>
+            have hx : check.type_conv P e f u false t syns = ok (.Ok ⟨0#usize, .Exact (.Measure f false)⟩) := by
+              simp [check.type_conv, slice_index syns e he, ho, hr1, dynamic_unit_eq fam u hu.2, hd, check.measure_syn]
+            refine ⟨_, by unfold check.type_conv at hx; exact hx, fun syn h => ⟨fam, false, hu, hsem, hsz rfl hd, fun ty hty => ?_⟩⟩
+            cases h; simpa using (sem_measure f false ty).1 hty
+
+theorem number_result_spec (r : program.Ty) (w : Option Usize) (t : Usize) :
+    ∃ x, check.number_result r w t = ok x ∧ (x = .Ok () → absTy r = .scalar .Number ∧ w = none) := by
+  unfold check.number_result
+  obtain ⟨b, hb, hbi⟩ := ty_eq_spec r numberTy
+  cases b with
+  | false => exact ⟨_, by simp [hb]; rfl, fun h => by cases h⟩
+  | true =>
+    cases w with
+    | some c => exact ⟨_, by simp [hb]; rfl, fun h => by cases h⟩
+    | none => exact ⟨_, by simp [hb]; rfl, fun _ => ⟨by rw [hbi rfl]; rfl, rfl⟩⟩
+
+theorem keep_result_spec (args : Slice program.Ty) (k t : Usize) :
+    ∃ x, check.keep_result args k t = ok x ∧ ∀ syn, x = .Ok syn → ∃ F s,
+      (args.val.map absTy)[k.val]? = some (.measure F s) ∧ ∀ ty, Sem syn ty → ty = .measure F s := by
+  unfold check.keep_result
+  by_cases hk : args.val.length ≤ k.val
+  · exact ⟨_, by simp [hk]; rfl, fun syn h => by cases h⟩
+  · have hk' : k.val < args.val.length := by omega
+    cases hm : measOfP args.val[k.val] with
+    | none => exact ⟨_, by simp [hk, slice_index args k hk', measure_of_eq, hm]; rfl, fun syn h => by cases h⟩
+    | some x =>
+      obtain ⟨f, sz⟩ := x
+      refine ⟨_, by simp [hk, slice_index args k hk', measure_of_eq, hm, check.measure_syn]; rfl,
+        fun syn h => ⟨f.val, sz, ?_, fun ty hty => ?_⟩⟩
+      · simp [List.getElem?_eq_getElem hk', measOfP_abs hm]
+      · cases h; exact (sem_measure f sz ty).1 hty
+
+theorem loose_result_spec (P : program.Program S) (args : Slice program.Ty) (u t : Usize) :
+    ∃ x, check.loose_result P args u t = ok x ∧ ∀ syn, x = .Ok syn → ∃ f fam,
+      LemmaCore.measFamTy (args.val.map absTy) = some f.val ∧ UnitOf P f u fam ∧
+      ∀ ty, Sem syn ty → ty = .measure f.val false := by
+  unfold check.loose_result
+  cases hf : firstFamP args.val with
+  | none => exact ⟨_, by simp [first_family_eq, hf]; rfl, fun syn h => by cases h⟩
+  | some f =>
+    obtain ⟨r, hr, hri⟩ := unit_of_spec P f u t
+    cases r with
+    | Err e => exact ⟨_, by simp [first_family_eq, hf, hr]; rfl, fun syn h => by cases h⟩
+    | Ok fam =>
+      refine ⟨_, by simp [first_family_eq, hf, hr, check.measure_syn]; rfl, fun syn h => ⟨f, fam, ?_, hri fam rfl,
+        fun ty hty => ?_⟩⟩
+      · have := firstFamP_abs args.val
+        rw [hf] at this
+        exact this.symm
+      · cases h; exact (sem_measure f false ty).1 hty
+
 theorem to_vec_single (d : Usize) :
     ∃ v, alloc.slice.Slice.to_vec core.clone.CloneUsize (Array.to_slice (Array.make 1#usize [d])) = ok v ∧
       v.val = [d] := by
   refine ⟨_, by simp [alloc.slice.Slice.to_vec, Slice.clone, list_clone_eq clone_usize_lawful]; rfl, ?_⟩
   simp [alloc.vec.Vec.val]
 
-theorem type_apply_spec (P : program.Program S) (d : Usize) (args provides : Slice (Usize × Usize))
+theorem type_apply_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (P : program.Program S) (d : Usize)
+    (args provides : Slice (Usize × Usize)) (callees : Slice (program.CalleeLit S))
     (t : Usize) (syns : Slice check.Syn) (ha : ∀ a ∈ args.val, a.2.val < syns.val.length)
     (hp : ∀ a ∈ provides.val, a.2.val < syns.val.length) :
-    ∃ r, check.type_apply P d args provides t syns = ok r ∧ ∀ syn, r = .Ok syn →
+    ∃ r, check.type_apply inst P d args provides callees t syns = ok r ∧ ∀ syn, r = .Ok syn →
       ∃ dd, P.defs.val[d.val]? = some dd ∧
       (∀ a ∈ args.val, ∃ pd, dd.params.val[a.1.val]? = some pd ∧ Sem syns.val[a.2.val]! (absTy pd.ty)) ∧
       (∀ a ∈ provides.val, ∃ ig, P.implicits.val[a.1.val]? = some ig ∧
         Sem syns.val[a.2.val]! (absTy ig.ty)) ∧
-      ∀ ty, Sem syn ty → ∃ es, ty = .inst es ∧ d.val ∈ es := by
+      (∀ ty, Sem syn ty → ∃ es, ty = .inst es ∧ d.val ∈ es) ∧
+      ∀ c ∈ callees.val, CalleeOK inst P dd d c := by
   unfold check.type_apply
   by_cases hd : P.defs.val.length ≤ d.val
   · exact ⟨_, by simp [hd]; rfl, fun syn h => by simp at h⟩
@@ -462,12 +676,17 @@ theorem type_apply_spec (P : program.Program S) (d : Usize) (args provides : Sli
       cases r2 with
       | Err e => exact ⟨_, by simp [hd, vec_index_usize _ _ hd', hr1, hr2]; rfl, fun syn h => by cases h⟩
       | Ok u2 =>
-        obtain ⟨v, hv, hvv⟩ := to_vec_single d
-        refine ⟨_, by simp [hd, vec_index_usize _ _ hd', hr1, hr2, lift, hv]; rfl, fun syn h => ?_⟩
-        cases h
-        refine ⟨P.defs.val[d.val], by simp [hd'], by simpa using hi1 rfl, hi2 rfl, fun ty hty => ?_⟩
-        obtain ⟨es, hes, hsub⟩ := hty
-        exact ⟨es, by simpa [wrap] using hes, hsub _ (by simp [ids, hvv])⟩
+        obtain ⟨r3, hr3, hi3⟩ := type_callees_spec inst hl P d hd' callees t
+        cases r3 with
+        | Err e => exact ⟨_, by simp [hd, vec_index_usize _ _ hd', hr1, hr2, hr3]; rfl, fun syn h => by cases h⟩
+        | Ok u3 =>
+          obtain ⟨v, hv, hvv⟩ := to_vec_single d
+          refine ⟨_, by simp [hd, vec_index_usize _ _ hd', hr1, hr2, hr3, lift, hv]; rfl, fun syn h => ?_⟩
+          cases h
+          refine ⟨P.defs.val[d.val], by simp [hd'], by simpa using hi1 rfl, hi2 rfl, fun ty hty => ?_,
+            hi3 (by cases u3; rfl)⟩
+          obtain ⟨es, hes, hsub⟩ := hty
+          exact ⟨es, by simpa [wrap] using hes, hsub _ (by simp [ids, hvv])⟩
 
 theorem type_candidates_spec (cands : Slice (Option S × Usize)) (t : Usize) (syns : Slice check.Syn)
     (hs : ∀ c ∈ cands.val, c.2.val < syns.val.length) :
@@ -892,6 +1111,7 @@ theorem fold_ok_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (k : pro
             cases base with
             | Bool => exact ⟨false, by simp, fun h => by cases h⟩
             | Inst es => exact ⟨false, by simp, fun h => by cases h⟩
+            | Measure f sz => exact ⟨false, by simp, fun h => by cases h⟩
             | Scalar kd =>
               obtain ⟨kz, hkz⟩ := hl.kind z
               obtain ⟨c, hc, hci⟩ := same_eq kd kz
@@ -993,6 +1213,184 @@ theorem type_fold_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (k : p
       cases h
       exact ⟨_, by rw [get!_eq _ _ hb]; exact sem_pick _, hbi rfl, fun ty h => (sem_syn_of_ty _ ty).1 h⟩
 
+theorem type_mop_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (P : program.Program S) (o : program.Op)
+    (ts : Slice Usize) (r : program.MRes) (w : Option Usize) (t : Usize) (syns : Slice check.Syn)
+    (hs : ∀ c ∈ ts.val, c.val < syns.val.length) (hw : ∀ c, w = some c → c.val < syns.val.length) :
+    ∃ x, check.type_mop inst P o ts r w t syns = ok x ∧ ∀ syn, x = .Ok syn →
+      ∃ (args bases : alloc.vec.Vec program.Ty) (rt : program.Ty), args.val.length = ts.val.length ∧
+      (∀ k (h1 : k < ts.val.length) (h2 : k < args.val.length),
+        Sem syns.val[(ts.val[k]).val]! (absTy args.val[k])) ∧
+      LemmaCore.OneFam (absOp o) (args.val.map absTy) ∧ bases.val = args.val.map baseTyP ∧
+      inst.op_type o (alloc.vec.Vec.deref bases) = ok (some rt) ∧ MopLocal P syns.val syn args.val rt r w := by
+  unfold check.type_mop
+  obtain ⟨fb, hfb, -⟩ := op_fallback_spec ts syns hs
+  obtain ⟨t1, ht1⟩ : ∃ t1, check.mop_fallback ts syns = ok t1 := by
+    cases fb <;> simp [check.mop_fallback, hfb]
+  obtain ⟨ra, hra, hrai⟩ := op_args_spec ts syns (some t1) t hs (Or.inl rfl)
+  cases ra with
+  | Err e => exact ⟨_, by simp [ht1, hra]; rfl, fun syn h => by cases h⟩
+  | Ok args =>
+    obtain ⟨hlen, hsem⟩ := hrai args rfl
+    cases hof : oneFamP o args.val with
+    | false => exact ⟨_, by simp [ht1, hra, one_family_eq, hof]; rfl, fun syn h => by cases h⟩
+    | true =>
+      obtain ⟨rb, hrb, hrbi⟩ := base_tys_spec (alloc.vec.Vec.deref args) t
+      cases rb with
+      | Err e => exact ⟨_, by simp [ht1, hra, one_family_eq, hof, hrb]; rfl, fun syn h => by cases h⟩
+      | Ok bases =>
+        have hbv : bases.val = args.val.map baseTyP := by simpa using hrbi bases rfl
+        obtain ⟨ro, hro⟩ := hl.op_type o (alloc.vec.Vec.deref bases)
+        cases ro with
+        | none => exact ⟨_, by simp [ht1, hra, one_family_eq, hof, hrb, hro]; rfl, fun syn h => by cases h⟩
+        | some rt =>
+          have common := fun (syn : check.Syn) (hm : MopLocal P syns.val syn args.val rt r w) =>
+            (⟨args, bases, rt, hlen, hsem, oneFamP_abs hof, hbv, hro, hm⟩ :
+              ∃ (args bases : alloc.vec.Vec program.Ty) (rt : program.Ty), args.val.length = ts.val.length ∧
+              (∀ k (h1 : k < ts.val.length) (h2 : k < args.val.length),
+                Sem syns.val[(ts.val[k]).val]! (absTy args.val[k])) ∧
+              LemmaCore.OneFam (absOp o) (args.val.map absTy) ∧ bases.val = args.val.map baseTyP ∧
+              inst.op_type o (alloc.vec.Vec.deref bases) = ok (some rt) ∧ MopLocal P syns.val syn args.val rt r w)
+          cases r with
+          | Plain =>
+            cases w with
+            | some c => exact ⟨_, by simp [ht1, hra, one_family_eq, hof, hrb, hro]; rfl, fun syn h => by cases h⟩
+            | none =>
+              refine ⟨_, by simp [ht1, hra, one_family_eq, hof, hrb, hro, syn_of_ty_eq]; rfl,
+                fun syn h => common syn ⟨rfl, fun ty hty => ?_⟩⟩
+              cases h; exact (sem_syn_of_ty _ ty).1 hty
+          | Keep k =>
+            obtain ⟨rn, hrn, hrni⟩ := number_result_spec rt w t
+            cases rn with
+            | Err e => exact ⟨_, by simp [ht1, hra, one_family_eq, hof, hrb, hro, hrn]; rfl, fun syn h => by cases h⟩
+            | Ok u =>
+              obtain ⟨h1, h2⟩ := hrni (by cases u; rfl)
+              obtain ⟨rk, hrk, hrki⟩ := keep_result_spec (alloc.vec.Vec.deref args) k t
+              refine ⟨rk, by simp [ht1, hra, one_family_eq, hof, hrb, hro, hrn, hrk], fun syn h => common syn ?_⟩
+              obtain ⟨F, s, hF, hty⟩ := hrki syn h
+              exact ⟨h2, h1, F, s, by simpa using hF, hty⟩
+          | Loose u =>
+            obtain ⟨rn, hrn, hrni⟩ := number_result_spec rt w t
+            cases rn with
+            | Err e => exact ⟨_, by simp [ht1, hra, one_family_eq, hof, hrb, hro, hrn]; rfl, fun syn h => by cases h⟩
+            | Ok uu =>
+              obtain ⟨h1, h2⟩ := hrni (by cases uu; rfl)
+              obtain ⟨rk, hrk, hrki⟩ := loose_result_spec P (alloc.vec.Vec.deref args) u t
+              refine ⟨rk, by simp [ht1, hra, one_family_eq, hof, hrb, hro, hrn, hrk], fun syn h => common syn ?_⟩
+              obtain ⟨f, fam, hF, hu, hty⟩ := hrki syn h
+              exact ⟨h2, h1, f, fam, by simpa using hF, hu, hty⟩
+          | Fresh g u own =>
+            obtain ⟨be, hbe, hbei⟩ := ty_eq_spec rt numberTy
+            cases be with
+            | false => exact ⟨_, by simp [ht1, hra, one_family_eq, hof, hrb, hro, hbe]; rfl, fun syn h => by cases h⟩
+            | true =>
+              obtain ⟨ru, hru, hrui⟩ := unit_of_spec P g u t
+              cases ru with
+              | Err e => exact ⟨_, by simp [ht1, hra, one_family_eq, hof, hrb, hro, hbe, hru]; rfl,
+                  fun syn h => by cases h⟩
+              | Ok fam =>
+                obtain ⟨rw', hrw, hrwi⟩ := owner_ok_spec fam own w t syns hw
+                cases rw' with
+                | Err e => exact ⟨_, by simp [ht1, hra, one_family_eq, hof, hrb, hro, hbe, hru, hrw]; rfl,
+                    fun syn h => by cases h⟩
+                | Ok uu =>
+                  refine ⟨_, by simp [ht1, hra, one_family_eq, hof, hrb, hro, hbe, hru, hrw, check.measure_syn]; rfl,
+                    fun syn h => common syn ⟨by rw [hbei rfl]; rfl, fam, hrui fam rfl, hrwi (by cases uu; rfl),
+                      fun ty hty => ?_⟩⟩
+                  cases h; exact (sem_measure g true ty).1 hty
+
+theorem sum_result_spec (P : program.Program S) (f : Usize) (sz : Bool) (r : program.MRes) (t : Usize) :
+    ∃ x, check.sum_result P f sz r t = ok x ∧ ∀ syn, x = .Ok syn → SumLocal P syn f sz r := by
+  unfold check.sum_result
+  cases r with
+  | Plain => exact ⟨_, by simp; rfl, fun syn h => by cases h⟩
+  | Fresh g u o => exact ⟨_, by simp; rfl, fun syn h => by cases h⟩
+  | Keep k =>
+    exact ⟨_, by simp [check.measure_syn]; rfl, fun syn h ty hty => by cases h; exact (sem_measure f sz ty).1 hty⟩
+  | Loose u =>
+    cases sz with
+    | true => exact ⟨_, by simp; rfl, fun syn h => by cases h⟩
+    | false =>
+      obtain ⟨ru, hru, hrui⟩ := unit_of_spec P f u t
+      cases ru with
+      | Err e => exact ⟨_, by simp [hru]; rfl, fun syn h => by cases h⟩
+      | Ok fam =>
+        exact ⟨_, by simp [hru, check.measure_syn]; rfl, fun syn h => ⟨rfl, ⟨fam, hrui fam rfl⟩,
+          fun ty hty => by cases h; exact (sem_measure f false ty).1 hty⟩⟩
+
+theorem zero_ok_spec (P : program.Program S) (z : Option Usize) (f t : Usize) (syns : Slice check.Syn)
+    (hz : ∀ c, z = some c → c.val < syns.val.length) (hzP : ∀ c, z = some c → c.val < P.terms.val.length) :
+    ∃ x, check.zero_ok P z f t syns = ok x ∧ (x = .Ok () → ∃ zc, z = some zc ∧
+      (∃ zt, P.terms.val[zc.val]? = some zt ∧ isMeasLitP zt = true) ∧ Sem syns.val[zc.val]! (.measure f.val true)) := by
+  unfold check.zero_ok
+  cases z with
+  | none => exact ⟨_, by simp; rfl, fun h => by cases h⟩
+  | some zc =>
+    have hc := hz zc rfl
+    have hcP := hzP zc rfl
+    cases hm : isMeasLitP P.terms.val[zc.val] with
+    | false => exact ⟨_, by simp [vec_index _ _ hcP, is_meas_lit_eq, hm]; rfl, fun h => by cases h⟩
+    | true =>
+      obtain ⟨b, hb, hbi⟩ := fits_spec syns.val[zc.val] ⟨0#usize, .Measure f true⟩
+      cases b with
+      | false => exact ⟨_, by simp [vec_index _ _ hcP, is_meas_lit_eq, hm, slice_index syns zc hc,
+          check.measure_ty, hb]; rfl, fun h => by cases h⟩
+      | true =>
+        refine ⟨_, by simp [vec_index _ _ hcP, is_meas_lit_eq, hm, slice_index syns zc hc, check.measure_ty, hb]; rfl,
+          fun _ => ⟨zc, rfl, ⟨_, List.getElem?_eq_getElem hcP, hm⟩, ?_⟩⟩
+        rw [get!_eq _ _ hc]
+        simpa [absTy, wrap, absBase] using hbi rfl
+
+theorem type_mfold_spec (P : program.Program S) (k : program.FoldKind) (body : Usize) (r : program.MRes)
+    (z : Option Usize) (t : Usize) (syns : Slice check.Syn) (hb : body.val < syns.val.length)
+    (hz : ∀ c, z = some c → c.val < syns.val.length) (hzP : ∀ c, z = some c → c.val < P.terms.val.length) :
+    ∃ x, check.type_mfold P k body r z t syns = ok x ∧ ∀ syn, x = .Ok syn →
+      ∃ f s, Sem syns.val[body.val]! (.measure f.val s) ∧ MfoldLocal P syns.val syn f s k r z := by
+  unfold check.type_mfold
+  obtain ⟨o, ho, hoi⟩ := measure_syn_of_spec syns.val[body.val]
+  cases o with
+  | none => exact ⟨_, by simp [slice_index syns body hb, ho]; rfl, fun syn h => by cases h⟩
+  | some x =>
+    obtain ⟨f, sz⟩ := x
+    have hs : Sem syns.val[body.val]! (.measure f.val sz) := by rw [get!_eq _ _ hb]; exact hoi f sz rfl
+    have pick : ∀ syn, z.isNone = true → check.measure_syn f sz = ok syn →
+        z = none ∧ ∀ ty, Sem syn ty → ty = .measure f.val sz := by
+      intro syn hz0 h
+      refine ⟨by cases z <;> simp_all, fun ty hty => ?_⟩
+      simp only [check.measure_syn, ok.injEq] at h
+      subst h; exact (sem_measure f sz ty).1 hty
+    cases k with
+    | Min =>
+      cases hzn : z.isNone with
+      | false => exact ⟨_, by simp [slice_index syns body hb, ho, hzn]; rfl, fun syn h => by cases h⟩
+      | true =>
+        exact ⟨_, by simp [slice_index syns body hb, ho, hzn, check.measure_syn]; rfl, fun syn h =>
+          ⟨f, sz, hs, pick syn hzn (by cases h; rfl)⟩⟩
+    | Max =>
+      cases hzn : z.isNone with
+      | false => exact ⟨_, by simp [slice_index syns body hb, ho, hzn]; rfl, fun syn h => by cases h⟩
+      | true =>
+        exact ⟨_, by simp [slice_index syns body hb, ho, hzn, check.measure_syn]; rfl, fun syn h =>
+          ⟨f, sz, hs, pick syn hzn (by cases h; rfl)⟩⟩
+    | Sum =>
+      obtain ⟨rz, hrz, hrzi⟩ := zero_ok_spec P z f t syns hz hzP
+      cases rz with
+      | Err e => exact ⟨_, by simp [slice_index syns body hb, ho, hrz]; rfl, fun syn h => by cases h⟩
+      | Ok u =>
+        obtain ⟨rs, hrs, hrsi⟩ := sum_result_spec P f sz r t
+        exact ⟨rs, by simp [slice_index syns body hb, ho, hrz, hrs], fun syn h =>
+          ⟨f, sz, hs, hrzi (by cases u; rfl), hrsi syn h⟩⟩
+    | Avg =>
+      cases hzn : z.isNone with
+      | false => exact ⟨_, by simp [slice_index syns body hb, ho, hzn]; rfl, fun syn h => by cases h⟩
+      | true =>
+        obtain ⟨rs, hrs, hrsi⟩ := sum_result_spec P f sz r t
+        exact ⟨rs, by simp [slice_index syns body hb, ho, hzn, hrs], fun syn h =>
+          ⟨f, sz, hs, by cases z <;> simp_all, hrsi syn h⟩⟩
+    | Product => exact ⟨_, by simp [slice_index syns body hb, ho]; rfl, fun syn h => by cases h⟩
+    | Count => exact ⟨_, by simp [slice_index syns body hb, ho]; rfl, fun syn h => by cases h⟩
+    | Any => exact ⟨_, by simp [slice_index syns body hb, ho]; rfl, fun syn h => by cases h⟩
+    | All => exact ⟨_, by simp [slice_index syns body hb, ho]; rfl, fun syn h => by cases h⟩
+
 theorem type_lit_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (l : program.Lit S) :
     ∃ syn, check.type_lit inst l = ok syn ∧
       match l with
@@ -1008,7 +1406,8 @@ theorem type_lit_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (l : pr
 /-- Typing a term returns `ok`, and on acceptance establishes `TLocal`. -/
 theorem type_term_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (P : program.Program S)
     (term : program.Term S) (t : Usize) (syns : Slice check.Syn) (lists : Slice (Option Usize))
-    (hlen : syns.val.length = t.val) (hk : ∀ k ∈ kidsOf term, k.1.val < t.val) :
+    (hlen : syns.val.length = t.val) (hk : ∀ k ∈ kidsOf term, k.1.val < t.val)
+    (hP : t.val ≤ P.terms.val.length) :
     ∃ r, check.type_term inst P term t syns lists = ok r ∧ ∀ syn, r = .Ok syn →
       TLocal inst P syns.val lists.val t.val syn term := by
   have hk' : ∀ k ∈ kidsOf term, k.1.val < syns.val.length := fun k h => hlen ▸ hk k h
@@ -1039,8 +1438,9 @@ theorem type_term_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (P : p
     exact ⟨x, hx, fun syn h => by
       obtain ⟨h1, ds, fty, h2, h3, h4, h5⟩ := hi syn h
       exact ⟨h1, ds, fty, h2, h3, h4, h5⟩⟩
-  | Apply d n args provides =>
-    obtain ⟨x, hx, hi⟩ := type_apply_spec P d (alloc.vec.Vec.deref args) (alloc.vec.Vec.deref provides) t syns
+  | Apply d n args provides callees =>
+    obtain ⟨x, hx, hi⟩ := type_apply_spec inst hl P d (alloc.vec.Vec.deref args) (alloc.vec.Vec.deref provides)
+      (alloc.vec.Vec.deref callees) t syns
       (fun a ha => hk' (a.2, none) (by simp [kidsOf]; exact Or.inl ⟨a.1, by simpa using ha⟩))
       (fun a ha => hk' (a.2, none) (by simp [kidsOf]; exact Or.inr ⟨a.1, by simpa using ha⟩))
     exact ⟨x, by simp only [check.type_term]; exact hx, fun syn h => by have := hi syn h; simp only [deref_val] at this; exact this⟩
@@ -1209,5 +1609,43 @@ theorem type_term_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (P : p
           obtain ⟨h3, h4⟩ := hxi j rfl ty h1
           rw [get!_eq _ _ hl', get!_eq _ _ hr']
           exact ⟨h3, h4, h2⟩
+  | MeasLit n f u o w =>
+    obtain ⟨r1, hr1, hi1⟩ := unit_of_spec P f u t
+    cases r1 with
+    | Err e => exact ⟨_, by simp [check.type_term, hr1]; rfl, fun syn h => by cases h⟩
+    | Ok fam =>
+      obtain ⟨r2, hr2, hi2⟩ := require_number_spec inst hl.kind n t
+      cases r2 with
+      | Err e => exact ⟨_, by simp [check.type_term, hr1, hr2]; rfl, fun syn h => by cases h⟩
+      | Ok u2 =>
+        obtain ⟨r3, hr3, hi3⟩ := owner_ok_spec fam o w t syns (fun c hc => hk' (c, none) (by
+          simp [kidsOf, hc, optKid]))
+        cases r3 with
+        | Err e => exact ⟨_, by simp [check.type_term, hr1, hr2, hr3]; rfl, fun syn h => by cases h⟩
+        | Ok u3 =>
+          refine ⟨_, by simp [check.type_term, hr1, hr2, hr3, check.measure_syn]; rfl, fun syn h => ?_⟩
+          cases h
+          exact ⟨fam, hi1 fam rfl, hi2 (by cases u2; rfl), hi3 (by cases u3; rfl),
+            fun ty hty => (sem_measure f true ty).1 hty⟩
+  | Conv e f u b =>
+    obtain ⟨x, hx, hi⟩ := type_conv_spec P e f u b t syns (hk' (e, none) (by simp [kidsOf]))
+    exact ⟨x, by simp only [check.type_term]; exact hx, hi⟩
+  | Mop o ts r w =>
+    obtain ⟨x, hx, hi⟩ := type_mop_spec inst hl P o (alloc.vec.Vec.deref ts) r w t syns
+      (fun c hc => hk' (c, none) (by simp [kidsOf]; exact Or.inl (by simpa using hc)))
+      (fun c hc => hk' (c, none) (by simp [kidsOf, hc, optKid]))
+    exact ⟨x, by simp only [check.type_term]; exact hx, fun syn h => by have := hi syn h; simp only [deref_val] at this; exact this⟩
+  | Mfold k l b body r z =>
+    obtain ⟨x, hx, hi⟩ := list_elem_spec l b t syns lists (hk' (l, none) (by simp [kidsOf]))
+    have hbd := hk' (body, some b) (by simp [kidsOf])
+    have hz : ∀ c, z = some c → c.val < syns.val.length := fun c hc => hk' (c, none) (by simp [kidsOf, hc, optKid])
+    cases x with
+    | Err e => exact ⟨_, by simp [check.type_term, hx]; rfl, fun syn h => by cases h⟩
+    | Ok te =>
+      obtain ⟨r1, hr1, hi1⟩ := type_mfold_spec P k body r z t syns hbd hz
+        (fun c hc => by have := hz c hc; omega)
+      exact ⟨r1, by simp [check.type_term, hx, hr1], fun syn h => by
+        obtain ⟨f, s, h1, h2⟩ := hi1 syn h
+        exact ⟨te, f, s, hi te rfl, h1, h2⟩⟩
 
 end LemmaVerified

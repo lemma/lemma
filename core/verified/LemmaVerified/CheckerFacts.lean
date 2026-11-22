@@ -65,8 +65,8 @@ def passC (P : program.Program S) (g : Usize) : Option Usize :=
   match P.implicits.val[g.val]? with
   | some ig => match ig.root with
     | .Global a => match P.terms.val[a.val]? with
-      | some (.Apply d _ args provides) =>
-        if args.val = [] ∧ provides.val = [] ∧ ig.ty.lists.val = 0 then
+      | some (.Apply d _ args provides callees) =>
+        if args.val = [] ∧ provides.val = [] ∧ callees.val = [] ∧ ig.ty.lists.val = 0 then
           match ig.ty.base with
           | .Inst ds => if ds.val = [d] then some d else none
           | _ => none
@@ -90,24 +90,27 @@ theorem pass_of_spec (P : program.Program S) (g : Usize) (hg : g.val < P.implici
     simp only [vec_index _ _ hal, bind_ok, List.getElem?_eq_getElem hal]
     generalize P.terms.val[a.val] = tm
     cases tm
-    case Apply d nm args provides =>
+    case Apply d nm args provides callees =>
       simp only [is_empty_eq, bind_ok]
       by_cases h1 : args.val = []
       · by_cases h2 : provides.val = []
-        · by_cases h3 : ty.lists = 0#usize
-          · have h3' : ty.lists.val = 0 := by rw [h3]; rfl
-            simp only [h1, h2, h3, List.isEmpty_nil, ite_true]
-            cases ty.base with
-            | Bool => rfl
-            | Scalar k => rfl
-            | Inst ds =>
-              simp only [lift, bind_ok, same_ids_full, deref_val]
-              have hv : (Array.to_slice (Array.make 1#usize [d])).val = [d] := by
-                simp [Array.to_slice, Array.make]
-              rw [hv]
-              by_cases h4 : ds.val = [d] <;> simp [h4]
-          · have h3' : ¬ ty.lists.val = 0 := fun he => h3 ((usize_eq_iff _ _).2 he)
-            simp [h1, h2, h3, h3']
+        · by_cases h2' : callees.val = []
+          · by_cases h3 : ty.lists = 0#usize
+            · have h3' : ty.lists.val = 0 := by rw [h3]; rfl
+              simp only [h1, h2, h2', h3, List.isEmpty_nil, ite_true, true_and]
+              cases ty.base with
+              | Bool => rfl
+              | Scalar k => rfl
+              | Measure f sz => rfl
+              | Inst ds =>
+                simp only [lift, bind_ok, same_ids_full, deref_val]
+                have hv : (Array.to_slice (Array.make 1#usize [d])).val = [d] := by
+                  simp [Array.to_slice, Array.make]
+                rw [hv]
+                by_cases h4 : ds.val = [d] <;> simp [h4]
+            · have h3' : ¬ ty.lists.val = 0 := fun he => h3 ((usize_eq_iff _ _).2 he)
+              simp [h1, h2, h2', h3']
+          · simp [h1, h2, h2']
         · simp [h1, h2]
       · simp [h1]
     all_goals rfl
@@ -200,12 +203,12 @@ theorem insts_of_spec (syns : Slice check.Syn) :
 /-- A binding of implicit `b.1` by term `b.2` that the checker accepts: for a
 pass-through global of definition `d`, an application of `d`. -/
 def ShapeOK (P : program.Program S) (passes : List (Option Usize)) (b : Usize × Usize) : Prop :=
-  ∀ d, passes[b.1.val]! = some d → ∃ nm args provides, P.terms.val[b.2.val]? = some (.Apply d nm args provides)
+  ∀ d, passes[b.1.val]! = some d → ∃ nm args provides callees, P.terms.val[b.2.val]? = some (.Apply d nm args provides callees)
 
 /-- What `check.shapes` establishes. -/
 structure ShapesOK (P : program.Program S) (passes : List (Option Usize)) : Prop where
   providers : ∀ d (hd : d < P.defs.val.length), ∀ b ∈ P.defs.val[d].providers.val, ShapeOK P passes b
-  provides : ∀ t (ht : t < P.terms.val.length) d nm args provides, P.terms.val[t] = .Apply d nm args provides →
+  provides : ∀ t (ht : t < P.terms.val.length) d nm args provides callees, P.terms.val[t] = .Apply d nm args provides callees →
     ∀ b ∈ provides.val, ShapeOK P passes b
 
 theorem binding_shape_step_ok (P : program.Program S) (g a : Usize) (passes : Slice (Option Usize))
@@ -272,27 +275,33 @@ structure FactsPre (P : program.Program S) : Prop where
     pv.1.val < P.implicits.val.length ∧ pv.2.val < P.terms.val.length
   globals : ∀ g (hg : g < P.implicits.val.length) a, P.implicits.val[g].root = .Global a →
     a.val < P.terms.val.length
-  applies : ∀ t (ht : t < P.terms.val.length) d nm args provides,
-    P.terms.val[t] = .Apply d nm args provides → d.val < P.defs.val.length ∧
+  applies : ∀ t (ht : t < P.terms.val.length) d nm args provides callees,
+    P.terms.val[t] = .Apply d nm args provides callees → d.val < P.defs.val.length ∧
       (∀ b ∈ args.val, (∀ hd : d.val < P.defs.val.length, b.1.val < P.defs.val[d.val].params.val.length) ∧
         b.2.val < t) ∧
       ∀ b ∈ provides.val, b.1.val < P.implicits.val.length ∧ b.2.val < t
   kids : ∀ t (ht : t < P.terms.val.length), ∀ k ∈ kidsOf P.terms.val[t], k.1.val < t
+  origins : ∀ d (hd : d < P.defs.val.length), ∀ pd ∈ P.defs.val[d].params.val, ∀ a, pd.origin = some a →
+    a.val < P.terms.val.length
+  families : ∀ f (hf : f < P.families.val.length), P.families.val[f].owner.val < P.defs.val.length ∧
+    ∀ (u : Nat) a, P.families.val[f].units.val[u]? = some (.Term a) → a.val < P.terms.val.length
+  measures : ∀ d (hd : d < P.defs.val.length), ∀ pd ∈ P.defs.val[d].params.val, ∀ f sz,
+    measOfP pd.ty = some (f, sz) → f.val < P.families.val.length
 
 theorem term_shape_spec (P : program.Program S) (hpre : FactsPre P) (t : Usize) (passes : Slice (Option Usize))
     (hp : passes.val.length = P.implicits.val.length) (ht : t.val < P.terms.val.length) :
-    ∃ r, check.term_shape P t passes = ok r ∧ (r = .Ok () → ∀ d nm args provides,
-      P.terms.val[t.val] = .Apply d nm args provides → ∀ b ∈ provides.val, ShapeOK P passes.val b) := by
+    ∃ r, check.term_shape P t passes = ok r ∧ (r = .Ok () → ∀ d nm args provides callees,
+      P.terms.val[t.val] = .Apply d nm args provides callees → ∀ b ∈ provides.val, ShapeOK P passes.val b) := by
   unfold check.term_shape
   simp only [vec_index _ _ ht, bind_ok]
-  rcases hte : P.terms.val[t.val] with _ | _ | _ | _ | _ | _ | _ | ⟨d, nm, args, provides⟩
-  all_goals try exact ⟨_, rfl, fun _ d nm args provides h => by cases h⟩
-  obtain ⟨-, -, hpv⟩ := hpre.applies t.val ht d nm args provides hte
+  rcases hte : P.terms.val[t.val] with _ | _ | _ | _ | _ | _ | _ | ⟨d, nm, args, provides, callees⟩
+  all_goals try exact ⟨_, rfl, fun _ d nm args provides callees h => by cases h⟩
+  obtain ⟨-, -, hpv⟩ := hpre.applies t.val ht d nm args provides callees hte
   obtain ⟨r, hr, hri⟩ := binding_shape_spec P (alloc.vec.Vec.deref provides) passes t
     (fun b hb => by have := hpv b (by simpa using hb); exact ⟨by omega, by omega⟩)
-  refine ⟨r, hr, fun h d' nm' args' provides' he b hb => ?_⟩
+  refine ⟨r, hr, fun h d' nm' args' provides' callees' he b hb => ?_⟩
   simp only [program.Term.Apply.injEq] at he
-  obtain ⟨-, -, -, rfl⟩ := he
+  obtain ⟨-, -, -, rfl, -⟩ := he
   exact hri h b (by simpa using hb)
 
 theorem shapes_spec (P : program.Program S) (hpre : FactsPre P) (passes : Slice (Option Usize))
@@ -300,7 +309,7 @@ theorem shapes_spec (P : program.Program S) (hpre : FactsPre P) (passes : Slice 
     ∃ r, check.shapes P passes = ok r ∧ (r = .Ok () → ShapesOK P passes.val) := by
   unfold check.shapes check.shapes_loop0 check.shapes_loop1
   obtain ⟨st, hl, hi⟩ := index_inv (fun p => check.shapes_loop0.body P passes p.1 p.2) P.defs.val.length
-    (fun st => (P.terms, P.defs, P.implicits, P.binders, P.names, st))
+    (fun st => (P.terms, P.defs, P.implicits, P.binders, P.names, P.families, st))
     (fun k (st : core.result.Result Unit check.Rejection) => st = .Ok () →
       ∀ d (hd' : d < k) (hd : d < P.defs.val.length), ∀ b ∈ P.defs.val[d].providers.val, ShapeOK P passes.val b)
     (by
@@ -327,11 +336,11 @@ theorem shapes_spec (P : program.Program S) (hpre : FactsPre P) (passes : Slice 
     0#usize (.Ok ()) (fun _ d hd => by simp at hd) (by simp)
   simp only [hl, bind_ok]
   obtain ⟨st2, hl2, hi2⟩ := index_inv
-    (fun p => check.shapes_loop1.body P.terms P.defs P.implicits P.binders P.names passes p.1 p.2)
+    (fun p => check.shapes_loop1.body P.terms P.defs P.implicits P.binders P.names P.families passes p.1 p.2)
     P.terms.val.length id
     (fun k (st2 : core.result.Result Unit check.Rejection) => st2 = .Ok () →
-      st = .Ok () ∧ ∀ t (ht' : t < k) (ht : t < P.terms.val.length) d nm args provides,
-        P.terms.val[t] = .Apply d nm args provides → ∀ b ∈ provides.val, ShapeOK P passes.val b)
+      st = .Ok () ∧ ∀ t (ht' : t < k) (ht : t < P.terms.val.length) d nm args provides callees,
+        P.terms.val[t] = .Apply d nm args provides callees → ∀ b ∈ provides.val, ShapeOK P passes.val b)
     (by
       intro t st2 ht hst
       obtain ⟨nx, hnx, hnxv⟩ := succ_ok t P.terms.val.length ht (by scalar_tac)

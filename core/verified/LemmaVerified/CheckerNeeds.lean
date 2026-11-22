@@ -38,6 +38,18 @@ def ri (R : check.Ranks) (g : Usize) : Nat :=
   | some x => x.val
   | none => 0
 
+/-- The rank of the scale of unit `u` of family `f`. -/
+def rs (R : check.Ranks) (f u : Usize) : Nat :=
+  match R.scales.val[f.val]? with
+  | some v => match v.val[u.val]? with
+    | some x => x.val
+    | none => 0
+  | none => 0
+
+theorem rs_get (R : check.Ranks) (f u : Usize) (h1 : f.val < R.scales.val.length)
+    (h2 : u.val < R.scales.val[f.val].val.length) : rs R f u = (R.scales.val[f.val].val[u.val]).val := by
+  simp [rs, h1, h2]
+
 def fieldRank (R : check.Ranks) (d : Usize) : check.Field → Nat
   | .Param i => rp R d i
   | .Result i => rr R d i
@@ -51,6 +63,9 @@ structure Shape (P : program.Program S) (R : check.Ranks) : Prop where
     R.params.val[d].val.length = P.defs.val[d].params.val.length
   result : ∀ d (h : d < R.results.val.length) (h' : d < P.defs.val.length),
     R.results.val[d].val.length = P.defs.val[d].results.val.length
+  scales : R.scales.val.length = P.families.val.length
+  scale : ∀ f (h : f < R.scales.val.length) (h' : f < P.families.val.length),
+    R.scales.val[f].val.length = P.families.val[f].units.val.length
 
 theorem rp_get (R : check.Ranks) (d i : Usize) (h1 : d.val < R.params.val.length)
     (h2 : i.val < R.params.val[d.val].val.length) : rp R d i = (R.params.val[d.val].val[i.val]).val := by
@@ -75,6 +90,8 @@ def TermValid (P : program.Program S) (syns : List check.Syn) (lists : List (Opt
   | .Project r f => ∃ ds, check.inst_defs syns[r.val]! = ok (some ds) ∧
       ∀ d ∈ ds.val, ∃ dd fld, P.defs.val[d.val]? = some dd ∧ check.field_of dd f = ok (some fld) ∧
         FieldIs dd f (some fld)
+  | .MeasLit _ f u _ _ => ∃ fam, UnitOf P f u fam
+  | .Conv _ f u _ => ∃ fam, UnitOf P f u fam
   | _ => True
 
 theorem paramDecl_get {P : program.Program S} {d i : Usize} {pd : program.ParamDecl}
@@ -138,6 +155,13 @@ def NLocal (P : program.Program S) (syns : List check.Syn) (lists : List (Option
   | .Filter l _ body => (lneeds[l.val]!).val < n ∧ (needs[body.val]!).val ≤ n
   | .Sort l _ body _ => (lneeds[l.val]!).val < n ∧ (needs[body.val]!).val ≤ n
   | .Find l _ body => (lneeds[l.val]!).val < n ∧ (needs[body.val]!).val ≤ n
+  | .MeasLit _ f u _ w => (∀ fam a, P.families.val[f.val]? = some fam → fam.units.val[u.val]? = some (.Term a) →
+      rs R f u < n) ∧ ∀ c, w = some c → (needs[c.val]!).val ≤ n
+  | .Conv e f u _ => (needs[e.val]!).val ≤ n ∧ ∀ fam a, P.families.val[f.val]? = some fam →
+      fam.units.val[u.val]? = some (.Term a) → rs R f u < n
+  | .Mop _ ts _ w => (∀ c ∈ ts.val, (needs[c.val]!).val ≤ n) ∧ ∀ c, w = some c → (needs[c.val]!).val ≤ n
+  | .Mfold _ l _ body _ z => (lneeds[l.val]!).val < n ∧ (needs[body.val]!).val ≤ n ∧
+      ∀ c, z = some c → (needs[c.val]!).val ≤ n
   | _ => True
 
 /-- What the bounds read of the facts: the binders' lists, one entry per implicit for
@@ -504,6 +528,36 @@ theorem need_project_spec (P : program.Program S) (F : check.Facts) (c : Option 
       exact strict'
   all_goals exact strict'
 
+theorem scale_need_spec (P : program.Program S) (f u t : Usize) (R : check.Ranks) (hR : Shape P R)
+    (hv : ∃ fam, UnitOf P f u fam) :
+    ∃ r, check.scale_need P f u t R = ok r ∧ ∀ n, r = .Ok n → ∀ fam a, P.families.val[f.val]? = some fam →
+      fam.units.val[u.val]? = some (.Term a) → rs R f u < n.val := by
+  obtain ⟨fam, hfam, hu⟩ := hv
+  obtain ⟨hf, rfl⟩ := List.getElem?_eq_some_iff.1 hfam
+  unfold check.scale_need
+  cases hd : isTermL (P.families.val[f.val].units.val[u.val]'hu) with
+  | false =>
+    refine ⟨_, by simp [vec_index _ _ hf, dynamic_unit_eq _ u hu, hd]; rfl, fun n h fam' a hfam' ha => ?_⟩
+    rw [hfam] at hfam'; cases hfam'
+    rw [List.getElem?_eq_getElem hu] at ha
+    rw [Option.some.inj ha] at hd
+    simp [isTermL] at hd
+  | true =>
+    have h1 : f.val < R.scales.val.length := by rw [hR.scales]; exact hf
+    have h2 : u.val < R.scales.val[f.val].val.length := by rw [hR.scale _ h1 hf]; exact hu
+    obtain ⟨r, hr, hri⟩ := need_member R.scales.val[f.val].val[u.val] t
+    refine ⟨r, by simp [vec_index _ _ hf, dynamic_unit_eq _ u hu, hd, vec_index _ _ h1, vec_index_usize _ _ h2, hr],
+      fun n h fam' a _ _ => ?_⟩
+    rw [rs_get R f u h1 h2]; exact hri n h
+
+theorem opt_need_spec (c : Option Usize) (needs : Slice Usize) (hc : ∀ x, c = some x → x.val < needs.val.length) :
+    ∃ r, check.opt_need c needs = ok r ∧ ∀ x, c = some x → (needs.val[x.val]!).val ≤ r.val := by
+  cases c with
+  | none => exact ⟨_, rfl, fun x h => by cases h⟩
+  | some x =>
+    have hx := hc x rfl
+    exact ⟨_, by simp [check.opt_need, slice_index needs x hx]; rfl, fun y h => by cases h; rw [get!_eq _ _ hx]⟩
+
 theorem need_term_spec (P : program.Program S) (F : check.Facts) (c : Option Usize) (t : Usize)
     (needs strict : Slice Usize) (syns : List check.Syn) (lists : List (Option Usize)) (R : check.Ranks)
     (hR : Shape P R) (hF : FactsN P syns lists F) (ht : t.val < P.terms.val.length)
@@ -654,9 +708,53 @@ theorem need_term_spec (P : program.Program S) (F : check.Facts) (c : Option Usi
     obtain ⟨x, hx, hxi⟩ := need_list_op l body t needs strict (hks (l, none) (by simp [kidsOf]))
       (hk' (body, some b) (by simp [kidsOf]))
     exact ⟨x, hx, hxi⟩
+  | MeasLit x f u o w =>
+    obtain ⟨r, hr, hri⟩ := scale_need_spec P f u t R hR hvt
+    cases r with
+    | Err e => exact ⟨_, by simp [hr]; rfl, fun n h => by cases h⟩
+    | Ok m =>
+      obtain ⟨y, hy, hyi⟩ := opt_need_spec w needs (fun c hc => hk' (c, none) (by simp [kidsOf, hc, optKid]))
+      obtain ⟨z, hz, hz1, hz2⟩ := larger_eq m y
+      refine ⟨_, by simp [hr, hy, hz]; rfl, fun n h => ?_⟩
+      cases h
+      exact ⟨fun fam a h1 h2 => by have := hri m rfl fam a h1 h2; omega, fun c hc => by have := hyi c hc; omega⟩
+  | Conv e f u b =>
+    have he : e.val < needs.val.length := hk' (e, none) (by simp [kidsOf])
+    obtain ⟨r, hr, hri⟩ := scale_need_spec P f u t R hR hvt
+    cases r with
+    | Err er => exact ⟨_, by simp [slice_index needs e he, hr]; rfl, fun n h => by cases h⟩
+    | Ok m =>
+      obtain ⟨z, hz, hz1, hz2⟩ := larger_eq needs.val[e.val] m
+      refine ⟨_, by simp [slice_index needs e he, hr, hz]; rfl, fun n h => ?_⟩
+      cases h
+      exact ⟨by rw [get!_eq _ _ he]; exact hz1, fun fam a h1 h2 => by have := hri m rfl fam a h1 h2; omega⟩
+  | Mop o ts r w =>
+    obtain ⟨x, hx, -, hx2⟩ := need_ids_spec 0#usize (alloc.vec.Vec.deref ts) needs
+      (fun c hc => hk' (c, none) (by simp [kidsOf]; exact Or.inl (by simpa using hc)))
+    obtain ⟨y, hy, hyi⟩ := opt_need_spec w needs (fun c hc => hk' (c, none) (by simp [kidsOf, hc, optKid]))
+    obtain ⟨z, hz, hz1, hz2⟩ := larger_eq x y
+    refine ⟨_, by simp [hx, hy, hz]; rfl, fun n h => ?_⟩
+    cases h
+    exact ⟨fun c hc => by have := hx2 c (by simpa using hc); omega, fun c hc => by have := hyi c hc; omega⟩
+  | Mfold k l b body r z =>
+    have hl : l.val < strict.val.length := hks (l, none) (by simp [kidsOf])
+    have hb : body.val < needs.val.length := hk' (body, some b) (by simp [kidsOf])
+    obtain ⟨s1, hs1, hs1i⟩ := need_member strict.val[l.val] t
+    cases s1 with
+    | Err e => exact ⟨_, by simp [slice_index strict l hl, hs1]; rfl, fun n h => by cases h⟩
+    | Ok m =>
+      obtain ⟨x1, hx1, hx1a, hx1b⟩ := larger_eq m needs.val[body.val]
+      obtain ⟨y, hy, hyi⟩ := opt_need_spec z needs (fun c hc => hk' (c, none) (by simp [kidsOf, hc, optKid]))
+      obtain ⟨x2, hx2, hx2a, hx2b⟩ := larger_eq x1 y
+      refine ⟨_, by simp [slice_index strict l hl, hs1, slice_index needs body hb, hx1, hy, hx2]; rfl,
+        fun n h => ?_⟩
+      cases h
+      have := hs1i m rfl
+      refine ⟨by rw [get!_eq _ _ hl]; omega, by rw [get!_eq _ _ hb]; omega, fun c hc => ?_⟩
+      have := hyi c hc; omega
   | Lit l => exact ⟨_, rfl, fun n h => trivial⟩
   | Veto m => exact ⟨_, rfl, fun n h => trivial⟩
-  | Apply d nm args provides => exact ⟨_, rfl, fun n h => trivial⟩
+  | Apply d nm args provides callees => exact ⟨_, rfl, fun n h => trivial⟩
   | EmptyList => exact ⟨_, rfl, fun n h => trivial⟩
 
 theorem take_get! {T : Type} [Inhabited T] (l : List T) (t r : Nat) (h : r < t) : (l.take t)[r]! = l[r]! := by
@@ -683,6 +781,8 @@ theorem valid_of_tlocal (inst : program.Scalar S) (P : program.Program S) (syns 
     refine ⟨ds, by rwa [take_get! _ _ _ hr] at h1, fun d hd => ?_⟩
     obtain ⟨dd, fld, fty', a1, a2, a3, -⟩ := h3 d hd
     exact ⟨dd, fld, a1, a2, a3⟩
+  case MeasLit n f u o w => obtain ⟨fam, h1, -⟩ := h; exact ⟨fam, h1⟩
+  case Conv e f u b => obtain ⟨fam, s, h1, -⟩ := h; exact ⟨fam, h1⟩
   all_goals trivial
 
 /-- The bounds the lists of list operators and element binders are read at, for term `j`

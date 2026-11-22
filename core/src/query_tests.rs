@@ -326,6 +326,39 @@ fn segment_boundaries_come_from_data_and_respect_strictness() {
     );
 }
 
+/// Two comparisons with `?effective` read one instant written in two offsets. The
+/// boundary is that instant once, in the least offset, whatever order evaluation
+/// met the reads in (`AGENTS.md` rule 7).
+#[test]
+fn one_instant_in_two_offsets_is_one_boundary() {
+    let mut b = ProgramBuilder::new();
+    let effective = b.effective();
+    let contract = b.def("contract");
+    let read_effective = b.implicit(effective);
+    let east = b.date("2024-03-15T01:00+01:00");
+    let west = b.date("2024-03-14T19:00-05:00");
+    let names = ["started_east", "started_west"];
+    for (name, start) in names.iter().zip([east, west]) {
+        let result = b.result(contract, name);
+        let body = b.op(Op::Ge, vec![read_effective, start]);
+        b.define(result, body);
+    }
+    let checked = check(b.finish()).expect("program checks");
+    let data = request("2024-01-01", vec![]);
+    for _ in 0..16 {
+        let found = segments(
+            &checked,
+            contract,
+            &data,
+            &parse_date("2024-01-01"),
+            &parse_date("2025-01-01"),
+        )
+        .expect("the contract reads time only through comparisons");
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].to, parse_date("2024-03-14T19:00-05:00"));
+    }
+}
+
 #[test]
 fn time_handed_on_as_a_value_has_no_finite_segments() {
     let mut b = ProgramBuilder::new();

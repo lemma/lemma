@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
-use crate::date::Date;
+use crate::date::{Date, Granularity};
 use crate::rational::{rational_new, NumericOperation, RationalInteger};
 
 use super::check::Checked;
@@ -1619,12 +1619,27 @@ impl<'a> Evaluator<'a> {
                 _ => unreachable!("BUG: {op:?} with a date operand"),
             }
         }
-        reads.sort_by(|a, b| {
-            prim::compare(&Value::Date(a.at.clone()), &Value::Date(b.at.clone()))
+        // Reads of one instant written in different offsets or granularities are one
+        // read. The memo's order is arbitrary, so the kept spelling is the least by
+        // offset and granularity, not the first one met (`AGENTS.md` rule 7).
+        let instant = |read: &TimeRead| {
+            read.at
+                .utc_microseconds()
                 .expect("BUG: a date that compared as a value converts to UTC")
+        };
+        let spelling = |read: &TimeRead| {
+            (
+                read.at.offset_minutes,
+                matches!(read.at.granularity, Granularity::DateTime),
+            )
+        };
+        reads.sort_by(|a, b| {
+            instant(a)
+                .cmp(&instant(b))
                 .then(a.after.cmp(&b.after))
+                .then(spelling(a).cmp(&spelling(b)))
         });
-        reads.dedup();
+        reads.dedup_by(|later, kept| instant(later) == instant(kept) && later.after == kept.after);
         reads
     }
 

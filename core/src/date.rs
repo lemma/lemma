@@ -1,9 +1,8 @@
 //! Dates for the core: an ISO 8601 date or datetime with an optional UTC offset.
 //!
 //! A date written without an offset is local. Before it is compared, evaluation
-//! places it in a zone (`CORE.md` 3.4): the zone of the definition it is written
-//! in, else the request's zone, else UTC. Two date-only values compare as calendar
-//! days; otherwise dates compare as instants in UTC.
+//! places it in the zone of the request's effective date, else UTC (`CORE.md` 3.4).
+//! Dates compare as instants; a calendar day is the instant its day starts.
 
 use std::cmp::Ordering;
 

@@ -114,7 +114,7 @@ A `data` declaration does two jobs at once: it declares a parameter, and it may 
 | `x as eur` (`UnitConversion` to a unit) | `as`. | Sugar |
 | `x as eur as number` | Magnitude in a unit (`in_unit`). | Sugar |
 | `5 as eur` (number to measure), `as percent`, `as time`, `as date`, `as boolean` | Conversion primitives. `5 eur as kilogram` (a conversion across dimensions) is a static error (`CORE.md` 4.2). | Sugar, not implemented |
-| `sqrt`, `sin`, …, `abs` (`MathematicalComputation`) | Approximate and exact primitives (section 8). `abs` is implemented; the 28-digit approximate functions are not yet. | Sugar, not implemented |
+| `sqrt`, `sin`, …, `abs` (`MathematicalComputation`) | Approximate and exact primitives (`CORE.md` 8 and 8.1): `abs` is exact, the others are correctly rounded to 28 decimal places. | Sugar |
 | `x is veto`, `x is not veto` (`ResultIsVeto`) | `is_veto`, with `not`. | Sugar |
 | `text list`, `money list` in expression position (`ListType`) | An empty typed list literal. | Sugar |
 | `-> sum`, `-> avg`, `-> product`, `-> min`, `-> max`, with or without an argument | Folds; without an argument, the element itself is the body. | Sugar |

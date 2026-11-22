@@ -416,7 +416,7 @@ Shifting a date by a duration or a calendar period reads only the base magnitude
 The core is defined and proven relative to these primitives. Each is a total function from values to `val(v)` or `veto(computation(…))`, and each is deterministic. A primitive returns a boolean or a scalar, never a list or an instance: a list built by a primitive could hold a thunk that evaluates the primitive again (`PrimFlat` in `core/lean/LemmaCore/Termination.lean`).
 
 - **Rational arithmetic:** `+`, `-`, `*`, `/`, `mod` (floored), integer `^`. Exact in ℚ. Division by zero and results beyond the 32,768-bit limit veto.
-- **Approximate functions:** `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `log`, `exp`, and `^` with a non-integer exponent. They return a deterministic ℚ approximation at 28 decimal digits, or veto where undefined.
+- **Approximate functions:** `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `log`, `exp`, and `^` with a non-integer exponent. Each takes a number and gives a number: the exact value when it is rational, else the value correctly rounded to 28 decimal places, or a veto (8.1).
 - **Rounding:** `round`, `floor`, `ceil`, with or without a step. Exact in ℚ.
 - **Comparison and equality:** on every ordered base type; equality on every base type. Comparison is a total preorder on the values it compares (`Prim.Ordered` in `core/lean/LemmaCore/Basic.lean`).
 - **Calendar and datetime:** date plus and minus durations and calendar periods (with month-end clamping), spans of date ranges in a unit, `as time` (`to_time`: a date's clock time with its offset, `00:00` for a calendar day; a date tested against a time range is `to_time(d) in r`), calendar windows relative to an instant (`past`, `future`, calendar year, month, week). Results beyond the representable range veto.
@@ -424,7 +424,49 @@ The core is defined and proven relative to these primitives. Each is a total fun
 
 Each primitive states the algebraic properties the proofs may rely on, for example commutativity of `+` on ℚ. The Rust implementations in `engine/src/computation/` are verified or tested against those properties separately.
 
-**Planned.** The approximate functions are not yet defined by this document: a result must be the correctly rounded value at 28 decimal digits or a veto, a function on ℚ that no library version can change, with its veto boundary stated here. See `PRECISION.md`.
+### 8.1 Approximate functions
+
+The approximate functions are functions on ℚ defined by this section. The definition fixes every digit of every result, so no library, platform or version can change one.
+
+**Value.** For a function `f`, an operand `x` and, for `^`, an exponent `y`, let `f(x)` be the exact real value. The result is
+
+1. `f(x)` itself when it is rational: `4 ^ (1/2)` is `2`, `(1/9) ^ (1/2)` is `1/3`, `(-8) ^ (1/3)` is `-2`;
+2. otherwise `N / 10^28`, where `N` is the integer nearest to `f(x) · 10^28`. An exact half would go away from zero, as `round` does, but it cannot occur: a half is rational and `f(x)` is not.
+
+So an irrational result has exactly 28 decimal places: `sqrt(2)` is `1.4142135623730950488016887242`. The scale is fixed, not the number of significant digits: a large result keeps 28 decimal places, and a small one may round to `0` (`exp(-70)` is `0`).
+
+**Domain.** Angles are in radians; `log` is the natural logarithm.
+
+| Function | Defined for | Rational values |
+|---|---|---|
+| `sqrt(x)` | `x ≥ 0` | it is `x ^ (1/2)` |
+| `exp(x)` | every `x` | `exp(0) = 1` |
+| `log(x)` | `x > 0` | `log(1) = 0` |
+| `sin(x)`, `cos(x)`, `tan(x)` | every `x` (`cos(x)` is not `0` at a rational `x`) | `sin(0) = 0`, `cos(0) = 1`, `tan(0) = 0` |
+| `asin(x)`, `acos(x)` | `-1 ≤ x ≤ 1`; results in `[-π/2, π/2]` and `[0, π]` | `asin(0) = 0`, `acos(1) = 0` |
+| `atan(x)` | every `x`; results in `(-π/2, π/2)` | `atan(0) = 0` |
+| `x ^ y` with `y = p/q` in lowest terms, `q > 1` | `x > 0`; `x = 0` with `y > 0` (the result is `0`); `x < 0` with `q` odd, where the value is the real root `(-1)^p · \|x\|^y` | exactly when the numerator and the denominator of `\|x\|` are `q`-th powers |
+
+`^` with an integer exponent is rational arithmetic, never approximate. The rational values listed for the transcendental functions are their only rational values at rational operands (Lindemann-Weierstrass), so every other operand falls under case 2.
+
+**Veto.** The result is `veto(computation(…))` exactly when
+
+- the operand is outside the domain above (`0 ^ y` with `y < 0` is a division by zero), or
+- the result, exact or rounded, has a numerator or a denominator of more than 32,768 bits, the limit of rational arithmetic.
+
+Operands are values, so they are within the limit already. Nothing else vetoes: an operand is never converted to a narrower format first, so an approximate function vetoes only where its own result is beyond the limit of exact arithmetic. `sqrt`, `log`, `sin`, `cos`, `asin`, `acos` and `atan` have a value at every operand in their domain. `exp(x)` vetoes from about `x = 22,650` on, where the numerator of `N / 10^28` needs more than 32,768 bits.
+
+**Computation.** The core computes the result with integer arithmetic only. For a precision `w` it computes an enclosure, integers `m` and `r` with `f(x)` in `[(m - r) / 2^w, (m + r) / 2^w]`, by interval arithmetic on integers scaled by `2^w` that adds every truncation and every series remainder to `r`. If both ends of the enclosure give the same `N`, that `N` is the result; otherwise `w` grows and the enclosure is computed again. This ends at every operand: under case 2, `f(x)` is irrational, so it lies strictly inside one rounding interval, and the enclosure shrinks to `f(x)` as `w` grows. The enclosures are:
+
+- `ln 2 = 2 · atanh(1/3)` and `π = 16 · atan(1/5) - 4 · atan(1/239)`, with `atanh(z) = Σ z^(2j+1) / (2j+1)` and `atan(z) = Σ (-1)^j · z^(2j+1) / (2j+1)`.
+- `exp(x)`: `n` an integer nearest `x / ln 2`, `r = x - n · ln 2`, the Taylor series of `exp(r / 2^k)`, squared `k` times, times `2^n`.
+- `log(x)`: `x = 2^k · m` with `k` the bit length of the numerator minus that of the denominator, so `1/2 < m < 2`, and `log(x) = k · ln 2 + 2 · atanh((m - 1) / (m + 1))`.
+- `sin(x)`, `cos(x)`: `q` an integer nearest `x / (π/2)`, `r = x - q · π/2`, the Taylor series of `sin(r)` and `cos(r)`, and the quadrant `q mod 4`. `tan(x) = sin(x) / cos(x)`.
+- `atan(x)`: `atan(-x) = -atan(x)`, `atan(x) = π/2 - atan(1/x)` for `x > 1`, `atan(x) = π/4 + atan((x - 1) / (x + 1))` for `1/2 < x ≤ 1`, and the series for `|x| ≤ 1/2`.
+- `asin(x) = atan(x / sqrt(1 - x²))` when `x² ≤ 1/2`, else `sign(x) · (π/2 - atan(sqrt(1 - x²) / |x|))`, with the integer square root for `sqrt(1 - x²)`. `acos(x) = π/2 - asin(x)`.
+- `x ^ (p/q)` for `x > 0`: when `q ≤ 64` and the integers involved stay below 131,072 bits, exactly by integer roots: `N` is `k` or `k + 1` for `k = ⌊(x^p · 10^(28q))^(1/q)⌋`, by comparing `(k + 1/2)^q` with `x^p · 10^(28q)`. Otherwise `exp(y · log(x))`. A negative `x` with odd `q` uses `|x|` and the sign `(-1)^p`.
+
+Because the value rule defines the result, any algorithm that gives the same `N` conforms; this one fixes how the core computes it (`core/src/approx.rs`).
 
 ## 9. Time
 
@@ -516,6 +558,7 @@ These rules are part of the definition above. Phase 4 compares them with the cur
 4. Measure values from different instances are not merged: the type records the origin, and a conversion to a dynamic unit of origin `several` is a static error (3.3, 6.3). The engine evaluates such conversions and vetoes when the scales disagree.
 5. Which instance path the response reports for a row value when two rows are equal values (7.9). Values have no identity, so the path comes from the demanded set: the element position the operator selected.
 6. Whether a missing set ever keeps a key that cannot yield a value (10.2).
+10. Approximate functions (8.1): the core's results are correctly rounded; the engine's come from `rust_decimal` and may differ in the last places. The engine also vetoes where the core has a value: an operand beyond `Decimal` range, and a negative base with an odd root degree (`(-9) ^ (1/3)`).
 
 ## 12. Theorems
 

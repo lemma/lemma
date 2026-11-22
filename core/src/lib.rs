@@ -35,6 +35,8 @@ pub mod term;
 pub mod value;
 
 #[cfg(test)]
+mod corpus_tests;
+#[cfg(test)]
 mod elaborate_tests;
 #[cfg(test)]
 mod query_tests;

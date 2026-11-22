@@ -671,16 +671,26 @@ fn correctly_rounded(
 // ---------------------------------------------------------------------------
 
 pub(crate) fn exp(x: &RationalInteger) -> Outcome<RationalInteger> {
+    match exp_without_enclosure(x)? {
+        Some(outcome) => outcome,
+        None => correctly_rounded(|scale| exp_enclosure(x, scale).map(Some)),
+    }
+}
+
+/// The outcome of `exp(x)` where it is decided by comparisons of `x` alone, before any
+/// enclosure: `1` at `0`, the veto from [`EXP_VETO_FROM_HUNDREDTHS`] on, `0` up to
+/// [`EXP_ZERO_UP_TO`]. `None` where only an enclosure decides.
+fn exp_without_enclosure(x: &RationalInteger) -> Outcome<Option<Outcome<RationalInteger>>> {
     if x.numer_is_zero() {
-        return Ok(rational_one());
+        return Ok(Some(Ok(rational_one())));
     }
     if x.try_cmp(&rational_new(EXP_VETO_FROM_HUNDREDTHS, 100))? != Ordering::Less {
-        return Err(NumericFailure::MagnitudeLimit);
+        return Ok(Some(Err(NumericFailure::MagnitudeLimit)));
     }
     if x.try_cmp(&rational_new(EXP_ZERO_UP_TO, 1))? != Ordering::Greater {
-        return Ok(rational_zero());
+        return Ok(Some(Ok(rational_zero())));
     }
-    correctly_rounded(|scale| exp_enclosure(x, scale).map(Some))
+    Ok(None)
 }
 
 pub(crate) fn log(x: &RationalInteger) -> Outcome<RationalInteger> {
@@ -1389,9 +1399,31 @@ mod tests {
         // `22713.05 > 32768 · ln 2`: decided before any enclosure is computed.
         let threshold = fraction(EXP_VETO_FROM_HUNDREDTHS, 100);
         assert!(threshold.try_cmp(&fraction(227_130_468, 10_000)) == Ok(Ordering::Greater));
+        // `exp_without_enclosure` only compares `x` with constants: it decides the veto
+        // from the threshold on, and leaves the operand just below it to an enclosure.
+        for vetoed in [
+            threshold.clone(),
+            fraction(22_714, 1),
+            integer(two_to(32767)),
+        ] {
+            assert_eq!(
+                exp_without_enclosure(&vetoed),
+                Ok(Some(Err(NumericFailure::MagnitudeLimit)))
+            );
+        }
+        assert_eq!(
+            exp_without_enclosure(&fraction(EXP_VETO_FROM_HUNDREDTHS - 1, 100)),
+            Ok(None)
+        );
         assert_eq!(exp(&threshold), Err(NumericFailure::MagnitudeLimit));
         assert_eq!(
             exp(&fraction(22_714, 1)),
+            Err(NumericFailure::MagnitudeLimit)
+        );
+        // An enclosure of `exp(2^32767)` would need about `2^32767` bits: it returns at
+        // once only because it is never computed.
+        assert_eq!(
+            exp(&integer(two_to(32767))),
             Err(NumericFailure::MagnitudeLimit)
         );
     }

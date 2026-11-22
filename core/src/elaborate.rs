@@ -412,8 +412,6 @@ fn dependency_order(
     }
 }
 
-/// A unit in scope: its family and index, and the instance that sizes it when the
-/// family is imported and has a dynamic scale.
 /// What a `-> with` field value is elaborated against: the field's type, the
 /// units that size its literals, and where it is written.
 #[derive(Clone, Copy)]
@@ -423,6 +421,8 @@ struct RowField<'a> {
     source: &'a Source,
 }
 
+/// A unit in scope: its family and index, and the instance that sizes it when the
+/// family is imported and has a dynamic scale.
 #[derive(Clone, Copy)]
 struct UnitRef {
     family: FamilyId,

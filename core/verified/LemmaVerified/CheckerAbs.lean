@@ -85,17 +85,23 @@ def absT (P : program.Program S) : Nat → Usize → LemmaCore.Term S
 `callees` of an application. -/
 theorem absNode_not_callee (P : program.Program S) (f : Usize → LemmaCore.Term S)
     (tm : program.Term S) : ¬ LemmaCore.IsCallee (absNode P f tm) := by
-  rintro ⟨n, F, u, o, h⟩
-  cases tm <;> simp [absNode] at h
-  case MeasLit o' w => cases o' <;> simp [absOwn] at h
+  intro h
+  generalize hx : absNode P f tm = x at h
+  cases h with
+  | lit n F u o =>
+    cases tm <;> simp [absNode] at hx
+    case MeasLit o' w => cases o' <;> simp [absOwn] at hx
+  | range =>
+    cases tm <;> simp [absNode] at hx
+    case Mop o' ts r w => cases r <;> simp [absMRes] at hx
 
 theorem absT_not_callee (P : program.Program S) : ∀ m i, ¬ LemmaCore.IsCallee (absT P m i)
-  | 0, _ => by rintro ⟨_, _, _, _, h⟩; simp [absT] at h
+  | 0, _ => by intro h; simp only [absT] at h; cases h
   | n + 1, i => by
     unfold absT
     split
     · exact absNode_not_callee P _ _
-    · rintro ⟨_, _, _, _, h⟩; cases h
+    · intro h; cases h
 
 /-- Term `i` of the program. -/
 def absTerm (P : program.Program S) (i : Usize) : LemmaCore.Term S := absT P P.terms.val.length i
@@ -156,6 +162,12 @@ def typingOf (inst : program.Scalar S) : LemmaCore.PrimTyping program.ScalarKind
     args.val.map absTy = tys ∧ inst.op_type o' args = ok (some r') ∧ absTy r' = r
   number := .Number
   date := .Date
+  ordered := kindOrdered
+
+/-- A type with an order in the checker has one in the model. -/
+theorem ordL_ordTy (inst : program.Scalar S) {ty : LTy} (h : OrdL ty) :
+    LemmaCore.OrdTy (typingOf inst) ty := by
+  cases ty <;> simp_all [OrdL, LemmaCore.OrdTy, typingOf]
 
 /-! ## Reading the abstract program -/
 

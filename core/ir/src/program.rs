@@ -65,6 +65,21 @@ impl ScalarKind {
     pub fn same(self, other: ScalarKind) -> bool {
         self.code() == other.code()
     }
+
+    /// Whether values of the kind have an order a `sort` key, `min` and `max` may use
+    /// (`LemmaCore.PrimTyping.ordered`): numbers, ratios and dates, as `Term::Sort` and
+    /// `fold_type` of `core/src/check.rs` admit.
+    pub fn ordered(self) -> bool {
+        match self {
+            ScalarKind::Number | ScalarKind::Ratio | ScalarKind::Date => true,
+            ScalarKind::Text
+            | ScalarKind::Time
+            | ScalarKind::NumberRange
+            | ScalarKind::RatioRange
+            | ScalarKind::DateRange
+            | ScalarKind::TimeRange => false,
+        }
+    }
 }
 
 /// A type that is not a list.

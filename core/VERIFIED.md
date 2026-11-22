@@ -174,11 +174,36 @@ A synthesized type is `lists` list constructors around a base that may be open:
 definitions containing `d`. `Ty` is likewise `lists` list constructors around a base
 type, the one recursive constructor of `LemmaCore.Ty`.
 
+The typing of pass 1 follows `LemmaCore.Typed`:
+
+- Ordered keys (`LemmaCore.OrdTy`): a `sort` key, and the elements of a scalar `min` or
+  `max`, have a measure type or a scalar kind `ScalarKind::ordered` admits (numbers,
+  ratios and dates, as `Term::Sort` and `fold_type` of `core/src/check.rs`); any other
+  is rejected with `Reason::Unordered`. The model's `PrimTyping.ordered` of the
+  checker's typing (`typingOf`) is `kindOrdered`, equal to the translated
+  `ScalarKind::ordered`. A `sort` key that has every type (a `veto`) is accepted, typed
+  at number; a `min` or `max` over elements that have every type has no defined type
+  and is rejected.
+- Folds over measures (`Typed.mfoldPickKeep`, `mfoldPickLoose`, `mfoldSumKeep`,
+  `mfoldSumLoose`, `mfoldAvgKeep`, `mfoldAvgLoose`): `keep` gives the elements' type,
+  `loose u` (origin several) a measure of the family that is not sized, in a literal
+  unit `u` (a unit with a scale term is rejected with `Reason::Unsized`); `min` and
+  `max` take either, like `sum` and `avg`, and any other result is rejected with
+  `Reason::FoldType`. The body of a fold is ranked at its own type (`Bnd.mfold`), so a
+  loose fold over sized elements is accepted.
+- The measure operands of an additive operator (`Op.additive`: sums, differences,
+  comparisons, `RangeOf` and `InRange`) are of one family, else `Reason::MeasureMismatch`.
+
 Known incompleteness, against `core/src/check.rs`:
 
 - A list operator over a list of only vetoes binds booleans. (An operator whose operands
   all have every type vetoes and has every type, `LemmaCore.Typed.opVeto`.)
-- Measures are not modeled.
+- Ranges of measures (`Ty.mrange`, `MRes.range`, `bound`, `member`, request ranges and
+  range literals sized by the instance they bind) are in the model only: `lemma-ir` has
+  no range of measures, so the proof shows that no program type or term abstracts to one
+  (`absTy_not_mrange`, `absNode_not_callee`).
+- The checker does not certify the origin conditions `OrigOK` of `LemmaCore/Origin.lean`.
+- `lemma-ir` has no evaluator yet (increment 3).
 
 
 ## Measures in the model (in progress)

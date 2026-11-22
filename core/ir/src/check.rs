@@ -90,6 +90,9 @@ pub enum Reason {
     FieldTypesDiffer,
     OperatorType,
     FoldType,
+    /// A `sort` key, or the elements of a `min` or `max`, of a type without an order
+    /// (`LemmaCore.OrdTy`).
+    Unordered,
     /// A parameter whose kind does not fit its type.
     KindMismatch,
     /// A dependency cycle (`CORE.md` 6.2) through the member or definition at the site.
@@ -1289,7 +1292,14 @@ fn type_fold<S: Scalar>(
                 reject(Site::Term(body), Reason::TypeMismatch)
             }
         }
-        FoldKind::Min | FoldKind::Max => Ok(syns[body].clone()),
+        FoldKind::Min | FoldKind::Max => {
+            let ty = pick(syns[body].clone());
+            if ordered_ty(&ty) {
+                Ok(syn_of_ty(ty))
+            } else {
+                reject(Site::Term(body), Reason::Unordered)
+            }
+        }
         FoldKind::Sum | FoldKind::Avg | FoldKind::Product => {
             let ty = pick(syns[body].clone());
             if fold_ok::<S>(kind, &ty, zero) {
@@ -1298,6 +1308,30 @@ fn type_fold<S: Scalar>(
                 reject(Site::Term(t), Reason::FoldType)
             }
         }
+    }
+}
+
+/// Whether a type has an order (`LemmaCore.OrdTy`): a scalar of an ordered kind or a
+/// measure.
+fn ordered_ty(ty: &Ty) -> bool {
+    ty.lists == 0
+        && match &ty.base {
+            Base::Scalar(k) => k.ordered(),
+            Base::Measure(_, _) => true,
+            Base::Bool | Base::Inst(_) => false,
+        }
+}
+
+/// A `sort` key has an ordered type; a key that has every type (a `veto`) has one.
+fn require_ordered_key(body: TermId, syns: &[Syn]) -> Result<(), Rejection> {
+    let s = &syns[body];
+    if s.lists == 0 && is_any(&s.flex) {
+        return Ok(());
+    }
+    if ordered_ty(&pick(s.clone())) {
+        Ok(())
+    } else {
+        reject(Site::Term(body), Reason::Unordered)
     }
 }
 
@@ -1479,7 +1513,16 @@ fn type_conv<S>(
 fn additive(o: Op) -> bool {
     matches!(
         o,
-        Op::Add | Op::Sub | Op::Gt | Op::Lt | Op::Ge | Op::Le | Op::Is | Op::IsNot
+        Op::Add
+            | Op::Sub
+            | Op::Gt
+            | Op::Lt
+            | Op::Ge
+            | Op::Le
+            | Op::Is
+            | Op::IsNot
+            | Op::RangeOf
+            | Op::InRange
     )
 }
 
@@ -1671,10 +1714,11 @@ fn is_meas_lit<S>(term: &Term<S>) -> bool {
     matches!(term, Term::MeasLit { .. })
 }
 
-/// The result of a `sum` or `avg` over measures of family `f`: the elements' family,
-/// unit and owner (`keep`), or no owner in a literal unit (`loose`); a unit with a
-/// scale term is not literal. A loose result is of an unsized body: the ranking
-/// judgment (`LemmaCore.Bnd.mfold`) reads the body at the fold's type.
+/// The result of a fold over measures of family `f`: the elements' family, unit and
+/// owner (`keep`: the first element's for a `sum` or `avg`, the picked element's for a
+/// `min` or `max`), or no owner in a literal unit (`loose`, origin several); a unit with
+/// a scale term is not literal. The ranking judgment (`LemmaCore.Bnd.mfold`) reads the
+/// body at its own type, so a loose result may be of a sized body.
 fn sum_result<S>(
     p: &Program<S>,
     f: FamilyId,
@@ -1685,9 +1729,6 @@ fn sum_result<S>(
     match res {
         MRes::Keep(_) => Ok(measure_syn(f, sized)),
         MRes::Loose(u) => {
-            if sized {
-                return reject(Site::Term(t), Reason::FoldType);
-            }
             let fam = unit_of(p, f, *u, t)?;
             if dynamic_unit(fam, *u) {
                 return reject(Site::Term(t), Reason::Unsized);
@@ -1721,8 +1762,9 @@ fn zero_ok<S>(
     }
 }
 
-/// A fold over measures (`LemmaCore.Typed.mfoldPick`, `mfoldSumKeep`, `mfoldSumLoose`,
-/// `mfoldAvgKeep`, `mfoldAvgLoose`).
+/// A fold over measures (`LemmaCore.Typed.mfoldPickKeep`, `mfoldPickLoose`,
+/// `mfoldSumKeep`, `mfoldSumLoose`, `mfoldAvgKeep`, `mfoldAvgLoose`). Measures are
+/// ordered, so `min` and `max` need no further condition.
 fn type_mfold<S>(
     p: &Program<S>,
     kind: FoldKind,
@@ -1738,11 +1780,10 @@ fn type_mfold<S>(
     };
     match kind {
         FoldKind::Min | FoldKind::Max => {
-            if is_none_term(zero) {
-                Ok(measure_syn(f, sized))
-            } else {
-                reject(Site::Term(t), Reason::FoldType)
+            if !is_none_term(zero) {
+                return reject(Site::Term(t), Reason::FoldType);
             }
+            sum_result(p, f, sized, res, t)
         }
         FoldKind::Sum => {
             zero_ok(p, zero, f, t, syns)?;
@@ -1823,8 +1864,11 @@ fn type_term<S: Scalar>(
             require_bool(*body, syns)?;
             list_syn(te, t)
         }
-        Term::Sort { list, binder, .. } => {
+        Term::Sort {
+            list, binder, body, ..
+        } => {
             let te = list_elem(*list, *binder, t, syns, lists)?;
+            require_ordered_key(*body, syns)?;
             list_syn(te, t)
         }
         Term::Find { list, binder, body } => {
@@ -4374,12 +4418,196 @@ mod tests {
         assert!(check(&p).is_ok());
     }
 
+    /// The body of a fold is ranked at its own type (`LemmaCore.Bnd.mfold`): a loose sum
+    /// of sized elements, of origin several, is accepted and ranked above its list. The
+    /// list `ms` (rank 0) is bounded at 1, so the sum `s` has rank 2; `m` is raised above
+    /// the scale `x` of its family's unit 1, and `r = 5 unit1` reads `x`.
     #[test]
-    fn a_loose_sum_of_sized_measures_is_rejected() {
+    fn a_loose_sum_of_sized_measures_is_accepted_and_ranked() {
         let mut p = summed(MRes::Loose(0));
         p.defs[0].results.push(result(4, measure(1, false), 7));
+        let checked = checked(&p);
+        assert_eq!(checked.ranks.params[0], vec![0, 2, 0]);
+        assert_eq!(checked.ranks.results[0], vec![2, 2]);
+    }
+
+    /// `summed`, with the sum replaced by a `min` or `max` with no zero.
+    fn picked(kind: FoldKind, res: MRes) -> Program<Int> {
+        let mut p = summed(res);
+        p.terms[7] = Term::Mfold {
+            kind,
+            list: 4,
+            binder: 0,
+            body: 5,
+            res,
+            zero: None,
+        };
+        p
+    }
+
+    #[test]
+    fn a_max_of_measures_keeps_the_picked_elements_type() {
+        let mut p = picked(FoldKind::Max, MRes::Keep(0));
+        p.defs[0].results.push(result(4, measure(1, true), 7));
+        assert!(check(&p).is_ok());
+    }
+
+    /// A `min` over values of origin several is loose, like `sum` and `avg`: no owner, in
+    /// a literal unit, so not sized.
+    #[test]
+    fn a_loose_min_of_measures_has_no_owner() {
+        let mut p = picked(FoldKind::Min, MRes::Loose(0));
+        p.defs[0].results.push(result(4, measure(1, false), 7));
+        let checked = checked(&p);
+        assert_eq!(checked.ranks.results[0], vec![2, 2]);
+    }
+
+    #[test]
+    fn a_loose_min_of_measures_is_not_sized() {
+        let mut p = picked(FoldKind::Min, MRes::Loose(0));
+        p.defs[0].results.push(result(4, measure(1, true), 7));
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::TypeMismatch));
+        assert!(matches!(rejection.site, Site::Result(0, 1)));
+    }
+
+    /// A loose result has no owner, so its unit must be literal: unit 1 of family 0 is
+    /// scaled by a term.
+    #[test]
+    fn a_loose_max_in_a_dynamic_unit_is_rejected() {
+        let mut p = picked(FoldKind::Max, MRes::Loose(1));
+        let list = Ty {
+            lists: 1,
+            base: Base::Measure(0, true),
+        };
+        p.defs[0].params[2].ty = list;
+        p.defs[0].results.push(result(4, measure(0, false), 7));
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::Unsized));
+        assert!(matches!(rejection.site, Site::Term(7)));
+    }
+
+    #[test]
+    fn a_plain_min_of_measures_is_rejected() {
+        let mut p = picked(FoldKind::Min, MRes::Plain);
+        p.defs[0].results.push(result(4, number(), 7));
         let rejection = rejection(&p);
         assert!(matches!(rejection.reason, Reason::FoldType));
+        assert!(matches!(rejection.site, Site::Term(7)));
+    }
+
+    #[test]
+    fn a_range_of_measures_of_two_families_is_rejected() {
+        let mut p = summed(MRes::Keep(0));
+        p.terms.push(Term::Mop {
+            op: Op::RangeOf,
+            operands: vec![1, 6],
+            res: MRes::Plain,
+            owner: None,
+        });
+        p.defs[0].results.push(result(4, bool_ty(), 8));
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::MeasureMismatch));
+        assert!(matches!(rejection.site, Site::Term(8)));
+    }
+
+    /// `d.xs` is a list of numbers; term 2 is `t` below, a list operator over `xs` with
+    /// binder `y` and body term 1.
+    fn over_numbers(body: Term<Int>, t: Term<Int>, ty: Ty) -> Program<Int> {
+        let list = Ty {
+            lists: 1,
+            base: Base::Scalar(ScalarKind::Number),
+        };
+        Program {
+            terms: vec![Term::Param(0, 0), body, t],
+            defs: vec![def(
+                0,
+                vec![param(1, ParamKind::List, list)],
+                vec![result(2, ty, 2)],
+            )],
+            implicits: Vec::new(),
+            binders: vec![3],
+            names: names(&["d", "xs", "r", "y"]),
+            families: Vec::new(),
+        }
+    }
+
+    fn sorted_by(key: Term<Int>) -> Program<Int> {
+        let ty = Ty {
+            lists: 1,
+            base: Base::Scalar(ScalarKind::Number),
+        };
+        let sort = Term::Sort {
+            list: 0,
+            binder: 0,
+            body: 1,
+            descending: false,
+        };
+        over_numbers(key, sort, ty)
+    }
+
+    fn min_of(body: Term<Int>, ty: Ty) -> Program<Int> {
+        let fold = Term::Fold {
+            kind: FoldKind::Min,
+            list: 0,
+            binder: 0,
+            body: 1,
+            zero: None,
+        };
+        over_numbers(body, fold, ty)
+    }
+
+    #[test]
+    fn a_sort_by_a_number_is_accepted() {
+        assert!(check(&sorted_by(Term::Bound(0))).is_ok());
+    }
+
+    #[test]
+    fn a_sort_by_a_veto_is_accepted() {
+        assert!(check(&sorted_by(Term::Veto(None))).is_ok());
+    }
+
+    #[test]
+    fn a_sort_by_a_boolean_is_rejected() {
+        let rejection = rejection(&sorted_by(Term::Lit(Lit::Bool(true))));
+        assert!(matches!(rejection.reason, Reason::Unordered));
+        assert!(matches!(rejection.site, Site::Term(1)));
+    }
+
+    #[test]
+    fn a_min_of_numbers_is_accepted() {
+        assert!(check(&min_of(Term::Bound(0), number())).is_ok());
+    }
+
+    #[test]
+    fn a_min_of_booleans_is_rejected() {
+        let rejection = rejection(&min_of(Term::Lit(Lit::Bool(true)), bool_ty()));
+        assert!(matches!(rejection.reason, Reason::Unordered));
+        assert!(matches!(rejection.site, Site::Term(1)));
+    }
+
+    /// A `min` of vetoes would have every type, ordered or not: its type is not defined.
+    #[test]
+    fn a_min_of_vetoes_is_rejected() {
+        let rejection = rejection(&min_of(Term::Veto(None), number()));
+        assert!(matches!(rejection.reason, Reason::Unordered));
+        assert!(matches!(rejection.site, Site::Term(1)));
+    }
+
+    #[test]
+    fn numbers_ratios_dates_and_measures_are_ordered() {
+        assert!(ordered_ty(&scalar_ty(ScalarKind::Number)));
+        assert!(ordered_ty(&scalar_ty(ScalarKind::Ratio)));
+        assert!(ordered_ty(&scalar_ty(ScalarKind::Date)));
+        assert!(ordered_ty(&measure(0, false)));
+        assert!(!ordered_ty(&scalar_ty(ScalarKind::Time)));
+        assert!(!ordered_ty(&scalar_ty(ScalarKind::Text)));
+        assert!(!ordered_ty(&scalar_ty(ScalarKind::NumberRange)));
+        assert!(!ordered_ty(&bool_ty()));
+        assert!(!ordered_ty(&Ty {
+            lists: 1,
+            base: Base::Scalar(ScalarKind::Number),
+        }));
     }
 
     #[test]

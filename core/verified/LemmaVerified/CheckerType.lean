@@ -47,8 +47,8 @@ def FoldLocal (inst : program.Scalar S) (syns : List check.Syn) (syn : check.Syn
   | .Count => ∀ ty, Sem syn ty → ty = .scalar .Number
   | .Any => Sem syns[body.val]! .bool ∧ ∀ ty, Sem syn ty → ty = .bool
   | .All => Sem syns[body.val]! .bool ∧ ∀ ty, Sem syn ty → ty = .bool
-  | .Min => ∀ ty, Sem syn ty → Sem syns[body.val]! ty
-  | .Max => ∀ ty, Sem syn ty → Sem syns[body.val]! ty
+  | .Min => ∃ fty, Sem syns[body.val]! (absTy fty) ∧ OrdL (absTy fty) ∧ ∀ ty, Sem syn ty → ty = absTy fty
+  | .Max => ∃ fty, Sem syns[body.val]! (absTy fty) ∧ OrdL (absTy fty) ∧ ∀ ty, Sem syn ty → ty = absTy fty
   | .Sum => ∃ fty, Sem syns[body.val]! (absTy fty) ∧ OpIs inst .Add [fty, fty] fty ∧
       (∃ z k, zero = some z ∧ absTy fty = .scalar k ∧ inst.kind z = ok k) ∧
       ∀ ty, Sem syn ty → ty = absTy fty
@@ -78,17 +78,18 @@ def MopLocal (P : program.Program S) (syns : List check.Syn) (syn : check.Syn)
   | .Fresh g u o, w => absTy rt = .scalar .Number ∧ ∃ fam, UnitOf P g u fam ∧ OwnLocal syns fam o w ∧
       ∀ ty, Sem syn ty → ty = .measure g.val true
 
-/-- The result of a `sum` or `avg` over measures of family `f` and sizedness `s`. -/
+/-- The result of a fold over measures of family `f` and sizedness `s`: the elements' type
+(`keep`), or not sized in a unit of the family (`loose`). -/
 def SumLocal (P : program.Program S) (syn : check.Syn) (f : Usize) (s : Bool) : program.MRes → Prop
   | .Keep _ => ∀ ty, Sem syn ty → ty = .measure f.val s
-  | .Loose u => s = false ∧ (∃ fam, UnitOf P f u fam) ∧ ∀ ty, Sem syn ty → ty = .measure f.val false
+  | .Loose u => (∃ fam, UnitOf P f u fam) ∧ ∀ ty, Sem syn ty → ty = .measure f.val false
   | _ => False
 
 /-- What typing a fold over measures establishes, beyond its list and body. -/
 def MfoldLocal (P : program.Program S) (syns : List check.Syn) (syn : check.Syn) (f : Usize) (s : Bool) :
     program.FoldKind → program.MRes → Option Usize → Prop
-  | .Min, _, z => z = none ∧ ∀ ty, Sem syn ty → ty = .measure f.val s
-  | .Max, _, z => z = none ∧ ∀ ty, Sem syn ty → ty = .measure f.val s
+  | .Min, r, z => z = none ∧ SumLocal P syn f s r
+  | .Max, r, z => z = none ∧ SumLocal P syn f s r
   | .Sum, r, z => (∃ zc, z = some zc ∧ (∃ zt, P.terms.val[zc.val]? = some zt ∧ isMeasLitP zt = true) ∧
       Sem syns[zc.val]! (.measure f.val true)) ∧ SumLocal P syn f s r
   | .Avg, r, z => z = none ∧ SumLocal P syn f s r
@@ -138,7 +139,8 @@ def TLocal (inst : program.Scalar S) (P : program.Program S) (syns : List check.
   | .Fold k l b body z => ∃ te, ListOp syns lists l b te ∧ FoldLocal inst syns syn body z k
   | .Filter l b body => ∃ te, ListOp syns lists l b te ∧ Sem syns[body.val]! .bool ∧
       ∀ ty, Sem syn ty → ty = .list (absTy te)
-  | .Sort l b _ _ => ∃ te, ListOp syns lists l b te ∧ ∀ ty, Sem syn ty → ty = .list (absTy te)
+  | .Sort l b body _ => ∃ te, ListOp syns lists l b te ∧ (∃ kty, Sem syns[body.val]! kty ∧ OrdL kty) ∧
+      ∀ ty, Sem syn ty → ty = .list (absTy te)
   | .Find l b body => ∃ te, ListOp syns lists l b te ∧ Sem syns[body.val]! .bool ∧
       ∀ ty, Sem syn ty → ty = absTy te
   | .First l => ∀ ty, Sem syn ty → Sem syns[l.val]! (.list ty)
@@ -177,6 +179,39 @@ theorem require_bool_spec (c : Usize) (syns : Slice check.Syn) (hc : c.val < syn
   | false =>
     exact ⟨_, by simp only [check.require_bool, slice_index syns c hc, check.bool_ty, hb, bind_ok]; rfl,
       fun h => by simp at h⟩
+
+/-- A `sort` key has an ordered type: a key with every type has number. -/
+theorem require_ordered_key_spec (c : Usize) (syns : Slice check.Syn) (hc : c.val < syns.val.length) :
+    ∃ r, check.require_ordered_key c syns = ok r ∧
+      (r = .Ok () → ∃ kty, Sem syns.val[c.val]! kty ∧ OrdL kty) := by
+  rw [get!_eq _ _ hc]
+  have hpick : ordTyP (pickP syns.val[c.val]) = true → ∃ kty, Sem syns.val[c.val] kty ∧ OrdL kty :=
+    fun h => ⟨_, sem_pick _, ordTyP_abs h⟩
+  unfold check.require_ordered_key
+  by_cases h0 : syns.val[c.val].lists = 0#usize
+  · cases hf : syns.val[c.val].flex with
+    | Any =>
+      refine ⟨_, by simp [slice_index syns c hc, h0, is_any_eq, hf]; rfl, fun _ => ?_⟩
+      refine ⟨.scalar .Number, ?_, by simp [OrdL, kindOrdered]⟩
+      simp only [Sem, hf, h0]
+      exact ⟨.scalar .Number, rfl⟩
+    | Exact b =>
+      cases ho : ordTyP (pickP syns.val[c.val]) with
+      | false => exact ⟨_, by simp [slice_index syns c hc, h0, is_any_eq, hf, pick_eq, ordered_ty_eq, ho]; rfl,
+          fun h => by cases h⟩
+      | true => exact ⟨_, by simp [slice_index syns c hc, h0, is_any_eq, hf, pick_eq, ordered_ty_eq, ho]; rfl,
+          fun _ => hpick ho⟩
+    | AtLeast ds =>
+      cases ho : ordTyP (pickP syns.val[c.val]) with
+      | false => exact ⟨_, by simp [slice_index syns c hc, h0, is_any_eq, hf, pick_eq, ordered_ty_eq, ho]; rfl,
+          fun h => by cases h⟩
+      | true => exact ⟨_, by simp [slice_index syns c hc, h0, is_any_eq, hf, pick_eq, ordered_ty_eq, ho]; rfl,
+          fun _ => hpick ho⟩
+  · cases ho : ordTyP (pickP syns.val[c.val]) with
+    | false => exact ⟨_, by simp [slice_index syns c hc, h0, pick_eq, ordered_ty_eq, ho]; rfl,
+        fun h => by cases h⟩
+    | true => exact ⟨_, by simp [slice_index syns c hc, h0, pick_eq, ordered_ty_eq, ho]; rfl,
+        fun _ => hpick ho⟩
 
 theorem join_step_ok (acc : check.Syn) (c t : Usize) (syns : Slice check.Syn) (hc : c.val < syns.val.length) :
     ∃ r, check.join_step (.Ok acc) c t syns = ok r ∧
@@ -1185,13 +1220,25 @@ theorem type_fold_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (k : p
       cases h
       exact ⟨by rw [get!_eq _ _ hb]; simpa [absTy, wrap, absBase] using hbi rfl, fun ty h => (bool_sem ty).1 h⟩
   | Min =>
-    refine ⟨_, by simp [slice_index syns body hb]; rfl, fun syn h => ?_⟩
-    cases h
-    intro ty hty; rw [get!_eq _ _ hb]; exact hty
+    cases ho : ordTyP (pickP syns.val[body.val]) with
+    | false => exact ⟨_, by simp [slice_index syns body hb, pick_eq, ordered_ty_eq, ho]; rfl,
+        fun syn h => by cases h⟩
+    | true =>
+      refine ⟨_, by simp [slice_index syns body hb, pick_eq, ordered_ty_eq, ho, syn_of_ty_eq]; rfl,
+        fun syn h => ?_⟩
+      cases h
+      exact ⟨_, by rw [get!_eq _ _ hb]; exact sem_pick _, ordTyP_abs ho,
+        fun ty h => (sem_syn_of_ty _ ty).1 h⟩
   | Max =>
-    refine ⟨_, by simp [slice_index syns body hb]; rfl, fun syn h => ?_⟩
-    cases h
-    intro ty hty; rw [get!_eq _ _ hb]; exact hty
+    cases ho : ordTyP (pickP syns.val[body.val]) with
+    | false => exact ⟨_, by simp [slice_index syns body hb, pick_eq, ordered_ty_eq, ho]; rfl,
+        fun syn h => by cases h⟩
+    | true =>
+      refine ⟨_, by simp [slice_index syns body hb, pick_eq, ordered_ty_eq, ho, syn_of_ty_eq]; rfl,
+        fun syn h => ?_⟩
+      cases h
+      exact ⟨_, by rw [get!_eq _ _ hb]; exact sem_pick _, ordTyP_abs ho,
+        fun ty h => (sem_syn_of_ty _ ty).1 h⟩
   | Sum =>
     obtain ⟨b, hb', hbi⟩ := hsum .Sum (Or.inl rfl)
     cases b with
@@ -1313,19 +1360,16 @@ theorem sum_result_spec (P : program.Program S) (f : Usize) (sz : Bool) (r : pro
   | Keep k =>
     exact ⟨_, by simp [check.measure_syn]; rfl, fun syn h ty hty => by cases h; exact (sem_measure f sz ty).1 hty⟩
   | Loose u =>
-    cases sz with
-    | true => exact ⟨_, by simp; rfl, fun syn h => by cases h⟩
-    | false =>
-      obtain ⟨ru, hru, hrui⟩ := unit_of_spec P f u t
-      cases ru with
-      | Err e => exact ⟨_, by simp [hru]; rfl, fun syn h => by cases h⟩
-      | Ok fam =>
-        have hu := hrui fam rfl
-        cases hd : isTermL (fam.units.val[u.val]'hu.2) with
-        | true => exact ⟨_, by simp [hru, dynamic_unit_eq fam u hu.2, hd]; rfl, fun syn h => by cases h⟩
-        | false =>
-          exact ⟨_, by simp [hru, dynamic_unit_eq fam u hu.2, hd, check.measure_syn]; rfl,
-            fun syn h => ⟨rfl, ⟨fam, hu⟩, fun ty hty => by cases h; exact (sem_measure f false ty).1 hty⟩⟩
+    obtain ⟨ru, hru, hrui⟩ := unit_of_spec P f u t
+    cases ru with
+    | Err e => exact ⟨_, by simp [hru]; rfl, fun syn h => by cases h⟩
+    | Ok fam =>
+      have hu := hrui fam rfl
+      cases hd : isTermL (fam.units.val[u.val]'hu.2) with
+      | true => exact ⟨_, by simp [hru, dynamic_unit_eq fam u hu.2, hd]; rfl, fun syn h => by cases h⟩
+      | false =>
+        exact ⟨_, by simp [hru, dynamic_unit_eq fam u hu.2, hd, check.measure_syn]; rfl,
+          fun syn h => ⟨⟨fam, hu⟩, fun ty hty => by cases h; exact (sem_measure f false ty).1 hty⟩⟩
 
 theorem zero_ok_spec (P : program.Program S) (z : Option Usize) (f t : Usize) (syns : Slice check.Syn)
     (hz : ∀ c, z = some c → c.val < syns.val.length) (hzP : ∀ c, z = some c → c.val < P.terms.val.length) :
@@ -1373,14 +1417,16 @@ theorem type_mfold_spec (P : program.Program S) (k : program.FoldKind) (body : U
       cases hzn : z.isNone with
       | false => exact ⟨_, by simp [slice_index syns body hb, ho, hzn]; rfl, fun syn h => by cases h⟩
       | true =>
-        exact ⟨_, by simp [slice_index syns body hb, ho, hzn, check.measure_syn]; rfl, fun syn h =>
-          ⟨f, sz, hs, pick syn hzn (by cases h; rfl)⟩⟩
+        obtain ⟨rs, hrs, hrsi⟩ := sum_result_spec P f sz r t
+        exact ⟨rs, by simp [slice_index syns body hb, ho, hzn, hrs], fun syn h =>
+          ⟨f, sz, hs, by cases z <;> simp_all, hrsi syn h⟩⟩
     | Max =>
       cases hzn : z.isNone with
       | false => exact ⟨_, by simp [slice_index syns body hb, ho, hzn]; rfl, fun syn h => by cases h⟩
       | true =>
-        exact ⟨_, by simp [slice_index syns body hb, ho, hzn, check.measure_syn]; rfl, fun syn h =>
-          ⟨f, sz, hs, pick syn hzn (by cases h; rfl)⟩⟩
+        obtain ⟨rs, hrs, hrsi⟩ := sum_result_spec P f sz r t
+        exact ⟨rs, by simp [slice_index syns body hb, ho, hzn, hrs], fun syn h =>
+          ⟨f, sz, hs, by cases z <;> simp_all, hrsi syn h⟩⟩
     | Sum =>
       obtain ⟨rz, hrz, hrzi⟩ := zero_ok_spec P z f t syns hz hzP
       cases rz with
@@ -1536,11 +1582,17 @@ theorem type_term_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (P : p
           ⟨te, hi te rfl, hrbi rfl, hri syn h⟩⟩
   | «Sort» l b body desc =>
     obtain ⟨x, hx, hi⟩ := list_elem_spec l b t syns lists (hk' (l, none) (by simp [kidsOf]))
+    have hbd := hk' (body, some b) (by simp [kidsOf])
     cases x with
     | Err e => exact ⟨_, by simp [check.type_term, hx]; rfl, fun syn h => by cases h⟩
     | Ok te =>
-      obtain ⟨r, hr, hri⟩ := list_syn_spec te t
-      exact ⟨r, by simp [check.type_term, hx, hr], fun syn h => ⟨te, hi te rfl, hri syn h⟩⟩
+      obtain ⟨rk, hrk, hrki⟩ := require_ordered_key_spec body syns hbd
+      cases rk with
+      | Err e => exact ⟨_, by simp [check.type_term, hx, hrk]; rfl, fun syn h => by cases h⟩
+      | Ok u =>
+        obtain ⟨r, hr, hri⟩ := list_syn_spec te t
+        exact ⟨r, by simp [check.type_term, hx, hrk, hr], fun syn h =>
+          ⟨te, hi te rfl, hrki rfl, hri syn h⟩⟩
   | Find l b body =>
     obtain ⟨x, hx, hi⟩ := list_elem_spec l b t syns lists (hk' (l, none) (by simp [kidsOf]))
     have hbd := hk' (body, some b) (by simp [kidsOf])

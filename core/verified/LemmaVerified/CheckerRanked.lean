@@ -660,8 +660,14 @@ theorem ranked_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.n
     | Count => exact .foldCount hlρ hl (hbd _ (sem_pick _))
     | Any => rw [hfl.2 ty hty]; exact .fold hlρ hl (hbd _ hfl.1)
     | All => rw [hfl.2 ty hty]; exact .fold hlρ hl (hbd _ hfl.1)
-    | Min => exact .fold hlρ hl (hbd _ (hfl ty hty))
-    | Max => exact .fold hlρ hl (hbd _ (hfl ty hty))
+    | Min =>
+      obtain ⟨fty, hs, -, hft⟩ := hfl
+      rw [hft ty hty]
+      exact .fold hlρ hl (hbd _ hs)
+    | Max =>
+      obtain ⟨fty, hs, -, hft⟩ := hfl
+      rw [hft ty hty]
+      exact .fold hlρ hl (hbd _ hs)
     | Sum =>
       obtain ⟨fty, hs, -, -, hft⟩ := hfl
       rw [hft ty hty]
@@ -685,7 +691,7 @@ theorem ranked_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.n
   | «Sort» l b bd desc =>
     have hne : ∀ d nm args provides callees, (program.Term.Sort l b bd desc : program.Term S) ≠ .Apply d nm args provides callees :=
       fun _ _ _ _ _ h => by cases h
-    obtain ⟨te, hop, hft⟩ := htl
+    obtain ⟨te, hop, -, hft⟩ := htl
     obtain ⟨h1, h2⟩ := hloc
     obtain ⟨hlρ, hl, hbd⟩ := listop hne l b bd te (by simp [kidsOf]) (by simp [kidsOf]) hop h1 h2
     rw [hft ty hty]
@@ -793,19 +799,6 @@ theorem ranked_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.n
     obtain ⟨te, f, sz, hop, hbs, hml⟩ := htl
     obtain ⟨h1, h2, h3⟩ := hloc
     obtain ⟨hlρ, hl, hbd⟩ := listop hne l b bd te (by simp [kidsOf]) (by simp [kidsOf]) hop h1 h2
-    have hty' : ty = .measure f.val sz := by
-      cases k <;> simp only [MfoldLocal] at hml
-      · obtain ⟨-, hsum⟩ := hml
-        cases r <;> simp only [SumLocal] at hsum
-        · exact hsum ty hty
-        · obtain ⟨rfl, -, h⟩ := hsum; exact h ty hty
-      · obtain ⟨-, hsum⟩ := hml
-        cases r <;> simp only [SumLocal] at hsum
-        · exact hsum ty hty
-        · obtain ⟨rfl, -, h⟩ := hsum; exact h ty hty
-      · exact hml.2 ty hty
-      · exact hml.2 ty hty
-    subst hty'
     refine .mfold hlρ hl (hbd _ hbs) (fun zt hz => ?_)
     have hzc : ∃ zc, z = some zc ∧ (∃ zt', P.terms.val[zc.val]? = some zt' ∧ isMeasLitP zt' = true) ∧
         Sem (syns.take i.val)[zc.val]! (.measure f.val true) := by

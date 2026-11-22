@@ -80,6 +80,27 @@ def baseTyP (ty : program.Ty) : program.Ty :=
   | some _ => numberTy
   | none => ty
 
+/-- The scalar kinds with an order (`program.ScalarKind.ordered`), the model's
+`PrimTyping.ordered`. -/
+def kindOrdered : program.ScalarKind → Bool
+  | .Number | .Ratio | .Date => true
+  | _ => false
+
+/-- A type with an order: the model's `OrdTy` at `kindOrdered`. -/
+def OrdL : LTy → Prop
+  | .scalar k => kindOrdered k = true
+  | .measure _ _ => True
+  | _ => False
+
+/-- Whether a program type has an order (`check.ordered_ty`). -/
+def ordTyP (ty : program.Ty) : Bool :=
+  if ty.lists.val = 0 then
+    match ty.base with
+    | .Scalar k => kindOrdered k
+    | .Measure _ _ => true
+    | _ => false
+  else false
+
 /-! ## The model's reading -/
 
 theorem measOfP_abs {ty : program.Ty} {f : Usize} {s : Bool} (h : measOfP ty = some (f, s)) :
@@ -168,14 +189,37 @@ theorem measFamTy_isSome (l : List LTy) (F : Nat) (s : Bool) (h : LemmaCore.Ty.m
     | measure G r => rfl
     | _ => simp only [LemmaCore.measFamTy]; exact ih (by simpa using h)
 
+/-- A program type with a family is a measure: the program has no ranges of measures. -/
+theorem absTy_fam {t : program.Ty} {F : Nat} (h : (absTy t).fam = some F) :
+    ∃ sz, absTy t = .measure F sz := by
+  unfold absTy at h ⊢
+  cases hn : t.lists.val with
+  | zero =>
+    rw [hn] at h
+    cases hb : t.base <;> rw [hb] at h <;> simp [wrap, absBase, LemmaCore.Ty.fam] at h
+    subst h
+    exact ⟨_, rfl⟩
+  | succ n => rw [hn] at h; simp [wrap, LemmaCore.Ty.fam] at h
+
+/-- No program type is a range of measures: the program has none. -/
+theorem absTy_not_mrange (t : program.Ty) (F : Nat) (sz : Bool) : absTy t ≠ .mrange F sz := by
+  intro h
+  have : (absTy t).fam = some F := by rw [h]; rfl
+  obtain ⟨s, hs⟩ := absTy_fam this
+  rw [hs] at h
+  cases h
+
 theorem oneFamP_abs {o : program.Op} {l : List program.Ty} (h : oneFamP o l = true) :
     LemmaCore.OneFam (absOp o) (l.map absTy) := by
-  intro hadd F G s r hF hG
+  intro hadd a b F G ha hb haF hbG
   unfold oneFamP at h
   rw [hadd] at h
   simp only [ite_true] at h
-  obtain ⟨x, hx, hxF⟩ := List.mem_map.1 hF
-  obtain ⟨y, hy, hyG⟩ := List.mem_map.1 hG
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.1 ha
+  obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hb
+  obtain ⟨s, hxF⟩ := absTy_fam haF
+  obtain ⟨r, hyG⟩ := absTy_fam hbG
+  have hF : LemmaCore.Ty.measure F s ∈ l.map absTy := hxF ▸ List.mem_map_of_mem hx
   obtain ⟨fx, hfx, hfxv⟩ := measFamP_of_abs hxF
   obtain ⟨fy, hfy, hfyv⟩ := measFamP_of_abs hyG
   cases hff : firstFamP l with
@@ -216,6 +260,30 @@ theorem staticL_abs_units {fam : program.Family S} (h : staticL fam = true) (u :
   rw [List.all_eq_true] at h
   have := h _ (List.mem_of_getElem? hu)
   simp [isTermL] at this
+
+theorem ordTyP_abs {ty : program.Ty} (h : ordTyP ty = true) : OrdL (absTy ty) := by
+  rcases ty with ⟨n, base⟩
+  unfold ordTyP at h
+  split at h
+  · rename_i h0
+    simp only at h0
+    unfold absTy
+    simp only [h0, wrap]
+    cases base <;> simp_all [absBase, OrdL]
+  · cases h
+
+/-- The order of a scalar kind, as the translation reads it. -/
+theorem scalar_ordered_eq (k : program.ScalarKind) : program.ScalarKind.ordered k = ok (kindOrdered k) := by
+  cases k <;> rfl
+
+theorem ordered_ty_eq (ty : program.Ty) : check.ordered_ty ty = ok (ordTyP ty) := by
+  rcases ty with ⟨n, base⟩
+  unfold check.ordered_ty ordTyP
+  by_cases h0 : n = 0#usize
+  · subst h0
+    cases base <;> simp [scalar_ordered_eq]
+  · have : n.val ≠ 0 := fun h => h0 (by scalar_tac)
+    simp [h0, this]
 
 /-! ## The helpers -/
 

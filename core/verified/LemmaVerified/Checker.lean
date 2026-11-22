@@ -187,7 +187,7 @@ theorem check_sound (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
         · rw [hkk] at hlist; cases hlist
       · intro F sz hty
         obtain ⟨-, -, -, -, hor⟩ := hM.params du dd0 hdd0 pd0 hpd0
-        obtain ⟨f, hm, hfv⟩ := measOfP_of_abs (show absTy pd0.ty = .measure F sz from hty)
+        obtain ⟨f, hm, hfv⟩ := measOfP_of_abs (show absTy pd0.ty = .measure F sz from hty.resolve_right (absTy_not_mrange pd0.ty F sz))
         unfold OriginOK at hor
         rw [hm] at hor
         obtain ⟨fam, hfam, horig, hnone⟩ := hor
@@ -513,7 +513,7 @@ theorem check_sound (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
       intro d dd i pd F sz fam u t hd hpd hty hfam hu
       obtain ⟨du, dd0, rfl, hdd0, rfl⟩ := getdef d dd hd
       obtain ⟨iu, pd0, rfl, hpd0, rfl⟩ := get_param dd0 i pd hpd
-      obtain ⟨f, hm, hfv⟩ := measOfP_of_abs (show absTy pd0.ty = .measure F sz from hty)
+      obtain ⟨f, hm, hfv⟩ := measOfP_of_abs (show absTy pd0.ty = .measure F sz from hty.resolve_right (absTy_not_mrange pd0.ty F sz))
       subst hfv
       simp only [absProgram, List.getElem?_map, Option.map_eq_some_iff] at hfam
       obtain ⟨fam0, hfam0, rfl⟩ := hfam

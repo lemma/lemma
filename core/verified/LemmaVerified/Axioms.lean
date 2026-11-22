@@ -15,6 +15,12 @@ any axiom other than `propext`, `Classical.choice` and `Quot.sound`.
 #print axioms LemmaCore.veto_provenance
 #print axioms LemmaCore.evaluate_provenance
 #print axioms LemmaCore.dimension_soundness
+#print axioms LemmaCore.range_dimension_soundness
+#print axioms LemmaCore.fold_dimension_soundness
+#print axioms LemmaCore.range_ordered
+#print axioms LemmaCore.reqMRangeA_ordered
+#print axioms LemmaCore.origin_soundness
+#print axioms LemmaCore.origin_root
 #print axioms LemmaCore.stability
 #print axioms LemmaCore.intake
 #print axioms LemmaCore.ask_sub_opn

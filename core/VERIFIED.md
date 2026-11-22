@@ -39,8 +39,11 @@ tested instead of proven.
    `par_measured`). A loose result is in its unit, which has a literal scale, without an
    owner, or is the zero of an empty loose sum (`LemmaCore.loose_literal_unit`,
    `loose_fold_literal_unit`, from the literal-scale premise of `Typed.mopLoose` and the loose
-   folds). A kept operand or kept fold is judged at `several` only by weakening `·`
-   (`LemmaCore.kept_several_dot`). In an accepted program, every operand of a kept operation
+   folds). A kept operand or kept fold is never judged at `several`
+   (`LemmaCore.kept_not_several`): weakening (`Og.weak`) never makes a kept term `several`,
+   and a join weakens each of its operands instead (`Og.select`, `choose`, `listLit`,
+   `append`, `range`). A veto binds every parameter (`Og.apply`), and a read of a result
+   whose body is a veto has every origin (`Og.resultFlat`). In an accepted program, every operand of a kept operation
    that is a measure of a family with a dynamic unit, other than a rounding step that is a
    literal in a unit with a literal scale, has the kept operand's origin
    (`LemmaVerified.check_keep_operands`). The rules for an implicit at its instance type and
@@ -48,9 +51,11 @@ tested instead of proven.
    (`LemmaCore.global_inst`, `kept_sum_self`), and so are the conditions on providers and
    globals (`LemmaCore.global_origins`, a program with a global instance a definition also
    provides); so are measure implicits at `·` in a static family and `several` otherwise, a
-   result judged at `several` and a kept result judged at `several` by weakening `·`
-   (`LemmaCore.loose_origins`, `loose_impOT_static`, `loose_impOT_dynamic`, `loose_several`,
-   `loose_kept_dot`), and the hypotheses of `loose_literal_unit`
+   result judged at `several`, a kept result (the hypothesis of `kept_not_several`) and a join
+   of a kept result with a loose one (`LemmaCore.loose_origins`, `loose_impOT_static`,
+   `loose_impOT_dynamic`, `loose_several`, `loose_kept_not_several`, `loose_join`); so are a
+   veto argument of a parameter of origin `self` and a read of a vetoing result
+   (`LemmaCore.veto_arg`, `veto_read`), and the hypotheses of `loose_literal_unit`
    (`LemmaCore.Examples.shop_total_literal`, a loose sum evaluated in a well-typed program).
    The hypotheses are satisfiable: `LemmaVerified/CheckerExample.lean` builds a
    program through the translated constructors, evaluates the translated checker on
@@ -253,7 +258,8 @@ term is rejected with `Reason::Cycle`.
   else `Reason::OriginNotLocal`; a list of measures of a family another definition owns
   needs one (`Reason::OwnerMismatch`).
 - Results: the origin of the body, as read outside it (`outside`: a path from a member
-  keeps it, any other path gives `Several`, a term of every origin `Loose`). A result of a
+  keeps it, any other path gives `Several`, a term of every origin `Loose`). A read of a
+  result whose body is a veto has every origin (`read_origin`, `LemmaCore.Og.resultFlat`). A result of a
   measure type, or a list of them, whose body as read outside it is `Several` is rejected
   with `Reason::OwnedSeveral` at `Site::Result` (`LemmaCore.OrigOK.res_measured`).
 - Implicits (`implicit_origin`, `LemmaCore.Og.implicit` at `impOT`): the definitions of an
@@ -269,13 +275,15 @@ term is rejected with `Reason::Cycle`.
   `Several`.
 - Arguments (`binds`, `LemmaCore.BindL`, `BindP`): an argument of a parameter sized by a
   path from parameter `k` of the callee has the same path from `k`'s argument (`k` without
-  predicates, not a rows parameter), for a list of measures too; an argument of a
+  predicates, not a rows parameter), for a list of measures too; a veto binds every
+  parameter (`bind_step`, `LemmaCore.Og.apply`); an argument of a
   parameter of origin `self` is a literal sized by the instance it binds; an argument of a
   parameter of origin `·` has origin `·` (a loose value of a static family binds none); an
   argument of an instance parameter has an instance origin (`Reason::OriginMismatch`
   otherwise, as for a callee literal of a parameter not of origin `self`). A default has
   its parameter's origin.
-- Joins (`choose`, `select`, list literals, `append`): equal origins keep it, others give
+- Joins (`choose`, `select`, list literals, `append`): equal origins keep it, `·` and loose
+  `several` give loose `several` (each operand weakened, `OWeak.dotSeveral`), others give
   `Several`. List operators read their element binder at the list's element origin as read
   outside it; `map` and `fold` give their body's origin as read outside it.
 - Literals: their owner's origin; a literal without an owner in a unit with a literal scale
@@ -316,6 +324,9 @@ Known incompleteness, against `core/src/check.rs`:
 - The zero of an empty loose sum is checked to be a literal in a literal unit without an
   owner, not to be in the family's fallback unit (`CORE.md` 7.10).
 - A fold over measures whose body vetoes is rejected by typing (`Reason::NotAMeasure`).
+- A projection of a result whose body is a veto has the result's origin as read outside it
+  (`Loose`), not every origin, so it is rejected (`Reason::NoLiteralUnit`) in a family
+  without a literal unit; only a direct read of the result has every origin.
 - `lemma-ir` has no evaluator yet (increment 3).
 
 

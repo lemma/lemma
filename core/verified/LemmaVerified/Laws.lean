@@ -38,9 +38,9 @@ theorem eval_law : EvalLaw := by
     · rw [hi] at hf
       simp at hf
   obtain ⟨n, hn, -, hcap⟩ := ha.steps
-  obtain ⟨owners, h1, h2, h3, h4, h5, h6, -, h7⟩ := hw
+  obtain ⟨hinstant, owners, h1, h2, h3, h4, h5, h6, -, h7⟩ := hw
   have hs : Setting plan request owners :=
-    ⟨ha.size, ha.premises, hl, hb, isBound_unique ha.premises hb hn ▸ hcap,
+    ⟨ha.size, ha.premises, hl, hb, isBound_unique ha.premises hb hn ▸ hcap, hinstant,
       ⟨h1, h2, h3, h4, h5, h6, h7⟩⟩
   exact spec_imp_exists (eval_spec hs)
 

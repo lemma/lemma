@@ -205,7 +205,7 @@ r        ::= l : T = e                               result
 family   ::= F : kind kd, units u₁ = s₁, …, uₙ = sₙ             distinct names uᵢ
 s        ::= q | D₁ ↦ e₁, …, Dₘ ↦ eₘ                       q ∈ ℚ a literal scale; or m ≥ 1 declarers
                                                             Dⱼ, each with a scale term eⱼ of Dⱼ
-implicit ::= ?g : T, root binding b                  b ::= instant | e
+implicit ::= ?g : T, root binding e
 ```
 
 - Definition names are unique, and so are the labels of the parameters and results of one definition.
@@ -215,7 +215,7 @@ implicit ::= ?g : T, root binding b                  b ::= instant | e
 - A parameter is **required** when it has no default term and its type is not a list type. An open parameter that is not required never vetoes with `missing`: without a request value it reads its default term, or the empty list when it has a list type and no default term (7.8). The empty list is not a default term.
 - A result's body may read the definition's parameters and results. The dependency relation must be well founded (6.2).
 - The provider bindings `?gⱼ := eⱼ` of a definition are distinct implicits. They bind for the definition's own terms and for every application made from them (5.4).
-- An implicit parameter has a declared type and a root binding: `instant`, the request's instant (for `?now` and `?effective`), or a term evaluated at the root (7.2).
+- An implicit parameter has a declared type and a root binding, a term evaluated at the root (7.2). That of `?now` and of `?effective` is the term `instant`.
 
 ### 5.2 Terms
 
@@ -232,6 +232,7 @@ e ::= c                                         scalar or boolean literal
     | self                                      the instance of the frame
     | x | r | y                                 parameter, result or element binder
     | ?g                                        implicit read
+    | instant                                   the request's instant
     | e.l⟨D̄⟩ : T                                projection of field l; D̄ the definitions
                                                 the operand may be an instance of
     | f[n](x̄ = ē; z̄ = κ̄) with ?ḡ := ē'           application named n
@@ -394,8 +395,8 @@ A program is well typed when:
 1. every declared type is well formed (4.3);
 2. the units of every family have distinct names; every literal scale is greater than zero; and every scale term is typed `scalar(number)` in the scope of its declarer;
 3. every default term has its parameter's declared type, every predicate condition is typed `boolean` with `y` of the parameter's declared type, and every result body has its result's declared type;
-4. every provider term of a definition has the declared type of its implicit, typed in the definition's scope; no definition has a provider of `?now`, and no application binds `?now`;
-5. every root binding term has the declared type of its implicit, typed in the root scope `Γ_root` (6.3): it reads no parameter, result or binder, and contains no list operator; the program has the implicits `?now` and `?effective`, both of type `scalar(date)` with the root binding `instant`, and no other implicit has the root binding `instant`;
+4. every provider term of a definition has the declared type of its implicit, typed in the definition's scope; that no definition has a provider of `?now` and no application binds `?now` is the front end's check;
+5. every root binding term has the declared type of its implicit, typed in the root scope `Γ_root` (6.3): it reads no parameter, result or binder, and contains no list operator; the term `instant : scalar(date)` occurs only in the root scope;
 6. every parameter `x` of an instance type of a definition `f` has a default term, or every application of `f` binds `x` and no parameter of the program has a type `list(inst([f]), n)` or `list(row(f), n)`; with the condition of `ReqOK` on the root (7.2), no instance reads `x` as required (5.1), so no request value reaches it and no missing-data veto names its key;
 7. scopes and indices are as 6.1 requires.
 
@@ -460,8 +461,7 @@ The sites do not depend on `t` or on the request values, so `σ` with another in
 
 **The root.** `E₀` binds every implicit parameter of the program to `root`. The root instance is `i₀ = inst(f₀, [], [], E₀)`, and the root's **provider frame** is `Φ₀ = (i₀, E₀, [])`. Both are finite: `E₀` holds markers, not thunks. Forcing the binding `root` of `g`:
 
-- for the root binding `instant`: `val(date(t))`;
-- for a root binding term `e`: the outcome of `e` in `Φ₀`.
+- the outcome of the root binding term of `g` in `Φ₀`; the term `instant` evaluates to `val(date(t))`.
 
 An application in a root binding term therefore has the path `[n]`, and the keys of its open parameters start with `n`. The root's results are evaluated in the instance frame of `i₀`.
 
@@ -553,7 +553,7 @@ Every other list operator first demands its list `e`. If it is `val(list(ℓ₁ 
 
 - `map(e, y. e')`: `val(list(ℓ'₁ … ℓ'ₙ))` with `ℓ'ⱼ` the thunk of `e'` in `Φⱼ`. No element is demanded.
 - `filter(e, y. c)`: strict over the conditions `c` in `Φ₁ … Φₙ`; the result keeps the thunks `ℓⱼ` whose condition is true, in order.
-- `sort(e, y. e', dir)`: strict over the keys `e'` in `Φ₁ … Φₙ`. When some two of the key values have no ordering, the result is `computation("the values have no ordering")`: every pair of keys is checked, not only the pairs a sorting algorithm meets. Otherwise the result is the thunks ordered by the bases of their keys, ascending for `asc` or descending for `desc`, stable: thunks with equal keys keep their order.
+- `sort(e, y. e', dir)`: strict over the keys `e'` in `Φ₁ … Φₙ`. When some two of the key values have no ordering, the result is `computation("the values have no ordering")`, whatever pairs a sorting algorithm would meet. Otherwise the result is the thunks ordered by the bases of their keys, ascending for `asc` or descending for `desc`, stable: thunks with equal keys keep their order.
 - `find(e, y. c)`: for `j = 1 … n`, demand `c` in `Φⱼ`: `val(bool(true))` gives the outcome of forcing `ℓⱼ`; `val(bool(false))` continues; a veto is the result. When no element remains, `veto(computation("no element matches"))`.
 - `any` and `all`: 7.5.
 - `first(e)` and `last(e)`: force `ℓ₁`, respectively `ℓₙ`; `computation("the list is empty")` when `n = 0`.
@@ -684,7 +684,7 @@ The rational values listed for the transcendental functions are their only ratio
 
 **Veto.** The result is `computation("outside the domain of the function")` when the operand is outside the domain above (`0 ^ y` with `y < 0` is `computation("division by zero")`), and `computation("beyond the limit of exact arithmetic")` when the result, exact or rounded, has a numerator or a denominator of more than 32,768 bits.
 
-**Working precision.** The digits of the result are decided from enclosures of `f(x)` with at most 128 decimal places. When 128 decimal places do not decide case 2, the result is `computation("the precision is not enough")`. Nothing else vetoes.
+**Working precision.** The digits of the result are decided from one enclosure of `f(x)` of fixed precision, about 125 decimal places. When it does not decide case 2, the result is `computation("the precision is not enough")`. That happens only when `f(x) · 10^28` is within `10^-96` of a half, which no operand is known to do; `tan` also where `cos(x)` is closer to zero than `10^-76`. Nothing else vetoes.
 
 ### 8.4 Dates, times and texts
 
@@ -698,7 +698,7 @@ The rational values listed for the transcendental functions are their only ratio
 
 ## 9. Time
 
-`?now` and `?effective` are implicits of type `scalar(date)` whose root binding is `instant`, the request's instant (6.4, 7.2). A provider may bind `?effective` for a scope (5.4); no provider binds `?now` (6.4). The IR has no other construct for time: temporal versions are lowered by the front end (`SUGAR.md` 7). An unpinned or dynamically pinned use of a spec with versions is a selection among applications of its selectable versions, a field read through it has a common type of the versions' field types (6.3), and the measure types that meet there are of one family (3.3); a literal pin is the application of one version.
+`?now` and `?effective` are implicits of type `scalar(date)` whose root binding is the term `instant`, the request's instant (7.2). A provider may bind `?effective` for a scope (5.4); the front end lets no provider bind `?now`. The IR has no other construct for time: temporal versions are lowered by the front end (`SUGAR.md` 7). An unpinned or dynamically pinned use of a spec with versions is a selection among applications of its selectable versions, a field read through it has a common type of the versions' field types (6.3), and the measure types that meet there are of one family (3.3); a literal pin is the application of one version.
 
 ## 10. Demanded set, open keys, asked keys and change points
 

@@ -624,6 +624,7 @@ structure Setting (plan : Plan) (request : Request) (owners : List intake.Owner)
   layout : IsLayout plan.program plan.layout
   bound : IsBound plan.program plan.limits.rows.val plan.bound.val
   small : plan.bound.val ≤ 1073741823
+  instant : Calendar.ValidDate request.instant
   owners : OwnersOk plan.program plan.limits.rows.val request owners
 
 abbrev TableIs (plan : Plan) (request : Request) (pending : List Place) (t : tables.Table) :

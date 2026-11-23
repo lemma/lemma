@@ -31,8 +31,8 @@ Target: `core/src` (one crate, `core/ir` folded in), `core/lean`, `core/verified
 
 | # | Step | State |
 |---|---|---|
-| 1 | Design in `CORE.md`, `SUGAR.md` and the user documentation | Written, review findings open |
-| 2 | Lean definitions in `core/lean` | Written and building, review findings open |
+| 1 | Design in `CORE.md`, `SUGAR.md` and the user documentation | Written, findings in the Lean and `CORE.md` open |
+| 2 | Lean definitions in `core/lean` | Written and building, six findings open |
 | 3 | Prove the theorems of the specification | Not started |
 | 4 | Fold `core/ir` into `core/src`; checker against the new specification; proof 2 | Not started |
 | 5 | Bring `spec-ir` into this branch | Done |
@@ -43,21 +43,28 @@ Target: `core/src` (one crate, `core/ir` folded in), `core/lean`, `core/verified
 | 10 | Compliant parser and request intake | Not started |
 | 11 | Delete `engine/` and `compare/` | Not started |
 
+### Lean first
+
+Until step 3 is done, work is in `core/lean` only, with `core/CORE.md` where the two must agree. No Rust changes, and neither Charon, Aeneas, `xtask verified` nor `xtask translate` runs. The check is `lake build` in `core/lean`: no warnings, no `sorry`, only the standard axioms.
+
+The refinement proofs (2 to 5) are about the Lean that Aeneas generates, so they come after, from step 4.
+
 ### Steps 1 and 2: finish the specification
 
-The consistency review at `7fd0d67` confirmed 28 findings: 6 in the Lean and `CORE.md`, 14 in `SUGAR.md`, 8 in the documentation. They are in `../lemma-wt/consistency-findings.json`. Its verifiers refuted none, so each finding is checked again before it is fixed. In this order:
+The consistency review at `7fd0d67` confirmed 28 findings (`../lemma-wt/consistency-findings.json`). Its verifiers refuted none, so each finding is checked again before it is fixed. Six are about the Lean and `CORE.md`, and come before the proofs:
 
-1. `Termination` is false as stated: the Lean ranking exempts the root binding of an implicit, so it accepts a program whose evaluation does not end (`Typing.lean:842`). `CORE.md` 6.2 is right.
-2. Theorem 1 does not cover the elements of list results and the fields of instance results. `ChangePoints` depends on this.
-3. The row lowering in `SUGAR.md` 7, to match what was agreed: only lists of a spec without versions and self-lists are lowered directly. Four findings of high severity.
-4. Distinct types of one version must never meet, at any depth of `uses`. As written this fails one spec further out.
-5. The remaining findings. Findings in `engine/documentation` are reported, not fixed. Version coverage in `SUGAR.md` follows the documentation: an unpinned `uses` has a version in force at every instant of its consumer's period, and planning rejects a spec where it does not.
+- L1: `Termination` is false as stated: the Lean ranking exempts the root binding of an implicit, so it accepts a program whose evaluation does not end (`Typing.lean:842`). `CORE.md` 6.2 is right.
+- L2: theorem 1 does not cover the elements of list results and the fields of instance results.
+- L3: `ChangePoints` says nothing about an evaluation that is `stuck`.
+- L4: the lemma of sites leaves out request rows.
+- L5: `CORE.md` and the Lean analyse a request list of ranges differently.
+- L6: `CORE.md` and the Lean differ in the occurrence a projection of a result demands.
 
-Then one review of the changed text. Both steps end when that review has no open finding.
+The 14 findings on `SUGAR.md` belong to steps 6 and 9. Eight of them are about the row lowering, which is redesigned there. Version coverage follows the documentation: a consumer in force on dates when a spec it uses unpinned does not exist is a planning error. The documentation findings are fixed when the new engine replaces the old one; those in `engine/documentation` are reported, not fixed.
 
 ### Step 3: the theorems
 
-Type soundness with its corollaries, termination, determinism, veto provenance, explanation faithfulness, stability and intake, change points, range order. Each has an example that shows its hypotheses can be met.
+Type soundness with its corollaries, termination, veto provenance, explanation faithfulness, stability and intake, change points, range order, the lemma of sites (determinism holds by construction). Each has an example that shows its hypotheses can be met.
 
 ### Step 4: one crate, and the checker
 

@@ -20,12 +20,11 @@ Now:
 | Path | What it is |
 |---|---|
 | `core/lean` | The specification. The theorems are stated in `Statements.lean`, not proven. |
-| `core/ir` | Crate `lemma-ir`: program, checker and demand analysis, in the subset Aeneas translates. No evaluator. |
 | `core/verified` | The Lake package for the proofs linking the Rust to the specification. Empty: the proofs against the old specification were removed, and step 4 writes the new ones. |
-| `core/src` | Crate `lemma-core`: parser, elaborator, queries, and its own checker and evaluator. Not proven, and does not use `core/ir`. |
+| `core/src` | Crate `lemma-core`: parser, elaborator, queries, and its own checker and evaluator. Not proven, and written against the old specification. |
 | `engine/`, `compare/` | The current engine, and the comparison of the two. |
 
-Target: `core/src` (one crate, `core/ir` folded in), `core/lean`, `core/verified`, with `core/tests`, `core/benches` and `core/documentation`. `cli`, `openapi`, the LSP and the language packages are shells around it: files, HTTP, JSON, editors.
+Target: `core/src` (one crate), `core/lean`, `core/verified`, with `core/tests`, `core/benches` and `core/documentation`. `cli`, `openapi`, the LSP and the language packages are shells around it: files, HTTP, JSON, editors.
 
 ## Steps
 
@@ -34,7 +33,7 @@ Target: `core/src` (one crate, `core/ir` folded in), `core/lean`, `core/verified
 | 1 | Design in `CORE.md`, `SUGAR.md` and the user documentation | Written, findings in the Lean and `CORE.md` open |
 | 2 | Lean definitions in `core/lean` | Written and building, six findings open |
 | 3 | Prove the theorems of the specification | Not started |
-| 4 | Fold `core/ir` into `core/src`; checker against the new specification; proof 2 | Not started |
+| 4 | Checker in `core/src`, against the new specification; proof 2 | Not started |
 | 5 | Bring `spec-ir` into this branch | Done |
 | 6 | The front end uses the proven checker; delete the old `core/src/check.rs` | Not started |
 | 7 | Evaluator and request evaluation; proof 3; delete the old `core/src/eval.rs` | Not started |
@@ -66,9 +65,11 @@ The 14 findings on `SUGAR.md` belong to steps 6 and 9. Eight of them are about t
 
 Type soundness with its corollaries, termination, veto provenance, explanation faithfulness, stability and intake, change points, range order, the lemma of sites (determinism holds by construction). Each has an example that shows its hypotheses can be met.
 
-### Step 4: one crate, and the checker
+### Step 4: the checker
 
-`core/ir` moves into `core/src` before proof 2 is redone, because the move renames everything in the generated Lean. The checker is extended to the new specification: ranges, origins in types, unit sets, every rejection reported, and it is proven sound and complete. `xtask verified` passes again at the end of this step.
+The checker is written in `core/src`, in the subset Aeneas translates, against the new specification: ranges, origins in types, unit sets, every rejection reported. It is proven sound and complete. `xtask verified` is pointed at it and passes at the end of this step.
+
+The old `core/ir` implemented the old IR and was removed, as were its proofs. `89089b8` holds `core/ir`, for technique; its combinators (`analysis.rs`) are the part most likely to be reused.
 
 ### Steps 6 to 10: code
 

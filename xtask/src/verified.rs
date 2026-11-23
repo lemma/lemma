@@ -31,6 +31,11 @@ const CORE_NAMESPACE: &str = "LemmaCoreRs";
 const STANDARD_AXIOMS: &[&str] = &["propext", "Classical.choice", "Quot.sound"];
 
 pub fn run(workspace: &Path) -> Result<(), String> {
+    if !workspace.join(IR_REL).is_dir() {
+        return Err(format!(
+            "{IR_REL} was removed; the proven code of the new core does not exist yet (plan-unified-graph-poc.md, step 4)"
+        ));
+    }
     let llbc = extract(workspace, IR_REL, LLBC_REL)?;
 
     let verified = workspace.join(VERIFIED_REL);

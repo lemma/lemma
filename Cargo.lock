@@ -1591,10 +1591,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "lemma-ir"
-version = "0.11.4"
-
-[[package]]
 name = "lemma-lsp"
 version = "0.11.4"
 dependencies = [

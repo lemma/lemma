@@ -5,7 +5,7 @@ its demanded reads, are determined by the outcomes of the demanded reads alone. 
 
 open Aeneas Aeneas.Std Result
 
-namespace Lemma.Proofs
+namespace Lemma.Proofs.Explanation
 
 open answers programs planning Rules
 
@@ -995,4 +995,4 @@ theorem explanation_faithful {p : Program} {request : Request} {answer : Answer}
     · rw [hreads, ← (key node' reads' hnode' hrule').2, List.filter_map]
       rfl
 
-end Lemma.Proofs
+end Lemma.Proofs.Explanation

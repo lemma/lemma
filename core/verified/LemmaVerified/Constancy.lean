@@ -1,4 +1,3 @@
-import LemmaVerified.Basic
 import LemmaVerified.RulesSweep
 
 /-! Theorem 8 of `CORE.md` 12: between two change points, nothing changes but the instant. -/
@@ -612,7 +611,9 @@ theorem primitive_two {α β : Analyses} {ps : List Place} {x y : Place × Bool}
       by_cases hh : (α x.1).Hard
       · simp only [demandUntil, hh, hx'.mp hh, ite_true]
         rfl
-      · simp only [demandUntil, hh, fun h => hh (hx'.mpr h), ite_false]
+      · have hh' : ¬ (β x.1).Hard := fun h => hh (hx'.mpr h)
+        simp only [demandUntil, hh, hh', ite_false]
+        simp
 
 theorem settledValue_not_hard (v : Val) : ¬ (settledValue v).Hard := fun h => h rfl
 
@@ -641,9 +642,13 @@ theorem strict_outcome {u v : Val} {o : Reading} {f : List Val → Out}
   rw [hru, hrv]
   dsimp only
   rw [ho]
-  simp only [List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false,
-    exists_eq_or_imp, exists_eq_left, hu, hv]
-  rfl
+  have he : (∃ a ∈ ([settledValue u, ⟨out, ks, asked⟩] : List Reading), a.Definitive) ↔
+      ∃ a ∈ ([settledValue v, ⟨out, ks, asked⟩] : List Reading), a.Definitive := by simp [hu, hv]
+  by_cases hd' : ∃ a ∈ ([settledValue u, ⟨out, ks, asked⟩] : List Reading), a.Definitive
+  · rw [ite_eq_left hd', ite_eq_left (he.mp hd')]
+    rfl
+  · rw [ite_eq_right hd', ite_eq_right fun h => hd' (he.mpr h)]
+    rfl
 
 theorem strict_outcome_right {u v : Val} {o : Reading} {f : List Val → Out}
     (h : ∀ w, o.outcome = .value w → f [w, u] = f [w, v]) :
@@ -669,9 +674,13 @@ theorem strict_outcome_right {u v : Val} {o : Reading} {f : List Val → Out}
   rw [hru, hrv]
   dsimp only
   rw [ho]
-  simp only [List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false,
-    exists_eq_or_imp, exists_eq_left, hu, hv]
-  rfl
+  have he : (∃ a ∈ ([⟨out, ks, asked⟩, settledValue u] : List Reading), a.Definitive) ↔
+      ∃ a ∈ ([⟨out, ks, asked⟩, settledValue v] : List Reading), a.Definitive := by simp [hu, hv]
+  by_cases hd' : ∃ a ∈ ([⟨out, ks, asked⟩, settledValue u] : List Reading), a.Definitive
+  · rw [ite_eq_left hd', ite_eq_left (he.mp hd')]
+    rfl
+  · rw [ite_eq_right hd', ite_eq_right fun h => hd' (he.mpr h)]
+    rfl
 
 /-- No boundary is after the one instant and not after the other. -/
 def Clear (r s n : Int) : Prop := ¬ (r < n ∧ n ≤ s)
@@ -708,7 +717,8 @@ theorem compare_left {op : Operator} {r s : calendar.Date} {w : Val} (ho : Compa
   | date d =>
     have hd := h d rfl
     rcases ho with rfl | rfl | rfl | rfl | rfl <;>
-      simp [applyBases, apply, approximates, applyDates, base, ordered, compareVals, hd]
+      simp [applyBases, apply, approximates, applyDates, applyPlain, base, ordered,
+        compareVals, hd]
   | _ =>
     rcases ho with rfl | rfl | rfl | rfl | rfl <;>
       simp [applyBases, apply, approximates, applyDates, applyPlain, base]
@@ -723,7 +733,8 @@ theorem compare_right {op : Operator} {r s : calendar.Date} {w : Val} (ho : Comp
   | date d =>
     have hd := h d rfl
     rcases ho with rfl | rfl | rfl | rfl | rfl <;>
-      simp [applyBases, apply, approximates, applyDates, base, ordered, compareVals, hd]
+      simp [applyBases, apply, approximates, applyDates, applyPlain, base, ordered,
+        compareVals, hd]
   | _ =>
     rcases ho with rfl | rfl | rfl | rfl | rfl <;>
       simp [applyBases, apply, approximates, applyDates, applyPlain, base]
@@ -748,11 +759,515 @@ theorem member_left {r s : calendar.Date} {w : Val}
           compare (Calendar.instant b) (Calendar.instant s) = .gt) := by
         simp only [compare_gt_iff_gt]
         omega
-      simp [applyBases, apply, approximates, applyDates, base, compareVals, h1, h2]
+      simp [applyBases, apply, approximates, applyDates, compareVals, h1, h2]
     · cases lo <;> cases hi <;>
         first
         | exact absurd ⟨_, _, rfl, rfl⟩ hd
-        | simp [applyBases, apply, approximates, applyDates, base, compareVals]
-  | _ => simp [applyBases, apply, approximates, applyDates, applyPlain, base]
+        | simp [applyBases, apply, approximates, applyDates, compareVals]
+  | date d => rfl
+  | _ => simp [applyBases, apply, approximates, applyDates, applyPlain]
+
+/-! ## The answer at another instant -/
+
+/-- An entry with a date as its outcome. -/
+def restated (s : calendar.Date) (e : Entry) : Entry :=
+  { e with analysis := { e.analysis with outcome := .Value (.Item (.Date s)) } }
+
+/-- The entries, those of which that are the instant with another one. -/
+def moved (ds : List Dep) (s : calendar.Date) (entries : List Entry) : List Entry :=
+  entries.mapIdx fun i e => if ds[i]? = some .clock then restated s e else e
+
+theorem moved_at {ds : List Dep} {s : calendar.Date} {entries : List Entry} {i : Nat} {e : Entry}
+    (h : entries[i]? = some e) :
+    (moved ds s entries)[i]? = some (if ds[i]? = some .clock then restated s e else e) := by
+  simp [moved, h]
+
+theorem moved_same {ds : List Dep} {s : calendar.Date} {entries : List Entry} {i : Nat}
+    (h : ds[i]? ≠ some .clock) : (moved ds s entries)[i]? = entries[i]? := by
+  simp [moved, h]
+
+theorem restated_place (s : calendar.Date) (e : Entry) (c : Prop) [Decidable c] :
+    (if c then restated s e else e).place = e.place := by split <;> rfl
+
+theorem restated_reads (s : calendar.Date) (e : Entry) (c : Prop) [Decidable c] :
+    (if c then restated s e else e).reads = e.reads := by split <;> rfl
+
+theorem moved_length (ds : List Dep) (s : calendar.Date) (entries : List Entry) :
+    (moved ds s entries).length = entries.length := by simp [moved]
+
+theorem moved_place (ds : List Dep) (s : calendar.Date) (entries : List Entry) (i : Nat) :
+    ((moved ds s entries)[i]?).map (·.place) = (entries[i]?).map (·.place) := by
+  cases h : entries[i]? with
+  | none =>
+    simp [moved, h]
+  | some e => rw [moved_at h, Option.map_some, restated_place]; rfl
+
+theorem moved_places (ds : List Dep) (s : calendar.Date) (entries : List Entry) :
+    (moved ds s entries).map (·.place) = entries.map (·.place) := by
+  apply List.ext_getElem?
+  intro i
+  rw [List.getElem?_map, List.getElem?_map, moved_place]
+
+/-- The analysis of the place of an entry is that of the entry. -/
+theorem analysisAt_entry {entries : List Entry} (once : (entries.map (·.place)).Nodup) {i : Nat}
+    {e : Entry} (h : entries[i]? = some e) : analysisAt entries e.place = reading e.analysis := by
+  unfold analysisAt
+  cases hf : entries.find? (fun x => x.place = e.place) with
+  | none =>
+    have := List.find?_eq_none.mp hf e (List.mem_of_getElem? h)
+    simp at this
+  | some x =>
+    have hx : x.place = e.place := by simpa using List.find?_some hf
+    obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp (List.mem_of_find?_eq_some hf)
+    have hi' : i < (entries.map (·.place)).length := by
+      rw [List.length_map]; exact (List.getElem?_eq_some_iff.mp h).1
+    have hij : i = j := (List.Nodup.getElem?_inj hi' once).mp (by
+      rw [List.getElem?_map, List.getElem?_map, h, hj, Option.map_some, Option.map_some, hx])
+    subst hij
+    rw [h] at hj
+    cases hj
+    rfl
+
+/-- A place that a rule reads is of an entry. -/
+theorem read_at {entries : List Entry} {rs : List Read} {reads : List (Place × Bool)}
+    (h : readPlaces entries rs = reads.map (fun r => (some r.1, r.2))) {k : Nat}
+    {x : Place × Bool} (hx : reads[k]? = some x) :
+    ∃ r e, rs[k]? = some r ∧ entries[r.entry.val]? = some e ∧ e.place = x.1 := by
+  have hk := congrArg (·[k]?) h
+  simp only [readPlaces, List.getElem?_map, hx, Option.map_some] at hk
+  cases hr : rs[k]? with
+  | none => simp [hr] at hk
+  | some r =>
+    cases he : entries[r.entry.val]? with
+    | none => simp [hr, he] at hk
+    | some e =>
+      simp [hr, he] at hk
+      exact ⟨r, e, rfl, he, hk.1⟩
+
+theorem reads_length {entries : List Entry} {rs : List Read} {reads : List (Place × Bool)}
+    (h : readPlaces entries rs = reads.map (fun r => (some r.1, r.2))) :
+    rs.length = reads.length := by
+  have := congrArg List.length h
+  simpa [readPlaces] using this
+
+theorem getD_clock {o : Option Dep} (h : o.getD .independent = .clock) : o = some .clock := by
+  cases o with
+  | none => exact absurd h (by decide)
+  | some d => exact congrArg some h
+
+theorem passed_some {rs : List Dep} {d : Dep} (h : passed rs = some d) :
+    d ≠ .clock ∧ .clock ∉ rs := by
+  unfold passed at h
+  split at h
+  · cases h
+  · rename_i hc
+    split at h <;> cases h <;> exact ⟨by decide, hc⟩
+
+/-- The three ways an entry can depend on the instant. -/
+theorem dep_cases {p : Program} {ds : List Dep} {e : Entry} {node : Node} {d : Dep}
+    (hn : p.terms.val[e.place.term.val]? = some node) (h : entryDep p ds e = some d) :
+    (d = .clock ∧ node.term = .Instant) ∨
+    (d = .clock ∧ ∃ g, node.term = .Implicit g ∧ .clock ∈ readDeps ds e.reads.val) ∨
+    (d ≠ .clock ∧ node.term ≠ .Instant ∧ .clock ∉ readDeps ds e.reads.val) ∨
+    (d ≠ .clock ∧ ∃ op es, node.term = .Primitive op es ∧
+      IsBoundary op (readDeps ds e.reads.val)) := by
+  unfold entryDep at h
+  rw [hn] at h
+  dsimp only [Option.map_some] at h
+  cases ht : node.term with
+  | Instant =>
+    rw [ht] at h
+    exact .inl ⟨(Option.some.inj h).symm, rfl⟩
+  | Implicit g =>
+    rw [ht] at h
+    dsimp only at h
+    split at h
+    · rename_i hc
+      exact .inr (.inl ⟨(Option.some.inj h).symm, g, rfl, hc⟩)
+    · exact .inr (.inr (.inl ⟨(passed_some h).1, by simp, (passed_some h).2⟩))
+  | Primitive op es =>
+    rw [ht] at h
+    dsimp only at h
+    split at h
+    · rename_i hc
+      cases h
+      exact .inr (.inr (.inr ⟨by decide, op, es, rfl, hc⟩))
+    · exact .inr (.inr (.inl ⟨(passed_some h).1, by simp, (passed_some h).2⟩))
+  | _ =>
+    rw [ht] at h
+    exact .inr (.inr (.inl ⟨(passed_some h).1, by simp, (passed_some h).2⟩))
+
+/-- What an answer and its dependences are. -/
+structure Swept (p : Program) (request : Request) (answer : Answer) (ds : List Dep) : Prop where
+  answers : ∃ outlets, IsAnswer p request { answer with outlets := outlets }
+  deps : AreDeps p answer.entries.val ds
+
+namespace Swept
+
+variable {p : Program} {request : Request} {answer : Answer} {ds : List Dep}
+
+theorem once (h : Swept p request answer ds) : (answer.entries.val.map (·.place)).Nodup := by
+  obtain ⟨os, ha⟩ := h.answers
+  exact ha.once
+
+theorem before (h : Swept p request answer ds) {i : Nat} {e : Entry}
+    (he : answer.entries.val[i]? = some e) {r : Read} (hr : r ∈ e.reads.val) :
+    r.entry.val < i := by
+  obtain ⟨os, ha⟩ := h.answers
+  obtain ⟨hi, hx⟩ := List.getElem?_eq_some_iff.mp he
+  exact ha.before i hi r (hx ▸ hr)
+
+/-- An entry whose dependence is the clock is the instant, settled. -/
+theorem clock (h : Swept p request answer ds) (i : Nat) (e : Entry)
+    (he : answer.entries.val[i]? = some e) (hc : ds[i]? = some .clock) :
+    reading e.analysis = settledValue (.date request.instant) := by
+  induction i using Nat.strong_induction_on generalizing e with
+  | _ i ih =>
+    obtain ⟨os, ha⟩ := h.answers
+    obtain ⟨node, frame, hn, hf, hs, reads, hreads, hrule⟩ :=
+      ha.ruled e (List.mem_of_getElem? he)
+    rcases dep_cases hn ((h.deps.2 i e he).trans hc) with ⟨-, ht⟩ | ⟨-, g, ht, hm⟩ | ⟨hd, -⟩ |
+      ⟨hd, -⟩
+    · rw [ht] at hrule
+      exact hrule.1
+    · rw [ht] at hrule
+      have hfollow : ∃ pl, Follows (analysisAt answer.entries.val) pl (reading e.analysis)
+          reads := by
+        obtain ⟨frame', b, -, -, hb⟩ := hrule
+        cases b with
+        | Place pl => exact ⟨pl, hb⟩
+        | Root =>
+          obtain ⟨x, -, hx⟩ := hb
+          exact ⟨_, hx⟩
+      obtain ⟨pl, ha', hr⟩ := hfollow
+      obtain ⟨r, hr', hclock⟩ := List.mem_map.mp hm
+      obtain ⟨r0, e0, hr0, he0, hp0⟩ := read_at (k := 0) (x := (pl, true)) hreads (by rw [hr]; rfl)
+      have hlen := reads_length hreads
+      rw [hr, List.length_singleton] at hlen
+      have hrr : r = r0 := by
+        obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hr'
+        have hk0 : k = 0 := by
+          have := (List.getElem?_eq_some_iff.mp hk).1
+          omega
+        subst hk0
+        rw [hr0] at hk
+        exact (Option.some.inj hk).symm
+      subst hrr
+      rw [ha', show pl = e0.place from hp0.symm, analysisAt_entry h.once he0]
+      exact ih _ (h.before he hr') e0 he0 (getD_clock hclock)
+    · exact absurd rfl hd
+    · exact absurd rfl hd
+
+theorem moved_analysis (h : Swept p request answer ds) (s : calendar.Date) {i : Nat} {e : Entry}
+    (he : answer.entries.val[i]? = some e) :
+    analysisAt (moved ds s answer.entries.val) e.place =
+      if ds[i]? = some .clock then settledValue (.date s) else reading e.analysis := by
+  have hm := moved_at (ds := ds) (s := s) he
+  have ho : ((moved ds s answer.entries.val).map (·.place)).Nodup := by
+    rw [moved_places]; exact h.once
+  have hx := analysisAt_entry ho hm
+  rw [restated_place] at hx
+  rw [hx]
+  split
+  · rename_i hc
+    have hk := h.clock i e he hc
+    simp only [reading, settledValue, Reading.mk.injEq] at hk
+    simp only [reading, restated, settledValue, out, val, item, hk.2.1, hk.2.2]
+  · rfl
+
+/-- A place that is read, when its entry is not the instant. -/
+theorem still (h : Swept p request answer ds) (s : calendar.Date) {e : Entry}
+    {reads : List (Place × Bool)}
+    (hreads : readPlaces answer.entries.val e.reads.val = reads.map (fun r => (some r.1, r.2)))
+    {k : Nat} {x : Place × Bool} (hx : reads[k]? = some x)
+    (hd : (readDeps ds e.reads.val)[k]? ≠ some .clock) :
+    analysisAt answer.entries.val x.1 = analysisAt (moved ds s answer.entries.val) x.1 := by
+  obtain ⟨r, e0, hr, he0, hp⟩ := read_at hreads hx
+  rw [← hp, h.moved_analysis s he0, analysisAt_entry h.once he0]
+  split
+  · rename_i hc
+    refine absurd ?_ hd
+    simp only [readDeps, List.getElem?_map, hr, Option.map_some, hc, Option.getD_some]
+  · rfl
+
+/-- A place that is read, when its entry is the instant. -/
+theorem turned (h : Swept p request answer ds) (s : calendar.Date) {e : Entry}
+    {reads : List (Place × Bool)}
+    (hreads : readPlaces answer.entries.val e.reads.val = reads.map (fun r => (some r.1, r.2)))
+    {k : Nat} {x : Place × Bool} (hx : reads[k]? = some x)
+    (hd : (readDeps ds e.reads.val)[k]? = some .clock) :
+    analysisAt answer.entries.val x.1 = settledValue (.date request.instant) ∧
+      analysisAt (moved ds s answer.entries.val) x.1 = settledValue (.date s) := by
+  obtain ⟨r, e0, hr, he0, hp⟩ := read_at hreads hx
+  simp only [readDeps, List.getElem?_map, hr, Option.map_some, Option.some.injEq] at hd
+  have hc := getD_clock hd
+  rw [← hp, h.moved_analysis s he0, analysisAt_entry h.once he0, ite_eq_left hc]
+  exact ⟨h.clock _ e0 he0 hc, rfl⟩
+
+/-- The outcome of an operand, as a boundary reads it. -/
+theorem readOut_at (h : Swept p request answer ds) {e : Entry} {reads : List (Place × Bool)}
+    (hreads : readPlaces answer.entries.val e.reads.val = reads.map (fun r => (some r.1, r.2)))
+    {k : Nat} {x : Place × Bool} (hx : reads[k]? = some x) :
+    readOut answer.entries.val e.reads.val k =
+      some (analysisAt answer.entries.val x.1).outcome := by
+  obtain ⟨r, e0, hr, he0, hp⟩ := read_at hreads hx
+  rw [← hp, analysisAt_entry h.once he0]
+  simp [readOut, hr, he0, reading]
+
+end Swept
+
+/-- No boundary is between an instant and another one before the next boundary. -/
+theorem clear {p : Program} {entries : List Entry} {ds : List Dep} {r s : calendar.Date}
+    {next : Option calendar.Date} (hr : Calendar.ValidDate r) (hn : IsNext p entries ds r next)
+    (hs : Calendar.ValidDate s) (ho : offsetOf s = offsetOf r)
+    (hl : ∀ d, next = some d → Calendar.instant s < Calendar.instant d) {n : Int}
+    (hb : Boundary p entries ds n) : Clear (Calendar.instant r) (Calendar.instant s) n := by
+  rintro ⟨h1, h2⟩
+  cases next with
+  | some d =>
+    have := hn.2.2.2 n hb h1
+    have := hl d rfl
+    omega
+  | none =>
+    refine hn n hb h1 ?_
+    have hoo : Calendar.offset s = Calendar.offset r := by
+      cases s <;> cases r <;> simp only [offsetOf] at ho <;> subst ho <;> rfl
+    have hlow := hr.low
+    have hhigh := hs.high
+    have hw : 0 ≤ n + Calendar.offset r * 60000000 ∧
+        n + Calendar.offset r * 60000000 < Calendar.days * 86400000000 := by
+      unfold Calendar.instant at h1 h2
+      rw [hoo] at h2
+      omega
+    obtain ⟨m, hm⟩ : ∃ m : I64, m.val = n + Calendar.offset r * 60000000 := by
+      have hd : (Calendar.days : Int) = 3652059 := rfl
+      exact ⟨IScalar.ofIntCore (n + Calendar.offset r * 60000000) (by scalar_tac), by simp⟩
+    have hwall : Calendar.wall (.Instant m (offsetOf r)) =
+        n + Calendar.offset r * 60000000 := hm
+    have hoff : Calendar.offset (.Instant m (offsetOf r)) = Calendar.offset r := by
+      cases r <;> rfl
+    refine ⟨.Instant m (offsetOf r), ⟨?_, ?_, ?_⟩, fun h => h, hoff, ?_⟩
+    · rw [hwall]; exact hw.1
+    · rw [hwall]; exact hw.2
+    · rw [hoff]; exact hr.offset
+    · have hi : Calendar.instant (.Instant m (offsetOf r)) = n := by
+        unfold Calendar.instant
+        rw [hwall, hoff]
+        omega
+      omega
+
+/-- 10.4: a boundary occurrence gives the same when no boundary is between the instants. -/
+theorem boundary_same {p : Program} {request : Request} {answer : Answer} {ds : List Dep}
+    {s : calendar.Date} (h : Swept p request answer ds) {e : Entry} {node : Node} {op : Operator}
+    {es : alloc.vec.Vec Usize} {reads : List (Place × Bool)} {ps : List Place}
+    (hm : e ∈ answer.entries.val) (hn : p.terms.val[e.place.term.val]? = some node)
+    (ht : node.term = .Primitive op es)
+    (hreads : readPlaces answer.entries.val e.reads.val = reads.map (fun r => (some r.1, r.2)))
+    (hps : reads = primitiveReads (analysisAt answer.entries.val) ps)
+    (hb : IsBoundary op (readDeps ds e.reads.val))
+    (hle : Calendar.instant request.instant ≤ Calendar.instant s)
+    (hc : ∀ n, Boundary p answer.entries.val ds n →
+      Clear (Calendar.instant request.instant) (Calendar.instant s) n) :
+    primitive (analysisAt answer.entries.val) op ps =
+        primitive (analysisAt (moved ds s answer.entries.val)) op ps ∧
+      primitiveReads (analysisAt answer.entries.val) ps =
+        primitiveReads (analysisAt (moved ds s answer.entries.val)) ps := by
+  have hlen := reads_length hreads
+  have hcount : (readDeps ds e.reads.val).length = reads.length := by
+    rw [← hlen]; simp [readDeps]
+  have hentry : ∀ n, EntryBoundary p answer.entries.val ds e n →
+      Clear (Calendar.instant request.instant) (Calendar.instant s) n :=
+    fun n hn => hc n ⟨e, hm, hn⟩
+  have two : reads.length = 2 → ∃ x y, reads = [x, y] := fun hl => by
+    match reads, hl with
+    | [x, y], _ => exact ⟨x, y, rfl⟩
+  rcases hb with ⟨hop, hrs | hrs⟩ | ⟨rfl, hrs⟩
+  · obtain ⟨x, y, rfl⟩ := two (by rw [← hcount, hrs]; rfl)
+    obtain ⟨hx, hx'⟩ := h.turned s hreads (k := 0) rfl (by rw [hrs]; rfl)
+    have hy := h.still s hreads (k := 1) (x := y) rfl (by rw [hrs]; decide)
+    refine primitive_two hps.symm ?_ (by rw [hy]) ?_ ?_
+    · rw [hx, hx']
+      exact iff_of_false (settledValue_not_definitive _) (settledValue_not_definitive _)
+    · rw [hx, hx']
+      exact iff_of_false (settledValue_not_hard _) (settledValue_not_hard _)
+    · rw [hx, hx', ← hy]
+      refine strict_outcome fun w hw => compare_left hop fun d hd => ?_
+      refine holds_left hle (fun n hch => hentry n ?_) hop
+      refine ⟨node, op, es, hn, ht, .inl ⟨hop, hrs, d, ?_, hch⟩⟩
+      rw [h.readOut_at hreads (k := 1) (x := y) rfl, hw, hd]
+  · obtain ⟨x, y, rfl⟩ := two (by rw [← hcount, hrs]; rfl)
+    obtain ⟨hy, hy'⟩ := h.turned s hreads (k := 1) (x := y) rfl (by rw [hrs]; rfl)
+    have hx := h.still s hreads (k := 0) (x := x) rfl (by rw [hrs]; decide)
+    refine primitive_two hps.symm (by rw [hx]) ?_ (by rw [hx]) ?_
+    · rw [hy, hy']
+      exact iff_of_false (settledValue_not_definitive _) (settledValue_not_definitive _)
+    · rw [hy, hy', ← hx]
+      refine strict_outcome_right fun w hw => compare_right hop fun d hd => ?_
+      refine holds_right hle (fun n hch => hentry n ?_) hop
+      refine ⟨node, op, es, hn, ht, .inr (.inl ⟨hop, hrs, d, ?_, hch⟩)⟩
+      rw [h.readOut_at hreads (k := 0) (x := x) rfl, hw, hd]
+  · obtain ⟨x, y, rfl⟩ := two (by rw [← hcount, hrs]; rfl)
+    obtain ⟨hx, hx'⟩ := h.turned s hreads (k := 0) (x := x) rfl (by rw [hrs]; rfl)
+    have hy := h.still s hreads (k := 1) (x := y) rfl (by rw [hrs]; decide)
+    refine primitive_two hps.symm ?_ (by rw [hy]) ?_ ?_
+    · rw [hx, hx']
+      exact iff_of_false (settledValue_not_definitive _) (settledValue_not_definitive _)
+    · rw [hx, hx']
+      exact iff_of_false (settledValue_not_hard _) (settledValue_not_hard _)
+    · rw [hx, hx', ← hy]
+      refine strict_outcome fun w hw => member_left hle fun a b hab => ?_
+      have hbound (n : Int) (hn' : n = Calendar.instant a ∨ n = Calendar.instant b) :
+          EntryBoundary p answer.entries.val ds e n := by
+        refine ⟨node, .Member, es, hn, ht, .inr (.inr ⟨rfl, hrs, a, b, ?_, hn'⟩)⟩
+        rw [h.readOut_at hreads (k := 1) (x := y) rfl, hw, hab]
+      exact ⟨hentry _ (hbound _ (.inl rfl)), hentry _ (hbound _ (.inr rfl))⟩
+
+/-- Every entry at the other instant is what the rule of its term gives there. -/
+theorem moved_rule {p : Program} {request : Request} {answer : Answer} {ds : List Dep}
+    {s : calendar.Date} (h : Swept p request answer ds)
+    (ho : offsetOf s = offsetOf request.instant)
+    (hle : Calendar.instant request.instant ≤ Calendar.instant s)
+    (hc : ∀ n, Boundary p answer.entries.val ds n →
+      Clear (Calendar.instant request.instant) (Calendar.instant s) n) {i : Nat} {e : Entry}
+    (he : answer.entries.val[i]? = some e) {node : Node}
+    (hn : p.terms.val[e.place.term.val]? = some node) {reads : List (Place × Bool)}
+    (hreads : readPlaces answer.entries.val e.reads.val = reads.map (fun r => (some r.1, r.2)))
+    (hrule : Rule p request answer.frames.val (analysisAt answer.entries.val) e.place
+      (reading e.analysis) reads node.term) :
+    Rule p (atInstant request s) answer.frames.val (analysisAt (moved ds s answer.entries.val))
+      e.place (analysisAt (moved ds s answer.entries.val) e.place) reads node.term := by
+  rw [h.moved_analysis s he]
+  have hlen := reads_length hreads
+  have hdep := h.deps.2 i e he
+  have hi : i < ds.length := by
+    rw [h.deps.1]; exact (List.getElem?_eq_some_iff.mp he).1
+  rw [List.getElem?_eq_getElem hi] at hdep ⊢
+  rcases dep_cases hn hdep with ⟨hd, ht⟩ | ⟨hd, g, ht, hm⟩ | ⟨hd, ht, hm⟩ |
+    ⟨hd, op, es, ht, hb⟩
+  · rw [ht] at hrule ⊢
+    rw [hd, ite_eq_left rfl]
+    exact ⟨rfl, hrule.2⟩
+  · rw [ht] at hrule ⊢
+    rw [hd, ite_eq_left rfl]
+    have follows {pl : Place}
+        (hf : Follows (analysisAt answer.entries.val) pl (reading e.analysis) reads) :
+        Follows (analysisAt (moved ds s answer.entries.val)) pl (settledValue (.date s))
+          reads := by
+      obtain ⟨-, rfl⟩ := hf
+      refine ⟨?_, rfl⟩
+      obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hm
+      have hk0 : k = 0 := by
+        have hkl := (List.getElem?_eq_some_iff.mp hk).1
+        simp only [readDeps, List.length_map, hlen, List.length_singleton] at hkl
+        omega
+      subst hk0
+      exact (h.turned s hreads (k := 0) (x := (pl, true)) rfl hk).2.symm
+    obtain ⟨frame, b, hf, hb, hr⟩ := hrule
+    refine ⟨frame, b, hf, hb, ?_⟩
+    cases b with
+    | Place pl => exact follows hr
+    | Root =>
+      obtain ⟨x, hx, hr⟩ := hr
+      exact ⟨x, hx, follows hr⟩
+  · rw [ite_eq_right fun hx => hd (Option.some.inj hx)]
+    refine rule_instant (rule_local hrule fun x hx => ?_) ho ht
+    obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hx
+    exact h.still s hreads hk fun hc' => hm (List.mem_of_getElem? hc')
+  · rw [ite_eq_right fun hx => hd (Option.some.inj hx)]
+    rw [ht] at hrule ⊢
+    obtain ⟨hv, hps⟩ := hrule
+    obtain ⟨h1, h2⟩ := boundary_same h (List.mem_of_getElem? he) hn ht hreads hps hb hle hc
+    exact ⟨hv.trans h1, hps.trans h2⟩
+
+/-- 12, theorem 8: between two change points, nothing changes but the instant itself. -/
+theorem nothing_changes : NothingChanges := by
+  intro p request answer ds next s _ hvalid hsweep hdeps hno hnext hs ho hle hlt
+  have h : Swept p request answer ds := ⟨hsweep.1, hdeps⟩
+  have hc (n : Int) (hn : Boundary p answer.entries.val ds n) := clear hvalid hnext hs ho hlt hn
+  obtain ⟨entries, hentries⟩ : ∃ entries : alloc.vec.Vec Entry,
+      entries.val = moved ds s answer.entries.val :=
+    ⟨alloc.vec.Vec.from (moved ds s answer.entries.val) (by
+      rw [moved_length]; exact answer.entries.property), by simp⟩
+  have hreadPlaces (rs : List Read) : readPlaces (moved ds s answer.entries.val) rs =
+      readPlaces answer.entries.val rs := by
+    unfold readPlaces
+    exact List.map_congr_left fun r _ => by rw [moved_place]
+  have hswept (n : Usize) (hn : n ∈ answer.outlets.val) :
+      (moved ds s answer.entries.val)[n.val]? = answer.entries.val[n.val]? :=
+    moved_same (hno n hn)
+  have hat (pl : Place) : SweptAt { answer with entries := entries } pl ↔
+      SweptAt answer pl := by
+    unfold SweptAt
+    simp only [hentries, moved_place]
+  refine ⟨{ answer with entries := entries }, ⟨?_, ?_⟩, rfl, rfl,
+    hentries ▸ moved_length _ _ _, ?_⟩
+  · obtain ⟨os, ha⟩ := hsweep.1
+    refine ⟨os, ⟨ha.root, ?_, ?_, ?_, ?_⟩⟩
+    · show (entries.val.map (·.place)).Nodup
+      rw [hentries, moved_places]
+      exact ha.once
+    · intro i hi r hr
+      replace hi : i < entries.val.length := hi
+      replace hr : r ∈ entries.val[i].reads.val := hr
+      have hi' : i < answer.entries.val.length := by
+        rw [← moved_length ds s, ← hentries]; exact hi
+      have hx := moved_at (ds := ds) (s := s) (List.getElem?_eq_getElem hi')
+      rw [← hentries, List.getElem?_eq_getElem hi] at hx
+      rw [Option.some.inj hx, restated_reads] at hr
+      exact ha.before i hi' r hr
+    · intro e' he'
+      obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he'
+      replace hi : entries.val[i]? = some e' := hi
+      rw [hentries] at hi
+      have hil : i < answer.entries.val.length := by
+        rw [← moved_length ds s]; exact (List.getElem?_eq_some_iff.mp hi).1
+      have he : answer.entries.val[i]? = some answer.entries.val[i] := List.getElem?_eq_getElem hil
+      generalize answer.entries.val[i] = e at he
+      have hx := moved_at (ds := ds) (s := s) he
+      have hplace : e'.place = e.place := by
+        rw [Option.some.inj (hi.symm.trans hx), restated_place]
+      have hr : e'.reads = e.reads := by
+        rw [Option.some.inj (hi.symm.trans hx), restated_reads]
+      obtain ⟨node, frame, hn, hf, hscope, reads, hreads, hrule⟩ :=
+        ha.ruled e (List.mem_of_getElem? he)
+      have hnodup : ((moved ds s answer.entries.val).map (·.place)).Nodup := by
+        rw [moved_places]; exact ha.once
+      rw [hplace, hr]
+      refine ⟨node, frame, hn, hf, hscope, reads,
+        (show readPlaces entries.val _ = _ from hentries ▸ (hreadPlaces _).trans hreads), ?_⟩
+      show Rule p (atInstant request s) answer.frames.val (analysisAt entries.val) e.place
+        (reading e'.analysis) reads node.term
+      rw [hentries]
+      have hrr := moved_rule h ho hle hc he hn hreads hrule
+      rw [show analysisAt (moved ds s answer.entries.val) e.place = reading e'.analysis by
+        rw [← hplace]; exact analysisAt_entry hnodup hi] at hrr
+      exact hrr
+    · intro d hd
+      obtain ⟨hl, hos⟩ := ha.outlets d hd
+      refine ⟨hl, fun i o hi => ?_⟩
+      obtain ⟨n, hn, hp⟩ := hos i o hi
+      exact ⟨n, hn, (show (entries.val[n.val]?).map (·.place) = _ from
+        hentries ▸ (moved_place _ _ _ _).trans hp)⟩
+  · have hi := hsweep.2
+    refine ⟨hi.nodup, fun d hd o hod => (hat _).mpr (hi.roots d hd o hod), ?_, ?_⟩
+    · intro n hn e v pl he hv hh
+      replace he : entries.val[n.val]? = some e := he
+      rw [hentries] at he
+      exact (hat pl).mpr (hi.holds n hn e v pl ((hswept n hn).symm.trans he) hv hh)
+    · intro k n hk
+      obtain ⟨e, he, hb⟩ := hi.made k n hk
+      refine ⟨e, (show entries.val[n.val]? = some e from
+        hentries ▸ (hswept n (List.mem_of_getElem? hk)).trans he), ?_⟩
+      rcases hb with hb | ⟨j, m, e0, v, hj, hm, he0, hv, hh⟩
+      · exact .inl hb
+      · exact .inr ⟨j, m, e0, v, hj, hm, (show entries.val[m.val]? = some e0 from
+          hentries ▸ (hswept m (List.mem_of_getElem? hm)).trans he0), hv, hh⟩
+  · intro i e e' he he'
+    have hx := moved_at (ds := ds) (s := s) he
+    replace he' : entries.val[i]? = some e' := he'
+    rw [hentries] at he'
+    obtain rfl := Option.some.inj (he'.symm.trans hx)
+    refine ⟨restated_place _ _ _, restated_reads _ _ _, fun hd => ?_⟩
+    rw [ite_eq_right hd]
 
 end Lemma.Proofs.Constancy

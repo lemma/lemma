@@ -1,4 +1,5 @@
 import LemmaVerified.Approximations
+import LemmaVerified.Checking
 import LemmaVerified.Dates
 import LemmaVerified.Lists
 import LemmaVerified.Table
@@ -238,7 +239,7 @@ def AmountResult (op : Operator) (k T : Rules.Kind) : Prop :=
 theorem Row.same {op : Operator} {k T : Rules.Kind} (hk : Numeric k) (h : Row op [k, k] T) :
     AmountResult op k T := by
   unfold AmountResult
-  rcases hk with rfl | rfl <;> cases h <;> simp_all
+  rcases hk with rfl | rfl <;> cases h <;> simp_all <;> tauto
 
 theorem plainVal_amount (k : Amount) (q : ℚ) : PlainVal (Rules.amount k q) := by
   cases k <;> trivial
@@ -275,10 +276,10 @@ theorem arithmetic_spec {op : Operator} {k : Amount} {a b : rationals.Rational} 
         cases k <;> simp [applyPlain, Rules.arithmetic])
     · exact applies (exact_outcome (multiply_spec ha hb)) (by
         rw [apply_amounts (by simp [IsPlain])]
-        cases k <;> simp [applyPlain, Rules.arithmetic])
+        cases k <;> simp [applyPlain])
     · exact applies (divide_outcome ha hb) (by
         rw [apply_amounts (by simp [IsPlain])]
-        cases k <;> simp [applyPlain, Rules.arithmetic])
+        cases k <;> simp [applyPlain])
     · exact applies (round_outcome ha hb) (by
         rw [apply_amounts (by simp [IsPlain])]
         cases k <;> simp [applyPlain, Rules.arithmetic])
@@ -301,8 +302,7 @@ theorem arithmetic_spec {op : Operator} {k : Amount} {a b : rationals.Rational} 
       rcases hop with rfl | rfl | rfl | rfl | rfl <;>
         simp only [Rules.holds, Option.some.injEq] at hr <;> subst hr <;>
         cases k <;>
-        simp [applyPlain, Rules.arithmetic, compare_lt_iff_lt, compare_gt_iff_gt, compare_le_iff_le,
-          compare_ge_iff_ge, compare_eq_iff_eq]
+        simp [applyPlain, Rules.arithmetic, compare_lt_iff_lt, compare_gt_iff_gt]
     obtain ⟨r, hr⟩ : ∃ r, Rules.holds op (compare (Rational.value a) (Rational.value b)) = some r := by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hop
       rcases hop with rfl | rfl | rfl | rfl | rfl <;> exact ⟨_, rfl⟩
@@ -419,6 +419,30 @@ theorem single_spec {op : Operator} {a : rationals.Rational} {T : Rules.Kind} {k
 
 /-! ### Items -/
 
+theorem KindIs.number_of {i : Item} (h : KindIs i .Number) : ∃ q, i = .Number q ∧ Exact q := by
+  cases h with
+  | number h => exact ⟨_, rfl, h⟩
+
+theorem KindIs.ratio_of {i : Item} (h : KindIs i .Ratio) : ∃ q, i = .Ratio q ∧ Exact q := by
+  cases h with
+  | ratio h => exact ⟨_, rfl, h⟩
+
+theorem KindIs.date_of {i : Item} (h : KindIs i .Date) :
+    ∃ d, i = .Date d ∧ Calendar.ValidDate d := by
+  cases h with
+  | date h => exact ⟨_, rfl, h⟩
+
+/-- Two values of one ordered kind. -/
+theorem KindIs.comparable {a b : Item} {k : Rules.Kind} (ha : KindIs a k) (hb : KindIs b k)
+    (hk : Ordered k) : Comparable a b := by
+  cases ha with
+  | number ha => cases hb with | number hb => exact .number ha hb
+  | ratio ha => cases hb with | ratio hb => exact .ratio ha hb
+  | date ha => cases hb with | date hb => exact .date ha hb
+  | time => cases hb with | time => exact .time
+  | boolean => simp [Ordered] at hk
+  | text => simp [Ordered] at hk
+
 theorem unary_spec {op : Operator} {v : Item} {t T : Rules.Kind} (hv : KindIs v t)
     (hr : Row op [t] T) : primitives.unary op v ⦃ o => Applies op [item v] T o ⦄ := by
   unfold primitives.unary
@@ -466,12 +490,23 @@ theorem binary_spec {op : Operator} {v w : Item} {t u T : Rules.Kind} (hv : Kind
   have hq : ∀ q, item (.Ratio q) = Rules.amount .Ratio (Rational.value q) :=
     fun q => by simp [item, rational_eq]
   rcases Row.two hr with ⟨ht, hu⟩ | ⟨rfl, rfl, hop⟩
-  · cases hv <;> cases hw <;> first
-      | (simp [Numeric] at ht hu; done)
-      | (simp only [primitives.number_first, primitives.ratio_first, hn, hq]
-         first
-           | exact arithmetic_spec ((exact_iff _).mp ‹_›) ((exact_iff _).mp ‹_›) hr
-           | exact mixed_spec (by simp) ((exact_iff _).mp ‹_›) ((exact_iff _).mp ‹_›) hr)
+  · rcases ht with rfl | rfl <;> rcases hu with rfl | rfl
+    · obtain ⟨a, rfl, ha⟩ := hv.number_of
+      obtain ⟨b, rfl, hb⟩ := hw.number_of
+      simp only [primitives.number_first, hn]
+      exact arithmetic_spec ((exact_iff _).mp ha) ((exact_iff _).mp hb) hr
+    · obtain ⟨a, rfl, ha⟩ := hv.number_of
+      obtain ⟨b, rfl, hb⟩ := hw.ratio_of
+      simp only [primitives.number_first, hn, hq]
+      exact mixed_spec (by simp) ((exact_iff _).mp ha) ((exact_iff _).mp hb) hr
+    · obtain ⟨a, rfl, ha⟩ := hv.ratio_of
+      obtain ⟨b, rfl, hb⟩ := hw.number_of
+      simp only [primitives.ratio_first, hn, hq]
+      exact mixed_spec (by simp) ((exact_iff _).mp ha) ((exact_iff _).mp hb) hr
+    · obtain ⟨a, rfl, ha⟩ := hv.ratio_of
+      obtain ⟨b, rfl, hb⟩ := hw.ratio_of
+      simp only [primitives.ratio_first, hq]
+      exact arithmetic_spec ((exact_iff _).mp ha) ((exact_iff _).mp hb) hr
   · cases hv with
     | @boolean a => cases hw with
       | @boolean b =>
@@ -515,6 +550,18 @@ theorem binary_spec {op : Operator} {v w : Item} {t u T : Rules.Kind} (hv : Kind
           simp only [List.mem_cons, List.not_mem_nil, or_false] at hop'
           rcases hop' with rfl | rfl | rfl | rfl | rfl <;>
             simp [Rules.apply, approximates, applyDates, item, ho'] at his ⊢
+
+/-- The operators that take items, but for `range` and `member`. -/
+theorem two_items_eq {op : Operator} (h : op ≠ .Range) (h' : op ≠ .Member) (v w : Item) :
+    primitives.two_items op v w = primitives.binary op v w := by
+  cases op with
+  | Range => exact absurd rfl h
+  | Member => exact absurd rfl h'
+  | _ => rfl
+
+theorem Row.plain {op : Operator} {ks : List Rules.Kind} {T : Rules.Kind} (h : Row op ks T) :
+    op ≠ .Range ∧ op ≠ .Member := by
+  cases h <;> simp_all <;> constructor <;> rintro rfl <;> simp_all
 
 /-- `apply` on one value. -/
 theorem apply_one_eq {op : Operator} {vs : Slice Value} {v : Value} (h : vs.val = [v]) :
@@ -576,7 +623,10 @@ theorem apply_spec (U : Universe) (op : Operator) (vs : Slice Value) {ts : List 
         obtain ⟨i, rfl, hi⟩ := hv
         obtain ⟨j, rfl, hj⟩ := hw
         rw [hvs]
-        exact spec_mono (binary_spec hi hj hr) fin
+        have hp := Row.plain hr
+        refine spec_mono ?_ fin
+        simp only [primitives.apply_two, primitives.item_first, two_items_eq hp.1 hp.2]
+        exact binary_spec hi hj hr
 
 /-! ## Lists (7.10) -/
 
@@ -590,7 +640,9 @@ theorem append_outcome_spec (vs : Slice Value) {a b : alloc.vec.Vec Element}
   have hs := append_spec (alloc.vec.Vec.deref a) (alloc.vec.Vec.deref b) (by simpa using hl)
   step with hs as ⟨r, hr⟩
   rw [deref_val, deref_val] at hr
-  exact ⟨r, rfl, hr, by simp [Rules.apply, val, out, hr]⟩
+  refine ⟨r, rfl, hr, ?_⟩
+  rw [apply_plain (by simp [IsPlain]) (by simp [PlainVal, val])]
+  simp [applyPlain, val, out, hr]
 
 /-- `top` gives the first elements of a list, or a veto. -/
 theorem top_outcome_spec (vs : Slice Value) {a : alloc.vec.Vec Element} {q : rationals.Rational}
@@ -607,7 +659,8 @@ theorem top_outcome_spec (vs : Slice Value) {a : alloc.vec.Vec Element} {q : rat
   obtain ⟨h1, h2, h3⟩ := ho
   refine ⟨h3, fun U ks hks => ?_, ?_⟩
   · rcases h2 with ⟨r, rfl, -⟩ | rfl <;> simp at hks
-  · simp [Rules.apply, val, item, h1]
+  · rw [apply_plain (by simp [IsPlain]) (by simp [PlainVal, val, item])]
+    simp [applyPlain, val, item, h1]
 
 /-! ## Bases (7.11) -/
 
@@ -663,30 +716,244 @@ theorem bases_spec (vs : Slice Value) :
   rw [hr]
   simp
 
+/-- The operators that read the bases of their operands. -/
+def ReadsBases (op : Operator) : Prop := op ≠ .Range ∧ op ≠ .Member
+
 /-- `apply_bases` is `apply` on the bases. -/
-theorem apply_bases_of {op : Operator} {vs : Slice Value} {P : Outcome → Prop}
+theorem apply_bases_of {op : Operator} (hop : ReadsBases op) {vs : Slice Value}
+    {P : Outcome → Prop}
     (h : ∀ s : Slice Value, s.val = vs.val.map baseValue → primitives.apply op s ⦃ o => P o ⦄) :
     measures.apply_bases op vs ⦃ o => P o ⦄ := by
+  have hb : (do
+      let v ← measures.bases vs
+      primitives.apply op (alloc.vec.Vec.deref v)) ⦃ o => P o ⦄ := by
+    step with bases_spec vs as ⟨r, hr⟩
+    exact h _ (by rw [deref_val, hr])
   unfold measures.apply_bases
-  step with bases_spec vs as ⟨r, hr⟩
-  exact h _ (by rw [deref_val, hr])
+  cases op with
+  | Range => exact absurd rfl hop.1
+  | Member => exact absurd rfl hop.2
+  | _ => exact hb
 
-theorem applyBases_of {op : Operator} {vs : List Value} {o : Outcome}
+theorem applyBases_of {op : Operator} (hop : ReadsBases op) {vs : List Value} {o : Outcome}
     (h : Rules.apply op ((vs.map baseValue).map val) = some (out o)) :
     out o = Rules.applyBases op (vs.map val) := by
-  rw [Rules.applyBases, ← baseValue_map, h]
+  rw [Rules.applyBases, ite_eq_right (not_or.mpr hop), ← baseValue_map, h]
   rfl
+
+/-- `range` and `member` read their operands as they are. -/
+theorem apply_values_eq {op : Operator} (hop : op = .Range ∨ op = .Member) (vs : Slice Value) :
+    measures.apply_bases op vs = primitives.apply op vs := by
+  rcases hop with rfl | rfl <;> rfl
+
+theorem applyValues_eq {op : Operator} (hop : op = .Range ∨ op = .Member) (vs : List Val) :
+    Rules.applyBases op vs = (Rules.apply op vs).getD (.veto (.missing ∅)) := by
+  rw [Rules.applyBases, ite_eq_left hop]
 
 /-- 7.11: a primitive on values whose bases are of the kinds the operator takes. -/
 theorem apply_bases_spec (U : Universe) (op : Operator) (vs : Slice Value) {ts : List Rules.Kind}
     {T : Rules.Kind} (hv : List.Forall₂ ValueOfKind (vs.val.map baseValue) ts) (hr : Row op ts T) :
     measures.apply_bases op vs ⦃ o => WfOutcome U o ∧ OfKind o T ∧
       out o = Rules.applyBases op (vs.val.map val) ⦄ := by
-  refine apply_bases_of fun s hs => ?_
+  refine apply_bases_of (Row.plain hr) fun s hs => ?_
   refine spec_mono (apply_spec U op s (by rw [hs]; exact hv) hr) fun o ho => ?_
-  refine ⟨ho.1, ho.2.1, applyBases_of ?_⟩
+  refine ⟨ho.1, ho.2.1, applyBases_of (Row.plain hr) ?_⟩
   rw [← hs]
   exact ho.2.2
+
+/-! ### Dates -/
+
+theorem apply_gives {op : Operator} {vs : List Val} {P : Item → Prop} {o' : Out}
+    {x : Result Outcome} (hx : x ⦃ o => GivesItem P o' o ⦄) (ha : Rules.apply op vs = some o') :
+    x ⦃ o => (∀ U, WfOutcome U o) ∧ (∀ v, o = .Value v → ∃ i, v = .Item i ∧ P i) ∧
+      Rules.apply op vs = some (out o) ⦄ :=
+  spec_mono hx fun _ ho => ⟨ho.notMissing, ho.typed, by rw [ho.out, ha]⟩
+
+/-- `shift_duration` and `shift_calendar` (8.4). -/
+theorem shift_outcome_spec (U : Universe) {op : Operator}
+    (hop : op = .ShiftDuration ∨ op = .ShiftCalendar) (vs : Slice Value) {d : calendar.Date}
+    {w : Value} {q : rationals.Rational} (hvs : vs.val = [.Item (.Date d), w])
+    (hw : baseValue w = .Item (.Number q)) (hd : Calendar.ValidDate d) (hq : Exact q) :
+    measures.apply_bases op vs ⦃ o => WfOutcome U o ∧ OfKind o .Date ∧
+      out o = Rules.applyBases op (vs.val.map val) ⦄ := by
+  have hplain : ReadsBases op := by rcases hop with rfl | rfl <;> simp [ReadsBases]
+  have hqo := (exact_iff q).mp hq
+  refine apply_bases_of hplain fun s hs => ?_
+  have hs' : s.val = [.Item (.Date d), .Item (.Number q)] := by
+    rw [hs, hvs, List.map_cons, List.map_singleton, hw]
+    rfl
+  rw [apply_two_eq hs']
+  simp only [primitives.apply_two, primitives.item_first, two_items_eq hplain.1 hplain.2,
+    primitives.binary, dates.date_first]
+  have hfin : ∀ o, (∀ U, WfOutcome U o) ∧ OfKind o .Date ∧
+      Rules.apply op (s.val.map val) = some (out o) → WfOutcome U o ∧ OfKind o .Date ∧
+        out o = Rules.applyBases op (vs.val.map val) :=
+    fun o ho => ⟨ho.1 U, ho.2.1, applyBases_of hplain (by rw [← hs]; exact ho.2.2)⟩
+  refine spec_mono ?_ hfin
+  rw [hs']
+  rcases hop with rfl | rfl
+  · exact apply_gives (shift_duration_spec hd hqo)
+      (by simp [Rules.apply, approximates, applyDates, val, item, rational_eq])
+  · exact apply_gives (shift_calendar_spec hd hqo)
+      (by simp [Rules.apply, approximates, applyDates, val, item, rational_eq])
+
+/-- `span_duration` and `span_calendar` (8.4). -/
+theorem span_outcome_spec (U : Universe) {op : Operator}
+    (hop : op = .SpanDuration ∨ op = .SpanCalendar) (vs : Slice Value) {a b : calendar.Date}
+    (hvs : vs.val = [.Item (.Range ⟨.Date a, .Date b⟩)]) (ha : Calendar.ValidDate a)
+    (hb : Calendar.ValidDate b) (hab : Calendar.instant a ≤ Calendar.instant b) :
+    measures.apply_bases op vs ⦃ o => WfOutcome U o ∧ OfKind o .Number ∧
+      out o = Rules.applyBases op (vs.val.map val) ⦄ := by
+  have hplain : ReadsBases op := by rcases hop with rfl | rfl <;> simp [ReadsBases]
+  refine apply_bases_of hplain fun s hs => ?_
+  have hs' : s.val = [.Item (.Range ⟨.Date a, .Date b⟩)] := by
+    rw [hs, hvs]
+    rfl
+  rw [apply_one_eq hs']
+  have hfin : ∀ o, (∀ U, WfOutcome U o) ∧ OfKind o .Number ∧
+      Rules.apply op (s.val.map val) = some (out o) → WfOutcome U o ∧ OfKind o .Number ∧
+        out o = Rules.applyBases op (vs.val.map val) :=
+    fun o ho => ⟨ho.1 U, ho.2.1, applyBases_of hplain (by rw [← hs]; exact ho.2.2)⟩
+  refine spec_mono ?_ hfin
+  rw [hs']
+  rcases hop with rfl | rfl
+  · exact apply_gives (span_duration_spec ha hb)
+      (by simp [Rules.apply, approximates, applyDates, val, item, endVal])
+  · exact apply_gives (span_calendar_spec ha hb hab)
+      (by simp [Rules.apply, approximates, applyDates, val, item, endVal])
+
+/-- The calendar year, month or week of a date (8.4). -/
+theorem calendar_outcome_spec {op : Operator}
+    (hop : op = .CalendarYear ∨ op = .CalendarMonth ∨ op = .CalendarWeek) (vs : Slice Value)
+    {d : calendar.Date} (hvs : vs.val = [.Item (.Date d)]) (hd : Calendar.ValidDate d) :
+    measures.apply_bases op vs ⦃ o => (∀ U, WfOutcome U o) ∧
+      (∀ v, o = .Value v → ∃ i, v = .Item i ∧ IsDateRange i) ∧
+      out o = Rules.applyBases op (vs.val.map val) ⦄ := by
+  have hplain : ReadsBases op := by rcases hop with rfl | rfl | rfl <;> simp [ReadsBases]
+  refine apply_bases_of hplain fun s hs => ?_
+  have hs' : s.val = [.Item (.Date d)] := by rw [hs, hvs]; rfl
+  rw [apply_one_eq hs']
+  refine spec_mono (calendar_outcome hd hop) ?_
+  rintro o ⟨o', ho', ho⟩
+  refine ⟨ho.notMissing, ho.typed, applyBases_of hplain ?_⟩
+  rw [← hs, hs', ho.out, ← ho']
+  rcases hop with rfl | rfl | rfl <;>
+    simp [Rules.apply, approximates, applyDates, calendarOut, val, item]
+
+/-! ## Ranges (7.12) -/
+
+/-- The order of two values in the other direction. -/
+theorem compareVals_reverse (a b : Val) :
+    compareVals b a = (compareVals a b).map Ordering.swap := by
+  have h1 : ∀ x y : ℚ, (compare x y).swap = compare y x :=
+    fun _ _ => Std.OrientedOrd.eq_swap.symm
+  have h2 : ∀ x y : Int, (compare x y).swap = compare y x :=
+    fun _ _ => Std.OrientedOrd.eq_swap.symm
+  cases a <;> cases b <;> simp only [compareVals, Option.map_none, Option.map_some, h1, h2]
+  split_ifs <;> simp_all
+
+/-- An item of an ordered kind as an end. -/
+theorem Comparable.ends {a b : Item} (h : Comparable a b) :
+    primitives.end_of a ⦃ e => endItem e = a ⦄ ∧ primitives.end_of b ⦃ e => endItem e = b ⦄ := by
+  cases h <;> simp [primitives.end_of, rational_clone_eq, measure_clone, endItem]
+
+theorem end_item_spec (e : End) : primitives.end_item e ⦃ i => i = endItem e ⦄ := by
+  cases e <;> simp [primitives.end_item, rational_clone_eq, measure_clone, endItem]
+
+/-- A range between two values, with its ends in order. -/
+def IsRangeOf (a b i : Item) : Prop :=
+  ∃ x : answers.Range, i = .Range x ∧ OrderedRange x ∧
+    ((endItem x.lower = a ∧ endItem x.upper = b) ∨ (endItem x.lower = b ∧ endItem x.upper = a))
+
+theorem range_spec {a b : Item} (h : Comparable a b) {o : Ordering}
+    (ho : compareVals (item a) (item b) = some o) (hne : o ≠ .gt) :
+    primitives.range a b ⦃ r => GivesItem (IsRangeOf a b) (.value (.range (item a) (item b))) r ⦄ := by
+  unfold primitives.range
+  step with h.ends.1 as ⟨l, hl⟩
+  step with h.ends.2 as ⟨u, hu⟩
+  refine ⟨fun U ks h => by simp at h, fun v hv => ?_, ?_⟩
+  · cases hv
+    refine ⟨_, rfl, _, rfl, ⟨o, ?_, hne⟩, .inl ⟨hl, hu⟩⟩
+    rw [← item_endItem, ← item_endItem, hl, hu, ho]
+  · rw [← hl, ← hu, item_endItem, item_endItem]
+    rfl
+
+theorem Comparable.symm {a b : Item} (h : Comparable a b) : Comparable b a := by
+  cases h with
+  | number ha hb => exact .number hb ha
+  | ratio ha hb => exact .ratio hb ha
+  | measure ha hb => exact .measure hb ha
+  | date ha hb => exact .date hb ha
+  | time => exact .time
+
+/-- `range`: the two values as ends, the lesser as the lower one. -/
+theorem range_of_spec {a b : Item} (h : Comparable a b) : primitives.range_of a b ⦃ o =>
+    ∃ o', Rules.apply .Range [item a, item b] = some o' ∧ GivesItem (IsRangeOf a b) o' o ⦄ := by
+  unfold primitives.range_of
+  step with compare_items_spec h as ⟨o, ho⟩
+  have happ : ∀ x, compareVals (item a) (item b) = x → Rules.apply .Range [item a, item b] =
+      some (match x with
+        | none => .veto (.computation .NoOrdering)
+        | some .gt => .value (.range (item b) (item a))
+        | some _ => .value (.range (item a) (item b))) := by
+    rintro x rfl
+    simp only [Rules.apply, approximates, applyDates, Option.none_or, Option.some_or]
+    rfl
+  cases o with
+  | none =>
+    exact spec_mono (gives_item_veto _ _) fun r hr => ⟨_, happ none ho.symm, hr⟩
+  | some o =>
+    cases o with
+    | Less =>
+      exact spec_mono (range_spec h ho.symm (by simp [orderingOf])) fun r hr =>
+        ⟨_, happ (some .lt) ho.symm, hr⟩
+    | Equal =>
+      exact spec_mono (range_spec h ho.symm (by simp [orderingOf])) fun r hr =>
+        ⟨_, happ (some .eq) ho.symm, hr⟩
+    | Greater =>
+      have hb : compareVals (item b) (item a) = some .lt := by
+        rw [compareVals_reverse, ← ho]
+        rfl
+      refine spec_mono (range_spec h.symm hb (by simp)) fun r hr =>
+        ⟨_, happ (some .gt) ho.symm, hr.mono ?_⟩
+      rintro i ⟨x, hx, hor, hends⟩
+      exact ⟨x, hx, hor, hends.symm⟩
+
+theorem is_within_spec (l u : Option naturals.Order) : primitives.is_within l u ⦃ o =>
+    Gives .Boolean (match l.map orderingOf, u.map orderingOf with
+      | some l, some h => .value (.boolean (decide (l ≠ .gt ∧ h = .gt)))
+      | _, _ => .veto (.computation .NoOrdering)) o ⦄ := by
+  unfold primitives.is_within
+  cases l with
+  | none => exact gives_veto _ _
+  | some l =>
+    cases u with
+    | none => exact gives_veto _ _
+    | some u =>
+      have hb : ∀ b, b = decide (orderingOf l ≠ .gt ∧ orderingOf u = .gt) →
+          primitives.boolean b ⦃ o => Gives .Boolean (.value (.boolean
+            (decide (orderingOf l ≠ .gt ∧ orderingOf u = .gt)))) o ⦄ := by
+        rintro b rfl
+        exact gives_boolean _
+      cases l <;> cases u <;>
+        simp only [primitives.is_greater, Std.bind_ok, Bool.false_eq_true, ite_false, ite_true] <;>
+        exact hb _ (by simp [orderingOf])
+
+/-- `member`: at or after the lower end, and before the upper end. -/
+theorem member_spec {a : Item} {x : answers.Range} (hl : Comparable (endItem x.lower) a)
+    (hu : Comparable (endItem x.upper) a) : primitives.member a x ⦃ o =>
+    Applies .Member [item a, item (.Range x)] .Boolean o ⦄ := by
+  unfold primitives.member
+  step with end_item_spec x.lower as ⟨i, hi⟩
+  rw [hi]
+  step with compare_items_spec hl as ⟨o, ho⟩
+  step with end_item_spec x.upper as ⟨j, hj⟩
+  rw [hj]
+  step with compare_items_spec hu as ⟨o', ho'⟩
+  refine applies (is_within_spec o o') ?_
+  rw [ho, ho', item_endItem, item_endItem, item]
+  simp only [Rules.apply, approximates, applyDates, Option.none_or, Option.some_or]
+  rfl
 
 /-! ## The primitives with their types (6.3) -/
 
@@ -700,6 +967,10 @@ theorem ItemIs.kind {p : Program} {frames : List Frame} {n : Nat} {i : Item} {T 
   | instance' => simp [baseKind] at hk
   | row => simp [baseKind] at hk
   | measure => simp [baseKind] at hk
+  | text h => rw [h] at hk; cases hk; exact .text
+  | date h hd => rw [h] at hk; cases hk; exact .date hd
+  | time h ht => rw [h] at hk; cases hk; exact .time ht
+  | range => simp [baseKind] at hk
 
 /-- A value of a type with a kind is an item of the kind. -/
 theorem ValueIs.kind {p : Program} {frames : List Frame} {key : Key} {v : Value} {T : Ty}
@@ -728,10 +999,8 @@ theorem ValueIs.measure_of {p : Program} {frames : List Frame} {key : Key} {v : 
   | item _ h =>
     rw [hb] at h
     cases h with
-    | boolean h => simp [baseKind] at h
-    | number h => simp [baseKind] at h
-    | ratio h => simp [baseKind] at h
     | measure hf hx ho => exact ⟨_, rfl, hf, hx, ho⟩
+    | _ h => simp [baseKind] at h
   | list h => exact absurd hl h
 
 /-- A measure is of every measure type of its family and with its owner. -/
@@ -777,10 +1046,10 @@ theorem MeasuresTyped.row {p : Program} {op : Operator} {es : List Usize} {T : T
       (.cons (.inr ⟨rfl, n', t', hn', ht', trivial⟩) .nil), ?_, hT⟩
     simp only [Comparison, List.mem_cons, List.not_mem_nil, or_false] at hc
     rcases hc with rfl | rfl | rfl | rfl | rfl
-    · exact .ordering (by simp) (.inl rfl)
-    · exact .ordering (by simp) (.inl rfl)
-    · exact .ordering (by simp) (.inl rfl)
-    · exact .ordering (by simp) (.inl rfl)
+    · exact .ordering (by simp) (by simp [Ordered])
+    · exact .ordering (by simp) (by simp [Ordered])
+    · exact .ordering (by simp) (by simp [Ordered])
+    · exact .ordering (by simp) (by simp [Ordered])
     · exact .is
   · exact ⟨[k, l], .Number, .cons ha (.cons hb .nil), hr, hT⟩
 
@@ -796,6 +1065,57 @@ theorem ValueOfKind.valueIs {p : Program} {frames : List Frame} {key : Key} {v :
   | boolean => exact .boolean hk
   | number hr => exact .number hk hr
   | ratio hr => exact .ratio hk hr
+  | text => exact .text hk
+  | date hd => exact .date hk hd
+  | time ht => exact .time hk ht
+
+/-- A value of a range type is a range. Its ends are of the type of the ends, and in order. -/
+theorem ValueIs.range_of {p : Program} {frames : List Frame} {key : Key} {v : Value} {T : Ty}
+    {t : EndType} (h : ValueIs p frames key v T) (ht : IsRange T t) :
+    ∃ x : answers.Range, v = .Item (.Range x) ∧
+      ItemIs p frames key.inst (endItem x.lower) (endBase t) ∧
+      ItemIs p frames key.inst (endItem x.upper) (endBase t) ∧ OrderedRange x := by
+  obtain ⟨hl, hb⟩ := ht
+  cases h with
+  | item _ h =>
+    rw [hb] at h
+    cases h with
+    | range h1 h2 ho => exact ⟨_, rfl, h1, h2, ho⟩
+    | _ h => simp [baseKind] at h
+  | list h => exact absurd hl h
+
+/-- A value of a type that is of no lists is an item. -/
+theorem ValueIs.item_of {p : Program} {frames : List Frame} {key : Key} {v : Value} {T : Ty}
+    (h : ValueIs p frames key v T) (hl : T.list = none) :
+    ∃ i, v = .Item i ∧ ItemIs p frames key.inst i T.base := by
+  cases h with
+  | item _ h => exact ⟨_, rfl, h⟩
+  | list hn => exact absurd hl hn
+
+/-- Two values of the type of the ends of a range have an order, if their offsets are equal. -/
+theorem ItemIs.comparable {p : Program} {frames : List Frame} {n m : Nat} {a b : Item}
+    {x : EndType} (ha : ItemIs p frames n a (endBase x)) (hb : ItemIs p frames m b (endBase x)) :
+    Comparable a b := by
+  cases x with
+  | Measure t =>
+    cases ha with
+    | measure _ ha _ =>
+      cases hb with
+      | measure _ hb _ => exact .measure ha hb
+      | _ h => simp [baseKind, endBase] at h
+    | _ h => simp [baseKind, endBase] at h
+  | Number => exact (ha.kind rfl).comparable (hb.kind rfl) (by simp [Ordered])
+  | Ratio => exact (ha.kind rfl).comparable (hb.kind rfl) (by simp [Ordered])
+  | Date => exact (ha.kind rfl).comparable (hb.kind rfl) (by simp [Ordered])
+  | Time => exact (ha.kind rfl).comparable (hb.kind rfl) (by simp [Ordered])
+
+/-- A value of a range type of dates is a range of two valid dates, in order. -/
+theorem ItemIs.ofDates {p : Program} {frames : List Frame} {n : Nat} {i : Item}
+    (h : IsDateRange i) : ItemIs p frames n i (.Range .Date) := by
+  obtain ⟨a, b, rfl, ha, hb, hab⟩ := h
+  refine .range (.date rfl ha) (.date rfl hb) ⟨_, rfl, ?_⟩
+  rw [ne_eq, compare_gt_iff_gt]
+  exact not_lt.mpr hab
 
 /-- A value of a list type is a list. -/
 theorem ValueIs.list_of {p : Program} {frames : List Frame} {key : Key} {v : Value} {T : Ty}
@@ -843,8 +1163,134 @@ theorem primitive_outcome (U : Universe) {p : Program} {frames : List Frame} {ke
         cases hn'
         cases hm'
         exact ⟨_, _, _, _, rfl, hn, hvn, hm, hvm, hln, hlm⟩
+  have hone : ∀ a, es = [a] → ∃ v n, vs.val = [v] ∧
+      p.terms.val[a.val]? = some n ∧ ValueIs p frames key v n.ty := by
+    rintro a rfl
+    generalize hvs : vs.val = l at hv
+    cases hv with
+    | cons h hv =>
+      cases hv
+      obtain ⟨n, hn, hvn⟩ := h
+      exact ⟨_, _, rfl, hn, hvn⟩
+  have hend : ∀ op, op = .Lower ∨ op = .Upper → EndTyped p es T →
+      measures.apply_bases op vs ⦃ o => WfOutcome U o ∧ OutcomeIs p frames key o T ∧
+        out o = Rules.applyBases op (vs.val.map val) ⦄ := by
+    rintro op hop ⟨e, hes, hT, n, x, hn, hx, hfit⟩
+    obtain ⟨v, n', hvs, hn', hvn⟩ := hone e hes
+    rw [hn] at hn'
+    cases hn'
+    obtain ⟨r, rfl, hl, hu, -⟩ := hvn.range_of hx
+    have hplain : ReadsBases op := by rcases hop with rfl | rfl <;> simp [ReadsBases]
+    refine apply_bases_of hplain fun s hs => ?_
+    have hs' : s.val = [.Item (.Range r)] := by rw [hs, hvs]; rfl
+    rw [apply_one_eq hs']
+    have hend' : ∀ e : End, ItemIs p frames key.inst (endItem e) (endBase x) →
+        Rules.apply op (s.val.map val) = some (.value (endVal e)) →
+        (do let i ← primitives.end_item e
+            ok (Outcome.Value (.Item i))) ⦃ o => WfOutcome U o ∧ OutcomeIs p frames key o T ∧
+          out o = Rules.applyBases op (vs.val.map val) ⦄ := by
+      intro e he ha
+      step with end_item_spec e as ⟨i, hi⟩
+      subst hi
+      refine ⟨fun ks hks => by simp at hks, fun v hv => ?_, applyBases_of hplain ?_⟩
+      · cases hv
+        exact .item hT (he.lift hfit (.inr rfl))
+      · rw [← hs, ha, ← item_endItem]
+        rfl
+    rcases hop with rfl | rfl
+    · exact hend' r.lower hl (by rw [hs']; simp [Rules.apply, approximates, applyDates, val, item])
+    · exact hend' r.upper hu (by rw [hs']; simp [Rules.apply, approximates, applyDates, val, item])
+  have hshift : ∀ op kind, op = .ShiftDuration ∨ op = .ShiftCalendar → ShiftTyped p es kind T →
+      measures.apply_bases op vs ⦃ o => WfOutcome U o ∧ OutcomeIs p frames key o T ∧
+        out o = Rules.applyBases op (vs.val.map val) ⦄ := by
+    rintro op kind hop ⟨hT, a, b, hes, ⟨n, hn, hnk⟩, m, t, hm, hmt, -⟩
+    obtain ⟨v, w, n', m', hvs, hn', hvn, hm', hvm, -, -⟩ := hpair a b hes
+    rw [hn] at hn'
+    rw [hm] at hm'
+    cases hn'
+    cases hm'
+    obtain ⟨i, rfl, hi⟩ := hvn.kind hnk
+    obtain ⟨d, rfl, hd⟩ := hi.date_of
+    obtain ⟨x, rfl, -, hx, -⟩ := hvm.measure_of hmt
+    refine spec_mono (shift_outcome_spec U hop vs hvs rfl hd hx) fun o ho => ?_
+    exact ⟨ho.1, fun v hov => ValueOfKind.valueIs (ho.2.1 v hov) hT, ho.2.2⟩
+  have hcalendar : ∀ op, op = .CalendarYear ∨ op = .CalendarMonth ∨ op = .CalendarWeek →
+      CalendarTyped p es T →
+      measures.apply_bases op vs ⦃ o => WfOutcome U o ∧ OutcomeIs p frames key o T ∧
+        out o = Rules.applyBases op (vs.val.map val) ⦄ := by
+    rintro op hop ⟨e, hes, ⟨n, hn, hnk⟩, hT, hTb⟩
+    obtain ⟨v, n', hvs, hn', hvn⟩ := hone e hes
+    rw [hn] at hn'
+    cases hn'
+    obtain ⟨i, rfl, hi⟩ := hvn.kind hnk
+    obtain ⟨d, rfl, hd⟩ := hi.date_of
+    refine spec_mono (calendar_outcome_spec hop vs hvs hd) fun o ho => ?_
+    refine ⟨ho.1 U, fun v hov => ?_, ho.2.2⟩
+    obtain ⟨i, rfl, hi⟩ := ho.2.1 v hov
+    exact .item hT (by rw [hTb]; exact .ofDates hi)
+  have hmember : ∀ v x, vs.val = [.Item v, .Item (.Range x)] → Comparable (endItem x.lower) v →
+      Comparable (endItem x.upper) v → kindOfType T = some .Boolean →
+      measures.apply_bases .Member vs ⦃ o => WfOutcome U o ∧ OutcomeIs p frames key o T ∧
+        out o = Rules.applyBases .Member (vs.val.map val) ⦄ := by
+    intro v x hvs hl hu hT
+    rw [apply_values_eq (.inr rfl), apply_two_eq hvs, applyValues_eq (.inr rfl), hvs]
+    refine spec_mono (member_spec hl hu) ?_
+    rintro o ⟨o', ho', ho⟩
+    refine ⟨ho.notMissing U, fun v hv => ValueOfKind.valueIs (ho.typed v hv) hT, ?_⟩
+    rw [List.map_cons, List.map_singleton, val, val, ho', ho.out]
+    rfl
   cases op with
+  | Range =>
+    obtain ⟨a, b, x, hes, hT, ⟨n, hn, hna⟩, m, hm, hmb⟩ := ht
+    obtain ⟨v, w, n', m', hvs, hn', hvn, hm', hvm, -, -⟩ := hpair a b hes
+    rw [hn] at hn'
+    rw [hm] at hm'
+    cases hn'
+    cases hm'
+    obtain ⟨i, rfl, hi⟩ := (hvn.subtype hna).item_of rfl
+    obtain ⟨j, rfl, hj⟩ := (hvm.subtype hmb).item_of rfl
+    rw [apply_values_eq (.inl rfl), apply_two_eq hvs, applyValues_eq (.inl rfl), hvs]
+    refine spec_mono (range_of_spec (hi.comparable hj)) ?_
+    rintro o ⟨o', ho', ho⟩
+    refine ⟨ho.notMissing U, fun v hv => ?_, ?_⟩
+    · obtain ⟨r, rfl, y, rfl, hord, hends⟩ := ho.typed v hv
+      refine .item hT.1 ?_
+      rw [hT.2]
+      rcases hends with ⟨h1, h2⟩ | ⟨h1, h2⟩
+      · exact .range (by rw [h1]; exact hi) (by rw [h2]; exact hj) hord
+      · exact .range (by rw [h1]; exact hj) (by rw [h2]; exact hi) hord
+    · rw [List.map_cons, List.map_singleton, val, val, ho', ho.out]
+      rfl
+  | Lower => exact hend _ (.inl rfl) ht
+  | Upper => exact hend _ (.inr rfl) ht
+  | ShiftDuration => exact hshift _ _ (.inl rfl) ht
+  | ShiftCalendar => exact hshift _ _ (.inr rfl) ht
+  | CalendarYear => exact hcalendar _ (.inl rfl) ht
+  | CalendarMonth => exact hcalendar _ (.inr (.inl rfl)) ht
+  | CalendarWeek => exact hcalendar _ (.inr (.inr rfl)) ht
+  | Member =>
+    obtain ⟨hT, a, b, hes, ⟨k, x, ⟨n, hn, hnk⟩, hk, m, y, hm, hmy, rfl, hxk⟩ |
+      ⟨n, t, hn, hnt, m, y, hm, hmy, t', rfl, -⟩⟩ := ht
+    · obtain ⟨v, w, n', m', hvs, hn', hvn, hm', hvm, -, -⟩ := hpair a b hes
+      rw [hn] at hn'
+      rw [hm] at hm'
+      cases hn'
+      cases hm'
+      obtain ⟨i, rfl, hi⟩ := hvn.kind hnk
+      obtain ⟨r, rfl, hl, hu, -⟩ := hvm.range_of hmy
+      exact hmember i r hvs ((hl.kind hxk).comparable hi hk) ((hu.kind hxk).comparable hi hk) hT
+    · obtain ⟨v, w, n', m', hvs, hn', hvn, hm', hvm, -, -⟩ := hpair a b hes
+      rw [hn] at hn'
+      rw [hm] at hm'
+      cases hn'
+      cases hm'
+      obtain ⟨q, rfl, -, hq, -⟩ := hvn.measure_of hnt
+      obtain ⟨⟨lower, upper⟩, rfl, hl, hu, -⟩ := hvm.range_of hmy
+      obtain ⟨l, rfl, -, hlx, -⟩ := ItemIs.end_measure hl
+      obtain ⟨u, rfl, -, hux, -⟩ := ItemIs.end_measure hu
+      exact hmember _ _ hvs (.measure hlx hq) (.measure hux hq) hT
   | Append =>
+    have hplain : ReadsBases .Append := by simp [ReadsBases]
     obtain ⟨a, b, n, m, hes, hn, hm, hT, hnl, hml, hnb, hmb, hlen⟩ := ht
     obtain ⟨v, w, n', m', hvs, hn', hvn, hm', hvm, hln, hlm⟩ := hpair a b hes
     rw [hn] at hn'
@@ -854,11 +1300,11 @@ theorem primitive_outcome (U : Universe) {p : Program} {frames : List Frame} {ke
     obtain ⟨x, rfl, hxl, hxe⟩ := hvn.list_of hnl
     obtain ⟨y, rfl, hyl, hye⟩ := hvm.list_of hml
     have hmax : x.val.length + y.val.length ≤ Usize.max := by scalar_tac
-    refine apply_bases_of fun s hs => ?_
+    refine apply_bases_of hplain fun s hs => ?_
     have hs' : s.val = [.List x, .List y] := by rw [hs, hvs]; rfl
     refine spec_mono (append_outcome_spec s hs' hmax) ?_
     rintro o ⟨r, rfl, hr, ho⟩
-    refine ⟨fun ks hks => by simp at hks, fun v hv => ?_, applyBases_of (by rw [← hs, ho])⟩
+    refine ⟨fun ks hks => by simp at hks, fun v hv => ?_, applyBases_of hplain (by rw [← hs, ho])⟩
     cases hv
     refine .list hT (by rw [hr, List.length_append]; omega) fun e he => ?_
     rw [hr, List.mem_append] at he
@@ -866,6 +1312,7 @@ theorem primitive_outcome (U : Universe) {p : Program} {frames : List Frame} {ke
     · exact (hxe e he).lift (fun _ hx => hx) hnb (.inr rfl)
     · exact (hye e he).lift (fun _ hx => hx) hmb (.inr rfl)
   | Top =>
+    have hplain : ReadsBases .Top := by simp [ReadsBases]
     obtain ⟨a, b, hes, hT, ⟨n, hn, hsub⟩, m, hm, hmk⟩ := ht
     obtain ⟨v, w, n', m', hvs, hn', hvn, hm', hvm, hln, -⟩ := hpair a b hes
     rw [hn] at hn'
@@ -877,10 +1324,10 @@ theorem primitive_outcome (U : Universe) {p : Program} {frames : List Frame} {ke
     obtain ⟨i, rfl, hi⟩ := hvm.kind hmk
     cases hi with
     | @number r hq =>
-      refine apply_bases_of fun s hs => ?_
+      refine apply_bases_of hplain fun s hs => ?_
       have hs' : s.val = [.List x, .Item (.Number r)] := by rw [hs, hvs]; rfl
       refine spec_mono (top_outcome_spec s hs' hq (by omega)) fun o ho => ?_
-      refine ⟨ho.2.1 U, fun v hv => ?_, applyBases_of (by rw [← hs, ho.2.2])⟩
+      refine ⟨ho.2.1 U, fun v hv => ?_, applyBases_of hplain (by rw [← hs, ho.2.2])⟩
       obtain ⟨r', rfl, hr⟩ := ho.1 v hv
       refine .list hT ?_ fun e he => ?_
       · exact hr.length_le.trans (hxl.trans (lengthOf_subtype hsub))

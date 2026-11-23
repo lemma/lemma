@@ -1,4 +1,5 @@
 import Generated.LemmaCore
+import LemmaVerified.CalendarMonths
 import LemmaVerified.Library
 
 /-! The rules of `CORE.md` as statements: what they say of the generated types. -/
@@ -13,7 +14,8 @@ abbrev Kind := operators.Kind
 
 deriving instance DecidableEq for Place, Message, VetoKind, Operator, Scope, Predicate, Provider
 deriving instance DecidableEq for Amount, Total, Sizing, Root, Magnitude, Declarer
-deriving instance DecidableEq for ListOperator, Each
+deriving instance DecidableEq for ListOperator, Each, FamilyKind, calendar.Date, calendar.Time
+deriving instance DecidableEq for WrittenDate, WrittenTime
 deriving instance DecidableEq for operators.Kind, Branch, Argument, Binding, Origin
 deriving instance DecidableEq for Site, Premise, Rejection, intake.Fault, intake.Owner
 
@@ -64,6 +66,10 @@ inductive Val where
   | instance (frame : Usize)
   /-- A magnitude in the base unit of a family, and the owner. -/
   | measure (magnitude : ℚ) (family : Usize) (owner : Option Usize)
+  | text (points : List U32)
+  | date (d : calendar.Date)
+  | time (t : calendar.Time)
+  | range (lower upper : Val)
   | list (elements : List Thunk)
 
 /-- An element of a list, or what a variable is bound to: a thunk (7.1). -/
@@ -73,12 +79,25 @@ inductive Thunk where
 
 end
 
+def measureVal (m : Measure) : Val := .measure (rational m.magnitude) m.family m.owner
+
+def endVal : End → Val
+  | .Number r => .number (rational r)
+  | .Ratio r => .ratio (rational r)
+  | .Date d => .date d
+  | .Time t => .time t
+  | .Measure m => measureVal m
+
 def item : Item → Val
   | .Boolean b => .boolean b
   | .Number r => .number (rational r)
   | .Ratio r => .ratio (rational r)
   | .Instance i => .instance i
-  | .Measure m => .measure (rational m.magnitude) m.family m.owner
+  | .Measure m => measureVal m
+  | .Text t => .text t.val
+  | .Date d => .date d
+  | .Time t => .time t
+  | .Range x => .range (endVal x.lower) (endVal x.upper)
 
 def element : Element → Thunk
   | .Ready i => .ready (item i)
@@ -421,8 +440,179 @@ noncomputable def top (es : List Thunk) (q : ℚ) : Out :=
   if ∃ n : ℕ, q = n then .value (.list (es.take q.num.toNat))
   else .veto (.computation .CountNotWhole)
 
+/-! ### Texts, dates and times (3.4, 8.4) -/
+
+/-- The order of the bases of two values of one ordered kind, when they have one (8.1). -/
+noncomputable def compareVals : Val → Val → Option Ordering
+  | .number a, .number b => some (compare a b)
+  | .ratio a, .ratio b => some (compare a b)
+  | .measure a _ _, .measure b _ _ => some (compare a b)
+  | .date a, .date b => some (compare (Proofs.Calendar.instant a) (Proofs.Calendar.instant b))
+  | .time a, .time b => if a.offset = b.offset then some (compare a.micros.val b.micros.val)
+      else none
+  | _, _ => none
+
+/-- The operators of an order (8.2), but for equality. -/
+def holds : Operator → Ordering → Option Bool
+  | .Less, o => some (o = .lt)
+  | .AtMost, o => some (o ≠ .gt)
+  | .Greater, o => some (o = .gt)
+  | .AtLeast, o => some (o ≠ .lt)
+  | .Is, o => some (o = .eq)
+  | _, _ => none
+
+/-- An operator of an order, or the veto of values without one. -/
+def ordered (op : Operator) (o : Option Ordering) : Option Out :=
+  match o with
+  | some o => (holds op o).map fun b => .value (.boolean b)
+  | none => (holds op .eq).map fun _ => .veto (.computation .NoOrdering)
+
+open Classical in
+/-- A date with a property, or the veto that there is none. -/
+noncomputable def dateOut (P : calendar.Date → Prop) : Out :=
+  if h : ∃ d, P d then .value (.date h.choose) else .veto (.computation .DateOutOfRange)
+
+open Classical in
+/-- A range of dates with a property, or the veto that there is none. -/
+noncomputable def dateRangeOut (P : calendar.DateRange → Prop) : Out :=
+  if h : ∃ x, P x then .value (.range (.date h.choose.low) (.date h.choose.high))
+  else .veto (.computation .DateOutOfRange)
+
+/-- 8.4: a date moved by microseconds. -/
+structure ShiftedBy (d : calendar.Date) (n : Int) (s : calendar.Date) : Prop where
+  valid : Proofs.Calendar.ValidDate s
+  form : ¬ Proofs.Calendar.IsDay s
+  offset : Proofs.Calendar.offset s = Proofs.Calendar.offset d
+  instant : Proofs.Calendar.instant s = Proofs.Calendar.instant d + n
+
+/-- 8.4: a date moved by months, with the day clamped to the last day of the month. -/
+structure MovedBy (d : calendar.Date) (n : Int) (s : calendar.Date) : Prop where
+  valid : Proofs.Calendar.ValidDate s
+  civil : ∀ c, Proofs.Calendar.IsCivil (Proofs.Calendar.dayOf d) c →
+    Proofs.Calendar.IsCivil (Proofs.Calendar.dayOf s) (c.plusMonths n)
+  form : Proofs.Calendar.IsDay s ↔ Proofs.Calendar.IsDay d
+  offset : Proofs.Calendar.offset s = Proofs.Calendar.offset d
+  time : Proofs.Calendar.timeOf s = Proofs.Calendar.timeOf d
+
+open Classical in
+/-- `shift_duration`. -/
+noncomputable def shiftDuration (d : calendar.Date) (q : ℚ) : Out :=
+  if ∃ n : Int, q * 1000000 = n then dateOut (ShiftedBy d (q * 1000000).num)
+  else .veto (.computation .NotMicroseconds)
+
+open Classical in
+/-- `shift_calendar`. -/
+noncomputable def shiftCalendar (d : calendar.Date) (q : ℚ) : Out :=
+  if ∃ n : Int, q = n then dateOut (MovedBy d q.num)
+  else .veto (.computation .NotMonths)
+
+/-- `span_duration`: the seconds from one date to another. -/
+def spanDuration (a b : calendar.Date) : ℚ :=
+  ((Proofs.Calendar.instant b - Proofs.Calendar.instant a : Int) : ℚ) / 1000000
+
+/-- `span_calendar`: the greatest number of months by which the first date moves to one that is not
+after the second. -/
+def IsSpan (a b : calendar.Date) (n : Int) : Prop :=
+  (∃ s, MovedBy a n s ∧ Proofs.Calendar.instant s ≤ Proofs.Calendar.instant b) ∧
+  ∀ m s, MovedBy a m s → Proofs.Calendar.instant s ≤ Proofs.Calendar.instant b → m ≤ n
+
+open Classical in
+noncomputable def spanCalendar (a b : calendar.Date) : ℚ :=
+  if h : ∃ n, IsSpan a b n then h.choose else 0
+
+/-- `to_time`. -/
+def IsTimeOf (d : calendar.Date) (t : calendar.Time) : Prop :=
+  t.micros.val = Proofs.Calendar.timeOf d ∧ t.offset.val = Proofs.Calendar.offset d
+
+open Classical in
+noncomputable def toTime (d : calendar.Date) : Out :=
+  if h : ∃ t, IsTimeOf d t then .value (.time h.choose) else .veto (.missing ∅)
+
+/-- `calendar_year`, `calendar_month` and `calendar_week`. -/
+noncomputable def calendarOut (op : Operator) (d : calendar.Date) : Option Out :=
+  match op with
+  | .CalendarYear => some (dateRangeOut fun x => ∀ c, Proofs.Calendar.IsCivil
+      (Proofs.Calendar.dayOf d) c → Proofs.Calendar.RangeOf x d ⟨c.year, 1, 1⟩ ⟨c.year + 1, 1, 1⟩)
+  | .CalendarMonth => some (dateRangeOut fun x => ∀ c, Proofs.Calendar.IsCivil
+      (Proofs.Calendar.dayOf d) c → Proofs.Calendar.RangeOf x d ⟨c.year, c.month, 1⟩
+        (Proofs.Calendar.CivilDate.plusMonths ⟨c.year, c.month, 1⟩ 1))
+  | .CalendarWeek => some (dateRangeOut fun x =>
+      Proofs.Calendar.OnMonday x.low (Proofs.Calendar.offset d) ∧
+      Proofs.Calendar.OnMonday x.high (Proofs.Calendar.offset d) ∧
+      Proofs.Calendar.dayOf x.high = Proofs.Calendar.dayOf x.low + 7 ∧
+      Proofs.Calendar.instant x.low ≤ Proofs.Calendar.instant d ∧
+      Proofs.Calendar.instant d < Proofs.Calendar.instant x.high)
+  | .ToTime => some (toTime d)
+  | _ => none
+
+/-- The operators on texts, dates, times and ranges (7.12, 8.2). -/
+noncomputable def applyDates : Operator → List Val → Option Out
+  | .TextLength, [.text t] => some (.value (.number t.length))
+  | .Is, [.text a, .text b] => some (.value (.boolean (decide (a = b))))
+  | op, [.date d] => calendarOut op d
+  | .ShiftDuration, [.date d, .number q] => some (shiftDuration d q)
+  | .ShiftCalendar, [.date d, .number q] => some (shiftCalendar d q)
+  | .SpanDuration, [.range (.date a) (.date b)] => some (.value (.number (spanDuration a b)))
+  | .SpanCalendar, [.range (.date a) (.date b)] => some (.value (.number (spanCalendar a b)))
+  | .Lower, [.range a _] => some (.value a)
+  | .Upper, [.range _ b] => some (.value b)
+  | .Is, [.time a, .time b] => some (.value (.boolean (decide
+      (a.offset = b.offset ∧ a.micros = b.micros))))
+  | .Range, [a, b] => some (match compareVals a b with
+      | none => .veto (.computation .NoOrdering)
+      | some .gt => .value (.range b a)
+      | some _ => .value (.range a b))
+  | .Member, [a, .range lo hi] => some (match compareVals lo a, compareVals hi a with
+      | some l, some h => .value (.boolean (decide (l ≠ .gt ∧ h = .gt)))
+      | _, _ => .veto (.computation .NoOrdering))
+  | op, [.date a, .date b] => ordered op (compareVals (.date a) (.date b))
+  | op, [.time a, .time b] => ordered op (compareVals (.time a) (.time b))
+  | _, _ => none
+
+/-! ### Approximate functions (8.3) -/
+
+open Classical in
+/-- The representation of a number within the limit. -/
+noncomputable def representation (q : ℚ) : rationals.Rational :=
+  if h : ∃ x, Exact x ∧ rational x = q then h.choose else ⟨false, ⟨alloc.vec.Vec.new U32⟩,
+    ⟨alloc.vec.Vec.new U32⟩⟩
+
+/-- The result of an approximate function. -/
+noncomputable def approximation (kind : ℚ → Val) : approximate.Approximation → Out
+  | .Value y => .value (kind (rational y))
+  | .TooLarge => .veto (.computation .BeyondExact)
+  | .OutsideDomain => .veto (.computation .OutsideDomain)
+  | .DivisionByZero => .veto (.computation .DivisionByZero)
+  | .NotDecided => .veto (.computation .NotDecided)
+
+open Classical in
+/-- What an approximate function gives. Theorem 9 says what that is. -/
+noncomputable def approximated (kind : ℚ → Val) (x : Result approximate.Approximation) : Out :=
+  if h : ∃ y, x = ok y then approximation kind h.choose else .veto (.missing ∅)
+
+/-- The approximate functions (8.3). -/
+noncomputable def approximates : Operator → List Val → Option Out
+  | .Sqrt, [.number a] => some (approximated .number (approximate.sqrt (representation a)))
+  | .Sin, [.number a] => some (approximated .number (approximate.sin (representation a)))
+  | .Cos, [.number a] => some (approximated .number (approximate.cos (representation a)))
+  | .Tan, [.number a] => some (approximated .number (approximate.tan (representation a)))
+  | .Asin, [.number a] => some (approximated .number (approximate.asin (representation a)))
+  | .Acos, [.number a] => some (approximated .number (approximate.acos (representation a)))
+  | .Atan, [.number a] => some (approximated .number (approximate.atan (representation a)))
+  | .Log, [.number a] => some (approximated .number (approximate.log (representation a)))
+  | .Exp, [.number a] => some (approximated .number (approximate.exp (representation a)))
+  | .Power, [.number a, .number b] => some (approximated .number
+      (approximate.power (representation a) (representation b)))
+  | .Power, [.number a, .ratio b] => some (approximated .number
+      (approximate.power (representation a) (representation b)))
+  | .Power, [.ratio a, .number b] => some (approximated .ratio
+      (approximate.power (representation a) (representation b)))
+  | .Power, [.ratio a, .ratio b] => some (approximated .ratio
+      (approximate.power (representation a) (representation b)))
+  | _, _ => none
+
 /-- 8.2: a primitive applied to values; none where the operator table has no row. -/
-noncomputable def apply : Operator → List Val → Option Out
+noncomputable def applyPlain : Operator → List Val → Option Out
   | .Append, [.list a, .list b] => some (.value (.list (a ++ b)))
   | .Top, [.list es, .number q] => some (top es q)
   | .Not, [.boolean b] => some (.value (.boolean !b))
@@ -443,6 +633,10 @@ noncomputable def apply : Operator → List Val → Option Out
   | op, [.ratio a] => single .ratio op a
   | _, _ => none
 
+/-- 8.2: a primitive applied to values; none where the operator table has no row. -/
+noncomputable def apply (op : Operator) (vs : List Val) : Option Out :=
+  (approximates op vs).or ((applyDates op vs).or (applyPlain op vs))
+
 /-- 3.1: the base of a value, which the primitives read. -/
 def base : Val → Val
   | .measure q _ _ => .number q
@@ -450,7 +644,7 @@ def base : Val → Val
 
 /-- 7.11: a primitive on the bases of values. -/
 noncomputable def applyBases (op : Operator) (vs : List Val) : Out :=
-  (apply op (vs.map base)).getD (.veto (.missing ∅))
+  (apply op (if op = .Range then vs else vs.map base)).getD (.veto (.missing ∅))
 
 /-- 7.11: a number as a measure. -/
 def measured (family : Usize) (owner : Option Usize) : Out → Out
@@ -587,21 +781,71 @@ noncomputable def magnitudeIn (q scale : ℚ) : Out :=
     else .veto (.computation .BeyondExact)
   else .veto (.computation .ScaleNotPositive)
 
-/-- The units that a request value is in. -/
-def givenUnits : Given → List Usize
-  | .Item (.Magnitude _ u) => [u]
-  | .List is => is.val.filterMap fun i => match i with
-    | .Magnitude _ u => some u
-    | _ => none
+/-- The units that an end of a request range is in. -/
+def endUnits : GivenEnd → List Usize
+  | .Magnitude _ u => [u]
   | _ => []
 
-/-- 7.8: a request value that is no list, with the scale of every unit. -/
-noncomputable def givenItem (family : Usize) (owner : Option Usize) (scale : Usize → ℚ) :
-    GivenItem → Out
+/-- The units that a request value that is no list is in. -/
+def itemUnits : GivenItem → List Usize
+  | .Magnitude _ u => [u]
+  | .Range a b => endUnits a ++ endUnits b
+  | _ => []
+
+/-- The units that a request value is in. -/
+def givenUnits : Given → List Usize
+  | .Item i => itemUnits i
+  | .List is => is.val.flatMap itemUnits
+  | .Rows _ => []
+
+/-- 3.4: a date in an offset, when it is written without one. -/
+def placedDate (w : WrittenDate) (offset : I64) : calendar.Date :=
+  if w.placed then w.date else
+  match w.date with
+  | .Day day _ => .Day day offset
+  | .Instant micros _ => .Instant micros offset
+
+/-- 3.4: a time in an offset, when it is written without one. -/
+def placedTime (w : WrittenTime) (offset : I64) : calendar.Time :=
+  if w.placed then w.time else ⟨w.time.micros, offset⟩
+
+/-- The offset of a date. -/
+def offsetOf : calendar.Date → I64
+  | .Day _ o => o
+  | .Instant _ o => o
+
+/-- How measures of a request value are read: their family and owner, and the scale of every unit;
+and the request's offset. -/
+structure Reader where
+  family : Usize
+  owner : Option Usize
+  scale : Usize → ℚ
+  offset : I64
+
+/-- 7.8: an end of a request range. -/
+noncomputable def givenEnd (x : Reader) : GivenEnd → Out
+  | .Number r => .value (.number (rational r))
+  | .Ratio r => .value (.ratio (rational r))
+  | .Date d => .value (.date (placedDate d x.offset))
+  | .Time t => .value (.time (placedTime t x.offset))
+  | .Magnitude n u => inUnit x.family x.owner (rational n) (x.scale u)
+
+/-- 7.8: the range of two ends, or the first veto. -/
+noncomputable def rangeOut : Out → Out → Out
+  | .value a, .value b => (applyDates .Range [a, b]).getD (.veto (.missing ∅))
+  | .veto r, _ => .veto r
+  | _, .veto r => .veto r
+
+/-- 7.8: a request value that is no list. -/
+noncomputable def givenItem (x : Reader) : GivenItem → Out
   | .Boolean b => .value (.boolean b)
   | .Number r => .value (.number (rational r))
   | .Ratio r => .value (.ratio (rational r))
-  | .Magnitude n u => inUnit family owner (rational n) (scale u)
+  | .Text t => .value (.text t.val)
+  | .Date d => .value (.date (placedDate d x.offset))
+  | .Time t => .value (.time (placedTime t x.offset))
+  | .Magnitude n u => inUnit x.family x.owner (rational n) (x.scale u)
+  | .Range a b => rangeOut (givenEnd x a) (givenEnd x b)
 
 /-- The first veto, or the list of the values. -/
 def listOut (outs : List Out) : Out :=
@@ -613,11 +857,10 @@ def listOut (outs : List Out) : Out :=
     | .value v => some (.ready v)
     | .veto _ => none))
 
-/-- 7.8: a request value, with the scale of every unit. -/
-noncomputable def givenOut (family : Usize) (owner : Option Usize) (scale : Usize → ℚ) :
-    Given → Out
-  | .Item i => givenItem family owner scale i
-  | .List is => listOut (is.val.map (givenItem family owner scale))
+/-- 7.8: a request value. -/
+noncomputable def givenOut (x : Reader) : Given → Out
+  | .Item i => givenItem x i
+  | .List is => listOut (is.val.map (givenItem x))
   | .Rows _ => .veto (.missing ∅)
 
 /-- A place that is read first, and what depends on its value. -/
@@ -733,25 +976,26 @@ def rowDefinition (T : Ty) : Option Usize :=
     | _ => none
   | _, _ => none
 
-/-- 4.1: the measure type of the elements of a type. -/
+/-- 4.1: the measure type of the elements of a type, or of the ends of its ranges. -/
 def measureOf (T : Ty) : Option MeasureType :=
   match T.base with
   | .Measure m => some m
+  | .Range (.Measure m) => some m
   | _ => none
 
 /-- 7.8: a request value of measures, sized by the owner of a term, or in literal units. -/
 noncomputable def GivenMeasure (p : Program) (frames : List Frame) (α : Analyses) (place : Place)
-    (family : Usize) (owner : Option Usize) (g : Given) (a : Reading)
+    (offset : I64) (family : Usize) (owner : Option Usize) (g : Given) (a : Reading)
     (reads : List (Place × Bool)) : Prop :=
   match owner with
-  | none => a = constant (givenOut family none (scaleOf p family [] []) g) ∧ reads = []
+  | none => a = constant (givenOut ⟨family, none, scaleOf p family [] [], offset⟩ g) ∧ reads = []
   | some e =>
     let head : Place := ⟨place.frame, e⟩
     match instanceOf (α head) with
     | none => a = α head ∧ reads = [(head, true)]
     | some w => ∃ d, OwnedBy p frames w d ∧
         (a, reads) = headed α head (scaled p α d family (givenUnits g) w fun scale =>
-          givenOut family (some w) scale g)
+          givenOut ⟨family, some w, scale, offset⟩ g)
 
 /-- 7.8, 10.3: the place of the request value of a parameter. -/
 noncomputable def GivenRule (p : Program) (request : Request) (frames : List Frame) (α : Analyses)
@@ -764,8 +1008,10 @@ noncomputable def GivenRule (p : Program) (request : Request) (frames : List Fra
         AreRows p frames is d place frame.implicits.val rows.val ∧
         a = settledValue (.list (is.map fun i => .ready (.instance i)))
     | some g => match measureOf parameter.declared with
-      | some m => GivenMeasure p frames α place m.family parameter.owner g a reads
-      | none => a = constant (givenOut 0#usize none (fun _ => 0) g) ∧ reads = []
+      | some m => GivenMeasure p frames α place (offsetOf request.instant) m.family
+          parameter.owner g a reads
+      | none => a = constant (givenOut ⟨0#usize, none, fun _ => 0, offsetOf request.instant⟩ g) ∧
+          reads = []
     | none =>
       let key : Place := ⟨place.frame, parameter.term⟩
       reads = [] ∧ if parameter.declared.list = none then a = ⟨.veto (.missing {key}), {key}, {key}⟩
@@ -824,27 +1070,25 @@ def ApplyRule (p : Program) (request : Request) (frames : List Frame) (place : P
         let child ← part.children.val[application.name.val]?
         child)
 
-/-- 7.10: the key of a sort as a number. -/
-def sortKey : Val → ℚ
-  | .number q => q
-  | .ratio q => q
-  | .measure q _ _ => q
-  | _ => 0
-
 open Classical in
 /-- 7.10: an element among sorted ones, after those with an equal key. -/
 noncomputable def insertElement (descending : Bool) (x : Val × Thunk) :
     List (Val × Thunk) → List (Val × Thunk)
   | [] => [x]
   | y :: ys =>
-    if (if descending then sortKey y.1 < sortKey x.1 else sortKey x.1 < sortKey y.1) then
-      x :: y :: ys
+    if compareVals x.1 y.1 = some (if descending then .gt else .lt) then x :: y :: ys
     else y :: insertElement descending x ys
 
 /-- 7.10: elements sorted by their keys, those with equal keys in their order. -/
 noncomputable def sortElements (descending : Bool) (es : List Thunk) (keys : List Val) :
     List Thunk :=
   ((keys.zip es).foldl (fun sorted x => insertElement descending x sorted) []).map (·.2)
+
+open Classical in
+/-- 7.10: the elements sorted, or the veto of keys that have no ordering. -/
+noncomputable def sortOut (descending : Bool) (es : List Thunk) (keys : List Val) : Out :=
+  if ∃ a ∈ keys, ∃ b ∈ keys, compareVals a b = none then .veto (.computation .NoOrdering)
+  else .value (.list (sortElements descending es keys))
 
 open Classical in
 /-- 7.10: the elements whose condition is true. -/
@@ -892,8 +1136,7 @@ noncomputable def eachOf (α : Analyses) (frame : Usize) (op : ListOperator) (es
   | .Map => (settledValue (.list (ps.map .place)), [])
   | .Filter => (strict (ps.map α) fun vs => .value (.list (keepElements es vs)),
       primitiveReads α ps)
-  | .Sort descending => (strict (ps.map α) fun vs => .value (.list (sortElements descending es vs)),
-      primitiveReads α ps)
+  | .Sort descending => (strict (ps.map α) (sortOut descending es), primitiveReads α ps)
   | .Find y =>
     let cs : List (Place × Place) := ks.map fun k => (⟨k, body⟩, ⟨k, y⟩)
     (choose α cs none, chooseReads α cs none true)
@@ -970,6 +1213,10 @@ noncomputable def Rule (p : Program) (request : Request) (frames : List Frame) (
   | .Quantity q => QuantityRule p frames α place q a reads
   | .Magnitude m => MagnitudeRule p frames α place m a reads
   | .Sized op es sizing => SizedRule α place op es.val sizing a reads
+  | .Text t => a = settledValue (.text t.val) ∧ reads = []
+  | .Date d => a = settledValue (.date (placedDate d (offsetOf request.instant))) ∧ reads = []
+  | .Time t => a = settledValue (.time (placedTime t (offsetOf request.instant))) ∧ reads = []
+  | .Instant => a = settledValue (.date request.instant) ∧ reads = []
 
 /-- 7.1: an answer for a program, a request and the root places (7.2). -/
 structure IsAnswer (p : Program) (request : Request) (answer : Answer) : Prop where
@@ -1012,6 +1259,22 @@ def UnitsFit (a b : MeasureType) : Prop :=
 /-- 4.2: `≼` on measure types. -/
 def MeasureFits (a b : MeasureType) : Prop := UnitsFit a b ∧ OwnedFits a.owned b.owned
 
+/-- 4.2: `≼` on the types of ends of ranges. -/
+inductive EndFits : EndType → EndType → Prop
+  | number : EndFits .Number .Number
+  | ratio : EndFits .Ratio .Ratio
+  | date : EndFits .Date .Date
+  | time : EndFits .Time .Time
+  | measure {a b} : MeasureFits a b → EndFits (.Measure a) (.Measure b)
+
+/-- The type of an end as a type. -/
+def endBase : EndType → Base
+  | .Number => .Number
+  | .Ratio => .Ratio
+  | .Date => .Date
+  | .Time => .Time
+  | .Measure m => .Measure m
+
 /-- 4.2: `≼` on what types are but for their lists. -/
 inductive BaseFits : Base → Base → Prop
   | boolean : BaseFits .Boolean .Boolean
@@ -1021,6 +1284,10 @@ inductive BaseFits : Base → Base → Prop
   | row {d} : BaseFits (.Row d) (.Row d)
   | rowInstance {d b} : d ∈ b.val → BaseFits (.Row d) (.Instance b)
   | measure {a b} : MeasureFits a b → BaseFits (.Measure a) (.Measure b)
+  | text : BaseFits .Text .Text
+  | date : BaseFits .Date .Date
+  | time : BaseFits .Time .Time
+  | range {a b} : EndFits a b → BaseFits (.Range a) (.Range b)
 
 /-- 4.2: `≼` on the lengths of lists. -/
 def ListFits : Option Usize → Option Usize → Prop
@@ -1038,6 +1305,10 @@ def baseKind : Base → Option Kind
   | .Instance _ => none
   | .Row _ => none
   | .Measure _ => none
+  | .Text => some .Text
+  | .Date => some .Date
+  | .Time => some .Time
+  | .Range _ => none
 
 /-- The kind of a type that is a boolean or a scalar. -/
 def kindOfType (T : Ty) : Option Kind := if T.list = none then baseKind T.base else none
@@ -1049,7 +1320,7 @@ def Rowless (T : Ty) : Prop := ∀ d, T.base ≠ .Row d
 def IsBy (o : Owned) : Prop := ∃ path, o = .By path
 
 /-- The type has no row and no path: it says the same in every instance. -/
-def Free (T : Ty) : Prop := Rowless T ∧ ∀ m, T.base = .Measure m → ¬ IsBy m.owned
+def Free (T : Ty) : Prop := Rowless T ∧ ∀ m, measureOf T = some m → ¬ IsBy m.owned
 
 /-- The definition of a scope, when it is of the program. -/
 def definitionIn (p : Program) (scope : Usize) : Option Usize := do
@@ -1099,14 +1370,18 @@ def OwnedIn (p : Program) (scope : Usize) (m : MeasureType) : Prop :=
         ∀ u ∈ m.units.val, IsDeclared p m.family u d
   | _ => ∃ u ∈ m.units.val, IsLiteralUnit p m.family u
 
+/-- 4.3: the measure type names a family, units of it, and an origin of the scope. -/
+def MeasureIn (p : Program) (scope : Usize) (m : MeasureType) : Prop :=
+  m.units.val ≠ [] ∧ (∀ u ∈ m.units.val, unitOf p m.family u ≠ none) ∧ OwnedIn p scope m
+
 /-- 4.3: the type names definitions, families and units of the program, rows of the definition
 only, and paths of the scope. -/
 def WellFormedType (p : Program) (scope : Usize) (T : Ty) : Prop :=
   match T.base with
   | .Instance ds => ∀ d ∈ ds.val, d.val < p.definitions.val.length
   | .Row d' => definitionIn p scope = some d'
-  | .Measure m => m.units.val ≠ [] ∧ (∀ u ∈ m.units.val, unitOf p m.family u ≠ none) ∧
-      OwnedIn p scope m
+  | .Measure m => MeasureIn p scope m
+  | .Range (.Measure m) => MeasureIn p scope m
   | _ => True
 
 /-- The type is an instance type. -/
@@ -1186,12 +1461,21 @@ def scopeParameter (p : Program) : Scope → Usize → Option Parameter
     definition.parameters.val[x.val]?
   | _, _ => none
 
+/-- The term is a measure literal. -/
+def IsQuantity (p : Program) (e : Usize) : Prop :=
+  ∃ node q, p.terms.val[e.val]? = some node ∧ node.term = .Quantity q
+
+/-- 6.3: a literal argument: a measure literal, or a range of two. -/
+def LiteralTerm (p : Program) (e : Usize) : Prop :=
+  IsQuantity p e ∨ ∃ node es a b, p.terms.val[e.val]? = some node ∧
+    node.term = .Primitive .Range es ∧ es.val = [a, b] ∧ IsQuantity p a ∧ IsQuantity p b
+
 /-- 6.1: arguments are terms of the scope, or literals of that of the definition applied, in the
 order of their parameters. -/
 def ArgumentsScoped (p : Program) (callee : Definition) (scope : Usize)
     (arguments : List Argument) : Prop :=
   (∀ a ∈ arguments, HasScope p a.term (if a.literal then callee.scope else scope) ∧
-    (a.literal = true → ∃ node q, p.terms.val[a.term.val]? = some node ∧ node.term = .Quantity q) ∧
+    (a.literal = true → LiteralTerm p a.term) ∧
     a.parameter.val < callee.parameters.val.length) ∧
   arguments.Pairwise (fun a b => a.parameter.val < b.parameter.val)
 
@@ -1250,6 +1534,7 @@ def Scoped (p : Program) (e : Usize) (node : Node) : Prop :=
   | .Sized _ es sizing => match sizing with
     | .Keep j => j.val < es.val.length
     | .Fresh family _ => family.val < p.families.val.length
+  | .Instant => scope = .Root
   | _ => True
 
 /-- 6.2: providers have a lower rank than the implicit parameters they bind. -/
@@ -1315,7 +1600,7 @@ def Ranked (p : Program) (node : Node) : Prop :=
 def Numeric (k : Kind) : Prop := k = .Number ∨ k = .Ratio
 
 /-- The kinds with an order. -/
-def Ordered (k : Kind) : Prop := k = .Number ∨ k = .Ratio
+def Ordered (k : Kind) : Prop := k ∈ [operators.Kind.Number, .Ratio, .Date, .Time]
 
 /-- 8.2: the operator table. -/
 inductive Row : Operator → List Kind → Kind → Prop
@@ -1333,6 +1618,11 @@ inductive Row : Operator → List Kind → Kind → Prop
   | not : Row .Not [.Boolean] .Boolean
   | toNumber : Row .ToNumber [.Ratio] .Number
   | toRatio : Row .ToRatio [.Number] .Ratio
+  | function {op} : op ∈ [Operator.Sqrt, .Sin, .Cos, .Tan, .Asin, .Acos, .Atan, .Log, .Exp] →
+      Row op [.Number] .Number
+  | power {k l} : Numeric k → Numeric l → Row .Power [k, l] k
+  | textLength : Row .TextLength [.Text] .Number
+  | toTime : Row .ToTime [.Date] .Time
 
 /-- 6.4, rule 6: a parameter of an instance type has a default term, or is bound. -/
 def Provided (callee : Definition) (arguments : List Argument) : Prop :=
@@ -1377,6 +1667,8 @@ def LiftFits (p : Program) (e : Usize) (definition : Definition) (T T' : Ty) : P
   match T.base with
   | .Measure m => ListFits T.list T'.list ∧ ∃ m', T'.base = .Measure m' ∧ UnitsFit m m' ∧
       LiftOwned p e definition m.owned m'.owned
+  | .Range (.Measure m) => ListFits T.list T'.list ∧ ∃ m', T'.base = .Range (.Measure m') ∧
+      UnitsFit m m' ∧ LiftOwned p e definition m.owned m'.owned
   | _ => Subtype T T' ∧ Rowless T'
 
 /-- 6.3: the term is an instance that the path evaluates to. -/
@@ -1409,7 +1701,7 @@ def HasBase (p : Program) (e : Usize) (k : Kind) : Prop :=
 
 def Comparison (op : Operator) : Prop := op ∈ [Operator.Less, .AtMost, .Greater, .AtLeast, .Is]
 
-def Scaling (op : Operator) : Prop := op ∈ [Operator.Multiply, .Divide]
+def Scaling (op : Operator) : Prop := op ∈ [Operator.Multiply, .Divide, .Power]
 
 /-- 6.3: the operators on measures of one family, with a number of operands. -/
 def OfFamily (op : Operator) (count : Nat) : Prop :=
@@ -1442,7 +1734,7 @@ def KeepTyped (p : Program) (op : Operator) (es : List Usize) (j : Usize) (m : M
   m.owned ≠ .Several ∧ (∃ e, es[j.val]? = some e ∧ HasMeasure p e fun a => MeasureFits a m) ∧
   ((OfFamily op es.length ∧ ∀ e ∈ es, HasMeasure p e fun a =>
       UnitsFit a m ∧ (a.owned = .None ∨ OwnedFits a.owned m.owned)) ∨
-   (∃ a b, es = [a, b] ∧ ((j.val = 0 ∧ Scaling op ∧ NumericTerm p b) ∨
+   (∃ a b, es = [a, b] ∧ ((j.val = 0 ∧ op ∈ [Operator.Multiply, .Divide] ∧ NumericTerm p b) ∨
       (j.val = 1 ∧ op = .Multiply ∧ NumericTerm p a))))
 
 /-- 6.3, `loose` and `fresh`. -/
@@ -1452,11 +1744,61 @@ def FreshTyped (p : Program) (op : Operator) (es : List Usize) (owner : Option U
     ∀ e ∈ es, HasMeasure p e fun a => UnitsFit a m) ∨
   (Scaling op ∧ ScalesToNumber p op es ∧ OriginOf p owner m.owned)
 
+/-- 4.1: the type of the ends of a range type. -/
+def IsRange (T : Ty) (x : EndType) : Prop := T.list = none ∧ T.base = .Range x
+
+/-- The term has a range type. -/
+def HasRange (p : Program) (e : Usize) (P : EndType → Prop) : Prop :=
+  ∃ node x, p.terms.val[e.val]? = some node ∧ IsRange node.ty x ∧ P x
+
+/-- 3.3: the family is of the kind. -/
+def FamilyIs (p : Program) (family : Usize) (kind : FamilyKind) : Prop :=
+  ∃ f, p.families.val[family.val]? = some f ∧ f.kind = kind
+
+/-- 6.3: a span, as a measure of a family of the kind. -/
+def SpanTyped (p : Program) (es : List Usize) (owner : Option Usize) (kind : FamilyKind)
+    (m : MeasureType) : Prop :=
+  (∃ e, es = [e] ∧ HasRange p e fun x => x = .Date) ∧ FamilyIs p m.family kind ∧
+    OriginOf p owner m.owned
+
+/-- 6.3: a fresh measure. -/
+def MadeTyped (p : Program) (op : Operator) (es : List Usize) (owner : Option Usize)
+    (m : MeasureType) : Prop :=
+  match op with
+  | .SpanDuration => SpanTyped p es owner .Duration m
+  | .SpanCalendar => SpanTyped p es owner .Calendar m
+  | _ => FreshTyped p op es owner m
+
 /-- 6.3: a primitive whose result is a measure. -/
 def SizedTyped (p : Program) (op : Operator) (es : List Usize) (sizing : Sizing) (T : Ty) : Prop :=
   ∃ m, IsMeasure T m ∧ match sizing with
     | .Keep j => KeepTyped p op es j m
-    | .Fresh family owner => m.family = family ∧ FreshTyped p op es owner m
+    | .Fresh family owner => m.family = family ∧ MadeTyped p op es owner m
+
+/-- 6.3: `range`: two terms whose types fit that of the ends. -/
+def RangeTyped (p : Program) (es : List Usize) (T : Ty) : Prop :=
+  ∃ a b x, es = [a, b] ∧ IsRange T x ∧ HasType p a ⟨none, endBase x⟩ ∧
+    HasType p b ⟨none, endBase x⟩
+
+/-- 6.3: `lower` and `upper`. -/
+def EndTyped (p : Program) (es : List Usize) (T : Ty) : Prop :=
+  ∃ e, es = [e] ∧ T.list = none ∧ HasRange p e fun x => BaseFits (endBase x) T.base
+
+/-- 6.3: `member`. -/
+def MemberTyped (p : Program) (es : List Usize) (T : Ty) : Prop :=
+  kindOfType T = some .Boolean ∧ ∃ a b, es = [a, b] ∧
+    ((∃ k x, HasKind p a k ∧ Ordered k ∧ HasRange p b fun y => y = x ∧
+        baseKind (endBase x) = some k) ∨
+     HasMeasure p a fun m => HasRange p b fun x => ∃ n, x = .Measure n ∧ Meet p m n)
+
+/-- 6.3: a shift by a measure of a family of the kind. -/
+def ShiftTyped (p : Program) (es : List Usize) (kind : FamilyKind) (T : Ty) : Prop :=
+  kindOfType T = some .Date ∧ ∃ a b, es = [a, b] ∧ HasKind p a .Date ∧
+    HasMeasure p b fun m => FamilyIs p m.family kind
+
+/-- 8.2: the calendar year, month or week of a date. -/
+def CalendarTyped (p : Program) (es : List Usize) (T : Ty) : Prop :=
+  ∃ e, es = [e] ∧ HasKind p e .Date ∧ IsRange T .Date
 
 /-- 6.3: a primitive, with the operator table (8.2), `++` and `top`. -/
 def PrimitiveTyped (p : Program) (op : Operator) (es : List Usize) (T : Ty) : Prop :=
@@ -1466,6 +1808,15 @@ def PrimitiveTyped (p : Program) (op : Operator) (es : List Usize) (T : Ty) : Pr
       BaseFits n.ty.base T.base ∧ BaseFits m.ty.base T.base ∧
       lengthOf n.ty + lengthOf m.ty ≤ lengthOf T
   | .Top => ∃ a b, es = [a, b] ∧ T.list ≠ none ∧ HasType p a T ∧ HasKind p b .Number
+  | .Range => RangeTyped p es T
+  | .Lower => EndTyped p es T
+  | .Upper => EndTyped p es T
+  | .Member => MemberTyped p es T
+  | .ShiftDuration => ShiftTyped p es .Duration T
+  | .ShiftCalendar => ShiftTyped p es .Calendar T
+  | .CalendarYear => CalendarTyped p es T
+  | .CalendarMonth => CalendarTyped p es T
+  | .CalendarWeek => CalendarTyped p es T
   | _ => (∃ ks k, List.Forall₂ (HasKind p) es ks ∧ Row op ks k ∧ kindOfType T = some k) ∨
       MeasuresTyped p op es T
 
@@ -1546,6 +1897,10 @@ def Typed (p : Program) (node : Node) : Prop :=
   | .Magnitude x => kindOfType node.ty = some .Number ∧ HasMeasure p x.measure fun m =>
       m.family = x.family ∧ UnitOfType p m x.unit
   | .Sized op es sizing => SizedTyped p op es.val sizing node.ty
+  | .Text _ => kindOfType node.ty = some .Text
+  | .Date d => kindOfType node.ty = some .Date ∧ Proofs.Calendar.ValidDate d.date
+  | .Time t => kindOfType node.ty = some .Time ∧ Proofs.Calendar.ValidTime t.time
+  | .Instant => kindOfType node.ty = some .Date
 
 /-! ## The premises of definitions, implicit parameters and the root (5.1, 6.4) -/
 
@@ -1775,17 +2130,31 @@ structure IsLayout (p : Program) (layout : Layout) : Prop where
 
 /-! ## Requests (7.2) -/
 
+/-- 7.2: an end of a request range has the shape of the type of an end. -/
+inductive EndShape (p : Program) : GivenEnd → EndType → Prop
+  | number {r} : Exact r → EndShape p (.Number r) .Number
+  | ratio {r} : Exact r → EndShape p (.Ratio r) .Ratio
+  | date {d} : Proofs.Calendar.ValidDate d.date → EndShape p (.Date d) .Date
+  | time {t} : Proofs.Calendar.ValidTime t.time → EndShape p (.Time t) .Time
+  | magnitude {r u m} : Exact r → UnitOfType p m u → EndShape p (.Magnitude r u) (.Measure m)
+
 /-- 7.2: a request value that is no list has the shape of a type, but for its lists. -/
 inductive ItemShape (p : Program) : GivenItem → Base → Prop
   | boolean {b T} : baseKind T = some .Boolean → ItemShape p (.Boolean b) T
   | number {r T} : baseKind T = some .Number → Exact r → ItemShape p (.Number r) T
   | ratio {r T} : baseKind T = some .Ratio → Exact r → ItemShape p (.Ratio r) T
   | magnitude {r u m} : Exact r → UnitOfType p m u → ItemShape p (.Magnitude r u) (.Measure m)
+  | text {t T} : baseKind T = some .Text → ItemShape p (.Text t) T
+  | date {d T} : baseKind T = some .Date → Proofs.Calendar.ValidDate d.date →
+      ItemShape p (.Date d) T
+  | time {t T} : baseKind T = some .Time → Proofs.Calendar.ValidTime t.time →
+      ItemShape p (.Time t) T
+  | range {a b x} : EndShape p a x → EndShape p b x → ItemShape p (.Range a b) (.Range x)
 
 /-- 7.2: a request value has the shape of a type. -/
 inductive Shape (p : Program) : Given → Ty → Prop
   | item {i T} : T.list = none → ItemShape p i T.base → Shape p (.Item i) T
-  | list {is T} : T.list ≠ none → (baseKind T.base ≠ none ∨ measureOf T ≠ none) →
+  | list {is T} : T.list ≠ none → Rowless T → (∀ ds, T.base ≠ .Instance ds) →
       is.val.length ≤ lengthOf T → (∀ i ∈ is.val, ItemShape p i T.base) → Shape p (.List is) T
   | rows {ns T} : rowDefinition T ≠ none → ns.val.length ≤ lengthOf T → Shape p (.Rows ns) T
 
@@ -1856,6 +2225,7 @@ def OwnerFits (p : Program) (owner : intake.Owner) : Ref → intake.Owner → Pr
 fit, with no more rows than the limit. The first is of the root binding terms, the second of the
 root instance. -/
 def WellFormed (p : Program) (limits : Limits) (request : Request) : Prop :=
+  Proofs.Calendar.ValidDate request.instant ∧
   ∃ owners : List intake.Owner, owners.length = request.parts.val.length ∧
     owners[0]? = some ⟨none, none⟩ ∧ owners[1]? = some ⟨some p.root, none⟩ ∧
     (∀ (n : Nat) part owner, request.parts.val[n]? = some part → owners[n]? = some owner →

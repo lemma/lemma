@@ -21,7 +21,7 @@ Now:
 |---|---|
 | `core/lean` | The specification. The theorems are stated in `Statements.lean`, not proven. |
 | `core/ir` | Crate `lemma-ir`: program, checker and demand analysis, in the subset Aeneas translates. No evaluator. |
-| `core/verified` | Proofs linking `core/ir` to the specification, written against the old specification. |
+| `core/verified` | The Lake package for the proofs linking the Rust to the specification. Empty: the proofs against the old specification were removed, and step 4 writes the new ones. |
 | `core/src` | Crate `lemma-core`: parser, elaborator, queries, and its own checker and evaluator. Not proven, and does not use `core/ir`. |
 | `engine/`, `compare/` | The current engine, and the comparison of the two. |
 

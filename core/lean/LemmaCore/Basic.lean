@@ -1,416 +1,849 @@
 /-!
-# Syntax and values of the core (`CORE.md` sections 3 and 5)
+# Syntax and values of the Lemma IR
 
-Terms mirror `core/src/term.rs`; values, thunks, instances and frames mirror
-`core/src/value.rs` and `core/src/eval.rs`. A value never contains an analysis:
-an instance or a list element is a thunk, a term with the frame that evaluates
-it, so a value is the same object under a request and under any extension of it.
+Transcribes `CORE.md`:
+- 2: labels;
+- 3.1: values and their bases; 3.2: outcomes and reasons; 3.3: families, owners, origins
+  and paths;
+- 4.1: types;
+- 5.1: programs; 5.2: terms;
+- 7.1: thunks, implicit bindings, instances and frames (the values that hold them);
+- 7.2: request values and requests;
+- 8.1: the primitive interface and the primitive contract; 8.2: the operator table.
 
-Scalars (numbers, ratios, text, dates, times, ranges) are an abstract type `S`:
-the theorems hold for every implementation of the primitives (`CORE.md` 8).
-Booleans are concrete, because conditions branch on them.
-
-Measures (`CORE.md` 3.3) carry their owner: `Value.meas q F u w` is the base magnitude
-`q`, family `F`, display unit `u` and the instance `w` whose scales size it. Scales are
-read lazily, in the owner's frame (`measLit`, `conv`); measure arithmetic applies the
-primitives to base magnitudes and describes its result (`mop`, `mfold`, `MRes`).
-
-Ranges of numbers, ratios, dates and times are scalars of `S`, built and read by the
-primitives. A range of measures is the value `Value.mrange lo hi`: its ends are measures,
-each with its own unit and owner, as `Value::Range` of `core/src/value.rs`. Measure
-operations build one (`MRes.range`), read an end (`MRes.bound`) or test membership
-(`MRes.member`); its type is `Ty.mrange`.
+Numbers and ratios are exact rationals (`Rat`). Dates, times and offsets are abstract
+types of a `Carrier`: what they are is fixed by the primitive interface (8.1).
 -/
 
 namespace LemmaCore
 
-/-- A request key: the path of an open parameter (`CORE.md` 7.2), one segment per element. -/
-abbrev Key := List String
+/-! ## Labels and indices (`CORE.md` 2) -/
 
-/-- `Op` of `core/src/term.rs`, with rounding (`Term::Round`) as an operator over the
-operand and its optional step. -/
-inductive Op where
-  | add | sub | mul | div | gt | lt | ge | le | is | isNot | not | pow | mod | abs
-  | toRatio | rangeOf | inRange | lower | upper | toNumber
-  | round | floor | ceil
-  /-- The span of a date range as a base magnitude of a duration family (seconds) or a
-  calendar family (months) (`CORE.md` 7.11). -/
-  | spanDuration | spanCalendar
-  deriving DecidableEq
+/-- A label: the name of a parameter, a result, a binder or an application (`CORE.md` 2).
+Labels are entries of a table of the program; two labels are equal when they are the
+same entry. -/
+abbrev Label := Nat
 
-inductive FoldKind where
-  | sum | avg | product | min | max | count | any | all
-  deriving DecidableEq
+/-- A definition, as its index in the program's definitions (`CORE.md` 5.1). -/
+abbrev DefId := Nat
 
-inductive Lit (S : Type) where
+/-- A measure family, as its index in the program's families (`CORE.md` 3.3, 5.1). -/
+abbrev FamId := Nat
+
+/-- An implicit parameter, as its index in the program's implicits (`CORE.md` 5.1). -/
+abbrev ImplId := Nat
+
+/-- The abstract carriers of dates, times and offsets (`CORE.md` 3.4, 8.1). -/
+structure Carrier where
+  Date : Type
+  Time : Type
+  Offset : Type
+
+/-! ## Kinds (`CORE.md` 3.1, 4.1) -/
+
+/-- Scalar kinds `k` (`CORE.md` 4.1). -/
+inductive Kind where
+  | number | ratio | text | date | time
+
+/-- The scalar kinds of range ends and of the ordered types: `k ∈ { number, ratio, date,
+time }` (`CORE.md` 4.1). -/
+inductive RKind where
+  | number | ratio | date | time
+
+def RKind.kind : RKind → Kind
+  | .number => .number
+  | .ratio => .ratio
+  | .date => .date
+  | .time => .time
+
+/-- The kinds `k ∈ { number, ratio }` of a sum descriptor `ζ` (`CORE.md` 5.2). -/
+inductive NKind where
+  | number | ratio
+
+def NKind.kind : NKind → Kind
+  | .number => .number
+  | .ratio => .ratio
+
+/-- The kind `kd` of a measure family (`CORE.md` 3.3). -/
+inductive FamKind where
+  | plain | duration | calendar
+
+/-! ## Literals (`CORE.md` 5.2) -/
+
+/-- A scalar or boolean literal `c` (`CORE.md` 5.2). -/
+inductive Lit (C : Carrier) where
   | bool (b : Bool)
-  | scalar (s : S)
+  | num (q : Rat)
+  | ratio (q : Rat)
+  | text (s : String)
+  | date (d : C.Date)
+  | time (t : C.Time)
 
-/-- How a measure literal, or a product into a family, finds the instance whose scales
-size it: none (a static family), the frame's instance, the instance a term evaluates to,
-or the instance whose parameter the literal binds (`CORE.md` 6.3). -/
-inductive OwnKind where
-  | static | self | term | callee
-  deriving DecidableEq
+/-- The kind of a scalar literal; a boolean has none. -/
+def Lit.kind? {C : Carrier} : Lit C → Option Kind
+  | .bool _ => none
+  | .num _ => some .number
+  | .ratio _ => some .ratio
+  | .text _ => some .text
+  | .date _ => some .date
+  | .time _ => some .time
 
-/-- What a measure operation returns (`CORE.md` 4.2, 7.10): not a measure (`plain`), the
-family, unit and owner of operand `k` (`keep`), the operands' family without an owner in
-literal unit `u` (`loose`, origin `several`), a fresh value of family `F` in unit `u`
-sized by `own` (`fresh`, a product or power into a named family), a range of the two
-operands (`range`), the lower or upper end of a range operand (`bound`), or whether the
-first operand lies in the range operand (`member`). -/
-inductive MRes where
-  | plain
-  | keep (k : Nat)
-  | loose (u : Nat)
-  | fresh (F u : Nat) (own : OwnKind)
-  | range
-  | bound (upper : Bool)
-  | member
-  deriving DecidableEq
+/-! ## Paths and origins (`CORE.md` 3.3) -/
 
-inductive Term (S : Type) where
-  | lit (l : Lit S)
-  | veto (message : Option String)
-  | param (def_ index : Nat)
-  | result (def_ index : Nat)
-  | bound (binder : Nat)
-  | implicit (id : Nat)
-  | project (record : Term S) (field : String)
-  /-- Application; `name` is the path segment of the instance. `provides` binds implicit
-  parameters for this instance and everything below it, evaluated in the caller's frame. -/
-  | apply (def_ : Nat) (name : String) (args : List (Nat × Term S)) (provides : List (Nat × Term S))
-  /-- `find(versions(n), key).version`: the candidate whose version starts last at or
-  before `key`; `none` is the beginning of time. -/
-  | select (key : Term S) (candidates : List (Option S × Term S))
-  | rows (def_ index : Nat)
-  | op (op : Op) (operands : List (Term S))
-  | and (operands : List (Term S))
-  | or (operands : List (Term S))
-  /-- Default, then branches in source order; the last matching branch wins. -/
-  | choose (default : Term S) (branches : List (Term S × Term S))
-  | isVeto (operand : Term S)
-  | listLit (elements : List (Term S))
-  | emptyList
-  | map (list : Term S) (binder : Nat) (body : Term S)
-  /-- `zero` is the value of an empty `sum`, which the static semantics derives from the
-  element type (`core/src/eval.rs` reads it from the term's type). -/
-  | fold (kind : FoldKind) (list : Term S) (binder : Nat) (body : Term S) (zero : Option S)
-  | filter (list : Term S) (binder : Nat) (body : Term S)
-  | first (list : Term S)
-  | last (list : Term S)
-  | sort (list : Term S) (binder : Nat) (body : Term S) (descending : Bool)
-  | top (list : Term S) (count : Term S)
-  | find (list : Term S) (binder : Nat) (body : Term S)
-  | append (left right : Term S)
-  /-- The measure literal `n u` of family `F`, sized by its owner (`OwnKind`);
-  `owner` is the owner's term for `OwnKind.term`. -/
-  | measLit (n : S) (F u : Nat) (own : OwnKind) (owner : Option (Term S))
-  /-- `e as u` of family `F`, or `e in u` when `toNum`. -/
-  | conv (operand : Term S) (F u : Nat) (toNum : Bool)
-  /-- A primitive on measure operands, applied to their base magnitudes; `owner` is the
-  owner's term of a `fresh` result sized by a term. -/
-  | mop (op : Op) (operands : List (Term S)) (res : MRes) (owner : Option (Term S))
-  /-- A fold over measures: `sum`, `avg`, `min` or `max`; `zero` is the literal of an
-  empty sum. -/
-  | mfold (kind : FoldKind) (list : Term S) (binder : Nat) (body : Term S) (res : MRes)
-      (zero : Option (Term S))
+/-- The root `r` of a path: a parameter, a result or an element binder (`CORE.md` 3.3). -/
+inductive Root where
+  | param (x : Label)
+  | result (r : Label)
+  | binder (y : Label)
 
-inductive Pred (S : Type) where
-  | minimum (bound : Term S)
-  | maximum (bound : Term S)
-  | options (values : List (Term S))
+def Root.label : Root → Label
+  | .param x => x
+  | .result r => r
+  | .binder y => y
 
-/-- How an unprovided parameter without a default reads: a scalar is missing, a list is
-empty, and a list of instances of `def_` reads its rows. -/
-inductive ParamKind where
-  | scalar
-  | list
-  | rows (def_ : Nat)
+/-- A segment `l⟨D̄⟩` of a path: a field label with its definition set (`CORE.md` 3.3). -/
+structure Seg where
+  label : Label
+  defs : List DefId
 
-/-- Static types (`CORE.md` 4.1). `K` is an abstract type of scalar kinds (numbers,
-ratios, text, dates, ...), as `S` is of scalars. `inst defs` is the type of an instance
-of one of `defs`: an application of `d` has a type `inst ds` with `d ∈ ds`, and a
-version selection the type `inst` of all its candidates' definitions. -/
-inductive Ty (K : Type) where
-  | bool
-  | scalar (k : K)
-  | list (t : Ty K)
-  | inst (defs : List Nat)
-  /-- A measure of family `F`; `sized` when every value has an owner or `F` is static. -/
-  | measure (F : Nat) (sized : Bool)
-  /-- A range of measures of family `F`; `sized` when both ends are. Ranges are not
-  ordered and take no primitive (`isBase` is false). -/
-  | mrange (F : Nat) (sized : Bool)
+/-- A path `π ::= self | r.l₁⟨D̄₁⟩…lₙ⟨D̄ₙ⟩` (`CORE.md` 3.3). -/
+inductive Path where
+  | self
+  | read (r : Root) (segs : List Seg)
 
-namespace Ty
-variable {K : Type}
+/-- A path without its definition sets: what origin equality compares (`CORE.md` 3.3). -/
+inductive EPath where
+  | self
+  | read (r : Root) (labels : List Label)
 
-/-- The types primitive operators take and return. -/
-def isBase : Ty K → Bool
-  | .bool => true
-  | .scalar _ => true
+def Path.erase : Path → EPath
+  | .self => .self
+  | .read r segs => .read r (segs.map (·.label))
+
+/-- Two paths are equal as origins when they have the same root and the same labels; the
+definition sets do not take part (`CORE.md` 3.3). -/
+def Path.Same (π π' : Path) : Prop := π.erase = π'.erase
+
+/-- A path mentions the element binder `y` when its root is `y`. -/
+def Path.mentions (y : Label) : Path → Prop
+  | .read (.binder y') _ => y' = y
+  | _ => False
+
+/-- An origin `o ::= · | one(π) | several` (`CORE.md` 3.3). -/
+inductive Origin where
+  | dot
+  | one (π : Path)
+  | several
+
+/-- Origin equality (`CORE.md` 3.3). -/
+inductive Origin.Same : Origin → Origin → Prop where
+  | dot : Origin.Same .dot .dot
+  | one {π π' : Path} : π.Same π' → Origin.Same (.one π) (.one π')
+  | several : Origin.Same .several .several
+
+def Origin.mentions (y : Label) : Origin → Prop
+  | .one π => π.mentions y
+  | _ => False
+
+/-! ## Types (`CORE.md` 4.1) -/
+
+/-- Range end types `R ::= scalar(k) | measure(F, o)`, `k ∈ { number, ratio, date, time }`;
+they are also the ordered types (`CORE.md` 4.1). -/
+inductive RTy where
+  | scalar (k : RKind)
+  | measure (F : FamId) (o : Origin)
+
+/-- Types `T ::= boolean | scalar(k) | measure(F, o) | range(R) | list(T) | inst(D̄)`
+(`CORE.md` 4.1). -/
+inductive Ty where
+  | boolean
+  | scalar (k : Kind)
+  | measure (F : FamId) (o : Origin)
+  | range (R : RTy)
+  | list (T : Ty)
+  | inst (ds : List DefId)
+
+def RTy.toTy : RTy → Ty
+  | .scalar k => .scalar k.kind
+  | .measure F o => .measure F o
+
+def RTy.mapOrigin (f : Origin → Origin) : RTy → RTy
+  | .scalar k => .scalar k
+  | .measure F o => .measure F (f o)
+
+/-- Maps every origin of a type, under lists and ranges too. -/
+def Ty.mapOrigin (f : Origin → Origin) : Ty → Ty
+  | .boolean => .boolean
+  | .scalar k => .scalar k
+  | .measure F o => .measure F (f o)
+  | .range R => .range (R.mapOrigin f)
+  | .list T => .list (T.mapOrigin f)
+  | .inst ds => .inst ds
+
+/-- The origins of a type, under lists and ranges too. -/
+def Ty.origins : Ty → List Origin
+  | .measure _ o => [o]
+  | .range (.measure _ o) => [o]
+  | .list T => T.origins
+  | _ => []
+
+/-- The families of a type, under lists and ranges too. -/
+def Ty.families : Ty → List FamId
+  | .measure F _ => [F]
+  | .range (.measure F _) => [F]
+  | .list T => T.families
+  | _ => []
+
+/-- A type contains an instance type. -/
+def Ty.hasInst : Ty → Bool
+  | .inst _ => true
+  | .list T => T.hasInst
   | _ => false
-end Ty
 
-structure ParamDecl (S K : Type) where
-  name : String
-  kind : ParamKind
-  ty : Ty K
-  default : Option (Term S)
-  preds : List (Pred S)
-  /-- For a measure of a family another definition owns: the term of this definition's
-  scope whose instance sizes a request value (`CORE.md` 6.3). -/
-  origin : Option (Term S) := none
+/-- A type has no origin `one(π)`. -/
+def Ty.NoOne (T : Ty) : Prop := ∀ π, Origin.one π ∉ T.origins
 
-structure ResultDecl (S K : Type) where
-  name : String
-  ty : Ty K
-  body : Term S
+/-! ## Terms (`CORE.md` 5.2) -/
 
-structure Def (S K : Type) where
-  name : String
-  params : List (ParamDecl S K)
-  results : List (ResultDecl S K)
-  providers : List (Nat × Term S)
+/-- The owner `ω ::= none | π` of a measure literal and of a fresh result (`CORE.md` 5.2). -/
+inductive Owner where
+  | none
+  | path (π : Path)
 
-inductive RootBinding (S : Type) where
-  | now
-  | effective
-  | global (term : Term S)
+/-- The result descriptor `ρ ::= plain | keep(j) | loose(F) | fresh(G, ω)` of a primitive
+(`CORE.md` 5.2). `j` counts operands from 1. -/
+inductive Desc where
+  | plain
+  | keep (j : Nat)
+  | loose (F : FamId)
+  | fresh (G : FamId) (ω : Owner)
 
-/-- The scale of a unit: a literal, or a term of the family's owner definition. -/
-inductive Scale (S : Type) where
-  | lit (s : S)
-  | term (t : Term S)
+/-- The result descriptor `ζ ::= k | own(F, ω) | loose(F)` of a sum (`CORE.md` 5.2). -/
+inductive SumDesc where
+  | kind (k : NKind)
+  | own (F : FamId) (ω : Owner)
+  | loose (F : FamId)
 
-/-- A measure family: its owner definition and its units' scales. -/
-structure Family (S : Type) where
-  owner : Nat
-  units : List (Scale S)
+/-- A unit of a family, as its index in the family's units (`CORE.md` 3.3). -/
+abbrev UnitIdx := Nat
 
-/-- `implicits` holds, per implicit parameter, its root binding and its type. -/
-structure Program (S K : Type) where
-  defs : List (Def S K)
-  implicits : List (RootBinding S × Ty K)
-  binders : List String
-  families : List (Family S) := []
+/-- A unit named with its family. `e in u` names its unit this way, because the ranking
+(`CORE.md` 6.2) reads the node of `u` without a typing derivation. -/
+structure UnitRef where
+  fam : FamId
+  idx : UnitIdx
 
-/-! ## Values -/
+/-- A literal argument `κ ::= n u | range(n₁ u₁, n₂ u₂)`, in units of the family of the
+parameter it binds (`CORE.md` 5.2). -/
+inductive LitArg where
+  | lit (n : Rat) (u : UnitIdx)
+  | range (n₁ : Rat) (u₁ : UnitIdx) (n₂ : Rat) (u₂ : UnitIdx)
 
-inductive Reason where
-  | missing (keys : List Key)
-  | computation
-  | invalidData (key : Key)
-  | user (message : Option String)
-  /-- A request value whose shape does not fit its parameter's type. The Rust request
-  layer rejects such a request before evaluation (`CORE.md` 7.2); the model reads it as
-  this veto, so that type soundness covers every request. -/
-  | badRequest (key : Key)
-  /-- Evaluation ran out of fuel. Theorem 2 (termination) is that an accepted program
-  needs only finitely much; type soundness holds for every fuel. -/
-  | outOfFuel
-  /-- An impossible state: `panic!("BUG: …")` in `core/src/eval.rs`. Type soundness
-  states that an accepted program never reaches it. -/
-  | bug
+/-- The kind `vk ::= user | computation` of a veto term (`CORE.md` 5.2). -/
+inductive VetoKind where
+  | user | computation
+
+/-- The direction `dir ::= asc | desc` of a sort (`CORE.md` 5.2). -/
+inductive Dir where
+  | asc | desc
+
+/-- The primitive operators of the operator table (`CORE.md` 8.2). -/
+inductive Op where
+  | add | sub | mod | mul | div | pow | abs
+  | round | floor | ceil
+  | sqrt | sin | cos | tan | asin | acos | atan | log | exp
+  | lt | le | gt | ge | is | not
+  | toNumber | toRatio | toTime | textLength
+  | shiftDuration | shiftCalendar | spanDuration | spanCalendar
+  | calendarYear | calendarMonth | calendarWeek
+
+/-- Terms `e` (`CORE.md` 5.2). -/
+inductive Term (C : Carrier) where
+  /-- `c`: a scalar or boolean literal. -/
+  | lit (c : Lit C)
+  /-- `lit(n, F, u, ω)`: magnitude `n` in unit `u` of `F`, with owner `ω`. -/
+  | measLit (n : Rat) (F : FamId) (u : UnitIdx) (ω : Owner)
+  /-- `x`: a parameter. -/
+  | param (x : Label)
+  /-- `r`: a result. -/
+  | result (r : Label)
+  /-- `y`: an element binder. -/
+  | binder (y : Label)
+  /-- `?g`: an implicit read. -/
+  | implicit (g : ImplId)
+  /-- `e.l⟨D̄⟩`: projection of field `l`; `D̄` the definitions `e` may be an instance of. -/
+  | project (e : Term C) (l : Label) (ds : List DefId)
+  /-- `f[n](x̄ = ē; z̄ = κ̄) with ?ḡ := ē'`: application of `f` named `n`. `args` pairs each
+  parameter label `xᵢ` with `eᵢ`, `lits` each `zⱼ` with `κⱼ`, and `provs` each implicit
+  `gₖ` (an `ImplId`) with `e'ₖ`. Both term lists are written `List (Nat × Term C)`, one
+  nested type, as `Label` and `ImplId` are both `Nat`. -/
+  | apply (f : DefId) (n : Label) (args : List (Nat × Term C)) (lits : List (Label × LitArg))
+      (provs : List (Nat × Term C))
+  /-- `prim(op, ē, ρ)`. -/
+  | prim (op : Op) (es : List (Term C)) (ρ : Desc)
+  /-- `e in u`. -/
+  | inUnit (e : Term C) (u : UnitRef)
+  /-- `range(e₁, e₂)`. -/
+  | range (e₁ e₂ : Term C)
+  /-- `lower(e)`. -/
+  | lower (e : Term C)
+  /-- `upper(e)`. -/
+  | upper (e : Term C)
+  /-- `member(e, e')`. -/
+  | member (e e' : Term C)
+  /-- `and(ē)`. -/
+  | and (es : List (Term C))
+  /-- `or(ē)`. -/
+  | or (es : List (Term C))
+  /-- `choose(e₀; c₁ ⇒ e₁; …; cₙ ⇒ eₙ)`: default `e₀`, branches in order, the last true
+  wins. -/
+  | choose (e₀ : Term C) (bs : List (Term C × Term C))
+  /-- `veto(vk, m)`. -/
+  | veto (vk : VetoKind) (m : String)
+  /-- `is_veto(e)`. -/
+  | isVeto (e : Term C)
+  /-- `[e₁, …, eₙ]`. -/
+  | list (es : List (Term C))
+  /-- `e₁ ++ e₂`. -/
+  | append (e₁ e₂ : Term C)
+  /-- `map(e, y. e')`. -/
+  | map (e : Term C) (y : Label) (e' : Term C)
+  /-- `filter(e, y. c)`. -/
+  | filter (e : Term C) (y : Label) (c : Term C)
+  /-- `sort(e, y. e', dir)`. -/
+  | sort (e : Term C) (y : Label) (e' : Term C) (dir : Dir)
+  /-- `find(e, y. c)`. -/
+  | find (e : Term C) (y : Label) (c : Term C)
+  /-- `any(e, y. c)`. -/
+  | any (e : Term C) (y : Label) (c : Term C)
+  /-- `all(e, y. c)`. -/
+  | all (e : Term C) (y : Label) (c : Term C)
+  /-- `sum(e, y. e', ζ)`. -/
+  | sum (e : Term C) (y : Label) (e' : Term C) (ζ : SumDesc)
+  /-- `product(e, y. e')`. -/
+  | product (e : Term C) (y : Label) (e' : Term C)
+  /-- `top(e, e')`. -/
+  | top (e e' : Term C)
+  /-- `first(e)`. -/
+  | first (e : Term C)
+  /-- `last(e)`. -/
+  | last (e : Term C)
+
+namespace Term
+variable {C : Carrier}
+
+/-- The immediate subterms of a term. A measure literal's owner path and a descriptor's
+owner path are paths, not subterms. -/
+def children : Term C → List (Term C)
+  | .project e _ _ | .inUnit e _ | .lower e | .upper e | .isVeto e | .first e | .last e => [e]
+  | .apply _ _ args _ provs => args.map (·.2) ++ provs.map (·.2)
+  | .prim _ es _ | .and es | .or es | .list es => es
+  | .range a b | .member a b | .append a b | .top a b => [a, b]
+  | .choose e₀ bs => e₀ :: bs.flatMap (fun b => [b.1, b.2])
+  | .map e _ b | .filter e _ b | .sort e _ b _ | .find e _ b | .any e _ b | .all e _ b
+  | .sum e _ b _ | .product e _ b => [e, b]
+  | _ => []
+
+/-- The list operand, binder and body of a list operator with a binder (`CORE.md` 5.2). -/
+def listOp? : Term C → Option (Term C × Label × Term C)
+  | .map e y b | .filter e y b | .sort e y b _ | .find e y b | .any e y b | .all e y b
+  | .sum e y b _ | .product e y b => some (e, y, b)
+  | _ => none
+
+/-- A list operator, with or without a binder (`CORE.md` 5.2). -/
+def IsListOp (t : Term C) : Prop :=
+  (∃ e y b, t.listOp? = some (e, y, b)) ∨ (∃ a b, t = .top a b) ∨ (∃ e, t = .first e)
+    ∨ (∃ e, t = .last e) ∨ (∃ a b, t = .append a b)
 
 mutual
-  inductive Value (S : Type) where
+/-- The labels of the element binders of the list operators in a term, one entry per
+operator. -/
+def binders : Term C → List Label
+  | .project e _ _ | .inUnit e _ | .lower e | .upper e | .isVeto e | .first e | .last e =>
+      e.binders
+  | .apply _ _ args _ provs => bindersArgs args ++ bindersArgs provs
+  | .prim _ es _ | .and es | .or es | .list es => bindersList es
+  | .range a b | .member a b | .append a b | .top a b => a.binders ++ b.binders
+  | .choose e₀ bs => e₀.binders ++ bindersBranches bs
+  | .map e y b | .filter e y b | .sort e y b _ | .find e y b | .any e y b | .all e y b
+  | .sum e y b _ | .product e y b => e.binders ++ y :: b.binders
+  | _ => []
+
+def bindersList : List (Term C) → List Label
+  | [] => []
+  | e :: es => e.binders ++ bindersList es
+
+def bindersArgs : List (Nat × Term C) → List Label
+  | [] => []
+  | (_, e) :: es => e.binders ++ bindersArgs es
+
+def bindersBranches : List (Term C × Term C) → List Label
+  | [] => []
+  | (c, e) :: bs => c.binders ++ e.binders ++ bindersBranches bs
+end
+
+end Term
+
+def Root.toTerm {C : Carrier} : Root → Term C
+  | .param x => .param x
+  | .result r => .result r
+  | .binder y => .binder y
+
+/-- The term a path `r.l₁⟨D̄₁⟩…lₙ⟨D̄ₙ⟩` spells: the read of `r` followed by the projections
+(`CORE.md` 3.3). `self` is not a term; its rule is the path rule of 7.9. -/
+def Path.spell {C : Carrier} (r : Root) (segs : List Seg) : Term C :=
+  segs.foldl (fun e s => .project e s.label s.defs) r.toTerm
+
+/-- The path a term spells, when it is a read followed by projections. -/
+def Term.asPath? {C : Carrier} : Term C → Option (Root × List Seg)
+  | .param x => some (.param x, [])
+  | .result r => some (.result r, [])
+  | .binder y => some (.binder y, [])
+  | .project e l ds => (e.asPath?).map (fun p => (p.1, p.2 ++ [⟨l, ds⟩]))
+  | _ => none
+
+/-! ## Programs (`CORE.md` 5.1) -/
+
+/-- A predicate `(y. c, m)` of a refinement (`CORE.md` 4.4). -/
+structure Pred (C : Carrier) where
+  binder : Label
+  cond : Term C
+  msg : String
+
+/-- A parameter `x : T [:= e] refine φ` (`CORE.md` 5.1). -/
+structure Param (C : Carrier) where
+  name : Label
+  ty : Ty
+  default : Option (Term C)
+  refine : List (Pred C)
+
+/-- A result `l : T = e` (`CORE.md` 5.1). -/
+structure Result (C : Carrier) where
+  name : Label
+  ty : Ty
+  body : Term C
+
+/-- A definition `def D (p̄; r̄) with ?g₁ := e₁, …, ?gₘ := eₘ` (`CORE.md` 5.1). -/
+structure Def (C : Carrier) where
+  params : List (Param C)
+  results : List (Result C)
+  providers : List (ImplId × Term C)
+
+/-- The scale of a unit: a literal in `ℚ` (a literal unit) or a term of the owner
+definition (a dynamic unit) (`CORE.md` 3.3). -/
+inductive Scale (C : Carrier) where
+  | lit (s : Rat)
+  | term (e : Term C)
+
+/-- A family `F : owner D, kind kd, units u₁ = s₁, …, uₙ = sₙ` (`CORE.md` 5.1). -/
+structure Family (C : Carrier) where
+  owner : DefId
+  kind : FamKind
+  units : List (Scale C)
+
+/-- A root binding `b ::= instant | e` (`CORE.md` 5.1). -/
+inductive RootBinding (C : Carrier) where
+  | instant
+  | term (e : Term C)
+
+/-- An implicit `?g : T, root binding b` (`CORE.md` 5.1). -/
+structure Implicit (C : Carrier) where
+  ty : Ty
+  root : RootBinding C
+
+/-- A program `(def̄, families, implicits)` (`CORE.md` 5.1), with the indices of `?now` and
+`?effective` (`CORE.md` 6.4, 9). -/
+structure Program (C : Carrier) where
+  defs : List (Def C)
+  families : List (Family C)
+  implicits : List (Implicit C)
+  now : ImplId
+  effective : ImplId
+
+namespace Def
+variable {C : Carrier}
+
+def param? (d : Def C) (x : Label) : Option (Param C) := d.params.find? (·.name == x)
+
+def result? (d : Def C) (r : Label) : Option (Result C) := d.results.find? (·.name == r)
+
+def paramTy? (d : Def C) (x : Label) : Option Ty := (d.param? x).map (·.ty)
+
+def resultTy? (d : Def C) (r : Label) : Option Ty := (d.result? r).map (·.ty)
+
+/-- The declared type of field `l`: a parameter or a result of the definition. -/
+def fieldTy? (d : Def C) (l : Label) : Option Ty := (d.paramTy? l).or (d.resultTy? l)
+
+/-- The labels of the parameters. -/
+def paramNames (d : Def C) : List Label := d.params.map (·.name)
+
+end Def
+
+namespace Family
+variable {C : Carrier}
+
+/-- `u` is a literal unit of the family. -/
+def UnitLiteral (fam : Family C) (u : UnitIdx) : Prop := ∃ s, fam.units[u]? = some (.lit s)
+
+/-- `u` is a dynamic unit of the family. -/
+def UnitDynamic (fam : Family C) (u : UnitIdx) : Prop := ∃ e, fam.units[u]? = some (.term e)
+
+/-- A family with a dynamic unit is dynamic (`CORE.md` 3.3). -/
+def Dynamic (fam : Family C) : Prop := ∃ u, fam.UnitDynamic u
+
+/-- A family without a dynamic unit is static (`CORE.md` 3.3). -/
+def Static (fam : Family C) : Prop := ¬ fam.Dynamic
+
+end Family
+
+namespace Program
+variable {C : Carrier}
+
+def def? (P : Program C) (D : DefId) : Option (Def C) := P.defs[D]?
+
+def fam? (P : Program C) (F : FamId) : Option (Family C) := P.families[F]?
+
+def impl? (P : Program C) (g : ImplId) : Option (Implicit C) := P.implicits[g]?
+
+def implTy? (P : Program C) (g : ImplId) : Option Ty := (P.impl? g).map (·.ty)
+
+def paramTy? (P : Program C) (f : DefId) (x : Label) : Option Ty :=
+  (P.def? f).bind (·.paramTy? x)
+
+def resultTy? (P : Program C) (f : DefId) (r : Label) : Option Ty :=
+  (P.def? f).bind (·.resultTy? r)
+
+def fieldTy? (P : Program C) (D : DefId) (l : Label) : Option Ty :=
+  (P.def? D).bind (·.fieldTy? l)
+
+/-- The scale terms of the families `D` owns. -/
+def scaleTerms (P : Program C) (D : DefId) : List (Term C) :=
+  (P.families.filter (·.owner == D)).flatMap
+    (fun fam => fam.units.filterMap (fun | .term e => some e | .lit _ => none))
+
+/-- The terms of a definition `D`: its default terms, predicates, result bodies, provider
+terms, and the scale terms of the families `D` owns (`CORE.md` 6.2, 7.2). -/
+def defTerms (P : Program C) (D : DefId) : List (Term C) :=
+  let own : List (Term C) := match P.def? D with
+    | some d =>
+        d.params.flatMap (fun p => p.default.toList ++ p.refine.map (·.cond))
+          ++ d.results.map (·.body) ++ d.providers.map (·.2)
+    | none => []
+  own ++ P.scaleTerms D
+
+/-- The root binding terms (`CORE.md` 5.1). -/
+def rootTerms (P : Program C) : List (Term C) :=
+  P.implicits.filterMap (fun ι => match ι.root with | .term e => some e | .instant => none)
+
+/-- The terms of a context: of a definition, or the root binding terms for `none` (the
+root scope, `CORE.md` 6.3). -/
+def ctxTerms (P : Program C) : Option DefId → List (Term C)
+  | some D => P.defTerms D
+  | none => P.rootTerms
+
+end Program
+
+/-! ## Request keys and instance paths (`CORE.md` 5.3, 7.2) -/
+
+/-- A segment of an instance path: a label or a position (`CORE.md` 5.3). A label is never
+equal to a position. -/
+inductive KeySeg where
+  | label (l : Label)
+  | pos (j : Nat)
+
+/-- An instance path, and a request key: an instance path followed by a parameter
+(`CORE.md` 5.3). -/
+abbrev Key := List KeySeg
+
+/-! ## Values, thunks, instances and frames (`CORE.md` 3.1, 7.1) -/
+
+mutual
+  /-- Values `v` (`CORE.md` 3.1). -/
+  inductive Value (C : Carrier) where
     | bool (b : Bool)
-    | scalar (s : S)
-    | list (elements : List (Lazy S))
-    | inst (i : Inst S)
-    /-- Base magnitude `q`, family `F`, display unit `u`, owner `w`. -/
-    | meas (q : S) (F u : Nat) (w : Option (Inst S))
-    /-- A range of measures: its ends, each a measure with its own unit and owner. -/
-    | mrange (lo hi : Value S)
+    | num (q : Rat)
+    | ratio (q : Rat)
+    | text (s : String)
+    | date (d : C.Date)
+    | time (t : C.Time)
+    /-- `meas(q, F, w)`: base magnitude `q` of family `F`, owner `w`. -/
+    | meas (q : Rat) (F : FamId) (w : Option (Inst C))
+    /-- `range(v_lo, v_hi)`. -/
+    | range (lo hi : Value C)
+    /-- `list(ℓ̄)`. -/
+    | list (ℓs : List (Thunk C))
+    /-- `inst(i)`. -/
+    | inst (i : Inst C)
 
-  inductive Outcome (S : Type) where
-    | val (v : Value S)
-    | veto (reason : Reason)
+  /-- A thunk: a ready value, or a term with the frame it is evaluated in (`CORE.md` 7.1). -/
+  inductive Thunk (C : Carrier) where
+    | ready (v : Value C)
+    | term (e : Term C) (Φ : Frame C)
 
-  /-- `Thunk` of `core/src/value.rs`: a list element or an implicit binding, evaluated by need. -/
-  inductive Lazy (S : Type) where
-    | ready (outcome : Outcome S)
-    | eval (frame : Frame S) (term : Term S)
-    /-- A global bound at the root (`RootBinding::Global`), evaluated in the root's
-    provider frame. The root frame is rebuilt from the request rather than stored,
-    because it contains this binding. -/
-    | global (term : Term S)
+  /-- An implicit binding: a thunk, or the marker `root` (`CORE.md` 7.1). -/
+  inductive IBind (C : Carrier) where
+    | root
+    | thunk (ℓ : Thunk C)
 
-  /-- An instance: its definition, its path, the arguments it was applied to (terms of
-  the caller's frame) and the implicit bindings of its caller. -/
-  inductive Inst (S : Type) where
-    | mk (def_ : Nat) (path : Key) (args : List (Nat × Lazy S)) (outer : List (Nat × Lazy S))
+  /-- A bound parameter of an instance: a thunk, or a literal argument `κ` (`CORE.md` 7.1). -/
+  inductive Bound (C : Carrier) where
+    | thunk (ℓ : Thunk C)
+    | lit (κ : LitArg)
 
-  /-- A frame: the instance it belongs to, its implicit bindings, the list elements bound
-  by enclosing list operators, and its path. -/
-  inductive Frame (S : Type) where
-    | mk (owner : Inst S) (env : List (Nat × Lazy S)) (binders : List (Nat × Lazy S)) (path : Key)
+  /-- An instance `inst(f, p, A, E)`: definition `f`, path `p`, bound parameters `A`, and the
+  implicit bindings `E` it received (`CORE.md` 7.1). -/
+  inductive Inst (C : Carrier) where
+    | mk (f : DefId) (p : Key) (A : List (Label × Bound C)) (E : List (ImplId × IBind C))
+
+  /-- A frame `Φ = (i, E, B)`: instance, implicit bindings, element bindings (`CORE.md` 7.1). -/
+  inductive Frame (C : Carrier) where
+    | mk (i : Inst C) (E : List (ImplId × IBind C)) (B : List (Label × Thunk C))
 end
 
 namespace Inst
-variable {S : Type}
-def def_ : Inst S → Nat | .mk d _ _ _ => d
-def path : Inst S → Key | .mk _ p _ _ => p
-def args : Inst S → List (Nat × Lazy S) | .mk _ _ a _ => a
-def outer : Inst S → List (Nat × Lazy S) | .mk _ _ _ o => o
+variable {C : Carrier}
+def def_ : Inst C → DefId | .mk f _ _ _ => f
+def path : Inst C → Key | .mk _ p _ _ => p
+def args : Inst C → List (Label × Bound C) | .mk _ _ A _ => A
+def env : Inst C → List (ImplId × IBind C) | .mk _ _ _ E => E
+
+/-- The instance frame `(i, E_f ++ E, [])` of `i = inst(f, p, A, E)`, where `E_f` binds each
+provider `?g := e` of `f`'s definition `d` to the thunk of `e` in `(i, E, [])`
+(`CORE.md` 7.1). -/
+def frame (d : Def C) (i : Inst C) : Frame C :=
+  .mk i (d.providers.map (fun p => (p.1, .thunk (.term p.2 (.mk i i.env [])))) ++ i.env) []
 end Inst
 
 namespace Frame
-variable {S : Type}
-def inst : Frame S → Inst S | .mk i _ _ _ => i
-def env : Frame S → List (Nat × Lazy S) | .mk _ e _ _ => e
-def binders : Frame S → List (Nat × Lazy S) | .mk _ _ b _ => b
-def path : Frame S → Key | .mk _ _ _ p => p
+variable {C : Carrier}
+def inst : Frame C → Inst C | .mk i _ _ => i
+def env : Frame C → List (ImplId × IBind C) | .mk _ E _ => E
+def binders : Frame C → List (Label × Thunk C) | .mk _ _ B => B
+
+/-- The nearest binding of an implicit: the first in `E` (`CORE.md` 7.1). -/
+def implicit? (Φ : Frame C) (g : ImplId) : Option (IBind C) := Φ.env.lookup g
+
+/-- The nearest binding of an element binder: the last in `B` (`CORE.md` 7.1). -/
+def binder? (Φ : Frame C) (y : Label) : Option (Thunk C) := Φ.binders.reverse.lookup y
 end Frame
 
-/-- A request value: a scalar or boolean for a parameter, or the number of rows of an
-instance list (`RequestValue` of `core/src/eval.rs`). -/
-inductive ReqVal (S : Type) where
-  | value (v : Value S)
-  | rows (count : Nat)
-  /-- A measure: magnitude `n` in unit `u`, sized when its parameter is read. -/
-  | measure (n : S) (u : Nat)
-  /-- A range of measures: magnitude `nlo` in unit `ulo` to `nhi` in unit `uhi`, sized
-  when its parameter is read. -/
-  | mrange (nlo : S) (ulo : Nat) (nhi : S) (uhi : Nat)
+namespace Value
+variable {C : Carrier}
 
-/-- A request: the value of each provided key. -/
-abbrev Request (S : Type) := Key → Option (ReqVal S)
+/-- The base of a value: `base(meas(q, F, w)) = num(q)`, every other value itself
+(`CORE.md` 3.1). -/
+def base : Value C → Value C
+  | .meas q _ _ => .num q
+  | v => v
 
-/-- What a primitive returns. `bug` is a primitive applied outside its type, which the
-static semantics excludes. -/
-inductive PrimOut (S : Type) where
-  | ok (v : Value S)
-  | computation
-  | bug
+/-- The kind of a scalar; other values have none (`CORE.md` 3.1). -/
+def kind? : Value C → Option Kind
+  | .num _ => some .number
+  | .ratio _ => some .ratio
+  | .text _ => some .text
+  | .date _ => some .date
+  | .time _ => some .time
+  | _ => none
 
-/-- The primitive interface (`CORE.md` 8). -/
-structure Prim (S K : Type) where
-  apply : Op → List (Value S) → PrimOut S
-  /-- `none`: the values are not comparable. -/
-  compare : Value S → Value S → Option Ordering
-  equal : Value S → Value S → Option Bool
-  /-- Places a date or time without a zone in a zone (offset in minutes); a date or
-  time with a zone, and other scalars, unchanged. -/
-  place : S → Int → S
-  ofNat : Nat → S
-  /-- A whole number of at least zero. -/
-  toNat : S → Option Nat
-  /-- Whether a scalar is of a kind: decides the scalar typing of values. -/
-  fits : S → K → Bool
-  /-- Arithmetic on base magnitudes and scales; `none` is a computation veto. -/
-  addS : S → S → Option S
-  mulS : S → S → Option S
-  divS : S → S → Option S
-  /-- A scale is usable: greater than zero. -/
-  pos : S → Bool
-  /-- A scalar is a number: a request magnitude must be. -/
-  number : S → Bool
+end Value
 
-/-- A unit's scale is the literal 1 (`CORE.md` 7.10). -/
-def Scale.isOne {S K : Type} (pr : Prim S K) : Scale S → Bool
-  | .lit s => pr.equal (.scalar s) (.scalar (pr.ofNat 1)) == some true
-  | .term _ => false
+def Lit.toValue {C : Carrier} : Lit C → Value C
+  | .bool b => .bool b
+  | .num q => .num q
+  | .ratio q => .ratio q
+  | .text s => .text s
+  | .date d => .date d
+  | .time t => .time t
 
-/-- A unit's scale is a literal. -/
-def Scale.isLit {S : Type} : Scale S → Bool
-  | .lit _ => true
-  | .term _ => false
+/-! ## Outcomes and reasons (`CORE.md` 3.2) -/
 
-/-- The fallback unit of a family (`CORE.md` 7.10): the first unit whose scale is the literal
-1, else the first unit with a literal scale, else the first unit. An empty sum of the
-family's measures is its zero literal in this unit. -/
-def Family.fallback {S K : Type} (pr : Prim S K) (fam : Family S) : Nat :=
-  match fam.units.findIdx? (Scale.isOne pr) with
-  | some u => u
-  | none => match fam.units.findIdx? Scale.isLit with
-    | some u => u
-    | none => 0
+/-- Veto reasons (`CORE.md` 3.2). The keys of `missing` are a set, written as a list. -/
+inductive Reason where
+  | missing (K : List Key)
+  | computation (m : String)
+  | invalidData (k : Key) (m : String)
+  | user (m : String)
 
-/-- `compare` is a total preorder on the values it compares: `sort`, `min` and `max`
-rely on it (`CORE.md` 3.4, 8). For dates, this holds because every date is compared
-as an instant. -/
-structure Prim.Ordered {S K : Type} (pr : Prim S K) : Prop where
-  swap : ∀ a b, pr.compare b a = (pr.compare a b).map Ordering.swap
-  trans : ∀ a b c, pr.compare a b ≠ some .gt → pr.compare b c ≠ some .gt →
+/-- Outcomes `out ::= val(v) | veto(r)` (`CORE.md` 3.2). -/
+inductive Outcome (C : Carrier) where
+  | val (v : Value C)
+  | veto (r : Reason)
+
+/-! ## Requests (`CORE.md` 7.2) -/
+
+/-- A request value: a boolean or a scalar; a magnitude `n` in a unit `u`; a range of two
+such values; a list of such values; or a row count `n` (`CORE.md` 7.2). -/
+inductive ReqVal (C : Carrier) where
+  | lit (c : Lit C)
+  | mag (n : Rat) (u : UnitIdx)
+  | range (a b : ReqVal C)
+  | list (vs : List (ReqVal C))
+  | rows (n : Nat)
+
+/-- A request: a root definition `f₀`, an instant `t`, and a finite map from keys to
+request values, given as its entries (`CORE.md` 7.2). -/
+structure Request (C : Carrier) where
+  root : DefId
+  instant : C.Date
+  values : List (Key × ReqVal C)
+
+/-! ## The operator table (`CORE.md` 8.2) -/
+
+/-- The kind of a base operand or result of a primitive: a boolean, a scalar of kind `k`,
+or a range of scalars of kind `k` (`CORE.md` 8.2). -/
+inductive BKind where
+  | boolean
+  | scalar (k : Kind)
+  | range (k : RKind)
+
+def BKind.toTy : BKind → Ty
+  | .boolean => .boolean
+  | .scalar k => .scalar k
+  | .range k => .range (.scalar k)
+
+/-- A base value has a base kind. -/
+inductive Value.HasBKind {C : Carrier} : Value C → BKind → Prop where
+  | bool {b : Bool} : Value.HasBKind (.bool b) .boolean
+  | scalar {v : Value C} {k : Kind} : v.kind? = some k → Value.HasBKind v (.scalar k)
+  | range {lo hi : Value C} {k : RKind} : lo.kind? = some k.kind → hi.kind? = some k.kind →
+      Value.HasBKind (.range lo hi) (.range k)
+
+/-- The operator table: `OpRow op ks b` when `op` takes base operands of kinds `ks` to a
+result of kind `b` (`CORE.md` 8.2). One constructor per row. -/
+inductive OpRow : Op → List BKind → BKind → Prop where
+  /-- `add`, `sub`, `mod`: `(number, number)`, `(ratio, ratio)`, the operands' kind. -/
+  | addSubMod {op : Op} {k : NKind} : op ∈ [.add, .sub, .mod] →
+      OpRow op [.scalar k.kind, .scalar k.kind] (.scalar k.kind)
+  /-- `mul`: `(number, number)`, `(number, ratio)`, `(ratio, number)`, `number`. -/
+  | mulNumber {a b : NKind} :
+      (a, b) ∈ [(.number, .number), (.number, .ratio), (.ratio, .number)] →
+      OpRow .mul [.scalar a.kind, .scalar b.kind] (.scalar .number)
+  /-- `mul`: `(ratio, ratio)`, `ratio`. -/
+  | mulRatio : OpRow .mul [.scalar .ratio, .scalar .ratio] (.scalar .ratio)
+  /-- `div`: `(number, number)`, `(number, ratio)`, `number`. -/
+  | divNumber {b : NKind} : OpRow .div [.scalar .number, .scalar b.kind] (.scalar .number)
+  /-- `div`: `(ratio, number)`, `(ratio, ratio)`, `ratio`. -/
+  | divRatio {b : NKind} : OpRow .div [.scalar .ratio, .scalar b.kind] (.scalar .ratio)
+  /-- `pow`: `(number, number)`, `(number, ratio)`, `number`. -/
+  | powNumber {b : NKind} : OpRow .pow [.scalar .number, .scalar b.kind] (.scalar .number)
+  /-- `pow`: `(ratio, number)`, `(ratio, ratio)`, `ratio`. -/
+  | powRatio {b : NKind} : OpRow .pow [.scalar .ratio, .scalar b.kind] (.scalar .ratio)
+  /-- `abs`: `(k)`, `k ∈ { number, ratio }`, `k`. -/
+  | abs {k : NKind} : OpRow .abs [.scalar k.kind] (.scalar k.kind)
+  /-- `round`, `floor`, `ceil`: `(k)` or `(k, k)` with a step, `k ∈ { number, ratio }`, `k`. -/
+  | round {op : Op} {k : NKind} {ks : List BKind} : op ∈ [.round, .floor, .ceil] →
+      (ks = [.scalar k.kind] ∨ ks = [.scalar k.kind, .scalar k.kind]) →
+      OpRow op ks (.scalar k.kind)
+  /-- `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `log`, `exp`: `(number)`, `number`. -/
+  | approx {op : Op} : op ∈ [.sqrt, .sin, .cos, .tan, .asin, .acos, .atan, .log, .exp] →
+      OpRow op [.scalar .number] (.scalar .number)
+  /-- `lt`, `le`, `gt`, `ge`: `(k, k)`, `k` ordered, `boolean`. -/
+  | order {op : Op} {k : RKind} : op ∈ [.lt, .le, .gt, .ge] →
+      OpRow op [.scalar k.kind, .scalar k.kind] .boolean
+  /-- `is`: `(boolean, boolean)`, `boolean`. -/
+  | isBool : OpRow .is [.boolean, .boolean] .boolean
+  /-- `is`: `(k, k)` for every kind `k`, `boolean`. -/
+  | isScalar {k : Kind} : OpRow .is [.scalar k, .scalar k] .boolean
+  /-- `not`: `(boolean)`, `boolean`. -/
+  | not : OpRow .not [.boolean] .boolean
+  /-- `to_number`: `(ratio)`, `number`. -/
+  | toNumber : OpRow .toNumber [.scalar .ratio] (.scalar .number)
+  /-- `to_ratio`: `(number)`, `ratio`. -/
+  | toRatio : OpRow .toRatio [.scalar .number] (.scalar .ratio)
+  /-- `to_time`: `(date)`, `time`. -/
+  | toTime : OpRow .toTime [.scalar .date] (.scalar .time)
+  /-- `text_length`: `(text)`, `number`. -/
+  | textLength : OpRow .textLength [.scalar .text] (.scalar .number)
+  /-- `shift_duration`, `shift_calendar`: `(date, number)`, `date`. -/
+  | shift {op : Op} : op ∈ [.shiftDuration, .shiftCalendar] →
+      OpRow op [.scalar .date, .scalar .number] (.scalar .date)
+  /-- `span_duration`, `span_calendar`: `(range(date))`, `number`. -/
+  | span {op : Op} : op ∈ [.spanDuration, .spanCalendar] →
+      OpRow op [.range .date] (.scalar .number)
+  /-- `calendar_year`, `calendar_month`, `calendar_week`: `(date)`, `range(date)`. -/
+  | calendar {op : Op} : op ∈ [.calendarYear, .calendarMonth, .calendarWeek] →
+      OpRow op [.scalar .date] (.range .date)
+
+/-! ## The primitive interface and contract (`CORE.md` 8.1) -/
+
+/-- What a primitive returns: `val(v)` or `computation(m)` (`CORE.md` 8.1). -/
+inductive PrimOut (C : Carrier) where
+  | val (v : Value C)
+  | computation (m : String)
+
+/-- The primitive interface (`CORE.md` 8.1). -/
+structure Prim (C : Carrier) where
+  /-- `apply(op, v̄)`: the primitive `op` on the base values `v̄`. -/
+  apply : Op → List (Value C) → PrimOut C
+  /-- The ordering of two base values of one ordered kind; `none` where it is not defined. -/
+  compare : Value C → Value C → Option Ordering
+  /-- Equality on booleans and on scalars of one kind. -/
+  equal : Value C → Value C → Bool
+  /-- The offset a date carries, if any (`CORE.md` 3.4). -/
+  dateOffset : C.Date → Option C.Offset
+  /-- The offset a time carries, if any (`CORE.md` 3.4). -/
+  timeOffset : C.Time → Option C.Offset
+  /-- Placing a date without an offset in an offset (`CORE.md` 3.4). -/
+  placeDate : C.Offset → C.Date → C.Date
+  /-- Placing a time without an offset in an offset (`CORE.md` 3.4). -/
+  placeTime : C.Offset → C.Time → C.Time
+
+namespace Prim
+variable {C : Carrier}
+
+/-- `base(a) ≤ base(b)` by the ordering of the interface. -/
+def Le (pr : Prim C) (a b : Value C) : Prop :=
+  pr.compare a.base b.base = some .lt ∨ pr.compare a.base b.base = some .eq
+
+/-- The interface's description of its ordering, equality and placement (`CORE.md` 3.4,
+8.1). -/
+structure Interface (pr : Prim C) : Prop where
+  /-- The ordering is defined on numbers, ratios and dates. -/
+  compare_num : ∀ a b, (pr.compare (.num a) (.num b)).isSome
+  compare_ratio : ∀ a b, (pr.compare (.ratio a) (.ratio b)).isSome
+  compare_date : ∀ a b, (pr.compare (.date a) (.date b)).isSome
+  /-- The ordering is defined on two times exactly when their offsets are equal. -/
+  compare_time : ∀ a b,
+    (pr.compare (.time a) (.time b)).isSome ↔ pr.timeOffset a = pr.timeOffset b
+  /-- Equality is structural on booleans, numbers, ratios and texts. -/
+  equal_bool : ∀ a b, pr.equal (.bool a) (.bool b) = true ↔ a = b
+  equal_num : ∀ a b, pr.equal (.num a) (.num b) = true ↔ a = b
+  equal_ratio : ∀ a b, pr.equal (.ratio a) (.ratio b) = true ↔ a = b
+  equal_text : ∀ a b, pr.equal (.text a) (.text b) = true ↔ a = b
+  /-- Two dates are equal when each is at or before the other. -/
+  equal_date : ∀ a b, pr.equal (.date a) (.date b) = true ↔
+    (pr.Le (.date a) (.date b) ∧ pr.Le (.date b) (.date a))
+  /-- Two times are equal when their offsets and their times of day are equal. -/
+  equal_time : ∀ a b, pr.equal (.time a) (.time b) = true ↔
+    (pr.timeOffset a = pr.timeOffset b ∧ pr.compare (.time a) (.time b) = some .eq)
+  /-- A date without an offset placed in `o` carries `o`; a date with an offset keeps it. -/
+  place_date : ∀ o d, pr.dateOffset d = none → pr.dateOffset (pr.placeDate o d) = some o
+  keep_date : ∀ o d, (pr.dateOffset d).isSome → pr.placeDate o d = d
+  /-- A time without an offset placed in `o` carries `o`; a time with an offset keeps it. -/
+  place_time : ∀ o t, pr.timeOffset t = none → pr.timeOffset (pr.placeTime o t) = some o
+  keep_time : ∀ o t, (pr.timeOffset t).isSome → pr.placeTime o t = t
+
+/-- The primitive contract: soundness and flatness (`CORE.md` 8.1). The soundness clause
+"the approximate functions equal the definition of 8.3" is not stated: 8.3 defines them
+through real numbers, which this specification does not have. -/
+structure Contract (pr : Prim C) : Prop where
+  /-- Soundness: a primitive applied to operands of the kinds the operator table admits
+  returns `val(v)` with `v` of the stated kind, or `computation(m)`. -/
+  apply_sound : ∀ op ks b vs, OpRow op ks b → vs.length = ks.length →
+    (∀ p ∈ vs.zip ks, p.1.HasBKind p.2) →
+    (∃ m, pr.apply op vs = .computation m) ∨ (∃ v, pr.apply op vs = .val v ∧ v.HasBKind b)
+  /-- Soundness: every range a primitive returns has `base(lo) ≤ base(hi)`. -/
+  range_sound : ∀ op vs lo hi, pr.apply op vs = .val (.range lo hi) → pr.Le lo hi
+  /-- Soundness: the ordering is a total preorder on each ordered kind where it is defined. -/
+  compare_refl : ∀ a, (pr.compare a a).isSome → pr.compare a a = some .eq
+  compare_swap : ∀ a b, pr.compare b a = (pr.compare a b).map Ordering.swap
+  compare_trans : ∀ a b c, pr.compare a b ≠ some .gt → pr.compare b c ≠ some .gt →
     (pr.compare a c).isSome → pr.compare a c ≠ some .gt
+  /-- Flatness: a primitive returns a boolean, a scalar, or a range of two scalars. -/
+  flat : ∀ op vs v, pr.apply op vs = .val v →
+    (∃ b, v = .bool b) ∨ (v.kind?).isSome
+      ∨ (∃ lo hi, v = .range lo hi ∧ (lo.kind?).isSome ∧ (hi.kind?).isSome)
 
-/-- The request's fixed inputs besides its data. -/
-structure Ctx (S : Type) where
-  root : Nat
-  /-- The zone of the effective date, UTC when it has none: every date written without
-  a zone is placed in it (`CORE.md` 3.4). -/
-  zone : Int
-  now : S
-  effective : S
-
-/-! ## Analyses (`CORE.md` 10) -/
-
-namespace Reason
-def isMissing : Reason → Bool
-  | .missing _ => true
-  | _ => false
-
-def keys : Reason → List Key
-  | .missing keys => keys
-  | _ => []
-end Reason
-
-namespace Outcome
-variable {S : Type}
-
-def isVal : Outcome S → Bool
-  | .val _ => true
-  | .veto _ => false
-
-/-- A veto whose reason is not missing data. -/
-def definitive : Outcome S → Bool
-  | .veto r => !r.isMissing
-  | .val _ => false
-
-def isBool (b : Bool) : Outcome S → Bool
-  | .val (.bool v) => v == b
-  | _ => false
-
-theorem not_isVal_of_definitive {o : Outcome S} (h : o.definitive = true) : o.isVal = false := by
-  cases o <;> simp_all [definitive, isVal]
-
-theorem isVal_of_isBool {b : Bool} {o : Outcome S} (h : o.isBool b = true) : o.isVal = true := by
-  cases o with
-  | val v => simp [isVal]
-  | veto r => simp [isBool] at h
-
-end Outcome
-
-/-- The outcome of a term with its open keys, its asked keys, and `dflt`: the keys whose
-absence evaluation read as a default. `dflt` is ghost state for theorem 7, which is
-stated for extensions that leave defaulted keys unprovided; `core/src/eval.rs` has no
-counterpart. -/
-structure Analysis (S : Type) where
-  outcome : Outcome S
-  opn : List Key
-  ask : List Key
-  dflt : List Key
-
-namespace Analysis
-variable {S : Type}
-
-def canYield (a : Analysis S) : Bool := a.outcome.isVal || !a.ask.isEmpty
-
-def askOrOpen (a : Analysis S) : List Key := if a.outcome.isVal then a.opn else a.ask
-
-def settledDefinitive (a : Analysis S) : Bool := a.outcome.definitive && a.opn.isEmpty
-
-end Analysis
-
-/-- `Analysis::new`: a value asks for nothing (`CORE.md` 10.3). -/
-def mk {S : Type} (o : Outcome S) (opn ask dflt : List Key) : Analysis S :=
-  { outcome := o, opn := opn, ask := if o.isVal then [] else ask, dflt := dflt }
-
-def bugA {S : Type} : Analysis S := mk (.veto .bug) [] [] []
-
-def settled {S : Type} (v : Value S) : Analysis S := mk (.val v) [] [] []
+end Prim
 
 end LemmaCore

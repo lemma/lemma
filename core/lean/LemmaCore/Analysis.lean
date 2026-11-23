@@ -172,28 +172,6 @@ end
 section
 variable (pr : Prim C) (P : Program C)
 
-mutual
-  /-- The swept occurrences under `σ` (`CORE.md` 10.4): the least set that contains the root
-  occurrences (7.13) and, for every swept value, each element thunk of a list that is a
-  term in a frame, and the read of each field of an instance in its instance frame. -/
-  inductive Swept (σ : Request C) : Frame C → Term C → Prop where
-    | root {d : Def C} {r : Result C} :
-        P.def? σ.root = some d → r ∈ d.results → Swept σ ((rootInst P σ).frame d) r.body
-    | elem {ℓs : List (Thunk C)} {e : Term C} {Φ : Frame C} :
-        SweptValue σ (.list ℓs) → Thunk.term e Φ ∈ ℓs → Swept σ Φ e
-    | field {i : Inst C} {d : Def C} {l : Label} {t : Term C} :
-        SweptValue σ (.inst i) → P.def? i.def_ = some d →
-        d.fieldTerm? l = some t → Swept σ (i.frame d) t
-
-  /-- A swept value (`CORE.md` 10.4): the value of a swept occurrence, or a ready element
-  thunk of a swept value. -/
-  inductive SweptValue (σ : Request C) : Value C → Prop where
-    | occ {Φ : Frame C} {e : Term C} {v : Value C} :
-        Swept σ Φ e → Evals pr P σ Φ e (.val v) → SweptValue σ v
-    | ready {ℓs : List (Thunk C)} {v : Value C} :
-        SweptValue σ (.list ℓs) → Thunk.ready v ∈ ℓs → SweptValue σ v
-end
-
 /-- `a` is before `b` as instants. -/
 def DLt (a b : C.Date) : Prop := pr.compare (.date a) (.date b) = some .lt
 

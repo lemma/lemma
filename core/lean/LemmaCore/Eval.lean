@@ -821,7 +821,7 @@ def implN (Φ : Frame C) (g : ImplId) : Ev (Res C) :=
       | none => .stuck
   | none => .stuck
 
-/-- Field `l` of instance `j`: a parameter read in `j` or a result body in `j`'s instance
+/-- Field `l` of instance `j`: the read of the parameter or result `l` in `j`'s instance
 frame (`CORE.md` 7.9); a label the definition lacks is `stuck` (7.3). -/
 def fieldN (j : Inst C) (l : Label) : Ev (Res C) :=
   match X.P.def? j.def_ with
@@ -951,15 +951,40 @@ fuel `n`. It is the evaluation relation of value typing (7.13). -/
 def Evals (pr : Prim C) (P : Program C) (σ : Request C) : EvalRel C :=
   fun Φ e out => ∃ n nd, eval pr P σ n Φ e = .ok nd ∧ nd.ana.out = out
 
-/-! ## Reachable occurrences (`CORE.md` 7.13) -/
+/-! ## Swept and reachable occurrences (`CORE.md` 7.13, 10.4) -/
 
-/-- The occurrences reachable under `σ` (`CORE.md` 7.13): the root occurrences, the bodies
-of the results of `f₀` in the instance frame of `i₀`; and every occurrence that
-`eval_{n+1}` of a reachable occurrence evaluates at fuel `n`, which are the entries of its
-result (10.2). -/
+section
+variable (pr : Prim C) (P : Program C)
+
+mutual
+  /-- The swept occurrences under `σ` (`CORE.md` 10.4): the least set that contains the root
+  occurrences (7.13) and, for every swept value, each element thunk of a list that is a
+  term in a frame, and the read of each field of an instance in its instance frame. -/
+  inductive Swept (σ : Request C) : Frame C → Term C → Prop where
+    | root {d : Def C} {r : Result C} :
+        P.def? σ.root = some d → r ∈ d.results → Swept σ ((rootInst P σ).frame d) r.body
+    | elem {ℓs : List (Thunk C)} {e : Term C} {Φ : Frame C} :
+        SweptValue σ (.list ℓs) → Thunk.term e Φ ∈ ℓs → Swept σ Φ e
+    | field {i : Inst C} {d : Def C} {l : Label} {t : Term C} :
+        SweptValue σ (.inst i) → P.def? i.def_ = some d →
+        d.fieldTerm? l = some t → Swept σ (i.frame d) t
+
+  /-- A swept value (`CORE.md` 10.4): the value of a swept occurrence, or a ready element
+  thunk of a swept value. -/
+  inductive SweptValue (σ : Request C) : Value C → Prop where
+    | occ {Φ : Frame C} {e : Term C} {v : Value C} :
+        Swept σ Φ e → Evals pr P σ Φ e (.val v) → SweptValue σ v
+    | ready {ℓs : List (Thunk C)} {v : Value C} :
+        SweptValue σ (.list ℓs) → Thunk.ready v ∈ ℓs → SweptValue σ v
+end
+
+end
+
+/-- The occurrences reachable under `σ` (`CORE.md` 7.13): the swept occurrences, which
+contain the root occurrences; and every occurrence that `eval_{n+1}` of a reachable
+occurrence evaluates at fuel `n`, which are the entries of its result (10.2). -/
 inductive Reachable (pr : Prim C) (P : Program C) (σ : Request C) : Frame C → Term C → Prop where
-  | root {d : Def C} {r : Result C} :
-      P.def? σ.root = some d → r ∈ d.results → Reachable pr P σ ((rootInst P σ).frame d) r.body
+  | swept {Φ : Frame C} {e : Term C} : Swept pr P σ Φ e → Reachable pr P σ Φ e
   | read {Φ Φ' : Frame C} {e e' : Term C} {n : Nat} {nd nd' : Res C} {b : Bool} :
       Reachable pr P σ Φ e → eval pr P σ (n + 1) Φ e = .ok nd → Entry.mk b Φ' e' nd' ∈ nd.reads →
       Reachable pr P σ Φ' e'

@@ -785,6 +785,13 @@ def ProviderTerm (P : Program C) (c : Option DefId) (g : ImplId) (t : Term C) : 
   (∃ D d, c = some D ∧ P.def? D = some d ∧ (g, t) ∈ d.providers) ∨
   (∃ f n args lits provs, AppIn P c f n args lits provs ∧ (g, t) ∈ provs)
 
+/-- `t` occurs in context `c` at a position that is not a provider: it is a default term, a
+predicate, a result body, a scale term or a root binding term, or a subterm other than a
+provider of an application. One term may occur both here and as a provider
+(`ProviderTerm`). -/
+def PlainOcc (P : Program C) (c : Option DefId) (t : Term C) : Prop :=
+  t ∈ P.plainTerms c ∨ ∃ s ∈ P.ctxTerms c, ∃ r, Occurs r s ∧ t ∈ r.plainChildren
+
 /-- The root binding of `g` and every provider binding of `g` are applications of `f`
 (`CORE.md` 6.2, exception 2). -/
 def PassThrough (P : Program C) (g : ImplId) (f : DefId) : Prop :=
@@ -832,14 +839,19 @@ inductive Edge (P : Program C) : Node → Node → Prop → Prop where
       P.fam? F = some fam → fam.Declares D u e → Reads P (some D) e m k →
       Edge P (.unit F u) m (k = .rowField)
   /-- Of a parameter `x` of `f`: the reads of every argument `x = e` of an application of
-  `f`. Exception 2 applies when the application is a provider term of `?g` that passes
-  `g` through. -/
+  `f` that is not a provider. -/
   | argument {c : Option DefId} {f : DefId} {n : Label} {args : List (Nat × Term C)}
       {lits : List (Label × LitArg)} {provs : List (Nat × Term C)} {x : Label} {e : Term C}
       {m : Node} {k : ReadKind} :
-      AppIn P c f n args lits provs → (x, e) ∈ args → Reads P c e m k →
-      Edge P (.field f x) m (k = .rowField ∨ ∃ g, k = .implField g ∧ PassThrough P g f ∧
-        ProviderTerm P c g (.apply f n args lits provs))
+      PlainOcc P c (.apply f n args lits provs) → (x, e) ∈ args → Reads P c e m k →
+      Edge P (.field f x) m (k = .rowField)
+  /-- Of a parameter `x` of `f`: the reads of every argument `x = e` of an application of
+  `f` that is a provider `?g := f[n](…)`. Exception 2 applies when `g` is passed through. -/
+  | providerArgument {c : Option DefId} {g : ImplId} {f : DefId} {n : Label}
+      {args : List (Nat × Term C)} {lits : List (Label × LitArg)}
+      {provs : List (Nat × Term C)} {x : Label} {e : Term C} {m : Node} {k : ReadKind} :
+      ProviderTerm P c g (.apply f n args lits provs) → (x, e) ∈ args → Reads P c e m k →
+      Edge P (.field f x) m (k = .rowField ∨ (k = .implField g ∧ PassThrough P g f))
 
 /-- There is a rank per node such that every edge goes to a lower rank, or, under an
 exception, to a rank no higher (`CORE.md` 6.2). -/

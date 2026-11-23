@@ -355,6 +355,11 @@ def children : Term C → List (Term C)
   | .sum e _ b _ | .product e _ b => [e, b]
   | _ => []
 
+/-- The immediate subterms except the providers of an application. -/
+def plainChildren : Term C → List (Term C)
+  | .apply _ _ args _ _ => args.map (·.2)
+  | t => t.children
+
 /-- The list operand, binder and body of a list operator with a binder (`CORE.md` 5.2). -/
 def listOp? : Term C → Option (Term C × Label × Term C)
   | .map e y b | .filter e y b | .sort e y b _ | .find e y b | .any e y b | .all e y b
@@ -577,6 +582,17 @@ def rootTerms (P : Program C) : List (Term C) :=
 root scope, `CORE.md` 6.3). -/
 def ctxTerms (P : Program C) : Option DefId → List (Term C)
   | some D => P.defTerms D
+  | none => P.rootTerms
+
+/-- The terms of a context that are not provider terms of a definition: its default terms,
+predicates, result bodies and declared scale terms, or the root binding terms for `none`. -/
+def plainTerms (P : Program C) : Option DefId → List (Term C)
+  | some D =>
+      (match P.def? D with
+        | some d =>
+            d.params.flatMap (fun p => p.default.toList ++ p.refine.map (·.cond))
+              ++ d.results.map (·.body)
+        | none => []) ++ P.scaleTerms D
   | none => P.rootTerms
 
 end Program

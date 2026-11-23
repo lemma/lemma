@@ -518,7 +518,7 @@ A parameter `x : T := e_d refine φ` of `f`, read in instance `i = inst(f, p, A,
 - An element binder `y`: force its thunk in `B`.
 - A path `π` (3.3) in `Φ = (i, …)`: `self` evaluates to `val(inst(i))` and demands nothing; `r.l̄` is the term it spells, the read of `r` followed by the projections `l̄`. "`π` has outcome `out` in `Φ`" refers to this rule.
 - `?g`: force the nearest binding of `g` in `E` (a thunk, or `root` by 7.2).
-- `e.l`: demand `e`. If it is `val(inst(j))`, the result is field `l` of `j`: a parameter read in `j` (7.8) or a result body in `j`'s instance frame.
+- `e.l`: demand `e`. If it is `val(inst(j))`, the result is the outcome of the read of field `l` of `j`, the parameter read (7.8) or the result read `l`, in `j`'s instance frame; a label that the definition of `j` lacks is `stuck` (7.3).
 - `f[n](x̄ = ē; z̄ = κ̄) with ?ḡ := ē'` in `Φ = (i, E, B)` with `i = inst(_, p, _, _)`: `val(inst(f, p ++ [n], A, E'))` at once, where `A` binds each `xᵢ` to the thunk of `eᵢ` in `Φ` and each `zⱼ` to `κⱼ`, and `E'` binds each `gₖ` to the thunk of `e'ₖ` in `Φ`, followed by `E`. Nothing is demanded.
 
 ### 7.10 Lists
@@ -577,7 +577,7 @@ An instance `inst(f, p, A, E)` is **well typed** when every argument thunk in `A
 
 A frame `Φ = (i, E, B)` is **well typed for** `Γ = (D, y₁ : T₁, …, yₘ : Tₘ)` when `Φ ⊨ inst(i) : inst([D])`, every binding in `E` is well typed, `E` binds every implicit parameter of the program, and `B` binds each `yⱼ` to a thunk of type `Tⱼ` at `Φ`. It is well typed for `Γ_root` when every binding in `E` is well typed, `E` binds every implicit parameter of the program, and `B` is empty. The root's provider frame `Φ₀` is well typed for `Γ_root`, and the instance frame of `i₀` for `(f₀)`.
 
-**Reachable occurrences.** The **root occurrences** of a request `σ` are the bodies of the results of `f₀` in the instance frame of `i₀`. An occurrence is **reachable** under `σ` when it is a root occurrence, or when `eval_{n+1}(P, σ, Φ, e)` evaluates it at fuel `n` (7.1) for a reachable occurrence `(Φ, e)` and some `n`.
+**Reachable occurrences.** The **root occurrences** of a request `σ` are the bodies of the results of `f₀` in the instance frame of `i₀`. An occurrence is **reachable** under `σ` when it is a swept occurrence (10.4; the root occurrences are swept), or when `eval_{n+1}(P, σ, Φ, e)` evaluates it at fuel `n` (7.1) for a reachable occurrence `(Φ, e)` and some `n`.
 
 ## 8. Primitives
 
@@ -683,7 +683,7 @@ The rational values listed for the transcendental functions are their only ratio
 - a measure literal: for `ω = r.l̄`, the owner path; then, for a dynamic unit, the scale term in the owner's instance frame;
 - a parameter: the argument thunk, the literal argument's owner path and scales, the request value's owner path and scales, or the default term; then, when that is a value, the predicate conditions the strict walk demands;
 - a result, an element binder or an implicit read: the bound term in its frame, for a thunk that is not ready, and the root binding term in `Φ₀` for `root`;
-- a projection: the instance term, then the field;
+- a projection: the instance term, then the read of the field in the instance's frame;
 - a strict operator (`prim`, `range`, `lower`, `upper`, `member`, `++`, `top`): for `fresh(G, r.l̄)`, the owner path first; then the operands up to and including the first veto that is not `missing`;
 - `e in u`: the operand, then, when it is a value, the scale;
 - `and`, `or`: the operands up to and including the first absorbing value;
@@ -730,15 +730,15 @@ An argument that is the analysis of an occurrence contributes that occurrence; a
 - `lit(n, F, u, ω)`: for `ω = r.l̄`, `dependent(π, scale)` with `π = r.l̄`; for `ω ∈ { none, self }`, the scale's analysis, as the owner demands nothing; `scale` is `strict` over the scale term's analysis in the owner's instance frame for a dynamic unit, `settled` for a literal unit, with the outcome of 7.11.
 - A parameter, by the case of 7.8:
   1. an argument: `refine` of the argument thunk's analysis;
-  2. a literal argument: `refine` of its reading in the instance: `dependent(π, strict(scales))` with owner path `π = r.l̄`, and `strict(scales)` for `π = self`;
-  3. a request value: `refine` of its reading: `settled` for a boolean, a scalar or a row count; `dependent(π, strict(scales))` for a measure, range or list with owner path `π = r.l̄`, and `strict(scales)` otherwise;
+  2. a literal argument: `refine` of its reading in the instance: the analysis of the measure literal `n u` with that owner (`scale`, as for `lit`), and for a range `strict` of the analyses of its two measure literals; with owner path `π = r.l̄`, `dependent(π, ·)` of that analysis;
+  3. a request value: `refine` of its reading: `settled` for a boolean, a scalar or a row count; for a magnitude, the analysis of the measure literal of its unit and owner (`scale`, as for `lit`); for a range, `strict` of the analyses of the readings of its two ends; for a list, `strict` of the analyses of the readings of its elements, in order; with owner path `π = r.l̄`, `dependent(π, ·)` of that analysis;
   4. a default term: `refine` of the default term's analysis;
   5. the empty list: `refine` of `settled(list())`;
   6. missing: `mk(veto(missing({k})), {k}, {k})`.
 
   `refine(a)` is `a` when `a` vetoes or `φ` is empty, and otherwise `dependent(a, strict(check₁ … checkₙ, ↦ val(v)))`, where `checkᵢ` is the analysis of `cᵢ`, except that a condition with outcome `val(bool(false))` and open keys `Kᵢ` becomes `(veto(fk(mᵢ)), Kᵢ, Kᵢ)`.
 - A result, an element binder, an implicit read: the analysis of the bound term in its frame. For the binding `root`: the analysis of the root binding term in `Φ₀`, and `settled(date(t))` for `instant`. For a ready thunk `v`: `settled(v)`.
-- `e.l`: `dependent(e, field)`, the field's analysis in the instance's frame.
+- `e.l`: `dependent(e, field)`, with `field` the analysis of the read of `l` in the instance's frame.
 - `prim(op, ē, ρ)`: `strict(ē, f)`; for `fresh(G, r.l̄)`, `dependent(π, strict(ē, f))` with `π = r.l̄`.
 - `e in u`: `dependent(e, scale)`.
 - `range`, `lower`, `upper`, `member`, `++`, `top`: `strict` over the operands.

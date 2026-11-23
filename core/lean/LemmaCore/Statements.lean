@@ -53,8 +53,8 @@ def Outcome.Same : Outcome C → Outcome C → Prop
 /-- The same outcome, open keys and asked keys (`CORE.md` 10.2). -/
 def Ana.Same (a b : Ana C) : Prop := a.out.Same b.out ∧ KeySetEq a.K b.K ∧ KeySetEq a.A b.A
 
-/-- A range value stored in a value: the value itself, or one stored in a ready element
-thunk of a list (`CORE.md` 12, lemma of range order). -/
+/-- A value stored in a value: the value itself, or one stored in a ready element thunk of
+a list (`CORE.md` 7.2, lemma of sites, and 12, lemma of range order). -/
 inductive Value.Stores : Value C → Value C → Prop where
   | self {v : Value C} : Value.Stores v v
   | elem {ℓs : List (Thunk C)} {u v : Value C} :
@@ -193,12 +193,14 @@ end
 /-! ## The lemma of sites (`CORE.md` 7.2) -/
 
 /-- The lemma of sites (`CORE.md` 7.2): the instance of the frame of every reachable
-occurrence, and every instance value a reachable occurrence yields, has a site. So every key
+occurrence, and every instance value a reachable occurrence yields or stores in a ready
+element of a list (a request row), has a site. So every key
 that evaluation reads at an open parameter is constrained by it (`Constrained`). -/
 def Sites : Prop :=
   ∀ (C : Carrier) (pr : Prim C) (P : Program C) (σ : Request C), Hyp pr P σ →
     ∀ Φ e, Reachable pr P σ Φ e →
-      Φ.inst.Sited P σ.root ∧ ∀ i, Evals pr P σ Φ e (.val (.inst i)) → i.Sited P σ.root
+      Φ.inst.Sited P σ.root ∧
+        ∀ v i, Evals pr P σ Φ e (.val v) → v.Stores (.inst i) → i.Sited P σ.root
 
 /-! ## Theorem 1: type soundness (`CORE.md` 12) -/
 
@@ -341,8 +343,8 @@ def ChangePoints : Prop :=
     ∀ s₁, pr.dateOffset s₁ = pr.dateOffset σ.instant → pr.Le (.date s) (.date s₁) →
       (∀ b, IsBoundary pr P σ s b → DLt pr s b → DLt pr s₁ b) →
       (∀ Φ e, Swept pr P (σ.at s₁) Φ e ↔ Swept pr P (σ.at s) Φ e) ∧
-      ∀ Φ e, Swept pr P (σ.at s) Φ e → ∀ n₁ n nd₁ nd,
-        eval pr P (σ.at s₁) n₁ Φ e = .ok nd₁ → eval pr P (σ.at s) n Φ e = .ok nd →
+      ∀ Φ e, Swept pr P (σ.at s) Φ e → ∃ n₁ n nd₁ nd,
+        eval pr P (σ.at s₁) n₁ Φ e = .ok nd₁ ∧ eval pr P (σ.at s) n Φ e = .ok nd ∧
         nd₁.ana.Same nd.ana
 
 end LemmaCore

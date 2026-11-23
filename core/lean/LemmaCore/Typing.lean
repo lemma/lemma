@@ -8,7 +8,8 @@ public import LemmaCore.Basic
 Transcribes `CORE.md`:
 - 4.2: subsumption; 4.3: well-formed types;
 - 6.1: scopes and indices; 6.2: the ranking and the heights; 6.3: the typing judgment,
-  with origins inside measure types (one judgment); 6.4: program well-formedness;
+  with unit sets and origins inside measure types (one judgment), mutual with the
+  well-formed types of 4.3; 6.4: program well-formedness;
   6.5: acceptance;
 - 7.2: instance sites, constrained keys and well-formed requests (`ReqOK`);
 - 7.13: the typing of values, thunks, instances, implicit bindings and frames.
@@ -52,14 +53,26 @@ inductive OSub : Origin → Origin → Prop where
   | refl {o o' : Origin} : o.Same o' → OSub o o'
   | several {o : Origin} : OSub o .several
 
+/-- `U` holds a literal unit of `F` when `o` is `·` or `several` (`CORE.md` 4.2, 4.3). -/
+def LiteralAt (P : Program C) (F : FamId) (U : List UnitIdx) (o : Origin) : Prop :=
+  (o = .dot ∨ o = .several) → ∃ fam, P.fam? F = some fam ∧ fam.HasLiteral U
+
+/-- The order on unit sets with origins (`CORE.md` 4.2): `U ≼ U'` when `U'` is a non-empty
+subset of `U`, holding a literal unit when `o'` is `·` or `several`; subsumption forgets
+units. -/
+def USub (P : Program C) (F : FamId) (U U' : List UnitIdx) (o' : Origin) : Prop :=
+  U' ≠ [] ∧ (∀ u ∈ U', u ∈ U) ∧ LiteralAt P F U' o'
+
 /-- Subsumption `T ≼ T'` (`CORE.md` 4.2). -/
-inductive TSub : Ty → Ty → Prop where
-  | refl {T : Ty} : TSub T T
-  | measure {F : FamId} {o o' : Origin} : OSub o o' → TSub (.measure F o) (.measure F o')
-  | range {F : FamId} {o o' : Origin} : OSub o o' →
-      TSub (.range (.measure F o)) (.range (.measure F o'))
-  | list {T T' : Ty} : TSub T T' → TSub (.list T) (.list T')
-  | inst {ds ds' : List DefId} : (∀ d ∈ ds, d ∈ ds') → TSub (.inst ds) (.inst ds')
+inductive TSub (P : Program C) : Ty → Ty → Prop where
+  | refl {T : Ty} : TSub P T T
+  | measure {F : FamId} {U U' : List UnitIdx} {o o' : Origin} :
+      USub P F U U' o' → OSub o o' → TSub P (.measure F U o) (.measure F U' o')
+  | range {F : FamId} {U U' : List UnitIdx} {o o' : Origin} :
+      USub P F U U' o' → OSub o o' →
+      TSub P (.range (.measure F U o)) (.range (.measure F U' o'))
+  | list {T T' : Ty} : TSub P T T' → TSub P (.list T) (.list T')
+  | inst {ds ds' : List DefId} : (∀ d ∈ ds, d ∈ ds') → TSub P (.inst ds) (.inst ds')
 
 /-! ## Auxiliary maps on types (`CORE.md` 6.3) -/
 
@@ -101,7 +114,7 @@ def Ty.esc (T : Ty) (y : Label) : Ty := T.mapOrigin (Origin.escape y)
 /-- The base kind of an operand of the `mul`, `div` and `pow` rows over measures: a
 measure is read as `number` (`CORE.md` 6.3). -/
 def Ty.arith? : Ty → Option BKind
-  | .measure _ _ => some (.scalar .number)
+  | .measure _ _ _ => some (.scalar .number)
   | .scalar .number => some (.scalar .number)
   | .scalar .ratio => some (.scalar .ratio)
   | _ => none
@@ -109,70 +122,89 @@ def Ty.arith? : Ty → Option BKind
 /-- `t ∈ { number, ratio }`. -/
 def Ty.NumOrRatio (t : Ty) : Prop := t = .scalar .number ∨ t = .scalar .ratio
 
-/-- `t` is a measure type `measure(F, o)`. -/
-def Ty.IsMeasure (t : Ty) : Prop := ∃ F o, t = .measure F o
+/-- `t` is a measure type `measure(F, U, o)`. -/
+def Ty.IsMeasure (t : Ty) : Prop := ∃ F U o, t = .measure F U o
 
 /-- The operand shapes of the `mul` and `div` rows with one measure (`CORE.md` 6.3): `mul`
 with the measure at position `j` and the other operand a `number` or a `ratio`; `div` with
 the measure as the numerator. -/
-inductive Scaled : Op → List Ty → FamId → Origin → Nat → Prop where
-  | mulLeft {t : Ty} {F : FamId} {o : Origin} : t.NumOrRatio → Scaled .mul [.measure F o, t] F o 1
-  | mulRight {t : Ty} {F : FamId} {o : Origin} : t.NumOrRatio → Scaled .mul [t, .measure F o] F o 2
-  | div {t : Ty} {F : FamId} {o : Origin} : t.NumOrRatio → Scaled .div [.measure F o, t] F o 1
+inductive Scaled : Op → List Ty → FamId → List UnitIdx → Origin → Nat → Prop where
+  | mulLeft {t : Ty} {F : FamId} {U : List UnitIdx} {o : Origin} :
+      t.NumOrRatio → Scaled .mul [.measure F U o, t] F U o 1
+  | mulRight {t : Ty} {F : FamId} {U : List UnitIdx} {o : Origin} :
+      t.NumOrRatio → Scaled .mul [t, .measure F U o] F U o 2
+  | div {t : Ty} {F : FamId} {U : List UnitIdx} {o : Origin} :
+      t.NumOrRatio → Scaled .div [.measure F U o, t] F U o 1
 
-/-- `R₁` and `R₂` are the same scalar kind or measures of one family (`CORE.md` 6.3,
-Ranges). -/
+/-- `R₁` and `R₂` are the same scalar kind, or measures of one family at one unit set
+(`CORE.md` 6.3, Ranges). -/
 inductive SameBase : RTy → RTy → Prop where
   | scalar {k : RKind} : SameBase (.scalar k) (.scalar k)
-  | measure {F : FamId} {o₁ o₂ : Origin} : SameBase (.measure F o₁) (.measure F o₂)
+  | measure {F : FamId} {U : List UnitIdx} {o₁ o₂ : Origin} :
+      SameBase (.measure F U o₁) (.measure F U o₂)
 
 /-- A literal argument the Application rule admits for a parameter of type `T` of `f`
-(`CORE.md` 6.3): `n u`, respectively `range(n₁ u₁, n₂ u₂)`, of units of a dynamic family
-`F`, with `T` equal to `measure(F, one(π))`, respectively `range(measure(F, one(π)))`, and
-`π = self` when `owner(F) = f`. -/
+(`CORE.md` 6.3): `n u`, respectively `range(n₁ u₁, n₂ u₂)`, with `T` equal to
+`measure(F, U, one(π))`, respectively `range(measure(F, U, one(π)))`, for a dynamic family
+`F`, a path `π` of `f`'s scope, and units `u`, `u₁`, `u₂` of `U`. That `π` is a path of
+`f`'s scope is the well-formedness of `T`, a declared type of `f` (`WellTyped.declared`). -/
 inductive LitArgOK (P : Program C) (f : DefId) : Ty → LitArg → Prop where
-  | lit {F : FamId} {fam : Family C} {π : Path} {n : Rat} {u : UnitIdx} :
-      P.fam? F = some fam → fam.Dynamic → u < fam.units.length → (fam.owner = f → π = .self) →
-      LitArgOK P f (.measure F (.one π)) (.lit n u)
-  | range {F : FamId} {fam : Family C} {π : Path} {n₁ n₂ : Rat} {u₁ u₂ : UnitIdx} :
-      P.fam? F = some fam → fam.Dynamic → u₁ < fam.units.length → u₂ < fam.units.length →
-      (fam.owner = f → π = .self) →
-      LitArgOK P f (.range (.measure F (.one π))) (.range n₁ u₁ n₂ u₂)
+  | lit {F : FamId} {fam : Family C} {U : List UnitIdx} {π : Path} {n : Rat} {u : UnitIdx} :
+      P.fam? F = some fam → fam.Dynamic → u ∈ U →
+      LitArgOK P f (.measure F U (.one π)) (.lit n u)
+  | range {F : FamId} {fam : Family C} {U : List UnitIdx} {π : Path} {n₁ n₂ : Rat}
+      {u₁ u₂ : UnitIdx} :
+      P.fam? F = some fam → fam.Dynamic → u₁ ∈ U → u₂ ∈ U →
+      LitArgOK P f (.range (.measure F U (.one π))) (.range n₁ u₁ n₂ u₂)
 
-/-! ## The typing judgment (`CORE.md` 6.3) -/
+/-- `orig(G, ω) = o` (`CORE.md` 6.3): `orig(G, none) = ·`; `orig(G, π) = one(π)`, defined
+only when `G` is dynamic. That every definition `π` may evaluate to is an owner of `G` is
+the well-formedness of the type the rule gives (`CORE.md` 4.3, `MeasWF.one`). -/
+inductive OrigTy (P : Program C) : FamId → Owner → Origin → Prop where
+  | none {G : FamId} : OrigTy P G .none .dot
+  | path {G : FamId} {fam : Family C} {π : Path} :
+      P.fam? G = some fam → fam.Dynamic → OrigTy P G (.path π) (.one π)
+
+/-! ## The typing judgment and well-formed types (`CORE.md` 4.3, 6.3) -/
 
 mutual
 
-/-- The typing judgment `Γ ⊢ e : T` (`CORE.md` 6.3). One constructor per rule. -/
+/-- The typing judgment `Γ ⊢ e : T` (`CORE.md` 6.3). One constructor per rule. Every
+judgment holds only for a type well formed in `Γ` (4.3): each rule whose type is not
+`boolean` or `scalar(k)` has the premise `TyWF P Γ T` on the type it gives. -/
 inductive HasTy (P : Program C) : Scope → Term C → Ty → Prop where
   /-- Subsumption. -/
-  | sub {Γ : Scope} {e : Term C} {T T' : Ty} : HasTy P Γ e T → TSub T T' → HasTy P Γ e T'
+  | sub {Γ : Scope} {e : Term C} {T T' : Ty} :
+      HasTy P Γ e T → TSub P T T' → TyWF P Γ T' → HasTy P Γ e T'
   /-- Literal. -/
   | lit {Γ : Scope} {c : Lit C} : HasTy P Γ (.lit c) c.ty
-  /-- Measure literal, `ω = none`: `u` a literal unit, origin `·`. -/
-  | measLitNone {Γ : Scope} {n : Rat} {F : FamId} {fam : Family C} {u : UnitIdx} :
-      P.fam? F = some fam → fam.UnitLiteral u →
-      HasTy P Γ (.measLit n F u .none) (.measure F .dot)
-  /-- Measure literal, `ω = π`: `u` a unit of `F`, origin `orig(F, π) = one(π)`. -/
-  | measLitOwned {Γ : Scope} {n : Rat} {F : FamId} {fam : Family C} {u : UnitIdx} {π : Path} :
-      P.fam? F = some fam → u < fam.units.length → OrigTy P Γ F (.path π) (.one π) →
-      HasTy P Γ (.measLit n F u (.path π)) (.measure F (.one π))
+  /-- Measure literal, `ω = none`: `u ∈ U` a literal unit, origin `·`. -/
+  | measLitNone {Γ : Scope} {n : Rat} {F : FamId} {fam : Family C} {U : List UnitIdx}
+      {u : UnitIdx} :
+      P.fam? F = some fam → u ∈ U → fam.UnitLiteral u → TyWF P Γ (.measure F U .dot) →
+      HasTy P Γ (.measLit n F u .none) (.measure F U .dot)
+  /-- Measure literal, `ω = π`: `u ∈ U`, origin `orig(F, π) = one(π)`, so `F` dynamic. -/
+  | measLitOwned {Γ : Scope} {n : Rat} {F : FamId} {U : List UnitIdx} {u : UnitIdx}
+      {π : Path} :
+      u ∈ U → OrigTy P F (.path π) (.one π) → TyWF P Γ (.measure F U (.one π)) →
+      HasTy P Γ (.measLit n F u (.path π)) (.measure F U (.one π))
   /-- Parameter: its declared type. -/
   | param {Γ : Scope} {D : DefId} {x : Label} {T : Ty} :
-      Γ.defn = some D → P.paramTy? D x = some T → HasTy P Γ (.param x) T
+      Γ.defn = some D → P.paramTy? D x = some T → TyWF P Γ T → HasTy P Γ (.param x) T
   /-- Result: its declared type. -/
   | result {Γ : Scope} {D : DefId} {r : Label} {T : Ty} :
-      Γ.defn = some D → P.resultTy? D r = some T → HasTy P Γ (.result r) T
+      Γ.defn = some D → P.resultTy? D r = some T → TyWF P Γ T → HasTy P Γ (.result r) T
   /-- Binder: the element type of its list. -/
-  | binder {Γ : Scope} {y : Label} {T : Ty} : Γ.binder? y = some T → HasTy P Γ (.binder y) T
+  | binder {Γ : Scope} {y : Label} {T : Ty} :
+      Γ.binder? y = some T → TyWF P Γ T → HasTy P Γ (.binder y) T
   /-- Implicit read: its declared type. -/
   | implicit {Γ : Scope} {g : ImplId} {T : Ty} :
-      P.implTy? g = some T → HasTy P Γ (.implicit g) T
+      P.implTy? g = some T → TyWF P Γ T → HasTy P Γ (.implicit g) T
   /-- Projection: `Γ ⊢ e : inst(D̄)`, `l` a field of every `D' ∈ D̄`, and
   `lift_e(T_{D'.l}) ≼ T` for each. -/
   | project {Γ : Scope} {e : Term C} {l : Label} {ds : List DefId} {T : Ty} :
       HasTy P Γ e (.inst ds) →
-      (∀ D ∈ ds, ∃ T', P.fieldTy? D l = some T' ∧ TSub (T'.lift e ds) T) →
+      (∀ D ∈ ds, ∃ T', P.fieldTy? D l = some T' ∧ TSub P (T'.lift e ds) T) → TyWF P Γ T →
       HasTy P Γ (.project e l ds) T
   /-- Application: `x̄` and `z̄` distinct parameters of `f`; each argument a veto term or of
   its parameter's type without an origin `one(π)`; each literal argument admitted for its
@@ -188,27 +220,31 @@ inductive HasTy (P : Program C) : Scope → Term C → Ty → Prop where
       (∀ z ∈ lits, ∃ T, d.paramTy? z.1 = some T ∧ LitArgOK P f T z.2) →
       (∀ q ∈ provs, (P.implTy? q.1).isSome) →
       (∀ q ∈ provs, ∀ T, P.implTy? q.1 = some T → HasTy P Γ q.2 T) →
+      TyWF P Γ (.inst [f]) →
       HasTy P Γ (.apply f n args lits provs) (.inst [f])
   /-- Primitive: `Γ ⊢ eᵢ : tᵢ` and a row of the table of 6.3 for `op`, `t̄` and `ρ`. -/
   | prim {Γ : Scope} {op : Op} {es : List (Term C)} {ts : List Ty} {ρ : Desc} {T : Ty} :
       es.length = ts.length → (∀ p ∈ es.zip ts, HasTy P Γ p.1 p.2) →
-      PrimTy P Γ op ts ρ T → HasTy P Γ (.prim op es ρ) T
-  /-- Magnitude: `Γ ⊢ e : measure(F, o)` and `u` a unit of `F`; `o = one(π)` when `u` is
+      PrimTy P Γ op ts ρ T → TyWF P Γ T → HasTy P Γ (.prim op es ρ) T
+  /-- Magnitude: `Γ ⊢ e : measure(F, U, o)` and `u ∈ U`; `o = one(π)` when `u` is
   dynamic. -/
-  | inUnit {Γ : Scope} {e : Term C} {u : UnitRef} {o : Origin} {fam : Family C} :
-      HasTy P Γ e (.measure u.fam o) → P.fam? u.fam = some fam → u.idx < fam.units.length →
+  | inUnit {Γ : Scope} {e : Term C} {u : UnitRef} {U : List UnitIdx} {o : Origin}
+      {fam : Family C} :
+      HasTy P Γ e (.measure u.fam U o) → P.fam? u.fam = some fam → u.idx ∈ U →
       (fam.UnitDynamic u.idx → ∃ π, o = .one π) →
       HasTy P Γ (.inUnit e u) (.scalar .number)
   /-- Ranges: `range(e₁, e₂) : range(R)`. -/
   | range {Γ : Scope} {e₁ e₂ : Term C} {R : RTy} :
-      HasTy P Γ e₁ R.toTy → HasTy P Γ e₂ R.toTy → HasTy P Γ (.range e₁ e₂) (.range R)
+      HasTy P Γ e₁ R.toTy → HasTy P Γ e₂ R.toTy → TyWF P Γ (.range R) →
+      HasTy P Γ (.range e₁ e₂) (.range R)
   /-- Ranges: `lower(e) : R`. -/
   | lower {Γ : Scope} {e : Term C} {R : RTy} :
-      HasTy P Γ e (.range R) → HasTy P Γ (.lower e) R.toTy
+      HasTy P Γ e (.range R) → TyWF P Γ R.toTy → HasTy P Γ (.lower e) R.toTy
   /-- Ranges: `upper(e) : R`. -/
   | upper {Γ : Scope} {e : Term C} {R : RTy} :
-      HasTy P Γ e (.range R) → HasTy P Γ (.upper e) R.toTy
-  /-- Ranges: `member(e, e') : boolean`, `R₁` and `R₂` of one base. -/
+      HasTy P Γ e (.range R) → TyWF P Γ R.toTy → HasTy P Γ (.upper e) R.toTy
+  /-- Ranges: `member(e, e') : boolean`, `R₁` and `R₂` the same scalar kind or measures of
+  one family at one unit set. -/
   | member {Γ : Scope} {e e' : Term C} {R₁ R₂ : RTy} :
       HasTy P Γ e R₁.toTy → HasTy P Γ e' (.range R₂) → SameBase R₁ R₂ →
       HasTy P Γ (.member e e') .boolean
@@ -221,24 +257,26 @@ inductive HasTy (P : Program C) : Scope → Term C → Ty → Prop where
   /-- Choice. -/
   | choose {Γ : Scope} {e₀ : Term C} {bs : List (Term C × Term C)} {T : Ty} :
       HasTy P Γ e₀ T → (∀ b ∈ bs, HasTy P Γ b.1 .boolean) → (∀ b ∈ bs, HasTy P Γ b.2 T) →
-      HasTy P Γ (.choose e₀ bs) T
+      TyWF P Γ T → HasTy P Γ (.choose e₀ bs) T
   /-- Veto: every type. -/
-  | veto {Γ : Scope} {vk : VetoKind} {m : String} {T : Ty} : HasTy P Γ (.veto vk m) T
+  | veto {Γ : Scope} {vk : VetoKind} {m : String} {T : Ty} :
+      TyWF P Γ T → HasTy P Γ (.veto vk m) T
   /-- Veto probe. -/
   | isVeto {Γ : Scope} {e : Term C} {T : Ty} : HasTy P Γ e T → HasTy P Γ (.isVeto e) .boolean
   /-- Lists: `[e₁, …, eₙ] : list(T)`. -/
   | list {Γ : Scope} {es : List (Term C)} {T : Ty} :
-      (∀ e ∈ es, HasTy P Γ e T) → HasTy P Γ (.list es) (.list T)
+      (∀ e ∈ es, HasTy P Γ e T) → TyWF P Γ (.list T) → HasTy P Γ (.list es) (.list T)
   /-- Lists: `e₁ ++ e₂ : list(T)`. -/
   | append {Γ : Scope} {e₁ e₂ : Term C} {T : Ty} :
-      HasTy P Γ e₁ (.list T) → HasTy P Γ e₂ (.list T) → HasTy P Γ (.append e₁ e₂) (.list T)
+      HasTy P Γ e₁ (.list T) → HasTy P Γ e₂ (.list T) → TyWF P Γ (.list T) →
+      HasTy P Γ (.append e₁ e₂) (.list T)
   /-- `map(e, y. e') : list(esc_y(T'))`. -/
   | map {Γ : Scope} {e e' : Term C} {y : Label} {T T' : Ty} :
-      HasTy P Γ e (.list T) → HasTy P (Γ.push y T) e' T' →
+      HasTy P Γ e (.list T) → HasTy P (Γ.push y T) e' T' → TyWF P Γ (.list (T'.esc y)) →
       HasTy P Γ (.map e y e') (.list (T'.esc y))
   /-- `filter(e, y. c) : list(T)`. -/
   | filter {Γ : Scope} {e c : Term C} {y : Label} {T : Ty} :
-      HasTy P Γ e (.list T) → HasTy P (Γ.push y T) c .boolean →
+      HasTy P Γ e (.list T) → HasTy P (Γ.push y T) c .boolean → TyWF P Γ (.list T) →
       HasTy P Γ (.filter e y c) (.list T)
   /-- `any(e, y. c) : boolean`. -/
   | any {Γ : Scope} {e c : Term C} {y : Label} {T : Ty} :
@@ -250,53 +288,51 @@ inductive HasTy (P : Program C) : Scope → Term C → Ty → Prop where
       HasTy P Γ (.all e y c) .boolean
   /-- `find(e, y. c) : T`. -/
   | find {Γ : Scope} {e c : Term C} {y : Label} {T : Ty} :
-      HasTy P Γ e (.list T) → HasTy P (Γ.push y T) c .boolean →
+      HasTy P Γ e (.list T) → HasTy P (Γ.push y T) c .boolean → TyWF P Γ T →
       HasTy P Γ (.find e y c) T
   /-- `sort(e, y. e', dir) : list(T)`, with `T'` ordered. -/
   | sort {Γ : Scope} {e e' : Term C} {y : Label} {dir : Dir} {T : Ty} {R : RTy} :
-      HasTy P Γ e (.list T) → HasTy P (Γ.push y T) e' R.toTy →
+      HasTy P Γ e (.list T) → HasTy P (Γ.push y T) e' R.toTy → TyWF P Γ (.list T) →
       HasTy P Γ (.sort e y e' dir) (.list T)
   /-- `sum(e, y. e', k) : scalar(k)`. -/
   | sumKind {Γ : Scope} {e e' : Term C} {y : Label} {T : Ty} {k : NKind} :
       HasTy P Γ e (.list T) → HasTy P (Γ.push y T) e' (.scalar k.kind) →
       HasTy P Γ (.sum e y e' (.kind k)) (.scalar k.kind)
-  /-- `sum(e, y. e', own(F, ω)) : measure(F, orig(F, ω))`, `orig(F, ω)` not mentioning `y`. -/
-  | sumOwn {Γ : Scope} {e e' : Term C} {y : Label} {T : Ty} {F : FamId} {ω : Owner}
-      {o : Origin} :
-      HasTy P Γ e (.list T) → OrigTy P Γ F ω o → ¬ o.mentions y →
-      HasTy P (Γ.push y T) e' (.measure F o) →
-      HasTy P Γ (.sum e y e' (.own F ω)) (.measure F o)
-  /-- `sum(e, y. e', loose(F)) : measure(F, several)`. -/
-  | sumLoose {Γ : Scope} {e e' : Term C} {y : Label} {T : Ty} {F : FamId} {o' : Origin} :
-      HasTy P Γ e (.list T) → HasTy P (Γ.push y T) e' (.measure F o') →
-      HasTy P Γ (.sum e y e' (.loose F)) (.measure F .several)
+  /-- `sum(e, y. e', own(F, ω)) : measure(F, U, orig(F, ω))`, `orig(F, ω)` not mentioning
+  `y`. -/
+  | sumOwn {Γ : Scope} {e e' : Term C} {y : Label} {T : Ty} {F : FamId} {U : List UnitIdx}
+      {ω : Owner} {o : Origin} :
+      HasTy P Γ e (.list T) → OrigTy P F ω o → ¬ o.mentions y →
+      HasTy P (Γ.push y T) e' (.measure F U o) → TyWF P Γ (.measure F U o) →
+      HasTy P Γ (.sum e y e' (.own F ω)) (.measure F U o)
+  /-- `sum(e, y. e', loose(F)) : measure(F, U, several)`. -/
+  | sumLoose {Γ : Scope} {e e' : Term C} {y : Label} {T : Ty} {F : FamId} {U : List UnitIdx}
+      {o' : Origin} :
+      HasTy P Γ e (.list T) → HasTy P (Γ.push y T) e' (.measure F U o') →
+      TyWF P Γ (.measure F U .several) →
+      HasTy P Γ (.sum e y e' (.loose F)) (.measure F U .several)
   /-- `product(e, y. e') : scalar(k)`, `k ∈ { number, ratio }`. -/
   | product {Γ : Scope} {e e' : Term C} {y : Label} {T : Ty} {k : NKind} :
       HasTy P Γ e (.list T) → HasTy P (Γ.push y T) e' (.scalar k.kind) →
       HasTy P Γ (.product e y e') (.scalar k.kind)
   /-- `top(e, e') : list(T)`. -/
   | top {Γ : Scope} {e e' : Term C} {T : Ty} :
-      HasTy P Γ e (.list T) → HasTy P Γ e' (.scalar .number) → HasTy P Γ (.top e e') (.list T)
+      HasTy P Γ e (.list T) → HasTy P Γ e' (.scalar .number) → TyWF P Γ (.list T) →
+      HasTy P Γ (.top e e') (.list T)
   /-- `first(e) : T`. -/
-  | first {Γ : Scope} {e : Term C} {T : Ty} : HasTy P Γ e (.list T) → HasTy P Γ (.first e) T
+  | first {Γ : Scope} {e : Term C} {T : Ty} :
+      HasTy P Γ e (.list T) → TyWF P Γ T → HasTy P Γ (.first e) T
   /-- `last(e) : T`. -/
-  | last {Γ : Scope} {e : Term C} {T : Ty} : HasTy P Γ e (.list T) → HasTy P Γ (.last e) T
+  | last {Γ : Scope} {e : Term C} {T : Ty} :
+      HasTy P Γ e (.list T) → TyWF P Γ T → HasTy P Γ (.last e) T
 
 /-- Paths: a path is typed as the term it spells; `self : inst([D])` with `D` the
 definition of `Γ` (`CORE.md` 6.3). No rule types `self` in `Γ_root`. -/
 inductive PathTy (P : Program C) : Scope → Path → Ty → Prop where
   | self {Γ : Scope} {D : DefId} {T : Ty} :
-      Γ.defn = some D → TSub (.inst [D]) T → PathTy P Γ .self T
+      Γ.defn = some D → TSub P (.inst [D]) T → TyWF P Γ T → PathTy P Γ .self T
   | read {Γ : Scope} {r : Root} {segs : List Seg} {T : Ty} :
       HasTy P Γ (Path.spell r segs) T → PathTy P Γ (.read r segs) T
-
-/-- `orig(G, ω) = o` (`CORE.md` 6.3): `orig(G, none) = ·`; `orig(G, π) = one(π)`, defined
-only when `G` is dynamic and `Γ ⊢ π : inst([owner(G)])`. -/
-inductive OrigTy (P : Program C) : Scope → FamId → Owner → Origin → Prop where
-  | none {Γ : Scope} {G : FamId} : OrigTy P Γ G .none .dot
-  | path {Γ : Scope} {G : FamId} {fam : Family C} {π : Path} :
-      P.fam? G = some fam → fam.Dynamic → PathTy P Γ π (.inst [fam.owner]) →
-      OrigTy P Γ G (.path π) (.one π)
 
 /-- An argument of an application for a parameter of type `T` (`CORE.md` 6.3, Application):
 a veto term, or a term of type `T` with `T` without an origin `one(π)`. -/
@@ -305,7 +341,10 @@ inductive ArgTy (P : Program C) : Scope → Term C → Ty → Prop where
   | typed {Γ : Scope} {e : Term C} {T : Ty} : HasTy P Γ e T → T.NoOne → ArgTy P Γ e T
 
 /-- The rows of the Primitive rule (`CORE.md` 6.3): `PrimTy P Γ op t̄ ρ T` when the row for
-`op`, operand types `t̄` and descriptor `ρ` gives type `T`. One constructor per row. -/
+`op`, operand types `t̄` and descriptor `ρ` gives type `T`. One constructor per row. In
+every row that names a family `F`, the measure operands and the result have one unit set
+`U`; in the `plain` and `fresh` rows of `mul`, `div` and `pow` each measure operand has its
+own. -/
 inductive PrimTy (P : Program C) : Scope → Op → List Ty → Desc → Ty → Prop where
   /-- Every `op` except `shift_*` and `span_*`, on booleans and scalars, by the operator
   table; `plain`. -/
@@ -313,46 +352,51 @@ inductive PrimTy (P : Program C) : Scope → Op → List Ty → Desc → Ty → 
       op ∉ [.shiftDuration, .shiftCalendar, .spanDuration, .spanCalendar] → OpRow op ks b →
       PrimTy P Γ op (ks.map BKind.toTy) .plain b.toTy
   /-- `add`, `sub` with `keep(j)`: `oⱼ = o ≠ several`, both `oᵢ ∈ { o, · }`. -/
-  | addKeep {Γ : Scope} {op : Op} {F : FamId} {o o₁ o₂ : Origin} {j : Nat} :
+  | addKeep {Γ : Scope} {op : Op} {F : FamId} {U : List UnitIdx} {o o₁ o₂ : Origin}
+      {j : Nat} :
       op ∈ [.add, .sub] → ((j = 1 ∧ o₁ = o) ∨ (j = 2 ∧ o₂ = o)) → o ≠ .several →
       (o₁ = o ∨ o₁ = .dot) → (o₂ = o ∨ o₂ = .dot) →
-      PrimTy P Γ op [.measure F o₁, .measure F o₂] (.keep j) (.measure F o)
+      PrimTy P Γ op [.measure F U o₁, .measure F U o₂] (.keep j) (.measure F U o)
   /-- `add`, `sub` with `loose(F)`. -/
-  | addLoose {Γ : Scope} {op : Op} {F : FamId} {o₁ o₂ : Origin} :
+  | addLoose {Γ : Scope} {op : Op} {F : FamId} {U : List UnitIdx} {o₁ o₂ : Origin} :
       op ∈ [.add, .sub] →
-      PrimTy P Γ op [.measure F o₁, .measure F o₂] (.loose F) (.measure F .several)
+      PrimTy P Γ op [.measure F U o₁, .measure F U o₂] (.loose F) (.measure F U .several)
   /-- `lt`, `le`, `gt`, `ge`, `is` on two measures of one family; `plain`. -/
-  | compare {Γ : Scope} {op : Op} {F : FamId} {o₁ o₂ : Origin} :
+  | compare {Γ : Scope} {op : Op} {F : FamId} {U : List UnitIdx} {o₁ o₂ : Origin} :
       op ∈ [.lt, .le, .gt, .ge, .is] →
-      PrimTy P Γ op [.measure F o₁, .measure F o₂] .plain .boolean
-  /-- `mul` with `keep(j)`: `tⱼ = measure(F, o)`, `o ≠ several`, the other a `number` or a
+      PrimTy P Γ op [.measure F U o₁, .measure F U o₂] .plain .boolean
+  /-- `mul` with `keep(j)`: `tⱼ = measure(F, U, o)`, `o ≠ several`, the other a `number` or
+  a `ratio`. -/
+  | mulKeep {Γ : Scope} {ts : List Ty} {F : FamId} {U : List UnitIdx} {o : Origin} {j : Nat} :
+      Scaled .mul ts F U o j → o ≠ .several → PrimTy P Γ .mul ts (.keep j) (.measure F U o)
+  /-- `div` with `keep(1)`: `t₁ = measure(F, U, o)`, `o ≠ several`, `t₂` a `number` or a
   `ratio`. -/
-  | mulKeep {Γ : Scope} {ts : List Ty} {F : FamId} {o : Origin} {j : Nat} :
-      Scaled .mul ts F o j → o ≠ .several → PrimTy P Γ .mul ts (.keep j) (.measure F o)
-  /-- `div` with `keep(1)`: `t₁ = measure(F, o)`, `o ≠ several`, `t₂` a `number` or a
-  `ratio`. -/
-  | divKeep {Γ : Scope} {ts : List Ty} {F : FamId} {o : Origin} :
-      Scaled .div ts F o 1 → o ≠ .several → PrimTy P Γ .div ts (.keep 1) (.measure F o)
+  | divKeep {Γ : Scope} {ts : List Ty} {F : FamId} {U : List UnitIdx} {o : Origin} :
+      Scaled .div ts F U o 1 → o ≠ .several → PrimTy P Γ .div ts (.keep 1) (.measure F U o)
   /-- `mul`, `div` with `loose(F)`: as the two rows above, with any `o`. -/
-  | scaledLoose {Γ : Scope} {op : Op} {ts : List Ty} {F : FamId} {o : Origin} {j : Nat} :
-      Scaled op ts F o j → PrimTy P Γ op ts (.loose F) (.measure F .several)
+  | scaledLoose {Γ : Scope} {op : Op} {ts : List Ty} {F : FamId} {U : List UnitIdx}
+      {o : Origin} {j : Nat} :
+      Scaled op ts F U o j → PrimTy P Γ op ts (.loose F) (.measure F U .several)
   /-- `abs` with `keep(1)`: `o ≠ several`. -/
-  | absKeep {Γ : Scope} {F : FamId} {o : Origin} :
-      o ≠ .several → PrimTy P Γ .abs [.measure F o] (.keep 1) (.measure F o)
+  | absKeep {Γ : Scope} {F : FamId} {U : List UnitIdx} {o : Origin} :
+      o ≠ .several → PrimTy P Γ .abs [.measure F U o] (.keep 1) (.measure F U o)
   /-- `abs` with `loose(F)`. -/
-  | absLoose {Γ : Scope} {F : FamId} {o₁ : Origin} :
-      PrimTy P Γ .abs [.measure F o₁] (.loose F) (.measure F .several)
+  | absLoose {Γ : Scope} {F : FamId} {U : List UnitIdx} {o₁ : Origin} :
+      PrimTy P Γ .abs [.measure F U o₁] (.loose F) (.measure F U .several)
   /-- `round`, `floor`, `ceil` with `keep(1)`: `o ≠ several`, an optional step of origin
   `o` or `·`. -/
-  | roundKeep {Γ : Scope} {op : Op} {ts : List Ty} {F : FamId} {o : Origin} :
+  | roundKeep {Γ : Scope} {op : Op} {ts : List Ty} {F : FamId} {U : List UnitIdx}
+      {o : Origin} :
       op ∈ [.round, .floor, .ceil] → o ≠ .several →
-      (ts = [.measure F o] ∨ ∃ o₂, ts = [.measure F o, .measure F o₂] ∧ (o₂ = o ∨ o₂ = .dot)) →
-      PrimTy P Γ op ts (.keep 1) (.measure F o)
+      (ts = [.measure F U o] ∨
+        ∃ o₂, ts = [.measure F U o, .measure F U o₂] ∧ (o₂ = o ∨ o₂ = .dot)) →
+      PrimTy P Γ op ts (.keep 1) (.measure F U o)
   /-- `round`, `floor`, `ceil` with `loose(F)`, with an optional step. -/
-  | roundLoose {Γ : Scope} {op : Op} {ts : List Ty} {F : FamId} {o₁ : Origin} :
+  | roundLoose {Γ : Scope} {op : Op} {ts : List Ty} {F : FamId} {U : List UnitIdx}
+      {o₁ : Origin} :
       op ∈ [.round, .floor, .ceil] →
-      (ts = [.measure F o₁] ∨ ∃ o₂, ts = [.measure F o₁, .measure F o₂]) →
-      PrimTy P Γ op ts (.loose F) (.measure F .several)
+      (ts = [.measure F U o₁] ∨ ∃ o₂, ts = [.measure F U o₁, .measure F U o₂]) →
+      PrimTy P Γ op ts (.loose F) (.measure F U .several)
   /-- `mul`, `div`, `pow` on measures, numbers and ratios, at least one a measure, whose
   base kinds the operator table takes to `number`; `plain`, type `scalar(number)`. Two
   scalar operands are typed by the operator table row. -/
@@ -361,54 +405,216 @@ inductive PrimTy (P : Program C) : Scope → Op → List Ty → Desc → Ty → 
       (t₁.IsMeasure ∨ t₂.IsMeasure) → OpRow op [k₁, k₂] (.scalar .number) →
       PrimTy P Γ op [t₁, t₂] .plain (.scalar .number)
   /-- `mul`, `div`, `pow` as the row above, with `fresh(G, ω)`: type
-  `measure(G, orig(G, ω))`, `G` a family of the program (`CORE.md` 4.5). -/
-  | arithFresh {Γ : Scope} {op : Op} {t₁ t₂ : Ty} {k₁ k₂ : BKind} {G : FamId} {ω : Owner}
-      {o : Origin} :
+  `measure(G, U, orig(G, ω))`, `G` a family of the program (`CORE.md` 4.5) and `U` any unit
+  set of `G`. -/
+  | arithFresh {Γ : Scope} {op : Op} {t₁ t₂ : Ty} {k₁ k₂ : BKind} {G : FamId}
+      {U : List UnitIdx} {ω : Owner} {o : Origin} :
       op ∈ [.mul, .div, .pow] → t₁.arith? = some k₁ → t₂.arith? = some k₂ →
-      OpRow op [k₁, k₂] (.scalar .number) → (P.fam? G).isSome → OrigTy P Γ G ω o →
-      PrimTy P Γ op [t₁, t₂] (.fresh G ω) (.measure G o)
+      OpRow op [k₁, k₂] (.scalar .number) → (P.fam? G).isSome → OrigTy P G ω o →
+      PrimTy P Γ op [t₁, t₂] (.fresh G ω) (.measure G U o)
   /-- `shift_duration`, `shift_calendar`: a date and a measure of a `duration`,
   respectively `calendar`, family; `plain`. -/
-  | shift {Γ : Scope} {op : Op} {kd : FamKind} {F : FamId} {fam : Family C} {o : Origin} :
+  | shift {Γ : Scope} {op : Op} {kd : FamKind} {F : FamId} {fam : Family C}
+      {U : List UnitIdx} {o : Origin} :
       ((op = .shiftDuration ∧ kd = .duration) ∨ (op = .shiftCalendar ∧ kd = .calendar)) →
       P.fam? F = some fam → fam.kind = kd →
-      PrimTy P Γ op [.scalar .date, .measure F o] .plain (.scalar .date)
+      PrimTy P Γ op [.scalar .date, .measure F U o] .plain (.scalar .date)
   /-- `span_duration`, `span_calendar`: a range of dates, with `fresh(G, ω)`, `kind(G)`
   `duration`, respectively `calendar`. -/
-  | span {Γ : Scope} {op : Op} {kd : FamKind} {G : FamId} {fam : Family C} {ω : Owner}
-      {o : Origin} :
+  | span {Γ : Scope} {op : Op} {kd : FamKind} {G : FamId} {fam : Family C}
+      {U : List UnitIdx} {ω : Owner} {o : Origin} :
       ((op = .spanDuration ∧ kd = .duration) ∨ (op = .spanCalendar ∧ kd = .calendar)) →
-      P.fam? G = some fam → fam.kind = kd → OrigTy P Γ G ω o →
-      PrimTy P Γ op [.range (.scalar .date)] (.fresh G ω) (.measure G o)
+      P.fam? G = some fam → fam.kind = kd → OrigTy P G ω o →
+      PrimTy P Γ op [.range (.scalar .date)] (.fresh G ω) (.measure G U o)
+
+/-- A well-formed type in `Γ` (`CORE.md` 4.3): every measure type is well formed
+(`MeasWF`), and every instance type names a non-empty set of definitions of the program;
+under lists and ranges too. -/
+inductive TyWF (P : Program C) : Scope → Ty → Prop where
+  | boolean {Γ : Scope} : TyWF P Γ .boolean
+  | scalar {Γ : Scope} {k : Kind} : TyWF P Γ (.scalar k)
+  | measure {Γ : Scope} {F : FamId} {U : List UnitIdx} {o : Origin} :
+      MeasWF P Γ F U o → TyWF P Γ (.measure F U o)
+  | rangeScalar {Γ : Scope} {k : RKind} : TyWF P Γ (.range (.scalar k))
+  | rangeMeasure {Γ : Scope} {F : FamId} {U : List UnitIdx} {o : Origin} :
+      MeasWF P Γ F U o → TyWF P Γ (.range (.measure F U o))
+  | list {Γ : Scope} {T : Ty} : TyWF P Γ T → TyWF P Γ (.list T)
+  | inst {Γ : Scope} {ds : List DefId} :
+      ds ≠ [] → (∀ D ∈ ds, (P.def? D).isSome) → TyWF P Γ (.inst ds)
+
+/-- A well-formed `measure(F, U, o)` in `Γ` (`CORE.md` 4.3): `F` a family of the program and
+`U` a non-empty set of units of `F`; at `·` or `several`, `U` holds a literal unit; `one(π)`
+only at a dynamic `F`, with `Γ ⊢ π : inst(D̄)` for a set `D̄` of owners of `F` each of which
+declares every dynamic unit of `U`. -/
+inductive MeasWF (P : Program C) : Scope → FamId → List UnitIdx → Origin → Prop where
+  | ownerless {Γ : Scope} {F : FamId} {fam : Family C} {U : List UnitIdx} {o : Origin} :
+      P.fam? F = some fam → fam.UnitSet U → (o = .dot ∨ o = .several) → fam.HasLiteral U →
+      MeasWF P Γ F U o
+  | one {Γ : Scope} {F : FamId} {fam : Family C} {U : List UnitIdx} {π : Path}
+      {ds : List DefId} :
+      P.fam? F = some fam → fam.UnitSet U → fam.Dynamic → PathTy P Γ π (.inst ds) →
+      (∀ D ∈ ds, fam.OwnerFor U D) → MeasWF P Γ F U (.one π)
 
 end
-
-/-! ## Well-formed types (`CORE.md` 4.3) -/
-
-/-- An origin at family `F` is well formed in `Γ`: `one(π)` only at a dynamic `F`, with
-`Γ ⊢ π : inst([owner(F)])` (`CORE.md` 4.3). -/
-def OriginWF (P : Program C) (Γ : Scope) (F : FamId) : Origin → Prop
-  | .one π => OrigTy P Γ F (.path π) (.one π)
-  | _ => True
-
-/-- A well-formed type in `Γ` (`CORE.md` 4.3): every family is a family of the program and
-every origin is well formed; every instance type names a non-empty set of definitions of
-the program (`CORE.md` 4.1). -/
-def TyWF (P : Program C) (Γ : Scope) : Ty → Prop
-  | .boolean | .scalar _ | .range (.scalar _) => True
-  | .measure F o | .range (.measure F o) => (P.fam? F).isSome ∧ OriginWF P Γ F o
-  | .list T => TyWF P Γ T
-  | .inst ds => ds ≠ [] ∧ ∀ D ∈ ds, (P.def? D).isSome
 
 /-- The declared type of an implicit has origin `·` at every static family and `several`
 at every dynamic family, under lists and ranges too (`CORE.md` 4.3). -/
 def ImplOrigin (P : Program C) (F : FamId) (o : Origin) : Prop :=
   ∃ fam, P.fam? F = some fam ∧ (fam.Static → o = .dot) ∧ (fam.Dynamic → o = .several)
 
-def ImplTyOK (P : Program C) : Ty → Prop
-  | .measure F o | .range (.measure F o) => ImplOrigin P F o
-  | .list T => ImplTyOK P T
-  | _ => True
+def ImplTyOK (P : Program C) (T : Ty) : Prop := ∀ m ∈ T.measures, ImplOrigin P m.1 m.2.2
+
+/-! ## The meet of measure types (`CORE.md` 4.2) -/
+
+/-- The origin at which `o₁` and `o₂` meet (`CORE.md` 4.2): their origin when they are equal
+(3.3), `several` otherwise. -/
+def MeetOrigin (o₁ o₂ o : Origin) : Prop :=
+  (o₁.Same o₂ ∧ o = o₁) ∨ (¬ o₁.Same o₂ ∧ o = .several)
+
+/-- The shared units `U₁ ∩ U₂` of two unit sets (`CORE.md` 4.2). -/
+def unitMeet (U₁ U₂ : List UnitIdx) : List UnitIdx := U₁.filter (fun u => decide (u ∈ U₂))
+
+theorem Origin.Same.refl' : ∀ o : Origin, o.Same o
+  | .dot => .dot
+  | .one _ => .one rfl
+  | .several => .several
+
+theorem Origin.Same.symm' {o o' : Origin} : o.Same o' → o'.Same o
+  | .dot => .dot
+  | .one h => .one h.symm
+  | .several => .several
+
+theorem Origin.Same.trans' {o o' o'' : Origin} : o.Same o' → o'.Same o'' → o.Same o''
+  | .dot, .dot => .dot
+  | .one h, .one h' => .one (h.trans h')
+  | .several, .several => .several
+
+theorem Origin.Same.dot_eq {o : Origin} : Origin.Same .dot o → o = .dot
+  | .dot => rfl
+
+theorem Origin.Same.several_eq {o : Origin} : Origin.Same .several o → o = .several
+  | .several => rfl
+
+/-- What a measure type is subsumed by: a measure type of its family at a subset of its
+units and a greater origin (`CORE.md` 4.2). -/
+theorem TSub.measure_inv {P : Program C} {F : FamId} {U : List UnitIdx} {o : Origin}
+    {T : Ty} (h : TSub P (.measure F U o) T) :
+    ∃ U' o', T = .measure F U' o' ∧ (∀ u ∈ U', u ∈ U) ∧ OSub o o' := by
+  cases h with
+  | refl => exact ⟨U, o, rfl, fun _ hu => hu, .refl (Origin.Same.refl' o)⟩
+  | measure hU hO => exact ⟨_, _, rfl, hU.2.1, hO⟩
+
+theorem OSub.same_or_several {o o' : Origin} (h : OSub o o') : o.Same o' ∨ o' = .several := by
+  cases h with
+  | refl h => exact .inl h
+  | several => exact .inr rfl
+
+/-- A well-formed measure type names a family of the program, a non-empty set of its
+units, and at `·` or `several` a literal unit of that set (`CORE.md` 4.3). -/
+theorem MeasWF.facts {P : Program C} {Γ : Scope} {F : FamId} {U : List UnitIdx} {o : Origin}
+    (h : MeasWF P Γ F U o) :
+    ∃ fam, P.fam? F = some fam ∧ fam.UnitSet U ∧ LiteralAt P F U o := by
+  cases h with
+  | ownerless hF hU _ hL => exact ⟨_, hF, hU, fun _ => ⟨_, hF, hL⟩⟩
+  | one hF hU _ _ _ => exact ⟨_, hF, hU, fun ho => by rcases ho with ho | ho <;> cases ho⟩
+
+/-- The meet of two measure types of one family (`CORE.md` 4.2). For well-formed
+`measure(F, U₁, o₁)` and `measure(F, U₂, o₂)`, with `o` their origin when `o₁ = o₂` and
+`several` otherwise: they have a common type exactly when `U₁ ∩ U₂` is not empty and, when
+`o` is `·` or `several`, holds a literal unit; and then `measure(F, U₁ ∩ U₂, o)` is a common
+type, below every common type. A common type is a type well formed in `Γ` that both are
+subsumed by (6.3). -/
+theorem measure_meet {P : Program C} {Γ : Scope} {F : FamId} {U₁ U₂ : List UnitIdx}
+    {o₁ o₂ o : Origin} (h₁ : TyWF P Γ (.measure F U₁ o₁)) (hm : MeetOrigin o₁ o₂ o) :
+    ((∃ T, TSub P (.measure F U₁ o₁) T ∧ TSub P (.measure F U₂ o₂) T ∧ TyWF P Γ T) ↔
+      (unitMeet U₁ U₂ ≠ [] ∧ LiteralAt P F (unitMeet U₁ U₂) o)) ∧
+    ((unitMeet U₁ U₂ ≠ [] ∧ LiteralAt P F (unitMeet U₁ U₂) o) →
+      TSub P (.measure F U₁ o₁) (.measure F (unitMeet U₁ U₂) o) ∧
+      TSub P (.measure F U₂ o₂) (.measure F (unitMeet U₁ U₂) o) ∧
+      TyWF P Γ (.measure F (unitMeet U₁ U₂) o) ∧
+      ∀ T, TSub P (.measure F U₁ o₁) T → TSub P (.measure F U₂ o₂) T → TyWF P Γ T →
+        TSub P (.measure F (unitMeet U₁ U₂) o) T) := by
+  have memMeet : ∀ u, u ∈ unitMeet U₁ U₂ ↔ u ∈ U₁ ∧ u ∈ U₂ := fun u => by
+    simp [unitMeet]
+  -- Every common type is a measure type of `F` at shared units, well formed, at an origin
+  -- above `o`.
+  have common : ∀ T, TSub P (.measure F U₁ o₁) T → TSub P (.measure F U₂ o₂) T →
+      TyWF P Γ T → ∃ U' o', T = .measure F U' o' ∧ U' ≠ [] ∧
+        (∀ u ∈ U', u ∈ unitMeet U₁ U₂) ∧ LiteralAt P F U' o' ∧ OSub o o' := by
+    intro T t₁ t₂ hT
+    obtain ⟨U', o', rfl, hU₁, hO₁⟩ := t₁.measure_inv
+    obtain ⟨U'', o'', he, hU₂, hO₂⟩ := t₂.measure_inv
+    cases he
+    cases hT with
+    | measure hW =>
+      obtain ⟨fam, hF, hU, hL⟩ := hW.facts
+      refine ⟨U', o', rfl, hU.1, fun u hu => (memMeet u).2 ⟨hU₁ u hu, hU₂ u hu⟩, hL, ?_⟩
+      rcases hm with ⟨hs, rfl⟩ | ⟨hs, rfl⟩
+      · exact hO₁
+      · rcases hO₁.same_or_several with h₁' | h₁'
+        · rcases hO₂.same_or_several with h₂' | h₂'
+          · exact absurd (h₁'.trans' h₂'.symm') hs
+          · subst h₂'; exact .several
+        · subst h₁'; exact .several
+  -- The meet is well formed and below both, when its units are not empty and hold a literal
+  -- unit at `·` or `several`.
+  have below : unitMeet U₁ U₂ ≠ [] → LiteralAt P F (unitMeet U₁ U₂) o →
+      TSub P (.measure F U₁ o₁) (.measure F (unitMeet U₁ U₂) o) ∧
+      TSub P (.measure F U₂ o₂) (.measure F (unitMeet U₁ U₂) o) ∧
+      TyWF P Γ (.measure F (unitMeet U₁ U₂) o) := by
+    intro hne hlit
+    have os : OSub o₁ o ∧ OSub o₂ o := by
+      rcases hm with ⟨hs, rfl⟩ | ⟨_, rfl⟩
+      · exact ⟨.refl (Origin.Same.refl' _), .refl hs.symm'⟩
+      · exact ⟨.several, .several⟩
+    refine ⟨.measure ⟨hne, fun u hu => ((memMeet u).1 hu).1, hlit⟩ os.1,
+      .measure ⟨hne, fun u hu => ((memMeet u).1 hu).2, hlit⟩ os.2, ?_⟩
+    cases h₁ with
+    | measure hW =>
+      obtain ⟨fam, hF, hU, _⟩ := hW.facts
+      have hset : fam.UnitSet (unitMeet U₁ U₂) :=
+        ⟨hne, fun u hu => hU.2 u ((memMeet u).1 hu).1⟩
+      rcases hm with ⟨hs, rfl⟩ | ⟨_, rfl⟩
+      · cases hW with
+        | ownerless hF' _ ho _ =>
+          rw [hF] at hF'
+          cases hF'
+          obtain ⟨fam', hF'', hL⟩ := hlit ho
+          rw [hF] at hF''
+          cases hF''
+          exact .measure (.ownerless hF hset ho hL)
+        | one hF' _ hD hπ hown =>
+          rw [hF] at hF'
+          cases hF'
+          exact .measure (.one hF hset hD hπ (fun D hDm =>
+            ⟨(hown D hDm).1, fun u hu hd => (hown D hDm).2 u ((memMeet u).1 hu).1 hd⟩))
+      · obtain ⟨fam', hF'', hL⟩ := hlit (.inr rfl)
+        rw [hF] at hF''
+        cases hF''
+        exact .measure (.ownerless hF hset (.inr rfl) hL)
+  refine ⟨⟨?_, ?_⟩, ?_⟩
+  · rintro ⟨T, t₁, t₂, hT⟩
+    obtain ⟨U', o', rfl, hne, hsub, hL, hO⟩ := common T t₁ t₂ hT
+    refine ⟨?_, ?_⟩
+    · obtain ⟨u, hu⟩ := List.exists_mem_of_ne_nil U' hne
+      exact List.ne_nil_of_mem (hsub u hu)
+    · intro ho
+      have ho' : o' = .dot ∨ o' = .several := by
+        rcases hO.same_or_several with hs | hs
+        · rcases ho with rfl | rfl
+          · exact .inl hs.dot_eq
+          · exact .inr hs.several_eq
+        · exact .inr hs
+      obtain ⟨fam, hF, u, hu, hlu⟩ := hL ho'
+      exact ⟨fam, hF, u, hsub u hu, hlu⟩
+  · rintro ⟨hne, hlit⟩
+    obtain ⟨t₁, t₂, hT⟩ := below hne hlit
+    exact ⟨_, t₁, t₂, hT⟩
+  · rintro ⟨hne, hlit⟩
+    obtain ⟨t₁, t₂, hT⟩ := below hne hlit
+    refine ⟨t₁, t₂, hT, fun T s₁ s₂ hT' => ?_⟩
+    obtain ⟨U', o', rfl, hne', hsub, hL, hO⟩ := common T s₁ s₂ hT'
+    exact .measure ⟨hne', hsub, hL⟩ hO
 
 /-! ## Occurrences of terms -/
 
@@ -570,15 +776,17 @@ inductive Edge (P : Program C) : Node → Node → Prop → Prop where
       P.def? D = some d → p ∈ d.params → q ∈ p.refine → Reads P (some D) q.cond m k →
       Edge P (.field D p.name) m (k = .rowField)
   /-- Of a parameter: the path of its declared origin when its type contains
-  `measure(F, one(π))`. -/
+  `measure(F, U, one(π))`. -/
   | origin {D : DefId} {d : Def C} {p : Param C} {r : Root} {segs : List Seg} {m : Node}
       {k : ReadKind} :
       P.def? D = some d → p ∈ d.params → Origin.one (.read r segs) ∈ p.ty.origins →
       Reads P (some D) (Path.spell r segs) m k → Edge P (.field D p.name) m (k = .rowField)
-  /-- Of a parameter: every dynamic unit of every family in its type. -/
-  | unit {D : DefId} {d : Def C} {p : Param C} {F : FamId} {fam : Family C} {u : UnitIdx} :
-      P.def? D = some d → p ∈ d.params → F ∈ p.ty.families → P.fam? F = some fam →
-      fam.UnitDynamic u → Edge P (.field D p.name) (.unit F u) False
+  /-- Of a parameter: every dynamic unit of every unit set at an origin `one(π)` in its
+  type. -/
+  | unit {D : DefId} {d : Def C} {p : Param C} {F : FamId} {fam : Family C}
+      {U : List UnitIdx} {π : Path} {u : UnitIdx} :
+      P.def? D = some d → p ∈ d.params → (F, U, Origin.one π) ∈ p.ty.measures →
+      P.fam? F = some fam → u ∈ U → fam.UnitDynamic u → Edge P (.field D p.name) (.unit F u) False
   /-- Of a result: its body. -/
   | result {D : DefId} {d : Def C} {r : Result C} {m : Node} {k : ReadKind} :
       P.def? D = some d → r ∈ d.results → Reads P (some D) r.body m k →
@@ -591,9 +799,10 @@ inductive Edge (P : Program C) : Node → Node → Prop → Prop where
   application. -/
   | provider {c : Option DefId} {g : ImplId} {e : Term C} {m : Node} {k : ReadKind} :
       ProviderTerm P c g e → Reads P c e m k → Edge P (.impl g) m (k = .rowField)
-  /-- Of a dynamic unit: its scale term, a term of the family's owner. -/
-  | scale {F : FamId} {fam : Family C} {u : UnitIdx} {e : Term C} {m : Node} {k : ReadKind} :
-      P.fam? F = some fam → fam.units[u]? = some (.term e) → Reads P (some fam.owner) e m k →
+  /-- Of a dynamic unit: its scale terms, one per declarer, each a term of its declarer. -/
+  | scale {F : FamId} {fam : Family C} {u : UnitIdx} {D : DefId} {e : Term C} {m : Node}
+      {k : ReadKind} :
+      P.fam? F = some fam → fam.Declares D u e → Reads P (some D) e m k →
       Edge P (.unit F u) m (k = .rowField)
   /-- Of a parameter `x` of `f`: the reads of every argument `x = e` of an application of
   `f`. Exception 2 applies when the application is a provider term of `?g` that passes
@@ -630,11 +839,14 @@ structure WellTyped (P : Program C) : Prop where
   declared : ∀ D d, P.def? D = some d →
     (∀ p ∈ d.params, TyWF P ⟨some D, []⟩ p.ty) ∧ (∀ r ∈ d.results, TyWF P ⟨some D, []⟩ r.ty)
   implicitWF : ∀ ι ∈ P.implicits, TyWF P .root ι.ty ∧ ImplTyOK P ι.ty
-  /-- 2. Every family names an owner definition, every literal scale is greater than
-  zero, and every scale term is typed `scalar(number)` in the scope of the owner. -/
-  families : ∀ fam ∈ P.families, (P.def? fam.owner).isSome ∧
-    (∀ s, Scale.lit s ∈ fam.units → 0 < s) ∧
-    (∀ e, Scale.term e ∈ fam.units → HasTy P ⟨some fam.owner, []⟩ e (.scalar .number))
+  /-- 2. The units of every family have distinct names; every literal scale is greater
+  than zero; and every scale term is typed `scalar(number)` in the scope of its declarer.
+  The declarers of a dynamic unit are a non-empty set of definitions (`CORE.md` 3.3, 5.1),
+  written as a list without repetition. -/
+  families : ∀ fam ∈ P.families, (fam.units.map (·.name)).Nodup ∧
+    ∀ un ∈ fam.units, (∀ s, un.scale = .lit s → 0 < s) ∧
+      ∀ ds, un.scale = .dyn ds → ds ≠ [] ∧ (ds.map (·.1)).Nodup ∧
+        ∀ D e, (D, e) ∈ ds → (P.def? D).isSome ∧ HasTy P ⟨some D, []⟩ e (.scalar .number)
   /-- 3. Every default term has its parameter's declared type. -/
   defaults : ∀ D d, P.def? D = some d → ∀ p ∈ d.params, ∀ e, p.default = some e →
     HasTy P ⟨some D, []⟩ e p.ty
@@ -717,9 +929,10 @@ instance type, other than `list(inst([d]))`, has no shape. -/
 inductive Shape (P : Program C) : Ty → ReqVal C → Prop where
   | boolean {b : Bool} : Shape P .boolean (.lit (.bool b))
   | scalar {c : Lit C} {k : Kind} : c.kind? = some k → Shape P (.scalar k) (.lit c)
-  | measure {F : FamId} {fam : Family C} {o : Origin} {n : Rat} {u : UnitIdx} :
-      P.fam? F = some fam → u < fam.units.length →
-      ((o = .dot ∨ o = .several) → fam.UnitLiteral u) → Shape P (.measure F o) (.mag n u)
+  | measure {F : FamId} {fam : Family C} {U : List UnitIdx} {o : Origin} {n : Rat}
+      {u : UnitIdx} :
+      P.fam? F = some fam → u ∈ U → ((o = .dot ∨ o = .several) → fam.UnitLiteral u) →
+      Shape P (.measure F U o) (.mag n u)
   | range {R : RTy} {a b : ReqVal C} :
       Shape P R.toTy a → Shape P R.toTy b → Shape P (.range R) (.range a b)
   | list {T : Ty} {vs : List (ReqVal C)} :
@@ -751,14 +964,15 @@ def PathOut (ev : EvalRel C) (Φ : Frame C) : Path → Outcome C → Prop
   | .self, out => out = .val (.inst Φ.inst)
   | .read r segs, out => ev Φ (Path.spell r segs) out
 
-/-- The owner of a measure value fits its family and its origin (`CORE.md` 7.13): `w` is
-none for a static `F`, `w` is none or an instance of `owner(F)`, and for `o = ·`, `w` is
-none; for `o = one(π)`, `π` has outcome `val(inst(w))` in `Φ`; for `several`, nothing
-more. That the owner is a well-typed instance is the premise `InstOK` of `ValTy.meas`. -/
-def MeasOK (P : Program C) (ev : EvalRel C) (Φ : Frame C) (F : FamId) (w : Option (Inst C)) :
-    Origin → Prop
+/-- The owner of a measure value fits its family, its unit set and its origin
+(`CORE.md` 7.13): `w` is none for a static `F`, `w` is none or an instance of an owner of
+`F` that declares every dynamic unit of `U`, and for `o = ·`, `w` is none; for
+`o = one(π)`, `π` has outcome `val(inst(w))` in `Φ`; for `several`, nothing more. That the
+owner is a well-typed instance is the premise `InstOK` of `ValTy.meas`. -/
+def MeasOK (P : Program C) (ev : EvalRel C) (Φ : Frame C) (F : FamId) (U : List UnitIdx)
+    (w : Option (Inst C)) : Origin → Prop
   | o => ∃ fam, P.fam? F = some fam ∧ (fam.Static → w = none) ∧
-      (∀ i, w = some i → i.def_ = fam.owner) ∧
+      (∀ i, w = some i → fam.OwnerFor U i.def_) ∧
       match o with
       | .dot => w = none
       | .one π => ∃ i, w = some i ∧ PathOut ev Φ π (.val (.inst i))
@@ -776,17 +990,19 @@ inductive OTransport (ev : EvalRel C) : Frame C → Origin → Frame C → Origi
       OTransport ev Φ' (.one π') Φ (.one π)
 
 /-- Transport `T' @ Φ' ⊑ T @ Φ` (`CORE.md` 7.13): the same structure, `inst(D̄')` against
-`inst(D̄)` with `D̄' ⊆ D̄`, and each origin transported. -/
+`inst(D̄)` with `D̄' ⊆ D̄`, each unit set `U'` against `U` with `U ⊆ U'`, and each origin
+transported. -/
 inductive Transport (ev : EvalRel C) : Frame C → Ty → Frame C → Ty → Prop where
   | boolean {Φ' Φ : Frame C} : Transport ev Φ' .boolean Φ .boolean
   | scalar {Φ' Φ : Frame C} {k : Kind} : Transport ev Φ' (.scalar k) Φ (.scalar k)
-  | measure {Φ' Φ : Frame C} {F : FamId} {o' o : Origin} :
-      OTransport ev Φ' o' Φ o → Transport ev Φ' (.measure F o') Φ (.measure F o)
+  | measure {Φ' Φ : Frame C} {F : FamId} {U' U : List UnitIdx} {o' o : Origin} :
+      (∀ u ∈ U, u ∈ U') → OTransport ev Φ' o' Φ o →
+      Transport ev Φ' (.measure F U' o') Φ (.measure F U o)
   | rangeScalar {Φ' Φ : Frame C} {k : RKind} :
       Transport ev Φ' (.range (.scalar k)) Φ (.range (.scalar k))
-  | rangeMeasure {Φ' Φ : Frame C} {F : FamId} {o' o : Origin} :
-      OTransport ev Φ' o' Φ o →
-      Transport ev Φ' (.range (.measure F o')) Φ (.range (.measure F o))
+  | rangeMeasure {Φ' Φ : Frame C} {F : FamId} {U' U : List UnitIdx} {o' o : Origin} :
+      (∀ u ∈ U, u ∈ U') → OTransport ev Φ' o' Φ o →
+      Transport ev Φ' (.range (.measure F U' o')) Φ (.range (.measure F U o))
   | list {Φ' Φ : Frame C} {T' T : Ty} :
       Transport ev Φ' T' Φ T → Transport ev Φ' (.list T') Φ (.list T)
   | inst {Φ' Φ : Frame C} {ds' ds : List DefId} :
@@ -802,9 +1018,10 @@ mutual
 inductive ValTy (P : Program C) (ev : EvalRel C) : Frame C → Value C → Ty → Prop where
   | bool {Φ : Frame C} {b : Bool} : ValTy P ev Φ (.bool b) .boolean
   | scalar {Φ : Frame C} {v : Value C} {k : Kind} : v.kind? = some k → ValTy P ev Φ v (.scalar k)
-  | meas {Φ : Frame C} {q : Rat} {F : FamId} {w : Option (Inst C)} {o : Origin} :
-      MeasOK P ev Φ F w o → (∀ i, w = some i → InstOK P ev i) →
-      ValTy P ev Φ (.meas q F w) (.measure F o)
+  | meas {Φ : Frame C} {q : Rat} {F : FamId} {U : List UnitIdx} {w : Option (Inst C)}
+      {o : Origin} :
+      MeasOK P ev Φ F U w o → (∀ i, w = some i → InstOK P ev i) →
+      ValTy P ev Φ (.meas q F w) (.measure F U o)
   | range {Φ : Frame C} {lo hi : Value C} {R : RTy} :
       ValTy P ev Φ lo R.toTy → ValTy P ev Φ hi R.toTy → ValTy P ev Φ (.range lo hi) (.range R)
   | list {Φ : Frame C} {ℓs : List (Thunk C)} {T : Ty} :

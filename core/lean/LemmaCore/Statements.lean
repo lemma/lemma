@@ -218,20 +218,20 @@ def TypeSoundness : Prop :=
 `π`'s instance; a value of origin `·` has no owner. -/
 def OriginSoundness : Prop :=
   ∀ (C : Carrier) (pr : Prim C) (P : Program C) (σ : Request C), Hyp pr P σ →
-    ∀ Φ e Γ F o q G w, Reachable pr P σ Φ e → FrameOK P (Evals pr P σ) Φ Γ →
-      HasTy P Γ e (.measure F o) → Evals pr P σ Φ e (.val (.meas q G w)) →
+    ∀ Φ e Γ F U o q G w, Reachable pr P σ Φ e → FrameOK P (Evals pr P σ) Φ Γ →
+      HasTy P Γ e (.measure F U o) → Evals pr P σ Φ e (.val (.meas q G w)) →
       (∀ π, o = .one π → ∃ j, w = some j ∧ PathOut (Evals pr P σ) Φ π (.val (.inst j))) ∧
       (o = .dot → w = none)
 
 /-- Theorem 1, second corollary (`CORE.md` 12): every scale that evaluation demands (7.11)
-of a dynamic unit is evaluated in an instance of the family's owner; `e in u` reads the
+of a dynamic unit is evaluated in an instance of a declarer of the unit; `e in u` reads the
 scale in the owner of its operand's value (`DemandsScale.inUnit`), so with a dynamic unit it
 always finds it. -/
 def ScaleOwner : Prop :=
   ∀ (C : Carrier) (pr : Prim C) (P : Program C) (σ : Request C), Hyp pr P σ →
     ∀ Φ e Γ T F u w fam, Reachable pr P σ Φ e → FrameOK P (Evals pr P σ) Φ Γ → HasTy P Γ e T →
       DemandsScale pr P σ Φ e F u w → P.fam? F = some fam → fam.UnitDynamic u →
-      ∃ j, w = some j ∧ j.def_ = fam.owner
+      ∃ j e', w = some j ∧ fam.Declares j.def_ u e'
 
 /-- Theorem 1, third corollary (`CORE.md` 12): every measure operand value of a `keep`
 result has the result's owner or no owner. -/

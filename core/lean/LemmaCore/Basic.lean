@@ -157,52 +157,56 @@ def Origin.mentions (y : Label) : Origin → Prop
 
 /-! ## Types (`CORE.md` 4.1) -/
 
-/-- Range end types `R ::= scalar(k) | measure(F, o)`, `k ∈ { number, ratio, date, time }`;
-they are also the ordered types (`CORE.md` 4.1). -/
+/-- A unit of a family, as its index in the family's units (`CORE.md` 3.3). -/
+abbrev UnitIdx := Nat
+
+/-- Range end types `R ::= scalar(k) | measure(F, U, o)`, `k ∈ { number, ratio, date, time }`;
+they are also the ordered types (`CORE.md` 4.1). The unit set `U` is a set of units of `F`,
+written as a list. -/
 inductive RTy where
   | scalar (k : RKind)
-  | measure (F : FamId) (o : Origin)
+  | measure (F : FamId) (U : List UnitIdx) (o : Origin)
 
-/-- Types `T ::= boolean | scalar(k) | measure(F, o) | range(R) | list(T) | inst(D̄)`
+/-- Types `T ::= boolean | scalar(k) | measure(F, U, o) | range(R) | list(T) | inst(D̄)`
 (`CORE.md` 4.1). -/
 inductive Ty where
   | boolean
   | scalar (k : Kind)
-  | measure (F : FamId) (o : Origin)
+  | measure (F : FamId) (U : List UnitIdx) (o : Origin)
   | range (R : RTy)
   | list (T : Ty)
   | inst (ds : List DefId)
 
 def RTy.toTy : RTy → Ty
   | .scalar k => .scalar k.kind
-  | .measure F o => .measure F o
+  | .measure F U o => .measure F U o
 
 def RTy.mapOrigin (f : Origin → Origin) : RTy → RTy
   | .scalar k => .scalar k
-  | .measure F o => .measure F (f o)
+  | .measure F U o => .measure F U (f o)
 
 /-- Maps every origin of a type, under lists and ranges too. -/
 def Ty.mapOrigin (f : Origin → Origin) : Ty → Ty
   | .boolean => .boolean
   | .scalar k => .scalar k
-  | .measure F o => .measure F (f o)
+  | .measure F U o => .measure F U (f o)
   | .range R => .range (R.mapOrigin f)
   | .list T => .list (T.mapOrigin f)
   | .inst ds => .inst ds
 
-/-- The origins of a type, under lists and ranges too. -/
-def Ty.origins : Ty → List Origin
-  | .measure _ o => [o]
-  | .range (.measure _ o) => [o]
-  | .list T => T.origins
+/-- The measure types of a type, as family, unit set and origin, under lists and ranges
+too. -/
+def Ty.measures : Ty → List (FamId × List UnitIdx × Origin)
+  | .measure F U o => [(F, U, o)]
+  | .range (.measure F U o) => [(F, U, o)]
+  | .list T => T.measures
   | _ => []
 
+/-- The origins of a type, under lists and ranges too. -/
+def Ty.origins (T : Ty) : List Origin := T.measures.map (·.2.2)
+
 /-- The families of a type, under lists and ranges too. -/
-def Ty.families : Ty → List FamId
-  | .measure F _ => [F]
-  | .range (.measure F _) => [F]
-  | .list T => T.families
-  | _ => []
+def Ty.families (T : Ty) : List FamId := T.measures.map (·.1)
 
 /-- A type contains an instance type. -/
 def Ty.hasInst : Ty → Bool
@@ -233,9 +237,6 @@ inductive SumDesc where
   | kind (k : NKind)
   | own (F : FamId) (ω : Owner)
   | loose (F : FamId)
-
-/-- A unit of a family, as its index in the family's units (`CORE.md` 3.3). -/
-abbrev UnitIdx := Nat
 
 /-- A unit named with its family. `e in u` names its unit this way, because the ranking
 (`CORE.md` 6.2) reads the node of `u` without a typing derivation. -/
@@ -439,17 +440,22 @@ structure Def (C : Carrier) where
   results : List (Result C)
   providers : List (ImplId × Term C)
 
-/-- The scale of a unit: a literal in `ℚ` (a literal unit) or a term of the owner
-definition (a dynamic unit) (`CORE.md` 3.3). -/
+/-- The scale `s ::= q | D₁ ↦ e₁, …, Dₘ ↦ eₘ` of a unit (`CORE.md` 3.3, 5.1): a literal in
+`ℚ` (a literal unit), or its declarers `Dⱼ`, each with a scale term `eⱼ` of `Dⱼ` (a dynamic
+unit). The declarers are a non-empty set, written as a list (`WellTyped.families`). -/
 inductive Scale (C : Carrier) where
   | lit (s : Rat)
-  | term (e : Term C)
+  | dyn (decls : List (DefId × Term C))
 
-/-- A family `F : owner D, kind kd, units u₁ = s₁, …, uₙ = sₙ` (`CORE.md` 5.1). -/
+/-- A unit `u = s` of a family: its name and its scale (`CORE.md` 5.1). -/
+structure FamUnit (C : Carrier) where
+  name : Label
+  scale : Scale C
+
+/-- A family `F : kind kd, units u₁ = s₁, …, uₙ = sₙ` (`CORE.md` 5.1). -/
 structure Family (C : Carrier) where
-  owner : DefId
   kind : FamKind
-  units : List (Scale C)
+  units : List (FamUnit C)
 
 /-- A root binding `b ::= instant | e` (`CORE.md` 5.1). -/
 inductive RootBinding (C : Carrier) where
@@ -492,17 +498,38 @@ end Def
 namespace Family
 variable {C : Carrier}
 
+/-- The scale of unit `u`. -/
+def scale? (fam : Family C) (u : UnitIdx) : Option (Scale C) := (fam.units[u]?).map (·.scale)
+
 /-- `u` is a literal unit of the family. -/
-def UnitLiteral (fam : Family C) (u : UnitIdx) : Prop := ∃ s, fam.units[u]? = some (.lit s)
+def UnitLiteral (fam : Family C) (u : UnitIdx) : Prop := ∃ s, fam.scale? u = some (.lit s)
 
 /-- `u` is a dynamic unit of the family. -/
-def UnitDynamic (fam : Family C) (u : UnitIdx) : Prop := ∃ e, fam.units[u]? = some (.term e)
+def UnitDynamic (fam : Family C) (u : UnitIdx) : Prop := ∃ ds, fam.scale? u = some (.dyn ds)
+
+/-- `D` is a declarer of the dynamic unit `u`, with the scale term `e` (`CORE.md` 3.3). -/
+def Declares (fam : Family C) (D : DefId) (u : UnitIdx) (e : Term C) : Prop :=
+  ∃ ds, fam.scale? u = some (.dyn ds) ∧ (D, e) ∈ ds
+
+/-- `D` is an owner of the family: a declarer of one of its dynamic units (`CORE.md` 3.3). -/
+def Owner (fam : Family C) (D : DefId) : Prop := ∃ u e, fam.Declares D u e
+
+/-- `D` is an owner of the family that declares every dynamic unit of `U` (`CORE.md` 4.3,
+7.13). -/
+def OwnerFor (fam : Family C) (U : List UnitIdx) (D : DefId) : Prop :=
+  fam.Owner D ∧ ∀ u ∈ U, fam.UnitDynamic u → ∃ e, fam.Declares D u e
 
 /-- A family with a dynamic unit is dynamic (`CORE.md` 3.3). -/
 def Dynamic (fam : Family C) : Prop := ∃ u, fam.UnitDynamic u
 
 /-- A family without a dynamic unit is static (`CORE.md` 3.3). -/
 def Static (fam : Family C) : Prop := ¬ fam.Dynamic
+
+/-- `U` is a non-empty set of units of the family (`CORE.md` 4.1, 4.3). -/
+def UnitSet (fam : Family C) (U : List UnitIdx) : Prop := U ≠ [] ∧ ∀ u ∈ U, u < fam.units.length
+
+/-- `U` holds a literal unit of the family (`CORE.md` 4.2, 4.3). -/
+def HasLiteral (fam : Family C) (U : List UnitIdx) : Prop := ∃ u ∈ U, fam.UnitLiteral u
 
 end Family
 
@@ -526,13 +553,14 @@ def resultTy? (P : Program C) (f : DefId) (r : Label) : Option Ty :=
 def fieldTy? (P : Program C) (D : DefId) (l : Label) : Option Ty :=
   (P.def? D).bind (·.fieldTy? l)
 
-/-- The scale terms of the families `D` owns. -/
+/-- The scale terms that `D` declares (`CORE.md` 6.2, 7.2). -/
 def scaleTerms (P : Program C) (D : DefId) : List (Term C) :=
-  (P.families.filter (·.owner == D)).flatMap
-    (fun fam => fam.units.filterMap (fun | .term e => some e | .lit _ => none))
+  P.families.flatMap (fun fam => fam.units.flatMap (fun un => match un.scale with
+    | .dyn ds => (ds.filter (·.1 == D)).map (·.2)
+    | .lit _ => []))
 
 /-- The terms of a definition `D`: its default terms, predicates, result bodies, provider
-terms, and the scale terms of the families `D` owns (`CORE.md` 6.2, 7.2). -/
+terms, and the scale terms `D` declares (`CORE.md` 6.2, 7.2). -/
 def defTerms (P : Program C) (D : DefId) : List (Term C) :=
   let own : List (Term C) := match P.def? D with
     | some d =>

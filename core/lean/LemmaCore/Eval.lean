@@ -673,18 +673,21 @@ def ownerW (Φ : Frame C) (ω : Owner) (k : Option (Inst C) → Ev (Res C)) : Ev
   | .path π => ownerOf ev Φ π (fun j => k (some j))
 
 /-- The scale of unit `u` of `F` for owner `w` (`CORE.md` 7.11): a literal unit's literal,
-settled; a dynamic unit's scale term in the instance frame of `w`, which must be an
-instance of `owner(F)` (7.3). -/
+settled; for a dynamic unit, the scale term that the definition of `w` gives `u`, in the
+instance frame of `w`, which must be an instance of a declarer of `u` (7.3). -/
 def scaleN (F : FamId) (u : UnitIdx) (w : Option (Inst C)) : Ev (Res C) :=
   match X.P.fam? F with
   | none => .stuck
   | some fam =>
-      match fam.units[u]? with
+      match fam.scale? u with
       | none => .stuck
       | some (.lit s) => pure (settledN (.num s))
-      | some (.term e) =>
+      | some (.dyn ds) =>
           match w with
-          | some j => if j.def_ = fam.owner then do occ ev (← instFrame X j) e else .stuck
+          | some j =>
+              match ds.lookup j.def_ with
+              | some e => do occ ev (← instFrame X j) e
+              | none => .stuck
           | none => .stuck
 
 /-- The measure literal of magnitude `n` in unit `u` of `F` with owner `w` (`CORE.md` 7.11):
@@ -703,8 +706,8 @@ def measN (n : Rat) (F : FamId) (u : UnitIdx) (w : Option (Inst C)) : Ev (Res C)
 `range(n₁ u₁, n₂ u₂)` the range construction of two such literals. -/
 def litArgN (Φi : Frame C) (T : Ty) (κ : LitArg) : Ev (Res C) :=
   match T, κ with
-  | .measure F (.one π), .lit n u => ownerOf ev Φi π (fun w => measN X ev n F u (some w))
-  | .range (.measure F (.one π)), .range n₁ u₁ n₂ u₂ =>
+  | .measure F _ (.one π), .lit n u => ownerOf ev Φi π (fun w => measN X ev n F u (some w))
+  | .range (.measure F _ (.one π)), .range n₁ u₁ n₂ u₂ =>
       ownerOf ev Φi π (fun w =>
         strict [measN X ev n₁ F u₁ (some w), measN X ev n₂ F u₂ (some w)] X.rangeOf)
   | _, _ => .stuck
@@ -719,7 +722,7 @@ mutual
     | .boolean, .lit (.bool b) => pure (settledN (.bool b))
     | .scalar kd, .lit c =>
         if c.kind? = some kd then do pure (settledN (← X.placeLit c)) else .stuck
-    | .measure F _, .mag n u => measN X ev n F u w
+    | .measure F _ _, .mag n u => measN X ev n F u w
     | .range R, .range a b => strict [readVal Φi k w R.toTy a, readVal Φi k w R.toTy b] X.rangeOf
     | .list T, .list vs =>
         if T.hasInst then .stuck

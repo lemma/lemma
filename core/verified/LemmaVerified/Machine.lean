@@ -73,15 +73,6 @@ theorem StateOk.frames {p : Program} {frames : List Frame} {es : List Entry} (mo
     obtain ⟨each, ts, ks, ht, h⟩ := h
     exact ⟨each, ts, ks, ht, h.frames more hv⟩
 
-/-- A rule without a state with frames has none. -/
-theorem no_frames (hst : StateOk plan.program request t.frames.val t.entries.val place node state)
-    (hp : ∀ x, node.term ≠ .Parameter x) (he : ∀ each, node.term ≠ .Each each) :
-    hasFrames state = false := by
-  cases state with
-  | Refining r => obtain ⟨x, hx, -⟩ := hst; exact absurd hx (hp x)
-  | Elements s => obtain ⟨each, _, _, hx, -⟩ := hst; exact absurd hx (he each)
-  | _ => rfl
-
 /-! ## Tasks -/
 
 /-- A task that is begun and not ended. -/
@@ -957,28 +948,6 @@ theorem check_value_spec (hs : Setting plan request owners)
 
 /-! ## The elements of a list -/
 
-/-- Nothing of the elements is read yet. -/
-theorem no_elements_spec (first : Usize) :
-    evaluation.elements_from first ⦃ s => s.first = first ∧ s.walk.reads.val = [] ∧
-      (∀ mode es ps, WalkAt mode es ps s.walk) ∧ s.choosing.«end» = none ∧
-      ∀ p frames key T es ps d, ChoiceAt p frames key T es ps d s.choosing ⦄ := by
-  unfold evaluation.elements_from
-  have hwalk : ∀ mode es ps, WalkAt mode es ps ⟨alloc.vec.Vec.new Read, true, false⟩ := by
-    intro mode es ps
-    have := no_operands_spec mode es ps
-    unfold walks.no_operands at this
-    simpa only [spec_ok] using this
-  have hchoice : ∀ p frames key T es ps d, ChoiceAt p frames key T es ps d
-      ⟨0#usize, alloc.vec.Vec.new Unsettled, alloc.vec.Vec.new Read, true, none⟩ := by
-    intro p frames key T es ps d
-    have := no_branches_spec p frames key T es ps d
-    unfold choices.no_branches at this
-    simp only [spec_ok] at this
-    exact this.1
-  unfold walks.no_operands choices.no_branches
-  simp only [spec_ok, bind_ok]
-  exact ⟨trivial, by simp, hwalk, trivial, hchoice⟩
-
 theorem begin_elements_spec (hs : Setting plan request owners)
     (hm : MachineOk plan request root m) (hrun : m.running = true) {frame : Frame}
     {node : Node} {scope : Scope}
@@ -999,8 +968,8 @@ theorem begin_elements_spec (hs : Setting plan request owners)
     (by rw [deref_val]; exact hea) (current_fresh hts hnr) (no_entry htab hcok.absent)
   step with hadd as ⟨t1, ht1, hg, hlen, hels⟩
   rw [deref_val] at hlen hels
-  step with no_elements_spec (alloc.vec.Vec.len m.table.frames) as
-    ⟨s, hs1, hs2, hs3, hs4, hs5⟩
+  step with elements_from_spec plan.program t1.frames.val t1.entries.val
+    (alloc.vec.Vec.len m.table.frames) as ⟨s, hs1, hs2, hs3, hs4, hs5⟩
   obtain ⟨ks, hk1, hk2⟩ := list_of (n := es.val.length)
     (P := fun j k => k.val = m.table.frames.val.length + j)
     fun j hj => exists_index t1.frames (by omega)
@@ -1018,8 +987,8 @@ theorem begin_elements_spec (hs : Setting plan request owners)
     simp
   · cases each.operator
     case Map => exact hs2
-    case Find y => exact ⟨hs4, hs5 _ _ _ _ _ _ _⟩
-    all_goals exact hs3 _ _ _
+    case Find y => exact ⟨hs4, hs5 _ _ _ _⟩
+    all_goals exact hs3 _ _
 
 theorem advance_spec (hs : Setting plan request owners)
     (hm : MachineOk plan request root m) (hrun : m.running = true) :
@@ -1053,11 +1022,11 @@ theorem advance_spec (hs : Setting plan request owners)
   | Instance =>
     obtain ⟨application, ha⟩ := hnext
     exact instantiate_spec hs hm hrun hat ha
-      (no_frames hst (by simp [ha]) (by simp [ha])) idle
+      (not_framed hst (by simp [ha]) (by simp [ha])) idle
   | Rows =>
     have hnext' := hnext
     obtain ⟨x, -, -, -, -, -, -, -, ha, -⟩ := hnext'
-    exact read_rows_spec hs hm hrun hat hnext (no_frames hst (by simp [ha]) (by simp [ha])) idle
+    exact read_rows_spec hs hm hrun hat hnext (not_framed hst (by simp [ha]) (by simp [ha])) idle
   | Refine sc v => exact check_value_spec hs hm hrun hat hnext idle
   | Elements sc es => exact begin_elements_spec hs hm hrun hat hnext idle
 

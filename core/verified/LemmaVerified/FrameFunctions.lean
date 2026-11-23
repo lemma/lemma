@@ -58,14 +58,6 @@ theorem add_frame_spec {plan : Plan} (hl : IsLayout plan.program plan.layout) (t
   rw [← hnv]
   exact ⟨hv1, hv⟩
 
-theorem findSome_congr {α β : Type} {l : List α} {f g : α → Option β} (h : ∀ a ∈ l, f a = g a) :
-    l.findSome? f = l.findSome? g := by
-  induction l with
-  | nil => rfl
-  | cons a l ih =>
-    rw [List.findSome?_cons, List.findSome?_cons, h a List.mem_cons_self,
-      ih fun x hx => h x (List.mem_cons_of_mem _ hx)]
-
 /-- The first position of a list of providers with an implicit parameter. -/
 theorem find_provider_spec (bs : Slice Provider) (g : Usize) :
     frames.find_provider bs g ⦃ r => r = providerOf bs.val g.val ⦄ := by

@@ -21,6 +21,14 @@ theorem and_eq (a b : Bool) :
 @[simp] theorem deref_val {T : Type} (v : alloc.vec.Vec T) :
     (alloc.vec.Vec.deref v).val = v.val := by simp [alloc.vec.Vec.deref]
 
+theorem findSome_congr {α β : Type} {l : List α} {f g : α → Option β}
+    (h : ∀ a ∈ l, f a = g a) : l.findSome? f = l.findSome? g := by
+  induction l with
+  | nil => rfl
+  | cons a l ih =>
+    rw [List.findSome?_cons, List.findSome?_cons, h a List.mem_cons_self,
+      ih fun x hx => h x (List.mem_cons_of_mem _ hx)]
+
 theorem zip_take {α β : Type} (l : List α) (m : List β) {n : Nat} (h : m.length = n) :
     (l.take n).zip m = l.zip m := by
   subst h

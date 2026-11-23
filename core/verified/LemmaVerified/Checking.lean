@@ -585,14 +585,6 @@ theorem fieldOf_eq (d : Definition) (label : Usize) :
     obtain ⟨f, hf, ho, -⟩ := fieldIndex_some h
     rw [ho, Option.bind_some, hf]
 
-theorem findSome_congr {α β : Type} {l : List α} {g h : α → Option β}
-    (hg : ∀ a ∈ l, g a = h a) : l.findSome? g = l.findSome? h := by
-  induction l with
-  | nil => rfl
-  | cons a l ih =>
-    rw [List.findSome?_cons, List.findSome?_cons, hg a List.mem_cons_self,
-      ih fun b hb => hg b (List.mem_cons_of_mem _ hb)]
-
 theorem findSome_findIdx {α : Type} (l : List α) (q : α → Bool) :
     (List.range l.length).findSome? (fun i => l[i]?.bind fun a => if q a then some i else none) =
       l.findIdx? q := by

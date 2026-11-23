@@ -1,5 +1,4 @@
-import LemmaVerified.Numbers
-import LemmaVerified.Types
+import LemmaVerified.Checking
 
 /-! The intake of requests (`core/src/intake.rs`, `CORE.md` 7.2). -/
 
@@ -8,53 +7,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 namespace Lemma.Proofs
 
 open programs Rules
-
-/-! ## Duplicates of `Checking.lean`
-
-`is_kind_spec'` and `find_argument_spec'` can go when the file imports `LemmaVerified.Checking`. -/
-
-@[step]
-theorem is_kind_spec' (ty : Ty) (k : operators.Kind) :
-    types.is ty k ⦃ b => b = true ↔ kindOfType ty = some k ⦄ := by
-  unfold types.is types.kind_of
-  have hz : (ty.lists = 0#usize) ↔ ty.lists.val = 0 := by
-    constructor
-    · intro h; simp [h]
-    · intro h; scalar_tac
-  by_cases h : ty.lists.val = 0
-  · simp only [hz, h, ite_true, kindOfType]
-    cases ty.base <;> cases k <;> simp [types.base_kind, baseKind, types.same_kind, operators.same]
-  · simp [hz, h, kindOfType, types.same_kind]
-
-theorem Intake.findSome?_range {α β : Type} (l : List α) (f : α → Option β) :
-    (List.range l.length).findSome? (fun i => l[i]?.bind f) = l.findSome? f := by
-  induction l with
-  | nil => rfl
-  | cons a l ih =>
-    rw [List.length_cons, List.range_succ_eq_map, List.findSome?_cons, List.findSome?_cons,
-      List.findSome?_map, ← ih]
-    rfl
-
-@[step]
-theorem find_argument_spec' (arguments : Slice Argument) (x : Usize) :
-    checking.find_argument arguments x ⦃ r => r = argumentOf arguments.val x ⦄ := by
-  unfold checking.find_argument checking.find_argument_loop
-  refine spec_mono (find_loop_spec (Slice.len arguments) (checking.argument_at arguments x)
-    (g := fun i => arguments.val[i]?.bind fun a => if a.parameter = x then some a.term else none)
-    ?_ (checking.find_argument_loop.body arguments x) fun _ _ => rfl) fun r hr => ?_
-  · intro i hi
-    have hi' : i.val < arguments.val.length := by scalar_tac
-    unfold checking.argument_at
-    step as ⟨a, ha⟩
-    simp only [List.getElem?_eq_getElem hi', Option.bind_some, ← ha]
-    split_ifs <;> simp
-  · rw [hr, show (Slice.len arguments).val = arguments.val.length by simp, Intake.findSome?_range,
-      argumentOf]
-    induction arguments.val with
-    | nil => rfl
-    | cons a l ih =>
-      rw [List.findSome?_cons, List.find?_cons, ih]
-      by_cases h : a.parameter = x <;> simp [h]
 
 namespace Intake
 
@@ -161,7 +113,7 @@ theorem has_shape_spec (g : Given) (ty : Ty) :
   unfold intake.has_shape
   cases g with
   | Boolean b =>
-    refine spec_mono (is_kind_spec' ty _) fun r hr => ?_
+    refine spec_mono (is_spec ty _) fun r hr => ?_
     rw [hr]
     exact ⟨.boolean, fun | .boolean h => h⟩
   | Number q =>

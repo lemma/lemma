@@ -172,7 +172,7 @@ theorem countable {p : Program} (hsz : Sized p) (hpr : ∀ site, failing p site 
 /-! ## The layout (6.6) -/
 
 @[step]
-theorem zeros_spec (count : Usize) :
+theorem no_sizes_spec (count : Usize) :
     planning.zeros count ⦃ v => v.val = List.replicate count.val 0#usize ⦄ := by
   unfold planning.zeros planning.zeros_loop
   apply loop.spec_decr_nat

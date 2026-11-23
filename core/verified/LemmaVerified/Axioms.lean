@@ -1,6 +1,6 @@
 import LemmaVerified.CalendarMonths
-import LemmaVerified.Evaluation
 import LemmaVerified.Irrational
+import LemmaVerified.Laws
 
 /-! The assumptions of the theorems: Lean's own axioms only. -/
 

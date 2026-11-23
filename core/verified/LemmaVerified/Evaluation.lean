@@ -1,6 +1,6 @@
-import LemmaVerified.Strict
 import LemmaVerified.Choice
 import LemmaVerified.Planning
+import LemmaVerified.Primitives
 
 /-! Evaluation (`core/src/evaluation.rs`): the rule of a place, the machine, and `EvalLaw`. -/
 
@@ -8,7 +8,7 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-open answers programs planning evaluation Rules
+open answers programs planning tables walks evaluation Rules
 
 /-- The keys of a program. -/
 noncomputable def allKeys (p : Program) : Universe :=
@@ -39,109 +39,319 @@ structure Setting (p : Program) (request : Request) : Prop where
   typed : ∀ e : Usize, e.val < p.terms.val.length → Typed p e
   accepted : Accepted p request
 
-/-- The state a rule is suspended in, and goes on from. -/
-def StateOk (U : Universe) (es : List Entry) (term : Term) : State → Prop
-  | .Start => True
-  | .Strict o => ∃ op terms ops, term = .Primitive op terms ∧
-      StrictAt U es (terms.val.map (⟨0#usize, ·⟩)) o ops
-  | .Choice c => ∃ d bs, term = .Choose d bs ∧ c.«end» = none ∧
-      ChoiceAt U es (branchPlaces bs.val) ⟨0#usize, d⟩ c
+/-- The entries of a table agree with any analyses that agree with them, in the types of their
+terms. -/
+theorem TableOk.at_place {p : Program} {request : Request} {U : Universe} {es : List Entry}
+    {sl : List (Option Usize)} (h : TableOk p request U es sl) {i : Nat} (hi : i < es.length)
+    {T : Ty} (hT : HasType p (es[i]).place.term T) : OutcomeIs (analysisOf es i).outcome T := by
+  rw [analysisOf_eq (List.getElem?_eq_getElem hi)]
+  exact h.typed _ (List.getElem_mem hi) T hT
 
-theorem StateOk.extend {U : Universe} {es : List Entry} {term : Term} {s : State} (e : Entry)
-    (h : StateOk U es term s) : StateOk U (es ++ [e]) term s := by
+/-- The operands of a term that is a walk, and its mode. -/
+def walkOf : Term → Option (Mode × List Usize)
+  | .Primitive _ es => some (.Strict, es.val)
+  | .Junction β es => some (.Junction β, es.val)
+  | _ => none
+
+/-- The state a rule is suspended in, and goes on from. -/
+def StateOk (es : List Entry) (p : Program) (e : Usize) (term : Term) : State → Prop
+  | .Start => True
+  | .Walk w => ∃ mode terms, walkOf term = some (mode, terms) ∧
+      WalkAt mode es (terms.map (⟨0#usize, ·⟩)) w
+  | .Choice c => ∃ d bs T, term = .Choose d bs ∧ HasType p e T ∧ c.«end» = none ∧
+      ChoiceAt (allKeys p) T es (branchPlaces bs.val) ⟨0#usize, d⟩ c
+
+theorem StateOk.extend {p : Program} {i : Usize} {es : List Entry} {term : Term} {s : State}
+    (e : Entry) (h : StateOk es p i term s) : StateOk (es ++ [e]) p i term s := by
   cases s with
   | Start => trivial
-  | Strict o => obtain ⟨op, ts, ops, rfl, h⟩ := h; exact ⟨op, ts, ops, rfl, h.extend e⟩
-  | Choice c => obtain ⟨d, bs, rfl, h1, h2⟩ := h; exact ⟨d, bs, rfl, h1, h2.extend e⟩
+  | Walk w => obtain ⟨mode, ts, hw, h⟩ := h; exact ⟨mode, ts, hw, h.extend e⟩
+  | Choice c =>
+    obtain ⟨d, bs, T, rfl, h0, h1, h2⟩ := h
+    exact ⟨d, bs, T, rfl, h0, h1, h2.extend e⟩
 
 /-- What the rule of a place does next. -/
 def StepOk (p : Program) (request : Request) (t : Table) (e : Usize) (term : Term) :
     Step → Prop
   | .Need pl s => pl.frame = 0#usize ∧ pl.term.val < e.val ∧
-      t.slots.val[pl.term.val]? = some none ∧ StateOk (allKeys p) t.entries.val term s
-  | .Done c => Wf (allKeys p) c.analysis ∧
+      t.slots.val[pl.term.val]? = some none ∧ StateOk t.entries.val p e term s
+  | .Done c => Wf (allKeys p) c.analysis ∧ WellTyped p e c.analysis.outcome ∧
       Ruled request t.entries.val 0#usize (reading c.analysis) c.reads.val term
-
-theorem zip_take {α β : Type} (l : List α) (m : List β) {n : Nat} (h : m.length = n) :
-    (l.take n).zip m = l.zip m := by
-  subst h
-  induction l generalizing m with
-  | nil => simp
-  | cons a l ih => cases m with
-    | nil => simp
-    | cons b m => simp [ih]
 
 variable {p : Program} {request : Request} {t : Table} {e : Usize}
 
-theorem primitive_spec (hs : Setting p request) (hok : TableIs p request (allKeys p) t)
-    {op : Operator} {terms : alloc.vec.Vec Usize}
-    (ht : p.terms.val[e.val]? = some (.Primitive op terms)) (o : Operands) {ops : List Reading}
-    (h : StrictAt (allKeys p) t.entries.val (terms.val.map (⟨0#usize, ·⟩)) o ops) :
-    evaluation.primitive t 0#usize op (alloc.vec.Vec.deref terms) o ⦃ r =>
-      StepOk p request t e (.Primitive op terms) r ⦄ := by
-  unfold evaluation.primitive
-  have he : e.val < p.terms.val.length := (List.getElem?_eq_some_iff.mp ht).1
-  obtain ⟨T, hT⟩ := hs.typed e he
-  obtain ⟨hscope, ts, hts, hrow⟩ := (hasType_primitive ht).mp hT
-  have hro := read_operands_spec (allKeys_card p) hok (alloc.vec.Vec.deref terms) o
+/-- Operands that neither veto nor miss are values. -/
+theorem values_length {ops : List Reading} (hh : (ops.filterMap Reading.hard).head? = none)
+    (hm : ¬ ∃ a ∈ ops, a.isMissing) :
+    ops.map Reading.outcome = (ops.filterMap Reading.value?).map Out.value := by
+  induction ops with
+  | nil => rfl
+  | cons a ops ih =>
+    obtain ⟨o, K, A⟩ := a
+    cases o with
+    | value v =>
+      simp only [List.filterMap_cons, Reading.value?, Reading.hard] at hh ⊢
+      rw [List.map_cons, List.map_cons, ih hh]
+      rintro ⟨a, ha, h⟩
+      exact hm ⟨a, List.mem_cons_of_mem _ ha, h⟩
+    | veto r =>
+      cases r with
+      | missing ks => exact absurd ⟨_, List.mem_cons_self, ks, rfl⟩ hm
+      | computation m => simp [Reading.hard] at hh
+      | user m => simp [Reading.hard] at hh
+
+/-- The operands read have the types of their terms. -/
+theorem WalkAt.typed {mode : Mode} {ps : List Place} {w : Walk}
+    (hok : TableIs p request (allKeys p) t) (h : WalkAt mode t.entries.val ps w) {ts : List Ty}
+    (hts : List.Forall₂ (fun pl T => HasType p pl.term T) ps ts)
+    (hlen : w.reads.val.length = ps.length) :
+    List.Forall₂ (fun (a : Analysis) T => OutcomeIs a.outcome T)
+      (analysesOf t.entries.val w.reads.val) ts := by
+  rw [List.forall₂_iff_get] at hts ⊢
+  obtain ⟨hl, hg⟩ := hts
+  refine ⟨by simp only [analysesOf, List.length_map]; omega, fun i h1 h2 => ?_⟩
+  simp only [analysesOf, List.length_map] at h1
+  simp only [analysesOf, List.get_eq_getElem, List.getElem_map]
+  have hT := hg i (by omega) h2
+  have hr := h.reads
+  unfold Reads readPlaces at hr
+  have hi := congrArg (fun l => l[i]?) hr
+  simp only [List.getElem?_map] at hi
+  rw [List.getElem?_eq_getElem h1, hlen, List.take_length] at hi
+  have hz : i < (ps.zip (demandUntil (EndsAt mode)
+      (readingsOf t.entries.val w.reads.val))).length := by
+    rw [List.length_zip, demandUntil_length, readingsOf, List.length_map]; omega
+  rw [List.getElem?_eq_getElem hz, List.getElem_zip] at hi
+  simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hi
+  obtain ⟨e, he, hep⟩ := Option.map_eq_some_iff.mp hi.1
+  rw [analysisOf_eq he]
+  apply hok.typed e (List.mem_of_getElem? he)
+  rw [hep]
+  simpa using hT
+
+/-- Operands that neither veto nor miss are values, of the types of the operands. -/
+theorem raw_values {xs : List Analysis} {ts : List Ty}
+    (h : List.Forall₂ (fun (a : Analysis) T => OutcomeIs a.outcome T) xs ts)
+    (hh : ((xs.map reading).filterMap Reading.hard).head? = none)
+    (hm : ¬ ∃ a ∈ xs.map reading, a.isMissing) :
+    List.Forall₂ ValueIs (xs.filterMap raw) ts := by
+  induction h with
+  | nil => exact .nil
+  | @cons a T xs ts ha hr ih =>
+    obtain ⟨o, K, A⟩ := a
+    cases o with
+    | Value v =>
+      simp only [List.map_cons, List.filterMap_cons, reading, out, Reading.hard] at hh
+      simp only [List.filterMap_cons, raw]
+      refine .cons (ha v rfl) (ih hh ?_)
+      rintro ⟨x, hx, hxm⟩
+      exact hm ⟨x, by rw [List.map_cons]; exact List.mem_cons_of_mem _ hx, hxm⟩
+    | Veto r =>
+      exfalso
+      cases r with
+      | Missing ks =>
+        exact hm ⟨_, by rw [List.map_cons]; exact List.mem_cons_self, _, rfl⟩
+      | Computation m => simp [reading, out, why, Reading.hard] at hh
+      | User m => simp [reading, out, why, Reading.hard] at hh
+
+/-- 10.2: the analysis of a strict operator. -/
+theorem strict_analysis_spec {U : Universe} {xs : List Analysis} {s : analyses.Strict}
+    (op : Operator) (hxs : Stricts U xs s) {ts : List Ty} {T : Ty} (hop : Row op ts T)
+    (hn : List.Forall₂ (fun (a : Analysis) T => OutcomeIs a.outcome T) xs ts ∨
+      ∃ a ∈ xs.map reading, a.Definitive)
+    (hread : readUntil Reading.Definitive (xs.map reading) = xs.map reading) :
+    evaluation.strict_analysis s op ⦃ a => Wf U a ∧ OutcomeIs a.outcome T ∧ reading a =
+      strict (xs.map reading) (fun vs => (Rules.apply op vs).getD (.veto (.missing ∅))) ⦄ := by
+  classical
+  unfold evaluation.strict_analysis
+  obtain ⟨hraws, h⟩ := hxs
+  have hout : evaluation.strict_outcome s.hard s.missing s.keys op
+      (alloc.vec.Vec.deref s.values) ⦃ o => WfOutcome U o ∧ OutcomeIs o T ∧ out o =
+        strictOut (xs.map reading)
+          (fun vs => (Rules.apply op vs).getD (.veto (.missing ∅))) ⦄ := by
+    unfold evaluation.strict_outcome strictOut
+    have hh := h.hard
+    cases hs : s.hard with
+    | some r =>
+      rw [hs] at hh
+      simp only [Option.map_some] at hh
+      rw [← hh]
+      simp only [spec_ok, out, and_true]
+      refine ⟨?_, by simp [OutcomeIs]⟩
+      intro ks hk
+      injection hk with hk
+      exact absurd (hs.trans (congrArg some hk)) (h.soft ks)
+    | none =>
+      rw [hs] at hh
+      simp only [Option.map_none] at hh
+      rw [← hh]
+      simp only
+      split_ifs with hm hm' hm'
+      · simp only [spec_ok, out, why, h.keys, and_true]
+        refine ⟨?_, by simp [OutcomeIs]⟩
+        intro ks hk
+        injection hk with hk
+        injection hk with hk
+        exact hk ▸ h.keysB
+      · exact absurd (h.missing.mp hm) hm'
+      · exact absurd (h.missing.mpr hm') hm
+      · have htyped : List.Forall₂ (fun (a : Analysis) T => OutcomeIs a.outcome T) xs ts := by
+          rcases hn with hn | ⟨a, ha, hd⟩
+          · exact hn
+          · exfalso
+            have : a.hard = none := by
+              by_contra hx
+              obtain ⟨w, hw⟩ := Option.ne_none_iff_exists'.mp hx
+              have : w ∈ (xs.map reading).filterMap Reading.hard :=
+                List.mem_filterMap.mpr ⟨a, ha, hw⟩
+              rw [List.head?_eq_none_iff.mp hh.symm] at this
+              simp at this
+            exact hd.2 this
+        have hvals := raw_values htyped hh.symm hm'
+        have ha := apply_spec U op (alloc.vec.Vec.deref s.values) (ts := ts) (T := T)
+          (by rw [deref_val, hraws]; exact hvals) hop
+        step with ha as ⟨o, how, hoT, hoe⟩
+        refine ⟨how, hoT, ?_⟩
+        rw [deref_val, h.values] at hoe
+        rw [hoe]
+        rfl
+  step with hout as ⟨o, how, hoT, hoe⟩
+  have hasked : evaluation.strict_asked s.definitive s.asked ⦃ A => Bounded U A.val ∧
+      keys A = if ∃ a ∈ xs.map reading, a.Definitive then ∅
+        else union ((xs.map reading).map Reading.askOrOpen) ⦄ := by
+    unfold evaluation.strict_asked
+    split_ifs with hd hd' hd'
+    · simp only [spec_ok]
+      exact ⟨by simpa using Bounded.nil U, keys_nil⟩
+    · exact absurd (h.definitive.mp hd) hd'
+    · exact absurd (h.definitive.mpr hd') hd
+    · simp only [spec_ok]
+      exact ⟨h.askedB, h.asked⟩
+  step with hasked as ⟨A, hA, hAe⟩
+  have hana := analysis_spec U o s.«open» A how h.openB hA
+  step with hana as ⟨a, ha, haw, hao⟩
+  refine ⟨haw, hao ▸ hoT, ?_⟩
+  rw [ha, hoe, h.openKeys, hAe, strict, hread]
+
+/-- What is known of a term that is a walk. -/
+structure WalkTerm (p : Program) (e : Usize) (term : Term) (mode : Mode) (terms : List Usize) :
+    Prop where
+  at_ : p.terms.val[e.val]? = some term
+  walk : walkOf term = some (mode, terms)
+  scope : ∀ a ∈ terms, a.val < e.val
+
+theorem conclude_spec (hs : Setting p request) (hok : TableIs p request (allKeys p) t)
+    {term : Term} {mode : Mode} {terms : List Usize} (ht : WalkTerm p e term mode terms) {w : Walk}
+    (hw : WalkAt mode t.entries.val (terms.map (⟨0#usize, ·⟩)) w)
+    (hend : w.reads.val.length = terms.length ∨ w.stopped = true) :
+    evaluation.conclude t term (alloc.vec.Vec.deref w.reads) ⦃ a => Wf (allKeys p) a ∧
+      WellTyped p e a.outcome ∧
+      Ruled request t.entries.val 0#usize (reading a) w.reads.val term ⦄ := by
+  unfold evaluation.conclude
+  have hin := hw.inRange
+  have hin' : InRange (alloc.vec.Vec.deref t.entries).val (alloc.vec.Vec.deref w.reads).val := by
+    simpa using hin
+  have hwf' : ∀ x ∈ (alloc.vec.Vec.deref t.entries).val, Wf (allKeys p) x.analysis := by
+    simpa using hok.wf
+  have hend' : w.reads.val.length = (terms.map (⟨0#usize, ·⟩ : Usize → Place)).length ∨
+      w.stopped = true := by simpa using hend
+  have hread := hw.readUntil
+  obtain ⟨places, hplaces, hended⟩ := hw.ended hend'
+  have hwalk := ht.walk
+  cases term with
+  | Primitive op es =>
+    simp only [walkOf, Option.some.injEq, Prod.mk.injEq] at hwalk
+    obtain ⟨rfl, rfl⟩ := hwalk
+    have he : e.val < p.terms.val.length := (List.getElem?_eq_some_iff.mp ht.at_).1
+    obtain ⟨T, hT⟩ := hs.typed e he
+    obtain ⟨-, ts, hts, hrow⟩ := (hasType_primitive ht.at_).mp hT
+    have hall := strict_all_spec (allKeys p) (allKeys_card p) (alloc.vec.Vec.deref t.entries)
+      (alloc.vec.Vec.deref w.reads) hin' hwf'
+    simp only
+    step with hall as ⟨s, hst⟩
+    rw [deref_val, deref_val] at hst
+    have hrs := analysesOf_reading hin
+    have hcase : List.Forall₂ (fun (a : Analysis) T => OutcomeIs a.outcome T)
+        (analysesOf t.entries.val w.reads.val) ts ∨
+        ∃ a ∈ (analysesOf t.entries.val w.reads.val).map reading, a.Definitive := by
+      rcases hend with hl | hst'
+      · left
+        apply hw.typed hok ?_ (by simpa using hl)
+        rw [List.forall₂_map_left_iff]
+        exact hts
+      · right
+        rw [hrs]
+        exact hw.stopped.mp hst'
+    have hsa := strict_analysis_spec op hst hrow hcase (by rw [hrs]; exact hread)
+    step with hsa as ⟨a, haw, haT, har⟩
+    refine ⟨haw, fun T' hT' => hasType_unique hT hT' ▸ haT, places, hplaces, fun α hα => ?_⟩
+    obtain ⟨h1, h2⟩ := hended α hα
+    refine ⟨?_, h2.symm⟩
+    rw [har, Rules.primitive, strict, strict, hrs]
+    simp only [StopsAt] at h1 hread
+    rw [h1, hread]
+  | Junction β es =>
+    simp only [walkOf, Option.some.injEq, Prod.mk.injEq] at hwalk
+    obtain ⟨rfl, rfl⟩ := hwalk
+    have hja := junction_analysis_spec (allKeys p) (allKeys_card p) β
+      (alloc.vec.Vec.deref t.entries) (alloc.vec.Vec.deref w.reads) hin' hwf'
+      (by rw [deref_val, deref_val]; exact hread)
+    simp only
+    step with hja as ⟨a, haw, hab, har⟩
+    rw [deref_val, deref_val] at har
+    refine ⟨haw, fun T' hT' v hv => ?_, places, hplaces, fun α hα => ?_⟩
+    · obtain ⟨-, -, rfl⟩ := (hasType_junction ht.at_).mp hT'
+      obtain ⟨b, rfl⟩ := hab v hv
+      exact .boolean
+    · obtain ⟨h1, h2⟩ := hended α hα
+      refine ⟨?_, h2.symm⟩
+      rw [har, junctionOf, junction, junction]
+      simp only [StopsAt] at h1 hread
+      rw [h1, hread]
+  | _ => simp [walkOf] at hwalk
+
+theorem operands_spec (hs : Setting p request) (hok : TableIs p request (allKeys p) t)
+    {term : Term} {mode : Mode} (terms : alloc.vec.Vec Usize)
+    (ht : WalkTerm p e term mode terms.val) (w : Walk)
+    (hw : WalkAt mode t.entries.val (terms.val.map (⟨0#usize, ·⟩)) w) :
+    evaluation.operands t term mode 0#usize (alloc.vec.Vec.deref terms) w ⦃ r =>
+      StepOk p request t e term r ⦄ := by
+  unfold evaluation.operands
+  have he : e.val < p.terms.val.length := (List.getElem?_eq_some_iff.mp ht.at_).1
+  have hro := walk_operands_spec hok (alloc.vec.Vec.deref terms) w
     (ps := terms.val.map (⟨0#usize, ·⟩)) (by simp) (by
       intro a ha
       rw [deref_val] at ha
-      have := hscope a ha
-      omega) h
-  step with hro as ⟨w, hwalk⟩
-  obtain ⟨ops', hw, hn⟩ := hwalk
-  cases hneed : w.need with
+      have := ht.scope a ha
+      omega) hw
+  step with hro as ⟨r, hwk⟩
+  obtain ⟨hr, hn⟩ := hwk
+  cases hneed : r.need with
   | some pl =>
     rw [hneed] at hn
     obtain ⟨hm, hsl⟩ := hn
     rw [List.mem_map] at hm
     obtain ⟨a, ha, rfl⟩ := hm
     simp only [spec_ok]
-    exact ⟨rfl, hscope a ha, hsl, op, terms, ops', rfl, hw⟩
+    exact ⟨rfl, ht.scope a ha, hsl, mode, terms.val, ht.walk, hr⟩
   | none =>
     rw [hneed] at hn
     simp only at hn ⊢
-    have hread : strictRead ops' = ops' := by
-      have := strictRead_prefix (rest := []) hw.first (.inl rfl)
-      simpa using this
-    have hlen : ops'.length = ts.length ∨ ∃ a ∈ ops', a.Definitive := by
-      rcases hn with hn | hn
-      · left; rw [hn, List.length_map, hts.length_eq]
-      · exact .inr hn
-    have hsa := strict_analysis_spec op hw.stricts (n := ts.length)
-      (fun ts' T' hr => by cases hr; cases hrow; rfl) hlen hread
-    step with hsa as ⟨a, haw, har⟩
-    refine ⟨haw, _, hw.reads, fun α hα => ?_⟩
-    have hag := hw.agree α hα
-    have hsplit : (terms.val.map (⟨0#usize, ·⟩) : List Place).map α =
-        ops' ++ ((terms.val.map (⟨0#usize, ·⟩) : List Place).drop ops'.length).map α := by
-      conv_lhs => rw [← List.take_append_drop ops'.length
-        (terms.val.map (⟨0#usize, ·⟩) : List Place)]
-      rw [List.map_append, hag]
-    have hall : strictRead ((terms.val.map (⟨0#usize, ·⟩) : List Place).map α) = ops' := by
-      rw [hsplit]
-      apply strictRead_prefix hw.first
-      rcases hn with hn | hn
-      · left; rw [hn, List.drop_length, List.map_nil]
-      · exact .inr hn
-    simp only [Rule]
-    refine ⟨?_, ?_⟩
-    · rw [har, Rules.primitive, strict, strict, hall, hread]
-    · simp only [primitiveReads, hall]
-      exact zip_take _ _ (strictDemand_length ops')
+    have hc := conclude_spec hs hok ht hr (by simpa using hn)
+    step with hc as ⟨a, h1, h2, h3⟩
+    exact ⟨h1, h2, h3⟩
 
 theorem choose_spec (hs : Setting p request) (hok : TableIs p request (allKeys p) t)
     {d : Usize} {bs : alloc.vec.Vec Branch}
-    (ht : p.terms.val[e.val]? = some (.Choose d bs)) (c : Choosing)
-    (h : ChoiceAt (allKeys p) t.entries.val (branchPlaces bs.val) ⟨0#usize, d⟩ c)
+    (ht : p.terms.val[e.val]? = some (.Choose d bs)) (c : Choosing) {T : Ty}
+    (hT : HasType p e T)
+    (h : ChoiceAt (allKeys p) T t.entries.val (branchPlaces bs.val) ⟨0#usize, d⟩ c)
     (hopen : c.«end» = none) :
     evaluation.choose t 0#usize d (alloc.vec.Vec.deref bs) c ⦃ r =>
       StepOk p request t e (.Choose d bs) r ⦄ := by
   unfold evaluation.choose
   have he : e.val < p.terms.val.length := (List.getElem?_eq_some_iff.mp ht).1
-  obtain ⟨T, hT⟩ := hs.typed e he
-  have hscope := ((hasType_choose ht).mp hT).1
+  obtain ⟨hscope, -, hdT, hbT⟩ := (hasType_choose ht).mp hT
   have hd : d.val < e.val := hscope d (by simp [parts])
   have hb : ∀ b ∈ bs.val, b.condition.val < e.val ∧ b.body.val < e.val := by
     intro b hb
@@ -158,10 +368,15 @@ theorem choose_spec (hs : Setting p request) (hok : TableIs p request (allKeys p
     simp only [branchPlaces, List.mem_reverse, List.mem_map] at hbm
     obtain ⟨b', hb', rfl⟩ := hbm
     exact ⟨⟨rfl, (hb b' hb').1⟩, rfl, (hb b' hb').2⟩
-  have hat : AtBranches p request (allKeys p) t
+  have hbodies : ∀ b ∈ branchPlaces bs.val, HasType p b.2.term T := by
+    intro b hbm
+    simp only [branchPlaces, List.mem_reverse, List.mem_map] at hbm
+    obtain ⟨b', hb', rfl⟩ := hbm
+    exact hbT b' hb'
+  have hat : AtBranches p request (allKeys p) T t
       (branchPlaces (alloc.vec.Vec.deref bs).val) ⟨0#usize, d⟩ c := by
     rw [deref_val]
-    refine ⟨hok, h, hopen, ?_, ?_, rfl, by simp only; omega⟩
+    refine ⟨hok, h, hopen, ?_, ?_, ⟨rfl, by simp only; omega⟩, hbodies, hdT⟩
     · rw [branchPlaces_length]
       exact hs.size.widths _ (List.mem_of_getElem? ht)
     · intro b hbm
@@ -181,7 +396,7 @@ theorem choose_spec (hs : Setting p request) (hok : TableIs p request (allKeys p
       · exact ⟨rfl, hd⟩
       · exact (hplaces b hbm).1
       · exact (hplaces b hbm).2
-    exact ⟨hpl.1, hpl.2, h2, d, bs, rfl, h1, hc⟩
+    exact ⟨hpl.1, hpl.2, h2, d, bs, T, rfl, hT, h1, hc⟩
   | none =>
     rw [hneed] at hn
     simp only at hn ⊢
@@ -190,10 +405,11 @@ theorem choose_spec (hs : Setting p request) (hok : TableIs p request (allKeys p
     | some a =>
       simp only
       have hf := fold_branches_spec (allKeys_card p) hok (alloc.vec.Vec.deref s.choosing.unsettled)
-        a (hc.wf a hend) (by rw [deref_val]; exact hc.scope)
-      step with hf as ⟨r, hr, hre⟩
+        a (hc.wf a hend) (hc.typed a hend) (by rw [deref_val]; exact hc.scope)
+        (by rw [deref_val]; exact hc.bodies)
+      step with hf as ⟨r, hr, hrT, hre⟩
       obtain ⟨places, hrd, hpl⟩ := hc.reads
-      refine ⟨hr, places, hrd, fun α hα => ?_⟩
+      refine ⟨hr, fun T' hT' => hasType_unique hT hT' ▸ hrT, places, hrd, fun α hα => ?_⟩
       simp only [Rule]
       have hv := hc.value α hα
       have hp := hpl α hα
@@ -203,12 +419,14 @@ theorem choose_spec (hs : Setting p request) (hok : TableIs p request (allKeys p
       · rw [List.append_nil] at hp
         exact hp.symm
 
-theorem parameter_spec (hs : Setting p request) {x : Usize}
-    (hx : x.val < p.parameters.val.length) :
+theorem parameter_spec (hs : Setting p request) {x : Usize} {d : Parameter}
+    (hd : p.parameters.val[x.val]? = some d) :
     evaluation.parameter request 0#usize x ⦃ a => Wf (allKeys p) a ∧
+      OutcomeIs a.outcome d.declared ∧
       reading a = Rules.parameter request ⟨0#usize, x⟩ ⦄ := by
   unfold evaluation.parameter
   have hl := hs.accepted.length
+  have hx := (List.getElem?_eq_some_iff.mp hd).1
   step as ⟨o, ho⟩
   have ho' : request.values.val[x.val]? = some o := by
     rw [List.getElem?_eq_getElem (by omega), ho]
@@ -216,82 +434,190 @@ theorem parameter_spec (hs : Setting p request) {x : Usize}
   | none =>
     have hu := unprovided_spec (allKeys p) ⟨0#usize, x⟩ (mem_allKeys hx)
     simp only
-    step with hu as ⟨a, ha, haw⟩
-    refine ⟨haw, ?_⟩
-    rw [ha, Rules.parameter, ho']
+    step with hu as ⟨a, ha, haw, w, hao⟩
+    refine ⟨haw, ?_, ?_⟩
+    · intro v hv; rw [hao] at hv; simp at hv
+    · rw [ha, Rules.parameter, ho']
   | some g =>
-    obtain ⟨b⟩ := g
-    simp only [evaluation.given]
-    have hu := settled_spec (allKeys p) (.Boolean b)
-    step with hu as ⟨a, ha, haw⟩
-    refine ⟨haw, ?_⟩
-    rw [ha, Rules.parameter, ho']
-    rfl
+    have hshape := hs.accepted.shape _ _ _ hd ho'
+    simp only
+    have hg : evaluation.given g ⦃ v => ValueIs v d.declared ∧ val v = Rules.given g ⦄ := by
+      unfold evaluation.given
+      generalize d.declared = dT at hshape
+      cases hshape with
+      | boolean => simp [val, Rules.given, ValueIs.boolean]
+      | number hr =>
+        simp only
+        step as ⟨r', hr'⟩
+        rw [hr']
+        exact ⟨.number hr, rfl⟩
+      | ratio hr =>
+        simp only
+        step as ⟨r', hr'⟩
+        rw [hr']
+        exact ⟨.ratio hr, rfl⟩
+    step with hg as ⟨v, hv, hvg⟩
+    have hu := settled_spec (allKeys p) v
+    step with hu as ⟨a, ha, haw, hao⟩
+    refine ⟨haw, ?_, ?_⟩
+    · intro v' hv'
+      rw [hao] at hv'
+      injection hv' with hv'
+      exact hv' ▸ hv
+    · rw [ha, Rules.parameter, ho', hvg]
 
 theorem alone_spec {a : Analysis} {term : Term} (hw : Wf (allKeys p) a)
+    (hT : WellTyped p e a.outcome)
     (hr : ∀ α, Rule request α 0#usize (reading a) [] term) :
     evaluation.alone a ⦃ r => StepOk p request t e term r ⦄ := by
   unfold evaluation.alone
   simp only [spec_ok]
-  refine ⟨hw, [], by simpa using Reads.nil _, fun α _ => hr α⟩
+  refine ⟨hw, hT, [], by simpa using Reads.nil _, fun α _ => hr α⟩
+
+theorem literal_spec {term : Term} (v : Value) (hv : ∀ T, HasType p e T → ValueIs v T)
+    (hr : ∀ α, Rule request α 0#usize (settledValue (val v)) [] term) :
+    (do let a ← analyses.settled v
+        evaluation.alone a) ⦃ r => StepOk p request t e term r ⦄ := by
+  have hu := settled_spec (allKeys p) v
+  step with hu as ⟨a, ha, haw, hao⟩
+  refine alone_spec haw (fun T hT v' hv' => ?_) (fun α => ha ▸ hr α)
+  rw [hao] at hv'
+  injection hv' with hv'
+  exact hv' ▸ hv T hT
+
+theorem probing_spec (hok : TableIs p request (allKeys p) t) {a : Usize}
+    (ht : p.terms.val[e.val]? = some (.Probe a)) (hlt : a.val < e.val) :
+    evaluation.probing t ⟨0#usize, a⟩ ⦃ r => StepOk p request t e (.Probe a) r ⦄ := by
+  unfold evaluation.probing
+  have he : e.val < p.terms.val.length := (List.getElem?_eq_some_iff.mp ht).1
+  have hfind := find_spec hok ⟨0#usize, a⟩ rfl (by simp only; omega)
+  step with hfind as ⟨o, ho⟩
+  cases o with
+  | none =>
+    simp only [spec_ok]
+    exact ⟨rfl, hlt, ho, trivial⟩
+  | some u =>
+    obtain ⟨x, hx, hxp⟩ := ho
+    simp only
+    have hix := index_entry hx
+    step with hix as ⟨x', hx'⟩
+    subst hx'
+    have hwf := hok.wf x' (List.mem_of_getElem? hx)
+    have hp := probe_spec (allKeys p) x'.analysis hwf
+    step with hp as ⟨r, hrw, hrb, hrr⟩
+    have : (alloc.vec.Vec.new Read).length < Usize.max := by simp; scalar_tac
+    step as ⟨rs, hrs⟩
+    refine ⟨hrw, fun T hT v hv => ?_, [(x'.place, true)], ?_, fun α hα => ?_⟩
+    · obtain ⟨-, -, rfl⟩ := (hasType_probe ht).mp hT
+      obtain ⟨b, rfl⟩ := hrb v hv
+      exact .boolean
+    · have := (Reads.nil t.entries.val).push hx true
+      simpa [hrs] using this
+    · refine ⟨?_, by rw [hxp]⟩
+      rw [hrr, ← hxp, hα x' (List.mem_of_getElem? hx)]
 
 theorem step_spec (hs : Setting p request) (hok : TableIs p request (allKeys p) t)
     {term : Term} (ht : p.terms.val[e.val]? = some term) (s : State)
-    (h : StateOk (allKeys p) t.entries.val term s) :
+    (h : StateOk t.entries.val p e term s) :
     evaluation.step request t term 0#usize s ⦃ r => StepOk p request t e term r ⦄ := by
   unfold evaluation.step
   have he : e.val < p.terms.val.length := (List.getElem?_eq_some_iff.mp ht).1
   obtain ⟨T, hT⟩ := hs.typed e he
+  have hwalk : ∀ mode terms, walkOf term = some (mode, terms) →
+      evaluation.walk_of s ⦃ w => WalkAt mode t.entries.val (terms.map (⟨0#usize, ·⟩)) w ⦄ := by
+    intro mode terms hw
+    unfold evaluation.walk_of
+    cases s with
+    | Start => exact no_operands_spec mode _ _
+    | Walk w =>
+      obtain ⟨mode', terms', hw', hat⟩ := h
+      rw [hw] at hw'
+      simp only [Option.some.injEq, Prod.mk.injEq] at hw'
+      obtain ⟨rfl, rfl⟩ := hw'
+      simpa using hat
+    | Choice c =>
+      obtain ⟨d, bs, T', rfl, -⟩ := h
+      simp [walkOf] at hw
   cases term with
   | Boolean b =>
     simp only
-    have hu := settled_spec (allKeys p) (.Boolean b)
-    step with hu as ⟨a, ha, haw⟩
-    exact alone_spec haw fun α => ⟨ha, rfl⟩
+    refine literal_spec (.Boolean b) (fun T hT => ?_) (fun α => ⟨rfl, rfl⟩)
+    rw [(hasType_boolean ht).mp hT]; exact .boolean
+  | Number q =>
+    simp only
+    step as ⟨q', hq'⟩
+    subst hq'
+    refine literal_spec (.Number q') (fun T hT => ?_) (fun α => ⟨rfl, rfl⟩)
+    obtain ⟨h1, rfl⟩ := (hasType_number ht).mp hT
+    exact .number h1
+  | Ratio q =>
+    simp only
+    step as ⟨q', hq'⟩
+    subst hq'
+    refine literal_spec (.Ratio q') (fun T hT => ?_) (fun α => ⟨rfl, rfl⟩)
+    obtain ⟨h1, rfl⟩ := (hasType_ratio ht).mp hT
+    exact .ratio h1
   | Parameter x =>
     simp only
-    obtain ⟨d, hd, -⟩ := (hasType_parameter ht).mp hT
-    have hu := parameter_spec hs (List.getElem?_eq_some_iff.mp hd).1
-    step with hu as ⟨a, haw, ha⟩
-    exact alone_spec haw fun α => ⟨ha, rfl⟩
+    obtain ⟨d, hd, rfl⟩ := (hasType_parameter ht).mp hT
+    have hu := parameter_spec hs hd
+    step with hu as ⟨a, haw, haT, ha⟩
+    exact alone_spec haw (fun T' hT' => hasType_unique hT hT' ▸ haT) fun α => ⟨ha, rfl⟩
   | Primitive op terms =>
-    cases s with
-    | Start =>
-      simp only
-      have hu := no_operands_spec (allKeys p) t.entries.val (terms.val.map (⟨0#usize, ·⟩))
-      step with hu as ⟨o, ho⟩
-      exact primitive_spec hs hok ht o ho
-    | Strict o =>
-      obtain ⟨op', terms', ops, heq, ho⟩ := h
-      injection heq with h1 h2
-      subst h1 h2
-      exact primitive_spec hs hok ht o ho
-    | Choice c => obtain ⟨_, _, heq, _⟩ := h; simp at heq
+    simp only
+    have hw := hwalk .Strict terms.val rfl
+    step with hw as ⟨w, hwa⟩
+    exact operands_spec hs hok terms ⟨ht, rfl, ((hasType_primitive ht).mp hT).1⟩ w hwa
+  | Junction β terms =>
+    simp only
+    have hw := hwalk (.Junction β) terms.val rfl
+    step with hw as ⟨w, hwa⟩
+    exact operands_spec hs hok terms ⟨ht, rfl, ((hasType_junction ht).mp hT).1⟩ w hwa
   | Choose d bs =>
-    cases s with
-    | Start =>
-      simp only
-      have hu := no_branches_spec (allKeys p) t.entries.val (branchPlaces bs.val) ⟨0#usize, d⟩
-      step with hu as ⟨c, hc, hce⟩
-      exact choose_spec hs hok ht c hc hce
-    | Strict o => obtain ⟨_, _, _, heq, _⟩ := h; simp at heq
-    | Choice c =>
-      obtain ⟨d', bs', heq, hce, hc⟩ := h
-      injection heq with h1 h2
-      subst h1 h2
-      exact choose_spec hs hok ht c hc hce
-  | Veto k m =>
-    cases k with
-    | User =>
-      simp only [evaluation.veto]
-      have hu := fixed_spec (allKeys p) (.User m) (by intro ks hk; simp at hk)
-      step with hu as ⟨a, ha, haw⟩
-      exact alone_spec haw fun α => ⟨ha, rfl⟩
-    | Computation =>
-      simp only [evaluation.veto]
-      have hu := fixed_spec (allKeys p) (.Computation (.Program m)) (by intro ks hk; simp at hk)
-      step with hu as ⟨a, ha, haw⟩
-      exact alone_spec haw fun α => ⟨ha, rfl⟩
+    simp only
+    have hc : evaluation.choice_of s ⦃ c => c.«end» = none ∧ ChoiceAt (allKeys p) T t.entries.val
+        (branchPlaces bs.val) ⟨0#usize, d⟩ c ⦄ := by
+      unfold evaluation.choice_of
+      cases s with
+      | Start =>
+        simp only
+        have hu := no_branches_spec (allKeys p) T t.entries.val (branchPlaces bs.val) ⟨0#usize, d⟩
+        step with hu as ⟨c, hc, hce⟩
+        exact ⟨hce, hc⟩
+      | Walk w =>
+        obtain ⟨mode, terms, hw, -⟩ := h
+        simp [walkOf] at hw
+      | Choice c =>
+        obtain ⟨d', bs', T', heq, hT', hce, hc⟩ := h
+        injection heq with h1 h2
+        subst h1 h2
+        rw [hasType_unique hT hT']
+        simpa using ⟨hce, hc⟩
+    step with hc as ⟨c, hce, hca⟩
+    exact choose_spec hs hok ht c hT hca hce
+  | Veto k m T' =>
+    simp only
+    have hv : evaluation.veto k m ⦃ a => Wf (allKeys p) a ∧ (∃ w, a.outcome = .Veto w) ∧
+        reading a = Rules.veto k m ⦄ := by
+      unfold evaluation.veto
+      cases k with
+      | User =>
+        simp only
+        have hu := fixed_spec (allKeys p) (.User m) (by intro ks hk; simp at hk)
+        step with hu as ⟨a, ha, haw, hao⟩
+        exact ⟨haw, ⟨_, hao⟩, ha⟩
+      | Computation =>
+        simp only
+        have hu := fixed_spec (allKeys p) (.Computation (.Program m)) (by intro ks hk; simp at hk)
+        step with hu as ⟨a, ha, haw, hao⟩
+        exact ⟨haw, ⟨_, hao⟩, ha⟩
+    step with hv as ⟨a, haw, w, haw', ha⟩
+    refine alone_spec haw (fun T hT v hv => ?_) fun α => ⟨ha, rfl⟩
+    rw [haw'] at hv
+    simp at hv
+  | Probe a =>
+    simp only
+    exact probing_spec hok ht ((hasType_probe ht).mp hT).1
 
 /-! ## The machine -/
 
@@ -300,7 +626,7 @@ structure TaskOk (p : Program) (t : Table) (k : Task) : Prop where
   frame : k.place.frame = 0#usize
   absent : t.slots.val[k.place.term.val]? = some none
   state : ∃ term, p.terms.val[k.place.term.val]? = some term ∧
-    StateOk (allKeys p) t.entries.val term k.state
+    StateOk t.entries.val p k.place.term term k.state
 
 /-- The tasks of a running machine: each is of a term before the one it was begun by. -/
 structure TasksOk (p : Program) (t : Table) (root : Place) (ks : List Task) : Prop where
@@ -396,6 +722,7 @@ theorem TableOk.push {U : Universe} {es : List Entry} {sl : List (Option Usize)}
     (hok : TableOk p request U es sl) {pl : Place} (hf : pl.frame = 0#usize)
     (ha : sl[pl.term.val]? = some none) {term : Term}
     (ht : p.terms.val[pl.term.val]? = some term) {c : Conclusion} (hw : Wf U c.analysis)
+    (hT : WellTyped p pl.term c.analysis.outcome)
     (hr : Ruled request es 0#usize (reading c.analysis) c.reads.val term) {u : Usize}
     (hu : u.val = es.length) :
     TableOk p request U (es ++ [⟨pl, c.analysis, c.reads⟩]) (sl.set pl.term.val (some u)) where
@@ -443,6 +770,10 @@ theorem TableOk.push {U : Universe} {es : List Entry} {sl : List (Option Usize)}
     rcases List.mem_append.mp he with he | he
     · exact hok.wf e he
     · rw [List.mem_singleton.mp he]; exact hw
+  typed e he := by
+    rcases List.mem_append.mp he with he | he
+    · exact hok.typed e he
+    · rw [List.mem_singleton.mp he]; exact hT
   before i e hi r hr' := by
     rcases Nat.lt_or_ge i es.length with hl | hl
     · rw [List.getElem?_append_left hl] at hi
@@ -465,7 +796,7 @@ theorem TableOk.push {U : Universe} {es : List Entry} {sl : List (Option Usize)}
 theorem end_spec (hs : Setting p request) (hok : TableIs p request (allKeys p) t) {pl : Place}
     (hf : pl.frame = 0#usize) (ha : t.slots.val[pl.term.val]? = some none) {term : Term}
     (ht : p.terms.val[pl.term.val]? = some term) {c : Conclusion}
-    (hw : Wf (allKeys p) c.analysis)
+    (hw : Wf (allKeys p) c.analysis) (hT : WellTyped p pl.term c.analysis.outcome)
     (hr : Ruled request t.entries.val 0#usize (reading c.analysis) c.reads.val term)
     (hlt : t.entries.val.length < p.terms.val.length) :
     evaluation.end t pl c ⦃ r => TableIs p request (allKeys p) r ∧
@@ -477,7 +808,7 @@ theorem end_spec (hs : Setting p request) (hok : TableIs p request (allKeys p) t
   step as ⟨_, back, h1, h2⟩
   have : t.entries.length < Usize.max := by scalar_tac
   step as ⟨v, hv⟩
-  have hpush := hok.push hf ha ht hw hr (u := alloc.vec.Vec.len t.entries) (by simp)
+  have hpush := hok.push hf ha ht hw hT hr (u := alloc.vec.Vec.len t.entries) (by simp)
   refine ⟨?_, hv, fun n hn => ?_⟩
   · unfold TableIs
     simp only [hv, h2, alloc.vec.Vec.set_val_eq]
@@ -506,7 +837,7 @@ theorem descend_spec (hs : Setting p request) (hm : MachineOk p request root m)
     (hpl : pl.term.val < m.current.place.term.val)
     (hab : m.table.slots.val[pl.term.val]? = some none)
     (hst : ∃ term, p.terms.val[k.place.term.val]? = some term ∧
-      StateOk (allKeys p) m.table.entries.val term k.state) (c' : Task) :
+      StateOk m.table.entries.val p k.place.term term k.state) (c' : Task) :
     evaluation.descend bound { m with current := c' } k pl ⦃ r => MachineOk p request root r ∧
       work p r < work p m ∧ m.table.entries.val <+: r.table.entries.val ⦄ := by
   have hsz := hs.size.terms
@@ -586,6 +917,7 @@ theorem ascend_spec (hs : Setting p request) (hm : MachineOk p request root m)
     (hrun : m.running = true) {term : Term}
     (ht : p.terms.val[m.current.place.term.val]? = some term) {c : Conclusion}
     (hw : Wf (allKeys p) c.analysis)
+    (hT : WellTyped p m.current.place.term c.analysis.outcome)
     (hr : Ruled request m.table.entries.val 0#usize (reading c.analysis) c.reads.val term)
     (c' : Task) :
     evaluation.ascend { m with current := c' } m.current.place c ⦃ r =>
@@ -604,7 +936,7 @@ theorem ascend_spec (hs : Setting p request) (hm : MachineOk p request root m)
   simp only [tasks] at hdesc
   rw [List.pairwise_append] at hdesc
   unfold evaluation.ascend
-  have hend := end_spec hs hm.table hcok.frame hcok.absent ht hw hr (by omega)
+  have hend := end_spec hs hm.table hcok.frame hcok.absent ht hw hT hr (by omega)
   step with hend as ⟨t', ht', hes, hsl⟩
   have hentries : t'.entries.val.length = m.table.entries.val.length + 1 := by rw [hes]; simp
   split_ifs with hd0
@@ -681,8 +1013,8 @@ theorem advance_spec (hp : Planned plan request) (hm : MachineOk plan.program re
     exact descend_spec hp.setting hm hrun plan.bound hp.bound ⟨m.current.place, s⟩ pl rfl h1 h2
       h3 ⟨term', ht, h4⟩ idle
   | Done c =>
-    obtain ⟨h1, h2⟩ := hnext
-    exact ascend_spec hp.setting hm hrun ht h1 h2 idle
+    obtain ⟨h1, h2, h3⟩ := hnext
+    exact ascend_spec hp.setting hm hrun ht h1 h2 h3 idle
 
 /-- Evaluating a place that has no entry gives it the last one. -/
 theorem run_spec (hp : Planned plan request)
@@ -843,7 +1175,7 @@ theorem eval_spec (hp : Planned plan request)
     · refine ⟨by simp, ⟨?_, by simp, by simp⟩⟩
       unfold TableIs
       simp only [hv]
-      refine ⟨by simp, by simp, by simp, by simp, ?_, by simp, by simp, by simp⟩
+      refine ⟨by simp, by simp, by simp, by simp, ?_, by simp, by simp, by simp, by simp⟩
       intro n u h
       have := List.mem_of_getElem? h
       rw [List.mem_replicate] at this

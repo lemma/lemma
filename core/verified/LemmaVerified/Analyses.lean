@@ -26,9 +26,30 @@ theorem reason_clone (r : Reason) : Reason.Insts.CoreCloneClone.clone r = ok r :
   cases r <;> simp [Reason.Insts.CoreCloneClone.clone, keys_clone,
     Message.Insts.CoreCloneClone.clone, lift]
 
+@[step]
+theorem keys_clone_spec (v : alloc.vec.Vec Key) :
+    alloc.vec.CloneVec.clone Key.Insts.CoreCloneClone v ⦃ r => r = v ⦄ := by simp [keys_clone]
+
+theorem natural_clone (n : naturals.Natural) : naturals.Natural.Insts.CoreCloneClone.clone n = ok n := by
+  simp [naturals.Natural.Insts.CoreCloneClone.clone, vec_clone, core.clone.impls.CloneU32.clone]
+
+theorem rational_clone (r : rationals.Rational) :
+    rationals.Rational.Insts.CoreCloneClone.clone r = ok r := by
+  simp [rationals.Rational.Insts.CoreCloneClone.clone, natural_clone, lift]
+
+theorem value_clone (v : Value) : Value.Insts.CoreCloneClone.clone v = ok v := by
+  cases v <;> simp [Value.Insts.CoreCloneClone.clone, rational_clone, lift]
+
+@[step]
+theorem value_clone_spec (v : Value) :
+    Value.Insts.CoreCloneClone.clone v ⦃ v' => v' = v ⦄ := by simp [value_clone]
+
+@[step]
+theorem rational_clone_spec (r : rationals.Rational) :
+    rationals.Rational.Insts.CoreCloneClone.clone r ⦃ r' => r' = r ⦄ := by simp [rational_clone]
+
 theorem outcome_clone (o : Outcome) : Outcome.Insts.CoreCloneClone.clone o = ok o := by
-  cases o <;> simp [Outcome.Insts.CoreCloneClone.clone, reason_clone,
-    Value.Insts.CoreCloneClone.clone]
+  cases o <;> simp [Outcome.Insts.CoreCloneClone.clone, reason_clone, value_clone]
 
 theorem analysis_clone (a : Analysis) : Analysis.Insts.CoreCloneClone.clone a = ok a := by
   simp [Analysis.Insts.CoreCloneClone.clone, outcome_clone, keys_clone]
@@ -70,31 +91,32 @@ theorem keys_eq_empty (v : alloc.vec.Vec Key) : keys v = ∅ ↔ v.length = 0 :=
 
 @[step]
 theorem settled_spec (U : Universe) (v : Value) :
-    analyses.settled v ⦃ a => reading a = settledValue v ∧ Wf U a ⦄ := by
+    analyses.settled v ⦃ a => reading a = settledValue (val v) ∧ Wf U a ∧ a.outcome = .Value v ⦄ := by
   unfold analyses.settled
   simp only [spec_ok]
-  refine ⟨by simp [reading, settledValue, out, keys_nil], ?_, ?_, ?_⟩
+  refine ⟨by simp [reading, settledValue, out, keys_nil], ⟨?_, ?_, ?_⟩, trivial⟩
   · simpa using Bounded.nil U
   · simpa using Bounded.nil U
   · intro ks h; simp at h
 
 @[step]
 theorem fixed_spec (U : Universe) (r : Reason) (h : WfOutcome U (.Veto r)) :
-    analyses.fixed r ⦃ a => reading a = fixed (why r) ∧ Wf U a ⦄ := by
+    analyses.fixed r ⦃ a => reading a = fixed (why r) ∧ Wf U a ∧ a.outcome = .Veto r ⦄ := by
   unfold analyses.fixed
   simp only [spec_ok]
-  refine ⟨by simp [reading, fixed, out, keys_nil], ?_, ?_, h⟩
+  refine ⟨by simp [reading, fixed, out, keys_nil], ⟨?_, ?_, h⟩, trivial⟩
   · simpa using Bounded.nil U
   · simpa using Bounded.nil U
 
 @[step]
 theorem unprovided_spec (U : Universe) (k : Key) (h : k ∈ U) :
-    analyses.unprovided k ⦃ a => reading a = ⟨.veto (.missing {k}), {k}, {k}⟩ ∧ Wf U a ⦄ := by
+    analyses.unprovided k ⦃ a => reading a = ⟨.veto (.missing {k}), {k}, {k}⟩ ∧ Wf U a ∧
+      ∃ w, a.outcome = .Veto w ⦄ := by
   unfold analyses.unprovided
   step as ⟨v, hv⟩
   have hk : keys v = {k} := by ext x; simp [keys, hv]
   have hb : Bounded U v.val := hv ▸ Bounded.one h
-  refine ⟨by simp [reading, out, why, hk], hb, hb, ?_⟩
+  refine ⟨by simp [reading, out, why, hk], ⟨hb, hb, ?_⟩, _, rfl⟩
   intro ks he
   simp only [Outcome.Veto.injEq, Reason.Missing.injEq] at he
   exact he ▸ hb
@@ -103,12 +125,12 @@ theorem unprovided_spec (U : Universe) (k : Key) (h : k ∈ U) :
 theorem analysis_spec (U : Universe) (o : Outcome) (K A : alloc.vec.Vec Key)
     (ho : WfOutcome U o) (hK : Bounded U K.val) (hA : Bounded U A.val) :
     analyses.analysis o K A ⦃ a => reading a = Rules.analysis (out o) (keys K) (keys A) ∧
-      Wf U a ⦄ := by
+      Wf U a ∧ a.outcome = o ⦄ := by
   unfold analyses.analysis
   split <;> simp only [spec_ok]
-  · refine ⟨by simp [reading, Rules.analysis, out, keys_nil], hK, ?_, ho⟩
+  · refine ⟨by simp [reading, Rules.analysis, out, keys_nil], ⟨hK, ?_, ho⟩, trivial⟩
     simpa using Bounded.nil U
-  · exact ⟨by simp [reading, Rules.analysis, out], hK, hA, ho⟩
+  · exact ⟨by simp [reading, Rules.analysis, out], ⟨hK, hA, ho⟩, trivial⟩
 
 @[step]
 theorem is_settled_spec (a : Analysis) :
@@ -144,19 +166,34 @@ theorem can_yield_spec (a : Analysis) :
     step*
     simp_all [reading, out, Reading.CanYield, Reading.isValue, keys_eq_empty]
 
+/-- An outcome that is a boolean or a veto. -/
+def IsBoolean (o : Outcome) : Prop := ∀ v, o = .Value v → ∃ b, v = .Boolean b
+
 /-- The state of a strict operator after its operands so far. -/
-structure Stricts (U : Universe) (ops : List Reading) (s : analyses.Strict) : Prop where
+structure StrictState (U : Universe) (ops : List Reading) (s : analyses.Strict) : Prop where
   hard : s.hard.map why = (ops.filterMap Reading.hard).head?
   soft : ∀ ks, s.hard ≠ some (.Missing ks)
   missing : s.missing = true ↔ ∃ a ∈ ops, a.isMissing
   keys : Rules.keys s.keys = union (ops.map Reading.missing)
-  values : s.values.val = ops.filterMap Reading.value?
+  values : s.values.val.map val = ops.filterMap Reading.value?
   openKeys : Rules.keys s.«open» = union (ops.map Reading.openKeys)
   asked : Rules.keys s.asked = union (ops.map Reading.askOrOpen)
   definitive : s.definitive = true ↔ ∃ a ∈ ops, a.Definitive
   keysB : Bounded U s.keys.val
   openB : Bounded U s.«open».val
   askedB : Bounded U s.asked.val
+
+/-- The value of an analysis. -/
+def raw (a : Analysis) : Option Value :=
+  match a.outcome with
+  | .Value v => some v
+  | .Veto _ => none
+
+/-- The state of a strict operator after its operands so far: what it is for the readings of the
+operands, and their values. -/
+structure Stricts (U : Universe) (xs : List Analysis) (s : analyses.Strict) : Prop where
+  raws : s.values.val = xs.filterMap raw
+  state : StrictState U (xs.map reading) s
 
 theorem union_append (l : List (Set Key)) (s : Set Key) :
     union (l ++ [s]) = union l ∪ s := by
@@ -170,6 +207,7 @@ theorem keys_union {a b r : alloc.vec.Vec Key}
 theorem strict_spec (U : Universe) : analyses.strict ⦃ s => Stricts U [] s ⦄ := by
   unfold analyses.strict
   simp only [spec_ok]
+  refine ⟨by simp, ?_⟩
   constructor <;> simp [keys_nil, union, Bounded.nil]
 
 @[step]
@@ -182,13 +220,20 @@ theorem head_append {α : Type} (l : List α) (a : α) :
     (l ++ [a]).head? = some (l.head?.getD a) := by cases l <;> simp
 
 @[step]
-theorem strict_add_spec (U : Universe) (hU : U.card ≤ Usize.max) (ops : List Reading)
-    (s : analyses.Strict) (a : Analysis) (h : Stricts U ops s) (ha : Wf U a)
-    (hl : ops.length < Usize.max) :
-    analyses.strict_add s a ⦃ r => Stricts U (ops ++ [reading a]) r ⦄ := by
+theorem strict_add_spec (U : Universe) (hU : U.card ≤ Usize.max) (xs : List Analysis)
+    (s : analyses.Strict) (a : Analysis) (hxs : Stricts U xs s) (ha : Wf U a)
+    (hl : xs.length < Usize.max) :
+    analyses.strict_add s a ⦃ r => Stricts U (xs ++ [a]) r ⦄ := by
   unfold analyses.strict_add
+  obtain ⟨hraws, h⟩ := hxs
+  have finish : ∀ r, r.values.val = (xs ++ [a]).filterMap raw →
+      StrictState U (xs.map reading ++ [reading a]) r → Stricts U (xs ++ [a]) r :=
+    fun r h1 h2 => ⟨h1, by simpa using h2⟩
+  have hl' : (xs.map reading).length < Usize.max := by simpa using hl
+  generalize hops : xs.map reading = ops at h finish hl'
   have hlen : s.values.length ≤ ops.length := by
     have := congrArg List.length h.values
+    rw [List.length_map] at this
     have h2 := List.length_filterMap_le Reading.value? ops
     simp at this ⊢
     omega
@@ -199,19 +244,12 @@ theorem strict_add_spec (U : Universe) (hU : U.card ≤ Usize.max) (ops : List R
   have hB5 : Bounded U (alloc.vec.Vec.deref s.keys).val := by simpa using h.keysB
   step as ⟨v, hv, hvm⟩
   step as ⟨b, hb⟩
-  have hd : (if b = true then ok true else ok s.definitive) ⦃ b1 =>
+  have hd : (if s.definitive = true then ok true else ok b) ⦃ b1 =>
       b1 = true ↔ ∃ x ∈ ops ++ [reading a], x.Definitive ⦄ := by
-    have := h.definitive
-    split_ifs with hb'
-    · simp only [spec_ok, List.mem_append, List.mem_singleton, true_iff]
-      exact ⟨_, Or.inr rfl, hb.mp hb'⟩
-    · have hn : ¬ (reading a).Definitive := fun hx => hb' (hb.mpr hx)
-      simp only [spec_ok, this, List.mem_append, List.mem_singleton]
-      constructor
-      · rintro ⟨x, hx, hd⟩; exact ⟨x, Or.inl hx, hd⟩
-      · rintro ⟨x, hx | rfl, hd⟩
-        · exact ⟨x, hx, hd⟩
-        · exact absurd hd hn
+    have hsd := h.definitive
+    simp only [List.mem_append, List.mem_singleton, or_and_right, exists_or, exists_eq_left,
+      ← hsd, ← hb]
+    split_ifs with hs <;> simp [hs]
   step with hd as ⟨b1, hb1⟩
   have hopen : keys v = union ((ops ++ [reading a]).map Reading.openKeys) := by
     rw [List.map_append, List.map_singleton, union_append, ← h.openKeys,
@@ -221,12 +259,13 @@ theorem strict_add_spec (U : Universe) (hU : U.card ≤ Usize.max) (ops : List R
   cases o with
   | Value value =>
     step as ⟨v1, hv1, hv1m⟩
+    step as ⟨value', hvalue'⟩
     step as ⟨v2, hv2⟩
-    refine ⟨?_, h.soft, ?_, ?_, ?_, hopen, ?_, hb1, h.keysB, hv, hv1⟩
+    refine finish _ (by simp [hv2, hraws, raw, hvalue']) ⟨?_, h.soft, ?_, ?_, ?_, hopen, ?_, hb1, h.keysB, hv, hv1⟩
     · simpa [reading, out, Reading.hard] using h.hard
     · simpa [reading, out, Reading.isMissing] using h.missing
     · simpa [reading, out, Reading.missing, union] using h.keys
-    · simp [reading, out, Reading.value?, hv2, h.values]
+    · simp [reading, out, Reading.value?, hv2, h.values, hvalue']
     · rw [List.map_append, List.map_singleton, union_append, ← h.asked,
         keys_union (a := s.asked) (b := K) (by simpa using hv1m)]
       rfl
@@ -244,7 +283,8 @@ theorem strict_add_spec (U : Universe) (hU : U.card ≤ Usize.max) (ops : List R
       have hB6 : Bounded U (alloc.vec.Vec.deref ks).val := by
         simpa using ha.outcome ks rfl
       step as ⟨v2, hv2, hv2m⟩
-      refine ⟨?_, h.soft, ?_, ?_, ?_, hopen, hasked, hb1, hv2, hv, hv1⟩
+      refine finish _ (by simp [hraws, raw, List.filterMap_cons])
+        ⟨?_, h.soft, ?_, ?_, ?_, hopen, hasked, hb1, hv2, hv, hv1⟩
       · simpa [reading, out, why, Reading.hard] using h.hard
       · simp [reading, out, why, Reading.isMissing]
       · rw [List.map_append, List.map_singleton, union_append, ← h.keys,
@@ -254,7 +294,8 @@ theorem strict_add_spec (U : Universe) (hU : U.card ≤ Usize.max) (ops : List R
     | Computation m =>
       step as ⟨r, hr⟩
       step as ⟨f, hf⟩
-      refine ⟨?_, ?_, ?_, ?_, ?_, hopen, hasked, hb1, h.keysB, hv, hv1⟩
+      refine finish _ (by simp [hraws, raw, List.filterMap_cons])
+        ⟨?_, ?_, ?_, ?_, ?_, hopen, hasked, hb1, h.keysB, hv, hv1⟩
       · have := h.hard
         rw [List.filterMap_append, show [reading _].filterMap Reading.hard = [why r] by
           simp [reading, out, why, Reading.hard, hr], head_append, ← h.hard, hf]
@@ -268,7 +309,8 @@ theorem strict_add_spec (U : Universe) (hU : U.card ≤ Usize.max) (ops : List R
     | User m =>
       step as ⟨r, hr⟩
       step as ⟨f, hf⟩
-      refine ⟨?_, ?_, ?_, ?_, ?_, hopen, hasked, hb1, h.keysB, hv, hv1⟩
+      refine finish _ (by simp [hraws, raw, List.filterMap_cons])
+        ⟨?_, ?_, ?_, ?_, ?_, hopen, hasked, hb1, h.keysB, hv, hv1⟩
       · have := h.hard
         rw [List.filterMap_append, show [reading _].filterMap Reading.hard = [why r] by
           simp [reading, out, why, Reading.hard, hr], head_append, ← h.hard, hf]
@@ -289,18 +331,22 @@ theorem cannotYield_asked (a : Analysis) (h : ¬ (reading a).CanYield) :
 theorem branch_outcome_spec (U : Universe) (c b d : Analysis) (hc : Wf U c) (hb : Wf U b)
     (hd : Wf U d) :
     analyses.branch_outcome c b d ⦃ o => WfOutcome U o ∧
+      ((∃ r, o = .Veto r) ∨ o = b.outcome ∨ o = d.outcome) ∧
       out o = (match (reading c).outcome with
-        | .value (.Boolean true) => (reading b).outcome
-        | .value (.Boolean false) => (reading d).outcome
+        | .value (.boolean true) => (reading b).outcome
+        | .value _ => (reading d).outcome
         | .veto r => .veto r) ⦄ := by
   unfold analyses.branch_outcome
   obtain ⟨o, K, A⟩ := c
   cases o with
   | Value v =>
-    obtain ⟨v⟩ := v
-    cases v
-    · simpa [outcome_clone, reading, out] using hd.outcome
-    · simpa [outcome_clone, reading, out] using hb.outcome
+    cases v with
+    | Boolean v =>
+      cases v
+      · simpa [outcome_clone, reading, out, val] using hd.outcome
+      · simpa [outcome_clone, reading, out, val] using hb.outcome
+    | Number r => simpa [outcome_clone, reading, out, val] using hd.outcome
+    | Ratio r => simpa [outcome_clone, reading, out, val] using hd.outcome
   | Veto r => simpa [reason_clone, reading, out] using hc.outcome
 
 open Classical in
@@ -353,21 +399,285 @@ theorem branch_asked_spec (U : Universe) (hU : U.card ≤ Usize.max) (c b d : An
 theorem branch_spec (U : Universe) (hU : U.card ≤ Usize.max) (c b d : Analysis)
     (hc : Wf U c) (hb : Wf U b) (hd : Wf U d) (hs : ¬ (reading c).Settled) :
     analyses.branch c b d ⦃ r => reading r = Rules.branch (reading c) (reading b) (reading d) ∧
-      Wf U r ⦄ := by
+      Wf U r ∧ ((∃ w, r.outcome = .Veto w) ∨ r.outcome = b.outcome ∨ r.outcome = d.outcome) ⦄ := by
   have hB1 : Bounded U (alloc.vec.Vec.deref c.«open»).val := by simpa using hc.openKeys
   have hB2 : Bounded U (alloc.vec.Vec.deref b.«open»).val := by simpa using hb.openKeys
   have hB3 : Bounded U (alloc.vec.Vec.deref d.«open»).val := by simpa using hd.openKeys
   unfold analyses.branch
-  step as ⟨o, ho, hoe⟩
+  step as ⟨o, ho, hos, hoe⟩
   step as ⟨v, hv, hvm⟩
   have hB4 : Bounded U (alloc.vec.Vec.deref v).val := by simpa using hv
   step as ⟨v1, hv1, hv1m⟩
   step as ⟨A, hA, hAe⟩
-  step as ⟨r, hr, hrw⟩
-  refine ⟨?_, hrw⟩
+  step as ⟨r, hr, hrw, hro⟩
+  refine ⟨?_, hrw, hro ▸ hos⟩
   rw [hr, Rules.branch, ite_eq_right hs, hoe, hAe,
     keys_union (a := v) (b := d.«open») (by simpa using hv1m),
     keys_union (a := c.«open») (b := b.«open») (by simpa using hvm)]
   rfl
+
+@[step]
+theorem is_boolean_spec (o : Outcome) (b : Bool) :
+    analyses.is_boolean o b ⦃ r => r = true ↔ out o = .value (.boolean b) ⦄ := by
+  unfold analyses.is_boolean
+  cases o with
+  | Value v => cases v <;> simp [out, val]
+  | Veto r => simp [out]
+
+/-- The analysis of the entry at an index. -/
+def readingAt (entries : List Entry) (i : Nat) : Reading :=
+  match entries[i]? with
+  | some e => reading e.analysis
+  | none => fixed (.missing ∅)
+
+/-- The analyses of the entries that are read. -/
+def readingsOf (entries : List Entry) (reads : List Read) : List Reading :=
+  reads.map fun r => readingAt entries r.entry.val
+
+theorem readingAt_eq {es : List Entry} {i : Nat} {e : Entry} (h : es[i]? = some e) :
+    readingAt es i = reading e.analysis := by
+  unfold readingAt; rw [h]
+
+/-- Every read is of an entry. -/
+def InRange (entries : List Entry) (reads : List Read) : Prop :=
+  ∀ r ∈ reads, r.entry.val < entries.length
+
+/-- The analysis of the entry at an index. -/
+def analysisOf (entries : List Entry) (i : Nat) : Analysis :=
+  match entries[i]? with
+  | some e => e.analysis
+  | none => ⟨.Veto (.Missing (alloc.vec.Vec.new Key)), alloc.vec.Vec.new Key,
+      alloc.vec.Vec.new Key⟩
+
+theorem analysisOf_eq {es : List Entry} {i : Nat} {e : Entry} (h : es[i]? = some e) :
+    analysisOf es i = e.analysis := by
+  unfold analysisOf; rw [h]
+
+/-- The analyses of the entries that are read. -/
+def analysesOf (entries : List Entry) (reads : List Read) : List Analysis :=
+  reads.map fun r => analysisOf entries r.entry.val
+
+theorem analysesOf_reading {es : List Entry} {rs : List Read} (h : InRange es rs) :
+    (analysesOf es rs).map reading = readingsOf es rs := by
+  simp only [analysesOf, readingsOf, List.map_map]
+  apply List.map_congr_left
+  intro r hr
+  have := List.getElem?_eq_getElem (h r hr)
+  simp only [Function.comp]
+  rw [analysisOf_eq this, readingAt_eq this]
+
+theorem strict_all_spec (U : Universe) (hU : U.card ≤ Usize.max) (es : Slice Entry)
+    (rs : Slice Read) (hr : InRange es.val rs.val) (hw : ∀ e ∈ es.val, Wf U e.analysis) :
+    analyses.strict_all es rs ⦃ s => Stricts U (analysesOf es.val rs.val) s ⦄ := by
+  unfold analyses.strict_all
+  have hs := strict_spec U
+  step with hs as ⟨s0, hs0⟩
+  unfold analyses.strict_all_loop
+  apply loop.spec_decr_nat
+    (measure := fun (q : analyses.Strict × Usize) => rs.val.length - q.2.val)
+    (inv := fun q => q.2.val ≤ rs.val.length ∧
+      Stricts U (analysesOf es.val (rs.val.take q.2.val)) q.1)
+  · rintro ⟨s, i⟩ ⟨hi, h⟩
+    unfold analyses.strict_all_loop.body
+    simp only at hi h ⊢
+    split_ifs with hc
+    · have hi' : i.val < rs.val.length := by scalar_tac
+      step as ⟨r, hre⟩
+      have hm : r ∈ rs.val := hre ▸ List.getElem_mem hi'
+      have hl := hr r hm
+      step as ⟨e, he⟩
+      have hwe : Wf U e.analysis := he ▸ hw _ (List.getElem_mem hl)
+      have hlen : (analysesOf es.val (rs.val.take i.val)).length < Usize.max := by
+        simp only [analysesOf, List.length_map, List.length_take]
+        scalar_tac
+      have hadd := strict_add_spec U hU _ s e.analysis h hwe hlen
+      step with hadd as ⟨s', hs'⟩
+      step as ⟨i', hi''⟩
+      refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+      rw [hi'', List.take_succ_eq_append_getElem hi']
+      simp only [analysesOf, List.map_append, List.map_cons, List.map_nil]
+      rw [← hre, analysisOf_eq (e := e) (by rw [List.getElem?_eq_getElem hl, he])]
+      exact hs'
+    · have : i.val = rs.val.length := by scalar_tac
+      simpa [this] using h
+  · exact ⟨by simp, by simpa [analysesOf] using hs0⟩
+
+/-- The state of a junction after its operands so far. -/
+structure Junctions (U : Universe) (β : Bool) (ops : List Reading) (j : analyses.Junction) :
+    Prop where
+  absorbed : j.absorbed = true ↔ ∃ a ∈ ops, a.Absorbs β
+  settled : j.settled = true ↔ ∃ a ∈ ops, a.Decides β
+  veto : j.veto.map why = (ops.filterMap Reading.why?).head?
+  openKeys : Rules.keys j.«open» = union (ops.map Reading.openKeys)
+  openB : Bounded U j.«open».val
+  wf : ∀ r, j.veto = some r → WfOutcome U (.Veto r)
+
+theorem junction_veto_spec (U : Universe) (first : Option Reason) (o : Outcome)
+    (hf : ∀ r, first = some r → WfOutcome U (.Veto r)) (ho : WfOutcome U o) :
+    analyses.junction_veto first o ⦃ r => (∀ x, r = some x → WfOutcome U (.Veto x)) ∧
+      r.map why = match first.map why with
+        | some w => some w
+        | none => match out o with | .value _ => none | .veto w => some w ⦄ := by
+  unfold analyses.junction_veto
+  cases o with
+  | Value v =>
+    simp only [spec_ok, out]
+    exact ⟨hf, by cases first <;> rfl⟩
+  | Veto r =>
+    simp only
+    step as ⟨r', hr'⟩
+    step as ⟨f, hfe⟩
+    subst hr'
+    cases first with
+    | none =>
+      simp only [hfe, Option.getD_none, out, Option.map_some, Option.map_none]
+      exact ⟨by simpa using ho, trivial⟩
+    | some x =>
+      simp only [hfe, Option.getD_some, Option.map_some]
+      exact ⟨by simpa using hf x rfl, trivial⟩
+
+theorem junction_add_spec (U : Universe) (hU : U.card ≤ Usize.max) (β : Bool)
+    (ops : List Reading) (j : analyses.Junction) (a : Analysis) (h : Junctions U β ops j)
+    (ha : Wf U a) :
+    analyses.junction_add j β a ⦃ r => Junctions U β (ops ++ [reading a]) r ⦄ := by
+  unfold analyses.junction_add
+  step as ⟨ab, hab⟩
+  step as ⟨st, hst⟩
+  have hout : out a.outcome = (reading a).outcome := rfl
+  rw [hout] at hab
+  simp only [or_eq, and_eq]
+  have hjv := junction_veto_spec U j.veto a.outcome h.wf ha.outcome
+  step with hjv as ⟨o, how, hoe⟩
+  have hB1 : Bounded U (alloc.vec.Vec.deref j.«open»).val := by simpa using h.openB
+  have hB2 : Bounded U (alloc.vec.Vec.deref a.«open»).val := by simpa using ha.openKeys
+  step as ⟨v, hv, hvm⟩
+  refine ⟨?_, ?_, ?_, ?_, hv, how⟩
+  · simp only [Bool.or_eq_true, h.absorbed, hab, List.mem_append, List.mem_singleton,
+      or_and_right, exists_or, exists_eq_left, Reading.Absorbs]
+  · simp only [Bool.or_eq_true, Bool.and_eq_true, h.settled, hab, hst, List.mem_append,
+      List.mem_singleton, or_and_right, exists_or, exists_eq_left, Reading.Decides,
+      Reading.Absorbs]
+    rw [and_comm (a := (reading a).outcome = _)]
+  · rw [hoe, h.veto, hout, List.filterMap_append]
+    simp only [List.filterMap_cons, List.filterMap_nil, Reading.why?]
+    cases hfm : ops.filterMap Reading.why? with
+    | nil => cases (reading a).outcome <;> simp
+    | cons w l => simp
+  · rw [List.map_append, List.map_singleton, union_append, ← h.openKeys,
+      keys_union (a := j.«open») (b := a.«open») (by simpa using hvm)]
+    rfl
+
+theorem junction_start_spec (U : Universe) (β : Bool) :
+    analyses.junction ⦃ j => Junctions U β [] j ⦄ := by
+  unfold analyses.junction
+  simp only [spec_ok]
+  exact ⟨by simp, by simp, by simp, by simp [keys_nil, union], by simpa using Bounded.nil U,
+    by simp⟩
+
+theorem junction_all_spec (U : Universe) (hU : U.card ≤ Usize.max) (β : Bool) (es : Slice Entry)
+    (rs : Slice Read) (hr : InRange es.val rs.val) (hw : ∀ e ∈ es.val, Wf U e.analysis) :
+    analyses.junction_all β es rs ⦃ j => Junctions U β (readingsOf es.val rs.val) j ⦄ := by
+  unfold analyses.junction_all
+  have hs := junction_start_spec U β
+  step with hs as ⟨j0, hj0⟩
+  unfold analyses.junction_all_loop
+  apply loop.spec_decr_nat
+    (measure := fun (q : analyses.Junction × Usize) => rs.val.length - q.2.val)
+    (inv := fun q => q.2.val ≤ rs.val.length ∧
+      Junctions U β (readingsOf es.val (rs.val.take q.2.val)) q.1)
+  · rintro ⟨j, i⟩ ⟨hi, h⟩
+    unfold analyses.junction_all_loop.body
+    simp only at hi h ⊢
+    split_ifs with hc
+    · have hi' : i.val < rs.val.length := by scalar_tac
+      step as ⟨r, hre⟩
+      have hm : r ∈ rs.val := hre ▸ List.getElem_mem hi'
+      have hl := hr r hm
+      step as ⟨e, he⟩
+      have hwe : Wf U e.analysis := he ▸ hw _ (List.getElem_mem hl)
+      have hadd := junction_add_spec U hU β _ j e.analysis h hwe
+      step with hadd as ⟨s', hs'⟩
+      step as ⟨i', hi''⟩
+      refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+      rw [hi'', List.take_succ_eq_append_getElem hi']
+      simp only [readingsOf, List.map_append, List.map_cons, List.map_nil]
+      rw [← hre, readingAt_eq (e := e) (by rw [List.getElem?_eq_getElem hl, he])]
+      exact hs'
+    · have : i.val = rs.val.length := by scalar_tac
+      simpa [this] using h
+  · exact ⟨by simp, by simpa [readingsOf] using hj0⟩
+
+theorem junction_analysis_spec (U : Universe) (hU : U.card ≤ Usize.max) (β : Bool)
+    (es : Slice Entry) (rs : Slice Read) (hr : InRange es.val rs.val)
+    (hw : ∀ e ∈ es.val, Wf U e.analysis)
+    (hread : readUntil (Reading.Decides β) (readingsOf es.val rs.val) = readingsOf es.val rs.val) :
+    analyses.junction_analysis β es rs ⦃ a => Wf U a ∧ IsBoolean a.outcome ∧
+      reading a = Rules.junction β (readingsOf es.val rs.val) ⦄ := by
+  classical
+  unfold analyses.junction_analysis
+  have hall := junction_all_spec U hU β es rs hr hw
+  step with hall as ⟨j, hj⟩
+  have hout : analyses.junction_outcome β j.absorbed j.veto ⦃ o => WfOutcome U o ∧
+      IsBoolean o ∧ out o = junctionOut β (readingsOf es.val rs.val) ⦄ := by
+    unfold analyses.junction_outcome junctionOut
+    split_ifs with h1 h2 h2
+    · simp [out, val, WfOutcome, IsBoolean]
+    · exact absurd (hj.absorbed.mp h1) h2
+    · exact absurd (hj.absorbed.mpr h2) h1
+    · rw [← hj.veto]
+      cases hv : j.veto with
+      | none => simp [out, val, WfOutcome, IsBoolean]
+      | some r => simpa [out, IsBoolean] using hj.wf r hv
+  step with hout as ⟨o, how, hob, hoe⟩
+  have hne : Bounded U (alloc.vec.Vec.new Key).val := by simpa using Bounded.nil U
+  split_ifs with hs
+  · have hset := hj.settled.mp hs
+    have hab : ∃ a ∈ readingsOf es.val rs.val, a.Absorbs β := by
+      obtain ⟨a, ha, -, h⟩ := hset; exact ⟨a, ha, h⟩
+    have hana := analysis_spec U o (alloc.vec.Vec.new Key) (alloc.vec.Vec.new Key) how hne hne
+    step with hana as ⟨r, hr', hrw, hro⟩
+    refine ⟨hrw, hro ▸ hob, ?_⟩
+    rw [hr', hoe, Rules.junction, hread, ite_eq_left hset, junctionOut, ite_eq_left hab, keys_nil]
+    rfl
+  · have hset : ¬ ∃ a ∈ readingsOf es.val rs.val, a.Decides β :=
+      fun h => hs (hj.settled.mpr h)
+    step as ⟨K, hK⟩
+    subst hK
+    have hana := analysis_spec U o j.«open» j.«open» how hj.openB hj.openB
+    step with hana as ⟨r, hr', hrw, hro⟩
+    refine ⟨hrw, hro ▸ hob, ?_⟩
+    rw [hr', hoe, Rules.junction, hread, ite_eq_right hset, hj.openKeys]
+
+@[step]
+theorem is_value_spec (o : Outcome) :
+    analyses.is_value o ⦃ b => b = true ↔ ∃ v, out o = .value v ⦄ := by
+  unfold analyses.is_value
+  cases o <;> simp [out]
+
+@[step]
+theorem is_untrue_spec (o : Outcome) :
+    analyses.is_untrue o ⦃ b => b = true ↔ ∃ v, out o = .value v ∧ v ≠ .boolean true ⦄ := by
+  unfold analyses.is_untrue
+  cases o with
+  | Value v => cases v <;> simp [out, val]
+  | Veto r => simp [out]
+
+theorem probe_spec (U : Universe) (a : Analysis) (ha : Wf U a) :
+    analyses.probe a ⦃ r => Wf U r ∧ IsBoolean r.outcome ∧ reading r = Rules.probe (reading a) ⦄ := by
+  unfold analyses.probe
+  have hne : Bounded U (alloc.vec.Vec.new Key).val := by simpa using Bounded.nil U
+  step as ⟨b, hb⟩
+  step as ⟨K, hK⟩
+  subst hK
+  refine ⟨⟨ha.openKeys, hne, by intro ks h; simp at h⟩, by simp [IsBoolean], ?_⟩
+  cases ho : a.outcome with
+  | Value v =>
+    have : b = true := hb.mpr ⟨_, by rw [ho]; rfl⟩
+    simp [reading, out, val, keys_nil, Rules.probe, ho, this]
+  | Veto r =>
+    have : b = false := by
+      rw [← Bool.not_eq_true, hb, ho]
+      simp [out]
+    simp [reading, out, val, keys_nil, Rules.probe, ho, this]
 
 end Lemma.Proofs

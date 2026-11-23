@@ -1,5 +1,6 @@
 import LemmaVerified.Basic
 import LemmaVerified.Rules
+import LemmaVerified.Numbers
 
 /-! Planning (`core/src/planning.rs`): what it accepts and what it reports. -/
 
@@ -18,7 +19,21 @@ theorem hasType_boolean {b T} (h : p.terms.val[e.val]? = some (.Boolean b)) :
   constructor
   · intro ht
     cases ht <;> simp_all
-  · rintro rfl; exact .literal h
+  · rintro rfl; exact .boolean h
+
+theorem hasType_number {r T} (h : p.terms.val[e.val]? = some (.Number r)) :
+    HasType p e T ↔ Exact r ∧ T = .Number := by
+  constructor
+  · intro ht
+    cases ht <;> simp_all
+  · rintro ⟨hr, rfl⟩; exact .number h hr
+
+theorem hasType_ratio {r T} (h : p.terms.val[e.val]? = some (.Ratio r)) :
+    HasType p e T ↔ Exact r ∧ T = .Ratio := by
+  constructor
+  · intro ht
+    cases ht <;> simp_all
+  · rintro ⟨hr, rfl⟩; exact .ratio h hr
 
 theorem hasType_parameter {x T} (h : p.terms.val[e.val]? = some (.Parameter x)) :
     HasType p e T ↔ ∃ d, p.parameters.val[x.val]? = some d ∧ T = d.declared := by
@@ -42,66 +57,258 @@ theorem hasType_primitive {op es T} (h : p.terms.val[e.val]? = some (.Primitive 
     | _ => simp_all
   · rintro ⟨hl, ts, hf, hr⟩; exact .primitive h hl hf hr
 
-theorem hasType_choose {d bs T} (h : p.terms.val[e.val]? = some (.Choose d bs)) :
-    HasType p e T ↔ (∀ a ∈ parts (.Choose d bs), a.val < e.val) ∧ HasType p d T ∧
-      (∀ b ∈ bs.val, HasType p b.condition .Boolean) ∧ (∀ b ∈ bs.val, HasType p b.body T) := by
+theorem hasType_junction {β es T} (h : p.terms.val[e.val]? = some (.Junction β es)) :
+    HasType p e T ↔ (∀ a ∈ es.val, a.val < e.val) ∧ (∀ a ∈ es.val, HasType p a .Boolean) ∧
+      T = .Boolean := by
   constructor
   · intro ht
     cases ht with
-    | choose h' hd hdt hl hc hb =>
+    | junction h' hl hb =>
       rw [h] at h'
-      simp only [Option.some.injEq, Term.Choose.injEq] at h'
-      obtain ⟨rfl, rfl⟩ := h'
-      refine ⟨?_, hdt, hc, hb⟩
-      simp only [parts, List.mem_append, List.mem_flatMap, List.mem_cons, List.not_mem_nil,
-        or_false]
-      rintro a (⟨b, hb, rfl | rfl⟩ | rfl)
-      · exact (hl b hb).1
-      · exact (hl b hb).2
-      · exact hd
+      injection h' with h'
+      injection h' with h1 h2
+      subst h1 h2
+      exact ⟨hl, hb, rfl⟩
     | _ => simp_all
-  · rintro ⟨hl, hd, hc, hb⟩
-    simp only [parts, List.mem_append, List.mem_flatMap, List.mem_cons, List.not_mem_nil,
-        or_false] at hl
-    exact .choose h (hl _ (Or.inr rfl)) hd
-      (fun b hb => ⟨hl _ (Or.inl ⟨b, hb, Or.inl rfl⟩), hl _ (Or.inl ⟨b, hb, Or.inr rfl⟩)⟩) hc hb
+  · rintro ⟨hl, hb, rfl⟩; exact .junction h hl hb
 
-theorem hasType_veto {k m T} (h : p.terms.val[e.val]? = some (.Veto k m)) :
-    HasType p e T ↔ m.val < p.messages.val := by
+theorem hasType_choose {d bs T} (h : p.terms.val[e.val]? = some (.Choose d bs)) :
+    HasType p e T ↔ (∀ a ∈ parts (.Choose d bs), a.val < e.val) ∧
+      (∀ b ∈ bs.val, HasType p b.condition .Boolean) ∧ HasType p d T ∧
+      (∀ b ∈ bs.val, HasType p b.body T) := by
+  constructor
+  · intro ht
+    cases ht with
+    | choose h' hl hc hd hb =>
+      rw [h] at h'
+      injection h' with h'
+      injection h' with h1 h2
+      subst h1 h2
+      exact ⟨hl, hc, hd, hb⟩
+    | _ => simp_all
+  · rintro ⟨hl, hc, hd, hb⟩; exact .choose h hl hc hd hb
+
+theorem hasType_veto {k m T' T} (h : p.terms.val[e.val]? = some (.Veto k m T')) :
+    HasType p e T ↔ m.val < p.messages.val ∧ T = T' := by
   constructor
   · intro ht
     cases ht <;> simp_all
-  · exact .veto h
+  · rintro ⟨hm, rfl⟩; exact .veto h hm
+
+theorem hasType_probe {a T} (h : p.terms.val[e.val]? = some (.Probe a)) :
+    HasType p e T ↔ a.val < e.val ∧ Typed p a ∧ T = .Boolean := by
+  constructor
+  · intro ht
+    cases ht with
+    | probe h' hl ha =>
+      rw [h] at h'
+      injection h' with h'
+      injection h' with h'
+      subst h'
+      exact ⟨hl, ⟨_, ha⟩, rfl⟩
+    | _ => simp_all
+  · rintro ⟨hl, ⟨T', ha⟩, rfl⟩; exact .probe h hl ha
+
+/-! ## The operator table (8.2) -/
+
+@[step]
+theorem same_spec (a b : Ty) : operators.same a b ⦃ r => r = true ↔ a = b ⦄ := by
+  unfold operators.same
+  cases a <;> cases b <;> simp
+
+/-- 8.2 as a function. -/
+def rowOf : Operator → List Ty → Option Ty
+  | .Not, [.Boolean] => some .Boolean
+  | .ToNumber, [.Ratio] => some .Number
+  | .ToRatio, [.Number] => some .Ratio
+  | .Absolute, [.Number] => some .Number
+  | .Absolute, [.Ratio] => some .Ratio
+  | .Round, [.Number] => some .Number
+  | .Round, [.Ratio] => some .Ratio
+  | .Floor, [.Number] => some .Number
+  | .Floor, [.Ratio] => some .Ratio
+  | .Ceiling, [.Number] => some .Number
+  | .Ceiling, [.Ratio] => some .Ratio
+  | .Is, [a, b] => if a = b then some .Boolean else none
+  | .Multiply, [.Number, .Number] => some .Number
+  | .Multiply, [.Number, .Ratio] => some .Number
+  | .Multiply, [.Ratio, .Number] => some .Number
+  | .Multiply, [.Ratio, .Ratio] => some .Ratio
+  | .Divide, [.Number, .Number] => some .Number
+  | .Divide, [.Number, .Ratio] => some .Number
+  | .Divide, [.Ratio, .Number] => some .Ratio
+  | .Divide, [.Ratio, .Ratio] => some .Ratio
+  | .Add, [.Number, .Number] => some .Number
+  | .Add, [.Ratio, .Ratio] => some .Ratio
+  | .Subtract, [.Number, .Number] => some .Number
+  | .Subtract, [.Ratio, .Ratio] => some .Ratio
+  | .Modulo, [.Number, .Number] => some .Number
+  | .Modulo, [.Ratio, .Ratio] => some .Ratio
+  | .Round, [.Number, .Number] => some .Number
+  | .Round, [.Ratio, .Ratio] => some .Ratio
+  | .Floor, [.Number, .Number] => some .Number
+  | .Floor, [.Ratio, .Ratio] => some .Ratio
+  | .Ceiling, [.Number, .Number] => some .Number
+  | .Ceiling, [.Ratio, .Ratio] => some .Ratio
+  | .Less, [.Number, .Number] => some .Boolean
+  | .Less, [.Ratio, .Ratio] => some .Boolean
+  | .AtMost, [.Number, .Number] => some .Boolean
+  | .AtMost, [.Ratio, .Ratio] => some .Boolean
+  | .Greater, [.Number, .Number] => some .Boolean
+  | .Greater, [.Ratio, .Ratio] => some .Boolean
+  | .AtLeast, [.Number, .Number] => some .Boolean
+  | .AtLeast, [.Ratio, .Ratio] => some .Boolean
+  | _, _ => none
+
+theorem row_rowOf {op ts T} (h : Row op ts T) : rowOf op ts = some T := by
+  cases h with
+  | additive ho hk => rcases hk with rfl | rfl <;> simp at ho <;> rcases ho with rfl | rfl | rfl <;> rfl
+  | product hk => rcases hk with rfl | rfl <;> rfl
+  | productRight => rfl
+  | productRatio => rfl
+  | quotient hk hl => rcases hk with rfl | rfl <;> rcases hl with rfl | rfl <;> rfl
+  | absolute hk => rcases hk with rfl | rfl <;> rfl
+  | rounding ho hk => rcases hk with rfl | rfl <;> simp at ho <;> rcases ho with rfl | rfl | rfl <;> rfl
+  | stepping ho hk => rcases hk with rfl | rfl <;> simp at ho <;> rcases ho with rfl | rfl | rfl <;> rfl
+  | ordering ho hk =>
+    rcases hk with rfl | rfl <;> simp at ho <;> rcases ho with rfl | rfl | rfl | rfl <;> rfl
+  | is => simp [rowOf]
+  | not => rfl
+  | toNumber => rfl
+  | toRatio => rfl
+
+theorem rowOf_row {op ts T} (h : rowOf op ts = some T) : Row op ts T := by
+  unfold rowOf at h
+  split at h <;> first
+    | (injection h with h; subst h;
+       first
+       | exact .not | exact .toNumber | exact .toRatio | exact .productRight
+       | exact .productRatio | exact .product (.inl rfl) | exact .product (.inr rfl)
+       | exact .absolute (.inl rfl) | exact .absolute (.inr rfl)
+       | (refine .rounding ?_ (.inl rfl); decide) | (refine .rounding ?_ (.inr rfl); decide)
+       | (refine .stepping ?_ (.inl rfl); decide) | (refine .stepping ?_ (.inr rfl); decide)
+       | (refine .additive ?_ (.inl rfl); decide) | (refine .additive ?_ (.inr rfl); decide)
+       | (refine .ordering ?_ (.inl rfl); decide) | (refine .ordering ?_ (.inr rfl); decide)
+       | exact .quotient (.inl rfl) (.inl rfl) | exact .quotient (.inl rfl) (.inr rfl)
+       | exact .quotient (.inr rfl) (.inl rfl) | exact .quotient (.inr rfl) (.inr rfl))
+    | (split_ifs at h with hab; subst hab; injection h with h; subst h; exact .is)
+    | simp at h
+
+theorem row_iff {op ts T} : Row op ts T ↔ rowOf op ts = some T := ⟨row_rowOf, rowOf_row⟩
+
+theorem when_eq (b : Bool) (T : Ty) : operators.when b T = ok (if b then some T else none) := by
+  cases b <;> rfl
+
+theorem same_eq (a b : Ty) : operators.same a b = ok (decide (a = b)) := by
+  cases a <;> cases b <;> rfl
+
+theorem unary_eq (op : Operator) (a : Ty) : operators.unary op a = ok (rowOf op [a]) := by
+  cases op <;> cases a <;> simp [operators.unary, operators.is_numeric, same_eq, when_eq, rowOf]
+
+theorem binary_eq (op : Operator) (a b : Ty) : operators.binary op a b = ok (rowOf op [a, b]) := by
+  cases op <;> cases a <;> cases b <;>
+    simp [operators.binary, operators.is_numeric, operators.is_ordered, operators.both_numeric,
+      operators.product, same_eq, when_eq, rowOf]
+
+/-- `row` gives the row of the table. -/
+@[step]
+theorem row_spec (op : Operator) (ts : Slice Ty) :
+    operators.row op ts ⦃ r => r = rowOf op ts.val ⦄ := by
+  unfold operators.row
+  simp only
+  split_ifs with h1 h2
+  · have hl : ts.val.length = 1 := by scalar_tac
+    obtain ⟨a, ha⟩ := List.length_eq_one_iff.mp hl
+    step as ⟨x, hx⟩
+    have : x = a := by simpa [ha] using hx
+    rw [this, unary_eq, ha]
+    simp
+  · have hl : ts.val.length = 2 := by scalar_tac
+    obtain ⟨a, b, ha⟩ := List.length_eq_two.mp hl
+    step as ⟨x, hx⟩
+    step as ⟨y, hy⟩
+    have hxa : x = a := by simpa [ha] using hx
+    have hyb : y = b := by simpa [ha] using hy
+    rw [hxa, hyb, binary_eq, ha]
+    simp
+  · simp only [spec_ok]
+    have hl1 : ts.val.length ≠ 1 := by scalar_tac
+    have hl2 : ts.val.length ≠ 2 := by scalar_tac
+    match hts : ts.val with
+    | [] => cases op <;> rfl
+    | [a] => simp [hts] at hl1
+    | [a, b] => simp [hts] at hl2
+    | a :: b :: c :: l => cases op <;> simp [rowOf]
+
+/-- A term has one type. -/
+theorem hasType_unique {T T' : Ty} (h : HasType p e T) (h' : HasType p e T') : T = T' := by
+  induction hn : e.val using Nat.strong_induction_on generalizing e T T' with
+  | _ n ih =>
+    subst hn
+    have hlist : ∀ (es : List Usize), (∀ a ∈ es, a.val < e.val) → ∀ ts ts',
+        List.Forall₂ (HasType p) es ts → List.Forall₂ (HasType p) es ts' → ts = ts' := by
+      intro es hes
+      induction es with
+      | nil => intro ts ts' h1 h2; cases h1; cases h2; rfl
+      | cons a es ihe =>
+        intro ts ts' h1 h2
+        cases h1 with
+        | cons ha hr =>
+          cases h2 with
+          | cons ha' hr' =>
+            rw [ih _ (hes a List.mem_cons_self) ha ha' rfl,
+              ihe (fun x hx => hes x (List.mem_cons_of_mem _ hx)) _ _ hr hr']
+    cases h with
+    | boolean ht => exact ((hasType_boolean ht).mp h').symm
+    | number ht _ => exact ((hasType_number ht).mp h').2.symm
+    | ratio ht _ => exact ((hasType_ratio ht).mp h').2.symm
+    | parameter ht hd =>
+      obtain ⟨d, hd', rfl⟩ := (hasType_parameter ht).mp h'
+      rw [hd] at hd'
+      injection hd' with hd'
+      rw [hd']
+    | primitive ht hl hf hr =>
+      obtain ⟨-, ts, hf', hr'⟩ := (hasType_primitive ht).mp h'
+      rw [hlist _ hl _ _ hf hf'] at hr
+      have h1 := row_rowOf hr
+      rw [row_rowOf hr'] at h1
+      exact (Option.some.inj h1).symm
+    | junction ht _ _ => exact ((hasType_junction ht).mp h').2.2.symm
+    | choose ht hl hc hd hb =>
+      exact ih _ (hl _ (by simp [parts])) hd ((hasType_choose ht).mp h').2.2.1 rfl
+    | veto ht _ => exact ((hasType_veto ht).mp h').2.symm
+    | probe ht _ _ => exact ((hasType_probe ht).mp h').2.2.symm
 
 /-! ## What is found of a term -/
 
-/-- What is found of a term says which types it has. -/
-def FoundOk (p : Program) (e : Usize) : Found → Prop
-  | .Rejected => ¬ Typed p e
-  | .Any => ∀ T, HasType p e T
-  | .Ty t => ∀ T, HasType p e T ↔ T = t
+/-- What is found of a term says which type it has. -/
+def FoundOk (p : Program) (e : Usize) : Option Ty → Prop
+  | none => ¬ Typed p e
+  | some t => HasType p e t
 
 /-- What is found of the terms so far. -/
-structure Founds (p : Program) (found : List Found) : Prop where
+structure Founds (p : Program) (found : List (Option Ty)) : Prop where
   length : found.length ≤ p.terms.val.length
   ok : ∀ e : Usize, ∀ h : e.val < found.length, FoundOk p e found[e.val]
 
-theorem FoundOk.typed {f : Found} (h : FoundOk p e f) : Typed p e ↔ f ≠ .Rejected := by
+theorem FoundOk.typed {f : Option Ty} (h : FoundOk p e f) : Typed p e ↔ f ≠ none := by
   cases f with
-  | Rejected => simpa [FoundOk] using h
-  | Any => simpa using ⟨Ty.Boolean, h _⟩
-  | Ty t => simpa using ⟨t, (h t).mpr rfl⟩
+  | none => simpa [FoundOk] using h
+  | some t => simpa using ⟨t, h⟩
 
 @[step]
-theorem has_spec (f : Found) (T : Ty) (h : FoundOk p e f) :
+theorem has_spec (f : Option Ty) (T : Ty) (h : FoundOk p e f) :
     has f T ⦃ b => b = true ↔ HasType p e T ⦄ := by
   unfold has
   cases f with
-  | Rejected =>
+  | none =>
     simp only [spec_ok, Bool.false_eq_true, false_iff]
     exact fun ht => h ⟨T, ht⟩
-  | Any => simpa using h T
-  | Ty t => cases t; cases T; simpa using (h _).mpr rfl
+  | some t =>
+    simp only
+    step as ⟨b, hb⟩
+    rw [hb]
+    exact ⟨fun hx => hx ▸ h, fun ht => hasType_unique h ht⟩
 
 /-- What the parts of a term so far say. -/
 def PartsOk (p : Program) (n : Nat) (ps : List Usize) : Parts → Prop
@@ -110,7 +317,7 @@ def PartsOk (p : Program) (n : Nat) (ps : List Usize) : Parts → Prop
   | .OutOfScope => ∃ a ∈ ps, ¬ a.val < n
 
 @[step]
-theorem part_spec (found : Slice Found) (hf : Founds p found.val) (a : Usize) (ps : List Usize)
+theorem part_spec (found : Slice (Option Ty)) (hf : Founds p found.val) (a : Usize) (ps : List Usize)
     (before : Parts) (h : PartsOk p found.length ps before) :
     planning.part found a before ⦃ r => PartsOk p found.length (ps ++ [a]) r ⦄ := by
   unfold planning.part
@@ -139,18 +346,13 @@ theorem part_spec (found : Slice Found) (hf : Founds p found.val) (a : Usize) (p
       step as ⟨f, hfe⟩
       rw [← hfe] at hok
       cases f with
-      | Rejected =>
+      | none =>
         simp only [spec_ok, PartsOk, List.mem_append, List.mem_singleton]
         refine ⟨?_, a, Or.inr rfl, hok⟩
         rintro x (hx | rfl)
         · exact (h x hx).1
         · exact hi'
-      | Any =>
-        simp only [spec_ok, PartsOk, List.mem_append, List.mem_singleton]
-        rintro x (hx | rfl)
-        · exact h x hx
-        · exact ⟨hi', hok.typed.mpr (by simp)⟩
-      | Ty t =>
+      | some t =>
         simp only [spec_ok, PartsOk, List.mem_append, List.mem_singleton]
         rintro x (hx | rfl)
         · exact h x hx
@@ -159,7 +361,7 @@ theorem part_spec (found : Slice Found) (hf : Founds p found.val) (a : Usize) (p
       exact ⟨a, Or.inr rfl, by scalar_tac⟩
 
 @[step]
-theorem operand_parts_spec (found : Slice Found) (hf : Founds p found.val) (es : Slice Usize) :
+theorem operand_parts_spec (found : Slice (Option Ty)) (hf : Founds p found.val) (es : Slice Usize) :
     planning.operand_parts found es ⦃ r => PartsOk p found.length es.val r ⦄ := by
   unfold planning.operand_parts planning.operand_parts_loop
   apply loop.spec_decr_nat (measure := fun (q : Parts × Usize) => es.length - q.2.val)
@@ -180,7 +382,7 @@ theorem operand_parts_spec (found : Slice Found) (hf : Founds p found.val) (es :
 theorem append_two {α : Type} (l : List α) (a b : α) : l ++ [a, b] = l ++ [a] ++ [b] := by simp
 
 @[step]
-theorem branch_parts_spec (found : Slice Found) (hf : Founds p found.val) (bs : Slice Branch)
+theorem branch_parts_spec (found : Slice (Option Ty)) (hf : Founds p found.val) (bs : Slice Branch)
     (d : Usize) :
     planning.branch_parts found bs d ⦃ r => PartsOk p found.length
       (bs.val.flatMap (fun b => [b.condition, b.body]) ++ [d]) r ⦄ := by
@@ -229,9 +431,18 @@ theorem forall2_typed {es : List Usize} {ts : List Ty} (h : List.Forall₂ (HasT
   | nil => simp
   | cons ht _ ih => simpa using ⟨⟨_, ht⟩, ih⟩
 
+theorem forall2_unique {es : List Usize} {ts ts' : List Ty}
+    (h : List.Forall₂ (HasType p) es ts) (h' : List.Forall₂ (HasType p) es ts') : ts = ts' := by
+  induction h generalizing ts' with
+  | nil => cases h'; rfl
+  | cons ht _ ih =>
+    cases h' with
+    | cons ht' hr' => rw [hasType_unique ht ht', ih hr']
+
 variable {limits : Limits}
 
-/-- The failing premises of a primitive. -/
+/-! The failing premises, read from the term. -/
+
 theorem fails_primitive {op es pr} (h : p.terms.val[e.val]? = some (.Primitive op es)) :
     Fails p limits (.Term e) pr ↔
       pr = .Part ∧ (∃ a ∈ es.val, ¬ a.val < e.val) ∨
@@ -252,19 +463,188 @@ theorem fails_primitive {op es pr} (h : p.terms.val[e.val]? = some (.Primitive o
     · exact .part h hp
     · exact .operands h h1 h2 h3
 
-theorem fails_choose {d bs pr} (h : p.terms.val[e.val]? = some (.Choose d bs)) :
+theorem fails_junction {β es pr} (h : p.terms.val[e.val]? = some (.Junction β es)) :
     Fails p limits (.Term e) pr ↔
-      pr = .Part ∧ (∃ a ∈ parts (.Choose d bs), ¬ a.val < e.val) := by
+      pr = .Part ∧ (∃ a ∈ es.val, ¬ a.val < e.val) ∨
+      pr = .Junction ∧ (∀ a ∈ es.val, a.val < e.val) ∧ (∀ a ∈ es.val, Typed p a) ∧
+        ¬ ∀ a ∈ es.val, HasType p a .Boolean := by
   constructor
   · intro hf
     cases hf with
-    | part h' hp => rw [h] at h'; injection h' with h'; subst h'; exact ⟨rfl, hp⟩
+    | part h' hp => rw [h] at h'; injection h' with h'; subst h'; exact .inl ⟨rfl, hp⟩
+    | junction h' h1 h2 h3 =>
+      rw [h] at h'
+      injection h' with h'
+      injection h' with e1 e2
+      subst e1 e2
+      exact .inr ⟨rfl, h1, h2, h3⟩
+    | _ => simp_all
+  · rintro (⟨rfl, hp⟩ | ⟨rfl, h1, h2, h3⟩)
+    · exact .part h hp
+    · exact .junction h h1 h2 h3
+
+theorem fails_choose {d bs pr} (h : p.terms.val[e.val]? = some (.Choose d bs)) :
+    Fails p limits (.Term e) pr ↔
+      pr = .Part ∧ (∃ a ∈ parts (.Choose d bs), ¬ a.val < e.val) ∨
+      pr = .Condition ∧ (∀ a ∈ parts (.Choose d bs), a.val < e.val) ∧
+        (∀ a ∈ parts (.Choose d bs), Typed p a) ∧
+        (¬ ∀ b ∈ bs.val, HasType p b.condition .Boolean) ∨
+      pr = .Common ∧ (∀ a ∈ parts (.Choose d bs), a.val < e.val) ∧
+        (∀ a ∈ parts (.Choose d bs), Typed p a) ∧
+        (∀ b ∈ bs.val, HasType p b.condition .Boolean) ∧
+        ¬ ∃ T, HasType p d T ∧ ∀ b ∈ bs.val, HasType p b.body T := by
+  constructor
+  · intro hf
+    cases hf with
+    | part h' hp => rw [h] at h'; injection h' with h'; subst h'; exact .inl ⟨rfl, hp⟩
+    | condition h' h1 h2 h3 =>
+      rw [h] at h'
+      injection h' with h'
+      injection h' with e1 e2
+      subst e1 e2
+      exact .inr (.inl ⟨rfl, h1, h2, h3⟩)
+    | common h' h1 h2 h3 h4 =>
+      rw [h] at h'
+      injection h' with h'
+      injection h' with e1 e2
+      subst e1 e2
+      exact .inr (.inr ⟨rfl, h1, h2, h3, h4⟩)
+    | _ => simp_all
+  · rintro (⟨rfl, hp⟩ | ⟨rfl, h1, h2, h3⟩ | ⟨rfl, h1, h2, h3, h4⟩)
+    · exact .part h hp
+    · exact .condition h h1 h2 h3
+    · exact .common h h1 h2 h3 h4
+
+theorem fails_probe {a pr} (h : p.terms.val[e.val]? = some (.Probe a)) :
+    Fails p limits (.Term e) pr ↔ pr = .Part ∧ ¬ a.val < e.val := by
+  constructor
+  · intro hf
+    cases hf with
+    | part h' hp =>
+      rw [h] at h'; injection h' with h'; subst h'
+      simpa [parts] using hp
     | _ => simp_all
   · rintro ⟨rfl, hp⟩
-    exact .part h hp
+    exact .part h ⟨a, by simp [parts], hp⟩
+
+theorem fails_number {r pr} (h : p.terms.val[e.val]? = some (.Number r)) :
+    Fails p limits (.Term e) pr ↔ pr = .Literal ∧ ¬ Exact r := by
+  constructor
+  · intro hf
+    cases hf with
+    | part h' hp => rw [h] at h'; injection h' with h'; subst h'; simp [parts] at hp
+    | literal h' hx =>
+      rw [h] at h'
+      rcases h' with h' | h'
+      · injection h' with h'; injection h' with h'; subst h'; exact ⟨rfl, hx⟩
+      · simp at h'
+    | _ => simp_all
+  · rintro ⟨rfl, hp⟩
+    exact .literal (.inl h) hp
+
+theorem fails_ratio {r pr} (h : p.terms.val[e.val]? = some (.Ratio r)) :
+    Fails p limits (.Term e) pr ↔ pr = .Literal ∧ ¬ Exact r := by
+  constructor
+  · intro hf
+    cases hf with
+    | part h' hp => rw [h] at h'; injection h' with h'; subst h'; simp [parts] at hp
+    | literal h' hx =>
+      rw [h] at h'
+      rcases h' with h' | h'
+      · simp at h'
+      · injection h' with h'; injection h' with h'; subst h'; exact ⟨rfl, hx⟩
+    | _ => simp_all
+  · rintro ⟨rfl, hp⟩
+    exact .literal (.inr h) hp
+
+theorem fails_boolean {b pr} (h : p.terms.val[e.val]? = some (.Boolean b)) :
+    ¬ Fails p limits (.Term e) pr := by
+  intro hf
+  cases hf with
+  | part h' hp => rw [h] at h'; injection h' with h'; subst h'; simp [parts] at hp
+  | _ => simp_all
+
+theorem fails_parameter {x pr} (h : p.terms.val[e.val]? = some (.Parameter x)) :
+    Fails p limits (.Term e) pr ↔ pr = .Parameter ∧ ¬ x.val < p.parameters.val.length := by
+  constructor
+  · intro hf
+    cases hf with
+    | part h' hp => rw [h] at h'; injection h' with h'; subst h'; simp [parts] at hp
+    | parameter h' hx =>
+      rw [h] at h'; injection h' with h'; injection h' with h'; subst h'; exact ⟨rfl, hx⟩
+    | _ => simp_all
+  · rintro ⟨rfl, hp⟩
+    exact .parameter h hp
+
+theorem fails_veto {k m T pr} (h : p.terms.val[e.val]? = some (.Veto k m T)) :
+    Fails p limits (.Term e) pr ↔ pr = .Message ∧ ¬ m.val < p.messages.val := by
+  constructor
+  · intro hf
+    cases hf with
+    | part h' hp => rw [h] at h'; injection h' with h'; subst h'; simp [parts] at hp
+    | message h' hx =>
+      rw [h] at h'; injection h' with h'; injection h' with _ h' _; subst h'; exact ⟨rfl, hx⟩
+    | _ => simp_all
+  · rintro ⟨rfl, hp⟩
+    exact .message h hp
 
 @[step]
-theorem type_primitive_spec (found : Slice Found) (hf : Founds p found.val) (op : Operator)
+theorem typed_spec (T : Ty) : planning.typed T ⦃ r => r = .Found (some T) ⦄ := by
+  unfold planning.typed
+  simp
+
+theorem typed_when_spec (b : Bool) (T : Ty) (pr : Premise)
+    (h1 : b = true → HasType p e T ∧ ∀ pr', ¬ Fails p limits (.Term e) pr')
+    (h2 : b = false → ¬ Typed p e ∧ ∀ pr', Fails p limits (.Term e) pr' ↔ pr' = pr) :
+    planning.typed_when b T pr ⦃ r => TypingOk p limits e r ⦄ := by
+  unfold planning.typed_when
+  cases b with
+  | true =>
+    simp only [ite_true]
+    step as ⟨r, hr⟩
+    rw [hr]
+    exact h1 rfl
+  | false =>
+    simp only [Bool.false_eq_true, ite_false, spec_ok]
+    exact h2 rfl
+
+/-- The types of operands that are typed. -/
+theorem operand_types_spec (found : Slice (Option Ty)) (hf : Founds p found.val)
+    (es : Slice Usize) (hes : ∀ a ∈ es.val, a.val < found.val.length ∧ Typed p a) :
+    planning.operand_types found es ⦃ ts => List.Forall₂ (HasType p) es.val ts.val ⦄ := by
+  unfold planning.operand_types planning.operand_types_loop
+  apply loop.spec_decr_nat
+    (measure := fun (q : alloc.vec.Vec Ty × Usize) => es.val.length - q.2.val)
+    (inv := fun q => q.2.val ≤ es.val.length ∧
+      List.Forall₂ (HasType p) (es.val.take q.2.val) q.1.val)
+  · rintro ⟨ts, i⟩ ⟨hi, h⟩
+    unfold planning.operand_types_loop.body
+    simp only at hi h ⊢
+    split_ifs with hc
+    · have hi' : i.val < es.val.length := by scalar_tac
+      step as ⟨a, ha⟩
+      obtain ⟨hl, hty⟩ := hes a (ha ▸ List.getElem_mem hi')
+      have hok := hf.ok a hl
+      step as ⟨f, hfe⟩
+      rw [← hfe] at hok
+      cases f with
+      | none => exact absurd hty hok
+      | some T =>
+        unfold planning.with_type
+        have hlen := h.length_eq
+        rw [List.length_take] at hlen
+        have : ts.length < Usize.max := by scalar_tac
+        step as ⟨ts', hts'⟩
+        step as ⟨i', hi''⟩
+        refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+        rw [hi'', List.take_succ_eq_append_getElem hi', hts', ← ha]
+        exact List.rel_append h (.cons hok .nil)
+    · have : i.val = es.val.length := by scalar_tac
+      simpa [this] using h
+  · simp
+
+@[step]
+theorem type_primitive_spec (found : Slice (Option Ty)) (hf : Founds p found.val) (op : Operator)
     (es : alloc.vec.Vec Usize) (he : found.length = e.val)
     (h : p.terms.val[e.val]? = some (.Primitive op es)) :
     planning.type_primitive found op (alloc.vec.Vec.deref es) ⦃ r => TypingOk p limits e r ⦄ := by
@@ -298,9 +678,25 @@ theorem type_primitive_spec (found : Slice Found) (hf : Founds p found.val) (op 
     simp only [PartsOk] at hps
     have hscope : ∀ a ∈ es.val, a.val < e.val := fun a ha => (hps a ha).1
     have htyped : ∀ a ∈ es.val, Typed p a := fun a ha => (hps a ha).2
-    have hno : (¬ ∃ ts T, List.Forall₂ (HasType p) es.val ts ∧ Row op ts T) →
-        TypingOk p limits e (.Fails .Operands) := by
-      intro hno
+    have hot := operand_types_spec found hf (alloc.vec.Vec.deref es) (by
+      intro a ha
+      rw [deref_val] at ha
+      exact ⟨by rw [show found.val.length = e.val from he]; exact hscope a ha, htyped a ha⟩)
+    simp only
+    step with hot as ⟨ts, hts⟩
+    rw [deref_val] at hts
+    unfold planning.type_row
+    step as ⟨r, hr⟩
+    rw [deref_val] at hr
+    cases hrow : rowOf op ts.val with
+    | none =>
+      rw [hr, hrow]
+      simp only [spec_ok, TypingOk]
+      have hno : ¬ ∃ ts T, List.Forall₂ (HasType p) es.val ts ∧ Row op ts T := by
+        rintro ⟨ts', T, hts', hrw⟩
+        rw [forall2_unique hts' hts] at hrw
+        rw [row_rowOf hrw] at hrow
+        simp at hrow
       refine ⟨?_, fun pr => ?_⟩
       · rintro ⟨T, hT⟩
         exact hno ⟨_, T, ((hasType_primitive h).mp hT).2.choose_spec⟩
@@ -310,113 +706,194 @@ theorem type_primitive_spec (found : Slice Found) (hf : Founds p found.val) (op 
           · exact absurd (hscope b hb) hb'
           · rfl
         · rintro rfl; exact .inr ⟨rfl, hscope, htyped, hno⟩
-    cases op
-    simp only
-    split_ifs with hl
-    · have hl' : es.val.length = 1 := by
-        have := congrArg UScalar.val hl
-        simpa using this
-      obtain ⟨a, hes⟩ := List.length_eq_one_iff.mp hl'
-      have ha := hps a (by simp [hes])
-      step as ⟨a', ha'⟩
-      have haa : a' = a := by simpa [hes] using ha'
-      subst haa
-      have hok := hf.ok a' (by scalar_tac)
+    | some T =>
+      rw [hr, hrow]
+      simp only
+      step as ⟨r', hr'⟩
+      rw [hr']
+      have hrw := rowOf_row hrow
+      refine ⟨(hasType_primitive h).mpr ⟨hscope, ts.val, hts, hrw⟩, fun pr hpr => ?_⟩
+      rcases (fails_primitive h).mp hpr with ⟨rfl, c, hc, hc'⟩ | ⟨rfl, -, -, h3⟩
+      · exact hc' (hscope c hc)
+      · exact h3 ⟨ts.val, T, hts, hrw⟩
+
+/-- A loop over indices that checks a type. -/
+theorem all_have_spec (found : Slice (Option Ty)) (hf : Founds p found.val) (es : Slice Usize)
+    (hes : ∀ a ∈ es.val, a.val < found.val.length) (T : Ty) :
+    planning.all_have found es T ⦃ b => b = true ↔ ∀ a ∈ es.val, HasType p a T ⦄ := by
+  unfold planning.all_have planning.all_have_loop
+  apply loop.spec_decr_nat (measure := fun (q : Bool × Usize) => es.val.length - q.2.val)
+    (inv := fun q => q.2.val ≤ es.val.length ∧
+      (q.1 = true ↔ ∀ a ∈ es.val.take q.2.val, HasType p a T))
+  · rintro ⟨b, i⟩ ⟨hi, h⟩
+    unfold planning.all_have_loop.body
+    simp only at hi h ⊢
+    split_ifs with hc hb
+    · have hi' : i.val < es.val.length := by scalar_tac
+      step as ⟨a, ha⟩
+      have hl := hes a (ha ▸ List.getElem_mem hi')
+      have hok := hf.ok a hl
       step as ⟨f, hfe⟩
       rw [← hfe] at hok
-      step as ⟨b, hb⟩
-      split_ifs with hb'
-      · have hB := hb.mp hb'
-        simp only [spec_ok, TypingOk, FoundOk]
-        refine ⟨fun T => ?_, fun pr hpr => ?_⟩
-        · rw [hasType_primitive h]
-          constructor
-          · rintro ⟨-, ts, -, hr⟩; cases hr; trivial
-          · intro _
-            cases T
-            exact ⟨hscope, [.Boolean], by rw [hes]; exact .cons hB .nil, .not⟩
-        · rcases (fails_primitive h).mp hpr with ⟨rfl, c, hc, hc'⟩ | ⟨rfl, -, -, h3⟩
-          · exact hc' (hscope c hc)
-          · exact h3 ⟨[.Boolean], .Boolean, by rw [hes]; exact .cons hB .nil, .not⟩
-      · simp only [spec_ok]
-        apply hno
-        rintro ⟨ts, T, hts, hr⟩
-        cases hr
-        rw [hes] at hts
-        cases hts with
-        | cons h1 _ => exact hb' (hb.mpr h1)
-    · simp only [spec_ok]
-      apply hno
-      rintro ⟨ts, T, hts, hr⟩
-      cases hr
-      have := hts.length_eq
-      have h1 : (alloc.vec.Vec.deref es).len.val = 1 := by simpa using this
-      exact hl (by scalar_tac)
-
-/-- The types that what is found of a term stands for. -/
-def Covers : Found → Ty → Prop
-  | .Rejected, _ => False
-  | .Any, _ => True
-  | .Ty t, T => T = t
-
-theorem FoundOk.covers {f : Found} (h : FoundOk p e f) (T : Ty) : Covers f T ↔ HasType p e T := by
-  cases f with
-  | Rejected => exact ⟨False.elim, fun ht => h ⟨T, ht⟩⟩
-  | Any => exact ⟨fun _ => h T, fun _ => trivial⟩
-  | Ty t => exact (h T).symm
-
-theorem FoundOk.of_covers {f : Found} (h : ∀ T, Covers f T ↔ HasType p e T) : FoundOk p e f := by
-  cases f with
-  | Rejected => rintro ⟨T, ht⟩; exact (h T).mpr ht
-  | Any => exact fun T => (h T).mp trivial
-  | Ty t => exact fun T => (h T).symm
-
-@[step]
-theorem common_spec (a b : Found) :
-    planning.common a b ⦃ r => ∀ T, Covers r T ↔ Covers a T ∧ Covers b T ⦄ := by
-  unfold planning.common
-  cases a <;> cases b <;> simp [Covers]
-
-/-- What the bodies of a choice have in common. -/
-@[step]
-theorem common_body_spec (found : Slice Found) (hf : Founds p found.val) (bs : Slice Branch)
-    (d : Usize) (hd : d.val < found.length)
-    (hb : ∀ b ∈ bs.val, b.body.val < found.length) :
-    planning.common_body found bs d ⦃ r => ∀ T, Covers r T ↔
-        HasType p d T ∧ ∀ b ∈ bs.val, HasType p b.body T ⦄ := by
-  unfold planning.common_body planning.common_body_loop
-  have hok := hf.ok d hd
-  step as ⟨f, hfe⟩
-  rw [← hfe] at hok
-  apply loop.spec_decr_nat (measure := fun (q : Found × Usize) => bs.length - q.2.val)
-    (inv := fun q => q.2.val ≤ bs.length ∧
-      ∀ T, Covers q.1 T ↔ HasType p d T ∧ ∀ b ∈ bs.val.take q.2.val, HasType p b.body T)
-  · rintro ⟨all, i⟩ ⟨hi, h⟩
-    unfold planning.common_body_loop.body
-    simp only at hi h ⊢
-    split_ifs with hc
-    · step as ⟨b, hbe⟩
-      have hi' : i.val < bs.val.length := by scalar_tac
-      have hmem : b ∈ bs.val := hbe ▸ List.getElem_mem hi'
-      have hbok := hf.ok b.body (hb b hmem)
-      step as ⟨f', hf'⟩
-      rw [← hf'] at hbok
-      step as ⟨all', hall⟩
+      step as ⟨b', hb'⟩
       step as ⟨i', hi''⟩
-      refine ⟨by scalar_tac, fun T => ?_, by scalar_tac⟩
-      rw [hall, h, hbok.covers, hi'', List.take_succ_eq_append_getElem hi', ← hbe]
+      refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+      rw [hb', hi'', List.take_succ_eq_append_getElem hi', ← ha]
+      have := h.mp hb
       simp only [List.mem_append, List.mem_singleton]
       constructor
-      · rintro ⟨⟨h1, h2⟩, h3⟩
-        exact ⟨h1, fun x hx => hx.elim (h2 x) (fun hx => hx ▸ h3)⟩
-      · rintro ⟨h1, h2⟩
-        exact ⟨⟨h1, fun x hx => h2 x (.inl hx)⟩, h2 b (.inr rfl)⟩
+      · rintro hw x (hx | rfl)
+        · exact this x hx
+        · exact hw
+      · intro hx; exact hx a (.inr rfl)
+    · simp only [spec_ok]
+      constructor
+      · intro hx; exact absurd hx hb
+      · intro hx; exact h.mpr (fun a ha => hx a (List.mem_of_mem_take ha))
+    · have : i.val = es.val.length := by scalar_tac
+      simpa [this] using h
+  · simp
+
+theorem conditions_have_spec (found : Slice (Option Ty)) (hf : Founds p found.val)
+    (bs : Slice Branch) (hbs : ∀ b ∈ bs.val, b.condition.val < found.val.length) (T : Ty) :
+    planning.conditions_have found bs T ⦃ r => r = true ↔
+      ∀ b ∈ bs.val, HasType p b.condition T ⦄ := by
+  unfold planning.conditions_have planning.conditions_have_loop
+  apply loop.spec_decr_nat (measure := fun (q : Bool × Usize) => bs.val.length - q.2.val)
+    (inv := fun q => q.2.val ≤ bs.val.length ∧
+      (q.1 = true ↔ ∀ b ∈ bs.val.take q.2.val, HasType p b.condition T))
+  · rintro ⟨b, i⟩ ⟨hi, h⟩
+    unfold planning.conditions_have_loop.body
+    simp only at hi h ⊢
+    split_ifs with hc hb
+    · have hi' : i.val < bs.val.length := by scalar_tac
+      step as ⟨a, ha⟩
+      have hl := hbs a (ha ▸ List.getElem_mem hi')
+      have hok := hf.ok a.condition hl
+      step as ⟨f, hfe⟩
+      rw [← hfe] at hok
+      step as ⟨b', hb'⟩
+      step as ⟨i', hi''⟩
+      refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+      rw [hb', hi'', List.take_succ_eq_append_getElem hi', ← ha]
+      have := h.mp hb
+      simp only [List.mem_append, List.mem_singleton]
+      constructor
+      · rintro hw x (hx | rfl)
+        · exact this x hx
+        · exact hw
+      · intro hx; exact hx a (.inr rfl)
+    · simp only [spec_ok]
+      constructor
+      · intro hx; exact absurd hx hb
+      · intro hx; exact h.mpr (fun a ha => hx a (List.mem_of_mem_take ha))
     · have : i.val = bs.val.length := by scalar_tac
-      simpa only [spec_ok, this, List.take_length] using h
-  · exact ⟨by scalar_tac, fun T => by simpa using hok.covers T⟩
+      simpa [this] using h
+  · simp
+
+theorem bodies_have_spec (found : Slice (Option Ty)) (hf : Founds p found.val)
+    (bs : Slice Branch) (hbs : ∀ b ∈ bs.val, b.body.val < found.val.length) (T : Ty) :
+    planning.bodies_have found bs T ⦃ r => r = true ↔ ∀ b ∈ bs.val, HasType p b.body T ⦄ := by
+  unfold planning.bodies_have planning.bodies_have_loop
+  apply loop.spec_decr_nat (measure := fun (q : Bool × Usize) => bs.val.length - q.2.val)
+    (inv := fun q => q.2.val ≤ bs.val.length ∧
+      (q.1 = true ↔ ∀ b ∈ bs.val.take q.2.val, HasType p b.body T))
+  · rintro ⟨b, i⟩ ⟨hi, h⟩
+    unfold planning.bodies_have_loop.body
+    simp only at hi h ⊢
+    split_ifs with hc hb
+    · have hi' : i.val < bs.val.length := by scalar_tac
+      step as ⟨a, ha⟩
+      have hl := hbs a (ha ▸ List.getElem_mem hi')
+      have hok := hf.ok a.body hl
+      step as ⟨f, hfe⟩
+      rw [← hfe] at hok
+      step as ⟨b', hb'⟩
+      step as ⟨i', hi''⟩
+      refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+      rw [hb', hi'', List.take_succ_eq_append_getElem hi', ← ha]
+      have := h.mp hb
+      simp only [List.mem_append, List.mem_singleton]
+      constructor
+      · rintro hw x (hx | rfl)
+        · exact this x hx
+        · exact hw
+      · intro hx; exact hx a (.inr rfl)
+    · simp only [spec_ok]
+      constructor
+      · intro hx; exact absurd hx hb
+      · intro hx; exact h.mpr (fun a ha => hx a (List.mem_of_mem_take ha))
+    · have : i.val = bs.val.length := by scalar_tac
+      simpa [this] using h
+  · simp
 
 @[step]
-theorem type_choose_spec (found : Slice Found) (hf : Founds p found.val) (d : Usize)
+theorem type_junction_spec (found : Slice (Option Ty)) (hf : Founds p found.val) {β : Bool}
+    (es : alloc.vec.Vec Usize) (he : found.length = e.val)
+    (h : p.terms.val[e.val]? = some (.Junction β es)) :
+    planning.type_junction found (alloc.vec.Vec.deref es) ⦃ r => TypingOk p limits e r ⦄ := by
+  unfold planning.type_junction
+  step as ⟨ps, hps⟩
+  rw [deref_val, he] at hps
+  cases ps with
+  | OutOfScope =>
+    obtain ⟨a, ha, hn⟩ := hps
+    simp only [spec_ok, TypingOk]
+    refine ⟨?_, fun pr => ?_⟩
+    · rintro ⟨T, hT⟩
+      exact hn (((hasType_junction h).mp hT).1 a ha)
+    · rw [fails_junction h]
+      constructor
+      · rintro (⟨rfl, -⟩ | ⟨-, h1, -⟩)
+        · rfl
+        · exact absurd (h1 a ha) hn
+      · rintro rfl; exact .inl ⟨rfl, a, ha, hn⟩
+  | Rejected =>
+    obtain ⟨h1, a, ha, hn⟩ := hps
+    simp only [spec_ok, TypingOk, FoundOk]
+    refine ⟨?_, fun pr hpr => ?_⟩
+    · rintro ⟨T, hT⟩
+      exact hn ⟨_, ((hasType_junction h).mp hT).2.1 a ha⟩
+    · rcases (fails_junction h).mp hpr with ⟨rfl, b, hb, hb'⟩ | ⟨rfl, -, h2, -⟩
+      · exact hb' (h1 b hb)
+      · exact hn (h2 a ha)
+  | Typed =>
+    simp only [PartsOk] at hps
+    have hscope : ∀ a ∈ es.val, a.val < e.val := fun a ha => (hps a ha).1
+    have htyped : ∀ a ∈ es.val, Typed p a := fun a ha => (hps a ha).2
+    have hah := all_have_spec found hf (alloc.vec.Vec.deref es) (by
+      intro a ha
+      rw [deref_val] at ha
+      rw [show found.val.length = e.val from he]; exact hscope a ha) .Boolean
+    simp only
+    step with hah as ⟨b, hb⟩
+    rw [deref_val] at hb
+    apply typed_when_spec
+    · intro hbt
+      refine ⟨(hasType_junction h).mpr ⟨hscope, hb.mp hbt, rfl⟩, fun pr hpr => ?_⟩
+      rcases (fails_junction h).mp hpr with ⟨-, c, hc, hc'⟩ | ⟨-, -, -, h3⟩
+      · exact hc' (hscope c hc)
+      · exact h3 (hb.mp hbt)
+    · intro hbf
+      have hno : ¬ ∀ a ∈ es.val, HasType p a .Boolean := fun hx => by
+        rw [hb.mpr hx] at hbf; simp at hbf
+      refine ⟨?_, fun pr => ?_⟩
+      · rintro ⟨T, hT⟩
+        exact hno ((hasType_junction h).mp hT).2.1
+      · rw [fails_junction h]
+        constructor
+        · rintro (⟨-, c, hc, hc'⟩ | ⟨rfl, -⟩)
+          · exact absurd (hscope c hc) hc'
+          · rfl
+        · rintro rfl; exact .inr ⟨rfl, hscope, htyped, hno⟩
+
+theorem mem_parts_choose {d : Usize} {bs : alloc.vec.Vec Branch} {a : Usize} :
+    a ∈ parts (.Choose d bs) ↔ a = d ∨ ∃ b ∈ bs.val, a = b.condition ∨ a = b.body := by
+  simp only [parts, List.mem_append, List.mem_flatMap, List.mem_cons, List.not_mem_nil, or_false]
+  exact or_comm
+
+@[step]
+theorem type_choose_spec (found : Slice (Option Ty)) (hf : Founds p found.val) (d : Usize)
     (bs : alloc.vec.Vec Branch) (he : found.length = e.val)
     (h : p.terms.val[e.val]? = some (.Choose d bs)) :
     planning.type_choose found d (alloc.vec.Vec.deref bs) ⦃ r => TypingOk p limits e r ⦄ := by
@@ -434,114 +911,196 @@ theorem type_choose_spec (found : Slice Found) (hf : Founds p found.val) (d : Us
     · rintro ⟨T, hT⟩
       exact hn (((hasType_choose h).mp hT).1 a ha)
     · rw [fails_choose h]
-      exact ⟨fun hx => hx.1, fun hx => ⟨hx, a, ha, hn⟩⟩
+      constructor
+      · rintro (⟨rfl, -⟩ | ⟨-, h1, -⟩ | ⟨-, h1, -⟩)
+        · rfl
+        · exact absurd (h1 a ha) hn
+        · exact absurd (h1 a ha) hn
+      · rintro rfl; exact .inl ⟨rfl, a, ha, hn⟩
   | Rejected =>
     obtain ⟨h1, a, ha, hn⟩ := hps
     simp only [spec_ok, TypingOk, FoundOk]
     refine ⟨?_, fun pr hpr => ?_⟩
     · rintro ⟨T, hT⟩
-      obtain ⟨-, hd, hc, hb⟩ := (hasType_choose h).mp hT
+      obtain ⟨-, hc, hd, hb⟩ := (hasType_choose h).mp hT
       apply hn
-      simp only [parts, List.mem_append, List.mem_flatMap, List.mem_cons, List.not_mem_nil,
-        or_false] at ha
-      rcases ha with ⟨b, hbm, rfl | rfl⟩ | rfl
+      rcases mem_parts_choose.mp ha with rfl | ⟨b, hbm, rfl | rfl⟩
+      · exact ⟨_, hd⟩
       · exact ⟨_, hc b hbm⟩
       · exact ⟨_, hb b hbm⟩
-      · exact ⟨_, hd⟩
-    · obtain ⟨-, b, hb, hb'⟩ := (fails_choose h).mp hpr
-      exact hb' (h1 b hb)
+    · rcases (fails_choose h).mp hpr with ⟨-, b, hb, hb'⟩ | ⟨-, -, h2, -⟩ | ⟨-, -, h2, -⟩
+      · exact hb' (h1 b hb)
+      · exact hn (h2 a ha)
+      · exact hn (h2 a ha)
   | Typed =>
-    have hpd : d ∈ parts (.Choose d bs) := by simp [parts]
-    have hpc : ∀ b ∈ bs.val, b.condition ∈ parts (.Choose d bs) := by
+    simp only [PartsOk] at hps
+    have hscope : ∀ a ∈ parts (.Choose d bs), a.val < e.val := fun a ha => (hps a ha).1
+    have htyped : ∀ a ∈ parts (.Choose d bs), Typed p a := fun a ha => (hps a ha).2
+    have hlen : found.val.length = e.val := he
+    have hch := conditions_have_spec found hf (alloc.vec.Vec.deref bs) (by
       intro b hb
-      simp only [parts, List.mem_append, List.mem_flatMap, List.mem_cons]
-      exact .inl ⟨b, hb, .inl rfl⟩
-    have hpb : ∀ b ∈ bs.val, b.body ∈ parts (.Choose d bs) := by
-      intro b hb
-      simp only [parts, List.mem_append, List.mem_flatMap, List.mem_cons]
-      exact .inl ⟨b, hb, .inr (.inl rfl)⟩
-    have hd' : d.val < found.length := by rw [he]; exact (hps d hpd).1
-    have hb' : ∀ b ∈ (alloc.vec.Vec.deref bs).val, b.body.val < found.length := by
-      intro b hb
-      rw [he]
-      exact (hps _ (hpb b (by simpa using hb))).1
-    step as ⟨f, hfe⟩
-    refine ⟨FoundOk.of_covers fun T => ?_, fun pr hpr => ?_⟩
-    · rw [hfe T, hasType_choose h, deref_val]
-      constructor
-      · rintro ⟨h1, h2⟩
-        refine ⟨fun a ha => (hps a ha).1, h1, fun b hb => ?_, h2⟩
-        obtain ⟨T', hT'⟩ := (hps _ (hpc b hb)).2
-        cases T'
-        exact hT'
-      · rintro ⟨-, h1, -, h2⟩; exact ⟨h1, h2⟩
-    · obtain ⟨-, b, hb, hb'⟩ := (fails_choose h).mp hpr
-      exact hb' (hps b hb).1
+      rw [deref_val] at hb
+      rw [hlen]
+      exact hscope _ (mem_parts_choose.mpr (.inr ⟨b, hb, .inl rfl⟩))) .Boolean
+    simp only
+    step with hch as ⟨cs, hcs⟩
+    rw [deref_val] at hcs
+    split_ifs with hcb
+    · have hcond := hcs.mp hcb
+      unfold planning.type_bodies
+      have hd : d.val < found.val.length := by
+        rw [hlen]; exact hscope _ (mem_parts_choose.mpr (.inl rfl))
+      have hok := hf.ok d hd
+      step as ⟨f, hfe⟩
+      rw [← hfe] at hok
+      cases f with
+      | none => exact absurd (htyped d (mem_parts_choose.mpr (.inl rfl))) hok
+      | some T =>
+        have hdT : HasType p d T := hok
+        have hbh := bodies_have_spec found hf (alloc.vec.Vec.deref bs) (by
+          intro b hb
+          rw [deref_val] at hb
+          rw [hlen]
+          exact hscope _ (mem_parts_choose.mpr (.inr ⟨b, hb, .inr rfl⟩))) T
+        simp only
+        step with hbh as ⟨b, hb⟩
+        rw [deref_val] at hb
+        apply typed_when_spec
+        · intro hbt
+          refine ⟨(hasType_choose h).mpr ⟨hscope, hcond, hdT, hb.mp hbt⟩, fun pr hpr => ?_⟩
+          rcases (fails_choose h).mp hpr with ⟨-, c, hc, hc'⟩ | ⟨-, -, -, h3⟩ | ⟨-, -, -, -, h3⟩
+          · exact hc' (hscope c hc)
+          · exact h3 hcond
+          · exact h3 ⟨T, hdT, hb.mp hbt⟩
+        · intro hbf
+          have hno : ¬ ∃ T, HasType p d T ∧ ∀ b ∈ bs.val, HasType p b.body T := by
+            rintro ⟨T', hT', hall⟩
+            rw [← hasType_unique hdT hT'] at hall
+            rw [hb.mpr hall] at hbf
+            simp at hbf
+          refine ⟨?_, fun pr => ?_⟩
+          · rintro ⟨T', hT'⟩
+            exact hno ⟨T', ((hasType_choose h).mp hT').2.2⟩
+          · rw [fails_choose h]
+            constructor
+            · rintro (⟨-, c, hc, hc'⟩ | ⟨-, -, -, h3⟩ | ⟨rfl, -⟩)
+              · exact absurd (hscope c hc) hc'
+              · exact absurd hcond h3
+              · rfl
+            · rintro rfl; exact .inr (.inr ⟨rfl, hscope, htyped, hcond, hno⟩)
+    · have hno : ¬ ∀ b ∈ bs.val, HasType p b.condition .Boolean := fun hx => hcb (hcs.mpr hx)
+      simp only [spec_ok, TypingOk]
+      refine ⟨?_, fun pr => ?_⟩
+      · rintro ⟨T, hT⟩
+        exact hno ((hasType_choose h).mp hT).2.1
+      · rw [fails_choose h]
+        constructor
+        · rintro (⟨-, c, hc, hc'⟩ | ⟨rfl, -⟩ | ⟨-, -, -, h3, -⟩)
+          · exact absurd (hscope c hc) hc'
+          · rfl
+          · exact absurd h3 hno
+        · rintro rfl; exact .inr (.inl ⟨rfl, hscope, htyped, hno⟩)
 
 @[step]
-theorem type_term_spec (found : Slice Found) (hf : Founds p found.val) (t : Term)
+theorem type_probe_spec (found : Slice (Option Ty)) (hf : Founds p found.val) (a : Usize)
+    (he : found.length = e.val) (h : p.terms.val[e.val]? = some (.Probe a)) :
+    planning.type_probe found a ⦃ r => TypingOk p limits e r ⦄ := by
+  unfold planning.type_probe
+  have hpt := part_spec found hf a [] .Typed (by simp [PartsOk])
+  step with hpt as ⟨ps, hps⟩
+  rw [he] at hps
+  cases ps with
+  | OutOfScope =>
+    simp only [PartsOk, List.nil_append, List.mem_singleton, exists_eq_left] at hps
+    simp only [spec_ok, TypingOk]
+    refine ⟨?_, fun pr => ?_⟩
+    · rintro ⟨T, hT⟩
+      exact hps ((hasType_probe h).mp hT).1
+    · rw [fails_probe h]
+      exact ⟨fun hx => hx.1, fun hx => ⟨hx, hps⟩⟩
+  | Rejected =>
+    simp only [PartsOk, List.nil_append, List.mem_singleton, forall_eq, exists_eq_left] at hps
+    simp only [spec_ok, TypingOk, FoundOk]
+    refine ⟨?_, fun pr hpr => ?_⟩
+    · rintro ⟨T, hT⟩
+      exact hps.2 ((hasType_probe h).mp hT).2.1
+    · exact ((fails_probe h).mp hpr).2 hps.1
+  | Typed =>
+    simp only [PartsOk, List.nil_append, List.mem_singleton, forall_eq] at hps
+    simp only
+    step as ⟨r, hr⟩
+    rw [hr]
+    refine ⟨(hasType_probe h).mpr ⟨hps.1, hps.2, rfl⟩, fun pr hpr => ?_⟩
+    exact ((fails_probe h).mp hpr).2 hps.1
+
+@[step]
+theorem type_term_spec (found : Slice (Option Ty)) (hf : Founds p found.val) (t : Term)
     (he : found.length = e.val) (h : p.terms.val[e.val]? = some t) :
     planning.type_term (alloc.vec.Vec.deref p.parameters) p.messages found t
       ⦃ r => TypingOk p limits e r ⦄ := by
   unfold planning.type_term
   cases t with
   | Boolean b =>
-    simp only [spec_ok, TypingOk, FoundOk]
-    refine ⟨fun T => by simpa using hasType_boolean (T := T) h, fun pr hpr => ?_⟩
-    cases hpr <;> simp_all [parts]
-  | Parameter x =>
     simp only
+    step as ⟨r, hr⟩
+    rw [hr]
+    exact ⟨.boolean h, fun pr => fails_boolean h⟩
+  | Number q =>
+    simp only
+    step as ⟨b, hb⟩
+    apply typed_when_spec
+    · intro hbt
+      exact ⟨.number h (hb.mp hbt), fun pr hpr => ((fails_number h).mp hpr).2 (hb.mp hbt)⟩
+    · intro hbf
+      have hno : ¬ Exact q := fun hx => by rw [hb.mpr hx] at hbf; simp at hbf
+      refine ⟨?_, fun pr => ?_⟩
+      · rintro ⟨T, hT⟩; exact hno ((hasType_number h).mp hT).1
+      · rw [fails_number h]; exact ⟨fun hx => hx.1, fun hx => ⟨hx, hno⟩⟩
+  | Ratio q =>
+    simp only
+    step as ⟨b, hb⟩
+    apply typed_when_spec
+    · intro hbt
+      exact ⟨.ratio h (hb.mp hbt), fun pr hpr => ((fails_ratio h).mp hpr).2 (hb.mp hbt)⟩
+    · intro hbf
+      have hno : ¬ Exact q := fun hx => by rw [hb.mpr hx] at hbf; simp at hbf
+      refine ⟨?_, fun pr => ?_⟩
+      · rintro ⟨T, hT⟩; exact hno ((hasType_ratio h).mp hT).1
+      · rw [fails_ratio h]; exact ⟨fun hx => hx.1, fun hx => ⟨hx, hno⟩⟩
+  | Parameter x =>
+    simp only [planning.type_parameter]
     split_ifs with hx
     · have hx' : x.val < p.parameters.val.length := by simpa using hx
       step as ⟨d, hd⟩
       have hd' : p.parameters.val[x.val]? = some d := by
         rw [hd, List.getElem?_eq_getElem hx']
         simp
-      simp only [TypingOk, FoundOk]
-      refine ⟨fun T => ?_, fun pr hpr => ?_⟩
-      · rw [hasType_parameter h, hd']
-        simp
-      · cases hpr with
-        | parameter h' hn =>
-          rw [h] at h'; injection h' with h'; injection h' with h'; subst h'
-          exact hn hx'
-        | part h' hp => rw [h] at h'; injection h' with h'; subst h'; simp [parts] at hp
-        | _ => simp_all
+      step as ⟨r, hr⟩
+      rw [hr]
+      exact ⟨.parameter h hd', fun pr hpr => ((fails_parameter h).mp hpr).2 hx'⟩
     · have hx' : ¬ x.val < p.parameters.val.length := by
         simpa using hx
       simp only [spec_ok, TypingOk]
-      refine ⟨?_, fun pr => ⟨fun hpr => ?_, ?_⟩⟩
+      refine ⟨?_, fun pr => ?_⟩
       · rintro ⟨T, hT⟩
         obtain ⟨d, hd, -⟩ := (hasType_parameter h).mp hT
         exact hx' (List.getElem?_eq_some_iff.mp hd).1
-      · cases hpr with
-        | parameter h' hn => rfl
-        | part h' hp => rw [h] at h'; injection h' with h'; subst h'; simp [parts] at hp
-        | _ => simp_all
-      · rintro rfl; exact .parameter h hx'
+      · rw [fails_parameter h]; exact ⟨fun hx => hx.1, fun hx => ⟨hx, hx'⟩⟩
   | Primitive op es => exact type_primitive_spec found hf op es he h
+  | Junction β es => exact type_junction_spec found hf es he h
   | Choose d bs => exact type_choose_spec found hf d bs he h
-  | Veto k m =>
+  | Veto k m T =>
     simp only
-    split_ifs with hm
-    · simp only [spec_ok, TypingOk, FoundOk]
-      refine ⟨fun T => (hasType_veto h).mpr (by scalar_tac), fun pr hpr => ?_⟩
-      cases hpr with
-      | message h' hn =>
-        rw [h] at h'; injection h' with h'; injection h' with _ h'; subst h'
-        exact hn (by scalar_tac)
-      | part h' hp => rw [h] at h'; injection h' with h'; subst h'; simp [parts] at hp
-      | _ => simp_all
-    · have hm' : ¬ m.val < p.messages.val := by scalar_tac
-      simp only [spec_ok, TypingOk]
-      refine ⟨?_, fun pr => ⟨fun hpr => ?_, ?_⟩⟩
-      · rintro ⟨T, hT⟩
-        exact hm' ((hasType_veto h).mp hT)
-      · cases hpr with
-        | message h' hn => rfl
-        | part h' hp => rw [h] at h'; injection h' with h'; subst h'; simp [parts] at hp
-        | _ => simp_all
-      · rintro rfl; exact .message h hm'
+    apply typed_when_spec
+    · intro hbt
+      have hm : m.val < p.messages.val := by simpa using hbt
+      exact ⟨.veto h hm, fun pr hpr => ((fails_veto h).mp hpr).2 hm⟩
+    · intro hbf
+      have hm : ¬ m.val < p.messages.val := by simpa using hbf
+      refine ⟨?_, fun pr => ?_⟩
+      · rintro ⟨T, hT⟩; exact hm ((hasType_veto h).mp hT).1
+      · rw [fails_veto h]; exact ⟨fun hx => hx.1, fun hx => ⟨hx, hm⟩⟩
+  | Probe a => exact type_probe_spec found hf a he h
 
 /-- Where checking the terms stands: the first `n` terms are checked. -/
 structure Checking (p : Program) (limits : Limits) (n : Nat) (c : Checked) : Prop where
@@ -552,7 +1111,7 @@ structure Checking (p : Program) (limits : Limits) (n : Nat) (c : Checked) : Pro
   mem : ∀ r, r ∈ c.rejections.val ↔ ∃ e : Usize, e.val < n ∧ r.site = .Term e ∧
     Fails p limits (.Term e) r.premise
 
-theorem Founds.push {found : List Found} (h : Founds p found) {f : Found}
+theorem Founds.push {found : List (Option Ty)} (h : Founds p found) {f : Option Ty}
     (he : found.length = e.val) (hlt : e.val < p.terms.val.length) (hf : FoundOk p e f) :
     Founds p (found ++ [f]) where
   length := by simp; omega
@@ -695,13 +1254,10 @@ theorem check_outlet_spec (hs : Sized p) (c : Checked) (i : Usize)
       simp only [deref_val] at hf
       rw [← hf] at hok
       cases f with
-      | Rejected =>
+      | none =>
         have : ¬ Typed p o.body := hok
         simp [this, ← hlen, hb']
-      | Any =>
-        have : HasType p o.body o.declared := hok _
-        simp [this, ← hlen, hb']
-      | Ty t =>
+      | some t =>
         simp only
         step as ⟨b, hb⟩
         rw [hb]
@@ -780,6 +1336,18 @@ theorem check_outlets_spec (hs : Sized p) (c : Checked)
     rw [h.mem]
     simp
 
+theorem fails_term_scope {pr : Premise} (h : Fails p limits (.Term e) pr) :
+    e.val < p.terms.val.length := by
+  cases h with
+  | literal h' _ => rcases h' with h' | h' <;> exact (List.getElem?_eq_some_iff.mp h').1
+  | part h' _ => exact (List.getElem?_eq_some_iff.mp h').1
+  | parameter h' _ => exact (List.getElem?_eq_some_iff.mp h').1
+  | message h' _ => exact (List.getElem?_eq_some_iff.mp h').1
+  | operands h' _ _ _ => exact (List.getElem?_eq_some_iff.mp h').1
+  | junction h' _ _ _ => exact (List.getElem?_eq_some_iff.mp h').1
+  | condition h' _ _ _ => exact (List.getElem?_eq_some_iff.mp h').1
+  | common h' _ _ _ _ => exact (List.getElem?_eq_some_iff.mp h').1
+
 theorem reported_steps (hs : Sized p) {r : Rejection} :
     Reported p limits r ↔
       (∃ e : Usize, e.val < p.terms.val.length ∧ r.site = .Term e ∧
@@ -791,15 +1359,16 @@ theorem reported_steps (hs : Sized p) {r : Rejection} :
   simp only [Reported, ite_eq_left hs, Rejection.mk.injEq]
   constructor
   · intro hf
-    cases hf with
-    | steps h => exact .inr (.inr ⟨⟨rfl, rfl⟩, h⟩)
-    | declared h' h => exact .inr (.inl ⟨_, (List.getElem?_eq_some_iff.mp h').1, rfl,
-        .declared h' h⟩)
-    | part h' h => exact .inl ⟨_, (List.getElem?_eq_some_iff.mp h').1, rfl, .part h' h⟩
-    | parameter h' h => exact .inl ⟨_, (List.getElem?_eq_some_iff.mp h').1, rfl, .parameter h' h⟩
-    | message h' h => exact .inl ⟨_, (List.getElem?_eq_some_iff.mp h').1, rfl, .message h' h⟩
-    | operands h' h1 h2 h3 => exact .inl ⟨_, (List.getElem?_eq_some_iff.mp h').1, rfl,
-        .operands h' h1 h2 h3⟩
+    cases site with
+    | Term e => exact .inl ⟨e, fails_term_scope hf, rfl, hf⟩
+    | Outlet i =>
+      right; left
+      refine ⟨i, ?_, rfl, hf⟩
+      cases hf with
+      | declared h' h => exact (List.getElem?_eq_some_iff.mp h').1
+    | Program =>
+      cases hf with
+      | steps h => exact .inr (.inr ⟨⟨rfl, rfl⟩, h⟩)
   · rintro (⟨e, -, rfl, h⟩ | ⟨i, -, rfl, h⟩ | ⟨⟨rfl, rfl⟩, h⟩)
     · exact h
     · exact h
@@ -908,7 +1477,15 @@ theorem typed_of_parts {t : Term} (h : p.terms.val[e.val]? = some t)
     obtain ⟨a, ha, hn⟩ := hx
     exact hno _ (.part h ⟨a, ha, by omega⟩)
   cases t with
-  | Boolean b => exact ⟨_, .literal h⟩
+  | Boolean b => exact ⟨_, .boolean h⟩
+  | Number q =>
+    by_cases hq : Exact q
+    · exact ⟨_, .number h hq⟩
+    · exact absurd (.literal (.inl h) hq) (hno _)
+  | Ratio q =>
+    by_cases hq : Exact q
+    · exact ⟨_, .ratio h hq⟩
+    · exact absurd (.literal (.inr h) hq) (hno _)
   | Parameter x =>
     by_cases hx : x.val < p.parameters.val.length
     · exact ⟨_, .parameter h (List.getElem?_eq_getElem hx)⟩
@@ -918,54 +1495,76 @@ theorem typed_of_parts {t : Term} (h : p.terms.val[e.val]? = some t)
     · obtain ⟨ts, T, hf, hr⟩ := hx
       exact ⟨T, .primitive h hs hf hr⟩
     · exact absurd (.operands h hs hp hx) (hno _)
+  | Junction β es =>
+    by_cases hx : ∀ a ∈ es.val, HasType p a .Boolean
+    · exact ⟨_, .junction h hs hx⟩
+    · exact absurd (.junction h hs hp hx) (hno _)
   | Choose d bs =>
-    refine ⟨.Boolean, (hasType_choose h).mpr ⟨hs, ?_, ?_, ?_⟩⟩
-    · obtain ⟨T, hT⟩ := hp d (by simp [parts])
-      cases T; exact hT
-    · intro b hb
-      obtain ⟨T, hT⟩ := hp b.condition (by
-        simp only [parts, List.mem_append, List.mem_flatMap, List.mem_cons]
-        exact .inl ⟨b, hb, .inl rfl⟩)
-      cases T; exact hT
-    · intro b hb
-      obtain ⟨T, hT⟩ := hp b.body (by
-        simp only [parts, List.mem_append, List.mem_flatMap, List.mem_cons]
-        exact .inl ⟨b, hb, .inr (.inl rfl)⟩)
-      cases T; exact hT
-  | Veto k m =>
+    by_cases hc : ∀ b ∈ bs.val, HasType p b.condition .Boolean
+    · by_cases hx : ∃ T, HasType p d T ∧ ∀ b ∈ bs.val, HasType p b.body T
+      · obtain ⟨T, hd, hb⟩ := hx
+        exact ⟨T, .choose h hs hc hd hb⟩
+      · exact absurd (.common h hs hp hc hx) (hno _)
+    · exact absurd (.condition h hs hp hc) (hno _)
+  | Veto k m T =>
     by_cases hm : m.val < p.messages.val
-    · exact ⟨.Boolean, .veto h hm⟩
+    · exact ⟨T, .veto h hm⟩
     · exact absurd (.message h hm) (hno _)
+  | Probe a =>
+    obtain ⟨T, hT⟩ := hp a (by simp [parts])
+    exact ⟨_, .probe h (hs a (by simp [parts])) hT⟩
 
 theorem hasType_scope {T : Ty} (h : HasType p e T) : e.val < p.terms.val.length := by
   cases h with
-  | literal h => exact (List.getElem?_eq_some_iff.mp h).1
+  | boolean h => exact (List.getElem?_eq_some_iff.mp h).1
+  | number h _ => exact (List.getElem?_eq_some_iff.mp h).1
+  | ratio h _ => exact (List.getElem?_eq_some_iff.mp h).1
   | parameter h _ => exact (List.getElem?_eq_some_iff.mp h).1
   | primitive h _ _ _ => exact (List.getElem?_eq_some_iff.mp h).1
-  | choose h _ _ _ _ _ => exact (List.getElem?_eq_some_iff.mp h).1
+  | junction h _ _ => exact (List.getElem?_eq_some_iff.mp h).1
+  | choose h _ _ _ _ => exact (List.getElem?_eq_some_iff.mp h).1
   | veto h _ => exact (List.getElem?_eq_some_iff.mp h).1
+  | probe h _ _ => exact (List.getElem?_eq_some_iff.mp h).1
 
 theorem parts_scope {t : Term} {T : Ty} (h : p.terms.val[e.val]? = some t) (hT : HasType p e T) :
     ∀ a ∈ parts t, a.val < e.val := by
   cases t with
   | Primitive op es => exact ((hasType_primitive h).mp hT).1
+  | Junction β es => exact ((hasType_junction h).mp hT).1
   | Choose d bs => exact ((hasType_choose h).mp hT).1
+  | Probe a => simpa [parts] using ((hasType_probe h).mp hT).1
   | _ => simp [parts]
 
 theorem no_fails {pr : Premise} (h : Typed p e) : ¬ Fails p limits (.Term e) pr := by
   obtain ⟨T, hT⟩ := h
   intro hf
-  cases hf with
-  | part h' hp =>
-    obtain ⟨a, ha, hn⟩ := hp
-    exact hn (parts_scope h' hT a ha)
-  | parameter h' hn =>
-    obtain ⟨d, hd, -⟩ := (hasType_parameter h').mp hT
-    exact hn (List.getElem?_eq_some_iff.mp hd).1
-  | message h' hn => exact hn ((hasType_veto h').mp hT)
-  | operands h' h1 h2 h3 =>
-    obtain ⟨-, ts, hts⟩ := (hasType_primitive h').mp hT
-    exact h3 ⟨ts, T, hts⟩
+  have ht := List.getElem?_eq_getElem (fails_term_scope hf)
+  generalize p.terms.val[e.val]'(fails_term_scope hf) = t at ht
+  have hscope := parts_scope ht hT
+  cases t with
+  | Boolean b => exact fails_boolean ht hf
+  | Number q => exact ((fails_number ht).mp hf).2 ((hasType_number ht).mp hT).1
+  | Ratio q => exact ((fails_ratio ht).mp hf).2 ((hasType_ratio ht).mp hT).1
+  | Parameter x =>
+    obtain ⟨d, hd, -⟩ := (hasType_parameter ht).mp hT
+    exact ((fails_parameter ht).mp hf).2 (List.getElem?_eq_some_iff.mp hd).1
+  | Primitive op es =>
+    obtain ⟨-, ts, hts⟩ := (hasType_primitive ht).mp hT
+    rcases (fails_primitive ht).mp hf with ⟨-, a, ha, hn⟩ | ⟨-, -, -, h3⟩
+    · exact hn (hscope a ha)
+    · exact h3 ⟨ts, T, hts⟩
+  | Junction β es =>
+    rcases (fails_junction ht).mp hf with ⟨-, a, ha, hn⟩ | ⟨-, -, -, h3⟩
+    · exact hn (hscope a ha)
+    · exact h3 ((hasType_junction ht).mp hT).2.1
+  | Choose d bs =>
+    obtain ⟨-, hc, hd, hb⟩ := (hasType_choose ht).mp hT
+    rcases (fails_choose ht).mp hf with ⟨-, a, ha, hn⟩ | ⟨-, -, -, h3⟩ | ⟨-, -, -, -, h3⟩
+    · exact hn (hscope a ha)
+    · exact h3 hc
+    · exact h3 ⟨T, hd, hb⟩
+  | Veto k m T' => exact ((fails_veto ht).mp hf).2 ((hasType_veto ht).mp hT).1
+  | Probe a => exact ((fails_probe ht).mp hf).2 ((hasType_probe ht).mp hT).1
 
 /-- Nothing is reported of exactly the accepted programs. -/
 theorem accepts_iff : Accepts p limits ↔ ∀ r, ¬ Reported p limits r := by
@@ -1072,8 +1671,34 @@ structure CheckingShapes (p : Program) (request : Request) (n : Nat) (fs : List 
 theorem has_shape_spec (g : Given) (T : Ty) :
     planning.has_shape g T ⦃ b => b = true ↔ Shape g T ⦄ := by
   unfold planning.has_shape
-  cases g; cases T
-  simpa using Shape.boolean
+  cases g with
+  | Boolean b =>
+    simp only
+    step as ⟨r, hr⟩
+    rw [hr]
+    exact ⟨fun h => h ▸ .boolean, fun h => by cases h; rfl⟩
+  | Number q =>
+    simp only
+    step as ⟨r, hr⟩
+    split_ifs with h
+    · step as ⟨x, hx⟩
+      rw [hx, hr.mp h]
+      exact ⟨.number, fun h => by cases h; assumption⟩
+    · simp only [spec_ok, Bool.false_eq_true, false_iff]
+      intro hs
+      cases hs
+      exact h (hr.mpr rfl)
+  | Ratio q =>
+    simp only
+    step as ⟨r, hr⟩
+    split_ifs with h
+    · step as ⟨x, hx⟩
+      rw [hx, hr.mp h]
+      exact ⟨.ratio, fun h => by cases h; assumption⟩
+    · simp only [spec_ok, Bool.false_eq_true, false_iff]
+      intro hs
+      cases hs
+      exact h (hr.mpr rfl)
 
 theorem check_given_spec (p : Program) (request : Request) (x : Usize)
     (fs : alloc.vec.Vec Fault) (hx : x.val < p.parameters.val.length)

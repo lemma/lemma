@@ -152,23 +152,28 @@ noncomputable def strictOut (ops : List Reading) (f : List Val → Out) : Out :=
     else f (ops.filterMap Reading.value?)
 
 open Classical in
-/-- 10.2: the operands a strict operator reads, up to the first settled definitive one. -/
-noncomputable def strictRead : List Reading → List Reading
+/-- The operands that are read: up to and including the first that stops the walk. -/
+noncomputable def readUntil (stops : Reading → Prop) : List Reading → List Reading
   | [] => []
-  | a :: ops => if a.Definitive then [a] else a :: strictRead ops
+  | a :: ops => if stops a then [a] else a :: readUntil stops ops
+
+open Classical in
+/-- Which of the operands that are read are demanded (10.1): those up to and including the
+first that ends the demand. -/
+noncomputable def demandUntil (ends : Reading → Prop) : List Reading → List Bool
+  | [] => []
+  | a :: ops => true :: if ends a then ops.map fun _ => false else demandUntil ends ops
+
+/-- A settled veto with a reason other than `missing` stops a strict operator, and any veto
+with a reason other than `missing` ends its demand. -/
+def Reading.Hard (a : Reading) : Prop := a.hard ≠ none
 
 open Classical in
 /-- 10.2, `strict`. -/
 noncomputable def strict (ops : List Reading) (f : List Val → Out) : Reading :=
-  let rs := strictRead ops
+  let rs := readUntil Reading.Definitive ops
   analysis (strictOut rs f) (union (rs.map Reading.openKeys))
     (if ∃ a ∈ rs, a.Definitive then ∅ else union (rs.map Reading.askOrOpen))
-
-/-- 7.4 and 10.1: which of the operands read are demanded: those up to and including the
-first veto that is not `missing`. -/
-def strictDemand : List Reading → List Bool
-  | [] => []
-  | a :: ops => true :: if a.hard = none then strictDemand ops else ops.map fun _ => false
 
 open Classical in
 /-- 10.2, `branch`. -/
@@ -190,17 +195,16 @@ noncomputable def branch (c b d : Reading) : Reading :=
           ∪ (if d.CanYield then d.askedKeys else ∅)
       else ∅)
 
-/-- 7.5 and 10.2: the operands a junction reads, up to the first settled absorbing one. -/
-noncomputable def junctionRead (β : Bool) : List Reading → List Reading
-  | [] => []
-  | a :: ops =>
-    open Classical in
-    if a.Settled ∧ a.outcome = .value (.boolean β) then [a] else a :: junctionRead β ops
+/-- 7.5: the operand is the absorbing value. -/
+def Reading.Absorbs (β : Bool) (a : Reading) : Prop := a.outcome = .value (.boolean β)
+
+/-- 10.2: the operand is the absorbing value, and settled. -/
+def Reading.Decides (β : Bool) (a : Reading) : Prop := a.Settled ∧ a.Absorbs β
 
 open Classical in
 /-- 7.5: the outcome of a junction with `β` absorbing. -/
 noncomputable def junctionOut (β : Bool) (ops : List Reading) : Out :=
-  if ∃ a ∈ ops, a.outcome = .value (.boolean β) then .value (.boolean β)
+  if ∃ a ∈ ops, a.Absorbs β then .value (.boolean β)
   else match (ops.filterMap Reading.why?).head? with
     | some r => .veto r
     | none => .value (.boolean !β)
@@ -208,20 +212,12 @@ noncomputable def junctionOut (β : Bool) (ops : List Reading) : Out :=
 open Classical in
 /-- 10.2, `junction`. -/
 noncomputable def junction (β : Bool) (ops : List Reading) : Reading :=
-  let rs := junctionRead β ops
-  if ∃ a ∈ rs, a.Settled ∧ a.outcome = .value (.boolean β) then
+  let rs := readUntil (Reading.Decides β) ops
+  if ∃ a ∈ rs, a.Decides β then
     ⟨.value (.boolean β), ∅, ∅⟩
   else
     let K := union (rs.map Reading.openKeys)
     analysis (junctionOut β rs) K K
-
-open Classical in
-/-- 7.5 and 10.1: which of the operands read are demanded: those up to and including the
-first absorbing one. -/
-noncomputable def junctionDemand (β : Bool) : List Reading → List Bool
-  | [] => []
-  | a :: ops => true ::
-      if a.outcome = .value (.boolean β) then ops.map fun _ => false else junctionDemand β ops
 
 /-- 7.7 and 10.2, `probe`. -/
 def probe (a : Reading) : Reading :=
@@ -312,9 +308,13 @@ noncomputable def apply : Operator → List Val → Option Out
 noncomputable def primitive (α : Analyses) (op : Operator) (operands : List Place) : Reading :=
   strict (operands.map α) fun vs => (apply op vs).getD (.veto (.missing ∅))
 
+/-- The operands a walk reads, with their demand. -/
+noncomputable def walkReads (α : Analyses) (stops ends : Reading → Prop)
+    (operands : List Place) : List (Place × Bool) :=
+  operands.zip (demandUntil ends (readUntil stops (operands.map α)))
+
 noncomputable def primitiveReads (α : Analyses) (operands : List Place) : List (Place × Bool) :=
-  let ops := operands.map α
-  operands.zip (strictDemand (strictRead ops))
+  walkReads α Reading.Definitive Reading.Hard operands
 
 /-- 7.5: a junction with its operand places. -/
 noncomputable def junctionOf (α : Analyses) (β : Bool) (operands : List Place) : Reading :=
@@ -322,7 +322,7 @@ noncomputable def junctionOf (α : Analyses) (β : Bool) (operands : List Place)
 
 noncomputable def junctionReads (α : Analyses) (β : Bool) (operands : List Place) :
     List (Place × Bool) :=
-  operands.zip (junctionDemand β (junctionRead β (operands.map α)))
+  walkReads α (Reading.Decides β) (Reading.Absorbs β) operands
 
 /-- 7.6: a choice, its branches from last to first. -/
 noncomputable def choose (α : Analyses) : List (Place × Place) → Place → Reading
@@ -336,7 +336,7 @@ noncomputable def chooseReads (α : Analyses) : List (Place × Place) → Place 
   | [], d, w => [(d, w)]
   | (c, b) :: rest, d, w =>
     let yes := (α c).outcome = .value (.boolean true)
-    let no := (α c).outcome = .value (.boolean false)
+    let no := ∃ v, (α c).outcome = .value v ∧ v ≠ .boolean true
     (c, w) ::
       if (α c).Settled then
         if yes then [(b, w)] else if no then chooseReads α rest d w else []

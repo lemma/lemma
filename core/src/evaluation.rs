@@ -4,8 +4,8 @@
 //! entry yet, the rule is suspended, and goes on where it was when that place has its entry.
 
 use crate::analyses::{
-    analysis, branch, fixed, is_boolean, is_settled, junction_analysis, probe, settled, strict_all,
-    unprovided, Strict,
+    analysis, branch, fixed, is_boolean, is_settled, is_untrue, junction_analysis, probe, settled,
+    strict_all, unprovided, Strict,
 };
 use crate::answers::{Analysis, Answer, Entry, Key, Message, Outcome, Place, Read, Reason, Value};
 use crate::planning::Plan;
@@ -239,7 +239,7 @@ fn choose_unsettled(table: &Table, condition: usize, body: Place, choosing: Choo
         Some(entry) => {
             let outcome = &table.entries[condition].analysis.outcome;
             let yes = is_boolean(outcome, true);
-            let no = is_boolean(outcome, false);
+            let no = is_untrue(outcome);
             let reads = with_read(choosing.reads, condition, choosing.demanded);
             scanned(Choosing {
                 branches: choosing.branches + 1,

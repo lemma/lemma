@@ -79,6 +79,22 @@ pub fn is_boolean(outcome: &Outcome, b: bool) -> bool {
     }
 }
 
+fn is_value(outcome: &Outcome) -> bool {
+    match outcome {
+        Outcome::Value(_) => true,
+        Outcome::Veto(_) => false,
+    }
+}
+
+/// The outcome is a value other than `true`.
+pub fn is_untrue(outcome: &Outcome) -> bool {
+    match outcome {
+        Outcome::Value(Value::Boolean(b)) => !*b,
+        Outcome::Value(_) => true,
+        Outcome::Veto(_) => false,
+    }
+}
+
 /// The operands of a strict operator so far.
 pub struct Strict {
     /// The first veto that is not `missing`.
@@ -227,16 +243,9 @@ pub fn junction_analysis(absorbing: bool, entries: &[Entry], reads: &[Read]) -> 
 /// 10.2: `probe`.
 pub fn probe(a: &Analysis) -> Analysis {
     Analysis {
-        outcome: Outcome::Value(Value::Boolean(is_veto(a))),
+        outcome: Outcome::Value(Value::Boolean(!is_value(&a.outcome))),
         open: a.open.clone(),
         asked: Vec::new(),
-    }
-}
-
-fn is_veto(a: &Analysis) -> bool {
-    match &a.outcome {
-        Outcome::Value(_) => false,
-        Outcome::Veto(_) => true,
     }
 }
 

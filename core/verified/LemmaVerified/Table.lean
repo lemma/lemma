@@ -1,18 +1,12 @@
 import LemmaVerified.Analyses
 
-/-! The table of entries (`core/src/evaluation.rs`). -/
+/-! The table of entries (`core/src/tables.rs`). -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-open answers programs evaluation Rules
-
-/-- The analysis of the entry at an index. -/
-def readingAt (entries : List Entry) (i : Nat) : Reading :=
-  match entries[i]? with
-  | some e => reading e.analysis
-  | none => fixed (.missing ∅)
+open answers programs tables Rules
 
 /-- A place has an entry. -/
 def Has (entries : List Entry) (p : Place) : Prop := ∃ e ∈ entries, e.place = p
@@ -31,6 +25,19 @@ def Ruled (request : Request) (entries : List Entry) (φ : Usize) (a : Reading)
   ∃ places, Reads entries reads places ∧
     ∀ α, Agree entries α → Rule request α φ a places t
 
+/-- A value of a type (7.13). Its numbers are within the limit. -/
+inductive ValueIs : Value → Ty → Prop
+  | boolean {b} : ValueIs (.Boolean b) .Boolean
+  | number {r} : Exact r → ValueIs (.Number r) .Number
+  | ratio {r} : Exact r → ValueIs (.Ratio r) .Ratio
+
+/-- An outcome of a type (7.13): a value of the type, or any veto. -/
+def OutcomeIs (o : Outcome) (T : Ty) : Prop := ∀ v, o = .Value v → ValueIs v T
+
+/-- The outcome has the type of the term. -/
+def WellTyped (p : Program) (e : Usize) (o : Outcome) : Prop :=
+  ∀ T, HasType p e T → OutcomeIs o T
+
 /-- The invariant of the table. -/
 structure TableOk (p : Program) (request : Request) (U : Universe) (entries : List Entry)
     (slots : List (Option Usize)) : Prop where
@@ -42,6 +49,7 @@ structure TableOk (p : Program) (request : Request) (U : Universe) (entries : Li
   entry : ∀ (n : Nat) (u : Usize), slots[n]? = some (some u) →
     ∃ e, entries[u.val]? = some e ∧ e.place.term.val = n
   wf : ∀ e ∈ entries, Wf U e.analysis
+  typed : ∀ e ∈ entries, WellTyped p e.place.term e.analysis.outcome
   before : ∀ (i : Nat) (e : Entry), entries[i]? = some e → ∀ r ∈ e.reads.val, r.entry.val < i
   ruled : ∀ e ∈ entries, ∃ t, p.terms.val[e.place.term.val]? = some t ∧
     Ruled request entries e.place.frame (reading e.analysis) e.reads.val t
@@ -89,7 +97,7 @@ theorem Reads.push {es : List Entry} {rs : List Read} {ps : List (Place × Bool)
 
 variable {p : Program} {request : Request} {U : Universe} {t : Table}
 
-abbrev TableIs (p : Program) (request : Request) (U : Universe) (t : evaluation.Table) : Prop :=
+abbrev TableIs (p : Program) (request : Request) (U : Universe) (t : tables.Table) : Prop :=
   TableOk p request U t.entries.val t.slots.val
 
 theorem TableOk.unique {es : List Entry} {sl : List (Option Usize)} (h : TableOk p request U es sl)
@@ -126,11 +134,11 @@ theorem TableOk.agree {es : List Entry} {sl : List (Option Usize)}
 /-- What `find` gives. -/
 theorem find_spec (h : TableIs p request U t) (pl : Place) (hf : pl.frame = 0#usize)
     (hs : pl.term.val < p.terms.val.length) :
-    evaluation.find t pl ⦃ r =>
+    tables.find t pl ⦃ r =>
       match r with
       | none => t.slots.val[pl.term.val]? = some none
       | some u => ∃ e, t.entries.val[u.val]? = some e ∧ e.place = pl ⦄ := by
-  unfold evaluation.find
+  unfold tables.find
   have hl := h.length
   step as ⟨o, ho⟩
   have ho' : t.slots.val[pl.term.val]? = some o := by
@@ -152,8 +160,8 @@ theorem find_spec (h : TableIs p request U t) (pl : Place) (hf : pl.frame = 0#us
 @[step]
 theorem with_read_spec (rs : alloc.vec.Vec Read) (u : Usize) (b : Bool)
     (h : rs.length < Usize.max) :
-    evaluation.with_read rs u b ⦃ r => r.val = rs.val ++ [⟨u, b⟩] ⦄ := by
-  unfold evaluation.with_read
+    tables.with_read rs u b ⦃ r => r.val = rs.val ++ [⟨u, b⟩] ⦄ := by
+  unfold tables.with_read
   step*
 
 /-- Reading the analysis of an entry. -/

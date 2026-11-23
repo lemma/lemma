@@ -1075,8 +1075,8 @@ theorem owned_elements_spec
       step as ⟨v, hv'⟩
       have hv1 : v.val = [⟨i, true⟩] := by simpa using hv'
       refine h.conclude (h.at_.ok.wf _ hymem) (fun w hw => absurd hw (hno ho1.symm w))
-        (by rw [deref_val, hv1, List.length_singleton]; exact hone) (places := [(⟨place.frame, e⟩, true)]) ?_
-        fun α hα => ?_
+        (by rw [deref_val, hv1, List.length_singleton]; exact hone)
+        (places := [(⟨place.frame, e⟩, true)]) ?_ fun α hα => ?_
       · rw [deref_val, hv1, ← hyp]
         exact Reads.one hy
       · have hαy : α ⟨place.frame, e⟩ = reading y'.analysis := by rw [← hyp]; exact hα y' hymem

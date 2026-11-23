@@ -885,9 +885,10 @@ def appliedBy (p : Program) (e : Usize) : Option Usize := do
 def applicationsOf (p : Program) (applications : List Usize) (d : Nat) : Nat :=
   (applications.filter fun e => (appliedBy p e).map (·.val) = some d).length
 
-/-- 6.6: the greatest number of instances of every definition. -/
+/-- 6.6: the greatest number of instances of every definition. One that is not of the program
+has none. -/
 def IsCount (p : Program) (instances : Nat → Nat) : Prop :=
-  ∀ d, d < p.definitions.val.length → instances d =
+  ∀ d, instances d =
     (if p.root.val = d then 1 else 0) + applicationsOf p p.applications.val d +
     ((List.finRange p.definitions.val.length).map fun d' =>
       if d < d'.val then
@@ -932,7 +933,7 @@ structure Sized (p : Program) : Prop where
 structure Accepts (p : Program) (limits : Limits) : Prop where
   size : Sized p
   premises : ∀ site, failing p site = none
-  steps : ∃ n, IsBound p n ∧ n ≤ limits.steps.val
+  steps : ∃ n, IsBound p n ∧ n ≤ limits.steps.val ∧ n ≤ 1073741823
 
 open Classical in
 /-- What `plan` reports: the first premise that fails at every site; or only the size of a program

@@ -452,9 +452,13 @@ fn plus(a: Option<usize>, b: Option<usize>) -> Option<usize> {
 }
 
 fn times(a: Option<usize>, b: usize) -> Option<usize> {
-    match a {
-        None => None,
-        Some(a) => a.checked_mul(b),
+    if b == 0 {
+        Some(0)
+    } else {
+        match a {
+            None => None,
+            Some(a) => a.checked_mul(b),
+        }
     }
 }
 
@@ -532,11 +536,20 @@ fn count_instances(program: &Program) -> Vec<Option<usize>> {
     all
 }
 
+/// The greatest number of instances of a definition. One that is not of the program has none.
+fn instances_of(instances: &[Option<usize>], d: usize) -> Option<usize> {
+    if d < instances.len() {
+        instances[d]
+    } else {
+        Some(0)
+    }
+}
+
 /// The greatest number of frames of a scope.
 fn frames_of(instances: &[Option<usize>], scope: Scope) -> Option<usize> {
     match definition_of(scope) {
         None => Some(1),
-        Some(d) => instances[d],
+        Some(d) => instances_of(instances, d),
     }
 }
 
@@ -632,8 +645,11 @@ fn rejected(premise: Premise) -> Planned {
     Planned::Rejected(with_premise(Vec::new(), Site::Program, Some(premise)))
 }
 
+/// The greatest step limit (6.6).
+pub const STEPS: usize = 1_073_741_823;
+
 fn accept(program: Program, limits: Limits, layout: Layout, bound: usize) -> Planned {
-    if bound <= limits.steps {
+    if bound <= limits.steps && bound <= STEPS {
         Planned::Accepted(Plan {
             program,
             limits,

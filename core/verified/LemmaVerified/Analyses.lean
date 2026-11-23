@@ -740,7 +740,7 @@ theorem checkA_wf {U : Universe} {r : Reason} {a : Analysis} (hr : WfOutcome U (
   · exact ha
 
 @[step]
-theorem check_spec (a : Analysis) (r : Reason) :
+theorem checked_spec (a : Analysis) (r : Reason) :
     analyses.check a r ⦃ x => x = checkA r a ⦄ := by
   unfold analyses.check checkA
   step as ⟨b, hb⟩

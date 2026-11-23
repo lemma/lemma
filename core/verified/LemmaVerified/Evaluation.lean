@@ -22,12 +22,6 @@ theorem not_framed (hst : StateOk plan.program request t.frames.val t.entries.va
   | Elements s => obtain ⟨e, _, _, hx, -⟩ := hst; exact absurd hx (he e)
   | _ => rfl
 
-theorem kind_list {T : Ty} {k : Rules.Kind} (h : kindOfType T = some k) :
-    T.list = none ∧ baseKind T.base = some k := by
-  unfold kindOfType at h
-  split_ifs at h with hl
-  exact ⟨hl, h⟩
-
 theorem step_spec (h : At plan request owners pending t place frame node scope)
     (hst : StateOk plan.program request t.frames.val t.entries.val place node state) :
     evaluation.step plan request t place state ⦃ r => StepOk plan request t place node state r ⦄ := by
@@ -177,6 +171,10 @@ theorem step_spec (h : At plan request owners pending t place frame node scope)
     rw [hfe] at hf
     subst hf
     exact own_spec h ht
+  | Text text => exact text_spec h ht
+  | Date d => exact date_spec h ht
+  | Time w => exact time_spec h ht
+  | Instant => exact instant_spec h ht
   | Quantity q => exact quantity_spec h ht hst
   | Magnitude m => exact measure_magnitude_spec h ht hst
   | Sized op es sizing =>

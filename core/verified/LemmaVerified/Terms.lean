@@ -128,10 +128,16 @@ theorem conclude_spec (h : At plan request owners pending t place frame node sco
       obtain ⟨m', hm', hT⟩ := hty
       obtain rfl : m' = m := by simpa using hm'.2.symm.trans hm.2
       rw [hs] at hT
-      rcases hT.2 with ⟨ho, -⟩ | ⟨-, -, ho | ho⟩ <;> rw [ho]
-      · exact fun w hw => by simp at hw
-      · rfl
-      · exact fun w hw => by simp at hw
+      have horigin : ∀ o, OriginOf plan.program none o →
+          OwnerIs plan.program t.frames.val none o := by
+        rintro o (rfl | rfl)
+        · rfl
+        · exact fun w hw => by simp at hw
+      rcases MadeTyped.cases hT.2 with (⟨ho, -⟩ | ⟨-, -, ho⟩) | ⟨-, -, ho⟩
+      · rw [ho]
+        exact fun w hw => by simp at hw
+      · exact horigin _ ho
+      · exact horigin _ ho
     have hs := strict_walk_spec h hpart hw hend (.Sized op sizing none)
       (fun vs hvs => apply_sized_spec _ hty none hnone vs hvs) fun α _ => by
         rw [hterm]
@@ -354,23 +360,28 @@ theorem label_place_spec (hs : Setting plan request owners) {φ : Usize} {inst :
 theorem lift_within {p : Program} {e : Usize} {definition : Definition} {T T' : Ty}
     (h : LiftFits p e definition T T') :
     ListFits T.list T'.list ∧ BaseWithin T.base T'.base ∧ Rowless T' := by
+  have howned : ∀ a b, LiftOwned p e definition a b → OwnedWithin a b := by
+    intro a b ho
+    unfold LiftOwned at ho
+    split at ho
+    · rcases ho with ho | ⟨path', before, after, ho, hd, -⟩
+      · rw [ho]
+        exact .several
+      · rw [ho]
+        exact .by' hd
+    · exact ownedFits_within ho
   unfold LiftFits at h
   split at h
   · next m hm =>
     obtain ⟨hl, m', hm', hu, ho⟩ := h
     refine ⟨hl, ?_, fun d hd => by rw [hm'] at hd; cases hd⟩
     rw [hm, hm']
-    refine .measure hu.1 ?_
-    unfold LiftOwned at ho
-    split at ho
-    · next path hpath =>
-      rw [hpath]
-      rcases ho with ho | ⟨path', before, after, ho, hd, -⟩
-      · rw [ho]
-        exact .several
-      · rw [ho]
-        exact .by' hd
-    · exact ownedFits_within ho
+    exact .measure hu.1 (howned _ _ ho)
+  · next m hm =>
+    obtain ⟨hl, m', hm', hu, ho⟩ := h
+    refine ⟨hl, ?_, fun d hd => by rw [hm'] at hd; cases hd⟩
+    rw [hm, hm']
+    exact .range hu.1 (howned _ _ ho)
   · exact ⟨h.1.1, .fits h.1.2, h.2⟩
 
 theorem project_spec (h : At plan request owners pending t place frame node scope) {a label : Usize}

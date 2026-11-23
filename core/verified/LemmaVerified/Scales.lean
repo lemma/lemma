@@ -77,20 +77,36 @@ theorem ownedBy_unique {p : Program} {frames : List Frame} {w d d' : Usize}
   rw [hd] at hd'
   exact Option.some.inj hd'
 
+theorem base_measureOf {T : Ty} {m : MeasureType} (h : T.base = .Measure m) :
+    measureOf T = some m := by rw [← baseMeasure_base, h]; rfl
+
+/-- 4.3: the measure type of a well-formed type is well-formed. -/
+theorem formed_measure {p : Program} {s : Usize} {T : Ty} (h : WellFormedType p s T)
+    {m : MeasureType} (hm : measureOf T = some m) : MeasureIn p s m := by
+  unfold WellFormedType at h
+  unfold measureOf at hm
+  split at hm
+  · next hb =>
+    rw [hb] at h
+    exact Option.some.inj hm ▸ h
+  · next hb =>
+    rw [hb] at h
+    exact Option.some.inj hm ▸ h
+  · simp at hm
+
 /-- The units of a type whose owner is at a path are declared by the definitions of the path. -/
 theorem path_declares {p : Program} {s : Usize} {T : Ty} (h : WellFormedType p s T)
-    {m : MeasureType} (hm : T.base = .Measure m) {path : Path} (ho : m.owned = .By path) {d : Usize}
+    {m : MeasureType} (hm : measureOf T = some m) {path : Path} (ho : m.owned = .By path) {d : Usize}
     (hd : d ∈ path.definitions.val) {u : Usize} (hu : u ∈ m.units.val) :
     IsDeclared p m.family u d := by
-  simp only [WellFormedType, hm, OwnedIn, ho] at h
-  exact (h.2.2.2.2 d hd).2.2 u hu
+  have hown := (formed_measure h hm).2.2
+  simp only [OwnedIn, ho] at hown
+  exact (hown.2.2 d hd).2.2 u hu
 
 /-- The units of a well-formed type are of its family. -/
 theorem type_units {p : Program} {s : Usize} {T : Ty} (h : WellFormedType p s T)
-    {m : MeasureType} (hm : T.base = .Measure m) :
-    ∀ u ∈ m.units.val, unitOf p m.family u ≠ none := by
-  simp only [WellFormedType, hm] at h
-  exact h.2.1
+    {m : MeasureType} (hm : measureOf T = some m) :
+    ∀ u ∈ m.units.val, unitOf p m.family u ≠ none := (formed_measure h hm).2.1
 
 /-! ## Places of scales -/
 
@@ -159,15 +175,16 @@ theorem At.scaleBelow (h : At plan request owners pending t place frame node sco
 /-- The scales that are read of an owner, when all its places have values. -/
 theorem scales_read (hs : Setting plan request owners) (hok : TableIs plan request pending t)
     {w : Usize} {f : Frame} {d : Usize} (hf : t.frames.val[w.val]? = some f)
-    (hd : scopeAt plan.program f = some (.Definition d)) {family : Usize} {fam : Family}
-    (hfam : plan.program.families.val[family.val]? = some fam) {units : Slice Usize}
+    (hd : scopeAt plan.program f = some (.Definition d)) {family : Usize} {units : Slice Usize}
     (hu : ∀ u ∈ units.val, IsDynamicUnit plan.program family u ∧ IsDeclared plan.program family u d)
     {values : Slice Value}
     (hv : List.Forall₂ (fun pl v => ∃ e ∈ t.entries.val, e.place = pl ∧
       e.analysis.outcome = .Value v) (scalePlaces plan.program d family units.val w) values.val) :
-    ScalesOk plan.program family ⟨fam, units, values⟩ where
-  family := hfam
-  typed := (premises_family hs.premises hfam).2.2
+    ScalesOk plan.program family
+      ⟨alloc.vec.Vec.deref plan.program.families, family, units, values⟩ where
+  families := deref_val _
+  ofFamily := rfl
+  typed _ hf := (premises_family hs.premises hf).2.2
   length := by
     rw [← hv.length_eq]
     exact scalePlaces_length w hu
@@ -180,6 +197,19 @@ theorem scales_read (hs : Setting plan request owners) (hok : TableIs plan reque
     simp only [List.get_eq_getElem] at hx
     cases hxk with
     | number hq => exact ⟨_, hx, hq⟩
+
+/-- The scales of literal units are read from no place. -/
+theorem no_scales (hs : Setting plan request owners) (family : Usize) {units : Slice Usize}
+    {values : Slice Value} (hu : units.val = []) (hv : values.val = []) :
+    ScalesOk plan.program family
+      ⟨alloc.vec.Vec.deref plan.program.families, family, units, values⟩ where
+  families := deref_val _
+  ofFamily := rfl
+  typed _ hf := (premises_family hs.premises hf).2.2
+  length := by simp [hu, hv]
+  numbers v hm := by simp [hv] at hm
+
+theorem empty_slice (A : Type) : (Array.to_slice (Std.Array.empty A)).val = [] := rfl
 
 /-! ## A walk over scales -/
 
@@ -217,8 +247,7 @@ theorem headed_walk_spec
 
 /-- 7.11, 10.3: what is made of the scales of some units for an owner. -/
 theorem scaled_walk_spec (h : At plan request owners pending t place frame node scope) {u : Usize}
-    {x : Entry} (hx : t.entries.val[u.val]? = some x) {family : Usize} {fam : Family}
-    (hfam : plan.program.families.val[family.val]? = some fam) {us : List Usize}
+    {x : Entry} (hx : t.entries.val[u.val]? = some x) {family : Usize} {us : List Usize}
     {units terms : alloc.vec.Vec Usize} (hunits : units.val = dynamicUnits plan.program family us)
     {w : Usize} {f : Frame} {d : Usize} (hf : t.frames.val[w.val]? = some f)
     (hd : scopeAt plan.program f = some (.Definition d))
@@ -232,7 +261,8 @@ theorem scaled_walk_spec (h : At plan request owners pending t place frame node 
       (scalePlaces plan.program d family (dynamicUnits plan.program family us) w) walk)
     (hst : hasFrames state = false) (strictly : evaluation.Strictly) {g : (Usize → ℚ) → Out}
     (hvalue : ∀ vs : Slice Value,
-      ScalesOk plan.program family ⟨fam, alloc.vec.Vec.deref units, vs⟩ →
+      ScalesOk plan.program family ⟨alloc.vec.Vec.deref plan.program.families, family,
+        alloc.vec.Vec.deref units, vs⟩ →
       evaluation.strict_value strictly vs ⦃ o => WfOutcome (placesOf plan.program t.frames.val) o ∧
         OutcomeIs plan.program t.frames.val (keyAt plan.program t.frames.val place) o node.ty ∧
         out o = g (scaleOf plan.program family (dynamicUnits plan.program family us)
@@ -256,7 +286,7 @@ theorem scaled_walk_spec (h : At plan request owners pending t place frame node 
     fun α hα a reads ha => hrule α hα a reads ha
   · rw [scalePlaces_length w hdyn]
     exact lt_of_le_of_lt (dynamicUnits_length _ _ _) hroom
-  · refine scales_read h.setting h.ok hf hd hfam (by rw [deref_val, hunits]; exact hdyn) ?_
+  · refine scales_read h.setting h.ok hf hd (by rw [deref_val, hunits]; exact hdyn) ?_
     rw [deref_val, hunits]
     exact hvs
 

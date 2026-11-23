@@ -1,3 +1,4 @@
+import LemmaVerified.Measures
 import LemmaVerified.Steps
 
 /-! The rules of literals and of reads. -/
@@ -216,5 +217,82 @@ theorem own_spec (h : At plan request owners pending t place frame node scope)
       exact .instance' hinst hat hmem
     · rw [ht]
       exact ⟨frame, h.frameAt, rfl, rfl⟩
+
+/-- 3.4: the offset of the request. -/
+theorem request_offset_spec (hs : Setting plan request owners) :
+    calendar.offset_of request.instant ⦃ r => r = offsetOf request.instant ∧
+      Calendar.ValidOffset r.val ⦄ := by
+  have hi := hs.instant.offset
+  unfold calendar.offset_of
+  cases hd : request.instant with
+  | Day day o =>
+    rw [hd] at hi
+    simp only [spec_ok]
+    exact ⟨rfl, hi⟩
+  | Instant micros o =>
+    rw [hd] at hi
+    simp only [spec_ok]
+    exact ⟨rfl, hi⟩
+
+theorem kind_list {T : Ty} {k : Rules.Kind} (h : kindOfType T = some k) :
+    T.list = none ∧ baseKind T.base = some k := by
+  unfold kindOfType at h
+  split_ifs at h with hl
+  exact ⟨hl, h⟩
+
+/-- 7.9: a text literal. -/
+theorem text_spec (h : At plan request owners pending t place frame node scope)
+    {text : alloc.vec.Vec U32} (ht : node.term = .Text text) :
+    (do let v ← alloc.vec.CloneVec.clone core.clone.CloneU32 text
+        let a ← analyses.settled (.Item (.Text v))
+        evaluation.alone a) ⦃ r => StepOk plan request t place node state r ⦄ := by
+  have hty := h.typed
+  simp only [Typed, ht] at hty
+  obtain ⟨hl, hk⟩ := kind_list hty
+  simp only [text_clone, Std.bind_ok]
+  exact literal_spec _ (.item hl (.text hk)) fun α => by rw [ht]; exact ⟨rfl, rfl⟩
+
+/-- 7.9: a date literal. -/
+theorem date_spec (h : At plan request owners pending t place frame node scope)
+    {d : WrittenDate} (ht : node.term = .Date d) :
+    (do let o ← calendar.offset_of request.instant
+        let d1 ← dates.placed_date d o
+        let a ← analyses.settled (.Item (.Date d1))
+        evaluation.alone a) ⦃ r => StepOk plan request t place node state r ⦄ := by
+  have hty := h.typed
+  simp only [Typed, ht] at hty
+  obtain ⟨hl, hk⟩ := kind_list hty.1
+  have hr := request_offset_spec h.setting
+  step with hr as ⟨o, ho, hov⟩
+  step with placed_date_spec d o hty.2 hov as ⟨d1, hd1, hdv⟩
+  exact literal_spec _ (.item hl (.date hk hdv)) fun α => by
+    rw [ht, hd1, ho]; exact ⟨rfl, rfl⟩
+
+/-- 7.9: a time literal. -/
+theorem time_spec (h : At plan request owners pending t place frame node scope)
+    {w : WrittenTime} (ht : node.term = .Time w) :
+    (do let o ← calendar.offset_of request.instant
+        let t1 ← dates.placed_time w o
+        let a ← analyses.settled (.Item (.Time t1))
+        evaluation.alone a) ⦃ r => StepOk plan request t place node state r ⦄ := by
+  have hty := h.typed
+  simp only [Typed, ht] at hty
+  obtain ⟨hl, hk⟩ := kind_list hty.1
+  have hr := request_offset_spec h.setting
+  step with hr as ⟨o, ho, hov⟩
+  step with placed_time_spec w o hty.2 hov as ⟨t1, ht1, htv⟩
+  exact literal_spec _ (.item hl (.time hk htv)) fun α => by
+    rw [ht, ht1, ho]; exact ⟨rfl, rfl⟩
+
+/-- 7.9: the instant of the request. -/
+theorem instant_spec (h : At plan request owners pending t place frame node scope)
+    (ht : node.term = .Instant) :
+    (do let a ← analyses.settled (.Item (.Date request.instant))
+        evaluation.alone a) ⦃ r => StepOk plan request t place node state r ⦄ := by
+  have hty := h.typed
+  simp only [Typed, ht] at hty
+  obtain ⟨hl, hk⟩ := kind_list hty
+  exact literal_spec _ (.item hl (.date hk h.setting.instant)) fun α => by
+    rw [ht]; exact ⟨rfl, rfl⟩
 
 end Lemma.Proofs

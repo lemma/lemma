@@ -36,18 +36,6 @@ theorem constant_spec (U : Universe) {o : Outcome} (ho : WfOutcome U o) :
   rw [h1, keys_nil]
   cases out o <;> rfl
 
-/-- The scales of literal units are read from no place. -/
-theorem no_scales (hs : Setting plan request owners) {family : Usize} {fam : Family}
-    (hfam : plan.program.families.val[family.val]? = some fam) {units : Slice Usize}
-    {values : Slice Value} (hu : units.val = []) (hv : values.val = []) :
-    ScalesOk plan.program family ⟨fam, units, values⟩ where
-  family := hfam
-  typed := (premises_family hs.premises hfam).2.2
-  length := by simp [hu, hv]
-  numbers v hm := by simp [hv] at hm
-
-theorem empty_slice (A : Type) : (Array.to_slice (Std.Array.empty A)).val = [] := rfl
-
 /-! ## Literals -/
 
 theorem literal_unowned_spec (h : At plan request owners pending t place frame node scope)
@@ -61,13 +49,9 @@ theorem literal_unowned_spec (h : At plan request owners pending t place frame n
     rcases hlit with ⟨path, hp⟩ | hlit
     · rcases horigin with hn | hn <;> rw [hn] at hp <;> simp at hp
     · rwa [hfam] at hlit
-  obtain ⟨unit, c, hu, -⟩ := id hlit'
-  obtain ⟨f, hf, -⟩ := family_of_unit hu
   unfold evaluation.literal_quantity
-  step with index_family hf as ⟨f', hf'⟩
-  subst hf'
   simp only [evaluation.scales, lift, Std.bind_ok]
-  have hs := no_scales h.setting hf (units := Array.to_slice (Std.Array.empty Usize))
+  have hs := no_scales h.setting q.family (units := Array.to_slice (Std.Array.empty Usize))
     (values := Array.to_slice (Std.Array.empty Value)) (empty_slice _) (empty_slice _)
   have hl := literal_quantity_spec (placesOf plan.program t.frames.val) hs hexact none
     (scaleRead_literal hlit' _)
@@ -131,7 +115,7 @@ theorem quantity_spec (h : At plan request owners pending t place frame node sco
         obtain ⟨f, d, hf, hd, hdp, howned, howner⟩ := hvalue w hi
         have hdecl : IsDeclared plan.program q.family q.unit d := by
           rw [← hfam]
-          exact path_declares h.formed hm.2 hby hdp hum
+          exact path_declares h.formed (base_measureOf hm.2) hby hdp hum
         obtain ⟨unit, hunit, -⟩ := id hdecl
         obtain ⟨fam, hfm, -⟩ := family_of_unit hunit
         step with index_family hfm as ⟨fam', hfam'⟩
@@ -167,7 +151,7 @@ theorem quantity_spec (h : At plan request owners pending t place frame node sco
             obtain rfl := ownedBy_unique hd'' howned
             rfl)
         step with hwalk as ⟨walk, hwalk'⟩
-        refine scaled_walk_spec h hx hfm hunits hf hd
+        refine scaled_walk_spec h hx hunits hf hd
           (by intro v hv; rw [List.mem_singleton] at hv; exact hv ▸ hdecl)
           (by intro v hv; rw [List.mem_singleton] at hv; exact hv ▸ hrk)
           (by simp; scalar_tac) (hterms2 w) hheaded hwalk' hfr _
@@ -213,7 +197,7 @@ theorem magnitude_unowned_spec (h : At plan request owners pending t place frame
   have hmem := List.mem_of_getElem? hx
   have hαx : ∀ α, Agree t.entries.val α →
       (α ⟨place.frame, m.measure⟩).outcome = .value (.measure (rational v.magnitude) v.family none) :=
-    fun α hα => by rw [← hxp, hα x hmem]; simp [reading, out, val, item, hv, hown]
+    fun α hα => by rw [← hxp, hα x hmem]; simp [reading, out, val, item, measureVal, hv, hown]
   obtain ⟨unit, c, hunit, -⟩ := id hlit
   obtain ⟨fam, hfm, -⟩ := family_of_unit hunit
   unfold evaluation.magnitude_of
@@ -246,7 +230,7 @@ theorem magnitude_unowned_spec (h : At plan request owners pending t place frame
       (scaleOf plan.program m.family [] vs m.unit)) (fun vs hvs => ?_) fun α hα a reads ha => ?_
   · simp only [evaluation.strict_value, evaluation.scales, Std.bind_ok]
     have hvs' : vs.val = [] := by simpa using hvs
-    have hs := no_scales h.setting hfm (units := alloc.vec.Vec.deref units) (values := vs)
+    have hs := no_scales h.setting m.family (units := alloc.vec.Vec.deref units) (values := vs)
       (by rw [deref_val, hunits]) hvs'
     have hl := magnitude_in_spec (placesOf plan.program t.frames.val) hs hexact
       (scaleRead_literal hlit _)
@@ -272,7 +256,7 @@ theorem magnitude_owned_spec (h : At plan request owners pending t place frame n
   have hmem := List.mem_of_getElem? hx
   have hαx : ∀ α, Agree t.entries.val α → (α ⟨place.frame, m.measure⟩).outcome =
       .value (.measure (rational v.magnitude) v.family (some w)) :=
-    fun α hα => by rw [← hxp, hα x hmem]; simp [reading, out, val, item, hv, hown]
+    fun α hα => by rw [← hxp, hα x hmem]; simp [reading, out, val, item, measureVal, hv, hown]
   have howned := ownedBy_of hf hd
   have hrk := h.ranked.2
   simp only [ht] at hrk
@@ -319,7 +303,7 @@ theorem magnitude_owned_spec (h : At plan request owners pending t place frame n
         rfl)
   step with hwalk as ⟨walk, hwalk'⟩
   obtain ⟨-, -, -, -, -, -, -, -, hk⟩ := magnitude_operand h ht
-  refine scaled_walk_spec h hx hfm hunits hf hd
+  refine scaled_walk_spec h hx hunits hf hd
     (by intro v hv; rw [List.mem_singleton] at hv; exact hv ▸ hdecl)
     (by intro v hv; rw [List.mem_singleton] at hv; exact hv ▸ hrk)
     (by simp; scalar_tac) (hterms2 w) hheaded hwalk' hfr _
@@ -387,7 +371,7 @@ theorem measure_magnitude_spec (h : At plan request owners pending t place frame
           · rw [hp] at howner
             obtain ⟨w', f, d, hw, hf, hd, hdp⟩ := howner
             obtain rfl := Option.some.inj hw
-            exact ⟨f, d, hf, hd, hfam ▸ path_declares hformed hmt.2 hp hdp hum⟩
+            exact ⟨f, d, hf, hd, hfam ▸ path_declares hformed (base_measureOf hmt.2) hp hdp hum⟩
           · have hdecl : ∀ d, IsDeclared plan.program m.family m.unit d :=
               fun d => ⟨unit, hu, fun ds hd => by rw [hs] at hd; simp at hd⟩
             cases hmo : mt.owned with
@@ -452,8 +436,12 @@ theorem fresh_of_spec (h : At plan request owners pending t place frame node sco
       place.frame u state ⦃ r => StepOk plan request t place node state r ⦄ := by
   have hty := h.typed
   simp only [Typed, ht] at hty
-  obtain ⟨m, hm, hfam, ⟨-, hn, -⟩ | ⟨-, -, hor⟩⟩ := id hty
-  · simp at hn
+  obtain ⟨m, hm, hfam, hmade⟩ := id hty
+  have hor : OriginOf plan.program (some e) m.owned := by
+    rcases MadeTyped.cases hmade with (⟨-, hn, -⟩ | ⟨-, -, hor⟩) | ⟨-, -, hor⟩
+    · simp at hn
+    · exact hor
+    · exact hor
   obtain ⟨path, hby, hspells⟩ := hor
   have hmem := List.mem_of_getElem? hx
   have hαx : ∀ α, Agree t.entries.val α → α ⟨place.frame, e⟩ = reading x.analysis :=

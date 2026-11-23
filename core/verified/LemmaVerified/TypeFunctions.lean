@@ -151,7 +151,7 @@ theorem isNone_iff {α : Type} (o : Option α) : core.option.Option.is_none o = 
 /-! ## Types (4) -/
 
 @[simp] theorem same_eq (a b : Kind) : operators.same a b = ok (decide (a = b)) := by
-  cases a <;> cases b <;> rfl
+  cases a <;> cases b <;> simp [operators.same, operators.index]
 
 @[step]
 theorem same_spec (a b : Kind) : operators.same a b ⦃ r => r = true ↔ a = b ⦄ := by simp
@@ -166,6 +166,28 @@ theorem same_kind_eq (a : Option Kind) (b : Kind) :
 theorem is_kind_spec (b : Base) (k : Kind) :
     types.is_kind b k ⦃ r => r = true ↔ baseKind b = some k ⦄ := by
   simp [types.is_kind, same_kind_eq]
+
+theorem base_kind_fits (a b : Base) (k : Kind) (ha : baseKind a = some k) :
+    baseKind b = some k ↔ BaseFits a b := by
+  cases a <;> simp only [baseKind, reduceCtorEq, Option.some.injEq] at ha <;> subst ha <;>
+    cases b <;> simp only [baseKind, reduceCtorEq, Option.some.injEq, false_iff, true_iff] <;>
+    first | constructor | (intro h; cases h)
+
+/-- The kind of the ends of a range, when they are scalars. -/
+@[simp] theorem end_kind_eq (x : EndType) : types.end_kind x = ok (baseKind (endBase x)) := by
+  cases x <;> rfl
+
+theorem is_end_kind_spec (x : EndType) (k : Kind) :
+    types.is_end_kind x k ⦃ r => r = true ↔ baseKind (endBase x) = some k ⦄ := by
+  simp [types.is_end_kind, same_kind_eq]
+
+theorem endFits_iff (x y : EndType) : EndFits x y ↔ BaseFits (endBase x) (endBase y) := by
+  constructor
+  · rintro (_ | _ | _ | _ | h)
+    exacts [.number, .ratio, .date, .time, .measure h]
+  · intro h
+    cases x <;> cases y <;> simp only [endBase] at h <;> cases h
+    exacts [.number, .ratio, .date, .time, .measure ‹_›]
 
 theorem row_fits_spec (d : Usize) (b : Base) :
     types.row_fits d b ⦃ r => r = true ↔ BaseFits (.Row d) b ⦄ := by
@@ -280,22 +302,69 @@ theorem measure_fits_spec (a b : MeasureType) :
     fun r hr => ?_
   rw [hr, MeasureFits, UnitsFit, and_assoc]
 
+theorem measure_base_fits_spec (a : MeasureType) (b : Base) :
+    types.measure_base_fits a b ⦃ r => r = true ↔ BaseFits (.Measure a) b ⦄ := by
+  unfold types.measure_base_fits
+  cases b with
+  | Measure m =>
+    refine spec_mono (measure_fits_spec a m) fun r hr => ?_
+    rw [hr]
+    exact ⟨.measure, fun h => by cases h; assumption⟩
+  | _ => simp; intro h; cases h
+
+theorem end_measure_fits_spec (a : MeasureType) (b : EndType) :
+    types.end_measure_fits a b ⦃ r => r = true ↔ BaseFits (.Measure a) (endBase b) ⦄ := by
+  unfold types.end_measure_fits
+  cases b with
+  | Measure m =>
+    refine spec_mono (measure_fits_spec a m) fun r hr => ?_
+    rw [hr]
+    exact ⟨.measure, fun h => by cases h; assumption⟩
+  | _ => simp [endBase]; intro h; cases h
+
+/-- 4.2: `≼` on the types of ends. -/
+@[step]
+theorem end_fits_spec (a b : EndType) : types.end_fits a b ⦃ r => r = true ↔ EndFits a b ⦄ := by
+  unfold types.end_fits
+  rw [endFits_iff]
+  cases a with
+  | Measure m => exact end_measure_fits_spec m b
+  | _ =>
+    refine spec_mono (is_end_kind_spec b _) fun r hr => ?_
+    rw [hr]
+    exact base_kind_fits _ _ _ rfl
+
+/-- The type of an end fits a type that is of no lists. -/
+theorem end_base_fits_spec (a : EndType) (b : Base) :
+    types.end_base_fits a b ⦃ r => r = true ↔ BaseFits (endBase a) b ⦄ := by
+  unfold types.end_base_fits
+  cases a with
+  | Measure m => exact measure_base_fits_spec m b
+  | _ =>
+    refine spec_mono (is_kind_spec b _) fun r hr => ?_
+    rw [hr]
+    exact base_kind_fits _ _ _ rfl
+
+/-- A type that is of no lists fits that of an end. -/
+theorem base_end_fits_spec (a : Base) (b : EndType) :
+    types.base_end_fits a b ⦃ r => r = true ↔ BaseFits a (endBase b) ⦄ := by
+  unfold types.base_end_fits
+  cases a with
+  | Measure m => exact end_measure_fits_spec m b
+  | Number =>
+    exact spec_mono (is_end_kind_spec b _) fun r hr => hr.trans (base_kind_fits _ _ _ rfl)
+  | Ratio =>
+    exact spec_mono (is_end_kind_spec b _) fun r hr => hr.trans (base_kind_fits _ _ _ rfl)
+  | Date =>
+    exact spec_mono (is_end_kind_spec b _) fun r hr => hr.trans (base_kind_fits _ _ _ rfl)
+  | Time =>
+    exact spec_mono (is_end_kind_spec b _) fun r hr => hr.trans (base_kind_fits _ _ _ rfl)
+  | _ => cases b <;> simp [endBase] <;> intro h <;> cases h
+
 @[step]
 theorem base_fits_spec (a b : Base) : types.base_fits a b ⦃ r => r = true ↔ BaseFits a b ⦄ := by
   unfold types.base_fits
   cases a with
-  | Boolean =>
-    refine spec_mono (is_kind_spec b _) fun r hr => ?_
-    rw [hr]
-    cases b <;> simp [baseKind] <;> first | exact .boolean | (intro h; cases h)
-  | Number =>
-    refine spec_mono (is_kind_spec b _) fun r hr => ?_
-    rw [hr]
-    cases b <;> simp [baseKind] <;> first | exact .number | (intro h; cases h)
-  | Ratio =>
-    refine spec_mono (is_kind_spec b _) fun r hr => ?_
-    rw [hr]
-    cases b <;> simp [baseKind] <;> first | exact .ratio | (intro h; cases h)
   | Instance ds =>
     unfold types.instance_fits
     cases b with
@@ -305,14 +374,19 @@ theorem base_fits_spec (a b : Base) : types.base_fits a b ⦃ r => r = true ↔ 
       exact ⟨.instance', fun h => by cases h; assumption⟩
     | _ => simp; intro h; cases h
   | Row d => exact row_fits_spec d b
-  | Measure m =>
-    unfold types.measure_base_fits
+  | Measure m => exact measure_base_fits_spec m b
+  | Range x =>
+    unfold types.range_fits
     cases b with
-    | Measure m' =>
-      refine spec_mono (measure_fits_spec m m') fun r hr => ?_
+    | Range y =>
+      refine spec_mono (end_fits_spec x y) fun r hr => ?_
       rw [hr]
-      exact ⟨.measure, fun h => by cases h; assumption⟩
+      exact ⟨.range, fun h => by cases h; assumption⟩
     | _ => simp; intro h; cases h
+  | _ =>
+    refine spec_mono (is_kind_spec b _) fun r hr => ?_
+    rw [hr]
+    exact base_kind_fits _ _ _ rfl
 
 @[step]
 theorem is_at_most_spec (n : Usize) (o : Option Usize) :
@@ -343,18 +417,6 @@ theorem is_row_spec (T : Ty) : types.is_row T ⦃ r => r = true ↔ ¬ Rowless T
   unfold types.is_row
   step as ⟨b, hb⟩
   simp [← hb]
-
-/-- The type has no row and no path. -/
-@[step]
-theorem is_free_spec (T : Ty) : types.is_free T ⦃ r => r = true ↔ Free T ⦄ := by
-  unfold types.is_free Free
-  refine and_spec (is_rowless_spec T) fun _ => ?_
-  unfold types.is_by_path
-  cases T.base with
-  | Measure m =>
-    simp only [Base.Measure.injEq, forall_eq', IsBy]
-    cases m.owned <;> simp
-  | _ => simp
 
 /-- The elements of the first type, which is of lists, fit the second (4.2). -/
 @[step]
@@ -453,13 +515,16 @@ theorem is_element_spec (T : Ty) (k : Kind) : types.is_element T k
   simp only [isSome_iff]
   exact guard_spec fun _ => is_kind_spec _ _
 
-/-- The measure type of a base. -/
+/-- The measure type of a base, or of the ends of its ranges. -/
 def baseMeasure : Base → Option MeasureType
   | .Measure m => some m
+  | .Range (.Measure m) => some m
   | _ => none
 
 theorem base_measure_eq (b : Base) : types.base_measure b = ok (baseMeasure b) := by
-  cases b <;> rfl
+  cases b with
+  | Range x => cases x <;> rfl
+  | _ => rfl
 
 theorem baseMeasure_base (T : Ty) : baseMeasure T.base = measureOf T := by
   unfold baseMeasure measureOf
@@ -470,6 +535,19 @@ theorem base_measure_spec (T : Ty) : types.base_measure T.base ⦃ r => r = meas
   rw [base_measure_eq, baseMeasure_base]
   simp
 
+/-- The type has no row and no path. -/
+@[step]
+theorem is_free_spec (T : Ty) : types.is_free T ⦃ r => r = true ↔ Free T ⦄ := by
+  unfold types.is_free Free
+  refine and_spec (is_rowless_spec T) fun _ => ?_
+  unfold types.is_by_path
+  rw [base_measure_eq, baseMeasure_base, bind_ok]
+  cases measureOf T with
+  | none => simp
+  | some m =>
+    simp only [Option.some.injEq, forall_eq', IsBy]
+    cases m.owned <;> simp [types.is_by]
+
 /-- 4.1: the measure type of a type that is of no lists. -/
 @[step]
 theorem measure_of_spec (T : Ty) :
@@ -478,21 +556,153 @@ theorem measure_of_spec (T : Ty) :
   cases T.list with
   | some n => simp
   | none =>
-    simp only [base_measure_eq]
-    cases T.base <;> simp [baseMeasure]
+    simp only
+    cases T.base <;> simp [types.own_measure]
 
-/-- The elements of a list type have a kind, or are measures. -/
+/-- The measure type of a base that is no range. -/
+theorem own_measure_spec (b : Base) :
+    types.own_measure b ⦃ r => ∀ m, r = some m ↔ b = .Measure m ⦄ := by
+  cases b <;> simp [types.own_measure]
+
+/-- The elements of a list type are no instances and no rows. -/
 @[step]
 theorem has_item_elements_spec (T : Ty) : types.has_item_elements T
-    ⦃ r => r = true ↔ T.list ≠ none ∧ (baseKind T.base ≠ none ∨ measureOf T ≠ none) ⦄ := by
+    ⦃ r => r = true ↔ T.list ≠ none ∧ Rowless T ∧ ∀ ds, T.base ≠ .Instance ds ⦄ := by
   unfold types.has_item_elements
   simp only [isSome_iff]
   refine guard_spec fun _ => ?_
-  rw [base_kind_eq, bind_ok, base_measure_eq, baseMeasure_base]
-  simp only [bind_ok]
+  unfold types.is_item_base Rowless
+  cases T.base <;> simp
+
+/-! ## Ranges (4.1, 7.12) -/
+
+/-- The type is of ranges. -/
+theorem is_range_spec (b : Base) : types.is_range b ⦃ r => r = true ↔ ∃ x, b = .Range x ⦄ := by
+  cases b <;> simp [types.is_range]
+
+theorem base_ends_spec (b : Base) :
+    types.base_ends b ⦃ r => ∀ x, r = some x ↔ b = .Range x ⦄ := by
+  cases b <;> simp [types.base_ends]
+
+/-- 4.1: the type of the ends of a range type. -/
+@[step]
+theorem ends_of_spec (T : Ty) : types.ends_of T ⦃ r => ∀ x, r = some x ↔ IsRange T x ⦄ := by
+  unfold types.ends_of IsRange
+  cases T.list with
+  | some n => simp
+  | none =>
+    simp only [true_and]
+    exact base_ends_spec T.base
+
+theorem end_measure_spec (x : EndType) :
+    types.end_measure x ⦃ r => ∀ m, r = some m ↔ x = .Measure m ⦄ := by
+  cases x <;> simp [types.end_measure]
+
+/-- The type fits that of the ends of a range type. -/
+@[step]
+theorem is_end_of_spec (a T : Ty) : types.is_end_of a T
+    ⦃ r => r = true ↔ ∃ x, IsRange T x ∧ Rules.Subtype a ⟨none, endBase x⟩ ⦄ := by
+  unfold types.is_end_of
+  step as ⟨o, ho⟩
+  cases o with
+  | none =>
+    simp only [spec_ok, Bool.false_eq_true, false_iff]
+    rintro ⟨x, hx, -⟩
+    cases (ho x).mpr hx
+  | some x =>
+    refine spec_mono (guard_spec fun _ => base_end_fits_spec a.base x) fun r hr => ?_
+    rw [hr, Option.isNone_iff_eq_none]
+    have hx := (ho x).mp rfl
+    constructor
+    · rintro ⟨h1, h2⟩
+      exact ⟨x, hx, by simp [ListFits, h1], h2⟩
+    · rintro ⟨y, hy, h1, h2⟩
+      cases (ho y).mpr hy
+      refine ⟨?_, h2⟩
+      cases hl : a.list with
+      | none => rfl
+      | some n => simp [hl, ListFits] at h1
+
+/-- The type of the ends of a range type fits. -/
+@[step]
+theorem ends_fit_spec (T b : Ty) : types.ends_fit T b
+    ⦃ r => r = true ↔ b.list = none ∧ ∃ x, IsRange T x ∧ BaseFits (endBase x) b.base ⦄ := by
+  unfold types.ends_fit
+  step as ⟨o, ho⟩
+  cases o with
+  | none =>
+    simp only [spec_ok, Bool.false_eq_true, false_iff]
+    rintro ⟨-, x, hx, -⟩
+    cases (ho x).mpr hx
+  | some x =>
+    refine spec_mono (guard_spec fun _ => end_base_fits_spec x b.base) fun r hr => ?_
+    rw [hr, Option.isNone_iff_eq_none]
+    constructor
+    · rintro ⟨h1, h2⟩
+      exact ⟨h1, x, (ho x).mp rfl, h2⟩
+    · rintro ⟨h1, y, hy, h2⟩
+      cases (ho y).mpr hy
+      exact ⟨h1, h2⟩
+
+/-- The ends of a range type are of the kind. -/
+@[step]
+theorem has_ends_spec (T : Ty) (k : Kind) : types.has_ends T k
+    ⦃ r => r = true ↔ ∃ x, IsRange T x ∧ baseKind (endBase x) = some k ⦄ := by
+  unfold types.has_ends
+  step as ⟨o, ho⟩
+  cases o with
+  | none =>
+    simp only [spec_ok, Bool.false_eq_true, false_iff]
+    rintro ⟨x, hx, -⟩
+    cases (ho x).mpr hx
+  | some x =>
+    refine spec_mono (is_end_kind_spec x k) fun r hr => ?_
+    rw [hr]
+    constructor
+    · exact fun h => ⟨x, (ho x).mp rfl, h⟩
+    · rintro ⟨y, hy, h⟩
+      cases (ho y).mpr hy
+      exact h
+
+/-- The measure type of the ends of a range type. -/
+@[step]
+theorem end_measure_of_spec (T : Ty) : types.end_measure_of T
+    ⦃ r => ∀ m, r = some m ↔ IsRange T (.Measure m) ⦄ := by
+  unfold types.end_measure_of
+  step as ⟨o, ho⟩
+  cases o with
+  | none =>
+    simp only [spec_ok, reduceCtorEq, false_iff]
+    intro m hm
+    cases (ho _).mpr hm
+  | some x =>
+    refine spec_mono (end_measure_spec x) fun r hr m => ?_
+    rw [hr, ← ho]
+    simp
+
+@[simp] theorem same_family_kind_eq (a b : FamilyKind) :
+    types.same_family_kind a b = ok (decide (a = b)) := by
+  cases a <;> cases b <;> rfl
+
+/-- 3.3: the family is of the kind. -/
+@[step]
+theorem is_family_kind_spec (p : Program) (f : Usize) (k : FamilyKind) :
+    types.is_family_kind (alloc.vec.Vec.deref p.families) f k
+      ⦃ r => r = true ↔ FamilyIs p f k ⦄ := by
+  unfold types.is_family_kind FamilyIs
+  simp only
   split_ifs with h
-  · simp [h]
-  · simp only [spec_ok, isSome_iff, h, false_or]
+  · have hf : f.val < p.families.val.length := by
+      rw [← deref_val p.families]
+      scalar_tac
+    step as ⟨family, hx⟩
+    rw [List.getElem?_eq_getElem hf]
+    simp only [same_family_kind_eq, spec_ok, decide_eq_true_eq, Option.some.injEq]
+    simp [hx]
+  · have hf : ¬ f.val < p.families.val.length := by
+      rw [← deref_val p.families]
+      scalar_tac
+    simp [List.getElem?_eq_none (Nat.le_of_not_lt hf)]
 
 /-- The type is of instances of the definition. -/
 @[step]
@@ -756,6 +966,40 @@ theorem is_owned_within_spec {p : Program} {scope : Usize} {w : types.Within}
         exact ⟨fun d hd => (a d hd).1, fun d hd => (a d hd).2.1,
           fun u hm => ⟨hu u hm, fun d hd => (a d hd).2.2 u hm⟩⟩
 
+/-- 4.3: the measure type names a family, units of it, and an origin of the scope. -/
+theorem is_measure_within_spec {p : Program} {scope : Usize} {w : types.Within}
+    (h : IsWithin p scope w) (m : MeasureType) :
+    types.is_measure_within w m ⦃ r => r = true ↔ MeasureIn p scope m ⦄ := by
+  unfold types.is_measure_within MeasureIn
+  simp only
+  have hlen : m.family < Slice.len w.families ↔ m.family.val < p.families.val.length := by
+    rw [← h.families]
+    scalar_tac
+  split_ifs with hc
+  · have hf : m.family.val < p.families.val.length := hlen.mp hc
+    have hg := List.getElem?_eq_getElem hf
+    step as ⟨b, hb⟩
+    split_ifs with he
+    · have : m.units.val = [] := by simp_all
+      simp [this]
+    · have hne : m.units.val ≠ [] := by simp_all
+      have hi : m.family.val < w.families.val.length := by rw [h.families]; exact hf
+      step as ⟨family, hx⟩
+      have hx : p.families.val[m.family.val]? = some family := by
+        rw [← h.families, List.getElem?_eq_getElem hi, hx]
+      have h1 := are_below_spec (alloc.vec.Vec.deref m.units) (alloc.vec.Vec.len family.units)
+      rw [deref_val] at h1
+      refine spec_mono (and_spec h1 fun hu => is_owned_within_spec h hx (by simpa using hu))
+        fun r hr => ?_
+      rw [hr]
+      simp [hne, unitOf_eq hx]
+  · have hf : ¬ m.family.val < p.families.val.length := fun hf => hc (hlen.mpr hf)
+    have hn : p.families.val[m.family.val]? = none := List.getElem?_eq_none (by omega)
+    simp only [spec_ok, Bool.false_eq_true, false_iff, unitOf_none hn]
+    rintro ⟨h1, h2, -⟩
+    obtain ⟨u, hu⟩ := List.exists_mem_of_ne_nil _ h1
+    exact h2 u hu rfl
+
 /-- 4.3: the type is well formed in a scope. -/
 theorem is_well_formed_spec {p : Program} {scope : Usize} {w : types.Within}
     (h : IsWithin p scope w) (T : Ty) :
@@ -769,36 +1013,12 @@ theorem is_well_formed_spec {p : Program} {scope : Usize} {w : types.Within}
     unfold types.is_definition
     simp only [h.definition]
     cases definitionIn p scope <;> simp
-  | Measure m =>
-    unfold types.is_measure_within
-    simp only
-    have hlen : m.family < Slice.len w.families ↔ m.family.val < p.families.val.length := by
-      rw [← h.families]
-      scalar_tac
-    split_ifs with hc
-    · have hf : m.family.val < p.families.val.length := hlen.mp hc
-      have hg := List.getElem?_eq_getElem hf
-      step as ⟨b, hb⟩
-      split_ifs with he
-      · have : m.units.val = [] := by simp_all
-        simp [this]
-      · have hne : m.units.val ≠ [] := by simp_all
-        have hi : m.family.val < w.families.val.length := by rw [h.families]; exact hf
-        step as ⟨family, hx⟩
-        have hx : p.families.val[m.family.val]? = some family := by
-          rw [← h.families, List.getElem?_eq_getElem hi, hx]
-        have h1 := are_below_spec (alloc.vec.Vec.deref m.units) (alloc.vec.Vec.len family.units)
-        rw [deref_val] at h1
-        refine spec_mono (and_spec h1 fun hu => is_owned_within_spec h hx (by simpa using hu))
-          fun r hr => ?_
-        rw [hr]
-        simp [hne, unitOf_eq hx]
-    · have hf : ¬ m.family.val < p.families.val.length := fun hf => hc (hlen.mpr hf)
-      have hn : p.families.val[m.family.val]? = none := List.getElem?_eq_none (by omega)
-      simp only [spec_ok, Bool.false_eq_true, false_iff, unitOf_none hn]
-      rintro ⟨h1, h2, -⟩
-      obtain ⟨u, hu⟩ := List.exists_mem_of_ne_nil _ h1
-      exact h2 u hu rfl
+  | Measure m => exact is_measure_within_spec h m
+  | Range x =>
+    unfold types.is_end_within
+    cases x with
+    | Measure m => exact is_measure_within_spec h m
+    | _ => simp
   | _ => simp
 
 end Lemma.Proofs

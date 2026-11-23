@@ -711,35 +711,43 @@ theorem filter_strictly
 
 theorem sort_keys {k : Rules.Kind} (hk : Ordered k) {vs : List Value}
     (h : ∀ v ∈ vs, ValueOfKind v k) : SortKeys vs := by
-  rcases hk with rfl | rfl
-  · left
-    intro v hv
+  simp only [Ordered, List.mem_cons, List.not_mem_nil, or_false] at hk
+  rcases hk with rfl | rfl | rfl | rfl
+  · refine .inl fun v hv => ?_
     obtain ⟨i, rfl, hi⟩ := h v hv
     cases hi with
     | number hr => exact ⟨_, rfl, hr⟩
-  · right
-    left
-    intro v hv
+  · refine .inr (.inl fun v hv => ?_)
     obtain ⟨i, rfl, hi⟩ := h v hv
     cases hi with
     | ratio hr => exact ⟨_, rfl, hr⟩
+  · refine .inr (.inr (.inr (.inl fun v hv => ?_)))
+    obtain ⟨i, rfl, hi⟩ := h v hv
+    cases hi with
+    | date hd => exact ⟨_, rfl, hd⟩
+  · refine .inr (.inr (.inr (.inr fun v hv => ?_)))
+    obtain ⟨i, rfl, hi⟩ := h v hv
+    cases hi with
+    | time => exact ⟨_, rfl⟩
 
 theorem sort_strictly
     (h : EachAt plan request owners pending t place frame node scope each u x list es ks s)
     (hsub : Subtype list.ty node.ty) (descending : Bool) {K : Value → Prop}
     (hK : ∀ vs : List Value, (∀ v ∈ vs, K v) → SortKeys vs) :
     StrictlyIs plan t place node es (.Sort descending (alloc.vec.Vec.deref es)) K
-      fun vs => .value (.list (sortElements descending (es.val.map Rules.element) vs)) := by
+      (sortOut descending (es.val.map Rules.element)) := by
   intro vs hl hvs
   unfold evaluation.strict_value
   simp only
   have hsorted := sorted_spec descending (alloc.vec.Vec.deref es) vs (by rw [deref_val, hl])
     (hK _ hvs)
-  step with hsorted as ⟨v, hm, hvl, hv⟩
-  rw [deref_val] at hm hvl hv
+  step with hsorted as ⟨o, ho, hresult⟩
+  rw [deref_val] at ho hresult
   obtain ⟨hlen, hels⟩ := h.list.elements h.at_ h.value
   obtain ⟨hb, hi⟩ := h.list.below h.at_
-  refine ⟨fun ks hks => by simp at hks, fun w hw => ?_, by simp [out, val, hv]⟩
+  rcases hresult with rfl | ⟨v, rfl, hm, hvl⟩
+  · exact ⟨wf_computation _ _, OutcomeIs.veto, ho⟩
+  refine ⟨wf_value _ _, fun w hw => ?_, ho⟩
   injection hw with hw
   subst hw
   exact ValueIs.lift (.list h.list.lists (hvl ▸ hlen) fun e he => hels e (hm e he))
@@ -877,7 +885,7 @@ theorem conclude_elements_spec
     · exact strict_elements_spec h hw hend (body_kind hok hbody)
         (sort_strictly h hsub descending fun _ => sort_keys hk) (by simp [restOf, eachOf])
     · exact strict_elements_spec h hw hend (body_measure hok hbody)
-        (sort_strictly h hsub descending fun _ hm => .inr (.inr hm)) (by simp [restOf, eachOf])
+        (sort_strictly h hsub descending fun _ hm => .inr (.inr (.inl hm))) (by simp [restOf, eachOf])
   | Sum total =>
     have hmeasure : (∃ P, HasMeasure plan.program each.body P) → ∀ e ∈ t.entries.val,
         e.place.term = each.body → ∀ v, e.analysis.outcome = .Value v →

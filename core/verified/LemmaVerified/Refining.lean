@@ -92,31 +92,6 @@ theorem checks_demand (pl : Place) (b : Bool) : ∀ (ops : List Reading) (cs : L
 
 /-! ## The functions -/
 
-theorem conditions_spec (cs : Slice Predicate) :
-    evaluation.conditions cs ⦃ r => r.val = cs.val.map (·.condition) ⦄ := by
-  unfold evaluation.conditions evaluation.conditions_loop
-  apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec Usize × Usize) => cs.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ cs.val.length ∧
-      q.1.val = (cs.val.take q.2.val).map (·.condition))
-  · rintro ⟨v, i⟩ ⟨hi, hv⟩
-    unfold evaluation.conditions_loop.body
-    simp only at hi hv ⊢
-    split_ifs with hc
-    · have hi' : i.val < cs.val.length := by scalar_tac
-      have hlen : v.val.length = i.val := by rw [hv, List.length_map, List.length_take]; omega
-      have hcap := cs.property
-      have : v.length < Usize.max := by scalar_tac
-      step as ⟨c, hce⟩
-      step as ⟨v', hv'⟩
-      step as ⟨i', hi''⟩
-      refine ⟨by scalar_tac, ?_, by scalar_tac⟩
-      rw [hv', hv, hi'', List.take_succ_eq_append_getElem hi', List.map_append, hce]
-      rfl
-    · have : i.val = cs.val.length := by scalar_tac
-      simpa [this] using hv
-  · simp
-
 theorem append_reads_spec (rs : alloc.vec.Vec Read) (more : Slice Read)
     (h : rs.val.length + more.val.length ≤ Usize.max) :
     evaluation.append_reads rs more ⦃ r => r.val = rs.val ++ more.val ⦄ := by
@@ -185,30 +160,34 @@ theorem checks_analysis_spec {U : Universe} {xs : List Analysis} {s : analyses.S
 structure RawOk (plan : Plan) (request : Request) (t : tables.Table) (place : Place) (frame : Frame)
     (x : Usize) (parameter : Parameter) (r : evaluation.Raw) : Prop where
   wf : Wf (placesOf plan.program t.frames.val) r.analysis
-  typed : OutcomeIs plan.program t.frames.val r.analysis.outcome parameter.declared
+  typed : OutcomeIs plan.program t.frames.val (rawKey parameter place) r.analysis.outcome
+    parameter.declared
   short : r.reads.val.length ≤ 1
   reads : ∃ places, Reads t.entries.val r.reads.val places ∧ ∀ α, Agree t.entries.val α →
     Rules.raw plan.program request α frame parameter place x =
       ⟨reading r.analysis, places, r.provided⟩
 
-/-- The states of a parameter. -/
-def ParameterState : State → Prop
-  | .Start => True
-  | .Refining _ => True
-  | _ => False
+/-- A value before the predicates is a value of the place. -/
+theorem RawOk.value
+    (h : AtParameter plan request owners pending t place frame node d x definition parameter)
+    (ht : node.term = .Parameter x) {r : evaluation.Raw}
+    (hr : RawOk plan request t place frame x parameter r) :
+    OutcomeIs plan.program t.frames.val (keyAt plan.program t.frames.val place) r.analysis.outcome
+      node.ty :=
+  hr.typed.lift (fun _ hx => hx.atMost (h.key ht)) h.fits (.inr (h.key ht).1)
 
 theorem unrefined_spec
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
+    (ht : node.term = .Parameter x)
     {r : evaluation.Raw} (hr : RawOk plan request t place frame x parameter r)
     (hno : (∀ v, r.analysis.outcome ≠ .Value v) ∨ parameter.predicates.val = []) :
     evaluation.unrefined r ⦃ s => StepOk plan request t place node state s ⦄ := by
   unfold evaluation.unrefined
   simp only [spec_ok]
-  obtain ⟨-, -, hsub, -, -, -, hsc⟩ := h.facts
   obtain ⟨places, hrd, hα⟩ := hr.reads
-  refine ⟨hr.wf, hr.typed.subtype hsub, places, hrd, fun α ha => ?_⟩
-  rw [h.term]
-  refine ⟨frame, definition, parameter, h.at_.frameAt, definitionAt_of h.at_.frameAt hsc h.defined,
+  refine ⟨hr.wf, hr.value h ht, places, hrd, fun α ha => ?_⟩
+  rw [ht]
+  refine ⟨frame, definition, parameter, h.at_.frameAt, h.definitionAt,
     h.declared, ?_⟩
   simp only [hα α ha]
   left
@@ -219,6 +198,7 @@ theorem unrefined_spec
 
 theorem conclude_checks_spec
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
+    (ht : node.term = .Parameter x)
     {r : evaluation.Raw} (hr : RawOk plan request t place frame x parameter r) {v : Value}
     (hv : r.analysis.outcome = .Value v) {k : Usize}
     (hk : IsPredicate t.frames.val k place parameter.scope (val v))
@@ -230,7 +210,6 @@ theorem conclude_checks_spec
       (alloc.vec.Vec.deref w.reads) ⦃ c =>
         StepOk plan request t place node state (.Done c) ⦄ := by
   unfold evaluation.conclude_checks
-  obtain ⟨-, -, hsub, -, -, -, hsc⟩ := h.facts
   have hok := h.at_.ok
   have hin := hw.inRange
   have hin' : InRange (alloc.vec.Vec.deref t.entries).val (alloc.vec.Vec.deref w.reads).val := by
@@ -289,13 +268,13 @@ theorem conclude_checks_spec
   · rw [hbo]
     rcases hao with ⟨q, hq⟩ | hq
     · rw [hq]; exact OutcomeIs.veto
-    · rw [hq, ← hv]; exact hr.typed.subtype hsub
+    · rw [hq, ← hv]; exact hr.value h ht
   · simp only [hrs]
     exact hrd.append hrd'
   · obtain ⟨e1, e2⟩ := hended α ha
-    rw [h.term]
+    rw [ht]
     refine ⟨frame, definition, parameter, h.at_.frameAt,
-      definitionAt_of h.at_.frameAt hsc h.defined, h.declared, ?_⟩
+      h.definitionAt, h.declared, ?_⟩
     simp only [hα α ha]
     right
     refine ⟨val v, k, by simp [reading, out, hv], hne, hk, ?_, ?_⟩
@@ -343,24 +322,25 @@ theorem raw_value {r : evaluation.Raw} (hr : RawOk plan request t place frame x 
 
 theorem check_predicates_spec
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
+    (ht : node.term = .Parameter x)
     {r : evaluation.Raw} (hr : RawOk plan request t place frame x parameter r) {v : Value}
     (hv : r.analysis.outcome = .Value v) {ref : Refining}
     (hst : StateOk plan.program request t.frames.val t.entries.val place node (.Refining ref)) :
     evaluation.check_predicates plan.layout t (alloc.vec.Vec.deref parameter.predicates) place r ref
       ⦃ s => StepOk plan request t place node (.Refining ref) s ⦄ := by
   unfold evaluation.check_predicates
-  obtain ⟨hps, -, -, -, hrank, -, hsc⟩ := h.facts
+  obtain ⟨-, -, -, -, -, hcs⟩ := h.scoped
+  obtain ⟨-, -, -, hbelow⟩ := h.ranked ht
   -- the state
   obtain ⟨x', hx', hat⟩ := hst
-  rw [h.term] at hx'
+  rw [ht] at hx'
   injection hx' with hx'
   subst hx'
   obtain ⟨fr, df, pm, w, e1, e2, e3, hne, hval, hk, hw⟩ := hat.at_
-  have hself := hat
   rw [h.at_.frameAt] at e1
   have g1 := Option.some.inj e1
   subst g1
-  rw [definitionAt_of h.at_.frameAt hsc h.defined] at e2
+  rw [h.definitionAt] at e2
   have g2 := Option.some.inj e2
   subst g2
   rw [h.declared] at e3
@@ -372,55 +352,49 @@ theorem check_predicates_spec
     rw [a1] at a2
     injection a2
   subst hw'
-  have hc := conditions_spec (alloc.vec.Vec.deref parameter.predicates)
-  step with hc as ⟨cs, hcs⟩
-  rw [deref_val] at hcs
-  have hplaces : (parameter.predicates.val.map fun c => (⟨ref.frame, c.condition⟩ : Place)) =
-      cs.val.map (⟨ref.frame, ·⟩) := by
-    rw [hcs, List.map_map]; rfl
-  have hvalid : ∀ a ∈ cs.val, Valid plan.program t.frames.val ⟨ref.frame, a⟩ ∧
-      rankOf plan.program a < node.rank.val := by
-    intro a ha
-    rw [hcs, List.mem_map] at ha
-    obtain ⟨c, hcm, rfl⟩ := ha
-    obtain ⟨⟨n, hn, hns⟩, -⟩ := hps.2.2.2 c hcm
-    obtain ⟨f, inst, hf, -, hfs, -⟩ := hk
-    exact ⟨⟨f, n, hf, hn, hfs.trans hns.symm⟩, rank_lt (hrank c hcm)⟩
-  have hro := walk_operands_spec h.at_.setting h.at_.ok ref.frame (alloc.vec.Vec.deref cs) ref.walk
-    (ps := parameter.predicates.val.map fun c => ⟨ref.frame, c.condition⟩)
-    (by rw [deref_val]; exact hplaces)
-    (by intro a ha; rw [deref_val] at ha; exact (hvalid a ha).1) hw
+  have hvalid : ∀ pl ∈ parameter.predicates.val.map fun c => (⟨ref.frame, c.condition⟩ : Place),
+      Valid plan.program t.frames.val pl ∧ (keyAt plan.program t.frames.val pl).Below
+        (keyAt plan.program t.frames.val place) := by
+    intro pl hpl
+    obtain ⟨c, hcm, rfl⟩ := List.mem_map.mp hpl
+    obtain ⟨⟨n, hn, hns⟩, -⟩ := hcs c hcm
+    obtain ⟨f, inst, hf, -, hfs, hfi, -⟩ := hk
+    have hi : f.instance = frame.instance := by
+      rw [hfi]
+      exact (UScalar.eq_of_val_eq h.instance').symm
+    exact ⟨⟨f, n, hf, hn, hfs.trans hns.symm⟩, (h.at_.below hf hi (hbelow c hcm)).1⟩
+  have hro := walk_operands_spec h.at_.setting h.at_.ok
+    (AreOperands.conditions ref.frame (alloc.vec.Vec.deref parameter.predicates))
+    (by rw [deref_val]; exact fun pl hpl => (hvalid pl hpl).1) (by rw [deref_val]; exact hw)
   step with hro as ⟨q, hwk⟩
   obtain ⟨hq, hn⟩ := hwk
+  rw [deref_val] at hq hn
   cases hneed : q.need with
   | some pl =>
     rw [hneed] at hn
     obtain ⟨hm, habs⟩ := hn
-    rw [hplaces, List.mem_map] at hm
-    obtain ⟨a, ha, rfl⟩ := hm
-    obtain ⟨h1, h2⟩ := hvalid a ha
+    obtain ⟨h1, h2⟩ := hvalid pl hm
     simp only [spec_ok]
-    refine ⟨h1, h2, habs, ⟨x, h.term, ⟨frame, definition, parameter, val v, h.at_.frameAt,
-      definitionAt_of h.at_.frameAt hsc h.defined, h.declared, hne, hval, hk, hq⟩⟩, rfl⟩
+    refine ⟨h1, h2, habs, ⟨x, ht, ⟨frame, definition, parameter, val v, h.at_.frameAt,
+      h.definitionAt, h.declared, hne, hval, hk, hq⟩⟩, rfl⟩
   | none =>
     rw [hneed] at hn
     simp only at hn ⊢
-    have hcc := conclude_checks_spec (state := .Refining ref) h hr hv hk hne hq (by simpa using hn)
+    have hcc := conclude_checks_spec (state := .Refining ref) h ht hr hv hk hne hq (by simpa using hn)
     step with hcc as ⟨c, hcst⟩
     exact hcst
 
 theorem refine_spec
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
+    (ht : node.term = .Parameter x)
     {r : evaluation.Raw} (hr : RawOk plan request t place frame x parameter r)
-    (hps : ParameterState state)
     (hst : StateOk plan.program request t.frames.val t.entries.val place node state) :
     evaluation.refine plan.layout t parameter place r state ⦃ s =>
       StepOk plan request t place node state s ⦄ := by
   unfold evaluation.refine
-  obtain ⟨hpsc, -, -, -, -, -, hsc⟩ := h.facts
   step as ⟨b, hb⟩
   split_ifs with hc
-  · exact unrefined_spec h hr (.inr (by simpa [hb] using hc))
+  · exact unrefined_spec h ht hr (.inr (by simpa [hb] using hc))
   · have hne : parameter.predicates.val ≠ [] := by
       intro he
       apply hc
@@ -429,7 +403,7 @@ theorem refine_spec
     unfold evaluation.refine_outcome
     cases ho : r.analysis.outcome with
     | Veto w =>
-      exact unrefined_spec h hr (.inl fun v hv => by rw [ho] at hv; simp at hv)
+      exact unrefined_spec h ht hr (.inl fun v hv => by rw [ho] at hv; simp at hv)
     | Value v =>
       simp only
       step as ⟨v', hv'⟩
@@ -438,146 +412,114 @@ theorem refine_spec
       cases state with
       | Start =>
         simp only [spec_ok]
-        exact ⟨rfl, x, d, frame, definition, parameter, h.term, h.at_.frameAt, hsc, h.defined,
-          h.declared, h.own.symm, rfl, hne, hr.typed _ ho, raw_value hr ho⟩
+        exact ⟨rfl, x, d, frame, definition, parameter, ht, h.at_.frameAt, h.atScope, h.defined,
+          h.declared, h.own ht, rfl, hne, hr.typed _ ho, raw_value hr ho⟩
       | Refining ref =>
         simp only
-        exact check_predicates_spec h hr ho hst
-      | Walk _ => exact hps.elim
-      | Choice _ => exact hps.elim
+        exact check_predicates_spec h ht hr ho hst
+      | Walk w =>
+        obtain ⟨mode, terms, hw, -⟩ := hst
+        simp [ht, walkOf] at hw
+      | Choice c =>
+        obtain ⟨d, bs, hc, -⟩ := hst
+        simp [ht] at hc
+      | Elements s =>
+        obtain ⟨each, ts, ks, he, -⟩ := hst
+        simp [ht] at he
 
-theorem raw_alone_spec (a : Analysis) (b : Bool) :
-    evaluation.raw_alone a b ⦃ r => r.analysis = a ∧ r.reads.val = [] ∧ r.provided = b ⦄ := by
-  unfold evaluation.raw_alone
-  simp
+/-- A parameter that is refined has read its source. -/
+theorem refining_read
+    (h : AtParameter plan request owners pending t place frame node d x definition parameter)
+    (ht : node.term = .Parameter x) {s : Source}
+    (hs : SourceOk plan request t place frame x parameter s) (habs : Absent plan t s.place)
+    {ref : Refining} (hst : StateOk plan.program request t.frames.val t.entries.val place node
+      (.Refining ref)) : False := by
+  classical
+  obtain ⟨x', hx', hat⟩ := hst
+  rw [ht] at hx'
+  injection hx' with hx'
+  subst hx'
+  obtain ⟨fr, df, pm, w, e1, e2, e3, -, hval, -⟩ := hat.at_
+  rw [h.at_.frameAt] at e1
+  obtain rfl := Option.some.inj e1
+  rw [h.definitionAt] at e2
+  obtain rfl := Option.some.inj e2
+  rw [h.declared] at e3
+  obtain rfl := Option.some.inj e3
+  -- two analyses that agree and differ at the source
+  have hno : ∀ e ∈ t.entries.val, e.place ≠ s.place := by
+    intro e he hep
+    obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem he
+    obtain ⟨u, -, hu⟩ := h.at_.ok.slot i _ (List.getElem?_eq_getElem hi)
+    rw [hep, habs] at hu
+    simp at hu
+  have hagree : Agree t.entries.val
+      (Function.update (analysisAt t.entries.val) s.place (fixed (.missing ∅))) := by
+    intro e he
+    rw [Function.update_of_ne (hno e he)]
+    exact h.at_.ok.agree e he
+  have := hval _ hagree
+  rw [hs.raw] at this
+  simp [fixed] at this
 
-theorem parameter_spec (h : At plan request owners pending t place frame node scope) {x : Usize}
-    (ht : node.term = .Parameter x) (hps : ParameterState state)
+theorem refine_term_spec
+    (h : AtParameter plan request owners pending t place frame node d x definition parameter)
+    (ht : node.term = .Parameter x) {s : Source}
+    (hs : SourceOk plan request t place frame x parameter s)
     (hst : StateOk plan.program request t.frames.val t.entries.val place node state) :
-    evaluation.parameter plan request t place x state ⦃ s =>
-      StepOk plan request t place node state s ⦄ := by
-  obtain ⟨d, definition, parameter, hp⟩ := at_parameter h ht
-  obtain ⟨-, -, -, -, -, -, hsc⟩ := hp.facts
+    evaluation.refine_term plan.layout t parameter place s state ⦃ r =>
+      StepOk plan request t place node state r ⦄ := by
+  unfold evaluation.refine_term
+  have hfind := find_spec h.at_.setting h.at_.ok hs.valid
+  step with hfind as ⟨o, ho⟩
+  cases o with
+  | none =>
+    simp only [spec_ok]
+    refine ⟨hs.valid, hs.below.atMost (h.key ht), ho, trivial, ?_⟩
+    cases state with
+    | Start => rfl
+    | Walk _ => rfl
+    | Choice _ => rfl
+    | Refining ref => exact (refining_read h ht hs ho hst).elim
+    | Elements s =>
+      obtain ⟨each, ts, ks, he, -⟩ := hst
+      simp [ht] at he
+  | some u =>
+    obtain ⟨e, he, hep⟩ := ho
+    have hmem := List.mem_of_getElem? he
+    simp only
+    have hix := index_entry he
+    step with hix as ⟨e', he'⟩
+    subst he'
+    step as ⟨a, ha⟩
+    subst ha
+    have hroom : (alloc.vec.Vec.new Read).length < Usize.max := by simp; scalar_tac
+    step as ⟨rs, hrs⟩
+    refine refine_spec h ht ⟨h.at_.ok.wf e' hmem, ?_, ?_, [(s.place, true)], ?_,
+      fun α hag => ?_⟩ hst
+    · exact entry_typed h.at_.ok hmem (hep ▸ hs.typed) (hep ▸ hs.below) (hep ▸ hs.same)
+    · simp [hrs]
+    · have := (Reads.nil t.entries.val).push he true
+      rw [hep] at this
+      simpa [hrs] using this
+    · rw [hs.raw α, ← hep, hag e' hmem]
+
+/-- 7.8, 10.3: the place of a parameter. -/
+theorem parameter_spec (h : At plan request owners pending t place frame node scope) {x : Usize}
+    (ht : node.term = .Parameter x)
+    (hst : StateOk plan.program request t.frames.val t.entries.val place node state) :
+    evaluation.parameter plan request t place x state ⦃ r =>
+      StepOk plan request t place node state r ⦄ := by
+  obtain ⟨d, definition, parameter, hp⟩ := at_parameter h (.inl ht)
   unfold evaluation.parameter
-  obtain ⟨hfl, hfe⟩ := List.getElem?_eq_some_iff.mp h.frameAt
-  obtain ⟨hdl, hde⟩ := List.getElem?_eq_some_iff.mp hp.defined
-  obtain ⟨hxl, hxe⟩ := List.getElem?_eq_some_iff.mp hp.declared
-  step as ⟨f, hf⟩
-  rw [hfe] at hf
-  subst hf
-  have hd := definition_at_spec (plan := plan) hp.at_.frameAt hsc
+  have hd := definition_at_spec (plan := plan) hp.at_.frameAt hp.atScope
   step with hd as ⟨d', hd'⟩
   subst hd'
-  have hpo : evaluation.parameter_of (alloc.vec.Vec.deref plan.program.definitions) d' x
-      ⦃ r => r = parameter ⦄ := by
-    unfold evaluation.parameter_of
-    have hdl' : d'.val < (alloc.vec.Vec.deref plan.program.definitions).length := by
-      simpa using hdl
-    step with Slice.index_usize_spec as ⟨def', hdef⟩
-    have hdd : def' = definition := by
-      rw [hdef]
-      simpa using hde
-    subst hdd
-    step as ⟨q, hq⟩
-    rw [hq, hxe]
+  have hpo := parameter_of_spec hp
   step with hpo as ⟨q, hq⟩
   subst hq
-  step as ⟨def0, hdef0⟩
-  subst hdef0
-  have hsrc := source_spec hp
+  have hsrc := source_spec hp ht
   step with hsrc as ⟨src, hs⟩
-  cases src with
-  | Term pl =>
-    obtain ⟨hv, hrank, hT, hα⟩ := hs
-    simp only
-    unfold evaluation.refine_term
-    have hfind := find_spec h.setting h.ok hv
-    step with hfind as ⟨o, ho⟩
-    cases o with
-    | none =>
-      simp only [spec_ok]
-      refine ⟨hv, hrank, ho, trivial, ?_⟩
-      -- a parameter that is refined has read its source
-      cases state with
-      | Start => rfl
-      | Refining ref =>
-        exfalso
-        obtain ⟨x', hx', hat⟩ := hst
-        rw [ht] at hx'
-        injection hx' with hx'
-        subst hx'
-        obtain ⟨fr, df, pm, w, e1, e2, e3, -, hval, -⟩ := hat.at_
-        rw [h.frameAt] at e1
-        have g1 := Option.some.inj e1
-        subst g1
-        rw [definitionAt_of h.frameAt hsc hp.defined] at e2
-        have g2 := Option.some.inj e2
-        subst g2
-        rw [hp.declared] at e3
-        have g3 := Option.some.inj e3
-        subst g3
-        -- two analyses that agree and differ at the source
-        classical
-        let α := analysisAt t.entries.val
-        have hno : ∀ e ∈ t.entries.val, e.place ≠ pl := by
-          intro e he hep
-          obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem he
-          obtain ⟨u, -, hu⟩ := h.ok.slot i _ (List.getElem?_eq_getElem hi)
-          rw [hep] at hu
-          rw [ho] at hu
-          simp at hu
-        have hagree : Agree t.entries.val (Function.update α pl (fixed (.missing ∅))) := by
-          intro e he
-          rw [Function.update_of_ne (hno e he)]
-          exact h.ok.agree e he
-        have := hval _ hagree
-        rw [hα] at this
-        simp [fixed] at this
-      | Walk _ => exact hps.elim
-      | Choice _ => exact hps.elim
-    | some u =>
-      obtain ⟨e, he, hep⟩ := ho
-      have hmem := List.mem_of_getElem? he
-      simp only
-      have hix := index_entry he
-      step with hix as ⟨e', he'⟩
-      subst he'
-      step as ⟨a, ha⟩
-      subst ha
-      have := no_reads
-      step as ⟨rs, hrs⟩
-      refine refine_spec hp ⟨h.ok.wf e' hmem, ?_, ?_, [(pl, true)], ?_, fun α hag => ?_⟩ hps hst
-      · exact entry_typed h.ok hmem (hep ▸ hT)
-      · simp [hrs]
-      · have := (Reads.nil t.entries.val).push he true
-        rw [hep] at this
-        simpa [hrs] using this
-      · rw [hα α, ← hep, hag e' hmem]
-  | Given v =>
-    obtain ⟨hv, hα⟩ := hs
-    simp only
-    have hu := settled_spec (placesOf plan.program t.frames.val) v
-    step with hu as ⟨a, ha, haw, hao⟩
-    have hra := raw_alone_spec a true
-    step with hra as ⟨r, r1, r2, r3⟩
-    refine refine_spec hp ⟨r1 ▸ haw, ?_, by simp [r2], [], by rw [r2]; exact Reads.nil _,
-      fun α _ => ?_⟩ hps hst
-    · intro v' hv'
-      rw [r1, hao] at hv'
-      injection hv' with hv'
-      exact hv' ▸ hv
-    · rw [hα α, r1, r3, ← ha]
-  | Missing =>
-    simp only
-    have hvalid : Valid plan.program t.frames.val place :=
-      ⟨_, node, h.frameAt, h.nodeAt, h.same⟩
-    have hu := unprovided_spec (placesOf plan.program t.frames.val) place (mem_placesOf hvalid)
-    step with hu as ⟨a, ha, haw, w, hao⟩
-    have hra := raw_alone_spec a false
-    step with hra as ⟨r, r1, r2, r3⟩
-    refine refine_spec hp ⟨r1 ▸ haw, ?_, by simp [r2], [], by rw [r2]; exact Reads.nil _,
-      fun α _ => ?_⟩ hps hst
-    · rw [r1, hao]; exact OutcomeIs.veto
-    · rw [hs α, r1, r3, ← ha]
+  exact refine_term_spec hp ht hs hst
 
 end Lemma.Proofs

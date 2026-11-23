@@ -30,7 +30,7 @@ A `data` declaration declares a parameter and may declare a named type that othe
 | `-> option v`, `-> options v₁, …, vₙ` | One predicate `(y. gt(count(filter([⟦v₁⟧, …, ⟦vₙ⟧], z. eq(y, z))), 0), m)`, with `eq(y, z)` the term `is(y, z)`, and on a range type `and(is(lower(y), lower(z)), is(upper(y), upper(z)))`. `filter` combines vetoes strictly, so an option value that vetoes vetoes the check, where `or` would absorb it on another option's `true`. A later `-> option` adds to the same list. |
 | `-> options some_rule` (a rule whose result is a list) | `(y. gt(count(filter(some_rule, z. eq(y, z))), 0), m)`. |
 | `-> decimals n` (number only) | `(y. is(round(y, 10⁻ⁿ), y), m)`, with the step the literal `10⁻ⁿ`. On a ratio or a measure it is a front-end error: their precision depends on the unit, and a rule rounds them to a step instead. |
-| `-> length n` (text) | `(y. le(text_length(y), n), m)`. |
+| `-> length n` (text) | `(y. is(text_length(y), n), m)`. |
 | `-> lower t`, `-> upper t` on a range | `(y. ge(lower(y), ⟦t⟧), m)`, `(y. le(upper(y), ⟦t⟧), m)`, as `prim(…, plain)` on measures. |
 | Span `-> minimum t`, `-> maximum t` on a range | A comparison of the span of `y` (6.4) with `⟦t⟧`. |
 | `-> unit eur: 1.00` | A unit of the declared family with a literal scale. |

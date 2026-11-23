@@ -593,6 +593,10 @@ impl<'a> Typer<'a> {
                     self.type_of(origin)?;
                 }
                 let origin = self.param_origin(def, index, param.term)?;
+                // The parameter's own term is evaluated for a report or a projection.
+                if let Some(origin) = &origin {
+                    self.origins.insert(param.term, origin.clone());
+                }
                 if let Some(default) = param.default {
                     let ty = self.type_of(default)?;
                     if unify(&ty, &param.ty).is_none() {
@@ -639,6 +643,10 @@ impl<'a> Typer<'a> {
                     );
                 }
                 let origin = self.origins.get(&body).cloned();
+                // The result's own term is evaluated for a report or a projection.
+                if let Some(origin) = &origin {
+                    self.origins.insert(decl.term, origin.clone());
+                }
                 self.result_origins.insert((def, index), origin);
                 self.result_types.insert((def, index), ty);
                 Ok(())
@@ -1098,7 +1106,11 @@ impl<'a> Typer<'a> {
         expected: Option<Origin>,
     ) -> Result<(), CoreError> {
         match (expected, self.origins.get(&value)) {
-            (Some(Origin::Static) | None, _) | (_, None) => Ok(()),
+            (Some(Origin::Static) | None, _) => Ok(()),
+            // A term of a measure type without an origin holds no measure value (the
+            // bottom of `join`): an empty list, a list operator over one, or a term that
+            // always vetoes. The evaluator panics if such a term ever gives a measure.
+            (Some(_), None) => Ok(()),
             (Some(expected), Some(actual)) if expected == *actual => Ok(()),
             _ => Err(self.error(
                 value,
@@ -1466,16 +1478,14 @@ impl<'a> Typer<'a> {
                 let body_type = self.type_of(*body)?;
                 match program.term(term) {
                     Term::Map { .. } => Ok(Type::List(Box::new(body_type))),
-                    Term::Sort { .. } => match body_type {
-                        Type::Number
-                        | Type::Ratio
-                        | Type::Measure(_)
-                        | Type::Date
-                        | Type::Never => Ok(Type::List(Box::new(element))),
-                        other => {
-                            Err(self.error(*body, format!("sort by {other}, which has no order")))
+                    Term::Sort { .. } => {
+                        if body_type == Type::Never || ordered(&body_type) {
+                            Ok(Type::List(Box::new(element)))
+                        } else {
+                            Err(self
+                                .error(*body, format!("sort by {body_type}, which has no order")))
                         }
-                    },
+                    }
                     Term::Find { .. } => {
                         if unify(&body_type, &Type::Bool).is_none() {
                             return Err(self.error(*body, format!("find condition is {body_type}")));
@@ -1490,6 +1500,13 @@ impl<'a> Typer<'a> {
                         }
                         Ok(Type::List(Box::new(element)))
                     }
+                    Term::Fold {
+                        kind: kind @ (FoldKind::Min | FoldKind::Max),
+                        ..
+                    } if body_type != Type::Never && !ordered(&body_type) => Err(self.error(
+                        *body,
+                        format!("{kind:?} by {body_type}, which has no order"),
+                    )),
                     Term::Fold { kind, .. } => fold_type(*kind, &body_type)
                         .ok_or_else(|| self.error(term, format!("{kind:?} over {body_type}"))),
                     _ => unreachable!("BUG: matched a list operator"),
@@ -1665,10 +1682,18 @@ fn literal_value(program: &Program, term: TermId) -> Option<Value> {
     }
 }
 
+/// Whether comparison is a total preorder on the values of `ty` (`CORE.md` 8): the
+/// types `<`, ranges, `sort`, `min` and `max` accept.
+fn ordered(ty: &Type) -> bool {
+    matches!(
+        ty,
+        Type::Number | Type::Ratio | Type::Measure(_) | Type::Date | Type::Time
+    )
+}
+
 fn op_type(program: &Program, op: Op, types: &[Type]) -> Option<Type> {
     use Type::*;
     let kind = |family: &crate::term::FamilyId| program.families[family.0].kind;
-    let ordered = |ty: &Type| matches!(ty, Number | Ratio | Measure(_) | Date | Time);
     let resolve = |a: &Type, b: &Type| match (a, b) {
         (Never, Never) => (Never, Never),
         (Never, other) => (other.clone(), other.clone()),
@@ -1782,9 +1807,10 @@ fn op_type(program: &Program, op: Op, types: &[Type]) -> Option<Type> {
                     _ => None,
                 },
                 Op::Pow => match (&left, &right) {
-                    (Number, Number) | (Never, Never) => Some(Number),
-                    // A power has the base's kind; one of a measure is typed as a product.
-                    (Ratio, Number) => Some(Ratio),
+                    // A power has the base's kind, whatever the exponent's kind
+                    // (`CORE.md` 4.2); one of a measure is typed as a product.
+                    (Number, Number | Ratio) | (Never, Never) => Some(Number),
+                    (Ratio, Number | Ratio) => Some(Ratio),
                     _ => None,
                 },
                 Op::Mod => match (&left, &right) {
@@ -1813,10 +1839,7 @@ fn fold_type(kind: FoldKind, body: &Type) -> Option<Type> {
             Some(body.clone())
         }
         (FoldKind::Product, Type::Number | Type::Ratio) => Some(body.clone()),
-        (
-            FoldKind::Min | FoldKind::Max,
-            Type::Number | Type::Ratio | Type::Measure(_) | Type::Date,
-        ) => Some(body.clone()),
+        (FoldKind::Min | FoldKind::Max, body) if ordered(body) => Some(body.clone()),
         _ => None,
     }
 }

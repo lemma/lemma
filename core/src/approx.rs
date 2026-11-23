@@ -26,14 +26,18 @@ const RESULT_PLACES: u32 = 28;
 const RESULT_BITS: u64 = 94;
 /// Bits beyond [`RESULT_BITS`] at the first attempt; doubled at every retry.
 const FIRST_GUARD_BITS: u64 = 32;
-/// `exp(x)` vetoes for `x` from here on: `exp(22714) > 2^32769`, since `22714 / ln 2 >
-/// 32769.2`, so the numerator of the rounded result is at least `2^32768`.
-const EXP_VETO_FROM: i64 = 22_714;
+/// `exp(x)` vetoes for `x` from `EXP_VETO_FROM_HUNDREDTHS / 100 = 22713.05` on: that is
+/// above `32768 · ln 2 = 22713.0468`, so `exp(x) > 2^32768`, and the numerator of
+/// `N / 10^28` in lowest terms is at least `N / 10^28 > exp(x) - 10^-28`: more than
+/// 32,768 bits. Below it the reduction by `10^28` may bring the numerator within the limit, so
+/// only `N` decides (`CORE.md` 8.1): `exp(22649)` has a value, `exp(22650)` vetoes.
+const EXP_VETO_FROM_HUNDREDTHS: i64 = 2_271_305;
 /// `exp(x)` rounds to `0` for `x` up to here: `exp(-70) · 10^28 < 4 · 10^-3 < 1/2`.
 const EXP_ZERO_UP_TO: i64 = -70;
 /// The root path of `^` takes roots of degree at most this.
 const ROOT_PATH_MAX_DEGREE: u64 = 64;
-/// The root path of `^` keeps its integers below this many bits.
+/// The root path of `^` is taken when its estimate of the bits of `x^p · 10^(28q)`,
+/// `|p| · (b(n) + b(d)) + 94 · q`, is at most this (`CORE.md` 8.1).
 const ROOT_PATH_MAX_BITS: u64 = 4 * MAX_RATIONAL_BITS;
 
 fn int(value: i64) -> BigInt {
@@ -371,7 +375,7 @@ fn half_pi(scale: u64) -> Outcome<Ball> {
 // ---------------------------------------------------------------------------
 
 /// `exp(x) = 2^n · exp(r / 2^k)^(2^k)` with `r = x - n · ln 2`, `|r| <= 1/2`.
-/// The caller keeps `x` near [`EXP_ZERO_UP_TO`, `EXP_VETO_FROM`].
+/// The caller keeps `x` near [`EXP_ZERO_UP_TO`, `EXP_VETO_FROM_HUNDREDTHS / 100`].
 fn exp_enclosure(x: &RationalInteger, scale: u64) -> Outcome<Ball> {
     let n = nearest_quotient(&Ball::rational(x, 64)?.mid, &ln_two(64)?.mid)?;
     let shift = small(&n);
@@ -667,16 +671,26 @@ fn correctly_rounded(
 // ---------------------------------------------------------------------------
 
 pub(crate) fn exp(x: &RationalInteger) -> Outcome<RationalInteger> {
-    if x.numer_is_zero() {
-        return Ok(rational_one());
+    match exp_without_enclosure(x)? {
+        Some(outcome) => outcome,
+        None => correctly_rounded(|scale| exp_enclosure(x, scale).map(Some)),
     }
-    if x.try_cmp(&rational_new(EXP_VETO_FROM, 1))? != Ordering::Less {
-        return Err(NumericFailure::MagnitudeLimit);
+}
+
+/// The outcome of `exp(x)` where it is decided by comparisons of `x` alone, before any
+/// enclosure: `1` at `0`, the veto from [`EXP_VETO_FROM_HUNDREDTHS`] on, `0` up to
+/// [`EXP_ZERO_UP_TO`]. `None` where only an enclosure decides.
+fn exp_without_enclosure(x: &RationalInteger) -> Outcome<Option<Outcome<RationalInteger>>> {
+    if x.numer_is_zero() {
+        return Ok(Some(Ok(rational_one())));
+    }
+    if x.try_cmp(&rational_new(EXP_VETO_FROM_HUNDREDTHS, 100))? != Ordering::Less {
+        return Ok(Some(Err(NumericFailure::MagnitudeLimit)));
     }
     if x.try_cmp(&rational_new(EXP_ZERO_UP_TO, 1))? != Ordering::Greater {
-        return Ok(rational_zero());
+        return Ok(Some(Ok(rational_zero())));
     }
-    correctly_rounded(|scale| exp_enclosure(x, scale).map(Some))
+    Ok(None)
 }
 
 pub(crate) fn log(x: &RationalInteger) -> Outcome<RationalInteger> {
@@ -780,8 +794,9 @@ pub(crate) fn power(
     }
 }
 
-/// The root degree when `x^p · 10^(28q)` stays below [`ROOT_PATH_MAX_BITS`] and the
-/// degree is at most [`ROOT_PATH_MAX_DEGREE`].
+/// The root degree `q` when `|p| · (b(n) + b(d)) + 94 · q` is at most
+/// [`ROOT_PATH_MAX_BITS`], with `b(n)` and `b(d)` the bit lengths of the numerator and
+/// the denominator of `x`, and `q` is at most [`ROOT_PATH_MAX_DEGREE`].
 fn root_path_degree(x: &RationalInteger, numerator: &BigInt, degree: &BigInt) -> Option<u64> {
     let degree = u64::from(degree.to_u32()?);
     let exponent = u64::from(numerator.magnitude().to_u32()?);
@@ -832,7 +847,9 @@ fn exp_log_power(x: &RationalInteger, exponent: &RationalInteger) -> Outcome<Rat
         let t = log_enclosure(x, 64 + extra)?
             .mul_rational(exponent)?
             .at(64)?;
-        if t.mid.try_sub(&t.rad)? >= int(EXP_VETO_FROM).try_shl(64)? {
+        if t.mid.try_sub(&t.rad)?.try_mul(&int(100))?
+            >= int(EXP_VETO_FROM_HUNDREDTHS).try_shl(64)?
+        {
             return Err(NumericFailure::MagnitudeLimit);
         }
         if t.mid.try_add(&t.rad)? <= int(EXP_ZERO_UP_TO).try_shl(64)? {
@@ -1340,7 +1357,7 @@ mod tests {
         assert!(doubled_square(&n.try_shl(1).unwrap().try_sub(&int(1)).unwrap()) <= target);
         assert!(doubled_square(&n.try_shl(1).unwrap().try_add(&int(1)).unwrap()) > target);
         assert_eq!(
-            exp(&fraction(EXP_VETO_FROM, 1)),
+            exp(&fraction(EXP_VETO_FROM_HUNDREDTHS, 100)),
             Err(NumericFailure::MagnitudeLimit)
         );
         assert_eq!(
@@ -1374,6 +1391,54 @@ mod tests {
         assert_eq!(
             exp(&fraction(1, 3)),
             Ok(decimal("1.3956124250860895286281253196"))
+        );
+    }
+
+    #[test]
+    fn exp_vetoes_from_the_quick_threshold_on_without_an_enclosure() {
+        // `22713.05 > 32768 · ln 2`: decided before any enclosure is computed.
+        let threshold = fraction(EXP_VETO_FROM_HUNDREDTHS, 100);
+        assert!(threshold.try_cmp(&fraction(227_130_468, 10_000)) == Ok(Ordering::Greater));
+        // `exp_without_enclosure` only compares `x` with constants: it decides the veto
+        // from the threshold on, and leaves the operand just below it to an enclosure.
+        for vetoed in [
+            threshold.clone(),
+            fraction(22_714, 1),
+            integer(two_to(32767)),
+        ] {
+            assert_eq!(
+                exp_without_enclosure(&vetoed),
+                Ok(Some(Err(NumericFailure::MagnitudeLimit)))
+            );
+        }
+        assert_eq!(
+            exp_without_enclosure(&fraction(EXP_VETO_FROM_HUNDREDTHS - 1, 100)),
+            Ok(None)
+        );
+        assert_eq!(exp(&threshold), Err(NumericFailure::MagnitudeLimit));
+        assert_eq!(
+            exp(&fraction(22_714, 1)),
+            Err(NumericFailure::MagnitudeLimit)
+        );
+        // An enclosure of `exp(2^32767)` would need about `2^32767` bits: it returns at
+        // once only because it is never computed.
+        assert_eq!(
+            exp(&integer(two_to(32767))),
+            Err(NumericFailure::MagnitudeLimit)
+        );
+    }
+
+    #[test]
+    fn exp_has_a_value_at_22649_whose_numerator_is_reduced_within_the_limit() {
+        let value = exp(&fraction(22_649, 1)).expect("exp(22649) has a value");
+        assert_eq!(value.numer_magnitude_bits(), 32_766);
+    }
+
+    #[test]
+    fn exp_vetoes_at_22650_below_the_quick_threshold() {
+        assert_eq!(
+            exp(&fraction(22_650, 1)),
+            Err(NumericFailure::MagnitudeLimit)
         );
     }
 }

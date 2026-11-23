@@ -42,12 +42,16 @@ v ::= true | false
     | text(s)
     | date(d)                         a calendar day or an instant, with its offset from UTC (3.4)
     | time(t)                         a time of day, optionally with offset
-    | range(v_lo, v_hi)               half-open, stored with v_lo ≤ v_hi
+    | range(v_lo, v_hi)               half-open, stored with v_lo ≤ v_hi (by base magnitude
+                                      for measures); each end is a value of its own, so the
+                                      ends of a measure range keep their own unit and owner
     | list(ō)                        ordered elements, each an outcome; keyed lists also carry their key fields
     | rec({ l̄ = ō })                 an instance: its parameters and results, each an outcome
 ```
 
 A record or a list is a value even when some of its fields or elements are not: an instance whose rule vetoes is still an instance. Fields and elements are evaluated by need.
+
+Range construction `lo...hi` compares the ends (base magnitudes for measures) and swaps them when `lo` is greater; a comparison without a value vetoes with `computation`. `lower r` and `upper r` return the stored ends as they were built, in their own units, except that an end of a range of origin `several` is shown as a `several` value is (6.3). `x in r` is half-open: `lower r ≤ x < upper r`. That `v_lo ≤ v_hi` is an invariant of construction and of request reading (7.2), not part of typing.
 
 ### 3.2 Outcomes
 
@@ -110,7 +114,8 @@ An offset is fixed. A date that follows daylight saving time needs a named zone 
 ```
 B ::= boolean | number | ratio | measure(F, o) | dim(d) | text | date | time
 T ::= B
-    | range(B)                   B ∈ { number, ratio, measure(F, o), date, time }
+    | range(B)                   B ∈ { number, ratio, measure(F, o), date, time }; for a
+                                 range of measures, o is the join of the ends' origins (6.3)
     | list(T)
     | keyed_list(T, k̄)          T a record type, k̄ its key labels
     | record({ l̄ : T̄ })
@@ -135,7 +140,7 @@ Kinds of arithmetic with ratios: a ratio is a proportion applied to something, a
 
 - In a product, the result has the kind of the operand that is not a ratio: `price * 20%` is a measure, `12 * 20%` and `20% * 12` are numbers, `50% * 20%` is a ratio.
 - In a quotient, the result has the numerator's kind: `annual_rate / 12` is a ratio, `100 / 50%` a number, `price / 80%` a measure, `20% / 50%` a ratio. A ratio divided by a measure is a static error.
-- In a power, the base keeps its kind.
+- In a power, the base keeps its kind, and the exponent is a number or a ratio: `2 ^ 50%` is a number (the square root of 2), `rate ^ 2` and `rate ^ 50%` are ratios. A power of a measure needs an integer literal exponent (above), so `price ^ 50%` is a static error.
 - A number plus or minus a ratio is a static error: it is ambiguous (`n * (100% + r)` or `n + n * r`).
 
 ### 4.3 Refinements
@@ -286,7 +291,7 @@ Typing is the usual judgment over the terms of 5.2, with these specific rules:
 - `choose`: every condition is `boolean`. The default and every branch have the same type. For record types, they must be the same definition's record type.
 - `is_veto(e)`: `boolean`, for any type of `e`.
 - `refine(φ, e)`: the type of `e`; the predicates of `φ` must apply to that base type.
-- list operators: the element type determines the type of the per-element term. `fold_sum` requires number, ratio or measure; `fold_product` requires number or ratio; `fold_min` and `fold_max` require an ordered type; `find` on a keyed list takes one term per key field, with the key's type, or a containing value for a range key.
+- list operators: the element type determines the type of the per-element term. `fold_sum` requires number, ratio or measure; `fold_product` requires number or ratio; `fold_min` and `fold_max` require an ordered type, and so does the key of `sort`: number, ratio, measure, date or time, the types comparison is defined on (8). A key of any other type (boolean, text, a range, a list, a record) is a static error; `find` on a keyed list takes one term per key field, with the key's type, or a containing value for a range key.
 - `as u`: section 4.2.
 - record projection `e.l` requires `l` in the record type.
 
@@ -297,12 +302,12 @@ Typing is the usual judgment over the terms of 5.2, with these specific rules:
 - A result: its body's origin. An element binder: its list's element origin.
 - A projection `e.l` lifts the field's origin into the caller: `self` becomes `e`, a field `x` of the callee becomes `e.x`, and an origin that reads an implicit parameter becomes `several`.
 - `+`, `-`, `choose`, list literals and `append`: the join of the operands' origins (equal origins keep it, different ones give `several`). Scaling by a number or a ratio, `abs` and rounding keep the operand's origin.
-- A range of measures: the join of its ends' origins. Its `lower`, its `upper` and its span: the range's origin.
+- Ranges of measures: construction `lo...hi` has the join of its ends' origins, and its type is `range(measure(F, o))` with that join `o`. `lower r`, `upper r` and the span `r as u` (`r in u`) have the range's origin. `x in r` is a boolean and has no origin. An end of a range of origin `several`, like a choice between values of different origins, `min` and `max`, has no owner and is shown in a literal unit (7.10).
 - A product or power into a named family `G`, a span of a date range, and an empty sum: the scope origin of `G` in `D` (`one(self)` when `D` owns `G`, `one(x)` for the one `uses` instance `x` that owns it, `·` for a static family, otherwise `several`).
 - A list operator whose body's origin mentions its binder gives `several` outside it. `filter`, `sort`, `top`, `first`, `last` and `find` keep the element origin.
 - Origins are equal when they are the same term.
 
-Static checks: `as u` or `in u` with a dynamic `u` on origin `several`; an argument or a default of a dynamic-family parameter whose origin differs from the parameter's (a literal in the binding is sized by the bound instance, so it always fits); a term of origin `several` in a family that has no literal unit.
+Static checks: `as u` or `in u` with a dynamic `u` on origin `several`; an argument or a default of a dynamic-family parameter whose origin differs from the parameter's (a literal in the binding is sized by the bound instance, so it always fits, and so is a range of two literals; a range with any other end is an argument like any other and must have the parameter's origin); a term of origin `several` in a family that has no literal unit.
 
 ### 6.4 Implicit parameter sets
 
@@ -316,7 +321,7 @@ It is computed by a fixed point over the definition graph, which is acyclic apar
 ### 6.5 Static checks that are not typing
 
 - **Constant folding.** A term with no parameter, result or implicit inside it is evaluated statically. A constant `veto` from a primitive (for example `1 / 0`, or a numeric limit) is a static error. A constant refinement violation (a literal default outside its `minimum`) is a static error.
-- **Literal keys.** In a keyed list literal, duplicate keys and overlapping range keys are static errors.
+- **Literal keys.** In a keyed list literal, duplicate keys and overlapping range keys are static errors. Two rows conflict when every key field conflicts: equal scalars, equal ranges, or half-open ranges with a non-empty intersection. A row whose key is not all literals is not checked. The check compares literal ends without evaluation: two ends of a measure compare when both units have a literal scale (by base magnitude), or when both are in one dynamic unit sized by one instance (by magnitude, since a positive scale preserves order); two dates or two times compare when both carry an offset or neither does (3.4). When the check has to compare two ends that do not compare this way, it is a static error: the rows may overlap for some scale or zone.
 - **Options on keys.** A literal key on a field with options must be one of those options.
 
 ### 6.6 Errors
@@ -337,6 +342,7 @@ A request names a root definition `f₀`, an instant `t`, and a map from keys to
 - Each `?global(R, x)` in `?ḡ(f₀)` is bound as in 5.5.
 - Every open parameter reachable from the root is identified by its path: `x` for a parameter of the root, `a.x` for a parameter of the instance applied as `a`, `l.2.x` for a parameter of the second element of list `l`, `global.x.f` for a global.
 - An open parameter whose key is in the request receives `refine(φ, value)` (7.8). An open parameter with a default receives the default when its key is absent. An open parameter without a default and without a key receives `veto(missing({key}))`.
+- A provided measure is written as a magnitude in one of its family's units and sized by the parameter's origin (6.3). A provided range of measures is two such ends, both sized by that one instance, which is evaluated once. A provided range of any kind whose lower end is greater than its upper end is stored with its ends swapped, as range construction stores it (3.1).
 
 Checking the request itself (duplicate keys, sealed keys, malformed values, list patches) happens before evaluation. It produces request errors, which are not part of the core.
 
@@ -399,7 +405,7 @@ A projection `e.l` demands `e`, then the field `l`. A veto propagates.
 
 - `map(e, y. e')`: the list of outcomes of `e'` per element. Each element is evaluated by need.
 - `fold_k(e, y. e')`: demand the elements' terms in list order, combining vetoes as a strict operator does (7.4): a veto with a reason other than `missing` stops the fold, and missing elements accumulate into `veto(missing(⋃ K))`. On an empty list, `sum` is 0, `count` is 0, `any` is `false`, `all` is `true`; `avg`, `product`, `min` and `max` give `veto(computation(…))`. An empty sum of measures of family `F` is the zero term `0 u_F`, the literal in `F`'s fallback unit (the unit with literal factor 1, else the first unit with a literal factor, else the first unit), with the fold's origin as its owner: its outcome, open keys and asked keys are the empty sum's, so a dynamic fallback unit whose scale vetoes makes the empty sum veto. The checker computes the zero term; it is not written in the source.
-- A sum, a difference or a choice of origin `several` has no owner, and is shown in its first operand's unit if that unit is literal, else in `F`'s first literal unit.
+- A sum, a difference, an average, a minimum, a maximum, a choice, or an end `lower r` / `upper r` of a range of origin `several` has no owner, and is shown in a literal unit: the unit of its first operand (for a minimum, a maximum, a choice or an end, of the value picked) if that unit is literal, else `F`'s first literal unit. A `min` or `max` over rows that each carry their own scales is therefore a value without an owner, like their `sum` and `avg`; the checker rejects it when `F` has no literal unit (6.3).
 - `count` never demands the per-element term and never vetoes because of an element.
 - `any` and `all` absorb like `or` and `and` (7.5).
 - `filter` and `sort` demand every element's term in list order. A veto in any element vetoes the result with the first such veto. `sort` is stable.
@@ -412,12 +418,18 @@ A projection `e.l` demands `e`, then the field `l`. A veto propagates.
 
 Shifting a date by a duration or a calendar period reads only the base magnitude: the base unit of a `duration` family is the second, of a `calendar` family the month.
 
+The span of a range, `r as u` and `r in u`:
+
+- On a range of measures of family `F`, with `u` of `F`: `(upper r - lower r) as u`. The difference keeps the owner of a range of one origin; for origin `several` it has no owner and a literal unit, so `u` must be literal (6.3). The width is computed before `u`'s scale is demanded.
+- On a date range, with `u` of a `duration` or `calendar` family `G`: the span as a base magnitude (exact seconds for a duration, whole months for a calendar), a fresh value of `G` owned by the scope origin of `G` (6.3), then converted to `u` as above. A dynamic `u` demands its scale in that owner.
+- A span in a family of another dimension is a static error.
+
 ## 8. Primitive interface
 
 The core is defined and proven relative to these primitives. Each is a total function from values to `val(v)` or `veto(computation(…))`, and each is deterministic. A primitive returns a boolean or a scalar, never a list or an instance: a list built by a primitive could hold a thunk that evaluates the primitive again (`PrimFlat` in `core/lean/LemmaCore/Termination.lean`).
 
 - **Rational arithmetic:** `+`, `-`, `*`, `/`, `mod` (floored), integer `^`. Exact in ℚ. Division by zero and results beyond the 32,768-bit limit veto.
-- **Approximate functions:** `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `log`, `exp`, and `^` with a non-integer exponent. Each takes a number and gives a number: the exact value when it is rational, else the value correctly rounded to 28 decimal places, or a veto (8.1).
+- **Approximate functions:** `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `log`, `exp`, and `^` with a non-integer exponent. Each takes a number and gives a number (`^` also takes a ratio base or exponent and gives the base's kind, 4.2): the exact value when it is rational, else the value correctly rounded to 28 decimal places, or a veto (8.1).
 - **Rounding:** `round`, `floor`, `ceil`, with or without a step. Exact in ℚ.
 - **Comparison and equality:** on every ordered base type; equality on every base type. Comparison is a total preorder on the values it compares (`Prim.Ordered` in `core/lean/LemmaCore/Basic.lean`).
 - **Calendar and datetime:** date plus and minus durations and calendar periods (with month-end clamping), spans of date ranges in a unit, `as time` (`to_time`: a date's clock time with its offset, `00:00` for a calendar day; a date tested against a time range is `to_time(d) in r`), calendar windows relative to an instant (`past`, `future`, calendar year, month, week). Results beyond the representable range veto.
@@ -455,7 +467,7 @@ So an irrational result has exactly 28 decimal places: `sqrt(2)` is `1.414213562
 - the operand is outside the domain above (`0 ^ y` with `y < 0` is a division by zero), or
 - the result, exact or rounded, has a numerator or a denominator of more than 32,768 bits, the limit of rational arithmetic.
 
-Operands are values, so they are within the limit already. Nothing else vetoes: an operand is never converted to a narrower format first, so an approximate function vetoes only where its own result is beyond the limit of exact arithmetic. `sqrt`, `log`, `sin`, `cos`, `asin`, `acos` and `atan` have a value at every operand in their domain. `exp(x)` vetoes from about `x = 22,650` on, where the numerator of `N / 10^28` needs more than 32,768 bits.
+Operands are values, so they are within the limit already. Nothing else vetoes: an operand is never converted to a narrower format first, so an approximate function vetoes only where its own result is beyond the limit of exact arithmetic. `sqrt`, `log`, `sin`, `cos`, `asin`, `acos` and `atan` have a value at every operand in their domain. `exp(x)` has a value up to about `x = 22,648`, and vetoes from `x = 32,768 · ln 2 ≈ 22,713.05` on, where `exp(x)` itself is beyond `2^32768`. In between, `N` has more than 32,768 bits, and whether the numerator of `N / 10^28` in lowest terms has too depends on the factors 2 and 5 it shares with `10^28`: `exp(22,649)` has a value, `exp(22,650)` vetoes. The core decides it by computing `N`.
 
 **Computation.** The core computes the result with integer arithmetic only. For a precision `w` it computes an enclosure, integers `m` and `r` with `f(x)` in `[(m - r) / 2^w, (m + r) / 2^w]`, by interval arithmetic on integers scaled by `2^w` that adds every truncation and every series remainder to `r`. If both ends of the enclosure give the same `N`, that `N` is the result; otherwise `w` grows and the enclosure is computed again. This ends at every operand: under case 2, `f(x)` is irrational, so it lies strictly inside one rounding interval, and the enclosure shrinks to `f(x)` as `w` grows. The enclosures are:
 
@@ -465,7 +477,7 @@ Operands are values, so they are within the limit already. Nothing else vetoes: 
 - `sin(x)`, `cos(x)`: `q` an integer nearest `x / (π/2)`, `r = x - q · π/2`, the Taylor series of `sin(r)` and `cos(r)`, and the quadrant `q mod 4`. `tan(x) = sin(x) / cos(x)`.
 - `atan(x)`: `atan(-x) = -atan(x)`, `atan(x) = π/2 - atan(1/x)` for `x > 1`, `atan(x) = π/4 + atan((x - 1) / (x + 1))` for `1/2 < x ≤ 1`, and the series for `|x| ≤ 1/2`.
 - `asin(x) = atan(x / sqrt(1 - x²))` when `x² ≤ 1/2`, else `sign(x) · (π/2 - atan(sqrt(1 - x²) / |x|))`, with the integer square root for `sqrt(1 - x²)`. `acos(x) = π/2 - asin(x)`.
-- `x ^ (p/q)` for `x > 0`: when `q ≤ 64` and the integers involved stay below 131,072 bits, exactly by integer roots: `N` is `k` or `k + 1` for `k = ⌊(x^p · 10^(28q))^(1/q)⌋`, by comparing `(k + 1/2)^q` with `x^p · 10^(28q)`. Otherwise `exp(y · log(x))`. A negative `x` with odd `q` uses `|x|` and the sign `(-1)^p`.
+- `x ^ (p/q)` for `x > 0`: when `q ≤ 64` and `|p| · (b(n) + b(d)) + 94 · q ≤ 131,072`, where `b(n)` and `b(d)` are the bit lengths of the numerator and the denominator of `x` (an estimate of the bits of `x^p · 10^(28q)`, as `10^28 < 2^94`), exactly by integer roots: `N` is `k` or `k + 1` for `k = ⌊(x^p · 10^(28q))^(1/q)⌋`, by comparing `(k + 1/2)^q` with `x^p · 10^(28q)`. Otherwise `exp(y · log(x))`. A negative `x` with odd `q` uses `|x|` and the sign `(-1)^p`.
 
 Because the value rule defines the result, any algorithm that gives the same `N` conforms; this one fixes how the core computes it (`core/src/approx.rs`).
 
@@ -570,7 +582,7 @@ Stated over the core, relative to the primitive interface of section 8. Phase 1b
 3. **Determinism.** For every program and request, the outcome of every term and the demanded set are unique.
 4. **Veto provenance.** Every `veto(r)` outcome originates from an unprovided parameter (`missing`), a `veto` term, a primitive's veto, or a refinement failure. `r` is unchanged on the way, except that missing-data reasons merge by the union of their keys (7.4).
 5. **Explanation faithfulness.** Every outcome recorded in the demanded set equals the outcome evaluation produced for that term occurrence.
-6. **Dimension soundness.** No evaluation of an accepted program adds, subtracts, compares, builds a range of, or converts measure values of different dimensions.
+6. **Dimension soundness.** No evaluation of an accepted program adds, subtracts, compares, builds a range of, tests membership in a range of, or converts measure values of different dimensions. The two ends of every range of measures are of one family, and so are a value and the range it is tested against.
    - **Origin soundness.** If a term has type `measure(F, one(π))` and evaluates to `val(meas(q, F, u, w))`, then `π` evaluates to `val(w)`; a value in a dynamic unit always has an owner. So a conversion to a dynamic unit always finds its scale, and no evaluation meets a scale disagreement.
 7. **Stability and intake.** Under a request, consider any extension that adds values for keys that were unprovided and had no default.
    - If `open(e)` is empty, `e` has the same outcome under every such extension.

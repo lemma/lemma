@@ -12,6 +12,7 @@ use rust_decimal::Decimal;
 use crate::check::{check, Checked};
 use crate::date::{Date, Granularity};
 use crate::error::Error;
+use crate::literal_keys::literal_key_errors;
 use crate::literals::{DateGranularity, DateTimeValue, Value};
 use crate::parsing::arena::ExprRef;
 use crate::parsing::ast::{
@@ -86,6 +87,20 @@ fn version_in_force(starts: &[Option<DateTimeValue>], date: &DateTimeValue) -> O
 
 /// The standard library the engine embeds, copied from `engine/src/lemma/units.lemma.std`.
 const UNITS_LEMMA: &str = include_str!("lemma/units.lemma.std");
+
+/// The rows of a list term written out in the source: the elements of list literals,
+/// through appends. Rows of any other list term are known only at evaluation.
+fn literal_rows(program: &crate::term::Program, list: TermId) -> Vec<TermId> {
+    match program.term(list) {
+        Term::ListLiteral(elements) => elements.clone(),
+        Term::Append { left, right } => {
+            let mut rows = literal_rows(program, *left);
+            rows.extend(literal_rows(program, *right));
+            rows
+        }
+        _ => Vec::new(),
+    }
+}
 
 /// A spec's key: its name, qualified by its repository outside the default one.
 fn spec_key(repository: Option<&str>, name: &str) -> String {
@@ -216,6 +231,7 @@ pub fn elaborate(parsed: &ParseResult) -> Result<Elaborated, Vec<Error>> {
         effective: None,
         errors: Vec::new(),
         rows: Vec::new(),
+        key_checks: Vec::new(),
     };
     let mut versions: BTreeMap<String, Vec<(Option<Date>, DefId)>> = BTreeMap::new();
     let mut rules = BTreeMap::new();
@@ -250,6 +266,26 @@ pub fn elaborate(parsed: &ParseResult) -> Result<Elaborated, Vec<Error>> {
             .map(|error| Error::validation(error.to_string(), None, None::<String>))
             .collect::<Vec<_>>()
     })?;
+    // The literal keys are compared once every key has its field's type: a key of
+    // another type is a type error, which the check above reports.
+    let key_errors: Vec<Error> = elaborator
+        .key_checks
+        .iter()
+        .flat_map(|pending| {
+            literal_key_errors(
+                &checked.program,
+                &pending.list,
+                &pending.rows,
+                pending.added,
+                &pending.fields,
+            )
+            .into_iter()
+            .map(|message| Error::validation(message, Some(pending.source.clone()), None::<String>))
+        })
+        .collect();
+    if !key_errors.is_empty() {
+        return Err(key_errors);
+    }
     Ok(Elaborated {
         checked,
         versions,
@@ -376,6 +412,15 @@ fn dependency_order(
     }
 }
 
+/// What a `-> with` field value is elaborated against: the field's type, the
+/// units that size its literals, and where it is written.
+#[derive(Clone, Copy)]
+struct RowField<'a> {
+    expected: &'a Type,
+    units: &'a BTreeMap<String, UnitRef>,
+    source: &'a Source,
+}
+
 /// A unit in scope: its family and index, and the instance that sizes it when the
 /// family is imported and has a dynamic scale.
 #[derive(Clone, Copy)]
@@ -448,6 +493,18 @@ struct Elaborator {
     effective: Option<ImplicitId>,
     errors: Vec<Error>,
     rows: Vec<RowContext>,
+    /// The literal key checks of keyed list literals, run after type checking.
+    key_checks: Vec<KeyCheck>,
+}
+
+/// A keyed list literal whose literal keys are compared (`CORE.md` 6.5): the rows
+/// from position `added` on against all rows before them.
+struct KeyCheck {
+    list: String,
+    rows: Vec<TermId>,
+    added: usize,
+    fields: Vec<String>,
+    source: Source,
 }
 
 /// The `uses` instance a type is named through, as in `pricing.money`, directly or
@@ -654,69 +711,68 @@ impl Elaborator {
                 .filter(|constraint| constraint.command == TypeConstraintCommand::Unit)
                 .collect();
             let mut data_type = match (base, value) {
-                (Some(ParentType::Primitive { primitive }), _) => match primitive {
-                    PrimitiveKind::Boolean => DataType {
-                        ty: Type::Bool,
-                        predicates: Vec::new(),
-                        origin: None,
-                    },
-                    PrimitiveKind::Number => DataType {
-                        ty: Type::Number,
-                        predicates: Vec::new(),
-                        origin: None,
-                    },
-                    PrimitiveKind::Text => DataType {
-                        ty: Type::Text,
-                        predicates: Vec::new(),
-                        origin: None,
-                    },
-                    PrimitiveKind::Date => DataType {
-                        ty: Type::Date,
-                        predicates: Vec::new(),
-                        origin: None,
-                    },
-                    PrimitiveKind::Ratio => DataType {
-                        ty: Type::Ratio,
-                        predicates: Vec::new(),
-                        origin: None,
-                    },
-                    PrimitiveKind::Measure => {
-                        let family = self.builder.family(def);
-                        DataType {
-                            ty: Type::Measure(family),
+                (Some(ParentType::Primitive { primitive }), _) => {
+                    match primitive {
+                        PrimitiveKind::Boolean => DataType {
+                            ty: Type::Bool,
                             predicates: Vec::new(),
                             origin: None,
+                        },
+                        PrimitiveKind::Number => DataType {
+                            ty: Type::Number,
+                            predicates: Vec::new(),
+                            origin: None,
+                        },
+                        PrimitiveKind::Text => DataType {
+                            ty: Type::Text,
+                            predicates: Vec::new(),
+                            origin: None,
+                        },
+                        PrimitiveKind::Date => DataType {
+                            ty: Type::Date,
+                            predicates: Vec::new(),
+                            origin: None,
+                        },
+                        PrimitiveKind::Ratio => DataType {
+                            ty: Type::Ratio,
+                            predicates: Vec::new(),
+                            origin: None,
+                        },
+                        PrimitiveKind::Measure => {
+                            let family = self.builder.family(def);
+                            DataType {
+                                ty: Type::Measure(family),
+                                predicates: Vec::new(),
+                                origin: None,
+                            }
+                        }
+                        PrimitiveKind::Time => DataType {
+                            ty: Type::Time,
+                            predicates: Vec::new(),
+                            origin: None,
+                        },
+                        PrimitiveKind::NumberRange
+                        | PrimitiveKind::RatioRange
+                        | PrimitiveKind::DateRange
+                        | PrimitiveKind::TimeRange
+                        | PrimitiveKind::MeasureRange => {
+                            let element = match primitive {
+                                PrimitiveKind::NumberRange => PrimitiveKind::Number,
+                                PrimitiveKind::RatioRange => PrimitiveKind::Ratio,
+                                PrimitiveKind::DateRange => PrimitiveKind::Date,
+                                PrimitiveKind::TimeRange => PrimitiveKind::Time,
+                                _ => PrimitiveKind::Measure,
+                            };
+                            DataType {
+                                ty: Type::Range(Box::new(self.range_element(element, def).expect(
+                                    "BUG: the element of a primitive range kind is ordered",
+                                ))),
+                                predicates: Vec::new(),
+                                origin: None,
+                            }
                         }
                     }
-                    PrimitiveKind::Time => DataType {
-                        ty: Type::Time,
-                        predicates: Vec::new(),
-                        origin: None,
-                    },
-                    PrimitiveKind::NumberRange => DataType {
-                        ty: Type::Range(Box::new(Type::Number)),
-                        predicates: Vec::new(),
-                        origin: None,
-                    },
-                    PrimitiveKind::RatioRange => DataType {
-                        ty: Type::Range(Box::new(Type::Ratio)),
-                        predicates: Vec::new(),
-                        origin: None,
-                    },
-                    PrimitiveKind::DateRange => DataType {
-                        ty: Type::Range(Box::new(Type::Date)),
-                        predicates: Vec::new(),
-                        origin: None,
-                    },
-                    PrimitiveKind::TimeRange => DataType {
-                        ty: Type::Range(Box::new(Type::Time)),
-                        predicates: Vec::new(),
-                        origin: None,
-                    },
-                    PrimitiveKind::MeasureRange => {
-                        todo!("a measure range without a named measure type")
-                    }
-                },
+                }
                 (Some(ParentType::Custom { name: parent }), _) => match scope.data.get(parent) {
                     Some((_, parent_type)) => parent_type.clone(),
                     None => {
@@ -766,9 +822,23 @@ impl Elaborator {
                                 _ => None,
                             }
                         }
-                        _ => todo!(
-                            "ranges of primitive or nested element types written as `<type> range`"
-                        ),
+                        ParentType::Primitive { primitive } => {
+                            match self.range_element(*primitive, def) {
+                                Some(element) => Some(element),
+                                None => {
+                                    self.error(
+                                        format!(
+                                            "The range '{name}' is of {primitive}, which has no order; a range is of number, ratio, measure, date or time."
+                                        ),
+                                        Some(&data.source_location),
+                                    );
+                                    continue;
+                                }
+                            }
+                        }
+                        ParentType::Ranged { .. } | ParentType::List { .. } => {
+                            todo!("ranges of nested element types")
+                        }
                     };
                     match element {
                         Some(element) => DataType {
@@ -918,6 +988,15 @@ impl Elaborator {
             if named_through.is_some() {
                 data_type.origin = named_through.filter(|_| foreign_dynamic);
             }
+            if !unit_rows.is_empty() && matches!(data_type.ty, Type::Range(_)) {
+                self.error(
+                    format!(
+                        "The range '{name}' takes no unit rows: declare the units on a measure type and write `<type> range`."
+                    ),
+                    Some(&data.source_location),
+                );
+                continue;
+            }
             if !unit_rows.is_empty() {
                 let Type::Measure(family) = data_type.ty else {
                     todo!("units on ratio types (`SUGAR.md` section 2)");
@@ -992,6 +1071,12 @@ impl Elaborator {
                             &scope,
                             &constraint.source_location,
                         ));
+                    }
+                    // The span minimum and maximum of a range (`CORE.md` 4.3).
+                    TypeConstraintCommand::Minimum | TypeConstraintCommand::Maximum
+                        if matches!(data_type.ty, Type::Range(_)) =>
+                    {
+                        todo!("range constraints (`SUGAR.md` section 2)")
                     }
                     TypeConstraintCommand::Minimum | TypeConstraintCommand::Maximum => {
                         let [CommandArg::Literal(literal)] = constraint.args.as_slice() else {
@@ -1438,6 +1523,9 @@ impl Elaborator {
                     Some(&source),
                 );
             }
+            if let Some(fields) = scope.lists.get(&name).and_then(|info| info.key.clone()) {
+                self.literal_keys(&name, &rows, 0, &fields, &source);
+            }
             let default = self.builder.list(rows);
             self.builder.set_default(param, default);
         }
@@ -1648,6 +1736,37 @@ impl Elaborator {
                 let high = self.literal_with_units(high, &element, units, source);
                 self.builder.op(Op::RangeOf, vec![low, high])
             }
+        }
+    }
+
+    /// A `-> with` field value: a literal, and each literal end of a range
+    /// `a...b`, is sized by the row instance it binds (`CORE.md` 6.3, D4 of the
+    /// range design), as a literal row of a data list is. Any other value is an
+    /// argument of the rule's scope.
+    fn row_field(
+        &mut self,
+        scope: &Scope,
+        node: ExprRef<'_, ExpressionKind>,
+        field: &RowField<'_>,
+    ) -> TermId {
+        match node.kind() {
+            ExpressionKind::Literal(literal) => {
+                self.literal_with_units(literal, field.expected, field.units, field.source)
+            }
+            ExpressionKind::RangeLiteral(low, high) => {
+                let element = match field.expected {
+                    Type::Range(element) => (**element).clone(),
+                    other => other.clone(),
+                };
+                let ends = RowField {
+                    expected: &element,
+                    ..*field
+                };
+                let low = self.row_field(scope, node.child(*low), &ends);
+                let high = self.row_field(scope, node.child(*high), &ends);
+                self.builder.op(Op::RangeOf, vec![low, high])
+            }
+            _ => self.node(scope, node),
         }
     }
 
@@ -1882,11 +2001,28 @@ impl Elaborator {
                         .builder
                         .veto(Some("find with the wrong number of keys"));
                 }
+                let row_def = info
+                    .as_ref()
+                    .and_then(|info| info.row.as_ref())
+                    .map(|row| row.0);
                 let mut conditions = Vec::new();
                 for (field, key) in fields.iter().zip(keys) {
+                    // A key field of a range type matches by containment (`CORE.md` 6.3).
+                    let ranged = row_def.is_some_and(|row_def| {
+                        self.builder
+                            .program()
+                            .def(row_def)
+                            .params
+                            .iter()
+                            .any(|param| param.name == *field && matches!(param.ty, Type::Range(_)))
+                    });
                     let key = self.node(scope, node.child(*key));
                     let field = self.builder.project(binder_term, field);
-                    conditions.push(self.builder.op(Op::Is, vec![field, key]));
+                    conditions.push(if ranged {
+                        self.builder.op(Op::In, vec![key, field])
+                    } else {
+                        self.builder.op(Op::Is, vec![field, key])
+                    });
                 }
                 let body = match conditions.as_slice() {
                     [single] => *single,
@@ -1924,22 +2060,74 @@ impl Elaborator {
                             let units = self.row_literal_units(scope, row_def);
                             let param_type =
                                 self.builder.program().def(row_def).params[index].ty.clone();
-                            let term = match node.child(*value).kind() {
-                                ExpressionKind::Literal(literal) => {
-                                    self.literal_with_units(literal, &param_type, &units, &source)
-                                }
-                                _ => self.node(scope, node.child(*value)),
+                            let row_field = RowField {
+                                expected: &param_type,
+                                units: &units,
+                                source: &source,
                             };
+                            let term = self.row_field(scope, node.child(*value), &row_field);
                             args.push((index, term));
                         }
                         vec![self.builder.apply(row_def, "with", args)]
                     }
                 };
+                if let Some(fields) = info.as_ref().and_then(|info| info.key.clone()) {
+                    let mut rows = literal_rows(self.builder.program(), list_term);
+                    let earlier = rows.len();
+                    rows.extend(added.iter().copied());
+                    let name = row.list_name.clone().unwrap_or_else(|| "row".to_string());
+                    self.literal_keys(&name, &rows, earlier, &fields, &source);
+                }
                 let added = self.builder.list(added);
                 self.builder.append(list_term, added)
             }
-            ListCommand::Key { .. } => list_term,
+            ListCommand::Key { fields } => {
+                let fields: Vec<String> = fields.iter().map(|field| field.name.clone()).collect();
+                let rows = literal_rows(self.builder.program(), list_term);
+                let name = row.list_name.clone().unwrap_or_else(|| "row".to_string());
+                self.literal_keys(&name, &rows, 0, &fields, &source);
+                list_term
+            }
         }
+    }
+
+    /// The element type of `<primitive> range`: an ordered type (`CORE.md` 4.1). A
+    /// `measure range` is a range of a fresh family of `def`, as `measure` declares
+    /// one; a range takes no unit rows, so that family has no units.
+    fn range_element(&mut self, primitive: PrimitiveKind, def: DefId) -> Option<Type> {
+        match primitive {
+            PrimitiveKind::Number => Some(Type::Number),
+            PrimitiveKind::Ratio => Some(Type::Ratio),
+            PrimitiveKind::Date => Some(Type::Date),
+            PrimitiveKind::Time => Some(Type::Time),
+            PrimitiveKind::Measure => Some(Type::Measure(self.builder.family(def))),
+            PrimitiveKind::Boolean
+            | PrimitiveKind::Text
+            | PrimitiveKind::NumberRange
+            | PrimitiveKind::RatioRange
+            | PrimitiveKind::DateRange
+            | PrimitiveKind::TimeRange
+            | PrimitiveKind::MeasureRange => None,
+        }
+    }
+
+    /// Duplicate and overlapping literal keys are static errors (`CORE.md` 6.5). The
+    /// keys are compared after type checking, when every key has its field's type.
+    fn literal_keys(
+        &mut self,
+        list: &str,
+        rows: &[TermId],
+        added: usize,
+        fields: &[String],
+        source: &Source,
+    ) {
+        self.key_checks.push(KeyCheck {
+            list: list.to_string(),
+            rows: rows.to_vec(),
+            added,
+            fields: fields.to_vec(),
+            source: source.clone(),
+        });
     }
 
     /// Whether a row's spec has a data, rule or alias named `name`.

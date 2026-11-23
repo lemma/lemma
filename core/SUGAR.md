@@ -48,7 +48,7 @@ A `data` declaration does two jobs at once: it declares a parameter, and it may 
 | Parent type `data price: money` (`ParentType::Custom`) | The parent's type, with its refinements conjoined to the child's. | Sugar |
 | A child that adds units to a parent family (`-> unit` on an extension) | A family extension: same dimension, a superset of units, values interchangeable with the parent's. | Core gap G3 |
 | Parent type from another spec `data country: iso.code` (`ParentType::Qualified`) | A type declared by another definition, referenced statically. | Sugar |
-| `data period: date range`, `money range` (`ParentType::Ranged`) | Range types (4.1). | Sugar, not implemented |
+| `data period: date range`, `money range` (`ParentType::Ranged`) | Range types (4.1): `number`, `ratio`, `date`, `time` and `measure range`, and `<type> range` of a declared or imported type. A range of an imported dynamic type is sized by the `uses` instance it is named through. `measure range` is a range of a fresh family of the spec, as `measure` declares one; a range takes no unit rows (a static error), so that family has no units. `boolean range` and `text range` are static errors: the element has no order. | Sugar |
 | `data fares: money list` (`ParentType::List`) | List types (4.1). | Sugar |
 
 ## 3. Instance lists and value lists
@@ -58,7 +58,7 @@ A `data` declaration does two jobs at once: it declares a parameter, and it may 
 | `data staff: employee list` | A parameter of type `list(employee)` and its instances `rows(staff)` (5.3). Request rows have paths `staff.1`, `staff.2`. | Sugar |
 | `-> with name: "Ada", salary: 9_000 eur` source rows | The parameter's default: a list literal of applications `employee(name = "Ada", salary = 9000 eur)` named `staff.1`, `staff.2`. The fields a row binds are sealed; the others are open under `staff.n.field`, which is how dotted patches reach them. Request rows replace the default. | Sugar |
 | `-> with ada, grace` (named `uses` instances as rows) | List literal of applications that repeat the named instances' bindings under the list's paths. Instances have no identity, so a copy is the same applied function. | Sugar |
-| `-> key drink` | A keyed list type (4.1). Duplicate literal keys are a static error (6.5); duplicate keys in request rows give a refinement veto on the list. | Sugar |
+| `-> key drink` | A keyed list type (4.1). Duplicate literal keys and overlapping literal range keys are static errors (6.5), checked on source rows and on the rows of `-> with` on a keyed list expression; duplicate keys in request rows give a refinement veto on the list. | Sugar |
 | `-> option` rows on an instance list (`InstanceListBody::option_rows`) | None. The parser accepts them so that planning can reject them: a list of spec instances takes no options (`reject_spec_option_rows`, `engine/src/planning/graph.rs`). | Rejected by planning |
 | Self-list `data components: part list` inside `spec part` | `rows(components)`, structural recursion (5.6). | Sugar |
 | Type of a rule read through its own self-list | Today: the type is seeded from the rule's non-recursive part, then the full body is checked against it (`infer_rule_types`, `engine/src/planning/graph.rs`). The core currently asks for a declared type instead. | Core gap G10 |
@@ -98,18 +98,18 @@ A `data` declaration does two jobs at once: it declares a parameter, and it may 
 | Number, text, boolean, date literals | Literals. | Sugar |
 | `9_000 eur`, `25%`, `3%%` (`NumberWithUnit`) | A measure literal with its unit's scale, or a ratio literal. | Sugar |
 | Time literals `09:00` | Time values (3.1). | Sugar, not implemented |
-| Range literal values and `lo...hi` (`RangeLiteral`) | Range construction (section 8). | Sugar, not implemented |
+| Range literal values and `lo...hi` (`RangeLiteral`) | Range construction (section 8), which orders the ends by base magnitude (`CORE.md` 3.1). A range of two unit literals that binds a parameter of the family's owner is sized by the bound instance (`CORE.md` 6.3). | Sugar |
 | `Reference` (`age`, `employee.salary`, `staff.salary` in a row) | After name resolution: a parameter, a result, a projection, or an element binder. The rules for row scope and qualification are resolved before the core (5.2). | Sugar |
 | `ImplicitRowValue` (the row in `fares -> where >= 100 eur`) | The element binder of the list operator. | Sugar |
 | `now` | `?now`. | Sugar |
 | `x in past`, `x in future` (`DateRelative`) | A comparison of `x` with `?now`. | Sugar |
 | `x in calendar year`, `in past calendar month`, `not in calendar week` (`DateCalendar`) | A calendar primitive of `x` and `?now`. `?now` is fixed within a scope, so it has no change points to find. | Sugar, not implemented |
 | `past 7 day`, `future 30 day` (`PastFutureRange`) | A range primitive of `?now`. | Sugar, not implemented |
-| `x in r` (`RangeContainment`), `lower r`, `upper r` (`RangeBound`) | Range primitives. | Sugar, not implemented |
+| `x in r` (`RangeContainment`), `lower r`, `upper r` (`RangeBound`), `(lo...hi) as u` | Range primitives: `in` is half-open, `lower` and `upper` return the stored ends in their own units, and `r as u` is the span (`CORE.md` 3.1, 7.11). | Sugar |
 | `and`, `or` (`Logical`) | `and` / `or` (7.5). | Sugar |
 | `not` (`LogicalNegation`) | Strict `not`. | Sugar |
 | `+`, `-`, `*`, `/` (`Arithmetic`) | Strict primitives. | Sugar |
-| `mod`, `^` | Strict primitives (section 8): floored `mod`, and `^` exact when rational, else a 28-digit approximation. Powers of ratios and measures need gap G1. | Sugar |
+| `mod`, `^` | Strict primitives (section 8): floored `mod`, and `^` exact when rational, else correctly rounded to 28 decimal places (`CORE.md` 8.1). A power keeps the base's kind, with a number or a ratio exponent (`2 ^ 50%` is a number); a power of a measure needs an integer literal exponent and is typed as a product (`CORE.md` 4.2). | Sugar |
 | `>`, `<`, `>=`, `<=`, `is`, `is not` (`Comparison`) | Strict comparisons. | Sugar |
 | `x as eur` (`UnitConversion` to a unit) | `as`. | Sugar |
 | `x as eur as number` | Magnitude in a unit (`in_unit`). | Sugar |
@@ -122,7 +122,7 @@ A `data` declaration does two jobs at once: it declares a parameter, and it may 
 | `-> any`, `-> all`, `-> where` (value-list and instance-list forms) | Absorbing folds and `filter`, with the element binder. | Sugar |
 | `-> sort asc|desc`, `-> top n` | `sort`, `top` (5.2). | Sugar, not implemented |
 | `-> first`, `-> last` | `first`, `last`. | Sugar |
-| `-> find k` (by key or row number) | `find` (5.2). | Sugar, not implemented |
+| `-> find k` (by key or row number) | `find` (5.2) with one condition per key field: `row.field is k`, or `k in row.field` for a key field of a range type (`CORE.md` 6.3). Find by row number is not implemented. | Sugar |
 | `-> with rows` on a list expression | Append, `++`, of a list literal. | Sugar, not implemented |
 | `-> key a, b` on a list expression | A keyed list. | Sugar |
 | `x -> round`, `x -> floor 15 minute` (`StepRounding`) | Rounding primitives (section 8): to an integer for a number, or to a multiple of a positive literal step, taking the step's unit. | Sugar |

@@ -26,6 +26,7 @@ pub mod error;
 pub mod eval;
 pub mod formatting;
 pub mod limits;
+mod literal_keys;
 pub mod literals;
 pub mod parsing;
 mod prim;
@@ -34,6 +35,8 @@ pub mod rational;
 pub mod term;
 pub mod value;
 
+#[cfg(test)]
+mod corpus_tests;
 #[cfg(test)]
 mod elaborate_tests;
 #[cfg(test)]

@@ -203,19 +203,19 @@ fn arithmetic(op: Op, left: &Value, right: &Value) -> Outcome {
     let operation = numeric_operation(op);
     match (left, right) {
         // An irrational power is correctly rounded to 28 decimal places (`CORE.md` 8.1).
-        (Value::Number(a), Value::Number(b)) if op == Op::Pow => {
+        (Value::Number(a), Value::Number(b) | Value::Ratio(b)) if op == Op::Pow => {
             number(rational_operation_with_fallback(a, operation, b).map_err(|f| f.to_string()))
         }
         (Value::Number(a), Value::Number(b)) => number(rational(a, operation, b)),
         // Kinds of arithmetic with ratios (`CORE.md` 4.2): in a product the operand that
         // is not a ratio, in a quotient the numerator, in a power the base.
+        (Value::Ratio(a), Value::Number(b) | Value::Ratio(b)) if op == Op::Pow => {
+            ratio(rational_operation_with_fallback(a, operation, b).map_err(|f| f.to_string()))
+        }
         (Value::Ratio(a), Value::Ratio(b)) => match op {
             Op::Add | Op::Sub | Op::Mul | Op::Div => ratio(rational(a, operation, b)),
             _ => unreachable!("BUG: ratio {op:?} ratio; typing rejects this"),
         },
-        (Value::Ratio(a), Value::Number(b)) if op == Op::Pow => {
-            ratio(rational_operation_with_fallback(a, operation, b).map_err(|f| f.to_string()))
-        }
         (Value::Ratio(a), Value::Number(b)) if op == Op::Div => ratio(rational(a, operation, b)),
         (Value::Number(a), Value::Ratio(b)) | (Value::Ratio(a), Value::Number(b))
             if matches!(op, Op::Mul | Op::Div) =>

@@ -114,3 +114,20 @@ Slice 1 is there to meet them while little depends on it:
 Slice 4 has one of its own: a bound that is safe without rejecting ordinary specs, since the worst case of nested lists grows fast. Slice 7 has one too: the proof must show which values are rational.
 
 Trusted without proof: Charon, Aeneas, the Rust compiler and Lean's kernel. Running out of memory is outside every theorem. Precommit stays red while a `todo!()` is left.
+
+## Design notes
+
+How `core` represents the IR, beyond what `CORE.md` says. Kept current while the slices are built.
+
+- **Checked format.** The front end writes every annotation; planning only checks. A term has one type: `veto`, `choose`, a projection and a list literal carry theirs. Where a rule needs a type `T`, a term of a type `T' ≼ T` serves, at the places the rules name; nothing is joined.
+- **Types are flat.** A type is a list depth and a base (boolean, a scalar, a measure, a range, an instance of a sorted set of definitions), so nothing recurses over types.
+- **Scopes.** Every term has a scope: the root binding terms, a definition, the provider terms of a definition, the predicates of a parameter, the body of a list operator. The parts of a term have its scope, except the body of a list operator.
+- **Ranks are given.** Every term has a rank, every implicit one too. Planning checks that each term only reads terms of lower rank: parts, the field a read names, the field of every definition of a projection, the argument terms of a parameter (checked at the application), default and predicates, the binding terms of an implicit (checked where it is bound). Places on the stack have descending ranks, so no place is begun twice.
+- **Definitions are ordered.** An application is of a definition listed before the one it is in; that is the height.
+- **One root.** A program names its root definition, so a plan is for one.
+- **Fields.** The fields of a definition are its parameters, then its results. A parameter has a term of its own, `Parameter(x)`, in its definition's scope: its place is the parameter's place. `Read(l)` in any scope reads the place of field `l` in the instance's frame; a projection reads its operand and then that.
+- **Frames.** The answer lists the frames. A frame has a scope, its instance's frame, its implicit bindings (one per implicit: root, or a place), how it was made, and where its places start among the slots. Frame 0 is the root's provider frame, frame 1 the root instance.
+- **Applications are named once.** A definition lists its application terms, and the name of an application is its index there. So a request is a tree: a node per instance, with the values of its parameters and a child per application.
+- **Keys are places** of parameters.
+- **Bound.** Frames of a scope are counted from the last definition to the first: the root has one instance, an application makes one per frame of its scope. The bound is the sum over scopes of frames times terms.
+- **Rules are resumable steps.** A rule reads places one after another; at the first without an entry it returns the place and its state. `IsAnswer` (in `Rules.lean`) is the certificate all theorems over the whole are proven from.

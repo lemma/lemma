@@ -900,7 +900,9 @@ def step (Φ : Frame C) : Term C → Ev (Res C)
   | .isVeto e => do pure (probe (← occ ev Φ e))
   | .list es => pure (settledN (.list (es.map (fun e => .term e Φ))))
   | .append a b => strict [occ ev Φ a, occ ev Φ b] (fun vs => match vs with
-      | [.list l₁, .list l₂] => pure (.val (.list (l₁ ++ l₂)))
+      | [.list l₁, .list l₂] =>
+          if l₁.length + l₂.length ≤ maxList then pure (.val (.list (l₁ ++ l₂)))
+          else pure (.veto (.computation msgList))
       | _ => .stuck)
   | .map e y b => withList ev Φ e (fun ℓs =>
       pure (settledN (.list (ℓs.map (fun ℓ => .term b (Φ.bindY y ℓ))))))

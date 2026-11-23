@@ -75,6 +75,7 @@ r   ::= missing(K)               K a non-empty set of request keys
   - a unit scale that is not greater than zero (7.11), "the scale of the unit is not positive": an occurrence of `lit`, `e in u`, or of a parameter read that sizes a literal argument or a request value;
   - two values that have no ordering (3.4), "the values have no ordering": an occurrence of `range`, `member` or `sort` (7.10, 7.12), or of a parameter read of a literal argument range or a request range (7.8);
   - "the list is empty": an occurrence of `product`, `first` or `last` of an empty list (7.10);
+  - "the list is too long": an occurrence of `++` whose list has more than 1,048,576 elements (7.10);
   - "the count is not a whole number": an occurrence of `top` with a count that is not a whole number of at least zero (7.10);
   - "no element matches": an occurrence of `find` with no matching element (7.10);
   - the predicate's message: an occurrence of a parameter read whose refinement predicate is false for a value bound by an argument, a literal argument, a default term or the empty-list reading (7.8);
@@ -523,7 +524,7 @@ A parameter `x : T := e_d refine φ` of `f`, read in instance `i = inst(f, p, A,
 
 ### 7.10 Lists
 
-- `[e₁, …, eₙ]` evaluates to `val(list(ℓ̄))` with `ℓᵢ` the thunk of `eᵢ` in the current frame. `e₁ ++ e₂` is strict and concatenates.
+- `[e₁, …, eₙ]` evaluates to `val(list(ℓ̄))` with `ℓᵢ` the thunk of `eᵢ` in the current frame. `e₁ ++ e₂` is strict and concatenates; a list of more than 1,048,576 (2^20) elements is `veto(computation("the list is too long"))`.
 - `top(e, e')`: strict over `e` and `e'`. With `list(ℓ₁ … ℓₙ)` and `num(c)`, `c` a whole number of at least zero: the first `min(c, n)` thunks; for any other number `c`, `computation("the count is not a whole number")`.
 
 Every other list operator first demands its list `e`. If it is `val(list(ℓ₁ … ℓₙ))`, the element frame `Φⱼ` is the current frame with `y` bound to `ℓⱼ`:
@@ -598,7 +599,7 @@ The **primitive contract** has three parts:
   - `lt`, `le`, `gt` and `ge` follow the ordering, with `computation("the values have no ordering")` where it is not defined; `is` is the equality; `not` is negation (8.2);
   - `shift_duration` keeps the offset of its date; for a date `d` with an offset, `shift_duration(d, 1/1000000)` is the least date after `d`, and it vetoes only when no date in `d`'s offset is after `d` (the resolution of 3.4); for dates `s ≤ b ≤ t` where `s` has an offset and `t` has the offset of `s`, `span_duration(range(s, b))` is a number `n`, and `shift_duration(s, n)` is a date equal to `b` (8.4). These are the facts of 8.4 that change points (10.4) read;
   - `shift_duration`, `shift_calendar`, `span_duration`, `span_calendar`, `to_time`, `calendar_year`, `calendar_month` and `calendar_week` are the functions of 8.4, with their vetoes;
-  - `text_length` is constrained by soundness and flatness only;
+  - `text_length` is the number of Unicode code points of its text;
 - **flatness**: a primitive returns a boolean, a scalar, or a range of two scalars. It never returns a list, an instance or a measure, so a value a primitive builds holds no thunk.
 
 ### 8.2 Operator table
@@ -661,13 +662,14 @@ The rational values listed for the transcendental functions are their only ratio
 
 **Veto.** The result is `computation("outside the domain of the function")` when the operand is outside the domain above (`0 ^ y` with `y < 0` is `computation("division by zero")`), and `computation("beyond the limit of exact arithmetic")` when the result, exact or rounded, has a numerator or a denominator of more than 32,768 bits. Nothing else vetoes.
 
-### 8.4 Dates and times
+### 8.4 Dates, times and texts
 
 - `shift_duration(d, n)`: `d` moved by `n` seconds. A calendar day moved by a duration is the instant `n` seconds after the start of the day, in its offset. `n` must be a whole number of microseconds (3.4), else `computation("the seconds are not a whole number of microseconds")`.
 - `shift_calendar(d, n)`: `d` moved by `n` months, with the day clamped to the last day of the target month; an instant keeps its time of day and offset. `n` must be a whole number, else `computation("the months are not a whole number")`.
 - `span_duration(range(a, b))`: the seconds from `a` to `b`, exact. `span_calendar(range(a, b))`: the whole months from `a` to `b`, the greatest `n` with `shift_calendar(a, n) ≤ b`.
 - `to_time(d)`: the time of day of `d` with its offset, `00:00` for a calendar day.
 - `calendar_year(d)`, `calendar_month(d)`, `calendar_week(d)`: the calendar year, month or week containing `d`, in `d`'s offset, as the range from its first day to the first day of the next. Weeks are ISO 8601 weeks, starting on Monday.
+- `text_length(s)`: the number of Unicode code points of `s`.
 - A result outside the representable dates (3.4) vetoes with `computation("the date is out of range")`.
 
 ## 9. Time

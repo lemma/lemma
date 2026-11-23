@@ -827,6 +827,7 @@ def msgCount : String := "the count is not a whole number"
 def msgNoMatch : String := "no element matches"
 def msgDivZero : String := "division by zero"
 def msgLimit : String := "beyond the limit of exact arithmetic"
+def msgList : String := "the list is too long"
 def msgStep : String := "the step is not positive"
 def msgDomain : String := "outside the domain of the function"
 def msgMicros : String := "the seconds are not a whole number of microseconds"
@@ -845,6 +846,9 @@ denominator has more than 32,768 bits vetoes with `computation("beyond the limit
 arithmetic")`. -/
 def NumOut.limit (q : ℚ) : NumOut :=
   if q.num.natAbs < 2 ^ 32768 ∧ q.den < 2 ^ 32768 then .val q else .computation msgLimit
+
+/-- The limit on the length of a list that `++` makes (`CORE.md` 7.10): 2^20 elements. -/
+def maxList : ℕ := 2 ^ 20
 
 /-- `round` to an integer: the nearest integer, an exact half away from zero
 (`CORE.md` 8.2). -/
@@ -1082,8 +1086,7 @@ def ordOut (t : Ordering → Bool) : Option Ordering → PrimOut C
   | none => .computation msgNoOrdering
 
 /-- The primitive contract (`CORE.md` 8.1): soundness, definition and flatness. The
-definition part fixes every primitive except `text_length`, which is constrained by
-soundness and flatness only. -/
+definition part fixes every primitive. -/
 structure Contract (pr : Prim C) : Prop where
   /-- Soundness: a primitive applied to operands of the kinds the operator table admits
   returns `val(v)` with `v` of the stated kind, or `computation(m)`. -/
@@ -1145,6 +1148,8 @@ structure Contract (pr : Prim C) : Prop where
         pr.Le (.date d) (.date b)) ∧
       ∀ (m : ℤ) d, pr.apply .shiftCalendar [.date a, .num m] = .val (.date d) →
         pr.Le (.date d) (.date b) → m ≤ n
+  /-- Definition: `text_length(s)` is the number of Unicode code points of `s` (8.4). -/
+  text_length : ∀ s, pr.apply .textLength [.text s] = .val (.num s.length)
   /-- Definition: `to_time(d)` is the time of day of `d` with its offset (8.4). -/
   to_time : ∀ d, ∃ t, pr.apply .toTime [.date d] = .val (.time t) ∧
     pr.timeLocal t = pr.dateLocal d % dayMicros ∧ pr.timeOffset t = pr.dateOffset d

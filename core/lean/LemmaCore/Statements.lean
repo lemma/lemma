@@ -134,6 +134,7 @@ def SiteForm (Φ : Frame C) : Term C → Reason → Prop
   | .range .., .computation m | .member .., .computation m | .sort .., .computation m =>
       m = msgNoOrdering
   | .first _, .computation m | .last _, .computation m => m = msgEmpty
+  | .append .., .computation m => m = msgList
   | .top .., .computation m => m = msgCount
   | .find .., .computation m => m = msgNoMatch
   | .veto .computation m, .computation m' => m = m'

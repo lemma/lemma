@@ -1,15 +1,17 @@
 //! The premises of terms (`CORE.md` 6.1 to 6.3), for one term.
 
-use crate::operators::{row, Kind};
+use crate::calendar::{is_valid_date, is_valid_time};
+use crate::operators::{is_ordered, row, Kind};
 use crate::programs::{
-    Amount, Application, Argument, Branch, Definition, Each, Family, ListOperator, Magnitude,
-    MeasureType, Node, Operator, Owned, Parameter, Path, Predicate, Program, Provider, Quantity,
-    Root, Scale, Scope, Sizing, Term, Total, Ty, Unit, Variable,
+    Amount, Application, Argument, Branch, Definition, Each, Family, FamilyKind, ListOperator,
+    Magnitude, MeasureType, Node, Operator, Owned, Parameter, Path, Predicate, Program, Provider,
+    Quantity, Root, Scale, Scope, Sizing, Term, Total, Ty, Unit, Variable,
 };
 use crate::rationals::is_exact;
 use crate::types::{
-    base_measure, element_fits, elements_fit, fits, has_instance, is, is_among, is_by, is_free,
-    is_instance, is_instance_of, is_item_of, is_literal_unit, is_owned_as, is_row, is_subset,
+    base_measure, element_fits, elements_fit, end_measure_of, ends_fit, fits, has_ends,
+    has_instance, is, is_among, is_by, is_end_of, is_family_kind, is_free, is_instance,
+    is_instance_of, is_item_of, is_literal_unit, is_owned_as, is_range, is_row, is_subset,
     is_unowned, is_well_formed, kind_of, length, list_fits, listed_fits, measure_fits, measure_of,
     owned_fits, units_fit, Within,
 };
@@ -335,13 +337,33 @@ fn argument_scope(argument: Argument, scope: usize, inner: usize) -> usize {
     }
 }
 
-fn is_literal_term(node: &Node) -> bool {
+fn is_quantity(node: &Node) -> bool {
     matches!(&node.term, Term::Quantity(_))
+}
+
+fn is_quantity_at(program: &Program, e: usize) -> bool {
+    e < program.terms.len() && is_quantity(&program.terms[e])
+}
+
+fn are_two_quantities(program: &Program, operands: &[usize]) -> bool {
+    operands.len() == 2
+        && is_quantity_at(program, operands[0])
+        && is_quantity_at(program, operands[1])
+}
+
+/// A measure literal, or a range of two.
+fn is_literal_term(program: &Program, node: &Node) -> bool {
+    match &node.term {
+        Term::Quantity(_) => true,
+        Term::Primitive(Operator::Range, operands) => are_two_quantities(program, operands),
+        _ => false,
+    }
 }
 
 fn is_literal_argument(program: &Program, argument: Argument) -> bool {
     !argument.literal
-        || (argument.term < program.terms.len() && is_literal_term(&program.terms[argument.term]))
+        || (argument.term < program.terms.len()
+            && is_literal_term(program, &program.terms[argument.term]))
 }
 
 fn argument_scoped(
@@ -507,6 +529,10 @@ fn term_scoped(program: &Program, e: usize, node: &Node) -> bool {
             operands_scoped(program, operands, node.scope)
                 && sizing_scoped(program, *sizing, operands.len(), node.scope)
         }
+        Term::Text(_) => true,
+        Term::Date(_) => true,
+        Term::Time(_) => true,
+        Term::Instant => matches!(program.scopes[node.scope], Scope::Root),
     }
 }
 
@@ -905,6 +931,10 @@ pub fn is_ranked(program: &Program, e: usize) -> bool {
         Term::Sized(_, operands, sizing) => {
             operands_ranked(program, operands, level) && sizing_ranked(program, *sizing, level)
         }
+        Term::Text(_) => true,
+        Term::Date(_) => true,
+        Term::Time(_) => true,
+        Term::Instant => true,
     }
 }
 
@@ -1134,7 +1164,9 @@ fn lifted_fits(program: &Program, e: usize, definition: &Definition, inner: &Ty,
     match base_measure(&inner.base) {
         None => fits(inner, ty) && !is_row(ty),
         Some(m) => {
-            list_fits(inner.list, ty.list) && lifted_measure_fits(program, e, definition, m, ty)
+            list_fits(inner.list, ty.list)
+                && is_range(&inner.base) == is_range(&ty.base)
+                && lifted_measure_fits(program, e, definition, m, ty)
         }
     }
 }
@@ -1366,7 +1398,10 @@ fn is_comparison(operator: Operator) -> bool {
 }
 
 fn is_scaling(operator: Operator) -> bool {
-    matches!(operator, Operator::Multiply | Operator::Divide)
+    matches!(
+        operator,
+        Operator::Multiply | Operator::Divide | Operator::Power
+    )
 }
 
 /// The unit is one of both types, and literal when one of them has no known owner.
@@ -1474,11 +1509,89 @@ fn plain_typed(program: &Program, operator: Operator, operands: &[usize], ty: &T
     table_typed(program, operator, operands, ty) || measures_typed(program, operator, operands, ty)
 }
 
+fn all_ends(program: &Program, operands: &[usize], ty: &Ty) -> bool {
+    operands.len() == 2
+        && operands[0] < program.terms.len()
+        && operands[1] < program.terms.len()
+        && is_end_of(&program.terms[operands[0]].ty, ty)
+        && is_end_of(&program.terms[operands[1]].ty, ty)
+}
+
+/// 6.3: `lower` and `upper`.
+fn end_of_typed(program: &Program, operands: &[usize], ty: &Ty) -> bool {
+    operands.len() == 1
+        && operands[0] < program.terms.len()
+        && ends_fit(&program.terms[operands[0]].ty, ty)
+}
+
+fn meets_ends(program: &Program, a: &MeasureType, range: &Ty) -> bool {
+    match end_measure_of(range) {
+        None => false,
+        Some(b) => measures_meet(program, a, b),
+    }
+}
+
+fn kind_has_ends(kind: Option<Kind>, range: &Ty) -> bool {
+    match kind {
+        None => false,
+        Some(kind) => is_ordered(kind) && has_ends(range, kind),
+    }
+}
+
+fn is_member_of(program: &Program, ty: &Ty, range: &Ty) -> bool {
+    match measure_of(ty) {
+        None => kind_has_ends(kind_of(ty), range),
+        Some(m) => meets_ends(program, m, range),
+    }
+}
+
+/// 6.3: `member`.
+fn member_typed(program: &Program, operands: &[usize], ty: &Ty) -> bool {
+    operands.len() == 2
+        && operands[0] < program.terms.len()
+        && operands[1] < program.terms.len()
+        && is(ty, Kind::Boolean)
+        && is_member_of(
+            program,
+            &program.terms[operands[0]].ty,
+            &program.terms[operands[1]].ty,
+        )
+}
+
+fn is_of_kind(program: &Program, e: usize, kind: FamilyKind) -> bool {
+    match operand_measure(program, e) {
+        None => false,
+        Some(m) => is_family_kind(&program.families, m.family, kind),
+    }
+}
+
+/// 6.3: a shift by a measure of a family of the kind.
+fn shift_typed(program: &Program, operands: &[usize], kind: FamilyKind, ty: &Ty) -> bool {
+    operands.len() == 2
+        && is(ty, Kind::Date)
+        && has_kind(program, operands[0], Kind::Date)
+        && is_of_kind(program, operands[1], kind)
+}
+
+/// 8.2: the calendar year, month or week of a date.
+fn calendar_typed(program: &Program, operands: &[usize], ty: &Ty) -> bool {
+    operands.len() == 1 && has_kind(program, operands[0], Kind::Date) && has_ends(ty, Kind::Date)
+}
+
 /// 6.3, primitive, `++` and `top`.
 fn primitive_typed(program: &Program, operator: Operator, operands: &[usize], ty: &Ty) -> bool {
     match operator {
         Operator::Append => append_typed(program, operands, ty),
         Operator::Top => top_typed(program, operands, ty),
+        Operator::Range => all_ends(program, operands, ty),
+        Operator::Lower => end_of_typed(program, operands, ty),
+        Operator::Upper => end_of_typed(program, operands, ty),
+        Operator::Member => member_typed(program, operands, ty),
+        Operator::ShiftDuration => shift_typed(program, operands, FamilyKind::Duration, ty),
+        Operator::ShiftCalendar => shift_typed(program, operands, FamilyKind::Calendar, ty),
+        Operator::CalendarYear => calendar_typed(program, operands, ty),
+        Operator::CalendarMonth => calendar_typed(program, operands, ty),
+        Operator::CalendarWeek => calendar_typed(program, operands, ty),
         _ => plain_typed(program, operator, operands, ty),
     }
 }
@@ -1752,6 +1865,38 @@ fn fresh_typed(
             && is_origin(program, owner, &m.owned))
 }
 
+fn is_date_range(program: &Program, e: usize) -> bool {
+    e < program.terms.len() && has_ends(&program.terms[e].ty, Kind::Date)
+}
+
+/// 6.3: a span, as a measure of a family of the kind.
+fn span_typed(
+    program: &Program,
+    operands: &[usize],
+    owner: Option<usize>,
+    kind: FamilyKind,
+    m: &MeasureType,
+) -> bool {
+    operands.len() == 1
+        && is_date_range(program, operands[0])
+        && is_family_kind(&program.families, m.family, kind)
+        && is_origin(program, owner, &m.owned)
+}
+
+fn made_typed(
+    program: &Program,
+    operator: Operator,
+    operands: &[usize],
+    owner: Option<usize>,
+    m: &MeasureType,
+) -> bool {
+    match operator {
+        Operator::SpanDuration => span_typed(program, operands, owner, FamilyKind::Duration, m),
+        Operator::SpanCalendar => span_typed(program, operands, owner, FamilyKind::Calendar, m),
+        _ => fresh_typed(program, operator, operands, owner, m),
+    }
+}
+
 fn sizing_typed(
     program: &Program,
     operator: Operator,
@@ -1762,7 +1907,7 @@ fn sizing_typed(
     match sizing {
         Sizing::Keep(j) => keep_typed(program, operator, operands, j, m),
         Sizing::Fresh(family, owner) => {
-            m.family == family && fresh_typed(program, operator, operands, owner, m)
+            m.family == family && made_typed(program, operator, operands, owner, m)
         }
     }
 }
@@ -1829,7 +1974,14 @@ fn amount_kind(amount: Amount) -> Kind {
 }
 
 fn has_order(program: &Program, e: usize) -> bool {
-    is_numeric_operand(program, e) || operand_measure(program, e).is_some()
+    is_ordered_kind(operand_kind(program, e)) || operand_measure(program, e).is_some()
+}
+
+fn is_ordered_kind(kind: Option<Kind>) -> bool {
+    match kind {
+        None => false,
+        Some(kind) => is_ordered(kind),
+    }
 }
 
 /// 6.3: a list operator, for its list and its body.
@@ -1936,5 +2088,9 @@ fn term_typed(program: &Program, node: &Node) -> bool {
         Term::Sized(operator, operands, sizing) => {
             sized_typed(program, *operator, operands, *sizing, &node.ty)
         }
+        Term::Text(_) => is(&node.ty, Kind::Text),
+        Term::Date(d) => is(&node.ty, Kind::Date) && is_valid_date(d.date),
+        Term::Time(t) => is(&node.ty, Kind::Time) && is_valid_time(t.time),
+        Term::Instant => is(&node.ty, Kind::Date),
     }
 }

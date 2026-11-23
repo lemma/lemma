@@ -8,33 +8,32 @@ pub enum Kind {
     Boolean,
     Number,
     Ratio,
+    Text,
+    Date,
+    Time,
+}
+
+fn index(kind: Kind) -> usize {
+    match kind {
+        Kind::Boolean => 0,
+        Kind::Number => 1,
+        Kind::Ratio => 2,
+        Kind::Text => 3,
+        Kind::Date => 4,
+        Kind::Time => 5,
+    }
 }
 
 pub fn same(a: Kind, b: Kind) -> bool {
-    match (a, b) {
-        (Kind::Boolean, Kind::Boolean) => true,
-        (Kind::Number, Kind::Number) => true,
-        (Kind::Ratio, Kind::Ratio) => true,
-        (Kind::Boolean, _) => false,
-        (Kind::Number, _) => false,
-        (Kind::Ratio, _) => false,
-    }
+    index(a) == index(b)
 }
 
 fn is_numeric(kind: Kind) -> bool {
-    match kind {
-        Kind::Boolean => false,
-        Kind::Number => true,
-        Kind::Ratio => true,
-    }
+    matches!(kind, Kind::Number | Kind::Ratio)
 }
 
-fn is_ordered(kind: Kind) -> bool {
-    match kind {
-        Kind::Boolean => false,
-        Kind::Number => true,
-        Kind::Ratio => true,
-    }
+pub fn is_ordered(kind: Kind) -> bool {
+    matches!(kind, Kind::Number | Kind::Ratio | Kind::Date | Kind::Time)
 }
 
 fn when(holds: bool, kind: Kind) -> Option<Kind> {
@@ -47,10 +46,10 @@ fn when(holds: bool, kind: Kind) -> Option<Kind> {
 
 /// The kind of a product: that of the factor that is not a ratio.
 fn product(a: Kind, b: Kind) -> Kind {
-    match a {
-        Kind::Ratio => b,
-        Kind::Number => a,
-        Kind::Boolean => a,
+    if same(a, Kind::Ratio) {
+        b
+    } else {
+        a
     }
 }
 
@@ -64,6 +63,17 @@ fn unary(operator: Operator, a: Kind) -> Option<Kind> {
         Operator::Not => when(same(a, Kind::Boolean), Kind::Boolean),
         Operator::ToNumber => when(same(a, Kind::Ratio), Kind::Number),
         Operator::ToRatio => when(same(a, Kind::Number), Kind::Ratio),
+        Operator::Sqrt => when(same(a, Kind::Number), a),
+        Operator::Sin => when(same(a, Kind::Number), a),
+        Operator::Cos => when(same(a, Kind::Number), a),
+        Operator::Tan => when(same(a, Kind::Number), a),
+        Operator::Asin => when(same(a, Kind::Number), a),
+        Operator::Acos => when(same(a, Kind::Number), a),
+        Operator::Atan => when(same(a, Kind::Number), a),
+        Operator::Log => when(same(a, Kind::Number), a),
+        Operator::Exp => when(same(a, Kind::Number), a),
+        Operator::TextLength => when(same(a, Kind::Text), Kind::Number),
+        Operator::ToTime => when(same(a, Kind::Date), Kind::Time),
         _ => None,
     }
 }
@@ -81,6 +91,7 @@ fn binary(operator: Operator, a: Kind, b: Kind) -> Option<Kind> {
         Operator::Modulo => when(alike && is_numeric(a), a),
         Operator::Multiply => when(both_numeric(a, b), product(a, b)),
         Operator::Divide => when(both_numeric(a, b), a),
+        Operator::Power => when(both_numeric(a, b), a),
         Operator::Round => when(alike && is_numeric(a), a),
         Operator::Floor => when(alike && is_numeric(a), a),
         Operator::Ceiling => when(alike && is_numeric(a), a),

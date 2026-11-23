@@ -11,21 +11,21 @@ use crate::answers::{
     Analysis, Answer, Binding, Bound, Element, Entry, Frame, Item, Measure, Message, Origin,
     Outcome, Place, Read, Reason, Value,
 };
+use crate::calendar::offset_of;
 use crate::checking::{definition_of, field_term, find_argument, find_field};
 use crate::choices::{fold_branches, no_branches, read_branches, Branches, Choosing};
+use crate::dates::{placed_date, placed_time};
 use crate::frames::{add_application, add_elements, add_predicates, add_rows, root_table};
-use crate::lists::{
-    copied, given_elements, given_item, kept, literal, mapped, product, row_elements, sorted, sum,
-};
+use crate::lists::{copied, kept, literal, mapped, product, row_elements, sorted, sum};
 use crate::measures::{
     self, apply_bases, apply_sized, bases, given_units, magnitude_in, scale_terms, sized_outcome,
-    unit_alone, Scales, Sized,
+    unit_alone, Reader, Scales, Sized,
 };
 use crate::planning::{Layout, Plan};
 use crate::programs::{
     Amount, Application, Argument, Branch, Definition, Each, Family, Given, ListOperator,
-    Magnitude, MeasureType, Operator, Parameter, Predicate, Program, Quantity, Request, Sizing,
-    Term, Total, VetoKind,
+    Magnitude, Operator, Parameter, Predicate, Program, Quantity, Request, Sizing, Term, Total,
+    VetoKind,
 };
 use crate::rationals::Rational;
 use crate::tables::{find, slot, with_read, Conclusion, Table};
@@ -82,7 +82,7 @@ fn alone(analysis: Analysis) -> Step {
 /// The dynamic units of a family whose scales are read, in order.
 #[derive(Clone, Copy)]
 struct Units<'a> {
-    family: &'a Family,
+    family: Option<&'a Family>,
     units: &'a [usize],
 }
 
@@ -105,7 +105,7 @@ enum Strictly<'a> {
     Product(Amount),
     Literal(Units<'a>, &'a Quantity, usize),
     Magnitude(Units<'a>, &'a Rational, usize),
-    Given(Units<'a>, Sized, &'a Given),
+    Given(Units<'a>, Sized, Said<'a>),
 }
 
 /// 7.10: a sum.
@@ -129,13 +129,9 @@ fn strict_value(strictly: Strictly, values: &[Value]) -> Outcome {
             measures::literal(scales(units, values), quantity, Some(owner))
         }
         Strictly::Magnitude(units, q, unit) => magnitude_in(scales(units, values), q, unit),
-        Strictly::Given(units, sized, value) => {
-            measures::given(scales(units, values), sized, value)
-        }
+        Strictly::Given(units, sized, said) => read_said(said, units, values, sized),
         Strictly::Filter(elements) => Outcome::Value(Value::List(kept(elements, values))),
-        Strictly::Sort(descending, elements) => {
-            Outcome::Value(Value::List(sorted(descending, elements, values)))
-        }
+        Strictly::Sort(descending, elements) => sorted(descending, elements, values),
         Strictly::Sum(total, owner) => sum_of(total, owner, values),
         Strictly::Product(kind) => product(kind, values),
     }
@@ -498,23 +494,32 @@ fn absent(parameter: &Parameter, frame: usize) -> Analysis {
     }
 }
 
-/// A request value that needs no scale.
-fn read_value(value: &Given) -> Step {
-    match value {
-        Given::Item(item) => alone(settled(Value::Item(given_item(item)))),
-        Given::List(items) => alone(settled(Value::List(given_elements(items)))),
-        Given::Rows(_) => Step::Rows,
-    }
+/// A request value, and the request's offset.
+#[derive(Clone, Copy)]
+struct Said<'a> {
+    value: &'a Given,
+    offset: i64,
 }
 
-/// A request value of measures in literal units.
-fn read_measures(family: &Family, value: &Given, sized: Sized) -> Step {
-    let none = Units { family, units: &[] };
-    alone(analysis(
-        measures::given(scales(none, &[]), sized, value),
-        Vec::new(),
-        Vec::new(),
-    ))
+fn read_said(said: Said, units: Units, values: &[Value], sized: Sized) -> Outcome {
+    let reader = Reader {
+        scales: scales(units, values),
+        sized,
+        offset: said.offset,
+    };
+    measures::given(reader, said.value)
+}
+
+/// A request value that needs no scale of an owner.
+fn read_value(said: Said, family: Option<&Family>, sized: Sized) -> Step {
+    match said.value {
+        Given::Rows(_) => Step::Rows,
+        _ => alone(analysis(
+            read_said(said, Units { family, units: &[] }, &[], sized),
+            Vec::new(),
+            Vec::new(),
+        )),
+    }
 }
 
 /// A request value of measures that an instance sizes.
@@ -524,20 +529,20 @@ fn read_sized(
     table: &Table,
     family: usize,
     head: usize,
-    value: &Given,
+    said: Said,
     state: State,
 ) -> Step {
     match instance_of(&table.entries[head].analysis.outcome) {
         None => copied_head(table, head),
         Some(w) => {
-            let units = given_units(&program.families[family], value);
+            let units = given_units(&program.families[family], said.value);
             let terms = scale_terms(
                 &program.families[family],
                 definition_at(program, table, w),
                 &units,
             );
             let all = Units {
-                family: &program.families[family],
+                family: Some(&program.families[family]),
                 units: &units,
             };
             let sized = Sized {
@@ -549,7 +554,7 @@ fn read_sized(
                 table,
                 head,
                 Operands::Terms(w, &terms),
-                Strictly::Given(all, sized, value),
+                Strictly::Given(all, sized, said),
                 headed_walk(state),
             )
         }
@@ -562,30 +567,29 @@ fn read_owned(
     table: &Table,
     family: usize,
     owner: Place,
-    value: &Given,
+    said: Said,
     state: State,
 ) -> Step {
     match find(layout, table, owner) {
         None => Step::Need(owner, state),
-        Some(head) => read_sized(program, layout, table, family, head, value, state),
+        Some(head) => read_sized(program, layout, table, family, head, said, state),
     }
 }
 
 fn read_measure(
     plan: &Plan,
     table: &Table,
-    parameter: &Parameter,
-    m: &MeasureType,
-    frame: usize,
-    value: &Given,
+    family: usize,
+    owner: Option<Place>,
+    said: Said,
     state: State,
 ) -> Step {
-    match place_in(frame, parameter.owner) {
-        None => read_measures(
-            &plan.program.families[m.family],
-            value,
+    match owner {
+        None => read_value(
+            said,
+            Some(&plan.program.families[family]),
             Sized {
-                family: m.family,
+                family,
                 owner: None,
             },
         ),
@@ -593,11 +597,19 @@ fn read_measure(
             &plan.program,
             &plan.layout,
             table,
-            m.family,
+            family,
             owner,
-            value,
+            said,
             state,
         ),
+    }
+}
+
+/// Values that are no measures are of no family.
+fn unsized_value() -> Sized {
+    Sized {
+        family: 0,
+        owner: None,
     }
 }
 
@@ -606,17 +618,25 @@ fn read_given(
     table: &Table,
     parameter: &Parameter,
     frame: usize,
-    value: &Given,
+    said: Said,
     state: State,
 ) -> Step {
     match base_measure(&parameter.declared.base) {
-        None => read_value(value),
-        Some(m) => read_measure(plan, table, parameter, m, frame, value, state),
+        None => read_value(said, None, unsized_value()),
+        Some(m) => read_measure(
+            plan,
+            table,
+            m.family,
+            place_in(frame, parameter.owner),
+            said,
+            state,
+        ),
     }
 }
 
 fn read_provided(
     plan: &Plan,
+    request: &Request,
     table: &Table,
     parameter: &Parameter,
     frame: usize,
@@ -625,7 +645,13 @@ fn read_provided(
 ) -> Step {
     match value {
         None => alone(absent(parameter, frame)),
-        Some(value) => read_given(plan, table, parameter, frame, value, state),
+        Some(value) => {
+            let said = Said {
+                value,
+                offset: offset_of(request.instant),
+            };
+            read_given(plan, table, parameter, frame, said, state)
+        }
     }
 }
 
@@ -644,6 +670,7 @@ fn given(
         None => alone(absent(parameter, place.frame)),
         Some(n) => read_provided(
             plan,
+            request,
             table,
             parameter,
             place.frame,
@@ -1220,7 +1247,7 @@ fn walk_headed(
 /// A measure literal without an owner.
 fn literal_quantity(program: &Program, q: &Quantity) -> Step {
     let none = Units {
-        family: &program.families[q.family],
+        family: Some(&program.families[q.family]),
         units: &[],
     };
     alone(analysis(
@@ -1249,7 +1276,7 @@ fn quantity_of(
                 &units,
             );
             let all = Units {
-                family: &program.families[q.family],
+                family: Some(&program.families[q.family]),
                 units: &units,
             };
             walk_headed(
@@ -1334,7 +1361,7 @@ fn magnitude_of(
     let units = unit_alone(&program.families[magnitude.family], magnitude.unit);
     let owner = owner_terms(program, table, magnitude.family, &units, measure.owner);
     let all = Units {
-        family: &program.families[magnitude.family],
+        family: Some(&program.families[magnitude.family]),
         units: &units,
     };
     walk_headed(
@@ -1501,6 +1528,16 @@ fn step(plan: &Plan, request: &Request, table: &Table, place: Place, state: Stat
             },
             state,
         ),
+        Term::Text(text) => alone(settled(Value::Item(Item::Text(text.clone())))),
+        Term::Date(d) => alone(settled(Value::Item(Item::Date(placed_date(
+            *d,
+            offset_of(request.instant),
+        ))))),
+        Term::Time(t) => alone(settled(Value::Item(Item::Time(placed_time(
+            *t,
+            offset_of(request.instant),
+        ))))),
+        Term::Instant => alone(settled(Value::Item(Item::Date(request.instant)))),
         Term::Own => alone(settled(Value::Item(Item::Instance(
             table.frames[frame].instance,
         )))),

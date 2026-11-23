@@ -1,16 +1,17 @@
 //! The intake of a request (`CORE.md` 7.2).
 
+use crate::calendar::{is_valid_date, is_valid_time};
 use crate::checking::find_argument;
 use crate::operators::Kind;
 use crate::planning::Plan;
 use crate::programs::{
-    Base, Definition, Given, GivenItem, MeasureType, Node, Parameter, Part, Program, Request, Term,
-    Ty,
+    Base, Definition, EndType, Given, GivenEnd, GivenItem, MeasureType, Node, Parameter, Part,
+    Program, Request, Term, Ty,
 };
 use crate::rationals::is_exact;
 use crate::types::{
-    base_measure, has_item_elements, is, is_among, is_by, is_element, is_literal_unit, length,
-    row_definition,
+    base_ends, end_measure, has_item_elements, is_among, is_by, is_end_kind, is_kind,
+    is_literal_unit, length, own_measure, row_definition,
 };
 
 /// Why a request is not accepted (7.2).
@@ -24,6 +25,8 @@ pub enum Fault {
     Value(usize, usize),
     /// There are more rows than the limit.
     Rows,
+    /// The instant is no date.
+    Instant,
 }
 
 /// What a part of the request is for: the definition of the instance and the application that
@@ -46,33 +49,54 @@ fn is_given_unit(program: &Program, m: &MeasureType, unit: usize) -> bool {
         && (is_by(&m.owned) || is_literal_unit(&program.families[m.family], unit))
 }
 
-fn magnitude_has_shape(program: &Program, unit: usize, base: &Base) -> bool {
-    match base_measure(base) {
+fn magnitude_has_shape(program: &Program, unit: usize, measure: Option<&MeasureType>) -> bool {
+    match measure {
         None => false,
         Some(m) => is_given_unit(program, m, unit),
     }
 }
 
-fn item_has_shape(program: &Program, value: &GivenItem, ty: &Ty) -> bool {
+fn end_has_shape(program: &Program, value: &GivenEnd, end: &EndType) -> bool {
     match value {
-        GivenItem::Magnitude(q, unit) => {
-            ty.list.is_none() && is_exact(q) && magnitude_has_shape(program, *unit, &ty.base)
+        GivenEnd::Number(q) => is_end_kind(end, Kind::Number) && is_exact(q),
+        GivenEnd::Ratio(q) => is_end_kind(end, Kind::Ratio) && is_exact(q),
+        GivenEnd::Date(d) => is_end_kind(end, Kind::Date) && is_valid_date(d.date),
+        GivenEnd::Time(t) => is_end_kind(end, Kind::Time) && is_valid_time(t.time),
+        GivenEnd::Magnitude(q, unit) => {
+            is_exact(q) && magnitude_has_shape(program, *unit, end_measure(end))
         }
-        GivenItem::Boolean(_) => is(ty, Kind::Boolean),
-        GivenItem::Number(q) => is(ty, Kind::Number) && is_exact(q),
-        GivenItem::Ratio(q) => is(ty, Kind::Ratio) && is_exact(q),
     }
 }
 
-fn element_has_shape(program: &Program, values: &[GivenItem], ty: &Ty, i: usize) -> bool {
-    match &values[i] {
-        GivenItem::Magnitude(q, unit) => {
-            is_exact(q) && magnitude_has_shape(program, *unit, &ty.base)
-        }
-        GivenItem::Boolean(_) => is_element(ty, Kind::Boolean),
-        GivenItem::Number(q) => is_element(ty, Kind::Number) && is_exact(q),
-        GivenItem::Ratio(q) => is_element(ty, Kind::Ratio) && is_exact(q),
+fn range_has_shape(program: &Program, a: &GivenEnd, b: &GivenEnd, base: &Base) -> bool {
+    match base_ends(base) {
+        None => false,
+        Some(end) => end_has_shape(program, a, end) && end_has_shape(program, b, end),
     }
+}
+
+/// The value has the shape of a type, but for its lists.
+fn base_has_shape(program: &Program, value: &GivenItem, base: &Base) -> bool {
+    match value {
+        GivenItem::Boolean(_) => is_kind(base, Kind::Boolean),
+        GivenItem::Number(q) => is_kind(base, Kind::Number) && is_exact(q),
+        GivenItem::Ratio(q) => is_kind(base, Kind::Ratio) && is_exact(q),
+        GivenItem::Text(_) => is_kind(base, Kind::Text),
+        GivenItem::Date(d) => is_kind(base, Kind::Date) && is_valid_date(d.date),
+        GivenItem::Time(t) => is_kind(base, Kind::Time) && is_valid_time(t.time),
+        GivenItem::Magnitude(q, unit) => {
+            is_exact(q) && magnitude_has_shape(program, *unit, own_measure(base))
+        }
+        GivenItem::Range(a, b) => range_has_shape(program, a, b, base),
+    }
+}
+
+fn item_has_shape(program: &Program, value: &GivenItem, ty: &Ty) -> bool {
+    ty.list.is_none() && base_has_shape(program, value, &ty.base)
+}
+
+fn element_has_shape(program: &Program, values: &[GivenItem], ty: &Ty, i: usize) -> bool {
+    base_has_shape(program, &values[i], &ty.base)
 }
 
 fn elements_have_shape(program: &Program, values: &[GivenItem], ty: &Ty) -> bool {
@@ -437,6 +461,8 @@ fn intake_fault(fault: Option<Fault>) -> Intake {
 pub fn intake(plan: &Plan, request: &Request) -> Intake {
     if request.parts.len() < 2 {
         Intake::Rejected(Fault::Part(request.parts.len()))
+    } else if !is_valid_date(request.instant) {
+        Intake::Rejected(Fault::Instant)
     } else {
         intake_fault(check_parts(&plan.program, plan.limits.rows, &request.parts).fault)
     }

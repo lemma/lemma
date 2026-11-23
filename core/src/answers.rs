@@ -1,5 +1,6 @@
 //! Values, outcomes, analyses and answers (`CORE.md` 3, 7.1, 10.2).
 
+use crate::calendar::{Date, Time};
 use crate::rationals::Rational;
 
 /// A measure (3.1): its magnitude in the base unit of its family, and the instance frame of its
@@ -20,6 +21,23 @@ impl Clone for Measure {
     }
 }
 
+/// An end of a range (3.1).
+#[derive(Clone)]
+pub enum End {
+    Number(Rational),
+    Ratio(Rational),
+    Date(Date),
+    Time(Time),
+    Measure(Measure),
+}
+
+/// A range, from its lower end up to its upper end (3.1).
+#[derive(Clone)]
+pub struct Range {
+    pub lower: End,
+    pub upper: End,
+}
+
 /// A value that is no list (3.1).
 #[derive(Clone)]
 pub enum Item {
@@ -29,6 +47,11 @@ pub enum Item {
     /// The instance of a frame.
     Instance(usize),
     Measure(Measure),
+    /// The code points of a text.
+    Text(Vec<u32>),
+    Date(Date),
+    Time(Time),
+    Range(Range),
 }
 
 /// An element of a list: a thunk (7.1).
@@ -64,6 +87,18 @@ pub enum Message {
     NoMatch,
     /// "the scale of the unit is not positive" (7.11).
     ScaleNotPositive,
+    /// "the values have no ordering" (3.4).
+    NoOrdering,
+    /// "the seconds are not a whole number of microseconds" (8.4).
+    NotMicroseconds,
+    /// "the months are not a whole number" (8.4).
+    NotMonths,
+    /// "the date is out of range" (8.4).
+    DateOutOfRange,
+    /// "outside the domain of the function" (8.3).
+    OutsideDomain,
+    /// "the precision is not enough" (8.3).
+    NotDecided,
 }
 
 /// A place (7.1): a term in a frame. The place of a parameter is its request key (5.3).

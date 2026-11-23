@@ -73,7 +73,7 @@ pub fn one() -> Rational {
 }
 
 /// The distance of a machine integer to zero (`CORE.md` 3.1).
-fn magnitude(x: i64) -> u64 {
+pub fn magnitude(x: i64) -> u64 {
     if x < 0 {
         -(x + 1) as u64 + 1
     } else {

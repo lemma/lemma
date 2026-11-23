@@ -521,6 +521,11 @@ pub fn lowest_limb(a: &Natural) -> u32 {
     limb(&a.limbs, 0)
 }
 
+/// The number that the two lowest limbs of a natural number are (`CORE.md` 8.4).
+pub fn low_u64(a: &Natural) -> u64 {
+    limb(&a.limbs, 0) as u64 + limb(&a.limbs, 1) as u64 * 4294967296
+}
+
 /// A power of 2^32 (`CORE.md` 8.3).
 pub fn unit(count: usize) -> Natural {
     normal(with(zeros(count), 1))

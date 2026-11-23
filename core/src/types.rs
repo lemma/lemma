@@ -1,7 +1,9 @@
 //! Types (`CORE.md` 4).
 
 use crate::operators::Kind;
-use crate::programs::{Base, Declarer, Family, MeasureType, Owned, Path, Root, Scale, Ty, Unit};
+use crate::programs::{
+    Base, Declarer, EndType, Family, FamilyKind, MeasureType, Owned, Path, Root, Scale, Ty, Unit,
+};
 
 fn is_at(definitions: &[usize], d: usize, i: usize) -> bool {
     definitions[i] == d
@@ -48,7 +50,148 @@ fn base_fits(a: &Base, b: &Base) -> bool {
         Base::Instance(definitions) => instance_fits(definitions, b),
         Base::Row(d) => row_fits(*d, b),
         Base::Measure(m) => measure_base_fits(m, b),
+        Base::Text => is_kind(b, Kind::Text),
+        Base::Date => is_kind(b, Kind::Date),
+        Base::Time => is_kind(b, Kind::Time),
+        Base::Range(end) => range_fits(end, b),
     }
+}
+
+fn range_fits(a: &EndType, b: &Base) -> bool {
+    match b {
+        Base::Range(b) => end_fits(a, b),
+        _ => false,
+    }
+}
+
+/// The kind of the ends of a range, when they are scalars.
+fn end_kind(end: &EndType) -> Option<Kind> {
+    match end {
+        EndType::Number => Some(Kind::Number),
+        EndType::Ratio => Some(Kind::Ratio),
+        EndType::Date => Some(Kind::Date),
+        EndType::Time => Some(Kind::Time),
+        EndType::Measure(_) => None,
+    }
+}
+
+pub fn is_end_kind(end: &EndType, kind: Kind) -> bool {
+    same_kind(end_kind(end), kind)
+}
+
+fn end_fits(a: &EndType, b: &EndType) -> bool {
+    match a {
+        EndType::Number => is_end_kind(b, Kind::Number),
+        EndType::Ratio => is_end_kind(b, Kind::Ratio),
+        EndType::Date => is_end_kind(b, Kind::Date),
+        EndType::Time => is_end_kind(b, Kind::Time),
+        EndType::Measure(a) => end_measure_fits(a, b),
+    }
+}
+
+fn end_measure_fits(a: &MeasureType, b: &EndType) -> bool {
+    match b {
+        EndType::Measure(b) => measure_fits(a, b),
+        _ => false,
+    }
+}
+
+/// The type of an end fits a type that is of no lists (6.3, `lower` and `upper`).
+fn end_base_fits(a: &EndType, b: &Base) -> bool {
+    match a {
+        EndType::Number => is_kind(b, Kind::Number),
+        EndType::Ratio => is_kind(b, Kind::Ratio),
+        EndType::Date => is_kind(b, Kind::Date),
+        EndType::Time => is_kind(b, Kind::Time),
+        EndType::Measure(a) => measure_base_fits(a, b),
+    }
+}
+
+/// A type that is of no lists fits that of an end (6.3, `range`).
+fn base_end_fits(a: &Base, b: &EndType) -> bool {
+    match a {
+        Base::Measure(a) => end_measure_fits(a, b),
+        Base::Number => is_end_kind(b, Kind::Number),
+        Base::Ratio => is_end_kind(b, Kind::Ratio),
+        Base::Date => is_end_kind(b, Kind::Date),
+        Base::Time => is_end_kind(b, Kind::Time),
+        _ => false,
+    }
+}
+
+/// The type is of ranges.
+pub fn is_range(base: &Base) -> bool {
+    matches!(base, Base::Range(_))
+}
+
+/// The type of the ends of a range type.
+pub fn ends_of(ty: &Ty) -> Option<&EndType> {
+    match ty.list {
+        None => base_ends(&ty.base),
+        Some(_) => None,
+    }
+}
+
+pub fn base_ends(base: &Base) -> Option<&EndType> {
+    match base {
+        Base::Range(end) => Some(end),
+        _ => None,
+    }
+}
+
+/// The type fits that of the ends of a range type.
+pub fn is_end_of(a: &Ty, range: &Ty) -> bool {
+    match ends_of(range) {
+        None => false,
+        Some(end) => a.list.is_none() && base_end_fits(&a.base, end),
+    }
+}
+
+/// The type of the ends of a range type fits.
+pub fn ends_fit(range: &Ty, b: &Ty) -> bool {
+    match ends_of(range) {
+        None => false,
+        Some(end) => b.list.is_none() && end_base_fits(end, &b.base),
+    }
+}
+
+/// The ends of a range type are of the kind.
+pub fn has_ends(range: &Ty, kind: Kind) -> bool {
+    match ends_of(range) {
+        None => false,
+        Some(end) => is_end_kind(end, kind),
+    }
+}
+
+/// The measure type of the ends of a range type.
+pub fn end_measure_of(range: &Ty) -> Option<&MeasureType> {
+    match ends_of(range) {
+        None => None,
+        Some(end) => end_measure(end),
+    }
+}
+
+pub fn end_measure(end: &EndType) -> Option<&MeasureType> {
+    match end {
+        EndType::Measure(m) => Some(m),
+        _ => None,
+    }
+}
+
+fn same_family_kind(a: FamilyKind, b: FamilyKind) -> bool {
+    match (a, b) {
+        (FamilyKind::Plain, FamilyKind::Plain) => true,
+        (FamilyKind::Duration, FamilyKind::Duration) => true,
+        (FamilyKind::Calendar, FamilyKind::Calendar) => true,
+        (FamilyKind::Plain, _) => false,
+        (FamilyKind::Duration, _) => false,
+        (FamilyKind::Calendar, _) => false,
+    }
+}
+
+/// The family is of the kind.
+pub fn is_family_kind(families: &[Family], family: usize, kind: FamilyKind) -> bool {
+    family < families.len() && same_family_kind(families[family].kind, kind)
 }
 
 fn measure_base_fits(a: &MeasureType, b: &Base) -> bool {
@@ -169,9 +312,9 @@ pub fn is_free(ty: &Ty) -> bool {
 }
 
 fn is_by_path(base: &Base) -> bool {
-    match base {
-        Base::Measure(m) => matches!(&m.owned, Owned::By(_)),
-        _ => false,
+    match base_measure(base) {
+        None => false,
+        Some(m) => is_by(&m.owned),
     }
 }
 
@@ -236,6 +379,10 @@ fn base_kind(base: &Base) -> Option<Kind> {
         Base::Instance(_) => None,
         Base::Row(_) => None,
         Base::Measure(_) => None,
+        Base::Text => Some(Kind::Text),
+        Base::Date => Some(Kind::Date),
+        Base::Time => Some(Kind::Time),
+        Base::Range(_) => None,
     }
 }
 
@@ -246,7 +393,7 @@ fn same_kind(a: Option<Kind>, b: Kind) -> bool {
     }
 }
 
-fn is_kind(base: &Base, kind: Kind) -> bool {
+pub fn is_kind(base: &Base, kind: Kind) -> bool {
     same_kind(base_kind(base), kind)
 }
 
@@ -263,9 +410,13 @@ pub fn is_element(ty: &Ty, kind: Kind) -> bool {
     ty.list.is_some() && is_kind(&ty.base, kind)
 }
 
-/// The elements of a list type are booleans or scalars.
+fn is_item_base(base: &Base) -> bool {
+    !matches!(base, Base::Instance(_) | Base::Row(_))
+}
+
+/// The elements of a list type are booleans, scalars, measures or ranges.
 pub fn has_item_elements(ty: &Ty) -> bool {
-    ty.list.is_some() && (base_kind(&ty.base).is_some() || base_measure(&ty.base).is_some())
+    ty.list.is_some() && is_item_base(&ty.base)
 }
 
 /// The type is a boolean or a scalar of the kind.
@@ -325,17 +476,26 @@ fn are_below(definitions: &[usize], count: usize) -> bool {
     all
 }
 
-/// The measure type of a type that is of no lists.
+/// The measure type of a type that is of no lists and no ranges.
 pub fn measure_of(ty: &Ty) -> Option<&MeasureType> {
     match ty.list {
-        None => base_measure(&ty.base),
+        None => own_measure(&ty.base),
         Some(_) => None,
     }
 }
 
+pub fn own_measure(base: &Base) -> Option<&MeasureType> {
+    match base {
+        Base::Measure(m) => Some(m),
+        _ => None,
+    }
+}
+
+/// The measure type of a type, or of the ends of its ranges.
 pub fn base_measure(base: &Base) -> Option<&MeasureType> {
     match base {
         Base::Measure(m) => Some(m),
+        Base::Range(end) => end_measure(end),
         _ => None,
     }
 }
@@ -496,6 +656,13 @@ fn is_measure_within(within: Within, m: &MeasureType) -> bool {
         && is_owned_within(within, &within.families[m.family], &m.units, &m.owned)
 }
 
+fn is_end_within(within: Within, end: &EndType) -> bool {
+    match end {
+        EndType::Measure(m) => is_measure_within(within, m),
+        _ => true,
+    }
+}
+
 /// 4.3: the type names definitions, families and units of the program, rows of the definition only,
 /// and paths of the scope.
 pub fn is_well_formed(ty: &Ty, within: Within) -> bool {
@@ -503,6 +670,7 @@ pub fn is_well_formed(ty: &Ty, within: Within) -> bool {
         Base::Instance(definitions) => are_below(definitions, within.count),
         Base::Row(d) => is_definition(within.definition, *d),
         Base::Measure(m) => is_measure_within(within, m),
+        Base::Range(end) => is_end_within(within, end),
         _ => true,
     }
 }

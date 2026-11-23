@@ -1,6 +1,8 @@
 //! The primitives (`CORE.md` 8).
 
-use crate::answers::{Element, Item, Message, Outcome, Reason, Value};
+use crate::answers::{Element, End, Item, Message, Outcome, Range, Reason, Value};
+use crate::approximate::{self, Approximation};
+use crate::dates;
 use crate::lists::{append, top};
 use crate::naturals::Order;
 use crate::programs::{Amount, Operator};
@@ -77,6 +79,17 @@ fn ceiling(amount: Amount, a: &Rational, step: &Rational) -> Outcome {
     }
 }
 
+/// A result of an approximate function (8.3).
+fn approximated(kind: Amount, result: Approximation) -> Outcome {
+    match result {
+        Approximation::Value(q) => value(kind, q),
+        Approximation::TooLarge => veto(Message::BeyondExact),
+        Approximation::OutsideDomain => veto(Message::OutsideDomain),
+        Approximation::DivisionByZero => veto(Message::DivisionByZero),
+        Approximation::NotDecided => veto(Message::NotDecided),
+    }
+}
+
 fn is_less(order: Order) -> bool {
     match order {
         Order::Less => true,
@@ -94,7 +107,7 @@ fn is_greater(order: Order) -> bool {
 }
 
 /// `lt`, `le`, `gt`, `ge` and `is` of an order (8.2).
-fn holds(operator: Operator, order: Order) -> bool {
+pub fn holds(operator: Operator, order: Order) -> bool {
     let less = is_less(order);
     let greater = is_greater(order);
     match operator {
@@ -122,6 +135,7 @@ fn arithmetic(operator: Operator, amount: Amount, a: &Rational, b: &Rational) ->
         Operator::Round => round(amount, a, b),
         Operator::Floor => floor(amount, a, b),
         Operator::Ceiling => ceiling(amount, a, b),
+        Operator::Power => approximated(amount, approximate::power(a, b)),
         _ => ordered(operator, a, b),
     }
 }
@@ -131,6 +145,7 @@ fn mixed(operator: Operator, amount: Amount, a: &Rational, b: &Rational) -> Outc
     match operator {
         Operator::Multiply => exact(Amount::Number, rationals::multiply(a, b)),
         Operator::Divide => divide(amount, a, b),
+        Operator::Power => approximated(amount, approximate::power(a, b)),
         _ => panic!("BUG: no row takes a number and a ratio"),
     }
 }
@@ -144,6 +159,15 @@ fn single(operator: Operator, amount: Amount, a: &Rational) -> Outcome {
         Operator::Ceiling => ceiling(amount, a, &rationals::one()),
         Operator::ToNumber => value(Amount::Number, a.clone()),
         Operator::ToRatio => value(Amount::Ratio, a.clone()),
+        Operator::Sqrt => approximated(amount, approximate::sqrt(a)),
+        Operator::Sin => approximated(amount, approximate::sin(a)),
+        Operator::Cos => approximated(amount, approximate::cos(a)),
+        Operator::Tan => approximated(amount, approximate::tan(a)),
+        Operator::Asin => approximated(amount, approximate::asin(a)),
+        Operator::Acos => approximated(amount, approximate::acos(a)),
+        Operator::Atan => approximated(amount, approximate::atan(a)),
+        Operator::Log => approximated(amount, approximate::log(a)),
+        Operator::Exp => approximated(amount, approximate::exp(a)),
         _ => panic!("BUG: no row takes one number"),
     }
 }
@@ -161,8 +185,32 @@ fn unary(operator: Operator, a: &Item) -> Outcome {
         Item::Boolean(b) => boolean(!*b),
         Item::Number(q) => single(operator, Amount::Number, q),
         Item::Ratio(q) => single(operator, Amount::Ratio, q),
+        Item::Text(text) => dates::text_length(text),
+        Item::Date(d) => dates::one_date(operator, *d),
+        Item::Range(range) => one_range(operator, range),
         Item::Instance(_) => panic!("BUG: no row takes an instance"),
         Item::Measure(_) => panic!("BUG: no row takes a measure"),
+        Item::Time(_) => panic!("BUG: no row takes one time"),
+    }
+}
+
+/// An end as a value.
+pub fn end_item(end: &End) -> Item {
+    match end {
+        End::Number(q) => Item::Number(q.clone()),
+        End::Ratio(q) => Item::Ratio(q.clone()),
+        End::Date(d) => Item::Date(*d),
+        End::Time(t) => Item::Time(*t),
+        End::Measure(m) => Item::Measure(m.clone()),
+    }
+}
+
+/// The operators on one range (7.12, 8.2).
+fn one_range(operator: Operator, range: &Range) -> Outcome {
+    match operator {
+        Operator::Lower => Outcome::Value(Value::Item(end_item(&range.lower))),
+        Operator::Upper => Outcome::Value(Value::Item(end_item(&range.upper))),
+        _ => dates::one_range(operator, range),
     }
 }
 
@@ -189,13 +237,97 @@ fn ratio_first(operator: Operator, a: &Rational, b: &Item) -> Outcome {
     }
 }
 
+/// The operators that take a first item and an item of another kind.
 fn binary(operator: Operator, a: &Item, b: &Item) -> Outcome {
     match a {
         Item::Boolean(a) => boolean_first(operator, *a, b),
         Item::Number(a) => number_first(operator, a, b),
         Item::Ratio(a) => ratio_first(operator, a, b),
+        Item::Text(a) => dates::text_first(operator, a, b),
+        Item::Date(a) => dates::date_first(operator, *a, b),
+        Item::Time(a) => dates::time_first(operator, *a, b),
         Item::Instance(_) => panic!("BUG: no row takes an instance"),
         Item::Measure(_) => panic!("BUG: no row takes a measure"),
+        Item::Range(_) => panic!("BUG: no row takes a range first"),
+    }
+}
+
+// Ranges (7.12)
+
+/// The order of the bases of two values, when they have one (8.1).
+pub fn compare_items(a: &Item, b: &Item) -> Option<Order> {
+    match (a, b) {
+        (Item::Number(a), Item::Number(b)) => Some(rationals::compare(a, b)),
+        (Item::Ratio(a), Item::Ratio(b)) => Some(rationals::compare(a, b)),
+        (Item::Date(a), Item::Date(b)) => Some(dates::compare_dates(*a, *b)),
+        (Item::Time(a), Item::Time(b)) => dates::compare_times(*a, *b),
+        (Item::Measure(a), Item::Measure(b)) => {
+            Some(rationals::compare(&a.magnitude, &b.magnitude))
+        }
+        _ => panic!("BUG: two values are of no ordered kind"),
+    }
+}
+
+fn end_of(item: &Item) -> End {
+    match item {
+        Item::Number(q) => End::Number(q.clone()),
+        Item::Ratio(q) => End::Ratio(q.clone()),
+        Item::Date(d) => End::Date(*d),
+        Item::Time(t) => End::Time(*t),
+        Item::Measure(m) => End::Measure(m.clone()),
+        _ => panic!("BUG: a value is no end of a range"),
+    }
+}
+
+fn range(lower: &Item, upper: &Item) -> Outcome {
+    Outcome::Value(Value::Item(Item::Range(Range {
+        lower: end_of(lower),
+        upper: end_of(upper),
+    })))
+}
+
+/// `range`.
+pub fn range_of(a: &Item, b: &Item) -> Outcome {
+    match compare_items(a, b) {
+        None => veto(Message::NoOrdering),
+        Some(Order::Greater) => range(b, a),
+        Some(Order::Less) => range(a, b),
+        Some(Order::Equal) => range(a, b),
+    }
+}
+
+/// The value is at or after the lower end, and before the upper end, when they have orders.
+fn is_within(lower: Option<Order>, upper: Option<Order>) -> Outcome {
+    match lower {
+        None => veto(Message::NoOrdering),
+        Some(lower) => match upper {
+            None => veto(Message::NoOrdering),
+            Some(upper) => boolean(!is_greater(lower) && is_greater(upper)),
+        },
+    }
+}
+
+/// `member`: the orders of the ends to the value.
+fn member(a: &Item, range: &Range) -> Outcome {
+    is_within(
+        compare_items(&end_item(&range.lower), a),
+        compare_items(&end_item(&range.upper), a),
+    )
+}
+
+fn member_of(a: &Item, b: &Item) -> Outcome {
+    match b {
+        Item::Range(range) => member(a, range),
+        _ => panic!("BUG: a value is member of no range"),
+    }
+}
+
+/// The operators that read measures as they are, or their bases.
+fn two_items(operator: Operator, a: &Item, b: &Item) -> Outcome {
+    match operator {
+        Operator::Range => range_of(a, b),
+        Operator::Member => member_of(a, b),
+        _ => binary(operator, a, b),
     }
 }
 
@@ -217,7 +349,7 @@ fn top_item(a: &[Element], b: &Item) -> Outcome {
 
 fn item_first(operator: Operator, a: &Item, b: &Value) -> Outcome {
     match b {
-        Value::Item(b) => binary(operator, a, b),
+        Value::Item(b) => two_items(operator, a, b),
         Value::List(_) => panic!("BUG: no row takes an item and a list"),
     }
 }

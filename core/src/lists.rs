@@ -2,8 +2,8 @@
 
 use crate::answers::{Element, Item, Message, Outcome, Place, Value};
 use crate::naturals::{limb_count, lowest_limb, Order};
-use crate::primitives::{amount, apply, veto};
-use crate::programs::{Amount, GivenItem, Operator};
+use crate::primitives::{amount, apply, compare_items, veto};
+use crate::programs::{Amount, Operator};
 use crate::rationals::{self, Rational};
 
 fn with_element(mut elements: Vec<Element>, element: Element) -> Vec<Element> {
@@ -114,31 +114,6 @@ pub fn row_elements(first: usize, count: usize) -> Vec<Element> {
     all
 }
 
-/// 7.8: a request value that is no list.
-pub fn given_item(g: &GivenItem) -> Item {
-    match g {
-        GivenItem::Boolean(b) => Item::Boolean(*b),
-        GivenItem::Number(q) => Item::Number(q.clone()),
-        GivenItem::Ratio(q) => Item::Ratio(q.clone()),
-        GivenItem::Magnitude(_, _) => panic!("BUG: a magnitude is read without a scale"),
-    }
-}
-
-fn add_given(elements: Vec<Element>, items: &[GivenItem], i: usize) -> Vec<Element> {
-    with_element(elements, Element::Ready(given_item(&items[i])))
-}
-
-/// 7.8: a request value that is a list.
-pub fn given_elements(items: &[GivenItem]) -> Vec<Element> {
-    let mut all = Vec::new();
-    let mut i = 0;
-    while i < items.len() {
-        all = add_given(all, items, i);
-        i += 1;
-    }
-    all
-}
-
 fn is_true(value: &Value) -> bool {
     match value {
         Value::Item(Item::Boolean(b)) => *b,
@@ -167,28 +142,35 @@ pub fn kept(elements: &[Element], conditions: &[Value]) -> Vec<Element> {
 
 // `sort`
 
-fn order_items(a: &Item, b: &Item) -> Order {
+/// The order of two keys, when they have one.
+fn order(a: &Value, b: &Value) -> Option<Order> {
     match (a, b) {
-        (Item::Number(a), Item::Number(b)) => rationals::compare(a, b),
-        (Item::Ratio(a), Item::Ratio(b)) => rationals::compare(a, b),
-        (Item::Measure(a), Item::Measure(b)) => rationals::compare(&a.magnitude, &b.magnitude),
+        (Value::Item(a), Value::Item(b)) => compare_items(a, b),
         _ => panic!("BUG: the keys of a sort have no order"),
     }
 }
 
-fn order(a: &Value, b: &Value) -> Order {
-    match (a, b) {
-        (Value::Item(a), Value::Item(b)) => order_items(a, b),
-        _ => panic!("BUG: the keys of a sort have no order"),
+fn has_order(keys: &[Value], i: usize) -> bool {
+    order(&keys[0], &keys[i]).is_some()
+}
+
+/// Every key has an order with the first, and so with every other.
+fn have_order(keys: &[Value]) -> bool {
+    let mut all = true;
+    let mut i = 0;
+    while i < keys.len() && all {
+        all = has_order(keys, i);
+        i += 1;
     }
+    all
 }
 
 /// The first key comes before the second, and they are not equal.
 fn comes_first(descending: bool, a: &Value, b: &Value) -> bool {
     match order(a, b) {
-        Order::Less => !descending,
-        Order::Equal => false,
-        Order::Greater => descending,
+        Some(Order::Less) => !descending,
+        Some(Order::Greater) => descending,
+        _ => false,
     }
 }
 
@@ -266,8 +248,12 @@ fn pick(elements: &[Element], indices: &[usize]) -> Vec<Element> {
 }
 
 /// `sort`: the elements by their keys.
-pub fn sorted(descending: bool, elements: &[Element], keys: &[Value]) -> Vec<Element> {
-    pick(elements, &sort_indices(descending, keys))
+pub fn sorted(descending: bool, elements: &[Element], keys: &[Value]) -> Outcome {
+    if have_order(keys) {
+        Outcome::Value(Value::List(pick(elements, &sort_indices(descending, keys))))
+    } else {
+        veto(Message::NoOrdering)
+    }
 }
 
 // `sum` and `product`

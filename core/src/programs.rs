@@ -1,5 +1,6 @@
 //! Programs (`CORE.md` 5) and requests (7.2).
 
+use crate::calendar::{Date, Time};
 use crate::rationals::Rational;
 
 /// Where a path starts (3.3): the instance of the scope, a field of it, or a variable.
@@ -32,6 +33,15 @@ pub struct MeasureType {
     pub owned: Owned,
 }
 
+/// The type of the ends of a range (4.1).
+pub enum EndType {
+    Number,
+    Ratio,
+    Date,
+    Time,
+    Measure(MeasureType),
+}
+
 /// What a type is, but for its lists (4.1).
 pub enum Base {
     Boolean,
@@ -42,6 +52,24 @@ pub enum Base {
     /// A row of the instance, of its definition (5.5).
     Row(usize),
     Measure(MeasureType),
+    Text,
+    Date,
+    Time,
+    Range(EndType),
+}
+
+/// A date as it is written: with its offset, or to be placed in that of the request (3.4).
+#[derive(Clone, Copy)]
+pub struct WrittenDate {
+    pub date: Date,
+    pub placed: bool,
+}
+
+/// A time as it is written: with its offset, or to be placed in that of the request (3.4).
+#[derive(Clone, Copy)]
+pub struct WrittenTime {
+    pub time: Time,
+    pub placed: bool,
 }
 
 /// A type (4.1): a base, or the lists of at most a number of elements of it.
@@ -133,6 +161,30 @@ pub enum Operator {
     ToRatio,
     Append,
     Top,
+    Sqrt,
+    Sin,
+    Cos,
+    Tan,
+    Asin,
+    Acos,
+    Atan,
+    Log,
+    Exp,
+    Power,
+    TextLength,
+    ToTime,
+    /// A range of two ends (7.12).
+    Range,
+    Lower,
+    Upper,
+    Member,
+    ShiftDuration,
+    ShiftCalendar,
+    SpanDuration,
+    SpanCalendar,
+    CalendarYear,
+    CalendarMonth,
+    CalendarWeek,
 }
 
 /// The kind of an amount.
@@ -258,6 +310,12 @@ pub enum Term {
     Magnitude(Magnitude),
     /// A primitive whose result is a measure.
     Sized(Operator, Vec<usize>, Sizing),
+    /// The code points of a text.
+    Text(Vec<u32>),
+    Date(WrittenDate),
+    Time(WrittenTime),
+    /// The instant of the request (7.2).
+    Instant,
 }
 
 /// A term with its scope, its rank and layer (6.2) and its type.
@@ -312,8 +370,17 @@ pub struct Unit {
     pub rank: usize,
 }
 
+/// The kind of a measure family (3.3).
+#[derive(Clone, Copy)]
+pub enum FamilyKind {
+    Plain,
+    Duration,
+    Calendar,
+}
+
 /// A measure family (3.3).
 pub struct Family {
+    pub kind: FamilyKind,
     pub units: Vec<Unit>,
 }
 
@@ -333,6 +400,16 @@ pub struct Program {
     pub messages: usize,
 }
 
+/// An end of a request range (7.2).
+pub enum GivenEnd {
+    Number(Rational),
+    Ratio(Rational),
+    Date(WrittenDate),
+    Time(WrittenTime),
+    /// A number in a unit.
+    Magnitude(Rational, usize),
+}
+
 /// A request value that is no list (7.2).
 pub enum GivenItem {
     Boolean(bool),
@@ -340,6 +417,12 @@ pub enum GivenItem {
     Ratio(Rational),
     /// A number in a unit.
     Magnitude(Rational, usize),
+    /// The code points of a text.
+    Text(Vec<u32>),
+    Date(WrittenDate),
+    Time(WrittenTime),
+    /// Two ends, in either order.
+    Range(GivenEnd, GivenEnd),
 }
 
 /// A request value (7.2). Rows are parts of the request.
@@ -358,5 +441,7 @@ pub struct Part {
 /// A request (7.2). The first part is of the root binding terms, the second of the root
 /// instance.
 pub struct Request {
+    /// With the request's offset (3.4).
+    pub instant: Date,
     pub parts: Vec<Part>,
 }

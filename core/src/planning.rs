@@ -21,6 +21,8 @@ pub struct Limits {
     pub steps: usize,
     /// The greatest number of rows of a request.
     pub rows: usize,
+    /// The greatest number of segments of a change-point query.
+    pub segments: usize,
 }
 
 /// Where the places of a frame are among its slots: the number of terms of every scope, and the

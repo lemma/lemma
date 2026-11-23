@@ -90,7 +90,7 @@ fn approximated(kind: Amount, result: Approximation) -> Outcome {
     }
 }
 
-fn is_less(order: Order) -> bool {
+pub fn is_less(order: Order) -> bool {
     match order {
         Order::Less => true,
         Order::Equal => false,
@@ -98,7 +98,7 @@ fn is_less(order: Order) -> bool {
     }
 }
 
-fn is_greater(order: Order) -> bool {
+pub fn is_greater(order: Order) -> bool {
     match order {
         Order::Less => false,
         Order::Equal => false,

@@ -292,7 +292,7 @@ fn veto(kind: VetoKind, message: usize) -> Analysis {
 }
 
 /// The definition of the instance of a frame.
-fn definition_at(program: &Program, table: &Table, frame: usize) -> usize {
+pub fn definition_at(program: &Program, table: &Table, frame: usize) -> usize {
     match definition_of(program.scopes[table.frames[frame].scope]) {
         None => panic!("BUG: a frame without a definition is read"),
         Some(d) => d,
@@ -1790,12 +1790,12 @@ fn run(plan: &Plan, request: &Request, table: Table, place: Place) -> Table {
 }
 
 /// A table with an entry of a place.
-struct Evaluated {
-    table: Table,
-    entry: usize,
+pub struct Evaluated {
+    pub table: Table,
+    pub entry: usize,
 }
 
-fn evaluate(plan: &Plan, request: &Request, table: Table, place: Place) -> Evaluated {
+pub fn evaluate(plan: &Plan, request: &Request, table: Table, place: Place) -> Evaluated {
     match find(&plan.layout, &table, place) {
         Some(entry) => Evaluated { table, entry },
         None => {

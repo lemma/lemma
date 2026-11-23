@@ -22,6 +22,7 @@ pub mod primitives;
 pub mod programs;
 pub mod rationals;
 pub mod roots;
+pub mod sweeps;
 pub mod tables;
 pub mod types;
 pub mod walks;

@@ -80,7 +80,7 @@ Determinism needs no theorem: the generated functions are functions.
 | 3 | Skeleton of slice 1, and its first translation | Done |
 | 4 | Laws of slice 1 (`core/verified/LemmaVerified/Rules.lean`) | Done |
 | 5 | Implement and prove slice 1 | Done |
-| 6 | Slices 2 to 8, each as steps 2 to 5 | Slice 2 done. Built ahead: the calendar of slice 6, the irrationality facts of slice 7. Slice 3 started |
+| 6 | Slices 2 to 8, each as steps 2 to 5 | Slices 2 and 3 done. Built ahead: the calendar of slice 6, the approximate functions of slice 7. Slice 4 started |
 | 7 | The theorems over the whole | Not started |
 
 The front end (parser, elaborator, reading of requests and presentation of responses) and the deletion of `engine/` come after this plan, in a plan of their own.

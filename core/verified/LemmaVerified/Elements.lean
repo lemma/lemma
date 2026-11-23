@@ -21,7 +21,7 @@ theorem At.partElement (h : At plan request owners pending t place frame node sc
     ElementIs plan.program t.frames.val (keyAt plan.program t.frames.val place)
       (.Place ⟨place.frame, a⟩) node.ty.base := by
   obtain ⟨hv, hb, hi⟩ := h.part ha
-  exact .place ⟨hv, hb, ⟨n, hn, hT.1, hT.2.2⟩, fun _ _ => hi⟩
+  exact .place ⟨hv, hb, ⟨n, hn, hT.1, .fits hT.2.2⟩, fun _ _ => hi⟩
 
 /-- 7.10: a list literal. -/
 theorem list_literal_spec (h : At plan request owners pending t place frame node scope)
@@ -218,7 +218,7 @@ theorem force_spec (h : At plan request owners pending t place frame node scope)
       refine ⟨hrw, ?_, [(x'.place, true), (pl, true)], ?_, fun α hα => ?_⟩
       · rw [hro]
         obtain ⟨n, hn, hnl, hnb⟩ := hp.typed
-        refine entry_typed h.ok hymem (hyp ▸ ⟨n, hn, ?_, baseFits_trans hnb hfit.2.2⟩)
+        refine entry_within h.ok hymem (hyp ▸ ⟨n, hn, ?_, baseWithin_trans hnb (.fits hfit.2.2)⟩)
           (hyp ▸ hp.below.trans hbelow) ?_
         · rw [hnl, hfit.2.1]
           trivial
@@ -493,7 +493,7 @@ theorem map_spec
     · rw [hvs, List.mem_map] at he
       obtain ⟨k, hk, rfl⟩ := he
       obtain ⟨h1, h2, h3⟩ := h.body hk
-      exact .place ⟨h1, h2, ⟨n, hn, hfit.1, hfit.2.2⟩, fun _ _ => h3⟩
+      exact .place ⟨h1, h2, ⟨n, hn, hfit.1, .fits hfit.2.2⟩, fun _ _ => h3⟩
   · rw [hop, ha]
     simp only [eachOf, val, hvs, List.map_map]
     rfl
@@ -981,7 +981,7 @@ theorem walk_elements_spec
       rw [hh] at hentry
       simp only [Std.bind_ok]
       have happ := append_reads_spec (alloc.vec.Vec.new Read)
-        (alloc.vec.Vec.deref r.walk.reads) (by rw [deref_val]; simp; omega)
+        (alloc.vec.Vec.deref r.walk.reads) (by rw [deref_val]; simp)
       step with happ as ⟨v, hv⟩
       have hv' : v.val = r.walk.reads.val := by simpa using hv
       refine h.conclude haw haT (by rw [deref_val, hv']; omega) (places := places)
@@ -1049,6 +1049,7 @@ theorem owned_elements_spec
     evaluation.owned_elements plan.layout t each ⟨place.frame, e⟩ u (alloc.vec.Vec.deref es) s
       ⦃ r => StepOk plan request t place node state r ⦄ := by
   unfold evaluation.owned_elements
+  have hone : 1 < Usize.max := by scalar_tac
   obtain ⟨⟨hv, hb⟩, n, m, path, hn, hT, hown, hspells⟩ := h.owner he
   have hfind := find_spec h.at_.setting h.at_.ok hv
   step with hfind as ⟨o, ho⟩
@@ -1074,7 +1075,7 @@ theorem owned_elements_spec
       step as ⟨v, hv'⟩
       have hv1 : v.val = [⟨i, true⟩] := by simpa using hv'
       refine h.conclude (h.at_.ok.wf _ hymem) (fun w hw => absurd hw (hno ho1.symm w))
-        (by rw [deref_val, hv1]; simp) (places := [(⟨place.frame, e⟩, true)]) ?_
+        (by rw [deref_val, hv1, List.length_singleton]; exact hone) (places := [(⟨place.frame, e⟩, true)]) ?_
         fun α hα => ?_
       · rw [deref_val, hv1, ← hyp]
         exact Reads.one hy

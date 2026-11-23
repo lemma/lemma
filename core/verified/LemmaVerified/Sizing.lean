@@ -1,5 +1,6 @@
 import LemmaVerified.Reads
 import LemmaVerified.Scales
+import LemmaVerified.Terms
 
 /-! The rules of the terms of measures (`CORE.md` 7.11): literals, magnitudes and primitives whose
 result is a measure. -/
@@ -163,7 +164,7 @@ theorem quantity_spec (h : At plan request owners pending t place frame node sco
             have hw'' := hw' _ h.ok.agree
             rw [hαx _ h.ok.agree, hi] at hw''
             obtain rfl := Option.some.inj hw''
-            obtain rfl := hd''.unique howned
+            obtain rfl := ownedBy_unique hd'' howned
             rfl)
         step with hwalk as ⟨walk, hwalk'⟩
         refine scaled_walk_spec h hx hfm hunits hf hd
@@ -314,7 +315,7 @@ theorem magnitude_owned_spec (h : At plan request owners pending t place frame n
       rcases hps with ⟨ho, -⟩ | ⟨w', d'', hw, hd'', rfl⟩
       · simp at ho
       · obtain rfl := Option.some.inj hw
-        obtain rfl := hd''.unique howned
+        obtain rfl := ownedBy_unique hd'' howned
         rfl)
   step with hwalk as ⟨walk, hwalk'⟩
   obtain ⟨-, -, -, -, -, -, -, -, hk⟩ := magnitude_operand h ht
@@ -325,9 +326,10 @@ theorem magnitude_owned_spec (h : At plan request owners pending t place frame n
     (g := fun scale => magnitudeIn (rational v.magnitude) (scale m.unit))
     (fun vs hscales => ?_) fun α hα a reads ha => ?_
   · simp only [evaluation.strict_value, evaluation.scales, Std.bind_ok]
-    have hl := magnitude_in_spec (placesOf plan.program t.frames.val) hscales hexact (by
-      rw [deref_val, hunits]
-      exact scaleRead_dynamic (us := [m.unit]) (by simp) (by rw [hunit]; simp))
+    have hl := magnitude_in_spec (placesOf plan.program t.frames.val) hscales hexact
+      (u := m.unit) (by
+        rw [deref_val, hunits]
+        exact scaleRead_dynamic (by simp) (by rw [hunit]; simp))
     step with hl as ⟨o, ho1, ho2, ho3⟩
     refine ⟨ho1, of_kind ho2 hk, ?_⟩
     rw [ho3, deref_val, hunits]
@@ -336,7 +338,7 @@ theorem magnitude_owned_spec (h : At plan request owners pending t place frame n
     exact ⟨d', howned, by rw [ha, hxp]⟩
 
 /-- 7.11, 10.3: the magnitude of a measure in a unit. -/
-theorem magnitude_spec (h : At plan request owners pending t place frame node scope)
+theorem measure_magnitude_spec (h : At plan request owners pending t place frame node scope)
     {m : Magnitude} (ht : node.term = .Magnitude m)
     (hst : StateOk plan.program request t.frames.val t.entries.val place node state) :
     evaluation.magnitude plan.program plan.layout t m ⟨place.frame, m.measure⟩ state ⦃ r =>
@@ -403,5 +405,146 @@ theorem magnitude_spec (h : At plan request owners pending t place frame node sc
               exact ⟨f, d, hf, hd, hdecl d⟩
         obtain ⟨f, d, hf, hd, hdecl⟩ := hfd
         exact magnitude_owned_spec h ht hx hxp ho hexact hown hf hd hdecl hst
+
+/-! ## Primitives whose result is a measure -/
+
+/-- The walk over the operands of a term, from the state that the rule is in. -/
+theorem walk_of_spec
+    (hst : StateOk plan.program request t.frames.val t.entries.val place node state) {mode : Mode}
+    {terms : List Usize} (hwalk : walkOf node.term = some (mode, terms))
+    (hheaded : ∀ ps, ¬ HeadedAt plan.program request t.frames.val t.entries.val place ps
+      node.term) :
+    hasFrames state = false ∧ evaluation.walk_of state ⦃ w =>
+      WalkAt mode t.entries.val (terms.map (⟨place.frame, ·⟩)) w ⦄ := by
+  cases state with
+  | Start => exact ⟨rfl, no_operands_spec mode t.entries.val _⟩
+  | Walk w =>
+    obtain ⟨mode', terms', hw, hat⟩ := hst
+    rw [hwalk] at hw
+    simp only [Option.some.injEq, Prod.mk.injEq] at hw
+    obtain ⟨rfl, rfl⟩ := hw
+    refine ⟨rfl, ?_⟩
+    simp only [evaluation.walk_of, spec_ok]
+    exact hat
+  | Choice c =>
+    obtain ⟨d, bs, ht, -⟩ := hst
+    rw [ht] at hwalk
+    simp [walkOf] at hwalk
+  | Refining r =>
+    obtain ⟨x, ht, -⟩ := hst
+    rw [ht] at hwalk
+    simp [walkOf] at hwalk
+  | Elements s =>
+    obtain ⟨each, ts, ks, ht, -⟩ := hst
+    rw [ht] at hwalk
+    simp [walkOf] at hwalk
+  | Headed w =>
+    obtain ⟨ps, hh, -⟩ := hst
+    exact absurd hh (hheaded ps)
+
+/-- A primitive whose result is a measure of an owner that a term gives. -/
+theorem fresh_of_spec (h : At plan request owners pending t place frame node scope) {op : Operator}
+    {es : alloc.vec.Vec Usize} {family e : Usize}
+    (ht : node.term = .Sized op es (.Fresh family (some e))) {u : Usize} {x : Entry}
+    (hx : t.entries.val[u.val]? = some x) (hxp : x.place = ⟨place.frame, e⟩)
+    (hst : StateOk plan.program request t.frames.val t.entries.val place node state) :
+    evaluation.fresh_of plan.layout t ⟨op, alloc.vec.Vec.deref es, .Fresh family (some e)⟩
+      place.frame u state ⦃ r => StepOk plan request t place node state r ⦄ := by
+  have hty := h.typed
+  simp only [Typed, ht] at hty
+  obtain ⟨m, hm, hfam, ⟨-, hn, -⟩ | ⟨-, -, hor⟩⟩ := id hty
+  · simp at hn
+  obtain ⟨path, hby, hspells⟩ := hor
+  have hmem := List.mem_of_getElem? hx
+  have hαx : ∀ α, Agree t.entries.val α → α ⟨place.frame, e⟩ = reading x.analysis :=
+    fun α hα => by rw [← hxp]; exact hα x hmem
+  obtain ⟨n, hn, -⟩ := hspells.1
+  obtain ⟨hveto, hvalue⟩ := owner_head hn (h.ok.typed x hmem n (by rw [hxp]; exact hn)) hspells
+  have hpart : ∀ a ∈ es.val, a ∈ parts node.term := fun a ha => by
+    rw [ht]; exact List.mem_append_left _ ha
+  have hwidth := (h.setting.size.widths node (List.mem_of_getElem? h.nodeAt)).1
+  rw [ht] at hwidth
+  simp only [width] at hwidth
+  unfold evaluation.fresh_of
+  step with index_entry hx as ⟨x', hx'⟩
+  subst hx'
+  step with instance_of_spec x'.analysis as ⟨o, hio⟩
+  subst hio
+  cases hi : instanceOf (reading x'.analysis) with
+  | none =>
+    simp only
+    refine copied_head_spec h hx (hveto hi) fun α hα => ?_
+    rw [ht]
+    simp only [Rule, SizedRule, hαx α hα, hi, hxp, and_self]
+  | some w =>
+    simp only
+    obtain ⟨f, d, hf, hd, hdp, howned, howner⟩ := hvalue w hi
+    have hheaded : HeadedAt plan.program request t.frames.val t.entries.val place
+        (es.val.map (⟨place.frame, ·⟩)) node.term := by
+      rw [ht]
+      exact rfl
+    obtain ⟨hfr, hwalk⟩ := headed_walk_spec hst (by rw [ht]; rfl) (by rw [ht]; simp)
+      (by rw [ht]; simp) (by rw [ht]; simp) (ps := es.val.map (⟨place.frame, ·⟩)) (by
+        intro ps' hps'
+        rw [ht] at hps'
+        exact hps')
+    step with hwalk as ⟨walk, hwalk'⟩
+    have hops := AreOperands.terms place.frame (alloc.vec.Vec.deref es)
+    rw [deref_val] at hops
+    refine walk_headed_spec h hx hops (by simp; scalar_tac) (fun pl hpl => ?_) hheaded hwalk' hfr _
+      (f := applySized op (.Fresh family (some e)) (some w)) (fun vs hvs => ?_)
+      fun α hα a reads ha => ?_
+    · obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hpl
+      exact ⟨(h.part (hpart a ha)).1, (h.part (hpart a ha)).2.1⟩
+    · simp only [evaluation.strict_value]
+      refine apply_sized_spec _ hty (some w) ?_ vs (h.operands hpart hvs)
+      intro family' e' m' hs hm'
+      have hmm : m = m' := by
+        have hb := hm.2.symm.trans hm'.2
+        simpa using hb
+      rw [← hmm, hby]
+      exact howner
+    · rw [ht]
+      simp only [Rule, SizedRule, hαx α hα, hi]
+      rw [ha, hxp]
+
+/-- 7.11, 10.3: a primitive whose result is a measure. -/
+theorem sized_spec (h : At plan request owners pending t place frame node scope) {op : Operator}
+    {es : alloc.vec.Vec Usize} {sizing : Sizing} (ht : node.term = .Sized op es sizing)
+    (hst : StateOk plan.program request t.frames.val t.entries.val place node state) :
+    evaluation.sized plan.layout t node.term ⟨op, alloc.vec.Vec.deref es, sizing⟩ place.frame state
+      ⦃ r => StepOk plan request t place node state r ⦄ := by
+  have hwalks : walkOf node.term = some (.Strict, es.val) →
+      (∀ ps, ¬ HeadedAt plan.program request t.frames.val t.entries.val place ps node.term) →
+      (do
+        let w ← evaluation.walk_of state
+        evaluation.operands plan.layout t node.term .Strict place.frame
+          (alloc.vec.Vec.deref es) w) ⦃ r => StepOk plan request t place node state r ⦄ := by
+    intro hwalk hheaded
+    obtain ⟨hfr, hw⟩ := walk_of_spec hst hwalk hheaded
+    step with hw as ⟨w, hw'⟩
+    exact operands_spec h es hwalk w hw' hfr
+  unfold evaluation.sized
+  cases sizing with
+  | Keep j =>
+    simp only [evaluation.sizing_owner, evaluation.place_in, Std.bind_ok]
+    exact hwalks (by rw [ht]; rfl) (by rw [ht]; exact fun _ hh => hh)
+  | Fresh family owner =>
+    cases owner with
+    | none =>
+      simp only [evaluation.sizing_owner, evaluation.place_in, Std.bind_ok]
+      exact hwalks (by rw [ht]; rfl) (by rw [ht]; exact fun _ hh => hh)
+    | some e =>
+      simp only [evaluation.sizing_owner, evaluation.place_in, Std.bind_ok]
+      obtain ⟨hv, hbelow, -⟩ := h.part (a := e) (by rw [ht]; simp [parts])
+      unfold evaluation.owned_sized
+      step with find_spec h.setting h.ok hv as ⟨o, hfind⟩
+      cases o with
+      | none =>
+        simp only [spec_ok]
+        exact ⟨hv, hbelow, hfind, hst, rfl⟩
+      | some u =>
+        obtain ⟨x, hx, hxp⟩ := hfind
+        exact fresh_of_spec h ht hx hxp hst
 
 end Lemma.Proofs

@@ -42,6 +42,55 @@ theorem ElementsIn.frames {p : Program} {frames : List Frame} {es : List Entry} 
       exact ⟨hst.1, hst.2.frames more⟩
     all_goals exact hst
 
+theorem HeadedAt.entry {p : Program} {frames : List Frame} {es : List Entry} {ps : List Place}
+    {term : Term} (e : Entry) (h : HeadedAt p request frames es place ps term) :
+    HeadedAt p request frames (es ++ [e]) place ps term := by
+  cases term with
+  | Quantity q =>
+    obtain ⟨o, w, d, h1, h2, h3⟩ := h
+    exact ⟨o, w, d, h1, fun α hα => h2 α hα.extend, h3⟩
+  | Magnitude m =>
+    obtain ⟨q, family, owner, h1, h2⟩ := h
+    exact ⟨q, family, owner, fun α hα => h1 α hα.extend, h2⟩
+  | Given x =>
+    obtain ⟨f, definition, parameter, g, m, o, w, d, h1, h2, h3, h4, h5, h6, h7, h8⟩ := h
+    exact ⟨f, definition, parameter, g, m, o, w, d, h1, h2, h3, h4, h5, h6,
+      fun α hα => h7 α hα.extend, h8⟩
+  | Sized op terms sizing =>
+    cases sizing with
+    | Keep j => exact h.elim
+    | Fresh family owner =>
+      cases owner with
+      | none => exact h.elim
+      | some o => exact h
+  | _ => exact h.elim
+
+theorem HeadedAt.frames {p : Program} {frames : List Frame} {es : List Entry} {ps : List Place}
+    {term : Term} (more : List Frame) (h : HeadedAt p request frames es place ps term) :
+    HeadedAt p request (frames ++ more) es place ps term := by
+  cases term with
+  | Quantity q =>
+    obtain ⟨o, w, d, h1, h2, h3, h4⟩ := h
+    exact ⟨o, w, d, h1, h2, ownedBy_extend more h3, h4⟩
+  | Magnitude m =>
+    obtain ⟨q, family, owner, h1, h2⟩ := h
+    refine ⟨q, family, owner, h1, ?_⟩
+    rcases h2 with h2 | ⟨w, d, h2, h3, h4⟩
+    · exact .inl h2
+    · exact .inr ⟨w, d, h2, ownedBy_extend more h3, h4⟩
+  | Given x =>
+    obtain ⟨f, definition, parameter, g, m, o, w, d, h1, h2, h3, h4, h5, h6, h7, h8, h9⟩ := h
+    exact ⟨f, definition, parameter, g, m, o, w, d, get_extend more h1,
+      definitionAt_extend more h2, h3, h4, h5, h6, h7, ownedBy_extend more h8, h9⟩
+  | Sized op terms sizing =>
+    cases sizing with
+    | Keep j => exact h.elim
+    | Fresh family owner =>
+      cases owner with
+      | none => exact h.elim
+      | some o => exact h
+  | _ => exact h.elim
+
 theorem StateOk.entry {p : Program} {frames : List Frame} {es : List Entry} (e : Entry)
     (h : StateOk p request frames es place node state) :
     StateOk p request frames (es ++ [e]) place node state := by
@@ -55,6 +104,7 @@ theorem StateOk.entry {p : Program} {frames : List Frame} {es : List Entry} (e :
   | Elements s =>
     obtain ⟨each, ts, ks, ht, h⟩ := h
     exact ⟨each, ts, ks, ht, h.entry e⟩
+  | Headed w => obtain ⟨ps, h1, h2⟩ := h; exact ⟨ps, h1.entry e, h2.extend e⟩
 
 theorem StateOk.frames {p : Program} {frames : List Frame} {es : List Entry} (more : List Frame)
     (hv : Valid p frames place) (h : StateOk p request frames es place node state) :
@@ -72,6 +122,7 @@ theorem StateOk.frames {p : Program} {frames : List Frame} {es : List Entry} (mo
   | Elements s =>
     obtain ⟨each, ts, ks, ht, h⟩ := h
     exact ⟨each, ts, ks, ht, h.frames more hv⟩
+  | Headed w => obtain ⟨ps, h1, h2⟩ := h; exact ⟨ps, h1.frames more, h2⟩
 
 /-! ## Tasks -/
 
@@ -809,7 +860,7 @@ theorem read_rows_spec (hs : Setting plan request owners)
   have hown := hat.frameOk.own d hscope
   -- the definition of the rows
   obtain ⟨-, -, ⟨hpt, -⟩⟩ := premises_definition hs.premises e3
-  obtain ⟨-, -, hcallee, -⟩ := hpt parameter (List.mem_of_getElem? e4)
+  obtain ⟨-, -, -, hcallee, -⟩ := hpt parameter (List.mem_of_getElem? e4)
   obtain ⟨callee, hc, -⟩ := hcallee d' e6
   obtain ⟨⟨hcs, -⟩, -⟩ := premises_definition hs.premises hc
   -- the type
@@ -903,9 +954,9 @@ theorem read_rows_spec (hs : Setting plan request owners)
         · rw [hb]
           exact .instance' q4 hgat hmem
     · rw [ht]
-      refine ⟨f, definition, parameter', hframe1, definitionAt_of hframe1 e2 e3, e4, rfl, ?_⟩
+      refine ⟨f, definition, parameter', hframe1, definitionAt_of hframe1 e2 e3, e4, ?_⟩
       rw [e8]
-      refine ⟨d1, is, e6, hare, ?_⟩
+      refine ⟨rfl, d1, is, e6, hare, ?_⟩
       rw [ha]
       simp only [val, hvis, List.map_map]
       rfl
@@ -973,7 +1024,11 @@ theorem begin_elements_spec (hs : Setting plan request owners)
   obtain ⟨ks, hk1, hk2⟩ := list_of (n := es.val.length)
     (P := fun j k => k.val = m.table.frames.val.length + j)
     fun j hj => exists_index t1.frames (by omega)
-  refine go_on hs hm hrun hnr hg ht1 hat.nodeAt rfl
+  have hframes : hasFrames (.Elements s) = true := by
+    have hpos := (List.getElem?_eq_some_iff.mp hat.frameAt).1
+    simp only [hasFrames, hs1, decide_eq_true_iff, alloc.vec.Vec.len_val, alloc.vec.Vec.length]
+    omega
+  refine go_on hs hm hrun hnr hg ht1 hat.nodeAt hframes
     ⟨each, es.val.map element, ks, hea.term, ?_, hels ks hk1 hk2, ?_, ?_⟩
   · intro α hα
     rw [hg.entries] at hα

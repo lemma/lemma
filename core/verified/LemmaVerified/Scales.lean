@@ -66,7 +66,7 @@ theorem ownedBy_of {p : Program} {frames : List Frame} {w : Usize} {f : Frame} {
     (hf : frames[w.val]? = some f) (hs : scopeAt p f = some (.Definition d)) :
     OwnedBy p frames w d := ⟨f, _, hf, hs, rfl⟩
 
-theorem OwnedBy.unique {p : Program} {frames : List Frame} {w d d' : Usize}
+theorem ownedBy_unique {p : Program} {frames : List Frame} {w d d' : Usize}
     (h : OwnedBy p frames w d) (h' : OwnedBy p frames w d') : d = d' := by
   obtain ⟨f, s, hf, hs, hd⟩ := h
   obtain ⟨f', s', hf', hs', hd'⟩ := h'

@@ -1,7 +1,7 @@
 import LemmaVerified.Elements
 import LemmaVerified.Givens
 import LemmaVerified.Refining
-import LemmaVerified.Terms
+import LemmaVerified.Sizing
 
 /-! Evaluation (`core/src/evaluation.rs`): the rule of every place. -/
 
@@ -38,31 +38,6 @@ theorem step_spec (h : At plan request owners pending t place frame node scope)
   rw [hne] at hnode'
   subst hnode'
   have hty := h.typed
-  have hwalk : ∀ mode terms, walkOf node'.term = some (mode, terms) →
-      evaluation.walk_of state ⦃ w =>
-        WalkAt mode t.entries.val (terms.map (⟨place.frame, ·⟩)) w ⦄ := by
-    intro mode terms hw
-    unfold evaluation.walk_of
-    cases state with
-    | Start => exact no_operands_spec mode _ _
-    | Walk w =>
-      obtain ⟨mode', terms', hw', hat⟩ := hst
-      rw [hw] at hw'
-      simp only [Option.some.injEq, Prod.mk.injEq] at hw'
-      obtain ⟨rfl, rfl⟩ := hw'
-      simpa using hat
-    | Choice c =>
-      obtain ⟨d, bs, hc, -⟩ := hst
-      rw [hc] at hw
-      simp [walkOf] at hw
-    | Refining r =>
-      obtain ⟨x, hx, -⟩ := hst
-      rw [hx] at hw
-      simp [walkOf] at hw
-    | Elements s =>
-      obtain ⟨e, _, _, hx, -⟩ := hst
-      rw [hx] at hw
-      simp [walkOf] at hw
   cases ht : node'.term with
   | Boolean b =>
     simp only [Typed, ht] at hty
@@ -87,7 +62,7 @@ theorem step_spec (h : At plan request owners pending t place frame node scope)
     exact literal_spec (.Item (.Ratio q')) (.item hl (.ratio hk hty.2)) fun α => by
       rw [ht]; exact ⟨rfl, rfl⟩
   | Parameter x => exact parameter_spec h ht hst
-  | Given x => exact given_spec h ht
+  | Given x => exact given_spec h ht hst
   | Read l =>
     have hnr := not_framed hst (by simp [ht]) (by simp [ht])
     simp only
@@ -116,17 +91,15 @@ theorem step_spec (h : At plan request owners pending t place frame node scope)
     simp only [spec_ok]
     exact ⟨application, ht⟩
   | Primitive op terms =>
-    have hnr := not_framed hst (by simp [ht]) (by simp [ht])
     have hwo : walkOf node'.term = some (.Strict, terms.val) := by rw [ht]; rfl
-    have hw := hwalk _ _ hwo
+    obtain ⟨hnr, hw⟩ := walk_of_spec hst hwo (by simp [ht, HeadedAt])
     simp only
     step with hw as ⟨w, hwa⟩
     rw [← ht]
     exact operands_spec h terms hwo w hwa hnr
   | Junction β terms =>
-    have hnr := not_framed hst (by simp [ht]) (by simp [ht])
     have hwo : walkOf node'.term = some (.Junction β, terms.val) := by rw [ht]; rfl
-    have hw := hwalk _ _ hwo
+    obtain ⟨hnr, hw⟩ := walk_of_spec hst hwo (by simp [ht, HeadedAt])
     simp only
     step with hw as ⟨w, hwa⟩
     rw [← ht]
@@ -163,6 +136,10 @@ theorem step_spec (h : At plan request owners pending t place frame node scope)
         obtain ⟨e, _, _, hx, -⟩ := hst
         rw [ht] at hx
         simp at hx
+      | Headed w =>
+        obtain ⟨ps, hh, -⟩ := hst
+        rw [ht] at hh
+        exact hh.elim
     step with hc as ⟨c, hce, hca⟩
     exact choose_spec h ht c hca hce hnr
   | Veto k m =>
@@ -194,5 +171,17 @@ theorem step_spec (h : At plan request owners pending t place frame node scope)
   | End last list =>
     have hnr := not_framed hst (by simp [ht]) (by simp [ht])
     exact end_spec h ht hnr
+  | Own =>
+    simp only
+    step as ⟨f, hf⟩
+    rw [hfe] at hf
+    subst hf
+    exact own_spec h ht
+  | Quantity q => exact quantity_spec h ht hst
+  | Magnitude m => exact measure_magnitude_spec h ht hst
+  | Sized op es sizing =>
+    simp only
+    rw [← ht]
+    exact sized_spec h ht hst
 
 end Lemma.Proofs

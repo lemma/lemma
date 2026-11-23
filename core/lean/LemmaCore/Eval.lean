@@ -253,8 +253,6 @@ def Res.ana : Res C → Ana C | .mk a _ => a
 def Res.reads : Res C → List (Entry C) | .mk _ rs => rs
 
 def Entry.demanded : Entry C → Bool | .mk d _ _ _ => d
-def Entry.frame : Entry C → Frame C | .mk _ Φ _ _ => Φ
-def Entry.term : Entry C → Term C | .mk _ _ e _ => e
 def Entry.node : Entry C → Res C | .mk _ _ _ nd => nd
 
 /-! ## Outcomes, reasons and key sets (`CORE.md` 3.2, 10.2) -/

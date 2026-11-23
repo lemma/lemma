@@ -1004,9 +1004,9 @@ structure Contract (pr : Prim C) : Prop where
   micro_last : ∀ d m, (pr.dateOffset d).isSome →
     pr.apply .shiftDuration [.date d, .num (1 / 1000000)] = .computation m →
     ∀ x, pr.dateOffset x = pr.dateOffset d → pr.compare (.date d) (.date x) ≠ some .lt
-  /-- Definition: for dates `s ≤ b ≤ t` with `s` and `t` of one offset, `span_duration`
-  gives the seconds `n` from `s` to `b`, and `shift_duration(s, n)` is the instant of `b`
-  (8.4). -/
+  /-- Definition: for dates `s ≤ b ≤ t` where `s` has an offset and `t` has the offset of
+  `s`, `span_duration` gives the seconds `n` from `s` to `b`, and `shift_duration(s, n)` is
+  the instant of `b` (8.4). -/
   span_shift : ∀ s b t, (pr.dateOffset s).isSome → pr.dateOffset t = pr.dateOffset s →
     pr.Le (.date s) (.date b) → pr.Le (.date b) (.date t) →
     ∃ n b', pr.apply .spanDuration [.range (.date s) (.date b)] = .val (.num n) ∧

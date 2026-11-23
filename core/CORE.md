@@ -588,7 +588,7 @@ The **primitive contract** has three parts:
 - **definition**, on operands of the kinds the operator table admits:
   - the rational arithmetic, the rounding, `abs`, `to_number` and `to_ratio` are the functions of 8.2, with their vetoes, and the approximate functions equal the definition of 8.3;
   - `lt`, `le`, `gt` and `ge` follow the ordering, with `computation("the values have no ordering")` where it is not defined; `is` is the equality; `not` is negation (8.2);
-  - `shift_duration` keeps the offset of its date; for a date `d` with an offset, `shift_duration(d, 1/1000000)` is the least date after `d`, and it vetoes only when no date in `d`'s offset is after `d` (the resolution of 3.4); for dates `s ≤ b ≤ t` with `s` and `t` of one offset, `span_duration(range(s, b))` is a number `n`, and `shift_duration(s, n)` is a date equal to `b` (8.4). These are the facts of 8.4 that change points (10.4) read;
+  - `shift_duration` keeps the offset of its date; for a date `d` with an offset, `shift_duration(d, 1/1000000)` is the least date after `d`, and it vetoes only when no date in `d`'s offset is after `d` (the resolution of 3.4); for dates `s ≤ b ≤ t` where `s` has an offset and `t` has the offset of `s`, `span_duration(range(s, b))` is a number `n`, and `shift_duration(s, n)` is a date equal to `b` (8.4). These are the facts of 8.4 that change points (10.4) read;
   - the contract defines no other primitive: beyond these facts, `shift_duration` and `span_duration`, and `shift_calendar`, `span_calendar`, `to_time`, `text_length`, `calendar_year`, `calendar_month` and `calendar_week`, are constrained by soundness and flatness only. Their definitions in 8.4 are not part of the verified semantics: the theorems of section 12 hold for every implementation of them that satisfies soundness and flatness;
 - **flatness**: a primitive returns a boolean, a scalar, or a range of two scalars. It never returns a list, an instance or a measure, so a value a primitive builds holds no thunk.
 
@@ -806,17 +806,19 @@ Stated for an accepted program `P` (6.5), a well-formed request `σ` (`ReqOK`, 7
 
 ## 13. Where it is implemented and proven
 
-- `core/lean`: the Lean specification of this document (`LemmaCore`): its syntax, typing, ranking, the fuel-indexed evaluation `eval`, the analyses, `demanded` and `analyzed` (`LemmaCore.Res.demanded` and `LemmaCore.Res.analyzed` of the result of `eval`; `open` and `ask` are its fields `K` and `A`). Each theorem of section 12 is stated over the whole IR of this document, with no excluded terms, under these names:
-  - theorem 1: `LemmaCore.type_soundness`, with the corollaries `LemmaCore.origin_soundness`, `LemmaCore.scale_owner` and `LemmaCore.keep_owner`, in the order of the corollaries;
-  - the lemma of sites (7.2): `LemmaCore.sites`;
-  - the lemma of range order: `LemmaCore.range_ordered`;
-  - theorem 2: `LemmaCore.fuel_monotone` and `LemmaCore.termination`;
-  - theorem 3: holds by construction, as `eval`, `demanded` and `analyzed` are Lean functions; no theorem is stated;
-  - theorem 4: `LemmaCore.veto_provenance`;
-  - theorem 5: `LemmaCore.explanation_faithful`;
-  - theorem 6: `LemmaCore.dimension_soundness`;
-  - theorem 7: `LemmaCore.stability` and `LemmaCore.intake`;
-  - theorem 8: `LemmaCore.change_points`.
+- `core/lean`: the Lean specification of this document (`LemmaCore`): its syntax, typing, ranking, the fuel-indexed evaluation `eval`, the analyses, `demanded` and `analyzed` (`LemmaCore.Res.demanded` and `LemmaCore.Res.analyzed` of the result of `eval`; `open` and `ask` are its fields `K` and `A`). Each theorem of section 12 is stated over the whole IR of this document, with no excluded terms, as a proposition under these names:
+  - theorem 1: `LemmaCore.TypeSoundness`, with the corollaries `LemmaCore.OriginSoundness`, `LemmaCore.ScaleOwner` and `LemmaCore.KeepOwner`, in the order of the corollaries;
+  - the lemma of sites (7.2): `LemmaCore.Sites`;
+  - the lemma of range order: `LemmaCore.RangeOrdered`;
+  - theorem 2: `LemmaCore.FuelMonotone` and `LemmaCore.Termination`;
+  - theorem 3: holds by construction, as `eval`, `demanded` and `analyzed` are Lean functions; no proposition is stated;
+  - theorem 4: `LemmaCore.VetoProvenance`;
+  - theorem 5: `LemmaCore.ExplanationFaithful`;
+  - theorem 6: `LemmaCore.DimensionSoundness`;
+  - theorem 7: `LemmaCore.Stability` and `LemmaCore.Intake`;
+  - theorem 8: `LemmaCore.ChangePoints`.
+
+  Each proposition is proven under its name with the words in lower case joined by `_`: `LemmaCore.type_soundness : LemmaCore.TypeSoundness`, and so on.
 - `core/ir`: the Rust implementation of the IR (`lemma-ir`): the checker and the evaluator, written in the subset that Aeneas translates. The checker computes one algorithmic typing derivation and the ranking, and reports, for a rejected program, every premise that does not hold, per term and per member. A cycle is reported as a violation of the ranking premise; the front end names its members (`SUGAR.md` 10). Source spans and the presentation of errors belong to the front end (`SUGAR.md` 10).
 - `core/verified`: the proofs (`LemmaVerified`) that the Aeneas translation of `core/ir` refines `core/lean`:
   - `LemmaVerified.check_total`, `LemmaVerified.check_sound` and `LemmaVerified.check_complete`: the checker returns on every program and accepts exactly the accepted programs (6.5);

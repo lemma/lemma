@@ -6,9 +6,8 @@ public import LemmaCore.Analysis
 # The theorems of the Lemma IR, stated
 
 The statements of the theorems and the lemma of range order of `CORE.md` 12, and of the
-lemma of sites of `CORE.md` 7.2, as propositions, under the names of `CORE.md` 13 with the
-first letter capitalized: `TypeSoundness` is proven as
-`LemmaCore.type_soundness : TypeSoundness`, and so on. Theorem 3 (determinism) holds by
+lemma of sites of `CORE.md` 7.2, as propositions, under the names of `CORE.md` 13:
+`TypeSoundness` is proven as `LemmaCore.type_soundness : TypeSoundness`, and so on. Theorem 3 (determinism) holds by
 construction, as `eval`, `Res.demanded` and `Res.analyzed` are Lean functions, and is not
 stated (`CORE.md` 13).
 

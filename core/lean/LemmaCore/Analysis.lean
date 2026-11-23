@@ -182,7 +182,7 @@ mutual
     | elem {ℓs : List (Thunk C)} {e : Term C} {Φ : Frame C} :
         SweptValue σ (.list ℓs) → Thunk.term e Φ ∈ ℓs → Swept σ Φ e
     | field {i : Inst C} {d : Def C} {l : Label} {t : Term C} :
-        SweptValue σ (.inst i) → P.def? i.def_ = some d → l ∈ d.labels →
+        SweptValue σ (.inst i) → P.def? i.def_ = some d →
         d.fieldTerm? l = some t → Swept σ (i.frame d) t
 
   /-- A swept value (`CORE.md` 10.4): the value of a swept occurrence, or a ready element

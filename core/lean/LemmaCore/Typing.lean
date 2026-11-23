@@ -153,10 +153,9 @@ inductive HasTy (P : Program C) : Scope → Term C → Ty → Prop where
   | measLitNone {Γ : Scope} {n : Rat} {F : FamId} {fam : Family C} {u : UnitIdx} :
       P.fam? F = some fam → fam.UnitLiteral u →
       HasTy P Γ (.measLit n F u .none) (.measure F .dot)
-  /-- Measure literal, `ω = π`: `F` dynamic, `Γ ⊢ π : inst([owner(F)])`, origin `one(π)`. -/
+  /-- Measure literal, `ω = π`: `u` a unit of `F`, origin `orig(F, π) = one(π)`. -/
   | measLitOwned {Γ : Scope} {n : Rat} {F : FamId} {fam : Family C} {u : UnitIdx} {π : Path} :
-      P.fam? F = some fam → u < fam.units.length → fam.Dynamic →
-      PathTy P Γ π (.inst [fam.owner]) →
+      P.fam? F = some fam → u < fam.units.length → OrigTy P Γ F (.path π) (.one π) →
       HasTy P Γ (.measLit n F u (.path π)) (.measure F (.one π))
   /-- Parameter: its declared type. -/
   | param {Γ : Scope} {D : DefId} {x : Label} {T : Ty} :
@@ -177,7 +176,9 @@ inductive HasTy (P : Program C) : Scope → Term C → Ty → Prop where
       HasTy P Γ (.project e l ds) T
   /-- Application: `x̄` and `z̄` distinct parameters of `f`; each argument a veto term or of
   its parameter's type without an origin `one(π)`; each literal argument admitted for its
-  parameter; each provider term of its implicit's type. -/
+  parameter; each provider term of its implicit's type. A premise on a looked-up type is
+  split into an `isSome` premise and a premise on every value, as Lean admits no inductive
+  occurrence under `∃`. -/
   | apply {Γ : Scope} {f : DefId} {d : Def C} {n : Label} {args : List (Nat × Term C)}
       {lits : List (Label × LitArg)} {provs : List (Nat × Term C)} :
       P.def? f = some d →
@@ -387,7 +388,7 @@ end
 /-- An origin at family `F` is well formed in `Γ`: `one(π)` only at a dynamic `F`, with
 `Γ ⊢ π : inst([owner(F)])` (`CORE.md` 4.3). -/
 def OriginWF (P : Program C) (Γ : Scope) (F : FamId) : Origin → Prop
-  | .one π => ∃ fam, P.fam? F = some fam ∧ fam.Dynamic ∧ PathTy P Γ π (.inst [fam.owner])
+  | .one π => OrigTy P Γ F (.path π) (.one π)
   | _ => True
 
 /-- A well-formed type in `Γ` (`CORE.md` 4.3): every family is a family of the program and
@@ -586,16 +587,10 @@ inductive Edge (P : Program C) : Node → Node → Prop → Prop where
   | rootBinding {g : ImplId} {ι : Implicit C} {e : Term C} {m : Node} {k : ReadKind} :
       P.impl? g = some ι → ι.root = .term e → Reads P none e m k →
       Edge P (.impl g) m (k = .rowField)
-  /-- Of an implicit: every provider term that binds it in a definition. -/
-  | defProvider {D : DefId} {d : Def C} {g : ImplId} {e : Term C} {m : Node} {k : ReadKind} :
-      P.def? D = some d → (g, e) ∈ d.providers → Reads P (some D) e m k →
-      Edge P (.impl g) m (k = .rowField)
-  /-- Of an implicit: every provider term that binds it in an application. -/
-  | appProvider {c : Option DefId} {f : DefId} {n : Label} {args : List (Nat × Term C)}
-      {lits : List (Label × LitArg)} {provs : List (Nat × Term C)} {g : ImplId} {e : Term C}
-      {m : Node} {k : ReadKind} :
-      AppIn P c f n args lits provs → (g, e) ∈ provs → Reads P c e m k →
-      Edge P (.impl g) m (k = .rowField)
+  /-- Of an implicit: every provider term that binds it, in a definition or in an
+  application. -/
+  | provider {c : Option DefId} {g : ImplId} {e : Term C} {m : Node} {k : ReadKind} :
+      ProviderTerm P c g e → Reads P c e m k → Edge P (.impl g) m (k = .rowField)
   /-- Of a dynamic unit: its scale term, a term of the family's owner. -/
   | scale {F : FamId} {fam : Family C} {u : UnitIdx} {e : Term C} {m : Node} {k : ReadKind} :
       P.fam? F = some fam → fam.units[u]? = some (.term e) → Reads P (some fam.owner) e m k →
@@ -837,7 +832,6 @@ inductive InstOK (P : Program C) (ev : EvalRel C) : Inst C → Prop where
   | mk {f : DefId} {d : Def C} {p : Key} {A : List (Label × Bound C)}
       {E : List (ImplId × IBind C)} :
       P.def? f = some d →
-      (∀ b ∈ A, (d.param? b.1).isSome) →
       (∀ x ℓ T, (x, Bound.thunk ℓ) ∈ A → d.paramTy? x = some T →
         ThunkTy P ev ((Inst.mk f p A E).frame d) ℓ T) →
       (∀ z κ, (z, Bound.lit κ) ∈ A → ∃ T, d.paramTy? z = some T ∧ LitArgOK P f T κ) →

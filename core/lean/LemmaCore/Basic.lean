@@ -915,9 +915,10 @@ def Le (pr : Prim C) (a b : Value C) : Prop :=
 /-- The interface's description of its ordering, equality and placement (`CORE.md` 3.4,
 8.1). -/
 structure Interface (pr : Prim C) : Prop where
-  /-- The ordering is defined on numbers, ratios and dates. -/
-  compare_num : ∀ a b, (pr.compare (.num a) (.num b)).isSome
-  compare_ratio : ∀ a b, (pr.compare (.ratio a) (.ratio b)).isSome
+  /-- The ordering on numbers and on ratios is the order of ℚ (`CORE.md` 3.1). -/
+  compare_num : ∀ a b, pr.compare (.num a) (.num b) = some (Ord.compare a b)
+  compare_ratio : ∀ a b, pr.compare (.ratio a) (.ratio b) = some (Ord.compare a b)
+  /-- The ordering is defined on dates. -/
   compare_date : ∀ a b, (pr.compare (.date a) (.date b)).isSome
   /-- The ordering is defined on two times exactly when their offsets are equal. -/
   compare_time : ∀ a b,
@@ -946,7 +947,11 @@ def ordOut (t : Ordering → Bool) : Option Ordering → PrimOut C
   | some c => .val (.bool (t c))
   | none => .computation msgNoOrdering
 
-/-- The primitive contract (`CORE.md` 8.1): soundness, definition and flatness. -/
+/-- The primitive contract (`CORE.md` 8.1): soundness, definition and flatness. The
+definition part fixes `shift_duration` and `span_duration` only by the facts below, and no
+other primitive outside `NumDef`, the ordering operators, `is` and `not`: `shift_calendar`,
+`span_calendar`, `to_time`, `text_length` and `calendar_*` are constrained by soundness and
+flatness only, and their 8.4 definitions are not part of the verified semantics. -/
 structure Contract (pr : Prim C) : Prop where
   /-- Soundness: a primitive applied to operands of the kinds the operator table admits
   returns `val(v)` with `v` of the stated kind, or `computation(m)`. -/
@@ -955,11 +960,13 @@ structure Contract (pr : Prim C) : Prop where
     (∃ m, pr.apply op vs = .computation m) ∨ (∃ v, pr.apply op vs = .val v ∧ v.HasBKind b)
   /-- Soundness: every range a primitive returns has `base(lo) ≤ base(hi)`. -/
   range_sound : ∀ op vs lo hi, pr.apply op vs = .val (.range lo hi) → pr.Le lo hi
-  /-- Soundness: the ordering is a total preorder on each ordered kind where it is defined. -/
+  /-- Soundness: the ordering is a total preorder on each ordered kind where it is defined:
+  reflexive where defined, reversed by swapping, and transitive on defined comparisons, so
+  that an undefined comparison (across kinds, or two times with different offsets) is no
+  premise. -/
   compare_refl : ∀ a, (pr.compare a a).isSome → pr.compare a a = some .eq
   compare_swap : ∀ a b, pr.compare b a = (pr.compare a b).map Ordering.swap
-  compare_trans : ∀ a b c, pr.compare a b ≠ some .gt → pr.compare b c ≠ some .gt →
-    (pr.compare a c).isSome → pr.compare a c ≠ some .gt
+  compare_trans : ∀ a b c, pr.Le a b → pr.Le b c → pr.Le a c
   /-- Definition: on operands of the kinds the operator table admits, the rational
   arithmetic, the rounding, `abs`, `to_number` and `to_ratio` (8.2) and the approximate
   functions (8.3) are `NumDef`, as values of the row's result kind. -/

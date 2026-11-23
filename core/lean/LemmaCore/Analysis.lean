@@ -6,10 +6,11 @@ public import LemmaCore.Eval
 # Demanded set, open keys, asked keys and change points
 
 Transcribes `CORE.md`:
-- 10.1: the demanded set `demanded(Φ, e)`;
-- 10.2: the analyzed occurrences `analyzed(Φ, e)`; the open keys `open(Φ, e)` and the asked
-  keys `ask(Φ, e)` of an analysis (their combinators are in `LemmaCore.Eval`, as the result
-  of `eval` is the analysis);
+- 10.1: the demanded set `demanded(Φ, e)`, `Res.demanded` of the result of `eval`;
+- 10.2: the analyzed occurrences `analyzed(Φ, e)`, `Res.analyzed` of the result of `eval`;
+  the open keys `open(Φ, e)` and the asked keys `ask(Φ, e)` are the fields `K` and `A` of
+  its analysis (their combinators are in `LemmaCore.Eval`, as the result of `eval` is the
+  analysis);
 - 10.3: the analysis of every term is the result of `eval` (`LemmaCore.Eval`);
 - 10.4: the request at another instant, reads of the root instant, boundary occurrences
   and their boundaries, continuous entries, swept occurrences and values, refusal, and the
@@ -53,27 +54,6 @@ mutual
   def Entry.demandedList : List (Entry C) → List (Occ C)
     | [] => []
     | .mk d Φ e nd :: rs => (if d then nd.demanded Φ e else []) ++ Entry.demandedList rs
-end
-
-section
-variable (pr : Prim C) (P : Program C) (σ : Request C)
-
-/-- `analyzed(Φ, e)` at fuel `n` (`CORE.md` 10.2). -/
-def analyzed (n : Nat) (Φ : Frame C) (e : Term C) : Ev (List (Occ C)) :=
-  (fun nd => nd.analyzed Φ e) <$> eval pr P σ n Φ e
-
-/-- `demanded(Φ, e)` at fuel `n` (`CORE.md` 10.1). -/
-def demanded (n : Nat) (Φ : Frame C) (e : Term C) : Ev (List (Occ C)) :=
-  (fun nd => nd.demanded Φ e) <$> eval pr P σ n Φ e
-
-/-- The open keys `open(Φ, e)` at fuel `n` (`CORE.md` 10.2). -/
-def openKeys (n : Nat) (Φ : Frame C) (e : Term C) : Ev (List Key) :=
-  (fun nd => nd.ana.K) <$> eval pr P σ n Φ e
-
-/-- The asked keys `ask(Φ, e)` at fuel `n` (`CORE.md` 10.2). -/
-def askedKeys (n : Nat) (Φ : Frame C) (e : Term C) : Ev (List Key) :=
-  (fun nd => nd.ana.A) <$> eval pr P σ n Φ e
-
 end
 
 /-! ## Change points (`CORE.md` 10.4) -/

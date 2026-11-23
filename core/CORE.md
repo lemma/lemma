@@ -172,6 +172,7 @@ A construct that needs one type for several terms (the branches of a `choose`, t
 A type is well formed in a scope `Γ` (6.3) when:
 
 - every `measure(F, o)` names a family `F` of the program;
+- every `inst(D̄)` names a non-empty set `D̄` of definitions of the program;
 - `one(π)` occurs only at a dynamic family `F`, and only when `π` is a path of the scope with `Γ ⊢ π : inst([owner(F)])` (6.3); for `π = self` that is `D = owner(F)` with `D` the definition of `Γ`. In the root scope `Γ_root` no path is typed, so `one(π)` does not occur.
 
 The declared type of every parameter, result and implicit parameter is well formed, under lists and ranges too. The declared type of an implicit parameter has, under lists and ranges too, origin `·` at every static family and `several` at every dynamic family.
@@ -269,7 +270,7 @@ The static semantics accepts or rejects a program. It evaluates no term.
 
 ### 6.1 Scope
 
-Every name in a term is a parameter or a result of the enclosing definition, an element binder in scope, an implicit parameter, a field label, a definition, a family or a unit of a family. Every index is in range: an application binds distinct parameters of its definition, its providers bind distinct implicits, a definition's providers bind distinct implicits, and `keep(j)` names an operand. Within a definition, the binders of list operators have pairwise distinct labels, and each differs from the labels of the definition's parameters and results and from the binders of its predicates. So no binder shadows another, and no origin typed against one binder is read against another. No application occurs in the body of a list operator (the `e'` or `c` of `y. e'` or `y. c`); its list operand may hold applications.
+Every name in a term is a parameter or a result of the enclosing definition, an element binder in scope, an implicit parameter, a field label, a definition, a family or a unit of a family. Every index is in range: an application binds distinct parameters of its definition, its providers bind distinct implicits, and a definition's providers bind distinct implicits. That `keep(j)` names an operand is a premise of the `keep` rows of 6.3. Within a definition, the binders of list operators have pairwise distinct labels, and each differs from the binders of its predicates. A binder needs no distinctness from the labels of the parameters and results: a parameter read, a result read and a binder read are different terms (5.2), and so are the roots of paths. So no binder shadows another, and no origin typed against one binder is read against another. No application occurs in the body of a list operator (the `e'` or `c` of `y. e'` or `y. c`); its list operand may hold applications.
 
 ### 6.2 The ranking
 
@@ -334,8 +335,8 @@ This is the only cycle check. Reference cycles between data, between rules, thro
 | `abs` | `(t₁)` with `t₁ = measure(F, o₁)` | `loose(F)` | `measure(F, several)` |
 | `round`, `floor`, `ceil` | `t₁ = measure(F, o)`, `o ≠ several`, and an optional step `t₂ = measure(F, o₂)` with `o₂ ∈ { o, · }` | `keep(1)` | `measure(F, o)` |
 | `round`, `floor`, `ceil` | `t₁ = measure(F, o₁)`, optional step `t₂ = measure(F, o₂)` | `loose(F)` | `measure(F, several)` |
-| `mul`, `div`, `pow` | `(t₁, t₂)`, each a measure, `number` or `ratio`, whose base kinds (a measure read as `number`) the operator table takes to `number` | `plain` | `scalar(number)` |
-| `mul`, `div`, `pow` | as the row above | `fresh(G, ω)` | `measure(G, orig(G, ω))` |
+| `mul`, `div`, `pow` | `(t₁, t₂)`, each a measure, `number` or `ratio`, at least one a measure, whose base kinds (a measure read as `number`) the operator table takes to `number` | `plain` | `scalar(number)` |
+| `mul`, `div`, `pow` | `(t₁, t₂)`, each a measure, `number` or `ratio`, whose base kinds the operator table takes to `number` | `fresh(G, ω)` | `measure(G, orig(G, ω))` |
 | `shift_duration`, `shift_calendar` | `t₁ = scalar(date)`, `t₂ = measure(F, o)` with `kind(F)` `duration`, respectively `calendar` | `plain` | `scalar(date)` |
 | `span_duration`, `span_calendar` | `t₁ = range(scalar(date))` | `fresh(G, ω)`, `kind(G)` `duration`, respectively `calendar` | `measure(G, orig(G, ω))` |
 
@@ -555,14 +556,14 @@ Value typing is relative to a frame, because an origin `one(π)` names a path of
 `Φ ⊨ v : T` is the least relation with:
 
 - `Φ ⊨ bool(b) : boolean`, and `Φ ⊨ v : scalar(k)` for a scalar `v` of kind `k`;
-- `Φ ⊨ meas(q, F, w) : measure(F, o)` when `w` is none for a static `F`, `w` is none or an instance of `owner(F)`, and: for `o = ·`, `w` is none; for `o = one(π)`, `π` has outcome `val(inst(w))` in `Φ`; for `o = several`, nothing more;
+- `Φ ⊨ meas(q, F, w) : measure(F, o)` when `w` is none for a static `F`, `w` is none or a well-typed instance of `owner(F)`, and: for `o = ·`, `w` is none; for `o = one(π)`, `π` has outcome `val(inst(w))` in `Φ`; for `o = several`, nothing more;
 - `Φ ⊨ range(v_lo, v_hi) : range(R)` when `Φ ⊨ v_lo : R` and `Φ ⊨ v_hi : R`;
 - `Φ ⊨ list(ℓ₁ … ℓₙ) : list(T)` when every `ℓⱼ` is a thunk of type `T` at `Φ`;
 - `Φ ⊨ inst(i) : inst(D̄)` when `i = inst(f, p, A, E)` is well typed and `f ∈ D̄`.
 
 An outcome has type `T` at `Φ` when it is `val(v)` with `Φ ⊨ v : T`, or any `veto(r)`.
 
-A thunk has type `T` at `Φ` when it is a ready value `v` with `Φ ⊨ v : T`, a term `veto(vk, m)` with a frame that is well typed for some scope (its outcome is a veto, which carries no value), or a term `e` with a frame `Φ'` that is well typed for a scope `Γ'`, with `Γ' ⊢ e : T'` and `T'` at `Φ'` **transported** to `T` at `Φ`. Transport `T' @ Φ' ⊑ T @ Φ` holds when `T'` and `T` have the same structure, `inst(D̄')` against `inst(D̄)` with `D̄' ⊆ D̄`, and each origin `o'` of `T'` against the origin `o` at the same position of `T`: `o = several`; or `o = o' = ·`; or `o = one(π)`, `o' = one(π')`, and `π` in `Φ` and `π'` in `Φ'` have the same outcome `val(inst(w))`.
+A thunk has type `T` at `Φ` when it is a ready value `v` with `Φ ⊨ v : T`, a term `veto(vk, m)` with a frame that is well typed for some scope (its outcome is a veto, which carries no value), or a term `e` with a frame `Φ'` that is well typed for a scope `Γ'`, with `Γ' ⊢ e : T'` and `T'` at `Φ'` **transported** to `T` at `Φ`. Transport `T' @ Φ' ⊑ T @ Φ` holds when `T'` and `T` have the same structure, `inst(D̄')` against `inst(D̄)` with `D̄' ⊆ D̄`, and each origin `o'` of `T'` against the origin `o` at the same position of `T`: `o = several`; or `o = o' = ·`; or `o = one(π)`, `o' = one(π')`, and for every `w`, if `π'` has outcome `val(inst(w))` in `Φ'`, then `π` has outcome `val(inst(w))` in `Φ`. Where `π'` has no such outcome (it vetoes, or is not defined), no value has origin `one(π')` at `Φ'`, so the thunk's outcome is a veto: a term of type `measure(F, one(x))` with `x` a parameter whose default is a veto term is still a thunk of that type.
 
 An instance `inst(f, p, A, E)` is **well typed** when every argument thunk in `A` binding a parameter `x` has type `T_x` at the instance frame of the instance, every literal argument in `A` is one the Application rule admits for its parameter, every implicit binding in `E` is well typed, and `E` binds every implicit parameter of the program. An implicit binding of `g` is well typed when it is `root`, or a thunk of `g`'s declared type at any frame (that type has origins `·` and `several` only, 4.3).
 
@@ -577,17 +578,18 @@ A frame `Φ = (i, E, B)` is **well typed for** `Γ = (D, y₁ : T₁, …, yₘ 
 The IR is defined and proven relative to a primitive interface:
 
 - `apply(op, v̄)`: the primitive `op` on the base values `v̄`, giving `val(v)` or `computation(m)`;
-- the ordering of two base values of one ordered kind, defined on numbers, ratios, dates, and times of equal offsets;
+- the ordering of two base values of one ordered kind, defined on numbers, ratios, dates, and times of equal offsets; on numbers and on ratios it is the order of ℚ (3.1);
 - equality on booleans and on scalars of one kind: structural on booleans, numbers, ratios and texts; on dates, holding exactly when each is at or before the other (3.4); on times, holding exactly when the offsets and the times of day are equal;
 - placing a date or time without an offset in an offset.
 
 The **primitive contract** has three parts:
 
-- **soundness**: every primitive applied to operands of the kinds the operator table (8.2) admits returns `val(v)` with `v` of the stated kind, or `computation(m)`; every range a primitive returns is `range(lo, hi)` with both ends of the stated kind and `base(lo) ≤ base(hi)`; the ordering is a total preorder on each ordered kind where it is defined;
+- **soundness**: every primitive applied to operands of the kinds the operator table (8.2) admits returns `val(v)` with `v` of the stated kind, or `computation(m)`; every range a primitive returns is `range(lo, hi)` with both ends of the stated kind and `base(lo) ≤ base(hi)`; the ordering is a total preorder on each ordered kind where it is defined: `compare(a, a)` is `eq` where it is defined, `compare(b, a)` is the reverse of `compare(a, b)`, and `a ≤ b` and `b ≤ c` give `a ≤ c`, where `≤` means that the ordering is defined and is `lt` or `eq`. Transitivity has no premise where the ordering is not defined, so the ordering is not defined across kinds, nor on two times with different offsets;
 - **definition**, on operands of the kinds the operator table admits:
   - the rational arithmetic, the rounding, `abs`, `to_number` and `to_ratio` are the functions of 8.2, with their vetoes, and the approximate functions equal the definition of 8.3;
   - `lt`, `le`, `gt` and `ge` follow the ordering, with `computation("the values have no ordering")` where it is not defined; `is` is the equality; `not` is negation (8.2);
   - `shift_duration` keeps the offset of its date; for a date `d` with an offset, `shift_duration(d, 1/1000000)` is the least date after `d`, and it vetoes only when no date in `d`'s offset is after `d` (the resolution of 3.4); for dates `s ≤ b ≤ t` with `s` and `t` of one offset, `span_duration(range(s, b))` is a number `n`, and `shift_duration(s, n)` is a date equal to `b` (8.4). These are the facts of 8.4 that change points (10.4) read;
+  - the contract defines no other primitive: beyond these facts, `shift_duration` and `span_duration`, and `shift_calendar`, `span_calendar`, `to_time`, `text_length`, `calendar_year`, `calendar_month` and `calendar_week`, are constrained by soundness and flatness only. Their definitions in 8.4 are not part of the verified semantics: the theorems of section 12 hold for every implementation of them that satisfies soundness and flatness;
 - **flatness**: a primitive returns a boolean, a scalar, or a range of two scalars. It never returns a list, an instance or a measure, so a value a primitive builds holds no thunk.
 
 ### 8.2 Operator table
@@ -804,8 +806,9 @@ Stated for an accepted program `P` (6.5), a well-formed request `σ` (`ReqOK`, 7
 
 ## 13. Where it is implemented and proven
 
-- `core/lean`: the Lean specification of this document (`LemmaCore`): its syntax, typing, ranking, the fuel-indexed evaluation `eval`, the analyses, `demanded` and `analyzed`. Each theorem of section 12 is stated over the whole IR of this document, with no excluded terms, under these names:
+- `core/lean`: the Lean specification of this document (`LemmaCore`): its syntax, typing, ranking, the fuel-indexed evaluation `eval`, the analyses, `demanded` and `analyzed` (`LemmaCore.Res.demanded` and `LemmaCore.Res.analyzed` of the result of `eval`; `open` and `ask` are its fields `K` and `A`). Each theorem of section 12 is stated over the whole IR of this document, with no excluded terms, under these names:
   - theorem 1: `LemmaCore.type_soundness`, with the corollaries `LemmaCore.origin_soundness`, `LemmaCore.scale_owner` and `LemmaCore.keep_owner`, in the order of the corollaries;
+  - the lemma of sites (7.2): `LemmaCore.sites`;
   - the lemma of range order: `LemmaCore.range_ordered`;
   - theorem 2: `LemmaCore.fuel_monotone` and `LemmaCore.termination`;
   - theorem 3: holds by construction, as `eval`, `demanded` and `analyzed` are Lean functions; no theorem is stated;

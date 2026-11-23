@@ -109,6 +109,9 @@ def Ty.arith? : Ty → Option BKind
 /-- `t ∈ { number, ratio }`. -/
 def Ty.NumOrRatio (t : Ty) : Prop := t = .scalar .number ∨ t = .scalar .ratio
 
+/-- `t` is a measure type `measure(F, o)`. -/
+def Ty.IsMeasure (t : Ty) : Prop := ∃ F o, t = .measure F o
+
 /-- The operand shapes of the `mul` and `div` rows with one measure (`CORE.md` 6.3): `mul`
 with the measure at position `j` and the other operand a `number` or a `ratio`; `div` with
 the measure as the numerator. -/
@@ -349,11 +352,12 @@ inductive PrimTy (P : Program C) : Scope → Op → List Ty → Desc → Ty → 
       op ∈ [.round, .floor, .ceil] →
       (ts = [.measure F o₁] ∨ ∃ o₂, ts = [.measure F o₁, .measure F o₂]) →
       PrimTy P Γ op ts (.loose F) (.measure F .several)
-  /-- `mul`, `div`, `pow` on measures, numbers and ratios whose base kinds the operator
-  table takes to `number`; `plain`, type `scalar(number)`. -/
+  /-- `mul`, `div`, `pow` on measures, numbers and ratios, at least one a measure, whose
+  base kinds the operator table takes to `number`; `plain`, type `scalar(number)`. Two
+  scalar operands are typed by the operator table row. -/
   | arith {Γ : Scope} {op : Op} {t₁ t₂ : Ty} {k₁ k₂ : BKind} :
       op ∈ [.mul, .div, .pow] → t₁.arith? = some k₁ → t₂.arith? = some k₂ →
-      OpRow op [k₁, k₂] (.scalar .number) →
+      (t₁.IsMeasure ∨ t₂.IsMeasure) → OpRow op [k₁, k₂] (.scalar .number) →
       PrimTy P Γ op [t₁, t₂] .plain (.scalar .number)
   /-- `mul`, `div`, `pow` as the row above, with `fresh(G, ω)`: type
   `measure(G, orig(G, ω))`, `G` a family of the program (`CORE.md` 4.5). -/
@@ -441,14 +445,11 @@ structure ScopeOK (P : Program C) : Prop where
   is a premise of its typing rule (`HasTy.apply`), which types every application of the
   program. -/
   application : ∀ c f n args lits provs, AppIn P c f n args lits provs → (provs.map (·.1)).Nodup
-  /-- `keep(j)` names an operand. -/
-  keep : ∀ c t op es j, t ∈ P.ctxTerms c → Occurs (.prim op es (.keep j)) t →
-    1 ≤ j ∧ j ≤ es.length
   /-- Within a definition, the binders of list operators are pairwise distinct, and each
-  differs from the labels of the parameters and results and from the predicate binders. -/
+  differs from the predicate binders. -/
   binders : ∀ D d, P.def? D = some d →
     ((P.defTerms D).flatMap Term.binders).Nodup ∧
-    ∀ y ∈ (P.defTerms D).flatMap Term.binders, y ∉ d.labels ∧ y ∉ d.predBinders
+    ∀ y ∈ (P.defTerms D).flatMap Term.binders, y ∉ d.predBinders
   /-- No application occurs in the body of a list operator. -/
   noApplyInBody : ∀ c t s L y b, t ∈ P.ctxTerms c → Occurs s t → s.listOp? = some (L, y, b) →
     ∀ f n args lits provs, ¬ Occurs (.apply f n args lits provs) b
@@ -758,7 +759,7 @@ def PathOut (ev : EvalRel C) (Φ : Frame C) : Path → Outcome C → Prop
 /-- The owner of a measure value fits its family and its origin (`CORE.md` 7.13): `w` is
 none for a static `F`, `w` is none or an instance of `owner(F)`, and for `o = ·`, `w` is
 none; for `o = one(π)`, `π` has outcome `val(inst(w))` in `Φ`; for `several`, nothing
-more. -/
+more. That the owner is a well-typed instance is the premise `InstOK` of `ValTy.meas`. -/
 def MeasOK (P : Program C) (ev : EvalRel C) (Φ : Frame C) (F : FamId) (w : Option (Inst C)) :
     Origin → Prop
   | o => ∃ fam, P.fam? F = some fam ∧ (fam.Static → w = none) ∧
@@ -769,13 +770,14 @@ def MeasOK (P : Program C) (ev : EvalRel C) (Φ : Frame C) (F : FamId) (w : Opti
       | .several => True
 
 /-- Transport of an origin `o'` at `Φ'` to `o` at `Φ` (`CORE.md` 7.13): `o = several`; or
-`o = o' = ·`; or `o = one(π)`, `o' = one(π')`, with `π` in `Φ` and `π'` in `Φ'` of the same
-outcome `val(inst(w))`. -/
+`o = o' = ·`; or `o = one(π)`, `o' = one(π')`, and for every `w`, if `π'` has outcome
+`val(inst(w))` in `Φ'`, then `π` has outcome `val(inst(w))` in `Φ`. Where `π'` has no such
+outcome, no value has origin `one(π')` at `Φ'`, so the thunk's outcome is a veto. -/
 inductive OTransport (ev : EvalRel C) : Frame C → Origin → Frame C → Origin → Prop where
   | several {Φ' Φ : Frame C} {o' : Origin} : OTransport ev Φ' o' Φ .several
   | dot {Φ' Φ : Frame C} : OTransport ev Φ' .dot Φ .dot
-  | one {Φ' Φ : Frame C} {π' π : Path} {w : Inst C} :
-      PathOut ev Φ π (.val (.inst w)) → PathOut ev Φ' π' (.val (.inst w)) →
+  | one {Φ' Φ : Frame C} {π' π : Path} :
+      (∀ w, PathOut ev Φ' π' (.val (.inst w)) → PathOut ev Φ π (.val (.inst w))) →
       OTransport ev Φ' (.one π') Φ (.one π)
 
 /-- Transport `T' @ Φ' ⊑ T @ Φ` (`CORE.md` 7.13): the same structure, `inst(D̄')` against
@@ -806,7 +808,8 @@ inductive ValTy (P : Program C) (ev : EvalRel C) : Frame C → Value C → Ty �
   | bool {Φ : Frame C} {b : Bool} : ValTy P ev Φ (.bool b) .boolean
   | scalar {Φ : Frame C} {v : Value C} {k : Kind} : v.kind? = some k → ValTy P ev Φ v (.scalar k)
   | meas {Φ : Frame C} {q : Rat} {F : FamId} {w : Option (Inst C)} {o : Origin} :
-      MeasOK P ev Φ F w o → ValTy P ev Φ (.meas q F w) (.measure F o)
+      MeasOK P ev Φ F w o → (∀ i, w = some i → InstOK P ev i) →
+      ValTy P ev Φ (.meas q F w) (.measure F o)
   | range {Φ : Frame C} {lo hi : Value C} {R : RTy} :
       ValTy P ev Φ lo R.toTy → ValTy P ev Φ hi R.toTy → ValTy P ev Φ (.range lo hi) (.range R)
   | list {Φ : Frame C} {ℓs : List (Thunk C)} {T : Ty} :

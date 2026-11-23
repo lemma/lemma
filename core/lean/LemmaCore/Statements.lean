@@ -5,11 +5,12 @@ public import LemmaCore.Analysis
 /-!
 # The theorems of the Lemma IR, stated
 
-The statements of the theorems and the lemma of `CORE.md` 12, as propositions, under the
-names of `CORE.md` 13 with the first letter capitalized: `TypeSoundness` is proven as
+The statements of the theorems and the lemma of range order of `CORE.md` 12, and of the
+lemma of sites of `CORE.md` 7.2, as propositions, under the names of `CORE.md` 13 with the
+first letter capitalized: `TypeSoundness` is proven as
 `LemmaCore.type_soundness : TypeSoundness`, and so on. Theorem 3 (determinism) holds by
-construction, as `eval`, `demanded` and `analyzed` are Lean functions, and is not stated
-(`CORE.md` 13).
+construction, as `eval`, `Res.demanded` and `Res.analyzed` are Lean functions, and is not
+stated (`CORE.md` 13).
 
 Section 12 states them for an accepted program (6.5), a well-formed request (`ReqOK`,
 7.2) and primitives that satisfy the primitive contract (8.1): together `Hyp`. The
@@ -181,7 +182,24 @@ def Extends (P : Program C) (σ σ' : Request C) : Prop :=
         ∀ f x, Constrained P σ.root k f x → ∃ d p, P.def? f = some d ∧ d.param? x = some p ∧
           p.Required
 
+/-- Instance `i` has a site (`CORE.md` 7.2): a site `(q, f, X)` of the request's root `f₀`
+with `f` the definition of `i`, `i`'s path matching `q`, and `X` the parameters of `f` that
+the bindings of `i` do not bind. -/
+def Inst.Sited (P : Program C) (f₀ : DefId) (i : Inst C) : Prop :=
+  ∃ q X, Site P f₀ q i.def_ X ∧ Matches i.path q ∧
+    ∀ x, x ∈ X ↔ ∃ d, P.def? i.def_ = some d ∧ x ∈ d.paramNames ∧ x ∉ i.args.map (·.1)
+
 end
+
+/-! ## The lemma of sites (`CORE.md` 7.2) -/
+
+/-- The lemma of sites (`CORE.md` 7.2): the instance of the frame of every reachable
+occurrence, and every instance value a reachable occurrence yields, has a site. So every key
+that evaluation reads at an open parameter is constrained by it (`Constrained`). -/
+def Sites : Prop :=
+  ∀ (C : Carrier) (pr : Prim C) (P : Program C) (σ : Request C), Hyp pr P σ →
+    ∀ Φ e, Reachable pr P σ Φ e →
+      Φ.inst.Sited P σ.root ∧ ∀ i, Evals pr P σ Φ e (.val (.inst i)) → i.Sited P σ.root
 
 /-! ## Theorem 1: type soundness (`CORE.md` 12) -/
 

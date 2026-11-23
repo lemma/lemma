@@ -26,11 +26,12 @@ The specification is the minimal semantics of the IR (`CORE.md` 1, 11).
   7.12; the analysis combinators and the analysis of every term (10.2, 10.3), which is the
   result of `eval`; the judgment `Evals` (7.1); reachable occurrences (7.13); the operator
   table as a decision, proven equal to `OpRow` (8.2).
-- `LemmaCore.Analysis`: `demanded` (10.1); `analyzed`, the open keys and the asked keys
-  (10.2); the change points: reads of the root instant, boundary occurrences, continuous
+- `LemmaCore.Analysis`: `Res.demanded` (10.1); `Res.analyzed` (10.2), the open keys and
+  the asked keys being the fields `K` and `A` of an analysis; the change points: reads of the root instant, boundary occurrences, continuous
   entries, swept occurrences, refusal and the sweep (10.4).
-- `LemmaCore.Statements`: the theorems and the lemma of section 12 as propositions, under
-  the names of 13 capitalized (`TypeSoundness`, `OriginSoundness`, `ScaleOwner`,
+- `LemmaCore.Statements`: the theorems of section 12, the lemma of range order (12) and the
+  lemma of sites (7.2) as propositions, under the names of 13 capitalized (`Sites`,
+  `TypeSoundness`, `OriginSoundness`, `ScaleOwner`,
   `KeepOwner`, `RangeOrdered`, `FuelMonotone`, `Termination`, `VetoProvenance`,
   `ExplanationFaithful`, `DimensionSoundness`, `Stability`, `Intake`, `ChangePoints`), with
   their hypotheses `Hyp`. Theorem 3 holds by construction and is not stated (13).

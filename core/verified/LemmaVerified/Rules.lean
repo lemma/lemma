@@ -1592,8 +1592,9 @@ def DefinitionRanked (p : Program) (definition : Definition) : Prop :=
 def ParameterTyped (p : Program) (scope : Usize) (x : Parameter) : Prop :=
   WellFormedType p scope x.declared ∧
   (Rowless x.declared ∨ (x.declared.list ≠ none ∧ x.default = none)) ∧
-  (∀ m path, measureOf x.declared = some m → m.owned = .By path → ∃ e, x.owner = some e ∧
-    HasScope p e scope ∧ OwnerSpells p e path) ∧
+  (∀ m, measureOf x.declared = some m →
+    (∀ path, m.owned = .By path → ∃ e, x.owner = some e ∧ HasScope p e scope ∧
+      OwnerSpells p e path) ∧ (¬ IsBy m.owned → x.owner = none)) ∧
   (∀ d', rowDefinition x.declared = some d' → ∃ callee,
     p.definitions.val[d'.val]? = some callee ∧ Provided callee []) ∧
   (∃ v, variablesOf p x.scope = [v] ∧ Subtype x.declared v.declared) ∧

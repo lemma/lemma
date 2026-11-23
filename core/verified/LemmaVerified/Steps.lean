@@ -29,7 +29,7 @@ def HeadedAt (p : Program) (request : Request) (frames : List Frame) (es : List 
       (∀ α, Agree es α → (α ⟨place.frame, m.measure⟩).outcome = .value (.measure q family owner)) ∧
       ((owner = none ∧ ps = []) ∨ ∃ w d, owner = some w ∧ OwnedBy p frames w d ∧
         ps = scalePlaces p d m.family (dynamicUnits p m.family [m.unit]) w)
-  | .Sized _ terms _ => ps = terms.val.map (⟨place.frame, ·⟩)
+  | .Sized _ terms (.Fresh _ (some _)) => ps = terms.val.map (⟨place.frame, ·⟩)
   | .Given x => ∃ frame definition parameter g m e w d, frames[place.frame.val]? = some frame ∧
       definitionAt p frames place.frame = some definition ∧
       definition.parameters.val[x.val]? = some parameter ∧ provided request frame x = some g ∧
@@ -77,10 +77,10 @@ def StateOk (p : Program) (request : Request) (frames : List Frame) (es : List E
   | .Headed w => ∃ ps, HeadedAt p request frames es place ps node.term ∧ WalkAt .Strict es ps w
 
 /-- Frames are made for the place, which has no entry yet: a parameter is being refined, or the
-elements of a list operator are being read. -/
+elements of a list operator are being read. The first frame of no elements is 0. -/
 def hasFrames : State → Bool
   | .Refining _ => true
-  | .Elements _ => true
+  | .Elements s => decide (s.first.val ≠ 0)
   | _ => false
 
 /-- What the rule of a place does next. -/

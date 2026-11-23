@@ -1,3 +1,4 @@
+import LemmaVerified.Measures
 import LemmaVerified.Stricts
 
 /-! The rules of operators, choices, probes and projections. -/
@@ -15,31 +16,70 @@ variable {plan : Plan} {request : Request} {owners : List intake.Owner} {pending
 
 theorem walk_parts {term : Term} {mode : Mode} {terms : List Usize}
     (h : walkOf term = some (mode, terms)) : parts term = terms := by
-  cases term <;> simp [walkOf] at h <;> simp [parts, ← h.2]
+  cases term with
+  | Sized op es sizing =>
+    cases sizing with
+    | Keep j => simp [walkOf] at h; simp [parts, ← h.2]
+    | Fresh family owner =>
+      cases owner with
+      | none => simp [walkOf] at h; simp [parts, ← h.2]
+      | some e => simp [walkOf] at h
+  | Primitive op es => simp [walkOf] at h; simp [parts, ← h.2]
+  | Junction β es => simp [walkOf] at h; simp [parts, ← h.2]
+  | _ => simp [walkOf] at h
 
-/-- The type of a part of a term has no lists that are too long. -/
-theorem At.lengths (h : At plan request owners pending t place frame node scope) {a : Usize}
-    (ha : a ∈ parts node.term) :
-    ∃ n, plan.program.terms.val[a.val]? = some n ∧ lengthOf n.ty ≤ 1048576 := by
-  obtain ⟨-, -, hparts, -⟩ := h.inScope
-  obtain ⟨n, hn, -⟩ := hparts a ha
-  exact ⟨n, hn, (h.setting.size.widths n (List.mem_of_getElem? hn)).2⟩
-
-/-- The value of an operand that is read has the type of its term. -/
-theorem At.operand (h : At plan request owners pending t place frame node scope) {a : Usize}
-    (ha : a ∈ parts node.term) {e : Entry} (he : e ∈ t.entries.val)
-    (hp : e.place = ⟨place.frame, a⟩) {v : Value} (hv : e.analysis.outcome = .Value v) :
-    ∃ n, plan.program.terms.val[a.val]? = some n ∧ ValueIs plan.program t.frames.val
-      (keyAt plan.program t.frames.val place) v n.ty := by
-  obtain ⟨-, hbelow, hinst⟩ := h.part ha
-  obtain ⟨n, hn, -⟩ := h.lengths ha
-  rw [← hp] at hbelow hinst
-  refine ⟨n, hn, (h.ok.typed e he n (by rw [hp]; exact hn) v hv).lift
-    (fun _ hx => hx.trans hbelow) ⟨?_, ?_⟩ (.inr hinst)⟩
-  · cases hl : n.ty.list <;> simp [ListFits]
-  · cases hb : n.ty.base with
-    | Instance ds => exact .instance' fun _ hd => hd
-    | _ => constructor
+/-- 7.4: what a strict operator is of the operands that a walk has read. -/
+theorem strict_walk_spec (h : At plan request owners pending t place frame node scope)
+    {es : List Usize} (hes : ∀ a ∈ es, a ∈ parts node.term) {w : Walk}
+    (hw : WalkAt .Strict t.entries.val (es.map (⟨place.frame, ·⟩)) w)
+    (hend : w.reads.val.length = es.length ∨ w.stopped = true) (strictly : evaluation.Strictly)
+    {f : List Val → Out}
+    (hvalue : ∀ vs : Slice Value, List.Forall₂ (fun e v => ∃ n,
+        plan.program.terms.val[e.val]? = some n ∧ ValueIs plan.program t.frames.val
+          (keyAt plan.program t.frames.val place) v n.ty) es vs.val →
+      evaluation.strict_value strictly vs ⦃ o => WfOutcome (placesOf plan.program t.frames.val) o ∧
+        OutcomeIs plan.program t.frames.val (keyAt plan.program t.frames.val place) o node.ty ∧
+        out o = f (vs.val.map val) ⦄)
+    (hrule : ∀ α, Agree t.entries.val α →
+      Rule plan.program request t.frames.val α place
+        (strict ((es.map (⟨place.frame, ·⟩ : Usize → Place)).map α) f)
+        (primitiveReads α (es.map (⟨place.frame, ·⟩))) node.term) :
+    (do
+      let s ← analyses.strict_all (alloc.vec.Vec.deref t.entries) (alloc.vec.Vec.deref w.reads)
+      evaluation.strict_analysis s strictly) ⦃ a =>
+      Wf (placesOf plan.program t.frames.val) a ∧
+      OutcomeIs plan.program t.frames.val (keyAt plan.program t.frames.val place)
+        a.outcome node.ty ∧
+      Ruled plan.program request t.frames.val t.entries.val place (reading a) w.reads.val
+        node.term ⦄ := by
+  have hin := hw.inRange
+  have hend' : w.reads.val.length =
+      (es.map (⟨place.frame, ·⟩ : Usize → Place)).length ∨ w.stopped = true := by
+    simpa using hend
+  obtain ⟨places, hplaces, hended⟩ := hw.ended hend'
+  have hread := hw.readUntil
+  have hrs := analysesOf_reading hin
+  have hall := strict_all_spec _ h.ok.card (alloc.vec.Vec.deref t.entries)
+    (alloc.vec.Vec.deref w.reads) (by simpa using hin) (by simpa using h.ok.wf)
+  step with hall as ⟨s, hst⟩
+  rw [deref_val, deref_val] at hst
+  have hsa := strict_analysis_spec strictly hst (f := f)
+    (Q := fun o => OutcomeIs plan.program t.frames.val
+      (keyAt plan.program t.frames.val place) o node.ty) (fun _ => OutcomeIs.veto)
+    (fun hvs => by
+      have hv := hvalue (alloc.vec.Vec.deref s.values)
+        (by rw [deref_val]; exact h.operands hes (hst.entries hw hend' hvs))
+      rwa [deref_val] at hv)
+    (by rw [hrs]; exact hread)
+  step with hsa as ⟨a, haw, haT, har⟩
+  refine ⟨haw, haT, places, hplaces, fun α hα => ?_⟩
+  obtain ⟨h1, h2⟩ := hended α hα
+  have hr := hrule α hα
+  unfold primitiveReads at hr
+  simp only [StopsAt, EndsAt] at h1 h2 hread
+  rw [h2, strict, h1] at hr
+  rw [har, strict, hrs, hread]
+  exact hr
 
 theorem conclude_spec (h : At plan request owners pending t place frame node scope) {mode : Mode}
     {terms : List Usize} (hwalk : walkOf node.term = some (mode, terms)) {w : Walk}
@@ -52,70 +92,65 @@ theorem conclude_spec (h : At plan request owners pending t place frame node sco
       Ruled plan.program request t.frames.val t.entries.val place (reading a) w.reads.val
         node.term ⦄ := by
   unfold evaluation.conclude
-  have hok := h.ok
-  have hin := hw.inRange
-  have hin' : InRange (alloc.vec.Vec.deref t.entries).val (alloc.vec.Vec.deref w.reads).val := by
-    simpa using hin
-  have hwf' : ∀ x ∈ (alloc.vec.Vec.deref t.entries).val,
-      Wf (placesOf plan.program t.frames.val) x.analysis := by simpa using hok.wf
-  have hend' : w.reads.val.length =
-      (terms.map (⟨place.frame, ·⟩ : Usize → Place)).length ∨ w.stopped = true := by
-    simpa using hend
-  have hread := hw.readUntil
-  obtain ⟨places, hplaces, hended⟩ := hw.ended hend'
   have hty := h.typed
   have hparts := walk_parts hwalk
   unfold Typed at hty
-  generalize hterm : node.term = term at hwalk hty ⊢
-  rw [hterm] at hparts
-  cases term with
+  cases hterm : node.term with
   | Primitive op es =>
+    rw [hterm] at hwalk hparts hty
     simp only [walkOf, Option.some.injEq, Prod.mk.injEq] at hwalk
     obtain ⟨rfl, rfl⟩ := hwalk
     have hpart : ∀ a ∈ es.val, a ∈ parts node.term := fun a ha => by rw [hterm, hparts]; exact ha
-    have hall := strict_all_spec _ hok.card (alloc.vec.Vec.deref t.entries)
-      (alloc.vec.Vec.deref w.reads) hin' hwf'
-    simp only
-    step with hall as ⟨s, hst⟩
-    rw [deref_val, deref_val] at hst
-    have hrs := analysesOf_reading hin
-    have hsa := strict_analysis_spec (.Apply op) hst
-      (f := fun vs => (Rules.apply op vs).getD (.veto (.missing ∅)))
-      (Q := fun o => OutcomeIs plan.program t.frames.val
-        (keyAt plan.program t.frames.val place) o node.ty) (fun _ => OutcomeIs.veto)
-      (fun hvs => by
-        unfold evaluation.strict_value
-        simp only
-        have hfor := hst.entries hw hend' hvs
-        rw [List.forall₂_map_left_iff] at hfor
-        have hv : List.Forall₂ (fun e v => ∃ n, plan.program.terms.val[e.val]? = some n ∧
-            ValueIs plan.program t.frames.val (keyAt plan.program t.frames.val place) v n.ty)
-            es.val s.values.val := by
-          rw [List.forall₂_iff_get] at hfor ⊢
-          refine ⟨hfor.1, fun i h1 h2 => ?_⟩
-          obtain ⟨e, he, hep, hev⟩ := hfor.2 i h1 h2
-          exact h.operand (hpart _ (List.get_mem _ _)) he hep hev
-        refine spec_mono (primitive_outcome (placesOf plan.program t.frames.val) hty
-          (fun a ha => h.lengths (hpart a ha)) (alloc.vec.Vec.deref s.values)
-          (by rw [deref_val]; exact hv)) fun o ho => ?_
-        obtain ⟨h1, h2, h3⟩ := ho
-        refine ⟨h1, h2, ?_⟩
-        rw [deref_val] at h3
-        rw [h3]
-        rfl)
-      (by rw [hrs]; exact hread)
-    step with hsa as ⟨a, haw, haT, har⟩
-    refine ⟨haw, haT, places, hplaces, fun α hα => ?_⟩
-    obtain ⟨h1, h2⟩ := hended α hα
-    refine ⟨?_, h2.symm⟩
-    rw [har, Rules.primitive, strict, strict, hrs]
-    simp only [StopsAt] at h1 hread
-    rw [h1, hread]
+    have hs := strict_walk_spec h hpart hw hend (.Apply op)
+      (fun vs hvs => primitive_outcome _ hty (fun a ha => h.lengths (hpart a ha)) vs hvs)
+      fun α _ => by rw [hterm]; exact ⟨rfl, rfl⟩
+    rw [hterm] at hs
+    exact hs
+  | Sized op es sizing =>
+    rw [hterm] at hwalk hparts hty
+    have hfresh : ∀ family e, sizing = .Fresh family e → e = none := by
+      rintro family e rfl
+      cases e with
+      | none => rfl
+      | some e => simp [walkOf] at hwalk
+    have hwalk' : mode = .Strict ∧ terms = es.val := by
+      cases sizing with
+      | Keep j => simpa [walkOf, eq_comm] using hwalk
+      | Fresh family e =>
+        obtain rfl := hfresh family e rfl
+        simpa [walkOf, eq_comm] using hwalk
+    obtain ⟨rfl, rfl⟩ := hwalk'
+    have hpart : ∀ a ∈ es.val, a ∈ parts node.term := fun a ha => by rw [hterm, hparts]; exact ha
+    have hnone : ∀ family e m, sizing = .Fresh family e → IsMeasure node.ty m →
+        OwnerIs plan.program t.frames.val none m.owned := by
+      intro family e m hs hm
+      obtain rfl := hfresh family e hs
+      obtain ⟨m', hm', hT⟩ := hty
+      obtain rfl : m' = m := by simpa using hm'.2.symm.trans hm.2
+      rw [hs] at hT
+      rcases hT.2 with ⟨ho, -⟩ | ⟨-, -, ho | ho⟩ <;> rw [ho]
+      · exact fun w hw => by simp at hw
+      · rfl
+      · exact fun w hw => by simp at hw
+    have hs := strict_walk_spec h hpart hw hend (.Sized op sizing none)
+      (fun vs hvs => apply_sized_spec _ hty none hnone vs hvs) fun α _ => by
+        rw [hterm]
+        cases sizing with
+        | Keep j => rfl
+        | Fresh family e =>
+          obtain rfl := hfresh family e rfl
+          rfl
+    rw [hterm] at hs
+    exact hs
   | Junction β es =>
+    rw [hterm] at hwalk hty
     simp only [walkOf, Option.some.injEq, Prod.mk.injEq] at hwalk
     obtain ⟨rfl, rfl⟩ := hwalk
-    have hja := junction_analysis_spec _ hok.card β
-      (alloc.vec.Vec.deref t.entries) (alloc.vec.Vec.deref w.reads) hin' hwf'
+    have hread := hw.readUntil
+    obtain ⟨places, hplaces, hended⟩ := hw.ended (by simpa using hend)
+    have hja := junction_analysis_spec _ h.ok.card β
+      (alloc.vec.Vec.deref t.entries) (alloc.vec.Vec.deref w.reads)
+      (by simpa using hw.inRange) (by simpa using h.ok.wf)
       (by rw [deref_val, deref_val]; exact hread)
     simp only
     step with hja as ⟨a, haw, hab, har⟩
@@ -128,7 +163,7 @@ theorem conclude_spec (h : At plan request owners pending t place frame node sco
       rw [har, junctionOf, junction, junction]
       simp only [StopsAt] at h1 hread
       rw [h1, hread]
-  | _ => simp [walkOf] at hwalk
+  | _ => rw [hterm] at hwalk; simp [walkOf] at hwalk
 
 theorem operands_spec (h : At plan request owners pending t place frame node scope) {mode : Mode}
     (terms : alloc.vec.Vec Usize) (hwalk : walkOf node.term = some (mode, terms.val)) (w : Walk)
@@ -285,16 +320,6 @@ theorem probing_spec (h : At plan request owners pending t place frame node scop
       refine ⟨?_, by rw [hxp]⟩
       rw [hrr, ← hxp, hα x' hmem]
 
-theorem instance_of_spec (a : Analysis) :
-    evaluation.instance_of a.outcome ⦃ r => r = instanceOf (reading a) ⦄ := by
-  unfold evaluation.instance_of
-  cases ho : a.outcome with
-  | Value v =>
-    cases v with
-    | Item i => cases i <;> simp [instanceOf, reading, out, val, item, ho]
-    | List es => simp [instanceOf, reading, out, val, ho]
-  | Veto r => simp [instanceOf, reading, out, ho]
-
 theorem label_place_spec (hs : Setting plan request owners) {φ : Usize} {inst : Frame} {d label : Usize}
     {definition : Definition} {f : Usize × Ty × Usize} (h1 : t.frames.val[φ.val]? = some inst)
     (h2 : scopeAt plan.program inst = some (.Definition d))
@@ -324,33 +349,6 @@ theorem label_place_spec (hs : Setting plan request owners) {φ : Usize} {inst :
     obtain ⟨u, rfl, hu⟩ := ho
     simp only
     exact field_place_spec h1 h2 h3 (by rw [hu]; exact hg)
-
-/-- A value that is of an instance type is an instance of one of its definitions. A row is of an
-instance made later. -/
-theorem instance_value {p : Program} {frames : List Frame} {key : Key} {v : Value} {T : Ty}
-    {ds : alloc.vec.Vec Usize} (h : ValueIs p frames key v T) (hl : T.list = none)
-    (hb : BaseFits T.base (.Instance ds)) : ∃ i inst d, v = .Item (.Instance i) ∧
-      frames[i.val]? = some inst ∧ scopeAt p inst = some (.Definition d) ∧ d ∈ ds.val ∧
-      (¬ Rowless T → key.inst < i.val) := by
-  cases h with
-  | list hn => exact absurd hl hn
-  | item hl' hi =>
-    unfold Rowless
-    generalize T.base = b at hb hi ⊢
-    cases hb with
-    | instance' hsub =>
-      cases hi with
-      | boolean hk => simp [baseKind] at hk
-      | number hk => simp [baseKind] at hk
-      | ratio hk => simp [baseKind] at hk
-      | instance' hf hs hd =>
-        exact ⟨_, _, _, rfl, hf, hs, hsub _ hd, fun hn => absurd (by simp) hn⟩
-    | rowInstance hm =>
-      cases hi with
-      | boolean hk => simp [baseKind] at hk
-      | number hk => simp [baseKind] at hk
-      | ratio hk => simp [baseKind] at hk
-      | row hf hs hlt => exact ⟨_, _, _, rfl, hf, hs, hm, fun _ => hlt⟩
 
 theorem project_spec (h : At plan request owners pending t place frame node scope) {a label : Usize}
     {ds : alloc.vec.Vec Usize} (ht : node.term = .Project a label ds)

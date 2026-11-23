@@ -10,11 +10,6 @@ open answers programs Rules
 
 /-! ## Units -/
 
-theorem unitOf_eq {p : Program} {family : Usize} {f : Family}
-    (hf : p.families.val[family.val]? = some f) (u : Usize) :
-    unitOf p family u = f.units.val[u.val]? := by
-  simp [unitOf, hf]
-
 /-- 3.3: the unit has a dynamic scale. -/
 def IsDynamicUnit (p : Program) (family u : Usize) : Prop :=
   ∃ unit ds, unitOf p family u = some unit ∧ unit.scale = .Dynamic ds
@@ -463,13 +458,13 @@ theorem scale_of_spec {p : Program} {family : Usize} {s : measures.Scales}
   | Literal q =>
     rw [hsc] at ht
     simp only [rational_clone_eq, spec_ok]
-    exact ⟨ht.1, trivial⟩
+    exact ⟨ht.1, by simp only [hsc]⟩
   | Dynamic ds =>
     simp only
     step with find_value_spec s.units s.values u hs.length hs.numbers as ⟨o, ho⟩
     obtain ⟨q, h1, h2, h3⟩ := valueFor_found hs.length hs.numbers (hd ds hsc)
     rw [ho, h1, spec_ok, h3]
-    exact ⟨h2, rfl⟩
+    exact ⟨h2, by simp only [hsc]⟩
 
 /-! ## Measures and magnitudes -/
 
@@ -896,16 +891,16 @@ theorem SizedTyped.row {p : Program} {op : Operator} {es : List Usize} {sizing :
   cases sizing with
   | Fresh family owner =>
     obtain ⟨hf, ⟨-, -, hof, he⟩ | ⟨-, hs, -⟩⟩ := h
-    · exact OfFamily.row hof fun e hm => (he e hm).imp fun _ _ => trivial
+    · exact OfFamily.row hof fun e hm => HasMeasure.imp (he e hm) fun _ _ => trivial
     · exact ScalesToNumber.row hs
   | Keep j =>
     obtain ⟨-, ⟨e, hej, hem⟩, ⟨hof, he⟩ | ⟨a, b, rfl, h⟩⟩ := h
-    · exact OfFamily.row hof fun e hm => (he e hm).imp fun _ _ => trivial
-    · have hem' : HasBase p e .Number := .inr ⟨rfl, hem.imp fun _ _ => trivial⟩
+    · exact OfFamily.row hof fun e hm => HasMeasure.imp (he e hm) fun _ _ => trivial
+    · have hem' : HasBase p e .Number := .inr ⟨rfl, HasMeasure.imp hem fun _ _ => trivial⟩
       rcases h with ⟨hj, hsc, hb⟩ | ⟨hj, rfl, ha⟩
       · rw [hj] at hej
         cases hej
-        obtain ⟨k, hk, hbk⟩ := hb.base
+        obtain ⟨k, hk, hbk⟩ := NumericTerm.base hb
         refine ⟨[.Number, k], .cons hem' (.cons hbk .nil), ?_⟩
         simp only [Scaling, List.mem_cons, List.not_mem_nil, or_false] at hsc
         rcases hsc with rfl | rfl
@@ -913,7 +908,7 @@ theorem SizedTyped.row {p : Program} {op : Operator} {es : List Usize} {sizing :
         · exact .quotient (.inl rfl) hk
       · rw [hj] at hej
         cases hej
-        obtain ⟨k, hk, hak⟩ := ha.base
+        obtain ⟨k, hk, hak⟩ := NumericTerm.base ha
         refine ⟨[k, .Number], .cons hak (.cons hem' .nil), ?_⟩
         rcases hk with rfl | rfl
         · exact .product (.inl rfl)
@@ -929,7 +924,7 @@ theorem apply_sized_spec (U : Universe) {p : Program} {frames : List Frame} {key
       ValueIs p frames key v node.ty) es vs.val) :
     measures.apply_sized op sizing owner vs ⦃ o => WfOutcome U o ∧ OutcomeIs p frames key o T ∧
       out o = applySized op sizing owner (vs.val.map val) ⦄ := by
-  obtain ⟨ks, hks, hrow⟩ := ht.row
+  obtain ⟨ks, hks, hrow⟩ := SizedTyped.row ht
   have hbases := apply_bases_spec U op vs (bases_of_kinds hks hv) hrow
   obtain ⟨m, hT, ht⟩ := ht
   unfold measures.apply_sized

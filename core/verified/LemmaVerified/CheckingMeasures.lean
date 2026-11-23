@@ -9,7 +9,7 @@ namespace Lemma.Proofs
 open programs Rules
 
 /-- What a type is well formed in, in a scope. -/
-theorem within_spec {p : Program} (hp : Sized p) (scope : Usize) :
+theorem type_within_spec {p : Program} (hp : Sized p) (scope : Usize) :
     checking.within p scope ⦃ w => IsWithin p scope w ⦄ := by
   unfold checking.within
   simp only
@@ -80,7 +80,7 @@ theorem spells_iff {p : Program} {e : Usize} {root : Root} {ls : List Usize} :
     induction h with
     | own hn ht => exact ⟨_, _, rfl, hn, ht⟩
     | field hn ht => exact ⟨_, _, rfl, hn, ht⟩
-    | variable hn ht => exact ⟨_, _, rfl, hn, ht⟩
+    | «variable» hn ht => exact ⟨_, _, rfl, hn, ht⟩
     | project hn ht _ ih =>
       obtain ⟨r, node, hr, hg, hread⟩ := ih
       refine ⟨r, node, ?_, hg, hread⟩
@@ -96,7 +96,7 @@ theorem spells_iff {p : Program} {e : Usize} {root : Root} {ls : List Usize} :
       cases root with
       | Own => exact .own hn hread
       | Field l => exact .field hn hread
-      | Variable k => exact .variable hn hread
+      | Variable k => exact .«variable» hn hread
     | cons l m ih =>
       rw [peel, Option.bind_some] at hr
       cases ho : projectedOf p e l with
@@ -148,7 +148,9 @@ theorem spell_labels_spec (p : Program) (e : Usize) (labels : Slice Usize) (coun
         step as ⟨l, hl⟩
         have hlt : i.val < labels.val.length := by scalar_tac
         cases term with
-        | none => exact ⟨by scalar_tac, hlt, rfl⟩
+        | none =>
+          simp only [spec_ok]
+          exact ⟨by scalar_tac, hlt, rfl⟩
         | some e =>
           simp only
           step with projected_at_spec as ⟨o, ho⟩
@@ -224,7 +226,12 @@ theorem joins_labels_spec (p : Program) (e : Usize) (labels : Slice Usize) (path
     have hk' : k.val = path.labels.val.length - labels.val.length := by scalar_tac
     have h1 := ends_with_spec (alloc.vec.Vec.deref path.labels) k labels (by simp; omega)
     rw [deref_val] at h1
-    refine spec_mono (and_spec h1 fun _ => spells_spec p e path k (by omega)) fun r hr => ?_
+    refine spec_mono (and_spec h1
+      (Q := Spells p e path.root (path.labels.val.take k.val)) fun _ => ?_) fun r hr => ?_
+    · step as ⟨n, hn⟩
+      have hn' : n.val = k.val := by scalar_tac
+      rw [← hn']
+      exact spells_spec p e path n (by omega)
     rw [hr]
     constructor
     · rintro ⟨hd, hs⟩
@@ -253,12 +260,18 @@ theorem joins_label_spec (p : Program) (e label : Usize) (labels : Slice Usize) 
     rw [deref_val] at h1
     refine spec_mono (and_spec h1 (Q := path.labels.val[k.val - 1]? = some label ∧
       Spells p e path.root (path.labels.val.take (k.val - 1))) fun _ => ?_) fun r hr => ?_
-    · step as ⟨n, hn⟩
+    · step as ⟨k', hk1⟩
+      step as ⟨n, hn⟩
       have hn' : n.val = k.val - 1 := by scalar_tac
       have hi : n.val < path.labels.val.length := by omega
       have hg := List.getElem?_eq_getElem hi
       rw [index_usize_eq hg, bind_ok, ← hn', hg, Option.some.injEq]
-      exact guard_spec fun _ => spells_spec p e path n (by omega)
+      refine guard_spec fun _ => ?_
+      step as ⟨k2, hk2⟩
+      step as ⟨n2, hn2⟩
+      have hn3 : n2.val = n.val := by scalar_tac
+      rw [← hn3]
+      exact spells_spec p e path n2 (by omega)
     · rw [hr]
       constructor
       · rintro ⟨hd, hg, hs⟩
@@ -368,7 +381,13 @@ theorem lifted_fits_spec (p : Program) (e : Usize) {definition : Definition}
     simp only [types.base_measure, bind_ok]
     refine and_spec (type_fits_spec T T') fun _ => ?_
     step as ⟨b, hb⟩
-    simp [← not_iff_not.mpr hb]
+    cases b <;> simp_all
+
+theorem exists_field_iff {α β : Type} {P : α → Prop} {Q R : α → β → Prop} :
+    (∃ a, P a ∧ ∃ b, Q a b ∧ R a b) ↔ ∃ a b, P a ∧ Q a b ∧ R a b := by
+  constructor
+  · rintro ⟨a, ha, b, hb⟩; exact ⟨a, b, ha, hb⟩
+  · rintro ⟨a, b, ha, hb⟩; exact ⟨a, ha, b, hb⟩
 
 theorem fields_typed_spec {p : Program} (hp : Sized p) (e : Usize) (ds : Slice Usize)
     (label : Usize) (T : Ty) :
@@ -376,7 +395,7 @@ theorem fields_typed_spec {p : Program} (hp : Sized p) (e : Usize) (ds : Slice U
       p.definitions.val[d.val]? = some definition ∧ fieldOf definition label = some f ∧
       LiftFits p e definition f.2.1 T ⦄ := by
   unfold checking.fields_typed checking.fields_typed_loop
-  simp only [← exists_and_assoc]
+  simp only [← exists_field_iff]
   refine each_spec ds _ (fun d _ => at_spec p.definitions d fun definition hd =>
       label_check_spec (Sized.fields hp hd) label fun l g hg => ?_)
     (checking.field_typed p e ds label T) (fun _ => rfl)
@@ -496,7 +515,7 @@ theorem magnitude_typed_spec (p : Program) (x : Magnitude) (T : Ty) :
   · have hi : x.measure.val < p.terms.val.length := by scalar_tac
     have hg := List.getElem?_eq_getElem hi
     refine and_spec (is_spec T _) fun _ => ?_
-    rw [index_usize_eq hg, bind_ok]
+    rw [index_eq hg, bind_ok]
     refine spec_mono (measure_check_spec _ fun m => guard_spec (c := m.family = x.family)
       fun _ => is_unit_of_spec p m x.unit) fun b hb => ?_
     rw [hb, hg]
@@ -607,7 +626,7 @@ theorem comparison_typed_spec (p : Program) (es : Slice Usize) (T : Ty) :
     have hg := List.getElem?_eq_getElem hi
     have hk := List.getElem?_eq_getElem hj
     refine and_spec (is_spec T _) fun _ => ?_
-    rw [index_usize_eq hg, bind_ok, index_usize_eq hk, bind_ok]
+    rw [index_eq hg, bind_ok, index_eq hk, bind_ok]
     unfold checking.types_meet checking.meets_measure
     refine spec_mono (measure_check_spec _ fun m => measure_check_spec _ fun n =>
       measures_meet_spec p m n) fun r hr => ?_
@@ -824,13 +843,15 @@ theorem scales_kept_spec (p : Program) (op : Operator) (es : Slice Usize) (j : U
   | Multiply =>
     simp only
     rcases hcase with rfl | rfl
-    · have hs : (1#usize - 0#usize : Result Usize) = ok 1#usize := rfl
-      rw [hs, bind_ok, index_second ha, bind_ok]
+    · step as ⟨i, hi⟩
+      obtain rfl : i = 1#usize := by scalar_tac
+      rw [index_second ha, bind_ok]
       refine spec_mono (is_numeric_operand_spec p b) fun r hr => ?_
       rw [hr]
       simp [Scaling]
-    · have hs : (1#usize - 1#usize : Result Usize) = ok 0#usize := rfl
-      rw [hs, bind_ok, index_first ha, bind_ok]
+    · step as ⟨i, hi⟩
+      obtain rfl : i = 0#usize := by scalar_tac
+      rw [index_first ha, bind_ok]
       refine spec_mono (is_numeric_operand_spec p a) fun r hr => ?_
       rw [hr]
       simp
@@ -982,20 +1003,23 @@ theorem amount_kind_eq (a : Amount) : checking.amount_kind a = ok (amountKind a)
 
 theorem has_order_spec (p : Program) (e : Usize) : checking.has_order p e
     ⦃ b => b = true ↔ (∃ k, Ordered k ∧ HasKind p e k) ∨ HasMeasure p e fun _ => True ⦄ := by
-  have hm : (do
-      let o ← checking.operand_measure p e
-      ok (core.option.Option.is_some o)) ⦃ b => b = true ↔ HasMeasure p e fun _ => True ⦄ := by
-    have h := operand_check_spec p e (f := fun _ => ok true) (P := fun _ => True)
-      fun _ => by simp
-    obtain ⟨b, hb, hx⟩ := spec_imp_exists h
-    cases ho : checking.operand_measure p e with
-    | ok o =>
-      rw [ho, bind_ok] at hb
-      rw [bind_ok]
-      cases o <;> simp_all
-    | fail e => simp [ho] at hb
-    | div => simp [ho] at hb
-  refine spec_mono (or_spec (is_numeric_operand_spec p e) fun _ => hm) fun b hb => ?_
+  have hm : checking.operand_measure p e
+      ⦃ o => o ≠ none ↔ HasMeasure p e fun _ => True ⦄ := by
+    unfold checking.operand_measure HasMeasure
+    simp only
+    split_ifs with h
+    · have hi : e.val < p.terms.val.length := by scalar_tac
+      have hg := List.getElem?_eq_getElem hi
+      rw [index_eq hg, bind_ok, hg]
+      step with measure_of_spec as ⟨o, ho⟩
+      simp [← ho, Option.ne_none_iff_exists']
+    · have hi : p.terms.val.length ≤ e.val := by scalar_tac
+      simp [List.getElem?_eq_none hi]
+  refine spec_mono (or_spec (is_numeric_operand_spec p e)
+    (Q := HasMeasure p e fun _ => True) fun _ => ?_) fun b hb => ?_
+  · step with hm as ⟨o, ho⟩
+    rw [← ho]
+    cases o <;> simp
   rw [hb, NumericTerm]
   simp [Ordered, or_and_right, exists_or]
 
@@ -1227,7 +1251,7 @@ theorem is_typed_spec {p : Program} (hp : Sized p) {e : Usize} {node : Node}
       (b = true ↔ WellFormedType p node.scope node.ty ∧ Typed p node) ⦄ := by
   unfold checking.is_typed
   rw [index_eq he, bind_ok]
-  obtain ⟨w, hw, hwithin⟩ := spec_imp_exists (within_spec hp node.scope)
+  obtain ⟨w, hw, hwithin⟩ := spec_imp_exists (type_within_spec hp node.scope)
   rw [hw, bind_ok]
   step with is_well_formed_spec hwithin node.ty as ⟨b, hb⟩
   split_ifs with h

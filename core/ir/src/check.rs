@@ -147,6 +147,9 @@ pub enum Reason {
     /// that has origin several: values of several origins are combined by a `loose`
     /// result.
     KeptSeveral,
+    /// The zero of an empty sum of measures is not a literal of the sum's family in the
+    /// family's fallback unit (`CORE.md` 7.10).
+    ZeroUnit,
 }
 
 pub struct Rejection {
@@ -1400,6 +1403,55 @@ fn is_term_scale<S>(scale: &Scale<S>) -> bool {
     }
 }
 
+/// Whether a scale is the literal 1 (`LemmaCore.Scale.isOne`).
+fn is_one_scale<S: Scalar>(scale: &Scale<S>) -> bool {
+    match scale {
+        Scale::Lit(s) => s.is_one(),
+        Scale::Term(_) => false,
+    }
+}
+
+/// The first unit whose scale is the literal 1.
+fn first_one<S: Scalar>(units: &[Scale<S>]) -> Option<usize> {
+    let mut found = None;
+    let mut u = 0;
+    while u < units.len() {
+        found = first_index(found, u, is_one_scale(&units[u]));
+        u += 1;
+    }
+    found
+}
+
+/// The first unit with a literal scale.
+fn first_literal<S>(units: &[Scale<S>]) -> Option<usize> {
+    let mut found = None;
+    let mut u = 0;
+    while u < units.len() {
+        found = first_index(found, u, !is_term_scale(&units[u]));
+        u += 1;
+    }
+    found
+}
+
+/// The fallback unit of a family (`CORE.md` 7.10, `LemmaCore.Family.fallback`): the
+/// first unit whose scale is the literal 1, else the first unit with a literal scale,
+/// else the first unit.
+fn fallback_unit<S: Scalar>(fam: &Family<S>) -> usize {
+    match first_one(&fam.units) {
+        Some(u) => u,
+        // No unit has a literal scale: the first unit, unit 0.
+        None => first_literal(&fam.units).unwrap_or(0),
+    }
+}
+
+/// Whether term `z` is a literal of family `f` in the fallback unit of `fam`, the family.
+fn in_fallback_unit<S: Scalar>(p: &Program<S>, fam: &Family<S>, z: TermId, f: FamilyId) -> bool {
+    match &p.terms[z] {
+        Term::MeasLit { family, unit, .. } => *family == f && *unit == fallback_unit(fam),
+        _ => false,
+    }
+}
+
 /// Whether every unit of a family has a literal scale (`LemmaCore.Family.static`).
 fn is_static<S>(fam: &Family<S>) -> bool {
     let mut all = true;
@@ -1790,9 +1842,21 @@ fn sum_result<S>(
     }
 }
 
-/// An empty sum's zero: a measure literal of the family, sized for a sum that keeps an
-/// element's owner (the zero of a `loose` sum has no owner, `LemmaCore.Typed.measLitLoose`).
-fn zero_ok<S>(
+/// The zero `z` of an empty sum of measures of family `f` is a literal of `f` in its
+/// fallback unit.
+fn zero_unit_ok<S: Scalar>(p: &Program<S>, z: TermId, f: FamilyId) -> Result<(), Rejection> {
+    let fam = family_of(p, f, z)?;
+    if in_fallback_unit(p, fam, z, f) {
+        Ok(())
+    } else {
+        reject(Site::Term(z), Reason::ZeroUnit)
+    }
+}
+
+/// An empty sum's zero: a measure literal of the family in its fallback unit (`CORE.md`
+/// 7.10, `LemmaCore.ZeroLit`), sized for a sum that keeps an element's owner (the zero of
+/// a `loose` sum has no owner, `LemmaCore.Typed.measLitLoose`).
+fn zero_ok<S: Scalar>(
     p: &Program<S>,
     zero: &Option<TermId>,
     f: FamilyId,
@@ -1805,13 +1869,12 @@ fn zero_ok<S>(
             if !is_meas_lit(&p.terms[*z]) {
                 return reject(Site::Term(*z), Reason::FoldType);
             }
-            if fits(&syns[*z], &measure_ty(f, true))
-                || (!sized && fits(&syns[*z], &measure_ty(f, false)))
+            if !(fits(&syns[*z], &measure_ty(f, true))
+                || (!sized && fits(&syns[*z], &measure_ty(f, false))))
             {
-                Ok(())
-            } else {
-                reject(Site::Term(*z), Reason::TypeMismatch)
+                return reject(Site::Term(*z), Reason::TypeMismatch);
             }
+            zero_unit_ok(p, *z, f)
         }
         None => reject(Site::Term(t), Reason::FoldType),
     }
@@ -1862,7 +1925,7 @@ fn fold_family(
 /// A fold over measures (`LemmaCore.Typed.mfoldPickKeep`, `mfoldPickLoose`,
 /// `mfoldSumKeep`, `mfoldSumLoose`, `mfoldAvgKeep`, `mfoldAvgLoose`). Measures are
 /// ordered, so `min` and `max` need no further condition.
-fn type_mfold<S>(
+fn type_mfold<S: Scalar>(
     p: &Program<S>,
     kind: FoldKind,
     body: TermId,
@@ -4671,9 +4734,9 @@ fn veto_fold_origin(zero: &Option<TermId>, origs: &[Origin]) -> Origin {
 /// origin as read outside it, which the zero of an empty sum must have, and which is not
 /// `several` (`CORE.md` 6.3: values of several origins are summed or picked by a `loose`
 /// result); `loose` is `several`, with loose values, and the zero of an empty sum, the
-/// value it stands for, is a literal in a literal unit without an owner.
-fn mfold_origin<S>(
-    p: &Program<S>,
+/// value it stands for, has no owner (typing puts it in the family's fallback unit, a
+/// literal unit since the loose unit is one).
+fn mfold_origin(
     res: &MRes,
     body: TermId,
     zero: &Option<TermId>,
@@ -4699,9 +4762,6 @@ fn mfold_origin<S>(
         }
         MRes::Loose(_) => {
             if let Some(z) = zero {
-                if !literal_step(p, *z) {
-                    return reject(Site::Term(*z), Reason::Unsized);
-                }
                 if !fits_origin(&origs[*z], &Origin::Loose) {
                     return reject(Site::Term(*z), Reason::OriginMismatch);
                 }
@@ -4791,7 +4851,7 @@ fn origin_term<S>(
         },
         Term::Mfold {
             body, res, zero, ..
-        } => mfold_origin(p, res, *body, zero, origs, t),
+        } => mfold_origin(res, *body, zero, origs, t),
     }
 }
 
@@ -5196,15 +5256,21 @@ mod tests {
     /// Scalars as their kinds: the checker reads nothing else of a literal.
     enum Int {
         Number,
+        /// The number 1.
+        One,
         Date,
     }
 
     impl Scalar for Int {
         fn kind(&self) -> ScalarKind {
             match self {
-                Int::Number => ScalarKind::Number,
+                Int::Number | Int::One => ScalarKind::Number,
                 Int::Date => ScalarKind::Date,
             }
+        }
+
+        fn is_one(&self) -> bool {
+            matches!(self, Int::One)
         }
 
         fn op_type(op: Op, args: &[Ty]) -> Option<Ty> {
@@ -5955,6 +6021,48 @@ mod tests {
                 Flex::Exact(Base::Measure(1, _))
             ));
         }
+    }
+
+    /// The zero of an empty sum is the literal in the family's fallback unit (`CORE.md`
+    /// 7.10): `summed` in a family whose units have the literal scales of a number other
+    /// than 1 and of 1, so its fallback unit is unit 1, the one whose literal scale is 1.
+    #[test]
+    fn the_zero_of_an_empty_sum_is_in_the_fallback_unit() {
+        let mut p = summed(MRes::Keep(0));
+        p.families[1].units = vec![Scale::Lit(Int::Number), Scale::Lit(Int::One)];
+        p.defs[0].results.push(result(4, measure(1, true), 7));
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::ZeroUnit));
+        assert!(matches!(rejection.site, Site::Term(6)));
+        p.terms[6] = Term::MeasLit {
+            n: Int::Number,
+            family: 1,
+            unit: 1,
+            own: OwnKind::Static,
+            owner: None,
+        };
+        checked(&p);
+    }
+
+    /// Without a unit whose literal scale is 1, the fallback unit is the first unit with a
+    /// literal scale: in a family whose units have the scale `x` and the literal scale of a
+    /// number other than 1 it is unit 1, so a zero sized by `d` in the dynamic unit 0 is
+    /// rejected.
+    #[test]
+    fn without_a_unit_of_scale_one_the_fallback_unit_is_the_first_literal_unit() {
+        let mut p = summed(MRes::Keep(0));
+        p.families[1].units = vec![Scale::Term(0), Scale::Lit(Int::Number)];
+        p.terms[6] = Term::MeasLit {
+            n: Int::Number,
+            family: 1,
+            unit: 0,
+            own: OwnKind::Frame,
+            owner: None,
+        };
+        p.defs[0].results.push(result(4, measure(1, true), 7));
+        let rejection = rejection(&p);
+        assert!(matches!(rejection.reason, Reason::ZeroUnit));
+        assert!(matches!(rejection.site, Site::Term(6)));
     }
 
     /// `summed`, with the sum replaced by a `min` or `max` with no zero.
@@ -7895,7 +8003,7 @@ mod tests {
             owner: None,
         };
         let rejection = rejection(&p);
-        assert!(matches!(rejection.reason, Reason::Unsized));
+        assert!(matches!(rejection.reason, Reason::ZeroUnit));
         assert!(matches!(rejection.site, Site::Term(6)));
     }
 

@@ -69,6 +69,7 @@ theorem scope_term_loop_nil (t : Usize) (scopes : Slice check.Scope)
 def exInst : program.Scalar Unit where
   kind _ := ok .Number
   op_type _ _ := ok none
+  is_one _ := ok false
 
 def vecOf {T : Type} (l : List T) (h : l.length ≤ Usize.max := by scalar_tac) : alloc.vec.Vec T :=
   alloc.vec.Vec.from l h
@@ -920,7 +921,12 @@ def exPrim : LemmaCore.Prim Unit program.ScalarKind where
   number _ := true
 
 theorem exKinds : LawfulKinds exInst exPrim :=
-  ⟨⟨fun _ => ⟨_, rfl⟩, fun _ _ => ⟨_, rfl⟩⟩, fun _ _ _ => rfl⟩
+  ⟨⟨fun _ => ⟨_, rfl⟩, fun _ _ => ⟨_, rfl⟩, fun _ => ⟨_, rfl⟩⟩, fun _ _ _ => rfl,
+    fun _ _ h => by
+      have hb := h
+      simp only [exInst, ok.injEq] at hb
+      subst hb
+      rfl⟩
 
 theorem exNodup : exProgram.names.val.Nodup := by
   simp [exProgram, vecOf]

@@ -309,6 +309,26 @@ structure Prim (S K : Type) where
   /-- A scalar is a number: a request magnitude must be. -/
   number : S → Bool
 
+/-- A unit's scale is the literal 1 (`CORE.md` 7.10). -/
+def Scale.isOne {S K : Type} (pr : Prim S K) : Scale S → Bool
+  | .lit s => pr.equal (.scalar s) (.scalar (pr.ofNat 1)) == some true
+  | .term _ => false
+
+/-- A unit's scale is a literal. -/
+def Scale.isLit {S : Type} : Scale S → Bool
+  | .lit _ => true
+  | .term _ => false
+
+/-- The fallback unit of a family (`CORE.md` 7.10): the first unit whose scale is the literal
+1, else the first unit with a literal scale, else the first unit. An empty sum of the
+family's measures is its zero literal in this unit. -/
+def Family.fallback {S K : Type} (pr : Prim S K) (fam : Family S) : Nat :=
+  match fam.units.findIdx? (Scale.isOne pr) with
+  | some u => u
+  | none => match fam.units.findIdx? Scale.isLit with
+    | some u => u
+    | none => 0
+
 /-- `compare` is a total preorder on the values it compares: `sort`, `min` and `max`
 rely on it (`CORE.md` 3.4, 8). For dates, this holds because every date is compared
 as an instant. -/

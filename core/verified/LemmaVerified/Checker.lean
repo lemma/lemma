@@ -90,6 +90,8 @@ of a literal is a kind it fits. -/
 structure LawfulKinds (inst : program.Scalar S) (pr : LemmaCore.Prim S program.ScalarKind) : Prop where
   lawful : LawfulScalar inst
   fits : ∀ s k, inst.kind s = ok k → pr.fits s k = true
+  /-- `is_one` is the literal 1 of `pr` (`LemmaCore.Scale.isOne`), which decides fallback units. -/
+  one : OneOK inst pr
 
 /-- `check` never fails: it accepts or rejects every program. -/
 theorem check_total (inst : program.Scalar S) (hl : LawfulScalar inst) (P : program.Program S) :
@@ -113,7 +115,7 @@ theorem check_sound (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
   have hpre := facts_pre inst P lists scopes c.syns.val hT hM hFm
   have hsl := hT.1
   have hsy := hT.2.1
-  have typed := typed_terms inst pr hk.fits P hn lists scopes c.syns.val hll hT hM
+  have typed := typed_terms inst pr hk.fits hk.lawful hk.one P hn lists scopes c.syns.val hll hT hM
   have hdlen : P.defs.val.length ≤ Usize.max := P.defs.property
   have himp : P.implicits.val.length ≤ Usize.max := P.implicits.property
   -- abstract definitions, parameters, results

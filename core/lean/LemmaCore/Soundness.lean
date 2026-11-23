@@ -127,6 +127,11 @@ def CalleeLit (d : Nat) (t : Term S) (ty : Ty K) : Prop :=
     u₂ < fam.units.length ∧ pr.fits n₁ T.number = true ∧ pr.fits n₂ T.number = true ∧
     ty = .mrange F s
 
+/-- The zero of an empty sum of measures of family `F`: the literal in `F`'s fallback unit
+(`CORE.md` 7.10). -/
+def ZeroLit (F : Nat) (z : Term S) : Prop :=
+  ∃ n own o fam, z = .measLit n F (fam.fallback pr) own o ∧ P.families[F]? = some fam
+
 /-- The typing judgment (`CORE.md` 6.3). -/
 inductive Typed : TyCtx K → Term S → Ty K → Prop
   | litBool {Γ} (b : Bool) : Typed Γ (.lit (.bool b)) .bool
@@ -242,10 +247,10 @@ inductive Typed : TyCtx K → Term S → Ty K → Prop
       P.families[F]? = some fam → u < fam.units.length → (∀ t, fam.units[u]? = some (.term t) → False) →
       Typed Γ (.mfold k l b body (.loose u) zero) (.measure F false)
   | mfoldSumKeep {Γ l b body x z te F s} : Typed Γ l (.list te) → (P.binders[b]?).isSome →
-      Typed (Γ.push b te) body (.measure F s) → Typed Γ z (.measure F true) →
+      Typed (Γ.push b te) body (.measure F s) → Typed Γ z (.measure F true) → ZeroLit P pr F z →
       Typed Γ (.mfold .sum l b body (.keep x) (some z)) (.measure F s)
   | mfoldSumLoose {Γ l b body u z te F s s' fam} : Typed Γ l (.list te) → (P.binders[b]?).isSome →
-      Typed (Γ.push b te) body (.measure F s) → Typed Γ z (.measure F s') →
+      Typed (Γ.push b te) body (.measure F s) → Typed Γ z (.measure F s') → ZeroLit P pr F z →
       P.families[F]? = some fam → u < fam.units.length → (∀ t, fam.units[u]? = some (.term t) → False) →
       Typed Γ (.mfold .sum l b body (.loose u) (some z)) (.measure F false)
   | mfoldAvgKeep {Γ l b body x zero te F s} : Typed Γ l (.list te) → (P.binders[b]?).isSome →
@@ -2115,7 +2120,7 @@ theorem step_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T) (hroot : 
             | meas _ _ hq _ _ _ =>
               exact HasTy.meas hfam hu hq (fun i h => by cases h) (fun i h => by cases h)
                 (fun h => by cases h)
-  | @mfoldSumKeep _ l b body x z te F s hl hb hbd hz =>
+  | @mfoldSumKeep _ l b body x z te F s hl hb hbd hz _ =>
     simp only [step]
     apply listOp_ok (hev _ _ _ _ hfr hl) hb
     intro es name _ hes
@@ -2144,7 +2149,7 @@ theorem step_ok (hwt : WTProgram P pr T C.root) (hps : PrimSound pr T) (hroot : 
           | some y =>
             exact HasTy.meas hfam hu (mtotal_fits hps vs q y hq
               (fun w' hw' => hvt w' (List.mem_cons_of_mem _ hw')) hy) hw hwd hs
-  | @mfoldSumLoose _ l b body u z te F s s' fam hl hb hbd hz hfam hu _ =>
+  | @mfoldSumLoose _ l b body u z te F s s' fam hl hb hbd hz _ hfam hu _ =>
     simp only [step]
     apply listOp_ok (hev _ _ _ _ hfr hl) hb
     intro es name _ hes
@@ -2486,8 +2491,8 @@ theorem fold_dimension_soundness (hwt : WTProgram P pr T C.root) (hps : PrimSoun
   cases ht with
   | mfoldPickKeep _ htl _ htb => exact ⟨_, _, rfl, key _ _ _ htl htb⟩
   | mfoldPickLoose _ htl _ htb _ _ _ => exact ⟨_, _, rfl, key _ _ _ htl htb⟩
-  | mfoldSumKeep htl _ htb _ => exact ⟨_, _, rfl, key _ _ _ htl htb⟩
-  | mfoldSumLoose htl _ htb _ _ _ _ => exact ⟨_, _, rfl, key _ _ _ htl htb⟩
+  | mfoldSumKeep htl _ htb _ _ => exact ⟨_, _, rfl, key _ _ _ htl htb⟩
+  | mfoldSumLoose htl _ htb _ _ _ _ _ => exact ⟨_, _, rfl, key _ _ _ htl htb⟩
   | mfoldAvgKeep htl _ htb => exact ⟨_, _, rfl, key _ _ _ htl htb⟩
   | mfoldAvgLoose htl _ htb _ _ _ => exact ⟨_, _, rfl, key _ _ _ htl htb⟩
 

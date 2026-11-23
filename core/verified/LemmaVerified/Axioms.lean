@@ -18,6 +18,8 @@ any axiom other than `propext`, `Classical.choice` and `Quot.sound`.
 #print axioms LemmaCore.dimension_soundness
 #print axioms LemmaCore.range_dimension_soundness
 #print axioms LemmaCore.fold_dimension_soundness
+#print axioms LemmaCore.empty_sum_fallback
+#print axioms LemmaCore.Examples.box_fallback
 #print axioms LemmaCore.range_ordered
 #print axioms LemmaCore.reqMRangeA_ordered
 #print axioms LemmaCore.origin_soundness
@@ -70,6 +72,7 @@ any axiom other than `propext`, `Classical.choice` and `Quot.sound`.
 
 #print axioms LemmaVerified.check_spec
 #print axioms LemmaVerified.typed_terms
+#print axioms LemmaVerified.zeroLit_abs
 #print axioms LemmaVerified.ranked_terms
 #print axioms LemmaVerified.check_total
 #print axioms LemmaVerified.check_sound

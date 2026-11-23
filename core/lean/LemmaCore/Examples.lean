@@ -669,4 +669,56 @@ theorem request_range_not_number {ev : Frame S → Term S → Analysis S} {fr : 
 
 end RangeRules
 
+/-! ## The zero of an empty sum (`CORE.md` 7.10)
+
+A static family whose units have the scales 2 and 1 has fallback unit 1, the unit of scale
+1; one with no unit of scale 1 falls back to its first unit with a literal scale. `box` sums
+an empty list of measures loosely in unit 1, with the zero literal in the fallback unit: the
+sum is typed (`Typed.mfoldSumLoose`, whose `ZeroLit` premise holds) and evaluates to 0 in
+unit 1 (`empty_sum_fallback`). -/
+
+section ZeroUnit
+
+def twoUnits : Family Int := { owner := 0, units := [.lit 2, .lit 1] }
+
+theorem twoUnits_fallback : twoUnits.fallback examplePrim = 1 := by decide
+
+theorem first_literal_fallback :
+    Family.fallback examplePrim { owner := 0, units := [.term (.param 0 0), .lit 2] } = 1 := by decide
+
+def emptySum : Term Int :=
+  .mfold .sum .emptyList 0 (.bound 0) (.loose 1) (some (.measLit 0 0 1 .static none))
+
+def boxProgram : Program Int Unit where
+  defs := [{
+    name := "box"
+    params := []
+    results := [{ name := "none", ty := .measure 0 false, body := emptySum }]
+    providers := [] }]
+  implicits := []
+  binders := ["y"]
+  families := [twoUnits]
+
+theorem box_zeroLit :
+    ZeroLit boxProgram examplePrim 0 (.measLit 0 0 1 .static none : Term Int) :=
+  ⟨0, .static, none, twoUnits, by rw [twoUnits_fallback], rfl⟩
+
+theorem box_typed : Typed boxProgram examplePrim exampleTyping ⟨0, []⟩ emptySum (.measure 0 false) := by
+  refine Typed.mfoldSumLoose (te := .measure 0 true) (s := true) (s' := false) (fam := twoUnits)
+    Typed.emptyList rfl (Typed.bound rfl) ?_ box_zeroLit rfl (by decide) ?_
+  · exact Typed.measLitLoose rfl (fun t h => by simp [twoUnits] at h) (by decide) rfl
+  · intro t h
+    simp [twoUnits] at h
+
+theorem box_empty :
+    (eval boxProgram examplePrim exampleCtx (fun _ => none) 2
+      (instFrame (rootInst boxProgram examplePrim exampleCtx) boxProgram.defs[0]) emptySum).outcome =
+      .val (.meas 0 0 1 none) := by
+  rfl
+
+theorem box_fallback : ∃ fam, boxProgram.families[0]? = some fam ∧ 1 = fam.fallback examplePrim :=
+  empty_sum_fallback box_typed (n := 1) rfl box_empty
+
+end ZeroUnit
+
 end LemmaCore.Examples

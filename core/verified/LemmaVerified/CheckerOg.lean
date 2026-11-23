@@ -1298,7 +1298,7 @@ theorem og_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.names
       cases kd <;> simp only [MfoldLocal, SumLocal] at hml
       all_goals first
         | (obtain ⟨rfl, hs⟩ := hml; exact ⟨hs, fun z hz => by cases hz⟩)
-        | (obtain ⟨⟨zc, rfl, -, sz0, hz, hsz⟩, hs⟩ := hml
+        | (obtain ⟨⟨zc, rfl, -, ⟨sz0, hz, hsz⟩, -⟩, hs⟩ := hml
            refine ⟨hs, fun z hz' => ?_⟩
            cases hz'
            obtain rfl := hsz rfl
@@ -1367,7 +1367,7 @@ theorem og_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.names
       have hzs : ∃ sz', Sem syns[zc.val]! (.measure f.val sz') := by
         cases kd <;> simp only [MfoldLocal] at hml
         all_goals first
-          | (obtain ⟨⟨zc', hzc', -, sz', hz', -⟩, -⟩ := hml
+          | (obtain ⟨⟨zc', hzc', -, ⟨sz', hz', -⟩, -⟩, -⟩ := hml
              cases hzc'
              have hzlt : zc.val < i.val := by
                have := hlt (zc, none) (by simp [kidsOf, optKid]); simpa using this

@@ -11,8 +11,61 @@ namespace LemmaVerified
 
 variable {S : Type}
 
+/-- `check.fallback_unit` is the model's fallback unit of the family
+(`LemmaCore.Family.fallback`). -/
+theorem fallbackL_abs (inst : program.Scalar S) (hlw : LawfulScalar inst)
+    (pr : LemmaCore.Prim S program.ScalarKind) (hone : OneOK inst pr) (P : program.Program S)
+    (fam : program.Family S) (u : Usize) (h : FallbackL inst fam.units.val u) :
+    u.val = (absFamily P fam).fallback pr := by
+  have key1 : ∀ r, FirstBy (OneAt inst fam.units.val) fam.units.val.length r →
+      (absFamily P fam).units.findIdx? (LemmaCore.Scale.isOne pr) = r.map (·.val) := by
+    intro r hr
+    simp only [absFamily, List.findIdx?_map]
+    refine findIdx_firstBy _ _ _ (fun k hk => ?_) r hr
+    simp only [Function.comp, OneAt, List.getElem?_eq_getElem hk, Option.some.injEq, exists_eq_left']
+    cases hs : fam.units.val[k] with
+    | Lit s =>
+      obtain ⟨b, hb⟩ := hlw.is_one s
+      have hbe := hone s b hb
+      simp only [check.is_one_scale, absScale]
+      rw [hb, ← hbe]
+      simp
+    | Term t => simp [check.is_one_scale, absScale, LemmaCore.Scale.isOne]
+  have key2 : ∀ r, FirstBy (LitAt fam.units.val) fam.units.val.length r →
+      (absFamily P fam).units.findIdx? LemmaCore.Scale.isLit = r.map (·.val) := by
+    intro r hr
+    simp only [absFamily, List.findIdx?_map]
+    refine findIdx_firstBy _ _ _ (fun k hk => ?_) r hr
+    simp only [Function.comp, LitAt, List.getElem?_eq_getElem hk, Option.some.injEq, exists_eq_left']
+    cases fam.units.val[k] <;> simp [isTermL, absScale, LemmaCore.Scale.isLit]
+  rcases h with h | ⟨h1, h2⟩ | ⟨h1, h2, h3⟩
+  · simp only [LemmaCore.Family.fallback, key1 _ h, Option.map_some]
+  · simp only [LemmaCore.Family.fallback, key1 _ h1, key2 _ h2, Option.map_none, Option.map_some]
+  · simp only [LemmaCore.Family.fallback, key1 _ h1, key2 _ h2, Option.map_none]
+    exact h3
+
+/-- The zero of an accepted sum is the model's zero literal (`LemmaCore.ZeroLit`). -/
+theorem zeroLit_abs (inst : program.Scalar S) (hlw : LawfulScalar inst)
+    (pr : LemmaCore.Prim S program.ScalarKind) (hone : OneOK inst pr) (P : program.Program S)
+    {f zc : Usize} (hz : ZeroIn inst P f zc) {n : Nat} (hn : zc.val < n) :
+    LemmaCore.ZeroLit (absProgram P) pr f.val (absT P n zc) := by
+  obtain ⟨fam, u, m, own, w, hfam, hu, ht⟩ := hz
+  obtain ⟨u', hu', hfb⟩ := fallback_unit_spec inst hlw fam
+  rw [hu] at hu'
+  simp only [ok.injEq] at hu'
+  subst hu'
+  obtain ⟨n', rfl⟩ : ∃ n', n = n' + 1 := ⟨n - 1, by omega⟩
+  have hb : zc.val < P.terms.val.length := (List.getElem?_eq_some_iff.1 ht).1
+  rw [absT_succ P n' zc hb]
+  rw [List.getElem?_eq_getElem hb, Option.some.injEq] at ht
+  rw [ht]
+  refine ⟨m, absOwn own, w.map (absT P n'), absFamily P fam, ?_, abs_family_get P hfam⟩
+  simp only [absNode]
+  rw [← fallbackL_abs inst hlw pr hone P fam u hfb]
+
 theorem typed_terms (inst : program.Scalar S) (pr : LemmaCore.Prim S program.ScalarKind)
     (hfits : ∀ s k, inst.kind s = ok k → pr.fits s k = true)
+    (hlw : LawfulScalar inst) (hone : OneOK inst pr)
     (P : program.Program S) (hn : P.names.val.Nodup)
     (lists : List (Option Usize)) (scopes : List check.Scope) (syns : List check.Syn)
     (hll : lists.length = P.binders.val.length)
@@ -405,18 +458,23 @@ theorem typed_terms (inst : program.Scalar S) (pr : LemmaCore.Prim S program.Sca
       | Plain => exact hsum.elim
       | Fresh _ _ _ => exact hsum.elim
     | Sum =>
-      obtain ⟨⟨zc, rfl, -, hzs⟩, hsum⟩ := hml
+      obtain ⟨⟨zc, rfl, -, hzs, hzi⟩, hsum⟩ := hml
+      have hzc : zc.val < m' := by
+        have := hso.lt (zc, none) (by simp [kidsOf, optKid])
+        simp only at this
+        omega
+      have hzl := zeroLit_abs inst hlw pr hone P hzi hzc
       cases r with
       | Keep x =>
         rw [hsum ty hty]
         obtain ⟨sz, hzs', hsz⟩ := hzs
         obtain rfl := hsz rfl
-        exact .mfoldSumKeep hl hbsm bd' (zero zc true rfl hzs')
+        exact .mfoldSumKeep hl hbsm bd' (zero zc true rfl hzs') hzl
       | Loose u =>
         obtain ⟨⟨fam, ⟨hfam, hu⟩, hlit⟩, hty'⟩ := hsum
         rw [hty' ty hty]
         obtain ⟨sz, hzs', -⟩ := hzs
-        exact .mfoldSumLoose hl hbsm bd' (zero zc sz rfl hzs') (abs_family_get P hfam)
+        exact .mfoldSumLoose hl hbsm bd' (zero zc sz rfl hzs') hzl (abs_family_get P hfam)
           (by rw [absFamily_units_len]; exact hu) (fun t ht => by obtain ⟨a, ha, -⟩ := absFamily_term P fam u.val t ht; exact hlit a ha)
       | Plain => exact hsum.elim
       | Fresh _ _ _ => exact hsum.elim

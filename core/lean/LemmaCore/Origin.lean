@@ -3028,7 +3028,7 @@ theorem loose_fold_literal_unit (hwt : WTProgram P pr T C.root) (hps : PrimSound
         ∀ t, fam.units[u]? = some (.term t) → False := by
       cases ht with
       | mfoldPickLoose _ _ _ _ hfam hu hlit => cases hty; exact ⟨_, hfam, hu, hlit⟩
-      | mfoldSumLoose _ _ _ _ hfam hu hlit => cases hty; exact ⟨_, hfam, hu, hlit⟩
+      | mfoldSumLoose _ _ _ _ _ hfam hu hlit => cases hty; exact ⟨_, hfam, hu, hlit⟩
       | mfoldAvgLoose _ _ _ hfam hu hlit => cases hty; exact ⟨_, hfam, hu, hlit⟩
     simp only [eval, step] at hv
     obtain ⟨es, name, -, -, hk⟩ := listOp_val hv
@@ -3042,6 +3042,33 @@ theorem loose_fold_literal_unit (hwt : WTProgram P pr T C.root) (hps : PrimSound
       · cases hres
         cases hm
         exact Or.inl ⟨rfl, rfl, hlitu⟩
+
+/-- An empty sum of measures (`CORE.md` 7.10): its value is in the fallback unit of its
+family, the unit of its zero literal (`ZeroLit`). -/
+theorem empty_sum_fallback {fr : Frame S} {Γ : TyCtx K} {l : Term S} {b : Nat} {body : Term S}
+    {res : MRes} {z : Term S} {ty : Ty K}
+    (ht : Typed P pr T Γ (.mfold .sum l b body res (some z)) ty) {n : Nat}
+    (hl : (eval P pr C σ n fr l).outcome = .val (.list [])) {q : S} {F u : Nat} {w : Option (Inst S)}
+    (hv : (eval P pr C σ (n + 1) fr (.mfold .sum l b body res (some z))).outcome = .val (.meas q F u w)) :
+    ∃ fam, P.families[F]? = some fam ∧ u = fam.fallback pr := by
+  obtain ⟨F', m, own, o, fam, rfl, hfam⟩ : ∃ F', ZeroLit P pr F' z := by
+    cases ht with
+    | mfoldSumKeep _ _ _ _ hz => exact ⟨_, hz⟩
+    | mfoldSumLoose _ _ _ _ hz _ _ _ => exact ⟨_, hz⟩
+    | mfoldPickKeep hk => rcases hk with h | h <;> cases h
+    | mfoldPickLoose hk => rcases hk with h | h <;> cases h
+  simp only [eval, step] at hv
+  obtain ⟨es, name, hl', -, hk⟩ := listOp_val hv
+  rw [hl] at hl'
+  cases hl'
+  cases n with
+  | zero => simp [eval, mk] at hk
+  | succ n =>
+    simp only [eval, step] at hk
+    obtain ⟨w', hk', -⟩ := ownerA_val hk
+    obtain ⟨q', hq⟩ := sizedA_val hk'
+    cases hq
+    exact ⟨fam, hfam, rfl⟩
 
 end Loose
 

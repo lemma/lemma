@@ -806,7 +806,8 @@ theorem ranked_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.n
     have hzc : ∃ zc, z = some zc ∧ (∃ zt', P.terms.val[zc.val]? = some zt' ∧ isMeasLitP zt' = true) ∧
         ∃ sz, Sem (syns.take i.val)[zc.val]! (.measure f.val sz) ∧ (isKeepB r = true → sz = true) := by
       cases k <;> simp only [MfoldLocal] at hml
-      · exact hml.1
+      · obtain ⟨zc, h1, h2, h3, -⟩ := hml.1
+        exact ⟨zc, h1, h2, h3⟩
       · rw [hml.1] at hz; cases hz
       · rw [hml.1] at hz; cases hz
       · rw [hml.1] at hz; cases hz

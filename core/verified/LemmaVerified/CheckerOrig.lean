@@ -1640,7 +1640,7 @@ theorem mfold_origin_spec (P : program.Program S) (res : program.MRes) (body : U
     (hres : ∀ g u own, res ≠ .Fresh g u own) (hplain : res ≠ .Plain) (hb : body.val < origs.val.length)
     (hz : ∀ z, zero = some z → z.val < origs.val.length ∧ z.val < P.terms.val.length ∧
       ∀ n f u o w, P.terms.val[z.val]? = some (.MeasLit n f u o w) → ∃ fam, UnitOf P f u fam) :
-    ∃ x, check.mfold_origin P res body zero origs t = ok x ∧ ∀ o, x = .Ok o → MfoldRel origs.val body zero o res := by
+    ∃ x, check.mfold_origin res body zero origs t = ok x ∧ ∀ o, x = .Ok o → MfoldRel origs.val body zero o res := by
   cases res with
   | Plain => exact absurd rfl hplain
   | Fresh g u own => exact absurd rfl (hres g u own)
@@ -1648,25 +1648,18 @@ theorem mfold_origin_spec (P : program.Program S) (res : program.MRes) (body : U
     cases zero with
     | none => exact ⟨.Ok .Loose, rfl, fun o h => by cases h; exact ⟨rfl, fun z hz => by cases hz⟩⟩
     | some z =>
-      obtain ⟨hzl, hzt, hzu⟩ := hz z rfl
-      obtain ⟨b, hb'⟩ := literal_step_ok P z hzt (fun n f u ow w ht => hzu n f u ow w (by
-        rw [List.getElem?_eq_getElem hzt, ht]))
-      cases b with
+      obtain ⟨hzl, -, -⟩ := hz z rfl
+      cases hfz : fitsB origs.val[z.val] .Loose with
       | false =>
-        exact ⟨.Err { site := .Term z, reason := .Unsized }, by simp [check.mfold_origin, hb', reject_eq],
+        exact ⟨.Err { site := .Term z, reason := .OriginMismatch },
+          by simp [check.mfold_origin, slice_index _ _ hzl, fits_origin_eq, hfz, reject_eq],
           fun o h => by cases h⟩
       | true =>
-        cases hfz : fitsB origs.val[z.val] .Loose with
-        | false =>
-          exact ⟨.Err { site := .Term z, reason := .OriginMismatch },
-            by simp [check.mfold_origin, hb', slice_index _ _ hzl, fits_origin_eq, hfz, reject_eq],
-            fun o h => by cases h⟩
-        | true =>
-          exact ⟨.Ok .Loose, by simp [check.mfold_origin, hb', slice_index _ _ hzl, fits_origin_eq, hfz],
-            fun o h => by cases h; exact ⟨rfl, fun z' hz' => by cases hz'; rw [get!_eq _ _ hzl]; exact hfz⟩⟩
+        exact ⟨.Ok .Loose, by simp [check.mfold_origin, slice_index _ _ hzl, fits_origin_eq, hfz],
+          fun o h => by cases h; exact ⟨rfl, fun z' hz' => by cases hz'; rw [get!_eq _ _ hzl]; exact hfz⟩⟩
   | Keep k =>
     have hzo : ∀ z, zero = some z → z.val < origs.val.length := fun z h => (hz z h).1
-    have ho : check.mfold_origin P (.Keep k) body zero origs t =
+    have ho : check.mfold_origin (.Keep k) body zero origs t =
         (do
           let b1 ← check.is_several (mfoldKeepL origs.val body zero)
           if b1 then check.reject check.Origin (check.Site.Term t) check.Reason.KeptSeveral

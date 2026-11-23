@@ -101,12 +101,15 @@ pub struct Ty {
     pub base: Base,
 }
 
-/// What a primitive scalar type tells the checker: the kind of a literal and the
-/// typing of operators (`LemmaCore.PrimTyping`).
+/// What a primitive scalar type tells the checker: the kind of a literal, the typing of
+/// operators (`LemmaCore.PrimTyping`), and which scalar is the number 1.
 pub trait Scalar: Sized {
     fn kind(&self) -> ScalarKind;
     /// The result type of `op` applied to arguments of types `args`, if it applies.
     fn op_type(op: Op, args: &[Ty]) -> Option<Ty>;
+    /// Whether the scalar equals the number 1: a unit whose literal scale is 1 is its
+    /// family's fallback unit (`CORE.md` 7.10, `LemmaCore.Scale.isOne`).
+    fn is_one(&self) -> bool;
 }
 
 pub enum Lit<S> {

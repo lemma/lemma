@@ -21,6 +21,7 @@ typing always return. -/
 structure LawfulScalar (inst : program.Scalar S) : Prop where
   kind : ∀ s, ∃ k, inst.kind s = ok k
   op_type : ∀ o a, ∃ r, inst.op_type o a = ok r
+  is_one : ∀ s, ∃ b, inst.is_one s = ok b
 
 @[simp] theorem reject_eq (T : Type) (site : check.Site) (reason : check.Reason) :
     check.reject T site reason = ok (.Err ⟨site, reason⟩) := rfl
@@ -90,12 +91,18 @@ def isKeepB : program.MRes → Bool
   | .Keep _ => true
   | _ => false
 
-def MfoldLocal (P : program.Program S) (syns : List check.Syn) (syn : check.Syn) (f : Usize) (s : Bool) :
-    program.FoldKind → program.MRes → Option Usize → Prop
+/-- Term `z` is a literal of family `f` in the unit `check.fallback_unit` gives. -/
+def ZeroIn (inst : program.Scalar S) (P : program.Program S) (f z : Usize) : Prop :=
+  ∃ fam u n own w, P.families.val[f.val]? = some fam ∧ check.fallback_unit inst fam = ok u ∧
+    P.terms.val[z.val]? = some (.MeasLit n f u own w)
+
+def MfoldLocal (inst : program.Scalar S) (P : program.Program S) (syns : List check.Syn) (syn : check.Syn)
+    (f : Usize) (s : Bool) : program.FoldKind → program.MRes → Option Usize → Prop
   | .Min, r, z => z = none ∧ SumLocal P syn f s r
   | .Max, r, z => z = none ∧ SumLocal P syn f s r
   | .Sum, r, z => (∃ zc, z = some zc ∧ (∃ zt, P.terms.val[zc.val]? = some zt ∧ isMeasLitP zt = true) ∧
-      ∃ sz, Sem syns[zc.val]! (.measure f.val sz) ∧ (isKeepB r = true → sz = true)) ∧ SumLocal P syn f s r
+      (∃ sz, Sem syns[zc.val]! (.measure f.val sz) ∧ (isKeepB r = true → sz = true)) ∧ ZeroIn inst P f zc) ∧
+      SumLocal P syn f s r
   | .Avg, r, z => z = none ∧ SumLocal P syn f s r
   | _, _, _ => False
 
@@ -165,7 +172,7 @@ def TLocal (inst : program.Scalar S) (P : program.Program S) (syns : List check.
       LemmaCore.OneFam (absOp o) (args.val.map absTy) ∧ bases.val = args.val.map baseTyP ∧
       inst.op_type o (alloc.vec.Vec.deref bases) = ok (some rt) ∧ MopLocal P syns syn args.val rt r w
   | .Mfold k l b body r z => ∃ te f s, ListOp syns lists l b te ∧ Sem syns[body.val]! (.measure f.val s) ∧
-      MfoldLocal P syns syn f s k r z
+      MfoldLocal inst P syns syn f s k r z
 
 /-! ## Helpers -/
 
@@ -1379,18 +1386,185 @@ theorem sum_result_spec (P : program.Program S) (f : Usize) (sz : Bool) (r : pro
         exact ⟨_, by simp [hru, dynamic_unit_eq fam u hu.2, hd, check.measure_syn]; rfl,
           fun syn h => ⟨⟨fam, hu, litUnit_of hu.2 hd⟩, fun ty hty => by cases h; exact (sem_measure f false ty).1 hty⟩⟩
 
-theorem zero_ok_spec (P : program.Program S) (z : Option Usize) (f : Usize) (sized : Bool) (t : Usize)
-    (syns : Slice check.Syn)
+/-! ## The fallback unit of a family -/
+
+/-- `r` is the first index below `n` where `p` holds. -/
+def FirstBy (p : Nat → Prop) (n : Nat) : Option Usize → Prop
+  | some j => j.val < n ∧ p j.val ∧ ∀ k < j.val, ¬ p k
+  | none => ∀ k < n, ¬ p k
+
+theorem first_index_by {p : Nat → Prop} (i : Usize) (found : Option Usize) (h : FirstBy p i.val found)
+    (b : Bool) (hb : b = true ↔ p i.val) :
+    ∃ r, check.first_index found i b = ok r ∧ FirstBy p (i.val + 1) r := by
+  cases found with
+  | some j =>
+    obtain ⟨h1, h2, h3⟩ := h
+    exact ⟨some j, rfl, by omega, h2, h3⟩
+  | none =>
+    cases b with
+    | true => exact ⟨some i, rfl, by omega, hb.1 rfl, fun k hk => h k hk⟩
+    | false =>
+      refine ⟨none, rfl, fun k hk hp => ?_⟩
+      by_cases hk' : k = i.val
+      · subst hk'
+        exact absurd (hb.2 hp) (by simp)
+      · exact h k (by omega) hp
+
+/-- Unit `k` has the literal scale 1, by the instance's `is_one`. -/
+def OneAt (inst : program.Scalar S) (units : List (program.Scale S)) (k : Nat) : Prop :=
+  ∃ sc, units[k]? = some sc ∧ check.is_one_scale inst sc = ok true
+
+/-- Unit `k` has a literal scale. -/
+def LitAt (units : List (program.Scale S)) (k : Nat) : Prop :=
+  ∃ sc, units[k]? = some sc ∧ isTermL sc = false
+
+theorem is_one_scale_ok (inst : program.Scalar S) (hl : LawfulScalar inst) (sc : program.Scale S) :
+    ∃ b, check.is_one_scale inst sc = ok b := by
+  cases sc with
+  | Lit s => exact hl.is_one s
+  | Term t => exact ⟨false, rfl⟩
+
+theorem first_one_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (units : Slice (program.Scale S)) :
+    ∃ r, check.first_one inst units = ok r ∧ FirstBy (OneAt inst units.val) units.val.length r := by
+  unfold check.first_one check.first_one_loop
+  obtain ⟨st, hlp, hi⟩ := index_inv (fun p => check.first_one_loop.body inst units p.1 p.2) units.val.length id
+    (fun i found => FirstBy (OneAt inst units.val) i found)
+    (by
+      intro i st hi hinv
+      have hi' : i < Slice.len units := hi
+      obtain ⟨j, hj, hjv⟩ := succ_ok i units.val.length hi (by scalar_tac)
+      obtain ⟨b, hb⟩ := is_one_scale_ok inst hl (units.val[i.val]'hi)
+      obtain ⟨r, hr, hr'⟩ := first_index_by i st hinv b (by
+        constructor
+        · intro h
+          subst h
+          exact ⟨_, List.getElem?_eq_getElem hi, hb⟩
+        · intro ⟨sc, hsc, h⟩
+          rw [List.getElem?_eq_getElem hi, Option.some.injEq] at hsc
+          subst hsc
+          rw [hb] at h
+          simpa using h)
+      refine ⟨r, j, ?_, hjv, hr'⟩
+      simp only [check.first_one_loop.body, hi', ite_true, slice_index units i hi, bind_ok]
+      rw [hb, bind_ok, hr, bind_ok, hj, bind_ok])
+    (by
+      intro i st hi
+      have : ¬ (i < Slice.len units) := by simp; omega
+      simp [check.first_one_loop.body, this])
+    0#usize none (fun k hk => by simp at hk) (by simp)
+  exact ⟨st, hlp, hi⟩
+
+theorem first_literal_spec (units : Slice (program.Scale S)) :
+    ∃ r, check.first_literal units = ok r ∧ FirstBy (LitAt units.val) units.val.length r := by
+  unfold check.first_literal check.first_literal_loop
+  obtain ⟨st, hlp, hi⟩ := index_inv (fun p => check.first_literal_loop.body units p.1 p.2) units.val.length id
+    (fun i found => FirstBy (LitAt units.val) i found)
+    (by
+      intro i st hi hinv
+      have hi' : i < Slice.len units := hi
+      obtain ⟨j, hj, hjv⟩ := succ_ok i units.val.length hi (by scalar_tac)
+      obtain ⟨r, hr, hr'⟩ := first_index_by i st hinv (decide ¬ isTermL (units.val[i.val]'hi) = true) (by
+        constructor
+        · intro h
+          exact ⟨_, List.getElem?_eq_getElem hi, by simpa using h⟩
+        · intro ⟨sc, hsc, h⟩
+          rw [List.getElem?_eq_getElem hi, Option.some.injEq] at hsc
+          subst hsc
+          simp [h])
+      refine ⟨r, j, ?_, hjv, hr'⟩
+      simp only [check.first_literal_loop.body, hi', ite_true, slice_index units i hi, bind_ok, is_term_scale_eq]
+      rw [hr, bind_ok, hj, bind_ok])
+    (by
+      intro i st hi
+      have : ¬ (i < Slice.len units) := by simp; omega
+      simp [check.first_literal_loop.body, this])
+    0#usize none (fun k hk => by simp at hk) (by simp)
+  exact ⟨st, hlp, hi⟩
+/-- The instance's `is_one` decides the literal 1 of `pr` (`LemmaCore.Scale.isOne`). -/
+def OneOK (inst : program.Scalar S) (pr : LemmaCore.Prim S program.ScalarKind) : Prop :=
+  ∀ s b, inst.is_one s = ok b → b = (LemmaCore.Scale.lit s).isOne pr
+
+theorem findIdx_firstBy {α : Type} (l : List α) (q : α → Bool) (p : Nat → Prop)
+    (hpq : ∀ k (h : k < l.length), p k ↔ q l[k] = true) (r : Option Usize) (h : FirstBy p l.length r) :
+    l.findIdx? q = r.map (·.val) := by
+  cases r with
+  | some j =>
+    obtain ⟨h1, h2, h3⟩ := h
+    rw [Option.map_some, List.findIdx?_eq_some_iff_getElem]
+    exact ⟨h1, (hpq _ h1).1 h2, fun k hk hq => h3 k hk ((hpq k (by omega)).2 hq)⟩
+  | none =>
+    rw [Option.map_none, List.findIdx?_eq_none_iff]
+    intro x hx
+    obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hx
+    cases hq : q l[k]
+    · rfl
+    · exact absurd ((hpq k hk).2 hq) (h k hk)
+
+/-- What `check.fallback_unit` gives (`LemmaCore.Family.fallback`): the first unit of scale 1,
+else the first unit with a literal scale, else the first unit. -/
+def FallbackL (inst : program.Scalar S) (units : List (program.Scale S)) (u : Usize) : Prop :=
+  FirstBy (OneAt inst units) units.length (some u) ∨
+  (FirstBy (OneAt inst units) units.length none ∧ FirstBy (LitAt units) units.length (some u)) ∨
+  (FirstBy (OneAt inst units) units.length none ∧ FirstBy (LitAt units) units.length none ∧ u.val = 0)
+
+theorem fallback_unit_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (fam : program.Family S) :
+    ∃ u, check.fallback_unit inst fam = ok u ∧ FallbackL inst fam.units.val u := by
+  obtain ⟨r1, h1, hr1⟩ := first_one_spec inst hl (alloc.vec.Vec.deref fam.units)
+  obtain ⟨r2, h2, hr2⟩ := first_literal_spec (alloc.vec.Vec.deref fam.units)
+  simp only [deref_val] at hr1 hr2
+  unfold check.fallback_unit
+  cases r1 with
+  | some u => exact ⟨u, by simp only [h1, bind_ok], Or.inl hr1⟩
+  | none =>
+    cases r2 with
+    | some u => exact ⟨u, by simp only [h1, h2, bind_ok, core.option.Option.unwrap_or_some], Or.inr (Or.inl ⟨hr1, hr2⟩)⟩
+    | none => exact ⟨0#usize, by simp only [h1, h2, bind_ok, core.option.Option.unwrap_or_none], Or.inr (Or.inr ⟨hr1, hr2, rfl⟩)⟩
+
+theorem zero_unit_ok_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (P : program.Program S)
+    (z f : Usize) (hz : z.val < P.terms.val.length) :
+    ∃ x, check.zero_unit_ok inst P z f = ok x ∧ (x = .Ok () → ZeroIn inst P f z) := by
+  unfold check.zero_unit_ok
+  obtain ⟨r, hr, hri⟩ := family_of_spec P f z
+  cases r with
+  | Err e => exact ⟨_, by simp [hr]; rfl, fun h => by cases h⟩
+  | Ok fam =>
+    have hfam := hri fam rfl
+    obtain ⟨u, hu, -⟩ := fallback_unit_spec inst hl fam
+    have hin : ∃ b, check.in_fallback_unit inst P fam z f = ok b ∧
+        (b = true → ∃ n own w, P.terms.val[z.val]? = some (.MeasLit n f u own w)) := by
+      unfold check.in_fallback_unit
+      rw [vec_index _ _ hz]
+      simp only [bind_ok]
+      cases ht : P.terms.val[z.val]
+      case MeasLit n f' u' own w =>
+        by_cases hf : f' = f
+        · subst hf
+          refine ⟨decide (u' = u), by simp [hu], fun h => ?_⟩
+          have hu' : u' = u := by simpa using h
+          subst hu'
+          exact ⟨n, own, w, by rw [List.getElem?_eq_getElem hz, ht]⟩
+        · exact ⟨false, by simp [hf], fun h => by cases h⟩
+      all_goals exact ⟨false, rfl, fun h => by cases h⟩
+    obtain ⟨b, hb, hbi⟩ := hin
+    cases b with
+    | false => exact ⟨_, by simp [hr, hb]; rfl, fun h => by cases h⟩
+    | true =>
+      obtain ⟨n, own, w, ht⟩ := hbi rfl
+      exact ⟨.Ok (), by simp [hr, hb], fun _ => ⟨fam, u, n, own, w, hfam, hu, ht⟩⟩
+
+theorem zero_ok_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (P : program.Program S) (z : Option Usize)
+    (f : Usize) (sized : Bool) (t : Usize) (syns : Slice check.Syn)
     (hz : ∀ c, z = some c → c.val < syns.val.length) (hzP : ∀ c, z = some c → c.val < P.terms.val.length) :
-    ∃ x, check.zero_ok P z f sized t syns = ok x ∧ (x = .Ok () → ∃ zc, z = some zc ∧
+    ∃ x, check.zero_ok inst P z f sized t syns = ok x ∧ (x = .Ok () → ∃ zc, z = some zc ∧
       (∃ zt, P.terms.val[zc.val]? = some zt ∧ isMeasLitP zt = true) ∧
-      ∃ sz, Sem syns.val[zc.val]! (.measure f.val sz) ∧ (sized = true → sz = true)) := by
+      (∃ sz, Sem syns.val[zc.val]! (.measure f.val sz) ∧ (sized = true → sz = true)) ∧ ZeroIn inst P f zc) := by
   unfold check.zero_ok
   cases z with
   | none => exact ⟨_, by simp; rfl, fun h => by cases h⟩
   | some zc =>
     have hc := hz zc rfl
     have hcP := hzP zc rfl
+    obtain ⟨y, hy, hyi⟩ := zero_unit_ok_spec inst hl P zc f hcP
     cases hm : isMeasLitP P.terms.val[zc.val] with
     | false => exact ⟨_, by simp [vec_index _ _ hcP, is_meas_lit_eq, hm]; rfl, fun h => by cases h⟩
     | true =>
@@ -1408,13 +1582,14 @@ theorem zero_ok_spec (P : program.Program S) (z : Option Usize) (f : Usize) (siz
             refine ⟨.Err ⟨.Term zc, .TypeMismatch⟩, ?_, fun h => by cases h⟩
             simp [vec_index _ _ hcP, is_meas_lit_eq, hm, slice_index syns zc hc, check.measure_ty, hb, hb2]
           | true =>
-            refine ⟨.Ok (), ?_, fun _ => ⟨zc, rfl, ⟨_, List.getElem?_eq_getElem hcP, hm⟩, false, ?_, fun h => by cases h⟩⟩
-            · simp [vec_index _ _ hcP, is_meas_lit_eq, hm, slice_index syns zc hc, check.measure_ty, hb, hb2]
+            refine ⟨y, ?_, fun h => ⟨zc, rfl, ⟨_, List.getElem?_eq_getElem hcP, hm⟩, ⟨false, ?_, fun h => by cases h⟩,
+              hyi h⟩⟩
+            · simp [vec_index _ _ hcP, is_meas_lit_eq, hm, slice_index syns zc hc, check.measure_ty, hb, hb2, hy]
             rw [get!_eq _ _ hc]
             simpa [absTy, wrap, absBase] using hbi2 rfl
       | true =>
-        refine ⟨_, by simp [vec_index _ _ hcP, is_meas_lit_eq, hm, slice_index syns zc hc, check.measure_ty, hb]; rfl,
-          fun _ => ⟨zc, rfl, ⟨_, List.getElem?_eq_getElem hcP, hm⟩, true, ?_, fun _ => rfl⟩⟩
+        refine ⟨y, by simp [vec_index _ _ hcP, is_meas_lit_eq, hm, slice_index syns zc hc, check.measure_ty, hb, hy],
+          fun h => ⟨zc, rfl, ⟨_, List.getElem?_eq_getElem hcP, hm⟩, ⟨true, ?_, fun _ => rfl⟩, hyi h⟩⟩
         rw [get!_eq _ _ hc]
         simpa [absTy, wrap, absBase] using hbi rfl
 
@@ -1451,11 +1626,11 @@ theorem fold_family_spec (k : program.FoldKind) (body : Usize) (z : Option Usize
       obtain ⟨r, hr⟩ := hzf
       exact ⟨r, by simp [slice_index syns body hb, ho, he, hr], fun f b _ => hs f b⟩
 
-theorem type_mfold_spec (P : program.Program S) (k : program.FoldKind) (body : Usize) (r : program.MRes)
+theorem type_mfold_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (P : program.Program S) (k : program.FoldKind) (body : Usize) (r : program.MRes)
     (z : Option Usize) (t : Usize) (syns : Slice check.Syn) (hb : body.val < syns.val.length)
     (hz : ∀ c, z = some c → c.val < syns.val.length) (hzP : ∀ c, z = some c → c.val < P.terms.val.length) :
-    ∃ x, check.type_mfold P k body r z t syns = ok x ∧ ∀ syn, x = .Ok syn →
-      ∃ f s, Sem syns.val[body.val]! (.measure f.val s) ∧ MfoldLocal P syns.val syn f s k r z := by
+    ∃ x, check.type_mfold inst P k body r z t syns = ok x ∧ ∀ syn, x = .Ok syn →
+      ∃ f s, Sem syns.val[body.val]! (.measure f.val s) ∧ MfoldLocal inst P syns.val syn f s k r z := by
   unfold check.type_mfold
   obtain ⟨o, ho, hoi⟩ := fold_family_spec k body z syns hb hz
   cases o with
@@ -1485,7 +1660,7 @@ theorem type_mfold_spec (P : program.Program S) (k : program.FoldKind) (body : U
         exact ⟨rs, by simp [ho, hzn, hrs], fun syn h =>
           ⟨f, sz, hs, by cases z <;> simp_all, hrsi syn h⟩⟩
     | Sum =>
-      obtain ⟨rz, hrz, hrzi⟩ := zero_ok_spec P z f (isKeepB r) t syns hz hzP
+      obtain ⟨rz, hrz, hrzi⟩ := zero_ok_spec inst hl P z f (isKeepB r) t syns hz hzP
       cases rz with
       | Err e => exact ⟨_, by simp [ho, hrz]; rfl, fun syn h => by cases h⟩
       | Ok u =>
@@ -1771,7 +1946,7 @@ theorem type_term_spec (inst : program.Scalar S) (hl : LawfulScalar inst) (P : p
     cases x with
     | Err e => exact ⟨_, by simp [check.type_term, hx]; rfl, fun syn h => by cases h⟩
     | Ok te =>
-      obtain ⟨r1, hr1, hi1⟩ := type_mfold_spec P k body r z t syns hbd hz
+      obtain ⟨r1, hr1, hi1⟩ := type_mfold_spec inst hl P k body r z t syns hbd hz
         (fun c hc => by have := hz c hc; omega)
       exact ⟨r1, by simp [check.type_term, hx, hr1], fun syn h => by
         obtain ⟨f, s, h1, h2⟩ := hi1 syn h

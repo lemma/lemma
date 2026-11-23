@@ -204,14 +204,32 @@ theorem entry_own (hok : TableIs plan request pending t) {e : Entry}
     OutcomeIs plan.program t.frames.val (keyAt plan.program t.frames.val e.place)
       e.analysis.outcome n.ty := hok.typed e he n hn
 
+/-- 7.13: the values of the term are values of the type, in any scope. -/
+def HasValues (p : Program) (e : Usize) (T : Ty) : Prop :=
+  ∃ node, p.terms.val[e.val]? = some node ∧ ListFits node.ty.list T.list ∧
+    BaseWithin node.ty.base T.base
+
+theorem hasType_values {p : Program} {e : Usize} {T : Ty} (h : HasType p e T) :
+    HasValues p e T := by
+  obtain ⟨n, hn, hs⟩ := h
+  exact ⟨n, hn, hs.1, .fits hs.2⟩
+
+/-- The entry of a place below another has an outcome there of a type that its values are within. -/
+theorem entry_within (hok : TableIs plan request pending t) {e : Entry}
+    (he : e ∈ t.entries.val) {T : Ty} (hT : HasValues plan.program e.place.term T) {k : Key}
+    (hb : (keyAt plan.program t.frames.val e.place).Below k)
+    (hi : Rowless T ∨ (keyAt plan.program t.frames.val e.place).inst = k.inst) :
+    OutcomeIs plan.program t.frames.val k e.analysis.outcome T := by
+  obtain ⟨n, hn, hl, hw⟩ := hT
+  exact fun v hv => (hok.typed e he n hn v hv).within (fun _ hx => hx.trans hb) hl hw hi
+
 /-- The entry of a place below another has an outcome of a greater type there. -/
 theorem entry_typed (hok : TableIs plan request pending t) {e : Entry}
     (he : e ∈ t.entries.val) {T : Ty} (hT : HasType plan.program e.place.term T) {k : Key}
     (hb : (keyAt plan.program t.frames.val e.place).Below k)
     (hi : Rowless T ∨ (keyAt plan.program t.frames.val e.place).inst = k.inst) :
-    OutcomeIs plan.program t.frames.val k e.analysis.outcome T := by
-  obtain ⟨n, hn, hsub⟩ := hT
-  exact (hok.typed e he n hn).lift (fun _ hx => hx.trans hb) hsub hi
+    OutcomeIs plan.program t.frames.val k e.analysis.outcome T :=
+  entry_within hok he (hasType_values hT) hb hi
 
 theorem entry_kind (hok : TableIs plan request pending t) {e : Entry}
     (he : e ∈ t.entries.val) {k : Rules.Kind} (hT : HasKind plan.program e.place.term k) :
@@ -308,7 +326,7 @@ theorem field_valid (hs : Setting plan request owners) {φ : Usize} {inst : Fram
 theorem following_spec (h : At plan request owners pending t place frame node scope) {pl : Place}
     (hv : Valid plan.program t.frames.val pl)
     (hb : (keyAt plan.program t.frames.val pl).Below (keyAt plan.program t.frames.val place))
-    (hT : HasType plan.program pl.term node.ty)
+    (hT : HasValues plan.program pl.term node.ty)
     (hi : Rowless node.ty ∨ (keyAt plan.program t.frames.val pl).inst =
       (keyAt plan.program t.frames.val place).inst)
     (hst : hasFrames state = false)
@@ -334,7 +352,7 @@ theorem following_spec (h : At plan request owners pending t place frame node sc
     step as ⟨rs, hrs⟩
     have hmem := List.mem_of_getElem? he
     refine ⟨h.ok.wf e' hmem, ?_, [(pl, true)], ?_, fun α hα => hrule α _ _ ⟨?_, rfl⟩⟩
-    · exact entry_typed h.ok hmem (hp ▸ hT) (hp ▸ hb) (hp ▸ hi)
+    · exact entry_within h.ok hmem (hp ▸ hT) (hp ▸ hb) (hp ▸ hi)
     · have := (Reads.nil t.entries.val).push he true
       rw [hp] at this
       simpa [hrs] using this

@@ -350,6 +350,29 @@ theorem label_place_spec (hs : Setting plan request owners) {φ : Usize} {inst :
     simp only
     exact field_place_spec h1 h2 h3 (by rw [hu]; exact hg)
 
+/-- 6.3: the values of a type of a definition are values of the type it is lifted to. -/
+theorem lift_within {p : Program} {e : Usize} {definition : Definition} {T T' : Ty}
+    (h : LiftFits p e definition T T') :
+    ListFits T.list T'.list ∧ BaseWithin T.base T'.base ∧ Rowless T' := by
+  unfold LiftFits at h
+  split at h
+  · next m hm =>
+    obtain ⟨hl, m', hm', hu, ho⟩ := h
+    refine ⟨hl, ?_, fun d hd => by rw [hm'] at hd; cases hd⟩
+    rw [hm, hm']
+    refine .measure hu.1 ?_
+    unfold LiftOwned at ho
+    split at ho
+    · next path hpath =>
+      rw [hpath]
+      rcases ho with ho | ⟨path', before, after, ho, hd, -⟩
+      · rw [ho]
+        exact .several
+      · rw [ho]
+        exact .by' hd
+    · exact ownedFits_within ho
+  · exact ⟨h.1.1, .fits h.1.2, h.2⟩
+
 theorem project_spec (h : At plan request owners pending t place frame node scope) {a label : Usize}
     {ds : alloc.vec.Vec Usize} (ht : node.term = .Project a label ds)
     (hst : hasFrames state = false) :
@@ -429,7 +452,8 @@ theorem project_spec (h : At plan request owners pending t place frame node scop
         simpa [instanceOf, reading, out, val, item, hval] using hii
       subst hii'
       rw [hxp, hinst'] at hlater
-      obtain ⟨definition, f, hdef, hfo, hsubT, hrow⟩ := hfields d hd
+      obtain ⟨definition, f, hdef, hfo, hlift⟩ := hfields d hd
+      obtain ⟨hlist, hwithin, hrow⟩ := lift_within hlift
       obtain ⟨definition', f', hdef', hfo', hrank'⟩ := hrk d hd
       rw [hdef] at hdef'
       have e1 := Option.some.inj hdef'
@@ -501,8 +525,8 @@ theorem project_spec (h : At plan request owners pending t place frame node scop
         step as ⟨v2, hv2⟩
         refine ⟨hrw, ?_, [(⟨place.frame, a⟩, true), (⟨i', f.2.2⟩, true)], ?_, fun α hα => ?_⟩
         · rw [hro]
-          exact ((h.ok.typed y' hymem n (by rw [hyp]; exact hn)).subtype hnT).lift
-            (fun _ hx => hx.trans (hyp ▸ hfb)) hsubT (.inl hrow)
+          exact fun v hv => ((h.ok.typed y' hymem n (by rw [hyp]; exact hn)).subtype hnT v hv).within
+            (fun _ hx => hx.trans (hyp ▸ hfb)) hlist hwithin (.inl hrow)
         · have h2 := hread1.push hy true
           rw [hyp] at h2
           simpa [hv2, hv1] using h2

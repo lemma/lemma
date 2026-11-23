@@ -76,7 +76,7 @@ theorem read_spec (h : At plan request owners pending t place frame node scope) 
     rw [hinst] at e1
     obtain rfl := Option.some.inj e1
     obtain ⟨hb, hi⟩ := h.below hinst e2 hbelow
-    refine following_spec h hv hb ⟨n, hn, subtype_trans hns hsub⟩ (.inr hi) hst ?_
+    refine following_spec h hv hb (hasType_values ⟨n, hn, subtype_trans hns hsub⟩) (.inr hi) hst ?_
     intro α a reads hfol
     rw [ht]
     exact ⟨frame, definition, f, h.frameAt, definitionAt_of hinst hat hsd, hf, hfol⟩
@@ -130,7 +130,7 @@ theorem implicit_spec (h : At plan request owners pending t place frame node sco
       exact ⟨frame, .Place pl, h.frameAt, hb', hfol⟩
   step with hbp as ⟨pl, h1, h2, h3, h4⟩
   obtain ⟨n, hn, hns⟩ := h3
-  exact following_spec h h1 h2 ⟨n, hn, subtype_trans hns hsub⟩ (.inl hrow) hst h4
+  exact following_spec h h1 h2 (hasType_values ⟨n, hn, subtype_trans hns hsub⟩) (.inl hrow) hst h4
 
 /-- 7.9: a variable. -/
 theorem binder_spec (h : At plan request owners pending t place frame node scope) {k : Usize}
@@ -171,7 +171,7 @@ theorem binder_spec (h : At plan request owners pending t place frame node scope
     obtain ⟨n, hn, hnl, hnb⟩ := hpl.typed
     have hlist := (listFits_none hsub.1).mp hl
     refine following_spec h hpl.valid (hpl.below.atMost hatMost)
-      ⟨n, hn, ⟨by rw [hnl, hlist]; trivial, baseFits_trans hnb hsub.2⟩⟩ ?_ hst ?_
+      ⟨n, hn, by rw [hnl, hlist]; trivial, baseWithin_trans hnb (.fits hsub.2)⟩ ?_ hst ?_
     · by_cases hr : Rowless node.ty
       · exact .inl hr
       · right

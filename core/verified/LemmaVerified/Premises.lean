@@ -401,10 +401,12 @@ theorem within_check_spec {p : Program} (hp : Sized p) (scope : Usize) (T : Ty)
   rw [hw, bind_ok]
   exact and_spec (is_well_formed_spec hwithin T) fun _ => hy
 
-/-- 6.4: the path of the origin of the type of a parameter is a term of the definition. -/
+/-- 6.4: the owner of a parameter is a term of the definition that the path of the origin of its
+type evaluates to, and there is none without a path. -/
 theorem owner_typed_spec (p : Program) (x : Parameter) (scope : Usize) :
-    planning.owner_typed p x scope ⦃ b => b = true ↔ ∀ m path, measureOf x.declared = some m →
-      m.owned = .By path → ∃ e, x.owner = some e ∧ HasScope p e scope ∧ OwnerSpells p e path ⦄ := by
+    planning.owner_typed p x scope ⦃ b => b = true ↔ ∀ m, measureOf x.declared = some m →
+      (∀ path, m.owned = .By path → ∃ e, x.owner = some e ∧ HasScope p e scope ∧
+        OwnerSpells p e path) ∧ (¬ IsBy m.owned → x.owner = none) ⦄ := by
   unfold planning.owner_typed
   step as ⟨o, ho⟩
   rw [← ho]
@@ -412,33 +414,20 @@ theorem owner_typed_spec (p : Program) (x : Parameter) (scope : Usize) :
   | none => simp
   | some m =>
     unfold planning.owner_spelled
-    simp only [Option.some.injEq]
-    cases hm : m.owned with
+    simp only [Option.some.injEq, forall_eq']
+    cases m.owned with
     | By path =>
       unfold planning.path_spelled
+      simp only [Owned.By.injEq, forall_eq', IsBy, exists_eq', not_true_eq_false, false_imp_iff,
+        and_true]
       cases x.owner with
-      | none =>
-        simp only [spec_ok, Bool.false_eq_true, false_iff]
-        intro h
-        obtain ⟨e, he, -⟩ := h m path rfl hm
-        simp at he
+      | none => simp
       | some e =>
         refine spec_mono (and_spec (has_scope_spec p e scope) fun _ =>
           owner_spells_spec p e path) fun b hb => ?_
         rw [hb]
-        constructor
-        · rintro h m' path' rfl hp
-          rw [hm] at hp
-          injection hp with hp
-          exact ⟨e, rfl, hp ▸ h⟩
-        · intro h
-          obtain ⟨e', he, h⟩ := h m path rfl hm
-          rwa [Option.some.inj he]
-    | _ =>
-      simp only [spec_ok, true_iff]
-      rintro m' path' rfl hp
-      rw [hm] at hp
-      simp at hp
+        simp
+    | _ => simp [IsBy]
 
 theorem parameters_typed_spec {p : Program} (hp : Sized p) (scope : Usize)
     (xs : Slice Parameter) : planning.parameters_typed p scope xs

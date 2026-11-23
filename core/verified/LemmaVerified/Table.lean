@@ -140,13 +140,26 @@ inductive ItemIs (p : Program) (frames : List Frame) (inst : Nat) : Item → Bas
   | measure {v T} : v.family = T.family → Exact v.magnitude → OwnerIs p frames v.owner T.owned →
       ItemIs p frames inst (.Measure v) (.Measure T)
 
+/-- The owners of the values of an origin are owners of the other: equal paths are not asked for, as
+a path says which instance only in its own scope. -/
+inductive OwnedWithin : Owned → Owned → Prop
+  | none : OwnedWithin .None .None
+  | by' {a b} : (∀ d ∈ a.definitions.val, d ∈ b.definitions.val) → OwnedWithin (.By a) (.By b)
+  | several {a} : OwnedWithin a .Several
+
+/-- The values of a type, in any scope, are values of the other. -/
+inductive BaseWithin : Base → Base → Prop
+  | fits {a b} : BaseFits a b → BaseWithin a b
+  | measure {a b} : a.family = b.family → OwnedWithin a.owned b.owned →
+      BaseWithin (.Measure a) (.Measure b)
+
 /-- A place whose value is an element, of a type, of a list at a key. -/
 structure PlaceIs (p : Program) (frames : List Frame) (key : Key) (pl : Place) (T : Base) :
     Prop where
   valid : Valid p frames pl
   below : (keyAt p frames pl).Below key
   typed : ∃ node, p.terms.val[pl.term.val]? = some node ∧ node.ty.list = none ∧
-    BaseFits node.ty.base T
+    BaseWithin node.ty.base T
   row : ∀ d, T = .Row d → (keyAt p frames pl).inst = key.inst
 
 /-- An element, of a type, of a list at a key. -/
@@ -181,10 +194,12 @@ theorem baseKind_fits {a b : Base} (h : BaseFits a b) : baseKind a = baseKind b 
 theorem listFits_none {a b : Option Usize} (h : ListFits a b) : a = none ↔ b = none := by
   cases a <;> cases b <;> simp_all [ListFits]
 
-theorem lengthOf_subtype {T T' : Ty} (h : Subtype T T') : lengthOf T ≤ lengthOf T' := by
-  have := h.1
+theorem lengthOf_fits {T T' : Ty} (h : ListFits T.list T'.list) : lengthOf T ≤ lengthOf T' := by
   unfold lengthOf
   cases hT : T.list <;> cases hT' : T'.list <;> simp_all [ListFits]
+
+theorem lengthOf_subtype {T T' : Ty} (h : Subtype T T') : lengthOf T ≤ lengthOf T' :=
+  lengthOf_fits h.1
 
 theorem kindOfType_subtype {T T' : Ty} (h : Subtype T T') : kindOfType T = kindOfType T' := by
   unfold kindOfType
@@ -209,13 +224,27 @@ theorem unitsFit_trans {a b c : MeasureType} (h : UnitsFit a b) (h' : UnitsFit b
 theorem measureFits_trans {a b c : MeasureType} (h : MeasureFits a b) (h' : MeasureFits b c) :
     MeasureFits a c := ⟨unitsFit_trans h.1 h'.1, ownedFits_trans h.2 h'.2⟩
 
-theorem OwnerIs.lift {p : Program} {frames : List Frame} {o : Option Usize} {a b : Owned}
-    (h : OwnerIs p frames o a) (hf : OwnedFits a b) : OwnerIs p frames o b := by
+theorem ownedFits_within {a b : Owned} (h : OwnedFits a b) : OwnedWithin a b := by
+  cases h with
+  | none => exact .none
+  | by' hp => exact .by' hp.2.2
+  | several => exact .several
+
+theorem ownedWithin_trans {a b c : Owned} (h : OwnedWithin a b) (h' : OwnedWithin b c) :
+    OwnedWithin a c := by
+  cases h' with
+  | none => exact h
+  | several => exact .several
+  | by' hp' => cases h with
+    | by' hp => exact .by' fun d hd => hp' d (hp d hd)
+
+theorem OwnerIs.within {p : Program} {frames : List Frame} {o : Option Usize} {a b : Owned}
+    (h : OwnerIs p frames o a) (hf : OwnedWithin a b) : OwnerIs p frames o b := by
   cases hf with
   | none => exact h
   | by' hp =>
     obtain ⟨w, f, d, h1, h2, h3, h4⟩ := h
-    exact ⟨w, f, d, h1, h2, h3, hp.2.2 d h4⟩
+    exact ⟨w, f, d, h1, h2, h3, hp d h4⟩
   | several =>
     intro w hw
     cases a with
@@ -226,6 +255,9 @@ theorem OwnerIs.lift {p : Program} {frames : List Frame} {o : Option Usize} {a b
       obtain rfl := Option.some.inj hw
       exact ⟨f, d, h2, h3⟩
     | Several => exact h w hw
+
+theorem OwnerIs.lift {p : Program} {frames : List Frame} {o : Option Usize} {a b : Owned}
+    (h : OwnerIs p frames o a) (hf : OwnedFits a b) : OwnerIs p frames o b := h.within (ownedFits_within hf)
 
 theorem baseFits_trans {a b c : Base} (h : BaseFits a b) (h' : BaseFits b c) : BaseFits a c := by
   cases h with
@@ -239,6 +271,18 @@ theorem baseFits_trans {a b c : Base} (h : BaseFits a b) (h' : BaseFits b c) : B
     | instance' hs' => exact .rowInstance (hs' _ hm)
   | measure hm => cases h' with
     | measure hm' => exact .measure (measureFits_trans hm hm')
+
+theorem baseWithin_trans {a b c : Base} (h : BaseWithin a b) (h' : BaseWithin b c) :
+    BaseWithin a c := by
+  cases h with
+  | fits h => cases h' with
+    | fits h' => exact .fits (baseFits_trans h h')
+    | measure hf' ho' => cases h with
+      | measure hm => exact .measure (hm.1.1.trans hf') (ownedWithin_trans (ownedFits_within hm.2) ho')
+  | measure hf ho => cases h' with
+    | fits h' => cases h' with
+      | measure hm => exact .measure (hf.trans hm.1.1) (ownedWithin_trans ho (ownedFits_within hm.2))
+    | measure hf' ho' => exact .measure (hf.trans hf') (ownedWithin_trans ho ho')
 
 /-- A value of a type is one of a greater type, read elsewhere: in the same instance, or at a type
 without rows. -/
@@ -260,36 +304,66 @@ theorem ItemIs.lift {p : Program} {frames : List Frame} {i i' : Nat} {v : Item} 
   | measure hfam hr ho => cases hs with
     | measure hm => exact .measure (hfam.trans hm.1.1) hr (ho.lift hm.2)
 
-theorem PlaceIs.lift {p : Program} {frames : List Frame} {k k' : Key} {pl : Place} {T T' : Base}
-    (h : PlaceIs p frames k pl T) (hk : ∀ x : Key, x.Below k → x.Below k') (hs : BaseFits T T')
+theorem ItemIs.within {p : Program} {frames : List Frame} {i i' : Nat} {v : Item} {T T' : Base}
+    (h : ItemIs p frames i v T) (hs : BaseWithin T T') (hi : (∀ d, T' ≠ .Row d) ∨ i = i') :
+    ItemIs p frames i' v T' := by
+  cases hs with
+  | fits hs => exact h.lift hs hi
+  | measure hf ho => cases h with
+    | boolean hk => simp [baseKind] at hk
+    | number hk => simp [baseKind] at hk
+    | ratio hk => simp [baseKind] at hk
+    | measure hfam hr hown => exact .measure (hfam.trans hf) hr (hown.within ho)
+
+theorem PlaceIs.within {p : Program} {frames : List Frame} {k k' : Key} {pl : Place} {T T' : Base}
+    (h : PlaceIs p frames k pl T) (hk : ∀ x : Key, x.Below k → x.Below k') (hs : BaseWithin T T')
     (hi : (∀ d, T' ≠ .Row d) ∨ k.inst = k'.inst) : PlaceIs p frames k' pl T' where
   valid := h.valid
   below := hk _ h.below
   typed := by
     obtain ⟨node, hn, hl, hb⟩ := h.typed
-    exact ⟨node, hn, hl, baseFits_trans hb hs⟩
+    exact ⟨node, hn, hl, baseWithin_trans hb hs⟩
   row d hd := by
     subst hd
     rcases hi with hi | hi
     · exact absurd rfl (hi d)
     · cases hs with
-      | row => rw [h.row d rfl, hi]
+      | fits hs => cases hs with
+        | row => rw [h.row d rfl, hi]
+
+theorem PlaceIs.lift {p : Program} {frames : List Frame} {k k' : Key} {pl : Place} {T T' : Base}
+    (h : PlaceIs p frames k pl T) (hk : ∀ x : Key, x.Below k → x.Below k') (hs : BaseFits T T')
+    (hi : (∀ d, T' ≠ .Row d) ∨ k.inst = k'.inst) : PlaceIs p frames k' pl T' :=
+  h.within hk (.fits hs) hi
+
+theorem ElementIs.within {p : Program} {frames : List Frame} {k k' : Key} {e : Element}
+    {T T' : Base} (h : ElementIs p frames k e T) (hk : ∀ x : Key, x.Below k → x.Below k')
+    (hs : BaseWithin T T') (hi : (∀ d, T' ≠ .Row d) ∨ k.inst = k'.inst) :
+    ElementIs p frames k' e T' := by
+  cases h with
+  | ready h => exact .ready (h.within hs hi)
+  | place h => exact .place (h.within hk hs hi)
 
 theorem ElementIs.lift {p : Program} {frames : List Frame} {k k' : Key} {e : Element} {T T' : Base}
     (h : ElementIs p frames k e T) (hk : ∀ x : Key, x.Below k → x.Below k') (hs : BaseFits T T')
-    (hi : (∀ d, T' ≠ .Row d) ∨ k.inst = k'.inst) : ElementIs p frames k' e T' := by
+    (hi : (∀ d, T' ≠ .Row d) ∨ k.inst = k'.inst) : ElementIs p frames k' e T' :=
+  h.within hk (.fits hs) hi
+
+/-- A value of a type is one of another that its values are within. -/
+theorem ValueIs.within {p : Program} {frames : List Frame} {k k' : Key} {v : Value} {T T' : Ty}
+    (h : ValueIs p frames k v T) (hk : ∀ x : Key, x.Below k → x.Below k')
+    (hl : ListFits T.list T'.list) (hb : BaseWithin T.base T'.base)
+    (hi : Rowless T' ∨ k.inst = k'.inst) : ValueIs p frames k' v T' := by
   cases h with
-  | ready h => exact .ready (h.lift hs hi)
-  | place h => exact .place (h.lift hk hs hi)
+  | item hn h => exact .item ((listFits_none hl).mp hn) (h.within hb hi)
+  | list hn hlen h =>
+    exact .list (fun h => hn ((listFits_none hl).mpr h)) (hlen.trans (lengthOf_fits hl))
+      fun e he => (h e he).within hk hb hi
 
 theorem ValueIs.lift {p : Program} {frames : List Frame} {k k' : Key} {v : Value} {T T' : Ty}
     (h : ValueIs p frames k v T) (hk : ∀ x : Key, x.Below k → x.Below k') (hs : Subtype T T')
-    (hi : Rowless T' ∨ k.inst = k'.inst) : ValueIs p frames k' v T' := by
-  cases h with
-  | item hl h => exact .item ((listFits_none hs.1).mp hl) (h.lift hs.2 hi)
-  | list hl hn h =>
-    exact .list (fun h => hl ((listFits_none hs.1).mpr h)) (hn.trans (lengthOf_subtype hs))
-      fun e he => (h e he).lift hk hs.2 hi
+    (hi : Rowless T' ∨ k.inst = k'.inst) : ValueIs p frames k' v T' :=
+  h.within hk hs.1 (.fits hs.2) hi
 
 theorem ValueIs.subtype {p : Program} {frames : List Frame} {k : Key} {v : Value} {T T' : Ty}
     (h : ValueIs p frames k v T) (hs : Subtype T T') : ValueIs p frames k v T' :=

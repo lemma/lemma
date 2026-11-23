@@ -392,7 +392,7 @@ theorem read_sized_spec
         have e7' := e7 _ h.at_.ok.agree
         rw [hα _ h.at_.ok.agree, hii] at e7'
         obtain rfl := Option.some.inj e7'
-        obtain rfl := howned.unique e8
+        obtain rfl := ownedBy_unique howned e8
         exact hk
     step with hwalk as ⟨k, hk⟩
     have hops := AreOperands.terms w (alloc.vec.Vec.deref terms)

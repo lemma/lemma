@@ -49,7 +49,7 @@ fn modulo(amount: Amount, a: &Rational, b: &Rational) -> Outcome {
     }
 }
 
-fn is_positive(a: &Rational) -> bool {
+pub fn is_positive(a: &Rational) -> bool {
     !rationals::is_negative(a) && !rationals::is_zero(a)
 }
 
@@ -162,6 +162,7 @@ fn unary(operator: Operator, a: &Item) -> Outcome {
         Item::Number(q) => single(operator, Amount::Number, q),
         Item::Ratio(q) => single(operator, Amount::Ratio, q),
         Item::Instance(_) => panic!("BUG: no row takes an instance"),
+        Item::Measure(_) => panic!("BUG: no row takes a measure"),
     }
 }
 
@@ -194,6 +195,7 @@ fn binary(operator: Operator, a: &Item, b: &Item) -> Outcome {
         Item::Number(a) => number_first(operator, a, b),
         Item::Ratio(a) => ratio_first(operator, a, b),
         Item::Instance(_) => panic!("BUG: no row takes an instance"),
+        Item::Measure(_) => panic!("BUG: no row takes a measure"),
     }
 }
 

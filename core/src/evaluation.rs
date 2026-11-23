@@ -8,8 +8,8 @@ use crate::analyses::{
     unprovided, Strict,
 };
 use crate::answers::{
-    Analysis, Answer, Binding, Bound, Element, Entry, Frame, Item, Message, Origin, Outcome, Place,
-    Read, Reason, Value,
+    Analysis, Answer, Binding, Bound, Element, Entry, Frame, Item, Measure, Message, Origin,
+    Outcome, Place, Read, Reason, Value,
 };
 use crate::checking::{definition_of, field_term, find_argument, find_field};
 use crate::choices::{fold_branches, no_branches, read_branches, Branches, Choosing};
@@ -17,14 +17,19 @@ use crate::frames::{add_application, add_elements, add_predicates, add_rows, roo
 use crate::lists::{
     copied, given_elements, given_item, kept, literal, mapped, product, row_elements, sorted, sum,
 };
-use crate::planning::{Layout, Plan};
-use crate::primitives::apply;
-use crate::programs::{
-    Amount, Application, Branch, Definition, Each, Given, ListOperator, Operator, Parameter,
-    Predicate, Program, Request, Term, VetoKind,
+use crate::measures::{
+    self, apply_bases, apply_sized, bases, given_units, magnitude_in, scale_terms, sized_outcome,
+    unit_alone, Scales, Sized,
 };
+use crate::planning::{Layout, Plan};
+use crate::programs::{
+    Amount, Application, Argument, Branch, Definition, Each, Family, Given, ListOperator,
+    Magnitude, MeasureType, Operator, Parameter, Predicate, Program, Quantity, Request, Sizing,
+    Term, Total, VetoKind,
+};
+use crate::rationals::Rational;
 use crate::tables::{find, slot, with_read, Conclusion, Table};
-use crate::types::row_definition;
+use crate::types::{base_measure, row_definition};
 use crate::walks::{no_operands, walk_operands, Mode, Operands, Walk};
 
 /// The predicates of a parameter that are read so far, in their frame (7.8).
@@ -47,6 +52,8 @@ pub enum State {
     Choice(Choosing),
     Refining(Refining),
     Elements(Elements),
+    /// Operands that depend on a place that is read before them.
+    Headed(Walk),
 }
 
 /// What a rule does next.
@@ -72,24 +79,64 @@ fn alone(analysis: Analysis) -> Step {
     })
 }
 
+/// The dynamic units of a family whose scales are read, in order.
+#[derive(Clone, Copy)]
+struct Units<'a> {
+    family: &'a Family,
+    units: &'a [usize],
+}
+
+fn scales<'a>(units: Units<'a>, values: &'a [Value]) -> Scales<'a> {
+    Scales {
+        family: units.family,
+        units: units.units,
+        values,
+    }
+}
+
 /// What a strict operator makes of the values of its operands.
 #[derive(Clone, Copy)]
 enum Strictly<'a> {
     Apply(Operator),
+    Sized(Operator, Sizing, Option<usize>),
     Filter(&'a [Element]),
     Sort(bool, &'a [Element]),
-    Sum(Amount),
+    Sum(Total, Option<usize>),
     Product(Amount),
+    Literal(Units<'a>, &'a Quantity, usize),
+    Magnitude(Units<'a>, &'a Rational, usize),
+    Given(Units<'a>, Sized, &'a Given),
+}
+
+/// 7.10: a sum.
+fn sum_of(total: Total, owner: Option<usize>, values: &[Value]) -> Outcome {
+    match total {
+        Total::Amount(kind) => sum(kind, values),
+        Total::Loose(family) => sum_sized(Sized { family, owner }, values),
+        Total::Owned(family, _) => sum_sized(Sized { family, owner }, values),
+    }
+}
+
+fn sum_sized(sized: Sized, values: &[Value]) -> Outcome {
+    sized_outcome(sized, sum(Amount::Number, &bases(values)))
 }
 
 fn strict_value(strictly: Strictly, values: &[Value]) -> Outcome {
     match strictly {
-        Strictly::Apply(operator) => apply(operator, values),
+        Strictly::Apply(operator) => apply_bases(operator, values),
+        Strictly::Sized(operator, sizing, owner) => apply_sized(operator, sizing, owner, values),
+        Strictly::Literal(units, quantity, owner) => {
+            measures::literal(scales(units, values), quantity, Some(owner))
+        }
+        Strictly::Magnitude(units, q, unit) => magnitude_in(scales(units, values), q, unit),
+        Strictly::Given(units, sized, value) => {
+            measures::given(scales(units, values), sized, value)
+        }
         Strictly::Filter(elements) => Outcome::Value(Value::List(kept(elements, values))),
         Strictly::Sort(descending, elements) => {
             Outcome::Value(Value::List(sorted(descending, elements, values)))
         }
-        Strictly::Sum(kind) => sum(kind, values),
+        Strictly::Sum(total, owner) => sum_of(total, owner, values),
         Strictly::Product(kind) => product(kind, values),
     }
 }
@@ -133,6 +180,10 @@ fn conclude(table: &Table, term: &Term, reads: &[Read]) -> Analysis {
         Term::Primitive(operator, _) => strict_analysis(
             strict_all(&table.entries, reads),
             Strictly::Apply(*operator),
+        ),
+        Term::Sized(operator, _, sizing) => strict_analysis(
+            strict_all(&table.entries, reads),
+            Strictly::Sized(*operator, *sizing, None),
         ),
         Term::Junction(absorbing, _) => junction_analysis(*absorbing, &table.entries, reads),
         _ => panic!("BUG: the term has no walk"),
@@ -352,13 +403,28 @@ fn place_in(frame: usize, term: Option<usize>) -> Option<Place> {
 }
 
 /// The argument that binds a parameter of the instance of a frame.
-fn argument(program: &Program, frame: &Frame, x: usize) -> Option<Place> {
+fn argument(program: &Program, frame: &Frame, own: usize, x: usize) -> Option<Place> {
     match frame.origin {
-        Origin::Application(place) => place_in(
-            place.frame,
+        Origin::Application(place) => argument_place(
             find_argument(&application_at(program, place.term).arguments, x),
+            place.frame,
+            own,
         ),
         _ => None,
+    }
+}
+
+/// A literal argument is in the frame of the instance, another in that of the application.
+fn argument_place(argument: Option<Argument>, caller: usize, own: usize) -> Option<Place> {
+    match argument {
+        None => None,
+        Some(a) => {
+            if a.literal {
+                place_in(own, Some(a.term))
+            } else {
+                place_in(caller, Some(a.term))
+            }
+        }
     }
 }
 
@@ -411,7 +477,7 @@ fn source(
     x: usize,
 ) -> Source {
     let frame = &table.frames[place.frame];
-    match argument(program, frame, x) {
+    match argument(program, frame, place.frame, x) {
         Some(term) => Source {
             place: term,
             provided: false,
@@ -432,13 +498,7 @@ fn absent(parameter: &Parameter, frame: usize) -> Analysis {
     }
 }
 
-fn read_given(parameter: &Parameter, frame: usize, value: &Option<Given>) -> Step {
-    match value {
-        None => alone(absent(parameter, frame)),
-        Some(value) => read_value(value),
-    }
-}
-
+/// A request value that needs no scale.
 fn read_value(value: &Given) -> Step {
     match value {
         Given::Item(item) => alone(settled(Value::Item(given_item(item)))),
@@ -447,13 +507,149 @@ fn read_value(value: &Given) -> Step {
     }
 }
 
+/// A request value of measures in literal units.
+fn read_measures(family: &Family, value: &Given, sized: Sized) -> Step {
+    let none = Units { family, units: &[] };
+    alone(analysis(
+        measures::given(scales(none, &[]), sized, value),
+        Vec::new(),
+        Vec::new(),
+    ))
+}
+
+/// A request value of measures that an instance sizes.
+fn read_sized(
+    program: &Program,
+    layout: &Layout,
+    table: &Table,
+    family: usize,
+    head: usize,
+    value: &Given,
+    state: State,
+) -> Step {
+    match instance_of(&table.entries[head].analysis.outcome) {
+        None => copied_head(table, head),
+        Some(w) => {
+            let units = given_units(&program.families[family], value);
+            let terms = scale_terms(
+                &program.families[family],
+                definition_at(program, table, w),
+                &units,
+            );
+            let all = Units {
+                family: &program.families[family],
+                units: &units,
+            };
+            let sized = Sized {
+                family,
+                owner: Some(w),
+            };
+            walk_headed(
+                layout,
+                table,
+                head,
+                Operands::Terms(w, &terms),
+                Strictly::Given(all, sized, value),
+                headed_walk(state),
+            )
+        }
+    }
+}
+
+fn read_owned(
+    program: &Program,
+    layout: &Layout,
+    table: &Table,
+    family: usize,
+    owner: Place,
+    value: &Given,
+    state: State,
+) -> Step {
+    match find(layout, table, owner) {
+        None => Step::Need(owner, state),
+        Some(head) => read_sized(program, layout, table, family, head, value, state),
+    }
+}
+
+fn read_measure(
+    plan: &Plan,
+    table: &Table,
+    parameter: &Parameter,
+    m: &MeasureType,
+    frame: usize,
+    value: &Given,
+    state: State,
+) -> Step {
+    match place_in(frame, parameter.owner) {
+        None => read_measures(
+            &plan.program.families[m.family],
+            value,
+            Sized {
+                family: m.family,
+                owner: None,
+            },
+        ),
+        Some(owner) => read_owned(
+            &plan.program,
+            &plan.layout,
+            table,
+            m.family,
+            owner,
+            value,
+            state,
+        ),
+    }
+}
+
+fn read_given(
+    plan: &Plan,
+    table: &Table,
+    parameter: &Parameter,
+    frame: usize,
+    value: &Given,
+    state: State,
+) -> Step {
+    match base_measure(&parameter.declared.base) {
+        None => read_value(value),
+        Some(m) => read_measure(plan, table, parameter, m, frame, value, state),
+    }
+}
+
+fn read_provided(
+    plan: &Plan,
+    table: &Table,
+    parameter: &Parameter,
+    frame: usize,
+    value: &Option<Given>,
+    state: State,
+) -> Step {
+    match value {
+        None => alone(absent(parameter, frame)),
+        Some(value) => read_given(plan, table, parameter, frame, value, state),
+    }
+}
+
 /// 7.8, 10.3: the place of the request value of a parameter.
-fn given(program: &Program, request: &Request, table: &Table, place: Place, x: usize) -> Step {
-    let d = definition_at(program, table, place.frame);
-    let parameter = parameter_of(&program.definitions, d, x);
+fn given(
+    plan: &Plan,
+    request: &Request,
+    table: &Table,
+    place: Place,
+    x: usize,
+    state: State,
+) -> Step {
+    let d = definition_at(&plan.program, table, place.frame);
+    let parameter = parameter_of(&plan.program.definitions, d, x);
     match table.frames[place.frame].part {
         None => alone(absent(parameter, place.frame)),
-        Some(n) => read_given(parameter, place.frame, &request.parts[n].values[x]),
+        Some(n) => read_provided(
+            plan,
+            table,
+            parameter,
+            place.frame,
+            &request.parts[n].values[x],
+            state,
+        ),
     }
 }
 
@@ -661,10 +857,33 @@ fn conclude_list(table: &Table, list: usize, rest: &Analysis, reads: &[Read]) ->
     })
 }
 
+/// The owner of a sum: the entry of its path, and the instance it is (7.10).
+#[derive(Clone, Copy)]
+struct Owner {
+    head: Option<usize>,
+    owner: Option<usize>,
+}
+
+/// What depends on the owner.
+fn owned_rest(table: &Table, owner: Owner, rest: Analysis) -> Analysis {
+    match owner.head {
+        None => rest,
+        Some(head) => dependent(&table.entries[head].analysis, &rest),
+    }
+}
+
+fn owned_reads(owner: Owner, reads: &[Read]) -> Vec<Read> {
+    match owner.head {
+        None => append_reads(Vec::new(), reads),
+        Some(head) => append_reads(with_read(Vec::new(), head, true), reads),
+    }
+}
+
 /// What the walk over the elements concludes.
 fn conclude_elements(
     table: &Table,
     operator: ListOperator,
+    owner: Owner,
     elements: &[Element],
     reads: &[Read],
 ) -> Analysis {
@@ -677,9 +896,10 @@ fn conclude_elements(
             strict_all(&table.entries, reads),
             Strictly::Sort(descending, elements),
         ),
-        ListOperator::Sum(kind) => {
-            strict_analysis(strict_all(&table.entries, reads), Strictly::Sum(kind))
-        }
+        ListOperator::Sum(total) => strict_analysis(
+            strict_all(&table.entries, reads),
+            Strictly::Sum(total, owner.owner),
+        ),
         ListOperator::Product(kind) => {
             strict_analysis(strict_all(&table.entries, reads), Strictly::Product(kind))
         }
@@ -699,6 +919,7 @@ fn walk_elements(
     layout: &Layout,
     table: &Table,
     each: Each,
+    owner: Owner,
     list: usize,
     elements: &[Element],
     state: Elements,
@@ -717,8 +938,12 @@ fn walk_elements(
         None => conclude_list(
             table,
             list,
-            &conclude_elements(table, each.operator, elements, &walked.walk.reads),
-            &walked.walk.reads,
+            &owned_rest(
+                table,
+                owner,
+                conclude_elements(table, each.operator, owner, elements, &walked.walk.reads),
+            ),
+            &owned_reads(owner, &walked.walk.reads),
         ),
     }
 }
@@ -756,11 +981,71 @@ fn find_element(
     }
 }
 
+/// A sum whose owner is read before its elements.
+fn owned_elements(
+    layout: &Layout,
+    table: &Table,
+    each: Each,
+    place: Place,
+    list: usize,
+    elements: &[Element],
+    state: Elements,
+) -> Step {
+    match find(layout, table, place) {
+        None => Step::Need(place, State::Elements(state)),
+        Some(head) => match instance_of(&table.entries[head].analysis.outcome) {
+            None => conclude_list(
+                table,
+                list,
+                &table.entries[head].analysis,
+                &with_read(Vec::new(), head, true),
+            ),
+            Some(w) => {
+                let owner = Owner {
+                    head: Some(head),
+                    owner: Some(w),
+                };
+                walk_elements(layout, table, each, owner, list, elements, state)
+            }
+        },
+    }
+}
+
+/// The term of the owner of a sum.
+fn total_owner(operator: ListOperator) -> Option<usize> {
+    match operator {
+        ListOperator::Sum(Total::Owned(_, e)) => Some(e),
+        _ => None,
+    }
+}
+
+fn walk_of_elements(
+    layout: &Layout,
+    table: &Table,
+    each: Each,
+    frame: usize,
+    list: usize,
+    elements: &[Element],
+    state: Elements,
+) -> Step {
+    match place_in(frame, total_owner(each.operator)) {
+        None => {
+            let none = Owner {
+                head: None,
+                owner: None,
+            };
+            walk_elements(layout, table, each, none, list, elements, state)
+        }
+        Some(place) => owned_elements(layout, table, each, place, list, elements, state),
+    }
+}
+
 /// A list operator whose frames are made.
 fn each_element(
     layout: &Layout,
     table: &Table,
     each: Each,
+    frame: usize,
     list: usize,
     elements: &[Element],
     state: Elements,
@@ -773,7 +1058,7 @@ fn each_element(
             &state.walk.reads,
         ),
         ListOperator::Find(y) => find_element(layout, table, y, each.body, list, elements, state),
-        _ => walk_elements(layout, table, each, list, elements, state),
+        _ => walk_of_elements(layout, table, each, frame, list, elements, state),
     }
 }
 
@@ -790,11 +1075,12 @@ fn each_begun(
     layout: &Layout,
     table: &Table,
     each: Each,
+    frame: usize,
     list: usize,
     elements: &[Element],
 ) -> Step {
     if elements.is_empty() {
-        each_element(layout, table, each, list, elements, elements_from(0))
+        each_element(layout, table, each, frame, list, elements, elements_from(0))
     } else {
         Step::Elements(each.scope, copied(elements))
     }
@@ -805,13 +1091,14 @@ fn each_of(
     layout: &Layout,
     table: &Table,
     each: Each,
+    frame: usize,
     list: usize,
     elements: &[Element],
     state: State,
 ) -> Step {
     match state {
-        State::Start => each_begun(layout, table, each, list, elements),
-        State::Elements(state) => each_element(layout, table, each, list, elements, state),
+        State::Start => each_begun(layout, table, each, frame, list, elements),
+        State::Elements(state) => each_element(layout, table, each, frame, list, elements, state),
         _ => panic!("BUG: the state is not of a list operator"),
     }
 }
@@ -822,7 +1109,7 @@ fn each_list(layout: &Layout, table: &Table, each: Each, operand: Place, state: 
         None => Step::Need(operand, state),
         Some(list) => match &table.entries[list].analysis.outcome {
             Outcome::Value(Value::List(elements)) => {
-                each_of(layout, table, each, list, elements, state)
+                each_of(layout, table, each, operand.frame, list, elements, state)
             }
             _ => Step::Done(Conclusion {
                 analysis: table.entries[list].analysis.clone(),
@@ -891,6 +1178,268 @@ fn end(layout: &Layout, table: &Table, last: bool, operand: Place) -> Step {
     }
 }
 
+// Measures (7.11)
+
+/// The analysis of a place that is read first, when it has no value to go on with.
+fn copied_head(table: &Table, head: usize) -> Step {
+    Step::Done(Conclusion {
+        analysis: table.entries[head].analysis.clone(),
+        reads: with_read(Vec::new(), head, true),
+    })
+}
+
+/// The walk over operands that depend on a place.
+fn headed_walk(state: State) -> Walk {
+    match state {
+        State::Start => no_operands(),
+        State::Headed(walk) => walk,
+        _ => panic!("BUG: the state is not of operands that depend on a place"),
+    }
+}
+
+fn walk_headed(
+    layout: &Layout,
+    table: &Table,
+    head: usize,
+    operands: Operands,
+    strictly: Strictly,
+    walk: Walk,
+) -> Step {
+    let walked = walk_operands(layout, table, Mode::Strict, operands, walk);
+    match walked.need {
+        Some(place) => Step::Need(place, State::Headed(walked.walk)),
+        None => conclude_list(
+            table,
+            head,
+            &strict_analysis(strict_all(&table.entries, &walked.walk.reads), strictly),
+            &walked.walk.reads,
+        ),
+    }
+}
+
+/// A measure literal without an owner.
+fn literal_quantity(program: &Program, q: &Quantity) -> Step {
+    let none = Units {
+        family: &program.families[q.family],
+        units: &[],
+    };
+    alone(analysis(
+        measures::literal(scales(none, &[]), q, None),
+        Vec::new(),
+        Vec::new(),
+    ))
+}
+
+/// A measure literal of an owner.
+fn quantity_of(
+    program: &Program,
+    layout: &Layout,
+    table: &Table,
+    q: &Quantity,
+    head: usize,
+    state: State,
+) -> Step {
+    match instance_of(&table.entries[head].analysis.outcome) {
+        None => copied_head(table, head),
+        Some(w) => {
+            let units = unit_alone(&program.families[q.family], q.unit);
+            let terms = scale_terms(
+                &program.families[q.family],
+                definition_at(program, table, w),
+                &units,
+            );
+            let all = Units {
+                family: &program.families[q.family],
+                units: &units,
+            };
+            walk_headed(
+                layout,
+                table,
+                head,
+                Operands::Terms(w, &terms),
+                Strictly::Literal(all, q, w),
+                headed_walk(state),
+            )
+        }
+    }
+}
+
+fn owned_quantity(
+    program: &Program,
+    layout: &Layout,
+    table: &Table,
+    q: &Quantity,
+    owner: Place,
+    state: State,
+) -> Step {
+    match find(layout, table, owner) {
+        None => Step::Need(owner, state),
+        Some(head) => quantity_of(program, layout, table, q, head, state),
+    }
+}
+
+/// 7.11, 10.3: a measure literal.
+fn quantity(
+    program: &Program,
+    layout: &Layout,
+    table: &Table,
+    frame: usize,
+    q: &Quantity,
+    state: State,
+) -> Step {
+    match place_in(frame, q.owner) {
+        None => literal_quantity(program, q),
+        Some(owner) => owned_quantity(program, layout, table, q, owner, state),
+    }
+}
+
+/// The frame of an owner, and the terms of the scales of units in it.
+struct OwnerTerms {
+    frame: usize,
+    terms: Vec<usize>,
+}
+
+fn owner_terms(
+    program: &Program,
+    table: &Table,
+    family: usize,
+    units: &[usize],
+    owner: Option<usize>,
+) -> OwnerTerms {
+    match owner {
+        None => OwnerTerms {
+            frame: 0,
+            terms: Vec::new(),
+        },
+        Some(w) => OwnerTerms {
+            frame: w,
+            terms: scale_terms(
+                &program.families[family],
+                definition_at(program, table, w),
+                units,
+            ),
+        },
+    }
+}
+
+fn magnitude_of(
+    program: &Program,
+    layout: &Layout,
+    table: &Table,
+    magnitude: Magnitude,
+    head: usize,
+    measure: &Measure,
+    state: State,
+) -> Step {
+    let units = unit_alone(&program.families[magnitude.family], magnitude.unit);
+    let owner = owner_terms(program, table, magnitude.family, &units, measure.owner);
+    let all = Units {
+        family: &program.families[magnitude.family],
+        units: &units,
+    };
+    walk_headed(
+        layout,
+        table,
+        head,
+        Operands::Terms(owner.frame, &owner.terms),
+        Strictly::Magnitude(all, &measure.magnitude, magnitude.unit),
+        headed_walk(state),
+    )
+}
+
+/// 7.11, 10.3: the magnitude of a measure in a unit.
+fn magnitude(
+    program: &Program,
+    layout: &Layout,
+    table: &Table,
+    magnitude: Magnitude,
+    operand: Place,
+    state: State,
+) -> Step {
+    match find(layout, table, operand) {
+        None => Step::Need(operand, state),
+        Some(head) => match &table.entries[head].analysis.outcome {
+            Outcome::Value(Value::Item(Item::Measure(m))) => {
+                magnitude_of(program, layout, table, magnitude, head, m, state)
+            }
+            _ => copied_head(table, head),
+        },
+    }
+}
+
+/// A primitive whose result is a measure that an owner sizes.
+#[derive(Clone, Copy)]
+struct Fresh<'a> {
+    operator: Operator,
+    operands: &'a [usize],
+    sizing: Sizing,
+}
+
+fn fresh_of(
+    layout: &Layout,
+    table: &Table,
+    fresh: Fresh,
+    frame: usize,
+    head: usize,
+    state: State,
+) -> Step {
+    match instance_of(&table.entries[head].analysis.outcome) {
+        None => copied_head(table, head),
+        Some(w) => walk_headed(
+            layout,
+            table,
+            head,
+            Operands::Terms(frame, fresh.operands),
+            Strictly::Sized(fresh.operator, fresh.sizing, Some(w)),
+            headed_walk(state),
+        ),
+    }
+}
+
+fn owned_sized(
+    layout: &Layout,
+    table: &Table,
+    fresh: Fresh,
+    frame: usize,
+    owner: Place,
+    state: State,
+) -> Step {
+    match find(layout, table, owner) {
+        None => Step::Need(owner, state),
+        Some(head) => fresh_of(layout, table, fresh, frame, head, state),
+    }
+}
+
+fn sizing_owner(sizing: Sizing) -> Option<usize> {
+    match sizing {
+        Sizing::Keep(_) => None,
+        Sizing::Fresh(_, owner) => owner,
+    }
+}
+
+/// 7.11, 10.3: a primitive whose result is a measure.
+fn sized(
+    layout: &Layout,
+    table: &Table,
+    term: &Term,
+    fresh: Fresh,
+    frame: usize,
+    state: State,
+) -> Step {
+    match place_in(frame, sizing_owner(fresh.sizing)) {
+        None => operands(
+            layout,
+            table,
+            term,
+            Mode::Strict,
+            frame,
+            fresh.operands,
+            walk_of(state),
+        ),
+        Some(owner) => owned_sized(layout, table, fresh, frame, owner, state),
+    }
+}
+
 /// The rule of a place (7, 10.3), from where it is.
 fn step(plan: &Plan, request: &Request, table: &Table, place: Place, state: State) -> Step {
     let program = &plan.program;
@@ -907,7 +1456,7 @@ fn step(plan: &Plan, request: &Request, table: &Table, place: Place, state: Stat
             table,
             field_place(program, table, table.frames[frame].instance, *l),
         ),
-        Term::Given(x) => given(program, request, table, place, *x),
+        Term::Given(x) => given(plan, request, table, place, *x, state),
         Term::Binder(k) => variable(layout, table, &table.frames[frame].variables[*k]),
         Term::Implicit(g) => following(
             layout,
@@ -952,6 +1501,25 @@ fn step(plan: &Plan, request: &Request, table: &Table, place: Place, state: Stat
             },
             state,
         ),
+        Term::Own => alone(settled(Value::Item(Item::Instance(
+            table.frames[frame].instance,
+        )))),
+        Term::Quantity(q) => quantity(program, layout, table, frame, q, state),
+        Term::Magnitude(m) => {
+            let operand = Place {
+                frame,
+                term: m.measure,
+            };
+            magnitude(program, layout, table, *m, operand, state)
+        }
+        Term::Sized(operator, operands, sizing) => {
+            let fresh = Fresh {
+                operator: *operator,
+                operands,
+                sizing: *sizing,
+            };
+            sized(layout, table, term, fresh, frame, state)
+        }
         Term::End(last, list) => end(layout, table, *last, Place { frame, term: *list }),
     }
 }

@@ -2,13 +2,16 @@
 
 use crate::operators::{row, Kind};
 use crate::programs::{
-    Amount, Application, Argument, Branch, Definition, Each, ListOperator, Node, Operator,
-    Parameter, Predicate, Program, Provider, Scope, Term, Ty, Variable,
+    Amount, Application, Argument, Branch, Definition, Each, Family, ListOperator, Magnitude,
+    MeasureType, Node, Operator, Owned, Parameter, Path, Predicate, Program, Provider, Quantity,
+    Root, Scale, Scope, Sizing, Term, Total, Ty, Unit, Variable,
 };
 use crate::rationals::is_exact;
 use crate::types::{
-    element_fits, elements_fit, fits, has_instance, is, is_instance, is_instance_of, is_item_of,
-    is_row, is_rowless, kind_of, length, lifted_fits, listed_fits,
+    base_measure, element_fits, elements_fit, fits, has_instance, is, is_among, is_by, is_free,
+    is_instance, is_instance_of, is_item_of, is_literal_unit, is_owned_as, is_row, is_subset,
+    is_unowned, is_well_formed, kind_of, length, list_fits, listed_fits, measure_fits, measure_of,
+    owned_fits, units_fit, Within,
 };
 
 /// The term has the scope.
@@ -281,10 +284,19 @@ fn reads_variable(node: &Node, k: usize) -> bool {
     }
 }
 
-fn operator_scoped(program: &Program, operator: ListOperator, scope: usize) -> bool {
+fn operator_scoped(program: &Program, operator: ListOperator, outer: usize, scope: usize) -> bool {
     match operator {
         ListOperator::Find(y) => is_element_term(program, y, scope),
+        ListOperator::Sum(total) => total_scoped(program, total, outer),
         _ => true,
+    }
+}
+
+fn total_scoped(program: &Program, total: Total, outer: usize) -> bool {
+    match total {
+        Total::Amount(_) => true,
+        Total::Loose(family) => family < program.families.len(),
+        Total::Owned(family, e) => family < program.families.len() && has_scope(program, e, outer),
     }
 }
 
@@ -296,7 +308,7 @@ fn each_scoped(program: &Program, e: usize, outer: usize, each: Each) -> bool {
         && has_scope(program, each.body, each.scope)
         && variable_count(program, each.scope) > variable_count(program, outer)
         && variable_count(program, each.scope) - variable_count(program, outer) == 1
-        && operator_scoped(program, each.operator, each.scope)
+        && operator_scoped(program, each.operator, outer, each.scope)
 }
 
 fn has_field(program: &Program, definitions: &[usize], label: usize, i: usize) -> bool {
@@ -315,16 +327,43 @@ fn have_field(program: &Program, definitions: &[usize], label: usize) -> bool {
 }
 
 /// Every parameter before this one is lower.
-fn argument_scoped(program: &Program, arguments: &[Argument], scope: usize, i: usize) -> bool {
-    has_scope(program, arguments[i].term, scope)
+fn argument_scope(argument: Argument, scope: usize, inner: usize) -> usize {
+    if argument.literal {
+        inner
+    } else {
+        scope
+    }
+}
+
+fn is_literal_term(node: &Node) -> bool {
+    matches!(&node.term, Term::Quantity(_))
+}
+
+fn is_literal_argument(program: &Program, argument: Argument) -> bool {
+    !argument.literal
+        || (argument.term < program.terms.len() && is_literal_term(&program.terms[argument.term]))
+}
+
+fn argument_scoped(
+    program: &Program,
+    arguments: &[Argument],
+    scope: usize,
+    inner: usize,
+    i: usize,
+) -> bool {
+    has_scope(
+        program,
+        arguments[i].term,
+        argument_scope(arguments[i], scope, inner),
+    ) && is_literal_argument(program, arguments[i])
         && (i == 0 || arguments[i - 1].parameter < arguments[i].parameter)
 }
 
-fn arguments_scoped(program: &Program, arguments: &[Argument], scope: usize) -> bool {
+fn arguments_scoped(program: &Program, arguments: &[Argument], scope: usize, inner: usize) -> bool {
     let mut all = true;
     let mut i = 0;
     while i < arguments.len() && all {
-        all = argument_scoped(program, arguments, scope, i);
+        all = argument_scoped(program, arguments, scope, inner, i);
         i += 1;
     }
     all
@@ -398,12 +437,38 @@ fn application_named(program: &Program, e: usize, scope: Scope, application: &Ap
 
 fn apply_scoped(program: &Program, e: usize, node: &Node, application: &Application) -> bool {
     application_scoped(program, e, program.scopes[node.scope], application)
-        && arguments_scoped(program, &application.arguments, node.scope)
+        && arguments_scoped(
+            program,
+            &application.arguments,
+            node.scope,
+            program.definitions[application.definition].scope,
+        )
         && arguments_exist(
             &program.definitions[application.definition],
             &application.arguments,
         )
         && providers_scoped(program, &application.providers, node.scope)
+}
+
+fn owner_scoped(program: &Program, owner: Option<usize>, scope: usize) -> bool {
+    match owner {
+        None => true,
+        Some(e) => has_scope(program, e, scope),
+    }
+}
+
+/// The unit is one of a family of the program.
+fn is_unit(program: &Program, family: usize, unit: usize) -> bool {
+    family < program.families.len() && unit < program.families[family].units.len()
+}
+
+fn sizing_scoped(program: &Program, sizing: Sizing, count: usize, scope: usize) -> bool {
+    match sizing {
+        Sizing::Keep(j) => j < count,
+        Sizing::Fresh(family, owner) => {
+            family < program.families.len() && owner_scoped(program, owner, scope)
+        }
+    }
 }
 
 fn term_scoped(program: &Program, e: usize, node: &Node) -> bool {
@@ -431,6 +496,17 @@ fn term_scoped(program: &Program, e: usize, node: &Node) -> bool {
         Term::List(elements) => operands_scoped(program, elements, node.scope),
         Term::Each(each) => each_scoped(program, e, node.scope, *each),
         Term::End(_, list) => has_scope(program, *list, node.scope),
+        Term::Own => definition_of(program.scopes[node.scope]).is_some(),
+        Term::Quantity(q) => {
+            is_unit(program, q.family, q.unit) && owner_scoped(program, q.owner, node.scope)
+        }
+        Term::Magnitude(m) => {
+            is_unit(program, m.family, m.unit) && has_scope(program, m.measure, node.scope)
+        }
+        Term::Sized(_, operands, sizing) => {
+            operands_scoped(program, operands, node.scope)
+                && sizing_scoped(program, *sizing, operands.len(), node.scope)
+        }
     }
 }
 
@@ -708,7 +784,78 @@ fn body_ranked(program: &Program, list: usize, outer: usize, scope: usize) -> bo
 fn operator_ranked(program: &Program, operator: ListOperator, level: Level) -> bool {
     match operator {
         ListOperator::Find(y) => is_below(program, y, level),
+        ListOperator::Sum(total) => total_ranked(program, total, level),
         _ => true,
+    }
+}
+
+fn total_ranked(program: &Program, total: Total, level: Level) -> bool {
+    match total {
+        Total::Owned(_, e) => is_below(program, e, level),
+        _ => true,
+    }
+}
+
+fn owner_ranked(program: &Program, owner: Option<usize>, level: Level) -> bool {
+    match owner {
+        None => true,
+        Some(e) => is_below(program, e, level),
+    }
+}
+
+/// The unit has a rank below.
+fn unit_ranked(unit: &Unit, rank: usize) -> bool {
+    match &unit.scale {
+        Scale::Literal(_) => true,
+        Scale::Dynamic(_) => unit.rank < rank,
+    }
+}
+
+fn unit_ranked_at(program: &Program, family: usize, unit: usize, rank: usize) -> bool {
+    is_unit(program, family, unit) && unit_ranked(&program.families[family].units[unit], rank)
+}
+
+fn type_unit_ranked(program: &Program, m: &MeasureType, rank: usize, i: usize) -> bool {
+    unit_ranked_at(program, m.family, m.units[i], rank)
+}
+
+/// 6.2: the units a request value of the type may be in.
+fn type_units_ranked(program: &Program, m: &MeasureType, rank: usize) -> bool {
+    let mut all = true;
+    let mut i = 0;
+    while i < m.units.len() && all {
+        all = type_unit_ranked(program, m, rank, i);
+        i += 1;
+    }
+    all
+}
+
+fn base_ranked(program: &Program, ty: &Ty, rank: usize) -> bool {
+    match base_measure(&ty.base) {
+        None => true,
+        Some(m) => type_units_ranked(program, m, rank),
+    }
+}
+
+fn given_parameter_ranked(program: &Program, parameter: &Parameter, level: Level) -> bool {
+    owner_ranked(program, parameter.owner, level)
+        && base_ranked(program, &parameter.declared, level.rank)
+}
+
+fn given_ranked(program: &Program, scope: Scope, x: usize, level: Level) -> bool {
+    match scope {
+        Scope::Definition(d) => {
+            parameter_at(program, scope, x)
+                && given_parameter_ranked(program, &program.definitions[d].parameters[x], level)
+        }
+        _ => false,
+    }
+}
+
+fn sizing_ranked(program: &Program, sizing: Sizing, level: Level) -> bool {
+    match sizing {
+        Sizing::Keep(_) => true,
+        Sizing::Fresh(_, owner) => owner_ranked(program, owner, level),
     }
 }
 
@@ -729,7 +876,7 @@ pub fn is_ranked(program: &Program, e: usize) -> bool {
         Term::Ratio(_) => true,
         Term::Parameter(x) => own_ranked(program, scope_at(program, node.scope), *x, level),
         Term::Read(l) => read_ranked(program, node.scope, *l, level),
-        Term::Given(_) => true,
+        Term::Given(x) => given_ranked(program, scope_at(program, node.scope), *x, level),
         Term::Binder(k) => binder_ranked(program, node.scope, *k, level),
         Term::Implicit(g) => implicit_ranked(program, *g, node.rank),
         Term::Project(a, label, definitions) => {
@@ -746,6 +893,18 @@ pub fn is_ranked(program: &Program, e: usize) -> bool {
         Term::List(elements) => operands_ranked(program, elements, level),
         Term::Each(each) => each_ranked(program, node, *each),
         Term::End(_, list) => is_below(program, *list, level),
+        Term::Own => true,
+        Term::Quantity(q) => {
+            owner_ranked(program, q.owner, level)
+                && unit_ranked_at(program, q.family, q.unit, node.rank)
+        }
+        Term::Magnitude(m) => {
+            is_below(program, m.measure, level)
+                && unit_ranked_at(program, m.family, m.unit, node.rank)
+        }
+        Term::Sized(_, operands, sizing) => {
+            operands_ranked(program, operands, level) && sizing_ranked(program, *sizing, level)
+        }
     }
 }
 
@@ -775,27 +934,241 @@ fn binder_typed(program: &Program, scope: usize, k: usize, ty: &Ty) -> bool {
     k < variable_count(program, scope) && fits(&program.variables[scope][k].declared, ty)
 }
 
+fn own_instance_typed(program: &Program, scope: usize, ty: &Ty) -> bool {
+    match valid_definition(program, scope) {
+        None => false,
+        Some(d) => has_instance(ty, d),
+    }
+}
+
 fn implicit_typed(program: &Program, g: usize, ty: &Ty) -> bool {
     g < program.implicits.len() && fits(&program.implicits[g].declared, ty)
 }
 
-fn label_typed(definition: &Definition, label: usize, ty: &Ty) -> bool {
-    match find_field(definition, label) {
-        None => false,
-        Some(l) => lifted_fits(field_type(definition, l), ty),
+/// The label of a root, when it is a field.
+fn root_label(definition: &Definition, root: Root) -> Option<usize> {
+    match root {
+        Root::Field(l) => {
+            if l < field_count(definition) {
+                Some(field_label(definition, l))
+            } else {
+                None
+            }
+        }
+        _ => None,
     }
 }
 
-fn field_typed(program: &Program, definitions: &[usize], label: usize, ty: &Ty, i: usize) -> bool {
-    definitions[i] < program.definitions.len()
-        && label_typed(&program.definitions[definitions[i]], label, ty)
+fn reads_root(node: &Node, root: Root) -> bool {
+    match &node.term {
+        Term::Own => matches!(root, Root::Own),
+        Term::Read(l) => is_field_root(root, *l),
+        Term::Binder(k) => is_variable_root(root, *k),
+        _ => false,
+    }
 }
 
-fn fields_typed(program: &Program, definitions: &[usize], label: usize, ty: &Ty) -> bool {
+fn is_field_root(root: Root, l: usize) -> bool {
+    match root {
+        Root::Field(other) => other == l,
+        _ => false,
+    }
+}
+
+fn is_variable_root(root: Root, k: usize) -> bool {
+    match root {
+        Root::Variable(other) => other == k,
+        _ => false,
+    }
+}
+
+/// The operand of a projection of the label.
+fn projected(node: &Node, label: usize) -> Option<usize> {
+    match &node.term {
+        Term::Project(a, other, _) => {
+            if *other == label {
+                Some(*a)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+/// How far a term is compared with a path: what is left of the term, and the number of labels.
+struct Spelling {
+    term: Option<usize>,
+    count: usize,
+}
+
+fn spell_label(program: &Program, labels: &[usize], spelling: Spelling) -> Spelling {
+    let label = labels[spelling.count - 1];
+    match spelling.term {
+        None => Spelling {
+            term: None,
+            count: spelling.count - 1,
+        },
+        Some(e) => Spelling {
+            term: projected_at(program, e, label),
+            count: spelling.count - 1,
+        },
+    }
+}
+
+fn projected_at(program: &Program, e: usize, label: usize) -> Option<usize> {
+    if e < program.terms.len() {
+        projected(&program.terms[e], label)
+    } else {
+        None
+    }
+}
+
+fn spell_labels(program: &Program, e: usize, labels: &[usize], count: usize) -> Option<usize> {
+    let mut spelling = Spelling {
+        term: Some(e),
+        count,
+    };
+    while spelling.count > 0 {
+        spelling = spell_label(program, labels, spelling);
+    }
+    spelling.term
+}
+
+/// The term spells the path up to a number of its labels (3.3).
+fn spells(program: &Program, e: usize, path: &Path, count: usize) -> bool {
+    match spell_labels(program, e, &path.labels, count) {
+        None => false,
+        Some(root) => root < program.terms.len() && reads_root(&program.terms[root], path.root),
+    }
+}
+
+fn same_label_from(a: &[usize], from: usize, b: &[usize], i: usize) -> bool {
+    a[from + i] == b[i]
+}
+
+/// The last labels of the first are the second.
+fn ends_with(a: &[usize], from: usize, b: &[usize]) -> bool {
+    let mut all = true;
+    let mut i = 0;
+    while i < b.len() && all {
+        all = same_label_from(a, from, b, i);
+        i += 1;
+    }
+    all
+}
+
+/// The path is the term and then the labels (6.3, projection).
+fn joins_labels(program: &Program, e: usize, labels: &[usize], path: &Path) -> bool {
+    labels.len() <= path.labels.len()
+        && ends_with(&path.labels, path.labels.len() - labels.len(), labels)
+        && spells(program, e, path, path.labels.len() - labels.len())
+}
+
+/// The path is the term, then the label and the labels.
+fn joins_label(program: &Program, e: usize, label: usize, labels: &[usize], path: &Path) -> bool {
+    labels.len() < path.labels.len()
+        && ends_with(&path.labels, path.labels.len() - labels.len(), labels)
+        && path.labels[path.labels.len() - labels.len() - 1] == label
+        && spells(program, e, path, path.labels.len() - labels.len() - 1)
+}
+
+/// The path is the term and then the path of a definition (6.3, projection).
+fn joins(program: &Program, e: usize, definition: &Definition, inner: &Path, path: &Path) -> bool {
+    match inner.root {
+        Root::Own => joins_labels(program, e, &inner.labels, path),
+        _ => match root_label(definition, inner.root) {
+            None => false,
+            Some(label) => joins_label(program, e, label, &inner.labels, path),
+        },
+    }
+}
+
+fn lifted_path_fits(
+    program: &Program,
+    e: usize,
+    definition: &Definition,
+    inner: &Path,
+    owned: &Owned,
+) -> bool {
+    match owned {
+        Owned::None => false,
+        Owned::Several => true,
+        Owned::By(path) => {
+            is_subset(&inner.definitions, &path.definitions)
+                && joins(program, e, definition, inner, path)
+        }
+    }
+}
+
+fn lifted_owned_fits(
+    program: &Program,
+    e: usize,
+    definition: &Definition,
+    inner: &Owned,
+    owned: &Owned,
+) -> bool {
+    match inner {
+        Owned::By(path) => lifted_path_fits(program, e, definition, path, owned),
+        _ => owned_fits(inner, owned),
+    }
+}
+
+fn lifted_measure_fits(
+    program: &Program,
+    e: usize,
+    definition: &Definition,
+    inner: &MeasureType,
+    ty: &Ty,
+) -> bool {
+    match base_measure(&ty.base) {
+        None => false,
+        Some(m) => {
+            units_fit(inner, m) && lifted_owned_fits(program, e, definition, &inner.owned, &m.owned)
+        }
+    }
+}
+
+/// The type of a field, read in an instance that a term is, fits (6.3, projection).
+fn lifted_fits(program: &Program, e: usize, definition: &Definition, inner: &Ty, ty: &Ty) -> bool {
+    match base_measure(&inner.base) {
+        None => fits(inner, ty) && !is_row(ty),
+        Some(m) => {
+            list_fits(inner.list, ty.list) && lifted_measure_fits(program, e, definition, m, ty)
+        }
+    }
+}
+
+fn label_typed(
+    program: &Program,
+    e: usize,
+    definition: &Definition,
+    label: usize,
+    ty: &Ty,
+) -> bool {
+    match find_field(definition, label) {
+        None => false,
+        Some(l) => lifted_fits(program, e, definition, field_type(definition, l), ty),
+    }
+}
+
+fn field_typed(
+    program: &Program,
+    e: usize,
+    definitions: &[usize],
+    label: usize,
+    ty: &Ty,
+    i: usize,
+) -> bool {
+    definitions[i] < program.definitions.len()
+        && label_typed(program, e, &program.definitions[definitions[i]], label, ty)
+}
+
+fn fields_typed(program: &Program, e: usize, definitions: &[usize], label: usize, ty: &Ty) -> bool {
     let mut all = true;
     let mut i = 0;
     while i < definitions.len() && all {
-        all = field_typed(program, definitions, label, ty, i);
+        all = field_typed(program, e, definitions, label, ty, i);
         i += 1;
     }
     all
@@ -805,6 +1178,22 @@ fn operand_is_instance(program: &Program, a: usize, definitions: &[usize]) -> bo
     a < program.terms.len() && is_instance_of(&program.terms[a].ty, definitions)
 }
 
+fn is_veto_term(node: &Node) -> bool {
+    matches!(&node.term, Term::Veto(_, _))
+}
+
+fn is_veto_at(program: &Program, e: usize) -> bool {
+    e < program.terms.len() && is_veto_term(&program.terms[e])
+}
+
+/// 6.3: a literal argument has the type, and so has another when the type says the same in every
+/// instance. A veto has no value. No row parameter is bound.
+fn argument_fits(program: &Program, argument: Argument, declared: &Ty) -> bool {
+    !is_row(declared)
+        && ((has_type(program, argument.term, declared) && (argument.literal || is_free(declared)))
+            || is_veto_at(program, argument.term))
+}
+
 fn argument_typed(
     program: &Program,
     callee: &Definition,
@@ -812,10 +1201,9 @@ fn argument_typed(
     i: usize,
 ) -> bool {
     arguments[i].parameter < callee.parameters.len()
-        && is_rowless(&callee.parameters[arguments[i].parameter].declared)
-        && has_type(
+        && argument_fits(
             program,
-            arguments[i].term,
+            arguments[i],
             &callee.parameters[arguments[i].parameter].declared,
         )
 }
@@ -849,8 +1237,8 @@ pub fn providers_typed(program: &Program, providers: &[Provider]) -> bool {
     all
 }
 
-/// The position of the argument that binds a parameter.
-pub fn find_argument(arguments: &[Argument], x: usize) -> Option<usize> {
+/// The argument that binds a parameter.
+pub fn find_argument(arguments: &[Argument], x: usize) -> Option<Argument> {
     let mut found = None;
     let mut i = 0;
     while i < arguments.len() && found.is_none() {
@@ -860,9 +1248,9 @@ pub fn find_argument(arguments: &[Argument], x: usize) -> Option<usize> {
     found
 }
 
-fn argument_at(arguments: &[Argument], x: usize, i: usize) -> Option<usize> {
+fn argument_at(arguments: &[Argument], x: usize, i: usize) -> Option<Argument> {
     if arguments[i].parameter == x {
-        Some(arguments[i].term)
+        Some(arguments[i])
     } else {
         None
     }
@@ -970,12 +1358,128 @@ fn top_typed(program: &Program, operands: &[usize], ty: &Ty) -> bool {
         && has_kind(program, operands[1], Kind::Number)
 }
 
+fn is_comparison(operator: Operator) -> bool {
+    matches!(
+        operator,
+        Operator::Less | Operator::AtMost | Operator::Greater | Operator::AtLeast | Operator::Is
+    )
+}
+
+fn is_scaling(operator: Operator) -> bool {
+    matches!(operator, Operator::Multiply | Operator::Divide)
+}
+
+/// The unit is one of both types, and literal when one of them has no known owner.
+fn is_shared(family: &Family, a: &MeasureType, b: &MeasureType, i: usize) -> bool {
+    is_among(&b.units, a.units[i])
+        && ((is_by(&a.owned) && is_by(&b.owned)) || is_literal_unit(family, a.units[i]))
+}
+
+fn share_unit(family: &Family, a: &MeasureType, b: &MeasureType) -> bool {
+    let mut any = false;
+    let mut i = 0;
+    while i < a.units.len() && !any {
+        any = is_shared(family, a, b, i);
+        i += 1;
+    }
+    any
+}
+
+/// 6.3: two measures of one family that meet at shared units (4.2).
+fn measures_meet(program: &Program, a: &MeasureType, b: &MeasureType) -> bool {
+    a.family == b.family
+        && a.family < program.families.len()
+        && share_unit(&program.families[a.family], a, b)
+}
+
+fn meets_measure(program: &Program, a: &MeasureType, b: &Ty) -> bool {
+    match measure_of(b) {
+        None => false,
+        Some(b) => measures_meet(program, a, b),
+    }
+}
+
+fn types_meet(program: &Program, a: &Ty, b: &Ty) -> bool {
+    match measure_of(a) {
+        None => false,
+        Some(a) => meets_measure(program, a, b),
+    }
+}
+
+/// 6.3: a comparison of measures.
+fn comparison_typed(program: &Program, operands: &[usize], ty: &Ty) -> bool {
+    operands.len() == 2
+        && operands[0] < program.terms.len()
+        && operands[1] < program.terms.len()
+        && is(ty, Kind::Boolean)
+        && types_meet(
+            program,
+            &program.terms[operands[0]].ty,
+            &program.terms[operands[1]].ty,
+        )
+}
+
+/// The kind of the base of the values of a type: that of a measure is a number (7.11).
+fn base_kind_of(ty: &Ty) -> Option<Kind> {
+    if measure_of(ty).is_some() {
+        Some(Kind::Number)
+    } else {
+        kind_of(ty)
+    }
+}
+
+fn operand_base(program: &Program, e: usize) -> Option<Kind> {
+    if e < program.terms.len() {
+        base_kind_of(&program.terms[e].ty)
+    } else {
+        None
+    }
+}
+
+fn is_number(kind: Option<Kind>) -> bool {
+    match kind {
+        None => false,
+        Some(kind) => crate::operators::same(kind, Kind::Number),
+    }
+}
+
+/// The operator takes the base kinds of the operands to a number.
+fn scales_to_number(program: &Program, operator: Operator, a: usize, b: usize) -> bool {
+    match operand_base(program, a) {
+        None => false,
+        Some(a) => match operand_base(program, b) {
+            None => false,
+            Some(b) => is_number(row(operator, &[a, b])),
+        },
+    }
+}
+
+/// 6.3: a product or a quotient of measures and numbers, as a number.
+fn scaling_typed(program: &Program, operator: Operator, operands: &[usize], ty: &Ty) -> bool {
+    operands.len() == 2
+        && is(ty, Kind::Number)
+        && scales_to_number(program, operator, operands[0], operands[1])
+}
+
+/// 6.3: a primitive on measures whose result is none.
+fn measures_typed(program: &Program, operator: Operator, operands: &[usize], ty: &Ty) -> bool {
+    if is_comparison(operator) {
+        comparison_typed(program, operands, ty)
+    } else {
+        is_scaling(operator) && scaling_typed(program, operator, operands, ty)
+    }
+}
+
+fn plain_typed(program: &Program, operator: Operator, operands: &[usize], ty: &Ty) -> bool {
+    table_typed(program, operator, operands, ty) || measures_typed(program, operator, operands, ty)
+}
+
 /// 6.3, primitive, `++` and `top`.
 fn primitive_typed(program: &Program, operator: Operator, operands: &[usize], ty: &Ty) -> bool {
     match operator {
         Operator::Append => append_typed(program, operands, ty),
         Operator::Top => top_typed(program, operands, ty),
-        _ => table_typed(program, operator, operands, ty),
+        _ => plain_typed(program, operator, operands, ty),
     }
 }
 
@@ -1067,6 +1571,256 @@ fn body_typed(program: &Program, list: &Ty, outer: usize, scope: usize) -> bool 
         && last_typed(list, scope_variables(program, scope))
 }
 
+// Measures (6.3)
+
+/// The definitions that a type of instances is of are those of the path, which the term spells.
+pub fn owner_spells(program: &Program, e: usize, path: &Path) -> bool {
+    e < program.terms.len()
+        && is_instance_of(&program.terms[e].ty, &path.definitions)
+        && spells(program, e, path, path.labels.len())
+}
+
+/// The origin of an owner (6.3).
+fn is_origin(program: &Program, owner: Option<usize>, owned: &Owned) -> bool {
+    match owner {
+        None => is_unowned(owned) || is_several(owned),
+        Some(e) => is_origin_of(program, e, owned),
+    }
+}
+
+fn is_several(owned: &Owned) -> bool {
+    matches!(owned, Owned::Several)
+}
+
+fn is_origin_of(program: &Program, e: usize, owned: &Owned) -> bool {
+    match owned {
+        Owned::By(path) => owner_spells(program, e, path),
+        _ => false,
+    }
+}
+
+fn is_unit_of(program: &Program, m: &MeasureType, unit: usize) -> bool {
+    m.family < program.families.len()
+        && is_among(&m.units, unit)
+        && (is_by(&m.owned) || is_literal_unit(&program.families[m.family], unit))
+}
+
+/// 6.3: a measure literal.
+fn quantity_typed(program: &Program, q: &Quantity, ty: &Ty) -> bool {
+    match measure_of(ty) {
+        None => false,
+        Some(m) => {
+            is_exact(&q.number)
+                && m.family == q.family
+                && is_unit_of(program, m, q.unit)
+                && is_origin(program, q.owner, &m.owned)
+        }
+    }
+}
+
+fn magnitude_of(program: &Program, m: &MeasureType, magnitude: Magnitude) -> bool {
+    m.family == magnitude.family && is_unit_of(program, m, magnitude.unit)
+}
+
+/// 6.3: a magnitude in a unit.
+fn magnitude_typed(program: &Program, magnitude: Magnitude, ty: &Ty) -> bool {
+    magnitude.measure < program.terms.len()
+        && is(ty, Kind::Number)
+        && match measure_of(&program.terms[magnitude.measure].ty) {
+            None => false,
+            Some(m) => magnitude_of(program, m, magnitude),
+        }
+}
+
+/// The operand is a measure of the type, or of its family and units with no owner.
+fn keeps(program: &Program, e: usize, m: &MeasureType) -> bool {
+    match operand_measure(program, e) {
+        None => false,
+        Some(a) => units_fit(a, m) && is_owned_as(&a.owned, &m.owned),
+    }
+}
+
+fn operand_measure(program: &Program, e: usize) -> Option<&MeasureType> {
+    if e < program.terms.len() {
+        measure_of(&program.terms[e].ty)
+    } else {
+        None
+    }
+}
+
+fn is_kept(program: &Program, e: usize, m: &MeasureType) -> bool {
+    match operand_measure(program, e) {
+        None => false,
+        Some(a) => measure_fits(a, m),
+    }
+}
+
+fn keeps_at(program: &Program, operands: &[usize], m: &MeasureType, i: usize) -> bool {
+    keeps(program, operands[i], m)
+}
+
+/// Every operand is a measure of the type, or of its family and units with no owner.
+fn all_keep(program: &Program, operands: &[usize], m: &MeasureType) -> bool {
+    let mut all = true;
+    let mut i = 0;
+    while i < operands.len() && all {
+        all = keeps_at(program, operands, m, i);
+        i += 1;
+    }
+    all
+}
+
+fn is_additive(operator: Operator) -> bool {
+    matches!(operator, Operator::Add | Operator::Subtract)
+}
+
+fn is_rounding(operator: Operator) -> bool {
+    matches!(
+        operator,
+        Operator::Round | Operator::Floor | Operator::Ceiling
+    )
+}
+
+/// The operator is of measures of one family (6.3), with this number of operands.
+fn is_of_family(operator: Operator, count: usize) -> bool {
+    (is_additive(operator) && count == 2)
+        || (is_rounding(operator) && (count == 1 || count == 2))
+        || (matches!(operator, Operator::Absolute) && count == 1)
+}
+
+fn is_numeric_operand(program: &Program, e: usize) -> bool {
+    has_kind(program, e, Kind::Number) || has_kind(program, e, Kind::Ratio)
+}
+
+/// The other operand of a product or a quotient that keeps the measure is a number or a ratio.
+fn scales_kept(program: &Program, operator: Operator, operands: &[usize], j: usize) -> bool {
+    operands.len() == 2
+        && match operator {
+            Operator::Multiply => is_numeric_operand(program, operands[1 - j]),
+            Operator::Divide => j == 0 && is_numeric_operand(program, operands[1]),
+            _ => false,
+        }
+}
+
+/// 6.3, `keep`.
+fn keep_typed(
+    program: &Program,
+    operator: Operator,
+    operands: &[usize],
+    j: usize,
+    m: &MeasureType,
+) -> bool {
+    !is_several(&m.owned)
+        && j < operands.len()
+        && is_kept(program, operands[j], m)
+        && ((is_of_family(operator, operands.len()) && all_keep(program, operands, m))
+            || (j < 2 && scales_kept(program, operator, operands, j)))
+}
+
+fn units_kept(program: &Program, operands: &[usize], m: &MeasureType, i: usize) -> bool {
+    match operand_measure(program, operands[i]) {
+        None => false,
+        Some(a) => units_fit(a, m),
+    }
+}
+
+fn all_units_kept(program: &Program, operands: &[usize], m: &MeasureType) -> bool {
+    let mut all = true;
+    let mut i = 0;
+    while i < operands.len() && all {
+        all = units_kept(program, operands, m, i);
+        i += 1;
+    }
+    all
+}
+
+/// 6.3, `loose` and `fresh`.
+fn fresh_typed(
+    program: &Program,
+    operator: Operator,
+    operands: &[usize],
+    owner: Option<usize>,
+    m: &MeasureType,
+) -> bool {
+    (is_several(&m.owned)
+        && owner.is_none()
+        && is_of_family(operator, operands.len())
+        && all_units_kept(program, operands, m))
+        || (is_scaling(operator)
+            && operands.len() == 2
+            && scales_to_number(program, operator, operands[0], operands[1])
+            && is_origin(program, owner, &m.owned))
+}
+
+fn sizing_typed(
+    program: &Program,
+    operator: Operator,
+    operands: &[usize],
+    sizing: Sizing,
+    m: &MeasureType,
+) -> bool {
+    match sizing {
+        Sizing::Keep(j) => keep_typed(program, operator, operands, j, m),
+        Sizing::Fresh(family, owner) => {
+            m.family == family && fresh_typed(program, operator, operands, owner, m)
+        }
+    }
+}
+
+/// 6.3: a primitive whose result is a measure.
+fn sized_typed(
+    program: &Program,
+    operator: Operator,
+    operands: &[usize],
+    sizing: Sizing,
+    ty: &Ty,
+) -> bool {
+    match measure_of(ty) {
+        None => false,
+        Some(m) => sizing_typed(program, operator, operands, sizing, m),
+    }
+}
+
+/// 6.3: a sum of measures of a family.
+fn total_measure_typed(
+    program: &Program,
+    family: usize,
+    owner: Option<usize>,
+    body: usize,
+    m: &MeasureType,
+) -> bool {
+    m.family == family
+        && match owner {
+            None => is_several(&m.owned) && units_kept(program, &[body], m, 0),
+            Some(e) => is_origin_of(program, e, &m.owned) && is_kept(program, body, m),
+        }
+}
+
+fn total_typed(
+    program: &Program,
+    family: usize,
+    owner: Option<usize>,
+    body: usize,
+    ty: &Ty,
+) -> bool {
+    match measure_of(ty) {
+        None => false,
+        Some(m) => total_measure_typed(program, family, owner, body, m),
+    }
+}
+
+fn sum_typed(program: &Program, total: Total, body: usize, ty: &Ty) -> bool {
+    match total {
+        Total::Amount(amount) => amount_typed(program, amount, body, ty),
+        Total::Loose(family) => total_typed(program, family, None, body, ty),
+        Total::Owned(family, e) => total_typed(program, family, Some(e), body, ty),
+    }
+}
+
+fn amount_typed(program: &Program, amount: Amount, body: usize, ty: &Ty) -> bool {
+    is(ty, amount_kind(amount)) && has_kind(program, body, amount_kind(amount))
+}
+
 fn amount_kind(amount: Amount) -> Kind {
     match amount {
         Amount::Number => Kind::Number,
@@ -1075,7 +1829,7 @@ fn amount_kind(amount: Amount) -> Kind {
 }
 
 fn has_order(program: &Program, e: usize) -> bool {
-    has_kind(program, e, Kind::Number) || has_kind(program, e, Kind::Ratio)
+    is_numeric_operand(program, e) || operand_measure(program, e).is_some()
 }
 
 /// 6.3: a list operator, for its list and its body.
@@ -1094,12 +1848,8 @@ fn operator_typed(
         ListOperator::Junction(_) => {
             is(ty, Kind::Boolean) && has_kind(program, body, Kind::Boolean)
         }
-        ListOperator::Sum(amount) => {
-            is(ty, amount_kind(amount)) && has_kind(program, body, amount_kind(amount))
-        }
-        ListOperator::Product(amount) => {
-            is(ty, amount_kind(amount)) && has_kind(program, body, amount_kind(amount))
-        }
+        ListOperator::Sum(total) => sum_typed(program, total, body, ty),
+        ListOperator::Product(amount) => amount_typed(program, amount, body, ty),
     }
 }
 
@@ -1127,9 +1877,31 @@ fn end_typed(program: &Program, list: usize, ty: &Ty) -> bool {
     list < program.terms.len() && element_fits(&program.terms[list].ty, ty)
 }
 
+fn scope_fields(program: &Program, scope: usize) -> usize {
+    match valid_definition(program, scope) {
+        None => 0,
+        Some(d) => field_count(&program.definitions[d]),
+    }
+}
+
+/// What a type is well formed in, in a scope.
+pub fn within(program: &Program, scope: usize) -> Within<'_> {
+    Within {
+        count: program.definitions.len(),
+        families: &program.families,
+        definition: valid_definition(program, scope),
+        fields: scope_fields(program, scope),
+        variables: variable_count(program, scope),
+    }
+}
+
 /// 6.3, for one term: it has the type it is written with.
 pub fn is_typed(program: &Program, e: usize) -> bool {
     let node = &program.terms[e];
+    is_well_formed(&node.ty, within(program, node.scope)) && term_typed(program, node)
+}
+
+fn term_typed(program: &Program, node: &Node) -> bool {
     match &node.term {
         Term::Boolean(_) => is(&node.ty, Kind::Boolean),
         Term::Number(q) => is(&node.ty, Kind::Number) && is_exact(q),
@@ -1141,7 +1913,7 @@ pub fn is_typed(program: &Program, e: usize) -> bool {
         Term::Implicit(g) => implicit_typed(program, *g, &node.ty),
         Term::Project(a, label, definitions) => {
             operand_is_instance(program, *a, definitions)
-                && fields_typed(program, definitions, *label, &node.ty)
+                && fields_typed(program, *a, definitions, *label, &node.ty)
         }
         Term::Apply(application) => apply_typed(program, application, &node.ty),
         Term::Primitive(operator, operands) => {
@@ -1158,5 +1930,11 @@ pub fn is_typed(program: &Program, e: usize) -> bool {
         Term::List(elements) => list_typed(program, elements, &node.ty),
         Term::Each(each) => each_typed(program, node, *each),
         Term::End(_, list) => end_typed(program, *list, &node.ty),
+        Term::Own => own_instance_typed(program, node.scope, &node.ty),
+        Term::Quantity(q) => quantity_typed(program, q, &node.ty),
+        Term::Magnitude(m) => magnitude_typed(program, *m, &node.ty),
+        Term::Sized(operator, operands, sizing) => {
+            sized_typed(program, *operator, operands, *sizing, &node.ty)
+        }
     }
 }

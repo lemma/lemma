@@ -2,6 +2,15 @@
 
 use crate::rationals::Rational;
 
+/// A measure (3.1): its magnitude in the base unit of its family, and the instance frame of its
+/// owner.
+#[derive(Clone)]
+pub struct Measure {
+    pub magnitude: Rational,
+    pub family: usize,
+    pub owner: Option<usize>,
+}
+
 /// A value that is no list (3.1).
 #[derive(Clone)]
 pub enum Item {
@@ -10,6 +19,7 @@ pub enum Item {
     Ratio(Rational),
     /// The instance of a frame.
     Instance(usize),
+    Measure(Measure),
 }
 
 /// An element of a list: a thunk (7.1).
@@ -43,6 +53,8 @@ pub enum Message {
     CountNotWhole,
     /// "no element matches" (7.10).
     NoMatch,
+    /// "the scale of the unit is not positive" (7.11).
+    ScaleNotPositive,
 }
 
 /// A place (7.1): a term in a frame. The place of a parameter is its request key (5.3).

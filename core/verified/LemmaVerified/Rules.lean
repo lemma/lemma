@@ -1,5 +1,5 @@
 import Generated.LemmaCore
-import Mathlib.Data.Rat.Floor
+import LemmaVerified.Library
 
 /-! The rules of `CORE.md` as statements: what they say of the generated types. -/
 
@@ -28,8 +28,11 @@ def rational (r : rationals.Rational) : ℚ :=
 /-- No limb is there for nothing. -/
 def Trimmed (n : naturals.Natural) : Prop := n.limbs.val.getLast? ≠ some 0#u32
 
+/-- 8.2: the greatest number of bits of a numerator or a denominator. -/
+def exactBits : Nat := 32768
+
 /-- 8.2: the number has at most 32,768 bits. -/
-def Within (n : Nat) : Prop := n < 2 ^ 32768
+def Within (n : Nat) : Prop := n < 2 ^ exactBits
 
 /-- 8.2: the number is within the limit of exact arithmetic. -/
 def Fits (q : ℚ) : Prop := Within q.num.natAbs ∧ Within q.den

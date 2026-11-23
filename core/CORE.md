@@ -78,9 +78,9 @@ r   ::= missing(K)               K a non-empty set of request keys
   - "the count is not a whole number": an occurrence of `top` with a count that is not a whole number of at least zero (7.10);
   - "no element matches": an occurrence of `find` with no matching element (7.10);
   - the predicate's message: an occurrence of a parameter read whose refinement predicate is false for a value bound by an argument, a literal argument, a default term or the empty-list reading (7.8);
-  - its message `m`: an occurrence of the term `veto(computation, m)` (7.7).
+  - its message `m`: an occurrence of the term `veto(computation, m, T)` (7.7).
 - `invalid_data(k, m)`: an occurrence of a parameter read whose refinement predicate is false for the value the request provides at key `k` (7.8), with the predicate's message.
-- `user(m)`: an occurrence of the term `veto(user, m)` (7.7).
+- `user(m)`: an occurrence of the term `veto(user, m, T)` (7.7).
 
 An accepted request (7.2) is a hypothesis of the theorems, not a veto: a request that does not fit the program or its limits is rejected before evaluation.
 
@@ -232,7 +232,7 @@ e ::= c                                         scalar or boolean literal
     | range(e₁, e₂) | lower(e) | upper(e) | member(e, e')
     | and(ē) | or(ē)
     | choose(e₀; c₁ ⇒ e₁; …; cₙ ⇒ eₙ)             default e₀, branches in order, the last true wins
-    | veto(vk, m)
+    | veto(vk, m, T)                                T the type it stands for
     | is_veto(e)
     | [e₁, …, eₙ] | e₁ ++ e₂
     | map(e, y. e') | filter(e, y. c) | sort(e, y. e', dir) | find(e, y. c)
@@ -323,7 +323,7 @@ With `u` dynamic, well-formedness makes every definition `π` may evaluate to a 
 **Application.** `f[n](x̄ = ē; z̄ = κ̄) with ?ḡ := ē' : inst([f])` when:
 
 - `x̄` and `z̄` are distinct parameters of `f`;
-- each argument `eᵢ` is a veto term `veto(vk, m)`, or has type `T_{xᵢ}` with `T_{xᵢ}` without an origin `one(π)`: a parameter whose type has such an origin is bound by a literal argument `κ` or a veto term, or left open;
+- each argument `eᵢ` is a veto term `veto(vk, m, T)` of the declared type `T_{xᵢ}`, or has type `T_{xᵢ}` with `T_{xᵢ}` without an origin `one(π)`: a parameter whose type has such an origin is bound by a literal argument `κ` or a veto term, or left open;
 - each `κⱼ` is a literal `n u`, or a range `range(n₁ u₁, n₂ u₂)`, and `T_{zⱼ}` is `measure(F, U, one(π))`, respectively `range(measure(F, U, one(π)))`, for a dynamic family `F`, a path `π` of `f`'s scope, and units `u`, `u₁`, `u₂` of `U`;
 - each `e'ₖ : T_{gₖ}`.
 
@@ -357,7 +357,7 @@ No other combination is typed. In particular: no `plain`, `keep`, `loose` or `fr
 
 **Choice.** `choose(e₀; c₁ ⇒ e₁; …; cₙ ⇒ eₙ) : T` when every `cᵢ : boolean` and every `eᵢ : T`, `e₀` included.
 
-**Veto.** `veto(vk, m) : T` for every `T`.
+**Veto.** `veto(vk, m, T) : T`. The front end writes the type, as it writes every annotation (11), so that a term has one type but for subsumption.
 
 **Veto probe.** `is_veto(e) : boolean` when `Γ ⊢ e : T` for some `T`.
 
@@ -495,7 +495,7 @@ The outcome is the selected term's outcome unchanged.
 
 ### 7.7 Veto and the veto probe
 
-- `veto(user, m)` evaluates to `veto(user(m))`, and `veto(computation, m)` to `veto(computation(m))`.
+- `veto(user, m, T)` evaluates to `veto(user(m))`, and `veto(computation, m, T)` to `veto(computation(m))`.
 - `is_veto(e)`: `val(bool(false))` if `e` is a value; `val(bool(true))` if `e` vetoes, for every reason including `missing`. The probe never vetoes.
 
 ### 7.8 Reading a parameter
@@ -579,7 +579,7 @@ Value typing is relative to a frame, because an origin `one(π)` names a path of
 
 An outcome has type `T` at `Φ` when it is `val(v)` with `Φ ⊨ v : T`, or any `veto(r)`.
 
-A thunk has type `T` at `Φ` when it is a ready value `v` with `Φ ⊨ v : T`, a term `veto(vk, m)` with a frame that is well typed for some scope (its outcome is a veto, which carries no value), or a term `e` with a frame `Φ'` that is well typed for a scope `Γ'`, with `Γ' ⊢ e : T'` and `T'` at `Φ'` **transported** to `T` at `Φ`. Transport `T' @ Φ' ⊑ T @ Φ` holds when `T'` and `T` have the same structure, `inst(D̄')` against `inst(D̄)` with `D̄' ⊆ D̄`, each unit set `U'` of `T'` against the unit set `U` at the same position of `T` with `U ⊆ U'`, and each origin `o'` of `T'` against the origin `o` at the same position of `T`: `o = several`; or `o = o' = ·`; or `o = one(π)`, `o' = one(π')`, and for every `w`, if `π'` has outcome `val(inst(w))` in `Φ'`, then `π` has outcome `val(inst(w))` in `Φ`. Where `π'` has no such outcome (it vetoes, or is not defined), no value has origin `one(π')` at `Φ'`, so the thunk's outcome is a veto: a term of type `measure(F, U, one(x))` with `x` a parameter whose default is a veto term is still a thunk of that type.
+A thunk has type `T` at `Φ` when it is a ready value `v` with `Φ ⊨ v : T`, a term `veto(vk, m, T)` with a frame that is well typed for some scope (its outcome is a veto, which carries no value), or a term `e` with a frame `Φ'` that is well typed for a scope `Γ'`, with `Γ' ⊢ e : T'` and `T'` at `Φ'` **transported** to `T` at `Φ`. Transport `T' @ Φ' ⊑ T @ Φ` holds when `T'` and `T` have the same structure, `inst(D̄')` against `inst(D̄)` with `D̄' ⊆ D̄`, each unit set `U'` of `T'` against the unit set `U` at the same position of `T` with `U ⊆ U'`, and each origin `o'` of `T'` against the origin `o` at the same position of `T`: `o = several`; or `o = o' = ·`; or `o = one(π)`, `o' = one(π')`, and for every `w`, if `π'` has outcome `val(inst(w))` in `Φ'`, then `π` has outcome `val(inst(w))` in `Φ`. Where `π'` has no such outcome (it vetoes, or is not defined), no value has origin `one(π')` at `Φ'`, so the thunk's outcome is a veto: a term of type `measure(F, U, one(x))` with `x` a parameter whose default is a veto term is still a thunk of that type.
 
 An instance `inst(f, p, A, E)` is **well typed** when every argument thunk in `A` binding a parameter `x` has type `T_x` at the instance frame of the instance, every literal argument in `A` is one the Application rule admits for its parameter, every implicit binding in `E` is well typed, and `E` binds every implicit parameter of the program. An implicit binding of `g` is well typed when it is `root`, or a thunk of `g`'s declared type at any frame (that type has origins `·` and `several` only, 4.3).
 

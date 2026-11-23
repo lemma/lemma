@@ -3,6 +3,7 @@
 
 pub mod analyses;
 pub mod answers;
+pub mod calendar;
 pub mod evaluation;
 pub mod key_sets;
 pub mod naturals;

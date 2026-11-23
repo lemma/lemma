@@ -30,15 +30,15 @@ theorem reason_clone (r : Reason) : Reason.Insts.CoreCloneClone.clone r = ok r :
 theorem keys_clone_spec (v : alloc.vec.Vec Key) :
     alloc.vec.CloneVec.clone Key.Insts.CoreCloneClone v ⦃ r => r = v ⦄ := by simp [keys_clone]
 
-theorem natural_clone (n : naturals.Natural) : naturals.Natural.Insts.CoreCloneClone.clone n = ok n := by
+theorem natural_clone_eq (n : naturals.Natural) : naturals.Natural.Insts.CoreCloneClone.clone n = ok n := by
   simp [naturals.Natural.Insts.CoreCloneClone.clone, vec_clone, core.clone.impls.CloneU32.clone]
 
-theorem rational_clone (r : rationals.Rational) :
+theorem rational_clone_eq (r : rationals.Rational) :
     rationals.Rational.Insts.CoreCloneClone.clone r = ok r := by
-  simp [rationals.Rational.Insts.CoreCloneClone.clone, natural_clone, lift]
+  simp [rationals.Rational.Insts.CoreCloneClone.clone, natural_clone_eq, lift]
 
 theorem value_clone (v : Value) : Value.Insts.CoreCloneClone.clone v = ok v := by
-  cases v <;> simp [Value.Insts.CoreCloneClone.clone, rational_clone, lift]
+  cases v <;> simp [Value.Insts.CoreCloneClone.clone, rational_clone_eq, lift]
 
 @[step]
 theorem value_clone_spec (v : Value) :
@@ -46,7 +46,7 @@ theorem value_clone_spec (v : Value) :
 
 @[step]
 theorem rational_clone_spec (r : rationals.Rational) :
-    rationals.Rational.Insts.CoreCloneClone.clone r ⦃ r' => r' = r ⦄ := by simp [rational_clone]
+    rationals.Rational.Insts.CoreCloneClone.clone r ⦃ r' => r' = r ⦄ := by simp [rational_clone_eq]
 
 theorem outcome_clone (o : Outcome) : Outcome.Insts.CoreCloneClone.clone o = ok o := by
   cases o <;> simp [Outcome.Insts.CoreCloneClone.clone, reason_clone, value_clone]

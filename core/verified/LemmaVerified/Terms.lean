@@ -17,7 +17,7 @@ theorem walk_parts {term : Term} {mode : Mode} {terms : List Usize}
     (h : walkOf term = some (mode, terms)) : parts term = terms := by
   cases term <;> simp [walkOf] at h <;> simp [parts, ← h.2]
 
-/-- The operands of a primitive are terms of lists that are not too long. -/
+/-- The type of a part of a term has no lists that are too long. -/
 theorem At.lengths (h : At plan request owners pending t place frame node scope) {a : Usize}
     (ha : a ∈ parts node.term) :
     ∃ n, plan.program.terms.val[a.val]? = some n ∧ lengthOf n.ty ≤ 1048576 := by

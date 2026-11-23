@@ -13,6 +13,35 @@ variable {plan : Plan} {request : Request} {owners : List intake.Owner} {pending
 
 /-! ## States and more entries or frames -/
 
+theorem ElementsIn.entry {p : Program} {frames : List Frame} {es : List Entry} {each : Each}
+    {ts : List Thunk} {ks : List Usize} {s : Elements} (e : Entry)
+    (h : ElementsIn p frames es place node each ts ks s) :
+    ElementsIn p frames (es ++ [e]) place node each ts ks s where
+  list α hα := h.list α hα.extend
+  made := h.made
+  consecutive := h.consecutive
+  state := by
+    have hst := h.state
+    cases ho : each.operator <;> rw [ho] at hst <;> simp only at hst ⊢
+    case Map => exact hst
+    case Find y => exact ⟨hst.1, hst.2.extend e⟩
+    all_goals exact hst.extend e
+
+theorem ElementsIn.frames {p : Program} {frames : List Frame} {es : List Entry} {each : Each}
+    {ts : List Thunk} {ks : List Usize} {s : Elements} (more : List Frame)
+    (hv : Valid p frames place) (h : ElementsIn p frames es place node each ts ks s) :
+    ElementsIn p (frames ++ more) es place node each ts ks s where
+  list := h.list
+  made := elements_extend more h.made
+  consecutive := h.consecutive
+  state := by
+    have hst := h.state
+    cases ho : each.operator <;> rw [ho] at hst <;> simp only at hst ⊢
+    case Find y =>
+      rw [keyAt_extend more hv]
+      exact ⟨hst.1, hst.2.frames more⟩
+    all_goals exact hst
+
 theorem StateOk.entry {p : Program} {frames : List Frame} {es : List Entry} (e : Entry)
     (h : StateOk p request frames es place node state) :
     StateOk p request frames (es ++ [e]) place node state := by
@@ -23,26 +52,35 @@ theorem StateOk.entry {p : Program} {frames : List Frame} {es : List Entry} (e :
   | Refining r =>
     obtain ⟨x, hx, ⟨fr, df, pm, v, h1, h2, h3, h4, h5, h6, h7⟩⟩ := h
     exact ⟨x, hx, ⟨fr, df, pm, v, h1, h2, h3, h4, fun α hα => h5 α hα.extend, h6, h7.extend e⟩⟩
-
-theorem ChoiceAt.frames {p : Program} {frames : List Frame} {T : Ty} {es : List Entry}
-    {ps : List (Place × Place)} {d : Place} {c : Choosing} (more : List Frame)
-    (h : ChoiceAt p frames T es ps d c) : ChoiceAt p (frames ++ more) T es ps d c :=
-  { h with
-    wf := fun a ha => (h.wf a ha).mono (placesOf_mono p frames more)
-    typed := fun a ha => (h.typed a ha).extend more
-    bodies := fun u hu => (h.bodies u hu).extend more }
+  | Elements s =>
+    obtain ⟨each, ts, ks, ht, h⟩ := h
+    exact ⟨each, ts, ks, ht, h.entry e⟩
 
 theorem StateOk.frames {p : Program} {frames : List Frame} {es : List Entry} (more : List Frame)
-    (h : StateOk p request frames es place node state) :
+    (hv : Valid p frames place) (h : StateOk p request frames es place node state) :
     StateOk p request (frames ++ more) es place node state := by
   cases state with
   | Start => trivial
   | Walk w => exact h
-  | Choice c => obtain ⟨d, bs, h0, h1, h2⟩ := h; exact ⟨d, bs, h0, h1, h2.frames more⟩
+  | Choice c =>
+    obtain ⟨d, bs, h0, h1, h2⟩ := h
+    exact ⟨d, bs, h0, h1, keyAt_extend more hv ▸ h2.frames more⟩
   | Refining r =>
     obtain ⟨x, hx, ⟨fr, df, pm, v, h1, h2, h3, h4, h5, h6, h7⟩⟩ := h
     exact ⟨x, hx, ⟨fr, df, pm, v, get_extend more h1, definitionAt_extend more h2, h3, h4, h5,
       predicate_extend more h6, h7⟩⟩
+  | Elements s =>
+    obtain ⟨each, ts, ks, ht, h⟩ := h
+    exact ⟨each, ts, ks, ht, h.frames more hv⟩
+
+/-- A rule without a state with frames has none. -/
+theorem no_frames (hst : StateOk plan.program request t.frames.val t.entries.val place node state)
+    (hp : ∀ x, node.term ≠ .Parameter x) (he : ∀ each, node.term ≠ .Each each) :
+    hasFrames state = false := by
+  cases state with
+  | Refining r => obtain ⟨x, hx, -⟩ := hst; exact absurd hx (hp x)
+  | Elements s => obtain ⟨each, _, _, hx, -⟩ := hst; exact absurd hx (he each)
+  | _ => rfl
 
 /-! ## Tasks -/
 
@@ -53,18 +91,18 @@ structure TaskOk (plan : Plan) (request : Request) (t : tables.Table) (k : Task)
   state : ∃ node, plan.program.terms.val[k.place.term.val]? = some node ∧
     StateOk plan.program request t.frames.val t.entries.val k.place node k.state
 
-/-- The tasks of a running machine: each is of a term of lower rank than the one it was begun
-by. -/
+/-- The tasks of a running machine: each is of a place below the one it was begun by. -/
 structure TasksOk (plan : Plan) (request : Request) (t : tables.Table) (root : Place)
     (ks : List Task) : Prop where
   each : ∀ k ∈ ks, TaskOk plan request t k
   descending : ks.Pairwise
-    (fun a b => rankOf plan.program b.place.term < rankOf plan.program a.place.term)
+    (fun a b => (keyAt plan.program t.frames.val b.place).Below
+      (keyAt plan.program t.frames.val a.place))
   root : ks.head?.map (·.place) = some root
 
-/-- The places of the tasks whose predicates are being read. -/
+/-- The places of the tasks for which frames are made. -/
 def pendingOf (ks : List Task) : List Place :=
-  (ks.filter fun k => isRefining k.state).map (·.place)
+  (ks.filter fun k => hasFrames k.state).map (·.place)
 
 theorem pendingOf_append (a b : List Task) : pendingOf (a ++ b) = pendingOf a ++ pendingOf b := by
   simp [pendingOf]
@@ -81,22 +119,12 @@ theorem mem_pendingOf {ks : List Task} {pl : Place} (h : pl ∈ pendingOf ks) :
   obtain ⟨k, hk, rfl⟩ := h
   exact ⟨k, (List.mem_filter.mp hk).1, rfl⟩
 
-/-- A table with other pending places. -/
-theorem TableOk.pend {p : Program} {layout : Layout} {frames : List Frame} {entries : List Entry}
-    {slots : List (Option Usize)} {pending' : List Place}
-    (h : TableOk p layout request owners pending frames entries slots)
-    (hl : pending.length ≤ pending'.length) (hsub : ∀ x ∈ pending, x ∈ pending') :
-    TableOk p layout request owners pending' frames entries slots :=
-  { h with
-    count := by have := h.count; omega
-    instances := fun i f pl hf ho => (h.instances i f pl hf ho).imp_right (hsub pl)
-    predicates := fun i f pl hf ho => (h.predicates i f pl hf ho).imp_right (hsub pl) }
-
 /-- The places with entries and the places being evaluated have different slots. -/
 theorem room {ks : List Task} (hs : Setting plan request owners)
-    (hok : TableIs plan request owners pending t) (heach : ∀ k ∈ ks, TaskOk plan request t k)
+    (hok : TableIs plan request pending t) (heach : ∀ k ∈ ks, TaskOk plan request t k)
     (hdesc : ks.Pairwise
-      (fun a b => rankOf plan.program b.place.term < rankOf plan.program a.place.term)) :
+      (fun a b => (keyAt plan.program t.frames.val b.place).Below
+      (keyAt plan.program t.frames.val a.place))) :
     t.entries.val.length + ks.length ≤ t.slots.val.length := by
   have hnd : (t.entries.val.map (fun e => slotOf plan.layout t.frames.val e.place) ++
       ks.map (fun k => slotOf plan.layout t.frames.val k.place)).Nodup := by
@@ -114,7 +142,7 @@ theorem room {ks : List Task} (hs : Setting plan request owners)
       intro he
       have hp := slot_inj hs.layout hok.bases (heach a ha).valid (heach b hb).valid he
       rw [hp] at hab
-      exact lt_irrefl _ hab
+      exact Key.Below.irrefl _ hab
     · rintro a ha b hb rfl
       rw [List.mem_map] at ha hb
       obtain ⟨x, hx, rfl⟩ := ha
@@ -145,19 +173,18 @@ theorem room {ks : List Task} (hs : Setting plan request owners)
 /-- An entry more. -/
 theorem TableOk.push {slots : List (Option Usize)} {p : Program} {layout : Layout}
     {frames : List Frame} {es : List Entry}
-    (hok : TableOk p layout request owners pending frames es slots) {pending' : List Place}
+    (hok : TableOk p layout request pending frames es slots) {pending' : List Place}
     {pl : Place} (hv : Valid p frames pl)
     (ha : slots[slotOf layout frames pl]? = some none) {node : Node}
     (ht : p.terms.val[pl.term.val]? = some node) {c : Conclusion}
-    (hw : Wf (placesOf p frames) c.analysis) (hT : OutcomeIs p frames c.analysis.outcome node.ty)
+    (hw : Wf (placesOf p frames) c.analysis) 
+    (hT : OutcomeIs p frames (keyAt p frames pl) c.analysis.outcome node.ty)
     (hr : Ruled p request frames es pl (reading c.analysis) c.reads.val node.term) {u : Usize}
-    (hu : u.val = es.length) (hpend : ∀ x ∈ pending, x = pl ∨ x ∈ pending')
-    (hlen : pending.length ≤ pending'.length + 1) :
-    TableOk p layout request owners pending' frames (es ++ [⟨pl, c.analysis, c.reads⟩])
+    (hu : u.val = es.length) (hpend : ∀ x ∈ pending, x = pl ∨ x ∈ pending') :
+    TableOk p layout request pending' frames (es ++ [⟨pl, c.analysis, c.reads⟩])
       (slots.set (slotOf layout frames pl) (some u)) where
   made := hok.made
   bases := hok.bases
-  count := by have := hok.count; rw [List.length_append, List.length_singleton]; omega
   length := by rw [List.length_set]; exact hok.length
   valid e he := by
     rcases List.mem_append.mp he with he | he
@@ -208,30 +235,25 @@ theorem TableOk.push {slots : List (Option Usize)} {p : Program} {layout : Layou
     · rw [List.mem_singleton.mp he]
       obtain ⟨places, h2, h3⟩ := hr
       exact ⟨node, ht, places, h2.extend _, fun α hα => h3 α hα.extend⟩
-  instances i f q hf ho := by
-    rcases hok.instances i f q hf ho with ⟨e, he, hep⟩ | hp
-    · exact .inl ⟨e, List.mem_append_left _ he, hep⟩
-    · rcases hpend q hp with rfl | hp'
-      · exact .inl ⟨_, List.mem_append_right _ (List.mem_singleton.mpr rfl), rfl⟩
-      · exact .inr hp'
-  predicates i f q hf ho := by
-    rcases hok.predicates i f q hf ho with ⟨e, he, hep⟩ | hp
+  origins i f q hf ho := by
+    rcases hok.origins i f q hf ho with ⟨e, he, hep⟩ | hp
     · exact .inl ⟨e, List.mem_append_left _ he, hep⟩
     · rcases hpend q hp with rfl | hp'
       · exact .inl ⟨_, List.mem_append_right _ (List.mem_singleton.mpr rfl), rfl⟩
       · exact .inr hp'
 
 theorem finish_spec (hs : Setting plan request owners)
-    (hok : TableIs plan request owners pending t) {pending' : List Place} {pl : Place}
+    (hok : TableIs plan request pending t) {pending' : List Place} {pl : Place}
     (hv : Valid plan.program t.frames.val pl) (ha : Absent plan t pl) {node : Node}
     (ht : plan.program.terms.val[pl.term.val]? = some node) {c : Conclusion}
     (hw : Wf (placesOf plan.program t.frames.val) c.analysis)
-    (hT : OutcomeIs plan.program t.frames.val c.analysis.outcome node.ty)
+    (hT : OutcomeIs plan.program t.frames.val (keyAt plan.program t.frames.val pl)
+      c.analysis.outcome node.ty)
     (hr : Ruled plan.program request t.frames.val t.entries.val pl (reading c.analysis)
       c.reads.val node.term)
     (hlt : t.entries.val.length < t.slots.val.length)
-    (hpend : ∀ x ∈ pending, x = pl ∨ x ∈ pending') (hlen : pending.length ≤ pending'.length + 1) :
-    evaluation.finish plan.layout t pl c ⦃ r => TableIs plan request owners pending' r ∧
+    (hpend : ∀ x ∈ pending, x = pl ∨ x ∈ pending') :
+    evaluation.finish plan.layout t pl c ⦃ r => TableIs plan request pending' r ∧
       r.entries.val = t.entries.val ++ [⟨pl, c.analysis, c.reads⟩] ∧ r.frames = t.frames ∧
       ∀ q, Valid plan.program t.frames.val q → q ≠ pl → Absent plan t q → Absent plan r q ⦄ := by
   unfold evaluation.finish
@@ -242,7 +264,7 @@ theorem finish_spec (hs : Setting plan request owners)
   have : t.entries.length < Usize.max := by scalar_tac
   step as ⟨v, hv'⟩
   have hpush := hok.push hv ha ht hw hT hr (u := alloc.vec.Vec.len t.entries) (by simp)
-    hpend hlen
+    hpend
   refine ⟨?_, hv', ?_⟩
   · unfold TableIs
     simp only [hv', h2, alloc.vec.Vec.set_val_eq, hsl]
@@ -260,18 +282,18 @@ theorem finish_spec (hs : Setting plan request owners)
 /-- The machine, with its tasks. -/
 def tasks (m : Machine) : List Task := m.suspended.val.take m.depth.val ++ [m.current]
 
-structure MachineOk (plan : Plan) (request : Request) (owners : List intake.Owner) (root : Place)
+structure MachineOk (plan : Plan) (request : Request) (root : Place)
     (m : Machine) : Prop where
   depth : m.depth.val ≤ m.suspended.val.length
-  running : m.running = true → TableIs plan request owners (pendingOf (tasks m)) m.table ∧
+  running : m.running = true → TableIs plan request (pendingOf (tasks m)) m.table ∧
     TasksOk plan request m.table root (tasks m)
-  done : m.running = false → TableIs plan request owners [] m.table ∧
+  done : m.running = false → TableIs plan request [] m.table ∧
     (m.table.entries.val.getLast?).map (·.place) = some root
 
 /-- How much the machine still has to do. -/
 def work (plan : Plan) (m : Machine) : Nat :=
   4 * (plan.bound.val - m.table.entries.val.length) - 2 * m.depth.val -
-    (if isRefining m.current.state = true then 1 else 0)
+    (if hasFrames m.current.state = true then 1 else 0)
 
 @[step]
 theorem start_spec (pl : Place) : evaluation.start pl ⦃ k => k.place = pl ∧ k.state = .Start ⦄ := by
@@ -304,12 +326,12 @@ theorem tasks_length (h : m.depth.val ≤ m.suspended.val.length) :
   simp only [tasks, List.length_append, List.length_singleton, List.length_take]; omega
 
 theorem descend_spec (hs : Setting plan request owners)
-    (hm : MachineOk plan request owners root m) (hrun : m.running = true) {node : Node}
+    (hm : MachineOk plan request root m) (hrun : m.running = true) {node : Node}
     (hn : plan.program.terms.val[m.current.place.term.val]? = some node) {pl : Place} {s : State}
     (hstep : StepOk plan request m.table m.current.place node m.current.state (.Need pl s))
     (c' : Task) :
     evaluation.descend plan.bound { m with current := c' } ⟨m.current.place, s⟩ pl ⦃ r =>
-      MachineOk plan request owners root r ∧ work plan r < work plan m ∧
+      MachineOk plan request root r ∧ work plan r < work plan m ∧
         m.table.entries.val <+: r.table.entries.val ∧
         m.table.frames.val <+: r.table.frames.val ⦄ := by
   obtain ⟨hv, hrank, habs, hst, href⟩ := hstep
@@ -321,16 +343,13 @@ theorem descend_spec (hs : Setting plan request owners)
   have hdesc := hts.descending
   simp only [tasks] at hdesc
   rw [List.pairwise_append] at hdesc
-  obtain ⟨n', hn', -⟩ := hv.imp fun f h => h.imp fun n h => h
-  have hrankc : rankOf plan.program m.current.place.term = node.rank.val := by
-    unfold rankOf; rw [hn]
   have hkok : TaskOk plan request m.table ⟨m.current.place, s⟩ :=
     ⟨hcok.valid, hcok.absent, node, hn, hst⟩
   have hnew : ∀ k' : Task, k'.place = pl → k'.state = .Start → TaskOk plan request m.table k' := by
     intro k' h1 h2
     obtain ⟨f, n, hf, hnn, hsc⟩ := hv
-    refine ⟨by rw [h1]; exact ⟨f, n, hf, hnn, hsc⟩, by rw [h1]; exact habs, n, by rw [h1]; exact hnn,
-      by rw [h2]; trivial⟩
+    refine ⟨by rw [h1]; exact ⟨f, n, hf, hnn, hsc⟩, by rw [h1]; exact habs, n,
+      by rw [h1]; exact hnn, by rw [h2]; trivial⟩
   have hks : ∀ k' : Task, k'.place = pl → k'.state = .Start →
       TasksOk plan request m.table root
         (m.suspended.val.take m.depth.val ++ [⟨m.current.place, s⟩] ++ [k']) := by
@@ -353,9 +372,8 @@ theorem descend_spec (hs : Setting plan request owners)
         subst hy
         rw [h1]
         rcases List.mem_append.mp hx with hx | hx
-        · have := hdesc.2.2 x hx m.current (by simp)
-          omega
-        · rw [List.mem_singleton.mp hx, hrankc]; exact hrank
+        · exact hrank.trans (hdesc.2.2 x hx m.current (by simp))
+        · rw [List.mem_singleton.mp hx]; exact hrank
     · have hr := hts.root
       simp only [tasks] at hr
       cases hl : m.suspended.val.take m.depth.val with
@@ -387,30 +405,31 @@ theorem descend_spec (hs : Setting plan request owners)
     have hp : pendingOf (m.suspended.val.take m.depth.val ++ [⟨m.current.place, s⟩] ++ [k']) =
         pendingOf (tasks m) := by
       rw [pendingOf_append, pendingOf_append, tasks, pendingOf_append]
-      have hk0 : isRefining k'.state = false := by rw [hk2]; rfl
-      cases hb : isRefining m.current.state <;>
+      have hk0 : hasFrames k'.state = false := by rw [hk2]; rfl
+      cases hb : hasFrames m.current.state <;>
         simp [pendingOf, href, hk0, hb]
     rw [hp]
     exact htab
-  · have hk0 : isRefining k'.state = false := by rw [hk2]; rfl
-    have hle : (if isRefining m.current.state = true then 1 else 0) ≤ 1 := by split <;> omega
+  · have hk0 : hasFrames k'.state = false := by rw [hk2]; rfl
+    have hle : (if hasFrames m.current.state = true then 1 else 0) ≤ 1 := by split <;> omega
     simp only [work, hi3, hk0, Bool.false_eq_true, ite_false]
     omega
 
 /-- Ending a place, in the table it has made. -/
 theorem ascend_spec (hs : Setting plan request owners)
-    (hd : m.depth.val ≤ m.suspended.val.length) (hrun : m.running = true) (hplace : place = m.current.place)
+    (hd : m.depth.val ≤ m.suspended.val.length) (hrun : m.running = true)
+    (hplace : place = m.current.place)
     (hts : TasksOk plan request m.table root (tasks m))
-    (htab : TableIs plan request owners pending m.table)
+    (htab : TableIs plan request pending m.table)
     (hpend : ∀ x ∈ pending, x = place ∨ x ∈ pendingOf (m.suspended.val.take m.depth.val))
-    (hlen' : pending.length ≤ (pendingOf (m.suspended.val.take m.depth.val)).length + 1)
     {node : Node} (hn : plan.program.terms.val[place.term.val]? = some node) {c : Conclusion}
     (hw : Wf (placesOf plan.program m.table.frames.val) c.analysis)
-    (hT : OutcomeIs plan.program m.table.frames.val c.analysis.outcome node.ty)
+    (hT : OutcomeIs plan.program m.table.frames.val (keyAt plan.program m.table.frames.val place)
+      c.analysis.outcome node.ty)
     (hr : Ruled plan.program request m.table.frames.val m.table.entries.val place
       (reading c.analysis) c.reads.val node.term) (c' : Task) :
     evaluation.ascend plan.layout { m with current := c' } place c ⦃ r =>
-      MachineOk plan request owners root r ∧ work plan r < work plan m ∧
+      MachineOk plan request root r ∧ work plan r < work plan m ∧
         m.table.entries.val <+: r.table.entries.val ∧
         m.table.frames.val <+: r.table.frames.val ⦄ := by
   subst hplace
@@ -424,7 +443,7 @@ theorem ascend_spec (hs : Setting plan request owners)
   simp only [tasks] at hdesc
   rw [List.pairwise_append] at hdesc
   unfold evaluation.ascend
-  have hfin := finish_spec hs htab hcok.valid hcok.absent hn hw hT hr (by omega) hpend hlen'
+  have hfin := finish_spec hs htab hcok.valid hcok.absent hn hw hT hr (by omega) hpend
   step with hfin as ⟨t', ht', hes, hfr, hsl⟩
   have hentries : t'.entries.val.length = m.table.entries.val.length + 1 := by rw [hes]; simp
   have hpre : m.table.entries.val <+: t'.entries.val := by rw [hes]; exact List.prefix_append _ _
@@ -455,13 +474,13 @@ theorem ascend_spec (hs : Setting plan request owners)
     refine ⟨⟨?_, fun _ => ?_, ?_⟩, ?_, hpre, hfpre⟩
     · simp only [h2, alloc.vec.Vec.set_val_eq, List.length_set]; omega
     · rw [hks]
-      refine ⟨ht', fun x hx => ?_, hdesc.1, ?_⟩
+      refine ⟨ht', fun x hx => ?_, hfr ▸ hdesc.1, ?_⟩
       · have hxok := hts.each x (by simp [tasks, hx])
         have hne : x.place ≠ m.current.place := by
           intro he
           have := hdesc.2.2 x hx m.current (by simp)
           rw [he] at this
-          exact lt_irrefl _ this
+          exact Key.Below.irrefl _ this
         obtain ⟨n, hnn, hst⟩ := hxok.state
         refine ⟨by rw [hfr]; exact hxok.valid, hsl _ hxok.valid hne hxok.absent, n, hnn, ?_⟩
         rw [hfr, hes]
@@ -478,10 +497,8 @@ theorem ascend_spec (hs : Setting plan request owners)
 
 /-- A task in a table with more frames. -/
 theorem TaskOk.grow {t' : tables.Table} {k : Task} (h : TaskOk plan request t k)
-    (he : t'.entries = t.entries) (hf : t.frames.val <+: t'.frames.val)
-    (hsl : ∀ (n : Nat) (o : Option Usize), t.slots.val[n]? = some o → t'.slots.val[n]? = some o) :
-    TaskOk plan request t' k := by
-  obtain ⟨more, hmore⟩ := hf
+    (hg : Grown t t') : TaskOk plan request t' k := by
+  obtain ⟨more, hmore⟩ := hg.frames
   obtain ⟨n, hn, hst⟩ := h.state
   obtain ⟨f, n', hfr, -, -⟩ := h.valid
   refine ⟨?_, ?_, n, hn, ?_⟩
@@ -489,12 +506,23 @@ theorem TaskOk.grow {t' : tables.Table} {k : Task} (h : TaskOk plan request t k)
   · have := h.absent
     unfold Absent at this ⊢
     rw [← hmore, slotOf_extend more (List.getElem?_eq_some_iff.mp hfr).1]
-    exact hsl _ _ this
-  · rw [← hmore, he]; exact hst.frames more
+    exact hg.slots _ _ this
+  · rw [← hmore, hg.entries]; exact hst.frames more h.valid
 
-/-- The current place has no frame made for it, unless its predicates are being read. -/
+theorem TasksOk.grow {t' : tables.Table} {root : Place} {ks : List Task}
+    (h : TasksOk plan request t root ks) (hg : Grown t t') : TasksOk plan request t' root ks where
+  each k hk := (h.each k hk).grow hg
+  descending := by
+    obtain ⟨more, hmore⟩ := hg.frames
+    rw [← hmore]
+    refine List.Pairwise.imp_of_mem (fun {a b} ha hb hab => ?_) h.descending
+    rw [keyAt_extend more (h.each a ha).valid, keyAt_extend more (h.each b hb).valid]
+    exact hab
+  root := h.root
+
+/-- The current place has no frame made for it, unless its state has frames. -/
 theorem current_fresh (hts : TasksOk plan request m.table root (tasks m))
-    (hnr : isRefining m.current.state = false) : m.current.place ∉ pendingOf (tasks m) := by
+    (hnr : hasFrames m.current.state = false) : m.current.place ∉ pendingOf (tasks m) := by
   intro hmem
   have hdesc := hts.descending
   simp only [tasks] at hdesc
@@ -504,15 +532,15 @@ theorem current_fresh (hts : TasksOk plan request m.table root (tasks m))
   · obtain ⟨k, hk, hkp⟩ := mem_pendingOf hm'
     have := hdesc.2.2 k hk m.current (by simp)
     rw [hkp] at this
-    exact lt_irrefl _ this
+    exact Key.Below.irrefl _ this
   · simp [pendingOf, hnr] at hm'
 
-theorem pending_current (hnr : isRefining m.current.state = false) :
+theorem pending_current (hnr : hasFrames m.current.state = false) :
     pendingOf (tasks m) = pendingOf (m.suspended.val.take m.depth.val) := by
   rw [tasks, pendingOf_append]
   simp [pendingOf, hnr]
 
-theorem no_entry (hok : TableIs plan request owners pending t) {pl : Place}
+theorem no_entry (hok : TableIs plan request pending t) {pl : Place}
     (habs : Absent plan t pl) : ∀ e ∈ t.entries.val, e.place ≠ pl := by
   intro e he hep
   obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem he
@@ -521,143 +549,74 @@ theorem no_entry (hok : TableIs plan request owners pending t) {pl : Place}
   rw [hep, habs] at hu
   simp at hu
 
-theorem instantiate_spec (hs : Setting plan request owners)
-    (hm : MachineOk plan request owners root m) (hrun : m.running = true) {frame : Frame}
-    {node : Node} {scope : Scope}
-    (hat : At plan request owners (pendingOf (tasks m)) m.table m.current.place frame node scope)
-    {application : Application} (ht : node.term = .Apply application)
-    (hnr : isRefining m.current.state = false) (c' : Task) :
-    evaluation.instantiate plan request { m with current := c' } m.current.place ⦃ r =>
-      MachineOk plan request owners root r ∧ work plan r < work plan m ∧
+/-- Ending the current place, in a table with frames made for it. -/
+theorem ascend_grown (hs : Setting plan request owners) (hm : MachineOk plan request root m)
+    (hrun : m.running = true) (hnr : hasFrames m.current.state = false) {t1 : tables.Table}
+    (hg : Grown m.table t1)
+    (ht1 : TableIs plan request (m.current.place :: pendingOf (tasks m)) t1) {node : Node}
+    (hn : plan.program.terms.val[m.current.place.term.val]? = some node) {c : Conclusion}
+    (hw : Wf (placesOf plan.program t1.frames.val) c.analysis)
+    (hT : OutcomeIs plan.program t1.frames.val (keyAt plan.program t1.frames.val m.current.place)
+      c.analysis.outcome node.ty)
+    (hr : Ruled plan.program request t1.frames.val t1.entries.val m.current.place
+      (reading c.analysis) c.reads.val node.term) (c' : Task) :
+    evaluation.ascend plan.layout { m with table := t1, current := c' } m.current.place c ⦃ r =>
+      MachineOk plan request root r ∧ work plan r < work plan m ∧
         m.table.entries.val <+: r.table.entries.val ∧
         m.table.frames.val <+: r.table.frames.val ⦄ := by
-  obtain ⟨htab, hts⟩ := hm.running hrun
-  have hd := hm.depth
-  have hlen := tasks_length hd
-  have hcur : m.current ∈ tasks m := by simp [tasks]
-  have hcok := hts.each _ hcur
-  have hroom := room hs htab hts.each hts.descending
-  have hbound := TableOk.room hs htab
-  have hpl := pendingOf_length (m.suspended.val.take m.depth.val)
-  rw [List.length_take] at hpl
-  rw [hlen] at hroom
-  have hpend := pending_current hnr
-  unfold evaluation.instantiate
-  have haa := application_at_spec (plan := plan) hat.nodeAt ht
-  step with haa as ⟨a, ha⟩
-  subst ha
-  have hadd := add_application_spec hs htab hat.nodeAt ht hcok.valid (no_entry htab hcok.absent)
-    (current_fresh hts hnr) (by rw [hpend]; omega)
-  step with hadd as ⟨t1, ht1, he1, hf1, hsl1, i, caller, hi, hcaller, hinst⟩
-  -- what the application gives
-  obtain ⟨definition, k, f, g, q1, q2, q3, q4, q5, q6, -⟩ := hinst.exists'
-  have hty := hat.typed
-  simp only [Typed, ht] at hty
-  obtain ⟨⟨hl0, ds, hds, hmem⟩, -⟩ := hty
-  obtain ⟨⟨hdsc, -⟩, -⟩ := premises_definition hs.premises q1
-  have hgat : scopeAt plan.program g = some (.Definition a.definition) := by
-    unfold scopeAt; rw [q6]; exact hdsc
-  have hic : evaluation.instance_conclusion t1 ⦃ c =>
-      Wf (placesOf plan.program t1.frames.val) c.analysis ∧
-      OutcomeIs plan.program t1.frames.val c.analysis.outcome node.ty ∧
-      Ruled plan.program request t1.frames.val t1.entries.val m.current.place
-        (reading c.analysis) c.reads.val node.term ⦄ := by
-    unfold evaluation.instance_conclusion
-    step as ⟨j, hj⟩
-    have hji : j = i := by scalar_tac
-    subst hji
-    have hu := settled_spec (placesOf plan.program t1.frames.val) (.Instance j)
-    step with hu as ⟨x, hx, hxw, hxo⟩
-    refine ⟨hxw, fun v hv => ?_, [], by simpa using Reads.nil _, fun α _ => ?_⟩
-    · rw [hxo] at hv
-      injection hv with hv
-      subst hv
-      exact .instance' hl0 hds q4 hgat hmem
-    · rw [ht]
-      obtain ⟨more, hmore⟩ := hf1
-      refine ⟨caller, j, ?_, by rw [hx]; rfl, rfl, hinst⟩
-      rw [← hmore]; exact get_extend more hcaller
-  step with hic as ⟨c, hcw, hcT, hcr⟩
-  have hts1 : TasksOk plan request t1 root (tasks { m with table := t1 }) :=
-    ⟨fun x hx => (hts.each x hx).grow he1 hf1 hsl1, hts.descending, hts.root⟩
-  have hasc := ascend_spec (m := { m with table := t1 }) hs hd hrun rfl hts1 ht1
+  have hts := (hm.running hrun).2
+  have hts1 : TasksOk plan request t1 root (tasks { m with table := t1 }) := hts.grow hg
+  have hasc := ascend_spec (m := { m with table := t1 }) hs hm.depth hrun rfl hts1 ht1
     (by
       intro x hx
       rcases List.mem_cons.mp hx with rfl | hx
       · exact .inl rfl
-      · exact .inr (hpend ▸ hx))
-    (by rw [List.length_cons, hpend]) hat.nodeAt hcw hcT hcr c'
+      · exact .inr (pending_current hnr ▸ hx)) hn hw hT hr c'
   refine spec_mono hasc fun r hr => ?_
   obtain ⟨h1, h2, h3, h4⟩ := hr
-  refine ⟨h1, ?_, ?_, hf1.trans h4⟩
+  refine ⟨h1, ?_, ?_, hg.frames.trans h4⟩
   · have : work plan { m with table := t1 } = work plan m := by
-      simp only [work, he1]
+      simp only [work, hg.entries]
     rwa [this] at h2
-  · simp only [he1] at h3; exact h3
+  · simp only [hg.entries] at h3; exact h3
 
-theorem check_value_spec (hs : Setting plan request owners)
-    (hm : MachineOk plan request owners root m) (hrun : m.running = true) {frame : Frame}
-    {node : Node} {scope : Scope}
-    (hat : At plan request owners (pendingOf (tasks m)) m.table m.current.place frame node scope)
-    {sc : Usize} {v : Value}
-    (hstep : StepOk plan request m.table m.current.place node m.current.state (.Refine sc v))
-    (c' : Task) :
-    evaluation.check_value plan { m with current := c' } m.current.place sc v ⦃ r =>
-      MachineOk plan request owners root r ∧ work plan r < work plan m ∧
-        m.table.entries.val <+: r.table.entries.val ∧
-        m.table.frames.val <+: r.table.frames.val ⦄ := by
-  obtain ⟨hnr, x, d, fr, definition, parameter, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10⟩ := hstep
-  subst e7
+/-- Going on with the current place, in a table with frames made for it. -/
+theorem go_on (hs : Setting plan request owners) (hm : MachineOk plan request root m)
+    (hrun : m.running = true) (hnr : hasFrames m.current.state = false) {t1 : tables.Table}
+    (hg : Grown m.table t1)
+    (ht1 : TableIs plan request (m.current.place :: pendingOf (tasks m)) t1) {node : Node}
+    (hn : plan.program.terms.val[m.current.place.term.val]? = some node) {s : State}
+    (hf : hasFrames s = true)
+    (hst : StateOk plan.program request t1.frames.val t1.entries.val m.current.place node s) :
+    MachineOk plan request root { m with table := t1, current := ⟨m.current.place, s⟩ } ∧
+      work plan { m with table := t1, current := ⟨m.current.place, s⟩ } < work plan m ∧
+      m.table.entries.val <+: t1.entries.val ∧ m.table.frames.val <+: t1.frames.val := by
   obtain ⟨htab, hts⟩ := hm.running hrun
   have hd := hm.depth
-  have hlen := tasks_length hd
-  have hcur : m.current ∈ tasks m := by simp [tasks]
-  have hcok := hts.each _ hcur
   have hroom := room hs htab hts.each hts.descending
   have hbound := TableOk.room hs htab
-  have hpl := pendingOf_length (m.suspended.val.take m.depth.val)
-  rw [List.length_take] at hpl
-  rw [hlen] at hroom
-  have hpend := pending_current hnr
-  unfold evaluation.check_value
-  have hadd := add_predicates_spec hs htab e2 e3 e4 e5 e6 v e9 (no_entry htab hcok.absent)
-    (current_fresh hts hnr) (by rw [hpend]; omega)
-  step with hadd as ⟨t1, ht1, he1, hf1, hsl1, k, hk, hpred⟩
-  step as ⟨j, hj⟩
-  have hjk : j = k := by scalar_tac
-  subst hjk
-  have hno := no_operands_spec .Checks t1.entries.val
-    (parameter.predicates.val.map fun c => (⟨j, c.condition⟩ : Place))
-  step with hno as ⟨w, hw⟩
-  have hdesc := hts.descending
+  rw [tasks_length hd] at hroom
+  have hts1 := hts.grow hg
+  have hcok := hts1.each m.current (by simp [tasks])
+  have hdesc := hts1.descending
   simp only [tasks] at hdesc
   rw [List.pairwise_append] at hdesc
-  obtain ⟨more, hmore⟩ := hf1
-  have hcok1 := hcok.grow he1 ⟨more, hmore⟩ hsl1
-  refine ⟨⟨hd, fun _ => ⟨?_, ?_, ?_, ?_⟩, ?_⟩, ?_, by rw [he1], ⟨more, hmore⟩⟩
-  · refine ht1.pend ?_ ?_
-    · have hr : isRefining (State.Refining ⟨j, w⟩) = true := rfl
-      simp [tasks, pendingOf, hnr, hr]
-    · intro y hy
-      have hy' : y = m.current.place ∨ y ∈ pendingOf (m.suspended.val.take m.depth.val) := by
-        rcases List.mem_cons.mp hy with rfl | hy
-        · exact .inl rfl
-        · exact .inr (hpend ▸ hy)
-      simp only [tasks, pendingOf_append, List.mem_append]
-      rcases hy' with rfl | hy'
-      · exact .inr (by simp [pendingOf, isRefining])
-      · exact .inl hy'
+  refine ⟨⟨hd, fun _ => ⟨?_, ?_, ?_, ?_⟩, ?_⟩, ?_, by rw [hg.entries], hg.frames⟩
+  · refine ht1.pend ?_
+    intro y hy
+    have hy' : y = m.current.place ∨ y ∈ pendingOf (m.suspended.val.take m.depth.val) := by
+      rcases List.mem_cons.mp hy with rfl | hy
+      · exact .inl rfl
+      · exact .inr (pending_current hnr ▸ hy)
+    simp only [tasks, pendingOf_append, List.mem_append]
+    rcases hy' with rfl | hy'
+    · exact .inr (by simp [pendingOf, hf])
+    · exact .inl hy'
   · intro y hy
     simp only [tasks, List.mem_append, List.mem_singleton] at hy
     rcases hy with hy | rfl
-    · exact (hts.each y (by simp [tasks, hy])).grow he1 ⟨more, hmore⟩ hsl1
-    · refine ⟨hcok1.valid, hcok1.absent, node, hat.nodeAt, x, e1,
-        ⟨fr, definition, parameter, val v, ?_, ?_, e5, e8, ?_, hpred, hw⟩⟩
-      · rw [← hmore]; exact get_extend more e2
-      · rw [← hmore]; exact definitionAt_extend more (definitionAt_of e2 e3 e4)
-      · intro α hα
-        rw [he1] at hα
-        exact e10 α hα
+    · exact hts1.each y (by simp [tasks, hy])
+    · exact ⟨hcok.valid, hcok.absent, node, hn, hst⟩
   · simp only [tasks]
     rw [List.pairwise_append]
     refine ⟨hdesc.1, by simp, ?_⟩
@@ -671,13 +630,400 @@ theorem check_value_spec (hs : Setting plan request owners)
     | nil => rw [hl] at hr; simpa using hr
     | cons a l => rw [hl] at hr; simpa using hr
   · simp [hrun]
-  · have hr : isRefining (State.Refining ⟨j, w⟩) = true := rfl
-    simp only [work, he1, hnr, hr, Bool.false_eq_true, ite_false, ite_true]
+  · simp only [work, hg.entries, hnr, hf, Bool.false_eq_true, ite_false, ite_true]
     omega
 
+theorem instantiate_spec (hs : Setting plan request owners)
+    (hm : MachineOk plan request root m) (hrun : m.running = true) {frame : Frame}
+    {node : Node} {scope : Scope}
+    (hat : At plan request owners (pendingOf (tasks m)) m.table m.current.place frame node scope)
+    {application : Application} (ht : node.term = .Apply application)
+    (hnr : hasFrames m.current.state = false) (c' : Task) :
+    evaluation.instantiate plan request { m with current := c' } m.current.place ⦃ r =>
+      MachineOk plan request root r ∧ work plan r < work plan m ∧
+        m.table.entries.val <+: r.table.entries.val ∧
+        m.table.frames.val <+: r.table.frames.val ⦄ := by
+  obtain ⟨htab, hts⟩ := hm.running hrun
+  have hcok := hts.each m.current (by simp [tasks])
+  unfold evaluation.instantiate
+  have haa := application_at_spec (plan := plan) hat.nodeAt ht
+  step with haa as ⟨a, ha⟩
+  subst ha
+  have hadd := add_application_spec hs htab hat.nodeAt ht hcok.valid (no_entry htab hcok.absent)
+    (current_fresh hts hnr)
+  step with hadd as ⟨t1, ht1, hg, i, caller, hi, hcaller, hinst⟩
+  -- what the application gives
+  obtain ⟨definition, k, f, g, q1, q2, q3, q4, q5, q6, -⟩ := hinst.exists'
+  have hty := hat.typed
+  simp only [Typed, ht] at hty
+  obtain ⟨⟨hl0, ds, hds, hmem⟩, -⟩ := hty
+  obtain ⟨⟨hdsc, -⟩, -⟩ := premises_definition hs.premises q1
+  have hgat : scopeAt plan.program g = some (.Definition a.definition) := by
+    unfold scopeAt; rw [q6]; exact hdsc
+  have hic : evaluation.instance_conclusion t1 ⦃ c =>
+      Wf (placesOf plan.program t1.frames.val) c.analysis ∧
+      OutcomeIs plan.program t1.frames.val (keyAt plan.program t1.frames.val m.current.place)
+        c.analysis.outcome node.ty ∧
+      Ruled plan.program request t1.frames.val t1.entries.val m.current.place
+        (reading c.analysis) c.reads.val node.term ⦄ := by
+    unfold evaluation.instance_conclusion
+    step as ⟨j, hj⟩
+    have hji : j = i := by scalar_tac
+    subst hji
+    have hu := settled_spec (placesOf plan.program t1.frames.val) (.Item (.Instance j))
+    step with hu as ⟨x, hx, hxw, hxo⟩
+    refine ⟨hxw, fun v hv => ?_, [], by simpa using Reads.nil _, fun α _ => ?_⟩
+    · rw [hxo] at hv
+      injection hv with hv
+      subst hv
+      exact .item hl0 (hds ▸ .instance' q4 hgat hmem)
+    · rw [ht]
+      obtain ⟨more, hmore⟩ := hg.frames
+      refine ⟨caller, j, ?_, by rw [hx]; rfl, rfl, hinst⟩
+      rw [← hmore]; exact get_extend more hcaller
+  step with hic as ⟨c, hcw, hcT, hcr⟩
+  exact ascend_grown hs hm hrun hnr hg ht1 hat.nodeAt hcw hcT hcr c'
+
+/-! ## The rows of a request value -/
+
+theorem given_parameter_spec {e : Usize} {n : Node} {x : Usize}
+    (hn : plan.program.terms.val[e.val]? = some n) (ht : n.term = .Given x) :
+    evaluation.given_parameter plan.program e ⦃ r => r = x ⦄ := by
+  unfold evaluation.given_parameter
+  obtain ⟨hl, he⟩ := List.getElem?_eq_some_iff.mp hn
+  step as ⟨n', hn'⟩
+  rw [he] at hn'
+  subst hn'
+  rw [ht]
+  simp
+
+theorem rows_definition_spec {φ : Usize} {inst : Frame} {d x d' : Usize} {definition : Definition}
+    {parameter : Parameter} (h1 : t.frames.val[φ.val]? = some inst)
+    (h2 : scopeAt plan.program inst = some (.Definition d))
+    (h3 : plan.program.definitions.val[d.val]? = some definition)
+    (h4 : definition.parameters.val[x.val]? = some parameter)
+    (h5 : rowDefinition parameter.declared = some d') :
+    evaluation.rows_definition plan.program t φ x ⦃ r => r = d' ⦄ := by
+  have hp : evaluation.parameter_of (alloc.vec.Vec.deref plan.program.definitions) d x
+      ⦃ r => r = parameter ⦄ := by
+    unfold evaluation.parameter_of
+    obtain ⟨hl, he⟩ := List.getElem?_eq_some_iff.mp h3
+    have hl' : d.val < (alloc.vec.Vec.deref plan.program.definitions).val.length := by
+      rw [deref_val]; exact hl
+    step as ⟨def', hdef⟩
+    simp only [deref_val] at hdef
+    rw [he] at hdef
+    subst hdef
+    obtain ⟨hl2, he2⟩ := List.getElem?_eq_some_iff.mp h4
+    step as ⟨pm, hpm⟩
+    rw [hpm, he2]
+  unfold evaluation.rows_definition
+  have hd := definition_at_spec (plan := plan) h1 h2
+  step with hd as ⟨d1, hd1⟩
+  subst hd1
+  step with hp as ⟨pm, hpm⟩
+  subst hpm
+  step with row_definition_spec as ⟨o, ho⟩
+  rw [h5] at ho
+  subst ho
+  simp
+
+theorem request_rows_spec {frame : Frame} {x : Usize} {rows : alloc.vec.Vec Usize}
+    (h : provided request frame x = some (.Rows rows)) :
+    evaluation.rows_of request frame x ⦃ r => r = rows ⦄ := by
+  unfold provided at h
+  unfold evaluation.rows_of
+  cases hp : frame.part with
+  | none => rw [hp] at h; simp at h
+  | some n =>
+    rw [hp] at h
+    simp only [Option.bind_eq_bind, Option.bind_some] at h
+    obtain ⟨part, h1, h2⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨o, h3, rfl⟩ := Option.bind_eq_some_iff.mp h2
+    obtain ⟨hl, he⟩ := List.getElem?_eq_some_iff.mp h1
+    simp only
+    step as ⟨p, hpe⟩
+    rw [he] at hpe
+    subst hpe
+    obtain ⟨hl2, he2⟩ := List.getElem?_eq_some_iff.mp h3
+    step as ⟨o, ho⟩
+    rw [he2] at ho
+    subst ho
+    simp [evaluation.rows_in]
+
+theorem rowsIn_provided {frame : Frame} {x n : Usize} {rows : alloc.vec.Vec Usize}
+    (hn : frame.part = some n) (h : provided request frame x = some (.Rows rows)) :
+    rowsIn request n.val x.val = rows.val := by
+  unfold provided at h
+  rw [hn] at h
+  simp only [Option.bind_eq_bind, Option.bind_some] at h
+  obtain ⟨part, h1, h2⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨o, h3, rfl⟩ := Option.bind_eq_some_iff.mp h2
+  unfold rowsIn
+  rw [h1]
+  simp only
+  rw [h3]
+
+/-- A list of numbers, when there is one for every position. -/
+theorem list_of {n : Nat} {P : Nat → Usize → Prop} (h : ∀ j, j < n → ∃ k, P j k) :
+    ∃ ks : List Usize, ks.length = n ∧ ∀ (j : Nat) (k : Usize), ks[j]? = some k → P j k := by
+  induction n with
+  | zero => exact ⟨[], rfl, by simp⟩
+  | succ n ih =>
+    obtain ⟨ks, h1, h2⟩ := ih fun j hj => h j (by omega)
+    obtain ⟨k, hk⟩ := h n (by omega)
+    refine ⟨ks ++ [k], by simp [h1], fun j k' hj => ?_⟩
+    rcases get_one hj with hj | ⟨rfl, rfl⟩
+    · exact h2 j k' hj
+    · rw [h1]; exact hk
+
+/-- The value of a parameter that is of rows is a list of a type with rows. -/
+theorem rowDefinition_some {T : Ty} {d : Usize} (h : rowDefinition T = some d) :
+    T.list ≠ none ∧ (T.base = .Row d ∨ ∃ ds, T.base = .Instance ds ∧ d ∈ ds.val) := by
+  unfold rowDefinition at h
+  split at h
+  · rename_i hl hb
+    obtain rfl := Option.some.inj h
+    exact ⟨by rw [hl]; simp, .inl hb⟩
+  · rename_i ds hl hb
+    refine ⟨by rw [hl]; simp, .inr ⟨ds, hb, ?_⟩⟩
+    split at h
+    · rename_i d' hd'
+      obtain rfl := Option.some.inj h
+      rw [hd']; simp
+    · simp at h
+  · simp at h
+
+theorem read_rows_spec (hs : Setting plan request owners)
+    (hm : MachineOk plan request root m) (hrun : m.running = true) {frame : Frame}
+    {node : Node} {scope : Scope}
+    (hat : At plan request owners (pendingOf (tasks m)) m.table m.current.place frame node scope)
+    (hstep : StepOk plan request m.table m.current.place node m.current.state .Rows)
+    (hnr : hasFrames m.current.state = false) (c' : Task) :
+    evaluation.read_rows plan request { m with current := c' } m.current.place ⦃ r =>
+      MachineOk plan request root r ∧ work plan r < work plan m ∧
+        m.table.entries.val <+: r.table.entries.val ∧
+        m.table.frames.val <+: r.table.frames.val ⦄ := by
+  obtain ⟨x, d, caller, definition, parameter, n, d', rows, ht, e1, e2, e3, e4, e5, e6, e7, e8,
+    e9⟩ := hstep
+  obtain ⟨htab, hts⟩ := hm.running hrun
+  have hcok := hts.each m.current (by simp [tasks])
+  rw [hat.frameAt] at e1
+  obtain rfl := Option.some.inj e1
+  -- the frame is the frame of its instance
+  have hscope : scope = .Definition d := by
+    have := hat.frameOk.atScope
+    rw [e2] at this
+    exact (Option.some.inj this).symm
+  have hown := hat.frameOk.own d hscope
+  -- the definition of the rows
+  obtain ⟨-, -, ⟨hpt, -⟩⟩ := premises_definition hs.premises e3
+  obtain ⟨-, -, hcallee, -⟩ := hpt parameter (List.mem_of_getElem? e4)
+  obtain ⟨callee, hc, -⟩ := hcallee d' e6
+  obtain ⟨⟨hcs, -⟩, -⟩ := premises_definition hs.premises hc
+  -- the type
+  have hty := hat.typed
+  simp only [Typed, ht] at hty
+  obtain ⟨scope', parameter', hsc', hpar', hsub⟩ := hty
+  have hpp : parameter' = parameter := by
+    rw [hat.scopeIs, hscope] at hsc'
+    obtain rfl := Option.some.inj hsc'
+    simp only [scopeParameter, e3] at hpar'
+    simpa [e4] using hpar'.symm
+  subst hpp
+  obtain ⟨hlist, hbase⟩ := rowDefinition_some e6
+  unfold evaluation.read_rows
+  step with given_parameter_spec hat.nodeAt ht as ⟨x', hx'⟩
+  subst hx'
+  step with rows_definition_spec (plan := plan) hat.frameAt e2 e3 e4 e6 as ⟨d1, hd1⟩
+  subst hd1
+  obtain ⟨hfl, hfe⟩ := List.getElem?_eq_some_iff.mp hat.frameAt
+  step as ⟨f, hf⟩
+  rw [hfe] at hf
+  subst hf
+  step with request_rows_spec e8 as ⟨rows', hrows'⟩
+  subst hrows'
+  have hra : RowsAt plan request m.table m.current.place f d1
+      (alloc.vec.Vec.deref rows').val := by
+    rw [deref_val]
+    exact ⟨hat.frameAt, d, definition, x'.val, parameter', n, e2, e3, e4, e5, e6, e7,
+      rowsIn_provided e7 e8⟩
+  have hadd := add_rows_spec hs htab hra (current_fresh hts hnr) (no_entry htab hcok.absent) hc
+  step with hadd as ⟨t1, ht1, hg, hlen, hrows⟩
+  rw [deref_val] at hlen hrows
+  obtain ⟨more, hmore⟩ := hg.frames
+  have hframe1 : t1.frames.val[m.current.place.frame.val]? = some f := by
+    rw [← hmore]; exact get_extend more hat.frameAt
+  have hcap := t1.frames.property
+  have hrc : evaluation.rows_conclusion (alloc.vec.Vec.len m.table.frames)
+      (alloc.vec.Vec.len rows') ⦃ c =>
+      Wf (placesOf plan.program t1.frames.val) c.analysis ∧
+      OutcomeIs plan.program t1.frames.val (keyAt plan.program t1.frames.val m.current.place)
+        c.analysis.outcome node.ty ∧
+      Ruled plan.program request t1.frames.val t1.entries.val m.current.place
+        (reading c.analysis) c.reads.val node.term ⦄ := by
+    unfold evaluation.rows_conclusion
+    have hre := row_elements_spec (alloc.vec.Vec.len m.table.frames) (alloc.vec.Vec.len rows')
+      (by simp only [alloc.vec.Vec.len_val]; scalar_tac)
+    step with hre as ⟨v, hvl, hv⟩
+    simp only [alloc.vec.Vec.len_val, alloc.vec.Vec.length] at hvl hv
+    have hu := settled_spec (placesOf plan.program t1.frames.val) (.List v)
+    step with hu as ⟨a, ha, haw, hao⟩
+    obtain ⟨is, his, hisv⟩ := list_of hv
+    have hare := hrows is his fun j i hi => (hisv j i hi).1
+    have hvis : v.val = is.map fun i => .Ready (.Instance i) := by
+      apply List.ext_getElem?
+      intro j
+      rw [List.getElem?_map]
+      cases hj : is[j]? with
+      | none =>
+        rw [List.getElem?_eq_none_iff] at hj
+        rw [List.getElem?_eq_none (by omega)]
+        rfl
+      | some i => rw [(hisv j i hj).2]; rfl
+    refine ⟨haw, fun w hw => ?_, [], by simpa using Reads.nil _, fun α _ => ?_⟩
+    · rw [hao] at hw
+      injection hw with hw
+      subst hw
+      refine ValueIs.subtype (.list hlist ?_ ?_) hsub
+      · rw [hvl]; exact e9
+      · intro e he
+        rw [hvis, List.mem_map] at he
+        obtain ⟨i, hi, rfl⟩ := he
+        obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp hi
+        have hjl : j < rows'.val.length := by
+          have := (List.getElem?_eq_some_iff.mp hj).1
+          omega
+        obtain ⟨u, rfl⟩ := exists_index rows' hjl
+        obtain ⟨definition', k, f1, g1, q1, q2, q3, q4, q5, q6, -⟩ :=
+          (hare.2 u i _ hj (List.getElem?_eq_getElem hjl)).exists'
+        rw [hc] at q1
+        obtain rfl := Option.some.inj q1
+        have hgat : scopeAt plan.program g1 = some (.Definition d1) := by
+          unfold scopeAt; rw [q6]; exact hcs
+        refine .ready ?_
+        rcases hbase with hb | ⟨ds, hb, hmem⟩
+        · rw [hb]
+          refine .row q4 hgat ?_
+          rw [keyAt_eq hframe1 hat.nodeAt]
+          simp only [keyOf]
+          have := (hisv _ _ hj).1
+          omega
+        · rw [hb]
+          exact .instance' q4 hgat hmem
+    · rw [ht]
+      refine ⟨f, definition, parameter', hframe1, definitionAt_of hframe1 e2 e3, e4, rfl, ?_⟩
+      rw [e8]
+      refine ⟨d1, is, e6, hare, ?_⟩
+      rw [ha]
+      simp only [val, hvis, List.map_map]
+      rfl
+  step with hrc as ⟨c, hcw, hcT, hcr⟩
+  exact ascend_grown hs hm hrun hnr hg ht1 hat.nodeAt hcw hcT hcr c'
+
+theorem check_value_spec (hs : Setting plan request owners)
+    (hm : MachineOk plan request root m) (hrun : m.running = true) {frame : Frame}
+    {node : Node} {scope : Scope}
+    (hat : At plan request owners (pendingOf (tasks m)) m.table m.current.place frame node scope)
+    {sc : Usize} {v : Value}
+    (hstep : StepOk plan request m.table m.current.place node m.current.state (.Refine sc v))
+    (c' : Task) :
+    evaluation.check_value plan { m with current := c' } m.current.place sc v ⦃ r =>
+      MachineOk plan request root r ∧ work plan r < work plan m ∧
+        m.table.entries.val <+: r.table.entries.val ∧
+        m.table.frames.val <+: r.table.frames.val ⦄ := by
+  obtain ⟨hnr, x, d, fr, definition, parameter, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10⟩ := hstep
+  subst e7
+  obtain ⟨htab, hts⟩ := hm.running hrun
+  have hcok := hts.each m.current (by simp [tasks])
+  unfold evaluation.check_value
+  have hadd := add_predicates_spec hs htab e2 e3 e4 e5 e6 v e9 (no_entry htab hcok.absent)
+    (current_fresh hts hnr)
+  step with hadd as ⟨t1, ht1, hg, k, hk, hpred⟩
+  step as ⟨j, hj⟩
+  have hjk : j = k := by scalar_tac
+  subst hjk
+  have hno := no_operands_spec .Checks t1.entries.val
+    (parameter.predicates.val.map fun c => (⟨j, c.condition⟩ : Place))
+  step with hno as ⟨w, hw⟩
+  obtain ⟨more, hmore⟩ := hg.frames
+  refine go_on hs hm hrun hnr hg ht1 hat.nodeAt rfl ?_
+  refine ⟨x, e1, ⟨fr, definition, parameter, val v, ?_, ?_, e5, e8, ?_, hpred, hw⟩⟩
+  · rw [← hmore]; exact get_extend more e2
+  · rw [← hmore]; exact definitionAt_extend more (definitionAt_of e2 e3 e4)
+  · intro α hα
+    rw [hg.entries] at hα
+    exact e10 α hα
+
+/-! ## The elements of a list -/
+
+/-- Nothing of the elements is read yet. -/
+theorem no_elements_spec (first : Usize) :
+    evaluation.elements_from first ⦃ s => s.first = first ∧ s.walk.reads.val = [] ∧
+      (∀ mode es ps, WalkAt mode es ps s.walk) ∧ s.choosing.«end» = none ∧
+      ∀ p frames key T es ps d, ChoiceAt p frames key T es ps d s.choosing ⦄ := by
+  unfold evaluation.elements_from
+  have hwalk : ∀ mode es ps, WalkAt mode es ps ⟨alloc.vec.Vec.new Read, true, false⟩ := by
+    intro mode es ps
+    have := no_operands_spec mode es ps
+    unfold walks.no_operands at this
+    simpa only [spec_ok] using this
+  have hchoice : ∀ p frames key T es ps d, ChoiceAt p frames key T es ps d
+      ⟨0#usize, alloc.vec.Vec.new Unsettled, alloc.vec.Vec.new Read, true, none⟩ := by
+    intro p frames key T es ps d
+    have := no_branches_spec p frames key T es ps d
+    unfold choices.no_branches at this
+    simp only [spec_ok] at this
+    exact this.1
+  unfold walks.no_operands choices.no_branches
+  simp only [spec_ok, bind_ok]
+  exact ⟨trivial, by simp, hwalk, trivial, hchoice⟩
+
+theorem begin_elements_spec (hs : Setting plan request owners)
+    (hm : MachineOk plan request root m) (hrun : m.running = true) {frame : Frame}
+    {node : Node} {scope : Scope}
+    (hat : At plan request owners (pendingOf (tasks m)) m.table m.current.place frame node scope)
+    {sc : Usize} {es : alloc.vec.Vec Element}
+    (hstep : StepOk plan request m.table m.current.place node m.current.state (.Elements sc es))
+    (c' : Task) :
+    evaluation.begin_elements plan { m with current := c' } m.current.place sc
+      (alloc.vec.Vec.deref es) ⦃ r =>
+      MachineOk plan request root r ∧ work plan r < work plan m ∧
+        m.table.entries.val <+: r.table.entries.val ∧
+        m.table.frames.val <+: r.table.frames.val ⦄ := by
+  obtain ⟨hnr, caller, each, list, rfl, -, hea, hlist⟩ := hstep
+  obtain ⟨htab, hts⟩ := hm.running hrun
+  have hcok := hts.each m.current (by simp [tasks])
+  unfold evaluation.begin_elements
+  have hadd := add_elements_spec (es := alloc.vec.Vec.deref es) hs htab
+    (by rw [deref_val]; exact hea) (current_fresh hts hnr) (no_entry htab hcok.absent)
+  step with hadd as ⟨t1, ht1, hg, hlen, hels⟩
+  rw [deref_val] at hlen hels
+  step with no_elements_spec (alloc.vec.Vec.len m.table.frames) as
+    ⟨s, hs1, hs2, hs3, hs4, hs5⟩
+  obtain ⟨ks, hk1, hk2⟩ := list_of (n := es.val.length)
+    (P := fun j k => k.val = m.table.frames.val.length + j)
+    fun j hj => exists_index t1.frames (by omega)
+  refine go_on hs hm hrun hnr hg ht1 hat.nodeAt rfl
+    ⟨each, es.val.map element, ks, hea.term, ?_, hels ks hk1 hk2, ?_, ?_⟩
+  · intro α hα
+    rw [hg.entries] at hα
+    exact hlist α hα
+  · intro n hn
+    rw [List.length_map] at hn
+    refine ⟨hk1.trans hn.symm, fun j hj => ?_⟩
+    have hjl : j < ks.length := by omega
+    refine ⟨ks[j], List.getElem?_eq_getElem hjl, ?_⟩
+    rw [hs1, hk2 j _ (List.getElem?_eq_getElem hjl)]
+    simp
+  · cases each.operator
+    case Map => exact hs2
+    case Find y => exact ⟨hs4, hs5 _ _ _ _ _ _ _⟩
+    all_goals exact hs3 _ _ _
+
 theorem advance_spec (hs : Setting plan request owners)
-    (hm : MachineOk plan request owners root m) (hrun : m.running = true) :
-    evaluation.advance plan request m ⦃ r => MachineOk plan request owners root r ∧
+    (hm : MachineOk plan request root m) (hrun : m.running = true) :
+    evaluation.advance plan request m ⦃ r => MachineOk plan request root r ∧
       work plan r < work plan m ∧ m.table.entries.val <+: r.table.entries.val ∧
         m.table.frames.val <+: r.table.frames.val ⦄ := by
   obtain ⟨htab, hts⟩ := hm.running hrun
@@ -696,35 +1042,36 @@ theorem advance_spec (hs : Setting plan request owners)
   | Need pl s => exact descend_spec hs hm hrun hat.nodeAt hnext idle
   | Done c =>
     obtain ⟨h1, h2, h3⟩ := hnext
-    have hlenp := pendingOf_append (m.suspended.val.take m.depth.val) [m.current]
-    refine ascend_spec hs hm.depth hrun rfl hts htab ?_ ?_ hat.nodeAt h1 h2 h3 idle
-    · intro x hx
-      rw [tasks, hlenp] at hx
-      rcases List.mem_append.mp hx with hx | hx
-      · exact .inr hx
-      · obtain ⟨k, hk, hkp⟩ := mem_pendingOf hx
-        rw [List.mem_singleton.mp hk] at hkp
-        exact .inl hkp.symm
-    · rw [tasks, hlenp, List.length_append]
-      have := pendingOf_length [m.current]
-      simp only [List.length_singleton] at this
-      omega
+    refine ascend_spec hs hm.depth hrun rfl hts htab ?_ hat.nodeAt h1 h2 h3 idle
+    intro x hx
+    rw [tasks, pendingOf_append] at hx
+    rcases List.mem_append.mp hx with hx | hx
+    · exact .inr hx
+    · obtain ⟨k, hk, hkp⟩ := mem_pendingOf hx
+      rw [List.mem_singleton.mp hk] at hkp
+      exact .inl hkp.symm
   | Instance =>
     obtain ⟨application, ha⟩ := hnext
-    exact instantiate_spec hs hm hrun hat ha (not_refining hst (by simp [ha])) idle
+    exact instantiate_spec hs hm hrun hat ha
+      (no_frames hst (by simp [ha]) (by simp [ha])) idle
+  | Rows =>
+    have hnext' := hnext
+    obtain ⟨x, -, -, -, -, -, -, -, ha, -⟩ := hnext'
+    exact read_rows_spec hs hm hrun hat hnext (no_frames hst (by simp [ha]) (by simp [ha])) idle
   | Refine sc v => exact check_value_spec hs hm hrun hat hnext idle
+  | Elements sc es => exact begin_elements_spec hs hm hrun hat hnext idle
 
 /-- Evaluating a place that has no entry gives it the last one. -/
-theorem run_spec (hs : Setting plan request owners) (hok : TableIs plan request owners [] t)
+theorem run_spec (hs : Setting plan request owners) (hok : TableIs plan request [] t)
     {pl : Place} (hv : Valid plan.program t.frames.val pl) (hab : Absent plan t pl) :
-    evaluation.run plan request t pl ⦃ r => TableIs plan request owners [] r ∧
+    evaluation.run plan request t pl ⦃ r => TableIs plan request [] r ∧
       (r.entries.val.getLast?).map (·.place) = some pl ∧
       t.entries.val <+: r.entries.val ∧ t.frames.val <+: r.frames.val ⦄ := by
   unfold evaluation.run
   step as ⟨k, hk1, hk2⟩
   unfold evaluation.run_loop
   apply loop.spec_decr_nat (measure := fun (m : Machine) => work plan m)
-    (inv := fun m => MachineOk plan request owners pl m ∧ t.entries.val <+: m.table.entries.val ∧
+    (inv := fun m => MachineOk plan request pl m ∧ t.entries.val <+: m.table.entries.val ∧
       t.frames.val <+: m.table.frames.val)
   · rintro m ⟨hm, hpre, hfpre⟩
     unfold evaluation.run_loop.body
@@ -739,7 +1086,7 @@ theorem run_spec (hs : Setting plan request owners) (hok : TableIs plan request 
     refine ⟨⟨by simp, fun _ => ⟨?_, ?_, by simp [tasks], by simp [tasks, hk1]⟩, by simp⟩,
       List.prefix_refl _, List.prefix_refl _⟩
     · have : pendingOf (tasks ⟨t, alloc.vec.Vec.new Task, 0#usize, k, true⟩) = [] := by
-        simp [tasks, pendingOf, hk2, isRefining]
+        simp [tasks, pendingOf, hk2, hasFrames]
       rw [this]; exact hok
     · intro x hx
       simp only [tasks, List.mem_append, List.mem_singleton] at hx
@@ -748,9 +1095,9 @@ theorem run_spec (hs : Setting plan request owners) (hok : TableIs plan request 
       · refine ⟨by rw [hk1]; exact ⟨f, n, hf, hn, hsc⟩, by rw [hk1]; exact hab, n,
           by rw [hk1]; exact hn, by rw [hk2]; trivial⟩
 
-theorem evaluate_spec (hs : Setting plan request owners) (hok : TableIs plan request owners [] t)
+theorem evaluate_spec (hs : Setting plan request owners) (hok : TableIs plan request [] t)
     {pl : Place} (hv : Valid plan.program t.frames.val pl) :
-    evaluation.evaluate plan request t pl ⦃ r => TableIs plan request owners [] r.table ∧
+    evaluation.evaluate plan request t pl ⦃ r => TableIs plan request [] r.table ∧
       (∃ e, r.table.entries.val[r.entry.val]? = some e ∧ e.place = pl) ∧
       t.entries.val <+: r.table.entries.val ∧ t.frames.val <+: r.table.frames.val ⦄ := by
   unfold evaluation.evaluate
@@ -781,9 +1128,9 @@ theorem with_outlet_spec (os : alloc.vec.Vec Usize) (u : Usize) (h : os.length <
   step*
 
 /-- The answer after some of the results. -/
-structure AnsweringOk (plan : Plan) (request : Request) (owners : List intake.Owner)
+structure AnsweringOk (plan : Plan) (request : Request)
     (definition : Definition) (n : Nat) (a : Answering) : Prop where
-  table : TableIs plan request owners [] a.table
+  table : TableIs plan request [] a.table
   length : a.outlets.val.length = n
   outlets : ∀ (i : Nat) (o : Outlet), i < n → definition.outlets.val[i]? = some o →
     ∃ u : Usize, a.outlets.val[i]? = some u ∧
@@ -792,9 +1139,9 @@ structure AnsweringOk (plan : Plan) (request : Request) (owners : List intake.Ow
 theorem answer_outlet_spec (hs : Setting plan request owners) {definition : Definition}
     (hd : plan.program.definitions.val[plan.program.root.val]? = some definition)
     (i : Usize) (hi : i.val < definition.outlets.val.length) (a : Answering)
-    (ha : AnsweringOk plan request owners definition i.val a) :
+    (ha : AnsweringOk plan request definition i.val a) :
     evaluation.answer_outlet plan request i a ⦃ r =>
-      AnsweringOk plan request owners definition (i.val + 1) r ⦄ := by
+      AnsweringOk plan request definition (i.val + 1) r ⦄ := by
   unfold evaluation.answer_outlet
   obtain ⟨hdl, hde⟩ := List.getElem?_eq_some_iff.mp hd
   step as ⟨def', hdef⟩
@@ -803,7 +1150,7 @@ theorem answer_outlet_spec (hs : Setting plan request owners) {definition : Defi
   step as ⟨o, ho⟩
   have hmem : o ∈ def'.outlets.val := ho ▸ List.getElem_mem hi
   -- the place of the result
-  obtain ⟨⟨-, -, -, -, hos, -⟩, -, -⟩ := premises_definition hs.premises hd
+  obtain ⟨⟨-, -, -, -, -, -, hos, -⟩, -, -⟩ := premises_definition hs.premises hd
   obtain ⟨n, hn, hns⟩ := hos o hmem
   obtain ⟨def'', k, f, g, q1, q2, q3, q4, q5, q6, -⟩ := ha.table.made.root.instance'.exists'
   rw [hd] at q1
@@ -839,17 +1186,17 @@ theorem eval_spec (hs : Setting plan request owners) :
   unfold evaluation.eval
   have hrt := root_table_spec hs
   step with hrt as ⟨t0, ht0, he0⟩
-  obtain ⟨-, hroot, -⟩ := (premises_root hs.premises).1
+  obtain ⟨-, -, -, hroot, -⟩ := (premises_root hs.premises).1
   obtain ⟨definition, hd⟩ : ∃ definition,
       plan.program.definitions.val[plan.program.root.val]? = some definition :=
     ⟨_, List.getElem?_eq_getElem hroot⟩
   have hao : evaluation.answer_outlets plan request t0 ⦃ r =>
-      AnsweringOk plan request owners definition definition.outlets.val.length r ⦄ := by
+      AnsweringOk plan request definition definition.outlets.val.length r ⦄ := by
     unfold evaluation.answer_outlets evaluation.answer_outlets_loop
     apply loop.spec_decr_nat
       (measure := fun (q : Answering × Usize) => definition.outlets.val.length - q.2.val)
       (inv := fun q => q.2.val ≤ definition.outlets.val.length ∧
-        AnsweringOk plan request owners definition q.2.val q.1)
+        AnsweringOk plan request definition q.2.val q.1)
     · rintro ⟨a, i⟩ ⟨hi, ha⟩
       unfold evaluation.answer_outlets_loop.body
       simp only at hi ha ⊢

@@ -1,4 +1,5 @@
 import LemmaVerified.Parameters
+import LemmaVerified.Stricts
 
 /-! Refinement of the value of a parameter (`CORE.md` 7.8). -/
 
@@ -92,31 +93,6 @@ theorem checks_demand (pl : Place) (b : Bool) : ∀ (ops : List Reading) (cs : L
 
 /-! ## The functions -/
 
-theorem append_reads_spec (rs : alloc.vec.Vec Read) (more : Slice Read)
-    (h : rs.val.length + more.val.length ≤ Usize.max) :
-    evaluation.append_reads rs more ⦃ r => r.val = rs.val ++ more.val ⦄ := by
-  unfold evaluation.append_reads evaluation.append_reads_loop
-  apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec Read × Usize) => more.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ more.val.length ∧ q.1.val = rs.val ++ more.val.take q.2.val)
-  · rintro ⟨v, i⟩ ⟨hi, hv⟩
-    unfold evaluation.append_reads_loop.body
-    simp only at hi hv ⊢
-    split_ifs with hc
-    · have hi' : i.val < more.val.length := by scalar_tac
-      have hlen : v.val.length = rs.val.length + i.val := by
-        rw [hv, List.length_append, List.length_take]; omega
-      unfold evaluation.append_read
-      step as ⟨c, hce⟩
-      have : v.length < Usize.max := by scalar_tac
-      step as ⟨v', hv'⟩
-      step as ⟨i', hi''⟩
-      refine ⟨by scalar_tac, ?_, by scalar_tac⟩
-      rw [hv', hv, hi'', List.take_succ_eq_append_getElem hi', hce, List.append_assoc]
-    · have : i.val = more.val.length := by scalar_tac
-      simpa [this] using hv
-  · simp
-
 /-- 10.2: the analysis of the checks of a value. -/
 theorem checks_analysis_spec {U : Universe} {xs : List Analysis} {s : analyses.Strict}
     (hxs : Stricts U xs s) (v : Value)
@@ -126,7 +102,7 @@ theorem checks_analysis_spec {U : Universe} {xs : List Analysis} {s : analyses.S
       reading a = strict (xs.map reading) (fun _ => .value (val v)) ⦄ := by
   classical
   unfold evaluation.checks_analysis
-  obtain ⟨hraws, h⟩ := hxs
+  have h := hxs.state
   obtain ⟨hv1, hv2, hv3⟩ := strict_veto h (fun _ => .value (val v))
   have hout : evaluation.refined_outcome s.hard s.missing s.keys (.Value v) ⦃ o => WfOutcome U o ∧
       ((∃ r, o = .Veto r) ∨ o = .Value v) ∧ out o =
@@ -380,7 +356,8 @@ theorem check_predicates_spec
   | none =>
     rw [hneed] at hn
     simp only at hn ⊢
-    have hcc := conclude_checks_spec (state := .Refining ref) h ht hr hv hk hne hq (by simpa using hn)
+    have hcc := conclude_checks_spec (state := .Refining ref) h ht hr hv hk hne hq
+      (by simpa using hn)
     step with hcc as ⟨c, hcst⟩
     exact hcst
 

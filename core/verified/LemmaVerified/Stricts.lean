@@ -226,4 +226,29 @@ theorem strict_analysis_spec {U : Universe} {xs : List Analysis} {s : analyses.S
   refine ⟨haw, hao ▸ hoQ, ?_⟩
   rw [ha, hoe, h.openKeys, hAe, strict, hread]
 
+theorem append_reads_spec (rs : alloc.vec.Vec Read) (more : Slice Read)
+    (h : rs.val.length + more.val.length ≤ Usize.max) :
+    evaluation.append_reads rs more ⦃ r => r.val = rs.val ++ more.val ⦄ := by
+  unfold evaluation.append_reads evaluation.append_reads_loop
+  apply loop.spec_decr_nat
+    (measure := fun (q : alloc.vec.Vec Read × Usize) => more.val.length - q.2.val)
+    (inv := fun q => q.2.val ≤ more.val.length ∧ q.1.val = rs.val ++ more.val.take q.2.val)
+  · rintro ⟨v, i⟩ ⟨hi, hv⟩
+    unfold evaluation.append_reads_loop.body
+    simp only at hi hv ⊢
+    split_ifs with hc
+    · have hi' : i.val < more.val.length := by scalar_tac
+      have hlen : v.val.length = rs.val.length + i.val := by
+        rw [hv, List.length_append, List.length_take]; omega
+      unfold evaluation.append_read
+      step as ⟨c, hce⟩
+      have : v.length < Usize.max := by scalar_tac
+      step as ⟨v', hv'⟩
+      step as ⟨i', hi''⟩
+      refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+      rw [hv', hv, hi'', List.take_succ_eq_append_getElem hi', hce, List.append_assoc]
+    · have : i.val = more.val.length := by scalar_tac
+      simpa [this] using hv
+  · simp
+
 end Lemma.Proofs

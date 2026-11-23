@@ -6,7 +6,7 @@ the reduction of angles. -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
-namespace Lemma.Proofs
+namespace Lemma.Proofs.Approximate
 
 /-! ### Quotients in units -/
 
@@ -377,4 +377,4 @@ theorem arccosine_spec {a b : naturals.Natural} {k : ℕ} {precision : Usize}
   refine ⟨sized_of_near hr.wf hres (c := 4) ?_ (by norm_num) (by rw [base_eq]; norm_num), hres⟩
   linarith [Real.arccos_le_pi q, Real.pi_le_four]
 
-end Lemma.Proofs
+end Lemma.Proofs.Approximate

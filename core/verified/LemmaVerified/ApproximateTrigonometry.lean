@@ -5,7 +5,7 @@ import LemmaVerified.ApproximateTurns
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
-namespace Lemma.Proofs
+namespace Lemma.Proofs.Approximate
 
 /-! ### Operands as real numbers -/
 
@@ -586,4 +586,4 @@ theorem acos_spec {a : rationals.Rational} (ha : Operand a) :
     have hd : ¬ |Rational.value a| ≤ 1 := fun h => hd (hc.mpr h)
     exact ⟨fun h => absurd h hd, fun _ => by trivial⟩
 
-end Lemma.Proofs
+end Lemma.Proofs.Approximate

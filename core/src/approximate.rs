@@ -109,24 +109,24 @@ pub fn sqrt(a: &Rational) -> Approximation {
     }
 }
 
-/// The exponential of a quotient below 256 with the other sign, in units of 14 limbs
+/// One over the exponential of a quotient, in units of 14 limbs
 /// (`CORE.md` 8.3).
 fn decay(x: &Fraction, size: usize) -> Natural {
     naturals::divide(&naturals::unit(28), &enclosures::exponential(x, size)).quotient
 }
 
-/// More limbs than the exponential of a number below a machine number has (`CORE.md` 8.3).
+/// As many limbs as the exponential of a number has at most, when the integer part of the number
+/// is below 2^15 (`CORE.md` 8.3).
 fn size_of(whole: &Natural) -> usize {
     (3 * naturals::lowest_limb(whole) as usize + 3) / 64 + 1
 }
 
-/// A number, below 2^15, is less than 2^exponent: whether the number is zero without its lowest
-/// bits (`CORE.md` 8.3).
+/// Whether a number is less than a power of two (`CORE.md` 8.3).
 fn is_below(whole: &Natural, exponent: usize) -> bool {
     naturals::bit_length(whole) <= exponent
 }
 
-/// The exponential of a number that is not below zero, with the integer below it, and a sign
+/// The exponential of a number that is not below zero and has at most `size` limbs, with a sign
 /// for the result (`CORE.md` 8.3).
 fn growing(negative: bool, x: &Fraction, size: usize) -> Approximation {
     decided(negative, &enclosures::exponential(x, size))
@@ -401,7 +401,8 @@ fn power_above(
 
 /// The power of a number, other than zero and not an exact power, as a real root
 /// (`CORE.md` 8.3).
-fn irrational_power(negative: bool, base: &Rational, exponent: &Rational) -> Approximation {
+fn irrational_power(base: &Rational, exponent: &Rational) -> Approximation {
+    let negative = rationals::power_is_negative(base, exponent);
     match naturals::compare(&base.numerator, &base.denominator) {
         naturals::Order::Less => power_above(
             negative,
@@ -433,11 +434,6 @@ fn power_of_root(
     exactly(rationals::power(&root, &numerator))
 }
 
-/// Whether a power with a root is below zero (`CORE.md` 8.3).
-fn is_negative_power(base: &Rational, exponent: &Rational) -> bool {
-    base.negative && naturals::bit(&exponent.numerator, 0)
-}
-
 /// The power of a number other than zero, from the exact roots of its parts (`CORE.md` 8.3).
 fn power_with_roots(
     base: &Rational,
@@ -446,9 +442,9 @@ fn power_with_roots(
     below: Option<Natural>,
 ) -> Approximation {
     match above {
-        None => irrational_power(is_negative_power(base, exponent), base, exponent),
+        None => irrational_power(base, exponent),
         Some(x) => match below {
-            None => irrational_power(is_negative_power(base, exponent), base, exponent),
+            None => irrational_power(base, exponent),
             Some(y) => power_of_root(x, y, base, exponent),
         },
     }

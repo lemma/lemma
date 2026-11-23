@@ -5,7 +5,7 @@ with it. -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
-namespace Lemma.Proofs
+namespace Lemma.Proofs.Approximate
 
 /-! ### Results beyond the limit, and results next to zero -/
 
@@ -14,7 +14,7 @@ theorem limit_real : ((limit : ℕ) : ℝ) = (2 : ℝ) ^ limitBits := by
   push_cast
   rfl
 
-theorem InLimit.lt {q : ℚ} (h : InLimit q) : |q| < limit := by
+theorem _root_.Lemma.Proofs.InLimit.lt {q : ℚ} (h : InLimit q) : |q| < limit := by
   have h1 : q.num.natAbs < limit := lt_limit_iff.mpr h.1
   have h2 : (q.num.natAbs : ℚ) < (limit : ℕ) := by exact_mod_cast h1
   refine lt_of_le_of_lt ?_ h2
@@ -52,7 +52,7 @@ theorem rounded_beyond {f : ℝ} (h : (limit : ℝ) ≤ |f|) : ¬ InLimit (Round
       linarith
     omega
 
-theorem tiny {g : ℝ} (h0 : 0 < g) (h : g ≤ 1 / 2 ^ 128) (s : Bool) :
+theorem rounded_tiny {g : ℝ} (h0 : 0 < g) (h : g ≤ 1 / 2 ^ 128) (s : Bool) :
     Rounded (if s then -g else g) = 0 := by
   have hy : g * 10 ^ 28 < 1 / 2 := by
     calc g * 10 ^ 28 ≤ 1 / 2 ^ 128 * 10 ^ 28 := by gcongr
@@ -321,7 +321,7 @@ theorem exp_of_spec {a : rationals.Rational} (ha : Operand a) (hne : Rational.va
         have h1 : 256 ≤ Natural.value d.quotient := by omega
         have h2 : ((256 : ℕ) : ℝ) ≤ Natural.value d.quotient := by exact_mod_cast h1
         exact h2.trans hund.le
-      exact (tiny (Real.exp_pos _) (exp_tiny h256) false).symm
+      exact (rounded_tiny (Real.exp_pos _) (exp_tiny h256) false).symm
   · have hval : (Rational.value a : ℝ) = magnitude a := by rw [value_real, ite_eq_right hneg]
     rw [hval] at hi ⊢
     step with is_below_spec (n := 15#usize) (hd.mono (by omega : 1024 ≤ 4000)) as ⟨b, hb⟩
@@ -358,4 +358,4 @@ theorem exp_spec {a : rationals.Rational} (ha : Operand a) :
     simp
   · exact exp_of_spec ha fun hz => h (hb.mpr hz)
 
-end Lemma.Proofs
+end Lemma.Proofs.Approximate

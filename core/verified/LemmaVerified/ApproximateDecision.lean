@@ -5,7 +5,7 @@ import LemmaVerified.Irrational
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
-namespace Lemma.Proofs
+namespace Lemma.Proofs.Approximate
 
 /-! ### The promise -/
 
@@ -323,4 +323,4 @@ theorem decided_spec {m : naturals.Natural} {k : ℕ} {g : ℝ} (s : Bool) (hm :
       simp only [ite_true]
       ring
 
-end Lemma.Proofs
+end Lemma.Proofs.Approximate

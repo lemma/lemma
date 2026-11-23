@@ -5,7 +5,7 @@ import LemmaVerified.ApproximateReals
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
-namespace Lemma.Proofs
+namespace Lemma.Proofs.Approximate
 
 /-! ### Rounding down -/
 
@@ -366,4 +366,4 @@ theorem taylor_spec {x : enclosures.Fraction} {l : ℕ} {precision : Usize}
   simp only [ht, Nat.cast_zero, zero_add, ite_eq_right hj.ne'] at this
   exact this
 
-end Lemma.Proofs
+end Lemma.Proofs.Approximate

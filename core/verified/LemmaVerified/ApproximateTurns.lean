@@ -4,7 +4,7 @@ import LemmaVerified.ApproximateAngles
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
-namespace Lemma.Proofs
+namespace Lemma.Proofs.Approximate
 
 /-- The sine and the cosine of an angle, with the parities of its quarter turns. -/
 theorem angle_spec {rest : naturals.Natural} {crossed turned : Bool} {precision : Usize}
@@ -206,4 +206,4 @@ theorem turns_spec {a b : naturals.Natural} {precision : Usize}
   · rw [htu, hb1]
     simp
 
-end Lemma.Proofs
+end Lemma.Proofs.Approximate

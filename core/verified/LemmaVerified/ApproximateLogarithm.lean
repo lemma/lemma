@@ -4,7 +4,7 @@ import LemmaVerified.ApproximateAngles
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
-namespace Lemma.Proofs
+namespace Lemma.Proofs.Approximate
 
 /-- The greatest power of two times a number that is at most another. -/
 structure MantissaOk (a b : ℕ) (m : enclosures.Mantissa) : Prop where
@@ -174,4 +174,4 @@ theorem logarithm_spec {a b : naturals.Natural} {precision : Usize}
   rw [abs_le] at hxe hye ⊢
   constructor <;> linarith [hxe.1, hxe.2, hye.1, hye.2]
 
-end Lemma.Proofs
+end Lemma.Proofs.Approximate

@@ -4,7 +4,7 @@ import LemmaVerified.ApproximateAngles
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
-namespace Lemma.Proofs
+namespace Lemma.Proofs.Approximate
 
 /-! ### Exponentials -/
 
@@ -250,4 +250,4 @@ theorem exponential_spec {x : enclosures.Fraction} {l : ℕ} {size : Usize}
   have h2 : Natural.value r ≤ base ^ (size.val + 14) := by exact_mod_cast h1
   exact lt_of_le_of_lt h2 (Nat.pow_lt_pow_right (by decide) (by omega))
 
-end Lemma.Proofs
+end Lemma.Proofs.Approximate

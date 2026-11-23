@@ -4,7 +4,7 @@ import LemmaVerified.Rationals
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
-namespace Lemma.Proofs
+namespace Lemma.Proofs.Approximate
 
 theorem nat_drop_eq_div (l : List U32) (k : ℕ) : nat (l.drop k) = nat l / base ^ k := by
   rw [nat_take_drop l k]
@@ -188,18 +188,18 @@ theorem double_sized {a : naturals.Natural} {k : ℕ} (ha : LimbsWithin k a) (h 
   rw [hv, Nat.pow_succ, base_eq] at *
   omega
 
-theorem LimbsWithin.mono {k l : ℕ} {a : naturals.Natural} (h : LimbsWithin k a) (hk : k ≤ l) :
+theorem _root_.Lemma.Proofs.LimbsWithin.mono {k l : ℕ} {a : naturals.Natural} (h : LimbsWithin k a) (hk : k ≤ l) :
     LimbsWithin l a := ⟨h.wf, h.length.trans hk⟩
 
-theorem LimbsWithin.le {k : ℕ} {a b : naturals.Natural} (hb : LimbsWithin k b)
+theorem _root_.Lemma.Proofs.LimbsWithin.le {k : ℕ} {a b : naturals.Natural} (hb : LimbsWithin k b)
     (ha : Natural.Wf a) (h : Natural.value a ≤ Natural.value b) : LimbsWithin k a :=
   LimbsWithin.of_lt ha (lt_of_le_of_lt h hb.lt)
 
-theorem LimbsWithin.unit {k : ℕ} {a : naturals.Natural} (ha : Natural.Wf a)
+theorem _root_.Lemma.Proofs.LimbsWithin.unit {k : ℕ} {a : naturals.Natural} (ha : Natural.Wf a)
     (h : Natural.value a = base ^ k) : LimbsWithin (k + 1) a :=
   LimbsWithin.of_lt ha (by rw [h]; exact Nat.pow_lt_pow_right (by decide) (by omega))
 
-theorem LimbsWithin.small {a : naturals.Natural} (ha : Natural.Wf a)
+theorem _root_.Lemma.Proofs.LimbsWithin.small {a : naturals.Natural} (ha : Natural.Wf a)
     (h : Natural.value a < base) : LimbsWithin 1 a :=
   LimbsWithin.of_lt ha (by rw [pow_one]; exact h)
 
@@ -214,4 +214,4 @@ theorem limb_count_bounds {a : naturals.Natural} (ha : Natural.Wf a) :
   have hl := Natural.length_pos h0
   exact ⟨hl, NoZero.le ha (List.ne_nil_of_length_pos hl)⟩
 
-end Lemma.Proofs
+end Lemma.Proofs.Approximate

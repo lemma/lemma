@@ -6,7 +6,7 @@ import LemmaVerified.ApproximateLogarithm
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
-namespace Lemma.Proofs
+namespace Lemma.Proofs.Approximate
 
 /-! ### Square roots -/
 
@@ -270,4 +270,4 @@ theorem log_spec {a : rationals.Rational} (ha : Operand a) :
         rw [← magnitude, ← e] at hl
         exact spec_mono hl fun r hr => hgoal r hr
 
-end Lemma.Proofs
+end Lemma.Proofs.Approximate

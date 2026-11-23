@@ -4,7 +4,7 @@ import LemmaVerified.ApproximateSeries
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
-namespace Lemma.Proofs
+namespace Lemma.Proofs.Approximate
 
 /-- What the sums of odd powers are after a number of rounds. -/
 structure PowersInv (k : ℕ) (z : ℝ) (j : ℕ) (s : enclosures.Powers) : Prop where
@@ -270,4 +270,4 @@ theorem area_tangent_series_spec {x : enclosures.Fraction} {l : ℕ} {precision 
   rw [abs_le, hcast]
   constructor <;> linarith [hu1.le, hu1.near, hu3.le, hu3.near, htail.1, htail.2]
 
-end Lemma.Proofs
+end Lemma.Proofs.Approximate

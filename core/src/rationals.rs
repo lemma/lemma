@@ -321,7 +321,7 @@ fn power_of(negative: bool, numerator: Option<Natural>, denominator: Option<Natu
 }
 
 /// Whether a power is negative: the base is, and the exponent is odd (`CORE.md` 8.2).
-fn power_is_negative(base: &Rational, exponent: &Rational) -> bool {
+pub(crate) fn power_is_negative(base: &Rational, exponent: &Rational) -> bool {
     base.negative && naturals::bit(&exponent.numerator, 0)
 }
 

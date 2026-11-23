@@ -5,7 +5,7 @@ import LemmaVerified.ApproximateReals
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
-namespace Lemma.Proofs
+namespace Lemma.Proofs.Approximate
 
 theorem two_pow_lt {e k : ℕ} (h : e < 32 * k) : 2 ^ e < base ^ k := by
   rw [base_pow]
@@ -375,4 +375,4 @@ theorem exact_root_spec {a q : naturals.Natural} (ha : Natural.Wf a) (hq : Natur
       have h4 : 2 ^ Natural.value q ≤ m ^ Natural.value q := Nat.pow_le_pow_left hm2 _
       omega
 
-end Lemma.Proofs
+end Lemma.Proofs.Approximate

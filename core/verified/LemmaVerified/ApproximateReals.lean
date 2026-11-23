@@ -19,7 +19,7 @@ public section
 open Finset
 open scoped Nat
 
-namespace Lemma.Proofs
+namespace Lemma.Proofs.Approximate
 
 /-! ### The exponential series -/
 
@@ -364,4 +364,4 @@ theorem exp_sub_one_le {t : ℝ} (h0 : 0 ≤ t) (h1 : t ≤ 1) : Real.exp t - 1 
   rw [abs_of_nonneg h0] at h
   exact (le_abs_self _).trans h
 
-end Lemma.Proofs
+end Lemma.Proofs.Approximate

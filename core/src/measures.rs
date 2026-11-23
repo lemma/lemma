@@ -371,10 +371,11 @@ pub fn bases(values: &[Value]) -> Vec<Value> {
     all
 }
 
-/// A primitive on the bases of values; `range` keeps them as they are (7.12).
+/// A primitive on the bases of values; `range` and `member` read them as they are (7.12).
 pub fn apply_bases(operator: Operator, values: &[Value]) -> Outcome {
     match operator {
         Operator::Range => apply(operator, values),
+        Operator::Member => apply(operator, values),
         _ => apply(operator, &bases(values)),
     }
 }

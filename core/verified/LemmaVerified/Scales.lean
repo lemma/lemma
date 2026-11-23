@@ -198,6 +198,19 @@ theorem scales_read (hs : Setting plan request owners) (hok : TableIs plan reque
     cases hxk with
     | number hq => exact ⟨_, hx, hq⟩
 
+/-- The scales of literal units are read from no place. -/
+theorem no_scales (hs : Setting plan request owners) (family : Usize) {units : Slice Usize}
+    {values : Slice Value} (hu : units.val = []) (hv : values.val = []) :
+    ScalesOk plan.program family
+      ⟨alloc.vec.Vec.deref plan.program.families, family, units, values⟩ where
+  families := deref_val _
+  ofFamily := rfl
+  typed _ hf := (premises_family hs.premises hf).2.2
+  length := by simp [hu, hv]
+  numbers v hm := by simp [hv] at hm
+
+theorem empty_slice (A : Type) : (Array.to_slice (Std.Array.empty A)).val = [] := rfl
+
 /-! ## A walk over scales -/
 
 /-- The walk over operands that depend on a place, from the state that the rule is in. -/

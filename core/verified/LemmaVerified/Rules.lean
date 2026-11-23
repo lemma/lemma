@@ -644,7 +644,7 @@ def base : Val → Val
 
 /-- 7.11: a primitive on the bases of values. -/
 noncomputable def applyBases (op : Operator) (vs : List Val) : Out :=
-  (apply op (if op = .Range then vs else vs.map base)).getD (.veto (.missing ∅))
+  (apply op (if op = .Range ∨ op = .Member then vs else vs.map base)).getD (.veto (.missing ∅))
 
 /-- 7.11: a number as a measure. -/
 def measured (family : Usize) (owner : Option Usize) : Out → Out

@@ -20,7 +20,7 @@ def madeFor : Origin → Option Place
 
 /-- An answer whose frames are each made in one way, for a place that has an entry. -/
 structure Good (p : Program) (request : Request) (answer : Answer) : Prop where
-  answer : IsAnswer p request answer
+  isAnswer : IsAnswer p request answer
   tree : FrameTree p request answer.frames.val
   made : ∀ (i : Nat) f pl, answer.frames.val[i]? = some f → madeFor f.origin = some pl →
     ∃ e ∈ answer.entries.val, e.place = pl

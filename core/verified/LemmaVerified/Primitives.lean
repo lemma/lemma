@@ -1,6 +1,7 @@
-import LemmaVerified.Table
+import LemmaVerified.Approximations
+import LemmaVerified.Dates
 import LemmaVerified.Lists
-import LemmaVerified.Checking
+import LemmaVerified.Table
 
 /-! The primitives (`core/src/primitives.rs`). -/
 
@@ -9,12 +10,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 namespace Lemma.Proofs
 
 open answers programs primitives Rules
-
-/-- An item of a kind. Its numbers are within the limit. -/
-inductive KindIs : Item → Rules.Kind → Prop
-  | boolean {b} : KindIs (.Boolean b) .Boolean
-  | number {r} : Exact r → KindIs (.Number r) .Number
-  | ratio {r} : Exact r → KindIs (.Ratio r) .Ratio
 
 /-- A value that is an item of a kind. -/
 def ValueOfKind (v : Value) (k : Rules.Kind) : Prop := ∃ i, v = .Item i ∧ KindIs i k
@@ -25,12 +20,6 @@ def OfKind (o : Outcome) (k : Rules.Kind) : Prop := ∀ v, o = .Value v → Valu
 @[simp] theorem amount_number : Rules.amount .Number = Val.number := rfl
 
 @[simp] theorem amount_ratio : Rules.amount .Ratio = Val.ratio := rfl
-
-/-- What a primitive gives: an outcome of the type that the rules give. -/
-structure Gives (T : Rules.Kind) (o' : Out) (o : Outcome) : Prop where
-  notMissing : ∀ U, WfOutcome U o
-  typed : OfKind o T
-  out : out o = o'
 
 theorem gives_value {k : Amount} {q : rationals.Rational} (hq : Operand q) :
     primitives.value k q
@@ -56,10 +45,30 @@ theorem gives_boolean (b : Bool) :
   exact ⟨_, hv.symm, .boolean⟩
 
 theorem gives_veto (T : Rules.Kind) (m : Message) :
-    primitives.veto m ⦃ o => Gives T (.veto (.computation m)) o ⦄ := by
-  unfold primitives.veto
-  simp only [spec_ok]
-  exact ⟨fun U ks h => by simp at h, fun v hv => by simp at hv, by simp [out, why]⟩
+    primitives.veto m ⦃ o => Gives T (.veto (.computation m)) o ⦄ := gives_item_veto _ m
+
+/-- 8.3: a result of an approximate function. -/
+theorem gives_approximated {k : Amount} {x : approximate.Approximation}
+    (hx : ∀ y, x = .Value y → Exact y) : primitives.approximated k x
+      ⦃ o => Gives (amountKind k) (approximation (Rules.amount k) x) o ⦄ := by
+  unfold primitives.approximated
+  cases x with
+  | Value y =>
+    have hg := gives_value (k := k) ((exact_iff y).mp (hx y rfl))
+    rw [← rational_eq] at hg
+    exact hg
+  | _ => exact gives_veto _ _
+
+theorem approximated_outcome {k : Amount} {x : Result approximate.Approximation}
+    {y : Result approximate.Approximation}
+    (hx : x ⦃ r => (∀ z, r = .Value z → Exact z) ∧
+      ∀ kind, Rules.approximated kind y = approximation kind r ⦄) :
+    (do let r ← x
+        primitives.approximated k r)
+      ⦃ o => Gives (amountKind k) (Rules.approximated (Rules.amount k) y) o ⦄ := by
+  step with hx as ⟨r, hr, hy⟩
+  rw [hy]
+  exact gives_approximated hr
 
 theorem gives_exact {k : Amount} {q : ℚ} {e : rationals.Exact} (he : Exactly q e) :
     primitives.exact k e ⦃ o => Gives (amountKind k) (Rules.exact (Rules.amount k) q) o ⦄ := by
@@ -167,31 +176,6 @@ theorem ceiling_outcome {k : Amount} {a b : rationals.Rational} (ha : Operand a)
   · rw [stepped, ite_eq_right (fun hx => h (hz.mpr hx))]
     exact gives_veto _ _
 
-/-- The operators of an order. -/
-def ofOrder (op : Operator) (a b : ℚ) : Option Bool :=
-  match op with
-  | .Less => some (decide (a < b))
-  | .AtMost => some (decide (a ≤ b))
-  | .Greater => some (decide (b < a))
-  | .AtLeast => some (decide (b ≤ a))
-  | .Is => some (decide (a = b))
-  | _ => none
-
-theorem holds_spec {op : Operator} {a b : ℚ} {o : naturals.Order} (ho : OrderOf a b o) {r : Bool}
-    (hr : ofOrder op a b = some r) : primitives.holds op o ⦃ x => x = r ⦄ := by
-  unfold primitives.holds primitives.is_less primitives.is_greater
-  cases o with
-  | Less =>
-    have h : a < b := ho
-    cases op <;> simp [ofOrder, h, h.le, h.not_gt, h.not_ge, h.ne] at hr ⊢ <;> exact hr
-  | Equal =>
-    have h : a = b := ho
-    subst h
-    cases op <;> simp [ofOrder] at hr ⊢ <;> exact hr
-  | Greater =>
-    have h : b < a := ho
-    cases op <;> simp [ofOrder, h, h.le, h.not_gt, h.not_ge, h.ne'] at hr ⊢ <;> exact hr
-
 /-- A primitive gives what the rules give for these values. -/
 def Applies (op : Operator) (vs : List Val) (T : Rules.Kind) (o : Outcome) : Prop :=
   ∃ o', Rules.apply op vs = some o' ∧ Gives T o' o
@@ -200,13 +184,15 @@ theorem applies {op : Operator} {vs : List Val} {T : Rules.Kind} {o' : Out} {x :
     (hx : x ⦃ o => Gives T o' o ⦄) (ha : Rules.apply op vs = some o') :
     x ⦃ o => Applies op vs T o ⦄ := spec_mono hx fun _ ho => ⟨o', ha, ho⟩
 
+/-- The operators of an order on numbers. -/
 theorem ordered_outcome {op : Operator} {a b : rationals.Rational} (ha : Operand a)
     (hb : Operand b) {r : Bool}
-    (hr : ofOrder op (Rational.value a) (Rational.value b) = some r) :
+    (hr : Rules.holds op (compare (Rational.value a) (Rational.value b)) = some r) :
     primitives.ordered op a b ⦃ o => Gives .Boolean (.value (.boolean r)) o ⦄ := by
   unfold primitives.ordered
   step with compare_spec ha hb as ⟨o, ho⟩
-  step with holds_spec ho hr as ⟨x, hx⟩
+  rw [← orderingOf_rational ho] at hr
+  step with holds_order_spec hr as ⟨x, hx⟩
   rw [hx]
   exact gives_boolean r
 
@@ -217,87 +203,118 @@ theorem exact_outcome {k : Amount} {q : ℚ} {x : Result rationals.Exact}
   step with hx as ⟨e, he⟩
   exact gives_exact he
 
+/-! ### The rules of the operators -/
+
+/-- The operators whose values are no texts, dates, times or ranges, and that are no approximate
+functions. -/
+def IsPlain (op : Operator) : Prop :=
+  op ∉ [Operator.Sqrt, .Sin, .Cos, .Tan, .Asin, .Acos, .Atan, .Log, .Exp, .Power, .Range]
+
+/-- A value that is no text, date, time or range. -/
+def PlainVal : Val → Prop
+  | .text _ => False
+  | .date _ => False
+  | .time _ => False
+  | .range _ _ => False
+  | _ => True
+
+/-- The operators of 8.2 on numbers, ratios, booleans and lists. -/
+theorem apply_plain {op : Operator} {vs : List Val} (hop : IsPlain op)
+    (hvs : ∀ v ∈ vs, PlainVal v) : Rules.apply op vs = applyPlain op vs := by
+  have h1 : approximates op vs = none := by
+    unfold approximates
+    split <;> simp [IsPlain] at hop ⊢
+  have h2 : applyDates op vs = none := by
+    unfold applyDates
+    split <;> simp [IsPlain, PlainVal] at hop hvs ⊢
+  rw [Rules.apply, h1, h2]
+  rfl
+
+/-- The result of an operator on one amount. -/
+def AmountResult (op : Operator) (k T : Rules.Kind) : Prop :=
+  (T = k ∧ op ∈ [Operator.Add, .Subtract, .Modulo, .Multiply, .Divide, .Round, .Floor, .Ceiling,
+    .Power]) ∨ (T = .Boolean ∧ op ∈ [Operator.Less, .AtMost, .Greater, .AtLeast, .Is])
+
+theorem Row.same {op : Operator} {k T : Rules.Kind} (hk : Numeric k) (h : Row op [k, k] T) :
+    AmountResult op k T := by
+  unfold AmountResult
+  rcases hk with rfl | rfl <;> cases h <;> simp_all
+
+theorem plainVal_amount (k : Amount) (q : ℚ) : PlainVal (Rules.amount k q) := by
+  cases k <;> trivial
+
+theorem apply_amounts {op : Operator} {k l : Amount} {a b : ℚ} (hop : IsPlain op) :
+    Rules.apply op [Rules.amount k a, Rules.amount l b] =
+      applyPlain op [Rules.amount k a, Rules.amount l b] := by
+  refine apply_plain hop fun v hv => ?_
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hv
+  rcases hv with rfl | rfl <;> exact plainVal_amount _ _
+
+theorem apply_amount {op : Operator} {k : Amount} {a : ℚ} (hop : IsPlain op) :
+    Rules.apply op [Rules.amount k a] = applyPlain op [Rules.amount k a] := by
+  refine apply_plain hop fun v hv => ?_
+  rw [List.mem_singleton.mp hv]
+  exact plainVal_amount _ _
+
 theorem arithmetic_spec {op : Operator} {k : Amount} {a b : rationals.Rational} {T : Rules.Kind}
     (ha : Operand a) (hb : Operand b) (hr : Row op [amountKind k, amountKind k] T) :
     primitives.arithmetic op k a b ⦃ o =>
       Applies op [Rules.amount k (Rational.value a), Rules.amount k (Rational.value b)] T o ⦄ := by
-  unfold primitives.arithmetic
-  have hrow := row_rowOf hr
-  cases op with
-  | Add =>
-    have : T = amountKind k := by
-      cases k <;> simp [rowOf, amountKind] at hrow <;> simp [← hrow, amountKind]
-    subst this
-    exact applies (exact_outcome (add_spec ha hb))
-      (by cases k <;> simp [Rules.apply, Rules.arithmetic])
-  | Subtract =>
-    have : T = amountKind k := by
-      cases k <;> simp [rowOf, amountKind] at hrow <;> simp [← hrow, amountKind]
-    subst this
-    exact applies (exact_outcome (subtract_spec ha hb))
-      (by cases k <;> simp [Rules.apply, Rules.arithmetic])
-  | Multiply =>
-    have : T = amountKind k := by
-      cases k <;> simp [rowOf, amountKind] at hrow <;> simp [← hrow, amountKind]
-    subst this
-    exact applies (exact_outcome (multiply_spec ha hb))
-      (by cases k <;> simp [Rules.apply])
-  | Divide =>
-    have : T = amountKind k := by
-      cases k <;> simp [rowOf, amountKind] at hrow <;> simp [← hrow, amountKind]
-    subst this
-    exact applies (divide_outcome ha hb)
-      (by cases k <;> simp [Rules.apply])
-  | Modulo =>
-    have : T = amountKind k := by
-      cases k <;> simp [rowOf, amountKind] at hrow <;> simp [← hrow, amountKind]
-    subst this
-    exact applies (modulo_outcome ha hb)
-      (by cases k <;> simp [Rules.apply, Rules.arithmetic])
-  | Round =>
-    have : T = amountKind k := by
-      cases k <;> simp [rowOf, amountKind] at hrow <;> simp [← hrow, amountKind]
-    subst this
-    exact applies (round_outcome ha hb)
-      (by cases k <;> simp [Rules.apply, Rules.arithmetic])
-  | Floor =>
-    have : T = amountKind k := by
-      cases k <;> simp [rowOf, amountKind] at hrow <;> simp [← hrow, amountKind]
-    subst this
-    exact applies (floor_outcome ha hb)
-      (by cases k <;> simp [Rules.apply, Rules.arithmetic])
-  | Ceiling =>
-    have : T = amountKind k := by
-      cases k <;> simp [rowOf, amountKind] at hrow <;> simp [← hrow, amountKind]
-    subst this
-    exact applies (ceiling_outcome ha hb)
-      (by cases k <;> simp [Rules.apply, Rules.arithmetic])
-  | Less =>
-    have : T = .Boolean := by cases k <;> simp [rowOf, amountKind] at hrow <;> simp [← hrow]
-    subst this
-    exact applies (ordered_outcome ha hb rfl)
-      (by cases k <;> simp [Rules.apply, Rules.arithmetic])
-  | AtMost =>
-    have : T = .Boolean := by cases k <;> simp [rowOf, amountKind] at hrow <;> simp [← hrow]
-    subst this
-    exact applies (ordered_outcome ha hb rfl)
-      (by cases k <;> simp [Rules.apply, Rules.arithmetic])
-  | Greater =>
-    have : T = .Boolean := by cases k <;> simp [rowOf, amountKind] at hrow <;> simp [← hrow]
-    subst this
-    exact applies (ordered_outcome ha hb rfl)
-      (by cases k <;> simp [Rules.apply, Rules.arithmetic])
-  | AtLeast =>
-    have : T = .Boolean := by cases k <;> simp [rowOf, amountKind] at hrow <;> simp [← hrow]
-    subst this
-    exact applies (ordered_outcome ha hb rfl)
-      (by cases k <;> simp [Rules.apply, Rules.arithmetic])
-  | Is =>
-    have : T = .Boolean := by cases k <;> simp [rowOf, amountKind] at hrow <;> simp [← hrow]
-    subst this
-    exact applies (ordered_outcome ha hb rfl)
-      (by cases k <;> simp [Rules.apply, Rules.arithmetic])
-  | _ => cases k <;> simp [rowOf, amountKind] at hrow
+  have hk : Numeric (amountKind k) := by cases k <;> simp [amountKind, Numeric]
+  rcases Row.same hk hr with ⟨rfl, hop⟩ | ⟨rfl, hop⟩
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hop
+    rcases hop with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    · exact applies (exact_outcome (add_spec ha hb)) (by
+        rw [apply_amounts (by simp [IsPlain])]
+        cases k <;> simp [applyPlain, Rules.arithmetic])
+    · exact applies (exact_outcome (subtract_spec ha hb)) (by
+        rw [apply_amounts (by simp [IsPlain])]
+        cases k <;> simp [applyPlain, Rules.arithmetic])
+    · exact applies (modulo_outcome ha hb) (by
+        rw [apply_amounts (by simp [IsPlain])]
+        cases k <;> simp [applyPlain, Rules.arithmetic])
+    · exact applies (exact_outcome (multiply_spec ha hb)) (by
+        rw [apply_amounts (by simp [IsPlain])]
+        cases k <;> simp [applyPlain, Rules.arithmetic])
+    · exact applies (divide_outcome ha hb) (by
+        rw [apply_amounts (by simp [IsPlain])]
+        cases k <;> simp [applyPlain, Rules.arithmetic])
+    · exact applies (round_outcome ha hb) (by
+        rw [apply_amounts (by simp [IsPlain])]
+        cases k <;> simp [applyPlain, Rules.arithmetic])
+    · exact applies (floor_outcome ha hb) (by
+        rw [apply_amounts (by simp [IsPlain])]
+        cases k <;> simp [applyPlain, Rules.arithmetic])
+    · exact applies (ceiling_outcome ha hb) (by
+        rw [apply_amounts (by simp [IsPlain])]
+        cases k <;> simp [applyPlain, Rules.arithmetic])
+    · refine applies (approximated_outcome
+        (approximate_power_spec ((exact_iff a).mpr ha) ((exact_iff b).mpr hb))) ?_
+      rw [rational_eq, rational_eq]
+      cases k <;> simp [Rules.apply, approximates]
+  · have hord : ∀ r, Rules.holds op (compare (Rational.value a) (Rational.value b)) = some r →
+        Rules.apply op [Rules.amount k (Rational.value a), Rules.amount k (Rational.value b)] =
+          some (.value (.boolean r)) := by
+      intro r hr
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hop
+      rw [apply_amounts (by rcases hop with rfl | rfl | rfl | rfl | rfl <;> simp [IsPlain])]
+      rcases hop with rfl | rfl | rfl | rfl | rfl <;>
+        simp only [Rules.holds, Option.some.injEq] at hr <;> subst hr <;>
+        cases k <;>
+        simp [applyPlain, Rules.arithmetic, compare_lt_iff_lt, compare_gt_iff_gt, compare_le_iff_le,
+          compare_ge_iff_ge, compare_eq_iff_eq]
+    obtain ⟨r, hr⟩ : ∃ r, Rules.holds op (compare (Rational.value a) (Rational.value b)) = some r := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hop
+      rcases hop with rfl | rfl | rfl | rfl | rfl <;> exact ⟨_, rfl⟩
+    have hs := applies (ordered_outcome ha hb hr) (hord r hr)
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hop
+    rcases hop with rfl | rfl | rfl | rfl | rfl <;> exact hs
+
+theorem Row.mixed {op : Operator} {k l : Amount} {T : Rules.Kind} (hkl : k ≠ l)
+    (h : Row op [amountKind k, amountKind l] T) :
+    (op = .Multiply ∧ T = .Number) ∨ (op ∈ [Operator.Divide, .Power] ∧ T = amountKind k) := by
+  cases k <;> cases l <;> simp only [amountKind, ne_eq, not_true] at h hkl ⊢ <;>
+    cases h <;> simp_all
 
 theorem mixed_spec {op : Operator} {a b : rationals.Rational} {T : Rules.Kind} {k l : Amount}
     (hkl : k ≠ l)
@@ -305,21 +322,19 @@ theorem mixed_spec {op : Operator} {a b : rationals.Rational} {T : Rules.Kind} {
     primitives.mixed op k a b ⦃ o =>
       Applies op [Rules.amount k (Rational.value a), Rules.amount l (Rational.value b)] T o ⦄ := by
   unfold primitives.mixed
-  have hrow := row_rowOf hr
-  cases op with
-  | Multiply =>
-    have : T = amountKind .Number := by
-      cases k <;> cases l <;> simp [rowOf, amountKind] at hrow hkl <;> simp [← hrow, amountKind]
-    subst this
-    exact applies (exact_outcome (multiply_spec ha hb))
-      (by cases k <;> cases l <;> simp [Rules.apply] at hkl ⊢)
-  | Divide =>
-    have : T = amountKind k := by
-      cases k <;> cases l <;> simp [rowOf, amountKind] at hrow hkl <;> simp [← hrow, amountKind]
-    subst this
-    exact applies (divide_outcome ha hb)
-      (by cases k <;> cases l <;> simp [Rules.apply] at hkl ⊢)
-  | _ => cases k <;> cases l <;> simp [rowOf, amountKind] at hrow hkl
+  rcases Row.mixed hkl hr with ⟨rfl, rfl⟩ | ⟨hop, rfl⟩
+  · exact applies (T := amountKind .Number) (exact_outcome (multiply_spec ha hb)) (by
+      rw [apply_amounts (by simp [IsPlain])]
+      cases k <;> cases l <;> simp [applyPlain] at hkl ⊢)
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hop
+    rcases hop with rfl | rfl
+    · exact applies (divide_outcome ha hb) (by
+        rw [apply_amounts (by simp [IsPlain])]
+        cases k <;> cases l <;> simp [applyPlain] at hkl ⊢)
+    · refine applies (approximated_outcome
+        (approximate_power_spec ((exact_iff a).mpr ha) ((exact_iff b).mpr hb))) ?_
+      rw [rational_eq, rational_eq]
+      cases k <;> cases l <;> simp [Rules.apply, approximates] at hkl ⊢
 
 theorem value_outcome {k : Amount} {q : ℚ} {x : Result rationals.Rational}
     (hx : x ⦃ r => Operand r ∧ Rational.value r = q ⦄) :
@@ -329,106 +344,177 @@ theorem value_outcome {k : Amount} {q : ℚ} {x : Result rationals.Rational}
   rw [← hv]
   exact gives_value hr
 
+theorem Row.single {op : Operator} {k : Amount} {T : Rules.Kind} (h : Row op [amountKind k] T) :
+    (op ∈ [Operator.Absolute, .Round, .Floor, .Ceiling] ∧ T = amountKind k) ∨
+    (op = .ToNumber ∧ k = .Ratio ∧ T = .Number) ∨ (op = .ToRatio ∧ k = .Number ∧ T = .Ratio) ∨
+    (op ∈ [Operator.Sqrt, .Sin, .Cos, .Tan, .Asin, .Acos, .Atan, .Log, .Exp] ∧ k = .Number ∧
+      T = .Number) := by
+  cases k <;> simp only [amountKind] at h ⊢ <;> cases h <;> simp_all
+
 theorem single_spec {op : Operator} {a : rationals.Rational} {T : Rules.Kind} {k : Amount}
     (ha : Operand a) (hr : Row op [amountKind k] T) :
     primitives.single op k a ⦃ o => Applies op [Rules.amount k (Rational.value a)] T o ⦄ := by
   unfold primitives.single
-  have hrow := row_rowOf hr
-  cases op with
-  | Absolute =>
-    have : T = amountKind k := by
-      cases k <;> simp [rowOf, amountKind] at hrow <;> simp [← hrow, amountKind]
-    subst this
-    exact applies (value_outcome (absolute_operand ha))
-      (by cases k <;> simp [Rules.apply, Rules.single])
-  | Round =>
-    have : T = amountKind k := by
-      cases k <;> simp [rowOf, amountKind] at hrow <;> simp [← hrow, amountKind]
-    subst this
-    simp only
-    step with one_rational_spec as ⟨q, hq, hv⟩
-    exact applies (round_outcome ha hq)
-      (by rw [hv]; cases k <;> simp [Rules.apply, Rules.single])
-  | Floor =>
-    have : T = amountKind k := by
-      cases k <;> simp [rowOf, amountKind] at hrow <;> simp [← hrow, amountKind]
-    subst this
-    simp only
-    step with one_rational_spec as ⟨q, hq, hv⟩
-    exact applies (floor_outcome ha hq)
-      (by rw [hv]; cases k <;> simp [Rules.apply, Rules.single])
-  | Ceiling =>
-    have : T = amountKind k := by
-      cases k <;> simp [rowOf, amountKind] at hrow <;> simp [← hrow, amountKind]
-    subst this
-    simp only
-    step with one_rational_spec as ⟨q, hq, hv⟩
-    exact applies (ceiling_outcome ha hq)
-      (by rw [hv]; cases k <;> simp [Rules.apply, Rules.single])
-  | ToNumber =>
-    have hk : k = .Ratio ∧ T = amountKind .Number := by
-      cases k <;> simp [rowOf, amountKind] at hrow; simp [← hrow, amountKind]
-    obtain ⟨rfl, rfl⟩ := hk
-    refine applies (value_outcome (q := Rational.value a) ?_) (by simp [Rules.apply])
+  have hx := (exact_iff a).mpr ha
+  rcases Row.single hr with ⟨hop, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨hop, rfl, rfl⟩
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hop
+    rcases hop with rfl | rfl | rfl | rfl
+    · exact applies (value_outcome (absolute_operand ha)) (by
+        rw [apply_amount (by simp [IsPlain])]
+        cases k <;> simp [applyPlain, Rules.single])
+    · simp only
+      step with one_rational_spec as ⟨q, hq, hv⟩
+      exact applies (round_outcome ha hq) (by
+        rw [hv, apply_amount (by simp [IsPlain])]
+        cases k <;> simp [applyPlain, Rules.single])
+    · simp only
+      step with one_rational_spec as ⟨q, hq, hv⟩
+      exact applies (floor_outcome ha hq) (by
+        rw [hv, apply_amount (by simp [IsPlain])]
+        cases k <;> simp [applyPlain, Rules.single])
+    · simp only
+      step with one_rational_spec as ⟨q, hq, hv⟩
+      exact applies (ceiling_outcome ha hq) (by
+        rw [hv, apply_amount (by simp [IsPlain])]
+        cases k <;> simp [applyPlain, Rules.single])
+  · refine applies (T := amountKind .Number) (value_outcome (q := Rational.value a) ?_) (by
+      rw [apply_amount (by simp [IsPlain])]
+      simp [applyPlain])
     rw [rational_clone_eq]
     simpa using ha
-  | ToRatio =>
-    have hk : k = .Number ∧ T = amountKind .Ratio := by
-      cases k <;> simp [rowOf, amountKind] at hrow; simp [← hrow, amountKind]
-    obtain ⟨rfl, rfl⟩ := hk
-    refine applies (value_outcome (q := Rational.value a) ?_) (by simp [Rules.apply])
+  · refine applies (T := amountKind .Ratio) (value_outcome (q := Rational.value a) ?_) (by
+      rw [apply_amount (by simp [IsPlain])]
+      simp [applyPlain])
     rw [rational_clone_eq]
     simpa using ha
-  | _ => cases k <;> simp [rowOf, amountKind] at hrow
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hop
+    rcases hop with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    · refine applies (T := amountKind .Number) (approximated_outcome (approximate_sqrt_spec hx)) ?_
+      rw [rational_eq]
+      simp [Rules.apply, approximates]
+    · refine applies (T := amountKind .Number) (approximated_outcome (approximate_sin_spec hx)) ?_
+      rw [rational_eq]
+      simp [Rules.apply, approximates]
+    · refine applies (T := amountKind .Number) (approximated_outcome (approximate_cos_spec hx)) ?_
+      rw [rational_eq]
+      simp [Rules.apply, approximates]
+    · refine applies (T := amountKind .Number) (approximated_outcome (approximate_tan_spec hx)) ?_
+      rw [rational_eq]
+      simp [Rules.apply, approximates]
+    · refine applies (T := amountKind .Number) (approximated_outcome (approximate_asin_spec hx)) ?_
+      rw [rational_eq]
+      simp [Rules.apply, approximates]
+    · refine applies (T := amountKind .Number) (approximated_outcome (approximate_acos_spec hx)) ?_
+      rw [rational_eq]
+      simp [Rules.apply, approximates]
+    · refine applies (T := amountKind .Number) (approximated_outcome (approximate_atan_spec hx)) ?_
+      rw [rational_eq]
+      simp [Rules.apply, approximates]
+    · refine applies (T := amountKind .Number) (approximated_outcome (approximate_log_spec hx)) ?_
+      rw [rational_eq]
+      simp [Rules.apply, approximates]
+    · refine applies (T := amountKind .Number) (approximated_outcome (approximate_exp_spec hx)) ?_
+      rw [rational_eq]
+      simp [Rules.apply, approximates]
 
-/-- An item is a boolean, or a number of a kind. -/
-theorem item_cases {v : Item} {T : Rules.Kind} (h : KindIs v T) :
-    (∃ b, v = .Boolean b ∧ T = .Boolean) ∨
-    (∃ q, v = .Number q ∧ T = amountKind .Number ∧ Operand q ∧
-      item v = Rules.amount .Number (Rational.value q)) ∨
-    (∃ q, v = .Ratio q ∧ T = amountKind .Ratio ∧ Operand q ∧
-      item v = Rules.amount .Ratio (Rational.value q)) := by
-  cases h with
-  | boolean => exact .inl ⟨_, rfl, rfl⟩
-  | number hr =>
-    exact .inr (.inl ⟨_, rfl, rfl, (exact_iff _).mp hr, by simp [item, rational_eq]⟩)
-  | ratio hr =>
-    exact .inr (.inr ⟨_, rfl, rfl, (exact_iff _).mp hr, by simp [item, rational_eq]⟩)
+/-! ### Items -/
 
 theorem unary_spec {op : Operator} {v : Item} {t T : Rules.Kind} (hv : KindIs v t)
     (hr : Row op [t] T) : primitives.unary op v ⦃ o => Applies op [item v] T o ⦄ := by
   unfold primitives.unary
-  rcases item_cases hv with ⟨b, rfl, rfl⟩ | ⟨q, rfl, rfl, hq, hqv⟩ | ⟨q, rfl, rfl, hq, hqv⟩
-  · have hrow := row_rowOf hr
-    cases op <;> simp [rowOf] at hrow
-    subst hrow
-    exact applies (gives_boolean _) (by simp [Rules.apply, item])
-  · rw [hqv]; exact single_spec hq hr
-  · rw [hqv]; exact single_spec hq hr
+  cases hv with
+  | boolean =>
+    cases hr <;> simp [Numeric] at *
+    exact applies (gives_boolean _) (by
+      rw [apply_plain (by simp [IsPlain]) (by simp [PlainVal, item])]
+      simp [applyPlain, item])
+  | @number q hq =>
+    rw [show item (.Number q) = Rules.amount .Number (Rational.value q) by
+      simp [item, rational_eq]]
+    exact single_spec ((exact_iff _).mp hq) hr
+  | @ratio q hq =>
+    rw [show item (.Ratio q) = Rules.amount .Ratio (Rational.value q) by
+      simp [item, rational_eq]]
+    exact single_spec ((exact_iff _).mp hq) hr
+  | @text t =>
+    cases hr <;> simp [Numeric] at *
+    refine applies (text_length_spec (alloc.vec.Vec.deref t)) ?_
+    simp [Rules.apply, approximates, applyDates, item]
+  | @date d hd =>
+    cases hr <;> simp [Numeric] at *
+    refine applies (to_time_outcome hd) ?_
+    simp [Rules.apply, approximates, applyDates, calendarOut, item]
+  | time => cases hr <;> simp [Numeric] at *
+
+/-- The kinds of which a row takes two values. -/
+theorem Row.two {op : Operator} {t u T : Rules.Kind} (h : Row op [t, u] T) :
+    (Numeric t ∧ Numeric u) ∨ (t = u ∧ T = .Boolean ∧
+      (op = .Is ∨ op ∈ [Operator.Less, .AtMost, .Greater, .AtLeast] ∧ Ordered t)) := by
+  cases h <;> simp_all [Numeric]
+
+theorem ordered_some {op : Operator} (h : op = .Is ∨ op ∈ [Operator.Less, .AtMost, .Greater,
+    .AtLeast]) (o : Option Ordering) : ∃ o', ordered op o = some o' := by
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+  rcases h with rfl | rfl | rfl | rfl | rfl <;> cases o <;> exact ⟨_, rfl⟩
 
 theorem binary_spec {op : Operator} {v w : Item} {t u T : Rules.Kind} (hv : KindIs v t)
     (hw : KindIs w u) (hr : Row op [t, u] T) :
     primitives.binary op v w ⦃ o => Applies op [item v, item w] T o ⦄ := by
   unfold primitives.binary
-  rcases item_cases hv with ⟨b, rfl, rfl⟩ | ⟨q, rfl, rfl, hq, hqv⟩ | ⟨q, rfl, rfl, hq, hqv⟩ <;>
-    rcases item_cases hw with ⟨c, rfl, rfl⟩ | ⟨r, rfl, rfl, hr', hrv⟩ | ⟨r, rfl, rfl, hr', hrv⟩
-  · have hrow := row_rowOf hr
-    cases op <;> simp [rowOf] at hrow
-    subst hrow
-    simp only [primitives.boolean_first, primitives.booleans]
-    exact applies (gives_boolean _) (by cases b <;> cases c <;> simp [Rules.apply, item])
-  · have hrow := row_rowOf hr
-    cases op <;> simp [rowOf, amountKind] at hrow
-  · have hrow := row_rowOf hr
-    cases op <;> simp [rowOf, amountKind] at hrow
-  · have hrow := row_rowOf hr
-    cases op <;> simp [rowOf, amountKind] at hrow
-  · rw [hqv, hrv]; exact arithmetic_spec hq hr' hr
-  · rw [hqv, hrv]; exact mixed_spec (by simp) hq hr' hr
-  · have hrow := row_rowOf hr
-    cases op <;> simp [rowOf, amountKind] at hrow
-  · rw [hqv, hrv]; exact mixed_spec (by simp) hq hr' hr
-  · rw [hqv, hrv]; exact arithmetic_spec hq hr' hr
+  have hn : ∀ q, item (.Number q) = Rules.amount .Number (Rational.value q) :=
+    fun q => by simp [item, rational_eq]
+  have hq : ∀ q, item (.Ratio q) = Rules.amount .Ratio (Rational.value q) :=
+    fun q => by simp [item, rational_eq]
+  rcases Row.two hr with ⟨ht, hu⟩ | ⟨rfl, rfl, hop⟩
+  · cases hv <;> cases hw <;> first
+      | (simp [Numeric] at ht hu; done)
+      | (simp only [primitives.number_first, primitives.ratio_first, hn, hq]
+         first
+           | exact arithmetic_spec ((exact_iff _).mp ‹_›) ((exact_iff _).mp ‹_›) hr
+           | exact mixed_spec (by simp) ((exact_iff _).mp ‹_›) ((exact_iff _).mp ‹_›) hr)
+  · cases hv with
+    | @boolean a => cases hw with
+      | @boolean b =>
+        have : op = .Is := by simpa [Ordered] using hop
+        subst this
+        simp only [primitives.boolean_first, primitives.booleans]
+        exact applies (gives_boolean _) (by
+          rw [apply_plain (by simp [IsPlain]) (by simp [PlainVal, item])]
+          cases a <;> cases b <;> simp [applyPlain, item])
+    | number ha => cases hw with
+      | number hb =>
+        simp only [primitives.number_first, hn]
+        exact arithmetic_spec ((exact_iff _).mp ha) ((exact_iff _).mp hb) hr
+    | ratio ha => cases hw with
+      | ratio hb =>
+        simp only [primitives.ratio_first, hq]
+        exact arithmetic_spec ((exact_iff _).mp ha) ((exact_iff _).mp hb) hr
+    | @text a => cases hw with
+      | @text b =>
+        have : op = .Is := by simpa [Ordered] using hop
+        subst this
+        exact applies (text_first_spec a b) (by simp [Rules.apply, approximates, applyDates, item])
+    | @date a ha => cases hw with
+      | @date b hb =>
+        have hop' := hop.imp_right And.left
+        obtain ⟨o', ho'⟩ := ordered_some hop' (compareVals (.date a) (.date b))
+        refine applies (two_dates_spec ha hb ho') ?_
+        rw [← ho']
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hop'
+        rcases hop' with rfl | rfl | rfl | rfl | rfl <;>
+          simp [Rules.apply, approximates, applyDates, item, ho']
+    | @time a ha => cases hw with
+      | @time b hb =>
+        by_cases his : op = .Is
+        · subst his
+          exact applies (same_times_spec a b) (by simp [Rules.apply, approximates, applyDates, item])
+        · have hop' := hop.imp_right And.left
+          obtain ⟨o', ho'⟩ := ordered_some hop' (compareVals (.time a) (.time b))
+          refine applies (two_times_spec his ho') ?_
+          rw [← ho']
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at hop'
+          rcases hop' with rfl | rfl | rfl | rfl | rfl <;>
+            simp [Rules.apply, approximates, applyDates, item, ho'] at his ⊢
 
 /-- `apply` on one value. -/
 theorem apply_one_eq {op : Operator} {vs : Slice Value} {v : Value} (h : vs.val = [v]) :

@@ -9,9 +9,21 @@ Branch: `poc/unified-graph`, in the main worktree. Nothing is pushed without bei
 1. **The specification is the minimal semantics of the IR** (`core/CORE.md`, `core/lean`). The front end lowers surface constructs (`core/SUGAR.md`).
 2. **The engine is never evidence.** Authority is the specification, the user's decisions, and correctness.
 3. **The whole new engine complies with what Charon and Aeneas translate.** There is one crate, `core`. No part of it is excluded or marked opaque to get a translation, and it ends with no external dependencies.
-4. **Failures stay visible.** A code step starts from a theorem about its part that fails, and ends when `xtask verified` passes for that part. Translation failures of code that no step has reached yet are left alone. `xtask translate`, the translation of the whole crate, is not run until the plan is done: it is the final check.
+4. **First the theorem, then the implementation.** The theorem is written first, without a proof and before any Rust. The implementation is then written to match it, and is done when the theorem is proven for its translation.
 5. **Complying is not proven.** A part is proven when a theorem about its translation is proven.
 6. **Proofs use no axiom** beyond `propext`, `Classical.choice` and `Quot.sound`, and no `sorry`.
+
+## Guards
+
+They keep the work on a clean proof of the new IR, instead of a proof of old code.
+
+1. **Clean start.** The Rust of the new IR is written from `CORE.md` in its own, empty directory, and uses nothing from today's `core/src` or from `engine/`. Old code is never converted until it translates: it is replaced, then deleted. The gate fails when a translation refers to anything outside the new code.
+2. **Rule for rule.** Every type and function of the new Rust names the rule of `CORE.md` it implements, and every rule is implemented once. A check in `xtask` compares both directions.
+3. **Size limit.** The new Rust and its proofs each have a limit on lines, checked by the gate. The user sets the numbers before step 4 starts.
+4. **Statements first.** The user approves every theorem that links Rust to the specification, as a short sentence, before code or proof is written for it.
+5. **Smallest slice first.** Step 4 starts with literals, parameters, one operator, `choose` and veto, from Rust to a finished theorem. The user looks at it before another construct is added.
+6. **No side products.** No second evaluator, oracle or comparison with the engine, and no new directory or crate without the user's word. Tests are not evidence for the specification.
+7. **`xtask translate`** runs only when the old code is gone and the plan is done.
 
 ## Layout
 
@@ -32,21 +44,19 @@ Target: `core/src` (one crate), `core/lean`, `core/verified`, with `core/tests`,
 |---|---|---|
 | 1 | Design in `CORE.md`, `SUGAR.md` and the user documentation | Written, findings in the Lean and `CORE.md` open |
 | 2 | Lean definitions in `core/lean` | Written and building, six findings open |
-| 3 | Prove the theorems of the specification | Not started |
-| 4 | Checker in `core/src`, against the new specification; proof 2 | Not started |
+| 3 | Write the theorems | Those about the specification are written, those about the implementation are not |
+| 4 | New checker, to match its theorem; proof 2 | Not started |
 | 5 | Bring `spec-ir` into this branch | Done |
 | 6 | The front end uses the proven checker; delete the old `core/src/check.rs` | Not started |
 | 7 | Evaluator and request evaluation; proof 3; delete the old `core/src/eval.rs` | Not started |
 | 8 | Primitives; proof 4 | Not started |
-| 9 | Surface model in Lean, compliant elaborator; proof 5 | Not started |
-| 10 | Compliant parser and request intake | Not started |
+| 9 | Surface model in Lean, new elaborator; proof 5 | Not started |
+| 10 | New parser and request intake | Not started |
 | 11 | Delete `engine/` and `compare/` | Not started |
 
 ### Lean first
 
-Until step 3 is done, work is in `core/lean` only, with `core/CORE.md` where the two must agree. No Rust changes, and neither Charon, Aeneas, `xtask verified` nor `xtask translate` runs. The check is `lake build` in `core/lean`: no warnings, no `sorry`, only the standard axioms.
-
-The refinement proofs (2 to 5) are about the Lean that Aeneas generates, so they come after, from step 4.
+Step 3 is Lean only: no Rust changes, and neither Charon, Aeneas, `xtask verified` nor `xtask translate` runs. The check is `lake build` in `core/lean`, without warnings.
 
 ### Steps 1 and 2: finish the specification
 
@@ -61,13 +71,18 @@ The consistency review at `7fd0d67` confirmed 28 findings (`../lemma-wt/consiste
 
 The 14 findings on `SUGAR.md` belong to steps 6 and 9. Eight of them are about the row lowering, which is redesigned there. Version coverage follows the documentation: a consumer in force on dates when a spec it uses unpinned does not exist is a planning error. The documentation findings are fixed when the new engine replaces the old one; those in `engine/documentation` are reported, not fixed.
 
-### Step 3: the theorems
+### Step 3: write the theorems
 
-Type soundness with its corollaries, termination, veto provenance, explanation faithfulness, stability and intake, change points, range order, the lemma of sites (determinism holds by construction). Each has an example that shows its hypotheses can be met.
+Two sets, both as statements:
+
+- **About the implementation.** They quantify over an implementation (a checker, an evaluator, primitives), so they can be written before one exists: the checker returns on every program and accepts exactly the accepted programs; the evaluator returns the analysis that the specification gives, on every accepted program and well-formed request; its explanation is the demanded set; the primitives satisfy the primitive contract. To write.
+- **About the specification** (`Statements.lean`): type soundness and its corollaries, termination, veto provenance, explanation faithfulness, stability and intake, change points, range order, the lemma of sites. Written. Through the first set they hold of the implementation.
+
+The user approves the statements of the first set (guard 4). Proofs are written when the implementation that they are needed for is written.
 
 ### Step 4: the checker
 
-The checker is written in `core/src`, in the subset Aeneas translates, against the new specification: ranges, origins in types, unit sets, every rejection reported. It is proven sound and complete. `xtask verified` is pointed at it and passes at the end of this step.
+The checker is written anew, in the subset Aeneas translates, against the new specification: ranges, origins in types, unit sets, every rejection reported. It is proven sound and complete, under the guards above, smallest slice first. The hard part is proven once, between the specification and an algorithm stated in Lean; the translation of the Rust is then proven to compute that algorithm. `xtask verified` is pointed at it and passes at the end of this step.
 
 The old `core/ir` implemented the old IR and was removed, as were its proofs. `89089b8` holds `core/ir`, for technique; its combinators (`analysis.rs`) are the part most likely to be reused.
 
@@ -77,8 +92,8 @@ Each step adds its part to what `xtask verified` translates (Charon can start fr
 
 - **Evaluator:** loops over an explicit work stack. Proof 3 also covers explanation.
 - **Primitives:** rationals, big integers, dates, approximate functions.
-- **Elaborator:** proven to preserve the meaning that the surface model gives a spec.
-- **Parser and intake:** text as bytes and names as ids, since Aeneas treats `String` as opaque. `chrono`, `rust_decimal`, `serde` and `indexmap` leave `core`.
+- **Elaborator:** new, from `SUGAR.md`, proven to preserve the meaning that the surface model gives a spec.
+- **Parser and intake:** new, from the grammar: text as bytes and names as ids, since Aeneas treats `String` as opaque. `chrono`, `rust_decimal`, `serde` and `indexmap` leave `core`.
 
 ### Step 11: deletion
 

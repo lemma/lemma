@@ -82,12 +82,22 @@ fn alone(analysis: Analysis) -> Step {
 /// The dynamic units of a family whose scales are read, in order.
 #[derive(Clone, Copy)]
 struct Units<'a> {
-    family: Option<&'a Family>,
+    families: &'a [Family],
+    family: usize,
     units: &'a [usize],
+}
+
+fn no_units(families: &[Family], family: usize) -> Units<'_> {
+    Units {
+        families,
+        family,
+        units: &[],
+    }
 }
 
 fn scales<'a>(units: Units<'a>, values: &'a [Value]) -> Scales<'a> {
     Scales {
+        families: units.families,
         family: units.family,
         units: units.units,
         values,
@@ -503,19 +513,18 @@ struct Said<'a> {
 
 fn read_said(said: Said, units: Units, values: &[Value], sized: Sized) -> Outcome {
     let reader = Reader {
-        scales: scales(units, values),
         sized,
         offset: said.offset,
     };
-    measures::given(reader, said.value)
+    measures::given(scales(units, values), reader, said.value)
 }
 
 /// A request value that needs no scale of an owner.
-fn read_value(said: Said, family: Option<&Family>, sized: Sized) -> Step {
+fn read_value(said: Said, families: &[Family], sized: Sized) -> Step {
     match said.value {
         Given::Rows(_) => Step::Rows,
         _ => alone(analysis(
-            read_said(said, Units { family, units: &[] }, &[], sized),
+            read_said(said, no_units(families, sized.family), &[], sized),
             Vec::new(),
             Vec::new(),
         )),
@@ -542,7 +551,8 @@ fn read_sized(
                 &units,
             );
             let all = Units {
-                family: Some(&program.families[family]),
+                families: &program.families,
+                family,
                 units: &units,
             };
             let sized = Sized {
@@ -587,7 +597,7 @@ fn read_measure(
     match owner {
         None => read_value(
             said,
-            Some(&plan.program.families[family]),
+            &plan.program.families,
             Sized {
                 family,
                 owner: None,
@@ -622,7 +632,7 @@ fn read_given(
     state: State,
 ) -> Step {
     match base_measure(&parameter.declared.base) {
-        None => read_value(said, None, unsized_value()),
+        None => read_value(said, &plan.program.families, unsized_value()),
         Some(m) => read_measure(
             plan,
             table,
@@ -1247,7 +1257,8 @@ fn walk_headed(
 /// A measure literal without an owner.
 fn literal_quantity(program: &Program, q: &Quantity) -> Step {
     let none = Units {
-        family: Some(&program.families[q.family]),
+        families: &program.families,
+        family: q.family,
         units: &[],
     };
     alone(analysis(
@@ -1276,7 +1287,8 @@ fn quantity_of(
                 &units,
             );
             let all = Units {
-                family: Some(&program.families[q.family]),
+                families: &program.families,
+                family: q.family,
                 units: &units,
             };
             walk_headed(
@@ -1361,7 +1373,8 @@ fn magnitude_of(
     let units = unit_alone(&program.families[magnitude.family], magnitude.unit);
     let owner = owner_terms(program, table, magnitude.family, &units, measure.owner);
     let all = Units {
-        family: Some(&program.families[magnitude.family]),
+        families: &program.families,
+        family: magnitude.family,
         units: &units,
     };
     walk_headed(

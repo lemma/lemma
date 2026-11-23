@@ -10,7 +10,8 @@ use crate::types::find_declarer;
 /// The scales that are read of the units of a family: those of the dynamic units, in an order.
 #[derive(Clone, Copy)]
 pub struct Scales<'a> {
-    pub family: Option<&'a Family>,
+    pub families: &'a [Family],
+    pub family: usize,
     pub units: &'a [usize],
     pub values: &'a [Value],
 }
@@ -159,10 +160,7 @@ fn unit_scale(family: &Family, scales: Scales, unit: usize) -> Rational {
 
 /// The scale of a unit (7.11).
 fn scale_of(scales: Scales, unit: usize) -> Rational {
-    match scales.family {
-        None => panic!("BUG: a unit is of no family"),
-        Some(family) => unit_scale(family, scales, unit),
-    }
+    unit_scale(&scales.families[scales.family], scales, unit)
 }
 
 /// A measure of a family and an owner.
@@ -223,11 +221,10 @@ pub fn magnitude_in(scales: Scales, q: &Rational, unit: usize) -> Outcome {
     }
 }
 
-/// How a request value is read (7.8): the scales, the family and the owner of measures, and the
-/// request's offset.
+/// How a request value is read (7.8): the family and the owner of measures, and the request's
+/// offset.
 #[derive(Clone, Copy)]
-pub struct Reader<'a> {
-    pub scales: Scales<'a>,
+pub struct Reader {
     pub sized: Sized,
     pub offset: i64,
 }
@@ -236,13 +233,13 @@ fn item(item: Item) -> Outcome {
     Outcome::Value(Value::Item(item))
 }
 
-fn given_end(reader: Reader, end: &GivenEnd) -> Outcome {
+fn given_end(scales: Scales, reader: Reader, end: &GivenEnd) -> Outcome {
     match end {
         GivenEnd::Number(q) => item(Item::Number(q.clone())),
         GivenEnd::Ratio(q) => item(Item::Ratio(q.clone())),
         GivenEnd::Date(d) => item(Item::Date(placed_date(*d, reader.offset))),
         GivenEnd::Time(t) => item(Item::Time(placed_time(*t, reader.offset))),
-        GivenEnd::Magnitude(number, unit) => in_unit(reader.scales, reader.sized, number, *unit),
+        GivenEnd::Magnitude(number, unit) => in_unit(scales, reader.sized, number, *unit),
     }
 }
 
@@ -263,7 +260,7 @@ fn given_range(lower: Outcome, upper: Outcome) -> Outcome {
     }
 }
 
-fn given_outcome(reader: Reader, value: &GivenItem) -> Outcome {
+fn given_outcome(scales: Scales, reader: Reader, value: &GivenItem) -> Outcome {
     match value {
         GivenItem::Boolean(b) => item(Item::Boolean(*b)),
         GivenItem::Number(q) => item(Item::Number(q.clone())),
@@ -271,8 +268,10 @@ fn given_outcome(reader: Reader, value: &GivenItem) -> Outcome {
         GivenItem::Text(text) => item(Item::Text(text.clone())),
         GivenItem::Date(d) => item(Item::Date(placed_date(*d, reader.offset))),
         GivenItem::Time(t) => item(Item::Time(placed_time(*t, reader.offset))),
-        GivenItem::Magnitude(number, unit) => in_unit(reader.scales, reader.sized, number, *unit),
-        GivenItem::Range(a, b) => given_range(given_end(reader, a), given_end(reader, b)),
+        GivenItem::Magnitude(number, unit) => in_unit(scales, reader.sized, number, *unit),
+        GivenItem::Range(a, b) => {
+            given_range(given_end(scales, reader, a), given_end(scales, reader, b))
+        }
     }
 }
 
@@ -295,35 +294,43 @@ fn add_outcome(elements: Vec<Element>, outcome: Outcome) -> Reading {
     }
 }
 
-fn add_given(reader: Reader, items: &[GivenItem], reading: Reading, i: usize) -> Reading {
+fn add_given(
+    scales: Scales,
+    reader: Reader,
+    items: &[GivenItem],
+    reading: Reading,
+    i: usize,
+) -> Reading {
     match reading {
         Reading::Veto(reason) => Reading::Veto(reason),
-        Reading::Elements(elements) => add_outcome(elements, given_outcome(reader, &items[i])),
+        Reading::Elements(elements) => {
+            add_outcome(elements, given_outcome(scales, reader, &items[i]))
+        }
     }
 }
 
-fn read_list(reader: Reader, items: &[GivenItem]) -> Reading {
+fn read_list(scales: Scales, reader: Reader, items: &[GivenItem]) -> Reading {
     let mut reading = Reading::Elements(Vec::new());
     let mut i = 0;
     while i < items.len() {
-        reading = add_given(reader, items, reading, i);
+        reading = add_given(scales, reader, items, reading, i);
         i += 1;
     }
     reading
 }
 
-fn given_list(reader: Reader, items: &[GivenItem]) -> Outcome {
-    match read_list(reader, items) {
+fn given_list(scales: Scales, reader: Reader, items: &[GivenItem]) -> Outcome {
+    match read_list(scales, reader, items) {
         Reading::Veto(reason) => Outcome::Veto(reason),
         Reading::Elements(elements) => Outcome::Value(Value::List(elements)),
     }
 }
 
 /// 7.8: a request value, but for rows.
-pub fn given(reader: Reader, value: &Given) -> Outcome {
+pub fn given(scales: Scales, reader: Reader, value: &Given) -> Outcome {
     match value {
-        Given::Item(item) => given_outcome(reader, item),
-        Given::List(items) => given_list(reader, items),
+        Given::Item(item) => given_outcome(scales, reader, item),
+        Given::List(items) => given_list(scales, reader, items),
         Given::Rows(_) => panic!("BUG: rows are read as instances"),
     }
 }

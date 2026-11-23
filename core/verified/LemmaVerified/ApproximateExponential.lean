@@ -171,10 +171,10 @@ theorem squared_spec {a : naturals.Natural} {count precision : Usize} {size : �
       norm_num at hn ⊢
       nlinarith
 
-/-- The exponential of a fraction below 2^15, in units of 14 limbs. -/
+/-- The exponential of a fraction up to 2^16, in units of 14 limbs. -/
 theorem exponential_spec {x : enclosures.Fraction} {l : ℕ} {size : Usize}
     (hx : Fraction.Ok l x) (hl : l ≤ 8000) (hs : size.val ≤ 1537)
-    (h15 : Fraction.value x ≤ 2 ^ 15)
+    (h15 : Fraction.value x ≤ 2 ^ 16)
     (hexp : Real.exp (Fraction.value x) ≤ (base : ℝ) ^ size.val) :
     enclosures.exponential x size ⦃ r => LimbsWithin (size.val + 15) r ∧
       Under (2 ^ 25) (Natural.value r) ((base : ℝ) ^ 14 * Real.exp (Fraction.value x)) ⦄ := by
@@ -201,7 +201,7 @@ theorem exponential_spec {x : enclosures.Fraction} {l : ℕ} {size : Usize}
   have hv0 := Fraction.nonneg ⟨x.above, m⟩
   have hle2 : Fraction.value ⟨x.above, m⟩ ≤ 2 := by
     have h1 : (2 : ℝ) ^ 23 ≤ 2 ^ h.val := pow_le_pow_right₀ (by norm_num) hh23
-    have h2 : Fraction.value ⟨x.above, m⟩ * 2 ^ 23 ≤ 2 ^ 15 := by
+    have h2 : Fraction.value ⟨x.above, m⟩ * 2 ^ 23 ≤ 2 ^ 16 := by
       refine le_trans ?_ h15
       rw [← hv]
       gcongr

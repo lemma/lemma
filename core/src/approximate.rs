@@ -182,21 +182,12 @@ fn log_positive(a: &Rational) -> Approximation {
     }
 }
 
-/// Whether a number is above zero (`CORE.md` 8.3).
-fn is_positive(a: &Rational) -> bool {
-    if a.negative {
-        false
-    } else {
-        !rationals::is_zero(a)
-    }
-}
-
 /// `log` (`CORE.md` 8.3).
 pub fn log(a: &Rational) -> Approximation {
-    if is_positive(a) {
-        log_positive(a)
-    } else {
+    if a.negative || rationals::is_zero(a) {
         Approximation::OutsideDomain
+    } else {
+        log_positive(a)
     }
 }
 

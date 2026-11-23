@@ -127,7 +127,7 @@ The front end computes the dimension of every measure subterm: a family has a di
 | A product, quotient or power with two or more measures, or a power of a measure | A chain of such operations is lowered to `prim` terms with `plain` intermediates (base magnitudes). The last step is `fresh(G, ω)` when the chain's dimension is not empty, with `G` the target family: from an explicit `as u` or `in u`, else the single visible family of that dimension, and `ω` by unit resolution for `G`. No target, or two candidates without an explicit unit, is a front-end error. A chain of empty dimension ends `plain`. |
 | `x ^ n` on a measure | `n` must be an integer literal, negative allowed: the dimension is multiplied by `n`. Another exponent on a measure is a front-end error. |
 | A number or a ratio divided by a measure, a measure as an exponent, or a power of a number or a ratio by a measure | A front-end error, reported with its span. The IR also rejects it: no rule of `CORE.md` 6.3 types it. |
-| An intermediate of a dimension with no family | Allowed only as an operand of `*`, `/`, `^`, `as` and `in`. Adding, ordering, returning, binding or listing it is a front-end error. |
+| An intermediate of a dimension with no family | Allowed as an operand of `*`, `/`, `^`, `as` and `in`, and of `+`, `-`, `>`, `<`, `>=`, `<=` and `is` with another intermediate of the same dimension: `prim(op, …, plain)` on their base magnitudes, which agree across a dimension. Mixing dimensions is a front-end error, and so is returning, binding or listing it: a declared type needs a family. |
 | `mod`, `abs`, `sqrt`, `sin`, …, `exp`, `^` on scalars | The primitives of `CORE.md` 8.2. On a measure, `abs` takes `keep(1)` or `loose(F)`. |
 | `>`, `<`, `>=`, `<=`, `is`, `is not` | `gt`, `lt`, `ge`, `le`, `is`; `is not` is `not(is(…))`. On measures, `plain`, of one family. |
 | `and`, `or`, `not` | `and`, `or`, `not`. |
@@ -188,7 +188,7 @@ The front end computes the dimension of every measure subterm: a family has a di
 
 ## 7. Temporal versions
 
-A spec name `n` has versions `n@d₁ … n@dₖ`, ordered by their effective-from dates `d₁ < … < dₖ`. A version without a date starts at the beginning of time. Each version is one IR definition.
+A spec name `n` has dated versions `n@d₁ … n@dₖ`, ordered by their effective-from dates `d₁ < … < dₖ`, and at most one version without a date, `n@-`, which starts at the beginning of time. Each version is one IR definition. `V(n)` is the set of all versions of `n`: the dated ones, and `n@-` when it exists.
 
 `?now` and `?effective` are independent. `?now` is the request's instant unless a provider binds it, and a pin never changes it. `?effective` selects the versions in force.
 
@@ -200,13 +200,13 @@ A spec name `n` has versions `n@d₁ … n@dₖ`, ordered by their effective-fro
 | pinned `uses a: n 2025-06-01` | The version active at the pin date, chosen statically, applied `with ?effective := 2025-06-01`, so that the pinned dependency's own unpinned uses follow the pin. |
 | dynamic pin `uses a: n -> effective e` | `choose(v₀; ge(⟦e⟧, d₁) ⇒ v₁; …; ge(⟦e⟧, dₖ) ⇒ vₖ)`, every `vᵢ` applied `with ?effective := ⟦e⟧`. |
 
-`v₀` is the version without a date when there is one, else `⊥c("no version in force")`. The last true condition wins, so the selection is the version with the greatest `dᵢ` at or before the key.
+`v₀` is the application `n@-[a](args)` of the version without a date when there is one, else `⊥c("no version in force")`. The last true condition wins, so the selection is the version with the greatest `dᵢ` at or before the key.
 
 **Coverage.** The boundaries `B(n)` are the dates of the versions of `n` and of every spec reached from them through unpinned uses, transitively. A pinned or dynamically pinned use does not contribute: its version does not depend on `n`'s version instant. When the key of a selection has a static domain (a literal pin, or `?effective` within the consumer's own period), a selection that can match no version is a front-end error. For a dynamic pin the key is data, and an uncovered instant vetoes.
 
-**Typing across versions.** The selection has type `inst([n@d₁, …, n@dₖ])` (`CORE.md` 6.3). A field read through it must exist in every version in the static domain of the selection, with one type; the front end narrows the candidates to that domain. A field whose type differs between versions in the domain, or that one of them lacks, is a front-end error that names those versions. Options and other refinements are checked at evaluation and never affect this.
+**Typing across versions.** The selection has type `inst(V(n))` (`CORE.md` 6.3): every branch, `v₀` included, is an application of a version of `n`, or a veto term. A field read through it must exist in every version in the static domain of the selection, `n@-` included when the domain reaches before `d₁`, with one type; the front end narrows the candidates to that domain. A field whose type differs between versions in the domain, or that one of them lacks, is a front-end error that names those versions. Options and other refinements are checked at evaluation and never affect this.
 
-**Calculations over time.** A fold over the versions of `n` within a finite date range `p` lowers to a list `L` of applications of a synthesized definition `E_n`, with parameters `period : range(scalar(date))` and `version : inst([n@d₁, …, n@dₖ])`. Write `later(a, b)` for `choose(a; lt(a, b) ⇒ b)` and `earlier(a, b)` for `choose(a; lt(b, a) ⇒ b)`, and `n@(b)` for the version of `n` in force at `b`, the one with the greatest `dⱼ ≤ b`.
+**Calculations over time.** A fold over the versions of `n` within a finite date range `p` lowers to a list `L` of applications of a synthesized definition `E_n`, with parameters `period : range(scalar(date))` and `version : inst(V(n))`. Write `later(a, b)` for `choose(a; lt(a, b) ⇒ b)` and `earlier(a, b)` for `choose(a; lt(b, a) ⇒ b)`, and `n@(b)` for the version of `n` in force at `b`, the one with the greatest `dⱼ ≤ b`.
 
 The **coverage start** of `n` is the beginning of time when `n` has a version without a date, and `d₁` otherwise. Let `b₁ < … < bₘ` be the boundaries of `B(n)` at or after the coverage start; `d₁` is among them, so `n@(bᵢ)` exists for every `i`. Element `i`, for `i = 1 … m`, with `bₘ₊₁` standing for `upper(p)`:
 
@@ -252,7 +252,7 @@ Besides the errors stated in sections 1 to 7, the front end reports:
 - a value that does not fit its parameter's shape: a wrong kind, a unit outside the family, a magnitude that is not a number, a dynamic unit at an origin `·` or `several`, rows for a parameter that is not an instance list;
 - numbers that are not exact (floats).
 
-It supplies the instant's offset: an instant given without one takes the caller's offset, and a request with no offset available is a request error. A request range whose ends are given in reverse order is accepted; the IR stores it ordered. Whole-list replacement and dotted patches (`staff.2.salary`) are translated into IR keys.
+It supplies the instant's offset: an instant given without one takes the caller's offset, and a request with no offset available is a request error. It sets the effective instant to the instant (`CORE.md` 7.2); only the change-point query (`CORE.md` 10.4) varies it. A request range whose ends are given in reverse order is accepted; the IR stores it ordered. Whole-list replacement and dotted patches (`staff.2.salary`) are translated into IR keys.
 
 **Responses.** A response shows each value of a root result:
 
@@ -266,7 +266,7 @@ The explanation of a result is its demanded set, resugared into surface terms.
 
 ## 10. Errors and their presentation
 
-The IR checker returns every violated premise, per term and per member (`CORE.md` 6.5). The front end attaches source spans, names the members of a cycle from the strongly connected components of the dependency graph, and reports every error of one run, ordered by span.
+The IR checker returns every violated premise of its derivation, per term and per member (`CORE.md` 13). The front end attaches source spans, names the members of a cycle from the strongly connected components of the dependency graph, and reports every error of one run, ordered by span.
 
 ## 11. Gaps
 

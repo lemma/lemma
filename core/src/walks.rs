@@ -2,6 +2,7 @@
 
 use crate::analyses::{is_boolean, is_definitive, is_hard, is_settled};
 use crate::answers::{Analysis, Place, Read};
+use crate::planning::Layout;
 use crate::tables::{find, with_read, Table};
 
 /// What a walk is for.
@@ -10,6 +11,8 @@ pub enum Mode {
     Strict,
     /// `or` with `true` absorbing, `and` with `false`.
     Junction(bool),
+    /// The predicates of a refinement (7.8), where `false` is a veto.
+    Checks,
 }
 
 /// The operands read so far.
@@ -34,6 +37,7 @@ fn ends_demand(mode: Mode, a: &Analysis) -> bool {
     match mode {
         Mode::Strict => is_hard(a),
         Mode::Junction(absorbing) => is_boolean(&a.outcome, absorbing),
+        Mode::Checks => is_hard(a) || is_boolean(&a.outcome, false),
     }
 }
 
@@ -42,6 +46,7 @@ fn stops(mode: Mode, a: &Analysis) -> bool {
     match mode {
         Mode::Strict => is_definitive(a),
         Mode::Junction(absorbing) => is_settled(a) && is_boolean(&a.outcome, absorbing),
+        Mode::Checks => is_settled(a) && (is_hard(a) || is_boolean(&a.outcome, false)),
     }
 }
 
@@ -62,8 +67,8 @@ pub struct Walked {
     pub need: Option<Place>,
 }
 
-fn walk_operand(table: &Table, mode: Mode, place: Place, walk: Walk) -> Walked {
-    match find(table, place) {
+fn walk_operand(layout: &Layout, table: &Table, mode: Mode, place: Place, walk: Walk) -> Walked {
+    match find(layout, table, place) {
         None => Walked {
             walk,
             need: Some(place),
@@ -81,6 +86,7 @@ fn has_operand(terms: &[usize], walk: &Walk) -> bool {
 
 /// Reads the operands, up to the first that settles the walk.
 pub fn walk_operands(
+    layout: &Layout,
     table: &Table,
     mode: Mode,
     frame: usize,
@@ -93,7 +99,7 @@ pub fn walk_operands(
             frame,
             term: terms[walked.walk.reads.len()],
         };
-        walked = walk_operand(table, mode, place, walked.walk);
+        walked = walk_operand(layout, table, mode, place, walked.walk);
     }
     walked
 }

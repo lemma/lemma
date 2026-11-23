@@ -163,13 +163,14 @@ fn unary(operator: Operator, a: &Value) -> Outcome {
         Value::Boolean(b) => boolean(!*b),
         Value::Number(q) => single(operator, Kind::Number, q),
         Value::Ratio(q) => single(operator, Kind::Ratio, q),
+        Value::Instance(_) => panic!("BUG: no row takes an instance"),
     }
 }
 
 fn boolean_first(operator: Operator, a: bool, b: &Value) -> Outcome {
     match b {
         Value::Boolean(b) => booleans(operator, a, *b),
-        _ => panic!("BUG: no row takes a boolean and a number"),
+        _ => panic!("BUG: no row takes a boolean and another value"),
     }
 }
 
@@ -177,7 +178,7 @@ fn number_first(operator: Operator, a: &Rational, b: &Value) -> Outcome {
     match b {
         Value::Number(b) => arithmetic(operator, Kind::Number, a, b),
         Value::Ratio(b) => mixed(operator, Kind::Number, a, b),
-        Value::Boolean(_) => panic!("BUG: no row takes a number and a boolean"),
+        _ => panic!("BUG: no row takes a number and another value"),
     }
 }
 
@@ -185,7 +186,7 @@ fn ratio_first(operator: Operator, a: &Rational, b: &Value) -> Outcome {
     match b {
         Value::Ratio(b) => arithmetic(operator, Kind::Ratio, a, b),
         Value::Number(b) => mixed(operator, Kind::Ratio, a, b),
-        Value::Boolean(_) => panic!("BUG: no row takes a ratio and a boolean"),
+        _ => panic!("BUG: no row takes a ratio and another value"),
     }
 }
 
@@ -194,6 +195,7 @@ fn binary(operator: Operator, a: &Value, b: &Value) -> Outcome {
         Value::Boolean(a) => boolean_first(operator, *a, b),
         Value::Number(a) => number_first(operator, a, b),
         Value::Ratio(a) => ratio_first(operator, a, b),
+        Value::Instance(_) => panic!("BUG: no row takes an instance"),
     }
 }
 

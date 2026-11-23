@@ -1,8 +1,14 @@
 //! Planning (`CORE.md` 6): the premises, the bound and the plan.
 
-use crate::operators::{row, same};
-use crate::programs::{Branch, Given, Operator, Outlet, Parameter, Program, Request, Term, Ty};
-use crate::rationals::is_exact;
+use crate::checking::{
+    all_provided, are_labels_distinct, definition_of, has_kind, has_rank_below, has_scope,
+    has_type, is_ranked, is_scoped, is_typed, providers_ranked, providers_scoped, providers_typed,
+};
+use crate::operators::Kind;
+use crate::programs::{
+    Definition, Implicit, Node, Outlet, Parameter, Predicate, Program, Scope, Term, Ty,
+};
+use crate::types::is_well_formed;
 
 /// The limits a plan holds for (6.6).
 #[derive(Clone, Copy)]
@@ -10,10 +16,18 @@ pub struct Limits {
     pub steps: usize,
 }
 
+/// Where the places of a frame are among its slots: the number of terms of every scope, and the
+/// position of every term in its scope.
+pub struct Layout {
+    pub sizes: Vec<usize>,
+    pub positions: Vec<usize>,
+}
+
 /// A program accepted under its limits, with the bound on its steps (6.6).
 pub struct Plan {
     pub program: Program,
     pub limits: Limits,
+    pub layout: Layout,
     pub bound: usize,
 }
 
@@ -21,31 +35,20 @@ pub struct Plan {
 #[derive(Clone, Copy)]
 pub enum Site {
     Term(usize),
-    Outlet(usize),
+    Definition(usize),
+    Implicit(usize),
     Program,
 }
 
 /// A premise of section 6 that does not hold.
 #[derive(Clone, Copy)]
 pub enum Premise {
-    /// A part of the term is not a term before it (6.1).
-    Part,
-    /// The parameter is not one of the definition (6.1).
-    Parameter,
-    /// The message is not one of the program (6.1).
-    Message,
-    /// The literal is not a number in lowest terms within the limit (8.2).
-    Literal,
-    /// No row of the operator table takes the operands (6.3, primitive).
-    Operands,
-    /// An operand is not boolean (6.3, junctions).
-    Junction,
-    /// A condition is not boolean (6.3, choice).
-    Condition,
-    /// The bodies have no common type (6.3, choice).
-    Common,
-    /// The body is not a term (6.1), or does not have the declared type (6.4).
-    Declared,
+    /// A name or an index is not in scope (6.1).
+    Scope,
+    /// Something is read that does not have a lower rank (6.2).
+    Rank,
+    /// The type does not hold (6.3, 6.4).
+    Type,
     /// The program is larger than a program can be (6.6).
     Size,
     /// The bound is above the step limit (6.6).
@@ -63,443 +66,608 @@ pub enum Planned {
     Rejected(Vec<Rejection>),
 }
 
-/// What is found of a term: its type, or none when the term or a part of it is rejected.
-type Found = Option<Ty>;
-
-/// The term has the type.
-fn has(found: Found, ty: Ty) -> bool {
-    match found {
-        None => false,
-        Some(t) => same(t, ty),
-    }
-}
-
-/// How the parts of a term stand.
-#[derive(Clone, Copy)]
-enum Parts {
-    Typed,
-    Rejected,
-    OutOfScope,
-}
-
-fn part(found: &[Found], e: usize, before: Parts) -> Parts {
-    match before {
-        Parts::OutOfScope => Parts::OutOfScope,
-        Parts::Rejected => {
-            if e < found.len() {
-                Parts::Rejected
-            } else {
-                Parts::OutOfScope
-            }
-        }
-        Parts::Typed => {
-            if e < found.len() {
-                let f = found[e];
-                match f {
-                    None => Parts::Rejected,
-                    Some(_) => Parts::Typed,
-                }
-            } else {
-                Parts::OutOfScope
-            }
-        }
-    }
-}
-
-fn operand_parts(found: &[Found], operands: &[usize]) -> Parts {
-    let mut parts = Parts::Typed;
-    let mut i = 0;
-    while i < operands.len() {
-        parts = part(found, operands[i], parts);
-        i += 1;
-    }
-    parts
-}
-
-fn branch_parts(found: &[Found], branches: &[Branch], default: usize) -> Parts {
-    let mut parts = Parts::Typed;
-    let mut i = 0;
-    while i < branches.len() {
-        let b = branches[i];
-        parts = part(found, b.condition, parts);
-        parts = part(found, b.body, parts);
-        i += 1;
-    }
-    part(found, default, parts)
-}
-
-/// The typing of one term: what is found, or the premise that does not hold, if one is to be
-/// reported.
-enum Typing {
-    Found(Found),
-    Fails(Premise),
-}
-
-fn typed(ty: Ty) -> Typing {
-    Typing::Found(Some(ty))
-}
-
-fn typed_when(holds: bool, ty: Ty, premise: Premise) -> Typing {
-    if holds {
-        typed(ty)
+/// The first premise that does not hold.
+fn first(scoped: bool, ranked: bool, typed: bool) -> Option<Premise> {
+    if !scoped {
+        Some(Premise::Scope)
+    } else if !ranked {
+        Some(Premise::Rank)
+    } else if !typed {
+        Some(Premise::Type)
     } else {
-        Typing::Fails(premise)
+        None
     }
 }
 
-fn with_type(mut types: Vec<Ty>, found: Found) -> Vec<Ty> {
-    match found {
-        Some(ty) => types.push(ty),
-        None => panic!("BUG: a part of a typed term has no type"),
-    }
-    types
+fn check_term(program: &Program, e: usize) -> Option<Premise> {
+    first(
+        is_scoped(program, e),
+        is_ranked(program, e),
+        is_typed(program, e),
+    )
 }
 
-/// The types of the operands of a term whose parts are typed.
-fn operand_types(found: &[Found], operands: &[usize]) -> Vec<Ty> {
-    let mut types = Vec::new();
-    let mut i = 0;
-    while i < operands.len() {
-        types = with_type(types, found[operands[i]]);
-        i += 1;
-    }
-    types
-}
+// Definitions (5.1, 6.4)
 
-fn type_row(operator: Operator, types: &[Ty]) -> Typing {
-    match row(operator, types) {
-        Some(ty) => typed(ty),
-        None => Typing::Fails(Premise::Operands),
-    }
-}
-
-/// 6.3, primitive, with the operator table (8.2).
-fn type_primitive(found: &[Found], operator: Operator, operands: &[usize]) -> Typing {
-    match operand_parts(found, operands) {
-        Parts::OutOfScope => Typing::Fails(Premise::Part),
-        Parts::Rejected => Typing::Found(None),
-        Parts::Typed => type_row(operator, &operand_types(found, operands)),
-    }
-}
-
-/// Every operand has the type.
-fn all_have(found: &[Found], operands: &[usize], ty: Ty) -> bool {
-    let mut all = true;
-    let mut i = 0;
-    while i < operands.len() && all {
-        all = has(found[operands[i]], ty);
-        i += 1;
-    }
-    all
-}
-
-/// 6.3, junctions.
-fn type_junction(found: &[Found], operands: &[usize]) -> Typing {
-    match operand_parts(found, operands) {
-        Parts::OutOfScope => Typing::Fails(Premise::Part),
-        Parts::Rejected => Typing::Found(None),
-        Parts::Typed => typed_when(
-            all_have(found, operands, Ty::Boolean),
-            Ty::Boolean,
-            Premise::Junction,
-        ),
-    }
-}
-
-fn conditions_have(found: &[Found], branches: &[Branch], ty: Ty) -> bool {
-    let mut all = true;
-    let mut i = 0;
-    while i < branches.len() && all {
-        all = has(found[branches[i].condition], ty);
-        i += 1;
-    }
-    all
-}
-
-fn bodies_have(found: &[Found], branches: &[Branch], ty: Ty) -> bool {
-    let mut all = true;
-    let mut i = 0;
-    while i < branches.len() && all {
-        all = has(found[branches[i].body], ty);
-        i += 1;
-    }
-    all
-}
-
-fn type_bodies(found: &[Found], default: usize, branches: &[Branch]) -> Typing {
-    let body = found[default];
-    match body {
-        None => panic!("BUG: a part of a typed term has no type"),
-        Some(ty) => typed_when(bodies_have(found, branches, ty), ty, Premise::Common),
-    }
-}
-
-/// 6.3, choice.
-fn type_choose(found: &[Found], default: usize, branches: &[Branch]) -> Typing {
-    match branch_parts(found, branches, default) {
-        Parts::OutOfScope => Typing::Fails(Premise::Part),
-        Parts::Rejected => Typing::Found(None),
-        Parts::Typed => {
-            if conditions_have(found, branches, Ty::Boolean) {
-                type_bodies(found, default, branches)
-            } else {
-                Typing::Fails(Premise::Condition)
-            }
-        }
-    }
-}
-
-/// 6.3, veto probe.
-fn type_probe(found: &[Found], e: usize) -> Typing {
-    match part(found, e, Parts::Typed) {
-        Parts::OutOfScope => Typing::Fails(Premise::Part),
-        Parts::Rejected => Typing::Found(None),
-        Parts::Typed => typed(Ty::Boolean),
-    }
-}
-
-fn type_parameter(parameters: &[Parameter], x: usize) -> Typing {
-    if x < parameters.len() {
-        typed(parameters[x].declared)
-    } else {
-        Typing::Fails(Premise::Parameter)
-    }
-}
-
-/// 6.3, for one term whose parts come before it.
-fn type_term(parameters: &[Parameter], messages: usize, found: &[Found], term: &Term) -> Typing {
-    match term {
-        Term::Boolean(_) => typed(Ty::Boolean),
-        Term::Number(q) => typed_when(is_exact(q), Ty::Number, Premise::Literal),
-        Term::Ratio(q) => typed_when(is_exact(q), Ty::Ratio, Premise::Literal),
-        Term::Parameter(x) => type_parameter(parameters, *x),
-        Term::Primitive(operator, operands) => type_primitive(found, *operator, operands),
-        Term::Junction(_, operands) => type_junction(found, operands),
-        Term::Choose(default, branches) => type_choose(found, *default, branches),
-        Term::Veto(_, m, ty) => typed_when(*m < messages, *ty, Premise::Message),
-        Term::Probe(e) => type_probe(found, *e),
-    }
-}
-
-/// What is found of a program so far.
-struct Checked {
-    found: Vec<Found>,
-    rejections: Vec<Rejection>,
-}
-
-fn check_term(program: &Program, e: usize, mut checked: Checked) -> Checked {
-    match type_term(
-        &program.parameters,
-        program.messages,
-        &checked.found,
-        &program.terms[e],
-    ) {
-        Typing::Found(f) => checked.found.push(f),
-        Typing::Fails(premise) => {
-            checked.found.push(None);
-            checked.rejections.push(Rejection {
-                site: Site::Term(e),
-                premise,
-            });
-        }
-    }
-    checked
-}
-
-fn check_terms(program: &Program) -> Checked {
-    let mut checked = Checked {
-        found: Vec::new(),
-        rejections: Vec::new(),
-    };
-    let mut e = 0;
-    while e < program.terms.len() {
-        checked = check_term(program, e, checked);
-        e += 1;
-    }
-    checked
-}
-
-/// 6.4, rule 3, for one result. A result whose body is rejected is not reported.
-fn outlet_holds(found: &[Found], outlet: &Outlet) -> bool {
-    if outlet.body < found.len() {
-        let body = found[outlet.body];
-        match body {
-            None => true,
-            Some(_) => has(body, outlet.declared),
+fn is_definition_scope(program: &Program, scope: usize, d: usize) -> bool {
+    if scope < program.scopes.len() {
+        match program.scopes[scope] {
+            Scope::Definition(other) => other == d,
+            _ => false,
         }
     } else {
         false
     }
 }
 
-fn check_outlet(program: &Program, i: usize, mut checked: Checked) -> Checked {
-    let holds = outlet_holds(&checked.found, &program.outlets[i]);
-    if !holds {
-        checked.rejections.push(Rejection {
-            site: Site::Outlet(i),
-            premise: Premise::Declared,
-        });
+fn is_provider_scope(program: &Program, scope: usize, d: usize) -> bool {
+    if scope < program.scopes.len() {
+        match program.scopes[scope] {
+            Scope::Provider(other) => other == d,
+            _ => false,
+        }
+    } else {
+        false
     }
-    checked
 }
 
-fn check_outlets(program: &Program, mut checked: Checked) -> Checked {
+fn is_predicate_scope(program: &Program, scope: usize, d: usize, x: usize) -> bool {
+    if scope < program.scopes.len() {
+        match program.scopes[scope] {
+            Scope::Predicate(other, y) => other == d && y == x,
+            _ => false,
+        }
+    } else {
+        false
+    }
+}
+
+fn is_parameter_term(node: &Node, x: usize) -> bool {
+    match &node.term {
+        Term::Parameter(y) => *y == x,
+        _ => false,
+    }
+}
+
+fn is_own(program: &Program, e: usize, scope: usize, x: usize) -> bool {
+    has_scope(program, e, scope) && is_parameter_term(&program.terms[e], x)
+}
+
+fn default_scoped(program: &Program, default: Option<usize>, scope: usize) -> bool {
+    match default {
+        None => true,
+        Some(e) => has_scope(program, e, scope),
+    }
+}
+
+fn predicate_scoped(program: &Program, predicates: &[Predicate], scope: usize, i: usize) -> bool {
+    has_scope(program, predicates[i].condition, scope) && predicates[i].message < program.messages
+}
+
+fn predicates_scoped(program: &Program, predicates: &[Predicate], scope: usize) -> bool {
+    let mut all = true;
     let mut i = 0;
-    while i < program.outlets.len() {
-        checked = check_outlet(program, i, checked);
+    while i < predicates.len() && all {
+        all = predicate_scoped(program, predicates, scope, i);
         i += 1;
     }
-    checked
+    all
 }
 
-/// The greatest number of terms, of parameters or of results of a program, and of operands or
-/// of branches of a term (6.6).
+fn parameter_scoped(program: &Program, scope: usize, d: usize, x: usize) -> bool {
+    let parameter = &program.definitions[d].parameters[x];
+    is_own(program, parameter.term, scope, x)
+        && default_scoped(program, parameter.default, scope)
+        && is_predicate_scope(program, parameter.scope, d, x)
+        && predicates_scoped(program, &parameter.predicates, parameter.scope)
+}
+
+fn parameters_scoped(program: &Program, scope: usize, d: usize) -> bool {
+    let mut all = true;
+    let mut x = 0;
+    while x < program.definitions[d].parameters.len() && all {
+        all = parameter_scoped(program, scope, d, x);
+        x += 1;
+    }
+    all
+}
+
+fn outlet_scoped(program: &Program, outlets: &[Outlet], scope: usize, i: usize) -> bool {
+    has_scope(program, outlets[i].body, scope)
+}
+
+fn outlets_scoped(program: &Program, outlets: &[Outlet], scope: usize) -> bool {
+    let mut all = true;
+    let mut i = 0;
+    while i < outlets.len() && all {
+        all = outlet_scoped(program, outlets, scope, i);
+        i += 1;
+    }
+    all
+}
+
+fn is_application_named(node: &Node, name: usize) -> bool {
+    match &node.term {
+        Term::Apply(application) => application.name == name,
+        _ => false,
+    }
+}
+
+/// The application is of the definition, or of the root binding terms.
+fn is_owned(program: &Program, node: &Node, d: Option<usize>) -> bool {
+    if node.scope < program.scopes.len() {
+        same_owner(definition_of(program.scopes[node.scope]), d)
+    } else {
+        false
+    }
+}
+
+fn same_owner(a: Option<usize>, b: Option<usize>) -> bool {
+    match a {
+        None => b.is_none(),
+        Some(a) => match b {
+            None => false,
+            Some(b) => a == b,
+        },
+    }
+}
+
+fn application_listed(
+    program: &Program,
+    applications: &[usize],
+    d: Option<usize>,
+    i: usize,
+) -> bool {
+    applications[i] < program.terms.len()
+        && is_application_named(&program.terms[applications[i]], i)
+        && is_owned(program, &program.terms[applications[i]], d)
+}
+
+fn applications_listed(program: &Program, applications: &[usize], d: Option<usize>) -> bool {
+    let mut all = true;
+    let mut i = 0;
+    while i < applications.len() && all {
+        all = application_listed(program, applications, d, i);
+        i += 1;
+    }
+    all
+}
+
+fn definition_scoped(program: &Program, d: usize) -> bool {
+    let definition = &program.definitions[d];
+    is_definition_scope(program, definition.scope, d)
+        && is_provider_scope(program, definition.provider_scope, d)
+        && are_labels_distinct(definition)
+        && parameters_scoped(program, definition.scope, d)
+        && outlets_scoped(program, &definition.outlets, definition.scope)
+        && providers_scoped(program, &definition.providers, definition.provider_scope)
+        && applications_listed(program, &definition.applications, Some(d))
+}
+
+fn default_typed(program: &Program, default: Option<usize>, ty: &Ty) -> bool {
+    match default {
+        None => true,
+        Some(e) => has_type(program, e, ty),
+    }
+}
+
+fn predicate_typed(program: &Program, predicates: &[Predicate], i: usize) -> bool {
+    has_kind(program, predicates[i].condition, Kind::Boolean)
+}
+
+fn predicates_typed(program: &Program, predicates: &[Predicate]) -> bool {
+    let mut all = true;
+    let mut i = 0;
+    while i < predicates.len() && all {
+        all = predicate_typed(program, predicates, i);
+        i += 1;
+    }
+    all
+}
+
+fn parameter_typed(program: &Program, parameters: &[Parameter], x: usize) -> bool {
+    let parameter = &parameters[x];
+    is_well_formed(&parameter.declared, program.definitions.len())
+        && default_typed(program, parameter.default, &parameter.declared)
+        && predicates_typed(program, &parameter.predicates)
+}
+
+fn parameters_typed(program: &Program, parameters: &[Parameter]) -> bool {
+    let mut all = true;
+    let mut x = 0;
+    while x < parameters.len() && all {
+        all = parameter_typed(program, parameters, x);
+        x += 1;
+    }
+    all
+}
+
+fn outlet_typed(program: &Program, outlets: &[Outlet], i: usize) -> bool {
+    is_well_formed(&outlets[i].declared, program.definitions.len())
+        && has_type(program, outlets[i].body, &outlets[i].declared)
+}
+
+fn outlets_typed(program: &Program, outlets: &[Outlet]) -> bool {
+    let mut all = true;
+    let mut i = 0;
+    while i < outlets.len() && all {
+        all = outlet_typed(program, outlets, i);
+        i += 1;
+    }
+    all
+}
+
+fn definition_typed(program: &Program, definition: &Definition) -> bool {
+    parameters_typed(program, &definition.parameters)
+        && outlets_typed(program, &definition.outlets)
+        && providers_typed(program, &definition.providers)
+}
+
+fn check_definition(program: &Program, d: usize) -> Option<Premise> {
+    first(
+        definition_scoped(program, d),
+        providers_ranked(program, &program.definitions[d].providers),
+        definition_typed(program, &program.definitions[d]),
+    )
+}
+
+fn implicit_typed(program: &Program, implicit: &Implicit) -> bool {
+    is_well_formed(&implicit.declared, program.definitions.len())
+        && has_type(program, implicit.root, &implicit.declared)
+}
+
+fn check_implicit(program: &Program, g: usize) -> Option<Premise> {
+    first(
+        has_scope(program, program.implicits[g].root, 0),
+        has_rank_below(
+            program,
+            program.implicits[g].root,
+            program.implicits[g].rank,
+        ),
+        implicit_typed(program, &program.implicits[g]),
+    )
+}
+
+fn is_root_scope(scope: Scope) -> bool {
+    matches!(scope, Scope::Root)
+}
+
+fn no_arguments() -> Vec<crate::programs::Argument> {
+    Vec::new()
+}
+
+fn root_scoped(program: &Program) -> bool {
+    !program.scopes.is_empty()
+        && is_root_scope(program.scopes[0])
+        && program.root < program.definitions.len()
+        && applications_listed(program, &program.applications, None)
+}
+
+fn root_typed(program: &Program) -> bool {
+    program.root < program.definitions.len()
+        && all_provided(&program.definitions[program.root], &no_arguments())
+}
+
+fn check_root(program: &Program) -> Option<Premise> {
+    first(root_scoped(program), true, root_typed(program))
+}
+
+fn with_premise(
+    mut rejections: Vec<Rejection>,
+    site: Site,
+    premise: Option<Premise>,
+) -> Vec<Rejection> {
+    match premise {
+        None => {}
+        Some(premise) => rejections.push(Rejection { site, premise }),
+    }
+    rejections
+}
+
+fn check_terms(program: &Program, rejections: Vec<Rejection>) -> Vec<Rejection> {
+    let mut all = rejections;
+    let mut e = 0;
+    while e < program.terms.len() {
+        all = with_premise(all, Site::Term(e), check_term(program, e));
+        e += 1;
+    }
+    all
+}
+
+fn check_definitions(program: &Program, rejections: Vec<Rejection>) -> Vec<Rejection> {
+    let mut all = rejections;
+    let mut d = 0;
+    while d < program.definitions.len() {
+        all = with_premise(all, Site::Definition(d), check_definition(program, d));
+        d += 1;
+    }
+    all
+}
+
+fn check_implicits(program: &Program, rejections: Vec<Rejection>) -> Vec<Rejection> {
+    let mut all = rejections;
+    let mut g = 0;
+    while g < program.implicits.len() {
+        all = with_premise(all, Site::Implicit(g), check_implicit(program, g));
+        g += 1;
+    }
+    all
+}
+
+fn check(program: &Program) -> Vec<Rejection> {
+    let none = with_premise(Vec::new(), Site::Program, check_root(program));
+    check_implicits(
+        program,
+        check_definitions(program, check_terms(program, none)),
+    )
+}
+
+// The layout and the bound (6.6)
+
+fn zeros(count: usize) -> Vec<usize> {
+    let mut all = Vec::new();
+    let mut i = 0;
+    while i < count {
+        all.push(0);
+        i += 1;
+    }
+    all
+}
+
+fn no_layout(program: &Program) -> Layout {
+    Layout {
+        sizes: zeros(program.scopes.len()),
+        positions: Vec::new(),
+    }
+}
+
+/// The next term has the next position in its scope.
+fn place_term(program: &Program, mut layout: Layout, e: usize) -> Layout {
+    let scope = program.terms[e].scope;
+    let position = layout.sizes[scope];
+    layout.positions.push(position);
+    layout.sizes[scope] = position + 1;
+    layout
+}
+
+fn lay_out(program: &Program) -> Layout {
+    let mut layout = no_layout(program);
+    let mut e = 0;
+    while e < program.terms.len() {
+        layout = place_term(program, layout, e);
+        e += 1;
+    }
+    layout
+}
+
+/// A number, when it is not too large for one.
+fn plus(a: Option<usize>, b: Option<usize>) -> Option<usize> {
+    match a {
+        None => None,
+        Some(a) => match b {
+            None => None,
+            Some(b) => a.checked_add(b),
+        },
+    }
+}
+
+fn times(a: Option<usize>, b: usize) -> Option<usize> {
+    match a {
+        None => None,
+        Some(a) => a.checked_mul(b),
+    }
+}
+
+fn no_instances(count: usize) -> Vec<Option<usize>> {
+    let mut all = Vec::new();
+    let mut i = 0;
+    while i < count {
+        all.push(Some(0));
+        i += 1;
+    }
+    all
+}
+
+fn with_instances(
+    mut instances: Vec<Option<usize>>,
+    d: usize,
+    more: Option<usize>,
+) -> Vec<Option<usize>> {
+    let sum = plus(instances[d], more);
+    instances[d] = sum;
+    instances
+}
+
+/// The definition an application term is of.
+fn callee(node: &Node) -> usize {
+    match &node.term {
+        Term::Apply(application) => application.definition,
+        _ => panic!("BUG: an application in a list is not one"),
+    }
+}
+
+/// Every application of the list makes as many instances as its frames.
+fn count_applications(
+    program: &Program,
+    applications: &[usize],
+    frames: Option<usize>,
+    instances: Vec<Option<usize>>,
+) -> Vec<Option<usize>> {
+    let mut all = instances;
+    let mut i = 0;
+    while i < applications.len() {
+        all = with_instances(all, callee(&program.terms[applications[i]]), frames);
+        i += 1;
+    }
+    all
+}
+
+fn count_definition(
+    program: &Program,
+    instances: Vec<Option<usize>>,
+    d: usize,
+) -> Vec<Option<usize>> {
+    let frames = instances[d];
+    count_applications(
+        program,
+        &program.definitions[d].applications,
+        frames,
+        instances,
+    )
+}
+
+/// The greatest number of instances of every definition.
+fn count_instances(program: &Program) -> Vec<Option<usize>> {
+    let root = with_instances(
+        no_instances(program.definitions.len()),
+        program.root,
+        Some(1),
+    );
+    let mut all = count_applications(program, &program.applications, Some(1), root);
+    let mut d = program.definitions.len();
+    while d > 0 {
+        d -= 1;
+        all = count_definition(program, all, d);
+    }
+    all
+}
+
+/// The greatest number of frames of a scope.
+fn frames_of(instances: &[Option<usize>], scope: Scope) -> Option<usize> {
+    match definition_of(scope) {
+        None => Some(1),
+        Some(d) => instances[d],
+    }
+}
+
+fn scope_bound(
+    program: &Program,
+    layout: &Layout,
+    instances: &[Option<usize>],
+    scope: usize,
+) -> Option<usize> {
+    times(
+        frames_of(instances, program.scopes[scope]),
+        layout.sizes[scope],
+    )
+}
+
+/// 6.6: the bound, when it is not too large for a number.
+fn bound(program: &Program, layout: &Layout) -> Option<usize> {
+    let instances = count_instances(program);
+    let mut all = Some(0);
+    let mut scope = 0;
+    while scope < program.scopes.len() {
+        all = plus(all, scope_bound(program, layout, &instances, scope));
+        scope += 1;
+    }
+    all
+}
+
+// The plan
+
+/// The greatest number of terms, of scopes, of definitions, of implicits, and of the parts of a
+/// term or a definition (6.6).
 pub const SIZE: usize = 1_048_576;
 
-fn is_term_sized(term: &Term) -> bool {
-    match term {
-        Term::Boolean(_) => true,
-        Term::Number(_) => true,
-        Term::Ratio(_) => true,
-        Term::Parameter(_) => true,
+fn is_term_sized(terms: &[Node], e: usize) -> bool {
+    match &terms[e].term {
         Term::Primitive(_, operands) => operands.len() <= SIZE,
         Term::Junction(_, operands) => operands.len() <= SIZE,
         Term::Choose(_, branches) => branches.len() <= SIZE,
-        Term::Probe(_) => true,
-        Term::Veto(_, _, _) => true,
+        _ => true,
     }
 }
 
-fn are_terms_sized(terms: &[Term]) -> bool {
-    let mut sized = true;
+fn are_terms_sized(terms: &[Node]) -> bool {
+    let mut all = true;
     let mut e = 0;
-    while e < terms.len() && sized {
-        sized = is_term_sized(&terms[e]);
+    while e < terms.len() && all {
+        all = is_term_sized(terms, e);
         e += 1;
     }
-    sized
+    all
+}
+
+fn is_parameter_sized(parameters: &[Parameter], x: usize) -> bool {
+    parameters[x].predicates.len() <= SIZE
+}
+
+fn are_parameters_sized(parameters: &[Parameter]) -> bool {
+    let mut all = true;
+    let mut x = 0;
+    while x < parameters.len() && all {
+        all = is_parameter_sized(parameters, x);
+        x += 1;
+    }
+    all
+}
+
+fn is_definition_sized(definitions: &[Definition], d: usize) -> bool {
+    definitions[d].parameters.len() <= SIZE
+        && definitions[d].outlets.len() <= SIZE
+        && are_parameters_sized(&definitions[d].parameters)
+}
+
+fn are_definitions_sized(definitions: &[Definition]) -> bool {
+    let mut all = true;
+    let mut d = 0;
+    while d < definitions.len() && all {
+        all = is_definition_sized(definitions, d);
+        d += 1;
+    }
+    all
 }
 
 fn is_sized(program: &Program) -> bool {
     program.terms.len() <= SIZE
-        && program.parameters.len() <= SIZE
-        && program.outlets.len() <= SIZE
+        && program.scopes.len() <= SIZE
+        && program.definitions.len() <= SIZE
+        && program.implicits.len() <= SIZE
         && are_terms_sized(&program.terms)
+        && are_definitions_sized(&program.definitions)
 }
 
-/// Every rejection of a program that is not too large.
-fn rejections(program: &Program, bound: usize, limits: Limits) -> Vec<Rejection> {
-    let checked = check_outlets(program, check_terms(program));
-    let mut rejections = checked.rejections;
-    if bound > limits.steps {
-        rejections.push(Rejection {
-            site: Site::Program,
-            premise: Premise::Steps,
-        });
+fn rejected(premise: Premise) -> Planned {
+    Planned::Rejected(with_premise(Vec::new(), Site::Program, Some(premise)))
+}
+
+fn accept(program: Program, limits: Limits, layout: Layout, bound: usize) -> Planned {
+    if bound <= limits.steps {
+        Planned::Accepted(Plan {
+            program,
+            limits,
+            layout,
+            bound,
+        })
+    } else {
+        rejected(Premise::Steps)
     }
-    rejections
 }
 
-fn with_rejection(mut rejections: Vec<Rejection>, rejection: Rejection) -> Vec<Rejection> {
-    rejections.push(rejection);
-    rejections
+/// The plan of a program that satisfies the premises.
+fn plan_checked(program: Program, limits: Limits) -> Planned {
+    let layout = lay_out(&program);
+    match bound(&program, &layout) {
+        None => rejected(Premise::Steps),
+        Some(bound) => accept(program, limits, layout, bound),
+    }
 }
 
-fn too_large() -> Vec<Rejection> {
-    with_rejection(
-        Vec::new(),
-        Rejection {
-            site: Site::Program,
-            premise: Premise::Size,
-        },
-    )
+fn plan_sized(program: Program, limits: Limits) -> Planned {
+    let rejections = check(&program);
+    if rejections.is_empty() {
+        plan_checked(program, limits)
+    } else {
+        Planned::Rejected(rejections)
+    }
 }
 
 /// The plan of a program, or every rejection (6.6).
 pub fn plan(program: Program, limits: Limits) -> Planned {
-    let bound = program.terms.len();
-    let rejected = if is_sized(&program) {
-        rejections(&program, bound, limits)
+    if is_sized(&program) {
+        plan_sized(program, limits)
     } else {
-        too_large()
-    };
-    if rejected.is_empty() {
-        Planned::Accepted(Plan {
-            program,
-            limits,
-            bound,
-        })
-    } else {
-        Planned::Rejected(rejected)
-    }
-}
-
-/// Why a request is not accepted (7.2).
-#[derive(Clone, Copy)]
-pub enum Fault {
-    /// The request does not have one entry per parameter of the root definition.
-    Parameters,
-    /// The value does not have the shape of its parameter.
-    Shape(usize),
-}
-
-pub enum Intake {
-    Accepted,
-    Rejected(Vec<Fault>),
-}
-
-/// The value has the shape of the type (7.2).
-fn has_shape(value: &Given, ty: Ty) -> bool {
-    match value {
-        Given::Boolean(_) => same(ty, Ty::Boolean),
-        Given::Number(q) => same(ty, Ty::Number) && is_exact(q),
-        Given::Ratio(q) => same(ty, Ty::Ratio) && is_exact(q),
-    }
-}
-
-fn check_given(
-    parameters: &[Parameter],
-    request: &Request,
-    x: usize,
-    mut faults: Vec<Fault>,
-) -> Vec<Fault> {
-    match &request.values[x] {
-        None => {}
-        Some(value) => {
-            if !has_shape(value, parameters[x].declared) {
-                faults = with_fault(faults, Fault::Shape(x));
-            }
-        }
-    }
-    faults
-}
-
-fn check_shapes(parameters: &[Parameter], request: &Request) -> Vec<Fault> {
-    let mut faults = Vec::new();
-    let mut x = 0;
-    while x < parameters.len() {
-        faults = check_given(parameters, request, x, faults);
-        x += 1;
-    }
-    faults
-}
-
-fn with_fault(mut faults: Vec<Fault>, fault: Fault) -> Vec<Fault> {
-    faults.push(fault);
-    faults
-}
-
-/// Whether the plan accepts the request (7.2).
-pub fn intake(plan: &Plan, request: &Request) -> Intake {
-    let parameters = &plan.program.parameters;
-    let faults = if request.values.len() == parameters.len() {
-        check_shapes(parameters, request)
-    } else {
-        with_fault(Vec::new(), Fault::Parameters)
-    };
-    if faults.is_empty() {
-        Intake::Accepted
-    } else {
-        Intake::Rejected(faults)
+        rejected(Premise::Size)
     }
 }

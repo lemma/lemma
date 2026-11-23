@@ -1,13 +1,13 @@
 //! Sets of request keys, as ascending lists (`CORE.md` 10.2).
 
-use crate::answers::Key;
+use crate::answers::Place;
 
-/// The order of two keys: by frame, then by parameter.
-fn before(a: Key, b: Key) -> bool {
+/// The order of two keys: by frame, then by term.
+fn before(a: Place, b: Place) -> bool {
     if a.frame < b.frame {
         true
     } else if a.frame == b.frame {
-        a.parameter < b.parameter
+        a.term < b.term
     } else {
         false
     }
@@ -21,7 +21,7 @@ enum From {
     Both,
 }
 
-fn next(a: &[Key], b: &[Key], i: usize, j: usize) -> From {
+fn next(a: &[Place], b: &[Place], i: usize, j: usize) -> From {
     if i == a.len() {
         From::Right
     } else if j == b.len() || before(a[i], b[j]) {
@@ -33,22 +33,22 @@ fn next(a: &[Key], b: &[Key], i: usize, j: usize) -> From {
     }
 }
 
-fn with(mut all: Vec<Key>, key: Key) -> Vec<Key> {
+fn with(mut all: Vec<Place>, key: Place) -> Vec<Place> {
     all.push(key);
     all
 }
 
 /// The set of one key.
-pub fn one(key: Key) -> Vec<Key> {
+pub fn one(key: Place) -> Vec<Place> {
     with(Vec::new(), key)
 }
 
-fn more(a: &[Key], b: &[Key], i: usize, j: usize) -> bool {
+fn more(a: &[Place], b: &[Place], i: usize, j: usize) -> bool {
     i < a.len() || j < b.len()
 }
 
 /// The union of two ascending lists, ascending.
-pub fn union(a: &[Key], b: &[Key]) -> Vec<Key> {
+pub fn union(a: &[Place], b: &[Place]) -> Vec<Place> {
     let mut all = Vec::new();
     let mut i = 0;
     let mut j = 0;

@@ -1,7 +1,8 @@
 //! The combinators of analyses (`CORE.md` 7.4, 10.2).
 
-use crate::answers::{Analysis, Entry, Key, Outcome, Read, Reason, Value};
+use crate::answers::{Analysis, Entry, Message, Outcome, Place, Read, Reason, Value};
 use crate::key_sets::{one, union};
+use crate::programs::Predicate;
 
 pub fn settled(value: Value) -> Analysis {
     Analysis {
@@ -20,7 +21,7 @@ pub fn fixed(reason: Reason) -> Analysis {
 }
 
 /// The analysis of a parameter without a value (10.3).
-pub fn unprovided(key: Key) -> Analysis {
+pub fn unprovided(key: Place) -> Analysis {
     Analysis {
         outcome: Outcome::Veto(Reason::Missing(one(key))),
         open: one(key),
@@ -29,7 +30,7 @@ pub fn unprovided(key: Key) -> Analysis {
 }
 
 /// `mk`: the asked keys of a value are dropped.
-pub fn analysis(outcome: Outcome, open: Vec<Key>, asked: Vec<Key>) -> Analysis {
+pub fn analysis(outcome: Outcome, open: Vec<Place>, asked: Vec<Place>) -> Analysis {
     match outcome {
         Outcome::Value(value) => Analysis {
             outcome: Outcome::Value(value),
@@ -55,6 +56,7 @@ pub fn is_hard(a: &Analysis) -> bool {
         Outcome::Veto(reason) => match reason {
             Reason::Missing(_) => false,
             Reason::Computation(_) => true,
+            Reason::InvalidData(_, _) => true,
             Reason::User(_) => true,
         },
     }
@@ -79,7 +81,7 @@ pub fn is_boolean(outcome: &Outcome, b: bool) -> bool {
     }
 }
 
-fn is_value(outcome: &Outcome) -> bool {
+pub fn is_value(outcome: &Outcome) -> bool {
     match outcome {
         Outcome::Value(_) => true,
         Outcome::Veto(_) => false,
@@ -101,10 +103,10 @@ pub struct Strict {
     pub hard: Option<Reason>,
     /// Some operand is missing.
     pub missing: bool,
-    pub keys: Vec<Key>,
+    pub keys: Vec<Place>,
     pub values: Vec<Value>,
-    pub open: Vec<Key>,
-    pub asked: Vec<Key>,
+    pub open: Vec<Place>,
+    pub asked: Vec<Place>,
     /// Some operand is settled definitive.
     pub definitive: bool,
 }
@@ -136,6 +138,7 @@ fn strict_veto(mut s: Strict, a: &Analysis, reason: &Reason) -> Strict {
             s.keys = union(&s.keys, keys);
         }
         Reason::Computation(_) => s.hard = keep_first(s.hard, reason.clone()),
+        Reason::InvalidData(_, _) => s.hard = keep_first(s.hard, reason.clone()),
         Reason::User(_) => s.hard = keep_first(s.hard, reason.clone()),
     }
     s
@@ -175,7 +178,7 @@ pub struct Junction {
     pub settled: bool,
     /// The first veto.
     pub veto: Option<Reason>,
-    pub open: Vec<Key>,
+    pub open: Vec<Place>,
 }
 
 fn junction() -> Junction {
@@ -260,7 +263,7 @@ fn branch_outcome(c: &Analysis, b: &Analysis, d: &Analysis) -> Outcome {
 
 /// The asked keys of a branch whose condition is not settled. A term that cannot yield has no
 /// asked keys.
-fn branch_asked(c: &Analysis, b: &Analysis, d: &Analysis) -> Vec<Key> {
+fn branch_asked(c: &Analysis, b: &Analysis, d: &Analysis) -> Vec<Place> {
     if can_yield(b) || can_yield(d) {
         union(&union(&c.open, &b.asked), &d.asked)
     } else {
@@ -275,4 +278,54 @@ pub fn branch(c: &Analysis, b: &Analysis, d: &Analysis) -> Analysis {
         union(&union(&c.open, &b.open), &d.open),
         branch_asked(c, b, d),
     )
+}
+
+/// 10.2: `dependent` of an analysis whose outcome is a value, and what is computed from it.
+pub fn dependent(a: &Analysis, b: &Analysis) -> Analysis {
+    analysis(
+        b.outcome.clone(),
+        union(&a.open, &b.open),
+        union(&a.open, &b.asked),
+    )
+}
+
+/// 7.8 and 10.3: a check of a refinement. A condition that is false is the veto.
+fn check(a: &Analysis, reason: &Reason) -> Analysis {
+    if is_boolean(&a.outcome, false) {
+        Analysis {
+            outcome: Outcome::Veto(reason.clone()),
+            open: a.open.clone(),
+            asked: a.open.clone(),
+        }
+    } else {
+        a.clone()
+    }
+}
+
+/// The reason of a predicate that is false (7.8): of the value a request gives the place, or of
+/// another.
+fn refusal(place: Place, provided: bool, message: usize) -> Reason {
+    if provided {
+        Reason::InvalidData(place, message)
+    } else {
+        Reason::Computation(Message::Program(message))
+    }
+}
+
+/// The checks of the predicates that are read.
+pub fn check_all(
+    entries: &[Entry],
+    reads: &[Read],
+    predicates: &[Predicate],
+    place: Place,
+    provided: bool,
+) -> Strict {
+    let mut all = strict();
+    let mut i = 0;
+    while i < reads.len() {
+        let reason = refusal(place, provided, predicates[i].message);
+        all = strict_add(all, &check(&entries[reads[i].entry].analysis, &reason));
+        i += 1;
+    }
+    all
 }

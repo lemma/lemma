@@ -1,0 +1,183 @@
+//! How frames are made (`CORE.md` 5.4, 7.1, 7.2, 7.9).
+
+use crate::answers::{Binding, Frame, Origin, Place, Value};
+use crate::planning::Plan;
+use crate::programs::{Application, Program, Provider, Request};
+use crate::tables::Table;
+
+fn more_slots(slots: Vec<Option<usize>>, count: usize) -> Vec<Option<usize>> {
+    let mut all = slots;
+    let mut i = 0;
+    while i < count {
+        all.push(None);
+        i += 1;
+    }
+    all
+}
+
+/// The table with one frame more.
+fn add_frame(plan: &Plan, mut table: Table, mut frame: Frame) -> Table {
+    frame.base = table.slots.len();
+    table.slots = more_slots(table.slots, plan.layout.sizes[frame.scope]);
+    table.frames.push(frame);
+    table
+}
+
+/// The term that binds an implicit parameter.
+fn find_provider(providers: &[Provider], g: usize) -> Option<usize> {
+    let mut found = None;
+    let mut i = 0;
+    while i < providers.len() && found.is_none() {
+        found = provider_at(providers, g, i);
+        i += 1;
+    }
+    found
+}
+
+fn provider_at(providers: &[Provider], g: usize, i: usize) -> Option<usize> {
+    if providers[i].implicit == g {
+        Some(providers[i].term)
+    } else {
+        None
+    }
+}
+
+/// The nearest binding of an implicit parameter (5.4).
+fn nearest(providers: &[Provider], frame: usize, outer: Binding, g: usize) -> Binding {
+    match find_provider(providers, g) {
+        None => outer,
+        Some(term) => Binding::Place(Place { frame, term }),
+    }
+}
+
+/// The providers, whose terms are in a frame, inside other bindings.
+fn bind(providers: &[Provider], frame: usize, outer: &[Binding]) -> Vec<Binding> {
+    let mut all = Vec::new();
+    let mut g = 0;
+    while g < outer.len() {
+        all.push(nearest(providers, frame, outer[g], g));
+        g += 1;
+    }
+    all
+}
+
+/// Every implicit parameter has its root binding (7.2).
+fn root_bindings(program: &Program) -> Vec<Binding> {
+    let mut all = Vec::new();
+    let mut g = 0;
+    while g < program.implicits.len() {
+        all.push(Binding::Root);
+        g += 1;
+    }
+    all
+}
+
+/// The table with the frames of an instance: that of its providers, and the instance frame.
+fn add_instance(
+    plan: &Plan,
+    table: Table,
+    definition: usize,
+    origin: Origin,
+    implicits: Vec<Binding>,
+    part: Option<usize>,
+) -> Table {
+    let outer = table.frames.len();
+    let d = &plan.program.definitions[definition];
+    let inner = bind(&d.providers, outer, &implicits);
+    let providers = Frame {
+        scope: d.provider_scope,
+        instance: outer + 1,
+        origin,
+        implicits,
+        binder: None,
+        part,
+        base: 0,
+    };
+    let instance = Frame {
+        scope: d.scope,
+        instance: outer + 1,
+        origin,
+        implicits: inner,
+        binder: None,
+        part,
+        base: 0,
+    };
+    add_frame(plan, add_frame(plan, table, providers), instance)
+}
+
+/// The table with the frames of the root (7.2): that of the root binding terms, then those of
+/// the root instance.
+pub fn root_table(plan: &Plan) -> Table {
+    let table = Table {
+        frames: Vec::new(),
+        entries: Vec::new(),
+        slots: Vec::new(),
+    };
+    let root = Frame {
+        scope: 0,
+        instance: 2,
+        origin: Origin::Root,
+        implicits: root_bindings(&plan.program),
+        binder: None,
+        part: Some(0),
+        base: 0,
+    };
+    add_instance(
+        plan,
+        add_frame(plan, table, root),
+        plan.program.root,
+        Origin::Root,
+        root_bindings(&plan.program),
+        Some(1),
+    )
+}
+
+/// The part of the request for the instance of an application.
+fn child_part(request: &Request, part: Option<usize>, name: usize) -> Option<usize> {
+    match part {
+        None => None,
+        Some(n) => request.parts[n].children[name],
+    }
+}
+
+/// The table with the frames of the instance of the application at a place (7.9).
+pub fn add_application(
+    plan: &Plan,
+    request: &Request,
+    table: Table,
+    place: Place,
+    application: &Application,
+) -> Table {
+    let caller = &table.frames[place.frame];
+    let implicits = bind(&application.providers, place.frame, &caller.implicits);
+    let part = child_part(request, caller.part, application.name);
+    add_instance(
+        plan,
+        table,
+        application.definition,
+        Origin::Application(place),
+        implicits,
+        part,
+    )
+}
+
+/// The table with the frame for the predicates of the parameter of a place (7.8).
+pub fn add_predicates(
+    plan: &Plan,
+    table: Table,
+    place: Place,
+    scope: usize,
+    value: Value,
+) -> Table {
+    let instance = &table.frames[place.frame];
+    let frame = Frame {
+        scope,
+        instance: place.frame,
+        origin: Origin::Predicate(place),
+        implicits: instance.implicits.clone(),
+        binder: Some(value),
+        part: instance.part,
+        base: 0,
+    };
+    add_frame(plan, table, frame)
+}

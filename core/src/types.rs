@@ -3,12 +3,16 @@
 use crate::operators::Kind;
 use crate::programs::{Base, Ty};
 
+fn is_at(definitions: &[usize], d: usize, i: usize) -> bool {
+    definitions[i] == d
+}
+
 /// The definition is one of these.
 fn is_among(definitions: &[usize], d: usize) -> bool {
     let mut among = false;
     let mut i = 0;
     while i < definitions.len() && !among {
-        among = definitions[i] == d;
+        among = is_at(definitions, d, i);
         i += 1;
     }
     among

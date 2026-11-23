@@ -1,3 +1,4 @@
+import LemmaVerified.ApproximatePower
 import LemmaVerified.CalendarMonths
 import LemmaVerified.Irrational
 import LemmaVerified.Laws
@@ -26,3 +27,13 @@ open Lemma
 #print axioms Proofs.irrational_arccos_rat
 #print axioms Proofs.irrational_arctan_rat
 #print axioms Proofs.irrational_rpow_rat_iff
+#print axioms Proofs.Approximate.sqrt_spec
+#print axioms Proofs.Approximate.exp_spec
+#print axioms Proofs.Approximate.log_spec
+#print axioms Proofs.Approximate.sin_spec
+#print axioms Proofs.Approximate.cos_spec
+#print axioms Proofs.Approximate.tan_spec
+#print axioms Proofs.Approximate.asin_spec
+#print axioms Proofs.Approximate.acos_spec
+#print axioms Proofs.Approximate.atan_spec
+#print axioms Proofs.Approximate.power_spec

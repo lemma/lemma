@@ -6,9 +6,9 @@ use crate::naturals::{Natural, Order};
 /// A rational number in lowest terms; zero is not negative (`CORE.md` 3.1).
 #[derive(Clone)]
 pub struct Rational {
-    negative: bool,
-    numerator: Natural,
-    denominator: Natural,
+    pub(crate) negative: bool,
+    pub(crate) numerator: Natural,
+    pub(crate) denominator: Natural,
 }
 
 /// A number within the limit of exact arithmetic, or that it is beyond the limit
@@ -321,7 +321,7 @@ fn power_of(negative: bool, numerator: Option<Natural>, denominator: Option<Natu
 }
 
 /// Whether a power is negative: the base is, and the exponent is odd (`CORE.md` 8.2).
-fn power_is_negative(base: &Rational, exponent: &Rational) -> bool {
+pub(crate) fn power_is_negative(base: &Rational, exponent: &Rational) -> bool {
     base.negative && naturals::bit(&exponent.numerator, 0)
 }
 

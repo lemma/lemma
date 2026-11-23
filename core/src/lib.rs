@@ -3,9 +3,11 @@
 
 pub mod analyses;
 pub mod answers;
+pub mod approximate;
 pub mod calendar;
 pub mod checking;
 pub mod choices;
+pub mod enclosures;
 pub mod evaluation;
 pub mod frames;
 pub mod intake;
@@ -16,6 +18,7 @@ pub mod planning;
 pub mod primitives;
 pub mod programs;
 pub mod rationals;
+pub mod roots;
 pub mod tables;
 pub mod types;
 pub mod walks;

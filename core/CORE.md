@@ -597,7 +597,8 @@ The **primitive contract** has three parts:
   - the rational arithmetic, the rounding, `abs`, `to_number` and `to_ratio` are the functions of 8.2, with their vetoes, and the approximate functions equal the definition of 8.3;
   - `lt`, `le`, `gt` and `ge` follow the ordering, with `computation("the values have no ordering")` where it is not defined; `is` is the equality; `not` is negation (8.2);
   - `shift_duration` keeps the offset of its date; for a date `d` with an offset, `shift_duration(d, 1/1000000)` is the least date after `d`, and it vetoes only when no date in `d`'s offset is after `d` (the resolution of 3.4); for dates `s ≤ b ≤ t` where `s` has an offset and `t` has the offset of `s`, `span_duration(range(s, b))` is a number `n`, and `shift_duration(s, n)` is a date equal to `b` (8.4). These are the facts of 8.4 that change points (10.4) read;
-  - the contract defines no other primitive: beyond these facts, `shift_duration` and `span_duration`, and `shift_calendar`, `span_calendar`, `to_time`, `text_length`, `calendar_year`, `calendar_month` and `calendar_week`, are constrained by soundness and flatness only. Their definitions in 8.4 are not part of the verified semantics: the theorems of section 12 hold for every implementation of them that satisfies soundness and flatness;
+  - `shift_duration`, `shift_calendar`, `span_duration`, `span_calendar`, `to_time`, `calendar_year`, `calendar_month` and `calendar_week` are the functions of 8.4, with their vetoes;
+  - `text_length` is constrained by soundness and flatness only;
 - **flatness**: a primitive returns a boolean, a scalar, or a range of two scalars. It never returns a list, an instance or a measure, so a value a primitive builds holds no thunk.
 
 ### 8.2 Operator table

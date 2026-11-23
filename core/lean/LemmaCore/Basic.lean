@@ -829,6 +829,9 @@ def msgDivZero : String := "division by zero"
 def msgLimit : String := "beyond the limit of exact arithmetic"
 def msgStep : String := "the step is not positive"
 def msgDomain : String := "outside the domain of the function"
+def msgMicros : String := "the seconds are not a whole number of microseconds"
+def msgMonths : String := "the months are not a whole number"
+def msgDateRange : String := "the date is out of range"
 
 /-! ## The numeric primitives (`CORE.md` 8.2, 8.3) -/
 
@@ -912,6 +915,55 @@ def NumDef : Op → List ℚ → NumOut → Prop
   | .toRatio, [a], o => o = .val a
   | _, _, _ => False
 
+/-! ## The calendar (`CORE.md` 3.4, 8.4) -/
+
+/-- A year is a leap year of the Gregorian calendar. -/
+def LeapYear (y : ℤ) : Prop := y % 4 = 0 ∧ (y % 100 ≠ 0 ∨ y % 400 = 0)
+
+instance (y : ℤ) : Decidable (LeapYear y) := by unfold LeapYear; infer_instance
+
+/-- The number of days of month `m` of year `y`. -/
+def monthDays (y m : ℤ) : ℤ :=
+  if m = 2 then (if LeapYear y then 29 else 28)
+  else if m = 4 ∨ m = 6 ∨ m = 9 ∨ m = 11 then 30 else 31
+
+/-- The days of year `y` before month `m`. -/
+def daysBeforeMonth (y m : ℤ) : ℤ :=
+  ((List.range 12).map (fun i : ℕ => if (i : ℤ) + 1 < m then monthDays y (i + 1) else 0)).sum
+
+/-- The number of day `d` of month `m` of year `y`, counted from `0` at 0001-01-01. -/
+def dayNumber (y m d : ℤ) : ℤ :=
+  365 * (y - 1) + (y - 1) / 4 - (y - 1) / 100 + (y - 1) / 400 + daysBeforeMonth y m + (d - 1)
+
+/-- Day number `n` is day `d` of month `m` of year `y`. -/
+def IsCivil (n y m d : ℤ) : Prop :=
+  1 ≤ m ∧ m ≤ 12 ∧ 1 ≤ d ∧ d ≤ monthDays y m ∧ n = dayNumber y m d
+
+/-- The microseconds of a day. -/
+def dayMicros : ℤ := 86400000000
+
+/-- The end of the representable dates, the years 0001 to 9999 (`CORE.md` 3.4), in
+microseconds from 0001-01-01. -/
+def endMicros : ℤ := dayNumber 10000 1 1 * dayMicros
+
+/-- `l'` is the wall clock `l`, in microseconds from 0001-01-01, moved by `n` months, with
+the day clamped to the last day of the target month and the time of day kept
+(`CORE.md` 8.4). -/
+def ShiftMonths (l n l' : ℤ) : Prop :=
+  ∃ y m d y' m', IsCivil (l / dayMicros) y m d ∧ 1 ≤ m' ∧ m' ≤ 12 ∧
+    12 * y' + m' = 12 * y + m + n ∧
+    l' = dayNumber y' m' (min d (monthDays y' m')) * dayMicros + l % dayMicros
+
+/-- The first day of the year, month or week containing day number `n`, and the first day
+of the next (`CORE.md` 8.4). Weeks start on Monday, as day `0`, 0001-01-01, does. -/
+def CalendarSpan : Op → ℤ → ℤ → ℤ → Prop
+  | .calendarYear, n, a, b => ∃ y m d, IsCivil n y m d ∧ a = dayNumber y 1 1 ∧
+      b = dayNumber (y + 1) 1 1
+  | .calendarMonth, n, a, b => ∃ y m d, IsCivil n y m d ∧ a = dayNumber y m 1 ∧
+      b = a + monthDays y m
+  | .calendarWeek, n, a, b => a = n - n % 7 ∧ b = a + 7
+  | _, _, _, _ => False
+
 /-! ## The primitive interface and contract (`CORE.md` 8.1) -/
 
 /-- What a primitive returns: `val(v)` or `computation(m)` (`CORE.md` 8.1). -/
@@ -940,6 +992,15 @@ structure Prim (C : Carrier) where
   compare : Value C → Value C → Option Ordering
   /-- Equality on booleans and on scalars of one kind. -/
   equal : Value C → Value C → Bool
+  /-- The wall clock of a date in its offset, in microseconds from 0001-01-01: the start of
+  the day for a calendar day (`CORE.md` 3.4). -/
+  dateLocal : C.Date → ℤ
+  /-- A date is a calendar day, not an instant (`CORE.md` 3.4). -/
+  isDay : C.Date → Bool
+  /-- The time of day of a time, in microseconds from midnight (`CORE.md` 3.4). -/
+  timeLocal : C.Time → ℤ
+  /-- An offset from UTC, in microseconds (`CORE.md` 3.4). -/
+  offsetMicros : C.Offset → ℤ
   /-- The offset a date carries, if any (`CORE.md` 3.4). -/
   dateOffset : C.Date → Option C.Offset
   /-- The offset a time carries, if any (`CORE.md` 3.4). -/
@@ -956,6 +1017,20 @@ variable {C : Carrier}
 def Le (pr : Prim C) (a b : Value C) : Prop :=
   pr.compare a.base b.base = some .lt ∨ pr.compare a.base b.base = some .eq
 
+/-- The date `d` is the instant `u`, in microseconds of UTC from 0001-01-01: it carries an
+offset, which its wall clock is ahead by (`CORE.md` 3.4). -/
+def Instant (pr : Prim C) (d : C.Date) (u : ℤ) : Prop :=
+  ∃ o, pr.dateOffset d = some o ∧ u = pr.dateLocal d - pr.offsetMicros o
+
+/-- A date primitive whose result is the date with wall clock `l`, a calendar day exactly
+when `day`, in the offset of `d`; `computation("the date is out of range")` when that is
+not representable (`CORE.md` 3.4, 8.4). -/
+def DateOut (pr : Prim C) (d : C.Date) (l : ℤ) (day : Bool) (o : PrimOut C) : Prop :=
+  if 0 ≤ l ∧ l < endMicros then
+    ∃ d', o = .val (.date d') ∧ pr.dateLocal d' = l ∧ pr.isDay d' = day ∧
+      pr.dateOffset d' = pr.dateOffset d
+  else o = .computation msgDateRange
+
 /-- The interface's description of its ordering, equality and placement (`CORE.md` 3.4,
 8.1). -/
 structure Interface (pr : Prim C) : Prop where
@@ -967,6 +1042,17 @@ structure Interface (pr : Prim C) : Prop where
   /-- The ordering is defined on two times exactly when their offsets are equal. -/
   compare_time : ∀ a b,
     (pr.compare (.time a) (.time b)).isSome ↔ pr.timeOffset a = pr.timeOffset b
+  /-- A date is representable; a calendar day is the start of its day; a time is a time of
+  day; equal offsets are the same number of microseconds. -/
+  date_range : ∀ d, 0 ≤ pr.dateLocal d ∧ pr.dateLocal d < endMicros
+  day_start : ∀ d, pr.isDay d = true → pr.dateLocal d % dayMicros = 0
+  time_range : ∀ t, 0 ≤ pr.timeLocal t ∧ pr.timeLocal t < dayMicros
+  /-- Dates that carry an offset are ordered as instants. -/
+  compare_instant : ∀ a b u v, pr.Instant a u → pr.Instant b v →
+    pr.compare (.date a) (.date b) = some (Ord.compare u v)
+  /-- Times of one offset are ordered by their times of day. -/
+  compare_local : ∀ a b, pr.timeOffset a = pr.timeOffset b →
+    pr.compare (.time a) (.time b) = some (Ord.compare (pr.timeLocal a) (pr.timeLocal b))
   /-- Equality is structural on booleans, numbers, ratios and texts. -/
   equal_bool : ∀ a b, pr.equal (.bool a) (.bool b) = true ↔ a = b
   equal_num : ∀ a b, pr.equal (.num a) (.num b) = true ↔ a = b
@@ -981,6 +1067,10 @@ structure Interface (pr : Prim C) : Prop where
   /-- A date without an offset placed in `o` carries `o`; a date with an offset keeps it. -/
   place_date : ∀ o d, pr.dateOffset d = none → pr.dateOffset (pr.placeDate o d) = some o
   keep_date : ∀ o d, (pr.dateOffset d).isSome → pr.placeDate o d = d
+  /-- Placing keeps the wall clock. -/
+  place_date_local : ∀ o d, pr.dateLocal (pr.placeDate o d) = pr.dateLocal d ∧
+    pr.isDay (pr.placeDate o d) = pr.isDay d
+  place_time_local : ∀ o t, pr.timeLocal (pr.placeTime o t) = pr.timeLocal t
   /-- A time without an offset placed in `o` carries `o`; a time with an offset keeps it. -/
   place_time : ∀ o t, pr.timeOffset t = none → pr.timeOffset (pr.placeTime o t) = some o
   keep_time : ∀ o t, (pr.timeOffset t).isSome → pr.placeTime o t = t
@@ -992,10 +1082,8 @@ def ordOut (t : Ordering → Bool) : Option Ordering → PrimOut C
   | none => .computation msgNoOrdering
 
 /-- The primitive contract (`CORE.md` 8.1): soundness, definition and flatness. The
-definition part fixes `shift_duration` and `span_duration` only by the facts below, and no
-other primitive outside `NumDef`, the ordering operators, `is` and `not`: `shift_calendar`,
-`span_calendar`, `to_time`, `text_length` and `calendar_*` are constrained by soundness and
-flatness only, and their 8.4 definitions are not part of the verified semantics. -/
+definition part fixes every primitive except `text_length`, which is constrained by
+soundness and flatness only. -/
 structure Contract (pr : Prim C) : Prop where
   /-- Soundness: a primitive applied to operands of the kinds the operator table admits
   returns `val(v)` with `v` of the stated kind, or `computation(m)`. -/
@@ -1032,6 +1120,44 @@ structure Contract (pr : Prim C) : Prop where
     pr.apply .is [a, b] = .val (.bool (pr.equal a b))
   /-- Definition: `not` is negation (8.2). -/
   not : ∀ x, pr.apply .not [.bool x] = .val (.bool (!x))
+  /-- Definition: `shift_duration(d, n)` is the instant `n` seconds after `d`, and vetoes
+  when `n` is not a whole number of microseconds (8.4). -/
+  shift_duration : ∀ d n,
+    (∀ k : ℤ, n * 1000000 = k →
+      pr.DateOut d (pr.dateLocal d + k) false (pr.apply .shiftDuration [.date d, .num n])) ∧
+    ((∀ k : ℤ, n * 1000000 ≠ k) →
+      pr.apply .shiftDuration [.date d, .num n] = .computation msgMicros)
+  /-- Definition: `shift_calendar(d, n)` is `d` moved by `n` months, a calendar day again
+  when `d` is one, and vetoes when `n` is not a whole number (8.4). -/
+  shift_calendar : ∀ d n,
+    (∀ (k : ℤ) l, n = k → ShiftMonths (pr.dateLocal d) k l →
+      pr.DateOut d l (pr.isDay d) (pr.apply .shiftCalendar [.date d, .num n])) ∧
+    ((∀ k : ℤ, n ≠ k) → pr.apply .shiftCalendar [.date d, .num n] = .computation msgMonths)
+  /-- Definition: `span_duration(range(a, b))` is the seconds from `a` to `b` (8.4). -/
+  span_duration : ∀ a b u v, pr.Instant a u → pr.Instant b v → pr.Le (.date a) (.date b) →
+    pr.apply .spanDuration [.range (.date a) (.date b)] = .val (.num ((v - u : ℤ) / 1000000))
+  /-- Definition: `span_calendar(range(a, b))` is the greatest `n` with
+  `shift_calendar(a, n) ≤ b` (8.4). -/
+  span_calendar : ∀ a b, (pr.dateOffset a).isSome → (pr.dateOffset b).isSome →
+    pr.Le (.date a) (.date b) →
+    ∃ n : ℤ, pr.apply .spanCalendar [.range (.date a) (.date b)] = .val (.num n) ∧
+      (∃ d, pr.apply .shiftCalendar [.date a, .num n] = .val (.date d) ∧
+        pr.Le (.date d) (.date b)) ∧
+      ∀ (m : ℤ) d, pr.apply .shiftCalendar [.date a, .num m] = .val (.date d) →
+        pr.Le (.date d) (.date b) → m ≤ n
+  /-- Definition: `to_time(d)` is the time of day of `d` with its offset (8.4). -/
+  to_time : ∀ d, ∃ t, pr.apply .toTime [.date d] = .val (.time t) ∧
+    pr.timeLocal t = pr.dateLocal d % dayMicros ∧ pr.timeOffset t = pr.dateOffset d
+  /-- Definition: `calendar_year`, `calendar_month` and `calendar_week` of `d` are the range
+  from the first day of the year, month or week containing `d` to the first day of the next,
+  calendar days in the offset of `d`; a day that is not representable vetoes (8.4). -/
+  calendar : ∀ op d a b, CalendarSpan op (pr.dateLocal d / dayMicros) a b →
+    if 0 ≤ a ∧ b * dayMicros < endMicros then
+      ∃ lo hi, pr.apply op [.date d] = .val (.range (.date lo) (.date hi)) ∧
+        pr.dateLocal lo = a * dayMicros ∧ pr.dateLocal hi = b * dayMicros ∧
+        pr.isDay lo = true ∧ pr.isDay hi = true ∧
+        pr.dateOffset lo = pr.dateOffset d ∧ pr.dateOffset hi = pr.dateOffset d
+    else pr.apply op [.date d] = .computation msgDateRange
   /-- Definition: `shift_duration` keeps the offset of its date (8.4). -/
   shift_offset : ∀ d n d', pr.apply .shiftDuration [.date d, .num n] = .val (.date d') →
     pr.dateOffset d' = pr.dateOffset d

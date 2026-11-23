@@ -44,7 +44,7 @@ Target: `core/src` (one crate), `core/lean`, `core/verified`, with `core/tests`,
 |---|---|---|
 | 1 | Design in `CORE.md`, `SUGAR.md` and the user documentation | Written, findings in the Lean and `CORE.md` open |
 | 2 | Lean definitions in `core/lean` | Written and building, six findings open |
-| 3 | Write the theorems | Those about the specification are written, those about the implementation are not |
+| 3 | Write the theorems | Written, for the user to approve: `Statements.lean` and `Implementation.lean` |
 | 4 | New checker, to match its theorem; proof 2 | Not started |
 | 5 | Bring `spec-ir` into this branch | Done |
 | 6 | The front end uses the proven checker; delete the old `core/src/check.rs` | Not started |
@@ -75,7 +75,7 @@ The 14 findings on `SUGAR.md` belong to steps 6 and 9. Eight of them are about t
 
 Two sets, both as statements:
 
-- **About the implementation.** They quantify over an implementation (a checker, an evaluator, primitives), so they can be written before one exists: the checker returns on every program and accepts exactly the accepted programs; the evaluator returns the analysis that the specification gives, on every accepted program and well-formed request; its explanation is the demanded set; the primitives satisfy the primitive contract. To write.
+- **About the implementation.** They quantify over an implementation (a checker, an evaluator, primitives), so they can be written before one exists: the checker returns on every program and accepts exactly the accepted programs; the evaluator returns the analysis that the specification gives, on every accepted program and well-formed request; its explanation is the demanded set; the primitives satisfy the primitive contract, in three sentences: exact arithmetic is exact; approximate functions return the exact value when it is rational and otherwise the nearest multiple of `10^-28` (28 decimal places, not significant digits); order, equality, dates and the calendar follow `CORE.md` 8.1 and 8.4.
 - **About the specification** (`Statements.lean`): type soundness and its corollaries, termination, veto provenance, explanation faithfulness, stability and intake, change points, range order, the lemma of sites. Written. Through the first set they hold of the implementation.
 
 The user approves the statements of the first set (guard 4). Proofs are written when the implementation that they are needed for is written.
@@ -93,7 +93,7 @@ Each step adds its part to what `xtask verified` translates (Charon can start fr
 - **Evaluator:** loops over an explicit work stack. Proof 3 also covers explanation.
 - **Primitives:** rationals, big integers, dates, approximate functions.
 - **Elaborator:** new, from `SUGAR.md`, proven to preserve the meaning that the surface model gives a spec.
-- **Algebraic simplification:** part of the front end, not of the IR. `SUGAR.md` lists the rewrites. Proven separately from the elaborator: every rewrite preserves the exact real value, the domain, every veto and every data dependency. Open: whether it also applies to data, and across rules.
+- **Algebraic simplification:** part of the front end, not of the IR. `SUGAR.md` lists the rewrites. Proven separately from the elaborator: every rewrite preserves the exact real value, the domain, every veto and every data dependency. It applies to data too, keeping the domain check, and across rules, so that splitting an expression into rules never changes its value.
 - **Parser and intake:** new, from the grammar: text as bytes and names as ids, since Aeneas treats `String` as opaque. `chrono`, `rust_decimal`, `serde` and `indexmap` leave `core`.
 
 ### Step 11: deletion

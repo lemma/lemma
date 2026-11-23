@@ -5,6 +5,7 @@ public import LemmaCore.Typing
 public import LemmaCore.Eval
 public import LemmaCore.Analysis
 public import LemmaCore.Statements
+public import LemmaCore.Implementation
 
 /-!
 # LemmaCore: the Lean specification of the Lemma IR (`core/CORE.md`)
@@ -35,6 +36,8 @@ The specification is the minimal semantics of the IR (`CORE.md` 1, 11).
   `KeepOwner`, `RangeOrdered`, `FuelMonotone`, `Termination`, `VetoProvenance`,
   `ExplanationFaithful`, `DimensionSoundness`, `Stability`, `Intake`, `ChangePoints`), with
   their hypotheses `Hyp`. Theorem 3 holds by construction and is not stated (13).
+- `LemmaCore.Implementation`: the theorems that link an implementation to the
+  specification, as propositions over any implementation: `Implementation.Correct`.
 
 Build with `nix develop -c lake build` in this directory, after
 `nix develop -c lake exe cache get` has fetched the Mathlib build.

@@ -107,20 +107,21 @@ Which instance sizes the values of a term is static. A measure type records it a
 
 ```
 o ::= ·                          no instance is needed: the value has no owner
-    | one(π)                     every value is sized by the instance π evaluates to
+    | one(π : D̄)                 every value is sized by the instance π evaluates to,
+                                 an instance of one of the definitions D̄
     | several                    no static claim on the owner
 π ::= self | r.l₁⟨D̄₁⟩…lₙ⟨D̄ₙ⟩    n ≥ 0; r a parameter, a result or an element binder
                                  of the current scope, each lᵢ a field label with
                                  its definition set D̄ᵢ
 ```
 
-A path is a term: `r` is a read and each `.lᵢ⟨D̄ᵢ⟩` is a projection (5.2).
+A path is spelled by a term: `r` is a read and each `.lᵢ⟨D̄ᵢ⟩` is a projection (5.2), and `self` is a term too. In a type a path is written as its root and its labels, so that two paths are compared without a term. `one(π)` is written for `one(π : D̄)` where `D̄` does not matter.
 
 - `·`: the family is static, or the value is a base magnitude with no owner (an ownerless literal in a literal unit, an ownerless fresh result). Its magnitude does not depend on any scale.
-- `one(π)`: the value's owner is the instance the path `π` evaluates to in the term's frame. `self` is the instance of the frame.
+- `one(π : D̄)`: the value's owner is the instance the path `π` evaluates to in the term's frame, an instance of one of the definitions `D̄`. `self` is the instance of the frame.
 - `several`: the values may have different owners, or none. A value of origin `several` keeps the owner it has: a selection (`choose`, `find`, `first`, `last`, `lower`, `upper`, a list literal, `++`, `map`, `filter`, `sort`, `top`) returns the selected value unchanged. A value of origin `several` has no owner only when it comes from a computation across origins (`prim` with `loose`, `sum` with `loose`), from a request value read at origin `several` (7.8), or from a value of origin `·` typed at `several` by subsumption (4.2).
 
-Two origins are equal when they are the same path: the same root and the same labels. The definition sets of the projections do not take part in this equality. `e in u` with `u` dynamic needs one known owner, so it is typed only at origin `one(π)` (6.3). Both `·` and `several` block it. An accepted program never demands a scale in an instance that is not the value's owner.
+Two origins are equal when they are the same path: the same root and the same labels. The definition sets do not take part in this equality; `one(π : D̄) ≼ one(π : D̄')` when `D̄ ⊆ D̄'`. `e in u` with `u` dynamic needs one known owner, so it is typed only at origin `one(π)` (6.3). Both `·` and `several` block it. An accepted program never demands a scale in an instance that is not the value's owner.
 
 ### 3.4 Dates, times and offsets
 
@@ -180,7 +181,7 @@ A type is well formed in a scope `Γ` (6.3) when:
 - every `measure(F, U, o)` names a family `F` of the program and a non-empty set `U` of units of `F`, and `U` holds a literal unit when `o` is `·` or `several`: a value without a known owner is written, read and requested only in a literal unit (3.3, 7.2);
 - every `inst(D̄)` names a non-empty set `D̄` of definitions of the program;
 - `row(D)` occurs only when `D` is the definition of `Γ`;
-- `one(π)` occurs in `measure(F, U, o)` only at a dynamic family `F`, and only when `π` is a path of the scope with `Γ ⊢ π : inst(D̄)` (6.3) for a set `D̄` of owners of `F` each of which declares every dynamic unit of `U`; for `π = self` that is: `D`, the definition of `Γ`, is such an owner. In the root scope `Γ_root` no path is typed, so `one(π)` does not occur.
+- `one(π : D̄)` occurs in `measure(F, U, o)` only at a dynamic family `F`, only when the root of `π` is a field or a binder of the scope, or `self` in the scope of a definition, and only for a non-empty set `D̄` of owners of `F` each of which declares every dynamic unit of `U`. That the instance of `π` is of one of `D̄` is checked where a value gets its owner (6.3).
 
 The declared type of every parameter, result and implicit parameter is well formed, under lists and ranges too. That of a parameter has no `row(D)` except as the type `list(row(D), n)` of a row parameter (5.5). The declared type of an implicit parameter has, under lists and ranges too, origin `·` at every static family and `several` at every dynamic family.
 
@@ -220,14 +221,15 @@ implicit ::= ?g : T, root binding b                  b ::= instant | e
 
 ```
 ω   ::= none | π                                owner of a literal or a fresh result
-ρ   ::= plain | keep(j) | loose(F) | fresh(G, ω) result of a primitive (7.11)
+ρ   ::= plain | keep(j) | fresh(G, ω)           result of a primitive (7.11); loose(F) is fresh(F, none)
 ζ   ::= k | own(F, ω) | loose(F)                result of a sum, k ∈ { number, ratio }
-κ   ::= n u | range(n₁ u₁, n₂ u₂)               a literal argument sized through the new instance
+κ   ::= lit | range(lit₁, lit₂)                  a literal argument: a term of the definition applied
 vk  ::= user | computation                      kind of a veto term
 dir ::= asc | desc                              direction of a sort
 
 e ::= c                                         scalar or boolean literal
     | lit(n, F, u, ω)                           measure literal: magnitude n ∈ ℚ in unit u of F
+    | self                                      the instance of the frame
     | x | r | y                                 parameter, result or element binder
     | ?g                                        implicit read
     | e.l⟨D̄⟩ : T                                projection of field l; D̄ the definitions
@@ -255,7 +257,7 @@ e ::= c                                         scalar or boolean literal
 
 `f[n](x̄ = ē; z̄ = κ̄) with ?ḡ := ē'` makes an instance of `f`:
 
-- It binds the parameters `x̄` to the terms `ē` of the caller's scope, and the parameters `z̄` to the literal arguments `κ̄`, which are sized through the new instance: by the instance that the path of the parameter's declared origin evaluates to in the new instance's frame (7.8). A bound parameter is **sealed**: no request key reaches it.
+- It binds the parameters `x̄` to the terms `ē` of the caller's scope, and the parameters `z̄` to the literal arguments `κ̄`, measure literals that are terms of `f`'s own scope: they are evaluated in the new instance's frame, so the instance that sizes them is one the new instance knows. A bound parameter is **sealed**: no request key reaches it.
 - The parameters it leaves unbound are **open**: each receives its request value, its default term, the empty list, or a missing-data veto (7.8).
 - The bindings `?ḡ := ē'` are terms of the caller's scope, evaluated in the caller's frame. They bind for the new instance and everything below it, and `f`'s own providers bind inside them (5.4).
 - Its instance's **path** is the path of the instance of the frame that evaluates the application, followed by `n`. A path is a sequence of segments, each a label or a position; a label is never equal to a position. No application occurs in the body of a list operator (6.1), so every application is evaluated in the frame of an instance or in the root's provider frame. The request key of an open parameter `x` of an instance is the instance's path followed by `x`. Two applications with different names make instances with different paths, so their open parameters have different keys.
@@ -321,9 +323,9 @@ This is the only cycle check. Reference cycles between data, between rules, thro
 **Measure literal.** `lit(n, F, u, ω) : measure(F, U, o)` when `u ∈ U` and:
 
 - `ω = none`, `u` is a literal unit, and `o = ·`;
-- `ω = π`, `F` is dynamic, and `o = one(π)`.
+- `ω` is a term that spells `π`, with `Γ ⊢ ω : inst(D̄')`, and `o = one(π : D̄)` with `D̄' ⊆ D̄`.
 
-With `u` dynamic, well-formedness makes every definition `π` may evaluate to a declarer of `u`.
+With `u` dynamic, well-formedness makes every definition of `D̄` a declarer of `u`. The same holds of every other owner `ω` below. `self : inst([D])` with `D` the definition of `Γ`.
 
 **Parameter, result, binder.** A parameter or a result has its declared type. An element binder has the element type of its list.
 
@@ -335,7 +337,7 @@ With `u` dynamic, well-formedness makes every definition `π` may evaluate to a 
 
 - `x̄` and `z̄` are distinct parameters of `f`, none of them a row parameter;
 - each argument `eᵢ` is a veto term `veto(vk, m, T)` of the declared type `T_{xᵢ}`, or has type `T_{xᵢ}` with `T_{xᵢ}` without an origin `one(π)`: a parameter whose type has such an origin is bound by a literal argument `κ` or a veto term, or left open;
-- each `κⱼ` is a literal `n u`, or a range `range(n₁ u₁, n₂ u₂)`, and `T_{zⱼ}` is `measure(F, U, one(π))`, respectively `range(measure(F, U, one(π)))`, for a dynamic family `F`, a path `π` of `f`'s scope, and units `u`, `u₁`, `u₂` of `U`;
+- each `κⱼ` is a measure literal, or a range of two, of `f`'s own scope, with the type `T_{zⱼ}` there;
 - each `e'ₖ : T_{gₖ}`.
 
 **Primitive.** `prim(op, ē, ρ)` with `Γ ⊢ eᵢ : tᵢ`. Below, `number` and `ratio` stand for `scalar(number)` and `scalar(ratio)`.
@@ -514,7 +516,7 @@ The outcome is the selected term's outcome unchanged.
 A parameter `x : T := e_d refine φ` of `f`, read in instance `i = inst(f, p, A, E)` with instance frame `Φᵢ` and key `k = p ++ [x]`:
 
 1. **Bound by an argument thunk** in `A`: force it; then refine with failure kind `computation`.
-2. **Bound by a literal argument** in `A`, for `T` with origin `one(π)`: the owner `w` is the outcome of the path `π` in `Φᵢ` (7.9), `i` itself for `π = self`, demanded once for the whole literal argument; if `π` vetoes, that is the outcome. `n u` is the measure literal of 7.11 with owner `w`, `meas(n · s, F, w)` with `s` the scale of `u` for `w`; `range(n₁ u₁, n₂ u₂)` is the range construction (7.12) of two such literals. Then refine with failure kind `computation`.
+2. **Bound by a literal argument** in `A`: the outcome of its term in `Φᵢ`; then refine with failure kind `computation`.
 3. **Unbound, provided** by the request at `k`: read the request value as the shape of `T` (below); then refine with failure kind `invalid_data(k, ·)`.
 4. **Unbound, not provided, with a default term**: evaluate `e_d` in `Φᵢ`; then refine with failure kind `computation`.
 5. **Unbound, not provided, without a default term, of a list type**: `val(list())`; then refine with failure kind `computation`.
@@ -525,9 +527,9 @@ Cases 3, 5 and 6 read the place of the request value of `x`, whose outcome is th
 **Reading a request value** of shape `T`:
 
 - a boolean or a scalar: the value, with a date or time without an offset placed in the request's offset (3.4);
-- a magnitude `n u` for `measure(F, U, o)`: the owner `w` is none for `o ∈ { ·, several }`, and for `o = one(π)` the outcome of the path `π` in `Φᵢ` (7.9), demanded once for the whole value; if `π` vetoes, that is the outcome. The value is the outcome of the measure literal of 7.11 with magnitude `n`, unit `u` and owner `w`: the scale `s` of `u` for `w`, then `meas(n · s, F, w)` with the product by the primitive `mul`;
+- a magnitude `n u` for `measure(F, U, o)`: the owner `w` is none for `o ∈ { ·, several }`, and for `o = one(π)` the outcome of the path `π` in `Φᵢ` (7.9), demanded once for the whole value; if `π` vetoes, that is the outcome. Then the scales, for `w`, of the dynamic units that the request value is in are demanded, each once, in the order in which the value names them, as by a strict operator (7.4). The value is then `meas(n · s, F, w)` with `s` the scale of `u` for `w`, with the product by the primitive `mul`; a scale that is not greater than zero is the veto of 7.11;
 - a range: both ends read with one owner, strict over the two readings (7.4), then ordered as range construction orders them (7.12);
-- a list: each element read as the element shape, with one owner for all of them, strict over the element readings in order (7.4); the value is the list of the element values as ready thunks;
+- a list: the owner and the scales are demanded for the whole list; then each element is read in order, and the first veto is the outcome; the value is the list of the element values as ready thunks;
 - a row count `n` for `list(inst([d]), _)` or `list(row(d), _)`: `list(ℓ₁ … ℓₙ)` with `ℓⱼ` the ready value `inst(d, k ++ [j], [], E(Φᵢ))`, where `E(Φᵢ)` are the implicit bindings of `Φᵢ`;
 
 **Refinement** of an outcome `out_v` by `φ = (y. c₁, m₁) … (y. cₙ, mₙ)` with failure kind `fk`: if `out_v` is a veto, the result is `out_v`. If `out_v = val(v)`, walk the predicates as a strict operator (7.4) whose operands are the checks `checkᵢ`: `cᵢ` evaluated in `Φᵢ` with `y` bound to the ready value `v`, where `val(bool(false))` becomes `veto(fk(mᵢ))`. The first non-missing veto stops the walk, missing vetoes accumulate, and when every check is `val(bool(true))` the result is `val(v)`.
@@ -555,14 +557,14 @@ Every other list operator first demands its list `e`. If it is `val(list(ℓ₁ 
 - `find(e, y. c)`: for `j = 1 … n`, demand `c` in `Φⱼ`: `val(bool(true))` gives the outcome of forcing `ℓⱼ`; `val(bool(false))` continues; a veto is the result. When no element remains, `veto(computation("no element matches"))`.
 - `any` and `all`: 7.5.
 - `first(e)` and `last(e)`: force `ℓ₁`, respectively `ℓₙ`; `computation("the list is empty")` when `n = 0`.
-- `sum(e, y. e', ζ)`: for `n = 0`, the zero of `ζ`: `num(0)` or `ratio(0)` for `ζ = k`; `meas(0, F, w)` for `ζ = own(F, ω)`, with `w` the owner of `ω` (7.11), demanding no scale; `meas(0, F, none)` for `ζ = loose(F)`. For `n > 0`: strict over the bodies `e'` in `Φ₁ … Φₙ`, with values `v₁ … vₙ`; then the left fold of the primitive `add` from the zero of `ζ`: `a₀` is that zero and `a_j = apply(add, [a_{j-1}, base(v_j)])`, the first primitive veto being the result. For `ζ = k` the result is `aₙ`; for `ζ = own(F, ω)`, with `aₙ = num(q)`, it is `meas(q, F, w₁)` with `w₁` the owner of `v₁`; for `ζ = loose(F)` it is `meas(q, F, none)`.
+- `sum(e, y. e', ζ)`: for `n = 0`, the zero of `ζ`: `num(0)` or `ratio(0)` for `ζ = k`; `meas(0, F, w)` for `ζ = own(F, ω)`, with `w` the owner of `ω` (7.11), demanding no scale; `meas(0, F, none)` for `ζ = loose(F)`. For `ζ = own(F, ω)`, `ω` is demanded after the list, and a veto of it is the outcome. For `n > 0`: strict over the bodies `e'` in `Φ₁ … Φₙ`, with values `v₁ … vₙ`; then the left fold of the primitive `add` from the zero of `ζ`: `a₀` is that zero and `a_j = apply(add, [a_{j-1}, base(v_j)])`, the first primitive veto being the result. For `ζ = k` the result is `aₙ`; for `ζ = own(F, ω)`, with `aₙ = num(q)`, it is `meas(q, F, w)`; for `ζ = loose(F)` it is `meas(q, F, none)`.
 - `product(e, y. e')`: `computation("the list is empty")` for `n = 0`; otherwise strict over the bodies, then the left fold of the primitive `mul` from the one of the kind of the body, as for `sum`.
 
 A primitive veto inside a fold (`add` or `mul` beyond the limit of exact arithmetic) is that primitive's veto.
 
 ### 7.11 Measures
 
-**Owner of `ω`** in frame `Φ`: none for `none`; for a path `π`, demand `π` (7.9): its value `inst(w)` gives `w`, and a veto is the outcome of the whole term. For `π = self` this is the frame's instance, with no demand.
+**Owner of `ω`** in frame `Φ`: none for `none`; for a path `π`, demand `π` (7.9): its value `inst(w)` gives `w`, and a veto is the outcome of the whole term.
 
 **Scale of unit `u` of `F` for owner `w`.** A literal unit: its literal `s`. A dynamic unit: the outcome of the scale term that the definition of `w` gives `u`, in the instance frame of `w`. A scale outcome `val(num(s))` with `s ≤ 0` gives `veto(computation("the scale of the unit is not positive"))`; a vetoing scale propagates.
 
@@ -705,16 +707,16 @@ The rational values listed for the transcendental functions are their only ratio
 `demanded(Φ, e)` is the sequence of term occurrences, each a frame and a term with its outcome, that evaluation demands under the order of section 7: the occurrence `(Φ, e)` followed by the demanded sets of the occurrences its construct demands, in order:
 
 - a literal, a veto term, an application and a list literal: nothing further;
-- a measure literal: for `ω = r.l̄`, the owner path; then, for a dynamic unit, the scale term in the owner's instance frame;
+- a measure literal: for `ω = π`, the owner path; then, for a dynamic unit, the scale term in the owner's instance frame;
 - a parameter: the argument thunk, the literal argument's owner path and scales, the request value's owner path and scales, or the default term; then, when that is a value, the predicate conditions the strict walk demands;
 - a result, an element binder or an implicit read: the bound term in its frame, for a thunk that is not ready, and the root binding term in `Φ₀` for `root`;
 - a projection: the instance term, then the read of the field in the instance's frame;
-- a strict operator (`prim`, `range`, `lower`, `upper`, `member`, `++`, `top`): for `fresh(G, r.l̄)`, the owner path first; then the operands up to and including the first veto that is not `missing`;
+- a strict operator (`prim`, `range`, `lower`, `upper`, `member`, `++`, `top`): for `fresh(G, π)`, the owner path first; then the operands up to and including the first veto that is not `missing`;
 - `e in u`: the operand, then, when it is a value, the scale;
 - `and`, `or`: the operands up to and including the first absorbing value;
 - `choose`: the conditions scanned from the last up to the first that is true or vetoes, then the selected body, or the default when every condition is false;
 - `is_veto(e)`: `e`;
-- a list operator: the list; then, when it is a value: for `filter`, `sort`, `sum` and `product` the element terms up to and including the first veto that is not `missing`; for `any` and `all` up to the first absorbing value; for `find` the conditions up to the first true or veto, then the selected element; for `first` and `last` the selected element; for an empty `sum` with `own(F, r.l̄)` the owner path.
+- a list operator: the list; then, when it is a value: for `filter`, `sort`, `sum` and `product` the element terms up to and including the first veto that is not `missing`; for `any` and `all` up to the first absorbing value; for `find` the conditions up to the first true or veto, then the selected element; for `first` and `last` the selected element; for `sum` with `own(F, π)`, the owner path before the elements.
 
 The open-key analysis also reads occurrences that are not demanded, such as the body of a branch whose condition is not settled. `analyzed(Φ, e)` (10.2) is the sequence of all occurrences the analysis reads; `demanded(Φ, e)` is part of it. Occurrences that are analyzed but not demanded are not part of the demanded set.
 
@@ -752,11 +754,11 @@ An argument that is the analysis of an occurrence contributes that occurrence; a
 ### 10.3 The analysis of every term
 
 - A literal, an application, a list literal: `settled` of its value.
-- `lit(n, F, u, ω)`: for `ω = r.l̄`, `dependent(π, scale)` with `π = r.l̄`; for `ω ∈ { none, self }`, the scale's analysis, as the owner demands nothing; `scale` is `strict` over the scale term's analysis in the owner's instance frame for a dynamic unit, `settled` for a literal unit, with the outcome of 7.11.
+- `lit(n, F, u, ω)`: for `ω = π`, `dependent(π, scale)`; for `ω = none`, the scale's analysis; `scale` is `strict` over the scale term's analysis in the owner's instance frame for a dynamic unit, `settled` for a literal unit, with the outcome of 7.11.
 - A parameter, by the case of 7.8:
   1. an argument: `refine` of the argument thunk's analysis;
-  2. a literal argument: `refine` of its reading in the instance: the analysis of the measure literal `n u` with that owner (`scale`, as for `lit`), and for a range `strict` of the analyses of its two measure literals; with owner path `π = r.l̄`, `dependent(π, ·)` of that analysis;
-  3. a request value: `refine` of its reading: `settled` for a boolean, a scalar or a row count; for a magnitude, the analysis of the measure literal of its unit and owner (`scale`, as for `lit`); for a range, `strict` of the analyses of the readings of its two ends; for a list, `strict` of the analyses of the readings of its elements, in order; with owner path `π = r.l̄`, `dependent(π, ·)` of that analysis;
+  2. a literal argument: `refine` of the analysis of its term in the instance frame;
+  3. a request value: `refine` of its reading: `settled` for a boolean, a scalar or a row count; for magnitudes, `strict` over the scales that are demanded, with the reading as its function; with owner path `π`, `dependent(π, ·)` of that analysis;
   4. a default term: `refine` of the default term's analysis;
   5. the empty list: `refine` of `settled(list())`;
   6. missing: `mk(veto(missing({k})), {k}, {k})`.
@@ -764,7 +766,7 @@ An argument that is the analysis of an occurrence contributes that occurrence; a
   `refine(a)` is `a` when `a` vetoes or `φ` is empty, and otherwise `dependent(a, strict(check₁ … checkₙ, ↦ val(v)))`, where `checkᵢ` is the analysis of `cᵢ`, except that a condition with outcome `val(bool(false))` and open keys `Kᵢ` becomes `(veto(fk(mᵢ)), Kᵢ, Kᵢ)`.
 - A result, an element binder, an implicit read: the analysis of the bound term in its frame. For the binding `root`: the analysis of the root binding term in `Φ₀`, and `settled(date(t))` for `instant`. For a ready thunk `v`: `settled(v)`.
 - `e.l`: `dependent(e, field)`, with `field` the analysis of the read of `l` in the instance's frame.
-- `prim(op, ē, ρ)`: `strict(ē, f)`; for `fresh(G, r.l̄)`, `dependent(π, strict(ē, f))` with `π = r.l̄`.
+- `prim(op, ē, ρ)`: `strict(ē, f)`; for `fresh(G, π)`, `dependent(π, strict(ē, f))`.
 - `e in u`: `dependent(e, scale)`.
 - `range`, `lower`, `upper`, `member`, `++`, `top`: `strict` over the operands.
 - `and(ē)`: `junction(false, ē)`; `or(ē)`: `junction(true, ē)`.
@@ -773,11 +775,11 @@ An argument that is the analysis of an occurrence contributes that occurrence; a
 - `is_veto(e)`: `probe(e)`.
 - A list operator other than `++` and `top`: `dependent(e, rest)` with the list `e` and `rest` by operator, over the element frames:
   - `map`: `settled` of the value;
-  - `filter`, `sort`, and `sum` and `product` on a non-empty list: `strict` over the element terms;
+  - `filter`, `sort`, `sum` and `product`: `strict` over the element terms;
   - `any`: `junction(true, …)`; `all`: `junction(false, …)`;
   - `find`: `branch(c₁, ℓ₁, branch(c₂, ℓ₂, … branch(cₙ, ℓₙ, fixed(computation("no element matches")))))`, with `ℓⱼ` the analysis of forcing the element;
   - `first`, `last`: the analysis of forcing the element, or `fixed(computation("the list is empty"))`;
-  - an empty `sum`: for `own(F, r.l̄)`, the owner path's analysis with the zero as its value, else `settled` of the zero; an empty `product`: `fixed(computation("the list is empty"))`.
+  - `sum` with `own(F, π)`: `dependent(π, ·)` of the `strict` above, on an empty list too; an empty `product`: `fixed(computation("the list is empty"))`.
 
 The open and asked keys of a term whose value is an instance or a list cover which instance or list it is. Its fields and elements are terms with analyses of their own.
 

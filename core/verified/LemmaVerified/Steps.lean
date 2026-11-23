@@ -15,7 +15,28 @@ open answers programs planning tables walks choices evaluation Rules
 def walkOf : Term → Option (Mode × List Usize)
   | .Primitive _ es => some (.Strict, es.val)
   | .Junction β es => some (.Junction β, es.val)
+  | .Sized _ es (.Keep _) => some (.Strict, es.val)
+  | .Sized _ es (.Fresh _ none) => some (.Strict, es.val)
   | _ => none
+
+/-- The operands that depend on a place that is read before them (7.11). -/
+def HeadedAt (p : Program) (request : Request) (frames : List Frame) (es : List Entry)
+    (place : Place) (ps : List Place) : Term → Prop
+  | .Quantity q => ∃ e w d, q.owner = some e ∧
+      (∀ α, Agree es α → instanceOf (α ⟨place.frame, e⟩) = some w) ∧ OwnedBy p frames w d ∧
+      ps = scalePlaces p d q.family (dynamicUnits p q.family [q.unit]) w
+  | .Magnitude m => ∃ q family owner,
+      (∀ α, Agree es α → (α ⟨place.frame, m.measure⟩).outcome = .value (.measure q family owner)) ∧
+      ((owner = none ∧ ps = []) ∨ ∃ w d, owner = some w ∧ OwnedBy p frames w d ∧
+        ps = scalePlaces p d m.family (dynamicUnits p m.family [m.unit]) w)
+  | .Sized _ terms _ => ps = terms.val.map (⟨place.frame, ·⟩)
+  | .Given x => ∃ frame definition parameter g m e w d, frames[place.frame.val]? = some frame ∧
+      definitionAt p frames place.frame = some definition ∧
+      definition.parameters.val[x.val]? = some parameter ∧ provided request frame x = some g ∧
+      measureOf parameter.declared = some m ∧ parameter.owner = some e ∧
+      (∀ α, Agree es α → instanceOf (α ⟨place.frame, e⟩) = some w) ∧ OwnedBy p frames w d ∧
+      ps = scalePlaces p d m.family (dynamicUnits p m.family (givenUnits g)) w
+  | _ => False
 
 /-- A parameter whose value is being refined: its predicates are read in a frame. -/
 structure RefiningAt (p : Program) (request : Request) (frames : List Frame) (es : List Entry)
@@ -53,6 +74,7 @@ def StateOk (p : Program) (request : Request) (frames : List Frame) (es : List E
   | .Refining r => ∃ x, node.term = .Parameter x ∧ RefiningAt p request frames es place x r
   | .Elements s => ∃ each ts ks, node.term = .Each each ∧
       ElementsIn p frames es place node each ts ks s
+  | .Headed w => ∃ ps, HeadedAt p request frames es place ps node.term ∧ WalkAt .Strict es ps w
 
 /-- Frames are made for the place, which has no entry yet: a parameter is being refined, or the
 elements of a list operator are being read. -/
@@ -109,6 +131,7 @@ structure At (plan : Plan) (request : Request) (owners : List intake.Owner) (pen
   frameOk : FrameOk plan.program t.frames.val place.frame.val frame scope
   inScope : Scoped plan.program place.term node
   ranked : Ranked plan.program node
+  formed : WellFormedType plan.program node.scope node.ty
   typed : Typed plan.program node
 
 variable {plan : Plan} {request : Request} {owners : List intake.Owner} {pending : List Place}
@@ -119,8 +142,8 @@ theorem at_place (hs : Setting plan request owners) (hok : TableIs plan request 
     ∃ frame node scope, At plan request owners pending t place frame node scope := by
   obtain ⟨frame, node, hf, hn, hsc⟩ := hv
   obtain ⟨scope, hfo⟩ := hok.made.each _ _ hf
-  obtain ⟨h1, h2, h3⟩ := premises_term hs.premises hn
-  refine ⟨frame, node, scope, hs, hok, hf, hn, hsc, ?_, hfo, h1, h2, h3⟩
+  obtain ⟨h1, h2, h4, h3⟩ := premises_term hs.premises hn
+  refine ⟨frame, node, scope, hs, hok, hf, hn, hsc, ?_, hfo, h1, h2, h4, h3⟩
   have := hfo.atScope
   unfold scopeAt at this
   rwa [hsc] at this
@@ -277,7 +300,7 @@ theorem field_valid (hs : Setting plan request owners) {φ : Usize} {inst : Fram
   · obtain ⟨i, hi, hxe⟩ := List.getElem_of_mem hx
     obtain ⟨u, hu⟩ := exists_index definition.parameters hi
     obtain ⟨⟨n, hn, hns, -⟩, -⟩ := hps u x (by rw [hu, List.getElem?_eq_getElem hi, hxe])
-    exact ⟨⟨inst, n, h1, hn, h2.trans hns.symm⟩, (hpt x hx).2.2.2.2.1⟩
+    exact ⟨⟨inst, n, h1, hn, h2.trans hns.symm⟩, (hpt x hx).2.2.2.2.2.1⟩
   · obtain ⟨n, hn, hns⟩ := hos o ho
     exact ⟨⟨inst, n, h1, hn, h2.trans hns.symm⟩, (hot o ho).2⟩
 

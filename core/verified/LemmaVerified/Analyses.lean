@@ -37,8 +37,11 @@ theorem rational_clone_eq (r : rationals.Rational) :
     rationals.Rational.Insts.CoreCloneClone.clone r = ok r := by
   simp [rationals.Rational.Insts.CoreCloneClone.clone, natural_clone_eq, lift]
 
+theorem measure_clone (m : Measure) : Measure.Insts.CoreCloneClone.clone m = ok m := by
+  simp [Measure.Insts.CoreCloneClone.clone, rational_clone_eq]
+
 theorem item_clone (v : Item) : Item.Insts.CoreCloneClone.clone v = ok v := by
-  cases v <;> simp [Item.Insts.CoreCloneClone.clone, rational_clone_eq, lift]
+  cases v <;> simp [Item.Insts.CoreCloneClone.clone, rational_clone_eq, measure_clone, lift]
 
 theorem element_clone (v : Element) : Element.Insts.CoreCloneClone.clone v = ok v := by
   cases v <;> simp [Element.Insts.CoreCloneClone.clone, item_clone,
@@ -383,6 +386,7 @@ theorem branch_outcome_spec (U : Universe) (c b d : Analysis) (hc : Wf U c) (hb 
       | Number r => simpa [outcome_clone, reading, out, val, item] using hd.outcome
       | Instance i => simpa [outcome_clone, reading, out, val, item] using hd.outcome
       | Ratio r => simpa [outcome_clone, reading, out, val, item] using hd.outcome
+      | Measure m => simpa [outcome_clone, reading, out, val, item] using hd.outcome
     | List es => simpa [outcome_clone, reading, out, val] using hd.outcome
   | Veto r => simpa [reason_clone, reading, out] using hc.outcome
 

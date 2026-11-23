@@ -52,6 +52,28 @@ theorem elements_extend {frames : List Frame} {ks : List Usize} {place : Place} 
     AreElements (frames ++ more) ks place scope es :=
   ⟨h.1, fun j k e hk he => element_extend more (h.2 j k e hk he)⟩
 
+theorem ownedBy_extend {p : Program} {frames : List Frame} {w d : Usize} (more : List Frame)
+    (h : OwnedBy p frames w d) : OwnedBy p (frames ++ more) w d := by
+  obtain ⟨f, s, h1, h2⟩ := h
+  exact ⟨f, s, get_extend more h1, h2⟩
+
+theorem givenMeasure_extend {p : Program} {frames : List Frame} {α : Analyses} {place : Place}
+    {family : Usize} {owner : Option Usize} {g : Given} {a : Reading}
+    {reads : List (Place × Bool)} (more : List Frame)
+    (h : GivenMeasure p frames α place family owner g a reads) :
+    GivenMeasure p (frames ++ more) α place family owner g a reads := by
+  unfold GivenMeasure at h ⊢
+  cases owner with
+  | none => exact h
+  | some e =>
+    simp only at h ⊢
+    cases hi : instanceOf (α ⟨place.frame, e⟩) with
+    | none => rw [hi] at h; exact h
+    | some w =>
+      rw [hi] at h
+      obtain ⟨d, h1, h2⟩ := h
+      exact ⟨d, ownedBy_extend more h1, h2⟩
+
 theorem Rule_extend {p : Program} {request : Request} {frames : List Frame} {α : Analyses}
     {place : Place} {a : Reading} {reads : List (Place × Bool)} {t : Term} (more : List Frame)
     (h : Rule p request frames α place a reads t) :
@@ -67,18 +89,29 @@ theorem Rule_extend {p : Program} {request : Request} {frames : List Frame} {α 
     obtain ⟨f, definition, g, h1, h2, h3⟩ := h
     exact ⟨f, definition, g, get_extend more h1, definitionAt_extend more h2, h3⟩
   | Given x =>
-    obtain ⟨f, definition, parameter, h1, h2, h3, h4, h5⟩ := h
-    refine ⟨f, definition, parameter, get_extend more h1, definitionAt_extend more h2, h3, h4, ?_⟩
+    obtain ⟨f, definition, parameter, h1, h2, h3, h4⟩ := h
+    refine ⟨f, definition, parameter, get_extend more h1, definitionAt_extend more h2, h3, ?_⟩
+    have key : ∀ g, (∀ rows, g ≠ .Rows rows) →
+        (match measureOf parameter.declared with
+          | some m => GivenMeasure p frames α place m.family parameter.owner g a reads
+          | none => a = constant (givenOut 0#usize none (fun _ => 0) g) ∧ reads = []) →
+        match measureOf parameter.declared with
+          | some m => GivenMeasure p (frames ++ more) α place m.family parameter.owner g a reads
+          | none => a = constant (givenOut 0#usize none (fun _ => 0) g) ∧ reads = [] := by
+      intro g _ hg
+      cases hm : measureOf parameter.declared with
+      | none => rw [hm] at hg; exact hg
+      | some m => rw [hm] at hg; exact givenMeasure_extend more hg
     cases hg : Rules.provided request f x with
-    | none => rw [hg] at h5; exact h5
+    | none => rw [hg] at h4; exact h4
     | some g =>
-      rw [hg] at h5
+      rw [hg] at h4
       cases g with
-      | Item i => exact h5
-      | List is => exact h5
+      | Item i => exact key _ (by simp) h4
+      | List is => exact key _ (by simp) h4
       | Rows rows =>
-        obtain ⟨d, is, h6, h7, h8⟩ := h5
-        exact ⟨d, is, h6, rows_extend more h7, h8⟩
+        obtain ⟨h5, d, is, h6, h7, h8⟩ := h4
+        exact ⟨h5, d, is, h6, rows_extend more h7, h8⟩
   | Binder k =>
     obtain ⟨f, b, h1, h2⟩ := h
     exact ⟨f, b, get_extend more h1, h2⟩
@@ -106,6 +139,30 @@ theorem Rule_extend {p : Program} {request : Request} {frames : List Frame} {α 
   | Probe _ => exact h
   | List _ => exact h
   | End _ _ => exact h
+  | Own =>
+    obtain ⟨f, h1, h2⟩ := h
+    exact ⟨f, get_extend more h1, h2⟩
+  | Quantity q =>
+    simp only [Rule, QuantityRule] at h ⊢
+    cases ho : q.owner with
+    | none => rw [ho] at h; exact h
+    | some e =>
+      rw [ho] at h
+      simp only at h ⊢
+      cases hi : instanceOf (α ⟨place.frame, e⟩) with
+      | none => rw [hi] at h; exact h
+      | some w =>
+        rw [hi] at h
+        obtain ⟨d, h1, h2⟩ := h
+        exact ⟨d, ownedBy_extend more h1, h2⟩
+  | Magnitude m =>
+    simp only [Rule, MagnitudeRule] at h ⊢
+    split at h
+    · obtain ⟨d, h1, h2⟩ := h
+      exact ⟨d, ownedBy_extend more h1, h2⟩
+    · exact h
+    · exact h
+  | Sized _ _ _ => exact h
   | Each each =>
     simp only [Rule, EachRule] at h ⊢
     split at h
@@ -299,7 +356,8 @@ theorem firstOf_all {a b c : Prop} (h : firstOf a b c = none) : a ∧ b ∧ c :=
   · by_contra hc; by_cases ha : a <;> by_cases hb : b <;> simp [ha, hb, hc] at h
 
 theorem premises_term (h : ∀ site, failing p site = none) {e : Usize} {node : Node}
-    (he : p.terms.val[e.val]? = some node) : Scoped p e node ∧ Ranked p node ∧ Typed p node := by
+    (he : p.terms.val[e.val]? = some node) : Scoped p e node ∧ Ranked p node ∧
+      WellFormedType p node.scope node.ty ∧ Typed p node := by
   have := h (.Term e)
   simp only [failing, he] at this
   exact firstOf_all this
@@ -307,14 +365,14 @@ theorem premises_term (h : ∀ site, failing p site = none) {e : Usize} {node : 
 theorem premises_definition (h : ∀ site, failing p site = none) {d : Usize}
     {definition : Definition} (hd : p.definitions.val[d.val]? = some definition) :
     DefinitionScoped p d definition ∧ DefinitionRanked p definition ∧
-      DefinitionTyped p d definition := by
+      DefinitionTyped p definition := by
   have := h (.Definition d)
   simp only [failing, hd] at this
   exact firstOf_all this
 
 theorem premises_implicit (h : ∀ site, failing p site = none) {g : Usize} {i : Implicit}
     (hg : p.implicits.val[g.val]? = some i) : HasScope p i.root 0#usize ∧
-      HasRankBelow p i.root i.rank ∧ WellFormedType p none i.declared ∧ HasType p i.root i.declared := by
+      HasRankBelow p i.root i.rank ∧ Free i.declared ∧ WellFormedType p 0#usize i.declared ∧ HasType p i.root i.declared := by
   have := h (.Implicit g)
   simp only [failing, hg] at this
   exact firstOf_all this

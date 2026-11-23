@@ -4,11 +4,20 @@ use crate::rationals::Rational;
 
 /// A measure (3.1): its magnitude in the base unit of its family, and the instance frame of its
 /// owner.
-#[derive(Clone)]
 pub struct Measure {
     pub magnitude: Rational,
     pub family: usize,
     pub owner: Option<usize>,
+}
+
+impl Clone for Measure {
+    fn clone(&self) -> Measure {
+        Measure {
+            magnitude: self.magnitude.clone(),
+            family: self.family,
+            owner: self.owner,
+        }
+    }
 }
 
 /// A value that is no list (3.1).

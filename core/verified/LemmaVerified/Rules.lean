@@ -12,7 +12,8 @@ open answers programs planning
 abbrev Kind := operators.Kind
 
 deriving instance DecidableEq for Place, Message, VetoKind, Operator, Scope, Predicate, Provider
-deriving instance DecidableEq for Amount, ListOperator, Each
+deriving instance DecidableEq for Amount, Total, Sizing, Root, Magnitude, Declarer
+deriving instance DecidableEq for ListOperator, Each
 deriving instance DecidableEq for operators.Kind, Branch, Argument, Binding, Origin
 deriving instance DecidableEq for Site, Premise, Rejection, intake.Fault, intake.Owner
 
@@ -61,6 +62,8 @@ inductive Val where
   | ratio (q : ℚ)
   /-- The instance of a frame. -/
   | instance (frame : Usize)
+  /-- A magnitude in the base unit of a family, and the owner. -/
+  | measure (magnitude : ℚ) (family : Usize) (owner : Option Usize)
   | list (elements : List Thunk)
 
 /-- An element of a list, or what a variable is bound to: a thunk (7.1). -/
@@ -75,6 +78,7 @@ def item : Item → Val
   | .Number r => .number (rational r)
   | .Ratio r => .ratio (rational r)
   | .Instance i => .instance i
+  | .Measure m => .measure (rational m.magnitude) m.family m.owner
 
 def element : Element → Thunk
   | .Ready i => .ready (item i)
@@ -294,9 +298,9 @@ def fields (d : Definition) : List (Usize × Ty × Usize) :=
 def fieldOf (d : Definition) (label : Usize) : Option (Usize × Ty × Usize) :=
   (fields d).find? (fun f => f.1 = label)
 
-/-- The term that binds a parameter, if one does. -/
-def argumentOf (arguments : List Argument) (x : Usize) : Option Usize :=
-  (arguments.find? (fun a => a.parameter = x)).map (·.term)
+/-- The argument that binds a parameter, if one does. -/
+def argumentOf (arguments : List Argument) (x : Usize) : Option Argument :=
+  arguments.find? (fun a => a.parameter = x)
 
 /-- The term that binds an implicit parameter, if one does. -/
 def providerOf (providers : List Provider) (g : Nat) : Option Usize :=
@@ -439,9 +443,33 @@ noncomputable def apply : Operator → List Val → Option Out
   | op, [.ratio a] => single .ratio op a
   | _, _ => none
 
+/-- 3.1: the base of a value, which the primitives read. -/
+def base : Val → Val
+  | .measure q _ _ => .number q
+  | v => v
+
+/-- 7.11: a primitive on the bases of values. -/
+noncomputable def applyBases (op : Operator) (vs : List Val) : Out :=
+  (apply op (vs.map base)).getD (.veto (.missing ∅))
+
+/-- 7.11: a number as a measure. -/
+def measured (family : Usize) (owner : Option Usize) : Out → Out
+  | .value (.number q) => .value (.measure q family owner)
+  | .value _ => .veto (.missing ∅)
+  | .veto r => .veto r
+
+/-- 7.11: a primitive result as a measure, with the owner of a fresh one. -/
+noncomputable def applySized (op : Operator) (sizing : Sizing) (owner : Option Usize)
+    (vs : List Val) : Out :=
+  match sizing with
+  | .Keep j => match vs[j.val]? with
+    | some (.measure _ family own) => measured family own (applyBases op vs)
+    | _ => .veto (.missing ∅)
+  | .Fresh family _ => measured family owner (applyBases op vs)
+
 /-- 7.4, 7.11: a primitive with its operand places. -/
 noncomputable def primitive (α : Analyses) (op : Operator) (operands : List Place) : Reading :=
-  strict (operands.map α) fun vs => (apply op vs).getD (.veto (.missing ∅))
+  strict (operands.map α) (applyBases op)
 
 /-- The operands a walk reads, with their demand. -/
 noncomputable def walkReads (α : Analyses) (stops ends : Reading → Prop)
@@ -492,17 +520,159 @@ def veto : VetoKind → Usize → Reading
   | .User, m => fixed (.user m)
   | .Computation, m => fixed (.computation (.Program m))
 
-/-- The value of a request value that is no list (7.8). -/
-def givenItem : GivenItem → Val
-  | .Boolean b => .boolean b
-  | .Number r => .number (rational r)
-  | .Ratio r => .ratio (rational r)
+/-! ## Measures (3.3, 7.11) -/
 
 /-- The instance that a term has as its value. -/
 def instanceOf (a : Reading) : Option Usize :=
   match a.outcome with
   | .value (.instance i) => some i
   | _ => none
+
+/-- The term by which a definition gives a dynamic unit its scale. -/
+def declarerOf (declarers : List Declarer) (d : Usize) : Option Usize :=
+  (declarers.find? (fun x => x.definition = d)).map (·.term)
+
+def unitOf (p : Program) (family unit : Usize) : Option programs.Unit := do
+  let f ← p.families.val[family.val]?
+  f.units.val[unit.val]?
+
+/-- The dynamic units among some units, each once, in the order they occur. -/
+def dynamicUnits (p : Program) (family : Usize) (units : List Usize) : List Usize :=
+  units.foldl (fun all u =>
+    match unitOf p family u with
+    | some unit => match unit.scale with
+      | Scale.Dynamic _ => if u ∈ all then all else all ++ [u]
+      | Scale.Literal _ => all
+    | none => all) []
+
+/-- The definition of the instance of a frame. -/
+def OwnedBy (p : Program) (frames : List Frame) (owner d : Usize) : Prop :=
+  ∃ frame scope, frames[owner.val]? = some frame ∧ p.scopes.val[frame.scope.val]? = some scope ∧
+    definitionOf scope = some d
+
+/-- The places of the scales of dynamic units for an owner: the terms that its definition gives,
+in its instance frame. -/
+def scalePlaces (p : Program) (d : Usize) (family : Usize) (units : List Usize) (owner : Usize) :
+    List Place :=
+  units.filterMap fun u => do
+    let unit ← unitOf p family u
+    match unit.scale with
+    | Scale.Dynamic declarers => (declarerOf declarers.val d).map (⟨owner, ·⟩)
+    | Scale.Literal _ => none
+
+/-- 7.11: the scale of a unit, from the values of the scales of dynamic units. -/
+noncomputable def scaleOf (p : Program) (family : Usize) (units : List Usize) (values : List Val)
+    (u : Usize) : ℚ :=
+  match unitOf p family u with
+  | some unit => match unit.scale with
+    | Scale.Literal q => rational q
+    | Scale.Dynamic _ => match (units.zip values).find? (fun x => x.1 = u) with
+      | some (_, .number q) => q
+      | _ => 0
+  | none => 0
+
+open Classical in
+/-- 7.11: a number in a unit of a scale. -/
+noncomputable def inUnit (family : Usize) (owner : Option Usize) (n scale : ℚ) : Out :=
+  if 0 < scale then
+    if Fits (n * scale) then .value (.measure (n * scale) family owner)
+    else .veto (.computation .BeyondExact)
+  else .veto (.computation .ScaleNotPositive)
+
+open Classical in
+/-- 7.11: the magnitude of a measure in a unit of a scale. -/
+noncomputable def magnitudeIn (q scale : ℚ) : Out :=
+  if 0 < scale then
+    if Fits (q / scale) then .value (.number (q / scale))
+    else .veto (.computation .BeyondExact)
+  else .veto (.computation .ScaleNotPositive)
+
+/-- The units that a request value is in. -/
+def givenUnits : Given → List Usize
+  | .Item (.Magnitude _ u) => [u]
+  | .List is => is.val.filterMap fun i => match i with
+    | .Magnitude _ u => some u
+    | _ => none
+  | _ => []
+
+/-- 7.8: a request value that is no list, with the scale of every unit. -/
+noncomputable def givenItem (family : Usize) (owner : Option Usize) (scale : Usize → ℚ) :
+    GivenItem → Out
+  | .Boolean b => .value (.boolean b)
+  | .Number r => .value (.number (rational r))
+  | .Ratio r => .value (.ratio (rational r))
+  | .Magnitude n u => inUnit family owner (rational n) (scale u)
+
+/-- The first veto, or the list of the values. -/
+def listOut (outs : List Out) : Out :=
+  match outs.findSome? (fun o => match o with
+    | .veto r => some r
+    | .value _ => none) with
+  | some r => .veto r
+  | none => .value (.list (outs.filterMap fun o => match o with
+    | .value v => some (.ready v)
+    | .veto _ => none))
+
+/-- 7.8: a request value, with the scale of every unit. -/
+noncomputable def givenOut (family : Usize) (owner : Option Usize) (scale : Usize → ℚ) :
+    Given → Out
+  | .Item i => givenItem family owner scale i
+  | .List is => listOut (is.val.map (givenItem family owner scale))
+  | .Rows _ => .veto (.missing ∅)
+
+/-- A place that is read first, and what depends on its value. -/
+noncomputable def headed (α : Analyses) (head : Place) (rest : Reading × List (Place × Bool)) :
+    Reading × List (Place × Bool) :=
+  (dependent (α head) rest.1, (head, true) :: rest.2)
+
+/-- What is read of the scales of units for an owner, and made of it. -/
+noncomputable def scaled (p : Program) (α : Analyses) (d : Usize) (family : Usize)
+    (units : List Usize) (owner : Usize) (f : (Usize → ℚ) → Out) : Reading × List (Place × Bool) :=
+  let dynamic := dynamicUnits p family units
+  let ps := scalePlaces p d family dynamic owner
+  (strict (ps.map α) fun vs => f (scaleOf p family dynamic vs), primitiveReads α ps)
+
+/-- An analysis without keys. -/
+def constant (o : Out) : Reading := ⟨o, ∅, ∅⟩
+
+/-- 7.11, 10.3: a measure literal. -/
+noncomputable def QuantityRule (p : Program) (frames : List Frame) (α : Analyses) (place : Place)
+    (q : Quantity) (a : Reading) (reads : List (Place × Bool)) : Prop :=
+  match q.owner with
+  | none => a = constant (inUnit q.family none (rational q.number)
+      (scaleOf p q.family [] [] q.unit)) ∧ reads = []
+  | some e =>
+    let head : Place := ⟨place.frame, e⟩
+    match instanceOf (α head) with
+    | none => a = α head ∧ reads = [(head, true)]
+    | some w => ∃ d, OwnedBy p frames w d ∧
+        (a, reads) = headed α head (scaled p α d q.family [q.unit] w fun scale =>
+          inUnit q.family (some w) (rational q.number) (scale q.unit))
+
+/-- 7.11, 10.3: the magnitude of a measure in a unit. -/
+noncomputable def MagnitudeRule (p : Program) (frames : List Frame) (α : Analyses) (place : Place)
+    (m : Magnitude) (a : Reading) (reads : List (Place × Bool)) : Prop :=
+  let head : Place := ⟨place.frame, m.measure⟩
+  match (α head).outcome with
+  | .value (.measure q _ (some w)) => ∃ d, OwnedBy p frames w d ∧ (a, reads) = headed α head
+      (scaled p α d m.family [m.unit] w fun scale => magnitudeIn q (scale m.unit))
+  | .value (.measure q _ none) => (a, reads) = headed α head
+      (constant (magnitudeIn q (scaleOf p m.family [] [] m.unit)), [])
+  | _ => a = α head ∧ reads = [(head, true)]
+
+/-- 7.11, 10.3: a primitive whose result is a measure. -/
+noncomputable def SizedRule (α : Analyses) (place : Place) (op : Operator) (es : List Usize)
+    (sizing : Sizing) (a : Reading) (reads : List (Place × Bool)) : Prop :=
+  let ps : List Place := es.map (⟨place.frame, ·⟩)
+  let rest (owner : Option Usize) : Reading × List (Place × Bool) :=
+    (strict (ps.map α) (applySized op sizing owner), primitiveReads α ps)
+  match sizing with
+  | .Fresh _ (some e) =>
+    let head : Place := ⟨place.frame, e⟩
+    match instanceOf (α head) with
+    | none => a = α head ∧ reads = [(head, true)]
+    | some w => (a, reads) = headed α head (rest (some w))
+  | _ => (a, reads) = rest none
 
 /-- The definition of the instance of a frame. -/
 def definitionAt (p : Program) (frames : List Frame) (φ : Usize) : Option Definition := do
@@ -518,15 +688,17 @@ structure Raw where
   reads : List (Place × Bool)
   provided : Bool
 
-/-- 7.8: the argument that binds a parameter of the instance of a frame. -/
-def argumentPlace (p : Program) (frame : Frame) (x : Usize) : Option Place :=
+/-- 7.8: the argument that binds a parameter of the instance of a frame. A literal argument is in
+that frame. -/
+def argumentPlace (p : Program) (frame : Frame) (own : Usize) (x : Usize) : Option Place :=
   match frame.origin with
   | .Application place =>
     match p.terms.val[place.term.val]? with
     | some node =>
       match node.term with
       | .Apply application =>
-        (argumentOf application.arguments.val x).map (fun t => ⟨place.frame, t⟩)
+        (argumentOf application.arguments.val x).map
+          (fun a => ⟨if a.literal then own else place.frame, a.term⟩)
       | _ => none
     | none => none
   | _ => none
@@ -542,7 +714,7 @@ def provided (request : Request) (frame : Frame) (x : Usize) : Option Given := d
 noncomputable def raw (p : Program) (request : Request) (α : Analyses) (frame : Frame)
     (parameter : Parameter) (place : Place) (x : Usize) : Raw :=
   let value : Place := ⟨place.frame, parameter.given⟩
-  match argumentPlace p frame x with
+  match argumentPlace p frame place.frame x with
   | some a => ⟨α a, [(a, true)], false⟩
   | none =>
     match provided request frame x with
@@ -561,21 +733,42 @@ def rowDefinition (T : Ty) : Option Usize :=
     | _ => none
   | _, _ => none
 
+/-- 4.1: the measure type of the elements of a type. -/
+def measureOf (T : Ty) : Option MeasureType :=
+  match T.base with
+  | .Measure m => some m
+  | _ => none
+
+/-- 7.8: a request value of measures, sized by the owner of a term, or in literal units. -/
+noncomputable def GivenMeasure (p : Program) (frames : List Frame) (α : Analyses) (place : Place)
+    (family : Usize) (owner : Option Usize) (g : Given) (a : Reading)
+    (reads : List (Place × Bool)) : Prop :=
+  match owner with
+  | none => a = constant (givenOut family none (scaleOf p family [] []) g) ∧ reads = []
+  | some e =>
+    let head : Place := ⟨place.frame, e⟩
+    match instanceOf (α head) with
+    | none => a = α head ∧ reads = [(head, true)]
+    | some w => ∃ d, OwnedBy p frames w d ∧
+        (a, reads) = headed α head (scaled p α d family (givenUnits g) w fun scale =>
+          givenOut family (some w) scale g)
+
 /-- 7.8, 10.3: the place of the request value of a parameter. -/
-def GivenRule (p : Program) (request : Request) (frames : List Frame) (place : Place) (x : Usize)
-    (a : Reading) (reads : List (Place × Bool)) : Prop :=
+noncomputable def GivenRule (p : Program) (request : Request) (frames : List Frame) (α : Analyses)
+    (place : Place) (x : Usize) (a : Reading) (reads : List (Place × Bool)) : Prop :=
   ∃ frame definition parameter, frames[place.frame.val]? = some frame ∧
     definitionAt p frames place.frame = some definition ∧
-    definition.parameters.val[x.val]? = some parameter ∧ reads = [] ∧
+    definition.parameters.val[x.val]? = some parameter ∧
     match provided request frame x with
-    | some (.Item i) => a = settledValue (givenItem i)
-    | some (.List is) => a = settledValue (.list (is.val.map fun i => .ready (givenItem i)))
-    | some (.Rows rows) => ∃ d is, rowDefinition parameter.declared = some d ∧
+    | some (.Rows rows) => reads = [] ∧ ∃ d is, rowDefinition parameter.declared = some d ∧
         AreRows p frames is d place frame.implicits.val rows.val ∧
         a = settledValue (.list (is.map fun i => .ready (.instance i)))
+    | some g => match measureOf parameter.declared with
+      | some m => GivenMeasure p frames α place m.family parameter.owner g a reads
+      | none => a = constant (givenOut 0#usize none (fun _ => 0) g) ∧ reads = []
     | none =>
       let key : Place := ⟨place.frame, parameter.term⟩
-      if parameter.declared.list = none then a = ⟨.veto (.missing {key}), {key}, {key}⟩
+      reads = [] ∧ if parameter.declared.list = none then a = ⟨.veto (.missing {key}), {key}, {key}⟩
       else a = settledValue (.list [])
 
 /-- 7.8: the reason of a predicate that is false. -/
@@ -635,6 +828,7 @@ def ApplyRule (p : Program) (request : Request) (frames : List Frame) (place : P
 def sortKey : Val → ℚ
   | .number q => q
   | .ratio q => q
+  | .measure q _ _ => q
   | _ => 0
 
 open Classical in
@@ -669,10 +863,30 @@ def amount : Amount → ℚ → Val
   | .Number, q => .number q
   | .Ratio, q => .ratio q
 
+/-- 7.10: a sum, with its owner. -/
+noncomputable def sumOut (total : Total) (owner : Option Usize) (vs : List Val) : Out :=
+  match total with
+  | .Amount kind => foldOut .Add (amount kind 0) vs
+  | .Loose family => measured family owner (foldOut .Add (.number 0) (vs.map base))
+  | .Owned family _ => measured family owner (foldOut .Add (.number 0) (vs.map base))
+
+/-- 7.10: a sum, of the owner that a place is, when it has one. -/
+noncomputable def sumRule (α : Analyses) (frame : Usize) (total : Total) (ps : List Place) :
+    Reading × List (Place × Bool) :=
+  let rest (owner : Option Usize) : Reading × List (Place × Bool) :=
+    (strict (ps.map α) (sumOut total owner), primitiveReads α ps)
+  match total with
+  | .Owned _ e =>
+    let head : Place := ⟨frame, e⟩
+    match instanceOf (α head) with
+    | none => (α head, [(head, true)])
+    | some w => headed α head (rest (some w))
+  | _ => rest none
+
 /-- 7.10, 10.3: a list operator over the elements of its list: their places, the places of the
 bodies, and of the elements. -/
-noncomputable def eachOf (α : Analyses) (op : ListOperator) (es : List Thunk) (ks : List Usize)
-    (body : Usize) : Reading × List (Place × Bool) :=
+noncomputable def eachOf (α : Analyses) (frame : Usize) (op : ListOperator) (es : List Thunk)
+    (ks : List Usize) (body : Usize) : Reading × List (Place × Bool) :=
   let ps : List Place := ks.map (⟨·, body⟩)
   match op with
   | .Map => (settledValue (.list (ps.map .place)), [])
@@ -684,7 +898,7 @@ noncomputable def eachOf (α : Analyses) (op : ListOperator) (es : List Thunk) (
     let cs : List (Place × Place) := ks.map fun k => (⟨k, body⟩, ⟨k, y⟩)
     (choose α cs none, chooseReads α cs none true)
   | .Junction β => (junctionOf α β ps, junctionReads α β ps)
-  | .Sum kind => (strict (ps.map α) fun vs => foldOut .Add (amount kind 0) vs, primitiveReads α ps)
+  | .Sum total => sumRule α frame total ps
   | .Product kind => (strict (ps.map α) fun vs =>
       if vs = [] then .veto (.computation .ListEmpty) else foldOut .Multiply (amount kind 1) vs,
       primitiveReads α ps)
@@ -695,7 +909,7 @@ def EachRule (frames : List Frame) (α : Analyses) (place : Place) (each : Each)
   let list : Place := ⟨place.frame, each.list⟩
   match (α list).outcome with
   | .value (.list es) => ∃ ks, AreElements frames ks place each.scope es ∧
-      let r := eachOf α each.operator es ks each.body
+      let r := eachOf α place.frame each.operator es ks each.body
       a = dependent (α list) r.1 ∧ reads = (list, true) :: r.2
   | _ => a = α list ∧ reads = [(list, true)]
 
@@ -725,7 +939,7 @@ noncomputable def Rule (p : Program) (request : Request) (frames : List Frame) (
   | .Read l => ∃ frame definition f, frames[place.frame.val]? = some frame ∧
       definitionAt p frames frame.instance = some definition ∧
       (fields definition)[l.val]? = some f ∧ Follows α ⟨frame.instance, f.2.2⟩ a reads
-  | .Given x => GivenRule p request frames place x a reads
+  | .Given x => GivenRule p request frames α place x a reads
   | .Binder k => ∃ frame b, frames[place.frame.val]? = some frame ∧
       frame.variables.val[k.val]? = some b ∧ (a, reads) = force α (bound b)
   | .Implicit g => ∃ frame b, frames[place.frame.val]? = some frame ∧
@@ -751,6 +965,11 @@ noncomputable def Rule (p : Program) (request : Request) (frames : List Frame) (
   | .List es => a = settledValue (.list (es.val.map fun e => .place ⟨place.frame, e⟩)) ∧ reads = []
   | .Each each => EachRule frames α place each a reads
   | .End last list => EndRule α ⟨place.frame, list⟩ last a reads
+  | .Own => ∃ frame, frames[place.frame.val]? = some frame ∧
+      a = settledValue (.instance frame.instance) ∧ reads = []
+  | .Quantity q => QuantityRule p frames α place q a reads
+  | .Magnitude m => MagnitudeRule p frames α place m a reads
+  | .Sized op es sizing => SizedRule α place op es.val sizing a reads
 
 /-- 7.1: an answer for a program, a request and the root places (7.2). -/
 structure IsAnswer (p : Program) (request : Request) (answer : Answer) : Prop where
@@ -776,6 +995,23 @@ structure IsAnswer (p : Program) (request : Request) (answer : Answer) : Prop wh
 
 /-! ## Types (4) -/
 
+/-- 3.3: equal paths, the instances of the first of the definitions of the second. -/
+def PathFits (a b : Path) : Prop :=
+  a.root = b.root ∧ a.labels.val = b.labels.val ∧ ∀ d ∈ a.definitions.val, d ∈ b.definitions.val
+
+/-- 4.2: `≼` on origins. -/
+inductive OwnedFits : Owned → Owned → Prop
+  | none : OwnedFits .None .None
+  | by' {a b} : PathFits a b → OwnedFits (.By a) (.By b)
+  | several {a} : OwnedFits a .Several
+
+/-- 4.2: the type makes the units of the other available, of one family. -/
+def UnitsFit (a b : MeasureType) : Prop :=
+  a.family = b.family ∧ ∀ u ∈ b.units.val, u ∈ a.units.val
+
+/-- 4.2: `≼` on measure types. -/
+def MeasureFits (a b : MeasureType) : Prop := UnitsFit a b ∧ OwnedFits a.owned b.owned
+
 /-- 4.2: `≼` on what types are but for their lists. -/
 inductive BaseFits : Base → Base → Prop
   | boolean : BaseFits .Boolean .Boolean
@@ -784,6 +1020,7 @@ inductive BaseFits : Base → Base → Prop
   | instance' {a b} : (∀ d ∈ a.val, d ∈ b.val) → BaseFits (.Instance a) (.Instance b)
   | row {d} : BaseFits (.Row d) (.Row d)
   | rowInstance {d b} : d ∈ b.val → BaseFits (.Row d) (.Instance b)
+  | measure {a b} : MeasureFits a b → BaseFits (.Measure a) (.Measure b)
 
 /-- 4.2: `≼` on the lengths of lists. -/
 def ListFits : Option Usize → Option Usize → Prop
@@ -800,6 +1037,7 @@ def baseKind : Base → Option Kind
   | .Ratio => some .Ratio
   | .Instance _ => none
   | .Row _ => none
+  | .Measure _ => none
 
 /-- The kind of a type that is a boolean or a scalar. -/
 def kindOfType (T : Ty) : Option Kind := if T.list = none then baseKind T.base else none
@@ -807,11 +1045,68 @@ def kindOfType (T : Ty) : Option Kind := if T.list = none then baseKind T.base e
 /-- The type has no row. -/
 def Rowless (T : Ty) : Prop := ∀ d, T.base ≠ .Row d
 
-/-- 4.3: the type names definitions of the program, and rows of the definition only. -/
-def WellFormedType (p : Program) (d : Option Usize) (T : Ty) : Prop :=
+/-- The origin is a path. -/
+def IsBy (o : Owned) : Prop := ∃ path, o = .By path
+
+/-- The type has no row and no path: it says the same in every instance. -/
+def Free (T : Ty) : Prop := Rowless T ∧ ∀ m, T.base = .Measure m → ¬ IsBy m.owned
+
+/-- The definition of a scope, when it is of the program. -/
+def definitionIn (p : Program) (scope : Usize) : Option Usize := do
+  let s ← p.scopes.val[scope.val]?
+  let d ← definitionOf s
+  if d.val < p.definitions.val.length then some d else none
+
+/-- The number of the fields of the definition of a scope. -/
+def fieldsIn (p : Program) (scope : Usize) : Nat :=
+  match definitionIn p scope with
+  | some d => match p.definitions.val[d.val]? with
+    | some definition => (fields definition).length
+    | none => 0
+  | none => 0
+
+/-- The variables of a scope. -/
+def variablesOf (p : Program) (scope : Usize) : List Variable :=
+  match p.variables.val[scope.val]? with
+  | some vs => vs.val
+  | none => []
+
+/-- 3.3: the unit has a literal scale. -/
+def IsLiteralUnit (p : Program) (family u : Usize) : Prop :=
+  ∃ unit q, unitOf p family u = some unit ∧ unit.scale = .Literal q
+
+/-- 3.3: the definition gives the unit its scale, or the unit is literal. -/
+def IsDeclared (p : Program) (family u d : Usize) : Prop :=
+  ∃ unit, unitOf p family u = some unit ∧
+    ∀ ds, unit.scale = .Dynamic ds → declarerOf ds.val d ≠ none
+
+/-- 3.3: the definition is an owner of the family. -/
+def IsOwner (p : Program) (family d : Usize) : Prop :=
+  ∃ u unit ds, unitOf p family u = some unit ∧ unit.scale = .Dynamic ds ∧
+    declarerOf ds.val d ≠ none
+
+/-- 4.3: the root of a path is of the scope. -/
+def RootIn (p : Program) (scope : Usize) : Root → Prop
+  | .Own => definitionIn p scope ≠ none
+  | .Field l => l.val < fieldsIn p scope
+  | .Variable k => k.val < (variablesOf p scope).length
+
+/-- 4.3: the origin of a measure type. -/
+def OwnedIn (p : Program) (scope : Usize) (m : MeasureType) : Prop :=
+  match m.owned with
+  | .By path => RootIn p scope path.root ∧ path.definitions.val ≠ [] ∧
+      ∀ d ∈ path.definitions.val, d.val < p.definitions.val.length ∧ IsOwner p m.family d ∧
+        ∀ u ∈ m.units.val, IsDeclared p m.family u d
+  | _ => ∃ u ∈ m.units.val, IsLiteralUnit p m.family u
+
+/-- 4.3: the type names definitions, families and units of the program, rows of the definition
+only, and paths of the scope. -/
+def WellFormedType (p : Program) (scope : Usize) (T : Ty) : Prop :=
   match T.base with
   | .Instance ds => ∀ d ∈ ds.val, d.val < p.definitions.val.length
-  | .Row d' => d = some d'
+  | .Row d' => definitionIn p scope = some d'
+  | .Measure m => m.units.val ≠ [] ∧ (∀ u ∈ m.units.val, unitOf p m.family u ≠ none) ∧
+      OwnedIn p scope m
   | _ => True
 
 /-- The type is an instance type. -/
@@ -871,6 +1166,11 @@ def parts : Term → List Usize
   | .List es => es.val
   | .Each each => [each.list]
   | .End _ list => [list]
+  | .Quantity q => q.owner.toList
+  | .Magnitude m => [m.measure]
+  | .Sized _ es sizing => es.val ++ (match sizing with
+    | .Fresh _ owner => owner.toList
+    | .Keep _ => [])
   | _ => []
 
 /-- The definition of a scope, when both are of the program. -/
@@ -886,16 +1186,12 @@ def scopeParameter (p : Program) : Scope → Usize → Option Parameter
     definition.parameters.val[x.val]?
   | _, _ => none
 
-/-- The variables of a scope. -/
-def variablesOf (p : Program) (scope : Usize) : List Variable :=
-  match p.variables.val[scope.val]? with
-  | some vs => vs.val
-  | none => []
-
-/-- 6.1: arguments are terms of the scope, in the order of their parameters. -/
+/-- 6.1: arguments are terms of the scope, or literals of that of the definition applied, in the
+order of their parameters. -/
 def ArgumentsScoped (p : Program) (callee : Definition) (scope : Usize)
     (arguments : List Argument) : Prop :=
-  (∀ a ∈ arguments, HasScope p a.term scope ∧
+  (∀ a ∈ arguments, HasScope p a.term (if a.literal then callee.scope else scope) ∧
+    (a.literal = true → ∃ node q, p.terms.val[a.term.val]? = some node ∧ node.term = .Quantity q) ∧
     a.parameter.val < callee.parameters.val.length) ∧
   arguments.Pairwise (fun a b => a.parameter.val < b.parameter.val)
 
@@ -925,6 +1221,8 @@ def EachScoped (p : Program) (e : Usize) (outer : Usize) (scope : Scope) (each :
   match each.operator with
   | .Find y => HasScope p y each.scope ∧ ∃ node k, p.terms.val[y.val]? = some node ∧
       node.term = .Binder k ∧ k.val = (variablesOf p outer).length
+  | .Sum (.Loose family) => family.val < p.families.val.length
+  | .Sum (.Owned family o) => family.val < p.families.val.length ∧ HasScope p o outer
   | _ => True
 
 /-- 6.1, for one term. -/
@@ -946,6 +1244,12 @@ def Scoped (p : Program) (e : Usize) (node : Node) : Prop :=
         ArgumentsScoped p callee node.scope application.arguments.val
   | .Veto _ m => m.val < p.messages.val
   | .Each each => EachScoped p e node.scope scope each
+  | .Own => definitionOf scope ≠ none
+  | .Quantity q => unitOf p q.family q.unit ≠ none
+  | .Magnitude m => unitOf p m.family m.unit ≠ none
+  | .Sized _ es sizing => match sizing with
+    | .Keep j => j.val < es.val.length
+    | .Fresh family _ => family.val < p.families.val.length
   | _ => True
 
 /-- 6.2: providers have a lower rank than the implicit parameters they bind. -/
@@ -967,7 +1271,13 @@ def EachRanked (p : Program) (node : Node) (each : Each) : Prop :=
     (levelOf list).AtMost (variableLevel w)) ∧
   match each.operator with
   | .Find y => IsBelow p y (levelOf node)
+  | .Sum (.Owned _ o) => IsBelow p o (levelOf node)
   | _ => True
+
+/-- 6.2: a dynamic unit has a lower rank. -/
+def UnitRanked (p : Program) (family u : Usize) (rank : Usize) : Prop :=
+  ∃ unit, unitOf p family u = some unit ∧ ∀ ds, unit.scale = .Dynamic ds →
+    unit.rank.val < rank.val
 
 /-- 6.2, for one term: what it reads is below it. -/
 def Ranked (p : Program) (node : Node) : Prop :=
@@ -992,6 +1302,13 @@ def Ranked (p : Program) (node : Node) : Prop :=
           callee.parameters.val[a.parameter.val]? = some parameter ∧
           HasRankBelow p a.term parameter.rank
   | .Each each => EachRanked p node each
+  | .Given x => ∃ scope parameter, p.scopes.val[node.scope.val]? = some scope ∧
+      scopeParameter p scope x = some parameter ∧
+      (∀ o, parameter.owner = some o → IsBelow p o (levelOf node)) ∧
+      ∀ m, measureOf parameter.declared = some m →
+        ∀ u ∈ m.units.val, UnitRanked p m.family u node.rank
+  | .Quantity q => UnitRanked p q.family q.unit node.rank
+  | .Magnitude m => UnitRanked p m.family m.unit node.rank
   | _ => True
 
 /-- The kinds with arithmetic. -/
@@ -1027,6 +1344,119 @@ def Provided (callee : Definition) (arguments : List Argument) : Prop :=
 def ProvidersTyped (p : Program) (providers : List Provider) : Prop :=
   ∀ b ∈ providers, ∃ i, p.implicits.val[b.implicit.val]? = some i ∧ HasType p b.term i.declared
 
+/-! ### Measures (6.3) -/
+
+/-- 3.3: the term spells the path. -/
+inductive Spells (p : Program) : Usize → Root → List Usize → Prop
+  | own {e node} : p.terms.val[e.val]? = some node → node.term = .Own → Spells p e .Own []
+  | field {e node l} : p.terms.val[e.val]? = some node → node.term = .Read l →
+      Spells p e (.Field l) []
+  | variable {e node k} : p.terms.val[e.val]? = some node → node.term = .Binder k →
+      Spells p e (.Variable k) []
+  | project {e node a label ds root labels} : p.terms.val[e.val]? = some node →
+      node.term = .Project a label ds → Spells p a root labels → Spells p e root (labels ++ [label])
+
+/-- 6.3: the labels that a path of a definition adds to a term of its instance. -/
+def joined (definition : Definition) (path : Path) : Option (List Usize) :=
+  match path.root with
+  | .Own => some path.labels.val
+  | .Field l => ((fields definition)[l.val]?).map fun f => f.1 :: path.labels.val
+  | .Variable _ => none
+
+/-- 6.3: `lift` of an origin. -/
+def LiftOwned (p : Program) (e : Usize) (definition : Definition) (inner owned : Owned) : Prop :=
+  match inner with
+  | .By path => owned = .Several ∨ ∃ path' before after, owned = .By path' ∧
+      (∀ d ∈ path.definitions.val, d ∈ path'.definitions.val) ∧
+      joined definition path = some after ∧ path'.labels.val = before ++ after ∧
+      Spells p e path'.root before
+  | o => OwnedFits o owned
+
+/-- 6.3: `lift_e(T) ≼ T'`. -/
+def LiftFits (p : Program) (e : Usize) (definition : Definition) (T T' : Ty) : Prop :=
+  match T.base with
+  | .Measure m => ListFits T.list T'.list ∧ ∃ m', T'.base = .Measure m' ∧ UnitsFit m m' ∧
+      LiftOwned p e definition m.owned m'.owned
+  | _ => Subtype T T' ∧ Rowless T'
+
+/-- 6.3: the term is an instance that the path evaluates to. -/
+def OwnerSpells (p : Program) (e : Usize) (path : Path) : Prop :=
+  (∃ node, p.terms.val[e.val]? = some node ∧ node.ty.list = none ∧
+    BaseFits node.ty.base (.Instance path.definitions)) ∧
+  Spells p e path.root path.labels.val
+
+/-- 6.3: the origin of an owner. -/
+def OriginOf (p : Program) (owner : Option Usize) (owned : Owned) : Prop :=
+  match owner with
+  | none => owned = .None ∨ owned = .Several
+  | some e => ∃ path, owned = .By path ∧ OwnerSpells p e path
+
+/-- 4.1: the measure type of a type that is of no lists. -/
+def IsMeasure (T : Ty) (m : MeasureType) : Prop := T.list = none ∧ T.base = .Measure m
+
+/-- The term has a measure type. -/
+def HasMeasure (p : Program) (e : Usize) (P : MeasureType → Prop) : Prop :=
+  ∃ node m, p.terms.val[e.val]? = some node ∧ IsMeasure node.ty m ∧ P m
+
+/-- 6.3: values of the type are written and read in the unit. -/
+def UnitOfType (p : Program) (m : MeasureType) (u : Usize) : Prop :=
+  u ∈ m.units.val ∧ m.family.val < p.families.val.length ∧
+    (IsBy m.owned ∨ IsLiteralUnit p m.family u)
+
+/-- The kind of the base of the values of a type (7.11). -/
+def HasBase (p : Program) (e : Usize) (k : Kind) : Prop :=
+  HasKind p e k ∨ (k = .Number ∧ HasMeasure p e fun _ => True)
+
+def Comparison (op : Operator) : Prop := op ∈ [Operator.Less, .AtMost, .Greater, .AtLeast, .Is]
+
+def Scaling (op : Operator) : Prop := op ∈ [Operator.Multiply, .Divide]
+
+/-- 6.3: the operators on measures of one family, with a number of operands. -/
+def OfFamily (op : Operator) (count : Nat) : Prop :=
+  (op ∈ [Operator.Add, .Subtract] ∧ count = 2) ∨
+  (op ∈ [Operator.Round, .Floor, .Ceiling] ∧ (count = 1 ∨ count = 2)) ∨
+  (op = .Absolute ∧ count = 1)
+
+/-- 4.2: two measure types have a unit to meet at. -/
+def Meet (p : Program) (a b : MeasureType) : Prop :=
+  a.family = b.family ∧ ∃ u ∈ a.units.val, u ∈ b.units.val ∧
+    ((IsBy a.owned ∧ IsBy b.owned) ∨ IsLiteralUnit p a.family u)
+
+/-- 6.3: the operator takes the bases of the operands to a number. -/
+def ScalesToNumber (p : Program) (op : Operator) (es : List Usize) : Prop :=
+  ∃ a b k l, es = [a, b] ∧ HasBase p a k ∧ HasBase p b l ∧ Row op [k, l] .Number
+
+/-- 6.3: a primitive on measures whose result is none. -/
+def MeasuresTyped (p : Program) (op : Operator) (es : List Usize) (T : Ty) : Prop :=
+  (Comparison op ∧ kindOfType T = some .Boolean ∧ ∃ a b, es = [a, b] ∧
+    HasMeasure p a fun m => HasMeasure p b fun n => Meet p m n) ∨
+  (Scaling op ∧ kindOfType T = some .Number ∧ ScalesToNumber p op es)
+
+/-- The term is a number or a ratio. -/
+def NumericTerm (p : Program) (e : Usize) : Prop := HasKind p e .Number ∨ HasKind p e .Ratio
+
+/-- 6.3, `keep`. -/
+def KeepTyped (p : Program) (op : Operator) (es : List Usize) (j : Usize) (m : MeasureType) :
+    Prop :=
+  m.owned ≠ .Several ∧ (∃ e, es[j.val]? = some e ∧ HasMeasure p e fun a => MeasureFits a m) ∧
+  ((OfFamily op es.length ∧ ∀ e ∈ es, HasMeasure p e fun a =>
+      UnitsFit a m ∧ (a.owned = .None ∨ OwnedFits a.owned m.owned)) ∨
+   (∃ a b, es = [a, b] ∧ ((j.val = 0 ∧ Scaling op ∧ NumericTerm p b) ∨
+      (j.val = 1 ∧ op = .Multiply ∧ NumericTerm p a))))
+
+/-- 6.3, `loose` and `fresh`. -/
+def FreshTyped (p : Program) (op : Operator) (es : List Usize) (owner : Option Usize)
+    (m : MeasureType) : Prop :=
+  (m.owned = .Several ∧ owner = none ∧ OfFamily op es.length ∧
+    ∀ e ∈ es, HasMeasure p e fun a => UnitsFit a m) ∨
+  (Scaling op ∧ ScalesToNumber p op es ∧ OriginOf p owner m.owned)
+
+/-- 6.3: a primitive whose result is a measure. -/
+def SizedTyped (p : Program) (op : Operator) (es : List Usize) (sizing : Sizing) (T : Ty) : Prop :=
+  ∃ m, IsMeasure T m ∧ match sizing with
+    | .Keep j => KeepTyped p op es j m
+    | .Fresh family owner => m.family = family ∧ FreshTyped p op es owner m
+
 /-- 6.3: a primitive, with the operator table (8.2), `++` and `top`. -/
 def PrimitiveTyped (p : Program) (op : Operator) (es : List Usize) (T : Ty) : Prop :=
   match op with
@@ -1035,7 +1465,8 @@ def PrimitiveTyped (p : Program) (op : Operator) (es : List Usize) (T : Ty) : Pr
       BaseFits n.ty.base T.base ∧ BaseFits m.ty.base T.base ∧
       lengthOf n.ty + lengthOf m.ty ≤ lengthOf T
   | .Top => ∃ a b, es = [a, b] ∧ T.list ≠ none ∧ HasType p a T ∧ HasKind p b .Number
-  | _ => ∃ ks k, List.Forall₂ (HasKind p) es ks ∧ Row op ks k ∧ kindOfType T = some k
+  | _ => (∃ ks k, List.Forall₂ (HasKind p) es ks ∧ Row op ks k ∧ kindOfType T = some k) ∨
+      MeasuresTyped p op es T
 
 def amountKind : Amount → Kind
   | .Number => .Number
@@ -1047,10 +1478,15 @@ def OperatorTyped (p : Program) (op : ListOperator) (list : Ty) (body : Usize) (
   | .Map => ∃ node, p.terms.val[body.val]? = some node ∧ ItemFits node.ty T ∧
       lengthOf list ≤ lengthOf T
   | .Filter => Subtype list T ∧ HasKind p body .Boolean
-  | .Sort _ => Subtype list T ∧ ∃ k, Ordered k ∧ HasKind p body k
+  | .Sort _ => Subtype list T ∧
+      ((∃ k, Ordered k ∧ HasKind p body k) ∨ HasMeasure p body fun _ => True)
   | .Find y => HasType p y T ∧ HasKind p body .Boolean
   | .Junction _ => kindOfType T = some .Boolean ∧ HasKind p body .Boolean
-  | .Sum kind => kindOfType T = some (amountKind kind) ∧ HasKind p body (amountKind kind)
+  | .Sum (.Amount kind) => kindOfType T = some (amountKind kind) ∧ HasKind p body (amountKind kind)
+  | .Sum (.Loose family) => ∃ m, IsMeasure T m ∧ m.family = family ∧ m.owned = .Several ∧
+      HasMeasure p body fun a => UnitsFit a m
+  | .Sum (.Owned family o) => ∃ m, IsMeasure T m ∧ m.family = family ∧
+      OriginOf p (some o) m.owned ∧ HasMeasure p body fun a => MeasureFits a m
   | .Product kind => kindOfType T = some (amountKind kind) ∧ HasKind p body (amountKind kind)
 
 /-- 6.3: a list operator. Its variable is an element of its list. -/
@@ -1080,7 +1516,7 @@ def Typed (p : Program) (node : Node) : Prop :=
       (∃ operand, p.terms.val[e.val]? = some operand ∧ operand.ty.list = none ∧
         BaseFits operand.ty.base (.Instance ds)) ∧
       ∀ d ∈ ds.val, ∃ definition f, p.definitions.val[d.val]? = some definition ∧
-        fieldOf definition label = some f ∧ Subtype f.2.1 node.ty ∧ Rowless node.ty
+        fieldOf definition label = some f ∧ LiftFits p e definition f.2.1 node.ty
   | .Apply application =>
       (node.ty.list = none ∧ ∃ ds, node.ty.base = .Instance ds ∧
         application.definition ∈ ds.val) ∧
@@ -1089,7 +1525,9 @@ def Typed (p : Program) (node : Node) : Prop :=
         Provided callee application.arguments.val ∧
         ∀ a ∈ application.arguments.val, ∃ parameter,
           callee.parameters.val[a.parameter.val]? = some parameter ∧
-          Rowless parameter.declared ∧ HasType p a.term parameter.declared
+          Rowless parameter.declared ∧
+          ((HasType p a.term parameter.declared ∧ (a.literal = true ∨ Free parameter.declared)) ∨
+            ∃ n k m, p.terms.val[a.term.val]? = some n ∧ n.term = .Veto k m)
   | .Primitive op es => PrimitiveTyped p op es.val node.ty
   | .Junction _ es => kindOfType node.ty = some .Boolean ∧ ∀ a ∈ es.val, HasKind p a .Boolean
   | .Choose d bs => HasType p d node.ty ∧
@@ -1100,6 +1538,13 @@ def Typed (p : Program) (node : Node) : Prop :=
       ∀ e ∈ es.val, ∃ n, p.terms.val[e.val]? = some n ∧ ItemFits n.ty node.ty
   | .Each each => EachTyped p node each
   | .End _ list => ∃ n, p.terms.val[list.val]? = some n ∧ ElementFits n.ty node.ty
+  | .Own => ∃ d, definitionIn p node.scope = some d ∧ node.ty.list = none ∧
+      ∃ ds, node.ty.base = .Instance ds ∧ d ∈ ds.val
+  | .Quantity q => ∃ m, IsMeasure node.ty m ∧ Exact q.number ∧ m.family = q.family ∧
+      UnitOfType p m q.unit ∧ OriginOf p q.owner m.owned
+  | .Magnitude x => kindOfType node.ty = some .Number ∧ HasMeasure p x.measure fun m =>
+      m.family = x.family ∧ UnitOfType p m x.unit
+  | .Sized op es sizing => SizedTyped p op es.val sizing node.ty
 
 /-! ## The premises of definitions, implicit parameters and the root (5.1, 6.4) -/
 
@@ -1143,9 +1588,11 @@ def DefinitionRanked (p : Program) (definition : Definition) : Prop :=
   ProvidersRanked p definition.providers.val
 
 /-- 6.4, for a parameter. -/
-def ParameterTyped (p : Program) (d : Usize) (x : Parameter) : Prop :=
-  WellFormedType p (some d) x.declared ∧
+def ParameterTyped (p : Program) (scope : Usize) (x : Parameter) : Prop :=
+  WellFormedType p scope x.declared ∧
   (Rowless x.declared ∨ (x.declared.list ≠ none ∧ x.default = none)) ∧
+  (∀ m path, measureOf x.declared = some m → m.owned = .By path → ∃ e, x.owner = some e ∧
+    HasScope p e scope ∧ OwnerSpells p e path) ∧
   (∀ d', rowDefinition x.declared = some d' → ∃ callee,
     p.definitions.val[d'.val]? = some callee ∧ Provided callee []) ∧
   (∃ v, variablesOf p x.scope = [v] ∧ Subtype x.declared v.declared) ∧
@@ -1153,9 +1600,9 @@ def ParameterTyped (p : Program) (d : Usize) (x : Parameter) : Prop :=
   (∀ t, x.default = some t → HasType p t x.declared) ∧
   ∀ c ∈ x.predicates.val, HasKind p c.condition .Boolean
 
-def DefinitionTyped (p : Program) (d : Usize) (definition : Definition) : Prop :=
-  (∀ x ∈ definition.parameters.val, ParameterTyped p d x) ∧
-  (∀ o ∈ definition.outlets.val, WellFormedType p (some d) o.declared ∧
+def DefinitionTyped (p : Program) (definition : Definition) : Prop :=
+  (∀ x ∈ definition.parameters.val, ParameterTyped p definition.scope x) ∧
+  (∀ o ∈ definition.outlets.val, WellFormedType p definition.scope o.declared ∧
     HasType p o.body o.declared) ∧
   ProvidersTyped p definition.providers.val
 
@@ -1169,6 +1616,23 @@ def RootScoped (p : Program) : Prop :=
 def RootTyped (p : Program) : Prop :=
   ∃ definition, p.definitions.val[p.root.val]? = some definition ∧ Provided definition []
 
+/-! ### Families (6.4) -/
+
+def FamilyScoped (p : Program) (family : Family) : Prop :=
+  ∀ unit ∈ family.units.val, ∀ ds, unit.scale = .Dynamic ds → ds.val ≠ [] ∧
+    (∀ x ∈ ds.val, ∃ definition, p.definitions.val[x.definition.val]? = some definition ∧
+      HasScope p x.term definition.scope) ∧
+    ds.val.Pairwise (fun a b => a.definition.val < b.definition.val)
+
+def FamilyRanked (p : Program) (family : Family) : Prop :=
+  ∀ unit ∈ family.units.val, ∀ ds, unit.scale = .Dynamic ds →
+    ∀ x ∈ ds.val, HasRankBelow p x.term unit.rank
+
+def FamilyTyped (p : Program) (family : Family) : Prop :=
+  ∀ unit ∈ family.units.val, match unit.scale with
+    | .Literal q => Exact q ∧ 0 < rational q
+    | .Dynamic ds => ∀ x ∈ ds.val, HasKind p x.term .Number
+
 open Classical in
 /-- The first of three premises that does not hold. -/
 noncomputable def firstOf (scopes ranks types : Prop) : Option Premise :=
@@ -1179,17 +1643,22 @@ noncomputable def firstOf (scopes ranks types : Prop) : Option Premise :=
 noncomputable def failing (p : Program) : Site → Option Premise
   | .Term e =>
     match p.terms.val[e.val]? with
-    | some node => firstOf (Scoped p e node) (Ranked p node) (Typed p node)
+    | some node => firstOf (Scoped p e node) (Ranked p node)
+        (WellFormedType p node.scope node.ty ∧ Typed p node)
     | none => none
   | .Definition d =>
     match p.definitions.val[d.val]? with
     | some definition => firstOf (DefinitionScoped p d definition)
-        (DefinitionRanked p definition) (DefinitionTyped p d definition)
+        (DefinitionRanked p definition) (DefinitionTyped p definition)
     | none => none
   | .Implicit g =>
     match p.implicits.val[g.val]? with
     | some i => firstOf (HasScope p i.root 0#usize) (HasRankBelow p i.root i.rank)
-        (WellFormedType p none i.declared ∧ HasType p i.root i.declared)
+        (Free i.declared ∧ WellFormedType p 0#usize i.declared ∧ HasType p i.root i.declared)
+    | none => none
+  | .Family f =>
+    match p.families.val[f.val]? with
+    | some family => firstOf (FamilyScoped p family) (FamilyRanked p family) (FamilyTyped p family)
     | none => none
   | .Program => firstOf (RootScoped p) True (RootTyped p)
 
@@ -1259,7 +1728,14 @@ def width : Term → Nat
   | .Junction _ es => es.val.length
   | .Choose _ bs => bs.val.length
   | .List es => es.val.length
+  | .Sized _ es _ => es.val.length
   | _ => 0
+
+/-- 6.6: the number of the units of a type. -/
+def unitCount (T : Ty) : Nat :=
+  match measureOf T with
+  | some m => m.units.val.length
+  | none => 0
 
 /-- 6.6: the program is not larger than a program can be. -/
 structure Sized (p : Program) : Prop where
@@ -1267,7 +1743,9 @@ structure Sized (p : Program) : Prop where
   scopes : p.scopes.val.length ≤ 1048576
   definitions : p.definitions.val.length ≤ 1048576
   implicits : p.implicits.val.length ≤ 1048576
-  widths : ∀ node ∈ p.terms.val, width node.term ≤ 1048576 ∧ lengthOf node.ty ≤ 1048576
+  widths : ∀ node ∈ p.terms.val, width node.term ≤ 1048576 ∧ lengthOf node.ty ≤ 1048576 ∧
+    unitCount node.ty ≤ 1048576
+  families : p.families.val.length ≤ 1048576
   parameters : ∀ d ∈ p.definitions.val, d.parameters.val.length ≤ 1048576 ∧
     d.outlets.val.length ≤ 1048576 ∧ ∀ x ∈ d.parameters.val, x.predicates.val.length ≤ 1048576
 
@@ -1296,17 +1774,18 @@ structure IsLayout (p : Program) (layout : Layout) : Prop where
 /-! ## Requests (7.2) -/
 
 /-- 7.2: a request value that is no list has the shape of a type, but for its lists. -/
-inductive ItemShape : GivenItem → Base → Prop
-  | boolean {b T} : baseKind T = some .Boolean → ItemShape (.Boolean b) T
-  | number {r T} : baseKind T = some .Number → Exact r → ItemShape (.Number r) T
-  | ratio {r T} : baseKind T = some .Ratio → Exact r → ItemShape (.Ratio r) T
+inductive ItemShape (p : Program) : GivenItem → Base → Prop
+  | boolean {b T} : baseKind T = some .Boolean → ItemShape p (.Boolean b) T
+  | number {r T} : baseKind T = some .Number → Exact r → ItemShape p (.Number r) T
+  | ratio {r T} : baseKind T = some .Ratio → Exact r → ItemShape p (.Ratio r) T
+  | magnitude {r u m} : Exact r → UnitOfType p m u → ItemShape p (.Magnitude r u) (.Measure m)
 
 /-- 7.2: a request value has the shape of a type. -/
-inductive Shape : Given → Ty → Prop
-  | item {i T} : T.list = none → ItemShape i T.base → Shape (.Item i) T
-  | list {is T} : T.list ≠ none → baseKind T.base ≠ none → is.val.length ≤ lengthOf T →
-      (∀ i ∈ is.val, ItemShape i T.base) → Shape (.List is) T
-  | rows {ns T} : rowDefinition T ≠ none → ns.val.length ≤ lengthOf T → Shape (.Rows ns) T
+inductive Shape (p : Program) : Given → Ty → Prop
+  | item {i T} : T.list = none → ItemShape p i T.base → Shape p (.Item i) T
+  | list {is T} : T.list ≠ none → (baseKind T.base ≠ none ∨ measureOf T ≠ none) →
+      is.val.length ≤ lengthOf T → (∀ i ∈ is.val, ItemShape p i T.base) → Shape p (.List is) T
+  | rows {ns T} : rowDefinition T ≠ none → ns.val.length ≤ lengthOf T → Shape p (.Rows ns) T
 
 /-- The applications of an owner of a part. -/
 def ownApplications (p : Program) (owner : intake.Owner) : List Usize :=
@@ -1332,7 +1811,7 @@ def PartFits (p : Program) (owner : intake.Owner) (part : Part) : Prop :=
       ∀ (x : Usize) (parameter : Parameter) (g : Given),
         definition.parameters.val[x.val]? = some parameter →
         part.values.val[x.val]? = some (some g) →
-        ¬ Binds p owner x ∧ Shape g parameter.declared
+        ¬ Binds p owner x ∧ Shape p g parameter.declared
 
 /-- The child of a part, for an application. -/
 def childOf (request : Request) (n k : Nat) : Option Usize := do

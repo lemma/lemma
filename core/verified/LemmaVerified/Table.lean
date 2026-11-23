@@ -117,6 +117,14 @@ theorem keyAt_extend {p : Program} {frames : List Frame} {pl : Place} (more : Li
 
 /-! ## Values (7.13) -/
 
+/-- The owner of a value of a measure type (3.3). -/
+def OwnerIs (p : Program) (frames : List Frame) (owner : Option Usize) : Owned → Prop
+  | .None => owner = none
+  | .By path => ∃ w f d, owner = some w ∧ frames[w.val]? = some f ∧
+      scopeAt p f = some (.Definition d) ∧ d ∈ path.definitions.val
+  | .Several => ∀ w, owner = some w → ∃ f d, frames[w.val]? = some f ∧
+      scopeAt p f = some (.Definition d)
+
 /-- A value, that is no list, of a type, read in an instance. Its numbers are within the limit, and
 a row is of an instance made later. -/
 inductive ItemIs (p : Program) (frames : List Frame) (inst : Nat) : Item → Base → Prop
@@ -129,6 +137,8 @@ inductive ItemIs (p : Program) (frames : List Frame) (inst : Nat) : Item → Bas
   | row {i frame d} : frames[i.val]? = some frame →
       scopeAt p frame = some (.Definition d) → inst < i.val →
       ItemIs p frames inst (.Instance i) (.Row d)
+  | measure {v T} : v.family = T.family → Exact v.magnitude → OwnerIs p frames v.owner T.owned →
+      ItemIs p frames inst (.Measure v) (.Measure T)
 
 /-- A place whose value is an element, of a type, of a list at a key. -/
 structure PlaceIs (p : Program) (frames : List Frame) (key : Key) (pl : Place) (T : Base) :
@@ -184,6 +194,39 @@ theorem kindOfType_subtype {T T' : Ty} (h : Subtype T T') : kindOfType T = kindO
   · rw [ite_eq_left hT, ite_eq_left (this.mp hT)]
   · rw [ite_eq_right hT, ite_eq_right fun h => hT (this.mpr h)]
 
+theorem ownedFits_trans {a b c : Owned} (h : OwnedFits a b) (h' : OwnedFits b c) :
+    OwnedFits a c := by
+  cases h' with
+  | none => exact h
+  | several => exact .several
+  | by' hp' => cases h with
+    | by' hp => exact .by' ⟨hp.1.trans hp'.1, hp.2.1.trans hp'.2.1, fun d hd =>
+        hp'.2.2 d (hp.2.2 d hd)⟩
+
+theorem unitsFit_trans {a b c : MeasureType} (h : UnitsFit a b) (h' : UnitsFit b c) :
+    UnitsFit a c := ⟨h.1.trans h'.1, fun u hu => h.2 u (h'.2 u hu)⟩
+
+theorem measureFits_trans {a b c : MeasureType} (h : MeasureFits a b) (h' : MeasureFits b c) :
+    MeasureFits a c := ⟨unitsFit_trans h.1 h'.1, ownedFits_trans h.2 h'.2⟩
+
+theorem OwnerIs.lift {p : Program} {frames : List Frame} {o : Option Usize} {a b : Owned}
+    (h : OwnerIs p frames o a) (hf : OwnedFits a b) : OwnerIs p frames o b := by
+  cases hf with
+  | none => exact h
+  | by' hp =>
+    obtain ⟨w, f, d, h1, h2, h3, h4⟩ := h
+    exact ⟨w, f, d, h1, h2, h3, hp.2.2 d h4⟩
+  | several =>
+    intro w hw
+    cases a with
+    | None => rw [show o = none from h] at hw; simp at hw
+    | By path =>
+      obtain ⟨w', f, d, h1, h2, h3, -⟩ := h
+      rw [h1] at hw
+      obtain rfl := Option.some.inj hw
+      exact ⟨f, d, h2, h3⟩
+    | Several => exact h w hw
+
 theorem baseFits_trans {a b c : Base} (h : BaseFits a b) (h' : BaseFits b c) : BaseFits a c := by
   cases h with
   | boolean => exact h'
@@ -194,6 +237,8 @@ theorem baseFits_trans {a b c : Base} (h : BaseFits a b) (h' : BaseFits b c) : B
     | instance' hs' => exact .instance' fun d hd => hs' d (hs d hd)
   | rowInstance hm => cases h' with
     | instance' hs' => exact .rowInstance (hs' _ hm)
+  | measure hm => cases h' with
+    | measure hm' => exact .measure (measureFits_trans hm hm')
 
 /-- A value of a type is one of a greater type, read elsewhere: in the same instance, or at a type
 without rows. -/
@@ -212,6 +257,8 @@ theorem ItemIs.lift {p : Program} {frames : List Frame} {i i' : Nat} {v : Item} 
       · exact absurd rfl (hi _)
       · exact .row hf hsc hlt
     | rowInstance hm => exact .instance' hf hsc hm
+  | measure hfam hr ho => cases hs with
+    | measure hm => exact .measure (hfam.trans hm.1.1) hr (ho.lift hm.2)
 
 theorem PlaceIs.lift {p : Program} {frames : List Frame} {k k' : Key} {pl : Place} {T T' : Base}
     (h : PlaceIs p frames k pl T) (hk : ∀ x : Key, x.Below k → x.Below k') (hs : BaseFits T T')
@@ -271,6 +318,18 @@ theorem get_extend {α : Type} {l : List α} {i : Nat} {a : α} (more : List α)
     (h : l[i]? = some a) : (l ++ more)[i]? = some a := by
   rw [List.getElem?_append_left (List.getElem?_eq_some_iff.mp h).1, h]
 
+theorem OwnerIs.extend {p : Program} {frames : List Frame} {o : Option Usize} {owned : Owned}
+    (more : List Frame) (h : OwnerIs p frames o owned) : OwnerIs p (frames ++ more) o owned := by
+  cases owned with
+  | None => exact h
+  | By path =>
+    obtain ⟨w, f, d, h1, h2, h3⟩ := h
+    exact ⟨w, f, d, h1, get_extend more h2, h3⟩
+  | Several =>
+    intro w hw
+    obtain ⟨f, d, h1, h2⟩ := h w hw
+    exact ⟨f, d, get_extend more h1, h2⟩
+
 theorem ItemIs.extend {p : Program} {frames : List Frame} {i : Nat} {v : Item} {T : Base}
     (more : List Frame) (h : ItemIs p frames i v T) : ItemIs p (frames ++ more) i v T := by
   cases h with
@@ -279,6 +338,7 @@ theorem ItemIs.extend {p : Program} {frames : List Frame} {i : Nat} {v : Item} {
   | ratio hk hr => exact .ratio hk hr
   | instance' hf hsc hd => exact .instance' (get_extend more hf) hsc hd
   | row hf hsc hlt => exact .row (get_extend more hf) hsc hlt
+  | measure hfam hr ho => exact .measure hfam hr (ho.extend more)
 
 theorem PlaceIs.extend {p : Program} {frames : List Frame} {k : Key} {pl : Place} {T : Base}
     (more : List Frame) (h : PlaceIs p frames k pl T) : PlaceIs p (frames ++ more) k pl T where

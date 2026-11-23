@@ -2,6 +2,36 @@
 
 use crate::rationals::Rational;
 
+/// Where a path starts (3.3): the instance of the scope, a field of it, or a variable.
+#[derive(Clone, Copy)]
+pub enum Root {
+    Own,
+    Field(usize),
+    Variable(usize),
+}
+
+/// A path (3.3), from the labels that are read, with the definitions its instance is of, which
+/// ascend.
+pub struct Path {
+    pub root: Root,
+    pub labels: Vec<usize>,
+    pub definitions: Vec<usize>,
+}
+
+/// The origin of a measure type (3.3): which instance sizes its values.
+pub enum Owned {
+    None,
+    By(Path),
+    Several,
+}
+
+/// A measure type (4.1): a family, some units of it, which ascend, and an origin.
+pub struct MeasureType {
+    pub family: usize,
+    pub units: Vec<usize>,
+    pub owned: Owned,
+}
+
 /// What a type is, but for its lists (4.1).
 pub enum Base {
     Boolean,
@@ -11,6 +41,7 @@ pub enum Base {
     Instance(Vec<usize>),
     /// A row of the instance, of its definition (5.5).
     Row(usize),
+    Measure(MeasureType),
 }
 
 /// A type (4.1): a base, or the lists of at most a number of elements of it.
@@ -34,6 +65,8 @@ pub struct Parameter {
     pub rank: usize,
     pub term: usize,
     pub given: usize,
+    /// The path of the origin of its type.
+    pub owner: Option<usize>,
     pub default: Option<usize>,
     pub predicates: Vec<Predicate>,
     pub scope: usize,
@@ -109,6 +142,40 @@ pub enum Amount {
     Ratio,
 }
 
+/// What a sum is of (5.2).
+#[derive(Clone, Copy)]
+pub enum Total {
+    Amount(Amount),
+    /// Measures of a family, of several owners or none.
+    Loose(usize),
+    /// Measures of a family, of the owner that a term is.
+    Owned(usize, usize),
+}
+
+/// How a primitive result is a measure (5.2, 7.11): with the family and the owner of an operand, or
+/// of a family with an owner or none.
+#[derive(Clone, Copy)]
+pub enum Sizing {
+    Keep(usize),
+    Fresh(usize, Option<usize>),
+}
+
+/// A measure literal: a number in a unit of a family, with its owner (5.2).
+pub struct Quantity {
+    pub number: Rational,
+    pub family: usize,
+    pub unit: usize,
+    pub owner: Option<usize>,
+}
+
+/// The magnitude of a measure in a unit of its family (5.2).
+#[derive(Clone, Copy)]
+pub struct Magnitude {
+    pub measure: usize,
+    pub family: usize,
+    pub unit: usize,
+}
+
 /// A list operator with a body (5.2).
 #[derive(Clone, Copy)]
 pub enum ListOperator {
@@ -120,7 +187,7 @@ pub enum ListOperator {
     Find(usize),
     /// `any` with `true` absorbing, `all` with `false`.
     Junction(bool),
-    Sum(Amount),
+    Sum(Total),
     Product(Amount),
 }
 
@@ -131,11 +198,13 @@ pub struct Branch {
     pub body: usize,
 }
 
-/// An argument of an application: a parameter and the term that binds it (5.3).
+/// An argument of an application: a parameter and the term that binds it (5.3). A literal argument
+/// is a term of the definition that is applied.
 #[derive(Clone, Copy)]
 pub struct Argument {
     pub parameter: usize,
     pub term: usize,
+    pub literal: bool,
 }
 
 /// An application (5.3). Its arguments ascend by parameter, its providers by implicit.
@@ -183,6 +252,12 @@ pub enum Term {
     Each(Each),
     /// The last element of a list, or the first.
     End(bool, usize),
+    /// The instance of the frame: the path `self` (3.3).
+    Own,
+    Quantity(Quantity),
+    Magnitude(Magnitude),
+    /// A primitive whose result is a measure.
+    Sized(Operator, Vec<usize>, Sizing),
 }
 
 /// A term with its scope, its rank and layer (6.2) and its type.
@@ -217,10 +292,36 @@ pub struct Variable {
     pub layer: usize,
 }
 
+/// A definition that gives a unit its scale, by a term (3.3).
+#[derive(Clone, Copy)]
+pub struct Declarer {
+    pub definition: usize,
+    pub term: usize,
+}
+
+/// The scale of a unit (3.3).
+pub enum Scale {
+    Literal(Rational),
+    /// By the definition of the owner. The definitions ascend.
+    Dynamic(Vec<Declarer>),
+}
+
+/// A unit of a family, with its rank (6.2).
+pub struct Unit {
+    pub scale: Scale,
+    pub rank: usize,
+}
+
+/// A measure family (3.3).
+pub struct Family {
+    pub units: Vec<Unit>,
+}
+
 /// A program (5.1). An application is of a definition listed before the one it is in. A message
 /// is an index below `messages`; the front end has the texts.
 pub struct Program {
     pub definitions: Vec<Definition>,
+    pub families: Vec<Family>,
     pub implicits: Vec<Implicit>,
     pub scopes: Vec<Scope>,
     /// The variables of every scope, the outermost first.
@@ -237,6 +338,8 @@ pub enum GivenItem {
     Boolean(bool),
     Number(Rational),
     Ratio(Rational),
+    /// A number in a unit.
+    Magnitude(Rational, usize),
 }
 
 /// A request value (7.2). Rows are parts of the request.

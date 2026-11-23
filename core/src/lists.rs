@@ -120,6 +120,7 @@ pub fn given_item(g: &GivenItem) -> Item {
         GivenItem::Boolean(b) => Item::Boolean(*b),
         GivenItem::Number(q) => Item::Number(q.clone()),
         GivenItem::Ratio(q) => Item::Ratio(q.clone()),
+        GivenItem::Magnitude(_, _) => panic!("BUG: a magnitude is read without a scale"),
     }
 }
 
@@ -170,6 +171,7 @@ fn order_items(a: &Item, b: &Item) -> Order {
     match (a, b) {
         (Item::Number(a), Item::Number(b)) => rationals::compare(a, b),
         (Item::Ratio(a), Item::Ratio(b)) => rationals::compare(a, b),
+        (Item::Measure(a), Item::Measure(b)) => rationals::compare(&a.magnitude, &b.magnitude),
         _ => panic!("BUG: the keys of a sort have no order"),
     }
 }

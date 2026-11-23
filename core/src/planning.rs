@@ -2,14 +2,18 @@
 
 use crate::checking::{
     all_provided, are_labels_distinct, definition_of, has_kind, has_rank_below, has_scope,
-    has_type, is_ranked, is_scoped, is_typed, providers_ranked, providers_scoped, providers_typed,
-    variable_count,
+    has_type, is_ranked, is_scoped, is_typed, owner_spells, providers_ranked, providers_scoped,
+    providers_typed, variable_count, within,
 };
 use crate::operators::Kind;
 use crate::programs::{
-    Definition, Implicit, Node, Outlet, Parameter, Predicate, Program, Scope, Term, Ty,
+    Declarer, Definition, Implicit, Node, Outlet, Owned, Parameter, Path, Predicate, Program,
+    Scale, Scope, Term, Ty, Unit,
 };
-use crate::types::{fits, is_rowless, is_well_formed, length, row_definition};
+use crate::rationals::{is_exact, is_negative, is_zero, Rational};
+use crate::types::{
+    base_measure, fits, is_free, is_rowless, is_well_formed, length, row_definition,
+};
 
 /// The limits a plan holds for (6.6).
 #[derive(Clone, Copy)]
@@ -40,6 +44,7 @@ pub enum Site {
     Term(usize),
     Definition(usize),
     Implicit(usize),
+    Family(usize),
     Program,
 }
 
@@ -307,10 +312,33 @@ fn variable_typed(program: &Program, parameter: &Parameter) -> bool {
         )
 }
 
-fn parameter_typed(program: &Program, d: usize, parameters: &[Parameter], x: usize) -> bool {
+/// The path of the origin of the type of a parameter is a term of the definition.
+fn owner_typed(program: &Program, parameter: &Parameter, scope: usize) -> bool {
+    match base_measure(&parameter.declared.base) {
+        None => true,
+        Some(m) => owner_spelled(program, &m.owned, parameter.owner, scope),
+    }
+}
+
+fn owner_spelled(program: &Program, owned: &Owned, owner: Option<usize>, scope: usize) -> bool {
+    match owned {
+        Owned::By(path) => path_spelled(program, path, owner, scope),
+        _ => true,
+    }
+}
+
+fn path_spelled(program: &Program, path: &Path, owner: Option<usize>, scope: usize) -> bool {
+    match owner {
+        None => false,
+        Some(e) => has_scope(program, e, scope) && owner_spells(program, e, path),
+    }
+}
+
+fn parameter_typed(program: &Program, scope: usize, parameters: &[Parameter], x: usize) -> bool {
     let parameter = &parameters[x];
-    is_well_formed(&parameter.declared, program.definitions.len(), Some(d))
+    is_well_formed(&parameter.declared, within(program, scope))
         && row_typed(parameter)
+        && owner_typed(program, parameter, scope)
         && rows_provided(program, &parameter.declared)
         && variable_typed(program, parameter)
         && has_type(program, parameter.term, &parameter.declared)
@@ -319,26 +347,26 @@ fn parameter_typed(program: &Program, d: usize, parameters: &[Parameter], x: usi
         && predicates_typed(program, &parameter.predicates)
 }
 
-fn parameters_typed(program: &Program, d: usize, parameters: &[Parameter]) -> bool {
+fn parameters_typed(program: &Program, scope: usize, parameters: &[Parameter]) -> bool {
     let mut all = true;
     let mut x = 0;
     while x < parameters.len() && all {
-        all = parameter_typed(program, d, parameters, x);
+        all = parameter_typed(program, scope, parameters, x);
         x += 1;
     }
     all
 }
 
-fn outlet_typed(program: &Program, d: usize, outlets: &[Outlet], i: usize) -> bool {
-    is_well_formed(&outlets[i].declared, program.definitions.len(), Some(d))
+fn outlet_typed(program: &Program, scope: usize, outlets: &[Outlet], i: usize) -> bool {
+    is_well_formed(&outlets[i].declared, within(program, scope))
         && has_type(program, outlets[i].body, &outlets[i].declared)
 }
 
-fn outlets_typed(program: &Program, d: usize, outlets: &[Outlet]) -> bool {
+fn outlets_typed(program: &Program, scope: usize, outlets: &[Outlet]) -> bool {
     let mut all = true;
     let mut i = 0;
     while i < outlets.len() && all {
-        all = outlet_typed(program, d, outlets, i);
+        all = outlet_typed(program, scope, outlets, i);
         i += 1;
     }
     all
@@ -346,8 +374,8 @@ fn outlets_typed(program: &Program, d: usize, outlets: &[Outlet]) -> bool {
 
 fn definition_typed(program: &Program, d: usize) -> bool {
     let definition = &program.definitions[d];
-    parameters_typed(program, d, &definition.parameters)
-        && outlets_typed(program, d, &definition.outlets)
+    parameters_typed(program, definition.scope, &definition.parameters)
+        && outlets_typed(program, definition.scope, &definition.outlets)
         && providers_typed(program, &definition.providers)
 }
 
@@ -382,7 +410,8 @@ fn check_definition(program: &Program, d: usize) -> Option<Premise> {
 }
 
 fn implicit_typed(program: &Program, implicit: &Implicit) -> bool {
-    is_well_formed(&implicit.declared, program.definitions.len(), None)
+    is_free(&implicit.declared)
+        && is_well_formed(&implicit.declared, within(program, 0))
         && has_type(program, implicit.root, &implicit.declared)
 }
 
@@ -396,6 +425,130 @@ fn check_implicit(program: &Program, g: usize) -> Option<Premise> {
         ),
         implicit_typed(program, &program.implicits[g]),
     )
+}
+
+// Families (6.4)
+
+fn literal_typed(scale: &Rational) -> bool {
+    is_exact(scale) && !is_negative(scale) && !is_zero(scale)
+}
+
+/// Every declarer before this one is lower.
+fn declarer_scoped(program: &Program, declarers: &[Declarer], i: usize) -> bool {
+    declarers[i].definition < program.definitions.len()
+        && has_scope(
+            program,
+            declarers[i].term,
+            program.definitions[declarers[i].definition].scope,
+        )
+        && (i == 0 || declarers[i - 1].definition < declarers[i].definition)
+}
+
+fn declarers_scoped(program: &Program, declarers: &[Declarer]) -> bool {
+    let mut all = true;
+    let mut i = 0;
+    while i < declarers.len() && all {
+        all = declarer_scoped(program, declarers, i);
+        i += 1;
+    }
+    all
+}
+
+fn unit_scoped(program: &Program, units: &[Unit], u: usize) -> bool {
+    match &units[u].scale {
+        Scale::Literal(_) => true,
+        Scale::Dynamic(declarers) => !declarers.is_empty() && declarers_scoped(program, declarers),
+    }
+}
+
+fn units_scoped(program: &Program, units: &[Unit]) -> bool {
+    let mut all = true;
+    let mut u = 0;
+    while u < units.len() && all {
+        all = unit_scoped(program, units, u);
+        u += 1;
+    }
+    all
+}
+
+fn declarer_ranked(program: &Program, declarers: &[Declarer], rank: usize, i: usize) -> bool {
+    has_rank_below(program, declarers[i].term, rank)
+}
+
+fn declarers_ranked(program: &Program, declarers: &[Declarer], rank: usize) -> bool {
+    let mut all = true;
+    let mut i = 0;
+    while i < declarers.len() && all {
+        all = declarer_ranked(program, declarers, rank, i);
+        i += 1;
+    }
+    all
+}
+
+fn unit_ranked(program: &Program, units: &[Unit], u: usize) -> bool {
+    match &units[u].scale {
+        Scale::Literal(_) => true,
+        Scale::Dynamic(declarers) => declarers_ranked(program, declarers, units[u].rank),
+    }
+}
+
+fn units_ranked(program: &Program, units: &[Unit]) -> bool {
+    let mut all = true;
+    let mut u = 0;
+    while u < units.len() && all {
+        all = unit_ranked(program, units, u);
+        u += 1;
+    }
+    all
+}
+
+fn declarer_typed(program: &Program, declarers: &[Declarer], i: usize) -> bool {
+    has_kind(program, declarers[i].term, Kind::Number)
+}
+
+fn declarers_typed(program: &Program, declarers: &[Declarer]) -> bool {
+    let mut all = true;
+    let mut i = 0;
+    while i < declarers.len() && all {
+        all = declarer_typed(program, declarers, i);
+        i += 1;
+    }
+    all
+}
+
+fn unit_typed(program: &Program, units: &[Unit], u: usize) -> bool {
+    match &units[u].scale {
+        Scale::Literal(scale) => literal_typed(scale),
+        Scale::Dynamic(declarers) => declarers_typed(program, declarers),
+    }
+}
+
+fn units_typed(program: &Program, units: &[Unit]) -> bool {
+    let mut all = true;
+    let mut u = 0;
+    while u < units.len() && all {
+        all = unit_typed(program, units, u);
+        u += 1;
+    }
+    all
+}
+
+fn check_family(program: &Program, f: usize) -> Option<Premise> {
+    first(
+        units_scoped(program, &program.families[f].units),
+        units_ranked(program, &program.families[f].units),
+        units_typed(program, &program.families[f].units),
+    )
+}
+
+fn check_families(program: &Program, rejections: Vec<Rejection>) -> Vec<Rejection> {
+    let mut all = rejections;
+    let mut f = 0;
+    while f < program.families.len() {
+        all = with_premise(all, Site::Family(f), check_family(program, f));
+        f += 1;
+    }
+    all
 }
 
 fn is_root_scope(scope: Scope) -> bool {
@@ -494,10 +647,8 @@ fn check_implicits(program: &Program, rejections: Vec<Rejection>) -> Vec<Rejecti
 
 fn check(program: &Program) -> Vec<Rejection> {
     let none = with_premise(Vec::new(), Site::Program, check_root(program));
-    check_implicits(
-        program,
-        check_definitions(program, check_terms(program, none)),
-    )
+    let definitions = check_definitions(program, check_terms(program, none));
+    check_families(program, check_implicits(program, definitions))
 }
 
 // The layout and the bound (6.6)
@@ -772,8 +923,16 @@ fn bound(program: &Program, rows: usize, layout: &Layout) -> Option<usize> {
 /// term or a definition (6.6).
 pub const SIZE: usize = 1_048_576;
 
+fn is_type_sized(ty: &Ty) -> bool {
+    match base_measure(&ty.base) {
+        None => length(ty) <= SIZE,
+        Some(m) => length(ty) <= SIZE && m.units.len() <= SIZE,
+    }
+}
+
 fn is_term_sized(terms: &[Node], e: usize) -> bool {
     match &terms[e].term {
+        Term::Sized(_, operands, _) => operands.len() <= SIZE,
         Term::Primitive(_, operands) => operands.len() <= SIZE,
         Term::Junction(_, operands) => operands.len() <= SIZE,
         Term::Choose(_, branches) => branches.len() <= SIZE,
@@ -783,7 +942,7 @@ fn is_term_sized(terms: &[Node], e: usize) -> bool {
 }
 
 fn is_node_sized(terms: &[Node], e: usize) -> bool {
-    is_term_sized(terms, e) && length(&terms[e].ty) <= SIZE
+    is_term_sized(terms, e) && is_type_sized(&terms[e].ty)
 }
 
 fn are_terms_sized(terms: &[Node]) -> bool {
@@ -831,6 +990,7 @@ fn is_sized(program: &Program) -> bool {
         && program.scopes.len() <= SIZE
         && program.definitions.len() <= SIZE
         && program.implicits.len() <= SIZE
+        && program.families.len() <= SIZE
         && are_terms_sized(&program.terms)
         && are_definitions_sized(&program.definitions)
 }

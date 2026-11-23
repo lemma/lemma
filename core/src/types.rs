@@ -1,14 +1,14 @@
 //! Types (`CORE.md` 4).
 
 use crate::operators::Kind;
-use crate::programs::{Base, Ty};
+use crate::programs::{Base, Declarer, Family, MeasureType, Owned, Path, Root, Scale, Ty, Unit};
 
 fn is_at(definitions: &[usize], d: usize, i: usize) -> bool {
     definitions[i] == d
 }
 
 /// The definition is one of these.
-fn is_among(definitions: &[usize], d: usize) -> bool {
+pub fn is_among(definitions: &[usize], d: usize) -> bool {
     let mut among = false;
     let mut i = 0;
     while i < definitions.len() && !among {
@@ -23,7 +23,7 @@ fn is_member(a: &[usize], b: &[usize], i: usize) -> bool {
 }
 
 /// Every definition of the first is one of the second.
-fn is_subset(a: &[usize], b: &[usize]) -> bool {
+pub fn is_subset(a: &[usize], b: &[usize]) -> bool {
     let mut all = true;
     let mut i = 0;
     while i < a.len() && all {
@@ -47,7 +47,88 @@ fn base_fits(a: &Base, b: &Base) -> bool {
         Base::Ratio => is_kind(b, Kind::Ratio),
         Base::Instance(definitions) => instance_fits(definitions, b),
         Base::Row(d) => row_fits(*d, b),
+        Base::Measure(m) => measure_base_fits(m, b),
     }
+}
+
+fn measure_base_fits(a: &MeasureType, b: &Base) -> bool {
+    match b {
+        Base::Measure(b) => measure_fits(a, b),
+        _ => false,
+    }
+}
+
+fn same_root(a: Root, b: Root) -> bool {
+    match (a, b) {
+        (Root::Own, Root::Own) => true,
+        (Root::Field(a), Root::Field(b)) => a == b,
+        (Root::Variable(a), Root::Variable(b)) => a == b,
+        (Root::Own, _) => false,
+        (Root::Field(_), _) => false,
+        (Root::Variable(_), _) => false,
+    }
+}
+
+fn same_label(a: &[usize], b: &[usize], i: usize) -> bool {
+    a[i] == b[i]
+}
+
+fn same_labels(a: &[usize], b: &[usize]) -> bool {
+    let mut all = true;
+    let mut i = 0;
+    while i < a.len() && all {
+        all = same_label(a, b, i);
+        i += 1;
+    }
+    all
+}
+
+/// The paths are equal (3.3), and the instances of the first are of the definitions of the second.
+fn path_fits(a: &Path, b: &Path) -> bool {
+    same_root(a.root, b.root)
+        && a.labels.len() == b.labels.len()
+        && same_labels(&a.labels, &b.labels)
+        && is_subset(&a.definitions, &b.definitions)
+}
+
+/// The order of origins (4.2).
+pub fn owned_fits(a: &Owned, b: &Owned) -> bool {
+    match b {
+        Owned::None => is_unowned(a),
+        Owned::By(b) => is_owned_by(a, b),
+        Owned::Several => true,
+    }
+}
+
+/// The origin is a path.
+pub fn is_by(owned: &Owned) -> bool {
+    matches!(owned, Owned::By(_))
+}
+
+pub fn is_unowned(a: &Owned) -> bool {
+    matches!(a, Owned::None)
+}
+
+fn is_owned_by(a: &Owned, path: &Path) -> bool {
+    match a {
+        Owned::By(a) => path_fits(a, path),
+        _ => false,
+    }
+}
+
+/// The type makes the units available, of one family, with an origin that fits or is none.
+pub fn measure_fits(a: &MeasureType, b: &MeasureType) -> bool {
+    a.family == b.family && is_subset(&b.units, &a.units) && owned_fits(&a.owned, &b.owned)
+}
+
+/// The type makes the units available, of one family.
+pub fn units_fit(a: &MeasureType, b: &MeasureType) -> bool {
+    a.family == b.family && is_subset(&b.units, &a.units)
+}
+
+/// The origin is that of the other, or none.
+pub fn is_owned_as(a: &Owned, b: &Owned) -> bool {
+    is_unowned(a) || owned_fits(a, b)
 }
 
 fn row_fits(d: usize, base: &Base) -> bool {
@@ -58,7 +139,7 @@ fn row_fits(d: usize, base: &Base) -> bool {
     }
 }
 
-fn list_fits(a: Option<usize>, b: Option<usize>) -> bool {
+pub fn list_fits(a: Option<usize>, b: Option<usize>) -> bool {
     match a {
         None => b.is_none(),
         Some(n) => is_at_most(n, b),
@@ -82,9 +163,16 @@ pub fn is_rowless(ty: &Ty) -> bool {
     !matches!(&ty.base, Base::Row(_))
 }
 
-/// The type, read in another instance, fits (6.3, projection).
-pub fn lifted_fits(a: &Ty, b: &Ty) -> bool {
-    fits(a, b) && is_rowless(b)
+/// The type has no row and no path: it says the same in every instance.
+pub fn is_free(ty: &Ty) -> bool {
+    is_rowless(ty) && !is_by_path(&ty.base)
+}
+
+fn is_by_path(base: &Base) -> bool {
+    match base {
+        Base::Measure(m) => matches!(&m.owned, Owned::By(_)),
+        _ => false,
+    }
 }
 
 /// The elements of the first type, which is of lists, fit the second.
@@ -147,6 +235,7 @@ fn base_kind(base: &Base) -> Option<Kind> {
         Base::Ratio => Some(Kind::Ratio),
         Base::Instance(_) => None,
         Base::Row(_) => None,
+        Base::Measure(_) => None,
     }
 }
 
@@ -176,7 +265,7 @@ pub fn is_element(ty: &Ty, kind: Kind) -> bool {
 
 /// The elements of a list type are booleans or scalars.
 pub fn has_item_elements(ty: &Ty) -> bool {
-    ty.list.is_some() && base_kind(&ty.base).is_some()
+    ty.list.is_some() && (base_kind(&ty.base).is_some() || base_measure(&ty.base).is_some())
 }
 
 /// The type is a boolean or a scalar of the kind.
@@ -236,11 +325,184 @@ fn are_below(definitions: &[usize], count: usize) -> bool {
     all
 }
 
-/// 4.3: the type names definitions of the program, and rows of the definition only.
-pub fn is_well_formed(ty: &Ty, count: usize, definition: Option<usize>) -> bool {
+/// The measure type of a type that is of no lists.
+pub fn measure_of(ty: &Ty) -> Option<&MeasureType> {
+    match ty.list {
+        None => base_measure(&ty.base),
+        Some(_) => None,
+    }
+}
+
+pub fn base_measure(base: &Base) -> Option<&MeasureType> {
+    match base {
+        Base::Measure(m) => Some(m),
+        _ => None,
+    }
+}
+
+// Well-formed types (4.3)
+
+fn is_literal(unit: &Unit) -> bool {
+    matches!(&unit.scale, Scale::Literal(_))
+}
+
+/// The unit is one of the family, with a literal scale.
+pub fn is_literal_unit(family: &Family, unit: usize) -> bool {
+    unit < family.units.len() && is_literal(&family.units[unit])
+}
+
+fn is_literal_at(family: &Family, units: &[usize], i: usize) -> bool {
+    is_literal_unit(family, units[i])
+}
+
+fn has_literal(family: &Family, units: &[usize]) -> bool {
+    let mut any = false;
+    let mut i = 0;
+    while i < units.len() && !any {
+        any = is_literal_at(family, units, i);
+        i += 1;
+    }
+    any
+}
+
+fn is_declared(unit: &Unit, definition: usize) -> bool {
+    match &unit.scale {
+        Scale::Literal(_) => true,
+        Scale::Dynamic(declarers) => find_declarer(declarers, definition).is_some(),
+    }
+}
+
+/// The term by which a definition gives a scale.
+pub fn find_declarer(declarers: &[Declarer], definition: usize) -> Option<usize> {
+    let mut found = None;
+    let mut i = 0;
+    while i < declarers.len() && found.is_none() {
+        found = declarer_at(declarers, definition, i);
+        i += 1;
+    }
+    found
+}
+
+fn declarer_at(declarers: &[Declarer], definition: usize, i: usize) -> Option<usize> {
+    if declarers[i].definition == definition {
+        Some(declarers[i].term)
+    } else {
+        None
+    }
+}
+
+fn is_declared_by(family: &Family, unit: usize, definitions: &[usize], i: usize) -> bool {
+    is_declared(&family.units[unit], definitions[i])
+}
+
+/// Every definition gives the unit a scale, or it is literal.
+fn is_declared_by_all(family: &Family, unit: usize, definitions: &[usize]) -> bool {
+    let mut all = true;
+    let mut i = 0;
+    while i < definitions.len() && all {
+        all = is_declared_by(family, unit, definitions, i);
+        i += 1;
+    }
+    all
+}
+
+fn unit_declared(family: &Family, units: &[usize], definitions: &[usize], i: usize) -> bool {
+    units[i] < family.units.len() && is_declared_by_all(family, units[i], definitions)
+}
+
+fn units_declared(family: &Family, units: &[usize], definitions: &[usize]) -> bool {
+    let mut all = true;
+    let mut i = 0;
+    while i < units.len() && all {
+        all = unit_declared(family, units, definitions, i);
+        i += 1;
+    }
+    all
+}
+
+fn gives_scale(unit: &Unit, definition: usize) -> bool {
+    match &unit.scale {
+        Scale::Literal(_) => false,
+        Scale::Dynamic(declarers) => find_declarer(declarers, definition).is_some(),
+    }
+}
+
+fn gives_scale_at(units: &[Unit], definition: usize, i: usize) -> bool {
+    gives_scale(&units[i], definition)
+}
+
+/// The definition is an owner of the family (3.3).
+fn is_owner(units: &[Unit], definition: usize) -> bool {
+    let mut any = false;
+    let mut i = 0;
+    while i < units.len() && !any {
+        any = gives_scale_at(units, definition, i);
+        i += 1;
+    }
+    any
+}
+
+fn is_owner_at(family: &Family, definitions: &[usize], i: usize) -> bool {
+    is_owner(&family.units, definitions[i])
+}
+
+fn are_owners(family: &Family, definitions: &[usize]) -> bool {
+    let mut all = true;
+    let mut i = 0;
+    while i < definitions.len() && all {
+        all = is_owner_at(family, definitions, i);
+        i += 1;
+    }
+    all
+}
+
+/// What a type is well formed in: the number of the definitions, the families, and of the scope its
+/// definition and the numbers of its fields and its variables.
+#[derive(Clone, Copy)]
+pub struct Within<'a> {
+    pub count: usize,
+    pub families: &'a [Family],
+    pub definition: Option<usize>,
+    pub fields: usize,
+    pub variables: usize,
+}
+
+fn is_root_within(within: Within, root: Root) -> bool {
+    match root {
+        Root::Own => within.definition.is_some(),
+        Root::Field(l) => l < within.fields,
+        Root::Variable(k) => k < within.variables,
+    }
+}
+
+fn is_owned_within(within: Within, family: &Family, units: &[usize], owned: &Owned) -> bool {
+    match owned {
+        Owned::None => has_literal(family, units),
+        Owned::Several => has_literal(family, units),
+        Owned::By(path) => {
+            is_root_within(within, path.root)
+                && !path.definitions.is_empty()
+                && are_below(&path.definitions, within.count)
+                && are_owners(family, &path.definitions)
+                && units_declared(family, units, &path.definitions)
+        }
+    }
+}
+
+fn is_measure_within(within: Within, m: &MeasureType) -> bool {
+    m.family < within.families.len()
+        && !m.units.is_empty()
+        && are_below(&m.units, within.families[m.family].units.len())
+        && is_owned_within(within, &within.families[m.family], &m.units, &m.owned)
+}
+
+/// 4.3: the type names definitions, families and units of the program, rows of the definition only,
+/// and paths of the scope.
+pub fn is_well_formed(ty: &Ty, within: Within) -> bool {
     match &ty.base {
-        Base::Instance(definitions) => are_below(definitions, count),
-        Base::Row(d) => is_definition(definition, *d),
+        Base::Instance(definitions) => are_below(definitions, within.count),
+        Base::Row(d) => is_definition(within.definition, *d),
+        Base::Measure(m) => is_measure_within(within, m),
         _ => true,
     }
 }

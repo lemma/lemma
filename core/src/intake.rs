@@ -4,10 +4,14 @@ use crate::checking::find_argument;
 use crate::operators::Kind;
 use crate::planning::Plan;
 use crate::programs::{
-    Definition, Given, GivenItem, Node, Parameter, Part, Program, Request, Term, Ty,
+    Base, Definition, Given, GivenItem, MeasureType, Node, Parameter, Part, Program, Request, Term,
+    Ty,
 };
 use crate::rationals::is_exact;
-use crate::types::{has_item_elements, is, is_element, length, row_definition};
+use crate::types::{
+    base_measure, has_item_elements, is, is_among, is_by, is_element, is_literal_unit, length,
+    row_definition,
+};
 
 /// Why a request is not accepted (7.2).
 #[derive(Clone, Copy)]
@@ -35,38 +39,60 @@ pub enum Intake {
     Rejected(Fault),
 }
 
-fn item_has_shape(value: &GivenItem, ty: &Ty) -> bool {
+/// The unit is one that a request value of the type may be in.
+fn is_given_unit(program: &Program, m: &MeasureType, unit: usize) -> bool {
+    is_among(&m.units, unit)
+        && m.family < program.families.len()
+        && (is_by(&m.owned) || is_literal_unit(&program.families[m.family], unit))
+}
+
+fn magnitude_has_shape(program: &Program, unit: usize, base: &Base) -> bool {
+    match base_measure(base) {
+        None => false,
+        Some(m) => is_given_unit(program, m, unit),
+    }
+}
+
+fn item_has_shape(program: &Program, value: &GivenItem, ty: &Ty) -> bool {
     match value {
+        GivenItem::Magnitude(q, unit) => {
+            ty.list.is_none() && is_exact(q) && magnitude_has_shape(program, *unit, &ty.base)
+        }
         GivenItem::Boolean(_) => is(ty, Kind::Boolean),
         GivenItem::Number(q) => is(ty, Kind::Number) && is_exact(q),
         GivenItem::Ratio(q) => is(ty, Kind::Ratio) && is_exact(q),
     }
 }
 
-fn element_has_shape(values: &[GivenItem], ty: &Ty, i: usize) -> bool {
+fn element_has_shape(program: &Program, values: &[GivenItem], ty: &Ty, i: usize) -> bool {
     match &values[i] {
+        GivenItem::Magnitude(q, unit) => {
+            is_exact(q) && magnitude_has_shape(program, *unit, &ty.base)
+        }
         GivenItem::Boolean(_) => is_element(ty, Kind::Boolean),
         GivenItem::Number(q) => is_element(ty, Kind::Number) && is_exact(q),
         GivenItem::Ratio(q) => is_element(ty, Kind::Ratio) && is_exact(q),
     }
 }
 
-fn elements_have_shape(values: &[GivenItem], ty: &Ty) -> bool {
+fn elements_have_shape(program: &Program, values: &[GivenItem], ty: &Ty) -> bool {
     let mut all = true;
     let mut i = 0;
     while i < values.len() && all {
-        all = element_has_shape(values, ty, i);
+        all = element_has_shape(program, values, ty, i);
         i += 1;
     }
     all
 }
 
 /// The value has the shape of the type (7.2).
-fn has_shape(value: &Given, ty: &Ty) -> bool {
+fn has_shape(program: &Program, value: &Given, ty: &Ty) -> bool {
     match value {
-        Given::Item(item) => item_has_shape(item, ty),
+        Given::Item(item) => item_has_shape(program, item, ty),
         Given::List(items) => {
-            has_item_elements(ty) && items.len() <= length(ty) && elements_have_shape(items, ty)
+            has_item_elements(ty)
+                && items.len() <= length(ty)
+                && elements_have_shape(program, items, ty)
         }
         Given::Rows(rows) => row_definition(ty).is_some() && rows.len() <= length(ty),
     }
@@ -87,10 +113,15 @@ fn is_bound(program: &Program, application: Option<usize>, x: usize) -> bool {
     }
 }
 
-fn value_fits(value: &Option<Given>, parameter: &Parameter, bound: bool) -> bool {
+fn value_fits(
+    program: &Program,
+    value: &Option<Given>,
+    parameter: &Parameter,
+    bound: bool,
+) -> bool {
     match value {
         None => true,
-        Some(value) => !bound && has_shape(value, &parameter.declared),
+        Some(value) => !bound && has_shape(program, value, &parameter.declared),
     }
 }
 
@@ -111,6 +142,7 @@ fn check_value(
     x: usize,
 ) -> Option<Fault> {
     if value_fits(
+        program,
         &part.values[x],
         &definition.parameters[x],
         is_bound(program, owner.application, x),

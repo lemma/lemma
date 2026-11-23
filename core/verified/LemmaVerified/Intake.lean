@@ -140,7 +140,7 @@ theorem applications_premise {p : Program} (h : ∀ site, failing p site = none)
 theorem premises_of {p : Program} (h : ∀ site, failing p site = none) : Premises p := by
   have hr : RootScoped p := (firstOf_none (h .Program)).1
   have hd : ∀ definition ∈ p.definitions.val, ∃ d : Usize,
-      DefinitionScoped p d definition ∧ DefinitionTyped p d definition := by
+      DefinitionScoped p d definition ∧ DefinitionTyped p definition := by
     intro definition hd
     obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hd
     obtain ⟨u, hu⟩ := exists_index p.definitions (List.getElem?_eq_some_iff.mp hi).1
@@ -154,7 +154,7 @@ theorem premises_of {p : Program} (h : ∀ site, failing p site = none) : Premis
     exact applications_premise h hl
   · intro definition hm parameter hx d' hd'
     obtain ⟨d, -, hdt⟩ := hd definition hm
-    obtain ⟨callee, hc, -⟩ := (hdt.1 parameter hx).2.2.1 d' hd'
+    obtain ⟨callee, hc, -⟩ := (hdt.1 parameter hx).2.2.2.1 d' hd'
     exact (List.getElem?_eq_some_iff.mp hc).1
 
 /-! ## Parts -/
@@ -164,8 +164,50 @@ def Valid (p : Program) (owner : intake.Owner) : Prop :=
   (∀ d, owner.definition = some d → d.val < p.definitions.val.length) ∧
   ∀ e, owner.application = some e → e.val < p.terms.val.length
 
-theorem item_has_shape_spec (g : GivenItem) (ty : Ty) :
-    intake.item_has_shape g ty ⦃ b => b = true ↔ ty.list = none ∧ ItemShape g ty.base ⦄ := by
+theorem is_given_unit_spec (p : Program) (m : MeasureType) (u : Usize) :
+    intake.is_given_unit p m u ⦃ b => b = true ↔ UnitOfType p m u ⦄ := by
+  unfold intake.is_given_unit UnitOfType
+  dsimp only
+  refine spec_mono (and_spec (is_among_spec _ u) (Q := m.family.val < p.families.val.length ∧
+    (IsBy m.owned ∨ IsLiteralUnit p m.family u)) fun _ => ?_) fun r hr => ?_
+  · have hlt : m.family < alloc.vec.Vec.len p.families ↔ m.family.val < p.families.val.length := by
+      constructor <;> intro h <;> scalar_tac
+    split_ifs with h
+    · have h' := hlt.mp h
+      step with is_by_spec m.owned as ⟨b, hb⟩
+      split_ifs with hby
+      · simp only [spec_ok, true_iff]
+        exact ⟨h', .inl (hb.mp hby)⟩
+      · step as ⟨family, hf⟩
+        refine spec_mono (is_literal_unit_spec family u) fun r hr => ?_
+        have hn : ¬ IsBy m.owned := fun hm => hby (hb.mpr hm)
+        rw [hr, hf]
+        simp [IsLiteralUnit, unitOf, h', hn]
+    · simp only [spec_ok, Bool.false_eq_true, false_iff]
+      exact fun hx => h (hlt.mpr hx.1)
+  · rw [hr, deref_val]
+
+theorem exact_of_magnitude {p : Program} {q : rationals.Rational} {u : Usize} {T : Base}
+    (h : ItemShape p (.Magnitude q u) T) : Exact q := by
+  cases h; assumption
+
+theorem magnitude_has_shape_spec (p : Program) (q : rationals.Rational) (u : Usize) (T : Base)
+    (he : Exact q) : intake.magnitude_has_shape p u T
+      ⦃ b => b = true ↔ ItemShape p (.Magnitude q u) T ⦄ := by
+  unfold intake.magnitude_has_shape types.base_measure
+  cases T with
+  | Measure m =>
+    simp only [bind_ok]
+    refine spec_mono (is_given_unit_spec p m u) fun r hr => ?_
+    rw [hr]
+    exact ⟨fun h => .magnitude he h, fun | .magnitude _ h => h⟩
+  | _ =>
+    simp only [bind_ok, spec_ok, Bool.false_eq_true, false_iff]
+    intro h
+    cases h
+
+theorem item_has_shape_spec (p : Program) (g : GivenItem) (ty : Ty) :
+    intake.item_has_shape p g ty ⦃ b => b = true ↔ ty.list = none ∧ ItemShape p g ty.base ⦄ := by
   have hk : ∀ k, kindOfType ty = some k ↔ ty.list = none ∧ baseKind ty.base = some k := by
     intro k
     unfold kindOfType
@@ -184,13 +226,21 @@ theorem item_has_shape_spec (g : GivenItem) (ty : Ty) :
     refine spec_mono (and_spec (is_spec ty _) fun _ => is_exact_spec q) fun r hr => ?_
     rw [hr, hk]
     exact ⟨fun h => ⟨h.1.1, .ratio h.1.2 h.2⟩, fun | ⟨h, .ratio hb he⟩ => ⟨⟨h, hb⟩, he⟩⟩
+  | Magnitude q u =>
+    simp only [isNone_iff]
+    refine guard_spec fun hl => ?_
+    refine spec_mono (and_spec (is_exact_spec q) fun he =>
+      magnitude_has_shape_spec p q u ty.base he) fun r hr => ?_
+    rw [hr]
+    exact ⟨fun h => h.2, fun h => ⟨exact_of_magnitude h, h⟩⟩
 
-theorem elements_have_shape_spec (values : Slice GivenItem) (ty : Ty) (hl : ty.list ≠ none) :
-    intake.elements_have_shape values ty
-      ⦃ b => b = true ↔ ∀ i ∈ values.val, ItemShape i ty.base ⦄ := by
+theorem elements_have_shape_spec (p : Program) (values : Slice GivenItem) (ty : Ty)
+    (hl : ty.list ≠ none) :
+    intake.elements_have_shape p values ty
+      ⦃ b => b = true ↔ ∀ i ∈ values.val, ItemShape p i ty.base ⦄ := by
   unfold intake.elements_have_shape intake.elements_have_shape_loop
-  refine all_elements_spec values (intake.element_has_shape values ty) (fun i hi => ?_)
-    (intake.elements_have_shape_loop.body values ty) fun _ _ => rfl
+  refine all_elements_spec values (intake.element_has_shape p values ty) (fun i hi => ?_)
+    (intake.elements_have_shape_loop.body p values ty) fun _ _ => rfl
   unfold intake.element_has_shape
   step as ⟨g, hg⟩
   rw [← hg]
@@ -207,30 +257,35 @@ theorem elements_have_shape_spec (values : Slice GivenItem) (ty : Ty) (hl : ty.l
     refine spec_mono (and_spec (is_element_spec ty _) fun _ => is_exact_spec q) fun r hr => ?_
     rw [hr]
     exact ⟨fun h => .ratio h.1.2 h.2, fun | .ratio hb he => ⟨⟨hl, hb⟩, he⟩⟩
+  | Magnitude q u =>
+    refine spec_mono (and_spec (is_exact_spec q) fun he =>
+      magnitude_has_shape_spec p q u ty.base he) fun r hr => ?_
+    rw [hr]
+    exact ⟨fun h => h.2, fun h => ⟨exact_of_magnitude h, h⟩⟩
 
 @[step]
-theorem has_shape_spec (g : Given) (ty : Ty) :
-    intake.has_shape g ty ⦃ b => b = true ↔ Shape g ty ⦄ := by
+theorem has_shape_spec (p : Program) (g : Given) (ty : Ty) :
+    intake.has_shape p g ty ⦃ b => b = true ↔ Shape p g ty ⦄ := by
   unfold intake.has_shape
   cases g with
   | Item i =>
-    refine spec_mono (item_has_shape_spec i ty) fun r hr => ?_
+    refine spec_mono (item_has_shape_spec p i ty) fun r hr => ?_
     rw [hr]
     exact ⟨fun h => .item h.1 h.2, fun | .item h1 h2 => ⟨h1, h2⟩⟩
   | List is =>
-    have hrest : ty.list ≠ none ∧ baseKind ty.base ≠ none →
+    have hrest : ty.list ≠ none ∧ (baseKind ty.base ≠ none ∨ measureOf ty ≠ none) →
         (do
           let i1 ← types.length ty
           if alloc.vec.Vec.len is ≤ i1 then
-            intake.elements_have_shape (alloc.vec.Vec.deref is) ty
+            intake.elements_have_shape p (alloc.vec.Vec.deref is) ty
           else ok false) ⦃ b => b = true ↔ is.val.length ≤ lengthOf ty ∧
-            ∀ i ∈ is.val, ItemShape i ty.base ⦄ := by
+            ∀ i ∈ is.val, ItemShape p i ty.base ⦄ := by
       intro hl
       step with length_spec ty as ⟨n, hn⟩
       have hle : alloc.vec.Vec.len is ≤ n ↔ is.val.length ≤ lengthOf ty := by
         rw [← hn]
         constructor <;> intro h <;> scalar_tac
-      refine spec_mono (guard_spec fun _ => elements_have_shape_spec _ ty hl.1) fun r hr => ?_
+      refine spec_mono (guard_spec fun _ => elements_have_shape_spec p _ ty hl.1) fun r hr => ?_
       rw [hr, hle, deref_val]
     refine spec_mono (and_spec (has_item_elements_spec ty) hrest) fun r hr => ?_
     rw [hr]
@@ -276,9 +331,9 @@ theorem is_bound_spec {p : Program} {owner : intake.Owner} (hv : Valid p owner) 
       cases argumentOf application.arguments.val x <;> simp
     | _ => simp [hn', ht]
 
-theorem value_fits_spec (value : Option Given) (parameter : Parameter) (bound : Bool) :
-    intake.value_fits value parameter bound
-      ⦃ b => b = true ↔ ∀ g, value = some g → bound = false ∧ Shape g parameter.declared ⦄ := by
+theorem value_fits_spec (p : Program) (value : Option Given) (parameter : Parameter) (bound : Bool) :
+    intake.value_fits p value parameter bound
+      ⦃ b => b = true ↔ ∀ g, value = some g → bound = false ∧ Shape p g parameter.declared ⦄ := by
   unfold intake.value_fits
   cases value with
   | none => simp
@@ -287,7 +342,7 @@ theorem value_fits_spec (value : Option Given) (parameter : Parameter) (bound : 
     | true => simp
     | false =>
       simp only [Bool.false_eq_true, ite_false]
-      refine spec_mono (has_shape_spec g parameter.declared) fun b hb => ?_
+      refine spec_mono (has_shape_spec p g parameter.declared) fun b hb => ?_
       simp [hb]
 
 theorem check_values_spec {p : Program} {owner : intake.Owner} (hv : Valid p owner)
@@ -297,14 +352,14 @@ theorem check_values_spec {p : Program} {owner : intake.Owner} (hv : Valid p own
       ∀ (x : Usize) (parameter : Parameter) (g : Given),
         definition.parameters.val[x.val]? = some parameter →
         part.values.val[x.val]? = some (some g) →
-        ¬ Binds p owner x ∧ Shape g parameter.declared ⦄ := by
+        ¬ Binds p owner x ∧ Shape p g parameter.declared ⦄ := by
   unfold intake.check_values intake.check_values_loop
   refine spec_mono (fault_loop_spec (alloc.vec.Vec.len definition.parameters)
     (intake.check_value p definition part owner n)
     (P := fun i => ∀ (x : Usize) (parameter : Parameter) (g : Given), x.val = i →
         definition.parameters.val[x.val]? = some parameter →
         part.values.val[x.val]? = some (some g) →
-        ¬ Binds p owner x ∧ Shape g parameter.declared) ?_
+        ¬ Binds p owner x ∧ Shape p g parameter.declared) ?_
     (intake.check_values_loop.body p definition part owner n) fun _ _ => rfl) fun r hr => ?_
   · intro x hx
     have hx' : x.val < definition.parameters.val.length := by scalar_tac
@@ -312,7 +367,7 @@ theorem check_values_spec {p : Program} {owner : intake.Owner} (hv : Valid p own
     step as ⟨value, hvalue⟩
     step as ⟨parameter, hparameter⟩
     step with is_bound_spec hv x as ⟨b, hb⟩
-    step with value_fits_spec as ⟨r, hr⟩
+    step with value_fits_spec p as ⟨r, hr⟩
     have h1 : definition.parameters.val[x.val]? = some parameter := by
       rw [hparameter]; exact List.getElem?_eq_getElem hx'
     have h2 : part.values.val[x.val]? = some value := by
@@ -321,7 +376,7 @@ theorem check_values_spec {p : Program} {owner : intake.Owner} (hv : Valid p own
     have key : r = true ↔ ∀ (y : Usize) (parameter : Parameter) (g : Given), y.val = x.val →
         definition.parameters.val[y.val]? = some parameter →
         part.values.val[y.val]? = some (some g) →
-        ¬ Binds p owner y ∧ Shape g parameter.declared := by
+        ¬ Binds p owner y ∧ Shape p g parameter.declared := by
       rw [hr]
       constructor
       · intro h y q g hy hq hg

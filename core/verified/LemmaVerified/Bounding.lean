@@ -18,30 +18,52 @@ theorem is_term_sized_spec (terms : Slice Node) (e : Usize) (he : e.val < terms.
   cases n.term <;> simp only [spec_ok, width, decide_eq_true_eq, Nat.zero_le] <;>
     constructor <;> intro h <;> scalar_tac
 
+theorem is_type_sized_spec (T : Ty) : planning.is_type_sized T ⦃ b => b = true ↔
+    lengthOf T ≤ 1048576 ∧ unitCount T ≤ 1048576 ⦄ := by
+  unfold planning.is_type_sized planning.SIZE unitCount
+  step with base_measure_spec T as ⟨o, ho⟩
+  rw [← ho]
+  cases o with
+  | none =>
+    simp only
+    step as ⟨i, hi⟩
+    rw [← hi]
+    simp only [decide_eq_true_eq, Nat.zero_le, and_true]
+    constructor <;> intro h <;> scalar_tac
+  | some m =>
+    simp only
+    step as ⟨i, hi⟩
+    rw [← hi]
+    split_ifs with h
+    · simp only [spec_ok, decide_eq_true_eq]
+      constructor
+      · intro h'; exact ⟨by scalar_tac, by scalar_tac⟩
+      · intro h'; have := h'.2; scalar_tac
+    · simp only [spec_ok, Bool.false_eq_true, false_iff]
+      intro h'; have := h'.1; scalar_tac
+
 theorem is_node_sized_spec (terms : Slice Node) (e : Usize) (he : e.val < terms.val.length) :
     planning.is_node_sized terms e ⦃ b => b = true ↔
-      width terms.val[e.val].term ≤ 1048576 ∧ lengthOf terms.val[e.val].ty ≤ 1048576 ⦄ := by
-  unfold planning.is_node_sized planning.SIZE
+      width terms.val[e.val].term ≤ 1048576 ∧ lengthOf terms.val[e.val].ty ≤ 1048576 ∧
+        unitCount terms.val[e.val].ty ≤ 1048576 ⦄ := by
+  unfold planning.is_node_sized
   have h1 := is_term_sized_spec terms e he
   step with h1 as ⟨b, hb⟩
   split_ifs with h
   · step as ⟨n, hn⟩
-    step as ⟨i, hi⟩
-    rw [← hb, ← hn, ← hi]
-    simp only [decide_eq_true_eq]
-    constructor
-    · intro h'; exact ⟨h, by scalar_tac⟩
-    · intro h'; have := h'.2; scalar_tac
+    refine spec_mono (is_type_sized_spec n.ty) fun r hr => ?_
+    rw [hr, ← hb, ← hn]
+    exact ⟨fun h' => ⟨h, h'⟩, fun h' => h'.2⟩
   · simp only [spec_ok, Bool.false_eq_true, false_iff]
     intro h'; exact h (hb.mpr h'.1)
 
 @[step]
 theorem are_terms_sized_spec (terms : Slice Node) :
-    planning.are_terms_sized terms ⦃ b => b = true ↔
-      ∀ n ∈ terms.val, width n.term ≤ 1048576 ∧ lengthOf n.ty ≤ 1048576 ⦄ := by
+    planning.are_terms_sized terms ⦃ b => b = true ↔ ∀ n ∈ terms.val,
+      width n.term ≤ 1048576 ∧ lengthOf n.ty ≤ 1048576 ∧ unitCount n.ty ≤ 1048576 ⦄ := by
   unfold planning.are_terms_sized planning.are_terms_sized_loop
   exact all_elements_spec terms (planning.is_node_sized terms)
-    (P := fun n => width n.term ≤ 1048576 ∧ lengthOf n.ty ≤ 1048576)
+    (P := fun n => width n.term ≤ 1048576 ∧ lengthOf n.ty ≤ 1048576 ∧ unitCount n.ty ≤ 1048576)
     (fun e he => is_node_sized_spec terms e he) (planning.are_terms_sized_loop.body terms)
     fun _ _ => rfl
 
@@ -103,18 +125,20 @@ theorem are_definitions_sized_spec (definitions : Slice Definition) :
 theorem is_sized_spec (p : Program) : planning.is_sized p ⦃ b => b = true ↔ Sized p ⦄ := by
   unfold planning.is_sized planning.SIZE
   dsimp only
-  split_ifs with h1 h2 h3 h4
+  split_ifs with h1 h2 h3 h4 h5
   · step as ⟨a, ha⟩
-    split_ifs with h5
+    split_ifs with h6
     · step as ⟨b, hb⟩
       rw [hb, deref_val]
       rw [deref_val] at ha
       constructor
       · intro h
-        exact ⟨by scalar_tac, by scalar_tac, by scalar_tac, by scalar_tac, ha.mp h5, h⟩
+        exact ⟨by scalar_tac, by scalar_tac, by scalar_tac, by scalar_tac, ha.mp h6, by scalar_tac, h⟩
       · intro h; exact h.parameters
     · simp only [spec_ok, Bool.false_eq_true, false_iff]
-      intro h; exact h5 (ha.mpr (by rw [deref_val]; exact h.widths))
+      intro h; exact h6 (ha.mpr (by rw [deref_val]; exact h.widths))
+  · simp only [spec_ok, Bool.false_eq_true, false_iff]
+    intro h; have := h.families; scalar_tac
   · simp only [spec_ok, Bool.false_eq_true, false_iff]
     intro h; have := h.implicits; scalar_tac
   · simp only [spec_ok, Bool.false_eq_true, false_iff]
@@ -212,7 +236,7 @@ theorem countable {p : Program} (hsz : Sized p) (hpr : ∀ site, failing p site 
     obtain ⟨u, rfl⟩ := exists_index p.definitions hi
     have := hpr (.Definition u)
     simp only [failing, List.getElem?_eq_getElem hi] at this
-    obtain ⟨-, -, hrows, -⟩ := (firstOf_none.mp this).2.2.1 x hx
+    obtain ⟨-, -, -, hrows, -⟩ := (firstOf_none.mp this).2.2.1 x hx
     obtain ⟨callee, hcallee, -⟩ := hrows d hrow
     exact (List.getElem?_eq_some_iff.mp hcallee).1
 

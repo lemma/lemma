@@ -403,6 +403,9 @@ theorem refine_spec
       | Elements s =>
         obtain ⟨each, ts, ks, he, -⟩ := hst
         simp [ht] at he
+      | Headed w =>
+        obtain ⟨ps, hh, -⟩ := hst
+        simp [ht, HeadedAt] at hh
 
 /-- A parameter that is refined has read its source. -/
 theorem refining_read
@@ -439,6 +442,20 @@ theorem refining_read
   rw [hs.raw] at this
   simp [fixed] at this
 
+/-- The entry of a veto term has no value. -/
+theorem entry_veto (hok : TableIs plan request pending t) {e : Entry} (he : e ∈ t.entries.val)
+    (hv : IsVeto plan.program e.place.term) {key : Key} {T : Ty} :
+    OutcomeIs plan.program t.frames.val key e.analysis.outcome T := by
+  obtain ⟨n, k, m, hn, hnt⟩ := hv
+  obtain ⟨n', hn', places, -, hrule⟩ := hok.ruled e he
+  rw [hn] at hn'
+  obtain rfl := Option.some.inj hn'
+  have hr := hrule _ hok.agree
+  simp only [hnt, Rule] at hr
+  intro v hv
+  have := congrArg Reading.outcome hr.1
+  cases k <;> simp [reading, out, hv, Rules.veto, fixed] at this
+
 theorem refine_term_spec
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
     (ht : node.term = .Parameter x) {s : Source}
@@ -461,6 +478,7 @@ theorem refine_term_spec
     | Elements s =>
       obtain ⟨each, ts, ks, he, -⟩ := hst
       simp [ht] at he
+    | Headed _ => rfl
   | some u =>
     obtain ⟨e, he, hep⟩ := ho
     have hmem := List.mem_of_getElem? he
@@ -474,7 +492,9 @@ theorem refine_term_spec
     step as ⟨rs, hrs⟩
     refine refine_spec h ht ⟨h.at_.ok.wf e' hmem, ?_, ?_, [(s.place, true)], ?_,
       fun α hag => ?_⟩ hst
-    · exact entry_typed h.at_.ok hmem (hep ▸ hs.typed) (hep ▸ hs.below) (hep ▸ hs.same)
+    · rcases hs.typed with hT | hV
+      · exact entry_typed h.at_.ok hmem (hep ▸ hT) (hep ▸ hs.below) (hep ▸ hs.same)
+      · exact entry_veto h.at_.ok hmem (hep ▸ hV)
     · simp [hrs]
     · have := (Reads.nil t.entries.val).push he true
       rw [hep] at this

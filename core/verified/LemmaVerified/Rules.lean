@@ -1419,7 +1419,8 @@ def OfFamily (op : Operator) (count : Nat) : Prop :=
 
 /-- 4.2: two measure types have a unit to meet at. -/
 def Meet (p : Program) (a b : MeasureType) : Prop :=
-  a.family = b.family ∧ ∃ u ∈ a.units.val, u ∈ b.units.val ∧
+  a.family = b.family ∧ a.family.val < p.families.val.length ∧
+  ∃ u ∈ a.units.val, u ∈ b.units.val ∧
     ((IsBy a.owned ∧ IsBy b.owned) ∨ IsLiteralUnit p a.family u)
 
 /-- 6.3: the operator takes the bases of the operands to a number. -/
@@ -1591,8 +1592,9 @@ def DefinitionRanked (p : Program) (definition : Definition) : Prop :=
 def ParameterTyped (p : Program) (scope : Usize) (x : Parameter) : Prop :=
   WellFormedType p scope x.declared ∧
   (Rowless x.declared ∨ (x.declared.list ≠ none ∧ x.default = none)) ∧
-  (∀ m path, measureOf x.declared = some m → m.owned = .By path → ∃ e, x.owner = some e ∧
-    HasScope p e scope ∧ OwnerSpells p e path) ∧
+  (∀ m, measureOf x.declared = some m →
+    (∀ path, m.owned = .By path → ∃ e, x.owner = some e ∧ HasScope p e scope ∧
+      OwnerSpells p e path) ∧ (¬ IsBy m.owned → x.owner = none)) ∧
   (∀ d', rowDefinition x.declared = some d' → ∃ callee,
     p.definitions.val[d'.val]? = some callee ∧ Provided callee []) ∧
   (∃ v, variablesOf p x.scope = [v] ∧ Subtype x.declared v.declared) ∧

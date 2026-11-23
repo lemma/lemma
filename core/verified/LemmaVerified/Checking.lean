@@ -10,6 +10,64 @@ namespace Lemma.Proofs
 
 open programs Rules
 
+/-- A loop that checks every element of a vector. -/
+theorem each_vec_spec {α : Type} (v : alloc.vec.Vec α) (g : α → Result Bool) {P : α → Prop}
+    (hg : ∀ a ∈ v.val, g a ⦃ b => b = true ↔ P a ⦄) (f : Usize → Result Bool)
+    (hf : ∀ i, f i = do
+      let a ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice α) v i
+      g a)
+    (body : Bool → Usize → Result (ControlFlow (Bool × Usize) Bool))
+    (hbody : ∀ all i, body all i =
+      if i < alloc.vec.Vec.len v then
+        if all = true then do
+          let all1 ← f i
+          let i1 ← i + 1#usize
+          ok (cont (all1, i1))
+        else ok (done all)
+      else ok (done all)) :
+    loop (fun x => match x with | (all, i) => body all i) (true, 0#usize)
+      ⦃ r => r = true ↔ ∀ a ∈ v.val, P a ⦄ := by
+  refine spec_mono (all_loop_spec (alloc.vec.Vec.len v) f
+    (P := fun i => ∀ h : i < v.val.length, P v.val[i]) (fun i hi => ?_) body hbody) fun b hb => ?_
+  · have hi' : i.val < v.val.length := by scalar_tac
+    rw [hf, index_eq (List.getElem?_eq_getElem hi'), bind_ok]
+    refine spec_mono (hg _ (List.getElem_mem hi')) fun b hb => ?_
+    rw [hb]
+    exact ⟨fun h _ => h, fun h => h hi'⟩
+  · rw [hb, ← forall_getElem]
+    constructor
+    · intro h i hi; exact h i (by simpa using hi) hi
+    · intro h i _ hi; exact h i hi
+
+/-- A loop that looks for an element of a vector. -/
+theorem some_vec_spec {α : Type} (v : alloc.vec.Vec α) (g : α → Result Bool) {P : α → Prop}
+    (hg : ∀ a ∈ v.val, g a ⦃ b => b = true ↔ P a ⦄) (f : Usize → Result Bool)
+    (hf : ∀ i, f i = do
+      let a ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice α) v i
+      g a)
+    (body : Bool → Usize → Result (ControlFlow (Bool × Usize) Bool))
+    (hbody : ∀ any i, body any i =
+      if i < alloc.vec.Vec.len v then
+        if any = true then ok (done any)
+        else do
+          let any1 ← f i
+          let i1 ← i + 1#usize
+          ok (cont (any1, i1))
+      else ok (done any)) :
+    loop (fun x => match x with | (any, i) => body any i) (false, 0#usize)
+      ⦃ r => r = true ↔ ∃ a ∈ v.val, P a ⦄ := by
+  refine spec_mono (any_loop_spec (alloc.vec.Vec.len v) f
+    (P := fun i => ∃ h : i < v.val.length, P v.val[i]) (fun i hi => ?_) body hbody) fun b hb => ?_
+  · have hi' : i.val < v.val.length := by scalar_tac
+    rw [hf, index_eq (List.getElem?_eq_getElem hi'), bind_ok]
+    refine spec_mono (hg _ (List.getElem_mem hi')) fun b hb => ?_
+    rw [hb]
+    exact ⟨fun h => ⟨hi', h⟩, fun h => h.2⟩
+  · rw [hb, ← exists_getElem]
+    constructor
+    · rintro ⟨i, -, h⟩; exact ⟨i, h⟩
+    · rintro ⟨i, h, hp⟩; exact ⟨i, by simpa using h, h, hp⟩
+
 /-! ## The operator table (8.2) -/
 
 /-- 8.2 as a function. -/
@@ -208,46 +266,43 @@ theorem has_kind_spec (p : Program) (e : Usize) (k : Kind) :
 @[simp] theorem definition_of_eq (s : Scope) : checking.definition_of s = ok (definitionOf s) := by
   cases s <;> rfl
 
-/-- The definition of a scope, as an index. -/
-def scopeIndex (p : Program) (scope : Usize) : Option Usize :=
-  (p.scopes.val[scope.val]?).bind fun s =>
-    (definitionOf s).filter fun d => d.val < p.definitions.val.length
-
 @[step]
 theorem valid_definition_spec (p : Program) (scope : Usize) :
-    checking.valid_definition p scope ⦃ r => r = scopeIndex p scope ⦄ := by
-  unfold checking.valid_definition scopeIndex
+    checking.valid_definition p scope ⦃ r => r = definitionIn p scope ⦄ := by
+  unfold checking.valid_definition definitionIn
   simp only
   split_ifs with h
   · have hi : scope.val < p.scopes.val.length := by scalar_tac
     step as ⟨s, hs⟩
     rw [List.getElem?_eq_getElem hi, ← hs]
-    simp only [definition_of_eq, checking.below, Option.bind_some, bind_ok]
+    simp only [definition_of_eq, checking.below, bind_ok, Option.bind_eq_bind, Option.bind_some]
     cases definitionOf s with
     | none => simp
     | some d =>
       change (if d < p.definitions.len then ok (some d) else ok none) ⦃ _ ⦄
-      split_ifs with hd
-      · have : d.val < p.definitions.val.length := by scalar_tac
-        simp [Option.filter, this]
-      · have : ¬ d.val < p.definitions.val.length := by scalar_tac
-        simp [Option.filter, this]
+      rw [Option.bind_some]
+      split_ifs with hd hd' hd'
+      · simp
+      · scalar_tac
+      · scalar_tac
+      · simp
   · have hi : p.scopes.val.length ≤ scope.val := by scalar_tac
     simp [List.getElem?_eq_none hi]
 
-theorem scopeIndex_some {p : Program} {scope d : Usize} (h : scopeIndex p scope = some d) :
+theorem definitionIn_some {p : Program} {scope d : Usize} (h : definitionIn p scope = some d) :
     ∃ definition, p.definitions.val[d.val]? = some definition ∧
       scopeDefinition p scope = some definition := by
-  unfold scopeIndex at h
+  unfold definitionIn at h
   obtain ⟨s, hs, h⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨h, hd⟩ := Option.filter_eq_some_iff.mp h
-  have hd : d.val < p.definitions.val.length := by simpa using hd
+  obtain ⟨d', hd', h⟩ := Option.bind_eq_some_iff.mp h
+  split_ifs at h with hd
+  obtain rfl := Option.some.inj h
   refine ⟨_, List.getElem?_eq_getElem hd, ?_⟩
-  simp [scopeDefinition, hs, h, hd]
+  simp [scopeDefinition, hs, hd', hd]
 
-theorem scopeIndex_none {p : Program} {scope : Usize} (h : scopeIndex p scope = none) :
+theorem definitionIn_none {p : Program} {scope : Usize} (h : definitionIn p scope = none) :
     scopeDefinition p scope = none := by
-  unfold scopeIndex at h
+  unfold definitionIn at h
   unfold scopeDefinition
   cases hs : p.scopes.val[scope.val]? with
   | none => simp
@@ -255,8 +310,7 @@ theorem scopeIndex_none {p : Program} {scope : Usize} (h : scopeIndex p scope = 
     rw [hs] at h
     cases hd : definitionOf s with
     | none => simp [hd]
-    | some d =>
-      simpa [hd, Option.filter] using h
+    | some d => simpa [hd] using h
 
 /-! ## Fields (5.1) -/
 
@@ -493,14 +547,14 @@ theorem are_labels_distinct_spec {d : Definition} (hd : FieldsSized d) :
     · intro h l _ hl
       exact ⟨hl, by simp, fun j hj => by simpa using h j l (by omega) hl hj⟩
 
-/-- The term that binds a parameter. -/
+/-- The argument that binds a parameter. -/
 @[step]
 theorem find_argument_spec (arguments : Slice Argument) (x : Usize) :
     checking.find_argument arguments x ⦃ r => r = argumentOf arguments.val x ⦄ := by
   unfold checking.find_argument checking.find_argument_loop
   refine spec_mono (find_loop_spec (Slice.len arguments) (checking.argument_at arguments x)
     (g := fun i => (arguments.val[i]?).bind fun a =>
-      if a.parameter = x then some a.term else none) (fun i hi => ?_)
+      if a.parameter = x then some a else none) (fun i hi => ?_)
     (checking.find_argument_loop.body arguments x) fun _ _ => rfl) fun r hr => ?_
   · have hi' : i.val < arguments.val.length := by scalar_tac
     unfold checking.argument_at
@@ -508,8 +562,8 @@ theorem find_argument_spec (arguments : Slice Argument) (x : Usize) :
     rw [List.getElem?_eq_getElem hi', Option.bind_some, ← ha]
     split_ifs <;> simp
   · have hl : (Slice.len arguments).val = arguments.val.length := by scalar_tac
-    rw [hr, hl, findSome_range, argumentOf, ← findSome_if]
-    simp
+    rw [hr, hl, findSome_range, argumentOf]
+    simpa using findSome_if arguments.val (fun a => decide (a.parameter = x)) id
 
 /-! ## Scopes (6.1) -/
 
@@ -837,12 +891,29 @@ theorem scope_last_spec (p : Program) (scope : Usize) : checking.scope_last p sc
   · step as ⟨k, hk⟩
     omega
 
+theorem total_scoped_spec (p : Program) (total : Total) (outer : Usize) :
+    checking.total_scoped p total outer ⦃ b => b = true ↔
+      match total with
+      | .Amount _ => True
+      | .Loose family => family.val < p.families.val.length
+      | .Owned family o => family.val < p.families.val.length ∧ HasScope p o outer ⦄ := by
+  unfold checking.total_scoped
+  cases total with
+  | Amount kind => simp
+  | Loose family => simp [UScalar.lt_equiv]
+  | Owned family o =>
+    refine spec_mono (guard_spec fun _ => has_scope_spec p o outer) fun b hb => ?_
+    rw [hb]
+    simp only [UScalar.lt_equiv, alloc.vec.Vec.len_val]
+
 theorem operator_scoped_spec (p : Program) (op : ListOperator) (scope outer : Usize)
     (hl : (variablesOf p scope).length = (variablesOf p outer).length + 1) :
-    checking.operator_scoped p op scope ⦃ b => b = true ↔
+    checking.operator_scoped p op outer scope ⦃ b => b = true ↔
       match op with
       | .Find y => HasScope p y scope ∧ ∃ node k, p.terms.val[y.val]? = some node ∧
           node.term = .Binder k ∧ k.val = (variablesOf p outer).length
+      | .Sum (.Loose family) => family.val < p.families.val.length
+      | .Sum (.Owned family o) => family.val < p.families.val.length ∧ HasScope p o outer
       | _ => True ⦄ := by
   unfold checking.operator_scoped
   cases op with
@@ -859,6 +930,10 @@ theorem operator_scoped_spec (p : Program) (op : ListOperator) (scope outer : Us
     · rintro ⟨node', k, hn', ht, hv⟩
       obtain rfl := Option.some.inj hn'
       rw [ht, (UScalar.eq_equiv k n).mpr (hv.trans hk.symm)]
+  | Sum total =>
+    refine spec_mono (total_scoped_spec p total outer) fun b hb => ?_
+    rw [hb]
+    cases total <;> exact Iff.rfl
   | _ => simp
 
 /-- 6.1, for a list operator. -/
@@ -873,6 +948,8 @@ theorem each_scoped_spec (p : Program) (e outer : Usize) (each : Each) {s : Scop
         match each.operator with
         | .Find y => HasScope p y each.scope ∧ ∃ node k, p.terms.val[y.val]? = some node ∧
             node.term = .Binder k ∧ k.val = (variablesOf p outer).length
+        | .Sum (.Loose family) => family.val < p.families.val.length
+        | .Sum (.Owned family o) => family.val < p.families.val.length ∧ HasScope p o outer
         | _ => True) fun _ => ?_) fun b hb => ?_
   · step with variable_count_spec as ⟨n, hn⟩
     step with variable_count_spec as ⟨m, hm⟩
@@ -883,7 +960,7 @@ theorem each_scoped_spec (p : Program) (e outer : Usize) (each : Each) {s : Scop
           scalar_tac
         refine spec_mono (operator_scoped_spec p each.operator each.scope outer hl) fun b hb => ?_
         rw [hb]
-        simp [hl]
+        simp only [hl, true_and]
       · have hl : ¬ (variablesOf p each.scope).length = (variablesOf p outer).length + 1 := by
           scalar_tac
         simp [hl]
@@ -892,7 +969,7 @@ theorem each_scoped_spec (p : Program) (e outer : Usize) (each : Each) {s : Scop
       simp [hl]
   · rw [hb, EachScoped]
     simp only [UScalar.lt_equiv]
-    cases each.operator <;> exact Iff.rfl
+    exact Iff.rfl
 
 @[step]
 theorem read_scoped_spec {p : Program} (hs : Sized p) (scope l : Usize) :
@@ -900,10 +977,10 @@ theorem read_scoped_spec {p : Program} (hs : Sized p) (scope l : Usize) :
       scopeDefinition p scope = some definition ∧ l.val < (fields definition).length ⦄ := by
   unfold checking.read_scoped
   step as ⟨o, ho⟩
-  cases h : scopeIndex p scope with
-  | none => rw [ho, h]; simp [scopeIndex_none h]
+  cases h : definitionIn p scope with
+  | none => rw [ho, h]; simp [definitionIn_none h]
   | some d =>
-    obtain ⟨definition, hd, hsd⟩ := scopeIndex_some h
+    obtain ⟨definition, hd, hsd⟩ := definitionIn_some h
     rw [ho, h]
     simp only
     rw [index_usize_eq hd, bind_ok]
@@ -945,29 +1022,58 @@ theorem after_spec {α : Type} (s : Slice α) (i : Usize) (hi : i.val < s.val.le
     simp only [ha, hj', h0, false_or, decide_eq_true_eq]
     scalar_tac
 
-theorem arguments_scoped_spec (p : Program) (xs : Slice Argument) (scope : Usize) :
-    checking.arguments_scoped p xs scope ⦃ b => b = true ↔
-      (∀ a ∈ xs.val, HasScope p a.term scope) ∧
+/-- The argument is literal only if its term is. -/
+theorem is_literal_argument_spec (p : Program) (a : Argument) :
+    checking.is_literal_argument p a ⦃ b => b = true ↔ (a.literal = true →
+      ∃ node q, p.terms.val[a.term.val]? = some node ∧ node.term = .Quantity q) ⦄ := by
+  unfold checking.is_literal_argument
+  cases a.literal with
+  | false => simp
+  | true =>
+    simp only [ite_true, forall_const]
+    refine spec_mono (at_spec p.terms a.term (P := fun node => ∃ q, node.term = .Quantity q)
+      fun node _ => ?_) fun b hb => ?_
+    · unfold checking.is_literal_term
+      cases node.term <;> simp
+    · rw [hb]
+      simp
+
+theorem arguments_scoped_spec (p : Program) (xs : Slice Argument) (scope inner : Usize) :
+    checking.arguments_scoped p xs scope inner ⦃ b => b = true ↔
+      (∀ a ∈ xs.val, HasScope p a.term (if a.literal then inner else scope) ∧
+        (a.literal = true →
+          ∃ node q, p.terms.val[a.term.val]? = some node ∧ node.term = .Quantity q)) ∧
       xs.val.Pairwise (fun a b => a.parameter.val < b.parameter.val) ⦄ := by
   unfold checking.arguments_scoped checking.arguments_scoped_loop
-  refine spec_mono (all_loop_spec (Slice.len xs) (checking.argument_scoped p xs scope)
-    (P := fun i => ∀ h : i < xs.val.length, HasScope p xs.val[i].term scope ∧
+  refine spec_mono (all_loop_spec (Slice.len xs) (checking.argument_scoped p xs scope inner)
+    (P := fun i => ∀ h : i < xs.val.length,
+      HasScope p xs.val[i].term (if xs.val[i].literal then inner else scope) ∧
+      (xs.val[i].literal = true →
+        ∃ node q, p.terms.val[xs.val[i].term.val]? = some node ∧ node.term = .Quantity q) ∧
       (i = 0 ∨ xs.val[i - 1].parameter.val < xs.val[i].parameter.val)) (fun i hi => ?_)
-    (checking.arguments_scoped_loop.body p xs scope) fun _ _ => rfl) fun b hb => ?_
+    (checking.arguments_scoped_loop.body p xs scope inner) fun _ _ => rfl) fun b hb => ?_
   · have hi' : i.val < xs.val.length := by scalar_tac
     unfold checking.argument_scoped
     step as ⟨a, ha⟩
-    rw [ha]
-    refine spec_mono (and_spec (has_scope_spec p _ scope) fun _ =>
-      after_spec xs i hi' (·.parameter)) fun b hb => ?_
+    have hs : checking.argument_scope a scope inner =
+        ok (if a.literal then inner else scope) := by
+      unfold checking.argument_scope
+      split_ifs <;> rfl
+    rw [hs, bind_ok, ha]
+    refine spec_mono (and_spec (has_scope_spec p _ _) fun _ =>
+      and_spec (is_literal_argument_spec p _) fun _ => after_spec xs i hi' (·.parameter))
+      fun b hb => ?_
     rw [hb]
     exact ⟨fun h _ => h, fun h => h hi'⟩
-  · rw [hb, ← ascending_iff, ← forall_getElem xs.val fun a => HasScope p a.term scope]
+  · rw [hb, ← ascending_iff, ← forall_getElem xs.val fun a =>
+      HasScope p a.term (if a.literal then inner else scope) ∧ (a.literal = true →
+        ∃ node q, p.terms.val[a.term.val]? = some node ∧ node.term = .Quantity q)]
     constructor
     · intro h
-      exact ⟨fun i hi => (h i (by simpa using hi) hi).1, fun i hi => (h i (by simpa using hi) hi).2⟩
+      exact ⟨fun i hi => ⟨(h i (by simpa using hi) hi).1, (h i (by simpa using hi) hi).2.1⟩,
+        fun i hi => (h i (by simpa using hi) hi).2.2⟩
     · rintro ⟨h1, h2⟩ i - hi
-      exact ⟨h1 i hi, h2 i hi⟩
+      exact ⟨(h1 i hi).1, (h1 i hi).2, h2 i hi⟩
 
 theorem arguments_exist_spec (callee : Definition) (xs : Slice Argument) :
     checking.arguments_exist callee xs ⦃ b => b = true ↔
@@ -1077,7 +1183,7 @@ theorem apply_scoped_spec {p : Program} (e : Usize) {node : Node} (a : Applicati
   | some callee =>
     rw [index_eq hg]
     have h1 := application_scoped_spec p e s a
-    have h2 := arguments_scoped_spec p (alloc.vec.Vec.deref a.arguments) node.scope
+    have h2 := arguments_scoped_spec p (alloc.vec.Vec.deref a.arguments) node.scope callee.scope
     have h3 := arguments_exist_spec callee (alloc.vec.Vec.deref a.arguments)
     have h4 := providers_scoped_spec p (alloc.vec.Vec.deref a.providers) node.scope
     rw [deref_val] at h2 h3 h4
@@ -1088,9 +1194,9 @@ theorem apply_scoped_spec {p : Program} (e : Usize) {node : Node} (a : Applicati
     simp only [Option.some.injEq, exists_eq_left', ArgumentsScoped]
     constructor
     · rintro ⟨h1, ⟨h2, h3⟩, h4, h5⟩
-      exact ⟨h1, h5, fun x hx => ⟨h2 x hx, h4 x hx⟩, h3⟩
+      exact ⟨h1, h5, fun x hx => ⟨(h2 x hx).1, (h2 x hx).2, h4 x hx⟩, h3⟩
     · rintro ⟨h1, h5, h2, h3⟩
-      exact ⟨h1, ⟨fun x hx => (h2 x hx).1, h3⟩, fun x hx => (h2 x hx).2, h5⟩
+      exact ⟨h1, ⟨fun x hx => ⟨(h2 x hx).1, (h2 x hx).2.1⟩, h3⟩, fun x hx => (h2 x hx).2.2, h5⟩
   | none =>
     step with application_scoped_spec p e s a as ⟨b, hb⟩
     have hn : ¬ ApplicationScoped p e s a := by
@@ -1113,6 +1219,48 @@ theorem forall_parts_choose {d : Usize} {bs : alloc.vec.Vec Branch} {P : Usize �
     · exact (hb b hm).1
     · exact (hb b hm).2
     · simp at h
+
+theorem owner_scoped_spec (p : Program) (owner : Option Usize) (scope : Usize) :
+    checking.owner_scoped p owner scope
+      ⦃ b => b = true ↔ ∀ o ∈ owner.toList, HasScope p o scope ⦄ := by
+  unfold checking.owner_scoped
+  cases owner with
+  | none => simp
+  | some o =>
+    refine spec_mono (has_scope_spec p o scope) fun b hb => ?_
+    simp [hb]
+
+/-- The unit is one of a family of the program. -/
+theorem is_unit_spec (p : Program) (family unit : Usize) :
+    checking.is_unit p family unit ⦃ b => b = true ↔ unitOf p family unit ≠ none ⦄ := by
+  refine spec_mono (at_spec p.families family
+    (P := fun f => unit.val < f.units.val.length) fun f _ => by simp) fun b hb => ?_
+  rw [hb]
+  cases h : p.families.val[family.val]? with
+  | none => simp [unitOf_none h]
+  | some f => simp [unitOf_eq h]
+
+theorem sizing_scoped_spec (p : Program) (sizing : Sizing) (count scope : Usize) :
+    checking.sizing_scoped p sizing count scope ⦃ b => b = true ↔
+      match sizing with
+      | .Keep j => j.val < count.val
+      | .Fresh family owner => family.val < p.families.val.length ∧
+          ∀ o ∈ owner.toList, HasScope p o scope ⦄ := by
+  unfold checking.sizing_scoped
+  cases sizing with
+  | Keep j => simp [UScalar.lt_equiv]
+  | Fresh family owner =>
+    refine spec_mono (guard_spec fun _ => owner_scoped_spec p owner scope) fun b hb => ?_
+    rw [hb]
+    simp only [UScalar.lt_equiv, alloc.vec.Vec.len_val]
+
+theorem forall_parts_sized {op : Operator} {es : alloc.vec.Vec Usize} {sizing : Sizing}
+    {P : Usize → Prop} :
+    (∀ a ∈ parts (.Sized op es sizing), P a) ↔ (∀ a ∈ es.val, P a) ∧
+      match sizing with
+      | .Keep _ => True
+      | .Fresh _ owner => ∀ o ∈ owner.toList, P o := by
+  cases sizing <;> simp [parts, or_imp, forall_and]
 
 /-- 6.1, for one term. -/
 @[step]
@@ -1188,6 +1336,29 @@ theorem is_scoped_spec {p : Program} (hp : Sized p) {e : Usize} {node : Node}
       simp [parts]
     | Implicit g => simp [parts]
     | Veto k m => simp [parts]
+    | Own =>
+      simp only
+      rw [index_eq hs, bind_ok, definition_of_eq, bind_ok]
+      simp [parts, Option.isSome_iff_ne_none]
+    | Quantity q =>
+      refine spec_mono (and_spec (is_unit_spec p q.family q.unit) fun _ =>
+        owner_scoped_spec p q.owner node.scope) fun b hb => ?_
+      rw [hb, and_comm]
+      simp only [parts]
+    | Magnitude m =>
+      refine spec_mono (and_spec (is_unit_spec p m.family m.unit) fun _ =>
+        has_scope_spec p m.measure node.scope) fun b hb => ?_
+      rw [hb, and_comm]
+      simp [parts]
+    | Sized op es sizing =>
+      have h1 := operands_scoped_spec p (alloc.vec.Vec.deref es) node.scope
+      rw [deref_val] at h1
+      refine spec_mono (and_spec h1 fun _ => sizing_scoped_spec p sizing _ node.scope)
+        fun b hb => ?_
+      rw [hb, forall_parts_sized]
+      cases sizing with
+      | Keep j => simp
+      | Fresh family owner => simp only [and_assoc, and_comm (a := family.val < _)]
     | _ => simp [parts]
   · have hl : p.scopes.val.length ≤ node.scope.val := by scalar_tac
     simp [List.getElem?_eq_none hl]
@@ -1308,10 +1479,10 @@ theorem read_check_spec {p : Program} (hp : Sized p) (scope l : Usize)
           P g ⦄ := by
   obtain ⟨o, ho, hx⟩ := spec_imp_exists (valid_definition_spec p scope)
   rw [ho, bind_ok]
-  cases h : scopeIndex p scope with
-  | none => rw [hx, h]; simp [scopeIndex_none h]
+  cases h : definitionIn p scope with
+  | none => rw [hx, h]; simp [definitionIn_none h]
   | some d =>
-    obtain ⟨definition, hd, hsd⟩ := scopeIndex_some h
+    obtain ⟨definition, hd, hsd⟩ := definitionIn_some h
     rw [hx, h]
     obtain ⟨n, hn, hv⟩ := field_count_eq (Sized.fields hp hd)
     simp only [index_eq hd, hn, bind_ok, hsd, Option.some.injEq, exists_and_left, exists_eq_left']
@@ -1471,11 +1642,80 @@ theorem operator_ranked_spec (p : Program) (op : ListOperator) (l : checking.Lev
     checking.operator_ranked p op l ⦃ b => b = true ↔
       match op with
       | .Find y => IsBelow p y (level l)
+      | .Sum (.Owned _ o) => IsBelow p o (level l)
       | _ => True ⦄ := by
   unfold checking.operator_ranked
   cases op with
   | Find y => exact is_below_spec p y l
+  | Sum total =>
+    unfold checking.total_ranked
+    cases total with
+    | Owned family o => exact is_below_spec p o l
+    | _ => simp
   | _ => simp
+
+theorem owner_ranked_spec (p : Program) (owner : Option Usize) (l : checking.Level) :
+    checking.owner_ranked p owner l
+      ⦃ b => b = true ↔ ∀ o, owner = some o → IsBelow p o (level l) ⦄ := by
+  unfold checking.owner_ranked
+  cases owner with
+  | none => simp
+  | some o =>
+    refine spec_mono (is_below_spec p o l) fun b hb => ?_
+    simp [hb]
+
+theorem forall_toList {α : Type} {o : Option α} {P : α → Prop} :
+    (∀ a ∈ o.toList, P a) ↔ ∀ a, o = some a → P a := by
+  cases o <;> simp
+
+theorem sizing_ranked_spec (p : Program) (sizing : Sizing) (l : checking.Level) :
+    checking.sizing_ranked p sizing l ⦃ b => b = true ↔
+      match sizing with
+      | .Keep _ => True
+      | .Fresh _ owner => ∀ o ∈ owner.toList, IsBelow p o (level l) ⦄ := by
+  unfold checking.sizing_ranked
+  cases sizing with
+  | Keep j => simp
+  | Fresh family owner =>
+    simp only [forall_toList]
+    exact owner_ranked_spec p owner l
+
+/-- 6.2: a dynamic unit has a lower rank. -/
+theorem unit_ranked_at_spec (p : Program) (family u rank : Usize) :
+    checking.unit_ranked_at p family u rank
+      ⦃ b => b = true ↔ UnitRanked p family u rank ⦄ := by
+  unfold checking.unit_ranked_at UnitRanked
+  step with is_unit_spec as ⟨b, hb⟩
+  cases hf : p.families.val[family.val]? with
+  | none =>
+    have : ¬ b = true := by simp [hb, unitOf_none hf]
+    simp [this, unitOf_none hf]
+  | some f =>
+    simp only [unitOf_eq hf] at hb ⊢
+    split_ifs with h
+    · obtain ⟨unit, hu⟩ := Option.ne_none_iff_exists'.mp (hb.mp h)
+      rw [index_usize_eq hf, bind_ok, index_usize_eq hu, bind_ok, hu]
+      unfold checking.unit_ranked
+      cases hs : unit.scale <;> simp [hs, UScalar.lt_equiv]
+    · have hn : f.units.val[u.val]? = none := by
+        by_contra hn
+        exact h (hb.mpr hn)
+      simp [hn]
+
+theorem base_ranked_spec (p : Program) (T : Ty) (rank : Usize) :
+    checking.base_ranked p T rank ⦃ b => b = true ↔ ∀ m, measureOf T = some m →
+      ∀ u ∈ m.units.val, UnitRanked p m.family u rank ⦄ := by
+  unfold checking.base_ranked
+  step as ⟨o, ho⟩
+  rw [← ho]
+  cases o with
+  | none => simp
+  | some m =>
+    simp only [Option.some.injEq, forall_eq']
+    unfold checking.type_units_ranked checking.type_units_ranked_loop
+    exact each_vec_spec m.units (fun u => checking.unit_ranked_at p m.family u rank)
+      (fun u _ => unit_ranked_at_spec p m.family u rank) (checking.type_unit_ranked p m rank)
+      (fun _ => rfl) (checking.type_units_ranked_loop.body p m rank) fun _ _ => rfl
 
 theorem Scoped.each {p : Program} {e : Usize} {node : Node} {each : Each}
     (h : Scoped p e node) (ht : node.term = .Each each) :
@@ -1518,6 +1758,28 @@ theorem is_ranked_spec {p : Program} (hp : Sized p) {e : Usize} {node : Node}
     refine spec_mono h fun b hb _ => ?_
     rw [hb, level_nodeLevel]
     simp [parts, nodeLevel]
+  | Given x =>
+    have h := own_check_spec p node.scope x fun a =>
+      and_spec (owner_ranked_spec p a.owner (nodeLevel node)) fun _ =>
+        base_ranked_spec p a.declared node.rank
+    refine spec_mono h fun b hb _ => ?_
+    rw [hb, level_nodeLevel]
+    simp [parts]
+  | Quantity q =>
+    refine spec_mono (and_spec (owner_ranked_spec p q.owner (nodeLevel node)) fun _ =>
+      unit_ranked_at_spec p q.family q.unit node.rank) fun b hb _ => ?_
+    rw [hb, level_nodeLevel]
+    simp only [parts, forall_toList]
+  | Magnitude m =>
+    refine spec_mono (and_spec (is_below_spec p m.measure (nodeLevel node)) fun _ =>
+      unit_ranked_at_spec p m.family m.unit node.rank) fun b hb _ => ?_
+    rw [hb, level_nodeLevel]
+    simp [parts]
+  | Sized op es sizing =>
+    have h1 := operands_ranked_spec p (alloc.vec.Vec.deref es) (nodeLevel node)
+    rw [deref_val] at h1
+    refine spec_mono (and_spec h1 fun _ => sizing_ranked_spec p sizing _) fun b hb _ => ?_
+    rw [hb, forall_parts_sized, level_nodeLevel, and_true]
   | Read l =>
     unfold checking.read_ranked
     refine spec_mono (read_check_spec hp node.scope l
@@ -1581,43 +1843,60 @@ theorem is_ranked_spec {p : Program} (hp : Sized p) {e : Usize} {node : Node}
 
 /-! ## Types (6.3) -/
 
-theorem fields_typed_spec {p : Program} (hp : Sized p) (ds : Slice Usize) (label : Usize) (T : Ty) :
-    checking.fields_typed p ds label T ⦃ b => b = true ↔ ∀ d ∈ ds.val, ∃ definition f,
-      p.definitions.val[d.val]? = some definition ∧ fieldOf definition label = some f ∧
-      Rules.Subtype f.2.1 T ∧ Rowless T ⦄ := by
-  unfold checking.fields_typed checking.fields_typed_loop
-  simp only [← exists_and_assoc]
-  refine each_spec ds _ (fun d _ => at_spec p.definitions d fun definition hd =>
-      label_check_spec (Sized.fields hp hd) label fun l g hg => ?_)
-    (checking.field_typed p ds label T) (fun _ => rfl)
-    (checking.fields_typed_loop.body p ds label T) fun _ _ => rfl
-  step with field_type_spec hg as ⟨t, ht⟩
-  rw [← ht]
-  exact lifted_fits_spec t T
-
 theorem operand_is_instance_spec (p : Program) (a : Usize) (ds : alloc.vec.Vec Usize) :
     checking.operand_is_instance p a (alloc.vec.Vec.deref ds) ⦃ b => b = true ↔ ∃ operand,
       p.terms.val[a.val]? = some operand ∧ operand.ty.list = none ∧
       BaseFits operand.ty.base (.Instance ds) ⦄ :=
   at_spec p.terms a fun n _ => is_instance_of_spec n.ty ds
 
+/-- 6.3: a term that is a veto, which has no value. -/
+theorem is_veto_at_spec (p : Program) (e : Usize) : checking.is_veto_at p e
+    ⦃ b => b = true ↔ ∃ n k m, p.terms.val[e.val]? = some n ∧ n.term = .Veto k m ⦄ := by
+  refine spec_mono (at_spec p.terms e (P := fun n => ∃ k m, n.term = .Veto k m)
+    fun n _ => ?_) fun b hb => ?_
+  · unfold checking.is_veto_term
+    cases n.term <;> simp
+  · rw [hb]
+    simp
+
+/-- 6.3: what an argument is, for the type of its parameter. -/
+def ArgumentFits (p : Program) (a : Argument) (T : Ty) : Prop :=
+  Rowless T ∧ ((HasType p a.term T ∧ (a.literal = true ∨ Free T)) ∨
+    ∃ n k m, p.terms.val[a.term.val]? = some n ∧ n.term = .Veto k m)
+
+theorem argument_fits_spec (p : Program) (a : Argument) (T : Ty) :
+    checking.argument_fits p a T ⦃ b => b = true ↔ ArgumentFits p a T ⦄ := by
+  unfold checking.argument_fits ArgumentFits
+  step as ⟨b, hb⟩
+  by_cases h : b = true
+  · simp only [h, ite_true, spec_ok, Bool.false_eq_true, false_iff]
+    exact fun hr => hb.mp h hr.1
+  · have hr : Rowless T := by
+      by_contra hr
+      exact h (hb.mpr hr)
+    simp only [h, hr, true_and, Bool.false_eq_true, ite_false]
+    have hv := is_veto_at_spec p a.term
+    step as ⟨c, hc⟩
+    by_cases h1 : c = true
+    · simp only [h1, hc.mp h1, true_and, ite_true]
+      cases a.literal with
+      | true => simp
+      | false =>
+        simp only [Bool.false_eq_true, ite_false, false_or]
+        exact or_spec (is_free_spec T) fun _ => hv
+    · have hf : ¬ HasType p a.term T := fun hf => h1 (hc.mpr hf)
+      simp only [h1, hf, false_and, false_or, Bool.false_eq_true, ite_false]
+      exact hv
+
 theorem arguments_typed_spec (p : Program) (callee : Definition) (xs : Slice Argument) :
     checking.arguments_typed p callee xs ⦃ b => b = true ↔ ∀ a ∈ xs.val, ∃ parameter,
       callee.parameters.val[a.parameter.val]? = some parameter ∧
-      Rowless parameter.declared ∧ HasType p a.term parameter.declared ⦄ := by
+      ArgumentFits p a parameter.declared ⦄ := by
   unfold checking.arguments_typed checking.arguments_typed_loop
-  refine each_spec xs _ (fun a _ => at_spec callee.parameters a.parameter
-      (f := fun parameter => do
-        let b ← types.is_rowless parameter.declared
-        if b = true then do
-          let q ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Parameter)
-            callee.parameters a.parameter
-          checking.has_type p a.term q.declared
-        else ok false) fun parameter hx => ?_)
+  exact each_spec xs _ (fun a _ => at_spec callee.parameters a.parameter fun parameter _ =>
+      argument_fits_spec p a parameter.declared)
     (checking.argument_typed p callee xs) (fun _ => rfl)
     (checking.arguments_typed_loop.body p callee xs) fun _ _ => rfl
-  rw [index_eq hx, bind_ok]
-  exact and_spec (is_rowless_spec _) fun _ => has_type_spec p a.term parameter.declared
 
 @[step]
 theorem providers_typed_spec (p : Program) (bs : Slice Provider) :
@@ -1676,7 +1955,7 @@ theorem apply_typed_spec (p : Program) (a : Application) (T : Ty) :
         Provided callee a.arguments.val ∧
         ∀ x ∈ a.arguments.val, ∃ parameter,
           callee.parameters.val[x.parameter.val]? = some parameter ∧
-          Rowless parameter.declared ∧ HasType p x.term parameter.declared ⦄ := by
+          ArgumentFits p x parameter.declared ⦄ := by
   unfold checking.apply_typed
   cases hg : p.definitions.val[a.definition.val]? with
   | none =>
@@ -1899,233 +2178,5 @@ theorem top_typed_spec (p : Program) (es : Slice Usize) (T : Ty) :
     rintro ⟨a, b, he, -⟩
     have : es.val.length = 2 := by rw [he]; rfl
     scalar_tac
-
-/-- 6.3, primitive, `++` and `top`. -/
-theorem primitive_typed_spec (p : Program) (op : Operator) (es : Slice Usize) (T : Ty) :
-    checking.primitive_typed p op es T ⦃ b => b = true ↔ PrimitiveTyped p op es.val T ⦄ := by
-  unfold checking.primitive_typed
-  cases op with
-  | Append => exact append_typed_spec p es T
-  | Top => exact top_typed_spec p es T
-  | _ => exact table_typed_spec p _ es T
-
-/-- 6.3: a list literal. -/
-theorem list_typed_spec (p : Program) (es : Slice Usize) (T : Ty) :
-    checking.list_typed p es T ⦃ b => b = true ↔ T.list ≠ none ∧ es.val.length ≤ lengthOf T ∧
-      ∀ e ∈ es.val, ∃ n, p.terms.val[e.val]? = some n ∧ ItemFits n.ty T ⦄ := by
-  have h : checking.items_typed p es T ⦃ b => b = true ↔
-      ∀ e ∈ es.val, ∃ n, p.terms.val[e.val]? = some n ∧ ItemFits n.ty T ⦄ := by
-    unfold checking.items_typed checking.items_typed_loop
-    exact each_spec es _ (fun e _ => at_spec p.terms e fun n _ => is_item_of_spec n.ty T)
-      (checking.item_typed p es T) (fun _ => rfl)
-      (checking.items_typed_loop.body p es T) fun _ _ => rfl
-  refine spec_mono (and_spec (fits_in_spec (Slice.len es) T) fun _ => h) fun b hb => ?_
-  rw [hb]
-  simp [and_assoc]
-
-theorem variables_typed_spec (outer inner : Slice Variable) :
-    checking.variables_typed outer inner ⦃ b => b = true ↔
-      Alike (fun v w => Rules.Subtype v.declared w.declared) outer.val inner.val ⦄ := by
-  unfold checking.variables_typed checking.variables_typed_loop
-  exact alike_spec outer inner (fun v w => types.fits v.declared w.declared)
-    (fun v w => type_fits_spec v.declared w.declared)
-    (checking.variable_typed outer inner) (fun _ => rfl)
-    (checking.variables_typed_loop.body outer inner) fun _ _ => rfl
-
-theorem last_typed_spec (T : Ty) (inner : Slice Variable) :
-    checking.last_typed T inner ⦃ b => b = true ↔ ∃ w, inner.val.getLast? = some w ∧
-      ElementFits T w.declared ⦄ :=
-  last_spec inner (fun w => types.element_fits T w.declared) fun w =>
-    element_fits_spec T w.declared
-
-theorem body_typed_spec (p : Program) (T : Ty) (outer scope : Usize) :
-    checking.body_typed p T outer scope ⦃ b => b = true ↔
-      outer.val < p.variables.val.length ∧ scope.val < p.variables.val.length ∧
-      Alike (fun v w => Rules.Subtype v.declared w.declared) (variablesOf p outer)
-        (variablesOf p scope) ∧
-      ∃ w, (variablesOf p scope).getLast? = some w ∧ ElementFits T w.declared ⦄ :=
-  body_check_spec p outer scope variables_typed_spec (last_typed_spec T)
-
-theorem amount_kind_eq (a : Amount) : checking.amount_kind a = ok (amountKind a) := by
-  cases a <;> rfl
-
-theorem has_order_spec (p : Program) (e : Usize) : checking.has_order p e
-    ⦃ b => b = true ↔ ∃ k, Ordered k ∧ HasKind p e k ⦄ := by
-  unfold checking.has_order
-  step as ⟨b, hb⟩
-  split_ifs with h
-  · simp only [spec_ok, true_iff]
-    exact ⟨.Number, .inl rfl, hb.mp h⟩
-  · refine spec_mono (has_kind_spec p e .Ratio) fun c hc => ?_
-    rw [hc]
-    constructor
-    · intro hk; exact ⟨_, .inr rfl, hk⟩
-    · rintro ⟨k, rfl | rfl, hk⟩
-      · exact absurd (hb.mpr hk) h
-      · exact hk
-
-/-- 6.3: a list operator, for its list and its body. -/
-theorem operator_typed_spec {p : Program} (op : ListOperator) (list : Ty) {body : Usize}
-    (T : Ty) (hb : body.val < p.terms.val.length) :
-    checking.operator_typed p op list body T
-      ⦃ b => b = true ↔ OperatorTyped p op list body T ⦄ := by
-  unfold checking.operator_typed OperatorTyped
-  cases op with
-  | Map =>
-    have hg := List.getElem?_eq_getElem hb
-    simp only
-    rw [index_eq hg, bind_ok, hg]
-    step with length_spec as ⟨n, hn⟩
-    refine spec_mono (listed_fits_spec _ n T) fun b hb => ?_
-    rw [hb, hn]
-    simp
-  | Filter => exact and_spec (type_fits_spec _ _) fun _ => has_kind_spec p body _
-  | «Sort» descending => exact and_spec (type_fits_spec _ _) fun _ => has_order_spec p body
-  | Find y => exact and_spec (has_type_spec p y T) fun _ => has_kind_spec p body _
-  | Junction β => exact and_spec (is_spec T _) fun _ => has_kind_spec p body _
-  | Sum amount =>
-    simp only
-    rw [amount_kind_eq, bind_ok]
-    exact and_spec (is_spec T _) fun _ => has_kind_spec p body _
-  | Product amount =>
-    simp only
-    rw [amount_kind_eq, bind_ok]
-    exact and_spec (is_spec T _) fun _ => has_kind_spec p body _
-
-theorem OperatorTyped.body {p : Program} {op : ListOperator} {list : Ty} {body : Usize} {T : Ty}
-    (h : OperatorTyped p op list body T) : body.val < p.terms.val.length := by
-  have hk : ∀ {k}, HasKind p body k → body.val < p.terms.val.length := by
-    rintro k ⟨node, hn, -⟩
-    exact (List.getElem?_eq_some_iff.mp hn).1
-  cases op with
-  | Map =>
-    obtain ⟨node, hn, -⟩ := h
-    exact (List.getElem?_eq_some_iff.mp hn).1
-  | «Sort» descending =>
-    obtain ⟨-, k, -, h⟩ := h
-    exact hk h
-  | _ => exact hk h.2
-
-/-- 6.3: a list operator. -/
-theorem each_typed_spec {p : Program} {e : Usize} {node : Node} {each : Each}
-    (ht : node.term = .Each each) : checking.each_typed p node each
-      ⦃ b => Scoped p e node → (b = true ↔ EachTyped p node each) ⦄ := by
-  have hm : checking.each_typed p node each ⦃ b => b = true ↔
-      each.list.val < p.terms.val.length ∧ each.body.val < p.terms.val.length ∧
-      ∃ list, p.terms.val[each.list.val]? = some list ∧ list.ty.list ≠ none ∧
-        (node.scope.val < p.variables.val.length ∧ each.scope.val < p.variables.val.length ∧
-          Alike (fun v w => Rules.Subtype v.declared w.declared) (variablesOf p node.scope)
-            (variablesOf p each.scope) ∧
-          ∃ w, (variablesOf p each.scope).getLast? = some w ∧
-            ElementFits list.ty w.declared) ∧
-        OperatorTyped p each.operator list.ty each.body node.ty ⦄ := by
-    unfold checking.each_typed
-    simp only [isSome_iff]
-    refine spec_mono (guard_spec fun h1 => guard_spec (Q := ∃ list,
-        p.terms.val[each.list.val]? = some list ∧ list.ty.list ≠ none ∧
-        (node.scope.val < p.variables.val.length ∧ each.scope.val < p.variables.val.length ∧
-          Alike (fun v w => Rules.Subtype v.declared w.declared) (variablesOf p node.scope)
-            (variablesOf p each.scope) ∧
-          ∃ w, (variablesOf p each.scope).getLast? = some w ∧
-            ElementFits list.ty w.declared) ∧
-        OperatorTyped p each.operator list.ty each.body node.ty) fun h2 => ?_) fun b hb => ?_
-    · have hg := List.getElem?_eq_getElem (show each.list.val < p.terms.val.length by scalar_tac)
-      rw [index_eq hg, bind_ok, hg]
-      refine spec_mono (guard_spec fun _ => and_spec (body_typed_spec p _ node.scope each.scope)
-        fun _ => operator_typed_spec each.operator _ node.ty (by scalar_tac)) fun b hb => ?_
-      rw [hb]
-      simp
-    · rw [hb]
-      simp only [UScalar.lt_equiv, alloc.vec.Vec.len_val]
-  refine spec_mono hm fun b hb hs => ?_
-  obtain ⟨ho, hl⟩ := Scoped.each hs ht
-  rw [hb, EachTyped]
-  simp only [body_iff ho hl]
-  constructor
-  · rintro ⟨-, -, list, h1, h2, ⟨h3, h4⟩, h5⟩; exact ⟨list, h1, h2, h3, h4, h5⟩
-  · rintro ⟨list, h1, h2, h3, h4, h5⟩
-    exact ⟨(List.getElem?_eq_some_iff.mp h1).1, OperatorTyped.body h5, list, h1, h2, ⟨h3, h4⟩, h5⟩
-
-theorem operands_boolean_spec (p : Program) (es : Slice Usize) :
-    checking.operands_boolean p es ⦃ b => b = true ↔ ∀ e ∈ es.val, HasKind p e .Boolean ⦄ := by
-  unfold checking.operands_boolean checking.operands_boolean_loop
-  exact each_spec es _ (fun e _ => has_kind_spec p e .Boolean)
-    (checking.operand_boolean p es) (fun _ => rfl)
-    (checking.operands_boolean_loop.body p es) fun _ _ => rfl
-
-theorem branches_typed_spec (p : Program) (bs : Slice Branch) (T : Ty) :
-    checking.branches_typed p bs T ⦃ b => b = true ↔ ∀ a ∈ bs.val,
-      HasKind p a.condition .Boolean ∧ HasType p a.body T ⦄ := by
-  unfold checking.branches_typed checking.branches_typed_loop
-  exact each_spec bs _
-    (fun a _ => and_spec (has_kind_spec p a.condition .Boolean) fun _ => has_type_spec p a.body T)
-    (checking.branch_typed p bs T) (fun _ => rfl)
-    (checking.branches_typed_loop.body p bs T) fun _ _ => rfl
-
-/-- 6.3, for one term whose names are in scope. -/
-@[step]
-theorem is_typed_spec {p : Program} (hp : Sized p) {e : Usize} {node : Node}
-    (he : p.terms.val[e.val]? = some node) :
-    checking.is_typed p e ⦃ b => Scoped p e node → (b = true ↔ Typed p node) ⦄ := by
-  have always {P : Prop} {x : Result Bool} (h : x ⦃ b => b = true ↔ P ⦄) :
-      x ⦃ b => Scoped p e node → (b = true ↔ P) ⦄ := spec_mono h fun _ hb _ => hb
-  unfold checking.is_typed Typed
-  rw [index_eq he, bind_ok]
-  cases ht : node.term with
-  | Boolean b => exact always (is_spec _ _)
-  | Number r => exact always (and_spec (is_spec _ _) fun _ => is_exact_spec r)
-  | Ratio r => exact always (and_spec (is_spec _ _) fun _ => is_exact_spec r)
-  | Parameter x =>
-    unfold checking.own_typed
-    have h := own_check_spec p node.scope x fun a => type_fits_spec a.declared node.ty
-    exact always h
-  | Given x =>
-    unfold checking.own_typed
-    have h := own_check_spec p node.scope x fun a => type_fits_spec a.declared node.ty
-    exact always h
-  | Read l =>
-    unfold checking.read_typed
-    have h := read_check_spec hp node.scope l
-      (f := fun d => do
-        let t ← checking.field_type d l
-        types.fits t node.ty)
-      (P := fun f => Rules.Subtype f.2.1 node.ty) fun d g hg => by
-        step with field_type_spec hg as ⟨t, ht⟩
-        rw [← ht]
-        exact type_fits_spec t node.ty
-    exact always h
-  | Binder k =>
-    unfold checking.binder_typed
-    have h := variable_check_spec p node.scope k fun v => type_fits_spec v.declared node.ty
-    exact always h
-  | Implicit g =>
-    exact always (at_spec p.implicits g fun i _ => type_fits_spec i.declared node.ty)
-  | Project a label ds =>
-    have h1 := operand_is_instance_spec p a ds
-    have h2 := fields_typed_spec hp (alloc.vec.Vec.deref ds) label node.ty
-    rw [deref_val] at h2
-    exact always (and_spec h1 fun _ => h2)
-  | Apply a => exact always (apply_typed_spec p a node.ty)
-  | Primitive op es =>
-    have h := primitive_typed_spec p op (alloc.vec.Vec.deref es) node.ty
-    rw [deref_val] at h
-    exact always h
-  | Junction β es =>
-    have h := operands_boolean_spec p (alloc.vec.Vec.deref es)
-    rw [deref_val] at h
-    exact always (and_spec (is_spec _ _) fun _ => h)
-  | Choose d bs =>
-    have h := branches_typed_spec p (alloc.vec.Vec.deref bs) node.ty
-    rw [deref_val] at h
-    exact always (and_spec (has_type_spec p d node.ty) fun _ => h)
-  | Veto k m => simp
-  | Probe a => exact always (and_spec (is_spec _ _) fun _ => by simp)
-  | List es =>
-    have h := list_typed_spec p (alloc.vec.Vec.deref es) node.ty
-    rw [deref_val] at h
-    exact always h
-  | Each each => exact each_typed_spec ht
-  | End last list =>
-    exact always (at_spec p.terms list fun n _ => element_fits_spec n.ty node.ty)
 
 end Lemma.Proofs

@@ -63,7 +63,7 @@ theorem AtParameter.scoped
 
 theorem AtParameter.typed
     (h : AtParameter plan request owners pending t place frame node d x definition parameter) :
-    ParameterTyped plan.program d parameter := by
+    ParameterTyped plan.program definition.scope parameter := by
   obtain ⟨-, -, hpt, -⟩ := premises_definition h.at_.setting.premises h.defined
   exact hpt parameter (List.mem_of_getElem? h.declared)
 
@@ -181,7 +181,7 @@ theorem AtParameter.part
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
     {n : Usize} (hn : frame.part = some n) : ∃ part, request.parts.val[n.val]? = some part ∧
       x.val < part.values.val.length ∧
-      ∀ g, part.values.val[x.val]? = some (some g) → Shape g parameter.declared := by
+      ∀ g, part.values.val[x.val]? = some (some g) → Shape plan.program g parameter.declared := by
   obtain ⟨part, owner, hp, ho, hod⟩ := frame_owner h.at_.setting h.at_.ok h.at_.frameAt h.atScope hn
   have hfit := (h.at_.setting.owners.fits n.val part owner hp ho).2
   rw [hod] at hfit
@@ -216,12 +216,17 @@ theorem request_provides_spec
 abbrev rawKey (parameter : Parameter) (place : Place) : Key :=
   ⟨parameter.rank.val, 0, place.frame.val⟩
 
+/-- The term is a veto. -/
+def IsVeto (p : Program) (e : Usize) : Prop :=
+  ∃ n k m, p.terms.val[e.val]? = some n ∧ n.term = .Veto k m
+
 /-- A source of the value of a parameter, and what the rules say of it. -/
 structure SourceOk (plan : Plan) (request : Request) (t : tables.Table) (place : Place)
     (frame : Frame) (x : Usize) (parameter : Parameter) (s : Source) : Prop where
   valid : Valid plan.program t.frames.val s.place
   ranked : HasRankBelow plan.program s.place.term parameter.rank
-  typed : HasType plan.program s.place.term parameter.declared
+  typed : HasType plan.program s.place.term parameter.declared ∨
+    IsVeto plan.program s.place.term
   same : Rowless parameter.declared ∨
     (keyAt plan.program t.frames.val s.place).inst = place.frame.val
   raw : ∀ α, Rules.raw plan.program request α frame parameter place x =
@@ -267,14 +272,25 @@ theorem place_in_spec (φ : Usize) (term : Option Usize) :
   unfold evaluation.place_in
   cases term <;> simp
 
+theorem argument_place_spec (a : Option Argument) (caller own : Usize) :
+    evaluation.argument_place a caller own ⦃ r =>
+      r = a.map (fun a => ⟨if a.literal then own else caller, a.term⟩) ⦄ := by
+  unfold evaluation.argument_place
+  cases a with
+  | none => simp
+  | some a =>
+    simp only
+    split_ifs with hl <;> step as ⟨r, hr⟩ <;> rw [hr] <;> simp [hl]
+
 /-- 7.8: the argument that binds the parameter. -/
 theorem argument_spec
     (h : AtParameter plan request owners pending t place frame node d x definition parameter) :
-    evaluation.argument plan.program frame x ⦃ r =>
-      r = argumentPlace plan.program frame x ∧
+    evaluation.argument plan.program frame place.frame x ⦃ r =>
+      r = argumentPlace plan.program frame place.frame x ∧
       ∀ pl, r = some pl → Valid plan.program t.frames.val pl ∧
         HasRankBelow plan.program pl.term parameter.rank ∧
-        HasType plan.program pl.term parameter.declared ∧ Rowless parameter.declared ⦄ := by
+        (HasType plan.program pl.term parameter.declared ∨ IsVeto plan.program pl.term) ∧
+        Rowless parameter.declared ⦄ := by
   unfold evaluation.argument argumentPlace
   cases ho : frame.origin with
   | Root => simp
@@ -295,17 +311,17 @@ theorem argument_spec
     step with hfa as ⟨o, hoe⟩
     rw [deref_val] at hoe
     subst hoe
-    step as ⟨r, hr⟩
+    have hap := argument_place_spec (argumentOf a.arguments.val x) pl.frame place.frame
+    step with hap as ⟨r, hr⟩
     refine ⟨by rw [hr, hn]; simp [hna], ?_⟩
     intro pl' hpl'
     rw [hr] at hpl'
     obtain ⟨arg, harg, rfl⟩ := Option.map_eq_some_iff.mp hpl'
     -- the argument
     unfold argumentOf at harg
-    obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp harg
-    have hbm := List.mem_of_find?_eq_some hb
-    have hbx : b.parameter = x := by simpa using List.find?_some hb
-    obtain ⟨⟨s, -, -, hrest⟩, ⟨-, hrank⟩, hty⟩ := premises_term h.at_.setting.premises hn
+    have hbm := List.mem_of_find?_eq_some harg
+    have hbx : arg.parameter = x := by simpa using List.find?_some harg
+    obtain ⟨⟨s, -, -, hrest⟩, ⟨-, hrank⟩, -, hty⟩ := premises_term h.at_.setting.premises hn
     rw [hna] at hrest hrank
     simp only [Typed, hna] at hty
     obtain ⟨-, -, callee, hcallee, hargs, -⟩ := hrest
@@ -315,13 +331,21 @@ theorem argument_spec
     obtain rfl := Option.some.inj hcallee
     obtain rfl := Option.some.inj hcallee2
     obtain rfl := Option.some.inj hcallee3
-    obtain ⟨⟨m, hm, hms⟩, -⟩ := hargs b hbm
-    obtain ⟨q, hq, hrb⟩ := hrank2 b hbm
-    obtain ⟨q', hq', hrow, hT⟩ := hty3 b hbm
+    obtain ⟨hscope, -⟩ := hargs arg hbm
+    obtain ⟨q, hq, hrb⟩ := hrank2 arg hbm
+    obtain ⟨q', hq', hrow, hT⟩ := hty3 arg hbm
     rw [hbx, h.declared] at hq hq'
     obtain rfl := Option.some.inj hq
     obtain rfl := Option.some.inj hq'
-    exact ⟨⟨caller, m, hcaller, hm, hcs.trans hms.symm⟩, hrb, hT, hrow⟩
+    refine ⟨?_, hrb, hT.imp_left And.left, hrow⟩
+    cases hl : arg.literal with
+    | true =>
+      rw [hl] at hscope
+      exact (h.valid hscope).1
+    | false =>
+      rw [hl] at hscope
+      obtain ⟨m, hm, hms⟩ := hscope
+      exact ⟨caller, m, hcaller, hm, hcs.trans hms.symm⟩
 
 /-- 7.8: the cases. -/
 theorem source_spec
@@ -332,7 +356,7 @@ theorem source_spec
   unfold evaluation.source
   obtain ⟨-, hgR, hdR, -⟩ := h.ranked ht
   obtain ⟨-, ⟨gn, hgn, hgs, -⟩, hdS, -⟩ := h.scoped
-  obtain ⟨-, -, -, -, -, hgT, hdT, -⟩ := h.typed
+  obtain ⟨-, -, -, -, -, -, hgT, hdT, -⟩ := h.typed
   obtain ⟨hgV, hgI⟩ := h.valid ⟨gn, hgn, hgs⟩
   obtain ⟨hfl, hfe⟩ := List.getElem?_eq_some_iff.mp h.at_.frameAt
   step as ⟨f, hf⟩
@@ -356,7 +380,7 @@ theorem source_spec
     | some g =>
       rw [hg] at hb
       simp only [hb, Option.isSome_some, ite_true, spec_ok]
-      refine ⟨hgV, hgR, hgT, .inr hgI, fun α => ?_⟩
+      refine ⟨hgV, hgR, .inl hgT, .inr hgI, fun α => ?_⟩
       unfold Rules.raw
       rw [← ho]
       simp only [hg]
@@ -366,14 +390,14 @@ theorem source_spec
       cases hdef : parameter.default with
       | none =>
         simp only [Std.bind_ok, spec_ok]
-        refine ⟨hgV, hgR, hgT, .inr hgI, fun α => ?_⟩
+        refine ⟨hgV, hgR, .inl hgT, .inr hgI, fun α => ?_⟩
         unfold Rules.raw
         rw [← ho]
         simp only [hg, hdef]
       | some e =>
         simp only [Std.bind_ok, spec_ok]
         obtain ⟨hV, hI⟩ := h.valid (hdS e hdef)
-        refine ⟨hV, hdR e hdef, hdT e hdef, .inr hI, fun α => ?_⟩
+        refine ⟨hV, hdR e hdef, .inl (hdT e hdef), .inr hI, fun α => ?_⟩
         unfold Rules.raw
         rw [← ho]
         simp only [hg, hdef]

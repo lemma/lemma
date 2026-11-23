@@ -323,7 +323,7 @@ fn owner_typed(program: &Program, parameter: &Parameter, scope: usize) -> bool {
 fn owner_spelled(program: &Program, owned: &Owned, owner: Option<usize>, scope: usize) -> bool {
     match owned {
         Owned::By(path) => path_spelled(program, path, owner, scope),
-        _ => true,
+        _ => owner.is_none(),
     }
 }
 

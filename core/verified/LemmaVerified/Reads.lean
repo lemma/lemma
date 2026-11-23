@@ -95,12 +95,8 @@ theorem implicit_spec (h : At plan request owners pending t place frame node sco
   obtain rfl := Option.some.inj hi'
   obtain ⟨hil, hie⟩ := List.getElem?_eq_some_iff.mp hi
   have hgl : g.val < frame.implicits.val.length := by rw [h.frameOk.bindings.count]; exact hil
-  obtain ⟨hroot1, hroot2, hwf, hroot4⟩ := premises_implicit h.setting.premises hi
-  have hrow : Rowless node.ty := by
-    refine rowless_subtype hsub fun d hd => ?_
-    unfold WellFormedType at hwf
-    rw [hd] at hwf
-    simp at hwf
+  obtain ⟨hroot1, hroot2, hfree, -, hroot4⟩ := premises_implicit h.setting.premises hi
+  have hrow : Rowless node.ty := rowless_subtype hsub hfree.1
   have hbp : evaluation.binding_place plan.program frame g ⦃ pl =>
       Valid plan.program t.frames.val pl ∧ (keyAt plan.program t.frames.val pl).Below
         (keyAt plan.program t.frames.val place) ∧
@@ -195,5 +191,30 @@ theorem binder_spec (h : At plan request owners pending t place frame node scope
       refine ⟨frame, .Place pl, h.frameAt, hb', ?_⟩
       obtain ⟨rfl, rfl⟩ := hfol
       rfl
+
+/-- 7.9: the instance of the frame. -/
+theorem own_spec (h : At plan request owners pending t place frame node scope)
+    (ht : node.term = .Own) :
+    (do let a ← analyses.settled (.Item (.Instance frame.instance))
+        evaluation.alone a) ⦃ r => StepOk plan request t place node state r ⦄ := by
+  have hty := h.typed
+  simp only [Typed, ht] at hty
+  obtain ⟨d, hd, hl, ds, hb, hmem⟩ := hty
+  unfold definitionIn at hd
+  rw [h.scopeIs] at hd
+  simp only [Option.bind_eq_bind, Option.bind_some] at hd
+  cases hdo : definitionOf scope with
+  | none => rw [hdo] at hd; simp at hd
+  | some d' =>
+    rw [hdo] at hd
+    simp only [Option.bind_some] at hd
+    split_ifs at hd with hlt
+    obtain rfl := Option.some.inj hd
+    obtain ⟨inst, definition, hinst, -, -, hat⟩ := h.instance' hdo
+    refine literal_spec _ (.item hl ?_) fun α => ?_
+    · rw [hb]
+      exact .instance' hinst hat hmem
+    · rw [ht]
+      exact ⟨frame, h.frameAt, rfl, rfl⟩
 
 end Lemma.Proofs

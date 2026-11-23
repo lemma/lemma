@@ -389,7 +389,7 @@ theorem add_application_spec (hs : Setting plan request owners)
   rw [hn] at hn'
   obtain rfl := Option.some.inj hn'
   obtain ⟨scope, hfo⟩ := hok.made.each _ _ hf
-  obtain ⟨⟨scope', hscope', -, hsc1⟩, ⟨-, hra⟩, hty⟩ := premises_term hs.premises hn
+  obtain ⟨⟨scope', hscope', -, hsc1⟩, ⟨-, hra⟩, -, hty⟩ := premises_term hs.premises hn
   rw [ht] at hsc1 hra
   simp only [Typed, ht] at hty
   obtain ⟨has, hps, callee, hcallee, hargs⟩ := hsc1
@@ -688,7 +688,7 @@ theorem add_predicates_spec (hs : Setting plan request owners)
   obtain ⟨⟨own, hown, -, -⟩, -, -, hps, -, -⟩ := hparams x parameter hx
   have hmem := List.mem_of_getElem? hx
   obtain ⟨w, hw, hwr⟩ := hranks parameter hmem
-  obtain ⟨-, -, -, ⟨w', hw', hwt⟩, -⟩ := hpt.1 parameter hmem
+  obtain ⟨-, -, -, -, ⟨w', hw', hwt⟩, -⟩ := hpt.1 parameter hmem
   obtain rfl : w = w' := by rw [hw] at hw'; simpa using hw'
   step as ⟨inst, hinst⟩
   rw [hfe] at hinst
@@ -810,7 +810,7 @@ theorem add_element_spec (hs : Setting plan request owners) (hok : TableIs plan 
   unfold frames.add_element
   obtain ⟨hfl, hfe⟩ := List.getElem?_eq_some_iff.mp he.callerAt
   obtain ⟨scope, hfo⟩ := hok.made.each _ _ he.callerAt
-  obtain ⟨⟨scope', hscope', -, hsc1⟩, ⟨-, hra⟩, hty⟩ := premises_term hs.premises he.nodeAt
+  obtain ⟨⟨scope', hscope', -, hsc1⟩, ⟨-, hra⟩, -, hty⟩ := premises_term hs.premises he.nodeAt
   rw [he.term] at hsc1 hra
   simp only [Typed, he.term] at hty
   obtain ⟨⟨d, hd1, hd2⟩, hlt, -, hlen, -⟩ := hsc1

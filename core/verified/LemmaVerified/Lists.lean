@@ -314,37 +314,56 @@ theorem row_elements_spec (first count : Usize) (h : first.val + 2 * count.val �
 
 /-! ## Request values -/
 
-/-- The item of a request value that is no list. -/
+/-- A request value that is no list and no measure. -/
+def Plain (g : GivenItem) : Prop := ∀ n u, g ≠ .Magnitude n u
+
+/-- The item of a request value that is no list and no measure. -/
 def itemOf : GivenItem → Item
   | .Boolean b => .Boolean b
   | .Number q => .Number q
   | .Ratio q => .Ratio q
+  | .Magnitude q _ => .Number q
 
-theorem item_itemOf (g : GivenItem) : Rules.item (itemOf g) = Rules.givenItem g := by
-  cases g <;> rfl
+theorem item_itemOf {g : GivenItem} (hg : Plain g) (family : Usize) (owner : Option Usize)
+    (scale : Usize → ℚ) :
+    Rules.givenItem family owner scale g = .value (Rules.item (itemOf g)) := by
+  cases g with
+  | Magnitude n u => exact absurd rfl (hg n u)
+  | _ => rfl
 
-theorem given_item_spec (g : GivenItem) :
-    lists.given_item g ⦃ r => r = itemOf g ∧ Rules.item r = Rules.givenItem g ⦄ := by
+theorem given_item_spec (g : GivenItem) (hg : Plain g) :
+    lists.given_item g ⦃ r => r = itemOf g ∧ ∀ family owner scale,
+      Rules.givenItem family owner scale g = .value (Rules.item r) ⦄ := by
   have h : lists.given_item g ⦃ r => r = itemOf g ⦄ := by
-    cases g <;> simp [lists.given_item, rational_clone_eq, itemOf]
-  refine spec_mono h fun r hr => ⟨hr, ?_⟩
-  rw [hr, item_itemOf]
+    cases g with
+    | Magnitude n u => exact absurd rfl (hg n u)
+    | _ => simp [lists.given_item, rational_clone_eq, itemOf]
+  refine spec_mono h fun r hr => ⟨hr, fun family owner scale => ?_⟩
+  rw [hr, item_itemOf hg]
+
+/-- The values of outcomes that are all values. -/
+theorem listOut_values (vs : List Val) :
+    listOut (vs.map Out.value) = .value (.list (vs.map Thunk.ready)) := by
+  have h1 : ∀ l : List Val, l.findSome? (fun _ => (none : Option Why)) = none := by simp
+  simp [listOut, List.findSome?_map, List.filterMap_map, Function.comp_def, h1]
 
 theorem add_given_spec (elements : alloc.vec.Vec Element) (items : Slice GivenItem) (i : Usize)
-    (h : elements.val.length < Usize.max) (hi : i.val < items.val.length) :
+    (h : elements.val.length < Usize.max) (hi : i.val < items.val.length)
+    (hp : ∀ g ∈ items.val, Plain g) :
     lists.add_given elements items i ⦃ r =>
       ∃ g, items.val[i.val]? = some g ∧ r.val = elements.val ++ [.Ready (itemOf g)] ⦄ := by
   unfold lists.add_given
   step as ⟨g, hg⟩
-  step with given_item_spec g as ⟨e, he, _he'⟩
+  step with given_item_spec g (hp g (by rw [hg]; exact List.getElem_mem _)) as ⟨e, he, _he'⟩
   refine spec_mono (with_element_spec _ _ h) fun r hr => ⟨g, ?_, by rw [hr, he]⟩
   rw [hg]
   exact List.getElem?_eq_getElem _
 
-theorem given_elements_spec (items : Slice GivenItem) :
+theorem given_elements_spec (items : Slice GivenItem) (hp : ∀ g ∈ items.val, Plain g) :
     lists.given_elements items ⦃ r =>
       r.val = items.val.map (fun g => Element.Ready (itemOf g)) ∧
-      r.val.map Rules.element = items.val.map (fun g => Thunk.ready (Rules.givenItem g)) ⦄ := by
+      ∀ family owner scale, listOut (items.val.map (Rules.givenItem family owner scale)) =
+        .value (.list (r.val.map Rules.element)) ⦄ := by
   have hmax : items.val.length ≤ Usize.max := items.property
   have hloop := build_loop_spec (Slice.len items) (fun a i => lists.add_given a items i)
     (fun i a => a.val = (items.val.take i).map fun g => Element.Ready (itemOf g))
@@ -355,7 +374,7 @@ theorem given_elements_spec (items : Slice GivenItem) :
         rw [ha]
         simp only [List.length_map, List.length_take]
         omega
-      refine spec_mono (add_given_spec a items i hl hi') ?_
+      refine spec_mono (add_given_spec a items i hl hi' hp) ?_
       rintro r ⟨e, he, hr⟩
       rw [hr, ha, take_next he]
       simp) (fun a i => lists.given_elements_loop.body items a i) (fun _ _ => rfl)
@@ -364,10 +383,13 @@ theorem given_elements_spec (items : Slice GivenItem) :
   have hr' : r.val = items.val.map fun g => Element.Ready (itemOf g) := by
     rw [hr]
     simp
-  refine ⟨hr', ?_⟩
-  rw [hr', List.map_map]
-  refine List.map_congr_left fun g _ => ?_
-  simp [Rules.element, item_itemOf]
+  refine ⟨hr', fun family owner scale => ?_⟩
+  have hm : items.val.map (Rules.givenItem family owner scale) =
+      (items.val.map fun g => Rules.item (itemOf g)).map Out.value := by
+    rw [List.map_map]
+    exact List.map_congr_left fun g hg => item_itemOf (hp g hg) family owner scale
+  rw [hm, listOut_values, hr', List.map_map, List.map_map]
+  rfl
 
 /-! ## `filter` -/
 
@@ -463,10 +485,11 @@ theorem kept_spec (elements : Slice Element) (conditions : Slice Value)
 
 /-! ## `sort` -/
 
-/-- The keys of a sort: all numbers, or all ratios, within the limit. -/
+/-- The keys of a sort: all numbers, all ratios, or all measures, within the limit. -/
 def SortKeys (keys : List Value) : Prop :=
   (∀ v ∈ keys, ∃ q, v = .Item (.Number q) ∧ Exact q) ∨
-    ∀ v ∈ keys, ∃ q, v = .Item (.Ratio q) ∧ Exact q
+    (∀ v ∈ keys, ∃ q, v = .Item (.Ratio q) ∧ Exact q) ∨
+    ∀ v ∈ keys, ∃ m : Measure, v = .Item (.Measure m) ∧ Exact m.magnitude
 
 /-- The first key comes before the second, and they are not equal. -/
 def ComesFirst (descending : Bool) (a b : Val) : Prop :=
@@ -477,12 +500,12 @@ theorem comes_first_spec (descending : Bool) {keys : List Value} (hk : SortKeys 
     lists.comes_first descending a b
       ⦃ r => r = true ↔ ComesFirst descending (val a) (val b) ⦄ := by
   have ho : lists.order a b ⦃ o => OrderOf (sortKey (val a)) (sortKey (val b)) o ⦄ := by
-    rcases hk with hk | hk
+    rcases hk with hk | hk | hk
     all_goals
       obtain ⟨p, rfl, hp⟩ := hk a ha
       obtain ⟨q, rfl, hq⟩ := hk b hb
       simp only [lists.order, lists.order_items, val, item, sortKey, rational_eq]
-      exact compare_spec ((exact_iff p).mp hp) ((exact_iff q).mp hq)
+      exact compare_spec ((exact_iff _).mp hp) ((exact_iff _).mp hq)
   unfold lists.comes_first
   step with ho as ⟨o, ho'⟩
   unfold ComesFirst

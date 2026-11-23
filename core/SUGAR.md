@@ -2,7 +2,7 @@
 
 This document gives the lowering of the surface language (`cli/documentation`) into the IR of `CORE.md`, the static errors the front end reports before the IR checks a program, and the layers around the IR: requests, responses and error presentation. The lowering is designed from the IR towards the surface: each construct is stated as the IR terms it denotes. The front end implements it as elaboration into IR terms, then lets the IR checker accept or reject the result (`CORE.md` 11).
 
-Notation: `⟦s⟧` is the IR term a surface construct `s` lowers to. `⊥c(m)` is `veto(computation, m)`. A surface name that resolves to a parameter, result or binder is written as that name.
+Notation: `⟦s⟧` is the IR term a surface construct `s` lowers to. `⊥c(m)` is `veto(computation, m)`. `count(l)` is `sum(l, z. 1, number)`, the count of a list (`CORE.md` 5.2). A surface name that resolves to a parameter, result or binder is written as that name. A projection `e.l` is written without its definition set `D̄`; the front end sets `D̄` to the definitions of the inferred instance type of `e` (`CORE.md` 5.2).
 
 ## 1. Programs
 
@@ -45,14 +45,14 @@ A `data` declaration declares a parameter and may declare a named type that othe
 
 Every predicate's message `m` is a fixed text per construct that names the constraint and its bound as written, for example `minimum 18`. The IR carries it unchanged into `invalid_data(k, m)` or `computation(m)`.
 
-**Origins of declared types.** A parameter or result of a family the declaring spec owns has origin `one(self)`. A family owned by another spec is named through a `uses` instance `a` (`a.money`, or a bare type that resolves through `a`): origin `one(a)`, or `one(a.b)` through a nested instance. A static family has origin `·`. The front end infers the origin of every result from its body with the IR's typing rules, in dependency order (`CORE.md` 11).
+**Origins of declared types.** A parameter or result of a family the declaring spec owns has origin `one(self)`. A family owned by another spec is named through a `uses` instance `a` (`a.money`, or a bare type that resolves through `a`): origin `one(a)`, or `one(a.b)` through a nested instance. A static family has origin `·`. The front end infers the origin of every result from its body with the IR's typing rules, in dependency order (`CORE.md` 11). An argument for a parameter of origin `one(π)` is typed at the origin the Application rule maps `one(π)` to (`CORE.md` 6.3): for `uses alias` that is `one(alias.π)` unless `π` starts at a parameter bound to a path.
 
 ## 3. Lists, instance lists and keyed lists
 
 | Construct | Lowering |
 |---|---|
 | `data staff: employee list` | A parameter of type `list(inst([employee]))`. Without `-> with` rows it has no default term; the request gives a row count and rows have keys `staff.1`, `staff.2`, …. |
-| `-> with name: "Ada", salary: 9_000 eur` source rows | The default term `[employee[staff.1](name = "Ada", salary = ⟦9_000 eur⟧), …]`. A row's bound fields are sealed; the others are open under `staff.n.field`. Request rows replace the default. |
+| `-> with name: "Ada", salary: 9_000 eur` source rows | The default term `[employee[staff.1](name = "Ada", salary = ⟦9_000 eur⟧), …]`. A literal for a field of a dynamic family with origin `one(π)` in `employee` (`9_000 eur`, or a range of two literals) is a literal argument `κ`, sized through the row's own instance (`CORE.md` 5.3). A row's bound fields are sealed; the others are open under `staff.n.field`. Request rows replace the default. |
 | `-> with ada, grace` (named `uses` instances as rows) | A list literal of applications that repeat the named instances' bindings under the list's paths. |
 | `-> with rows: catalog.rows` (a list reference) | An argument binding the list parameter to that list term. The slot is sealed. |
 | Self-list `data components: part list` inside `spec part` | A row parameter (`CORE.md` 5.5) when it has no default term and no application binds it. Without request rows it reads the empty list. |
@@ -75,15 +75,16 @@ Every predicate's message `m` is a fixed text per construct that names the const
 | `uses alias: spec`, `uses spec` | A result `alias = spec[alias]()`. Its open parameters have keys `alias.x`. |
 | `-> with x: 42` | An argument `x = 42`: a sealed parameter. |
 | `-> with x: src`, `-> with x: p.doubled` | An argument that reads a data item or a rule of the caller. |
-| `-> with x: 12 usd`, or a range of two such literals, where `alias`'s spec owns the family and `x` has origin `one(self)` there | A literal argument `κ`, sized by the new instance (`CORE.md` 5.3). |
+| `-> with x: 12 usd`, or a range of two such literals, of a dynamic family, where `x` has origin `one(π)` in `alias`'s spec (`one(self)` when it owns the family, `one(valuta)` when it names the family through its own `uses valuta`) | A literal argument `κ`, sized through the new instance by the instance `π` evaluates to there (`CORE.md` 5.3). |
 | `-> with pricing.tax_rate: x` (a path into a nested instance) | Gap G6. |
 | `-> with x: i` with `i` an alias | A front-end error: a spec reference where a value is expected. Only data can be provided: a consumer never injects or replaces another spec's `uses` instance. |
 | A single-instance data slot (`data buyer: party`) | Gap G11. |
 
-**Globals.** `uses global x`, declared in a spec of repository `R`, reads the implicit parameter `?global_R_x : inst([x])`.
+**Globals.** `uses global x`, declared in a spec of repository `R`, reads one implicit parameter per version `v` of `x` (section 7), `?global_R_v : inst([v])`. A spec without dated versions has the one version `x@-`.
 
-- Its root binding is the application `x[n]()` with `n` the segment `global.x` when `R` is the evaluated spec's repository, and `R global.x` otherwise. Its open parameters therefore have the keys `global.x.f`, or `R global.x.f`. There is one root instance per declaring repository and spec name.
-- A provider `uses global x -> with f: e` in spec `S` is the definition provider `?global_R_x := x[global.x](f = ⟦e⟧, h = (?global_R_x).h, …)` of `S`: every parameter `h` the provider does not bind is bound to the field of the outer binding. `S` and everything below it read the provided instance; an inner provider wins in its subtree; siblings are unaffected. The pass-through arguments are the ranking exception 2 of `CORE.md` 6.2: every binding of `?global_R_x` is an application of `x`.
+- The root binding of `?global_R_v` is the application `v[n]()` with `n` the segment `global.x` when `R` is the evaluated spec's repository, and `R global.x` otherwise. Every version has the same name `n`, so the open parameters have the keys `global.x.f`, or `R global.x.f`, in every version. There is one root instance per declaring repository, spec name and version.
+- A reader `uses global x` is the selection of section 7 with the implicits in place of the applications: `choose(r₀; ge(?effective, d₁) ⇒ ?global_R_{x@d₁}; …; ge(?effective, dₖ) ⇒ ?global_R_{x@dₖ})`, with `r₀` the implicit of `x@-` when it exists and `⊥c("no version in force")` otherwise; without dated versions it is the implicit of `x@-`. Its type is `inst(V(x))`, and a field read through it follows the typing across versions of section 7.
+- A provider `uses global x -> with f: e` in spec `S` is one definition provider of `S` per version `v`: `?global_R_v := v[n](f = ⟦e⟧, h = (?global_R_v).h, …)`, where every parameter `h` of `v` the provider does not bind is bound to the field of the outer binding. A bound parameter `f` that a version lacks, or whose type differs between versions, is a front-end error that names those versions. `S` and everything below it read the provided instances; an inner provider wins in its subtree; siblings are unaffected. The pass-through arguments are the ranking exception 2 of `CORE.md` 6.2, for each implicit separately: the root binding of `?global_R_v` and every provider binding of it are applications of the one definition `v`.
 - Front-end errors: a provider next to another `uses global x` in one spec; a provider with `-> effective`; `uses global x -> effective` below a provider; `-> with` from outside into a global or a provided slot. A request key that reaches a slot under a provider is a sealed request error (section 9).
 
 ## 5. Rules
@@ -111,6 +112,7 @@ Every predicate's message `m` is a fixed text per construct that names the const
 
 1. `F` static: `ω = none`.
 2. Inside a list operation whose element instance reaches an owner instance of `F` through the single path `y.p` (`p` possibly empty): `ω = y.p`. A row's units are always the row's own; the spec's own imported instance is written explicitly there.
+   Inside an argument `-> with x: …` of `uses alias`, where `x` has origin `one(π)` for `F` in `alias`'s spec and the literal is not itself a literal argument: `ω` is the path of the origin the Application rule maps `one(π)` to (section 2).
 3. Otherwise, when the current spec owns `F`: `ω = self`.
 4. Otherwise, when exactly one `uses` instance path `a` of the current spec reaches an owner instance of `F`: `ω = a`. Units are imported only through `uses`, never by instantiating list rows, so outside lists this is unambiguous.
 5. Otherwise a literal unit gives `ω = none`, and a dynamic unit is a front-end error. Two or more candidate paths in step 2 or 4 are a front-end error: the unit must be qualified.
@@ -138,7 +140,7 @@ The front end computes the dimension of every measure subterm: a family has a di
 
 | Construct | Lowering |
 |---|---|
-| `x as u`, `u` a unit of `x`'s family | `⟦x⟧ as u`. A dynamic `u` needs `x` of origin `one(π)`; on `·` or `several` it is a front-end error, as the IR also rejects it. |
+| `x as u`, `u` a unit of `x`'s family | `⟦x⟧` for a literal unit `u`: a value carries no unit (`CORE.md` 3.1), and a response shows every unit. `⟦x⟧ as u` for a dynamic unit `u`, which demands the scale of `u` (`CORE.md` 7.11). A dynamic `u` needs `x` of origin `one(π)`; on `·` or `several` it is a front-end error, as the IR also rejects it. |
 | `x as u` across dimensions (`5 eur as gram`) | A front-end error. There is no relabel: moving a number across families is written out, as in `(x in eur) * 1 kg`. |
 | `x as u` across families of one dimension | `prim(mul, [⟦x⟧, 1], fresh(G, ω))` with `G` the family of `u`. |
 | `n as eur` with `n` a number | `prim(mul, [⟦n⟧, lit(1, F, eur, ω)], keep(2))`. |
@@ -157,8 +159,8 @@ The front end computes the dimension of every measure subterm: a family has a di
 | `d - x` | `shift(⟦d⟧, prim(mul, [-1, ⟦x⟧], ρ))`, with `ρ = keep(2)` when `x`'s origin is not `several` and `ρ = loose(F)` when it is, `F` the family of `x`. |
 | `x in r` | `member(⟦x⟧, ⟦r⟧)`. A date tested against a time range is `member(to_time(⟦d⟧), ⟦r⟧)`. |
 | `lower r`, `upper r` | `lower(⟦r⟧)`, `upper(⟦r⟧)`. |
-| Span `r as u`, `r in u` of a range of measures of `F` | `prim(sub, [upper(⟦r⟧), lower(⟦r⟧)], ρ) as u`, respectively `in u`, with `ρ = keep(1)` when the range's origin is `·` or `one(π)` and `loose(F)` when it is `several`. A dynamic `u` on a `several` range is a front-end error. |
-| Span `r as u`, `r in u` of a date range, `u` of a `duration` or `calendar` family `G` | `prim(span_duration, [⟦r⟧], fresh(G, ω)) as u` (`span_calendar` for a calendar family), with `ω` by unit resolution for `G`. A span in a family of another kind is a front-end error. |
+| Span `r as u`, `r in u` of a range of measures of `F` | The difference `s = prim(sub, [upper(⟦r⟧), lower(⟦r⟧)], ρ)`, with `ρ = keep(1)` when the range's origin is `·` or `one(π)` and `loose(F)` when it is `several`; then `r as u` is the conversion of `s` to `u` (6.3) and `r in u` is `s in u`. A dynamic `u` on a `several` range is a front-end error. |
+| Span `r as u`, `r in u` of a date range, `u` of a `duration` or `calendar` family `G` | The span `s = prim(span_duration, [⟦r⟧], fresh(G, ω))` (`span_calendar` for a calendar family), with `ω` by unit resolution for `G`; then `r as u` is the conversion of `s` to `u` (6.3) and `r in u` is `s in u`. A span in a family of another kind is a front-end error. |
 | `x in past`, `x in future` | `lt(⟦x⟧, ?now)`, `gt(⟦x⟧, ?now)`. |
 | `x in past N u`, `x in future N u` (inclusive) | `and(ge(⟦x⟧, shift(?now, ⟦-N u⟧)), le(⟦x⟧, ?now))`, respectively `and(ge(⟦x⟧, ?now), le(⟦x⟧, shift(?now, ⟦N u⟧)))`. |
 | `past N u`, `future N u` as a range | `range(shift(?now, ⟦-N u⟧), ?now)`, `range(?now, shift(?now, ⟦N u⟧))`. |
@@ -179,7 +181,7 @@ The front end computes the dimension of every measure subterm: a family has a di
 | `-> avg` | `choose(prim(div, [sum(l, y. e, ζ), count(l)], ρ); is(count(l), 0) ⇒ ⊥c("the list is empty"))`, with `ζ` as for `-> sum`, and `ρ = plain` for `ζ = k`, `keep(1)` for `ζ = own(F, ω)` and `loose(F)` for `ζ = loose(F)`. |
 | `-> min`, `-> max` | `first(sort(map(l, y. e), z. z, asc))`, respectively with `desc`. The sort is stable, so the first of equal least (greatest) values wins; an empty list gives `"the list is empty"` from `first`, and values without an ordering give `"the values have no ordering"` from `sort`. |
 | `-> product` | `product(l, y. e)`. |
-| `-> count` | `count(l)`. |
+| `-> count` | `count(l)`, that is `sum(l, z. 1, number)`. |
 | `-> any`, `-> all`, `-> where` | `any`, `all`, `filter`. |
 | `-> sort asc`, `-> sort desc`, `-> top n` | `sort(l, y. e, asc)`, `sort(l, y. e, desc)`, `top(l, n)`. |
 | `-> first`, `-> last` | `first(l)`, `last(l)`. |
@@ -249,10 +251,14 @@ Besides the errors stated in sections 1 to 7, the front end reports:
 
 - duplicate keys, including names that canonicalize to the same identifier;
 - a key that reaches a sealed parameter;
-- a value that does not fit its parameter's shape: a wrong kind, a unit outside the family, a magnitude that is not a number, a dynamic unit at an origin `·` or `several`, rows for a parameter that is not an instance list;
+- a value that does not fit the shape of every parameter that constrains its key (`CORE.md` 7.2): a wrong kind, a unit outside the family, a magnitude that is not a number, a dynamic unit at an origin `·` or `several`, rows for a parameter that is not an instance list. The versions of a spec share their keys (section 7), so a key whose parameters have different shapes in different versions accepts only a value that fits all of them;
 - numbers that are not exact (floats).
 
-It supplies the instant's offset: an instant given without one takes the caller's offset, and a request with no offset available is a request error. It sets the effective instant to the instant (`CORE.md` 7.2); only the change-point query (`CORE.md` 10.4) varies it. A request range whose ends are given in reverse order is accepted; the IR stores it ordered. Whole-list replacement and dotted patches (`staff.2.salary`) are translated into IR keys.
+It supplies the instant's offset: an instant given without one takes the caller's offset, and a request with no offset available is a request error. It sets the effective instant to the instant, in the same offset (`CORE.md` 7.2); only the change-point query (`CORE.md` 10.4) varies it.
+
+**The root.** A request names a spec `n`. When `n` has temporal versions, the request layer names as the root `f₀` the version in force at the effective instant: the one with the greatest `dᵢ` at or before it, or `n@-` before `d₁`. When no version is in force, it is a request error. The root is not lowered to a selection: `f₀` is one IR definition, and the request keys are those of its parameters. Inside `f₀`, `?effective` is therefore within `f₀`'s own period, as the coverage and the typing across versions of section 7 assume.
+
+**Change points.** The change-point query over a period `[t₀, t₁)` splits it at the dates `dᵢ` of the root's versions that lie inside it. For each piece it names as `f₀` the version in force over the piece, by the rule above, and runs the sweep of `CORE.md` 10.4 over the piece with that `f₀`, so the effective instant of every `σ[s]` stays within `f₀`'s period. A piece where no version is in force is reported with the request error "no version in force". The segments of the query are the segments of the pieces, in order. A request range whose ends are given in reverse order is accepted; the IR stores it ordered. Whole-list replacement and dotted patches (`staff.2.salary`) are translated into IR keys.
 
 **Responses.** A response shows each value of a root result:
 

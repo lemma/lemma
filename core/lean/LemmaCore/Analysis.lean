@@ -1,4 +1,6 @@
-import LemmaCore.Eval
+module
+
+public import LemmaCore.Eval
 
 /-!
 # Demanded set, open keys, asked keys and change points
@@ -14,6 +16,7 @@ Transcribes `CORE.md`:
   sweep over a period.
 -/
 
+@[expose] public section
 namespace LemmaCore
 
 variable {C : Carrier}
@@ -114,43 +117,63 @@ def boundaryA? (P : Program C) (e : Term C) (rs : List (Entry C)) : Option Nat :
       if readsRoot P Φ₁ e₁ && n₂.independent P Φ₂ e₂ then some 0 else none
   | _, _ => none
 
-/-- `d⁺`, the instant of `d` plus one microsecond: `shift_duration(d, 1/1000000)`
-(`CORE.md` 8.4, 10.4). -/
+/-- `d⁺`, the instant of `d` plus one microsecond: `shift_duration(d, 1/1000000)`, in the
+offset of `d` (`CORE.md` 8.4, 10.4); none when it is not a representable date. -/
 def plusMicro (pr : Prim C) (d : C.Date) : List C.Date :=
   match pr.apply .shiftDuration [.date d, .num (1 / 1000000)] with
   | .val (.date d') => [d']
   | _ => []
 
-/-- The boundaries of a boundary occurrence (`CORE.md` 10.4). For a comparison whose other
-operand `e'` has outcome `val(date(d))`: with `a` on the left, `d` for `ge` and `lt`, `d⁺`
-for `gt` and `le`; with `a` on the right, `d⁺` for `ge` and `lt`, `d` for `gt` and `le`; `d`
-and `d⁺` for `is`. For a membership whose `e'` has outcome `val(range(lo, hi))`: `lo` and
-`hi`. When `e'` vetoes there are none. -/
-def ownBoundaries (pr : Prim C) (P : Program C) (e : Term C) (rs : List (Entry C)) :
-    List C.Date :=
+/-- A date `b` at or after `s`, as the instant of `b` expressed in the offset of `s`, the
+request's offset: `s` moved by the seconds from `s` to `b` (`CORE.md` 8.4, 10.4). None for
+a date before `s`, which is no boundary greater than `s`, and for an instant that the
+offset of `s` cannot express, which is after every date in that offset. -/
+def inOffsetOf (pr : Prim C) (s b : C.Date) : List C.Date :=
+  match pr.compare (.date s) (.date b) with
+  | some .lt | some .eq =>
+      match pr.apply .spanDuration [.range (.date s) (.date b)] with
+      | .val (.num n) =>
+          match pr.apply .shiftDuration [.date s, .num n] with
+          | .val (.date b') => [b']
+          | _ => []
+      | _ => []
+  | _ => []
+
+/-- The boundaries of a boundary occurrence at the sweep instant `s` (`CORE.md` 10.4), in
+the offset of `s`. For a comparison whose other operand `e'` has outcome `val(date(d))`,
+with `d` and `d⁺` the instant of `d` and that instant plus one microsecond: with `a` on the
+left, `d` for `ge` and `lt`, `d⁺` for `gt` and `le`; with `a` on the right, `d⁺` for `ge`
+and `lt`, `d` for `gt` and `le`; `d` and `d⁺` for `is`. For a membership whose `e'` has
+outcome `val(range(lo, hi))`: `lo` and `hi`. When `e'` vetoes there are none. A date before
+`s` gives none: its comparison has one outcome at every instant from `s` on. -/
+def ownBoundaries (pr : Prim C) (P : Program C) (s : C.Date) (e : Term C)
+    (rs : List (Entry C)) : List C.Date :=
   match boundaryA? P e rs, e, rs with
   | some side, .prim op _ _, [en₁, en₂] =>
       match (if side = 0 then en₂ else en₁).node.ana.out with
       | .val (.date d) =>
-          if op == .is then d :: plusMicro pr d
-          else if (op == .ge || op == .lt) == (side == 0) then [d]
-          else plusMicro pr d
+          let ds := inOffsetOf pr s d
+          if op == .is then ds ++ ds.flatMap (plusMicro pr)
+          else if (op == .ge || op == .lt) == (side == 0) then ds
+          else ds.flatMap (plusMicro pr)
       | _ => []
   | some _, .member _ _, [_, en₂] =>
       match en₂.node.ana.out with
-      | .val (.range (.date lo) (.date hi)) => [lo, hi]
+      | .val (.range (.date lo) (.date hi)) => inOffsetOf pr s lo ++ inOffsetOf pr s hi
       | _ => []
   | _, _, _ => []
 
 mutual
-  /-- The boundaries of every boundary occurrence in an analyzed sequence
-  (`CORE.md` 10.4). -/
-  def Res.boundaries (pr : Prim C) (P : Program C) (e : Term C) : Res C → List C.Date
-    | .mk _ rs => ownBoundaries pr P e rs ++ Entry.boundariesList pr P rs
+  /-- The boundaries at the sweep instant `s` of every boundary occurrence in an analyzed
+  sequence (`CORE.md` 10.4). -/
+  def Res.boundaries (pr : Prim C) (P : Program C) (s : C.Date) (e : Term C) :
+      Res C → List C.Date
+    | .mk _ rs => ownBoundaries pr P s e rs ++ Entry.boundariesList pr P s rs
 
-  def Entry.boundariesList (pr : Prim C) (P : Program C) : List (Entry C) → List C.Date
+  def Entry.boundariesList (pr : Prim C) (P : Program C) (s : C.Date) :
+      List (Entry C) → List C.Date
     | [] => []
-    | .mk _ _ e nd :: rs => nd.boundaries pr P e ++ Entry.boundariesList pr P rs
+    | .mk _ _ e nd :: rs => nd.boundaries pr P s e ++ Entry.boundariesList pr P s rs
 end
 
 mutual
@@ -204,28 +227,18 @@ def Refused (σ : Request C) (s : C.Date) : Prop :=
 occurrence under `σ[s]` (`CORE.md` 10.4). -/
 def IsBoundary (σ : Request C) (s b : C.Date) : Prop :=
   ∃ Φ e n nd, Swept pr P (σ.at s) Φ e ∧ eval pr P (σ.at s) n Φ e = .ok nd ∧
-    b ∈ nd.boundaries pr P e
+    b ∈ nd.boundaries pr P s e
 
 /-- `b` is the earliest boundary greater than `s` (`CORE.md` 10.4). -/
 def Earliest (σ : Request C) (s b : C.Date) : Prop :=
   IsBoundary pr P σ s b ∧ DLt pr s b ∧
     ∀ b', IsBoundary pr P σ s b' → DLt pr s b' → ¬ DLt pr b' b
 
-/-- The instant `b` expressed in the offset of `s`, the request's offset: `s` moved by the
-seconds from `s` to `b` (`CORE.md` 8.4, 10.4). -/
-def inOffsetOf (s b : C.Date) : Option C.Date :=
-  match pr.apply .spanDuration [.range (.date s) (.date b)] with
-  | .val (.num n) =>
-      match pr.apply .shiftDuration [.date s, .num n] with
-      | .val (.date b') => some b'
-      | _ => none
-  | _ => none
-
 /-- The end `s'` of the segment from `s` in a period ending at `t₁` (`CORE.md` 10.4): the
-earliest boundary greater than `s`, in the request's offset, or `t₁` when there is none or
-when it is after `t₁`. -/
+earliest boundary greater than `s`, which is in the request's offset, or `t₁` when there is
+none or when it is after `t₁`. -/
 def SegmentEnd (σ : Request C) (s t₁ s' : C.Date) : Prop :=
-  (∃ b, Earliest pr P σ s b ∧ ¬ DLt pr t₁ b ∧ inOffsetOf pr s b = some s') ∨
+  (∃ b, Earliest pr P σ s b ∧ ¬ DLt pr t₁ b ∧ s' = b) ∨
   (((¬ ∃ b, Earliest pr P σ s b) ∨ ∃ b, Earliest pr P σ s b ∧ DLt pr t₁ b) ∧ s' = t₁)
 
 /-- The sweep from `s` to `t₁` (`CORE.md` 10.4): the segments `[s, s')` in order, or `none`

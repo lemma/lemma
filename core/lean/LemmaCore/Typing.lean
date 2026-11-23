@@ -1,4 +1,6 @@
-import LemmaCore.Basic
+module
+
+public import LemmaCore.Basic
 
 /-!
 # Static semantics of the Lemma IR
@@ -16,6 +18,7 @@ evaluation. It is stated here relative to an evaluation relation `ev : EvalRel C
 dynamic semantics instantiates `ev` with the judgment `P, σ, Φ ⊢ e ⇓ out` of 7.1.
 -/
 
+@[expose] public section
 namespace LemmaCore
 
 variable {C : Carrier}
@@ -102,11 +105,6 @@ def Ty.arith? : Ty → Option BKind
   | .scalar .number => some (.scalar .number)
   | .scalar .ratio => some (.scalar .ratio)
   | _ => none
-
-/-- A base kind that is a boolean or a scalar, not a range. -/
-def BKind.IsFlat : BKind → Prop
-  | .range _ => False
-  | _ => True
 
 /-- `t ∈ { number, ratio }`. -/
 def Ty.NumOrRatio (t : Ty) : Prop := t = .scalar .number ∨ t = .scalar .ratio
@@ -308,8 +306,7 @@ inductive PrimTy (P : Program C) : Scope → Op → List Ty → Desc → Ty → 
   /-- Every `op` except `shift_*` and `span_*`, on booleans and scalars, by the operator
   table; `plain`. -/
   | table {Γ : Scope} {op : Op} {ks : List BKind} {b : BKind} :
-      op ∉ [.shiftDuration, .shiftCalendar, .spanDuration, .spanCalendar] →
-      (∀ k ∈ ks, k.IsFlat) → OpRow op ks b →
+      op ∉ [.shiftDuration, .shiftCalendar, .spanDuration, .spanCalendar] → OpRow op ks b →
       PrimTy P Γ op (ks.map BKind.toTy) .plain b.toTy
   /-- `add`, `sub` with `keep(j)`: `oⱼ = o ≠ several`, both `oᵢ ∈ { o, · }`. -/
   | addKeep {Γ : Scope} {op : Op} {F : FamId} {o o₁ o₂ : Origin} {j : Nat} :
@@ -440,9 +437,10 @@ structure ScopeOK (P : Program C) : Prop where
   labels : ∀ D d, P.def? D = some d → d.labels.Nodup
   /-- A definition's providers bind distinct implicits. -/
   providers : ∀ D d, P.def? D = some d → (d.providers.map (·.1)).Nodup
-  /-- An application binds distinct parameters, and its providers bind distinct implicits. -/
-  application : ∀ c f n args lits provs, AppIn P c f n args lits provs →
-    (args.map (·.1) ++ lits.map (·.1)).Nodup ∧ (provs.map (·.1)).Nodup
+  /-- An application's providers bind distinct implicits. That it binds distinct parameters
+  is a premise of its typing rule (`HasTy.apply`), which types every application of the
+  program. -/
+  application : ∀ c f n args lits provs, AppIn P c f n args lits provs → (provs.map (·.1)).Nodup
   /-- `keep(j)` names an operand. -/
   keep : ∀ c t op es j, t ∈ P.ctxTerms c → Occurs (.prim op es (.keep j)) t →
     1 ≤ j ∧ j ≤ es.length
@@ -653,6 +651,9 @@ structure WellTyped (P : Program C) : Prop where
   definition's scope, and no definition has a provider of `?now`. -/
   providers : ∀ D d, P.def? D = some d → ∀ q ∈ d.providers,
     q.1 ≠ P.now ∧ ∃ T, P.implTy? q.1 = some T ∧ HasTy P ⟨some D, []⟩ q.2 T
+  /-- 4. No application binds `?now`. -/
+  nowApplications : ∀ c f n args lits provs, AppIn P c f n args lits provs →
+    ∀ q ∈ provs, q.1 ≠ P.now
   /-- 5. Every root binding term has the declared type of its implicit in `Γ_root` and
   contains no list operator. -/
   rootTerms : ∀ ι ∈ P.implicits, ∀ e, ι.root = .term e →
@@ -794,6 +795,10 @@ inductive Transport (ev : EvalRel C) : Frame C → Ty → Frame C → Ty → Pro
   | inst {Φ' Φ : Frame C} {ds' ds : List DefId} :
       (∀ d ∈ ds', d ∈ ds) → Transport ev Φ' (.inst ds') Φ (.inst ds)
 
+/-- Implicit bindings `E` bind every implicit parameter of the program (`CORE.md` 7.13). -/
+def ImplComplete (P : Program C) (E : List (ImplId × IBind C)) : Prop :=
+  ∀ g, g < P.implicits.length → (E.lookup g).isSome
+
 mutual
 
 /-- Value typing `Φ ⊨ v : T` (`CORE.md` 7.13). -/
@@ -823,8 +828,8 @@ inductive ThunkTy (P : Program C) (ev : EvalRel C) : Frame C → Thunk C → Ty 
 
 /-- A well-typed instance `inst(f, p, A, E)` (`CORE.md` 7.13): every argument thunk binding
 a parameter `x` has type `T_x` at the instance frame, every literal argument is one the
-Application rule admits for its parameter, and every implicit binding in `E` is well
-typed. -/
+Application rule admits for its parameter, every implicit binding in `E` is well typed, and
+`E` binds every implicit. -/
 inductive InstOK (P : Program C) (ev : EvalRel C) : Inst C → Prop where
   | mk {f : DefId} {d : Def C} {p : Key} {A : List (Label × Bound C)}
       {E : List (ImplId × IBind C)} :
@@ -833,7 +838,7 @@ inductive InstOK (P : Program C) (ev : EvalRel C) : Inst C → Prop where
       (∀ x ℓ T, (x, Bound.thunk ℓ) ∈ A → d.paramTy? x = some T →
         ThunkTy P ev ((Inst.mk f p A E).frame d) ℓ T) →
       (∀ z κ, (z, Bound.lit κ) ∈ A → ∃ T, d.paramTy? z = some T ∧ LitArgOK P f T κ) →
-      (∀ b ∈ E, IBindOK P ev b) →
+      (∀ b ∈ E, IBindOK P ev b) → ImplComplete P E →
       InstOK P ev (.mk f p A E)
 
 /-- A well-typed implicit binding (`CORE.md` 7.13): `root`, or a thunk of `g`'s declared
@@ -844,19 +849,20 @@ inductive IBindOK (P : Program C) (ev : EvalRel C) : ImplId × IBind C → Prop 
       P.implTy? g = some T → ThunkTy P ev Φ ℓ T → IBindOK P ev (g, .thunk ℓ)
 
 /-- A frame well typed for a scope (`CORE.md` 7.13). For `Γ = (D, y₁ : T₁, …, yₘ : Tₘ)`:
-`Φ ⊨ inst(i) : inst([D])`, every binding in `E` well typed, and `B` binds each `yⱼ` to a
-thunk of type `Tⱼ` at `Φ`. For `Γ_root`: every binding in `E` well typed and `B` empty. -/
+`Φ ⊨ inst(i) : inst([D])`, every binding in `E` well typed, `E` binding every implicit, and
+`B` binding each `yⱼ` to a thunk of type `Tⱼ` at `Φ`. For `Γ_root`: every binding in `E`
+well typed, `E` binding every implicit, and `B` empty. -/
 inductive FrameOK (P : Program C) (ev : EvalRel C) : Frame C → Scope → Prop where
   | defn {i : Inst C} {E : List (ImplId × IBind C)} {B : List (Label × Thunk C)} {D : DefId}
       {bs : List (Label × Ty)} :
       ValTy P ev (.mk i E B) (.inst i) (.inst [D]) →
-      (∀ b ∈ E, IBindOK P ev b) →
+      (∀ b ∈ E, IBindOK P ev b) → ImplComplete P E →
       (∀ yT ∈ bs, ((Frame.mk i E B).binder? yT.1).isSome) →
       (∀ yT ∈ bs, ∀ ℓ, (Frame.mk i E B).binder? yT.1 = some ℓ →
         ThunkTy P ev (.mk i E B) ℓ yT.2) →
       FrameOK P ev (.mk i E B) ⟨some D, bs⟩
   | root {i : Inst C} {E : List (ImplId × IBind C)} :
-      (∀ b ∈ E, IBindOK P ev b) → FrameOK P ev (.mk i E []) ⟨none, []⟩
+      (∀ b ∈ E, IBindOK P ev b) → ImplComplete P E → FrameOK P ev (.mk i E []) ⟨none, []⟩
 
 end
 

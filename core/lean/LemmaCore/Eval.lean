@@ -1,4 +1,6 @@
-import LemmaCore.Typing
+module
+
+public import LemmaCore.Typing
 
 /-!
 # Dynamic semantics of the Lemma IR
@@ -23,6 +25,7 @@ demands it (10.1). `demanded` and `analyzed` (10.1, 10.2) read these entries
 (`LemmaCore.Analysis`).
 -/
 
+@[expose] public section
 namespace LemmaCore
 
 deriving instance DecidableEq for Kind
@@ -445,14 +448,6 @@ def branch (c b d : Ev (Res C)) : Ev (Res C) := do
 
 /-- `probe(a) = (val(bool(out_a is a veto)), K_a, ∅)` (`CORE.md` 10.2). -/
 def probe (a : Res C) : Res C := .mk ⟨.val (.bool (!a.ana.out.isVal)), a.ana.K, []⟩ a.reads
-
-/-! ## Messages of the fixed veto sites (`CORE.md` 3.2) -/
-
-def msgNoOrdering : String := "the values have no ordering"
-def msgScale : String := "the scale of the unit is not positive"
-def msgEmpty : String := "the list is empty"
-def msgCount : String := "the count is not a whole number"
-def msgNoMatch : String := "no element matches"
 
 /-! ## The evaluation context -/
 

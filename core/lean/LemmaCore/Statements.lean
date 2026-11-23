@@ -1,4 +1,6 @@
-import LemmaCore.Analysis
+module
+
+public import LemmaCore.Analysis
 
 /-!
 # The theorems of the Lemma IR, stated
@@ -15,6 +17,7 @@ primitive interface of 8.1 is part of `Hyp` too, as the description of what the
 interface's ordering, equality and placement are.
 -/
 
+@[expose] public section
 namespace LemmaCore
 
 /-! ## Hypotheses and auxiliary notions (`CORE.md` 12) -/
@@ -145,27 +148,28 @@ def VetoSite (o : Occ C) (r : Reason) : Prop :=
   SiteForm o.Φ o.e r ∧ o.out = .veto r ∧
     ∀ en ∈ o.res.reads, en.demanded = true → en.node.ana.out ≠ .veto r
 
+/-- The values that the rule of an entry reads: the values of the outcomes of the entries
+it reads (`CORE.md` 10.2), a range value read as its two ends. -/
+def Occ.readValues (o : Occ C) : List (Value C) :=
+  o.res.reads.flatMap (fun en => match en.node.ana.out with
+    | .val (.range lo hi) => [lo, hi]
+    | .val v => [v]
+    | .veto _ => [])
+
 /-- The measure values that the rule of an entry of one of the forms of theorem 6 reads
 are of one family (`CORE.md` 12, theorem 6): the operands of `prim` with
 `op ∈ { add, sub, lt, le, gt, ge, is }`, the ends of `range`, the value and the range ends
 of `member`, the bodies of `sum`, the keys of `sort`, and the operand of `e in u`, of the
-family of `u`. -/
-def DimOK (ev : EvalRel C) (o : Occ C) : Prop :=
+family of `u`. The other values these rules read (a list, an owner instance, a scale) are
+not measures. -/
+def DimOK (o : Occ C) : Prop :=
   match o.e with
-  | .prim op es _ =>
+  | .prim op _ _ =>
       [Op.add, .sub, .lt, .le, .gt, .ge, .is].contains op = true →
-        ∀ a ∈ es, ∀ b ∈ es, ∀ u v, ev o.Φ a (.val u) → ev o.Φ b (.val v) → SameFamily u v
-  | .range a b => ∀ u v, ev o.Φ a (.val u) → ev o.Φ b (.val v) → SameFamily u v
-  | .member a b =>
-      ∀ x lo hi, ev o.Φ a (.val x) → ev o.Φ b (.val (.range lo hi)) →
-        SameFamily x lo ∧ SameFamily x hi ∧ SameFamily lo hi
-  | .sum L y b _ =>
-      ∀ ℓs, ev o.Φ L (.val (.list ℓs)) → ∀ ℓ ∈ ℓs, ∀ ℓ' ∈ ℓs, ∀ u v,
-        ev (o.Φ.bindY y ℓ) b (.val u) → ev (o.Φ.bindY y ℓ') b (.val v) → SameFamily u v
-  | .sort L y k _ =>
-      ∀ ℓs, ev o.Φ L (.val (.list ℓs)) → ∀ ℓ ∈ ℓs, ∀ ℓ' ∈ ℓs, ∀ u v,
-        ev (o.Φ.bindY y ℓ) k (.val u) → ev (o.Φ.bindY y ℓ') k (.val v) → SameFamily u v
-  | .inUnit e u => ∀ q F w, ev o.Φ e (.val (.meas q F w)) → F = u.fam
+        ∀ u ∈ o.readValues, ∀ v ∈ o.readValues, SameFamily u v
+  | .range _ _ | .member _ _ | .sum .. | .sort .. =>
+      ∀ u ∈ o.readValues, ∀ v ∈ o.readValues, SameFamily u v
+  | .inUnit _ u => ∀ q F w, Value.meas q F w ∈ o.readValues → F = u.fam
   | _ => True
 
 /-- `σ'` extends `σ` with values for keys that `σ` does not provide, and every parameter
@@ -237,13 +241,12 @@ def FuelMonotone : Prop :=
     eval pr P σ n Φ e ≠ .none → n ≤ m → eval pr P σ m Φ e = eval pr P σ n Φ e
 
 /-- Theorem 2, termination (`CORE.md` 12): there is a bound `B`, depending on the program
-and the request, such that every swept occurrence (10.4), and every occurrence in its
-analyzed sequence, has a result at fuel `B` that is not `none`. -/
+and the request, such that every swept occurrence (10.4) has a result at fuel `B` that is
+not `none`. Every occurrence in its analyzed sequence was evaluated at a fuel below `B`, so
+by `FuelMonotone` it has a result at `B` that is not `none` too. -/
 def Termination : Prop :=
   ∀ (C : Carrier) (pr : Prim C) (P : Program C) (σ : Request C), Hyp pr P σ →
-    ∃ B, ∀ Φ e, Swept pr P σ Φ e →
-      eval pr P σ B Φ e ≠ .none ∧
-      ∀ nd, eval pr P σ B Φ e = .ok nd → ∀ o ∈ nd.analyzed Φ e, eval pr P σ B o.Φ o.e ≠ .none
+    ∃ B, ∀ Φ e, Swept pr P σ Φ e → eval pr P σ B Φ e ≠ .none
 
 /-! ## Theorem 4: veto provenance (`CORE.md` 12) -/
 
@@ -280,7 +283,7 @@ def DimensionSoundness : Prop :=
   ∀ (C : Carrier) (pr : Prim C) (P : Program C) (σ : Request C), Hyp pr P σ →
     ∀ Φ e Γ T n nd, Reachable pr P σ Φ e → FrameOK P (Evals pr P σ) Φ Γ → HasTy P Γ e T →
       eval pr P σ n Φ e = .ok nd →
-      ∀ o ∈ nd.analyzed Φ e, DimOK (Evals pr P σ) o ∧
+      ∀ o ∈ nd.analyzed Φ e, DimOK o ∧
         ∀ v lo hi, o.out = .val v → v.Stores (.range lo hi) → SameFamily lo hi
 
 /-! ## Theorem 7: stability and intake (`CORE.md` 12) -/

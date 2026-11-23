@@ -1,3 +1,9 @@
+module
+
+public import Mathlib.Analysis.SpecialFunctions.Pow.Real
+public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Inverse
+public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Arctan
+
 /-!
 # Syntax and values of the Lemma IR
 
@@ -9,12 +15,16 @@ Transcribes `CORE.md`:
 - 5.1: programs; 5.2: terms;
 - 7.1: thunks, implicit bindings, instances and frames (the values that hold them);
 - 7.2: request values and requests;
-- 8.1: the primitive interface and the primitive contract; 8.2: the operator table.
+- 8.1: the primitive interface and the primitive contract; 8.2: the operator table;
+- 8.2, 8.3: the messages of the fixed veto sites and the numeric primitives (`NumDef`).
 
-Numbers and ratios are exact rationals (`Rat`). Dates, times and offsets are abstract
-types of a `Carrier`: what they are is fixed by the primitive interface (8.1).
+Numbers and ratios are exact rationals (`Rat`). The approximate functions of 8.3 are
+defined from the exact real values of Mathlib (`Real`). Dates, times and offsets are
+abstract types of a `Carrier`: what they are is fixed by the primitive interface and the
+contract (8.1).
 -/
 
+@[expose] public section
 namespace LemmaCore
 
 /-! ## Labels and indices (`CORE.md` 2) -/
@@ -764,12 +774,119 @@ inductive OpRow : Op → List BKind → BKind → Prop where
   | calendar {op : Op} : op ∈ [.calendarYear, .calendarMonth, .calendarWeek] →
       OpRow op [.scalar .date] (.range .date)
 
+/-! ## Messages of the fixed veto sites (`CORE.md` 3.2, 8.2, 8.3) -/
+
+def msgNoOrdering : String := "the values have no ordering"
+def msgScale : String := "the scale of the unit is not positive"
+def msgEmpty : String := "the list is empty"
+def msgCount : String := "the count is not a whole number"
+def msgNoMatch : String := "no element matches"
+def msgDivZero : String := "division by zero"
+def msgLimit : String := "beyond the limit of exact arithmetic"
+def msgStep : String := "the step is not positive"
+def msgDomain : String := "outside the domain of the function"
+
+/-! ## The numeric primitives (`CORE.md` 8.2, 8.3) -/
+
+/-- What a numeric primitive gives on rationals: a rational, or `computation(m)`. -/
+inductive NumOut where
+  | val (q : ℚ)
+  | computation (m : String)
+
+/-- The limit of exact arithmetic (`CORE.md` 8.2, 8.3): a result whose numerator or
+denominator has more than 32,768 bits vetoes with `computation("beyond the limit of exact
+arithmetic")`. -/
+def NumOut.limit (q : ℚ) : NumOut :=
+  if q.num.natAbs < 2 ^ 32768 ∧ q.den < 2 ^ 32768 then .val q else .computation msgLimit
+
+/-- `round` to an integer: the nearest integer, an exact half away from zero
+(`CORE.md` 8.2). -/
+def roundHalfAway (q : ℚ) : ℤ := if 0 ≤ q then ⌊q + 1 / 2⌋ else -⌊-q + 1 / 2⌋
+
+/-- Rounding by `R` with a step `s` (`CORE.md` 8.2): to the whole multiple `s · R(q / s)`
+when `s > 0`, exact in ℚ; otherwise `computation("the step is not positive")`. -/
+def stepRound (R : ℚ → ℤ) (q s : ℚ) : NumOut :=
+  if 0 < s then .val (s * R (q / s)) else .computation msgStep
+
+/-- The value `q` of an approximate function whose exact real value is `r` (`CORE.md` 8.3):
+`r` itself when it is rational; otherwise `N / 10^28`, with `N` the integer nearest to
+`r · 10^28`. -/
+def Approx (r : ℝ) (q : ℚ) : Prop :=
+  (q : ℝ) = r ∨
+    ((∀ q' : ℚ, (q' : ℝ) ≠ r) ∧ ∃ N : ℤ, q = N / 10 ^ 28 ∧ |r * 10 ^ 28 - N| < 1 / 2)
+
+/-- The result of an approximate function whose exact real value is `r` (`CORE.md` 8.3):
+its value, under the limit of exact arithmetic. -/
+def ApproxOut (r : ℝ) (o : NumOut) : Prop := ∃ q, Approx r q ∧ o = .limit q
+
+/-- `x ^ y` (`CORE.md` 8.2, 8.3). With an integer exponent: exact in ℚ, and `0` to a
+negative exponent is `computation("division by zero")`. With `y = p/q` in lowest terms and
+`q > 1`, the approximate function on its domain: `x > 0`; `x = 0` with `y > 0`, where the
+result is `0` (`y < 0` is `computation("division by zero")`); `x < 0` with `q` odd, where
+the value is the real root `(-1)^p · |x|^y`. Every other operand is outside the domain. -/
+def PowDef (x y : ℚ) (o : NumOut) : Prop :=
+  if y.den = 1 then
+    o = if x = 0 ∧ y.num < 0 then .computation msgDivZero else .limit (x ^ y.num)
+  else if 0 < x then ApproxOut ((x : ℝ) ^ (y : ℝ)) o
+  else if x = 0 then o = if 0 < y then .val 0 else .computation msgDivZero
+  else if y.den % 2 = 1 then ApproxOut ((-1 : ℝ) ^ y.num * |(x : ℝ)| ^ (y : ℝ)) o
+  else o = .computation msgDomain
+
+/-- An approximate function `f` on its domain `dom` (`CORE.md` 8.3): outside it,
+`computation("outside the domain of the function")`. -/
+def OnDomain (dom : Prop) [Decidable dom] (r : ℝ) (o : NumOut) : Prop :=
+  if dom then ApproxOut r o else o = .computation msgDomain
+
+/-- The numeric primitives on the rationals of their operands (`CORE.md` 8.2, 8.3):
+`NumDef op q̄ out`. The rational arithmetic (`mod` floored), the rounding, `abs`, `to_number`
+and `to_ratio` of 8.2, and the approximate functions of 8.3, with angles in radians and
+`log` the natural logarithm. No other operator is numeric. -/
+def NumDef : Op → List ℚ → NumOut → Prop
+  | .add, [a, b], o => o = .limit (a + b)
+  | .sub, [a, b], o => o = .limit (a - b)
+  | .mul, [a, b], o => o = .limit (a * b)
+  | .div, [a, b], o => o = if b = 0 then .computation msgDivZero else .limit (a / b)
+  | .mod, [a, b], o => o = if b = 0 then .computation msgDivZero else .limit (a - b * ⌊a / b⌋)
+  | .pow, [a, b], o => PowDef a b o
+  | .abs, [a], o => o = .val |a|
+  | .round, [a], o => o = .val (roundHalfAway a)
+  | .round, [a, s], o => o = stepRound roundHalfAway a s
+  | .floor, [a], o => o = .val ⌊a⌋
+  | .floor, [a, s], o => o = stepRound Int.floor a s
+  | .ceil, [a], o => o = .val ⌈a⌉
+  | .ceil, [a, s], o => o = stepRound Int.ceil a s
+  | .sqrt, [x], o => OnDomain (0 ≤ x) (Real.sqrt x) o
+  | .exp, [x], o => ApproxOut (Real.exp x) o
+  | .log, [x], o => OnDomain (0 < x) (Real.log x) o
+  | .sin, [x], o => ApproxOut (Real.sin x) o
+  | .cos, [x], o => ApproxOut (Real.cos x) o
+  | .tan, [x], o => ApproxOut (Real.tan x) o
+  | .asin, [x], o => OnDomain (-1 ≤ x ∧ x ≤ 1) (Real.arcsin x) o
+  | .acos, [x], o => OnDomain (-1 ≤ x ∧ x ≤ 1) (Real.arccos x) o
+  | .atan, [x], o => ApproxOut (Real.arctan x) o
+  | .toNumber, [a], o => o = .val a
+  | .toRatio, [a], o => o = .val a
+  | _, _, _ => False
+
 /-! ## The primitive interface and contract (`CORE.md` 8.1) -/
 
 /-- What a primitive returns: `val(v)` or `computation(m)` (`CORE.md` 8.1). -/
 inductive PrimOut (C : Carrier) where
   | val (v : Value C)
   | computation (m : String)
+
+/-- The rational of a base value of kind `number` or `ratio`. -/
+def Value.rat? {C : Carrier} : Value C → Option ℚ
+  | .num q | .ratio q => some q
+  | _ => none
+
+/-- A numeric result as a primitive result of the row's result kind `b`: `ratio(q)` for
+`ratio`, `num(q)` for `number`. -/
+def NumOut.toPrim {C : Carrier} (b : BKind) : NumOut → PrimOut C
+  | .val q => .val (match b with
+      | .scalar .ratio => .ratio q
+      | _ => .num q)
+  | .computation m => .computation m
 
 /-- The primitive interface (`CORE.md` 8.1). -/
 structure Prim (C : Carrier) where
@@ -823,9 +940,13 @@ structure Interface (pr : Prim C) : Prop where
   place_time : ∀ o t, pr.timeOffset t = none → pr.timeOffset (pr.placeTime o t) = some o
   keep_time : ∀ o t, (pr.timeOffset t).isSome → pr.placeTime o t = t
 
-/-- The primitive contract: soundness and flatness (`CORE.md` 8.1). The soundness clause
-"the approximate functions equal the definition of 8.3" is not stated: 8.3 defines them
-through real numbers, which this specification does not have. -/
+/-- An ordering operator's result on an ordering read by `t`, and `computation("the values
+have no ordering")` where the ordering is not defined (`CORE.md` 8.2). -/
+def ordOut (t : Ordering → Bool) : Option Ordering → PrimOut C
+  | some c => .val (.bool (t c))
+  | none => .computation msgNoOrdering
+
+/-- The primitive contract (`CORE.md` 8.1): soundness, definition and flatness. -/
 structure Contract (pr : Prim C) : Prop where
   /-- Soundness: a primitive applied to operands of the kinds the operator table admits
   returns `val(v)` with `v` of the stated kind, or `computation(m)`. -/
@@ -839,6 +960,51 @@ structure Contract (pr : Prim C) : Prop where
   compare_swap : ∀ a b, pr.compare b a = (pr.compare a b).map Ordering.swap
   compare_trans : ∀ a b c, pr.compare a b ≠ some .gt → pr.compare b c ≠ some .gt →
     (pr.compare a c).isSome → pr.compare a c ≠ some .gt
+  /-- Definition: on operands of the kinds the operator table admits, the rational
+  arithmetic, the rounding, `abs`, `to_number` and `to_ratio` (8.2) and the approximate
+  functions (8.3) are `NumDef`, as values of the row's result kind. -/
+  numeric : ∀ op ks b vs qs o, OpRow op ks b → vs.length = ks.length →
+    (∀ p ∈ vs.zip ks, p.1.HasBKind p.2) → vs.mapM Value.rat? = some qs → NumDef op qs o →
+    pr.apply op vs = o.toPrim b
+  /-- Definition: `lt`, `le`, `gt` and `ge` on two scalars of one ordered kind follow the
+  ordering, and give `computation("the values have no ordering")` where it is not defined,
+  as on two times with different offsets (8.2). -/
+  order : ∀ (k : RKind) a b, a.kind? = some k.kind → b.kind? = some k.kind →
+    pr.apply .lt [a, b] = ordOut (· == .lt) (pr.compare a b) ∧
+    pr.apply .le [a, b] = ordOut (· != .gt) (pr.compare a b) ∧
+    pr.apply .gt [a, b] = ordOut (· == .gt) (pr.compare a b) ∧
+    pr.apply .ge [a, b] = ordOut (· != .lt) (pr.compare a b)
+  /-- Definition: `is` on two booleans or on two scalars of one kind is their equality, so
+  `false` on two times with different offsets (8.2). -/
+  equality : ∀ a b,
+    ((∃ x y, a = .bool x ∧ b = .bool y) ∨ ∃ k, a.kind? = some k ∧ b.kind? = some k) →
+    pr.apply .is [a, b] = .val (.bool (pr.equal a b))
+  /-- Definition: `not` is negation (8.2). -/
+  not : ∀ x, pr.apply .not [.bool x] = .val (.bool (!x))
+  /-- Definition: `shift_duration` keeps the offset of its date (8.4). -/
+  shift_offset : ∀ d n d', pr.apply .shiftDuration [.date d, .num n] = .val (.date d') →
+    pr.dateOffset d' = pr.dateOffset d
+  /-- Definition: for a date `d` with an offset, `shift_duration(d, 1/1000000)`, when it is
+  a date, is the least date after `d`: instants have a resolution of one microsecond (3.4,
+  8.4). -/
+  micro_next : ∀ d d', (pr.dateOffset d).isSome →
+    pr.apply .shiftDuration [.date d, .num (1 / 1000000)] = .val (.date d') →
+    pr.compare (.date d) (.date d') = some .lt ∧
+      ∀ x, pr.compare (.date d) (.date x) = some .lt → pr.compare (.date d') (.date x) ≠ some .gt
+  /-- Definition: for a date `d` with an offset, `shift_duration(d, 1/1000000)` vetoes only
+  when no date in `d`'s offset is after `d`, its result being outside the representable
+  dates (3.4, 8.4). -/
+  micro_last : ∀ d m, (pr.dateOffset d).isSome →
+    pr.apply .shiftDuration [.date d, .num (1 / 1000000)] = .computation m →
+    ∀ x, pr.dateOffset x = pr.dateOffset d → pr.compare (.date d) (.date x) ≠ some .lt
+  /-- Definition: for dates `s ≤ b ≤ t` with `s` and `t` of one offset, `span_duration`
+  gives the seconds `n` from `s` to `b`, and `shift_duration(s, n)` is the instant of `b`
+  (8.4). -/
+  span_shift : ∀ s b t, (pr.dateOffset s).isSome → pr.dateOffset t = pr.dateOffset s →
+    pr.Le (.date s) (.date b) → pr.Le (.date b) (.date t) →
+    ∃ n b', pr.apply .spanDuration [.range (.date s) (.date b)] = .val (.num n) ∧
+      pr.apply .shiftDuration [.date s, .num n] = .val (.date b') ∧
+      pr.compare (.date b') (.date b) = some .eq
   /-- Flatness: a primitive returns a boolean, a scalar, or a range of two scalars. -/
   flat : ∀ op vs v, pr.apply op vs = .val v →
     (∃ b, v = .bool b) ∨ (v.kind?).isSome

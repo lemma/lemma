@@ -1,4 +1,5 @@
 import Generated.LemmaCore
+import Mathlib.Data.Rat.Floor
 
 /-! The rules of `CORE.md` as statements: what they say of the generated types. -/
 
@@ -8,8 +9,52 @@ namespace Lemma.Rules
 
 open answers programs planning
 
-deriving instance DecidableEq for Key, Place, Value, Message, VetoKind, Operator, Ty
-deriving instance DecidableEq for Given, Fault, Site, Premise, Rejection
+deriving instance DecidableEq for Key, Place, Message, VetoKind, Operator, Ty
+deriving instance DecidableEq for Fault, Site, Premise, Rejection
+
+/-! ## Numbers (3.1, 8.2) -/
+
+/-- The natural number that limbs of 32 bits are, the least first. -/
+def limbs : List U32 → Nat
+  | [] => 0
+  | l :: ls => l.val + 2 ^ 32 * limbs ls
+
+def natural (n : naturals.Natural) : Nat := limbs n.limbs.val
+
+/-- The rational number that a representation stands for. -/
+def rational (r : rationals.Rational) : ℚ :=
+  (if r.negative then -1 else 1) * (natural r.numerator : ℚ) / (natural r.denominator : ℚ)
+
+/-- No limb is there for nothing. -/
+def Trimmed (n : naturals.Natural) : Prop := n.limbs.val.getLast? ≠ some 0#u32
+
+/-- 8.2: the number has at most 32,768 bits. -/
+def Within (n : Nat) : Prop := n < 2 ^ 32768
+
+/-- 8.2: the number is within the limit of exact arithmetic. -/
+def Fits (q : ℚ) : Prop := Within q.num.natAbs ∧ Within q.den
+
+/-- 3.1: the representation is of a number within the limit, in lowest terms. -/
+structure Exact (r : rationals.Rational) : Prop where
+  numerator : Trimmed r.numerator
+  denominator : Trimmed r.denominator
+  nonzero : natural r.denominator ≠ 0
+  coprime : (natural r.numerator).Coprime (natural r.denominator)
+  sign : natural r.numerator = 0 → r.negative = false
+  within : Within (natural r.numerator) ∧ Within (natural r.denominator)
+
+/-! ## Values (3.1) -/
+
+/-- A value (3.1). -/
+inductive Val where
+  | boolean (b : Bool)
+  | number (q : ℚ)
+  | ratio (q : ℚ)
+
+def val : Value → Val
+  | .Boolean b => .boolean b
+  | .Number r => .number (rational r)
+  | .Ratio r => .ratio (rational r)
 
 /-! ## Outcomes and analyses (3.2, 10.2), with key lists read as sets -/
 
@@ -21,7 +66,7 @@ inductive Why where
 
 /-- An outcome (3.2). -/
 inductive Out where
-  | value (v : Value)
+  | value (v : Val)
   | veto (why : Why)
 
 /-- The set of the keys of a list. -/
@@ -33,7 +78,7 @@ def why : Reason → Why
   | .User m => .user m
 
 def out : Outcome → Out
-  | .Value v => .value v
+  | .Value v => .value (val v)
   | .Veto r => .veto (why r)
 
 /-- An analysis (10.2). -/
@@ -50,7 +95,7 @@ def analysis (o : Out) (K A : Set Key) : Reading :=
   | .value _ => ⟨o, K, ∅⟩
   | .veto _ => ⟨o, K, A⟩
 
-def settledValue (v : Value) : Reading := ⟨.value v, ∅, ∅⟩
+def settledValue (v : Val) : Reading := ⟨.value v, ∅, ∅⟩
 def fixed (r : Why) : Reading := ⟨.veto r, ∅, ∅⟩
 
 namespace Reading
@@ -82,7 +127,12 @@ def askOrOpen (a : Reading) : Set Key :=
   | .value _ => a.openKeys
   | .veto _ => a.askedKeys
 
-def value? (a : Reading) : Option Value :=
+def why? (a : Reading) : Option Why :=
+  match a.outcome with
+  | .value _ => none
+  | .veto r => some r
+
+def value? (a : Reading) : Option Val :=
   match a.outcome with
   | .value v => some v
   | .veto _ => none
@@ -94,7 +144,7 @@ def union (l : List (Set Key)) : Set Key := {k | ∃ s ∈ l, k ∈ s}
 
 open Classical in
 /-- 7.4: the outcome of a strict operator. -/
-noncomputable def strictOut (ops : List Reading) (f : List Value → Out) : Out :=
+noncomputable def strictOut (ops : List Reading) (f : List Val → Out) : Out :=
   match (ops.filterMap Reading.hard).head? with
   | some r => .veto r
   | none =>
@@ -109,7 +159,7 @@ noncomputable def strictRead : List Reading → List Reading
 
 open Classical in
 /-- 10.2, `strict`. -/
-noncomputable def strict (ops : List Reading) (f : List Value → Out) : Reading :=
+noncomputable def strict (ops : List Reading) (f : List Val → Out) : Reading :=
   let rs := strictRead ops
   analysis (strictOut rs f) (union (rs.map Reading.openKeys))
     (if ∃ a ∈ rs, a.Definitive then ∅ else union (rs.map Reading.askOrOpen))
@@ -125,20 +175,58 @@ open Classical in
 noncomputable def branch (c b d : Reading) : Reading :=
   if c.Settled then
     match c.outcome with
-    | .value (.Boolean true) => b
-    | .value (.Boolean false) => d
+    | .value (.boolean true) => b
+    | .value _ => d
     | .veto r => fixed r
   else
     analysis
       (match c.outcome with
-        | .value (.Boolean true) => b.outcome
-        | .value (.Boolean false) => d.outcome
+        | .value (.boolean true) => b.outcome
+        | .value _ => d.outcome
         | .veto r => .veto r)
       (c.openKeys ∪ b.openKeys ∪ d.openKeys)
       (if b.CanYield ∨ d.CanYield then
         c.openKeys ∪ (if b.CanYield then b.askedKeys else ∅)
           ∪ (if d.CanYield then d.askedKeys else ∅)
       else ∅)
+
+/-- 7.5 and 10.2: the operands a junction reads, up to the first settled absorbing one. -/
+noncomputable def junctionRead (β : Bool) : List Reading → List Reading
+  | [] => []
+  | a :: ops =>
+    open Classical in
+    if a.Settled ∧ a.outcome = .value (.boolean β) then [a] else a :: junctionRead β ops
+
+open Classical in
+/-- 7.5: the outcome of a junction with `β` absorbing. -/
+noncomputable def junctionOut (β : Bool) (ops : List Reading) : Out :=
+  if ∃ a ∈ ops, a.outcome = .value (.boolean β) then .value (.boolean β)
+  else match (ops.filterMap Reading.why?).head? with
+    | some r => .veto r
+    | none => .value (.boolean !β)
+
+open Classical in
+/-- 10.2, `junction`. -/
+noncomputable def junction (β : Bool) (ops : List Reading) : Reading :=
+  let rs := junctionRead β ops
+  if ∃ a ∈ rs, a.Settled ∧ a.outcome = .value (.boolean β) then
+    ⟨.value (.boolean β), ∅, ∅⟩
+  else
+    let K := union (rs.map Reading.openKeys)
+    analysis (junctionOut β rs) K K
+
+open Classical in
+/-- 7.5 and 10.1: which of the operands read are demanded: those up to and including the
+first absorbing one. -/
+noncomputable def junctionDemand (β : Bool) : List Reading → List Bool
+  | [] => []
+  | a :: ops => true ::
+      if a.outcome = .value (.boolean β) then ops.map fun _ => false else junctionDemand β ops
+
+/-- 7.7 and 10.2, `probe`. -/
+def probe (a : Reading) : Reading :=
+  ⟨.value (.boolean (match a.outcome with | .value _ => false | .veto _ => true)),
+    a.openKeys, ∅⟩
 
 /-! ## Answers (7.1) -/
 
@@ -158,9 +246,66 @@ Each gives the analysis of a place and what it reads, from the analyses of other
 
 abbrev Analyses := Place → Reading
 
-/-- 8.2: a primitive applied to values. -/
-def apply : Operator → List Value → Option Out
-  | .Not, [.Boolean b] => some (.value (.Boolean !b))
+/-- A number within the limit, or the veto beyond it (8.2). -/
+noncomputable def exact (kind : ℚ → Val) (q : ℚ) : Out :=
+  open Classical in
+  if Fits q then .value (kind q) else .veto (.computation .BeyondExact)
+
+/-- A whole multiple of a step, or the veto of a step that is not positive (8.2). -/
+noncomputable def stepped (kind : ℚ → Val) (round : ℚ → Int) (q step : ℚ) : Out :=
+  open Classical in
+  if 0 < step then exact kind (round (q / step) * step)
+  else .veto (.computation .StepNotPositive)
+
+/-- The nearest integer, an exact half away from zero (8.2). -/
+def nearest (q : ℚ) : Int := if 0 ≤ q then ⌊q + 1 / 2⌋ else ⌈q - 1 / 2⌉
+
+/-- A quotient, or the veto of a zero divisor (8.2). -/
+noncomputable def divided (kind : ℚ → Val) (result : ℚ) (divisor : ℚ) : Out :=
+  open Classical in
+  if divisor = 0 then .veto (.computation .DivisionByZero) else exact kind result
+
+/-- The operators on one kind of number (8.2): `kind` is the kind of the values. -/
+noncomputable def arithmetic (kind : ℚ → Val) : Operator → ℚ → ℚ → Option Out
+  | .Add, a, b => some (exact kind (a + b))
+  | .Subtract, a, b => some (exact kind (a - b))
+  | .Modulo, a, b => some (divided kind (a - b * ⌊a / b⌋) b)
+  | .Round, a, b => some (stepped kind nearest a b)
+  | .Floor, a, b => some (stepped kind Int.floor a b)
+  | .Ceiling, a, b => some (stepped kind Int.ceil a b)
+  | .Less, a, b => some (.value (.boolean (decide (a < b))))
+  | .AtMost, a, b => some (.value (.boolean (decide (a ≤ b))))
+  | .Greater, a, b => some (.value (.boolean (decide (b < a))))
+  | .AtLeast, a, b => some (.value (.boolean (decide (b ≤ a))))
+  | .Is, a, b => some (.value (.boolean (decide (a = b))))
+  | _, _, _ => none
+
+/-- The operators on one number (8.2). -/
+noncomputable def single (kind : ℚ → Val) : Operator → ℚ → Option Out
+  | .Absolute, a => some (.value (kind |a|))
+  | .Round, a => some (stepped kind nearest a 1)
+  | .Floor, a => some (stepped kind Int.floor a 1)
+  | .Ceiling, a => some (stepped kind Int.ceil a 1)
+  | _, _ => none
+
+/-- 8.2: a primitive applied to values; none where the operator table has no row. -/
+noncomputable def apply : Operator → List Val → Option Out
+  | .Not, [.boolean b] => some (.value (.boolean !b))
+  | .Is, [.boolean a, .boolean b] => some (.value (.boolean (a == b)))
+  | .ToNumber, [.ratio a] => some (.value (.number a))
+  | .ToRatio, [.number a] => some (.value (.ratio a))
+  | .Multiply, [.ratio a, .ratio b] => some (exact .ratio (a * b))
+  | .Multiply, [.number a, .number b] => some (exact .number (a * b))
+  | .Multiply, [.number a, .ratio b] => some (exact .number (a * b))
+  | .Multiply, [.ratio a, .number b] => some (exact .number (a * b))
+  | .Divide, [.number a, .number b] => some (divided .number (a / b) b)
+  | .Divide, [.number a, .ratio b] => some (divided .number (a / b) b)
+  | .Divide, [.ratio a, .number b] => some (divided .ratio (a / b) b)
+  | .Divide, [.ratio a, .ratio b] => some (divided .ratio (a / b) b)
+  | op, [.number a, .number b] => arithmetic .number op a b
+  | op, [.ratio a, .ratio b] => arithmetic .ratio op a b
+  | op, [.number a] => single .number op a
+  | op, [.ratio a] => single .ratio op a
   | _, _ => none
 
 /-- 7.4, 7.11: a primitive with its operand places. -/
@@ -170,6 +315,14 @@ noncomputable def primitive (α : Analyses) (op : Operator) (operands : List Pla
 noncomputable def primitiveReads (α : Analyses) (operands : List Place) : List (Place × Bool) :=
   let ops := operands.map α
   operands.zip (strictDemand (strictRead ops))
+
+/-- 7.5: a junction with its operand places. -/
+noncomputable def junctionOf (α : Analyses) (β : Bool) (operands : List Place) : Reading :=
+  junction β (operands.map α)
+
+noncomputable def junctionReads (α : Analyses) (β : Bool) (operands : List Place) :
+    List (Place × Bool) :=
+  operands.zip (junctionDemand β (junctionRead β (operands.map α)))
 
 /-- 7.6: a choice, its branches from last to first. -/
 noncomputable def choose (α : Analyses) : List (Place × Place) → Place → Reading
@@ -182,8 +335,8 @@ noncomputable def chooseReads (α : Analyses) : List (Place × Place) → Place 
     List (Place × Bool)
   | [], d, w => [(d, w)]
   | (c, b) :: rest, d, w =>
-    let yes := (α c).outcome = .value (.Boolean true)
-    let no := (α c).outcome = .value (.Boolean false)
+    let yes := (α c).outcome = .value (.boolean true)
+    let no := (α c).outcome = .value (.boolean false)
     (c, w) ::
       if (α c).Settled then
         if yes then [(b, w)] else if no then chooseReads α rest d w else []
@@ -195,8 +348,10 @@ def veto : VetoKind → Usize → Reading
   | .Computation, m => fixed (.computation (.Program m))
 
 /-- The value of a request value (7.8). -/
-def given : Given → Value
-  | .Boolean b => .Boolean b
+def given : Given → Val
+  | .Boolean b => .boolean b
+  | .Number r => .number (rational r)
+  | .Ratio r => .ratio (rational r)
 
 /-- 7.8: an open parameter without a default term. -/
 def parameter (request : Request) (key : Key) : Reading :=
@@ -207,15 +362,21 @@ def parameter (request : Request) (key : Key) : Reading :=
 /-- 7 and 10.3: the rule of the term of a place. -/
 noncomputable def Rule (request : Request) (α : Analyses) (φ : Usize) (a : Reading)
     (reads : List (Place × Bool)) : Term → Prop
-  | .Boolean b => a = settledValue (.Boolean b) ∧ reads = []
+  | .Boolean b => a = settledValue (.boolean b) ∧ reads = []
+  | .Number r => a = settledValue (.number (rational r)) ∧ reads = []
+  | .Ratio r => a = settledValue (.ratio (rational r)) ∧ reads = []
   | .Parameter x => a = parameter request ⟨φ, x⟩ ∧ reads = []
   | .Primitive op es =>
     let ps := es.val.map (⟨φ, ·⟩)
     a = primitive α op ps ∧ reads = primitiveReads α ps
+  | .Junction β es =>
+    let ps := es.val.map (⟨φ, ·⟩)
+    a = junctionOf α β ps ∧ reads = junctionReads α β ps
   | .Choose d bs =>
     let ps := (bs.val.map fun b => (⟨φ, b.condition⟩, ⟨φ, b.body⟩)).reverse
     a = choose α ps ⟨φ, d⟩ ∧ reads = chooseReads α ps ⟨φ, d⟩ true
-  | .Veto k m => a = veto k m ∧ reads = []
+  | .Veto k m _ => a = veto k m ∧ reads = []
+  | .Probe e => a = probe (α ⟨φ, e⟩) ∧ reads = [(⟨φ, e⟩, true)]
 
 /-- 7.1: an answer for a program, a request and the root places (7.2). -/
 structure IsAnswer (program : Program) (request : Request) (answer : Answer) : Prop where
@@ -238,30 +399,59 @@ structure IsAnswer (program : Program) (request : Request) (answer : Answer) : P
 /-- The parts of a term (5.2). -/
 def parts : Term → List Usize
   | .Boolean _ => []
+  | .Number _ => []
+  | .Ratio _ => []
   | .Parameter _ => []
   | .Primitive _ es => es.val
+  | .Junction _ es => es.val
   | .Choose d bs => bs.val.flatMap (fun b => [b.condition, b.body]) ++ [d]
-  | .Veto _ _ => []
+  | .Veto _ _ _ => []
+  | .Probe e => [e]
+
+/-- The kinds with arithmetic. -/
+def Numeric (T : Ty) : Prop := T = .Number ∨ T = .Ratio
+
+/-- The kinds with an order. -/
+def Ordered (T : Ty) : Prop := T = .Number ∨ T = .Ratio
 
 /-- 8.2: the operator table. -/
 inductive Row : Operator → List Ty → Ty → Prop
+  | additive {op k} : op ∈ [Operator.Add, .Subtract, .Modulo] → Numeric k → Row op [k, k] k
+  | product {k} : Numeric k → Row .Multiply [.Number, k] .Number
+  | productRight : Row .Multiply [.Ratio, .Number] .Number
+  | productRatio : Row .Multiply [.Ratio, .Ratio] .Ratio
+  | quotient {k l} : Numeric k → Numeric l → Row .Divide [k, l] k
+  | absolute {k} : Numeric k → Row .Absolute [k] k
+  | rounding {op k} : op ∈ [Operator.Round, .Floor, .Ceiling] → Numeric k → Row op [k] k
+  | stepping {op k} : op ∈ [Operator.Round, .Floor, .Ceiling] → Numeric k → Row op [k, k] k
+  | ordering {op k} : op ∈ [Operator.Less, .AtMost, .Greater, .AtLeast] → Ordered k →
+      Row op [k, k] .Boolean
+  | is {k} : Row .Is [k, k] .Boolean
   | not : Row .Not [.Boolean] .Boolean
+  | toNumber : Row .ToNumber [.Ratio] .Number
+  | toRatio : Row .ToRatio [.Number] .Ratio
 
 /-- 6.3: `Γ ⊢ e : T`, for the term at an index of the program. -/
 inductive HasType (p : Program) : Usize → Ty → Prop
-  | literal {e b} : p.terms.val[e.val]? = some (.Boolean b) → HasType p e .Boolean
+  | boolean {e b} : p.terms.val[e.val]? = some (.Boolean b) → HasType p e .Boolean
+  | number {e r} : p.terms.val[e.val]? = some (.Number r) → Exact r → HasType p e .Number
+  | ratio {e r} : p.terms.val[e.val]? = some (.Ratio r) → Exact r → HasType p e .Ratio
   | parameter {e x d} : p.terms.val[e.val]? = some (.Parameter x) →
       p.parameters.val[x.val]? = some d → HasType p e d.declared
   | primitive {e op es ts T} : p.terms.val[e.val]? = some (.Primitive op es) →
       (∀ a ∈ es.val, a.val < e.val) → List.Forall₂ (HasType p) es.val ts → Row op ts T →
       HasType p e T
+  | junction {e β es} : p.terms.val[e.val]? = some (.Junction β es) →
+      (∀ a ∈ es.val, a.val < e.val) → (∀ a ∈ es.val, HasType p a .Boolean) →
+      HasType p e .Boolean
   | choose {e d bs T} : p.terms.val[e.val]? = some (.Choose d bs) →
-      d.val < e.val → HasType p d T →
-      (∀ b ∈ bs.val, b.condition.val < e.val ∧ b.body.val < e.val) →
+      (∀ a ∈ parts (.Choose d bs), a.val < e.val) →
       (∀ b ∈ bs.val, HasType p b.condition .Boolean) →
-      (∀ b ∈ bs.val, HasType p b.body T) → HasType p e T
-  | veto {e k m T} : p.terms.val[e.val]? = some (.Veto k m) → m.val < p.messages.val →
+      HasType p d T → (∀ b ∈ bs.val, HasType p b.body T) → HasType p e T
+  | veto {e k m T} : p.terms.val[e.val]? = some (.Veto k m T) → m.val < p.messages.val →
       HasType p e T
+  | probe {e a T} : p.terms.val[e.val]? = some (.Probe a) → a.val < e.val → HasType p a T →
+      HasType p e .Boolean
 
 /-- A term has some type. -/
 def Typed (p : Program) (e : Usize) : Prop := ∃ T, HasType p e T
@@ -274,14 +464,29 @@ of a term whose parts are typed. -/
 inductive Fails (p : Program) (limits : Limits) : Site → Premise → Prop
   | part {e t} : p.terms.val[e.val]? = some t → (∃ a ∈ parts t, ¬ a.val < e.val) →
       Fails p limits (.Term e) .Part
+  | literal {e r} : (p.terms.val[e.val]? = some (.Number r) ∨
+      p.terms.val[e.val]? = some (.Ratio r)) → ¬ Exact r → Fails p limits (.Term e) .Literal
   | parameter {e x} : p.terms.val[e.val]? = some (.Parameter x) →
       ¬ x.val < p.parameters.val.length → Fails p limits (.Term e) .Parameter
-  | message {e k m} : p.terms.val[e.val]? = some (.Veto k m) → ¬ m.val < p.messages.val →
+  | message {e k m T} : p.terms.val[e.val]? = some (.Veto k m T) → ¬ m.val < p.messages.val →
       Fails p limits (.Term e) .Message
   | operands {e op es} : p.terms.val[e.val]? = some (.Primitive op es) →
       (∀ a ∈ es.val, a.val < e.val) → (∀ a ∈ es.val, Typed p a) →
       (¬ ∃ ts T, List.Forall₂ (HasType p) es.val ts ∧ Row op ts T) →
       Fails p limits (.Term e) .Operands
+  | junction {e β es} : p.terms.val[e.val]? = some (.Junction β es) →
+      (∀ a ∈ es.val, a.val < e.val) → (∀ a ∈ es.val, Typed p a) →
+      (¬ ∀ a ∈ es.val, HasType p a .Boolean) → Fails p limits (.Term e) .Junction
+  | condition {e d bs} : p.terms.val[e.val]? = some (.Choose d bs) →
+      (∀ a ∈ parts (.Choose d bs), a.val < e.val) →
+      (∀ a ∈ parts (.Choose d bs), Typed p a) →
+      (¬ ∀ b ∈ bs.val, HasType p b.condition .Boolean) → Fails p limits (.Term e) .Condition
+  | common {e d bs} : p.terms.val[e.val]? = some (.Choose d bs) →
+      (∀ a ∈ parts (.Choose d bs), a.val < e.val) →
+      (∀ a ∈ parts (.Choose d bs), Typed p a) →
+      (∀ b ∈ bs.val, HasType p b.condition .Boolean) →
+      (¬ ∃ T, HasType p d T ∧ ∀ b ∈ bs.val, HasType p b.body T) →
+      Fails p limits (.Term e) .Common
   | declared {i o} : p.outlets.val[i.val]? = some o →
       (¬ o.body.val < p.terms.val.length ∨ Typed p o.body ∧ ¬ HasType p o.body o.declared) →
       Fails p limits (.Outlet i) .Declared
@@ -290,6 +495,7 @@ inductive Fails (p : Program) (limits : Limits) : Site → Premise → Prop
 /-- 6.6: the number of operands or of branches of a term. -/
 def width : Term → Nat
   | .Primitive _ es => es.val.length
+  | .Junction _ es => es.val.length
   | .Choose _ bs => bs.val.length
   | _ => 0
 
@@ -316,6 +522,8 @@ structure Accepts (p : Program) (limits : Limits) : Prop where
 /-- 7.2: a request value has the shape of a type. -/
 inductive Shape : Given → Ty → Prop
   | boolean {b} : Shape (.Boolean b) .Boolean
+  | number {r} : Exact r → Shape (.Number r) .Number
+  | ratio {r} : Exact r → Shape (.Ratio r) .Ratio
 
 /-- 7.2: a fault of a request. -/
 inductive Faulty (p : Program) (request : Request) : Fault → Prop

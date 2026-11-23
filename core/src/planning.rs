@@ -1,6 +1,8 @@
 //! Planning (`CORE.md` 6): the premises, the bound and the plan.
 
+use crate::operators::{row, same};
 use crate::programs::{Branch, Given, Operator, Outlet, Parameter, Program, Request, Term, Ty};
+use crate::rationals::is_exact;
 
 /// The limits a plan holds for (6.6).
 #[derive(Clone, Copy)]
@@ -32,8 +34,16 @@ pub enum Premise {
     Parameter,
     /// The message is not one of the program (6.1).
     Message,
+    /// The literal is not a number in lowest terms within the limit (8.2).
+    Literal,
     /// No row of the operator table takes the operands (6.3, primitive).
     Operands,
+    /// An operand is not boolean (6.3, junctions).
+    Junction,
+    /// A condition is not boolean (6.3, choice).
+    Condition,
+    /// The bodies have no common type (6.3, choice).
+    Common,
     /// The body is not a term (6.1), or does not have the declared type (6.4).
     Declared,
     /// The program is larger than a program can be (6.6).
@@ -53,37 +63,14 @@ pub enum Planned {
     Rejected(Vec<Rejection>),
 }
 
-/// The type of a term, as far as it is determined.
-#[derive(Clone, Copy)]
-pub enum Found {
-    /// The term, or a part of it, is rejected.
-    Rejected,
-    /// Every type (6.3, veto).
-    Any,
-    Ty(Ty),
-}
+/// What is found of a term: its type, or none when the term or a part of it is rejected.
+type Found = Option<Ty>;
 
 /// The term has the type.
 fn has(found: Found, ty: Ty) -> bool {
     match found {
-        Found::Rejected => false,
-        Found::Any => true,
-        Found::Ty(t) => match (t, ty) {
-            (Ty::Boolean, Ty::Boolean) => true,
-        },
-    }
-}
-
-/// The type of terms that need one type (4.2).
-fn common(a: Found, b: Found) -> Found {
-    match a {
-        Found::Rejected => Found::Rejected,
-        Found::Any => b,
-        Found::Ty(t) => match b {
-            Found::Rejected => Found::Rejected,
-            Found::Any => Found::Ty(t),
-            Found::Ty(_) => Found::Ty(t),
-        },
+        None => false,
+        Some(t) => same(t, ty),
     }
 }
 
@@ -107,10 +94,10 @@ fn part(found: &[Found], e: usize, before: Parts) -> Parts {
         }
         Parts::Typed => {
             if e < found.len() {
-                match found[e] {
-                    Found::Rejected => Parts::Rejected,
-                    Found::Any => Parts::Typed,
-                    Found::Ty(_) => Parts::Typed,
+                let f = found[e];
+                match f {
+                    None => Parts::Rejected,
+                    Some(_) => Parts::Typed,
                 }
             } else {
                 Parts::OutOfScope
@@ -141,69 +128,156 @@ fn branch_parts(found: &[Found], branches: &[Branch], default: usize) -> Parts {
     part(found, default, parts)
 }
 
-/// The typing of one term: its type, or the premise that does not hold, if one is to be
+/// The typing of one term: what is found, or the premise that does not hold, if one is to be
 /// reported.
 enum Typing {
     Found(Found),
     Fails(Premise),
 }
 
+fn typed(ty: Ty) -> Typing {
+    Typing::Found(Some(ty))
+}
+
+fn typed_when(holds: bool, ty: Ty, premise: Premise) -> Typing {
+    if holds {
+        typed(ty)
+    } else {
+        Typing::Fails(premise)
+    }
+}
+
+fn with_type(mut types: Vec<Ty>, found: Found) -> Vec<Ty> {
+    match found {
+        Some(ty) => types.push(ty),
+        None => panic!("BUG: a part of a typed term has no type"),
+    }
+    types
+}
+
+/// The types of the operands of a term whose parts are typed.
+fn operand_types(found: &[Found], operands: &[usize]) -> Vec<Ty> {
+    let mut types = Vec::new();
+    let mut i = 0;
+    while i < operands.len() {
+        types = with_type(types, found[operands[i]]);
+        i += 1;
+    }
+    types
+}
+
+fn type_row(operator: Operator, types: &[Ty]) -> Typing {
+    match row(operator, types) {
+        Some(ty) => typed(ty),
+        None => Typing::Fails(Premise::Operands),
+    }
+}
+
 /// 6.3, primitive, with the operator table (8.2).
 fn type_primitive(found: &[Found], operator: Operator, operands: &[usize]) -> Typing {
     match operand_parts(found, operands) {
         Parts::OutOfScope => Typing::Fails(Premise::Part),
-        Parts::Rejected => Typing::Found(Found::Rejected),
-        Parts::Typed => match operator {
-            Operator::Not => {
-                if operands.len() == 1 && has(found[operands[0]], Ty::Boolean) {
-                    Typing::Found(Found::Ty(Ty::Boolean))
-                } else {
-                    Typing::Fails(Premise::Operands)
-                }
-            }
-        },
+        Parts::Rejected => Typing::Found(None),
+        Parts::Typed => type_row(operator, &operand_types(found, operands)),
     }
 }
 
-fn common_body(found: &[Found], branches: &[Branch], default: usize) -> Found {
-    let mut all = found[default];
+/// Every operand has the type.
+fn all_have(found: &[Found], operands: &[usize], ty: Ty) -> bool {
+    let mut all = true;
     let mut i = 0;
-    while i < branches.len() {
-        all = common(all, found[branches[i].body]);
+    while i < operands.len() && all {
+        all = has(found[operands[i]], ty);
         i += 1;
     }
     all
+}
+
+/// 6.3, junctions.
+fn type_junction(found: &[Found], operands: &[usize]) -> Typing {
+    match operand_parts(found, operands) {
+        Parts::OutOfScope => Typing::Fails(Premise::Part),
+        Parts::Rejected => Typing::Found(None),
+        Parts::Typed => typed_when(
+            all_have(found, operands, Ty::Boolean),
+            Ty::Boolean,
+            Premise::Junction,
+        ),
+    }
+}
+
+fn conditions_have(found: &[Found], branches: &[Branch], ty: Ty) -> bool {
+    let mut all = true;
+    let mut i = 0;
+    while i < branches.len() && all {
+        all = has(found[branches[i].condition], ty);
+        i += 1;
+    }
+    all
+}
+
+fn bodies_have(found: &[Found], branches: &[Branch], ty: Ty) -> bool {
+    let mut all = true;
+    let mut i = 0;
+    while i < branches.len() && all {
+        all = has(found[branches[i].body], ty);
+        i += 1;
+    }
+    all
+}
+
+fn type_bodies(found: &[Found], default: usize, branches: &[Branch]) -> Typing {
+    let body = found[default];
+    match body {
+        None => panic!("BUG: a part of a typed term has no type"),
+        Some(ty) => typed_when(bodies_have(found, branches, ty), ty, Premise::Common),
+    }
 }
 
 /// 6.3, choice.
 fn type_choose(found: &[Found], default: usize, branches: &[Branch]) -> Typing {
     match branch_parts(found, branches, default) {
         Parts::OutOfScope => Typing::Fails(Premise::Part),
-        Parts::Rejected => Typing::Found(Found::Rejected),
-        Parts::Typed => Typing::Found(common_body(found, branches, default)),
+        Parts::Rejected => Typing::Found(None),
+        Parts::Typed => {
+            if conditions_have(found, branches, Ty::Boolean) {
+                type_bodies(found, default, branches)
+            } else {
+                Typing::Fails(Premise::Condition)
+            }
+        }
+    }
+}
+
+/// 6.3, veto probe.
+fn type_probe(found: &[Found], e: usize) -> Typing {
+    match part(found, e, Parts::Typed) {
+        Parts::OutOfScope => Typing::Fails(Premise::Part),
+        Parts::Rejected => Typing::Found(None),
+        Parts::Typed => typed(Ty::Boolean),
+    }
+}
+
+fn type_parameter(parameters: &[Parameter], x: usize) -> Typing {
+    if x < parameters.len() {
+        typed(parameters[x].declared)
+    } else {
+        Typing::Fails(Premise::Parameter)
     }
 }
 
 /// 6.3, for one term whose parts come before it.
 fn type_term(parameters: &[Parameter], messages: usize, found: &[Found], term: &Term) -> Typing {
     match term {
-        Term::Boolean(_) => Typing::Found(Found::Ty(Ty::Boolean)),
-        Term::Parameter(x) => {
-            if *x < parameters.len() {
-                Typing::Found(Found::Ty(parameters[*x].declared))
-            } else {
-                Typing::Fails(Premise::Parameter)
-            }
-        }
+        Term::Boolean(_) => typed(Ty::Boolean),
+        Term::Number(q) => typed_when(is_exact(q), Ty::Number, Premise::Literal),
+        Term::Ratio(q) => typed_when(is_exact(q), Ty::Ratio, Premise::Literal),
+        Term::Parameter(x) => type_parameter(parameters, *x),
         Term::Primitive(operator, operands) => type_primitive(found, *operator, operands),
+        Term::Junction(_, operands) => type_junction(found, operands),
         Term::Choose(default, branches) => type_choose(found, *default, branches),
-        Term::Veto(_, m) => {
-            if *m < messages {
-                Typing::Found(Found::Any)
-            } else {
-                Typing::Fails(Premise::Message)
-            }
-        }
+        Term::Veto(_, m, ty) => typed_when(*m < messages, *ty, Premise::Message),
+        Term::Probe(e) => type_probe(found, *e),
     }
 }
 
@@ -222,7 +296,7 @@ fn check_term(program: &Program, e: usize, mut checked: Checked) -> Checked {
     ) {
         Typing::Found(f) => checked.found.push(f),
         Typing::Fails(premise) => {
-            checked.found.push(Found::Rejected);
+            checked.found.push(None);
             checked.rejections.push(Rejection {
                 site: Site::Term(e),
                 premise,
@@ -250,9 +324,8 @@ fn outlet_holds(found: &[Found], outlet: &Outlet) -> bool {
     if outlet.body < found.len() {
         let body = found[outlet.body];
         match body {
-            Found::Rejected => true,
-            Found::Any => true,
-            Found::Ty(_) => has(body, outlet.declared),
+            None => true,
+            Some(_) => has(body, outlet.declared),
         }
     } else {
         false
@@ -286,10 +359,14 @@ pub const SIZE: usize = 1_048_576;
 fn is_term_sized(term: &Term) -> bool {
     match term {
         Term::Boolean(_) => true,
+        Term::Number(_) => true,
+        Term::Ratio(_) => true,
         Term::Parameter(_) => true,
         Term::Primitive(_, operands) => operands.len() <= SIZE,
+        Term::Junction(_, operands) => operands.len() <= SIZE,
         Term::Choose(_, branches) => branches.len() <= SIZE,
-        Term::Veto(_, _) => true,
+        Term::Probe(_) => true,
+        Term::Veto(_, _, _) => true,
     }
 }
 
@@ -372,9 +449,11 @@ pub enum Intake {
 }
 
 /// The value has the shape of the type (7.2).
-fn has_shape(value: Given, ty: Ty) -> bool {
-    match (value, ty) {
-        (Given::Boolean(_), Ty::Boolean) => true,
+fn has_shape(value: &Given, ty: Ty) -> bool {
+    match value {
+        Given::Boolean(_) => same(ty, Ty::Boolean),
+        Given::Number(q) => same(ty, Ty::Number) && is_exact(q),
+        Given::Ratio(q) => same(ty, Ty::Ratio) && is_exact(q),
     }
 }
 
@@ -384,7 +463,7 @@ fn check_given(
     x: usize,
     mut faults: Vec<Fault>,
 ) -> Vec<Fault> {
-    match request.values[x] {
+    match &request.values[x] {
         None => {}
         Some(value) => {
             if !has_shape(value, parameters[x].declared) {

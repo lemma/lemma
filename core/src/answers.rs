@@ -1,9 +1,13 @@
 //! Values, outcomes, analyses and answers (`CORE.md` 3, 7.1, 10.2).
 
+use crate::rationals::Rational;
+
 /// A value (3.1).
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub enum Value {
     Boolean(bool),
+    Number(Rational),
+    Ratio(Rational),
 }
 
 /// The message of a computation veto (3.2).
@@ -11,6 +15,12 @@ pub enum Value {
 pub enum Message {
     /// A message of the program.
     Program(usize),
+    /// "division by zero" (8.2).
+    DivisionByZero,
+    /// "beyond the limit of exact arithmetic" (8.2).
+    BeyondExact,
+    /// "the step is not positive" (8.2).
+    StepNotPositive,
 }
 
 /// The request key of a parameter of an instance (5.3).

@@ -1,6 +1,6 @@
 //! The combinators of analyses (`CORE.md` 7.4, 10.2).
 
-use crate::answers::{Analysis, Key, Outcome, Reason, Value};
+use crate::answers::{Analysis, Entry, Key, Outcome, Read, Reason, Value};
 use crate::key_sets::{one, union};
 
 pub fn settled(value: Value) -> Analysis {
@@ -71,6 +71,14 @@ pub fn can_yield(a: &Analysis) -> bool {
     }
 }
 
+pub fn is_boolean(outcome: &Outcome, b: bool) -> bool {
+    match outcome {
+        Outcome::Value(Value::Boolean(c)) => *c == b,
+        Outcome::Value(_) => false,
+        Outcome::Veto(_) => false,
+    }
+}
+
 /// The operands of a strict operator so far.
 pub struct Strict {
     /// The first veto that is not `missing`.
@@ -120,16 +128,115 @@ fn strict_veto(mut s: Strict, a: &Analysis, reason: &Reason) -> Strict {
 /// The next operand.
 pub fn strict_add(mut s: Strict, a: &Analysis) -> Strict {
     s.open = union(&s.open, &a.open);
-    if is_definitive(a) {
-        s.definitive = true;
-    }
+    let definitive = is_definitive(a);
+    s.definitive = s.definitive || definitive;
     match &a.outcome {
         Outcome::Value(value) => {
             s.asked = union(&s.asked, &a.open);
-            s.values.push(*value);
+            s.values.push(value.clone());
             s
         }
         Outcome::Veto(reason) => strict_veto(s, a, reason),
+    }
+}
+
+/// The operands read by a strict operator.
+pub fn strict_all(entries: &[Entry], reads: &[Read]) -> Strict {
+    let mut all = strict();
+    let mut i = 0;
+    while i < reads.len() {
+        all = strict_add(all, &entries[reads[i].entry].analysis);
+        i += 1;
+    }
+    all
+}
+
+/// The operands of a junction so far (7.5).
+pub struct Junction {
+    /// Some operand is the absorbing value.
+    pub absorbed: bool,
+    /// Some operand is the absorbing value, and settled.
+    pub settled: bool,
+    /// The first veto.
+    pub veto: Option<Reason>,
+    pub open: Vec<Key>,
+}
+
+fn junction() -> Junction {
+    Junction {
+        absorbed: false,
+        settled: false,
+        veto: None,
+        open: Vec::new(),
+    }
+}
+
+fn junction_veto(first: Option<Reason>, outcome: &Outcome) -> Option<Reason> {
+    match outcome {
+        Outcome::Value(_) => first,
+        Outcome::Veto(reason) => keep_first(first, reason.clone()),
+    }
+}
+
+/// The next operand.
+fn junction_add(j: Junction, absorbing: bool, a: &Analysis) -> Junction {
+    let absorbed = is_boolean(&a.outcome, absorbing);
+    let settled = is_settled(a);
+    Junction {
+        absorbed: j.absorbed || absorbed,
+        settled: j.settled || (absorbed && settled),
+        veto: junction_veto(j.veto, &a.outcome),
+        open: union(&j.open, &a.open),
+    }
+}
+
+fn junction_all(absorbing: bool, entries: &[Entry], reads: &[Read]) -> Junction {
+    let mut all = junction();
+    let mut i = 0;
+    while i < reads.len() {
+        all = junction_add(all, absorbing, &entries[reads[i].entry].analysis);
+        i += 1;
+    }
+    all
+}
+
+/// 7.5: the outcome of a junction.
+fn junction_outcome(absorbing: bool, absorbed: bool, veto: Option<Reason>) -> Outcome {
+    if absorbed {
+        Outcome::Value(Value::Boolean(absorbing))
+    } else {
+        match veto {
+            Some(reason) => Outcome::Veto(reason),
+            None => Outcome::Value(Value::Boolean(!absorbing)),
+        }
+    }
+}
+
+/// 10.2: `junction` of the operands read.
+pub fn junction_analysis(absorbing: bool, entries: &[Entry], reads: &[Read]) -> Analysis {
+    let all = junction_all(absorbing, entries, reads);
+    let outcome = junction_outcome(absorbing, all.absorbed, all.veto);
+    if all.settled {
+        analysis(outcome, Vec::new(), Vec::new())
+    } else {
+        let asked = all.open.clone();
+        analysis(outcome, all.open, asked)
+    }
+}
+
+/// 10.2: `probe`.
+pub fn probe(a: &Analysis) -> Analysis {
+    Analysis {
+        outcome: Outcome::Value(Value::Boolean(is_veto(a))),
+        open: a.open.clone(),
+        asked: Vec::new(),
+    }
+}
+
+fn is_veto(a: &Analysis) -> bool {
+    match &a.outcome {
+        Outcome::Value(_) => false,
+        Outcome::Veto(_) => true,
     }
 }
 
@@ -137,7 +244,7 @@ pub fn strict_add(mut s: Strict, a: &Analysis) -> Strict {
 fn branch_outcome(c: &Analysis, b: &Analysis, d: &Analysis) -> Outcome {
     match &c.outcome {
         Outcome::Value(Value::Boolean(true)) => b.outcome.clone(),
-        Outcome::Value(Value::Boolean(false)) => d.outcome.clone(),
+        Outcome::Value(_) => d.outcome.clone(),
         Outcome::Veto(reason) => Outcome::Veto(reason.clone()),
     }
 }

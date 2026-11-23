@@ -4,41 +4,15 @@
 //! entry yet, the rule is suspended, and goes on where it was when that place has its entry.
 
 use crate::analyses::{
-    analysis, branch, fixed, is_hard, is_settled, settled, strict, strict_add, unprovided, Strict,
+    analysis, branch, fixed, is_boolean, is_settled, junction_analysis, probe, settled, strict_all,
+    unprovided, Strict,
 };
 use crate::answers::{Analysis, Answer, Entry, Key, Message, Outcome, Place, Read, Reason, Value};
 use crate::planning::Plan;
+use crate::primitives::apply;
 use crate::programs::{Branch, Given, Operator, Request, Term, VetoKind};
-
-/// The entries so far.
-struct Table {
-    entries: Vec<Entry>,
-    /// The entry of every place, when it has one.
-    slots: Vec<Option<usize>>,
-}
-
-fn find(table: &Table, place: Place) -> Option<usize> {
-    table.slots[place.term]
-}
-
-fn with_read(mut reads: Vec<Read>, entry: usize, demanded: bool) -> Vec<Read> {
-    reads.push(Read { entry, demanded });
-    reads
-}
-
-/// An analysis and the reads it is from.
-struct Conclusion {
-    analysis: Analysis,
-    reads: Vec<Read>,
-}
-
-/// The operands of a strict operator so far (7.4).
-struct Operands {
-    strict: Strict,
-    reads: Vec<Read>,
-    /// Evaluation demands the next operand.
-    demanded: bool,
-}
+use crate::tables::{find, with_read, Conclusion, Table};
+use crate::walks::{no_operands, walk_operands, Mode, Walk};
 
 /// A branch whose condition is not settled: the entries of the condition and the body.
 #[derive(Clone, Copy)]
@@ -62,7 +36,7 @@ struct Choosing {
 /// How far the rule of a place is.
 enum State {
     Start,
-    Strict(Operands),
+    Walk(Walk),
     Choice(Choosing),
 }
 
@@ -80,53 +54,23 @@ fn alone(analysis: Analysis) -> Step {
 }
 
 /// 7.8: a request value.
-fn given(g: Given) -> Value {
+fn given(g: &Given) -> Value {
     match g {
-        Given::Boolean(b) => Value::Boolean(b),
+        Given::Boolean(b) => Value::Boolean(*b),
+        Given::Number(q) => Value::Number(q.clone()),
+        Given::Ratio(q) => Value::Ratio(q.clone()),
     }
 }
 
 /// 7.8 and 10.3: an open parameter without a default term.
 fn parameter(request: &Request, frame: usize, x: usize) -> Analysis {
-    match request.values[x] {
+    match &request.values[x] {
         Some(g) => settled(given(g)),
         None => unprovided(Key {
             frame,
             parameter: x,
         }),
     }
-}
-
-/// 8: a primitive applied to values.
-fn apply(operator: Operator, values: &[Value]) -> Outcome {
-    match operator {
-        Operator::Not => match values[0] {
-            Value::Boolean(b) => Outcome::Value(Value::Boolean(!b)),
-        },
-    }
-}
-
-fn no_operands() -> Operands {
-    Operands {
-        strict: strict(),
-        reads: Vec::new(),
-        demanded: true,
-    }
-}
-
-fn add_operand(table: &Table, entry: usize, operands: Operands) -> Operands {
-    let a = &table.entries[entry].analysis;
-    let hard = is_hard(a);
-    Operands {
-        strict: strict_add(operands.strict, a),
-        reads: with_read(operands.reads, entry, operands.demanded),
-        demanded: operands.demanded && !hard,
-    }
-}
-
-/// The next operand to read, up to the first settled definitive one.
-fn has_operand(terms: &[usize], operands: &Operands) -> bool {
-    operands.reads.len() < terms.len() && !operands.strict.definitive
 }
 
 /// 10.2: the outcome and the asked keys of a strict operator.
@@ -162,54 +106,61 @@ fn strict_analysis(s: Strict, operator: Operator) -> Analysis {
     analysis(outcome, s.open, strict_asked(s.definitive, s.asked))
 }
 
-/// The operands read, and the place read next when it has no entry.
-struct Walk {
-    operands: Operands,
-    need: Option<Place>,
-}
-
-fn read_operand(table: &Table, place: Place, operands: Operands) -> Walk {
-    match find(table, place) {
-        None => Walk {
-            operands,
-            need: Some(place),
-        },
-        Some(entry) => Walk {
-            operands: add_operand(table, entry, operands),
-            need: None,
-        },
+/// What a walk over the operands of a term concludes.
+fn conclude(table: &Table, term: &Term, reads: &[Read]) -> Analysis {
+    match term {
+        Term::Primitive(operator, _) => {
+            strict_analysis(strict_all(&table.entries, reads), *operator)
+        }
+        Term::Junction(absorbing, _) => junction_analysis(*absorbing, &table.entries, reads),
+        _ => panic!("BUG: the term has no walk"),
     }
 }
 
-fn read_operands(table: &Table, frame: usize, terms: &[usize], operands: Operands) -> Walk {
-    let mut walk = Walk {
-        operands,
-        need: None,
-    };
-    while walk.need.is_none() && has_operand(terms, &walk.operands) {
-        let place = Place {
-            frame,
-            term: terms[walk.operands.reads.len()],
-        };
-        walk = read_operand(table, place, walk.operands);
-    }
-    walk
-}
-
-/// 7.11, 10.3: a primitive.
-fn primitive(
+/// 7.4, 7.5, 10.3: a primitive or a junction.
+fn operands(
     table: &Table,
+    term: &Term,
+    mode: Mode,
     frame: usize,
-    operator: Operator,
     terms: &[usize],
-    operands: Operands,
+    walk: Walk,
 ) -> Step {
-    let walk = read_operands(table, frame, terms, operands);
-    match walk.need {
-        Some(place) => Step::Need(place, State::Strict(walk.operands)),
+    let walked = walk_operands(table, mode, frame, terms, walk);
+    match walked.need {
+        Some(place) => Step::Need(place, State::Walk(walked.walk)),
         None => Step::Done(Conclusion {
-            analysis: strict_analysis(walk.operands.strict, operator),
-            reads: walk.operands.reads,
+            analysis: conclude(table, term, &walked.walk.reads),
+            reads: walked.walk.reads,
+        }),
+    }
+}
+
+/// The walk a rule is in.
+fn walk_of(state: State) -> Walk {
+    match state {
+        State::Start => no_operands(),
+        State::Walk(walk) => walk,
+        State::Choice(_) => panic!("BUG: the state of a walk is of a choice"),
+    }
+}
+
+/// The choice a rule is in.
+fn choice_of(state: State) -> Choosing {
+    match state {
+        State::Start => no_branches(),
+        State::Choice(choosing) => choosing,
+        State::Walk(_) => panic!("BUG: the state of a choice is of a walk"),
+    }
+}
+
+/// 7.7, 10.3: a veto probe.
+fn probing(table: &Table, place: Place) -> Step {
+    match find(table, place) {
+        None => Step::Need(place, State::Start),
+        Some(entry) => Step::Done(Conclusion {
+            analysis: probe(&table.entries[entry].analysis),
+            reads: with_read(Vec::new(), entry, true),
         }),
     }
 }
@@ -227,13 +178,6 @@ fn no_branches() -> Choosing {
 /// The branch at a position, counted from the last.
 fn branch_at(branches: &[Branch], j: usize) -> Branch {
     branches[branches.len() - 1 - j]
-}
-
-fn is_boolean(outcome: &Outcome, b: bool) -> bool {
-    match outcome {
-        Outcome::Value(Value::Boolean(c)) => *c == b,
-        Outcome::Veto(_) => false,
-    }
 }
 
 /// The branches read, and the place read next when it has no entry.
@@ -311,7 +255,7 @@ fn choose_unsettled(table: &Table, condition: usize, body: Place, choosing: Choo
 fn choose_settled(table: &Table, condition: usize, body: Place, choosing: Choosing) -> Scanning {
     match &table.entries[condition].analysis.outcome {
         Outcome::Value(Value::Boolean(true)) => choose_body(table, condition, body, choosing),
-        Outcome::Value(Value::Boolean(false)) => choose_past(condition, None, choosing),
+        Outcome::Value(_) => choose_past(condition, None, choosing),
         Outcome::Veto(reason) => choose_past(condition, Some(fixed(reason.clone())), choosing),
     }
 }
@@ -439,18 +383,21 @@ fn veto(kind: VetoKind, message: usize) -> Analysis {
 fn step(request: &Request, table: &Table, term: &Term, frame: usize, state: State) -> Step {
     match term {
         Term::Boolean(b) => alone(settled(Value::Boolean(*b))),
+        Term::Number(q) => alone(settled(Value::Number(q.clone()))),
+        Term::Ratio(q) => alone(settled(Value::Ratio(q.clone()))),
         Term::Parameter(x) => alone(parameter(request, frame, *x)),
-        Term::Primitive(operator, terms) => match state {
-            State::Start => primitive(table, frame, *operator, terms, no_operands()),
-            State::Strict(operands) => primitive(table, frame, *operator, terms, operands),
-            State::Choice(_) => panic!("BUG: the state of a primitive is of a choice"),
-        },
-        Term::Choose(default, branches) => match state {
-            State::Start => choose(table, frame, *default, branches, no_branches()),
-            State::Choice(choosing) => choose(table, frame, *default, branches, choosing),
-            State::Strict(_) => panic!("BUG: the state of a choice is of a strict operator"),
-        },
-        Term::Veto(kind, message) => alone(veto(*kind, *message)),
+        Term::Primitive(_, terms) => {
+            operands(table, term, Mode::Strict, frame, terms, walk_of(state))
+        }
+        Term::Junction(absorbing, terms) => {
+            let mode = Mode::Junction(*absorbing);
+            operands(table, term, mode, frame, terms, walk_of(state))
+        }
+        Term::Choose(default, branches) => {
+            choose(table, frame, *default, branches, choice_of(state))
+        }
+        Term::Probe(e) => probing(table, Place { frame, term: *e }),
+        Term::Veto(kind, message, _) => alone(veto(*kind, *message)),
     }
 }
 

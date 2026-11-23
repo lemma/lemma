@@ -1,9 +1,13 @@
 //! Programs (`CORE.md` 5) and requests (7.2).
 
+use crate::rationals::Rational;
+
 /// A type (4.1).
 #[derive(Clone, Copy)]
 pub enum Ty {
     Boolean,
+    Number,
+    Ratio,
 }
 
 /// A parameter of the definition (5.1).
@@ -27,7 +31,23 @@ pub enum VetoKind {
 /// A primitive operator (8.2).
 #[derive(Clone, Copy)]
 pub enum Operator {
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    Modulo,
+    Absolute,
+    Round,
+    Floor,
+    Ceiling,
+    Less,
+    AtMost,
+    Greater,
+    AtLeast,
+    Is,
     Not,
+    ToNumber,
+    ToRatio,
 }
 
 /// A branch of a choice: a condition and the body it selects (5.2).
@@ -40,10 +60,16 @@ pub struct Branch {
 /// A term (5.2). Its parts are terms that come before it in the program.
 pub enum Term {
     Boolean(bool),
+    Number(Rational),
+    Ratio(Rational),
     Parameter(usize),
     Primitive(Operator, Vec<usize>),
+    /// `or` with `true` absorbing, `and` with `false`.
+    Junction(bool, Vec<usize>),
     Choose(usize, Vec<Branch>),
-    Veto(VetoKind, usize),
+    /// A veto with its message, and the type it stands for.
+    Veto(VetoKind, usize, Ty),
+    Probe(usize),
 }
 
 /// A program (5.1). A message is an index below `messages`; the front end has the texts.
@@ -55,9 +81,10 @@ pub struct Program {
 }
 
 /// A request value (7.2).
-#[derive(Clone, Copy)]
 pub enum Given {
     Boolean(bool),
+    Number(Rational),
+    Ratio(Rational),
 }
 
 /// A request (7.2): what it gives each parameter of the root definition.

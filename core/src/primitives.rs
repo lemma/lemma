@@ -7,15 +7,15 @@ use crate::rationals::{self, Exact, Rational};
 
 /// The kind of a number.
 #[derive(Clone, Copy)]
-enum Kind {
+enum Amount {
     Number,
     Ratio,
 }
 
-fn value(kind: Kind, q: Rational) -> Outcome {
-    match kind {
-        Kind::Number => Outcome::Value(Value::Number(q)),
-        Kind::Ratio => Outcome::Value(Value::Ratio(q)),
+fn value(amount: Amount, q: Rational) -> Outcome {
+    match amount {
+        Amount::Number => Outcome::Value(Value::Number(q)),
+        Amount::Ratio => Outcome::Value(Value::Ratio(q)),
     }
 }
 
@@ -28,26 +28,26 @@ fn veto(message: Message) -> Outcome {
 }
 
 /// A result of exact arithmetic (8.2).
-fn exact(kind: Kind, result: Exact) -> Outcome {
+fn exact(amount: Amount, result: Exact) -> Outcome {
     match result {
-        Exact::Value(q) => value(kind, q),
+        Exact::Value(q) => value(amount, q),
         Exact::TooLarge => veto(Message::BeyondExact),
     }
 }
 
-fn divide(kind: Kind, a: &Rational, b: &Rational) -> Outcome {
+fn divide(amount: Amount, a: &Rational, b: &Rational) -> Outcome {
     if rationals::is_zero(b) {
         veto(Message::DivisionByZero)
     } else {
-        exact(kind, rationals::divide(a, b))
+        exact(amount, rationals::divide(a, b))
     }
 }
 
-fn modulo(kind: Kind, a: &Rational, b: &Rational) -> Outcome {
+fn modulo(amount: Amount, a: &Rational, b: &Rational) -> Outcome {
     if rationals::is_zero(b) {
         veto(Message::DivisionByZero)
     } else {
-        exact(kind, rationals::modulo(a, b))
+        exact(amount, rationals::modulo(a, b))
     }
 }
 
@@ -55,25 +55,25 @@ fn is_positive(a: &Rational) -> bool {
     !rationals::is_negative(a) && !rationals::is_zero(a)
 }
 
-fn round(kind: Kind, a: &Rational, step: &Rational) -> Outcome {
+fn round(amount: Amount, a: &Rational, step: &Rational) -> Outcome {
     if is_positive(step) {
-        exact(kind, rationals::round(a, step))
+        exact(amount, rationals::round(a, step))
     } else {
         veto(Message::StepNotPositive)
     }
 }
 
-fn floor(kind: Kind, a: &Rational, step: &Rational) -> Outcome {
+fn floor(amount: Amount, a: &Rational, step: &Rational) -> Outcome {
     if is_positive(step) {
-        exact(kind, rationals::floor(a, step))
+        exact(amount, rationals::floor(a, step))
     } else {
         veto(Message::StepNotPositive)
     }
 }
 
-fn ceiling(kind: Kind, a: &Rational, step: &Rational) -> Outcome {
+fn ceiling(amount: Amount, a: &Rational, step: &Rational) -> Outcome {
     if is_positive(step) {
-        exact(kind, rationals::ceiling(a, step))
+        exact(amount, rationals::ceiling(a, step))
     } else {
         veto(Message::StepNotPositive)
     }
@@ -113,39 +113,39 @@ fn ordered(operator: Operator, a: &Rational, b: &Rational) -> Outcome {
     boolean(holds(operator, rationals::compare(a, b)))
 }
 
-/// The operators on two numbers of one kind (8.2).
-fn arithmetic(operator: Operator, kind: Kind, a: &Rational, b: &Rational) -> Outcome {
+/// The operators on two numbers of one amount (8.2).
+fn arithmetic(operator: Operator, amount: Amount, a: &Rational, b: &Rational) -> Outcome {
     match operator {
-        Operator::Add => exact(kind, rationals::add(a, b)),
-        Operator::Subtract => exact(kind, rationals::subtract(a, b)),
-        Operator::Multiply => exact(kind, rationals::multiply(a, b)),
-        Operator::Divide => divide(kind, a, b),
-        Operator::Modulo => modulo(kind, a, b),
-        Operator::Round => round(kind, a, b),
-        Operator::Floor => floor(kind, a, b),
-        Operator::Ceiling => ceiling(kind, a, b),
+        Operator::Add => exact(amount, rationals::add(a, b)),
+        Operator::Subtract => exact(amount, rationals::subtract(a, b)),
+        Operator::Multiply => exact(amount, rationals::multiply(a, b)),
+        Operator::Divide => divide(amount, a, b),
+        Operator::Modulo => modulo(amount, a, b),
+        Operator::Round => round(amount, a, b),
+        Operator::Floor => floor(amount, a, b),
+        Operator::Ceiling => ceiling(amount, a, b),
         _ => ordered(operator, a, b),
     }
 }
 
 /// The operators on a number and a ratio (8.2).
-fn mixed(operator: Operator, kind: Kind, a: &Rational, b: &Rational) -> Outcome {
+fn mixed(operator: Operator, amount: Amount, a: &Rational, b: &Rational) -> Outcome {
     match operator {
-        Operator::Multiply => exact(Kind::Number, rationals::multiply(a, b)),
-        Operator::Divide => divide(kind, a, b),
+        Operator::Multiply => exact(Amount::Number, rationals::multiply(a, b)),
+        Operator::Divide => divide(amount, a, b),
         _ => panic!("BUG: no row takes a number and a ratio"),
     }
 }
 
 /// The operators on one number (8.2).
-fn single(operator: Operator, kind: Kind, a: &Rational) -> Outcome {
+fn single(operator: Operator, amount: Amount, a: &Rational) -> Outcome {
     match operator {
-        Operator::Absolute => value(kind, rationals::absolute(a)),
-        Operator::Round => round(kind, a, &rationals::one()),
-        Operator::Floor => floor(kind, a, &rationals::one()),
-        Operator::Ceiling => ceiling(kind, a, &rationals::one()),
-        Operator::ToNumber => value(Kind::Number, a.clone()),
-        Operator::ToRatio => value(Kind::Ratio, a.clone()),
+        Operator::Absolute => value(amount, rationals::absolute(a)),
+        Operator::Round => round(amount, a, &rationals::one()),
+        Operator::Floor => floor(amount, a, &rationals::one()),
+        Operator::Ceiling => ceiling(amount, a, &rationals::one()),
+        Operator::ToNumber => value(Amount::Number, a.clone()),
+        Operator::ToRatio => value(Amount::Ratio, a.clone()),
         _ => panic!("BUG: no row takes one number"),
     }
 }
@@ -161,8 +161,8 @@ fn booleans(operator: Operator, a: bool, b: bool) -> Outcome {
 fn unary(operator: Operator, a: &Value) -> Outcome {
     match a {
         Value::Boolean(b) => boolean(!*b),
-        Value::Number(q) => single(operator, Kind::Number, q),
-        Value::Ratio(q) => single(operator, Kind::Ratio, q),
+        Value::Number(q) => single(operator, Amount::Number, q),
+        Value::Ratio(q) => single(operator, Amount::Ratio, q),
         Value::Instance(_) => panic!("BUG: no row takes an instance"),
     }
 }
@@ -176,16 +176,16 @@ fn boolean_first(operator: Operator, a: bool, b: &Value) -> Outcome {
 
 fn number_first(operator: Operator, a: &Rational, b: &Value) -> Outcome {
     match b {
-        Value::Number(b) => arithmetic(operator, Kind::Number, a, b),
-        Value::Ratio(b) => mixed(operator, Kind::Number, a, b),
+        Value::Number(b) => arithmetic(operator, Amount::Number, a, b),
+        Value::Ratio(b) => mixed(operator, Amount::Number, a, b),
         _ => panic!("BUG: no row takes a number and another value"),
     }
 }
 
 fn ratio_first(operator: Operator, a: &Rational, b: &Value) -> Outcome {
     match b {
-        Value::Ratio(b) => arithmetic(operator, Kind::Ratio, a, b),
-        Value::Number(b) => mixed(operator, Kind::Ratio, a, b),
+        Value::Ratio(b) => arithmetic(operator, Amount::Ratio, a, b),
+        Value::Number(b) => mixed(operator, Amount::Ratio, a, b),
         _ => panic!("BUG: no row takes a ratio and another value"),
     }
 }

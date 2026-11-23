@@ -268,6 +268,7 @@ fn predicates_typed(program: &Program, predicates: &[Predicate]) -> bool {
 fn parameter_typed(program: &Program, parameters: &[Parameter], x: usize) -> bool {
     let parameter = &parameters[x];
     is_well_formed(&parameter.declared, program.definitions.len())
+        && has_type(program, parameter.term, &parameter.declared)
         && default_typed(program, parameter.default, &parameter.declared)
         && predicates_typed(program, &parameter.predicates)
 }

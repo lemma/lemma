@@ -1,6 +1,5 @@
 import LemmaVerified.Table
-import LemmaVerified.Numbers
-import LemmaVerified.Planning
+import LemmaVerified.Checking
 
 /-! The primitives (`core/src/primitives.rs`). -/
 
@@ -10,22 +9,32 @@ namespace Lemma.Proofs
 
 open answers programs primitives Rules
 
+
+/-- A value of a kind. Its numbers are within the limit. -/
+inductive KindIs : Value → Rules.Kind → Prop
+  | boolean {b} : KindIs (.Boolean b) .Boolean
+  | number {r} : Exact r → KindIs (.Number r) .Number
+  | ratio {r} : Exact r → KindIs (.Ratio r) .Ratio
+
+/-- An outcome of a kind: a value of the kind, or any veto. -/
+def OfKind (o : Outcome) (k : Rules.Kind) : Prop := ∀ v, o = .Value v → KindIs v k
+
 /-- The kind of the values of numbers. -/
-def kindOf : Kind → ℚ → Val
+def kindOf : Amount → ℚ → Val
   | .Number => .number
   | .Ratio => .ratio
 
-def typeOf : Kind → Ty
+def typeOf : Amount → Rules.Kind
   | .Number => .Number
   | .Ratio => .Ratio
 
 /-- What a primitive gives: an outcome of the type that the rules give. -/
-structure Gives (T : Ty) (o' : Out) (o : Outcome) : Prop where
+structure Gives (T : Rules.Kind) (o' : Out) (o : Outcome) : Prop where
   notMissing : ∀ U, WfOutcome U o
-  typed : OutcomeIs o T
+  typed : OfKind o T
   out : out o = o'
 
-theorem gives_value {k : Kind} {q : rationals.Rational} (hq : Operand q) :
+theorem gives_value {k : Amount} {q : rationals.Rational} (hq : Operand q) :
     primitives.value k q ⦃ o => Gives (typeOf k) (.value (kindOf k (Rational.value q))) o ⦄ := by
   unfold primitives.value
   have hx := (exact_iff q).mpr hq
@@ -47,13 +56,13 @@ theorem gives_boolean (b : Bool) :
   injection hv with hv
   exact hv ▸ .boolean
 
-theorem gives_veto (T : Ty) (m : Message) :
+theorem gives_veto (T : Rules.Kind) (m : Message) :
     primitives.veto m ⦃ o => Gives T (.veto (.computation m)) o ⦄ := by
   unfold primitives.veto
   simp only [spec_ok]
   exact ⟨fun U ks h => by simp at h, fun v hv => by simp at hv, by simp [out, why]⟩
 
-theorem gives_exact {k : Kind} {q : ℚ} {e : rationals.Exact} (he : Exactly q e) :
+theorem gives_exact {k : Amount} {q : ℚ} {e : rationals.Exact} (he : Exactly q e) :
     primitives.exact k e ⦃ o => Gives (typeOf k) (Rules.exact (kindOf k) q) o ⦄ := by
   classical
   unfold primitives.exact
@@ -69,7 +78,7 @@ theorem gives_exact {k : Kind} {q : ℚ} {e : rationals.Exact} (he : Exactly q e
     simp only [Rules.exact, ite_eq_right hf]
     exact gives_veto _ _
 
-theorem divide_outcome {k : Kind} {a b : rationals.Rational} (ha : Operand a) (hb : Operand b) :
+theorem divide_outcome {k : Amount} {a b : rationals.Rational} (ha : Operand a) (hb : Operand b) :
     primitives.divide k a b ⦃ o => Gives (typeOf k) (divided (kindOf k)
       (Rational.value a / Rational.value b) (Rational.value b)) o ⦄ := by
   classical
@@ -83,7 +92,7 @@ theorem divide_outcome {k : Kind} {a b : rationals.Rational} (ha : Operand a) (h
     step with divide_spec ha hb hne as ⟨e, he⟩
     exact gives_exact he
 
-theorem modulo_outcome {k : Kind} {a b : rationals.Rational} (ha : Operand a) (hb : Operand b) :
+theorem modulo_outcome {k : Amount} {a b : rationals.Rational} (ha : Operand a) (hb : Operand b) :
     primitives.modulo k a b ⦃ o => Gives (typeOf k) (divided (kindOf k)
       (Rational.value a - Rational.value b * ⌊Rational.value a / Rational.value b⌋)
       (Rational.value b)) o ⦄ := by
@@ -117,7 +126,7 @@ theorem is_positive_spec {a : rationals.Rational} (ha : Operand a) :
 
 theorem nearest_eq (q : ℚ) : nearest q = roundAway q := rfl
 
-theorem round_outcome {k : Kind} {a b : rationals.Rational} (ha : Operand a) (hb : Operand b) :
+theorem round_outcome {k : Amount} {a b : rationals.Rational} (ha : Operand a) (hb : Operand b) :
     primitives.round k a b ⦃ o => Gives (typeOf k) (stepped (kindOf k) nearest
       (Rational.value a) (Rational.value b)) o ⦄ := by
   classical
@@ -131,7 +140,7 @@ theorem round_outcome {k : Kind} {a b : rationals.Rational} (ha : Operand a) (hb
   · rw [stepped, ite_eq_right (fun hx => h (hz.mpr hx))]
     exact gives_veto _ _
 
-theorem floor_outcome {k : Kind} {a b : rationals.Rational} (ha : Operand a) (hb : Operand b) :
+theorem floor_outcome {k : Amount} {a b : rationals.Rational} (ha : Operand a) (hb : Operand b) :
     primitives.floor k a b ⦃ o => Gives (typeOf k) (stepped (kindOf k) Int.floor
       (Rational.value a) (Rational.value b)) o ⦄ := by
   classical
@@ -145,7 +154,7 @@ theorem floor_outcome {k : Kind} {a b : rationals.Rational} (ha : Operand a) (hb
   · rw [stepped, ite_eq_right (fun hx => h (hz.mpr hx))]
     exact gives_veto _ _
 
-theorem ceiling_outcome {k : Kind} {a b : rationals.Rational} (ha : Operand a) (hb : Operand b) :
+theorem ceiling_outcome {k : Amount} {a b : rationals.Rational} (ha : Operand a) (hb : Operand b) :
     primitives.ceiling k a b ⦃ o => Gives (typeOf k) (stepped (kindOf k) Int.ceil
       (Rational.value a) (Rational.value b)) o ⦄ := by
   classical
@@ -185,10 +194,10 @@ theorem holds_spec {op : Operator} {a b : ℚ} {o : naturals.Order} (ho : OrderO
     cases op <;> simp [ofOrder, h, h.le, h.not_gt, h.not_ge, h.ne'] at hr ⊢ <;> exact hr
 
 /-- A primitive gives what the rules give for these values. -/
-def Applies (op : Operator) (vs : List Val) (T : Ty) (o : Outcome) : Prop :=
+def Applies (op : Operator) (vs : List Val) (T : Rules.Kind) (o : Outcome) : Prop :=
   ∃ o', Rules.apply op vs = some o' ∧ Gives T o' o
 
-theorem applies {op : Operator} {vs : List Val} {T : Ty} {o' : Out} {x : Result Outcome}
+theorem applies {op : Operator} {vs : List Val} {T : Rules.Kind} {o' : Out} {x : Result Outcome}
     (hx : x ⦃ o => Gives T o' o ⦄) (ha : Rules.apply op vs = some o') :
     x ⦃ o => Applies op vs T o ⦄ := spec_mono hx fun _ ho => ⟨o', ha, ho⟩
 
@@ -202,19 +211,14 @@ theorem ordered_outcome {op : Operator} {a b : rationals.Rational} (ha : Operand
   rw [hx]
   exact gives_boolean r
 
-theorem kind_of_numeric {T : Ty} (h : Numeric T) : ∃ k, T = typeOf k := by
-  rcases h with rfl | rfl
-  · exact ⟨.Number, rfl⟩
-  · exact ⟨.Ratio, rfl⟩
-
-theorem exact_outcome {k : Kind} {q : ℚ} {x : Result rationals.Exact}
+theorem exact_outcome {k : Amount} {q : ℚ} {x : Result rationals.Exact}
     (hx : x ⦃ e => Exactly q e ⦄) :
     (do let e ← x
         primitives.exact k e) ⦃ o => Gives (typeOf k) (Rules.exact (kindOf k) q) o ⦄ := by
   step with hx as ⟨e, he⟩
   exact gives_exact he
 
-theorem arithmetic_spec {op : Operator} {k : Kind} {a b : rationals.Rational} {T : Ty}
+theorem arithmetic_spec {op : Operator} {k : Amount} {a b : rationals.Rational} {T : Rules.Kind}
     (ha : Operand a) (hb : Operand b) (hr : Row op [typeOf k, typeOf k] T) :
     primitives.arithmetic op k a b ⦃ o =>
       Applies op [kindOf k (Rational.value a), kindOf k (Rational.value b)] T o ⦄ := by
@@ -288,7 +292,7 @@ theorem arithmetic_spec {op : Operator} {k : Kind} {a b : rationals.Rational} {T
       (by cases k <;> simp [Rules.apply, kindOf, Rules.arithmetic])
   | _ => cases k <;> simp [rowOf, typeOf] at hrow
 
-theorem mixed_spec {op : Operator} {a b : rationals.Rational} {T : Ty} {k l : Kind} (hkl : k ≠ l)
+theorem mixed_spec {op : Operator} {a b : rationals.Rational} {T : Rules.Kind} {k l : Amount} (hkl : k ≠ l)
     (ha : Operand a) (hb : Operand b) (hr : Row op [typeOf k, typeOf l] T) :
     primitives.mixed op k a b ⦃ o =>
       Applies op [kindOf k (Rational.value a), kindOf l (Rational.value b)] T o ⦄ := by
@@ -309,7 +313,7 @@ theorem mixed_spec {op : Operator} {a b : rationals.Rational} {T : Ty} {k l : Ki
       (by cases k <;> cases l <;> simp [Rules.apply, kindOf] at hkl ⊢)
   | _ => cases k <;> cases l <;> simp [rowOf, typeOf] at hrow hkl
 
-theorem value_outcome {k : Kind} {q : ℚ} {x : Result rationals.Rational}
+theorem value_outcome {k : Amount} {q : ℚ} {x : Result rationals.Rational}
     (hx : x ⦃ r => Operand r ∧ Rational.value r = q ⦄) :
     (do let r ← x
         primitives.value k r) ⦃ o => Gives (typeOf k) (.value (kindOf k q)) o ⦄ := by
@@ -317,7 +321,7 @@ theorem value_outcome {k : Kind} {q : ℚ} {x : Result rationals.Rational}
   rw [← hv]
   exact gives_value hr
 
-theorem single_spec {op : Operator} {a : rationals.Rational} {T : Ty} {k : Kind}
+theorem single_spec {op : Operator} {a : rationals.Rational} {T : Rules.Kind} {k : Amount}
     (ha : Operand a) (hr : Row op [typeOf k] T) :
     primitives.single op k a ⦃ o => Applies op [kindOf k (Rational.value a)] T o ⦄ := by
   unfold primitives.single
@@ -366,7 +370,7 @@ theorem single_spec {op : Operator} {a : rationals.Rational} {T : Ty} {k : Kind}
   | _ => cases k <;> simp [rowOf, typeOf] at hrow
 
 /-- A value is a boolean, or a number of a kind. -/
-theorem value_cases {v : Value} {T : Ty} (h : ValueIs v T) :
+theorem value_cases {v : Value} {T : Rules.Kind} (h : KindIs v T) :
     (∃ b, v = .Boolean b ∧ T = .Boolean) ∨
     (∃ q, v = .Number q ∧ T = typeOf .Number ∧ Operand q ∧
       val v = kindOf .Number (Rational.value q)) ∨
@@ -379,7 +383,7 @@ theorem value_cases {v : Value} {T : Ty} (h : ValueIs v T) :
   | ratio hr =>
     exact .inr (.inr ⟨_, rfl, rfl, (exact_iff _).mp hr, by simp [val, kindOf, rational_eq]⟩)
 
-theorem unary_spec {op : Operator} {v : Value} {t T : Ty} (hv : ValueIs v t)
+theorem unary_spec {op : Operator} {v : Value} {t T : Rules.Kind} (hv : KindIs v t)
     (hr : Row op [t] T) : primitives.unary op v ⦃ o => Applies op [val v] T o ⦄ := by
   unfold primitives.unary
   rcases value_cases hv with ⟨b, rfl, rfl⟩ | ⟨q, rfl, rfl, hq, hqv⟩ | ⟨q, rfl, rfl, hq, hqv⟩
@@ -390,8 +394,8 @@ theorem unary_spec {op : Operator} {v : Value} {t T : Ty} (hv : ValueIs v t)
   · rw [hqv]; exact single_spec hq hr
   · rw [hqv]; exact single_spec hq hr
 
-theorem binary_spec {op : Operator} {v w : Value} {t u T : Ty} (hv : ValueIs v t)
-    (hw : ValueIs w u) (hr : Row op [t, u] T) :
+theorem binary_spec {op : Operator} {v w : Value} {t u T : Rules.Kind} (hv : KindIs v t)
+    (hw : KindIs w u) (hr : Row op [t, u] T) :
     primitives.binary op v w ⦃ o => Applies op [val v, val w] T o ⦄ := by
   unfold primitives.binary
   rcases value_cases hv with ⟨b, rfl, rfl⟩ | ⟨q, rfl, rfl, hq, hqv⟩ | ⟨q, rfl, rfl, hq, hqv⟩ <;>
@@ -415,11 +419,11 @@ theorem binary_spec {op : Operator} {v w : Value} {t u T : Ty} (hv : ValueIs v t
   · rw [hqv, hrv]; exact arithmetic_spec hq hr' hr
 
 /-- 8: `apply` on values of the kinds the operator takes. -/
-theorem apply_spec (U : Universe) (op : Operator) (vs : Slice Value) {ts : List Ty} {T : Ty}
-    (hv : List.Forall₂ ValueIs vs.val ts) (hr : Row op ts T) :
-    primitives.apply op vs ⦃ o => WfOutcome U o ∧ OutcomeIs o T ∧
+theorem apply_spec (U : Universe) (op : Operator) (vs : Slice Value) {ts : List Rules.Kind} {T : Rules.Kind}
+    (hv : List.Forall₂ KindIs vs.val ts) (hr : Row op ts T) :
+    primitives.apply op vs ⦃ o => WfOutcome U o ∧ OfKind o T ∧
       Rules.apply op (vs.val.map val) = some (out o) ⦄ := by
-  have fin : ∀ o, Applies op (vs.val.map val) T o → WfOutcome U o ∧ OutcomeIs o T ∧
+  have fin : ∀ o, Applies op (vs.val.map val) T o → WfOutcome U o ∧ OfKind o T ∧
       Rules.apply op (vs.val.map val) = some (out o) := by
     rintro o ⟨o', h1, h2⟩
     exact ⟨h2.notMissing U, h2.typed, by rw [h1, h2.out]⟩

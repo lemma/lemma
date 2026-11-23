@@ -835,7 +835,7 @@ def DefinitionScoped (p : Program) (d : Usize) (definition : Definition) : Prop 
   ApplicationsListed p definition.applications.val (some d)
 
 def DefinitionTyped (p : Program) (definition : Definition) : Prop :=
-  (∀ x ∈ definition.parameters.val, WellFormedType p x.declared ∧
+  (∀ x ∈ definition.parameters.val, WellFormedType p x.declared ∧ HasType p x.term x.declared ∧
     (∀ t, x.default = some t → HasType p t x.declared) ∧
     ∀ c ∈ x.predicates.val, HasKind p c.condition .Boolean) ∧
   (∀ o ∈ definition.outlets.val, WellFormedType p o.declared ∧ HasType p o.body o.declared) ∧

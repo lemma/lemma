@@ -6,7 +6,7 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-open answers programs tables walks Rules
+open answers programs planning tables walks Rules
 
 theorem demandUntil_length (P : Reading → Prop) (ops : List Reading) :
     (demandUntil P ops).length = ops.length := by
@@ -62,11 +62,13 @@ theorem readUntil_prefix {P : Reading → Prop} {ops rest : List Reading}
 def StopsAt : Mode → Reading → Prop
   | .Strict => Reading.Definitive
   | .Junction β => Reading.Decides β
+  | .Checks => fun a => a.Settled ∧ (a.Hard ∨ a.Absorbs false)
 
 /-- The operand that ends the demand of a walk. -/
 def EndsAt : Mode → Reading → Prop
   | .Strict => Reading.Hard
   | .Junction β => Reading.Absorbs β
+  | .Checks => fun a => a.Hard ∨ a.Absorbs false
 
 /-- A walk after the operands it has read. -/
 structure WalkAt (mode : Mode) (es : List Entry) (ps : List Place) (w : Walk) : Prop where
@@ -101,7 +103,8 @@ theorem WalkAt.extend {mode : Mode} {es : List Entry} {ps : List Place} {w : Wal
   · rw [hr]; exact h.reads.extend e
   · rw [hr]; exact h.demanded
 
-variable {p : Program} {request : Request} {U : Universe} {t : Table} {mode : Mode}
+variable {plan : Plan} {request : Request} {owners : List intake.Owner} {pending : List Place}
+  {t : tables.Table} {mode : Mode}
 
 theorem no_operands_spec (mode : Mode) (es : List Entry) (ps : List Place) :
     walks.no_operands ⦃ w => WalkAt mode es ps w ⦄ := by
@@ -117,6 +120,15 @@ theorem ends_demand_spec (mode : Mode) (a : Analysis) :
   cases mode with
   | Strict => step*; simp_all [EndsAt, Reading.Hard]
   | Junction β => step*; simp_all [EndsAt, Reading.Absorbs, reading]
+  | Checks =>
+    simp only
+    step as ⟨b, hb⟩
+    simp only [EndsAt, Reading.Hard, ← hb]
+    split_ifs with h
+    · simp [h]
+    · step as ⟨b', hb'⟩
+      rw [hb']
+      simp [h, Reading.Absorbs, reading]
 
 @[step]
 theorem stops_spec (mode : Mode) (a : Analysis) :
@@ -133,6 +145,19 @@ theorem stops_spec (mode : Mode) (a : Analysis) :
       simp [h, reading]
     · rw [StopsAt, Reading.Decides, ← hb]
       simp [h]
+  | Checks =>
+    simp only
+    step as ⟨b, hb⟩
+    simp only [StopsAt, ← hb]
+    split_ifs with h
+    · step as ⟨b', hb'⟩
+      simp only [Reading.Hard, ← hb']
+      split_ifs with h'
+      · simp [h, h']
+      · step as ⟨b2, hb2⟩
+        rw [hb2]
+        simp [h, h', Reading.Absorbs, reading]
+    · simp [h]
 
 theorem add_operand_spec {ps : List Place} {w : Walk} (h : WalkAt mode t.entries.val ps w)
     {u : Usize} {e : Entry} (he : t.entries.val[u.val]? = some e)
@@ -200,24 +225,28 @@ theorem add_operand_spec {ps : List Place} {w : Walk} (h : WalkAt mode t.entries
   · simp only [spec_ok]
     exact ⟨key _ (by simp [hdm]), by simp [hv]⟩
 
+/-- A place has no entry. -/
+def Absent (plan : Plan) (t : tables.Table) (pl : Place) : Prop :=
+  t.slots.val[slotOf plan.layout t.frames.val pl]? = some none
+
 /-- What a walk ends in. -/
-def WalkOk (mode : Mode) (es : List Entry) (sl : List (Option Usize)) (ps : List Place)
-    (w : Walked) : Prop :=
-  WalkAt mode es ps w.walk ∧
+def WalkOk (plan : Plan) (t : tables.Table) (mode : Mode) (ps : List Place) (w : Walked) : Prop :=
+  WalkAt mode t.entries.val ps w.walk ∧
     match w.need with
-    | some pl => pl ∈ ps ∧ sl[pl.term.val]? = some none
+    | some pl => pl ∈ ps ∧ Absent plan t pl
     | none => w.walk.reads.val.length = ps.length ∨ w.walk.stopped = true
 
-theorem walk_operand_spec (hok : TableIs p request U t) {ps : List Place} {w : Walk}
+theorem walk_operand_spec (hs : Setting plan request owners)
+    (hok : TableIs plan request owners pending t) {ps : List Place} {w : Walk}
     (h : WalkAt mode t.entries.val ps w) (hlt : w.reads.val.length < ps.length)
-    (hcap : ps.length ≤ Usize.max) {a : Usize} (hpa : ps[w.reads.val.length] = ⟨0#usize, a⟩)
-    (hscope : a.val < p.terms.val.length) (hstop : w.stopped = false) :
-    walks.walk_operand t mode ⟨0#usize, a⟩ w ⦃ r =>
-      (∃ pl, r.need = some pl ∧ r.walk = w ∧ pl ∈ ps ∧ t.slots.val[pl.term.val]? = some none) ∨
+    (hcap : ps.length ≤ Usize.max) {pl : Place} (hpa : ps[w.reads.val.length] = pl)
+    (hv : Valid plan.program t.frames.val pl) (hstop : w.stopped = false) :
+    walks.walk_operand plan.layout t mode pl w ⦃ r =>
+      (∃ pl, r.need = some pl ∧ r.walk = w ∧ pl ∈ ps ∧ Absent plan t pl) ∨
       (r.need = none ∧ WalkAt mode t.entries.val ps r.walk ∧
         r.walk.reads.val.length = w.reads.val.length + 1) ⦄ := by
   unfold walks.walk_operand
-  have hfind := find_spec hok ⟨0#usize, a⟩ rfl hscope
+  have hfind := find_spec hs hok hv
   step with hfind as ⟨f, hf⟩
   cases f with
   | none =>
@@ -230,23 +259,23 @@ theorem walk_operand_spec (hok : TableIs p request U t) {ps : List Place} {w : W
     step with hadd as ⟨o', ho', hlen⟩
     exact .inr ⟨ho', hlen⟩
 
-theorem walk_operands_spec (hok : TableIs p request U t) (terms : Slice Usize) (w : Walk)
-    {ps : List Place} (hps : ps = terms.val.map (⟨0#usize, ·⟩))
-    (hscope : ∀ a ∈ terms.val, a.val < p.terms.val.length)
+theorem walk_operands_spec (hs : Setting plan request owners)
+    (hok : TableIs plan request owners pending t) (φ : Usize) (terms : Slice Usize) (w : Walk)
+    {ps : List Place} (hps : ps = terms.val.map (⟨φ, ·⟩))
+    (hvalid : ∀ a ∈ terms.val, Valid plan.program t.frames.val ⟨φ, a⟩)
     (h : WalkAt mode t.entries.val ps w) :
-    walks.walk_operands t mode 0#usize terms w ⦃ r =>
-      WalkOk mode t.entries.val t.slots.val ps r ⦄ := by
+    walks.walk_operands plan.layout t mode φ terms w ⦃ r => WalkOk plan t mode ps r ⦄ := by
   unfold walks.walk_operands
   have hpl : ps.length = terms.val.length := by rw [hps]; simp
   have hcap : ps.length ≤ Usize.max := by rw [hpl]; exact terms.property
-  have hloop : walks.walk_operands_loop t mode 0#usize terms ⟨w, none⟩ ⦃ r =>
-      WalkOk mode t.entries.val t.slots.val ps ⟨r.1, r.2⟩ ⦄ := by
+  have hloop : walks.walk_operands_loop plan.layout t mode φ terms ⟨w, none⟩ ⦃ r =>
+      WalkOk plan t mode ps ⟨r.1, r.2⟩ ⦄ := by
     unfold walks.walk_operands_loop
     apply loop.spec_decr_nat
       (measure := fun (r : Walked) => (ps.length - r.walk.reads.val.length) * 2 +
         (if r.need = none then 1 else 0))
       (inv := fun r => WalkAt mode t.entries.val ps r.walk ∧
-        ∀ pl, r.need = some pl → pl ∈ ps ∧ t.slots.val[pl.term.val]? = some none)
+        ∀ pl, r.need = some pl → pl ∈ ps ∧ Absent plan t pl)
     · rintro ⟨w, need⟩ ⟨hw, hneed⟩
       unfold walks.walk_operands_loop.body
       simp only at hw hneed ⊢
@@ -270,14 +299,14 @@ theorem walk_operands_spec (hok : TableIs p request U t) (terms : Slice Usize) (
         split_ifs with hc
         · obtain ⟨hlt, hstop⟩ := hb.mp hc
           step as ⟨a, ha⟩
-          have hpa : ps[w.reads.val.length] = ⟨0#usize, a⟩ := by
+          have hpa : ps[w.reads.val.length] = ⟨φ, a⟩ := by
             simp only [hps, List.getElem_map, ha]
             congr 1
-          have hascope : a.val < p.terms.val.length := by
-            apply hscope
+          have hav : Valid plan.program t.frames.val ⟨φ, a⟩ := by
+            apply hvalid
             rw [ha]
             exact List.getElem_mem _
-          have hro := walk_operand_spec hok hw hlt hcap hpa hascope hstop
+          have hro := walk_operand_spec hs hok hw hlt hcap hpa hav hstop
           step with hro as ⟨r, hr⟩
           rcases hr with ⟨pl, hwn, hwo, hwm⟩ | ⟨hwn, hwo, hwl⟩
           · refine ⟨hwo ▸ hw, fun pl' hpl' => ?_, by simp [hwn, hwo]⟩

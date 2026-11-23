@@ -1,7 +1,7 @@
 import LemmaVerified.Basic
 import LemmaVerified.Rules
 
-/-! Key sets (`core/src/key_sets.rs`): the union of two ascending lists. -/
+/-! Place sets (`core/src/key_sets.rs`): the union of two ascending lists. -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
@@ -10,15 +10,15 @@ namespace Lemma.Proofs
 open answers Rules
 
 /-- The order of keys. -/
-def Before (a b : Key) : Prop :=
-  a.frame.val < b.frame.val ∨ a.frame.val = b.frame.val ∧ a.parameter.val < b.parameter.val
+def Before (a b : Place) : Prop :=
+  a.frame.val < b.frame.val ∨ a.frame.val = b.frame.val ∧ a.term.val < b.term.val
 
-theorem Before.trans {a b c : Key} (h : Before a b) (h' : Before b c) : Before a c := by
+theorem Before.trans {a b c : Place} (h : Before a b) (h' : Before b c) : Before a c := by
   unfold Before at *; omega
 
-theorem Before.irrefl (a : Key) : ¬ Before a a := by unfold Before; omega
+theorem Before.irrefl (a : Place) : ¬ Before a a := by unfold Before; omega
 
-theorem Before.total {a b : Key} (h : ¬ Before a b) (h' : ¬ Before b a) : a = b := by
+theorem Before.total {a b : Place} (h : ¬ Before a b) (h' : ¬ Before b a) : a = b := by
   obtain ⟨af, ap⟩ := a
   obtain ⟨bf, bp⟩ := b
   simp only [Before] at *
@@ -27,13 +27,13 @@ theorem Before.total {a b : Key} (h : ¬ Before a b) (h' : ¬ Before b a) : a = 
   rw [h1, h2]
 
 /-- An ascending list of keys. -/
-def Ascending (l : List Key) : Prop := l.Pairwise Before
+def Ascending (l : List Place) : Prop := l.Pairwise Before
 
-theorem Ascending.nodup {l : List Key} (h : Ascending l) : l.Nodup :=
+theorem Ascending.nodup {l : List Place} (h : Ascending l) : l.Nodup :=
   List.Pairwise.imp (by intro a b hab he; subst he; exact Before.irrefl _ hab) h
 
 @[step]
-theorem before_spec (a b : Key) : key_sets.before a b ⦃ r => r = true ↔ Before a b ⦄ := by
+theorem before_spec (a b : Place) : key_sets.before a b ⦃ r => r = true ↔ Before a b ⦄ := by
   unfold key_sets.before
   split_ifs with h h'
   · simp only [spec_ok, true_iff]
@@ -49,25 +49,25 @@ theorem before_spec (a b : Key) : key_sets.before a b ⦃ r => r = true ↔ Befo
     scalar_tac
 
 /-- The finite set of keys that all keys are drawn from. -/
-abbrev Universe := Finset Key
+abbrev Universe := Finset Place
 
-theorem length_le_card {l : List Key} (U : Universe) (hl : Ascending l) (h : ∀ k ∈ l, k ∈ U) :
+theorem length_le_card {l : List Place} (U : Universe) (hl : Ascending l) (h : ∀ k ∈ l, k ∈ U) :
     l.length ≤ U.card := by
   classical
   rw [← List.toFinset_card_of_nodup hl.nodup]
   exact Finset.card_le_card (fun k hk => h k (List.mem_toFinset.mp hk))
 
 /-- Cloning keys gives the same keys. -/
-theorem key_clone (k : Key) : Key.Insts.CoreCloneClone.clone k = ok k := rfl
+theorem key_clone (k : Place) : Place.Insts.CoreCloneClone.clone k = ok k := rfl
 
 @[step]
-theorem one_spec (k : Key) : key_sets.one k ⦃ r => r.val = [k] ⦄ := by
+theorem one_spec (k : Place) : key_sets.one k ⦃ r => r.val = [k] ⦄ := by
   unfold key_sets.one key_sets.with
   step*
 
 /-- How `next` chooses. -/
 @[step]
-theorem next_spec (a b : Slice Key) (i j : Usize) (hi : i.val ≤ a.length) (hj : j.val ≤ b.length)
+theorem next_spec (a b : Slice Place) (i j : Usize) (hi : i.val ≤ a.length) (hj : j.val ≤ b.length)
     (h : i.val < a.length ∨ j.val < b.length) :
     key_sets.next a b i j ⦃ r =>
       match r with
@@ -80,17 +80,17 @@ theorem next_spec (a b : Slice Key) (i j : Usize) (hi : i.val ≤ a.length) (hj 
   unfold key_sets.next
   step*
   refine ⟨by scalar_tac, by scalar_tac, ?_⟩
-  subst k_post k1_post
-  exact Before.total (by simp_all) (by simp_all)
+  simp_all
+  exact Before.total ‹_› ‹_›
 
 @[step]
-theorem more_spec (a b : Slice Key) (i j : Usize) :
+theorem more_spec (a b : Slice Place) (i j : Usize) :
     key_sets.more a b i j ⦃ r => r = true ↔ i.val < a.length ∨ j.val < b.length ⦄ := by
   unfold key_sets.more
   step*
 
 /-- Where the union of two lists stands. -/
-structure Merging (a b : List Key) (all : List Key) (i j : Nat) : Prop where
+structure Merging (a b : List Place) (all : List Place) (i j : Nat) : Prop where
   iLe : i ≤ a.length
   jLe : j ≤ b.length
   ascending : Ascending all
@@ -98,23 +98,23 @@ structure Merging (a b : List Key) (all : List Key) (i j : Nat) : Prop where
   left : ∀ x ∈ all, ∀ y ∈ a.drop i, Before x y
   right : ∀ x ∈ all, ∀ y ∈ b.drop j, Before x y
 
-theorem Merging.swap {a b all : List Key} {i j : Nat} (h : Merging a b all i j) :
+theorem Merging.swap {a b all : List Place} {i j : Nat} (h : Merging a b all i j) :
     Merging b a all j i :=
   ⟨h.jLe, h.iLe, h.ascending, fun k => (h.mem k).trans Or.comm, h.right, h.left⟩
 
-theorem Ascending.push {l : List Key} (h : Ascending l) {k : Key} (hk : ∀ x ∈ l, Before x k) :
+theorem Ascending.push {l : List Place} (h : Ascending l) {k : Place} (hk : ∀ x ∈ l, Before x k) :
     Ascending (l ++ [k]) := by
   simp only [Ascending, List.pairwise_append]
   exact ⟨h, by simp, by simpa using hk⟩
 
-theorem Ascending.drop {l : List Key} (h : Ascending l) {i : Nat} (hi : i < l.length) :
+theorem Ascending.drop {l : List Place} (h : Ascending l) {i : Nat} (hi : i < l.length) :
     ∀ y ∈ l.drop (i + 1), Before l[i] y := by
   have h' : Ascending (l.drop i) := List.Pairwise.sublist (List.drop_sublist i l) h
   rw [List.drop_eq_getElem_cons hi] at h'
   exact (List.pairwise_cons.mp h').1
 
 /-- Everything from a position on is after what is before the element there. -/
-theorem Ascending.after {l : List Key} (h : Ascending l) {j : Nat} {k : Key}
+theorem Ascending.after {l : List Place} (h : Ascending l) {j : Nat} {k : Place}
     (hk : ∀ hj : j < l.length, Before k l[j]) : ∀ y ∈ l.drop j, Before k y := by
   by_cases hj : j < l.length
   · rw [List.drop_eq_getElem_cons hj]
@@ -124,7 +124,7 @@ theorem Ascending.after {l : List Key} (h : Ascending l) {j : Nat} {k : Key}
     · exact (hk hj).trans (h.drop hj y hy)
   · simp [List.drop_eq_nil_of_le (Nat.le_of_not_lt hj)]
 
-theorem Merging.takeLeft {a b all : List Key} {i j : Nat} (h : Merging a b all i j)
+theorem Merging.takeLeft {a b all : List Place} {i j : Nat} (h : Merging a b all i j)
     (ha : Ascending a) (hb : Ascending b) (hi : i < a.length)
     (hk : ∀ hj : j < b.length, Before a[i] b[j]) :
     Merging a b (all ++ [a[i]]) (i + 1) j where
@@ -149,7 +149,7 @@ theorem Merging.takeLeft {a b all : List Key} {i j : Nat} (h : Merging a b all i
     · rw [List.mem_singleton.mp hx]
       exact hb.after hk y hy
 
-theorem Merging.takeBoth {a b all : List Key} {i j : Nat} (h : Merging a b all i j)
+theorem Merging.takeBoth {a b all : List Place} {i j : Nat} (h : Merging a b all i j)
     (ha : Ascending a) (hb : Ascending b) (hi : i < a.length) (hj : j < b.length)
     (he : a[i] = b[j]) : Merging a b (all ++ [a[i]]) (i + 1) (j + 1) where
   iLe := hi
@@ -176,19 +176,19 @@ theorem Merging.takeBoth {a b all : List Key} {i j : Nat} (h : Merging a b all i
       exact hb.drop hj y hy
 
 /-- The keys of an analysis are from a set, not larger than a list can be. -/
-structure Bounded (U : Universe) (l : List Key) : Prop where
+structure Bounded (U : Universe) (l : List Place) : Prop where
   ascending : Ascending l
   mem : ∀ k ∈ l, k ∈ U
 
 @[step]
-theorem union_loop_spec (U : Universe) (hU : U.card ≤ Usize.max) (a b : Slice Key)
-    (ha : Bounded U a.val) (hb : Bounded U b.val) (all : alloc.vec.Vec Key) (i j : Usize)
+theorem union_loop_spec (U : Universe) (hU : U.card ≤ Usize.max) (a b : Slice Place)
+    (ha : Bounded U a.val) (hb : Bounded U b.val) (all : alloc.vec.Vec Place) (i j : Usize)
     (h : Merging a.val b.val all.val i.val j.val) :
     key_sets.union_loop a b all i j ⦃ r => Bounded U r.val ∧
       ∀ k, k ∈ r.val ↔ k ∈ a.val ∨ k ∈ b.val ⦄ := by
   unfold key_sets.union_loop
   apply loop.spec_decr_nat
-    (measure := fun (p : alloc.vec.Vec Key × Usize × Usize) =>
+    (measure := fun (p : alloc.vec.Vec Place × Usize × Usize) =>
       (a.length - p.2.1.val) + (b.length - p.2.2.val))
     (inv := fun p => Merging a.val b.val p.1.val p.2.1.val p.2.2.val)
   · rintro ⟨all, i, j⟩ h
@@ -199,7 +199,7 @@ theorem union_loop_spec (U : Universe) (hU : U.card ≤ Usize.max) (a b : Slice 
     have h1 := h.iLe
     have h2 := h.jLe
     simp only at h h1 h2 ⊢
-    have room : ∀ k : Key, Ascending (all.val ++ [k]) → k ∈ U → all.length < Usize.max := by
+    have room : ∀ k : Place, Ascending (all.val ++ [k]) → k ∈ U → all.length < Usize.max := by
       intro k hk hkU
       have := length_le_card U hk (by
         intro x hx
@@ -237,7 +237,7 @@ theorem union_loop_spec (U : Universe) (hU : U.card ≤ Usize.max) (a b : Slice 
   · exact h
 
 @[step]
-theorem union_spec (U : Universe) (hU : U.card ≤ Usize.max) (a b : Slice Key)
+theorem union_spec (U : Universe) (hU : U.card ≤ Usize.max) (a b : Slice Place)
     (ha : Bounded U a.val) (hb : Bounded U b.val) :
     key_sets.union a b ⦃ r => Bounded U r.val ∧
       ∀ k, k ∈ r.val ↔ k ∈ a.val ∨ k ∈ b.val ⦄ := by

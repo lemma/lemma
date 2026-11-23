@@ -69,18 +69,18 @@ r   ::= missing(K)               K a non-empty set of request keys
 
 `m` is a message, a text. Every veto has exactly one of these reasons, and each reason has a fixed set of sources:
 
-- `missing(K)`: an open, required parameter (5.1) that the request does not provide (7.8). `K` is the set of the keys of such parameters that the outcome depends on; strict operators merge them (7.4).
-- `computation(m)`, from exactly these sites, each with its message:
-  - a primitive returns `computation(m)` (8), with the primitive's message;
-  - a unit scale that is not greater than zero (7.11): "the scale of the unit is not positive";
-  - two range ends, a value and a range, or two sort keys that have no ordering (3.4, 7.10, 7.12): "the values have no ordering";
-  - `product`, `first` or `last` of an empty list (7.10): "the list is empty";
-  - `top` with a count that is not a whole number of at least zero (7.10): "the count is not a whole number";
-  - `find` with no matching element (7.10): "no element matches";
-  - a refinement predicate that is false for a value bound by an argument, a literal argument, a default term or the empty-list reading (7.8): the predicate's message;
-  - the term `veto(computation, m)` (7.7): its message `m`.
-- `invalid_data(k, m)`: a refinement predicate that is false for the value the request provides at key `k` (7.8), with the predicate's message.
-- `user(m)`: the term `veto(user, m)` (7.7).
+- `missing(K)`: an occurrence of a parameter read of an open, required parameter (5.1) that the request does not provide (7.8). `K` is the set of the keys of such parameters that the outcome depends on; strict operators merge them (7.4).
+- `computation(m)`, from exactly these sites, each an occurrence of the form named, with its message:
+  - a primitive returns `computation(m)` (8), with the primitive's message: an occurrence of `prim`, of `lit` and of `e in u` (the product and the quotient by a scale, 7.11), of `sum` and `product` (their folds, 7.10), or of a parameter read that sizes a literal argument or a request value (7.8);
+  - a unit scale that is not greater than zero (7.11), "the scale of the unit is not positive": an occurrence of `lit`, `e as u`, `e in u`, or of a parameter read that sizes a literal argument or a request value;
+  - two values that have no ordering (3.4), "the values have no ordering": an occurrence of `range`, `member` or `sort` (7.10, 7.12), or of a parameter read of a literal argument range or a request range (7.8);
+  - "the list is empty": an occurrence of `product`, `first` or `last` of an empty list (7.10);
+  - "the count is not a whole number": an occurrence of `top` with a count that is not a whole number of at least zero (7.10);
+  - "no element matches": an occurrence of `find` with no matching element (7.10);
+  - the predicate's message: an occurrence of a parameter read whose refinement predicate is false for a value bound by an argument, a literal argument, a default term or the empty-list reading (7.8);
+  - its message `m`: an occurrence of the term `veto(computation, m)` (7.7).
+- `invalid_data(k, m)`: an occurrence of a parameter read whose refinement predicate is false for the value the request provides at key `k` (7.8), with the predicate's message.
+- `user(m)`: an occurrence of the term `veto(user, m)` (7.7).
 
 Evaluation has one result that is not an outcome: `stuck`, the state of a rule whose premise does not hold (7.3). It is not a veto: no term observes it, `is_veto` included, and theorem 1 excludes it for an accepted program and a well-formed request.
 
@@ -165,15 +165,14 @@ Subsumption `T ≼ T'` is the least relation with:
 - `list(T) ≼ list(T')` when `T ≼ T'`;
 - `inst(D̄) ≼ inst(D̄')` when `D̄ ⊆ D̄'`.
 
-A construct that needs one type for several terms (the branches of a `choose`, the elements of a list literal, the operands of `++`, the ends of a range) types them at a common type by subsumption: terms of different origins meet at `several`. A `·` term and a `one(π)` term therefore meet at `several`, never at `one(π)`: a value at `one(π)` has the owner `π` evaluates to (7.13), and a `·` value has none. This replaces the join `· ⊔ o = o` of the origins design: under it a `·` value could reach `e as u` at `one(π)` with no owner, and no scale.
+A construct that needs one type for several terms (the branches of a `choose`, the elements of a list literal, the operands of `++`, the ends of a range) types them at a common type by subsumption: terms of different origins meet at `several`. A `·` term and a `one(π)` term therefore meet at `several`, never at `one(π)`: a value at `one(π)` has the owner `π` evaluates to (7.13), and a `·` value has none. So a `·` value never reaches `e as u` at `one(π)`, where it would have no owner and no scale.
 
 ### 4.3 Well-formed types
 
 A type is well formed in a scope `Γ` (6.3) when:
 
 - every `measure(F, o)` names a family `F` of the program;
-- a static family has only origin `·`;
-- `one(π)` occurs only when `π` is a path of the scope with `Γ ⊢ π : inst([owner(F)])` (6.3); for `π = self` that is `D = owner(F)` with `D` the definition of `Γ`. In the root scope `Γ_root` no path is typed, so `one(π)` does not occur.
+- `one(π)` occurs only at a dynamic family `F`, and only when `π` is a path of the scope with `Γ ⊢ π : inst([owner(F)])` (6.3); for `π = self` that is `D = owner(F)` with `D` the definition of `Γ`. In the root scope `Γ_root` no path is typed, so `one(π)` does not occur.
 
 The declared type of every parameter, result and implicit parameter is well formed, under lists and ranges too. The declared type of an implicit parameter has, under lists and ranges too, origin `·` at every static family and `several` at every dynamic family.
 
@@ -247,7 +246,7 @@ e ::= c                                         scalar or boolean literal
 - It binds the parameters `x̄` to the terms `ē` of the caller's scope, and the parameters `z̄` to the literal arguments `κ̄`, which are sized through the new instance: by the instance that the path of the parameter's declared origin evaluates to in the new instance's frame (7.8). A bound parameter is **sealed**: no request key reaches it.
 - The parameters it leaves unbound are **open**: each receives its request value, its default term, the empty list, or a missing-data veto (7.8).
 - The bindings `?ḡ := ē'` are terms of the caller's scope, evaluated in the caller's frame. They bind for the new instance and everything below it, and `f`'s own providers bind inside them (5.4).
-- Its instance's **path** is the path of the frame that evaluates the application, followed by `n`. A path is a sequence of segments, each a label or a position; a label is never equal to a position. The frame of an element of a list operator with binder `y` has the path of its enclosing frame, followed by `y` and the element's position from 1. The request key of an open parameter `x` of an instance is the instance's path followed by `x`. Two applications with different names make instances with different paths, so their open parameters have different keys.
+- Its instance's **path** is the path of the instance of the frame that evaluates the application, followed by `n`. A path is a sequence of segments, each a label or a position; a label is never equal to a position. No application occurs in the body of a list operator (6.1), so every application is evaluated in the frame of an instance or in the root's provider frame. The request key of an open parameter `x` of an instance is the instance's path followed by `x`. Two applications with different names make instances with different paths, so their open parameters have different keys.
 
 An argument that reads, directly or through other members, the parameter it binds is a cycle (6.2).
 
@@ -270,7 +269,7 @@ The static semantics accepts or rejects a program. It evaluates no term.
 
 ### 6.1 Scope
 
-Every name in a term is a parameter or a result of the enclosing definition, an element binder in scope, an implicit parameter, a field label, a definition, a family or a unit of a family. Every index is in range: an application binds distinct parameters of its definition, its providers bind distinct implicits, a definition's providers bind distinct implicits, and `keep(j)` names an operand. Within a definition, the binders of list operators have pairwise distinct labels, and each differs from the labels of the definition's parameters and results and from the binders of its predicates. So no binder shadows another, no origin typed against one binder is read against another, two list operators never give their element frames the same path (5.3), and an element frame's path is never the path of a row instance (7.8).
+Every name in a term is a parameter or a result of the enclosing definition, an element binder in scope, an implicit parameter, a field label, a definition, a family or a unit of a family. Every index is in range: an application binds distinct parameters of its definition, its providers bind distinct implicits, a definition's providers bind distinct implicits, and `keep(j)` names an operand. Within a definition, the binders of list operators have pairwise distinct labels, and each differs from the labels of the definition's parameters and results and from the binders of its predicates. So no binder shadows another, and no origin typed against one binder is read against another. No application occurs in the body of a list operator (the `e'` or `c` of `y. e'` or `y. c`); its list operand may hold applications.
 
 ### 6.2 The ranking
 
@@ -325,9 +324,9 @@ This is the only cycle check. Reference cycles between data, between rules, thro
 | `op` | operands `t̄` | `ρ` | type |
 |---|---|---|---|
 | every `op` except `shift_*` and `span_*` | every `tᵢ` is `boolean` or `scalar(kᵢ)`, and `op` takes these kinds to `t` in the operator table (8.2), a result `range(k)` being the type `range(scalar(k))` | `plain` | `t` |
-| `add`, `sub` | every `tᵢ = measure(F, oᵢ)`, `oⱼ = o ≠ several`, every `oᵢ ∈ { o, · }` | `keep(j)` | `measure(F, o)` |
-| `add`, `sub` | every `tᵢ = measure(F, oᵢ)` | `loose(F)` | `measure(F, several)` |
-| `lt`, `le`, `gt`, `ge`, `is` | every `tᵢ = measure(F, oᵢ)` | `plain` | `boolean` |
+| `add`, `sub` | `(t₁, t₂)` with `tᵢ = measure(F, oᵢ)`, `oⱼ = o ≠ several`, both `oᵢ ∈ { o, · }` | `keep(j)` | `measure(F, o)` |
+| `add`, `sub` | `(t₁, t₂)` with `tᵢ = measure(F, oᵢ)` | `loose(F)` | `measure(F, several)` |
+| `lt`, `le`, `gt`, `ge`, `is` | `(t₁, t₂)` with `tᵢ = measure(F, oᵢ)` | `plain` | `boolean` |
 | `mul` | `(t₁, t₂)` with `tⱼ = measure(F, o)`, `o ≠ several`, and the other `t ∈ { number, ratio }` | `keep(j)` | `measure(F, o)` |
 | `div` | `(t₁, t₂)` with `t₁ = measure(F, o)`, `o ≠ several`, and `t₂ ∈ { number, ratio }` | `keep(1)` | `measure(F, o)` |
 | `mul`, `div` | as the two rows above, with any `o` | `loose(F)` | `measure(F, several)` |
@@ -335,16 +334,12 @@ This is the only cycle check. Reference cycles between data, between rules, thro
 | `abs` | `(t₁)` with `t₁ = measure(F, o₁)` | `loose(F)` | `measure(F, several)` |
 | `round`, `floor`, `ceil` | `t₁ = measure(F, o)`, `o ≠ several`, and an optional step `t₂ = measure(F, o₂)` with `o₂ ∈ { o, · }` | `keep(1)` | `measure(F, o)` |
 | `round`, `floor`, `ceil` | `t₁ = measure(F, o₁)`, optional step `t₂ = measure(F, o₂)` | `loose(F)` | `measure(F, several)` |
-| `mul` | `(t₁, t₂)`, at least one a measure, each a measure, `number` or `ratio` | `plain` | `scalar(number)` |
-| `mul` | as the row above | `fresh(G, ω)` | `measure(G, orig(ω))` |
-| `div` | `(t₁, t₂)` with `t₁` a measure, and `t₂` a measure, `number` or `ratio` | `plain` | `scalar(number)` |
-| `div` | as the row above | `fresh(G, ω)` | `measure(G, orig(ω))` |
-| `pow` | `(t₁, t₂)` with `t₁` a measure and `t₂ ∈ { number, ratio }` | `plain` | `scalar(number)` |
-| `pow` | as the row above | `fresh(G, ω)` | `measure(G, orig(ω))` |
+| `mul`, `div`, `pow` | `(t₁, t₂)`, each a measure, `number` or `ratio`, whose base kinds (a measure read as `number`) the operator table takes to `number` | `plain` | `scalar(number)` |
+| `mul`, `div`, `pow` | as the row above | `fresh(G, ω)` | `measure(G, orig(ω))` |
 | `shift_duration`, `shift_calendar` | `t₁ = scalar(date)`, `t₂ = measure(F, o)` with `kind(F)` `duration`, respectively `calendar` | `plain` | `scalar(date)` |
 | `span_duration`, `span_calendar` | `t₁ = range(scalar(date))` | `fresh(G, ω)`, `kind(G)` `duration`, respectively `calendar` | `measure(G, orig(ω))` |
 
-No other combination is typed. In particular: no `plain`, `keep`, `loose` or `fresh` result applies to a range of measures; no `keep` or `loose` result applies to two measure factors; no rule types a number or a ratio divided by a measure; no rule types a measure as an exponent; and a shift is typed only with a measure of the matching kind, never with a plain number. Every measure row reads its measure operands as base magnitudes, which are numbers, so the base operands fit the operator table (8.2) and the result of `mul`, `div` and `pow` there is `number`. `orig(ω)` is the origin of an owner: `orig(none) = ·`; `orig(π) = one(π)`, when `G` is dynamic and `Γ ⊢ π : inst([owner(G)])`. For a static `G`, `ω = none`.
+No other combination is typed. In particular: no `plain`, `keep`, `loose` or `fresh` result applies to a range of measures; no `keep` or `loose` result applies to two measure factors; and a shift is typed only with a measure of the matching kind, never with a plain number. Every measure row reads its measure operands as base magnitudes, which are numbers, so the base operands fit the operator table (8.2), and every `keep`, `loose` and `fresh` row, and every `plain` row of `mul`, `div` and `pow`, has a primitive result of kind `number` there. The `plain` intermediates of a multi-operation calculation are `scalar(number)`, so they are operands of further `plain` steps and of a final `fresh` step. Whether a quotient or a power makes sense as a dimension is a front-end check (4.5). `orig(ω)` is the origin of an owner: `orig(none) = ·`; `orig(π) = one(π)`, when `G` is dynamic and `Γ ⊢ π : inst([owner(G)])`. For a static `G`, `ω = none`.
 
 **Scale demand and magnitude.** `e as u : measure(F, one(π))` when `Γ ⊢ e : measure(F, one(π))` and `u` is a dynamic unit of `F`. `e in u : scalar(number)` when `Γ ⊢ e : measure(F, o)` and `u` is a unit of `F`; when `u` is dynamic, `o = one(π)` for some `π`.
 
@@ -396,7 +391,7 @@ A cycle is a violation of the ranking premise (6.2).
 - A **thunk** is a ready value, or a term with the frame it is evaluated in. Forcing a thunk gives `val(v)` for a ready value `v`, and otherwise the outcome of its term in its frame.
 - An **implicit binding** binds an implicit `g` to a thunk, or to the marker `root`, which stands for the root binding of `g` (7.2).
 - An **instance** `inst(f, p, A, E)` has a definition `f`, a path `p`, its bound parameters `A` (each a thunk, or a literal argument `κ`), and the implicit bindings `E` it received: its application's bindings, as thunks in the caller's frame, before the caller's bindings.
-- A **frame** `Φ = (i, E, B, p)` has an instance `i`, implicit bindings `E`, element bindings `B` and a path `p`. The **instance frame** of `i = inst(f, p, A, E)` is `(i, E_f ++ E, [], p)`, where `E_f` binds each provider `?g := e` of `f` to the thunk of `e` in the frame `(i, E, [], p)`.
+- A **frame** `Φ = (i, E, B)` has an instance `i`, implicit bindings `E` and element bindings `B`. The **instance frame** of `i = inst(f, p, A, E)` is `(i, E_f ++ E, [])`, where `E_f` binds each provider `?g := e` of `f` to the thunk of `e` in the frame `(i, E, [])`.
 - Lookups take the nearest binding: the first in `E`, the last in `B`.
 
 **Fuel.** Evaluation is the function `eval_n(P, σ, Φ, e)`, for a fuel `n ∈ ℕ`, a program `P`, a request `σ`, a frame `Φ` and a term `e`. It returns one of three results: the analysis of `e` in `Φ` (10.2), whose outcome is given by the rules of this section and whose keys are given by 10.3; `stuck`, when a premise of a rule does not hold (7.3); or `none`, when the fuel runs out:
@@ -410,11 +405,11 @@ A cycle is a violation of the ranking premise (6.2).
 
 A request names a root definition `f₀`, an instant `t` and a finite map from keys to request values. `t` carries an offset: the **request's offset**. A request value is one of: a boolean; a scalar; a magnitude `n` in a unit `u`; a range of two such values; a list of such values; or a row count `n`.
 
-**Instance sites.** Which keys a request may give is static. A **path pattern** is a sequence of labels and the wildcard `*`; a path matches a pattern of its length whose labels are its labels and whose wildcards stand where it has positions. For an occurrence of a term inside a term `e`, its **binder segments** are, for each list operator of `e` that encloses it in its body, from the outermost, the operator's binder followed by `*`; the binder of a predicate adds no segment (7.8). The **instance sites** of a request with root `f₀` are the least set of triples `(q, f, X)`, with `q` a path pattern, `f` a definition and `X` a set of parameters of `f`, such that:
+**Instance sites.** Which keys a request may give is static. A **path pattern** is a sequence of labels and the wildcard `*`; a path matches a pattern of its length whose labels are its labels and whose wildcards stand where it has positions. The **instance sites** of a request with root `f₀` are the least set of triples `(q, f, X)`, with `q` a path pattern, `f` a definition and `X` a set of parameters of `f`, such that:
 
 - `([], f₀, X₀)` is a site, with `X₀` every parameter of `f₀`;
 - for every application `f[n](x̄ = ē; z̄ = κ̄) with …` that occurs in a root binding term, `([n], f, X)` is a site (a root binding term has no list operator, 6.4);
-- for every site `(q, D, _)` and every application `f[n](x̄ = ē; z̄ = κ̄) with …` that occurs with binder segments `b` in a term of `D` (a default term, a predicate, a result body, a provider term, or a scale term of a family whose owner is `D`), `(q ++ b ++ [n], f, X)` is a site;
+- for every site `(q, D, _)` and every application `f[n](x̄ = ē; z̄ = κ̄) with …` that occurs in a term of `D` (a default term, a predicate, a result body, a provider term, or a scale term of a family whose owner is `D`), `(q ++ [n], f, X)` is a site;
 - for every site `(q, D, X)` and every `x ∈ X` of type `list(inst([d]))`, `(q ++ [x, *], d, X_d)` is a site, with `X_d` every parameter of `d`.
 
 In the second and third case, `X` is the set of the parameters of `f` outside `x̄` and `z̄`. A key `k` is **constrained by** a parameter `x` of `f` when some site `(q, f, X)` has `x ∈ X` and `k` matches `q ++ [x]`.
@@ -432,7 +427,7 @@ A key that no parameter constrains is not read. The front end validates requests
 
 The sites do not depend on `t` or on the request values, so `σ` with another instant in the request's offset is well formed when `σ` is. **Lemma (sites).** Every instance `inst(f, p, A, E)` that a reachable occurrence (7.13) creates or reads has a site `(q, f, X)` such that `p` matches `q` and `X` is the set of the parameters of `f` that `A` does not bind. So every key that evaluation reads at an open parameter is constrained by it.
 
-**The root.** `E₀` binds every implicit parameter of the program to `root`. The root instance is `i₀ = inst(f₀, [], [], E₀)`, and the root's **provider frame** is `Φ₀ = (i₀, E₀, [], [])`. Both are finite: `E₀` holds markers, not thunks. Forcing the binding `root` of `g`:
+**The root.** `E₀` binds every implicit parameter of the program to `root`. The root instance is `i₀ = inst(f₀, [], [], E₀)`, and the root's **provider frame** is `Φ₀ = (i₀, E₀, [])`. Both are finite: `E₀` holds markers, not thunks. Forcing the binding `root` of `g`:
 
 - for the root binding `instant`: `val(date(t))`;
 - for a root binding term `e`: the outcome of `e` in `Φ₀`.
@@ -515,14 +510,14 @@ A parameter `x : T := e_d refine φ` of `f`, read in instance `i = inst(f, p, A,
 - A path `π` (3.3) in `Φ = (i, …)`: `self` evaluates to `val(inst(i))` and demands nothing; `r.l̄` is the term it spells, the read of `r` followed by the projections `l̄`. "`π` has outcome `out` in `Φ`" refers to this rule.
 - `?g`: force the nearest binding of `g` in `E` (a thunk, or `root` by 7.2).
 - `e.l`: demand `e`. If it is `val(inst(j))`, the result is field `l` of `j`: a parameter read in `j` (7.8) or a result body in `j`'s instance frame.
-- `f[n](x̄ = ē; z̄ = κ̄) with ?ḡ := ē'` in `Φ = (i, E, B, p)`: `val(inst(f, p ++ [n], A, E'))` at once, where `A` binds each `xᵢ` to the thunk of `eᵢ` in `Φ` and each `zⱼ` to `κⱼ`, and `E'` binds each `gₖ` to the thunk of `e'ₖ` in `Φ`, followed by `E`. Nothing is demanded.
+- `f[n](x̄ = ē; z̄ = κ̄) with ?ḡ := ē'` in `Φ = (i, E, B)` with `i = inst(_, p, _, _)`: `val(inst(f, p ++ [n], A, E'))` at once, where `A` binds each `xᵢ` to the thunk of `eᵢ` in `Φ` and each `zⱼ` to `κⱼ`, and `E'` binds each `gₖ` to the thunk of `e'ₖ` in `Φ`, followed by `E`. Nothing is demanded.
 
 ### 7.10 Lists
 
 - `[e₁, …, eₙ]` evaluates to `val(list(ℓ̄))` with `ℓᵢ` the thunk of `eᵢ` in the current frame. `e₁ ++ e₂` is strict and concatenates.
 - `top(e, e')`: strict over `e` and `e'`. With `list(ℓ₁ … ℓₙ)` and `num(c)`, `c` a whole number of at least zero: the first `min(c, n)` thunks; for any other number `c`, `computation("the count is not a whole number")`.
 
-Every other list operator first demands its list `e`. If it is `val(list(ℓ₁ … ℓₙ))`, the element frame `Φⱼ` is the current frame with `y` bound to `ℓⱼ` and its path followed by `y` and `j`:
+Every other list operator first demands its list `e`. If it is `val(list(ℓ₁ … ℓₙ))`, the element frame `Φⱼ` is the current frame with `y` bound to `ℓⱼ`:
 
 - `map(e, y. e')`: `val(list(ℓ'₁ … ℓ'ₙ))` with `ℓ'ⱼ` the thunk of `e'` in `Φⱼ`. No element is demanded.
 - `filter(e, y. c)`: strict over the conditions `c` in `Φ₁ … Φₙ`; the result keeps the thunks `ℓⱼ` whose condition is true, in order.
@@ -572,7 +567,7 @@ A thunk has type `T` at `Φ` when it is a ready value `v` with `Φ ⊨ v : T`, o
 
 An instance `inst(f, p, A, E)` is **well typed** when every argument thunk in `A` binding a parameter `x` has type `T_x` at the instance frame of the instance, every literal argument in `A` is one the Application rule admits for its parameter, and every implicit binding in `E` is well typed. An implicit binding of `g` is well typed when it is `root`, or a thunk of `g`'s declared type at any frame (that type has origins `·` and `several` only, 4.3).
 
-A frame `Φ = (i, E, B, p)` is **well typed for** `Γ = (D, y₁ : T₁, …, yₘ : Tₘ)` when `Φ ⊨ inst(i) : inst([D])`, every binding in `E` is well typed, and `B` binds each `yⱼ` to a thunk of type `Tⱼ` at `Φ`. It is well typed for `Γ_root` when every binding in `E` is well typed and `B` is empty. The root's provider frame `Φ₀` is well typed for `Γ_root`, and the instance frame of `i₀` for `(f₀)`.
+A frame `Φ = (i, E, B)` is **well typed for** `Γ = (D, y₁ : T₁, …, yₘ : Tₘ)` when `Φ ⊨ inst(i) : inst([D])`, every binding in `E` is well typed, and `B` binds each `yⱼ` to a thunk of type `Tⱼ` at `Φ`. It is well typed for `Γ_root` when every binding in `E` is well typed and `B` is empty. The root's provider frame `Φ₀` is well typed for `Γ_root`, and the instance frame of `i₀` for `(f₀)`.
 
 **Reachable occurrences.** The **root occurrences** of a request `σ` are the bodies of the results of `f₀` in the instance frame of `i₀`. An occurrence is **reachable** under `σ` when it is a root occurrence, or when `eval_{n+1}(P, σ, Φ, e)` evaluates it at fuel `n` (7.1) for a reachable occurrence `(Φ, e)` and some `n`. The scope of a reachable occurrence is the scope of its term: `Γ_root` for a root binding term and its subterms, and otherwise the definition and the element binders of the term's position.
 
@@ -671,7 +666,7 @@ The rational values listed for the transcendental functions are their only ratio
 
 `demanded(Φ, e)` is the sequence of term occurrences, each a frame and a term with its outcome, that evaluation demands under the order of section 7: the occurrence `(Φ, e)` followed by the demanded sets of the occurrences its construct demands, in order:
 
-- a literal, a veto term, an application, a list literal and `map`: nothing further;
+- a literal, a veto term, an application and a list literal: nothing further;
 - a measure literal: for `ω = r.l̄`, the owner path; then, for a dynamic unit, the scale term in the owner's instance frame;
 - a parameter: the argument thunk, the literal argument's owner path and scales, the request value's owner path and scales, or the default term; then, when that is a value, the predicate conditions the strict walk demands;
 - a result, an element binder or an implicit read: the bound term in its frame, for a thunk that is not ready, and the root binding term in `Φ₀` for `root`;
@@ -767,7 +762,9 @@ A boundary is an instant in the request's offset. A date `d` used as a boundary 
 
 An entry of an analyzed sequence that reads the root instant and whose parent entry is a boundary occurrence with that entry as its operand `a` is part of that boundary occurrence. Every other entry that reads the root instant is **continuous**.
 
-The **sweep** over a period `[t₀, t₁)`, with `t₀` and `t₁` instants in the request's offset: take `s = t₀`, and the analyzed sequences of every root result under `σ[s]`. If an entry of them is continuous, the segmentation is refused. Otherwise collect the boundaries of every boundary occurrence in them; the segment ends at `s'`, the earliest boundary greater than `s`, or at `t₁` when there is none or when it is after `t₁`. Repeat from `s'` until `t₁`. A boundary that comes from data needs no special case: `ge(?effective, start)` with `start` provided splits at the provided date.
+The **swept occurrences** under `σ[s]` are the least set that contains the root occurrences (7.13) and, for every swept value: for `list(ℓ̄)`, each element thunk `ℓⱼ` that is a term in a frame; for `inst(i)`, the read of each field of `i` in its instance frame. A **swept value** is the value of a swept occurrence, or a ready element thunk of a swept value. The set is finite: every instance in it is the root instance, an instance made by an application in the frame of an instance of a definition of greater height (6.2), or a request row, and a request has finitely many keys; an instance met twice adds no occurrence. So the sweep covers the elements and fields of list and instance results, whose analyses are their own (10.3).
+
+The **sweep** over a period `[t₀, t₁)`, with `t₀` and `t₁` instants in the request's offset: take `s = t₀`, and the analyzed sequences of every swept occurrence under `σ[s]`. If an entry of them is continuous, the segmentation is refused. Otherwise collect the boundaries of every boundary occurrence in them; the segment ends at `s'`, the earliest boundary greater than `s`, or at `t₁` when there is none or when it is after `t₁`. Repeat from `s'` until `t₁`. A boundary that comes from data needs no special case: `ge(?effective, start)` with `start` provided splits at the provided date.
 
 ## 11. The front-end boundary
 
@@ -789,7 +786,7 @@ Stated for an accepted program `P` (6.5), a well-formed request `σ` (`ReqOK`, 7
    - every scale evaluation demands (7.11) is evaluated in an instance of the family's owner, and `e as u` and `e in u` read the scale in the value's own owner, so with a dynamic unit they always find it;
    - every measure operand value of a `keep` result has the result's owner or no owner;
    - every range value has `base(v_lo) ≤ base(v_hi)` (3.1).
-2. **Fuel monotonicity and termination.** For every request, every frame and every term: if `eval_n(P, σ, Φ, e)` is not `none`, then `eval_m(P, σ, Φ, e) = eval_n(P, σ, Φ, e)` for every `m ≥ n`. For every request there is a bound `B`, depending on the program and the request, such that every root result, and every occurrence in its analyzed sequence, has a result at fuel `B` that is not `none`. This follows from the ranking (6.2), the heights of definitions, first-order application (1.3) and the finiteness of the request (5.5).
+2. **Fuel monotonicity and termination.** For every request, every frame and every term: if `eval_n(P, σ, Φ, e)` is not `none`, then `eval_m(P, σ, Φ, e) = eval_n(P, σ, Φ, e)` for every `m ≥ n`. For every request there is a bound `B`, depending on the program and the request, such that every swept occurrence (10.4), and every occurrence in its analyzed sequence, has a result at fuel `B` that is not `none`. This follows from the ranking (6.2), the heights of definitions, first-order application (1.3) and the finiteness of the request (5.5).
 3. **Determinism.** `eval_n`, `demanded` and `analyzed` are functions of the program, the request, the frame and the term.
 4. **Veto provenance.** Let a defined occurrence `(Φ, e)` have outcome `veto(r)`.
    - For `r = missing(K)`: there is a non-empty set of occurrences in `demanded(Φ, e)`, each a site of `missing` (3.2), whose keys union to exactly `K`. `K` is non-empty, and every key in `K` is unprovided and belongs to a required parameter.
@@ -799,12 +796,12 @@ Stated for an accepted program `P` (6.5), a well-formed request `σ` (`ReqOK`, 7
 7. **Stability and intake.** Let `σ'` extend `σ` with values for keys that `σ` does not provide and such that every parameter that constrains the key (7.2) is required (5.1), with `σ'` well formed, and let `(Φ, e)` be reachable under `σ` and under `σ'`, with `Φ` well typed for `Γ` and `Γ ⊢ e : T`, and defined under both (every root result is, by theorem 2). By theorem 1 its result under each is an analysis.
    - If `open(Φ, e)` is empty under `σ`, `e` has the same outcome under `σ'`.
    - If `e` vetoes under `σ` and `ask(Φ, e)` is empty, `e` vetoes under `σ'`. A vetoed result that reports no missing data never needs more data.
-8. **Change points.** Let `s` be an instant in the request's offset, let the analyzed sequences of the root results under `σ[s]` (10.4) have no continuous entry, and let `s'` be the earliest boundary of their boundary occurrences greater than `s`. Then for every instant `s₁` in the request's offset with `s ≤ s₁ < s'`, or with `s₁ ≥ s` when there is no such boundary, every root result has under `σ[s₁]` the same outcome, open keys and asked keys as under `σ[s]`.
+8. **Change points.** Let `s` be an instant in the request's offset, let the analyzed sequences of the swept occurrences under `σ[s]` (10.4) have no continuous entry, and let `s'` be the earliest boundary of their boundary occurrences greater than `s`. Then for every instant `s₁` in the request's offset with `s ≤ s₁ < s'`, or with `s₁ ≥ s` when there is no such boundary, the swept occurrences under `σ[s₁]` are those under `σ[s]`, and each has the same outcome, open keys and asked keys under both.
 
 ## 13. Where it is implemented and proven
 
 - `core/lean`: the Lean specification of this document (`LemmaCore`): its syntax, typing, ranking, the fuel-indexed evaluation `eval`, the analyses, `demanded` and `analyzed`. Each theorem of section 12 is stated over the whole IR of this document, with no excluded terms, under these names:
-  - theorem 1: `LemmaCore.type_soundness`, with the corollaries `LemmaCore.origin_soundness`, `LemmaCore.keep_owner` and `LemmaCore.range_ordered`;
+  - theorem 1: `LemmaCore.type_soundness`, with the corollaries `LemmaCore.origin_soundness`, `LemmaCore.scale_owner`, `LemmaCore.keep_owner` and `LemmaCore.range_ordered`, in the order of the corollaries;
   - theorem 2: `LemmaCore.fuel_monotone` and `LemmaCore.termination`;
   - theorem 3: holds by construction, as `eval`, `demanded` and `analyzed` are Lean functions; no theorem is stated;
   - theorem 4: `LemmaCore.veto_provenance`;

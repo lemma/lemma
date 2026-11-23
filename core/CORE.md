@@ -193,7 +193,7 @@ Dimensions are not part of the IR. A product, quotient or power of measures is e
 ### 5.1 Programs
 
 ```
-program  ::= (def̄, families, implicits)
+program  ::= (def̄, families, implicits, f₀)            f₀ the root definition
 def      ::= def D (p̄; r̄) with ?g₁ := e₁, …, ?gₘ := eₘ
 p        ::= x : T [:= e] refine φ                   parameter, optional default term
 r        ::= l : T = e                               result
@@ -204,6 +204,8 @@ implicit ::= ?g : T, root binding b                  b ::= instant | e
 ```
 
 - Definition names are unique, and so are the labels of the parameters and results of one definition.
+- Definitions are listed so that an application is of a definition listed before the one it occurs in (6.2).
+- The names of the applications in the terms of one definition are distinct, and so are those of the applications in the root binding terms. Definitions share no terms.
 - A parameter's default term and its predicates may read the definition's parameters and results.
 - A parameter is **required** when it has no default term and its type is not a list type. An open parameter that is not required never vetoes with `missing`: without a request value it reads its default term, or the empty list when it has a list type and no default term (7.8). The empty list is not a default term.
 - A result's body may read the definition's parameters and results. The dependency relation must be well founded (6.2).
@@ -224,14 +226,14 @@ e ::= c                                         scalar or boolean literal
     | lit(n, F, u, ω)                           measure literal: magnitude n ∈ ℚ in unit u of F
     | x | r | y                                 parameter, result or element binder
     | ?g                                        implicit read
-    | e.l⟨D̄⟩                                    projection of field l; D̄ the definitions
+    | e.l⟨D̄⟩ : T                                projection of field l; D̄ the definitions
                                                 the operand may be an instance of
     | f[n](x̄ = ē; z̄ = κ̄) with ?ḡ := ē'           application named n
     | prim(op, ē, ρ)                            primitive op (8) on the bases of the operands
     | e in u                                    magnitude in unit u
     | range(e₁, e₂) | lower(e) | upper(e) | member(e, e')
     | and(ē) | or(ē)
-    | choose(e₀; c₁ ⇒ e₁; …; cₙ ⇒ eₙ)             default e₀, branches in order, the last true wins
+    | choose(e₀; c₁ ⇒ e₁; …; cₙ ⇒ eₙ) : T         default e₀, branches in order, the last true wins
     | veto(vk, m, T)                                T the type it stands for
     | is_veto(e)
     | [e₁, …, eₙ] | e₁ ++ e₂
@@ -290,7 +292,7 @@ The dependency graph has a node per parameter and per result of every definition
 
 A term reads: the node of a parameter or result it names; the node of `?g` for `?g`; for `e.l⟨D̄⟩`, the node of field `l` of every definition in `D̄`; for `lit(n, F, u, ω)` and `e in u` with `u` dynamic, the node of `u`; for `lit(…, ω)`, `prim(…, fresh(G, ω))` and `sum(…, own(F, ω))` with `ω = r.l̄`, the reads of the term `r.l̄`; and whatever its subterms read. An application's arguments and providers are not read by the term that contains the application, because an application demands nothing (7.9): the edges of an argument `xᵢ = eᵢ` of an application of `f` go from `f`'s parameter `xᵢ` to the reads of `eᵢ`, and those of a provider binding `?g := e'` from `?g` to the reads of `e'`.
 
-The program is **ranked** when there is a rank per node such that every edge goes to a lower rank, with two exceptions, each well-founded for its own reason:
+The program is **ranked** when there is a rank per node such that every edge goes to a lower rank, with two exceptions, each well-founded for its own reason. The front end writes the ranks, one per term and one per implicit: the rank of a parameter is that of its own term, of a result that of its body, and a part of a term has a lower rank than the term. The check is per term.
 
 1. **Recursion over rows** (5.5). A **row list term** of `D` is a row parameter `x` of `D`, or `filter(L, y. c)`, `sort(L, y. e', dir)` or `top(L, e')` of a row list term `L`. A **row element term** is an element binder `y` bound by a list operator whose list is a row list term, or `first(L)`, `last(L)` or `find(L, y. c)` of a row list term `L`. In a term of `D`, the edge of a projection `t.l` with `t` a row element term to field `l` of `D` may go to a node of rank equal to the reader's. Every value of a row element term is a row instance of `D`, one level down the request (7.8), since these operators keep the row thunks unchanged.
 2. **Pass-through of an implicit.** In a provider `?g := f[n](…, h = e, …)` where the root binding of `g` and every provider binding of `g` are applications of `f`, `e` may read fields of `?g` of rank no higher than `h`. That `?g` is the outer binding, one provider level up, and the chain of such reads ends at the root binding.
@@ -303,7 +305,7 @@ This is the only cycle check. Reference cycles between data, between rules, thro
 
 `Γ` is a scope: the current definition `D` and the types of the element binders in scope, or the **root scope** `Γ_root`, which has no definition and no binders and is the scope of a root binding term (6.4). No rule types `self` in `Γ_root`, so no path is typed there. Every judgment `Γ ⊢ e : T` holds only for a type `T` well formed in `Γ` (4.3): a rule below applies only when the type it gives is well formed. So a result of origin `several` or `·` whose unit set holds no literal unit is not typed. The rules, one per term:
 
-**Subsumption.** If `Γ ⊢ e : T` and `T ≼ T'`, then `Γ ⊢ e : T'`.
+**One type.** Every term has at most one type: `veto`, `choose`, a projection and a list literal carry the type they have, which the front end writes (11). Where a rule below needs a term of a type `T` and names no other relation, a term of a type `T' ≼ T` serves (written `Γ ⊢ e ≼ T`); no types are joined. The operands of a primitive are read at their own types.
 
 **Literal.** `c : boolean` or `c : scalar(k)` for its kind.
 
@@ -357,7 +359,7 @@ No other combination is typed. In particular: no `plain`, `keep`, `loose` or `fr
 
 **Choice.** `choose(e₀; c₁ ⇒ e₁; …; cₙ ⇒ eₙ) : T` when every `cᵢ : boolean` and every `eᵢ : T`, `e₀` included.
 
-**Veto.** `veto(vk, m, T) : T`. The front end writes the type, as it writes every annotation (11), so that a term has one type but for subsumption.
+**Veto.** `veto(vk, m, T) : T`. 
 
 **Veto probe.** `is_veto(e) : boolean` when `Γ ⊢ e : T` for some `T`.
 
@@ -399,7 +401,7 @@ Planning takes **limits**: the greatest number of steps of an evaluation, of row
 The **bound** of a program under the limits is a number of steps that no accepted request exceeds. It counts places: for every scope, the number of its terms times the greatest number of frames it can have.
 
 - A term has one scope: its definition, the provider terms of its definition, the root binding terms, the predicate of a refinement, or the body of one list operator.
-- The frames of a scope are counted below, with the constructs that make them. The root's definition has one for the root instance.
+- The frames of a scope are counted below, with the constructs that make them. The root's definition has one for the root instance. An application makes one instance per frame of its scope, so a definition has as many as the scopes of its applications have frames, with their number of applications of it. The provider terms of a definition and the predicates of a parameter have one frame per instance; the root binding terms have one.
 
 A program whose bound is above the step limit is rejected. So is a program with more than 1,048,576 terms, parameters or results, or with a term of more than 1,048,576 operands or branches, and of such a program nothing else is reported. `plan` gives every rejection of a program, or its plan with the bound.
 
@@ -413,7 +415,7 @@ A program whose bound is above the step limit is rejected. So is a program with 
 - A **frame** `Φ = (i, E, B)` has an instance `i`, implicit bindings `E` and element bindings `B`. The **instance frame** of `i = inst(f, p, A, E)` is `(i, E_f ++ E, [])`, where `E_f` binds each provider `?g := e` of `f` to the thunk of `e` in the frame `(i, E, [])`.
 - Lookups take the nearest binding: the first in `E`, the last in `B`.
 
-**Places.** A place `(Φ, e)` is a term `e` in a frame `Φ`. A frame is made in exactly one way: as the root's (7.2), for the instance of an application at one place, for one row of one parameter of one instance, as the provider frame of an instance, or for one element of a list operator at one place. It is named by that. So a place is named too, and a term evaluated in one frame is one place, however often it is read. Evaluating one place, once, is one **step**.
+**Places.** A place `(Φ, e)` is a term `e` in a frame `Φ`. A parameter `x` has a place of its own in the instance frame of every instance, `(Φᵢ, x)`: it has the analysis of 7.8, and every read of `x` reads it. A frame is made in exactly one way: as the root's (7.2), for the instance of an application at one place, for one row of one parameter of one instance, as the provider frame of an instance, or for one element of a list operator at one place. It is named by that. So a place is named too, and a term evaluated in one frame is one place, however often it is read. Evaluating one place, once, is one **step**.
 
 **Answers.** An **answer** for a program, a request and a set of places is a finite sequence of entries. An entry is a place, its analysis (10.2) and its **reads**: the places its rule reads, in order, each marked as demanded or not (10.1). Every place has at most one entry; every place an entry reads has an entry earlier in the sequence; the analysis and the reads of an entry are those the rule of its term gives from the analyses of the places it reads (10.3); and the places of the set have entries. An answer lists a place once, so the places below two readers of it are not repeated.
 
@@ -421,7 +423,7 @@ By induction over the sequence, two answers for the same program and request giv
 
 ### 7.2 The request and the root
 
-A request names a root definition `f₀`, an instant `t` and a finite map from keys to request values. `t` carries an offset: the **request's offset**. A request value is one of: a boolean; a scalar; a magnitude `n` in a unit `u`; a range of two such values; a list of such values; or a row count `n`.
+A request has an instant `t` and a finite map from keys to request values, for the program's root definition `f₀`. `t` carries an offset: the **request's offset**. A request value is one of: a boolean; a scalar; a magnitude `n` in a unit `u`; a range of two such values; a list of such values; or a row count `n`.
 
 **Instance sites.** Which keys a request may give is static. A **path pattern** is a sequence of labels and the wildcard `*`; a path matches a pattern of its length whose labels are its labels and whose wildcards stand where it has positions. The **instance sites** of a request with root `f₀` are the least set of triples `(q, f, X)`, with `q` a path pattern, `f` a definition and `X` a set of parameters of `f`, such that:
 
@@ -441,7 +443,7 @@ In the second and third case, `X` is the set of the parameters of `f` outside `x
 - `list(inst([d]))`: a row count;
 - every other type that contains an instance type: none: such a key is not present, as an instance is never provided.
 
-A key that no parameter constrains is not read. A request is **accepted** by a plan when it is well formed and within the limits of the plan (6.6); the function `intake` decides it. The theorems of section 12 assume an accepted request.
+A key that no parameter constrains makes the request not well formed: only an open parameter can be given a value. A request is **accepted** by a plan when it is well formed and within the limits of the plan (6.6); the function `intake` decides it. The theorems of section 12 assume an accepted request.
 
 The sites do not depend on `t` or on the request values, so `σ` with another instant in the request's offset is well formed when `σ` is. **Lemma (sites).** Every instance `inst(f, p, A, E)` that a reachable occurrence (7.13) creates or reads has a site `(q, f, X)` such that `p` matches `q` and `X` is the set of the parameters of `f` that `A` does not bind. So every key that evaluation reads at an open parameter is constrained by it.
 

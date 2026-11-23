@@ -140,7 +140,7 @@ def atInstant (request : Request) (s : calendar.Date) : Request := { request wit
 /-- 12, theorem 8: between two change points, nothing changes but the instant itself. -/
 def NothingChanges : Prop := ∀ (p : Program) (request : Request) (answer : Answer) (ds : List Dep)
     (next : Option calendar.Date) (s : calendar.Date),
-  (∀ site, failing p site = none) → Proofs.Calendar.ValidDate request.instant →
+  Proofs.Calendar.ValidDate request.instant →
   IsSweep p request answer → AreDeps p answer.entries.val ds → NoClock answer ds →
   IsNext p answer.entries.val ds request.instant next →
   Proofs.Calendar.ValidDate s → offsetOf s = offsetOf request.instant →

@@ -303,7 +303,8 @@ theorem arithmetic_spec {op : Operator} {k : Amount} {a b : rationals.Rational} 
         simp only [Rules.holds, Option.some.injEq] at hr <;> subst hr <;>
         cases k <;>
         simp [applyPlain, Rules.arithmetic, compare_lt_iff_lt, compare_gt_iff_gt]
-    obtain ⟨r, hr⟩ : ∃ r, Rules.holds op (compare (Rational.value a) (Rational.value b)) = some r := by
+    obtain ⟨r, hr⟩ : ∃ r,
+        Rules.holds op (compare (Rational.value a) (Rational.value b)) = some r := by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hop
       rcases hop with rfl | rfl | rfl | rfl | rfl <;> exact ⟨_, rfl⟩
     have hs := applies (ordered_outcome ha hb hr) (hord r hr)
@@ -843,7 +844,7 @@ theorem calendar_outcome_spec {op : Operator}
 /-! ## Ranges (7.12) -/
 
 /-- The order of two values in the other direction. -/
-theorem compareVals_reverse (a b : Val) :
+theorem compareVals_swap (a b : Val) :
     compareVals b a = (compareVals a b).map Ordering.swap := by
   have h1 : ∀ x y : ℚ, (compare x y).swap = compare y x :=
     fun _ _ => Std.OrientedOrd.eq_swap.symm
@@ -867,7 +868,8 @@ def IsRangeOf (a b i : Item) : Prop :=
 
 theorem range_spec {a b : Item} (h : Comparable a b) {o : Ordering}
     (ho : compareVals (item a) (item b) = some o) (hne : o ≠ .gt) :
-    primitives.range a b ⦃ r => GivesItem (IsRangeOf a b) (.value (.range (item a) (item b))) r ⦄ := by
+    primitives.range a b
+      ⦃ r => GivesItem (IsRangeOf a b) (.value (.range (item a) (item b))) r ⦄ := by
   unfold primitives.range
   step with h.ends.1 as ⟨l, hl⟩
   step with h.ends.2 as ⟨u, hu⟩
@@ -912,7 +914,7 @@ theorem range_of_spec {a b : Item} (h : Comparable a b) : primitives.range_of a 
         ⟨_, happ (some .eq) ho.symm, hr⟩
     | Greater =>
       have hb : compareVals (item b) (item a) = some .lt := by
-        rw [compareVals_reverse, ← ho]
+        rw [compareVals_swap, ← ho]
         rfl
       refine spec_mono (range_spec h.symm hb (by simp)) fun r hr =>
         ⟨_, happ (some .gt) ho.symm, hr.mono ?_⟩
@@ -1092,7 +1094,7 @@ theorem ValueIs.item_of {p : Program} {frames : List Frame} {key : Key} {v : Val
   | item _ h => exact ⟨_, rfl, h⟩
   | list hn => exact absurd hl hn
 
-/-- Two values of the type of the ends of a range have an order, if their offsets are equal. -/
+/-- Two values of the type of the ends of a range are of one ordered kind. -/
 theorem ItemIs.comparable {p : Program} {frames : List Frame} {n m : Nat} {a b : Item}
     {x : EndType} (ha : ItemIs p frames n a (endBase x)) (hb : ItemIs p frames m b (endBase x)) :
     Comparable a b := by
@@ -1109,7 +1111,7 @@ theorem ItemIs.comparable {p : Program} {frames : List Frame} {n m : Nat} {a b :
   | Date => exact (ha.kind rfl).comparable (hb.kind rfl) (by simp [Ordered])
   | Time => exact (ha.kind rfl).comparable (hb.kind rfl) (by simp [Ordered])
 
-/-- A value of a range type of dates is a range of two valid dates, in order. -/
+/-- A range of two valid dates, in order, is of the range type of dates. -/
 theorem ItemIs.ofDates {p : Program} {frames : List Frame} {n : Nat} {i : Item}
     (h : IsDateRange i) : ItemIs p frames n i (.Range .Date) := by
   obtain ⟨a, b, rfl, ha, hb, hab⟩ := h

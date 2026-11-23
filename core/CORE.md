@@ -101,7 +101,7 @@ A term whose outcome is a value has no asked keys, even when its value depends o
 
 A **measure family** `F` has a kind `kind(F) ∈ { plain, duration, calendar }` and a list of units with distinct names. Each unit `u` has a scale: the number of base units in one `u`. A **literal unit** has one scale, a literal in `ℚ` greater than zero. A **dynamic unit** has a non-empty set of **declarers**, definitions that each give it a scale term, evaluated per instance of that declarer. The **owners** of `F`, `owners(F)`, are the declarers of its dynamic units. A family with a dynamic unit is **dynamic**; otherwise it is **static**. The base unit of a `duration` family is the second, and of a `calendar` family the month.
 
-A family is the lineage of one declaration across the definitions that declare it: the front end lowers a surface type, its extensions and the types linked to it across the temporal versions of a spec to one family (`SUGAR.md` 7). The IR has no declarations: a family is one list of distinctly named units, and the IR takes every unit of it as interconvertible through the family's base. That a unit name shared by two declarations of a lineage has one literal scale in both, or is a dynamic unit in both, is a static condition the front end checks (section 11, `SUGAR.md` 7). A dynamic scale is still evaluated per instance: in the value's owner, with the scale term of the owner's definition.
+The IR takes every unit of a family as interconvertible through the family's base; that all its scales measure from one base is a front-end obligation (section 11). A dynamic scale is evaluated per instance: in the value's owner, with the scale term of the owner's definition.
 
 A measure value `meas(q, F, w)` carries its owner `w`: the instance of an owner of `F` whose scales size the value. The scale of a dynamic unit `u` for the value is the outcome, in `w`, of the scale term that the definition of `w` gives `u`. Scales are demanded lazily: only a measure literal, a literal argument, `e in u` and the sizing of a request value demand one (7.8, 7.11). A value read from an instance keeps the owner it has there, so a value read from a row keeps that row's scales.
 
@@ -165,17 +165,17 @@ Unit sets are ordered by inclusion, reversed: a type that makes more units avail
 Subsumption `T ≼ T'` is the least relation with:
 
 - `T ≼ T`;
-- `measure(F, U, o) ≼ measure(F, U', o')` when `U'` is a non-empty subset of `U` and `o ≼ o'`, and `range(measure(F, U, o)) ≼ range(measure(F, U', o'))` likewise;
+- `measure(F, U, o) ≼ measure(F, U', o')` when `U'` is a non-empty subset of `U`, holding a literal unit when `o'` is `·` or `several` (4.3), and `o ≼ o'`, and `range(measure(F, U, o)) ≼ range(measure(F, U', o'))` likewise;
 - `list(T) ≼ list(T')` when `T ≼ T'`;
 - `inst(D̄) ≼ inst(D̄')` when `D̄ ⊆ D̄'`.
 
-A construct that needs one type for several terms (the branches of a `choose`, the elements of a list literal, the operands of `++`, the ends of a range) types them at a common type by subsumption: terms of different origins meet at `several`, and measure types of one family meet at their shared units. `measure(F, U₁, o₁)` and `measure(F, U₂, o₂)` have a common type exactly when `U₁ ∩ U₂` is not empty, and the least one is `measure(F, U₁ ∩ U₂, o)`, with `o` their origin when `o₁ = o₂` and `several` otherwise. Measure types with no shared unit have no common type, and neither have measure types of different families: a construct that needs one type for them is not typed. A `·` term and a `one(π)` term therefore meet at `several`, never at `one(π)`, and soundness requires it: a value at `one(π)` has the owner `π` evaluates to (7.13), a `·` value has none, and `e in u` with a dynamic `u` at `one(π)` reads the scale in that owner.
+A construct that needs one type for several terms (the branches of a `choose`, the elements of a list literal, the operands of `++`, the ends of a range) types them at a common type by subsumption: terms of different origins meet at `several`, and measure types of one family meet at their shared units. `measure(F, U₁, o₁)` and `measure(F, U₂, o₂)` have a common type exactly when `U₁ ∩ U₂` is not empty and, when `o` is `·` or `several`, holds a literal unit, and the least one is `measure(F, U₁ ∩ U₂, o)`, with `o` their origin when `o₁ = o₂` and `several` otherwise. Measure types with no shared unit, or at `·` or `several` with no shared literal unit, have no common type, and neither have measure types of different families: a construct that needs one type for them is not typed. A `·` term and a `one(π)` term therefore meet at `several`, never at `one(π)`, and soundness requires it: a value at `one(π)` has the owner `π` evaluates to (7.13), a `·` value has none, and `e in u` with a dynamic `u` at `one(π)` reads the scale in that owner.
 
 ### 4.3 Well-formed types
 
 A type is well formed in a scope `Γ` (6.3) when:
 
-- every `measure(F, U, o)` names a family `F` of the program and a non-empty set `U` of units of `F`;
+- every `measure(F, U, o)` names a family `F` of the program and a non-empty set `U` of units of `F`, and `U` holds a literal unit when `o` is `·` or `several`: a value without a known owner is written, read and requested only in a literal unit (3.3, 7.2);
 - every `inst(D̄)` names a non-empty set `D̄` of definitions of the program;
 - `one(π)` occurs in `measure(F, U, o)` only at a dynamic family `F`, and only when `π` is a path of the scope with `Γ ⊢ π : inst(D̄)` (6.3) for a set `D̄` of owners of `F` each of which declares every dynamic unit of `U`; for `π = self` that is: `D`, the definition of `Γ`, is such an owner. In the root scope `Γ_root` no path is typed, so `one(π)` does not occur.
 
@@ -186,8 +186,6 @@ The declared type of every parameter, result and implicit parameter is well form
 A parameter carries a refinement: an ordered list of predicates `(y. c, m)`, with `c` a boolean term over the binder `y`, which stands for the parameter's value, and `m` the predicate's message. A predicate holds when `c` evaluates to `val(bool(true))`. Refinements are checked when the parameter is read (7.8). They never affect typing: the static type of a refined parameter is its declared type.
 
 ### 4.5 What types do not carry
-
-Input constraints are not part of a type: the refinement of a parameter (4.4) governs which values it accepts, and help text has no semantics. Two parameters that differ only in them have one type.
 
 Dimensions are not part of the IR. A product, quotient or power of measures is either a plain base magnitude (a number) or a fresh measure of a family the term names (6.3). Intermediate results of a multi-operation calculation are plain base magnitudes. Choosing the target family, checking dimensions and choosing a family's base so that base magnitudes agree across families of one dimension are front-end obligations (`SUGAR.md` 6). The IR rejects only a family that is not in the program.
 
@@ -785,7 +783,7 @@ The **sweep** over a period `[t₀, t₁)`, with `t₀` and `t₁` instants in t
 
 The IR is a checked format: the front end writes every annotation, and the static semantics only checks them. The front end decides:
 
-- the families of the program: which surface declarations form one family (3.3), with its units, their scales and their declarers, and the check that a unit name shared by declarations of one lineage has one literal scale in all of them or is dynamic in all of them (`SUGAR.md` 7);
+- the families of the program: which surface declarations form one family (3.3), with its units, their scales and their declarers, and the checks that all its scales measure from one base: a unit name shared by declarations of one lineage has one literal scale in all of them or is dynamic in all of them, and two declarations linked across versions share a literal unit (`SUGAR.md` 7);
 - the declared types of every parameter, result and implicit parameter, unit sets and origins included, inferring them in dependency order with the IR's own typing steps (a result read through its own row parameter takes its declared type);
 - the owner `ω` of every measure literal and fresh result, the descriptor `ρ` of every primitive, `ζ` of every sum, the definition set `D̄` of every projection, and the literal arguments `κ` of every application;
 - the application names, and so the request keys;

@@ -170,13 +170,13 @@ Chained casts nest from left to right: `expr as unit as unit … as number`.
 
 | Form        | Description                                                                         | Example                                      |
 | ----------- | ----------------------------------------------------------------------------------- | -------------------------------------------- |
-| `as <unit>` | Convert, relabel, or construct a measure/ratio in that unit                         | `mass as gram`, `5 as eur`, `rate as hour`  |
+| `as <unit>` | Convert or construct a measure/ratio in that unit                                   | `mass as gram`, `5 as eur`, `rate as hour`  |
 | `as number` | Strip to raw magnitude (requires explicit unit on prior step for quantities/ranges) | `10 eur as number`, `span as day as number` |
 | `as time`   | Time-of-day from a `date` (or identity on `time`); date-only yields midnight        | `now as time`, `2024-06-01 as time`          |
 
 `<unit>` may be bare (`eur`) or qualified (`money.eur`, `units.mass.kilogram`). Optionally qualify; must qualify when the bare name is ambiguous in scope: see [Qualifying units](#qualifying-units).
 
-Same-family conversion applies factors (`2 kilogram as gram` → `2000 gram`). Cross-family relabel keeps magnitude (`5 eur as kg` → `5 kg`).
+Same-family conversion applies factors (`2 kilogram as gram` → `2000 gram`). A conversion across dimensions (`5 eur as kilogram`) is a planning Error: there is no relabel. Write the step out instead: `(amount as eur as number) * 1 kilogram`.
 
 `as` binds tighter than `*`, `/`, and `mod`. In `balance / rate as month`, the `as month` applies to `rate`, not to the quotient. To convert the result of an arithmetic expression, use parentheses: `(balance / rate) as month`.
 
@@ -407,19 +407,19 @@ rule employee_summary:
 
 ### Global instances (`uses global`)
 
-`uses global x` (also `uses global alias: x`, with a repository qualifier or a date pin) reads the **global instance** of `x`: one instance per evaluation for every `uses global x` that specs of one repository write, at any depth and in every list row, unless a provider around it supplies another. The declaring repository owns it, so a library's `uses global x` and a consumer's `uses global x` are separate instances.
+`uses global x` (also `uses global alias: x`, with a repository qualifier or a date pin) reads the **global instance** of `x`: one instance per evaluation and version of `x`, shared by every `uses global x` that specs of one repository write, at any depth and in every list row, unless a provider around it supplies another. The declaring repository owns it, so a library's `uses global x` and a consumer's `uses global x` are separate instances.
 
 - The global instance takes only evaluation data, under `global.x.<field>` for a global of the evaluated spec's repository and `<repo> global.x.<field>` for one of another repository (`@lib/pricing global.rates.usd_per_eur`). Show lists those inputs once, and `missing_data` names them by that key. A key through a slot path (`purchase.rates.usd_per_eur`) is a request error that names the global key.
 - `-> with` through a global slot of an imported spec (`uses purchase -> with rates.usd_per_eur: 2`) is a planning Error.
-- `uses global x -> with f: v` in spec S is a **provider**: S and every spec below it (at any depth and in every list row of S) read this instance for `uses global x`. The bound fields are its own and sealed; every other data field reads the global outside S (an outer provider, else the global instance). A nested provider wins for its own subtree; specs outside S are not affected. A spec that provides `x` writes no other `uses global x`. A provider names one spec version: it cannot use `-> effective`, and a `uses global x -> effective` below it is a planning Error. `-> with` into a provided global from outside (`uses s -> with x.f: 2`) is a planning Error, and an evaluation-data key through a slot under a provider is a sealed request error. The key `global.x.f` of a field a provider binds is a sealed request error when no rule reads `f` outside a provider (Show does not list it).
+- `uses global x -> with f: v` in spec S is a **provider**: S and every spec below it (at any depth and in every list row of S) read this instance for `uses global x`. The bound fields are its own and sealed; every other data field reads the global outside S (an outer provider, else the global instance). A nested provider wins for its own subtree; specs outside S are not affected. A spec that provides `x` writes no other `uses global x`. A provider supplies an instance of every version of `x`, so every version must have the fields it binds, at the types it gives them, else planning names the versions. It cannot use `-> effective`, and a `uses global x -> effective` below it is a planning Error. `-> with` into a provided global from outside (`uses s -> with x.f: 2`) is a planning Error, and an evaluation-data key through a slot under a provider is a sealed request error. The key `global.x.f` of a field a provider binds is a sealed request error when no rule reads `f` outside a provider (Show does not list it).
 - Because every spec can be the evaluated one, a test is a spec that provides the globals it pins: `uses global rates -> with usd_per_eur: 1.25` next to `uses order`.
-- Every `uses global x` of one repository names one spec version (date pins included); two versions are a planning Error. With `-> effective`, each slot reads the global instance of the version its own pin selects, and every version takes data under the same keys. Show lists the data of every version a pin can select.
+- An unpinned `uses global x` reads the global instance of the version of `x` in force at its effective instant, as an unpinned `uses` selects a version, and every version it can select must provide what it uses (see [Interface compatibility](../learn/composing_specs.md#interface-compatibility-contract-changes)). A date pin reads the global instance of the version in force at that date; with `-> effective`, each slot reads the global instance of the version its own pin selects. Every version takes data under the same keys. Show lists the data of every version a pin can select.
 - A unit whose size comes from the global (`usd`, sized by `rates.eur_per_usd`) resolves without qualification when every route reaches the same instance (the global, or the provider around the routes). A plain `uses x` is another instance, so the bare unit is then a planning Error that lists the qualified names.
 - `global` is a reserved keyword.
 
 ### A rule can return a spec instance
 
-A rule body may be a `uses` alias. The result is that instance. Dot on the rule reads the chosen instance's data or rules, the same way dot reads a `uses` alias. Every `unless` branch must be the same spec; branches may resolve to different versions of it. A name read through the rule (`top_bracket.rate`) must exist in every version the branches can select, with types that meet there (see [Interface compatibility](../learn/composing_specs.md#interface-compatibility-contract-changes)), else planning fails. A spec instance is not a number or text: arithmetic, comparison, and `with` reject it. `is veto` is allowed.
+A rule body may be a `uses` alias. The result is that instance. Dot on the rule reads the chosen instance's data or rules, the same way dot reads a `uses` alias. A name read through the rule (`top_bracket.rate`) must exist in every spec version the branches can select, with types that meet there (see [Interface compatibility](../learn/composing_specs.md#interface-compatibility-contract-changes)), else planning fails. A spec instance is not a number or text: arithmetic, comparison, and `with` reject it. `is veto` is allowed.
 
 ```lemma
 spec tax_bracket

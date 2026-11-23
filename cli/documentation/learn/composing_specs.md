@@ -86,7 +86,7 @@ rule r:
 
 - `-> with x: 42` sets Data `x` on `inner` to `42`.
 - `-> with x: i` is an error: `i` is a Spec reference, not a value.
-- A rule may return the alias: `rule chosen: i unless flag then other`. `chosen.x` reads `x` on whichever instance was chosen. Both branches must be the same spec.
+- A rule may return the alias: `rule chosen: i unless flag then other`. `chosen.x` reads `x` on whichever instance was chosen. It must exist in every spec the branches can select, with types that meet.
 - Standalone `with copy: i.x` is a parse error; nest `  -> with` under `uses` (see [Reference](../reference/readme.md#setting-data-on-an-imported-spec-uses-block)).
 
 The binding path must be relative to the imported spec (`x`, not `i.x`). Local slots use `data`.
@@ -97,7 +97,7 @@ See [Setting data on an imported spec](../reference/readme.md#setting-data-on-an
 
 ### Global instances
 
-Every `uses` line makes its own instance. When several specs each import the same spec for evaluation-wide data, such as exchange rates, write `uses global` instead: every `uses global` of that spec in one repository reads one instance per evaluation.
+Every `uses` line makes its own instance. When several specs each import the same spec for evaluation-wide data, such as exchange rates, write `uses global` instead: every `uses global` of that spec in one repository reads one instance per evaluation and version.
 
 ```lemma
 spec rates
@@ -160,10 +160,10 @@ Evaluate `order` with `global.rates.usd_per_eur=1.25`: both imported specs read 
 
 - A provider inside another provider's subtree wins for its own subtree. Specs outside the providing spec still read the global.
 - A provider is per instance of the providing spec, so a provider in a list row's spec is per row and can bind row data (`-> with weight: weight`).
-- A spec that provides `rates` writes no other `uses global rates`. A provider names one spec version: no `-> effective` on it or on a `uses global rates` below it.
+- A spec that provides `rates` writes no other `uses global rates`. A provider supplies an instance of every version of `rates`, so every version must have the fields it binds, at the types it gives them. No `-> effective` on it or on a `uses global rates` below it.
 - The provided data is sealed: a `-> with order_test.rates.usd_per_eur` from a consumer is a planning error, and evaluation data through a slot under the provider is a request error. The global key of a field a provider binds is a request error too when no rule reads that field outside a provider (`global.rates.usd_per_eur` for `order_test`, or for a spec that uses `order_test`).
 - The global belongs to the repository whose specs write `uses global`. A library that writes `uses global rates` keeps its own instance, with data under `@owner/library global.rates.<field>`.
-- All `uses global rates` of one repository name one spec version. With `-> effective`, each slot reads the global instance of the version its own pin selects.
+- A `uses global rates` reads the global instance of the version of `rates` in force at its effective instant, as an unpinned `uses` selects a version (see [Interface compatibility](#interface-compatibility-contract-changes)). With `-> effective`, each slot reads the global instance of the version its own pin selects.
 - A unit sized by the global's data resolves without qualification when every route reaches the same instance.
 
 ## Temporal versions

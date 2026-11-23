@@ -287,8 +287,21 @@ inductive Fails (p : Program) (limits : Limits) : Site → Premise → Prop
       Fails p limits (.Outlet i) .Declared
   | steps : ¬ bound p ≤ limits.steps.val → Fails p limits .Program .Steps
 
+/-- 6.6: the program is not larger than a program can be. -/
+structure Sized (p : Program) : Prop where
+  terms : p.terms.val.length ≤ 1048576
+  parameters : p.parameters.val.length ≤ 1048576
+  outlets : p.outlets.val.length ≤ 1048576
+
+open Classical in
+/-- What `plan` reports: the premises that fail, or only the size of a program that is too
+large. -/
+def Reported (p : Program) (limits : Limits) (r : Rejection) : Prop :=
+  if Sized p then Fails p limits r.site r.premise else r = ⟨.Program, .Size⟩
+
 /-- 6.5 and 6.6: the program is accepted under the limits. -/
 structure Accepts (p : Program) (limits : Limits) : Prop where
+  size : Sized p
   terms : ∀ e : Usize, e.val < p.terms.val.length → Typed p e
   outlets : ∀ o ∈ p.outlets.val, HasType p o.body o.declared
   steps : bound p ≤ limits.steps.val
@@ -319,7 +332,7 @@ def PlanLaw : Prop := ∀ p limits,
   (Accepts p limits ∧ ∃ plan, planning.plan p limits = ok (.Accepted plan) ∧
     plan.program = p ∧ plan.limits = limits ∧ plan.bound.val = bound p) ∨
   (¬ Accepts p limits ∧ ∃ rs, planning.plan p limits = ok (.Rejected rs) ∧ rs.val.Nodup ∧
-    ∀ r, r ∈ rs.val ↔ Fails p limits r.site r.premise)
+    ∀ r, r ∈ rs.val ↔ Reported p limits r)
 
 /-- 7.2: `intake` always answers, accepts exactly the accepted requests, and otherwise gives
 exactly the faults. -/

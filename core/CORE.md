@@ -401,7 +401,7 @@ The **bound** of a program under the limits is a number of steps that no accepte
 - A term has one scope: its definition, the provider terms of its definition, the root binding terms, the predicate of a refinement, or the body of one list operator.
 - The frames of a scope are counted below, with the constructs that make them. The root's definition has one for the root instance.
 
-A program whose bound is above the step limit is rejected. `plan` gives every rejection of a program, or its plan with the bound.
+A program whose bound is above the step limit is rejected. So is a program with more than 1,048,576 terms, parameters or results, and of such a program nothing else is reported. `plan` gives every rejection of a program, or its plan with the bound.
 
 ## 7. Dynamic semantics
 

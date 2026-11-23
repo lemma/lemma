@@ -67,20 +67,23 @@ theorem Agree.at {es : List Entry} {α : Analyses} (h : Agree es α) {i : Nat} {
 
 /-! ## The order of places (6.2) -/
 
-/-- Where a place is in the order of evaluation: by rank, then by instance, a later one before,
-then by layer. -/
+/-- Where a place is in the order of evaluation: by rank, then by depth among providers, then by
+instance, a later one before, then by layer. -/
 structure Key where
   rank : Nat
+  depth : Nat
   layer : Nat
   inst : Nat
 
 /-- A place of the first key is evaluated before one of the second. -/
 def Key.Below (a b : Key) : Prop :=
-  a.rank < b.rank ∨ (a.rank = b.rank ∧ (b.inst < a.inst ∨ (a.inst = b.inst ∧ a.layer < b.layer)))
+  a.rank < b.rank ∨ (a.rank = b.rank ∧ (a.depth < b.depth ∨ (a.depth = b.depth ∧
+    (b.inst < a.inst ∨ (a.inst = b.inst ∧ a.layer < b.layer)))))
 
 /-- What is below the first key is below the second, which is of the same instance. -/
 def Key.AtMost (a b : Key) : Prop :=
-  a.inst = b.inst ∧ (a.rank < b.rank ∨ (a.rank = b.rank ∧ a.layer ≤ b.layer))
+  a.inst = b.inst ∧ a.depth ≤ b.depth ∧
+    (a.rank < b.rank ∨ (a.rank = b.rank ∧ a.layer ≤ b.layer))
 
 theorem Key.Below.trans {a b c : Key} (h : a.Below b) (h' : b.Below c) : a.Below c := by
   unfold Key.Below at *; omega
@@ -96,13 +99,13 @@ theorem Key.AtMost.trans {a b c : Key} (h : a.AtMost b) (h' : b.AtMost c) : a.At
   unfold Key.AtMost at *; omega
 
 def keyOf (node : Node) (frame : Frame) : Key :=
-  ⟨node.rank.val, node.layer.val, frame.instance.val⟩
+  ⟨node.rank.val, frame.depth.val, node.layer.val, frame.instance.val⟩
 
 /-- The key of a place. -/
 def keyAt (p : Program) (frames : List Frame) (pl : Place) : Key :=
   match frames[pl.frame.val]?, p.terms.val[pl.term.val]? with
   | some f, some node => keyOf node f
-  | _, _ => ⟨0, 0, 0⟩
+  | _, _ => ⟨0, 0, 0, 0⟩
 
 theorem keyAt_eq {p : Program} {frames : List Frame} {pl : Place} {f : Frame} {node : Node}
     (hf : frames[pl.frame.val]? = some f) (hn : p.terms.val[pl.term.val]? = some node) :
@@ -554,18 +557,29 @@ def originPlace : Origin → Option Place
   | .Element pl _ => some pl
 
 /-- What the variables of a scope are bound to, in an instance. -/
-structure VariablesOk (p : Program) (frames : List Frame) (inst : Nat) (vs : List Variable)
+structure VariablesOk (p : Program) (frames : List Frame) (depth inst : Nat) (vs : List Variable)
     (bounds : List Bound) : Prop where
   count : bounds.length = vs.length
   bound : ∀ (k : Nat) b v, bounds[k]? = some b → vs[k]? = some v →
-    BoundIs p frames ⟨v.rank.val, v.layer.val, inst⟩ b v.declared
+    BoundIs p frames ⟨v.rank.val, depth, v.layer.val, inst⟩ b v.declared
 
 /-- The bindings that a frame has received are of the implicit parameters. -/
 structure BindingsOk (p : Program) (frames : List Frame) (outer : List Binding) : Prop where
   count : outer.length = p.implicits.val.length
   bound : ∀ (g : Nat) pl, outer[g]? = some (.Place pl) → ∃ implicit,
     p.implicits.val[g]? = some implicit ∧ Valid p frames pl ∧
-    HasType p pl.term implicit.declared ∧ HasRankBelow p pl.term implicit.rank
+    HasType p pl.term implicit.declared ∧ HasRankBelow p pl.term implicit.rank ∧
+    (implicit.applied = true → IsApply p pl.term)
+
+/-- The depth of a frame, where it is among the frames: that of the providers of an instance is
+more than that of what they are made from. -/
+structure DepthOk (frames : List Frame) (i : Nat) (frame : Frame) (scope : Scope) : Prop where
+  provider : ∀ d, scope = .Provider d → frame.depth.val = 2 * i
+  application : ∀ d pl, scope = .Definition d → frame.origin = .Application pl →
+    frame.depth.val = 2 * pl.frame.val + 1
+  row : ∀ d pl j, scope = .Definition d → frame.origin = .Row pl j → ∃ caller,
+    frames[pl.frame.val]? = some caller ∧ frame.depth = caller.depth
+  bindings : ∀ (g : Nat) pl, frame.implicits.val[g]? = some (.Place pl) → pl.frame.val < i
 
 /-- What every frame satisfies. -/
 structure FrameOk (p : Program) (frames : List Frame) (i : Nat) (frame : Frame) (scope : Scope) :
@@ -575,11 +589,12 @@ structure FrameOk (p : Program) (frames : List Frame) (i : Nat) (frame : Frame) 
   instance' : ∀ d, definitionOf scope = some d → ∃ inst definition,
     frames[frame.instance.val]? = some inst ∧ inst.instance = frame.instance ∧
     p.definitions.val[d.val]? = some definition ∧ inst.scope = definition.scope ∧
-    inst.part = frame.part
+    inst.part = frame.part ∧ inst.depth.val ≤ frame.depth.val
   own : ∀ d, scope = .Definition d → frame.instance.val = i
   bindings : BindingsOk p frames frame.implicits.val
-  bounds : VariablesOk p frames frame.instance.val (variablesOf p frame.scope)
+  bounds : VariablesOk p frames frame.depth.val frame.instance.val (variablesOf p frame.scope)
     frame.variables.val
+  deep : DepthOk frames i frame scope
 
 /-- The invariant of the frames. -/
 structure FramesOk (p : Program) (request : Request) (frames : List Frame) : Prop where

@@ -191,11 +191,20 @@ theorem BindingsOk.extend {outer : List Binding} (h : BindingsOk p frames outer)
     obtain ⟨i, h1, h2, h3⟩ := h.bound g pl hg
     exact ⟨i, h1, h2.extend more, h3⟩
 
-theorem VariablesOk.extend {inst : Nat} {vs : List Variable} {bs : List Bound}
-    (h : VariablesOk p frames inst vs bs) (more : List Frame) :
-    VariablesOk p (frames ++ more) inst vs bs where
+theorem VariablesOk.extend {depth inst : Nat} {vs : List Variable} {bs : List Bound}
+    (h : VariablesOk p frames depth inst vs bs) (more : List Frame) :
+    VariablesOk p (frames ++ more) depth inst vs bs where
   count := h.count
   bound k b v hb hv := (h.bound k b v hb hv).extend more
+
+theorem DepthOk.extend {i : Nat} {frame : Frame} {scope : Scope} (more : List Frame)
+    (h : DepthOk frames i frame scope) : DepthOk (frames ++ more) i frame scope where
+  provider := h.provider
+  application := h.application
+  row d pl j hd ho := by
+    obtain ⟨caller, h1, h2⟩ := h.row d pl j hd ho
+    exact ⟨caller, get_extend more h1, h2⟩
+  bindings := h.bindings
 
 theorem FrameOk.extend {i : Nat} {frame : Frame} {scope : Scope} (more : List Frame)
     (h : FrameOk p frames i frame scope) : FrameOk p (frames ++ more) i frame scope where
@@ -206,6 +215,7 @@ theorem FrameOk.extend {i : Nat} {frame : Frame} {scope : Scope} (more : List Fr
   own := h.own
   bindings := h.bindings.extend more
   bounds := h.bounds.extend more
+  deep := h.deep.extend more
 
 theorem IsMade.extend {i : Nat} {d : Usize} {origin : Origin} {part : Option Usize}
     (more : List Frame) (h : IsMade p request frames i d origin part) :
@@ -379,7 +389,8 @@ theorem premises_definition (h : ∀ site, failing p site = none) {d : Usize}
   exact firstOf_all this
 
 theorem premises_implicit (h : ∀ site, failing p site = none) {g : Usize} {i : Implicit}
-    (hg : p.implicits.val[g.val]? = some i) : HasScope p i.root 0#usize ∧
+    (hg : p.implicits.val[g.val]? = some i) :
+      (HasScope p i.root 0#usize ∧ (i.applied = true → IsApply p i.root)) ∧
       HasRankBelow p i.root i.rank ∧ Free i.declared ∧ WellFormedType p 0#usize i.declared ∧ HasType p i.root i.declared := by
   have := h (.Implicit g)
   simp only [failing, hg] at this
@@ -426,14 +437,16 @@ theorem BindingsOk.bind {outer : List Binding} (h : BindingsOk p frames outer)
         obtain ⟨b', hb', hbg, hbt⟩ := providerOf_mem hp
         obtain ⟨i, hi, hrank⟩ := hr b' hb'
         obtain ⟨i', hi', htype⟩ := ht b' hb'
-        obtain ⟨⟨node, hn, hns⟩, -⟩ := hs.1 b' hb'
+        obtain ⟨⟨node, hn, hns⟩, i'', hi'', happ⟩ := hs.1 b' hb'
         rw [hbg] at hi hi'
         rw [hi] at hi'
         have hii := Option.some.inj hi'
         subst hii
         subst hg
-        rw [hbt] at hrank htype hn
-        exact ⟨i, hi, ⟨frame, node, hf, hn, by rw [hsc, hns]⟩, htype, hrank⟩
+        rw [hbg, hi] at hi''
+        obtain rfl := Option.some.inj hi''
+        rw [hbt] at hrank htype hn happ
+        exact ⟨i, hi, ⟨frame, node, hf, hn, by rw [hsc, hns.1]⟩, htype, hrank, happ⟩
 
 theorem rootBindings_ok (p : Program) (frames : List Frame) :
     BindingsOk p frames (rootBindings p) where
@@ -447,13 +460,17 @@ theorem rootBindings_ok (p : Program) (frames : List Frame) :
 
 /-- What an instance is made of. -/
 structure Making (p : Program) (request : Request) (frames : List Frame) (d : Usize)
-    (definition : Definition) (origin : Origin) (outer : List Binding) (part : Option Usize) :
-    Prop where
+    (definition : Definition) (origin : Origin) (outer : List Binding) (part : Option Usize)
+    (depth : Nat) : Prop where
   definitionIs : p.definitions.val[d.val]? = some definition
   outer : BindingsOk p frames outer
   made : IsMade p request frames frames.length d origin part
   fresh : ∀ frame ∈ frames, frame.scope = definition.provider_scope ∨
     frame.scope = definition.scope → frame.origin ≠ origin
+  depthLe : depth ≤ 2 * frames.length
+  application : ∀ pl, origin = .Application pl → depth = 2 * pl.frame.val + 1
+  row : ∀ pl j, origin = .Row pl j → ∃ caller, frames[pl.frame.val]? = some caller ∧
+    depth = caller.depth.val
 
 theorem get_two {α : Type} {l : List α} {a b x : α} {i : Nat} (h : (l ++ [a, b])[i]? = some x) :
     l[i]? = some x ∨ (i = l.length ∧ x = a) ∨ (i = l.length + 1 ∧ x = b) := by
@@ -476,11 +493,11 @@ theorem get_two {α : Type} {l : List α} {a b x : α} {i : Nat} (h : (l ++ [a, 
 section
 
 variable {d : Usize} {definition : Definition} {origin : Origin} {outer : List Binding}
-  {part : Option Usize} {f g : Frame} {k : Usize}
+  {part : Option Usize} {depth : Nat} {f g : Frame} {k : Usize}
 
 /-- The two frames of an instance. -/
 structure Pair (definition : Definition) (origin : Origin) (outer : List Binding)
-    (part : Option Usize) (f g : Frame) (k : Usize) (i : Usize) : Prop where
+    (part : Option Usize) (depth : Nat) (f g : Frame) (k : Usize) (i : Usize) : Prop where
   next : i.val = k.val + 1
   fScope : f.scope = definition.provider_scope
   gScope : g.scope = definition.scope
@@ -494,8 +511,10 @@ structure Pair (definition : Definition) (origin : Origin) (outer : List Binding
   gImplicits : g.implicits.val = Rules.bind definition.providers.val k outer
   fVariables : f.variables.val = []
   gVariables : g.variables.val = []
+  fDepth : f.depth.val = 2 * k.val
+  gDepth : g.depth.val = depth
 
-theorem VariablesOk.none {inst : Nat} : VariablesOk p frames inst [] [] where
+theorem VariablesOk.none {depth inst : Nat} : VariablesOk p frames depth inst [] [] where
   count := rfl
   bound k b v hb := by simp at hb
 
@@ -514,7 +533,7 @@ theorem IsMade.later {i j : Nat} (hij : i ≤ j) (h : IsMade p request frames i 
 
 /-- The frames with those of an instance are made as frames are. -/
 theorem Making.tree (hp : ∀ site, failing p site = none) (htree : FrameTree p request frames)
-    (hm : Making p request frames d definition origin outer part)
+    (hm : Making p request frames d definition origin outer part depth)
     (hfS : f.scope = definition.provider_scope) (hgS : g.scope = definition.scope)
     (hfO : f.origin = origin) (hgO : g.origin = origin) (hfP : f.part = part)
     (hgP : g.part = part) :
@@ -580,8 +599,8 @@ theorem Making.tree (hp : ∀ site, failing p site = none) (htree : FrameTree p 
 theorem Making.ok (hp : ∀ site, failing p site = none)
     (heach : ∀ (i : Nat) frame, frames[i]? = some frame → ∃ scope, FrameOk p frames i frame scope)
     (htree : FrameTree p request frames)
-    (hm : Making p request frames d definition origin outer part) {i : Usize}
-    (hk : k.val = frames.length) (hpair : Pair definition origin outer part f g k i)
+    (hm : Making p request frames d definition origin outer part depth) {i : Usize}
+    (hk : k.val = frames.length) (hpair : Pair definition origin outer part depth f g k i)
     (hroot : IsRoot p (frames ++ [f, g])) : FramesOk p request (frames ++ [f, g]) := by
   obtain ⟨⟨hs1, hs2, hv1, hv2, -, -, -, hps, -⟩, ⟨-, hpr⟩, hpt⟩ :=
     premises_definition hp hm.definitionIs
@@ -600,28 +619,66 @@ theorem Making.ok (hp : ∀ site, failing p site = none)
   rcases get_two hj with hj | ⟨hj', rfl⟩ | ⟨hj', rfl⟩
   · obtain ⟨scope, h⟩ := heach j frame hj
     exact ⟨scope, h.extend _⟩
-  · refine ⟨.Provider d, hfs, ?_, ?_, ?_, ?_⟩
+  · refine ⟨.Provider d, hfs, ?_, ?_, ?_, ?_, ?_⟩
     · intro d' hd
       simp only [definitionOf, Option.some.injEq] at hd
       subst hd
       exact ⟨g, definition, by rw [hpair.fInstance]; exact hgi,
         by rw [hpair.gInstance, hpair.fInstance], hm.definitionIs, hpair.gScope,
-        by rw [hpair.gPart, hpair.fPart]⟩
+        by rw [hpair.gPart, hpair.fPart], by
+          rw [hpair.gDepth, hpair.fDepth, hk]; exact hm.depthLe⟩
     · intro d' hd; simp at hd
     · rw [hpair.fImplicits]; exact houter
     · rw [hpair.fScope, hv2, hpair.fVariables]; exact .none
-  · refine ⟨.Definition d, hgs, ?_, ?_, ?_, ?_⟩
+    · refine ⟨fun _ _ => by rw [hpair.fDepth, hk, hj'], fun d pl h => by simp at h,
+        fun d pl j h => by simp at h, fun g' pl hg => ?_⟩
+      rw [hpair.fImplicits] at hg
+      obtain ⟨_, _, ⟨fr, _, hfr, -⟩, -⟩ := hm.outer.bound g' pl hg
+      rw [hj']
+      exact (List.getElem?_eq_some_iff.mp hfr).1
+  · refine ⟨.Definition d, hgs, ?_, ?_, ?_, ?_, ?_⟩
     · intro d' hd
       simp only [definitionOf, Option.some.injEq] at hd
       subst hd
       exact ⟨frame, definition, by rw [hpair.gInstance]; exact hgi, rfl, hm.definitionIs,
-        hpair.gScope, rfl⟩
+        hpair.gScope, rfl, le_refl _⟩
     · intro d' _; rw [hpair.gInstance, hpair.next, hk, hj']
     · rw [hpair.gImplicits]; exact hinner
     · rw [hpair.gScope, hv1, hpair.gVariables]; exact .none
+    · refine ⟨fun d h => by simp at h, fun _ pl _ ho => ?_, fun _ pl j _ ho => ?_, fun g' pl hg => ?_⟩
+      · rw [hpair.gOrigin] at ho
+        rw [hpair.gDepth]
+        exact hm.application pl ho
+      · rw [hpair.gOrigin] at ho
+        obtain ⟨caller, h1, h2⟩ := hm.row pl j ho
+        refine ⟨caller, get_extend _ h1, ?_⟩
+        have := hpair.gDepth
+        scalar_tac
+      · rw [hpair.gImplicits] at hg
+        unfold Rules.bind at hg
+        rw [List.getElem?_mapIdx] at hg
+        cases ho : outer[g']? with
+        | none => rw [ho] at hg; simp at hg
+        | some b =>
+          rw [ho] at hg
+          simp only [Option.map_some, Option.some.injEq] at hg
+          cases hp' : providerOf definition.providers.val g' with
+          | none =>
+            rw [hp'] at hg
+            simp only at hg
+            subst hg
+            obtain ⟨_, _, ⟨fr, _, hfr, -⟩, -⟩ := hm.outer.bound g' pl ho
+            have := (List.getElem?_eq_some_iff.mp hfr).1
+            omega
+          | some t =>
+            rw [hp'] at hg
+            simp only [Binding.Place.injEq] at hg
+            subst hg
+            simp only
+            omega
 
 theorem Pair.isInstance {i : Usize} (hd : p.definitions.val[d.val]? = some definition)
-    (hk : k.val = frames.length) (hpair : Pair definition origin outer part f g k i) :
+    (hk : k.val = frames.length) (hpair : Pair definition origin outer part depth f g k i) :
     IsInstance p (frames ++ [f, g]) i d origin outer part := by
   refine ⟨definition, k, f, g, hd, hpair.next, ?_, ?_, hpair.fScope, hpair.gScope, hpair.fInstance,
     hpair.gInstance, hpair.fOrigin, hpair.gOrigin, hpair.fPart, hpair.gPart, hpair.fImplicits,

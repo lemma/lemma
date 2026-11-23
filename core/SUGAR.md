@@ -2,7 +2,7 @@
 
 This document gives the lowering of the surface language (`cli/documentation`) into the IR of `CORE.md`, the static errors the front end reports before the IR checks a program, and the layers around the IR: requests, responses and error presentation. The lowering is designed from the IR towards the surface: each construct is stated as the IR terms it denotes. The front end implements it as elaboration into IR terms, then lets the IR checker accept or reject the result (`CORE.md` 11).
 
-Notation: `⟦s⟧` is the IR term a surface construct `s` lowers to. `⊥c(m)` is `veto_computation(m)`. A surface name that resolves to a parameter, result or binder is written as that name.
+Notation: `⟦s⟧` is the IR term a surface construct `s` lowers to. `⊥c(m)` is `veto(computation, m)`. A surface name that resolves to a parameter, result or binder is written as that name.
 
 ## 1. Programs
 
@@ -55,7 +55,7 @@ Every predicate's message `m` is a fixed text per construct that names the const
 | `-> with name: "Ada", salary: 9_000 eur` source rows | The default term `[employee[staff.1](name = "Ada", salary = ⟦9_000 eur⟧), …]`. A row's bound fields are sealed; the others are open under `staff.n.field`. Request rows replace the default. |
 | `-> with ada, grace` (named `uses` instances as rows) | A list literal of applications that repeat the named instances' bindings under the list's paths. |
 | `-> with rows: catalog.rows` (a list reference) | An argument binding the list parameter to that list term. The slot is sealed. |
-| Self-list `data components: part list` inside `spec part` | A row parameter (`CORE.md` 5.5) when it has no default and no application binds it. |
+| Self-list `data components: part list` inside `spec part` | A row parameter (`CORE.md` 5.5) when it has no default term and no application binds it. Without request rows it reads the empty list. |
 | `data fares: money list -> with 89 eur, 120 eur` | The default term `[⟦89 eur⟧, ⟦120 eur⟧]`. |
 | `rule catalog: row list -> with n: 5` | A result whose body is a list literal of applications. |
 | `-> option` rows on an instance list | A front-end error: a list of spec instances takes no options. |
@@ -92,8 +92,8 @@ Every predicate's message `m` is a fixed text per construct that names the const
 |---|---|
 | `rule r: e` | A result `r : T = ⟦e⟧`, with `T` inferred (`CORE.md` 11). |
 | `e₀ unless c₁ then e₁ … unless cₙ then eₙ` | `choose(⟦e₀⟧; ⟦c₁⟧ ⇒ ⟦e₁⟧; …; ⟦cₙ⟧ ⇒ ⟦eₙ⟧)`. The last true condition wins. Lemma has no other conditional. |
-| `veto "message"` | `veto_user("message")`. |
-| `veto` | `veto_user("veto")`. |
+| `veto "message"` | `veto(user, "message")`. |
+| `veto` | `veto(user, "veto")`. |
 
 ## 6. Expressions
 
@@ -126,7 +126,7 @@ The front end computes the dimension of every measure subterm: a family has a di
 | `x * r`, `r * x`, `x / r` with one measure `x` and `r` a number or a ratio | `keep(j)` at `x`'s position when its origin is not `several`, else `loose(F)`. |
 | A product, quotient or power with two or more measures, or a power of a measure | A chain of such operations is lowered to `prim` terms with `plain` intermediates (base magnitudes). The last step is `fresh(G, ω)` when the chain's dimension is not empty, with `G` the target family: from an explicit `as u` or `in u`, else the single visible family of that dimension, and `ω` by unit resolution for `G`. No target, or two candidates without an explicit unit, is a front-end error. A chain of empty dimension ends `plain`. |
 | `x ^ n` on a measure | `n` must be an integer literal, negative allowed: the dimension is multiplied by `n`. Another exponent on a measure is a front-end error. |
-| A ratio divided by a measure | A front-end error. |
+| A number or a ratio divided by a measure, a measure as an exponent, or a power of a number or a ratio by a measure | A front-end error, reported with its span. The IR also rejects it: no rule of `CORE.md` 6.3 types it. |
 | An intermediate of a dimension with no family | Allowed only as an operand of `*`, `/`, `^`, `as` and `in`. Adding, ordering, returning, binding or listing it is a front-end error. |
 | `mod`, `abs`, `sqrt`, `sin`, …, `exp`, `^` on scalars | The primitives of `CORE.md` 8.2. On a measure, `abs` takes `keep(1)` or `loose(F)`. |
 | `>`, `<`, `>=`, `<=`, `is`, `is not` | `gt`, `lt`, `ge`, `le`, `is`; `is not` is `not(is(…))`. On measures, `plain`, of one family. |
@@ -149,12 +149,12 @@ The front end computes the dimension of every measure subterm: a family has a di
 
 ### 6.4 Dates, times and ranges
 
-`shift(d, m)` stands for `prim(shift_duration, [d, m], plain)` when `m` is of a `duration` family and `prim(shift_calendar, [d, m], plain)` when it is of a `calendar` family.
+`shift(d, x)` stands for `prim(shift_duration, [d, x], plain)` when `x` is a measure of a `duration` family and `prim(shift_calendar, [d, x], plain)` when it is of a `calendar` family.
 
 | Construct | Lowering |
 |---|---|
-| `d + m` | `shift(⟦d⟧, ⟦m⟧)`. |
-| `d - m` | `shift(⟦d⟧, prim(mul, [-1, ⟦m⟧], keep(2)))`. |
+| `d + x` | `shift(⟦d⟧, ⟦x⟧)`. |
+| `d - x` | `shift(⟦d⟧, prim(mul, [-1, ⟦x⟧], ρ))`, with `ρ = keep(2)` when `x`'s origin is not `several` and `ρ = loose(F)` when it is, `F` the family of `x`. |
 | `x in r` | `member(⟦x⟧, ⟦r⟧)`. A date tested against a time range is `member(to_time(⟦d⟧), ⟦r⟧)`. |
 | `lower r`, `upper r` | `lower(⟦r⟧)`, `upper(⟦r⟧)`. |
 | Span `r as u`, `r in u` of a range of measures of `F` | `prim(sub, [upper(⟦r⟧), lower(⟦r⟧)], ρ) as u`, respectively `in u`, with `ρ = keep(1)` when the range's origin is `·` or `one(π)` and `loose(F)` when it is `several`. A dynamic `u` on a `several` range is a front-end error. |
@@ -175,8 +175,10 @@ The front end computes the dimension of every measure subterm: a family has a di
 | The implicit row value (`fares -> where >= 100 eur`) | The element binder of the list operator. |
 | `(e).field` | `⟦e⟧.field`. |
 | `text list`, `money list` in expression position | `[]` at that type. |
-| `-> sum`, `-> avg` | `sum(l, y. e, ζ)`, `avg(l, y. e, ζ)`: `ζ = k` for a scalar kind `k`; for a measure body of family `F`, `ζ = own(F, ω)` when the body's origin does not mention `y` and is not `several` (`ω = none` for `·`, `ω = π` for `one(π)`), otherwise `loose(F)`. Without an argument the body is the element itself. |
-| `-> product`, `-> min`, `-> max` | `product`, `min`, `max`. |
+| `-> sum` | `sum(l, y. e, ζ)`: `ζ = k` for a scalar kind `k`; for a measure body of family `F`, `ζ = own(F, ω)` when the body's origin does not mention `y` and is not `several` (`ω = none` for `·`, `ω = π` for `one(π)`), otherwise `loose(F)`. Without an argument the body is the element itself, here and in the rows below. |
+| `-> avg` | `choose(prim(div, [sum(l, y. e, ζ), count(l)], ρ); is(count(l), 0) ⇒ ⊥c("the list is empty"))`, with `ζ` as for `-> sum`, and `ρ = plain` for `ζ = k`, `keep(1)` for `ζ = own(F, ω)` and `loose(F)` for `ζ = loose(F)`. |
+| `-> min`, `-> max` | `first(sort(map(l, y. e), z. z, asc))`, respectively with `desc`. The sort is stable, so the first of equal least (greatest) values wins; an empty list gives `"the list is empty"` from `first`, and values without an ordering give `"the values have no ordering"` from `sort`. |
+| `-> product` | `product(l, y. e)`. |
 | `-> count` | `count(l)`. |
 | `-> any`, `-> all`, `-> where` | `any`, `all`, `filter`. |
 | `-> sort asc`, `-> sort desc`, `-> top n` | `sort(l, y. e, asc)`, `sort(l, y. e, desc)`, `top(l, n)`. |
@@ -204,17 +206,28 @@ A spec name `n` has versions `n@d₁ … n@dₖ`, ordered by their effective-fro
 
 **Typing across versions.** The selection has type `inst([n@d₁, …, n@dₖ])` (`CORE.md` 6.3). A field read through it must exist in every version in the static domain of the selection, with one type; the front end narrows the candidates to that domain. A field whose type differs between versions in the domain, or that one of them lacks, is a front-end error that names those versions. Options and other refinements are checked at evaluation and never affect this.
 
-**Calculations over time.** A fold over the versions of `n` within a finite date range `p` lowers to a list literal `L` of applications of a synthesized definition `E_n`, with parameters `period : range(scalar(date))` and `version : inst([n@d₁, …, n@dₖ])`, one per pair of consecutive boundaries `bᵢ < bᵢ₊₁` of `B(n)`, clipped to `p` (the last period ends at `upper(p)`):
+**Calculations over time.** A fold over the versions of `n` within a finite date range `p` lowers to a list `L` of applications of a synthesized definition `E_n`, with parameters `period : range(scalar(date))` and `version : inst([n@d₁, …, n@dₖ])`. Write `later(a, b)` for `choose(a; lt(a, b) ⇒ b)` and `earlier(a, b)` for `choose(a; lt(b, a) ⇒ b)`, and `n@(b)` for the version of `n` in force at `b`, the one with the greatest `dⱼ ≤ b`.
+
+The **coverage start** of `n` is the beginning of time when `n` has a version without a date, and `d₁` otherwise. Let `b₁ < … < bₘ` be the boundaries of `B(n)` at or after the coverage start; `d₁` is among them, so `n@(bᵢ)` exists for every `i`. Element `i`, for `i = 1 … m`, with `bₘ₊₁` standing for `upper(p)`:
 
 ```
-E_n[a](period = range(max(bᵢ, lower(p)), min(bᵢ₊₁, upper(p))),
-       version = n@d(bᵢ)[a](args) with ?effective := bᵢ)
+loᵢ = later(bᵢ, lower(p)),  hiᵢ = earlier(bᵢ₊₁, upper(p))
+Lᵢ  = choose([]; lt(loᵢ, hiᵢ) ⇒ [E_n[a](period = range(loᵢ, hiᵢ),
+                                       version = n@(bᵢ)[a](args) with ?effective := bᵢ)])
 ```
 
-`max` and `min` of two dates are `choose` on their ordering. All elements use the same names, so request keys are the same in every version. The list is filtered to non-empty periods, and guarded: `choose(L; lt(lower(p), b₁) ⇒ ⊥c("the versions do not cover the period"))`. Interest over a loan period with rates that change between versions of `rates`:
+When `n` has a version `v₀` without a date, the period before `b₁` is `v₀`'s, and an initial element covers it:
 
 ```
-sum(L, v. principal * v.version.annual_rate
+lo₀ = lower(p),  hi₀ = earlier(b₁, upper(p))       (hi₀ = upper(p) when m = 0)
+L₀  = choose([]; lt(lo₀, hi₀) ⇒ [E_n[a](period = range(lo₀, hi₀),
+                                       version = v₀[a](args) with ?effective := lo₀)])
+```
+
+`L` is `L₀ ++ L₁ ++ … ++ Lₘ`, without `L₀` when every version has a date. Each `Lᵢ` holds an element only for a non-empty period, tested before the range is constructed, so no period is a reversed pair of clipped ends. All elements use the same names, so request keys are the same in every version. When every version has a date, the list is guarded, `L_p = choose(L; lt(lower(p), d₁) ⇒ ⊥c("the versions do not cover the period"))`; when one has none, every instant is covered and `L_p = L`. Interest over a loan period with rates that change between versions of `rates`:
+
+```
+sum(L_p, v. principal * v.version.annual_rate
           * (prim(span_duration, [v.period], fresh(G, ω)) in day) / 365, number)
 ```
 

@@ -1,7 +1,5 @@
 # Plan: the new core, theorem first
 
-Replaces `plan-unified-graph-poc.md`.
-
 ## Goal
 
 A small Rust implementation of the Lemma IR of `core/CORE.md`, proven. Aeneas generates Lean from that Rust, and every theorem is about the generated functions. It replaces the engine.

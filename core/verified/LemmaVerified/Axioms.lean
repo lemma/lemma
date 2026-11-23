@@ -1,7 +1,11 @@
 import LemmaVerified.ApproximatePower
+import LemmaVerified.Approximations
 import LemmaVerified.CalendarMonths
+import LemmaVerified.Constancy
+import LemmaVerified.Explanation
 import LemmaVerified.Irrational
 import LemmaVerified.Laws
+import LemmaVerified.Provenance
 
 /-! The assumptions of the theorems: Lean's own axioms only. -/
 
@@ -37,3 +41,18 @@ open Lemma
 #print axioms Proofs.Approximate.acos_spec
 #print axioms Proofs.Approximate.atan_spec
 #print axioms Proofs.Approximate.power_spec
+#print axioms Proofs.sqrt_approximates
+#print axioms Proofs.sin_approximates
+#print axioms Proofs.cos_approximates
+#print axioms Proofs.tan_approximates
+#print axioms Proofs.asin_approximates
+#print axioms Proofs.acos_approximates
+#print axioms Proofs.atan_approximates
+#print axioms Proofs.log_approximates
+#print axioms Proofs.exp_approximates
+#print axioms Proofs.power_approximates
+#print axioms Proofs.Constancy.nothing_changes
+#print axioms Proofs.Explanation.rule_demand
+#print axioms Proofs.Explanation.explanation_faithful
+#print axioms Provenance.veto_source
+#print axioms Provenance.missing_source

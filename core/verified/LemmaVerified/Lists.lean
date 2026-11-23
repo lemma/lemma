@@ -471,7 +471,7 @@ theorem SortKeys.order_trans {keys : List Value} (hk : SortKeys keys) {a b c : V
       not_not] at hab hac ⊢
     exact hab.symm.trans hac
 
-theorem has_order_spec (keys : Slice Value) (hk : SortKeys keys.val) {first : Value}
+theorem key_order_spec (keys : Slice Value) (hk : SortKeys keys.val) {first : Value}
     (hf : keys.val[0]? = some first) (i : Usize) (hi : i.val < keys.val.length) :
     lists.has_order keys i ⦃ b => b = true ↔
       ∀ v, keys.val[i.val]? = some v → compareVals (val first) (val v) ≠ none ⦄ := by
@@ -500,7 +500,7 @@ theorem have_order_spec (keys : Slice Value) (hk : SortKeys keys.val) :
     unfold lists.have_order lists.have_order_loop
     refine spec_mono (all_loop_spec (Slice.len keys) (fun i => lists.has_order keys i)
       (P := fun i => ∀ v, keys.val[i]? = some v → compareVals (val first) (val v) ≠ none)
-      (fun i hi => has_order_spec keys hk hf i (by simpa using hi))
+      (fun i hi => key_order_spec keys hk hf i (by simpa using hi))
       (fun all i => lists.have_order_loop.body keys all i) (fun _ _ => rfl)) fun b hb => ?_
     simpa using hb
   cases hl : keys.val with

@@ -1,5 +1,4 @@
 import LemmaVerified.Folds
-import LemmaVerified.Orders
 
 /-! Measures (`core/src/measures.rs`). -/
 
@@ -668,37 +667,6 @@ theorem SizedOutcome.item {p : Program} {frames : List Frame} {sized : measures.
   obtain ⟨x, rfl, h1, h2, h3⟩ := h v hv
   exact ⟨_, rfl, fun n => .measure (h1.trans hf.symm) h3 (by rw [h2]; exact ho)⟩
 
-/-- 3.4: a date in the offset of the request. -/
-theorem placed_date_spec (w : WrittenDate) (offset : I64) (hw : Calendar.ValidDate w.date)
-    (ho : Calendar.ValidOffset offset.val) : dates.placed_date w offset
-      ⦃ d => d = placedDate w offset ∧ Calendar.ValidDate d ⦄ := by
-  unfold dates.placed_date placedDate
-  split_ifs with h
-  · rw [spec_ok]
-    exact ⟨rfl, hw⟩
-  · unfold dates.in_offset
-    obtain ⟨h1, h2, -⟩ := hw
-    cases hd : w.date with
-    | Day day o =>
-      rw [hd] at h1 h2
-      rw [spec_ok]
-      exact ⟨rfl, h1, h2, ho⟩
-    | Instant micros o =>
-      rw [hd] at h1 h2
-      rw [spec_ok]
-      exact ⟨rfl, h1, h2, ho⟩
-
-/-- 3.4: a time in the offset of the request. -/
-theorem placed_time_spec (w : WrittenTime) (offset : I64) (hw : Calendar.ValidTime w.time)
-    (ho : Calendar.ValidOffset offset.val) : dates.placed_time w offset
-      ⦃ t => t = placedTime w offset ∧ Calendar.ValidTime t ⦄ := by
-  unfold dates.placed_time placedTime
-  split_ifs with h
-  · rw [spec_ok]
-    exact ⟨rfl, hw⟩
-  · rw [spec_ok]
-    exact ⟨rfl, hw.low, hw.high, ho⟩
-
 /-- 7.8: an end of a request range. -/
 theorem given_end_spec (U : Universe) {p : Program} {frames : List Frame} {s : measures.Scales}
     {r : measures.Reader} {e : GivenEnd} {x : EndType}
@@ -728,79 +696,25 @@ theorem given_end_spec (U : Universe) {p : Program} {frames : List Frame} {s : m
       fun o ho => ⟨ho.1, ho.2.1.item (h.family m rfl) (h.owner m rfl), ?_⟩
     rw [ho.2.2, givenEnd, readerOf, h.scales.ofFamily]
 
-/-- The ends of ranges of a type are in an order, when they have one. -/
-theorem comparable_ends {p : Program} {frames : List Frame} {n : Nat} {a b : Item} {x : EndType}
-    (ha : ItemIs p frames n a (endBase x)) (hb : ItemIs p frames n b (endBase x)) :
-    Comparable a b := by
-  cases x <;> cases ha <;> cases hb <;>
-    first
-      | exact .number ‹_› ‹_›
-      | exact .ratio ‹_› ‹_›
-      | exact .date ‹_› ‹_›
-      | exact .time
-      | exact .measure ‹_› ‹_›
-      | simp_all [baseKind, endBase]
-
-theorem compareVals_swap (a b : Val) :
-    compareVals b a = (compareVals a b).map Ordering.swap := by
-  have h1 : ∀ x y : ℚ, (compare x y).swap = compare y x :=
-    fun _ _ => Std.OrientedOrd.eq_swap.symm
-  have h2 : ∀ x y : Int, (compare x y).swap = compare y x :=
-    fun _ _ => Std.OrientedOrd.eq_swap.symm
-  cases a <;> cases b <;> simp only [compareVals, Option.map_none, Option.map_some, h1, h2]
-  split_ifs <;> simp_all
-
-theorem end_of_spec {p : Program} {frames : List Frame} {n : Nat} {i : Item} {x : EndType}
-    (h : ItemIs p frames n i (endBase x)) :
-    primitives.end_of i ⦃ e => endItem e = i ⦄ := by
-  unfold primitives.end_of
-  cases x <;> cases h <;> simp_all [baseKind, endBase, rational_clone_eq, measure_clone, endItem]
-
-theorem range_ordered_spec {p : Program} {frames : List Frame} {a b : Item} {x : EndType}
-    (ha : ∀ n, ItemIs p frames n a (endBase x)) (hb : ∀ n, ItemIs p frames n b (endBase x))
-    {o : Ordering} (ho : compareVals (item a) (item b) = some o) (hne : o ≠ .gt) (U : Universe) :
-    primitives.range a b ⦃ r => WfOutcome U r ∧ ItemOutcome p frames (.Range x) r ∧
-      out r = .value (.range (item a) (item b)) ⦄ := by
-  unfold primitives.range
-  step with end_of_spec (ha 0) as ⟨l, hl⟩
-  step with end_of_spec (hb 0) as ⟨u, hu⟩
-  refine ⟨wf_value U _, fun v hv => ?_, ?_⟩
-  · cases hv
-    refine ⟨_, rfl, fun n => .range (by rw [hl]; exact ha n) (by rw [hu]; exact hb n) ⟨o, ?_, hne⟩⟩
-    rw [← item_endItem, ← item_endItem, hl, hu]
-    exact ho
-  · rw [← hl, ← hu, item_endItem, item_endItem]
-    rfl
-
 /-- 7.12: the range of two items of the type of its ends. -/
 theorem range_items_spec {p : Program} {frames : List Frame} {a b : Item} {x : EndType}
     (ha : ∀ n, ItemIs p frames n a (endBase x)) (hb : ∀ n, ItemIs p frames n b (endBase x))
     (U : Universe) :
     primitives.range_of a b ⦃ r => WfOutcome U r ∧ ItemOutcome p frames (.Range x) r ∧
       out r = rangeOut (.value (item a)) (.value (item b)) ⦄ := by
-  unfold primitives.range_of
-  step with compare_items_spec (comparable_ends (ha 0) (hb 0)) as ⟨o, ho⟩
-  have happ : rangeOut (.value (item a)) (.value (item b)) =
-      match compareVals (item a) (item b) with
-      | none => .veto (.computation .NoOrdering)
-      | some .gt => .value (.range (item b) (item a))
-      | some _ => .value (.range (item a) (item b)) := by
-    simp only [rangeOut, applyDates, Option.getD_some]
+  refine spec_mono (range_of_spec ((ha 0).comparable (hb 0))) ?_
+  rintro r ⟨o', ho', hr⟩
+  refine ⟨hr.notMissing U, fun v hv => ?_, ?_⟩
+  · obtain ⟨i, rfl, y, rfl, hord, hends⟩ := hr.typed v hv
+    refine ⟨_, rfl, fun n => ?_⟩
+    rcases hends with ⟨h1, h2⟩ | ⟨h1, h2⟩
+    · exact .range (by rw [h1]; exact ha n) (by rw [h2]; exact hb n) hord
+    · exact .range (by rw [h1]; exact hb n) (by rw [h2]; exact ha n) hord
+  · have happ : applyDates .Range [item a, item b] = some o' := by
+      rw [← ho']
+      simp only [Rules.apply, approximates, applyDates, Option.none_or, Option.some_or]
+    rw [hr.out, rangeOut, happ]
     rfl
-  rw [happ, ← ho]
-  cases o with
-  | none =>
-    simp only [Option.map_none, primitives.veto, spec_ok]
-    exact ⟨wf_computation U _, fun v hv => by simp at hv, rfl⟩
-  | some o =>
-    rw [Option.map_some] at ho
-    cases o with
-    | Less => exact range_ordered_spec ha hb ho.symm (by simp [orderingOf]) U
-    | Equal => exact range_ordered_spec ha hb ho.symm (by simp [orderingOf]) U
-    | Greater =>
-      refine range_ordered_spec hb ha (o := .lt) ?_ (by simp) U
-      rw [compareVals_swap, ← ho]
-      rfl
 
 /-- The range of two ends, or the first veto. -/
 theorem given_range_spec {U : Universe} {p : Program} {frames : List Frame} {a b : Outcome}
@@ -1194,22 +1108,14 @@ theorem ValueIs.dates_of {p : Program} {frames : List Frame} {key : Key} {v : Va
     (h : ValueIs p frames key v T) (ht : IsRange T .Date) :
     ∃ a b, v = .Item (.Range ⟨.Date a, .Date b⟩) ∧ Calendar.ValidDate a ∧ Calendar.ValidDate b ∧
       Calendar.instant a ≤ Calendar.instant b := by
-  obtain ⟨hl, hb⟩ := ht
-  cases h with
-  | list hn => exact absurd hl hn
-  | item _ hi =>
-    rw [hb] at hi
-    cases hi with
-    | @range x _ h1 h2 ho =>
-      obtain ⟨lower, upper⟩ := x
-      obtain ⟨a, rfl, ha⟩ := ItemIs.end_date h1
-      obtain ⟨b, rfl, hb⟩ := ItemIs.end_date h2
-      refine ⟨a, b, rfl, ha, hb, ?_⟩
-      obtain ⟨o, ho, hne⟩ := ho
-      simp only [endVal, compareVals, Option.some.injEq] at ho
-      by_contra hlt
-      exact hne (ho.symm.trans (compare_gt_iff_gt.mpr (not_le.mp hlt)))
-    | _ hk => simp [baseKind] at hk
+  obtain ⟨⟨lower, upper⟩, rfl, h1, h2, ho⟩ := h.range_of ht
+  obtain ⟨a, rfl, ha⟩ := ItemIs.end_date h1
+  obtain ⟨b, rfl, hb⟩ := ItemIs.end_date h2
+  refine ⟨a, b, rfl, ha, hb, ?_⟩
+  obtain ⟨o, ho, hne⟩ := ho
+  simp only [endVal, compareVals, Option.some.injEq] at ho
+  by_contra hlt
+  exact hne (ho.symm.trans (compare_gt_iff_gt.mpr (not_le.mp hlt)))
 
 /-- 7.11: the number that a primitive whose result is a measure gives. -/
 theorem sized_base_spec (U : Universe) {p : Program} {frames : List Frame} {key : Key}
@@ -1221,7 +1127,16 @@ theorem sized_base_spec (U : Universe) {p : Program} {frames : List Frame} {key 
       out o = Rules.applyBases op (vs.val.map val) ⦄ := by
   rcases SizedTyped.row ht with ⟨ks, hks, hrow⟩ | ⟨hop, e, rfl, n, x, hn, hx, rfl⟩
   · exact apply_bases_spec U op vs (bases_of_kinds hks hv) hrow
-  · sorry
+  · generalize hvs : vs.val = l at hv
+    cases hv with
+    | cons h hv =>
+      cases hv
+      obtain ⟨n', hn', hvn⟩ := h
+      rw [hn] at hn'
+      cases hn'
+      obtain ⟨a, b, rfl, ha, hb, hab⟩ := hvn.dates_of hx
+      rw [← hvs]
+      exact span_outcome_spec U hop vs hvs ha hb hab
 
 /-- 6.3, 7.11: a primitive whose result is a measure, on values of the types of its operands. -/
 theorem apply_sized_spec (U : Universe) {p : Program} {frames : List Frame} {key : Key}

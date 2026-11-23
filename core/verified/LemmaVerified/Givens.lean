@@ -265,14 +265,11 @@ theorem read_plain_spec
   have hunits := shape_unitless hs hm
   refine read_value_spec h ht hv hs hoff _ (by simp [hm]) (by simp [hunits]) fun hrows α => ?_
   refine h.given ht hv (fun _ => hm) ?_ α
-  cases hg : said.value with
-  | Rows ns => exact absurd hg (hrows ns)
-  | Item i =>
-    rw [hg] at hunits
-    rw [hof, givenOut_unitless hunits rfl]
-  | List is =>
-    rw [hg] at hunits
-    rw [hof, givenOut_unitless hunits rfl]
+  obtain ⟨g, offset⟩ := said
+  cases g with
+  | Rows ns => exact absurd rfl (hrows ns)
+  | Item i => exact congrArg constant (givenOut_unitless hunits hof)
+  | List is => exact congrArg constant (givenOut_unitless hunits hof)
 
 /-- 7.8: a request value of measures in literal units. -/
 theorem read_measures_spec

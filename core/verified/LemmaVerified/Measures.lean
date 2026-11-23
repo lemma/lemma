@@ -1,4 +1,5 @@
 import LemmaVerified.Folds
+import LemmaVerified.Orders
 
 /-! Measures (`core/src/measures.rs`). -/
 
@@ -156,53 +157,97 @@ theorem unit_alone_spec {p : Program} {family : Usize} {f : Family}
   rw [hr]
   rfl
 
-/-- The unit that an item of a request value is in. -/
-def itemUnit : GivenItem → Option Usize
-  | .Magnitude _ u => some u
-  | _ => none
-
 theorem givenUnits_list (is : alloc.vec.Vec GivenItem) :
-    givenUnits (.List is) = is.val.filterMap itemUnit := by
-  simp only [givenUnits]
-  congr 1
+    givenUnits (.List is) = is.val.flatMap itemUnits := rfl
+
+theorem add_end_unit_spec {p : Program} {family : Usize} {f : Family}
+    (hf : p.families.val[family.val]? = some f) (units : alloc.vec.Vec Usize) (e : GivenEnd)
+    (hu : ∀ u ∈ endUnits e, unitOf p family u ≠ none) (hl : units.val.length < Usize.max) :
+    measures.add_end_unit f units e
+      ⦃ r => r.val = (endUnits e).foldl (addUnit p family) units.val ⦄ := by
+  unfold measures.add_end_unit
+  cases e with
+  | Magnitude n u => exact add_unit_spec hf units (hu u (by simp [endUnits])) hl
+  | _ => simp [endUnits]
+
+theorem endUnits_length (e : GivenEnd) : (endUnits e).length ≤ 1 := by
+  cases e <;> simp [endUnits]
+
+theorem foldl_addUnit_length (p : Program) (family : Usize) (us all : List Usize) :
+    (us.foldl (addUnit p family) all).length ≤ all.length + us.length := by
+  induction us generalizing all with
+  | nil => simp
+  | cons u us ih =>
+    have h1 := ih (addUnit p family all u)
+    have h2 := addUnit_length p family all u
+    simp only [List.foldl_cons, List.length_cons]
+    omega
 
 theorem add_item_unit_spec {p : Program} {family : Usize} {f : Family}
     (hf : p.families.val[family.val]? = some f) (units : alloc.vec.Vec Usize) (i : GivenItem)
-    (hu : ∀ u, itemUnit i = some u → unitOf p family u ≠ none)
-    (hl : units.val.length < Usize.max) :
+    (hu : ∀ u ∈ itemUnits i, unitOf p family u ≠ none)
+    (hl : units.val.length + 1 < Usize.max) :
     measures.add_item_unit f units i
-      ⦃ r => r.val = (itemUnit i).toList.foldl (addUnit p family) units.val ⦄ := by
+      ⦃ r => r.val = (itemUnits i).foldl (addUnit p family) units.val ⦄ := by
   unfold measures.add_item_unit
   cases i with
-  | Magnitude n u => exact add_unit_spec hf units (hu u rfl) hl
-  | _ => simp [itemUnit]
+  | Magnitude n u => exact add_unit_spec hf units (hu u (by simp [itemUnits])) (by omega)
+  | Range a b =>
+    simp only [itemUnits, List.mem_append] at hu
+    simp only
+    step with add_end_unit_spec hf units a (fun u h => hu u (.inl h)) (by omega) as ⟨v, hv⟩
+    refine spec_mono (add_end_unit_spec hf v b (fun u h => hu u (.inr h)) ?_) fun r hr => ?_
+    · have h1 := foldl_addUnit_length p family (endUnits a) units.val
+      have h2 := endUnits_length a
+      rw [hv]
+      omega
+    · rw [hr, hv, itemUnits, List.foldl_append]
+  | _ => simp [itemUnits]
+
+theorem itemUnits_length (i : GivenItem) : (itemUnits i).length ≤ 2 := by
+  cases i with
+  | Range a b =>
+    have h1 := endUnits_length a
+    have h2 := endUnits_length b
+    simp only [itemUnits, List.length_append]
+    omega
+  | _ => simp [itemUnits]
+
+theorem flatMap_itemUnits_length (is : List GivenItem) :
+    (is.flatMap itemUnits).length ≤ 2 * is.length := by
+  induction is with
+  | nil => simp
+  | cons i is ih =>
+    have := itemUnits_length i
+    simp only [List.flatMap_cons, List.length_append, List.length_cons]
+    omega
 
 /-- The dynamic units that a request value is in. -/
 theorem given_units_spec {p : Program} {family : Usize} {f : Family}
     (hf : p.families.val[family.val]? = some f) (g : Given)
+    (hlen : ∀ is, g = .List is → 2 * is.val.length < Usize.max)
     (hu : ∀ u ∈ givenUnits g, unitOf p family u ≠ none) :
     measures.given_units f g ⦃ r => r.val = dynamicUnits p family (givenUnits g) ⦄ := by
   unfold measures.given_units
   cases g with
   | Rows ns => simp [givenUnits, dynamicUnits]
   | Item i =>
-    refine spec_mono (add_item_unit_spec hf _ i (fun u hi => hu u ?_) (by simp; scalar_tac)) fun r hr => ?_
-    · cases i <;> simp_all [itemUnit, givenUnits]
-    · rw [hr]
-      cases i <;> rfl
+    refine spec_mono (add_item_unit_spec hf _ i hu (by simp; scalar_tac)) fun r hr => ?_
+    rw [hr]
+    rfl
   | List is =>
+    have hmax := hlen is rfl
     rw [givenUnits_list] at hu ⊢
-    have hmax : is.val.length ≤ Usize.max := is.property
     have hloop := build_loop_spec (Slice.len (alloc.vec.Vec.deref is))
       (fun a i => measures.add_unit_at f a (alloc.vec.Vec.deref is) i)
-      (fun i a => a.val = dynamicUnits p family ((is.val.take i).filterMap itemUnit))
+      (fun i a => a.val = dynamicUnits p family ((is.val.take i).flatMap itemUnits))
       (alloc.vec.Vec.new Usize) (by simp [dynamicUnits]) (by
         intro a i hi ha
         have hi' : i.val < is.val.length := by simpa using hi
-        have hl : a.val.length < Usize.max := by
+        have hl : a.val.length + 1 < Usize.max := by
           rw [ha]
-          have h1 := dynamicUnits_length p family ((is.val.take i.val).filterMap itemUnit)
-          have h2 := List.length_filterMap_le itemUnit (is.val.take i.val)
+          have h1 := dynamicUnits_length p family ((is.val.take i.val).flatMap itemUnits)
+          have h2 := flatMap_itemUnits_length (is.val.take i.val)
           rw [List.length_take] at h2
           omega
         unfold measures.add_unit_at
@@ -211,10 +256,10 @@ theorem given_units_spec {p : Program} {family : Usize} {f : Family}
           rw [List.getElem?_eq_getElem hi', hg]
           simp
         refine spec_mono (add_item_unit_spec hf a g (fun u hiu => hu u ?_) hl) fun r hr => ?_
-        · exact List.mem_filterMap.mpr ⟨g, List.mem_of_getElem? hge, hiu⟩
-        · rw [hr, ha, take_next hge, List.filterMap_append, dynamicUnits_eq, dynamicUnits_eq,
+        · exact List.mem_flatMap.mpr ⟨g, List.mem_of_getElem? hge, hiu⟩
+        · rw [hr, ha, take_next hge, List.flatMap_append, dynamicUnits_eq, dynamicUnits_eq,
             List.foldl_append]
-          cases g <;> rfl)
+          simp)
       (fun a i => measures.list_units_loop.body f (alloc.vec.Vec.deref is) a i) (fun _ _ => rfl)
     simp only [measures.list_units, measures.list_units_loop]
     refine spec_mono hloop fun r hr => ?_
@@ -342,8 +387,9 @@ theorem scale_terms_spec {p : Program} {family : Usize} {f : Family}
 
 /-- The scales that are read of a family: a number within the limit for every unit. -/
 structure ScalesOk (p : Program) (family : Usize) (s : measures.Scales) : Prop where
-  family : p.families.val[family.val]? = some s.family
-  typed : FamilyTyped p s.family
+  families : s.families.val = p.families.val
+  ofFamily : s.family = family
+  typed : ∀ f, p.families.val[family.val]? = some f → FamilyTyped p f
   length : s.values.val.length = s.units.val.length
   numbers : ∀ v ∈ s.values.val, ∃ q, v = .Item (.Number q) ∧ Exact q
 
@@ -444,14 +490,24 @@ theorem scale_of_spec {p : Program} {family : Usize} {s : measures.Scales}
     measures.scale_of s u ⦃ q => Exact q ∧
       rational q = scaleOf p family s.units.val (s.values.val.map val) u ⦄ := by
   obtain ⟨unit, hunit, hd⟩ := hu
-  unfold measures.scale_of
-  step with unit_at_spec hs.family (u := u) (by rw [hunit]; simp) as ⟨r, hr⟩
+  obtain ⟨f, hf⟩ : ∃ f, p.families.val[family.val]? = some f := by
+    cases hf : p.families.val[family.val]? with
+    | none => simp [unitOf, hf] at hunit
+    | some f => exact ⟨f, rfl⟩
+  unfold measures.scale_of measures.unit_scale
+  have hf' := hf
+  rw [← hs.families, ← hs.ofFamily] at hf'
+  obtain ⟨hfl, hfe⟩ := List.getElem?_eq_some_iff.mp hf'
+  step as ⟨g, hg⟩
+  rw [hfe] at hg
+  subst hg
+  step with unit_at_spec hf (u := u) (by rw [hunit]; simp) as ⟨r, hr⟩
   rw [hunit] at hr
   cases hr
-  have hm : unit ∈ s.family.units.val := by
-    rw [unitOf_eq hs.family] at hunit
+  have hm : unit ∈ g.units.val := by
+    rw [unitOf_eq hf] at hunit
     exact List.mem_of_getElem? hunit
-  have ht := hs.typed unit hm
+  have ht := hs.typed g hf unit hm
   unfold scaleOf
   rw [hunit]
   cases hsc : unit.scale with
@@ -515,7 +571,7 @@ theorem in_unit_spec (U : Universe) {p : Program} {family : Usize} {s : measures
       refine ⟨wf_value U _, fun v hv' => ?_, ?_⟩
       · cases hv'
         exact ⟨_, rfl, rfl, rfl, (exact_iff r).mpr hr⟩
-      · simp only [out, val, item, rational_eq r, hv]
+      · simp only [out, val, item, measureVal, rational_eq r, hv]
     | TooLarge =>
       have hfit : ¬ Fits (rational n * rational q) := fun hx => he (fits_iff.mp hx)
       rw [ite_eq_right hfit]
@@ -578,35 +634,237 @@ theorem magnitude_in_spec (U : Universe) {p : Program} {family : Usize} {s : mea
 
 /-! ## Request values (7.8) -/
 
-/-- An item of a request value is a number within the limit in a unit whose scale is read. -/
-def ItemScaled (p : Program) (family : Usize) (units : List Usize) (i : GivenItem) : Prop :=
-  ∃ n u, i = .Magnitude n u ∧ Exact n ∧ ScaleRead p family units u
+/-- How a request value is read, with scales that are read. -/
+noncomputable def readerOf (p : Program) (s : measures.Scales) (r : measures.Reader) : Reader :=
+  ⟨r.sized.family, r.sized.owner, scaleOf p s.family s.units.val (s.values.val.map val), r.offset⟩
 
-/-- A request value is of measures in units whose scales are read. -/
-def GivenScaled (p : Program) (family : Usize) (units : List Usize) : Given → Prop
-  | .Item i => ItemScaled p family units i
-  | .List is => ∀ i ∈ is.val, ItemScaled p family units i
-  | .Rows _ => False
+/-- What is known where a request value of a type is read: its measures are of the family and the
+owner, and the scales of their units are read. -/
+structure ReadsAs (p : Program) (frames : List Frame) (s : measures.Scales) (r : measures.Reader)
+    (units : List Usize) (T : Base) : Prop where
+  scales : ScalesOk p r.sized.family s
+  offset : Calendar.ValidOffset r.offset.val
+  family : ∀ m, baseMeasure T = some m → m.family = r.sized.family
+  owner : ∀ m, baseMeasure T = some m → OwnerIs p frames r.sized.owner m.owned
+  read : ∀ u ∈ units, ScaleRead p r.sized.family s.units.val u
 
-/-- A value of the measures of a request value. -/
-def GivenValue (sized : measures.Sized) (g : Given) (v : Value) : Prop :=
-  match g with
-  | .Item _ => ∃ m : Measure, v = .Item (.Measure m) ∧ m.family = sized.family ∧
-      m.owner = sized.owner ∧ Exact m.magnitude
-  | .List is => ∃ es : alloc.vec.Vec Element, v = .List es ∧ es.val.length = is.val.length ∧
-      ∀ e ∈ es.val, ∃ m : Measure, e = .Ready (.Measure m) ∧ m.family = sized.family ∧
-        m.owner = sized.owner ∧ Exact m.magnitude
-  | .Rows _ => False
+/-- An outcome that is an item of a type, or any veto. -/
+def ItemOutcome (p : Program) (frames : List Frame) (T : Base) (o : Outcome) : Prop :=
+  ∀ v, o = .Value v → ∃ i, v = .Item i ∧ ∀ n, ItemIs p frames n i T
 
-theorem given_outcome_spec (U : Universe) {p : Program} {family : Usize} {s : measures.Scales}
-    (hs : ScalesOk p family s) (sized : measures.Sized) {i : GivenItem}
-    (hi : ItemScaled p family s.units.val i) :
-    measures.given_outcome s sized i ⦃ o => WfOutcome U o ∧ SizedOutcome sized o ∧
-      out o = givenItem sized.family sized.owner
-        (scaleOf p family s.units.val (s.values.val.map val)) i ⦄ := by
-  obtain ⟨n, u, rfl, hn, hu⟩ := hi
+theorem measures_item_spec {p : Program} {frames : List Frame} {T : Base} {i : Item}
+    (h : ∀ n, ItemIs p frames n i T) (U : Universe) : measures.item i
+      ⦃ o => WfOutcome U o ∧ ItemOutcome p frames T o ∧ out o = .value (item i) ⦄ := by
+  unfold measures.item
+  rw [spec_ok]
+  refine ⟨wf_value U _, fun v hv => ?_, rfl⟩
+  cases hv
+  exact ⟨i, rfl, h⟩
+
+theorem SizedOutcome.item {p : Program} {frames : List Frame} {sized : measures.Sized}
+    {o : Outcome} {m : MeasureType} (h : SizedOutcome sized o) (hf : m.family = sized.family)
+    (ho : OwnerIs p frames sized.owner m.owned) : ItemOutcome p frames (.Measure m) o := by
+  intro v hv
+  obtain ⟨x, rfl, h1, h2, h3⟩ := h v hv
+  exact ⟨_, rfl, fun n => .measure (h1.trans hf.symm) h3 (by rw [h2]; exact ho)⟩
+
+/-- 3.4: a date in the offset of the request. -/
+theorem placed_date_spec (w : WrittenDate) (offset : I64) (hw : Calendar.ValidDate w.date)
+    (ho : Calendar.ValidOffset offset.val) : dates.placed_date w offset
+      ⦃ d => d = placedDate w offset ∧ Calendar.ValidDate d ⦄ := by
+  unfold dates.placed_date placedDate
+  split_ifs with h
+  · rw [spec_ok]
+    exact ⟨rfl, hw⟩
+  · unfold dates.in_offset
+    obtain ⟨h1, h2, -⟩ := hw
+    cases hd : w.date with
+    | Day day o =>
+      rw [hd] at h1 h2
+      rw [spec_ok]
+      exact ⟨rfl, h1, h2, ho⟩
+    | Instant micros o =>
+      rw [hd] at h1 h2
+      rw [spec_ok]
+      exact ⟨rfl, h1, h2, ho⟩
+
+/-- 3.4: a time in the offset of the request. -/
+theorem placed_time_spec (w : WrittenTime) (offset : I64) (hw : Calendar.ValidTime w.time)
+    (ho : Calendar.ValidOffset offset.val) : dates.placed_time w offset
+      ⦃ t => t = placedTime w offset ∧ Calendar.ValidTime t ⦄ := by
+  unfold dates.placed_time placedTime
+  split_ifs with h
+  · rw [spec_ok]
+    exact ⟨rfl, hw⟩
+  · rw [spec_ok]
+    exact ⟨rfl, hw.low, hw.high, ho⟩
+
+/-- 7.8: an end of a request range. -/
+theorem given_end_spec (U : Universe) {p : Program} {frames : List Frame} {s : measures.Scales}
+    {r : measures.Reader} {e : GivenEnd} {x : EndType}
+    (h : ReadsAs p frames s r (endUnits e) (.Range x)) (he : EndShape p e x) :
+    measures.given_end s r e ⦃ o => WfOutcome U o ∧ ItemOutcome p frames (endBase x) o ∧
+      out o = givenEnd (readerOf p s r) e ⦄ := by
+  unfold measures.given_end
+  cases he with
+  | number hx =>
+    simp only [rational_clone_eq, Std.bind_ok]
+    exact measures_item_spec (fun n => .number rfl hx) U
+  | ratio hx =>
+    simp only [rational_clone_eq, Std.bind_ok]
+    exact measures_item_spec (fun n => .ratio rfl hx) U
+  | date hd =>
+    simp only
+    step with placed_date_spec _ _ hd h.offset as ⟨d, hde, hdv⟩
+    refine spec_mono (measures_item_spec (T := .Date) (frames := frames) (p := p) (fun n => .date rfl hdv) U) fun o ho => ?_
+    exact ⟨ho.1, ho.2.1, by rw [ho.2.2, hde]; rfl⟩
+  | time ht =>
+    simp only
+    step with placed_time_spec _ _ ht h.offset as ⟨t, hte, htv⟩
+    refine spec_mono (measures_item_spec (T := .Time) (frames := frames) (p := p) (fun n => .time rfl htv) U) fun o ho => ?_
+    exact ⟨ho.1, ho.2.1, by rw [ho.2.2, hte]; rfl⟩
+  | @magnitude q u m hx hu =>
+    refine spec_mono (in_unit_spec U h.scales r.sized hx (h.read u (by simp [endUnits])))
+      fun o ho => ⟨ho.1, ho.2.1.item (h.family m rfl) (h.owner m rfl), ?_⟩
+    rw [ho.2.2, givenEnd, readerOf, h.scales.ofFamily]
+
+/-- The ends of ranges of a type are in an order, when they have one. -/
+theorem comparable_ends {p : Program} {frames : List Frame} {n : Nat} {a b : Item} {x : EndType}
+    (ha : ItemIs p frames n a (endBase x)) (hb : ItemIs p frames n b (endBase x)) :
+    Comparable a b := by
+  cases x <;> cases ha <;> cases hb <;>
+    first
+      | exact .number ‹_› ‹_›
+      | exact .ratio ‹_› ‹_›
+      | exact .date ‹_› ‹_›
+      | exact .time
+      | exact .measure ‹_› ‹_›
+      | simp_all [baseKind, endBase]
+
+theorem compareVals_swap (a b : Val) :
+    compareVals b a = (compareVals a b).map Ordering.swap := by
+  have h1 : ∀ x y : ℚ, (compare x y).swap = compare y x :=
+    fun _ _ => Std.OrientedOrd.eq_swap.symm
+  have h2 : ∀ x y : Int, (compare x y).swap = compare y x :=
+    fun _ _ => Std.OrientedOrd.eq_swap.symm
+  cases a <;> cases b <;> simp only [compareVals, Option.map_none, Option.map_some, h1, h2]
+  split_ifs <;> simp_all
+
+theorem end_of_spec {p : Program} {frames : List Frame} {n : Nat} {i : Item} {x : EndType}
+    (h : ItemIs p frames n i (endBase x)) :
+    primitives.end_of i ⦃ e => endItem e = i ⦄ := by
+  unfold primitives.end_of
+  cases x <;> cases h <;> simp_all [baseKind, endBase, rational_clone_eq, measure_clone, endItem]
+
+theorem range_ordered_spec {p : Program} {frames : List Frame} {a b : Item} {x : EndType}
+    (ha : ∀ n, ItemIs p frames n a (endBase x)) (hb : ∀ n, ItemIs p frames n b (endBase x))
+    {o : Ordering} (ho : compareVals (item a) (item b) = some o) (hne : o ≠ .gt) (U : Universe) :
+    primitives.range a b ⦃ r => WfOutcome U r ∧ ItemOutcome p frames (.Range x) r ∧
+      out r = .value (.range (item a) (item b)) ⦄ := by
+  unfold primitives.range
+  step with end_of_spec (ha 0) as ⟨l, hl⟩
+  step with end_of_spec (hb 0) as ⟨u, hu⟩
+  refine ⟨wf_value U _, fun v hv => ?_, ?_⟩
+  · cases hv
+    refine ⟨_, rfl, fun n => .range (by rw [hl]; exact ha n) (by rw [hu]; exact hb n) ⟨o, ?_, hne⟩⟩
+    rw [← item_endItem, ← item_endItem, hl, hu]
+    exact ho
+  · rw [← hl, ← hu, item_endItem, item_endItem]
+    rfl
+
+/-- 7.12: the range of two items of the type of its ends. -/
+theorem range_items_spec {p : Program} {frames : List Frame} {a b : Item} {x : EndType}
+    (ha : ∀ n, ItemIs p frames n a (endBase x)) (hb : ∀ n, ItemIs p frames n b (endBase x))
+    (U : Universe) :
+    primitives.range_of a b ⦃ r => WfOutcome U r ∧ ItemOutcome p frames (.Range x) r ∧
+      out r = rangeOut (.value (item a)) (.value (item b)) ⦄ := by
+  unfold primitives.range_of
+  step with compare_items_spec (comparable_ends (ha 0) (hb 0)) as ⟨o, ho⟩
+  have happ : rangeOut (.value (item a)) (.value (item b)) =
+      match compareVals (item a) (item b) with
+      | none => .veto (.computation .NoOrdering)
+      | some .gt => .value (.range (item b) (item a))
+      | some _ => .value (.range (item a) (item b)) := by
+    simp only [rangeOut, applyDates, Option.getD_some]
+    rfl
+  rw [happ, ← ho]
+  cases o with
+  | none =>
+    simp only [Option.map_none, primitives.veto, spec_ok]
+    exact ⟨wf_computation U _, fun v hv => by simp at hv, rfl⟩
+  | some o =>
+    rw [Option.map_some] at ho
+    cases o with
+    | Less => exact range_ordered_spec ha hb ho.symm (by simp [orderingOf]) U
+    | Equal => exact range_ordered_spec ha hb ho.symm (by simp [orderingOf]) U
+    | Greater =>
+      refine range_ordered_spec hb ha (o := .lt) ?_ (by simp) U
+      rw [compareVals_swap, ← ho]
+      rfl
+
+/-- The range of two ends, or the first veto. -/
+theorem given_range_spec {U : Universe} {p : Program} {frames : List Frame} {a b : Outcome}
+    {x : EndType} (ha : WfOutcome U a ∧ ItemOutcome p frames (endBase x) a)
+    (hb : WfOutcome U b ∧ ItemOutcome p frames (endBase x) b) :
+    measures.given_range a b ⦃ r => WfOutcome U r ∧ ItemOutcome p frames (.Range x) r ∧
+      out r = rangeOut (out a) (out b) ⦄ := by
+  unfold measures.given_range measures.range_to
+  cases a with
+  | Veto r =>
+    simp only [spec_ok]
+    exact ⟨ha.1, fun v hv => by simp at hv, by simp [out, rangeOut]⟩
+  | Value v =>
+    obtain ⟨i, rfl, hi⟩ := ha.2 v rfl
+    cases b with
+    | Veto r =>
+      simp only [spec_ok]
+      exact ⟨hb.1, fun v hv => by simp at hv, by simp [out, rangeOut]⟩
+    | Value w =>
+      obtain ⟨j, rfl, hj⟩ := hb.2 w rfl
+      exact range_items_spec hi hj U
+
+/-- 7.8: a request value that is no list. -/
+theorem given_outcome_spec (U : Universe) {p : Program} {frames : List Frame} {s : measures.Scales}
+    {r : measures.Reader} {i : GivenItem} {T : Base}
+    (h : ReadsAs p frames s r (itemUnits i) T) (hi : ItemShape p i T) :
+    measures.given_outcome s r i ⦃ o => WfOutcome U o ∧ ItemOutcome p frames T o ∧
+      out o = givenItem (readerOf p s r) i ⦄ := by
   unfold measures.given_outcome
-  exact in_unit_spec U hs sized hn hu
+  cases hi with
+  | boolean hk => exact measures_item_spec (fun n => .boolean hk) U
+  | number hk hx =>
+    simp only [rational_clone_eq, Std.bind_ok]
+    exact measures_item_spec (fun n => .number hk hx) U
+  | ratio hk hx =>
+    simp only [rational_clone_eq, Std.bind_ok]
+    exact measures_item_spec (fun n => .ratio hk hx) U
+  | text hk =>
+    simp only [text_clone, Std.bind_ok]
+    exact measures_item_spec (fun n => .text hk) U
+  | date hk hd =>
+    simp only
+    step with placed_date_spec _ _ hd h.offset as ⟨d, hde, hdv⟩
+    refine spec_mono (measures_item_spec (p := p) (frames := frames) (fun n => .date hk hdv) U) fun o ho => ?_
+    exact ⟨ho.1, ho.2.1, by rw [ho.2.2, hde]; rfl⟩
+  | time hk ht =>
+    simp only
+    step with placed_time_spec _ _ ht h.offset as ⟨t, hte, htv⟩
+    refine spec_mono (measures_item_spec (p := p) (frames := frames) (fun n => .time hk htv) U) fun o ho => ?_
+    exact ⟨ho.1, ho.2.1, by rw [ho.2.2, hte]; rfl⟩
+  | @magnitude q u m hx hu =>
+    refine spec_mono (in_unit_spec U h.scales r.sized hx (h.read u (by simp [itemUnits])))
+      fun o ho => ⟨ho.1, ho.2.1.item (h.family m rfl) (h.owner m rfl), ?_⟩
+    rw [ho.2.2, givenItem, readerOf, h.scales.ofFamily]
+  | @range a b x ha hb =>
+    simp only
+    have hl : ReadsAs p frames s r (endUnits a) (.Range x) :=
+      ⟨h.scales, h.offset, h.family, h.owner, fun u hu => h.read u (by simp [itemUnits, hu])⟩
+    have hr : ReadsAs p frames s r (endUnits b) (.Range x) :=
+      ⟨h.scales, h.offset, h.family, h.owner, fun u hu => h.read u (by simp [itemUnits, hu])⟩
+    step with given_end_spec U hl ha as ⟨o, ho1, ho2, ho3⟩
+    step with given_end_spec U hr hb as ⟨o', ho1', ho2', ho3'⟩
+    refine spec_mono (given_range_spec ⟨ho1, ho2⟩ ⟨ho1', ho2'⟩) fun q hq => ?_
+    exact ⟨hq.1, hq.2.1, by rw [hq.2.2, ho3, ho3']; rfl⟩
 
 /-- The reason of an outcome that is a veto. -/
 def vetoOf : Out → Option Why
@@ -622,27 +880,26 @@ theorem listOut_veto {outs : List Out} {r : Why} (h : outs.findSome? vetoOf = so
   rw [h]
 
 /-- The elements of a request list so far, or the first veto. -/
-def ReadsTo (U : Universe) (sized : measures.Sized) (outs : List Out) : measures.Reading → Prop
+def ReadsTo (U : Universe) (p : Program) (frames : List Frame) (T : Base) (outs : List Out) :
+    measures.Reading → Prop
   | .Veto r => WfOutcome U (.Veto r) ∧ outs.findSome? vetoOf = some (why r)
-  | .Elements es => ∃ ms : List Measure, es.val = ms.map (fun m => .Ready (.Measure m)) ∧
-      outs = (ms.map fun m => item (.Measure m)).map Out.value ∧
-      ∀ m ∈ ms, m.family = sized.family ∧ m.owner = sized.owner ∧ Exact m.magnitude
+  | .Elements es => ∃ is : List Item, es.val = is.map .Ready ∧
+      outs = (is.map item).map Out.value ∧ ∀ i ∈ is, ∀ n, ItemIs p frames n i T
 
-theorem add_given_measure_spec (U : Universe) {p : Program} {family : Usize}
-    {s : measures.Scales} (hs : ScalesOk p family s) (sized : measures.Sized)
-    (items : Slice GivenItem) (hi : ∀ i ∈ items.val, ItemScaled p family s.units.val i)
+theorem add_given_value_spec (U : Universe) {p : Program} {frames : List Frame}
+    {s : measures.Scales} {r : measures.Reader} {T : Base} (items : Slice GivenItem)
     {reading : measures.Reading} {i : Usize} {g : GivenItem} (hg : items.val[i.val]? = some g)
-    {outs : List Out} (h : ReadsTo U sized outs reading) (hl : outs.length < Usize.max) :
-    measures.add_given s sized items reading i ⦃ r => ReadsTo U sized (outs ++
-      [givenItem sized.family sized.owner
-        (scaleOf p family s.units.val (s.values.val.map val)) g]) r ⦄ := by
+    (hr : ReadsAs p frames s r (itemUnits g) T) (hi : ItemShape p g T)
+    {outs : List Out} (h : ReadsTo U p frames T outs reading) (hl : outs.length < Usize.max) :
+    measures.add_given s r items reading i ⦃ q =>
+      ReadsTo U p frames T (outs ++ [givenItem (readerOf p s r) g]) q ⦄ := by
   unfold measures.add_given
   cases reading with
   | Veto r =>
     rw [spec_ok]
     exact ⟨h.1, by rw [List.findSome?_append, h.2]; rfl⟩
   | Elements es =>
-    obtain ⟨ms, h1, h2, h3⟩ := h
+    obtain ⟨is, h1, h2, h3⟩ := h
     have hlt : i.val < items.val.length := (List.getElem?_eq_some_iff.mp hg).1
     simp only
     step as ⟨g', hg'⟩
@@ -650,7 +907,7 @@ theorem add_given_measure_spec (U : Universe) {p : Program} {family : Usize}
       rw [List.getElem?_eq_getElem hlt, ← hg'] at hg
       exact Option.some.inj hg
     subst this
-    step with given_outcome_spec U hs sized (hi _ (List.mem_of_getElem? hg)) as ⟨o, ho1, ho2, ho3⟩
+    step with given_outcome_spec U hr hi as ⟨o, ho1, ho2, ho3⟩
     rw [← ho3]
     unfold measures.add_outcome
     cases o with
@@ -665,14 +922,14 @@ theorem add_given_measure_spec (U : Universe) {p : Program} {family : Usize}
       rw [List.findSome?_append, hnone]
       rfl
     | Value v =>
-      obtain ⟨m, rfl, hm1, hm2, hm3⟩ := ho2 v rfl
+      obtain ⟨m, rfl, hm⟩ := ho2 v rfl
       have hlen : es.val.length < Usize.max := by
         rw [h2] at hl
         rw [h1]
         simpa using hl
       simp only [measures.with_element]
       step as ⟨es', hes'⟩
-      refine ⟨ms ++ [m], ?_, ?_, ?_⟩
+      refine ⟨is ++ [m], ?_, ?_, ?_⟩
       · rw [hes', h1, List.map_append]
         rfl
       · rw [h2, List.map_append, List.map_append]
@@ -681,151 +938,143 @@ theorem add_given_measure_spec (U : Universe) {p : Program} {family : Usize}
         rcases List.mem_append.mp hx with hx | hx
         · exact h3 x hx
         · rw [List.mem_singleton.mp hx]
-          exact ⟨hm1, hm2, hm3⟩
+          exact hm
 
-/-- 7.8: a request value of measures. -/
-theorem given_measures_spec (U : Universe) {p : Program} {family : Usize} {s : measures.Scales}
-    (hs : ScalesOk p family s) (sized : measures.Sized) {g : Given}
-    (hg : GivenScaled p family s.units.val g) :
-    measures.given s sized g ⦃ o => WfOutcome U o ∧
-      (∀ v, o = .Value v → GivenValue sized g v) ∧
-      out o = givenOut sized.family sized.owner
-        (scaleOf p family s.units.val (s.values.val.map val)) g ⦄ := by
+/-- 7.8: a request value of a type, but for rows. -/
+theorem given_value_spec (U : Universe) {p : Program} {frames : List Frame} {key : Key}
+    {s : measures.Scales} {r : measures.Reader} {g : Given} {T : Ty}
+    (h : ReadsAs p frames s r (givenUnits g) T.base) (hg : Shape p g T)
+    (hrows : ∀ ns, g ≠ .Rows ns) :
+    measures.given s r g ⦃ o => WfOutcome U o ∧ OutcomeIs p frames key o T ∧
+      out o = givenOut (readerOf p s r) g ⦄ := by
   unfold measures.given
-  cases g with
-  | Rows ns => exact absurd hg id
-  | Item i =>
-    refine spec_mono (given_outcome_spec U hs sized hg) ?_
-    rintro o ⟨h1, h2, h3⟩
-    exact ⟨h1, h2, h3⟩
-  | List is =>
+  cases hg with
+  | rows => exact absurd rfl (hrows _)
+  | @item i T hl hi =>
+    refine spec_mono (given_outcome_spec U h hi) fun o ho => ⟨ho.1, fun v hv => ?_, ho.2.2⟩
+    obtain ⟨j, rfl, hj⟩ := ho.2.1 v hv
+    exact .item hl (hj _)
+  | @list is T hl hrow hinst hlen hi =>
     have hmax : is.val.length ≤ Usize.max := is.property
     have hloop := build_loop_spec (Slice.len (alloc.vec.Vec.deref is))
-      (fun a i => measures.add_given s sized (alloc.vec.Vec.deref is) a i)
-      (fun i a => ReadsTo U sized ((is.val.take i).map (givenItem sized.family sized.owner
-        (scaleOf p family s.units.val (s.values.val.map val)))) a)
+      (fun a i => measures.add_given s r (alloc.vec.Vec.deref is) a i)
+      (fun i a => ReadsTo U p frames T.base
+        ((is.val.take i).map (givenItem (readerOf p s r))) a)
       (.Elements (alloc.vec.Vec.new Element)) ⟨[], by simp, by simp, by simp⟩ (by
-        intro a i hi ha
-        have hi' : i.val < is.val.length := by simpa using hi
+        intro a i hlt ha
+        have hi' : i.val < is.val.length := by simpa using hlt
         have hge : is.val[i.val]? = some is.val[i.val] := List.getElem?_eq_getElem hi'
-        have hstep := add_given_measure_spec U hs sized (alloc.vec.Vec.deref is)
-          (by rw [deref_val]; exact hg) (i := i) (g := is.val[i.val])
-          (by rw [deref_val]; exact hge) ha (by
+        have hm := List.getElem_mem hi'
+        have hstep := add_given_value_spec U (p := p) (frames := frames) (s := s) (r := r)
+          (alloc.vec.Vec.deref is) (i := i) (g := is.val[i.val])
+          (by rw [deref_val]; exact hge)
+          ⟨h.scales, h.offset, h.family, h.owner,
+            fun u hu => h.read u (List.mem_flatMap.mpr ⟨_, hm, hu⟩)⟩ (hi _ hm) ha (by
             rw [List.length_map, List.length_take]
             omega)
-        refine spec_mono hstep fun r hr => ?_
+        refine spec_mono hstep fun q hq => ?_
         rw [take_next hge, List.map_append]
-        exact hr)
-      (fun a i => measures.read_list_loop.body s.family s.units s.values sized
+        exact hq)
+      (fun a i => measures.read_list_loop.body s.families s.family s.units s.values r
         (alloc.vec.Vec.deref is) a i) (fun _ _ => rfl)
     simp only [measures.given_list, measures.read_list, measures.read_list_loop]
-    step with hloop as ⟨r, hr⟩
-    have hr' : ReadsTo U sized (is.val.map (givenItem sized.family sized.owner
-        (scaleOf p family s.units.val (s.values.val.map val)))) r := by simpa using hr
-    cases r with
+    step with hloop as ⟨q, hq⟩
+    have hq' : ReadsTo U p frames T.base (is.val.map (givenItem (readerOf p s r))) q := by
+      simpa using hq
+    cases q with
     | Veto r =>
       rw [spec_ok]
-      refine ⟨hr'.1, fun v hv => by simp at hv, ?_⟩
-      rw [givenOut, listOut_veto hr'.2]
+      refine ⟨hq'.1, fun v hv => by simp at hv, ?_⟩
+      rw [givenOut, listOut_veto hq'.2]
       rfl
     | Elements es =>
-      obtain ⟨ms, h1, h2, h3⟩ := hr'
+      obtain ⟨ms, h1, h2, h3⟩ := hq'
       rw [spec_ok]
       refine ⟨wf_value U _, fun v hv => ?_, ?_⟩
       · cases hv
-        refine ⟨es, rfl, ?_, fun e he => ?_⟩
+        refine .list hl ?_ fun e he => ?_
         · have := congrArg List.length h2
-          rw [h1]
-          simpa using this.symm
+          simp only [List.length_map] at this
+          rw [h1, List.length_map]
+          omega
         · rw [h1] at he
           obtain ⟨m, hm, rfl⟩ := List.mem_map.mp he
-          exact ⟨m, rfl, h3 m hm⟩
+          exact .ready (h3 m hm _)
       · rw [givenOut, h2, listOut_values]
         simp only [out, val, h1, List.map_map]
         rfl
 
+/-- 7.2: the units that an end of a request range is in. -/
+theorem endShape_units {p : Program} {e : GivenEnd} {x : EndType} (h : EndShape p e x)
+    {m : MeasureType} (hm : baseMeasure (.Range x) = some m) :
+    ∀ u ∈ endUnits e, UnitOfType p m u := by
+  intro u hu
+  cases h with
+  | magnitude hx hu' =>
+    obtain rfl := Option.some.inj hm
+    rw [List.mem_singleton.mp hu]
+    exact hu'
+  | _ => simp [endUnits] at hu
+
+theorem itemShape_units {p : Program} {i : GivenItem} {T : Base} (h : ItemShape p i T)
+    {m : MeasureType} (hm : baseMeasure T = some m) : ∀ u ∈ itemUnits i, UnitOfType p m u := by
+  intro u hu
+  cases h with
+  | magnitude hx hu' =>
+    obtain rfl := Option.some.inj hm
+    rw [List.mem_singleton.mp hu]
+    exact hu'
+  | range ha hb =>
+    rcases List.mem_append.mp hu with hu | hu
+    · exact endShape_units ha hm u hu
+    · exact endShape_units hb hm u hu
+  | _ => simp [itemUnits] at hu
+
 /-- 7.2: the units that a request value of a measure type is in. -/
 theorem shape_units {p : Program} {g : Given} {T : Ty} {m : MeasureType} (h : Shape p g T)
     (hm : measureOf T = some m) : ∀ u ∈ givenUnits g, UnitOfType p m u := by
-  have hb : T.base = .Measure m := by
-    unfold measureOf at hm
-    split at hm
-    · next h => rw [h, Option.some.inj hm]
-    · simp at hm
   intro u hu
   cases h with
-  | @item i T hl hi =>
-    rw [hb] at hi
-    cases hi with
-    | magnitude hx hu' =>
-      rw [List.mem_singleton.mp hu]
-      exact hu'
-    | _ => simp [givenUnits] at hu
-  | @list is T hl hk hlen hi =>
-    rw [givenUnits_list] at hu
-    obtain ⟨i, hmi, hiu⟩ := List.mem_filterMap.mp hu
-    have hi' := hi i hmi
-    rw [hb] at hi'
-    cases hi' with
-    | magnitude hx hu' =>
-      cases hiu
-      exact hu'
-    | _ => simp [itemUnit] at hiu
+  | item hl hi => exact itemShape_units hi hm u hu
+  | list hl hrow hinst hlen hi =>
+    obtain ⟨i, hmi, hiu⟩ := List.mem_flatMap.mp hu
+    exact itemShape_units (hi i hmi) hm u hiu
   | rows => simp [givenUnits] at hu
 
-/-- 7.2: a request value of the shape of a measure type, whose scales are read. -/
-theorem givenScaled_of_shape {p : Program} {g : Given} {T : Ty} {m : MeasureType}
-    {units : List Usize} (h : Shape p g T) (hm : measureOf T = some m)
-    (hu : ∀ u ∈ givenUnits g, ScaleRead p m.family units u) (hr : ∀ ns, g ≠ .Rows ns) :
-    GivenScaled p m.family units g := by
-  have hb : T.base = .Measure m := by
-    unfold measureOf at hm
-    split at hm
-    · next h => rw [h, Option.some.inj hm]
-    · simp at hm
-  cases h with
-  | @item i T hl hi =>
-    rw [hb] at hi
+/-- 7.2: a request value of the shape of a type of no measures is in no units. -/
+theorem shape_unitless {p : Program} {g : Given} {T : Ty} (h : Shape p g T)
+    (hm : measureOf T = none) : givenUnits g = [] := by
+  have hend : ∀ e x, EndShape p e x → baseMeasure (.Range x) = none → endUnits e = [] := by
+    intro e x he hx
+    cases he with
+    | magnitude => simp [baseMeasure] at hx
+    | _ => rfl
+  have hitem : ∀ i, ItemShape p i T.base → itemUnits i = [] := by
+    intro i hi
+    rw [← baseMeasure_base] at hm
+    generalize T.base = b at hm hi
     cases hi with
-    | boolean hk => simp [baseKind] at hk
-    | number hk => simp [baseKind] at hk
-    | ratio hk => simp [baseKind] at hk
-    | magnitude hx hu' => exact ⟨_, _, rfl, hx, hu _ (by simp [givenUnits])⟩
-  | @list is T hl hk hlen hi =>
-    intro i hmi
-    have hi' := hi i hmi
-    rw [hb] at hi'
-    cases hi' with
-    | boolean hk => simp [baseKind] at hk
-    | number hk => simp [baseKind] at hk
-    | ratio hk => simp [baseKind] at hk
-    | magnitude hx hu' =>
-      refine ⟨_, _, rfl, hx, hu _ ?_⟩
-      rw [givenUnits_list]
-      exact List.mem_filterMap.mpr ⟨_, hmi, rfl⟩
-  | rows => exact absurd rfl (hr _)
+    | magnitude => simp [baseMeasure] at hm
+    | range ha hb => rw [itemUnits, hend _ _ ha hm, hend _ _ hb hm]; rfl
+    | _ => rfl
+  cases h with
+  | item hl hi => exact hitem _ hi
+  | list hl hrow hinst hlen hi =>
+    rw [givenUnits_list, List.flatMap_eq_nil_iff]
+    exact fun i hmi => hitem i (hi i hmi)
+  | rows => rfl
 
-/-- A value of the measures of a request value is of the type of the shape. -/
-theorem GivenValue.valueIs {p : Program} {frames : List Frame} {key : Key} {g : Given} {T : Ty}
-    {m : MeasureType} {sized : measures.Sized} {v : Value} (h : GivenValue sized g v)
-    (hs : Shape p g T) (hm : measureOf T = some m) (hf : sized.family = m.family)
-    (ho : OwnerIs p frames sized.owner m.owned) : ValueIs p frames key v T := by
-  have hb : T.base = .Measure m := by
-    unfold measureOf at hm
-    split at hm
-    · next h => rw [h, Option.some.inj hm]
-    · simp at hm
-  cases hs with
-  | item hl hi =>
-    obtain ⟨x, rfl, h1, h2, h3⟩ := h
-    exact measure_valueIs ⟨hl, hb⟩ (h1.trans hf) h3 (by rw [h2]; exact ho)
-  | list hl hk hlen hi =>
-    obtain ⟨es, rfl, h1, h2⟩ := h
-    refine .list hl (by omega) fun e he => ?_
-    obtain ⟨x, rfl, hx1, hx2, hx3⟩ := h2 e he
-    rw [hb]
-    exact .ready (.measure (hx1.trans hf) hx3 (by rw [hx2]; exact ho))
-  | rows => exact absurd h id
+/-- A request value of the shape of a measure type is of no rows. -/
+theorem shape_measure {p : Program} {g : Given} {T : Ty} {m : MeasureType} (h : Shape p g T)
+    (hm : measureOf T = some m) : ∀ ns, g ≠ .Rows ns := by
+  rintro ns rfl
+  cases h with
+  | rows hr =>
+    unfold rowDefinition at hr
+    split at hr
+    · next hb => simp [measureOf, hb] at hm
+    · next hb => simp [measureOf, hb] at hm
+    · exact hr rfl
 
 /-! ## Primitives whose result is a measure (7.11) -/
 
@@ -883,17 +1132,32 @@ theorem NumericTerm.base {p : Program} {e : Usize} (h : NumericTerm p e) :
   · exact ⟨_, .inl rfl, .inl h⟩
   · exact ⟨_, .inr rfl, .inl h⟩
 
-/-- 6.3, 8.2: the row of a primitive whose result is a measure. -/
+/-- 6.3: a fresh measure is a span, or of a row of the operator table. -/
+theorem MadeTyped.cases {p : Program} {op : Operator} {es : List Usize} {owner : Option Usize}
+    {m : MeasureType} (h : MadeTyped p op es owner m) : FreshTyped p op es owner m ∨
+      ((op = .SpanDuration ∨ op = .SpanCalendar) ∧
+        (∃ e, es = [e] ∧ HasRange p e fun x => x = .Date) ∧ OriginOf p owner m.owned) := by
+  unfold MadeTyped at h
+  split at h
+  · exact .inr ⟨.inl rfl, h.1, h.2.2⟩
+  · exact .inr ⟨.inr rfl, h.1, h.2.2⟩
+  · exact .inl h
+
+/-- 6.3, 8.2: the row of a primitive whose result is a measure, or a span. -/
 theorem SizedTyped.row {p : Program} {op : Operator} {es : List Usize} {sizing : Sizing} {T : Ty}
     (h : SizedTyped p op es sizing T) :
-    ∃ ks, List.Forall₂ (HasBase p) es ks ∧ Row op ks .Number := by
+    (∃ ks, List.Forall₂ (HasBase p) es ks ∧ Row op ks .Number) ∨
+      ((op = .SpanDuration ∨ op = .SpanCalendar) ∧
+        ∃ e, es = [e] ∧ HasRange p e fun x => x = .Date) := by
   obtain ⟨m, hT, h⟩ := h
   cases sizing with
   | Fresh family owner =>
-    obtain ⟨hf, ⟨-, -, hof, he⟩ | ⟨-, hs, -⟩⟩ := h
-    · exact OfFamily.row hof fun e hm => HasMeasure.imp (he e hm) fun _ _ => trivial
-    · exact ScalesToNumber.row hs
+    rcases MadeTyped.cases h.2 with (⟨-, -, hof, he⟩ | ⟨-, hs, -⟩) | ⟨hop, he, -⟩
+    · exact .inl (OfFamily.row hof fun e hm => HasMeasure.imp (he e hm) fun _ _ => trivial)
+    · exact .inl (ScalesToNumber.row hs)
+    · exact .inr ⟨hop, he⟩
   | Keep j =>
+    left
     obtain ⟨-, ⟨e, hej, hem⟩, ⟨hof, he⟩ | ⟨a, b, rfl, h⟩⟩ := h
     · exact OfFamily.row hof fun e hm => HasMeasure.imp (he e hm) fun _ _ => trivial
     · have hem' : HasBase p e .Number := .inr ⟨rfl, HasMeasure.imp hem fun _ _ => trivial⟩
@@ -902,7 +1166,7 @@ theorem SizedTyped.row {p : Program} {op : Operator} {es : List Usize} {sizing :
         cases hej
         obtain ⟨k, hk, hbk⟩ := NumericTerm.base hb
         refine ⟨[.Number, k], .cons hem' (.cons hbk .nil), ?_⟩
-        simp only [Scaling, List.mem_cons, List.not_mem_nil, or_false] at hsc
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hsc
         rcases hsc with rfl | rfl
         · exact .product hk
         · exact .quotient (.inl rfl) hk
@@ -914,6 +1178,51 @@ theorem SizedTyped.row {p : Program} {op : Operator} {es : List Usize} {sizing :
         · exact .product (.inl rfl)
         · exact .productRight
 
+theorem ItemIs.end_date {p : Program} {frames : List Frame} {n : Nat} {e : End}
+    (h : ItemIs p frames n (endItem e) .Date) : ∃ d, e = .Date d ∧ Calendar.ValidDate d := by
+  cases e with
+  | Date d =>
+    cases h with
+    | date _ hd => exact ⟨d, rfl, hd⟩
+  | Measure m => cases h
+  | Number q => cases h with | number hk => simp [baseKind] at hk
+  | Ratio q => cases h with | ratio hk => simp [baseKind] at hk
+  | Time t => cases h with | time hk => simp [baseKind] at hk
+
+/-- A value of a range type of dates is a range of two valid dates, in order. -/
+theorem ValueIs.dates_of {p : Program} {frames : List Frame} {key : Key} {v : Value} {T : Ty}
+    (h : ValueIs p frames key v T) (ht : IsRange T .Date) :
+    ∃ a b, v = .Item (.Range ⟨.Date a, .Date b⟩) ∧ Calendar.ValidDate a ∧ Calendar.ValidDate b ∧
+      Calendar.instant a ≤ Calendar.instant b := by
+  obtain ⟨hl, hb⟩ := ht
+  cases h with
+  | list hn => exact absurd hl hn
+  | item _ hi =>
+    rw [hb] at hi
+    cases hi with
+    | @range x _ h1 h2 ho =>
+      obtain ⟨lower, upper⟩ := x
+      obtain ⟨a, rfl, ha⟩ := ItemIs.end_date h1
+      obtain ⟨b, rfl, hb⟩ := ItemIs.end_date h2
+      refine ⟨a, b, rfl, ha, hb, ?_⟩
+      obtain ⟨o, ho, hne⟩ := ho
+      simp only [endVal, compareVals, Option.some.injEq] at ho
+      by_contra hlt
+      exact hne (ho.symm.trans (compare_gt_iff_gt.mpr (not_le.mp hlt)))
+    | _ hk => simp [baseKind] at hk
+
+/-- 7.11: the number that a primitive whose result is a measure gives. -/
+theorem sized_base_spec (U : Universe) {p : Program} {frames : List Frame} {key : Key}
+    {op : Operator} {es : List Usize} {sizing : Sizing} {T : Ty}
+    (ht : SizedTyped p op es sizing T) (vs : Slice Value)
+    (hv : List.Forall₂ (fun e v => ∃ node, p.terms.val[e.val]? = some node ∧
+      ValueIs p frames key v node.ty) es vs.val) :
+    measures.apply_bases op vs ⦃ o => WfOutcome U o ∧ OfKind o .Number ∧
+      out o = Rules.applyBases op (vs.val.map val) ⦄ := by
+  rcases SizedTyped.row ht with ⟨ks, hks, hrow⟩ | ⟨hop, e, rfl, n, x, hn, hx, rfl⟩
+  · exact apply_bases_spec U op vs (bases_of_kinds hks hv) hrow
+  · sorry
+
 /-- 6.3, 7.11: a primitive whose result is a measure, on values of the types of its operands. -/
 theorem apply_sized_spec (U : Universe) {p : Program} {frames : List Frame} {key : Key}
     {op : Operator} {es : List Usize} {sizing : Sizing} {T : Ty}
@@ -924,8 +1233,7 @@ theorem apply_sized_spec (U : Universe) {p : Program} {frames : List Frame} {key
       ValueIs p frames key v node.ty) es vs.val) :
     measures.apply_sized op sizing owner vs ⦃ o => WfOutcome U o ∧ OutcomeIs p frames key o T ∧
       out o = applySized op sizing owner (vs.val.map val) ⦄ := by
-  obtain ⟨ks, hks, hrow⟩ := SizedTyped.row ht
-  have hbases := apply_bases_spec U op vs (bases_of_kinds hks hv) hrow
+  have hbases := sized_base_spec U ht vs hv
   obtain ⟨m, hT, ht⟩ := ht
   unfold measures.apply_sized
   cases sizing with

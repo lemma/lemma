@@ -1,4 +1,4 @@
-import LemmaVerified.CheckingMeasures
+import LemmaVerified.CheckingRanges
 
 /-! The premise checks of planning (`core/src/planning.rs`): what `check` reports of a program. -/
 

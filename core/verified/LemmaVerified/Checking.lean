@@ -75,6 +75,17 @@ def rowOf : Operator → List Kind → Option Kind
   | .Not, [.Boolean] => some .Boolean
   | .ToNumber, [.Ratio] => some .Number
   | .ToRatio, [.Number] => some .Ratio
+  | .Sqrt, [.Number] => some .Number
+  | .Sin, [.Number] => some .Number
+  | .Cos, [.Number] => some .Number
+  | .Tan, [.Number] => some .Number
+  | .Asin, [.Number] => some .Number
+  | .Acos, [.Number] => some .Number
+  | .Atan, [.Number] => some .Number
+  | .Log, [.Number] => some .Number
+  | .Exp, [.Number] => some .Number
+  | .TextLength, [.Text] => some .Number
+  | .ToTime, [.Date] => some .Time
   | .Absolute, [.Number] => some .Number
   | .Absolute, [.Ratio] => some .Ratio
   | .Round, [.Number] => some .Number
@@ -92,6 +103,10 @@ def rowOf : Operator → List Kind → Option Kind
   | .Divide, [.Number, .Ratio] => some .Number
   | .Divide, [.Ratio, .Number] => some .Ratio
   | .Divide, [.Ratio, .Ratio] => some .Ratio
+  | .Power, [.Number, .Number] => some .Number
+  | .Power, [.Number, .Ratio] => some .Number
+  | .Power, [.Ratio, .Number] => some .Ratio
+  | .Power, [.Ratio, .Ratio] => some .Ratio
   | .Add, [.Number, .Number] => some .Number
   | .Add, [.Ratio, .Ratio] => some .Ratio
   | .Subtract, [.Number, .Number] => some .Number
@@ -106,12 +121,20 @@ def rowOf : Operator → List Kind → Option Kind
   | .Ceiling, [.Ratio, .Ratio] => some .Ratio
   | .Less, [.Number, .Number] => some .Boolean
   | .Less, [.Ratio, .Ratio] => some .Boolean
+  | .Less, [.Date, .Date] => some .Boolean
+  | .Less, [.Time, .Time] => some .Boolean
   | .AtMost, [.Number, .Number] => some .Boolean
   | .AtMost, [.Ratio, .Ratio] => some .Boolean
+  | .AtMost, [.Date, .Date] => some .Boolean
+  | .AtMost, [.Time, .Time] => some .Boolean
   | .Greater, [.Number, .Number] => some .Boolean
   | .Greater, [.Ratio, .Ratio] => some .Boolean
+  | .Greater, [.Date, .Date] => some .Boolean
+  | .Greater, [.Time, .Time] => some .Boolean
   | .AtLeast, [.Number, .Number] => some .Boolean
   | .AtLeast, [.Ratio, .Ratio] => some .Boolean
+  | .AtLeast, [.Date, .Date] => some .Boolean
+  | .AtLeast, [.Time, .Time] => some .Boolean
   | _, _ => none
 
 theorem row_rowOf {op ks k} (h : Row op ks k) : rowOf op ks = some k := by
@@ -125,11 +148,18 @@ theorem row_rowOf {op ks k} (h : Row op ks k) : rowOf op ks = some k := by
   | rounding ho hk => rcases hk with rfl | rfl <;> simp at ho <;> rcases ho with rfl | rfl | rfl <;> rfl
   | stepping ho hk => rcases hk with rfl | rfl <;> simp at ho <;> rcases ho with rfl | rfl | rfl <;> rfl
   | ordering ho hk =>
-    rcases hk with rfl | rfl <;> simp at ho <;> rcases ho with rfl | rfl | rfl | rfl <;> rfl
+    simp only [Ordered, List.mem_cons, List.not_mem_nil, or_false] at hk
+    rcases hk with rfl | rfl | rfl | rfl <;> simp at ho <;> rcases ho with rfl | rfl | rfl | rfl <;> rfl
   | is => simp [rowOf]
   | not => rfl
   | toNumber => rfl
   | toRatio => rfl
+  | function ho =>
+    simp at ho
+    rcases ho with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+  | power hk hl => rcases hk with rfl | rfl <;> rcases hl with rfl | rfl <;> rfl
+  | textLength => rfl
+  | toTime => rfl
 
 theorem rowOf_row {op ks k} (h : rowOf op ks = some k) : Row op ks k := by
   unfold rowOf at h
@@ -137,14 +167,17 @@ theorem rowOf_row {op ks k} (h : rowOf op ks = some k) : Row op ks k := by
     | (injection h with h; subst h;
        first
        | exact .not | exact .toNumber | exact .toRatio | exact .productRight
+       | exact .textLength | exact .toTime | exact .function (by decide)
        | exact .productRatio | exact .product (.inl rfl) | exact .product (.inr rfl)
        | exact .absolute (.inl rfl) | exact .absolute (.inr rfl)
        | (refine .rounding ?_ (.inl rfl); decide) | (refine .rounding ?_ (.inr rfl); decide)
        | (refine .stepping ?_ (.inl rfl); decide) | (refine .stepping ?_ (.inr rfl); decide)
        | (refine .additive ?_ (.inl rfl); decide) | (refine .additive ?_ (.inr rfl); decide)
-       | (refine .ordering ?_ (.inl rfl); decide) | (refine .ordering ?_ (.inr rfl); decide)
+       | exact .ordering (by decide) (by simp [Ordered])
        | exact .quotient (.inl rfl) (.inl rfl) | exact .quotient (.inl rfl) (.inr rfl)
-       | exact .quotient (.inr rfl) (.inl rfl) | exact .quotient (.inr rfl) (.inr rfl))
+       | exact .quotient (.inr rfl) (.inl rfl) | exact .quotient (.inr rfl) (.inr rfl)
+       | exact .power (.inl rfl) (.inl rfl) | exact .power (.inl rfl) (.inr rfl)
+       | exact .power (.inr rfl) (.inl rfl) | exact .power (.inr rfl) (.inr rfl))
     | (split_ifs at h with hab; subst hab; injection h with h; subst h; exact .is)
     | simp at h
 
@@ -1022,34 +1055,83 @@ theorem after_spec {α : Type} (s : Slice α) (i : Usize) (hi : i.val < s.val.le
     simp only [ha, hj', h0, false_or, decide_eq_true_eq]
     scalar_tac
 
+theorem is_quantity_at_spec (p : Program) (e : Usize) :
+    checking.is_quantity_at p e ⦃ b => b = true ↔ IsQuantity p e ⦄ := by
+  refine spec_mono (at_spec p.terms e (P := fun node => ∃ q, node.term = .Quantity q)
+    fun node _ => ?_) fun b hb => ?_
+  · unfold checking.is_quantity
+    cases node.term <;> simp
+  · rw [hb]
+    simp [IsQuantity]
+
+theorem are_two_quantities_spec (p : Program) (es : Slice Usize) :
+    checking.are_two_quantities p es
+      ⦃ r => r = true ↔ ∃ a b, es.val = [a, b] ∧ IsQuantity p a ∧ IsQuantity p b ⦄ := by
+  unfold checking.are_two_quantities
+  simp only
+  split_ifs with h
+  · have hl : es.val.length = 2 := by scalar_tac
+    obtain ⟨a, b, hab⟩ := List.length_eq_two.mp hl
+    step as ⟨x, hx⟩
+    have hx : x = a := by simpa [hab] using hx
+    step with is_quantity_at_spec p x as ⟨r, hr⟩
+    rw [hx] at hr
+    split_ifs with hc
+    · step as ⟨y, hy⟩
+      have hy : y = b := by simpa [hab] using hy
+      refine spec_mono (is_quantity_at_spec p y) fun r' hr' => ?_
+      rw [hr', hy, hab]
+      simp [hr.mp hc]
+    · have hn : ¬ IsQuantity p a := fun ha => hc (hr.mpr ha)
+      simp [hab, hn]
+  · simp only [spec_ok, Bool.false_eq_true, false_iff]
+    rintro ⟨a, b, hab, -⟩
+    have : es.val.length = 2 := by rw [hab]; rfl
+    scalar_tac
+
+/-- The term of an argument is a literal. -/
+theorem is_literal_term_spec {p : Program} {e : Usize} {node : Node}
+    (he : p.terms.val[e.val]? = some node) :
+    checking.is_literal_term p node ⦃ r => r = true ↔ LiteralTerm p e ⦄ := by
+  unfold checking.is_literal_term LiteralTerm IsQuantity
+  simp only [he, Option.some.injEq, exists_and_left, exists_eq_left']
+  cases node.term with
+  | Primitive op es =>
+    cases op with
+    | Range =>
+      have h := are_two_quantities_spec p (alloc.vec.Vec.deref es)
+      rw [deref_val] at h
+      simpa [IsQuantity] using h
+    | _ => simp
+  | _ => simp
+
 /-- The argument is literal only if its term is. -/
 theorem is_literal_argument_spec (p : Program) (a : Argument) :
-    checking.is_literal_argument p a ⦃ b => b = true ↔ (a.literal = true →
-      ∃ node q, p.terms.val[a.term.val]? = some node ∧ node.term = .Quantity q) ⦄ := by
+    checking.is_literal_argument p a
+      ⦃ b => b = true ↔ (a.literal = true → LiteralTerm p a.term) ⦄ := by
   unfold checking.is_literal_argument
   cases a.literal with
   | false => simp
   | true =>
     simp only [ite_true, forall_const]
-    refine spec_mono (at_spec p.terms a.term (P := fun node => ∃ q, node.term = .Quantity q)
-      fun node _ => ?_) fun b hb => ?_
-    · unfold checking.is_literal_term
-      cases node.term <;> simp
-    · rw [hb]
-      simp
+    refine spec_mono (at_spec p.terms a.term (P := fun _ => LiteralTerm p a.term)
+      fun node hn => is_literal_term_spec hn) fun b hb => ?_
+    rw [hb]
+    refine ⟨fun ⟨_, _, h⟩ => h, fun h => ?_⟩
+    have hn : ∃ node, p.terms.val[a.term.val]? = some node := by
+      rcases h with ⟨node, _, hn, _⟩ | ⟨node, _, _, _, hn, _⟩ <;> exact ⟨node, hn⟩
+    exact hn.imp fun node hn => ⟨hn, h⟩
 
 theorem arguments_scoped_spec (p : Program) (xs : Slice Argument) (scope inner : Usize) :
     checking.arguments_scoped p xs scope inner ⦃ b => b = true ↔
       (∀ a ∈ xs.val, HasScope p a.term (if a.literal then inner else scope) ∧
-        (a.literal = true →
-          ∃ node q, p.terms.val[a.term.val]? = some node ∧ node.term = .Quantity q)) ∧
+        (a.literal = true → LiteralTerm p a.term)) ∧
       xs.val.Pairwise (fun a b => a.parameter.val < b.parameter.val) ⦄ := by
   unfold checking.arguments_scoped checking.arguments_scoped_loop
   refine spec_mono (all_loop_spec (Slice.len xs) (checking.argument_scoped p xs scope inner)
     (P := fun i => ∀ h : i < xs.val.length,
       HasScope p xs.val[i].term (if xs.val[i].literal then inner else scope) ∧
-      (xs.val[i].literal = true →
-        ∃ node q, p.terms.val[xs.val[i].term.val]? = some node ∧ node.term = .Quantity q) ∧
+      (xs.val[i].literal = true → LiteralTerm p xs.val[i].term) ∧
       (i = 0 ∨ xs.val[i - 1].parameter.val < xs.val[i].parameter.val)) (fun i hi => ?_)
     (checking.arguments_scoped_loop.body p xs scope inner) fun _ _ => rfl) fun b hb => ?_
   · have hi' : i.val < xs.val.length := by scalar_tac
@@ -1067,7 +1149,7 @@ theorem arguments_scoped_spec (p : Program) (xs : Slice Argument) (scope inner :
     exact ⟨fun h _ => h, fun h => h hi'⟩
   · rw [hb, ← ascending_iff, ← forall_getElem xs.val fun a =>
       HasScope p a.term (if a.literal then inner else scope) ∧ (a.literal = true →
-        ∃ node q, p.terms.val[a.term.val]? = some node ∧ node.term = .Quantity q)]
+        LiteralTerm p a.term)]
     constructor
     · intro h
       exact ⟨fun i hi => ⟨(h i (by simpa using hi) hi).1, (h i (by simpa using hi) hi).2.1⟩,
@@ -1336,6 +1418,10 @@ theorem is_scoped_spec {p : Program} (hp : Sized p) {e : Usize} {node : Node}
       simp [parts]
     | Implicit g => simp [parts]
     | Veto k m => simp [parts]
+    | Instant =>
+      simp only
+      rw [index_eq hs, bind_ok]
+      cases s <;> simp [parts]
     | Own =>
       simp only
       rw [index_eq hs, bind_ok, definition_of_eq, bind_ok]

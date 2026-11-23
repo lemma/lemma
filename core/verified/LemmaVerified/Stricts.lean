@@ -256,17 +256,23 @@ theorem append_reads_spec (rs : alloc.vec.Vec Read) (more : Slice Read)
 
 /-! ## The values of operands -/
 
+theorem measureFits_self (m : MeasureType) : MeasureFits m m := by
+  refine ⟨⟨rfl, fun _ hu => hu⟩, ?_⟩
+  cases m.owned with
+  | None => exact .none
+  | By path => exact .by' ⟨rfl, rfl, fun _ hd => hd⟩
+  | Several => exact .several
+
 theorem subtype_self (T : Ty) : Rules.Subtype T T := by
   refine ⟨?_, ?_⟩
   · cases hl : T.list <;> simp [ListFits]
   · cases T.base with
     | Instance ds => exact .instance' fun _ hd => hd
-    | Measure m =>
-      refine .measure ⟨⟨rfl, fun _ hu => hu⟩, ?_⟩
-      cases m.owned with
-      | None => exact .none
-      | By path => exact .by' ⟨rfl, rfl, fun _ hd => hd⟩
-      | Several => exact .several
+    | Measure m => exact .measure (measureFits_self m)
+    | Range x =>
+      cases x with
+      | Measure m => exact .range (.measure (measureFits_self m))
+      | _ => exact .range (by constructor)
     | _ => constructor
 
 /-- The type of a part of a term has no lists that are too long. -/
@@ -324,7 +330,7 @@ theorem instance_of_spec (a : Analysis) :
   cases ho : a.outcome with
   | Value v =>
     cases v with
-    | Item i => cases i <;> simp [instanceOf, reading, out, val, item, ho]
+    | Item i => cases i <;> simp [instanceOf, reading, out, val, item, measureVal, ho]
     | List es => simp [instanceOf, reading, out, val, ho]
   | Veto r => simp [instanceOf, reading, out, ho]
 
@@ -346,6 +352,9 @@ theorem instance_value {p : Program} {frames : List Frame} {key : Key} {v : Valu
       | boolean hk => simp [baseKind] at hk
       | number hk => simp [baseKind] at hk
       | ratio hk => simp [baseKind] at hk
+      | text hk => simp [baseKind] at hk
+      | date hk => simp [baseKind] at hk
+      | time hk => simp [baseKind] at hk
       | instance' hf hs hd =>
         exact ⟨_, _, _, rfl, hf, hs, hsub _ hd, fun hn => absurd (by simp) hn⟩
     | rowInstance hm =>
@@ -353,6 +362,9 @@ theorem instance_value {p : Program} {frames : List Frame} {key : Key} {v : Valu
       | boolean hk => simp [baseKind] at hk
       | number hk => simp [baseKind] at hk
       | ratio hk => simp [baseKind] at hk
+      | text hk => simp [baseKind] at hk
+      | date hk => simp [baseKind] at hk
+      | time hk => simp [baseKind] at hk
       | row hf hs hlt => exact ⟨_, _, _, rfl, hf, hs, hm, fun _ => hlt⟩
 
 /-- The owner that is read is an instance of one of the definitions of its path, or a veto. -/

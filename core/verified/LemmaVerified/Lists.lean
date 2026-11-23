@@ -1,5 +1,5 @@
-import LemmaVerified.Analyses
-import LemmaVerified.Numbers
+import LemmaVerified.Loops
+import LemmaVerified.Orders
 
 /-! Lists (`core/src/lists.rs`). -/
 
@@ -312,34 +312,7 @@ theorem row_elements_spec (first count : Usize) (h : first.val + 2 * count.val �
       exact ⟨k, by omega, by rw [← hl]; simp⟩
   · simp only [lists.row_elements_loop.body, Std.bind_assoc]
 
-/-! ## Request values -/
-
-/-- A request value that is no list and no measure. -/
-def Plain (g : GivenItem) : Prop := ∀ n u, g ≠ .Magnitude n u
-
-/-- The item of a request value that is no list and no measure. -/
-def itemOf : GivenItem → Item
-  | .Boolean b => .Boolean b
-  | .Number q => .Number q
-  | .Ratio q => .Ratio q
-  | .Magnitude q _ => .Number q
-
-theorem item_itemOf {g : GivenItem} (hg : Plain g) (family : Usize) (owner : Option Usize)
-    (scale : Usize → ℚ) :
-    Rules.givenItem family owner scale g = .value (Rules.item (itemOf g)) := by
-  cases g with
-  | Magnitude n u => exact absurd rfl (hg n u)
-  | _ => rfl
-
-theorem given_item_spec (g : GivenItem) (hg : Plain g) :
-    lists.given_item g ⦃ r => r = itemOf g ∧ ∀ family owner scale,
-      Rules.givenItem family owner scale g = .value (Rules.item r) ⦄ := by
-  have h : lists.given_item g ⦃ r => r = itemOf g ⦄ := by
-    cases g with
-    | Magnitude n u => exact absurd rfl (hg n u)
-    | _ => simp [lists.given_item, rational_clone_eq, itemOf]
-  refine spec_mono h fun r hr => ⟨hr, fun family owner scale => ?_⟩
-  rw [hr, item_itemOf hg]
+/-! ## Values -/
 
 /-- The values of outcomes that are all values. -/
 theorem listOut_values (vs : List Val) :
@@ -347,57 +320,13 @@ theorem listOut_values (vs : List Val) :
   have h1 : ∀ l : List Val, l.findSome? (fun _ => (none : Option Why)) = none := by simp
   simp [listOut, List.findSome?_map, List.filterMap_map, Function.comp_def, h1]
 
-theorem add_given_spec (elements : alloc.vec.Vec Element) (items : Slice GivenItem) (i : Usize)
-    (h : elements.val.length < Usize.max) (hi : i.val < items.val.length)
-    (hp : ∀ g ∈ items.val, Plain g) :
-    lists.add_given elements items i ⦃ r =>
-      ∃ g, items.val[i.val]? = some g ∧ r.val = elements.val ++ [.Ready (itemOf g)] ⦄ := by
-  unfold lists.add_given
-  step as ⟨g, hg⟩
-  step with given_item_spec g (hp g (by rw [hg]; exact List.getElem_mem _)) as ⟨e, he, _he'⟩
-  refine spec_mono (with_element_spec _ _ h) fun r hr => ⟨g, ?_, by rw [hr, he]⟩
-  rw [hg]
-  exact List.getElem?_eq_getElem _
-
-theorem given_elements_spec (items : Slice GivenItem) (hp : ∀ g ∈ items.val, Plain g) :
-    lists.given_elements items ⦃ r =>
-      r.val = items.val.map (fun g => Element.Ready (itemOf g)) ∧
-      ∀ family owner scale, listOut (items.val.map (Rules.givenItem family owner scale)) =
-        .value (.list (r.val.map Rules.element)) ⦄ := by
-  have hmax : items.val.length ≤ Usize.max := items.property
-  have hloop := build_loop_spec (Slice.len items) (fun a i => lists.add_given a items i)
-    (fun i a => a.val = (items.val.take i).map fun g => Element.Ready (itemOf g))
-    (alloc.vec.Vec.new Element) (by simp) (by
-      intro a i hi ha
-      have hi' : i.val < items.val.length := by simpa using hi
-      have hl : a.val.length < Usize.max := by
-        rw [ha]
-        simp only [List.length_map, List.length_take]
-        omega
-      refine spec_mono (add_given_spec a items i hl hi' hp) ?_
-      rintro r ⟨e, he, hr⟩
-      rw [hr, ha, take_next he]
-      simp) (fun a i => lists.given_elements_loop.body items a i) (fun _ _ => rfl)
-  unfold lists.given_elements lists.given_elements_loop
-  refine spec_mono hloop fun r hr => ?_
-  have hr' : r.val = items.val.map fun g => Element.Ready (itemOf g) := by
-    rw [hr]
-    simp
-  refine ⟨hr', fun family owner scale => ?_⟩
-  have hm : items.val.map (Rules.givenItem family owner scale) =
-      (items.val.map fun g => Rules.item (itemOf g)).map Out.value := by
-    rw [List.map_map]
-    exact List.map_congr_left fun g hg => item_itemOf (hp g hg) family owner scale
-  rw [hm, listOut_values, hr', List.map_map, List.map_map]
-  rfl
-
 /-! ## `filter` -/
 
 theorem is_true_spec (v : Value) :
     lists.is_true v ⦃ b => b = true ↔ val v = .boolean true ⦄ := by
   unfold lists.is_true
   cases v with
-  | Item i => cases i <;> simp [val, item]
+  | Item i => cases i <;> simp [val, item, measureVal]
   | List es => simp [val]
 
 open Classical in
@@ -485,32 +414,133 @@ theorem kept_spec (elements : Slice Element) (conditions : Slice Value)
 
 /-! ## `sort` -/
 
-/-- The keys of a sort: all numbers, all ratios, or all measures, within the limit. -/
+/-- The keys of a sort: all of one ordered kind. Their numbers are within the limit, and their dates
+are valid. -/
 def SortKeys (keys : List Value) : Prop :=
   (∀ v ∈ keys, ∃ q, v = .Item (.Number q) ∧ Exact q) ∨
     (∀ v ∈ keys, ∃ q, v = .Item (.Ratio q) ∧ Exact q) ∨
-    ∀ v ∈ keys, ∃ m : Measure, v = .Item (.Measure m) ∧ Exact m.magnitude
+    (∀ v ∈ keys, ∃ m : Measure, v = .Item (.Measure m) ∧ Exact m.magnitude) ∨
+    (∀ v ∈ keys, ∃ d, v = .Item (.Date d) ∧ Calendar.ValidDate d) ∨
+    ∀ v ∈ keys, ∃ t, v = .Item (.Time t)
+
+theorem SortKeys.comparable {keys : List Value} (hk : SortKeys keys) {a b : Value} (ha : a ∈ keys)
+    (hb : b ∈ keys) : ∃ i j, a = .Item i ∧ b = .Item j ∧ Comparable i j := by
+  rcases hk with hk | hk | hk | hk | hk
+  · obtain ⟨p, rfl, hp⟩ := hk a ha
+    obtain ⟨q, rfl, hq⟩ := hk b hb
+    exact ⟨_, _, rfl, rfl, .number hp hq⟩
+  · obtain ⟨p, rfl, hp⟩ := hk a ha
+    obtain ⟨q, rfl, hq⟩ := hk b hb
+    exact ⟨_, _, rfl, rfl, .ratio hp hq⟩
+  · obtain ⟨p, rfl, hp⟩ := hk a ha
+    obtain ⟨q, rfl, hq⟩ := hk b hb
+    exact ⟨_, _, rfl, rfl, .measure hp hq⟩
+  · obtain ⟨p, rfl, hp⟩ := hk a ha
+    obtain ⟨q, rfl, hq⟩ := hk b hb
+    exact ⟨_, _, rfl, rfl, .date hp hq⟩
+  · obtain ⟨p, rfl⟩ := hk a ha
+    obtain ⟨q, rfl⟩ := hk b hb
+    exact ⟨_, _, rfl, rfl, .time⟩
+
+theorem order_spec {keys : List Value} (hk : SortKeys keys) {a b : Value} (ha : a ∈ keys)
+    (hb : b ∈ keys) : lists.order a b ⦃ o => o.map orderingOf = compareVals (val a) (val b) ⦄ := by
+  obtain ⟨i, j, rfl, rfl, h⟩ := hk.comparable ha hb
+  exact compare_items_spec h
+
+/-- Keys that have an order with a key have one with each other. -/
+theorem SortKeys.order_trans {keys : List Value} (hk : SortKeys keys) {a b c : Value}
+    (ha : a ∈ keys) (hb : b ∈ keys) (hc : c ∈ keys) (hab : compareVals (val a) (val b) ≠ none)
+    (hac : compareVals (val a) (val c) ≠ none) : compareVals (val b) (val c) ≠ none := by
+  rcases hk with hk | hk | hk | hk | hk
+  · obtain ⟨p, rfl, -⟩ := hk b hb
+    obtain ⟨q, rfl, -⟩ := hk c hc
+    simp [val, item, compareVals]
+  · obtain ⟨p, rfl, -⟩ := hk b hb
+    obtain ⟨q, rfl, -⟩ := hk c hc
+    simp [val, item, compareVals]
+  · obtain ⟨p, rfl, -⟩ := hk b hb
+    obtain ⟨q, rfl, -⟩ := hk c hc
+    simp [val, item, measureVal, compareVals]
+  · obtain ⟨p, rfl, -⟩ := hk b hb
+    obtain ⟨q, rfl, -⟩ := hk c hc
+    simp [val, item, compareVals]
+  · obtain ⟨p, rfl⟩ := hk a ha
+    obtain ⟨q, rfl⟩ := hk b hb
+    obtain ⟨r, rfl⟩ := hk c hc
+    simp only [val, item, compareVals, ne_eq, ite_eq_right_iff, reduceCtorEq, imp_false,
+      not_not] at hab hac ⊢
+    exact hab.symm.trans hac
+
+theorem has_order_spec (keys : Slice Value) (hk : SortKeys keys.val) {first : Value}
+    (hf : keys.val[0]? = some first) (i : Usize) (hi : i.val < keys.val.length) :
+    lists.has_order keys i ⦃ b => b = true ↔
+      ∀ v, keys.val[i.val]? = some v → compareVals (val first) (val v) ≠ none ⦄ := by
+  unfold lists.has_order
+  have h0 : 0 < keys.val.length := by omega
+  step as ⟨a, ha⟩
+  step as ⟨v, hv⟩
+  have hae : keys.val[0]? = some a := by rw [ha]; exact List.getElem?_eq_getElem _
+  have hve : keys.val[i.val]? = some v := by rw [hv]; exact List.getElem?_eq_getElem _
+  rw [hf] at hae
+  cases hae
+  step with order_spec hk (List.mem_of_getElem? hf) (List.mem_of_getElem? hve) as ⟨o, ho⟩
+  rw [hve]
+  simp only [Option.some.injEq, forall_eq']
+  rw [← ho]
+  cases o <;> simp
+
+/-- All keys have an order with each other. -/
+theorem have_order_spec (keys : Slice Value) (hk : SortKeys keys.val) :
+    lists.have_order keys ⦃ b => b = true ↔
+      ¬ ∃ a ∈ keys.val.map val, ∃ b ∈ keys.val.map val, compareVals a b = none ⦄ := by
+  have hall : ∀ first, keys.val[0]? = some first → lists.have_order keys ⦃ b => b = true ↔
+      ∀ i, i < keys.val.length →
+        ∀ v, keys.val[i]? = some v → compareVals (val first) (val v) ≠ none ⦄ := by
+    intro first hf
+    unfold lists.have_order lists.have_order_loop
+    refine spec_mono (all_loop_spec (Slice.len keys) (fun i => lists.has_order keys i)
+      (P := fun i => ∀ v, keys.val[i]? = some v → compareVals (val first) (val v) ≠ none)
+      (fun i hi => has_order_spec keys hk hf i (by simpa using hi))
+      (fun all i => lists.have_order_loop.body keys all i) (fun _ _ => rfl)) fun b hb => ?_
+    simpa using hb
+  cases hl : keys.val with
+  | nil =>
+    unfold lists.have_order lists.have_order_loop
+    refine spec_mono (all_loop_spec (Slice.len keys) (fun i => lists.has_order keys i)
+      (P := fun _ => True) (fun i hi => by simp [hl] at hi)
+      (fun all i => lists.have_order_loop.body keys all i) (fun _ _ => rfl)) fun b hb => ?_
+    simpa using hb
+  | cons first rest =>
+    refine spec_mono (hall first (by simp [hl])) fun b hb => ?_
+    rw [hb, ← hl]
+    have hm : first ∈ keys.val := by simp [hl]
+    constructor
+    · rintro h ⟨a, ha, b, hb, hab⟩
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp ha
+      obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hb
+      obtain ⟨i, hi, hxi⟩ := List.getElem_of_mem hx
+      obtain ⟨j, hj, hyj⟩ := List.getElem_of_mem hy
+      refine hk.order_trans hm hx hy (h i hi x ?_) (h j hj y ?_) hab
+      · rw [List.getElem?_eq_getElem hi, hxi]
+      · rw [List.getElem?_eq_getElem hj, hyj]
+    · intro h i _ v hv hn
+      exact h ⟨_, List.mem_map_of_mem hm, _, List.mem_map_of_mem (List.mem_of_getElem? hv), hn⟩
 
 /-- The first key comes before the second, and they are not equal. -/
 def ComesFirst (descending : Bool) (a b : Val) : Prop :=
-  if descending then sortKey b < sortKey a else sortKey a < sortKey b
+  compareVals a b = some (if descending then .gt else .lt)
 
 theorem comes_first_spec (descending : Bool) {keys : List Value} (hk : SortKeys keys)
     {a b : Value} (ha : a ∈ keys) (hb : b ∈ keys) :
     lists.comes_first descending a b
       ⦃ r => r = true ↔ ComesFirst descending (val a) (val b) ⦄ := by
-  have ho : lists.order a b ⦃ o => OrderOf (sortKey (val a)) (sortKey (val b)) o ⦄ := by
-    rcases hk with hk | hk | hk
-    all_goals
-      obtain ⟨p, rfl, hp⟩ := hk a ha
-      obtain ⟨q, rfl, hq⟩ := hk b hb
-      simp only [lists.order, lists.order_items, val, item, sortKey, rational_eq]
-      exact compare_spec ((exact_iff _).mp hp) ((exact_iff _).mp hq)
   unfold lists.comes_first
-  step with ho as ⟨o, ho'⟩
+  step with order_spec hk ha hb as ⟨o, ho⟩
   unfold ComesFirst
-  cases o <;> cases descending <;> simp only [OrderOf] at ho' <;>
-    simp [ho', ho'.le]
+  rw [← ho]
+  cases o with
+  | none => simp
+  | some o => cases o <;> cases descending <;> simp [orderingOf]
 
 theorem with_index_spec (indices : alloc.vec.Vec Usize) (i : Usize)
     (h : indices.val.length < Usize.max) :
@@ -760,18 +790,19 @@ theorem pick_spec (elements : Slice Element) (indices : Slice Usize)
   rw [hr]
   simp
 
-/-- `sort`. -/
-theorem sorted_spec (descending : Bool) (elements : Slice Element) (keys : Slice Value)
-    (hl : keys.val.length = elements.val.length) (hk : SortKeys keys.val) :
-    lists.sorted descending elements keys ⦃ r =>
+/-- `sort`, of keys that have an order. -/
+theorem sorted_elements_spec (descending : Bool) (elements : Slice Element) (keys : Slice Value)
+    (hl : keys.val.length = elements.val.length) {indices : Slice Usize}
+    (hi : ∀ j ∈ indices.val, j.val < keys.val.length)
+    (hn : indices.val.length = keys.val.length)
+    (hs : indices.val.map (pairAt elements.val keys.val) =
+      ((keys.val.map val).zip (elements.val.map Rules.element)).foldl
+        (fun sorted x => insertElement descending x sorted) []) :
+    lists.pick elements indices ⦃ r =>
       (∀ e ∈ r.val, e ∈ elements.val) ∧ r.val.length = elements.val.length ∧
       r.val.map Rules.element =
         sortElements descending (elements.val.map Rules.element) (keys.val.map val) ⦄ := by
-  unfold lists.sorted
-  step with sort_indices_spec descending keys hk elements.val hl.symm as ⟨v, hv1, hv2, hv3⟩
-  refine spec_mono (pick_spec elements (alloc.vec.Vec.deref v)
-    (by simpa [← hl] using hv2)) fun r hr => ?_
-  rw [deref_val] at hr
+  refine spec_mono (pick_spec elements indices (by simpa [← hl] using hi)) fun r hr => ?_
   refine ⟨?_, ?_, ?_⟩
   · intro e he
     have hs : some e ∈ r.val.map some := List.mem_map_of_mem he
@@ -781,7 +812,7 @@ theorem sorted_spec (descending : Bool) (elements : Slice Element) (keys : Slice
   · have := congrArg List.length hr
     simp only [List.length_map] at this
     omega
-  · rw [sortElements, ← hv3, List.map_map]
+  · rw [sortElements, ← hs, List.map_map]
     apply List.map_injective_iff.mpr (Option.some_injective Thunk)
     have hr' := congrArg (List.map (Option.map Rules.element)) hr
     rw [List.map_map, List.map_map] at hr'
@@ -789,7 +820,29 @@ theorem sorted_spec (descending : Bool) (elements : Slice Element) (keys : Slice
     refine Eq.trans hr' (List.map_congr_left fun j hj => ?_)
     have hj' : j.val < elements.val.length := by
       rw [← hl]
-      exact hv2 j hj
+      exact hi j hj
     simp [pairAt, hj']
+
+/-- `sort`. -/
+theorem sorted_spec (descending : Bool) (elements : Slice Element) (keys : Slice Value)
+    (hl : keys.val.length = elements.val.length) (hk : SortKeys keys.val) :
+    lists.sorted descending elements keys ⦃ o =>
+      out o = sortOut descending (elements.val.map Rules.element) (keys.val.map val) ∧
+      (o = .Veto (.Computation .NoOrdering) ∨ ∃ r : alloc.vec.Vec Element, o = .Value (.List r) ∧
+        (∀ e ∈ r.val, e ∈ elements.val) ∧ r.val.length = elements.val.length) ⦄ := by
+  unfold lists.sorted
+  step with have_order_spec keys hk as ⟨b, hb⟩
+  split_ifs with h
+  · step with sort_indices_spec descending keys hk elements.val hl.symm as ⟨v, hv1, hv2, hv3⟩
+    step with sorted_elements_spec descending elements keys hl (indices := alloc.vec.Vec.deref v)
+      (by simpa using hv2) (by simpa using hv1) (by simpa using hv3) as ⟨r, hr1, hr2, hr3⟩
+    refine ⟨?_, .inr ⟨r, rfl, hr1, hr2⟩⟩
+    rw [sortOut, ite_eq_right (hb.mp h), ← hr3]
+    rfl
+  · unfold primitives.veto
+    rw [spec_ok]
+    refine ⟨?_, .inl rfl⟩
+    rw [sortOut, ite_eq_left (not_not.mp fun hn => h (hb.mpr hn))]
+    rfl
 
 end Lemma.Proofs

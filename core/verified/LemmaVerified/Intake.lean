@@ -187,55 +187,142 @@ theorem is_given_unit_spec (p : Program) (m : MeasureType) (u : Usize) :
       exact fun hx => h (hlt.mpr hx.1)
   · rw [hr, deref_val]
 
-theorem exact_of_magnitude {p : Program} {q : rationals.Rational} {u : Usize} {T : Base}
-    (h : ItemShape p (.Magnitude q u) T) : Exact q := by
-  cases h; assumption
+theorem magnitude_has_shape_spec (p : Program) (u : Usize) (o : Option MeasureType) :
+    intake.magnitude_has_shape p u o
+      ⦃ b => b = true ↔ ∃ m, o = some m ∧ UnitOfType p m u ⦄ := by
+  unfold intake.magnitude_has_shape
+  cases o with
+  | none => simp
+  | some m => simpa using is_given_unit_spec p m u
 
-theorem magnitude_has_shape_spec (p : Program) (q : rationals.Rational) (u : Usize) (T : Base)
-    (he : Exact q) : intake.magnitude_has_shape p u T
-      ⦃ b => b = true ↔ ItemShape p (.Magnitude q u) T ⦄ := by
-  unfold intake.magnitude_has_shape types.base_measure
-  cases T with
-  | Measure m =>
-    simp only [bind_ok]
-    refine spec_mono (is_given_unit_spec p m u) fun r hr => ?_
+theorem end_has_shape_spec (p : Program) (g : GivenEnd) (x : EndType) :
+    intake.end_has_shape p g x ⦃ b => b = true ↔ EndShape p g x ⦄ := by
+  unfold intake.end_has_shape
+  cases g with
+  | Number q =>
+    refine spec_mono (and_spec (is_end_kind_spec x _) fun _ => is_exact_spec q) fun r hr => ?_
     rw [hr]
-    exact ⟨fun h => .magnitude he h, fun | .magnitude _ h => h⟩
-  | _ =>
-    simp only [bind_ok, spec_ok, Bool.false_eq_true, false_iff]
-    intro h
-    cases h
+    constructor
+    · rintro ⟨hk, he⟩
+      cases x <;> simp [endBase, baseKind] at hk
+      exact .number he
+    · intro h
+      cases h with
+      | number he => exact ⟨rfl, he⟩
+  | Ratio q =>
+    refine spec_mono (and_spec (is_end_kind_spec x _) fun _ => is_exact_spec q) fun r hr => ?_
+    rw [hr]
+    constructor
+    · rintro ⟨hk, he⟩
+      cases x <;> simp [endBase, baseKind] at hk
+      exact .ratio he
+    · intro h
+      cases h with
+      | ratio he => exact ⟨rfl, he⟩
+  | Date d =>
+    refine spec_mono (and_spec (is_end_kind_spec x _) fun _ =>
+      Calendar.is_valid_date_spec d.date) fun r hr => ?_
+    rw [hr]
+    constructor
+    · rintro ⟨hk, he⟩
+      cases x <;> simp [endBase, baseKind] at hk
+      exact .date he
+    · intro h
+      cases h with
+      | date he => exact ⟨rfl, he⟩
+  | Time t =>
+    refine spec_mono (and_spec (is_end_kind_spec x _) fun _ =>
+      Calendar.is_valid_time_spec t.time) fun r hr => ?_
+    rw [hr]
+    constructor
+    · rintro ⟨hk, he⟩
+      cases x <;> simp [endBase, baseKind] at hk
+      exact .time he
+    · intro h
+      cases h with
+      | time he => exact ⟨rfl, he⟩
+  | Magnitude q u =>
+    refine spec_mono (and_spec (is_exact_spec q)
+      (Q := ∃ m, x = .Measure m ∧ UnitOfType p m u) fun _ => ?_) fun r hr => ?_
+    · step with end_measure_spec x as ⟨o, ho⟩
+      refine spec_mono (magnitude_has_shape_spec p u o) fun r hr => ?_
+      simp only [hr, ho]
+    · rw [hr]
+      constructor
+      · rintro ⟨he, m, rfl, hu⟩
+        exact .magnitude he hu
+      · intro h
+        cases h with
+        | magnitude he hu => exact ⟨he, _, rfl, hu⟩
+
+theorem range_has_shape_spec (p : Program) (a b : GivenEnd) (T : Base) :
+    intake.range_has_shape p a b T ⦃ r => r = true ↔ ItemShape p (.Range a b) T ⦄ := by
+  unfold intake.range_has_shape
+  step with base_ends_spec T as ⟨o, ho⟩
+  cases o with
+  | none =>
+    simp only [spec_ok, Bool.false_eq_true, false_iff]
+    rintro ⟨⟩
+    cases (ho _).mpr rfl
+  | some x =>
+    obtain rfl := (ho x).mp rfl
+    refine spec_mono (and_spec (end_has_shape_spec p a x) fun _ => end_has_shape_spec p b x)
+      fun r hr => ?_
+    rw [hr]
+    exact ⟨fun h => .range h.1 h.2, fun | .range h1 h2 => ⟨h1, h2⟩⟩
+
+theorem base_has_shape_spec (p : Program) (g : GivenItem) (T : Base) :
+    intake.base_has_shape p g T ⦃ b => b = true ↔ ItemShape p g T ⦄ := by
+  unfold intake.base_has_shape
+  cases g with
+  | Boolean b =>
+    refine spec_mono (is_kind_spec T _) fun r hr => ?_
+    rw [hr]
+    exact ⟨.boolean, fun | .boolean h => h⟩
+  | Number q =>
+    refine spec_mono (and_spec (is_kind_spec T _) fun _ => is_exact_spec q) fun r hr => ?_
+    rw [hr]
+    exact ⟨fun h => .number h.1 h.2, fun | .number h1 h2 => ⟨h1, h2⟩⟩
+  | Ratio q =>
+    refine spec_mono (and_spec (is_kind_spec T _) fun _ => is_exact_spec q) fun r hr => ?_
+    rw [hr]
+    exact ⟨fun h => .ratio h.1 h.2, fun | .ratio h1 h2 => ⟨h1, h2⟩⟩
+  | Text t =>
+    refine spec_mono (is_kind_spec T _) fun r hr => ?_
+    rw [hr]
+    exact ⟨.text, fun | .text h => h⟩
+  | Date d =>
+    refine spec_mono (and_spec (is_kind_spec T _) fun _ =>
+      Calendar.is_valid_date_spec d.date) fun r hr => ?_
+    rw [hr]
+    exact ⟨fun h => .date h.1 h.2, fun | .date h1 h2 => ⟨h1, h2⟩⟩
+  | Time t =>
+    refine spec_mono (and_spec (is_kind_spec T _) fun _ =>
+      Calendar.is_valid_time_spec t.time) fun r hr => ?_
+    rw [hr]
+    exact ⟨fun h => .time h.1 h.2, fun | .time h1 h2 => ⟨h1, h2⟩⟩
+  | Magnitude q u =>
+    refine spec_mono (and_spec (is_exact_spec q)
+      (Q := ∃ m, T = .Measure m ∧ UnitOfType p m u) fun _ => ?_) fun r hr => ?_
+    · step with own_measure_spec T as ⟨o, ho⟩
+      refine spec_mono (magnitude_has_shape_spec p u o) fun r hr => ?_
+      simp only [hr, ho]
+    · rw [hr]
+      constructor
+      · rintro ⟨he, m, rfl, hu⟩
+        exact .magnitude he hu
+      · intro h
+        cases h with
+        | magnitude he hu => exact ⟨he, _, rfl, hu⟩
+  | Range a b => exact range_has_shape_spec p a b T
 
 theorem item_has_shape_spec (p : Program) (g : GivenItem) (ty : Ty) :
     intake.item_has_shape p g ty ⦃ b => b = true ↔ ty.list = none ∧ ItemShape p g ty.base ⦄ := by
-  have hk : ∀ k, kindOfType ty = some k ↔ ty.list = none ∧ baseKind ty.base = some k := by
-    intro k
-    unfold kindOfType
-    split_ifs with h <;> simp [h]
   unfold intake.item_has_shape
-  cases g with
-  | Boolean b =>
-    refine spec_mono (is_spec ty _) fun r hr => ?_
-    rw [hr, hk]
-    exact ⟨fun h => ⟨h.1, .boolean h.2⟩, fun | ⟨h, .boolean hb⟩ => ⟨h, hb⟩⟩
-  | Number q =>
-    refine spec_mono (and_spec (is_spec ty _) fun _ => is_exact_spec q) fun r hr => ?_
-    rw [hr, hk]
-    exact ⟨fun h => ⟨h.1.1, .number h.1.2 h.2⟩, fun | ⟨h, .number hb he⟩ => ⟨⟨h, hb⟩, he⟩⟩
-  | Ratio q =>
-    refine spec_mono (and_spec (is_spec ty _) fun _ => is_exact_spec q) fun r hr => ?_
-    rw [hr, hk]
-    exact ⟨fun h => ⟨h.1.1, .ratio h.1.2 h.2⟩, fun | ⟨h, .ratio hb he⟩ => ⟨⟨h, hb⟩, he⟩⟩
-  | Magnitude q u =>
-    simp only [isNone_iff]
-    refine guard_spec fun hl => ?_
-    refine spec_mono (and_spec (is_exact_spec q) fun he =>
-      magnitude_has_shape_spec p q u ty.base he) fun r hr => ?_
-    rw [hr]
-    exact ⟨fun h => h.2, fun h => ⟨exact_of_magnitude h, h⟩⟩
+  simp only [isNone_iff]
+  exact guard_spec fun _ => base_has_shape_spec p g ty.base
 
-theorem elements_have_shape_spec (p : Program) (values : Slice GivenItem) (ty : Ty)
-    (hl : ty.list ≠ none) :
+theorem elements_have_shape_spec (p : Program) (values : Slice GivenItem) (ty : Ty) :
     intake.elements_have_shape p values ty
       ⦃ b => b = true ↔ ∀ i ∈ values.val, ItemShape p i ty.base ⦄ := by
   unfold intake.elements_have_shape intake.elements_have_shape_loop
@@ -244,24 +331,7 @@ theorem elements_have_shape_spec (p : Program) (values : Slice GivenItem) (ty : 
   unfold intake.element_has_shape
   step as ⟨g, hg⟩
   rw [← hg]
-  cases g with
-  | Boolean b =>
-    refine spec_mono (is_element_spec ty _) fun r hr => ?_
-    rw [hr]
-    exact ⟨fun h => .boolean h.2, fun | .boolean hb => ⟨hl, hb⟩⟩
-  | Number q =>
-    refine spec_mono (and_spec (is_element_spec ty _) fun _ => is_exact_spec q) fun r hr => ?_
-    rw [hr]
-    exact ⟨fun h => .number h.1.2 h.2, fun | .number hb he => ⟨⟨hl, hb⟩, he⟩⟩
-  | Ratio q =>
-    refine spec_mono (and_spec (is_element_spec ty _) fun _ => is_exact_spec q) fun r hr => ?_
-    rw [hr]
-    exact ⟨fun h => .ratio h.1.2 h.2, fun | .ratio hb he => ⟨⟨hl, hb⟩, he⟩⟩
-  | Magnitude q u =>
-    refine spec_mono (and_spec (is_exact_spec q) fun he =>
-      magnitude_has_shape_spec p q u ty.base he) fun r hr => ?_
-    rw [hr]
-    exact ⟨fun h => h.2, fun h => ⟨exact_of_magnitude h, h⟩⟩
+  exact base_has_shape_spec p g ty.base
 
 @[step]
 theorem has_shape_spec (p : Program) (g : Given) (ty : Ty) :
@@ -273,24 +343,24 @@ theorem has_shape_spec (p : Program) (g : Given) (ty : Ty) :
     rw [hr]
     exact ⟨fun h => .item h.1 h.2, fun | .item h1 h2 => ⟨h1, h2⟩⟩
   | List is =>
-    have hrest : ty.list ≠ none ∧ (baseKind ty.base ≠ none ∨ measureOf ty ≠ none) →
+    have hrest : ty.list ≠ none ∧ Rowless ty ∧ (∀ ds, ty.base ≠ .Instance ds) →
         (do
           let i1 ← types.length ty
           if alloc.vec.Vec.len is ≤ i1 then
             intake.elements_have_shape p (alloc.vec.Vec.deref is) ty
           else ok false) ⦃ b => b = true ↔ is.val.length ≤ lengthOf ty ∧
             ∀ i ∈ is.val, ItemShape p i ty.base ⦄ := by
-      intro hl
+      intro _
       step with length_spec ty as ⟨n, hn⟩
       have hle : alloc.vec.Vec.len is ≤ n ↔ is.val.length ≤ lengthOf ty := by
         rw [← hn]
         constructor <;> intro h <;> scalar_tac
-      refine spec_mono (guard_spec fun _ => elements_have_shape_spec p _ ty hl.1) fun r hr => ?_
+      refine spec_mono (guard_spec fun _ => elements_have_shape_spec p _ ty) fun r hr => ?_
       rw [hr, hle, deref_val]
     refine spec_mono (and_spec (has_item_elements_spec ty) hrest) fun r hr => ?_
     rw [hr]
-    exact ⟨fun h => .list h.1.1 h.1.2 h.2.1 h.2.2,
-      fun | .list h1 h2 h3 h4 => ⟨⟨h1, h2⟩, h3, h4⟩⟩
+    exact ⟨fun h => .list h.1.1 h.1.2.1 h.1.2.2 h.2.1 h.2.2,
+      fun | .list h1 h2 h3 h4 h5 => ⟨⟨h1, h2, h3⟩, h4, h5⟩⟩
   | Rows ns =>
     simp only
     step with row_definition_spec ty as ⟨o, ho⟩
@@ -581,13 +651,17 @@ structure Witness (p : Program) (limits : planning.Limits) (request : Request)
     ∃ r, refOf request r = some c
   rows : ((owners.drop 2).filter (·.application = none)).length ≤ limits.rows.val
 
-theorem wellFormed_iff :
-    WellFormed p limits request ↔ ∃ owners, Witness p limits request owners := by
+/-- The parts of a request are well formed. -/
+def PartsFit (p : Program) (limits : planning.Limits) (request : Request) : Prop :=
+  ∃ owners, Witness p limits request owners
+
+theorem wellFormed_iff : WellFormed p limits request ↔
+    Calendar.ValidDate request.instant ∧ PartsFit p limits request := by
   constructor
-  · rintro ⟨owners, h1, h2, h3, h4, h5, h6, h7, h8⟩
-    exact ⟨owners, h1, h2, h3, h4, h5, h6, h7, h8⟩
-  · rintro ⟨owners, h1, h2, h3, h4, h5, h6, h7, h8⟩
-    exact ⟨owners, h1, h2, h3, h4, h5, h6, h7, h8⟩
+  · rintro ⟨h, owners, h1, h2, h3, h4, h5, h6, h7, h8⟩
+    exact ⟨h, owners, h1, h2, h3, h4, h5, h6, h7, h8⟩
+  · rintro ⟨h, owners, h1, h2, h3, h4, h5, h6, h7, h8⟩
+    exact ⟨h, owners, h1, h2, h3, h4, h5, h6, h7, h8⟩
 
 /-- What holds when the parts and the references before a reference are checked. -/
 structure Progress (p : Program) (limits : planning.Limits) (request : Request) (s : Ref)
@@ -626,7 +700,7 @@ theorem Progress.move {s t : Ref} {owners : List (Option intake.Owner)} {rows : 
 /-- All parts are checked: the request is well formed. -/
 theorem progress_done {owners : List (Option intake.Owner)} {rows : Nat}
     (h : Progress p limits request (.child request.parts.val.length 0) owners rows)
-    (hrows : rows ≤ limits.rows.val) : WellFormed p limits request := by
+    (hrows : rows ≤ limits.rows.val) : PartsFit p limits request := by
   have hall : ∀ r c, refOf request r = some c →
       Before (.child request.parts.val.length 0) r := fun r c hc => before_part (ref_part hc)
   have hget : ∀ m, m < request.parts.val.length → ∃ o, owners[m]? = some (some o) := by
@@ -644,7 +718,7 @@ theorem progress_done {owners : List (Option intake.Owner)} {rows : Nat}
     obtain ⟨o', ho'⟩ := hget m hm
     rw [hto m o' ho'] at ho
     rw [ho', Option.some.inj ho]
-  refine wellFormed_iff.mpr ⟨owners.map f, ?_, hto _ _ h.first, hto _ _ h.second, ?_, ?_, ?_, ?_,
+  refine ⟨owners.map f, ?_, hto _ _ h.first, hto _ _ h.second, ?_, ?_, ?_, ?_,
     ?_⟩
   · rw [List.length_map, h.length]
   · intro n part owner hp ho
@@ -674,9 +748,9 @@ theorem progress_done {owners : List (Option intake.Owner)} {rows : Nat}
 
 /-- There are not more rows than in a well formed request. -/
 theorem rows_le {s : Ref} {owners : List (Option intake.Owner)} {rows : Nat}
-    (h : Progress p limits request s owners rows) (hw : WellFormed p limits request) :
+    (h : Progress p limits request s owners rows) (hw : PartsFit p limits request) :
     rows ≤ limits.rows.val := by
-  obtain ⟨ws, hws⟩ := wellFormed_iff.mp hw
+  obtain ⟨ws, hws⟩ := hw
   rw [h.rows]
   refine le_trans (countP_le _ (ws.drop 2) (by simp [h.length, hws.length]) ?_)
     (List.countP_eq_length_filter ▸ hws.rows)
@@ -802,8 +876,7 @@ theorem own_fault {s : Ref} {c : Usize} {owner : intake.Owner}
     (h : Progress p limits request s owners rows) (hc : refOf request s = some c)
     (ho : owners[s.part]? = some (some owner))
     (hx : ¬ (s.part < c.val ∧ owners[c.val]? = some none)) :
-    ¬ WellFormed p limits request := by
-  rw [wellFormed_iff]
+    ¬ PartsFit p limits request := by
   rintro ⟨ws, hws⟩
   obtain ⟨h1, h2, other, hcd, -⟩ := hws.refs s c owner hc (h.agrees ws hws _ owner ho)
   have hl : c.val < owners.length := by
@@ -822,8 +895,7 @@ theorem own_fault {s : Ref} {c : Usize} {owner : intake.Owner}
 theorem no_owner {n : Nat} {owners : List (Option intake.Owner)} {rows : Nat}
     (h : Progress p limits request (.child n 0) owners rows)
     (hn : n < request.parts.val.length) (ho : owners[n]? = some none) :
-    ¬ WellFormed p limits request := by
-  rw [wellFormed_iff]
+    ¬ PartsFit p limits request := by
   rintro ⟨ws, hws⟩
   have h2 : 2 ≤ n := by
     rcases Nat.lt_or_ge n 2 with hl | hl
@@ -847,8 +919,7 @@ theorem not_fitting {s : Ref} {n : Nat} {part : Part} {owner : intake.Owner}
     {owners : List (Option intake.Owner)} {rows : Nat}
     (h : Progress p limits request s owners rows) (hp : request.parts.val[n]? = some part)
     (ho : owners[n]? = some (some owner)) (hf : ¬ PartFits p owner part) :
-    ¬ WellFormed p limits request := by
-  rw [wellFormed_iff]
+    ¬ PartsFit p limits request := by
   rintro ⟨ws, hws⟩
   exact hf (hws.fits n part owner hp (h.agrees ws hws n owner ho))
 
@@ -941,7 +1012,7 @@ theorem own_ref_spec {checking : intake.Checking} {s t : Ref} {n c : Usize}
     (ho : checking.owners.val[s.part]? = some (some owner)) (hfit : OwnerFits p owner s other)
     (hv : Valid p other) (ht : t.part = s.part) (hb : ∀ r, Before t r ↔ Before s r ∨ r = s) :
     intake.own checking n c other
-      ⦃ Outcome (Checked p limits request owner t) (¬ WellFormed p limits request) ⦄ := by
+      ⦃ Outcome (Checked p limits request owner t) (¬ PartsFit p limits request) ⦄ := by
   refine spec_mono (own_spec checking n c other) fun r hr => ?_
   rw [← hs] at hr
   split_ifs at hr with hx
@@ -961,7 +1032,7 @@ theorem own_child_spec (hpre : Premises p) {part : Part} {owner : intake.Owner} 
     (hk : k.val < part.children.val.length) :
     intake.own_child p part owner n k checking
       ⦃ Outcome (Checked p limits request owner (.child n.val (k.val + 1)))
-        (¬ WellFormed p limits request) ⦄ := by
+        (¬ PartsFit p limits request) ⦄ := by
   have hv := h.progress.valid _ _ h.owner
   unfold intake.own_child
   step as ⟨o, hchild⟩
@@ -1005,7 +1076,7 @@ theorem own_children_spec (hpre : Premises p) {part : Part} {owner : intake.Owne
     (hp : request.parts.val[n.val]? = some part) (hf : PartFits p owner part) :
     intake.own_children p part owner n checking
       ⦃ Outcome (Checked p limits request owner (.row n.val 0 0))
-        (¬ WellFormed p limits request) ⦄ := by
+        (¬ PartsFit p limits request) ⦄ := by
   unfold intake.own_children intake.own_children_loop
   refine spec_mono (checking_loop_spec (alloc.vec.Vec.len part.children)
     (fun c k => intake.own_child p part owner n k c)
@@ -1034,7 +1105,7 @@ theorem own_row_spec {owner : intake.Owner} {n j : Usize} {x : Nat} {rows : Slic
     (hd : d.val < p.definitions.val.length) :
     intake.own_row limits.rows n rows (some d) j checking
       ⦃ Outcome (Checked p limits request owner (.row n.val x (j.val + 1)))
-        (¬ WellFormed p limits request) ⦄ := by
+        (¬ PartsFit p limits request) ⦄ := by
   have hc : refOf request (.row n.val x j.val) = some rows.val[j.val] := by
     rw [refOf, hrows, List.getElem?_eq_getElem hj]
   have hv : Valid p ⟨some d, none⟩ := by
@@ -1089,7 +1160,7 @@ theorem own_value_spec (hpre : Premises p) {part : Part} {definition : Definitio
     (hx : x.val < part.values.val.length) :
     intake.own_value limits.rows part definition n x checking
       ⦃ Outcome (Checked p limits request owner (.row n.val (x.val + 1) 0))
-        (¬ WellFormed p limits request) ⦄ := by
+        (¬ PartsFit p limits request) ⦄ := by
   obtain ⟨-, hf⟩ := hf
   simp only [hd, hdef, Option.some.injEq, exists_eq_left'] at hf
   obtain ⟨hlen, hvalues⟩ := hf
@@ -1161,10 +1232,10 @@ theorem Checked.passed {part : Part} {owner : intake.Owner} {n x : Nat}
 theorem own_part_spec (hpre : Premises p) {part : Part} {owner : intake.Owner} {n : Usize}
     {checking : intake.Checking} (hv : Valid p owner)
     (h : Outcome (Checked p limits request owner (.row n.val 0 0))
-      (¬ WellFormed p limits request) checking)
+      (¬ PartsFit p limits request) checking)
     (hp : request.parts.val[n.val]? = some part) (hf : PartFits p owner part) :
     intake.own_part p limits.rows part owner n checking
-      ⦃ Outcome (Passed p limits request (n.val + 1)) (¬ WellFormed p limits request) ⦄ := by
+      ⦃ Outcome (Passed p limits request (n.val + 1)) (¬ PartsFit p limits request) ⦄ := by
   unfold intake.own_part
   cases hd : owner.definition with
   | none =>
@@ -1196,7 +1267,7 @@ theorem check_next_spec (hpre : Premises p) {n : Usize} {checking : intake.Check
     (hn : n.val < request.parts.val.length) (hfault : checking.fault = none)
     (h : Passed p limits request n.val checking) :
     intake.check_next p limits.rows (alloc.vec.Vec.deref request.parts) n checking
-      ⦃ Outcome (Passed p limits request (n.val + 1)) (¬ WellFormed p limits request) ⦄ := by
+      ⦃ Outcome (Passed p limits request (n.val + 1)) (¬ PartsFit p limits request) ⦄ := by
   obtain ⟨h, hwithin⟩ := h
   unfold intake.check_next
   have hl : n.val < checking.owners.val.length := by rw [h.length]; exact hn
@@ -1296,8 +1367,8 @@ theorem progress_start (hpre : Premises p) (hl : 2 ≤ request.parts.val.length)
 
 theorem check_parts_spec (hpre : Premises p) (hl : 2 ≤ request.parts.val.length) :
     intake.check_parts p limits.rows (alloc.vec.Vec.deref request.parts) ⦃ r =>
-      (r.fault = none ∧ WellFormed p limits request) ∨
-      (r.fault ≠ none ∧ ¬ WellFormed p limits request) ⦄ := by
+      (r.fault = none ∧ PartsFit p limits request) ∨
+      (r.fault ≠ none ∧ ¬ PartsFit p limits request) ⦄ := by
   unfold intake.check_parts
   step with first_owners_spec as ⟨v, hv⟩
   have hlen : (Slice.len (alloc.vec.Vec.deref request.parts)).val =
@@ -1325,22 +1396,28 @@ theorem intake_law_of_premises (plan : planning.Plan)
     (WellFormed plan.program plan.limits request ∧ intake.intake plan request = ok .Accepted) ∨
     (¬ WellFormed plan.program plan.limits request ∧
       ∃ f, intake.intake plan request = ok (.Rejected f)) := by
+  rw [Intake.wellFormed_iff]
   unfold intake.intake
   simp only
   split_ifs with hl
   · right
     have hl' : request.parts.val.length < 2 := by scalar_tac
     refine ⟨?_, _, rfl⟩
-    rintro ⟨owners, h1, -, h3, -⟩
-    have := (List.getElem?_eq_some_iff.mp h3).1
+    rintro ⟨-, owners, h⟩
+    have := (List.getElem?_eq_some_iff.mp h.second).1
+    have := h.length
     omega
   · have hl' : 2 ≤ request.parts.val.length := by scalar_tac
-    obtain ⟨c, hc, hr⟩ := spec_imp_exists
-      (Intake.check_parts_spec (limits := plan.limits) (Intake.premises_of h) hl')
-    simp only [hc]
-    rcases hr with ⟨hf, hw⟩ | ⟨hf, hw⟩
-    · exact .inl ⟨hw, by simp [intake.intake_fault, hf]⟩
-    · obtain ⟨f, hf⟩ := Option.ne_none_iff_exists'.mp hf
-      exact .inr ⟨hw, f, by simp [intake.intake_fault, hf]⟩
+    obtain ⟨b, hb, hv⟩ := spec_imp_exists (Calendar.is_valid_date_spec request.instant)
+    simp only [hb, bind_ok]
+    split_ifs with hd
+    · obtain ⟨c, hc, hr⟩ := spec_imp_exists
+        (Intake.check_parts_spec (limits := plan.limits) (Intake.premises_of h) hl')
+      simp only [hc]
+      rcases hr with ⟨hf, hw⟩ | ⟨hf, hw⟩
+      · exact .inl ⟨⟨hv.mp hd, hw⟩, by simp [intake.intake_fault, hf]⟩
+      · obtain ⟨f, hf⟩ := Option.ne_none_iff_exists'.mp hf
+        exact .inr ⟨fun hw' => hw hw'.2, f, by simp [intake.intake_fault, hf]⟩
+    · exact .inr ⟨fun hw => hd (hv.mpr hw.1), _, rfl⟩
 
 end Lemma.Proofs

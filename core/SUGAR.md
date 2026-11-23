@@ -1,202 +1,268 @@
-# Lemma surface as sugar over the core
+# Lemma surface lowered to the IR
 
-This document maps every construct of the current surface language (`engine/src/parsing/ast.rs`) onto the core of `CORE.md`. The mapping is designed from the core towards the surface: for each construct it names the core pattern the construct denotes. Phase 4 implements it as elaboration from the AST into core terms.
+This document gives the lowering of the surface language (`cli/documentation`) into the IR of `CORE.md`, the static errors the front end reports before the IR checks a program, and the layers around the IR: requests, responses and error presentation. The lowering is designed from the IR towards the surface: each construct is stated as the IR terms it denotes. The front end implements it as elaboration into IR terms, then lets the IR checker accept or reject the result (`CORE.md` 11).
 
-Each construct is classified:
-
-- **Sugar**: it maps onto existing core concepts.
-- **Core gap**: the core needs a concept `CORE.md` does not define yet. Each gap is listed in section 9.
-- **Surface only**: metadata with no semantics, such as help text.
-- **Does not fit**: a candidate for removal or change, with the reason.
-
-Facts about today's behavior come from `cli/documentation/` unless marked as checked against the engine.
+Notation: `⟦s⟧` is the IR term a surface construct `s` lowers to. `⊥c(m)` is `veto_computation(m)`. A surface name that resolves to a parameter, result or binder is written as that name.
 
 ## 1. Programs
 
-| Construct | Core pattern | Class |
-|---|---|---|
-| `repo name` block (`LemmaRepository`) | A namespace for definition names. Global instances are owned per repository: `?global(R, x)` (5.5). | Sugar |
-| Repository qualifier on `uses` (`accounting invoice`, `@owner/name x`) | Name resolution to a definition. | Sugar |
-| `spec name` (`LemmaSpec`) | A definition `def name(…) = letrec {…}`. | Sugar |
-| `spec name 2025-01-01` (`EffectiveDate`) | A version: see section 7. | Sugar, with gaps G8 and G9 |
-| Commentary `"""…"""` | Annotation on the definition. | Surface only |
-| `meta key: value` (`MetaField`) | Annotation on the definition. Duplicate keys are a static error of the surface. | Surface only |
-| A date without an offset | Placed in the zone of the request's effective date, else UTC (`CORE.md` 3.4). A date written with an offset is anchored. There is no zone per spec: an author who means one place writes the offset. | Sugar |
+| Construct | Lowering |
+|---|---|
+| `repo name` | A namespace for definition names. Two definitions of one name in two repositories are two IR definitions. |
+| Repository qualifier on `uses` (`accounting invoice`, `@owner/name x`) | Name resolution to an IR definition. Spec names and repository names contain no dots. |
+| `spec name` | An IR definition. |
+| `spec name 2025-01-01` | A temporal version: one IR definition per version (section 7). |
+| Commentary `"""…"""`, `meta key: value` | Annotations of the definition, with no semantics. Duplicate `meta` keys are a front-end error. |
+| A date or time written without an offset | An IR literal without an offset: it is placed in the request's offset (`CORE.md` 3.4). A date written with an offset keeps it. There is no zone per spec: an author who means one place writes the offset. |
 
-## 2. Data declarations (`DataValue::Definition`)
+## 2. Data declarations
 
-A `data` declaration does two jobs at once: it declares a parameter, and it may declare a named type that other declarations extend. Elaboration splits it into a parameter and, where it introduces one, a type (a measure family, a refinement, or both).
+A `data` declaration declares a parameter and may declare a named type that other declarations extend. The front end splits it into an IR parameter and, where it introduces one, a measure family.
 
-| Construct | Core pattern | Class |
-|---|---|---|
-| `data x: 35` | Parameter `x : number := 35`, type inferred from the literal. | Sugar |
-| `data x: number` | Parameter without default. | Sugar |
-| `data x: number -> with 50` | Parameter with default `50`, same as a literal. | Sugar |
-| `data x: date` and the other primitives (`PrimitiveKind`) | Parameter of that base type. | Sugar |
-| `-> suggest v` | Annotation for interviews; never a default. | Surface only |
-| `-> help "…"` | Annotation. | Surface only |
-| `-> minimum v`, `-> maximum v` | Refinement predicates (4.3). The bound is a term, so a dynamic unit inside it is an ordinary dependency. | Sugar |
-| `-> option v`, `-> options v₁, v₂` | `Options` predicate. | Sugar |
-| `-> options some_rule` (a rule whose result is a list) | Membership in a list-valued term. | Core gap G5 |
-| `-> decimals n` (number) | A predicate on the decimal scale of a provided value. | Core gap G4 |
-| `-> length n` (text) | A predicate on text length. | Core gap G4 |
-| `-> lower v`, `-> upper v`, span `-> minimum` / `-> maximum` on ranges | Predicates over range values (range primitives of section 8). | Sugar, not implemented |
-| `-> unit eur: 1.00` | A unit with a literal scale in the declared family. | Sugar |
-| `-> unit gbp: rate` (a data or rule of type number) | A unit with a term scale, evaluated per instance (3.3). | Sugar |
-| `-> unit eur_per_hour: eur/hour` (compound) | A unit whose scale is the product of its factors' scales and whose dimension is their product. | Core gap G1 |
-| `-> trait duration`, `-> trait calendar` | A kind on a measure family that date arithmetic requires. | Core gap G2 |
-| Parent type `data price: money` (`ParentType::Custom`) | The parent's type, with its refinements conjoined to the child's. | Sugar |
-| A child that adds units to a parent family (`-> unit` on an extension) | A family extension: same dimension, a superset of units, values interchangeable with the parent's. | Core gap G3 |
-| Parent type from another spec `data country: iso.code` (`ParentType::Qualified`) | A type declared by another definition, referenced statically. | Sugar |
-| `data period: date range`, `money range` (`ParentType::Ranged`) | Range types (4.1): `number`, `ratio`, `date`, `time` and `measure range`, and `<type> range` of a declared or imported type. A range of an imported dynamic type is sized by the `uses` instance it is named through. `measure range` is a range of a fresh family of the spec, as `measure` declares one; a range takes no unit rows (a static error), so that family has no units. `boolean range` and `text range` are static errors: the element has no order. | Sugar |
-| `data fares: money list` (`ParentType::List`) | List types (4.1). | Sugar |
+| Construct | Lowering |
+|---|---|
+| `data x: 35` | Parameter `x : scalar(number) := 35`, its type from the literal. |
+| `data x: number`, `date`, `text`, … | Parameter of that type, without a default. |
+| `data x: number -> with 50` | Parameter with default term `50`. |
+| `-> suggest v`, `-> help "…"` | Annotations for interviews and documentation. A suggestion is never a default. |
+| `-> minimum t` | Predicate `(y. prim(ge, [y, ⟦t⟧], plain), m)`. |
+| `-> maximum t` | Predicate `(y. prim(le, [y, ⟦t⟧], plain), m)`. |
+| `-> option v`, `-> options v₁, …, vₙ` | One predicate `(y. gt(count(filter([⟦v₁⟧, …, ⟦vₙ⟧], z. y is z)), 0), m)`. `filter` combines vetoes strictly, so an option value that vetoes vetoes the check, where `or` would absorb it on another option's `true`. A later `-> option` adds to the same list. |
+| `-> options some_rule` (a rule whose result is a list) | `(y. gt(count(filter(some_rule, z. y is z)), 0), m)`. |
+| `-> decimals n` (number only) | `(y. is(round(y, 10⁻ⁿ), y), m)`, with the step the literal `10⁻ⁿ`. On a ratio or a measure it is a front-end error: their precision depends on the unit, and a rule rounds them to a step instead. |
+| `-> length n` (text) | `(y. le(text_length(y), n), m)`. |
+| `-> lower t`, `-> upper t` on a range | `(y. ge(lower(y), ⟦t⟧), m)`, `(y. le(upper(y), ⟦t⟧), m)`, as `prim(…, plain)` on measures. |
+| Span `-> minimum t`, `-> maximum t` on a range | A comparison of the span of `y` (6.4) with `⟦t⟧`. |
+| `-> unit eur: 1.00` | A unit of the declared family with a literal scale. |
+| `-> unit gbp: rate` (a data or rule of type number) | A dynamic unit whose scale term is `rate` in the declaring definition, the family's owner. |
+| `-> unit eur_per_hour: eur/hour` | A compound unit: gap G1. |
+| `-> trait duration`, `-> trait calendar` | The family's kind. A `duration` family's scales are relative to the second, a `calendar` family's to the month. |
+| Parent type `data price: money` | The parent's type, with the parent's predicates before the child's. |
+| A child that adds units to a parent family | Gap G3. |
+| Parent type from another spec `data country: iso.code` | The type declared by that definition. |
+| `data period: date range`, `money range` | `range(scalar(date))`, `range(measure(F, o))`. `boolean range` and `text range` are front-end errors: the element has no order. A range takes no unit rows. `measure range` is a range of a fresh family of the spec. |
+| `data fares: money list` | `list(measure(F, o))`. |
 
-## 3. Instance lists and value lists
+Every predicate's message `m` is a fixed text per construct that names the constraint and its bound as written, for example `minimum 18`. The IR carries it unchanged into `invalid_data(k, m)` or `computation(m)`.
 
-| Construct | Core pattern | Class |
-|---|---|---|
-| `data staff: employee list` | A parameter of type `list(employee)` and its instances `rows(staff)` (5.3). Request rows have paths `staff.1`, `staff.2`. | Sugar |
-| `-> with name: "Ada", salary: 9_000 eur` source rows | The parameter's default: a list literal of applications `employee(name = "Ada", salary = 9000 eur)` named `staff.1`, `staff.2`. The fields a row binds are sealed; the others are open under `staff.n.field`, which is how dotted patches reach them. Request rows replace the default. | Sugar |
-| `-> with ada, grace` (named `uses` instances as rows) | List literal of applications that repeat the named instances' bindings under the list's paths. Instances have no identity, so a copy is the same applied function. | Sugar |
-| `-> key drink` | A keyed list type (4.1). Duplicate literal keys and overlapping literal range keys are static errors (6.5), checked on source rows and on the rows of `-> with` on a keyed list expression; duplicate keys in request rows give a refinement veto on the list. | Sugar |
-| `-> option` rows on an instance list (`InstanceListBody::option_rows`) | None. The parser accepts them so that planning can reject them: a list of spec instances takes no options (`reject_spec_option_rows`, `engine/src/planning/graph.rs`). | Rejected by planning |
-| Self-list `data components: part list` inside `spec part` | `rows(components)`, structural recursion (5.6). | Sugar |
-| Type of a rule read through its own self-list | Today: the type is seeded from the rule's non-recursive part, then the full body is checked against it (`infer_rule_types`, `engine/src/planning/graph.rs`). The core currently asks for a declared type instead. | Core gap G10 |
-| `data fares: money list -> with 89 eur, 120 eur` | Parameter default: a list literal of measure values. | Sugar |
-| `uses c: consumer -> with rows: catalog.rows` (list-typed wiring) | An argument that binds a list parameter to a list-valued term. | Sugar |
-| `rule catalog: row list -> with n: 5` (sealed catalog) | A result whose body is a list literal of applications. | Sugar |
+**Origins of declared types.** A parameter or result of a family the declaring spec owns has origin `one(self)`. A family owned by another spec is named through a `uses` instance `a` (`a.money`, or a bare type that resolves through `a`): origin `one(a)`, or `one(a.b)` through a nested instance. A static family has origin `·`. The front end infers the origin of every result from its body with the IR's typing rules, in dependency order (`CORE.md` 11).
 
-## 4. `uses` (`DataValue::Import`)
+## 3. Lists, instance lists and keyed lists
 
-| Construct | Core pattern | Class |
-|---|---|---|
-| `uses alias: spec`, `uses spec` | A result `alias = spec()` named `alias`. Its open parameters are request keys `alias.x`. | Sugar |
-| `-> with x: 42` | An argument: a sealed parameter (5.3). | Sugar |
-| `-> with x: src`, `-> with x: p.doubled` | An argument that reads a data item or rule of the caller. | Sugar |
-| `-> with pricing.tax_rate: x` (a path into an instance inside the imported spec) | An argument for an open parameter of a nested instance. Core application binds only the callee's own parameters. | Core gap G6 |
-| `-> with x: i` with `i` an alias | A type error: a record where a scalar is expected. Lemma rejects it with "a Spec reference, not a value". | Sugar |
-| A single-instance data slot (`data buyer: party`) | A parameter of record type. Not in today's surface: only list slots take instances. | Core gap G11 |
-| `uses global rates` | An implicit read `?global(R, rates)`. | Sugar |
-| `uses global rates -> with usd_per_eur: 1.25` (provider) | A provider binding `?global := rates(usd_per_eur = 1.25, f = (?global).f …)`: the fields it does not bind pass through from outside (5.5, 6.4). | Sugar |
-| Provider restrictions: no second `uses global x` in a providing spec; one version per repository; no `-> with` into a provided global from outside; global keys sealed when no rule reads them outside a provider | Static checks and request checks expressible as queries over the core graph (`implicits`, `request_keys`). | Sugar |
-| Pinned `uses dep 2025-06-01` | See section 7. | Sugar, with gaps G8 and G9 |
-| Dynamic pin `uses dep -> effective birth_date` | See section 7. | Sugar, with gaps G8 and G9 |
+| Construct | Lowering |
+|---|---|
+| `data staff: employee list` | A parameter of type `list(inst([employee]))`. Without `-> with` rows it has no default term; the request gives a row count and rows have keys `staff.1`, `staff.2`, …. |
+| `-> with name: "Ada", salary: 9_000 eur` source rows | The default term `[employee[staff.1](name = "Ada", salary = ⟦9_000 eur⟧), …]`. A row's bound fields are sealed; the others are open under `staff.n.field`. Request rows replace the default. |
+| `-> with ada, grace` (named `uses` instances as rows) | A list literal of applications that repeat the named instances' bindings under the list's paths. |
+| `-> with rows: catalog.rows` (a list reference) | An argument binding the list parameter to that list term. The slot is sealed. |
+| Self-list `data components: part list` inside `spec part` | A row parameter (`CORE.md` 5.5) when it has no default and no application binds it. |
+| `data fares: money list -> with 89 eur, 120 eur` | The default term `[⟦89 eur⟧, ⟦120 eur⟧]`. |
+| `rule catalog: row list -> with n: 5` | A result whose body is a list literal of applications. |
+| `-> option` rows on an instance list | A front-end error: a list of spec instances takes no options. |
+
+**Keyed lists.** `-> key k₁, …, kₙ` is not an IR construct. Let `same(a, b)` be `and(c₁, …, cₙ)` with `cᵢ = is(a.kᵢ, b.kᵢ)` for a scalar key field and `cᵢ = and(lt(lower(a.kᵢ), upper(b.kᵢ)), lt(lower(b.kᵢ), upper(a.kᵢ)))` for a range key field (two half-open ranges intersect).
+
+- **Uniqueness of request rows.** A keyed list parameter carries the predicate `(y. all(y, a. is(count(filter(y, b. same(a, b))), 1)), "duplicate key")`. Duplicate request rows give `invalid_data(k, "duplicate key")`; a default with duplicates gives `computation("duplicate key")`.
+- **Literal rows** (source rows, `-> with` rows on a keyed list expression): duplicate and overlapping keys are front-end errors. Two rows conflict when every key field conflicts: equal scalars, or half-open ranges with a non-empty intersection. A row whose key is not all literals is not checked statically. Two literal ends are ordered without evaluation when both are measures in literal units (by base magnitude), or both in one dynamic unit sized by one instance (by magnitude, since a positive scale preserves order), or two dates or two times that both carry an offset or both lack one. When the check must order two ends that cannot be ordered this way, it is a front-end error: the rows may overlap for some scale or offset.
+- **Options on keys.** A literal key on a field with options must be one of those options: a front-end error otherwise.
+- **Lookup by key** `l -> find v₁, …, vₙ`: `find(⟦l⟧, y. K(y))` with `K(y) = and(…)`, one condition per key field: `is(y.kᵢ, ⟦vᵢ⟧)` for a scalar field, `member(⟦vᵢ⟧, y.kᵢ)` for a range field. When `l` is neither a keyed list parameter (which its predicate already guards) nor a literal list checked statically, the lookup is guarded: `choose(find(⟦l⟧, y. K(y)); gt(count(filter(⟦l⟧, y. K(y))), 1) ⇒ ⊥c("duplicate key"))`.
+- **Lookup by row number** `l -> find n` on a numbered list: `choose(last(top(⟦l⟧, n)); lt(count(⟦l⟧), n) ⇒ ⊥c("no row with that number"); lt(n, 1) ⇒ ⊥c("no row with that number"))`. A fractional `n` vetoes in `top`.
+
+## 4. `uses`
+
+| Construct | Lowering |
+|---|---|
+| `uses alias: spec`, `uses spec` | A result `alias = spec[alias]()`. Its open parameters have keys `alias.x`. |
+| `-> with x: 42` | An argument `x = 42`: a sealed parameter. |
+| `-> with x: src`, `-> with x: p.doubled` | An argument that reads a data item or a rule of the caller. |
+| `-> with x: 12 usd`, or a range of two such literals, where `alias`'s spec owns the family and `x` has origin `one(self)` there | A literal argument `κ`, sized by the new instance (`CORE.md` 5.3). |
+| `-> with pricing.tax_rate: x` (a path into a nested instance) | Gap G6. |
+| `-> with x: i` with `i` an alias | A front-end error: a spec reference where a value is expected. Only data can be provided: a consumer never injects or replaces another spec's `uses` instance. |
+| A single-instance data slot (`data buyer: party`) | Gap G11. |
+
+**Globals.** `uses global x`, declared in a spec of repository `R`, reads the implicit parameter `?global_R_x : inst([x])`.
+
+- Its root binding is the application `x[n]()` with `n` the segment `global.x` when `R` is the evaluated spec's repository, and `R global.x` otherwise. Its open parameters therefore have the keys `global.x.f`, or `R global.x.f`. There is one root instance per declaring repository and spec name.
+- A provider `uses global x -> with f: e` in spec `S` is the definition provider `?global_R_x := x[global.x](f = ⟦e⟧, h = (?global_R_x).h, …)` of `S`: every parameter `h` the provider does not bind is bound to the field of the outer binding. `S` and everything below it read the provided instance; an inner provider wins in its subtree; siblings are unaffected. The pass-through arguments are the ranking exception 2 of `CORE.md` 6.2: every binding of `?global_R_x` is an application of `x`.
+- Front-end errors: a provider next to another `uses global x` in one spec; a provider with `-> effective`; `uses global x -> effective` below a provider; `-> with` from outside into a global or a provided slot. A request key that reaches a slot under a provider is a sealed request error (section 9).
 
 ## 5. Rules
 
-| Construct | Core pattern | Class |
-|---|---|---|
-| `rule r: e` | A result. | Sugar |
-| `e₀ unless c₁ then e₁ … unless cₙ then eₙ` | `choose(e₀; c₁ ⇒ e₁; …; cₙ ⇒ eₙ)`, scanned from the last branch (7.6). | Sugar |
-| `rule chosen: basic unless high then higher` | `choose` over records of one definition (6.3). | Sugar |
-| `veto`, `veto "message"` | `veto(m)`. | Sugar |
+| Construct | Lowering |
+|---|---|
+| `rule r: e` | A result `r : T = ⟦e⟧`, with `T` inferred (`CORE.md` 11). |
+| `e₀ unless c₁ then e₁ … unless cₙ then eₙ` | `choose(⟦e₀⟧; ⟦c₁⟧ ⇒ ⟦e₁⟧; …; ⟦cₙ⟧ ⇒ ⟦eₙ⟧)`. The last true condition wins. Lemma has no other conditional. |
+| `veto "message"` | `veto_user("message")`. |
+| `veto` | `veto_user("veto")`. |
 
-## 6. Expressions (`ExpressionKind`)
+## 6. Expressions
 
-| Construct | Core pattern | Class |
-|---|---|---|
-| Number, text, boolean, date literals | Literals. | Sugar |
-| `9_000 eur`, `25%`, `3%%` (`NumberWithUnit`) | A measure literal with its unit's scale, or a ratio literal. | Sugar |
-| Time literals `09:00` | Time values (3.1). | Sugar, not implemented |
-| Range literal values and `lo...hi` (`RangeLiteral`) | Range construction (section 8), which orders the ends by base magnitude (`CORE.md` 3.1). A range of two unit literals that binds a parameter of the family's owner is sized by the bound instance (`CORE.md` 6.3). | Sugar |
-| `Reference` (`age`, `employee.salary`, `staff.salary` in a row) | After name resolution: a parameter, a result, a projection, or an element binder. The rules for row scope and qualification are resolved before the core (5.2). | Sugar |
-| `ImplicitRowValue` (the row in `fares -> where >= 100 eur`) | The element binder of the list operator. | Sugar |
-| `now` | `?now`. | Sugar |
-| `x in past`, `x in future` (`DateRelative`) | A comparison of `x` with `?now`. | Sugar |
-| `x in calendar year`, `in past calendar month`, `not in calendar week` (`DateCalendar`) | A calendar primitive of `x` and `?now`. `?now` is fixed within a scope, so it has no change points to find. | Sugar, not implemented |
-| `past 7 day`, `future 30 day` (`PastFutureRange`) | A range primitive of `?now`. | Sugar, not implemented |
-| `x in r` (`RangeContainment`), `lower r`, `upper r` (`RangeBound`), `(lo...hi) as u` | Range primitives: `in` is half-open, `lower` and `upper` return the stored ends in their own units, and `r as u` is the span (`CORE.md` 3.1, 7.11). | Sugar |
-| `and`, `or` (`Logical`) | `and` / `or` (7.5). | Sugar |
-| `not` (`LogicalNegation`) | Strict `not`. | Sugar |
-| `+`, `-`, `*`, `/` (`Arithmetic`) | Strict primitives. | Sugar |
-| `mod`, `^` | Strict primitives (section 8): floored `mod`, and `^` exact when rational, else correctly rounded to 28 decimal places (`CORE.md` 8.1). A power keeps the base's kind, with a number or a ratio exponent (`2 ^ 50%` is a number); a power of a measure needs an integer literal exponent and is typed as a product (`CORE.md` 4.2). | Sugar |
-| `>`, `<`, `>=`, `<=`, `is`, `is not` (`Comparison`) | Strict comparisons. | Sugar |
-| `x as eur` (`UnitConversion` to a unit) | `as`. | Sugar |
-| `x as eur as number` | Magnitude in a unit (`in_unit`). | Sugar |
-| `5 as eur` (number to measure), `as percent`, `as time`, `as date`, `as boolean` | Conversion primitives. `5 eur as kilogram` (a conversion across dimensions) is a static error (`CORE.md` 4.2). | Sugar, not implemented |
-| `sqrt`, `sin`, …, `abs` (`MathematicalComputation`) | Approximate and exact primitives (`CORE.md` 8 and 8.1): `abs` is exact, the others are correctly rounded to 28 decimal places. | Sugar |
-| `x is veto`, `x is not veto` (`ResultIsVeto`) | `is_veto`, with `not`. | Sugar |
-| `text list`, `money list` in expression position (`ListType`) | An empty typed list literal. | Sugar |
-| `-> sum`, `-> avg`, `-> product`, `-> min`, `-> max`, with or without an argument | Folds; without an argument, the element itself is the body. | Sugar |
-| `-> count` | `fold_count`. | Sugar |
-| `-> any`, `-> all`, `-> where` (value-list and instance-list forms) | Absorbing folds and `filter`, with the element binder. | Sugar |
-| `-> sort asc|desc`, `-> top n` | `sort`, `top` (5.2). | Sugar, not implemented |
-| `-> first`, `-> last` | `first`, `last`. | Sugar |
-| `-> find k` (by key or row number) | `find` (5.2) with one condition per key field: `row.field is k`, or `k in row.field` for a key field of a range type (`CORE.md` 6.3). Find by row number is not implemented. | Sugar |
-| `-> with rows` on a list expression | Append, `++`, of a list literal. | Sugar, not implemented |
-| `-> key a, b` on a list expression | A keyed list. | Sugar |
-| `x -> round`, `x -> floor 15 minute` (`StepRounding`) | Rounding primitives (section 8): to an integer for a number, or to a multiple of a positive literal step, taking the step's unit. | Sugar |
-| `(e).field` (`Member`) | Projection. | Sugar |
+### 6.1 Literals and units
+
+| Construct | Lowering |
+|---|---|
+| Number, text, boolean, date and time literals | IR literals. |
+| `25%`, `3%%`, `50 basis_point` | `ratio(1/4)`, `ratio(3/1000)`, `ratio(50/10000)`: a ratio unit is its literal factor (`percent` 100, `permille` 1000, a declared `-> unit basis_point: 10000`). Ratio units are literal only. |
+| `9_000 eur` | `lit(9000, F, eur, ω)`, with `ω` by unit resolution below. |
+| Range literal `lo...hi` | `range(⟦lo⟧, ⟦hi⟧)`. |
+| `now` | `?now`. |
+
+**Unit resolution.** The owner `ω` of a literal `n u` and of a fresh result in a target unit `u` follows one rule. A qualified unit (`Type.unit`, `alias.Type.unit`) names its owner path explicitly. A bare unit of family `F`:
+
+1. `F` static: `ω = none`.
+2. Inside a list operation whose element instance reaches an owner instance of `F` through the single path `y.p` (`p` possibly empty): `ω = y.p`. A row's units are always the row's own; the spec's own imported instance is written explicitly there.
+3. Otherwise, when the current spec owns `F`: `ω = self`.
+4. Otherwise, when exactly one `uses` instance path `a` of the current spec reaches an owner instance of `F`: `ω = a`. Units are imported only through `uses`, never by instantiating list rows, so outside lists this is unambiguous.
+5. Otherwise a literal unit gives `ω = none`, and a dynamic unit is a front-end error. Two or more candidate paths in step 2 or 4 are a front-end error: the unit must be qualified.
+
+### 6.2 Arithmetic and dimensions
+
+The front end computes the dimension of every measure subterm: a family has a dimension, an element of the free abelian group over base dimensions, and a compound unit has the product dimension of its factors. It chooses each family's base so that base magnitudes agree across families of one dimension.
+
+| Construct | Lowering |
+|---|---|
+| `a + b`, `a - b` on measures of one family `F` | `prim(add, [⟦a⟧, ⟦b⟧], ρ)` (`sub`): `ρ = keep(j)` when every operand's origin is `o` or `·` and operand `j` has origin `o ≠ several`; otherwise `loose(F)`. Measures of different families are a front-end error. |
+| `a + b`, `a - b` on scalars | `add`, `sub`. A number plus or minus a ratio is a front-end error. |
+| `x * r`, `r * x`, `x / r` with one measure `x` and `r` a number or a ratio | `keep(j)` at `x`'s position when its origin is not `several`, else `loose(F)`. |
+| A product, quotient or power with two or more measures, or a power of a measure | A chain of such operations is lowered to `prim` terms with `plain` intermediates (base magnitudes). The last step is `fresh(G, ω)` when the chain's dimension is not empty, with `G` the target family: from an explicit `as u` or `in u`, else the single visible family of that dimension, and `ω` by unit resolution for `G`. No target, or two candidates without an explicit unit, is a front-end error. A chain of empty dimension ends `plain`. |
+| `x ^ n` on a measure | `n` must be an integer literal, negative allowed: the dimension is multiplied by `n`. Another exponent on a measure is a front-end error. |
+| A ratio divided by a measure | A front-end error. |
+| An intermediate of a dimension with no family | Allowed only as an operand of `*`, `/`, `^`, `as` and `in`. Adding, ordering, returning, binding or listing it is a front-end error. |
+| `mod`, `abs`, `sqrt`, `sin`, …, `exp`, `^` on scalars | The primitives of `CORE.md` 8.2. On a measure, `abs` takes `keep(1)` or `loose(F)`. |
+| `>`, `<`, `>=`, `<=`, `is`, `is not` | `gt`, `lt`, `ge`, `le`, `is`; `is not` is `not(is(…))`. On measures, `plain`, of one family. |
+| `and`, `or`, `not` | `and`, `or`, `not`. |
+| `x -> round`, `-> floor`, `-> ceil` | `round(⟦x⟧)`; on a measure or a ratio without a step it is a front-end error that suggests a step. |
+| `x -> round s` | `prim(round, [⟦x⟧, ⟦s⟧], ρ)`: `ρ = keep(1)` on a measure whose origin is not `several`, `loose(F)` otherwise. The step must be a positive literal of `x`'s kind or family: a front-end error otherwise. |
+
+### 6.3 Conversions
+
+| Construct | Lowering |
+|---|---|
+| `x as u`, `u` a unit of `x`'s family | `⟦x⟧ as u`. A dynamic `u` needs `x` of origin `one(π)`; on `·` or `several` it is a front-end error, as the IR also rejects it. |
+| `x as u` across dimensions (`5 eur as gram`) | A front-end error. There is no relabel: moving a number across families is written out, as in `(x in eur) * 1 kg`. |
+| `x as u` across families of one dimension | `prim(mul, [⟦x⟧, 1], fresh(G, ω))` with `G` the family of `u`. |
+| `n as eur` with `n` a number | `prim(mul, [⟦n⟧, lit(1, F, eur, ω)], keep(2))`. |
+| `x as eur as number`, `x in eur` | `⟦x⟧ in eur`. |
+| `n as percent` with `n` a number | `div(to_ratio(⟦n⟧), 100)`; for a ratio unit with factor `f`, `div(to_ratio(⟦n⟧), f)`. |
+| `r as number` with `r` a ratio, `r in percent` | `to_number(⟦r⟧)`, `mul(to_number(⟦r⟧), 100)`; for factor `f`, `mul(to_number(⟦r⟧), f)`. |
+| `d as time` | `to_time(⟦d⟧)`; the identity on a time. |
+
+### 6.4 Dates, times and ranges
+
+`shift(d, m)` stands for `prim(shift_duration, [d, m], plain)` when `m` is of a `duration` family and `prim(shift_calendar, [d, m], plain)` when it is of a `calendar` family.
+
+| Construct | Lowering |
+|---|---|
+| `d + m` | `shift(⟦d⟧, ⟦m⟧)`. |
+| `d - m` | `shift(⟦d⟧, prim(mul, [-1, ⟦m⟧], keep(2)))`. |
+| `x in r` | `member(⟦x⟧, ⟦r⟧)`. A date tested against a time range is `member(to_time(⟦d⟧), ⟦r⟧)`. |
+| `lower r`, `upper r` | `lower(⟦r⟧)`, `upper(⟦r⟧)`. |
+| Span `r as u`, `r in u` of a range of measures of `F` | `prim(sub, [upper(⟦r⟧), lower(⟦r⟧)], ρ) as u`, respectively `in u`, with `ρ = keep(1)` when the range's origin is `·` or `one(π)` and `loose(F)` when it is `several`. A dynamic `u` on a `several` range is a front-end error. |
+| Span `r as u`, `r in u` of a date range, `u` of a `duration` or `calendar` family `G` | `prim(span_duration, [⟦r⟧], fresh(G, ω)) as u` (`span_calendar` for a calendar family), with `ω` by unit resolution for `G`. A span in a family of another kind is a front-end error. |
+| `x in past`, `x in future` | `lt(⟦x⟧, ?now)`, `gt(⟦x⟧, ?now)`. |
+| `x in past N u`, `x in future N u` (inclusive) | `and(ge(⟦x⟧, shift(?now, ⟦-N u⟧)), le(⟦x⟧, ?now))`, respectively `and(ge(⟦x⟧, ?now), le(⟦x⟧, shift(?now, ⟦N u⟧)))`. |
+| `past N u`, `future N u` as a range | `range(shift(?now, ⟦-N u⟧), ?now)`, `range(?now, shift(?now, ⟦N u⟧))`. |
+| `x in calendar year` (`month`, `week`) | `member(⟦x⟧, calendar_year(?now))` (`calendar_month`, `calendar_week`). |
+| `x in past calendar month`, `future` | `member(⟦x⟧, calendar_month(shift(?now, ⟦-1 month⟧)))`, with `1 month` for `future`; a year shifts by 12 months, a week by 7 days. |
+| `x not in calendar …` | `not(…)`. |
+
+### 6.5 Vetoes, members and lists
+
+| Construct | Lowering |
+|---|---|
+| `x is veto`, `x is not veto` | `is_veto(⟦x⟧)`, `not(is_veto(⟦x⟧))`. |
+| A reference `age`, `employee.salary` | A parameter, a result, a projection or an element binder, after name resolution. |
+| The implicit row value (`fares -> where >= 100 eur`) | The element binder of the list operator. |
+| `(e).field` | `⟦e⟧.field`. |
+| `text list`, `money list` in expression position | `[]` at that type. |
+| `-> sum`, `-> avg` | `sum(l, y. e, ζ)`, `avg(l, y. e, ζ)`: `ζ = k` for a scalar kind `k`; for a measure body of family `F`, `ζ = own(F, ω)` when the body's origin does not mention `y` and is not `several` (`ω = none` for `·`, `ω = π` for `one(π)`), otherwise `loose(F)`. Without an argument the body is the element itself. |
+| `-> product`, `-> min`, `-> max` | `product`, `min`, `max`. |
+| `-> count` | `count(l)`. |
+| `-> any`, `-> all`, `-> where` | `any`, `all`, `filter`. |
+| `-> sort asc`, `-> sort desc`, `-> top n` | `sort(l, y. e, asc)`, `sort(l, y. e, desc)`, `top(l, n)`. |
+| `-> first`, `-> last` | `first(l)`, `last(l)`. |
+| `-> with rows` on a list expression | `l ++ [rows]`. |
+| `-> key a, b` on a list expression | The key lowering of section 3. |
 
 ## 7. Temporal versions
 
-Checked against the engine with `lemma evaluate` on a spec with two versions, imported pinned and unpinned:
+A spec name `n` has versions `n@d₁ … n@dₖ`, ordered by their effective-from dates `d₁ < … < dₖ`. A version without a date starts at the beginning of time. Each version is one IR definition.
 
-- inside a pinned dependency, the version is the one active at the pin date, but `now` is the evaluation instant;
-- inside an unpinned dependency, both follow the evaluation instant.
+`?now` and `?effective` are independent. `?now` is the request's instant unless a provider binds it, and a pin never changes it. `?effective` selects the versions in force.
 
-So the language has two independent time values, which coincide at the root:
+**Selection.** Let `vᵢ = n@dᵢ[a](args)` be the application of version `i` with the use's alias `a` and its arguments. Every candidate has the same name `a`, so their open parameters have the same keys.
 
-- `now` is a global value: the request's effective date, and Lemma has no system clock. A spec can override it for a dependency, the way it provides any global. Overriding it never selects a version.
-- The version instant selects which temporal version of a spec applies. A pin selects the version at its date for the pinned dependency and everything below it. A pin never changes `now`.
-
-The core models them as `?now` and `?effective` (gap G9). The versions of a spec are a list in the core, so selection is a `find` on that list and a calculation over time is a fold over it (`CORE.md` 5.7 and 9).
-
-| Construct | Core pattern | Class |
-|---|---|---|
-| Versions `spec pricing`, `spec pricing 2025-01-01` | One definition per version, and the list `versions(pricing)`: one element per period between consecutive version boundaries of `pricing` and of its unpinned dependencies, each holding its period and the version's instance (`CORE.md` 5.7). | Sugar, with gap G8 |
-| Unpinned `uses dep` | `find(versions(dep), ?effective).version`. | Sugar, with gap G8 |
-| Pinned `uses dep 2025-06-01` | `find(versions(dep), 2025-06-01).version`. The selected element's instance is bound at its period's start, so the pinned dependency's own imports follow the pin. | Sugar, with gap G8 |
-| Dynamic pin `uses dep -> effective birth_date` | `find(versions(dep), birth_date).version`. | Sugar, with gap G8 |
-| Slicing a consumer at dependency boundaries | Not needed: the periods of `versions(n)` are the slices, and `find` selects at evaluation. `as_of` folds the selection when the instant is known. | Sugar |
-| Coverage: an unpinned dependency must exist across the consumer's range | A `find` whose key has a static domain and that can match nothing is a static error (`CORE.md` 5.7). For a dynamic pin the key is data, so an uncovered instant vetoes, as today. | Sugar |
-| Interface compatibility: names read through an unpinned import keep their type across versions | Typing of a projection on `family(n)`: the field must have one type in every version within the static domain of the selection. | Core gap G8 |
-| A calculation over a period whose rates change between versions (no surface syntax today) | A fold over `within(versions(rates), period)`, with each element's own period and version. A period the versions do not cover vetoes. | Sugar, with gap G8 |
-| Under a dynamic pin, option sets may differ across versions; under an unpinned import, type sameness also covers constraints such as `maximum` and `help` text | In the core, options and constraints are refinements, checked at evaluation, so they never affect typing. The core explains why a dynamic pin can allow differing options. The stricter rule for unpinned imports is a policy that a query can check (`interface_diff` extended with refinements). Including `help`, which has no semantics, in it does not fit. | Does not fit (the `help` part) |
-| Overriding `now` for a dependency | A provider binding `?now := e`, scoped to the application (gap G7). Today's surface has no syntax for it; `uses dep -> with now: e` is one candidate. It leaves version selection alone. | Core gap G7 |
-| Self-reference: a version may import an earlier version of its own name | Different definitions, so no cycle. A version that resolves to itself is a cycle (6.2). | Sugar |
-
-## 8. Outside the core
-
-These belong to the request and response layers, not to the AST:
-
-- evaluation data: JSON values, whole-list replacement, dotted patches (`staff.2.salary`), `null` handling, duplicate keys, sealed keys;
-- response formatting: decimal strings, unit columns, row references with `instance` and `index`.
-
-They translate into core requests and from core outcomes.
-
-## 9. Core gaps
-
-| Gap | Needed in the core | Size |
-|---|---|---|
-| G1 | Compound units: dimension algebra in typing (4.2) and the scale of a compound unit as a product of its factors' scales. | Large |
-| G2 | A kind on a measure family (duration, calendar) that date arithmetic primitives require. | Small |
-| G3 | Family extension: a child type that adds units to its parent's family and stays interchangeable with it. | Medium |
-| G4 | Predicates for decimal scale and text length. | Small |
-| G5 | An `Options` predicate over a list-valued term. | Small |
-| G6 | Arguments for open parameters of nested instances, by path. One way is to let an application bind any open key below it, the same paths requests use. | Medium |
-| G7 | Implicit bindings scoped to one application, not to a whole definition. Implemented: an application's `provides` (`core/src/term.rs`). | Small |
-| G8 | Versions as a list: `versions(n)` with its static boundaries, `within` with its coverage veto, and the record type `family(n)`, typed field by field over the versions in the static domain (`CORE.md` 5.7). Needs date ranges with an open upper bound, intersection and span. | Version selection is implemented as `Select` (`find` on the list, with each candidate bound to the version instant by its pin); the list itself and `within` are not yet. | Medium |
-| G9 | A second time parameter, `?effective`, for version selection, independent of `?now`. | Small |
-| G10 | Seeded typing of a result read through its own self-list, as the engine does today. | Small |
-| G11 | A parameter of record type (a single-instance data slot). | Small |
-| G12 | The display unit and scales of an empty sum of measures (`CORE.md` section 11). | Small |
-| G13 | Named zones with daylight saving time, such as `Europe/Amsterdam`: a time-zone database. Fixed offsets work today. | Medium |
-
-## 10. Summary
-
-Sections 1 to 7 have 96 rows. Several rows can share one gap.
-
-| Class | Rows |
+| Use | Lowering |
 |---|---|
-| Sugar: maps onto concepts `CORE.md` defines | 70 |
-| of which the Rust core does not implement the primitive or type yet | 12 |
-| Sugar that also needs a core gap | 9 |
-| Core gap | 11 |
-| Surface only | 4 |
-| Does not fit | 1 (`help` text as part of interface compatibility) |
-| Rejected by planning, not part of the language | 1 (`-> option` rows on instance lists) |
+| unpinned `uses a: n` | `choose(v₀; ge(?effective, d₁) ⇒ v₁; …; ge(?effective, dₖ) ⇒ vₖ)`. The caller's `?effective` stays: a dependency computes with the request's date. |
+| pinned `uses a: n 2025-06-01` | The version active at the pin date, chosen statically, applied `with ?effective := 2025-06-01`, so that the pinned dependency's own unpinned uses follow the pin. |
+| dynamic pin `uses a: n -> effective e` | `choose(v₀; ge(⟦e⟧, d₁) ⇒ v₁; …; ge(⟦e⟧, dₖ) ⇒ vₖ)`, every `vᵢ` applied `with ?effective := ⟦e⟧`. |
 
-The core gaps are 13 concepts (section 9). Two are large or medium in the type system (compound units, family extension), three are medium elsewhere (nested-path arguments, versions as a list, named time zones), and the rest are small. None of them breaks totality, determinism or first-order application, so the stop criterion of the plan is not met.
+`v₀` is the version without a date when there is one, else `⊥c("no version in force")`. The last true condition wins, so the selection is the version with the greatest `dᵢ` at or before the key.
 
-Elaboration (phase 4) implements none of this yet: it is the mapping it will follow.
+**Coverage.** The boundaries `B(n)` are the dates of the versions of `n` and of every spec reached from them through unpinned uses, transitively. A pinned or dynamically pinned use does not contribute: its version does not depend on `n`'s version instant. When the key of a selection has a static domain (a literal pin, or `?effective` within the consumer's own period), a selection that can match no version is a front-end error. For a dynamic pin the key is data, and an uncovered instant vetoes.
+
+**Typing across versions.** The selection has type `inst([n@d₁, …, n@dₖ])` (`CORE.md` 6.3). A field read through it must exist in every version in the static domain of the selection, with one type; the front end narrows the candidates to that domain. A field whose type differs between versions in the domain, or that one of them lacks, is a front-end error that names those versions. Options and other refinements are checked at evaluation and never affect this.
+
+**Calculations over time.** A fold over the versions of `n` within a finite date range `p` lowers to a list literal `L` of applications of a synthesized definition `E_n`, with parameters `period : range(scalar(date))` and `version : inst([n@d₁, …, n@dₖ])`, one per pair of consecutive boundaries `bᵢ < bᵢ₊₁` of `B(n)`, clipped to `p` (the last period ends at `upper(p)`):
+
+```
+E_n[a](period = range(max(bᵢ, lower(p)), min(bᵢ₊₁, upper(p))),
+       version = n@d(bᵢ)[a](args) with ?effective := bᵢ)
+```
+
+`max` and `min` of two dates are `choose` on their ordering. All elements use the same names, so request keys are the same in every version. The list is filtered to non-empty periods, and guarded: `choose(L; lt(lower(p), b₁) ⇒ ⊥c("the versions do not cover the period"))`. Interest over a loan period with rates that change between versions of `rates`:
+
+```
+sum(L, v. principal * v.version.annual_rate
+          * (prim(span_duration, [v.period], fresh(G, ω)) in day) / 365, number)
+```
+
+Each element contributes its own period and its own version's rate. `?now` is not involved.
+
+A version may import an earlier version of its own name: they are different definitions, so this is no cycle.
+
+## 8. Front-end static errors
+
+Besides the errors stated in sections 1 to 7, the front end reports:
+
+- **Constant folding.** Every closed term (no parameter, result, binder or implicit inside it) is evaluated with the IR evaluator. A constant veto from a primitive (`1 / (2 - 2)`, a numeric limit) is a front-end error. A constant refinement violation (a literal default outside its `minimum`) is a front-end error. These are diagnostics on top of the IR: a constant veto is a valid IR outcome.
+- **Declared types.** A result whose type cannot be inferred, for example one read only through its own self-list before its body determines it, needs a declared type.
+- Every name it cannot resolve.
+
+## 9. Outside the IR: requests and responses
+
+**Requests.** The request layer validates a request against the program and turns it into an IR request (`CORE.md` 7.2) that satisfies `ReqOK`. It rejects, before evaluation, with request errors that are not IR outcomes:
+
+- duplicate keys, including names that canonicalize to the same identifier;
+- a key that reaches a sealed parameter;
+- a value that does not fit its parameter's shape: a wrong kind, a unit outside the family, a magnitude that is not a number, a dynamic unit at an origin `·` or `several`, rows for a parameter that is not an instance list;
+- numbers that are not exact (floats).
+
+It supplies the instant's offset: an instant given without one takes the caller's offset, and a request with no offset available is a request error. A request range whose ends are given in reverse order is accepted; the IR stores it ordered. Whole-list replacement and dotted patches (`staff.2.salary`) are translated into IR keys.
+
+**Responses.** A response shows each value of a root result:
+
+- A rational `q` in decimal notation. When `q` has a finite decimal expansion (its reduced denominator is `2^a · 5^b`), every digit is shown, `max(a, b)` places. Otherwise `q` is shown rounded to 28 decimal places, the scale of approximate results (`CORE.md` 8.3). Trailing zeros after the point are dropped, and so is a point with no digits after it; a value shown as `0` has no sign. Display never changes a value.
+- A measure `meas(q, F, w)` in every unit of `F`: a literal unit by its literal, a dynamic unit by its scale in `w`. A dynamic unit of a value without an owner is not shown. A unit whose scale vetoes is shown with that veto.
+- A ratio in every ratio unit in scope, percent first; units of one name from different scopes are shown by their qualified names.
+- A row value with the instance path of the occurrence the demanded set selected it from.
+- A vetoed result with its reason and with its asked keys as missing data (`CORE.md` 10.3).
+
+The explanation of a result is its demanded set, resugared into surface terms.
+
+## 10. Errors and their presentation
+
+The IR checker returns every violated premise, per term and per member (`CORE.md` 6.5). The front end attaches source spans, names the members of a cycle from the strongly connected components of the dependency graph, and reports every error of one run, ordered by span.
+
+## 11. Gaps
+
+Surface constructs the lowering cannot express yet:
+
+| Gap | Needed |
+|---|---|
+| G1 | Compound units: the scale of a compound unit as the product of its factors' scales, possibly of families with different owners. |
+| G3 | Family extension: a child type that adds units to its parent's family and stays interchangeable with it. |
+| G6 | Arguments for open parameters of nested instances, by path. |
+| G11 | A parameter of instance type (a single-instance data slot) and a request form for it. |
+| G13 | Named zones with daylight saving time, such as `Europe/Amsterdam`. Fixed offsets work. |

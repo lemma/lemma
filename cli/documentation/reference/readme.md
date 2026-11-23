@@ -213,7 +213,7 @@ So `balance / rate as month` parses as `balance / (rate as month)`, and `rate * 
 
 ## Using other Specs
 
-Specs are composed with `uses` and `  -> with` bindings under each import. There is no inheritance. For unpinned versus pinned imports, temporal slices, coverage, and interface checks, see [Composing specs](../learn/composing_specs.md).
+Specs are composed with `uses` and `  -> with` bindings under each import. There is no inheritance. For unpinned versus pinned imports, version selection, coverage, and interface checks, see [Composing specs](../learn/composing_specs.md).
 
 Write `uses spec_name` to import with an alias equal to the full target name, or `uses alias: spec_name` for an explicit alias. Add an effective datetime after the target to pin that edge (`uses spec_name 2025-01-01`, or a bare year `YYYY` for that year's Jan 1 00:00). Versioning is temporal only: multiple rows of the same name with different `effective_from` datetimes.
 
@@ -325,7 +325,7 @@ rule total:
 
 ### Unpinned vs pinned imports
 
-An **unpinned** import (`uses p: policy`) follows the dependency's timeline: planning may split the consumer into temporal slices at dependency `effective_from` boundaries, and resolved values can change when the dependency gains a new row. A **pinned** import (`uses f: finance 2025-06-01`) freezes that edge (and its transitive imports) to the body active at that instant. A **dynamic** pin (`uses iso: alpha2` with `-> effective birth_date`) chooses the body at evaluation from a local date or datetime data or rule; dependency version dates do not split the consumer. Every version an import can select must provide what the consumer uses (the names it reads and binds, their types, and the units it names); help text, constraints and units the consumer does not name may differ across versions, and measures from different versions meet at their shared units. Coverage gaps and interface compatibility across slices are checked at planning: details in [Composing specs](../learn/composing_specs.md#unpinned-vs-pinned-uses).
+An **unpinned** import (`uses p: policy`) follows the dependency's timeline: it selects the version in force at the consumer's effective instant, and resolved values can change when the dependency gains a new row. A **pinned** import (`uses f: finance 2025-06-01`) freezes that edge (and its transitive imports) to the body active at that instant. A **dynamic** pin (`uses iso: alpha2` with `-> effective birth_date`) chooses the body at evaluation from a local date or datetime data or rule; dependency version dates do not split the consumer. Every version an import can select must provide what the consumer uses (the names it reads and binds, their types, and the units it names); help text, constraints and units the consumer does not name may differ across versions, and measures from different versions meet at their shared units, of which one must have a fixed value. Coverage gaps, and the interface compatibility of every version an import can select, are checked at planning: details in [Composing specs](../learn/composing_specs.md#unpinned-vs-pinned-uses).
 
 ### `uses` and imported types
 
@@ -375,7 +375,7 @@ uses fin: finance 2026-01-15
 data wallet: fin.money
 ```
 
-These edges participate in temporal slicing: the engine creates slice boundaries when a dependency has multiple temporal versions and the consumer references it without a per-edge pin.
+An import without a per-edge pin selects among the dependency's temporal versions by the consumer's effective instant; a pinned edge such as `fin: finance 2026-01-15` uses one version.
 
 ### Setting data on an imported spec (`uses` block)
 
@@ -983,7 +983,7 @@ Qualify a unit when its bare name is ambiguous in scope; otherwise qualification
 | `units.mass.kilogram` | Import alias + type |
 | `lines.money.gbp` | Instance-list name + type: the unit of the list's rows |
 
-Several independent types may declare the same unit name, locally or through imports (`data bag: measure -> unit kilogram: 999` beside `uses lemma units`). Bare literals and `as` targets bind the only declarer in scope; when two or more types declare the name, a bare use is a planning error that lists the qualified forms to write instead. Qualified paths are `Type.unit` or `alias.Type.unit` (not `alias.unit`). Extensions inherit units: bare still binds the declarer; use `Type.unit` or cast to bind the extension. The same rule applies to each factor in a compound unit expression. A type and its extensions are one family, and so are the measure types that meet through the same data or rule of the same spec in different versions (through one import that spans several versions, or two imports at different versions), whatever each version calls the type. Types from unrelated places are not one family, even with identical units. Types of one family must give a shared unit name the same value, and a unit with a fixed value in one cannot be sized by data or a rule in another. Where versions meet, a measure type offers the units its versions share.
+Several independent types may declare the same unit name, locally or through imports (`data bag: measure -> unit kilogram: 999` beside `uses lemma units`). Bare literals and `as` targets bind the only declarer in scope; when two or more types declare the name, a bare use is a planning error that lists the qualified forms to write instead. Qualified paths are `Type.unit` or `alias.Type.unit` (not `alias.unit`). Extensions inherit units: bare still binds the declarer; use `Type.unit` or cast to bind the extension. The same rule applies to each factor in a compound unit expression. A type and its extensions are one family, and so are the measure types that meet through the same data or rule of the same spec in different versions (through one import that spans several versions, or two imports at different versions), whatever each version calls the type. Types from unrelated places are not one family, even with identical units. Types of one family must give a shared unit name the same value, and a unit with a fixed value in one cannot be sized by data or a rule in another. Types that meet across versions must share a unit with a fixed value. Where versions meet, a measure type offers the units its versions share.
 
 Units reach a spec only through `uses` imports and its own types. A list of a spec (`data lines: line list`) imports no units: outside the list's arguments a bare `gbp` binds the `uses line` instance's unit, and the rows' unit is written `lines.money.gbp`. Inside a list argument the row is in scope: a bare unit binds the row's own unit first (sized by that row's data and rules), and `line.money.gbp` names the import's. Literals and `as` targets resolve alike. A value read from a row and converted outside the list (`(lines -> first).amount as gbp`) takes the scale of the unit it names: the import's for `gbp` or `line.money.gbp`, its own row's for `lines.money.gbp`.
 

@@ -101,7 +101,7 @@ A term whose outcome is a value has no asked keys, even when its value depends o
 
 A **measure family** `F` has a kind `kind(F) ∈ { plain, duration, calendar }` and a list of units with distinct names. Each unit `u` has a scale: the number of base units in one `u`. A **literal unit** has one scale, a literal in `ℚ` greater than zero. A **dynamic unit** has a non-empty set of **declarers**, definitions that each give it a scale term, evaluated per instance of that declarer. The **owners** of `F`, `owners(F)`, are the declarers of its dynamic units. A family with a dynamic unit is **dynamic**; otherwise it is **static**. The base unit of a `duration` family is the second, and of a `calendar` family the month.
 
-The IR takes every unit of a family as interconvertible through the family's base; that all its scales measure from one base is a front-end obligation (section 11). A dynamic scale is evaluated per instance: in the value's owner, with the scale term of the owner's definition.
+A family is what the front end forms from the lineage of one surface declaration across versions and extensions (section 11, `SUGAR.md` 7). The IR takes every unit of a family as interconvertible through the family's base. That all its scales measure from one base is a static condition on the program, which the front end checks: a unit name has one literal scale in every declaration of the lineage, or is dynamic in all of them, and two declarations linked across versions share a literal unit. A dynamic scale is evaluated per instance: in the value's owner, with the scale term of the owner's definition.
 
 A measure value `meas(q, F, w)` carries its owner `w`: the instance of an owner of `F` whose scales size the value. The scale of a dynamic unit `u` for the value is the outcome, in `w`, of the scale term that the definition of `w` gives `u`. Scales are demanded lazily: only a measure literal, a literal argument, `e in u` and the sizing of a request value demand one (7.8, 7.11). A value read from an instance keeps the owner it has there, so a value read from a row keeps that row's scales.
 
@@ -302,13 +302,13 @@ This is the only cycle check. Reference cycles between data, between rules, thro
 
 ### 6.3 Typing
 
-`Γ` is a scope: the current definition `D` and the types of the element binders in scope, or the **root scope** `Γ_root`, which has no definition and no binders and is the scope of a root binding term (6.4). No rule types `self` in `Γ_root`, so no path is typed there. The rules, one per term:
+`Γ` is a scope: the current definition `D` and the types of the element binders in scope, or the **root scope** `Γ_root`, which has no definition and no binders and is the scope of a root binding term (6.4). No rule types `self` in `Γ_root`, so no path is typed there. Every judgment `Γ ⊢ e : T` holds only for a type `T` well formed in `Γ` (4.3): a rule below applies only when the type it gives is well formed. So a result of origin `several` or `·` whose unit set holds no literal unit is not typed. The rules, one per term:
 
 **Subsumption.** If `Γ ⊢ e : T` and `T ≼ T'`, then `Γ ⊢ e : T'`.
 
 **Literal.** `c : boolean` or `c : scalar(k)` for its kind.
 
-**Measure literal.** `lit(n, F, u, ω) : measure(F, U, o)` when `u ∈ U`, the type is well formed in `Γ` (4.3), and:
+**Measure literal.** `lit(n, F, u, ω) : measure(F, U, o)` when `u ∈ U` and:
 
 - `ω = none`, `u` is a literal unit, and `o = ·`;
 - `ω = π`, `F` is dynamic, and `o = one(π)`.
@@ -343,12 +343,12 @@ With `u` dynamic, well-formedness makes every definition `π` may evaluate to a 
 | `abs` | `(t₁)` with `t₁ = measure(F, U, o₁)` | `loose(F)` | `measure(F, U, several)` |
 | `round`, `floor`, `ceil` | `t₁ = measure(F, U, o)`, `o ≠ several`, and an optional step `t₂ = measure(F, U, o₂)` with `o₂ ∈ { o, · }` | `keep(1)` | `measure(F, U, o)` |
 | `round`, `floor`, `ceil` | `t₁ = measure(F, U, o₁)`, optional step `t₂ = measure(F, U, o₂)` | `loose(F)` | `measure(F, U, several)` |
-| `mul`, `div`, `pow` | `(t₁, t₂)`, each a measure, `number` or `ratio`, at least one a measure, whose base kinds (a measure read as `number`) the operator table takes to `number` | `plain` | `scalar(number)` |
-| `mul`, `div`, `pow` | `(t₁, t₂)`, each a measure, `number` or `ratio`, whose base kinds the operator table takes to `number` | `fresh(G, ω)` | `measure(G, U, orig(G, ω))` |
+| `mul`, `div`, `pow` | `(t₁, t₂)`, each a measure at any unit set and origin of its own family, `number` or `ratio`, at least one a measure, whose base kinds (a measure read as `number`) the operator table takes to `number` | `plain` | `scalar(number)` |
+| `mul`, `div`, `pow` | `(t₁, t₂)`, each a measure at any unit set and origin of its own family, `number` or `ratio`, whose base kinds the operator table takes to `number` | `fresh(G, ω)` | `measure(G, U, orig(G, ω))` |
 | `shift_duration`, `shift_calendar` | `t₁ = scalar(date)`, `t₂ = measure(F, U, o)` with `kind(F)` `duration`, respectively `calendar` | `plain` | `scalar(date)` |
 | `span_duration`, `span_calendar` | `t₁ = range(scalar(date))` | `fresh(G, ω)`, `kind(G)` `duration`, respectively `calendar` | `measure(G, U, orig(G, ω))` |
 
-No other combination is typed. In particular: no `plain`, `keep`, `loose` or `fresh` result applies to a range of measures; no `keep` or `loose` result applies to two measure factors; and a shift is typed only with a measure of the matching kind, never with a plain number. Every measure row reads its measure operands as base magnitudes, which are numbers, so the base operands fit the operator table (8.2), and every `keep`, `loose` and `fresh` row, and every `plain` row of `mul`, `div` and `pow`, has a primitive result of kind `number` there. The `plain` intermediates of a multi-operation calculation are `scalar(number)`, so they are operands of further `plain` steps and of a final `fresh` step. Whether a quotient or a power makes sense as a dimension is a front-end check (4.5). In every row, the measure operands of family `F` and a measure result of `F` have one unit set `U`, so the operands are typed at their shared units (4.2). In a `fresh` row, `U` is any unit set of `G` for which the result type is well formed (4.3). `orig(G, ω)` is the origin of owner `ω` for family `G`: `orig(G, none) = ·`; `orig(G, π) = one(π)`, defined only when `G` is dynamic. A rule that uses `orig(G, ω)` applies only where it is defined and the type `measure(G, U, orig(G, ω))` is well formed (4.3), so for a static `G`, `ω = none`, and for `ω = π` every definition `π` may evaluate to is an owner of `G`.
+No other combination is typed. In particular: no `plain`, `keep`, `loose` or `fresh` result applies to a range of measures; no `keep` or `loose` result applies to two measure factors; and a shift is typed only with a measure of the matching kind, never with a plain number. Every measure row reads its measure operands as base magnitudes, which are numbers, so the base operands fit the operator table (8.2), and every `keep`, `loose` and `fresh` row, and every `plain` row of `mul`, `div` and `pow`, has a primitive result of kind `number` there. The `plain` intermediates of a multi-operation calculation are `scalar(number)`, so they are operands of further `plain` steps and of a final `fresh` step. Whether a quotient or a power makes sense as a dimension is a front-end check (4.5). In every row that names a family `F`, its measure operands and its result have one unit set `U`, so the operands are typed at their shared units (4.2). In the `plain` and `fresh` rows of `mul`, `div` and `pow` only the base magnitude of a measure operand is read, so its unit set is its own. In a `fresh` row, `U` is any unit set of `G`. `orig(G, ω)` is the origin of owner `ω` for family `G`: `orig(G, none) = ·`; `orig(G, π) = one(π)`, defined only when `G` is dynamic. A rule that uses `orig(G, ω)` applies only where it is defined, and its type is well formed, so for a static `G`, `ω = none`, and for `ω = π` every definition `π` may evaluate to is an owner of `G`.
 
 **Magnitude.** `e in u : scalar(number)` when `Γ ⊢ e : measure(F, U, o)` and `u ∈ U`; when `u` is dynamic, `o = one(π)` for some `π`.
 

@@ -202,7 +202,7 @@ Which row applies at evaluation time is determined by the `--effective` instant 
 
 | Form | Meaning |
 |------|--------|
-| `uses dep` | Unpinned. Every temporal version of `dep` whose range intersects this Spec's range can matter. Planning may split this Spec into temporal slices at dependency `effective_from` boundaries. Values resolved through the import can change when `dep` gains a new row. Every such version must provide what this Spec uses (see [Interface compatibility](#interface-compatibility-contract-changes)). |
+| `uses dep` | Unpinned. The import selects the version of `dep` in force at this Spec's effective instant. Every version of `dep` whose range intersects this Spec's range can be selected, and planning checks each of them. Values resolved through the import can change when `dep` gains a new row. Every such version must provide what this Spec uses (see [Interface compatibility](#interface-compatibility-contract-changes)). |
 | `uses dep 2025-06-01` | Pinned to an instant. One body of `dep` active at that datetime, including its transitive imports. Later rows of `dep` do not affect this edge. |
 | `uses dep` with `-> effective <date>` | Dynamic pin. One local date or datetime data or rule chooses the body at evaluation. Dependency version dates do not split the consumer. Every version must provide what this Spec uses; help text, constraints such as options, and units this Spec does not name may differ across versions. |
 
@@ -271,9 +271,9 @@ rule d:
   p.discount
 ```
 
-Evaluating `shop` in early 2025 yields `d = 10`; from May 2025 onward, `d = 25`. The Uses line is unchanged; the resolved policy body changes at the slice boundary.
+Evaluating `shop` in early 2025 yields `d = 10`; from May 2025 onward, `d = 25`. The Uses line is unchanged; the import selects the policy version in force at the effective instant, so the result changes on 2025-05-01.
 
-A consumer with no effective date on its Spec line (origin) still gets slices when a dependency's `effective_from` falls inside its range.
+A consumer with no effective date on its Spec line (origin) selects in the same way: its range starts at the beginning of time, so every version of the dependency in force within that range can be selected.
 
 #### Pinned: freeze a dependency at one instant
 
@@ -323,9 +323,9 @@ When an import can select more than one row of the same dependency (an unpinned 
 
 Names and units the consumer does not use, `help` text, and constraints such as `minimum`, `maximum`, options and `decimals` may change freely between rows, and new names in a later row are fine. Constraints are checked against the row in force when data is bound.
 
-Measures from different rows meet at their shared units. A later row that adds a unit, as `finance 2025-07-01` above adds `usd` to `money`, is compatible with an unpinned `uses f: finance` and `data money: f.money`: through the import, `money` offers `eur`, the unit both rows declare, and the consumer can name `usd` only once every row in its range declares it. A shared unit must have the same value in every row, and a unit with a fixed value in one row cannot be sized by data or a rule in another.
+Measures from different rows meet at their shared units. A later row that adds a unit, as `finance 2025-07-01` above adds `usd` to `money`, is compatible with an unpinned `uses f: finance` and `data money: f.money`: through the import, `money` offers `eur`, the unit both rows declare, and the consumer can name `usd` only once every row in its range declares it. A shared unit must have the same value in every row, and a unit with a fixed value in one row cannot be sized by data or a rule in another. Rows that meet must share a unit with a fixed value: units sized by data or a rule alone do not tie the rows' measures to one base.
 
-Incompatible examples: a later row removes a name the consumer reads, leaves a type with no unit in common with another row, or changes the base type of a name the consumer reads. Planning names the member and the rows; when the base type changes, the message shows both types, for example `rule 'fee' has type number in calc and text in calc 2025-06-01`.
+Incompatible examples: a later row removes a name the consumer reads, leaves a type with no unit with a fixed value in common with another row, or changes the base type of a name the consumer reads. Planning names the member and the rows; when the base type changes, the message shows both types, for example `rule 'fee' has type number in calc and text in calc 2025-06-01`.
 
 Fix: pin `uses f: finance 2025-02-01`, or add a new temporal row of the consumer written for the new dependency body.
 
@@ -429,11 +429,11 @@ You always `evaluate` (or call the API for) a named root Spec in a repository, w
 lemma evaluate membership_benefits --effective 2025-03-01
 ```
 
-- The engine selects the consumer's temporal slice that contains that instant.
-- Unpinned imports: paths such as `p.discount` use dependency bodies resolved for that slice.
+- The engine selects the consumer's version in force at that instant.
+- Unpinned imports: paths such as `p.discount` use the dependency version in force at that instant.
 - Pinned imports: the dependency body stays at the pinned instant.
 
-To inspect Types (local data declarations), Data (inputs rules need), and rules for that temporal slice:
+To inspect Types (local data declarations), Data (inputs rules need), and rules for that version:
 
 ```bash
 lemma show membership_benefits --effective 2025-03-01

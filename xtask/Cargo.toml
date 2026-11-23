@@ -19,3 +19,6 @@ lemma-lsp = { version = "=0.11.4", path = "../engine/lsp" }
 [[bin]]
 name = "xtask"
 path = "src/main.rs"
+
+[lints]
+workspace = true

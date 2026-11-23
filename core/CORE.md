@@ -12,7 +12,7 @@ The IR is designed from the semantics, not from the surface syntax. The surface 
 4. **The IR is total.** Every accepted program evaluates every well-formed request (7.2) to an outcome. Two recursions are admitted, each well founded for its own reason: recursion over the rows of a request (5.5), and the pass-through of an implicit parameter over provider depth (6.2, exception 2). There is no other recursion.
 5. **Evaluation is deterministic.** The same program and the same request give the same outcome, open keys, asked keys and demanded set for every term.
 6. **No identity beyond value.** An instance value is its definition, its path, its arguments with the frame they are evaluated in, and its implicit bindings. Evaluation is a function of the program, the request, the frame and the term.
-7. **One instant, no system clock.** A request has one instant, with its offset (7.2). `?now` and `?effective` are ordinary implicit parameters (5.4) whose root binding is that instant (6.4); a provider may bind either for a scope.
+7. **One instant, no system clock.** A request has one instant, with its offset (7.2). `?now` and `?effective` are ordinary implicit parameters (5.4) whose root binding is that instant (6.4). A provider may bind `?effective` for a scope; no provider binds `?now`, which is always the request's instant.
 8. **Acceptance is static, evaluation cannot fail.** The static semantics (6) decides acceptance without evaluating any term. An accepted program evaluates, for every well-formed request (7.2), to a value or a veto. An impossible state during evaluation is the result `stuck` (7.3), which no accepted program reaches (theorem 1).
 
 ## 2. Notation
@@ -165,7 +165,7 @@ Subsumption `T ≼ T'` is the least relation with:
 - `list(T) ≼ list(T')` when `T ≼ T'`;
 - `inst(D̄) ≼ inst(D̄')` when `D̄ ⊆ D̄'`.
 
-A construct that needs one type for several terms (the branches of a `choose`, the elements of a list literal, the operands of `++`, the ends of a range) types them at a common type by subsumption: terms of different origins meet at `several`. A `·` term and a `one(π)` term therefore meet at `several`, never at `one(π)`: a value at `one(π)` has the owner `π` evaluates to (7.13), and a `·` value has none. So a `·` value never reaches `e in u` at `one(π)`, where it would have no owner and no scale.
+A construct that needs one type for several terms (the branches of a `choose`, the elements of a list literal, the operands of `++`, the ends of a range) types them at a common type by subsumption: terms of different origins meet at `several`. A `·` term and a `one(π)` term therefore meet at `several`, never at `one(π)`, and soundness requires it: a value at `one(π)` has the owner `π` evaluates to (7.13), a `·` value has none, and `e in u` with a dynamic `u` at `one(π)` reads the scale in that owner.
 
 ### 4.3 Well-formed types
 
@@ -315,7 +315,7 @@ This is the only cycle check. Reference cycles between data, between rules, thro
 **Application.** `f[n](x̄ = ē; z̄ = κ̄) with ?ḡ := ē' : inst([f])` when:
 
 - `x̄` and `z̄` are distinct parameters of `f`;
-- each argument `eᵢ` has type `T_{xᵢ}`, and `T_{xᵢ}` has no origin `one(π)`: a parameter whose type has such an origin is bound by a literal argument `κ` or left open;
+- each argument `eᵢ` is a veto term `veto(vk, m)`, or has type `T_{xᵢ}` with `T_{xᵢ}` without an origin `one(π)`: a parameter whose type has such an origin is bound by a literal argument `κ` or a veto term, or left open;
 - each `κⱼ` is a literal `n u`, or a range `range(n₁ u₁, n₂ u₂)`, of units of a dynamic family `F`, and `T_{zⱼ}` is `measure(F, one(π))`, respectively `range(measure(F, one(π)))`, for a path `π` of `f`'s scope (`π = self` when `owner(F) = f`);
 - each `e'ₖ : T_{gₖ}`.
 
@@ -334,12 +334,12 @@ This is the only cycle check. Reference cycles between data, between rules, thro
 | `abs` | `(t₁)` with `t₁ = measure(F, o₁)` | `loose(F)` | `measure(F, several)` |
 | `round`, `floor`, `ceil` | `t₁ = measure(F, o)`, `o ≠ several`, and an optional step `t₂ = measure(F, o₂)` with `o₂ ∈ { o, · }` | `keep(1)` | `measure(F, o)` |
 | `round`, `floor`, `ceil` | `t₁ = measure(F, o₁)`, optional step `t₂ = measure(F, o₂)` | `loose(F)` | `measure(F, several)` |
-| `mul`, `div`, `pow` | `(t₁, t₂)`, each a measure, `number` or `ratio`, whose base kinds (a measure read as `number`) the operator table takes to `number`, with `t₂` a measure for `div` only when `t₁` is one, and never for `pow` | `plain` | `scalar(number)` |
+| `mul`, `div`, `pow` | `(t₁, t₂)`, each a measure, `number` or `ratio`, whose base kinds (a measure read as `number`) the operator table takes to `number` | `plain` | `scalar(number)` |
 | `mul`, `div`, `pow` | as the row above | `fresh(G, ω)` | `measure(G, orig(G, ω))` |
 | `shift_duration`, `shift_calendar` | `t₁ = scalar(date)`, `t₂ = measure(F, o)` with `kind(F)` `duration`, respectively `calendar` | `plain` | `scalar(date)` |
 | `span_duration`, `span_calendar` | `t₁ = range(scalar(date))` | `fresh(G, ω)`, `kind(G)` `duration`, respectively `calendar` | `measure(G, orig(G, ω))` |
 
-No other combination is typed. In particular: no `plain`, `keep`, `loose` or `fresh` result applies to a range of measures; no `keep` or `loose` result applies to two measure factors; no result divides a non-measure by a measure or takes a measure as an exponent; and a shift is typed only with a measure of the matching kind, never with a plain number. Every measure row reads its measure operands as base magnitudes, which are numbers, so the base operands fit the operator table (8.2), and every `keep`, `loose` and `fresh` row, and every `plain` row of `mul`, `div` and `pow`, has a primitive result of kind `number` there. The `plain` intermediates of a multi-operation calculation are `scalar(number)`, so they are operands of further `plain` steps and of a final `fresh` step. Whether a quotient or a power makes sense as a dimension is a front-end check (4.5). `orig(G, ω)` is the origin of owner `ω` for family `G`: `orig(G, none) = ·`; `orig(G, π) = one(π)`, defined only when `G` is dynamic and `Γ ⊢ π : inst([owner(G)])`. A rule that uses `orig(G, ω)` applies only where it is defined, so for a static `G`, `ω = none`.
+No other combination is typed. In particular: no `plain`, `keep`, `loose` or `fresh` result applies to a range of measures; no `keep` or `loose` result applies to two measure factors; and a shift is typed only with a measure of the matching kind, never with a plain number. Every measure row reads its measure operands as base magnitudes, which are numbers, so the base operands fit the operator table (8.2), and every `keep`, `loose` and `fresh` row, and every `plain` row of `mul`, `div` and `pow`, has a primitive result of kind `number` there. The `plain` intermediates of a multi-operation calculation are `scalar(number)`, so they are operands of further `plain` steps and of a final `fresh` step. Whether a quotient or a power makes sense as a dimension is a front-end check (4.5). `orig(G, ω)` is the origin of owner `ω` for family `G`: `orig(G, none) = ·`; `orig(G, π) = one(π)`, defined only when `G` is dynamic and `Γ ⊢ π : inst([owner(G)])`. A rule that uses `orig(G, ω)` applies only where it is defined, so for a static `G`, `ω = none`.
 
 **Magnitude.** `e in u : scalar(number)` when `Γ ⊢ e : measure(F, o)` and `u` is a unit of `F`; when `u` is dynamic, `o = one(π)` for some `π`.
 
@@ -349,7 +349,7 @@ No other combination is typed. In particular: no `plain`, `keep`, `loose` or `fr
 
 **Choice.** `choose(e₀; c₁ ⇒ e₁; …; cₙ ⇒ eₙ) : T` when every `cᵢ : boolean` and every `eᵢ : T`, `e₀` included.
 
-**Veto.** `veto(vk, m) : T` for every well-formed `T`.
+**Veto.** `veto(vk, m) : T` for every `T`.
 
 **Veto probe.** `is_veto(e) : boolean` when `Γ ⊢ e : T` for some `T`.
 
@@ -373,7 +373,7 @@ A program is well typed when:
 1. every declared type is well formed (4.3);
 2. every family names an owner definition, every literal scale is greater than zero, and every scale term is typed `scalar(number)` in the scope of the owner;
 3. every default term has its parameter's declared type, every predicate condition is typed `boolean` with `y` of the parameter's declared type, and every result body has its result's declared type;
-4. every provider term of a definition has the declared type of its implicit, typed in the definition's scope;
+4. every provider term of a definition has the declared type of its implicit, typed in the definition's scope, and no definition has a provider of `?now`;
 5. every root binding term has the declared type of its implicit, typed in the root scope `Γ_root` (6.3): it reads no parameter, result or binder, and contains no list operator; the program has the implicits `?now` and `?effective`, both of type `scalar(date)` with the root binding `instant`, and no other implicit has the root binding `instant`;
 6. every parameter `x` of an instance type of a definition `f` has a default term, or every application of `f` binds `x` and no parameter of the program has the type `list(inst([f]))`; with the condition of `ReqOK` on the root (7.2), no instance reads `x` as required (5.1), so no request value reaches it and no missing-data veto names its key;
 7. scopes and indices are as 6.1 requires.
@@ -562,13 +562,13 @@ Value typing is relative to a frame, because an origin `one(π)` names a path of
 
 An outcome has type `T` at `Φ` when it is `val(v)` with `Φ ⊨ v : T`, or any `veto(r)`.
 
-A thunk has type `T` at `Φ` when it is a ready value `v` with `Φ ⊨ v : T`, or a term `e` with a frame `Φ'` that is well typed for a scope `Γ'`, with `Γ' ⊢ e : T'` and `T'` at `Φ'` **transported** to `T` at `Φ`. Transport `T' @ Φ' ⊑ T @ Φ` holds when `T'` and `T` have the same structure, `inst(D̄')` against `inst(D̄)` with `D̄' ⊆ D̄`, and each origin `o'` of `T'` against the origin `o` at the same position of `T`: `o = several`; or `o = o' = ·`; or `o = one(π)`, `o' = one(π')`, and `π` in `Φ` and `π'` in `Φ'` have the same outcome `val(inst(w))`.
+A thunk has type `T` at `Φ` when it is a ready value `v` with `Φ ⊨ v : T`, a term `veto(vk, m)` with a frame that is well typed for some scope (its outcome is a veto, which carries no value), or a term `e` with a frame `Φ'` that is well typed for a scope `Γ'`, with `Γ' ⊢ e : T'` and `T'` at `Φ'` **transported** to `T` at `Φ`. Transport `T' @ Φ' ⊑ T @ Φ` holds when `T'` and `T` have the same structure, `inst(D̄')` against `inst(D̄)` with `D̄' ⊆ D̄`, and each origin `o'` of `T'` against the origin `o` at the same position of `T`: `o = several`; or `o = o' = ·`; or `o = one(π)`, `o' = one(π')`, and `π` in `Φ` and `π'` in `Φ'` have the same outcome `val(inst(w))`.
 
 An instance `inst(f, p, A, E)` is **well typed** when every argument thunk in `A` binding a parameter `x` has type `T_x` at the instance frame of the instance, every literal argument in `A` is one the Application rule admits for its parameter, and every implicit binding in `E` is well typed. An implicit binding of `g` is well typed when it is `root`, or a thunk of `g`'s declared type at any frame (that type has origins `·` and `several` only, 4.3).
 
 A frame `Φ = (i, E, B)` is **well typed for** `Γ = (D, y₁ : T₁, …, yₘ : Tₘ)` when `Φ ⊨ inst(i) : inst([D])`, every binding in `E` is well typed, and `B` binds each `yⱼ` to a thunk of type `Tⱼ` at `Φ`. It is well typed for `Γ_root` when every binding in `E` is well typed and `B` is empty. The root's provider frame `Φ₀` is well typed for `Γ_root`, and the instance frame of `i₀` for `(f₀)`.
 
-**Reachable occurrences.** The **root occurrences** of a request `σ` are the bodies of the results of `f₀` in the instance frame of `i₀`. An occurrence is **reachable** under `σ` when it is a root occurrence, or when `eval_{n+1}(P, σ, Φ, e)` evaluates it at fuel `n` (7.1) for a reachable occurrence `(Φ, e)` and some `n`. The scope of a reachable occurrence is the scope of its term: `Γ_root` for a root binding term and its subterms, and otherwise the definition and the element binders of the term's position.
+**Reachable occurrences.** The **root occurrences** of a request `σ` are the bodies of the results of `f₀` in the instance frame of `i₀`. An occurrence is **reachable** under `σ` when it is a root occurrence, or when `eval_{n+1}(P, σ, Φ, e)` evaluates it at fuel `n` (7.1) for a reachable occurrence `(Φ, e)` and some `n`. The scope of a reachable occurrence is the scope that the one algorithmic typing derivation of the accepted program (13) assigns to its term's position: `Γ_root` for a root binding term and its subterms, and otherwise the definition and the element binders of the term's position, each binder at the element type that derivation gives its list.
 
 ## 8. Primitives
 
@@ -657,7 +657,7 @@ The rational values listed for the transcendental functions are their only ratio
 
 ## 9. Time
 
-`?now` and `?effective` are implicits of type `scalar(date)` whose root binding is `instant`, the request's instant (6.4, 7.2); a provider may bind either for a scope (5.4). The IR has no other construct for time: temporal versions are lowered by the front end (`SUGAR.md` 7).
+`?now` and `?effective` are implicits of type `scalar(date)` whose root binding is `instant`, the request's instant (6.4, 7.2). A provider may bind `?effective` for a scope (5.4); no provider binds `?now` (6.4). The IR has no other construct for time: temporal versions are lowered by the front end (`SUGAR.md` 7).
 
 ## 10. Demanded set, open keys, asked keys and change points
 
@@ -780,7 +780,7 @@ A front-end check never replaces an IR rule: a program the front end emits is ac
 
 Stated for an accepted program `P` (6.5), a well-formed request `σ` (`ReqOK`, 7.2), and primitives that satisfy the primitive contract (8.1). An occurrence `(Φ, e)` is **defined** under `σ` when `eval_n(P, σ, Φ, e)` is not `none` for some fuel `n`. Its result is then the same for every such `n` (theorem 2), and the outcome, the analysis, `demanded(Φ, e)` and `analyzed(Φ, e)` of the occurrence are those of that result. Theorems 1, 4, 5, 6 and 7 speak of defined occurrences; theorem 2 says which occurrences are defined.
 
-1. **Type soundness.** If an occurrence `(Φ, e)` is reachable under `σ` (7.13), `Φ` is well typed for `Γ` (7.13), `Γ ⊢ e : T`, and `(Φ, e)` is defined, its result is not `stuck`, and its outcome has type `T` at `Φ`: `val(v)` with `Φ ⊨ v : T`, or `veto(r)` with `r` one of the four reasons of 3.2. The frame of every reachable occurrence is well typed for the scope of its term (7.13). Its corollaries:
+1. **Type soundness.** If an occurrence `(Φ, e)` is reachable under `σ` (7.13), `Φ` is well typed for `Γ` (7.13), `Γ ⊢ e : T`, and `(Φ, e)` is defined, its result is not `stuck`, and its outcome has type `T` at `Φ`: `val(v)` with `Φ ⊨ v : T`, or `veto(r)` with `r` one of the four reasons of 3.2. The frame of every reachable occurrence is well typed for its scope (7.13). Its corollaries:
    - a value of origin `one(π)` is owned by `π`'s instance; a value of origin `·` has no owner;
    - every scale evaluation demands (7.11) is evaluated in an instance of the family's owner, and `e in u` reads the scale in the value's own owner, so with a dynamic unit it always finds it;
    - every measure operand value of a `keep` result has the result's owner or no owner.

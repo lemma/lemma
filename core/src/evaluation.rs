@@ -8,24 +8,36 @@ use crate::analyses::{
     unprovided, Strict,
 };
 use crate::answers::{
-    Analysis, Answer, Binding, Entry, Frame, Message, Origin, Outcome, Place, Read, Reason, Value,
+    Analysis, Answer, Binding, Bound, Element, Entry, Frame, Item, Message, Origin, Outcome, Place,
+    Read, Reason, Value,
 };
 use crate::checking::{definition_of, field_term, find_argument, find_field};
-use crate::choices::{fold_branches, no_branches, read_branches, Choosing};
-use crate::frames::{add_application, add_predicates, root_table};
+use crate::choices::{fold_branches, no_branches, read_branches, Branches, Choosing};
+use crate::frames::{add_application, add_elements, add_predicates, add_rows, root_table};
+use crate::lists::{
+    copied, given_elements, given_item, kept, literal, mapped, product, row_elements, sorted, sum,
+};
 use crate::planning::{Layout, Plan};
 use crate::primitives::apply;
 use crate::programs::{
-    Application, Branch, Definition, Given, Operator, Parameter, Predicate, Program, Request, Term,
-    VetoKind,
+    Amount, Application, Branch, Definition, Each, Given, ListOperator, Operator, Parameter,
+    Predicate, Program, Request, Term, VetoKind,
 };
 use crate::tables::{find, slot, with_read, Conclusion, Table};
-use crate::walks::{no_operands, walk_operands, Mode, Walk};
+use crate::types::row_definition;
+use crate::walks::{no_operands, walk_operands, Mode, Operands, Walk};
 
 /// The predicates of a parameter that are read so far, in their frame (7.8).
 pub struct Refining {
     pub frame: usize,
     pub walk: Walk,
+}
+
+/// The frames of a list operator, the first of them, and how far it is in them (7.10).
+pub struct Elements {
+    pub first: usize,
+    pub walk: Walk,
+    pub choosing: Choosing,
 }
 
 /// How far the rule of a place is.
@@ -34,6 +46,7 @@ pub enum State {
     Walk(Walk),
     Choice(Choosing),
     Refining(Refining),
+    Elements(Elements),
 }
 
 /// What a rule does next.
@@ -44,8 +57,12 @@ pub enum Step {
     Done(Conclusion),
     /// It ends in the instance of the application.
     Instance,
+    /// It ends in the list of the rows of the request.
+    Rows,
     /// It needs the frame, of a scope, for the predicates of a value.
     Refine(usize, Value),
+    /// It needs the frames, of a scope, for the elements of a list.
+    Elements(usize, Vec<Element>),
 }
 
 fn alone(analysis: Analysis) -> Step {
@@ -55,12 +72,34 @@ fn alone(analysis: Analysis) -> Step {
     })
 }
 
+/// What a strict operator makes of the values of its operands.
+#[derive(Clone, Copy)]
+enum Strictly<'a> {
+    Apply(Operator),
+    Filter(&'a [Element]),
+    Sort(bool, &'a [Element]),
+    Sum(Amount),
+    Product(Amount),
+}
+
+fn strict_value(strictly: Strictly, values: &[Value]) -> Outcome {
+    match strictly {
+        Strictly::Apply(operator) => apply(operator, values),
+        Strictly::Filter(elements) => Outcome::Value(Value::List(kept(elements, values))),
+        Strictly::Sort(descending, elements) => {
+            Outcome::Value(Value::List(sorted(descending, elements, values)))
+        }
+        Strictly::Sum(kind) => sum(kind, values),
+        Strictly::Product(kind) => product(kind, values),
+    }
+}
+
 /// 10.2: the outcome and the asked keys of a strict operator.
 fn strict_outcome(
     hard: Option<Reason>,
     missing: bool,
     keys: Vec<Place>,
-    operator: Operator,
+    strictly: Strictly,
     values: &[Value],
 ) -> Outcome {
     match hard {
@@ -69,7 +108,7 @@ fn strict_outcome(
             if missing {
                 Outcome::Veto(Reason::Missing(keys))
             } else {
-                apply(operator, values)
+                strict_value(strictly, values)
             }
         }
     }
@@ -83,17 +122,18 @@ fn strict_asked(definitive: bool, asked: Vec<Place>) -> Vec<Place> {
     }
 }
 
-fn strict_analysis(s: Strict, operator: Operator) -> Analysis {
-    let outcome = strict_outcome(s.hard, s.missing, s.keys, operator, &s.values);
+fn strict_analysis(s: Strict, strictly: Strictly) -> Analysis {
+    let outcome = strict_outcome(s.hard, s.missing, s.keys, strictly, &s.values);
     analysis(outcome, s.open, strict_asked(s.definitive, s.asked))
 }
 
 /// What a walk over the operands of a term concludes.
 fn conclude(table: &Table, term: &Term, reads: &[Read]) -> Analysis {
     match term {
-        Term::Primitive(operator, _) => {
-            strict_analysis(strict_all(&table.entries, reads), *operator)
-        }
+        Term::Primitive(operator, _) => strict_analysis(
+            strict_all(&table.entries, reads),
+            Strictly::Apply(*operator),
+        ),
         Term::Junction(absorbing, _) => junction_analysis(*absorbing, &table.entries, reads),
         _ => panic!("BUG: the term has no walk"),
     }
@@ -109,7 +149,7 @@ fn operands(
     terms: &[usize],
     walk: Walk,
 ) -> Step {
-    let walked = walk_operands(layout, table, mode, frame, terms, walk);
+    let walked = walk_operands(layout, table, mode, Operands::Terms(frame, terms), walk);
     match walked.need {
         Some(place) => Step::Need(place, State::Walk(walked.walk)),
         None => Step::Done(Conclusion {
@@ -146,7 +186,12 @@ fn choose(
     branches: &[Branch],
     choosing: Choosing,
 ) -> Step {
-    let scanning = read_branches(layout, table, frame, default, branches, choosing);
+    let scanning = read_branches(
+        layout,
+        table,
+        Branches::Terms(frame, default, branches),
+        choosing,
+    );
     match scanning.need {
         Some(place) => Step::Need(place, State::Choice(scanning.choosing)),
         None => match scanning.choosing.end {
@@ -217,17 +262,18 @@ fn binding_place(program: &Program, frame: &Frame, g: usize) -> Place {
     }
 }
 
-fn binder_value(frame: &Frame) -> Value {
-    match &frame.binder {
-        None => panic!("BUG: a binder is read where nothing is bound"),
-        Some(value) => value.clone(),
+/// 7.9: a variable.
+fn variable(layout: &Layout, table: &Table, bound: &Bound) -> Step {
+    match bound {
+        Bound::Ready(value) => alone(settled(value.clone())),
+        Bound::Place(place) => following(layout, table, *place),
     }
 }
 
 /// The instance that a term has as its value.
 fn instance_of(outcome: &Outcome) -> Option<usize> {
     match outcome {
-        Outcome::Value(Value::Instance(instance)) => Some(*instance),
+        Outcome::Value(Value::Item(Item::Instance(instance))) => Some(*instance),
         _ => None,
     }
 }
@@ -289,22 +335,6 @@ fn project(
     }
 }
 
-/// Where the value of a parameter is from (7.8).
-enum Source {
-    Term(Place),
-    Given(Value),
-    Missing,
-}
-
-/// 7.8: a request value.
-fn given(g: &Given) -> Value {
-    match g {
-        Given::Boolean(b) => Value::Boolean(*b),
-        Given::Number(q) => Value::Number(q.clone()),
-        Given::Ratio(q) => Value::Ratio(q.clone()),
-    }
-}
-
 /// The application that makes the instance of a frame.
 fn application_at(program: &Program, e: usize) -> &Application {
     match &program.terms[e].term {
@@ -332,28 +362,42 @@ fn argument(program: &Program, frame: &Frame, x: usize) -> Option<Place> {
     }
 }
 
-fn given_value(value: &Option<Given>) -> Option<Value> {
-    if let Some(value) = value {
-        return Some(given(value));
-    }
-    None
-}
-
-/// The value a request gives a parameter of the instance of a frame.
-fn provided(request: &Request, frame: &Frame, x: usize) -> Option<Value> {
+/// A request gives a parameter of the instance of a frame a value.
+fn is_provided(request: &Request, frame: &Frame, x: usize) -> bool {
     match frame.part {
-        None => None,
-        Some(n) => given_value(&request.parts[n].values[x]),
+        None => false,
+        Some(n) => request.parts[n].values[x].is_some(),
     }
 }
 
-fn unbound(request: &Request, frame: &Frame, default: Option<Place>, x: usize) -> Source {
-    match provided(request, frame, x) {
-        Some(value) => Source::Given(value),
-        None => match default {
-            Some(place) => Source::Term(place),
-            None => Source::Missing,
-        },
+/// Where the value of a parameter is from (7.8), and whether the request provides it.
+struct Source {
+    place: Place,
+    provided: bool,
+}
+
+fn unbound(frame: usize, parameter: &Parameter, provided: bool) -> Source {
+    let value = Place {
+        frame,
+        term: parameter.given,
+    };
+    if provided {
+        Source {
+            place: value,
+            provided: true,
+        }
+    } else {
+        Source {
+            place: default_place(frame, parameter.default, value),
+            provided: false,
+        }
+    }
+}
+
+fn default_place(frame: usize, default: Option<usize>, value: Place) -> Place {
+    match default {
+        None => value,
+        Some(term) => Place { frame, term },
     }
 }
 
@@ -361,13 +405,55 @@ fn unbound(request: &Request, frame: &Frame, default: Option<Place>, x: usize) -
 fn source(
     program: &Program,
     request: &Request,
-    frame: &Frame,
-    default: Option<Place>,
+    table: &Table,
+    place: Place,
+    parameter: &Parameter,
     x: usize,
 ) -> Source {
+    let frame = &table.frames[place.frame];
     match argument(program, frame, x) {
-        Some(place) => Source::Term(place),
-        None => unbound(request, frame, default, x),
+        Some(term) => Source {
+            place: term,
+            provided: false,
+        },
+        None => unbound(place.frame, parameter, is_provided(request, frame, x)),
+    }
+}
+
+/// 7.8: the analysis of a parameter without a request value.
+fn absent(parameter: &Parameter, frame: usize) -> Analysis {
+    if parameter.declared.list.is_some() {
+        settled(Value::List(Vec::new()))
+    } else {
+        unprovided(Place {
+            frame,
+            term: parameter.term,
+        })
+    }
+}
+
+fn read_given(parameter: &Parameter, frame: usize, value: &Option<Given>) -> Step {
+    match value {
+        None => alone(absent(parameter, frame)),
+        Some(value) => read_value(value),
+    }
+}
+
+fn read_value(value: &Given) -> Step {
+    match value {
+        Given::Item(item) => alone(settled(Value::Item(given_item(item)))),
+        Given::List(items) => alone(settled(Value::List(given_elements(items)))),
+        Given::Rows(_) => Step::Rows,
+    }
+}
+
+/// 7.8, 10.3: the place of the request value of a parameter.
+fn given(program: &Program, request: &Request, table: &Table, place: Place, x: usize) -> Step {
+    let d = definition_at(program, table, place.frame);
+    let parameter = parameter_of(&program.definitions, d, x);
+    match table.frames[place.frame].part {
+        None => alone(absent(parameter, place.frame)),
+        Some(n) => read_given(parameter, place.frame, &request.parts[n].values[x]),
     }
 }
 
@@ -432,16 +518,6 @@ fn conclude_checks(
     }
 }
 
-fn conditions(predicates: &[Predicate]) -> Vec<usize> {
-    let mut all = Vec::new();
-    let mut i = 0;
-    while i < predicates.len() {
-        all.push(predicates[i].condition);
-        i += 1;
-    }
-    all
-}
-
 fn check_predicates(
     layout: &Layout,
     table: &Table,
@@ -454,8 +530,7 @@ fn check_predicates(
         layout,
         table,
         Mode::Checks,
-        refining.frame,
-        &conditions(predicates),
+        Operands::Conditions(refining.frame, predicates),
         refining.walk,
     );
     match walked.need {
@@ -540,27 +615,19 @@ fn refine_term(
     table: &Table,
     parameter: &Parameter,
     place: Place,
-    source: Place,
+    source: Source,
     state: State,
 ) -> Step {
-    match find(layout, table, source) {
-        None => Step::Need(source, State::Start),
+    match find(layout, table, source.place) {
+        None => Step::Need(source.place, State::Start),
         Some(entry) => {
             let raw = Raw {
                 analysis: table.entries[entry].analysis.clone(),
                 reads: with_read(Vec::new(), entry, true),
-                provided: false,
+                provided: source.provided,
             };
             refine(layout, table, parameter, place, raw, state)
         }
-    }
-}
-
-fn raw_alone(analysis: Analysis, provided: bool) -> Raw {
-    Raw {
-        analysis,
-        reads: Vec::new(),
-        provided,
     }
 }
 
@@ -578,29 +645,249 @@ fn parameter(
     state: State,
 ) -> Step {
     let program = &plan.program;
-    let layout = &plan.layout;
-    let frame = &table.frames[place.frame];
     let d = definition_at(program, table, place.frame);
     let parameter = parameter_of(&program.definitions, d, x);
-    let default = place_in(place.frame, parameter.default);
-    match source(program, request, frame, default, x) {
-        Source::Term(term) => refine_term(layout, table, parameter, place, term, state),
-        Source::Given(value) => refine(
+    let source = source(program, request, table, place, parameter, x);
+    refine_term(&plan.layout, table, parameter, place, source, state)
+}
+
+// Lists (7.10)
+
+/// What a list operator concludes, after its list, from the analysis over the elements.
+fn conclude_list(table: &Table, list: usize, rest: &Analysis, reads: &[Read]) -> Step {
+    Step::Done(Conclusion {
+        analysis: dependent(&table.entries[list].analysis, rest),
+        reads: append_reads(with_read(Vec::new(), list, true), reads),
+    })
+}
+
+/// What the walk over the elements concludes.
+fn conclude_elements(
+    table: &Table,
+    operator: ListOperator,
+    elements: &[Element],
+    reads: &[Read],
+) -> Analysis {
+    match operator {
+        ListOperator::Filter => strict_analysis(
+            strict_all(&table.entries, reads),
+            Strictly::Filter(elements),
+        ),
+        ListOperator::Sort(descending) => strict_analysis(
+            strict_all(&table.entries, reads),
+            Strictly::Sort(descending, elements),
+        ),
+        ListOperator::Sum(kind) => {
+            strict_analysis(strict_all(&table.entries, reads), Strictly::Sum(kind))
+        }
+        ListOperator::Product(kind) => {
+            strict_analysis(strict_all(&table.entries, reads), Strictly::Product(kind))
+        }
+        ListOperator::Junction(absorbing) => junction_analysis(absorbing, &table.entries, reads),
+        _ => panic!("BUG: the list operator has no walk"),
+    }
+}
+
+fn mode_of(operator: ListOperator) -> Mode {
+    match operator {
+        ListOperator::Junction(absorbing) => Mode::Junction(absorbing),
+        _ => Mode::Strict,
+    }
+}
+
+fn walk_elements(
+    layout: &Layout,
+    table: &Table,
+    each: Each,
+    list: usize,
+    elements: &[Element],
+    state: Elements,
+) -> Step {
+    let operands = Operands::Frames(state.first, elements.len(), each.body);
+    let walked = walk_operands(layout, table, mode_of(each.operator), operands, state.walk);
+    match walked.need {
+        Some(place) => Step::Need(
+            place,
+            State::Elements(Elements {
+                first: state.first,
+                walk: walked.walk,
+                choosing: state.choosing,
+            }),
+        ),
+        None => conclude_list(
+            table,
+            list,
+            &conclude_elements(table, each.operator, elements, &walked.walk.reads),
+            &walked.walk.reads,
+        ),
+    }
+}
+
+/// 7.10: `find`.
+fn find_element(
+    layout: &Layout,
+    table: &Table,
+    y: usize,
+    body: usize,
+    list: usize,
+    elements: &[Element],
+    state: Elements,
+) -> Step {
+    let branches = Branches::Frames(state.first, elements.len(), body, y);
+    let scanning = read_branches(layout, table, branches, state.choosing);
+    match scanning.need {
+        Some(place) => Step::Need(
+            place,
+            State::Elements(Elements {
+                first: state.first,
+                walk: state.walk,
+                choosing: scanning.choosing,
+            }),
+        ),
+        None => match scanning.choosing.end {
+            Some(end) => conclude_list(
+                table,
+                list,
+                &fold_branches(table, &scanning.choosing.unsettled, end),
+                &scanning.choosing.reads,
+            ),
+            None => panic!("BUG: a choice ends without an end"),
+        },
+    }
+}
+
+/// A list operator whose frames are made.
+fn each_element(
+    layout: &Layout,
+    table: &Table,
+    each: Each,
+    list: usize,
+    elements: &[Element],
+    state: Elements,
+) -> Step {
+    match each.operator {
+        ListOperator::Map => conclude_list(
+            table,
+            list,
+            &settled(Value::List(mapped(state.first, elements.len(), each.body))),
+            &state.walk.reads,
+        ),
+        ListOperator::Find(y) => find_element(layout, table, y, each.body, list, elements, state),
+        _ => walk_elements(layout, table, each, list, elements, state),
+    }
+}
+
+fn elements_from(first: usize) -> Elements {
+    Elements {
+        first,
+        walk: no_operands(),
+        choosing: no_branches(),
+    }
+}
+
+/// A list operator that is begun: it needs frames, unless the list is empty.
+fn each_begun(
+    layout: &Layout,
+    table: &Table,
+    each: Each,
+    list: usize,
+    elements: &[Element],
+) -> Step {
+    if elements.is_empty() {
+        each_element(layout, table, each, list, elements, elements_from(0))
+    } else {
+        Step::Elements(each.scope, copied(elements))
+    }
+}
+
+/// A list operator with the value of its list.
+fn each_of(
+    layout: &Layout,
+    table: &Table,
+    each: Each,
+    list: usize,
+    elements: &[Element],
+    state: State,
+) -> Step {
+    match state {
+        State::Start => each_begun(layout, table, each, list, elements),
+        State::Elements(state) => each_element(layout, table, each, list, elements, state),
+        _ => panic!("BUG: the state is not of a list operator"),
+    }
+}
+
+/// 7.10, 10.3: a list operator.
+fn each_list(layout: &Layout, table: &Table, each: Each, operand: Place, state: State) -> Step {
+    match find(layout, table, operand) {
+        None => Step::Need(operand, state),
+        Some(list) => match &table.entries[list].analysis.outcome {
+            Outcome::Value(Value::List(elements)) => {
+                each_of(layout, table, each, list, elements, state)
+            }
+            _ => Step::Done(Conclusion {
+                analysis: table.entries[list].analysis.clone(),
+                reads: with_read(Vec::new(), list, true),
+            }),
+        },
+    }
+}
+
+/// An element of a list, which is forced.
+fn force(layout: &Layout, table: &Table, list: usize, element: &Element) -> Step {
+    match element {
+        Element::Ready(item) => conclude_list(
+            table,
+            list,
+            &settled(Value::Item(item.clone())),
+            &no_operands().reads,
+        ),
+        Element::Place(place) => project_field(layout, table, list, *place),
+    }
+}
+
+fn force_end(
+    layout: &Layout,
+    table: &Table,
+    last: bool,
+    list: usize,
+    elements: &[Element],
+) -> Step {
+    if elements.is_empty() {
+        conclude_list(
+            table,
+            list,
+            &fixed(Reason::Computation(Message::ListEmpty)),
+            &no_operands().reads,
+        )
+    } else {
+        force(
             layout,
             table,
-            parameter,
-            place,
-            raw_alone(settled(value), true),
-            state,
-        ),
-        Source::Missing => refine(
-            layout,
-            table,
-            parameter,
-            place,
-            raw_alone(unprovided(place), false),
-            state,
-        ),
+            list,
+            &elements[end_index(last, elements.len())],
+        )
+    }
+}
+
+fn end_index(last: bool, count: usize) -> usize {
+    if last {
+        count - 1
+    } else {
+        0
+    }
+}
+
+/// 7.10, 10.3: `first` and `last`.
+fn end(layout: &Layout, table: &Table, last: bool, operand: Place) -> Step {
+    match find(layout, table, operand) {
+        None => Step::Need(operand, State::Start),
+        Some(list) => match &table.entries[list].analysis.outcome {
+            Outcome::Value(Value::List(elements)) => force_end(layout, table, last, list, elements),
+            _ => Step::Done(Conclusion {
+                analysis: table.entries[list].analysis.clone(),
+                reads: with_read(Vec::new(), list, true),
+            }),
+        },
     }
 }
 
@@ -611,16 +898,17 @@ fn step(plan: &Plan, request: &Request, table: &Table, place: Place, state: Stat
     let frame = place.frame;
     let term = &program.terms[place.term].term;
     match term {
-        Term::Boolean(b) => alone(settled(Value::Boolean(*b))),
-        Term::Number(q) => alone(settled(Value::Number(q.clone()))),
-        Term::Ratio(q) => alone(settled(Value::Ratio(q.clone()))),
+        Term::Boolean(b) => alone(settled(Value::Item(Item::Boolean(*b)))),
+        Term::Number(q) => alone(settled(Value::Item(Item::Number(q.clone())))),
+        Term::Ratio(q) => alone(settled(Value::Item(Item::Ratio(q.clone())))),
         Term::Parameter(x) => parameter(plan, request, table, place, *x, state),
         Term::Read(l) => following(
             layout,
             table,
             field_place(program, table, table.frames[frame].instance, *l),
         ),
-        Term::Binder => alone(settled(binder_value(&table.frames[frame]))),
+        Term::Given(x) => given(program, request, table, place, *x),
+        Term::Binder(k) => variable(layout, table, &table.frames[frame].variables[*k]),
         Term::Implicit(g) => following(
             layout,
             table,
@@ -653,6 +941,18 @@ fn step(plan: &Plan, request: &Request, table: &Table, place: Place, state: Stat
         }
         Term::Veto(kind, message) => alone(veto(*kind, *message)),
         Term::Probe(e) => probing(layout, table, Place { frame, term: *e }),
+        Term::List(terms) => alone(settled(Value::List(literal(frame, terms)))),
+        Term::Each(each) => each_list(
+            layout,
+            table,
+            *each,
+            Place {
+                frame,
+                term: each.list,
+            },
+            state,
+        ),
+        Term::End(last, list) => end(layout, table, *last, Place { frame, term: *list }),
     }
 }
 
@@ -727,7 +1027,7 @@ fn ascend(layout: &Layout, mut machine: Machine, place: Place, conclusion: Concl
 /// The analysis of an application: the instance whose frames are made last.
 fn instance_conclusion(table: &Table) -> Conclusion {
     Conclusion {
-        analysis: settled(Value::Instance(table.frames.len() - 1)),
+        analysis: settled(Value::Item(Item::Instance(table.frames.len() - 1))),
         reads: Vec::new(),
     }
 }
@@ -757,6 +1057,77 @@ fn check_value(
     machine
 }
 
+/// The definition of the rows of the request value of a parameter.
+fn rows_definition(program: &Program, table: &Table, frame: usize, x: usize) -> usize {
+    let d = definition_at(program, table, frame);
+    match row_definition(&parameter_of(&program.definitions, d, x).declared) {
+        None => panic!("BUG: a parameter without rows has rows"),
+        Some(d) => d,
+    }
+}
+
+/// The rows a request gives a parameter of the instance of a frame.
+fn rows_of<'a>(request: &'a Request, frame: &Frame, x: usize) -> &'a Vec<usize> {
+    match frame.part {
+        None => panic!("BUG: an instance without a part has rows"),
+        Some(n) => rows_in(&request.parts[n].values[x]),
+    }
+}
+
+fn rows_in(value: &Option<Given>) -> &Vec<usize> {
+    match value {
+        Some(Given::Rows(rows)) => rows,
+        _ => panic!("BUG: a request value is not of rows"),
+    }
+}
+
+/// The parameter whose request value a place is.
+fn given_parameter(program: &Program, e: usize) -> usize {
+    match &program.terms[e].term {
+        Term::Given(x) => *x,
+        _ => panic!("BUG: rows are of no request value"),
+    }
+}
+
+/// The list of the rows whose frames are made last.
+fn rows_conclusion(first: usize, count: usize) -> Conclusion {
+    Conclusion {
+        analysis: settled(Value::List(row_elements(first, count))),
+        reads: Vec::new(),
+    }
+}
+
+/// 7.8: the rows of the request value at a place.
+fn read_rows(plan: &Plan, request: &Request, mut machine: Machine, place: Place) -> Machine {
+    let x = given_parameter(&plan.program, place.term);
+    let d = rows_definition(&plan.program, &machine.table, place.frame, x);
+    let rows = rows_of(request, &machine.table.frames[place.frame], x);
+    let first = machine.table.frames.len();
+    machine.table = add_rows(plan, machine.table, place, d, rows);
+    ascend(
+        &plan.layout,
+        machine,
+        place,
+        rows_conclusion(first, rows.len()),
+    )
+}
+
+fn begin_elements(
+    plan: &Plan,
+    mut machine: Machine,
+    place: Place,
+    scope: usize,
+    elements: &[Element],
+) -> Machine {
+    let first = machine.table.frames.len();
+    machine.table = add_elements(plan, machine.table, place, scope, elements);
+    machine.current = Task {
+        place,
+        state: State::Elements(elements_from(first)),
+    };
+    machine
+}
+
 fn advance(plan: &Plan, request: &Request, machine: Machine) -> Machine {
     let place = machine.current.place;
     let idle = start(place);
@@ -779,7 +1150,9 @@ fn advance(plan: &Plan, request: &Request, machine: Machine) -> Machine {
         Step::Need(needed, state) => descend(plan.bound, machine, Task { place, state }, needed),
         Step::Done(conclusion) => ascend(&plan.layout, machine, place, conclusion),
         Step::Instance => instantiate(plan, request, machine, place),
+        Step::Rows => read_rows(plan, request, machine, place),
         Step::Refine(scope, value) => check_value(plan, machine, place, scope, value),
+        Step::Elements(scope, elements) => begin_elements(plan, machine, place, scope, &elements),
     }
 }
 

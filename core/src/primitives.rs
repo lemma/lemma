@@ -1,29 +1,27 @@
 //! The primitives (`CORE.md` 8).
 
-use crate::answers::{Message, Outcome, Reason, Value};
+use crate::answers::{Element, Item, Message, Outcome, Reason, Value};
+use crate::lists::{append, top};
 use crate::naturals::Order;
-use crate::programs::Operator;
+use crate::programs::{Amount, Operator};
 use crate::rationals::{self, Exact, Rational};
 
-/// The kind of a number.
-#[derive(Clone, Copy)]
-enum Amount {
-    Number,
-    Ratio,
-}
-
-fn value(amount: Amount, q: Rational) -> Outcome {
-    match amount {
-        Amount::Number => Outcome::Value(Value::Number(q)),
-        Amount::Ratio => Outcome::Value(Value::Ratio(q)),
+pub fn amount(kind: Amount, q: Rational) -> Item {
+    match kind {
+        Amount::Number => Item::Number(q),
+        Amount::Ratio => Item::Ratio(q),
     }
 }
 
-fn boolean(b: bool) -> Outcome {
-    Outcome::Value(Value::Boolean(b))
+fn value(kind: Amount, q: Rational) -> Outcome {
+    Outcome::Value(Value::Item(amount(kind, q)))
 }
 
-fn veto(message: Message) -> Outcome {
+fn boolean(b: bool) -> Outcome {
+    Outcome::Value(Value::Item(Item::Boolean(b)))
+}
+
+pub fn veto(message: Message) -> Outcome {
     Outcome::Veto(Reason::Computation(message))
 }
 
@@ -158,52 +156,89 @@ fn booleans(operator: Operator, a: bool, b: bool) -> Outcome {
     }
 }
 
-fn unary(operator: Operator, a: &Value) -> Outcome {
+fn unary(operator: Operator, a: &Item) -> Outcome {
     match a {
-        Value::Boolean(b) => boolean(!*b),
-        Value::Number(q) => single(operator, Amount::Number, q),
-        Value::Ratio(q) => single(operator, Amount::Ratio, q),
-        Value::Instance(_) => panic!("BUG: no row takes an instance"),
+        Item::Boolean(b) => boolean(!*b),
+        Item::Number(q) => single(operator, Amount::Number, q),
+        Item::Ratio(q) => single(operator, Amount::Ratio, q),
+        Item::Instance(_) => panic!("BUG: no row takes an instance"),
     }
 }
 
-fn boolean_first(operator: Operator, a: bool, b: &Value) -> Outcome {
+fn boolean_first(operator: Operator, a: bool, b: &Item) -> Outcome {
     match b {
-        Value::Boolean(b) => booleans(operator, a, *b),
+        Item::Boolean(b) => booleans(operator, a, *b),
         _ => panic!("BUG: no row takes a boolean and another value"),
     }
 }
 
-fn number_first(operator: Operator, a: &Rational, b: &Value) -> Outcome {
+fn number_first(operator: Operator, a: &Rational, b: &Item) -> Outcome {
     match b {
-        Value::Number(b) => arithmetic(operator, Amount::Number, a, b),
-        Value::Ratio(b) => mixed(operator, Amount::Number, a, b),
+        Item::Number(b) => arithmetic(operator, Amount::Number, a, b),
+        Item::Ratio(b) => mixed(operator, Amount::Number, a, b),
         _ => panic!("BUG: no row takes a number and another value"),
     }
 }
 
-fn ratio_first(operator: Operator, a: &Rational, b: &Value) -> Outcome {
+fn ratio_first(operator: Operator, a: &Rational, b: &Item) -> Outcome {
     match b {
-        Value::Ratio(b) => arithmetic(operator, Amount::Ratio, a, b),
-        Value::Number(b) => mixed(operator, Amount::Ratio, a, b),
+        Item::Ratio(b) => arithmetic(operator, Amount::Ratio, a, b),
+        Item::Number(b) => mixed(operator, Amount::Ratio, a, b),
         _ => panic!("BUG: no row takes a ratio and another value"),
     }
 }
 
-fn binary(operator: Operator, a: &Value, b: &Value) -> Outcome {
+fn binary(operator: Operator, a: &Item, b: &Item) -> Outcome {
     match a {
-        Value::Boolean(a) => boolean_first(operator, *a, b),
-        Value::Number(a) => number_first(operator, a, b),
-        Value::Ratio(a) => ratio_first(operator, a, b),
-        Value::Instance(_) => panic!("BUG: no row takes an instance"),
+        Item::Boolean(a) => boolean_first(operator, *a, b),
+        Item::Number(a) => number_first(operator, a, b),
+        Item::Ratio(a) => ratio_first(operator, a, b),
+        Item::Instance(_) => panic!("BUG: no row takes an instance"),
+    }
+}
+
+/// A primitive applied to a list and to another value.
+fn list_first(a: &[Element], b: &Value) -> Outcome {
+    match b {
+        Value::List(b) => Outcome::Value(Value::List(append(a, b))),
+        Value::Item(b) => top_item(a, b),
+    }
+}
+
+/// 7.10: `top`.
+fn top_item(a: &[Element], b: &Item) -> Outcome {
+    match b {
+        Item::Number(count) => top(a, count),
+        _ => panic!("BUG: no row takes a list and another item"),
+    }
+}
+
+fn item_first(operator: Operator, a: &Item, b: &Value) -> Outcome {
+    match b {
+        Value::Item(b) => binary(operator, a, b),
+        Value::List(_) => panic!("BUG: no row takes an item and a list"),
+    }
+}
+
+fn apply_one(operator: Operator, a: &Value) -> Outcome {
+    match a {
+        Value::Item(a) => unary(operator, a),
+        Value::List(_) => panic!("BUG: no row takes one list"),
+    }
+}
+
+fn apply_two(operator: Operator, a: &Value, b: &Value) -> Outcome {
+    match a {
+        Value::Item(a) => item_first(operator, a, b),
+        Value::List(a) => list_first(a, b),
     }
 }
 
 /// 8: a primitive applied to values.
 pub fn apply(operator: Operator, values: &[Value]) -> Outcome {
     if values.len() == 1 {
-        unary(operator, &values[0])
+        apply_one(operator, &values[0])
     } else {
-        binary(operator, &values[0], &values[1])
+        apply_two(operator, &values[0], &values[1])
     }
 }

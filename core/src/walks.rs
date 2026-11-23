@@ -3,6 +3,7 @@
 use crate::analyses::{is_boolean, is_definitive, is_hard, is_settled};
 use crate::answers::{Analysis, Place, Read};
 use crate::planning::Layout;
+use crate::programs::Predicate;
 use crate::tables::{find, with_read, Table};
 
 /// What a walk is for.
@@ -13,6 +14,42 @@ pub enum Mode {
     Junction(bool),
     /// The predicates of a refinement (7.8), where `false` is a veto.
     Checks,
+}
+
+/// The operands of a walk.
+#[derive(Clone, Copy)]
+pub enum Operands<'a> {
+    /// Terms in a frame.
+    Terms(usize, &'a [usize]),
+    /// The conditions of predicates in a frame.
+    Conditions(usize, &'a [Predicate]),
+    /// A term in a number of frames, from the first.
+    Frames(usize, usize, usize),
+}
+
+fn operand_count(operands: Operands) -> usize {
+    match operands {
+        Operands::Terms(_, terms) => terms.len(),
+        Operands::Conditions(_, predicates) => predicates.len(),
+        Operands::Frames(_, count, _) => count,
+    }
+}
+
+fn operand_place(operands: Operands, i: usize) -> Place {
+    match operands {
+        Operands::Terms(frame, terms) => Place {
+            frame,
+            term: terms[i],
+        },
+        Operands::Conditions(frame, predicates) => Place {
+            frame,
+            term: predicates[i].condition,
+        },
+        Operands::Frames(first, _, term) => Place {
+            frame: first + i,
+            term,
+        },
+    }
 }
 
 /// The operands read so far.
@@ -80,8 +117,8 @@ fn walk_operand(layout: &Layout, table: &Table, mode: Mode, place: Place, walk: 
     }
 }
 
-fn has_operand(terms: &[usize], walk: &Walk) -> bool {
-    walk.reads.len() < terms.len() && !walk.stopped
+fn has_operand(operands: Operands, walk: &Walk) -> bool {
+    walk.reads.len() < operand_count(operands) && !walk.stopped
 }
 
 /// Reads the operands, up to the first that settles the walk.
@@ -89,16 +126,12 @@ pub fn walk_operands(
     layout: &Layout,
     table: &Table,
     mode: Mode,
-    frame: usize,
-    terms: &[usize],
+    operands: Operands,
     walk: Walk,
 ) -> Walked {
     let mut walked = Walked { walk, need: None };
-    while walked.need.is_none() && has_operand(terms, &walked.walk) {
-        let place = Place {
-            frame,
-            term: terms[walked.walk.reads.len()],
-        };
+    while walked.need.is_none() && has_operand(operands, &walked.walk) {
+        let place = operand_place(operands, walked.walk.reads.len());
         walked = walk_operand(layout, table, mode, place, walked.walk);
     }
     walked

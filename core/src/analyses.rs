@@ -1,6 +1,6 @@
 //! The combinators of analyses (`CORE.md` 7.4, 10.2).
 
-use crate::answers::{Analysis, Entry, Message, Outcome, Place, Read, Reason, Value};
+use crate::answers::{Analysis, Entry, Item, Message, Outcome, Place, Read, Reason, Value};
 use crate::key_sets::{one, union};
 use crate::programs::Predicate;
 
@@ -75,7 +75,7 @@ pub fn can_yield(a: &Analysis) -> bool {
 
 pub fn is_boolean(outcome: &Outcome, b: bool) -> bool {
     match outcome {
-        Outcome::Value(Value::Boolean(c)) => *c == b,
+        Outcome::Value(Value::Item(Item::Boolean(c))) => *c == b,
         Outcome::Value(_) => false,
         Outcome::Veto(_) => false,
     }
@@ -91,7 +91,7 @@ pub fn is_value(outcome: &Outcome) -> bool {
 /// The outcome is a value other than `true`.
 pub fn is_untrue(outcome: &Outcome) -> bool {
     match outcome {
-        Outcome::Value(Value::Boolean(b)) => !*b,
+        Outcome::Value(Value::Item(Item::Boolean(b))) => !*b,
         Outcome::Value(_) => true,
         Outcome::Veto(_) => false,
     }
@@ -219,14 +219,18 @@ fn junction_all(absorbing: bool, entries: &[Entry], reads: &[Read]) -> Junction 
     all
 }
 
+fn boolean(b: bool) -> Outcome {
+    Outcome::Value(Value::Item(Item::Boolean(b)))
+}
+
 /// 7.5: the outcome of a junction.
 fn junction_outcome(absorbing: bool, absorbed: bool, veto: Option<Reason>) -> Outcome {
     if absorbed {
-        Outcome::Value(Value::Boolean(absorbing))
+        boolean(absorbing)
     } else {
         match veto {
             Some(reason) => Outcome::Veto(reason),
-            None => Outcome::Value(Value::Boolean(!absorbing)),
+            None => boolean(!absorbing),
         }
     }
 }
@@ -246,7 +250,7 @@ pub fn junction_analysis(absorbing: bool, entries: &[Entry], reads: &[Read]) -> 
 /// 10.2: `probe`.
 pub fn probe(a: &Analysis) -> Analysis {
     Analysis {
-        outcome: Outcome::Value(Value::Boolean(!is_value(&a.outcome))),
+        outcome: boolean(!is_value(&a.outcome)),
         open: a.open.clone(),
         asked: Vec::new(),
     }
@@ -255,7 +259,7 @@ pub fn probe(a: &Analysis) -> Analysis {
 /// 7.6: the outcome of a branch.
 fn branch_outcome(c: &Analysis, b: &Analysis, d: &Analysis) -> Outcome {
     match &c.outcome {
-        Outcome::Value(Value::Boolean(true)) => b.outcome.clone(),
+        Outcome::Value(Value::Item(Item::Boolean(true))) => b.outcome.clone(),
         Outcome::Value(_) => d.outcome.clone(),
         Outcome::Veto(reason) => Outcome::Veto(reason.clone()),
     }

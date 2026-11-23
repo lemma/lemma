@@ -2,14 +2,28 @@
 
 use crate::rationals::Rational;
 
-/// A value (3.1).
+/// A value that is no list (3.1).
 #[derive(Clone)]
-pub enum Value {
+pub enum Item {
     Boolean(bool),
     Number(Rational),
     Ratio(Rational),
     /// The instance of a frame.
     Instance(usize),
+}
+
+/// An element of a list: a thunk (7.1).
+#[derive(Clone)]
+pub enum Element {
+    Ready(Item),
+    Place(Place),
+}
+
+/// A value (3.1).
+#[derive(Clone)]
+pub enum Value {
+    Item(Item),
+    List(Vec<Element>),
 }
 
 /// The message of a computation veto (3.2).
@@ -23,6 +37,12 @@ pub enum Message {
     BeyondExact,
     /// "the step is not positive" (8.2).
     StepNotPositive,
+    /// "the list is empty" (7.10).
+    ListEmpty,
+    /// "the count is not a whole number" (7.10).
+    CountNotWhole,
+    /// "no element matches" (7.10).
+    NoMatch,
 }
 
 /// A place (7.1): a term in a frame. The place of a parameter is its request key (5.3).
@@ -88,6 +108,17 @@ pub enum Origin {
     Application(Place),
     /// It is for the predicates of the parameter of a place.
     Predicate(Place),
+    /// It is of the instance of a row of the request value at a place.
+    Row(Place, usize),
+    /// It is for an element of the list operator at a place.
+    Element(Place, usize),
+}
+
+/// What a variable is bound to (7.1).
+#[derive(Clone)]
+pub enum Bound {
+    Ready(Value),
+    Place(Place),
 }
 
 /// A frame (7.1).
@@ -98,8 +129,8 @@ pub struct Frame {
     pub origin: Origin,
     /// The binding of every implicit parameter.
     pub implicits: Vec<Binding>,
-    /// The value of the binder.
-    pub binder: Option<Value>,
+    /// What every variable of its scope is bound to.
+    pub variables: Vec<Bound>,
     /// The part of the request for its instance.
     pub part: Option<usize>,
     /// Where its places start among the slots.

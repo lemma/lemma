@@ -12,6 +12,7 @@ pub mod evaluation;
 pub mod frames;
 pub mod intake;
 pub mod key_sets;
+pub mod lists;
 pub mod naturals;
 pub mod operators;
 pub mod planning;

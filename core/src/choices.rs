@@ -1,7 +1,7 @@
 //! Choices (`CORE.md` 7.6).
 
 use crate::analyses::{branch, fixed, is_boolean, is_settled, is_untrue};
-use crate::answers::{Analysis, Outcome, Place, Read, Value};
+use crate::answers::{Analysis, Item, Message, Outcome, Place, Read, Reason, Value};
 use crate::planning::Layout;
 use crate::programs::Branch;
 use crate::tables::{find, with_read, Table};
@@ -35,9 +35,49 @@ pub fn no_branches() -> Choosing {
     }
 }
 
-/// The branch at a position, counted from the last.
-fn branch_at(branches: &[Branch], j: usize) -> Branch {
-    branches[branches.len() - 1 - j]
+/// The branches of a choice.
+#[derive(Clone, Copy)]
+pub enum Branches<'a> {
+    /// Branches in a frame, the first of them last, and a default.
+    Terms(usize, usize, &'a [Branch]),
+    /// A condition and a body in a number of frames, from the first (7.10, `find`).
+    Frames(usize, usize, usize, usize),
+}
+
+/// The places of a branch.
+#[derive(Clone, Copy)]
+struct Arm {
+    condition: Place,
+    body: Place,
+}
+
+fn branch_count(branches: Branches) -> usize {
+    match branches {
+        Branches::Terms(_, _, branches) => branches.len(),
+        Branches::Frames(_, count, _, _) => count,
+    }
+}
+
+fn arm(frame: usize, condition: usize, body: usize) -> Arm {
+    Arm {
+        condition: Place {
+            frame,
+            term: condition,
+        },
+        body: Place { frame, term: body },
+    }
+}
+
+fn branch_arm(frame: usize, branch: Branch) -> Arm {
+    arm(frame, branch.condition, branch.body)
+}
+
+/// The branch at a position.
+fn branch_at(branches: Branches, j: usize) -> Arm {
+    match branches {
+        Branches::Terms(frame, _, branches) => branch_arm(frame, branches[branches.len() - 1 - j]),
+        Branches::Frames(first, _, condition, body) => arm(first + j, condition, body),
+    }
 }
 
 /// The branches read, and the place read next when it has no entry.
@@ -132,7 +172,7 @@ fn choose_settled(
     choosing: Choosing,
 ) -> Scanning {
     match &table.entries[condition].analysis.outcome {
-        Outcome::Value(Value::Boolean(true)) => {
+        Outcome::Value(Value::Item(Item::Boolean(true))) => {
             choose_body(layout, table, condition, body, choosing)
         }
         Outcome::Value(_) => choose_past(condition, None, choosing),
@@ -179,45 +219,48 @@ fn choose_default(layout: &Layout, table: &Table, default: Place, choosing: Choo
     }
 }
 
-fn choose_next(
-    layout: &Layout,
-    table: &Table,
-    frame: usize,
-    default: usize,
-    branches: &[Branch],
-    choosing: Choosing,
-) -> Scanning {
-    if choosing.branches < branches.len() {
+/// No branch is chosen, and there is no default.
+fn choose_none(choosing: Choosing) -> Scanning {
+    scanned(Choosing {
+        branches: choosing.branches,
+        unsettled: choosing.unsettled,
+        reads: choosing.reads,
+        demanded: choosing.demanded,
+        end: Some(fixed(Reason::Computation(Message::NoMatch))),
+    })
+}
+
+fn choose_last(layout: &Layout, table: &Table, branches: Branches, choosing: Choosing) -> Scanning {
+    match branches {
+        Branches::Terms(frame, default, _) => {
+            let place = Place {
+                frame,
+                term: default,
+            };
+            choose_default(layout, table, place, choosing)
+        }
+        Branches::Frames(_, _, _, _) => choose_none(choosing),
+    }
+}
+
+fn choose_next(layout: &Layout, table: &Table, branches: Branches, choosing: Choosing) -> Scanning {
+    if choosing.branches < branch_count(branches) {
         let b = branch_at(branches, choosing.branches);
-        let condition = Place {
-            frame,
-            term: b.condition,
-        };
-        let body = Place {
-            frame,
-            term: b.body,
-        };
-        choose_branch(layout, table, condition, body, choosing)
+        choose_branch(layout, table, b.condition, b.body, choosing)
     } else {
-        let place = Place {
-            frame,
-            term: default,
-        };
-        choose_default(layout, table, place, choosing)
+        choose_last(layout, table, branches, choosing)
     }
 }
 
 pub fn read_branches(
     layout: &Layout,
     table: &Table,
-    frame: usize,
-    default: usize,
-    branches: &[Branch],
+    branches: Branches,
     choosing: Choosing,
 ) -> Scanning {
     let mut scanning = scanned(choosing);
     while scanning.need.is_none() && scanning.choosing.end.is_none() {
-        scanning = choose_next(layout, table, frame, default, branches, scanning.choosing);
+        scanning = choose_next(layout, table, branches, scanning.choosing);
     }
     scanning
 }

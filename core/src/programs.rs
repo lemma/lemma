@@ -3,19 +3,19 @@
 use crate::rationals::Rational;
 
 /// What a type is, but for its lists (4.1).
-#[derive(Clone)]
 pub enum Base {
     Boolean,
     Number,
     Ratio,
     /// An instance of one of these definitions, which ascend.
     Instance(Vec<usize>),
+    /// A row of the instance, of its definition (5.5).
+    Row(usize),
 }
 
-/// A type (4.1): a base under a number of lists.
-#[derive(Clone)]
+/// A type (4.1): a base, or the lists of at most a number of elements of it.
 pub struct Ty {
-    pub lists: usize,
+    pub list: Option<usize>,
     pub base: Base,
 }
 
@@ -26,12 +26,14 @@ pub struct Predicate {
     pub message: usize,
 }
 
-/// A parameter of a definition (5.1). Its own term is `Parameter`, and its predicates have a
-/// scope.
+/// A parameter of a definition (5.1). Its own term is `Parameter`, the term of its request value
+/// is `Given`, and its predicates have a scope. Its rank is its value rank (6.2).
 pub struct Parameter {
     pub label: usize,
     pub declared: Ty,
+    pub rank: usize,
     pub term: usize,
+    pub given: usize,
     pub default: Option<usize>,
     pub predicates: Vec<Predicate>,
     pub scope: usize,
@@ -96,6 +98,30 @@ pub enum Operator {
     Not,
     ToNumber,
     ToRatio,
+    Append,
+    Top,
+}
+
+/// The kind of an amount.
+#[derive(Clone, Copy)]
+pub enum Amount {
+    Number,
+    Ratio,
+}
+
+/// A list operator with a body (5.2).
+#[derive(Clone, Copy)]
+pub enum ListOperator {
+    Map,
+    Filter,
+    /// Its keys descend, or ascend.
+    Sort(bool),
+    /// With the term that is the element.
+    Find(usize),
+    /// `any` with `true` absorbing, `all` with `false`.
+    Junction(bool),
+    Sum(Amount),
+    Product(Amount),
 }
 
 /// A branch of a choice: a condition and the body it selects (5.2).
@@ -120,6 +146,15 @@ pub struct Application {
     pub providers: Vec<Provider>,
 }
 
+/// A list operator on a list, with a body, which has a scope of its own (5.2).
+#[derive(Clone, Copy)]
+pub struct Each {
+    pub operator: ListOperator,
+    pub list: usize,
+    pub body: usize,
+    pub scope: usize,
+}
+
 /// A term (5.2).
 pub enum Term {
     Boolean(bool),
@@ -129,8 +164,10 @@ pub enum Term {
     Parameter(usize),
     /// A read of a field: a parameter, or after the parameters a result.
     Read(usize),
-    /// A read of the binder of a predicate.
-    Binder,
+    /// The request value of a parameter (7.8).
+    Given(usize),
+    /// A read of a variable of the scope: the binder of a predicate or of a list operator.
+    Binder(usize),
     Implicit(usize),
     /// A field of an instance of one of the definitions, which ascend.
     Project(usize, usize, Vec<usize>),
@@ -142,12 +179,17 @@ pub enum Term {
     /// A veto with its message.
     Veto(VetoKind, usize),
     Probe(usize),
+    List(Vec<usize>),
+    Each(Each),
+    /// The last element of a list, or the first.
+    End(bool, usize),
 }
 
-/// A term with its scope, its rank (6.2) and its type.
+/// A term with its scope, its rank and layer (6.2) and its type.
 pub struct Node {
     pub scope: usize,
     pub rank: usize,
+    pub layer: usize,
     pub ty: Ty,
     pub term: Term,
 }
@@ -163,6 +205,16 @@ pub enum Scope {
     Provider(usize),
     /// The predicates of a parameter of a definition.
     Predicate(usize, usize),
+    /// The body of the list operator of a term, in a definition.
+    Body(usize, usize),
+}
+
+/// A variable of a scope: its type, and the rank and layer that what it is bound to is below
+/// (6.2).
+pub struct Variable {
+    pub declared: Ty,
+    pub rank: usize,
+    pub layer: usize,
 }
 
 /// A program (5.1). An application is of a definition listed before the one it is in. A message
@@ -171,6 +223,8 @@ pub struct Program {
     pub definitions: Vec<Definition>,
     pub implicits: Vec<Implicit>,
     pub scopes: Vec<Scope>,
+    /// The variables of every scope, the outermost first.
+    pub variables: Vec<Vec<Variable>>,
     pub terms: Vec<Node>,
     pub root: usize,
     /// The applications in the root binding terms.
@@ -178,14 +232,21 @@ pub struct Program {
     pub messages: usize,
 }
 
-/// A request value (7.2).
-pub enum Given {
+/// A request value that is no list (7.2).
+pub enum GivenItem {
     Boolean(bool),
     Number(Rational),
     Ratio(Rational),
 }
 
-/// What a request gives an instance: a value per parameter, and a node per application.
+/// A request value (7.2). Rows are parts of the request.
+pub enum Given {
+    Item(GivenItem),
+    List(Vec<GivenItem>),
+    Rows(Vec<usize>),
+}
+
+/// What a request gives an instance: a value per parameter, and a part per application.
 pub struct Part {
     pub values: Vec<Option<Given>>,
     pub children: Vec<Option<usize>>,

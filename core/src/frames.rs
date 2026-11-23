@@ -1,6 +1,6 @@
 //! How frames are made (`CORE.md` 5.4, 7.1, 7.2, 7.9).
 
-use crate::answers::{Binding, Frame, Origin, Place, Value};
+use crate::answers::{Binding, Bound, Element, Frame, Origin, Place, Value};
 use crate::planning::Plan;
 use crate::programs::{Application, Program, Provider, Request};
 use crate::tables::Table;
@@ -89,7 +89,7 @@ fn add_instance(
         instance: outer + 1,
         origin,
         implicits,
-        binder: None,
+        variables: Vec::new(),
         part,
         base: 0,
     };
@@ -98,7 +98,7 @@ fn add_instance(
         instance: outer + 1,
         origin,
         implicits: inner,
-        binder: None,
+        variables: Vec::new(),
         part,
         base: 0,
     };
@@ -118,7 +118,7 @@ pub fn root_table(plan: &Plan) -> Table {
         instance: 2,
         origin: Origin::Root,
         implicits: root_bindings(&plan.program),
-        binder: None,
+        variables: Vec::new(),
         part: Some(0),
         base: 0,
     };
@@ -161,6 +161,93 @@ pub fn add_application(
     )
 }
 
+fn add_row(
+    plan: &Plan,
+    table: Table,
+    place: Place,
+    definition: usize,
+    rows: &[usize],
+    j: usize,
+) -> Table {
+    let implicits = table.frames[place.frame].implicits.clone();
+    add_instance(
+        plan,
+        table,
+        definition,
+        Origin::Row(place, j),
+        implicits,
+        Some(rows[j]),
+    )
+}
+
+/// The table with the frames of the instances of the rows of the request value at a place (7.8).
+pub fn add_rows(
+    plan: &Plan,
+    table: Table,
+    place: Place,
+    definition: usize,
+    rows: &[usize],
+) -> Table {
+    let mut all = table;
+    let mut j = 0;
+    while j < rows.len() {
+        all = add_row(plan, all, place, definition, rows, j);
+        j += 1;
+    }
+    all
+}
+
+fn with_variable(mut variables: Vec<Bound>, bound: Bound) -> Vec<Bound> {
+    variables.push(bound);
+    variables
+}
+
+/// What a variable for an element is bound to.
+fn bound_element(element: &Element) -> Bound {
+    match element {
+        Element::Ready(item) => Bound::Ready(Value::Item(item.clone())),
+        Element::Place(place) => Bound::Place(*place),
+    }
+}
+
+fn add_element(
+    plan: &Plan,
+    table: Table,
+    place: Place,
+    scope: usize,
+    elements: &[Element],
+    j: usize,
+) -> Table {
+    let caller = &table.frames[place.frame];
+    let frame = Frame {
+        scope,
+        instance: caller.instance,
+        origin: Origin::Element(place, j),
+        implicits: caller.implicits.clone(),
+        variables: with_variable(caller.variables.clone(), bound_element(&elements[j])),
+        part: caller.part,
+        base: 0,
+    };
+    add_frame(plan, table, frame)
+}
+
+/// The table with the frames for the elements of the list operator at a place (7.10).
+pub fn add_elements(
+    plan: &Plan,
+    table: Table,
+    place: Place,
+    scope: usize,
+    elements: &[Element],
+) -> Table {
+    let mut all = table;
+    let mut j = 0;
+    while j < elements.len() {
+        all = add_element(plan, all, place, scope, elements, j);
+        j += 1;
+    }
+    all
+}
+
 /// The table with the frame for the predicates of the parameter of a place (7.8).
 pub fn add_predicates(
     plan: &Plan,
@@ -175,7 +262,7 @@ pub fn add_predicates(
         instance: place.frame,
         origin: Origin::Predicate(place),
         implicits: instance.implicits.clone(),
-        binder: Some(value),
+        variables: with_variable(Vec::new(), Bound::Ready(value)),
         part: instance.part,
         base: 0,
     };

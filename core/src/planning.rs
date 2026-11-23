@@ -3,17 +3,20 @@
 use crate::checking::{
     all_provided, are_labels_distinct, definition_of, has_kind, has_rank_below, has_scope,
     has_type, is_ranked, is_scoped, is_typed, providers_ranked, providers_scoped, providers_typed,
+    variable_count,
 };
 use crate::operators::Kind;
 use crate::programs::{
     Definition, Implicit, Node, Outlet, Parameter, Predicate, Program, Scope, Term, Ty,
 };
-use crate::types::is_well_formed;
+use crate::types::{fits, is_rowless, is_well_formed, length, row_definition};
 
 /// The limits a plan holds for (6.6).
 #[derive(Clone, Copy)]
 pub struct Limits {
     pub steps: usize,
+    /// The greatest number of rows of a request.
+    pub rows: usize,
 }
 
 /// Where the places of a frame are among its slots: the number of terms of every scope, and the
@@ -62,7 +65,7 @@ pub struct Rejection {
 }
 
 pub enum Planned {
-    Accepted(Plan),
+    Accepted(Box<Plan>),
     Rejected(Vec<Rejection>),
 }
 
@@ -133,6 +136,17 @@ fn is_own(program: &Program, e: usize, scope: usize, x: usize) -> bool {
     has_scope(program, e, scope) && is_parameter_term(&program.terms[e], x)
 }
 
+fn is_given_term(node: &Node, x: usize) -> bool {
+    match &node.term {
+        Term::Given(y) => *y == x,
+        _ => false,
+    }
+}
+
+fn is_given(program: &Program, e: usize, scope: usize, x: usize) -> bool {
+    has_scope(program, e, scope) && is_given_term(&program.terms[e], x)
+}
+
 fn default_scoped(program: &Program, default: Option<usize>, scope: usize) -> bool {
     match default {
         None => true,
@@ -157,8 +171,10 @@ fn predicates_scoped(program: &Program, predicates: &[Predicate], scope: usize) 
 fn parameter_scoped(program: &Program, scope: usize, d: usize, x: usize) -> bool {
     let parameter = &program.definitions[d].parameters[x];
     is_own(program, parameter.term, scope, x)
+        && is_given(program, parameter.given, scope, x)
         && default_scoped(program, parameter.default, scope)
         && is_predicate_scope(program, parameter.scope, d, x)
+        && variable_count(program, parameter.scope) == 1
         && predicates_scoped(program, &parameter.predicates, parameter.scope)
 }
 
@@ -237,6 +253,8 @@ fn definition_scoped(program: &Program, d: usize) -> bool {
     let definition = &program.definitions[d];
     is_definition_scope(program, definition.scope, d)
         && is_provider_scope(program, definition.provider_scope, d)
+        && variable_count(program, definition.scope) == 0
+        && variable_count(program, definition.provider_scope) == 0
         && are_labels_distinct(definition)
         && parameters_scoped(program, definition.scope, d)
         && outlets_scoped(program, &definition.outlets, definition.scope)
@@ -265,55 +283,106 @@ fn predicates_typed(program: &Program, predicates: &[Predicate]) -> bool {
     all
 }
 
-fn parameter_typed(program: &Program, parameters: &[Parameter], x: usize) -> bool {
+/// 4.3: the type of a row parameter is of lists, and it has no default term.
+fn row_typed(parameter: &Parameter) -> bool {
+    is_rowless(&parameter.declared)
+        || (parameter.declared.list.is_some() && parameter.default.is_none())
+}
+
+/// 6.4, rule 6: the definition of the rows of a list parameter needs no argument.
+fn rows_provided(program: &Program, declared: &Ty) -> bool {
+    match row_definition(declared) {
+        None => true,
+        Some(d) => {
+            d < program.definitions.len() && all_provided(&program.definitions[d], &no_arguments())
+        }
+    }
+}
+
+fn variable_typed(program: &Program, parameter: &Parameter) -> bool {
+    variable_count(program, parameter.scope) == 1
+        && fits(
+            &parameter.declared,
+            &program.variables[parameter.scope][0].declared,
+        )
+}
+
+fn parameter_typed(program: &Program, d: usize, parameters: &[Parameter], x: usize) -> bool {
     let parameter = &parameters[x];
-    is_well_formed(&parameter.declared, program.definitions.len())
+    is_well_formed(&parameter.declared, program.definitions.len(), Some(d))
+        && row_typed(parameter)
+        && rows_provided(program, &parameter.declared)
+        && variable_typed(program, parameter)
         && has_type(program, parameter.term, &parameter.declared)
+        && has_type(program, parameter.given, &parameter.declared)
         && default_typed(program, parameter.default, &parameter.declared)
         && predicates_typed(program, &parameter.predicates)
 }
 
-fn parameters_typed(program: &Program, parameters: &[Parameter]) -> bool {
+fn parameters_typed(program: &Program, d: usize, parameters: &[Parameter]) -> bool {
     let mut all = true;
     let mut x = 0;
     while x < parameters.len() && all {
-        all = parameter_typed(program, parameters, x);
+        all = parameter_typed(program, d, parameters, x);
         x += 1;
     }
     all
 }
 
-fn outlet_typed(program: &Program, outlets: &[Outlet], i: usize) -> bool {
-    is_well_formed(&outlets[i].declared, program.definitions.len())
+fn outlet_typed(program: &Program, d: usize, outlets: &[Outlet], i: usize) -> bool {
+    is_well_formed(&outlets[i].declared, program.definitions.len(), Some(d))
         && has_type(program, outlets[i].body, &outlets[i].declared)
 }
 
-fn outlets_typed(program: &Program, outlets: &[Outlet]) -> bool {
+fn outlets_typed(program: &Program, d: usize, outlets: &[Outlet]) -> bool {
     let mut all = true;
     let mut i = 0;
     while i < outlets.len() && all {
-        all = outlet_typed(program, outlets, i);
+        all = outlet_typed(program, d, outlets, i);
         i += 1;
     }
     all
 }
 
-fn definition_typed(program: &Program, definition: &Definition) -> bool {
-    parameters_typed(program, &definition.parameters)
-        && outlets_typed(program, &definition.outlets)
+fn definition_typed(program: &Program, d: usize) -> bool {
+    let definition = &program.definitions[d];
+    parameters_typed(program, d, &definition.parameters)
+        && outlets_typed(program, d, &definition.outlets)
         && providers_typed(program, &definition.providers)
+}
+
+/// What the predicates of a parameter bind is below its value rank.
+fn parameter_ranked(program: &Program, parameters: &[Parameter], x: usize) -> bool {
+    let parameter = &parameters[x];
+    variable_count(program, parameter.scope) == 1
+        && parameter.rank <= program.variables[parameter.scope][0].rank
+}
+
+fn parameters_ranked(program: &Program, parameters: &[Parameter]) -> bool {
+    let mut all = true;
+    let mut x = 0;
+    while x < parameters.len() && all {
+        all = parameter_ranked(program, parameters, x);
+        x += 1;
+    }
+    all
+}
+
+fn definition_ranked(program: &Program, definition: &Definition) -> bool {
+    parameters_ranked(program, &definition.parameters)
+        && providers_ranked(program, &definition.providers)
 }
 
 fn check_definition(program: &Program, d: usize) -> Option<Premise> {
     first(
         definition_scoped(program, d),
-        providers_ranked(program, &program.definitions[d].providers),
-        definition_typed(program, &program.definitions[d]),
+        definition_ranked(program, &program.definitions[d]),
+        definition_typed(program, d),
     )
 }
 
 fn implicit_typed(program: &Program, implicit: &Implicit) -> bool {
-    is_well_formed(&implicit.declared, program.definitions.len())
+    is_well_formed(&implicit.declared, program.definitions.len(), None)
         && has_type(program, implicit.root, &implicit.declared)
 }
 
@@ -340,6 +409,8 @@ fn no_arguments() -> Vec<crate::programs::Argument> {
 fn root_scoped(program: &Program) -> bool {
     !program.scopes.is_empty()
         && is_root_scope(program.scopes[0])
+        && program.variables.len() == program.scopes.len()
+        && program.variables[0].is_empty()
         && program.root < program.definitions.len()
         && applications_listed(program, &program.applications, None)
 }
@@ -521,14 +592,71 @@ fn count_definition(
     )
 }
 
+fn is_row_parameter(parameters: &[Parameter], d: usize, x: usize) -> bool {
+    is_row_definition(row_definition(&parameters[x].declared), d)
+}
+
+fn is_row_definition(definition: Option<usize>, d: usize) -> bool {
+    match definition {
+        None => false,
+        Some(other) => other == d,
+    }
+}
+
+/// Some parameter of the list has rows of the definition.
+fn has_rows_in(parameters: &[Parameter], d: usize) -> bool {
+    let mut any = false;
+    let mut x = 0;
+    while x < parameters.len() && !any {
+        any = is_row_parameter(parameters, d, x);
+        x += 1;
+    }
+    any
+}
+
+fn has_rows_of(program: &Program, d: usize, c: usize) -> bool {
+    has_rows_in(&program.definitions[c].parameters, d)
+}
+
+/// Some parameter of the program has rows of the definition.
+fn has_rows(program: &Program, d: usize) -> bool {
+    let mut any = false;
+    let mut c = 0;
+    while c < program.definitions.len() && !any {
+        any = has_rows_of(program, d, c);
+        c += 1;
+    }
+    any
+}
+
+fn rows_of(program: &Program, rows: usize, d: usize) -> usize {
+    if has_rows(program, d) {
+        rows
+    } else {
+        0
+    }
+}
+
+/// The instances that are rows of the request.
+fn count_rows(program: &Program, rows: usize, instances: Vec<Option<usize>>) -> Vec<Option<usize>> {
+    let mut all = instances;
+    let mut d = 0;
+    while d < program.definitions.len() {
+        all = with_instances(all, d, Some(rows_of(program, rows, d)));
+        d += 1;
+    }
+    all
+}
+
 /// The greatest number of instances of every definition.
-fn count_instances(program: &Program) -> Vec<Option<usize>> {
+fn count_instances(program: &Program, rows: usize) -> Vec<Option<usize>> {
     let root = with_instances(
         no_instances(program.definitions.len()),
         program.root,
         Some(1),
     );
-    let mut all = count_applications(program, &program.applications, Some(1), root);
+    let with_rows = count_rows(program, rows, root);
+    let mut all = count_applications(program, &program.applications, Some(1), with_rows);
     let mut d = program.definitions.len();
     while d > 0 {
         d -= 1;
@@ -546,33 +674,67 @@ fn instances_of(instances: &[Option<usize>], d: usize) -> Option<usize> {
     }
 }
 
-/// The greatest number of frames of a scope.
-fn frames_of(instances: &[Option<usize>], scope: Scope) -> Option<usize> {
-    match definition_of(scope) {
-        None => Some(1),
-        Some(d) => instances_of(instances, d),
-    }
-}
-
-fn scope_bound(
-    program: &Program,
-    layout: &Layout,
-    instances: &[Option<usize>],
-    scope: usize,
-) -> Option<usize> {
+/// The frames of the body of a list operator.
+fn body_frames(program: &Program, frames: &[Option<usize>], e: usize) -> Option<usize> {
     times(
-        frames_of(instances, program.scopes[scope]),
-        layout.sizes[scope],
+        instances_of(frames, program.terms[e].scope),
+        list_length(program, &program.terms[e]),
     )
 }
 
-/// 6.6: the bound, when it is not too large for a number.
-fn bound(program: &Program, layout: &Layout) -> Option<usize> {
-    let instances = count_instances(program);
-    let mut all = Some(0);
+/// The greatest length of the list of a list operator.
+fn list_length(program: &Program, node: &Node) -> usize {
+    match &node.term {
+        Term::Each(each) => length(&program.terms[each.list].ty),
+        _ => panic!("BUG: a body is not of a list operator"),
+    }
+}
+
+/// The greatest number of frames of a scope.
+fn frames_of(
+    program: &Program,
+    instances: &[Option<usize>],
+    frames: &[Option<usize>],
+    scope: Scope,
+) -> Option<usize> {
+    match scope {
+        Scope::Root => Some(1),
+        Scope::Definition(d) => instances_of(instances, d),
+        Scope::Provider(d) => instances_of(instances, d),
+        Scope::Predicate(d, _) => instances_of(instances, d),
+        Scope::Body(e, _) => body_frames(program, frames, e),
+    }
+}
+
+fn with_frames(mut frames: Vec<Option<usize>>, more: Option<usize>) -> Vec<Option<usize>> {
+    frames.push(more);
+    frames
+}
+
+/// The greatest number of frames of every scope.
+fn count_frames(program: &Program, instances: &[Option<usize>]) -> Vec<Option<usize>> {
+    let mut all = Vec::new();
     let mut scope = 0;
     while scope < program.scopes.len() {
-        all = plus(all, scope_bound(program, layout, &instances, scope));
+        let more = frames_of(program, instances, &all, program.scopes[scope]);
+        all = with_frames(all, more);
+        scope += 1;
+    }
+    all
+}
+
+fn scope_bound(layout: &Layout, frames: &[Option<usize>], scope: usize) -> Option<usize> {
+    times(frames[scope], layout.sizes[scope] + 1)
+}
+
+/// 6.6: the bound, when it is not too large for a number.
+fn bound(program: &Program, rows: usize, layout: &Layout) -> Option<usize> {
+    let instances = count_instances(program, rows);
+    let frames = count_frames(program, &instances);
+    let mut all = Some(0);
+    let mut scope = 0;
+    while scope < frames.len() {
+        all = plus(all, scope_bound(layout, &frames, scope));
         scope += 1;
     }
     all
@@ -589,15 +751,20 @@ fn is_term_sized(terms: &[Node], e: usize) -> bool {
         Term::Primitive(_, operands) => operands.len() <= SIZE,
         Term::Junction(_, operands) => operands.len() <= SIZE,
         Term::Choose(_, branches) => branches.len() <= SIZE,
+        Term::List(elements) => elements.len() <= SIZE,
         _ => true,
     }
+}
+
+fn is_node_sized(terms: &[Node], e: usize) -> bool {
+    is_term_sized(terms, e) && length(&terms[e].ty) <= SIZE
 }
 
 fn are_terms_sized(terms: &[Node]) -> bool {
     let mut all = true;
     let mut e = 0;
     while e < terms.len() && all {
-        all = is_term_sized(terms, e);
+        all = is_node_sized(terms, e);
         e += 1;
     }
     all
@@ -651,12 +818,12 @@ pub const STEPS: usize = 1_073_741_823;
 
 fn accept(program: Program, limits: Limits, layout: Layout, bound: usize) -> Planned {
     if bound <= limits.steps && bound <= STEPS {
-        Planned::Accepted(Plan {
+        Planned::Accepted(Box::new(Plan {
             program,
             limits,
             layout,
             bound,
-        })
+        }))
     } else {
         rejected(Premise::Steps)
     }
@@ -665,7 +832,7 @@ fn accept(program: Program, limits: Limits, layout: Layout, bound: usize) -> Pla
 /// The plan of a program that satisfies the premises.
 fn plan_checked(program: Program, limits: Limits) -> Planned {
     let layout = lay_out(&program);
-    match bound(&program, &layout) {
+    match bound(&program, limits.rows, &layout) {
         None => rejected(Premise::Steps),
         Some(bound) => accept(program, limits, layout, bound),
     }

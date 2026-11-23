@@ -3,9 +3,11 @@
 use crate::checking::find_argument;
 use crate::operators::Kind;
 use crate::planning::Plan;
-use crate::programs::{Definition, Given, Node, Parameter, Part, Program, Request, Term, Ty};
+use crate::programs::{
+    Definition, Given, GivenItem, Node, Parameter, Part, Program, Request, Term, Ty,
+};
 use crate::rationals::is_exact;
-use crate::types::is;
+use crate::types::{has_item_elements, is, is_element, length, row_definition};
 
 /// Why a request is not accepted (7.2).
 #[derive(Clone, Copy)]
@@ -16,6 +18,8 @@ pub enum Fault {
     Size(usize),
     /// The value is not of the shape of its parameter, or of one that is bound.
     Value(usize, usize),
+    /// There are more rows than the limit.
+    Rows,
 }
 
 /// What a part of the request is for: the definition of the instance and the application that
@@ -31,12 +35,40 @@ pub enum Intake {
     Rejected(Fault),
 }
 
+fn item_has_shape(value: &GivenItem, ty: &Ty) -> bool {
+    match value {
+        GivenItem::Boolean(_) => is(ty, Kind::Boolean),
+        GivenItem::Number(q) => is(ty, Kind::Number) && is_exact(q),
+        GivenItem::Ratio(q) => is(ty, Kind::Ratio) && is_exact(q),
+    }
+}
+
+fn element_has_shape(values: &[GivenItem], ty: &Ty, i: usize) -> bool {
+    match &values[i] {
+        GivenItem::Boolean(_) => is_element(ty, Kind::Boolean),
+        GivenItem::Number(q) => is_element(ty, Kind::Number) && is_exact(q),
+        GivenItem::Ratio(q) => is_element(ty, Kind::Ratio) && is_exact(q),
+    }
+}
+
+fn elements_have_shape(values: &[GivenItem], ty: &Ty) -> bool {
+    let mut all = true;
+    let mut i = 0;
+    while i < values.len() && all {
+        all = element_has_shape(values, ty, i);
+        i += 1;
+    }
+    all
+}
+
 /// The value has the shape of the type (7.2).
 fn has_shape(value: &Given, ty: &Ty) -> bool {
     match value {
-        Given::Boolean(_) => is(ty, Kind::Boolean),
-        Given::Number(q) => is(ty, Kind::Number) && is_exact(q),
-        Given::Ratio(q) => is(ty, Kind::Ratio) && is_exact(q),
+        Given::Item(item) => item_has_shape(item, ty),
+        Given::List(items) => {
+            has_item_elements(ty) && items.len() <= length(ty) && elements_have_shape(items, ty)
+        }
+        Given::Rows(rows) => row_definition(ty).is_some() && rows.len() <= length(ty),
     }
 }
 
@@ -62,9 +94,11 @@ fn value_fits(value: &Option<Given>, parameter: &Parameter, bound: bool) -> bool
     }
 }
 
-/// How far checking a request is: the owners of its parts, and the first fault.
+/// How far checking a request is: the owners of its parts, the number of rows, and the first
+/// fault.
 struct Checking {
     owners: Vec<Option<Owner>>,
+    rows: usize,
     fault: Option<Fault>,
 }
 
@@ -193,6 +227,97 @@ fn own_children(
     all
 }
 
+fn row_owner(definition: Option<usize>) -> Owner {
+    Owner {
+        definition,
+        application: None,
+    }
+}
+
+/// The row gets its owner, if it has none, and there are not too many.
+fn own_row(
+    limit: usize,
+    n: usize,
+    rows: &[usize],
+    definition: Option<usize>,
+    j: usize,
+    mut checking: Checking,
+) -> Checking {
+    if checking.rows < limit {
+        checking.rows += 1;
+        own(checking, n, rows[j], row_owner(definition))
+    } else {
+        with_fault(checking, Some(Fault::Rows))
+    }
+}
+
+fn own_rows(
+    limit: usize,
+    n: usize,
+    rows: &[usize],
+    definition: Option<usize>,
+    checking: Checking,
+) -> Checking {
+    let mut all = checking;
+    let mut j = 0;
+    while j < rows.len() && all.fault.is_none() {
+        all = own_row(limit, n, rows, definition, j, all);
+        j += 1;
+    }
+    all
+}
+
+fn own_value(
+    limit: usize,
+    part: &Part,
+    definition: &Definition,
+    n: usize,
+    x: usize,
+    checking: Checking,
+) -> Checking {
+    match &part.values[x] {
+        Some(Given::Rows(rows)) => own_rows(
+            limit,
+            n,
+            rows,
+            row_definition(&definition.parameters[x].declared),
+            checking,
+        ),
+        _ => checking,
+    }
+}
+
+fn own_values(
+    limit: usize,
+    part: &Part,
+    definition: &Definition,
+    n: usize,
+    checking: Checking,
+) -> Checking {
+    let mut all = checking;
+    let mut x = 0;
+    while x < part.values.len() && all.fault.is_none() {
+        all = own_value(limit, part, definition, n, x, all);
+        x += 1;
+    }
+    all
+}
+
+/// The rows of a part get their owners.
+fn own_part(
+    program: &Program,
+    limit: usize,
+    part: &Part,
+    owner: Owner,
+    n: usize,
+    checking: Checking,
+) -> Checking {
+    match owner.definition {
+        None => checking,
+        Some(d) => own_values(limit, part, &program.definitions[d], n, checking),
+    }
+}
+
 fn with_fault(mut checking: Checking, fault: Option<Fault>) -> Checking {
     checking.fault = fault;
     checking
@@ -200,6 +325,7 @@ fn with_fault(mut checking: Checking, fault: Option<Fault>) -> Checking {
 
 fn check_owned(
     program: &Program,
+    limit: usize,
     part: &Part,
     owner: Owner,
     n: usize,
@@ -207,17 +333,24 @@ fn check_owned(
 ) -> Checking {
     let fault = check_part(program, part, owner, n);
     if fault.is_none() {
-        own_children(program, part, owner, n, checking)
+        let checking = own_children(program, part, owner, n, checking);
+        own_part(program, limit, part, owner, n, checking)
     } else {
         with_fault(checking, fault)
     }
 }
 
-fn check_next(program: &Program, parts: &[Part], n: usize, checking: Checking) -> Checking {
+fn check_next(
+    program: &Program,
+    limit: usize,
+    parts: &[Part],
+    n: usize,
+    checking: Checking,
+) -> Checking {
     let owner = checking.owners[n];
     match owner {
         None => with_fault(checking, Some(Fault::Part(n))),
-        Some(owner) => check_owned(program, &parts[n], owner, n, checking),
+        Some(owner) => check_owned(program, limit, &parts[n], owner, n, checking),
     }
 }
 
@@ -247,14 +380,15 @@ fn no_owners(owners: Vec<Option<Owner>>, count: usize) -> Vec<Option<Owner>> {
     all
 }
 
-fn check_parts(program: &Program, parts: &[Part]) -> Checking {
+fn check_parts(program: &Program, limit: usize, parts: &[Part]) -> Checking {
     let mut checking = Checking {
         owners: no_owners(first_owners(program), parts.len()),
+        rows: 0,
         fault: None,
     };
     let mut n = 0;
     while n < parts.len() && checking.fault.is_none() {
-        checking = check_next(program, parts, n, checking);
+        checking = check_next(program, limit, parts, n, checking);
         n += 1;
     }
     checking
@@ -272,6 +406,6 @@ pub fn intake(plan: &Plan, request: &Request) -> Intake {
     if request.parts.len() < 2 {
         Intake::Rejected(Fault::Part(request.parts.len()))
     } else {
-        intake_fault(check_parts(&plan.program, &request.parts).fault)
+        intake_fault(check_parts(&plan.program, plan.limits.rows, &request.parts).fault)
     }
 }

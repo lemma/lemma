@@ -511,6 +511,76 @@ pub fn power(base: &Natural, exponent: &Natural) -> Option<Natural> {
     so_far
 }
 
+/// The number of limbs of a natural number (`CORE.md` 8.3).
+pub fn limb_count(a: &Natural) -> usize {
+    a.limbs.len()
+}
+
+/// The lowest limb of a natural number (`CORE.md` 8.3).
+pub fn lowest_limb(a: &Natural) -> u32 {
+    limb(&a.limbs, 0)
+}
+
+/// A power of 2^32 (`CORE.md` 8.3).
+pub fn unit(count: usize) -> Natural {
+    normal(with(zeros(count), 1))
+}
+
+/// A natural number without its lowest limbs (`CORE.md` 8.3).
+pub fn without(a: &Natural, count: usize) -> Natural {
+    let mut limbs = Vec::new();
+    let mut i = count;
+    while i < a.limbs.len() {
+        limbs.push(a.limbs[i]);
+        i += 1;
+    }
+    normal(limbs)
+}
+
+/// A power of two of less than 32 bits (`CORE.md` 8.3).
+fn two_to(exponent: usize) -> u32 {
+    let mut x = 1;
+    let mut i = 0;
+    while i < exponent {
+        x *= 2;
+        i += 1;
+    }
+    x
+}
+
+/// A power of two (`CORE.md` 8.3).
+pub fn power_of_two(exponent: usize) -> Natural {
+    multiply(&unit(exponent / 32), &small(two_to(exponent % 32)))
+}
+
+/// The difference of two natural numbers, zero when the second is the greater
+/// (`CORE.md` 8.3).
+pub fn difference(a: &Natural, b: &Natural) -> Natural {
+    match compare(a, b) {
+        Order::Less => zero(),
+        Order::Equal => zero(),
+        Order::Greater => subtract(a, b),
+    }
+}
+
+/// Whether a natural number is at most another (`CORE.md` 8.3).
+pub fn at_most(a: &Natural, b: &Natural) -> bool {
+    match compare(a, b) {
+        Order::Less => true,
+        Order::Equal => true,
+        Order::Greater => false,
+    }
+}
+
+/// Whether two natural numbers are equal (`CORE.md` 8.3).
+pub fn same(a: &Natural, b: &Natural) -> bool {
+    match compare(a, b) {
+        Order::Less => false,
+        Order::Equal => true,
+        Order::Greater => false,
+    }
+}
+
 /// No limb at the end is zero.
 pub fn is_trimmed(a: &Natural) -> bool {
     if a.limbs.is_empty() {

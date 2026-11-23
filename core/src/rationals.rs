@@ -6,9 +6,9 @@ use crate::naturals::{Natural, Order};
 /// A rational number in lowest terms; zero is not negative (`CORE.md` 3.1).
 #[derive(Clone)]
 pub struct Rational {
-    negative: bool,
-    numerator: Natural,
-    denominator: Natural,
+    pub(crate) negative: bool,
+    pub(crate) numerator: Natural,
+    pub(crate) denominator: Natural,
 }
 
 /// A number within the limit of exact arithmetic, or that it is beyond the limit

@@ -1,5 +1,8 @@
 import LemmaCore.Basic
 import LemmaCore.Typing
+import LemmaCore.Eval
+import LemmaCore.Analysis
+import LemmaCore.Statements
 
 /-!
 # LemmaCore: the Lean specification of the Lemma IR (`core/CORE.md`)
@@ -16,6 +19,19 @@ the front end (`core/SUGAR.md`) and are not part of it.
   measure types (6.3); program well-formedness (6.4); acceptance, `Accepted` (6.5);
   instance sites and well-formed requests, `ReqOK` (7.2); the typing of values, thunks,
   instances, implicit bindings and frames (7.13).
+- `LemmaCore.Eval`: the fuel-indexed evaluation `eval`, whose result is an analysis, `stuck`
+  or `none` (7.1); the root (7.2); the demand order and `stuck` (7.3); the rules of 7.4 to
+  7.12; the analysis combinators and the analysis of every term (10.2, 10.3), which is the
+  result of `eval`; the judgment `Evals` (7.1); reachable occurrences (7.13); the operator
+  table as a decision, proven equal to `OpRow` (8.2).
+- `LemmaCore.Analysis`: `demanded` (10.1); `analyzed`, the open keys and the asked keys
+  (10.2); the change points: reads of the root instant, boundary occurrences, continuous
+  entries, swept occurrences, refusal and the sweep (10.4).
+- `LemmaCore.Statements`: the theorems and the lemma of section 12 as propositions, under
+  the names of 13 capitalized (`TypeSoundness`, `OriginSoundness`, `ScaleOwner`,
+  `KeepOwner`, `RangeOrdered`, `FuelMonotone`, `Termination`, `VetoProvenance`,
+  `ExplanationFaithful`, `DimensionSoundness`, `Stability`, `Intake`, `ChangePoints`), with
+  their hypotheses `Hyp`. Theorem 3 holds by construction and is not stated (13).
 
 Build with `nix develop -c lake build` in this directory.
 -/

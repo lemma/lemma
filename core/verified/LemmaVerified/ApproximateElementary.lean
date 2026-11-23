@@ -1,0 +1,273 @@
+import LemmaVerified.ApproximateTrigonometry
+import LemmaVerified.ApproximateExponential
+import LemmaVerified.ApproximateLogarithm
+
+/-! Square roots, exponentials and logarithms of `CORE.md` 8.3 (`core/src/approximate.rs`). -/
+
+open Aeneas Aeneas.Std Result ControlFlow WP
+
+namespace Lemma.Proofs
+
+/-! ### Square roots -/
+
+/-- The rounding of a square root from the integer part of one. -/
+theorem rounded_root {n d : ℕ} (hd : 0 < d) :
+    round (√((n : ℝ) / d) * 10 ^ 28) =
+      (((Nat.sqrt (2 * 10 ^ 28 * (2 * 10 ^ 28) * n / d) + 1) / 2 : ℕ) : ℤ) := by
+  generalize hT : 10 ^ 28 = T
+  have hTr : (10 : ℝ) ^ 28 = T := by rw [← hT]; push_cast; ring
+  rw [hTr]
+  set z := √((n : ℝ) / d) * T with hz
+  set k := 2 * T * (2 * T) * n / d with hk
+  have hdr : (0 : ℝ) < d := by exact_mod_cast hd
+  have hz2 : (2 * z) * (2 * z) = ((2 * T * (2 * T) * n : ℕ) : ℝ) / d := by
+    have hs : √((n : ℝ) / d) * √((n : ℝ) / d) = (n : ℝ) / d :=
+      Real.mul_self_sqrt (by positivity)
+    rw [hz]
+    push_cast
+    linear_combination 4 * (T : ℝ) * T * hs
+  have hz0 : 0 ≤ 2 * z := by positivity
+  have hund := under_div (2 * T * (2 * T) * n) d hd
+  rw [← hk, ← hz2] at hund
+  have h1 : ((Nat.sqrt k : ℕ) : ℝ) ≤ 2 * z := by
+    have h2 : ((Nat.sqrt k * Nat.sqrt k : ℕ) : ℝ) ≤ k := by exact_mod_cast Nat.sqrt_le k
+    push_cast at h2
+    nlinarith [hund.le]
+  have h3 : 2 * z < (Nat.sqrt k : ℕ) + 1 := by
+    have h4 : 2 * T * (2 * T) * n < d * (k + 1) := Nat.lt_mul_div_succ _ hd
+    have h5 : (2 * z) * (2 * z) < k + 1 := by
+      rw [hz2, div_lt_iff₀ hdr]
+      have : ((2 * T * (2 * T) * n : ℕ) : ℝ) < ((d * (k + 1) : ℕ) : ℝ) := by exact_mod_cast h4
+      push_cast at this ⊢
+      linarith
+    have h6 : ((k + 1 : ℕ) : ℝ) ≤ (((Nat.sqrt k + 1) * (Nat.sqrt k + 1) : ℕ) : ℝ) := by
+      exact_mod_cast Nat.lt_succ_sqrt k
+    push_cast at h6
+    by_contra hn
+    have hn : (Nat.sqrt k : ℝ) + 1 ≤ 2 * z := not_lt.mp hn
+    have : ((Nat.sqrt k : ℝ) + 1) * ((Nat.sqrt k : ℝ) + 1) ≤ 2 * z * (2 * z) := by gcongr
+    linarith
+  set r := Nat.sqrt k
+  have hr1 : (((r + 1) / 2 * 2 : ℕ) : ℝ) ≤ ((r + 1 : ℕ) : ℝ) := by
+    exact_mod_cast Nat.div_mul_le_self (r + 1) 2
+  have hr2 : ((r + 1 : ℕ) : ℝ) ≤ (((r + 1) / 2 * 2 + 1 : ℕ) : ℝ) := by
+    have : r + 1 ≤ (r + 1) / 2 * 2 + 1 := by omega
+    exact_mod_cast this
+  push_cast at hr1 hr2
+  refine round_eq_of ?_ ?_
+  · rw [Int.cast_natCast]; linarith
+  · rw [Int.cast_natCast]; linarith
+
+theorem rounded_square_root_spec {a : rationals.Rational} (ha : Operand a)
+    (hi : Irrational √(magnitude a)) :
+    approximate.rounded_square_root a ⦃ r => Approximates √(magnitude a) r ∧
+      r ≠ .NotDecided ⦄ := by
+  unfold approximate.rounded_square_root
+  have hu := usize_large
+  step with parts_spec as ⟨p, hp, hpv⟩
+  step with double_sized hp (by omega) as ⟨t, ht, htv⟩
+  step with multiply_sized ht ht (by omega) as ⟨q, hq, hqv⟩
+  step with multiply_sized hq ha.numerator (by omega) as ⟨s, hs, hsv⟩
+  step with divide_sized hs ha.wf.denominator ha.wf.pos (by omega) as ⟨d, hd, _, hdv, _⟩
+  step with square_root_spec (hd.mono (by omega : _ ≤ 4000)) as ⟨r, hr, hrv⟩
+  have hrl : LimbsWithin 2000 r :=
+    (hd.mono (by omega : _ ≤ 2000)).le hr (by rw [hrv]; exact Nat.sqrt_le_self _)
+  step as ⟨o, ho, hov⟩
+  step with add_sized hrl ((LimbsWithin.small ho (by rw [hov]; decide)).mono
+    (by omega : 1 ≤ 2000)) (by omega) as ⟨m, hm, hmv⟩
+  step as ⟨w, hw, hwv⟩
+  step with divide_sized hm hw (by rw [hwv]; decide) (by omega) as ⟨e, he, _, hev, _⟩
+  refine spec_mono (multiple_spec false he (by omega) (by omega)) fun x hx => ?_
+  have hround := rounded_root (n := Natural.value a.numerator) ha.wf.pos
+  have hN : Natural.value e.quotient = (Nat.sqrt (2 * 10 ^ 28 * (2 * 10 ^ 28) *
+      Natural.value a.numerator / Natural.value a.denominator) + 1) / 2 := by
+    rw [hev, hmv, hwv, hov, hrv, hdv, hsv, hqv, htv, hpv]
+  rw [← hN] at hround
+  have h1 := rounded_signed hi false hround
+  simp only [Bool.false_eq_true, ite_false] at h1
+  refine ⟨hx.irrational hi h1, ?_⟩
+  rintro rfl
+  exact hx
+
+/-- The square root of an operand with an exact root. -/
+theorem sqrt_of_roots {n d x y : ℕ} (hn : x ^ 2 = n) (hd : y ^ 2 = d) :
+    (((x : ℚ) / y : ℚ) : ℝ) = √((n : ℝ) / d) := by
+  rw [← hn, ← hd]
+  push_cast
+  rw [← div_pow, Real.sqrt_sq (by positivity)]
+
+theorem irrational_sqrt_of {a : rationals.Rational} (ha : Operand a)
+    (h : ¬ ((∃ x, x ^ 2 = Natural.value a.numerator) ∧
+      ∃ y, y ^ 2 = Natural.value a.denominator)) : Irrational √(magnitude a) := by
+  have hd0 : (0 : ℚ) < Natural.value a.denominator := by exact_mod_cast ha.wf.pos
+  have hn0 : 0 < Natural.value a.numerator := by
+    by_contra hz
+    have hz : Natural.value a.numerator = 0 := by omega
+    have hc := ha.wf.coprime
+    rw [hz, Nat.coprime_zero_left] at hc
+    exact h ⟨⟨0, by rw [hz]; rfl⟩, ⟨1, by rw [hc]; rfl⟩⟩
+  have hn0q : (0 : ℚ) < Natural.value a.numerator := by exact_mod_cast hn0
+  have hnd := signed_num_den false ha.wf.pos ha.wf.coprime
+  simp only [signed_false, Bool.false_eq_true, ite_false] at hnd
+  have hi := (irrational_rpow_rat_iff ((Natural.value a.numerator : ℚ) /
+    Natural.value a.denominator) (1 / 2) (by positivity)).mpr ?_
+  · have e : (((1 / 2 : ℚ) : ℚ) : ℝ) = 1 / 2 := by push_cast; rfl
+    rw [e, ← Real.sqrt_eq_rpow] at hi
+    push_cast at hi
+    exact hi
+  · have hden : (1 / 2 : ℚ).den = 2 := by norm_num
+    rw [hden, hnd.1, hnd.2]
+    rintro ⟨x, y, hx, hy⟩
+    exact h ⟨⟨x, by exact_mod_cast hx.symm⟩, ⟨y, hy.symm⟩⟩
+
+theorem square_root_of_spec {a : rationals.Rational} (ha : Operand a)
+    {x y : Option naturals.Natural} (hx : IsRoot (Natural.value a.numerator) 2 x)
+    (hy : IsRoot (Natural.value a.denominator) 2 y) :
+    approximate.square_root_of a x y ⦃ r => Approximates √(magnitude a) r ∧
+      r ≠ .NotDecided ⦄ := by
+  unfold approximate.square_root_of
+  cases x with
+  | none => exact rounded_square_root_spec ha (irrational_sqrt_of ha fun h => hx h.1)
+  | some n =>
+    cases y with
+    | none => exact rounded_square_root_spec ha (irrational_sqrt_of ha fun h => hy h.2)
+    | some d =>
+      obtain ⟨hnw, hnv⟩ := hx
+      obtain ⟨hdw, hdv⟩ := hy
+      have hd0 : 0 < Natural.value d := by
+        by_contra hz
+        have hz : Natural.value d = 0 := by omega
+        have := ha.wf.pos
+        rw [← hdv, hz] at this
+        simp at this
+      have hle : ∀ {m k : ℕ}, m ^ 2 = k → m ≤ k := by
+        intro m k h
+        rw [← h]
+        exact Nat.le_self_pow two_ne_zero m
+      simp only
+      step with ratio_spec false (ha.numerator.le hnw (hle hnv)) (ha.denominator.le hdw (hle hdv))
+        hd0 (by omega) as ⟨r, hr, hrv⟩
+      step with within_exactly hr hrv as ⟨e, he⟩
+      refine spec_mono (exactly_spec he) fun z hz => ⟨hz.rational ?_, ?_⟩
+      · rw [signed_false]
+        exact sqrt_of_roots hnv hdv
+      · rintro rfl
+        exact hz
+
+/-- `sqrt` (`CORE.md` 8.3). It always decides. -/
+theorem sqrt_spec {a : rationals.Rational} (ha : Operand a) :
+    approximate.sqrt a ⦃ r => (0 ≤ Rational.value a →
+        Approximates √(Rational.value a : ℝ) r ∧ r ≠ .NotDecided) ∧
+      (Rational.value a < 0 → r = .OutsideDomain) ⦄ := by
+  unfold approximate.sqrt
+  split_ifs with h
+  · simp only [spec_ok]
+    have := ha.wf.neg_of h
+    exact ⟨fun h0 => absurd this (not_lt.mpr h0), fun _ => by trivial⟩
+  · have h0 : 0 ≤ Rational.value a := Rational.Wf.nonneg (by simpa using h)
+    step with exact_square_root_spec (ha.numerator.mono (by omega : 1024 ≤ 4000)) as ⟨x, hx⟩
+    step with exact_square_root_spec (ha.denominator.mono (by omega : 1024 ≤ 4000)) as ⟨y, hy⟩
+    refine spec_mono (square_root_of_spec ha hx hy) fun r hr => ⟨fun _ => ?_, fun hn => ?_⟩
+    · have e : (Rational.value a : ℝ) = magnitude a := by
+        rw [value_real, ite_eq_right h]
+      rw [e]
+      exact hr
+    · exact absurd hn (not_lt.mpr h0)
+
+/-! ### Logarithms -/
+
+theorem log_of_spec {s : Bool} {a b : naturals.Natural} (ha : LimbsWithin 1024 a)
+    (hb : LimbsWithin 1024 b) (h0 : 0 < Natural.value b)
+    (h : Natural.value b ≤ Natural.value a)
+    (hi : Irrational (Real.log ((Natural.value a : ℝ) / Natural.value b))) :
+    approximate.log_of s a b ⦃ r => Approximates
+      (if s then -Real.log ((Natural.value a : ℝ) / Natural.value b)
+        else Real.log ((Natural.value a : ℝ) / Natural.value b)) r ⦄ := by
+  unfold approximate.log_of
+  step with logarithm_spec (precision := 16#usize) ha hb h0 (by simp) h as ⟨f, hf, hfn⟩
+  step with without_spec f 2#usize as ⟨m, hm, hmv⟩
+  have hmv : Natural.value m = Natural.value f / base ^ 2 := hmv
+  have hfn : |(Natural.value f : ℝ) - (base : ℝ) ^ 16 *
+      Real.log ((Natural.value a : ℝ) / Natural.value b)| ≤ 2 ^ 35 := hfn
+  have hund := under_div (Natural.value f) (base ^ 2) (pow_base_pos 2)
+  rw [← hmv] at hund
+  push_cast at hund
+  have hB := base_pow_pos 2
+  have hB2 : (2 : ℝ) ^ 35 ≤ (base : ℝ) ^ 2 := by rw [base_real]; norm_num
+  have hres : |(Natural.value m : ℝ) - (base : ℝ) ^ 14 *
+      Real.log ((Natural.value a : ℝ) / Natural.value b)| ≤ 2 := by
+    refine abs_add_three hund.abs (e := 1) ?_ (by norm_num)
+    have e1 : (Natural.value f : ℝ) / (base : ℝ) ^ 2 - (base : ℝ) ^ 14 *
+        Real.log ((Natural.value a : ℝ) / Natural.value b) =
+        (Natural.value f - (base : ℝ) ^ 16 *
+          Real.log ((Natural.value a : ℝ) / Natural.value b)) / (base : ℝ) ^ 2 := by
+      rw [show (16 : ℕ) = 14 + 2 by rfl, pow_add]
+      field_simp
+    rw [e1, abs_div, abs_of_pos hB, div_le_one hB]
+    exact hfn.trans hB2
+  exact decided_spec s (hf.le hm (by rw [hmv]; exact Nat.div_le_self _ _)) (by simp) hi
+    (small_error (by norm_num : 1 ≤ 32) (by norm_num at hres ⊢; exact hres))
+
+/-- `log` (`CORE.md` 8.3). -/
+theorem log_spec {a : rationals.Rational} (ha : Operand a) :
+    approximate.log a ⦃ r => (0 < Rational.value a →
+        Approximates (Real.log (Rational.value a)) r) ∧
+      (Rational.value a ≤ 0 → r = .OutsideDomain) ⦄ := by
+  unfold approximate.log
+  split_ifs with h
+  · simp only [spec_ok]
+    have := ha.wf.neg_of h
+    exact ⟨fun h0 => absurd this (not_lt.mpr h0.le), fun _ => by trivial⟩
+  · have h0 : 0 ≤ Rational.value a := Rational.Wf.nonneg (by simpa using h)
+    have e : (Rational.value a : ℝ) = magnitude a := by
+      rw [value_real, ite_eq_right h]
+    step with is_zero_rational_spec ha.wf as ⟨b, hb⟩
+    split_ifs with hz
+    · simp only [spec_ok]
+      rw [hb.mp hz]
+      exact ⟨fun h => absurd h (lt_irrefl _), fun _ => by trivial⟩
+    · have hne : Rational.value a ≠ 0 := fun h => hz (hb.mpr h)
+      have hpos : 0 < Rational.value a := lt_of_le_of_ne h0 (Ne.symm hne)
+      have hgoal : ∀ r, Approximates (Real.log (Rational.value a)) r →
+          (0 < Rational.value a → Approximates (Real.log (Rational.value a)) r) ∧
+          (Rational.value a ≤ 0 → r = .OutsideDomain) :=
+        fun r hr => ⟨fun _ => hr, fun h => absurd hpos (not_lt.mpr h)⟩
+      have hn0 := numerator_pos ha hne
+      have hd0 := ha.wf.pos
+      have hn0r : (0 : ℝ) < Natural.value a.numerator := by exact_mod_cast hn0
+      have hd0r : (0 : ℝ) < Natural.value a.denominator := by exact_mod_cast hd0
+      unfold approximate.log_positive
+      step with compare_natural_spec ha.wf.numerator ha.wf.denominator as ⟨o, ho⟩
+      have hirr : Natural.value a.numerator ≠ Natural.value a.denominator →
+          Irrational (Real.log (magnitude a)) := by
+        intro hnd
+        rw [← e]
+        refine irrational_log_rat _ hpos fun h1 => hnd ?_
+        have h2 : (Rational.value a : ℝ) = 1 := by rw [h1]; simp
+        rw [e, magnitude, div_eq_one_iff_eq hd0r.ne'] at h2
+        exact_mod_cast h2
+      cases o with
+      | Less =>
+        have ho : Natural.value a.numerator < Natural.value a.denominator := ho
+        have hi := hirr ho.ne
+        have hlog : Real.log ((Natural.value a.denominator : ℝ) / Natural.value a.numerator) =
+            -Real.log (magnitude a) := by
+          rw [magnitude, ← Real.log_inv, inv_div]
+        have hl := log_of_spec (s := true) ha.denominator ha.numerator hn0 ho.le
+          (by rw [hlog]; exact hi.neg)
+        simp only [ite_true, hlog, neg_neg, ← e] at hl
+        exact spec_mono hl fun r hr => hgoal r hr
+      | Equal =>
+        have ho : Natural.value a.numerator = Natural.value a.denominator := ho
+        refine spec_mono nothing_spec fun r hr => hgoal r (hr.rational ?_)
+        rw [e, magnitude, ho, div_self hd0r.ne']
+        simp
+      | Greater =>
+        have ho : Natural.value a.denominator < Natural.value a.numerator := ho
+        have hl := log_of_spec (s := false) ha.numerator ha.denominator hd0 ho.le
+          (hirr ho.ne')
+        simp only [Bool.false_eq_true, ite_false] at hl
+        rw [← magnitude, ← e] at hl
+        exact spec_mono hl fun r hr => hgoal r hr
+
+end Lemma.Proofs

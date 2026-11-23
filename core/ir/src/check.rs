@@ -1821,6 +1821,44 @@ fn is_keep_res(res: &MRes) -> bool {
     matches!(res, MRes::Keep(_))
 }
 
+/// The family of a `sum` from its zero, for a body that has every type (it vetoes, so
+/// every element's value is a veto and an empty sum is its zero).
+fn zero_family(kind: FoldKind, zero: &Option<TermId>, syns: &[Syn]) -> Option<(FamilyId, bool)> {
+    match kind {
+        FoldKind::Sum => match zero {
+            Some(z) => measure_syn_of(&syns[*z]),
+            None => None,
+        },
+        FoldKind::Min
+        | FoldKind::Max
+        | FoldKind::Avg
+        | FoldKind::Product
+        | FoldKind::Count
+        | FoldKind::Any
+        | FoldKind::All => None,
+    }
+}
+
+/// The family of the measures a fold over measures folds: its body's, or a `sum`'s
+/// zero's for a body of every type, which is a measure of every family.
+fn fold_family(
+    kind: FoldKind,
+    body: TermId,
+    zero: &Option<TermId>,
+    syns: &[Syn],
+) -> Option<(FamilyId, bool)> {
+    match measure_syn_of(&syns[body]) {
+        Some(x) => Some(x),
+        None => {
+            if is_free(&syns[body]) {
+                zero_family(kind, zero, syns)
+            } else {
+                None
+            }
+        }
+    }
+}
+
 /// A fold over measures (`LemmaCore.Typed.mfoldPickKeep`, `mfoldPickLoose`,
 /// `mfoldSumKeep`, `mfoldSumLoose`, `mfoldAvgKeep`, `mfoldAvgLoose`). Measures are
 /// ordered, so `min` and `max` need no further condition.
@@ -1833,7 +1871,7 @@ fn type_mfold<S>(
     t: TermId,
     syns: &[Syn],
 ) -> Result<Syn, Rejection> {
-    let (f, sized) = match measure_syn_of(&syns[body]) {
+    let (f, sized) = match fold_family(kind, body, zero, syns) {
         Some(x) => x,
         None => return reject(Site::Term(body), Reason::NotAMeasure),
     };
@@ -4144,6 +4182,17 @@ fn lift_origin<S>(
     }
 }
 
+/// Whether field `f` of definition `d` is a result whose body is a veto: its value has
+/// every origin (`LemmaCore.FlatField`).
+fn is_flat_field<S>(p: &Program<S>, d: DefId, f: NameId) -> bool {
+    match field_of(&p.defs[d], f) {
+        Some(Field::Result(i)) => is_veto_term(&p.terms[p.defs[d].results[i].body]),
+        Some(Field::Param(_)) | None => false,
+    }
+}
+
+/// The join so far with the lifted origin of field `f` of definition `d`; a field whose
+/// value has every origin adds nothing.
 fn project_origin_step<S>(
     acc: Result<Origin, Rejection>,
     p: &Program<S>,
@@ -4154,14 +4203,18 @@ fn project_origin_step<S>(
     origs: &[Origin],
 ) -> Result<Origin, Rejection> {
     let acc = acc?;
+    if is_flat_field(p, d, f) {
+        return Ok(acc);
+    }
     let lifted = lift_origin(p, field_origin(p, d, f, paths, origs), record, d)?;
     Ok(join_origin(acc, &lifted))
 }
 
 /// A projection (`LemmaCore.Og.projectT`): the join, over the definitions of the
-/// record's type, of the lifted field origins. A record of every origin (a veto) is an
-/// instance of no definition, so its projection has every origin; one with no instance
-/// origin gives `several` (`LemmaCore.Og.project`).
+/// record's type, of the lifted field origins, where a result whose body is a veto has
+/// every origin. A record of every origin (a veto) is an instance of no definition, so
+/// its projection has every origin; one with no instance origin gives `several`
+/// (`LemmaCore.Og.project`).
 fn project_origin<S>(
     p: &Program<S>,
     r: TermId,
@@ -5888,6 +5941,22 @@ mod tests {
         assert_eq!(checked.ranks.results[0], vec![2, 2]);
     }
 
+    /// A sum whose body vetoes is a measure of its zero's family: `t = sum(ms, y. veto)`,
+    /// kept and loose.
+    #[test]
+    fn a_sum_whose_body_vetoes_has_its_zeros_family() {
+        for (res, sized) in [(MRes::Keep(0), true), (MRes::Loose(0), false)] {
+            let mut p = summed(res);
+            p.terms[5] = Term::Veto(None);
+            p.defs[0].results.push(result(4, measure(1, sized), 7));
+            let checked = checked(&p);
+            assert!(matches!(
+                checked.syns[7].flex,
+                Flex::Exact(Base::Measure(1, _))
+            ));
+        }
+    }
+
     /// `summed`, with the sum replaced by a `min` or `max` with no zero.
     fn picked(kind: FoldKind, res: MRes) -> Program<Int> {
         let mut p = summed(res);
@@ -6232,6 +6301,25 @@ mod tests {
         p.terms.push(Term::Result(0, 1));
         p.defs[0].results.push(result(4, measure(1, true), 4));
         p.defs[0].results.push(result(5, measure(1, true), 5));
+        let checked = checked(&p);
+        assert!(matches!(checked.origins[5], Origin::Any));
+    }
+
+    /// A projection of a result whose body is a veto has every origin too (a veto
+    /// satisfies every claim), so it is not `several` in a family without a literal unit:
+    /// `d.s = veto`, `e.t = d(...).s`.
+    #[test]
+    fn a_projection_of_a_vetoing_result_has_every_origin() {
+        let mut p = scaled();
+        p.families.push(Family {
+            owner: 0,
+            units: vec![Scale::Term(0)],
+        });
+        p.names.push("t".to_string());
+        p.terms.push(Term::Veto(None));
+        p.terms.push(Term::Project(2, 4));
+        p.defs[0].results.push(result(4, measure(1, true), 4));
+        p.defs[1].results.push(result(7, measure(1, true), 5));
         let checked = checked(&p);
         assert!(matches!(checked.origins[5], Origin::Any));
     }

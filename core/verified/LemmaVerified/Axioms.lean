@@ -46,6 +46,7 @@ any axiom other than `propext`, `Classical.choice` and `Quot.sound`.
 #print axioms LemmaCore.loose_join
 #print axioms LemmaCore.veto_read
 #print axioms LemmaCore.veto_arg
+#print axioms LemmaCore.veto_project
 #print axioms LemmaCore.loose_impOT_static
 #print axioms LemmaCore.loose_impOT_dynamic
 #print axioms LemmaCore.Examples.shop_total_literal

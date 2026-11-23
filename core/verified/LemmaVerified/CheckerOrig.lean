@@ -817,23 +817,56 @@ def FieldIn (P : program.Program S) (paths : List check.Path) (origs : List chec
   P.defs.val[d.val]? = some dd ∧ check.field_of dd f = ok (some fld) ∧ FieldIs dd f (some fld) ∧
     (∀ pd ∈ dd.params.val, DeclIn P paths.length pd) ∧
     (∀ rd ∈ dd.results.val, rd.body.val < origs.length) ∧
+    (∀ rd ∈ dd.results.val, rd.body.val < P.terms.val.length) ∧
     ∀ pa, fieldOrigL P paths origs dd fld = .One (.Path pa) → RootIn P pa.root
+
+/-- Whether field `fld` of `dd` is a result whose body is a veto (`check.is_flat_field`). -/
+def flatFieldB (P : program.Program S) (dd : program.Def) : check.Field → Bool
+  | .Param _ => false
+  | .Result i => match dd.results.val[i.val]? with
+    | some rd => match P.terms.val[rd.body.val]? with
+      | some t => isVetoB t
+      | none => false
+    | none => false
+
+theorem is_flat_field_eq (P : program.Program S) (d f : Usize) {dd : program.Def} {fld : check.Field}
+    (hdd : P.defs.val[d.val]? = some dd) (hfo : check.field_of dd f = ok (some fld))
+    (hfi : FieldIs dd f (some fld)) (hbody : ∀ rd ∈ dd.results.val, rd.body.val < P.terms.val.length) :
+    check.is_flat_field P d f = ok (flatFieldB P dd fld) := by
+  obtain ⟨hd, rfl⟩ := List.getElem?_eq_some_iff.1 hdd
+  unfold check.is_flat_field
+  simp only [vec_index _ _ hd, bind_ok, hfo]
+  cases fld with
+  | Param i => rfl
+  | Result i =>
+    have hi : i.val < P.defs.val[d.val].results.val.length := by obtain ⟨-, h1, _⟩ := hfi; simpa using h1
+    have hb := hbody _ (List.getElem_mem hi)
+    simp only [vec_index _ _ hi, vec_index _ _ hb, bind_ok, is_veto_term_eq, flatFieldB,
+      List.getElem?_eq_getElem hi, List.getElem?_eq_getElem hb]
 
 theorem project_origin_step_spec (P : program.Program S) (acc : check.Origin) (d f : Usize)
     (record : check.Path) (paths : Slice check.Path) (origs : Slice check.Origin) {dd : program.Def}
     {fld : check.Field} (h : FieldIn P paths.val origs.val d f dd fld) :
     ∃ r, check.project_origin_step (.Ok acc) P d f record paths origs = ok r ∧ ∀ o, r = .Ok o →
-      ∃ lo, LiftRel P record d (fieldOrigL P paths.val origs.val dd fld) lo ∧ o = joinL acc lo := by
-  obtain ⟨hdd, hfo, hfi, hdecl, hbody, hroot⟩ := h
+      (flatFieldB P dd fld = true ∧ o = acc) ∨
+      (flatFieldB P dd fld = false ∧
+        ∃ lo, LiftRel P record d (fieldOrigL P paths.val origs.val dd fld) lo ∧ o = joinL acc lo) := by
+  obtain ⟨hdd, hfo, hfi, hdecl, hbody, hbt, hroot⟩ := h
+  have hff := is_flat_field_eq P d f hdd hfo hfi hbt
+  cases hb : flatFieldB P dd fld with
+  | true =>
+    exact ⟨.Ok acc, by simp [check.project_origin_step, hff, hb], fun o h => by cases h; exact Or.inl ⟨rfl, rfl⟩⟩
+  | false =>
   obtain ⟨x, hx, hxi⟩ := lift_origin_spec P (fieldOrigL P paths.val origs.val dd fld) record d
     (fieldOrig_not_any _ _ _ _ _) hroot
   cases x with
   | Err e =>
-    exact ⟨_, by simp [check.project_origin_step, field_origin_eq P d f paths origs hdd hfo hfi hdecl hbody, hx]; rfl,
+    exact ⟨_, by simp [check.project_origin_step, hff, hb, field_origin_eq P d f paths origs hdd hfo hfi hdecl hbody, hx]; rfl,
       fun o h => by cases h⟩
   | Ok lo =>
-    exact ⟨.Ok (joinL acc lo), by simp [check.project_origin_step, field_origin_eq P d f paths origs hdd hfo hfi hdecl hbody,
-      hx, join_origin_eq], fun o h => by cases h; exact ⟨lo, hxi lo rfl, rfl⟩⟩
+    exact ⟨.Ok (joinL acc lo), by simp [check.project_origin_step, hff, hb,
+      field_origin_eq P d f paths origs hdd hfo hfi hdecl hbody, hx, join_origin_eq],
+      fun o h => by cases h; exact Or.inr ⟨rfl, lo, hxi lo rfl, rfl⟩⟩
 
 @[simp] theorem project_origin_step_err (P : program.Program S) (e : check.Rejection) (d f : Usize)
     (record : check.Path) (paths : Slice check.Path) (origs : Slice check.Origin) :
@@ -842,15 +875,15 @@ theorem project_origin_step_spec (P : program.Program S) (acc : check.Origin) (d
 
 /-- What `check.project_origin` establishes of a projection's origin `o`: `several` for a
 record without an instance origin, else the join over the record's definitions of the lifted
-origins of the field. -/
+origins of the field, where a result whose body is a veto adds nothing. -/
 def ProjRel (P : program.Program S) (syns : List check.Syn) (paths : List check.Path)
     (origs : List check.Origin) (r f : Usize) (o : check.Origin) : Prop :=
   (isAnyB origs[r.val]! = true ∧ o = .Any) ∨
   (isAnyB origs[r.val]! = false ∧ isInstB origs[r.val]! = false ∧ o = .Several) ∨
     (isInstB origs[r.val]! = true ∧ ∃ ds, check.inst_defs syns[r.val]! = ok (some ds) ∧
-      (ds.val ≠ [] → isAnyB o = false) ∧
-      ∀ d ∈ ds.val, ∃ dd fld lo, FieldIn P paths origs d f dd fld ∧
-        LiftRel P paths[r.val]! d (fieldOrigL P paths origs dd fld) lo ∧ fitsB lo o = true)
+      ∀ d ∈ ds.val, ∃ dd fld, FieldIn P paths origs d f dd fld ∧ (flatFieldB P dd fld = true ∨
+        isAnyB o = false ∧ ∃ lo, LiftRel P paths[r.val]! d (fieldOrigL P paths origs dd fld) lo ∧
+          fitsB lo o = true))
 
 theorem project_origin_spec (P : program.Program S) (r f : Usize) (syns : Slice check.Syn)
     (paths : Slice check.Path) (origs : Slice check.Origin) (hro : r.val < origs.val.length)
@@ -875,34 +908,44 @@ theorem project_origin_spec (P : program.Program S) (r f : Usize) (syns : Slice 
     obtain ⟨ds, hds1, hds2⟩ := hds hi
     obtain ⟨st, hl, hst⟩ := slice_result (fun p => check.project_origin_loop.body P r f paths origs p.1 p.2)
       (alloc.vec.Vec.deref ds) id
-      (fun i acc => (0 < i → isAnyB acc = false) ∧ OriginPaths P acc ∧ ∀ d ∈ ds.val.take i, ∃ dd fld lo,
-        FieldIn P paths.val origs.val d f dd fld ∧
-        LiftRel P paths.val[r.val]! d (fieldOrigL P paths.val origs.val dd fld) lo ∧ fitsB lo acc = true)
+      (fun i acc => OriginPaths P acc ∧ ∀ d ∈ ds.val.take i, ∃ dd fld,
+        FieldIn P paths.val origs.val d f dd fld ∧ (flatFieldB P dd fld = true ∨ isAnyB acc = false ∧
+          ∃ lo, LiftRel P paths.val[r.val]! d (fieldOrigL P paths.val origs.val dd fld) lo ∧ fitsB lo acc = true))
       (by
-        intro i acc hi' ⟨h1, hp1, h2⟩
+        intro i acc hi' ⟨hp1, h2⟩
         have hi2 : i < ds.val.length := by simpa using hi'
         obtain ⟨dd, fld, hfin⟩ := hds2 ds.val[i] (List.getElem_mem hi2)
         obtain ⟨x, hx, hxi⟩ := project_origin_step_spec P acc ds.val[i] f paths.val[r.val] paths origs hfin
         refine ⟨x, by simp [check.project_origin_loop.body, next_lt _ i hi', slice_index _ _ hrp, hx], fun o h => ?_⟩
-        obtain ⟨lo, hlo, rfl⟩ := hxi o h
-        refine ⟨fun _ => join_not_any (liftRel_not_any hlo), join_paths hp1 (liftRel_paths hlo hrec), fun d hd => ?_⟩
-        rcases (mem_take_succ ds.val i hi2 d).1 hd with hd | rfl
-        · obtain ⟨dd', fld', lo', h1', h2', h3'⟩ := h2 d hd
-          exact ⟨dd', fld', lo', h1', h2', fitsB_trans h3' (join_fits_left _ _)⟩
-        · exact ⟨dd, fld, lo, hfin, by rw [get!_eq _ _ hrp]; exact hlo, join_fits_right _ _⟩)
+        rcases hxi o h with ⟨hfl, rfl⟩ | ⟨-, lo, hlo, rfl⟩
+        · refine ⟨hp1, fun d hd => ?_⟩
+          rcases (mem_take_succ ds.val i hi2 d).1 hd with hd | rfl
+          · exact h2 d hd
+          · exact ⟨dd, fld, hfin, Or.inl hfl⟩
+        · have hna := join_not_any (a := acc) (liftRel_not_any hlo)
+          refine ⟨join_paths hp1 (liftRel_paths hlo hrec), fun d hd => ?_⟩
+          rcases (mem_take_succ ds.val i hi2 d).1 hd with hd | rfl
+          · obtain ⟨dd', fld', h1', h2'⟩ := h2 d hd
+            rcases h2' with h2' | ⟨-, lo', h3', h4'⟩
+            · exact ⟨dd', fld', h1', Or.inl h2'⟩
+            · exact ⟨dd', fld', h1', Or.inr ⟨hna, lo', h3', fitsB_trans h4' (join_fits_left _ _)⟩⟩
+          · exact ⟨dd, fld, hfin, Or.inr ⟨hna, lo, by rw [get!_eq _ _ hrp]; exact hlo, join_fits_right _ _⟩⟩)
       (by
         intro i e hi'
         exact ⟨e, by simp [check.project_origin_loop.body, next_lt _ i hi', slice_index _ _ hrp]⟩)
       (by intro i st hi'; simp [check.project_origin_loop.body, next_ge _ i hi'])
-      .Any ⟨fun h => by omega, trivial, fun d hd => by simp at hd⟩
+      .Any ⟨trivial, fun d hd => by simp at hd⟩
     refine ⟨st, by simp [slice_index _ _ hro, is_any_origin_eq, ha, is_inst_origin_eq, hi, slice_index _ _ hrs, hds1,
       SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter, check.project_origin_loop, hl],
       fun o h => ?_⟩
-    obtain ⟨h1, hp1, h2⟩ := hst o h
+    obtain ⟨hp1, h2⟩ := hst o h
     refine ⟨Or.inr (Or.inr ⟨by rw [get!_eq _ _ hro]; exact hi, ds, by rw [get!_eq _ _ hrs]; exact hds1,
-      fun hne => h1 (by simp only [deref_val]; exact List.length_pos_of_ne_nil hne), fun d hd => ?_⟩), hp1⟩
-    obtain ⟨dd, fld, lo, a, b, c⟩ := h2 d (by simpa using hd)
-    exact ⟨dd, fld, lo, a, by rw [get!_eq _ _ hrp] at b ⊢; exact b, c⟩
+      fun d hd => ?_⟩), hp1⟩
+    obtain ⟨dd, fld, a, b⟩ := h2 d (by simpa using hd)
+    refine ⟨dd, fld, a, ?_⟩
+    rcases b with b | ⟨b1, lo, b2, b3⟩
+    · exact Or.inl b
+    · exact Or.inr ⟨b1, lo, by rw [get!_eq _ _ hrp] at b2 ⊢; exact b2, b3⟩
 
 /-! ## Arguments -/
 
@@ -1872,7 +1915,7 @@ theorem origin_term_spec (inst : program.Scalar S) (P : program.Program S) (scop
       (fun _ => ⟨ds, by rw [← get!_eq _ _ hrs]; exact hds, fun d hd => by
         obtain ⟨dd, fld, fty', hdd, hfo, hfi, -⟩ := hfields d hd
         refine ⟨dd, fld, hdd, hfo, hfi, fun pd hpd => (hE.declOK hdd hpd).1,
-          fun rd hrd => by rw [hlen]; exact hE.bodyLt hdd hrd, fun pa hpa => ?_⟩
+          fun rd hrd => by rw [hlen]; exact hE.bodyLt hdd hrd, fun rd hrd => hE.bodyLt hdd hrd, fun pa hpa => ?_⟩
         cases fld with
         | Param i =>
           simp only [fieldOrigL] at hpa

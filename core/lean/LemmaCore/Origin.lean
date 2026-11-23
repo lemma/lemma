@@ -246,6 +246,11 @@ inductive BindL (args : List (Nat × Term S)) (d : Nat) : OTy S → OTy S → Pr
   | list {a b : OTy S} : BindL args d a b → BindL args d (.list a) (.list b)
   | inst (ds : List Nat) : BindL args d (.inst ds) (.inst ds)
 
+/-- Field `ft` of definition `d` is a result whose body is flat (a veto, for a measure): its
+value has every origin (`Og.resultFlat`). -/
+def FlatField (d : Nat) (ft : Term S) : Prop :=
+  ∃ j dd r, ft = .result d j ∧ P.defs[d]? = some dd ∧ dd.results[j]? = some r ∧ Flat r.body
+
 inductive Og : Nat → List (Nat × OTy S) → Term S → OTy S → Prop
   /-- Weakening, except of a kept operand or a kept fold to `several` (`CORE.md` 6.3: a
   kept result never yields a value of several origins); a join weakens its operands. -/
@@ -262,16 +267,16 @@ inductive Og : Nat → List (Nat × OTy S) → Term S → OTy S → Prop
   /-- An implicit parameter: its origin type, the definitions of an instance type (`impOT`). -/
   | implicit {d Δ g} : Og d Δ (.implicit g) (impOT P g)
   /-- A projection of a record without an instance origin: the lifted origin for every
-  definition with the field. -/
+  definition with the field, unless the field is a result whose value has every origin. -/
   | project {d Δ r f otr ot} : Og d Δ r otr →
       (∀ d' dd ft, P.defs[d']? = some dd → fieldTerm dd f d' = some ft →
-        Lift P r d' (memberOrig A ft) ot) →
+        FlatField P d' ft ∨ Lift P r d' (memberOrig A ft) ot) →
       Og d Δ (.project r f) ot
   /-- A projection of a record of instance origin `ds`: the lifted origin for every
-  definition in `ds`. -/
+  definition in `ds`, unless the field is a result whose value has every origin. -/
   | projectT {d Δ r f ds ot} : Og d Δ r (.inst ds) →
       (∀ d' ∈ ds, ∀ dd ft, P.defs[d']? = some dd → fieldTerm dd f d' = some ft →
-        Lift P r d' (memberOrig A ft) ot) →
+        FlatField P d' ft ∨ Lift P r d' (memberOrig A ft) ot) →
       Og d Δ (.project r f) ot
   /-- `oa` names the origins of the arguments; a flat argument (a veto, for a measure)
   binds every parameter; a provided binding has its implicit's origin type. -/
@@ -2099,8 +2104,12 @@ theorem step_o (hA : OrigOK P C A) (hflat : PrimFlat pr) {ev : Frame S → Term 
           rw [hft] at hk
           have hi := (hev _ _ _ _ _ hfr hr hv₀).inst_of
           have hifr := instFrame_o (pr := pr) (σ := σ) hA hi hdd
-          have hv := hev _ _ _ _ _ hifr (og_member hft) hk
-          exact hv.imp (lift_imp (hlift _ dd ft hdd hft) (hfix _ _ _ hv₀) rfl hdd)
+          rcases hlift _ dd ft hdd hft with hff | hl
+          · obtain ⟨j, dd', r', rfl, hdd', hr', hf'⟩ := hff
+            exact (hev _ _ _ _ _ hifr (Og.resultFlat (ot := falseOT ot) hdd' hr' hf') hk).imp
+              (falseOT_imp _ _ _)
+          · have hv := hev _ _ _ _ _ hifr (og_member hft) hk
+            exact hv.imp (lift_imp hl (hfix _ _ _ hv₀) rfl hdd)
     | _ => exact (bugA_val hk).elim
   | @projectT Δ r f ds ot hr hlift _ =>
     intro fr hd hfr v h
@@ -2123,8 +2132,12 @@ theorem step_o (hA : OrigOK P C A) (hflat : PrimFlat pr) {ev : Frame S → Term 
           have hi := hrv.inst_of
           have hm : i.def_ ∈ ds := ValO.inst_def (by simpa only [oclaim] using hrv)
           have hifr := instFrame_o (pr := pr) (σ := σ) hA hi hdd
-          have hv := hev _ _ _ _ _ hifr (og_member hft) hk
-          exact hv.imp (lift_imp (hlift _ hm dd ft hdd hft) (hfix _ _ _ hv₀) rfl hdd)
+          rcases hlift _ hm dd ft hdd hft with hff | hl
+          · obtain ⟨j, dd', r', rfl, hdd', hr', hf'⟩ := hff
+            exact (hev _ _ _ _ _ hifr (Og.resultFlat (ot := falseOT ot) hdd' hr' hf') hk).imp
+              (falseOT_imp _ _ _)
+          · have hv := hev _ _ _ _ _ hifr (og_member hft) hk
+            exact hv.imp (lift_imp hl (hfix _ _ _ hv₀) rfl hdd)
     | _ => exact (bugA_val hk).elim
   | @apply Δ e name args provides ot oa hds hcal hargs hbind op hprov hpw _ _ =>
     intro fr hd hfr v h
@@ -3515,7 +3528,9 @@ theorem loose_origins (C : Ctx Nat) (hC : C.root = 0) :
 parameter `reading`, of origin `one(self)` (its unit `1` is scaled by `factor`), and the
 result `fault = veto`; `site` applies the
 meter with `reading = veto`, which `BindL` does not bind (no binding ends at `one(self)`), and
-reads `fault` of its own meter: the read is judged at `one(self)`. -/
+reads `fault` of its own meter: the read is judged at `one(self)`; and `site.fault` projects
+`fault` of the meter it applies: the projection is judged at `·`, which no lifting of `fault`'s
+origin `several` gives (`Og.projectT`, `FlatField`). -/
 
 def vetoProgram : Program Nat Unit where
   defs := [
@@ -3530,7 +3545,8 @@ def vetoProgram : Program Nat Unit where
     { name := "site",
       params := [],
       results := [
-        { name := "unit", ty := .inst [0], body := .apply 0 "meter" [(0, .veto none)] [] }],
+        { name := "unit", ty := .inst [0], body := .apply 0 "meter" [(0, .veto none)] [] },
+        { name := "fault", ty := .measure 0 true, body := .project (.result 1 0) "fault" }],
       providers := [] }]
   implicits := []
   binders := []
@@ -3544,11 +3560,26 @@ def vetoOrigins : OAssign Nat where
     | 0, 0 => .leaf .several
     | 0, 1 => .leaf (.one .self)
     | 1, 0 => .inst [0]
+    | 1, 1 => .leaf .dot
     | _, _ => .top
 
 /-- `copy`, the read of `fault`, is judged at `one(self)`. -/
 theorem veto_read : Og vetoProgram vetoOrigins 0 [] (.result 0 0) (.leaf (.one .self)) :=
   Og.resultFlat rfl rfl (Flat.veto none)
+
+/-- `site.fault`, the projection of the meter's `fault`, is judged at `·`: the field is a result
+whose body is a veto. -/
+theorem veto_project :
+    Og vetoProgram vetoOrigins 1 [] (.project (.result 1 0) "fault") (.leaf .dot) := by
+  refine Og.projectT (ds := [0]) Og.result ?_
+  intro d' hd dd ft hdd hft
+  simp only [List.mem_singleton] at hd
+  subst hd
+  simp only [vetoProgram, List.getElem?_cons_zero, Option.some.injEq] at hdd
+  subst hdd
+  have h0 : ft = .result 0 0 := Option.some.inj (hft.symm.trans rfl)
+  subst h0
+  exact Or.inl ⟨0, _, _, rfl, rfl, rfl, Flat.veto none⟩
 
 /-- The application binds `reading`, of origin `one(self)`, with a veto. -/
 theorem veto_arg :

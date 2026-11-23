@@ -659,6 +659,25 @@ theorem argOfL_mem {args : List (Usize × Usize)} {k a : Usize} (h : argOfL args
   obtain ⟨x, hx, rfl⟩ := Option.map_eq_some_iff.1 h
   exact ⟨x, List.mem_of_find?_eq_some hx, rfl⟩
 
+/-- A result whose body is a veto is a field whose value has every origin
+(`LemmaCore.FlatField`). -/
+theorem flatField_of {d j : Usize} {rd : program.ResultDecl} (hrd : resultDecl P d j = some rd)
+    {m : Option String} (hv : P.terms.val[rd.body.val]? = some (.Veto m)) :
+    LemmaCore.FlatField (absProgram P) d.val (.result d.val j.val : LemmaCore.Term S) := by
+  unfold resultDecl at hrd
+  cases hd : P.defs.val[d.val]? with
+  | none => rw [hd] at hrd; cases hrd
+  | some dd =>
+    rw [hd] at hrd
+    simp only [Option.bind_some] at hrd
+    refine ⟨j.val, _, _, rfl, abs_def_get P hd, abs_result_get P hrd, ?_⟩
+    show LemmaCore.Flat (absTerm P rd.body)
+    have hb : rd.body.val < P.terms.val.length := (List.getElem?_eq_some_iff.1 hv).1
+    rw [absTerm_node P rd.body hb]
+    rw [List.getElem?_eq_getElem hb, Option.some.injEq] at hv
+    rw [hv]
+    exact .veto _
+
 /-- A read of a result whose body is a veto is judged at every origin type
 (`LemmaCore.Og.resultFlat`). -/
 theorem og_resultFlat {A : LemmaCore.OAssign S} {Δ : List (Nat × LemmaCore.OTy S)} {d j : Usize}
@@ -1371,18 +1390,15 @@ theorem og_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.names
     simp only [OLocal, ProjRel] at hloc
     have hr : r.val < i.val := by have := hlt (r, none) (by simp [kidsOf]); simpa using this
     rw [hts r hr] at hds'
-    rcases hloc with ⟨hra, rfl⟩ | ⟨-, -, rfl⟩ | ⟨hinst, ds, hds, hna, hlifts⟩
+    rcases hloc with ⟨hra, rfl⟩ | ⟨-, -, rfl⟩ | ⟨hinst, ds, hds, hlifts⟩
     · -- a record that vetoes: an instance of no definition
       have hrec := child r _ (by simp [kidsOf]) (inst_defs_sem (ds := ds') hds') (.inst []) (Or.inl ((isAnyB_iff _).1 hra))
       exact .projectT hrec (fun d' hd' => by simp at hd')
     · rw [notAny _ rfl hot]
-      exact .project (childSev r (by simp [kidsOf])) (fun _ _ _ _ _ => .top _)
+      exact .project (childSev r (by simp [kidsOf])) (fun _ _ _ _ _ => Or.inr (.top _))
     · rw [hds] at hds'
       simp only [ok.injEq, Option.some.injEq] at hds'
       subst hds'
-      have hoa := hna hne
-      rw [hft ty hty] at hot
-      rw [notAny _ hoa hot]
       have hrec : LemmaCore.Og (absProgram P) (oassignL P paths origs) d Δ (absT P m' r) (.inst (ids ds)) := by
         have := child r _ (by simp [kidsOf]) (inst_defs_sem hds) _ (Or.inr rfl)
         rw [(isInstB_iff _).1 hinst] at this
@@ -1390,7 +1406,7 @@ theorem og_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.names
       have hE : OEnv inst P lists scopes syns paths := ⟨hT, hM, hPL⟩
       refine .projectT hrec (fun d' hd' dd' ft hdd' hft' => ?_)
       obtain ⟨x, hx, rfl⟩ := mem_ids hd'
-      obtain ⟨dd, fld, lo, ⟨hdd, hfo, hfi, hdecl, -⟩, hlr, hfit⟩ := hlifts x hx
+      obtain ⟨dd, fld, ⟨hdd, hfo, hfi, hdecl, -⟩, hrest⟩ := hlifts x hx
       obtain ⟨dd2, fld2, fty', hdd2, hfo2, -, hfty, hfta⟩ := hfields x hx
       rw [hdd] at hdd2; cases hdd2
       rw [hfo] at hfo2; simp only [ok.injEq, Option.some.injEq] at hfo2; subst hfo2
@@ -1398,6 +1414,26 @@ theorem og_terms (inst : program.Scalar S) (P : program.Program S) (hn : P.names
       cases hdd'
       rw [fieldTerm_abs P hn dd (names_in P scopes syns hM x dd hdd) f hfn fld hfi] at hft'
       cases hft'
+      rcases hrest with hfl | ⟨hoa, lo, hlr, hfit⟩
+      · -- a result whose body is a veto: its value has every origin
+        left
+        cases fld with
+        | Param j => simp [flatFieldB] at hfl
+        | Result j =>
+          simp only [flatFieldB] at hfl
+          split at hfl
+          · next rd hrd =>
+            split at hfl
+            · next tm htm =>
+              have hv : ∃ m, tm = .Veto m := by cases tm <;> simp [isVetoB] at hfl ⊢
+              obtain ⟨m, rfl⟩ := hv
+              have hrd' : resultDecl P x j = some rd := by simp [resultDecl, hdd, hrd]
+              exact flatField_of hrd' htm
+            · cases hfl
+          · cases hfl
+      right
+      rw [hft ty hty] at hot
+      rw [notAny _ hoa hot]
       have hrabs : absPath P paths[r.val]! = absT P m' r := by
         rw [hpath r (by omega), absT_term P hkids r (by omega) m' (by omega)]
       rw [← hrabs]

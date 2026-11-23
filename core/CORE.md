@@ -12,7 +12,7 @@ The IR is designed from the semantics, not from the surface syntax. The surface 
 4. **The IR is total.** Every accepted program evaluates every well-formed request (7.2) to an outcome. Two recursions are admitted, each well founded for its own reason: recursion over the rows of a request (5.5), and the pass-through of an implicit parameter over provider depth (6.2, exception 2). There is no other recursion.
 5. **Evaluation is deterministic.** The same program and the same request give the same outcome, open keys, asked keys and demanded set for every term.
 6. **No identity beyond value.** An instance value is its definition, its path, its arguments with the frame they are evaluated in, and its implicit bindings. Evaluation is a function of the program, the request, the frame and the term.
-7. **One instant, no system clock.** A request has one instant, with its offset (7.2). `?now` and `?effective` are ordinary implicit parameters (5.4), and the root binds both to that instant. `?now` is the current date of a calculation. `?effective` is the instant whose temporal versions apply; the front end lowers version selection onto it, and a pinned use binds `?effective` for its instance, never `?now` (`SUGAR.md` 7).
+7. **One instant, no system clock.** A request has one instant, with its offset (7.2). `?now` and `?effective` are ordinary implicit parameters (5.4) whose root binding is that instant (6.4); a provider may bind either for a scope.
 8. **Acceptance is static, evaluation cannot fail.** The static semantics (6) decides acceptance without evaluating any term. An accepted program evaluates, for every well-formed request (7.2), to a value or a veto. An impossible state during evaluation is the result `stuck` (7.3), which no accepted program reaches (theorem 1).
 
 ## 2. Notation
@@ -270,7 +270,7 @@ The static semantics accepts or rejects a program. It evaluates no term.
 
 ### 6.1 Scope
 
-Every name in a term is a parameter or a result of the enclosing definition, an element binder in scope, an implicit parameter, a field label, a definition, a family or a unit of a family. Every index is in range: an application binds distinct parameters of its definition, its providers bind distinct implicits, a definition's providers bind distinct implicits, and `keep(j)` names an operand. Within a definition, no element binder has the label of a parameter of the definition, so an element frame's path (5.3) is never the path of a row instance (7.8).
+Every name in a term is a parameter or a result of the enclosing definition, an element binder in scope, an implicit parameter, a field label, a definition, a family or a unit of a family. Every index is in range: an application binds distinct parameters of its definition, its providers bind distinct implicits, a definition's providers bind distinct implicits, and `keep(j)` names an operand. Within a definition, the binders of list operators have pairwise distinct labels, and each differs from the labels of the definition's parameters and results and from the binders of its predicates. So no binder shadows another, no origin typed against one binder is read against another, two list operators never give their element frames the same path (5.3), and an element frame's path is never the path of a row instance (7.8).
 
 ### 6.2 The ranking
 
@@ -318,10 +318,9 @@ This is the only cycle check. Reference cycles between data, between rules, thro
 - `x̄` and `z̄` are distinct parameters of `f`;
 - each argument `eᵢ` has type `θ(T_{xᵢ})`, where `θ` maps the callee's origins into the caller:
   - `·` and `several` stay;
-  - `one(p.l̄)` with `p` a parameter of `f` bound in `x̄` to an argument `a` that is a path becomes `one(a.l̄)`, the segments of `a` and `l̄` keeping their definition sets;
-  - every other `one(π)` becomes `one(b.π)` (`one(b)` for `π = self`) when the application is the body of a result `b` of `D`, a **result application**; the first segment of `π` then carries the definition set `[f]`, and the others keep theirs. The instance `b` evaluates to is then the instance the application makes, so `b.π` in the caller's frame and `π` in the callee's instance frame have the same outcome. An application anywhere else in a body, a branch of a `choose` included, is not a result application: the analysis reads a branch whose condition is not settled (10.2), and `b` then evaluates to another branch's instance.
+  - `one(p.l̄)` with `p` a parameter of `f` bound in `x̄` to an argument `a` that is a path becomes `one(a.l̄)`, the segments of `a` and `l̄` keeping their definition sets.
 
-  `θ(T_{xᵢ})` is not defined when it meets an origin `one(π)` that neither of the last two cases maps, or when the result is not well formed in `Γ` (4.3). Then `eᵢ` must be a veto term;
+  `θ(T_{xᵢ})` is not defined when it meets any other origin `one(π)`, or when the result is not well formed in `Γ` (4.3). Then `eᵢ` must be a veto term: a parameter whose type has such an origin is bound by a literal argument `κ` or left open;
 - each `κⱼ` is a literal `n u`, or a range `range(n₁ u₁, n₂ u₂)`, of units of a dynamic family `F`, and `T_{zⱼ}` is `measure(F, one(π))`, respectively `range(measure(F, one(π)))`, for a path `π` of `f`'s scope (`π = self` when `owner(F) = f`);
 - each `e'ₖ : T_{gₖ}`.
 
@@ -384,8 +383,8 @@ A program is well typed when:
 2. every family names an owner definition, every literal scale is greater than zero, and every scale term is typed `scalar(number)` in the scope of the owner;
 3. every default term has its parameter's declared type, every predicate condition is typed `boolean` with `y` of the parameter's declared type, and every result body has its result's declared type;
 4. every provider term of a definition has the declared type of its implicit, typed in the definition's scope;
-5. every root binding term has the declared type of its implicit, typed in the root scope `Γ_root` (6.3): it reads no parameter, result or binder, and contains no list operator; the root binding `instant` belongs only to the implicits `?now` and `?effective`, both of type `scalar(date)`, so no other implicit reads the request's instant directly;
-6. every parameter of an instance type has a default term, so it is never required (5.1) and no request value reaches it (7.2);
+5. every root binding term has the declared type of its implicit, typed in the root scope `Γ_root` (6.3): it reads no parameter, result or binder, and contains no list operator; the program has the implicits `?now` and `?effective`, both of type `scalar(date)` with the root binding `instant`, and no other implicit has the root binding `instant`;
+6. every parameter `x` of an instance type of a definition `f` has a default term, or every application of `f` binds `x` and no parameter of the program has the type `list(inst([f]))`; with the condition of `ReqOK` on the root (7.2), no instance reads `x` as required (5.1), so no request value reaches it and no missing-data veto names its key;
 7. scopes and indices are as 6.1 requires.
 
 ### 6.5 Acceptance
@@ -424,14 +423,14 @@ A request names a root definition `f₀`, an instant `t` and a finite map from k
 
 In the second and third case, `X` is the set of the parameters of `f` outside `x̄` and `z̄`. A key `k` is **constrained by** a parameter `x` of `f` when some site `(q, f, X)` has `x ∈ X` and `k` matches `q ++ [x]`.
 
-**Well-formed request (`ReqOK`).** The keys are distinct, `t` carries an offset, and every key carries a value of the shape of every parameter that constrains it:
+**Well-formed request (`ReqOK`).** Every parameter of `f₀` of an instance type has a default term (6.4), the keys are distinct, `t` carries an offset, and every key carries a value of the shape of every parameter that constrains it:
 
 - `boolean`: a boolean; `scalar(k)`: a scalar of kind `k`;
 - `measure(F, o)`: a number `n` in a unit `u` of `F`, with `u` a literal unit when `o` is `·` or `several`;
 - `range(R)`: two values of the shape of `R`, in either order;
-- `list(T)` with `T` not an instance type: a list of values of the shape of `T`;
+- `list(T)` with `T` containing no instance type: a list of values of the shape of `T`;
 - `list(inst([d]))`: a row count;
-- `inst(D̄)`: none: a key that a parameter of an instance type constrains is not present, as an instance is never provided.
+- every other type that contains an instance type: none: such a key is not present, as an instance is never provided.
 
 A key that no parameter constrains is not read. The front end validates requests (`SUGAR.md` 9). The theorems of section 12 assume `ReqOK`.
 
@@ -668,9 +667,7 @@ The rational values listed for the transcendental functions are their only ratio
 
 ## 9. Time
 
-- `?now` is the current date of a calculation, and `?effective` the instant whose temporal versions apply. The root binds both to the request's instant (7.2), and a provider may bind either for a scope (5.4).
-- The front end lowers the selection of a temporal version into a `choose` on comparisons of `?effective`, or of a pin, with the versions' dates, and binds `?effective`, never `?now`, with an application provider where a pin requires it (`SUGAR.md` 7).
-- A calculation over time is a fold over a list of applications of the versions, one per period, each with its own period and version, lowered by the front end (`SUGAR.md` 7). A period that the versions do not cover vetoes with `computation`. The IR has no separate operator for time.
+`?now` and `?effective` are implicits of type `scalar(date)` whose root binding is `instant`, the request's instant (6.4, 7.2); a provider may bind either for a scope (5.4). The IR has no other construct for time: temporal versions are lowered by the front end (`SUGAR.md` 7).
 
 ## 10. Demanded set, open keys, asked keys and change points
 
@@ -774,7 +771,7 @@ A boundary is an instant in the request's offset. A date `d` used as a boundary 
 
 An entry of an analyzed sequence that reads the root instant and whose parent entry is a boundary occurrence with that entry as its operand `a` is part of that boundary occurrence. Every other entry that reads the root instant is **continuous**.
 
-The **sweep** over a period `[t₀, t₁)`, with `t₀` and `t₁` instants in the request's offset: take `s = t₀`, and the analyzed sequences of every root result under `σ[s]`. If an entry of them is continuous, the segmentation is refused. Otherwise collect the boundaries of every boundary occurrence in them; the segment ends at `s'`, the earliest boundary greater than `s`, or at `t₁` when there is none or when it is after `t₁`. Repeat from `s'` until `t₁`. A version selection lowered by the front end is a `choose` on comparisons of `?effective` (`SUGAR.md` 7), so it gives boundaries at the versions' dates, and `x in past` (`lt(x, ?now)`) gives one at the date of `x`. A boundary that comes from data needs no special case: `ge(?effective, start)` with `start` provided splits at the provided date.
+The **sweep** over a period `[t₀, t₁)`, with `t₀` and `t₁` instants in the request's offset: take `s = t₀`, and the analyzed sequences of every root result under `σ[s]`. If an entry of them is continuous, the segmentation is refused. Otherwise collect the boundaries of every boundary occurrence in them; the segment ends at `s'`, the earliest boundary greater than `s`, or at `t₁` when there is none or when it is after `t₁`. Repeat from `s'` until `t₁`. A boundary that comes from data needs no special case: `ge(?effective, start)` with `start` provided splits at the provided date.
 
 ## 11. The front-end boundary
 
@@ -803,7 +800,7 @@ Stated for an accepted program `P` (6.5), a well-formed request `σ` (`ReqOK`, 7
    - For any other `r`: there is an occurrence in `demanded(Φ, e)` that is one of the sites of 3.2 and has exactly the reason `r`.
 5. **Explanation faithfulness.** For a defined occurrence `(Φ, e)`, every outcome attached to an occurrence of `demanded(Φ, e)` is the outcome of that occurrence.
 6. **Dimension soundness.** Let `(Φ, e)` be as in theorem 1. In every entry of `analyzed(Φ, e)` of one of the forms below, the measure values the entry's rule reads are of one family `F`: the operand values of `prim(op, ē, ρ)` with `op ∈ { add, sub, lt, le, gt, ge, is }`; the two end values of `range(e₁, e₂)`; the value and the range ends of `member(e, e')`; the body values of `sum`; the key values of `sort`; and the operand value of `e as u` and `e in u`, whose family is the family of `u`. The two ends of every range value of measures are of one family. It is a corollary of theorem 1: each of these forms is typed only with measure operands of one family (6.3), and value typing (7.13) gives each value the family of its type.
-7. **Stability and intake.** Let `σ'` extend `σ` with values for keys that `σ` does not provide and whose parameters are required (5.1), with `σ'` well formed, and let `(Φ, e)` be defined under `σ` and under `σ'` (every root result is, by theorem 2).
+7. **Stability and intake.** Let `σ'` extend `σ` with values for keys that `σ` does not provide and such that every parameter that constrains the key (7.2) is required (5.1), with `σ'` well formed, and let `(Φ, e)` be reachable under `σ` and under `σ'`, with `Φ` well typed for `Γ` and `Γ ⊢ e : T`, and defined under both (every root result is, by theorem 2). By theorem 1 its result under each is an analysis.
    - If `open(Φ, e)` is empty under `σ`, `e` has the same outcome under `σ'`.
    - If `e` vetoes under `σ` and `ask(Φ, e)` is empty, `e` vetoes under `σ'`. A vetoed result that reports no missing data never needs more data.
 8. **Change points.** Let `s` be an instant in the request's offset, let the analyzed sequences of the root results under `σ[s]` (10.4) have no continuous entry, and let `s'` be the earliest boundary of their boundary occurrences greater than `s`. Then for every instant `s₁` in the request's offset with `s ≤ s₁ < s'`, or with `s₁ ≥ s` when there is no such boundary, every root result has under `σ[s₁]` the same outcome, open keys and asked keys as under `σ[s]`.

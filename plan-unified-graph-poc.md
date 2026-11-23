@@ -1,190 +1,99 @@
-# Plan: core IR proof of concept
+# Plan: the new core
 
-Design Lemma's core intermediate representation first, from the semantics, and then define the current surface language as sugar over it. The surface syntax does not shape the core. Every surface construct must be expressible as a core pattern. A construct that cannot be expressed is a finding: either the core lacks a concept, or the construct does not belong in the language.
+The new core replaces the engine. Lean is the specification, Rust is the implementation, and Aeneas connects the two: Charon and Aeneas translate the Rust to Lean, and proofs show that the translation refines the specification.
 
-This is a design experiment, not a replacement engine. The outcome is a core definition, a sugar mapping, a findings report and a recommendation.
+Branch: `poc/unified-graph`, in the main worktree. Nothing is pushed without being asked for.
 
-## Questions the PoC answers
+## Principles
 
-1. Does Lemma's semantics fit a small, total, typed core whose definition is short and precise?
-2. Does every construct of the current AST map to a core pattern, and which ones do not?
-3. Do cycles, ordering, unit scales, time, globals and explanation each become a property of the core, rather than a separate mechanism?
-4. Does the core, reached through the sugar, agree with the current engine on values, vetoes (including veto kind) and the considered set?
-5. What does compiling the core into an efficient physical schedule cost in allocations?
+1. **The specification is the minimal semantics of the IR** (`core/CORE.md`, `core/lean`). The front end lowers surface constructs (`core/SUGAR.md`).
+2. **The engine is never evidence.** Authority is the specification, the user's decisions, and correctness.
+3. **The whole new engine complies with what Charon and Aeneas translate.** There is one crate, `core`. No part of it is excluded or marked opaque to get a translation, and it ends with no external dependencies.
+4. **Failures stay visible.** A code step starts from a theorem about its part that fails, and ends when `xtask verified` passes for that part. Translation failures of code that no step has reached yet are left alone. `xtask translate`, the translation of the whole crate, is not run until the plan is done: it is the final check.
+5. **Complying is not proven.** A part is proven when a theorem about its translation is proven.
+6. **Proofs use no axiom** beyond `propext`, `Classical.choice` and `Quot.sound`, and no `sorry`.
 
-## Direction
+## Layout
 
-1. **Core.** Terms, types and evaluation, defined and implemented on their own. Tests build core terms directly. No parsing.
-2. **Queries.** Operations over the core graph: interfaces, diffs, demanded sets, change points, as-of views.
-3. **Sugar.** For every AST construct, the core pattern it denotes. The mapping is designed from the core towards the surface.
-4. **Elaboration.** Implement the sugar as AST to core, only to run existing specs for the differential comparison.
-5. **Resugaring.** Present core results and traces in surface terms, for explanation.
+Now:
 
-## Core model
+| Path | What it is |
+|---|---|
+| `core/lean` | The specification. The theorems are stated in `Statements.lean`, not proven. |
+| `core/ir` | Crate `lemma-ir`: program, checker and demand analysis, in the subset Aeneas translates. No evaluator. |
+| `core/verified` | Proofs linking `core/ir` to the specification, written against the old specification. |
+| `core/src` | Crate `lemma-core`: parser, elaborator, queries, and its own checker and evaluator. Not proven, and does not use `core/ir`. |
+| `engine/`, `compare/` | The current engine, and the comparison of the two. |
 
-These are the semantic commitments already agreed. Phase 0 makes them precise.
+Target: `core/src` (one crate, `core/ir` folded in), `core/lean`, `core/verified`, with `core/tests`, `core/benches` and `core/documentation`. `cli`, `openapi`, the LSP and the language packages are shells around it: files, HTTP, JSON, editors.
 
-- **A spec is an expression:** a function from parameters to a record of results.
-- **The core is first-order.** Every application names its spec statically. Results of applications (records, lists of records) are first-class values: rules return them, branches choose between them, slots receive them. An unapplied spec is never a value. A version choice is a `Choose` over a finite set of statically named bodies, which keeps it first-order.
-- **Parameters are what can be provided.** A parameter may have a default. Its constraints are refinement types.
-- **Results are `let` definitions** that may reference each other, with no cycles (well-founded `let`).
-- **Application with arguments is the only way to combine specs.** Applying some arguments is partial application. A bound argument is removed from the function's type, which is what sealing means.
-- **Only parameters can be provided.** A result can never be overridden. This holds by construction.
-- **Implicit parameters, bound by the nearest provider in scope.** These replace globals.
-- **Two independent time parameters, and no system clock.** `?now` is a global value: the request's effective date, overridable by a provider for a scope. `?effective` is the version instant that selects temporal versions. A pin selects a version and never changes `now`.
-- **Values:** primitives, records, lists, and `Veto` with a reason and provenance (missing data, computation, user-defined).
-- **Primitive operators:** arithmetic, comparison, `and` / `or` / `not`, conversion, `Choose` (ordered branches with a default), and list operators (map, fold, filter, sort, top, first, last, find by key).
-- **Units are small functions.** A scale is a function applied per instance, conversion is application, and dimensions are checked statically by the type system.
-- **Recursion is structural recursion over input data only.** This covers self-lists. The core is total.
-- **No identity beyond value.** Two applications with equal arguments are equal and may share one evaluation (hash-consing). "Rows agree on factors" therefore means equal values.
-- **The graph is the hash-consed term DAG of the expression.**
-- **"Considered" means the demanded set of a call-by-need evaluation, under a fixed demand order.** Explanation shows exactly that set: the branches taken and rejected, and nothing else. The demand order (for `and`, `or`, `Choose`, list operators) is part of the semantics, so explanation is deterministic (rule 7).
-- **The versions of a spec are a list.** `versions(n)` has one element per period between version boundaries, each holding its period and its version's instance. Selection (unpinned, pinned, dynamic pin) is a `find` on that list, and a calculation over time is a fold over `within(versions(n), period)`, which vetoes when the versions do not cover the period. There is no separate operator for time.
+## Steps
 
-## Three layers
+| # | Step | State |
+|---|---|---|
+| 1 | Design in `CORE.md`, `SUGAR.md` and the user documentation | Written, review findings open |
+| 2 | Lean definitions in `core/lean` | Written and building, review findings open |
+| 3 | Prove the theorems of the specification | Not started |
+| 4 | Fold `core/ir` into `core/src`; checker against the new specification; proof 2 | Not started |
+| 5 | Bring `spec-ir` into this branch | Done |
+| 6 | The front end uses the proven checker; delete the old `core/src/check.rs` | Not started |
+| 7 | Evaluator and request evaluation; proof 3; delete the old `core/src/eval.rs` | Not started |
+| 8 | Primitives; proof 4 | Not started |
+| 9 | Surface model in Lean, compliant elaborator; proof 5 | Not started |
+| 10 | Compliant parser and request intake | Not started |
+| 11 | Delete `engine/` and `compare/` | Not started |
 
-1. **Logical core graph.** The single source of truth, with spans carried from the surface through elaboration.
-2. **Physical schedule.** Compiled from the core, free to optimize: inline unit functions, hash-cons applications, constant-fold time when it is known, skip anything not demanded.
-3. **Explanation.** The demanded set replayed over the logical graph, with values from the evaluation memo, and resugared into surface terms.
+### Steps 1 and 2: finish the specification
 
-## Setup
+The consistency review at `7fd0d67` confirmed 28 findings: 6 in the Lean and `CORE.md`, 14 in `SUGAR.md`, 8 in the documentation. They are in `../lemma-wt/consistency-findings.json`. Its verifiers refuted none, so each finding is checked again before it is fixed. In this order:
 
-- Worktree `../lemma-unified-graph`, branch `poc/unified-graph`, based on `b43ed80` (`release/0.11.4` WIP commit). Later changes on `release/0.11.4` are not included.
-- Code lives in `core/` at the repository root, beside `engine/`: the crate `lemma-core`, not published, with no dependencies. It does not depend on `lemma-engine`. What it reuses (exact rational arithmetic and the bigint it rests on) is copied from the engine and trimmed to what the core uses; dates are its own. When the core replaces the engine, `engine/` is deleted.
-- `engine/` is not changed. `clippy --all-features` and `dead_code = "deny"` apply to `core/` as to every workspace crate.
-- Every command runs through `nix develop`. Before any change, run a baseline `nix develop -c cargo nextest run --workspace`.
-- An unfinished path is `todo!()` (rule 9). Invalid input returns `Err` with a span. Impossible states panic with `BUG:` (rules 2 and 3).
+1. `Termination` is false as stated: the Lean ranking exempts the root binding of an implicit, so it accepts a program whose evaluation does not end (`Typing.lean:842`). `CORE.md` 6.2 is right.
+2. Theorem 1 does not cover the elements of list results and the fields of instance results. `ChangePoints` depends on this.
+3. The row lowering in `SUGAR.md` 7, to match what was agreed: only lists of a spec without versions and self-lists are lowered directly. Four findings of high severity.
+4. Distinct types of one version must never meet, at any depth of `uses`. As written this fails one spec further out.
+5. The remaining findings. Findings in `engine/documentation` are reported, not fixed. Version coverage in `SUGAR.md` follows the documentation: an unpinned `uses` has a version in force at every instant of its consumer's period, and planning rejects a spec where it does not.
 
-## Phases
+Then one review of the changed text. Both steps end when that review has no open finding.
 
-### Phase 0: core definition
+### Step 3: the theorems
 
-Write `core/CORE.md`. It defines:
+Type soundness with its corollaries, termination, determinism, veto provenance, explanation faithfulness, stability and intake, change points, range order. Each has an example that shows its hypotheses can be met.
 
-- the term grammar: variables, functions, application (including partial application), records, projection, `let`, implicit parameters and providers, primitives, `Choose`, list operators, structural recursion, `Veto`;
-- the types: primitives, records, lists, function types, refinements (constraints, options), and units with dimensions;
-- the typing rules, including the well-founded `let` check, which is the one cycle check;
-- evaluation: call-by-need, the fixed demand order, Veto propagation;
-- the demanded set, which is the explanation;
-- totality: why every well-typed term terminates;
-- primitives (rational arithmetic, comparison, calendar and datetime operations) as a parameterized interface with stated properties, so the core is proven relative to them;
-- the theorems the core must satisfy:
-  1. type soundness: a well-typed term evaluates to a value of its type or to a Veto, never to a stuck state;
-  2. termination, following from first-order application, acyclic spec dependencies, well-founded `let` and structural recursion over finite input;
-  3. determinism of values and of the demanded set;
-  4. Veto totality and preservation of provenance;
-  5. explanation faithfulness: every value in the demanded set equals the value evaluation produced;
-  6. dimension soundness: well-typed unit arithmetic never mixes dimensions.
+### Step 4: one crate, and the checker
 
-Metric: the size of `CORE.md` and the number of typing and evaluation rules.
+`core/ir` moves into `core/src` before proof 2 is redone, because the move renames everything in the generated Lean. The checker is extended to the new specification: ranges, origins in types, unit sets, every rejection reported, and it is proven sound and complete. `xtask verified` passes again at the end of this step.
 
-### Phase 1: core implementation
+### Steps 6 to 10: code
 
-- Term store with hash-consing and spans.
-- Type checker.
-- Naive reference evaluator that follows `CORE.md` directly and records the demanded set.
-- Tests written directly as core terms, using real domain values:
-  - arithmetic and `Choose`;
-  - partial application and sealing;
-  - implicit parameters with nested providers;
-  - lists and folds;
-  - structural recursion;
-  - unit functions with a dynamic scale;
-  - a time-dependent rate.
-- Property tests: determinism of values and of the demanded set; every well-typed term evaluates to a value or a Veto.
+Each step adds its part to what `xtask verified` translates (Charon can start from one module), states its theorem, and makes both pass. Code that a step replaces is deleted in that step.
 
-### Phase 1b: mechanization in Lean 4
+- **Evaluator:** loops over an explicit work stack. Proof 3 also covers explanation.
+- **Primitives:** rationals, big integers, dates, approximate functions.
+- **Elaborator:** proven to preserve the meaning that the surface model gives a spec.
+- **Parser and intake:** text as bytes and names as ids, since Aeneas treats `String` as opaque. `chrono`, `rust_decimal`, `serde` and `indexmap` leave `core`.
 
-Runs in parallel with phase 1.
+### Step 11: deletion
 
-- Add Lean 4 and Lake to `flake.nix`. No project tool comes from the host.
-- Formalize `CORE.md`: terms, types, typing rules, evaluation, the demanded set, and the primitive interface.
-- Prove theorems 1 to 6 from phase 0, relative to the primitive interface.
-- Make the Lean evaluator executable, as the oracle for the differential comparisons in phases 4 and 5 and for fuzzing.
-- Record every ambiguity or imprecision in `CORE.md` that formalization exposes, and fix `CORE.md` and the Rust core to match.
+`cli`, `openapi`, the LSP, Hex and the fuzz targets depend on `lemma-engine`. `engine/` can only be deleted once they no longer do; moving them is out of scope of this plan.
 
-### Phase 2: queries
+## First translation
 
-Written as operations over the core graph, each with tests:
+Measured at `7fd0d67`. Charon translates all of `core/src`, without its warnings-as-errors flag. Aeneas does not: it reports over 2,500 errors and crashes, so the list is incomplete. Causes seen: returns, breaks and continues out of loops (24 functions), function-pointer types, trait objects, a closure in a recursive group, iterator adapters, lifetime constraints, and items of the standard library and `serde`. Module by module, 14 of 21 were run and none translated cleanly. The measurement is not repeated until the plan is done.
 
-- `interface(term)`: the function type, meaning the parameters and their types plus the results and their types;
-- `interface_diff(a, b)`: added, removed and changed parameters and results;
-- `demanded(term, arguments)`: the demanded set, which is the explanation;
-- `segments(term, period)`: the periods over which a result does not change because of the version instant, for tooling;
-- `as_of(term, instant)`: partial evaluation with the time parameter fixed, which gives the view of a spec as it reads on a date;
-- reachability and dependencies.
+## Out of scope
 
-The planning checks that live outside the type checker are written as queries.
+- A theorem for the parser. The parser complies (step 10) and is tested.
+- Where the parts of `engine/` that stay move to, and the published name of `core`.
 
-### Phase 3: sugar mapping
+Deferred: bounded pins, the branch name, `AGENTS.md` after the switch.
 
-Write `core/SUGAR.md`. For every construct in `engine/src/parsing/ast.rs`, it gives the core pattern the construct denotes, with an example in both forms. Constructs that need attention include:
+## Rules
 
-- `spec`, `data` (literal, typed, with constraints, `suggest`, `help`), `rule`, `unless`, `veto`;
-- `uses` with `-> with`, `uses global` and providers, sealed slots, references between data and rules;
-- instance lists, value lists, keys, list commands, rows read through `Project`, self-lists;
-- `measure` and `ratio` types, `-> unit` literal and dynamic, compound units, `as`;
-- `now`, date and time sugar (`past`, `future`, calendar windows);
-- temporal versions (`spec name date`), unpinned, pinned and dynamic `uses`. Assess whether they are sugar over `Choose` on the time parameter plus binding time at application. Record what the coverage and interface checks become.
-- `repo` and `@owner/repo` qualifiers.
-- Instances as values: `-> with x: i` is an error because `i` is "a Spec reference, not a value" (`cli/documentation/learn/composing_specs.md`), while the same alias is a value in `rule chosen: i unless ...` and in a list slot (`-> with children: left, right`). In the core the only difference is a scalar parameter type versus a record type. Assess whether a parameter of record type (a single-instance data slot) is a core concept the surface lacks.
+- Every command runs through `nix develop`.
+- `engine/` is not changed. A bug found in it is reported.
+- Invalid input returns `Err` with a span, a missing value is a veto, an impossible state panics with `BUG:`. An unfinished path is `todo!()`.
+- Commits go on this branch only, without attribution lines.
 
-Every construct is classified as:
+## History
 
-- **sugar:** it maps cleanly;
-- **core gap:** the core needs a new concept, recorded and justified;
-- **surface only:** metadata such as `suggest` and `help`;
-- **does not fit:** a candidate for removal, with the reasons.
-
-Metric: the share of AST constructs classified as sugar, and the list of everything else.
-
-### Phase 4: elaboration and differential comparison
-
-- Implement the sugar mapping as AST to core, keeping spans on every term.
-- Corpus:
-  - `engine/tests/fixtures`, `engine/benches/specs` and documentation examples, limited to what the mapping covers, with data sets taken from the existing tests;
-  - the scenarios from `cycles_through_*.rs`, `bound_reference_slot_reads.rs`, `scale_target_dependency_edges.rs`, `dynamic_measure_unit_scales.rs`, `dynamic_effective.rs` and `global_uses.rs`.
-- For each rule, compare the value or Veto, and the veto kind, between the engine, the Rust core and the Lean evaluator. For planning failures, compare whether it fails, not the message text.
-- If this holds, add a differential fuzz target in `engine/fuzz`.
-
-### Phase 5: explanation through resugaring
-
-- Resugar the demanded set into surface terms.
-- Compare its structure with the current engine's explanation on the `explanation_*` scenarios. Compare structure, not text formatting.
-
-### Phase 6: versions as a list
-
-- Implement `versions(n)` with its static boundaries, `within` with its coverage veto, `family(n)` typing, and the date range primitives they need (`CORE.md` 5.7).
-- Elaborate temporal versions and the three `uses` forms onto `find` over `versions(n)`, and compare with the engine's version selection and coverage errors.
-- Build interest over a period with rates that change between versions as a fold over `within(versions(rates), period)`, plus a period the versions do not cover, which must veto.
-- Propose a surface syntax for pulling the versions of a spec into a list, without implementing it.
-
-### Phase 7: physical schedule and cost (after a separate decision)
-
-- Compile the core into a flat program: inline unit functions, hash-cons applications, constant-fold time.
-- Translation validation: for each compiled plan, check that it simulates its core term, rather than proving the compiler correct in general.
-- Measure against `engine/tests/eval_allocations.rs` and the `evaluate` and `memory` benches.
-- Report the numbers as measured. There are no targets.
-
-## Divergences and bugs
-
-- A divergence that turns out to be an engine bug follows AGENTS.md halt-and-raise: stop and report it before continuing. An engine panic is fixed with a regression test and reported.
-- Core and elaboration bugs are fixed as they are found.
-- Commits go on `poc/unified-graph` only, without attribution lines.
-
-## Stop criteria
-
-- If the core needs a concept that breaks totality, determinism or first-order application, stop and report.
-- If more than a handful of AST constructs end up as "does not fit", stop after phase 3 and report. That result answers question 2.
-
-## Deliverable
-
-`report-core-ir-poc.md` in this worktree, covering:
-
-- the size of `CORE.md` and its rule count;
-- the status of each theorem (proven, stated or open), and every ambiguity that formalization exposed;
-- the classification of every construct from `SUGAR.md`;
-- PoC lines per concern, compared with the matching engine subsystems;
-- every divergence from the engine, classified as a PoC bug or an engine bug;
-- allocation and timing figures, if phase 7 ran;
-- a recommendation: continue, change the design, or stop.
+This file was the plan of the proof of concept, in phases. Comments in `core/src` refer to its phases 1 (core implementation), 2 (queries) and 4 (elaboration), which were implemented in `core/src`. The differential oracle of that plan was deleted: the Aeneas proofs take its place.

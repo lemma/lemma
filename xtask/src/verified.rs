@@ -6,9 +6,13 @@
 //! error or an unsupported item, when the translation contains `sorry` or an axiom, when
 //! a Lean file outside `Generated` warns, and when a proven theorem depends on an axiom
 //! beyond `propext`, `Classical.choice` and `Quot.sound`.
+//!
+//! **`translate`:** the same translation of the whole crate `core` (`lemma-core`), with
+//! nothing excluded. Aeneas continues past an error, so its output is the list of what is
+//! left to make translatable. The command fails until that list is empty.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const IR_REL: &str = "core/ir";
@@ -19,68 +23,25 @@ const GENERATED_DIR: &str = "Generated";
 const GENERATED_FILE: &str = "LemmaIr.lean";
 const NAMESPACE: &str = "LemmaIr";
 const LLBC_REL: &str = "target/verified/lemma_ir.llbc";
+const CORE_REL: &str = "core";
+const CORE_LLBC_REL: &str = "target/verified/lemma_core.llbc";
+const CORE_DEST_REL: &str = "target/verified/core";
+const CORE_FILE: &str = "LemmaCore.lean";
+const CORE_NAMESPACE: &str = "LemmaCoreRs";
 const STANDARD_AXIOMS: &[&str] = &["propext", "Classical.choice", "Quot.sound"];
 
 pub fn run(workspace: &Path) -> Result<(), String> {
-    let llbc = workspace.join(LLBC_REL);
-    let llbc_dir = llbc
-        .parent()
-        .expect("BUG: the LLBC path has a parent directory");
-    fs::create_dir_all(llbc_dir).map_err(|e| format!("create {}: {e}", llbc_dir.display()))?;
-    if llbc.exists() {
-        fs::remove_file(&llbc).map_err(|e| format!("remove {}: {e}", llbc.display()))?;
-    }
-
-    eprintln!("xtask: verified charon (core/ir to {LLBC_REL})");
-    let llbc_arg = llbc
-        .to_str()
-        .ok_or_else(|| format!("non UTF-8 path {}", llbc.display()))?;
-    run_tool(
-        Command::new("charon")
-            .args([
-                "cargo",
-                "--preset=aeneas",
-                "--error-on-warnings",
-                "--dest-file",
-                llbc_arg,
-            ])
-            .current_dir(workspace.join(IR_REL)),
-        "charon",
-    )?;
-    if !llbc.is_file() {
-        return Err(format!("charon wrote no {}", llbc.display()));
-    }
+    let llbc = extract(workspace, IR_REL, LLBC_REL)?;
 
     let verified = workspace.join(VERIFIED_REL);
-    let generated = verified.join(GENERATED_DIR);
-    if generated.exists() {
-        fs::remove_dir_all(&generated)
-            .map_err(|e| format!("remove {}: {e}", generated.display()))?;
-    }
-    eprintln!("xtask: verified aeneas (to {VERIFIED_REL}/{GENERATED_DIR})");
-    let verified_arg = verified
-        .to_str()
-        .ok_or_else(|| format!("non UTF-8 path {}", verified.display()))?;
-    run_tool(
-        Command::new("aeneas")
-            .args([
-                "-backend",
-                "lean",
-                "-dest",
-                verified_arg,
-                "-subdir",
-                GENERATED_DIR,
-                "-namespace",
-                NAMESPACE,
-                "-warnings-as-errors",
-                "-abort-on-error",
-                "-no-progress-bar",
-                llbc_arg,
-            ])
-            .current_dir(workspace),
-        "aeneas",
+    translate_llbc(
+        workspace,
+        &llbc,
+        VERIFIED_REL,
+        NAMESPACE,
+        &["-warnings-as-errors", "-abort-on-error"],
     )?;
-    check_generated(&generated)?;
+    check_generated(&verified.join(GENERATED_DIR), GENERATED_FILE)?;
 
     eprintln!("xtask: verified lake exe cache get");
     run_tool(
@@ -95,6 +56,85 @@ pub fn run(workspace: &Path) -> Result<(), String> {
         "lake build",
     )?;
     check_lean_output(&output)
+}
+
+/// Translates the whole crate `core` to Lean and fails on anything it cannot translate.
+pub fn run_translate(workspace: &Path) -> Result<(), String> {
+    let llbc = extract(workspace, CORE_REL, CORE_LLBC_REL)?;
+    translate_llbc(
+        workspace,
+        &llbc,
+        CORE_DEST_REL,
+        CORE_NAMESPACE,
+        &["-warnings-as-errors"],
+    )?;
+    check_generated(
+        &workspace.join(CORE_DEST_REL).join(GENERATED_DIR),
+        CORE_FILE,
+    )
+}
+
+/// Charon on the crate at `crate_rel`; returns the path of the LLBC it wrote.
+fn extract(workspace: &Path, crate_rel: &str, llbc_rel: &str) -> Result<PathBuf, String> {
+    let llbc = workspace.join(llbc_rel);
+    let llbc_dir = llbc
+        .parent()
+        .expect("BUG: the LLBC path has a parent directory");
+    fs::create_dir_all(llbc_dir).map_err(|e| format!("create {}: {e}", llbc_dir.display()))?;
+    if llbc.exists() {
+        fs::remove_file(&llbc).map_err(|e| format!("remove {}: {e}", llbc.display()))?;
+    }
+    eprintln!("xtask: charon ({crate_rel} to {llbc_rel})");
+    run_tool(
+        Command::new("charon")
+            .args([
+                "cargo",
+                "--preset=aeneas",
+                "--error-on-warnings",
+                "--dest-file",
+                utf8(&llbc)?,
+            ])
+            .current_dir(workspace.join(crate_rel)),
+        "charon",
+    )?;
+    if !llbc.is_file() {
+        return Err(format!("charon wrote no {}", llbc.display()));
+    }
+    Ok(llbc)
+}
+
+/// Aeneas from `llbc` to Lean in `Generated` under `dest_rel`, which it replaces.
+fn translate_llbc(
+    workspace: &Path,
+    llbc: &Path,
+    dest_rel: &str,
+    namespace: &str,
+    flags: &[&str],
+) -> Result<(), String> {
+    let dest = workspace.join(dest_rel);
+    let generated = dest.join(GENERATED_DIR);
+    if generated.exists() {
+        fs::remove_dir_all(&generated)
+            .map_err(|e| format!("remove {}: {e}", generated.display()))?;
+    }
+    fs::create_dir_all(&dest).map_err(|e| format!("create {}: {e}", dest.display()))?;
+    eprintln!("xtask: aeneas (to {dest_rel}/{GENERATED_DIR})");
+    run_tool(
+        Command::new("aeneas")
+            .args(["-backend", "lean", "-dest", utf8(&dest)?])
+            .args(["-subdir", GENERATED_DIR, "-namespace", namespace])
+            .args(flags)
+            .arg("-no-progress-bar")
+            .arg(utf8(llbc)?)
+            .current_dir(workspace),
+        "aeneas",
+    )?;
+    Ok(())
+}
+
+fn utf8(path: &Path) -> Result<&str, String> {
+    path.to_str()
+        .ok_or_else(|| format!("non UTF-8 path {}", path.display()))
 }
 
 /// Runs a tool, echoes its output, and returns it; fails on a non-zero exit.
@@ -118,7 +158,7 @@ fn run_tool(cmd: &mut Command, label: &str) -> Result<String, String> {
 }
 
 /// The translation is the one expected file, with no `sorry` and no axiom.
-fn check_generated(generated: &Path) -> Result<(), String> {
+fn check_generated(generated: &Path, expected: &str) -> Result<(), String> {
     let entries =
         fs::read_dir(generated).map_err(|e| format!("read {}: {e}", generated.display()))?;
     let mut names = Vec::new();
@@ -127,13 +167,13 @@ fn check_generated(generated: &Path) -> Result<(), String> {
         names.push(entry.file_name().to_string_lossy().into_owned());
     }
     names.sort();
-    if names != [GENERATED_FILE] {
+    if names != [expected] {
         return Err(format!(
-            "aeneas wrote {names:?} into {}; expected only {GENERATED_FILE} (other files are templates for items it could not translate)",
+            "aeneas wrote {names:?} into {}; expected only {expected} (other files are templates for items it could not translate)",
             generated.display()
         ));
     }
-    let path = generated.join(GENERATED_FILE);
+    let path = generated.join(expected);
     let text = fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
     check_translation(&text).map_err(|e| format!("{}: {e}", path.display()))
 }

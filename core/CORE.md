@@ -165,7 +165,7 @@ Subsumption `T ≼ T'` is the least relation with:
 - `list(T) ≼ list(T')` when `T ≼ T'`;
 - `inst(D̄) ≼ inst(D̄')` when `D̄ ⊆ D̄'`.
 
-A construct that needs one type for several terms (the branches of a `choose`, the elements of a list literal, the operands of `++`, the ends of a range) types them at a common type by subsumption: terms of different origins meet at `several`. A `·` term and a `one(π)` term therefore meet at `several`, never at `one(π)`: a value at `one(π)` has the owner `π` evaluates to (7.13), and a `·` value has none.
+A construct that needs one type for several terms (the branches of a `choose`, the elements of a list literal, the operands of `++`, the ends of a range) types them at a common type by subsumption: terms of different origins meet at `several`. A `·` term and a `one(π)` term therefore meet at `several`, never at `one(π)`: a value at `one(π)` has the owner `π` evaluates to (7.13), and a `·` value has none. This replaces the join `· ⊔ o = o` of the origins design: under it a `·` value could reach `e as u` at `one(π)` with no owner, and no scale.
 
 ### 4.3 Well-formed types
 
@@ -316,11 +316,7 @@ This is the only cycle check. Reference cycles between data, between rules, thro
 **Application.** `f[n](x̄ = ē; z̄ = κ̄) with ?ḡ := ē' : inst([f])` when:
 
 - `x̄` and `z̄` are distinct parameters of `f`;
-- each argument `eᵢ` has type `θ(T_{xᵢ})`, where `θ` maps the callee's origins into the caller:
-  - `·` and `several` stay;
-  - `one(p.l̄)` with `p` a parameter of `f` bound in `x̄` to an argument `a` that is a path becomes `one(a.l̄)`, the segments of `a` and `l̄` keeping their definition sets.
-
-  `θ(T_{xᵢ})` is not defined when it meets any other origin `one(π)`, or when the result is not well formed in `Γ` (4.3). Then `eᵢ` must be a veto term: a parameter whose type has such an origin is bound by a literal argument `κ` or left open;
+- each argument `eᵢ` has type `T_{xᵢ}`, and `T_{xᵢ}` has no origin `one(π)`: a parameter whose type has such an origin is bound by a literal argument `κ` or left open;
 - each `κⱼ` is a literal `n u`, or a range `range(n₁ u₁, n₂ u₂)`, of units of a dynamic family `F`, and `T_{zⱼ}` is `measure(F, one(π))`, respectively `range(measure(F, one(π)))`, for a path `π` of `f`'s scope (`π = self` when `owner(F) = f`);
 - each `e'ₖ : T_{gₖ}`.
 
@@ -397,7 +393,7 @@ A cycle is a violation of the ranking premise (6.2).
 
 ### 7.1 Frames, instances, thunks and fuel
 
-- A **thunk** is a ready outcome, or a term with the frame it is evaluated in. Forcing a thunk gives the outcome of its term in its frame.
+- A **thunk** is a ready value, or a term with the frame it is evaluated in. Forcing a thunk gives `val(v)` for a ready value `v`, and otherwise the outcome of its term in its frame.
 - An **implicit binding** binds an implicit `g` to a thunk, or to the marker `root`, which stands for the root binding of `g` (7.2).
 - An **instance** `inst(f, p, A, E)` has a definition `f`, a path `p`, its bound parameters `A` (each a thunk, or a literal argument `κ`), and the implicit bindings `E` it received: its application's bindings, as thunks in the caller's frame, before the caller's bindings.
 - A **frame** `Φ = (i, E, B, p)` has an instance `i`, implicit bindings `E`, element bindings `B` and a path `p`. The **instance frame** of `i = inst(f, p, A, E)` is `(i, E_f ++ E, [], p)`, where `E_f` binds each provider `?g := e` of `f` to the thunk of `e` in the frame `(i, E, [], p)`.
@@ -509,7 +505,7 @@ A parameter `x : T := e_d refine φ` of `f`, read in instance `i = inst(f, p, A,
 - a row count `n` for `list(inst([d]))`: `list(ℓ₁ … ℓₙ)` with `ℓⱼ` the ready value `inst(d, k ++ [j], [], E(Φᵢ))`, where `E(Φᵢ)` are the implicit bindings of `Φᵢ`;
 - a request value of any other form for `T`: `stuck` (7.3).
 
-**Refinement** of an outcome `out_v` by `φ = (y. c₁, m₁) … (y. cₙ, mₙ)` with failure kind `fk`: if `out_v` is a veto, the result is `out_v`. If `out_v = val(v)`, walk the predicates as a strict operator (7.4) whose operands are the checks `checkᵢ`: `cᵢ` evaluated in `Φᵢ` with `y` bound to the ready `val(v)`, where `val(bool(false))` becomes `veto(fk(mᵢ))`. The first non-missing veto stops the walk, missing vetoes accumulate, and when every check is `val(bool(true))` the result is `val(v)`.
+**Refinement** of an outcome `out_v` by `φ = (y. c₁, m₁) … (y. cₙ, mₙ)` with failure kind `fk`: if `out_v` is a veto, the result is `out_v`. If `out_v = val(v)`, walk the predicates as a strict operator (7.4) whose operands are the checks `checkᵢ`: `cᵢ` evaluated in `Φᵢ` with `y` bound to the ready value `v`, where `val(bool(false))` becomes `veto(fk(mᵢ))`. The first non-missing veto stops the walk, missing vetoes accumulate, and when every check is `val(bool(true))` the result is `val(v)`.
 
 ### 7.9 Reads, projection and application
 
@@ -572,7 +568,7 @@ Value typing is relative to a frame, because an origin `one(π)` names a path of
 
 An outcome has type `T` at `Φ` when it is `val(v)` with `Φ ⊨ v : T`, or any `veto(r)`.
 
-A thunk has type `T` at `Φ` when it is a ready outcome of type `T` at `Φ`, or a veto term with any frame, or a term `e` with a frame `Φ'` that is well typed for a scope `Γ'`, with `Γ' ⊢ e : T'` and `T'` at `Φ'` **transported** to `T` at `Φ`. Transport `T' @ Φ' ⊑ T @ Φ` holds when `T'` and `T` have the same structure, `inst(D̄')` against `inst(D̄)` with `D̄' ⊆ D̄`, and each origin `o'` of `T'` against the origin `o` at the same position of `T`: `o = several`; or `o = o' = ·`; or `o = one(π)`, `o' = one(π')`, and `π` in `Φ` and `π'` in `Φ'` have the same outcome `val(inst(w))`.
+A thunk has type `T` at `Φ` when it is a ready value `v` with `Φ ⊨ v : T`, or a term `e` with a frame `Φ'` that is well typed for a scope `Γ'`, with `Γ' ⊢ e : T'` and `T'` at `Φ'` **transported** to `T` at `Φ`. Transport `T' @ Φ' ⊑ T @ Φ` holds when `T'` and `T` have the same structure, `inst(D̄')` against `inst(D̄)` with `D̄' ⊆ D̄`, and each origin `o'` of `T'` against the origin `o` at the same position of `T`: `o = several`; or `o = o' = ·`; or `o = one(π)`, `o' = one(π')`, and `π` in `Φ` and `π'` in `Φ'` have the same outcome `val(inst(w))`.
 
 An instance `inst(f, p, A, E)` is **well typed** when every argument thunk in `A` binding a parameter `x` has type `T_x` at the instance frame of the instance, every literal argument in `A` is one the Application rule admits for its parameter, and every implicit binding in `E` is well typed. An implicit binding of `g` is well typed when it is `root`, or a thunk of `g`'s declared type at any frame (that type has origins `·` and `several` only, 4.3).
 
@@ -733,7 +729,7 @@ An argument that is the analysis of an occurrence contributes that occurrence; a
   6. missing: `mk(veto(missing({k})), {k}, {k})`.
 
   `refine(a)` is `a` when `a` vetoes or `φ` is empty, and otherwise `dependent(a, strict(check₁ … checkₙ, ↦ val(v)))`, where `checkᵢ` is the analysis of `cᵢ`, except that a condition with outcome `val(bool(false))` and open keys `Kᵢ` becomes `(veto(fk(mᵢ)), Kᵢ, Kᵢ)`.
-- A result, an element binder, an implicit read: the analysis of the bound term in its frame. For the binding `root`: the analysis of the root binding term in `Φ₀`, and `settled(date(t))` for `instant`. For a ready thunk: `settled(v)` for a ready `val(v)`, and `fixed(r)` for a ready `veto(r)`.
+- A result, an element binder, an implicit read: the analysis of the bound term in its frame. For the binding `root`: the analysis of the root binding term in `Φ₀`, and `settled(date(t))` for `instant`. For a ready thunk `v`: `settled(v)`.
 - `e.l`: `dependent(e, field)`, the field's analysis in the instance's frame.
 - `prim(op, ē, ρ)`: `strict(ē, f)`; for `fresh(G, r.l̄)`, `dependent(π, strict(ē, f))` with `π = r.l̄`.
 - `e as u`, `e in u`: `dependent(e, scale)`.

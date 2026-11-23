@@ -1621,14 +1621,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "lemma-oracle"
-version = "0.11.4"
-dependencies = [
- "lemma-core",
- "serde_json",
-]
-
-[[package]]
 name = "lemma_hex"
 version = "0.11.4"
 dependencies = [

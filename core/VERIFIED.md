@@ -138,8 +138,7 @@ the pinned Aeneas flake input, Lean from `elan` with the version in
    precommit step, and `lemma-ir` with the combinators, with proof 1.
 2. Program representation and checker, with proof 2.
 3. Evaluator and request evaluation, with proof 3. `lemma-core` switches to
-   `lemma-ir`; the oracle (`oracle/`) is retired once proof 3 covers every
-   construct it generates.
+   `lemma-ir`.
 4. Primitives, with proof 4.
 5. The surface model and the elaborator, with proof 5.
 

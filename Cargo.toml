@@ -8,7 +8,6 @@ members = [
     "core",
     "core/ir",
     "compare",
-    "oracle",
     "engine/packages/hex/native/lemma_hex",
     "openapi",
 ]

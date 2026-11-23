@@ -15,7 +15,7 @@ Status: steps 1 to 4 and 6 done (`CORE.md` 8.1, `core/src/approx.rs`); step 5 (L
 - `^` with a result that is not rational falls back to `rust_decimal` (`rational_operation_with_fallback`, `approximate_rational_operation`): both operands become `Decimal` (28 digits, about 7.9e28 at most), the library computes `sqrt` or `checked_powd`, and the result becomes ℚ again.
 - Consequences: the digits depend on the pinned `rust_decimal` version; the veto boundary is `Decimal` overflow, narrower than the 2^15-bit limit; operands are rounded to 28 digits before the power; the tests only check agreement to about 1e-27.
 - `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `log` and `exp` are listed in `CORE.md` 8 but have no `Op` in `term.rs`; `elaborate.rs` has a `todo!` for them.
-- Lean: scalars are abstract. `PrimSound`, `PrimFlat` and `Prim.Ordered` are hypotheses; no primitive is translated yet (`VERIFIED.md`, proof 4). `Oracle.lean` implements `+`, `-`, `*`, `/` and comparisons over exact rationals for numbers only.
+- Lean: scalars are abstract. `PrimSound`, `PrimFlat` and `Prim.Ordered` are hypotheses; no primitive is translated yet (`VERIFIED.md`, proof 4).
 
 ## Current state (`core/src`)
 
@@ -30,8 +30,8 @@ Status: steps 1 to 4 and 6 done (`CORE.md` 8.1, `core/src/approx.rs`); step 5 (L
 1. Done. Specify the approximation in `CORE.md` 8 as a function on ℚ: fixed algorithm in rational and big-integer arithmetic, fixed result scale (28 decimal digits), fixed rounding rule (correct rounding, an exact half away from zero as `round` does), stated domain and veto conditions.
 2. Done. State the veto boundary as the 2^15-bit limit on the exact operands and result, so the approximate path never vetoes earlier than exact arithmetic.
 3. Done. Implement it in `core/src` on `RationalInteger` and `BigInt`. Remove `rust_decimal` from the evaluation path; it may stay for literal parsing and output.
-4. Done for Rust; the Lean oracle check waits for step 5. Golden values: a fixed table of inputs and exact outputs, checked by Rust tests and by the Lean oracle. Include the boundaries: exactly representable results, ties, operands beyond `Decimal` range, the bit limit, negative bases.
-5. Model the function in Lean as a primitive that meets `PrimSound`, and extend `Oracle.lean` to `mod`, `^` and rounding. Determinism then follows from it being a function.
+4. Done. Golden values: a fixed table of inputs and exact outputs, checked by Rust tests. Include the boundaries: exactly representable results, ties, operands beyond `Decimal` range, the bit limit, negative bases.
+5. Model the function in Lean as a primitive that meets `PrimSound`, with the Rust primitive translated by Aeneas and proven equal to it (`VERIFIED.md`, proof 4). Determinism then follows from it being a function.
 6. Done. Specify the same way, then implement, `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `log` and `exp`, and replace the `todo!` in `elaborate.rs`.
 
 ## Sequencing

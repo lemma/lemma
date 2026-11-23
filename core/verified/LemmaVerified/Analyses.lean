@@ -37,8 +37,26 @@ theorem rational_clone_eq (r : rationals.Rational) :
     rationals.Rational.Insts.CoreCloneClone.clone r = ok r := by
   simp [rationals.Rational.Insts.CoreCloneClone.clone, natural_clone_eq, lift]
 
+theorem item_clone (v : Item) : Item.Insts.CoreCloneClone.clone v = ok v := by
+  cases v <;> simp [Item.Insts.CoreCloneClone.clone, rational_clone_eq, lift]
+
+theorem element_clone (v : Element) : Element.Insts.CoreCloneClone.clone v = ok v := by
+  cases v <;> simp [Element.Insts.CoreCloneClone.clone, item_clone,
+    Place.Insts.CoreCloneClone.clone]
+
+theorem elements_clone (v : alloc.vec.Vec Element) :
+    alloc.vec.CloneVec.clone Element.Insts.CoreCloneClone v = ok v := vec_clone element_clone v
+
 theorem value_clone (v : Value) : Value.Insts.CoreCloneClone.clone v = ok v := by
-  cases v <;> simp [Value.Insts.CoreCloneClone.clone, rational_clone_eq, lift]
+  cases v <;> simp [Value.Insts.CoreCloneClone.clone, item_clone, elements_clone]
+
+@[step]
+theorem item_clone_spec (v : Item) :
+    Item.Insts.CoreCloneClone.clone v ⦃ v' => v' = v ⦄ := by simp [item_clone]
+
+@[step]
+theorem element_clone_spec (v : Element) :
+    Element.Insts.CoreCloneClone.clone v ⦃ v' => v' = v ⦄ := by simp [element_clone]
 
 @[step]
 theorem value_clone_spec (v : Value) :
@@ -167,7 +185,7 @@ theorem can_yield_spec (a : Analysis) :
     simp_all [reading, out, Reading.CanYield, Reading.isValue, keys_eq_empty]
 
 /-- An outcome that is a boolean or a veto. -/
-def IsBoolean (o : Outcome) : Prop := ∀ v, o = .Value v → ∃ b, v = .Boolean b
+def IsBoolean (o : Outcome) : Prop := ∀ v, o = .Value v → ∃ b, v = .Item (.Boolean b)
 
 /-- The state of a strict operator after its operands so far. -/
 structure StrictState (U : Universe) (ops : List Reading) (s : analyses.Strict) : Prop where
@@ -356,13 +374,16 @@ theorem branch_outcome_spec (U : Universe) (c b d : Analysis) (hc : Wf U c) (hb 
   cases o with
   | Value v =>
     cases v with
-    | Boolean v =>
-      cases v
-      · simpa [outcome_clone, reading, out, val] using hd.outcome
-      · simpa [outcome_clone, reading, out, val] using hb.outcome
-    | Number r => simpa [outcome_clone, reading, out, val] using hd.outcome
-    | Instance i => simpa [outcome_clone, reading, out, val] using hd.outcome
-    | Ratio r => simpa [outcome_clone, reading, out, val] using hd.outcome
+    | Item v =>
+      cases v with
+      | Boolean v =>
+        cases v
+        · simpa [outcome_clone, reading, out, val, item] using hd.outcome
+        · simpa [outcome_clone, reading, out, val, item] using hb.outcome
+      | Number r => simpa [outcome_clone, reading, out, val, item] using hd.outcome
+      | Instance i => simpa [outcome_clone, reading, out, val, item] using hd.outcome
+      | Ratio r => simpa [outcome_clone, reading, out, val, item] using hd.outcome
+    | List es => simpa [outcome_clone, reading, out, val] using hd.outcome
   | Veto r => simpa [reason_clone, reading, out] using hc.outcome
 
 open Classical in
@@ -437,7 +458,10 @@ theorem is_boolean_spec (o : Outcome) (b : Bool) :
     analyses.is_boolean o b ⦃ r => r = true ↔ out o = .value (.boolean b) ⦄ := by
   unfold analyses.is_boolean
   cases o with
-  | Value v => cases v <;> simp [out, val]
+  | Value v =>
+    cases v with
+    | Item v => cases v <;> simp [out, val, item]
+    | List es => simp [out, val]
   | Veto r => simp [out]
 
 /-- The analysis of the entry at an index. -/
@@ -635,14 +659,14 @@ theorem junction_analysis_spec (U : Universe) (hU : U.card ≤ Usize.max) (β : 
   step with hall as ⟨j, hj⟩
   have hout : analyses.junction_outcome β j.absorbed j.veto ⦃ o => WfOutcome U o ∧
       IsBoolean o ∧ out o = junctionOut β (readingsOf es.val rs.val) ⦄ := by
-    unfold analyses.junction_outcome junctionOut
+    unfold analyses.junction_outcome junctionOut analyses.boolean
     split_ifs with h1 h2 h2
-    · simp [out, val, WfOutcome, IsBoolean]
+    · simp [out, val, item, WfOutcome, IsBoolean]
     · exact absurd (hj.absorbed.mp h1) h2
     · exact absurd (hj.absorbed.mpr h2) h1
     · rw [← hj.veto]
       cases hv : j.veto with
-      | none => simp [out, val, WfOutcome, IsBoolean]
+      | none => simp [out, val, item, WfOutcome, IsBoolean]
       | some r => simpa [out, IsBoolean] using hj.wf r hv
   step with hout as ⟨o, how, hob, hoe⟩
   have hne : Bounded U (alloc.vec.Vec.new Place).val := by simpa using Bounded.nil U
@@ -675,12 +699,15 @@ theorem is_untrue_spec (o : Outcome) :
     analyses.is_untrue o ⦃ b => b = true ↔ ∃ v, out o = .value v ∧ v ≠ .boolean true ⦄ := by
   unfold analyses.is_untrue
   cases o with
-  | Value v => cases v <;> simp [out, val]
+  | Value v =>
+    cases v with
+    | Item v => cases v <;> simp [out, val, item]
+    | List es => simp [out, val]
   | Veto r => simp [out]
 
 theorem probe_spec (U : Universe) (a : Analysis) (ha : Wf U a) :
     analyses.probe a ⦃ r => Wf U r ∧ IsBoolean r.outcome ∧ reading r = Rules.probe (reading a) ⦄ := by
-  unfold analyses.probe
+  unfold analyses.probe analyses.boolean
   have hne : Bounded U (alloc.vec.Vec.new Place).val := by simpa using Bounded.nil U
   step as ⟨b, hb⟩
   step as ⟨K, hK⟩
@@ -689,12 +716,12 @@ theorem probe_spec (U : Universe) (a : Analysis) (ha : Wf U a) :
   cases ho : a.outcome with
   | Value v =>
     have : b = true := hb.mpr ⟨_, by rw [ho]; rfl⟩
-    simp [reading, out, val, keys_nil, Rules.probe, ho, this]
+    simp [reading, out, val, item, keys_nil, Rules.probe, ho, this]
   | Veto r =>
     have : b = false := by
       rw [← Bool.not_eq_true, hb, ho]
       simp [out]
-    simp [reading, out, val, keys_nil, Rules.probe, ho, this]
+    simp [reading, out, val, item, keys_nil, Rules.probe, ho, this]
 
 @[step]
 theorem dependent_spec (U : Universe) (hU : U.card ≤ Usize.max) (a b : Analysis) (ha : Wf U a)

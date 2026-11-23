@@ -182,7 +182,7 @@ theorem scales_read (hs : Setting plan request owners) (hok : TableIs plan reque
       e.analysis.outcome = .Value v) (scalePlaces plan.program d family units.val w) values.val) :
     ScalesOk plan.program family
       ⟨alloc.vec.Vec.deref plan.program.families, family, units, values⟩ where
-  families := rfl
+  families := deref_val _
   ofFamily := rfl
   typed _ hf := (premises_family hs.premises hf).2.2
   length := by

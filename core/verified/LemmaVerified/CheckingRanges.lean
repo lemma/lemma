@@ -12,7 +12,7 @@ open programs Rules
 /-! ## Ranges (6.3) -/
 
 /-- What is checked of one operand. -/
-theorem one_spec (es : Slice Usize) {f : Result Bool} {P : Usize → Prop}
+theorem lone_spec (es : Slice Usize) {f : Result Bool} {P : Usize → Prop}
     (hf : ∀ a, es.val = [a] → f ⦃ r => r = true ↔ P a ⦄) :
     (if Slice.len es = 1#usize then f else ok false)
       ⦃ r => r = true ↔ ∃ a, es.val = [a] ∧ P a ⦄ := by
@@ -85,7 +85,7 @@ theorem all_ends_spec (p : Program) (es : Slice Usize) (T : Ty) :
 /-- 6.3: `lower` and `upper`. -/
 theorem end_of_typed_spec (p : Program) (es : Slice Usize) (T : Ty) :
     checking.end_of_typed p es T ⦃ r => r = true ↔ EndTyped p es.val T ⦄ := by
-  refine one_spec es fun a ha => ?_
+  refine lone_spec es fun a ha => ?_
   rw [index_only ha, bind_ok]
   refine spec_mono (at_spec p.terms a fun node _ => ends_fit_spec node.ty T) fun r hr => ?_
   rw [hr, HasRange]
@@ -204,7 +204,7 @@ theorem shift_typed_spec (p : Program) (es : Slice Usize) (kind : FamilyKind) (T
 /-- 8.2: the calendar year, month or week of a date. -/
 theorem calendar_typed_spec (p : Program) (es : Slice Usize) (T : Ty) :
     checking.calendar_typed p es T ⦃ r => r = true ↔ CalendarTyped p es.val T ⦄ := by
-  refine one_spec es fun a ha => ?_
+  refine lone_spec es fun a ha => ?_
   rw [index_only ha, bind_ok]
   refine and_spec (has_kind_spec p a _) fun _ => ?_
   refine spec_mono (has_ends_spec T .Date) fun r hr => ?_
@@ -418,7 +418,7 @@ theorem is_date_range_spec (p : Program) (e : Usize) :
 theorem span_typed_spec (p : Program) (es : Slice Usize) (owner : Option Usize)
     (kind : FamilyKind) (m : MeasureType) : checking.span_typed p es owner kind m
       ⦃ b => b = true ↔ SpanTyped p es.val owner kind m ⦄ := by
-  refine spec_mono (one_spec es (P := fun e => HasRange p e (fun x => x = .Date) ∧
+  refine spec_mono (lone_spec es (P := fun e => HasRange p e (fun x => x = .Date) ∧
     FamilyIs p m.family kind ∧ OriginOf p owner m.owned) fun a ha => ?_) fun r hr => ?_
   · rw [index_only ha, bind_ok]
     exact and_spec (is_date_range_spec p a) fun _ =>

@@ -279,11 +279,35 @@ fn check_outlets(program: &Program, mut checked: Checked) -> Checked {
     checked
 }
 
-/// The greatest number of terms, of parameters or of results of a program (6.6).
+/// The greatest number of terms, of parameters or of results of a program, and of operands or
+/// of branches of a term (6.6).
 pub const SIZE: usize = 1_048_576;
 
+fn is_term_sized(term: &Term) -> bool {
+    match term {
+        Term::Boolean(_) => true,
+        Term::Parameter(_) => true,
+        Term::Primitive(_, operands) => operands.len() <= SIZE,
+        Term::Choose(_, branches) => branches.len() <= SIZE,
+        Term::Veto(_, _) => true,
+    }
+}
+
+fn are_terms_sized(terms: &[Term]) -> bool {
+    let mut sized = true;
+    let mut e = 0;
+    while e < terms.len() && sized {
+        sized = is_term_sized(&terms[e]);
+        e += 1;
+    }
+    sized
+}
+
 fn is_sized(program: &Program) -> bool {
-    program.terms.len() <= SIZE && program.parameters.len() <= SIZE && program.outlets.len() <= SIZE
+    program.terms.len() <= SIZE
+        && program.parameters.len() <= SIZE
+        && program.outlets.len() <= SIZE
+        && are_terms_sized(&program.terms)
 }
 
 /// Every rejection of a program that is not too large.

@@ -806,13 +806,64 @@ theorem reported_steps (hs : Sized p) {r : Rejection} :
     · exact .steps h
 
 @[step]
+theorem is_term_sized_spec (t : Term) :
+    planning.is_term_sized t ⦃ b => b = true ↔ width t ≤ 1048576 ⦄ := by
+  unfold planning.is_term_sized planning.SIZE
+  cases t with
+  | Primitive op es =>
+    simp only [spec_ok, decide_eq_true_eq, width]
+    constructor <;> intro h <;> scalar_tac
+  | Choose d bs =>
+    simp only [spec_ok, decide_eq_true_eq, width]
+    constructor <;> intro h <;> scalar_tac
+  | _ => simp [width]
+
+@[step]
+theorem are_terms_sized_spec (ts : Slice Term) :
+    planning.are_terms_sized ts ⦃ b => b = true ↔ ∀ t ∈ ts.val, width t ≤ 1048576 ⦄ := by
+  unfold planning.are_terms_sized planning.are_terms_sized_loop
+  apply loop.spec_decr_nat
+    (measure := fun (q : Bool × Usize) => ts.val.length - q.2.val)
+    (inv := fun q => q.2.val ≤ ts.val.length ∧
+      (q.1 = true ↔ ∀ t ∈ ts.val.take q.2.val, width t ≤ 1048576))
+  · rintro ⟨b, i⟩ ⟨hi, h⟩
+    unfold planning.are_terms_sized_loop.body
+    simp only at hi h ⊢
+    have hsub : ∀ {n}, (∀ t ∈ ts.val, width t ≤ 1048576) →
+        ∀ t ∈ ts.val.take n, width t ≤ 1048576 :=
+      fun hx t ht => hx t (List.mem_of_mem_take ht)
+    split_ifs with hc hb
+    · have hi' : i.val < ts.val.length := by scalar_tac
+      step as ⟨t, ht⟩
+      step as ⟨b', hb'⟩
+      step as ⟨i', hi''⟩
+      refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+      rw [hb', hi'', List.take_succ_eq_append_getElem hi', ← ht]
+      have := h.mp hb
+      simp only [List.mem_append, List.mem_singleton]
+      constructor
+      · rintro hw x (hx | rfl)
+        · exact this x hx
+        · exact hw
+      · intro hx; exact hx t (.inr rfl)
+    · simp only [spec_ok]
+      constructor
+      · intro hx; exact absurd hx hb
+      · intro hx; exact h.mpr (hsub hx)
+    · have : i.val = ts.val.length := by scalar_tac
+      simpa [this] using h
+  · simp
+
+@[step]
 theorem is_sized_spec : planning.is_sized p ⦃ b => b = true ↔ Sized p ⦄ := by
   unfold planning.is_sized planning.SIZE
   step*
-  · simp only [decide_eq_true_eq]
-    constructor
-    · intro h; exact ⟨by scalar_tac, by scalar_tac, by scalar_tac⟩
-    · intro h; have := h.outlets; scalar_tac
+  · constructor
+    · intro h
+      exact ⟨by scalar_tac, by scalar_tac, by scalar_tac, by simp_all⟩
+    · intro h; have := h.widths; simp_all
+  · simp only [Bool.false_eq_true, false_iff]
+    intro h; have := h.outlets; scalar_tac
   · simp only [Bool.false_eq_true, false_iff]
     intro h; have := h.parameters; scalar_tac
   · simp only [Bool.false_eq_true, false_iff]

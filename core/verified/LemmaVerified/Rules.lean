@@ -142,15 +142,15 @@ noncomputable def branch (c b d : Reading) : Reading :=
 
 /-! ## Answers (7.1) -/
 
-/-- The analysis of a place in an answer. -/
-noncomputable def at' (answer : Answer) (p : Place) : Reading :=
-  match answer.entries.val.find? (fun e => e.place = p) with
+/-- The analysis of a place among entries. -/
+noncomputable def analysisAt (entries : List Entry) (p : Place) : Reading :=
+  match entries.find? (fun e => e.place = p) with
   | some e => reading e.analysis
   | none => fixed (.missing ∅)
 
-/-- What an entry reads, as places with their demand. -/
-def readPlaces (answer : Answer) (e : Entry) : List (Option Place × Bool) :=
-  e.reads.val.map fun r => ((answer.entries.val[r.entry.val]?).map (·.place), r.demanded)
+/-- Entries read, as places with their demand. -/
+def readPlaces (entries : List Entry) (reads : List Read) : List (Option Place × Bool) :=
+  reads.map fun r => ((entries[r.entry.val]?).map (·.place), r.demanded)
 
 /-! ## The rules of the terms (7 and 10.3)
 
@@ -226,8 +226,8 @@ structure IsAnswer (program : Program) (request : Request) (answer : Answer) : P
     r.entry.val < i
   /-- Every entry is what the rule of its term gives. -/
   ruled : ∀ e ∈ answer.entries.val, ∃ t, program.terms.val[e.place.term.val]? = some t ∧
-    ∃ reads, readPlaces answer e = reads.map (fun r => (some r.1, r.2)) ∧
-      Rule request (at' answer) e.place.frame (reading e.analysis) reads t
+    ∃ reads, readPlaces answer.entries.val e.reads.val = reads.map (fun r => (some r.1, r.2)) ∧
+      Rule request (analysisAt answer.entries.val) e.place.frame (reading e.analysis) reads t
   /-- Every result has an entry. -/
   outlets : answer.outlets.val.length = program.outlets.val.length ∧
     ∀ (i : Nat) (o : Outlet), program.outlets.val[i]? = some o → ∃ n : Usize, answer.outlets.val[i]? = some n ∧
@@ -287,11 +287,18 @@ inductive Fails (p : Program) (limits : Limits) : Site → Premise → Prop
       Fails p limits (.Outlet i) .Declared
   | steps : ¬ bound p ≤ limits.steps.val → Fails p limits .Program .Steps
 
+/-- 6.6: the number of operands or of branches of a term. -/
+def width : Term → Nat
+  | .Primitive _ es => es.val.length
+  | .Choose _ bs => bs.val.length
+  | _ => 0
+
 /-- 6.6: the program is not larger than a program can be. -/
 structure Sized (p : Program) : Prop where
   terms : p.terms.val.length ≤ 1048576
   parameters : p.parameters.val.length ≤ 1048576
   outlets : p.outlets.val.length ≤ 1048576
+  widths : ∀ t ∈ p.terms.val, width t ≤ 1048576
 
 open Classical in
 /-- What `plan` reports: the premises that fail, or only the size of a program that is too

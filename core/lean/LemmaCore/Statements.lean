@@ -106,9 +106,9 @@ inductive DemandsScale (pr : Prim C) (P : Program C) (σ : Request C) :
       Evals pr P σ Φ e (.val (.meas q u.fam w)) →
       DemandsScale pr P σ Φ (.inUnit e u) u.fam u.idx w
   | litArg {Φ : Frame C} {x : Label} {d : Def C} {p : Param C} {κ : LitArg} {F : FamId}
-      {π : Path} {u : UnitIdx} {j : Inst C} :
+      {U : List UnitIdx} {π : Path} {u : UnitIdx} {j : Inst C} :
       P.def? Φ.inst.def_ = some d → d.param? x = some p → Φ.inst.args.lookup x = some (.lit κ) →
-      F ∈ p.ty.families → Origin.one π ∈ p.ty.origins → u ∈ κ.units →
+      (F, U, Origin.one π) ∈ p.ty.measures → u ∈ κ.units →
       PathOut (Evals pr P σ) (Φ.inst.frame d) π (.val (.inst j)) →
       DemandsScale pr P σ Φ (.param x) F u (some j)
   | request {Φ : Frame C} {x : Label} {d : Def C} {p : Param C} {rv : ReqVal C} {F : FamId}
@@ -158,14 +158,14 @@ def Occ.readValues (o : Occ C) : List (Value C) :=
 
 /-- The measure values that the rule of an entry of one of the forms of theorem 6 reads
 are of one family (`CORE.md` 12, theorem 6): the operands of `prim` with
-`op ∈ { add, sub, lt, le, gt, ge, is }`, the ends of `range`, the value and the range ends
+`op ∈ { add, sub, lt, le, gt, ge, is, round, floor, ceil }`, the ends of `range`, the value and the range ends
 of `member`, the bodies of `sum`, the keys of `sort`, and the operand of `e in u`, of the
 family of `u`. The other values these rules read (a list, an owner instance, a scale) are
 not measures. -/
 def DimOK (o : Occ C) : Prop :=
   match o.e with
   | .prim op _ _ =>
-      [Op.add, .sub, .lt, .le, .gt, .ge, .is].contains op = true →
+      [Op.add, .sub, .lt, .le, .gt, .ge, .is, .round, .floor, .ceil].contains op = true →
         ∀ u ∈ o.readValues, ∀ v ∈ o.readValues, SameFamily u v
   | .range _ _ | .member _ _ | .sum .. | .sort .. =>
       ∀ u ∈ o.readValues, ∀ v ∈ o.readValues, SameFamily u v

@@ -160,12 +160,12 @@ The **ordered types** are `scalar(number)`, `scalar(ratio)`, `scalar(date)`, `sc
 
 Origins are ordered by `o ≼ o` and `o ≼ several`. In particular `·` and `one(π)` are not related: a value of origin `·` has no owner, and a value of origin `one(π)` has the owner `π` evaluates to. A `·` operand still fits a `keep` at origin `one(π)` (6.3): it needs no instance, so it cannot disagree with `π`'s scales. That is a premise of the `keep` rows, not a subsumption.
 
-Unit sets are ordered by inclusion, reversed: a type that makes more units available is more specific, and subsumption forgets units.
+Unit sets are ordered by inclusion, reversed: a type that makes more units available is more specific, and subsumption forgets units. A typing judgment holds only for a well-formed type (6.3), so a type reached by subsumption has a non-empty unit set, holding a literal unit at `·` or `several` (4.3); a common type below is a well-formed one.
 
 Subsumption `T ≼ T'` is the least relation with:
 
 - `T ≼ T`;
-- `measure(F, U, o) ≼ measure(F, U', o')` when `U'` is a non-empty subset of `U`, holding a literal unit when `o'` is `·` or `several` (4.3), and `o ≼ o'`, and `range(measure(F, U, o)) ≼ range(measure(F, U', o'))` likewise;
+- `measure(F, U, o) ≼ measure(F, U', o')` when `U' ⊆ U` and `o ≼ o'`, and `range(measure(F, U, o)) ≼ range(measure(F, U', o'))` likewise;
 - `list(T) ≼ list(T')` when `T ≼ T'`;
 - `inst(D̄) ≼ inst(D̄')` when `D̄ ⊆ D̄'`.
 
@@ -805,7 +805,7 @@ Stated for an accepted program `P` (6.5), a well-formed request `σ` (`ReqOK`, 7
    - For `r = missing(K)`: there is a non-empty set of occurrences in `demanded(Φ, e)`, each a site of `missing` (3.2), whose keys union to exactly `K`. `K` is non-empty, and every key in `K` is unprovided and belongs to a required parameter.
    - For any other `r`: there is an occurrence in `demanded(Φ, e)` that is one of the sites of 3.2 and has exactly the reason `r`.
 5. **Explanation faithfulness.** For a defined occurrence `(Φ, e)`, every outcome attached to an occurrence of `demanded(Φ, e)` is the outcome of that occurrence.
-6. **Dimension soundness.** Let `(Φ, e)` be as in theorem 1. In every entry of `analyzed(Φ, e)` of one of the forms below, the measure values the entry's rule reads are of one family `F`: the operand values of `prim(op, ē, ρ)` with `op ∈ { add, sub, lt, le, gt, ge, is }`; the two end values of `range(e₁, e₂)`; the value and the range ends of `member(e, e')`; the body values of `sum`; the key values of `sort`; and the operand value of `e in u`, whose family is the family of `u`. The two ends of every range value of measures are of one family. It is a corollary of theorem 1: each of these forms is typed only with measure operands of one family (6.3), and value typing (7.13) gives each value the family of its type.
+6. **Dimension soundness.** Let `(Φ, e)` be as in theorem 1. In every entry of `analyzed(Φ, e)` of one of the forms below, the measure values the entry's rule reads are of one family `F`: the operand values of `prim(op, ē, ρ)` with `op ∈ { add, sub, lt, le, gt, ge, is, round, floor, ceil }`; the two end values of `range(e₁, e₂)`; the value and the range ends of `member(e, e')`; the body values of `sum`; the key values of `sort`; and the operand value of `e in u`, whose family is the family of `u`. The two ends of every range value of measures are of one family. It is a corollary of theorem 1: each of these forms is typed only with measure operands of one family (6.3), and value typing (7.13) gives each value the family of its type.
 7. **Stability and intake.** Let `σ'` extend `σ` with values for keys that `σ` does not provide and such that every parameter that constrains the key (7.2) is required (5.1), with `σ'` well formed, and let `(Φ, e)` be reachable under `σ` and under `σ'`, with `Φ` well typed for `Γ` and `Γ ⊢ e : T`, and defined under both (every root result is, by theorem 2). By theorem 1 its result under each is an analysis.
    - If `open(Φ, e)` is empty under `σ`, `e` has the same outcome under `σ'`.
    - If `e` vetoes under `σ` and `ask(Φ, e)` is empty, `e` vetoes under `σ'`. A vetoed result that reports no missing data never needs more data.

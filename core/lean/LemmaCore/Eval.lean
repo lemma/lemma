@@ -714,15 +714,15 @@ def litArgN (Φi : Frame C) (T : Ty) (κ : LitArg) : Ev (Res C) :=
 
 mutual
   /-- Reading a request value as the shape of `T`, with owner `w` and key `k`
-  (`CORE.md` 7.8): a boolean or a scalar, placed; a magnitude, as the measure literal with
-  owner `w`; a range, strict over its two ends and ordered by range construction; a list,
+  (`CORE.md` 7.8): a boolean or a scalar, placed; a magnitude in a unit of the type's unit
+  set, as the measure literal with owner `w`; a range, strict over its two ends and ordered by range construction; a list,
   strict over its elements, as ready thunks; a row count `n` for `list(inst([d]))`, the
   ready instances `inst(d, k ++ [j], [], E(Φᵢ))`; anything else is `stuck`. -/
   def readVal (Φi : Frame C) (k : Key) (w : Option (Inst C)) : Ty → ReqVal C → Ev (Res C)
     | .boolean, .lit (.bool b) => pure (settledN (.bool b))
     | .scalar kd, .lit c =>
         if c.kind? = some kd then do pure (settledN (← X.placeLit c)) else .stuck
-    | .measure F _ _, .mag n u => measN X ev n F u w
+    | .measure F U _, .mag n u => if u ∈ U then measN X ev n F u w else .stuck
     | .range R, .range a b => strict [readVal Φi k w R.toTy a, readVal Φi k w R.toTy b] X.rangeOf
     | .list T, .list vs =>
         if T.hasInst then .stuck

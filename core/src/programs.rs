@@ -128,6 +128,8 @@ pub struct Definition {
 /// An implicit parameter (5.1), with its rank (6.2) and its root binding.
 pub struct Implicit {
     pub declared: Ty,
+    /// Its bindings are all applications (6.2, pass-through).
+    pub applied: bool,
     pub rank: usize,
     pub root: usize,
 }

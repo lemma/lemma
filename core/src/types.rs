@@ -405,11 +405,6 @@ pub fn kind_of(ty: &Ty) -> Option<Kind> {
     }
 }
 
-/// The kind of the elements of a list type, when they are booleans or scalars.
-pub fn is_element(ty: &Ty, kind: Kind) -> bool {
-    ty.list.is_some() && is_kind(&ty.base, kind)
-}
-
 fn is_item_base(base: &Base) -> bool {
     !matches!(base, Base::Instance(_) | Base::Row(_))
 }

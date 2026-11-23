@@ -189,6 +189,8 @@ pub struct Frame {
     pub variables: Vec<Bound>,
     /// The part of the request for its instance.
     pub part: Option<usize>,
+    /// How deep it is among providers (6.2): more than the frames it is made from.
+    pub depth: usize,
     /// Where its places start among the slots.
     pub base: usize,
 }

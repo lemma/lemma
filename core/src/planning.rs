@@ -2,8 +2,8 @@
 
 use crate::checking::{
     all_provided, are_labels_distinct, definition_of, has_kind, has_rank_below, has_scope,
-    has_type, is_ranked, is_scoped, is_typed, owner_spells, providers_ranked, providers_scoped,
-    providers_typed, variable_count, within,
+    has_type, is_applied, is_ranked, is_scoped, is_typed, owner_spells, providers_ranked,
+    providers_scoped, providers_typed, variable_count, within,
 };
 use crate::operators::Kind;
 use crate::programs::{
@@ -151,7 +151,9 @@ fn is_given_term(node: &Node, x: usize) -> bool {
 }
 
 fn is_given(program: &Program, e: usize, scope: usize, x: usize) -> bool {
-    has_scope(program, e, scope) && is_given_term(&program.terms[e], x)
+    e < program.terms.len()
+        && program.terms[e].scope == scope
+        && is_given_term(&program.terms[e], x)
 }
 
 fn default_scoped(program: &Program, default: Option<usize>, scope: usize) -> bool {
@@ -419,7 +421,12 @@ fn implicit_typed(program: &Program, implicit: &Implicit) -> bool {
 
 fn check_implicit(program: &Program, g: usize) -> Option<Premise> {
     first(
-        has_scope(program, program.implicits[g].root, 0),
+        has_scope(program, program.implicits[g].root, 0)
+            && is_applied(
+                program,
+                program.implicits[g].root,
+                program.implicits[g].applied,
+            ),
         has_rank_below(
             program,
             program.implicits[g].root,

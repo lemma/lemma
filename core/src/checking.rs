@@ -16,9 +16,13 @@ use crate::types::{
     owned_fits, units_fit, Within,
 };
 
-/// The term has the scope.
+fn is_given_term(node: &Node) -> bool {
+    matches!(&node.term, Term::Given(_))
+}
+
+/// The term has the scope, and is no request value: only its parameter reads that (7.8).
 pub fn has_scope(program: &Program, e: usize, scope: usize) -> bool {
-    e < program.terms.len() && program.terms[e].scope == scope
+    e < program.terms.len() && program.terms[e].scope == scope && !is_given_term(&program.terms[e])
 }
 
 /// The term has a lower rank.
@@ -405,10 +409,24 @@ fn arguments_exist(callee: &Definition, arguments: &[Argument]) -> bool {
     all
 }
 
+fn is_apply(node: &Node) -> bool {
+    matches!(&node.term, Term::Apply(_))
+}
+
+/// 6.2: a binding of an implicit that is always an application is one.
+pub fn is_applied(program: &Program, e: usize, applied: bool) -> bool {
+    !applied || (e < program.terms.len() && is_apply(&program.terms[e]))
+}
+
 /// Every implicit before this one is lower.
 fn provider_scoped(program: &Program, providers: &[Provider], scope: usize, i: usize) -> bool {
     has_scope(program, providers[i].term, scope)
         && providers[i].implicit < program.implicits.len()
+        && is_applied(
+            program,
+            providers[i].term,
+            program.implicits[providers[i].implicit].applied,
+        )
         && (i == 0 || providers[i - 1].implicit < providers[i].implicit)
 }
 
@@ -692,42 +710,93 @@ fn is_row_term(program: &Program, e: usize) -> bool {
     e < program.terms.len() && is_row(&program.terms[e].ty)
 }
 
+fn is_provider(scope: Scope) -> bool {
+    matches!(scope, Scope::Provider(_))
+}
+
+fn reads_applied(program: &Program, node: &Node) -> bool {
+    match &node.term {
+        Term::Implicit(g) => *g < program.implicits.len() && program.implicits[*g].applied,
+        _ => false,
+    }
+}
+
+/// 6.2, pass-through: the term reads an implicit that is always an application, in the provider
+/// terms of a definition.
+fn is_passed(program: &Program, e: usize, scope: Scope) -> bool {
+    is_provider(scope) && e < program.terms.len() && reads_applied(program, &program.terms[e])
+}
+
 fn project_ranked(
     program: &Program,
     a: usize,
     definitions: &[usize],
     label: usize,
-    level: Level,
+    node: &Node,
 ) -> bool {
-    is_below(program, a, level)
-        && fields_ranked(
-            program,
-            definitions,
-            label,
-            level.rank,
-            is_row_term(program, a),
-        )
+    let recursive = is_row_term(program, a) || is_passed(program, a, scope_at(program, node.scope));
+    is_below(program, a, level_of(node))
+        && fields_ranked(program, definitions, label, node.rank, recursive)
+}
+
+fn has_rank_at_most(program: &Program, e: usize, rank: usize) -> bool {
+    e < program.terms.len() && program.terms[e].rank <= rank
+}
+
+fn has_rank_at_most_term(program: &Program, e: usize, other: usize) -> bool {
+    other < program.terms.len() && has_rank_at_most(program, e, program.terms[other].rank)
+}
+
+/// 6.2, pass-through: an argument of an application in the provider terms of a definition, for a
+/// parameter that is no list.
+fn argument_passed(
+    program: &Program,
+    parameter: &Parameter,
+    argument: Argument,
+    scope: Scope,
+) -> bool {
+    is_provider(scope)
+        && !argument.literal
+        && parameter.declared.list.is_none()
+        && has_rank_at_most_term(program, argument.term, parameter.term)
+}
+
+fn argument_below(
+    program: &Program,
+    parameter: &Parameter,
+    argument: Argument,
+    scope: Scope,
+) -> bool {
+    has_rank_below(program, argument.term, parameter.rank)
+        || argument_passed(program, parameter, argument, scope)
 }
 
 fn argument_ranked(
     program: &Program,
     callee: &Definition,
     arguments: &[Argument],
+    scope: Scope,
     i: usize,
 ) -> bool {
     arguments[i].parameter < callee.parameters.len()
-        && has_rank_below(
+        && argument_below(
             program,
-            arguments[i].term,
-            callee.parameters[arguments[i].parameter].rank,
+            &callee.parameters[arguments[i].parameter],
+            arguments[i],
+            scope,
         )
 }
 
-fn arguments_ranked(program: &Program, callee: &Definition, arguments: &[Argument]) -> bool {
+fn arguments_ranked(
+    program: &Program,
+    callee: &Definition,
+    arguments: &[Argument],
+    scope: Scope,
+) -> bool {
     let mut all = true;
     let mut i = 0;
     while i < arguments.len() && all {
-        all = argument_ranked(program, callee, arguments, i);
+        all = argument_ranked(program, callee, arguments, scope, i);
         i += 1;
     }
     all
@@ -752,12 +821,13 @@ pub fn providers_ranked(program: &Program, providers: &[Provider]) -> bool {
     all
 }
 
-fn apply_ranked(program: &Program, application: &Application) -> bool {
+fn apply_ranked(program: &Program, application: &Application, scope: Scope) -> bool {
     application.definition < program.definitions.len()
         && arguments_ranked(
             program,
             &program.definitions[application.definition],
             &application.arguments,
+            scope,
         )
         && providers_ranked(program, &application.providers)
 }
@@ -906,9 +976,11 @@ pub fn is_ranked(program: &Program, e: usize) -> bool {
         Term::Binder(k) => binder_ranked(program, node.scope, *k, level),
         Term::Implicit(g) => implicit_ranked(program, *g, node.rank),
         Term::Project(a, label, definitions) => {
-            project_ranked(program, *a, definitions, *label, level)
+            project_ranked(program, *a, definitions, *label, node)
         }
-        Term::Apply(application) => apply_ranked(program, application),
+        Term::Apply(application) => {
+            apply_ranked(program, application, scope_at(program, node.scope))
+        }
         Term::Primitive(_, operands) => operands_ranked(program, operands, level),
         Term::Junction(_, operands) => operands_ranked(program, operands, level),
         Term::Choose(default, branches) => {

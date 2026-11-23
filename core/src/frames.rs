@@ -72,12 +72,19 @@ fn root_bindings(program: &Program) -> Vec<Binding> {
     all
 }
 
+/// How an instance is made, and how deep it is among providers.
+#[derive(Clone, Copy)]
+struct Making {
+    origin: Origin,
+    depth: usize,
+}
+
 /// The table with the frames of an instance: that of its providers, and the instance frame.
 fn add_instance(
     plan: &Plan,
     table: Table,
     definition: usize,
-    origin: Origin,
+    making: Making,
     implicits: Vec<Binding>,
     part: Option<usize>,
 ) -> Table {
@@ -87,19 +94,21 @@ fn add_instance(
     let providers = Frame {
         scope: d.provider_scope,
         instance: outer + 1,
-        origin,
+        origin: making.origin,
         implicits,
         variables: Vec::new(),
         part,
+        depth: 2 * outer,
         base: 0,
     };
     let instance = Frame {
         scope: d.scope,
         instance: outer + 1,
-        origin,
+        origin: making.origin,
         implicits: inner,
         variables: Vec::new(),
         part,
+        depth: making.depth,
         base: 0,
     };
     add_frame(plan, add_frame(plan, table, providers), instance)
@@ -120,13 +129,17 @@ pub fn root_table(plan: &Plan) -> Table {
         implicits: root_bindings(&plan.program),
         variables: Vec::new(),
         part: Some(0),
+        depth: 0,
         base: 0,
     };
     add_instance(
         plan,
         add_frame(plan, table, root),
         plan.program.root,
-        Origin::Root,
+        Making {
+            origin: Origin::Root,
+            depth: 0,
+        },
         root_bindings(&plan.program),
         Some(1),
     )
@@ -155,7 +168,10 @@ pub fn add_application(
         plan,
         table,
         application.definition,
-        Origin::Application(place),
+        Making {
+            origin: Origin::Application(place),
+            depth: 2 * place.frame + 1,
+        },
         implicits,
         part,
     )
@@ -170,14 +186,11 @@ fn add_row(
     j: usize,
 ) -> Table {
     let implicits = table.frames[place.frame].implicits.clone();
-    add_instance(
-        plan,
-        table,
-        definition,
-        Origin::Row(place, j),
-        implicits,
-        Some(rows[j]),
-    )
+    let making = Making {
+        origin: Origin::Row(place, j),
+        depth: table.frames[place.frame].depth,
+    };
+    add_instance(plan, table, definition, making, implicits, Some(rows[j]))
 }
 
 /// The table with the frames of the instances of the rows of the request value at a place (7.8).
@@ -226,6 +239,7 @@ fn add_element(
         implicits: caller.implicits.clone(),
         variables: with_variable(caller.variables.clone(), bound_element(&elements[j])),
         part: caller.part,
+        depth: caller.depth,
         base: 0,
     };
     add_frame(plan, table, frame)
@@ -264,6 +278,7 @@ pub fn add_predicates(
         implicits: instance.implicits.clone(),
         variables: with_variable(Vec::new(), Bound::Ready(value)),
         part: instance.part,
+        depth: instance.depth,
         base: 0,
     };
     add_frame(plan, table, frame)

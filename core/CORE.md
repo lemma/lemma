@@ -298,11 +298,11 @@ A term reads: the node of a parameter or result it names; the node of `?g` for `
 
 The front end writes a **rank** and a **layer** for every term, a rank for every implicit, and a rank for every parameter, its **value rank**. A term `e` is **below** a term `e'` of the same definition when its rank is lower, or the ranks are equal and its layer is lower. The program is **ranked** when:
 
-- every part of a term is below it, and so are, for a read of a parameter or a result, the term of that field; for a parameter, its default term, its predicate conditions and the place of its request value; for a list operator, its body;
+- every part of a term is below it, and so are, for a read of a parameter or a result, the term of that field; for a parameter, its predicate conditions; for a list operator, its body;
 - what is read in another instance has a lower rank: for a projection, the term of the field in every definition of `D̄`; for `?g`, the implicit `g`, which has a higher rank than its root binding term and than every provider term that binds it; for a parameter `x`, the terms that bind `x` in the applications of its definition;
 - **recursion over rows**: for a projection `t.l` with `t` of type `row(D)`, the term of the field has a rank that is not higher;
 - **pass-through of an implicit**: in a provider `?g := f[n](…, h = e, …)` where the root binding of `g` and every provider binding of `g` are applications of `f`, `e` may read fields of `?g` of rank no higher than `h`. That `?g` is the outer binding, one provider level up, and the chain of such reads ends at the root binding;
-- **elements**: the value of a list term holds elements that are places (7.1); a read of an element binder `y` evaluates one of them. The binder of a list operator is not below the list operand. The binder of a predicate of a parameter `x` has at least the value rank of `x`, and the default term of `x` and the terms that bind it have a lower rank than that.
+- **elements**: the value of a list term holds elements that are places (7.1); a read of an element binder `y` evaluates one of them. The binder of a list operator is not below the list operand. The binder of a predicate of a parameter `x` has at least the value rank of `x`, which is at most the rank of `x`; the default term of `x`, the place of its request value and the terms that bind it have a lower rank than that.
 
 Every place is then evaluated from places that are lower in one order: by rank, then by the instance, a row coming after the instance that holds it, then by layer. So no place is begun twice, and evaluation ends.
 

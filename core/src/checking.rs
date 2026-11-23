@@ -492,7 +492,7 @@ fn default_ranked(program: &Program, default: Option<usize>, rank: usize) -> boo
 
 fn parameter_ranked(program: &Program, parameter: &Parameter, level: Level) -> bool {
     parameter.rank <= level.rank
-        && is_below(program, parameter.given, level)
+        && has_rank_below(program, parameter.given, parameter.rank)
         && default_ranked(program, parameter.default, parameter.rank)
         && predicates_ranked(program, &parameter.predicates, level)
 }

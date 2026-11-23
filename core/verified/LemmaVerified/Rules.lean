@@ -975,7 +975,7 @@ def Ranked (p : Program) (node : Node) : Prop :=
   match node.term with
   | .Parameter x => ∃ scope parameter, p.scopes.val[node.scope.val]? = some scope ∧
       scopeParameter p scope x = some parameter ∧ parameter.rank.val ≤ node.rank.val ∧
-      IsBelow p parameter.given (levelOf node) ∧
+      HasRankBelow p parameter.given parameter.rank ∧
       (∀ t, parameter.default = some t → HasRankBelow p t parameter.rank) ∧
       ∀ c ∈ parameter.predicates.val, IsBelow p c.condition (levelOf node)
   | .Read l => ∃ definition f, scopeDefinition p node.scope = some definition ∧

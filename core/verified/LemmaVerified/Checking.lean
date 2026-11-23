@@ -1224,7 +1224,7 @@ theorem predicates_ranked_spec (p : Program) (cs : Slice Predicate) (l : checkin
 
 theorem parameter_ranked_spec (p : Program) (x : Parameter) (l : checking.Level) :
     checking.parameter_ranked p x l ⦃ b => b = true ↔ x.rank.val ≤ l.rank.val ∧
-      IsBelow p x.given (level l) ∧
+      HasRankBelow p x.given x.rank ∧
       (∀ t, x.default = some t → HasRankBelow p t x.rank) ∧
       ∀ c ∈ x.predicates.val, IsBelow p c.condition (level l) ⦄ := by
   unfold checking.parameter_ranked
@@ -1238,7 +1238,7 @@ theorem parameter_ranked_spec (p : Program) (x : Parameter) (l : checking.Level)
     | some t =>
       refine spec_mono (has_rank_below_spec p t x.rank) fun b hb => ?_
       simp [hb]
-  refine spec_mono (guard_spec fun _ => and_spec (is_below_spec p x.given l) fun _ =>
+  refine spec_mono (guard_spec fun _ => and_spec (has_rank_below_spec p x.given x.rank) fun _ =>
     and_spec hd fun _ => h) fun b hb => ?_
   rw [hb, UScalar.le_equiv]
 

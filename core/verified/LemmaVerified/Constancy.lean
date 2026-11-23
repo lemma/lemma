@@ -1181,7 +1181,7 @@ theorem moved_rule {p : Program} {request : Request} {answer : Answer} {ds : Lis
 
 /-- 12, theorem 8: between two change points, nothing changes but the instant itself. -/
 theorem nothing_changes : NothingChanges := by
-  intro p request answer ds next s _ hvalid hsweep hdeps hno hnext hs ho hle hlt
+  intro p request answer ds next s hvalid hsweep hdeps hno hnext hs ho hle hlt
   have h : Swept p request answer ds := ⟨hsweep.1, hdeps⟩
   have hc (n : Int) (hn : Boundary p answer.entries.val ds n) := clear hvalid hnext hs ho hlt hn
   obtain ⟨entries, hentries⟩ : ∃ entries : alloc.vec.Vec Entry,

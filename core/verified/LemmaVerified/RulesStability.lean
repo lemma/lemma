@@ -18,21 +18,33 @@ def madeFor : Origin → Option Place
   | .Row pl _ => some pl
   | .Element pl _ => some pl
 
+/-- A frame is one of the root, of an instance, of predicates or of an element. -/
+inductive Formed (p : Program) (frames : List Frame) : Usize → Prop
+  | root : Formed p frames 0#usize
+  | providers {k i d origin outer part} : IsInstance p frames i d origin outer part →
+      i.val = k.val + 1 → Formed p frames k
+  | instance' {i d origin outer part} : IsInstance p frames i d origin outer part →
+      Formed p frames i
+  | predicate {k place scope v} : IsPredicate frames k place scope v → Formed p frames k
+  | element {k place j scope e} : IsElement frames k place j scope e → Formed p frames k
+
 /-- An answer whose frames are each made in one way, for a place that has an entry. -/
 structure Good (p : Program) (request : Request) (answer : Answer) : Prop where
   isAnswer : IsAnswer p request answer
   tree : FrameTree p request answer.frames.val
   made : ∀ (i : Nat) f pl, answer.frames.val[i]? = some f → madeFor f.origin = some pl →
     ∃ e ∈ answer.entries.val, e.place = pl
+  formed : ∀ k : Usize, k.val < answer.frames.val.length → Formed p answer.frames.val k
 
 /-! ## Frames, places and values of two answers -/
 
 mutual
 
-/-- Frames of two answers that are made in the same way (7.1). -/
+/-- Frames of two answers that are made in the same way, with the same variables (7.1). -/
 inductive Same (F F' : List Frame) : Nat → Nat → Prop
   | mk {i i' : Nat} {f f' : Frame} : F[i]? = some f → F'[i']? = some f' → f.scope = f'.scope →
-      SameOrigin F F' f.origin f'.origin → Same F F' i i'
+      SameOrigin F F' f.origin f'.origin →
+      SameThunks F F' (f.variables.val.map bound) (f'.variables.val.map bound) → Same F F' i i'
 
 inductive SameOrigin (F F' : List Frame) : Origin → Origin → Prop
   | root : SameOrigin F F' .Root .Root
@@ -44,14 +56,6 @@ inductive SameOrigin (F F' : List Frame) : Origin → Origin → Prop
       SameOrigin F F' (.Row pl j) (.Row pl' j)
   | element {pl pl' : Place} {j : Usize} : pl.term = pl'.term →
       Same F F' pl.frame.val pl'.frame.val → SameOrigin F F' (.Element pl j) (.Element pl' j)
-
-end
-
-/-- The same place in two answers. -/
-def SamePlace (F F' : List Frame) (pl pl' : Place) : Prop :=
-  pl.term = pl'.term ∧ Same F F' pl.frame.val pl'.frame.val
-
-mutual
 
 /-- The same value in two answers. -/
 inductive SameVal (F F' : List Frame) : Val → Val → Prop
@@ -71,7 +75,8 @@ inductive SameVal (F F' : List Frame) : Val → Val → Prop
 
 inductive SameThunk (F F' : List Frame) : Thunk → Thunk → Prop
   | ready {v v'} : SameVal F F' v v' → SameThunk F F' (.ready v) (.ready v')
-  | place {pl pl'} : SamePlace F F' pl pl' → SameThunk F F' (.place pl) (.place pl')
+  | place {pl pl' : Place} : pl.term = pl'.term → Same F F' pl.frame.val pl'.frame.val →
+      SameThunk F F' (.place pl) (.place pl')
 
 inductive SameThunks (F F' : List Frame) : List Thunk → List Thunk → Prop
   | nil : SameThunks F F' [] []
@@ -79,6 +84,10 @@ inductive SameThunks (F F' : List Frame) : List Thunk → List Thunk → Prop
       SameThunks F F' (t :: ts) (t' :: ts')
 
 end
+
+/-- The same place in two answers. -/
+def SamePlace (F F' : List Frame) (pl pl' : Place) : Prop :=
+  pl.term = pl'.term ∧ Same F F' pl.frame.val pl'.frame.val
 
 /-- The same keys in two answers. -/
 def SameKeys (F F' : List Frame) (K K' : Set Place) : Prop :=
@@ -133,8 +142,8 @@ structure Extends (p : Program) (owners : List intake.Owner) (φ : Nat → Nat)
     SameGiven φ g g'
   more : ∀ m x g, valueOf request' m x = some g →
     (∃ n h, φ n = m ∧ valueOf request n x = some h) ∨ RequiredAt p owners m x
-  fresh : ∀ n k c, childOf request' (φ n) k = some c → childOf request n k = none →
-    ∀ m, m < request.parts.val.length → φ m ≠ c.val
+  referred : ∀ c : Usize, 2 ≤ c.val → c.val < request.parts.val.length →
+    ∃ r, refOf request r = some c
 
 /-- 12, theorem 7: without open keys, more data changes nothing; without asked keys, more data turns
 no veto into a value. -/

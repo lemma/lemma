@@ -74,19 +74,6 @@ theorem in_offset_spec (d : calendar.Date) (o : I64) : dates.in_offset d o ⦃ r
   unfold dates.in_offset
   cases d <;> simp
 
-/-- A written date, in an offset when it is written without one. -/
-theorem placed_date_spec (w : WrittenDate) (o : I64) :
-    dates.placed_date w o ⦃ r => r = placedDate w o ⦄ := by
-  unfold dates.placed_date placedDate
-  split_ifs with h
-  · simp
-  · exact in_offset_spec w.date o
-
-theorem placed_time_spec (w : WrittenTime) (o : I64) :
-    dates.placed_time w o ⦃ r => r = placedTime w o ⦄ := by
-  unfold dates.placed_time placedTime
-  split_ifs with h <;> simp
-
 /-- A valid date is one in every offset. -/
 theorem placedDate_valid {w : WrittenDate} {o : I64} (hw : Calendar.ValidDate w.date)
     (ho : Calendar.ValidOffset o.val) : Calendar.ValidDate (placedDate w o) := by
@@ -105,8 +92,25 @@ theorem placedTime_valid {w : WrittenTime} {o : I64} (hw : Calendar.ValidTime w.
   · exact hw
   · exact ⟨hw.low, hw.high, ho⟩
 
-theorem offsetOf_eq (d : calendar.Date) : (offsetOf d).val = Calendar.offset d := by
-  cases d <;> rfl
+/-- A written date, in an offset when it is written without one. -/
+theorem placed_date_spec (w : WrittenDate) (offset : I64) (hw : Calendar.ValidDate w.date)
+    (ho : Calendar.ValidOffset offset.val) : dates.placed_date w offset
+      ⦃ d => d = placedDate w offset ∧ Calendar.ValidDate d ⦄ := by
+  have h : dates.placed_date w offset ⦃ d => d = placedDate w offset ⦄ := by
+    unfold dates.placed_date placedDate
+    split_ifs with h
+    · simp
+    · exact in_offset_spec w.date offset
+  exact spec_mono h fun d hd => ⟨hd, hd ▸ placedDate_valid hw ho⟩
+
+/-- A written time, in an offset when it is written without one. -/
+theorem placed_time_spec (w : WrittenTime) (offset : I64) (hw : Calendar.ValidTime w.time)
+    (ho : Calendar.ValidOffset offset.val) : dates.placed_time w offset
+      ⦃ t => t = placedTime w offset ∧ Calendar.ValidTime t ⦄ := by
+  have h : dates.placed_time w offset ⦃ t => t = placedTime w offset ⦄ := by
+    unfold dates.placed_time placedTime
+    split_ifs with h <;> simp
+  exact spec_mono h fun t ht => ⟨ht, ht ▸ placedTime_valid hw ho⟩
 
 /-! ## Texts -/
 

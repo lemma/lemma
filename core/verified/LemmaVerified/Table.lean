@@ -125,6 +125,20 @@ def OwnerIs (p : Program) (frames : List Frame) (owner : Option Usize) : Owned �
   | .Several => ∀ w, owner = some w → ∃ f d, frames[w.val]? = some f ∧
       scopeAt p f = some (.Definition d)
 
+/-- An end of a range as a value. -/
+def endItem : End → Item
+  | .Number q => .Number q
+  | .Ratio q => .Ratio q
+  | .Date d => .Date d
+  | .Time t => .Time t
+  | .Measure m => .Measure m
+
+theorem item_endItem (e : End) : item (endItem e) = endVal e := by cases e <;> rfl
+
+/-- 3.1: the ends of a range are in order. -/
+def OrderedRange (x : answers.Range) : Prop :=
+  ∃ o, compareVals (endVal x.lower) (endVal x.upper) = some o ∧ o ≠ .gt
+
 /-- A value, that is no list, of a type, read in an instance. Its numbers are within the limit, and
 a row is of an instance made later. -/
 inductive ItemIs (p : Program) (frames : List Frame) (inst : Nat) : Item → Base → Prop
@@ -139,6 +153,12 @@ inductive ItemIs (p : Program) (frames : List Frame) (inst : Nat) : Item → Bas
       ItemIs p frames inst (.Instance i) (.Row d)
   | measure {v T} : v.family = T.family → Exact v.magnitude → OwnerIs p frames v.owner T.owned →
       ItemIs p frames inst (.Measure v) (.Measure T)
+  | text {t T} : baseKind T = some .Text → ItemIs p frames inst (.Text t) T
+  | date {d T} : baseKind T = some .Date → Calendar.ValidDate d → ItemIs p frames inst (.Date d) T
+  | time {t T} : baseKind T = some .Time → Calendar.ValidTime t → ItemIs p frames inst (.Time t) T
+  | range {x T} : ItemIs p frames inst (endItem x.lower) (endBase T) →
+      ItemIs p frames inst (endItem x.upper) (endBase T) → OrderedRange x →
+      ItemIs p frames inst (.Range x) (.Range T)
 
 /-- The owners of the values of an origin are owners of the other: equal paths are not asked for, as
 a path says which instance only in its own scope. -/
@@ -152,6 +172,8 @@ inductive BaseWithin : Base → Base → Prop
   | fits {a b} : BaseFits a b → BaseWithin a b
   | measure {a b} : a.family = b.family → OwnedWithin a.owned b.owned →
       BaseWithin (.Measure a) (.Measure b)
+  | range {a b} : a.family = b.family → OwnedWithin a.owned b.owned →
+      BaseWithin (.Range (.Measure a)) (.Range (.Measure b))
 
 /-- A place whose value is an element, of a type, of a list at a key. -/
 structure PlaceIs (p : Program) (frames : List Frame) (key : Key) (pl : Place) (T : Base) :
@@ -259,6 +281,27 @@ theorem OwnerIs.within {p : Program} {frames : List Frame} {o : Option Usize} {a
 theorem OwnerIs.lift {p : Program} {frames : List Frame} {o : Option Usize} {a b : Owned}
     (h : OwnerIs p frames o a) (hf : OwnedFits a b) : OwnerIs p frames o b := h.within (ownedFits_within hf)
 
+theorem endFits_trans {a b c : EndType} (h : EndFits a b) (h' : EndFits b c) : EndFits a c := by
+  cases h with
+  | number => exact h'
+  | ratio => exact h'
+  | date => exact h'
+  | time => exact h'
+  | measure hm => cases h' with
+    | measure hm' => exact .measure (measureFits_trans hm hm')
+
+theorem endBase_fits {a b : EndType} (h : EndFits a b) : BaseFits (endBase a) (endBase b) := by
+  cases h with
+  | number => exact .number
+  | ratio => exact .ratio
+  | date => exact .date
+  | time => exact .time
+  | measure hm => exact .measure hm
+
+theorem endBase_row (a : EndType) : ∀ d, endBase a ≠ .Row d := by
+  intro d
+  cases a <;> simp [endBase]
+
 theorem baseFits_trans {a b c : Base} (h : BaseFits a b) (h' : BaseFits b c) : BaseFits a c := by
   cases h with
   | boolean => exact h'
@@ -271,6 +314,11 @@ theorem baseFits_trans {a b c : Base} (h : BaseFits a b) (h' : BaseFits b c) : B
     | instance' hs' => exact .rowInstance (hs' _ hm)
   | measure hm => cases h' with
     | measure hm' => exact .measure (measureFits_trans hm hm')
+  | text => exact h'
+  | date => exact h'
+  | time => exact h'
+  | range he => cases h' with
+    | range he' => exact .range (endFits_trans he he')
 
 theorem baseWithin_trans {a b c : Base} (h : BaseWithin a b) (h' : BaseWithin b c) :
     BaseWithin a c := by
@@ -279,17 +327,26 @@ theorem baseWithin_trans {a b c : Base} (h : BaseWithin a b) (h' : BaseWithin b 
     | fits h' => exact .fits (baseFits_trans h h')
     | measure hf' ho' => cases h with
       | measure hm => exact .measure (hm.1.1.trans hf') (ownedWithin_trans (ownedFits_within hm.2) ho')
+    | range hf' ho' => cases h with
+      | range he => cases he with
+        | measure hm =>
+          exact .range (hm.1.1.trans hf') (ownedWithin_trans (ownedFits_within hm.2) ho')
   | measure hf ho => cases h' with
     | fits h' => cases h' with
       | measure hm => exact .measure (hf.trans hm.1.1) (ownedWithin_trans ho (ownedFits_within hm.2))
     | measure hf' ho' => exact .measure (hf.trans hf') (ownedWithin_trans ho ho')
+  | range hf ho => cases h' with
+    | fits h' => cases h' with
+      | range he => cases he with
+        | measure hm => exact .range (hf.trans hm.1.1) (ownedWithin_trans ho (ownedFits_within hm.2))
+    | range hf' ho' => exact .range (hf.trans hf') (ownedWithin_trans ho ho')
 
 /-- A value of a type is one of a greater type, read elsewhere: in the same instance, or at a type
 without rows. -/
 theorem ItemIs.lift {p : Program} {frames : List Frame} {i i' : Nat} {v : Item} {T T' : Base}
     (h : ItemIs p frames i v T) (hs : BaseFits T T') (hi : (∀ d, T' ≠ .Row d) ∨ i = i') :
     ItemIs p frames i' v T' := by
-  cases h with
+  induction h generalizing T' with
   | boolean hk => exact .boolean (baseKind_fits hs ▸ hk)
   | number hk hr => exact .number (baseKind_fits hs ▸ hk) hr
   | ratio hk hr => exact .ratio (baseKind_fits hs ▸ hk) hr
@@ -303,6 +360,29 @@ theorem ItemIs.lift {p : Program} {frames : List Frame} {i i' : Nat} {v : Item} 
     | rowInstance hm => exact .instance' hf hsc hm
   | measure hfam hr ho => cases hs with
     | measure hm => exact .measure (hfam.trans hm.1.1) hr (ho.lift hm.2)
+  | text hk => exact .text (baseKind_fits hs ▸ hk)
+  | date hk hv => exact .date (baseKind_fits hs ▸ hk) hv
+  | time hk hv => exact .time (baseKind_fits hs ▸ hk) hv
+  | range _ _ ho ih1 ih2 => cases hs with
+    | range he =>
+      exact .range (ih1 (endBase_fits he) (.inl (endBase_row _)))
+        (ih2 (endBase_fits he) (.inl (endBase_row _))) ho
+
+/-- An end of a range of measures is a measure. -/
+theorem ItemIs.end_measure {p : Program} {frames : List Frame} {i : Nat} {e : End}
+    {m : MeasureType} (h : ItemIs p frames i (endItem e) (.Measure m)) : ∃ v, e = .Measure v ∧
+      v.family = m.family ∧ Exact v.magnitude ∧ OwnerIs p frames v.owner m.owned := by
+  cases e with
+  | Measure v => cases h with
+    | measure h1 h2 h3 => exact ⟨v, rfl, h1, h2, h3⟩
+  | Number q => cases h with
+    | number hk => simp [baseKind] at hk
+  | Ratio q => cases h with
+    | ratio hk => simp [baseKind] at hk
+  | Date d => cases h with
+    | date hk => simp [baseKind] at hk
+  | Time t => cases h with
+    | time hk => simp [baseKind] at hk
 
 theorem ItemIs.within {p : Program} {frames : List Frame} {i i' : Nat} {v : Item} {T T' : Base}
     (h : ItemIs p frames i v T) (hs : BaseWithin T T') (hi : (∀ d, T' ≠ .Row d) ∨ i = i') :
@@ -313,7 +393,23 @@ theorem ItemIs.within {p : Program} {frames : List Frame} {i i' : Nat} {v : Item
     | boolean hk => simp [baseKind] at hk
     | number hk => simp [baseKind] at hk
     | ratio hk => simp [baseKind] at hk
+    | text hk => simp [baseKind] at hk
+    | date hk => simp [baseKind] at hk
+    | time hk => simp [baseKind] at hk
     | measure hfam hr hown => exact .measure (hfam.trans hf) hr (hown.within ho)
+  | range hf ho => cases h with
+    | boolean hk => simp [baseKind] at hk
+    | number hk => simp [baseKind] at hk
+    | ratio hk => simp [baseKind] at hk
+    | text hk => simp [baseKind] at hk
+    | date hk => simp [baseKind] at hk
+    | time hk => simp [baseKind] at hk
+    | range h1 h2 hord =>
+      obtain ⟨v, hv, e1, e2, e3⟩ := ItemIs.end_measure h1
+      obtain ⟨w, hw, e4, e5, e6⟩ := ItemIs.end_measure h2
+      refine .range ?_ ?_ hord
+      · rw [hv]; exact .measure (e1.trans hf) e2 (e3.within ho)
+      · rw [hw]; exact .measure (e4.trans hf) e5 (e6.within ho)
 
 theorem PlaceIs.within {p : Program} {frames : List Frame} {k k' : Key} {pl : Place} {T T' : Base}
     (h : PlaceIs p frames k pl T) (hk : ∀ x : Key, x.Below k → x.Below k') (hs : BaseWithin T T')
@@ -406,13 +502,17 @@ theorem OwnerIs.extend {p : Program} {frames : List Frame} {o : Option Usize} {o
 
 theorem ItemIs.extend {p : Program} {frames : List Frame} {i : Nat} {v : Item} {T : Base}
     (more : List Frame) (h : ItemIs p frames i v T) : ItemIs p (frames ++ more) i v T := by
-  cases h with
+  induction h with
   | boolean hk => exact .boolean hk
   | number hk hr => exact .number hk hr
   | ratio hk hr => exact .ratio hk hr
   | instance' hf hsc hd => exact .instance' (get_extend more hf) hsc hd
   | row hf hsc hlt => exact .row (get_extend more hf) hsc hlt
   | measure hfam hr ho => exact .measure hfam hr (ho.extend more)
+  | text hk => exact .text hk
+  | date hk hv => exact .date hk hv
+  | time hk hv => exact .time hk hv
+  | range _ _ ho ih1 ih2 => exact .range ih1 ih2 ho
 
 theorem PlaceIs.extend {p : Program} {frames : List Frame} {k : Key} {pl : Place} {T : Base}
     (more : List Frame) (h : PlaceIs p frames k pl T) : PlaceIs p (frames ++ more) k pl T where

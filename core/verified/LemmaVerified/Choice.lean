@@ -444,6 +444,22 @@ theorem choose_settled_spec (h : AtCondition plan request owners pending key T t
       | Measure m =>
         apply choose_past_spec h hs
         left
+        simp [reading, out, ho, val, item, measureVal]
+      | Text t =>
+        apply choose_past_spec h hs
+        left
+        simp [reading, out, ho, val, item]
+      | Date d =>
+        apply choose_past_spec h hs
+        left
+        simp [reading, out, ho, val, item]
+      | Time t =>
+        apply choose_past_spec h hs
+        left
+        simp [reading, out, ho, val, item]
+      | Range x =>
+        apply choose_past_spec h hs
+        left
         simp [reading, out, ho, val, item]
       | Ratio r =>
         apply choose_past_spec h hs

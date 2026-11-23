@@ -40,8 +40,20 @@ theorem rational_clone_eq (r : rationals.Rational) :
 theorem measure_clone (m : Measure) : Measure.Insts.CoreCloneClone.clone m = ok m := by
   simp [Measure.Insts.CoreCloneClone.clone, rational_clone_eq]
 
+theorem text_clone (t : alloc.vec.Vec U32) :
+    alloc.vec.CloneVec.clone core.clone.CloneU32 t = ok t := vec_clone (fun _ => rfl) t
+
+theorem end_clone (e : End) : End.Insts.CoreCloneClone.clone e = ok e := by
+  cases e <;> simp [End.Insts.CoreCloneClone.clone, rational_clone_eq, measure_clone,
+    calendar.Date.Insts.CoreCloneClone.clone, calendar.Time.Insts.CoreCloneClone.clone]
+
+theorem range_clone (x : answers.Range) : answers.Range.Insts.CoreCloneClone.clone x = ok x := by
+  simp [answers.Range.Insts.CoreCloneClone.clone, end_clone]
+
 theorem item_clone (v : Item) : Item.Insts.CoreCloneClone.clone v = ok v := by
-  cases v <;> simp [Item.Insts.CoreCloneClone.clone, rational_clone_eq, measure_clone, lift]
+  cases v <;> simp [Item.Insts.CoreCloneClone.clone, rational_clone_eq, measure_clone, lift,
+    text_clone, range_clone, calendar.Date.Insts.CoreCloneClone.clone,
+    calendar.Time.Insts.CoreCloneClone.clone]
 
 theorem element_clone (v : Element) : Element.Insts.CoreCloneClone.clone v = ok v := by
   cases v <;> simp [Element.Insts.CoreCloneClone.clone, item_clone,
@@ -386,7 +398,11 @@ theorem branch_outcome_spec (U : Universe) (c b d : Analysis) (hc : Wf U c) (hb 
       | Number r => simpa [outcome_clone, reading, out, val, item] using hd.outcome
       | Instance i => simpa [outcome_clone, reading, out, val, item] using hd.outcome
       | Ratio r => simpa [outcome_clone, reading, out, val, item] using hd.outcome
-      | Measure m => simpa [outcome_clone, reading, out, val, item] using hd.outcome
+      | Measure m => simpa [outcome_clone, reading, out, val, item, measureVal] using hd.outcome
+      | Text t => simpa [outcome_clone, reading, out, val, item] using hd.outcome
+      | Date d => simpa [outcome_clone, reading, out, val, item] using hd.outcome
+      | Time t => simpa [outcome_clone, reading, out, val, item] using hd.outcome
+      | Range x => simpa [outcome_clone, reading, out, val, item] using hd.outcome
     | List es => simpa [outcome_clone, reading, out, val] using hd.outcome
   | Veto r => simpa [reason_clone, reading, out] using hc.outcome
 
@@ -464,7 +480,7 @@ theorem is_boolean_spec (o : Outcome) (b : Bool) :
   cases o with
   | Value v =>
     cases v with
-    | Item v => cases v <;> simp [out, val, item]
+    | Item v => cases v <;> simp [out, val, item, measureVal]
     | List es => simp [out, val]
   | Veto r => simp [out]
 
@@ -705,7 +721,7 @@ theorem is_untrue_spec (o : Outcome) :
   cases o with
   | Value v =>
     cases v with
-    | Item v => cases v <;> simp [out, val, item]
+    | Item v => cases v <;> simp [out, val, item, measureVal]
     | List es => simp [out, val]
   | Veto r => simp [out]
 

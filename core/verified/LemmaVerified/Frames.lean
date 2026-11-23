@@ -58,10 +58,10 @@ theorem ownedBy_extend {p : Program} {frames : List Frame} {w d : Usize} (more :
   exact ⟨f, s, get_extend more h1, h2⟩
 
 theorem givenMeasure_extend {p : Program} {frames : List Frame} {α : Analyses} {place : Place}
-    {family : Usize} {owner : Option Usize} {g : Given} {a : Reading}
+    {offset : I64} {family : Usize} {owner : Option Usize} {g : Given} {a : Reading}
     {reads : List (Place × Bool)} (more : List Frame)
-    (h : GivenMeasure p frames α place family owner g a reads) :
-    GivenMeasure p (frames ++ more) α place family owner g a reads := by
+    (h : GivenMeasure p frames α place offset family owner g a reads) :
+    GivenMeasure p (frames ++ more) α place offset family owner g a reads := by
   unfold GivenMeasure at h ⊢
   cases owner with
   | none => exact h
@@ -93,11 +93,15 @@ theorem Rule_extend {p : Program} {request : Request} {frames : List Frame} {α 
     refine ⟨f, definition, parameter, get_extend more h1, definitionAt_extend more h2, h3, ?_⟩
     have key : ∀ g, (∀ rows, g ≠ .Rows rows) →
         (match measureOf parameter.declared with
-          | some m => GivenMeasure p frames α place m.family parameter.owner g a reads
-          | none => a = constant (givenOut 0#usize none (fun _ => 0) g) ∧ reads = []) →
+          | some m => GivenMeasure p frames α place (offsetOf request.instant) m.family
+              parameter.owner g a reads
+          | none => a = constant (givenOut ⟨0#usize, none, fun _ => 0,
+              offsetOf request.instant⟩ g) ∧ reads = []) →
         match measureOf parameter.declared with
-          | some m => GivenMeasure p (frames ++ more) α place m.family parameter.owner g a reads
-          | none => a = constant (givenOut 0#usize none (fun _ => 0) g) ∧ reads = [] := by
+          | some m => GivenMeasure p (frames ++ more) α place (offsetOf request.instant) m.family
+              parameter.owner g a reads
+          | none => a = constant (givenOut ⟨0#usize, none, fun _ => 0,
+              offsetOf request.instant⟩ g) ∧ reads = [] := by
       intro g _ hg
       cases hm : measureOf parameter.declared with
       | none => rw [hm] at hg; exact hg
@@ -163,6 +167,10 @@ theorem Rule_extend {p : Program} {request : Request} {frames : List Frame} {α 
     · exact h
     · exact h
   | Sized _ _ _ => exact h
+  | Text _ => exact h
+  | Date _ => exact h
+  | Time _ => exact h
+  | Instant => exact h
   | Each each =>
     simp only [Rule, EachRule] at h ⊢
     split at h

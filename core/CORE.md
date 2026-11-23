@@ -210,6 +210,7 @@ implicit ::= ?g : T, root binding e
 
 - Definition names are unique, and so are the labels of the parameters and results of one definition.
 - Definitions are listed so that an application is of a definition listed before the one it occurs in (6.2).
+- A request value is read by its parameter only (7.8): no other term has its place as a part.
 - The names of the applications in the terms of one definition are distinct, and so are those of the applications in the root binding terms. Definitions share no terms.
 - A parameter's default term and its predicates may read the definition's parameters and results.
 - A parameter is **required** when it has no default term and its type is not a list type. An open parameter that is not required never vetoes with `missing`: without a request value it reads its default term, or the empty list when it has a list type and no default term (7.8). The empty list is not a default term.
@@ -304,10 +305,10 @@ The front end writes a **rank** and a **layer** for every term, a rank for every
 - every part of a term is below it, and so are, for a read of a parameter or a result, the term of that field; for a parameter, its predicate conditions; for a list operator, its body;
 - what is read in another instance has a lower rank: for a projection, the term of the field in every definition of `D̄`; for `?g`, the implicit `g`, which has a higher rank than its root binding term and than every provider term that binds it; for a parameter `x`, the terms that bind `x` in the applications of its definition;
 - **recursion over rows**: for a projection `t.l` with `t` of type `row(D)`, the term of the field has a rank that is not higher;
-- **pass-through of an implicit**: in a provider `?g := f[n](…, h = e, …)` where the root binding of `g` and every provider binding of `g` are applications of `f`, `e` may read fields of `?g` of rank no higher than `h`. That `?g` is the outer binding, one provider level up, and the chain of such reads ends at the root binding;
+- **pass-through of an implicit**: in the provider terms of a definition, a projection `?g.l`, where every binding of `g` (its root binding and all providers of it) is an application, may be of a field with a rank that is not higher; and an argument of an application there, for a parameter that is no list, may have a rank that is not higher than that of the parameter. That `?g` is the outer binding, one provider level up, and the chain of such reads ends at the root binding;
 - **elements**: the value of a list term holds elements that are places (7.1); a read of an element binder `y` evaluates one of them. The binder of a list operator is not below the list operand. The binder of a predicate of a parameter `x` has at least the value rank of `x`, which is at most the rank of `x`; the default term of `x`, the place of its request value and the terms that bind it have a lower rank than that.
 
-Every place is then evaluated from places that are lower in one order: by rank, then by the instance, a row coming after the instance that holds it, then by layer. So no place is begun twice, and evaluation ends.
+Every place is then evaluated from places that are lower in one order: by rank, then by depth among providers, then by the instance, a row coming after the instance that holds it, then by layer. So no place is begun twice, and evaluation ends.
 
 Separately, the definitions are listed so that an application in the terms of a definition `D` (its default terms, predicates, result bodies, provider terms, and the scale terms `D` declares, as in 7.2) is of a definition listed before `D`.
 

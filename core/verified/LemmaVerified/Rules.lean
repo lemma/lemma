@@ -1400,8 +1400,9 @@ def ItemFits (a b : Ty) : Prop := a.list = none ∧ b.list ≠ none ∧ BaseFits
 
 /-! ## The premises of terms (6.1 to 6.3) -/
 
+/-- The term has the scope, and is no request value: only its parameter reads that (7.8). -/
 def HasScope (p : Program) (e : Usize) (scope : Usize) : Prop :=
-  ∃ node, p.terms.val[e.val]? = some node ∧ node.scope = scope
+  ∃ node, p.terms.val[e.val]? = some node ∧ node.scope = scope ∧ ∀ x, node.term ≠ .Given x
 
 def HasRankBelow (p : Program) (e : Usize) (rank : Usize) : Prop :=
   ∃ node, p.terms.val[e.val]? = some node ∧ node.rank.val < rank.val
@@ -1479,9 +1480,15 @@ def ArgumentsScoped (p : Program) (callee : Definition) (scope : Usize)
     a.parameter.val < callee.parameters.val.length) ∧
   arguments.Pairwise (fun a b => a.parameter.val < b.parameter.val)
 
-/-- 6.1: providers are terms of the scope, in the order of their implicit parameters. -/
+/-- The term is an application. -/
+def IsApply (p : Program) (e : Usize) : Prop :=
+  ∃ node application, p.terms.val[e.val]? = some node ∧ node.term = .Apply application
+
+/-- 6.1: providers are terms of the scope, in the order of their implicit parameters, and
+applications where those of the implicit all are. -/
 def ProvidersScoped (p : Program) (scope : Usize) (providers : List Provider) : Prop :=
-  (∀ b ∈ providers, HasScope p b.term scope ∧ b.implicit.val < p.implicits.val.length) ∧
+  (∀ b ∈ providers, HasScope p b.term scope ∧ ∃ i, p.implicits.val[b.implicit.val]? = some i ∧
+    (i.applied = true → IsApply p b.term)) ∧
   providers.Pairwise (fun a b => a.implicit.val < b.implicit.val)
 
 /-- 6.1, 6.2: an application is of a definition listed before the one it is in, and its name is
@@ -1541,10 +1548,28 @@ def Scoped (p : Program) (e : Usize) (node : Node) : Prop :=
 def ProvidersRanked (p : Program) (providers : List Provider) : Prop :=
   ∀ b ∈ providers, ∃ i, p.implicits.val[b.implicit.val]? = some i ∧ HasRankBelow p b.term i.rank
 
-/-- 6.2: the rank of a field read in another instance: lower, or not higher in a row. -/
-def HasFieldRank (p : Program) (e : Usize) (rank : Usize) (T : Ty) : Prop :=
+/-- 6.2: the rank of a field read in another instance: lower, or not higher in a recursion. -/
+def HasFieldRank (p : Program) (e : Usize) (rank : Usize) (recursive : Prop) : Prop :=
   ∃ node, p.terms.val[e.val]? = some node ∧
-    (node.rank.val < rank.val ∨ (¬ Rowless T ∧ node.rank = rank))
+    (node.rank.val < rank.val ∨ (recursive ∧ node.rank = rank))
+
+/-- The term is one of the provider terms of a definition. -/
+def InProvider (p : Program) (node : Node) : Prop :=
+  ∃ d, p.scopes.val[node.scope.val]? = some (.Provider d)
+
+/-- 6.2, pass-through: the provider terms of a definition read an implicit whose bindings are all
+applications. -/
+def Passed (p : Program) (node operand : Node) : Prop :=
+  InProvider p node ∧ ∃ g i, operand.term = .Implicit g ∧ p.implicits.val[g.val]? = some i ∧
+    i.applied = true
+
+/-- 6.2: an argument has a lower rank than the value rank of its parameter; or, in the provider
+terms of a definition and for a parameter that is no list, not a higher one than the parameter. -/
+def ArgumentRanked (p : Program) (node : Node) (parameter : Parameter) (a : Argument) : Prop :=
+  HasRankBelow p a.term parameter.rank ∨
+  (InProvider p node ∧ a.literal = false ∧ parameter.declared.list = none ∧
+    ∃ n own, p.terms.val[a.term.val]? = some n ∧ p.terms.val[parameter.term.val]? = some own ∧
+      n.rank.val ≤ own.rank.val)
 
 /-- 6.2: what the variables of the body of a list operator are bound to. -/
 def EachRanked (p : Program) (node : Node) (each : Each) : Prop :=
@@ -1580,12 +1605,13 @@ def Ranked (p : Program) (node : Node) : Prop :=
   | .Implicit g => ∃ i, p.implicits.val[g.val]? = some i ∧ i.rank.val < node.rank.val
   | .Project e label ds => ∃ operand, p.terms.val[e.val]? = some operand ∧
       ∀ d ∈ ds.val, ∃ definition f, p.definitions.val[d.val]? = some definition ∧
-        fieldOf definition label = some f ∧ HasFieldRank p f.2.2 node.rank operand.ty
+        fieldOf definition label = some f ∧
+        HasFieldRank p f.2.2 node.rank (¬ Rowless operand.ty ∨ Passed p node operand)
   | .Apply application => ProvidersRanked p application.providers.val ∧
       ∃ callee, p.definitions.val[application.definition.val]? = some callee ∧
         ∀ a ∈ application.arguments.val, ∃ parameter,
           callee.parameters.val[a.parameter.val]? = some parameter ∧
-          HasRankBelow p a.term parameter.rank
+          ArgumentRanked p node parameter a
   | .Each each => EachRanked p node each
   | .Given x => ∃ scope parameter, p.scopes.val[node.scope.val]? = some scope ∧
       scopeParameter p scope x = some parameter ∧
@@ -2010,7 +2036,8 @@ noncomputable def failing (p : Program) : Site → Option Premise
     | none => none
   | .Implicit g =>
     match p.implicits.val[g.val]? with
-    | some i => firstOf (HasScope p i.root 0#usize) (HasRankBelow p i.root i.rank)
+    | some i => firstOf (HasScope p i.root 0#usize ∧ (i.applied = true → IsApply p i.root))
+        (HasRankBelow p i.root i.rank)
         (Free i.declared ∧ WellFormedType p 0#usize i.declared ∧ HasType p i.root i.declared)
     | none => none
   | .Family f =>

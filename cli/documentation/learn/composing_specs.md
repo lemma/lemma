@@ -202,9 +202,9 @@ Which row applies at evaluation time is determined by the `--effective` instant 
 
 | Form | Meaning |
 |------|--------|
-| `uses dep` | Unpinned. Every temporal version of `dep` whose range intersects this Spec's range can matter. Planning may split this Spec into temporal slices at dependency `effective_from` boundaries. Values resolved through the import can change when `dep` gains a new row. |
+| `uses dep` | Unpinned. Every temporal version of `dep` whose range intersects this Spec's range can matter. Planning may split this Spec into temporal slices at dependency `effective_from` boundaries. Values resolved through the import can change when `dep` gains a new row. Every such version must provide what this Spec uses (see [Interface compatibility](#interface-compatibility-contract-changes)). |
 | `uses dep 2025-06-01` | Pinned to an instant. One body of `dep` active at that datetime, including its transitive imports. Later rows of `dep` do not affect this edge. |
-| `uses dep` with `-> effective <date>` | Dynamic pin. One local date or datetime data or rule chooses the body at evaluation. Dependency version dates do not split the consumer. Option sets may differ across versions; other interface drift is still a planning error. |
+| `uses dep` with `-> effective <date>` | Dynamic pin. One local date or datetime data or rule chooses the body at evaluation. Dependency version dates do not split the consumer. Every version must provide what this Spec uses; help text, constraints such as options, and units this Spec does not name may differ across versions. |
 
 An unpinned import (`uses pricing`) follows the dependency's timeline; a pinned import (`uses p: pricing 2025-06-01`) freezes the dependency at that instant. A dynamic pin keeps one consumer plan and selects the body from a date-typed local value:
 
@@ -316,13 +316,20 @@ Fix: add an earlier `spec dep` row, move the consumer's `effective_from` later, 
 
 ### Interface compatibility (contract changes)
 
-When unpinned imports span multiple rows of the same dependency, every name the consumer reads through the import must have the same type in each of those rows. A name is read when the consumer writes it after the alias: in a rule (`f.total`), as a type (`data price: f.money`), or in `-> with` on the `uses` row. Type sameness covers units, constraints such as `maximum`, and `help` text. Names the consumer does not read may change freely, and new names in a later row are fine.
+When an import can select more than one row of the same dependency (an unpinned `uses` whose range spans several rows, or a dynamic pin), each of those rows must provide what the consumer uses through the import. A dependent breaks only on what it uses:
 
-Incompatible example: `money` gains a `usd` unit in a later `finance` row while `shop` still has unpinned `uses f: finance` and `data money: f.money`. Planning names the member and both rows: `'shop' depends on 'finance' without pinning an effective date, but type 'money' changed between finance 2025-01-01 and finance 2025-07-01`. When the base type itself changes, the message shows both types, for example `rule 'fee' has type number in calc and text in calc 2025-06-01`.
+- A name is used when the consumer writes it after the alias: in a rule (`f.total`), as a type (`data price: f.money`), or in `-> with` on the `uses` row. It must exist in every row, with a type of the same kind in each.
+- A unit is used when the consumer names it: in a literal (`12 usd`), in `as` or `in`, or through evaluation data given in that unit. It must exist in every row.
 
-Fix: pin `uses f: finance 2025-02-01`, or add a new temporal row of `shop` written for the new finance body.
+Names and units the consumer does not use, `help` text, and constraints such as `minimum`, `maximum`, options and `decimals` may change freely between rows, and new names in a later row are fine. Constraints are checked against the row in force when data is bound.
 
-Coverage is presence on the timeline; interface validation is type sameness, across those rows, of what the consumer reads.
+Measures from different rows meet at their shared units. A later row that adds a unit, as `finance 2025-07-01` above adds `usd` to `money`, is compatible with an unpinned `uses f: finance` and `data money: f.money`: through the import, `money` offers `eur`, the unit both rows declare, and the consumer can name `usd` only once every row in its range declares it. A shared unit must have the same value in every row, and a unit with a fixed value in one row cannot be sized by data or a rule in another.
+
+Incompatible examples: a later row removes a name the consumer reads, leaves a type with no unit in common with another row, or changes the base type of a name the consumer reads. Planning names the member and the rows; when the base type changes, the message shows both types, for example `rule 'fee' has type number in calc and text in calc 2025-06-01`.
+
+Fix: pin `uses f: finance 2025-02-01`, or add a new temporal row of the consumer written for the new dependency body.
+
+Coverage is presence on the timeline; interface validation checks, across those rows, what the consumer uses.
 
 ### Same name, different bodies
 

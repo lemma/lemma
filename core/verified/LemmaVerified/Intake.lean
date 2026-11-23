@@ -57,12 +57,58 @@ theorem fault_loop_spec {α : Type} (n : Usize) (f : Usize → Result (Option α
       rw [← this]; exact h
   · exact ⟨by simp, by simp⟩
 
+/-- What a checking function gives: no fault, or a fault with a reason. -/
+def Outcome (P : intake.Checking → Prop) (R : Prop) (r : intake.Checking) : Prop :=
+  (r.fault = none ∧ P r) ∨ (r.fault ≠ none ∧ R)
+
+/-- A loop that checks at every index, until there is a fault. -/
+theorem checking_loop_spec (n : Usize) (f : intake.Checking → Usize → Result intake.Checking)
+    {P : Nat → intake.Checking → Prop} {R : Prop}
+    (hf : ∀ (c : intake.Checking) (i : Usize), i.val < n.val → c.fault = none → P i.val c →
+      f c i ⦃ Outcome (P (i.val + 1)) R ⦄)
+    (body : intake.Checking → Usize →
+      Result (ControlFlow (intake.Checking × Usize) intake.Checking))
+    (hbody : ∀ c i, body c i =
+      if i < n then
+        if c.fault.isNone = true then do
+          let c1 ← f c i
+          let i1 ← i + 1#usize
+          ok (cont (c1, i1))
+        else ok (done c)
+      else ok (done c))
+    (c : intake.Checking) (hc : Outcome (P 0) R c) :
+    loop (fun x => match x with | (c, i) => body c i) (c, 0#usize)
+      ⦃ Outcome (P n.val) R ⦄ := by
+  apply loop.spec_decr_nat (measure := fun (q : intake.Checking × Usize) => n.val - q.2.val)
+    (inv := fun q => q.2.val ≤ n.val ∧ Outcome (P q.2.val) R q.1)
+  · rintro ⟨c, i⟩ ⟨hi, h⟩
+    simp only at hi h ⊢
+    rw [hbody]
+    split_ifs with hl ha
+    · have hi' : i.val < n.val := by scalar_tac
+      have hnone : c.fault = none := by simpa using ha
+      rcases h with ⟨-, hp⟩ | ⟨hx, -⟩
+      · have hfi := hf c i hi' hnone hp
+        step with hfi as ⟨r, hr⟩
+        step as ⟨i', hi''⟩
+        refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+        rw [hi'']; exact hr
+      · exact absurd hnone hx
+    · simp only [spec_ok]
+      rcases h with ⟨hx, -⟩ | h
+      · simp [hx] at ha
+      · exact .inr h
+    · simp only [spec_ok]
+      have : i.val = n.val := by scalar_tac
+      rw [← this]; exact h
+  · exact ⟨by simp, hc⟩
+
 /-! ## The premises that intake needs -/
 
-theorem firstOf_none {a b c : Prop} (h : firstOf a b c = none) : a := by
+theorem firstOf_none {a b c : Prop} (h : firstOf a b c = none) : a ∧ c := by
   unfold firstOf at h
-  split_ifs at h with ha
-  exact ha
+  split_ifs at h with ha hb hc
+  exact ⟨ha, hc⟩
 
 /-- What intake needs of an accepted program. -/
 structure Premises (p : Program) : Prop where
@@ -72,6 +118,8 @@ structure Premises (p : Program) : Prop where
   nested : ∀ definition ∈ p.definitions.val, ∀ e ∈ definition.applications.val,
     ∃ node application, p.terms.val[e.val]? = some node ∧
       node.term = .Apply application ∧ application.definition.val < p.definitions.val.length
+  rows : ∀ definition ∈ p.definitions.val, ∀ parameter ∈ definition.parameters.val,
+    ∀ d, rowDefinition parameter.declared = some d → d.val < p.definitions.val.length
 
 theorem applications_premise {p : Program} (h : ∀ site, failing p site = none)
     {applications : List Usize} {d : Option Usize} (hl : ApplicationsListed p applications d) :
@@ -84,21 +132,30 @@ theorem applications_premise {p : Program} (h : ∀ site, failing p site = none)
   refine ⟨node, application, hn, ht, ?_⟩
   have hs := h (.Term e)
   simp only [failing, hn] at hs
-  obtain ⟨scope', -, -, hm⟩ := firstOf_none hs
+  obtain ⟨scope', -, -, hm⟩ := (firstOf_none hs).1
   rw [ht] at hm
   obtain ⟨-, -, callee, hc, -⟩ := hm
   exact (List.getElem?_eq_some_iff.mp hc).1
 
 theorem premises_of {p : Program} (h : ∀ site, failing p site = none) : Premises p := by
-  have hr : RootScoped p := firstOf_none (h .Program)
-  refine ⟨hr.2.1, applications_premise h hr.2.2, ?_⟩
-  intro definition hd
-  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hd
-  obtain ⟨u, hu⟩ := exists_index p.definitions (List.getElem?_eq_some_iff.mp hi).1
-  have hs := h (.Definition u)
-  simp only [failing, hu, hi] at hs
-  have hds : DefinitionScoped p u definition := firstOf_none hs
-  exact applications_premise h hds.2.2.2.2.2.2
+  have hr : RootScoped p := (firstOf_none (h .Program)).1
+  have hd : ∀ definition ∈ p.definitions.val, ∃ d : Usize,
+      DefinitionScoped p d definition ∧ DefinitionTyped p d definition := by
+    intro definition hd
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hd
+    obtain ⟨u, hu⟩ := exists_index p.definitions (List.getElem?_eq_some_iff.mp hi).1
+    have hs := h (.Definition u)
+    simp only [failing, hu, hi] at hs
+    exact ⟨u, firstOf_none hs⟩
+  refine ⟨hr.2.2.2.1, applications_premise h hr.2.2.2.2.1, ?_, ?_⟩
+  · intro definition hm
+    obtain ⟨d, hds, -⟩ := hd definition hm
+    obtain ⟨-, -, -, -, -, -, -, -, hl⟩ := hds
+    exact applications_premise h hl
+  · intro definition hm parameter hx d' hd'
+    obtain ⟨d, -, hdt⟩ := hd definition hm
+    obtain ⟨callee, hc, -⟩ := (hdt.1 parameter hx).2.2.1 d' hd'
+    exact (List.getElem?_eq_some_iff.mp hc).1
 
 /-! ## Parts -/
 
@@ -107,37 +164,96 @@ def Valid (p : Program) (owner : intake.Owner) : Prop :=
   (∀ d, owner.definition = some d → d.val < p.definitions.val.length) ∧
   ∀ e, owner.application = some e → e.val < p.terms.val.length
 
+theorem item_has_shape_spec (g : GivenItem) (ty : Ty) :
+    intake.item_has_shape g ty ⦃ b => b = true ↔ ty.list = none ∧ ItemShape g ty.base ⦄ := by
+  have hk : ∀ k, kindOfType ty = some k ↔ ty.list = none ∧ baseKind ty.base = some k := by
+    intro k
+    unfold kindOfType
+    split_ifs with h <;> simp [h]
+  unfold intake.item_has_shape
+  cases g with
+  | Boolean b =>
+    refine spec_mono (is_spec ty _) fun r hr => ?_
+    rw [hr, hk]
+    exact ⟨fun h => ⟨h.1, .boolean h.2⟩, fun | ⟨h, .boolean hb⟩ => ⟨h, hb⟩⟩
+  | Number q =>
+    refine spec_mono (and_spec (is_spec ty _) fun _ => is_exact_spec q) fun r hr => ?_
+    rw [hr, hk]
+    exact ⟨fun h => ⟨h.1.1, .number h.1.2 h.2⟩, fun | ⟨h, .number hb he⟩ => ⟨⟨h, hb⟩, he⟩⟩
+  | Ratio q =>
+    refine spec_mono (and_spec (is_spec ty _) fun _ => is_exact_spec q) fun r hr => ?_
+    rw [hr, hk]
+    exact ⟨fun h => ⟨h.1.1, .ratio h.1.2 h.2⟩, fun | ⟨h, .ratio hb he⟩ => ⟨⟨h, hb⟩, he⟩⟩
+
+theorem elements_have_shape_spec (values : Slice GivenItem) (ty : Ty) (hl : ty.list ≠ none) :
+    intake.elements_have_shape values ty
+      ⦃ b => b = true ↔ ∀ i ∈ values.val, ItemShape i ty.base ⦄ := by
+  unfold intake.elements_have_shape intake.elements_have_shape_loop
+  refine all_elements_spec values (intake.element_has_shape values ty) (fun i hi => ?_)
+    (intake.elements_have_shape_loop.body values ty) fun _ _ => rfl
+  unfold intake.element_has_shape
+  step as ⟨g, hg⟩
+  rw [← hg]
+  cases g with
+  | Boolean b =>
+    refine spec_mono (is_element_spec ty _) fun r hr => ?_
+    rw [hr]
+    exact ⟨fun h => .boolean h.2, fun | .boolean hb => ⟨hl, hb⟩⟩
+  | Number q =>
+    refine spec_mono (and_spec (is_element_spec ty _) fun _ => is_exact_spec q) fun r hr => ?_
+    rw [hr]
+    exact ⟨fun h => .number h.1.2 h.2, fun | .number hb he => ⟨⟨hl, hb⟩, he⟩⟩
+  | Ratio q =>
+    refine spec_mono (and_spec (is_element_spec ty _) fun _ => is_exact_spec q) fun r hr => ?_
+    rw [hr]
+    exact ⟨fun h => .ratio h.1.2 h.2, fun | .ratio hb he => ⟨⟨hl, hb⟩, he⟩⟩
+
 @[step]
 theorem has_shape_spec (g : Given) (ty : Ty) :
     intake.has_shape g ty ⦃ b => b = true ↔ Shape g ty ⦄ := by
   unfold intake.has_shape
   cases g with
-  | Boolean b =>
-    refine spec_mono (is_spec ty _) fun r hr => ?_
+  | Item i =>
+    refine spec_mono (item_has_shape_spec i ty) fun r hr => ?_
     rw [hr]
-    exact ⟨.boolean, fun | .boolean h => h⟩
-  | Number q =>
+    exact ⟨fun h => .item h.1 h.2, fun | .item h1 h2 => ⟨h1, h2⟩⟩
+  | List is =>
+    have hrest : ty.list ≠ none ∧ baseKind ty.base ≠ none →
+        (do
+          let i1 ← types.length ty
+          if alloc.vec.Vec.len is ≤ i1 then
+            intake.elements_have_shape (alloc.vec.Vec.deref is) ty
+          else ok false) ⦃ b => b = true ↔ is.val.length ≤ lengthOf ty ∧
+            ∀ i ∈ is.val, ItemShape i ty.base ⦄ := by
+      intro hl
+      step with length_spec ty as ⟨n, hn⟩
+      have hle : alloc.vec.Vec.len is ≤ n ↔ is.val.length ≤ lengthOf ty := by
+        rw [← hn]
+        constructor <;> intro h <;> scalar_tac
+      refine spec_mono (guard_spec fun _ => elements_have_shape_spec _ ty hl.1) fun r hr => ?_
+      rw [hr, hle, deref_val]
+    refine spec_mono (and_spec (has_item_elements_spec ty) hrest) fun r hr => ?_
+    rw [hr]
+    exact ⟨fun h => .list h.1.1 h.1.2 h.2.1 h.2.2,
+      fun | .list h1 h2 h3 h4 => ⟨⟨h1, h2⟩, h3, h4⟩⟩
+  | Rows ns =>
     simp only
-    step as ⟨b, hb⟩
-    split_ifs with h
-    · refine spec_mono (is_exact_spec q) fun r hr => ?_
-      rw [hr]
-      exact ⟨.number (hb.mp h), fun | .number _ h => h⟩
-    · simp only [spec_ok, Bool.false_eq_true, false_iff]
+    step with row_definition_spec ty as ⟨o, ho⟩
+    subst ho
+    cases hd : rowDefinition ty with
+    | none =>
+      simp only [Option.isSome_none, Bool.false_eq_true, ite_false, spec_ok, false_iff]
       intro hs
       cases hs with
-      | number hk _ => exact h (hb.mpr hk)
-  | Ratio q =>
-    simp only
-    step as ⟨b, hb⟩
-    split_ifs with h
-    · refine spec_mono (is_exact_spec q) fun r hr => ?_
-      rw [hr]
-      exact ⟨.ratio (hb.mp h), fun | .ratio _ h => h⟩
-    · simp only [spec_ok, Bool.false_eq_true, false_iff]
-      intro hs
-      cases hs with
-      | ratio hk _ => exact h (hb.mpr hk)
+      | rows h _ => exact h hd
+    | some d =>
+      simp only [Option.isSome_some, ite_true]
+      step with length_spec ty as ⟨n, hn⟩
+      have hle : alloc.vec.Vec.len ns ≤ n ↔ ns.val.length ≤ lengthOf ty := by
+        rw [← hn]
+        constructor <;> intro h <;> scalar_tac
+      rw [decide_eq_true_iff, hle]
+      exact ⟨fun h => .rows (by simp [hd]) h, fun | .rows _ h => h⟩
 
 theorem is_bound_spec {p : Program} {owner : intake.Owner} (hv : Valid p owner) (x : Usize) :
     intake.is_bound p owner.application x ⦃ b => b = true ↔ Binds p owner x ⦄ := by
@@ -262,78 +378,202 @@ theorem check_part_spec {p : Program} {owner : intake.Owner} (hv : Valid p owner
     · simp [hb]
     · simp [ha]
 
-/-! ## Progress -/
+/-! ## References -/
 
-/-- The owners that make a request well formed. -/
-structure Witness (p : Program) (request : Request) (owners : List intake.Owner) : Prop where
-  length : owners.length = request.parts.val.length
-  first : owners[0]? = some ⟨none, none⟩
-  second : owners[1]? = some ⟨some p.root, none⟩
-  fits : ∀ (n : Nat) part owner, request.parts.val[n]? = some part → owners[n]? = some owner →
-    PartFits p owner part
-  children : ∀ (n k : Nat) (c : Usize) owner, childOf request n k = some c →
-    owners[n]? = some owner → n < c.val ∧ 2 ≤ c.val ∧
-      ∃ e d, (ownApplications p owner)[k]? = some e ∧ appliedBy p e = some d ∧
-        owners[c.val]? = some ⟨some d, some e⟩
-  unique : ∀ n k n' k' c, childOf request n k = some c → childOf request n' k' = some c →
-    n = n' ∧ k = k'
-  owned : ∀ c : Usize, 2 ≤ c.val → c.val < request.parts.val.length →
-    ∃ n k, childOf request n k = some c
+variable {p : Program} {limits : planning.Limits} {request : Request}
 
-theorem wellFormed_iff {p : Program} {request : Request} :
-    WellFormed p request ↔ ∃ owners, Witness p request owners := by
-  constructor
-  · rintro ⟨owners, h1, h2, h3, h4, h5, h6, h7⟩
-    exact ⟨owners, h1, h2, h3, h4, h5, h6, h7⟩
-  · rintro ⟨owners, h1, h2, h3, h4, h5, h6, h7⟩
-    exact ⟨owners, h1, h2, h3, h4, h5, h6, h7⟩
+/-- The first reference comes after the second: in the order of the parts, and of one part first
+its children, then its rows. -/
+def Before : Ref → Ref → Prop
+  | .child n k, .child m j => m < n ∨ (m = n ∧ j < k)
+  | .child n _, .row m _ _ => m < n
+  | .row n _ _, .child m _ => m ≤ n
+  | .row n x j, .row m y i => m < n ∨ (m = n ∧ (y < x ∨ (y = x ∧ i < j)))
 
-/-- The children before a position: of the parts before `n`, and of `n` those before `k`. -/
-def Before (n k m j : Nat) : Prop := m < n ∨ (m = n ∧ j < k)
+theorem before_self (r : Ref) : ¬ Before r r := by
+  cases r <;> simp [Before]
 
-/-- What holds when the children before a position are checked. -/
-structure Progress (p : Program) (request : Request) (n k : Nat)
-    (owners : List (Option intake.Owner)) : Prop where
-  length : owners.length = request.parts.val.length
-  first : owners[0]? = some (some ⟨none, none⟩)
-  second : owners[1]? = some (some ⟨some p.root, none⟩)
-  valid : ∀ (c : Nat) o, owners[c]? = some (some o) → Valid p o
-  fits : ∀ m, m < n → ∃ part o, request.parts.val[m]? = some part ∧
-    owners[m]? = some (some o) ∧ PartFits p o part
-  children : ∀ (m j : Nat) (c : Usize), Before n k m j → childOf request m j = some c →
-    m < c.val ∧ 2 ≤ c.val ∧ ∃ o e d, owners[m]? = some (some o) ∧
-      (ownApplications p o)[j]? = some e ∧ appliedBy p e = some d ∧
-      owners[c.val]? = some (some ⟨some d, some e⟩)
-  unique : ∀ m j m' j' c, Before n k m j → Before n k m' j' → childOf request m j = some c →
-    childOf request m' j' = some c → m = m' ∧ j = j'
-  owned : ∀ (c : Nat) o, 2 ≤ c → owners[c]? = some (some o) →
-    ∃ m j u, u.val = c ∧ Before n k m j ∧ childOf request m j = some u
-  agrees : ∀ ws, Witness p request ws → ∀ (c : Nat) o, owners[c]? = some (some o) →
-    ws[c]? = some o
+theorem before_part {s r : Ref} (h : r.part < s.part) : Before s r := by
+  cases s <;> cases r <;> simp only [Before, Ref.part] at * <;> omega
 
-/-- What a checking function gives: no fault and progress, or a fault, which is one. -/
-def Outcome (p : Program) (request : Request) (n k : Nat) (checking : intake.Checking) : Prop :=
-  (checking.fault = none ∧ Progress p request n k checking.owners.val) ∨
-  (checking.fault ≠ none ∧ ¬ WellFormed p request)
+theorem part_le {s r : Ref} (h : Before s r) : r.part ≤ s.part := by
+  cases s <;> cases r <;> simp only [Before, Ref.part] at * <;> omega
 
-variable {p : Program} {request : Request}
+theorem before_child {n k : Nat} {r : Ref} :
+    Before (.child n (k + 1)) r ↔ Before (.child n k) r ∨ r = .child n k := by
+  cases r <;> simp only [Before, Ref.child.injEq, reduceCtorEq, or_false] ; omega
+
+theorem before_row {n x j : Nat} {r : Ref} :
+    Before (.row n x (j + 1)) r ↔ Before (.row n x j) r ∨ r = .row n x j := by
+  cases r <;> simp only [Before, Ref.row.injEq, reduceCtorEq, or_false] ; omega
 
 theorem childOf_eq {n k : Nat} {part : Part} (hp : request.parts.val[n]? = some part) :
     childOf request n k = (part.children.val[k]?).bind id := by
   simp only [childOf, hp, Option.bind_eq_bind, Option.bind_some]
   rfl
 
+theorem rowsIn_eq {n x : Nat} {part : Part} {o : Option Given}
+    (hp : request.parts.val[n]? = some part) (ho : part.values.val[x]? = some o) :
+    rowsIn request n x = match o with
+      | some (.Rows rows) => rows.val
+      | _ => [] := by
+  simp only [rowsIn, hp, ho]
+  rcases o with - | (_ | _ | _) <;> rfl
+
+theorem ref_part {r : Ref} {c : Usize} (h : refOf request r = some c) :
+    r.part < request.parts.val.length := by
+  cases hp : request.parts.val[r.part]? with
+  | some part => exact (List.getElem?_eq_some_iff.mp hp).1
+  | none => cases r <;> simp [refOf, childOf, rowsIn, Ref.part] at h hp <;> simp [hp] at h
+
+theorem ref_child {n k : Nat} {c : Usize} {part : Part}
+    (hp : request.parts.val[n]? = some part) (h : refOf request (.child n k) = some c) :
+    k < part.children.val.length := by
+  rw [refOf, childOf_eq hp] at h
+  cases hj : part.children.val[k]? with
+  | none => simp [hj] at h
+  | some x => exact (List.getElem?_eq_some_iff.mp hj).1
+
+theorem ref_row {n x j : Nat} {c : Usize} {part : Part}
+    (hp : request.parts.val[n]? = some part) (h : refOf request (.row n x j) = some c) :
+    x < part.values.val.length := by
+  simp only [refOf, rowsIn, hp] at h
+  cases hj : part.values.val[x]? with
+  | none => simp [hj] at h
+  | some o => exact (List.getElem?_eq_some_iff.mp hj).1
+
+theorem ownerFits_unique {owner a b : intake.Owner} {r : Ref} (ha : OwnerFits p owner r a)
+    (hb : OwnerFits p owner r b) : a = b := by
+  cases r with
+  | child n k =>
+    obtain ⟨e, d, he, hd, rfl⟩ := ha
+    obtain ⟨e', d', he', hd', rfl⟩ := hb
+    rw [he] at he'
+    obtain rfl := Option.some.inj he'
+    rw [hd] at hd'
+    obtain rfl := Option.some.inj hd'
+    rfl
+  | row n x j =>
+    obtain ⟨d, definition, parameter, r, hd, hdef, hx, hr, rfl⟩ := ha
+    obtain ⟨d', definition', parameter', r', hd', hdef', hx', hr', rfl⟩ := hb
+    rw [hd] at hd'
+    obtain rfl := Option.some.inj hd'
+    rw [hdef] at hdef'
+    obtain rfl := Option.some.inj hdef'
+    rw [hx] at hx'
+    obtain rfl := Option.some.inj hx'
+    rw [hr] at hr'
+    obtain rfl := Option.some.inj hr'
+    rfl
+
+/-! ## The number of rows -/
+
+/-- The part is a row. -/
+def isRow (o : Option intake.Owner) : Bool := o.any fun o => decide (o.application = none)
+
+theorem countP_le {α β : Type} {f : α → Bool} {g : β → Bool} : ∀ (l : List α) (l' : List β),
+    l.length = l'.length →
+    (∀ (i : Nat) a, l[i]? = some a → f a = true → ∃ b, l'[i]? = some b ∧ g b = true) →
+    l.countP f ≤ l'.countP g := by
+  intro l
+  induction l with
+  | nil => simp
+  | cons a l ih =>
+    intro l' hl h
+    cases l' with
+    | nil => simp at hl
+    | cons b l' =>
+      have hrest := ih l' (by simpa using hl) fun i x hx hfx => by
+        simpa using h (i + 1) x (by simpa using hx) hfx
+      have hfirst := h 0 a (by simp)
+      simp only [List.getElem?_cons_zero, Option.some.injEq, exists_eq_left'] at hfirst
+      rw [List.countP_cons, List.countP_cons]
+      split_ifs with h1 h2
+      · omega
+      · exact absurd (hfirst h1) h2
+      · omega
+      · omega
+
+/-- A part that has no owner gets one. -/
+theorem countP_set_owner {owners : List (Option intake.Owner)} {c : Nat} {o : intake.Owner}
+    (h2 : 2 ≤ c) (hc : owners[c]? = some none) :
+    ((owners.set c (some o)).drop 2).countP isRow =
+      (owners.drop 2).countP isRow + if o.application = none then 1 else 0 := by
+  obtain ⟨hl, hg⟩ := List.getElem?_eq_some_iff.mp hc
+  rw [List.drop_set, ite_eq_right (by omega), List.countP_set (by rw [List.length_drop]; omega)]
+  have : (owners.drop 2)[c - 2]'(by rw [List.length_drop]; omega) = none := by
+    rw [List.getElem_drop, ← hg]
+    congr 1
+    omega
+  rw [this]
+  simp [isRow]
+
+/-! ## Progress -/
+
+/-- The owners that make a request well formed. -/
+structure Witness (p : Program) (limits : planning.Limits) (request : Request)
+    (owners : List intake.Owner) : Prop where
+  length : owners.length = request.parts.val.length
+  first : owners[0]? = some ⟨none, none⟩
+  second : owners[1]? = some ⟨some p.root, none⟩
+  fits : ∀ (n : Nat) part owner, request.parts.val[n]? = some part → owners[n]? = some owner →
+    PartFits p owner part
+  refs : ∀ (r : Ref) (c : Usize) owner, refOf request r = some c →
+    owners[r.part]? = some owner → r.part < c.val ∧ 2 ≤ c.val ∧
+      ∃ other, owners[c.val]? = some other ∧ OwnerFits p owner r other
+  unique : ∀ r r' c, refOf request r = some c → refOf request r' = some c → r = r'
+  owned : ∀ c : Usize, 2 ≤ c.val → c.val < request.parts.val.length →
+    ∃ r, refOf request r = some c
+  rows : ((owners.drop 2).filter (·.application = none)).length ≤ limits.rows.val
+
+theorem wellFormed_iff :
+    WellFormed p limits request ↔ ∃ owners, Witness p limits request owners := by
+  constructor
+  · rintro ⟨owners, h1, h2, h3, h4, h5, h6, h7, h8⟩
+    exact ⟨owners, h1, h2, h3, h4, h5, h6, h7, h8⟩
+  · rintro ⟨owners, h1, h2, h3, h4, h5, h6, h7, h8⟩
+    exact ⟨owners, h1, h2, h3, h4, h5, h6, h7, h8⟩
+
+/-- What holds when the parts and the references before a reference are checked. -/
+structure Progress (p : Program) (limits : planning.Limits) (request : Request) (s : Ref)
+    (owners : List (Option intake.Owner)) (rows : Nat) : Prop where
+  length : owners.length = request.parts.val.length
+  first : owners[0]? = some (some ⟨none, none⟩)
+  second : owners[1]? = some (some ⟨some p.root, none⟩)
+  valid : ∀ (c : Nat) o, owners[c]? = some (some o) → Valid p o
+  fits : ∀ m, m < s.part → ∃ part o, request.parts.val[m]? = some part ∧
+    owners[m]? = some (some o) ∧ PartFits p o part
+  refs : ∀ (r : Ref) (c : Usize), Before s r → refOf request r = some c →
+    r.part < c.val ∧ 2 ≤ c.val ∧ ∃ o other, owners[r.part]? = some (some o) ∧
+      owners[c.val]? = some (some other) ∧ OwnerFits p o r other
+  unique : ∀ r r' c, Before s r → Before s r' → refOf request r = some c →
+    refOf request r' = some c → r = r'
+  owned : ∀ (c : Nat) o, 2 ≤ c → owners[c]? = some (some o) →
+    ∃ r u, u.val = c ∧ Before s r ∧ refOf request r = some u
+  agrees : ∀ ws, Witness p limits request ws → ∀ (c : Nat) o, owners[c]? = some (some o) →
+    ws[c]? = some o
+  rows : rows = (owners.drop 2).countP isRow
+
+/-- The same references are before another reference. -/
+theorem Progress.move {s t : Ref} {owners : List (Option intake.Owner)} {rows : Nat}
+    (h : Progress p limits request s owners rows) (hp : t.part = s.part)
+    (hb : ∀ r c, refOf request r = some c → (Before t r ↔ Before s r)) :
+    Progress p limits request t owners rows := by
+  refine ⟨h.length, h.first, h.second, h.valid, hp ▸ h.fits, ?_, ?_, ?_, h.agrees, h.rows⟩
+  · intro r c hr hc
+    exact h.refs r c ((hb r c hc).mp hr) hc
+  · intro r r' c hr hr' hc hc'
+    exact h.unique r r' c ((hb r c hc).mp hr) ((hb r' c hc').mp hr') hc hc'
+  · intro c o h2 hc
+    obtain ⟨r, u, hu, hr, hj⟩ := h.owned c o h2 hc
+    exact ⟨r, u, hu, (hb r u hj).mpr hr, hj⟩
+
 /-- All parts are checked: the request is well formed. -/
-theorem progress_done (h : Progress p request request.parts.val.length 0 owners) :
-    WellFormed p request := by
-  have hall : ∀ m j c, childOf request m j = some c →
-      Before request.parts.val.length 0 m j := by
-    intro m j c hc
-    left
-    unfold childOf at hc
-    cases hp : request.parts.val[m]? with
-    | none => simp [hp] at hc
-    | some part => exact (List.getElem?_eq_some_iff.mp hp).1
+theorem progress_done {owners : List (Option intake.Owner)} {rows : Nat}
+    (h : Progress p limits request (.child request.parts.val.length 0) owners rows)
+    (hrows : rows ≤ limits.rows.val) : WellFormed p limits request := by
+  have hall : ∀ r c, refOf request r = some c →
+      Before (.child request.parts.val.length 0) r := fun r c hc => before_part (ref_part hc)
   have hget : ∀ m, m < request.parts.val.length → ∃ o, owners[m]? = some (some o) := by
     intro m hm
     obtain ⟨_, o, -, ho, -⟩ := h.fits m hm
@@ -349,7 +589,8 @@ theorem progress_done (h : Progress p request request.parts.val.length 0 owners)
     obtain ⟨o', ho'⟩ := hget m hm
     rw [hto m o' ho'] at ho
     rw [ho', Option.some.inj ho]
-  refine wellFormed_iff.mpr ⟨owners.map f, ?_, hto _ _ h.first, hto _ _ h.second, ?_, ?_, ?_, ?_⟩
+  refine wellFormed_iff.mpr ⟨owners.map f, ?_, hto _ _ h.first, hto _ _ h.second, ?_, ?_, ?_, ?_,
+    ?_⟩
   · rw [List.length_map, h.length]
   · intro n part owner hp ho
     obtain ⟨part', o, hp', ho', hfit⟩ := h.fits n (List.getElem?_eq_some_iff.mp hp).1
@@ -358,84 +599,80 @@ theorem progress_done (h : Progress p request request.parts.val.length 0 owners)
     obtain rfl := Option.some.inj hp'
     obtain rfl := Option.some.inj (Option.some.inj ho')
     exact hfit
-  · intro n k c owner hc ho
-    obtain ⟨h1, h2, o, e, d, ho', he, hd, hcd⟩ := h.children n k c (hall _ _ _ hc) hc
-    rw [hof n owner ho] at ho'
+  · intro r c owner hc ho
+    obtain ⟨h1, h2, o, other, ho', hcd, hfit⟩ := h.refs r c (hall _ _ hc) hc
+    rw [hof _ owner ho] at ho'
     obtain rfl := Option.some.inj (Option.some.inj ho')
-    exact ⟨h1, h2, e, d, he, hd, hto _ _ hcd⟩
-  · intro n k n' k' c hc hc'
-    exact h.unique n k n' k' c (hall _ _ _ hc) (hall _ _ _ hc') hc hc'
+    exact ⟨h1, h2, other, hto _ _ hcd, hfit⟩
+  · intro r r' c hc hc'
+    exact h.unique r r' c (hall _ _ hc) (hall _ _ hc') hc hc'
   · intro c h2 hc
     obtain ⟨o, ho⟩ := hget c.val hc
-    obtain ⟨m, j, u, hu, -, hm⟩ := h.owned c.val o h2 ho
+    obtain ⟨r, u, hu, -, hr⟩ := h.owned c.val o h2 ho
     obtain rfl : u = c := by scalar_tac
-    exact ⟨m, j, hm⟩
+    exact ⟨r, hr⟩
+  · rw [← List.countP_eq_length_filter]
+    refine le_trans (countP_le (g := isRow) _ (owners.drop 2) (by simp) ?_) (h.rows ▸ hrows)
+    intro i o hi ho
+    rw [List.getElem?_drop] at hi ⊢
+    exact ⟨some o, hof _ o hi, ho⟩
 
-/-- The next part fits and its children are checked. -/
-theorem progress_next (h : Progress p request n part.children.val.length owners)
-    (hp : request.parts.val[n]? = some part) (ho : owners[n]? = some (some owner))
-    (hf : PartFits p owner part) : Progress p request (n + 1) 0 owners := by
-  have hb : ∀ m j c, Before (n + 1) 0 m j → childOf request m j = some c →
-      Before n part.children.val.length m j := by
-    intro m j c hm hc
-    rcases hm with hm | ⟨-, hj⟩
-    · rcases Nat.lt_or_ge m n with hl | hl
-      · exact .inl hl
-      · obtain rfl : m = n := by omega
-        refine .inr ⟨rfl, ?_⟩
-        rw [childOf_eq hp] at hc
-        cases hj : part.children.val[j]? with
-        | none => simp [hj] at hc
-        | some x => exact (List.getElem?_eq_some_iff.mp hj).1
-    · omega
-  refine ⟨h.length, h.first, h.second, h.valid, ?_, ?_, ?_, ?_, h.agrees⟩
+/-- There are not more rows than in a well formed request. -/
+theorem rows_le {s : Ref} {owners : List (Option intake.Owner)} {rows : Nat}
+    (h : Progress p limits request s owners rows) (hw : WellFormed p limits request) :
+    rows ≤ limits.rows.val := by
+  obtain ⟨ws, hws⟩ := wellFormed_iff.mp hw
+  rw [h.rows]
+  refine le_trans (countP_le _ (ws.drop 2) (by simp [h.length, hws.length]) ?_)
+    (List.countP_eq_length_filter ▸ hws.rows)
+  intro i o hi ho
+  rw [List.getElem?_drop] at hi ⊢
+  cases o with
+  | none => simp [isRow] at ho
+  | some o => exact ⟨o, h.agrees ws hws _ o hi, ho⟩
+
+/-- The next part fits and its references are checked. -/
+theorem progress_next {n x : Nat} {part : Part} {owner : intake.Owner}
+    {owners : List (Option intake.Owner)} {rows : Nat}
+    (h : Progress p limits request (.row n x 0) owners rows)
+    (hp : request.parts.val[n]? = some part) (hx : part.values.val.length ≤ x)
+    (ho : owners[n]? = some (some owner)) (hf : PartFits p owner part) :
+    Progress p limits request (.child (n + 1) 0) owners rows := by
+  have hb : ∀ r c, refOf request r = some c →
+      (Before (.child (n + 1) 0) r ↔ Before (.row n x 0) r) := by
+    intro r c hc
+    cases r with
+    | child m j => simp only [Before]; omega
+    | row m y i =>
+      have hy : m = n → y < x := by
+        rintro rfl
+        exact lt_of_lt_of_le (ref_row hp hc) hx
+      simp only [Before]
+      omega
+  refine ⟨h.length, h.first, h.second, h.valid, ?_, ?_, ?_, ?_, h.agrees, h.rows⟩
   · intro m hm
     rcases Nat.lt_or_ge m n with hl | hl
     · exact h.fits m hl
-    · obtain rfl : m = n := by omega
+    · obtain rfl : m = n := by simp only [Ref.part] at hm; omega
       exact ⟨part, owner, hp, ho, hf⟩
-  · intro m j c hm hc
-    exact h.children m j c (hb m j c hm hc) hc
-  · intro m j m' j' c hm hm' hc hc'
-    exact h.unique m j m' j' c (hb _ _ _ hm hc) (hb _ _ _ hm' hc') hc hc'
+  · intro r c hr hc
+    exact h.refs r c ((hb r c hc).mp hr) hc
+  · intro r r' c hr hr' hc hc'
+    exact h.unique r r' c ((hb r c hc).mp hr) ((hb r' c hc').mp hr') hc hc'
   · intro c o h2 hc
-    obtain ⟨m, j, u, hu, hm, hj⟩ := h.owned c o h2 hc
-    refine ⟨m, j, u, hu, ?_, hj⟩
-    rcases hm with hm | ⟨rfl, -⟩
-    · exact .inl (by omega)
-    · exact .inl (by omega)
+    obtain ⟨r, u, hu, hr, hj⟩ := h.owned c o h2 hc
+    exact ⟨r, u, hu, (hb r u hj).mpr hr, hj⟩
 
-/-- There is no child at the next position. -/
-theorem progress_skip (h : Progress p request n k owners) (hc : childOf request n k = none) :
-    Progress p request n (k + 1) owners := by
-  have hb : ∀ m j c, Before n (k + 1) m j → childOf request m j = some c → Before n k m j := by
-    intro m j c hm hj
-    rcases hm with hm | ⟨rfl, hl⟩
-    · exact .inl hm
-    · rcases Nat.lt_or_ge j k with h | h
-      · exact .inr ⟨rfl, h⟩
-      · obtain rfl : j = k := by omega
-        rw [hc] at hj
-        cases hj
-  refine ⟨h.length, h.first, h.second, h.valid, h.fits, ?_, ?_, ?_, h.agrees⟩
-  · intro m j c hm hc
-    exact h.children m j c (hb m j c hm hc) hc
-  · intro m j m' j' c hm hm' hc hc'
-    exact h.unique m j m' j' c (hb _ _ _ hm hc) (hb _ _ _ hm' hc') hc hc'
-  · intro c o h2 hc
-    obtain ⟨m, j, u, hu, hm, hj⟩ := h.owned c o h2 hc
-    refine ⟨m, j, u, hu, ?_, hj⟩
-    rcases hm with hm | ⟨rfl, hl⟩
-    · exact .inl hm
-    · exact .inr ⟨rfl, by omega⟩
-
-/-- A position with a child is checked: the child has its owner. -/
-theorem progress_own (h : Progress p request n k owners) (hc : childOf request n k = some c)
-    (ho : owners[n]? = some (some owner)) (he : (ownApplications p owner)[k]? = some e)
-    (hd : appliedBy p e = some d) (hdl : d.val < p.definitions.val.length)
-    (hel : e.val < p.terms.val.length) (hn : n < c.val) (hcl : c.val < owners.length)
-    (hno : owners[c.val]? = some none) :
-    Progress p request n (k + 1) (owners.set c.val (some ⟨some d, some e⟩)) := by
+/-- A reference is checked: what it refers to has its owner. -/
+theorem progress_own {s t : Ref} {c : Usize} {owner other : intake.Owner}
+    {owners : List (Option intake.Owner)} {rows : Nat}
+    (h : Progress p limits request s owners rows) (hc : refOf request s = some c)
+    (ho : owners[s.part]? = some (some owner)) (hfit : OwnerFits p owner s other)
+    (hv : Valid p other) (hn : s.part < c.val) (hno : owners[c.val]? = some none)
+    (ht : t.part = s.part) (hb : ∀ r, Before t r ↔ Before s r ∨ r = s) :
+    Progress p limits request t (owners.set c.val (some other))
+      (rows + if other.application = none then 1 else 0) := by
+  have hcl : c.val < owners.length := (List.getElem?_eq_some_iff.mp hno).1
   have hc2 : 2 ≤ c.val := by
     rcases Nat.lt_or_ge c.val 2 with hl | hl
     · have : c.val = 0 ∨ c.val = 1 := by omega
@@ -445,17 +682,17 @@ theorem progress_own (h : Progress p request n k owners) (hc : childOf request n
         cases hno
     · exact hl
   have hkeep : ∀ (m : Nat) o, owners[m]? = some (some o) →
-      (owners.set c.val (some ⟨some d, some e⟩))[m]? = some (some o) := by
+      (owners.set c.val (some other))[m]? = some (some o) := by
     intro m o hm
     have : c.val ≠ m := by
       rintro rfl
       rw [hno] at hm
       cases hm
     rw [List.getElem?_set_ne this, hm]
-  have hnew : (owners.set c.val (some ⟨some d, some e⟩ : Option intake.Owner))[c.val]? =
-      some (some ⟨some d, some e⟩) := List.getElem?_set_self hcl
-  have hback : ∀ (m : Nat) o, (owners.set c.val (some ⟨some d, some e⟩))[m]? = some (some o) →
-      (m = c.val ∧ o = ⟨some d, some e⟩) ∨ owners[m]? = some (some o) := by
+  have hnew : (owners.set c.val (some other))[c.val]? = some (some other) :=
+    List.getElem?_set_self hcl
+  have hback : ∀ (m : Nat) o, (owners.set c.val (some other))[m]? = some (some o) →
+      (m = c.val ∧ o = other) ∨ owners[m]? = some (some o) := by
     intro m o hm
     by_cases hmc : c.val = m
     · subst hmc
@@ -463,82 +700,74 @@ theorem progress_own (h : Progress p request n k owners) (hc : childOf request n
       exact .inl ⟨rfl, (Option.some.inj (Option.some.inj hm)).symm⟩
     · rw [List.getElem?_set_ne hmc] at hm
       exact .inr hm
-  have hb : ∀ m j, Before n (k + 1) m j → Before n k m j ∨ (m = n ∧ j = k) := by
-    intro m j hm
-    unfold Before at *
-    omega
-  have hfresh : ∀ m j, Before n k m j → childOf request m j ≠ some c := by
-    intro m j hm hj
-    obtain ⟨-, -, o, e', d', -, -, -, hcd⟩ := h.children m j c hm hj
+  have hfresh : ∀ r, Before s r → refOf request r ≠ some c := by
+    intro r hr hj
+    obtain ⟨-, -, o, other', -, hcd, -⟩ := h.refs r c hr hj
     rw [hno] at hcd
     cases hcd
-  refine ⟨by simpa using h.length, hkeep _ _ h.first, hkeep _ _ h.second, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨by simpa using h.length, hkeep _ _ h.first, hkeep _ _ h.second, ?_, ?_, ?_, ?_, ?_, ?_,
+    ?_⟩
   · intro m o hm
     rcases hback m o hm with ⟨-, rfl⟩ | hm
-    · refine ⟨?_, ?_⟩
-      · rintro d' hd'; obtain rfl := Option.some.inj hd'; exact hdl
-      · rintro e' he'; obtain rfl := Option.some.inj he'; exact hel
+    · exact hv
     · exact h.valid m o hm
   · intro m hm
-    obtain ⟨part, o, hp, hmo, hf⟩ := h.fits m hm
+    obtain ⟨part, o, hp, hmo, hf⟩ := h.fits m (ht ▸ hm)
     exact ⟨part, o, hp, hkeep _ _ hmo, hf⟩
-  · intro m j c' hm hj
-    rcases hb m j hm with hm | ⟨rfl, rfl⟩
-    · obtain ⟨h1, h2, o, e', d', ho', he', hd', hcd⟩ := h.children m j c' hm hj
-      exact ⟨h1, h2, o, e', d', hkeep _ _ ho', he', hd', hkeep _ _ hcd⟩
+  · intro r c' hr hj
+    rcases (hb r).mp hr with hr | rfl
+    · obtain ⟨h1, h2, o, other', ho', hcd, hf⟩ := h.refs r c' hr hj
+      exact ⟨h1, h2, o, other', hkeep _ _ ho', hkeep _ _ hcd, hf⟩
     · rw [hc] at hj
       obtain rfl := Option.some.inj hj
-      exact ⟨hn, hc2, owner, e, d, hkeep _ _ ho, he, hd, hnew⟩
-  · intro m j m' j' c' hm hm' hj hj'
-    rcases hb m j hm with hm | ⟨rfl, rfl⟩ <;> rcases hb m' j' hm' with hm' | ⟨rfl, rfl⟩
-    · exact h.unique m j m' j' c' hm hm' hj hj'
+      exact ⟨hn, hc2, owner, other, hkeep _ _ ho, hnew, hfit⟩
+  · intro r r' c' hr hr' hj hj'
+    rcases (hb r).mp hr with hr | rfl <;> rcases (hb r').mp hr' with hr' | rfl
+    · exact h.unique r r' c' hr hr' hj hj'
     · rw [hc] at hj'
-      exact absurd (hj.trans hj'.symm) (hfresh m j hm)
+      exact absurd (hj.trans hj'.symm) (hfresh r hr)
     · rw [hc] at hj
-      exact absurd (hj'.trans hj.symm) (hfresh m' j' hm')
-    · exact ⟨rfl, rfl⟩
+      exact absurd (hj'.trans hj.symm) (hfresh r' hr')
+    · rfl
   · intro m o h2 hm
     rcases hback m o hm with ⟨rfl, -⟩ | hm
-    · exact ⟨n, k, c, rfl, .inr ⟨rfl, by omega⟩, hc⟩
-    · obtain ⟨m', j, u, hu, hm', hj⟩ := h.owned m o h2 hm
-      refine ⟨m', j, u, hu, ?_, hj⟩
-      unfold Before at *
-      omega
+    · exact ⟨s, c, rfl, (hb s).mpr (.inr rfl), hc⟩
+    · obtain ⟨r, u, hu, hr, hj⟩ := h.owned m o h2 hm
+      exact ⟨r, u, hu, (hb r).mpr (.inl hr), hj⟩
   · intro ws hws m o hm
     rcases hback m o hm with ⟨rfl, rfl⟩ | hm
-    · obtain ⟨-, -, e', d', he', hd', hcd⟩ :=
-        hws.children n k c owner hc (h.agrees ws hws n owner ho)
-      rw [he] at he'
-      obtain rfl := Option.some.inj he'
-      rw [hd] at hd'
-      obtain rfl := Option.some.inj hd'
-      exact hcd
+    · obtain ⟨-, -, other', hcd, hf⟩ := hws.refs s c owner hc (h.agrees ws hws _ owner ho)
+      rw [hcd, ownerFits_unique hf hfit]
     · exact h.agrees ws hws m o hm
+  · rw [h.rows, countP_set_owner hc2 hno]
 
-/-- A child that cannot have its owner: the request is not well formed. -/
-theorem own_fault (h : Progress p request n k owners) (hc : childOf request n k = some c)
-    (ho : owners[n]? = some (some owner))
-    (hx : ¬ (n < c.val ∧ c.val < owners.length ∧ owners[c.val]? = some none)) :
-    ¬ WellFormed p request := by
+/-- A reference to a part that cannot have its owner: the request is not well formed. -/
+theorem own_fault {s : Ref} {c : Usize} {owner : intake.Owner}
+    {owners : List (Option intake.Owner)} {rows : Nat}
+    (h : Progress p limits request s owners rows) (hc : refOf request s = some c)
+    (ho : owners[s.part]? = some (some owner))
+    (hx : ¬ (s.part < c.val ∧ owners[c.val]? = some none)) :
+    ¬ WellFormed p limits request := by
   rw [wellFormed_iff]
   rintro ⟨ws, hws⟩
-  obtain ⟨h1, h2, e, d, -, -, hcd⟩ := hws.children n k c owner hc (h.agrees ws hws n owner ho)
+  obtain ⟨h1, h2, other, hcd, -⟩ := hws.refs s c owner hc (h.agrees ws hws _ owner ho)
   have hl : c.val < owners.length := by
     rw [h.length, ← hws.length]
     exact (List.getElem?_eq_some_iff.mp hcd).1
-  refine hx ⟨h1, hl, ?_⟩
+  refine hx ⟨h1, ?_⟩
   cases hg : owners[c.val] with
   | none => rw [List.getElem?_eq_getElem hl, hg]
   | some o =>
-    obtain ⟨m, j, u, hu, hm, hj⟩ := h.owned c.val o h2 (by rw [List.getElem?_eq_getElem hl, hg])
+    obtain ⟨r, u, hu, hr, hj⟩ := h.owned c.val o h2 (by rw [List.getElem?_eq_getElem hl, hg])
     obtain rfl : u = c := by scalar_tac
-    obtain ⟨rfl, rfl⟩ := hws.unique m j n k u hj hc
-    unfold Before at hm
-    omega
+    obtain rfl := hws.unique r s u hj hc
+    exact absurd hr (before_self r)
 
 /-- A part without an owner: the request is not well formed. -/
-theorem no_owner (h : Progress p request n 0 owners) (hn : n < request.parts.val.length)
-    (ho : owners[n]? = some none) : ¬ WellFormed p request := by
+theorem no_owner {n : Nat} {owners : List (Option intake.Owner)} {rows : Nat}
+    (h : Progress p limits request (.child n 0) owners rows)
+    (hn : n < request.parts.val.length) (ho : owners[n]? = some none) :
+    ¬ WellFormed p limits request := by
   rw [wellFormed_iff]
   rintro ⟨ws, hws⟩
   have h2 : 2 ≤ n := by
@@ -549,22 +778,21 @@ theorem no_owner (h : Progress p request n 0 owners) (hn : n < request.parts.val
       · rw [h.second] at ho; cases ho
     · exact hl
   obtain ⟨u, rfl⟩ := exists_index request.parts hn
-  obtain ⟨m, j, hm⟩ := hws.owned u h2 hn
-  have hml : m < ws.length := by
+  obtain ⟨r, hr⟩ := hws.owned u h2 hn
+  have hml : r.part < ws.length := by
     rw [hws.length]
-    unfold childOf at hm
-    cases hp : request.parts.val[m]? with
-    | none => simp [hp] at hm
-    | some part => exact (List.getElem?_eq_some_iff.mp hp).1
-  obtain ⟨hlt, -⟩ := hws.children m j u ws[m] hm (List.getElem?_eq_getElem hml)
-  obtain ⟨-, -, o, e, d, -, -, -, hcd⟩ := h.children m j u (.inl hlt) hm
+    exact ref_part hr
+  obtain ⟨hlt, -⟩ := hws.refs r u ws[r.part] hr (List.getElem?_eq_getElem hml)
+  obtain ⟨-, -, o, other, -, hcd, -⟩ := h.refs r u (before_part hlt) hr
   rw [ho] at hcd
   cases hcd
 
 /-- A part that does not fit: the request is not well formed. -/
-theorem not_fitting (h : Progress p request n 0 owners) (hp : request.parts.val[n]? = some part)
+theorem not_fitting {s : Ref} {n : Nat} {part : Part} {owner : intake.Owner}
+    {owners : List (Option intake.Owner)} {rows : Nat}
+    (h : Progress p limits request s owners rows) (hp : request.parts.val[n]? = some part)
     (ho : owners[n]? = some (some owner)) (hf : ¬ PartFits p owner part) :
-    ¬ WellFormed p request := by
+    ¬ WellFormed p limits request := by
   rw [wellFormed_iff]
   rintro ⟨ws, hws⟩
   exact hf (hws.fits n part owner hp (h.agrees ws hws n owner ho))
@@ -603,9 +831,9 @@ theorem own_applications_premise (hpre : Premises p) {owner : intake.Owner} :
 
 theorem own_spec (checking : intake.Checking) (n c : Usize) (owner : intake.Owner) :
     intake.own checking n c owner ⦃ r =>
-      if n.val < c.val ∧ c.val < checking.owners.val.length ∧
-          checking.owners.val[c.val]? = some none
-      then r.fault = checking.fault ∧ r.owners.val = checking.owners.val.set c.val (some owner)
+      if n.val < c.val ∧ checking.owners.val[c.val]? = some none
+      then r.fault = checking.fault ∧ r.rows = checking.rows ∧
+        r.owners.val = checking.owners.val.set c.val (some owner)
       else r.fault ≠ none ⦄ := by
   unfold intake.own
   simp only
@@ -624,35 +852,76 @@ theorem own_spec (checking : intake.Checking) (n c : Usize) (owner : intake.Owne
       | none =>
         simp only [Option.isNone_none, ite_true]
         step as ⟨old, back, hold, hback⟩
-        rw [ite_eq_left ⟨h1.mp hn, hc', ho'⟩]
+        rw [ite_eq_left ⟨h1.mp hn, ho'⟩]
         simp [hback]
       | some o => simp [ho']
     · rw [ite_eq_right hc]
-      have hc' := mt h2.mpr hc
+      have hc' : checking.owners.val[c.val]? = none :=
+        List.getElem?_eq_none (Nat.le_of_not_lt (mt h2.mpr hc))
       simp [hc']
   · rw [ite_eq_right hn]
     have hn' := mt h1.mpr hn
     simp [hn']
 
+/-- The state of checking a part that fits: how far it is, within the limit. -/
+structure Checked (p : Program) (limits : planning.Limits) (request : Request)
+    (owner : intake.Owner) (s : Ref) (checking : intake.Checking) : Prop where
+  progress : Progress p limits request s checking.owners.val checking.rows.val
+  within : checking.rows.val ≤ limits.rows.val
+  owner : checking.owners.val[s.part]? = some (some owner)
+
+/-- The same references are before another reference. -/
+theorem Checked.move {owner : intake.Owner} {s t : Ref} {checking : intake.Checking}
+    (h : Checked p limits request owner s checking) (hp : t.part = s.part)
+    (hb : ∀ r c, refOf request r = some c → (Before t r ↔ Before s r)) :
+    Checked p limits request owner t checking :=
+  ⟨h.progress.move hp hb, h.within, hp ▸ h.owner⟩
+
+/-- What is referred to gets its owner, when its row is counted. -/
+theorem own_ref_spec {checking : intake.Checking} {s t : Ref} {n c : Usize}
+    {owner other : intake.Owner} {rows : Nat} (hfault : checking.fault = none)
+    (h : Progress p limits request s checking.owners.val rows) (hs : s.part = n.val)
+    (hrows : checking.rows.val = rows + if other.application = none then 1 else 0)
+    (hwithin : checking.rows.val ≤ limits.rows.val) (hc : refOf request s = some c)
+    (ho : checking.owners.val[s.part]? = some (some owner)) (hfit : OwnerFits p owner s other)
+    (hv : Valid p other) (ht : t.part = s.part) (hb : ∀ r, Before t r ↔ Before s r ∨ r = s) :
+    intake.own checking n c other
+      ⦃ Outcome (Checked p limits request owner t) (¬ WellFormed p limits request) ⦄ := by
+  refine spec_mono (own_spec checking n c other) fun r hr => ?_
+  rw [← hs] at hr
+  split_ifs at hr with hx
+  · obtain ⟨hrf, hrr, hro⟩ := hr
+    refine .inl ⟨hrf.trans hfault, ?_, ?_, ?_⟩
+    · rw [hro, hrr, hrows]
+      exact progress_own h hc ho hfit hv hx.1 hx.2 ht hb
+    · rw [hrr]; exact hwithin
+    · have : c.val ≠ s.part := by omega
+      rw [hro, ht, List.getElem?_set_ne this, ho]
+  · exact .inr ⟨hr, own_fault h hc ho hx⟩
+
 theorem own_child_spec (hpre : Premises p) {part : Part} {owner : intake.Owner} {n k : Usize}
     {checking : intake.Checking} (hfault : checking.fault = none)
-    (h : Progress p request n.val k.val checking.owners.val)
-    (hp : request.parts.val[n.val]? = some part)
-    (ho : checking.owners.val[n.val]? = some (some owner)) (hf : PartFits p owner part)
+    (h : Checked p limits request owner (.child n.val k.val) checking)
+    (hp : request.parts.val[n.val]? = some part) (hf : PartFits p owner part)
     (hk : k.val < part.children.val.length) :
-    intake.own_child p part owner n k checking ⦃ r =>
-      Outcome p request n.val (k.val + 1) r ∧ (r.fault = none →
-        r.owners.val[n.val]? = some (some owner)) ⦄ := by
-  have hv := h.valid _ _ ho
+    intake.own_child p part owner n k checking
+      ⦃ Outcome (Checked p limits request owner (.child n.val (k.val + 1)))
+        (¬ WellFormed p limits request) ⦄ := by
+  have hv := h.progress.valid _ _ h.owner
   unfold intake.own_child
   step as ⟨o, hchild⟩
-  have hch : childOf request n.val k.val = o := by
-    rw [childOf_eq hp, List.getElem?_eq_getElem hk, ← hchild]
+  have hch : refOf request (.child n.val k.val) = o := by
+    rw [refOf, childOf_eq hp, List.getElem?_eq_getElem hk, ← hchild]
     rfl
   cases o with
   | none =>
     simp only [spec_ok]
-    exact ⟨.inl ⟨hfault, progress_skip h hch⟩, fun _ => ho⟩
+    refine .inl ⟨hfault, h.move rfl fun r c hc => ?_⟩
+    rw [before_child]
+    refine or_iff_left ?_
+    rintro rfl
+    rw [hch] at hc
+    cases hc
   | some c =>
     simp only
     step with applications_of_spec hv (k := k) (by rw [← hf.1]; exact hk) as ⟨e, he⟩
@@ -670,59 +939,210 @@ theorem own_child_spec (hpre : Premises p) {part : Part} {owner : intake.Owner} 
       simp [intake.owner_of, hterm]
     step with hown as ⟨o, hoo⟩
     subst hoo
-    refine spec_mono (own_spec checking n c _) fun r hr => ?_
-    split_ifs at hr with hx
-    · obtain ⟨hrf, hro⟩ := hr
-      refine ⟨.inl ⟨hrf.trans hfault, ?_⟩, fun _ => ?_⟩
-      · rw [hro]
-        exact progress_own h hch ho he hd hdl hel hx.1 hx.2.1 hx.2.2
-      · have : c.val ≠ n.val := by omega
-        rw [hro, List.getElem?_set_ne this, ho]
-    · exact ⟨.inr ⟨hr, own_fault h hch ho hx⟩, fun h0 => absurd h0 hr⟩
+    refine own_ref_spec hfault h.progress rfl (by simp) h.within hch h.owner
+      ⟨e, application.definition, he, hd, rfl⟩ ⟨?_, ?_⟩ rfl fun r => before_child
+    · rintro d' hd'; obtain rfl := Option.some.inj hd'; exact hdl
+    · rintro e' he'; obtain rfl := Option.some.inj he'; exact hel
 
 theorem own_children_spec (hpre : Premises p) {part : Part} {owner : intake.Owner} {n : Usize}
     {checking : intake.Checking} (hfault : checking.fault = none)
-    (h : Progress p request n.val 0 checking.owners.val)
-    (hp : request.parts.val[n.val]? = some part)
-    (ho : checking.owners.val[n.val]? = some (some owner)) (hf : PartFits p owner part) :
+    (h : Checked p limits request owner (.child n.val 0) checking)
+    (hp : request.parts.val[n.val]? = some part) (hf : PartFits p owner part) :
     intake.own_children p part owner n checking
-      ⦃ r => Outcome p request (n.val + 1) 0 r ⦄ := by
+      ⦃ Outcome (Checked p limits request owner (.row n.val 0 0))
+        (¬ WellFormed p limits request) ⦄ := by
   unfold intake.own_children intake.own_children_loop
-  apply loop.spec_decr_nat
-    (measure := fun (q : intake.Checking × Usize) => part.children.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ part.children.val.length ∧
-      Outcome p request n.val q.2.val q.1 ∧
-      (q.1.fault = none → q.1.owners.val[n.val]? = some (some owner)))
-  · rintro ⟨all, k⟩ ⟨hk, hout, hown⟩
-    simp only at hk hout hown ⊢
-    unfold intake.own_children_loop.body
+  refine spec_mono (checking_loop_spec (alloc.vec.Vec.len part.children)
+    (fun c k => intake.own_child p part owner n k c)
+    (P := fun k => Checked p limits request owner (.child n.val k))
+    (fun c k hk hc hs => own_child_spec hpre hc hs hp hf (by simpa using hk))
+    (intake.own_children_loop.body p part owner n) (fun _ _ => rfl) checking
+    (.inl ⟨hfault, h⟩)) fun r hr => ?_
+  rcases hr with ⟨hx, hr⟩ | hr
+  · refine .inl ⟨hx, hr.move rfl fun s c hc => ?_⟩
+    cases s with
+    | child m j =>
+      have hj : m = n.val → j < (alloc.vec.Vec.len part.children).val := by
+        rintro rfl
+        simpa using ref_child hp hc
+      simp only [Before]
+      omega
+    | row m y i => simp only [Before]; omega
+  · exact .inr hr
+
+/-- A row gets its owner, or there are too many. -/
+theorem own_row_spec {owner : intake.Owner} {n j : Usize} {x : Nat} {rows : Slice Usize}
+    {d : Usize} {checking : intake.Checking} (hfault : checking.fault = none)
+    (h : Checked p limits request owner (.row n.val x j.val) checking)
+    (hrows : rowsIn request n.val x = rows.val) (hj : j.val < rows.val.length)
+    (hfit : OwnerFits p owner (.row n.val x j.val) ⟨some d, none⟩)
+    (hd : d.val < p.definitions.val.length) :
+    intake.own_row limits.rows n rows (some d) j checking
+      ⦃ Outcome (Checked p limits request owner (.row n.val x (j.val + 1)))
+        (¬ WellFormed p limits request) ⦄ := by
+  have hc : refOf request (.row n.val x j.val) = some rows.val[j.val] := by
+    rw [refOf, hrows, List.getElem?_eq_getElem hj]
+  have hv : Valid p ⟨some d, none⟩ := by
+    refine ⟨?_, by simp⟩
+    rintro d' hd'
+    obtain rfl := Option.some.inj hd'
+    exact hd
+  unfold intake.own_row
+  split_ifs with hl
+  · have hl' : checking.rows.val < limits.rows.val := by scalar_tac
+    step as ⟨m, hm⟩
+    step as ⟨c, hcr⟩
+    rw [← hcr] at hc
+    have hro : intake.row_owner (some d) ⦃ o => o = ⟨some d, none⟩ ⦄ := by
+      simp [intake.row_owner]
+    step with hro as ⟨o, hoo⟩
+    subst hoo
+    exact own_ref_spec (checking := { checking with rows := m }) (t := .row n.val x (j.val + 1))
+      hfault h.progress rfl (by simp [hm]) (by simp only; omega) hc h.owner hfit hv rfl
+      fun r => before_row
+  · simp only [intake.with_fault, spec_ok]
+    refine .inr ⟨by simp, fun hw => ?_⟩
+    by_cases hx : n.val < rows.val[j.val].val ∧
+        checking.owners.val[rows.val[j.val].val]? = some none
+    · have hnext := progress_own (t := .row n.val x (j.val + 1)) h.progress hc h.owner hfit hv
+        hx.1 hx.2 rfl fun r => before_row
+      have hle := rows_le hnext hw
+      simp only [ite_true] at hle
+      scalar_tac
+    · exact own_fault h.progress hc h.owner hx hw
+
+/-- The next parameter, when the rows of one are checked. -/
+theorem Checked.next_value {owner : intake.Owner} {n x : Nat} {checking : intake.Checking}
+    (h : Checked p limits request owner (.row n x (rowsIn request n x).length) checking) :
+    Checked p limits request owner (.row n (x + 1) 0) checking := by
+  refine h.move rfl fun s c hc => ?_
+  cases s with
+  | child m j => simp only [Before]
+  | row m y i =>
+    have hi : m = n → y = x → i < (rowsIn request n x).length := by
+      rintro rfl rfl
+      exact (List.getElem?_eq_some_iff.mp hc).1
+    simp only [Before]
+    omega
+
+theorem own_value_spec (hpre : Premises p) {part : Part} {definition : Definition}
+    {owner : intake.Owner} {d n x : Usize} {checking : intake.Checking}
+    (hfault : checking.fault = none)
+    (h : Checked p limits request owner (.row n.val x.val 0) checking)
+    (hp : request.parts.val[n.val]? = some part) (hf : PartFits p owner part)
+    (hd : owner.definition = some d) (hdef : p.definitions.val[d.val]? = some definition)
+    (hx : x.val < part.values.val.length) :
+    intake.own_value limits.rows part definition n x checking
+      ⦃ Outcome (Checked p limits request owner (.row n.val (x.val + 1) 0))
+        (¬ WellFormed p limits request) ⦄ := by
+  obtain ⟨-, hf⟩ := hf
+  simp only [hd, hdef, Option.some.injEq, exists_eq_left'] at hf
+  obtain ⟨hlen, hvalues⟩ := hf
+  unfold intake.own_value
+  step as ⟨o, ho⟩
+  have ho' : part.values.val[x.val]? = some o := by
+    rw [ho]; exact List.getElem?_eq_getElem hx
+  have hrows := rowsIn_eq hp ho'
+  have hnone : rowsIn request n.val x.val = [] →
+      Checked p limits request owner (.row n.val (x.val + 1) 0) checking := by
+    intro hr
+    refine Checked.next_value ?_
+    rw [hr]
+    exact h
+  match o with
+  | none =>
+    simp only [spec_ok]
+    exact .inl ⟨hfault, hnone hrows⟩
+  | some (.Item _) =>
+    simp only [spec_ok]
+    exact .inl ⟨hfault, hnone hrows⟩
+  | some (.List _) =>
+    simp only [spec_ok]
+    exact .inl ⟨hfault, hnone hrows⟩
+  | some (.Rows rows) =>
     simp only
-    split_ifs with hc ha
-    · have hk' : k.val < part.children.val.length := by scalar_tac
-      have hnone : all.fault = none := by simpa using ha
-      rcases hout with ⟨-, hpr⟩ | ⟨hx, -⟩
-      · step with own_child_spec hpre hnone hpr hp (hown hnone) hf hk' as ⟨r, hr1, hr2⟩
-        step as ⟨k', hk''⟩
-        refine ⟨by scalar_tac, ?_, hr2, by scalar_tac⟩
-        rw [hk'']; exact hr1
-      · exact absurd hnone hx
-    · simp only [spec_ok]
-      rcases hout with ⟨hx, -⟩ | hout
-      · simp [hx] at ha
-      · exact .inr hout
-    · simp only [spec_ok]
-      have hkl : k.val = part.children.val.length := by scalar_tac
-      rcases hout with ⟨hx, hpr⟩ | hout
-      · rw [hkl] at hpr
-        exact .inl ⟨hx, progress_next hpr hp (hown hx) hf⟩
-      · exact .inr hout
-  · exact ⟨by simp, .inl ⟨hfault, h⟩, fun _ => ho⟩
+    have hxl : x.val < definition.parameters.val.length := by omega
+    step as ⟨parameter, hparameter⟩
+    have hparameter' : definition.parameters.val[x.val]? = some parameter := by
+      rw [hparameter]; exact List.getElem?_eq_getElem hxl
+    step with row_definition_spec as ⟨r, hr⟩
+    obtain ⟨-, hshape⟩ := hvalues x parameter _ hparameter' ho'
+    have hrd : rowDefinition parameter.declared ≠ none := by
+      cases hshape with
+      | rows hrd _ => exact hrd
+    obtain ⟨d', hd'⟩ := Option.ne_none_iff_exists'.mp hrd
+    rw [hd'] at hr
+    subst hr
+    have hd'l := hpre.rows definition (List.mem_of_getElem? hdef) parameter
+      (List.mem_of_getElem? hparameter') d' hd'
+    have hrows' : rowsIn request n.val x.val = (alloc.vec.Vec.deref rows).val := by
+      rw [hrows, deref_val]
+    unfold intake.own_rows intake.own_rows_loop
+    refine spec_mono (checking_loop_spec (Slice.len (alloc.vec.Vec.deref rows))
+      (fun c j => intake.own_row limits.rows n (alloc.vec.Vec.deref rows) (some d') j c)
+      (P := fun j => Checked p limits request owner (.row n.val x.val j))
+      (fun c j hj hc hs => own_row_spec hc hs hrows' (by simpa using hj)
+        ⟨d, definition, parameter, d', hd, hdef, hparameter', hd', rfl⟩ hd'l)
+      (intake.own_rows_loop.body limits.rows n (alloc.vec.Vec.deref rows) (some d'))
+      (fun _ _ => rfl) checking (.inl ⟨hfault, h⟩)) fun r hr => ?_
+    rcases hr with ⟨hx, hr⟩ | hr
+    · refine .inl ⟨hx, Checked.next_value ?_⟩
+      rw [hrows']
+      simpa using hr
+    · exact .inr hr
+
+/-- The state between two parts. -/
+def Passed (p : Program) (limits : planning.Limits) (request : Request) (n : Nat)
+    (checking : intake.Checking) : Prop :=
+  Progress p limits request (.child n 0) checking.owners.val checking.rows.val ∧
+    checking.rows.val ≤ limits.rows.val
+
+theorem Checked.passed {part : Part} {owner : intake.Owner} {n x : Nat}
+    {checking : intake.Checking} (h : Checked p limits request owner (.row n x 0) checking)
+    (hp : request.parts.val[n]? = some part) (hf : PartFits p owner part)
+    (hx : part.values.val.length ≤ x) : Passed p limits request (n + 1) checking :=
+  ⟨progress_next h.progress hp hx h.owner hf, h.within⟩
+
+theorem own_part_spec (hpre : Premises p) {part : Part} {owner : intake.Owner} {n : Usize}
+    {checking : intake.Checking} (hv : Valid p owner)
+    (h : Outcome (Checked p limits request owner (.row n.val 0 0))
+      (¬ WellFormed p limits request) checking)
+    (hp : request.parts.val[n.val]? = some part) (hf : PartFits p owner part) :
+    intake.own_part p limits.rows part owner n checking
+      ⦃ Outcome (Passed p limits request (n.val + 1)) (¬ WellFormed p limits request) ⦄ := by
+  unfold intake.own_part
+  cases hd : owner.definition with
+  | none =>
+    have hvalues : part.values.val = [] := by
+      have := hf.2
+      simpa only [hd] using this
+    simp only [spec_ok]
+    rcases h with ⟨hx, h⟩ | h
+    · exact .inl ⟨hx, h.passed hp hf (by simp [hvalues])⟩
+    · exact .inr h
+  | some d =>
+    have hd' := hv.1 d hd
+    simp only
+    step as ⟨definition, hdef⟩
+    have hdef' : p.definitions.val[d.val]? = some definition := by
+      rw [hdef]; exact List.getElem?_eq_getElem hd'
+    unfold intake.own_values intake.own_values_loop
+    refine spec_mono (checking_loop_spec (alloc.vec.Vec.len part.values)
+      (fun c x => intake.own_value limits.rows part definition n x c)
+      (P := fun x => Checked p limits request owner (.row n.val x 0))
+      (fun c x hx hc hs => own_value_spec hpre hc hs hp hf hd hdef' (by simpa using hx))
+      (intake.own_values_loop.body limits.rows part definition n)
+      (fun _ _ => rfl) checking h) fun r hr => ?_
+    rcases hr with ⟨hx, hr⟩ | hr
+    · exact .inl ⟨hx, hr.passed hp hf (by simp)⟩
+    · exact .inr hr
 
 theorem check_next_spec (hpre : Premises p) {n : Usize} {checking : intake.Checking}
     (hn : n.val < request.parts.val.length) (hfault : checking.fault = none)
-    (h : Progress p request n.val 0 checking.owners.val) :
-    intake.check_next p (alloc.vec.Vec.deref request.parts) n checking
-      ⦃ r => Outcome p request (n.val + 1) 0 r ⦄ := by
+    (h : Passed p limits request n.val checking) :
+    intake.check_next p limits.rows (alloc.vec.Vec.deref request.parts) n checking
+      ⦃ Outcome (Passed p limits request (n.val + 1)) (¬ WellFormed p limits request) ⦄ := by
+  obtain ⟨h, hwithin⟩ := h
   unfold intake.check_next
   have hl : n.val < checking.owners.val.length := by rw [h.length]; exact hn
   step as ⟨o, ho⟩
@@ -744,7 +1164,8 @@ theorem check_next_spec (hpre : Premises p) {n : Usize} {checking : intake.Check
     cases f with
     | none =>
       simp only [Option.isNone_none, ite_true]
-      exact own_children_spec hpre hfault h hp ho' (hf.mp rfl)
+      step with own_children_spec hpre hfault ⟨h, hwithin, ho'⟩ hp (hf.mp rfl) as ⟨r, hr⟩
+      exact own_part_spec hpre (h.valid _ _ ho') hr hp (hf.mp rfl)
     | some f =>
       simp only [Option.isNone_some, Bool.false_eq_true, ite_false, intake.with_fault, spec_ok]
       exact .inr ⟨by simp, not_fitting h hp ho' fun hc => by simp at hf; exact hf hc⟩
@@ -784,8 +1205,8 @@ theorem no_owners_spec (owners : alloc.vec.Vec (Option intake.Owner)) (count : U
 
 /-- What holds at the start. -/
 theorem progress_start (hpre : Premises p) (hl : 2 ≤ request.parts.val.length) :
-    Progress p request 0 0 ([some ⟨none, none⟩, some ⟨some p.root, none⟩] ++
-      List.replicate (request.parts.val.length - 2) none) := by
+    Progress p limits request (.child 0 0) ([some ⟨none, none⟩, some ⟨some p.root, none⟩] ++
+      List.replicate (request.parts.val.length - 2) none) 0 := by
   have hcase : ∀ (c : Nat) o, ([some ⟨none, none⟩, some ⟨some p.root, none⟩] ++
       List.replicate (request.parts.val.length - 2) none :
         List (Option intake.Owner))[c]? = some (some o) →
@@ -795,11 +1216,10 @@ theorem progress_start (hpre : Premises p) (hl : 2 ≤ request.parts.val.length)
     | 0 => left; simpa using hc.symm
     | 1 => right; simpa using hc.symm
     | c + 2 => simp [List.getElem?_replicate] at hc
-  have hno : ∀ m j, ¬ Before 0 0 m j := by
-    intro m j hm
-    unfold Before at hm
-    omega
-  refine ⟨?_, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  have hno : ∀ r, ¬ Before (.child 0 0) r := by
+    intro r hr
+    cases r <;> simp only [Before] at hr <;> omega
+  refine ⟨?_, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · simp; omega
   · intro c o hc
     rcases hcase c o hc with ⟨-, rfl⟩ | ⟨-, rfl⟩
@@ -808,62 +1228,47 @@ theorem progress_start (hpre : Premises p) (hl : 2 ≤ request.parts.val.length)
       rintro d hd
       obtain rfl := Option.some.inj hd
       exact hpre.root
-  · intro m hm; omega
-  · intro m j c hm; exact absurd hm (hno m j)
-  · intro m j m' j' c hm; exact absurd hm (hno m j)
+  · intro m hm; simp only [Ref.part] at hm; omega
+  · intro r c hr; exact absurd hr (hno r)
+  · intro r r' c hr; exact absurd hr (hno r)
   · intro c o h2 hc
     rcases hcase c o hc with ⟨h, -⟩ | ⟨h, -⟩ <;> omega
   · intro ws hws c o hc
     rcases hcase c o hc with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
     · exact hws.first
     · exact hws.second
+  · simp [List.countP_replicate, isRow]
 
 theorem check_parts_spec (hpre : Premises p) (hl : 2 ≤ request.parts.val.length) :
-    intake.check_parts p (alloc.vec.Vec.deref request.parts) ⦃ r =>
-      (r.fault = none ∧ WellFormed p request) ∨ (r.fault ≠ none ∧ ¬ WellFormed p request) ⦄ := by
+    intake.check_parts p limits.rows (alloc.vec.Vec.deref request.parts) ⦃ r =>
+      (r.fault = none ∧ WellFormed p limits request) ∨
+      (r.fault ≠ none ∧ ¬ WellFormed p limits request) ⦄ := by
   unfold intake.check_parts
   step with first_owners_spec as ⟨v, hv⟩
   have hlen : (Slice.len (alloc.vec.Vec.deref request.parts)).val =
       request.parts.val.length := by simp
   step with no_owners_spec v _ (by rw [hlen, hv]; exact hl) as ⟨w, hw⟩
   unfold intake.check_parts_loop
-  apply loop.spec_decr_nat
-    (measure := fun (q : intake.Checking × Usize) => request.parts.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ request.parts.val.length ∧ Outcome p request q.2.val 0 q.1)
-  · rintro ⟨checking, n⟩ ⟨hn, hout⟩
-    simp only at hn hout ⊢
-    unfold intake.check_parts_loop.body
-    simp only
-    split_ifs with hc ha
-    · have hn' : n.val < request.parts.val.length := by scalar_tac
-      have hnone : checking.fault = none := by simpa using ha
-      rcases hout with ⟨-, hpr⟩ | ⟨hx, -⟩
-      · step with check_next_spec hpre hn' hnone hpr as ⟨r, hr⟩
-        step as ⟨n', hn''⟩
-        refine ⟨by scalar_tac, ?_, by scalar_tac⟩
-        rw [hn'']; exact hr
-      · exact absurd hnone hx
-    · simp only [spec_ok]
-      rcases hout with ⟨hx, -⟩ | hout
-      · simp [hx] at ha
-      · exact .inr hout
-    · simp only [spec_ok]
-      have hnl : n.val = request.parts.val.length := by scalar_tac
-      rcases hout with ⟨hx, hpr⟩ | hout
-      · rw [hnl] at hpr
-        exact .inl ⟨hx, progress_done hpr⟩
-      · exact .inr hout
-  · refine ⟨by simp, .inl ⟨rfl, ?_⟩⟩
-    rw [hw, hv, hlen]
+  refine spec_mono (checking_loop_spec (Slice.len (alloc.vec.Vec.deref request.parts))
+    (fun c n => intake.check_next p limits.rows (alloc.vec.Vec.deref request.parts) n c)
+    (P := Passed p limits request)
+    (fun c n hn hc hs => check_next_spec hpre (by simpa using hn) hc hs)
+    (intake.check_parts_loop.body p limits.rows (alloc.vec.Vec.deref request.parts))
+    (fun _ _ => rfl) _ (.inl ⟨rfl, ?_, by simp⟩)) fun r hr => ?_
+  · simp only [hw, hv, hlen]
     exact progress_start hpre hl
+  · rcases hr with ⟨hx, hr, hwithin⟩ | hr
+    · rw [hlen] at hr
+      exact .inl ⟨hx, progress_done hr hwithin⟩
+    · exact .inr hr
 
 end Intake
 
 /-- 7.2: `intake` always answers, and accepts exactly the well formed requests. -/
 theorem intake_law_of_premises (plan : planning.Plan)
     (h : ∀ site, failing plan.program site = none) (request : Request) :
-    (WellFormed plan.program request ∧ intake.intake plan request = ok .Accepted) ∨
-    (¬ WellFormed plan.program request ∧
+    (WellFormed plan.program plan.limits request ∧ intake.intake plan request = ok .Accepted) ∨
+    (¬ WellFormed plan.program plan.limits request ∧
       ∃ f, intake.intake plan request = ok (.Rejected f)) := by
   unfold intake.intake
   simp only
@@ -875,7 +1280,8 @@ theorem intake_law_of_premises (plan : planning.Plan)
     have := (List.getElem?_eq_some_iff.mp h3).1
     omega
   · have hl' : 2 ≤ request.parts.val.length := by scalar_tac
-    obtain ⟨c, hc, hr⟩ := spec_imp_exists (Intake.check_parts_spec (Intake.premises_of h) hl')
+    obtain ⟨c, hc, hr⟩ := spec_imp_exists
+      (Intake.check_parts_spec (limits := plan.limits) (Intake.premises_of h) hl')
     simp only [hc]
     rcases hr with ⟨hf, hw⟩ | ⟨hf, hw⟩
     · exact .inl ⟨hw, by simp [intake.intake_fault, hf]⟩

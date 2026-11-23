@@ -65,88 +65,277 @@ theorem Agree.at {es : List Entry} {α : Analyses} (h : Agree es α) {i : Nat} {
     (he : es[i]? = some e) : α e.place = readingAt es i := by
   rw [h e (List.mem_of_getElem? he), readingAt, he]
 
+/-! ## The order of places (6.2) -/
+
+/-- Where a place is in the order of evaluation: by rank, then by instance, a later one before,
+then by layer. -/
+structure Key where
+  rank : Nat
+  layer : Nat
+  inst : Nat
+
+/-- A place of the first key is evaluated before one of the second. -/
+def Key.Below (a b : Key) : Prop :=
+  a.rank < b.rank ∨ (a.rank = b.rank ∧ (b.inst < a.inst ∨ (a.inst = b.inst ∧ a.layer < b.layer)))
+
+/-- What is below the first key is below the second, which is of the same instance. -/
+def Key.AtMost (a b : Key) : Prop :=
+  a.inst = b.inst ∧ (a.rank < b.rank ∨ (a.rank = b.rank ∧ a.layer ≤ b.layer))
+
+theorem Key.Below.trans {a b c : Key} (h : a.Below b) (h' : b.Below c) : a.Below c := by
+  unfold Key.Below at *; omega
+
+theorem Key.Below.irrefl (a : Key) : ¬ a.Below a := by unfold Key.Below; omega
+
+theorem Key.Below.atMost {a b c : Key} (h : a.Below b) (h' : b.AtMost c) : a.Below c := by
+  unfold Key.Below Key.AtMost at *; omega
+
+theorem Key.AtMost.refl (a : Key) : a.AtMost a := by unfold Key.AtMost; omega
+
+theorem Key.AtMost.trans {a b c : Key} (h : a.AtMost b) (h' : b.AtMost c) : a.AtMost c := by
+  unfold Key.AtMost at *; omega
+
+def keyOf (node : Node) (frame : Frame) : Key :=
+  ⟨node.rank.val, node.layer.val, frame.instance.val⟩
+
+/-- The key of a place. -/
+def keyAt (p : Program) (frames : List Frame) (pl : Place) : Key :=
+  match frames[pl.frame.val]?, p.terms.val[pl.term.val]? with
+  | some f, some node => keyOf node f
+  | _, _ => ⟨0, 0, 0⟩
+
+theorem keyAt_eq {p : Program} {frames : List Frame} {pl : Place} {f : Frame} {node : Node}
+    (hf : frames[pl.frame.val]? = some f) (hn : p.terms.val[pl.term.val]? = some node) :
+    keyAt p frames pl = keyOf node f := by
+  unfold keyAt; rw [hf, hn]
+
+theorem keyAt_extend {p : Program} {frames : List Frame} {pl : Place} (more : List Frame)
+    (h : Valid p frames pl) : keyAt p (frames ++ more) pl = keyAt p frames pl := by
+  obtain ⟨f, node, hf, hn, -⟩ := h
+  rw [keyAt_eq hf hn, keyAt_eq _ hn]
+  rw [List.getElem?_append_left (List.getElem?_eq_some_iff.mp hf).1, hf]
+
 /-! ## Values (7.13) -/
 
-/-- A value of a type. Its numbers are within the limit. -/
-inductive ValueIs (p : Program) (frames : List Frame) : Value → Ty → Prop
-  | boolean {b T} : kindOfType T = some .Boolean → ValueIs p frames (.Boolean b) T
-  | number {r T} : kindOfType T = some .Number → Exact r → ValueIs p frames (.Number r) T
-  | ratio {r T} : kindOfType T = some .Ratio → Exact r → ValueIs p frames (.Ratio r) T
-  | instance' {i T ds frame d} : T.lists.val = 0 → T.base = .Instance ds →
-      frames[i.val]? = some frame → scopeAt p frame = some (.Definition d) → d ∈ ds.val →
-      ValueIs p frames (.Instance i) T
+/-- A value, that is no list, of a type, read in an instance. Its numbers are within the limit, and
+a row is of an instance made later. -/
+inductive ItemIs (p : Program) (frames : List Frame) (inst : Nat) : Item → Base → Prop
+  | boolean {b T} : baseKind T = some .Boolean → ItemIs p frames inst (.Boolean b) T
+  | number {r T} : baseKind T = some .Number → Exact r → ItemIs p frames inst (.Number r) T
+  | ratio {r T} : baseKind T = some .Ratio → Exact r → ItemIs p frames inst (.Ratio r) T
+  | instance' {i ds frame d} : frames[i.val]? = some frame →
+      scopeAt p frame = some (.Definition d) → d ∈ ds.val →
+      ItemIs p frames inst (.Instance i) (.Instance ds)
+  | row {i frame d} : frames[i.val]? = some frame →
+      scopeAt p frame = some (.Definition d) → inst < i.val →
+      ItemIs p frames inst (.Instance i) (.Row d)
+
+/-- A place whose value is an element, of a type, of a list at a key. -/
+structure PlaceIs (p : Program) (frames : List Frame) (key : Key) (pl : Place) (T : Base) :
+    Prop where
+  valid : Valid p frames pl
+  below : (keyAt p frames pl).Below key
+  typed : ∃ node, p.terms.val[pl.term.val]? = some node ∧ node.ty.list = none ∧
+    BaseFits node.ty.base T
+  row : ∀ d, T = .Row d → (keyAt p frames pl).inst = key.inst
+
+/-- An element, of a type, of a list at a key. -/
+inductive ElementIs (p : Program) (frames : List Frame) (key : Key) : Element → Base → Prop
+  | ready {i T} : ItemIs p frames key.inst i T → ElementIs p frames key (.Ready i) T
+  | place {pl T} : PlaceIs p frames key pl T → ElementIs p frames key (.Place pl) T
+
+/-- A value of a type at a key. -/
+inductive ValueIs (p : Program) (frames : List Frame) (key : Key) : Value → Ty → Prop
+  | item {i T} : T.list = none → ItemIs p frames key.inst i T.base →
+      ValueIs p frames key (.Item i) T
+  | list {es T} : T.list ≠ none → es.val.length ≤ lengthOf T →
+      (∀ e ∈ es.val, ElementIs p frames key e T.base) → ValueIs p frames key (.List es) T
+
+/-- What a variable of a type is bound to, at a key. -/
+inductive BoundIs (p : Program) (frames : List Frame) (key : Key) : Bound → Ty → Prop
+  | ready {v T} : ValueIs p frames key v T → BoundIs p frames key (.Ready v) T
+  | place {pl T} : T.list = none → PlaceIs p frames key pl T.base →
+      BoundIs p frames key (.Place pl) T
 
 /-- An outcome of a type: a value of the type, or any veto. -/
-def OutcomeIs (p : Program) (frames : List Frame) (o : Outcome) (T : Ty) : Prop :=
-  ∀ v, o = .Value v → ValueIs p frames v T
+def OutcomeIs (p : Program) (frames : List Frame) (key : Key) (o : Outcome) (T : Ty) : Prop :=
+  ∀ v, o = .Value v → ValueIs p frames key v T
 
-/-- The outcome has the type of the term. -/
-def WellTyped (p : Program) (frames : List Frame) (e : Usize) (o : Outcome) : Prop :=
-  ∀ node, p.terms.val[e.val]? = some node → OutcomeIs p frames o node.ty
+/-- The outcome has the type of the term of the place. -/
+def WellTyped (p : Program) (frames : List Frame) (pl : Place) (o : Outcome) : Prop :=
+  ∀ node, p.terms.val[pl.term.val]? = some node → OutcomeIs p frames (keyAt p frames pl) o node.ty
 
 theorem baseKind_fits {a b : Base} (h : BaseFits a b) : baseKind a = baseKind b := by
   cases h <;> rfl
 
+theorem listFits_none {a b : Option Usize} (h : ListFits a b) : a = none ↔ b = none := by
+  cases a <;> cases b <;> simp_all [ListFits]
+
+theorem lengthOf_subtype {T T' : Ty} (h : Subtype T T') : lengthOf T ≤ lengthOf T' := by
+  have := h.1
+  unfold lengthOf
+  cases hT : T.list <;> cases hT' : T'.list <;> simp_all [ListFits]
+
 theorem kindOfType_subtype {T T' : Ty} (h : Subtype T T') : kindOfType T = kindOfType T' := by
   unfold kindOfType
-  rw [h.1, baseKind_fits h.2]
+  rw [baseKind_fits h.2]
+  have := listFits_none h.1
+  by_cases hT : T.list = none
+  · rw [ite_eq_left hT, ite_eq_left (this.mp hT)]
+  · rw [ite_eq_right hT, ite_eq_right fun h => hT (this.mpr h)]
 
-theorem ValueIs.subtype {p : Program} {frames : List Frame} {v : Value} {T T' : Ty}
-    (h : ValueIs p frames v T) (hs : Subtype T T') : ValueIs p frames v T' := by
+theorem baseFits_trans {a b c : Base} (h : BaseFits a b) (h' : BaseFits b c) : BaseFits a c := by
   cases h with
-  | boolean hk => exact .boolean (kindOfType_subtype hs ▸ hk)
-  | number hk hr => exact .number (kindOfType_subtype hs ▸ hk) hr
-  | ratio hk hr => exact .ratio (kindOfType_subtype hs ▸ hk) hr
-  | instance' hl hb hf hsc hd =>
-    obtain ⟨h1, h2⟩ := hs
-    rw [hb] at h2
-    generalize hb' : T'.base = b' at h2
-    cases h2 with
-    | instance' hsub => exact .instance' (h1 ▸ hl) hb' hf hsc (hsub _ hd)
+  | boolean => exact h'
+  | number => exact h'
+  | ratio => exact h'
+  | row => exact h'
+  | instance' hs => cases h' with
+    | instance' hs' => exact .instance' fun d hd => hs' d (hs d hd)
+  | rowInstance hm => cases h' with
+    | instance' hs' => exact .rowInstance (hs' _ hm)
 
-theorem ValueIs.extend {p : Program} {frames : List Frame} {v : Value} {T : Ty}
-    (more : List Frame) (h : ValueIs p frames v T) : ValueIs p (frames ++ more) v T := by
+/-- A value of a type is one of a greater type, read elsewhere: in the same instance, or at a type
+without rows. -/
+theorem ItemIs.lift {p : Program} {frames : List Frame} {i i' : Nat} {v : Item} {T T' : Base}
+    (h : ItemIs p frames i v T) (hs : BaseFits T T') (hi : (∀ d, T' ≠ .Row d) ∨ i = i') :
+    ItemIs p frames i' v T' := by
+  cases h with
+  | boolean hk => exact .boolean (baseKind_fits hs ▸ hk)
+  | number hk hr => exact .number (baseKind_fits hs ▸ hk) hr
+  | ratio hk hr => exact .ratio (baseKind_fits hs ▸ hk) hr
+  | instance' hf hsc hd => cases hs with
+    | instance' hsub => exact .instance' hf hsc (hsub _ hd)
+  | row hf hsc hlt => cases hs with
+    | row =>
+      rcases hi with hi | rfl
+      · exact absurd rfl (hi _)
+      · exact .row hf hsc hlt
+    | rowInstance hm => exact .instance' hf hsc hm
+
+theorem PlaceIs.lift {p : Program} {frames : List Frame} {k k' : Key} {pl : Place} {T T' : Base}
+    (h : PlaceIs p frames k pl T) (hk : ∀ x : Key, x.Below k → x.Below k') (hs : BaseFits T T')
+    (hi : (∀ d, T' ≠ .Row d) ∨ k.inst = k'.inst) : PlaceIs p frames k' pl T' where
+  valid := h.valid
+  below := hk _ h.below
+  typed := by
+    obtain ⟨node, hn, hl, hb⟩ := h.typed
+    exact ⟨node, hn, hl, baseFits_trans hb hs⟩
+  row d hd := by
+    subst hd
+    rcases hi with hi | hi
+    · exact absurd rfl (hi d)
+    · cases hs with
+      | row => rw [h.row d rfl, hi]
+
+theorem ElementIs.lift {p : Program} {frames : List Frame} {k k' : Key} {e : Element} {T T' : Base}
+    (h : ElementIs p frames k e T) (hk : ∀ x : Key, x.Below k → x.Below k') (hs : BaseFits T T')
+    (hi : (∀ d, T' ≠ .Row d) ∨ k.inst = k'.inst) : ElementIs p frames k' e T' := by
+  cases h with
+  | ready h => exact .ready (h.lift hs hi)
+  | place h => exact .place (h.lift hk hs hi)
+
+theorem ValueIs.lift {p : Program} {frames : List Frame} {k k' : Key} {v : Value} {T T' : Ty}
+    (h : ValueIs p frames k v T) (hk : ∀ x : Key, x.Below k → x.Below k') (hs : Subtype T T')
+    (hi : Rowless T' ∨ k.inst = k'.inst) : ValueIs p frames k' v T' := by
+  cases h with
+  | item hl h => exact .item ((listFits_none hs.1).mp hl) (h.lift hs.2 hi)
+  | list hl hn h =>
+    exact .list (fun h => hl ((listFits_none hs.1).mpr h)) (hn.trans (lengthOf_subtype hs))
+      fun e he => (h e he).lift hk hs.2 hi
+
+theorem ValueIs.subtype {p : Program} {frames : List Frame} {k : Key} {v : Value} {T T' : Ty}
+    (h : ValueIs p frames k v T) (hs : Subtype T T') : ValueIs p frames k v T' :=
+  h.lift (fun _ hx => hx) hs (.inr rfl)
+
+theorem OutcomeIs.lift {p : Program} {frames : List Frame} {k k' : Key} {o : Outcome} {T T' : Ty}
+    (h : OutcomeIs p frames k o T) (hk : ∀ x : Key, x.Below k → x.Below k') (hs : Subtype T T')
+    (hi : Rowless T' ∨ k.inst = k'.inst) : OutcomeIs p frames k' o T' :=
+  fun v hv => (h v hv).lift hk hs hi
+
+theorem OutcomeIs.subtype {p : Program} {frames : List Frame} {k : Key} {o : Outcome} {T T' : Ty}
+    (h : OutcomeIs p frames k o T) (hs : Subtype T T') : OutcomeIs p frames k o T' :=
+  fun v hv => (h v hv).subtype hs
+
+theorem OutcomeIs.veto {p : Program} {frames : List Frame} {k : Key} {r : Reason} {T : Ty} :
+    OutcomeIs p frames k (.Veto r) T := fun v hv => by simp at hv
+
+theorem BoundIs.lift {p : Program} {frames : List Frame} {k k' : Key} {b : Bound} {T T' : Ty}
+    (h : BoundIs p frames k b T) (hk : ∀ x : Key, x.Below k → x.Below k') (hs : Subtype T T')
+    (hi : Rowless T' ∨ k.inst = k'.inst) : BoundIs p frames k' b T' := by
+  cases h with
+  | ready h => exact .ready (h.lift hk hs hi)
+  | place hl h => exact .place ((listFits_none hs.1).mp hl) (h.lift hk hs.2 hi)
+
+theorem get_extend {α : Type} {l : List α} {i : Nat} {a : α} (more : List α)
+    (h : l[i]? = some a) : (l ++ more)[i]? = some a := by
+  rw [List.getElem?_append_left (List.getElem?_eq_some_iff.mp h).1, h]
+
+theorem ItemIs.extend {p : Program} {frames : List Frame} {i : Nat} {v : Item} {T : Base}
+    (more : List Frame) (h : ItemIs p frames i v T) : ItemIs p (frames ++ more) i v T := by
   cases h with
   | boolean hk => exact .boolean hk
   | number hk hr => exact .number hk hr
   | ratio hk hr => exact .ratio hk hr
-  | instance' hl hb hf hsc hd =>
-    refine .instance' hl hb ?_ hsc hd
-    rw [List.getElem?_append_left (List.getElem?_eq_some_iff.mp hf).1]
-    exact hf
+  | instance' hf hsc hd => exact .instance' (get_extend more hf) hsc hd
+  | row hf hsc hlt => exact .row (get_extend more hf) hsc hlt
 
-theorem OutcomeIs.subtype {p : Program} {frames : List Frame} {o : Outcome} {T T' : Ty}
-    (h : OutcomeIs p frames o T) (hs : Subtype T T') : OutcomeIs p frames o T' :=
-  fun v hv => (h v hv).subtype hs
+theorem PlaceIs.extend {p : Program} {frames : List Frame} {k : Key} {pl : Place} {T : Base}
+    (more : List Frame) (h : PlaceIs p frames k pl T) : PlaceIs p (frames ++ more) k pl T where
+  valid := h.valid.extend more
+  below := by rw [keyAt_extend more h.valid]; exact h.below
+  typed := h.typed
+  row d hd := by rw [keyAt_extend more h.valid]; exact h.row d hd
 
-theorem OutcomeIs.extend {p : Program} {frames : List Frame} {o : Outcome} {T : Ty}
-    (more : List Frame) (h : OutcomeIs p frames o T) : OutcomeIs p (frames ++ more) o T :=
+theorem ElementIs.extend {p : Program} {frames : List Frame} {k : Key} {e : Element} {T : Base}
+    (more : List Frame) (h : ElementIs p frames k e T) : ElementIs p (frames ++ more) k e T := by
+  cases h with
+  | ready h => exact .ready (h.extend more)
+  | place h => exact .place (h.extend more)
+
+theorem ValueIs.extend {p : Program} {frames : List Frame} {k : Key} {v : Value} {T : Ty}
+    (more : List Frame) (h : ValueIs p frames k v T) : ValueIs p (frames ++ more) k v T := by
+  cases h with
+  | item hl h => exact .item hl (h.extend more)
+  | list hl hn h => exact .list hl hn fun e he => (h e he).extend more
+
+theorem BoundIs.extend {p : Program} {frames : List Frame} {k : Key} {b : Bound} {T : Ty}
+    (more : List Frame) (h : BoundIs p frames k b T) : BoundIs p (frames ++ more) k b T := by
+  cases h with
+  | ready h => exact .ready (h.extend more)
+  | place hl h => exact .place hl (h.extend more)
+
+theorem OutcomeIs.extend {p : Program} {frames : List Frame} {k : Key} {o : Outcome} {T : Ty}
+    (more : List Frame) (h : OutcomeIs p frames k o T) : OutcomeIs p (frames ++ more) k o T :=
   fun v hv => (h v hv).extend more
-
-theorem OutcomeIs.veto {p : Program} {frames : List Frame} {r : Reason} {T : Ty} :
-    OutcomeIs p frames (.Veto r) T := fun v hv => by simp at hv
 
 /-! ## Frames -/
 
-/-- The owners of the parts of a request (7.2). -/
-structure OwnersOk (p : Program) (request : Request) (owners : List intake.Owner) : Prop where
-  length : owners.length = request.parts.val.length
-  root : owners[0]? = some ⟨none, none⟩
-  instance' : owners[1]? = some ⟨some p.root, none⟩
-  fits : ∀ (n : Nat) part owner, request.parts.val[n]? = some part → owners[n]? = some owner →
-    PartFits p owner part
-  child : ∀ (n k : Nat) (c : Usize) owner, childOf request n k = some c →
-    owners[n]? = some owner → ∃ e d, (ownApplications p owner)[k]? = some e ∧
-      appliedBy p e = some d ∧ owners[c.val]? = some ⟨some d, some e⟩
+/-- The place that a frame is made for. -/
+def originPlace : Origin → Option Place
+  | .Root => none
+  | .Application pl => some pl
+  | .Predicate pl => some pl
+  | .Row pl _ => some pl
+  | .Element pl _ => some pl
 
-/-- The application that makes the instance of a frame. -/
-def originTerm : Origin → Option Usize
-  | .Application place => some place.term
-  | _ => none
+/-- What the variables of a scope are bound to, in an instance. -/
+structure VariablesOk (p : Program) (frames : List Frame) (inst : Nat) (vs : List Variable)
+    (bounds : List Bound) : Prop where
+  count : bounds.length = vs.length
+  bound : ∀ (k : Nat) b v, bounds[k]? = some b → vs[k]? = some v →
+    BoundIs p frames ⟨v.rank.val, v.layer.val, inst⟩ b v.declared
+
+/-- The bindings that a frame has received are of the implicit parameters. -/
+structure BindingsOk (p : Program) (frames : List Frame) (outer : List Binding) : Prop where
+  count : outer.length = p.implicits.val.length
+  bound : ∀ (g : Nat) pl, outer[g]? = some (.Place pl) → ∃ implicit,
+    p.implicits.val[g]? = some implicit ∧ Valid p frames pl ∧
+    HasType p pl.term implicit.declared ∧ HasRankBelow p pl.term implicit.rank
 
 /-- What every frame satisfies. -/
-structure FrameOk (p : Program) (request : Request) (owners : List intake.Owner)
-    (frames : List Frame) (i : Nat) (frame : Frame) (scope : Scope) : Prop where
+structure FrameOk (p : Program) (frames : List Frame) (i : Nat) (frame : Frame) (scope : Scope) :
+    Prop where
   atScope : scopeAt p frame = some scope
   /-- The instance frame of its instance. -/
   instance' : ∀ d, definitionOf scope = some d → ∃ inst definition,
@@ -154,27 +343,15 @@ structure FrameOk (p : Program) (request : Request) (owners : List intake.Owner)
     p.definitions.val[d.val]? = some definition ∧ inst.scope = definition.scope ∧
     inst.part = frame.part
   own : ∀ d, scope = .Definition d → frame.instance.val = i
-  count : frame.implicits.val.length = p.implicits.val.length
-  implicits : ∀ (g : Nat) pl, frame.implicits.val[g]? = some (.Place pl) → ∃ implicit,
-    p.implicits.val[g]? = some implicit ∧ Valid p frames pl ∧
-    HasType p pl.term implicit.declared ∧ HasRankBelow p pl.term implicit.rank
-  part : ∀ n, frame.part = some n → ∃ part owner, request.parts.val[n.val]? = some part ∧
-    owners[n.val]? = some owner ∧ owner.definition = definitionOf scope ∧
-    ∀ d, scope = .Definition d → owner.application = originTerm frame.origin
-  origin : ∀ place, frame.origin = .Application place → ∃ node application,
-    p.terms.val[place.term.val]? = some node ∧ node.term = .Apply application ∧
-    Valid p frames place ∧ ∀ d, scope = .Definition d → application.definition = d
-  binder : ∀ d x, scope = .Predicate d x → ∃ w definition parameter,
-    frame.binder = some w ∧ p.definitions.val[d.val]? = some definition ∧
-    definition.parameters.val[x.val]? = some parameter ∧ ValueIs p frames w parameter.declared
+  bindings : BindingsOk p frames frame.implicits.val
+  bounds : VariablesOk p frames frame.instance.val (variablesOf p frame.scope)
+    frame.variables.val
 
 /-- The invariant of the frames. -/
-structure FramesOk (p : Program) (request : Request) (owners : List intake.Owner)
-    (frames : List Frame) : Prop where
+structure FramesOk (p : Program) (request : Request) (frames : List Frame) : Prop where
   root : IsRoot p frames
-  each : ∀ (i : Nat) frame, frames[i]? = some frame →
-    ∃ scope, FrameOk p request owners frames i frame scope
-  tree : FrameTree p frames
+  each : ∀ (i : Nat) frame, frames[i]? = some frame → ∃ scope, FrameOk p frames i frame scope
+  tree : FrameTree p request frames
 
 /-! ## The table -/
 
@@ -185,13 +362,13 @@ def Ruled (p : Program) (request : Request) (frames : List Frame) (entries : Lis
     ∀ α, Agree entries α → Rule p request frames α place a places term
 
 /-- The invariant of the table. `pending` are the places without an entry for which frames are
-made: of the parameters whose predicates are being read, and of an application. -/
+made: of the parameters whose predicates are being read, of the list operators whose elements
+are, of an application and of rows. -/
 structure TableOk (p : Program) (layout : Layout) (request : Request)
-    (owners : List intake.Owner) (pending : List Place) (frames : List Frame)
+    (pending : List Place) (frames : List Frame)
     (entries : List Entry) (slots : List (Option Usize)) : Prop where
-  made : FramesOk p request owners frames
+  made : FramesOk p request frames
   bases : BasesOk p frames
-  count : frames.length ≤ 3 + 2 * (entries.length + pending.length)
   length : slots.length = (frames.map fun frame => sizeOf p frame.scope.val).sum
   valid : ∀ e ∈ entries, Valid p frames e.place
   slot : ∀ (i : Nat) (e : Entry), entries[i]? = some e →
@@ -199,32 +376,30 @@ structure TableOk (p : Program) (layout : Layout) (request : Request)
   entry : ∀ (n : Nat) (u : Usize), slots[n]? = some (some u) →
     ∃ e, entries[u.val]? = some e ∧ slotOf layout frames e.place = n
   wf : ∀ e ∈ entries, Wf (placesOf p frames) e.analysis
-  typed : ∀ e ∈ entries, WellTyped p frames e.place.term e.analysis.outcome
+  typed : ∀ e ∈ entries, WellTyped p frames e.place e.analysis.outcome
   before : ∀ (i : Nat) (e : Entry), entries[i]? = some e → ∀ r ∈ e.reads.val, r.entry.val < i
   ruled : ∀ e ∈ entries, ∃ node, p.terms.val[e.place.term.val]? = some node ∧
     Ruled p request frames entries e.place (reading e.analysis) e.reads.val node.term
-  instances : ∀ (i : Nat) frame place, frames[i]? = some frame →
-    frame.origin = .Application place → (∃ e ∈ entries, e.place = place) ∨ place ∈ pending
-  predicates : ∀ (i : Nat) frame place, frames[i]? = some frame →
-    frame.origin = .Predicate place → (∃ e ∈ entries, e.place = place) ∨ place ∈ pending
+  origins : ∀ (i : Nat) frame place, frames[i]? = some frame →
+    originPlace frame.origin = some place → (∃ e ∈ entries, e.place = place) ∨ place ∈ pending
 
 /-- What is known of the program, the plan and the request. -/
 structure Setting (plan : Plan) (request : Request) (owners : List intake.Owner) : Prop where
   size : Sized plan.program
   premises : ∀ site, failing plan.program site = none
   layout : IsLayout plan.program plan.layout
-  bound : IsBound plan.program plan.bound.val
+  bound : IsBound plan.program plan.limits.rows.val plan.bound.val
   small : plan.bound.val ≤ 1073741823
-  owners : OwnersOk plan.program request owners
+  owners : OwnersOk plan.program plan.limits.rows.val request owners
 
-abbrev TableIs (plan : Plan) (request : Request) (owners : List intake.Owner)
-    (pending : List Place) (t : tables.Table) : Prop :=
-  TableOk plan.program plan.layout request owners pending t.frames.val t.entries.val t.slots.val
+abbrev TableIs (plan : Plan) (request : Request) (pending : List Place) (t : tables.Table) :
+    Prop :=
+  TableOk plan.program plan.layout request pending t.frames.val t.entries.val t.slots.val
 
 variable {plan : Plan} {request : Request} {owners : List intake.Owner} {pending : List Place}
   {t : tables.Table}
 
-theorem TableOk.unique (h : TableIs plan request owners pending t)
+theorem TableOk.unique (h : TableIs plan request pending t)
     {i j : Nat} {e e' : Entry}
     (hi : t.entries.val[i]? = some e) (hj : t.entries.val[j]? = some e')
     (hp : e.place = e'.place) : i = j := by
@@ -234,19 +409,13 @@ theorem TableOk.unique (h : TableIs plan request owners pending t)
   simp at hu
   rw [hu]
 
-/-- The slots of all frames are within the bound. -/
-theorem TableOk.room (hs : Setting plan request owners)
-    (h : TableIs plan request owners pending t) : t.slots.val.length ≤ plan.bound.val := by
-  rw [h.length]
-  exact places_bound hs.premises h.made.tree hs.bound
-
-theorem TableOk.card (h : TableIs plan request owners pending t) :
+theorem TableOk.card (h : TableIs plan request pending t) :
     (placesOf plan.program t.frames.val).card ≤ Usize.max := by
   refine le_trans (placesOf_card _ _) ?_
   rw [← h.length]
   exact t.slots.property
 
-theorem TableOk.agree (h : TableIs plan request owners pending t) :
+theorem TableOk.agree (h : TableIs plan request pending t) :
     Agree t.entries.val (analysisAt t.entries.val) := by
   intro e he
   unfold analysisAt
@@ -264,7 +433,7 @@ theorem TableOk.agree (h : TableIs plan request owners pending t) :
     rfl
 
 @[step]
-theorem slot_spec (hs : Setting plan request owners) (h : TableIs plan request owners pending t)
+theorem slot_spec (hs : Setting plan request owners) (h : TableIs plan request pending t)
     {pl : Place} (hv : Valid plan.program t.frames.val pl) :
     tables.slot plan.layout t pl ⦃ r => r.val = slotOf plan.layout t.frames.val pl ∧
       r.val < t.slots.val.length ⦄ := by
@@ -284,7 +453,7 @@ theorem slot_spec (hs : Setting plan request owners) (h : TableIs plan request o
   exact ⟨by rw [hr, hsl], by rw [hr, ← hsl]; exact hb⟩
 
 /-- What `find` gives. -/
-theorem find_spec (hs : Setting plan request owners) (h : TableIs plan request owners pending t)
+theorem find_spec (hs : Setting plan request owners) (h : TableIs plan request pending t)
     {pl : Place} (hv : Valid plan.program t.frames.val pl) :
     tables.find plan.layout t pl ⦃ r =>
       match r with

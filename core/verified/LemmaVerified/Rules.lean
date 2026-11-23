@@ -1162,7 +1162,9 @@ def DefinitionTyped (p : Program) (d : Usize) (definition : Definition) : Prop :
 def RootScoped (p : Program) : Prop :=
   p.scopes.val[0]? = some .Root ∧ p.variables.val.length = p.scopes.val.length ∧
   variablesOf p 0#usize = [] ∧ p.root.val < p.definitions.val.length ∧
-  ApplicationsListed p p.applications.val none
+  ApplicationsListed p p.applications.val none ∧
+  ∀ (s : Usize) e d, p.scopes.val[s.val]? = some (.Body e d) → ∃ node each,
+    p.terms.val[e.val]? = some node ∧ node.term = .Each each ∧ each.scope = s
 
 def RootTyped (p : Program) : Prop :=
   ∃ definition, p.definitions.val[p.root.val]? = some definition ∧ Provided definition []

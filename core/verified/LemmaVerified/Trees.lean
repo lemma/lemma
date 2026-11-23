@@ -70,5 +70,7 @@ structure FrameTree (p : Program) (request : Request) (frames : List Frame) : Pr
   made : ∀ (i : Nat) frame, frames[i]? = some frame → Made p request frames i frame
   once : ∀ (i j : Nat) frame frame', frames[i]? = some frame → frames[j]? = some frame' →
     frame.scope = frame'.scope → frame.origin = frame'.origin → i = j
+  own : ∀ (i : Nat) frame d, frames[i]? = some frame → scopeAt p frame = some (.Definition d) →
+    ∃ definition, p.definitions.val[d.val]? = some definition ∧ frame.scope = definition.scope
 
 end Lemma.Proofs

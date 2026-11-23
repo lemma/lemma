@@ -237,7 +237,7 @@ def WalkOk (plan : Plan) (t : tables.Table) (mode : Mode) (ps : List Place) (w :
     | none => w.walk.reads.val.length = ps.length ∨ w.walk.stopped = true
 
 theorem walk_operand_spec (hs : Setting plan request owners)
-    (hok : TableIs plan request owners pending t) {ps : List Place} {w : Walk}
+    (hok : TableIs plan request pending t) {ps : List Place} {w : Walk}
     (h : WalkAt mode t.entries.val ps w) (hlt : w.reads.val.length < ps.length)
     (hcap : ps.length ≤ Usize.max) {pl : Place} (hpa : ps[w.reads.val.length] = pl)
     (hv : Valid plan.program t.frames.val pl) (hstop : w.stopped = false) :
@@ -259,16 +259,80 @@ theorem walk_operand_spec (hs : Setting plan request owners)
     step with hadd as ⟨o', ho', hlen⟩
     exact .inr ⟨ho', hlen⟩
 
+/-- The operands are at these places. -/
+structure AreOperands (operands : Operands) (ps : List Place) : Prop where
+  count : walks.operand_count operands ⦃ n => n.val = ps.length ⦄
+  place : ∀ (i : Usize) (h : i.val < ps.length),
+    walks.operand_place operands i ⦃ pl => pl = ps[i.val] ⦄
+
+theorem AreOperands.length_le {operands : Operands} {ps : List Place}
+    (h : AreOperands operands ps) : ps.length ≤ Usize.max := by
+  obtain ⟨n, -, hn⟩ := spec_imp_exists h.count
+  scalar_tac
+
+theorem AreOperands.terms (φ : Usize) (terms : Slice Usize) :
+    AreOperands (.Terms φ terms) (terms.val.map (⟨φ, ·⟩)) where
+  count := by
+    unfold walks.operand_count
+    simp
+  place i h := by
+    rw [List.length_map] at h
+    unfold walks.operand_place
+    simp only
+    step as ⟨a, ha⟩
+    simp [ha]
+
+theorem AreOperands.conditions (φ : Usize) (predicates : Slice Predicate) :
+    AreOperands (.Conditions φ predicates) (predicates.val.map fun c => ⟨φ, c.condition⟩) where
+  count := by
+    unfold walks.operand_count
+    simp
+  place i h := by
+    rw [List.length_map] at h
+    unfold walks.operand_place
+    simp only
+    step as ⟨a, ha⟩
+    simp [ha]
+
+/-- These are so many frames, from the first. -/
+structure AreFrames (first count : Usize) (ks : List Usize) : Prop where
+  length : ks.length = count.val
+  each : ∀ j < count.val, ∃ k, ks[j]? = some k ∧ k.val = first.val + j
+
+theorem AreFrames.at {first count : Usize} {ks : List Usize} (h : AreFrames first count ks)
+    {j : Nat} (hj : j < ks.length) : ks[j].val = first.val + j := by
+  obtain ⟨k, hk, hv⟩ := h.each j (h.length ▸ hj)
+  obtain ⟨_, he⟩ := List.getElem?_eq_some_iff.mp hk
+  rw [he, hv]
+
+theorem AreFrames.add {first count : Usize} {ks : List Usize} (h : AreFrames first count ks)
+    (j : Usize) (hj : j.val < ks.length) : first + j ⦃ k => k = ks[j.val] ⦄ := by
+  have hk := h.at hj
+  step as ⟨k, hkv⟩
+  scalar_tac
+
+theorem AreOperands.frames {first count : Usize} (term : Usize) {ks : List Usize}
+    (h : AreFrames first count ks) :
+    AreOperands (.Frames first count term) (ks.map (⟨·, term⟩)) where
+  count := by
+    unfold walks.operand_count
+    simp [h.length]
+  place i hi := by
+    rw [List.length_map] at hi
+    unfold walks.operand_place
+    simp only
+    have hk := h.add i hi
+    step with hk as ⟨k, hke⟩
+    simp [hke]
+
 theorem walk_operands_spec (hs : Setting plan request owners)
-    (hok : TableIs plan request owners pending t) (φ : Usize) (terms : Slice Usize) (w : Walk)
-    {ps : List Place} (hps : ps = terms.val.map (⟨φ, ·⟩))
-    (hvalid : ∀ a ∈ terms.val, Valid plan.program t.frames.val ⟨φ, a⟩)
-    (h : WalkAt mode t.entries.val ps w) :
-    walks.walk_operands plan.layout t mode φ terms w ⦃ r => WalkOk plan t mode ps r ⦄ := by
+    (hok : TableIs plan request pending t) {operands : Operands} {ps : List Place}
+    (hops : AreOperands operands ps) (hvalid : ∀ pl ∈ ps, Valid plan.program t.frames.val pl)
+    {w : Walk} (h : WalkAt mode t.entries.val ps w) :
+    walks.walk_operands plan.layout t mode operands w ⦃ r => WalkOk plan t mode ps r ⦄ := by
   unfold walks.walk_operands
-  have hpl : ps.length = terms.val.length := by rw [hps]; simp
-  have hcap : ps.length ≤ Usize.max := by rw [hpl]; exact terms.property
-  have hloop : walks.walk_operands_loop plan.layout t mode φ terms ⟨w, none⟩ ⦃ r =>
+  have hcap := hops.length_le
+  have hloop : walks.walk_operands_loop plan.layout t mode operands ⟨w, none⟩ ⦃ r =>
       WalkOk plan t mode ps ⟨r.1, r.2⟩ ⦄ := by
     unfold walks.walk_operands_loop
     apply loop.spec_decr_nat
@@ -286,10 +350,11 @@ theorem walk_operands_spec (hs : Setting plan request owners)
         exact ⟨hw, hneed pl rfl⟩
       | none =>
         simp only [core.option.Option.is_none, Option.isNone_none, ite_true]
-        have hop : walks.has_operand terms w ⦃ b => b = true ↔
+        have hop : walks.has_operand operands w ⦃ b => b = true ↔
             w.reads.val.length < ps.length ∧ w.stopped = false ⦄ := by
           unfold walks.has_operand
-          simp only
+          have hcount := hops.count
+          step with hcount as ⟨n, hn⟩
           split_ifs with hc
           · have hc' : w.reads.val.length < ps.length := by scalar_tac
             simp [hc']
@@ -298,14 +363,10 @@ theorem walk_operands_spec (hs : Setting plan request owners)
         step with hop as ⟨b, hb⟩
         split_ifs with hc
         · obtain ⟨hlt, hstop⟩ := hb.mp hc
-          step as ⟨a, ha⟩
-          have hpa : ps[w.reads.val.length] = ⟨φ, a⟩ := by
-            simp only [hps, List.getElem_map, ha]
-            congr 1
-          have hav : Valid plan.program t.frames.val ⟨φ, a⟩ := by
-            apply hvalid
-            rw [ha]
-            exact List.getElem_mem _
+          have hplace := hops.place (alloc.vec.Vec.len w.reads) (by simpa using hlt)
+          step with hplace as ⟨a, ha⟩
+          have hpa : ps[w.reads.val.length] = a := by simp [ha]
+          have hav : Valid plan.program t.frames.val a := hpa ▸ hvalid _ (List.getElem_mem _)
           have hro := walk_operand_spec hs hok hw hlt hcap hpa hav hstop
           step with hro as ⟨r, hr⟩
           rcases hr with ⟨pl, hwn, hwo, hwm⟩ | ⟨hwn, hwo, hwl⟩

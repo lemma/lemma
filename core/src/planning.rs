@@ -406,6 +406,31 @@ fn no_arguments() -> Vec<crate::programs::Argument> {
     Vec::new()
 }
 
+fn is_body_of(node: &Node, scope: usize) -> bool {
+    match &node.term {
+        Term::Each(each) => each.scope == scope,
+        _ => false,
+    }
+}
+
+/// 6.1: a scope of a body is that of its list operator.
+fn scope_owned(program: &Program, s: usize) -> bool {
+    match program.scopes[s] {
+        Scope::Body(e, _) => e < program.terms.len() && is_body_of(&program.terms[e], s),
+        _ => true,
+    }
+}
+
+fn scopes_owned(program: &Program) -> bool {
+    let mut all = true;
+    let mut s = 0;
+    while s < program.scopes.len() && all {
+        all = scope_owned(program, s);
+        s += 1;
+    }
+    all
+}
+
 fn root_scoped(program: &Program) -> bool {
     !program.scopes.is_empty()
         && is_root_scope(program.scopes[0])
@@ -413,6 +438,7 @@ fn root_scoped(program: &Program) -> bool {
         && program.variables[0].is_empty()
         && program.root < program.definitions.len()
         && applications_listed(program, &program.applications, None)
+        && scopes_owned(program)
 }
 
 fn root_typed(program: &Program) -> bool {

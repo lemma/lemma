@@ -8,12 +8,20 @@ namespace Lemma.Proofs
 
 open programs planning Rules
 
-/-- The first of three premises that does not hold. -/
-theorem first_premise_spec {a b c : Bool} {A B C : Prop} (ha : a = true ↔ A) (hb : b = true ↔ B)
-    (hc : c = true ↔ C) : planning.first a b c ⦃ r => r = firstOf A B C ⦄ := by
+/-- The first of three premises that does not hold. The second and the third are only to be
+decided when the first holds. -/
+theorem first_premise_spec {a b c : Bool} {A B C : Prop} (ha : a = true ↔ A)
+    (hb : A → (b = true ↔ B)) (hc : A → (c = true ↔ C)) :
+    planning.first a b c ⦃ r => r = firstOf A B C ⦄ := by
   unfold planning.first firstOf
-  simp only [← ha, ← hb, ← hc]
-  cases a <;> cases b <;> cases c <;> simp
+  by_cases h : A
+  · simp only [← hb h, ← hc h, ← ha]
+    cases a <;> cases b <;> cases c <;> simp
+  · have : a = false := by
+      cases a
+      · rfl
+      · exact absurd (ha.mp rfl) h
+    simp [this, h]
 
 theorem failing_term {p : Program} {e : Usize} {node : Node}
     (h : p.terms.val[e.val]? = some node) : failing p (.Term e) =
@@ -22,14 +30,14 @@ theorem failing_term {p : Program} {e : Usize} {node : Node}
 
 theorem failing_definition {p : Program} {d : Usize} {definition : Definition}
     (h : p.definitions.val[d.val]? = some definition) : failing p (.Definition d) =
-      firstOf (DefinitionScoped p d definition) (ProvidersRanked p definition.providers.val)
-        (DefinitionTyped p definition) := by
+      firstOf (DefinitionScoped p d definition) (DefinitionRanked p definition)
+        (DefinitionTyped p d definition) := by
   simp only [failing, h]
 
 theorem failing_implicit {p : Program} {g : Usize} {i : Implicit}
     (h : p.implicits.val[g.val]? = some i) : failing p (.Implicit g) =
       firstOf (HasScope p i.root 0#usize) (HasRankBelow p i.root i.rank)
-        (WellFormedType p i.declared ∧ HasType p i.root i.declared) := by
+        (WellFormedType p none i.declared ∧ HasType p i.root i.declared) := by
   simp only [failing, h]
 
 /-- The premise of a term that does not hold. -/
@@ -100,6 +108,73 @@ theorem is_own_spec (p : Program) (e scope x : Usize) :
       exact ⟨node, hn, hs, ht⟩
     · rintro ⟨node, hn, hs, ht⟩; exact ⟨⟨node, hn, hs⟩, node, hn, ht⟩
 
+theorem is_given_term_spec (node : Node) (x : Usize) :
+    planning.is_given_term node x ⦃ b => b = true ↔ node.term = .Given x ⦄ := by
+  unfold planning.is_given_term
+  cases node.term <;> simp
+
+theorem is_given_spec (p : Program) (e scope x : Usize) :
+    planning.is_given p e scope x ⦃ b => b = true ↔ ∃ node, p.terms.val[e.val]? = some node ∧
+      node.scope = scope ∧ node.term = .Given x ⦄ := by
+  unfold planning.is_given
+  refine spec_mono (and_spec (has_scope_spec p e scope)
+    (Q := ∃ node, p.terms.val[e.val]? = some node ∧ node.term = .Given x) ?_) fun b hb => ?_
+  · rintro ⟨node, hn, -⟩
+    rw [index_eq hn, bind_ok]
+    refine spec_mono (is_given_term_spec node x) fun b hb => ?_
+    rw [hb, hn]
+    simp
+  · rw [hb, HasScope]
+    constructor
+    · rintro ⟨⟨node, hn, hs⟩, node', hn', ht⟩
+      rw [hn] at hn'
+      obtain rfl := Option.some.inj hn'
+      exact ⟨node, hn, hs, ht⟩
+    · rintro ⟨node, hn, hs, ht⟩; exact ⟨⟨node, hn, hs⟩, node, hn, ht⟩
+
+/-- A check of a scope with so many variables. -/
+theorem count_check_spec (p : Program) (scope n : Usize) {y : Result Bool} {Q : Prop}
+    (hy : y ⦃ b => b = true ↔ Q ⦄) :
+    (do
+      let i ← checking.variable_count p scope
+      if i = n then y else ok false)
+      ⦃ b => b = true ↔ (variablesOf p scope).length = n.val ∧ Q ⦄ := by
+  step with variable_count_spec as ⟨i, hi⟩
+  rw [← hi, ← UScalar.eq_equiv]
+  exact guard_spec fun _ => hy
+
+/-- A check of the only variable of a scope. -/
+theorem only_check_spec (p : Program) (scope : Usize) {f : Variable → Result Bool}
+    {P : Variable → Prop} (hf : ∀ v, f v ⦃ b => b = true ↔ P v ⦄) :
+    (do
+      let i ← checking.variable_count p scope
+      if i = 1#usize then do
+        let vs ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+          (alloc.vec.Vec Variable)) p.variables scope
+        let v ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Variable) vs 0#usize
+        f v
+      else ok false) ⦃ b => b = true ↔ ∃ v, variablesOf p scope = [v] ∧ P v ⦄ := by
+  step with variable_count_spec as ⟨n, hn⟩
+  split_ifs with h
+  · have hl : (variablesOf p scope).length = 1 := by rw [← hn, h]; rfl
+    obtain ⟨v, hv⟩ := List.length_eq_one_iff.mp hl
+    cases hg : p.variables.val[scope.val]? with
+    | none =>
+      rw [variablesOf_none hg] at hv
+      simp at hv
+    | some vs =>
+      have hs : vs.val[(0#usize : Usize).val]? = some v := by
+        rw [← variablesOf_some hg, hv]
+        simp
+      rw [index_usize_eq hg, bind_ok, index_usize_eq hs, bind_ok, hv]
+      refine spec_mono (hf v) fun b hb => ?_
+      rw [hb]
+      simp
+  · simp only [spec_ok, Bool.false_eq_true, false_iff]
+    rintro ⟨v, hv, -⟩
+    rw [hv] at hn
+    exact h ((UScalar.eq_equiv n 1#usize).mpr hn)
+
 theorem default_scoped_spec (p : Program) (o : Option Usize) (scope : Usize) :
     planning.default_scoped p o scope
       ⦃ b => b = true ↔ ∀ t, o = some t → HasScope p t scope ⦄ := by
@@ -129,8 +204,10 @@ theorem definition_parameter_scoped_spec {p : Program} {d x : Usize} {definition
   have h := predicates_scoped_spec p (alloc.vec.Vec.deref parameter.predicates) parameter.scope
   rw [deref_val] at h
   exact and_spec (is_own_spec p parameter.term definition.scope x) fun _ =>
+    and_spec (is_given_spec p parameter.given definition.scope x) fun _ =>
     and_spec (default_scoped_spec p parameter.default definition.scope) fun _ =>
-    and_spec (is_predicate_scope_spec p parameter.scope d x) fun _ => h
+    and_spec (is_predicate_scope_spec p parameter.scope d x) fun _ =>
+    count_check_spec p parameter.scope 1#usize h
 
 theorem parameters_scoped_spec {p : Program} {d : Usize} {definition : Definition}
     (hd : p.definitions.val[d.val]? = some definition) :
@@ -236,8 +313,11 @@ theorem definition_scoped_spec {p : Program} (hp : Sized p) {d : Usize} {definit
   have h2 := providers_scoped_spec p (alloc.vec.Vec.deref definition.providers)
     definition.provider_scope
   rw [deref_val] at h1 h2
+  simp only [← List.length_eq_zero_iff (l := variablesOf p _)]
   exact and_spec (is_definition_scope_spec p definition.scope d) fun _ =>
     and_spec (is_provider_scope_spec p definition.provider_scope d) fun _ =>
+    count_check_spec p definition.scope 0#usize <|
+    count_check_spec p definition.provider_scope 0#usize <|
     and_spec (are_labels_distinct_spec (Sized.fields hp hd)) fun _ =>
     and_spec (parameters_scoped_spec hd) fun _ =>
     and_spec h1 fun _ => and_spec h2 fun _ => applications_listed_spec p definition.applications _
@@ -259,39 +339,106 @@ theorem predicates_typed_spec (p : Program) (cs : Slice Predicate) :
     (planning.predicate_typed p cs) (fun _ => rfl)
     (planning.predicates_typed_loop.body p cs) fun _ _ => rfl
 
-theorem parameters_typed_spec (p : Program) (xs : Slice Parameter) :
-    planning.parameters_typed p xs ⦃ b => b = true ↔ ∀ x ∈ xs.val,
-      WellFormedType p x.declared ∧ HasType p x.term x.declared ∧
-      (∀ t, x.default = some t → HasType p t x.declared) ∧
-      ∀ c ∈ x.predicates.val, HasKind p c.condition .Boolean ⦄ := by
+theorem row_typed_spec (x : Parameter) : planning.row_typed x
+    ⦃ b => b = true ↔ Rowless x.declared ∨ (x.declared.list ≠ none ∧ x.default = none) ⦄ := by
+  unfold planning.row_typed
+  simp only [isSome_iff]
+  step as ⟨b, hb⟩
+  split_ifs with h1 h2
+  · simp [hb.mp h1]
+  · have hr : ¬ Rowless x.declared := fun h => h1 (hb.mpr h)
+    simp [hr, h2]
+  · have hr : ¬ Rowless x.declared := fun h => h1 (hb.mpr h)
+    simp only [spec_ok, Bool.false_eq_true, false_iff]
+    rintro (h | h)
+    · exact hr h
+    · exact h2 h.1
+
+/-- 6.4, rule 6: the definition needs no argument. -/
+theorem unargued_spec (p : Program) (d : Usize) :
+    (if d < alloc.vec.Vec.len p.definitions then do
+      let d1 ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Definition)
+        p.definitions d
+      let v ← planning.no_arguments
+      checking.all_provided d1 (alloc.vec.Vec.deref v)
+    else ok false) ⦃ b => b = true ↔ ∃ callee, p.definitions.val[d.val]? = some callee ∧
+      Provided callee [] ⦄ := by
+  refine at_spec p.definitions d fun callee _ => ?_
+  unfold planning.no_arguments
+  rw [bind_ok]
+  refine spec_mono (all_provided_spec callee _) fun b hb => ?_
+  rw [hb, deref_val]
+  simp
+
+theorem rows_provided_spec (p : Program) (T : Ty) : planning.rows_provided p T
+    ⦃ b => b = true ↔ ∀ d', rowDefinition T = some d' → ∃ callee,
+      p.definitions.val[d'.val]? = some callee ∧ Provided callee [] ⦄ := by
+  unfold planning.rows_provided
+  step as ⟨o, ho⟩
+  rw [← ho]
+  cases o with
+  | none => simp
+  | some d =>
+    refine spec_mono (unargued_spec p d) fun b hb => ?_
+    rw [hb]
+    simp
+
+theorem parameters_typed_spec (p : Program) (d : Usize) (xs : Slice Parameter) :
+    planning.parameters_typed p d xs
+      ⦃ b => b = true ↔ ∀ x ∈ xs.val, ParameterTyped p d x ⦄ := by
   unfold planning.parameters_typed planning.parameters_typed_loop
-  refine each_spec xs _ (fun x _ => and_spec (is_well_formed_spec p x.declared) fun _ =>
+  refine each_spec xs _ (fun x _ => and_spec (is_well_formed_spec p x.declared (some d)) fun _ =>
+      and_spec (row_typed_spec x) fun _ =>
+      and_spec (rows_provided_spec p x.declared) fun _ =>
+      and_spec (only_check_spec p x.scope fun v => type_fits_spec x.declared v.declared) fun _ =>
       and_spec (has_type_spec p x.term x.declared) fun _ =>
+      and_spec (has_type_spec p x.given x.declared) fun _ =>
       and_spec (default_typed_spec p x.default x.declared) fun _ => ?_)
-    (planning.parameter_typed p xs) (fun _ => rfl)
-    (planning.parameters_typed_loop.body p xs) fun _ _ => rfl
+    (planning.parameter_typed p d xs) (fun _ => rfl)
+    (planning.parameters_typed_loop.body p d xs) fun _ _ => rfl
   have h := predicates_typed_spec p (alloc.vec.Vec.deref x.predicates)
   rw [deref_val] at h
   exact h
 
-theorem outlets_typed_spec (p : Program) (os : Slice Outlet) :
-    planning.outlets_typed p os ⦃ b => b = true ↔ ∀ o ∈ os.val,
-      WellFormedType p o.declared ∧ HasType p o.body o.declared ⦄ := by
+theorem outlets_typed_spec (p : Program) (d : Usize) (os : Slice Outlet) :
+    planning.outlets_typed p d os ⦃ b => b = true ↔ ∀ o ∈ os.val,
+      WellFormedType p (some d) o.declared ∧ HasType p o.body o.declared ⦄ := by
   unfold planning.outlets_typed planning.outlets_typed_loop
-  exact each_spec os _ (fun o _ => and_spec (is_well_formed_spec p o.declared) fun _ =>
+  exact each_spec os _ (fun o _ => and_spec (is_well_formed_spec p o.declared (some d)) fun _ =>
       has_type_spec p o.body o.declared)
-    (planning.outlet_typed p os) (fun _ => rfl)
-    (planning.outlets_typed_loop.body p os) fun _ _ => rfl
+    (planning.outlet_typed p d os) (fun _ => rfl)
+    (planning.outlets_typed_loop.body p d os) fun _ _ => rfl
 
-theorem definition_typed_spec (p : Program) (definition : Definition) :
-    planning.definition_typed p definition
-      ⦃ b => b = true ↔ DefinitionTyped p definition ⦄ := by
+theorem definition_typed_spec {p : Program} {d : Usize} {definition : Definition}
+    (hd : p.definitions.val[d.val]? = some definition) :
+    planning.definition_typed p d
+      ⦃ b => b = true ↔ DefinitionTyped p d definition ⦄ := by
   unfold planning.definition_typed DefinitionTyped
-  have h1 := parameters_typed_spec p (alloc.vec.Vec.deref definition.parameters)
-  have h2 := outlets_typed_spec p (alloc.vec.Vec.deref definition.outlets)
+  rw [index_eq hd, bind_ok]
+  have h1 := parameters_typed_spec p d (alloc.vec.Vec.deref definition.parameters)
+  have h2 := outlets_typed_spec p d (alloc.vec.Vec.deref definition.outlets)
   have h3 := providers_typed_spec p (alloc.vec.Vec.deref definition.providers)
   rw [deref_val] at h1 h2 h3
   exact and_spec h1 fun _ => and_spec h2 fun _ => h3
+
+theorem parameters_ranked_spec (p : Program) (xs : Slice Parameter) :
+    planning.parameters_ranked p xs ⦃ b => b = true ↔ ∀ x ∈ xs.val,
+      ∃ v, variablesOf p x.scope = [v] ∧ x.rank.val ≤ v.rank.val ⦄ := by
+  unfold planning.parameters_ranked planning.parameters_ranked_loop
+  exact each_spec xs _ (fun x _ => only_check_spec p x.scope
+      (f := fun v => ok (decide (x.rank ≤ v.rank))) (P := fun v => x.rank.val ≤ v.rank.val)
+      fun v => by simp)
+    (planning.parameter_ranked p xs) (fun _ => rfl)
+    (planning.parameters_ranked_loop.body p xs) fun _ _ => rfl
+
+/-- 6.2, for one definition. -/
+theorem definition_ranked_spec (p : Program) (definition : Definition) :
+    planning.definition_ranked p definition
+      ⦃ b => b = true ↔ DefinitionRanked p definition ⦄ := by
+  have h1 := parameters_ranked_spec p (alloc.vec.Vec.deref definition.parameters)
+  have h2 := providers_ranked_spec p (alloc.vec.Vec.deref definition.providers)
+  rw [deref_val] at h1 h2
+  exact and_spec h1 fun _ => h2
 
 /-- The premise of a definition that does not hold. -/
 @[step]
@@ -303,10 +450,9 @@ theorem check_definition_spec {p : Program} (hp : Sized p) (d : Usize)
   rw [failing_definition hg]
   step with definition_scoped_spec hp hg as ⟨a, ha⟩
   rw [index_usize_eq hg, bind_ok]
-  step with providers_ranked_spec as ⟨b, hb⟩
-  step with definition_typed_spec as ⟨c, hc⟩
-  rw [deref_val] at hb
-  exact first_premise_spec ha hb hc
+  step with definition_ranked_spec as ⟨b, hb⟩
+  step with definition_typed_spec hg as ⟨c, hc⟩
+  exact first_premise_spec ha (fun _ => hb) fun _ => hc
 
 /-! ## Implicit parameters and the root -/
 
@@ -321,10 +467,75 @@ theorem check_implicit_spec (p : Program) (g : Usize) (hg : g.val < p.implicits.
   step with has_scope_spec as ⟨a, ha⟩
   step with has_rank_below_spec as ⟨b, hb⟩
   have h : planning.implicit_typed p i
-      ⦃ b => b = true ↔ WellFormedType p i.declared ∧ HasType p i.root i.declared ⦄ :=
-    and_spec (is_well_formed_spec p i.declared) fun _ => has_type_spec p i.root i.declared
+      ⦃ b => b = true ↔ WellFormedType p none i.declared ∧ HasType p i.root i.declared ⦄ :=
+    and_spec (is_well_formed_spec p i.declared none) fun _ => has_type_spec p i.root i.declared
   step with h as ⟨c, hc⟩
-  exact first_premise_spec ha hb hc
+  exact first_premise_spec ha (fun _ => hb) fun _ => hc
+
+/-- A list operator has the scope for its body. -/
+theorem is_body_of_spec (node : Node) (s : Usize) : planning.is_body_of node s
+    ⦃ b => b = true ↔ ∃ each, node.term = .Each each ∧ each.scope = s ⦄ := by
+  unfold planning.is_body_of
+  cases node.term <;> simp
+
+/-- 6.1: every scope of a body is that of its list operator. -/
+theorem scopes_owned_spec (p : Program) : planning.scopes_owned p
+    ⦃ b => b = true ↔ ∀ (s : Usize) e d, p.scopes.val[s.val]? = some (.Body e d) →
+      ∃ node each, p.terms.val[e.val]? = some node ∧ node.term = .Each each ∧
+        each.scope = s ⦄ := by
+  unfold planning.scopes_owned planning.scopes_owned_loop
+  refine spec_mono (all_loop_spec (alloc.vec.Vec.len p.scopes) (planning.scope_owned p)
+    (P := fun s => ∀ e d, p.scopes.val[s]? = some (.Body e d) →
+      ∃ node each, p.terms.val[e.val]? = some node ∧ node.term = .Each each ∧
+        each.scope = usize s) (fun s hs => ?_)
+    (planning.scopes_owned_loop.body p) fun _ _ => rfl) fun b hb => ?_
+  · have hi : s.val < p.scopes.val.length := by scalar_tac
+    have hg := List.getElem?_eq_getElem hi
+    unfold planning.scope_owned
+    rw [index_eq hg, bind_ok, hg, usize_val]
+    generalize p.scopes.val[s.val] = scope
+    cases scope with
+    | Body e d =>
+      refine spec_mono (at_spec p.terms e fun node _ => is_body_of_spec node s) fun b hb => ?_
+      rw [hb]
+      constructor
+      · rintro ⟨node, hn, each, ht, h⟩ e' d' he
+        obtain ⟨rfl, rfl⟩ := Scope.Body.inj (Option.some.inj he)
+        exact ⟨node, each, hn, ht, h⟩
+      · intro h
+        obtain ⟨node, each, hn, ht, h⟩ := h e d rfl
+        exact ⟨node, hn, each, ht, h⟩
+    | _ => simp
+  · rw [hb]
+    constructor
+    · intro h s e d hs
+      have := h s.val (by have := (List.getElem?_eq_some_iff.mp hs).1; scalar_tac) e d hs
+      rwa [usize_val] at this
+    · intro h s hs e d he
+      exact h (usize s) e d (by rwa [val_usize (by scalar_tac)])
+
+theorem root_rest_spec (p : Program) (hl : 0 < p.variables.val.length) :
+    (do
+      let v ← alloc.vec.Vec.index_usize p.variables 0#usize
+      let b ← alloc.vec.Vec.is_empty v
+      if b = true then
+        if p.root < alloc.vec.Vec.len p.definitions then do
+          let b1 ← planning.applications_listed p (alloc.vec.Vec.deref p.applications) none
+          if b1 = true then planning.scopes_owned p else ok false
+        else ok false
+      else ok false) ⦃ b => b = true ↔ variablesOf p 0#usize = [] ∧
+        p.root.val < p.definitions.val.length ∧ ApplicationsListed p p.applications.val none ∧
+        ∀ (s : Usize) e d, p.scopes.val[s.val]? = some (.Body e d) → ∃ node each,
+          p.terms.val[e.val]? = some node ∧ node.term = .Each each ∧ each.scope = s ⦄ := by
+  have hg : p.variables.val[(0#usize : Usize).val]? = some p.variables.val[0] :=
+    List.getElem?_eq_getElem hl
+  rw [index_usize_eq hg, bind_ok, variablesOf_some hg]
+  generalize p.variables.val[0] = v
+  have he : alloc.vec.Vec.is_empty v ⦃ b => b = true ↔ v.val = [] ⦄ := by
+    step as ⟨b, hb⟩
+    simp_all
+  exact and_spec he fun _ => guard_spec fun _ =>
+    and_spec (applications_listed_spec p p.applications none) fun _ => scopes_owned_spec p
 
 theorem root_scoped_spec (p : Program) :
     planning.root_scoped p ⦃ b => b = true ↔ RootScoped p ⦄ := by
@@ -347,19 +558,16 @@ theorem root_scoped_spec (p : Program) :
     have h : planning.is_root_scope s ⦃ b => b = true ↔ some s = some Scope.Root ⦄ := by
       unfold planning.is_root_scope
       cases s <;> simp
-    refine spec_mono (and_spec h fun _ => guard_spec fun _ =>
-      applications_listed_spec p p.applications none) fun b hb => ?_
+    have h1 := guard_spec (c := alloc.vec.Vec.len p.variables = alloc.vec.Vec.len p.scopes)
+      fun hc => root_rest_spec p (by
+        have : p.variables.val.length = p.scopes.val.length := (UScalar.eq_equiv _ _).mp hc
+        omega)
+    refine spec_mono (and_spec h fun _ => h1) fun b hb => ?_
     rw [hb]
-    simp [UScalar.lt_equiv]
+    simp only [UScalar.eq_equiv, alloc.vec.Vec.len_val]
 
 theorem root_typed_spec (p : Program) :
-    planning.root_typed p ⦃ b => b = true ↔ RootTyped p ⦄ := by
-  refine at_spec p.definitions p.root fun definition _ => ?_
-  unfold planning.no_arguments
-  rw [bind_ok]
-  refine spec_mono (all_provided_spec definition _) fun b hb => ?_
-  rw [hb, deref_val]
-  simp
+    planning.root_typed p ⦃ b => b = true ↔ RootTyped p ⦄ := unargued_spec p p.root
 
 /-- The premise of the root that does not hold. -/
 @[step]
@@ -368,7 +576,7 @@ theorem check_root_spec (p : Program) :
   unfold planning.check_root failing
   step with root_scoped_spec as ⟨a, ha⟩
   step with root_typed_spec as ⟨c, hc⟩
-  exact first_premise_spec ha (by simp) hc
+  exact first_premise_spec ha (fun _ => by simp) fun _ => hc
 
 /-! ## Every site -/
 

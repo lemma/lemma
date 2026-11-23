@@ -1,5 +1,6 @@
-import LemmaVerified.Frames
+import LemmaVerified.Lists
 import LemmaVerified.Loops
+import LemmaVerified.Room
 
 /-! The functions that make frames (`core/src/frames.rs`). -/
 
@@ -199,19 +200,19 @@ theorem add_instance_spec {plan : Plan} (hp : ∀ site, failing plan.program sit
   step with hb as ⟨inner, hinner⟩
   rw [deref_val, deref_val] at hinner
   step as ⟨i, hi⟩
-  have h1 := add_frame_spec hl t ⟨def'.provider_scope, i, origin, implicits, none, part, 0#usize⟩
+  have h1 := add_frame_spec hl t ⟨def'.provider_scope, i, origin, implicits, alloc.vec.Vec.new Bound, part, 0#usize⟩
     (List.getElem?_eq_some_iff.mp hs2).1 (by omega) (by simp only; omega)
   step with h1 as ⟨t1, he1, hf1, hs1'⟩
   have hl1 : t1.frames.val.length = t.frames.val.length + 1 := by rw [hf1]; simp
   have hl2 : t1.slots.val.length = t.slots.val.length +
       sizeOf plan.program def'.provider_scope.val := by rw [hs1']; simp
-  have h2 := add_frame_spec hl t1 ⟨def'.scope, i, origin, inner, none, part, 0#usize⟩
+  have h2 := add_frame_spec hl t1 ⟨def'.scope, i, origin, inner, alloc.vec.Vec.new Bound, part, 0#usize⟩
     (List.getElem?_eq_some_iff.mp hs1).1 (by omega) (by simp only; omega)
   step with h2 as ⟨t2, he2, hf2, hs2'⟩
   refine ⟨he2.trans he1, ?_, ?_⟩
   · refine ⟨_, _, alloc.vec.Vec.len t.frames, i, by simp, ?_, by rw [hf2, hf1, List.append_assoc]; rfl,
       by simp, by simp [hl2]⟩
-    exact ⟨by simpa using hi, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hinner⟩
+    exact ⟨by simpa using hi, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hinner, by simp, by simp⟩
   · rw [hs2', hs1', List.append_assoc, List.replicate_append_replicate]
 
 variable {plan : Plan} {request : Request} {owners : List intake.Owner} {pending : List Place}
@@ -230,6 +231,14 @@ theorem bases_two {p : Program} {fs : List Frame} {f g : Frame} {n : Nat}
     · rw [hg, hn, hi', List.take_append, List.take_of_length_le (by omega)]
       simp
 
+theorem get_one {α : Type} {l : List α} {a x : α} {i : Nat} (h : (l ++ [a])[i]? = some x) :
+    l[i]? = some x ∨ (i = l.length ∧ x = a) := by
+  rcases get_append h with h | ⟨j, rfl, hj⟩
+  · exact .inl h
+  · match j, hj with
+    | 0, hj => exact .inr ⟨rfl, by simpa using hj.symm⟩
+    | j + 1, hj => simp at hj
+
 theorem bases_one {p : Program} {fs : List Frame} {f : Frame} {n : Nat}
     (h : BasesOk p fs) (hn : n = (fs.map fun frame => sizeOf p frame.scope.val).sum)
     (hf : f.base.val = n) : BasesOk p (fs ++ [f]) where
@@ -239,30 +248,44 @@ theorem bases_one {p : Program} {fs : List Frame} {f : Frame} {n : Nat}
         (Nat.le_of_lt (List.getElem?_eq_some_iff.mp hi').1)]
     · rw [hf, hn, hi', List.take_append_of_le_length (le_refl _), List.take_length]
 
+/-- A table with more frames, of the same entries. -/
+structure Grown (t r : tables.Table) : Prop where
+  entries : r.entries = t.entries
+  frames : t.frames.val <+: r.frames.val
+  slots : ∀ (n : Nat) (o : Option Usize), t.slots.val[n]? = some o → r.slots.val[n]? = some o
+
+theorem Grown.refl (t : tables.Table) : Grown t t :=
+  ⟨rfl, List.prefix_refl _, fun _ _ h => h⟩
+
+theorem Grown.trans {t r s : tables.Table} (h : Grown t r) (h' : Grown r s) : Grown t s :=
+  ⟨h'.entries.trans h.entries, h.frames.trans h'.frames, fun n o ho => h'.slots n o (h.slots n o ho)⟩
+
+/-- No frame is made for a place that has no entry and is not pending. -/
+theorem no_origin (hok : TableIs plan request pending t) {place : Place}
+    (habs : ∀ e ∈ t.entries.val, e.place ≠ place) (hpend : place ∉ pending) :
+    ∀ frame ∈ t.frames.val, originPlace frame.origin ≠ some place := by
+  intro frame hf ho
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hf
+  rcases hok.origins i frame place hi ho with ⟨e, he, hep⟩ | hp
+  · exact habs e he hep
+  · exact hpend hp
+
 /-- A table after the frames of an instance are made. -/
-theorem paired_table (hs : Setting plan request owners)
-    (hok : TableIs plan request owners pending t) {d : Usize} {definition : Definition}
-    {origin : Origin} {outer : List Binding} {part : Option Usize}
-    (hm : Making plan.program request owners t.frames.val d definition origin outer part)
-    (pending' : List Place) (hsub : ∀ x ∈ pending, x ∈ pending')
-    (horigin : ∀ place, origin = .Application place → place ∈ pending')
-    (hcount : t.frames.val.length + 2 ≤ 3 + 2 * (t.entries.val.length + pending'.length))
+theorem paired_table (hs : Setting plan request owners) (hok : TableIs plan request pending t)
+    {d : Usize} {definition : Definition} {origin : Origin} {outer : List Binding}
+    {part : Option Usize}
+    (hm : Making plan.program request t.frames.val d definition origin outer part)
+    (horigin : ∀ place, originPlace origin = some place → place ∈ pending)
     {r : tables.Table} (hr : Paired plan t r definition origin outer part) :
-    TableIs plan request owners pending' r ∧ r.entries = t.entries ∧
-      t.frames.val <+: r.frames.val ∧
-      (∀ (n : Nat) (o : Option Usize), t.slots.val[n]? = some o → r.slots.val[n]? = some o) ∧
-      ∃ i : Usize, i.val + 1 = r.frames.val.length ∧
+    TableIs plan request pending r ∧ Grown t r ∧
+      ∃ i : Usize, i.val = t.frames.val.length + 1 ∧ r.frames.val.length = i.val + 1 ∧
         IsInstance plan.program r.frames.val i d origin outer part := by
   obtain ⟨f, g, k, i, hk, hpair, hfr, hfb, hgb⟩ := hr.frames
-  have hnoP : ∀ place, origin ≠ .Predicate place := by
-    intro place ho
-    rcases hm.made with ⟨h, -⟩ | ⟨pl, _, _, _, h, -⟩ <;> rw [h] at ho <;> cases ho
   have hfok := hm.ok hs.premises hok.made.each hok.made.tree hk hpair (root_extend _ hok.made.root)
   have hb := bases_two hok.bases hok.length hfb hgb
-  have hgrow := hok.grow [f, g] pending' hfok hb
+  have hgrow := hok.grow [f, g] hfok hb
     (count := sizeOf plan.program definition.provider_scope.val +
       sizeOf plan.program definition.scope.val)
-    (by simp only [List.length_append, List.length_cons, List.length_nil]; omega)
     (by simp [hpair.fScope, hpair.gScope])
     (by
       intro frame hmem place ho
@@ -270,14 +293,7 @@ theorem paired_table (hs : Setting plan request owners)
       rcases hmem with rfl | rfl
       · rw [hpair.fOrigin] at ho; exact horigin place ho
       · rw [hpair.gOrigin] at ho; exact horigin place ho)
-    hsub
-    (by
-      intro frame hmem place ho
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
-      rcases hmem with rfl | rfl
-      · rw [hpair.fOrigin] at ho; exact absurd ho (hnoP place)
-      · rw [hpair.gOrigin] at ho; exact absurd ho (hnoP place))
-  refine ⟨?_, hr.entries, ?_, ?_, i, ?_, ?_⟩
+  refine ⟨?_, ⟨hr.entries, ?_, ?_⟩, i, by rw [hpair.next, hk], ?_, ?_⟩
   · unfold TableIs
     rw [hfr, hr.entries, hr.slots]
     exact hgrow
@@ -286,49 +302,47 @@ theorem paired_table (hs : Setting plan request owners)
     rw [hr.slots]
     exact get_extend _ hn
   · rw [hfr]; simp [hpair.next, hk]
-  · rw [hfr]; exact hpair.isInstance hm.definition hk
+  · rw [hfr]; exact hpair.isInstance hm.definitionIs hk
 
-/-- The slots that the frames of an instance need. -/
-theorem pair_room (hs : Setting plan request owners) (hok : TableIs plan request owners pending t)
-    {d : Usize} {definition : Definition} {origin : Origin} {outer : List Binding}
-    {part : Option Usize}
-    (hm : Making plan.program request owners t.frames.val d definition origin outer part) :
-    t.slots.val.length + sizeOf plan.program definition.provider_scope.val +
-      sizeOf plan.program definition.scope.val ≤ plan.bound.val := by
-  have v : alloc.vec.Vec Binding := alloc.vec.Vec.new Binding
-  have ht := hm.tree hs.premises hok.made.tree
-    (f := ⟨definition.provider_scope, 0#usize, origin, v, none, part, 0#usize⟩)
-    (g := ⟨definition.scope, 0#usize, origin, v, none, part, 0#usize⟩) rfl rfl rfl rfl
-  have := places_bound hs.premises ht hs.bound
-  simp only [List.map_append, List.map_cons, List.map_nil, List.sum_append, List.sum_cons,
-    List.sum_nil] at this
-  rw [← hok.length] at this
-  omega
+/-- The frames and the slots that an instance needs. -/
+theorem pair_room (hs : Setting plan request owners) {fs : List Frame}
+    (htree : FrameTree plan.program request fs) {d : Usize} {definition : Definition}
+    {origin : Origin} {outer : List Binding} {part : Option Usize}
+    (hm : Making plan.program request fs d definition origin outer part) :
+    fs.length + 2 + ((fs.map fun frame => sizeOf plan.program frame.scope.val).sum +
+      (sizeOf plan.program definition.provider_scope.val +
+      sizeOf plan.program definition.scope.val)) ≤ plan.bound.val := by
+  have ht := hm.tree hs.premises htree
+    (f := ⟨definition.provider_scope, 0#usize, origin, alloc.vec.Vec.new Binding,
+      alloc.vec.Vec.new Bound, part, 0#usize⟩)
+    (g := ⟨definition.scope, 0#usize, origin, alloc.vec.Vec.new Binding,
+      alloc.vec.Vec.new Bound, part, 0#usize⟩) rfl rfl rfl rfl rfl rfl
+  have := tree_room hs ht
+  simpa using this
 
-theorem child_part_spec (hs : Setting plan request owners) {frame : Frame} {scope : Scope}
-    {i : Nat} (hf : FrameOk plan.program request owners t.frames.val i frame scope) {e : Usize}
-    {application : Application} (ha : ApplicationScoped plan.program e scope application)
-    (hd : appliedBy plan.program e = some application.definition) :
+theorem child_part_spec (hs : Setting plan request owners) (hok : TableIs plan request pending t)
+    {frame : Frame} {scope : Scope} {i : Nat} (hf : t.frames.val[i]? = some frame)
+    (hsc : scopeAt plan.program frame = some scope) {e : Usize}
+    {application : Application} (ha : ApplicationScoped plan.program e scope application) :
     frames.child_part request frame.part application.name ⦃ r =>
       r = (do
         let n ← frame.part
         let part ← request.parts.val[n.val]?
         let child ← part.children.val[application.name.val]?
         child) ∧
-      ∀ n, r = some n → ∃ q owner, request.parts.val[n.val]? = some q ∧
-        owners[n.val]? = some owner ∧ owner.definition = some application.definition ∧
-        owner.application = some e ⦄ := by
+      ∀ m, r = some m → ∃ n, frame.part = some n ∧
+        childOf request n.val application.name.val = some m ⦄ := by
   unfold frames.child_part
   cases hp : frame.part with
   | none => simp
   | some n =>
-    obtain ⟨q, owner, hq, ho, hod, -⟩ := hf.part n hp
+    obtain ⟨q, owner, hq, ho, hod⟩ := frame_owner hs hok hf hsc hp
     obtain ⟨hql, hqe⟩ := List.getElem?_eq_some_iff.mp hq
     have hfit := hs.owners.fits n.val q owner hq ho
     have hname : (ownApplications plan.program owner)[application.name.val]? = some e := by
       unfold ownApplications
       rw [hod]
-      unfold ApplicationScoped at ha
+      have ha := ha.2
       cases hdo : definitionOf scope with
       | none => rw [hdo] at ha; exact ha.2
       | some d =>
@@ -350,31 +364,18 @@ theorem child_part_spec (hs : Setting plan request owners) {frame : Frame} {scop
     · simp [hq, hc']
     · intro m hm
       subst hm
-      have hchild : childOf request n.val application.name.val = some m := by
-        unfold childOf
-        simp [hq, hc']
-      obtain ⟨e', d', h1, h2, h3⟩ := hs.owners.child n.val application.name.val m owner hchild ho
-      rw [hname] at h1
-      have he := Option.some.inj h1
-      subst he
-      rw [hd] at h2
-      have hde := Option.some.inj h2
-      subst hde
-      have hml := (List.getElem?_eq_some_iff.mp h3).1
-      rw [hs.owners.length] at hml
-      exact ⟨_, _, List.getElem?_eq_getElem hml, h3, rfl, rfl⟩
+      refine ⟨n, rfl, ?_⟩
+      unfold childOf
+      simp [hq, hc']
 
 /-- The table with the frames of an application's instance. -/
 theorem add_application_spec (hs : Setting plan request owners)
-    (hok : TableIs plan request owners pending t) {place : Place} {node : Node}
+    (hok : TableIs plan request pending t) {place : Place} {node : Node}
     {application : Application} (hn : plan.program.terms.val[place.term.val]? = some node)
     (ht : node.term = .Apply application) (hv : Valid plan.program t.frames.val place)
-    (habs : ∀ e ∈ t.entries.val, e.place ≠ place) (hpend : place ∉ pending)
-    (hroom : t.entries.val.length + pending.length + 1 ≤ plan.bound.val) :
+    (habs : ∀ e ∈ t.entries.val, e.place ≠ place) (hpend : place ∉ pending) :
     frames.add_application plan request t place application ⦃ r =>
-      TableIs plan request owners (place :: pending) r ∧ r.entries = t.entries ∧
-      t.frames.val <+: r.frames.val ∧
-      (∀ (n : Nat) (o : Option Usize), t.slots.val[n]? = some o → r.slots.val[n]? = some o) ∧
+      TableIs plan request (place :: pending) r ∧ Grown t r ∧
       ∃ i : Usize, ∃ frame, i.val + 1 = r.frames.val.length ∧
         t.frames.val[place.frame.val]? = some frame ∧
         IsInstance plan.program r.frames.val i application.definition (.Application place)
@@ -386,8 +387,7 @@ theorem add_application_spec (hs : Setting plan request owners)
             child) ⦄ := by
   obtain ⟨frame, node', hf, hn', hsc⟩ := hv
   rw [hn] at hn'
-  have hnn := Option.some.inj hn'
-  subst hnn
+  obtain rfl := Option.some.inj hn'
   obtain ⟨scope, hfo⟩ := hok.made.each _ _ hf
   obtain ⟨⟨scope', hscope', -, hsc1⟩, ⟨-, hra⟩, hty⟩ := premises_term hs.premises hn
   rw [ht] at hsc1 hra
@@ -401,9 +401,6 @@ theorem add_application_spec (hs : Setting plan request owners)
     rw [hsc, hscope'] at h1
     exact Option.some.inj h1
   subst hss
-  have happ : appliedBy plan.program place.term = some application.definition := by
-    unfold appliedBy
-    simp [hn, ht]
   unfold frames.add_application
   obtain ⟨hfl, hfe⟩ := List.getElem?_eq_some_iff.mp hf
   step as ⟨caller, hcaller⟩
@@ -413,129 +410,630 @@ theorem add_application_spec (hs : Setting plan request owners)
     (alloc.vec.Vec.deref caller.implicits)
   step with hb as ⟨implicits, himp⟩
   rw [deref_val, deref_val] at himp
-  have hcp := child_part_spec hs hfo has happ
+  have hcp := child_part_spec hs hok hf hfo.atScope has
   step with hcp as ⟨part, hpart, hpartOk⟩
-  have hm : Making plan.program request owners t.frames.val application.definition callee
+  have hnew := no_origin hok habs hpend
+  have hok' : TableIs plan request (place :: pending) t :=
+    hok.pend fun x hx => List.mem_cons_of_mem _ hx
+  have hm : Making plan.program request t.frames.val application.definition callee
       (.Application place) implicits.val part := by
-    refine ⟨hcallee, ?_, ?_, .inr ⟨place, node, application, caller, rfl, hn, ht, rfl, hf, hsc⟩, ?_⟩
+    refine ⟨hcallee, ?_, ⟨node, application, caller, hn, ht, rfl, hf,
+      (List.getElem?_eq_some_iff.mp hf).1, hsc, hpartOk⟩, ?_⟩
     · rw [himp]
       exact hfo.bindings.bind hf hsc hps hpr hpt
-    · intro n hpn
-      obtain ⟨q, owner, h1, h2, h3, h4⟩ := hpartOk n hpn
-      exact ⟨q, owner, h1, h2, h3, h4⟩
-    · intro pl hpl j fr hj ho
-      injection hpl with hpl
-      subst hpl
-      rcases hok.instances j fr place hj ho with ⟨e, he, hep⟩ | hp
-      · exact habs e he hep
-      · exact hpend hp
-  have hcnt := hok.count
+    · intro fr hfr _ ho
+      exact hnew fr hfr (by rw [ho]; rfl)
+  have hroom := pair_room hs hok.made.tree hm
+  rw [← hok.length] at hroom
   have hsmall := hs.small
-  have hroom2 := pair_room hs hok hm
   have hmax : 4294967295 ≤ Usize.max := by scalar_tac
   have hai := add_instance_spec hs.premises hs.layout t hcallee (.Application place) implicits part
     (by omega) (by omega)
   refine spec_mono hai fun r hr => ?_
-  obtain ⟨h1, h2, h3, h4, i, h5, h6⟩ := paired_table hs hok hm (place :: pending)
-    (fun x hx => List.mem_cons_of_mem _ hx)
-    (fun pl hpl => by injection hpl with hpl; subst hpl; exact List.mem_cons_self)
-    (by simp only [List.length_cons]; omega) hr
-  refine ⟨h1, h2, h3, h4, i, caller, h5, hf, ?_⟩
+  obtain ⟨h1, h2, i, h3, h4, h5⟩ := paired_table hs hok' hm
+    (fun pl hpl => by
+      injection hpl with hpl
+      subst hpl
+      exact List.mem_cons_self) hr
+  refine ⟨h1, h2, i, caller, h4.symm, hf, ?_⟩
   rw [← hpart, ← himp]
-  exact h6
+  exact h5
+
+/-! ## Rows -/
+
+theorem bindings_clone (v : alloc.vec.Vec Binding) :
+    alloc.vec.CloneVec.clone Binding.Insts.CoreCloneClone v ⦃ r => r = v ⦄ := by
+  rw [vec_clone (fun _ => rfl)]; simp
+
+/-- What is known of the place of a request value that is of rows. -/
+structure RowsAt (plan : Plan) (request : Request) (t : tables.Table) (place : Place)
+    (caller : Frame) (d : Usize) (rows : List Usize) : Prop where
+  callerAt : t.frames.val[place.frame.val]? = some caller
+  rowsAt : ∃ d' definition x parameter n, scopeAt plan.program caller = some (.Definition d') ∧
+    plan.program.definitions.val[d'.val]? = some definition ∧
+    definition.parameters.val[x]? = some parameter ∧ place.term = parameter.given ∧
+    rowDefinition parameter.declared = some d ∧ caller.part = some n ∧
+    rowsIn request n.val x = rows
+
+theorem RowsAt.grow {t r : tables.Table} {place : Place} {caller : Frame} {d : Usize}
+    {rows : List Usize} (h : RowsAt plan request t place caller d rows) (hg : Grown t r) :
+    RowsAt plan request r place caller d rows := by
+  obtain ⟨more, hmore⟩ := hg.frames
+  exact ⟨by rw [← hmore]; exact get_extend more h.callerAt, h.rowsAt⟩
+
+theorem add_row_spec (hs : Setting plan request owners) (hok : TableIs plan request pending t)
+    {place : Place} {caller : Frame} {d : Usize} {rows : Slice Usize}
+    (hr : RowsAt plan request t place caller d rows.val) (hpend : place ∈ pending)
+    {definition : Definition} (hd : plan.program.definitions.val[d.val]? = some definition)
+    (j : Usize) (hj : j.val < rows.val.length)
+    (hfresh : ∀ frame ∈ t.frames.val, frame.origin ≠ .Row place j) :
+    frames.add_row plan t place d rows j ⦃ r => TableIs plan request pending r ∧ Grown t r ∧
+      (∃ f g : Frame, r.frames.val = t.frames.val ++ [f, g] ∧ f.origin = .Row place j ∧
+        g.origin = .Row place j) ∧
+      ∃ i : Usize, i.val = t.frames.val.length + 1 ∧
+        IsInstance plan.program r.frames.val i d (.Row place j) caller.implicits.val
+          (some rows.val[j.val]) ⦄ := by
+  unfold frames.add_row
+  obtain ⟨hfl, hfe⟩ := List.getElem?_eq_some_iff.mp hr.callerAt
+  obtain ⟨scope, hfo⟩ := hok.made.each _ _ hr.callerAt
+  step as ⟨f, hf⟩
+  rw [hfe] at hf
+  subst hf
+  have hbc := bindings_clone f.implicits
+  step with hbc as ⟨v, hv⟩
+  subst hv
+  step as ⟨m, hm⟩
+  obtain ⟨d', def', x, parameter, n, e1, e2, e3, e4, e5, e6, e7⟩ := hr.rowsAt
+  have hmk : Making plan.program request t.frames.val d definition (.Row place j) f.implicits.val
+      (some m) := by
+    refine ⟨hd, hfo.bindings, ⟨f, d', def', x, parameter, n, m, hr.callerAt, hfl, e1, e2, e3, e4, e5,
+      e6, rfl, ?_⟩, fun fr hfr _ => hfresh fr hfr⟩
+    rw [e7, List.getElem?_eq_getElem hj, hm]
+  have hroom := pair_room hs hok.made.tree hmk
+  rw [← hok.length] at hroom
+  have hsmall := hs.small
+  have hmax : 4294967295 ≤ Usize.max := by scalar_tac
+  have hai := add_instance_spec hs.premises hs.layout t hd (.Row place j) f.implicits (some m)
+    (by omega) (by omega)
+  refine spec_mono hai fun r hr' => ?_
+  obtain ⟨h1, h2, i, h3, h4, h5⟩ := paired_table hs hok hmk
+    (fun pl hpl => by
+      injection hpl with hpl
+      subst hpl
+      exact hpend) hr'
+  obtain ⟨f', g', k, i', -, hpair, hfr, -⟩ := hr'.frames
+  exact ⟨h1, h2, ⟨f', g', hfr, hpair.fOrigin, hpair.gOrigin⟩, i, h3, hm ▸ h5⟩
+
+/-- The table with the frames of the rows of a request value. -/
+theorem add_rows_spec (hs : Setting plan request owners) (hok : TableIs plan request pending t)
+    {place : Place} {caller : Frame} {d : Usize} {rows : Slice Usize}
+    (hr : RowsAt plan request t place caller d rows.val) (hpend : place ∉ pending)
+    (habs : ∀ e ∈ t.entries.val, e.place ≠ place)
+    {definition : Definition} (hd : plan.program.definitions.val[d.val]? = some definition) :
+    frames.add_rows plan t place d rows ⦃ r =>
+      TableIs plan request (place :: pending) r ∧ Grown t r ∧
+      r.frames.val.length = t.frames.val.length + 2 * rows.val.length ∧
+      ∀ is : List Usize, is.length = rows.val.length →
+        (∀ (j : Nat) (i : Usize), is[j]? = some i → i.val = t.frames.val.length + 2 * j + 1) →
+        AreRows plan.program r.frames.val is d place caller.implicits.val rows.val ⦄ := by
+  unfold frames.add_rows frames.add_rows_loop
+  have hnew := no_origin hok habs hpend
+  apply loop.spec_decr_nat
+    (measure := fun (q : tables.Table × Usize) => rows.val.length - q.2.val)
+    (inv := fun q => q.2.val ≤ rows.val.length ∧
+      TableIs plan request (place :: pending) q.1 ∧ Grown t q.1 ∧
+      q.1.frames.val.length = t.frames.val.length + 2 * q.2.val ∧
+      (∀ frame ∈ q.1.frames.val, ∀ j : Usize, frame.origin = .Row place j → j.val < q.2.val) ∧
+      ∀ (j : Usize) (h : j.val < rows.val.length), j.val < q.2.val → ∃ i : Usize,
+        i.val = t.frames.val.length + 2 * j.val + 1 ∧
+        IsInstance plan.program q.1.frames.val i d (.Row place j) caller.implicits.val
+          (some rows.val[j.val]))
+  · rintro ⟨u, j⟩ ⟨hj, h1, h2, h3, h4, h5⟩
+    unfold frames.add_rows_loop.body
+    simp only at hj h1 h2 h3 h4 h5 ⊢
+    split_ifs with hc
+    · have hj' : j.val < rows.val.length := by scalar_tac
+      have har := add_row_spec hs h1 (hr.grow h2) List.mem_cons_self hd j hj'
+        (fun frame hf ho => lt_irrefl _ (h4 frame hf j ho))
+      step with har as ⟨u', k1, k2, f, g, k6, k7, k8, i, k4, k5⟩
+      step as ⟨j', hj''⟩
+      refine ⟨by scalar_tac, k1, h2.trans k2, ?_, ?_, ?_, by scalar_tac⟩
+      · rw [k6, List.length_append, h3, hj'']; simp; omega
+      · intro frame hf q ho
+        rw [k6] at hf
+        simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hf
+        rcases hf with hf | rfl | rfl
+        · have := h4 frame hf q ho; omega
+        · rw [k7] at ho
+          injection ho with _ ho
+          subst ho
+          omega
+        · rw [k8] at ho
+          injection ho with _ ho
+          subst ho
+          omega
+      · intro q hq hql
+        rcases Nat.lt_or_ge q.val j.val with hl | hl
+        · obtain ⟨i', e1, e2⟩ := h5 q hq hl
+          obtain ⟨more, hmore⟩ := k2.frames
+          exact ⟨i', e1, hmore ▸ instance_extend more e2⟩
+        · obtain rfl : q = j := by scalar_tac
+          exact ⟨i, by rw [k4, h3], k5⟩
+    · have hjl : j.val = rows.val.length := by scalar_tac
+      simp only [spec_ok]
+      refine ⟨h1, h2, by rw [h3, hjl], fun is hl his => ⟨hl, fun q i n hi hn => ?_⟩⟩
+      have hq := (List.getElem?_eq_some_iff.mp hn).1
+      obtain ⟨i', e1, e2⟩ := h5 q hq (by omega)
+      have : i' = i := by
+        have := his q.val i hi
+        scalar_tac
+      subst this
+      rw [List.getElem?_eq_getElem hq] at hn
+      obtain rfl := Option.some.inj hn
+      exact e2
+  · refine ⟨by simp, hok.pend fun x hx => List.mem_cons_of_mem _ hx, Grown.refl t, by simp, ?_, ?_⟩
+    · intro frame hf j ho
+      exact absurd (by rw [ho]; rfl) (hnew frame hf)
+    · intro j _ hj; simp at hj
+
+/-! ## One frame -/
+
+/-- A table with a frame more, of the same instance as another. -/
+theorem add_one (hs : Setting plan request owners) (hok : TableIs plan request pending t)
+    {f : Frame} {place : Place} (horigin : originPlace f.origin = some place)
+    (hpend : place ∈ pending) (hfresh : ∀ frame ∈ t.frames.val, frame.origin ≠ f.origin)
+    {scope : Scope} (hnd : ∀ d, scope ≠ .Definition d)
+    (hmade : Made plan.program request t.frames.val t.frames.val.length f)
+    (hfo : FrameOk plan.program t.frames.val t.frames.val.length f scope) :
+    frames.add_frame plan t f ⦃ r => TableIs plan request pending r ∧ Grown t r ∧
+      ∃ base, r.frames.val = t.frames.val ++ [{ f with base := base }] ⦄ := by
+  have tree : ∀ base, FrameTree plan.program request (t.frames.val ++ [{ f with base := base }]) := by
+    intro base
+    refine hok.made.tree.add ?_ ?_ ?_ ?_
+    · intro j x hj
+      match j, hj with
+      | 0, hj =>
+        obtain rfl : { f with base := base } = x := by simpa using hj
+        exact Made.extend _ hmade
+      | j + 1, hj => simp at hj
+    · intro x hx y hy _
+      rw [List.mem_singleton.mp hx]
+      exact hfresh y hy
+    · intro i j x y hi hj _ _
+      match i, j, hi, hj with
+      | 0, 0, _, _ => rfl
+      | i + 1, _, hi, _ => simp at hi
+      | 0, j + 1, _, hj => simp at hj
+    · intro x hx d hd
+      rw [List.mem_singleton.mp hx] at hd
+      rw [show scopeAt plan.program { f with base := base } = scopeAt plan.program f from rfl,
+        hfo.atScope] at hd
+      exact absurd (Option.some.inj hd) (hnd d)
+  have hroom := tree_room hs (tree 0#usize)
+  simp only [List.length_append, List.length_cons, List.length_nil, List.map_append, List.map_cons,
+    List.map_nil, List.sum_append, List.sum_cons, List.sum_nil] at hroom
+  rw [← hok.length] at hroom
+  have hsmall := hs.small
+  have hmax : 4294967295 ≤ Usize.max := by scalar_tac
+  have hsc : f.scope.val < plan.program.scopes.val.length := by
+    have := hfo.atScope
+    unfold scopeAt at this
+    exact (List.getElem?_eq_some_iff.mp this).1
+  have haf := add_frame_spec hs.layout t f hsc (by omega) (by omega)
+  refine spec_mono haf fun r hr => ?_
+  obtain ⟨h1, h2, h3⟩ := hr
+  have hfok : FramesOk plan.program request
+      (t.frames.val ++ [{ f with base := alloc.vec.Vec.len t.slots }]) := by
+    refine hok.made.add ?_ (tree _)
+    intro j x hj
+    match j, hj with
+    | 0, hj =>
+      obtain rfl : { f with base := alloc.vec.Vec.len t.slots } = x := by simpa using hj
+      have := hfo.extend [{ f with base := alloc.vec.Vec.len t.slots }]
+      exact ⟨scope, this.atScope, this.instance', this.own, this.bindings, this.bounds⟩
+    | j + 1, hj => simp at hj
+  have hb := bases_one hok.bases hok.length (f := { f with base := alloc.vec.Vec.len t.slots })
+    (by simp)
+  have hgrow := hok.grow _ hfok hb (count := sizeOf plan.program f.scope.val) (by simp)
+    (by
+      intro frame hmem pl ho
+      rw [List.mem_singleton.mp hmem] at ho
+      rw [horigin] at ho
+      exact Option.some.inj ho ▸ hpend)
+  refine ⟨?_, ⟨h1, ?_, ?_⟩, _, h2⟩
+  · unfold TableIs
+    rw [h2, h1, h3]
+    exact hgrow
+  · rw [h2]; exact List.prefix_append _ _
+  · intro n o hn
+    rw [h3]; exact get_extend _ hn
+
+theorem variablesOf_length (p : Program) (s : Usize) : (variablesOf p s).length ≤ Usize.max := by
+  unfold variablesOf
+  split
+  · rename_i vs _
+    exact vs.property
+  · simp
+
+theorem with_variable_spec (vs : alloc.vec.Vec Bound) (b : Bound) (h : vs.length < Usize.max) :
+    frames.with_variable vs b ⦃ r => r.val = vs.val ++ [b] ⦄ := by
+  unfold frames.with_variable
+  step*
+
+/-- The table with the frame for the predicates of a parameter. -/
+theorem add_predicates_spec (hs : Setting plan request owners)
+    (hok : TableIs plan request pending t) {place : Place} {frame : Frame}
+    {d x : Usize} {definition : Definition} {parameter : Parameter}
+    (hf : t.frames.val[place.frame.val]? = some frame)
+    (hsc : scopeAt plan.program frame = some (.Definition d))
+    (hd : plan.program.definitions.val[d.val]? = some definition)
+    (hx : definition.parameters.val[x.val]? = some parameter)
+    (hterm : place.term = parameter.term) (v : Value)
+    (hv : ValueIs plan.program t.frames.val ⟨parameter.rank.val, 0, place.frame.val⟩ v
+      parameter.declared)
+    (habs : ∀ e ∈ t.entries.val, e.place ≠ place) (hpend : place ∉ pending) :
+    frames.add_predicates plan t place parameter.scope v ⦃ r =>
+      TableIs plan request (place :: pending) r ∧ Grown t r ∧
+      ∃ k : Usize, k.val + 1 = r.frames.val.length ∧
+        IsPredicate r.frames.val k place parameter.scope (val v) ⦄ := by
+  unfold frames.add_predicates
+  obtain ⟨hfl, hfe⟩ := List.getElem?_eq_some_iff.mp hf
+  obtain ⟨scope, hfo⟩ := hok.made.each _ _ hf
+  have hscope : scope = .Definition d := by
+    have := hfo.atScope
+    rw [hsc] at this
+    exact (Option.some.inj this).symm
+  subst hscope
+  obtain ⟨⟨hs1, hs2, -, -, -, hparams, -⟩, ⟨hranks, -⟩, hpt⟩ := premises_definition hs.premises hd
+  obtain ⟨⟨own, hown, -, -⟩, -, -, hps, -, -⟩ := hparams x parameter hx
+  have hmem := List.mem_of_getElem? hx
+  obtain ⟨w, hw, hwr⟩ := hranks parameter hmem
+  obtain ⟨-, -, -, ⟨w', hw', hwt⟩, -⟩ := hpt.1 parameter hmem
+  obtain rfl : w = w' := by rw [hw] at hw'; simpa using hw'
+  step as ⟨inst, hinst⟩
+  rw [hfe] at hinst
+  subst hinst
+  have hbc := bindings_clone inst.implicits
+  step with hbc as ⟨b, hb⟩
+  subst hb
+  have hself : inst.instance = place.frame := by
+    have := hfo.own d rfl
+    scalar_tac
+  have hne : (alloc.vec.Vec.new Bound).length < Usize.max := by
+    rw [show (alloc.vec.Vec.new Bound).length = 0 by simp]; scalar_tac
+  have hwv := with_variable_spec (alloc.vec.Vec.new Bound) (.Ready v) hne
+  step with hwv as ⟨vs, hvs⟩
+  have hvs' : vs.val = [.Ready v] := by rw [hvs]; simp
+  have hnew := no_origin hok habs hpend
+  have hok' : TableIs plan request (place :: pending) t :=
+    hok.pend fun x hx => List.mem_cons_of_mem _ hx
+  have hat : scopeAt plan.program ⟨parameter.scope, place.frame, .Predicate place, inst.implicits,
+      vs, inst.part, 0#usize⟩ = some (.Predicate d x) := hps
+  have hone := add_one hs hok' (f := ⟨parameter.scope, place.frame, .Predicate place,
+    inst.implicits, vs, inst.part, 0#usize⟩) (place := place) rfl List.mem_cons_self
+    (fun fr hfr ho => hnew fr hfr (by rw [ho]; rfl)) (scope := .Predicate d x)
+    (fun d' h => by simp at h)
+    (by
+      unfold Made
+      rw [hat]
+      exact ⟨place, inst, definition, parameter, rfl, hf, hfl, hsc, hd, hx, hterm, rfl⟩)
+    { atScope := hat
+      instance' := by
+        intro d' hd'
+        simp only [definitionOf, Option.some.injEq] at hd'
+        subst hd'
+        obtain ⟨inst', def', e1, e2, e3, e4, e5⟩ := hfo.instance' d rfl
+        rw [hself] at e1 e2
+        exact ⟨inst', def', e1, e2, e3, e4, e5⟩
+      own := fun d' h => by simp at h
+      bindings := hfo.bindings
+      bounds := by
+        rw [hw, hvs']
+        refine ⟨rfl, ?_⟩
+        intro k b v' hb hv'
+        match k, hb, hv' with
+        | 0, hb, hv' =>
+          simp only [List.getElem?_cons_zero, Option.some.injEq] at hb hv'
+          subst hb hv'
+          refine .ready (hv.lift (fun y hy => hy.atMost ?_) hwt (.inr rfl))
+          have := congrArg UScalar.val hself
+          unfold Key.AtMost
+          simp only
+          exact ⟨trivial, by omega⟩
+        | k + 1, hb, _ => simp at hb }
+  refine spec_mono hone fun r hr => ?_
+  obtain ⟨h1, h2, base, h3⟩ := hr
+  refine ⟨h1, h2, alloc.vec.Vec.len t.frames, by rw [h3]; simp, ?_⟩
+  refine ⟨⟨parameter.scope, place.frame, .Predicate place, inst.implicits, vs, inst.part, base⟩,
+    inst, by rw [h3]; simp, by rw [h3]; exact get_extend _ hf, rfl, rfl, rfl, rfl, rfl, v, hvs', rfl⟩
+
+/-! ## Elements -/
+
+theorem bound_element_spec (e : Element) :
+    frames.bound_element e ⦃ b => bound b = element e ∧
+      ∀ (p : Program) (fs : List Frame) (key : Key) (T : Ty), T.list = none →
+        ElementIs p fs key e T.base → BoundIs p fs key b T ⦄ := by
+  unfold frames.bound_element
+  cases e with
+  | Ready i =>
+    step as ⟨i', hi'⟩
+    subst hi'
+    refine ⟨rfl, ?_⟩
+    intro p fs key T hT h
+    cases h with
+    | ready h => exact .ready (.item hT h)
+  | Place pl =>
+    simp only [spec_ok]
+    refine ⟨rfl, ?_⟩
+    intro p fs key T hT h
+    cases h with
+    | place h => exact .place hT h
+
+theorem bounds_clone (v : alloc.vec.Vec Bound) :
+    alloc.vec.CloneVec.clone Bound.Insts.CoreCloneClone v ⦃ r => r = v ⦄ := by
+  rw [vec_clone (fun b => ?_)]
+  · simp
+  · cases b <;> simp [Bound.Insts.CoreCloneClone.clone, value_clone,
+      Place.Insts.CoreCloneClone.clone]
+
+/-- What is known of the place of a list operator and of the elements of its list. -/
+structure ElementsAt (plan : Plan) (t : tables.Table) (place : Place) (caller : Frame) (node : Node)
+    (each : Each) (list : Node) (es : List Element) : Prop where
+  callerAt : t.frames.val[place.frame.val]? = some caller
+  nodeAt : plan.program.terms.val[place.term.val]? = some node
+  term : node.term = .Each each
+  valid : caller.scope = node.scope
+  listAt : plan.program.terms.val[each.list.val]? = some list
+  length : es.length ≤ lengthOf list.ty
+  each : ∀ e ∈ es, ElementIs plan.program t.frames.val (keyOf list caller) e list.ty.base
+
+theorem ElementsAt.grow {t r : tables.Table} {place : Place} {caller : Frame} {node : Node}
+    {each : Each} {list : Node} {es : List Element}
+    (h : ElementsAt plan t place caller node each list es) (hg : Grown t r) :
+    ElementsAt plan r place caller node each list es := by
+  obtain ⟨more, hmore⟩ := hg.frames
+  refine ⟨by rw [← hmore]; exact get_extend more h.callerAt, h.nodeAt, h.term, h.valid, h.listAt,
+    h.length, fun e he => ?_⟩
+  rw [← hmore]
+  exact (h.each e he).extend more
+
+theorem add_element_spec (hs : Setting plan request owners) (hok : TableIs plan request pending t)
+    {place : Place} {caller : Frame} {node list : Node} {each : Each} {es : Slice Element}
+    (he : ElementsAt plan t place caller node each list es.val) (hpend : place ∈ pending)
+    (j : Usize) (hj : j.val < es.val.length)
+    (hfresh : ∀ frame ∈ t.frames.val, frame.origin ≠ .Element place j) :
+    frames.add_element plan t place each.scope es j ⦃ r => TableIs plan request pending r ∧
+      Grown t r ∧ r.frames.val.length = t.frames.val.length + 1 ∧
+      (∀ frame ∈ r.frames.val, frame ∈ t.frames.val ∨ frame.origin = .Element place j) ∧
+      ∃ k : Usize, k.val = t.frames.val.length ∧
+        IsElement r.frames.val k place j each.scope (element es.val[j.val]) ⦄ := by
+  unfold frames.add_element
+  obtain ⟨hfl, hfe⟩ := List.getElem?_eq_some_iff.mp he.callerAt
+  obtain ⟨scope, hfo⟩ := hok.made.each _ _ he.callerAt
+  obtain ⟨⟨scope', hscope', -, hsc1⟩, ⟨-, hra⟩, hty⟩ := premises_term hs.premises he.nodeAt
+  rw [he.term] at hsc1 hra
+  simp only [Typed, he.term] at hty
+  obtain ⟨⟨d, hd1, hd2⟩, hlt, -, hlen, -⟩ := hsc1
+  obtain ⟨-, hr1, ⟨list', w, hl', hw, hr2⟩, -⟩ := hra
+  obtain ⟨list'', hl'', hlist, ht1, ⟨w', hw', ht2⟩, -⟩ := hty
+  rw [he.listAt] at hl' hl''
+  obtain rfl := Option.some.inj hl'
+  obtain rfl := Option.some.inj hl''
+  rw [hw] at hw'
+  obtain rfl := Option.some.inj hw'
+  have hss : scope' = scope := by
+    have h1 := hfo.atScope
+    unfold scopeAt at h1
+    rw [he.valid, hscope'] at h1
+    exact Option.some.inj h1
+  subst hss
+  step as ⟨f, hf⟩
+  rw [hfe] at hf
+  subst hf
+  have hbc := bindings_clone f.implicits
+  step with hbc as ⟨b, hb⟩
+  subst hb
+  have hvc := bounds_clone f.variables
+  step with hvc as ⟨vs, hvs⟩
+  subst hvs
+  step as ⟨e, hee⟩
+  have hbe := bound_element_spec e
+  step with hbe as ⟨bd, hbd, hbt⟩
+  have hcount := hfo.bounds.count
+  rw [he.valid] at hcount
+  have hvl : f.variables.length < Usize.max := by
+    have := variablesOf_length plan.program each.scope
+    rw [hlen] at this
+    have : f.variables.val.length < Usize.max := by omega
+    exact this
+  have hwv := with_variable_spec f.variables bd hvl
+  step with hwv as ⟨vs, hvs⟩
+  have hat : scopeAt plan.program ⟨each.scope, f.instance, .Element place j, f.implicits,
+      vs, f.part, 0#usize⟩ = some (.Body place.term d) := hd2
+  have hone := add_one hs hok (f := ⟨each.scope, f.instance, .Element place j,
+    f.implicits, vs, f.part, 0#usize⟩) (place := place) rfl hpend
+    hfresh (scope := .Body place.term d)
+    (fun d' h => by simp at h)
+    (by
+      unfold Made
+      rw [hat]
+      exact ⟨place, j, f, node, each, list, rfl, rfl, he.callerAt, hfl, he.nodeAt, he.term,
+        he.valid, he.listAt, lt_of_lt_of_le hj he.length⟩)
+    { atScope := hat
+      instance' := fun d' hd' => by
+        simp only [definitionOf, Option.some.injEq] at hd'
+        subst hd'
+        exact hfo.instance' d hd1
+      own := fun d' h => by simp at h
+      bindings := hfo.bindings
+      bounds := by
+        rw [hvs]
+        refine ⟨by rw [List.length_append, hcount, hlen]; rfl, ?_⟩
+        intro k b v hb hv
+        rcases get_one hb with hb | ⟨hk, rfl⟩
+        · have hkl := (List.getElem?_eq_some_iff.mp hb).1
+          rw [hcount] at hkl
+          have hov : (variablesOf plan.program node.scope)[k]? =
+              some (variablesOf plan.program node.scope)[k] := List.getElem?_eq_getElem hkl
+          have hbv := hfo.bounds.bound k b _ hb (by rw [he.valid]; exact hov)
+          have hkr := hr1 k _ v hov hv
+          refine hbv.lift (fun y hy => hy.atMost ⟨rfl, ?_⟩) (ht1 k _ v hov hv) (.inr rfl)
+          unfold Level.AtMost variableLevel at hkr
+          exact hkr
+        · rw [hk, hcount] at hv
+          rw [hw] at hv
+          obtain rfl := Option.some.inj hv
+          have hm : e ∈ es.val := hee ▸ List.getElem_mem hj
+          refine hbt _ _ _ _ ht2.2.1 ((he.each e hm).lift (fun y hy => hy.atMost ⟨rfl, ?_⟩)
+            ht2.2.2 (.inr rfl))
+          unfold Level.AtMost variableLevel levelOf at hr2
+          exact hr2 }
+  refine spec_mono hone fun r hr => ?_
+  obtain ⟨h1, h2, base, h3⟩ := hr
+  refine ⟨h1, h2, by rw [h3]; simp, ?_, alloc.vec.Vec.len t.frames, by simp, ?_⟩
+  · intro frame hfr
+    rw [h3] at hfr
+    rcases List.mem_append.mp hfr with hfr | hfr
+    · exact .inl hfr
+    · rw [List.mem_singleton.mp hfr]; exact .inr rfl
+  · exact ⟨⟨each.scope, f.instance, .Element place j, f.implicits, vs, f.part, base⟩, f,
+      by rw [h3]; simp, by rw [h3]; exact get_extend _ he.callerAt, rfl, rfl, rfl, rfl,
+      rfl, bd, hvs, by rw [hbd, hee]⟩
+
+/-- The table with the frames for the elements of a list operator. -/
+theorem add_elements_spec (hs : Setting plan request owners) (hok : TableIs plan request pending t)
+    {place : Place} {caller : Frame} {node list : Node} {each : Each} {es : Slice Element}
+    (he : ElementsAt plan t place caller node each list es.val) (hpend : place ∉ pending)
+    (habs : ∀ e ∈ t.entries.val, e.place ≠ place) :
+    frames.add_elements plan t place each.scope es ⦃ r =>
+      TableIs plan request (place :: pending) r ∧ Grown t r ∧
+      r.frames.val.length = t.frames.val.length + es.val.length ∧
+      ∀ ks : List Usize, ks.length = es.val.length →
+        (∀ (j : Nat) (k : Usize), ks[j]? = some k → k.val = t.frames.val.length + j) →
+        AreElements r.frames.val ks place each.scope (es.val.map element) ⦄ := by
+  unfold frames.add_elements frames.add_elements_loop
+  have hnew := no_origin hok habs hpend
+  apply loop.spec_decr_nat
+    (measure := fun (q : tables.Table × Usize) => es.val.length - q.2.val)
+    (inv := fun q => q.2.val ≤ es.val.length ∧
+      TableIs plan request (place :: pending) q.1 ∧ Grown t q.1 ∧
+      q.1.frames.val.length = t.frames.val.length + q.2.val ∧
+      (∀ frame ∈ q.1.frames.val, ∀ j : Usize, frame.origin = .Element place j → j.val < q.2.val) ∧
+      ∀ (j : Usize) (h : j.val < es.val.length), j.val < q.2.val → ∃ k : Usize,
+        k.val = t.frames.val.length + j.val ∧
+        IsElement q.1.frames.val k place j each.scope (element es.val[j.val]))
+  · rintro ⟨u, j⟩ ⟨hj, h1, h2, h3, h4, h5⟩
+    unfold frames.add_elements_loop.body
+    simp only at hj h1 h2 h3 h4 h5 ⊢
+    split_ifs with hc
+    · have hj' : j.val < es.val.length := by scalar_tac
+      have har := add_element_spec hs h1 (he.grow h2) List.mem_cons_self j hj'
+        (fun frame hf ho => lt_irrefl _ (h4 frame hf j ho))
+      step with har as ⟨u', k1, k2, k3, k4, k, k5, k6⟩
+      step as ⟨j', hj''⟩
+      refine ⟨by scalar_tac, k1, h2.trans k2, ?_, ?_, ?_, by scalar_tac⟩
+      · rw [k3, h3, hj'']; omega
+      · intro frame hf q ho
+        rcases k4 frame hf with hf | hf
+        · have := h4 frame hf q ho; omega
+        · rw [hf] at ho
+          injection ho with _ ho
+          subst ho
+          omega
+      · intro q hq hql
+        rcases Nat.lt_or_ge q.val j.val with hl | hl
+        · obtain ⟨i', e1, e2⟩ := h5 q hq hl
+          obtain ⟨more, hmore⟩ := k2.frames
+          exact ⟨i', e1, hmore ▸ element_extend more e2⟩
+        · obtain rfl : q = j := by scalar_tac
+          exact ⟨k, by rw [k5, h3], k6⟩
+    · have hjl : j.val = es.val.length := by scalar_tac
+      simp only [spec_ok]
+      refine ⟨h1, h2, by rw [h3, hjl], fun ks hl hks => ⟨by simpa using hl, fun q k e hk hq => ?_⟩⟩
+      rw [List.getElem?_map, Option.map_eq_some_iff] at hq
+      obtain ⟨e', hq, rfl⟩ := hq
+      have hql := (List.getElem?_eq_some_iff.mp hq).1
+      obtain ⟨k', e1, e2⟩ := h5 q hql (by omega)
+      have : k' = k := by
+        have := hks q.val k hk
+        scalar_tac
+      subst this
+      rw [List.getElem?_eq_getElem hql] at hq
+      obtain rfl := Option.some.inj hq
+      exact e2
+  · refine ⟨by simp, hok.pend fun x hx => List.mem_cons_of_mem _ hx, Grown.refl t, by simp, ?_, ?_⟩
+    · intro frame hf j ho
+      exact absurd (by rw [ho]; rfl) (hnew frame hf)
+    · intro j _ hj; simp at hj
+
+/-! ## The root -/
 
 /-- The table of the root (7.2). -/
 theorem root_table_spec (hs : Setting plan request owners) :
-    frames.root_table plan ⦃ r => TableIs plan request owners [] r ∧ r.entries.val = [] ⦄ := by
+    frames.root_table plan ⦃ r => TableIs plan request [] r ∧ r.entries.val = [] ⦄ := by
   unfold frames.root_table
-  obtain ⟨⟨hscope0, hroot, -⟩, -⟩ := premises_root hs.premises
+  obtain ⟨⟨hscope0, -, hvars0, hroot, -⟩, -⟩ := premises_root hs.premises
   have hrb := root_bindings_spec plan.program
   have hmax : 4294967295 ≤ Usize.max := by scalar_tac
   have hsmall := hs.small
   obtain ⟨definition, hdef⟩ : ∃ definition,
       plan.program.definitions.val[plan.program.root.val]? = some definition :=
     ⟨_, List.getElem?_eq_getElem hroot⟩
-  have hparts0 : 0 < request.parts.val.length := by
-    have := (List.getElem?_eq_some_iff.mp hs.owners.root).1
-    rw [hs.owners.length] at this
-    exact this
-  have hparts1 : 1 < request.parts.val.length := by
-    have := (List.getElem?_eq_some_iff.mp hs.owners.instance').1
-    rw [hs.owners.length] at this
-    exact this
   -- what holds of the frame of the root binding terms
   have hfirst : ∀ r : Frame, r.scope = 0#usize → r.origin = .Root →
-      r.implicits.val = rootBindings plan.program → r.part = some 0#usize →
+      r.implicits.val = rootBindings plan.program → r.part = some 0#usize → r.variables.val = [] →
       (∀ (i : Nat) frame, [r][i]? = some frame →
-        ∃ scope, FrameOk plan.program request owners [r] i frame scope) ∧
-      FrameTree plan.program [r] ∧
-      Making plan.program request owners [r] plan.program.root definition .Root
+        ∃ scope, FrameOk plan.program [r] i frame scope) ∧
+      FrameTree plan.program request [r] ∧
+      Making plan.program request [r] plan.program.root definition .Root
         (rootBindings plan.program) (some 1#usize) := by
-    intro r h1 h2 h3 h4
+    intro r h1 h2 h3 h4 h5
     have hat : scopeAt plan.program r = some .Root := by
       rw [scopeAt, h1]; exact hscope0
     have hone : ∀ (i : Nat) frame, [r][i]? = some frame → frame = r ∧ i = 0 := by
       intro i frame hi
-      have hl := (List.getElem?_eq_some_iff.mp hi).1
-      simp only [List.length_singleton] at hl
-      have : i = 0 := by omega
-      subst this
-      simp only [List.getElem?_cons_zero, Option.some.injEq] at hi
-      exact ⟨hi.symm, rfl⟩
-    refine ⟨?_, ?_, ?_⟩
+      match i, hi with
+      | 0, hi => exact ⟨by simpa using hi.symm, rfl⟩
+      | i + 1, hi => simp at hi
+    refine ⟨?_, ⟨?_, ?_, ?_⟩, ?_⟩
     · intro i frame hi
       obtain ⟨rfl, rfl⟩ := hone i frame hi
-      refine ⟨.Root, hat, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-      · intro d hd; simp [definitionOf] at hd
-      · intro d hd; simp at hd
-      · rw [h3]; exact (rootBindings_ok _ [frame]).count
-      · rw [h3]; exact (rootBindings_ok _ _).bound
-      · intro n hn
-        rw [h4] at hn
-        injection hn with hn
-        subst hn
-        refine ⟨_, _, List.getElem?_eq_getElem hparts0, hs.owners.root, rfl, ?_⟩
-        intro d hd; simp at hd
-      · intro place ho; rw [h2] at ho; simp at ho
-      · intro d x hd; simp at hd
-    · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-      · intro frame hf
-        rw [List.mem_singleton.mp hf, hat]; simp
-      · intro i frame hi _; exact (hone i frame hi).2
-      · intro i frame d hi hsc
-        rw [(hone i frame hi).1, hat] at hsc; simp at hsc
-      · intro i j frame frame' d d' place hi _ hsc
-        rw [(hone i frame hi).1, hat] at hsc; simp at hsc
-      · intro i frame d hi hsc
-        rw [(hone i frame hi).1, hat] at hsc; simp at hsc
-      · intro i frame d x hi hsc
-        rw [(hone i frame hi).1, hat] at hsc; simp at hsc
-      · intro i j frame frame' place hi _ ho
-        rw [(hone i frame hi).1, h2] at ho; simp at ho
-    · refine ⟨hdef, rootBindings_ok _ _, ?_, .inl ⟨rfl, rfl, rfl⟩, ?_⟩
-      · intro n hn
-        injection hn with hn
-        subst hn
-        exact ⟨_, _, List.getElem?_eq_getElem hparts1, hs.owners.instance', rfl, rfl⟩
-      · intro place ho; simp at ho
+      refine ⟨.Root, hat, fun d hd => by simp [definitionOf] at hd, fun d hd => by simp at hd, ?_, ?_⟩
+      · rw [h3]; exact rootBindings_ok _ _
+      · rw [h1, hvars0, h5]; exact .none
+    · intro i frame hi
+      obtain ⟨rfl, rfl⟩ := hone i frame hi
+      unfold Made
+      rw [hat]
+      exact ⟨h2, h4⟩
+    · intro i j frame frame' hi hj _ _
+      rw [(hone i frame hi).2, (hone j frame' hj).2]
+    · intro i frame d hi hd
+      rw [(hone i frame hi).1, hat] at hd; simp at hd
+    · refine ⟨hdef, rootBindings_ok _ _, ⟨rfl, rfl⟩, ?_⟩
+      obtain ⟨⟨hd1, hd2, -⟩, -, -⟩ := premises_definition hs.premises hdef
+      intro frame hf hsc
+      rw [List.mem_singleton.mp hf] at hsc
+      unfold HasScopeKind at hd1 hd2
+      unfold scopeAt at hat
+      rcases hsc with hsc | hsc
+      · rw [← hsc, hat] at hd2; simp at hd2
+      · rw [← hsc, hat] at hd1; simp at hd1
   step with hrb as ⟨v, hv⟩
+  have hnb : (alloc.vec.Vec.new Bound).val = [] := by simp
   -- the slots
-  have hroomAll : sizeOf plan.program 0 + sizeOf plan.program definition.provider_scope.val +
-      sizeOf plan.program definition.scope.val ≤ plan.bound.val := by
-    obtain ⟨-, htree, hm⟩ := hfirst ⟨0#usize, 2#usize, .Root, v, none, some 0#usize, 0#usize⟩
-      rfl rfl hv rfl
-    have ht := hm.tree hs.premises htree
-      (f := ⟨definition.provider_scope, 0#usize, .Root, v, none, none, 0#usize⟩)
-      (g := ⟨definition.scope, 0#usize, .Root, v, none, none, 0#usize⟩) rfl rfl rfl rfl
-    have := places_bound hs.premises ht hs.bound
-    simp only [List.cons_append, List.nil_append, List.map_cons, List.map_nil, List.sum_cons,
-      List.sum_nil] at this
+  have hroomAll : sizeOf plan.program 0 + (sizeOf plan.program definition.provider_scope.val +
+      sizeOf plan.program definition.scope.val) ≤ plan.bound.val := by
+    obtain ⟨-, htree, hm⟩ := hfirst ⟨0#usize, 2#usize, .Root, v, alloc.vec.Vec.new Bound,
+      some 0#usize, 0#usize⟩ rfl rfl hv rfl hnb
+    have := pair_room hs htree hm
+    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil] at this
     have h0 : (0#usize).val = 0 := by simp
     rw [h0] at this
     omega
   have h1 := add_frame_spec hs.layout
     ⟨alloc.vec.Vec.new Frame, alloc.vec.Vec.new Entry, alloc.vec.Vec.new (Option Usize)⟩
-    ⟨0#usize, 2#usize, .Root, v, none, some 0#usize, 0#usize⟩
+    ⟨0#usize, 2#usize, .Root, v, alloc.vec.Vec.new Bound, some 0#usize, 0#usize⟩
     (List.getElem?_eq_some_iff.mp hscope0).1 (by simp; omega) (by simp; omega)
   step with h1 as ⟨t1, he1, hf1, hs1⟩
   have hnf : (alloc.vec.Vec.new Frame).val = [] := by simp
@@ -551,13 +1049,14 @@ theorem root_table_spec (hs : Setting plan request owners) :
   obtain ⟨f, g, k, i, hk, hpair, hfr, hfb, hgb⟩ := hr.frames
   rw [hv1] at hpair
   obtain ⟨r0, hr0⟩ : ∃ r0 : Frame, t1.frames.val = [r0] ∧ r0.scope = 0#usize ∧ r0.origin = .Root ∧
-      r0.implicits.val = rootBindings plan.program ∧ r0.part = some 0#usize ∧ r0.base.val = 0 :=
-    ⟨_, hf1, rfl, rfl, hv, rfl, by simp⟩
-  obtain ⟨hr0f, hr1, hr2, hr3, hr4, hr5⟩ := hr0
-  obtain ⟨heach, htree, hm⟩ := hfirst r0 hr1 hr2 hr3 hr4
+      r0.implicits.val = rootBindings plan.program ∧ r0.part = some 0#usize ∧
+      r0.variables.val = [] ∧ r0.base.val = 0 :=
+    ⟨_, hf1, rfl, rfl, hv, rfl, hnb, by simp⟩
+  obtain ⟨hr0f, hr1, hr2, hr3, hr4, hr5, hr6⟩ := hr0
+  obtain ⟨heach, htree, hm⟩ := hfirst r0 hr1 hr2 hr3 hr4 hr5
   rw [hr0f] at hfr hk
   have hisr : IsRoot plan.program ([r0] ++ [f, g]) := by
-    refine ⟨⟨r0, rfl, hr1, hr3, hr4⟩, ?_⟩
+    refine ⟨⟨r0, rfl, hr1, hr3, hr4, hr5⟩, ?_⟩
     have hi : i = 2#usize := by
       have := hpair.next
       rw [hk] at this
@@ -567,13 +1066,11 @@ theorem root_table_spec (hs : Setting plan request owners) :
   have hfok := hm.ok hs.premises heach htree hk hpair hisr
   have hbase : BasesOk plan.program [r0] := ⟨by
     intro j frame hj
-    have hl := (List.getElem?_eq_some_iff.mp hj).1
-    simp only [List.length_singleton] at hl
-    have hj0 : j = 0 := by omega
-    subst hj0
-    simp only [List.getElem?_cons_zero, Option.some.injEq] at hj
-    subst hj
-    simpa using hr5⟩
+    match j, hj with
+    | 0, hj =>
+      obtain rfl : r0 = frame := by simpa using hj
+      simpa using hr6
+    | j + 1, hj => simp at hj⟩
   have hb := bases_two hbase (n := t1.slots.val.length)
     (by rw [hl2]; simp [hr1]) hfb hgb
   have hent : r.entries.val = [] := by rw [hr.entries, he1]; simp
@@ -584,7 +1081,7 @@ theorem root_table_spec (hs : Setting plan request owners) :
   refine ⟨?_, hent⟩
   unfold TableIs
   rw [hfr, hent, hslots]
-  refine ⟨hfok, hb, by simp, ?_, by simp, by simp, ?_, by simp, by simp, by simp, by simp, ?_, ?_⟩
+  refine ⟨hfok, hb, ?_, by simp, by simp, ?_, by simp, by simp, by simp, by simp, ?_⟩
   · simp [hr1, hpair.fScope, hpair.gScope]
   · intro n u hu
     have := List.mem_of_getElem? hu
@@ -595,191 +1092,8 @@ theorem root_table_spec (hs : Setting plan request owners) :
     have hmem := List.mem_of_getElem? hj
     simp only [List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hmem
     rcases hmem with rfl | rfl | rfl
-    · rw [hr2] at ho; simp at ho
-    · rw [hpair.fOrigin] at ho; simp at ho
-    · rw [hpair.gOrigin] at ho; simp at ho
-  · intro j frame place hj ho
-    exfalso
-    have hmem := List.mem_of_getElem? hj
-    simp only [List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hmem
-    rcases hmem with rfl | rfl | rfl
-    · rw [hr2] at ho; simp at ho
-    · rw [hpair.fOrigin] at ho; simp at ho
-    · rw [hpair.gOrigin] at ho; simp at ho
-
-/-- The table with the frame for the predicates of a parameter. -/
-theorem add_predicates_spec (hs : Setting plan request owners)
-    (hok : TableIs plan request owners pending t) {place : Place} {frame : Frame}
-    {d x : Usize} {definition : Definition} {parameter : Parameter}
-    (hf : t.frames.val[place.frame.val]? = some frame)
-    (hsc : scopeAt plan.program frame = some (.Definition d))
-    (hd : plan.program.definitions.val[d.val]? = some definition)
-    (hx : definition.parameters.val[x.val]? = some parameter)
-    (hterm : place.term = parameter.term) (v : Value)
-    (hv : ValueIs plan.program t.frames.val v parameter.declared)
-    (habs : ∀ e ∈ t.entries.val, e.place ≠ place) (hpend : place ∉ pending)
-    (hroom : t.entries.val.length + pending.length + 1 ≤ plan.bound.val) :
-    frames.add_predicates plan t place parameter.scope v ⦃ r =>
-      TableIs plan request owners (place :: pending) r ∧ r.entries = t.entries ∧
-      t.frames.val <+: r.frames.val ∧
-      (∀ (n : Nat) (o : Option Usize), t.slots.val[n]? = some o → r.slots.val[n]? = some o) ∧
-      ∃ k : Usize, k.val + 1 = r.frames.val.length ∧
-        IsPredicate r.frames.val k place parameter.scope (val v) ⦄ := by
-  unfold frames.add_predicates
-  obtain ⟨hfl, hfe⟩ := List.getElem?_eq_some_iff.mp hf
-  obtain ⟨scope, hfo⟩ := hok.made.each _ _ hf
-  have hscope : scope = .Definition d := by
-    have := hfo.atScope
-    rw [hsc] at this
-    exact (Option.some.inj this).symm
-  subst hscope
-  obtain ⟨⟨hs1, hs2, -, hparams, -⟩, -, -⟩ := premises_definition hs.premises hd
-  obtain ⟨⟨own, hown, -, -⟩, -, hps, -⟩ := hparams x parameter hx
-  step as ⟨inst, hinst⟩
-  rw [hfe] at hinst
-  subst hinst
-  have hbc : alloc.vec.CloneVec.clone Binding.Insts.CoreCloneClone inst.implicits
-      ⦃ r => r = inst.implicits ⦄ := by
-    rw [vec_clone (fun _ => rfl)]; simp
-  step with hbc as ⟨b, hb⟩
-  subst hb
-  have hself : inst.instance = place.frame := by
-    have := hfo.own d rfl
-    scalar_tac
-  -- the new frame
-  have key : ∀ pf : Frame, pf.scope = parameter.scope → pf.instance = place.frame →
-      pf.origin = .Predicate place → pf.implicits = inst.implicits → pf.binder = some v →
-      pf.part = inst.part → FramesOk plan.program request owners (t.frames.val ++ [pf]) := by
-    intro pf h1 h2 h3 h4 h5 h6
-    have hat : scopeAt plan.program pf = some (.Predicate d x) := by rw [scopeAt, h1]; exact hps
-    refine ⟨root_extend _ hok.made.root, ?_, ?_⟩
-    · intro j frame hj
-      rcases get_one hj with hj | ⟨hj', rfl⟩
-      · obtain ⟨scope, h⟩ := hok.made.each j frame hj
-        exact ⟨scope, h.extend _⟩
-      · refine ⟨.Predicate d x, hat, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-        · intro d' hd'
-          simp only [definitionOf, Option.some.injEq] at hd'
-          subst hd'
-          refine ⟨inst, definition, by rw [h2]; exact get_extend _ hf, by rw [h2, hself], hd, ?_,
-            h6.symm⟩
-          obtain ⟨inst', def', e1, e2, e3, e4, e5⟩ := hfo.instance' d rfl
-          rw [hd] at e3
-          have hdd := Option.some.inj e3
-          subst hdd
-          rw [hself, hf] at e1
-          have hii := Option.some.inj e1
-          subst hii
-          exact e4
-        · intro d' hd'; simp at hd'
-        · rw [h4]; exact hfo.count
-        · rw [h4]; exact (hfo.bindings.extend _).bound
-        · intro n hn
-          rw [h6] at hn
-          obtain ⟨q, owner, e1, e2, e3, e4⟩ := hfo.part n hn
-          exact ⟨q, owner, e1, e2, e3, fun d' hd' => by simp at hd'⟩
-        · intro pl ho; rw [h3] at ho; simp at ho
-        · intro d' x' hd'
-          simp only [Scope.Predicate.injEq] at hd'
-          obtain ⟨rfl, rfl⟩ := hd'
-          exact ⟨v, definition, parameter, h5, hd, hx, hv.extend _⟩
-    · have ht := hok.made.tree
-      refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-      · intro frame hfr
-        simp only [List.mem_append, List.mem_singleton] at hfr
-        rcases hfr with hfr | rfl
-        · exact ht.scope frame hfr
-        · rw [hat]; simp
-      · intro j frame hj hs'
-        rcases get_one hj with hj | ⟨-, rfl⟩
-        · exact ht.root j frame hj hs'
-        · rw [hat] at hs'; simp at hs'
-      · intro j frame d' hj hs'
-        rcases get_one hj with hj | ⟨-, rfl⟩
-        · rcases ht.instance' j frame d' hj hs' with h | ⟨pl, node, app, c, e1, e2, e3, e4, e5, e6⟩
-          · exact .inl h
-          · exact .inr ⟨pl, node, app, c, e1, e2, e3, e4, get_extend _ e5, e6⟩
-        · rw [hat] at hs'; simp at hs'
-      · intro i' j' frame frame' d1 d2 pl hi hj e1 e2 e3 e4
-        rcases get_one hi with hi | ⟨-, rfl⟩
-        · rcases get_one hj with hj | ⟨-, rfl⟩
-          · exact ht.once i' j' frame frame' d1 d2 pl hi hj e1 e2 e3 e4
-          · rw [hat] at e2; simp at e2
-        · rw [hat] at e1; simp at e1
-      · intro j frame d' hj hs'
-        rcases get_one hj with hj | ⟨-, rfl⟩
-        · obtain ⟨frame', e1, e2⟩ := ht.provider j frame d' hj hs'
-          exact ⟨frame', get_extend _ e1, e2⟩
-        · rw [hat] at hs'; simp at hs'
-      · intro j frame d' x' hj hs'
-        rcases get_one hj with hj | ⟨-, rfl⟩
-        · obtain ⟨pl, fr, df, pm, e1, e2, e3⟩ := ht.predicate j frame d' x' hj hs'
-          exact ⟨pl, fr, df, pm, e1, get_extend _ e2, e3⟩
-        · rw [hat] at hs'
-          simp only [Option.some.injEq, Scope.Predicate.injEq] at hs'
-          obtain ⟨rfl, rfl⟩ := hs'
-          exact ⟨place, inst, definition, parameter, h3, get_extend _ hf, hsc, hd, hx, hterm⟩
-      · have hno : ∀ (j : Nat) frame', t.frames.val[j]? = some frame' →
-            frame'.origin ≠ .Predicate place := by
-          intro j frame' hj ho
-          rcases hok.predicates j frame' place hj ho with ⟨e, he, hep⟩ | hp
-          · exact habs e he hep
-          · exact hpend hp
-        intro i' j' frame frame' pl hi hj e1 e2
-        rcases get_one hi with hi | ⟨hi', hfi⟩ <;> rcases get_one hj with hj | ⟨hj', hfj⟩
-        · exact ht.predicateOnce i' j' frame frame' pl hi hj e1 e2
-        · rw [hfj, h3] at e2
-          injection e2 with e2
-          subst e2
-          exact absurd e1 (hno i' frame hi)
-        · rw [hfi, h3] at e1
-          injection e1 with e1
-          subst e1
-          exact absurd e2 (hno j' frame' hj)
-        · omega
-  have hcnt := hok.count
-  have hsmall := hs.small
-  have hmax : 4294967295 ≤ Usize.max := by scalar_tac
-  have hroom2 : t.slots.val.length + sizeOf plan.program parameter.scope.val ≤ plan.bound.val := by
-    have := key ⟨parameter.scope, place.frame, .Predicate place, inst.implicits, some v, inst.part,
-      0#usize⟩ rfl rfl rfl rfl rfl rfl
-    have := places_bound hs.premises this.tree hs.bound
-    simp only [List.map_append, List.map_cons, List.map_nil, List.sum_append, List.sum_cons,
-      List.sum_nil] at this
-    rw [← hok.length] at this
-    omega
-  have haf := add_frame_spec hs.layout t
-    ⟨parameter.scope, place.frame, .Predicate place, inst.implicits, some v, inst.part, 0#usize⟩
-    (List.getElem?_eq_some_iff.mp hps).1 (by omega) (by simp only; omega)
-  refine spec_mono haf fun r hr => ?_
-  obtain ⟨h1, h2, h3⟩ := hr
-  simp only at h3
-  have hfok := key ⟨parameter.scope, place.frame, .Predicate place, inst.implicits, some v,
-    inst.part, alloc.vec.Vec.len t.slots⟩ rfl rfl rfl rfl rfl rfl
-  have hb := bases_one hok.bases hok.length (f := ⟨parameter.scope, place.frame, .Predicate place,
-    inst.implicits, some v, inst.part, alloc.vec.Vec.len t.slots⟩) (by simp)
-  have hgrow := hok.grow _ (place :: pending) hfok hb (count := sizeOf plan.program parameter.scope.val)
-    (by simp only [List.length_append, List.length_cons, List.length_nil]; omega)
-    (by simp)
-    (by intro frame hmem pl ho; rw [List.mem_singleton.mp hmem] at ho; simp at ho)
-    (fun x hx => List.mem_cons_of_mem _ hx)
-    (by
-      intro frame hmem pl ho
-      rw [List.mem_singleton.mp hmem] at ho
-      injection ho with ho
-      subst ho
-      exact List.mem_cons_self)
-  refine ⟨?_, h1, ?_, ?_, alloc.vec.Vec.len t.frames, ?_, ?_⟩
-  · unfold TableIs
-    rw [h2, h1, h3]
-    exact hgrow
-  · rw [h2]; exact List.prefix_append _ _
-  · intro n o hn
-    rw [h3]; exact get_extend _ hn
-  · rw [h2]; simp
-  · refine ⟨⟨parameter.scope, place.frame, .Predicate place, inst.implicits, some v, inst.part,
-      alloc.vec.Vec.len t.slots⟩, inst, ?_, ?_, rfl, rfl, rfl, rfl, rfl, v, rfl, rfl⟩
-    · rw [h2]; simp
-    · rw [h2]; exact get_extend _ hf
+    · rw [hr2] at ho; simp [originPlace] at ho
+    · rw [hpair.fOrigin] at ho; simp [originPlace] at ho
+    · rw [hpair.gOrigin] at ho; simp [originPlace] at ho
 
 end Lemma.Proofs

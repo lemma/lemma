@@ -1,4 +1,5 @@
-import LemmaVerified.Counting
+import LemmaVerified.LibraryFinite
+import LemmaVerified.Trees
 
 /-! Places and their slots (`core/src/tables.rs`). -/
 

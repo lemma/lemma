@@ -246,7 +246,7 @@ rule birth_country_name:
   iso.name
 ```
 
-Do not combine a trailing literal pin with `-> effective` on the same `uses`. If no version of the dependency is active at the pin instant, evaluation vetoes.
+Do not combine a trailing literal pin with `-> effective` on the same `uses`. A literal pin at an instant where no version of the dependency is in force is a planning error. A dynamic pin whose date is before the first version of the dependency vetoes, since that date is data.
 
 #### Unpinned: values follow the timeline
 

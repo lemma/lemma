@@ -45,7 +45,7 @@ A `data` declaration declares a parameter and may declare a named type that othe
 
 Every predicate's message `m` is a fixed text per construct that names the constraint and its bound as written, for example `minimum 18`. The IR carries it unchanged into `invalid_data(k, m)` or `computation(m)`.
 
-**Origins of declared types.** A parameter or result of a family the declaring spec owns has origin `one(self)`. A family owned by another spec is named through a `uses` instance `a` (`a.money`, or a bare type that resolves through `a`): origin `one(a)`, or `one(a.b)` through a nested instance. A static family has origin `·`. The front end infers the origin of every result from its body with the IR's typing rules, in dependency order (`CORE.md` 11). An argument for a parameter of origin `one(π)` is typed at the origin the Application rule maps `one(π)` to (`CORE.md` 6.3): for `uses alias` that is `one(alias.π)` unless `π` starts at a parameter bound to a path.
+**Origins of declared types.** A parameter or result of a family the declaring spec owns has origin `one(self)`. A family owned by another spec is named through a `uses` instance `a` (`a.money`, or a bare type that resolves through `a`): origin `one(a)`, or `one(a.b)` through a nested instance. A static family has origin `·`. The front end infers the origin of every result from its body with the IR's typing rules, in dependency order (`CORE.md` 11). An argument for a parameter of origin `one(π)` is typed at the origin the Application rule maps `one(π)` to (`CORE.md` 6.3): for `uses alias` that is `one(alias.π)` unless `π` starts at a parameter bound to a path. A selection of versions is not a result application, so there only the path case applies (section 7).
 
 ## 3. Lists, instance lists and keyed lists
 
@@ -59,6 +59,7 @@ Every predicate's message `m` is a fixed text per construct that names the const
 | `data fares: money list -> with 89 eur, 120 eur` | The default term `[⟦89 eur⟧, ⟦120 eur⟧]`. |
 | `rule catalog: row list -> with n: 5` | A result whose body is a list literal of applications. |
 | `-> option` rows on an instance list | A front-end error: a list of spec instances takes no options. |
+| An instance list whose element spec has more than one version | A front-end error (gap G14): a row is an instance of one definition (`CORE.md` 7.8), and which version a row would be is not static. |
 
 **Keyed lists.** `-> key k₁, …, kₙ` is not an IR construct. Let `same(a, b)` be `and(c₁, …, cₙ)` with `cᵢ = is(a.kᵢ, b.kᵢ)` for a scalar key field and `cᵢ = and(lt(lower(a.kᵢ), upper(b.kᵢ)), lt(lower(b.kᵢ), upper(a.kᵢ)))` for a range key field (two half-open ranges intersect).
 
@@ -75,7 +76,7 @@ Every predicate's message `m` is a fixed text per construct that names the const
 | `uses alias: spec`, `uses spec` | A result `alias = spec[alias]()`. Its open parameters have keys `alias.x`. |
 | `-> with x: 42` | An argument `x = 42`: a sealed parameter. |
 | `-> with x: src`, `-> with x: p.doubled` | An argument that reads a data item or a rule of the caller. |
-| `-> with x: 12 usd`, or a range of two such literals, of a dynamic family, where `x` has origin `one(π)` in `alias`'s spec (`one(self)` when it owns the family, `one(valuta)` when it names the family through its own `uses valuta`) | A literal argument `κ`, sized through the new instance by the instance `π` evaluates to there (`CORE.md` 5.3). |
+| `-> with x: 12 usd`, or a range of two such literals, of a dynamic family, where `x` has origin `one(π)` in `alias`'s spec (`one(self)` when it owns the family, `one(currency)` when it names the family through its own `uses currency`) | A literal argument `κ`, sized through the new instance by the instance `π` evaluates to there (`CORE.md` 5.3). |
 | `-> with pricing.tax_rate: x` (a path into a nested instance) | Gap G6. |
 | `-> with x: i` with `i` an alias | A front-end error: a spec reference where a value is expected. Only data can be provided: a consumer never injects or replaces another spec's `uses` instance. |
 | A single-instance data slot (`data buyer: party`) | Gap G11. |
@@ -84,7 +85,8 @@ Every predicate's message `m` is a fixed text per construct that names the const
 
 - The root binding of `?global_R_v` is the application `v[n]()` with `n` the segment `global.x` when `R` is the evaluated spec's repository, and `R global.x` otherwise. Every version has the same name `n`, so the open parameters have the keys `global.x.f`, or `R global.x.f`, in every version. There is one root instance per declaring repository, spec name and version.
 - A reader `uses global x` is the selection of section 7 with the implicits in place of the applications: `choose(r₀; ge(?effective, d₁) ⇒ ?global_R_{x@d₁}; …; ge(?effective, dₖ) ⇒ ?global_R_{x@dₖ})`, with `r₀` the implicit of `x@-` when it exists and `⊥c("no version in force")` otherwise; without dated versions it is the implicit of `x@-`. Its type is `inst(V(x))`, and a field read through it follows the typing across versions of section 7.
-- A provider `uses global x -> with f: e` in spec `S` is one definition provider of `S` per version `v`: `?global_R_v := v[n](f = ⟦e⟧, h = (?global_R_v).h, …)`, where every parameter `h` of `v` the provider does not bind is bound to the field of the outer binding. A bound parameter `f` that a version lacks, or whose type differs between versions, is a front-end error that names those versions. `S` and everything below it read the provided instances; an inner provider wins in its subtree; siblings are unaffected. The pass-through arguments are the ranking exception 2 of `CORE.md` 6.2, for each implicit separately: the root binding of `?global_R_v` and every provider binding of it are applications of the one definition `v`.
+- A provider `uses global x -> with f: e` in spec `S` is one definition provider of `S` per version `v`: `?global_R_v := v[n](f = ⟦e⟧, h = (?global_R_v).h, …)`, where every parameter `h` of `v` the provider does not bind is bound to the field of the outer binding. A bound parameter `f` that a version lacks, or whose type differs between versions, is a front-end error that names those versions. The provider is not a result application, so the Application rule (`CORE.md` 6.3) maps no origin `one(π)` of `v` into `S`: a parameter of `v` whose type has such an origin must be bound by the provider with a literal argument `κ`, sized through the new instance; passing it through, or binding it to any other term, is a front-end error that names the parameter and the version. `S` and everything below it read the provided instances; an inner provider wins in its subtree; siblings are unaffected. The pass-through arguments are the ranking exception 2 of `CORE.md` 6.2, for each implicit separately: the root binding of `?global_R_v` and every provider binding of it are applications of the one definition `v`.
+- A pinned reader `uses global x -> effective e`, where the errors below admit it, reads the shared root instance of the version of `x` in force at `e`: `choose(r₀; ge(⟦e⟧, d₁) ⇒ ?global_R_{x@d₁}; …; ge(⟦e⟧, dₖ) ⇒ ?global_R_{x@dₖ})`, resolved to one implicit statically when `e` is a literal. It binds no `?effective`: there is one instance per version, and its `?effective` is the root's. Only the version depends on `e`.
 - Front-end errors: a provider next to another `uses global x` in one spec; a provider with `-> effective`; `uses global x -> effective` below a provider; `-> with` from outside into a global or a provided slot. A request key that reaches a slot under a provider is a sealed request error (section 9).
 
 ## 5. Rules
@@ -112,7 +114,7 @@ Every predicate's message `m` is a fixed text per construct that names the const
 
 1. `F` static: `ω = none`.
 2. Inside a list operation whose element instance reaches an owner instance of `F` through the single path `y.p` (`p` possibly empty): `ω = y.p`. A row's units are always the row's own; the spec's own imported instance is written explicitly there.
-   Inside an argument `-> with x: …` of `uses alias`, where `x` has origin `one(π)` for `F` in `alias`'s spec and the literal is not itself a literal argument: `ω` is the path of the origin the Application rule maps `one(π)` to (section 2).
+   Inside an argument `-> with x: …` of `uses alias`, where `x` has origin `one(π)` for `F` in `alias`'s spec and the literal is not itself a literal argument: `ω` is the path of the origin the Application rule maps `one(π)` to (section 2). Under a selection of versions that origin is mapped only for a path argument (section 7); otherwise such an argument is a front-end error.
 3. Otherwise, when the current spec owns `F`: `ω = self`.
 4. Otherwise, when exactly one `uses` instance path `a` of the current spec reaches an owner instance of `F`: `ω = a`. Units are imported only through `uses`, never by instantiating list rows, so outside lists this is unambiguous.
 5. Otherwise a literal unit gives `ω = none`, and a dynamic unit is a front-end error. Two or more candidate paths in step 2 or 4 are a front-end error: the unit must be qualified.
@@ -192,7 +194,7 @@ The front end computes the dimension of every measure subterm: a family has a di
 
 A spec name `n` has dated versions `n@d₁ … n@dₖ`, ordered by their effective-from dates `d₁ < … < dₖ`, and at most one version without a date, `n@-`, which starts at the beginning of time. Each version is one IR definition. `V(n)` is the set of all versions of `n`: the dated ones, and `n@-` when it exists.
 
-`?now` and `?effective` are independent. `?now` is the request's instant unless a provider binds it, and a pin never changes it. `?effective` selects the versions in force.
+At the root, `?now` and `?effective` are both the request's instant (`CORE.md` 7.2). `?effective` selects the versions in force. A pin binds `?effective` for the pinned instance and never changes `?now`; so does an element of a calculation over time.
 
 **Selection.** Let `vᵢ = n@dᵢ[a](args)` be the application of version `i` with the use's alias `a` and its arguments. Every candidate has the same name `a`, so their open parameters have the same keys.
 
@@ -204,11 +206,15 @@ A spec name `n` has dated versions `n@d₁ … n@dₖ`, ordered by their effecti
 
 `v₀` is the application `n@-[a](args)` of the version without a date when there is one, else `⊥c("no version in force")`. The last true condition wins, so the selection is the version with the greatest `dᵢ` at or before the key.
 
-**Coverage.** The boundaries `B(n)` are the dates of the versions of `n` and of every spec reached from them through unpinned uses, transitively. A pinned or dynamically pinned use does not contribute: its version does not depend on `n`'s version instant. When the key of a selection has a static domain (a literal pin, or `?effective` within the consumer's own period), a selection that can match no version is a front-end error. For a dynamic pin the key is data, and an uncovered instant vetoes.
+**Arguments of a selection.** A candidate `vᵢ` is a branch of a `choose`, not a result application (`CORE.md` 6.3), so the Application rule maps a parameter origin `one(π)` into the caller only when `π` starts at a parameter bound to a path. An argument for any other parameter whose type has an origin `one(π)` must be a literal argument `κ`, sized through the candidate's own instance; any other term there is a front-end error. A literal pin is one application, the body of the result `a`, and is not restricted. The version applications of a calculation over time below are restricted in the same way.
+
+**Coverage.** The boundaries `B(n)` are the dates of the versions of `n` and the dates `dᵢ` of every selection keyed on `?effective`, `choose(…; ge(?effective, dᵢ) ⇒ …)`, that occurs in a term of a version of `n`, or of a definition applied from such a term without a binding of `?effective`, transitively. These are the selections of unpinned uses and of unpinned global readers (section 4). A pinned or dynamically pinned use binds `?effective`, so no selection below it contributes. The shared root instance of a global is a root binding, not an application made from `n`, so the selections inside it read the request's instant and do not contribute either. When the key of a selection has a static domain (a literal pin, or `?effective` within the consumer's own period), a selection that can match no version is a front-end error. For a dynamic pin the key is data, and an uncovered instant vetoes.
 
 **Typing across versions.** The selection has type `inst(V(n))` (`CORE.md` 6.3): every branch, `v₀` included, is an application of a version of `n`, or a veto term. A field read through it must exist in every version in the static domain of the selection, `n@-` included when the domain reaches before `d₁`, with one type; the front end narrows the candidates to that domain. A field whose type differs between versions in the domain, or that one of them lacks, is a front-end error that names those versions. Options and other refinements are checked at evaluation and never affect this.
 
-**Calculations over time.** A fold over the versions of `n` within a finite date range `p` lowers to a list `L` of applications of a synthesized definition `E_n`, with parameters `period : range(scalar(date))` and `version : inst(V(n))`. Write `later(a, b)` for `choose(a; lt(a, b) ⇒ b)` and `earlier(a, b)` for `choose(a; lt(b, a) ⇒ b)`, and `n@(b)` for the version of `n` in force at `b`, the one with the greatest `dⱼ ≤ b`.
+Each version is its own IR definition, so a family declared in a spec with versions is one IR family per version, owned by that version. Through a selection of two or more candidates its measure fields differ in type and its units have no single owner definition (`CORE.md` 4.3): reading such a field, or naming such a unit through the use, is the front-end error above (gap G14). A literal pin and the root are one version and are not restricted.
+
+**Calculations over time.** A fold over the versions of `n` within a finite date range `p` lowers to a list `L` of applications of a synthesized definition `E_n`, with parameters `period : range(scalar(date))` and `version : inst(V(n)) := ⊥c("no version in force")`. A parameter of an instance type has a default term (`CORE.md` 6.4); every element binds `version`, so the default is never read. Write `later(a, b)` for `choose(a; lt(a, b) ⇒ b)` and `earlier(a, b)` for `choose(a; lt(b, a) ⇒ b)`, and `n@(b)` for the version of `n` in force at `b`, the one with the greatest `dⱼ ≤ b`.
 
 The **coverage start** of `n` is the beginning of time when `n` has a version without a date, and `d₁` otherwise. Let `b₁ < … < bₘ` be the boundaries of `B(n)` at or after the coverage start; `d₁` is among them, so `n@(bᵢ)` exists for every `i`. Element `i`, for `i = 1 … m`, with `bₘ₊₁` standing for `upper(p)`:
 
@@ -233,7 +239,7 @@ sum(L_p, v. principal * v.version.annual_rate
           * (prim(span_duration, [v.period], fresh(G, ω)) in day) / 365, number)
 ```
 
-Each element contributes its own period and its own version's rate. `?now` is not involved.
+Each element contributes its own period and its own version's rate. `?now` stays the request's instant.
 
 A version may import an earlier version of its own name: they are different definitions, so this is no cycle.
 
@@ -254,11 +260,11 @@ Besides the errors stated in sections 1 to 7, the front end reports:
 - a value that does not fit the shape of every parameter that constrains its key (`CORE.md` 7.2): a wrong kind, a unit outside the family, a magnitude that is not a number, a dynamic unit at an origin `·` or `several`, rows for a parameter that is not an instance list. The versions of a spec share their keys (section 7), so a key whose parameters have different shapes in different versions accepts only a value that fits all of them;
 - numbers that are not exact (floats).
 
-It supplies the instant's offset: an instant given without one takes the caller's offset, and a request with no offset available is a request error. It sets the effective instant to the instant, in the same offset (`CORE.md` 7.2); only the change-point query (`CORE.md` 10.4) varies it.
+It supplies the instant's offset: an instant given without one takes the caller's offset, and a request with no offset available is a request error. At the root, `?now` and `?effective` both read this instant (`CORE.md` 7.2); only the change-point query (`CORE.md` 10.4) varies it.
 
-**The root.** A request names a spec `n`. When `n` has temporal versions, the request layer names as the root `f₀` the version in force at the effective instant: the one with the greatest `dᵢ` at or before it, or `n@-` before `d₁`. When no version is in force, it is a request error. The root is not lowered to a selection: `f₀` is one IR definition, and the request keys are those of its parameters. Inside `f₀`, `?effective` is therefore within `f₀`'s own period, as the coverage and the typing across versions of section 7 assume.
+**The root.** A request names a spec `n`. When `n` has temporal versions, the request layer names as the root `f₀` the version in force at the request's instant: the one with the greatest `dᵢ` at or before it, or `n@-` before `d₁`. When no version is in force, it is a request error. The root is not lowered to a selection: `f₀` is one IR definition, and the request keys are those of its parameters. Inside `f₀`, `?effective` is therefore within `f₀`'s own period, as the coverage and the typing across versions of section 7 assume.
 
-**Change points.** The change-point query over a period `[t₀, t₁)` splits it at the dates `dᵢ` of the root's versions that lie inside it. For each piece it names as `f₀` the version in force over the piece, by the rule above, and runs the sweep of `CORE.md` 10.4 over the piece with that `f₀`, so the effective instant of every `σ[s]` stays within `f₀`'s period. A piece where no version is in force is reported with the request error "no version in force". The segments of the query are the segments of the pieces, in order. A request range whose ends are given in reverse order is accepted; the IR stores it ordered. Whole-list replacement and dotted patches (`staff.2.salary`) are translated into IR keys.
+**Change points.** The change-point query over a period `[t₀, t₁)` splits it at the dates `dᵢ` of the root's versions that lie inside it. For each piece it names as `f₀` the version in force over the piece, by the rule above, and runs the sweep of `CORE.md` 10.4 over the piece with that `f₀`, so the instant of every `σ[s]` stays within `f₀`'s period. A piece where no version is in force is reported with the request error "no version in force". The segments of the query are the segments of the pieces, in order. A request range whose ends are given in reverse order is accepted; the IR stores it ordered. Whole-list replacement and dotted patches (`staff.2.salary`) are translated into IR keys.
 
 **Responses.** A response shows each value of a root result:
 
@@ -285,3 +291,4 @@ Surface constructs the lowering cannot express yet:
 | G6 | Arguments for open parameters of nested instances, by path. |
 | G11 | A parameter of instance type (a single-instance data slot) and a request form for it. |
 | G13 | Named zones with daylight saving time, such as `Europe/Amsterdam`. Fixed offsets work. |
+| G14 | Specs with versions as family owners and as list elements: one family shared by the versions of a spec, and rows whose version is selected per row. |

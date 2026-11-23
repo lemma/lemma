@@ -1,7 +1,7 @@
 import LemmaVerified.Choice
 import LemmaVerified.Folds
 import LemmaVerified.FrameFunctions
-import LemmaVerified.Premises
+import LemmaVerified.Checking
 
 /-! The rules of places (`core/src/evaluation.rs`): what each does next. -/
 

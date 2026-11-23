@@ -33,6 +33,18 @@ theorem guard_spec {c : Prop} [Decidable c] {y : Result Bool} {Q : Prop}
     exact ⟨fun hq => ⟨h, hq⟩, fun hq => hq.2⟩
   · simp [h]
 
+/-- How `a || b` is translated, when both are calls. -/
+theorem or_spec {x y : Result Bool} {P Q : Prop} (hx : x ⦃ b => b = true ↔ P ⦄)
+    (hy : ¬ P → y ⦃ b => b = true ↔ Q ⦄) :
+    (do let b ← x; if b = true then ok true else y) ⦃ b => b = true ↔ P ∨ Q ⦄ := by
+  step with hx as ⟨b, hb⟩
+  split_ifs with h
+  · simp [hb.mp h]
+  · have hp : ¬ P := fun hp => h (hb.mpr hp)
+    refine spec_mono (hy hp) fun c hc => ?_
+    rw [hc]
+    exact ⟨.inr, fun hq => hq.resolve_left hp⟩
+
 /-- A check of the element at an index, if there is one. -/
 theorem at_spec {T : Type} (v : alloc.vec.Vec T) (i : Usize) {f : T → Result Bool}
     {P : T → Prop} (hf : ∀ a, v.val[i.val]? = some a → f a ⦃ b => b = true ↔ P a ⦄) :
@@ -130,6 +142,12 @@ theorem ascending_iff {α : Type} (l : List α) (f : α → Nat) :
     · exact .inl h0
     · exact .inr (h (i - 1) i (by omega) hi (by omega))
 
+theorem isSome_iff {α : Type} (o : Option α) : core.option.Option.is_some o = true ↔ o ≠ none := by
+  cases o <;> simp
+
+theorem isNone_iff {α : Type} (o : Option α) : core.option.Option.is_none o = true ↔ o = none := by
+  cases o <;> simp
+
 /-! ## Types (4) -/
 
 @[simp] theorem same_eq (a b : Kind) : operators.same a b = ok (decide (a = b)) := by
@@ -162,6 +180,106 @@ theorem row_fits_spec (d : Usize) (b : Base) :
     exact ⟨fun h => h ▸ .row, fun h => by cases h; rfl⟩
   | _ => simp; intro h; cases h
 
+theorem same_root_spec (a b : Root) : types.same_root a b ⦃ r => r = true ↔ a = b ⦄ := by
+  cases a <;> cases b <;> simp [types.same_root]
+
+theorem same_labels_spec (a b : Slice Usize) (h : a.val.length = b.val.length) :
+    types.same_labels a b ⦃ r => r = true ↔ a.val = b.val ⦄ := by
+  unfold types.same_labels types.same_labels_loop
+  refine spec_mono (all_loop_spec (Slice.len a) (types.same_label a b)
+    (P := fun i => a.val[i]? = b.val[i]?) (fun i hi => ?_) (types.same_labels_loop.body a b)
+    fun _ _ => rfl) fun r hr => ?_
+  · have ha : i.val < a.val.length := by scalar_tac
+    have hb : i.val < b.val.length := by omega
+    unfold types.same_label
+    step as ⟨x, hx⟩
+    step as ⟨y, hy⟩
+    rw [List.getElem?_eq_getElem ha, List.getElem?_eq_getElem hb, ← hx, ← hy]
+    simp
+  · rw [hr]
+    constructor
+    · intro hi
+      refine List.ext_getElem? fun i => ?_
+      rcases Nat.lt_or_ge i a.val.length with hl | hl
+      · exact hi i (by simpa using hl)
+      · rw [List.getElem?_eq_none hl, List.getElem?_eq_none (by omega)]
+    · intro he i _
+      rw [he]
+
+/-- 3.3: the paths are equal, and the instances of the first are of the definitions of the
+second. -/
+@[step]
+theorem path_fits_spec (a b : Path) : types.path_fits a b ⦃ r => r = true ↔ PathFits a b ⦄ := by
+  unfold types.path_fits PathFits
+  refine and_spec (same_root_spec a.root b.root) fun _ => ?_
+  simp only
+  split_ifs with h
+  · have hl : a.labels.val.length = b.labels.val.length := by scalar_tac
+    have h1 := same_labels_spec (alloc.vec.Vec.deref a.labels) (alloc.vec.Vec.deref b.labels)
+      (by simpa using hl)
+    have h2 := is_subset_spec (alloc.vec.Vec.deref a.definitions)
+      (alloc.vec.Vec.deref b.definitions)
+    rw [deref_val, deref_val] at h1 h2
+    exact and_spec h1 fun _ => h2
+  · have hl : ¬ a.labels.val = b.labels.val := by
+      intro he
+      have := congrArg List.length he
+      scalar_tac
+    simp [hl]
+
+@[step]
+theorem is_unowned_spec (a : Owned) : types.is_unowned a ⦃ r => r = true ↔ a = .None ⦄ := by
+  cases a <;> simp [types.is_unowned]
+
+/-- The origin is a path. -/
+@[step]
+theorem is_by_spec (a : Owned) : types.is_by a ⦃ r => r = true ↔ IsBy a ⦄ := by
+  cases a <;> simp [types.is_by, IsBy]
+
+/-- 4.2: `≼` on origins. -/
+@[step]
+theorem owned_fits_spec (a b : Owned) :
+    types.owned_fits a b ⦃ r => r = true ↔ OwnedFits a b ⦄ := by
+  unfold types.owned_fits
+  cases b with
+  | None =>
+    refine spec_mono (is_unowned_spec a) fun r hr => ?_
+    rw [hr]
+    exact ⟨fun h => h ▸ .none, fun h => by cases h; rfl⟩
+  | Several => simpa using OwnedFits.several
+  | By path =>
+    unfold types.is_owned_by
+    cases a with
+    | By a =>
+      refine spec_mono (path_fits_spec a path) fun r hr => ?_
+      rw [hr]
+      exact ⟨.by', fun h => by cases h; assumption⟩
+    | _ => simp; intro h; cases h
+
+/-- The origin is that of the other, or none. -/
+@[step]
+theorem is_owned_as_spec (a b : Owned) :
+    types.is_owned_as a b ⦃ r => r = true ↔ a = .None ∨ OwnedFits a b ⦄ :=
+  or_spec (is_unowned_spec a) fun _ => owned_fits_spec a b
+
+/-- 4.2: the type makes the units of the other available. -/
+@[step]
+theorem units_fit_spec (a b : MeasureType) :
+    types.units_fit a b ⦃ r => r = true ↔ UnitsFit a b ⦄ := by
+  have h := is_subset_spec (alloc.vec.Vec.deref b.units) (alloc.vec.Vec.deref a.units)
+  rw [deref_val, deref_val] at h
+  exact guard_spec fun _ => h
+
+/-- 4.2: `≼` on measure types. -/
+@[step]
+theorem measure_fits_spec (a b : MeasureType) :
+    types.measure_fits a b ⦃ r => r = true ↔ MeasureFits a b ⦄ := by
+  have h := is_subset_spec (alloc.vec.Vec.deref b.units) (alloc.vec.Vec.deref a.units)
+  rw [deref_val, deref_val] at h
+  refine spec_mono (guard_spec fun _ => and_spec h fun _ => owned_fits_spec a.owned b.owned)
+    fun r hr => ?_
+  rw [hr, MeasureFits, UnitsFit, and_assoc]
+
 @[step]
 theorem base_fits_spec (a b : Base) : types.base_fits a b ⦃ r => r = true ↔ BaseFits a b ⦄ := by
   unfold types.base_fits
@@ -187,6 +305,14 @@ theorem base_fits_spec (a b : Base) : types.base_fits a b ⦃ r => r = true ↔ 
       exact ⟨.instance', fun h => by cases h; assumption⟩
     | _ => simp; intro h; cases h
   | Row d => exact row_fits_spec d b
+  | Measure m =>
+    unfold types.measure_base_fits
+    cases b with
+    | Measure m' =>
+      refine spec_mono (measure_fits_spec m m') fun r hr => ?_
+      rw [hr]
+      exact ⟨.measure, fun h => by cases h; assumption⟩
+    | _ => simp; intro h; cases h
 
 @[step]
 theorem is_at_most_spec (n : Usize) (o : Option Usize) :
@@ -218,17 +344,17 @@ theorem is_row_spec (T : Ty) : types.is_row T ⦃ r => r = true ↔ ¬ Rowless T
   step as ⟨b, hb⟩
   simp [← hb]
 
-/-- The type, read in another instance, fits (6.3, projection). -/
+/-- The type has no row and no path. -/
 @[step]
-theorem lifted_fits_spec (a b : Ty) : types.lifted_fits a b
-    ⦃ r => r = true ↔ Rules.Subtype a b ∧ Rowless b ⦄ :=
-  and_spec (type_fits_spec a b) fun _ => is_rowless_spec b
-
-theorem isSome_iff {α : Type} (o : Option α) : core.option.Option.is_some o = true ↔ o ≠ none := by
-  cases o <;> simp
-
-theorem isNone_iff {α : Type} (o : Option α) : core.option.Option.is_none o = true ↔ o = none := by
-  cases o <;> simp
+theorem is_free_spec (T : Ty) : types.is_free T ⦃ r => r = true ↔ Free T ⦄ := by
+  unfold types.is_free Free
+  refine and_spec (is_rowless_spec T) fun _ => ?_
+  unfold types.is_by_path
+  cases T.base with
+  | Measure m =>
+    simp only [Base.Measure.injEq, forall_eq', IsBy]
+    cases m.owned <;> simp
+  | _ => simp
 
 /-- The elements of the first type, which is of lists, fit the second (4.2). -/
 @[step]
@@ -327,14 +453,46 @@ theorem is_element_spec (T : Ty) (k : Kind) : types.is_element T k
   simp only [isSome_iff]
   exact guard_spec fun _ => is_kind_spec _ _
 
-/-- The elements of a list type have a kind. -/
+/-- The measure type of a base. -/
+def baseMeasure : Base → Option MeasureType
+  | .Measure m => some m
+  | _ => none
+
+theorem base_measure_eq (b : Base) : types.base_measure b = ok (baseMeasure b) := by
+  cases b <;> rfl
+
+theorem baseMeasure_base (T : Ty) : baseMeasure T.base = measureOf T := by
+  unfold baseMeasure measureOf
+  rfl
+
+@[step]
+theorem base_measure_spec (T : Ty) : types.base_measure T.base ⦃ r => r = measureOf T ⦄ := by
+  rw [base_measure_eq, baseMeasure_base]
+  simp
+
+/-- 4.1: the measure type of a type that is of no lists. -/
+@[step]
+theorem measure_of_spec (T : Ty) :
+    types.measure_of T ⦃ r => ∀ m, r = some m ↔ IsMeasure T m ⦄ := by
+  unfold types.measure_of IsMeasure
+  cases T.list with
+  | some n => simp
+  | none =>
+    simp only [base_measure_eq]
+    cases T.base <;> simp [baseMeasure]
+
+/-- The elements of a list type have a kind, or are measures. -/
 @[step]
 theorem has_item_elements_spec (T : Ty) : types.has_item_elements T
-    ⦃ r => r = true ↔ T.list ≠ none ∧ baseKind T.base ≠ none ⦄ := by
+    ⦃ r => r = true ↔ T.list ≠ none ∧ (baseKind T.base ≠ none ∨ measureOf T ≠ none) ⦄ := by
   unfold types.has_item_elements
   simp only [isSome_iff]
   refine guard_spec fun _ => ?_
-  simp only [base_kind_eq, bind_ok, spec_ok, isSome_iff]
+  rw [base_kind_eq, bind_ok, base_measure_eq, baseMeasure_base]
+  simp only [bind_ok]
+  split_ifs with h
+  · simp [h]
+  · simp only [spec_ok, isSome_iff, h, false_or]
 
 /-- The type is of instances of the definition. -/
 @[step]
@@ -384,20 +542,263 @@ theorem are_below_spec (ds : Slice Usize) (n : Usize) :
   exact each_spec ds (fun d => ok (decide (d < n))) (fun d _ => by simp)
     (types.is_below ds n) (fun _ => rfl) (types.are_below_loop.body ds n) fun _ _ => rfl
 
-/-- 4.3: the type is well formed. -/
+/-! ## Families (3.3) -/
+
+/-- The term by which a definition gives a scale. -/
 @[step]
-theorem is_well_formed_spec (p : Program) (T : Ty) (o : Option Usize) :
-    types.is_well_formed T (alloc.vec.Vec.len p.definitions) o
-      ⦃ r => r = true ↔ WellFormedType p o T ⦄ := by
+theorem find_declarer_spec (ds : Slice Declarer) (d : Usize) :
+    types.find_declarer ds d ⦃ r => r = declarerOf ds.val d ⦄ := by
+  unfold types.find_declarer types.find_declarer_loop
+  refine spec_mono (find_loop_spec (Slice.len ds) (types.declarer_at ds d)
+    (g := fun i => (ds.val[i]?).bind fun a =>
+      if a.definition = d then some a.term else none) (fun i hi => ?_)
+    (types.find_declarer_loop.body ds d) fun _ _ => rfl) fun r hr => ?_
+  · have hi' : i.val < ds.val.length := by scalar_tac
+    unfold types.declarer_at
+    step as ⟨a, ha⟩
+    rw [List.getElem?_eq_getElem hi', Option.bind_some, ← ha]
+    split_ifs <;> simp
+  · have hl : (Slice.len ds).val = ds.val.length := by scalar_tac
+    rw [hr, hl, findSome_range, declarerOf, ← findSome_if]
+    simp
+
+/-- A loop that looks for an element of a slice. -/
+theorem some_spec {α : Type} (s : Slice α) (g : α → Result Bool) {P : α → Prop}
+    (hg : ∀ a ∈ s.val, g a ⦃ b => b = true ↔ P a ⦄) (f : Usize → Result Bool)
+    (hf : ∀ i, f i = do let a ← Slice.index_usize s i; g a)
+    (body : Bool → Usize → Result (ControlFlow (Bool × Usize) Bool))
+    (hbody : ∀ any i, body any i =
+      if i < Slice.len s then
+        if any = true then ok (done any)
+        else do
+          let any1 ← f i
+          let i1 ← i + 1#usize
+          ok (cont (any1, i1))
+      else ok (done any)) :
+    loop (fun x => match x with | (any, i) => body any i) (false, 0#usize)
+      ⦃ r => r = true ↔ ∃ a ∈ s.val, P a ⦄ := by
+  refine spec_mono (any_loop_spec (Slice.len s) f
+    (P := fun i => ∃ h : i < s.val.length, P s.val[i]) (fun i hi => ?_) body hbody) fun b hb => ?_
+  · have hi' : i.val < s.val.length := by scalar_tac
+    rw [hf]
+    step as ⟨a, ha⟩
+    refine spec_mono (hg a (ha ▸ List.getElem_mem hi')) fun b hb => ?_
+    rw [hb, ha]
+    exact ⟨fun h => ⟨hi', h⟩, fun h => h.2⟩
+  · rw [hb, ← exists_getElem]
+    constructor
+    · rintro ⟨i, -, h⟩; exact ⟨i, h⟩
+    · rintro ⟨i, h, hp⟩; exact ⟨i, by simpa using h, h, hp⟩
+
+/-- 3.3: the unit of a family has a literal scale. -/
+@[step]
+theorem is_literal_unit_spec (family : Family) (u : Usize) : types.is_literal_unit family u
+    ⦃ r => r = true ↔ ∃ unit, family.units.val[u.val]? = some unit ∧
+      ∃ q, unit.scale = .Literal q ⦄ :=
+  at_spec family.units u fun unit _ => by
+    unfold types.is_literal
+    cases unit.scale <;> simp
+
+theorem unitOf_eq {p : Program} {f : Usize} {family : Family}
+    (h : p.families.val[f.val]? = some family) (u : Usize) :
+    unitOf p f u = family.units.val[u.val]? := by
+  simp [unitOf, h]
+
+theorem unitOf_none {p : Program} {f : Usize} (h : p.families.val[f.val]? = none) (u : Usize) :
+    unitOf p f u = none := by
+  simp [unitOf, h]
+
+theorem isLiteralUnit_iff {p : Program} {f : Usize} {family : Family}
+    (h : p.families.val[f.val]? = some family) (u : Usize) :
+    IsLiteralUnit p f u ↔ ∃ unit, family.units.val[u.val]? = some unit ∧
+      ∃ q, unit.scale = .Literal q := by
+  simp [IsLiteralUnit, unitOf_eq h]
+
+theorem is_declared_spec (unit : programs.Unit) (d : Usize) : types.is_declared unit d
+    ⦃ r => r = true ↔ ∀ ds, unit.scale = .Dynamic ds → declarerOf ds.val d ≠ none ⦄ := by
+  unfold types.is_declared
+  cases unit.scale with
+  | Literal q => simp
+  | Dynamic ds =>
+    simp only
+    step as ⟨o, ho⟩
+    rw [ho, deref_val]
+    simp [Option.isSome_iff_ne_none]
+
+theorem gives_scale_spec (unit : programs.Unit) (d : Usize) : types.gives_scale unit d
+    ⦃ r => r = true ↔ ∃ ds, unit.scale = .Dynamic ds ∧ declarerOf ds.val d ≠ none ⦄ := by
+  unfold types.gives_scale
+  cases unit.scale with
+  | Literal q => simp
+  | Dynamic ds =>
+    simp only
+    step as ⟨o, ho⟩
+    rw [ho, deref_val]
+    simp [Option.isSome_iff_ne_none]
+
+/-- 3.3: the definition is an owner of the family. -/
+theorem is_owner_spec {p : Program} {f : Usize} {family : Family}
+    (h : p.families.val[f.val]? = some family) (d : Usize) :
+    types.is_owner (alloc.vec.Vec.deref family.units) d ⦃ r => r = true ↔ IsOwner p f d ⦄ := by
+  unfold types.is_owner types.is_owner_loop
+  refine spec_mono (some_spec (alloc.vec.Vec.deref family.units) _
+    (fun unit _ => gives_scale_spec unit d) (types.gives_scale_at _ d) (fun _ => rfl)
+    (types.is_owner_loop.body _ d) fun _ _ => rfl) fun r hr => ?_
+  rw [hr, deref_val]
+  unfold IsOwner
+  simp only [unitOf_eq h]
+  constructor
+  · rintro ⟨unit, hu, ds, hs, hd⟩
+    obtain ⟨n, hn, hg⟩ := List.getElem_of_mem hu
+    obtain ⟨u, rfl⟩ := exists_index family.units hn
+    exact ⟨u, unit, ds, List.getElem?_eq_some_iff.mpr ⟨hn, hg⟩, hs, hd⟩
+  · rintro ⟨u, unit, ds, hu, hs, hd⟩
+    exact ⟨unit, List.mem_of_getElem? hu, ds, hs, hd⟩
+
+theorem are_owners_spec {p : Program} {f : Usize} {family : Family}
+    (h : p.families.val[f.val]? = some family) (ds : Slice Usize) :
+    types.are_owners family ds ⦃ r => r = true ↔ ∀ d ∈ ds.val, IsOwner p f d ⦄ := by
+  unfold types.are_owners types.are_owners_loop
+  exact each_spec ds (fun d => types.is_owner (alloc.vec.Vec.deref family.units) d)
+    (fun d _ => is_owner_spec h d) (types.is_owner_at family ds) (fun _ => rfl)
+    (types.are_owners_loop.body family ds) fun _ _ => rfl
+
+theorem is_declared_by_all_spec {family : Family} {u : Usize} {unit : programs.Unit}
+    (h : family.units.val[u.val]? = some unit) (ds : Slice Usize) :
+    types.is_declared_by_all family u ds ⦃ r => r = true ↔ ∀ d ∈ ds.val,
+      ∀ xs, unit.scale = .Dynamic xs → declarerOf xs.val d ≠ none ⦄ := by
+  unfold types.is_declared_by_all types.is_declared_by_all_loop
+  exact each_spec ds (fun d => types.is_declared unit d) (fun d _ => is_declared_spec unit d)
+    (types.is_declared_by family u ds) (fun i => by
+      unfold types.is_declared_by
+      rw [index_eq h, bind_ok])
+    (types.is_declared_by_all_loop.body family u ds) fun _ _ => rfl
+
+theorem units_declared_spec {p : Program} {f : Usize} {family : Family}
+    (h : p.families.val[f.val]? = some family) (us ds : Slice Usize) :
+    types.units_declared family us ds ⦃ r => r = true ↔ ∀ u ∈ us.val,
+      u.val < family.units.val.length ∧ ∀ d ∈ ds.val, IsDeclared p f u d ⦄ := by
+  unfold types.units_declared types.units_declared_loop
+  refine each_spec us (fun u => if u < alloc.vec.Vec.len family.units then
+    types.is_declared_by_all family u ds else ok false) (fun u _ => ?_)
+    (types.unit_declared family us ds) (fun _ => rfl)
+    (types.units_declared_loop.body family us ds) fun _ _ => rfl
+  split_ifs with hc
+  · have hu : u.val < family.units.val.length := by scalar_tac
+    have hg := List.getElem?_eq_getElem hu
+    refine spec_mono (is_declared_by_all_spec hg ds) fun r hr => ?_
+    rw [hr]
+    unfold IsDeclared
+    rw [unitOf_eq h, hg]
+    simp [hu]
+  · have hu : ¬ u.val < family.units.val.length := by scalar_tac
+    simp [hu]
+
+theorem has_literal_spec {p : Program} {f : Usize} {family : Family}
+    (h : p.families.val[f.val]? = some family) (us : Slice Usize) :
+    types.has_literal family us ⦃ r => r = true ↔ ∃ u ∈ us.val, IsLiteralUnit p f u ⦄ := by
+  unfold types.has_literal types.has_literal_loop
+  exact some_spec us (fun u => types.is_literal_unit family u) (fun u _ => by
+      rw [isLiteralUnit_iff h]
+      exact is_literal_unit_spec family u)
+    (types.is_literal_at family us) (fun _ => rfl)
+    (types.has_literal_loop.body family us) fun _ _ => rfl
+
+/-! ## Well-formed types (4.3) -/
+
+/-- What a type is well formed in is what the scope says. -/
+structure IsWithin (p : Program) (scope : Usize) (w : types.Within) : Prop where
+  count : w.count.val = p.definitions.val.length
+  families : w.families.val = p.families.val
+  definition : w.definition = definitionIn p scope
+  fields : w.fields.val = fieldsIn p scope
+  variables' : w.variables.val = (variablesOf p scope).length
+
+theorem is_root_within_spec {p : Program} {scope : Usize} {w : types.Within}
+    (h : IsWithin p scope w) (r : Root) :
+    types.is_root_within w r ⦃ b => b = true ↔ RootIn p scope r ⦄ := by
+  unfold types.is_root_within
+  cases r with
+  | Own => simp [RootIn, Option.isSome_iff_ne_none, h.definition]
+  | Field l => simp [RootIn, UScalar.lt_equiv, h.fields]
+  | Variable k => simp [RootIn, UScalar.lt_equiv, h.variables']
+
+theorem is_owned_within_spec {p : Program} {scope : Usize} {w : types.Within}
+    (h : IsWithin p scope w) {m : MeasureType} {family : Family}
+    (hf : p.families.val[m.family.val]? = some family)
+    (hu : ∀ u ∈ m.units.val, u.val < family.units.val.length) :
+    types.is_owned_within w family (alloc.vec.Vec.deref m.units) m.owned
+      ⦃ b => b = true ↔ OwnedIn p scope m ⦄ := by
+  have hl := has_literal_spec hf (alloc.vec.Vec.deref m.units)
+  rw [deref_val] at hl
+  unfold types.is_owned_within OwnedIn
+  cases ho : m.owned with
+  | None => exact hl
+  | Several => exact hl
+  | By path =>
+    have h1 := are_below_spec (alloc.vec.Vec.deref path.definitions) w.count
+    have h2 := are_owners_spec hf (alloc.vec.Vec.deref path.definitions)
+    have h3 := units_declared_spec hf (alloc.vec.Vec.deref m.units)
+      (alloc.vec.Vec.deref path.definitions)
+    simp only [deref_val] at h1 h2 h3
+    refine and_spec (is_root_within_spec h path.root) fun _ => ?_
+    step as ⟨b, hb⟩
+    split_ifs with he
+    · have : path.definitions.val = [] := by simp_all
+      simp [this]
+    · have hne : path.definitions.val ≠ [] := by simp_all
+      refine spec_mono (and_spec h1 fun _ => and_spec h2 fun _ => h3) fun r hr => ?_
+      rw [hr, h.count]
+      constructor
+      · rintro ⟨a, b, c⟩
+        exact ⟨hne, fun d hd => ⟨a d hd, b d hd, fun u hu => (c u hu).2 d hd⟩⟩
+      · rintro ⟨-, a⟩
+        exact ⟨fun d hd => (a d hd).1, fun d hd => (a d hd).2.1,
+          fun u hm => ⟨hu u hm, fun d hd => (a d hd).2.2 u hm⟩⟩
+
+/-- 4.3: the type is well formed in a scope. -/
+theorem is_well_formed_spec {p : Program} {scope : Usize} {w : types.Within}
+    (h : IsWithin p scope w) (T : Ty) :
+    types.is_well_formed T w ⦃ r => r = true ↔ WellFormedType p scope T ⦄ := by
   unfold types.is_well_formed WellFormedType
   cases T.base with
   | Instance ds =>
     refine spec_mono (are_below_spec _ _) fun r hr => ?_
-    rw [hr, deref_val]
-    simp
+    rw [hr, deref_val, h.count]
   | Row d =>
     unfold types.is_definition
-    cases o <;> simp
+    simp only [h.definition]
+    cases definitionIn p scope <;> simp
+  | Measure m =>
+    unfold types.is_measure_within
+    simp only
+    have hlen : m.family < Slice.len w.families ↔ m.family.val < p.families.val.length := by
+      rw [← h.families]
+      scalar_tac
+    split_ifs with hc
+    · have hf : m.family.val < p.families.val.length := hlen.mp hc
+      have hg := List.getElem?_eq_getElem hf
+      step as ⟨b, hb⟩
+      split_ifs with he
+      · have : m.units.val = [] := by simp_all
+        simp [this]
+      · have hne : m.units.val ≠ [] := by simp_all
+        have hi : m.family.val < w.families.val.length := by rw [h.families]; exact hf
+        step as ⟨family, hx⟩
+        have hx : p.families.val[m.family.val]? = some family := by
+          rw [← h.families, List.getElem?_eq_getElem hi, hx]
+        have h1 := are_below_spec (alloc.vec.Vec.deref m.units) (alloc.vec.Vec.len family.units)
+        rw [deref_val] at h1
+        refine spec_mono (and_spec h1 fun hu => is_owned_within_spec h hx (by simpa using hu))
+          fun r hr => ?_
+        rw [hr]
+        simp [hne, unitOf_eq hx]
+    · have hf : ¬ m.family.val < p.families.val.length := fun hf => hc (hlen.mpr hf)
+      have hn : p.families.val[m.family.val]? = none := List.getElem?_eq_none (by omega)
+      simp only [spec_ok, Bool.false_eq_true, false_iff, unitOf_none hn]
+      rintro ⟨h1, h2, -⟩
+      obtain ⟨u, hu⟩ := List.exists_mem_of_ne_nil _ h1
+      exact h2 u hu rfl
   | _ => simp
 
 end Lemma.Proofs

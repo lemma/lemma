@@ -108,15 +108,18 @@ Proven (`CORE.md` 12), with no axioms beyond Lean's standard ones:
   which has a literal scale, without an owner, or it is the zero of an empty loose sum
   (`loose_literal_unit`, `loose_fold_literal_unit`). A kept operand or kept fold is never judged
   at `several` (`kept_not_several`, `loose_kept_not_several`); a join weakens its operands
-  (`loose_join`). A veto binds every parameter and a read of a result whose body is a veto
-  has every origin (`Og.apply`, `Og.resultFlat`; `veto_arg`, `veto_read`). Measure implicits have origin
+  (`loose_join`). A veto binds every parameter, and a read or a projection of a result whose
+  body is a veto has every origin (`Og.apply`, `Og.resultFlat`, `FlatField`; `veto_arg`,
+  `veto_read`, `veto_project`). An empty sum of measures is its zero literal in the family's
+  fallback unit (`ZeroLit`, `Family.fallback`, `empty_sum_fallback`). Measure implicits have origin
   type `·` in a static family and `several` otherwise, and a result is judged at `several`
   (`looseProgram`, judged by `loose_origins`).
 
 `LemmaCore.Examples.shopRangeProgram` is a program with a range of measures in a dynamic
 family, well typed (`shopRange_wt`), evaluated on concrete requests (`shop_band`,
 `shop_allowanceLow`, `order_low`), with a loose sum in the literal unit (`shop_total`,
-`shop_total_literal`).
+`shop_total_literal`). `boxProgram` sums an empty list in the fallback unit (`box_typed`,
+`box_empty`, `box_fallback`).
 
 5 and 8 are proven with proof 3 (`core/VERIFIED.md`).
 

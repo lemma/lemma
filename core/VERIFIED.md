@@ -42,8 +42,14 @@ tested instead of proven.
    folds). A kept operand or kept fold is never judged at `several`
    (`LemmaCore.kept_not_several`): weakening (`Og.weak`) never makes a kept term `several`,
    and a join weakens each of its operands instead (`Og.select`, `choose`, `listLit`,
-   `append`, `range`). A veto binds every parameter (`Og.apply`), and a read of a result
-   whose body is a veto has every origin (`Og.resultFlat`). In an accepted program, every operand of a kept operation
+   `append`, `range`). A veto binds every parameter (`Og.apply`), and a read or a projection
+   of a result whose body is a veto has every origin (`Og.resultFlat`; `Og.project` and
+   `Og.projectT` take such a field, `LemmaCore.FlatField`, at every origin type). The value of
+   an empty sum of measures is in its family's fallback unit (`LemmaCore.empty_sum_fallback`,
+   from the `ZeroLit` premise of `Typed.mfoldSumKeep` and `mfoldSumLoose`; `Family.fallback`,
+   `CORE.md` 7.10), and an accepted sum's zero is that literal (`LemmaVerified.zeroLit_abs`:
+   the translated `fallback_unit` is `Family.fallback` under `LawfulKinds.one`, which ties
+   `Scalar::is_one` to the literal 1 of the primitives, `Scale.isOne`). In an accepted program, every operand of a kept operation
    that is a measure of a family with a dynamic unit, other than a rounding step that is a
    literal in a unit with a literal scale, has the kept operand's origin
    (`LemmaVerified.check_keep_operands`). The rules for an implicit at its instance type and
@@ -54,8 +60,10 @@ tested instead of proven.
    result judged at `several`, a kept result (the hypothesis of `kept_not_several`) and a join
    of a kept result with a loose one (`LemmaCore.loose_origins`, `loose_impOT_static`,
    `loose_impOT_dynamic`, `loose_several`, `loose_kept_not_several`, `loose_join`); so are a
-   veto argument of a parameter of origin `self` and a read of a vetoing result
-   (`LemmaCore.veto_arg`, `veto_read`), and the hypotheses of `loose_literal_unit`
+   veto argument of a parameter of origin `self`, a read and a projection of a vetoing result
+   (`LemmaCore.veto_arg`, `veto_read`, `veto_project`), an empty sum in the fallback unit
+   (`LemmaCore.Examples.box_typed`, `box_fallback`, `twoUnits_fallback`,
+   `first_literal_fallback`), and the hypotheses of `loose_literal_unit`
    (`LemmaCore.Examples.shop_total_literal`, a loose sum evaluated in a well-typed program).
    The hypotheses are satisfiable: `LemmaVerified/CheckerExample.lean` builds a
    program through the translated constructors, evaluates the translated checker on
@@ -225,7 +233,12 @@ The typing of pass 1 follows `LemmaCore.Typed`:
   unit `u` (a unit with a scale term is rejected with `Reason::Unsized`); `min` and
   `max` take either, like `sum` and `avg`, and any other result is rejected with
   `Reason::FoldType`. The body of a fold is ranked at its own type (`Bnd.mfold`), so a
-  loose fold over sized elements is accepted.
+  loose fold over sized elements is accepted. A `sum` whose body has every type (it
+  vetoes) folds measures of its zero's family (`fold_family`). The zero of a `sum` is a
+  literal of the sum's family in the family's fallback unit (`CORE.md` 7.10,
+  `LemmaCore.ZeroLit`): the first unit whose literal scale is 1 (`Scalar::is_one`), else the
+  first unit with a literal scale, else the first unit; any other zero is rejected with
+  `Reason::ZeroUnit`.
 - The measure operands of an additive operator (`Op.additive`: sums, differences,
   comparisons, `RangeOf` and `InRange`) are of one family, else `Reason::MeasureMismatch`.
 
@@ -272,7 +285,8 @@ term is rejected with `Reason::Cycle`.
   `self` becomes the record, a path from a field of the definition the same path under the
   record, any other path `Several`. A record of every origin (a veto) is an instance of no
   definition, and its projection has every origin; a record with no instance origin gives
-  `Several`.
+  `Several`. A field that is a result whose body is a veto adds nothing to the join
+  (`is_flat_field`, `LemmaCore.FlatField`): its value has every origin.
 - Arguments (`binds`, `LemmaCore.BindL`, `BindP`): an argument of a parameter sized by a
   path from parameter `k` of the callee has the same path from `k`'s argument (`k` without
   predicates, not a rows parameter), for a list of measures too; a veto binds every
@@ -296,8 +310,8 @@ term is rejected with `Reason::Cycle`.
 - Folds over measures that keep an element's owner (`LemmaCore.Og.mfoldKeep`): the body's
   origin as read outside it (the zero's for a body that vetoes), which is not `several`
   (`Reason::KeptSeveral`), and which the zero of an empty sum has. A `loose` fold is
-  `Loose`, and the zero of an empty loose sum is a literal in a literal unit
-  (`Reason::Unsized`) without an owner (`Reason::OriginMismatch`).
+  `Loose`, and the zero of an empty loose sum has no owner (`Reason::OriginMismatch`); typing
+  puts it in the fallback unit, which has a literal scale since the loose unit has one.
 - A conversion to a dynamic unit of a value of origin `several` is rejected with
   `Reason::Unsized`. A measure, or a list of them, of origin `several` is rejected in a
   family without a literal unit with `Reason::NoLiteralUnit`, and one of origin `Several`
@@ -321,12 +335,9 @@ Known incompleteness, against `core/src/check.rs`:
 - `check_keep_operands` holds for every accepted program, but the example program of
   `CheckerExample` has no kept operation, so no accepted program with one is evaluated in
   Lean (the nextest tests accept several).
-- The zero of an empty loose sum is checked to be a literal in a literal unit without an
-  owner, not to be in the family's fallback unit (`CORE.md` 7.10).
-- A fold over measures whose body vetoes is rejected by typing (`Reason::NotAMeasure`).
-- A projection of a result whose body is a veto has the result's origin as read outside it
-  (`Loose`), not every origin, so it is rejected (`Reason::NoLiteralUnit`) in a family
-  without a literal unit; only a direct read of the result has every origin.
+- A `min`, `max` or `avg` over measures whose body vetoes is rejected by typing
+  (`Reason::NotAMeasure`): no zero names its family, and the model has no rule typing such
+  a fold at every type (a `sum` whose body vetoes is accepted, at its zero's family).
 - `lemma-ir` has no evaluator yet (increment 3).
 
 

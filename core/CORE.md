@@ -101,7 +101,7 @@ A term whose outcome is a value has no asked keys, even when its value depends o
 
 A **measure family** `F` has a kind `kind(F) ∈ { plain, duration, calendar }` and a list of units with distinct names. Each unit `u` has a scale: the number of base units in one `u`. A **literal unit** has one scale, a literal in `ℚ` greater than zero. A **dynamic unit** has a non-empty set of **declarers**, definitions that each give it a scale term, evaluated per instance of that declarer. The **owners** of `F`, `owners(F)`, are the declarers of its dynamic units. A family with a dynamic unit is **dynamic**; otherwise it is **static**. The base unit of a `duration` family is the second, and of a `calendar` family the month.
 
-A family is the lineage of one declaration across the definitions that declare it: the front end lowers a surface type, its extensions and the types linked to it across the temporal versions of a spec to one family (`SUGAR.md` 7). Its unit names are distinct, so a unit has one scale in the whole family: a unit name shared by two declarations has one literal scale in both, or is a dynamic unit in both. This is a static condition of the program (6.4). It makes the base magnitudes of a family comparable across its declarations. A dynamic scale is still evaluated per instance: in the value's owner, with the scale term of the owner's definition.
+A family is the lineage of one declaration across the definitions that declare it: the front end lowers a surface type, its extensions and the types linked to it across the temporal versions of a spec to one family (`SUGAR.md` 7). The IR has no declarations: a family is one list of distinctly named units, and the IR takes every unit of it as interconvertible through the family's base. That a unit name shared by two declarations of a lineage has one literal scale in both, or is a dynamic unit in both, is a static condition the front end checks (section 11, `SUGAR.md` 7). A dynamic scale is still evaluated per instance: in the value's owner, with the scale term of the owner's definition.
 
 A measure value `meas(q, F, w)` carries its owner `w`: the instance of an owner of `F` whose scales size the value. The scale of a dynamic unit `u` for the value is the outcome, in `w`, of the scale term that the definition of `w` gives `u`. Scales are demanded lazily: only a measure literal, a literal argument, `e in u` and the sizing of a request value demand one (7.8, 7.11). A value read from an instance keeps the owner it has there, so a value read from a row keeps that row's scales.
 
@@ -149,7 +149,7 @@ R ::= scalar(k) | measure(F, U, o)                         k ∈ { number, ratio
 T ::= boolean | scalar(k) | measure(F, U, o) | range(R) | list(T) | inst(D̄)
 ```
 
-- `measure(F, U, o)` is a measure of family `F` with origin `o` (3.3) that makes the units `U` available, a non-empty set of units of `F`: a value of the type is written (7.11), read with `e in u` (7.11) and requested (7.2) in the units of `U`.
+- `measure(F, U, o)` is a measure of family `F` with origin `o` (3.3) that makes the units `U` available, a non-empty set of units of `F`: a value of the type is written (7.11), read with `e in u` (7.11) and requested (7.2) in the units of `U`, a dynamic unit of `U` only at origin `one(π)`.
 - `range(R)` is a range whose ends have type `R`. A range of a measure family carries one unit set and one origin for both ends.
 - `inst(D̄)` is an instance of one of the definitions `D̄`, a non-empty set. A selection among applications of different definitions (for example of the temporal versions of a spec) has the type `inst` of all of them, and a field read through it has a common type of the field's types in them (6.3, projection).
 - There is no function type and no record type: a field is read by projection on an instance type (6.3).
@@ -286,7 +286,7 @@ The ranking is stated over the program alone: the reads of a projection are fixe
 
 The dependency graph has a node per parameter and per result of every definition, a node per implicit parameter, and a node per dynamic unit of every family. Its edges are the reads of each node's terms:
 
-- of a parameter: its default term, its predicates, the path of its declared origin when its type contains `measure(F, U, one(π))`, and every dynamic unit of every unit set in its type (a request value and a literal argument are sized with them, 7.8);
+- of a parameter: its default term, its predicates, the path of its declared origin when its type contains `measure(F, U, one(π))`, and every dynamic unit of every unit set at an origin `one(π)` in its type (a request value and a literal argument are sized with them only there, 7.2, 7.8);
 - of a result: its body;
 - of an implicit `?g`: its root binding term and every provider term that binds `g`, in a definition or in an application;
 - of a dynamic unit: its scale terms, one per declarer.
@@ -382,7 +382,7 @@ No other combination is typed. In particular: no `plain`, `keep`, `loose` or `fr
 A program is well typed when:
 
 1. every declared type is well formed (4.3);
-2. the units of every family have distinct names, so a unit name has one literal scale, or is dynamic, in the whole family (3.3); every literal scale is greater than zero; and every scale term is typed `scalar(number)` in the scope of its declarer;
+2. the units of every family have distinct names; every literal scale is greater than zero; and every scale term is typed `scalar(number)` in the scope of its declarer;
 3. every default term has its parameter's declared type, every predicate condition is typed `boolean` with `y` of the parameter's declared type, and every result body has its result's declared type;
 4. every provider term of a definition has the declared type of its implicit, typed in the definition's scope; no definition has a provider of `?now`, and no application binds `?now`;
 5. every root binding term has the declared type of its implicit, typed in the root scope `Γ_root` (6.3): it reads no parameter, result or binder, and contains no list operator; the program has the implicits `?now` and `?effective`, both of type `scalar(date)` with the root binding `instant`, and no other implicit has the root binding `instant`;
@@ -673,7 +673,7 @@ The rational values listed for the transcendental functions are their only ratio
 
 ## 9. Time
 
-`?now` and `?effective` are implicits of type `scalar(date)` whose root binding is `instant`, the request's instant (6.4, 7.2). A provider may bind `?effective` for a scope (5.4); no provider binds `?now` (6.4). The IR has no other construct for time: temporal versions are lowered by the front end (`SUGAR.md` 7). A use of a spec with versions is a selection among applications of its versions, a field read through it has a common type of the versions' field types (6.3), and the measure types that meet there are of one family (3.3).
+`?now` and `?effective` are implicits of type `scalar(date)` whose root binding is `instant`, the request's instant (6.4, 7.2). A provider may bind `?effective` for a scope (5.4); no provider binds `?now` (6.4). The IR has no other construct for time: temporal versions are lowered by the front end (`SUGAR.md` 7). An unpinned or dynamically pinned use of a spec with versions is a selection among applications of its selectable versions, a field read through it has a common type of the versions' field types (6.3), and the measure types that meet there are of one family (3.3); a literal pin is the application of one version.
 
 ## 10. Demanded set, open keys, asked keys and change points
 
@@ -785,7 +785,7 @@ The **sweep** over a period `[t₀, t₁)`, with `t₀` and `t₁` instants in t
 
 The IR is a checked format: the front end writes every annotation, and the static semantics only checks them. The front end decides:
 
-- the families of the program: which surface declarations form one family (3.3), with its units, their scales and their declarers (`SUGAR.md` 7);
+- the families of the program: which surface declarations form one family (3.3), with its units, their scales and their declarers, and the check that a unit name shared by declarations of one lineage has one literal scale in all of them or is dynamic in all of them (`SUGAR.md` 7);
 - the declared types of every parameter, result and implicit parameter, unit sets and origins included, inferring them in dependency order with the IR's own typing steps (a result read through its own row parameter takes its declared type);
 - the owner `ω` of every measure literal and fresh result, the descriptor `ρ` of every primitive, `ζ` of every sum, the definition set `D̄` of every projection, and the literal arguments `κ` of every application;
 - the application names, and so the request keys;

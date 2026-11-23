@@ -38,7 +38,7 @@ A `data` declaration declares a parameter and may declare a named type that othe
 | `-> unit eur_per_hour: eur/hour` | A compound unit: gap G1. |
 | `-> trait duration`, `-> trait calendar` | The family's kind. A `duration` family's scales are relative to the second, a `calendar` family's to the month. |
 | Parent type `data price: money` | The parent's type, with the parent's predicates before the child's. |
-| A child that adds units to a parent family | Gap G3. |
+| A child that adds units to a parent family | The parent's family (section 7, lineage). The child's unit set is the units it and its parents declare, so a value of the child type is of the parent type by subsumption, which forgets the child's units (`CORE.md` 4.2). A value of the parent type makes only the parent's units available. |
 | Parent type from another spec `data country: iso.code` | The type declared by that definition. |
 | `data period: date range`, `money range` | `range(scalar(date))`, `range(measure(F, U, o))`. `boolean range` and `text range` are front-end errors: the element has no order. A range takes no unit rows. `measure range` is a range of a fresh family of the spec. |
 | `data fares: money list` | `list(measure(F, U, o))`. |
@@ -223,7 +223,7 @@ The period of a version runs from its date to the next version's date; a definit
 
 **Selectable versions.** The selectable versions of a use are the versions its key can select: for an unpinned use, the versions whose periods meet the static domain of `?effective` in the consumer, `n@-` included when the domain reaches before `d₁`; for a dynamic pin, every version; for a literal pin, its one version. In the root instance of a global the domain is every instant, so every version is selectable there. The branch of every version that is not selectable, `v₀` included, keeps its condition and becomes `⊥c("no version in force")`: no instant of the domain reaches it, and the selection has the type `inst(V)` with `V` its selectable versions (`CORE.md` 6.3). A use with no selectable version is a front-end error.
 
-**Every selectable version must type.** The terms of the consumer over a use are typed against every selectable version: every argument of the use (`-> with`), at the parameter's type in each version; every field read through the use; and every type and unit named through it. A selectable version that does not type is a front-end error that names the versions; the use never vetoes for it. A dependent depends on exactly what it uses: the fields it reads and binds, the types of those fields, and the units it names (in a literal, `in u`, `as u`, a unit of a declaration, and the units of the data provided for its parameters, section 9). Fields it does not read, rules, units it does not name, help text and constraints may change between versions.
+**Every selectable version must type.** The terms of the consumer over a use are typed against every selectable version: every argument of the use (`-> with`), at the parameter's type in each version; every field read through the use; and every type and unit named through it. A selectable version that does not type is a front-end error that names the versions; the use never vetoes for it. A dependent depends on exactly what it uses: the fields it reads and binds, the types of those fields, the units it names (in a literal, `in u`, `as u`, a unit of a declaration), and the units of the data provided for its parameters. A version that lacks a unit the dependent names is a front-end error, as above; a version whose type lacks the unit of provided data makes that data a request error (section 9), since the unit is known only with the request. Fields it does not read, rules, units it does not name, help text and constraints may change between versions.
 
 **Where versions meet.** A field read through a selection, a projection `e.l` with `e` of type `inst(V)` (`CORE.md` 6.3), has the meet of the types of `l` in the versions of `V`. The same meet types every other meeting point of types from different versions: the values of two uses of one spec at different versions that one construct combines (the branches of a choice, the elements of a list, the ends of a range, the operands of one family), and a field read through the elements of a calculation over time. The meet of two types:
 
@@ -329,7 +329,6 @@ Surface constructs the lowering cannot express yet:
 | Gap | Needed |
 |---|---|
 | G1 | Compound units: the scale of a compound unit as the product of its factors' scales, possibly of families with different owners. |
-| G3 | Family extension: a child type that adds units to its parent's family and stays interchangeable with it. |
 | G6 | Arguments for open parameters of nested instances, by path. |
 | G11 | A parameter of instance type (a single-instance data slot) and a request form for it. |
 | G13 | Named zones with daylight saving time, such as `Europe/Amsterdam`. Fixed offsets work. |

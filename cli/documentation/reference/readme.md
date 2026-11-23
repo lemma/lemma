@@ -419,7 +419,7 @@ rule employee_summary:
 
 ### A rule can return a spec instance
 
-A rule body may be a `uses` alias. The result is that instance. Dot on the rule reads the chosen instance's data or rules, the same way dot reads a `uses` alias. Every `unless` branch must be the same spec (the same resolved version). A spec instance is not a number or text: arithmetic, comparison, and `with` reject it. `is veto` is allowed.
+A rule body may be a `uses` alias. The result is that instance. Dot on the rule reads the chosen instance's data or rules, the same way dot reads a `uses` alias. Every `unless` branch must be the same spec; branches may resolve to different versions of it. A name read through the rule (`top_bracket.rate`) must exist in every version the branches can select, with types that meet there (see [Interface compatibility](../learn/composing_specs.md#interface-compatibility-contract-changes)), else planning fails. A spec instance is not a number or text: arithmetic, comparison, and `with` reject it. `is veto` is allowed.
 
 ```lemma
 spec tax_bracket
@@ -445,7 +445,7 @@ rule marginal_rate:
   top_bracket.rate
 ```
 
-The API result is the whole instance: spec name, resolved effective date, every data value as evaluation-data text, and every rule result. Evaluating the spec again with those data values at the same effective instant reproduces the rule results. A bare alias counts as reading the whole imported spec, so an unpinned `uses` fails planning if any data or rule of that spec changes type across versions.
+The API result is the whole instance: spec name, resolved effective date, every data value as evaluation-data text, and every rule result. Evaluating the spec again with those data values at the same effective instant reproduces the rule results. Returning a bare alias uses none of the imported spec's data or rules: only the names read through the rule are used, so other data and rules may change between versions.
 
 Read imported data or rules in expressions without `with` when you do not need to override values:
 
@@ -983,7 +983,7 @@ Qualify a unit when its bare name is ambiguous in scope; otherwise qualification
 | `units.mass.kilogram` | Import alias + type |
 | `lines.money.gbp` | Instance-list name + type: the unit of the list's rows |
 
-Several independent types may declare the same unit name, locally or through imports (`data bag: measure -> unit kilogram: 999` beside `uses lemma units`). Bare literals and `as` targets bind the only declarer in scope; when two or more types declare the name, a bare use is a planning error that lists the qualified forms to write instead. Qualified paths are `Type.unit` or `alias.Type.unit` (not `alias.unit`). Extensions inherit units: bare still binds the declarer; use `Type.unit` or cast to bind the extension. The same rule applies to each factor in a compound unit expression. Types of one family (a type and its extensions, or the versions of a type that one import spans) must give a shared unit name the same value, and a unit with a fixed value in one cannot be sized by data or a rule in another. Through an import that spans several versions, a measure type offers the units its versions share.
+Several independent types may declare the same unit name, locally or through imports (`data bag: measure -> unit kilogram: 999` beside `uses lemma units`). Bare literals and `as` targets bind the only declarer in scope; when two or more types declare the name, a bare use is a planning error that lists the qualified forms to write instead. Qualified paths are `Type.unit` or `alias.Type.unit` (not `alias.unit`). Extensions inherit units: bare still binds the declarer; use `Type.unit` or cast to bind the extension. The same rule applies to each factor in a compound unit expression. A type and its extensions are one family, and so are the measure types that meet through the same data or rule of the same spec in different versions (through one import that spans several versions, or two imports at different versions), whatever each version calls the type. Types from unrelated places are not one family, even with identical units. Types of one family must give a shared unit name the same value, and a unit with a fixed value in one cannot be sized by data or a rule in another. Where versions meet, a measure type offers the units its versions share.
 
 Units reach a spec only through `uses` imports and its own types. A list of a spec (`data lines: line list`) imports no units: outside the list's arguments a bare `gbp` binds the `uses line` instance's unit, and the rows' unit is written `lines.money.gbp`. Inside a list argument the row is in scope: a bare unit binds the row's own unit first (sized by that row's data and rules), and `line.money.gbp` names the import's. Literals and `as` targets resolve alike. A value read from a row and converted outside the list (`(lines -> first).amount as gbp`) takes the scale of the unit it names: the import's for `gbp` or `line.money.gbp`, its own row's for `lines.money.gbp`.
 

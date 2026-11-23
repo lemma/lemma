@@ -59,8 +59,7 @@ theorem guess_spec {a x : naturals.Natural} (ha : LimbsWithin 4000 a) (hx : Limb
   step with half_spec hn (by omega) as ⟨r, hr, hrv⟩
   refine ⟨hx, LimbsWithin.of_lt hr.wf ?_, h0, hs, by simp only [hrv, hnv, hdv]⟩
   have h1 := hx.lt
-  have h2 := hd.lt
-  have h3 : base ^ 4000 ≤ base ^ 8000 := Nat.pow_le_pow_right base_pos (by decide)
+  have h2 := (hd.mono (by omega : 4000 ≤ 8000)).lt
   rw [hrv, hnv]
   refine Nat.div_lt_of_lt_mul ?_
   rw [hdv]

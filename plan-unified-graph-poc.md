@@ -93,6 +93,7 @@ Each step adds its part to what `xtask verified` translates (Charon can start fr
 - **Evaluator:** loops over an explicit work stack. Proof 3 also covers explanation.
 - **Primitives:** rationals, big integers, dates, approximate functions.
 - **Elaborator:** new, from `SUGAR.md`, proven to preserve the meaning that the surface model gives a spec.
+- **Algebraic simplification:** part of the front end, not of the IR. `SUGAR.md` lists the rewrites. Proven separately from the elaborator: every rewrite preserves the exact real value, the domain, every veto and every data dependency. Open: whether it also applies to data, and across rules.
 - **Parser and intake:** new, from the grammar: text as bytes and names as ids, since Aeneas treats `String` as opaque. `chrono`, `rust_decimal`, `serde` and `indexmap` leave `core`.
 
 ### Step 11: deletion

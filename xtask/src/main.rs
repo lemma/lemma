@@ -593,7 +593,7 @@ fn precommit(flags: PrecommitFlags) {
         eprintln!("zed: {e}");
         std::process::exit(1);
     }
-    eprintln!("xtask: verified (Charon, Aeneas, Lean proofs of core/ir)");
+    eprintln!("xtask: verified (Charon, Aeneas, Lean proofs of core)");
     if let Err(e) = verified::run(&versions::workspace_root()) {
         eprintln!("verified: {e}");
         std::process::exit(1);

@@ -1552,23 +1552,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "lemma-compare"
-version = "0.11.4"
-dependencies = [
- "lemma-core",
- "lemma-engine",
- "rust_decimal",
-]
-
-[[package]]
 name = "lemma-core"
 version = "0.11.4"
-dependencies = [
- "chrono",
- "indexmap",
- "rust_decimal",
- "serde",
-]
 
 [[package]]
 name = "lemma-engine"

@@ -1,2 +1,1 @@
-/-! Proofs that the Aeneas translation of the Rust core refines `LemmaCore`
-(`plan-unified-graph-poc.md`, steps 4 to 9). -/
+/-! The laws of the core, about the Aeneas translation of `core` (`plan-core.md`). -/

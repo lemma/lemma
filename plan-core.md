@@ -24,9 +24,8 @@ The Rust is the only implementation. There is no evaluator, checker or other mod
 5. **`CORE.md` is settled first.** A slice starts from the final text of its rules. If the text turns out wrong, work stops and the user decides.
 6. **Nothing on the side.** No oracle, no comparison with the engine, no new directory or crate without the user's word. Tests do not replace a law.
 7. **Clean proofs.** No `sorry`, no axiom beyond `propext`, `Classical.choice` and `Quot.sound`, no warning. Nothing is excluded from the translation or marked opaque. No external dependencies.
-8. **Size.** The user sets a limit on the lines of Rust and of proof per slice. Reaching it stops the work.
-9. **Aeneas runs on the new code only.** `xtask verified` is the command. `xtask translate` stays, and is not used until the plan is done.
-10. **Every command runs through `nix develop`.** Commits stay on `poc/unified-graph`, without attribution lines. Nothing is pushed without being asked for. `engine/` is not changed.
+8. **Aeneas runs on the new code only.** `xtask verified` is the command. `xtask translate` stays, and is not used until the plan is done.
+9. **Every command runs through `nix develop`.** Commits stay on `poc/unified-graph`, without attribution lines. Nothing is pushed without being asked for. `engine/` is not changed.
 
 ## Slices
 
@@ -65,7 +64,7 @@ Determinism needs no theorem: the generated functions are functions.
 
 | # | Step | State |
 |---|---|---|
-| 1 | Decide the open points below | Open |
+| 1 | Decide where the code lives, delete the old basis | Done |
 | 2 | Settle the text of `CORE.md` for slice 1 | Not started |
 | 3 | Skeleton of slice 1, and its first translation | Not started |
 | 4 | Laws of slice 1, approved | Not started |
@@ -77,15 +76,10 @@ The front end (parser, elaborator, request and response layer) and the deletion 
 
 ## Decided
 
+- The new code lives in `core/src`, which starts empty; the laws in `core/verified`. The old `core/src`, `compare/`, and the hand-written evaluator with its statements in `core/lean` are deleted. What is left of `core/lean` (`Typing.lean`, `Basic.lean`) is restated on generated types as slices reach it, and removed then. There are no size limits.
 - `SUGAR.md`, its open findings and the row lowering wait for the front end. So does algebraic simplification: front end, proven separately, on data and across rules, with every domain check, veto and data dependency kept.
 - Precision: exact rationals with the limit of 32,768 bits; 28 decimal places for approximate functions. `++` vetoes beyond 2^20 elements. `text_length` counts Unicode code points.
 - Versions and types: `../lemma-wt/version-design.md`.
-
-## Open
-
-1. **Where the new code lives.** Recommended: an empty `core/src`. The old one implements the old IR, and 57% of its lines are identical to the engine's. `compare/` depends on it and goes with it. Both stay in git.
-2. **What happens to `core/lean`.** Recommended: the laws replace `Eval.lean`, `Implementation.lean`, `Analysis.lean` and the uncommitted `Proofs`. `Typing.lean` and the primitive definitions in `Basic.lean` are restated on generated types as slices reach them, and removed then.
-3. **The size limits** of slice 1.
 
 ## Risks
 

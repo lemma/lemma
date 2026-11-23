@@ -5,14 +5,10 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Lemma core: the core IR of CORE.md, built beside the current engine to replace it."
+description = "The Lemma IR of CORE.md, in Rust that Aeneas translates to Lean, proven against its laws."
 publish = false
 
 [dependencies]
-chrono.workspace = true
-indexmap = "2.0"
-rust_decimal.workspace = true
-serde.workspace = true
 
 [lints]
 workspace = true

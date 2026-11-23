@@ -1,9 +1,8 @@
 import Lake
 open Lake DSL
 
-/-! Refinement proofs of `lemma-ir` (`core/VERIFIED.md`): the Lean that Charon and
-Aeneas produce from `core/ir` (`Generated`, rebuilt by `cargo run -p xtask --
-verified`) equals the model in `core/lean` (`LemmaVerified`). -/
+/-! The laws of the core and their proofs (`LemmaVerified`), about the Lean that Charon and
+Aeneas produce from `core` (`Generated`, rebuilt by `cargo run -p xtask -- verified`). -/
 
 require LemmaCore from "../lean"
 
@@ -12,7 +11,7 @@ require aeneas from git "https://github.com/AeneasVerif/aeneas" @
 
 package LemmaVerified
 
-/-- The Aeneas translation of `core/ir`: tool output, never edited. -/
+/-- The Aeneas translation of `core`: tool output, never edited. -/
 @[default_target] lean_lib Generated where
   globs := #[.submodules `Generated]
 

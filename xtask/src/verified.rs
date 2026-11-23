@@ -1,52 +1,42 @@
-//! **`verified`:** the gate of `core/VERIFIED.md`.
+//! **`verified`:** the gate of `plan-core.md`.
 //!
-//! Charon extracts `core/ir` (crate `lemma-ir`) to LLBC under `target/verified`, Aeneas
+//! Charon extracts `core` (crate `lemma-core`) to LLBC under `target/verified`, Aeneas
 //! translates the LLBC to Lean in `core/verified/Generated`, and Lake builds the
 //! refinement proofs in `core/verified`. The gate fails when Charon or Aeneas reports an
 //! error or an unsupported item, when the translation contains `sorry` or an axiom, when
 //! a Lean file outside `Generated` warns, and when a proven theorem depends on an axiom
 //! beyond `propext`, `Classical.choice` and `Quot.sound`.
 //!
-//! **`translate`:** the same translation of the whole crate `core` (`lemma-core`), with
-//! nothing excluded. Aeneas continues past an error, so its output is the list of what is
+//! **`translate`:** the translation alone, with nothing excluded. Aeneas continues past an error, so its output is the list of what is
 //! left to make translatable. The command fails until that list is empty.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const IR_REL: &str = "core/ir";
 const VERIFIED_REL: &str = "core/verified";
 const GENERATED_DIR: &str = "Generated";
-/// The file Aeneas writes for crate `lemma_ir`; any other file means unsupported items
+/// The file Aeneas writes for crate `lemma_core`; any other file means unsupported items
 /// (Aeneas writes templates for external definitions it cannot translate).
-const GENERATED_FILE: &str = "LemmaIr.lean";
-const NAMESPACE: &str = "LemmaIr";
-const LLBC_REL: &str = "target/verified/lemma_ir.llbc";
 const CORE_REL: &str = "core";
 const CORE_LLBC_REL: &str = "target/verified/lemma_core.llbc";
 const CORE_DEST_REL: &str = "target/verified/core";
 const CORE_FILE: &str = "LemmaCore.lean";
-const CORE_NAMESPACE: &str = "LemmaCoreRs";
+const CORE_NAMESPACE: &str = "Lemma";
 const STANDARD_AXIOMS: &[&str] = &["propext", "Classical.choice", "Quot.sound"];
 
 pub fn run(workspace: &Path) -> Result<(), String> {
-    if !workspace.join(IR_REL).is_dir() {
-        return Err(format!(
-            "{IR_REL} was removed; the proven code of the new core does not exist yet (plan-unified-graph-poc.md, step 4)"
-        ));
-    }
-    let llbc = extract(workspace, IR_REL, LLBC_REL)?;
+    let llbc = extract(workspace, CORE_REL, CORE_LLBC_REL)?;
 
     let verified = workspace.join(VERIFIED_REL);
     translate_llbc(
         workspace,
         &llbc,
         VERIFIED_REL,
-        NAMESPACE,
+        CORE_NAMESPACE,
         &["-warnings-as-errors", "-abort-on-error"],
     )?;
-    check_generated(&verified.join(GENERATED_DIR), GENERATED_FILE)?;
+    check_generated(&verified.join(GENERATED_DIR), CORE_FILE)?;
 
     eprintln!("xtask: verified lake exe cache get");
     run_tool(
@@ -249,7 +239,7 @@ mod tests {
 
     #[test]
     fn generated_warnings_pass_and_others_fail() {
-        let generated = format!("warning: Generated/LemmaIr.lean:5:0: unused\n{AXIOMS_OK}");
+        let generated = format!("warning: Generated/LemmaCore.lean:5:0: unused\n{AXIOMS_OK}");
         assert_eq!(check_lean_output(&generated), Ok(()));
         let ours = format!("warning: LemmaVerified/Analysis.lean:5:0: unused\n{AXIOMS_OK}");
         assert!(check_lean_output(&ours)

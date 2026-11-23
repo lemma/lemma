@@ -1,5 +1,7 @@
 # Plan: the new core
 
+Replaced by `plan-core.md`. Kept because comments in the old `core/src` refer to it.
+
 The new core replaces the engine. Lean is the specification, Rust is the implementation, and Aeneas connects the two: Charon and Aeneas translate the Rust to Lean, and proofs show that the translation refines the specification.
 
 Branch: `poc/unified-graph`, in the main worktree. Nothing is pushed without being asked for.

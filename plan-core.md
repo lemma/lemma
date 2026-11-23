@@ -17,8 +17,8 @@ The Rust is the only implementation. There is no evaluator, checker or other mod
 
 ## Rules
 
-1. **Statements first.** The user approves the laws of a slice, as sentences and in Lean, before any body of that slice is written.
-2. **One slice at a time.** The next slice starts when the laws of this one are proven. Work does not stop for the user after a slice, only for the laws of the next.
+1. **Statements first.** The laws of a slice are written, as sentences and in Lean, before any body of that slice. The user delegated their approval on 2026-11-23, as long as `CORE.md` says how Lemma is supposed to work.
+2. **One slice at a time.** The next slice starts when the laws of this one are proven. Work does not stop for the user between slices. Parts that no slice before them changes (exact arithmetic, the calendar, the mathematics of the approximate functions) may be built ahead.
 3. **Nothing is copied.** The new Rust is written from `CORE.md`. `engine/` and the old `core/src` are never its source, and are never made to translate.
 4. **Rule for rule.** Every Rust function names the rule of `CORE.md` it implements. Every rule has one law.
 5. **`CORE.md` is settled first.** A slice starts from the final text of its rules. If the text turns out wrong, work stops and the user decides.
@@ -76,11 +76,11 @@ Determinism needs no theorem: the generated functions are functions.
 | # | Step | State |
 |---|---|---|
 | 1 | Decide where the code lives, delete the old basis | Done |
-| 2 | Settle the text of `CORE.md`: the list below, then the rules of slice 1 | Not started |
-| 3 | Skeleton of slice 1, and its first translation | Not started |
-| 4 | Laws of slice 1, approved | Not started |
-| 5 | Implement and prove slice 1 | Not started |
-| 6 | Slices 2 to 8, each as steps 2 to 5 | Not started |
+| 2 | Settle the text of `CORE.md`: the list below, then the rules of slice 1 | Done |
+| 3 | Skeleton of slice 1, and its first translation | Done |
+| 4 | Laws of slice 1 (`core/verified/LemmaVerified/Rules.lean`) | Done |
+| 5 | Implement and prove slice 1 | Done |
+| 6 | Slices 2 to 8, each as steps 2 to 5 | Slice 2 started |
 | 7 | The theorems over the whole | Not started |
 
 The front end (parser, elaborator, reading of requests and presentation of responses) and the deletion of `engine/` come after this plan, in a plan of their own.

@@ -261,10 +261,12 @@ theorem predicates_typed_spec (p : Program) (cs : Slice Predicate) :
 
 theorem parameters_typed_spec (p : Program) (xs : Slice Parameter) :
     planning.parameters_typed p xs ⦃ b => b = true ↔ ∀ x ∈ xs.val,
-      WellFormedType p x.declared ∧ (∀ t, x.default = some t → HasType p t x.declared) ∧
+      WellFormedType p x.declared ∧ HasType p x.term x.declared ∧
+      (∀ t, x.default = some t → HasType p t x.declared) ∧
       ∀ c ∈ x.predicates.val, HasKind p c.condition .Boolean ⦄ := by
   unfold planning.parameters_typed planning.parameters_typed_loop
   refine each_spec xs _ (fun x _ => and_spec (is_well_formed_spec p x.declared) fun _ =>
+      and_spec (has_type_spec p x.term x.declared) fun _ =>
       and_spec (default_typed_spec p x.default x.declared) fun _ => ?_)
     (planning.parameter_typed p xs) (fun _ => rfl)
     (planning.parameters_typed_loop.body p xs) fun _ _ => rfl

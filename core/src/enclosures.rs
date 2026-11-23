@@ -54,12 +54,17 @@ pub struct Taylor {
     count: u32,
 }
 
+/// The term of the exponential series after one, at a place (`CORE.md` 8.3).
+fn next_term(term: &Natural, x: &Fraction, place: u32) -> Natural {
+    over(&times(term, x), place)
+}
+
 /// The sums with four terms more (`CORE.md` 8.3).
 fn taylor_round(sums: Taylor, x: &Fraction) -> Taylor {
-    let first = over(&times(&sums.term, x), sums.count + 1);
-    let second = over(&times(&first, x), sums.count + 2);
-    let third = over(&times(&second, x), sums.count + 3);
-    let term = over(&times(&third, x), sums.count + 4);
+    let first = next_term(&sums.term, x, sums.count + 1);
+    let second = next_term(&first, x, sums.count + 2);
+    let third = next_term(&second, x, sums.count + 3);
+    let term = next_term(&third, x, sums.count + 4);
     Taylor {
         zeroth: naturals::add(&sums.zeroth, &sums.term),
         first: naturals::add(&sums.first, &first),

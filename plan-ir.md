@@ -48,14 +48,14 @@ The smallest piece: booleans, numbers, parameters without predicates (a request 
 - `Meaning.Evaluates`: the rules of `CORE.md` 7 for these, as relations over trees.
 - `Meaning.Evaluates.unique`: a term has at most one outcome. Proven at level 2 alone.
 - `EvalMeans`, proven as `eval_means`: for an accepted plan and request, every result in the answer of the generated `eval` has an outcome that `Meaning.Evaluates` gives its term.
-- `ir::tree`, the tree in Rust, and `number`, which writes it down as a `Program`. What has no room makes the program larger than `plan` accepts, so `number` has no error of its own.
-- `NumberAnswers`: `number` answers for every tree. `NumberWrites`: a program of `number` that is not too large has the definition that the tree is of. `TreeMeans`: the outcomes that the Rust gives for a tree are those that `Meaning.Evaluates` gives it.
+- `ir::tree`, the tree in Rust: its terms in postfix order, so no type contains itself and nothing that builds, reads or drops a tree calls itself.
+- `number`, a loop that writes a tree down as a `Program`. It refuses what is not whole: a default or a body that is not exactly one tree. What has no room makes the program larger than `plan` accepts, so size needs no error here.
+- `TreesUnique`: postfix terms are one tree at most. `MeaningWhole`: what has a meaning is whole. `NumberAnswers`: `number` writes down exactly what is whole. `NumberWrites`: a program of `number` that is not too large has the definition that the tree is of. `TreeMeans`: the outcomes that the Rust gives for a tree are those that `Meaning.Evaluates` gives it.
 
 ## Not shown
 
 - That `plan` accepts what `number` writes for a valid tree. That needs typing at level 2, and the ranking.
 - That every tree in Rust means something: so far `TreeTerm` covers the operators of the piece. It is stated when the whole language is covered.
-- The depth of a tree: `number` calls itself for the parts of a term, so a tree that is nested too deeply overflows Rust's stack, which is outside every theorem. The front end must limit the depth, or `number` gets a stack of its own.
 - The open and asked keys (`CORE.md` 10).
 
 ## Next pieces
@@ -75,4 +75,5 @@ Then the guarantees at level 2, one by one; then the front end, which gives a tr
 
 1. Level 2 imports nothing generated.
 2. `Specification/Written.lean` and `Specification/Trees.lean` are the only statement files that know both.
-3. Nothing existing changes for a piece. If one needs it, work stops and you decide.
+3. No recursion in Rust, in functions or in the types of a program. `xtask recursion-check` scans `core/src`.
+4. Nothing existing changes for a piece. If one needs it, work stops and you decide.

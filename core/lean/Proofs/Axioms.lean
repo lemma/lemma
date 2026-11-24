@@ -98,6 +98,8 @@ open Lemma
 #print axioms Proofs.Approximate.atan_spec
 #print axioms Proofs.Approximate.power_spec
 #print axioms Proofs.eval_means
+#print axioms Proofs.trees_of_one
+#print axioms Proofs.meaning_whole
 #print axioms Proofs.number_answers
 #print axioms Proofs.number_writes
 #print axioms Proofs.tree_means

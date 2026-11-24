@@ -3,8 +3,8 @@
 //! What has no room is left out, and makes the program larger than planning accepts (6.6).
 
 use crate::ir::program;
-use crate::ir::program::{Node, Program, Scope, Ty, Variable};
-use crate::ir::tree::{Branch, Definition, Form, Outlet, Parameter, Term};
+use crate::ir::program::{Branch, Node, Operator, Program, Scope, Ty, Variable};
+use crate::ir::tree::{Definition, Form, Outlet, Parameter, Term};
 use crate::vectors::pushed;
 
 /// More than the size of any program that planning accepts (6.6).
@@ -22,16 +22,12 @@ struct Written {
     place: usize,
 }
 
-/// The terms written so far, and where those of a list are.
-struct WrittenList {
+/// The terms written so far, and where those are that are part of no other yet: the places up to a
+/// height, the last one on top.
+struct Pending {
     terms: Vec<Node>,
     places: Vec<usize>,
-}
-
-/// The terms written so far, and the branches of a choice.
-struct WrittenBranches {
-    terms: Vec<Node>,
-    branches: Vec<program::Branch>,
+    height: usize,
 }
 
 /// The terms written so far, and where the default of a parameter is.
@@ -62,76 +58,181 @@ fn push(terms: Vec<Node>, ty: &Ty, term: program::Term) -> Written {
     }
 }
 
-/// Writes a term, after the terms that are its parts.
-fn write(terms: Vec<Node>, term: &Term) -> Written {
-    match &term.form {
-        Form::Boolean(b) => push(terms, &term.ty, program::Term::Boolean(*b)),
-        Form::Number(q) => push(terms, &term.ty, program::Term::Number(q.clone())),
-        Form::Read(l) => push(terms, &term.ty, program::Term::Read(*l)),
-        Form::Primitive(operator, operands) => {
-            let list = write_list(terms, operands, Vec::new());
-            let written = program::Term::Primitive(*operator, list.places);
-            push(list.terms, &term.ty, written)
-        }
-        Form::Junction(absorbing, operands) => {
-            let list = write_list(terms, operands, Vec::new());
-            let written = program::Term::Junction(*absorbing, list.places);
-            push(list.terms, &term.ty, written)
-        }
-        Form::Choose(default, branches) => {
-            let default = write(terms, default);
-            let list = write_branches(default.terms, branches, Vec::new());
-            let written = program::Term::Choose(default.place, list.branches);
-            push(list.terms, &term.ty, written)
-        }
-        Form::Veto(kind, message) => push(terms, &term.ty, program::Term::Veto(*kind, *message)),
-        Form::Probe(operand) => {
-            let operand = write(terms, operand);
-            let written = program::Term::Probe(operand.place);
-            push(operand.terms, &term.ty, written)
-        }
-    }
-}
-
-/// Writes the terms of a list, from the one after the places.
-fn write_list(terms: Vec<Node>, list: &[Term], places: Vec<usize>) -> WrittenList {
-    if places.len() < list.len() {
-        let written = write(terms, &list[places.len()]);
-        write_list(written.terms, list, pushed(places, written.place))
+/// The places with one at a height, and none above it.
+fn put(mut places: Vec<usize>, height: usize, place: usize) -> Vec<usize> {
+    if height < places.len() {
+        places[height] = place;
+        places
     } else {
-        WrittenList { terms, places }
+        pushed(places, place)
     }
 }
 
-/// Writes the branches of a choice, from the one after those written.
-fn write_branches(
-    terms: Vec<Node>,
-    list: &[Branch],
-    branches: Vec<program::Branch>,
-) -> WrittenBranches {
-    if branches.len() < list.len() {
-        let condition = write(terms, &list[branches.len()].condition);
-        let body = write(condition.terms, &list[branches.len()].body);
-        let branch = program::Branch {
-            condition: condition.place,
-            body: body.place,
+/// The places from one height up to another.
+fn between(places: &[usize], low: usize, high: usize) -> Vec<usize> {
+    let mut between = Vec::new();
+    let mut i = low;
+    while i < high {
+        between = pushed(between, places[i]);
+        i += 1;
+    }
+    between
+}
+
+/// So many branches, from a height: a condition and a body each.
+fn branches(places: &[usize], low: usize, count: usize) -> Vec<Branch> {
+    let mut branches = Vec::new();
+    let mut i = 0;
+    while i < count {
+        let branch = Branch {
+            condition: places[low + 2 * i],
+            body: places[low + 2 * i + 1],
         };
-        write_branches(body.terms, list, pushed(branches, branch))
+        branches = pushed(branches, branch);
+        i += 1;
+    }
+    branches
+}
+
+/// Writes a term that takes the place of what is pending from a height.
+fn put_term(pending: Pending, height: usize, ty: &Ty, term: program::Term) -> Option<Pending> {
+    let written = push(pending.terms, ty, term);
+    Some(Pending {
+        terms: written.terms,
+        places: put(pending.places, height, written.place),
+        height: height + 1,
+    })
+}
+
+fn put_primitive(pending: Pending, ty: &Ty, operator: Operator, count: usize) -> Option<Pending> {
+    if count <= pending.height {
+        let height = pending.height - count;
+        let operands = between(&pending.places, height, pending.height);
+        put_term(
+            pending,
+            height,
+            ty,
+            program::Term::Primitive(operator, operands),
+        )
     } else {
-        WrittenBranches { terms, branches }
+        None
     }
 }
 
-fn write_default(terms: Vec<Node>, default: &Option<Term>) -> WrittenDefault {
+fn put_junction(pending: Pending, ty: &Ty, absorbing: bool, count: usize) -> Option<Pending> {
+    if count <= pending.height {
+        let height = pending.height - count;
+        let operands = between(&pending.places, height, pending.height);
+        put_term(
+            pending,
+            height,
+            ty,
+            program::Term::Junction(absorbing, operands),
+        )
+    } else {
+        None
+    }
+}
+
+fn put_choose(pending: Pending, ty: &Ty, count: usize) -> Option<Pending> {
+    if pending.height > 0 && count <= (pending.height - 1) / 2 {
+        let height = pending.height - 1 - 2 * count;
+        let default = pending.places[height];
+        let branches = branches(&pending.places, height + 1, count);
+        put_term(
+            pending,
+            height,
+            ty,
+            program::Term::Choose(default, branches),
+        )
+    } else {
+        None
+    }
+}
+
+fn put_probe(pending: Pending, ty: &Ty) -> Option<Pending> {
+    if pending.height > 0 {
+        let height = pending.height - 1;
+        let operand = pending.places[height];
+        put_term(pending, height, ty, program::Term::Probe(operand))
+    } else {
+        None
+    }
+}
+
+fn put_leaf(pending: Pending, ty: &Ty, term: program::Term) -> Option<Pending> {
+    let height = pending.height;
+    put_term(pending, height, ty, term)
+}
+
+/// Writes the next term of a tree; nothing when parts of it are missing.
+fn put_next(pending: Pending, term: &Term) -> Option<Pending> {
+    match &term.form {
+        Form::Boolean(b) => put_leaf(pending, &term.ty, program::Term::Boolean(*b)),
+        Form::Number(q) => put_leaf(pending, &term.ty, program::Term::Number(q.clone())),
+        Form::Read(l) => put_leaf(pending, &term.ty, program::Term::Read(*l)),
+        Form::Primitive(operator, count) => put_primitive(pending, &term.ty, *operator, *count),
+        Form::Junction(absorbing, count) => put_junction(pending, &term.ty, *absorbing, *count),
+        Form::Choose(count) => put_choose(pending, &term.ty, *count),
+        Form::Veto(kind, message) => {
+            put_leaf(pending, &term.ty, program::Term::Veto(*kind, *message))
+        }
+        Form::Probe => put_probe(pending, &term.ty),
+    }
+}
+
+fn then_put(pending: Option<Pending>, term: &Term) -> Option<Pending> {
+    match pending {
+        None => None,
+        Some(pending) => put_next(pending, term),
+    }
+}
+
+/// Writes terms one after another.
+fn put_all(terms: Vec<Node>, tree: &[Term]) -> Option<Pending> {
+    let mut pending = Some(Pending {
+        terms,
+        places: Vec::new(),
+        height: 0,
+    });
+    let mut i = 0;
+    while i < tree.len() {
+        pending = then_put(pending, &tree[i]);
+        i += 1;
+    }
+    pending
+}
+
+/// Writes a tree; nothing when the terms are not one.
+fn write(terms: Vec<Node>, tree: &[Term]) -> Option<Written> {
+    match put_all(terms, tree) {
+        None => None,
+        Some(pending) => only(pending),
+    }
+}
+
+/// What is pending, when that is one.
+fn only(pending: Pending) -> Option<Written> {
+    if pending.height == 1 {
+        Some(Written {
+            terms: pending.terms,
+            place: pending.places[0],
+        })
+    } else {
+        None
+    }
+}
+
+fn write_default(terms: Vec<Node>, default: &Option<Vec<Term>>) -> Option<WrittenDefault> {
     match default {
-        None => WrittenDefault { terms, place: None },
-        Some(term) => {
-            let written = write(terms, term);
-            WrittenDefault {
+        None => Some(WrittenDefault { terms, place: None }),
+        Some(tree) => match write(terms, tree) {
+            None => None,
+            Some(written) => Some(WrittenDefault {
                 terms: written.terms,
                 place: Some(written.place),
-            }
-        }
+            }),
+        },
     }
 }
 
@@ -152,60 +253,84 @@ fn variables_of(declared: &Ty) -> Vec<Variable> {
 }
 
 /// A parameter has a term of its own, one of its request value, and a scope for its predicates.
-fn write_parameter(writing: Writing, parameter: &Parameter) -> Writing {
+fn write_parameter(writing: Writing, parameter: &Parameter) -> Option<Writing> {
     let x = writing.parameters.len();
     let declared = &parameter.declared;
     let own = push(writing.terms, declared, program::Term::Parameter(x));
     let given = push(own.terms, declared, program::Term::Given(x));
-    let default = write_default(given.terms, &parameter.default);
-    let written = program::Parameter {
-        label: parameter.label,
-        declared: declared.clone(),
-        term: own.place,
-        given: given.place,
-        owner: None,
-        default: default.place,
-        predicates: Vec::new(),
-        scope: writing.scopes.len(),
-    };
-    Writing {
-        terms: default.terms,
-        scopes: added(writing.scopes, Scope::Predicate(0, x)),
-        variables: added(writing.variables, variables_of(declared)),
-        parameters: pushed(writing.parameters, written),
-        outlets: writing.outlets,
+    match write_default(given.terms, &parameter.default) {
+        None => None,
+        Some(default) => {
+            let written = program::Parameter {
+                label: parameter.label,
+                declared: declared.clone(),
+                term: own.place,
+                given: given.place,
+                owner: None,
+                default: default.place,
+                predicates: Vec::new(),
+                scope: writing.scopes.len(),
+            };
+            Some(Writing {
+                terms: default.terms,
+                scopes: added(writing.scopes, Scope::Predicate(0, x)),
+                variables: added(writing.variables, variables_of(declared)),
+                parameters: pushed(writing.parameters, written),
+                outlets: writing.outlets,
+            })
+        }
     }
 }
 
-fn write_parameters(mut writing: Writing, parameters: &[Parameter]) -> Writing {
+fn then_parameter(writing: Option<Writing>, parameter: &Parameter) -> Option<Writing> {
+    match writing {
+        None => None,
+        Some(writing) => write_parameter(writing, parameter),
+    }
+}
+
+fn write_parameters(writing: Writing, parameters: &[Parameter]) -> Option<Writing> {
+    let mut writing = Some(writing);
     let mut x = 0;
     while x < parameters.len() {
-        writing = write_parameter(writing, &parameters[x]);
+        writing = then_parameter(writing, &parameters[x]);
         x += 1;
     }
     writing
 }
 
-fn write_outlet(writing: Writing, outlet: &Outlet) -> Writing {
-    let body = write(writing.terms, &outlet.body);
-    let written = program::Outlet {
-        label: outlet.label,
-        declared: outlet.declared.clone(),
-        body: body.place,
-    };
-    Writing {
-        terms: body.terms,
-        scopes: writing.scopes,
-        variables: writing.variables,
-        parameters: writing.parameters,
-        outlets: pushed(writing.outlets, written),
+fn write_outlet(writing: Writing, outlet: &Outlet) -> Option<Writing> {
+    match write(writing.terms, &outlet.body) {
+        None => None,
+        Some(body) => {
+            let written = program::Outlet {
+                label: outlet.label,
+                declared: outlet.declared.clone(),
+                body: body.place,
+            };
+            Some(Writing {
+                terms: body.terms,
+                scopes: writing.scopes,
+                variables: writing.variables,
+                parameters: writing.parameters,
+                outlets: pushed(writing.outlets, written),
+            })
+        }
     }
 }
 
-fn write_outlets(mut writing: Writing, outlets: &[Outlet]) -> Writing {
+fn then_outlet(writing: Option<Writing>, outlet: &Outlet) -> Option<Writing> {
+    match writing {
+        None => None,
+        Some(writing) => write_outlet(writing, outlet),
+    }
+}
+
+fn write_outlets(writing: Option<Writing>, outlets: &[Outlet]) -> Option<Writing> {
+    let mut writing = writing;
     let mut i = 0;
     while i < outlets.len() {
-        writing = write_outlet(writing, &outlets[i]);
+        writing = then_outlet(writing, &outlets[i]);
         i += 1;
     }
     writing
@@ -224,7 +349,8 @@ fn first_variables() -> Vec<Vec<Variable>> {
     pushed(variables, Vec::new())
 }
 
-fn written(writing: Writing) -> Program {
+/// The program of one definition.
+fn written(writing: Writing) -> Option<Program> {
     let definition = program::Definition {
         scope: SCOPE,
         provider_scope: PROVIDERS,
@@ -233,7 +359,7 @@ fn written(writing: Writing) -> Program {
         providers: Vec::new(),
         applications: Vec::new(),
     };
-    Program {
+    Some(Program {
         definitions: pushed(Vec::new(), definition),
         families: Vec::new(),
         implicits: Vec::new(),
@@ -242,11 +368,11 @@ fn written(writing: Writing) -> Program {
         terms: writing.terms,
         root: 0,
         applications: Vec::new(),
-    }
+    })
 }
 
-/// The program that a definition is written as.
-pub fn number(definition: &Definition) -> Program {
+/// The program that a definition is written as; nothing when a default or a body is not one tree.
+pub fn number(definition: &Definition) -> Option<Program> {
     let writing = Writing {
         terms: Vec::new(),
         scopes: first_scopes(),
@@ -255,5 +381,8 @@ pub fn number(definition: &Definition) -> Program {
         outlets: Vec::new(),
     };
     let writing = write_parameters(writing, &definition.parameters);
-    written(write_outlets(writing, &definition.outlets))
+    match write_outlets(writing, &definition.outlets) {
+        None => None,
+        Some(writing) => written(writing),
+    }
 }

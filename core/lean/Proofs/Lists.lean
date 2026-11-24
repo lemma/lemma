@@ -937,68 +937,178 @@ theorem merge_spec {sorting : evaluation.sorting.Sorting} {number : Nat → ℚ}
       exact ⟨hp, h.earlier⟩
   · exact ⟨by simp, by simp, by simp, by simp, by simp⟩
 
-theorem sort_between_spec {sorting : evaluation.sorting.Sorting} {number : Nat → ℚ} {n : Nat}
-    (hs : Sorts sorting number n)
-    (low high : Usize) (hlt : low.val < high.val) (hh : high.val ≤ n) (hcap : n ≤ Usize.max) :
-    evaluation.sorting.sort_between sorting low high ⦃ r =>
-      (r.val.map (·.val)).Perm (List.range' low.val (high.val - low.val)) ∧
-      r.val.Pairwise (Earlier number) ⦄ := by
-  induction hm : high.val - low.val using Nat.strong_induction_on generalizing low high with
-  | _ m ih =>
-    subst hm
-    unfold evaluation.sorting.sort_between
-    step as ⟨i, hi⟩
-    split_ifs with h1
-    · have h1' : high.val - low.val = 1 := by scalar_tac
-      have hz : (alloc.vec.Vec.new Usize).val.length < Usize.max := by simp; scalar_tac
-      refine spec_mono (pushed_spec (alloc.vec.Vec.new Usize) low hz) fun r hr => ?_
-      rw [hr, h1']
-      simp
-    · have h1' : 2 ≤ high.val - low.val := by scalar_tac
-      step as ⟨i1, hi1⟩
-      step as ⟨middle, hm⟩
-      have hmid : middle.val = low.val + (high.val - low.val) / 2 := by scalar_tac
-      step with ih (middle.val - low.val) (by omega) low middle (by omega) (by omega) rfl
-        as ⟨left, hl1, hl2⟩
-      step with ih (high.val - middle.val) (by omega) middle high (by omega) hh rfl
-        as ⟨right, hr1, hr2⟩
-      have hll : ∀ a ∈ left.val, low.val ≤ a.val ∧ a.val < middle.val := fun a ha => by
-        have := hl1.mem_iff.mp (List.mem_map_of_mem ha)
-        rw [List.mem_range'_1] at this
-        omega
-      have hrl : ∀ a ∈ right.val, middle.val ≤ a.val ∧ a.val < high.val := fun a ha => by
-        have := hr1.mem_iff.mp (List.mem_map_of_mem ha)
-        rw [List.mem_range'_1] at this
-        omega
-      have hlen1 := hl1.length_eq
-      have hlen2 := hr1.length_eq
-      rw [List.length_map, List.length_range'] at hlen1 hlen2
-      refine spec_mono (merge_spec hs (alloc.vec.Vec.deref left)
-        (alloc.vec.Vec.deref right) ⟨fun a ha => ?_, by rw [deref_val]; exact hl2⟩
-        ⟨fun a ha => ?_, by rw [deref_val]; exact hr2⟩ ?_ ?_) fun r hrr => ?_
-      · rw [deref_val] at ha
-        have := hll a ha
-        omega
-      · rw [deref_val] at ha
-        have := hrl a ha
-        omega
-      · intro a ha b hb
-        rw [deref_val] at ha hb
-        have := hll a ha
-        have := hrl b hb
-        omega
-      · rw [deref_val, deref_val]
-        omega
-      · rw [deref_val, deref_val] at hrr
-        refine ⟨?_, hrr.2⟩
-        refine (hrr.1.map (·.val)).trans ?_
-        rw [List.map_append]
-        refine (hl1.append hr1).trans ?_
-        have hsplit : high.val - low.val = (middle.val - low.val) + (high.val - middle.val) := by
+/-- The run is in order, and has the indices from one up to another. -/
+structure IsRun (number : Nat → ℚ) (low high : Nat) (run : List Usize) : Prop where
+  le : low ≤ high
+  perm : (run.map (·.val)).Perm (List.range' low (high - low))
+  earlier : run.Pairwise (Earlier number)
+
+theorem IsRun.mem {number : Nat → ℚ} {low high : Nat} {run : List Usize}
+    (h : IsRun number low high run) {a : Usize} (ha : a ∈ run) : low ≤ a.val ∧ a.val < high := by
+  have hm := h.perm.mem_iff.mp (List.mem_map_of_mem ha)
+  rw [List.mem_range'_1] at hm
+  have := h.le
+  omega
+
+theorem IsRun.length {number : Nat → ℚ} {low high : Nat} {run : List Usize}
+    (h : IsRun number low high run) : run.length = high - low := by
+  have := h.perm.length_eq
+  rwa [List.length_map, List.length_range'] at this
+
+/-- The runs are in order, and have the indices from one up to another, one after the other. -/
+inductive Runs (number : Nat → ℚ) : Nat → Nat → List (alloc.vec.Vec Usize) → Prop
+  | nil {low} : Runs number low low []
+  | cons {low middle high run runs} : IsRun number low middle run.val →
+      Runs number middle high runs → Runs number low high (run :: runs)
+
+theorem Runs.snoc {number : Nat → ℚ} {low middle high : Nat} {runs : List (alloc.vec.Vec Usize)}
+    {run : alloc.vec.Vec Usize} (h : Runs number low middle runs)
+    (hr : IsRun number middle high run.val) : Runs number low high (runs ++ [run]) := by
+  induction h with
+  | nil => exact .cons hr .nil
+  | cons h1 _ ih => exact .cons h1 (ih hr)
+
+theorem Runs.le {number : Nat → ℚ} {low high : Nat} {runs : List (alloc.vec.Vec Usize)}
+    (h : Runs number low high runs) : low ≤ high := by
+  induction h with
+  | nil => exact Nat.le_refl _
+  | cons h1 _ ih => exact h1.le.trans ih
+
+theorem single_runs_spec (number : Nat → ℚ) (n : Usize) :
+    evaluation.sorting.single_runs n ⦃ r => Runs number 0 n.val r.val ⦄ := by
+  unfold evaluation.sorting.single_runs evaluation.sorting.single_runs_loop
+  apply loop.spec_decr_nat
+    (measure := fun (q : alloc.vec.Vec (alloc.vec.Vec Usize) × Usize) => n.val - q.2.val)
+    (inv := fun q => q.2.val ≤ n.val ∧ q.1.val.length = q.2.val ∧
+      Runs number 0 q.2.val q.1.val)
+  · rintro ⟨runs, i⟩ ⟨hi, hl, h⟩
+    simp only at hi hl h
+    unfold evaluation.sorting.single_runs_loop.body
+    dsimp only
+    split_ifs with hc
+    · have hz : (alloc.vec.Vec.new Usize).val.length < Usize.max := by simp; scalar_tac
+      step with pushed_spec (alloc.vec.Vec.new Usize) i hz as ⟨run, hrun⟩
+      step as ⟨runs', hruns⟩
+      step as ⟨i', hi'⟩
+      refine ⟨by scalar_tac, by simp [hruns, hl, hi'], ?_, by scalar_tac⟩
+      rw [hruns, hi']
+      refine h.snoc ⟨by omega, ?_, ?_⟩
+      · rw [hrun]; simp
+      · rw [hrun]; simp
+    · simp only [spec_ok]
+      have : i.val = n.val := by scalar_tac
+      rw [← this]; exact h
+  · exact ⟨by simp, by simp, by simpa using Runs.nil⟩
+
+theorem merge_two_spec {sorting : evaluation.sorting.Sorting} {number : Nat → ℚ} {n : Nat}
+    (hs : Sorts sorting number n) (hcap : n ≤ Usize.max) {low middle high : Nat}
+    (left right : Slice Usize) (hl : IsRun number low middle left.val)
+    (hr : IsRun number middle high right.val) (hh : high ≤ n) :
+    evaluation.sorting.merge sorting left right ⦃ r => IsRun number low high r.val ⦄ := by
+  have h1 := hl.le
+  have h2 := hr.le
+  have hlen1 := hl.length
+  have hlen2 := hr.length
+  refine spec_mono (merge_spec hs left right
+    ⟨fun a ha => by have := hl.mem ha; omega, hl.earlier⟩
+    ⟨fun a ha => by have := hr.mem ha; omega, hr.earlier⟩
+    (fun a ha b hb => by have := hl.mem ha; have := hr.mem hb; omega) (by omega)) fun r hrr => ?_
+  refine ⟨h1.trans h2, ?_, hrr.2⟩
+  refine (hrr.1.map (·.val)).trans ?_
+  rw [List.map_append]
+  refine (hl.perm.append hr.perm).trans ?_
+  have hsplit : high - low = (middle - low) + (high - middle) := by omega
+  rw [hsplit, ← List.range'_append_1]
+  have : low + (middle - low) = middle := by omega
+  rw [this]
+
+theorem empty_run {number : Nat → ℚ} {low : Nat} :
+    IsRun number low low (Array.to_slice (Std.Array.empty Usize)).val := by
+  have : (Std.Array.empty Usize).val = [] :=
+    List.length_eq_zero_iff.mp (Std.Array.empty Usize).property
+  exact ⟨Nat.le_refl _, by simp [this], by simp [this]⟩
+
+theorem merge_run_spec {sorting : evaluation.sorting.Sorting} {number : Nat → ℚ} {n middle : Nat}
+    (hs : Sorts sorting number n) (hcap : n ≤ Usize.max) (runs : Slice (alloc.vec.Vec Usize))
+    (i : Usize) (hi : i.val < runs.val.length) (h : Runs number middle n (runs.val.drop i.val)) :
+    evaluation.sorting.merge_run sorting runs i ⦃ r => ∃ next,
+      IsRun number middle next r.val ∧ Runs number next n (runs.val.drop (i.val + 2)) ⦄ := by
+  unfold evaluation.sorting.merge_run
+  dsimp only
+  step as ⟨left, hleft⟩
+  rw [List.drop_eq_getElem_cons hi] at h
+  cases h with
+  | cons h1 h2 =>
+    split_ifs with hone
+    · have hlast : i.val + 1 = runs.val.length := by scalar_tac
+      step as ⟨v, hv⟩
+      simp only [lift, bind_ok]
+      rw [List.drop_eq_nil_of_le (by omega)] at h2
+      rw [List.drop_eq_nil_of_le (by omega)]
+      cases h2
+      refine spec_mono (merge_two_spec hs hcap (alloc.vec.Vec.deref v) _
+        (by rw [deref_val, hv]; exact h1) empty_run (Nat.le_refl _)) fun r hr => ⟨_, hr, .nil⟩
+    · have hmore : i.val + 1 < runs.val.length := by scalar_tac
+      step as ⟨v, hv⟩
+      step as ⟨i3, hi3⟩
+      step as ⟨v1, hv1⟩
+      rw [List.drop_eq_getElem_cons hmore] at h2
+      cases h2 with
+      | cons h3 h4 =>
+        refine spec_mono (merge_two_spec hs hcap (alloc.vec.Vec.deref v) (alloc.vec.Vec.deref v1)
+          (by rw [deref_val, hv]; exact h1) (by rw [deref_val, hv1]; simpa [hi3] using h3)
+          h4.le) fun r hr => ⟨_, hr, h4⟩
+
+theorem merge_runs_spec {sorting : evaluation.sorting.Sorting} {number : Nat → ℚ} {n : Nat}
+    (hs : Sorts sorting number n) (hcap : n ≤ Usize.max) (runs : Slice (alloc.vec.Vec Usize))
+    (h : Runs number 0 n runs.val) :
+    evaluation.sorting.merge_runs sorting runs ⦃ r => Runs number 0 n r.val ∧
+      2 * r.val.length ≤ runs.val.length + 1 ⦄ := by
+  unfold evaluation.sorting.merge_runs evaluation.sorting.merge_runs_loop
+  apply loop.spec_decr_nat
+    (measure := fun (q : alloc.vec.Vec (alloc.vec.Vec Usize) × Usize) =>
+      runs.val.length - q.2.val)
+    (inv := fun q => q.2.val ≤ runs.val.length ∧
+      (2 * q.1.val.length = q.2.val ∨
+        (q.2.val = runs.val.length ∧ 2 * q.1.val.length = runs.val.length + 1)) ∧
+      ∃ middle, Runs number 0 middle q.1.val ∧ Runs number middle n (runs.val.drop q.2.val))
+  · rintro ⟨merged, i⟩ ⟨hi, hl, middle, hm, hrest⟩
+    simp only at hi hl hm hrest
+    unfold evaluation.sorting.merge_runs_loop.body
+    dsimp only
+    split_ifs with hc
+    · have hlt : i.val < runs.val.length := by scalar_tac
+      step with merge_run_spec hs hcap runs i hlt hrest as ⟨run, next, hrun, hnext⟩
+      have hroom : merged.val.length < Usize.max := by scalar_tac
+      step with pushed_spec merged run hroom as ⟨merged', hmerged⟩
+      unfold evaluation.sorting.after_two
+      step as ⟨left, hleft⟩
+      split_ifs with htwo
+      · simp only [bind_ok, spec_ok]
+        have hle : runs.val.length ≤ i.val + 2 := by scalar_tac
+        have hlm : merged'.val.length = merged.val.length + 1 := by simp [hmerged]
+        refine ⟨by simp, ?_, ⟨next, ?_, ?_⟩, ?_⟩
+        · have hrl : (Slice.len runs).val = runs.val.length := by simp
           omega
-        rw [hsplit, ← List.range'_append_1]
-        have : low.val + (middle.val - low.val) = middle.val := by omega
-        rw [this]
+        · rw [hmerged]; exact hm.snoc hrun
+        · rw [List.drop_eq_nil_of_le hle] at hnext
+          rw [List.drop_eq_nil_of_le (by simp)]
+          exact hnext
+        · have hrl : (Slice.len runs).val = runs.val.length := by simp
+          omega
+      · step as ⟨i', hi'⟩
+        have hlm : merged'.val.length = merged.val.length + 1 := by simp [hmerged]
+        refine ⟨by scalar_tac, ?_, ⟨next, ?_, ?_⟩, by scalar_tac⟩
+        · left
+          omega
+        · rw [hmerged]; exact hm.snoc hrun
+        · rw [hi']; exact hnext
+    · simp only [spec_ok]
+      have : i.val = runs.val.length := by scalar_tac
+      rw [List.drop_eq_nil_of_le (by omega)] at hrest
+      cases hrest
+      exact ⟨hm, by omega⟩
+  · exact ⟨by simp, by simp, 0, by simpa using Runs.nil, by simpa using h⟩
 
 /-- The indices of what is sorted, in order. -/
 theorem sort_spec {sorting : evaluation.sorting.Sorting} {number : Nat → ℚ} {n : Nat}
@@ -1008,15 +1118,43 @@ theorem sort_spec {sorting : evaluation.sorting.Sorting} {number : Nat → ℚ} 
   unfold evaluation.sorting.sort_indices
   have hcount := hs.count
   step with hcount as ⟨c, hc⟩
-  split_ifs with h
-  · have hz : n = 0 := by scalar_tac
-    simp [hz]
-  · have hpos : 0 < n := by scalar_tac
-    refine spec_mono (sort_between_spec hs 0#usize c (by simp; omega) (by omega) hcap)
-      fun r hr => ?_
-    refine ⟨?_, hr.2⟩
-    have := hr.1
-    simpa [List.range_eq_range', hc] using this
+  step with single_runs_spec number c as ⟨runs, hruns⟩
+  rw [hc] at hruns
+  have hloop : evaluation.sorting.sort_indices_loop sorting runs ⦃ r =>
+      Runs number 0 n r.val ∧ r.val.length ≤ 1 ⦄ := by
+    unfold evaluation.sorting.sort_indices_loop
+    apply loop.spec_decr_nat
+      (measure := fun (q : alloc.vec.Vec (alloc.vec.Vec Usize)) => q.val.length)
+      (inv := fun q => Runs number 0 n q.val)
+    · intro q hq
+      unfold evaluation.sorting.sort_indices_loop.body
+      dsimp only
+      split_ifs with hc
+      · step with merge_runs_spec hs hcap (alloc.vec.Vec.deref q) (by rw [deref_val]; exact hq)
+          as ⟨q', hq', hlen⟩
+        rw [deref_val] at hlen
+        exact ⟨hq', by scalar_tac⟩
+      · simp only [spec_ok]
+        exact ⟨hq, by scalar_tac⟩
+    · exact hruns
+  step with hloop as ⟨r, hr, hlen⟩
+  split_ifs with hone
+  · step as ⟨v, hv⟩
+    simp only [lift, bind_ok]
+    obtain ⟨x, hx⟩ : ∃ x, r.val = [x] := List.length_eq_one_iff.mp (by scalar_tac)
+    have hvx : v = x := by rw [hv]; simp [hx]
+    rw [hx] at hr
+    cases hr with
+    | cons h1 h2 =>
+      cases h2
+      refine spec_mono (merge_two_spec hs hcap (alloc.vec.Vec.deref v) _
+        (by rw [deref_val, hvx]; exact h1) empty_run (Nat.le_refl _)) fun r hr => ?_
+      exact ⟨by simpa [List.range_eq_range'] using hr.perm, hr.earlier⟩
+  · simp only [spec_ok]
+    have hnil : r.val = [] := List.length_eq_zero_iff.mp (by scalar_tac)
+    rw [hnil] at hr
+    cases hr
+    simp
 
 /-- The order in which the elements come. -/
 theorem sort_indices_spec (descending : Bool) (keys : Slice Value) (hk : SortKeys keys.val)

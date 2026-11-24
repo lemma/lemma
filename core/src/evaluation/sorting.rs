@@ -92,23 +92,55 @@ fn merge(sorting: Sorting, left: &[usize], right: &[usize]) -> Vec<usize> {
     merging.indices
 }
 
-/// The sorted indices from one up to another.
-fn sort_between(sorting: Sorting, low: usize, high: usize) -> Vec<usize> {
-    if high - low == 1 {
-        pushed(Vec::new(), low)
+/// Every index by itself.
+fn single_runs(count: usize) -> Vec<Vec<usize>> {
+    let mut runs = Vec::new();
+    let mut i = 0;
+    while i < count {
+        runs = pushed(runs, pushed(Vec::new(), i));
+        i += 1;
+    }
+    runs
+}
+
+/// The merge of a run and the next, or the last run when there is none.
+fn merge_run(sorting: Sorting, runs: &[Vec<usize>], i: usize) -> Vec<usize> {
+    if runs.len() - i == 1 {
+        merge(sorting, &runs[i], &[])
     } else {
-        let middle = low + (high - low) / 2;
-        let left = sort_between(sorting, low, middle);
-        let right = sort_between(sorting, middle, high);
-        merge(sorting, &left, &right)
+        merge(sorting, &runs[i], &runs[i + 1])
+    }
+}
+
+/// The runs, every two of them merged.
+fn merge_runs(sorting: Sorting, runs: &[Vec<usize>]) -> Vec<Vec<usize>> {
+    let mut merged = Vec::new();
+    let mut i = 0;
+    while i < runs.len() {
+        merged = pushed(merged, merge_run(sorting, runs, i));
+        i = after_two(runs.len(), i);
+    }
+    merged
+}
+
+/// The next but one, up to a count.
+fn after_two(count: usize, i: usize) -> usize {
+    if count - i <= 2 {
+        count
+    } else {
+        i + 2
     }
 }
 
 /// The indices of what is sorted, in order, those of equal keys ascending.
 pub fn sort_indices(sorting: Sorting) -> Vec<usize> {
-    if count(sorting) == 0 {
-        Vec::new()
+    let mut runs = single_runs(count(sorting));
+    while runs.len() > 1 {
+        runs = merge_runs(sorting, &runs);
+    }
+    if runs.len() == 1 {
+        merge(sorting, &runs[0], &[])
     } else {
-        sort_between(sorting, 0, count(sorting))
+        Vec::new()
     }
 }

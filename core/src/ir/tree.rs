@@ -1,4 +1,7 @@
 //! The IR as a tree (`CORE.md` 5): what a front end gives.
+//!
+//! A tree is its terms in postfix order: the parts of a term are the trees right before it. So
+//! nothing here contains itself, and nothing that builds a tree, reads it or drops it calls itself.
 
 use crate::ir::program::{Operator, Ty, VetoKind};
 use crate::math::rationals::Rational;
@@ -9,39 +12,36 @@ pub struct Term {
     pub form: Form,
 }
 
-/// A branch of a choice: a condition and the body it selects (5.2).
-pub struct Branch {
-    pub condition: Term,
-    pub body: Term,
-}
-
-/// What a term is (5.2).
+/// What a term is, with the number of its parts where that differs (5.2).
 pub enum Form {
     Boolean(bool),
     Number(Rational),
     /// A read of a field: a parameter, or after the parameters a result.
     Read(usize),
-    Primitive(Operator, Vec<Term>),
-    /// `or` with `true` absorbing, `and` with `false`.
-    Junction(bool, Vec<Term>),
-    Choose(Box<Term>, Vec<Branch>),
+    /// Of so many operands.
+    Primitive(Operator, usize),
+    /// `or` with `true` absorbing, `and` with `false`, of so many operands.
+    Junction(bool, usize),
+    /// The default, then so many branches: a condition and a body each.
+    Choose(usize),
     /// A veto with its message.
     Veto(VetoKind, usize),
-    Probe(Box<Term>),
+    /// Of one operand.
+    Probe,
 }
 
 /// A parameter of a definition (5.1).
 pub struct Parameter {
     pub label: usize,
     pub declared: Ty,
-    pub default: Option<Term>,
+    pub default: Option<Vec<Term>>,
 }
 
 /// A result of a definition (5.1).
 pub struct Outlet {
     pub label: usize,
     pub declared: Ty,
-    pub body: Term,
+    pub body: Vec<Term>,
 }
 
 /// A definition (5.1).

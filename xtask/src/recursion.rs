@@ -1,4 +1,4 @@
-//! **`recursion-check`:** fails when a function in the engine, lsp or cli sources can reach itself.
+//! **`recursion-check`:** fails when a function in the engine, lsp, cli or core sources can reach itself.
 //!
 //! Name-resolved over-approximation of the call graph. Calls on receivers of unknown type,
 //! closures, trait objects and function pointers are not followed, so a clean scan is
@@ -16,6 +16,7 @@ const SCAN_ROOTS: &[&str] = &[
     "cli/src",
     "engine/packages/hex/native/lemma_hex/src",
     "openapi/src",
+    "core/src",
 ];
 
 pub fn run(workspace: &Path) -> Result<(), String> {

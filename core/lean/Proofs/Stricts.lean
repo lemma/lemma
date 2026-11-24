@@ -273,7 +273,17 @@ theorem subtype_self (T : Ty) : Specification.Subtype T T := by
       cases x with
       | Measure m => exact .range (.measure (measureFits_self m))
       | _ => exact .range (by constructor)
+    | Index x => exact .index ⟨le_refl _, fun _ hd => hd, rfl⟩
     | _ => constructor
+
+/-- Only the last part of the keys of an index type is of ranges. -/
+theorem rangeLast_of {p : Program} (h : ∀ site, failing p site = none) {e : Usize} {n : Node}
+    {x : IndexType} (hn : p.terms.val[e.val]? = some n) (hx : IsIndex n.ty x) :
+    RangeLast x.key.val := by
+  obtain ⟨-, -, hformed, -⟩ := premises_term h hn
+  unfold WellFormedType at hformed
+  rw [hx.2] at hformed
+  exact keyIn_rangeLast hformed.2
 
 /-- The type of a part of a term has no lists that are too long. -/
 theorem At.lengths (h : At plan request owners pending t place frame node scope) {a : Usize}

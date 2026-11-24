@@ -361,6 +361,71 @@ theorem base_end_fits_spec (a : Base) (b : EndType) :
     exact spec_mono (is_end_kind_spec b _) fun r hr => hr.trans (base_kind_fits _ _ _ rfl)
   | _ => cases b <;> simp [endBase] <;> intro h <;> cases h
 
+/-- Two slices whose elements are the same at every index are equal. -/
+theorem ext_range {T : Type} {a b : List T} (h : a.length = b.length) :
+    (∀ i, i < a.length → a[i]? = b[i]?) ↔ a = b := by
+  constructor
+  · intro hi
+    refine List.ext_getElem? fun i => ?_
+    rcases Nat.lt_or_ge i a.length with hl | hl
+    · exact hi i hl
+    · rw [List.getElem?_eq_none hl, List.getElem?_eq_none (by omega)]
+  · rintro rfl i _
+    rfl
+
+theorem same_key_kind_spec (a b : KeyKind) :
+    types.same_key_kind a b ⦃ r => r = true ↔ a = b ⦄ := by
+  unfold types.same_key_kind
+  cases a <;> cases b <;> simp
+
+theorem same_key_parts_spec (a b : Slice KeyPart) (h : a.val.length = b.val.length) :
+    types.same_key_parts a b ⦃ r => r = true ↔ a.val = b.val ⦄ := by
+  unfold types.same_key_parts types.same_key_parts_loop
+  refine spec_mono (all_loop_spec (Slice.len a) (types.same_key_part a b)
+    (P := fun i => a.val[i]? = b.val[i]?) (fun i hi => ?_) (types.same_key_parts_loop.body a b)
+    fun _ _ => rfl) fun r hr => ?_
+  · have ha : i.val < a.val.length := by scalar_tac
+    have hb : i.val < b.val.length := by omega
+    unfold types.same_key_part
+    step as ⟨x, hx⟩
+    step as ⟨y, hy⟩
+    rw [List.getElem?_eq_getElem ha, List.getElem?_eq_getElem hb, ← hx, ← hy]
+    have hxy : x = y ↔ x.kind = y.kind ∧ x.range = y.range := by
+      cases x; cases y; simp
+    rw [Option.some.injEq, hxy]
+    exact and_spec (same_key_kind_spec x.kind y.kind) fun _ => by simp
+  · rw [hr, ← ext_range h]
+    simp
+
+theorem key_fits_spec (a b : IndexType) :
+    types.key_fits a b ⦃ r => r = true ↔ KeyFits a b ⦄ := by
+  unfold types.key_fits KeyFits
+  have h1 := is_subset_spec (alloc.vec.Vec.deref a.definitions) (alloc.vec.Vec.deref b.definitions)
+  rw [deref_val, deref_val] at h1
+  refine and_spec h1 fun _ => ?_
+  simp only
+  split_ifs with h
+  · have hl : a.key.val.length = b.key.val.length := by scalar_tac
+    have h2 := same_key_parts_spec (alloc.vec.Vec.deref a.key) (alloc.vec.Vec.deref b.key)
+      (by simpa using hl)
+    rwa [deref_val, deref_val] at h2
+  · have hl : ¬ a.key.val = b.key.val := by
+      intro he
+      have := congrArg List.length he
+      scalar_tac
+    simp [hl]
+
+theorem index_fits_spec (a b : IndexType) :
+    types.index_fits a b ⦃ r => r = true ↔ IndexFits a b ⦄ := by
+  unfold types.index_fits IndexFits
+  have h : a.length ≤ b.length ↔ a.length.val ≤ b.length.val := by scalar_tac
+  split_ifs with hl
+  · refine spec_mono (key_fits_spec a b) fun r hr => ?_
+    rw [hr]
+    exact ⟨fun hk => ⟨h.mp hl, hk⟩, And.right⟩
+  · simp only [spec_ok, Bool.false_eq_true, false_iff]
+    exact fun hk => hl (h.mpr hk.1)
+
 @[step]
 theorem base_fits_spec (a b : Base) : types.base_fits a b ⦃ r => r = true ↔ BaseFits a b ⦄ := by
   unfold types.base_fits
@@ -382,6 +447,14 @@ theorem base_fits_spec (a b : Base) : types.base_fits a b ⦃ r => r = true ↔ 
       refine spec_mono (end_fits_spec x y) fun r hr => ?_
       rw [hr]
       exact ⟨.range, fun h => by cases h; assumption⟩
+    | _ => simp; intro h; cases h
+  | Index x =>
+    unfold types.index_base_fits
+    cases b with
+    | Index y =>
+      refine spec_mono (index_fits_spec x y) fun r hr => ?_
+      rw [hr]
+      exact ⟨.index, fun h => by cases h; assumption⟩
     | _ => simp; intro h; cases h
   | _ =>
     refine spec_mono (is_kind_spec b _) fun r hr => ?_
@@ -992,6 +1065,46 @@ theorem is_measure_within_spec {p : Program} {scope : Usize} {w : types.Within}
     obtain ⟨u, hu⟩ := List.exists_mem_of_ne_nil _ h1
     exact h2 u hu rfl
 
+/-- 4.3: the key of an index type is well formed. -/
+theorem is_key_within_spec {p : Program} {families : Slice Family} (h : families.val = p.families.val)
+    (key : Slice KeyPart) :
+    types.is_key_within families key ⦃ r => r = true ↔ KeyIn p key.val ⦄ := by
+  unfold types.is_key_within types.is_key_within_loop
+  refine spec_mono (all_loop_spec (Slice.len key) (types.key_part_within families key)
+    (P := fun i => ∀ part, key.val[i]? = some part →
+      (∀ family, part.kind = .Measure family → family.val < p.families.val.length) ∧
+      (part.range = true → i + 1 = key.val.length)) (fun i hi => ?_)
+    (types.is_key_within_loop.body families key) fun _ _ => rfl) fun r hr => ?_
+  · have hk : i.val < key.val.length := by scalar_tac
+    unfold types.key_part_within
+    step as ⟨x, hx⟩
+    have hkind : types.is_kind_within families x.kind ⦃ r => r = true ↔
+        ∀ family, x.kind = .Measure family → family.val < p.families.val.length ⦄ := by
+      unfold types.is_kind_within
+      cases x.kind with
+      | Measure f =>
+        simp only [spec_ok, KeyKind.Measure.injEq, forall_eq', ← h]
+        simp
+      | _ => simp
+    rw [List.getElem?_eq_getElem hk, ← hx]
+    simp only [Option.some.injEq, forall_eq']
+    refine and_spec hkind fun _ => ?_
+    cases hr : x.range with
+    | false => simp
+    | true =>
+      simp only [ite_true]
+      step as ⟨j, hj⟩
+      simp only [decide_eq_true_eq]
+      constructor <;> intro h <;> scalar_tac
+  · rw [hr]
+    unfold KeyIn
+    constructor
+    · intro h i part hp
+      have hl := (List.getElem?_eq_some_iff.mp hp).1
+      exact h i (by simpa using hl) part hp
+    · intro h i _ part hp
+      exact h i part hp
+
 /-- 4.3: the type is well formed in a scope. -/
 theorem is_well_formed_spec {p : Program} {scope : Usize} {w : types.Within}
     (h : IsWithin p scope w) (T : Ty) :
@@ -1021,6 +1134,134 @@ theorem is_well_formed_spec {p : Program} {scope : Usize} {w : types.Within}
     cases x with
     | Measure m => exact is_measure_within_spec h m
     | _ => simp
+  | Index x =>
+    simp only
+    step with alloc.vec.Vec.is_empty.spec as ⟨b, hb⟩
+    cases b with
+    | true =>
+      have : x.definitions.val = [] := by simpa using hb
+      simp [this]
+    | false =>
+      have hne : x.definitions.val ≠ [] := by simpa using hb
+      simp only [Bool.false_eq_true, ite_false]
+      have h1 := are_below_spec (alloc.vec.Vec.deref x.definitions) w.count
+      have h2 := is_key_within_spec h.families (alloc.vec.Vec.deref x.key)
+      rw [deref_val, h.count] at h1
+      rw [deref_val] at h2
+      refine spec_mono (and_spec h1 fun _ => h2) fun r hr => ?_
+      rw [hr]
+      simp [hne]
   | _ => simp
+
+/-! ## Indices (4.1) -/
+
+theorem index_base_spec (b : Base) :
+    types.index_base b ⦃ r => ∀ x, r = some x ↔ b = .Index x ⦄ := by
+  cases b <;> simp [types.index_base]
+
+/-- The type is of indices. -/
+theorem index_of_spec (T : Ty) : types.index_of T ⦃ r => ∀ x, r = some x ↔ IsIndex T x ⦄ := by
+  unfold types.index_of IsIndex
+  cases T.list with
+  | some n => simp
+  | none =>
+    simp only [true_and]
+    exact index_base_spec T.base
+
+/-- The type is of indices of one row. -/
+theorem is_entry_spec (T : Ty) :
+    types.is_entry T ⦃ r => r = true ↔ ∃ x, IsIndex T x ∧ x.length.val ≤ 1 ⦄ := by
+  unfold types.is_entry
+  have hi := index_of_spec T
+  step with hi as ⟨o, ho⟩
+  cases o with
+  | none =>
+    simp only [spec_ok, Bool.false_eq_true, false_iff, not_exists, not_and]
+    intro x hx
+    exact absurd ((ho x).mpr hx) (by simp)
+  | some x =>
+    have hx : IsIndex T x := (ho x).mp rfl
+    simp only [spec_ok, decide_eq_true_eq]
+    constructor
+    · intro h
+      exact ⟨x, hx, by scalar_tac⟩
+    · rintro ⟨y, hy, h⟩
+      obtain rfl : y = x := (Option.some.inj ((ho y).mpr hy)).symm
+      scalar_tac
+
+@[step]
+theorem has_index_spec (T : Ty) :
+    types.has_index T ⦃ r => r = true ↔ ∃ x, T.base = .Index x ⦄ := by
+  unfold types.has_index
+  cases T.base <;> simp [types.index_base]
+
+theorem is_key_kind_spec (o : Option KeyKind) (k : KeyKind) :
+    types.is_key_kind o k ⦃ r => r = true ↔ o = some k ⦄ := by
+  unfold types.is_key_kind
+  cases o with
+  | none => simp
+  | some a => simpa using same_key_kind_spec a k
+
+theorem base_key_spec (b : Base) : types.base_key b = ok (keyKind b) := by
+  cases b <;> rfl
+
+theorem end_key_spec (x : EndType) :
+    types.end_key x ⦃ r => keyKind (endBase x) = some r ⦄ := by
+  cases x <;> simp [types.end_key, keyKind, endBase]
+
+/-- 6.3: the values of the type match parts of keys. -/
+theorem is_key_value_spec (T : Ty) (part : KeyPart) :
+    types.is_key_value T part ⦃ r => r = true ↔ KeyValueType T part ⦄ := by
+  unfold types.is_key_value KeyValueType
+  simp only [isNone_iff]
+  refine guard_spec fun _ => ?_
+  rw [base_key_spec, Std.bind_ok]
+  exact is_key_kind_spec _ _
+
+/-- 6.3: the values of the type are parts of keys. -/
+theorem is_key_part_spec (T : Ty) (part : KeyPart) :
+    types.is_key_part T part ⦃ r => r = true ↔ KeyPartType T part ⦄ := by
+  unfold types.is_key_part KeyPartType
+  split_ifs with h
+  · unfold types.is_range_key
+    have he := ends_of_spec T
+    step with he as ⟨o, ho⟩
+    cases o with
+    | none =>
+      simp only [spec_ok, Bool.false_eq_true, false_iff, not_exists, not_and]
+      intro x hx
+      exact absurd ((ho x).mpr hx) (by simp)
+    | some x =>
+      have hx : IsRange T x := (ho x).mp rfl
+      have hk := end_key_spec x
+      step with hk as ⟨k, hk⟩
+      refine spec_mono (same_key_kind_spec k part.kind) fun r hr => ?_
+      rw [hr]
+      constructor
+      · rintro rfl
+        exact ⟨x, hx, hk⟩
+      · rintro ⟨y, hy, hk'⟩
+        have : y = x := by
+          have := (ho y).mpr hy
+          exact (Option.some.inj this).symm
+        subst this
+        rw [hk] at hk'
+        exact Option.some.inj hk'
+  · exact is_key_value_spec T part
+
+/-- The type is of instances of all the definitions. -/
+theorem is_instances_spec (T : Ty) (ds : alloc.vec.Vec Usize) :
+    types.is_instances T (alloc.vec.Vec.deref ds)
+      ⦃ r => r = true ↔ T.list = none ∧ BaseFits (.Instance ds) T.base ⦄ := by
+  unfold types.is_instances
+  simp only [isNone_iff]
+  refine guard_spec fun _ => ?_
+  unfold types.instance_fits
+  cases T.base with
+  | Instance es =>
+    step as ⟨r, hr⟩
+    rw [hr, deref_val, deref_val]
+    exact ⟨.instance', fun h => by cases h; assumption⟩
+  | _ => simp; intro h; cases h
 
 end Lemma.Proofs

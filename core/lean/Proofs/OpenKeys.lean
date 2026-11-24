@@ -56,6 +56,21 @@ theorem sortOut_unnamed {descending : Bool} {es : List Thunk} {vs : List Val} :
   · exact nofun
   · exact .value
 
+theorem uniqueOut_unnamed {vs : List Val} : Unnamed (uniqueOut vs) := by
+  unfold uniqueOut
+  dsimp only
+  split_ifs
+  · exact nofun
+  · exact .value
+
+theorem indexOut_unnamed {vs : List Val} : Unnamed (indexOut vs) := by
+  unfold indexOut
+  dsimp only
+  split_ifs
+  · exact nofun
+  · exact .value
+  · exact nofun
+
 theorem productOut_unnamed {kind : Amount} {vs : List Val} :
     Unnamed (if vs = [] then .veto (.computation .ListEmpty)
       else foldOut .Multiply (amount kind 1) vs) := by
@@ -365,6 +380,8 @@ theorem eachOf_keyed {frame : Usize} {op : ListOperator} {es : List Thunk} {ks :
   · exact junctionOf_keyed h
   · exact sum_keyed h
   · exact places_keyed (fun _ => productOut_unnamed) h
+  · exact places_keyed (fun _ => uniqueOut_unnamed) h
+  · exact places_keyed (fun _ => indexOut_unnamed) h
 
 theorem each_keyed {each : Each} (hr : EachRule frames α place each a reads)
     (h : ReadsKeyed S α reads) : Keyed S a := by

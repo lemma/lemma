@@ -2,7 +2,8 @@
 
 use crate::operators::Kind;
 use crate::programs::{
-    Base, Declarer, EndType, Family, FamilyKind, MeasureType, Owned, Path, Root, Scale, Ty, Unit,
+    Base, Declarer, EndType, Family, FamilyKind, IndexType, KeyKind, KeyPart, MeasureType, Owned,
+    Path, Root, Scale, Ty, Unit,
 };
 
 fn is_at(definitions: &[usize], d: usize, i: usize) -> bool {
@@ -54,7 +55,165 @@ fn base_fits(a: &Base, b: &Base) -> bool {
         Base::Date => is_kind(b, Kind::Date),
         Base::Time => is_kind(b, Kind::Time),
         Base::Range(end) => range_fits(end, b),
+        Base::Index(index) => index_base_fits(index, b),
     }
+}
+
+fn same_key_kind(a: KeyKind, b: KeyKind) -> bool {
+    match (a, b) {
+        (KeyKind::Boolean, KeyKind::Boolean) => true,
+        (KeyKind::Number, KeyKind::Number) => true,
+        (KeyKind::Ratio, KeyKind::Ratio) => true,
+        (KeyKind::Text, KeyKind::Text) => true,
+        (KeyKind::Date, KeyKind::Date) => true,
+        (KeyKind::Time, KeyKind::Time) => true,
+        (KeyKind::Measure(a), KeyKind::Measure(b)) => a == b,
+        (KeyKind::Boolean, _) => false,
+        (KeyKind::Number, _) => false,
+        (KeyKind::Ratio, _) => false,
+        (KeyKind::Text, _) => false,
+        (KeyKind::Date, _) => false,
+        (KeyKind::Time, _) => false,
+        (KeyKind::Measure(_), _) => false,
+    }
+}
+
+fn same_key_part(a: &[KeyPart], b: &[KeyPart], i: usize) -> bool {
+    same_key_kind(a[i].kind, b[i].kind) && a[i].range == b[i].range
+}
+
+fn same_key_parts(a: &[KeyPart], b: &[KeyPart]) -> bool {
+    let mut all = true;
+    let mut i = 0;
+    while i < a.len() && all {
+        all = same_key_part(a, b, i);
+        i += 1;
+    }
+    all
+}
+
+/// The rows and the keys of the first type fit those of the second.
+pub fn key_fits(a: &IndexType, b: &IndexType) -> bool {
+    is_subset(&a.definitions, &b.definitions)
+        && a.key.len() == b.key.len()
+        && same_key_parts(&a.key, &b.key)
+}
+
+fn index_fits(a: &IndexType, b: &IndexType) -> bool {
+    a.length <= b.length && key_fits(a, b)
+}
+
+fn index_base_fits(a: &IndexType, b: &Base) -> bool {
+    match b {
+        Base::Index(b) => index_fits(a, b),
+        _ => false,
+    }
+}
+
+fn index_base(base: &Base) -> Option<&IndexType> {
+    match base {
+        Base::Index(index) => Some(index),
+        _ => None,
+    }
+}
+
+/// The index type of a type that is of no lists.
+pub fn index_of(ty: &Ty) -> Option<&IndexType> {
+    match ty.list {
+        None => index_base(&ty.base),
+        Some(_) => None,
+    }
+}
+
+/// The type is of indices of one row.
+pub fn is_entry(ty: &Ty) -> bool {
+    match index_of(ty) {
+        None => false,
+        Some(index) => index.length <= 1,
+    }
+}
+
+/// The type is of indices, or of lists of them.
+pub fn has_index(ty: &Ty) -> bool {
+    index_base(&ty.base).is_some()
+}
+
+/// The kind of the parts of keys that the values of a type are.
+fn base_key(base: &Base) -> Option<KeyKind> {
+    match base {
+        Base::Boolean => Some(KeyKind::Boolean),
+        Base::Number => Some(KeyKind::Number),
+        Base::Ratio => Some(KeyKind::Ratio),
+        Base::Text => Some(KeyKind::Text),
+        Base::Date => Some(KeyKind::Date),
+        Base::Time => Some(KeyKind::Time),
+        Base::Measure(m) => Some(KeyKind::Measure(m.family)),
+        Base::Instance(_) => None,
+        Base::Row(_) => None,
+        Base::Range(_) => None,
+        Base::Index(_) => None,
+    }
+}
+
+/// The kind of the parts of keys that the ends of a range are.
+fn end_key(end: &EndType) -> KeyKind {
+    match end {
+        EndType::Number => KeyKind::Number,
+        EndType::Ratio => KeyKind::Ratio,
+        EndType::Date => KeyKind::Date,
+        EndType::Time => KeyKind::Time,
+        EndType::Measure(m) => KeyKind::Measure(m.family),
+    }
+}
+
+fn is_key_kind(kind: Option<KeyKind>, other: KeyKind) -> bool {
+    match kind {
+        None => false,
+        Some(kind) => same_key_kind(kind, other),
+    }
+}
+
+/// The values of the type match parts of keys of the type (6.3, `lookup`).
+pub fn is_key_value(ty: &Ty, part: KeyPart) -> bool {
+    ty.list.is_none() && is_key_kind(base_key(&ty.base), part.kind)
+}
+
+fn is_range_key(ty: &Ty, kind: KeyKind) -> bool {
+    match ends_of(ty) {
+        None => false,
+        Some(end) => same_key_kind(end_key(end), kind),
+    }
+}
+
+/// The values of the type are parts of keys of the type (6.3, `entry`).
+pub fn is_key_part(ty: &Ty, part: KeyPart) -> bool {
+    if part.range {
+        is_range_key(ty, part.kind)
+    } else {
+        is_key_value(ty, part)
+    }
+}
+
+fn key_part_within(families: &[Family], key: &[KeyPart], i: usize) -> bool {
+    is_kind_within(families, key[i].kind) && (!key[i].range || i + 1 == key.len())
+}
+
+fn is_kind_within(families: &[Family], kind: KeyKind) -> bool {
+    match kind {
+        KeyKind::Measure(family) => family < families.len(),
+        _ => true,
+    }
+}
+
+/// Only the last part of a key is of ranges.
+fn is_key_within(families: &[Family], key: &[KeyPart]) -> bool {
+    let mut all = true;
+    let mut i = 0;
+    while i < key.len() && all {
+        all = key_part_within(families, key, i);
+        i += 1;
+    }
+    all
 }
 
 fn range_fits(a: &EndType, b: &Base) -> bool {
@@ -403,6 +562,7 @@ fn base_kind(base: &Base) -> Option<Kind> {
         Base::Date => Some(Kind::Date),
         Base::Time => Some(Kind::Time),
         Base::Range(_) => None,
+        Base::Index(_) => None,
     }
 }
 
@@ -429,7 +589,7 @@ fn is_item_base(base: &Base) -> bool {
     !matches!(base, Base::Instance(_) | Base::Row(_))
 }
 
-/// The elements of a list type are booleans, scalars, measures or ranges.
+/// The elements of a list type are no instances. No parameter has indices (6.4).
 pub fn has_item_elements(ty: &Ty) -> bool {
     ty.list.is_some() && is_item_base(&ty.base)
 }
@@ -454,6 +614,11 @@ fn base_has(base: &Base, definition: usize) -> bool {
 /// The type is of instances of some of the definitions.
 pub fn is_instance_of(ty: &Ty, definitions: &[usize]) -> bool {
     ty.list.is_none() && base_within(&ty.base, definitions)
+}
+
+/// The type is of instances of all the definitions, at least.
+pub fn is_instances(ty: &Ty, definitions: &[usize]) -> bool {
+    ty.list.is_none() && instance_fits(definitions, &ty.base)
 }
 
 fn base_within(base: &Base, definitions: &[usize]) -> bool {
@@ -688,6 +853,11 @@ pub fn is_well_formed(ty: &Ty, within: Within) -> bool {
         Base::Row(d) => is_definition(within.definition, *d),
         Base::Measure(m) => is_measure_within(within, m),
         Base::Range(end) => is_end_within(within, end),
+        Base::Index(index) => {
+            !index.definitions.is_empty()
+                && are_below(&index.definitions, within.count)
+                && is_key_within(within.families, &index.key)
+        }
         _ => true,
     }
 }

@@ -254,6 +254,9 @@ theorem baseFits_trans {a b c : Base} (h : BaseFits a b) (h' : BaseFits b c) : B
   | time => exact h'
   | range he => cases h' with
     | range he' => exact .range (endFits_trans he he')
+  | index hx => cases h' with
+    | index hx' => exact .index ⟨hx.1.trans hx'.1, fun d hd => hx'.2.1 d (hx.2.1 d hd),
+        hx.2.2.trans hx'.2.2⟩
 
 theorem baseWithin_trans {a b c : Base} (h : BaseWithin a b) (h' : BaseWithin b c) :
     BaseWithin a c := by
@@ -282,6 +285,19 @@ theorem baseWithin_trans {a b c : Base} (h : BaseWithin a b) (h' : BaseWithin b 
             (ownedWithin_trans ho (ownedFits_within hm.2))
     | range hf' ho' => exact .range (unitsFit_trans hf hf') (ownedWithin_trans ho ho')
 
+theorem _root_.Lemma.Specification.IndexIs.lift {p : Program} {frames : List Frame}
+    {x : answers.Index} {T T' : IndexType} (h : IndexIs p frames x T) (hs : IndexFits T T') :
+    IndexIs p frames x T' where
+  length := h.length.trans hs.1
+  rows e he := by
+    obtain ⟨frame, d, h1, h2, h3⟩ := h.rows e he
+    exact ⟨frame, d, h1, h2, hs.2.1 d h3⟩
+  keys e he := hs.2.2 ▸ h.keys e he
+  positions := h.positions
+  comparable := h.comparable
+  distinct := h.distinct
+  ascending := h.ascending
+
 /-- A value of a type is one of a greater type, read elsewhere: in the same instance, or at a type
 without rows. -/
 theorem _root_.Lemma.Specification.ItemIs.lift {p : Program} {frames : List Frame} {i i' : Nat} {v : Item} {T T' : Base}
@@ -308,6 +324,8 @@ theorem _root_.Lemma.Specification.ItemIs.lift {p : Program} {frames : List Fram
     | range he =>
       exact .range (ih1 (endBase_fits he) (.inl (endBase_row _)))
         (ih2 (endBase_fits he) (.inl (endBase_row _))) ho
+  | index hx => cases hs with
+    | index hf => exact .index (hx.lift hf)
 
 /-- An end of a range of measures is a measure. -/
 theorem _root_.Lemma.Specification.ItemIs.end_measure {p : Program} {frames : List Frame} {i : Nat} {e : End}
@@ -458,6 +476,10 @@ theorem _root_.Lemma.Specification.ItemIs.extend {p : Program} {frames : List Fr
   | date hk hv => exact .date hk hv
   | time hk hv => exact .time hk hv
   | range _ _ ho ih1 ih2 => exact .range ih1 ih2 ho
+  | index hx =>
+    refine .index { hx with rows := fun e he => ?_ }
+    obtain ⟨frame, d, h1, h2, h3⟩ := hx.rows e he
+    exact ⟨frame, d, get_extend more h1, h2, h3⟩
 
 theorem _root_.Lemma.Specification.PlaceIs.extend {p : Program} {frames : List Frame} {k : Key} {pl : Place} {T : Base}
     (more : List Frame) (h : PlaceIs p frames k pl T) : PlaceIs p (frames ++ more) k pl T where

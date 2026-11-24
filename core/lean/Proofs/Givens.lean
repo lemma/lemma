@@ -110,7 +110,7 @@ theorem AtParameter.origin
 
 theorem AtParameter.formed
     (h : AtParameter plan request owners pending t place frame node d x definition parameter) :
-    WellFormedType plan.program definition.scope parameter.declared := h.typed.1
+    WellFormedType plan.program definition.scope parameter.declared := h.typed.1.1
 
 /-- 6.2: the owner of a request value, and its units when it has one, are below it. -/
 theorem AtParameter.givenRanked

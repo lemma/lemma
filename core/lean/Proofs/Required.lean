@@ -368,6 +368,8 @@ theorem each_noGiven {e outer : Usize} {scope : Scope} {each : Each}
       rw [he, ht] at hop
       exact scope_noGiven hop.2 _
     · exact primitive_noGiven hps
+    · exact primitive_noGiven hps
+    · exact primitive_noGiven hps
   · rw [h.2]
     exact .cons hl .nil
 

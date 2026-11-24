@@ -38,6 +38,30 @@ pub struct Range {
     pub upper: End,
 }
 
+/// A part of a key (3.1): the base of a value, or of the ends of a range.
+#[derive(Clone)]
+pub enum KeyItem {
+    Boolean(bool),
+    /// The code points of a text.
+    Text(Vec<u32>),
+    End(End),
+    Range(Range),
+}
+
+/// An entry of an index: the instance frame of a row, and its key.
+#[derive(Clone)]
+pub struct KeyEntry {
+    pub row: usize,
+    pub key: Vec<KeyItem>,
+}
+
+/// An index (3.1): its entries, and the positions of the entries in the order of their keys.
+#[derive(Clone)]
+pub struct Index {
+    pub entries: Vec<KeyEntry>,
+    pub order: Vec<usize>,
+}
+
 /// A value that is no list (3.1).
 #[derive(Clone)]
 pub enum Item {
@@ -52,6 +76,7 @@ pub enum Item {
     Date(Date),
     Time(Time),
     Range(Range),
+    Index(Index),
 }
 
 /// An element of a list: a thunk (7.1).
@@ -87,6 +112,8 @@ pub enum Message {
     NoMatch,
     /// "the scale of the unit is not positive" (7.11).
     ScaleNotPositive,
+    /// "duplicate key" (7.10).
+    DuplicateKey,
     /// "the values have no ordering" (3.4).
     NoOrdering,
     /// "the seconds are not a whole number of microseconds" (8.4).

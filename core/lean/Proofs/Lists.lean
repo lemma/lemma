@@ -795,28 +795,33 @@ theorem Merges.next {number : Nat → ℚ} {left right : List Usize} {s s' : lis
     · rw [List.mem_singleton.mp ha]
       exact hxb y hy
 
-theorem merge_next_spec (descending : Bool) (keys : Slice Value) (hk : SortKeys keys.val)
-    {rank : Val → ℚ} (hr : ∀ a ∈ keys.val, ∀ b ∈ keys.val,
-      compareVals (val a) (val b) = some (compare (rank (val a)) (rank (val b))))
+/-- What is sorted is so many, in the order of rational numbers. -/
+structure Sorts (sorting : lists.Sorting) (number : Nat → ℚ) (n : Nat) : Prop where
+  count : lists.count sorting ⦃ r => r.val = n ⦄
+  first : ∀ i j : Usize, i.val < n → j.val < n →
+    lists.is_first sorting i j ⦃ r => r = true ↔ number i.val < number j.val ⦄
+
+theorem merge_next_spec {sorting : lists.Sorting} {number : Nat → ℚ} {n : Nat}
+    (hs : Sorts sorting number n)
     (left right : Slice Usize)
-    (hl : InOrder (numberAt descending rank keys.val) keys.val.length left.val)
-    (hr' : InOrder (numberAt descending rank keys.val) keys.val.length right.val)
+    (hl : InOrder number n left.val)
+    (hr' : InOrder number n right.val)
     (hlr : ∀ a ∈ left.val, ∀ b ∈ right.val, a.val < b.val)
     (hmax : left.val.length + right.val.length ≤ Usize.max) {s : lists.Merging}
-    (h : Merges (numberAt descending rank keys.val) left.val right.val s)
+    (h : Merges number left.val right.val s)
     (hmore : s.left.val < left.val.length ∨ s.right.val < right.val.length) :
-    lists.merge_next descending keys left right s ⦃ s' =>
-      Merges (numberAt descending rank keys.val) left.val right.val s' ∧
+    lists.merge_next sorting left right s ⦃ s' =>
+      Merges number left.val right.val s' ∧
       s'.left.val + s'.right.val = s.left.val + s.right.val + 1 ⦄ := by
   have hlen := h.length
   -- what is taken
-  have hside : lists.takes_left descending keys left right s.left s.right ⦃ b =>
+  have hside : lists.takes_left sorting left right s.left s.right ⦃ b =>
       (b = true → ∃ hi : s.left.val < left.val.length,
         ∀ y ∈ right.val.drop s.right.val,
-          Earlier (numberAt descending rank keys.val) left.val[s.left.val] y) ∧
+          Earlier number left.val[s.left.val] y) ∧
       (b = false → ∃ hj : s.right.val < right.val.length,
         ∀ y ∈ left.val.drop s.left.val,
-          Earlier (numberAt descending rank keys.val) right.val[s.right.val] y) ⦄ := by
+          Earlier number right.val[s.right.val] y) ⦄ := by
     unfold lists.takes_left
     dsimp only
     split_ifs with h1 h2
@@ -842,17 +847,10 @@ theorem merge_next_spec (descending : Bool) (keys : Slice Value) (hk : SortKeys 
       step as ⟨j, hj⟩
       have hjm : j ∈ right.val := hj ▸ List.getElem_mem _
       have hjl := hr'.below j hjm
-      step as ⟨vj, hvj⟩
       step as ⟨i, hi⟩
       have him : i ∈ left.val := hi ▸ List.getElem_mem _
       have hil := hl.below i him
-      step as ⟨vi, hvi⟩
-      have hkj : keys.val[j.val]? = some vj := by rw [hvj]; exact List.getElem?_eq_getElem _
-      have hki : keys.val[i.val]? = some vi := by rw [hvi]; exact List.getElem?_eq_getElem _
-      step with comes_first_spec descending hk (List.mem_of_getElem? hkj)
-        (List.mem_of_getElem? hki) as ⟨b, hb⟩
-      rw [comesFirst_iff hr descending (List.mem_of_getElem? hkj) (List.mem_of_getElem? hki),
-        ← numberAt_of hkj, ← numberAt_of hki] at hb
+      step with hs.first j i hjl hil as ⟨b, hb⟩
       have hdr : right.val.drop s.right.val = j :: right.val.drop (s.right.val + 1) := by
         rw [List.drop_eq_getElem_cons h2', hj]
       have hdl : left.val.drop s.left.val = i :: left.val.drop (s.left.val + 1) := by
@@ -862,9 +860,9 @@ theorem merge_next_spec (descending : Bool) (keys : Slice Value) (hk : SortKeys 
       rw [hdr] at hrp
       rw [hdl] at hlp
       refine ⟨fun hbf => ⟨h1', fun y hy => ?_⟩, fun hbt => ⟨h2', fun y hy => ?_⟩⟩
-      · have hnb : ¬ numberAt descending rank keys.val j.val <
-            numberAt descending rank keys.val i.val := fun hc => by simp [hb.mpr hc] at hbf
-        have hij : Earlier (numberAt descending rank keys.val) i j := by
+      · have hnb : ¬ number j.val <
+            number i.val := fun hc => by simp [hb.mpr hc] at hbf
+        have hij : Earlier number i j := by
           rcases lt_or_eq_of_le (not_lt.mp hnb) with hlt | heq
           · exact .inl hlt
           · exact .inr ⟨heq, hlr i him j hjm⟩
@@ -873,7 +871,7 @@ theorem merge_next_spec (descending : Bool) (keys : Slice Value) (hk : SortKeys 
         rcases List.mem_cons.mp hy with rfl | hy
         · exact hij
         · exact hij.trans ((List.pairwise_cons.mp hrp).1 y hy)
-      · have hji : Earlier (numberAt descending rank keys.val) j i :=
+      · have hji : Earlier number j i :=
           .inl (hb.mp (by simpa using hbt))
         rw [← hj]
         rw [hdl] at hy
@@ -919,21 +917,20 @@ theorem merge_next_spec (descending : Bool) (keys : Slice Value) (hk : SortKeys 
       · rw [hx]; exact hall y hy
       · exact (List.pairwise_cons.mp hrp).1 y hy
 
-theorem merge_spec (descending : Bool) (keys : Slice Value) (hk : SortKeys keys.val)
-    {rank : Val → ℚ} (hr : ∀ a ∈ keys.val, ∀ b ∈ keys.val,
-      compareVals (val a) (val b) = some (compare (rank (val a)) (rank (val b))))
+theorem merge_spec {sorting : lists.Sorting} {number : Nat → ℚ} {n : Nat}
+    (hs : Sorts sorting number n)
     (left right : Slice Usize)
-    (hl : InOrder (numberAt descending rank keys.val) keys.val.length left.val)
-    (hr' : InOrder (numberAt descending rank keys.val) keys.val.length right.val)
+    (hl : InOrder number n left.val)
+    (hr' : InOrder number n right.val)
     (hlr : ∀ a ∈ left.val, ∀ b ∈ right.val, a.val < b.val)
     (hmax : left.val.length + right.val.length ≤ Usize.max) :
-    lists.merge descending keys left right ⦃ r => r.val.Perm (left.val ++ right.val) ∧
-      r.val.Pairwise (Earlier (numberAt descending rank keys.val)) ⦄ := by
+    lists.merge sorting left right ⦃ r => r.val.Perm (left.val ++ right.val) ∧
+      r.val.Pairwise (Earlier number) ⦄ := by
   unfold lists.merge lists.merge_loop
   apply loop.spec_decr_nat
     (measure := fun (s : lists.Merging) =>
       left.val.length + right.val.length - (s.left.val + s.right.val))
-    (inv := fun s => Merges (numberAt descending rank keys.val) left.val right.val s)
+    (inv := fun s => Merges number left.val right.val s)
   · intro s h
     have h1 := h.leftLe
     have h2 := h.rightLe
@@ -941,11 +938,11 @@ theorem merge_spec (descending : Bool) (keys : Slice Value) (hk : SortKeys keys.
     dsimp only
     split_ifs with hc hc'
     · have hc1 : s.left.val < left.val.length := by scalar_tac
-      step with merge_next_spec descending keys hk hr left right hl hr' hlr hmax h (.inl hc1)
+      step with merge_next_spec hs left right hl hr' hlr hmax h (.inl hc1)
         as ⟨s', hs', hn⟩
       exact ⟨hs', by omega⟩
     · have hc1 : s.right.val < right.val.length := by scalar_tac
-      step with merge_next_spec descending keys hk hr left right hl hr' hlr hmax h (.inr hc1)
+      step with merge_next_spec hs left right hl hr' hlr hmax h (.inr hc1)
         as ⟨s', hs', hn⟩
       exact ⟨hs', by omega⟩
     · simp only [spec_ok]
@@ -956,16 +953,15 @@ theorem merge_spec (descending : Bool) (keys : Slice Value) (hk : SortKeys keys.
       exact ⟨hp, h.earlier⟩
   · exact ⟨by simp, by simp, by simp, by simp, by simp⟩
 
-theorem sort_between_spec (descending : Bool) (keys : Slice Value) (hk : SortKeys keys.val)
-    {rank : Val → ℚ} (hr : ∀ a ∈ keys.val, ∀ b ∈ keys.val,
-      compareVals (val a) (val b) = some (compare (rank (val a)) (rank (val b))))
-    (low high : Usize) (hlt : low.val < high.val) (hh : high.val ≤ keys.val.length) :
-    lists.sort_between descending keys low high ⦃ r =>
+theorem sort_between_spec {sorting : lists.Sorting} {number : Nat → ℚ} {n : Nat}
+    (hs : Sorts sorting number n)
+    (low high : Usize) (hlt : low.val < high.val) (hh : high.val ≤ n) (hcap : n ≤ Usize.max) :
+    lists.sort_between sorting low high ⦃ r =>
       (r.val.map (·.val)).Perm (List.range' low.val (high.val - low.val)) ∧
-      r.val.Pairwise (Earlier (numberAt descending rank keys.val)) ⦄ := by
-  induction hn : high.val - low.val using Nat.strong_induction_on generalizing low high with
-  | _ n ih =>
-    subst hn
+      r.val.Pairwise (Earlier number) ⦄ := by
+  induction hm : high.val - low.val using Nat.strong_induction_on generalizing low high with
+  | _ m ih =>
+    subst hm
     unfold lists.sort_between
     step as ⟨i, hi⟩
     split_ifs with h1
@@ -993,8 +989,7 @@ theorem sort_between_spec (descending : Bool) (keys : Slice Value) (hk : SortKey
       have hlen1 := hl1.length_eq
       have hlen2 := hr1.length_eq
       rw [List.length_map, List.length_range'] at hlen1 hlen2
-      have hcap := keys.property
-      refine spec_mono (merge_spec descending keys hk hr (alloc.vec.Vec.deref left)
+      refine spec_mono (merge_spec hs (alloc.vec.Vec.deref left)
         (alloc.vec.Vec.deref right) ⟨fun a ha => ?_, by rw [deref_val]; exact hl2⟩
         ⟨fun a ha => ?_, by rw [deref_val]; exact hr2⟩ ?_ ?_) fun r hrr => ?_
       · rw [deref_val] at ha
@@ -1021,34 +1016,48 @@ theorem sort_between_spec (descending : Bool) (keys : Slice Value) (hk : SortKey
         have : low.val + (middle.val - low.val) = middle.val := by omega
         rw [this]
 
+/-- The indices of what is sorted, in order. -/
+theorem sort_spec {sorting : lists.Sorting} {number : Nat → ℚ} {n : Nat}
+    (hs : Sorts sorting number n) (hcap : n ≤ Usize.max) :
+    lists.sort_indices sorting ⦃ r => (r.val.map (·.val)).Perm (List.range n) ∧
+      r.val.Pairwise (Earlier number) ⦄ := by
+  unfold lists.sort_indices
+  have hcount := hs.count
+  step with hcount as ⟨c, hc⟩
+  split_ifs with h
+  · have hz : n = 0 := by scalar_tac
+    simp [hz]
+  · have hpos : 0 < n := by scalar_tac
+    refine spec_mono (sort_between_spec hs 0#usize c (by simp; omega) (by omega) hcap)
+      fun r hr => ?_
+    refine ⟨?_, hr.2⟩
+    have := hr.1
+    simpa [List.range_eq_range', hc] using this
+
 /-- The order in which the elements come. -/
 theorem sort_indices_spec (descending : Bool) (keys : Slice Value) (hk : SortKeys keys.val)
     (ho : ¬ ∃ a ∈ keys.val.map val, ∃ b ∈ keys.val.map val, compareVals a b = none)
     (elements : List Element) (he : elements.length = keys.val.length) :
-    lists.sort_indices descending keys ⦃ r =>
+    lists.sort_indices (.Values descending keys) ⦃ r =>
       r.val.length = keys.val.length ∧ (∀ j ∈ r.val, j.val < keys.val.length) ∧
       r.val.map (pairAt elements keys.val) =
         ((keys.val.map val).zip (elements.map Specification.element)).foldl
           (fun sorted x => insertElement descending x sorted) [] ⦄ := by
   obtain ⟨rank, hr⟩ := hk.rank ho
-  have hsorted : lists.sort_indices descending keys ⦃ r =>
-      (r.val.map (·.val)).Perm (List.range keys.val.length) ∧
-      r.val.Pairwise (Earlier (numberAt descending rank keys.val)) ⦄ := by
-    unfold lists.sort_indices
-    step as ⟨b, hb⟩
-    split_ifs with hbt
-    · have hz : keys.val.length = 0 := by simp_all
-      simp [hz]
-    · have hpos : 0 < keys.val.length := by
-        rcases Nat.eq_zero_or_pos keys.val.length with h | h
-        · have : keys.val = [] := List.length_eq_zero_iff.mp h
-          simp_all
-        · exact h
-      refine spec_mono (sort_between_spec descending keys hk hr 0#usize (Slice.len keys)
-        (by simpa using hpos) (by simp)) fun r hrr => ?_
-      refine ⟨?_, hrr.2⟩
-      have := hrr.1
-      simpa [List.range_eq_range'] using this
+  have hsorts : Sorts (.Values descending keys) (numberAt descending rank keys.val)
+      keys.val.length := by
+    refine ⟨by simp [lists.count], fun i j hi hj => ?_⟩
+    unfold lists.is_first
+    simp only
+    step as ⟨vi, hvi⟩
+    step as ⟨vj, hvj⟩
+    have hki : keys.val[i.val]? = some vi := by rw [hvi]; exact List.getElem?_eq_getElem _
+    have hkj : keys.val[j.val]? = some vj := by rw [hvj]; exact List.getElem?_eq_getElem _
+    refine spec_mono (comes_first_spec descending hk (List.mem_of_getElem? hki)
+      (List.mem_of_getElem? hkj)) fun b hb => ?_
+    rw [hb, comesFirst_iff hr descending (List.mem_of_getElem? hki) (List.mem_of_getElem? hkj),
+      ← numberAt_of hki, ← numberAt_of hkj]
+  have hsorted := sort_spec hsorts keys.property
   refine spec_mono hsorted fun r hrr => ?_
   obtain ⟨h1, h2⟩ := hrr
   have hlen := h1.length_eq

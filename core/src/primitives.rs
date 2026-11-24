@@ -3,6 +3,7 @@
 use crate::answers::{Element, End, Item, Message, Outcome, Range, Reason, Value};
 use crate::approximate::{self, Approximation};
 use crate::dates;
+use crate::indices;
 use crate::lists::{append, top};
 use crate::naturals::Order;
 use crate::programs::{Amount, Operator};
@@ -19,7 +20,7 @@ fn value(kind: Amount, q: Rational) -> Outcome {
     Outcome::Value(Value::Item(amount(kind, q)))
 }
 
-fn boolean(b: bool) -> Outcome {
+pub fn boolean(b: bool) -> Outcome {
     Outcome::Value(Value::Item(Item::Boolean(b)))
 }
 
@@ -190,6 +191,7 @@ fn unary(operator: Operator, a: &Item) -> Outcome {
         Item::Range(range) => one_range(operator, range),
         Item::Instance(_) => panic!("BUG: no row takes an instance"),
         Item::Measure(_) => panic!("BUG: no row takes a measure"),
+        Item::Index(_) => panic!("BUG: no row takes an index"),
         Item::Time(_) => panic!("BUG: no row takes one time"),
     }
 }
@@ -249,6 +251,7 @@ fn binary(operator: Operator, a: &Item, b: &Item) -> Outcome {
         Item::Instance(_) => panic!("BUG: no row takes an instance"),
         Item::Measure(_) => panic!("BUG: no row takes a measure"),
         Item::Range(_) => panic!("BUG: no row takes a range first"),
+        Item::Index(_) => panic!("BUG: no row takes an index"),
     }
 }
 
@@ -368,11 +371,20 @@ fn apply_two(operator: Operator, a: &Value, b: &Value) -> Outcome {
     }
 }
 
-/// 8: a primitive applied to values.
-pub fn apply(operator: Operator, values: &[Value]) -> Outcome {
+/// A primitive applied to one value or two.
+fn apply_few(operator: Operator, values: &[Value]) -> Outcome {
     if values.len() == 1 {
         apply_one(operator, &values[0])
     } else {
         apply_two(operator, &values[0], &values[1])
+    }
+}
+
+/// 8: a primitive applied to values.
+pub fn apply(operator: Operator, values: &[Value]) -> Outcome {
+    match operator {
+        Operator::Entry => indices::entry(values),
+        Operator::Lookup => indices::lookup(values),
+        _ => apply_few(operator, values),
     }
 }

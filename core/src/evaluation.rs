@@ -16,6 +16,7 @@ use crate::checking::{definition_of, field_term, find_argument, find_field};
 use crate::choices::{fold_branches, no_branches, read_branches, Branches, Choosing};
 use crate::dates::{placed_date, placed_time};
 use crate::frames::{add_application, add_elements, add_predicates, add_rows, root_table};
+use crate::indices;
 use crate::lists::{copied, kept, literal, mapped, product, row_elements, sorted, sum};
 use crate::measures::{
     self, apply_bases, apply_sized, bases, given_units, magnitude_in, scale_terms, sized_outcome,
@@ -113,6 +114,8 @@ enum Strictly<'a> {
     Sort(bool, &'a [Element]),
     Sum(Total, Option<usize>),
     Product(Amount),
+    Unique,
+    Index,
     Literal(Units<'a>, &'a Quantity, usize),
     Magnitude(Units<'a>, &'a Rational, usize),
     Given(Units<'a>, Sized, Said<'a>),
@@ -144,6 +147,8 @@ fn strict_value(strictly: Strictly, values: &[Value]) -> Outcome {
         Strictly::Sort(descending, elements) => sorted(descending, elements, values),
         Strictly::Sum(total, owner) => sum_of(total, owner, values),
         Strictly::Product(kind) => product(kind, values),
+        Strictly::Unique => indices::unique(values),
+        Strictly::Index => indices::index(values),
     }
 }
 
@@ -941,6 +946,10 @@ fn conclude_elements(
             strict_analysis(strict_all(&table.entries, reads), Strictly::Product(kind))
         }
         ListOperator::Junction(absorbing) => junction_analysis(absorbing, &table.entries, reads),
+        ListOperator::Unique => {
+            strict_analysis(strict_all(&table.entries, reads), Strictly::Unique)
+        }
+        ListOperator::Index => strict_analysis(strict_all(&table.entries, reads), Strictly::Index),
         _ => panic!("BUG: the list operator has no walk"),
     }
 }

@@ -66,6 +66,36 @@ def endItem : End → Item
 def OrderedRange (x : answers.Range) : Prop :=
   ∃ o, compareVals (endVal x.lower) (endVal x.upper) = some o ∧ o ≠ .gt
 
+/-- 7.13: an end of a kind of keys. -/
+inductive EndIs : End → KeyKind → Prop
+  | number {q} : Exact q → EndIs (.Number q) .Number
+  | ratio {q} : Exact q → EndIs (.Ratio q) .Ratio
+  | date {d} : Calendar.ValidDate d → EndIs (.Date d) .Date
+  | time {t} : Calendar.ValidTime t → EndIs (.Time t) .Time
+  | measure {q family} : Exact q → EndIs (.Number q) (.Measure family)
+
+/-- 7.13: a part of a key. A range of a key contains some value. -/
+inductive PartIs : KeyItem → KeyPart → Prop
+  | boolean {b} : PartIs (.Boolean b) ⟨.Boolean, false⟩
+  | text {t} : IsText t.val → PartIs (.Text t) ⟨.Text, false⟩
+  | end' {e kind} : EndIs e kind → PartIs (.End e) ⟨kind, false⟩
+  | range {x : answers.Range} {kind} : EndIs x.lower kind → EndIs x.upper kind →
+      compareVals (endVal x.lower) (endVal x.upper) = some .lt → PartIs (.Range x) ⟨kind, true⟩
+
+/-- 7.13: an index of a type. The positions of its entries are in the order of their keys, all of
+which have an order with each other and do not conflict. -/
+structure IndexIs (p : Program) (frames : List Frame) (x : answers.Index) (T : IndexType) :
+    Prop where
+  length : x.entries.val.length ≤ T.length.val
+  rows : ∀ e ∈ x.entries.val, ∃ frame d, frames[e.row.val]? = some frame ∧
+    scopeAt p frame = some (.Definition d) ∧ d ∈ T.definitions.val
+  keys : ∀ e ∈ x.entries.val, List.Forall₂ PartIs e.key.val T.key.val
+  positions : (x.order.val.map (·.val)).Perm (List.range x.entries.val.length)
+  comparable : ¬ Unordered (x.entries.val.map entryVal)
+  distinct : Distinct (x.entries.val.map entryVal)
+  ascending : x.order.val.Pairwise fun i j => ∀ a b, x.entries.val[i.val]? = some a →
+    x.entries.val[j.val]? = some b → compareKeys (keyVal a.key.val) (keyVal b.key.val) = some .lt
+
 /-- 7.13: a value, that is no list, of a type, read in an instance. Its numbers are within the
 limit, and a row is one of a parameter of the instance. -/
 inductive ItemIs (p : Program) (frames : List Frame) (inst : Nat) : Item → Base → Prop
@@ -86,6 +116,7 @@ inductive ItemIs (p : Program) (frames : List Frame) (inst : Nat) : Item → Bas
   | range {x T} : ItemIs p frames inst (endItem x.lower) (endBase T) →
       ItemIs p frames inst (endItem x.upper) (endBase T) → OrderedRange x →
       ItemIs p frames inst (.Range x) (.Range T)
+  | index {x T} : IndexIs p frames x T → ItemIs p frames inst (.Index x) (.Index T)
 
 /-- The owners of the values of an origin are owners of the other: equal paths are not asked for, as
 a path says which instance only in its own scope. -/

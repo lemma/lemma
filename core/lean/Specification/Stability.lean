@@ -54,6 +54,12 @@ inductive SameVal (F F' : List Frame) : Val → Val → Prop
   | range {a a' b b'} : SameVal F F' a a' → SameVal F F' b b' →
       SameVal F F' (.range a b) (.range a' b')
   | list {es es'} : SameThunks F F' es es' → SameVal F F' (.list es) (.list es')
+  | index {es es'} : SameEntries F F' es es' → SameVal F F' (.index es) (.index es')
+
+inductive SameEntries (F F' : List Frame) : List (Usize × List Val) → List (Usize × List Val) → Prop
+  | nil : SameEntries F F' [] []
+  | cons {i i' : Usize} {key es es'} : Same F F' i.val i'.val → SameEntries F F' es es' →
+      SameEntries F F' ((i, key) :: es) ((i', key) :: es')
 
 inductive SameThunk (F F' : List Frame) : Thunk → Thunk → Prop
   | ready {v v'} : SameVal F F' v v' → SameThunk F F' (.ready v) (.ready v')

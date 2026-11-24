@@ -1,6 +1,7 @@
 import Proofs.CalendarDates
 import Proofs.Analyses
 import Proofs.Numbers
+import Specification.Typing
 
 /-! The order of two values (`core/src/primitives.rs`, `core/src/dates.rs`). -/
 
@@ -66,6 +67,10 @@ theorem holds_order_spec {op : Operator} {o : naturals.Order} {r : Bool}
     (h : Specification.holds op (orderingOf o) = some r) : primitives.holds op o ⦃ x => x = r ⦄ := by
   unfold primitives.holds primitives.is_less primitives.is_greater
   cases o <;> cases op <;> simp [Specification.holds, orderingOf] at h ⊢ <;> exact h
+
+/-- The item that an end is. -/
+theorem end_item_spec (e : End) : primitives.end_item e ⦃ i => i = endItem e ⦄ := by
+  cases e <;> simp [primitives.end_item, rational_clone_eq, measure_clone, endItem]
 
 /-- Two items of one ordered kind. Their numbers are within the limit, and their dates are valid. -/
 inductive Comparable : Item → Item → Prop

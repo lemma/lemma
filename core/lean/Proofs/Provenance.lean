@@ -193,6 +193,21 @@ theorem applyPlain_says {op : Operator} {vs : List Val} {o : Out}
     | exact exact_says (by simp [messages])
     | exact divided_says
 
+theorem applyIndex_says {op : Operator} {vs : List Val} {o : Out}
+    (h : applyIndex op vs = some o) : Says (messages op) o := by
+  unfold applyIndex at h
+  split at h
+  · obtain ⟨key, -, rfl⟩ := Option.map_eq_some_iff.mp h
+    exact .value
+  · obtain ⟨key, -, rfl⟩ := Option.map_eq_some_iff.mp h
+    unfold lookupOut
+    split_ifs
+    · exact .veto (by simp [messages])
+    · split
+      · exact .value
+      · exact .veto (by simp [messages])
+  · simp at h
+
 theorem apply_says {op : Operator} {vs : List Val} {o : Out}
     (h : Specification.apply op vs = some o) : Says (messages op) o := by
   unfold Specification.apply at h
@@ -207,7 +222,13 @@ theorem apply_says {op : Operator} {vs : List Val} {o : Out}
       exact applyDates_says (hd.trans h)
     | none =>
       rw [ha, hd] at h
-      exact applyPlain_says h
+      cases hp : applyPlain op vs with
+      | some x =>
+        rw [hp] at h
+        exact applyPlain_says (hp.trans h)
+      | none =>
+        rw [hp] at h
+        exact applyIndex_says h
 
 theorem applyGet_says {op : Operator} {vs : List Val} :
     Says (messages op) ((Specification.apply op vs).getD (.veto (.missing ∅))) := by
@@ -838,6 +859,26 @@ theorem each_traced {each : Each}
         · exact .inr (.inr ⟨rfl, .product hover hop hv hnil h⟩)
         · obtain rfl : m = .BeyondExact := by simpa [messages] using hm
           exact .inl (.product hover hop hv h)
+    | Unique =>
+      rw [hop] at ha
+      refine places_traced (fun vs hv h => ?_) ha
+      unfold uniqueOut at h
+      simp only at h
+      split_ifs at h with hn
+      obtain ⟨x, hx, y, hy, hxy⟩ := hn
+      obtain rfl : Why.computation .NoOrdering = r := by simpa using h
+      exact .inl (.unordered hover (.inl hop) hv hx hy hxy)
+    | Index =>
+      rw [hop] at ha
+      refine places_traced (fun vs hv h => ?_) ha
+      unfold indexOut at h
+      simp only at h
+      split_ifs at h with hn hd
+      · obtain ⟨x, hx, y, hy, hxy⟩ := hn
+        obtain rfl : Why.computation .NoOrdering = r := by simpa using h
+        exact .inl (.unordered hover (.inr hop) hv hx hy hxy)
+      · obtain rfl : Why.computation .DuplicateKey = r := by simpa using h
+        exact .inl (.duplicate hover hop hv hd)
   · exact follows_traced h ha
 
 theorem end_traced {last : Bool} {list : Usize}

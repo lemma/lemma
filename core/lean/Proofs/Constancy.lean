@@ -389,6 +389,12 @@ theorem eachOf_congr {α β : Analyses} {frame : Usize} {op : ListOperator} {es 
       if vs = [] then .veto (.computation .ListEmpty) else foldOut .Multiply (amount kind 1) vs
     simp only [hp]
     rw [hs]
+  | Unique =>
+    obtain ⟨hs, hp⟩ := primitive_congr h uniqueOut
+    simp only [hs, hp]
+  | Index =>
+    obtain ⟨hs, hp⟩ := primitive_congr h indexOut
+    simp only [hs, hp]
 
 theorem each_local {frames : List Frame} {α β : Analyses} {place : Place} {each : Each}
     {a : Reading} {reads : List (Place × Bool)} (hr : EachRule frames α place each a reads)
@@ -717,11 +723,11 @@ theorem compare_left {op : Operator} {r s : calendar.Date} {w : Val} (ho : Compa
   | date d =>
     have hd := h d rfl
     rcases ho with rfl | rfl | rfl | rfl | rfl <;>
-      simp [applyBases, apply, approximates, applyDates, applyPlain, base, ordered,
+      simp [applyBases, apply, approximates, applyDates, applyPlain, applyIndex, base, ordered,
         compareVals, hd]
   | _ =>
     rcases ho with rfl | rfl | rfl | rfl | rfl <;>
-      simp [applyBases, apply, approximates, applyDates, applyPlain, base]
+      simp [applyBases, apply, approximates, applyDates, applyPlain, applyIndex, base]
 
 theorem compare_right {op : Operator} {r s : calendar.Date} {w : Val} (ho : Comparison op)
     (h : ∀ d, w = .date d → holds op (compare (Calendar.instant d) (Calendar.instant r)) =
@@ -733,11 +739,11 @@ theorem compare_right {op : Operator} {r s : calendar.Date} {w : Val} (ho : Comp
   | date d =>
     have hd := h d rfl
     rcases ho with rfl | rfl | rfl | rfl | rfl <;>
-      simp [applyBases, apply, approximates, applyDates, applyPlain, base, ordered,
+      simp [applyBases, apply, approximates, applyDates, applyPlain, applyIndex, base, ordered,
         compareVals, hd]
   | _ =>
     rcases ho with rfl | rfl | rfl | rfl | rfl <;>
-      simp [applyBases, apply, approximates, applyDates, applyPlain, base]
+      simp [applyBases, apply, approximates, applyDates, applyPlain, applyIndex, base]
 
 theorem member_left {r s : calendar.Date} {w : Val}
     (hrs : Calendar.instant r ≤ Calendar.instant s)
@@ -759,13 +765,13 @@ theorem member_left {r s : calendar.Date} {w : Val}
           compare (Calendar.instant b) (Calendar.instant s) = .gt) := by
         simp only [compare_gt_iff_gt]
         omega
-      simp [applyBases, apply, approximates, applyDates, compareVals, h1, h2]
+      simp [applyBases, apply, approximates, applyDates, applyIndex, compareVals, h1, h2]
     · cases lo <;> cases hi <;>
         first
         | exact absurd ⟨_, _, rfl, rfl⟩ hd
-        | simp [applyBases, apply, approximates, applyDates, compareVals]
+        | simp [applyBases, apply, approximates, applyDates, applyIndex, compareVals]
   | date d => rfl
-  | _ => simp [applyBases, apply, approximates, applyDates, applyPlain]
+  | _ => simp [applyBases, apply, approximates, applyDates, applyPlain, applyIndex]
 
 /-! ## The answer at another instant -/
 

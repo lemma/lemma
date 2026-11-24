@@ -50,9 +50,18 @@ theorem end_clone (e : End) : End.Insts.CoreCloneClone.clone e = ok e := by
 theorem range_clone (x : answers.Range) : answers.Range.Insts.CoreCloneClone.clone x = ok x := by
   simp [answers.Range.Insts.CoreCloneClone.clone, end_clone]
 
+theorem key_item_clone (x : KeyItem) : KeyItem.Insts.CoreCloneClone.clone x = ok x := by
+  cases x <;> simp [KeyItem.Insts.CoreCloneClone.clone, lift, text_clone, end_clone, range_clone]
+
+theorem key_entry_clone (x : KeyEntry) : KeyEntry.Insts.CoreCloneClone.clone x = ok x := by
+  simp [KeyEntry.Insts.CoreCloneClone.clone, lift, vec_clone (c := KeyItem.Insts.CoreCloneClone) key_item_clone]
+
+theorem index_clone (x : answers.Index) : answers.Index.Insts.CoreCloneClone.clone x = ok x := by
+  simp [answers.Index.Insts.CoreCloneClone.clone, vec_clone (c := KeyEntry.Insts.CoreCloneClone) key_entry_clone, vec_clone]
+
 theorem item_clone (v : Item) : Item.Insts.CoreCloneClone.clone v = ok v := by
   cases v <;> simp [Item.Insts.CoreCloneClone.clone, rational_clone_eq, measure_clone, lift,
-    text_clone, range_clone, calendar.Date.Insts.CoreCloneClone.clone,
+    text_clone, range_clone, index_clone, calendar.Date.Insts.CoreCloneClone.clone,
     calendar.Time.Insts.CoreCloneClone.clone]
 
 theorem element_clone (v : Element) : Element.Insts.CoreCloneClone.clone v = ok v := by
@@ -409,6 +418,7 @@ theorem branch_outcome_spec (U : Universe) (c b d : Analysis) (hc : Wf U c) (hb 
       | Date d => simpa [outcome_clone, reading, out, val, item] using hd.outcome
       | Time t => simpa [outcome_clone, reading, out, val, item] using hd.outcome
       | Range x => simpa [outcome_clone, reading, out, val, item] using hd.outcome
+      | Index x => simpa [outcome_clone, reading, out, val, item] using hd.outcome
     | List es => simpa [outcome_clone, reading, out, val] using hd.outcome
   | Veto r => simpa [reason_clone, reading, out] using hc.outcome
 

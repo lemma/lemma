@@ -739,6 +739,8 @@ theorem same_each {frame : Usize} {op : ListOperator} {es : List Thunk} {ks : Li
   | Junction v => exact same_junction h
   | Sum total => exact same_sum h
   | Product kind => exact same_strict _ h
+  | Unique => exact same_strict _ h
+  | Index => exact same_strict _ h
 
 theorem each_demand (honce : Once frames) (hlists : ListsWithin α) {each : Each}
     (h : EachRule frames α place each a reads) (h' : EachRule frames β place each a' reads')

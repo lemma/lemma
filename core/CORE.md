@@ -41,7 +41,10 @@ v ::= bool(b)                    b ∈ { true, false }
                                  range from v_lo inclusive to v_hi exclusive
     | list(ℓ̄)                    ordered elements, each a thunk (7.1); none of them a list
     | inst(i)                    an instance (7.1)
+    | index((i, k̄)̄)              entries: instances, each with a key
 ```
+
+A **key** is a sequence of parts. A part is a boolean, a text, a scalar, or a range of two scalars: the base of a value below, and of each end of a range. An index holds keys, not the fields they were made of, so no part has an owner.
 
 `s` is a finite sequence of Unicode code points, surrogates excluded: no literal and no request value holds another.
 
@@ -75,10 +78,11 @@ r   ::= missing(K)               K a non-empty set of request keys
 - `computation(m)`, from exactly these sites, each an occurrence of the form named, with its message:
   - a primitive returns `computation(m)` (8), with the primitive's message: an occurrence of `prim`, of `lit` and of `e in u` (the product and the quotient by a scale, 7.11), of `sum` and `product` (their folds, 7.10), or the place of a request value, which it sizes (7.8);
   - a unit scale that is not greater than zero (7.11), "the scale of the unit is not positive": an occurrence of `lit`, `e in u`, or the place of a request value;
-  - two values that have no ordering (3.4), "the values have no ordering": an occurrence of `range`, `member` or `sort` (7.10, 7.12), or the place of a request value that is a range (7.8);
+  - two values that have no ordering (3.4), "the values have no ordering": an occurrence of `range`, `member`, `sort`, `unique`, `index` or `lookup` (7.10, 7.12), or the place of a request value that is a range (7.8);
   - "the list is empty": an occurrence of `product`, `first` or `last` of an empty list (7.10);
   - "the count is not a whole number": an occurrence of `top` with a count that is not a whole number of at least zero (7.10);
-  - "no element matches": an occurrence of `find` with no matching element (7.10);
+  - "no element matches": an occurrence of `find` with no matching element, or of `lookup` with no matching entry (7.10);
+  - "duplicate key": an occurrence of `index` with entries that are not distinct (7.10);
   - the predicate's message: an occurrence of a parameter read whose refinement predicate is false for a value bound by an argument, a literal argument, a default term or the empty-list reading (7.8);
   - its message `m`: an occurrence of the term `veto(computation, m, T)` (7.7).
 - `invalid_data(k, m)`: an occurrence of a parameter read whose refinement predicate is false for the value the request provides at key `k` (7.8), with the predicate's message.
@@ -149,8 +153,9 @@ An offset is fixed. A date that follows daylight saving time needs a named zone 
 ```
 k ::= number | ratio | text | date | time                 scalar kinds
 R ::= scalar(k) | measure(F, U, o)                         k ∈ { number, ratio, date, time }
-E ::= boolean | scalar(k) | measure(F, U, o) | range(R) | inst(D̄) | row(D)
+E ::= boolean | scalar(k) | measure(F, U, o) | range(R) | inst(D̄) | row(D) | index(D̄, P̄, n)
 T ::= E | list(E, n)                                       n a natural number
+P ::= h | range(h)                                         h ::= boolean | k | F, the type of a part of a key
 ```
 
 - `measure(F, U, o)` is a measure of family `F` with origin `o` (3.3) that makes the units `U` available, a non-empty set of units of `F`: a value of the type is written (7.11), read with `e in u` (7.11) and requested (7.2) in the units of `U`, a dynamic unit of `U` only at origin `one(π)`.
@@ -158,6 +163,7 @@ T ::= E | list(E, n)                                       n a natural number
 - `inst(D̄)` is an instance of one of the definitions `D̄`, a non-empty set. A selection among applications of different definitions (for example of the temporal versions of a spec) has the type `inst` of all of them, and a field read through it has a common type of the field's types in them (6.3, projection).
 - `list(E, n)` is a list of at most `n` elements of type `E`. An element is not a list. The length is part of the type, and the bound (6.6) starts from it: the front end writes it, for a list that a request gives from the limit on its rows and elements.
 - `row(D)` is a row of the instance of the scope's frame: an instance of `D` that a row parameter of that instance (5.5) holds. It is the type that admits recursion over rows (6.2).
+- `index(D̄, P̄, n)` is an index of at most `n` entries: instances of the definitions `D̄`, by keys whose parts have the types `P̄`. `F` stands for the bases of measures of family `F`, of any owner: keys of one family match by their base magnitudes.
 - There is no function type and no record type: a field is read by projection on an instance type (6.3).
 
 The **ordered types** are `scalar(number)`, `scalar(ratio)`, `scalar(date)`, `scalar(time)` and `measure(F, U, o)`. A measure is ordered by its base magnitude.
@@ -173,7 +179,8 @@ Subsumption `T ≼ T'` is the least relation with:
 - `T ≼ T`;
 - `measure(F, U, o) ≼ measure(F, U', o')` when `U' ⊆ U` and `o ≼ o'`, and `range(measure(F, U, o)) ≼ range(measure(F, U', o'))` likewise;
 - `list(E, n) ≼ list(E', n')` when `E ≼ E'` and `n ≤ n'`;
-- `inst(D̄) ≼ inst(D̄')` when `D̄ ⊆ D̄'`, and `row(D) ≼ inst(D̄)` when `D ∈ D̄`.
+- `inst(D̄) ≼ inst(D̄')` when `D̄ ⊆ D̄'`, and `row(D) ≼ inst(D̄)` when `D ∈ D̄`;
+- `index(D̄, P̄, n) ≼ index(D̄', P̄, n')` when `D̄ ⊆ D̄'` and `n ≤ n'`.
 
 A construct that needs one type for several terms (the branches of a `choose`, the elements of a list literal, the operands of `++`, the ends of a range) types them at a common type by subsumption: terms of different origins meet at `several`, and measure types of one family meet at their shared units. `measure(F, U₁, o₁)` and `measure(F, U₂, o₂)` have a common type exactly when `U₁ ∩ U₂` is not empty and, when `o` is `·` or `several`, holds a literal unit, and the least one is `measure(F, U₁ ∩ U₂, o)`, with `o` their origin when `o₁ = o₂` and `several` otherwise. Measure types with no shared unit, or at `·` or `several` with no shared literal unit, have no common type, and neither have measure types of different families: a construct that needs one type for them is not typed. A `·` term and a `one(π)` term therefore meet at `several`, never at `one(π)`, and soundness requires it: a value at `one(π)` has the owner `π` evaluates to (7.13), a `·` value has none, and `e in u` with a dynamic `u` at `one(π)` reads the scale in that owner.
 
@@ -184,6 +191,7 @@ A type is well formed in a scope `Γ` (6.3) when:
 - every `measure(F, U, o)` names a family `F` of the program and a non-empty set `U` of units of `F`, and `U` holds a literal unit when `o` is `·` or `several`: a value without a known owner is written, read and requested only in a literal unit (3.3, 7.2);
 - every `inst(D̄)` names a non-empty set `D̄` of definitions of the program;
 - `row(D)` occurs only when `D` is the definition of `Γ`;
+- every `index(D̄, P̄, n)` names a non-empty set `D̄` of definitions and families of the program, and only the last of `P̄` is a range: entries with one key but for a range are then in one order;
 - `one(π : D̄)` occurs in `measure(F, U, o)` only at a dynamic family `F`, only when the root of `π` is a field or a binder of the scope, or `self` in the scope of a definition, and only for a non-empty set `D̄` of owners of `F` each of which declares every dynamic unit of `U`. That the instance of `π` is of one of `D̄` is checked where a value gets its owner (6.3).
 
 The declared type of every parameter, result and implicit parameter is well formed, under lists and ranges too. That of a parameter has no `row(D)` except as the type `list(row(D), n)` of a row parameter (5.5). The declared type of an implicit parameter has, under lists and ranges too, no `row(D)` and no origin `one(π)`: it is read in frames of every instance.
@@ -252,6 +260,7 @@ e ::= c                                         scalar or boolean literal
     | any(e, y. c) | all(e, y. c)
     | sum(e, y. e', ζ) | product(e, y. e')
     | top(e, e') | first(e) | last(e)
+    | entry(e, ē) | unique(e, y. e') | index(e, y. e') | lookup(e, ē)
 ```
 
 `op(ē)` abbreviates `prim(op, ē, plain)`. In `prim(op, ē, keep(j))`, `j` is the position of an operand (from 1). Name resolution is complete before the IR: every name is a parameter, a result or a binder of the scope, or a label. `e.l` stands for `e.l⟨D̄⟩` where the set `D̄` does not matter; the front end writes `D̄` on every projection (11). The count, the least, the greatest and the average of a list are not IR terms: the front end lowers the count to `sum(e, y. 1, number)` and the others to `sort`, `first`, `sum` and `choose` (`SUGAR.md` 6.5). A conversion `e as u` within one family is not an IR term either: a value carries no unit (3.1), so the front end lowers it to the operand (`SUGAR.md` 6.3).
@@ -392,6 +401,12 @@ No other combination is typed. In particular: no `plain`, `keep`, `loose` or `fr
 - `sum(e, y. e', ζ)` when `Γ, y : T ⊢ e' : T'` and: `ζ = k` with `T' = scalar(k)`, type `scalar(k)`; `ζ = own(F, ω)` with `T' = measure(F, U, orig(F, ω))` and `orig(F, ω)` not mentioning `y`, type `measure(F, U, orig(F, ω))`; `ζ = loose(F)` with `T' = measure(F, U, o')`, type `measure(F, U, several)`.
 - `product(e, y. e') : scalar(k)` when `Γ, y : T ⊢ e' : scalar(k)` with `k ∈ { number, ratio }`.
 - `top(e, e') : list(T, n)` when `Γ ⊢ e' : scalar(number)`. `first(e) : T`, `last(e) : T`.
+- `unique(e, y. e') : boolean` when `Γ, y : T ⊢ e' : index(D̄, P̄, 1)`, and then `index(e, y. e') : index(D̄', P̄, m)` when `D̄ ⊆ D̄'` and `n ≤ m`.
+
+**Indices.** `h(T)` is `boolean` for `boolean`, `k` for `scalar(k)` and `F` for `measure(F, U, o)`.
+
+- `entry(e, e₁, …, eₙ) : index(D̄, P₁ … Pₙ, m)` when `Γ ⊢ e : inst(D̄)`, `1 ≤ m`, and for every `j`: `Γ ⊢ eⱼ : T` with `Pⱼ = h(T)`, or `Γ ⊢ eⱼ : range(R)` with `Pⱼ = range(h(R))`.
+- `lookup(e, e₁, …, eₙ) : inst(D̄)` when `Γ ⊢ e : index(D̄, P₁ … Pₙ, m)` and for every `j`: `Γ ⊢ eⱼ : T` with `Pⱼ = h(T)` or `Pⱼ = range(h(T))`.
 
 **Paths.** The front end writes the term that spells the path of an owner `ω` and of a parameter's declared origin. A path `π` is typed as the term it spells: `self : inst([D])` with `D` the definition of `Γ`, `r` as a parameter, result or binder, and `π.l⟨D̄⟩` as a projection.
 
@@ -401,9 +416,9 @@ A program is well typed when:
 
 1. every declared type is well formed (4.3);
 2. the units of every family have distinct names; every literal scale is greater than zero; and every scale term is typed `scalar(number)` in the scope of its declarer;
-3. a parameter whose declared type has an origin `one(π : D̄)`, under lists and ranges too, has `π` typed `inst(D̄')` with `D̄' ⊆ D̄` in the definition's scope; every default term has its parameter's declared type, every predicate condition is typed `boolean` with `y` of the parameter's declared type, and every result body has its result's declared type;
+3. a parameter whose declared type has an origin `one(π : D̄)`, under lists and ranges too, has `π` typed `inst(D̄')` with `D̄' ⊆ D̄` in the definition's scope; no declared type of a parameter is an index type or a list of one: no request gives an index; every default term has its parameter's declared type, every predicate condition is typed `boolean` with `y` of the parameter's declared type, and every result body has its result's declared type;
 4. every provider term of a definition has the declared type of its implicit, typed in the definition's scope;
-5. every root binding term has the declared type of its implicit, typed in the root scope `Γ_root` (6.3): it reads no parameter, result or binder, and contains no list operator with a body (`map`, `filter`, `sort`, `find`, `any`, `all`, `sum`, `product`); the term `instant : scalar(date)` occurs only in the root scope;
+5. every root binding term has the declared type of its implicit, typed in the root scope `Γ_root` (6.3): it reads no parameter, result or binder, and contains no list operator with a body (`map`, `filter`, `sort`, `find`, `any`, `all`, `sum`, `product`, `unique`, `index`); the term `instant : scalar(date)` occurs only in the root scope;
 6. every parameter `x` of an instance type of a definition `f` has a default term, or every application of `f` binds `x` and no parameter of the program has a type `list(inst([f]), n)` or `list(row(f), n)`; and every parameter of `f₀` of an instance type has a default term. So no instance reads `x` as required (5.1), so no request value reaches it and no missing-data veto names its key;
 7. scopes and indices are as 6.1 requires.
 
@@ -513,7 +528,7 @@ A strict operator over operands `e₁ … eₙ` with a function `f` from their v
 
 A missing operand does not stop the walk: a later veto with another reason takes precedence, because no data for the missing keys could produce a value. An operand after the stopping veto is not demanded.
 
-Strict are: `prim`, `range`, `lower`, `upper`, `member`, `++`, `top`, and the element walks of `filter`, `sort`, `sum`, `product` and of a refinement (7.8).
+Strict are: `prim`, `range`, `lower`, `upper`, `member`, `++`, `top`, `entry`, `lookup`, and the element walks of `filter`, `sort`, `sum`, `product`, `unique`, `index` and of a refinement (7.8).
 
 ### 7.5 `and` and `or`
 
@@ -592,6 +607,13 @@ Every other list operator first demands its list `e`. If it is `val(list(ℓ₁ 
 - `sum(e, y. e', ζ)`: for `n = 0`, the zero of `ζ`: `num(0)` or `ratio(0)` for `ζ = k`; `meas(0, F, w)` for `ζ = own(F, ω)`, with `w` the owner of `ω` (7.11), demanding no scale; `meas(0, F, none)` for `ζ = loose(F)`. For `ζ = own(F, ω)`, `ω` is demanded after the list, and a veto of it is the outcome. For `n > 0`: strict over the bodies `e'` in `Φ₁ … Φₙ`, with values `v₁ … vₙ`; then the left fold of the primitive `add` from the zero of `ζ`: `a₀` is that zero and `a_j = apply(add, [a_{j-1}, base(v_j)])`, the first primitive veto being the result. For `ζ = k` the result is `aₙ`; for `ζ = own(F, ω)`, with `aₙ = num(q)`, it is `meas(q, F, w)`; for `ζ = loose(F)` it is `meas(q, F, none)`.
 - `product(e, y. e')`: `computation("the list is empty")` for `n = 0`; otherwise strict over the bodies, then the left fold of the primitive `mul` from the one of the kind of the body, as for `sum`.
 
+**Keys.** A part of a key **matches** a scalar or a boolean of its type: a range when it contains it (7.12), and any other part when it is equal to it (8.1). A key matches values when every part matches its value. Two keys **conflict** when there are values that match both: without a range when they are equal, and with one when their other parts are equal and their ranges have a common value. Two keys have an ordering when their ranges do (3.4): the ends are comparable. Entries are **distinct** when no two of them conflict.
+
+- `entry(e, ē)`: strict over `e` and `ē`. With `inst(i)` and the values `v̄`: the index of the one entry `i` with the key `v̄`; or, when a range of `v̄` contains no value, an index without entries: the key matches nothing.
+- `unique(e, y. e')`: strict over the bodies `e'` in `Φ₁ … Φₙ`, which are indices; their entries, in order, are the entries of the operator. When some two of their keys have no ordering, `computation("the values have no ordering")`; otherwise whether the entries are distinct.
+- `index(e, y. e')`: as `unique`, with the index of all the entries when they are distinct, and `computation("duplicate key")` otherwise.
+- `lookup(e, ē)`: strict over `e` and `ē`. When some key of the index and the values have no ordering, `computation("the values have no ordering")`; otherwise the instance of the entry whose key matches the values, or `computation("no element matches")` when there is none.
+
 A primitive veto inside a fold (`add` or `mul` beyond the limit of exact arithmetic) is that primitive's veto.
 
 ### 7.11 Measures
@@ -622,6 +644,7 @@ Value typing is relative to a frame, because an origin `one(π)` names a path of
 - `Φ ⊨ meas(q, F, w) : measure(F, U, o)` when `w` is none for a static `F`, `w` is none or a well-typed instance of an owner of `F` that declares every dynamic unit of `U`, and: for `o = ·`, `w` is none; for `o = one(π)`, `π` has outcome `val(inst(w))` in `Φ`; for `o = several`, nothing more;
 - `Φ ⊨ range(v_lo, v_hi) : range(R)` when `Φ ⊨ v_lo : R` and `Φ ⊨ v_hi : R`;
 - `Φ ⊨ list(ℓ₁ … ℓₙ) : list(E, m)` when `n ≤ m` and every `ℓⱼ` is a thunk of type `E` at `Φ`;
+- `Φ ⊨ index(…) : index(D̄, P̄, n)` when it has at most `n` entries, which are distinct, of well-typed instances of `D̄`, with keys of `P̄` that have an ordering with each other;
 - `Φ ⊨ inst(i) : inst(D̄)` when `i = inst(f, p, A, E)` is well typed and `f ∈ D̄`, and `Φ ⊨ inst(i) : row(D)` when moreover `f = D` and `i` is a row of the instance of `Φ`.
 
 An outcome has type `T` at `Φ` when it is `val(v)` with `Φ ⊨ v : T`, or any `veto(r)`.
@@ -745,12 +768,12 @@ The rational values listed for the transcendental functions are their only ratio
 - the place of a request value: for a type of measures (a measure, a range or a list of these) the owner path at an origin `one(π)`, then the scales, when a value is given; otherwise nothing;
 - a result, an element binder or an implicit read: the bound term in its frame, for a thunk that is not ready, and the root binding term in `Φ₀` for `root`;
 - a projection: the instance term, then the term of the field in the instance's frame;
-- a strict operator (`prim`, `range`, `lower`, `upper`, `member`, `++`, `top`): for `fresh(G, π)`, the owner path first; then the operands up to and including the first veto that is not `missing`;
+- a strict operator (`prim`, `range`, `lower`, `upper`, `member`, `++`, `top`, `entry`, `lookup`): for `fresh(G, π)`, the owner path first; then the operands up to and including the first veto that is not `missing`;
 - `e in u`: the operand, then, when it is a value, the scale;
 - `and`, `or`: the operands up to and including the first absorbing value;
 - `choose`: the conditions scanned from the last up to the first that is true or vetoes, then the selected body, or the default when every condition is false;
 - `is_veto(e)`: `e`;
-- a list operator: the list; then, when it is a value: for `filter`, `sort`, `sum` and `product` the element terms up to and including the first veto that is not `missing`; for `any` and `all` up to the first absorbing value; for `find` the conditions up to the first true or veto, then the read of `y` in the frame of the true one; for `first` and `last` the selected element; for `sum` with `own(F, π)`, the owner path before the elements.
+- a list operator: the list; then, when it is a value: for `filter`, `sort`, `sum`, `product`, `unique` and `index` the element terms up to and including the first veto that is not `missing`; for `any` and `all` up to the first absorbing value; for `find` the conditions up to the first true or veto, then the read of `y` in the frame of the true one; for `first` and `last` the selected element; for `sum` with `own(F, π)`, the owner path before the elements.
 
 The open-key analysis also reads occurrences that are not demanded, such as the body of a branch whose condition is not settled. `analyzed(Φ, e)` (10.2) is the sequence of all occurrences the analysis reads; `demanded(Φ, e)` is part of it. Occurrences that are analyzed but not demanded are not part of the demanded set.
 
@@ -802,14 +825,14 @@ An argument that is the analysis of an occurrence contributes that occurrence; a
 - `e.l`: `dependent(e, field)`, with `field` the analysis of the term of the field `l` in the instance's frame.
 - `prim(op, ē, ρ)`: `strict(ē, f)`; for `fresh(G, π)`, `dependent(π, strict(ē, f))`.
 - `e in u`: `dependent(e, scale)`.
-- `range`, `lower`, `upper`, `member`, `++`, `top`: `strict` over the operands.
+- `range`, `lower`, `upper`, `member`, `++`, `top`, `entry`, `lookup`: `strict` over the operands.
 - `and(ē)`: `junction(false, ē)`; `or(ē)`: `junction(true, ē)`.
 - `choose(e₀; c₁ ⇒ e₁; …; cₙ ⇒ eₙ)`: `branch(cₙ, eₙ, branch(cₙ₋₁, eₙ₋₁, … branch(c₁, e₁, e₀)))`.
 - `veto(vk, m)`: `fixed` of its reason.
 - `is_veto(e)`: `probe(e)`.
 - A list operator other than `++` and `top`: `dependent(e, rest)` with the list `e` and `rest` by operator, over the element frames:
   - `map`: `settled` of the value;
-  - `filter`, `sort`, `sum` and `product`: `strict` over the element terms;
+  - `filter`, `sort`, `sum`, `product`, `unique` and `index`: `strict` over the element terms;
   - `any`: `junction(true, …)`; `all`: `junction(false, …)`;
   - `find`: `branch(c₁, ℓ₁, branch(c₂, ℓ₂, … branch(cₙ, ℓₙ, fixed(computation("no element matches")))))`, with `ℓⱼ` the analysis of the read of `y` in `Φⱼ`;
   - `first`, `last`: the analysis of forcing the element, or `fixed(computation("the list is empty"))`;

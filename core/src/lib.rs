@@ -11,6 +11,7 @@ pub mod dates;
 pub mod enclosures;
 pub mod evaluation;
 pub mod frames;
+pub mod indices;
 pub mod intake;
 pub mod key_sets;
 pub mod lists;

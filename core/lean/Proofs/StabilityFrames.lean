@@ -43,6 +43,13 @@ theorem _root_.Lemma.Specification.SameVal.symm {v v' : Val} (h : SameVal F F' v
   | .owned h => .owned h.symm
   | .range h1 h2 => .range h1.symm h2.symm
   | .list h => .list h.symm
+  | .index h => .index h.symm
+
+theorem _root_.Lemma.Specification.SameEntries.symm {es es' : List (Usize × List Val)}
+    (h : SameEntries F F' es es') : SameEntries F' F es' es :=
+  match h with
+  | .nil => .nil
+  | .cons h1 h2 => .cons h1.symm h2.symm
 
 theorem _root_.Lemma.Specification.SameThunk.symm {t t' : Thunk} (h : SameThunk F F' t t') : SameThunk F' F t' t :=
   match h with

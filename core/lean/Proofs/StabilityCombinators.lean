@@ -1333,10 +1333,184 @@ theorem or_same {a a' b b' : Option Out} (ha : Option.Rel (SameOut F F') a a')
   | none => exact hb
   | some h => exact .some h
 
+/-! ### Indices -/
+
+theorem keyEnd_same {v v' : Val} (h : SameVal F F' v v') : keyEnd v = keyEnd v' := by
+  cases h <;> rfl
+
+theorem keyPart_same {v v' : Val} (h : SameVal F F' v v') : keyPart v = keyPart v' := by
+  cases h with
+  | range h1 h2 => simp only [keyPart, keyEnd_same h1, keyEnd_same h2]
+  | _ => rfl
+
+theorem keyParts_same {vs vs' : List Val} (h : List.Forall₂ (SameVal F F') vs vs') :
+    vs.mapM keyPart = vs'.mapM keyPart := by
+  induction h with
+  | nil => rfl
+  | cons h _ ih => rw [List.mapM_cons, List.mapM_cons, keyPart_same h, ih]
+
+theorem sameEntries_iff {es es' : List (Usize × List Val)} : SameEntries F F' es es' ↔
+    List.Forall₂ (fun e e' => Same F F' e.1.val e'.1.val ∧ e.2 = e'.2) es es' := by
+  constructor
+  · intro h
+    induction es generalizing es' with
+    | nil => cases h; exact .nil
+    | cons e es ih => cases h with
+      | cons h1 h2 => exact .cons ⟨h1, rfl⟩ (ih h2)
+  · intro h
+    induction h with
+    | nil => exact .nil
+    | cons h _ ih =>
+      rename_i e e' _ _ _
+      obtain ⟨i, key⟩ := e
+      obtain ⟨i', key'⟩ := e'
+      obtain ⟨h1, h2⟩ := h
+      simp only at h1 h2
+      subst h2
+      exact .cons h1 ih
+
+/-- The keys of the same entries. -/
+theorem sameEntries_keys {es es' : List (Usize × List Val)} (h : SameEntries F F' es es') :
+    es.map (·.2) = es'.map (·.2) := by
+  rw [sameEntries_iff] at h
+  induction h with
+  | nil => rfl
+  | cons h _ ih => rw [List.map_cons, List.map_cons, h.2, ih]
+
+theorem exists_key (es : List (Usize × List Val)) (P : List Val → Prop) :
+    (∃ e ∈ es, P e.2) ↔ ∃ k ∈ es.map (·.2), P k := by
+  constructor
+  · rintro ⟨e, he, h⟩
+    exact ⟨e.2, List.mem_map_of_mem he, h⟩
+  · rintro ⟨k, hk, h⟩
+    obtain ⟨e, he, rfl⟩ := List.mem_map.mp hk
+    exact ⟨e, he, h⟩
+
+theorem unordered_iff (es : List (Usize × List Val)) : Unordered es ↔
+    ∃ a ∈ es.map (·.2), ∃ b ∈ es.map (·.2), compareKeys a b = none := by
+  unfold Unordered
+  rw [exists_key es fun a => ∃ b ∈ es, compareKeys a b.2 = none]
+  refine exists_congr fun a => and_congr_right fun _ => ?_
+  exact exists_key es fun b => compareKeys a b = none
+
+theorem distinct_iff (es : List (Usize × List Val)) : Distinct es ↔
+    (es.map (·.2)).Pairwise fun a b => ¬ Conflict a b := by
+  unfold Distinct
+  rw [List.pairwise_map]
+
+theorem keys_unordered {es es' : List (Usize × List Val)} (h : SameEntries F F' es es') :
+    Unordered es ↔ Unordered es' := by
+  rw [unordered_iff, unordered_iff, sameEntries_keys h]
+
+theorem keys_distinct {es es' : List (Usize × List Val)} (h : SameEntries F F' es es') :
+    Distinct es ↔ Distinct es' := by
+  rw [distinct_iff, distinct_iff, sameEntries_keys h]
+
+theorem entryOut_same {i i' : Usize} (key : List Val) (h : Same F F' i.val i'.val) :
+    SameOut F F' (entryOut i key) (entryOut i' key) := by
+  unfold entryOut
+  split_ifs
+  · exact .value (.index .nil)
+  · exact .value (.index (.cons h .nil))
+
+theorem lookupOut_same {es es' : List (Usize × List Val)} (vs : List Val)
+    (h : SameEntries F F' es es') : SameOut F F' (lookupOut es vs) (lookupOut es' vs) := by
+  unfold lookupOut
+  have hu : (∃ e ∈ es, compareKeys e.2 vs = none) ↔ ∃ e ∈ es', compareKeys e.2 vs = none := by
+    rw [exists_key es fun k => compareKeys k vs = none,
+      exists_key es' fun k => compareKeys k vs = none, sameEntries_keys h]
+  by_cases hn : ∃ e ∈ es, compareKeys e.2 vs = none
+  · rw [ite_eq_left hn, ite_eq_left (hu.mp hn)]
+    exact .veto .computation
+  · rw [ite_eq_right hn, ite_eq_right (mt hu.mpr hn)]
+    clear hu hn
+    rw [sameEntries_iff] at h
+    induction h with
+    | nil => exact .veto .computation
+    | cons h _ ih =>
+      rename_i e e' _ _ _
+      rw [List.find?_cons, List.find?_cons, ← h.2]
+      by_cases hm : KeyMatches e.2 vs
+      · simp only [hm, decide_true]
+        exact .value (.instance' h.1)
+      · simp only [hm, decide_false]
+        exact ih
+
+theorem entriesOf_same {v v' : Val} (h : SameVal F F' v v') :
+    SameEntries F F' (entriesOf v) (entriesOf v') := by
+  cases h with
+  | index h => exact h
+  | _ => exact .nil
+
+theorem allEntries_same {vs vs' : List Val} (h : List.Forall₂ (SameVal F F') vs vs') :
+    SameEntries F F' (vs.flatMap entriesOf) (vs'.flatMap entriesOf) := by
+  induction h with
+  | nil => exact .nil
+  | cons h _ ih =>
+    rw [List.flatMap_cons, List.flatMap_cons]
+    exact sameEntries_iff.mpr (forall₂_append (sameEntries_iff.mp (entriesOf_same h))
+      (sameEntries_iff.mp ih))
+
+theorem uniqueOut_same {vs vs' : List Val} (h : List.Forall₂ (SameVal F F') vs vs') :
+    SameOut F F' (uniqueOut vs) (uniqueOut vs') := by
+  have he := allEntries_same h
+  unfold uniqueOut
+  have hu := keys_unordered he
+  have hd := keys_distinct he
+  simp only
+  by_cases hn : Unordered (vs'.flatMap entriesOf)
+  · simp only [hu.mpr hn, hn, ite_true]
+    exact .veto .computation
+  · simp only [mt hu.mp hn, hn, ite_false]
+    rw [decide_eq_decide.mpr hd]
+    exact .value .boolean
+
+theorem indexOut_same {vs vs' : List Val} (h : List.Forall₂ (SameVal F F') vs vs') :
+    SameOut F F' (indexOut vs) (indexOut vs') := by
+  have he := allEntries_same h
+  unfold indexOut
+  have hu := keys_unordered he
+  have hd := keys_distinct he
+  simp only
+  by_cases hn : Unordered (vs'.flatMap entriesOf)
+  · simp only [hu.mpr hn, hn, ite_true]
+    exact .veto .computation
+  · by_cases hs : Distinct (vs'.flatMap entriesOf)
+    · simp only [mt hu.mp hn, hn, hd.mpr hs, hs, ite_false, ite_true]
+      exact .value (.index he)
+    · simp only [mt hu.mp hn, hn, mt hd.mp hs, hs, ite_false]
+      exact .veto .computation
+
+theorem applyIndex_same (op : Operator) {vs vs' : List Val}
+    (h : List.Forall₂ (SameVal F F') vs vs') :
+    Option.Rel (SameOut F F') (applyIndex op vs) (applyIndex op vs') := by
+  cases h with
+  | nil => cases op <;> exact .none
+  | cons hv hs =>
+    cases op with
+    | Entry =>
+      cases hv with
+      | instance' hi =>
+        simp only [applyIndex, keyParts_same hs]
+        cases List.mapM keyPart _ with
+        | none => exact .none
+        | some key => exact .some (entryOut_same key hi)
+      | _ => exact .none
+    | Lookup =>
+      cases hv with
+      | index he =>
+        simp only [applyIndex, keyParts_same hs]
+        cases List.mapM keyPart _ with
+        | none => exact .none
+        | some key => exact .some (lookupOut_same key he)
+      | _ => exact .none
+    | _ => exact .none
+
 /-- A primitive on the same values. -/
 theorem apply_same (op : Operator) {vs vs' : List Val} (h : List.Forall₂ (SameVal F F') vs vs') :
     Option.Rel (SameOut F F') (apply op vs) (apply op vs') :=
-  or_same (approximates_same op h) (or_same (applyDates_same op h) (applyPlain_same op h))
+  or_same (or_same (approximates_same op h) (or_same (applyDates_same op h) (applyPlain_same op h)))
+    (applyIndex_same op h)
 
 theorem getD_same {a a' : Option Out} (h : Option.Rel (SameOut F F') a a') :
     SameOut F F' (a.getD (.veto (.missing ∅))) (a'.getD (.veto (.missing ∅))) := by
@@ -1357,6 +1531,7 @@ theorem base_same {v v' : Val} (h : SameVal F F' v v') : SameVal F F' (base v) (
   | owned => exact .number
   | range h1 h2 => exact .range h1 h2
   | list h => exact .list h
+  | index h => exact .index h
 
 theorem bases_same {vs vs' : List Val} (h : List.Forall₂ (SameVal F F') vs vs') :
     List.Forall₂ (SameVal F F') (vs.map base) (vs'.map base) :=
@@ -2257,6 +2432,8 @@ theorem eachOf_stable {frame frame' : Usize} {op : ListOperator} {es es' : List 
   | Junction β => exact junctionOf_stable β hs h
   | Sum total => exact sumRule_stable hp hs h
   | Product kind => exact strict_places hs h fun _ _ => productOut_same kind
+  | Unique => exact strict_places hs h fun _ _ => uniqueOut_same
+  | Index => exact strict_places hs h fun _ _ => indexOut_same
 
 /-- A rule over the elements of a list. -/
 theorem list_stable {head head' : Place} {a a' : Reading} {reads reads' : List (Place × Bool)}

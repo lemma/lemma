@@ -102,7 +102,8 @@ theorem conclude_spec (h : At plan request owners pending t place frame node sco
     obtain ⟨rfl, rfl⟩ := hwalk
     have hpart : ∀ a ∈ es.val, a ∈ parts node.term := fun a ha => by rw [hterm, hparts]; exact ha
     have hs := strict_walk_spec h hpart hw hend (.Apply op)
-      (fun vs hvs => primitive_outcome _ hty (fun a ha => h.lengths (hpart a ha)) vs hvs)
+      (fun vs hvs => primitive_outcome _ hty (fun a ha => h.lengths (hpart a ha))
+        (fun _ _ _ _ hn hx => rangeLast_of h.setting.premises hn hx) vs hvs)
       fun α _ => by rw [hterm]; exact ⟨rfl, rfl⟩
     rw [hterm] at hs
     exact hs

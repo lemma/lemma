@@ -157,6 +157,15 @@ theorem primitive_owned (h : AnswerOf p limits request answer) {place : Place} {
   case CalendarYear => exact (calendar hty).elim
   case CalendarMonth => exact (calendar hty).elim
   case CalendarWeek => exact (calendar hty).elim
+  case Entry =>
+    obtain ⟨x, -, -, -, hT, -⟩ := hty
+    rw [hT.2] at ho
+    simp [originOf] at ho
+  case Lookup =>
+    obtain ⟨x, -, -, -, -, -, -, -, hfit, -⟩ := hty
+    generalize node.ty.base = B at hfit ho
+    cases hfit
+    simp [originOf] at ho
   all_goals exact (plain hty).elim
 
 /-! ## List operators -/
@@ -293,6 +302,14 @@ theorem each_owned (h : AnswerOf p limits request answer)
     case Junction β =>
       rw [hopt] at hop
       exact (origin_kind hop.1 ho).elim
+    case Unique =>
+      rw [hopt] at hop
+      exact (origin_kind hop.1 ho).elim
+    case Index =>
+      rw [hopt] at hop
+      obtain ⟨x, hT, -⟩ := hop
+      rw [hT.2] at ho
+      simp [originOf] at ho
     case Sum total =>
       rw [hopt] at hv hop
       cases total with

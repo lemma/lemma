@@ -5,16 +5,18 @@ use crate::dates::is_text;
 use crate::operators::{is_ordered, row, Kind};
 use crate::programs::{
     Amount, Application, Argument, Branch, Definition, Each, Family, FamilyKind, Implicit,
-    ListOperator, Magnitude, MeasureType, Node, Operator, Owned, Parameter, Path, Predicate,
-    Program, Provider, Quantity, Root, Scale, Scope, Sizing, Term, Total, Ty, Unit, Variable,
+    IndexType, KeyPart, ListOperator, Magnitude, MeasureType, Node, Operator, Owned, Parameter,
+    Path, Predicate, Program, Provider, Quantity, Root, Scale, Scope, Sizing, Term, Total, Ty,
+    Unit, Variable,
 };
 use crate::rationals::is_exact;
 use crate::types::{
     base_measure, element_fits, elements_fit, end_measure_of, ends_fit, fits, has_ends,
-    has_instance, is, is_among, is_by, is_end_of, is_family_kind, is_free, is_instance,
-    is_instance_of, is_item_of, is_literal_unit, is_owned_as, is_range, is_row, is_subset,
-    is_unowned, is_well_formed, kind_of, length, list_fits, listed_fits, measure_fits, measure_of,
-    owned_fits, units_fit, Within,
+    has_instance, index_of, is, is_among, is_by, is_end_of, is_entry, is_family_kind, is_free,
+    is_instance, is_instance_of, is_instances, is_item_of, is_key_part, is_key_value,
+    is_literal_unit, is_owned_as, is_range, is_row, is_subset, is_unowned, is_well_formed,
+    key_fits, kind_of, length, list_fits, listed_fits, measure_fits, measure_of, owned_fits,
+    units_fit, Within,
 };
 
 fn is_given_term(node: &Node) -> bool {
@@ -1650,11 +1652,77 @@ fn calendar_typed(program: &Program, operands: &[usize], ty: &Ty) -> bool {
     operands.len() == 1 && has_kind(program, operands[0], Kind::Date) && has_ends(ty, Kind::Date)
 }
 
+fn key_part_typed(program: &Program, operands: &[usize], key: &[KeyPart], i: usize) -> bool {
+    operands[i + 1] < program.terms.len() && is_key_part(&program.terms[operands[i + 1]].ty, key[i])
+}
+
+/// The operands after the first are the parts of a key.
+fn key_parts_typed(program: &Program, operands: &[usize], key: &[KeyPart]) -> bool {
+    let mut all = true;
+    let mut i = 0;
+    while i < key.len() && all {
+        all = key_part_typed(program, operands, key, i);
+        i += 1;
+    }
+    all
+}
+
+fn key_value_typed(program: &Program, operands: &[usize], key: &[KeyPart], i: usize) -> bool {
+    operands[i + 1] < program.terms.len()
+        && is_key_value(&program.terms[operands[i + 1]].ty, key[i])
+}
+
+/// The operands after the first match the parts of a key.
+fn key_values_typed(program: &Program, operands: &[usize], key: &[KeyPart]) -> bool {
+    let mut all = true;
+    let mut i = 0;
+    while i < key.len() && all {
+        all = key_value_typed(program, operands, key, i);
+        i += 1;
+    }
+    all
+}
+
+fn entry_of(program: &Program, operands: &[usize], index: &IndexType) -> bool {
+    1 <= index.length
+        && operands.len() - 1 == index.key.len()
+        && operand_is_instance(program, operands[0], &index.definitions)
+        && key_parts_typed(program, operands, &index.key)
+}
+
+/// 6.3: `entry`.
+fn entry_typed(program: &Program, operands: &[usize], ty: &Ty) -> bool {
+    match index_of(ty) {
+        None => false,
+        Some(index) => !operands.is_empty() && entry_of(program, operands, index),
+    }
+}
+
+fn lookup_in(program: &Program, operands: &[usize], index: &IndexType, ty: &Ty) -> bool {
+    operands.len() - 1 == index.key.len()
+        && is_instances(ty, &index.definitions)
+        && key_values_typed(program, operands, &index.key)
+}
+
+fn lookup_of(program: &Program, operands: &[usize], ty: &Ty) -> bool {
+    match index_of(&program.terms[operands[0]].ty) {
+        None => false,
+        Some(index) => lookup_in(program, operands, index, ty),
+    }
+}
+
+/// 6.3: `lookup`.
+fn lookup_typed(program: &Program, operands: &[usize], ty: &Ty) -> bool {
+    !operands.is_empty() && operands[0] < program.terms.len() && lookup_of(program, operands, ty)
+}
+
 /// 6.3, primitive, `++` and `top`.
 fn primitive_typed(program: &Program, operator: Operator, operands: &[usize], ty: &Ty) -> bool {
     match operator {
         Operator::Append => append_typed(program, operands, ty),
         Operator::Top => top_typed(program, operands, ty),
+        Operator::Entry => entry_typed(program, operands, ty),
+        Operator::Lookup => lookup_typed(program, operands, ty),
         Operator::Range => all_ends(program, operands, ty),
         Operator::Lower => end_of_typed(program, operands, ty),
         Operator::Upper => end_of_typed(program, operands, ty),
@@ -2082,6 +2150,24 @@ fn operator_typed(
         }
         ListOperator::Sum(total) => sum_typed(program, total, body, ty),
         ListOperator::Product(amount) => amount_typed(program, amount, body, ty),
+        ListOperator::Unique => is(ty, Kind::Boolean) && is_entry(&program.terms[body].ty),
+        ListOperator::Index => index_typed(length(list), &program.terms[body].ty, ty),
+    }
+}
+
+/// 6.3: `index`, of entries.
+fn index_typed(length: usize, body: &Ty, ty: &Ty) -> bool {
+    is_entry(body)
+        && match index_of(ty) {
+            None => false,
+            Some(index) => length <= index.length && entry_fits(body, index),
+        }
+}
+
+fn entry_fits(body: &Ty, index: &IndexType) -> bool {
+    match index_of(body) {
+        None => false,
+        Some(entry) => key_fits(entry, index),
     }
 }
 

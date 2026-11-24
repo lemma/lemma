@@ -1,6 +1,7 @@
 import Proofs.Approximations
 import Proofs.Checking
 import Proofs.Dates
+import Proofs.Indices
 import Proofs.Lists
 import Proofs.Table
 
@@ -209,7 +210,8 @@ theorem exact_outcome {k : Amount} {q : ℚ} {x : Result rationals.Exact}
 /-- The operators whose values are no texts, dates, times or ranges, and that are no approximate
 functions. -/
 def IsPlain (op : Operator) : Prop :=
-  op ∉ [Operator.Sqrt, .Sin, .Cos, .Tan, .Asin, .Acos, .Atan, .Log, .Exp, .Power, .Range]
+  op ∉ [Operator.Sqrt, .Sin, .Cos, .Tan, .Asin, .Acos, .Atan, .Log, .Exp, .Power, .Range, .Entry,
+    .Lookup]
 
 /-- A value that is no text, date, time or range. -/
 def PlainVal : Val → Prop
@@ -228,8 +230,11 @@ theorem apply_plain {op : Operator} {vs : List Val} (hop : IsPlain op)
   have h2 : applyDates op vs = none := by
     unfold applyDates
     split <;> simp [IsPlain, PlainVal] at hop hvs ⊢
-  rw [Specification.apply, h1, h2]
-  rfl
+  have h3 : applyIndex op vs = none := by
+    unfold applyIndex
+    split <;> simp [IsPlain] at hop ⊢
+  rw [Specification.apply, h1, h2, h3]
+  cases applyPlain op vs <;> rfl
 
 /-- The result of an operator on one amount. -/
 def AmountResult (op : Operator) (k T : Specification.Kind) : Prop :=
@@ -564,8 +569,23 @@ theorem Row.plain {op : Operator} {ks : List Specification.Kind} {T : Specificat
     op ≠ .Range ∧ op ≠ .Member := by
   cases h <;> simp_all <;> constructor <;> rintro rfl <;> simp_all
 
+/-- The operators that are not of indices. -/
+def Unindexed (op : Operator) : Prop := op ≠ .Entry ∧ op ≠ .Lookup
+
+theorem Row.unindexed {op : Operator} {ks : List Specification.Kind} {T : Specification.Kind}
+    (h : Row op ks T) : Unindexed op := by
+  constructor <;> rintro rfl <;> cases h <;> simp_all
+
+theorem apply_few_eq {op : Operator} (hop : Unindexed op) (vs : Slice Value) :
+    primitives.apply op vs = primitives.apply_few op vs := by
+  cases op with
+  | Entry => exact absurd rfl hop.1
+  | Lookup => exact absurd rfl hop.2
+  | _ => rfl
+
 /-- `apply` on one value. -/
-theorem apply_one_eq {op : Operator} {vs : Slice Value} {v : Value} (h : vs.val = [v]) :
+theorem apply_one_eq {op : Operator} (hop : Unindexed op) {vs : Slice Value} {v : Value}
+    (h : vs.val = [v]) :
     primitives.apply op vs = primitives.apply_one op v := by
   have hlen : vs.val.length = 1 := by rw [h]; rfl
   have h1 : vs.len = 1#usize := by scalar_tac
@@ -573,10 +593,12 @@ theorem apply_one_eq {op : Operator} {vs : Slice Value} {v : Value} (h : vs.val 
     step as ⟨x, hx⟩
     simpa [h] using hx
   obtain ⟨x, hx, rfl⟩ := spec_imp_exists h0
-  simp only [primitives.apply, h1, ite_true, hx, Std.bind_ok]
+  rw [apply_few_eq hop]
+  simp only [primitives.apply_few, h1, ite_true, hx, Std.bind_ok]
 
 /-- `apply` on two values. -/
-theorem apply_two_eq {op : Operator} {vs : Slice Value} {v w : Value} (h : vs.val = [v, w]) :
+theorem apply_two_eq {op : Operator} (hop : Unindexed op) {vs : Slice Value} {v w : Value}
+    (h : vs.val = [v, w]) :
     primitives.apply op vs = primitives.apply_two op v w := by
   have hlen : vs.val.length = 2 := by rw [h]; rfl
   have h1 : ¬ vs.len = 1#usize := by scalar_tac
@@ -588,7 +610,8 @@ theorem apply_two_eq {op : Operator} {vs : Slice Value} {v w : Value} (h : vs.va
     simpa [h] using hx
   obtain ⟨x, hx, rfl⟩ := spec_imp_exists h0
   obtain ⟨y, hy, rfl⟩ := spec_imp_exists h2
-  simp only [primitives.apply, h1, ite_false, hx, hy, Std.bind_ok]
+  rw [apply_few_eq hop]
+  simp only [primitives.apply_few, h1, ite_false, hx, hy, Std.bind_ok]
 
 /-! ## Rows of the operator table -/
 
@@ -606,7 +629,7 @@ theorem apply_spec (U : Universe) (op : Operator) (vs : Slice Value) {ts : List 
   rcases hlen with h | h
   · obtain ⟨t, rfl⟩ := List.length_eq_one_iff.mp h
     obtain ⟨v, hvs⟩ := List.length_eq_one_iff.mp (hl.trans h)
-    rw [apply_one_eq hvs]
+    rw [apply_one_eq (Row.unindexed hr) hvs]
     rw [hvs] at hv fin
     cases hv with
     | cons hv _ =>
@@ -615,7 +638,7 @@ theorem apply_spec (U : Universe) (op : Operator) (vs : Slice Value) {ts : List 
       exact spec_mono (unary_spec hi hr) fin
   · obtain ⟨t, u, rfl⟩ := List.length_eq_two.mp h
     obtain ⟨v, w, hvs⟩ := List.length_eq_two.mp (hl.trans h)
-    rw [apply_two_eq hvs]
+    rw [apply_two_eq (Row.unindexed hr) hvs]
     rw [hvs] at hv fin
     cases hv with
     | cons hv hv' =>
@@ -636,7 +659,7 @@ theorem append_outcome_spec (vs : Slice Value) {a b : alloc.vec.Vec Element}
     (hvs : vs.val = [.List a, .List b]) (hl : a.val.length + b.val.length ≤ Usize.max) :
     primitives.apply .Append vs ⦃ o => ∃ r : alloc.vec.Vec Element, o = .Value (.List r) ∧
       r.val = a.val ++ b.val ∧ Specification.apply .Append (vs.val.map val) = some (out o) ⦄ := by
-  rw [apply_two_eq hvs, hvs]
+  rw [apply_two_eq (by simp [Unindexed]) hvs, hvs]
   simp only [primitives.apply_two, primitives.list_first]
   have hs := append_spec (alloc.vec.Vec.deref a) (alloc.vec.Vec.deref b) (by simpa using hl)
   step with hs as ⟨r, hr⟩
@@ -652,7 +675,7 @@ theorem top_outcome_spec (vs : Slice Value) {a : alloc.vec.Vec Element} {q : rat
     primitives.apply .Top vs ⦃ o =>
       (∀ v, o = .Value v → ∃ r : alloc.vec.Vec Element, v = .List r ∧ r.val <+: a.val) ∧
       (∀ U, WfOutcome U o) ∧ Specification.apply .Top (vs.val.map val) = some (out o) ⦄ := by
-  rw [apply_two_eq hvs, hvs]
+  rw [apply_two_eq (by simp [Unindexed]) hvs, hvs]
   simp only [primitives.apply_two, primitives.list_first, primitives.top_item]
   have hs := top_spec (alloc.vec.Vec.deref a) q hq (by simpa using hl)
   refine spec_mono hs fun o ho => ?_
@@ -783,7 +806,7 @@ theorem shift_outcome_spec (U : Universe) {op : Operator}
   have hs' : s.val = [.Item (.Date d), .Item (.Number q)] := by
     rw [hs, hvs, List.map_cons, List.map_singleton, hw]
     rfl
-  rw [apply_two_eq hs']
+  rw [apply_two_eq (by rcases hop with rfl | rfl <;> simp [Unindexed]) hs']
   simp only [primitives.apply_two, primitives.item_first, two_items_eq hplain.1 hplain.2,
     primitives.binary, dates.date_first]
   have hfin : ∀ o, (∀ U, WfOutcome U o) ∧ OfKind o .Date ∧
@@ -810,7 +833,7 @@ theorem span_outcome_spec (U : Universe) {op : Operator}
   have hs' : s.val = [.Item (.Range ⟨.Date a, .Date b⟩)] := by
     rw [hs, hvs]
     rfl
-  rw [apply_one_eq hs']
+  rw [apply_one_eq (by rcases hop with rfl | rfl <;> simp [Unindexed]) hs']
   have hfin : ∀ o, (∀ U, WfOutcome U o) ∧ OfKind o .Number ∧
       Specification.apply op (s.val.map val) = some (out o) → WfOutcome U o ∧ OfKind o .Number ∧
         out o = Specification.applyBases op (vs.val.map val) :=
@@ -833,7 +856,7 @@ theorem calendar_outcome_spec {op : Operator}
   have hplain : ReadsBases op := by rcases hop with rfl | rfl | rfl <;> simp [ReadsBases]
   refine apply_bases_of hplain fun s hs => ?_
   have hs' : s.val = [.Item (.Date d)] := by rw [hs, hvs]; rfl
-  rw [apply_one_eq hs']
+  rw [apply_one_eq (by rcases hop with rfl | rfl | rfl <;> simp [Unindexed]) hs']
   refine spec_mono (calendar_outcome hd hop) ?_
   rintro o ⟨o', ho', ho⟩
   refine ⟨ho.notMissing, ho.typed, applyBases_of hplain ?_⟩
@@ -857,9 +880,6 @@ theorem compareVals_swap (a b : Val) :
 theorem Comparable.ends {a b : Item} (h : Comparable a b) :
     primitives.end_of a ⦃ e => endItem e = a ⦄ ∧ primitives.end_of b ⦃ e => endItem e = b ⦄ := by
   cases h <;> simp [primitives.end_of, rational_clone_eq, measure_clone, endItem]
-
-theorem end_item_spec (e : End) : primitives.end_item e ⦃ i => i = endItem e ⦄ := by
-  cases e <;> simp [primitives.end_item, rational_clone_eq, measure_clone, endItem]
 
 /-- A range between two values, with its ends in order. -/
 def IsRangeOf (a b i : Item) : Prop :=
@@ -973,6 +993,7 @@ theorem _root_.Lemma.Specification.ItemIs.kind {p : Program} {frames : List Fram
   | date h hd => rw [h] at hk; cases hk; exact .date hd
   | time h ht => rw [h] at hk; cases hk; exact .time ht
   | range => simp [baseKind] at hk
+  | index => simp [baseKind] at hk
 
 /-- A value of a type with a kind is an item of the kind. -/
 theorem _root_.Lemma.Specification.ValueIs.kind {p : Program} {frames : List Frame} {key : Key} {v : Value} {T : Ty}
@@ -1128,10 +1149,186 @@ theorem _root_.Lemma.Specification.ValueIs.list_of {p : Program} {frames : List 
   | item hn => exact absurd hn hl
   | list hn hlen he => exact ⟨_, rfl, hlen, he⟩
 
+/-- A value of the type of the ends of a range, without its owner, is an end of keys. -/
+theorem _root_.Lemma.Specification.ItemIs.endIs {p : Program} {frames : List Frame} {n : Nat}
+    {e : End} {x : EndType} {kind : KeyKind} (h : ItemIs p frames n (endItem e) (endBase x))
+    (hk : keyKind (endBase x) = some kind) : EndIs (unownedEnd e) kind := by
+  cases x with
+  | Measure m =>
+    obtain ⟨v, rfl, -, hq, -⟩ := h.end_measure
+    obtain rfl := Option.some.inj hk
+    exact .measure hq
+  | Number =>
+    obtain rfl := Option.some.inj hk
+    have := h.kind (k := .Number) rfl
+    cases e <;> cases this
+    exact .number (by assumption)
+  | Ratio =>
+    obtain rfl := Option.some.inj hk
+    have := h.kind (k := .Ratio) rfl
+    cases e <;> cases this
+    exact .ratio (by assumption)
+  | Date =>
+    obtain rfl := Option.some.inj hk
+    have := h.kind (k := .Date) rfl
+    cases e <;> cases this
+    exact .date (by assumption)
+  | Time =>
+    obtain rfl := Option.some.inj hk
+    have := h.kind (k := .Time) rfl
+    cases e <;> cases this
+    exact .time (by assumption)
+
+/-- Ends have the order of their bases. -/
+theorem unowned_order {p : Program} {frames : List Frame} {n : Nat} {a b : End} {x : EndType}
+    (ha : ItemIs p frames n (endItem a) (endBase x))
+    (hb : ItemIs p frames n (endItem b) (endBase x)) :
+    compareVals (endVal (unownedEnd a)) (endVal (unownedEnd b)) =
+      compareVals (endVal a) (endVal b) := by
+  cases x with
+  | Measure m =>
+    obtain ⟨v, rfl, -, -, -⟩ := ha.end_measure
+    obtain ⟨w, rfl, -, -, -⟩ := hb.end_measure
+    rfl
+  | Number =>
+    have h1 := ha.kind (k := .Number) rfl
+    have h2 := hb.kind (k := .Number) rfl
+    cases a <;> cases h1
+    cases b <;> cases h2
+    rfl
+  | Ratio =>
+    have h1 := ha.kind (k := .Ratio) rfl
+    have h2 := hb.kind (k := .Ratio) rfl
+    cases a <;> cases h1
+    cases b <;> cases h2
+    rfl
+  | Date =>
+    have h1 := ha.kind (k := .Date) rfl
+    have h2 := hb.kind (k := .Date) rfl
+    cases a <;> cases h1
+    cases b <;> cases h2
+    rfl
+  | Time =>
+    have h1 := ha.kind (k := .Time) rfl
+    have h2 := hb.kind (k := .Time) rfl
+    cases a <;> cases h1
+    cases b <;> cases h2
+    rfl
+
+/-- The base of a value that matches a part of a key. -/
+theorem keyOf_value {p : Program} {frames : List Frame} {key : Key} {w : Value} {T : Ty}
+    {kind : KeyKind} (h : ValueIs p frames key w T) (hl : T.list = none)
+    (hk : keyKind T.base = some kind) : ∃ i, baseValue w = .Item i ∧ KeyOf i ⟨kind, false⟩ := by
+  obtain ⟨i, rfl, hi⟩ := h.item_of hl
+  refine ⟨baseItem i, rfl, ?_⟩
+  cases hb : T.base with
+  | Measure m =>
+    rw [hb] at hi hk
+    obtain rfl := Option.some.inj hk
+    cases hi with
+    | measure _ hq _ => exact .measure hq
+    | _ h => simp [baseKind] at h
+  | Instance ds => rw [hb] at hk; simp [keyKind] at hk
+  | Row d => rw [hb] at hk; simp [keyKind] at hk
+  | Range x => rw [hb] at hk; simp [keyKind] at hk
+  | Index x => rw [hb] at hk; simp [keyKind] at hk
+  | Boolean =>
+    rw [hb] at hi hk
+    obtain rfl := Option.some.inj hk
+    have := hi.kind (k := .Boolean) rfl
+    cases this
+    exact .boolean
+  | Number =>
+    rw [hb] at hi hk
+    obtain rfl := Option.some.inj hk
+    have := hi.kind (k := .Number) rfl
+    cases this
+    exact .number (by assumption)
+  | Ratio =>
+    rw [hb] at hi hk
+    obtain rfl := Option.some.inj hk
+    have := hi.kind (k := .Ratio) rfl
+    cases this
+    exact .ratio (by assumption)
+  | Text =>
+    rw [hb] at hi hk
+    obtain rfl := Option.some.inj hk
+    have := hi.kind (k := .Text) rfl
+    cases this
+    exact .text (by assumption)
+  | Date =>
+    rw [hb] at hi hk
+    obtain rfl := Option.some.inj hk
+    have := hi.kind (k := .Date) rfl
+    cases this
+    exact .date (by assumption)
+  | Time =>
+    rw [hb] at hi hk
+    obtain rfl := Option.some.inj hk
+    have := hi.kind (k := .Time) rfl
+    cases this
+    exact .time (by assumption)
+
+/-- The base of a value that is a part of a key. -/
+theorem keyOf_part {p : Program} {frames : List Frame} {key : Key} {w : Value} {T : Ty}
+    {part : KeyPart} (h : ValueIs p frames key w T) (hk : KeyPartType T part) :
+    ∃ i, baseValue w = .Item i ∧ KeyOf i part := by
+  obtain ⟨kind, range⟩ := part
+  unfold KeyPartType at hk
+  cases range with
+  | false => exact keyOf_value h hk.1 hk.2
+  | true =>
+    obtain ⟨x, hx, hkx⟩ := hk
+    obtain ⟨r, rfl, hl, hu, o, ho, hg⟩ := h.range_of hx
+    refine ⟨.Range r, rfl, .range (hl.endIs hkx) (hu.endIs hkx) ?_ hg⟩
+    rw [unowned_order hl hu, ho]
+
+theorem forall₂_map_base {p : Program} {frames : List Frame} {key : Key} {es : List Usize}
+    {vs : List Value} {K : List KeyPart} {P : Ty → KeyPart → Prop}
+    (hv : List.Forall₂ (fun e v => ∃ node, p.terms.val[e.val]? = some node ∧
+      ValueIs p frames key v node.ty) es vs)
+    (hk : List.Forall₂ (fun a part => ∃ n, p.terms.val[a.val]? = some n ∧ P n.ty part) es K)
+    {Q : KeyPart → KeyPart}
+    (hP : ∀ {w T part}, ValueIs p frames key w T → P T part →
+      ∃ i, baseValue w = .Item i ∧ KeyOf i (Q part)) :
+    Keys (vs.map baseValue) (K.map Q) := by
+  induction hv generalizing K with
+  | nil => cases hk; exact .nil
+  | cons h _ ih =>
+    cases hk with
+    | cons h' hk =>
+      obtain ⟨n, hn, hvn⟩ := h
+      obtain ⟨n', hn', hp⟩ := h'
+      rw [hn] at hn'
+      obtain rfl := Option.some.inj hn'
+      exact .cons (hP hvn hp) (ih hk)
+
+theorem apply_index {op : Operator} {vs : List Val} {o : Out} (hop : ¬ Unindexed op)
+    (h : applyIndex op vs = some o) : Specification.apply op vs = some o := by
+  have h1 : approximates op vs = none := by
+    unfold approximates
+    split <;> first | rfl | simp [Unindexed] at hop
+  have h2 : applyDates op vs = none := by
+    unfold applyIndex at h
+    split at h
+    · rfl
+    · rfl
+    · simp at h
+  have h3 : applyPlain op vs = none := by
+    unfold applyIndex at h
+    split at h
+    · rfl
+    · rfl
+    · simp at h
+  rw [Specification.apply, h1, h2, h3]
+  exact h
+
 /-- 6.3, 8: a primitive on values of the types of its operands. -/
 theorem primitive_outcome (U : Universe) {p : Program} {frames : List Frame} {key : Key}
     {op : Operator} {es : List Usize} {T : Ty} (ht : PrimitiveTyped p op es T)
     (hsz : ∀ e ∈ es, ∃ node, p.terms.val[e.val]? = some node ∧ lengthOf node.ty ≤ 1048576)
+    (hindex : ∀ e node x, e ∈ es → p.terms.val[e.val]? = some node → IsIndex node.ty x →
+      RangeLast x.key.val)
     (vs : Slice Value)
     (hv : List.Forall₂ (fun e v => ∃ node, p.terms.val[e.val]? = some node ∧
       ValueIs p frames key v node.ty) es vs.val) :
@@ -1185,7 +1382,7 @@ theorem primitive_outcome (U : Universe) {p : Program} {frames : List Frame} {ke
     have hplain : ReadsBases op := by rcases hop with rfl | rfl <;> simp [ReadsBases]
     refine apply_bases_of hplain fun s hs => ?_
     have hs' : s.val = [.Item (.Range r)] := by rw [hs, hvs]; rfl
-    rw [apply_one_eq hs']
+    rw [apply_one_eq (by rcases hop with rfl | rfl <;> simp [Unindexed]) hs']
     have hend' : ∀ e : End, ItemIs p frames key.inst (endItem e) (endBase x) →
         Specification.apply op (s.val.map val) = some (.value (endVal e)) →
         (do let i ← primitives.end_item e
@@ -1235,7 +1432,7 @@ theorem primitive_outcome (U : Universe) {p : Program} {frames : List Frame} {ke
       measures.apply_bases .Member vs ⦃ o => WfOutcome U o ∧ OutcomeIs p frames key o T ∧
         out o = Specification.applyBases .Member (vs.val.map val) ⦄ := by
     intro v x hvs hl hu hT
-    rw [apply_values_eq (.inr rfl), apply_two_eq hvs, applyValues_eq (.inr rfl), hvs]
+    rw [apply_values_eq (.inr rfl), apply_two_eq (by simp [Unindexed]) hvs, applyValues_eq (.inr rfl), hvs]
     refine spec_mono (member_spec hl hu) ?_
     rintro o ⟨o', ho', ho⟩
     refine ⟨ho.notMissing U, fun v hv => ValueOfKind.valueIs (ho.typed v hv) hT, ?_⟩
@@ -1251,7 +1448,7 @@ theorem primitive_outcome (U : Universe) {p : Program} {frames : List Frame} {ke
     cases hm'
     obtain ⟨i, rfl, hi⟩ := (hvn.subtype hna).item_of rfl
     obtain ⟨j, rfl, hj⟩ := (hvm.subtype hmb).item_of rfl
-    rw [apply_values_eq (.inl rfl), apply_two_eq hvs, applyValues_eq (.inl rfl), hvs]
+    rw [apply_values_eq (.inl rfl), apply_two_eq (by simp [Unindexed]) hvs, applyValues_eq (.inl rfl), hvs]
     refine spec_mono (range_of_spec (hi.comparable hj)) ?_
     rintro o ⟨o', ho', ho⟩
     refine ⟨ho.notMissing U, fun v hv => ?_, ?_⟩
@@ -1334,6 +1531,68 @@ theorem primitive_outcome (U : Universe) {p : Program} {frames : List Frame} {ke
       refine .list hT ?_ fun e he => ?_
       · exact hr.length_le.trans (hxl.trans (lengthOf_subtype hsub))
       · exact (hxe e (hr.subset he)).lift (fun _ hx => hx) hsub.2 (.inr rfl)
+  | Entry =>
+    have hplain : ReadsBases .Entry := by simp [ReadsBases]
+    obtain ⟨x, e, es', node, hT, h1, rfl, hn, hl, hf, hk⟩ := ht
+    generalize hvs : vs.val = l at hv
+    cases hv with
+    | @cons _ v _ ws hve hv =>
+      obtain ⟨n, hn', hvn⟩ := hve
+      rw [hn] at hn'
+      obtain rfl := Option.some.inj hn'
+      obtain ⟨i, rfl, hi⟩ := hvn.item_of hl
+      have hi := hi.lift hf (.inr rfl)
+      cases hi with
+      | @instance' row ds frame d hframe hsc hd =>
+        refine apply_bases_of hplain fun s hs => ?_
+        have hs' : s.val = .Item (.Instance row) :: ws.map baseValue := by
+          rw [hs, hvs]
+          rfl
+        have hkeys : Keys (ws.map baseValue) x.key.val := by
+          have := forall₂_map_base (Q := id) hv hk fun h h' => keyOf_part h h'
+          simpa using this
+        refine spec_mono (entry_spec s hs' h1 ⟨frame, d, hframe, hsc, hd⟩ hkeys) ?_
+        rintro o ⟨y, rfl, hy, happ⟩
+        refine ⟨fun ks hks => by simp at hks, fun v hv => ?_, applyBases_of hplain ?_⟩
+        · cases hv
+          exact .item hT.1 (by rw [hT.2]; exact .index hy)
+        · rw [← hvs, ← hs]
+          exact apply_index (by simp [Unindexed]) happ
+      | _ h => simp [baseKind] at h
+  | Lookup =>
+    have hplain : ReadsBases .Lookup := by simp [ReadsBases]
+    obtain ⟨x, e, es', node, rfl, hn, hx, hTl, hTb, hk⟩ := ht
+    generalize hvs : vs.val = l at hv
+    cases hv with
+    | @cons _ v _ ws hve hv =>
+      obtain ⟨n, hn', hvn⟩ := hve
+      rw [hn] at hn'
+      obtain rfl := Option.some.inj hn'
+      obtain ⟨i, rfl, hi⟩ := hvn.item_of hx.1
+      rw [hx.2] at hi
+      cases hi with
+      | @index y _ hy =>
+        refine apply_bases_of hplain fun s hs => ?_
+        have hs' : s.val = .Item (.Index y) :: ws.map baseValue := by
+          rw [hs, hvs]
+          rfl
+        have hkeys : Keys (ws.map baseValue) (scalars x.key.val) :=
+          forall₂_map_base (Q := fun part => ⟨part.kind, false⟩) hv hk
+            fun h h' => keyOf_value h h'.1 h'.2
+        have hlast : RangeLast x.key.val := hindex e node x (by simp) hn hx
+        refine spec_mono (lookup_spec s hs' hy hlast hkeys) ?_
+        rintro o ⟨happ, ho⟩
+        refine ⟨?_, fun v hv => ?_, applyBases_of hplain ?_⟩
+        · rcases ho with rfl | rfl | ⟨f, -, rfl⟩ <;> exact fun ks hks => by simp at hks
+        · rcases ho with rfl | rfl | ⟨f, hf, rfl⟩
+          · simp at hv
+          · simp at hv
+          · cases hv
+            obtain ⟨frame, d, hframe, hsc, hd⟩ := hy.rows f hf
+            exact .item hTl ((ItemIs.instance' hframe hsc hd).lift hTb (.inr rfl))
+        · rw [← hvs, ← hs]
+          exact apply_index (by simp [Unindexed]) happ
+      | _ h => simp [baseKind] at h
   | _ =>
     rcases ht with ⟨ks, k, hks, hr, hk⟩ | ht
     · exact hrows ⟨ks, k, hkinds ks hks, hr, hk⟩

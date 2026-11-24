@@ -226,7 +226,7 @@ theorem field_typed (hp : ∀ site, failing p site = none) {d : Usize} {definiti
     rwa [hv] at this
   rcases List.mem_append.mp hx with hx | hx
   · obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hx
-    obtain ⟨h1, -, -, -, -, h6, -⟩ := hty.1 q hq
+    obtain ⟨⟨h1, -⟩, -, -, -, -, h6, -⟩ := hty.1 q hq
     exact ⟨h6, wf _ h1⟩
   · obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hx
     obtain ⟨h1, h2⟩ := hty.2.1 q hq

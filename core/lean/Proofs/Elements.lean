@@ -832,6 +832,67 @@ theorem product_strictly {kind : Amount} (hT : kindOfType node.ty = some (amount
     fun o ho => ?_
   exact ⟨ho.1, of_kind ho.2.1 hT, ho.2.2⟩
 
+/-- What bodies of the type of indices of one row give. -/
+def IsEntry (p : Program) (frames : List Frame) (x : IndexType) (v : Value) : Prop :=
+  ∃ y : answers.Index, v = .Item (.Index y) ∧ IndexIs p frames y x
+
+theorem body_entry {p : Program} {request : Request} {body : Usize} {P : IndexType → Prop}
+    {t : tables.Table} {pending : List Place} {plan : Plan} (hp : plan.program = p)
+    (hok : TableIs plan request pending t) (h : HasEntry p body P) :
+    ∃ n x, p.terms.val[body.val]? = some n ∧ IsIndex n.ty x ∧ x.length.val ≤ 1 ∧ P x ∧
+      ∀ e ∈ t.entries.val, e.place.term = body → ∀ v, e.analysis.outcome = .Value v →
+        IsEntry p t.frames.val x v := by
+  subst hp
+  obtain ⟨n, x, hn, hx, h1, hP⟩ := h
+  refine ⟨n, x, hn, hx, h1, hP, fun e he hb v hv => ?_⟩
+  obtain ⟨i, rfl, hi⟩ := (hok.typed e he n (by rw [hb]; exact hn) v hv).item_of hx.1
+  rw [hx.2] at hi
+  cases hi with
+  | @index y _ hy => exact ⟨y, rfl, hy⟩
+  | _ h => simp [baseKind] at h
+
+theorem unique_strictly {x : IndexType} (hlast : RangeLast x.key.val) (h1 : x.length.val ≤ 1)
+    (hT : kindOfType node.ty = some .Boolean) :
+    StrictlyIs plan t place node es .Unique (IsEntry plan.program t.frames.val x) uniqueOut := by
+  intro vs _ hvs
+  unfold evaluation.strict_value
+  simp only
+  refine spec_mono (unique_spec hlast vs fun v hv => ?_) fun o ho => ?_
+  · obtain ⟨y, rfl, hy⟩ := hvs v hv
+    exact ⟨y, rfl, hy.length.trans h1, hy.keys⟩
+  · refine ⟨?_, ?_, ho.1⟩
+    · rcases ho.2 with rfl | ⟨b, rfl⟩
+      · exact wf_computation _ _
+      · exact wf_value _ _
+    · refine of_kind (k := .Boolean) (fun v hv => ?_) hT
+      rcases ho.2 with rfl | ⟨b, rfl⟩
+      · simp at hv
+      · cases hv
+        exact ⟨_, rfl, .boolean⟩
+
+theorem index_strictly {x y : IndexType} (hlast : RangeLast y.key.val) (h1 : x.length.val ≤ 1)
+    (hxy : KeyFits x y) (hT : IsIndex node.ty y) (hlen : es.val.length ≤ y.length.val) :
+    StrictlyIs plan t place node es .Index (IsEntry plan.program t.frames.val x) indexOut := by
+  intro vs hl hvs
+  unfold evaluation.strict_value
+  simp only
+  have hs := index_spec (p := plan.program) (frames := t.frames.val) (T := y) hlast vs
+    (by omega) fun v hv => by
+      obtain ⟨z, rfl, hz⟩ := hvs v hv
+      refine ⟨z, rfl, hz.length.trans h1, fun e he => ⟨?_, hxy.2 ▸ hz.keys e he⟩⟩
+      obtain ⟨frame, d, g1, g2, g3⟩ := hz.rows e he
+      exact ⟨frame, d, g1, g2, hxy.1 d g3⟩
+  refine spec_mono hs fun o ho => ⟨?_, fun v hv => ?_, ho.1⟩
+  · rcases ho.2 with rfl | rfl | ⟨z, rfl, -⟩
+    · exact wf_computation _ _
+    · exact wf_computation _ _
+    · exact wf_value _ _
+  · rcases ho.2 with rfl | rfl | ⟨z, rfl, hz⟩
+    · simp at hv
+    · simp at hv
+    · cases hv
+      exact .item hT.1 (by rw [hT.2]; exact .index hz)
+
 /-- The mode of the walk of a list operator. -/
 def modeOf : ListOperator → Mode
   | .Junction β => .Junction β
@@ -985,6 +1046,20 @@ theorem conclude_elements_spec
     simp only [hc, modeOf, OperatorTyped] at hw hty ⊢
     exact strict_elements_spec h hw hend (body_kind hok hty.2) (product_strictly hty.1)
       (by simp [restOf, eachOf])
+  | Unique =>
+    simp only [hc, modeOf, OperatorTyped] at hw hty ⊢
+    obtain ⟨n, x, hn, hx, h1, -, hbody⟩ := body_entry rfl hok hty.2
+    exact strict_elements_spec h hw hend hbody
+      (unique_strictly (rangeLast_of h.at_.setting.premises hn hx) h1 hty.1)
+      (by simp [restOf, eachOf])
+  | Index =>
+    simp only [hc, modeOf, OperatorTyped] at hw hty ⊢
+    obtain ⟨y, hy, hlen, hentry⟩ := hty
+    obtain ⟨n, x, hn, hx, h1, hxy, hbody⟩ := body_entry rfl hok hentry
+    obtain ⟨hels, -⟩ := h.list.elements h.at_ h.value
+    exact strict_elements_spec h hw hend hbody
+      (index_strictly (rangeLast_of h.at_.setting.premises h.at_.nodeAt hy) h1 hxy hy
+        (hels.trans hlen)) (by simp [restOf, eachOf])
   | Junction β =>
     simp only [hc, modeOf, OperatorTyped] at hw hty ⊢
     have hin := hw.inRange

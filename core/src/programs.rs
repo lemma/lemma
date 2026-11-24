@@ -42,6 +42,34 @@ pub enum EndType {
     Measure(MeasureType),
 }
 
+/// The kind of a part of a key (4.1).
+#[derive(Clone, Copy)]
+pub enum KeyKind {
+    Boolean,
+    Number,
+    Ratio,
+    Text,
+    Date,
+    Time,
+    /// Measures of a family.
+    Measure(usize),
+}
+
+/// The type of a part of a key (4.1): values of a kind, or ranges of them.
+#[derive(Clone, Copy)]
+pub struct KeyPart {
+    pub kind: KeyKind,
+    pub range: bool,
+}
+
+/// An index type (4.1): of at most a number of rows that are instances of these definitions, which
+/// ascend, by keys of these parts.
+pub struct IndexType {
+    pub length: usize,
+    pub definitions: Vec<usize>,
+    pub key: Vec<KeyPart>,
+}
+
 /// What a type is, but for its lists (4.1).
 pub enum Base {
     Boolean,
@@ -56,6 +84,7 @@ pub enum Base {
     Date,
     Time,
     Range(EndType),
+    Index(IndexType),
 }
 
 /// A date as it is written: with its offset, or to be placed in that of the request (3.4).
@@ -165,6 +194,10 @@ pub enum Operator {
     ToRatio,
     Append,
     Top,
+    /// An index of one instance, by a key (7.10).
+    Entry,
+    /// The instance in an index whose key matches (7.10).
+    Lookup,
     Sqrt,
     Sin,
     Cos,
@@ -245,6 +278,10 @@ pub enum ListOperator {
     Junction(bool),
     Sum(Total),
     Product(Amount),
+    /// The entries of a list have distinct keys.
+    Unique,
+    /// The index of the entries of a list.
+    Index,
 }
 
 /// A branch of a choice: a condition and the body it selects (5.2).

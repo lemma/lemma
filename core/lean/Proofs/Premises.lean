@@ -417,23 +417,44 @@ theorem owner_typed_spec (p : Program) (x : Parameter) (scope : Usize) :
         simp
     | _ => simp [IsBy]
 
+/-- A check of a type, that is no index type. -/
+theorem no_index_spec (T : Ty) {y : Result Bool} {Q : Prop} (hy : y ⦃ b => b = true ↔ Q ⦄) :
+    (do
+      let b ← types.has_index T
+      if b = true then ok false else y)
+        ⦃ b => b = true ↔ (∀ i, T.base ≠ .Index i) ∧ Q ⦄ := by
+  step as ⟨b, hb⟩
+  split_ifs with h
+  · obtain ⟨x, hx⟩ := hb.mp h
+    simp only [spec_ok, Bool.false_eq_true, false_iff]
+    exact fun hn => hn.1 x hx
+  · have hn : ∀ i, T.base ≠ .Index i := fun i hi => h (hb.mpr ⟨i, hi⟩)
+    refine spec_mono hy fun r hr => ?_
+    rw [hr]
+    exact ⟨fun hq => ⟨hn, hq⟩, And.right⟩
+
 theorem parameters_typed_spec {p : Program} (hp : Sized p) (scope : Usize)
     (xs : Slice Parameter) : planning.parameters_typed p scope xs
       ⦃ b => b = true ↔ ∀ x ∈ xs.val, ParameterTyped p scope x ⦄ := by
   unfold planning.parameters_typed planning.parameters_typed_loop
-  refine each_spec xs _ (fun x _ => within_check_spec hp scope x.declared <|
+  have hpred : ∀ x : Parameter, planning.predicates_typed p (alloc.vec.Vec.deref x.predicates)
+      ⦃ b => b = true ↔ ∀ c ∈ x.predicates.val, HasKind p c.condition .Boolean ⦄ := by
+    intro x
+    have h := predicates_typed_spec p (alloc.vec.Vec.deref x.predicates)
+    rw [deref_val] at h
+    exact h
+  exact each_spec xs _ (fun x _ => spec_mono (within_check_spec hp scope x.declared <|
+      no_index_spec x.declared <|
       and_spec (row_typed_spec x) fun _ =>
       and_spec (owner_typed_spec p x scope) fun _ =>
       and_spec (rows_provided_spec p x.declared) fun _ =>
       and_spec (only_check_spec p x.scope fun v => type_fits_spec x.declared v.declared) fun _ =>
       and_spec (has_type_spec p x.term x.declared) fun _ =>
       and_spec (has_type_spec p x.given x.declared) fun _ =>
-      and_spec (default_typed_spec p x.default x.declared) fun _ => ?_)
+      and_spec (default_typed_spec p x.default x.declared) fun _ => hpred x)
+      fun _ hb => hb.trans and_assoc.symm)
     (planning.parameter_typed p scope xs) (fun _ => rfl)
     (planning.parameters_typed_loop.body p scope xs) fun _ _ => rfl
-  have h := predicates_typed_spec p (alloc.vec.Vec.deref x.predicates)
-  rw [deref_val] at h
-  exact h
 
 theorem outlets_typed_spec {p : Program} (hp : Sized p) (scope : Usize) (os : Slice Outlet) :
     planning.outlets_typed p scope os ⦃ b => b = true ↔ ∀ o ∈ os.val,

@@ -752,6 +752,8 @@ theorem eachOf_agree {frame frame' : Usize} {op : ListOperator} {es es' : List T
   | Junction β => exact junctionOf_agree β hs h
   | Sum total => exact sumRule_agree hp hs h
   | Product kind => exact strict_places_agree hs h fun _ _ => productOut_same kind
+  | Unique => exact strict_places_agree hs h fun _ _ => uniqueOut_same
+  | Index => exact strict_places_agree hs h fun _ _ => indexOut_same
 
 theorem listOf_some {x : Reading} {es : List Thunk} (hx : listOf x = some es) :
     x.outcome = .value (.list es) := by

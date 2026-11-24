@@ -27,6 +27,7 @@ def messages : Operator → List Message
   | .Range => [.NoOrdering]
   | .Member => [.NoOrdering]
   | .Top => [.CountNotWhole]
+  | .Lookup => [.NoOrdering, .NoMatch]
   | .Sqrt => [.BeyondExact, .OutsideDomain, .DivisionByZero, .NotDecided]
   | .Sin => [.BeyondExact, .OutsideDomain, .DivisionByZero, .NotDecided]
   | .Cos => [.BeyondExact, .OutsideDomain, .DivisionByZero, .NotDecided]
@@ -118,6 +119,14 @@ inductive Site (p : Program) (request : Request) (frames : List Frame) (α : Ana
       each.operator = .Product kind → Values α (ks.map (⟨·, each.body⟩)) vs →
       foldOut .Multiply (amount kind 1) vs = .veto (.computation .BeyondExact) →
       Site p request frames α (.Each each) place (.computation .BeyondExact)
+  | unordered {each place es ks vs a b} : Over frames α place each es ks →
+      each.operator = .Unique ∨ each.operator = .Index → Values α (ks.map (⟨·, each.body⟩)) vs →
+      a ∈ vs.flatMap entriesOf → b ∈ vs.flatMap entriesOf → compareKeys a.2 b.2 = none →
+      Site p request frames α (.Each each) place (.computation .NoOrdering)
+  | duplicate {each place es ks vs} : Over frames α place each es ks →
+      each.operator = .Index → Values α (ks.map (⟨·, each.body⟩)) vs →
+      ¬ Distinct (vs.flatMap entriesOf) →
+      Site p request frames α (.Each each) place (.computation .DuplicateKey)
   | emptyProduct {each place kind} :
       (α ⟨place.frame, each.list⟩).outcome = .value (.list []) → each.operator = .Product kind →
       Site p request frames α (.Each each) place (.computation .ListEmpty)

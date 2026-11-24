@@ -210,6 +210,252 @@ theorem calendar_typed_spec (p : Program) (es : Slice Usize) (T : Ty) :
   refine spec_mono (has_ends_spec T .Date) fun r hr => ?_
   simp [hr, endKind_date]
 
+/-! ## Indices (6.3) -/
+
+theorem forall₂_index {α β : Type} {R : α → β → Prop} {l : List α} {m : List β}
+    (h : l.length = m.length) :
+    List.Forall₂ R l m ↔ ∀ i, ∀ hl : i < l.length, ∀ hm : i < m.length, R l[i] m[i] := by
+  constructor
+  · intro hf i hl hm
+    exact (List.forall₂_iff_get.mp hf).2 i hl hm
+  · intro hf
+    exact List.forall₂_iff_get.mpr ⟨h, hf⟩
+
+/-- A check of the operands after the first, with the parts of a key. -/
+theorem key_operands_spec {p : Program} {e : Usize} {es' : List Usize} {es : Slice Usize}
+    (hes : es.val = e :: es') (key : Slice KeyPart) (hlen : es'.length = key.val.length)
+    {P : Ty → KeyPart → Prop} {g : Ty → KeyPart → Result Bool}
+    (hg : ∀ T part, g T part ⦃ b => b = true ↔ P T part ⦄) (f : Usize → Result Bool)
+    (hf : ∀ i, f i = do
+      let i1 ← i + 1#usize
+      let i2 ← Slice.index_usize es i1
+      if i2 < alloc.vec.Vec.len p.terms then do
+        let i4 ← Slice.index_usize es i1
+        let node ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Node) p.terms i4
+        let kp ← Slice.index_usize key i
+        g node.ty kp
+      else ok false)
+    (body : Bool → Usize → Result (ControlFlow (Bool × Usize) Bool))
+    (hbody : ∀ all i, body all i =
+      if i < Slice.len key then
+        if all = true then do
+          let all1 ← f i
+          let i1 ← i + 1#usize
+          ok (cont (all1, i1))
+        else ok (done all)
+      else ok (done all)) :
+    loop (fun x => match x with | (all, i) => body all i) (true, 0#usize)
+      ⦃ r => r = true ↔ List.Forall₂ (fun a part => ∃ n, p.terms.val[a.val]? = some n ∧ P n.ty part)
+        es' key.val ⦄ := by
+  refine spec_mono (all_loop_spec (Slice.len key) f
+    (P := fun i => ∀ hl : i < es'.length, ∀ hm : i < key.val.length,
+      ∃ n, p.terms.val[es'[i].val]? = some n ∧ P n.ty key.val[i]) (fun i hi => ?_) body hbody)
+    fun r hr => ?_
+  · have hk : i.val < key.val.length := by simpa using hi
+    have hl : i.val < es'.length := by omega
+    rw [hf]
+    have hcap := es.property
+    rw [hes, List.length_cons] at hcap
+    step as ⟨i1, hi1⟩
+    have hb : i1.val < es.val.length := by rw [hes, List.length_cons]; omega
+    step as ⟨a, ha⟩
+    have hae : a = es'[i.val] := by
+      rw [ha]
+      simp [hes, hi1]
+    split_ifs with hlt
+    · have hlt' : a.val < p.terms.val.length := by scalar_tac
+      step as ⟨a', ha'⟩
+      have hae' : a' = a := by rw [ha', ha]
+      subst hae'
+      step as ⟨node, hn⟩
+      have hn : p.terms.val[a'.val]? = some node := by
+        rw [hn]; exact List.getElem?_eq_getElem _
+      step as ⟨kp, hkp⟩
+      refine spec_mono (hg node.ty kp) fun b hb => ?_
+      rw [hb, hkp]
+      constructor
+      · intro h _ _
+        exact ⟨node, hae ▸ hn, h⟩
+      · intro h
+        obtain ⟨m, hm, h⟩ := h hl hk
+        rw [← hae, hn] at hm
+        obtain rfl := Option.some.inj hm
+        exact h
+    · simp only [spec_ok, Bool.false_eq_true, false_iff]
+      intro h
+      obtain ⟨m, hm, -⟩ := h hl hk
+      have := (List.getElem?_eq_some_iff.mp hm).1
+      rw [← hae] at this
+      exact hlt (by scalar_tac)
+  · rw [hr, forall₂_index hlen]
+    constructor
+    · intro h i hl hm
+      exact h i (by simpa using hm) hl hm
+    · intro h i _ hl hm
+      exact h i hl hm
+
+/-- 6.3: `entry`. -/
+theorem entry_typed_spec (p : Program) (es : Slice Usize) (T : Ty) :
+    checking.entry_typed p es T ⦃ r => r = true ↔ EntryTyped p es.val T ⦄ := by
+  unfold checking.entry_typed
+  have hi := index_of_spec T
+  step with hi as ⟨o, ho⟩
+  cases o with
+  | none =>
+    simp only [spec_ok, Bool.false_eq_true, false_iff]
+    rintro ⟨x, e, es', node, hx, -⟩
+    exact absurd ((ho x).mpr hx) (by simp)
+  | some x =>
+    have hx : IsIndex T x := (ho x).mp rfl
+    have hone : ∀ y, IsIndex T y → y = x := fun y hy =>
+      (Option.some.inj ((ho y).mpr hy)).symm
+    cases hes : es.val with
+    | nil =>
+      simp only
+      step as ⟨b, hb⟩
+      have hb : b = true := by simp_all
+      subst hb
+      simp only [ite_true, spec_ok, Bool.false_eq_true, false_iff]
+      rintro ⟨y, e, es', node, -, -, he, -⟩
+      simp at he
+    | cons e es' =>
+      simp only
+      step as ⟨b, hb⟩
+      have hb : b = false := by simp_all
+      subst hb
+      simp only [Bool.false_eq_true, ite_false]
+      unfold checking.entry_of
+      by_cases h1x : 1 ≤ x.length.val
+      swap
+      · have : ¬ 1#usize ≤ x.length := by scalar_tac
+        simp only [this, ite_false, spec_ok, Bool.false_eq_true, false_iff]
+        rintro ⟨y, e', es'', node, hy, h1, -⟩
+        obtain rfl := hone y hy
+        exact h1x h1
+      have h1x' : 1#usize ≤ x.length := by scalar_tac
+      rw [ite_eq_left h1x']
+      step as ⟨i, hi⟩
+      have hlen : i.val = es'.length := by rw [hi]; simp [hes]
+      split_ifs with hl
+      · have hl' : es'.length = x.key.val.length := by scalar_tac
+        have h0 : 0 < es.val.length := by simp [hes]
+        step as ⟨a, ha⟩
+        have hae : a = e := by rw [ha]; simp [hes]
+        subst hae
+        have h1 : checking.operand_is_instance p a (alloc.vec.Vec.deref x.definitions) ⦃ r =>
+            r = true ↔ ∃ node, p.terms.val[a.val]? = some node ∧ node.ty.list = none ∧
+              BaseFits node.ty.base (.Instance x.definitions) ⦄ := by
+          unfold checking.operand_is_instance
+          exact at_spec p.terms a fun n _ => is_instance_of_spec n.ty x.definitions
+        have h2 : checking.key_parts_typed p es (alloc.vec.Vec.deref x.key) ⦃ r =>
+            r = true ↔ List.Forall₂ (fun a part => ∃ n, p.terms.val[a.val]? = some n ∧
+              KeyPartType n.ty part) es' x.key.val ⦄ := by
+          have := key_operands_spec (p := p) hes (alloc.vec.Vec.deref x.key) (by simpa using hl')
+            is_key_part_spec (checking.key_part_typed p es (alloc.vec.Vec.deref x.key))
+            (fun _ => rfl) (checking.key_parts_typed_loop.body p es (alloc.vec.Vec.deref x.key))
+            fun _ _ => rfl
+          rw [deref_val] at this
+          exact this
+        refine spec_mono (and_spec h1 fun _ => h2) fun r hr => ?_
+        rw [hr]
+        constructor
+        · rintro ⟨⟨node, hn, hno, hf⟩, hk⟩
+          exact ⟨x, a, es', node, hx, h1x, rfl, hn, hno, hf, hk⟩
+        · rintro ⟨y, e', es'', node, hy, -, he, hn, hno, hf, hk⟩
+          obtain rfl := hone y hy
+          obtain ⟨rfl, rfl⟩ := List.cons.inj he
+          exact ⟨⟨node, hn, hno, hf⟩, hk⟩
+      · simp only [spec_ok, Bool.false_eq_true, false_iff]
+        rintro ⟨y, e', es'', node, hy, -, he, -, -, -, hk⟩
+        obtain rfl := hone y hy
+        obtain ⟨rfl, rfl⟩ := List.cons.inj he
+        have := hk.length_eq
+        exact hl (by scalar_tac)
+
+/-- 6.3: `lookup`. -/
+theorem lookup_typed_spec (p : Program) (es : Slice Usize) (T : Ty) :
+    checking.lookup_typed p es T ⦃ r => r = true ↔ LookupTyped p es.val T ⦄ := by
+  unfold checking.lookup_typed
+  cases hes : es.val with
+  | nil =>
+    step as ⟨b, hb⟩
+    have hb : b = true := by simp_all
+    subst hb
+    simp only [ite_true, spec_ok, Bool.false_eq_true, false_iff]
+    rintro ⟨y, e, es', node, he, -⟩
+    simp at he
+  | cons e es' =>
+    step as ⟨b, hb⟩
+    have hb : b = false := by simp_all
+    subst hb
+    simp only [Bool.false_eq_true, ite_false]
+    have h0 : 0 < es.val.length := by simp [hes]
+    step as ⟨a, ha⟩
+    have hae : a = e := by rw [ha]; simp [hes]
+    subst hae
+    split_ifs with hlt
+    · have hlt' : a.val < p.terms.val.length := by scalar_tac
+      unfold checking.lookup_of
+      step as ⟨a', ha'⟩
+      have hae' : a' = a := by rw [ha']; simp [hes]
+      subst hae'
+      step as ⟨node, hn⟩
+      have hn : p.terms.val[a'.val]? = some node := by
+        rw [hn]; exact List.getElem?_eq_getElem _
+      have hi := index_of_spec node.ty
+      step with hi as ⟨o, ho⟩
+      cases o with
+      | none =>
+        simp only [spec_ok, Bool.false_eq_true, false_iff]
+        rintro ⟨x, e, es'', node', he, hn', hx, -⟩
+        obtain ⟨rfl, rfl⟩ := List.cons.inj he
+        rw [hn] at hn'
+        obtain rfl := Option.some.inj hn'
+        exact absurd ((ho x).mpr hx) (by simp)
+      | some x =>
+        have hx : IsIndex node.ty x := (ho x).mp rfl
+        unfold checking.lookup_in
+        simp only
+        step as ⟨i, hi⟩
+        have hlen : i.val = es'.length := by rw [hi]; simp [hes]
+        have hback : ∀ {Q : Prop}, LookupTyped p (a' :: es') T → (List.Forall₂ (fun a part => ∃ n,
+            p.terms.val[a.val]? = some n ∧ KeyValueType n.ty part) es' x.key.val →
+              T.list = none → BaseFits (.Instance x.definitions) T.base → Q) → Q := by
+          rintro Q ⟨y, e, es'', node', he, hn', hy, hl, hf, hk⟩ h
+          obtain ⟨rfl, rfl⟩ := List.cons.inj he
+          rw [hn] at hn'
+          obtain rfl := Option.some.inj hn'
+          obtain rfl : y = x := (Option.some.inj ((ho y).mpr hy)).symm
+          exact h hk hl hf
+        split_ifs with hl
+        · have hl' : es'.length = x.key.val.length := by scalar_tac
+          have h2 : checking.key_values_typed p es (alloc.vec.Vec.deref x.key) ⦃ r =>
+              r = true ↔ List.Forall₂ (fun a part => ∃ n, p.terms.val[a.val]? = some n ∧
+                KeyValueType n.ty part) es' x.key.val ⦄ := by
+            have := key_operands_spec (p := p) hes (alloc.vec.Vec.deref x.key) (by simpa using hl')
+              is_key_value_spec (checking.key_value_typed p es (alloc.vec.Vec.deref x.key))
+              (fun _ => rfl) (checking.key_values_typed_loop.body p es (alloc.vec.Vec.deref x.key))
+              fun _ _ => rfl
+            rw [deref_val] at this
+            exact this
+          refine spec_mono (and_spec (is_instances_spec T x.definitions) fun _ => h2) fun r hr => ?_
+          rw [hr]
+          constructor
+          · rintro ⟨⟨hl, hf⟩, hk⟩
+            exact ⟨x, a', es', node, rfl, hn, hx, hl, hf, hk⟩
+          · intro h
+            exact hback h fun hk hl hf => ⟨⟨hl, hf⟩, hk⟩
+        · simp only [spec_ok, Bool.false_eq_true, false_iff]
+          intro h
+          refine hback h fun hk _ _ => hl ?_
+          have := hk.length_eq
+          scalar_tac
+    · simp only [spec_ok, Bool.false_eq_true, false_iff]
+      rintro ⟨x, e, es'', node', he, hn', -⟩
+      obtain ⟨rfl, rfl⟩ := List.cons.inj he
+      have := (List.getElem?_eq_some_iff.mp hn').1
+      exact hlt (by scalar_tac)
+
 /-! ## Primitives (6.3) -/
 
 /-- 6.3, primitive, `++` and `top`. -/
@@ -219,6 +465,8 @@ theorem primitive_typed_spec (p : Program) (op : Operator) (es : Slice Usize) (T
   cases op with
   | Append => exact append_typed_spec p es T
   | Top => exact top_typed_spec p es T
+  | Entry => exact entry_typed_spec p es T
+  | Lookup => exact lookup_typed_spec p es T
   | Range => exact all_ends_spec p es T
   | Lower => exact end_of_typed_spec p es T
   | Upper => exact end_of_typed_spec p es T
@@ -573,6 +821,67 @@ theorem sum_typed_spec (p : Program) (total : Total) (body : Usize) (T : Ty) :
     exact measure_check_spec T fun m => guard_spec (c := m.family = family) fun _ =>
       and_spec (is_origin_of_spec p o m.owned) fun _ => is_kept_spec p body m
 
+/-- 6.3: `index`. -/
+theorem index_typed_spec {p : Program} {body : Usize} {n : Node}
+    (hn : p.terms.val[body.val]? = some n) (length : Usize) (T : Ty) :
+    checking.index_typed length n.ty T ⦃ r => r = true ↔ ∃ x, IsIndex T x ∧
+      length.val ≤ x.length.val ∧ HasEntry p body fun y => KeyFits y x ⦄ := by
+  unfold checking.index_typed
+  have hback : ∀ {x P}, HasEntry p body P → IsIndex n.ty x → x.length.val ≤ 1 ∧ P x := by
+    rintro x P ⟨m, y, hm, hy, h1, h2⟩ hx
+    rw [hn] at hm
+    obtain rfl := Option.some.inj hm
+    obtain rfl : y = x := by
+      have := hy.2.symm.trans hx.2
+      exact Base.Index.inj this
+    exact ⟨h1, h2⟩
+  have hof : ∀ {T : Ty} {x y : IndexType}, IsIndex T x → IsIndex T y → x = y :=
+    fun hx hy => Base.Index.inj (hx.2.symm.trans hy.2)
+  refine spec_mono (and_spec (Q := ∃ x, IsIndex T x ∧ length.val ≤ x.length.val ∧
+    ∀ y, IsIndex n.ty y → KeyFits y x) (is_entry_spec n.ty) ?_) fun r hr => ?_
+  · rintro ⟨y, hy, -⟩
+    have hi := index_of_spec T
+    step with hi as ⟨o, ho⟩
+    cases o with
+    | none =>
+      simp only [spec_ok, Bool.false_eq_true, false_iff, not_exists, not_and]
+      intro x hx
+      exact absurd ((ho x).mpr hx) (by simp)
+    | some x =>
+      have hx : IsIndex T x := (ho x).mp rfl
+      have h1 : length ≤ x.length ↔ length.val ≤ x.length.val := by scalar_tac
+      have h2 : checking.entry_fits n.ty x ⦃ r => r = true ↔ KeyFits y x ⦄ := by
+        unfold checking.entry_fits
+        have hi := index_of_spec n.ty
+        step with hi as ⟨o', ho'⟩
+        have : o' = some y := (ho' y).mpr hy
+        subst this
+        exact key_fits_spec y x
+      simp only
+      split_ifs with hl
+      · refine spec_mono h2 fun r hr => ?_
+        rw [hr]
+        constructor
+        · intro hk
+          refine ⟨x, hx, h1.mp hl, fun z hz => ?_⟩
+          rw [hof hz hy]
+          exact hk
+        · rintro ⟨z, hz, -, hk⟩
+          rw [hof hx hz]
+          exact hk y hy
+      · simp only [spec_ok, Bool.false_eq_true, false_iff]
+        rintro ⟨z, hz, hle, -⟩
+        rw [← hof hx hz] at hle
+        exact hl (h1.mpr hle)
+  · rw [hr]
+    constructor
+    · rintro ⟨⟨y, hy, h1⟩, x, hx, hle, hk⟩
+      exact ⟨x, hx, hle, n, y, hn, hy, h1, hk y hy⟩
+    · rintro ⟨x, hx, hle, m, y, hm, hy, h1, hk⟩
+      rw [hn] at hm
+      obtain rfl := Option.some.inj hm
+      exact ⟨⟨y, hy, h1⟩, x, hx, hle, fun z hz => hof hy hz ▸ hk⟩
+
 /-- 6.3: a list operator, for its list and its body. -/
 theorem operator_typed_spec {p : Program} (op : ListOperator) (list : Ty) {body : Usize}
     (T : Ty) (hb : body.val < p.terms.val.length) :
@@ -597,6 +906,25 @@ theorem operator_typed_spec {p : Program} (op : ListOperator) (list : Ty) {body 
     rw [hb]
     cases total <;> exact Iff.rfl
   | Product amount => exact amount_typed_spec p amount body T
+  | Unique =>
+    refine and_spec (is_spec T _) fun _ => ?_
+    have hg := List.getElem?_eq_getElem hb
+    rw [index_eq hg, bind_ok]
+    refine spec_mono (is_entry_spec _) fun r hr => ?_
+    rw [hr]
+    constructor
+    · rintro ⟨x, hx, h1⟩
+      exact ⟨_, x, hg, hx, h1, trivial⟩
+    · rintro ⟨n, x, hn, hx, h1, -⟩
+      rw [hg] at hn
+      obtain rfl := Option.some.inj hn
+      exact ⟨x, hx, h1⟩
+  | Index =>
+    have hg := List.getElem?_eq_getElem hb
+    simp only
+    step with length_spec as ⟨n, hn⟩
+    rw [index_usize_eq hg, bind_ok, ← hn]
+    exact index_typed_spec hg n T
 
 theorem OperatorTyped.body {p : Program} {op : ListOperator} {list : Ty} {body : Usize} {T : Ty}
     (h : OperatorTyped p op list body T) : body.val < p.terms.val.length := by
@@ -624,6 +952,12 @@ theorem OperatorTyped.body {p : Program} {op : ListOperator} {list : Ty} {body :
     | Owned family o =>
       obtain ⟨m, -, -, -, h⟩ := h
       exact hm h
+  | Unique =>
+    obtain ⟨-, n, x, hn, -⟩ := h
+    exact (List.getElem?_eq_some_iff.mp hn).1
+  | Index =>
+    obtain ⟨-, -, -, n, x, hn, -⟩ := h
+    exact (List.getElem?_eq_some_iff.mp hn).1
   | _ => exact hk h.2
 
 /-- 6.3: a list operator. -/

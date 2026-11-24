@@ -126,7 +126,7 @@ theorem variable_owned (h : AnswerOf p limits request answer)
         simp only [List.getElem?_cons_zero, Option.some.injEq] at hb
         subst hb
         obtain ⟨-, -, hty, -⟩ := premises_definition hp hD
-        obtain ⟨hwf, -, -, -, ⟨w', hw', hsub⟩, -⟩ := hty P (List.mem_of_getElem? hP)
+        obtain ⟨⟨hwf, -⟩, -, -, -, ⟨w', hw', hsub⟩, -⟩ := hty P (List.mem_of_getElem? hP)
         rw [hgs, hw'] at hw
         simp only [List.getElem?_cons_zero, Option.some.injEq] at hw
         subst hw

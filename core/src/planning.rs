@@ -13,7 +13,7 @@ use crate::programs::{
 };
 use crate::rationals::{is_exact, is_negative, is_zero, Rational};
 use crate::types::{
-    base_measure, fits, is_free, is_rowless, is_well_formed, length, row_definition,
+    base_measure, fits, has_index, is_free, is_rowless, is_well_formed, length, row_definition,
 };
 
 /// The limits a plan holds for (6.6).
@@ -342,6 +342,7 @@ fn path_spelled(program: &Program, path: &Path, owner: Option<usize>, scope: usi
 fn parameter_typed(program: &Program, scope: usize, parameters: &[Parameter], x: usize) -> bool {
     let parameter = &parameters[x];
     is_well_formed(&parameter.declared, within(program, scope))
+        && !has_index(&parameter.declared)
         && row_typed(parameter)
         && owner_typed(program, parameter, scope)
         && rows_provided(program, &parameter.declared)

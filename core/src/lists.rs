@@ -1,6 +1,7 @@
 //! Lists (`CORE.md` 7.10).
 
-use crate::answers::{Element, Item, Message, Outcome, Place, Value};
+use crate::answers::{Element, Item, KeyEntry, Message, Outcome, Place, Value};
+use crate::indices::precedes;
 use crate::naturals::{limb_count, lowest_limb, Order};
 use crate::primitives::{amount, apply, compare_items, veto};
 use crate::programs::{Amount, Operator};
@@ -174,26 +175,41 @@ fn comes_first(descending: bool, a: &Value, b: &Value) -> bool {
     }
 }
 
+/// What is sorted: keys, which descend or ascend, or the entries of an index.
+#[derive(Clone, Copy)]
+pub enum Sorting<'a> {
+    Values(bool, &'a [Value]),
+    Entries(&'a [KeyEntry]),
+}
+
+fn count(sorting: Sorting) -> usize {
+    match sorting {
+        Sorting::Values(_, keys) => keys.len(),
+        Sorting::Entries(entries) => entries.len(),
+    }
+}
+
+/// The first of two positions comes before the second, and they are not equal.
+fn is_first(sorting: Sorting, i: usize, j: usize) -> bool {
+    match sorting {
+        Sorting::Values(descending, keys) => comes_first(descending, &keys[i], &keys[j]),
+        Sorting::Entries(entries) => precedes(entries, i, j),
+    }
+}
+
 fn with_index(mut indices: Vec<usize>, i: usize) -> Vec<usize> {
     indices.push(i);
     indices
 }
 
 /// Which of two sorted lists of indices gives the next.
-fn takes_left(
-    descending: bool,
-    keys: &[Value],
-    left: &[usize],
-    right: &[usize],
-    i: usize,
-    j: usize,
-) -> bool {
+fn takes_left(sorting: Sorting, left: &[usize], right: &[usize], i: usize, j: usize) -> bool {
     if i == left.len() {
         false
     } else if j == right.len() {
         true
     } else {
-        !comes_first(descending, &keys[right[j]], &keys[left[i]])
+        !is_first(sorting, right[j], left[i])
     }
 }
 
@@ -204,14 +220,8 @@ struct Merging {
     right: usize,
 }
 
-fn merge_next(
-    descending: bool,
-    keys: &[Value],
-    left: &[usize],
-    right: &[usize],
-    merging: Merging,
-) -> Merging {
-    if takes_left(descending, keys, left, right, merging.left, merging.right) {
+fn merge_next(sorting: Sorting, left: &[usize], right: &[usize], merging: Merging) -> Merging {
+    if takes_left(sorting, left, right, merging.left, merging.right) {
         Merging {
             indices: with_index(merging.indices, left[merging.left]),
             left: merging.left + 1,
@@ -227,35 +237,36 @@ fn merge_next(
 }
 
 /// Two sorted lists of indices as one, with those of the first before those with an equal key.
-fn merge(descending: bool, keys: &[Value], left: &[usize], right: &[usize]) -> Vec<usize> {
+fn merge(sorting: Sorting, left: &[usize], right: &[usize]) -> Vec<usize> {
     let mut merging = Merging {
         indices: Vec::new(),
         left: 0,
         right: 0,
     };
     while merging.left < left.len() || merging.right < right.len() {
-        merging = merge_next(descending, keys, left, right, merging);
+        merging = merge_next(sorting, left, right, merging);
     }
     merging.indices
 }
 
 /// The sorted indices from one up to another.
-fn sort_between(descending: bool, keys: &[Value], low: usize, high: usize) -> Vec<usize> {
+fn sort_between(sorting: Sorting, low: usize, high: usize) -> Vec<usize> {
     if high - low == 1 {
         with_index(Vec::new(), low)
     } else {
         let middle = low + (high - low) / 2;
-        let left = sort_between(descending, keys, low, middle);
-        let right = sort_between(descending, keys, middle, high);
-        merge(descending, keys, &left, &right)
+        let left = sort_between(sorting, low, middle);
+        let right = sort_between(sorting, middle, high);
+        merge(sorting, &left, &right)
     }
 }
 
-fn sort_indices(descending: bool, keys: &[Value]) -> Vec<usize> {
-    if keys.is_empty() {
+/// The indices of what is sorted, in order, those of equal keys ascending.
+pub fn sort_indices(sorting: Sorting) -> Vec<usize> {
+    if count(sorting) == 0 {
         Vec::new()
     } else {
-        sort_between(descending, keys, 0, keys.len())
+        sort_between(sorting, 0, count(sorting))
     }
 }
 
@@ -272,7 +283,10 @@ fn pick(elements: &[Element], indices: &[usize]) -> Vec<Element> {
 /// `sort`: the elements by their keys.
 pub fn sorted(descending: bool, elements: &[Element], keys: &[Value]) -> Outcome {
     if have_order(keys) {
-        Outcome::Value(Value::List(pick(elements, &sort_indices(descending, keys))))
+        Outcome::Value(Value::List(pick(
+            elements,
+            &sort_indices(Sorting::Values(descending, keys)),
+        )))
     } else {
         veto(Message::NoOrdering)
     }

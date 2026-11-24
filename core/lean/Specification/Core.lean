@@ -71,6 +71,8 @@ inductive Val where
   | time (t : calendar.Time)
   | range (lower upper : Val)
   | list (elements : List Thunk)
+  /-- The instance frames of rows, with their keys. -/
+  | index (entries : List (Usize × List Val))
 
 /-- An element of a list, or what a variable is bound to: a thunk (7.1). -/
 inductive Thunk where
@@ -88,6 +90,18 @@ def endVal : End → Val
   | .Time t => .time t
   | .Measure m => measureVal m
 
+/-- A part of a key as a value. -/
+def partVal : KeyItem → Val
+  | .Boolean b => .boolean b
+  | .Text t => .text t.val
+  | .End e => endVal e
+  | .Range x => .range (endVal x.lower) (endVal x.upper)
+
+def keyVal (key : List KeyItem) : List Val := key.map partVal
+
+/-- An entry of an index. -/
+def entryVal (e : KeyEntry) : Usize × List Val := (e.row, keyVal e.key.val)
+
 def item : Item → Val
   | .Boolean b => .boolean b
   | .Number r => .number (rational r)
@@ -98,6 +112,7 @@ def item : Item → Val
   | .Date d => .date d
   | .Time t => .time t
   | .Range x => .range (endVal x.lower) (endVal x.upper)
+  | .Index x => .index (x.entries.val.map entryVal)
 
 def element : Element → Thunk
   | .Ready i => .ready (item i)
@@ -637,14 +652,117 @@ noncomputable def applyPlain : Operator → List Val → Option Out
   | op, [.ratio a] => single .ratio op a
   | _, _ => none
 
-/-- 8.2: a primitive applied to values; none where the operator table has no row. -/
-noncomputable def apply (op : Operator) (vs : List Val) : Option Out :=
-  (approximates op vs).or ((applyDates op vs).or (applyPlain op vs))
-
 /-- 3.1: the base of a value, which the primitives read. -/
 def base : Val → Val
   | .measure q _ _ => .number q
   | v => v
+
+/-! ### Indices (7.10) -/
+
+/-- 3.1: the base of a value that can be an end of a range. -/
+def keyEnd : Val → Option Val
+  | .number q => some (.number q)
+  | .ratio q => some (.ratio q)
+  | .date d => some (.date d)
+  | .time t => some (.time t)
+  | .measure q _ _ => some (.number q)
+  | _ => none
+
+/-- 3.1: a value as a part of a key: its base, or the range of those of its ends. -/
+def keyPart : Val → Option Val
+  | .boolean b => some (.boolean b)
+  | .text t => some (.text t)
+  | .range a b => do some (.range (← keyEnd a) (← keyEnd b))
+  | v => keyEnd v
+
+/-- The order of two texts by their code points. -/
+def compareTexts : List U32 → List U32 → Ordering
+  | [], [] => .eq
+  | [], _ => .lt
+  | _, [] => .gt
+  | a :: l, b :: m => (compare a.val b.val).then (compareTexts l m)
+
+/-- The order of two parts of keys: a range has that of where it starts. -/
+noncomputable def compareParts : Val → Val → Option Ordering
+  | .boolean a, .boolean b => some (compare a b)
+  | .text a, .text b => some (compareTexts a b)
+  | .time a, .time b => some ((compare a.offset.val b.offset.val).then
+      (compare a.micros.val b.micros.val))
+  | .range a _, .range b _ => compareVals a b
+  | .range a _, v => compareVals a v
+  | a, b => compareVals a b
+
+/-- An order, and another one where that is equal, when there are both. -/
+def thenOrder : Option Ordering → Option Ordering → Option Ordering
+  | some a, some b => some (a.then b)
+  | _, _ => none
+
+/-- The order of two keys: that of the first parts that differ. None when some parts have none. -/
+noncomputable def compareKeys (a b : List Val) : Option Ordering :=
+  (a.zip b).foldl (fun o x => thenOrder o (compareParts x.1 x.2)) (some .eq)
+
+/-- 7.10: the part of a key matches a value: it contains it when it is a range, and is equal to it
+otherwise. -/
+def PartMatches : Val → Val → Prop
+  | .range a b, v => ∃ l, compareVals a v = some l ∧ l ≠ .gt ∧ compareVals b v = some .gt
+  | a, v => compareParts a v = some .eq
+
+/-- 7.10: the key matches values. -/
+def KeyMatches (key vs : List Val) : Prop := List.Forall₂ PartMatches key vs
+
+/-- 7.10: two keys conflict when there are values that match both. -/
+def Conflict (a b : List Val) : Prop := ∃ vs, KeyMatches a vs ∧ KeyMatches b vs
+
+/-- 7.12: the range contains no value. -/
+def EmptyRange (v : Val) : Prop := ∃ a b, v = .range a b ∧ compareVals a b = some .eq
+
+open Classical in
+/-- 7.10: the index of one instance. A key with a range that contains no value matches nothing. -/
+noncomputable def entryOut (row : Usize) (key : List Val) : Out :=
+  .value (.index (if ∃ v ∈ key, EmptyRange v then [] else [(row, key)]))
+
+/-- The entries of an index. -/
+def entriesOf : Val → List (Usize × List Val)
+  | .index es => es
+  | _ => []
+
+/-- Some two entries have keys that have no order. -/
+def Unordered (es : List (Usize × List Val)) : Prop :=
+  ∃ a ∈ es, ∃ b ∈ es, compareKeys a.2 b.2 = none
+
+/-- 7.10: no two entries have keys that conflict. -/
+def Distinct (es : List (Usize × List Val)) : Prop := es.Pairwise fun a b => ¬ Conflict a.2 b.2
+
+open Classical in
+/-- 7.10: whether the entries of indices are distinct. -/
+noncomputable def uniqueOut (vs : List Val) : Out :=
+  let es := vs.flatMap entriesOf
+  if Unordered es then .veto (.computation .NoOrdering) else .value (.boolean (decide (Distinct es)))
+
+open Classical in
+/-- 7.10: the entries of indices as one index. -/
+noncomputable def indexOut (vs : List Val) : Out :=
+  let es := vs.flatMap entriesOf
+  if Unordered es then .veto (.computation .NoOrdering)
+  else if Distinct es then .value (.index es) else .veto (.computation .DuplicateKey)
+
+open Classical in
+/-- 7.10: the instance in an index whose key matches values. -/
+noncomputable def lookupOut (es : List (Usize × List Val)) (vs : List Val) : Out :=
+  if ∃ e ∈ es, compareKeys e.2 vs = none then .veto (.computation .NoOrdering)
+  else match es.find? fun e => KeyMatches e.2 vs with
+    | some e => .value (.instance e.1)
+    | none => .veto (.computation .NoMatch)
+
+/-- 7.10: `entry` and `lookup`. -/
+noncomputable def applyIndex : Operator → List Val → Option Out
+  | .Entry, .instance row :: vs => (vs.mapM keyPart).map (entryOut row)
+  | .Lookup, .index es :: vs => (vs.mapM keyPart).map (lookupOut es)
+  | _, _ => none
+
+/-- 8.2: a primitive applied to values; none where the operator table has no row. -/
+noncomputable def apply (op : Operator) (vs : List Val) : Option Out :=
+  ((approximates op vs).or ((applyDates op vs).or (applyPlain op vs))).or (applyIndex op vs)
 
 /-- 7.11: a primitive on the bases of values. -/
 noncomputable def applyBases (op : Operator) (vs : List Val) : Out :=
@@ -1149,6 +1267,8 @@ noncomputable def eachOf (α : Analyses) (frame : Usize) (op : ListOperator) (es
   | .Product kind => (strict (ps.map α) fun vs =>
       if vs = [] then .veto (.computation .ListEmpty) else foldOut .Multiply (amount kind 1) vs,
       primitiveReads α ps)
+  | .Unique => (strict (ps.map α) uniqueOut, primitiveReads α ps)
+  | .Index => (strict (ps.map α) indexOut, primitiveReads α ps)
 
 /-- 7.10, 10.3: a list operator at a place. -/
 def EachRule (frames : List Frame) (α : Analyses) (place : Place) (each : Each) (a : Reading)
@@ -1279,6 +1399,13 @@ def endBase : EndType → Base
   | .Time => .Time
   | .Measure m => .Measure m
 
+/-- 4.2: the rows and the keys of an index type are of another. -/
+def KeyFits (a b : IndexType) : Prop :=
+  (∀ d ∈ a.definitions.val, d ∈ b.definitions.val) ∧ a.key.val = b.key.val
+
+/-- 4.2: `≼` on index types. -/
+def IndexFits (a b : IndexType) : Prop := a.length.val ≤ b.length.val ∧ KeyFits a b
+
 /-- 4.2: `≼` on what types are but for their lists. -/
 inductive BaseFits : Base → Base → Prop
   | boolean : BaseFits .Boolean .Boolean
@@ -1292,6 +1419,7 @@ inductive BaseFits : Base → Base → Prop
   | date : BaseFits .Date .Date
   | time : BaseFits .Time .Time
   | range {a b} : EndFits a b → BaseFits (.Range a) (.Range b)
+  | index {a b} : IndexFits a b → BaseFits (.Index a) (.Index b)
 
 /-- 4.2: `≼` on the lengths of lists. -/
 def ListFits : Option Usize → Option Usize → Prop
@@ -1313,6 +1441,7 @@ def baseKind : Base → Option Kind
   | .Date => some .Date
   | .Time => some .Time
   | .Range _ => none
+  | .Index _ => none
 
 /-- The kind of a type that is a boolean or a scalar. -/
 def kindOfType (T : Ty) : Option Kind := if T.list = none then baseKind T.base else none
@@ -1378,6 +1507,12 @@ def OwnedIn (p : Program) (scope : Usize) (m : MeasureType) : Prop :=
 def MeasureIn (p : Program) (scope : Usize) (m : MeasureType) : Prop :=
   m.units.val ≠ [] ∧ (∀ u ∈ m.units.val, unitOf p m.family u ≠ none) ∧ OwnedIn p scope m
 
+/-- 4.3: the parts of a key name families of the program, and only the last is of ranges. -/
+def KeyIn (p : Program) (key : List KeyPart) : Prop :=
+  ∀ (i : Nat) part, key[i]? = some part →
+    (∀ family, part.kind = .Measure family → family.val < p.families.val.length) ∧
+    (part.range = true → i + 1 = key.length)
+
 /-- 4.3: the type names definitions, families and units of the program, rows of the definition
 only, and paths of the scope. -/
 def WellFormedType (p : Program) (scope : Usize) (T : Ty) : Prop :=
@@ -1386,6 +1521,8 @@ def WellFormedType (p : Program) (scope : Usize) (T : Ty) : Prop :=
   | .Row d' => definitionIn p scope = some d'
   | .Measure m => MeasureIn p scope m
   | .Range (.Measure m) => MeasureIn p scope m
+  | .Index x => (x.definitions.val ≠ [] ∧ ∀ d ∈ x.definitions.val, d.val < p.definitions.val.length) ∧
+      KeyIn p x.key.val
   | _ => True
 
 /-- The type is an instance type. -/
@@ -1830,6 +1967,47 @@ def ShiftTyped (p : Program) (es : List Usize) (kind : FamilyKind) (T : Ty) : Pr
 def CalendarTyped (p : Program) (es : List Usize) (T : Ty) : Prop :=
   ∃ e, es = [e] ∧ HasKind p e .Date ∧ IsRange T .Date
 
+/-- 4.1: the kind of the parts of keys that values of a type are. -/
+def keyKind : Base → Option KeyKind
+  | .Boolean => some .Boolean
+  | .Number => some .Number
+  | .Ratio => some .Ratio
+  | .Text => some .Text
+  | .Date => some .Date
+  | .Time => some .Time
+  | .Measure m => some (.Measure m.family)
+  | _ => none
+
+/-- 6.3: the values of a type match parts of keys. -/
+def KeyValueType (T : Ty) (part : KeyPart) : Prop :=
+  T.list = none ∧ keyKind T.base = some part.kind
+
+/-- 6.3: the values of a type are parts of keys. -/
+def KeyPartType (T : Ty) (part : KeyPart) : Prop :=
+  if part.range then ∃ x, IsRange T x ∧ keyKind (endBase x) = some part.kind
+  else KeyValueType T part
+
+/-- The type is of indices. -/
+def IsIndex (T : Ty) (x : IndexType) : Prop := T.list = none ∧ T.base = .Index x
+
+/-- The term is of indices of one row. -/
+def HasEntry (p : Program) (e : Usize) (P : IndexType → Prop) : Prop :=
+  ∃ n x, p.terms.val[e.val]? = some n ∧ IsIndex n.ty x ∧ x.length.val ≤ 1 ∧ P x
+
+/-- 6.3: `entry`. -/
+def EntryTyped (p : Program) (es : List Usize) (T : Ty) : Prop :=
+  ∃ x e es' node, IsIndex T x ∧ 1 ≤ x.length.val ∧ es = e :: es' ∧ p.terms.val[e.val]? = some node ∧
+    node.ty.list = none ∧ BaseFits node.ty.base (.Instance x.definitions) ∧
+    List.Forall₂ (fun a part => ∃ n, p.terms.val[a.val]? = some n ∧ KeyPartType n.ty part)
+      es' x.key.val
+
+/-- 6.3: `lookup`. -/
+def LookupTyped (p : Program) (es : List Usize) (T : Ty) : Prop :=
+  ∃ x e es' node, es = e :: es' ∧ p.terms.val[e.val]? = some node ∧ IsIndex node.ty x ∧
+    T.list = none ∧ BaseFits (.Instance x.definitions) T.base ∧
+    List.Forall₂ (fun a part => ∃ n, p.terms.val[a.val]? = some n ∧ KeyValueType n.ty part)
+      es' x.key.val
+
 /-- 6.3: a primitive, with the operator table (8.2), `++` and `top`. -/
 def PrimitiveTyped (p : Program) (op : Operator) (es : List Usize) (T : Ty) : Prop :=
   match op with
@@ -1838,6 +2016,8 @@ def PrimitiveTyped (p : Program) (op : Operator) (es : List Usize) (T : Ty) : Pr
       BaseFits n.ty.base T.base ∧ BaseFits m.ty.base T.base ∧
       lengthOf n.ty + lengthOf m.ty ≤ lengthOf T
   | .Top => ∃ a b, es = [a, b] ∧ T.list ≠ none ∧ HasType p a T ∧ HasKind p b .Number
+  | .Entry => EntryTyped p es T
+  | .Lookup => LookupTyped p es T
   | .Range => RangeTyped p es T
   | .Lower => EndTyped p es T
   | .Upper => EndTyped p es T
@@ -1871,6 +2051,8 @@ def OperatorTyped (p : Program) (op : ListOperator) (list : Ty) (body : Usize) (
   | .Sum (.Owned family o) => ∃ m, IsMeasure T m ∧ m.family = family ∧
       OriginOf p (some o) m.owned ∧ HasMeasure p body fun a => MeasureFits a m
   | .Product kind => kindOfType T = some (amountKind kind) ∧ HasKind p body (amountKind kind)
+  | .Unique => kindOfType T = some .Boolean ∧ HasEntry p body fun _ => True
+  | .Index => ∃ x, IsIndex T x ∧ lengthOf list ≤ x.length.val ∧ HasEntry p body fun y => KeyFits y x
 
 /-- 6.3: a list operator. Its variable is an element of its list. -/
 def EachTyped (p : Program) (node : Node) (each : Each) : Prop :=
@@ -1976,7 +2158,7 @@ def DefinitionRanked (p : Program) (definition : Definition) : Prop :=
 
 /-- 6.4, for a parameter. -/
 def ParameterTyped (p : Program) (scope : Usize) (x : Parameter) : Prop :=
-  WellFormedType p scope x.declared ∧
+  (WellFormedType p scope x.declared ∧ ∀ i, x.declared.base ≠ .Index i) ∧
   (Rowless x.declared ∨ (x.declared.list ≠ none ∧ x.default = none)) ∧
   (∀ m, measureOf x.declared = some m →
     (∀ path, m.owned = .By path → ∃ e, x.owner = some e ∧ HasScope p e scope ∧

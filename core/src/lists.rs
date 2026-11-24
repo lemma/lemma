@@ -179,62 +179,84 @@ fn with_index(mut indices: Vec<usize>, i: usize) -> Vec<usize> {
     indices
 }
 
-/// The indices so far, and whether the new one is among them.
-struct Inserting {
-    indices: Vec<usize>,
-    inserted: bool,
-}
-
-fn insert_before(
-    inserting: Inserting,
+/// Which of two sorted lists of indices gives the next.
+fn takes_left(
     descending: bool,
     keys: &[Value],
+    left: &[usize],
+    right: &[usize],
     i: usize,
-    next: usize,
-) -> Inserting {
-    if !inserting.inserted && comes_first(descending, &keys[i], &keys[next]) {
-        Inserting {
-            indices: with_index(with_index(inserting.indices, i), next),
-            inserted: true,
+    j: usize,
+) -> bool {
+    if i == left.len() {
+        false
+    } else if j == right.len() {
+        true
+    } else {
+        !comes_first(descending, &keys[right[j]], &keys[left[i]])
+    }
+}
+
+/// How far two sorted lists of indices are merged.
+struct Merging {
+    indices: Vec<usize>,
+    left: usize,
+    right: usize,
+}
+
+fn merge_next(
+    descending: bool,
+    keys: &[Value],
+    left: &[usize],
+    right: &[usize],
+    merging: Merging,
+) -> Merging {
+    if takes_left(descending, keys, left, right, merging.left, merging.right) {
+        Merging {
+            indices: with_index(merging.indices, left[merging.left]),
+            left: merging.left + 1,
+            right: merging.right,
         }
     } else {
-        Inserting {
-            indices: with_index(inserting.indices, next),
-            inserted: inserting.inserted,
+        Merging {
+            indices: with_index(merging.indices, right[merging.right]),
+            left: merging.left,
+            right: merging.right + 1,
         }
     }
 }
 
-fn insert_last(inserting: Inserting, i: usize) -> Vec<usize> {
-    if inserting.inserted {
-        inserting.indices
-    } else {
-        with_index(inserting.indices, i)
-    }
-}
-
-/// The sorted indices with one more, after those with an equal key.
-fn insert(descending: bool, keys: &[Value], sorted: &[usize], i: usize) -> Vec<usize> {
-    let mut inserting = Inserting {
+/// Two sorted lists of indices as one, with those of the first before those with an equal key.
+fn merge(descending: bool, keys: &[Value], left: &[usize], right: &[usize]) -> Vec<usize> {
+    let mut merging = Merging {
         indices: Vec::new(),
-        inserted: false,
+        left: 0,
+        right: 0,
     };
-    let mut k = 0;
-    while k < sorted.len() {
-        inserting = insert_before(inserting, descending, keys, i, sorted[k]);
-        k += 1;
+    while merging.left < left.len() || merging.right < right.len() {
+        merging = merge_next(descending, keys, left, right, merging);
     }
-    insert_last(inserting, i)
+    merging.indices
+}
+
+/// The sorted indices from one up to another.
+fn sort_between(descending: bool, keys: &[Value], low: usize, high: usize) -> Vec<usize> {
+    if high - low == 1 {
+        with_index(Vec::new(), low)
+    } else {
+        let middle = low + (high - low) / 2;
+        let left = sort_between(descending, keys, low, middle);
+        let right = sort_between(descending, keys, middle, high);
+        merge(descending, keys, &left, &right)
+    }
 }
 
 fn sort_indices(descending: bool, keys: &[Value]) -> Vec<usize> {
-    let mut sorted = Vec::new();
-    let mut i = 0;
-    while i < keys.len() {
-        sorted = insert(descending, keys, &sorted, i);
-        i += 1;
+    if keys.is_empty() {
+        Vec::new()
+    } else {
+        sort_between(descending, keys, 0, keys.len())
     }
-    sorted
 }
 
 fn pick(elements: &[Element], indices: &[usize]) -> Vec<Element> {

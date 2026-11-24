@@ -410,6 +410,76 @@ theorem copied_head_spec (h : At plan request owners pending t place frame node 
   exact ⟨h.ok.wf _ (List.mem_of_getElem? hx), fun w hw => absurd hw (hv w), [(x'.place, true)],
     by simpa [hv'] using hr, hrule⟩
 
+theorem ownedBy_unique {p : Program} {frames : List Frame} {w d d' : Usize}
+    (h : OwnedBy p frames w d) (h' : OwnedBy p frames w d') : d = d' := by
+  obtain ⟨f, s, hf, hs, hd⟩ := h
+  obtain ⟨f', s', hf', hs', hd'⟩ := h'
+  rw [hf] at hf'
+  obtain rfl := Option.some.inj hf'
+  rw [hs] at hs'
+  obtain rfl := Option.some.inj hs'
+  rw [hd] at hd'
+  exact Option.some.inj hd'
+
+/-- A term that reads a place first reads what the walk over the rest does. -/
+theorem headed_needs {ps : List Place}
+    (h : HeadedAt plan.program request t.frames.val t.entries.val place ps node.term) {pl : Place}
+    (hn : WalkNeeds .Strict t.entries.val ps pl) : Needs plan request t place node.term pl := by
+  intro more α a reads _ hα hrule
+  obtain ⟨b, hb⟩ := hn α hα
+  refine ⟨b, ?_⟩
+  cases hterm : node.term with
+  | Quantity q =>
+    rw [hterm] at h hrule
+    obtain ⟨e, w, d, h1, h2, h3, rfl⟩ := h
+    simp only [Rule, QuantityRule, h1, h2 α hα] at hrule
+    obtain ⟨d', hd', hr⟩ := hrule
+    obtain rfl := ownedBy_unique hd' (ownedBy_extend more h3)
+    simp only [headed, scaled, Prod.mk.injEq] at hr
+    rw [hr.2]
+    exact List.mem_cons_of_mem _ hb
+  | Magnitude m =>
+    rw [hterm] at h hrule
+    obtain ⟨q, family, owner, h1, h2⟩ := h
+    rcases h2 with ⟨rfl, rfl⟩ | ⟨w, d, rfl, h3, rfl⟩
+    · simp [walkReads, demandUntil, readUntil] at hb
+    · simp only [Rule, MagnitudeRule, h1 α hα] at hrule
+      obtain ⟨d', hd', hr⟩ := hrule
+      obtain rfl := ownedBy_unique hd' (ownedBy_extend more h3)
+      simp only [headed, scaled, Prod.mk.injEq] at hr
+      rw [hr.2]
+      exact List.mem_cons_of_mem _ hb
+  | Given x =>
+    rw [hterm] at h hrule
+    obtain ⟨f, definition, parameter, g, m, e, w, d, h1, h2, h3, h4, h5, h6, h7, h8, rfl⟩ := h
+    obtain ⟨f', definition', parameter', r1, r2, r3, hr⟩ := hrule
+    obtain rfl := Option.some.inj (r1.symm.trans (get_extend more h1))
+    obtain rfl := Option.some.inj (r2.symm.trans (definitionAt_extend more h2))
+    obtain rfl := Option.some.inj (r3.symm.trans h3)
+    rw [h4] at hr
+    cases g with
+    | Rows rows => simp [givenUnits, dynamicUnits, scalePlaces, walkReads] at hb
+    | _ =>
+      simp only [h5, GivenMeasure, h6, h7 α hα] at hr
+      obtain ⟨d', hd', hr⟩ := hr
+      obtain rfl := ownedBy_unique hd' (ownedBy_extend more h8)
+      simp only [headed, scaled, Prod.mk.injEq] at hr
+      rw [hr.2]
+      exact List.mem_cons_of_mem _ hb
+  | Sized op terms sizing =>
+    rw [hterm] at h hrule
+    cases sizing with
+    | Keep j => exact h.elim
+    | Fresh family owner =>
+      cases owner with
+      | none => exact h.elim
+      | some e =>
+        obtain ⟨rfl, w, h1⟩ := h
+        simp only [Rule, SizedRule, h1 α hα, headed, Prod.mk.injEq] at hrule
+        rw [hrule.2]
+        exact List.mem_cons_of_mem _ hb
+  | _ => rw [hterm] at h; exact h.elim
+
 /-- 7.11, 10.3: a strict operator whose operands depend on a place that is read first. -/
 theorem walk_headed_spec (h : At plan request owners pending t place frame node scope) {u : Usize}
     {x : Entry} (hx : t.entries.val[u.val]? = some x) {operands : Operands} {ps : List Place}
@@ -436,9 +506,10 @@ theorem walk_headed_spec (h : At plan request owners pending t place frame node 
   cases hneed : r.need with
   | some pl =>
     rw [hneed] at hn
-    obtain ⟨hm, hsl⟩ := hn
+    obtain ⟨hm, hsl, hnd⟩ := hn
     simp only [spec_ok]
-    exact ⟨(hvalid pl hm).1, (hvalid pl hm).2, hsl, ⟨ps, hheaded, hr⟩, hst.symm⟩
+    exact ⟨(hvalid pl hm).1, (hvalid pl hm).2, hsl, ⟨ps, hheaded, hr⟩, hst.symm,
+      headed_needs hheaded hnd⟩
   | none =>
     rw [hneed] at hn
     simp only at hn ⊢

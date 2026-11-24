@@ -77,10 +77,18 @@ theorem read_spec (h : At plan request owners pending t place frame node scope) 
     rw [hinst] at e1
     obtain rfl := Option.some.inj e1
     obtain ⟨hb, hi⟩ := h.below hinst e2 e3 hbelow
-    refine following_spec h hv hb (hasType_values ⟨n, hn, subtype_trans hns hsub⟩) (.inr hi) hst ?_
-    intro α a reads hfol
-    rw [ht]
-    exact ⟨frame, definition, f, h.frameAt, definitionAt_of hinst hat hsd, hf, hfol⟩
+    refine following_spec h hv hb (hasType_values ⟨n, hn, subtype_trans hns hsub⟩) (.inr hi) hst ?_ ?_
+    · intro α a reads hfol
+      rw [ht]
+      exact ⟨frame, definition, f, h.frameAt, definitionAt_of hinst hat hsd, hf, hfol⟩
+    · intro more α a reads _ _ hrule
+      rw [ht] at hrule
+      obtain ⟨frame', definition', f', r1, r2, r3, -, rfl⟩ := hrule
+      obtain rfl := Option.some.inj (r1.symm.trans (get_extend more h.frameAt))
+      obtain rfl := Option.some.inj
+        (r2.symm.trans (definitionAt_extend more (definitionAt_of hinst hat hsd)))
+      obtain rfl := Option.some.inj (r3.symm.trans hf)
+      exact ⟨true, List.mem_cons_self⟩
 
 theorem implicit_spec (h : At plan request owners pending t place frame node scope) {g : Usize}
     (ht : node.term = .Implicit g) (hst : hasFrames state = false) :
@@ -101,8 +109,9 @@ theorem implicit_spec (h : At plan request owners pending t place frame node sco
   have hbp : evaluation.binding_place plan.program frame g ⦃ pl =>
       Valid plan.program t.frames.val pl ∧ (keyAt plan.program t.frames.val pl).Below
         (keyAt plan.program t.frames.val place) ∧
-      HasType plan.program pl.term i.declared ∧ ∀ α a reads, Follows α pl a reads →
-        Rule plan.program request t.frames.val α place a reads node.term ⦄ := by
+      HasType plan.program pl.term i.declared ∧ (∀ α a reads, Follows α pl a reads →
+        Rule plan.program request t.frames.val α place a reads node.term) ∧
+      Needs plan request t place node.term pl ⦄ := by
     unfold evaluation.binding_place
     step as ⟨b, hb⟩
     have hb' : frame.implicits.val[g.val]? = some b := by rw [List.getElem?_eq_getElem hgl, hb]
@@ -115,23 +124,40 @@ theorem implicit_spec (h : At plan request owners pending t place frame node sco
       obtain ⟨n, hn, hns⟩ := hroot1
       obtain ⟨f0, hf0, hfs, -⟩ := h.ok.made.root.root
       have hf0' : t.frames.val[(0#usize).val]? = some f0 := by simpa using hf0
-      refine ⟨⟨f0, n, hf0', hn, hfs.trans hns.1.symm⟩, h.lower hf0' hroot2 (by omega), hroot4, ?_⟩
-      intro α a reads hfol
-      rw [ht]
-      exact ⟨frame, .Root, h.frameAt, hb', i', hi, hfol⟩
+      refine ⟨⟨f0, n, hf0', hn, hfs.trans hns.1.symm⟩, h.lower hf0' hroot2 (by omega), hroot4,
+        ?_, ?_⟩
+      · intro α a reads hfol
+        rw [ht]
+        exact ⟨frame, .Root, h.frameAt, hb', i', hi, hfol⟩
+      · intro more α a reads _ _ hrule
+        rw [ht] at hrule
+        obtain ⟨frame', b, r1, r2, r3⟩ := hrule
+        obtain rfl := Option.some.inj (r1.symm.trans (get_extend more h.frameAt))
+        obtain rfl := Option.some.inj (r2.symm.trans hb')
+        obtain ⟨j, hj, -, rfl⟩ := r3
+        obtain rfl := Option.some.inj (hj.symm.trans hi)
+        exact ⟨true, List.mem_cons_self⟩
     | Place pl =>
       simp only [spec_ok]
       obtain ⟨i', hi', hv, hT, hr, -⟩ := h.frameOk.bindings.bound g.val pl hb'
       rw [hi] at hi'
       obtain rfl := Option.some.inj hi'
       obtain ⟨f, n, hf, hn⟩ := hv
-      refine ⟨⟨f, n, hf, hn⟩, h.lower hf hr (by omega), hT, ?_⟩
-      intro α a reads hfol
-      rw [ht]
-      exact ⟨frame, .Place pl, h.frameAt, hb', hfol⟩
-  step with hbp as ⟨pl, h1, h2, h3, h4⟩
+      refine ⟨⟨f, n, hf, hn⟩, h.lower hf hr (by omega), hT, ?_, ?_⟩
+      · intro α a reads hfol
+        rw [ht]
+        exact ⟨frame, .Place pl, h.frameAt, hb', hfol⟩
+      · intro more α a reads _ _ hrule
+        rw [ht] at hrule
+        obtain ⟨frame', b, r1, r2, r3⟩ := hrule
+        obtain rfl := Option.some.inj (r1.symm.trans (get_extend more h.frameAt))
+        obtain rfl := Option.some.inj (r2.symm.trans hb')
+        obtain ⟨-, rfl⟩ := r3
+        exact ⟨true, List.mem_cons_self⟩
+  step with hbp as ⟨pl, h1, h2, h3, h4, h5⟩
   obtain ⟨n, hn, hns⟩ := h3
   exact following_spec h h1 h2 (hasType_values ⟨n, hn, subtype_trans hns hsub⟩) (.inl hrow) hst h4
+    h5
 
 /-- 7.9: a variable. -/
 theorem binder_spec (h : At plan request owners pending t place frame node scope) {k : Usize}
@@ -172,7 +198,7 @@ theorem binder_spec (h : At plan request owners pending t place frame node scope
     obtain ⟨n, hn, hnl, hnb⟩ := hpl.typed
     have hlist := (listFits_none hsub.1).mp hl
     refine following_spec h hpl.valid (hpl.below.atMost hatMost)
-      ⟨n, hn, by rw [hnl, hlist]; trivial, baseWithin_trans hnb (.fits hsub.2)⟩ ?_ hst ?_
+      ⟨n, hn, by rw [hnl, hlist]; trivial, baseWithin_trans hnb (.fits hsub.2)⟩ ?_ hst ?_ ?_
     · by_cases hr : Rowless node.ty
       · exact .inl hr
       · right
@@ -192,6 +218,13 @@ theorem binder_spec (h : At plan request owners pending t place frame node scope
       refine ⟨frame, .Place pl, h.frameAt, hb', ?_⟩
       obtain ⟨rfl, rfl⟩ := hfol
       rfl
+    · intro more α a reads _ _ hrule
+      rw [ht] at hrule
+      obtain ⟨frame', b, r1, r2, r3⟩ := hrule
+      obtain rfl := Option.some.inj (r1.symm.trans (get_extend more h.frameAt))
+      obtain rfl := Option.some.inj (r2.symm.trans hb')
+      simp only [Rules.bound, Rules.force, Prod.mk.injEq] at r3
+      exact ⟨true, r3.2 ▸ List.mem_cons_self⟩
 
 /-- 7.9: the instance of the frame. -/
 theorem own_spec (h : At plan request owners pending t place frame node scope)

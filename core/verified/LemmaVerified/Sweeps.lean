@@ -310,7 +310,7 @@ theorem sweep_place_spec (hs : Setting plan request owners) {s : Sweeping}
     sweeps.sweep_place plan request s pl ⦃ r => SweepingOk plan request r ∧ Grows s r ∧
       SweptAt (answerOf r) pl ⦄ := by
   unfold sweeps.sweep_place
-  step with evaluate_spec hs h.table hg.1 as ⟨r, hr, e, hee, hep, hpre, hfpre⟩
+  step with evaluate_spec hs h.table hg.1 as ⟨r, hr, e, hee, hep, hpre, hfpre, _⟩
   have hgrow : Grows s { s with table := r.table } := ⟨hfpre, hpre, List.prefix_refl _⟩
   have hok : SweepingOk plan request { s with table := r.table } := by
     refine ⟨hr, h.nodup, h.marks.trans hpre.length_le, h.marked, fun k n hk => ?_⟩

@@ -229,11 +229,47 @@ theorem add_operand_spec {ps : List Place} {w : Walk} (h : WalkAt mode t.entries
 def Absent (plan : Plan) (t : tables.Table) (pl : Place) : Prop :=
   t.slots.val[slotOf plan.layout t.frames.val pl]? = some none
 
+/-- A walk over the places reads this one, whatever is known of those without an entry. -/
+def WalkNeeds (mode : Mode) (es : List Entry) (ps : List Place) (pl : Place) : Prop :=
+  ∀ α, Agree es α → ∃ b, (pl, b) ∈ walkReads α (StopsAt mode) (EndsAt mode) ps
+
+theorem readUntil_past {P : Reading → Prop} {ops : List Reading} (rest : List Reading)
+    (h : ∀ a ∈ ops, ¬ P a) : readUntil P (ops ++ rest) = ops ++ readUntil P rest := by
+  induction ops with
+  | nil => rfl
+  | cons a ops ih =>
+    simp only [List.cons_append, readUntil]
+    rw [ite_eq_right (h a List.mem_cons_self), ih fun x hx => h x (List.mem_cons_of_mem _ hx)]
+
+/-- A walk that has not stopped reads the next place. -/
+theorem WalkAt.needs {mode : Mode} {es : List Entry} {ps : List Place} {w : Walk}
+    (h : WalkAt mode es ps w) (hlt : w.reads.val.length < ps.length) (hstop : w.stopped = false) :
+    WalkNeeds mode es ps ps[w.reads.val.length] := by
+  intro α hα
+  have hgo : ∀ a ∈ readingsOf es w.reads.val, ¬ StopsAt mode a := fun a ha hs => by
+    have := h.stopped.mpr ⟨a, ha, hs⟩
+    rw [hstop] at this
+    cases this
+  have hsplit : ps.map α = readingsOf es w.reads.val ++ (ps.drop w.reads.val.length).map α := by
+    conv_lhs => rw [← List.take_append_drop w.reads.val.length ps]
+    rw [List.map_append, h.agree α hα]
+  unfold walkReads
+  have hlen : w.reads.val.length <
+      (demandUntil (EndsAt mode) (readUntil (StopsAt mode) (ps.map α))).length := by
+    rw [demandUntil_length, hsplit, readUntil_past _ hgo, List.drop_eq_getElem_cons hlt,
+      List.map_cons, readUntil, List.length_append]
+    simp only [readingsOf, List.length_map]
+    split_ifs <;> simp
+  refine ⟨(demandUntil (EndsAt mode) (readUntil (StopsAt mode)
+    (ps.map α)))[w.reads.val.length], ?_⟩
+  rw [List.mem_iff_getElem]
+  exact ⟨w.reads.val.length, by rw [List.length_zip]; omega, List.getElem_zip⟩
+
 /-- What a walk ends in. -/
 def WalkOk (plan : Plan) (t : tables.Table) (mode : Mode) (ps : List Place) (w : Walked) : Prop :=
   WalkAt mode t.entries.val ps w.walk ∧
     match w.need with
-    | some pl => pl ∈ ps ∧ Absent plan t pl
+    | some pl => pl ∈ ps ∧ Absent plan t pl ∧ WalkNeeds mode t.entries.val ps pl
     | none => w.walk.reads.val.length = ps.length ∨ w.walk.stopped = true
 
 theorem walk_operand_spec (hs : Setting plan request owners)
@@ -242,7 +278,8 @@ theorem walk_operand_spec (hs : Setting plan request owners)
     (hcap : ps.length ≤ Usize.max) {pl : Place} (hpa : ps[w.reads.val.length] = pl)
     (hv : Valid plan.program t.frames.val pl) (hstop : w.stopped = false) :
     walks.walk_operand plan.layout t mode pl w ⦃ r =>
-      (∃ pl, r.need = some pl ∧ r.walk = w ∧ pl ∈ ps ∧ Absent plan t pl) ∨
+      (∃ pl, r.need = some pl ∧ r.walk = w ∧ pl ∈ ps ∧ Absent plan t pl ∧
+        WalkNeeds mode t.entries.val ps pl) ∨
       (r.need = none ∧ WalkAt mode t.entries.val ps r.walk ∧
         r.walk.reads.val.length = w.reads.val.length + 1) ⦄ := by
   unfold walks.walk_operand
@@ -251,7 +288,7 @@ theorem walk_operand_spec (hs : Setting plan request owners)
   cases f with
   | none =>
     simp only [spec_ok]
-    exact .inl ⟨_, rfl, trivial, hpa ▸ List.getElem_mem _, hf⟩
+    exact .inl ⟨_, rfl, trivial, hpa ▸ List.getElem_mem _, hf, hpa ▸ h.needs hlt hstop⟩
   | some u =>
     obtain ⟨e, he, hep⟩ := hf
     have hadd := add_operand_spec h he hlt hcap (hpa.trans hep.symm) hstop
@@ -339,7 +376,8 @@ theorem walk_operands_spec (hs : Setting plan request owners)
       (measure := fun (r : Walked) => (ps.length - r.walk.reads.val.length) * 2 +
         (if r.need = none then 1 else 0))
       (inv := fun r => WalkAt mode t.entries.val ps r.walk ∧
-        ∀ pl, r.need = some pl → pl ∈ ps ∧ Absent plan t pl)
+        ∀ pl, r.need = some pl → pl ∈ ps ∧ Absent plan t pl ∧
+          WalkNeeds mode t.entries.val ps pl)
     · rintro ⟨w, need⟩ ⟨hw, hneed⟩
       unfold walks.walk_operands_loop.body
       simp only at hw hneed ⊢

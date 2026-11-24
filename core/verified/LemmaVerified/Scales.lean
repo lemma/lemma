@@ -66,17 +66,6 @@ theorem ownedBy_of {p : Program} {frames : List Frame} {w : Usize} {f : Frame} {
     (hf : frames[w.val]? = some f) (hs : scopeAt p f = some (.Definition d)) :
     OwnedBy p frames w d := ⟨f, _, hf, hs, rfl⟩
 
-theorem ownedBy_unique {p : Program} {frames : List Frame} {w d d' : Usize}
-    (h : OwnedBy p frames w d) (h' : OwnedBy p frames w d') : d = d' := by
-  obtain ⟨f, s, hf, hs, hd⟩ := h
-  obtain ⟨f', s', hf', hs', hd'⟩ := h'
-  rw [hf] at hf'
-  obtain rfl := Option.some.inj hf'
-  rw [hs] at hs'
-  obtain rfl := Option.some.inj hs'
-  rw [hd] at hd'
-  exact Option.some.inj hd'
-
 theorem base_measureOf {T : Ty} {m : MeasureType} (h : T.base = .Measure m) :
     measureOf T = some m := by rw [← baseMeasure_base, h]; rfl
 

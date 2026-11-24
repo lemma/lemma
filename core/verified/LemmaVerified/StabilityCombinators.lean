@@ -830,7 +830,8 @@ theorem check_stable {r r' : Why} {a a' : Reading} (hr : SameWhy F F' r r')
 def Refined (a : Reading) (checks : Val → List Reading → Prop) (empty : Prop) (b : Reading) :
     Prop :=
   (((∀ v, a.outcome ≠ .value v) ∨ empty) ∧ b = a) ∨
-    ∃ v cs, a.outcome = .value v ∧ ¬ empty ∧ checks v cs ∧ b = dependent a (strict cs fun _ => .value v)
+    ∃ v cs, a.outcome = .value v ∧ ¬ empty ∧ checks v cs ∧
+      b = dependent a (strict cs fun _ => .value v)
 
 /-- `refine`: the checks are known when the first analysis is a settled value. -/
 theorem refined_stable {a a' b b' : Reading} {checks checks' : Val → List Reading → Prop}
@@ -1872,8 +1873,10 @@ theorem choose_stable {cs cs' : List (Place × Place)} {d d' : Option Place} {w 
   | nil =>
     cases hd with
     | none => exact fixed_stable .computation
-    | @some e e' hd => exact h (e, w) (by simp [chooseReads, endingReads]) (e', w')
-        (by simp [chooseReads, endingReads]) hd
+    | @some e e' hd =>
+      have h1 : (e, w) ∈ chooseReads α [] (some e) w := by simp [chooseReads, endingReads]
+      have h2 : (e', w') ∈ chooseReads α' [] (some e') w' := by simp [chooseReads, endingReads]
+      exact h _ h1 _ h2 hd
   | @cons x x' rest rest' hx _ ih =>
     obtain ⟨c, b⟩ := x
     obtain ⟨c', b'⟩ := x'
@@ -1955,7 +1958,8 @@ theorem force_stable {t t' : Thunk} (ht : SameThunk F F' t t')
     Stable F F' (force α t).1 (force α' t').1 := by
   cases ht with
   | ready hv => exact settledValue_stable hv
-  | @place pl pl' h1 h2 => exact h (pl, true) (by simp [force]) (pl', true) (by simp [force]) ⟨h1, h2⟩
+  | @place pl pl' h1 h2 =>
+    exact h (pl, true) (by simp [force]) (pl', true) (by simp [force]) ⟨h1, h2⟩
 
 theorem follows_stable {pl pl' : Place} {a a' : Reading} {reads reads' : List (Place × Bool)}
     (hp : SamePlace F F' pl pl') (hf : Follows α pl a reads) (hf' : Follows α' pl' a' reads')
@@ -2247,7 +2251,7 @@ theorem eachOf_stable {frame frame' : Usize} {op : ListOperator} {es es' : List 
   | Map => exact settledValue_stable (.list (sameThunks_iff.mpr
       (forall₂_map hs fun _ _ h => .place h.1 h.2)))
   | Filter => exact strict_places hs h fun _ _ hvs => .value (.list (keepElements_same he hvs))
-  | Sort descending => exact strict_places hs h fun _ _ hvs => sortOut_same descending he hvs
+  | «Sort» descending => exact strict_places hs h fun _ _ hvs => sortOut_same descending he hvs
   | Find y => exact choose_stable (forall₂_map hk fun _ _ h => ⟨⟨rfl, h⟩, ⟨rfl, h⟩⟩) .none h
   | Junction β => exact junctionOf_stable β hs h
   | Sum total => exact sumRule_stable hp hs h
@@ -2288,18 +2292,9 @@ theorem list_stable {head head' : Place} {a a' : Reading} {reads reads' : List (
     unfold Headed listOf
     generalize α head = x at hr ⊢
     split at hr
-    · rename_i es e
-      rw [e]
-      obtain ⟨r, hD, e1, e2⟩ := hr
+    · obtain ⟨r, hD, e1, e2⟩ := hr
       exact ⟨⟨r.1, ⟨r, hD, rfl, e2⟩, e1⟩, by simp [e2]⟩
-    · rename_i hne
-      split
-      · exact ⟨hr.1, by simp [hr.2]⟩
-      · rename_i es e
-        split at e
-        · rename_i es' e'
-          exact absurd e' (hne es')
-        · cases e
+    · exact ⟨hr.1, by simp [hr.2]⟩
   refine h.headed hp (hc hr).2 (hc hr').2 listOf_veto listOf_same (hc hr).1 (hc hr').1 ?_
   rintro es es' b b' hs hes hes' hI ⟨r, hD, rfl, e⟩ ⟨r', hD', rfl, e'⟩
   subst e e'
@@ -2324,9 +2319,9 @@ theorem each_stable {place place' : Place} {each : Each} {a a' : Reading}
       rw [e]
       obtain ⟨ks, h1, h2, h3⟩ := hr
       exact ⟨_, ⟨ks, h1, rfl⟩, h2, h3⟩
-    · split
+    · rename_i hne
+      split
       · rename_i es e
-        rename_i hne
         exact absurd e (hne es)
       · exact hr
   · unfold EachRule at hr'
@@ -2336,9 +2331,9 @@ theorem each_stable {place place' : Place} {each : Each} {a a' : Reading}
       rw [e]
       obtain ⟨ks, h1, h2, h3⟩ := hr'
       exact ⟨_, ⟨ks, h1, rfl⟩, h2, h3⟩
-    · split
+    · rename_i hne
+      split
       · rename_i es e
-        rename_i hne
         exact absurd e (hne es)
       · exact hr'
   · rintro es es' r r' - - - hes ⟨ks, h1, rfl⟩ ⟨ks', h1', rfl⟩ hk'
@@ -2379,9 +2374,9 @@ theorem end_stable {list list' : Place} {last : Bool} {a a' : Reading}
     · rename_i es e
       rw [e]
       exact ⟨_, rfl, hr⟩
-    · split
+    · rename_i hne
+      split
       · rename_i es e
-        rename_i hne
         exact absurd e (hne es)
       · exact hr
   · unfold EndRule at hr'
@@ -2389,9 +2384,9 @@ theorem end_stable {list list' : Place} {last : Bool} {a a' : Reading}
     · rename_i es e
       rw [e]
       exact ⟨_, rfl, hr'⟩
-    · split
+    · rename_i hne
+      split
       · rename_i es e
-        rename_i hne
         exact absurd e (hne es)
       · exact hr'
   · rintro es es' r r' - - - hes rfl rfl hk
@@ -2440,7 +2435,8 @@ theorem magnitude_stable {p : Program} {place place' : Place} {m : Magnitude} {a
           | none => exact absurd e' (h2 q f)
           | some w => exact absurd e' (h1 q f w)
         · cases e
-  refine h.headed ⟨rfl, hp⟩ (hc hr).2 (hc hr').2 magnitudeOf_veto magnitudeOf_same (hc hr).1
+  refine h.headed (head := ⟨place.frame, m.measure⟩) (head' := ⟨place'.frame, m.measure⟩)
+    ⟨rfl, hp⟩ (hc hr).2 (hc hr').2 magnitudeOf_veto magnitudeOf_same (hc hr).1
     (hc hr').1 ?_
   rintro ⟨q, o⟩ ⟨q', o'⟩ b b' - - - ⟨hq, ho⟩ ⟨rest, rfl, e, hb⟩ ⟨rest', rfl, e', hb'⟩
   obtain rfl : q = q' := hq
@@ -2552,5 +2548,16 @@ theorem refine_stable {place place' : Place} {parameter : Parameter} {r r' : Raw
     split
     · exact .invalidData hp
     · exact .computation
+
+/-! ### Lists of places and of instances -/
+
+theorem places_same {ps ps' : List Place} (h : List.Forall₂ (SamePlace F F') ps ps') :
+    SameVal F F' (.list (ps.map .place)) (.list (ps'.map .place)) :=
+  .list (sameThunks_iff.mpr (forall₂_map h fun _ _ h => .place h.1 h.2))
+
+theorem rows_same {is is' : List Usize} (h : SameFrames F F' is is') :
+    SameVal F F' (.list (is.map fun i => .ready (.instance i)))
+      (.list (is'.map fun i => .ready (.instance i))) :=
+  .list (sameThunks_iff.mpr (forall₂_map h fun _ _ h => .ready (.instance' h)))
 
 end Lemma.Stability

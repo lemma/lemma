@@ -913,7 +913,9 @@ theorem conclude_elements_spec
         (sum_strictly fun _ hg => of_kind hg hty.1) (by simp [restOf])
     | Loose family =>
       simp only [hc, modeOf, OperatorTyped] at hw hty ⊢
-      obtain ⟨m, hT, hf, hs, hbody⟩ := hty
+      obtain ⟨m, hT, hf, hor⟩ := hty
+      have hbody : ∃ P, HasMeasure plan.program each.body P := by
+        rcases hor with ⟨-, hb⟩ | ⟨-, hb⟩ <;> exact ⟨_, hb⟩
       have hnone : o.owner = none := by
         have he := ho.entry
         cases hh : o.head with
@@ -923,8 +925,11 @@ theorem conclude_elements_spec
           obtain ⟨_, _, _, -, -, h0, -⟩ := he
           simp [totalOwner] at h0
       exact strict_elements_spec h hw hend (K := SumTakes (.Loose family))
-        (hmeasure ⟨_, hbody⟩) (sum_strictly fun _ hg => hg.outcomeIs hT hf.symm (by
-          rw [hs, hnone]; intro w hw; simp at hw)) (by simp [restOf])
+        (hmeasure hbody) (sum_strictly fun _ hg => hg.outcomeIs hT hf.symm (by
+          rw [hnone]
+          rcases hor with ⟨hs, -⟩ | ⟨hs, -⟩ <;> rw [hs]
+          · intro w hw; simp at hw
+          · rfl)) (by simp [restOf])
     | Owned family e =>
       simp only [hc, modeOf, OperatorTyped] at hw hty ⊢
       obtain ⟨m, hT, hf, -, hbody⟩ := hty

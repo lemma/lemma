@@ -1,3 +1,4 @@
+import LemmaVerified.Dates
 import LemmaVerified.Numbers
 import LemmaVerified.TypeFunctions
 
@@ -1908,7 +1909,7 @@ theorem unit_ranked_at_spec (p : Program) (family u rank : Usize) :
 
 theorem base_ranked_spec (p : Program) (T : Ty) (rank : Usize) :
     checking.base_ranked p T rank ⦃ b => b = true ↔ ∀ m, measureOf T = some m →
-      ∀ u ∈ m.units.val, UnitRanked p m.family u rank ⦄ := by
+      IsBy m.owned → ∀ u ∈ m.units.val, UnitRanked p m.family u rank ⦄ := by
   unfold checking.base_ranked
   step as ⟨o, ho⟩
   rw [← ho]
@@ -1916,10 +1917,16 @@ theorem base_ranked_spec (p : Program) (T : Ty) (rank : Usize) :
   | none => simp
   | some m =>
     simp only [Option.some.injEq, forall_eq']
-    unfold checking.type_units_ranked checking.type_units_ranked_loop
-    exact each_vec_spec m.units (fun u => checking.unit_ranked_at p m.family u rank)
-      (fun u _ => unit_ranked_at_spec p m.family u rank) (checking.type_unit_ranked p m rank)
-      (fun _ => rfl) (checking.type_units_ranked_loop.body p m rank) fun _ _ => rfl
+    step with is_by_spec as ⟨c, hc⟩
+    rw [← hc]
+    cases c with
+    | false => simp
+    | true =>
+      simp only [ite_true, forall_const]
+      unfold checking.type_units_ranked checking.type_units_ranked_loop
+      exact each_vec_spec m.units (fun u => checking.unit_ranked_at p m.family u rank)
+        (fun u _ => unit_ranked_at_spec p m.family u rank) (checking.type_unit_ranked p m rank)
+        (fun _ => rfl) (checking.type_units_ranked_loop.body p m rank) fun _ _ => rfl
 
 theorem Scoped.each {p : Program} {e : Usize} {node : Node} {each : Each}
     (h : Scoped p e node) (ht : node.term = .Each each) :

@@ -658,11 +658,13 @@ fn is_end_within(within: Within, end: &EndType) -> bool {
     }
 }
 
-/// 4.3: the type names definitions, families and units of the program, rows of the definition only,
+/// 4.3: the type names definitions (some), families and units of the program, rows of the definition only,
 /// and paths of the scope.
 pub fn is_well_formed(ty: &Ty, within: Within) -> bool {
     match &ty.base {
-        Base::Instance(definitions) => are_below(definitions, within.count),
+        Base::Instance(definitions) => {
+            !definitions.is_empty() && are_below(definitions, within.count)
+        }
         Base::Row(d) => is_definition(within.definition, *d),
         Base::Measure(m) => is_measure_within(within, m),
         Base::Range(end) => is_end_within(within, end),

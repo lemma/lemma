@@ -1072,7 +1072,7 @@ theorem SizedTyped.row {p : Program} {op : Operator} {es : List Usize} {sizing :
     · exact .inr ⟨hop, he⟩
   | Keep j =>
     left
-    obtain ⟨-, ⟨e, hej, hem⟩, ⟨hof, he⟩ | ⟨a, b, rfl, h⟩⟩ := h
+    obtain ⟨-, ⟨e, hej, hem⟩, ⟨hof, -, he⟩ | ⟨a, b, rfl, h⟩⟩ := h
     · exact OfFamily.row hof fun e hm => HasMeasure.imp (he e hm) fun _ _ => trivial
     · have hem' : HasBase p e .Number := .inr ⟨rfl, HasMeasure.imp hem fun _ _ => trivial⟩
       rcases h with ⟨hj, hsc, hb⟩ | ⟨hj, rfl, ha⟩

@@ -2,6 +2,7 @@
 
 use crate::calendar::{is_valid_date, is_valid_time};
 use crate::checking::find_argument;
+use crate::dates::is_text;
 use crate::operators::Kind;
 use crate::planning::Plan;
 use crate::programs::{
@@ -81,7 +82,7 @@ fn base_has_shape(program: &Program, value: &GivenItem, base: &Base) -> bool {
         GivenItem::Boolean(_) => is_kind(base, Kind::Boolean),
         GivenItem::Number(q) => is_kind(base, Kind::Number) && is_exact(q),
         GivenItem::Ratio(q) => is_kind(base, Kind::Ratio) && is_exact(q),
-        GivenItem::Text(_) => is_kind(base, Kind::Text),
+        GivenItem::Text(text) => is_kind(base, Kind::Text) && is_text(text),
         GivenItem::Date(d) => is_kind(base, Kind::Date) && is_valid_date(d.date),
         GivenItem::Time(t) => is_kind(base, Kind::Time) && is_valid_time(t.time),
         GivenItem::Magnitude(q, unit) => {

@@ -259,10 +259,10 @@ theorem forall_operands_spec (p : Program) (es : Slice Usize) {g : MeasureType �
 
 theorem all_keep_spec (p : Program) (es : Slice Usize) (m : MeasureType) :
     checking.all_keep p es m ⦃ b => b = true ↔ ∀ e ∈ es.val, HasMeasure p e fun a =>
-      UnitsFit a m ∧ (a.owned = .None ∨ OwnedFits a.owned m.owned) ⦄ := by
+      UnitsFit a m ∧ (a.owned = .None ∨ OwnedFits a.owned m.owned) ∧ Meet p a m ⦄ := by
   unfold checking.all_keep checking.all_keep_loop
   exact forall_operands_spec p es (fun a => and_spec (units_fit_spec a m) fun _ =>
-      is_owned_as_spec a.owned m.owned)
+      and_spec (is_owned_as_spec a.owned m.owned) fun _ => measures_meet_spec p a m)
     (checking.keeps_at p es m) (fun _ => rfl) (checking.all_keep_loop.body p es m) fun _ _ => rfl
 
 theorem all_units_kept_spec (p : Program) (es : Slice Usize) (m : MeasureType) :
@@ -284,6 +284,11 @@ theorem is_of_family_spec (op : Operator) (n : Usize) :
   unfold checking.is_of_family OfFamily checking.is_additive checking.is_rounding
   simp only [h1, h2]
   cases op <;> simp <;> split_ifs <;> simp_all
+
+theorem is_additive_spec (op : Operator) :
+    checking.is_additive op ⦃ b => b = true ↔ op ∈ [Operator.Add, .Subtract] ⦄ := by
+  unfold checking.is_additive
+  cases op <;> simp
 
 theorem is_numeric_operand_spec (p : Program) (e : Usize) :
     checking.is_numeric_operand p e ⦃ b => b = true ↔ NumericTerm p e ⦄ :=
@@ -352,7 +357,18 @@ theorem keep_typed_spec (p : Program) (op : Operator) (es : Slice Usize) (j : Us
       rw [hl] at hf
       by_cases hff : f = true
       · simp only [hff, hf.mp hff, true_and, ite_true]
-        exact or_spec (all_keep_spec p es m) fun _ => hk
+        have ha := or_spec (all_keep_spec p es m) fun _ => hk
+        by_cases h0 : j = 0#usize
+        · simp only [h0, ite_true] at ha ⊢
+          simpa using ha
+        · have h0' : j.val ≠ 0 := by scalar_tac
+          simp only [h0, h0', false_or, ite_false]
+          step with is_additive_spec as ⟨c, hc⟩
+          by_cases hcc : c = true
+          · simp only [hcc, hc.mp hcc, true_and, ite_true]
+            simpa only [h0', false_and, false_or] using ha
+          · simp only [hcc, hc.not.mp hcc, false_and, false_or, Bool.false_eq_true, ite_false]
+            simpa only [h0', false_and, false_or] using hk
       · have hnf : ¬ OfFamily op es.val.length := fun hnf => hff (hf.mpr hnf)
         simp only [hff, hnf, false_and, false_or, Bool.false_eq_true, ite_false]
         exact hk
@@ -526,21 +542,33 @@ theorem sum_typed_spec (p : Program) (total : Total) (body : Usize) (T : Ty) :
     checking.sum_typed p total body T ⦃ b => b = true ↔
       match total with
       | .Amount kind => kindOfType T = some (amountKind kind) ∧ HasKind p body (amountKind kind)
-      | .Loose family => ∃ m, IsMeasure T m ∧ m.family = family ∧ m.owned = .Several ∧
-          HasMeasure p body fun a => UnitsFit a m
+      | .Loose family => ∃ m, IsMeasure T m ∧ m.family = family ∧
+          ((m.owned = .Several ∧ HasMeasure p body fun a => UnitsFit a m) ∨
+            (m.owned = .None ∧ HasMeasure p body fun a => MeasureFits a m))
       | .Owned family o => ∃ m, IsMeasure T m ∧ m.family = family ∧
           OriginOf p (some o) m.owned ∧ HasMeasure p body fun a => MeasureFits a m ⦄ := by
   unfold checking.sum_typed checking.total_typed
   cases total with
   | Amount kind => exact amount_typed_spec p kind body T
   | Loose family =>
-    refine measure_check_spec T fun m => guard_spec (c := m.family = family) fun _ =>
-      and_spec (is_several_spec m.owned) fun _ => ?_
+    refine measure_check_spec T fun m => guard_spec (c := m.family = family) fun _ => ?_
+    have hn : (do
+        let b ← types.is_unowned m.owned
+        if b = true then checking.is_kept p body m else ok false) ⦃ b => b = true ↔
+          m.owned = .None ∧ HasMeasure p body fun a => MeasureFits a m ⦄ :=
+      and_spec (is_unowned_spec m.owned) fun _ => is_kept_spec p body m
     simp only [lift, bind_ok]
-    unfold checking.units_kept
-    step as ⟨e, he⟩
-    obtain rfl : e = body := by simpa using he
-    exact operand_check_spec p e fun a => units_fit_spec a m
+    step with is_several_spec as ⟨s, hs⟩
+    rw [← hs]
+    cases s with
+    | false => simpa using hn
+    | true =>
+      simp only [ite_true, true_and]
+      refine or_spec ?_ fun _ => hn
+      unfold checking.units_kept
+      step as ⟨e, he⟩
+      obtain rfl : e = body := by simpa using he
+      exact operand_check_spec p e fun a => units_fit_spec a m
   | Owned family o =>
     exact measure_check_spec T fun m => guard_spec (c := m.family = family) fun _ =>
       and_spec (is_origin_of_spec p o m.owned) fun _ => is_kept_spec p body m
@@ -590,8 +618,9 @@ theorem OperatorTyped.body {p : Program} {op : ListOperator} {list : Ty} {body :
     cases total with
     | Amount kind => exact hk h.2
     | Loose family =>
-      obtain ⟨m, -, -, -, h⟩ := h
-      exact hm h
+      obtain ⟨m, -, -, ⟨-, h⟩ | ⟨-, h⟩⟩ := h
+      · exact hm h
+      · exact hm h
     | Owned family o =>
       obtain ⟨m, -, -, -, h⟩ := h
       exact hm h
@@ -694,7 +723,10 @@ theorem term_typed_spec {p : Program} (hp : Sized p) (e : Usize) (node : Node) :
     rw [deref_val] at h2
     exact always (and_spec h1 fun _ => h2)
   | Apply a => exact always (apply_typed_spec p a node.ty)
-  | Text t => exact always (is_spec _ _)
+  | Text t =>
+    have h := is_text_spec (alloc.vec.Vec.deref t)
+    rw [deref_val] at h
+    exact always (and_spec (is_spec _ _) fun _ => h)
   | Date d => exact always (and_spec (is_spec _ _) fun _ => Calendar.is_valid_date_spec d.date)
   | Time t => exact always (and_spec (is_spec _ _) fun _ => Calendar.is_valid_time_spec t.time)
   | Instant => exact always (is_spec _ _)

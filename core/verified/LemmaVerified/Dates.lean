@@ -1,6 +1,7 @@
 import LemmaVerified.ApproximateNaturals
 import LemmaVerified.Loops
 import LemmaVerified.Orders
+import LemmaVerified.Types
 
 /-! The primitives on texts, dates and times (`core/src/dates.rs`). -/
 
@@ -113,6 +114,22 @@ theorem placed_time_spec (w : WrittenTime) (offset : I64) (hw : Calendar.ValidTi
   exact spec_mono h fun t ht => ⟨ht, ht ▸ placedTime_valid hw ho⟩
 
 /-! ## Texts -/
+
+theorem is_code_point_spec (c : U32) : dates.is_code_point c
+    ⦃ b => b = true ↔ (c.val < 0xD800 ∨ (0xDFFF < c.val ∧ c.val < 0x110000)) ⦄ := by
+  unfold dates.is_code_point
+  split_ifs <;> simp only [spec_ok] <;> scalar_tac
+
+/-- The elements of a text are code points (3.1). -/
+theorem is_text_spec (text : Slice U32) :
+    dates.is_text text ⦃ b => b = true ↔ IsText text.val ⦄ := by
+  unfold dates.is_text dates.is_text_loop IsText
+  refine all_elements_spec text (dates.is_code_point_at text) (fun i hi => ?_)
+    (dates.is_text_loop.body text) fun _ _ => rfl
+  unfold dates.is_code_point_at
+  step as ⟨c, hc⟩
+  rw [← hc]
+  exact is_code_point_spec c
 
 /-- `text_length`. -/
 theorem text_length_spec (text : Slice U32) : dates.text_length text

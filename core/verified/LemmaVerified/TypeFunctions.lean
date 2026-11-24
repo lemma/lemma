@@ -999,8 +999,18 @@ theorem is_well_formed_spec {p : Program} {scope : Usize} {w : types.Within}
   unfold types.is_well_formed WellFormedType
   cases T.base with
   | Instance ds =>
-    refine spec_mono (are_below_spec _ _) fun r hr => ?_
-    rw [hr, deref_val, h.count]
+    simp only
+    step with alloc.vec.Vec.is_empty.spec as ⟨b, hb⟩
+    cases b with
+    | true =>
+      have : ds.val = [] := by simpa using hb
+      simp [this]
+    | false =>
+      have hne : ds.val ≠ [] := by simpa using hb
+      simp only [Bool.false_eq_true, ite_false]
+      refine spec_mono (are_below_spec _ _) fun r hr => ?_
+      rw [hr, deref_val, h.count]
+      exact ⟨fun h => ⟨hne, h⟩, fun h => h.2⟩
   | Row d =>
     unfold types.is_definition
     simp only [h.definition]

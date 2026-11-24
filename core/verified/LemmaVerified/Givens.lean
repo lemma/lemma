@@ -112,12 +112,12 @@ theorem AtParameter.formed
     (h : AtParameter plan request owners pending t place frame node d x definition parameter) :
     WellFormedType plan.program definition.scope parameter.declared := h.typed.1
 
-/-- 6.2: the owner and the units of a request value are below it. -/
+/-- 6.2: the owner of a request value, and its units when it has one, are below it. -/
 theorem AtParameter.givenRanked
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
     (ht : node.term = .Given x) :
     (∀ o, parameter.owner = some o → IsBelow plan.program o (levelOf node)) ∧
-      ∀ m, measureOf parameter.declared = some m →
+      ∀ m, measureOf parameter.declared = some m → IsBy m.owned →
         ∀ u ∈ m.units.val, UnitRanked plan.program m.family u node.rank := by
   have hrk := h.at_.ranked.2
   simp only [ht] at hrk
@@ -434,7 +434,7 @@ theorem read_sized_spec
       ?_ ?_
     · exact (scale_valid h.at_.setting h.at_.ok hinst hscope hpl).1
     · refine h.at_.scaleBelow hinst (fun u hu => ?_) hpl
-      exact (h.givenRanked ht).2 m hm u (hmu u ((dynamicUnits_mem _ _ _ _).mp hu).1)
+      exact (h.givenRanked ht).2 m hm ⟨path, hpath⟩ u (hmu u ((dynamicUnits_mem _ _ _ _).mp hu).1)
     · intro vs hvs
       simp only [evaluation.strict_value, evaluation.read_said, evaluation.scales, Std.bind_ok]
       have hscales := scales_read h.at_.setting h.at_.ok hinst hscope hdeclared

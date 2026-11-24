@@ -1568,12 +1568,11 @@ def Passed (p : Program) (node operand : Node) : Prop :=
     i.applied = true
 
 /-- 6.2: an argument has a lower rank than the value rank of its parameter; or, in the provider
-terms of a definition and for a parameter that is no list, not a higher one than the parameter. -/
+terms of a definition, not a higher one. -/
 def ArgumentRanked (p : Program) (node : Node) (parameter : Parameter) (a : Argument) : Prop :=
   HasRankBelow p a.term parameter.rank ∨
-  (InProvider p node ∧ a.literal = false ∧ parameter.declared.list = none ∧
-    ∃ n own, p.terms.val[a.term.val]? = some n ∧ p.terms.val[parameter.term.val]? = some own ∧
-      n.rank.val ≤ own.rank.val)
+  (InProvider p node ∧ a.literal = false ∧
+    ∃ n, p.terms.val[a.term.val]? = some n ∧ n.rank.val ≤ parameter.rank.val)
 
 /-- 6.2: what the variables of the body of a list operator are bound to. -/
 def EachRanked (p : Program) (node : Node) (each : Each) : Prop :=

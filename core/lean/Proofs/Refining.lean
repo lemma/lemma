@@ -546,7 +546,7 @@ theorem refine_term_spec
   cases o with
   | none =>
     simp only [spec_ok]
-    refine ⟨hs.valid, hs.below, ho, trivial, ?_, source_needs h ht hs⟩
+    refine ⟨hs.valid, h.source ht hs, ho, trivial, ?_, source_needs h ht hs⟩
     cases state with
     | Start => rfl
     | Walk _ => rfl
@@ -570,21 +570,7 @@ theorem refine_term_spec
     refine refine_spec h ht ⟨h.at_.ok.wf e' hmem, ?_, ?_, [(s.place, true)], ?_,
       fun α hag => ?_⟩ hst
     · rcases hs.typed with hT | hV
-      · rcases hs.ranked with hr | hl
-        · exact entry_typed h.at_.ok hmem (hep ▸ hT) (hep ▸ hs.belowRaw hr) (hep ▸ hs.same)
-        · -- a value that is no list is one at any key of its instance
-          have hv := entry_typed h.at_.ok hmem (hep ▸ hT) (hep ▸ hs.below) (k := keyAt plan.program
-            t.frames.val place) (hs.same.imp_right fun hi => by
-              rw [hep, hi, h.at_.key]; exact h.instance'.symm)
-          intro v hvo
-          cases hv v hvo with
-          | list hn => exact absurd hl hn
-          | item hn hi =>
-            refine .item hn ?_
-            rw [h.at_.key] at hi
-            have he : (keyOf node frame).inst = place.frame.val := h.instance'
-            rw [he] at hi
-            exact hi
+      · exact entry_typed h.at_.ok hmem (hep ▸ hT) (hep ▸ hs.belowRaw) (hep ▸ hs.same)
       · exact entry_veto h.at_.ok hmem (hep ▸ hV)
     · simp [hrs]
     · have := (Reads.nil t.entries.val).push he true

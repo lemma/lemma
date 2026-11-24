@@ -744,12 +744,7 @@ fn has_rank_at_most(program: &Program, e: usize, rank: usize) -> bool {
     e < program.terms.len() && program.terms[e].rank <= rank
 }
 
-fn has_rank_at_most_term(program: &Program, e: usize, other: usize) -> bool {
-    other < program.terms.len() && has_rank_at_most(program, e, program.terms[other].rank)
-}
-
-/// 6.2, pass-through: an argument of an application in the provider terms of a definition, for a
-/// parameter that is no list.
+/// 6.2, pass-through: an argument of an application in the provider terms of a definition.
 fn argument_passed(
     program: &Program,
     parameter: &Parameter,
@@ -758,8 +753,7 @@ fn argument_passed(
 ) -> bool {
     is_provider(scope)
         && !argument.literal
-        && parameter.declared.list.is_none()
-        && has_rank_at_most_term(program, argument.term, parameter.term)
+        && has_rank_at_most(program, argument.term, parameter.rank)
 }
 
 fn argument_below(

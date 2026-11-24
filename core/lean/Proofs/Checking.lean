@@ -1759,23 +1759,16 @@ theorem argument_below_spec (p : Program) {node : Node} (parameter : Parameter) 
     checking.argument_below p parameter a s
       ⦃ b => b = true ↔ ArgumentRanked p node parameter a ⦄ := by
   have h : checking.argument_passed p parameter a s ⦃ b => b = true ↔ InProvider p node ∧
-      a.literal = false ∧ parameter.declared.list = none ∧
-      ∃ n own, p.terms.val[a.term.val]? = some n ∧
-        p.terms.val[parameter.term.val]? = some own ∧ n.rank.val ≤ own.rank.val ⦄ := by
+      a.literal = false ∧
+      ∃ n, p.terms.val[a.term.val]? = some n ∧ n.rank.val ≤ parameter.rank.val ⦄ := by
     unfold checking.argument_passed
     rw [← hs]
     refine and_spec (is_provider_spec s) fun _ => ?_
     cases a.literal with
     | true => simp
     | false =>
-      simp only [Bool.false_eq_true, ite_false, isNone_iff, true_and]
-      refine guard_spec fun _ => ?_
-      refine spec_mono (at_spec p.terms parameter.term fun own _ =>
-        has_rank_at_most_spec p a.term own.rank) fun b hb => ?_
-      rw [hb]
-      constructor
-      · rintro ⟨own, ho, n, hn, hl⟩; exact ⟨n, own, hn, ho, hl⟩
-      · rintro ⟨n, own, hn, ho, hl⟩; exact ⟨own, ho, n, hn, hl⟩
+      simp only [Bool.false_eq_true, ite_false, true_and]
+      exact has_rank_at_most_spec p a.term parameter.rank
   exact or_spec (has_rank_below_spec p a.term parameter.rank) fun _ => h
 
 theorem arguments_ranked_spec (p : Program) {node : Node} (callee : Definition)

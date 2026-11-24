@@ -3,6 +3,7 @@ import LemmaVerified.ApproximatePower
 import LemmaVerified.Approximations
 import LemmaVerified.CalendarMonths
 import LemmaVerified.Constancy
+import LemmaVerified.Determinism
 import LemmaVerified.Explanation
 import LemmaVerified.Irrational
 import LemmaVerified.Laws
@@ -62,6 +63,7 @@ open Lemma
 #print axioms Proofs.Explanation.explanation_faithful
 #print axioms Provenance.veto_source
 #print axioms Provenance.missing_source
+#print axioms Determinism.determinism
 #print axioms Stability.stability
 #print axioms Proofs.EvalAnswer.good
 #print axioms Proofs.EvalAnswer.typed

@@ -8,6 +8,7 @@ import LemmaVerified.Irrational
 import LemmaVerified.Laws
 import LemmaVerified.Provenance
 import LemmaVerified.Required
+import LemmaVerified.SweepLaw
 
 /-! The assumptions of the theorems: Lean's own axioms only. -/
 
@@ -16,6 +17,7 @@ open Lemma
 #print axioms Proofs.plan_law
 #print axioms Proofs.intake_law
 #print axioms Proofs.eval_law
+#print axioms Proofs.sweep_law
 #print axioms Proofs.power_spec
 #print axioms Proofs.Calendar.shift_micros_spec
 #print axioms Proofs.Calendar.shift_months_spec

@@ -114,7 +114,7 @@ theorem AtParameter.valid
     {e : Usize} (he : HasScope plan.program e definition.scope) :
     Valid plan.program t.frames.val ⟨place.frame, e⟩ ∧
       (keyAt plan.program t.frames.val ⟨place.frame, e⟩).inst = place.frame.val := by
-  obtain ⟨n, hn, hns⟩ := he
+  obtain ⟨n, hn, hns, -⟩ := he
   refine ⟨⟨frame, n, h.at_.frameAt, hn, h.sameScope.trans hns.symm⟩, ?_⟩
   rw [keyAt_eq (pl := ⟨place.frame, e⟩) h.at_.frameAt hn]
   exact h.instance'
@@ -124,7 +124,7 @@ theorem AtParameter.parameterValid
     (h : AtParameter plan request owners pending t place frame node d x definition parameter) :
     Valid plan.program t.frames.val ⟨place.frame, parameter.term⟩ := by
   obtain ⟨⟨n, hn, hns, -⟩, -⟩ := h.scoped
-  exact (h.valid ⟨n, hn, hns⟩).1
+  exact ⟨frame, n, h.at_.frameAt, hn, h.sameScope.trans hns.symm⟩
 
 theorem AtParameter.fits
     (h : AtParameter plan request owners pending t place frame node d x definition parameter) :
@@ -213,8 +213,8 @@ theorem request_provides_spec
 /-! ## Where the value is from -/
 
 /-- The key of the value of a parameter before its predicates. -/
-abbrev rawKey (parameter : Parameter) (place : Place) : Key :=
-  ⟨parameter.rank.val, 0, place.frame.val⟩
+abbrev rawKey (parameter : Parameter) (frame : Frame) (place : Place) : Key :=
+  ⟨parameter.rank.val, frame.depth.val, 0, place.frame.val⟩
 
 /-- The term is a veto. -/
 def IsVeto (p : Program) (e : Usize) : Prop :=
@@ -224,7 +224,8 @@ def IsVeto (p : Program) (e : Usize) : Prop :=
 structure SourceOk (plan : Plan) (request : Request) (t : tables.Table) (place : Place)
     (frame : Frame) (x : Usize) (parameter : Parameter) (s : Source) : Prop where
   valid : Valid plan.program t.frames.val s.place
-  ranked : HasRankBelow plan.program s.place.term parameter.rank
+  below : (keyAt plan.program t.frames.val s.place).Below (keyAt plan.program t.frames.val place)
+  ranked : HasRankBelow plan.program s.place.term parameter.rank ∨ parameter.declared.list = none
   typed : HasType plan.program s.place.term parameter.declared ∨
     IsVeto plan.program s.place.term
   same : Rowless parameter.declared ∨
@@ -232,11 +233,12 @@ structure SourceOk (plan : Plan) (request : Request) (t : tables.Table) (place :
   raw : ∀ α, Rules.raw plan.program request α frame parameter place x =
     ⟨α s.place, [(s.place, true)], s.provided⟩
 
-/-- The source is below the value before its predicates. -/
-theorem SourceOk.below {s : Source}
-    (h : SourceOk plan request t place frame x parameter s) :
-    (keyAt plan.program t.frames.val s.place).Below (rawKey parameter place) := by
-  obtain ⟨n, hn, hlt⟩ := h.ranked
+/-- A source of a lower rank is below the value before its predicates. -/
+theorem SourceOk.belowRaw {s : Source}
+    (h : SourceOk plan request t place frame x parameter s)
+    (hr : HasRankBelow plan.program s.place.term parameter.rank) :
+    (keyAt plan.program t.frames.val s.place).Below (rawKey parameter frame place) := by
+  obtain ⟨n, hn, hlt⟩ := hr
   obtain ⟨f, n', hf, hn', -⟩ := h.valid
   rw [keyAt_eq hf hn]
   unfold Key.Below keyOf
@@ -247,7 +249,7 @@ theorem SourceOk.below {s : Source}
 theorem AtParameter.key
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
     (ht : node.term = .Parameter x) :
-    (rawKey parameter place).AtMost (keyAt plan.program t.frames.val place) := by
+    (rawKey parameter frame place).AtMost (keyAt plan.program t.frames.val place) := by
   rw [h.at_.key]
   have h1 := (h.ranked ht).1
   have h2 := h.instance'
@@ -284,11 +286,13 @@ theorem argument_place_spec (a : Option Argument) (caller own : Usize) :
 
 /-- 7.8: the argument that binds the parameter. -/
 theorem argument_spec
-    (h : AtParameter plan request owners pending t place frame node d x definition parameter) :
+    (h : AtParameter plan request owners pending t place frame node d x definition parameter)
+    (htp : node.term = .Parameter x) :
     evaluation.argument plan.program frame place.frame x ⦃ r =>
       r = argumentPlace plan.program frame place.frame x ∧
       ∀ pl, r = some pl → Valid plan.program t.frames.val pl ∧
-        HasRankBelow plan.program pl.term parameter.rank ∧
+        (keyAt plan.program t.frames.val pl).Below (keyAt plan.program t.frames.val place) ∧
+        (HasRankBelow plan.program pl.term parameter.rank ∨ parameter.declared.list = none) ∧
         (HasType plan.program pl.term parameter.declared ∨ IsVeto plan.program pl.term) ∧
         Rowless parameter.declared ⦄ := by
   unfold evaluation.argument argumentPlace
@@ -337,15 +341,35 @@ theorem argument_spec
     rw [hbx, h.declared] at hq hq'
     obtain rfl := Option.some.inj hq
     obtain rfl := Option.some.inj hq'
-    refine ⟨?_, hrb, hT.imp_left And.left, hrow⟩
-    cases hl : arg.literal with
-    | true =>
-      rw [hl] at hscope
-      exact (h.valid hscope).1
-    | false =>
-      rw [hl] at hscope
-      obtain ⟨m, hm, hms⟩ := hscope
-      exact ⟨caller, m, hcaller, hm, hcs.trans hms.symm⟩
+    have hV : Valid plan.program t.frames.val
+        ⟨if arg.literal then place.frame else pl.frame, arg.term⟩ := by
+      cases hl : arg.literal with
+      | true =>
+        rw [hl] at hscope
+        exact (h.valid hscope).1
+      | false =>
+        rw [hl] at hscope
+        obtain ⟨m, hm, hms, -⟩ := hscope
+        exact ⟨caller, m, hcaller, hm, hcs.trans hms.symm⟩
+    refine ⟨hV, ?_, hrb.imp_right fun hr => hr.2.2.1, hT.imp_left And.left, hrow⟩
+    rcases hrb with hrb | ⟨⟨d', hprov⟩, hl, -, m, own, hm, hown, hle⟩
+    · obtain ⟨f, -, hf, -⟩ := hV
+      exact h.at_.lower hf hrb (h.ranked htp).1
+    · -- the application is in a provider frame, which is of a lesser depth than the instance
+      obtain ⟨scope, hco⟩ := h.at_.ok.made.each _ _ hcaller
+      have hcp : scope = .Provider d' := by
+        have h1 := hco.atScope
+        unfold scopeAt at h1
+        rw [hcs, hprov] at h1
+        exact (Option.some.inj h1).symm
+      have e1 := hco.deep.provider d' hcp
+      have e2 := h.at_.frameOk.deep.application d pl rfl ho
+      rw [← h.own htp, h.at_.nodeAt] at hown
+      obtain rfl := Option.some.inj hown
+      rw [hl, h.at_.key, ite_eq_right (by simp), keyAt_eq (pl := ⟨pl.frame, arg.term⟩) hcaller hm]
+      unfold Key.Below keyOf
+      simp only
+      omega
 
 /-- 7.8: the cases. -/
 theorem source_spec
@@ -356,19 +380,25 @@ theorem source_spec
   unfold evaluation.source
   obtain ⟨-, hgR, hdR, -⟩ := h.ranked ht
   obtain ⟨-, ⟨gn, hgn, hgs, -⟩, hdS, -⟩ := h.scoped
+  have hrank := (h.ranked ht).1
   obtain ⟨-, -, -, -, -, -, hgT, hdT, -⟩ := h.typed
-  obtain ⟨hgV, hgI⟩ := h.valid ⟨gn, hgn, hgs⟩
+  have hgV : Valid plan.program t.frames.val ⟨place.frame, parameter.given⟩ :=
+    ⟨frame, gn, h.at_.frameAt, hgn, h.sameScope.trans hgs.symm⟩
+  have hgI : (keyAt plan.program t.frames.val ⟨place.frame, parameter.given⟩).inst =
+      place.frame.val := by
+    rw [keyAt_eq (pl := ⟨place.frame, parameter.given⟩) h.at_.frameAt hgn]
+    exact h.instance'
   obtain ⟨hfl, hfe⟩ := List.getElem?_eq_some_iff.mp h.at_.frameAt
   step as ⟨f, hf⟩
   rw [hfe] at hf
   subst hf
-  have ha := argument_spec h
+  have ha := argument_spec h ht
   step with ha as ⟨o, ho, hov⟩
   cases o with
   | some pl =>
-    obtain ⟨h1, h2, h3, h4⟩ := hov pl rfl
+    obtain ⟨h1, h2, h2', h3, h4⟩ := hov pl rfl
     simp only [spec_ok]
-    refine ⟨h1, h2, h3, .inl h4, fun α => ?_⟩
+    refine ⟨h1, h2, h2', h3, .inl h4, fun α => ?_⟩
     unfold Rules.raw
     rw [← ho]
   | none =>
@@ -380,7 +410,7 @@ theorem source_spec
     | some g =>
       rw [hg] at hb
       simp only [hb, Option.isSome_some, ite_true, spec_ok]
-      refine ⟨hgV, hgR, .inl hgT, .inr hgI, fun α => ?_⟩
+      refine ⟨hgV, h.at_.lower h.at_.frameAt hgR hrank, .inl hgR, .inl hgT, .inr hgI, fun α => ?_⟩
       unfold Rules.raw
       rw [← ho]
       simp only [hg]
@@ -390,14 +420,14 @@ theorem source_spec
       cases hdef : parameter.default with
       | none =>
         simp only [Std.bind_ok, spec_ok]
-        refine ⟨hgV, hgR, .inl hgT, .inr hgI, fun α => ?_⟩
+        refine ⟨hgV, h.at_.lower h.at_.frameAt hgR hrank, .inl hgR, .inl hgT, .inr hgI, fun α => ?_⟩
         unfold Rules.raw
         rw [← ho]
         simp only [hg, hdef]
       | some e =>
         simp only [Std.bind_ok, spec_ok]
         obtain ⟨hV, hI⟩ := h.valid (hdS e hdef)
-        refine ⟨hV, hdR e hdef, .inl (hdT e hdef), .inr hI, fun α => ?_⟩
+        refine ⟨hV, h.at_.lower h.at_.frameAt (hdR e hdef) hrank, .inl (hdR e hdef), .inl (hdT e hdef), .inr hI, fun α => ?_⟩
         unfold Rules.raw
         rw [← ho]
         simp only [hg, hdef]

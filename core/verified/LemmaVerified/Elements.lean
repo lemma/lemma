@@ -339,17 +339,18 @@ theorem ListAt.length (hl : ListAt plan t place node l u x list)
 theorem elements_frame {frames : List Frame} {ks : List Usize} {s : Usize}
     {es : alloc.vec.Vec Element} (hks : AreElements frames ks place s (es.val.map element))
     (hf : frames[place.frame.val]? = some frame) {k : Usize} (hk : k ∈ ks) :
-    ∃ f, frames[k.val]? = some f ∧ f.scope = s ∧ f.instance = frame.instance := by
+    ∃ f, frames[k.val]? = some f ∧ f.scope = s ∧ f.instance = frame.instance ∧
+      ∃ j, f.origin = .Element place j := by
   obtain ⟨hlen, hall⟩ := hks
   obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hk
   rw [List.length_map] at hlen
   obtain ⟨i, rfl⟩ := exists_index es (hlen ▸ hj)
   have hje : i.val < (es.val.map element).length := by rw [List.length_map]; omega
-  obtain ⟨f, caller, h1, h2, h3, h4, -⟩ := hall i _ _ (List.getElem?_eq_getElem hj)
+  obtain ⟨f, caller, h1, h2, h3, h4, h5, -⟩ := hall i _ _ (List.getElem?_eq_getElem hj)
     (List.getElem?_eq_getElem hje)
   rw [hf] at h2
   cases h2
-  exact ⟨f, h1, h3, h4⟩
+  exact ⟨f, h1, h3, h4, i, h5⟩
 
 /-- A term of the scope of the elements is a valid place of their frames, below the operator. -/
 theorem At.inElement (h : At plan request owners pending t place frame node scope)
@@ -360,9 +361,13 @@ theorem At.inElement (h : At plan request owners pending t place frame node scop
       (keyAt plan.program t.frames.val ⟨k, a⟩).Below (keyAt plan.program t.frames.val place) ∧
       (keyAt plan.program t.frames.val ⟨k, a⟩).inst =
         (keyAt plan.program t.frames.val place).inst := by
-  obtain ⟨f, h1, h2, h3⟩ := elements_frame hks h.frameAt hk
-  obtain ⟨n, hn, hns⟩ := ha
-  exact ⟨⟨f, n, h1, hn, h2.trans hns.symm⟩, h.below h1 h3 hb⟩
+  obtain ⟨f, h1, h2, h3, j, h4⟩ := elements_frame hks h.frameAt hk
+  obtain ⟨n, hn, hns, -⟩ := ha
+  obtain ⟨_, hfk⟩ := h.ok.made.each _ _ h1
+  obtain ⟨caller, hc, hd⟩ := hfk.deep.element place j h4
+  rw [h.frameAt] at hc
+  cases hc
+  exact ⟨⟨f, n, h1, hn, h2.trans hns.symm⟩, h.below h1 h3 (by rw [hd]) hb⟩
 
 /-- What is known where a list operator goes on: its list has a value, and its frames are made. -/
 structure EachAt (plan : Plan) (request : Request) (owners : List intake.Owner)
@@ -1044,8 +1049,8 @@ theorem EachAt.owner
       simp only [hc, OperatorTyped, OriginOf] at hs hr hty
       obtain ⟨m, hT, -, ⟨path, hp, hspells⟩, -⟩ := hty
       obtain ⟨n, hn, hns⟩ := hs.2
-      exact ⟨⟨⟨frame, n, h.at_.frameAt, hn, h.at_.same.trans hns.symm⟩,
-        (h.at_.below h.at_.frameAt rfl hr).1⟩, n, m, path, hn, hT, hp, hspells⟩
+      exact ⟨⟨⟨frame, n, h.at_.frameAt, hn, h.at_.same.trans hns.1.symm⟩,
+        (h.at_.below h.at_.frameAt rfl (le_refl _) hr).1⟩, n, m, path, hn, hT, hp, hspells⟩
     | _ => simp [hc, totalOwner] at he
   | _ => simp [hc, totalOwner] at he
 

@@ -483,7 +483,7 @@ theorem read_measure_spec
     simp only [Option.map_some]
     unfold evaluation.read_owned
     obtain ⟨hvalid, -⟩ := h.valid ((h.origin hm).2 e hown)
-    have hbelow := (h.at_.below h.at_.frameAt rfl ((h.givenRanked ht).1 e hown)).1
+    have hbelow := (h.at_.below h.at_.frameAt rfl (le_refl _) ((h.givenRanked ht).1 e hown)).1
     have hfind := find_spec h.at_.setting h.at_.ok hvalid
     step with hfind as ⟨o, ho⟩
     cases o with

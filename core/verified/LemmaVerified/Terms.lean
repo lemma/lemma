@@ -384,6 +384,121 @@ theorem lift_within {p : Program} {e : Usize} {definition : Definition} {T T' : 
     exact .range hu.1 (howned _ _ ho)
   · exact ⟨h.1.1, .fits h.1.2, h.2⟩
 
+/-- The instance frame of the instance of a frame is not deeper. -/
+theorem At.ownDepth (h : At plan request owners pending t place frame node scope) :
+    ∃ own, t.frames.val[frame.instance.val]? = some own ∧ own.depth.val ≤ frame.depth.val := by
+  cases hd : definitionOf scope with
+  | some d =>
+    obtain ⟨own, definition, h1, -, -, -, -, h2⟩ := h.frameOk.instance' d hd
+    exact ⟨own, h1, h2⟩
+  | none =>
+    have hr : scope = .Root := by cases scope <;> simp [definitionOf] at hd ⊢
+    have hi := h.frameOk.deep.first hr
+    obtain ⟨definition, k, f1, g1, q1, q2, q3, q4, q5, q6, q7, q8, q9, q10, -⟩ :=
+      h.ok.made.root.instance'.exists'
+    have hat : scopeAt plan.program g1 = some (.Definition plan.program.root) := by
+      unfold scopeAt
+      rw [q6]
+      exact (premises_definition h.setting.premises q1).1.1
+    obtain ⟨s, hfo⟩ := h.ok.made.each _ _ q4
+    have hs : s = .Definition plan.program.root := by
+      have := hfo.atScope
+      rw [hat] at this
+      exact (Option.some.inj this).symm
+    have h0 := hfo.deep.root _ hs q10
+    refine ⟨g1, ?_, by omega⟩
+    rw [hi]
+    simpa using q4
+
+/-- 6.2, pass-through: the instance that an implicit gives, where its bindings are all
+applications, is less deep than the provider terms that read it. -/
+theorem At.passed (h : At plan request owners pending t place frame node scope) {a : Usize}
+    {operand : Node} (hop : plan.program.terms.val[a.val]? = some operand)
+    (hpass : Passed plan.program node operand) {x : Entry} (hx : x ∈ t.entries.val)
+    (hxp : x.place = ⟨place.frame, a⟩) {i : Usize}
+    (hi : instanceOf (reading x.analysis) = some i) {inst : Frame}
+    (hinst : t.frames.val[i.val]? = some inst) : inst.depth.val < frame.depth.val := by
+  obtain ⟨⟨d, hprov⟩, g, im, hog, hg, happ⟩ := hpass
+  rw [h.scopeIs] at hprov
+  obtain rfl := Option.some.inj hprov
+  have hdep := h.frameOk.deep.provider d rfl
+  -- the rule of the implicit
+  obtain ⟨n, hn, places, -, hrule⟩ := h.ok.ruled x hx
+  rw [hxp, hop] at hn
+  obtain rfl := Option.some.inj hn
+  have hr := hrule _ h.ok.agree
+  simp only [hog, Rule] at hr
+  obtain ⟨f, b, hf, hb, hr⟩ := hr
+  rw [hxp, h.frameAt] at hf
+  obtain rfl := Option.some.inj hf
+  -- an application that gives the instance is in an earlier frame
+  have key : ∀ pl : Place, IsApply plan.program pl.term → pl.frame.val < place.frame.val →
+      reading x.analysis = analysisAt t.entries.val pl → inst.depth.val < frame.depth.val := by
+    intro pl happly hlt heq
+    obtain ⟨y, hy, hyp⟩ : ∃ y ∈ t.entries.val, y.place = pl := by
+      unfold analysisAt at heq
+      cases hfy : t.entries.val.find? (fun e => e.place = pl) with
+      | none =>
+        rw [hfy] at heq
+        rw [heq] at hi
+        simp [instanceOf, fixed] at hi
+      | some y => exact ⟨y, List.mem_of_find?_eq_some hfy, by simpa using List.find?_some hfy⟩
+    have hyr := h.ok.agree y hy
+    rw [hyp, ← heq] at hyr
+    obtain ⟨n, application, hna, hta⟩ := happly
+    obtain ⟨n', hn', places', -, hrule'⟩ := h.ok.ruled y hy
+    rw [hyp, hna] at hn'
+    obtain rfl := Option.some.inj hn'
+    have hr' := hrule' _ h.ok.agree
+    simp only [hta, Rule, ApplyRule] at hr'
+    obtain ⟨_, i', -, hval, -, hisi⟩ := hr'
+    have hii : i' = i := by
+      rw [hyr, hval] at hi
+      simpa [instanceOf, settledValue] using hi
+    subst hii
+    obtain ⟨definition, k, f1, g1, q1, q2, q3, q4, q5, q6, q7, q8, q9, q10, -⟩ := hisi.exists'
+    rw [hinst] at q4
+    obtain rfl := Option.some.inj q4
+    have hat : scopeAt plan.program inst = some (.Definition application.definition) := by
+      unfold scopeAt
+      rw [q6]
+      exact (premises_definition h.setting.premises q1).1.1
+    obtain ⟨s, hfo⟩ := h.ok.made.each _ _ hinst
+    have hs : s = .Definition application.definition := by
+      have := hfo.atScope
+      rw [hat] at this
+      exact (Option.some.inj this).symm
+    have := hfo.deep.application _ y.place hs (by rw [q10])
+    rw [hyp] at this
+    omega
+  cases b with
+  | Root =>
+    obtain ⟨im', hg', hfol⟩ := hr
+    rw [hg] at hg'
+    obtain rfl := Option.some.inj hg'
+    have hroot := (premises_implicit h.setting.premises hg).1.2 happ
+    refine key ⟨0#usize, im.root⟩ hroot ?_ hfol.1
+    by_contra hz
+    obtain ⟨f0, hf0, hfs, -⟩ := h.ok.made.root.root
+    have hz' : place.frame.val = 0 := by
+      have : (0#usize).val = 0 := by simp
+      simp only [this] at hz
+      omega
+    have hff := h.frameAt
+    rw [hz', hf0] at hff
+    obtain rfl := Option.some.inj hff
+    have h0 := (premises_root h.setting.premises).1.1
+    have hat := h.frameOk.atScope
+    rw [scopeAt, hfs] at hat
+    simp only [show (0#usize).val = 0 by simp] at hat
+    rw [h0] at hat
+    simp at hat
+  | Place pl =>
+    obtain ⟨im', hg', -, -, -, hap⟩ := h.frameOk.bindings.bound g.val pl hb
+    rw [hg] at hg'
+    obtain rfl := Option.some.inj hg'
+    exact key pl (hap happ) (h.frameOk.deep.bindings g.val pl hb) hr.1
+
 theorem project_spec (h : At plan request owners pending t place frame node scope) {a label : Usize}
     {ds : alloc.vec.Vec Usize} (ht : node.term = .Project a label ds)
     (hst : hasFrames state = false) :
@@ -502,8 +617,18 @@ theorem project_spec (h : At plan request owners pending t place frame node scop
         obtain ⟨n', hn', hr⟩ := hrank'
         rcases hr with hr | ⟨hnr, hr⟩
         · exact h.lower hinst ⟨n', hn', hr⟩ le_rfl
-        · have hl := hlater hnr
-          rw [h.key] at hl ⊢
+        · have hl : (keyOf node frame).inst < i'.val ∧ inst.depth.val ≤ frame.depth.val ∨
+              inst.depth.val < frame.depth.val := by
+            rcases hnr with hnr | hnr
+            · obtain ⟨hl, caller, hc, hd'⟩ := hlater hnr
+              obtain ⟨own, g1, g2⟩ := h.ownDepth
+              rw [h.key] at hl hc
+              simp only [keyOf] at hc
+              rw [g1] at hc
+              obtain rfl := Option.some.inj hc
+              exact .inl ⟨hl, hd'.trans g2⟩
+            · exact .inr (h.passed hop hnr hmem hxp hii hinst)
+          rw [h.key]
           rw [keyAt_eq (pl := ⟨i', f.2.2⟩) hinst hn']
           have := congrArg UScalar.val hr
           have := congrArg UScalar.val hown

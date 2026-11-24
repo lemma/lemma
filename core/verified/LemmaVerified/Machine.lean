@@ -937,7 +937,7 @@ theorem read_rows_spec (hs : Setting plan request owners)
           have := (List.getElem?_eq_some_iff.mp hj).1
           omega
         obtain ⟨u, rfl⟩ := exists_index rows' hjl
-        obtain ⟨definition', k, f1, g1, q1, q2, q3, q4, q5, q6, -⟩ :=
+        obtain ⟨definition', k, f1, g1, q1, q2, q3, q4, q5, q6, -, -, -, q10, -⟩ :=
           (hare.2 u i _ hj (List.getElem?_eq_getElem hjl)).exists'
         rw [hc] at q1
         obtain rfl := Option.some.inj q1
@@ -946,9 +946,18 @@ theorem read_rows_spec (hs : Setting plan request owners)
         refine .ready ?_
         rcases hbase with hb | ⟨ds, hb, hmem⟩
         · rw [hb]
-          refine .row q4 hgat ?_
-          rw [keyAt_eq hframe1 hat.nodeAt]
-          simp only [keyOf]
+          obtain ⟨s1, hgo⟩ := ht1.made.each _ _ q4
+          have hs1 : s1 = .Definition d1 := by
+            have := hgo.atScope
+            rw [hgat] at this
+            exact (Option.some.inj this).symm
+          obtain ⟨caller, hcaller, hdepth⟩ := hgo.deep.row d1 m.current.place u hs1 q10
+          have hki : (keyAt plan.program t1.frames.val m.current.place).inst =
+              m.current.place.frame.val := by
+            rw [keyAt_eq hframe1 hat.nodeAt]
+            exact hown
+          refine .row q4 hgat ?_ (hki ▸ hcaller) (le_of_eq (congrArg _ hdepth))
+          rw [hki]
           have := (hisv _ _ hj).1
           omega
         · rw [hb]
@@ -1181,7 +1190,7 @@ theorem answer_outlet_spec (hs : Setting plan request owners) {definition : Defi
   have e1 := Option.some.inj q1
   subst e1
   have hv : Valid plan.program a.table.frames.val ⟨2#usize, o.body⟩ :=
-    ⟨g, n, q4, hn, q6.trans hns.symm⟩
+    ⟨g, n, q4, hn, q6.trans hns.1.symm⟩
   have he := evaluate_spec hs ha.table hv
   step with he as ⟨r, hr, e, hee, hep, hpre, _⟩
   have hcap := def'.outlets.property

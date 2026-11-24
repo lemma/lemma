@@ -155,7 +155,7 @@ theorem scale_valid (hs : Setting plan request owners) (hok : TableIs plan reque
   rw [h4, hdef'] at hdef
   obtain rfl := Option.some.inj hdef
   rw [h5] at hn hk
-  exact ⟨⟨f, n, by rw [hfr]; exact hf, hn, hscope.trans hns.symm⟩, hk⟩
+  exact ⟨⟨f, n, by rw [hfr]; exact hf, hn, hscope.trans hns.1.symm⟩, hk⟩
 
 /-- The place of a scale is below a term whose units are of a lower rank. -/
 theorem At.scaleBelow (h : At plan request owners pending t place frame node scope) {w : Usize}

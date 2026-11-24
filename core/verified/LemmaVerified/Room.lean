@@ -56,7 +56,7 @@ theorem frame_owner (hs : Setting plan request owners) (h : TableIs plan request
         obtain ⟨⟨hs1, -⟩, -, -⟩ := premises_definition hs.premises h3
         rw [scopeAt, h4]
         exact hs1
-      exact part_owner (scope := .Definition d) hs.premises hs.owners h.made.tree h1 (h5.trans hn)
+      exact part_owner (scope := .Definition d) hs.premises hs.owners h.made.tree h1 (h5.1.trans hn)
         hsi fun e d h => by simp at h
   obtain ⟨owner, ho, hod⟩ := key
   have hl := (List.getElem?_eq_some_iff.mp ho).1

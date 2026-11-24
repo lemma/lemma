@@ -226,10 +226,19 @@ theorem row_spec (op : Operator) (ks : Slice Kind) :
 
 /-! ## What terms have -/
 
+/-- The term of the node is a request value. -/
+@[step]
+theorem is_request_value_spec (node : Node) :
+    checking.is_given_term node ⦃ b => b = true ↔ ∃ x, node.term = .Given x ⦄ := by
+  unfold checking.is_given_term
+  cases node.term <;> simp
+
 @[step]
 theorem has_scope_spec (p : Program) (e scope : Usize) :
     checking.has_scope p e scope ⦃ b => b = true ↔ HasScope p e scope ⦄ :=
-  at_spec p.terms e fun _ _ => by simp
+  at_spec p.terms e fun node _ => guard_spec fun _ => by
+    step as ⟨b, hb⟩
+    rw [decide_eq_true_iff, hb, not_exists]
 
 @[step]
 theorem has_rank_below_spec (p : Program) (e rank : Usize) :
@@ -1166,34 +1175,57 @@ theorem arguments_exist_spec (callee : Definition) (xs : Slice Argument) :
     (checking.arguments_exist_loop.body callee xs) fun _ _ => rfl
 
 @[step]
+theorem is_apply_spec (node : Node) : checking.is_apply node
+    ⦃ b => b = true ↔ ∃ application, node.term = .Apply application ⦄ := by
+  unfold checking.is_apply
+  cases node.term <;> simp
+
+/-- 6.2: a binding of an implicit that is always an application is one. -/
+@[step]
+theorem is_applied_spec (p : Program) (e : Usize) (applied : Bool) :
+    checking.is_applied p e applied
+      ⦃ b => b = true ↔ (applied = true → IsApply p e) ⦄ := by
+  unfold checking.is_applied
+  split_ifs with h
+  · refine spec_mono (at_spec p.terms e fun node _ => is_apply_spec node) fun b hb => ?_
+    rw [hb, IsApply]
+    simp [h]
+  · simp [h]
+
+@[step]
 theorem providers_scoped_spec (p : Program) (bs : Slice Provider) (scope : Usize) :
     checking.providers_scoped p bs scope ⦃ b => b = true ↔
       ProvidersScoped p scope bs.val ⦄ := by
   unfold checking.providers_scoped checking.providers_scoped_loop
   refine spec_mono (all_loop_spec (Slice.len bs) (checking.provider_scoped p bs scope)
     (P := fun i => ∀ h : i < bs.val.length, HasScope p bs.val[i].term scope ∧
-      bs.val[i].implicit.val < p.implicits.val.length ∧
-      (i = 0 ∨ bs.val[i - 1].implicit.val < bs.val[i].implicit.val)) (fun i hi => ?_)
+      ∃ implicit, p.implicits.val[bs.val[i].implicit.val]? = some implicit ∧
+        (implicit.applied = true → IsApply p bs.val[i].term) ∧
+        (i = 0 ∨ bs.val[i - 1].implicit.val < bs.val[i].implicit.val)) (fun i hi => ?_)
     (checking.providers_scoped_loop.body p bs scope) fun _ _ => rfl) fun b hb => ?_
   · have hi' : i.val < bs.val.length := by scalar_tac
     unfold checking.provider_scoped
     step as ⟨a, ha⟩
     rw [ha]
     refine spec_mono (and_spec (has_scope_spec p _ scope) fun _ =>
-      guard_spec fun _ => after_spec bs i hi' (·.implicit)) fun b hb => ?_
+      at_spec p.implicits _ fun implicit _ =>
+        and_spec (is_applied_spec p _ implicit.applied) fun _ =>
+          after_spec bs i hi' (·.implicit)) fun b hb => ?_
     rw [hb]
-    have hc : bs.val[i.val].implicit < alloc.vec.Vec.len p.implicits ↔
-        bs.val[i.val].implicit.val < p.implicits.val.length := by scalar_tac
-    rw [hc]
     exact ⟨fun h _ => h, fun h => h hi'⟩
   · rw [hb, ProvidersScoped, ← ascending_iff, ← forall_getElem bs.val fun a =>
-      HasScope p a.term scope ∧ a.implicit.val < p.implicits.val.length]
+      HasScope p a.term scope ∧ ∃ implicit, p.implicits.val[a.implicit.val]? = some implicit ∧
+        (implicit.applied = true → IsApply p a.term)]
     constructor
     · intro h
-      exact ⟨fun i hi => ⟨(h i (by simpa using hi) hi).1, (h i (by simpa using hi) hi).2.1⟩,
-        fun i hi => (h i (by simpa using hi) hi).2.2⟩
+      refine ⟨fun i hi => ?_, fun i hi => ?_⟩
+      · obtain ⟨hs, implicit, hn, ha, -⟩ := h i (by simpa using hi) hi
+        exact ⟨hs, implicit, hn, ha⟩
+      · obtain ⟨-, -, -, -, ho⟩ := h i (by simpa using hi) hi
+        exact ho
     · rintro ⟨h1, h2⟩ i - hi
-      exact ⟨(h1 i hi).1, (h1 i hi).2, h2 i hi⟩
+      obtain ⟨hs, implicit, hn, ha⟩ := h1 i hi
+      exact ⟨hs, implicit, hn, ha, h2 i hi⟩
 
 theorem is_named_spec (applications : alloc.vec.Vec Usize) (n e : Usize) :
     checking.is_named (alloc.vec.Vec.deref applications) n e
@@ -1630,11 +1662,11 @@ theorem field_term_ranked_spec (p : Program) (e rank : Usize) (row : Bool) :
     · exact h2 hr.1
 
 theorem fields_ranked_spec {p : Program} (hp : Sized p) (ds : Slice Usize) (label rank : Usize)
-    (row : Bool) {T : Ty} (hrow : row = true ↔ ¬ Rowless T) :
+    (row : Bool) {R : Prop} (hrow : row = true ↔ R) :
     checking.fields_ranked p ds label rank row
       ⦃ b => b = true ↔ ∀ d ∈ ds.val, ∃ definition f,
         p.definitions.val[d.val]? = some definition ∧ fieldOf definition label = some f ∧
-        HasFieldRank p f.2.2 rank T ⦄ := by
+        HasFieldRank p f.2.2 rank R ⦄ := by
   unfold checking.fields_ranked checking.fields_ranked_loop
   simp only [← exists_and_assoc, HasFieldRank, ← hrow]
   refine each_spec ds _ (fun d _ => at_spec p.definitions d fun definition hd =>
@@ -1645,31 +1677,116 @@ theorem fields_ranked_spec {p : Program} (hp : Sized p) (ds : Slice Usize) (labe
   rw [← ht]
   exact field_term_ranked_spec p t rank row
 
+theorem is_provider_spec (s : Scope) :
+    checking.is_provider s ⦃ b => b = true ↔ ∃ d, s = .Provider d ⦄ := by
+  unfold checking.is_provider
+  cases s <;> simp
+
+/-- The scope of a node is that of the provider terms of a definition. -/
+theorem scope_at_provider_spec (p : Program) (node : Node) : checking.scope_at p node.scope
+    ⦃ s => (∃ d, s = .Provider d) ↔ InProvider p node ⦄ := by
+  refine spec_mono (scope_at_spec p node.scope) fun s hs => ?_
+  rcases hs with ⟨x, hx, rfl⟩ | ⟨hx, rfl⟩ <;> simp [InProvider, hx]
+
+theorem reads_applied_spec (p : Program) (node : Node) : checking.reads_applied p node
+    ⦃ b => b = true ↔ ∃ g i, node.term = .Implicit g ∧ p.implicits.val[g.val]? = some i ∧
+      i.applied = true ⦄ := by
+  unfold checking.reads_applied
+  cases node.term with
+  | Implicit g =>
+    refine spec_mono (at_spec p.implicits g (P := fun i => i.applied = true)
+      fun i _ => by simp) fun b hb => ?_
+    rw [hb]
+    simp
+  | _ => simp
+
 theorem project_ranked_spec {p : Program} (hp : Sized p) (a : Usize) (ds : Slice Usize)
-    (label : Usize) (l : checking.Level) :
-    checking.project_ranked p a ds label l ⦃ b => b = true ↔ IsBelow p a (level l) ∧
+    (label : Usize) (node : Node) :
+    checking.project_ranked p a ds label node ⦃ b => b = true ↔ IsBelow p a (levelOf node) ∧
       ∃ operand, p.terms.val[a.val]? = some operand ∧ ∀ d ∈ ds.val, ∃ definition f,
         p.definitions.val[d.val]? = some definition ∧ fieldOf definition label = some f ∧
-        HasFieldRank p f.2.2 l.rank operand.ty ⦄ := by
-  refine and_spec (is_below_spec p a l) ?_
-  rintro ⟨operand, ho, -⟩
-  have h : checking.is_row_term p a ⦃ b => b = true ↔ ∃ node,
-      p.terms.val[a.val]? = some node ∧ ¬ Rowless node.ty ⦄ :=
-    at_spec p.terms a fun node _ => is_row_spec node.ty
-  step with h as ⟨b, hb⟩
-  rw [ho] at hb ⊢
-  simp only [Option.some.injEq, exists_eq_left'] at hb ⊢
-  exact fields_ranked_spec hp ds label l.rank b hb
+        HasFieldRank p f.2.2 node.rank (¬ Rowless operand.ty ∨ Passed p node operand) ⦄ := by
+  have h : checking.is_row_term p a ⦃ b => b = true ↔ ∃ n,
+      p.terms.val[a.val]? = some n ∧ ¬ Rowless n.ty ⦄ :=
+    at_spec p.terms a fun n _ => is_row_spec n.ty
+  unfold checking.project_ranked
+  step with h as ⟨row, hr⟩
+  have hl := is_below_spec p a (nodeLevel node)
+  rw [level_nodeLevel] at hl
+  have hf (recursive : Bool) (hc : ∀ operand, p.terms.val[a.val]? = some operand →
+      (recursive = true ↔ ¬ Rowless operand.ty ∨ Passed p node operand)) :
+      (do
+        let b ← checking.is_below p a (nodeLevel node)
+        if b = true then checking.fields_ranked p ds label node.rank recursive else ok false)
+      ⦃ b => b = true ↔ IsBelow p a (levelOf node) ∧
+        ∃ operand, p.terms.val[a.val]? = some operand ∧ ∀ d ∈ ds.val, ∃ definition f,
+          p.definitions.val[d.val]? = some definition ∧ fieldOf definition label = some f ∧
+          HasFieldRank p f.2.2 node.rank (¬ Rowless operand.ty ∨ Passed p node operand) ⦄ := by
+    refine and_spec hl ?_
+    rintro ⟨operand, ho, -⟩
+    rw [ho]
+    simp only [Option.some.injEq, exists_eq_left']
+    exact fields_ranked_spec hp ds label node.rank recursive (hc operand ho)
+  split_ifs with hb
+  · simp only [bind_ok, level_of_eq]
+    refine hf true fun operand ho => ?_
+    obtain ⟨n, hn, hw⟩ := hr.mp hb
+    obtain rfl := Option.some.inj (hn.symm.trans ho)
+    simp [hw]
+  · step with scope_at_provider_spec as ⟨s, hs⟩
+    have hp' : checking.is_passed p a s ⦃ b => ∀ operand, p.terms.val[a.val]? = some operand →
+        (b = true ↔ Passed p node operand) ⦄ := by
+      refine spec_mono (and_spec (is_provider_spec s) fun _ =>
+        at_spec p.terms a fun n _ => reads_applied_spec p n) fun b hb operand ho => ?_
+      rw [hb, hs, ho, Passed]
+      simp
+    step with hp' as ⟨recursive, hc⟩
+    simp only [bind_ok, level_of_eq]
+    refine hf recursive fun operand ho => ?_
+    have hw : ¬ ¬ Rowless operand.ty := fun hw => hb (hr.mpr ⟨operand, ho, hw⟩)
+    rw [hc operand ho]
+    simp [hw]
 
-theorem arguments_ranked_spec (p : Program) (callee : Definition) (xs : Slice Argument) :
-    checking.arguments_ranked p callee xs ⦃ b => b = true ↔ ∀ a ∈ xs.val, ∃ parameter,
+theorem has_rank_at_most_spec (p : Program) (e rank : Usize) :
+    checking.has_rank_at_most p e rank ⦃ b => b = true ↔ ∃ n,
+      p.terms.val[e.val]? = some n ∧ n.rank.val ≤ rank.val ⦄ :=
+  at_spec p.terms e fun _ _ => by simp
+
+/-- 6.2: the rank of an argument. -/
+theorem argument_below_spec (p : Program) {node : Node} (parameter : Parameter) (a : Argument)
+    {s : Scope} (hs : (∃ d, s = .Provider d) ↔ InProvider p node) :
+    checking.argument_below p parameter a s
+      ⦃ b => b = true ↔ ArgumentRanked p node parameter a ⦄ := by
+  have h : checking.argument_passed p parameter a s ⦃ b => b = true ↔ InProvider p node ∧
+      a.literal = false ∧ parameter.declared.list = none ∧
+      ∃ n own, p.terms.val[a.term.val]? = some n ∧
+        p.terms.val[parameter.term.val]? = some own ∧ n.rank.val ≤ own.rank.val ⦄ := by
+    unfold checking.argument_passed
+    rw [← hs]
+    refine and_spec (is_provider_spec s) fun _ => ?_
+    cases a.literal with
+    | true => simp
+    | false =>
+      simp only [Bool.false_eq_true, ite_false, isNone_iff, true_and]
+      refine guard_spec fun _ => ?_
+      refine spec_mono (at_spec p.terms parameter.term fun own _ =>
+        has_rank_at_most_spec p a.term own.rank) fun b hb => ?_
+      rw [hb]
+      constructor
+      · rintro ⟨own, ho, n, hn, hl⟩; exact ⟨n, own, hn, ho, hl⟩
+      · rintro ⟨n, own, hn, ho, hl⟩; exact ⟨own, ho, n, hn, hl⟩
+  exact or_spec (has_rank_below_spec p a.term parameter.rank) fun _ => h
+
+theorem arguments_ranked_spec (p : Program) {node : Node} (callee : Definition)
+    (xs : Slice Argument) {s : Scope} (hs : (∃ d, s = .Provider d) ↔ InProvider p node) :
+    checking.arguments_ranked p callee xs s ⦃ b => b = true ↔ ∀ a ∈ xs.val, ∃ parameter,
       callee.parameters.val[a.parameter.val]? = some parameter ∧
-      HasRankBelow p a.term parameter.rank ⦄ := by
+      ArgumentRanked p node parameter a ⦄ := by
   unfold checking.arguments_ranked checking.arguments_ranked_loop
   exact each_spec xs _ (fun a _ => at_spec callee.parameters a.parameter fun parameter _ =>
-      has_rank_below_spec p a.term parameter.rank)
-    (checking.argument_ranked p callee xs) (fun _ => rfl)
-    (checking.arguments_ranked_loop.body p callee xs) fun _ _ => rfl
+      argument_below_spec p parameter a hs)
+    (checking.argument_ranked p callee xs s) (fun _ => rfl)
+    (checking.arguments_ranked_loop.body p callee xs s) fun _ _ => rfl
 
 @[step]
 theorem providers_ranked_spec (p : Program) (bs : Slice Provider) :
@@ -1680,15 +1797,16 @@ theorem providers_ranked_spec (p : Program) (bs : Slice Provider) :
     (checking.provider_ranked p bs) (fun _ => rfl)
     (checking.providers_ranked_loop.body p bs) fun _ _ => rfl
 
-theorem apply_ranked_spec (p : Program) (a : Application) :
-    checking.apply_ranked p a ⦃ b => b = true ↔ ProvidersRanked p a.providers.val ∧
+theorem apply_ranked_spec (p : Program) {node : Node} (a : Application) {s : Scope}
+    (hs : (∃ d, s = .Provider d) ↔ InProvider p node) :
+    checking.apply_ranked p a s ⦃ b => b = true ↔ ProvidersRanked p a.providers.val ∧
       ∃ callee, p.definitions.val[a.definition.val]? = some callee ∧
         ∀ x ∈ a.arguments.val, ∃ parameter,
           callee.parameters.val[x.parameter.val]? = some parameter ∧
-          HasRankBelow p x.term parameter.rank ⦄ := by
+          ArgumentRanked p node parameter x ⦄ := by
   unfold checking.apply_ranked
   refine spec_mono (at_spec p.definitions a.definition fun callee _ =>
-    and_spec (arguments_ranked_spec p callee _) fun _ => providers_ranked_spec p _) fun b hb => ?_
+    and_spec (arguments_ranked_spec p callee _ hs) fun _ => providers_ranked_spec p _) fun b hb => ?_
   rw [hb, deref_val, deref_val]
   constructor
   · rintro ⟨c, h1, h2, h3⟩; exact ⟨h3, c, h1, h2⟩
@@ -1889,11 +2007,13 @@ theorem is_ranked_spec {p : Program} (hp : Sized p) {e : Usize} {node : Node}
     rw [hb]
     simp [parts]
   | Project a label ds =>
-    refine spec_mono (project_ranked_spec hp a _ label (nodeLevel node)) fun b hb _ => ?_
-    rw [hb, deref_val, level_nodeLevel]
-    simp [parts, nodeLevel]
+    refine spec_mono (project_ranked_spec hp a _ label node) fun b hb _ => ?_
+    rw [hb, deref_val]
+    simp [parts]
   | Apply a =>
-    refine spec_mono (apply_ranked_spec p a) fun b hb _ => ?_
+    simp only
+    step with scope_at_provider_spec as ⟨s, hs⟩
+    refine spec_mono (apply_ranked_spec p a hs) fun b hb _ => ?_
     rw [hb]
     simp [parts]
   | Primitive op es =>

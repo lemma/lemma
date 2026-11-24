@@ -110,7 +110,7 @@ def StepOk (plan : Plan) (request : Request) (t : tables.Table) (place : Place) 
       plan.program.definitions.val[d.val]? = some definition ∧
       definition.parameters.val[x.val]? = some parameter ∧ place.term = parameter.term ∧
       scope = parameter.scope ∧ parameter.predicates.val ≠ [] ∧
-      ValueIs plan.program t.frames.val ⟨parameter.rank.val, 0, place.frame.val⟩ v
+      ValueIs plan.program t.frames.val ⟨parameter.rank.val, frame.depth.val, 0, place.frame.val⟩ v
         parameter.declared ∧
       ∀ α, Agree t.entries.val α →
         (Rules.raw plan.program request α frame parameter place x).reading.outcome = .value (val v)
@@ -154,7 +154,7 @@ theorem At.key (h : At plan request owners pending t place frame node scope) :
 /-- A term of the same frame that is below the term. -/
 theorem At.below (h : At plan request owners pending t place frame node scope) {φ : Usize}
     {other : Frame} (hf : t.frames.val[φ.val]? = some other)
-    (hi : other.instance = frame.instance) {a : Usize}
+    (hi : other.instance = frame.instance) (hdep : other.depth.val ≤ frame.depth.val) {a : Usize}
     (ha : IsBelow plan.program a (levelOf node)) :
     (keyAt plan.program t.frames.val ⟨φ, a⟩).Below (keyAt plan.program t.frames.val place) ∧
     (keyAt plan.program t.frames.val ⟨φ, a⟩).inst =
@@ -187,8 +187,8 @@ theorem At.part (h : At plan request owners pending t place frame node scope) {a
         (keyAt plan.program t.frames.val place).inst := by
   obtain ⟨s, -, hparts, -⟩ := h.inScope
   obtain ⟨n, hn, hns⟩ := hparts a ha
-  exact ⟨⟨frame, n, h.frameAt, hn, h.same.trans hns.symm⟩,
-    h.below h.frameAt rfl (h.ranked.1 a ha)⟩
+  exact ⟨⟨frame, n, h.frameAt, hn, h.same.trans hns.1.symm⟩,
+    h.below h.frameAt rfl (le_refl _) (h.ranked.1 a ha)⟩
 
 theorem rowless_subtype {T T' : Ty} (hs : Subtype T T') (h : Rowless T) : Rowless T' := by
   intro d hd
@@ -320,7 +320,7 @@ theorem field_valid (hs : Setting plan request owners) {φ : Usize} {inst : Fram
     obtain ⟨⟨n, hn, hns, -⟩, -⟩ := hps u x (by rw [hu, List.getElem?_eq_getElem hi, hxe])
     exact ⟨⟨inst, n, h1, hn, h2.trans hns.symm⟩, (hpt x hx).2.2.2.2.2.1⟩
   · obtain ⟨n, hn, hns⟩ := hos o ho
-    exact ⟨⟨inst, n, h1, hn, h2.trans hns.symm⟩, (hot o ho).2⟩
+    exact ⟨⟨inst, n, h1, hn, h2.trans hns.1.symm⟩, (hot o ho).2⟩
 
 /-- 10.3: the analysis of another place. -/
 theorem following_spec (h : At plan request owners pending t place frame node scope) {pl : Place}

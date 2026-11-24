@@ -73,10 +73,10 @@ theorem read_spec (h : At plan request owners pending t place frame node scope) 
     subst hpl
     obtain ⟨hv, hT⟩ := field_valid h.setting hinst hscope hsd (List.mem_of_getElem? hf)
     obtain ⟨n, hn, hns⟩ := hT
-    obtain ⟨inst', -, e1, e2, -⟩ := h.frameOk.instance' d hdo
+    obtain ⟨inst', -, e1, e2, -, -, -, e3⟩ := h.frameOk.instance' d hdo
     rw [hinst] at e1
     obtain rfl := Option.some.inj e1
-    obtain ⟨hb, hi⟩ := h.below hinst e2 hbelow
+    obtain ⟨hb, hi⟩ := h.below hinst e2 e3 hbelow
     refine following_spec h hv hb (hasType_values ⟨n, hn, subtype_trans hns hsub⟩) (.inr hi) hst ?_
     intro α a reads hfol
     rw [ht]
@@ -96,7 +96,7 @@ theorem implicit_spec (h : At plan request owners pending t place frame node sco
   obtain rfl := Option.some.inj hi'
   obtain ⟨hil, hie⟩ := List.getElem?_eq_some_iff.mp hi
   have hgl : g.val < frame.implicits.val.length := by rw [h.frameOk.bindings.count]; exact hil
-  obtain ⟨hroot1, hroot2, hfree, -, hroot4⟩ := premises_implicit h.setting.premises hi
+  obtain ⟨⟨hroot1, -⟩, hroot2, hfree, -, hroot4⟩ := premises_implicit h.setting.premises hi
   have hrow : Rowless node.ty := rowless_subtype hsub hfree.1
   have hbp : evaluation.binding_place plan.program frame g ⦃ pl =>
       Valid plan.program t.frames.val pl ∧ (keyAt plan.program t.frames.val pl).Below
@@ -115,13 +115,13 @@ theorem implicit_spec (h : At plan request owners pending t place frame node sco
       obtain ⟨n, hn, hns⟩ := hroot1
       obtain ⟨f0, hf0, hfs, -⟩ := h.ok.made.root.root
       have hf0' : t.frames.val[(0#usize).val]? = some f0 := by simpa using hf0
-      refine ⟨⟨f0, n, hf0', hn, hfs.trans hns.symm⟩, h.lower hf0' hroot2 (by omega), hroot4, ?_⟩
+      refine ⟨⟨f0, n, hf0', hn, hfs.trans hns.1.symm⟩, h.lower hf0' hroot2 (by omega), hroot4, ?_⟩
       intro α a reads hfol
       rw [ht]
       exact ⟨frame, .Root, h.frameAt, hb', i', hi, hfol⟩
     | Place pl =>
       simp only [spec_ok]
-      obtain ⟨i', hi', hv, hT, hr⟩ := h.frameOk.bindings.bound g.val pl hb'
+      obtain ⟨i', hi', hv, hT, hr, -⟩ := h.frameOk.bindings.bound g.val pl hb'
       rw [hi] at hi'
       obtain rfl := Option.some.inj hi'
       obtain ⟨f, n, hf, hn⟩ := hv
@@ -153,10 +153,10 @@ theorem binder_spec (h : At plan request owners pending t place frame node scope
   step as ⟨b, hb⟩
   have hb' : frame.variables.val[k.val]? = some b := by rw [List.getElem?_eq_getElem hkl, hb]
   have hbd := hbounds.bound k.val b v hb' hv
-  have hatMost : (⟨v.rank.val, v.layer.val, frame.instance.val⟩ : Key).AtMost
+  have hatMost : (⟨v.rank.val, frame.depth.val, v.layer.val, frame.instance.val⟩ : Key).AtMost
       (keyAt plan.program t.frames.val place) := by
     rw [h.key]
-    exact ⟨rfl, hlevel⟩
+    exact ⟨rfl, le_refl _, hlevel⟩
   unfold evaluation.variable
   cases hbd with
   | @ready w T hw =>

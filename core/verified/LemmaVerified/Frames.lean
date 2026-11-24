@@ -204,7 +204,16 @@ theorem DepthOk.extend {i : Nat} {frame : Frame} {scope : Scope} (more : List Fr
   row d pl j hd ho := by
     obtain ⟨caller, h1, h2⟩ := h.row d pl j hd ho
     exact ⟨caller, get_extend more h1, h2⟩
+  predicate pl ho := by
+    obtain ⟨caller, h1, h2⟩ := h.predicate pl ho
+    exact ⟨caller, get_extend more h1, h2⟩
+  element pl j ho := by
+    obtain ⟨caller, h1, h2⟩ := h.element pl j ho
+    exact ⟨caller, get_extend more h1, h2⟩
   bindings := h.bindings
+  within := h.within
+  first := h.first
+  root := h.root
 
 theorem FrameOk.extend {i : Nat} {frame : Frame} {scope : Scope} (more : List Frame)
     (h : FrameOk p frames i frame scope) : FrameOk p (frames ++ more) i frame scope where
@@ -471,6 +480,7 @@ structure Making (p : Program) (request : Request) (frames : List Frame) (d : Us
   application : ∀ pl, origin = .Application pl → depth = 2 * pl.frame.val + 1
   row : ∀ pl j, origin = .Row pl j → ∃ caller, frames[pl.frame.val]? = some caller ∧
     depth = caller.depth.val
+  root : origin = .Root → depth = 0
 
 theorem get_two {α : Type} {l : List α} {a b x : α} {i : Nat} (h : (l ++ [a, b])[i]? = some x) :
     l[i]? = some x ∨ (i = l.length ∧ x = a) ∨ (i = l.length + 1 ∧ x = b) := by
@@ -530,6 +540,14 @@ theorem IsMade.later {i j : Nat} (hij : i ≤ j) (h : IsMade p request frames i 
     exact ⟨caller, d', df, x, pm, n, m, h1, by omega, rest⟩
   | Predicate _ => exact h
   | Element _ _ => exact h
+
+theorem IsMade.notPredicate {i : Nat} (h : IsMade p request frames i d origin part) (pl : Place)
+    (ho : origin = .Predicate pl) : False := by
+  subst ho; exact h
+
+theorem IsMade.notElement {i : Nat} (h : IsMade p request frames i d origin part) (pl : Place)
+    (j : Usize) (ho : origin = .Element pl j) : False := by
+  subst ho; exact h
 
 /-- The frames with those of an instance are made as frames are. -/
 theorem Making.tree (hp : ∀ site, failing p site = none) (htree : FrameTree p request frames)
@@ -631,7 +649,12 @@ theorem Making.ok (hp : ∀ site, failing p site = none)
     · rw [hpair.fImplicits]; exact houter
     · rw [hpair.fScope, hv2, hpair.fVariables]; exact .none
     · refine ⟨fun _ _ => by rw [hpair.fDepth, hk, hj'], fun d pl h => by simp at h,
-        fun d pl j h => by simp at h, fun g' pl hg => ?_⟩
+        fun d pl j h => by simp at h, fun pl ho => ?_, fun pl j ho => ?_, fun g' pl hg => ?_, by rw [hpair.fDepth, hk, hj'],
+        fun h => by simp at h, fun d h => by simp at h⟩
+      · rw [hpair.fOrigin] at ho
+        exact (hm.made.notPredicate pl ho).elim
+      · rw [hpair.fOrigin] at ho
+        exact (hm.made.notElement pl j ho).elim
       rw [hpair.fImplicits] at hg
       obtain ⟨_, _, ⟨fr, _, hfr, -⟩, -⟩ := hm.outer.bound g' pl hg
       rw [hj']
@@ -645,7 +668,10 @@ theorem Making.ok (hp : ∀ site, failing p site = none)
     · intro d' _; rw [hpair.gInstance, hpair.next, hk, hj']
     · rw [hpair.gImplicits]; exact hinner
     · rw [hpair.gScope, hv1, hpair.gVariables]; exact .none
-    · refine ⟨fun d h => by simp at h, fun _ pl _ ho => ?_, fun _ pl j _ ho => ?_, fun g' pl hg => ?_⟩
+    · refine ⟨fun d h => by simp at h, fun _ pl _ ho => ?_, fun _ pl j _ ho => ?_,
+        fun pl ho => ?_, fun pl j ho => ?_, fun g' pl hg => ?_,
+        by have := hm.depthLe; rw [hpair.gDepth]; omega, fun h => by simp at h,
+        fun _ _ ho => ?_⟩
       · rw [hpair.gOrigin] at ho
         rw [hpair.gDepth]
         exact hm.application pl ho
@@ -654,6 +680,10 @@ theorem Making.ok (hp : ∀ site, failing p site = none)
         refine ⟨caller, get_extend _ h1, ?_⟩
         have := hpair.gDepth
         scalar_tac
+      · rw [hpair.gOrigin] at ho
+        exact (hm.made.notPredicate pl ho).elim
+      · rw [hpair.gOrigin] at ho
+        exact (hm.made.notElement pl j ho).elim
       · rw [hpair.gImplicits] at hg
         unfold Rules.bind at hg
         rw [List.getElem?_mapIdx] at hg
@@ -676,6 +706,9 @@ theorem Making.ok (hp : ∀ site, failing p site = none)
             subst hg
             simp only
             omega
+      · rw [hpair.gOrigin] at ho
+        rw [hpair.gDepth]
+        exact hm.root ho
 
 theorem Pair.isInstance {i : Usize} (hd : p.definitions.val[d.val]? = some definition)
     (hk : k.val = frames.length) (hpair : Pair definition origin outer part depth f g k i) :

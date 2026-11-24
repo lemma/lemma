@@ -37,7 +37,8 @@ theorem failing_definition {p : Program} {d : Usize} {definition : Definition}
 
 theorem failing_implicit {p : Program} {g : Usize} {i : Implicit}
     (h : p.implicits.val[g.val]? = some i) : failing p (.Implicit g) =
-      firstOf (HasScope p i.root 0#usize) (HasRankBelow p i.root i.rank)
+      firstOf (HasScope p i.root 0#usize ∧ (i.applied = true → IsApply p i.root))
+        (HasRankBelow p i.root i.rank)
         (Free i.declared ∧ WellFormedType p 0#usize i.declared ∧
           HasType p i.root i.declared) := by
   simp only [failing, h]
@@ -109,11 +110,11 @@ theorem is_own_spec (p : Program) (e scope x : Usize) :
     simp
   · rw [hb, HasScope]
     constructor
-    · rintro ⟨⟨node, hn, hs⟩, node', hn', ht⟩
+    · rintro ⟨⟨node, hn, hs, -⟩, node', hn', ht⟩
       rw [hn] at hn'
       obtain rfl := Option.some.inj hn'
       exact ⟨node, hn, hs, ht⟩
-    · rintro ⟨node, hn, hs, ht⟩; exact ⟨⟨node, hn, hs⟩, node, hn, ht⟩
+    · rintro ⟨node, hn, hs, ht⟩; exact ⟨⟨node, hn, hs, by simp [ht]⟩, node, hn, ht⟩
 
 theorem is_given_term_spec (node : Node) (x : Usize) :
     planning.is_given_term node x ⦃ b => b = true ↔ node.term = .Given x ⦄ := by
@@ -124,20 +125,7 @@ theorem is_given_spec (p : Program) (e scope x : Usize) :
     planning.is_given p e scope x ⦃ b => b = true ↔ ∃ node, p.terms.val[e.val]? = some node ∧
       node.scope = scope ∧ node.term = .Given x ⦄ := by
   unfold planning.is_given
-  refine spec_mono (and_spec (has_scope_spec p e scope)
-    (Q := ∃ node, p.terms.val[e.val]? = some node ∧ node.term = .Given x) ?_) fun b hb => ?_
-  · rintro ⟨node, hn, -⟩
-    rw [index_eq hn, bind_ok]
-    refine spec_mono (is_given_term_spec node x) fun b hb => ?_
-    rw [hb, hn]
-    simp
-  · rw [hb, HasScope]
-    constructor
-    · rintro ⟨⟨node, hn, hs⟩, node', hn', ht⟩
-      rw [hn] at hn'
-      obtain rfl := Option.some.inj hn'
-      exact ⟨node, hn, hs, ht⟩
-    · rintro ⟨node, hn, hs, ht⟩; exact ⟨⟨node, hn, hs⟩, node, hn, ht⟩
+  exact at_spec p.terms e fun node _ => guard_spec fun _ => is_given_term_spec node x
 
 /-- A check of a scope with so many variables. -/
 theorem count_check_spec (p : Program) (scope n : Usize) {y : Result Bool} {Q : Prop}
@@ -511,7 +499,12 @@ theorem check_implicit_spec {p : Program} (hp : Sized p) (g : Usize) (hg : g.val
   unfold planning.check_implicit
   rw [failing_implicit hi, index_eq hi, bind_ok]
   generalize p.implicits.val[g.val] = i
-  step with has_scope_spec as ⟨a, ha⟩
+  step with has_scope_spec as ⟨b, hb⟩
+  have hs : (if b = true then checking.is_applied p i.root i.applied else ok false)
+      ⦃ r => r = true ↔ HasScope p i.root 0#usize ∧ (i.applied = true → IsApply p i.root) ⦄ := by
+    rw [← hb]
+    exact guard_spec fun _ => is_applied_spec p i.root i.applied
+  step with hs as ⟨a, ha⟩
   step with has_rank_below_spec as ⟨b, hb⟩
   have h : planning.implicit_typed p i
       ⦃ b => b = true ↔ Free i.declared ∧ WellFormedType p 0#usize i.declared ∧

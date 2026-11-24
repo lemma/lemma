@@ -143,7 +143,7 @@ def OrderedRange (x : answers.Range) : Prop :=
   ∃ o, compareVals (endVal x.lower) (endVal x.upper) = some o ∧ o ≠ .gt
 
 /-- A value, that is no list, of a type, read in an instance. Its numbers are within the limit, and
-a row is of an instance made later. -/
+a row is of an instance made later, that is not deeper. -/
 inductive ItemIs (p : Program) (frames : List Frame) (inst : Nat) : Item → Base → Prop
   | boolean {b T} : baseKind T = some .Boolean → ItemIs p frames inst (.Boolean b) T
   | number {r T} : baseKind T = some .Number → Exact r → ItemIs p frames inst (.Number r) T
@@ -151,8 +151,9 @@ inductive ItemIs (p : Program) (frames : List Frame) (inst : Nat) : Item → Bas
   | instance' {i ds frame d} : frames[i.val]? = some frame →
       scopeAt p frame = some (.Definition d) → d ∈ ds.val →
       ItemIs p frames inst (.Instance i) (.Instance ds)
-  | row {i frame d} : frames[i.val]? = some frame →
+  | row {i frame caller d} : frames[i.val]? = some frame →
       scopeAt p frame = some (.Definition d) → inst < i.val →
+      frames[inst]? = some caller → frame.depth.val ≤ caller.depth.val →
       ItemIs p frames inst (.Instance i) (.Row d)
   | measure {v T} : v.family = T.family → Exact v.magnitude → OwnerIs p frames v.owner T.owned →
       ItemIs p frames inst (.Measure v) (.Measure T)
@@ -355,11 +356,11 @@ theorem ItemIs.lift {p : Program} {frames : List Frame} {i i' : Nat} {v : Item} 
   | ratio hk hr => exact .ratio (baseKind_fits hs ▸ hk) hr
   | instance' hf hsc hd => cases hs with
     | instance' hsub => exact .instance' hf hsc (hsub _ hd)
-  | row hf hsc hlt => cases hs with
+  | row hf hsc hlt hc hd => cases hs with
     | row =>
       rcases hi with hi | rfl
       · exact absurd rfl (hi _)
-      · exact .row hf hsc hlt
+      · exact .row hf hsc hlt hc hd
     | rowInstance hm => exact .instance' hf hsc hm
   | measure hfam hr ho => cases hs with
     | measure hm => exact .measure (hfam.trans hm.1.1) hr (ho.lift hm.2)
@@ -510,7 +511,7 @@ theorem ItemIs.extend {p : Program} {frames : List Frame} {i : Nat} {v : Item} {
   | number hk hr => exact .number hk hr
   | ratio hk hr => exact .ratio hk hr
   | instance' hf hsc hd => exact .instance' (get_extend more hf) hsc hd
-  | row hf hsc hlt => exact .row (get_extend more hf) hsc hlt
+  | row hf hsc hlt hc hd => exact .row (get_extend more hf) hsc hlt (get_extend more hc) hd
   | measure hfam hr ho => exact .measure hfam hr (ho.extend more)
   | text hk => exact .text hk
   | date hk hv => exact .date hk hv
@@ -579,7 +580,14 @@ structure DepthOk (frames : List Frame) (i : Nat) (frame : Frame) (scope : Scope
     frame.depth.val = 2 * pl.frame.val + 1
   row : ∀ d pl j, scope = .Definition d → frame.origin = .Row pl j → ∃ caller,
     frames[pl.frame.val]? = some caller ∧ frame.depth = caller.depth
+  predicate : ∀ pl, frame.origin = .Predicate pl → ∃ caller,
+    frames[pl.frame.val]? = some caller ∧ frame.depth = caller.depth
+  element : ∀ pl j, frame.origin = .Element pl j → ∃ caller,
+    frames[pl.frame.val]? = some caller ∧ frame.depth = caller.depth
   bindings : ∀ (g : Nat) pl, frame.implicits.val[g]? = some (.Place pl) → pl.frame.val < i
+  within : frame.depth.val ≤ 2 * i
+  first : scope = .Root → frame.instance.val = 2
+  root : ∀ d, scope = .Definition d → frame.origin = .Root → frame.depth.val = 0
 
 /-- What every frame satisfies. -/
 structure FrameOk (p : Program) (frames : List Frame) (i : Nat) (frame : Frame) (scope : Scope) :

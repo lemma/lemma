@@ -507,14 +507,6 @@ theorem kind_of_spec (T : Ty) : types.kind_of T ⦃ r => r = kindOfType T ⦄ :=
 theorem is_spec (T : Ty) (k : Kind) : types.is T k ⦃ r => r = true ↔ kindOfType T = some k ⦄ := by
   simp [types.is, same_kind_eq]
 
-/-- The elements of a list type have the kind. -/
-@[step]
-theorem is_element_spec (T : Ty) (k : Kind) : types.is_element T k
-    ⦃ r => r = true ↔ T.list ≠ none ∧ baseKind T.base = some k ⦄ := by
-  unfold types.is_element
-  simp only [isSome_iff]
-  exact guard_spec fun _ => is_kind_spec _ _
-
 /-- The measure type of a base, or of the ends of its ranges. -/
 def baseMeasure : Base → Option MeasureType
   | .Measure m => some m

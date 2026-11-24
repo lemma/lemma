@@ -340,7 +340,8 @@ theorem instance_value {p : Program} {frames : List Frame} {key : Key} {v : Valu
     {ds : alloc.vec.Vec Usize} (h : ValueIs p frames key v T) (hl : T.list = none)
     (hb : BaseFits T.base (.Instance ds)) : ∃ i inst d, v = .Item (.Instance i) ∧
       frames[i.val]? = some inst ∧ scopeAt p inst = some (.Definition d) ∧ d ∈ ds.val ∧
-      (¬ Rowless T → key.inst < i.val) := by
+      (¬ Rowless T → key.inst < i.val ∧ ∃ caller, frames[key.inst]? = some caller ∧
+        inst.depth.val ≤ caller.depth.val) := by
   cases h with
   | list hn => exact absurd hl hn
   | item hl' hi =>
@@ -365,7 +366,7 @@ theorem instance_value {p : Program} {frames : List Frame} {key : Key} {v : Valu
       | text hk => simp [baseKind] at hk
       | date hk => simp [baseKind] at hk
       | time hk => simp [baseKind] at hk
-      | row hf hs hlt => exact ⟨_, _, _, rfl, hf, hs, hm, fun _ => hlt⟩
+      | row hf hs hlt hc hd => exact ⟨_, _, _, rfl, hf, hs, hm, fun _ => ⟨hlt, _, hc, hd⟩⟩
 
 /-- The owner that is read is an instance of one of the definitions of its path, or a veto. -/
 theorem owner_head {p : Program} {frames : List Frame} {key : Key} {o : Analysis} {e : Usize}

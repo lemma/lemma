@@ -136,7 +136,7 @@ theorem checks_analysis_spec {U : Universe} {xs : List Analysis} {s : analyses.S
 structure RawOk (plan : Plan) (request : Request) (t : tables.Table) (place : Place) (frame : Frame)
     (x : Usize) (parameter : Parameter) (r : evaluation.Raw) : Prop where
   wf : Wf (placesOf plan.program t.frames.val) r.analysis
-  typed : OutcomeIs plan.program t.frames.val (rawKey parameter place) r.analysis.outcome
+  typed : OutcomeIs plan.program t.frames.val (rawKey parameter frame place) r.analysis.outcome
     parameter.declared
   short : r.reads.val.length ≤ 1
   reads : ∃ places, Reads t.entries.val r.reads.val places ∧ ∀ α, Agree t.entries.val α →
@@ -333,12 +333,17 @@ theorem check_predicates_spec
         (keyAt plan.program t.frames.val place) := by
     intro pl hpl
     obtain ⟨c, hcm, rfl⟩ := List.mem_map.mp hpl
-    obtain ⟨⟨n, hn, hns⟩, -⟩ := hcs c hcm
-    obtain ⟨f, inst, hf, -, hfs, hfi, -⟩ := hk
+    obtain ⟨⟨n, hn, hns, -⟩, -⟩ := hcs c hcm
+    obtain ⟨f, inst, hf, hg, hfs, hfi, hfo, -⟩ := hk
     have hi : f.instance = frame.instance := by
       rw [hfi]
       exact (UScalar.eq_of_val_eq h.instance').symm
-    exact ⟨⟨f, n, hf, hn, hfs.trans hns.symm⟩, (h.at_.below hf hi (hbelow c hcm)).1⟩
+    refine ⟨⟨f, n, hf, hn, hfs.trans hns.symm⟩, (h.at_.below hf hi ?_ (hbelow c hcm)).1⟩
+    obtain ⟨_, hfk⟩ := h.at_.ok.made.each _ _ hf
+    obtain ⟨caller, hc, hd⟩ := hfk.deep.predicate place hfo
+    rw [h.at_.frameAt] at hc
+    cases hc
+    rw [hd]
   have hro := walk_operands_spec h.at_.setting h.at_.ok
     (AreOperands.conditions ref.frame (alloc.vec.Vec.deref parameter.predicates))
     (by rw [deref_val]; exact fun pl hpl => (hvalid pl hpl).1) (by rw [deref_val]; exact hw)
@@ -469,7 +474,7 @@ theorem refine_term_spec
   cases o with
   | none =>
     simp only [spec_ok]
-    refine ⟨hs.valid, hs.below.atMost (h.key ht), ho, trivial, ?_⟩
+    refine ⟨hs.valid, hs.below, ho, trivial, ?_⟩
     cases state with
     | Start => rfl
     | Walk _ => rfl
@@ -493,7 +498,21 @@ theorem refine_term_spec
     refine refine_spec h ht ⟨h.at_.ok.wf e' hmem, ?_, ?_, [(s.place, true)], ?_,
       fun α hag => ?_⟩ hst
     · rcases hs.typed with hT | hV
-      · exact entry_typed h.at_.ok hmem (hep ▸ hT) (hep ▸ hs.below) (hep ▸ hs.same)
+      · rcases hs.ranked with hr | hl
+        · exact entry_typed h.at_.ok hmem (hep ▸ hT) (hep ▸ hs.belowRaw hr) (hep ▸ hs.same)
+        · -- a value that is no list is one at any key of its instance
+          have hv := entry_typed h.at_.ok hmem (hep ▸ hT) (hep ▸ hs.below) (k := keyAt plan.program
+            t.frames.val place) (hs.same.imp_right fun hi => by
+              rw [hep, hi, h.at_.key]; exact h.instance'.symm)
+          intro v hvo
+          cases hv v hvo with
+          | list hn => exact absurd hl hn
+          | item hn hi =>
+            refine .item hn ?_
+            rw [h.at_.key] at hi
+            have he : (keyOf node frame).inst = place.frame.val := h.instance'
+            rw [he] at hi
+            exact hi
       · exact entry_veto h.at_.ok hmem (hep ▸ hV)
     · simp [hrs]
     · have := (Reads.nil t.entries.val).push he true

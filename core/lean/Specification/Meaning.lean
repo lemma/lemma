@@ -10,7 +10,7 @@ the rules say which outcome a term has. They compute nothing.
 
 So far: booleans, numbers, parameters with their predicates, results, primitives on numbers and
 booleans, `and`, `or`, `choose`, vetoes and `is_veto`, applications, instances and projections,
-implicit parameters and providers, lists and their operators. -/
+implicit parameters and providers, lists and their operators, rows. -/
 
 @[expose] public section
 
@@ -118,6 +118,8 @@ structure Parameter where
   label : Nat
   /-- Its type is of lists. -/
   list : Bool
+  /-- The definition whose instances the rows of its request value are. -/
+  rows : Option Nat
   default : Option Term
   predicates : List Predicate
 
@@ -158,10 +160,12 @@ inductive Thunk where
   | ready (v : Value)
   | term (Φ : Frame) (t : Term)
 
-/-- An instance, by how it is made: the root, or by an application in a frame. -/
+/-- An instance, by how it is made: the root, by an application in a frame, or as a row of the request
+value of a parameter of an instance. -/
 inductive Instance where
   | root (definition : Nat)
   | applied (caller : Frame) (definition name : Nat) (arguments providers : List (Nat × Term))
+  | row (owner : Instance) (label position definition : Nat)
 
 /-- A frame: that of the root binding terms, one of an instance, or one of the providers of an
 instance; with what its variables are bound to, the outermost first. -/
@@ -191,6 +195,7 @@ def Frame.extend : Frame → Thunk → Frame
 def Instance.definition : Instance → Nat
   | .root f => f
   | .applied _ f _ _ _ => f
+  | .row _ _ _ f => f
 
 /-- The path of an instance (5.3). -/
 def Instance.path : Instance → Key
@@ -198,6 +203,7 @@ def Instance.path : Instance → Key
   | .applied .root _ n _ _ => [.root, .application n]
   | .applied (.mk i _) _ n _ _ => i.path ++ [.application n]
   | .applied (.provider i _) _ n _ _ => i.path ++ [.application n]
+  | .row i l j _ => i.path ++ [.label l, .position j]
 
 /-- The path that the applications of a frame add their names to. -/
 def Frame.path : Frame → Key
@@ -210,6 +216,7 @@ def Instance.argument : Instance → Nat → Option (Frame × Term)
   | .root _, _ => none
   | .applied caller _ _ arguments _, x =>
     (arguments.find? (·.1 = x)).map fun a => (caller, a.2)
+  | .row _ _ _ _, _ => none
 
 /-- The instance frame (7.1). -/
 def Instance.frame (i : Instance) : Frame := .mk i []
@@ -239,6 +246,10 @@ def Instance.received (P : Program) : Instance → Nat → Option (Frame × Term
         | some e => some (.provider i [], e)
         | none => i.received P g
       | .provider i _ => i.received P g
+  | .row i _ _ _, g =>
+    match P.provider i g with
+    | some e => some (.provider i [], e)
+    | none => i.received P g
 
 /-- The nearest binding of an implicit parameter in a frame (5.4, 7.1). -/
 def Frame.binding (P : Program) : Frame → Nat → Option (Frame × Term)
@@ -253,8 +264,16 @@ inductive Outcome where
   | value (v : Value)
   | veto (r : Reason)
 
-/-- The values a request gives (7.2). -/
-abbrev Request := Key → Option Value
+/-- What a request gives at a key (7.2): a value, or a number of rows. -/
+inductive Given where
+  | value (v : Value)
+  | rows (n : Nat)
+
+abbrev Request := Key → Option Given
+
+/-- The rows of a parameter of an instance (7.8). Their positions start at one. -/
+def Instance.rows (i : Instance) (label definition n : Nat) : List Thunk :=
+  (List.range n).map fun j => .ready (.instance (.row i label (j + 1) definition))
 
 /-! ## Primitives (8.2) -/
 
@@ -446,8 +465,12 @@ inductive Gives : Instance → Nat → Parameter → (Nat → Reason) → Outcom
   | argument {i x p caller t o} : i.argument x = some (caller, t) → Evaluates caller t o →
       Gives i x p ofComputation o
   /-- The request. -/
-  | request {i x p v} : i.argument x = none → σ (i.path ++ [.label p.label]) = some v →
+  | request {i x p v} : i.argument x = none → σ (i.path ++ [.label p.label]) = some (.value v) →
       Gives i x p (ofData (i.path ++ [.label p.label])) (.value v)
+  /-- The rows of the request. -/
+  | rows {i x p n d} : i.argument x = none → σ (i.path ++ [.label p.label]) = some (.rows n) →
+      p.rows = some d →
+      Gives i x p (ofData (i.path ++ [.label p.label])) (.value (.list (i.rows p.label d n)))
   /-- The default. -/
   | default {i x p t o} : i.argument x = none → σ (i.path ++ [.label p.label]) = none →
       p.default = some t → Evaluates i.frame t o → Gives i x p ofComputation o

@@ -236,6 +236,7 @@ theorem Evaluates.unique {Φ : Frame} {t : Term} {o o' : Outcome} (h : Evaluates
     cases hg with
     | argument ha' he => rw [ha] at ha'; cases ha'; exact ⟨rfl, ih he⟩
     | request hn _ => rw [ha] at hn; cases hn
+    | rows hn _ _ => rw [ha] at hn; cases hn
     | default hn _ _ _ => rw [ha] at hn; cases hn
     | noElements hn _ _ _ => rw [ha] at hn; cases hn
     | nothing hn _ _ _ => rw [ha] at hn; cases hn
@@ -244,6 +245,18 @@ theorem Evaluates.unique {Φ : Frame} {t : Term} {o o' : Outcome} (h : Evaluates
     cases hg with
     | argument ha _ => rw [hn] at ha; cases ha
     | request _ hv' => rw [hv] at hv'; cases hv'; exact ⟨rfl, rfl⟩
+    | rows _ hv' _ => rw [hv] at hv'; cases hv'
+    | default _ hv' _ _ => rw [hv] at hv'; cases hv'
+    | noElements _ hv' _ _ => rw [hv] at hv'; cases hv'
+    | nothing _ hv' _ _ => rw [hv] at hv'; cases hv'
+  | rows hn hv hr =>
+    rename_i f' o' hg
+    cases hg with
+    | argument ha _ => rw [hn] at ha; cases ha
+    | request _ hv' => rw [hv] at hv'; cases hv'
+    | rows _ hv' hr' =>
+      rw [hv] at hv'; cases hv'; rw [hr] at hr'; cases hr'
+      exact ⟨rfl, rfl⟩
     | default _ hv' _ _ => rw [hv] at hv'; cases hv'
     | noElements _ hv' _ _ => rw [hv] at hv'; cases hv'
     | nothing _ hv' _ _ => rw [hv] at hv'; cases hv'
@@ -252,6 +265,7 @@ theorem Evaluates.unique {Φ : Frame} {t : Term} {o o' : Outcome} (h : Evaluates
     cases hg with
     | argument ha _ => rw [hn] at ha; cases ha
     | request _ hv' => rw [hv] at hv'; cases hv'
+    | rows _ hv' _ => rw [hv] at hv'; cases hv'
     | default _ _ hd' he => rw [hd] at hd'; cases hd'; exact ⟨rfl, ih he⟩
     | noElements _ _ hd' _ => rw [hd] at hd'; cases hd'
     | nothing _ _ hd' _ => rw [hd] at hd'; cases hd'
@@ -260,6 +274,7 @@ theorem Evaluates.unique {Φ : Frame} {t : Term} {o o' : Outcome} (h : Evaluates
     cases hg with
     | argument ha _ => rw [hn] at ha; cases ha
     | request _ hv' => rw [hv] at hv'; cases hv'
+    | rows _ hv' _ => rw [hv] at hv'; cases hv'
     | default _ _ hd' _ => rw [hd] at hd'; cases hd'
     | noElements _ _ _ _ => exact ⟨rfl, rfl⟩
     | nothing _ _ _ hl' => rw [hl] at hl'; cases hl'
@@ -268,6 +283,7 @@ theorem Evaluates.unique {Φ : Frame} {t : Term} {o o' : Outcome} (h : Evaluates
     cases hg with
     | argument ha _ => rw [hn] at ha; cases ha
     | request _ hv' => rw [hv] at hv'; cases hv'
+    | rows _ hv' _ => rw [hv] at hv'; cases hv'
     | default _ _ hd' _ => rw [hd] at hd'; cases hd'
     | noElements _ _ _ hl' => rw [hl] at hl'; cases hl'
     | nothing _ _ _ _ => exact ⟨rfl, rfl⟩

@@ -115,6 +115,7 @@ structure WrittenParameter (p : Program) (count : Nat) (x : Parameter) (q : Mean
   label : x.label.val = q.label
   declared : measureOf x.declared = none
   list : x.declared.list.isSome = q.list
+  rows : (rowDefinition x.declared).map (·.val) = q.rows
   predicates : List.Forall₂ (fun c r => c.message.val = r.message ∧
     WrittenTerm p count c.condition r.condition) x.predicates.val q.predicates
   default : match x.default, q.default with
@@ -161,6 +162,14 @@ inductive WrittenInstance (p : Program) (request : Request) (frames : List Frame
         (.apply a.definition.val a.name.val args providers) →
       WrittenInstance p request frames φ
         (.applied Φ a.definition.val a.name.val args providers)
+  | row {φ place j d part i} {owner : Frame} {definition : Definition} {x : Nat}
+      {parameter : Parameter} :
+      frames[place.frame.val]? = some owner →
+      definitionAt p frames place.frame = some definition →
+      definition.parameters.val[x]? = some parameter → place.term = parameter.given →
+      IsInstance p frames φ d (.Row place j) owner.implicits.val part →
+      WrittenFrame p request frames place.frame (.mk i []) →
+      WrittenInstance p request frames φ (.row i parameter.label.val (j.val + 1) d.val)
 
 /-- A frame, as it is written: that of the root binding terms, or one that has the bindings of an
 instance frame or of the frame of providers, and variables that are bound to thunks. -/
@@ -248,6 +257,12 @@ inductive PartOf (p : Program) (request : Request) : Option Usize → Meaning.Ke
       p.terms.val[e.val]? = some node → node.term = .Apply a →
       PartOf p request (part.bind fun m => childOf request m.val k) (path ++ [.application k])
         a.definition
+  | row {part path d definition d' x j n} {parameter : Parameter} :
+      PartOf p request (some part) path d →
+      p.definitions.val[d.val]? = some definition →
+      definition.parameters.val[x]? = some parameter →
+      rowDefinition parameter.declared = some d' → (rowsIn request part.val x)[j]? = some n →
+      PartOf p request (some n) (path ++ [.label parameter.label.val, .position (j + 1)]) d'
   | rootChild {k e node a} : p.applications.val[k]? = some e → p.terms.val[e.val]? = some node →
       node.term = .Apply a →
       PartOf p request (childOf request 0 k) [.root, .application k] a.definition
@@ -263,10 +278,11 @@ inductive WrittenItem : GivenItem → Meaning.Value → Prop
   | boolean {b} : WrittenItem (.Boolean b) (.boolean b)
   | number {r} : WrittenItem (.Number r) (.number (rational r))
 
-inductive WrittenGiven : Given → Meaning.Value → Prop
-  | item {i v} : WrittenItem i v → WrittenGiven (.Item i) v
+inductive WrittenGiven : Given → Meaning.Given → Prop
+  | item {i v} : WrittenItem i v → WrittenGiven (.Item i) (.value v)
   | list {is vs} : List.Forall₂ WrittenItem is.val vs →
-      WrittenGiven (.List is) (.list (vs.map .ready))
+      WrittenGiven (.List is) (.value (.list (vs.map .ready)))
+  | rows {ns} : WrittenGiven (.Rows ns) (.rows ns.val.length)
 
 /-- A request as it is written. -/
 def WrittenRequest (p : Program) (request : Request) (σ : Meaning.Request) : Prop :=

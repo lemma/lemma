@@ -996,6 +996,14 @@ theorem received_applied {Φ : Meaning.Frame} {f n g : Nat}
   cases Φ <;> simp only [Meaning.Instance.received, Meaning.Frame.binding] <;>
     cases providers.find? (·.1 = g) <;> rfl
 
+@[simp] theorem path_row {i : Meaning.Instance} {l j d : Nat} :
+    (Meaning.Instance.row i l j d).path = i.path ++ [.label l, .position j] := by
+  simp [Meaning.Instance.path]
+
+theorem received_row {i : Meaning.Instance} {l j d g : Nat} :
+    (Meaning.Instance.row i l j d).received P g = (Meaning.Frame.mk i []).binding P g := by
+  simp only [Meaning.Instance.received, Meaning.Frame.binding]
+
 theorem countAt_of {frames : List Frame} {φ : Usize} {definition : Definition}
     (h : definitionAt p frames φ = some definition) :
     countAt p frames φ = definition.parameters.val.length := by
@@ -1079,6 +1087,7 @@ theorem instance_made (h : AnswerOf p limits request answer) {φ : Usize} {i : M
   cases hi with
   | root => exact ⟨_, _, _, _, h.isAnswer.root.instance', rfl⟩
   | applied _ _ _ hmade _ _ => exact ⟨_, _, _, _, hmade, rfl⟩
+  | row _ _ _ _ hmade _ => exact ⟨_, _, _, _, hmade, rfl⟩
 
 /-- A written frame, in its instance. -/
 theorem frame_of (h : AnswerOf p limits request answer) {φ : Usize} {Φ : Meaning.Frame}
@@ -1110,6 +1119,33 @@ theorem root_at (h : AnswerOf p limits request answer) : ∃ frame,
   unfold scopeAt
   rw [hs]
   exact (premises_root h.premises).1.1
+
+/-- The request value of a parameter says which parameter it is. -/
+theorem given_index (h : AnswerOf p limits request answer) {d : Usize} {definition : Definition}
+    (hd : p.definitions.val[d.val]? = some definition) {x x' : Nat} {a b : Parameter}
+    (ha : definition.parameters.val[x]? = some a) (hb : definition.parameters.val[x']? = some b)
+    (hg : a.given = b.given) : x = x' := by
+  obtain ⟨⟨-, -, -, -, -, hparams, -⟩, -⟩ := premises_definition h.premises hd
+  obtain ⟨u, rfl⟩ := exists_index definition.parameters (List.getElem?_eq_some_iff.mp ha).1
+  obtain ⟨u', rfl⟩ := exists_index definition.parameters (List.getElem?_eq_some_iff.mp hb).1
+  obtain ⟨-, ⟨n1, hn1, -, ht1⟩, -⟩ := hparams u _ ha
+  obtain ⟨-, ⟨n2, hn2, -, ht2⟩, -⟩ := hparams u' _ hb
+  rw [hg, hn2] at hn1
+  obtain rfl := Option.some.inj hn1
+  rw [ht1] at ht2
+  have : u = u' := by simpa using ht2
+  rw [this]
+
+/-- An instance is made in one way. -/
+theorem one_origin {frames : List Frame} {φ d d' : Usize} {o o' : Origin}
+    {outer outer' : List Binding} {part part' : Option Usize}
+    (h : IsInstance p frames φ d o outer part) (h' : IsInstance p frames φ d' o' outer' part') :
+    o = o' := by
+  obtain ⟨_, _, _, g, -, -, -, hg, -, -, -, -, -, hgo, -⟩ := h.exists'
+  obtain ⟨_, _, _, g', -, -, -, hg', -, -, -, -, -, hgo', -⟩ := h'.exists'
+  rw [hg] at hg'
+  obtain rfl := Option.some.inj hg'
+  rw [← hgo, ← hgo']
 
 /-- How a written instance is in the answer. -/
 theorem instance_is (h : AnswerOf p limits request answer) {φ : Usize} {i : Meaning.Instance}
@@ -1187,6 +1223,41 @@ theorem instance_is (h : AnswerOf p limits request answer) {φ : Usize} {i : Mea
       obtain rfl : d = d' := by simpa using hsame
       rw [hpath, ← hpart]
       exact .child hinst.part hd' happ hn hterm
+  | @row φ place j d part i owner definition x parameter ho hda hx hpt hmade hΦ ih =>
+    obtain ⟨callee, k, fr, g, hcd, -, -, hg, -, hgs, -, hgi, -, hgo, -, hgp, -, -, -, hgv⟩ :=
+      hmade.exists'
+    obtain ⟨⟨hkind, -⟩, -⟩ := premises_definition h.premises hcd
+    have hsc : scopeAt p g = some (.Definition d) := by
+      unfold scopeAt
+      rw [hgs]
+      exact hkind
+    refine ⟨g, d, callee, hg, hgi, hsc, rfl, hcd, hgv, ?_, definitionAt_of hg hsc hcd⟩
+    have hs := h.framesOk.tree.made φ.val g hg
+    simp only [Made, hsc, IsMade, hgo] at hs
+    obtain ⟨owner', d', definition', x', parameter', n, m, ho', -, hos, hd', hx', hpt', hrd, hon,
+      hgm, hrow⟩ := hs
+    rw [ho] at ho'
+    obtain rfl := Option.some.inj ho'
+    have hown := (own_frame h ho hos).1
+    have hda' := definitionAt_of ho hos hd'
+    rw [hda] at hda'
+    obtain rfl := Option.some.inj hda'
+    obtain ⟨frame', inst, dn, definition'', hf', hinst⟩ := ih i rfl
+    rw [ho] at hf'
+    obtain rfl := Option.some.inj hf'
+    have hsame := hinst.at'
+    rw [hown, ho] at hsame
+    obtain rfl := Option.some.inj hsame
+    have hsame := hinst.scope
+    rw [hos] at hsame
+    obtain rfl : d' = dn := by simpa using hsame
+    obtain rfl := given_index h hd' hx hx' (hpt.symm.trans hpt')
+    rw [hx] at hx'
+    obtain rfl := Option.some.inj hx'
+    have hpo := hinst.part
+    rw [hon] at hpo
+    rw [path_row, hgm]
+    exact .row hpo hd' hx hrd hrow
   | top => rename_i i hin; simp [Meaning.Frame.inst] at hin
   | mk hf _ _ _ _ _ _ _ ih _ =>
     rename_i i hin
@@ -1209,16 +1280,7 @@ theorem instance_is (h : AnswerOf p limits request answer) {φ : Usize} {i : Mea
 theorem instance_path (h : AnswerOf p limits request answer) {φ : Usize} {i j : Meaning.Instance}
     (hi : WrittenInstance p request answer.frames.val φ i)
     (hj : WrittenInstance p request answer.frames.val φ j) : i.path = j.path := by
-  have hroot : ∀ {place d outer part}, ¬ IsInstance p answer.frames.val 2#usize d
-      (.Application place) outer part := by
-    intro place d outer part hmade
-    obtain ⟨definition, k, f, g, -, -, -, h4, -, -, -, -, -, h10, -⟩ :=
-      h.isAnswer.root.instance'.exists'
-    obtain ⟨definition', k', f', g', -, -, -, h4', -, -, -, -, -, h10', -⟩ := hmade.exists'
-    rw [h4] at h4'
-    obtain rfl := Option.some.inj h4'
-    rw [h10] at h10'
-    cases h10'
+  have hrootI := h.isAnswer.root.instance'
   obtain ⟨root, hr, hrs, -⟩ := root_at h
   induction hi using WrittenInstance.rec
     (motive_2 := fun φ Φ _ => ∀ Φ', WrittenFrame p request answer.frames.val φ Φ' →
@@ -1228,23 +1290,35 @@ theorem instance_path (h : AnswerOf p limits request answer) {φ : Usize} {i j :
     generalize hφ : (2#usize : Usize) = φ at hj
     cases hj with
     | root => rfl
-    | applied _ _ _ hmade => exact absurd (hφ ▸ hmade) hroot
+    | applied _ _ _ hmade => cases one_origin hrootI (hφ ▸ hmade)
+    | row _ _ _ _ hmade => cases one_origin hrootI (hφ ▸ hmade)
   | @applied φ place caller node a Φ args providers hn hterm hc hmade hΦ ht ih =>
     cases hj with
-    | root => exact absurd hmade hroot
+    | root => cases one_origin hrootI hmade
     | applied hn' hterm' _ hmade' hΦ' _ =>
-      obtain ⟨_, _, _, g, -, -, -, hg, -, -, -, -, -, hgo, -⟩ := hmade.exists'
-      obtain ⟨_, _, _, g', -, -, -, hg', -, -, -, -, -, hgo', -⟩ := hmade'.exists'
-      rw [hg] at hg'
-      obtain rfl := Option.some.inj hg'
-      rw [hgo] at hgo'
-      cases hgo'
+      cases one_origin hmade hmade'
       rw [path_applied, path_applied, ih _ hΦ']
       rw [hn] at hn'
       obtain rfl := Option.some.inj hn'
       rw [hterm] at hterm'
       obtain rfl : a = _ := by simpa using hterm'
       rfl
+    | row _ _ _ _ hmade' => cases one_origin hmade hmade'
+  | @row φ place j d part i owner definition x parameter ho hda hx hpt hmade hΦ ih =>
+    cases hj with
+    | root => cases one_origin hrootI hmade
+    | applied _ _ _ hmade' => cases one_origin hmade hmade'
+    | row ho' hda' hx' hpt' hmade' hΦ' =>
+      cases one_origin hmade hmade'
+      rw [hda] at hda'
+      obtain rfl := Option.some.inj hda'
+      obtain ⟨_, _, d', -, -, -, hd'⟩ := definitionAt_eq hda
+      obtain rfl := given_index h hd' hx hx' (hpt.symm.trans hpt')
+      rw [hx] at hx'
+      obtain rfl := Option.some.inj hx'
+      have := ih _ hΦ'
+      simp only [Meaning.Frame.path] at this
+      rw [path_row, path_row, this]
   | top =>
     rename_i Φ' hΦ'
     generalize hφ : (0#usize : Usize) = φ at hΦ'
@@ -1432,6 +1506,15 @@ theorem binding_is (h : AnswerOf p limits request answer) (hP : WrittenProgram p
     obtain rfl : a = a' := by simpa using hterm'
     rw [received_applied]
     exact bind_is hΦ hprov (fun g b hb => ih hc hb) hb
+  | @row φ place j d part i owner definition x parameter ho hda hx hpt hmade hΦ ih =>
+    rename_i k frame hk hf g b hb
+    obtain ⟨_, k', f, g', h1, h2, h3, -, -, -, -, -, -, -, -, -, h13, -⟩ := hmade.exists'
+    obtain rfl : k = k' := UScalar.eq_of_val_eq (by omega)
+    rw [h3] at hf
+    obtain rfl := Option.some.inj hf
+    rw [h13] at hb
+    rw [received_row]
+    exact ih ho hb
   | top =>
     obtain ⟨root, hr, -, hri, -⟩ := root_at h
     rw [hr] at hf
@@ -1560,6 +1643,12 @@ theorem written_argument (h : AnswerOf p limits request answer) {φ : Usize} {i 
     obtain rfl := Option.some.inj hf
     left
     exact ⟨by unfold argumentPlace; rw [h10], rfl⟩
+  | row _ _ _ _ hmade _ =>
+    obtain ⟨_, _, _, g, -, -, -, hg, -, -, -, -, -, horigin, -⟩ := hmade.exists'
+    rw [hf] at hg
+    obtain rfl := Option.some.inj hg
+    left
+    exact ⟨by unfold argumentPlace; rw [horigin], rfl⟩
   | @applied _ place caller node a Φ args providers hn hterm hc hmade hΦ ht =>
     obtain ⟨_, _, _, g, -, -, -, hg, -, -, -, -, -, horigin, -⟩ := hmade.exists'
     rw [hf] at hg
@@ -2373,29 +2462,55 @@ theorem entry_means (h : AnswerOf p limits request answer) (hP : WrittenProgram 
               rw [hx] at hx'
               obtain rfl := Option.some.inj hx'
               rw [hgivenPart, hg] at hrule
-              refine ⟨.value v, _, ?_, .request hnarg hs, fun m => ?_⟩
-              · cases hgiven with
-                | item hit =>
-                  cases hit with
-                  | boolean =>
-                    simp only [hw.declared] at hrule
-                    rw [hrule.1]
-                    exact .value .boolean
-                  | number =>
-                    simp only [hw.declared] at hrule
-                    rw [hrule.1]
-                    exact .value .number
-                | @list is vs hall =>
+              have hdata : ∀ m : Usize, WrittenOut p request answer.frames.val
+                  (.veto (refusal e.place true m))
+                  (.veto (Meaning.ofData (i.path ++ [.label q.label]) m.val)) := fun m => by
+                simp only [refusal, ite_true, Meaning.ofData]
+                exact .invalidData ((hkey _).mpr rfl)
+              cases hgiven with
+              | item hit =>
+                refine ⟨_, _, ?_, .request hnarg hs, hdata⟩
+                cases hit with
+                | boolean =>
                   simp only [hw.declared] at hrule
                   rw [hrule.1]
-                  obtain ⟨ws, hws, hwv⟩ := list_given (p := p) (request := request)
-                    (frames := answer.frames.val)
-                    (reader := ⟨0#usize, none, fun _ => 0, offsetOf request.instant⟩) hall
-                  simp only [constant, givenOut, hws, listOut_values]
-                  refine .value (forall_list (List.forall₂_map_left_iff.mpr
-                    (List.forall₂_map_right_iff.mpr (hwv.imp fun _ _ hx => .ready hx))))
-              · simp only [refusal, ite_true, Meaning.ofData]
-                exact .invalidData ((hkey _).mpr rfl)
+                  exact .value .boolean
+                | number =>
+                  simp only [hw.declared] at hrule
+                  rw [hrule.1]
+                  exact .value .number
+              | @list is vs hall =>
+                refine ⟨_, _, ?_, .request hnarg hs, hdata⟩
+                simp only [hw.declared] at hrule
+                rw [hrule.1]
+                obtain ⟨ws, hws, hwv⟩ := list_given (p := p) (request := request)
+                  (frames := answer.frames.val)
+                  (reader := ⟨0#usize, none, fun _ => 0, offsetOf request.instant⟩) hall
+                simp only [constant, givenOut, hws, listOut_values]
+                refine .value (forall_list (List.forall₂_map_left_iff.mpr
+                  (List.forall₂_map_right_iff.mpr (hwv.imp fun _ _ hx => .ready hx))))
+              | @rows ns =>
+                obtain ⟨-, d', is, hrd, ⟨hisl, hisi⟩, hval⟩ := hrule
+                have hqr : q.rows = some d'.val := by
+                  rw [← hw.rows, hrd]
+                  rfl
+                refine ⟨_, _, ?_, .rows hnarg hs hqr, hdata⟩
+                rw [hval]
+                refine .value (.list (by simp [Meaning.Instance.rows, hisl]) fun n x' ℓ hx' hℓ => ?_)
+                rw [List.getElem?_map] at hx'
+                obtain ⟨w, hw', rfl⟩ := Option.map_eq_some_iff.mp hx'
+                unfold Meaning.Instance.rows at hℓ
+                rw [List.getElem?_map] at hℓ
+                obtain ⟨n', hn', rfl⟩ := Option.map_eq_some_iff.mp hℓ
+                obtain ⟨hnl, hnn⟩ := List.getElem?_eq_some_iff.mp hn'
+                rw [List.getElem_range] at hnn
+                subst hnn
+                have hnl' : n < ns.val.length := by simpa using hnl
+                obtain ⟨u, rfl⟩ := exists_index ns hnl'
+                have hmade := hisi u w _ hw' (List.getElem?_eq_getElem hnl')
+                rw [← hw.label]
+                exact .ready (.instance' (.row (place := ⟨e.place.frame, parameter.given⟩) (x := x.val)
+                  hframe hdef hx rfl hmade hfi))
           | none =>
             rw [hg] at hgiven
             simp only [hg] at hsub ⊢

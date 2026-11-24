@@ -113,6 +113,7 @@ structure TreeParameter (bodies : List ir.tree.Body) (count : Nat) (x : ir.tree.
   label : x.label.val = q.label
   declared : measureOf x.declared = none
   list : x.declared.list.isSome = q.list
+  rows : (rowDefinition x.declared).map (·.val) = q.rows
   default : match x.default, q.default with
     | none, none => True
     | some e, some t => TreeTerm bodies count e.val t

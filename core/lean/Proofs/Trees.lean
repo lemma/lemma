@@ -1337,7 +1337,7 @@ theorem write_parameter_spec (K : Context) (start : alloc.vec.Vec Node) (site : 
       · rw [hz] at hz'
         cases hz'
         obtain ⟨hqd, hqp⟩ := hw3 hs p hpp q hq
-        exact ⟨hq.label, hq.declared, hq.list, hqp, hqd⟩
+        exact ⟨hq.label, hq.declared, hq.list, hq.rows, hqp, hqd⟩
 
 theorem write_parameters_spec (K : Context) (start : alloc.vec.Vec Node) (site : ir.number.Site)
     (hplaced : site.bodies.val = K.placed) (hb : BodiesOk K start)

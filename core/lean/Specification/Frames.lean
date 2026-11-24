@@ -22,7 +22,7 @@ structure OwnersOk (p : Program) (rows : Nat) (request : Request) (owners : List
   ref : ∀ (r : Ref) (c : Usize) owner, refOf request r = some c → owners[r.part]? = some owner →
     r.part < c.val ∧ 2 ≤ c.val ∧ ∃ other, owners[c.val]? = some other ∧ OwnerFits p owner r other
   once : ∀ r r' c, refOf request r = some c → refOf request r' = some c → r = r'
-  rows : ((owners.drop 2).filter (·.application = none)).length ≤ rows
+  rows : ((owners.drop 2).filter (·.application = none)).length + elementsIn request ≤ rows
 
 /-- How the frames of an instance are made, where they are among the frames. -/
 def IsMade (p : Program) (request : Request) (frames : List Frame) (i : Nat) (d : Usize)

@@ -135,5 +135,5 @@ How `core` represents the IR, beyond what `CORE.md` says. Kept current while the
 - **Literal arguments** are terms of the applied definition.
 - **Applications are named once.** A definition lists its application terms, and the name of an application is its index there. So a request is a tree: a node per instance, with the values of its parameters and a child per application.
 - **Keys are places** of parameters.
-- **Bound.** Frames of a scope are counted from the last definition to the first: the root has one instance, an application makes one per frame of its scope. The bound is the sum over scopes of frames times terms.
+- **Bound.** Frames of a scope are counted from the last definition to the first: the root has one instance, an application makes one per frame of its scope. Passes then lower the frames of list operators to the elements that their lists have over all frames together, so a list in a row is counted by the rows of the request. The bound is the sum over scopes of frames times terms.
 - **Rules are resumable steps.** A rule reads places one after another; at the first without an entry it returns the place and its state. `IsAnswer` (in `Specification/Core.lean`) is the certificate all theorems over the whole are proven from.

@@ -17,6 +17,7 @@ pub mod lists;
 pub mod measures;
 pub mod naturals;
 pub mod operators;
+pub mod passes;
 pub mod planning;
 pub mod primitives;
 pub mod programs;

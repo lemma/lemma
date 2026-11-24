@@ -498,6 +498,69 @@ structure FramesOk (p : Program) (request : Request) (frames : List Frame) : Pro
   tree : FrameTree p request frames
   formed : ∀ k : Usize, k.val < frames.length → Formed p frames k
 
+/-! ## What frames are made of -/
+
+/-- The entry at the index is before every entry in the frame. -/
+def Precedes (entries : List Entry) (n k : Nat) : Prop :=
+  ∀ (m : Nat) (e : Entry), entries[m]? = some e → e.place.frame.val = k → n < m
+
+/-- The entry at the index is of the place, with the value, and before every entry in the frame. -/
+structure Feeds (entries : List Entry) (k n : Nat) (pl : Place) (v : Val) : Prop where
+  entry : ∃ e, entries[n]? = some e ∧ e.place = pl ∧ out e.analysis.outcome = .value v
+  before : Precedes entries n k
+
+/-- The frame is of an element of the list that the list operator of the place reads. -/
+def ElementBorn (p : Program) (frames : List Frame) (entries : List Entry) (k : Usize) (pl : Place)
+    (j : Usize) : Prop :=
+  ∃ node each n es x, p.terms.val[pl.term.val]? = some node ∧ node.term = .Each each ∧
+    Feeds entries k.val n ⟨pl.frame, each.list⟩ (.list es) ∧ es[j.val]? = some x ∧
+    IsElement frames k pl j each.scope x
+
+/-- The frame is for the predicates of a value that the parameter of the place reads. -/
+def PredicateBorn (p : Program) (request : Request) (frames : List Frame) (entries : List Entry)
+    (k : Usize) (pl : Place) : Prop :=
+  ∃ frame d definition x parameter s n v, frames[pl.frame.val]? = some frame ∧
+    scopeAt p frame = some (.Definition d) ∧ p.definitions.val[d.val]? = some definition ∧
+    definition.parameters.val[x.val]? = some parameter ∧ pl.term = parameter.term ∧
+    (∀ α, (Specification.raw p request α frame parameter pl x).reads = [(s, true)]) ∧
+    Feeds entries k.val n s v ∧ IsPredicate frames k pl parameter.scope v
+
+/-- What a frame is made of. -/
+structure FrameBorn (p : Program) (request : Request) (frames : List Frame) (entries : List Entry)
+    (k : Usize) (frame : Frame) : Prop where
+  element : ∀ pl j, frame.origin = .Element pl j → ElementBorn p frames entries k pl j
+  predicate : ∀ pl, frame.origin = .Predicate pl → PredicateBorn p request frames entries k pl
+
+/-- What every frame is made of. -/
+def Born (p : Program) (request : Request) (frames : List Frame) (entries : List Entry) : Prop :=
+  ∀ (k : Usize) frame, frames[k.val]? = some frame → FrameBorn p request frames entries k frame
+
+/-- A place with a value has an entry. -/
+theorem analysisAt_value {entries : List Entry} {pl : Place} {v : Val}
+    (h : (analysisAt entries pl).outcome = .value v) : ∃ e ∈ entries, e.place = pl ∧
+      out e.analysis.outcome = .value v := by
+  unfold analysisAt at h
+  split at h
+  · rename_i e he
+    exact ⟨e, List.mem_of_find?_eq_some he, by simpa using List.find?_some he, h⟩
+  · simp [fixed] at h
+
+/-- What a parameter is before its predicates is the analysis of one place. -/
+theorem raw_place (p : Program) (request : Request) (frame : Frame) (parameter : Parameter)
+    (place : Place) (x : Usize) : ∃ s, ∀ α,
+      (Specification.raw p request α frame parameter place x).reading = α s ∧
+      (Specification.raw p request α frame parameter place x).reads = [(s, true)] := by
+  unfold Specification.raw
+  cases argumentPlace p frame place.frame x with
+  | some a => exact ⟨a, fun α => ⟨rfl, rfl⟩⟩
+  | none =>
+    cases provided request frame x with
+    | some g => exact ⟨_, fun α => ⟨rfl, rfl⟩⟩
+    | none =>
+      cases parameter.default with
+      | some t => exact ⟨_, fun α => ⟨rfl, rfl⟩⟩
+      | none => exact ⟨_, fun α => ⟨rfl, rfl⟩⟩
+
 /-! ## The table -/
 
 /-- What an entry is under any analyses that agree with the entries. -/
@@ -527,6 +590,7 @@ structure TableOk (p : Program) (layout : Layout) (request : Request)
     Ruled p request frames entries e.place (reading e.analysis) e.reads.val node.term
   origins : ∀ (i : Nat) frame place, frames[i]? = some frame →
     originPlace frame.origin = some place → (∃ e ∈ entries, e.place = place) ∨ place ∈ pending
+  born : Born p request frames entries
 
 /-- What is known of the program, the plan and the request. -/
 structure Setting (plan : Plan) (request : Request) (owners : List intake.Owner) : Prop where

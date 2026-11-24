@@ -1,6 +1,7 @@
 import Proofs.Explanation
 import Proofs.Laws
-import Proofs.OwnersFrames
+import Proofs.Machine
+import Proofs.StabilityFrames
 import Proofs.Provenance
 import Proofs.Stability
 
@@ -36,7 +37,7 @@ theorem eval_answer {plan : Plan} (h : planning.plan p limits = ok (.Accepted pl
   obtain ⟨a, definition, -, hok, rfl⟩ := ht
   have hl := eval_spec hs
   rw [ha, spec_ok] at hl
-  exact ⟨⟨plan, owners, a.table, rfl, rfl, hs, hok.table, rfl, rfl⟩, hl.1, eval_born hs ha⟩
+  exact ⟨⟨plan, owners, a.table, rfl, rfl, hs, hok.table, rfl, rfl⟩, hl.1, hok.table.born⟩
 
 theorem AnswerOf.premises (h : AnswerOf p limits request answer) :
     ∀ site, failing p site = none := by

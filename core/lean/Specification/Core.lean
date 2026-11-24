@@ -2085,7 +2085,8 @@ def IsCount (p : Program) (rows : Nat) (instances : Nat → Nat) : Prop :=
 def sizeOf (p : Program) (scope : Nat) : Nat :=
   (p.terms.val.filter fun node => node.scope.val = scope).length
 
-/-- 6.6: the greatest number of frames of a scope, for that of every scope before it. -/
+/-- 6.6: the greatest number of frames of a scope before the passes, for that of every scope
+before it. -/
 def framesOf (p : Program) (instances frames : Nat → Nat) (scope : Scope) : Nat :=
   match scope with
   | .Root => 1
@@ -2101,14 +2102,174 @@ def framesOf (p : Program) (instances frames : Nat → Nat) (scope : Scope) : Na
       | _ => 0)
     | none => 0
 
-/-- 6.6: the greatest number of frames of every scope. -/
+/-- 6.6: the greatest number of frames of every scope before the passes. One that is not of the
+program has none. -/
 def IsFrames (p : Program) (instances frames : Nat → Nat) : Prop :=
-  ∀ (s : Nat) scope, p.scopes.val[s]? = some scope → frames s = framesOf p instances frames scope
+  ∀ s, frames s = match p.scopes.val[s]? with
+    | some scope => framesOf p instances frames scope
+    | none => 0
 
-/-- 6.6: the bound, for a number of rows. -/
-def IsBound (p : Program) (rows : Nat) (n : Nat) : Prop :=
-  ∃ instances frames, IsCount p rows instances ∧ IsFrames p instances frames ∧
-    n = ((List.range p.scopes.val.length).map fun s => frames s * (sizeOf p s + 1)).sum
+/-- 6.6: the greatest number of instances that a value of a type is, or has as elements. -/
+def instanceCount (T : Ty) : Nat :=
+  match T.base with
+  | .Instance _ => (T.list.map (·.val)).getD 1
+  | .Row _ => (T.list.map (·.val)).getD 1
+  | _ => 0
+
+/-- 6.6: what is counted: the frames of every scope; and of every term, in the frames of its scope,
+the lengths of the lists that are its values, and how often one instance is its value or an element
+of it. -/
+structure Counts where
+  frames : Nat → Nat
+  lengths : Nat → Nat
+  uses : Nat → Nat
+
+/-- The sum of the numbers of terms. -/
+def sumOf (number : Nat → Nat) (es : List Usize) : Nat := (es.map fun e => number e.val).sum
+
+/-- The own term of the parameter that an argument binds. -/
+def boundTerm (p : Program) (application : Application) (a : Argument) : Option Usize := do
+  let callee ← p.definitions.val[application.definition.val]?
+  let x ← callee.parameters.val[a.parameter.val]?
+  some x.term
+
+/-- The sum of the numbers of the arguments of an application that bind the parameter with an own
+term. -/
+def argumentsOf (p : Program) (number : Nat → Nat) (e : Usize) (node : Node) : Nat :=
+  match node.term with
+  | .Apply application => ((application.arguments.val.filter fun a =>
+      decide (boundTerm p application a = some e)).map fun a => number a.term.val).sum
+  | _ => 0
+
+/-- 6.6: the number of a parameter before its predicates: that of its request value, of its default
+term and of the arguments that bind it. -/
+def sourceNumber (p : Program) (number : Nat → Nat) (x : Parameter) : Nat :=
+  number x.given.val + sumOf number x.default.toList +
+    (p.terms.val.map (argumentsOf p number x.term)).sum
+
+/-- The number of a parameter of a definition. -/
+def parameterNumber (p : Program) (number : Nat → Nat) (d x : Usize) : Option Nat := do
+  let definition ← p.definitions.val[d.val]?
+  let parameter ← definition.parameters.val[x.val]?
+  some (sourceNumber p number parameter)
+
+/-- The number of a field of a definition. -/
+def fieldNumber (p : Program) (number : Nat → Nat) (d l : Usize) : Option Nat := do
+  let definition ← p.definitions.val[d.val]?
+  let f ← (fields definition)[l.val]?
+  some (number f.2.2.val)
+
+/-- The number of the field with a label of a definition. -/
+def labelNumber (p : Program) (number : Nat → Nat) (label d : Usize) : Nat :=
+  ((do
+    let definition ← p.definitions.val[d.val]?
+    let f ← fieldOf definition label
+    some (number f.2.2.val) : Option Nat)).getD 0
+
+/-- The list operator of a term. -/
+def eachOfTerm (p : Program) (e : Usize) : Option Each := do
+  let node ← p.terms.val[e.val]?
+  match node.term with
+  | .Each each => some each
+  | _ => none
+
+/-- 6.6: the number of a variable: that of what a parameter is before its predicates, or that of
+the list that the variable of a body is an element of. -/
+def binderNumber (p : Program) (number : Nat → Nat) (scope : Scope) (k : Usize) : Option Nat :=
+  match scope with
+  | .Predicate d x => parameterNumber p number d x
+  | .Body e _ => do
+    let node ← p.terms.val[e.val]?
+    let each ← eachOfTerm p e
+    if k.val = (variablesOf p node.scope).length then some (number each.list.val) else none
+  | _ => none
+
+/-- 6.6: the number of a read of a field, in a scope with one frame for every instance. -/
+def readNumber (p : Program) (number : Nat → Nat) (scope : Scope) (l : Usize) : Option Nat :=
+  match scope with
+  | .Definition d => fieldNumber p number d l
+  | .Provider d => fieldNumber p number d l
+  | .Predicate d _ => fieldNumber p number d l
+  | _ => none
+
+/-- 6.6: the rules that are those of the lengths and of the uses. A term without one has none. -/
+def flowNumber (p : Program) (uses number : Nat → Nat) (scope : Scope) : Term → Option Nat
+  | .Parameter x => match scope with
+    | .Definition d => parameterNumber p number d x
+    | _ => none
+  | .Read l => readNumber p number scope l
+  | .Binder k => binderNumber p number scope k
+  | .Project a label ds => some (uses a.val * (ds.val.map (labelNumber p number label)).sum)
+  | .Primitive .Append es => some (sumOf number es.val)
+  | .Primitive .Top es => some (sumOf number es.val)
+  | .Choose d bs => some (number d.val + sumOf number (bs.val.map (·.body)))
+  | .Veto _ _ => some 0
+  | .Each ⟨.Filter, list, _, _⟩ => some (number list.val)
+  | .Each ⟨.Sort _, list, _, _⟩ => some (number list.val)
+  | .Each ⟨.Find y, _, _, _⟩ => some (number y.val)
+  | .End _ list => some (number list.val)
+  | _ => none
+
+/-- 6.6: the rule of the lengths of a term, with a limit on the request. -/
+def lengthRule (p : Program) (limit : Nat) (c : Counts) (node : Node) (scope : Scope) :
+    Option Nat :=
+  match node.term with
+  | .Given _ => some limit
+  | .List es => some (c.frames node.scope.val * es.val.length)
+  | .Each ⟨.Map, list, _, _⟩ => some (c.lengths list.val)
+  | t => flowNumber p c.uses c.lengths scope t
+
+/-- 6.6: the rule of the uses of a term. -/
+def useRule (p : Program) (c : Counts) (node : Node) (scope : Scope) : Option Nat :=
+  match node.term with
+  | .Given _ => some 1
+  | .Apply _ => some 1
+  | .List es => some (sumOf c.uses es.val)
+  | .Each ⟨.Map, _, body, _⟩ => some (c.uses body.val)
+  | t => flowNumber p c.uses c.uses scope t
+
+/-- 6.6: the least of a number, its limit by the type, and what its rule gives, if it has one. -/
+def lowered (number limit : Nat) (rule : Option Nat) : Nat :=
+  min number (min limit (rule.getD number))
+
+/-- The number of a term of the program, and none for another. -/
+def ofTerm (p : Program) (f : Node → Scope → Nat) (e : Nat) : Nat :=
+  match p.terms.val[e]? with
+  | some node => match p.scopes.val[node.scope.val]? with
+    | some scope => f node scope
+    | none => 0
+  | none => 0
+
+/-- 6.6: the counts before the passes. -/
+def firstCounts (p : Program) (frames : Nat → Nat) : Counts where
+  frames := frames
+  lengths := ofTerm p fun node _ => frames node.scope.val * lengthOf node.ty
+  uses := ofTerm p fun node _ => frames node.scope.val * instanceCount node.ty
+
+/-- 6.6: a pass: every number from those before it. -/
+def pass (p : Program) (limit : Nat) (c : Counts) : Counts where
+  frames s := match p.scopes.val[s]? with
+    | some (.Body e _) => match eachOfTerm p e with
+      | some each => min (c.frames s) (c.lengths each.list.val)
+      | none => c.frames s
+    | _ => c.frames s
+  lengths e := ofTerm p (fun node scope => lowered (c.lengths e)
+    (c.frames node.scope.val * lengthOf node.ty) (lengthRule p limit c node scope)) e
+  uses e := ofTerm p (fun node scope => lowered (c.uses e)
+    (c.frames node.scope.val * instanceCount node.ty) (useRule p c node scope)) e
+
+/-- 6.6: the greatest number of passes. -/
+def passCount : Nat := 1024
+
+/-- 6.6: the greatest number of frames of every scope, after the passes. -/
+def passedFrames (p : Program) (limit : Nat) (frames : Nat → Nat) : Nat → Nat :=
+  ((pass p limit)^[passCount] (firstCounts p frames)).frames
+
+/-- 6.6: the bound, for a limit on the rows and the elements of the lists of a request. -/
+def IsBound (p : Program) (limit : Nat) (n : Nat) : Prop :=
+  ∃ instances frames, IsCount p limit instances ∧ IsFrames p instances frames ∧
+    n = ((List.range p.scopes.val.length).map fun s =>
+      passedFrames p limit frames s * (sizeOf p s + 1)).sum
 
 /-! ## Acceptance (6.5, 6.6) -/
 
@@ -2231,6 +2392,15 @@ def rowsIn (request : Request) (n x : Nat) : List Usize :=
     | _ => []
   | none => []
 
+/-- 7.2: the number of the elements of a request value that is a list, but for rows. -/
+def elementCount : Option Given → Nat
+  | some (.List items) => items.val.length
+  | _ => 0
+
+/-- 7.2: the number of the elements of the lists of a request, but for rows. -/
+def elementsIn (request : Request) : Nat :=
+  (request.parts.val.map fun part => (part.values.val.map elementCount).sum).sum
+
 /-- Where a request refers to a part: at a child, or at a row of a parameter. -/
 inductive Ref where
   | child (n k : Nat)
@@ -2255,8 +2425,8 @@ def OwnerFits (p : Program) (owner : intake.Owner) : Ref → intake.Owner → Pr
       rowDefinition parameter.declared = some d' ∧ other = ⟨some d', none⟩
 
 /-- 7.2: the request is well formed: its parts are a tree of the instances of the program, and
-fit, with no more rows than the limit. The first is of the root binding terms, the second of the
-root instance. -/
+fit, with no more rows and elements of lists than the limit. The first is of the root binding terms,
+the second of the root instance. -/
 def WellFormed (p : Program) (limits : Limits) (request : Request) : Prop :=
   Calendar.ValidDate request.instant ∧
   ∃ owners : List intake.Owner, owners.length = request.parts.val.length ∧
@@ -2269,7 +2439,7 @@ def WellFormed (p : Program) (limits : Limits) (request : Request) : Prop :=
     (∀ r r' c, refOf request r = some c → refOf request r' = some c → r = r') ∧
     (∀ c : Usize, 2 ≤ c.val → c.val < request.parts.val.length →
       ∃ r, refOf request r = some c) ∧
-    ((owners.drop 2).filter (·.application = none)).length ≤ limits.rows.val
+    ((owners.drop 2).filter (·.application = none)).length + elementsIn request ≤ limits.rows.val
 
 /-! ## The laws -/
 

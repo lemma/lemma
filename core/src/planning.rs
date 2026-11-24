@@ -6,6 +6,7 @@ use crate::checking::{
     providers_scoped, providers_typed, variable_count, within,
 };
 use crate::operators::Kind;
+use crate::passes::passed;
 use crate::programs::{
     Declarer, Definition, Implicit, Node, Outlet, Owned, Parameter, Path, Predicate, Program,
     Scale, Scope, Term, Ty, Unit,
@@ -19,7 +20,7 @@ use crate::types::{
 #[derive(Clone, Copy)]
 pub struct Limits {
     pub steps: usize,
-    /// The greatest number of rows of a request.
+    /// The greatest number of rows and of elements of lists of a request, together.
     pub rows: usize,
     /// The greatest number of segments of a change-point query.
     pub segments: usize,
@@ -699,7 +700,7 @@ fn lay_out(program: &Program) -> Layout {
 }
 
 /// A number, when it is not too large for one.
-fn plus(a: Option<usize>, b: Option<usize>) -> Option<usize> {
+pub fn plus(a: Option<usize>, b: Option<usize>) -> Option<usize> {
     match a {
         None => None,
         Some(a) => match b {
@@ -709,7 +710,7 @@ fn plus(a: Option<usize>, b: Option<usize>) -> Option<usize> {
     }
 }
 
-fn times(a: Option<usize>, b: usize) -> Option<usize> {
+pub fn times(a: Option<usize>, b: usize) -> Option<usize> {
     if b == 0 {
         Some(0)
     } else {
@@ -897,7 +898,7 @@ fn with_frames(mut frames: Vec<Option<usize>>, more: Option<usize>) -> Vec<Optio
     frames
 }
 
-/// The greatest number of frames of every scope.
+/// The greatest number of frames of every scope, before the passes.
 fn count_frames(program: &Program, instances: &[Option<usize>]) -> Vec<Option<usize>> {
     let mut all = Vec::new();
     let mut scope = 0;
@@ -916,7 +917,7 @@ fn scope_bound(layout: &Layout, frames: &[Option<usize>], scope: usize) -> Optio
 /// 6.6: the bound, when it is not too large for a number.
 fn bound(program: &Program, rows: usize, layout: &Layout) -> Option<usize> {
     let instances = count_instances(program, rows);
-    let frames = count_frames(program, &instances);
+    let frames = passed(program, rows, count_frames(program, &instances));
     let mut all = Some(0);
     let mut scope = 0;
     while scope < frames.len() {

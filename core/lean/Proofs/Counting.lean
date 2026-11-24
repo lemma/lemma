@@ -570,7 +570,7 @@ theorem rowInstances_le (hp : ∀ site, failing p site = none) {rows : Nat}
     (rowInstances p frames d).card ≤ rowsOf p rows d.val := by
   unfold rowsOf
   split
-  · refine le_trans ?_ ho.rows
+  · refine le_trans ?_ ((Nat.le_add_right _ (elementsIn request)).trans ho.rows)
     refine le_trans ?_ (card_positions_filter (owners.drop 2) fun owner => owner.application = none)
     refine card_positions_le (R := fun i k => ∃ f m, frames[i]? = some f ∧
       scopeAt p f = some (.Definition d) ∧ f.part = some m ∧ m.val = 2 + k) (fun i hi => ?_) ?_
@@ -740,116 +740,6 @@ theorem instancesOf_le (hp : ∀ site, failing p site = none) {rows : Nat}
       · rw [Nat.mul_comm]
         exact Nat.mul_le_mul_left _ (card_applying _ _)
 
-/-! ## The frames of every scope -/
-
-/-- The positions of the frames of a scope, among the first frames. -/
-noncomputable def firstOfScope (frames : List Frame) (k s : Nat) : Finset Nat :=
-  positions (frames.take k) fun frame => frame.scope.val = s
-
-theorem firstOfScope_subset {k s : Nat} :
-    firstOfScope frames k s ⊆ positions frames fun frame => frame.scope.val = s := by
-  intro i hi
-  obtain ⟨f, hi, hf⟩ := mem_positions.mp hi
-  refine mem_positions.mpr ⟨f, ?_, hf⟩
-  rw [List.getElem?_take] at hi
-  split at hi
-  · exact hi
-  · simp at hi
-
-/-- No scope has more frames than are counted, among the first frames. -/
-theorem firstOfScope_le (hp : ∀ site, failing p site = none) {rows : Nat}
-    {owners : List intake.Owner} (ho : OwnersOk p rows request owners)
-    (h : FrameTree p request frames) {instances counted : Nat → Nat}
-    (hc : IsCount p rows instances) (hf : IsFrames p instances counted) (k : Nat) {s : Nat}
-    {scope : Scope} (hs : p.scopes.val[s]? = some scope) :
-    (firstOfScope frames k s).card ≤ counted s := by
-  induction k generalizing s scope with
-  | zero => simp [firstOfScope, positions]
-  | succ k ih =>
-    rw [hf s scope hs]
-    have whole := Finset.card_le_card (firstOfScope_subset (frames := frames) (k := k + 1) (s := s))
-    cases scope with
-    | Root => exact whole.trans (framesAt_root h hs)
-    | Definition d =>
-      exact (whole.trans (framesAt_le h hs (by intro e d; simp) rfl)).trans
-        (instancesOf_le hp ho h hc d)
-    | Provider d =>
-      exact (whole.trans (framesAt_le h hs (by intro e d; simp) rfl)).trans
-        (instancesOf_le hp ho h hc d)
-    | Predicate d x =>
-      exact (whole.trans (framesAt_le h hs (by intro e d; simp) rfl)).trans
-        (instancesOf_le hp ho h hc d)
-    | Body e d =>
-      have made : ∀ i ∈ firstOfScope frames (k + 1) s, ∃ f place j caller node each list,
-          i < k + 1 ∧ frames[i]? = some f ∧ f.scope.val = s ∧ f.origin = .Element place j ∧
-          place.term = e ∧ frames[place.frame.val]? = some caller ∧ place.frame.val < i ∧
-          p.terms.val[e.val]? = some node ∧ node.term = .Each each ∧ caller.scope = node.scope ∧
-          p.terms.val[each.list.val]? = some list ∧ j.val < lengthOf list.ty := by
-        intro i hi
-        obtain ⟨f, hif, hfs, hat⟩ := mem_framesAt hs (firstOfScope_subset hi)
-        obtain ⟨place, j, caller, node, each, list, hm⟩ := h.atBody hif hat
-        have hlt : i < k + 1 := by
-          obtain ⟨g, hg, -⟩ := mem_positions.mp hi
-          have := (List.getElem?_eq_some_iff.mp hg).1
-          rw [List.length_take] at this
-          omega
-        exact ⟨f, place, j, caller, node, each, list, hlt, hif, hfs, hm⟩
-      rcases (firstOfScope frames (k + 1) s).eq_empty_or_nonempty with hempty | ⟨i₀, hi₀⟩
-      · simp [hempty]
-      obtain ⟨_, _, _, _, node, each, list, -, -, -, -, -, -, -, hn, he, -, hl, -⟩ := made i₀ hi₀
-      obtain ⟨outer, houter, -⟩ := term_scoped hp hn
-      simp only [framesOf, hn, he, hl]
-      refine le_trans ?_ (Nat.mul_le_mul_right _ (ih houter))
-      rw [← Finset.card_range (lengthOf list.ty), ← Finset.card_product]
-      refine card_positions_le (R := fun i q => ∃ f place j, frames[i]? = some f ∧
-        f.scope.val = s ∧ f.origin = .Element place j ∧ place.term = e ∧
-        q = (place.frame.val, j.val)) (fun i hi => ?_) ?_
-      · obtain ⟨f, place, j, caller, node', each', list', hlt, hif, hfs, hor, ht, hcall, hlt', hn',
-          he', hcs, hl', hj⟩ := made i hi
-        obtain rfl : node = node' := Option.some.inj (hn.symm.trans hn')
-        obtain rfl : each = each' := Term.Each.inj (he.symm.trans he')
-        obtain rfl : list = list' := Option.some.inj (hl.symm.trans hl')
-        refine ⟨(place.frame.val, j.val), Finset.mem_product.mpr
-          ⟨mem_positions.mpr ⟨caller, ?_, congrArg _ hcs⟩, Finset.mem_range.mpr hj⟩, f, place, j,
-          hif, hfs, hor, ht, rfl⟩
-        rw [List.getElem?_take_of_lt (by omega)]
-        exact hcall
-      · rintro i - i' - q ⟨f, ⟨pf, pt⟩, j, hi, hfs, hor, ht, hq⟩
-          ⟨f', ⟨pf', pt'⟩, j', hi', hfs', hor', ht', hq'⟩
-        obtain ⟨h1, h2⟩ := Prod.mk.inj (hq.symm.trans hq')
-        obtain rfl : pf = pf' := UScalar.eq_of_val_eq h1
-        obtain rfl : j = j' := UScalar.eq_of_val_eq h2
-        obtain rfl : pt = pt' := ht.trans ht'.symm
-        exact origin_once h hi hi' hfs hfs' (hor.trans hor'.symm)
-
-/-- No scope has more frames than are counted. -/
-theorem framesAt_counted (hp : ∀ site, failing p site = none) {rows : Nat}
-    {owners : List intake.Owner} (ho : OwnersOk p rows request owners)
-    (h : FrameTree p request frames) {instances counted : Nat → Nat}
-    (hc : IsCount p rows instances) (hf : IsFrames p instances counted) {s : Nat} {scope : Scope}
-    (hs : p.scopes.val[s]? = some scope) : framesAt frames s ≤ counted s := by
-  have := firstOfScope_le hp ho h hc hf frames.length hs
-  rwa [firstOfScope, List.take_length] at this
-
 end
-
-/-! ## The bound -/
-
-/-- The frames of an evaluation, and their places, are no more than the bound. -/
-theorem places_bound {p : Program} (hp : ∀ site, failing p site = none) {rows : Nat}
-    {request : Request} {owners : List intake.Owner} (ho : OwnersOk p rows request owners)
-    {frames : List Frame} (h : FrameTree p request frames) {n : Nat}
-    (hn : IsBound p rows n) :
-    (frames.map fun frame => sizeOf p frame.scope.val + 1).sum ≤ n := by
-  obtain ⟨instances, counted, hc, hf, rfl⟩ := hn
-  have hN : ∀ frame ∈ frames, frame.scope.val < p.scopes.val.length := by
-    intro frame hm
-    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hm
-    obtain ⟨scope, hs⟩ := h.hasScope hi
-    exact (List.getElem?_eq_some_iff.mp hs).1
-  refine (sum_frames_le frames (fun s => Specification.sizeOf p s + 1) hN).trans ?_
-  rw [← List.sum_toFinset _ List.nodup_range, List.toFinset_range]
-  refine Finset.sum_le_sum fun s hs => Nat.mul_le_mul_right _ ?_
-  exact framesAt_counted hp ho h hc hf (List.getElem?_eq_getElem (Finset.mem_range.mp hs))
 
 end Lemma.Proofs

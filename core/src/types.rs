@@ -346,6 +346,26 @@ pub fn length(ty: &Ty) -> usize {
     0
 }
 
+/// The greatest number of instances that a value of a type is, or has as elements.
+pub fn instance_count(ty: &Ty) -> usize {
+    if is_instance_base(&ty.base) {
+        element_count(ty.list)
+    } else {
+        0
+    }
+}
+
+fn is_instance_base(base: &Base) -> bool {
+    matches!(base, Base::Instance(_) | Base::Row(_))
+}
+
+fn element_count(list: Option<usize>) -> usize {
+    if let Some(n) = list {
+        return n;
+    }
+    1
+}
+
 /// The definition whose instances the rows of a list type are.
 pub fn row_definition(ty: &Ty) -> Option<usize> {
     match ty.list {

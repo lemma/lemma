@@ -328,13 +328,66 @@ theorem Wf.mono {U U' : Universe} {a : Analysis} (hu : U ⊆ U') (h : Wf U a) : 
   ⟨h.openKeys.mono hu, h.asked.mono hu,
     fun ks hk => ⟨(h.outcome ks hk).1.mono hu, (h.outcome ks hk).2⟩⟩
 
+section
+
+variable {entries : List Entry}
+
+theorem Feeds.grow {k n : Nat} {pl : Place} {v : Val} (more : List Entry)
+    (h : Feeds entries k n pl v) : Feeds (entries ++ more) k n pl v := by
+  obtain ⟨e, he, hp, hv⟩ := h.entry
+  refine ⟨⟨e, get_extend more he, hp, hv⟩, fun m e' he' hk => ?_⟩
+  rcases Nat.lt_or_ge m entries.length with hl | hl
+  · rw [List.getElem?_append_left hl] at he'
+    exact h.before m e' he' hk
+  · have := (List.getElem?_eq_some_iff.mp he).1
+    omega
+
+theorem FrameBorn.grow {k : Usize} {frame : Frame} (moreFrames : List Frame) (more : List Entry)
+    (h : FrameBorn p request frames entries k frame) :
+    FrameBorn p request (frames ++ moreFrames) (entries ++ more) k frame where
+  element pl j ho := by
+    obtain ⟨node, each, n, es, x, h1, h2, h3, h4, h5⟩ := h.element pl j ho
+    exact ⟨node, each, n, es, x, h1, h2, h3.grow more, h4, element_extend moreFrames h5⟩
+  predicate pl ho := by
+    obtain ⟨f, d, D, x, P, s, n, v, h1, h2, h3, h4, h5, h6, h7, h8⟩ := h.predicate pl ho
+    exact ⟨f, d, D, x, P, s, n, v, get_extend moreFrames h1, h2, h3, h4, h5, h6, h7.grow more,
+      predicate_extend moreFrames h8⟩
+
+/-- More frames and more entries. -/
+theorem Born.grow (h : Born p request frames entries) {frames' : List Frame}
+    {entries' : List Entry} (hf : frames <+: frames') (he : entries <+: entries')
+    (hnew : ∀ (k : Usize) frame, frames'[k.val]? = some frame → frames.length ≤ k.val →
+      FrameBorn p request frames' entries' k frame) : Born p request frames' entries' := by
+  intro k frame hk
+  rcases Nat.lt_or_ge k.val frames.length with hl | hl
+  · obtain ⟨moreFrames, rfl⟩ := hf
+    obtain ⟨more, rfl⟩ := he
+    rw [List.getElem?_append_left hl] at hk
+    exact (h k frame hk).grow moreFrames more
+  · exact hnew k frame hk hl
+
+theorem FrameBorn.other {k : Usize} {frame : Frame} (he : ∀ pl j, frame.origin ≠ .Element pl j)
+    (hp : ∀ pl, frame.origin ≠ .Predicate pl) : FrameBorn p request frames entries k frame :=
+  ⟨fun pl j h => absurd h (he pl j), fun pl h => absurd h (hp pl)⟩
+
+/-- No entry is in a frame that is not there. -/
+theorem precedes_new {n : Nat} {k : Nat} (hv : ∀ e ∈ entries, e.place.frame.val < frames.length)
+    (hk : frames.length ≤ k) : Precedes entries n k := by
+  intro m e he hek
+  have := hv e (List.mem_of_getElem? he)
+  omega
+
+end
+
 /-- A table with more frames, and slots without entries for them. -/
 theorem TableOk.grow {entries : List Entry} {slots : List (Option Usize)}
     (h : TableOk p layout request pending frames entries slots) (more : List Frame)
     (hf : FramesOk p request (frames ++ more))
     (hb : BasesOk p (frames ++ more)) {count : Nat}
     (hc : count = (more.map fun frame => sizeOf p frame.scope.val).sum)
-    (hi : ∀ frame ∈ more, ∀ place, originPlace frame.origin = some place → place ∈ pending) :
+    (hi : ∀ frame ∈ more, ∀ place, originPlace frame.origin = some place → place ∈ pending)
+    (hn : ∀ (k : Usize) frame, (frames ++ more)[k.val]? = some frame → frames.length ≤ k.val →
+      FrameBorn p request (frames ++ more) entries k frame) :
     TableOk p layout request pending (frames ++ more) entries
       (slots ++ List.replicate count none) where
   made := hf
@@ -372,6 +425,14 @@ theorem TableOk.grow {entries : List Entry} {slots : List (Option Usize)}
     rcases get_append hfr with hfr | ⟨j, rfl, hj⟩
     · exact h.origins i frame place hfr ho
     · exact .inr (hi frame (List.mem_of_getElem? hj) place ho)
+  born := h.born.grow (List.prefix_append _ _) (List.prefix_refl _) hn
+
+theorem TableOk.frame_lt {entries : List Entry} {slots : List (Option Usize)}
+    (h : TableOk p layout request pending frames entries slots) :
+    ∀ e ∈ entries, e.place.frame.val < frames.length := by
+  intro e he
+  obtain ⟨f, node, hf, -⟩ := h.valid e he
+  exact (List.getElem?_eq_some_iff.mp hf).1
 
 theorem TableOk.pend {entries : List Entry} {slots : List (Option Usize)} {pending' : List Place}
     (h : TableOk p layout request pending frames entries slots)
@@ -388,6 +449,7 @@ theorem TableOk.pend {entries : List Entry} {slots : List (Option Usize)} {pendi
   before := h.before
   ruled := h.ruled
   origins i frame place hf ho := (h.origins i frame place hf ho).imp_right (hp place)
+  born := h.born
 
 /-! ## What the premises say -/
 

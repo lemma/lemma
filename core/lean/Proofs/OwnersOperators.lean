@@ -15,20 +15,6 @@ variable {p : Program} {request : Request} {limits : planning.Limits} {answer : 
 
 /-! ## Primitives -/
 
-theorem forall₂_one {β γ : Type} {R : β → γ → Prop} {a : β} {l : List γ}
-    (h : List.Forall₂ R [a] l) : ∃ x, l = [x] ∧ R a x := by
-  cases h with
-  | cons h1 h2 =>
-    cases h2
-    exact ⟨_, rfl, h1⟩
-
-theorem forall₂_two {β γ : Type} {R : β → γ → Prop} {a b : β} {l : List γ}
-    (h : List.Forall₂ R [a, b] l) : ∃ x y, l = [x, y] ∧ R a x ∧ R b y := by
-  cases h with
-  | cons h1 h2 =>
-    obtain ⟨y, rfl, h3⟩ := forall₂_one h2
-    exact ⟨_, _, rfl, h1, h3⟩
-
 theorem endVal_not_list (e : End) (es : List Thunk) : endVal e ≠ .list es := by
   cases e <;> simp [endVal, measureVal]
 
@@ -51,36 +37,6 @@ theorem range_value (a b : Val) : applyBases .Range [a, b] = match compareVals a
   unfold applyBases apply
   rw [ite_eq_left (by simp), h, applyDates_range]
   rfl
-
-theorem basesOut_of {op : Operator} {vs : List Val} {o : Out} (h1 : op ≠ .Range)
-    (h2 : op ≠ .Member) (h : (approximates op (vs.map Specification.base)).or
-      ((applyDates op (vs.map Specification.base)).or (applyPlain op (vs.map Specification.base))) = some o) :
-    applyBases op vs = o := by
-  unfold applyBases apply
-  rw [ite_eq_right (by simp [h1, h2]), h]
-  rfl
-
-theorem append_value (a b : List Thunk) :
-    applyBases .Append [.list a, .list b] = .value (.list (a ++ b)) :=
-  basesOut_of (by simp) (by simp) rfl
-
-theorem top_value {es : List Thunk} {x : Val} (h : applyBases .Top [.list es, x] = .value v) :
-    ∃ n, v = .list (es.take n) := by
-  have key : ∀ q, applyBases .Top [.list es, x] = top es q → ∃ n, v = .list (es.take n) := by
-    intro q hq
-    rw [hq] at h
-    unfold top at h
-    split_ifs at h
-    cases h
-    exact ⟨_, rfl⟩
-  have veto : applyBases .Top [.list es, x] = .veto (.missing ∅) → ∃ n, v = .list (es.take n) := by
-    intro hq
-    rw [hq] at h
-    cases h
-  cases x with
-  | number q => exact key q (basesOut_of (by simp) (by simp) rfl)
-  | measure q F o => exact key q (basesOut_of (by simp) (by simp) rfl)
-  | _ => exact veto (by unfold applyBases; rw [ite_eq_right (by simp)]; rfl)
 
 theorem lower_value (a b : Val) : applyBases .Lower [.range a b] = .value a :=
   basesOut_of (by simp) (by simp) rfl

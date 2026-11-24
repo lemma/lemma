@@ -1,5 +1,4 @@
-import Proofs.Counting
-import Proofs.Frames
+import Proofs.Bounds
 
 /-! How many frames and places there can be, and the parts of the request that frames have. -/
 
@@ -12,11 +11,12 @@ open answers programs planning tables Specification
 variable {plan : Plan} {request : Request} {owners : List intake.Owner} {pending : List Place}
   {t : tables.Table}
 
-/-- The frames and the slots of all frames are within the bound. -/
-theorem tree_room (hs : Setting plan request owners) {fs : List Frame}
-    (h : FrameTree plan.program request fs) :
-    fs.length + (fs.map fun frame => sizeOf plan.program frame.scope.val).sum ≤ plan.bound.val := by
-  have hb := places_bound hs.premises hs.owners h hs.bound
+/-- The frames of a table, with more of them, and their slots are within the bound. -/
+theorem tree_room (hs : Setting plan request owners) {fs more : List Frame} {es : List Entry}
+    (h : Filled plan.program request fs es) (hx : Extended plan.program request fs es more) :
+    more.length + (more.map fun frame => sizeOf plan.program frame.scope.val).sum ≤
+      plan.bound.val := by
+  have hb := places_bound h hs.premises hs.owners hx hs.bound
   have : ∀ l : List Frame, (l.map fun frame => sizeOf plan.program frame.scope.val + 1).sum =
       l.length + (l.map fun frame => sizeOf plan.program frame.scope.val).sum := by
     intro l
@@ -28,10 +28,38 @@ theorem tree_room (hs : Setting plan request owners) {fs : List Frame}
   rw [this] at hb
   exact hb
 
+theorem TableOk.isFilled (h : TableIs plan request pending t) :
+    Filled plan.program request t.frames.val t.entries.val :=
+  TableOk.filled h (TableOk.agree h) t.frames.property
+
+/-- The frames of a table are for elements of lists that are values. -/
+theorem TableOk.extended (h : TableIs plan request pending t) :
+    Extended plan.program request t.frames.val t.entries.val t.frames.val where
+  prefix' := List.prefix_refl _
+  tree := h.made.tree
+  listed k f ψ o j node each hk ho hn ht := by
+    obtain ⟨u, rfl⟩ := exists_index t.frames (List.getElem?_eq_some_iff.mp hk).1
+    obtain ⟨node', each', n, es, x, hn', ht', hfe, hx, -⟩ := (h.born u f hk).element _ _ ho
+    obtain rfl := Option.some.inj (hn.symm.trans hn')
+    obtain rfl := Term.Each.inj (ht.symm.trans ht')
+    exact ⟨es, (TableOk.isFilled h).fed hfe, (List.getElem?_eq_some_iff.mp hx).1⟩
+
+/-- More frames that are for no elements. -/
+theorem Extended.add {p : Program} {fs more new : List Frame} {es : List Entry}
+    (h : Extended p request fs es more) (tree : FrameTree p request (more ++ new))
+    (hnew : ∀ f ∈ new, ∀ pl j, f.origin ≠ .Element pl j) :
+    Extended p request fs es (more ++ new) where
+  prefix' := h.prefix'.trans (List.prefix_append _ _)
+  tree := tree
+  listed k f ψ o j node each hk ho hn ht := by
+    rcases get_append hk with hk | ⟨i, -, hi⟩
+    · exact h.listed k f ψ o j node each hk ho hn ht
+    · exact absurd ho (hnew f (List.mem_of_getElem? hi) _ _)
+
 theorem TableOk.room (hs : Setting plan request owners) (h : TableIs plan request pending t) :
     t.frames.val.length + t.slots.val.length ≤ plan.bound.val := by
   rw [h.length]
-  exact tree_room hs h.made.tree
+  exact tree_room hs (TableOk.isFilled h) (TableOk.extended h)
 
 /-- The part of the request that a frame has, and its owner. -/
 theorem frame_owner (hs : Setting plan request owners) (h : TableIs plan request pending t)

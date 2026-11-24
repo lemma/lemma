@@ -14,15 +14,6 @@ section
 variable {p : Program} {request : Request} {limits : planning.Limits} {answer : Answer}
   {α : Analyses} {path : Path} {v : Val}
 
-theorem strict_const {ops : List Reading} {v₀ : Val}
-    (h : (strict ops fun _ => .value v₀).outcome = .value v) : v = v₀ := by
-  simp only [strict, Explanation.analysis_outcome, strictOut] at h
-  split at h
-  · cases h
-  · split at h
-    · cases h
-    · cases h; rfl
-
 theorem origin_measure {T : Ty} (h : originOf T.base = some (.By path)) :
     ∃ m, measureOf T = some m ∧ m.owned = .By path := by
   unfold originOf at h
@@ -166,13 +157,6 @@ theorem parameter_owned (h : AnswerOf p limits request answer)
 
 /-! ## Request values -/
 
-theorem inUnit_value {F : Usize} {owner : Option Usize} {n s : ℚ}
-    (h : inUnit F owner n s = .value v) : ∃ q, v = .measure q F owner := by
-  unfold inUnit at h
-  split_ifs at h
-  cases h
-  exact ⟨_, rfl⟩
-
 /-- The measures of the value have the owner. -/
 def AllOwner (v : Val) (owner : Option Usize) : Prop := ∀ o, HasOwner v o → o = owner
 
@@ -195,13 +179,6 @@ theorem range_owner {a b : Val} {owner : Option Usize} (ha : AllOwner a owner)
   cases ho with
   | lower ho => exact ha o ho
   | upper ho => exact hb o ho
-
-theorem applyDates_range (a b : Val) : applyDates .Range [a, b] =
-    some (match compareVals a b with
-      | none => .veto (.computation .NoOrdering)
-      | some .gt => .value (.range b a)
-      | some _ => .value (.range a b)) := by
-  cases a <;> cases b <;> rfl
 
 theorem givenItem_owner {x : Reader} {i : GivenItem} (h : givenItem x i = .value v) :
     AllOwner v x.owner := by
@@ -230,20 +207,6 @@ theorem givenItem_owner {x : Reader} {i : GivenItem} (h : givenItem x i = .value
     subst h
     intro o ho
     cases ho
-
-theorem listOut_value {outs : List Out} (h : listOut outs = .value v) : ∃ es, v = .list es ∧
-    ∀ x ∈ es, ∃ w, x = .ready w ∧ .value w ∈ outs := by
-  unfold listOut at h
-  split at h
-  · cases h
-  · cases h
-    refine ⟨_, rfl, fun x hx => ?_⟩
-    obtain ⟨o, ho, hox⟩ := List.mem_filterMap.mp hx
-    cases o with
-    | veto r => simp at hox
-    | value w =>
-      simp only [Option.some.injEq] at hox
-      exact ⟨w, hox.symm, ho⟩
 
 /-- The measures of a request value have the owner that it is read with. -/
 theorem givenOut_owned {x : Reader} {g : Given} (h : givenOut x g = .value v) {φ w : Usize}
@@ -280,26 +243,12 @@ theorem givenOut_owned {x : Reader} {g : Given} (h : givenOut x g = .value v) {�
     exact owns (givenItem_owner hi)
   | Rows rows => simp [givenOut] at h
 
-theorem instanceOf_some {a : Reading} {w : Usize} (h : instanceOf a = some w) :
-    a.outcome = .value (.instance w) := by
-  unfold instanceOf at h
-  split at h
-  · rename_i j hj
-    cases h
-    exact hj
-  · cases h
-
 /-- A term that spells the path of an owner, and is an instance. -/
 theorem owner_path (h : AnswerOf p limits request answer) {φ e w : Usize}
     (hs : OwnerSpells p e path)
     (hw : instanceOf (analysisAt answer.entries.val ⟨φ, e⟩) = some w) :
     PathAt p answer φ path w :=
   spells_at h.isAnswer hs.2 (analysisAt_value (instanceOf_some hw))
-
-theorem scaled_value {d family owner : Usize} {units : List Usize} {f : (Usize → ℚ) → Out}
-    (h : (scaled p α d family units owner f).1.outcome = .value v) : ∃ scale, f scale = .value v := by
-  obtain ⟨vs, -, hv, -⟩ := strict_value h
-  exact ⟨_, hv⟩
 
 /-- A head that is no instance has no value that an owner is needed for. -/
 theorem no_instance (h : AnswerOf p limits request answer) {φ e : Usize}

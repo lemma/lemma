@@ -1,6 +1,6 @@
-import Proofs.Bounding
 import Proofs.Intake
 import Proofs.Machine
+import Proofs.Planning
 import Proofs.Premises
 
 /-! The laws of `plan`, `intake` and `eval`. -/

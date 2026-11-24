@@ -1,3 +1,4 @@
+import Proofs.Values
 import Proofs.OwnersPaths
 
 /-! The owners of the values that the rules of the terms give, from those of the values that they
@@ -164,84 +165,6 @@ theorem ReadsOwned.same {reads : List (Place × Bool)} (h : ReadsOwned p answer 
   obtain ⟨path', hfits, hown⟩ := h.pass hr hv hn hf ho
   exact hown.lead (.fits hfits)
 
-/-! ## Combinators -/
-
-theorem strict_value {ps : List Place} {f : List Val → Out}
-    (h : (strict (ps.map α) f).outcome = .value v) : ∃ vs,
-      List.Forall₂ (fun pl v => (α pl).outcome = .value v) ps vs ∧ f vs = .value v ∧
-      ∀ pl ∈ ps, (pl, true) ∈ primitiveReads α ps := by
-  simp only [strict, Explanation.analysis_outcome] at h
-  have hall : ∀ a ∈ readUntil Reading.Definitive (ps.map α), a.isValue := by
-    intro a ha
-    cases ho : a.outcome with
-    | value w => exact ⟨w, ho⟩
-    | veto r =>
-      obtain ⟨r', hr'⟩ := Stability.strictOut_vetoes (f := f) ha ⟨r, ho⟩
-      rw [h] at hr'
-      cases hr'
-  have nhard : ∀ a : Reading, a.isValue → ¬ a.Hard := by
-    rintro a ⟨w, hw⟩ hh
-    exact hh (by simp [Reading.hard, hw])
-  have heq := Provenance.readUntil_eq (stops := Reading.Definitive) (l := ps.map α)
-    fun a ha hd => nhard a (hall a ha) hd.2
-  rw [heq] at hall h
-  rw [Stability.strictOut_values hall] at h
-  refine ⟨_, ?_, h, fun pl hpl => ?_⟩
-  · clear h heq
-    induction ps with
-    | nil => exact .nil
-    | cons pl ps ih =>
-      obtain ⟨w, hw⟩ := hall (α pl) (by simp)
-      rw [List.map_cons, List.filterMap_cons_some (b := w) (by simp [Reading.value?, hw])]
-      exact .cons hw (ih fun a ha => hall a (by simp only [List.map_cons, List.mem_cons]; exact .inr ha))
-  · unfold primitiveReads walkReads
-    rw [heq, Provenance.demandUntil_eq fun a ha => nhard a (hall a ha)]
-    clear h heq hall
-    induction ps with
-    | nil => simp at hpl
-    | cons q ps ih =>
-      rcases List.mem_cons.mp hpl with rfl | hpl
-      · simp
-      · simp only [List.map_cons, List.zip_cons_cons, List.mem_cons]
-        exact .inr (ih hpl)
-
-theorem choose_value {ps : List (Place × Place)} {d : Option Place} {w : Bool}
-    (h : (choose α ps d).outcome = .value v) : ∃ pl b, (pl, b) ∈ chooseReads α ps d w ∧
-      (α pl).outcome = .value v ∧ (d = some pl ∨ ∃ c, (c, pl) ∈ ps) := by
-  induction ps generalizing w with
-  | nil =>
-    cases d with
-    | none => simp [choose, ending, fixed] at h
-    | some d => exact ⟨d, w, by simp [chooseReads, endingReads], h, .inl rfl⟩
-  | cons cb ps ih =>
-    obtain ⟨c, b⟩ := cb
-    simp only [choose, Explanation.branch_outcome] at h
-    have rest : ∀ u, (choose α ps d).outcome = .value v →
-        (∀ x, x ∈ chooseReads α ps d u → x ∈ chooseReads α ((c, b) :: ps) d w) →
-        ∃ pl b', (pl, b') ∈ chooseReads α ((c, b) :: ps) d w ∧ (α pl).outcome = .value v ∧
-          (d = some pl ∨ ∃ c', (c', pl) ∈ (c, b) :: ps) := by
-      intro u hr hsub
-      obtain ⟨pl, b', h1, h2, h3⟩ := ih (w := u) hr
-      refine ⟨pl, b', hsub _ h1, h2, ?_⟩
-      rcases h3 with h3 | ⟨c', h3⟩
-      · exact .inl h3
-      · exact .inr ⟨c', List.mem_cons_of_mem _ h3⟩
-    split at h
-    · rename_i hc
-      by_cases hs : (α c).Settled
-      · exact ⟨b, w, by simp [chooseReads, hs, hc], h, .inr ⟨c, by simp⟩⟩
-      · exact ⟨b, w && true, by simp [chooseReads, hs, hc], h, .inr ⟨c, by simp⟩⟩
-    · rename_i x hx hc
-      have hx' : x ≠ .boolean true := hx
-      by_cases hs : (α c).Settled
-      · refine rest w h fun y hy => ?_
-        simp [chooseReads, hs, hc, hx', hy]
-      · refine rest (w && true) h fun y hy => ?_
-        simp only [chooseReads, hs, ite_false, List.mem_cons]
-        refine .inr (.inr ?_)
-        simpa [hc, hx'] using hy
-    · cases h
-
 /-! ## Values and frames -/
 
 /-- The value of a place has the type of its term. -/
@@ -257,15 +180,6 @@ theorem AnswerOf.value_typed (h : AnswerOf p limits request answer) {pl : Place}
     rw [ho] at hve
     simp only [out, Out.value.injEq] at hve
     exact ⟨_, w, hve, ht w ho⟩
-
-theorem item_not_list (i : Item) (es : List Thunk) : item i ≠ .list es := by
-  cases i <;> simp [item, measureVal]
-
-theorem value_no_list {frames : List Frame} {key : Key} {w : Value} {T : Ty}
-    (h : ValueIs p frames key w T) (hl : T.list = none) : ∀ es, val w ≠ .list es := by
-  cases h with
-  | item => exact fun es => item_not_list _ es
-  | list h => exact absurd hl h
 
 theorem value_list {frames : List Frame} {key : Key} {w : Value} {T : Ty}
     (h : ValueIs p frames key w T) (hl : T.list ≠ none) : ∃ es : alloc.vec.Vec Element,

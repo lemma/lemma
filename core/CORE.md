@@ -154,7 +154,7 @@ T ::= E | list(E, n)                                       n a natural number
 - `measure(F, U, o)` is a measure of family `F` with origin `o` (3.3) that makes the units `U` available, a non-empty set of units of `F`: a value of the type is written (7.11), read with `e in u` (7.11) and requested (7.2) in the units of `U`, a dynamic unit of `U` only at origin `one(π)`.
 - `range(R)` is a range whose ends have type `R`. A range of a measure family carries one unit set and one origin for both ends.
 - `inst(D̄)` is an instance of one of the definitions `D̄`, a non-empty set. A selection among applications of different definitions (for example of the temporal versions of a spec) has the type `inst` of all of them, and a field read through it has a common type of the field's types in them (6.3, projection).
-- `list(E, n)` is a list of at most `n` elements of type `E`. An element is not a list. The length is part of the type, so that the bound (6.6) is local: the front end writes it, for a list that a request gives from the limit on its rows.
+- `list(E, n)` is a list of at most `n` elements of type `E`. An element is not a list. The length is part of the type, and the bound (6.6) starts from it: the front end writes it, for a list that a request gives from the limit on its rows and elements.
 - `row(D)` is a row of the instance of the scope's frame: an instance of `D` that a row parameter of that instance (5.5) holds. It is the type that admits recursion over rows (6.2).
 - There is no function type and no record type: a field is read by projection on an instance type (6.3).
 
@@ -413,12 +413,37 @@ A cycle is a violation of the ranking premise (6.2).
 
 ### 6.6 Limits, the bound and the plan
 
-Planning takes **limits**: the greatest number of steps of an evaluation, of rows of a request, and of segments of a change-point query (10.4). A plan holds for its limits, and `intake` rejects a request beyond them (7.2).
+Planning takes **limits**: the greatest number of steps of an evaluation, the greatest number `N` of rows and of elements of other lists of a request, together, and the greatest number of segments of a change-point query (10.4). A plan holds for its limits, and `intake` rejects a request beyond them (7.2).
 
-The **bound** of a program under the limits is a number of steps that no accepted request exceeds. It counts frames and places: for every scope, one more than the number of its terms, times the greatest number of frames it can have.
+The **bound** of a program under the limits is a number of steps that no accepted request exceeds. It counts frames and places: the sum, over the scopes, of one more than the number of terms of the scope, times the greatest number of frames it can have.
 
 - A term has one scope: its definition, the provider terms of its definition, the root binding terms, the predicate of a refinement, or the body of one list operator.
-- The frames of a scope are counted below, with the constructs that make them. The root's definition has one for the root instance. An application makes one instance per frame of its scope, so a definition has as many as the scopes of its applications have frames, with their number of applications of it. A definition that is the element definition of a list parameter has, beside those, as many as the limit on the rows of a request. The provider terms of a definition and the predicates of a parameter have one frame per instance; the root binding terms have one. The body of a list operator has as many as the scope of the operator, times the greatest length of its list, which its type gives.
+- The frames of a scope are counted first with the constructs that make them. The root's definition has one for the root instance. An application makes one instance per frame of its scope, so a definition has as many as the scopes of its applications have frames, with their number of applications of it. A definition that is the element definition of a list parameter has, beside those, `N`. The provider terms of a definition and the predicates of a parameter have one frame per instance; the root binding terms have one. The body of a list operator has as many as the scope of the operator, times the greatest length of its list, which its type gives.
+
+That last number is too high for a list that each of many instances has: an element of a list of the request is in one list, so over all instances together a list operator has no more elements than the request. **Passes** lower it. Beside `frames(s)` for a scope, two numbers are counted for a term `e`, over the frames of its scope together:
+
+- `len(e)`, at least the sum of the lengths of the lists that are the value of `e`;
+- `uses(e)`, at least, for any one instance, the number of frames in which it is the value of `e`, plus the number of elements of lists that are the value of `e` that have it as their value.
+
+At first, with `s` the scope of `e`, `len(e)` is `frames(s)` times the greatest length of the type of `e` (0 for a type that is no list), and `uses(e)` is `frames(s)` times that length for a list of instances, `frames(s)` for an instance, and 0 otherwise: their limits by the type. A pass replaces every number by the least of itself and, all in the numbers before the pass: for `len` and `uses`, the limit by the type, and what the rule of the term gives if it has one; for `frames` of the body of a list operator on the list `e`, `len(e)`. There are at most 1,024 passes, and one that changes nothing is the last. In the rules, `#` is `len` in a rule of `len` and `uses` in a rule of `uses`:
+
+| Term | `len` | `uses` |
+|---|---|---|
+| the place of the request value of `x` | `N` | 1 |
+| the place of a parameter `x` of `f`, and the binder of its predicates | `#` of the place of its request value, plus that of its default term, plus those of the terms that bind `x` in the applications of `f` | as `len` |
+| a read of a parameter or a result, outside the bodies of list operators | `#` of the term of that field | as `len` |
+| the binder of a list operator on `e`, in its own body | `#(e)` | as `len` |
+| `e.l⟨D̄⟩` | `uses(e)` times the sum, over `D̄`, of `#` of the term of field `l` | as `len` |
+| an application | none | 1 |
+| `choose` | the sum of `#` of its default and its bodies | as `len` |
+| a veto term | 0 | 0 |
+| `[e₁, …, eₙ]` | `frames(s) · n` | the sum of `uses(eᵢ)` |
+| `e₁ ++ e₂`, `top(e₁, e₂)` | `#(e₁) + #(e₂)` | as `len` |
+| `filter`, `sort`, `first`, `last` of `e` | `#(e)` | as `len` |
+| `map(e, y. e')` | `len(e)` | `uses(e')` |
+| `find` | `#` of its term `y` | as `len` |
+
+No other term has a rule. A number that is at least what it counts stays so through a pass, so how many passes there are is a matter of precision only. A list operator in the body of another, on a list that does not depend on the element, keeps the product of the two.
 
 A program whose bound is above the step limit, or above 1,073,741,823, is rejected. So is a program that is too large: one with more than 1,048,576 terms, scopes, definitions, implicit parameters or families, a definition with more parameters or results than that, a parameter with more predicates, or a term with more operands or branches, or whose type has a greater length of its list or more units; of such a program nothing else is reported. Otherwise `plan` gives, for every term, definition, implicit parameter and family and for the program as a whole, the first kind of premise that does not hold there: of scope (6.1), of ranking (6.2), of typing (6.3, 6.4). Of a program whose premises all hold it gives its plan with the bound, or that the bound is above the limit.
 
@@ -460,7 +485,7 @@ In the second and third case, `X` is the set of the parameters of `f` outside `x
 - `list(inst([d]), n)` and `list(row(d), n)`: a row count of at most `n`;
 - every other type that contains an instance type: none: such a key is not present, as an instance is never provided.
 
-A key that no parameter constrains makes the request not well formed: only an open parameter can be given a value. So does a key below a row that the request does not have: where a position `j` of a key matches a wildcard, the request has a row count of at least `j` for the part of the key before it. A request is **accepted** by a plan when it is well formed and within the limits of the plan (6.6); the function `intake` decides it. The theorems of section 12 assume an accepted request.
+A key that no parameter constrains makes the request not well formed: only an open parameter can be given a value. So does a key below a row that the request does not have: where a position `j` of a key matches a wildcard, the request has a row count of at least `j` for the part of the key before it. A request is **accepted** by a plan when it is well formed and within the limits of the plan (6.6): its row counts and the lengths of its other lists add up to at most `N`. The function `intake` decides it. The theorems of section 12 assume an accepted request.
 
 The sites do not depend on `t` or on the request values, so `σ` with another instant in the request's offset is well formed when `σ` is. **Lemma (sites).** Every instance `inst(f, p, A, E)` that a reachable occurrence (7.13) creates or reads has a site `(q, f, X)` such that `p` matches `q` and `X` is the set of the parameters of `f` that `A` does not bind. So every key that evaluation reads at an open parameter is constrained by it.
 

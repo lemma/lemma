@@ -24,7 +24,7 @@ pub enum Fault {
     Size(usize),
     /// The value is not of the shape of its parameter, or of one that is bound.
     Value(usize, usize),
-    /// There are more rows than the limit.
+    /// There are more rows and elements of lists than the limit.
     Rows,
     /// The instant is no date.
     Instant,
@@ -150,8 +150,8 @@ fn value_fits(
     }
 }
 
-/// How far checking a request is: the owners of its parts, the number of rows, and the first
-/// fault.
+/// How far checking a request is: the owners of its parts, the number of rows and elements of
+/// lists, and the first fault.
 struct Checking {
     owners: Vec<Option<Owner>>,
     rows: usize,
@@ -324,6 +324,16 @@ fn own_rows(
     all
 }
 
+/// The elements of a list are counted, when there are not too many.
+fn count_elements(limit: usize, count: usize, mut checking: Checking) -> Checking {
+    if count <= limit - checking.rows {
+        checking.rows += count;
+        checking
+    } else {
+        with_fault(checking, Some(Fault::Rows))
+    }
+}
+
 fn own_value(
     limit: usize,
     part: &Part,
@@ -340,6 +350,7 @@ fn own_value(
             row_definition(&definition.parameters[x].declared),
             checking,
         ),
+        Some(Given::List(items)) => count_elements(limit, items.len(), checking),
         _ => checking,
     }
 }
@@ -360,7 +371,7 @@ fn own_values(
     all
 }
 
-/// The rows of a part get their owners.
+/// The rows of a part get their owners, and the elements of its lists are counted.
 fn own_part(
     program: &Program,
     limit: usize,

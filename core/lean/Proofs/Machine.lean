@@ -286,6 +286,9 @@ theorem TableOk.push {slots : List (Option Usize)} {p : Program} {layout : Layou
     · rcases hpend q hp with rfl | hp'
       · exact .inl ⟨_, List.mem_append_right _ (List.mem_singleton.mpr rfl), rfl⟩
       · exact .inr hp'
+  born := hok.born.grow (List.prefix_refl _) (List.prefix_append _ _) fun k f hk hl => by
+    have := (List.getElem?_eq_some_iff.mp hk).1
+    omega
 
 theorem finish_spec (hs : Setting plan request owners)
     (hok : TableIs plan request pending t) {pending' : List Place} {pl : Place}
@@ -1143,7 +1146,7 @@ theorem check_value_spec (hs : Setting plan request owners)
   have hcok := hts.each m.current (by simp [tasks])
   unfold evaluation.check_value
   have hadd := add_predicates_spec hs htab e2 e3 e4 e5 e6 v e9 (no_entry htab hcok.absent)
-    (current_fresh hts hnr)
+    (current_fresh hts hnr) (e10 _ htab.agree)
   step with hadd as ⟨t1, ht1, hg, k, hk, hpred⟩
   step as ⟨j, hj⟩
   have hjk : j = k := by scalar_tac
@@ -1181,6 +1184,7 @@ theorem begin_elements_spec (hs : Setting plan request owners)
   unfold evaluation.begin_elements
   have hadd := add_elements_spec (es := alloc.vec.Vec.deref es) hs htab
     (by rw [deref_val]; exact hea) (current_fresh hts hnr) (no_entry htab hcok.absent)
+    (by rw [deref_val]; exact hlist _ htab.agree)
   step with hadd as ⟨t1, ht1, hg, hlen, hels⟩
   rw [deref_val] at hlen hels
   step with elements_from_spec plan.program t1.frames.val t1.entries.val

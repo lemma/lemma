@@ -171,7 +171,7 @@ theorem strict_veto {U : Universe} {xs : List Analysis} {s : analyses.Strict}
     · intro ks hk
       injection hk with hk
       injection hk with hk
-      exact hk ▸ h.keysB
+      exact hk ▸ ⟨h.keysB, h.named hm⟩
     · unfold strictOut
       rw [← hh]
       simp only

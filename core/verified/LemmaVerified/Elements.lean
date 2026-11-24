@@ -21,7 +21,11 @@ theorem At.partElement (h : At plan request owners pending t place frame node sc
     ElementIs plan.program t.frames.val (keyAt plan.program t.frames.val place)
       (.Place ⟨place.frame, a⟩) node.ty.base := by
   obtain ⟨hv, hb, hi⟩ := h.part ha
-  exact .place ⟨hv, hb, ⟨n, hn, hT.1, .fits hT.2.2⟩, fun _ _ => hi⟩
+  obtain ⟨_, -, hparts, -⟩ := h.inScope
+  obtain ⟨n', hn', -, hg⟩ := hparts a ha
+  refine .place ⟨hv, hb, ⟨n, hn, hT.1, .fits hT.2.2⟩, fun m x hm => ?_, fun _ _ => hi⟩
+  rw [hn'] at hm
+  exact Option.some.inj hm ▸ hg x
 
 /-- 7.10: a list literal. -/
 theorem list_literal_spec (h : At plan request owners pending t place frame node scope)
@@ -498,7 +502,10 @@ theorem map_spec
     · rw [hvs, List.mem_map] at he
       obtain ⟨k, hk, rfl⟩ := he
       obtain ⟨h1, h2, h3⟩ := h.body hk
-      exact .place ⟨h1, h2, ⟨n, hn, hfit.1, .fits hfit.2.2⟩, fun _ _ => h3⟩
+      obtain ⟨n', hn', -, hg⟩ := (h.at_.eachOk h.term).1.2.2.1
+      refine .place ⟨h1, h2, ⟨n, hn, hfit.1, .fits hfit.2.2⟩, fun m x hm => ?_, fun _ _ => h3⟩
+      rw [hn'] at hm
+      exact Option.some.inj hm ▸ hg x
   · rw [hop, ha]
     simp only [eachOf, val, hvs, List.map_map]
     rfl

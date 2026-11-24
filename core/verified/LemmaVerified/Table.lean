@@ -186,6 +186,7 @@ structure PlaceIs (p : Program) (frames : List Frame) (key : Key) (pl : Place) (
   below : (keyAt p frames pl).Below key
   typed : ∃ node, p.terms.val[pl.term.val]? = some node ∧ node.ty.list = none ∧
     BaseWithin node.ty.base T
+  read : ∀ node x, p.terms.val[pl.term.val]? = some node → node.term ≠ .Given x
   row : ∀ d, T = .Row d → (keyAt p frames pl).inst = key.inst
 
 /-- An element, of a type, of a list at a key. -/
@@ -420,6 +421,7 @@ theorem PlaceIs.within {p : Program} {frames : List Frame} {k k' : Key} {pl : Pl
     (hi : (∀ d, T' ≠ .Row d) ∨ k.inst = k'.inst) : PlaceIs p frames k' pl T' where
   valid := h.valid
   below := hk _ h.below
+  read := h.read
   typed := by
     obtain ⟨node, hn, hl, hb⟩ := h.typed
     exact ⟨node, hn, hl, baseWithin_trans hb hs⟩
@@ -523,6 +525,7 @@ theorem PlaceIs.extend {p : Program} {frames : List Frame} {k : Key} {pl : Place
   valid := h.valid.extend more
   below := by rw [keyAt_extend more h.valid]; exact h.below
   typed := h.typed
+  read := h.read
   row d hd := by rw [keyAt_extend more h.valid]; exact h.row d hd
 
 theorem ElementIs.extend {p : Program} {frames : List Frame} {k : Key} {e : Element} {T : Base}

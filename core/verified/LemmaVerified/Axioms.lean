@@ -1,3 +1,4 @@
+import LemmaVerified.Answers
 import LemmaVerified.ApproximatePower
 import LemmaVerified.Approximations
 import LemmaVerified.CalendarMonths
@@ -56,3 +57,10 @@ open Lemma
 #print axioms Proofs.Explanation.explanation_faithful
 #print axioms Provenance.veto_source
 #print axioms Provenance.missing_source
+#print axioms Stability.stability
+#print axioms Proofs.EvalAnswer.good
+#print axioms Proofs.EvalAnswer.typed
+#print axioms Proofs.EvalAnswer.named
+#print axioms Proofs.EvalAnswer.explained
+#print axioms Proofs.EvalAnswer.missing
+#print axioms Proofs.EvalAnswer.stable

@@ -2304,7 +2304,8 @@ theorem list_stable {head head' : Place} {a a' : Reading} {reads reads' : List (
 theorem each_stable {place place' : Place} {each : Each} {a a' : Reading}
     {reads reads' : List (Place × Bool)} (hp : Same F F' place.frame.val place'.frame.val)
     (hr : EachRule F α place each a reads) (hr' : EachRule F' α' place' each a' reads')
-    (hk : ∀ es es' ks ks', SameThunks F F' es es' → AreElements F ks place each.scope es →
+    (hk : ∀ es es' ks ks', (α ⟨place.frame, each.list⟩).outcome = .value (.list es) →
+      SameThunks F F' es es' → AreElements F ks place each.scope es →
       AreElements F' ks' place' each.scope es' → SameFrames F F' ks ks')
     (h : Known F F' α α' reads reads') : Stable F F' a a' := by
   refine list_stable (head := ⟨place.frame, each.list⟩) (head' := ⟨place'.frame, each.list⟩)
@@ -2336,8 +2337,8 @@ theorem each_stable {place place' : Place} {each : Each} {a a' : Reading}
       · rename_i es e
         exact absurd e (hne es)
       · exact hr'
-  · rintro es es' r r' - - - hes ⟨ks, h1, rfl⟩ ⟨ks', h1', rfl⟩ hk'
-    exact eachOf_stable hp hes (hk es es' ks ks' hes h1 h1') hk'
+  · rintro es es' r r' - hlist - hes ⟨ks, h1, rfl⟩ ⟨ks', h1', rfl⟩ hk'
+    exact eachOf_stable hp hes (hk es es' ks ks' hlist hes h1 h1') hk'
 
 /-- What the end of a list is. -/
 def endOf (α : Analyses) (last : Bool) (es : List Thunk) : Reading × List (Place × Bool) :=

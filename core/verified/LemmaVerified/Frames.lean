@@ -325,7 +325,8 @@ theorem Bounded.mono {U U' : Universe} {l : List Place} (hu : U ⊆ U') (h : Bou
     Bounded U' l := ⟨h.ascending, fun k hk => hu (h.mem k hk)⟩
 
 theorem Wf.mono {U U' : Universe} {a : Analysis} (hu : U ⊆ U') (h : Wf U a) : Wf U' a :=
-  ⟨h.openKeys.mono hu, h.asked.mono hu, fun ks hk => (h.outcome ks hk).mono hu⟩
+  ⟨h.openKeys.mono hu, h.asked.mono hu,
+    fun ks hk => ⟨(h.outcome ks hk).1.mono hu, (h.outcome ks hk).2⟩⟩
 
 /-- A table with more frames, and slots without entries for them. -/
 theorem TableOk.grow {entries : List Entry} {slots : List (Option Usize)}

@@ -1213,9 +1213,11 @@ theorem answer_outlet_spec (hs : Setting plan request owners) {definition : Defi
     rw [hee, ← Option.some.inj ho']
     simpa using hep
 
-theorem eval_spec (hs : Setting plan request owners) :
-    evaluation.eval plan request ⦃ answer => IsAnswer plan.program request answer ∧
-      answer.entries.val.length ≤ plan.bound.val ⦄ := by
+theorem eval_table (hs : Setting plan request owners) :
+    evaluation.eval plan request ⦃ answer => ∃ a definition,
+      plan.program.definitions.val[plan.program.root.val]? = some definition ∧
+      AnsweringOk plan request definition definition.outlets.val.length a ∧
+      answer = ⟨a.table.frames, a.table.entries, a.outlets⟩ ⦄ := by
   unfold evaluation.eval
   have hrt := root_table_spec hs
   step with hrt as ⟨t0, ht0, he0⟩
@@ -1248,8 +1250,17 @@ theorem eval_spec (hs : Setting plan request owners) :
         simpa [this] using ha
     · exact ⟨by simp, ht0, by simp, by simp⟩
   step with hao as ⟨a, ha⟩
-  have hok := ha.table
-  refine ⟨⟨hok.made.root, ?_, ?_, ?_, ?_⟩, ?_⟩
+  exact ⟨a, definition, hd, ha, rfl⟩
+
+/-- A table without pending places is an answer, with any results that are theirs. -/
+theorem TableOk.isAnswer (hok : TableIs plan request [] t) {outlets : alloc.vec.Vec Usize}
+    (ho : ∀ d, plan.program.definitions.val[plan.program.root.val]? = some d →
+      outlets.val.length = d.outlets.val.length ∧
+      ∀ (i : Nat) (o : Outlet), d.outlets.val[i]? = some o → ∃ u : Usize,
+        outlets.val[i]? = some u ∧
+        (t.entries.val[u.val]?).map (·.place) = some (⟨2#usize, o.body⟩ : Place)) :
+    IsAnswer plan.program request ⟨t.frames, t.entries, outlets⟩ := by
+  refine ⟨hok.made.root, ?_, ?_, ?_, ho⟩
   · rw [List.nodup_iff_injective_get]
     rintro ⟨i, hi⟩ ⟨j, hj⟩ hij
     simp only [List.length_map] at hi hj
@@ -1263,8 +1274,15 @@ theorem eval_spec (hs : Setting plan request owners) :
     have := Option.some.inj hn'
     subst this
     exact ⟨node, f, hn, hf, hsc, places, hrd, hα _ hok.agree⟩
-  · intro d' hd'
-    rw [hd] at hd'
+
+theorem eval_spec (hs : Setting plan request owners) :
+    evaluation.eval plan request ⦃ answer => IsAnswer plan.program request answer ∧
+      answer.entries.val.length ≤ plan.bound.val ⦄ := by
+  refine spec_mono (eval_table hs) ?_
+  rintro answer ⟨a, definition, hd, ha, rfl⟩
+  have hok := ha.table
+  refine ⟨hok.isAnswer fun d' hd' => ?_, ?_⟩
+  · rw [hd] at hd'
     have := Option.some.inj hd'
     subst this
     refine ⟨ha.length, fun i o ho => ?_⟩
@@ -1272,6 +1290,7 @@ theorem eval_spec (hs : Setting plan request owners) :
   · have h1 := room (ks := []) hs hok (by simp) (by simp)
     have h2 := TableOk.room hs hok
     simp only [List.length_nil] at h1
+    change a.table.entries.val.length ≤ _
     omega
 
 end Lemma.Proofs

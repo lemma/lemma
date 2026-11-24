@@ -99,9 +99,9 @@ theorem outcome_clone_spec (o : Outcome) :
 theorem analysis_clone_spec (a : Analysis) :
     Analysis.Insts.CoreCloneClone.clone a ⦃ a' => a' = a ⦄ := by simp [analysis_clone]
 
-/-- The keys of an outcome are from a set. -/
+/-- The keys of an outcome are from a set, and a veto for missing data has some. -/
 def WfOutcome (U : Universe) (o : Outcome) : Prop :=
-  ∀ ks, o = .Veto (.Missing ks) → Bounded U ks.val
+  ∀ ks, o = .Veto (.Missing ks) → Bounded U ks.val ∧ ks.val ≠ []
 
 /-- The keys of an analysis are from a set. -/
 structure Wf (U : Universe) (a : Analysis) : Prop where
@@ -152,7 +152,8 @@ theorem unprovided_spec (U : Universe) (k : Place) (h : k ∈ U) :
   refine ⟨by simp [reading, out, why, hk], ⟨hb, hb, ?_⟩, _, rfl⟩
   intro ks he
   simp only [Outcome.Veto.injEq, Reason.Missing.injEq] at he
-  exact he ▸ hb
+  subst he
+  exact ⟨hb, by simp [hv]⟩
 
 @[step]
 theorem analysis_spec (U : Universe) (o : Outcome) (K A : alloc.vec.Vec Place)
@@ -215,6 +216,7 @@ structure StrictState (U : Universe) (ops : List Reading) (s : analyses.Strict) 
   keysB : Bounded U s.keys.val
   openB : Bounded U s.«open».val
   askedB : Bounded U s.asked.val
+  named : s.missing = true → s.keys.val ≠ []
 
 /-- The value of an analysis. -/
 def raw (a : Analysis) : Option Value :=
@@ -294,7 +296,8 @@ theorem strict_add_spec (U : Universe) (hU : U.card ≤ Usize.max) (xs : List An
     step as ⟨v1, hv1, hv1m⟩
     step as ⟨value', hvalue'⟩
     step as ⟨v2, hv2⟩
-    refine finish _ (by simp [hv2, hraws, raw, hvalue']) ⟨?_, h.soft, ?_, ?_, ?_, hopen, ?_, hb1, h.keysB, hv, hv1⟩
+    refine finish _ (by simp [hv2, hraws, raw, hvalue']) ⟨?_, h.soft, ?_, ?_, ?_, hopen, ?_, hb1, h.keysB, hv, hv1,
+      h.named⟩
     · simpa [reading, out, Reading.hard] using h.hard
     · simpa [reading, out, Reading.isMissing] using h.missing
     · simpa [reading, out, Reading.missing, union] using h.keys
@@ -314,21 +317,24 @@ theorem strict_add_spec (U : Universe) (hU : U.card ≤ Usize.max) (xs : List An
     cases r with
     | Missing ks =>
       have hB6 : Bounded U (alloc.vec.Vec.deref ks).val := by
-        simpa using ha.outcome ks rfl
+        simpa using (ha.outcome ks rfl).1
       step as ⟨v2, hv2, hv2m⟩
       refine finish _ (by simp [hraws, raw, List.filterMap_cons])
-        ⟨?_, h.soft, ?_, ?_, ?_, hopen, hasked, hb1, hv2, hv, hv1⟩
+        ⟨?_, h.soft, ?_, ?_, ?_, hopen, hasked, hb1, hv2, hv, hv1, fun _ => ?_⟩
       · simpa [reading, out, why, Reading.hard] using h.hard
       · simp [reading, out, why, Reading.isMissing]
       · rw [List.map_append, List.map_singleton, union_append, ← h.keys,
           keys_union (a := s.keys) (b := ks) (by simpa using hv2m)]
         rfl
       · simpa [reading, out, Reading.value?, List.filterMap_cons] using h.values
+      · obtain ⟨k, hk⟩ := List.exists_mem_of_ne_nil _ (ha.outcome ks rfl).2
+        have : k ∈ v2.val := (hv2m k).mpr (.inr (by simpa using hk))
+        exact List.ne_nil_of_mem this
     | Computation m =>
       step as ⟨r, hr⟩
       step as ⟨f, hf⟩
       refine finish _ (by simp [hraws, raw, List.filterMap_cons])
-        ⟨?_, ?_, ?_, ?_, ?_, hopen, hasked, hb1, h.keysB, hv, hv1⟩
+        ⟨?_, ?_, ?_, ?_, ?_, hopen, hasked, hb1, h.keysB, hv, hv1, h.named⟩
       · have := h.hard
         rw [List.filterMap_append, show [reading _].filterMap Reading.hard = [why r] by
           simp [reading, out, why, Reading.hard, hr], head_append, ← h.hard, hf]
@@ -343,7 +349,7 @@ theorem strict_add_spec (U : Universe) (hU : U.card ≤ Usize.max) (xs : List An
       step as ⟨r, hr⟩
       step as ⟨f, hf⟩
       refine finish _ (by simp [hraws, raw, List.filterMap_cons])
-        ⟨?_, ?_, ?_, ?_, ?_, hopen, hasked, hb1, h.keysB, hv, hv1⟩
+        ⟨?_, ?_, ?_, ?_, ?_, hopen, hasked, hb1, h.keysB, hv, hv1, h.named⟩
       · have := h.hard
         rw [List.filterMap_append, show [reading _].filterMap Reading.hard = [why r] by
           simp [reading, out, why, Reading.hard, hr], head_append, ← h.hard, hf]
@@ -358,7 +364,7 @@ theorem strict_add_spec (U : Universe) (hU : U.card ≤ Usize.max) (xs : List An
       step as ⟨r, hr⟩
       step as ⟨f, hf⟩
       refine finish _ (by simp [hraws, raw, List.filterMap_cons])
-        ⟨?_, ?_, ?_, ?_, ?_, hopen, hasked, hb1, h.keysB, hv, hv1⟩
+        ⟨?_, ?_, ?_, ?_, ?_, hopen, hasked, hb1, h.keysB, hv, hv1, h.named⟩
       · have := h.hard
         rw [List.filterMap_append, show [reading _].filterMap Reading.hard = [why r] by
           simp [reading, out, why, Reading.hard, hr], head_append, ← h.hard, hf]

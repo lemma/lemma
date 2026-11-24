@@ -123,6 +123,9 @@ theorem composes_count {count : Nat} {f : ir.tree.Form} {parts : List Meaning.Te
   cases h with
   | primitive h => simp [partCount, h]
   | junction h => simp [partCount, h]
+  | apply h =>
+    have := congrArg List.length h
+    simpa [partCount] using this.symm
   | choose h => simp [partCount, h, List.length_flatMap, Nat.add_comm, Nat.mul_comm]
   | _ => simp [partCount]
 
@@ -164,6 +167,17 @@ theorem branches_injective : ∀ {a b : List (Meaning.Term × Meaning.Term)},
     obtain ⟨rfl, rfl, h⟩ := h
     rw [branches_injective h]
 
+theorem pairs_injective : ∀ {xs ys : List (Nat × Meaning.Term)},
+    xs.map (·.1) = ys.map (·.1) → xs.map (·.2) = ys.map (·.2) → xs = ys
+  | [], [], _, _ => rfl
+  | [], _ :: _, h, _ => by simp at h
+  | _ :: _, [], h, _ => by simp at h
+  | (_, _) :: _, (_, _) :: _, h1, h2 => by
+    simp only [List.map_cons, List.cons.injEq] at h1 h2
+    obtain ⟨rfl, h1⟩ := h1
+    obtain ⟨rfl, h2⟩ := h2
+    rw [pairs_injective h1 h2]
+
 theorem composes_unique {count : Nat} {f : ir.tree.Form} {parts : List Meaning.Term}
     {T T' : Meaning.Term} (h : Composes count f parts T) (h' : Composes count f parts T') :
     T = T' := by
@@ -198,6 +212,15 @@ theorem composes_unique {count : Nat} {f : ir.tree.Form} {parts : List Meaning.T
     cases h' <;> cases hf
     simp only [List.cons.injEq, and_true] at hp
     rw [hp]
+  | self => cases h' <;> cases hf; rfl
+  | project =>
+    cases h' <;> cases hf
+    simp only [List.cons.injEq, and_true] at hp
+    rw [hp]
+  | apply hps =>
+    cases h' <;> cases hf
+    rename_i hps'
+    rw [pairs_injective (hps.symm.trans hps') hp]
 
 theorem trees_of_one : TreesUnique := by
   intro count ts Ts Ts' h
@@ -215,6 +238,21 @@ theorem trees_of_one : TreesUnique := by
     obtain ⟨rfl, rfl⟩ := List.append_inj' he
       ((composes_count hc).trans (composes_count h2).symm)
     rw [composes_unique hc h2]
+
+/-- A list with an element more has this element, or one that it had. -/
+theorem snoc_cases {α : Type} {l : List α} {a b : α} {i n : Nat} (hl : l.length = n)
+    (h : (l ++ [a])[i]? = some b) : (i < n ∧ l[i]? = some b) ∨ (i = n ∧ b = a) := by
+  rcases Nat.lt_or_ge i n with hi | hi
+  · rw [List.getElem?_append_left (by omega)] at h
+    exact .inl ⟨hi, h⟩
+  · rw [List.getElem?_append_right (by omega)] at h
+    have h0 : i - l.length = 0 := by
+      by_contra hne
+      obtain ⟨k, hk⟩ := Nat.exists_eq_succ_of_ne_zero hne
+      simp [hk] at h
+    rw [h0] at h
+    simp only [List.getElem?_cons_zero, Option.some.injEq] at h
+    exact .inr ⟨by omega, h.symm⟩
 
 /-! ## Writing a tree -/
 
@@ -387,6 +425,43 @@ theorem branches_spec (places : Slice Usize) (low count : Usize)
           by rw [hb]; exact List.getElem?_eq_getElem _⟩
     · simp only [spec_ok]
       have : i.val = count.val := by scalar_tac
+      exact ⟨by omega, h3⟩
+  · exact ⟨by simp, by simp, by simp⟩
+
+theorem arguments_spec (places : Slice Usize) (low : Usize) (parameters : Slice Usize)
+    (h : low.val + parameters.val.length ≤ places.val.length) :
+    ir.number.arguments places low parameters ⦃ r => r.val.length = parameters.val.length ∧
+      ∀ (i : Nat) b, r.val[i]? = some b → b.literal = false ∧
+        parameters.val[i]? = some b.parameter ∧ places.val[low.val + i]? = some b.term ⦄ := by
+  unfold ir.number.arguments ir.number.arguments_loop
+  have hmax := places.property
+  apply loop.spec_decr_nat
+    (measure := fun (q : alloc.vec.Vec Argument × Usize) => parameters.val.length - q.2.val)
+    (inv := fun q => q.2.val ≤ parameters.val.length ∧ q.1.val.length = q.2.val ∧
+      ∀ (i : Nat) b, q.1.val[i]? = some b → b.literal = false ∧
+        parameters.val[i]? = some b.parameter ∧ places.val[low.val + i]? = some b.term)
+  · rintro ⟨r, i⟩ ⟨h1, h2, h3⟩
+    simp only at h1 h2 h3
+    unfold ir.number.arguments_loop.body
+    simp only
+    split_ifs with hc
+    · have hlt : i.val < parameters.val.length := by scalar_tac
+      step as ⟨x, hx⟩
+      step as ⟨i3, hi3⟩
+      step as ⟨e, he⟩
+      have hroom : r.val.length < Usize.max := by omega
+      step with pushed_spec r ⟨x, e, false⟩ hroom as ⟨r', hr'⟩
+      step as ⟨i', hi'⟩
+      refine ⟨by scalar_tac, by simp [hr', h2, hi'], ?_, by scalar_tac⟩
+      intro j b hb
+      rw [hr'] at hb
+      rcases snoc_cases h2 hb with ⟨_, hb⟩ | ⟨rfl, rfl⟩
+      · exact h3 j b hb
+      · refine ⟨rfl, by rw [hx]; exact List.getElem?_eq_getElem _, ?_⟩
+        rw [← hi3, he]
+        exact List.getElem?_eq_getElem _
+    · simp only [spec_ok]
+      have : i.val = parameters.val.length := by scalar_tac
       exact ⟨by omega, h3⟩
   · exact ⟨by simp, by simp, by simp⟩
 
@@ -565,6 +640,79 @@ theorem put_next_spec {count : Nat} {start : alloc.vec.Vec Node} {ts : List ir.t
     · simp only [spec_ok]
       exact no_parts h _ (by simp only [partCount]; scalar_tac)
 
+  | Own =>
+    unfold ir.number.put_leaf
+    exact put_term_spec h ⟨ty, .Own⟩ w.height _ (by simp [partCount]) hmax
+      fun p parts T hc _ e node hnode hterm => by
+        cases hc; exact .self hnode hterm
+  | Project label ds =>
+    unfold ir.number.put_project
+    split_ifs with hpos
+    · step as ⟨height, hheight⟩
+      step as ⟨a, ha⟩
+      have hb := between_spec (alloc.vec.Vec.deref ds) 0#usize
+        (Slice.len (alloc.vec.Vec.deref ds)) (by simp) (by simp)
+      step with hb as ⟨ds', _⟩
+      have hh : height.val + 1 = w.height.val := by scalar_tac
+      refine put_term_spec h ⟨ty, .Project label ds⟩ height _ (by simpa only [partCount] using hh)
+        hmax fun p parts T hcs hall e node hnode hterm => ?_
+      cases hcs with
+      | project =>
+        have hlt : height.val < (w.places.val.take w.height.val).length := by
+          rw [List.length_take]; omega
+        rw [List.drop_eq_getElem_cons hlt] at hall
+        cases hall with
+        | cons ha' _ =>
+          have ha2 : (w.places.val.take w.height.val)[height.val] = a := by
+            rw [ha]; simp
+          rw [ha2] at ha'
+          exact .project hnode hterm ha'
+    · simp only [spec_ok]
+      exact no_parts h _ (by simp only [partCount]; scalar_tac)
+  | Apply application =>
+    obtain ⟨f, n, ps⟩ := application
+    unfold ir.number.put_apply
+    simp only
+    split_ifs with hc
+    · step as ⟨height, hheight⟩
+      have hb := arguments_spec (alloc.vec.Vec.deref w.places) height (alloc.vec.Vec.deref ps)
+        (by rw [deref_val, deref_val]; scalar_tac)
+      rw [deref_val, deref_val] at hb
+      step with hb as ⟨args', hlen, hargs⟩
+      refine put_term_spec h ⟨ty, .Apply ⟨f, n, ps⟩⟩ height _
+        (by simp only [partCount]; scalar_tac) hmax fun p parts T hcs hall e node hnode hterm => ?_
+      cases hcs with
+      | @apply _ _ _ args hps =>
+        have hpl : ps.val.length = args.length := by
+          have := congrArg List.length hps
+          simpa using this
+        have hparts : ∀ (i : Nat) (b : Argument) (x : Nat × Meaning.Term),
+            args'.val[i]? = some b → args[i]? = some x →
+            (b.literal = false ∧ b.parameter.val = x.1) ∧ WrittenTerm p count b.term x.2 := by
+          intro i b x hbi hx
+          obtain ⟨hl, hp, hpl'⟩ := hargs i b hbi
+          have hi : i < args.length := (List.getElem?_eq_some_iff.mp hx).1
+          refine ⟨⟨hl, ?_⟩, ?_⟩
+          · have h1 : (ps.val.map (·.val))[i]? = some b.parameter.val := by
+              rw [List.getElem?_map, hp]; rfl
+            rw [hps, List.getElem?_map, hx] at h1
+            simpa using h1.symm
+          · obtain ⟨hl2, hget⟩ := List.forall₂_iff_get.mp hall
+            have h1 : ((w.places.val.take w.height.val).drop height.val)[i]? = some b.term := by
+              rw [List.getElem?_drop, List.getElem?_take_of_lt (by scalar_tac)]
+              exact hpl'
+            have h2 : (args.map (·.2))[i]? = some x.2 := by rw [List.getElem?_map, hx]; rfl
+            obtain ⟨hi1, he1⟩ := List.getElem?_eq_some_iff.mp h1
+            obtain ⟨hi2, he2⟩ := List.getElem?_eq_some_iff.mp h2
+            have := hget i hi1 hi2
+            simp only [List.get_eq_getElem, he1, he2] at this
+            exact this
+        exact .apply (a := ⟨f, n, args', alloc.vec.Vec.new Provider⟩) hnode hterm (by simp)
+          (hlen.trans hpl) (fun i b x hb hx => (hparts i b x hb hx).1)
+          (fun i b x hb hx => (hparts i b x hb hx).2)
+    · simp only [spec_ok]
+      exact no_parts h _ (by simp only [partCount]; scalar_tac)
+
 theorem put_all_spec (count : Nat) (terms : alloc.vec.Vec Node) (scope : Usize)
     (tree : Slice ir.tree.Term) (hr : Roomy terms) : ir.number.put_all terms scope tree ⦃ r => match r with
       | some w => After count terms tree.val w
@@ -673,9 +821,9 @@ def WritesDefault (count : Nat) (terms : alloc.vec.Vec Node)
         | _, _ => False)
   | none => ¬ DefaultWhole default
 
-theorem write_default_spec (count : Nat) (terms : alloc.vec.Vec Node)
+theorem write_default_spec (count : Nat) (terms : alloc.vec.Vec Node) (scope : Usize)
     (default : Option (alloc.vec.Vec ir.tree.Term)) (hr : Roomy terms) :
-    ir.number.write_default terms default ⦃ r => WritesDefault count terms default r ⦄ := by
+    ir.number.write_default terms scope default ⦃ r => WritesDefault count terms default r ⦄ := by
   unfold ir.number.write_default
   cases default with
   | none =>
@@ -684,7 +832,7 @@ theorem write_default_spec (count : Nat) (terms : alloc.vec.Vec Node)
     cases q <;> simp_all
   | some e =>
     simp only
-    have hw := write_spec count terms ir.number.SCOPE (alloc.vec.Vec.deref e) hr
+    have hw := write_spec count terms scope (alloc.vec.Vec.deref e) hr
     rw [deref_val] at hw
     step with hw as ⟨r, h⟩
     cases r with
@@ -698,21 +846,6 @@ theorem write_default_spec (count : Nat) (terms : alloc.vec.Vec Node)
       cases q with
       | none => simp at h
       | some T => exact hwr hs T h p hpre
-
-/-- A list with an element more has this element, or one that it had. -/
-theorem snoc_cases {α : Type} {l : List α} {a b : α} {i n : Nat} (hl : l.length = n)
-    (h : (l ++ [a])[i]? = some b) : (i < n ∧ l[i]? = some b) ∨ (i = n ∧ b = a) := by
-  rcases Nat.lt_or_ge i n with hi | hi
-  · rw [List.getElem?_append_left (by omega)] at h
-    exact .inl ⟨hi, h⟩
-  · rw [List.getElem?_append_right (by omega)] at h
-    have h0 : i - l.length = 0 := by
-      by_contra hne
-      obtain ⟨k, hk⟩ := Nat.exists_eq_succ_of_ne_zero hne
-      simp [hk] at h
-    rw [h0] at h
-    simp only [List.getElem?_cons_zero, Option.some.injEq] at h
-    exact .inr ⟨by omega, h.symm⟩
 
 /-- What is written of the predicates of a parameter so far. -/
 structure Predicates (count : Nat) (start : alloc.vec.Vec Node) (list : List ir.tree.Predicate)
@@ -817,11 +950,11 @@ def WritesRules (count : Nat) (terms : alloc.vec.Vec Node) (z : ir.tree.Paramete
         WrittenTerm p count c.condition r.condition) w.predicates.val q.predicates)
   | none => ¬ ParameterWhole z
 
-theorem write_rules_spec (count : Nat) (terms : alloc.vec.Vec Node) (scope : Usize)
+theorem write_rules_spec (count : Nat) (terms : alloc.vec.Vec Node) (scope own : Usize)
     (z : ir.tree.Parameter) (hr : Roomy terms) :
-    ir.number.write_rules terms scope z ⦃ r => WritesRules count terms z r ⦄ := by
+    ir.number.write_rules terms scope own z ⦃ r => WritesRules count terms z r ⦄ := by
   unfold ir.number.write_rules
-  step with write_default_spec count terms z.default hr as ⟨r, hd⟩
+  step with write_default_spec count terms scope z.default hr as ⟨r, hd⟩
   cases r with
   | none =>
     simp only [spec_ok]
@@ -829,7 +962,7 @@ theorem write_rules_spec (count : Nat) (terms : alloc.vec.Vec Node) (scope : Usi
   | some d =>
     obtain ⟨hwd, hp1, hr1, hd⟩ := hd
     simp only
-    have hps := write_predicates_spec count d.terms scope (alloc.vec.Vec.deref z.predicates) hr1
+    have hps := write_predicates_spec count d.terms own (alloc.vec.Vec.deref z.predicates) hr1
     rw [deref_val] at hps
     step with hps as ⟨r, hc⟩
     cases r with
@@ -852,8 +985,9 @@ theorem write_rules_spec (count : Nat) (terms : alloc.vec.Vec Node) (scope : Usi
         exact ⟨by simpa [hm] using hm', hcond _ hcond'⟩
 
 /-- What is written of the parameters of a definition so far. -/
-structure Parameters (count : Nat) (list : List ir.tree.Parameter) (x : Nat)
-    (w : ir.number.Writing) : Prop where
+structure Parameters (count : Nat) (start : alloc.vec.Vec Node) (list : List ir.tree.Parameter)
+    (x : Nat) (w : ir.number.Writing) : Prop where
+  before : start.val <+: w.terms.val
   terms : Roomy w.terms
   scopes : w.scopes.val.length ≤ ir.number.ROOM.val
   binders : w.«variables».val.length ≤ ir.number.ROOM.val
@@ -870,16 +1004,17 @@ theorem variables_of_spec (declared : Ty) : ∃ v, ir.number.variables_of declar
   obtain ⟨v, hv, _⟩ := spec_imp_exists h
   exact ⟨v, by rw [ty_clone, bind_ok]; exact hv⟩
 
-/-- What a parameter gives on those before it. -/
-def NextParameter (count : Nat) (list : List ir.tree.Parameter) (x : Nat)
-    (terms : alloc.vec.Vec Node) : Option ir.number.Writing → Prop
-  | some w => terms.val <+: w.terms.val ∧ Parameters count list (x + 1) w
+/-- What the parameters of a definition give. -/
+def AllParameters (count : Nat) (start : alloc.vec.Vec Node) (list : List ir.tree.Parameter)
+    (x : Nat) : Option ir.number.Writing → Prop
+  | some w => Parameters count start list x w
   | none => ∃ z ∈ list, ¬ ParameterWhole z
 
-theorem write_parameter_spec (count : Nat) (list : List ir.tree.Parameter) (x : Nat)
-    (w : ir.number.Writing) (z : ir.tree.Parameter) (h : Parameters count list x w)
+theorem write_parameter_spec (count : Nat) (start : alloc.vec.Vec Node) (site : ir.number.Site)
+    (list : List ir.tree.Parameter) (x : Nat) (w : ir.number.Writing) (z : ir.tree.Parameter)
+    (h : Parameters count start list x w)
     (hz : list[x]? = some z) (hl : list.length ≤ Usize.max) :
-    ir.number.write_parameter w z ⦃ r => NextParameter count list x w.terms r ⦄ := by
+    ir.number.write_parameter w site z ⦃ r => AllParameters count start list (x + 1) r ⦄ := by
   have hx : x < list.length := (List.getElem?_eq_some_iff.mp hz).1
   have hlen := h.length
   have hterms := h.terms
@@ -888,7 +1023,7 @@ theorem write_parameter_spec (count : Nat) (list : List ir.tree.Parameter) (x : 
   unfold ir.number.write_parameter
   step as ⟨own, hp1, hr1, hw1⟩
   step as ⟨given, hp2, hr2, hw2⟩
-  have hd := write_rules_spec count given.terms (alloc.vec.Vec.len w.scopes) z hr2
+  have hd := write_rules_spec count given.terms site.scope (alloc.vec.Vec.len w.scopes) z hr2
   step with hd as ⟨r, hd⟩
   cases r with
   | none =>
@@ -903,7 +1038,7 @@ theorem write_parameter_spec (count : Nat) (list : List ir.tree.Parameter) (x : 
     step as ⟨vars, _, hvr, _⟩
     step as ⟨ps, hps⟩
     have hpre : w.terms.val <+: d.terms.val := hp1.trans (hp2.trans hp3)
-    refine ⟨hpre, hr3, hsc, hvr, h.outlets, by simp [hps, hlen], ?_, ?_⟩
+    refine ⟨h.before.trans hpre, hr3, hsc, hvr, h.outlets, by simp [hps, hlen], ?_, ?_⟩
     · intro y hy
       rw [take_next hz, List.mem_append, List.mem_singleton] at hy
       rcases hy with hy | rfl
@@ -918,20 +1053,15 @@ theorem write_parameter_spec (count : Nat) (list : List ir.tree.Parameter) (x : 
         obtain ⟨hqd, hqp⟩ := hw3 hs p hpp q hq
         exact ⟨hq.label, hq.declared, hqp, hqd⟩
 
-/-- What the parameters of a definition give. -/
-def AllParameters (count : Nat) (list : List ir.tree.Parameter) (x : Nat) :
-    Option ir.number.Writing → Prop
-  | some w => Parameters count list x w
-  | none => ∃ z ∈ list, ¬ ParameterWhole z
-
-theorem write_parameters_spec (count : Nat) (w : ir.number.Writing) (list : Slice ir.tree.Parameter)
-    (h : Parameters count list.val 0 w) :
-    ir.number.write_parameters w list ⦃ r =>
-      AllParameters count list.val list.val.length r ⦄ := by
+theorem write_parameters_spec (count : Nat) (start : alloc.vec.Vec Node) (site : ir.number.Site)
+    (w : ir.number.Writing) (list : Slice ir.tree.Parameter)
+    (h : Parameters count start list.val 0 w) :
+    ir.number.write_parameters w site list ⦃ r =>
+      AllParameters count start list.val list.val.length r ⦄ := by
   unfold ir.number.write_parameters ir.number.write_parameters_loop
   apply loop.spec_decr_nat (measure := fun (q : Option ir.number.Writing × Usize) =>
       list.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ list.val.length ∧ AllParameters count list.val q.2.val q.1)
+    (inv := fun q => q.2.val ≤ list.val.length ∧ AllParameters count start list.val q.2.val q.1)
   · rintro ⟨r, x⟩ ⟨hx, hr⟩
     simp only at hx hr ⊢
     unfold ir.number.write_parameters_loop.body
@@ -947,13 +1077,12 @@ theorem write_parameters_spec (count : Nat) (w : ir.number.Writing) (list : Slic
         exact ⟨by scalar_tac, hr, by scalar_tac⟩
       | some w =>
         simp only
-        step with write_parameter_spec count list.val x.val w z hr (by simp [hz, hlt])
+        step with write_parameter_spec count start site list.val x.val w z hr (by simp [hz, hlt])
           list.property as ⟨r', hr'⟩
         step as ⟨x', hx'⟩
         refine ⟨by scalar_tac, ?_, by scalar_tac⟩
-        cases r' with
-        | none => exact hr'
-        | some w' => rw [hx']; exact hr'.2
+        rw [hx']
+        exact hr'
     · simp only [spec_ok]
       have : x.val = list.val.length := by scalar_tac
       rw [← this]; exact hr
@@ -963,6 +1092,8 @@ theorem write_parameters_spec (count : Nat) (w : ir.number.Writing) (list : Slic
 structure Outlets (count : Nat) (start : ir.number.Writing) (list : List ir.tree.Outlet) (i : Nat)
     (w : ir.number.Writing) : Prop where
   before : start.terms.val <+: w.terms.val
+  scopes : w.scopes = start.scopes
+  binders : w.«variables» = start.«variables»
   terms : Roomy w.terms
   parameters : w.parameters = start.parameters
   length : w.outlets.val.length = i
@@ -977,14 +1108,15 @@ def AllOutlets (count : Nat) (start : ir.number.Writing) (list : List ir.tree.Ou
   | some w => Outlets count start list i w
   | none => ∃ z ∈ list, ¬ Trees z.body.val 1
 
-theorem write_outlet_spec (count : Nat) (start : ir.number.Writing) (list : List ir.tree.Outlet)
+theorem write_outlet_spec (count : Nat) (start : ir.number.Writing) (site : ir.number.Site)
+    (list : List ir.tree.Outlet)
     (i : Nat) (w : ir.number.Writing) (z : ir.tree.Outlet) (h : Outlets count start list i w)
     (hz : list[i]? = some z) (hl : list.length ≤ Usize.max) :
-    ir.number.write_outlet w z ⦃ r => AllOutlets count start list (i + 1) r ⦄ := by
+    ir.number.write_outlet w site z ⦃ r => AllOutlets count start list (i + 1) r ⦄ := by
   have hi : i < list.length := (List.getElem?_eq_some_iff.mp hz).1
   have hlen := h.length
   unfold ir.number.write_outlet
-  have hw := write_spec count w.terms ir.number.SCOPE (alloc.vec.Vec.deref z.body) h.terms
+  have hw := write_spec count w.terms site.scope (alloc.vec.Vec.deref z.body) h.terms
   rw [deref_val] at hw
   step with hw as ⟨r, hb⟩
   cases r with
@@ -995,7 +1127,7 @@ theorem write_outlet_spec (count : Nat) (start : ir.number.Writing) (list : List
     obtain ⟨ht, hp, hr, hw⟩ := hb
     simp only [ty_clone]
     step as ⟨os, hos⟩
-    refine ⟨h.before.trans hp, hr, h.parameters, by simp [hos, hlen], ?_, ?_⟩
+    refine ⟨h.before.trans hp, h.scopes, h.binders, hr, h.parameters, by simp [hos, hlen], ?_, ?_⟩
     · intro y hy
       rw [take_next hz, List.mem_append, List.mem_singleton] at hy
       rcases hy with hy | rfl
@@ -1009,9 +1141,9 @@ theorem write_outlet_spec (count : Nat) (start : ir.number.Writing) (list : List
         cases hz'
         exact ⟨rfl, fun T hT => hw hs T hT p hpp⟩
 
-theorem write_outlets_spec (count : Nat) (start : ir.number.Writing)
+theorem write_outlets_spec (count : Nat) (start : ir.number.Writing) (site : ir.number.Site)
     (list : Slice ir.tree.Outlet) (h : Outlets count start list.val 0 start) :
-    ir.number.write_outlets (some start) list ⦃ r =>
+    ir.number.write_outlets (some start) site list ⦃ r =>
       AllOutlets count start list.val list.val.length r ⦄ := by
   unfold ir.number.write_outlets ir.number.write_outlets_loop
   apply loop.spec_decr_nat (measure := fun (q : Option ir.number.Writing × Usize) =>
@@ -1032,7 +1164,7 @@ theorem write_outlets_spec (count : Nat) (start : ir.number.Writing)
         exact ⟨by scalar_tac, hr, by scalar_tac⟩
       | some w =>
         simp only
-        step with write_outlet_spec count start list.val i.val w z hr (by simp [hz, hlt])
+        step with write_outlet_spec count start site list.val i.val w z hr (by simp [hz, hlt])
           list.property as ⟨r', hr'⟩
         step as ⟨i', hi'⟩
         refine ⟨by scalar_tac, ?_, by scalar_tac⟩
@@ -1045,8 +1177,8 @@ theorem write_outlets_spec (count : Nat) (start : ir.number.Writing)
   · exact ⟨by simp, h⟩
 
 /-- After a definition is refused, nothing more is written. -/
-theorem write_outlets_none (list : Slice ir.tree.Outlet) :
-    ir.number.write_outlets none list ⦃ r => r = none ⦄ := by
+theorem write_outlets_none (site : ir.number.Site) (list : Slice ir.tree.Outlet) :
+    ir.number.write_outlets none site list ⦃ r => r = none ⦄ := by
   unfold ir.number.write_outlets ir.number.write_outlets_loop
   apply loop.spec_decr_nat (measure := fun (q : Option ir.number.Writing × Usize) =>
       list.val.length - q.2.val)
@@ -1065,35 +1197,84 @@ theorem write_outlets_none (list : Slice ir.tree.Outlet) :
     · simp only [spec_ok]
   · exact ⟨by simp, rfl⟩
 
-/-- What `number` gives. -/
-def Numbered (t : ir.tree.Definition) : Option Program → Prop
-  | some p => Whole t ∧ ∀ D, TreeDefinition t D →
-    p.terms.val.length ≤ planning.sizes.SIZE.val →
-    ∃ d, p.definitions.val[p.root.val]? = some d ∧ WrittenDefinition p d D
-  | none => ¬ Whole t
+/-! ## Programs -/
 
-theorem number_spec (t : ir.tree.Definition) : ir.number.number t ⦃ r => Numbered t r ⦄ := by
-  unfold ir.number.number
-  have hscopes : ir.number.first_scopes ⦃ v => v.val.length = 3 ⦄ := by
-    unfold ir.number.first_scopes
-    step as ⟨a, ha⟩
-    step as ⟨b, hb⟩
-    step as ⟨c, hc⟩
-    simp [hc, hb, ha]
-  have hvars : ir.number.first_variables ⦃ v => v.val.length = 3 ⦄ := by
-    unfold ir.number.first_variables
-    step as ⟨a, ha⟩
-    step as ⟨b, hb⟩
-    step as ⟨c, hc⟩
-    simp [hc, hb, ha]
-  step with hscopes as ⟨scopes, hsc⟩
-  step with hvars as ⟨vars, hvr⟩
-  have hps := write_parameters_spec t.parameters.val.length
-    ⟨alloc.vec.Vec.new Node, scopes, vars, alloc.vec.Vec.new Parameter, alloc.vec.Vec.new Outlet⟩
-    (alloc.vec.Vec.deref t.parameters)
-    { terms := by simp [Roomy]
-      scopes := by simp [ir.number.ROOM, hsc]
-      binders := by simp [ir.number.ROOM, hvr]
+theorem applications_from_spec (terms : Slice Node) (first : Usize)
+    (hf : first.val ≤ terms.val.length) :
+    ∃ v, ir.number.applications_from terms first = ok v := by
+  have h : ir.number.applications_from terms first ⦃ fun _ => True ⦄ := by
+    unfold ir.number.applications_from ir.number.applications_from_loop
+    have hmax := terms.property
+    apply loop.spec_decr_nat
+      (measure := fun (q : alloc.vec.Vec Usize × Usize) => terms.val.length - q.2.val)
+      (inv := fun q => q.2.val ≤ terms.val.length ∧ q.1.val.length ≤ q.2.val)
+    · rintro ⟨r, e⟩ ⟨he, hl⟩
+      simp only at he hl
+      unfold ir.number.applications_from_loop.body
+      simp only
+      split_ifs with hc
+      · have hlt : e.val < terms.val.length := by scalar_tac
+        step as ⟨node, hnode⟩
+        have hb : ∃ b, ir.number.is_apply node = ok b := by
+          unfold ir.number.is_apply
+          cases node.term <;> exact ⟨_, rfl⟩
+        obtain ⟨b, hb⟩ := hb
+        rw [hb]
+        simp only [bind_ok]
+        cases b with
+        | true =>
+          simp only [ite_true]
+          step as ⟨r', hr'⟩
+          step as ⟨e', he'⟩
+          exact ⟨by scalar_tac, by simp [hr', he']; omega, by scalar_tac⟩
+        | false =>
+          simp only [Bool.false_eq_true, ite_false, bind_ok]
+          step as ⟨e', he'⟩
+          exact ⟨by scalar_tac, by omega, by scalar_tac⟩
+      · simp only [spec_ok]
+    · exact ⟨hf, by simp⟩
+  obtain ⟨v, hv, _⟩ := spec_imp_exists h
+  exact ⟨v, hv⟩
+
+/-- What is written of a program so far. -/
+structure Definitions (list : List ir.tree.Definition) (i : Nat) (w : ir.number.Numbering) :
+    Prop where
+  terms : Roomy w.terms
+  scopes : w.scopes.val.length ≤ ir.number.ROOM.val
+  binders : w.«variables».val.length ≤ ir.number.ROOM.val
+  length : w.definitions.val.length = i
+  whole : ∀ z ∈ list.take i, DefinitionWhole z
+  written : Small w.terms → ∀ p : Program, w.terms.val <+: p.terms.val →
+    ∀ (j : Nat) y z D, w.definitions.val[j]? = some y → list[j]? = some z →
+      TreeDefinition z D → WrittenDefinition p y D
+
+/-- What the definitions of a program give. -/
+def AllDefinitions (list : List ir.tree.Definition) (i : Nat) : Option ir.number.Numbering → Prop
+  | some w => Definitions list i w
+  | none => ∃ z ∈ list, ¬ DefinitionWhole z
+
+theorem write_definition_spec (list : List ir.tree.Definition) (i : Nat)
+    (w : ir.number.Numbering) (z : ir.tree.Definition) (h : Definitions list i w)
+    (hz : list[i]? = some z) (hl : list.length ≤ Usize.max) :
+    ir.number.write_definition w z ⦃ r => AllDefinitions list (i + 1) r ⦄ := by
+  have hi : i < list.length := (List.getElem?_eq_some_iff.mp hz).1
+  have hlen := h.length
+  have hscopes := h.scopes
+  have hbinders := h.binders
+  have hterms := h.terms
+  unfold ir.number.write_definition
+  step as ⟨s1, _, hs1, _⟩
+  step as ⟨s2, _, hs2, _⟩
+  step as ⟨v1, _, hv1, _⟩
+  step as ⟨v2, _, hv2, _⟩
+  have hps := write_parameters_spec z.parameters.val.length w.terms
+    ⟨alloc.vec.Vec.len w.definitions, alloc.vec.Vec.len w.scopes⟩
+    ⟨w.terms, s2, v2, alloc.vec.Vec.new Parameter, alloc.vec.Vec.new Outlet⟩
+    (alloc.vec.Vec.deref z.parameters)
+    { before := List.prefix_refl _
+      terms := hterms
+      scopes := hs2
+      binders := hv2
       outlets := by simp
       length := by simp
       whole := by simp
@@ -1102,54 +1283,149 @@ theorem number_spec (t : ir.tree.Definition) : ir.number.number t ⦃ r => Numbe
   step with hps as ⟨r, hw⟩
   cases r with
   | none =>
-    obtain ⟨z, hz, hd⟩ := hw
-    step with write_outlets_none (alloc.vec.Vec.deref t.outlets) as ⟨r, hr⟩
+    obtain ⟨x, hx, hd⟩ := hw
+    step with write_outlets_none ⟨alloc.vec.Vec.len w.definitions, alloc.vec.Vec.len w.scopes⟩
+      (alloc.vec.Vec.deref z.outlets) as ⟨r, hr⟩
     subst hr
     simp only [spec_ok]
-    exact fun hwhole => hd ⟨fun e he => hwhole.defaults z hz e he, hwhole.predicates z hz⟩
-  | some w =>
-    have hw : Parameters _ _ _ w := hw
-    have hos := write_outlets_spec t.parameters.val.length w (alloc.vec.Vec.deref t.outlets)
-      ⟨List.prefix_refl _, hw.terms, rfl, by simp [hw.outlets], by simp, by simp [hw.outlets]⟩
+    exact ⟨z, List.mem_of_getElem? hz, fun hwhole =>
+      hd ⟨fun e he => hwhole.defaults x hx e he, hwhole.predicates x hx⟩⟩
+  | some wp =>
+    have hw : Parameters _ _ _ _ wp := hw
+    have hos := write_outlets_spec z.parameters.val.length wp
+      ⟨alloc.vec.Vec.len w.definitions, alloc.vec.Vec.len w.scopes⟩ (alloc.vec.Vec.deref z.outlets)
+      ⟨List.prefix_refl _, rfl, rfl, hw.terms, rfl, by simp [hw.outlets], by simp,
+        by simp [hw.outlets]⟩
     rw [deref_val] at hos
     step with hos as ⟨r, hw'⟩
     cases r with
     | none =>
       simp only [spec_ok]
-      obtain ⟨z, hz, hb⟩ := hw'
-      exact fun hwhole => hb (hwhole.bodies z hz)
-    | some w' =>
-      have hw' : Outlets _ _ _ _ w' := hw'
+      obtain ⟨x, hx, hb⟩ := hw'
+      exact ⟨z, List.mem_of_getElem? hz, fun hwhole => hb (hwhole.bodies x hx)⟩
+    | some wo =>
+      have hw' : Outlets _ _ _ _ wo := hw'
       simp only
-      unfold ir.number.written
+      unfold ir.number.with_definition
+      have hroom : w.scopes.val.length < Usize.max := by
+        simp only [ir.number.ROOM] at hscopes
+        scalar_tac
+      step as ⟨i1, hi1⟩
+      have hpre : w.terms.val <+: wo.terms.val := hw.before.trans hw'.before
+      obtain ⟨apps, happs⟩ := applications_from_spec (alloc.vec.Vec.deref wo.terms)
+        (alloc.vec.Vec.len w.terms) (by rw [deref_val]; simpa using hpre.length_le)
+      rw [happs]
+      simp only [bind_ok]
       step as ⟨ds, hds⟩
-      have hl : w'.parameters.val.length = t.parameters.val.length := by
+      have hl1 : wo.parameters.val.length = z.parameters.val.length := by
         rw [hw'.parameters, hw.length]
-      refine ⟨⟨fun z hz => (hw.whole z (by rw [List.take_length]; exact hz)).1,
-        fun z hz => (hw.whole z (by rw [List.take_length]; exact hz)).2,
-        fun z hz => hw'.whole z (by rw [List.take_length]; exact hz)⟩, fun D hD hs => ?_⟩
-      refine ⟨_, by simp [hds]; rfl, ?_, ?_⟩
-      · simp only [hl]
-        obtain ⟨hlen, hall⟩ := List.forall₂_iff_get.mp hD.parameters
-        refine List.forall₂_iff_get.mpr ⟨hl.trans hlen, fun i h1 h2 => ?_⟩
-        have hi : i < t.parameters.val.length := by omega
-        refine hw.written (small_before hw'.before hs) _ hw'.before i _ t.parameters.val[i] _ ?_ ?_
-          (hall i hi h2)
-        · rw [← hw'.parameters]; simp
-        · simp
-      · simp only [hl]
-        obtain ⟨hlen, hall⟩ := List.forall₂_iff_get.mp hD.results
-        have hlo : w'.outlets.val.length = t.outlets.val.length := hw'.length
-        refine List.forall₂_iff_get.mpr ⟨hlo.trans hlen, fun i h1 h2 => ?_⟩
-        have hi : i < t.outlets.val.length := by omega
-        obtain ⟨hlabel, hbody⟩ := hw'.written hs
-          ⟨ds, alloc.vec.Vec.new Family, alloc.vec.Vec.new Implicit, w'.scopes, w'.«variables»,
-            w'.terms, 0#usize, alloc.vec.Vec.new Usize⟩ (List.prefix_refl _) i (w'.outlets.val[i])
-          t.outlets.val[i] (by simp) (by simp)
-        obtain ⟨hl', ht'⟩ := hall i hi h2
-        exact ⟨by simpa [hlabel] using hl', hbody _ ht'⟩
+      refine ⟨hw'.terms, by rw [hw'.scopes]; exact hw.scopes, by rw [hw'.binders]; exact hw.binders,
+        by simp [hds, hlen], ?_, ?_⟩
+      · intro y hy
+        rw [take_next hz, List.mem_append, List.mem_singleton] at hy
+        rcases hy with hy | rfl
+        · exact h.whole y hy
+        · exact ⟨fun x hx => (hw.whole x (by rw [List.take_length]; exact hx)).1,
+            fun x hx => (hw.whole x (by rw [List.take_length]; exact hx)).2,
+            fun x hx => hw'.whole x (by rw [List.take_length]; exact hx)⟩
+      · intro hs p hpp j y z' D hy hz' hD
+        rw [hds] at hy
+        rcases snoc_cases hlen hy with ⟨_, hy⟩ | ⟨rfl, rfl⟩
+        · exact h.written (small_before hpre hs) p (hpre.trans hpp) j y z' D hy hz' hD
+        · rw [hz] at hz'
+          cases hz'
+          refine ⟨by simp, ?_, ?_⟩
+          · simp only [hl1]
+            obtain ⟨hlen, hall⟩ := List.forall₂_iff_get.mp hD.parameters
+            refine List.forall₂_iff_get.mpr ⟨hl1.trans hlen, fun i h1 h2 => ?_⟩
+            have hi : i < z.parameters.val.length := by omega
+            refine hw.written (small_before hw'.before hs) p (hw'.before.trans hpp) i _
+              z.parameters.val[i] _ ?_ ?_ (hall i hi h2)
+            · rw [← hw'.parameters]; simp
+            · simp
+          · simp only [hl1]
+            obtain ⟨hlen, hall⟩ := List.forall₂_iff_get.mp hD.results
+            have hlo : wo.outlets.val.length = z.outlets.val.length := hw'.length
+            refine List.forall₂_iff_get.mpr ⟨hlo.trans hlen, fun i h1 h2 => ?_⟩
+            have hi : i < z.outlets.val.length := by omega
+            obtain ⟨hlabel, hbody⟩ := hw'.written hs p hpp i (wo.outlets.val[i])
+              z.outlets.val[i] (by simp) (by simp)
+            obtain ⟨hl', ht'⟩ := hall i hi h2
+            exact ⟨by simpa [hlabel] using hl', hbody _ ht'⟩
 
-theorem meaning_whole : MeaningWhole := fun t D h => by
+theorem write_definitions_spec (w : ir.number.Numbering) (list : Slice ir.tree.Definition)
+    (h : Definitions list.val 0 w) :
+    ir.number.write_definitions w list ⦃ r => AllDefinitions list.val list.val.length r ⦄ := by
+  unfold ir.number.write_definitions ir.number.write_definitions_loop
+  apply loop.spec_decr_nat (measure := fun (q : Option ir.number.Numbering × Usize) =>
+      list.val.length - q.2.val)
+    (inv := fun q => q.2.val ≤ list.val.length ∧ AllDefinitions list.val q.2.val q.1)
+  · rintro ⟨r, d⟩ ⟨hd, hr⟩
+    simp only at hd hr ⊢
+    unfold ir.number.write_definitions_loop.body
+    simp only
+    split_ifs with hc
+    · have hlt : d.val < list.val.length := by scalar_tac
+      step as ⟨z, hz⟩
+      unfold ir.number.then_definition
+      cases r with
+      | none =>
+        simp only [bind_ok]
+        step as ⟨d', hd'⟩
+        exact ⟨by scalar_tac, hr, by scalar_tac⟩
+      | some w =>
+        simp only
+        step with write_definition_spec list.val d.val w z hr (by simp [hz, hlt])
+          list.property as ⟨r', hr'⟩
+        step as ⟨d', hd'⟩
+        refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+        rw [hd']
+        exact hr'
+    · simp only [spec_ok]
+      have : d.val = list.val.length := by scalar_tac
+      rw [← this]; exact hr
+  · exact ⟨by simp, h⟩
+
+/-- What `number` gives. -/
+def Numbered (t : ir.tree.Program) : Option Program → Prop
+  | some p => Whole t ∧ ∀ P, TreeProgram t P →
+    p.terms.val.length ≤ planning.sizes.SIZE.val → WrittenProgram p P
+  | none => ¬ Whole t
+
+theorem number_spec (t : ir.tree.Program) : ir.number.number t ⦃ r => Numbered t r ⦄ := by
+  unfold ir.number.number
+  step as ⟨scopes, hsc⟩
+  step as ⟨vars, hvr⟩
+  have hds := write_definitions_spec
+    ⟨alloc.vec.Vec.new Node, scopes, vars, alloc.vec.Vec.new Definition⟩
+    (alloc.vec.Vec.deref t.definitions)
+    { terms := by simp [Roomy]
+      scopes := by simp [ir.number.ROOM, hsc]
+      binders := by simp [ir.number.ROOM, hvr]
+      length := by simp
+      whole := by simp
+      written := by simp }
+  rw [deref_val] at hds
+  step with hds as ⟨r, hw⟩
+  cases r with
+  | none =>
+    simp only [spec_ok]
+    obtain ⟨z, hz, hd⟩ := hw
+    exact fun hwhole => hd (hwhole z hz)
+  | some w =>
+    have hw : Definitions _ _ w := hw
+    simp only
+    unfold ir.number.written
+    simp only [spec_ok]
+    refine ⟨fun z hz => hw.whole z (by rw [List.take_length]; exact hz), fun P hP hs => ?_⟩
+    obtain ⟨hlen, hall⟩ := List.forall₂_iff_get.mp hP.definitions
+    refine ⟨hP.root, List.forall₂_iff_get.mpr ⟨hw.length.trans hlen, fun i h1 h2 => ?_⟩⟩
+    have hi : i < t.definitions.val.length := by omega
+    exact hw.written hs _ (List.prefix_refl _) i _ t.definitions.val[i] _ (by simp) (by simp)
+      (hall i hi h2)
+
+theorem definition_whole {t : ir.tree.Definition} {D : Meaning.Definition}
+    (h : TreeDefinition t D) : DefinitionWhole t := by
   refine ⟨fun z hz e he => ?_, fun z hz c hc => ?_, fun z hz => ?_⟩
   · obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hz
     obtain ⟨hlen, hall⟩ := List.forall₂_iff_get.mp h.parameters
@@ -1170,26 +1446,28 @@ theorem meaning_whole : MeaningWhole := fun t D h => by
     obtain ⟨hlen, hall⟩ := List.forall₂_iff_get.mp h.results
     exact tree_terms_trees (hall i hi (by omega)).2
 
+theorem meaning_whole : MeaningWhole := fun t P h z hz => by
+  obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hz
+  obtain ⟨hlen, hall⟩ := List.forall₂_iff_get.mp h.definitions
+  exact definition_whole (hall i hi (by omega))
+
 theorem number_answers : NumberAnswers := fun t => by
   obtain ⟨r, hr, h⟩ := spec_imp_exists (number_spec t)
   cases r with
   | some p => exact .inl ⟨h.1, p, hr⟩
   | none => exact .inr ⟨h, hr⟩
 
-theorem number_writes : NumberWrites := fun t p D hp hD hs => by
+theorem number_writes : NumberWrites := fun t p P hp hP hs => by
   obtain ⟨r, hr, h⟩ := spec_imp_exists (number_spec t)
   rw [hp] at hr
   obtain rfl : some p = r := by simpa using hr
-  exact h.2 D hD hs
+  exact h.2 P hP hs
 
 theorem tree_means : TreeMeans := by
-  intro t p rk limits plan request answer d D σ κ ht h hi ha hD hd hσ hκ
+  intro t p rk limits plan request answer P σ ht h hi ha hP hσ
   obtain ⟨-, -, hp, -, -⟩ := plan_accepts h
   have hsized : p.terms.val.length ≤ planning.sizes.SIZE.val := by
     simpa [planning.sizes.SIZE] using hp.size.terms
-  obtain ⟨d', hd', hw⟩ := number_writes t p D ht hD hsized
-  rw [hd] at hd'
-  cases hd'
-  exact eval_means p rk limits plan request answer d D σ κ h hi ha hd hw hσ hκ
+  exact eval_means p rk limits plan request answer P σ h hi ha (number_writes t p P ht hP hsized) hσ
 
 end Lemma.Proofs

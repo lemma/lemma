@@ -13,27 +13,6 @@ namespace Lemma.Specification
 
 open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout
 
-/-! ## Values and outcomes -/
-
-/-- A value as it is written. -/
-inductive WrittenValue : Val → Meaning.Value → Prop
-  | boolean {b} : WrittenValue (.boolean b) (.boolean b)
-  | number {q} : WrittenValue (.number q) (.number q)
-
-inductive WrittenCause : Message → Meaning.Cause → Prop
-  | beyondExact : WrittenCause .BeyondExact .beyondExact
-  | divisionByZero : WrittenCause .DivisionByZero .divisionByZero
-  | program {m} : WrittenCause (.Program m) (.program m.val)
-
-/-- An outcome as it is written, with the key that every place of a parameter is of. -/
-inductive WrittenOut (κ : Place → Meaning.Key) : Out → Meaning.Outcome → Prop
-  | value {v w} : WrittenValue v w → WrittenOut κ (.value v) (.value w)
-  | missing {K} : WrittenOut κ (.veto (.missing K)) (.veto (.missing (κ '' K)))
-  | computation {m c} : WrittenCause m c →
-      WrittenOut κ (.veto (.computation m)) (.veto (.computation c))
-  | invalidData {k m} : WrittenOut κ (.veto (.invalidData k m)) (.veto (.invalidData (κ k) m.val))
-  | user {m} : WrittenOut κ (.veto (.user m)) (.veto (.user m.val))
-
 /-! ## Programs -/
 
 /-- An operator as it is written. -/
@@ -88,13 +67,24 @@ inductive WrittenTerm (p : Program) (count : Nat) : Usize → Meaning.Term → P
       node.term = .Veto (writtenVeto kind) m → WrittenTerm p count e (.veto kind m.val)
   | isVeto {e node a t} : p.terms.val[e.val]? = some node → node.term = .Probe a →
       WrittenTerm p count a t → WrittenTerm p count e (.isVeto t)
+  | self {e node} : p.terms.val[e.val]? = some node → node.term = .Own →
+      WrittenTerm p count e .self
+  | project {e node a label ds t} : p.terms.val[e.val]? = some node →
+      node.term = .Project a label ds → WrittenTerm p count a t →
+      WrittenTerm p count e (.project t label.val)
+  | apply {e node a args} : p.terms.val[e.val]? = some node → node.term = .Apply a →
+      a.providers.val = [] → a.arguments.val.length = args.length →
+      (∀ (i : Nat) (b : Argument) (x : Nat × Meaning.Term), a.arguments.val[i]? = some b →
+        args[i]? = some x → b.literal = false ∧ b.parameter.val = x.1) →
+      (∀ (i : Nat) (b : Argument) (x : Nat × Meaning.Term), a.arguments.val[i]? = some b →
+        args[i]? = some x → WrittenTerm p count b.term x.2) →
+      WrittenTerm p count e (.apply a.definition.val a.name.val args)
 
-/-- A parameter as it is written: of a boolean or a number. -/
+/-- A parameter as it is written: of a type that is no list and has no measures. -/
 structure WrittenParameter (p : Program) (count : Nat) (x : Parameter) (q : Meaning.Parameter) :
     Prop where
   label : x.label.val = q.label
-  declared : x.declared.list = none ∧
-    (x.declared.base = .Boolean ∨ x.declared.base = .Number)
+  declared : x.declared.list = none ∧ measureOf x.declared = none
   predicates : List.Forall₂ (fun c r => c.message.val = r.message ∧
     WrittenTerm p count c.condition r.condition) x.predicates.val q.predicates
   default : match x.default, q.default with
@@ -102,16 +92,102 @@ structure WrittenParameter (p : Program) (count : Nat) (x : Parameter) (q : Mean
     | some e, some t => WrittenTerm p count e t
     | _, _ => False
 
-/-- A definition as it is written. -/
+/-- A definition as it is written: without providers. -/
 structure WrittenDefinition (p : Program) (d : Definition) (D : Meaning.Definition) : Prop where
+  providers : d.providers.val = []
   parameters : List.Forall₂ (WrittenParameter p d.parameters.val.length) d.parameters.val
     D.parameters
   results : List.Forall₂ (fun o r => o.label.val = r.label ∧
     WrittenTerm p d.parameters.val.length o.body r.body) d.outlets.val D.results
 
-/-- The value that a request gives a parameter of the root. -/
-def givenAt (request : Request) (x : Usize) : Option Given := do
-  let part ← request.parts.val[1]?
+/-- A program as it is written. -/
+structure WrittenProgram (p : Program) (P : Meaning.Program) : Prop where
+  root : p.root.val = P.root
+  definitions : List.Forall₂ (WrittenDefinition p) p.definitions.val P.definitions
+
+/-! ## Values, instances and frames -/
+
+mutual
+
+/-- The frame of an instance, as it is written: it is made as the instance is. -/
+inductive WrittenInstance (p : Program) (request : Request) (frames : List Frame) :
+    Usize → Meaning.Instance → Prop
+  | root : WrittenInstance p request frames 2#usize (.root p.root.val)
+  | applied {φ frame caller place f d Φ n args} : frames[φ.val]? = some frame →
+      frame.origin = .Application place → scopeAt p frame = some (.Definition f) →
+      frames[place.frame.val]? = some caller →
+      frame.part = caller.part.bind (fun m => childOf request m.val n) →
+      definitionAt p frames place.frame = some d →
+      WrittenFrame p request frames place.frame Φ →
+      WrittenTerm p d.parameters.val.length place.term (.apply f.val n args) →
+      WrittenInstance p request frames φ (.applied Φ f.val n args)
+
+/-- A frame of an instance, as it is written: its variables are bound to values. -/
+inductive WrittenFrame (p : Program) (request : Request) (frames : List Frame) :
+    Usize → Meaning.Frame → Prop
+  | mk {φ frame i ρ} : frames[φ.val]? = some frame →
+      WrittenInstance p request frames frame.instance i →
+      frame.variables.val.length = ρ.length →
+      (∀ (k : Nat) b v, frame.variables.val[k]? = some b → ρ[k]? = some v →
+        WrittenBound p request frames b v) →
+      WrittenFrame p request frames φ (.mk i ρ)
+
+inductive WrittenBound (p : Program) (request : Request) (frames : List Frame) :
+    Bound → Meaning.Value → Prop
+  | ready {b w v} : bound b = .ready w → WrittenValue p request frames w v →
+      WrittenBound p request frames b v
+
+/-- A value as it is written. -/
+inductive WrittenValue (p : Program) (request : Request) (frames : List Frame) :
+    Val → Meaning.Value → Prop
+  | boolean {b} : WrittenValue p request frames (.boolean b) (.boolean b)
+  | number {q} : WrittenValue p request frames (.number q) (.number q)
+  | instance' {φ i} : WrittenInstance p request frames φ i →
+      WrittenValue p request frames (.instance φ) (.instance i)
+
+end
+
+inductive WrittenCause : Message → Meaning.Cause → Prop
+  | beyondExact : WrittenCause .BeyondExact .beyondExact
+  | divisionByZero : WrittenCause .DivisionByZero .divisionByZero
+  | program {m} : WrittenCause (.Program m) (.program m.val)
+
+/-- The key of the place of a parameter. -/
+def KeyOf (p : Program) (request : Request) (frames : List Frame) (place : Place)
+    (key : Meaning.Key) : Prop :=
+  ∃ i definition parameter, WrittenInstance p request frames place.frame i ∧
+    p.definitions.val[i.definition]? = some definition ∧ parameter ∈ definition.parameters.val ∧
+    place.term = parameter.term ∧ key = i.path ++ [.label parameter.label.val]
+
+/-- An outcome as it is written. -/
+inductive WrittenOut (p : Program) (request : Request) (frames : List Frame) :
+    Out → Meaning.Outcome → Prop
+  | value {v w} : WrittenValue p request frames v w → WrittenOut p request frames (.value v) (.value w)
+  | missing {K} : (∀ q ∈ K, ∃ k, KeyOf p request frames q k) →
+      WrittenOut p request frames (.veto (.missing K))
+      (.veto (.missing {k | ∃ q ∈ K, KeyOf p request frames q k}))
+  | computation {m c} : WrittenCause m c →
+      WrittenOut p request frames (.veto (.computation m)) (.veto (.computation c))
+  | invalidData {q m k} : KeyOf p request frames q k →
+      WrittenOut p request frames (.veto (.invalidData q m)) (.veto (.invalidData k m.val))
+  | user {m} : WrittenOut p request frames (.veto (.user m)) (.veto (.user m.val))
+
+/-! ## Requests -/
+
+/-- What a request gives an instance: its part of the request, if it has one, for the path and the
+definition of the instance. -/
+inductive PartOf (p : Program) (request : Request) : Option Usize → Meaning.Key → Usize → Prop
+  | root : PartOf p request (some 1#usize) [] p.root
+  | child {part path d definition k e node a} : PartOf p request part path d →
+      p.definitions.val[d.val]? = some definition → definition.applications.val[k]? = some e →
+      p.terms.val[e.val]? = some node → node.term = .Apply a →
+      PartOf p request (part.bind fun m => childOf request m.val k) (path ++ [.application k])
+        a.definition
+
+/-- The value that a part of a request gives a parameter. -/
+def givenIn (request : Request) (part : Option Usize) (x : Usize) : Option Given := do
+  let n ← part
+  let part ← request.parts.val[n.val]?
   let value ← part.values.val[x.val]?
   value
 
@@ -119,30 +195,27 @@ inductive WrittenGiven : Given → Meaning.Value → Prop
   | boolean {b} : WrittenGiven (.Item (.Boolean b)) (.boolean b)
   | number {r} : WrittenGiven (.Item (.Number r)) (.number (rational r))
 
-/-- A request as it is written, for a definition. -/
-def WrittenRequest (request : Request) (d : Definition) (σ : Meaning.Request) : Prop :=
-  ∀ (x : Usize) parameter, d.parameters.val[x.val]? = some parameter →
-    match givenAt request x, σ [.label parameter.label.val] with
+/-- A request as it is written. -/
+def WrittenRequest (p : Program) (request : Request) (σ : Meaning.Request) : Prop :=
+  ∀ part path d definition (x : Usize) parameter, PartOf p request part path d →
+    p.definitions.val[d.val]? = some definition →
+    definition.parameters.val[x.val]? = some parameter →
+    match givenIn request part x, σ (path ++ [.label parameter.label.val]) with
     | none, none => True
     | some g, some v => WrittenGiven g v
     | _, _ => False
 
-/-- The keys of the places of the parameters of the root. -/
-def ParameterKeys (d : Definition) (κ : Place → Meaning.Key) : Prop :=
-  ∀ (x : Usize) parameter, d.parameters.val[x.val]? = some parameter →
-    κ ⟨2#usize, parameter.term⟩ = [.label parameter.label.val]
-
 /-! ## The link -/
 
 /-- Every result of an answer has the outcome that its term has by the rules of the meaning. -/
-def EvalMeans : Prop := ∀ p rk limits plan request answer d D σ κ,
+def EvalMeans : Prop := ∀ p rk limits plan request answer P σ,
   planning.plan p rk limits = ok (.Accepted plan) →
   evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
   evaluation.eval ⟨plan, request⟩ = ok answer →
-  p.definitions.val[p.root.val]? = some d → WrittenDefinition p d D →
-  WrittenRequest request d σ → ParameterKeys d κ →
+  WrittenProgram p P → WrittenRequest p request σ →
   ∀ (r : Nat) (n : Usize), answer.outlets.val[r]? = some n → ∃ e o,
-    answer.entries.val[n.val]? = some e ∧ WrittenOut κ (out e.analysis.outcome) o ∧
-    Meaning.Evaluates D σ [] (.result r) o
+    answer.entries.val[n.val]? = some e ∧
+    WrittenOut p request answer.frames.val (out e.analysis.outcome) o ∧
+    Meaning.Evaluates P σ (Meaning.Instance.root P.root).frame (.result r) o
 
 end Lemma.Specification

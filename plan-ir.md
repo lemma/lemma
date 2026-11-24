@@ -43,14 +43,14 @@ The theorem of `number`: what it returns is what the tree is written as (`Specif
 
 ## Done
 
-Booleans, numbers, parameters (a request value, a default, or missing) with their predicates, results, ten primitives on booleans and numbers, `and`, `or`, `choose`, both kinds of `veto`, and `is_veto`, in one definition.
+Booleans, numbers, parameters (a request value, a default, or missing) with their predicates, results, ten primitives on booleans and numbers, `and`, `or`, `choose`, both kinds of `veto`, `is_veto`, applications, instances, projections and `self`.
 
 - `Meaning.Evaluates`: the rules of `CORE.md` 7 for these, as relations over trees.
 - `Meaning.Evaluates.unique`: a term has at most one outcome. Proven at level 2 alone.
 - `EvalMeans`, proven as `eval_means`: for an accepted plan and request, every result in the answer of the generated `eval` has an outcome that `Meaning.Evaluates` gives its term.
 - `ir::tree`, the tree in Rust: its terms in postfix order, so no type contains itself and nothing that builds, reads or drops a tree calls itself.
 - `number`, a loop that writes a tree down as a `Program`. It refuses what is not whole: a default, a condition of a predicate or a body that is not exactly one tree. What has no room makes the program larger than `plan` accepts, so size needs no error here.
-- `TreesUnique`: postfix terms are one tree at most. `MeaningWhole`: what has a meaning is whole. `NumberAnswers`: `number` writes down exactly what is whole. `NumberWrites`: a program of `number` that is not too large has the definition that the tree is of. `TreeMeans`: the outcomes that the Rust gives for a tree are those that `Meaning.Evaluates` gives it.
+- `TreesUnique`: postfix terms are one tree at most. `MeaningWhole`: what has a meaning is whole. `NumberAnswers`: `number` writes down exactly what is whole. `NumberWrites`: a program of `number` that is not too large is written for the program that the trees are of. `TreeMeans`: the outcomes that the Rust gives for a tree are those that `Meaning.Evaluates` gives it.
 
 ## Not shown
 
@@ -62,7 +62,7 @@ Booleans, numbers, parameters (a request value, a default, or missing) with thei
 
 Each is one addition to level 2, one to the link, and one to the tree and `number`.
 
-1. Applications, instances, projections, implicit parameters and providers.
+1. Implicit parameters and providers.
 2. Lists and their operators, rows, and recursion over rows.
 3. Measures.
 4. Texts, dates, times, ranges, the calendar, approximate functions, indices.

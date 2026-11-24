@@ -3,18 +3,12 @@
 //! What has no room is left out, and makes the program larger than planning accepts (6.6).
 
 use crate::ir::program;
-use crate::ir::program::{Branch, Node, Operator, Program, Scope, Ty, Variable};
-use crate::ir::tree::{Definition, Form, Outlet, Parameter, Predicate, Term};
+use crate::ir::program::{Argument, Branch, Node, Operator, Scope, Ty, Variable};
+use crate::ir::tree::{Application, Definition, Form, Outlet, Parameter, Predicate, Program, Term};
 use crate::vectors::pushed;
 
 /// More than the size of any program that planning accepts (6.6).
 const ROOM: usize = 1_048_577;
-
-/// The scope of the terms of the definition.
-const SCOPE: usize = 1;
-
-/// The scope of the terms of its providers.
-const PROVIDERS: usize = 2;
 
 /// The terms written so far, and where the last of them is.
 struct Written {
@@ -162,6 +156,55 @@ fn put_probe(pending: Pending, ty: &Ty) -> Option<Pending> {
     }
 }
 
+fn put_project(pending: Pending, ty: &Ty, label: usize, definitions: &[usize]) -> Option<Pending> {
+    if pending.height > 0 {
+        let height = pending.height - 1;
+        let operand = pending.places[height];
+        let definitions = between(definitions, 0, definitions.len());
+        put_term(
+            pending,
+            height,
+            ty,
+            program::Term::Project(operand, label, definitions),
+        )
+    } else {
+        None
+    }
+}
+
+/// The places from a height as the arguments that bind these parameters.
+fn arguments(places: &[usize], low: usize, parameters: &[usize]) -> Vec<Argument> {
+    let mut arguments = Vec::new();
+    let mut i = 0;
+    while i < parameters.len() {
+        let argument = Argument {
+            parameter: parameters[i],
+            term: places[low + i],
+            literal: false,
+        };
+        arguments = pushed(arguments, argument);
+        i += 1;
+    }
+    arguments
+}
+
+fn put_apply(pending: Pending, ty: &Ty, application: &Application) -> Option<Pending> {
+    let count = application.parameters.len();
+    if count <= pending.height {
+        let height = pending.height - count;
+        let arguments = arguments(&pending.places, height, &application.parameters);
+        let application = program::Application {
+            definition: application.definition,
+            name: application.name,
+            arguments,
+            providers: Vec::new(),
+        };
+        put_term(pending, height, ty, program::Term::Apply(application))
+    } else {
+        None
+    }
+}
+
 fn put_leaf(pending: Pending, ty: &Ty, term: program::Term) -> Option<Pending> {
     let height = pending.height;
     put_term(pending, height, ty, term)
@@ -181,6 +224,9 @@ fn put_next(pending: Pending, term: &Term) -> Option<Pending> {
             put_leaf(pending, &term.ty, program::Term::Veto(*kind, *message))
         }
         Form::Probe => put_probe(pending, &term.ty),
+        Form::Own => put_leaf(pending, &term.ty, program::Term::Own),
+        Form::Project(label, definitions) => put_project(pending, &term.ty, *label, definitions),
+        Form::Apply(application) => put_apply(pending, &term.ty, application),
     }
 }
 
@@ -227,10 +273,14 @@ fn only(pending: Pending) -> Option<Written> {
     }
 }
 
-fn write_default(terms: Vec<Node>, default: &Option<Vec<Term>>) -> Option<WrittenDefault> {
+fn write_default(
+    terms: Vec<Node>,
+    scope: usize,
+    default: &Option<Vec<Term>>,
+) -> Option<WrittenDefault> {
     match default {
         None => Some(WrittenDefault { terms, place: None }),
-        Some(tree) => match write(terms, SCOPE, tree) {
+        Some(tree) => match write(terms, scope, tree) {
             None => None,
             Some(written) => Some(WrittenDefault {
                 terms: written.terms,
@@ -294,7 +344,8 @@ fn write_predicates(
     written
 }
 
-/// What is written of a definition so far.
+/// What is written of a program so far, and of the parameters and the results of its last
+/// definition.
 struct Writing {
     terms: Vec<Node>,
     scopes: Vec<Scope>,
@@ -317,11 +368,17 @@ struct WrittenRules {
     predicates: Vec<program::Predicate>,
 }
 
-/// Writes the default of a parameter, then its predicates.
-fn write_rules(terms: Vec<Node>, scope: usize, parameter: &Parameter) -> Option<WrittenRules> {
-    match write_default(terms, &parameter.default) {
+/// Writes the default of a parameter in the scope of its definition, then its predicates in their
+/// own.
+fn write_rules(
+    terms: Vec<Node>,
+    scope: usize,
+    own: usize,
+    parameter: &Parameter,
+) -> Option<WrittenRules> {
+    match write_default(terms, scope, &parameter.default) {
         None => None,
-        Some(default) => match write_predicates(default.terms, scope, &parameter.predicates) {
+        Some(default) => match write_predicates(default.terms, own, &parameter.predicates) {
             None => None,
             Some(predicates) => Some(WrittenRules {
                 default: default.place,
@@ -332,14 +389,26 @@ fn write_rules(terms: Vec<Node>, scope: usize, parameter: &Parameter) -> Option<
     }
 }
 
+/// Where the terms of a definition are: which one it is, and their scope.
+#[derive(Clone, Copy)]
+struct Site {
+    definition: usize,
+    scope: usize,
+}
+
 /// A parameter has a term of its own, one of its request value, and a scope for its predicates.
-fn write_parameter(writing: Writing, parameter: &Parameter) -> Option<Writing> {
+fn write_parameter(writing: Writing, site: Site, parameter: &Parameter) -> Option<Writing> {
     let x = writing.parameters.len();
     let scope = writing.scopes.len();
     let declared = &parameter.declared;
-    let own = push(writing.terms, SCOPE, declared, program::Term::Parameter(x));
-    let given = push(own.terms, SCOPE, declared, program::Term::Given(x));
-    match write_rules(given.terms, scope, parameter) {
+    let own = push(
+        writing.terms,
+        site.scope,
+        declared,
+        program::Term::Parameter(x),
+    );
+    let given = push(own.terms, site.scope, declared, program::Term::Given(x));
+    match write_rules(given.terms, site.scope, scope, parameter) {
         None => None,
         Some(rules) => {
             let written = program::Parameter {
@@ -354,7 +423,7 @@ fn write_parameter(writing: Writing, parameter: &Parameter) -> Option<Writing> {
             };
             Some(Writing {
                 terms: rules.terms,
-                scopes: added(writing.scopes, Scope::Predicate(0, x)),
+                scopes: added(writing.scopes, Scope::Predicate(site.definition, x)),
                 variables: added(writing.variables, variables_of(declared)),
                 parameters: pushed(writing.parameters, written),
                 outlets: writing.outlets,
@@ -363,25 +432,25 @@ fn write_parameter(writing: Writing, parameter: &Parameter) -> Option<Writing> {
     }
 }
 
-fn then_parameter(writing: Option<Writing>, parameter: &Parameter) -> Option<Writing> {
+fn then_parameter(writing: Option<Writing>, site: Site, parameter: &Parameter) -> Option<Writing> {
     match writing {
         None => None,
-        Some(writing) => write_parameter(writing, parameter),
+        Some(writing) => write_parameter(writing, site, parameter),
     }
 }
 
-fn write_parameters(writing: Writing, parameters: &[Parameter]) -> Option<Writing> {
+fn write_parameters(writing: Writing, site: Site, parameters: &[Parameter]) -> Option<Writing> {
     let mut writing = Some(writing);
     let mut x = 0;
     while x < parameters.len() {
-        writing = then_parameter(writing, &parameters[x]);
+        writing = then_parameter(writing, site, &parameters[x]);
         x += 1;
     }
     writing
 }
 
-fn write_outlet(writing: Writing, outlet: &Outlet) -> Option<Writing> {
-    match write(writing.terms, SCOPE, &outlet.body) {
+fn write_outlet(writing: Writing, site: Site, outlet: &Outlet) -> Option<Writing> {
+    match write(writing.terms, site.scope, &outlet.body) {
         None => None,
         Some(body) => {
             let written = program::Outlet {
@@ -400,70 +469,137 @@ fn write_outlet(writing: Writing, outlet: &Outlet) -> Option<Writing> {
     }
 }
 
-fn then_outlet(writing: Option<Writing>, outlet: &Outlet) -> Option<Writing> {
+fn then_outlet(writing: Option<Writing>, site: Site, outlet: &Outlet) -> Option<Writing> {
     match writing {
         None => None,
-        Some(writing) => write_outlet(writing, outlet),
+        Some(writing) => write_outlet(writing, site, outlet),
     }
 }
 
-fn write_outlets(writing: Option<Writing>, outlets: &[Outlet]) -> Option<Writing> {
+fn write_outlets(writing: Option<Writing>, site: Site, outlets: &[Outlet]) -> Option<Writing> {
     let mut writing = writing;
     let mut i = 0;
     while i < outlets.len() {
-        writing = then_outlet(writing, &outlets[i]);
+        writing = then_outlet(writing, site, &outlets[i]);
         i += 1;
     }
     writing
 }
 
-/// The scopes of the root, of the definition, and of its providers.
-fn first_scopes() -> Vec<Scope> {
-    let scopes = pushed(Vec::new(), Scope::Root);
-    let scopes = pushed(scopes, Scope::Definition(0));
-    pushed(scopes, Scope::Provider(0))
+fn is_apply(node: &Node) -> bool {
+    matches!(&node.term, program::Term::Apply(_))
 }
 
-fn first_variables() -> Vec<Vec<Variable>> {
-    let variables = pushed(Vec::new(), Vec::new());
-    let variables = pushed(variables, Vec::new());
-    pushed(variables, Vec::new())
+/// The terms from one on that are applications.
+fn applications_from(terms: &[Node], first: usize) -> Vec<usize> {
+    let mut applications = Vec::new();
+    let mut e = first;
+    while e < terms.len() {
+        if is_apply(&terms[e]) {
+            applications = pushed(applications, e);
+        }
+        e += 1;
+    }
+    applications
 }
 
-/// The program of one definition.
-fn written(writing: Writing) -> Option<Program> {
+/// What is written of a program so far.
+struct Numbering {
+    terms: Vec<Node>,
+    scopes: Vec<Scope>,
+    variables: Vec<Vec<Variable>>,
+    definitions: Vec<program::Definition>,
+}
+
+/// What is written, with a definition more, whose terms are those from one on.
+fn with_definition(
+    definitions: Vec<program::Definition>,
+    site: Site,
+    first: usize,
+    writing: Writing,
+) -> Option<Numbering> {
     let definition = program::Definition {
-        scope: SCOPE,
-        provider_scope: PROVIDERS,
+        scope: site.scope,
+        provider_scope: site.scope + 1,
         parameters: writing.parameters,
         outlets: writing.outlets,
         providers: Vec::new(),
-        applications: Vec::new(),
+        applications: applications_from(&writing.terms, first),
     };
-    Some(Program {
-        definitions: pushed(Vec::new(), definition),
-        families: Vec::new(),
-        implicits: Vec::new(),
+    Some(Numbering {
+        terms: writing.terms,
         scopes: writing.scopes,
         variables: writing.variables,
-        terms: writing.terms,
-        root: 0,
+        definitions: pushed(definitions, definition),
+    })
+}
+
+/// A definition has a scope, and one for its providers.
+fn write_definition(numbering: Numbering, definition: &Definition) -> Option<Numbering> {
+    let first = numbering.terms.len();
+    let site = Site {
+        definition: numbering.definitions.len(),
+        scope: numbering.scopes.len(),
+    };
+    let scopes = added(numbering.scopes, Scope::Definition(site.definition));
+    let scopes = added(scopes, Scope::Provider(site.definition));
+    let variables = added(numbering.variables, Vec::new());
+    let variables = added(variables, Vec::new());
+    let writing = Writing {
+        terms: numbering.terms,
+        scopes,
+        variables,
+        parameters: Vec::new(),
+        outlets: Vec::new(),
+    };
+    let writing = write_parameters(writing, site, &definition.parameters);
+    match write_outlets(writing, site, &definition.outlets) {
+        None => None,
+        Some(writing) => with_definition(numbering.definitions, site, first, writing),
+    }
+}
+
+fn then_definition(numbering: Option<Numbering>, definition: &Definition) -> Option<Numbering> {
+    match numbering {
+        None => None,
+        Some(numbering) => write_definition(numbering, definition),
+    }
+}
+
+fn write_definitions(numbering: Numbering, definitions: &[Definition]) -> Option<Numbering> {
+    let mut numbering = Some(numbering);
+    let mut d = 0;
+    while d < definitions.len() {
+        numbering = then_definition(numbering, &definitions[d]);
+        d += 1;
+    }
+    numbering
+}
+
+fn written(numbering: Numbering, root: usize) -> Option<program::Program> {
+    Some(program::Program {
+        definitions: numbering.definitions,
+        families: Vec::new(),
+        implicits: Vec::new(),
+        scopes: numbering.scopes,
+        variables: numbering.variables,
+        terms: numbering.terms,
+        root,
         applications: Vec::new(),
     })
 }
 
-/// The program that a definition is written as; nothing when a default or a body is not one tree.
-pub fn number(definition: &Definition) -> Option<Program> {
-    let writing = Writing {
+/// The program that a tree is written as; nothing when a default, a condition of a predicate or a
+/// body is not one tree.
+pub fn number(program: &Program) -> Option<program::Program> {
+    let numbering = Numbering {
         terms: Vec::new(),
-        scopes: first_scopes(),
-        variables: first_variables(),
-        parameters: Vec::new(),
-        outlets: Vec::new(),
+        scopes: pushed(Vec::new(), Scope::Root),
+        variables: pushed(Vec::new(), Vec::new()),
+        definitions: Vec::new(),
     };
-    let writing = write_parameters(writing, &definition.parameters);
-    match write_outlets(writing, &definition.outlets) {
+    match write_definitions(numbering, &program.definitions) {
         None => None,
-        Some(writing) => written(writing),
+        Some(numbering) => written(numbering, program.root),
     }
 }

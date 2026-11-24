@@ -19,6 +19,8 @@ def partCount : ir.tree.Form → Nat
   | .Junction _ n => n.val
   | .Choose n => 1 + 2 * n.val
   | .Probe => 1
+  | .Project _ _ => 1
+  | .Apply a => a.parameters.val.length
   | _ => 0
 
 /-- The terms are so many trees, one after another. -/
@@ -27,10 +29,12 @@ inductive Trees : List ir.tree.Term → Nat → Prop
   | term {ts t k} : Trees ts (k + partCount t.form) → Trees (ts ++ [t]) (k + 1)
 
 /-- The defaults, the conditions of predicates and the bodies are each one tree. -/
-structure Whole (t : ir.tree.Definition) : Prop where
+structure DefinitionWhole (t : ir.tree.Definition) : Prop where
   defaults : ∀ x ∈ t.parameters.val, ∀ e, x.default = some e → Trees e.val 1
   predicates : ∀ x ∈ t.parameters.val, ∀ c ∈ x.predicates.val, Trees c.condition.val 1
   bodies : ∀ o ∈ t.outlets.val, Trees o.body.val 1
+
+def Whole (t : ir.tree.Program) : Prop := ∀ d ∈ t.definitions.val, DefinitionWhole d
 
 /-! ## Meaning -/
 
@@ -49,6 +53,10 @@ inductive Composes (count : Nat) : ir.tree.Form → List Meaning.Term → Meanin
       Composes count (.Choose n) (d :: bs.flatMap fun b => [b.1, b.2]) (.choose d bs)
   | veto {kind} {m : Usize} : Composes count (.Veto (writtenVeto kind) m) [] (.veto kind m.val)
   | isVeto {e} : Composes count .Probe [e] (.isVeto e)
+  | self : Composes count .Own [] .self
+  | project {label ds e} : Composes count (.Project label ds) [e] (.project e label.val)
+  | apply {f n ps args} : ps.val.map (·.val) = args.map (·.1) →
+      Composes count (.Apply ⟨f, n, ps⟩) (args.map (·.2)) (.apply f.val n.val args)
 
 /-- The terms are these trees, one after another. -/
 inductive TreeTerms (count : Nat) : List ir.tree.Term → List Meaning.Term → Prop
@@ -60,11 +68,10 @@ inductive TreeTerms (count : Nat) : List ir.tree.Term → List Meaning.Term → 
 def TreeTerm (count : Nat) (ts : List ir.tree.Term) (T : Meaning.Term) : Prop :=
   TreeTerms count ts [T]
 
-/-- A parameter of a tree: of a boolean or a number. -/
+/-- A parameter of a tree: of a type that is no list and has no measures. -/
 structure TreeParameter (count : Nat) (x : ir.tree.Parameter) (q : Meaning.Parameter) : Prop where
   label : x.label.val = q.label
-  declared : x.declared.list = none ∧
-    (x.declared.base = .Boolean ∨ x.declared.base = .Number)
+  declared : x.declared.list = none ∧ measureOf x.declared = none
   default : match x.default, q.default with
     | none, none => True
     | some e, some t => TreeTerm count e.val t
@@ -72,11 +79,16 @@ structure TreeParameter (count : Nat) (x : ir.tree.Parameter) (q : Meaning.Param
   predicates : List.Forall₂ (fun c r => c.message.val = r.message ∧
     TreeTerm count c.condition.val r.condition) x.predicates.val q.predicates
 
-/-- A tree is of a definition. -/
+/-- The trees are of a definition. -/
 structure TreeDefinition (d : ir.tree.Definition) (D : Meaning.Definition) : Prop where
   parameters : List.Forall₂ (TreeParameter d.parameters.val.length) d.parameters.val D.parameters
   results : List.Forall₂ (fun o r => o.label.val = r.label ∧
     TreeTerm d.parameters.val.length o.body.val r.body) d.outlets.val D.results
+
+/-- The trees are of a program. -/
+structure TreeProgram (t : ir.tree.Program) (P : Meaning.Program) : Prop where
+  root : t.root.val = P.root
+  definitions : List.Forall₂ TreeDefinition t.definitions.val P.definitions
 
 /-! ## Propositions -/
 
@@ -85,28 +97,27 @@ def TreesUnique : Prop := ∀ count ts Ts Ts', TreeTerms count ts Ts → TreeTer
   Ts = Ts'
 
 /-- Whatever has a meaning is whole. -/
-def MeaningWhole : Prop := ∀ t D, TreeDefinition t D → Whole t
+def MeaningWhole : Prop := ∀ t P, TreeProgram t P → Whole t
 
 /-- `number` writes down what is whole, and refuses what is not. -/
 def NumberAnswers : Prop := ∀ t, (Whole t ∧ ∃ p, ir.number.number t = ok (some p)) ∨
   (¬ Whole t ∧ ir.number.number t = ok none)
 
-/-- What a tree is written down as, in a program that is not too large, is the definition that the
-tree is of. -/
-def NumberWrites : Prop := ∀ t p D, ir.number.number t = ok (some p) → TreeDefinition t D →
-  p.terms.val.length ≤ planning.sizes.SIZE.val →
-  ∃ d, p.definitions.val[p.root.val]? = some d ∧ WrittenDefinition p d D
+/-- What trees are written down as, in a program that is not too large, is the program that they are
+of. -/
+def NumberWrites : Prop := ∀ t p P, ir.number.number t = ok (some p) → TreeProgram t P →
+  p.terms.val.length ≤ planning.sizes.SIZE.val → WrittenProgram p P
 
 /-- The meaning of a tree is what is computed of it. -/
-def TreeMeans : Prop := ∀ t p rk limits plan request answer d D σ κ,
+def TreeMeans : Prop := ∀ t p rk limits plan request answer P σ,
   ir.number.number t = ok (some p) →
   planning.plan p rk limits = ok (.Accepted plan) →
   evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
   evaluation.eval ⟨plan, request⟩ = ok answer →
-  TreeDefinition t D → p.definitions.val[p.root.val]? = some d →
-  WrittenRequest request d σ → ParameterKeys d κ →
+  TreeProgram t P → WrittenRequest p request σ →
   ∀ (r : Nat) (n : Usize), answer.outlets.val[r]? = some n → ∃ e o,
-    answer.entries.val[n.val]? = some e ∧ WrittenOut κ (out e.analysis.outcome) o ∧
-    Meaning.Evaluates D σ [] (.result r) o
+    answer.entries.val[n.val]? = some e ∧
+    WrittenOut p request answer.frames.val (out e.analysis.outcome) o ∧
+    Meaning.Evaluates P σ (Meaning.Instance.root P.root).frame (.result r) o
 
 end Lemma.Specification

@@ -12,6 +12,14 @@ pub struct Term {
     pub form: Form,
 }
 
+/// An application (5.3): of a definition, with a name and the parameters that its parts bind, which
+/// ascend. The names of the applications of a definition count up, in the order of its terms.
+pub struct Application {
+    pub definition: usize,
+    pub name: usize,
+    pub parameters: Vec<usize>,
+}
+
 /// What a term is, with the number of its parts where that differs (5.2).
 pub enum Form {
     Boolean(bool),
@@ -30,6 +38,12 @@ pub enum Form {
     Veto(VetoKind, usize),
     /// Of one operand.
     Probe,
+    /// The instance of the frame.
+    Own,
+    /// A field of one operand, an instance of one of the definitions, which ascend.
+    Project(usize, Vec<usize>),
+    /// Of the terms that bind parameters.
+    Apply(Application),
 }
 
 /// A predicate of a parameter: a condition on its value, and a message (4.4).
@@ -53,8 +67,15 @@ pub struct Outlet {
     pub body: Vec<Term>,
 }
 
-/// A definition (5.1).
+/// A definition (5.1). Its terms are those of its parameters, a default before the predicates, and
+/// then those of its results.
 pub struct Definition {
     pub parameters: Vec<Parameter>,
     pub outlets: Vec<Outlet>,
+}
+
+/// A program (5.1). An application is of a definition listed before the one it is in.
+pub struct Program {
+    pub definitions: Vec<Definition>,
+    pub root: usize,
 }

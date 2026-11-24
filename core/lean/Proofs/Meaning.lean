@@ -5,7 +5,7 @@ is stored or evaluated. -/
 
 namespace Lemma.Meaning
 
-variable {D : Definition} {σ : Request}
+variable {P : Program} {σ : Request}
 
 /-- A strict operator has one outcome. -/
 theorem Strict.unique {f : List Value → Option Outcome} {os : List Outcome} {o o' : Outcome}
@@ -93,52 +93,31 @@ theorem Junction.unique {β : Bool} {os : List Outcome} {o o' : Outcome} (h : Ju
       cases this
     | all _ => rfl
 
-/-- A term has one outcome. -/
-theorem Evaluates.unique {ρ : List Value} {t : Term} {o o' : Outcome} (h : Evaluates D σ ρ t o)
-    (h' : Evaluates D σ ρ t o') : o = o' := by
+/-- A term has one outcome in a frame. -/
+theorem Evaluates.unique {Φ : Frame} {t : Term} {o o' : Outcome} (h : Evaluates P σ Φ t o)
+    (h' : Evaluates P σ Φ t o') : o = o' := by
   induction h using Evaluates.rec
-    (motive_2 := fun ρ es os _ => ∀ os', Walks D σ ρ es os' → os = os')
-    (motive_3 := fun f v cs os _ => ∀ os', Checks D σ f v cs os' → os = os')
-    (motive_4 := fun ρ β es os _ => ∀ os', Joins D σ ρ β es os' → os = os')
-    (motive_5 := fun ρ bs d o _ => ∀ o', Chooses D σ ρ bs d o' → o = o')
+    (motive_2 := fun i x p f o _ => ∀ f' o', Gives P σ i x p f' o' → f = f' ∧ o = o')
+    (motive_3 := fun i f cs o o1 _ => ∀ o2, Refines P σ i f cs o o2 → o1 = o2)
+    (motive_4 := fun i f v cs os _ => ∀ os', Checks P σ i f v cs os' → os = os')
+    (motive_5 := fun Φ es os _ => ∀ os', Walks P σ Φ es os' → os = os')
+    (motive_6 := fun Φ β es os _ => ∀ os', Joins P σ Φ β es os' → os = os')
+    (motive_7 := fun Φ bs d o _ => ∀ o', Chooses P σ Φ bs d o' → o = o')
     generalizing o' with
   | boolean => cases h'; rfl
   | number => cases h'; rfl
   | binder hv => cases h' with | binder hv' => rw [hv] at hv'; cases hv'; rfl
-  | given hp hv _ hs ih =>
+  | parameter hD hp _ _ ih1 ih2 =>
     cases h' with
-    | given hp' hv' hc' hs' =>
-      rw [hp] at hp'; cases hp'; rw [hv] at hv'; cases hv'
-      rw [ih _ hc'] at hs
-      exact hs.unique hs'
-    | default hp' hn _ _ _ _ => rw [hp] at hp'; cases hp'; rw [hv] at hn; cases hn
-    | noDefault hp' hn _ _ => rw [hp] at hp'; cases hp'; rw [hv] at hn; cases hn
-    | missing hp' hn _ => rw [hp] at hp'; cases hp'; rw [hv] at hn; cases hn
-  | default hp hn hd _ _ hs ih1 ih2 =>
+    | parameter hD' hp' hg hr =>
+      rw [hD] at hD'; cases hD'; rw [hp] at hp'; cases hp'
+      obtain ⟨rfl, rfl⟩ := ih1 _ _ hg
+      exact ih2 _ hr
+  | result hD hr _ ih =>
     cases h' with
-    | given hp' hv _ _ => rw [hp] at hp'; cases hp'; rw [hn] at hv; cases hv
-    | default hp' _ hd' he hc' hs' =>
-      rw [hp] at hp'; cases hp'; rw [hd] at hd'; cases hd'
-      cases ih1 he
-      rw [ih2 _ hc'] at hs
-      exact hs.unique hs'
-    | noDefault hp' _ hd' he => rw [hp] at hp'; cases hp'; rw [hd] at hd'; cases hd'; cases ih1 he
-    | missing hp' _ hd' => rw [hp] at hp'; cases hp'; rw [hd] at hd'; cases hd'
-  | noDefault hp hn hd _ ih =>
-    cases h' with
-    | given hp' hv _ _ => rw [hp] at hp'; cases hp'; rw [hn] at hv; cases hv
-    | default hp' _ hd' he _ _ => rw [hp] at hp'; cases hp'; rw [hd] at hd'; cases hd'; cases ih he
-    | noDefault hp' _ hd' he => rw [hp] at hp'; cases hp'; rw [hd] at hd'; cases hd'; exact ih he
-    | missing hp' _ hd' => rw [hp] at hp'; cases hp'; rw [hd] at hd'; cases hd'
-  | missing hp hn hd =>
-    cases h' with
-    | given hp' hv _ _ => rw [hp] at hp'; cases hp'; rw [hn] at hv; cases hv
-    | default hp' _ hd' _ _ _ => rw [hp] at hp'; cases hp'; rw [hd] at hd'; cases hd'
-    | noDefault hp' _ hd' _ => rw [hp] at hp'; cases hp'; rw [hd] at hd'; cases hd'
-    | missing hp' _ _ => rw [hp] at hp'; cases hp'; rfl
-  | result hr _ ih =>
-    cases h' with
-    | result hr' he => rw [hr] at hr'; cases hr'; exact ih he
+    | result hD' hr' he =>
+      rw [hD] at hD'; cases hD'; rw [hr] at hr'; cases hr'
+      exact ih he
   | primitive _ hs ih =>
     cases h' with
     | primitive hw hs' => rw [ih _ hw] at hs; exact hs.unique hs'
@@ -156,25 +135,52 @@ theorem Evaluates.unique {ρ : List Value} {t : Term} {o o' : Outcome} (h : Eval
     cases h' with
     | isValue he => cases ih he
     | isVeto _ => rfl
-  | done => rename_i os' hw; cases hw; rfl
-  | hard _ hh ih =>
-    rename_i os' hw
-    cases hw with
-    | hard he _ => cases ih he; rfl
-    | goes he _ => cases ih he
-    | lacks he _ => cases ih he; exact absurd hh id
-  | goes _ _ ih1 ih2 =>
-    rename_i os' hw
-    cases hw with
-    | hard he _ => cases ih1 he
-    | goes he hw => cases ih1 he; rw [ih2 _ hw]
-    | lacks he _ => cases ih1 he
-  | lacks _ _ ih1 ih2 =>
-    rename_i os' hw
-    cases hw with
-    | hard he hh => cases ih1 he; exact absurd hh id
-    | goes he _ => cases ih1 he
-    | lacks he hw => cases ih1 he; rw [ih2 _ hw]
+  | self => cases h'; rfl
+  | project _ hD ht _ ih1 ih2 =>
+    cases h' with
+    | project he hD' ht' ho =>
+      cases ih1 he
+      rw [hD] at hD'; cases hD'; rw [ht] at ht'; cases ht'
+      exact ih2 ho
+    | noInstance he => cases ih1 he
+  | noInstance _ ih =>
+    cases h' with
+    | project he _ _ _ => cases ih he
+    | noInstance he => exact ih he
+  | apply => cases h'; rfl
+  | argument ha _ ih =>
+    rename_i f' o' hg
+    cases hg with
+    | argument ha' he => rw [ha] at ha'; cases ha'; exact ⟨rfl, ih he⟩
+    | request hn _ => rw [ha] at hn; cases hn
+    | default hn _ _ _ => rw [ha] at hn; cases hn
+    | nothing hn _ _ => rw [ha] at hn; cases hn
+  | request hn hv =>
+    rename_i f' o' hg
+    cases hg with
+    | argument ha _ => rw [hn] at ha; cases ha
+    | request _ hv' => rw [hv] at hv'; cases hv'; exact ⟨rfl, rfl⟩
+    | default _ hv' _ _ => rw [hv] at hv'; cases hv'
+    | nothing _ hv' _ => rw [hv] at hv'; cases hv'
+  | default hn hv hd _ ih =>
+    rename_i f' o' hg
+    cases hg with
+    | argument ha _ => rw [hn] at ha; cases ha
+    | request _ hv' => rw [hv] at hv'; cases hv'
+    | default _ _ hd' he => rw [hd] at hd'; cases hd'; exact ⟨rfl, ih he⟩
+    | nothing _ _ hd' => rw [hd] at hd'; cases hd'
+  | nothing hn hv hd =>
+    rename_i f' o' hg
+    cases hg with
+    | argument ha _ => rw [hn] at ha; cases ha
+    | request _ hv' => rw [hv] at hv'; cases hv'
+    | default _ _ hd' _ => rw [hd] at hd'; cases hd'
+    | nothing _ _ _ => exact ⟨rfl, rfl⟩
+  | veto => rename_i o2 hr; cases hr; rfl
+  | value _ hs ih =>
+    rename_i o2 hr
+    cases hr with
+    | value hc hs' => rw [ih _ hc] at hs; exact hs.unique hs'
   | all => rename_i os' hw; cases hw; rfl
   | fails _ hk hh ih =>
     rename_i os' hw
@@ -194,6 +200,25 @@ theorem Evaluates.unique {ρ : List Value} {t : Term} {o o' : Outcome} (h : Eval
     | fails he hk' hh => cases ih1 he; rw [hk] at hk'; cases hk'; exact absurd hh id
     | holds he hk' _ => cases ih1 he; rw [hk] at hk'; cases hk'
     | waits he hk' hw => cases ih1 he; rw [hk] at hk'; cases hk'; rw [ih2 _ hw]
+  | done => rename_i os' hw; cases hw; rfl
+  | hard _ hh ih =>
+    rename_i os' hw
+    cases hw with
+    | hard he _ => cases ih he; rfl
+    | goes he _ => cases ih he
+    | lacks he _ => cases ih he; exact absurd hh id
+  | goes _ _ ih1 ih2 =>
+    rename_i os' hw
+    cases hw with
+    | hard he _ => cases ih1 he
+    | goes he hw => cases ih1 he; rw [ih2 _ hw]
+    | lacks he _ => cases ih1 he
+  | lacks _ _ ih1 ih2 =>
+    rename_i os' hw
+    cases hw with
+    | hard he hh => cases ih1 he; exact absurd hh id
+    | goes he _ => cases ih1 he
+    | lacks he hw => cases ih1 he; rw [ih2 _ hw]
   | empty => rename_i os' hw; cases hw; rfl
   | absorbs _ ih =>
     rename_i os' hw

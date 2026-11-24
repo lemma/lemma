@@ -8,7 +8,7 @@ Nothing here knows how a program is stored or evaluated. A program is a tree, a 
 the rules say which outcome a term has. They compute nothing.
 
 So far: booleans, numbers, parameters with their predicates, results, primitives on numbers and
-booleans, `and`, `or`, `choose`, vetoes and `is_veto`, in one definition. -/
+booleans, `and`, `or`, `choose`, vetoes and `is_veto`, applications, instances and projections. -/
 
 @[expose] public section
 
@@ -16,17 +16,14 @@ namespace Lemma.Meaning
 
 /-! ## Values and outcomes (3.1, 3.2) -/
 
-/-- A part of a key (5.3). -/
+/-- A part of a key (5.3): the label of a parameter, the name of an application, or a position. -/
 inductive Segment where
   | label (l : Nat)
+  | application (n : Nat)
   | position (j : Nat)
 
 /-- The key of a value that a request may give (5.3). -/
 abbrev Key := List Segment
-
-inductive Value where
-  | boolean (b : Bool)
-  | number (q : ℚ)
 
 /-- What a computation vetoes with. -/
 inductive Cause where
@@ -40,10 +37,6 @@ inductive Reason where
   | computation (cause : Cause)
   | invalidData (key : Key) (message : Nat)
   | user (message : Nat)
-
-inductive Outcome where
-  | value (v : Value)
-  | veto (r : Reason)
 
 /-- A reason other than `missing`. -/
 def Reason.Hard : Reason → Prop
@@ -78,6 +71,12 @@ inductive Term where
   | choose (default : Term) (branches : List (Term × Term))
   | veto (kind : VetoKind) (message : Nat)
   | isVeto (e : Term)
+  /-- The instance of the frame. -/
+  | self
+  /-- A field of an instance, by its label. -/
+  | project (e : Term) (label : Nat)
+  /-- An application of a definition, with its name and the terms that bind parameters. -/
+  | apply (definition name : Nat) (arguments : List (Nat × Term))
 
 /-- A predicate of a parameter: a condition on its value, and a message (4.4). -/
 structure Predicate where
@@ -96,6 +95,64 @@ structure Result where
 structure Definition where
   parameters : List Parameter
   results : List Result
+
+/-- The term that reads the field with a label: a parameter, or else a result. -/
+def Definition.field (D : Definition) (label : Nat) : Option Term :=
+  match D.parameters.findIdx? (·.label = label) with
+  | some x => some (.parameter x)
+  | none => (D.results.findIdx? (·.label = label)).map .result
+
+structure Program where
+  definitions : List Definition
+  root : Nat
+
+/-! ## Values, instances and frames (3.1, 7.1) -/
+
+mutual
+
+inductive Value where
+  | boolean (b : Bool)
+  | number (q : ℚ)
+  | instance (i : Instance)
+
+/-- An instance, by how it is made: the root, or by an application in a frame. -/
+inductive Instance where
+  | root (definition : Nat)
+  | applied (caller : Frame) (definition name : Nat) (arguments : List (Nat × Term))
+
+/-- A frame: its instance, and the values of its variables. -/
+inductive Frame where
+  | mk (inst : Instance) (bound : List Value)
+
+end
+
+def Frame.inst : Frame → Instance
+  | .mk i _ => i
+
+def Frame.bound : Frame → List Value
+  | .mk _ ρ => ρ
+
+def Instance.definition : Instance → Nat
+  | .root f => f
+  | .applied _ f _ _ => f
+
+/-- The path of an instance (5.3). -/
+def Instance.path : Instance → Key
+  | .root _ => []
+  | .applied (.mk i _) _ n _ => i.path ++ [.application n]
+
+/-- The term that binds a parameter of an instance, with its frame. -/
+def Instance.argument : Instance → Nat → Option (Frame × Term)
+  | .root _, _ => none
+  | .applied caller _ _ arguments, x =>
+    (arguments.find? (·.1 = x)).map fun a => (caller, a.2)
+
+/-- The instance frame (7.1). -/
+def Instance.frame (i : Instance) : Frame := .mk i []
+
+inductive Outcome where
+  | value (v : Value)
+  | veto (r : Reason)
 
 /-- The values a request gives (7.2). -/
 abbrev Request := Key → Option Value
@@ -150,85 +207,113 @@ def check (refusal : Nat → Reason) (message : Nat) : Outcome → Outcome
   | o => o
 
 /-- The reason of a predicate that a value of the request refuses. -/
-def ofData (label : Nat) (message : Nat) : Reason := .invalidData [.label label] message
+def ofData (key : Key) (message : Nat) : Reason := .invalidData key message
 
 /-- The reason of a predicate that any other value refuses. -/
 def ofComputation (message : Nat) : Reason := .computation (.program message)
 
 /-! ## Evaluation (7) -/
 
-variable (D : Definition) (σ : Request)
+variable (P : Program) (σ : Request)
+
+/-- The definition of an instance. -/
+def Program.definitionOf (P : Program) (i : Instance) : Option Definition :=
+  P.definitions[i.definition]?
 
 mutual
 
-/-- The term has the outcome, where the variables have these values. -/
-inductive Evaluates : List Value → Term → Outcome → Prop
-  | boolean {ρ b} : Evaluates ρ (.boolean b) (.value (.boolean b))
-  | number {ρ q} : Evaluates ρ (.number q) (.value (.number q))
-  | binder {ρ k v} : ρ[k]? = some v → Evaluates ρ (.binder k) (.value v)
-  /-- 7.8: the request gives the value. -/
-  | given {ρ x p v os o} : D.parameters[x]? = some p → σ [.label p.label] = some v →
-      Checks (ofData p.label) v p.predicates os → Strict (fun _ => some (.value v)) os o →
-      Evaluates ρ (.parameter x) o
-  /-- 7.8: it does not, and there is a default, with a value. -/
-  | default {ρ x p t v os o} : D.parameters[x]? = some p → σ [.label p.label] = none →
-      p.default = some t → Evaluates [] t (.value v) → Checks ofComputation v p.predicates os →
-      Strict (fun _ => some (.value v)) os o → Evaluates ρ (.parameter x) o
-  /-- 7.8: it does not, and there is a default, without a value. -/
-  | noDefault {ρ x p t r} : D.parameters[x]? = some p → σ [.label p.label] = none →
-      p.default = some t → Evaluates [] t (.veto r) → Evaluates ρ (.parameter x) (.veto r)
-  /-- 7.8: there is no value. -/
-  | missing {ρ x p} : D.parameters[x]? = some p → σ [.label p.label] = none → p.default = none →
-      Evaluates ρ (.parameter x) (.veto (.missing {[.label p.label]}))
-  | result {ρ r q o} : D.results[r]? = some q → Evaluates [] q.body o → Evaluates ρ (.result r) o
-  | primitive {ρ op es os o} : Walks ρ es os → Strict (apply op) os o →
-      Evaluates ρ (.primitive op es) o
-  | junction {ρ β es os o} : Joins ρ β es os → Junction β os o → Evaluates ρ (.junction β es) o
-  | choose {ρ d bs o} : Chooses ρ bs.reverse d o → Evaluates ρ (.choose d bs) o
-  | user {ρ m} : Evaluates ρ (.veto .user m) (.veto (.user m))
-  | computation {ρ m} : Evaluates ρ (.veto .computation m) (.veto (.computation (.program m)))
-  | isValue {ρ e v} : Evaluates ρ e (.value v) → Evaluates ρ (.isVeto e) (.value (.boolean false))
-  | isVeto {ρ e r} : Evaluates ρ e (.veto r) → Evaluates ρ (.isVeto e) (.value (.boolean true))
+/-- In the frame, the term has the outcome. -/
+inductive Evaluates : Frame → Term → Outcome → Prop
+  | boolean {Φ b} : Evaluates Φ (.boolean b) (.value (.boolean b))
+  | number {Φ q} : Evaluates Φ (.number q) (.value (.number q))
+  | binder {Φ k v} : Φ.bound[k]? = some v → Evaluates Φ (.binder k) (.value v)
+  /-- 7.8: a parameter has the outcome of what gives it, refined. -/
+  | parameter {Φ D x p refusal o o'} : P.definitionOf Φ.inst = some D →
+      D.parameters[x]? = some p → Gives Φ.inst x p refusal o →
+      Refines Φ.inst refusal p.predicates o o' → Evaluates Φ (.parameter x) o'
+  | result {Φ D r q o} : P.definitionOf Φ.inst = some D → D.results[r]? = some q →
+      Evaluates Φ.inst.frame q.body o → Evaluates Φ (.result r) o
+  | primitive {Φ op es os o} : Walks Φ es os → Strict (apply op) os o →
+      Evaluates Φ (.primitive op es) o
+  | junction {Φ β es os o} : Joins Φ β es os → Junction β os o → Evaluates Φ (.junction β es) o
+  | choose {Φ d bs o} : Chooses Φ bs.reverse d o → Evaluates Φ (.choose d bs) o
+  | user {Φ m} : Evaluates Φ (.veto .user m) (.veto (.user m))
+  | computation {Φ m} : Evaluates Φ (.veto .computation m) (.veto (.computation (.program m)))
+  | isValue {Φ e v} : Evaluates Φ e (.value v) → Evaluates Φ (.isVeto e) (.value (.boolean false))
+  | isVeto {Φ e r} : Evaluates Φ e (.veto r) → Evaluates Φ (.isVeto e) (.value (.boolean true))
+  | self {Φ} : Evaluates Φ .self (.value (.instance Φ.inst))
+  /-- 7.9: a field of an instance, in its instance frame. -/
+  | project {Φ e label i D t o} : Evaluates Φ e (.value (.instance i)) →
+      P.definitionOf i = some D → D.field label = some t → Evaluates i.frame t o →
+      Evaluates Φ (.project e label) o
+  | noInstance {Φ e label r} : Evaluates Φ e (.veto r) → Evaluates Φ (.project e label) (.veto r)
+  /-- 7.9: an application is an instance, whatever its arguments are. -/
+  | apply {Φ f n arguments} : Evaluates Φ (.apply f n arguments)
+      (.value (.instance (.applied Φ f n arguments)))
+
+/-- 7.8: what gives a parameter of an instance its outcome, before its predicates, and the reason of
+a predicate that refuses it. -/
+inductive Gives : Instance → Nat → Parameter → (Nat → Reason) → Outcome → Prop
+  /-- An argument. -/
+  | argument {i x p caller t o} : i.argument x = some (caller, t) → Evaluates caller t o →
+      Gives i x p ofComputation o
+  /-- The request. -/
+  | request {i x p v} : i.argument x = none → σ (i.path ++ [.label p.label]) = some v →
+      Gives i x p (ofData (i.path ++ [.label p.label])) (.value v)
+  /-- The default. -/
+  | default {i x p t o} : i.argument x = none → σ (i.path ++ [.label p.label]) = none →
+      p.default = some t → Evaluates i.frame t o → Gives i x p ofComputation o
+  /-- Nothing. -/
+  | nothing {i x p} : i.argument x = none → σ (i.path ++ [.label p.label]) = none →
+      p.default = none →
+      Gives i x p ofComputation (.veto (.missing {i.path ++ [.label p.label]}))
+
+/-- 7.8: an outcome, refined by predicates. -/
+inductive Refines : Instance → (Nat → Reason) → List Predicate → Outcome → Outcome → Prop
+  | veto {i f cs r} : Refines i f cs (.veto r) (.veto r)
+  | value {i f cs v os o} : Checks i f v cs os → Strict (fun _ => some (.value v)) os o →
+      Refines i f cs (.value v) o
+
+/-- 7.8: the checks of a value that its predicates demand, as a strict operator demands them. -/
+inductive Checks : Instance → (Nat → Reason) → Value → List Predicate → List Outcome → Prop
+  | all {i f v} : Checks i f v [] []
+  | fails {i f v c cs o r} : Evaluates (.mk i [v]) c.condition o →
+      check f c.message o = .veto r → r.Hard → Checks i f v (c :: cs) [.veto r]
+  | holds {i f v c cs o w os} : Evaluates (.mk i [v]) c.condition o →
+      check f c.message o = .value w → Checks i f v cs os →
+      Checks i f v (c :: cs) (.value w :: os)
+  | waits {i f v c cs o K os} : Evaluates (.mk i [v]) c.condition o →
+      check f c.message o = .veto (.missing K) → Checks i f v cs os →
+      Checks i f v (c :: cs) (.veto (.missing K) :: os)
 
 /-- 7.4: the outcomes that a strict operator demands, up to the first veto that is not for missing
 data. -/
-inductive Walks : List Value → List Term → List Outcome → Prop
-  | done {ρ} : Walks ρ [] []
-  | hard {ρ e es r} : Evaluates ρ e (.veto r) → r.Hard → Walks ρ (e :: es) [.veto r]
-  | goes {ρ e es v os} : Evaluates ρ e (.value v) → Walks ρ es os →
-      Walks ρ (e :: es) (.value v :: os)
-  | lacks {ρ e es K os} : Evaluates ρ e (.veto (.missing K)) → Walks ρ es os →
-      Walks ρ (e :: es) (.veto (.missing K) :: os)
-
-/-- 7.8: the checks of a value that its predicates demand, as a strict operator demands them. -/
-inductive Checks : (Nat → Reason) → Value → List Predicate → List Outcome → Prop
-  | all {f v} : Checks f v [] []
-  | fails {f v c cs o r} : Evaluates [v] c.condition o → check f c.message o = .veto r → r.Hard →
-      Checks f v (c :: cs) [.veto r]
-  | holds {f v c cs o w os} : Evaluates [v] c.condition o → check f c.message o = .value w →
-      Checks f v cs os → Checks f v (c :: cs) (.value w :: os)
-  | waits {f v c cs o K os} : Evaluates [v] c.condition o →
-      check f c.message o = .veto (.missing K) → Checks f v cs os →
-      Checks f v (c :: cs) (.veto (.missing K) :: os)
+inductive Walks : Frame → List Term → List Outcome → Prop
+  | done {Φ} : Walks Φ [] []
+  | hard {Φ e es r} : Evaluates Φ e (.veto r) → r.Hard → Walks Φ (e :: es) [.veto r]
+  | goes {Φ e es v os} : Evaluates Φ e (.value v) → Walks Φ es os →
+      Walks Φ (e :: es) (.value v :: os)
+  | lacks {Φ e es K os} : Evaluates Φ e (.veto (.missing K)) → Walks Φ es os →
+      Walks Φ (e :: es) (.veto (.missing K) :: os)
 
 /-- 7.5: the outcomes that `and` or `or` demands, up to the first that absorbs. -/
-inductive Joins : List Value → Bool → List Term → List Outcome → Prop
-  | empty {ρ β} : Joins ρ β [] []
-  | absorbs {ρ β e es} : Evaluates ρ e (.value (.boolean β)) →
-      Joins ρ β (e :: es) [.value (.boolean β)]
-  | passes {ρ β e es os} : Evaluates ρ e (.value (.boolean !β)) → Joins ρ β es os →
-      Joins ρ β (e :: es) (.value (.boolean !β) :: os)
-  | vetoed {ρ β e es r os} : Evaluates ρ e (.veto r) → Joins ρ β es os →
-      Joins ρ β (e :: es) (.veto r :: os)
+inductive Joins : Frame → Bool → List Term → List Outcome → Prop
+  | empty {Φ β} : Joins Φ β [] []
+  | absorbs {Φ β e es} : Evaluates Φ e (.value (.boolean β)) →
+      Joins Φ β (e :: es) [.value (.boolean β)]
+  | passes {Φ β e es os} : Evaluates Φ e (.value (.boolean !β)) → Joins Φ β es os →
+      Joins Φ β (e :: es) (.value (.boolean !β) :: os)
+  | vetoed {Φ β e es r os} : Evaluates Φ e (.veto r) → Joins Φ β es os →
+      Joins Φ β (e :: es) (.veto r :: os)
 
 /-- 7.6: a choice among branches, the first of these that is true, or a default. -/
-inductive Chooses : List Value → List (Term × Term) → Term → Outcome → Prop
-  | otherwise {ρ d o} : Evaluates ρ d o → Chooses ρ [] d o
-  | yes {ρ c b bs d o} : Evaluates ρ c (.value (.boolean true)) → Evaluates ρ b o →
-      Chooses ρ ((c, b) :: bs) d o
-  | no {ρ c b bs d o} : Evaluates ρ c (.value (.boolean false)) → Chooses ρ bs d o →
-      Chooses ρ ((c, b) :: bs) d o
-  | refused {ρ c b bs d r} : Evaluates ρ c (.veto r) → Chooses ρ ((c, b) :: bs) d (.veto r)
+inductive Chooses : Frame → List (Term × Term) → Term → Outcome → Prop
+  | otherwise {Φ d o} : Evaluates Φ d o → Chooses Φ [] d o
+  | yes {Φ c b bs d o} : Evaluates Φ c (.value (.boolean true)) → Evaluates Φ b o →
+      Chooses Φ ((c, b) :: bs) d o
+  | no {Φ c b bs d o} : Evaluates Φ c (.value (.boolean false)) → Chooses Φ bs d o →
+      Chooses Φ ((c, b) :: bs) d o
+  | refused {Φ c b bs d r} : Evaluates Φ c (.veto r) → Chooses Φ ((c, b) :: bs) d (.veto r)
 
 end
 

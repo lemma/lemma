@@ -549,14 +549,6 @@ theorem OutcomeIs.extend {p : Program} {frames : List Frame} {k : Key} {o : Outc
 
 /-! ## Frames -/
 
-/-- The place that a frame is made for. -/
-def originPlace : Origin → Option Place
-  | .Root => none
-  | .Application pl => some pl
-  | .Predicate pl => some pl
-  | .Row pl _ => some pl
-  | .Element pl _ => some pl
-
 /-- What the variables of a scope are bound to, in an instance. -/
 structure VariablesOk (p : Program) (frames : List Frame) (depth inst : Nat) (vs : List Variable)
     (bounds : List Bound) : Prop where
@@ -609,6 +601,7 @@ structure FramesOk (p : Program) (request : Request) (frames : List Frame) : Pro
   root : IsRoot p frames
   each : ∀ (i : Nat) frame, frames[i]? = some frame → ∃ scope, FrameOk p frames i frame scope
   tree : FrameTree p request frames
+  formed : ∀ k : Usize, k.val < frames.length → Formed p frames k
 
 /-! ## The table -/
 

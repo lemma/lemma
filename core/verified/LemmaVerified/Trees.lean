@@ -73,4 +73,22 @@ structure FrameTree (p : Program) (request : Request) (frames : List Frame) : Pr
   own : ∀ (i : Nat) frame d, frames[i]? = some frame → scopeAt p frame = some (.Definition d) →
     ∃ definition, p.definitions.val[d.val]? = some definition ∧ frame.scope = definition.scope
 
+/-- The place that a frame is made for. -/
+def originPlace : Origin → Option Place
+  | .Root => none
+  | .Application pl => some pl
+  | .Predicate pl => some pl
+  | .Row pl _ => some pl
+  | .Element pl _ => some pl
+
+/-- A frame is one of the root, of an instance, of predicates or of an element. -/
+inductive Formed (p : Program) (frames : List Frame) : Usize → Prop
+  | root : Formed p frames 0#usize
+  | providers {k i d origin outer part} : IsInstance p frames i d origin outer part →
+      i.val = k.val + 1 → Formed p frames k
+  | instance' {i d origin outer part} : IsInstance p frames i d origin outer part →
+      Formed p frames i
+  | predicate {k place scope v} : IsPredicate frames k place scope v → Formed p frames k
+  | element {k place j scope e} : IsElement frames k place j scope e → Formed p frames k
+
 end Lemma.Proofs

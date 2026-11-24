@@ -294,10 +294,21 @@ theorem FrameTree.add (h : FrameTree p request frames) {more : List Frame}
     · exact hown f (List.mem_of_getElem? hj) d hd
 
 /-- More frames, each of which is as frames are. -/
+theorem Formed.extend {k : Usize} (more : List Frame) (h : Formed p frames k) :
+    Formed p (frames ++ more) k := by
+  cases h with
+  | root => exact .root
+  | providers h hi => exact .providers (instance_extend more h) hi
+  | instance' h => exact .instance' (instance_extend more h)
+  | predicate h => exact .predicate (predicate_extend more h)
+  | element h => exact .element (element_extend more h)
+
 theorem FramesOk.add (h : FramesOk p request frames) {more : List Frame}
     (heach : ∀ (j : Nat) f, more[j]? = some f →
       ∃ scope, FrameOk p (frames ++ more) (frames.length + j) f scope)
-    (htree : FrameTree p request (frames ++ more)) : FramesOk p request (frames ++ more) where
+    (htree : FrameTree p request (frames ++ more))
+    (hformed : ∀ k : Usize, frames.length ≤ k.val → k.val < (frames ++ more).length →
+      Formed p (frames ++ more) k) : FramesOk p request (frames ++ more) where
   root := root_extend more h.root
   each i f hi := by
     rcases get_append hi with hi | ⟨j, rfl, hj⟩
@@ -305,6 +316,10 @@ theorem FramesOk.add (h : FramesOk p request frames) {more : List Frame}
       exact ⟨scope, hs.extend more⟩
     · exact heach j f hj
   tree := htree
+  formed k hk := by
+    rcases Nat.lt_or_ge k.val frames.length with hl | hl
+    · exact (h.formed k hl).extend more
+    · exact hformed k hl hk
 
 theorem Bounded.mono {U U' : Universe} {l : List Place} (hu : U ⊆ U') (h : Bounded U l) :
     Bounded U' l := ⟨h.ascending, fun k hk => hu (h.mem k hk)⟩
@@ -613,10 +628,20 @@ theorem Making.tree (hp : ∀ site, failing p site = none) (htree : FrameTree p 
       subst hd'
       exact ⟨definition, hm.definitionIs, hgS⟩
 
+theorem Pair.isInstance {i : Usize} (hd : p.definitions.val[d.val]? = some definition)
+    (hk : k.val = frames.length) (hpair : Pair definition origin outer part depth f g k i) :
+    IsInstance p (frames ++ [f, g]) i d origin outer part := by
+  refine ⟨definition, k, f, g, hd, hpair.next, ?_, ?_, hpair.fScope, hpair.gScope, hpair.fInstance,
+    hpair.gInstance, hpair.fOrigin, hpair.gOrigin, hpair.fPart, hpair.gPart, hpair.fImplicits,
+    hpair.gImplicits, hpair.fVariables, hpair.gVariables⟩
+  · rw [hk, List.getElem?_append_right (by omega)]; simp
+  · rw [hpair.next, hk, List.getElem?_append_right (by omega)]; simp
+
 /-- The frames with those of an instance, when each frame is as frames are. -/
 theorem Making.ok (hp : ∀ site, failing p site = none)
     (heach : ∀ (i : Nat) frame, frames[i]? = some frame → ∃ scope, FrameOk p frames i frame scope)
     (htree : FrameTree p request frames)
+    (hformed : ∀ k : Usize, k.val < frames.length → Formed p frames k)
     (hm : Making p request frames d definition origin outer part depth) {i : Usize}
     (hk : k.val = frames.length) (hpair : Pair definition origin outer part depth f g k i)
     (hroot : IsRoot p (frames ++ [f, g])) : FramesOk p request (frames ++ [f, g]) := by
@@ -632,7 +657,18 @@ theorem Making.ok (hp : ∀ site, failing p site = none)
   have hinner := houter.bind hfk hpair.fScope hps hpr hpt.2.2
   have tree := hm.tree hp htree hpair.fScope hpair.gScope hpair.fOrigin hpair.gOrigin hpair.fPart
     hpair.gPart
-  refine ⟨hroot, ?_, tree⟩
+  have hinst := hpair.isInstance hm.definitionIs hk
+  refine ⟨hroot, ?_, tree, ?_⟩
+  swap
+  · intro k' hk'
+    rcases Nat.lt_or_ge k'.val frames.length with hl | hl
+    · exact (hformed k' hl).extend _
+    · have hn := hpair.next
+      simp only [List.length_append, List.length_cons, List.length_nil] at hk'
+      rcases Nat.lt_or_ge k'.val (frames.length + 1) with hl' | hl'
+      · exact .providers hinst (by omega)
+      · obtain rfl : k' = i := by scalar_tac
+        exact .instance' hinst
   intro j frame hj
   rcases get_two hj with hj | ⟨hj', rfl⟩ | ⟨hj', rfl⟩
   · obtain ⟨scope, h⟩ := heach j frame hj
@@ -709,15 +745,6 @@ theorem Making.ok (hp : ∀ site, failing p site = none)
       · rw [hpair.gOrigin] at ho
         rw [hpair.gDepth]
         exact hm.root ho
-
-theorem Pair.isInstance {i : Usize} (hd : p.definitions.val[d.val]? = some definition)
-    (hk : k.val = frames.length) (hpair : Pair definition origin outer part depth f g k i) :
-    IsInstance p (frames ++ [f, g]) i d origin outer part := by
-  refine ⟨definition, k, f, g, hd, hpair.next, ?_, ?_, hpair.fScope, hpair.gScope, hpair.fInstance,
-    hpair.gInstance, hpair.fOrigin, hpair.gOrigin, hpair.fPart, hpair.gPart, hpair.fImplicits,
-    hpair.gImplicits, hpair.fVariables, hpair.gVariables⟩
-  · rw [hk, List.getElem?_append_right (by omega)]; simp
-  · rw [hpair.next, hk, List.getElem?_append_right (by omega)]; simp
 
 end
 

@@ -10,29 +10,11 @@ open answers programs planning Rules
 
 /-! ## Answers with the frames they make -/
 
-/-- The place that a frame is made for. -/
-def madeFor : Origin → Option Place
-  | .Root => none
-  | .Application pl => some pl
-  | .Predicate pl => some pl
-  | .Row pl _ => some pl
-  | .Element pl _ => some pl
-
-/-- A frame is one of the root, of an instance, of predicates or of an element. -/
-inductive Formed (p : Program) (frames : List Frame) : Usize → Prop
-  | root : Formed p frames 0#usize
-  | providers {k i d origin outer part} : IsInstance p frames i d origin outer part →
-      i.val = k.val + 1 → Formed p frames k
-  | instance' {i d origin outer part} : IsInstance p frames i d origin outer part →
-      Formed p frames i
-  | predicate {k place scope v} : IsPredicate frames k place scope v → Formed p frames k
-  | element {k place j scope e} : IsElement frames k place j scope e → Formed p frames k
-
 /-- An answer whose frames are each made in one way, for a place that has an entry. -/
 structure Good (p : Program) (request : Request) (answer : Answer) : Prop where
   isAnswer : IsAnswer p request answer
   tree : FrameTree p request answer.frames.val
-  made : ∀ (i : Nat) f pl, answer.frames.val[i]? = some f → madeFor f.origin = some pl →
+  made : ∀ (i : Nat) f pl, answer.frames.val[i]? = some f → originPlace f.origin = some pl →
     ∃ e ∈ answer.entries.val, e.place = pl
   formed : ∀ k : Usize, k.val < answer.frames.val.length → Formed p answer.frames.val k
 

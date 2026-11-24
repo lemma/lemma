@@ -137,6 +137,39 @@ def IsNext (p : Program) (entries : List Entry) (ds : List Dep) (s : calendar.Da
 /-- A request at another instant. -/
 def atInstant (request : Request) (s : calendar.Date) : Request := { request with instant := s }
 
+/-! ## Segments -/
+
+/-- 10.4: the first segments of the period that ends at a date, and where the next one starts. -/
+inductive Chain (p : Program) (request : Request) (upTo : calendar.Date) :
+    List sweeps.Segment → Option calendar.Date → Prop
+  | empty : Proofs.Calendar.instant upTo ≤ Proofs.Calendar.instant request.instant →
+      Chain p request upTo [] none
+  | start : Proofs.Calendar.instant request.instant < Proofs.Calendar.instant upTo →
+      Chain p request upTo [] (some request.instant)
+  | more {segments s answer ds next} : Chain p request upTo segments (some s) →
+      IsSweep p (atInstant request s) answer → AreDeps p answer.entries.val ds →
+      NoClock answer ds → IsNext p answer.entries.val ds s next →
+      Chain p request upTo (segments ++ [⟨s, answer⟩])
+        (next.filter fun d => Proofs.Calendar.instant d < Proofs.Calendar.instant upTo)
+
+/-- 10.4: the segments of the period from the request's instant to a date, or why there are none. -/
+def IsChangePoints (p : Program) (limits : Limits) (request : Request) (upTo : calendar.Date) :
+    sweeps.ChangePoints → Prop
+  | .Segments segments => Proofs.Calendar.ValidDate upTo ∧
+      segments.val.length ≤ limits.segments.val ∧ Chain p request upTo segments.val none
+  | .Refused .Until => ¬ Proofs.Calendar.ValidDate upTo
+  | .Refused .TooMany => Proofs.Calendar.ValidDate upTo ∧ ∃ segments s,
+      Chain p request upTo segments (some s) ∧ segments.length = limits.segments.val
+  | .Refused .Continuous => Proofs.Calendar.ValidDate upTo ∧ ∃ segments s answer,
+      Chain p request upTo segments (some s) ∧ segments.length < limits.segments.val ∧
+      IsSweep p (atInstant request s) answer ∧
+      ∀ ds, AreDeps p answer.entries.val ds → ¬ NoClock answer ds
+
+/-- 10.4: `change_points` always answers a plan, an accepted request and a date. -/
+def SweepLaw : Prop := ∀ p limits plan request upTo,
+  planning.plan p limits = ok (.Accepted plan) → intake.intake plan request = ok .Accepted →
+  ∃ r, sweeps.change_points plan request upTo = ok r ∧ IsChangePoints p limits request upTo r
+
 /-- 12, theorem 8: between two change points, nothing changes but the instant itself. -/
 def NothingChanges : Prop := ∀ (p : Program) (request : Request) (answer : Answer) (ds : List Dep)
     (next : Option calendar.Date) (s : calendar.Date),

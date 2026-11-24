@@ -143,37 +143,37 @@ variable {p : Program} {request request' : Request} {F F' : List Frame}
 
 /-- A frame is made in a frame before it. -/
 theorem origin_before (h : FrameTree p request F) {i : Nat} {f : Frame} {pl : Place}
-    (hi : F[i]? = some f) (hm : madeFor f.origin = some pl) : pl.frame.val < i := by
+    (hi : F[i]? = some f) (hm : originPlace f.origin = some pl) : pl.frame.val < i := by
   obtain ⟨scope, hs⟩ := h.hasScope hi
   have made : ∀ d, IsMade p request F i d f.origin f.part → pl.frame.val < i := by
     intro d h
     cases ho : f.origin with
-    | Root => rw [ho] at hm; simp [madeFor] at hm
+    | Root => rw [ho] at hm; simp [originPlace] at hm
     | Application place =>
       rw [ho] at hm h
-      obtain rfl : place = pl := by simpa [madeFor] using hm
+      obtain rfl : place = pl := by simpa [originPlace] using hm
       obtain ⟨_, _, _, _, _, _, _, hlt, _⟩ := h
       exact hlt
     | Row place j =>
       rw [ho] at hm h
-      obtain rfl : place = pl := by simpa [madeFor] using hm
+      obtain rfl : place = pl := by simpa [originPlace] using hm
       obtain ⟨_, _, _, _, _, _, _, _, hlt, _⟩ := h
       exact hlt
     | Predicate place => rw [ho] at h; exact h.elim
     | Element place j => rw [ho] at h; exact h.elim
   cases scope with
-  | Root => rw [(h.atRoot hi hs).1] at hm; simp [madeFor] at hm
+  | Root => rw [(h.atRoot hi hs).1] at hm; simp [originPlace] at hm
   | Definition d => exact made d (h.atDefinition hi hs)
   | Provider d => exact made d (h.atProvider hi hs).1
   | Predicate d x =>
     obtain ⟨place, _, _, _, ho, _, hlt, _⟩ := h.atPredicate hi hs
     rw [ho] at hm
-    obtain rfl : place = pl := by simpa [madeFor] using hm
+    obtain rfl : place = pl := by simpa [originPlace] using hm
     exact hlt
   | Body e d =>
     obtain ⟨place, j, _, _, _, _, ho, _, _, hlt, _⟩ := h.atBody hi hs
     rw [ho] at hm
-    obtain rfl : place = pl := by simpa [madeFor] using hm
+    obtain rfl : place = pl := by simpa [originPlace] using hm
     exact hlt
 
 /-- A frame is the same as one frame of the second answer. -/
@@ -186,8 +186,8 @@ theorem Same.right (h : FrameTree p request F) (h' : FrameTree p request' F') {i
     obtain ⟨hs, ho, -⟩ := hi.elim hf hf'
     obtain ⟨hs2, ho2, -⟩ := hj.elim hf hg'
     refine h'.once i' j' f' g' hf' hg' (hs.symm.trans hs2) ?_
-    have hlt : ∀ pl, madeFor f.origin = some pl → pl.frame.val < i := fun _ => origin_before h hf
-    have hp : ∀ {pl q q' : Place}, madeFor f.origin = some pl → pl.term = q.term →
+    have hlt : ∀ pl, originPlace f.origin = some pl → pl.frame.val < i := fun _ => origin_before h hf
+    have hp : ∀ {pl q q' : Place}, originPlace f.origin = some pl → pl.term = q.term →
         pl.term = q'.term → Same F F' pl.frame.val q.frame.val →
         Same F F' pl.frame.val q'.frame.val → q = q' := by
       intro pl q q' hm ht ht' hq hq'
@@ -370,7 +370,7 @@ theorem parameter_scoped (hp : ∀ site, failing p site = none) {d x : Usize}
 
 /-- The place that a frame is made for has an entry, which its rule gives. -/
 theorem Good.entry (h : Good p request A) {i : Nat} {f : Frame} {pl : Place}
-    (hi : A.frames.val[i]? = some f) (hm : madeFor f.origin = some pl) :
+    (hi : A.frames.val[i]? = some f) (hm : originPlace f.origin = some pl) :
     ∃ e ∈ A.entries.val, e.place = pl ∧ ∃ node caller reads,
       p.terms.val[pl.term.val]? = some node ∧ A.frames.val[pl.frame.val]? = some caller ∧
       caller.scope = node.scope ∧ readPlaces A.entries.val e.reads.val =
@@ -784,7 +784,7 @@ theorem same_originates (hx : Extends p owners' φ request request')
     {origin origin' : Origin} {outer outer' : List Binding} {part part' : Option Usize}
     (h : Originates p request F d origin outer part)
     (h' : Originates p request' F' d' origin' outer' part') (ho : SameOrigin F F' origin origin')
-    (callers : ∀ pl pl' c c', madeFor origin = some pl → madeFor origin' = some pl' →
+    (callers : ∀ pl pl' c c', originPlace origin = some pl → originPlace origin' = some pl' →
       F[pl.frame.val]? = some c → F'[pl'.frame.val]? = some c' → SameHeld p request φ F F' c c') :
     List.Forall₂ (SameBinding F F') outer outer' ∧ SamePart φ request part part' := by
   cases h with
@@ -841,14 +841,14 @@ theorem Same.holds (hp : ∀ site, failing p site = none) (ho' : OwnersOk p rows
     obtain ⟨hs, ho, -⟩ := hi.elim hf hf'
     obtain ⟨scope, hat⟩ := h.tree.hasScope hf
     have hat' : scopeAt p f' = some scope := by rw [scopeAt, ← hs]; exact hat
-    have callers : ∀ pl pl' c c', madeFor f.origin = some pl → madeFor f'.origin = some pl' →
+    have callers : ∀ pl pl' c c', originPlace f.origin = some pl → originPlace f'.origin = some pl' →
         A.frames.val[pl.frame.val]? = some c → A'.frames.val[pl'.frame.val]? = some c' →
         SameHeld p request φ A.frames.val A'.frames.val c c' := by
       intro pl pl' c c' hm hm' hc hc'
       refine ih _ (origin_before h.tree hf hm) (i' := pl'.frame.val) ?_ hc hc'
       generalize f.origin = o at ho hm
       generalize f'.origin = o' at ho hm'
-      cases ho <;> simp only [madeFor, Option.some.injEq, reduceCtorEq] at hm hm' <;>
+      cases ho <;> simp only [originPlace, Option.some.injEq, reduceCtorEq] at hm hm' <;>
         (subst hm hm'; assumption)
     have instance' : ∀ d, (scopeAt p f = some (.Definition d) ∨
         scopeAt p f = some (.Provider d)) →

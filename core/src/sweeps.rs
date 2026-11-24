@@ -1,7 +1,7 @@
 //! Change points (`CORE.md` 10.4).
 
 use crate::answers::{Answer, Element, End, Entry, Item, Outcome, Place, Read, Value};
-use crate::calendar::{shift_micros, span_micros, Date};
+use crate::calendar::{is_valid_date, shift_micros, span_micros, Date};
 use crate::checking::{field_count, field_term};
 use crate::dates::compare_dates;
 use crate::evaluation::{definition_at, evaluate};
@@ -555,6 +555,8 @@ pub enum Refusal {
     Continuous,
     /// There are more segments than the limit.
     TooMany,
+    /// The end of the period is no date.
+    Until,
 }
 
 /// The segments of a period so far, and where the next one starts.
@@ -643,8 +645,7 @@ fn result(all: Segments) -> ChangePoints {
     }
 }
 
-/// The segments of the period from the request's instant to a date in its offset (10.4).
-pub fn change_points(plan: &Plan, request: Request, until: Date) -> ChangePoints {
+fn segments_until(plan: &Plan, request: Request, until: Date) -> ChangePoints {
     let mut all = Segments {
         running: is_less(compare_dates(request.instant, until)),
         request,
@@ -655,4 +656,13 @@ pub fn change_points(plan: &Plan, request: Request, until: Date) -> ChangePoints
         all = next_segment(plan, until, all);
     }
     result(all)
+}
+
+/// The segments of the period from the request's instant to a date (10.4).
+pub fn change_points(plan: &Plan, request: Request, until: Date) -> ChangePoints {
+    if is_valid_date(until) {
+        segments_until(plan, request, until)
+    } else {
+        ChangePoints::Refused(Refusal::Until)
+    }
 }

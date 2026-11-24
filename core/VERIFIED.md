@@ -26,12 +26,12 @@ So a program that plans always runs: no request that intake accepts makes the ev
 | 0 | Answering | `plan_law`, `intake_law`, `eval_law`, `sweep_law` |
 | 1 | Type soundness | `AnswerOf.typed`, `AnswerOf.frames_typed`, `AnswerOf.place_valid`; owners: `AnswerOf.unowned`, `owned_by`, `element_owned_by`, `place_element_owned_by`, `keep_owner`; scales: `quantity_scales`, `magnitude_scales`, `given_scales`, `magnitude_found` |
 | 2 | The answer exists, and nothing else is evaluated | `sweep_exists`, `segment_exists`, `eval_law`, `eval_needed`, `eval_reached`, `sweep_reached` |
-| 3 | Determinism | `Determinism.determinism` |
+| 3 | Determinism | `Determinism.determinism`; the swept places: `swept_agree` |
 | 4 | Veto provenance | `Provenance.veto_source`, `AnswerOf.missing`, `AnswerOf.named`, `AnswerOf.required`, `results_required`, `swept_required` |
 | 5 | Explanation faithfulness | `Explanation.rule_demand`, `AnswerOf.explained` |
 | 6 | Dimension soundness | `AnswerOf.one_family`, `AnswerOf.range_family` |
 | 7 | Stability | `Stability.stability`, `AnswerOf.stable`; open and asked keys: `AnswerOf.keys`, `open_required`, `results_open`, `swept_open` |
-| 8 | Change points | `sweep_law`, `Constancy.nothing_changes` |
+| 8 | Change points | `sweep_law`, `Constancy.nothing_changes`; on the functions: `intake_atInstant`, `nothing_changes_between` (`sweep`), `results_between` (`eval`) |
 | 9 | Arithmetic | the rational, rounding, calendar and text primitives in the laws of their functions (`Rationals.lean`, `Orders.lean`, `Calendar*.lean`, `Dates.lean`); `sqrt_approximates` to `power_approximates` (`Approximations.lean`), on the irrationality facts of `Irrational.lean` |
 
 ## Trusted without proof

@@ -2,6 +2,7 @@ import LemmaVerified.Answers
 import LemmaVerified.ApproximatePower
 import LemmaVerified.Approximations
 import LemmaVerified.CalendarMonths
+import LemmaVerified.ChangePoints
 import LemmaVerified.Constancy
 import LemmaVerified.Determinism
 import LemmaVerified.Explanation
@@ -65,6 +66,10 @@ open Lemma
 #print axioms Proofs.exp_approximates
 #print axioms Proofs.power_approximates
 #print axioms Proofs.Constancy.nothing_changes
+#print axioms Proofs.swept_agree
+#print axioms Proofs.intake_atInstant
+#print axioms Proofs.nothing_changes_between
+#print axioms Proofs.results_between
 #print axioms Proofs.Explanation.rule_demand
 #print axioms Proofs.Explanation.explanation_faithful
 #print axioms Provenance.veto_source

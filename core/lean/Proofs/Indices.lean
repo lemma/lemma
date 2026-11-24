@@ -709,8 +709,9 @@ theorem entry_spec {p : Program} {frames : List Frame} (vs : Slice Value) {row :
     {rest : List Value} (hvs : vs.val = .Item (.Instance row) :: rest) {T : IndexType}
     (hlen : 1 ≤ T.length.val) (hrow : ∃ frame d, frames[row.val]? = some frame ∧
       scopeAt p frame = some (.Definition d) ∧ d ∈ T.definitions.val) (hk : Keys rest T.key.val) :
-    indices.entry vs ⦃ o => ∃ x : answers.Index, o = .Value (.Item (.Index x)) ∧
-      IndexIs p frames x T ∧ applyIndex .Entry (vs.val.map val) = some (out o) ⦄ := by
+    indices.entry vs ⦃ o => applyIndex .Entry (vs.val.map val) = some (out o) ∧
+      (o = .Veto (.Computation .EmptyKey) ∨ ∃ x : answers.Index, o = .Value (.Item (.Index x)) ∧
+        IndexIs p frames x T) ⦄ := by
   unfold indices.entry
   have h0 : 0 < vs.val.length := by rw [hvs]; simp
   step as ⟨v, hv⟩
@@ -730,11 +731,9 @@ theorem entry_spec {p : Program} {frames : List Frame} (vs : Slice Value) {row :
   step with hn as ⟨b, hb⟩
   rw [deref_val] at hb
   split_ifs with hbt
-  · simp only [indices.index_item, spec_ok]
-    refine ⟨_, rfl, ?_, ?_⟩
-    · exact ⟨by simp, by simp, by simp, by simp, by simp [Unordered], by simp [Distinct], by simp⟩
-    · rw [happ, entryOut, ite_eq_left (hb.mp hbt)]
-      rfl
+  · unfold primitives.veto
+    rw [spec_ok, happ, entryOut, ite_eq_left (hb.mp hbt)]
+    exact ⟨rfl, .inl rfl⟩
   · have hne : ¬ ∃ v ∈ keyVal key.val, EmptyRange v := fun h => hbt (hb.mpr h)
     have hkeyed : IsKey key.val T.key.val := loose_keyed hloose hne
     unfold indices.with_entry indices.with_position
@@ -743,7 +742,9 @@ theorem entry_spec {p : Program} {frames : List Frame} (vs : Slice Value) {row :
     have hes : es.val = [⟨row, key⟩] := by simpa using hes
     have horder : order.val = [0#usize] := by simpa using horder
     simp only [indices.index_item, spec_ok]
-    refine ⟨_, rfl, ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩
+    refine ⟨?_, .inr ⟨_, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
+    · rw [happ, entryOut, ite_eq_right hne]
+      simp [out, val, item, hes, entryVal]
     · simpa [hes] using hlen
     · intro e he
       rw [hes, List.mem_singleton] at he
@@ -763,8 +764,6 @@ theorem entry_spec {p : Program} {frames : List Frame} (vs : Slice Value) {row :
       simp at hab
     · simp [hes, Distinct]
     · simp [horder]
-    · rw [happ, entryOut, ite_eq_right hne]
-      simp [out, val, item, hes, entryVal]
 
 /-! ## The entries of indices -/
 

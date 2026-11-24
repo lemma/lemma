@@ -114,6 +114,8 @@ pub enum Message {
     ScaleNotPositive,
     /// "duplicate key" (7.10).
     DuplicateKey,
+    /// "the key contains no value" (7.10).
+    EmptyKey,
     /// "the values have no ordering" (3.4).
     NoOrdering,
     /// "the seconds are not a whole number of microseconds" (8.4).

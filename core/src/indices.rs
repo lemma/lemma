@@ -302,7 +302,7 @@ fn empty_at(key: &[KeyItem], i: usize) -> bool {
     is_empty_part(&key[i])
 }
 
-/// Some range of the key contains no value, so it matches nothing.
+/// Some range of the key contains no value, so the key would match nothing.
 fn matches_nothing(key: &[KeyItem]) -> bool {
     let mut any = false;
     let mut i = 0;
@@ -329,7 +329,7 @@ fn index_item(entries: Vec<KeyEntry>, order: Vec<usize>) -> Outcome {
 
 fn entry_of(row: usize, key: Vec<KeyItem>) -> Outcome {
     if matches_nothing(&key) {
-        index_item(Vec::new(), Vec::new())
+        veto(Message::EmptyKey)
     } else {
         index_item(
             with_entry(Vec::new(), KeyEntry { row, key }),

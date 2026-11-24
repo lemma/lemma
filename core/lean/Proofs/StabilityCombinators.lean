@@ -1410,7 +1410,7 @@ theorem entryOut_same {i i' : Usize} (key : List Val) (h : Same F F' i.val i'.va
     SameOut F F' (entryOut i key) (entryOut i' key) := by
   unfold entryOut
   split_ifs
-  · exact .value (.index .nil)
+  · exact .veto .computation
   · exact .value (.index (.cons h .nil))
 
 theorem lookupOut_same {es es' : List (Usize × List Val)} (vs : List Val)

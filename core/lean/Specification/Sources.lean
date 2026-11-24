@@ -27,6 +27,7 @@ def messages : Operator → List Message
   | .Range => [.NoOrdering]
   | .Member => [.NoOrdering]
   | .Top => [.CountNotWhole]
+  | .Entry => [.EmptyKey]
   | .Lookup => [.NoOrdering, .NoMatch]
   | .Sqrt => [.BeyondExact, .OutsideDomain, .DivisionByZero, .NotDecided]
   | .Sin => [.BeyondExact, .OutsideDomain, .DivisionByZero, .NotDecided]

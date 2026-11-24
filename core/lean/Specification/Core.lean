@@ -717,9 +717,9 @@ def Conflict (a b : List Val) : Prop := ∃ vs, KeyMatches a vs ∧ KeyMatches b
 def EmptyRange (v : Val) : Prop := ∃ a b, v = .range a b ∧ compareVals a b = some .eq
 
 open Classical in
-/-- 7.10: the index of one instance. A key with a range that contains no value matches nothing. -/
+/-- 7.10: the index of one instance. A key always contains a value. -/
 noncomputable def entryOut (row : Usize) (key : List Val) : Out :=
-  .value (.index (if ∃ v ∈ key, EmptyRange v then [] else [(row, key)]))
+  if ∃ v ∈ key, EmptyRange v then .veto (.computation .EmptyKey) else .value (.index [(row, key)])
 
 /-- The entries of an index. -/
 def entriesOf : Val → List (Usize × List Val)

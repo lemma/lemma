@@ -82,6 +82,7 @@ r   ::= missing(K)               K a non-empty set of request keys
   - "the list is empty": an occurrence of `product`, `first` or `last` of an empty list (7.10);
   - "the count is not a whole number": an occurrence of `top` with a count that is not a whole number of at least zero (7.10);
   - "no element matches": an occurrence of `find` with no matching element, or of `lookup` with no matching entry (7.10);
+  - "the key contains no value": an occurrence of `entry` with a range that contains no value (7.10);
   - "duplicate key": an occurrence of `index` with entries that are not distinct (7.10);
   - the predicate's message: an occurrence of a parameter read whose refinement predicate is false for a value bound by an argument, a literal argument, a default term or the empty-list reading (7.8);
   - its message `m`: an occurrence of the term `veto(computation, m, T)` (7.7).
@@ -609,7 +610,7 @@ Every other list operator first demands its list `e`. If it is `val(list(ℓ₁ 
 
 **Keys.** A part of a key **matches** a scalar or a boolean of its type: a range when it contains it (7.12), and any other part when it is equal to it (8.1). A key matches values when every part matches its value. Two keys **conflict** when there are values that match both: without a range when they are equal, and with one when their other parts are equal and their ranges have a common value. Two keys have an ordering when their ranges do (3.4): the ends are comparable. Entries are **distinct** when no two of them conflict.
 
-- `entry(e, ē)`: strict over `e` and `ē`. With `inst(i)` and the values `v̄`: the index of the one entry `i` with the key `v̄`; or, when a range of `v̄` contains no value, an index without entries: the key matches nothing.
+- `entry(e, ē)`: strict over `e` and `ē`. With `inst(i)` and the values `v̄`: the index of the one entry `i` with the key `v̄`; when a range of `v̄` contains no value, `computation("the key contains no value")`. So every key of an index matches some values, and every row of a list is in its index.
 - `unique(e, y. e')`: strict over the bodies `e'` in `Φ₁ … Φₙ`, which are indices; their entries, in order, are the entries of the operator. When some two of their keys have no ordering, `computation("the values have no ordering")`; otherwise whether the entries are distinct.
 - `index(e, y. e')`: as `unique`, with the index of all the entries when they are distinct, and `computation("duplicate key")` otherwise.
 - `lookup(e, ē)`: strict over `e` and `ē`. When some key of the index and the values have no ordering, `computation("the values have no ordering")`; otherwise the instance of the entry whose key matches the values, or `computation("no element matches")` when there is none.

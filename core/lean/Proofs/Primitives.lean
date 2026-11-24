@@ -1552,10 +1552,13 @@ theorem primitive_outcome (U : Universe) {p : Program} {frames : List Frame} {ke
           have := forall₂_map_base (Q := id) hv hk fun h h' => keyOf_part h h'
           simpa using this
         refine spec_mono (entry_spec s hs' h1 ⟨frame, d, hframe, hsc, hd⟩ hkeys) ?_
-        rintro o ⟨y, rfl, hy, happ⟩
-        refine ⟨fun ks hks => by simp at hks, fun v hv => ?_, applyBases_of hplain ?_⟩
-        · cases hv
-          exact .item hT.1 (by rw [hT.2]; exact .index hy)
+        rintro o ⟨happ, ho⟩
+        refine ⟨?_, fun v hv => ?_, applyBases_of hplain ?_⟩
+        · rcases ho with rfl | ⟨y, rfl, -⟩ <;> exact fun ks hks => by simp at hks
+        · rcases ho with rfl | ⟨y, rfl, hy⟩
+          · simp at hv
+          · cases hv
+            exact .item hT.1 (by rw [hT.2]; exact .index hy)
         · rw [← hvs, ← hs]
           exact apply_index (by simp [Unindexed]) happ
       | _ h => simp [baseKind] at h

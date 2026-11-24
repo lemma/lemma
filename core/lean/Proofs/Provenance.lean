@@ -198,7 +198,10 @@ theorem applyIndex_says {op : Operator} {vs : List Val} {o : Out}
   unfold applyIndex at h
   split at h
   · obtain ⟨key, -, rfl⟩ := Option.map_eq_some_iff.mp h
-    exact .value
+    unfold entryOut
+    split_ifs
+    · exact .veto (by simp [messages])
+    · exact .value
   · obtain ⟨key, -, rfl⟩ := Option.map_eq_some_iff.mp h
     unfold lookupOut
     split_ifs

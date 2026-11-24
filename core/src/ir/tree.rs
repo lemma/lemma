@@ -12,12 +12,13 @@ pub struct Term {
     pub form: Form,
 }
 
-/// An application (5.3): of a definition, with a name and the parameters that its parts bind, which
-/// ascend. The names of the applications of a definition count up, in the order of its terms.
+/// An application (5.3): of a definition, with a name, the parameters that its first parts bind and
+/// the implicit parameters that the others bind, which both ascend. The names of the applications of a definition count up, in the order of its terms.
 pub struct Application {
     pub definition: usize,
     pub name: usize,
     pub parameters: Vec<usize>,
+    pub implicits: Vec<usize>,
 }
 
 /// What a term is, with the number of its parts where that differs (5.2).
@@ -40,9 +41,11 @@ pub enum Form {
     Probe,
     /// The instance of the frame.
     Own,
+    /// A read of an implicit parameter.
+    Implicit(usize),
     /// A field of one operand, an instance of one of the definitions, which ascend.
     Project(usize, Vec<usize>),
-    /// Of the terms that bind parameters.
+    /// Of the terms that bind parameters, and then those that bind implicit parameters.
     Apply(Application),
 }
 
@@ -67,15 +70,31 @@ pub struct Outlet {
     pub body: Vec<Term>,
 }
 
-/// A definition (5.1). Its terms are those of its parameters, a default before the predicates, and
-/// then those of its results.
+/// A binding of an implicit parameter to a term (5.4).
+pub struct Provider {
+    pub implicit: usize,
+    pub term: Vec<Term>,
+}
+
+/// A definition (5.1). Its terms are those of its parameters, a default before the predicates, then
+/// those of its results, and then its providers, which ascend by implicit.
 pub struct Definition {
     pub parameters: Vec<Parameter>,
     pub outlets: Vec<Outlet>,
+    pub providers: Vec<Provider>,
+}
+
+/// An implicit parameter (5.1), with its root binding.
+pub struct Implicit {
+    pub declared: Ty,
+    /// No provider binds it (6.1).
+    pub fixed: bool,
+    pub root: Vec<Term>,
 }
 
 /// A program (5.1). An application is of a definition listed before the one it is in.
 pub struct Program {
+    pub implicits: Vec<Implicit>,
     pub definitions: Vec<Definition>,
     pub root: usize,
 }

@@ -43,30 +43,30 @@ The theorem of `number`: what it returns is what the tree is written as (`Specif
 
 ## Done
 
-Booleans, numbers, parameters (a request value, a default, or missing) with their predicates, results, ten primitives on booleans and numbers, `and`, `or`, `choose`, both kinds of `veto`, `is_veto`, applications, instances, projections and `self`.
+Booleans, numbers, parameters (a request value, a default, or missing) with their predicates, results, ten primitives on booleans and numbers, `and`, `or`, `choose`, both kinds of `veto`, `is_veto`, applications, instances, projections, `self`, implicit parameters and providers.
 
 - `Meaning.Evaluates`: the rules of `CORE.md` 7 for these, as relations over trees.
 - `Meaning.Evaluates.unique`: a term has at most one outcome. Proven at level 2 alone.
 - `EvalMeans`, proven as `eval_means`: for an accepted plan and request, every result in the answer of the generated `eval` has an outcome that `Meaning.Evaluates` gives its term.
 - `ir::tree`, the tree in Rust: its terms in postfix order, so no type contains itself and nothing that builds, reads or drops a tree calls itself.
-- `number`, a loop that writes a tree down as a `Program`. It refuses what is not whole: a default, a condition of a predicate or a body that is not exactly one tree. What has no room makes the program larger than `plan` accepts, so size needs no error here.
+- `number`, a loop that writes a tree down as a `Program`. It refuses what is not whole: a root binding, a default, a condition of a predicate, a body or a provider that is not exactly one tree. What has no room makes the program larger than `plan` accepts, so size needs no error here.
 - `TreesUnique`: postfix terms are one tree at most. `MeaningWhole`: what has a meaning is whole. `NumberAnswers`: `number` writes down exactly what is whole. `NumberWrites`: a program of `number` that is not too large is written for the program that the trees are of. `TreeMeans`: the outcomes that the Rust gives for a tree are those that `Meaning.Evaluates` gives it.
 
 ## Not shown
 
 - That `plan` accepts what `number` writes for a valid tree. That needs typing at level 2, and the ranking.
 - That every tree in Rust means something: so far `TreeTerm` covers the operators of the piece. It is stated when the whole language is covered.
+- The names of the applications of a definition count up in the order of its terms: `plan` rejects others, and the front end must keep to it.
 - The open and asked keys (`CORE.md` 10).
 
 ## Next pieces
 
 Each is one addition to level 2, one to the link, and one to the tree and `number`.
 
-1. Implicit parameters and providers.
-2. Lists and their operators, rows, and recursion over rows.
-3. Measures.
-4. Texts, dates, times, ranges, the calendar, approximate functions, indices.
-5. Open and asked keys, and change points.
+1. Lists and their operators, rows, and recursion over rows.
+2. Measures.
+3. Texts, dates, times, ranges, the calendar, approximate functions, indices.
+4. Open and asked keys, and change points.
 
 Then the guarantees at level 2, one by one; then the front end, which gives a tree.
 

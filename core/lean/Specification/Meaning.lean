@@ -8,7 +8,8 @@ Nothing here knows how a program is stored or evaluated. A program is a tree, a 
 the rules say which outcome a term has. They compute nothing.
 
 So far: booleans, numbers, parameters with their predicates, results, primitives on numbers and
-booleans, `and`, `or`, `choose`, vetoes and `is_veto`, applications, instances and projections. -/
+booleans, `and`, `or`, `choose`, vetoes and `is_veto`, applications, instances and projections,
+implicit parameters and providers. -/
 
 @[expose] public section
 
@@ -16,8 +17,10 @@ namespace Lemma.Meaning
 
 /-! ## Values and outcomes (3.1, 3.2) -/
 
-/-- A part of a key (5.3): the label of a parameter, the name of an application, or a position. -/
+/-- A part of a key (5.3): the label of a parameter, the name of an application, or a position; or
+that the application is in a root binding term. -/
 inductive Segment where
+  | root
   | label (l : Nat)
   | application (n : Nat)
   | position (j : Nat)
@@ -75,8 +78,11 @@ inductive Term where
   | self
   /-- A field of an instance, by its label. -/
   | project (e : Term) (label : Nat)
-  /-- An application of a definition, with its name and the terms that bind parameters. -/
-  | apply (definition name : Nat) (arguments : List (Nat × Term))
+  /-- An application of a definition, with its name, the terms that bind parameters, and those that
+  bind implicit parameters. -/
+  | apply (definition name : Nat) (arguments providers : List (Nat × Term))
+  /-- A read of an implicit parameter. -/
+  | implicit (g : Nat)
 
 /-- A predicate of a parameter: a condition on its value, and a message (4.4). -/
 structure Predicate where
@@ -92,9 +98,11 @@ structure Result where
   label : Nat
   body : Term
 
+/-- A definition, with the terms that bind implicit parameters for its instances. -/
 structure Definition where
   parameters : List Parameter
   results : List Result
+  providers : List (Nat × Term)
 
 /-- The term that reads the field with a label: a parameter, or else a result. -/
 def Definition.field (D : Definition) (label : Nat) : Option Term :=
@@ -102,8 +110,10 @@ def Definition.field (D : Definition) (label : Nat) : Option Term :=
   | some x => some (.parameter x)
   | none => (D.results.findIdx? (·.label = label)).map .result
 
+/-- A program, with the root binding of every implicit parameter. -/
 structure Program where
   definitions : List Definition
+  implicits : List Term
   root : Nat
 
 /-! ## Values, instances and frames (3.1, 7.1) -/
@@ -118,37 +128,86 @@ inductive Value where
 /-- An instance, by how it is made: the root, or by an application in a frame. -/
 inductive Instance where
   | root (definition : Nat)
-  | applied (caller : Frame) (definition name : Nat) (arguments : List (Nat × Term))
+  | applied (caller : Frame) (definition name : Nat) (arguments providers : List (Nat × Term))
 
-/-- A frame: its instance, and the values of its variables. -/
+/-- A frame: that of the root binding terms, one of an instance with the values of its variables, or
+that of the providers of an instance. -/
 inductive Frame where
+  | root
   | mk (inst : Instance) (bound : List Value)
+  | provider (inst : Instance)
 
 end
 
-def Frame.inst : Frame → Instance
-  | .mk i _ => i
+def Frame.inst : Frame → Option Instance
+  | .root => none
+  | .mk i _ => some i
+  | .provider i => some i
 
 def Frame.bound : Frame → List Value
   | .mk _ ρ => ρ
+  | _ => []
 
 def Instance.definition : Instance → Nat
   | .root f => f
-  | .applied _ f _ _ => f
+  | .applied _ f _ _ _ => f
 
 /-- The path of an instance (5.3). -/
 def Instance.path : Instance → Key
   | .root _ => []
-  | .applied (.mk i _) _ n _ => i.path ++ [.application n]
+  | .applied .root _ n _ _ => [.root, .application n]
+  | .applied (.mk i _) _ n _ _ => i.path ++ [.application n]
+  | .applied (.provider i) _ n _ _ => i.path ++ [.application n]
+
+/-- The path that the applications of a frame add their names to. -/
+def Frame.path : Frame → Key
+  | .root => [.root]
+  | .mk i _ => i.path
+  | .provider i => i.path
 
 /-- The term that binds a parameter of an instance, with its frame. -/
 def Instance.argument : Instance → Nat → Option (Frame × Term)
   | .root _, _ => none
-  | .applied caller _ _ arguments, x =>
+  | .applied caller _ _ arguments _, x =>
     (arguments.find? (·.1 = x)).map fun a => (caller, a.2)
 
 /-- The instance frame (7.1). -/
 def Instance.frame (i : Instance) : Frame := .mk i []
+
+/-- The definition of an instance. -/
+def Program.definitionOf (P : Program) (i : Instance) : Option Definition :=
+  P.definitions[i.definition]?
+
+/-- The term by which the definition of an instance binds an implicit parameter. -/
+def Program.provider (P : Program) (i : Instance) (g : Nat) : Option Term := do
+  let D ← P.definitionOf i
+  let b ← D.providers.find? (·.1 = g)
+  b.2
+
+/-- The binding of an implicit parameter that an instance receives: a term with its frame, or none
+but the root binding (5.4). -/
+def Instance.received (P : Program) : Instance → Nat → Option (Frame × Term)
+  | .root _, _ => none
+  | .applied caller _ _ _ providers, g =>
+    match providers.find? (·.1 = g) with
+    | some b => some (caller, b.2)
+    | none =>
+      match caller with
+      | .root => none
+      | .mk i _ =>
+        match P.provider i g with
+        | some e => some (.provider i, e)
+        | none => i.received P g
+      | .provider i => i.received P g
+
+/-- The nearest binding of an implicit parameter in a frame (5.4, 7.1). -/
+def Frame.binding (P : Program) : Frame → Nat → Option (Frame × Term)
+  | .root, _ => none
+  | .mk i _, g =>
+    match P.provider i g with
+    | some e => some (.provider i, e)
+    | none => i.received P g
+  | .provider i, g => i.received P g
 
 inductive Outcome where
   | value (v : Value)
@@ -216,10 +275,6 @@ def ofComputation (message : Nat) : Reason := .computation (.program message)
 
 variable (P : Program) (σ : Request)
 
-/-- The definition of an instance. -/
-def Program.definitionOf (P : Program) (i : Instance) : Option Definition :=
-  P.definitions[i.definition]?
-
 mutual
 
 /-- In the frame, the term has the outcome. -/
@@ -228,11 +283,11 @@ inductive Evaluates : Frame → Term → Outcome → Prop
   | number {Φ q} : Evaluates Φ (.number q) (.value (.number q))
   | binder {Φ k v} : Φ.bound[k]? = some v → Evaluates Φ (.binder k) (.value v)
   /-- 7.8: a parameter has the outcome of what gives it, refined. -/
-  | parameter {Φ D x p refusal o o'} : P.definitionOf Φ.inst = some D →
-      D.parameters[x]? = some p → Gives Φ.inst x p refusal o →
-      Refines Φ.inst refusal p.predicates o o' → Evaluates Φ (.parameter x) o'
-  | result {Φ D r q o} : P.definitionOf Φ.inst = some D → D.results[r]? = some q →
-      Evaluates Φ.inst.frame q.body o → Evaluates Φ (.result r) o
+  | parameter {Φ i D x p refusal o o'} : Φ.inst = some i → P.definitionOf i = some D →
+      D.parameters[x]? = some p → Gives i x p refusal o →
+      Refines i refusal p.predicates o o' → Evaluates Φ (.parameter x) o'
+  | result {Φ i D r q o} : Φ.inst = some i → P.definitionOf i = some D → D.results[r]? = some q →
+      Evaluates i.frame q.body o → Evaluates Φ (.result r) o
   | primitive {Φ op es os o} : Walks Φ es os → Strict (apply op) os o →
       Evaluates Φ (.primitive op es) o
   | junction {Φ β es os o} : Joins Φ β es os → Junction β os o → Evaluates Φ (.junction β es) o
@@ -241,15 +296,21 @@ inductive Evaluates : Frame → Term → Outcome → Prop
   | computation {Φ m} : Evaluates Φ (.veto .computation m) (.veto (.computation (.program m)))
   | isValue {Φ e v} : Evaluates Φ e (.value v) → Evaluates Φ (.isVeto e) (.value (.boolean false))
   | isVeto {Φ e r} : Evaluates Φ e (.veto r) → Evaluates Φ (.isVeto e) (.value (.boolean true))
-  | self {Φ} : Evaluates Φ .self (.value (.instance Φ.inst))
+  | self {Φ i} : Φ.inst = some i → Evaluates Φ .self (.value (.instance i))
   /-- 7.9: a field of an instance, in its instance frame. -/
   | project {Φ e label i D t o} : Evaluates Φ e (.value (.instance i)) →
       P.definitionOf i = some D → D.field label = some t → Evaluates i.frame t o →
       Evaluates Φ (.project e label) o
   | noInstance {Φ e label r} : Evaluates Φ e (.veto r) → Evaluates Φ (.project e label) (.veto r)
   /-- 7.9: an application is an instance, whatever its arguments are. -/
-  | apply {Φ f n arguments} : Evaluates Φ (.apply f n arguments)
-      (.value (.instance (.applied Φ f n arguments)))
+  | apply {Φ f n arguments providers} : Evaluates Φ (.apply f n arguments providers)
+      (.value (.instance (.applied Φ f n arguments providers)))
+  /-- 5.4: the nearest binding. -/
+  | implicit {Φ Φ' g t o} : Φ.binding P g = some (Φ', t) → Evaluates Φ' t o →
+      Evaluates Φ (.implicit g) o
+  /-- 7.2: the root binding. -/
+  | rootBinding {Φ g t o} : Φ.binding P g = none → P.implicits[g]? = some t →
+      Evaluates .root t o → Evaluates Φ (.implicit g) o
 
 /-- 7.8: what gives a parameter of an instance its outcome, before its predicates, and the reason of
 a predicate that refuses it. -/

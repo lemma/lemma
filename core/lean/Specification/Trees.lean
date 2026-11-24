@@ -20,7 +20,7 @@ def partCount : ir.tree.Form → Nat
   | .Choose n => 1 + 2 * n.val
   | .Probe => 1
   | .Project _ _ => 1
-  | .Apply a => a.parameters.val.length
+  | .Apply a => a.parameters.val.length + a.implicits.val.length
   | _ => 0
 
 /-- The terms are so many trees, one after another. -/
@@ -28,13 +28,17 @@ inductive Trees : List ir.tree.Term → Nat → Prop
   | nil : Trees [] 0
   | term {ts t k} : Trees ts (k + partCount t.form) → Trees (ts ++ [t]) (k + 1)
 
-/-- The defaults, the conditions of predicates and the bodies are each one tree. -/
+/-- The defaults, the conditions of predicates, the bodies and the providers are each one tree. -/
 structure DefinitionWhole (t : ir.tree.Definition) : Prop where
   defaults : ∀ x ∈ t.parameters.val, ∀ e, x.default = some e → Trees e.val 1
   predicates : ∀ x ∈ t.parameters.val, ∀ c ∈ x.predicates.val, Trees c.condition.val 1
   bodies : ∀ o ∈ t.outlets.val, Trees o.body.val 1
+  providers : ∀ b ∈ t.providers.val, Trees b.term.val 1
 
-def Whole (t : ir.tree.Program) : Prop := ∀ d ∈ t.definitions.val, DefinitionWhole d
+/-- The definitions are whole, and the root bindings are each one tree. -/
+structure Whole (t : ir.tree.Program) : Prop where
+  implicits : ∀ i ∈ t.implicits.val, Trees i.root.val 1
+  definitions : ∀ d ∈ t.definitions.val, DefinitionWhole d
 
 /-! ## Meaning -/
 
@@ -55,8 +59,11 @@ inductive Composes (count : Nat) : ir.tree.Form → List Meaning.Term → Meanin
   | isVeto {e} : Composes count .Probe [e] (.isVeto e)
   | self : Composes count .Own [] .self
   | project {label ds e} : Composes count (.Project label ds) [e] (.project e label.val)
-  | apply {f n ps args} : ps.val.map (·.val) = args.map (·.1) →
-      Composes count (.Apply ⟨f, n, ps⟩) (args.map (·.2)) (.apply f.val n.val args)
+  | implicit {g} : Composes count (.Implicit g) [] (.implicit g.val)
+  | apply {f n ps gs args providers} : ps.val.map (·.val) = args.map (·.1) →
+      gs.val.map (·.val) = providers.map (·.1) →
+      Composes count (.Apply ⟨f, n, ps, gs⟩) (args.map (·.2) ++ providers.map (·.2))
+        (.apply f.val n.val args providers)
 
 /-- The terms are these trees, one after another. -/
 inductive TreeTerms (count : Nat) : List ir.tree.Term → List Meaning.Term → Prop
@@ -84,10 +91,13 @@ structure TreeDefinition (d : ir.tree.Definition) (D : Meaning.Definition) : Pro
   parameters : List.Forall₂ (TreeParameter d.parameters.val.length) d.parameters.val D.parameters
   results : List.Forall₂ (fun o r => o.label.val = r.label ∧
     TreeTerm d.parameters.val.length o.body.val r.body) d.outlets.val D.results
+  providers : List.Forall₂ (fun b x => b.implicit.val = x.1 ∧
+    TreeTerm d.parameters.val.length b.term.val x.2) d.providers.val D.providers
 
 /-- The trees are of a program. -/
 structure TreeProgram (t : ir.tree.Program) (P : Meaning.Program) : Prop where
   root : t.root.val = P.root
+  implicits : List.Forall₂ (fun i e => TreeTerm 0 i.root.val e) t.implicits.val P.implicits
   definitions : List.Forall₂ TreeDefinition t.definitions.val P.definitions
 
 /-! ## Propositions -/

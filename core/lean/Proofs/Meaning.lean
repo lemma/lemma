@@ -107,16 +107,16 @@ theorem Evaluates.unique {Φ : Frame} {t : Term} {o o' : Outcome} (h : Evaluates
   | boolean => cases h'; rfl
   | number => cases h'; rfl
   | binder hv => cases h' with | binder hv' => rw [hv] at hv'; cases hv'; rfl
-  | parameter hD hp _ _ ih1 ih2 =>
+  | parameter hi hD hp _ _ ih1 ih2 =>
     cases h' with
-    | parameter hD' hp' hg hr =>
-      rw [hD] at hD'; cases hD'; rw [hp] at hp'; cases hp'
+    | parameter hi' hD' hp' hg hr =>
+      rw [hi] at hi'; cases hi'; rw [hD] at hD'; cases hD'; rw [hp] at hp'; cases hp'
       obtain ⟨rfl, rfl⟩ := ih1 _ _ hg
       exact ih2 _ hr
-  | result hD hr _ ih =>
+  | result hi hD hr _ ih =>
     cases h' with
-    | result hD' hr' he =>
-      rw [hD] at hD'; cases hD'; rw [hr] at hr'; cases hr'
+    | result hi' hD' hr' he =>
+      rw [hi] at hi'; cases hi'; rw [hD] at hD'; cases hD'; rw [hr] at hr'; cases hr'
       exact ih he
   | primitive _ hs ih =>
     cases h' with
@@ -135,7 +135,7 @@ theorem Evaluates.unique {Φ : Frame} {t : Term} {o o' : Outcome} (h : Evaluates
     cases h' with
     | isValue he => cases ih he
     | isVeto _ => rfl
-  | self => cases h'; rfl
+  | self hi => cases h' with | self hi' => rw [hi] at hi'; cases hi'; rfl
   | project _ hD ht _ ih1 ih2 =>
     cases h' with
     | project he hD' ht' ho =>
@@ -148,6 +148,14 @@ theorem Evaluates.unique {Φ : Frame} {t : Term} {o o' : Outcome} (h : Evaluates
     | project he _ _ _ => cases ih he
     | noInstance he => exact ih he
   | apply => cases h'; rfl
+  | implicit hb _ ih =>
+    cases h' with
+    | implicit hb' he => rw [hb] at hb'; cases hb'; exact ih he
+    | rootBinding hb' _ _ => rw [hb] at hb'; cases hb'
+  | rootBinding hb ht _ ih =>
+    cases h' with
+    | implicit hb' _ => rw [hb] at hb'; cases hb'
+    | rootBinding _ ht' he => rw [ht] at ht'; cases ht'; exact ih he
   | argument ha _ ih =>
     rename_i f' o' hg
     cases hg with

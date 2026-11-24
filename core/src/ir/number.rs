@@ -4,7 +4,9 @@
 
 use crate::ir::program;
 use crate::ir::program::{Argument, Branch, Node, Operator, Scope, Ty, Variable};
-use crate::ir::tree::{Application, Definition, Form, Outlet, Parameter, Predicate, Program, Term};
+use crate::ir::tree::{
+    Application, Definition, Form, Implicit, Outlet, Parameter, Predicate, Program, Provider, Term,
+};
 use crate::vectors::pushed;
 
 /// More than the size of any program that planning accepts (6.6).
@@ -188,20 +190,45 @@ fn arguments(places: &[usize], low: usize, parameters: &[usize]) -> Vec<Argument
     arguments
 }
 
-fn put_apply(pending: Pending, ty: &Ty, application: &Application) -> Option<Pending> {
-    let count = application.parameters.len();
-    if count <= pending.height {
-        let height = pending.height - count;
-        let arguments = arguments(&pending.places, height, &application.parameters);
-        let application = program::Application {
-            definition: application.definition,
-            name: application.name,
-            arguments,
-            providers: Vec::new(),
+/// The places from a height as the providers that bind these implicit parameters.
+fn providers(places: &[usize], low: usize, implicits: &[usize]) -> Vec<program::Provider> {
+    let mut providers = Vec::new();
+    let mut i = 0;
+    while i < implicits.len() {
+        let provider = program::Provider {
+            implicit: implicits[i],
+            term: places[low + i],
         };
-        put_term(pending, height, ty, program::Term::Apply(application))
+        providers = pushed(providers, provider);
+        i += 1;
+    }
+    providers
+}
+
+/// The height of the parts of an application: its arguments, then its providers.
+fn apply_height(height: usize, application: &Application) -> Option<usize> {
+    if application.parameters.len() <= height
+        && application.implicits.len() <= height - application.parameters.len()
+    {
+        Some(height - application.parameters.len() - application.implicits.len())
     } else {
         None
+    }
+}
+
+fn put_apply(pending: Pending, ty: &Ty, application: &Application) -> Option<Pending> {
+    match apply_height(pending.height, application) {
+        None => None,
+        Some(height) => {
+            let middle = height + application.parameters.len();
+            let written = program::Application {
+                definition: application.definition,
+                name: application.name,
+                arguments: arguments(&pending.places, height, &application.parameters),
+                providers: providers(&pending.places, middle, &application.implicits),
+            };
+            put_term(pending, height, ty, program::Term::Apply(written))
+        }
     }
 }
 
@@ -225,6 +252,7 @@ fn put_next(pending: Pending, term: &Term) -> Option<Pending> {
         }
         Form::Probe => put_probe(pending, &term.ty),
         Form::Own => put_leaf(pending, &term.ty, program::Term::Own),
+        Form::Implicit(g) => put_leaf(pending, &term.ty, program::Term::Implicit(*g)),
         Form::Project(label, definitions) => put_project(pending, &term.ty, *label, definitions),
         Form::Apply(application) => put_apply(pending, &term.ty, application),
     }
@@ -339,6 +367,109 @@ fn write_predicates(
     let mut i = 0;
     while i < predicates.len() {
         written = then_predicate(written, scope, &predicates[i]);
+        i += 1;
+    }
+    written
+}
+
+/// The terms written so far, and the providers of a definition.
+struct WrittenProviders {
+    terms: Vec<Node>,
+    providers: Vec<program::Provider>,
+}
+
+fn write_provider(
+    written: WrittenProviders,
+    scope: usize,
+    provider: &Provider,
+) -> Option<WrittenProviders> {
+    match write(written.terms, scope, &provider.term) {
+        None => None,
+        Some(term) => {
+            let one = program::Provider {
+                implicit: provider.implicit,
+                term: term.place,
+            };
+            Some(WrittenProviders {
+                terms: term.terms,
+                providers: pushed(written.providers, one),
+            })
+        }
+    }
+}
+
+fn then_provider(
+    written: Option<WrittenProviders>,
+    scope: usize,
+    provider: &Provider,
+) -> Option<WrittenProviders> {
+    match written {
+        None => None,
+        Some(written) => write_provider(written, scope, provider),
+    }
+}
+
+fn write_providers(
+    terms: Vec<Node>,
+    scope: usize,
+    providers: &[Provider],
+) -> Option<WrittenProviders> {
+    let mut written = Some(WrittenProviders {
+        terms,
+        providers: Vec::new(),
+    });
+    let mut i = 0;
+    while i < providers.len() {
+        written = then_provider(written, scope, &providers[i]);
+        i += 1;
+    }
+    written
+}
+
+/// The terms written so far, and the implicit parameters of a program.
+struct WrittenImplicits {
+    terms: Vec<Node>,
+    implicits: Vec<program::Implicit>,
+}
+
+/// The scope of the root binding terms.
+const ROOT: usize = 0;
+
+fn write_implicit(written: WrittenImplicits, implicit: &Implicit) -> Option<WrittenImplicits> {
+    match write(written.terms, ROOT, &implicit.root) {
+        None => None,
+        Some(root) => {
+            let one = program::Implicit {
+                declared: implicit.declared.clone(),
+                fixed: implicit.fixed,
+                root: root.place,
+            };
+            Some(WrittenImplicits {
+                terms: root.terms,
+                implicits: pushed(written.implicits, one),
+            })
+        }
+    }
+}
+
+fn then_implicit(
+    written: Option<WrittenImplicits>,
+    implicit: &Implicit,
+) -> Option<WrittenImplicits> {
+    match written {
+        None => None,
+        Some(written) => write_implicit(written, implicit),
+    }
+}
+
+fn write_implicits(implicits: &[Implicit]) -> Option<WrittenImplicits> {
+    let mut written = Some(WrittenImplicits {
+        terms: Vec::new(),
+        implicits: Vec::new(),
+    });
+    let mut i = 0;
+    while i < implicits.len() {
+        written = then_implicit(written, &implicits[i]);
         i += 1;
     }
     written
@@ -517,21 +648,27 @@ fn with_definition(
     site: Site,
     first: usize,
     writing: Writing,
+    definition: &Definition,
 ) -> Option<Numbering> {
-    let definition = program::Definition {
-        scope: site.scope,
-        provider_scope: site.scope + 1,
-        parameters: writing.parameters,
-        outlets: writing.outlets,
-        providers: Vec::new(),
-        applications: applications_from(&writing.terms, first),
-    };
-    Some(Numbering {
-        terms: writing.terms,
-        scopes: writing.scopes,
-        variables: writing.variables,
-        definitions: pushed(definitions, definition),
-    })
+    match write_providers(writing.terms, site.scope + 1, &definition.providers) {
+        None => None,
+        Some(written) => {
+            let definition = program::Definition {
+                scope: site.scope,
+                provider_scope: site.scope + 1,
+                parameters: writing.parameters,
+                outlets: writing.outlets,
+                providers: written.providers,
+                applications: applications_from(&written.terms, first),
+            };
+            Some(Numbering {
+                terms: written.terms,
+                scopes: writing.scopes,
+                variables: writing.variables,
+                definitions: pushed(definitions, definition),
+            })
+        }
+    }
 }
 
 /// A definition has a scope, and one for its providers.
@@ -555,7 +692,7 @@ fn write_definition(numbering: Numbering, definition: &Definition) -> Option<Num
     let writing = write_parameters(writing, site, &definition.parameters);
     match write_outlets(writing, site, &definition.outlets) {
         None => None,
-        Some(writing) => with_definition(numbering.definitions, site, first, writing),
+        Some(writing) => with_definition(numbering.definitions, site, first, writing, definition),
     }
 }
 
@@ -576,30 +713,44 @@ fn write_definitions(numbering: Numbering, definitions: &[Definition]) -> Option
     numbering
 }
 
-fn written(numbering: Numbering, root: usize) -> Option<program::Program> {
+fn written(
+    numbering: Numbering,
+    implicits: Vec<program::Implicit>,
+    applications: Vec<usize>,
+    root: usize,
+) -> Option<program::Program> {
     Some(program::Program {
         definitions: numbering.definitions,
         families: Vec::new(),
-        implicits: Vec::new(),
+        implicits,
         scopes: numbering.scopes,
         variables: numbering.variables,
         terms: numbering.terms,
         root,
-        applications: Vec::new(),
+        applications,
     })
 }
 
-/// The program that a tree is written as; nothing when a default, a condition of a predicate or a
-/// body is not one tree.
-pub fn number(program: &Program) -> Option<program::Program> {
+/// Writes the definitions of a program after its implicit parameters.
+fn number_after(first: WrittenImplicits, program: &Program) -> Option<program::Program> {
+    let applications = applications_from(&first.terms, 0);
     let numbering = Numbering {
-        terms: Vec::new(),
+        terms: first.terms,
         scopes: pushed(Vec::new(), Scope::Root),
         variables: pushed(Vec::new(), Vec::new()),
         definitions: Vec::new(),
     };
     match write_definitions(numbering, &program.definitions) {
         None => None,
-        Some(numbering) => written(numbering, program.root),
+        Some(numbering) => written(numbering, first.implicits, applications, program.root),
+    }
+}
+
+/// The program that a tree is written as; nothing when a root binding, a default, a condition of a
+/// predicate, a body or a provider is not one tree.
+pub fn number(program: &Program) -> Option<program::Program> {
+    match write_implicits(&program.implicits) {
+        None => None,
+        Some(first) => number_after(first, program),
     }
 }

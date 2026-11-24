@@ -628,22 +628,44 @@ theorem written_result {definition : Definition} {D : Meaning.Definition}
   exact ⟨_, List.getElem?_eq_getElem (by omega), hget r hl (by omega)⟩
 
 /-- What an application is written as. -/
-theorem written_apply {count f n : Nat} {e : Usize} {args : List (Nat × Meaning.Term)}
-    (h : WrittenTerm p count e (.apply f n args)) : ∃ node a, p.terms.val[e.val]? = some node ∧
-      node.term = .Apply a ∧ a.definition.val = f ∧ a.name.val = n ∧
+theorem written_apply {count f n : Nat} {e : Usize} {args providers : List (Nat × Meaning.Term)}
+    (h : WrittenTerm p count e (.apply f n args providers)) : ∃ node a,
+      p.terms.val[e.val]? = some node ∧ node.term = .Apply a ∧ a.definition.val = f ∧
+      a.name.val = n ∧
       List.Forall₂ (fun b x => b.literal = false ∧ b.parameter.val = x.1 ∧
-        WrittenTerm p count b.term x.2) a.arguments.val args := by
+        WrittenTerm p count b.term x.2) a.arguments.val args ∧
+      List.Forall₂ (fun b x => b.implicit.val = x.1 ∧ WrittenTerm p count b.term x.2)
+        a.providers.val providers := by
   cases h with
-  | apply hn ht _ hlen h1 h2 =>
-    refine ⟨_, _, hn, ht, rfl, rfl, List.forall₂_iff_get.mpr ⟨hlen, fun i hi hi' => ?_⟩⟩
-    have ha := List.getElem?_eq_getElem hi
-    have hx := List.getElem?_eq_getElem hi'
-    exact ⟨(h1 i _ _ ha hx).1, (h1 i _ _ ha hx).2, h2 i _ _ ha hx⟩
+  | apply hn ht hlen h1 h2 hlen' h3 h4 =>
+    refine ⟨_, _, hn, ht, rfl, rfl, List.forall₂_iff_get.mpr ⟨hlen, fun i hi hi' => ?_⟩,
+      List.forall₂_iff_get.mpr ⟨hlen', fun i hi hi' => ?_⟩⟩
+    · have ha := List.getElem?_eq_getElem hi
+      have hx := List.getElem?_eq_getElem hi'
+      exact ⟨(h1 i _ _ ha hx).1, (h1 i _ _ ha hx).2, h2 i _ _ ha hx⟩
+    · have ha := List.getElem?_eq_getElem hi
+      have hx := List.getElem?_eq_getElem hi'
+      exact ⟨h3 i _ _ ha hx, h4 i _ _ ha hx⟩
 
-@[simp] theorem path_applied {Φ : Meaning.Frame} {f n : Nat} {args : List (Nat × Meaning.Term)} :
-    (Meaning.Instance.applied Φ f n args).path = Φ.inst.path ++ [.application n] := by
-  cases Φ
-  simp [Meaning.Instance.path, Meaning.Frame.inst]
+@[simp] theorem path_applied {Φ : Meaning.Frame} {f n : Nat}
+    {args providers : List (Nat × Meaning.Term)} :
+    (Meaning.Instance.applied Φ f n args providers).path = Φ.path ++ [.application n] := by
+  cases Φ <;> simp [Meaning.Instance.path, Meaning.Frame.path]
+
+theorem received_applied {Φ : Meaning.Frame} {f n g : Nat}
+    {args providers : List (Nat × Meaning.Term)} :
+    (Meaning.Instance.applied Φ f n args providers).received P g =
+      match providers.find? (·.1 = g) with
+      | some b => some (Φ, b.2)
+      | none => Φ.binding P g := by
+  cases Φ <;> simp only [Meaning.Instance.received, Meaning.Frame.binding] <;>
+    cases providers.find? (·.1 = g) <;> rfl
+
+theorem countAt_of {frames : List Frame} {φ : Usize} {definition : Definition}
+    (h : definitionAt p frames φ = some definition) :
+    countAt p frames φ = definition.parameters.val.length := by
+  unfold countAt
+  rw [h]
 
 /-- The definition of a frame. -/
 theorem definitionAt_eq {frames : List Frame} {φ : Usize} {definition : Definition}
@@ -654,6 +676,14 @@ theorem definitionAt_eq {frames : List Frame} {φ : Usize} {definition : Definit
   simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
   obtain ⟨frame, hf, scope, hs, d, hd, hdef⟩ := h
   exact ⟨frame, scope, d, hf, hs, hd, hdef⟩
+
+theorem definitionAt_scope {frames : List Frame} {φ d : Usize} {frame : Frame} {scope : Scope}
+    {definition : Definition} (hf : frames[φ.val]? = some frame)
+    (hs : scopeAt p frame = some scope) (hd : definitionOf scope = some d)
+    (hdd : p.definitions.val[d.val]? = some definition) :
+    definitionAt p frames φ = some definition := by
+  unfold scopeAt at hs
+  simp [definitionAt, hf, hs, hd, hdd]
 
 /-- The instance frame of a written instance. -/
 structure InstanceIs (p : Program) (request : Request) (frames : List Frame) (φ : Usize)
@@ -668,23 +698,21 @@ structure InstanceIs (p : Program) (request : Request) (frames : List Frame) (φ
   atFrame : definitionAt p frames φ = some definition
 
 /-- A frame of a definition is in an instance of it. -/
-theorem frame_instance (h : AnswerOf p limits request answer) {φ : Usize} {definition : Definition}
-    (hdef : definitionAt p answer.frames.val φ = some definition) : ∃ frame inst d,
-      answer.frames.val[φ.val]? = some frame ∧
-      answer.frames.val[frame.instance.val]? = some inst ∧ inst.instance = frame.instance ∧
-      p.definitions.val[d.val]? = some definition ∧ inst.scope = definition.scope ∧
-      inst.part = frame.part ∧ scopeAt p inst = some (.Definition d) ∧
-      ∃ scope, scopeAt p frame = some scope ∧ definitionOf scope = some d := by
-  obtain ⟨frame, scope, d, hf, hs, hd, hdd⟩ := definitionAt_eq hdef
+theorem frame_in (h : AnswerOf p limits request answer) {φ d : Usize} {frame : Frame}
+    {scope : Scope} (hf : answer.frames.val[φ.val]? = some frame)
+    (hs : scopeAt p frame = some scope) (hd : definitionOf scope = some d) :
+    ∃ inst definition, answer.frames.val[frame.instance.val]? = some inst ∧
+      inst.instance = frame.instance ∧ p.definitions.val[d.val]? = some definition ∧
+      inst.scope = definition.scope ∧ inst.part = frame.part ∧
+      scopeAt p inst = some (.Definition d) ∧
+      definitionAt p answer.frames.val φ = some definition := by
   obtain ⟨scope', hok⟩ := h.framesOk.each φ.val frame hf
   have hsc := hok.atScope
   rw [hs] at hsc
   obtain rfl := Option.some.inj hsc
-  obtain ⟨inst, definition', hi, hii, hd', hscope, hpart, -⟩ := hok.instance' d hd
-  rw [hdd] at hd'
-  obtain rfl := Option.some.inj hd'
+  obtain ⟨inst, definition, hi, hii, hdd, hscope, hpart, -⟩ := hok.instance' d hd
   obtain ⟨⟨hkind, -⟩, -⟩ := premises_definition h.premises hdd
-  refine ⟨frame, inst, d, hf, hi, hii, hdd, hscope, hpart, ?_, scope, hs, hd⟩
+  refine ⟨inst, definition, hi, hii, hdd, hscope, hpart, ?_, definitionAt_scope hf hs hd hdd⟩
   unfold scopeAt
   rw [hscope]
   exact hkind
@@ -700,23 +728,68 @@ theorem own_frame (h : AnswerOf p limits request answer) {φ : Usize} {frame : F
   rw [hs] at hsc
   obtain rfl := Option.some.inj hsc
   have hown : frame.instance = φ := UScalar.eq_of_val_eq (hok.own d rfl)
-  obtain ⟨inst, definition, hi, -, hd, hscope, -, -⟩ := hok.instance' d rfl
+  obtain ⟨inst, definition, hi, -, hd, hscope, -, -, hda⟩ := frame_in h hf hs rfl
   rw [hown, hf] at hi
   obtain rfl := Option.some.inj hi
   obtain ⟨⟨hkind, -, hvars, -⟩, -⟩ := premises_definition h.premises hd
-  refine ⟨hown, ?_, definition, hd, definitionAt_of hf hs hd⟩
+  refine ⟨hown, ?_, definition, hd, hda⟩
   have hcount := hok.bounds.count
   rw [hscope, hvars] at hcount
   exact List.length_eq_zero_iff.mp hcount
+
+/-- The frames of an instance, by how they are made. -/
+theorem instance_made (h : AnswerOf p limits request answer) {φ : Usize} {i : Meaning.Instance}
+    (hi : WrittenInstance p request answer.frames.val φ i) : ∃ d origin outer part,
+      IsInstance p answer.frames.val φ d origin outer part ∧ i.definition = d.val := by
+  cases hi with
+  | root => exact ⟨_, _, _, _, h.isAnswer.root.instance', rfl⟩
+  | applied _ _ _ hmade _ _ => exact ⟨_, _, _, _, hmade, rfl⟩
+
+/-- A written frame, in its instance. -/
+theorem frame_of (h : AnswerOf p limits request answer) {φ : Usize} {Φ : Meaning.Frame}
+    (hΦ : WrittenFrame p request answer.frames.val φ Φ) :
+    (φ = 0#usize ∧ Φ = .root) ∨ ∃ frame scope d i inst definition,
+      answer.frames.val[φ.val]? = some frame ∧ scopeAt p frame = some scope ∧
+      definitionOf scope = some d ∧ WrittenInstance p request answer.frames.val frame.instance i ∧
+      Φ.inst = some i ∧ Φ.path = i.path ∧
+      answer.frames.val[frame.instance.val]? = some inst ∧ inst.part = frame.part ∧
+      scopeAt p inst = some (.Definition d) ∧ p.definitions.val[d.val]? = some definition ∧
+      definitionAt p answer.frames.val φ = some definition := by
+  cases hΦ with
+  | top => exact .inl ⟨rfl, rfl⟩
+  | @mk _ frame _ _ _ hf hs _ _ hi _ _ =>
+    right
+    obtain ⟨d, hs⟩ := hs
+    have : ∃ scope, scopeAt p frame = some scope ∧ definitionOf scope = some d := by
+      rcases hs with hs | ⟨x, hs⟩
+      · exact ⟨_, hs, rfl⟩
+      · exact ⟨_, hs, rfl⟩
+    obtain ⟨scope, hs, hd⟩ := this
+    obtain ⟨inst, definition, hin, -, hdd, -, hpart, hsi, hda⟩ := frame_in h hf hs hd
+    exact ⟨_, scope, d, _, inst, definition, hf, hs, hd, hi, rfl, rfl, hin, hpart, hsi, hdd, hda⟩
+  | provider hf hs _ hi =>
+    right
+    obtain ⟨inst, definition, hin, -, hdd, -, hpart, hsi, hda⟩ := frame_in h hf hs rfl
+    exact ⟨_, _, _, _, inst, definition, hf, hs, rfl, hi, rfl, rfl, hin, hpart, hsi, hdd, hda⟩
+
+theorem root_at (h : AnswerOf p limits request answer) : ∃ frame,
+    answer.frames.val[(0#usize : Usize).val]? = some frame ∧
+    scopeAt p frame = some .Root ∧ frame.implicits.val = rootBindings p ∧
+    frame.part = some 0#usize := by
+  obtain ⟨f, hf, hs, hi, hp, -⟩ := h.isAnswer.root.root
+  refine ⟨f, hf, ?_, hi, hp⟩
+  unfold scopeAt
+  rw [hs]
+  exact (premises_root h.premises).1.1
 
 /-- How a written instance is in the answer. -/
 theorem instance_is (h : AnswerOf p limits request answer) {φ : Usize} {i : Meaning.Instance}
     (hi : WrittenInstance p request answer.frames.val φ i) :
     ∃ frame d definition, InstanceIs p request answer.frames.val φ i frame d definition := by
   induction hi using WrittenInstance.rec
-    (motive_2 := fun φ Φ _ => ∃ frame inst d definition,
+    (motive_2 := fun φ Φ _ => ∀ i, Φ.inst = some i → ∃ frame inst d definition,
       answer.frames.val[φ.val]? = some frame ∧
-      InstanceIs p request answer.frames.val frame.instance Φ.inst inst d definition)
+      InstanceIs p request answer.frames.val frame.instance i inst d definition)
     (motive_3 := fun _ _ _ => True) (motive_4 := fun _ _ _ => True) with
   | root =>
     obtain ⟨definition, k, f, g, h1, -, -, h4, -, h6, -, h8, -, -, -, h12, -, -, -, h16⟩ :=
@@ -728,43 +801,72 @@ theorem instance_is (h : AnswerOf p limits request answer) {φ : Usize} {i : Mea
       exact hs
     exact ⟨g, p.root, definition, h4, h8, hsc, rfl, h1, h16, by rw [h12]; exact .root,
       definitionAt_of h4 hsc h1⟩
-  | @applied φ frame caller place f d Φ n args hf horigin hs hc hpart hdef _ ht ih =>
-    obtain ⟨hown, hvars, definition, hd, hda⟩ := own_frame h hf hs
-    obtain ⟨caller', inst, dc, definition', hc', hinst⟩ := ih
-    rw [hc] at hc'
-    obtain rfl := Option.some.inj hc'
-    obtain ⟨caller', inst', dc', hc', hi', -, hdc', -, hparts, hsi, scope, hscope, hdo⟩ :=
-      frame_instance h hdef
-    rw [hc] at hc'
-    obtain rfl := Option.some.inj hc'
-    rw [hinst.at'] at hi'
-    obtain rfl := Option.some.inj hi'
-    rw [hinst.scope] at hsi
-    obtain rfl : dc = dc' := by simpa using hsi
-    have hmade := h.framesOk.tree.made φ.val frame hf
-    simp only [Made, hs, IsMade, horigin] at hmade
-    obtain ⟨node, a, caller', hn, hterm, hfd, hc', -, hcs, -⟩ := hmade
-    rw [hc] at hc'
-    obtain rfl := Option.some.inj hc'
-    obtain ⟨node', a', hn', hterm', -, hname, -⟩ := written_apply ht
-    rw [hn] at hn'
-    obtain rfl := Option.some.inj hn'
-    rw [hterm] at hterm'
-    obtain rfl : a = a' := by simpa using hterm'
+  | @applied φ place caller node a Φ args providers hn hterm hc hmade hΦ ht ih =>
+    obtain ⟨callee, k, fr, g, hcd, -, -, hg, -, hgs, -, hgi, -, -, -, hgp, -, -, -, hgv⟩ :=
+      hmade.exists'
+    obtain ⟨⟨hkind, -⟩, -⟩ := premises_definition h.premises hcd
+    have hsc : scopeAt p g = some (.Definition a.definition) := by
+      unfold scopeAt
+      rw [hgs]
+      exact hkind
+    refine ⟨g, a.definition, callee, hg, hgi, hsc, rfl, hcd, hgv, ?_, definitionAt_of hg hsc hcd⟩
+    rw [path_applied, hgp]
     obtain ⟨scope', hsc', -, hsp⟩ := (premises_term h.premises hn).1
-    rw [← hcs] at hsc'
-    unfold scopeAt at hscope
-    rw [hscope] at hsc'
-    obtain rfl := Option.some.inj hsc'
     rw [hterm] at hsp
     obtain ⟨⟨-, happ⟩, -⟩ := hsp
-    rw [hdo] at happ
-    obtain ⟨-, definition'', hd'', happ⟩ := happ
-    have hpo := PartOf.child hinst.part hd'' happ hn hterm
-    refine ⟨frame, f, definition, hf, hown, hs, rfl, hd, hvars, ?_, hda⟩
-    rw [path_applied, hpart, ← hparts, ← hname, ← hfd]
-    exact hpo
-  | mk hf _ _ _ ih =>
+    -- the scope of the term is that of its frame
+    have hcs : caller.scope = node.scope := by
+      have hs := h.framesOk.tree.made φ.val g hg
+      have hgo : g.origin = .Application place := by
+        obtain ⟨callee', k', fr', g', -, -, -, hg', -, -, -, -, -, hgo', -⟩ := hmade.exists'
+        rw [hg] at hg'
+        obtain rfl := Option.some.inj hg'
+        exact hgo'
+      simp only [Made, hsc, IsMade, hgo] at hs
+      obtain ⟨node', a', caller', hn', -, -, hc', -, hcs, -⟩ := hs
+      rw [hn] at hn'
+      obtain rfl := Option.some.inj hn'
+      rw [hc] at hc'
+      obtain rfl := Option.some.inj hc'
+      exact hcs
+    rw [← hcs] at hsc'
+    have hscope : scopeAt p caller = some scope' := hsc'
+    rcases frame_of h hΦ with ⟨h0, rfl⟩ | ⟨frame, scope, d, i, inst, definition, hf, hs, hd, -, hin,
+      hpath, hfi, hpart, hsi, hdd, -⟩
+    · obtain ⟨root, hr, hrs, -, hrp⟩ := root_at h
+      rw [h0, hr] at hc
+      obtain rfl := Option.some.inj hc
+      rw [hrs] at hscope
+      obtain rfl := Option.some.inj hscope
+      simp only [definitionOf] at happ
+      rw [hrp]
+      exact .rootChild happ.2 hn hterm
+    · rw [hc] at hf
+      obtain rfl := Option.some.inj hf
+      rw [hs] at hscope
+      obtain rfl := Option.some.inj hscope
+      rw [hd] at happ
+      obtain ⟨-, definition', hd', happ⟩ := happ
+      obtain ⟨frame', inst', d', definition'', hf', hinst⟩ := ih i hin
+      rw [hc] at hf'
+      obtain rfl := Option.some.inj hf'
+      have hsame := hinst.at'
+      rw [hfi] at hsame
+      obtain rfl := Option.some.inj hsame
+      have hsame := hinst.scope
+      rw [hsi] at hsame
+      obtain rfl : d = d' := by simpa using hsame
+      rw [hpath, ← hpart]
+      exact .child hinst.part hd' happ hn hterm
+  | top => rename_i i hin; simp [Meaning.Frame.inst] at hin
+  | mk hf _ _ _ _ _ _ ih =>
+    rename_i i hin
+    obtain rfl : _ = i := by simpa [Meaning.Frame.inst] using hin
+    obtain ⟨inst, d, definition, hinst⟩ := ih
+    exact ⟨_, inst, d, definition, hf, hinst⟩
+  | provider hf _ _ _ ih =>
+    rename_i i hin
+    obtain rfl : _ = i := by simpa [Meaning.Frame.inst] using hin
     obtain ⟨inst, d, definition, hinst⟩ := ih
     exact ⟨_, inst, d, definition, hf, hinst⟩
   | ready => trivial
@@ -776,48 +878,84 @@ theorem instance_is (h : AnswerOf p limits request answer) {φ : Usize} {i : Mea
 theorem instance_path (h : AnswerOf p limits request answer) {φ : Usize} {i j : Meaning.Instance}
     (hi : WrittenInstance p request answer.frames.val φ i)
     (hj : WrittenInstance p request answer.frames.val φ j) : i.path = j.path := by
-  have hroot : ∃ g, answer.frames.val[(2#usize : Usize).val]? = some g ∧ g.origin = .Root := by
+  have hroot : ∀ {place d outer part}, ¬ IsInstance p answer.frames.val 2#usize d
+      (.Application place) outer part := by
+    intro place d outer part hmade
     obtain ⟨definition, k, f, g, -, -, -, h4, -, -, -, -, -, h10, -⟩ :=
       h.isAnswer.root.instance'.exists'
-    exact ⟨g, h4, h10⟩
-  obtain ⟨g, hg, hgo⟩ := hroot
+    obtain ⟨definition', k', f', g', -, -, -, h4', -, -, -, -, -, h10', -⟩ := hmade.exists'
+    rw [h4] at h4'
+    obtain rfl := Option.some.inj h4'
+    rw [h10] at h10'
+    cases h10'
+  obtain ⟨root, hr, hrs, -⟩ := root_at h
   induction hi using WrittenInstance.rec
     (motive_2 := fun φ Φ _ => ∀ Φ', WrittenFrame p request answer.frames.val φ Φ' →
-      Φ.inst.path = Φ'.inst.path)
+      Φ.path = Φ'.path)
     (motive_3 := fun _ _ _ => True) (motive_4 := fun _ _ _ => True) generalizing j with
   | root =>
     generalize hφ : (2#usize : Usize) = φ at hj
     cases hj with
     | root => rfl
-    | applied hf horigin =>
-      rw [← hφ, hg] at hf
-      obtain rfl := Option.some.inj hf
-      rw [hgo] at horigin
-      cases horigin
-  | @applied φ frame caller place f d Φ n args hf horigin hs hc hpart hdef _ ht ih =>
+    | applied _ _ _ hmade => exact absurd (hφ ▸ hmade) hroot
+  | @applied φ place caller node a Φ args providers hn hterm hc hmade hΦ ht ih =>
     cases hj with
-    | root =>
-      rw [hg] at hf
-      obtain rfl := Option.some.inj hf
-      rw [hgo] at horigin
-      cases horigin
-    | applied hf' horigin' _ _ _ _ hΦ' ht' =>
-      rw [hf] at hf'
-      obtain rfl := Option.some.inj hf'
-      rw [horigin] at horigin'
-      cases horigin'
+    | root => exact absurd hmade hroot
+    | applied hn' hterm' _ hmade' hΦ' _ =>
+      obtain ⟨_, _, _, g, -, -, -, hg, -, -, -, -, -, hgo, -⟩ := hmade.exists'
+      obtain ⟨_, _, _, g', -, -, -, hg', -, -, -, -, -, hgo', -⟩ := hmade'.exists'
+      rw [hg] at hg'
+      obtain rfl := Option.some.inj hg'
+      rw [hgo] at hgo'
+      cases hgo'
       rw [path_applied, path_applied, ih _ hΦ']
-      obtain ⟨node, a, hn, hterm, -, hname, -⟩ := written_apply ht
-      obtain ⟨node', a', hn', hterm', -, hname', -⟩ := written_apply ht'
       rw [hn] at hn'
       obtain rfl := Option.some.inj hn'
       rw [hterm] at hterm'
-      obtain rfl : a = a' := by simpa using hterm'
-      rw [← hname, ← hname']
-  | mk hf _ _ _ ih =>
+      obtain rfl : a = _ := by simpa using hterm'
+      rfl
+  | top =>
+    rename_i Φ' hΦ'
+    generalize hφ : (0#usize : Usize) = φ at hΦ'
+    cases hΦ' with
+    | top => rfl
+    | mk hf hs =>
+      rw [← hφ, hr] at hf
+      obtain rfl := Option.some.inj hf
+      obtain ⟨d, hs | ⟨x, hs⟩⟩ := hs <;> (rw [hrs] at hs; cases hs)
+    | provider hf hs =>
+      rw [← hφ, hr] at hf
+      obtain rfl := Option.some.inj hf
+      rw [hrs] at hs
+      cases hs
+  | @mk φ frame inst i ρ hf hs _ _ _ _ _ ih =>
     rename_i Φ' hΦ'
     cases hΦ' with
-    | mk hf' hi' _ _ =>
+    | top =>
+      rw [hr] at hf
+      obtain rfl := Option.some.inj hf
+      obtain ⟨d, hs | ⟨x, hs⟩⟩ := hs <;> (rw [hrs] at hs; cases hs)
+    | mk hf' _ _ _ hi' =>
+      rw [hf] at hf'
+      obtain rfl := Option.some.inj hf'
+      exact ih hi'
+    | provider hf' _ _ hi' =>
+      rw [hf] at hf'
+      obtain rfl := Option.some.inj hf'
+      exact ih hi'
+  | @provider φ frame d i hf hs _ _ ih =>
+    rename_i Φ' hΦ'
+    cases hΦ' with
+    | top =>
+      rw [hr] at hf
+      obtain rfl := Option.some.inj hf
+      rw [hrs] at hs
+      cases hs
+    | mk hf' _ _ _ hi' =>
+      rw [hf] at hf'
+      obtain rfl := Option.some.inj hf'
+      exact ih hi'
+    | provider hf' _ _ hi' =>
       rw [hf] at hf'
       obtain rfl := Option.some.inj hf'
       exact ih hi'
@@ -869,8 +1007,142 @@ theorem instance_frame {frames : List Frame} {φ : Usize} {i : Meaning.Instance}
     (hi : WrittenInstance p request frames φ i)
     (hii : InstanceIs p request frames φ i frame d definition) :
     WrittenFrame p request frames φ i.frame :=
-  .mk hii.at' (by rw [hii.own]; exact hi) (by rw [hii.variables']; rfl)
+  .mk hii.at' ⟨d, .inl hii.scope⟩ (by rw [hii.own]; exact hii.at') rfl
+    (by rw [hii.own]; exact hi) (by rw [hii.variables']; rfl)
     (by rw [hii.variables']; intro k b v hb; simp at hb)
+
+/-- The provider of an implicit parameter, among providers that are written. -/
+theorem written_provider {count : Nat} {g : Nat} : ∀ {xs : List Provider}
+    {ys : List (Nat × Meaning.Term)},
+    List.Forall₂ (fun b x => b.implicit.val = x.1 ∧ WrittenTerm p count b.term x.2) xs ys →
+    (providerOf xs g = none ∧ ys.find? (·.1 = g) = none) ∨
+    ∃ e y, providerOf xs g = some e ∧ ys.find? (·.1 = g) = some y ∧ WrittenTerm p count e y.2
+  | [], [], _ => .inl ⟨rfl, rfl⟩
+  | b :: xs, y :: ys, .cons ⟨hb, hw⟩ hrest => by
+    by_cases hg : b.implicit.val = g
+    · refine .inr ⟨b.term, y, ?_, ?_, hw⟩
+      · simp [providerOf, hg]
+      · simp [← hb, hg]
+    · have hy : ¬ y.1 = g := by rw [← hb]; exact hg
+      have := written_provider (g := g) hrest
+      simpa [providerOf, List.find?_cons, hg, hy] using this
+
+/-- A binding is of a term with its frame, or the root binding. -/
+def BindingIs (p : Program) (request : Request) (frames : List Frame) :
+    Binding → Option (Meaning.Frame × Meaning.Term) → Prop
+  | .Root, none => True
+  | .Place pl, some (Φ, t) => WrittenFrame p request frames pl.frame Φ ∧
+      WrittenTerm p (countAt p frames pl.frame) pl.term t
+  | _, _ => False
+
+/-- 5.4: providers bind inside other bindings. -/
+theorem bind_is {frames : List Frame} {providers : List Provider} {ys : List (Nat × Meaning.Term)}
+    {φ : Usize} {Φ : Meaning.Frame} {outer : List Binding}
+    {received : Nat → Option (Meaning.Frame × Meaning.Term)}
+    (hΦ : WrittenFrame p request frames φ Φ)
+    (hp : List.Forall₂ (fun b x => b.implicit.val = x.1 ∧
+      WrittenTerm p (countAt p frames φ) b.term x.2) providers ys)
+    (ho : ∀ g b, outer[g]? = some b → BindingIs p request frames b (received g)) {g : Nat}
+    {b : Binding} (hb : (Specification.bind providers φ outer)[g]? = some b) :
+    BindingIs p request frames b (match ys.find? (·.1 = g) with
+      | some y => some (Φ, y.2)
+      | none => received g) := by
+  unfold Specification.bind at hb
+  rw [List.getElem?_mapIdx] at hb
+  obtain ⟨b', hb', rfl⟩ := Option.map_eq_some_iff.mp hb
+  rcases written_provider (g := g) hp with ⟨h1, h2⟩ | ⟨e, y, h1, h2, hw⟩
+  · rw [h1, h2]
+    exact ho g b' hb'
+  · rw [h1, h2]
+    exact ⟨hΦ, hw⟩
+
+/-- The bindings of a written frame. -/
+theorem binding_is (h : AnswerOf p limits request answer) (hP : WrittenProgram p P) {φ : Usize}
+    {Φ : Meaning.Frame} (hΦ : WrittenFrame p request answer.frames.val φ Φ) {frame : Frame}
+    (hf : answer.frames.val[φ.val]? = some frame) {g : Nat} {b : Binding}
+    (hb : frame.implicits.val[g]? = some b) :
+    BindingIs p request answer.frames.val b (Φ.binding P g) := by
+  induction hΦ using WrittenFrame.rec
+    (motive_1 := fun φ i _ => ∀ (k : Usize) (frame : Frame), φ.val = k.val + 1 →
+      answer.frames.val[k.val]? = some frame → ∀ g b, frame.implicits.val[g]? = some b →
+      BindingIs p request answer.frames.val b (i.received P g))
+    (motive_3 := fun _ _ _ => True) (motive_4 := fun _ _ _ => True) generalizing frame b g with
+  | root =>
+    rename_i k frame hk hf g b hb
+    obtain ⟨definition, k', f, g', h1, h2, h3, -, -, -, -, -, -, -, -, -, h13, -⟩ :=
+      h.isAnswer.root.instance'.exists'
+    obtain rfl : k = k' := UScalar.eq_of_val_eq (by omega)
+    rw [h3] at hf
+    obtain rfl := Option.some.inj hf
+    rw [h13] at hb
+    unfold rootBindings at hb
+    rw [List.getElem?_map] at hb
+    obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp hb
+    trivial
+  | @applied φ place caller node a Φ args providers hn hterm hc hmade hΦ ht ih =>
+    rename_i k frame hk hf g b hb
+    obtain ⟨definition, k', f, g', h1, h2, h3, -, -, -, -, -, -, -, -, -, h13, -⟩ := hmade.exists'
+    obtain rfl : k = k' := UScalar.eq_of_val_eq (by omega)
+    rw [h3] at hf
+    obtain rfl := Option.some.inj hf
+    rw [h13] at hb
+    obtain ⟨node', a', hn', hterm', -, -, -, hprov⟩ := written_apply ht
+    rw [hn] at hn'
+    obtain rfl := Option.some.inj hn'
+    rw [hterm] at hterm'
+    obtain rfl : a = a' := by simpa using hterm'
+    rw [received_applied]
+    exact bind_is hΦ hprov (fun g b hb => ih hc hb) hb
+  | top =>
+    obtain ⟨root, hr, -, hri, -⟩ := root_at h
+    rw [hr] at hf
+    obtain rfl := Option.some.inj hf
+    rw [hri] at hb
+    unfold rootBindings at hb
+    rw [List.getElem?_map] at hb
+    obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp hb
+    trivial
+  | @mk φ frame' inst i ρ hf' hs hin himp hi _ _ ih =>
+    rw [hf] at hf'
+    obtain rfl := Option.some.inj hf'
+    rw [himp] at hb
+    obtain ⟨d, origin, outer, part, hmade, hid⟩ := instance_made h hi
+    obtain ⟨definition, k, f, g', h1, h2, h3, h4, h5, -, h7, -, -, -, -, -, h13, h14, -⟩ :=
+      hmade.exists'
+    rw [hin] at h4
+    obtain rfl := Option.some.inj h4
+    rw [h14] at hb
+    obtain ⟨⟨-, hkind, -⟩, -⟩ := premises_definition h.premises h1
+    have hsk : scopeAt p f = some (.Provider d) := by
+      unfold scopeAt
+      rw [h5]
+      exact hkind
+    have hprov : WrittenFrame p request answer.frames.val k (.provider i) :=
+      .provider h3 hsk (by rw [h7]; exact h2) (by rw [h7]; exact hi)
+    obtain ⟨D, hD, hDw⟩ := written_definition hP h1
+    have hpd : ∀ g, P.provider i g = (D.providers.find? (·.1 = g)).map (·.2) := by
+      intro g
+      unfold Meaning.Program.provider Meaning.Program.definitionOf
+      rw [hid, hD]
+      simp only [Option.bind_eq_bind, Option.bind_some]
+      cases D.providers.find? (·.1 = g) <;> rfl
+    have hbi := bind_is (ys := D.providers) (received := fun g => i.received P g) hprov
+      (by
+        rw [countAt_of (definitionAt_scope h3 hsk rfl h1)]
+        exact hDw.providers)
+      (fun g b hb => ih k f h2 h3 g b (by rw [h13]; exact hb)) hb
+    simp only [Meaning.Frame.binding, hpd]
+    cases hfind : D.providers.find? (·.1 = g) with
+    | some y => rw [hfind] at hbi; exact hbi
+    | none => rw [hfind] at hbi; exact hbi
+  | @provider φ frame' d i hf' hs hk hi ih =>
+    rw [hf] at hf'
+    obtain rfl := Option.some.inj hf'
+    exact ih φ frame hk hf g b hb
+  | ready => trivial
+  | boolean => trivial
+  | number => trivial
+  | instance' => trivial
 
 /-- The field of a definition with a label. -/
 theorem written_field {definition : Definition} {D : Meaning.Definition}
@@ -933,11 +1205,10 @@ theorem written_argument (h : AnswerOf p limits request answer) {φ : Usize} {i 
     {frame : Frame} (hi : WrittenInstance p request answer.frames.val φ i)
     (hf : answer.frames.val[φ.val]? = some frame) (x : Usize) :
     (argumentPlace p frame φ x = none ∧ i.argument x.val = none) ∨
-    ∃ place Φ definition t, argumentPlace p frame φ x = some place ∧
+    ∃ place Φ t, argumentPlace p frame φ x = some place ∧
       i.argument x.val = some (Φ, t) ∧
       WrittenFrame p request answer.frames.val place.frame Φ ∧
-      definitionAt p answer.frames.val place.frame = some definition ∧
-      WrittenTerm p definition.parameters.val.length place.term t := by
+      WrittenTerm p (countAt p answer.frames.val place.frame) place.term t := by
   cases hi with
   | root =>
     obtain ⟨definition, k, f, g, -, -, -, h4, -, -, -, -, -, h10, -⟩ :=
@@ -946,11 +1217,15 @@ theorem written_argument (h : AnswerOf p limits request answer) {φ : Usize} {i 
     obtain rfl := Option.some.inj hf
     left
     exact ⟨by unfold argumentPlace; rw [h10], rfl⟩
-  | applied hf' horigin hs hc hpart hdef hΦ ht =>
-    rename_i frame' caller place f d Φ n args
-    rw [hf] at hf'
-    obtain rfl := Option.some.inj hf'
-    obtain ⟨node, a, hn, hterm, -, -, hargs⟩ := written_apply ht
+  | @applied _ place caller node a Φ args providers hn hterm hc hmade hΦ ht =>
+    obtain ⟨_, _, _, g, -, -, -, hg, -, -, -, -, -, horigin, -⟩ := hmade.exists'
+    rw [hf] at hg
+    obtain rfl := Option.some.inj hg
+    obtain ⟨node', a', hn', hterm', -, -, hargs, -⟩ := written_apply ht
+    rw [hn] at hn'
+    obtain rfl := Option.some.inj hn'
+    rw [hterm] at hterm'
+    obtain rfl : a = a' := by simpa using hterm'
     have hplace : argumentPlace p frame φ x = (argumentOf a.arguments.val x).map
         (fun b => ⟨if b.literal then φ else place.frame, b.term⟩) := by
       unfold argumentPlace
@@ -958,10 +1233,10 @@ theorem written_argument (h : AnswerOf p limits request answer) {φ : Usize} {i 
       simp only [hn, hterm]
     have hfind : ∀ {xs : List Argument} {ys : List (Nat × Meaning.Term)},
         List.Forall₂ (fun b x => b.literal = false ∧ b.parameter.val = x.1 ∧
-          WrittenTerm p d.parameters.val.length b.term x.2) xs ys →
+          WrittenTerm p (countAt p answer.frames.val place.frame) b.term x.2) xs ys →
         (argumentOf xs x = none ∧ ys.find? (fun b => b.1 = x.val) = none) ∨
         ∃ b y, argumentOf xs x = some b ∧ ys.find? (fun b => b.1 = x.val) = some y ∧
-          b.literal = false ∧ WrittenTerm p d.parameters.val.length b.term y.2 := by
+          b.literal = false ∧ WrittenTerm p (countAt p answer.frames.val place.frame) b.term y.2 := by
       intro xs ys hall
       induction hall with
       | nil => exact .inl ⟨rfl, rfl⟩
@@ -982,7 +1257,7 @@ theorem written_argument (h : AnswerOf p limits request answer) {φ : Usize} {i 
       refine ⟨by rw [hplace, h1]; rfl, ?_⟩
       simp only [Meaning.Instance.argument, h2, Option.map_none]
     · right
-      refine ⟨⟨place.frame, b.term⟩, Φ, d, y.2, ?_, ?_, hΦ, hdef, hw⟩
+      refine ⟨⟨place.frame, b.term⟩, Φ, y.2, ?_, ?_, hΦ, hw⟩
       · rw [hplace, h1]
         simp [hl]
       · simp only [Meaning.Instance.argument, h2, Option.map_some]
@@ -1010,63 +1285,73 @@ theorem parameter_anywhere {Φ Φ' : Meaning.Frame} {x : Nat} {o : Meaning.Outco
     (hi : Φ.inst = Φ'.inst) (h : Meaning.Evaluates P σ Φ (.parameter x) o) :
     Meaning.Evaluates P σ Φ' (.parameter x) o := by
   cases h with
-  | parameter h1 h2 h3 h4 => rw [hi] at h1 h3 h4; exact .parameter h1 h2 h3 h4
+  | parameter h1 h2 h3 h4 h5 => exact .parameter (hi ▸ h1) h2 h3 h4 h5
 
 /-- Every entry in a written frame, of a term that is written, has the outcome of that term. -/
 theorem entry_means (h : AnswerOf p limits request answer) (hP : WrittenProgram p P)
     (hσ : WrittenRequest p request σ) :
     ∀ (i : Nat) (e : Entry), answer.entries.val[i]? = some e →
       ∀ Φ, WrittenFrame p request answer.frames.val e.place.frame Φ →
-      ∀ definition, definitionAt p answer.frames.val e.place.frame = some definition →
-      ∀ t, WrittenTerm p definition.parameters.val.length e.place.term t →
+      ∀ t, WrittenTerm p (countAt p answer.frames.val e.place.frame) e.place.term t →
         Means p request answer.frames.val P σ Φ (analysisAt answer.entries.val) e.place t := by
   intro i
   induction i using Nat.strong_induction_on with
   | _ i ih =>
-    intro e he Φ hΦ d hdef t ht
+    intro e he Φ hΦ t ht
     have hmem := List.mem_of_getElem? he
     obtain ⟨node, frame, hn, hframe, hscope, reads, hreads, hrule⟩ := h.isAnswer.ruled e hmem
     rw [← Provenance.analysisAt_entry h.isAnswer.once hmem] at hrule
-    -- the frame, its instance, and their definition
-    obtain ⟨frame', inst, dn, hf', hinst, hown, hdn, -, hpart, hsi, scope, hsf, hsd⟩ :=
-      frame_instance h hdef
-    rw [hframe] at hf'
-    obtain rfl := Option.some.inj hf'
-    have hwi : WrittenInstance p request answer.frames.val frame.instance Φ.inst := by
-      cases hΦ with
-      | mk hf hi _ _ =>
-        rw [hframe] at hf
+    -- in the frame of a definition: its instance, and the definition
+    have hin : ∀ {scope dn}, scopeAt p frame = some scope → definitionOf scope = some dn →
+        ∃ i inst d D, Φ.inst = some i ∧
+          WrittenInstance p request answer.frames.val frame.instance i ∧
+          InstanceIs p request answer.frames.val frame.instance i inst dn d ∧
+          countAt p answer.frames.val e.place.frame = d.parameters.val.length ∧
+          countAt p answer.frames.val frame.instance = d.parameters.val.length ∧
+          definitionAt p answer.frames.val e.place.frame = some d ∧
+          P.definitionOf i = some D ∧ WrittenDefinition p d D ∧
+          WrittenFrame p request answer.frames.val frame.instance i.frame := by
+      intro scope dn hs hd
+      rcases frame_of h hΦ with ⟨h0, rfl⟩ | ⟨frame', scope', dn', i, inst, d, hf, hs', hd', hwi, hΦi,
+        -, hfi, -, hsi, hdd, hda⟩
+      · obtain ⟨root, hr, hrs, -⟩ := root_at h
+        rw [h0, hr] at hframe
+        obtain rfl := Option.some.inj hframe
+        rw [hrs] at hs
+        obtain rfl := Option.some.inj hs
+        simp [definitionOf] at hd
+      · rw [hframe] at hf
         obtain rfl := Option.some.inj hf
-        exact hi
-    obtain ⟨inst', dn', d', hii⟩ := instance_is h hwi
-    have hsame := hii.at'
-    rw [hinst] at hsame
-    obtain rfl := Option.some.inj hsame
-    have hsame := hii.scope
-    rw [hsi] at hsame
-    obtain rfl : dn = dn' := by simpa using hsame
-    have hsame := hii.isOf
-    rw [hdn] at hsame
-    obtain rfl := Option.some.inj hsame
-    obtain ⟨D, hDn, hD⟩ := written_definition hP hdn
-    have hPD : P.definitionOf Φ.inst = some D := by
-      unfold Meaning.Program.definitionOf
-      rw [hii.index]
-      exact hDn
-    have hinstFrame := instance_frame hwi hii
+        rw [hs] at hs'
+        obtain rfl := Option.some.inj hs'
+        rw [hd] at hd'
+        obtain rfl := Option.some.inj hd'
+        obtain ⟨inst', dn', d', hii⟩ := instance_is h hwi
+        have hsame := hii.at'
+        rw [hfi] at hsame
+        obtain rfl := Option.some.inj hsame
+        have hsame := hii.scope
+        rw [hsi] at hsame
+        obtain rfl : dn = dn' := by simpa using hsame
+        have hsame := hii.isOf
+        rw [hdd] at hsame
+        obtain rfl := Option.some.inj hsame
+        obtain ⟨D, hDn, hD⟩ := written_definition hP hdd
+        refine ⟨i, inst, d, D, hΦi, hwi, hii, countAt_of hda, countAt_of hii.atFrame, hda, ?_, hD,
+          instance_frame hwi hii⟩
+        unfold Meaning.Program.definitionOf
+        rw [hii.index]
+        exact hDn
     -- what is read with demand means what it is written for
-    have hanywhere : ∀ (f : Usize) Φ' d', WrittenFrame p request answer.frames.val f Φ' →
-        definitionAt p answer.frames.val f = some d' →
+    have hanywhere : ∀ (f : Usize) Φ', WrittenFrame p request answer.frames.val f Φ' →
         ∀ (a : Usize) (t : Meaning.Term), ((⟨f, a⟩ : Place), true) ∈ reads →
-        WrittenTerm p d'.parameters.val.length a t →
+        WrittenTerm p (countAt p answer.frames.val f) a t →
         Means p request answer.frames.val P σ Φ' (analysisAt answer.entries.val) ⟨f, a⟩ t := by
-      intro f Φ' d' hΦ' hd' a t hq hw
+      intro f Φ' hΦ' a t hq hw
       obtain ⟨j, e', hj, he', hp⟩ := demanded_entry h.isAnswer he hreads hq
-      have := ih j hj e' he' Φ' (by rw [hp]; exact hΦ') d' (by rw [hp]; exact hd') t
-        (by rw [hp]; exact hw)
+      have := ih j hj e' he' Φ' (by rw [hp]; exact hΦ') t (by rw [hp]; exact hw)
       rwa [hp] at this
-    have hread := hanywhere e.place.frame Φ d hΦ hdef
-    have hreadInst := hanywhere frame.instance Φ.inst.frame d hinstFrame hii.atFrame
+    have hread := hanywhere e.place.frame Φ hΦ
     have hbool : ∀ (a : Usize), ((⟨e.place.frame, a⟩ : Place), true) ∈ reads →
         HasKind p a .Boolean → ∀ v,
         (analysisAt answer.entries.val ⟨e.place.frame, a⟩).outcome = .value v →
@@ -1118,17 +1403,72 @@ theorem entry_means (h : AnswerOf p limits request answer) (hP : WrittenProgram 
     | self hn' hterm =>
       rw [hn] at hn'
       obtain rfl := Option.some.inj hn'
+      obtain ⟨scope, hsc, -, hsp⟩ := (premises_term h.premises hn).1
+      rw [hterm] at hsp
+      rw [← hscope] at hsc
+      obtain ⟨dn, hdn⟩ := Option.ne_none_iff_exists'.mp hsp
+      obtain ⟨i, inst, d, D, hΦi, hwi, -⟩ := hin hsc hdn
       rw [hterm] at hrule
       obtain ⟨frame', hf', ha, -⟩ := hrule
       rw [hframe] at hf'
       obtain rfl := Option.some.inj hf'
       rw [Means, ha]
-      exact ⟨_, .value (.instance' hwi), .self⟩
+      exact ⟨_, .value (.instance' hwi), .self hΦi⟩
+    | implicit hn' hterm =>
+      rename_i node' g
+      rw [hn] at hn'
+      obtain rfl := Option.some.inj hn'
+      rw [hterm] at hrule
+      obtain ⟨frame', b, hf', hb, hfollow⟩ := hrule
+      rw [hframe] at hf'
+      obtain rfl := Option.some.inj hf'
+      have hbi := binding_is h hP hΦ hframe hb
+      cases b with
+      | Place pl =>
+        obtain ⟨ha, hr⟩ := hfollow
+        cases hbind : Φ.binding P g.val with
+        | none => rw [hbind] at hbi; exact absurd hbi id
+        | some x =>
+          obtain ⟨Φ', t⟩ := x
+          rw [hbind] at hbi
+          obtain ⟨o, ho, hev⟩ := hanywhere pl.frame Φ' hbi.1 pl.term t (by rw [hr]; simp) hbi.2
+          rw [Means, ha]
+          exact ⟨o, ho, .implicit hbind hev⟩
+      | Root =>
+        obtain ⟨imp, hg, ha, hr⟩ := hfollow
+        cases hbind : Φ.binding P g.val with
+        | some x => rw [hbind] at hbi; exact absurd hbi id
+        | none =>
+          obtain ⟨hlen, hget⟩ := List.forall₂_iff_get.mp hP.implicits
+          obtain ⟨hgl, rfl⟩ := List.getElem?_eq_some_iff.mp hg
+          have hgt := List.getElem?_eq_getElem (l := P.implicits) (i := g.val) (by omega)
+          have hwt := hget g.val hgl (by omega)
+          have hcount : countAt p answer.frames.val 0#usize = 0 := by
+            obtain ⟨root, hr', hrs, -⟩ := root_at h
+            unfold scopeAt at hrs
+            simp only [countAt, definitionAt, hr', hrs, definitionOf, Option.bind_eq_bind,
+              Option.bind_some, Option.bind_none]
+          obtain ⟨o, ho, hev⟩ := hanywhere 0#usize .root .top
+            (p.implicits.val[g.val]).root _ (by rw [hr]; simp)
+            (by rw [hcount]; exact hwt)
+          rw [Means, ha]
+          exact ⟨o, ho, .rootBinding hbind hgt hev⟩
     | parameter hn' hterm hl =>
       rename_i node' l
       rw [hn] at hn'
       obtain rfl := Option.some.inj hn'
       rw [hterm] at hrule
+      obtain ⟨scope, hsc, -, hsp⟩ := (premises_term h.premises hn).1
+      rw [hterm] at hsp
+      obtain ⟨definition, hsd, -⟩ := hsp
+      rw [← hscope] at hsc hsd
+      obtain ⟨dn, hdn⟩ : ∃ dn, definitionOf scope = some dn := by
+        unfold scopeDefinition at hsd
+        simp only [hsc, Option.bind_eq_bind, Option.bind_some, Option.bind_eq_some_iff] at hsd
+        obtain ⟨dn, hdn, -⟩ := hsd
+        exact ⟨dn, hdn⟩
+      obtain ⟨i, inst, d, D, hΦi, hwi, hii, hcount, hcounti, -, hPD, hD, hfi⟩ := hin hsc hdn
+      rw [hcount] at hl
       obtain ⟨frame', definition, f, hf', hdef', hfield, ha, hr⟩ := hrule
       rw [hframe] at hf'
       obtain rfl := Option.some.inj hf'
@@ -1141,16 +1481,28 @@ theorem entry_means (h : AnswerOf p limits request answer) (hP : WrittenProgram 
         rw [List.getElem?_append_left (by simpa using hl), List.getElem?_map, hx] at hfield
         exact (Option.some.inj hfield).symm
       subst hf
-      obtain ⟨⟨-, -, -, -, -, hparams, -⟩, -⟩ := premises_definition h.premises hdn
+      obtain ⟨⟨-, -, -, -, -, hparams, -⟩, -⟩ := premises_definition h.premises hii.isOf
       obtain ⟨⟨node', hn', -, hterm'⟩, -⟩ := hparams l _ hx
-      obtain ⟨o, ho, hev⟩ := hreadInst _ _ (by rw [hr]; simp) (.own hn' hterm')
+      obtain ⟨o, ho, hev⟩ := hanywhere frame.instance i.frame hfi _ _ (by rw [hr]; simp)
+        (.own hn' hterm')
       rw [Means, ha]
-      exact ⟨o, ho, parameter_anywhere (Φ := Φ.inst.frame) rfl hev⟩
+      exact ⟨o, ho, parameter_anywhere (Φ := i.frame) hΦi.symm hev⟩
     | result hn' hterm hl =>
       rename_i node' l r
       rw [hn] at hn'
       obtain rfl := Option.some.inj hn'
       rw [hterm] at hrule
+      obtain ⟨scope, hsc, -, hsp⟩ := (premises_term h.premises hn).1
+      rw [hterm] at hsp
+      obtain ⟨definition, hsd, -⟩ := hsp
+      rw [← hscope] at hsc hsd
+      obtain ⟨dn, hdn⟩ : ∃ dn, definitionOf scope = some dn := by
+        unfold scopeDefinition at hsd
+        simp only [hsc, Option.bind_eq_bind, Option.bind_some, Option.bind_eq_some_iff] at hsd
+        obtain ⟨dn, hdn, -⟩ := hsd
+        exact ⟨dn, hdn⟩
+      obtain ⟨i, inst, d, D, hΦi, hwi, hii, hcount, hcounti, -, hPD, hD, hfi⟩ := hin hsc hdn
+      rw [hcount] at hl
       obtain ⟨frame', definition, f, hf', hdef', hfield, ha, hr⟩ := hrule
       rw [hframe] at hf'
       obtain rfl := Option.some.inj hf'
@@ -1161,9 +1513,10 @@ theorem entry_means (h : AnswerOf p limits request answer) (hP : WrittenProgram 
       obtain ⟨o, ho, rfl⟩ := Option.map_eq_some_iff.mp hfield
       rw [List.length_map, hl, Nat.add_sub_cancel_left] at ho
       obtain ⟨q, hq, -, hw⟩ := written_result hD ho
-      obtain ⟨o', ho', hev⟩ := hreadInst _ _ (by rw [hr]; simp) hw
+      obtain ⟨o', ho', hev⟩ := hanywhere frame.instance i.frame hfi o.body q.body
+        (by rw [hr]; simp) (by rw [hcounti]; exact hw)
       rw [Means, ha]
-      exact ⟨o', ho', .result hPD hq hev⟩
+      exact ⟨o', ho', .result hΦi hPD hq hev⟩
     | binder hn' hterm =>
       rename_i node' k
       rw [hn] at hn'
@@ -1172,8 +1525,29 @@ theorem entry_means (h : AnswerOf p limits request answer) (hP : WrittenProgram 
       obtain ⟨frame', b, hf', hb, hforce⟩ := hrule
       rw [hframe] at hf'
       obtain rfl := Option.some.inj hf'
+      generalize hφ : e.place.frame = φ at hΦ
       cases hΦ with
-      | @mk _ frame' i ρ hf _ hlen hvars =>
+      | top =>
+        obtain ⟨root, hr, -, -, -, hv⟩ := h.isAnswer.root.root
+        rw [hφ] at hframe
+        have hframe' : answer.frames.val[0]? = some frame := hframe
+        rw [hr] at hframe'
+        obtain rfl := Option.some.inj hframe'
+        rw [hv] at hb
+        simp at hb
+      | provider hf hs hk hi =>
+        rw [hφ] at hframe
+        rw [hframe] at hf
+        obtain rfl := Option.some.inj hf
+        obtain ⟨_, _, _, _, hmade, -⟩ := instance_made h hi
+        obtain ⟨_, k', f, _, -, h2, h3, -, -, -, -, -, -, -, -, -, -, -, h15, -⟩ := hmade.exists'
+        obtain rfl : φ = k' := UScalar.eq_of_val_eq (by omega)
+        rw [hframe] at h3
+        obtain rfl := Option.some.inj h3
+        rw [h15] at hb
+        simp at hb
+      | @mk _ frame' _ i ρ hf _ _ _ _ hlen hvars =>
+        rw [hφ] at hframe
         rw [hframe] at hf
         obtain rfl := Option.some.inj hf
         have hk := (List.getElem?_eq_some_iff.mp hb).1
@@ -1228,7 +1602,7 @@ theorem entry_means (h : AnswerOf p limits request answer) (hP : WrittenProgram 
               unfold Meaning.Program.definitionOf
               rw [hij.index]
               exact hDj
-            have hjr := hanywhere w j.frame definition (instance_frame hwj hij) hda f.2.2
+            have hjr := hanywhere w j.frame (instance_frame hwj hij) f.2.2
             rw [Means, ha, Provenance.dependent_outcome]
             rcases written_field hDw hfo with ⟨x, parameter, hx, hfx, hfield⟩ |
               ⟨r, o, hr', hfx, hfield⟩
@@ -1241,49 +1615,51 @@ theorem entry_means (h : AnswerOf p limits request answer) (hP : WrittenProgram 
                 (by rw [hfx]; exact .own hn' hterm')
               exact ⟨o', ho', .project hev hPj hfield hev'⟩
             · obtain ⟨q, hq, -, hwb⟩ := written_result hDw hr'
-              obtain ⟨o', ho', hev'⟩ := hjr _ (by rw [hr]; simp) (by rw [hfx]; exact hwb)
+              obtain ⟨o', ho', hev'⟩ := hjr _ (by rw [hr]; simp)
+                (by rw [countAt_of hda, hfx]; exact hwb)
               exact ⟨o', ho', .project hev hPj hfield
-                (.result (Φ := j.frame) hPj hq hev')⟩
-    | apply hn' hterm hprov hlen h1 h2 =>
-      rename_i node' a args
-      have hwt : WrittenTerm p d.parameters.val.length e.place.term
-          (.apply a.definition.val a.name.val args) := .apply hn' hterm hprov hlen h1 h2
+                (.result (Φ := j.frame) rfl hPj hq hev')⟩
+    | apply hn' hterm hlen h1 h2 hlen' h3 h4 =>
+      rename_i node' a args providers
+      have hwt : WrittenTerm p (countAt p answer.frames.val e.place.frame) e.place.term
+          (.apply a.definition.val a.name.val args providers) :=
+        .apply hn' hterm hlen h1 h2 hlen' h3 h4
       rw [hn] at hn'
       obtain rfl := Option.some.inj hn'
       rw [hterm] at hrule
       obtain ⟨frame', w, hf', ha, -, hmade⟩ := hrule
       rw [hframe] at hf'
       obtain rfl := Option.some.inj hf'
-      obtain ⟨callee, k, fr, gr, hcd, -, -, hgr, -, hgs, -, -, -, hgo, -, hgp, -⟩ := hmade.exists'
-      obtain ⟨⟨hkind, -⟩, -⟩ := premises_definition h.premises hcd
-      have hgsc : scopeAt p gr = some (.Definition a.definition) := by
-        unfold scopeAt
-        rw [hgs]
-        exact hkind
+      have hpart : (do
+          let n ← frame.part
+          let part ← request.parts.val[n.val]?
+          let child ← part.children.val[a.name.val]?
+          child) = frame.part.bind fun m => childOf request m.val a.name.val := by
+        cases frame.part <;> rfl
+      rw [hpart] at hmade
       rw [Means, ha]
-      refine ⟨_, .value (.instance' (.applied hgr hgo hgsc hframe ?_ hdef hΦ hwt)), .apply⟩
-      rw [hgp]
-      cases frame.part <;> rfl
+      exact ⟨_, .value (.instance' (.applied hn hterm hframe hmade hΦ hwt)), .apply⟩
     | own hn' hterm =>
       rename_i node' x
       rw [hn] at hn'
       obtain rfl := Option.some.inj hn'
-      obtain ⟨scope', hsc, -, hsp⟩ := (premises_term h.premises hn).1
+      obtain ⟨scope, hsc, -, hsp⟩ := (premises_term h.premises hn).1
       rw [hterm] at hsp
       obtain ⟨parameter', hsp, hpt⟩ := hsp
       rw [← hscope] at hsc
-      have hsc' : scopeAt p frame = some scope' := hsc
-      rw [hsf] at hsc'
-      obtain rfl := Option.some.inj hsc'
-      have hdef' : scope = .Definition dn := by
+      have hsf : scopeAt p frame = some scope := hsc
+      obtain ⟨dn, hdef'⟩ : ∃ dn, scope = .Definition dn := by
         cases scope with
-        | Definition d' => simpa [definitionOf] using hsd
+        | Definition d' => exact ⟨d', rfl⟩
         | _ => simp [scopeParameter] at hsp
       subst hdef'
+      obtain ⟨i, inst, d, D, hΦi, hwi, hii, hcount, hcounti, hdef, hPD, hD, hfi⟩ := hin hsf rfl
+      have hdn := hii.isOf
       have hfr : frame.instance = e.place.frame := (own_frame h hframe hsf).1
       have hsame : inst = frame := by
-        rw [hfr, hframe] at hinst
-        exact (Option.some.inj hinst).symm
+        have := hii.at'
+        rw [hfr, hframe] at this
+        exact (Option.some.inj this).symm
       subst hsame
       rw [hterm] at hrule
       obtain ⟨frame', definition, parameter, hf', hdef', hx, hrest⟩ := hrule
@@ -1299,10 +1675,10 @@ theorem entry_means (h : AnswerOf p limits request answer) (hP : WrittenProgram 
         change (⟨e.place.frame, e.place.term⟩ : Place) = _
         rw [← hpt, hsame]
       obtain ⟨q, hq, hw⟩ := written_parameter hD hx
-      rw [hfr] at hwi hreadInst hii
+      rw [hfr] at hwi hii hfi hcounti
       have hgivenPart : provided request inst x = givenIn request inst.part x := rfl
       have hkey : ∀ key, Specification.KeyOf p request answer.frames.val e.place key ↔
-          key = Φ.inst.path ++ [.label q.label] := by
+          key = i.path ++ [.label q.label] := by
         intro key
         rw [hplace, key_of h hwi hii hx, hw.label]
       have hgiven := hσ _ _ _ _ x parameter hii.part hdn hx
@@ -1315,19 +1691,19 @@ theorem entry_means (h : AnswerOf p limits request answer) (hP : WrittenProgram 
       -- what the parameter is before its predicates
       have hraw : ∃ o f, WrittenOut p request answer.frames.val (Specification.raw p request
             (analysisAt answer.entries.val) inst parameter e.place x).reading.outcome o ∧
-          Meaning.Gives P σ Φ.inst x.val q f o ∧
+          Meaning.Gives P σ i x.val q f o ∧
           ∀ m : Usize, WrittenOut p request answer.frames.val (.veto (refusal e.place
             (Specification.raw p request (analysisAt answer.entries.val) inst parameter e.place
               x).provided m)) (.veto (f m.val)) := by
         unfold Specification.raw at hsub ⊢
         rcases written_argument h hwi hframe x with ⟨harg, hnarg⟩ |
-          ⟨place, Φa, da, ta, harg, hsarg, hΦa, hda, hwa⟩
+          ⟨place, Φa, ta, harg, hsarg, hΦa, hwa⟩
         · simp only [harg, hgivenPart] at hsub ⊢
           cases hg : givenIn request inst.part x with
           | some g =>
             rw [hg] at hgiven
             simp only [hg] at hsub ⊢
-            cases hs : σ (Φ.inst.path ++ [.label q.label]) with
+            cases hs : σ (i.path ++ [.label q.label]) with
             | none => rw [hs] at hgiven; exact absurd hgiven id
             | some v =>
               rw [hs] at hgiven
@@ -1357,8 +1733,8 @@ theorem entry_means (h : AnswerOf p limits request answer) (hP : WrittenProgram 
           | none =>
             rw [hg] at hgiven
             simp only [hg] at hsub ⊢
-            have hs : σ (Φ.inst.path ++ [.label q.label]) = none := by
-              cases hs : σ (Φ.inst.path ++ [.label q.label]) with
+            have hs : σ (i.path ++ [.label q.label]) = none := by
+              cases hs : σ (i.path ++ [.label q.label]) with
               | none => rfl
               | some v => rw [hs] at hgiven; exact absurd hgiven id
             have hdefault := hw.default
@@ -1370,7 +1746,8 @@ theorem entry_means (h : AnswerOf p limits request answer) (hP : WrittenProgram 
               | none => rw [hqd] at hdefault; exact absurd hdefault id
               | some t =>
                 rw [hqd] at hdefault
-                obtain ⟨o, ho, hev⟩ := hreadInst _ _ (hsub _ (by simp)) hdefault
+                obtain ⟨o, ho, hev⟩ := hanywhere e.place.frame i.frame hfi a t (hsub _ (by simp))
+                  (by rw [hcount]; exact hdefault)
                 exact ⟨o, _, ho, .default hnarg hs hqd hev, fun m => .computation .program⟩
             | none =>
               rw [hdf] at hdefault
@@ -1393,7 +1770,7 @@ theorem entry_means (h : AnswerOf p limits request answer) (hP : WrittenProgram 
               simp only [hw.declared.1, ite_true] at hrule
               refine ⟨_, _, ?_, .nothing hnarg hs hqd, fun m => .computation .program⟩
               rw [hrule.2, ← hplace]
-              have hset : {Φ.inst.path ++ [Meaning.Segment.label q.label]} =
+              have hset : {i.path ++ [Meaning.Segment.label q.label]} =
                   {k | ∃ r ∈ ({e.place} : Set Place),
                     Specification.KeyOf p request answer.frames.val r k} := by
                 ext key
@@ -1403,13 +1780,13 @@ theorem entry_means (h : AnswerOf p limits request answer) (hP : WrittenProgram 
                 rw [Set.mem_singleton_iff] at hr
                 exact ⟨_, hr ▸ (hkey _).mpr rfl⟩
         · simp only [harg] at hsub ⊢
-          obtain ⟨o, ho, hev⟩ := hanywhere place.frame Φa da hΦa hda place.term ta
+          obtain ⟨o, ho, hev⟩ := hanywhere place.frame Φa hΦa place.term ta
             (hsub _ (by simp)) hwa
           exact ⟨o, _, ho, .argument hsarg hev, fun m => .computation .program⟩
       obtain ⟨o, f, ho, hgives, href⟩ := hraw
       rcases hrest with ⟨hstop, ha, hr⟩ | ⟨v, k, hv, hne, hpred, ha, hr⟩
       · rw [Means, ha]
-        refine ⟨o, ho, .parameter hPD hq hgives ?_⟩
+        refine ⟨o, ho, .parameter hΦi hPD hq hgives ?_⟩
         cases o with
         | veto r => exact .veto
         | value v =>
@@ -1428,11 +1805,16 @@ theorem entry_means (h : AnswerOf p limits request answer) (hP : WrittenProgram 
       · rw [hv] at ho
         cases ho with
         | @value _ v' hvw =>
-          obtain ⟨fk, caller, hfk, -, hks, hki, -, -, -, w, hkv, hkw⟩ := hpred
+          obtain ⟨fk, caller, hfk, hcaller, hks, hki, -, hkimp, -, w, hkv, hkw⟩ := hpred
           obtain ⟨⟨-, -, -, -, -, hparams, -⟩, -⟩ := premises_definition h.premises hdn
           obtain ⟨-, -, -, hkind, -, -⟩ := hparams x parameter hx
-          have hk : WrittenFrame p request answer.frames.val k (.mk Φ.inst [v']) := by
-            refine .mk hfk (by rw [hki]; exact hwi) (by rw [hkv]; rfl) ?_
+          have hkind' : scopeAt p fk = some (.Predicate dn x) := by
+            unfold scopeAt
+            rw [hks]
+            exact hkind
+          have hk : WrittenFrame p request answer.frames.val k (.mk i [v']) := by
+            refine .mk hfk ⟨dn, .inr ⟨x, hkind'⟩⟩ (by rw [hki]; exact hcaller) hkimp
+              (by rw [hki]; exact hwi) (by rw [hkv]; rfl) ?_
             intro n b v1 hb hv1
             rw [hkv] at hb
             cases n with
@@ -1441,37 +1823,35 @@ theorem entry_means (h : AnswerOf p limits request answer) (hP : WrittenProgram 
               subst hb hv1
               exact .ready (by rw [bound, hkw]) hvw
             | succ n => simp at hb
-          have hkd : definitionAt p answer.frames.val k = some d := by
-            have hkind' : p.scopes.val[fk.scope.val]? = some (.Predicate dn x) := by
-              rw [hks]; exact hkind
-            simp [definitionAt, hfk, hkind', definitionOf, hdn]
+          have hkd : countAt p answer.frames.val k = d.parameters.val.length :=
+            countAt_of (definitionAt_scope hfk hkind' rfl hdn)
           obtain ⟨hplen, hpget⟩ := List.forall₂_iff_get.mp hw.predicates
           obtain ⟨os, o', hwalk, hst, ho'⟩ := strict_means
-            (checks_walk (P := P) (σ := σ) (i := Φ.inst) (f := f) (v := v'))
+            (checks_walk (P := P) (σ := σ) (i := i) (f := f) (v := v'))
             (p := p) (request := request) (frames := answer.frames.val)
             (rs := parameter.predicates.val.map fun c => Specification.check
               (refusal e.place (Specification.raw p request (analysisAt answer.entries.val) inst
                 parameter e.place x).provided c.message)
               (analysisAt answer.entries.val ⟨k, c.condition⟩))
             (ts := q.predicates) (by simpa using hplen)
-            (fun i a c ha' hc hbefore => by
+            (fun n a c ha' hc hbefore => by
               rw [List.getElem?_map] at ha'
               obtain ⟨c', hc', rfl⟩ := Option.map_eq_some_iff.mp ha'
               obtain ⟨hi, rfl⟩ := List.getElem?_eq_some_iff.mp hc'
               obtain ⟨hi', rfl⟩ := List.getElem?_eq_some_iff.mp hc
-              obtain ⟨hm, hcond⟩ := hpget i hi hi'
+              obtain ⟨hm, hcond⟩ := hpget n hi hi'
               simp only [List.get_eq_getElem] at hm hcond
               have hdem := demanded_read (ps := parameter.predicates.val.map fun c =>
-                (⟨k, c.condition⟩ : Place)) (by simp) (i := i)
+                (⟨k, c.condition⟩ : Place)) (by simp) (i := n)
                 (by rw [List.getElem?_map, hc']; rfl) hbefore
-              obtain ⟨oc, hoc, hev⟩ := hanywhere k _ d hk hkd _ _
-                (by rw [hr]; exact List.mem_append_right _ hdem) hcond
+              obtain ⟨oc, hoc, hev⟩ := hanywhere k _ hk _ _
+                (by rw [hr]; exact List.mem_append_right _ hdem) (by rw [hkd]; exact hcond)
               refine ⟨_, check_means (href _) hoc, oc, hev, ?_⟩
               rw [hm])
             (f := fun _ => .value v) (g := fun _ => some (.value v'))
             (fun _ _ _ _ => ⟨_, rfl, .value hvw⟩)
           rw [Means, ha, Provenance.dependent_outcome]
-          exact ⟨o', ho', .parameter hPD hq hgives (.value hwalk hst)⟩
+          exact ⟨o', ho', .parameter hΦi hPD hq hgives (.value hwalk hst)⟩
     | primitive hn' hterm hlen hw =>
       rename_i node' es op ts
       rw [hn] at hn'
@@ -1565,12 +1945,12 @@ theorem eval_means : EvalMeans := by
   obtain ⟨D, hDn, hD⟩ := written_definition hP hii.isOf
   obtain ⟨q, hq, -, hw⟩ := written_result hD ho
   obtain ⟨o, hwo, hev⟩ := entry_means hA hP hσ n.val e he _
-    (by rw [hpe]; exact instance_frame .root hii) d (by rw [hpe]; exact hii.atFrame) q.body
-    (by rw [hpe]; exact hw)
+    (by rw [hpe]; exact instance_frame .root hii) q.body
+    (by rw [hpe, countAt_of hii.atFrame]; exact hw)
   rw [Provenance.analysisAt_entry hA.isAnswer.once (List.mem_of_getElem? he)] at hwo
   refine ⟨e, o, he, hwo, ?_⟩
   rw [← hP.root]
-  exact .result (Φ := (Meaning.Instance.root _).frame) (by
+  exact .result (Φ := (Meaning.Instance.root _).frame) rfl (by
     unfold Meaning.Program.definitionOf
     exact hDn) hq hev
 

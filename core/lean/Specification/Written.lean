@@ -72,13 +72,20 @@ inductive WrittenTerm (p : Program) (count : Nat) : Usize → Meaning.Term → P
   | project {e node a label ds t} : p.terms.val[e.val]? = some node →
       node.term = .Project a label ds → WrittenTerm p count a t →
       WrittenTerm p count e (.project t label.val)
-  | apply {e node a args} : p.terms.val[e.val]? = some node → node.term = .Apply a →
-      a.providers.val = [] → a.arguments.val.length = args.length →
+  | implicit {e node g} : p.terms.val[e.val]? = some node → node.term = .Implicit g →
+      WrittenTerm p count e (.implicit g.val)
+  | apply {e node a args providers} : p.terms.val[e.val]? = some node → node.term = .Apply a →
+      a.arguments.val.length = args.length →
       (∀ (i : Nat) (b : Argument) (x : Nat × Meaning.Term), a.arguments.val[i]? = some b →
         args[i]? = some x → b.literal = false ∧ b.parameter.val = x.1) →
       (∀ (i : Nat) (b : Argument) (x : Nat × Meaning.Term), a.arguments.val[i]? = some b →
         args[i]? = some x → WrittenTerm p count b.term x.2) →
-      WrittenTerm p count e (.apply a.definition.val a.name.val args)
+      a.providers.val.length = providers.length →
+      (∀ (i : Nat) (b : Provider) (x : Nat × Meaning.Term), a.providers.val[i]? = some b →
+        providers[i]? = some x → b.implicit.val = x.1) →
+      (∀ (i : Nat) (b : Provider) (x : Nat × Meaning.Term), a.providers.val[i]? = some b →
+        providers[i]? = some x → WrittenTerm p count b.term x.2) →
+      WrittenTerm p count e (.apply a.definition.val a.name.val args providers)
 
 /-- A parameter as it is written: of a type that is no list and has no measures. -/
 structure WrittenParameter (p : Program) (count : Nat) (x : Parameter) (q : Meaning.Parameter) :
@@ -92,9 +99,10 @@ structure WrittenParameter (p : Program) (count : Nat) (x : Parameter) (q : Mean
     | some e, some t => WrittenTerm p count e t
     | _, _ => False
 
-/-- A definition as it is written: without providers. -/
+/-- A definition as it is written. -/
 structure WrittenDefinition (p : Program) (d : Definition) (D : Meaning.Definition) : Prop where
-  providers : d.providers.val = []
+  providers : List.Forall₂ (fun b x => b.implicit.val = x.1 ∧
+    WrittenTerm p d.parameters.val.length b.term x.2) d.providers.val D.providers
   parameters : List.Forall₂ (WrittenParameter p d.parameters.val.length) d.parameters.val
     D.parameters
   results : List.Forall₂ (fun o r => o.label.val = r.label ∧
@@ -103,9 +111,16 @@ structure WrittenDefinition (p : Program) (d : Definition) (D : Meaning.Definiti
 /-- A program as it is written. -/
 structure WrittenProgram (p : Program) (P : Meaning.Program) : Prop where
   root : p.root.val = P.root
+  implicits : List.Forall₂ (fun i t => WrittenTerm p 0 i.root t) p.implicits.val P.implicits
   definitions : List.Forall₂ (WrittenDefinition p) p.definitions.val P.definitions
 
 /-! ## Values, instances and frames -/
+
+/-- The number of the parameters of the definition of a frame. -/
+def countAt (p : Program) (frames : List Frame) (φ : Usize) : Nat :=
+  match definitionAt p frames φ with
+  | some d => d.parameters.val.length
+  | none => 0
 
 mutual
 
@@ -113,24 +128,35 @@ mutual
 inductive WrittenInstance (p : Program) (request : Request) (frames : List Frame) :
     Usize → Meaning.Instance → Prop
   | root : WrittenInstance p request frames 2#usize (.root p.root.val)
-  | applied {φ frame caller place f d Φ n args} : frames[φ.val]? = some frame →
-      frame.origin = .Application place → scopeAt p frame = some (.Definition f) →
-      frames[place.frame.val]? = some caller →
-      frame.part = caller.part.bind (fun m => childOf request m.val n) →
-      definitionAt p frames place.frame = some d →
+  | applied {φ place caller node a Φ args providers} : p.terms.val[place.term.val]? = some node →
+      node.term = .Apply a → frames[place.frame.val]? = some caller →
+      IsInstance p frames φ a.definition (.Application place)
+        (bind a.providers.val place.frame caller.implicits.val)
+        (caller.part.bind fun m => childOf request m.val a.name.val) →
       WrittenFrame p request frames place.frame Φ →
-      WrittenTerm p d.parameters.val.length place.term (.apply f.val n args) →
-      WrittenInstance p request frames φ (.applied Φ f.val n args)
+      WrittenTerm p (countAt p frames place.frame) place.term
+        (.apply a.definition.val a.name.val args providers) →
+      WrittenInstance p request frames φ
+        (.applied Φ a.definition.val a.name.val args providers)
 
-/-- A frame of an instance, as it is written: its variables are bound to values. -/
+/-- A frame, as it is written: that of the root binding terms, that of an instance or of the
+predicates of a parameter, with variables that are bound to values, or that of the providers of an
+instance. -/
 inductive WrittenFrame (p : Program) (request : Request) (frames : List Frame) :
     Usize → Meaning.Frame → Prop
-  | mk {φ frame i ρ} : frames[φ.val]? = some frame →
+  | top : WrittenFrame p request frames 0#usize .root
+  | mk {φ frame inst i ρ} : frames[φ.val]? = some frame →
+      (∃ d, scopeAt p frame = some (.Definition d) ∨ ∃ x, scopeAt p frame = some (.Predicate d x)) →
+      frames[frame.instance.val]? = some inst → frame.implicits.val = inst.implicits.val →
       WrittenInstance p request frames frame.instance i →
       frame.variables.val.length = ρ.length →
       (∀ (k : Nat) b v, frame.variables.val[k]? = some b → ρ[k]? = some v →
         WrittenBound p request frames b v) →
       WrittenFrame p request frames φ (.mk i ρ)
+  | provider {φ frame d i} : frames[φ.val]? = some frame →
+      scopeAt p frame = some (.Provider d) → frame.instance.val = φ.val + 1 →
+      WrittenInstance p request frames frame.instance i →
+      WrittenFrame p request frames φ (.provider i)
 
 inductive WrittenBound (p : Program) (request : Request) (frames : List Frame) :
     Bound → Meaning.Value → Prop
@@ -183,6 +209,9 @@ inductive PartOf (p : Program) (request : Request) : Option Usize → Meaning.Ke
       p.terms.val[e.val]? = some node → node.term = .Apply a →
       PartOf p request (part.bind fun m => childOf request m.val k) (path ++ [.application k])
         a.definition
+  | rootChild {k e node a} : p.applications.val[k]? = some e → p.terms.val[e.val]? = some node →
+      node.term = .Apply a →
+      PartOf p request (childOf request 0 k) [.root, .application k] a.definition
 
 /-- The value that a part of a request gives a parameter. -/
 def givenIn (request : Request) (part : Option Usize) (x : Usize) : Option Given := do

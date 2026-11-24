@@ -3,6 +3,7 @@ import Proofs.Approximations
 import Proofs.CalendarMonths
 import Proofs.Irrational
 import Proofs.Theorems
+import Proofs.Trees
 import Proofs.Written
 
 /-! The assumptions of the theorems: Lean's own axioms only. First those of the propositions of
@@ -97,4 +98,7 @@ open Lemma
 #print axioms Proofs.Approximate.atan_spec
 #print axioms Proofs.Approximate.power_spec
 #print axioms Proofs.eval_means
+#print axioms Proofs.number_answers
+#print axioms Proofs.number_writes
+#print axioms Proofs.tree_means
 #print axioms Meaning.Evaluates.unique

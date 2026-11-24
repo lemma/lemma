@@ -7,6 +7,7 @@ Nothing proven is rewritten. This plan adds the level that was missing.
 | 1 | The text | `core/CORE.md` |
 | 2 | The meaning: programs as trees, values, the rules. Pure Lean, imports nothing generated | `Specification/Meaning.lean` |
 | 2 to 3 | What a program, a request and an outcome are written as | `Specification/Written.lean`, proven in `Proofs/Written.lean` |
+| 2 to 4 | What a tree in Rust means, and what `number` does with it | `Specification/Trees.lean`, proven in `Proofs/Trees.lean` |
 | 3 | The auxiliary specification: the rules over the generated types | `Specification/Core.lean` and the rest, unchanged |
 | 4 | The translated Rust | `Generated/`, unchanged |
 
@@ -47,10 +48,14 @@ The smallest piece: booleans, numbers, parameters without predicates (a request 
 - `Meaning.Evaluates`: the rules of `CORE.md` 7 for these, as relations over trees.
 - `Meaning.Evaluates.unique`: a term has at most one outcome. Proven at level 2 alone.
 - `EvalMeans`, proven as `eval_means`: for an accepted plan and request, every result in the answer of the generated `eval` has an outcome that `Meaning.Evaluates` gives its term.
+- `ir::tree`, the tree in Rust, and `number`, which writes it down as a `Program`. What has no room makes the program larger than `plan` accepts, so `number` has no error of its own.
+- `NumberAnswers`: `number` answers for every tree. `NumberWrites`: a program of `number` that is not too large has the definition that the tree is of. `TreeMeans`: the outcomes that the Rust gives for a tree are those that `Meaning.Evaluates` gives it.
 
 ## Not shown
 
-- That every tree of the piece has a program it is written as. That is the law of writing a tree down, which belongs to planning.
+- That `plan` accepts what `number` writes for a valid tree. That needs typing at level 2, and the ranking.
+- That every tree in Rust means something: so far `TreeTerm` covers the operators of the piece. It is stated when the whole language is covered.
+- The depth of a tree: `number` calls itself for the parts of a term, so a tree that is nested too deeply overflows Rust's stack, which is outside every theorem. The front end must limit the depth, or `number` gets a stack of its own.
 - The open and asked keys (`CORE.md` 10).
 
 ## Next pieces
@@ -69,5 +74,5 @@ Then the guarantees at level 2, one by one; then the front end, which gives a tr
 ## Rules
 
 1. Level 2 imports nothing generated.
-2. `Specification/Written.lean` is the only statement file that knows both.
+2. `Specification/Written.lean` and `Specification/Trees.lean` are the only statement files that know both.
 3. Nothing existing changes for a piece. If one needs it, work stops and you decide.

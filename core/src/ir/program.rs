@@ -13,6 +13,7 @@ pub enum Root {
 
 /// A path (3.3), from the labels that are read, with the definitions its instance is of, which
 /// ascend.
+#[derive(Clone)]
 pub struct Path {
     pub root: Root,
     pub labels: Vec<usize>,
@@ -20,6 +21,7 @@ pub struct Path {
 }
 
 /// The origin of a measure type (3.3): which instance sizes its values.
+#[derive(Clone)]
 pub enum Owned {
     None,
     By(Path),
@@ -27,6 +29,7 @@ pub enum Owned {
 }
 
 /// A measure type (4.1): a family, some units of it, which ascend, and an origin.
+#[derive(Clone)]
 pub struct MeasureType {
     pub family: usize,
     pub units: Vec<usize>,
@@ -34,6 +37,7 @@ pub struct MeasureType {
 }
 
 /// The type of the ends of a range (4.1).
+#[derive(Clone)]
 pub enum EndType {
     Number,
     Ratio,
@@ -64,6 +68,7 @@ pub struct KeyPart {
 
 /// An index type (4.1): of at most a number of rows that are instances of these definitions, which
 /// ascend, by keys of these parts.
+#[derive(Clone)]
 pub struct IndexType {
     pub length: usize,
     pub definitions: Vec<usize>,
@@ -71,6 +76,7 @@ pub struct IndexType {
 }
 
 /// What a type is, but for its lists (4.1).
+#[derive(Clone)]
 pub enum Base {
     Boolean,
     Number,
@@ -105,6 +111,15 @@ pub struct WrittenTime {
 pub struct Ty {
     pub list: Option<usize>,
     pub base: Base,
+}
+
+impl Clone for Ty {
+    fn clone(&self) -> Ty {
+        Ty {
+            list: self.list,
+            base: self.base.clone(),
+        }
+    }
 }
 
 /// A predicate of a refinement (4.4).

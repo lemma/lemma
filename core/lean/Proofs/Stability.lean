@@ -7,7 +7,7 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Stability
 
-open answers programs planning Specification Proofs
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout Specification Proofs
 
 /-- The places that a rule reads are of earlier entries. -/
 theorem read_before {p : Program} {request : Request} {A : Answer} (h : IsAnswer p request A)
@@ -22,11 +22,11 @@ theorem read_before {p : Program} {request : Request} {A : Answer} (h : IsAnswer
 
 section
 
-variable {p : Program} {rows : Nat} {request request' : Request} {owners' : List intake.Owner}
+variable {p : Program} {rows : Nat} {request request' : Request} {owners' : List evaluation.intake.Owner}
   {φ : Nat → Nat} {A A' : Answer}
 
 /-- Entries at the same place are stable. -/
-theorem entries_stable (hp : ∀ site, failing p site = none)
+theorem entries_stable (hp : Premises p)
     (ho' : OwnersOk p rows request' owners') (hx : Extends p owners' φ request request')
     (h : Good p request A) (h' : Good p request' A') {i : Nat} {e e' : Entry}
     (hi : A.entries.val[i]? = some e) (he' : e' ∈ A'.entries.val)

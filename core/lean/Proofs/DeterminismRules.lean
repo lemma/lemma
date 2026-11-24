@@ -10,7 +10,7 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Determinism
 
-open answers programs planning Specification Proofs Stability
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout Specification Proofs Stability
 
 section
 
@@ -146,7 +146,7 @@ theorem parameter_agree {F F' : List Frame} {α α' : Analyses} {place place' : 
     (fun k k' v v' hv hP hP' => same_predicate hP hP' hs hv) hk
 
 /-- The rule of a term at the same place in two answers. -/
-theorem rule_agree (hp : ∀ site, failing p site = none)
+theorem rule_agree (hp : Premises p)
     (h : Good p request A) (h' : Good p request A') {place place' : Place}
     (hs : SamePlace A.frames.val A'.frames.val place place') {node : Node} {f f' : Frame}
     (hn : p.terms.val[place.term.val]? = some node)

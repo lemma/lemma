@@ -1,34 +1,34 @@
 import Proofs.ApproximateAngles
 
-/-! Logarithms (`core/src/enclosures.rs`). -/
+/-! Logarithms (`core/src/math/enclosures.rs`). -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs.Approximate
 
 /-- The greatest power of two times a number that is at most another. -/
-structure MantissaOk (a b : ℕ) (m : enclosures.Mantissa) : Prop where
+structure MantissaOk (a b : ℕ) (m : math.enclosures.Mantissa) : Prop where
   divisor : LimbsWithin 1024 m.divisor
   exponent : m.exponent.val ≤ 32768
   value : Natural.value m.divisor = b * 2 ^ m.exponent.val
   le : Natural.value m.divisor ≤ a
   lt : a < 2 * Natural.value m.divisor
 
-theorem mantissa_of_spec {b : naturals.Natural} {e : Usize} (hb : LimbsWithin 1024 b)
+theorem mantissa_of_spec {b : math.naturals.Natural} {e : Usize} (hb : LimbsWithin 1024 b)
     (he : e.val ≤ 32768) :
-    enclosures.mantissa_of b e ⦃ m => Natural.Wf m.divisor ∧ m.exponent = e ∧
+    math.enclosures.mantissa_of b e ⦃ m => Natural.Wf m.divisor ∧ m.exponent = e ∧
       Natural.value m.divisor = Natural.value b * 2 ^ e.val ⦄ := by
-  unfold enclosures.mantissa_of
+  unfold math.enclosures.mantissa_of
   step with power_of_two_spec e (by omega) as ⟨t, ht, htv⟩
   have htl : LimbsWithin 1025 t := LimbsWithin.of_lt ht (by rw [htv]; exact two_pow_lt (by omega))
   step with multiply_sized hb htl (by omega) as ⟨m, hm, hmv⟩
   exact ⟨hm.wf, by simp only [hmv, htv]⟩
 
-theorem mantissa_spec {a b : naturals.Natural} (ha : LimbsWithin 1024 a)
+theorem mantissa_spec {a b : math.naturals.Natural} (ha : LimbsWithin 1024 a)
     (hb : LimbsWithin 1024 b) (h0 : 0 < Natural.value b)
     (h : Natural.value b ≤ Natural.value a) :
-    enclosures.mantissa a b ⦃ m => MantissaOk (Natural.value a) (Natural.value b) m ⦄ := by
-  unfold enclosures.mantissa
+    math.enclosures.mantissa a b ⦃ m => MantissaOk (Natural.value a) (Natural.value b) m ⦄ := by
+  unfold math.enclosures.mantissa
   have hu : 4294967295 ≤ Usize.max := by scalar_tac
   have hal := ha.length
   have hbl := hb.length
@@ -89,10 +89,10 @@ theorem areaTan_le_one {z : ℝ} (h0 : 0 ≤ z) (h1 : z ≤ 1 / 2) : areaTan z �
 
 theorem half_log_of_power_spec {e precision : Usize} (he : e.val ≤ 32768)
     (hp : precision.val ≤ 4096) :
-    enclosures.half_log_of_power e precision ⦃ r => LimbsWithin (precision.val + 2) r ∧
+    math.enclosures.half_log_of_power e precision ⦃ r => LimbsWithin (precision.val + 2) r ∧
       |(Natural.value r : ℝ) - (base : ℝ) ^ precision.val * (e.val * areaTan (1 / 3))| ≤
         2 ^ 33 ⦄ := by
-  unfold enclosures.half_log_of_power
+  unfold math.enclosures.half_log_of_power
   split_ifs with h
   · have hz : e.val = 0 := by scalar_tac
     step as ⟨z, hzw, hzv⟩
@@ -122,13 +122,13 @@ theorem half_log_of_power_spec {e precision : Usize} (he : e.val ≤ 32768)
     calc (e.val : ℝ) * _ ≤ 32768 * 2 ^ 18 := by gcongr
       _ = 2 ^ 33 := by norm_num
 
-theorem logarithm_spec {a b : naturals.Natural} {precision : Usize}
+theorem logarithm_spec {a b : math.naturals.Natural} {precision : Usize}
     (ha : LimbsWithin 1024 a) (hb : LimbsWithin 1024 b) (h0 : 0 < Natural.value b)
     (hp : precision.val ≤ 4096) (h : Natural.value b ≤ Natural.value a) :
-    enclosures.logarithm a b precision ⦃ r => LimbsWithin (precision.val + 4) r ∧
+    math.enclosures.logarithm a b precision ⦃ r => LimbsWithin (precision.val + 4) r ∧
       |(Natural.value r : ℝ) - (base : ℝ) ^ precision.val *
         Real.log ((Natural.value a : ℝ) / Natural.value b)| ≤ 2 ^ 35 ⦄ := by
-  unfold enclosures.logarithm
+  unfold math.enclosures.logarithm
   step with mantissa_spec ha hb h0 h as ⟨m, hm⟩
   step with difference_spec ha.wf hm.divisor.wf as ⟨n, hn, hnv⟩
   step with add_sized ha hm.divisor (by omega) as ⟨d, hd, hdv⟩

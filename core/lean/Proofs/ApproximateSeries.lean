@@ -1,7 +1,7 @@
 import Proofs.ApproximateNaturals
 import Proofs.ApproximateReals
 
-/-! The series of `core/src/enclosures.rs`: how far their sums are from the real values. -/
+/-! The series of `core/src/math/enclosures.rs`: how far their sums are from the real values. -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
@@ -67,33 +67,33 @@ theorem Under.term {e x : ℝ} {t : ℕ} (h : Under e t x) (p : ℕ) {q n : ℕ}
 /-! ### Fractions -/
 
 /-- The real number a fraction stands for. -/
-noncomputable def Fraction.value (x : enclosures.Fraction) : ℝ :=
+noncomputable def Fraction.value (x : math.enclosures.Fraction) : ℝ :=
   (Natural.value x.above : ℝ) / Natural.value x.below
 
 /-- A fraction of two numbers of at most a number of limbs, the second not zero. -/
-structure Fraction.Ok (k : ℕ) (x : enclosures.Fraction) : Prop where
+structure Fraction.Ok (k : ℕ) (x : math.enclosures.Fraction) : Prop where
   above : LimbsWithin k x.above
   below : LimbsWithin k x.below
   pos : 0 < Natural.value x.below
 
-theorem Fraction.nonneg (x : enclosures.Fraction) : 0 ≤ Fraction.value x := by
+theorem Fraction.nonneg (x : math.enclosures.Fraction) : 0 ≤ Fraction.value x := by
   unfold Fraction.value
   positivity
 
-theorem times_spec {a : naturals.Natural} {x : enclosures.Fraction} {k l : ℕ}
+theorem times_spec {a : math.naturals.Natural} {x : math.enclosures.Fraction} {k l : ℕ}
     (ha : LimbsWithin k a) (hx : Fraction.Ok l x) (h : k + l ≤ 60000) :
-    enclosures.times a x ⦃ r => LimbsWithin (k + l) r ∧ Natural.value r =
+    math.enclosures.times a x ⦃ r => LimbsWithin (k + l) r ∧ Natural.value r =
       Natural.value a * Natural.value x.above / Natural.value x.below ⦄ := by
-  unfold enclosures.times
+  unfold math.enclosures.times
   step with multiply_sized ha hx.above (by omega) as ⟨m, hm, hmv⟩
   step with divide_sized hm hx.below.wf hx.pos (by omega) as ⟨d, hd, _, hdv, _⟩
   exact ⟨hd, by rw [hdv, hmv]⟩
 
-theorem over_spec {a : naturals.Natural} {k : ℕ} (ha : LimbsWithin k a) {n : U32}
+theorem over_spec {a : math.naturals.Natural} {k : ℕ} (ha : LimbsWithin k a) {n : U32}
     (hn : 0 < n.val) (h : k ≤ 60000) :
-    enclosures.over a n ⦃ r => LimbsWithin k r ∧
+    math.enclosures.over a n ⦃ r => LimbsWithin k r ∧
       Natural.value r = Natural.value a / n.val ⦄ := by
-  unfold enclosures.over
+  unfold math.enclosures.over
   step as ⟨s, hs, hsv⟩
   step with divide_sized ha hs (by omega) (by omega) as ⟨d, hd, _, hdv, _⟩
   exact ⟨hd, by rw [hdv, hsv]⟩
@@ -101,7 +101,7 @@ theorem over_spec {a : naturals.Natural} {k : ℕ} (ha : LimbsWithin k a) {n : U
 /-! ### The exponential series -/
 
 /-- What the sums of the exponential series are after a number of rounds. -/
-structure TaylorInv (k : ℕ) (x : ℝ) (j : ℕ) (s : enclosures.Taylor) : Prop where
+structure TaylorInv (k : ℕ) (x : ℝ) (j : ℕ) (s : math.enclosures.Taylor) : Prop where
   zeroth : Natural.Wf s.zeroth
   first : Natural.Wf s.first
   second : Natural.Wf s.second
@@ -155,7 +155,7 @@ theorem expSum_le {x : ℝ} (h0 : 0 ≤ x) (h2 : x ≤ 2) (r j : ℕ) : expSum x
     linarith
 
 /-- A number below a multiple of a unit. -/
-theorem sized_of_le {a : naturals.Natural} {k : ℕ} {c : ℝ} (ha : Natural.Wf a)
+theorem sized_of_le {a : math.naturals.Natural} {k : ℕ} {c : ℝ} (ha : Natural.Wf a)
     (h : (Natural.value a : ℝ) ≤ (base : ℝ) ^ k * c) (hc : c < base) : LimbsWithin (k + 1) a := by
   refine LimbsWithin.of_lt ha ?_
   have hp := base_pow_pos k
@@ -165,14 +165,14 @@ theorem sized_of_le {a : naturals.Natural} {k : ℕ} {c : ℝ} (ha : Natural.Wf 
   exact_mod_cast this
 
 /-- The next term, with the error of the one before. -/
-theorem next_term_spec {a : naturals.Natural} {x : enclosures.Fraction} {k l n : ℕ} {e f : ℝ}
+theorem next_term_spec {a : math.naturals.Natural} {x : math.enclosures.Fraction} {k l n : ℕ} {e f : ℝ}
     (ha : Natural.Wf a) (hx : Fraction.Ok l x) (h : k + l ≤ 50000) (h2 : Fraction.value x ≤ 2)
     (hu : Under e (Natural.value a) ((base : ℝ) ^ k * expTerm (Fraction.value x) n))
     (he : 0 ≤ e) (hf : e * 2 / (n + 1 : ℕ) + 1 ≤ f) {i : U32} (hi : i.val = n + 1) :
-    enclosures.next_term a x i ⦃ r => Natural.Wf r ∧
+    math.enclosures.next_term a x i ⦃ r => Natural.Wf r ∧
         Under f (Natural.value r) ((base : ℝ) ^ k * expTerm (Fraction.value x) (n + 1)) ∧
         (Natural.value r : ℝ) ≤ Natural.value a * 2 / (n + 1 : ℕ) ⦄ := by
-  unfold enclosures.next_term
+  unfold math.enclosures.next_term
   have h0 := Fraction.nonneg x
   have hs : LimbsWithin (k + 1) a := sized_of_le ha
     (hu.le.trans (mul_le_mul_of_nonneg_left (expTerm_le_sixteen h0 h2 n) (base_pow_pos k).le))
@@ -197,10 +197,10 @@ theorem next_term_spec {a : naturals.Natural} {x : enclosures.Fraction} {k l n :
     change _ * Fraction.value x / _ ≤ _
     gcongr
 
-theorem taylor_round_spec {s : enclosures.Taylor} {x : enclosures.Fraction} {k l j : ℕ}
+theorem taylor_round_spec {s : math.enclosures.Taylor} {x : math.enclosures.Fraction} {k l j : ℕ}
     (hx : Fraction.Ok l x) (hk : k ≤ 4096) (hl : l ≤ 8192) (h2 : Fraction.value x ≤ 2)
     (h : TaylorInv k (Fraction.value x) j s) (hpos : 0 < Natural.value s.term) :
-    enclosures.taylor_round s x ⦃ r => TaylorInv k (Fraction.value x) (j + 1) r ∧
+    math.enclosures.taylor_round s x ⦃ r => TaylorInv k (Fraction.value x) (j + 1) r ∧
       Natural.value r.term < Natural.value s.term ⦄ := by
   have h0 := Fraction.nonneg x
   have hu := usize_large
@@ -208,18 +208,18 @@ theorem taylor_round_spec {s : enclosures.Taylor} {x : enclosures.Fraction} {k l
     have := place_le h0 h2 h.term_under hpos
     omega
   have hc := h.count
-  unfold enclosures.taylor_round
+  unfold math.enclosures.taylor_round
   have hjr : (j : ℝ) ≤ 40000 := by
     have : j ≤ 40000 := by omega
     exact_mod_cast this
-  have hsum : ∀ {a : naturals.Natural} {r : ℕ}, Natural.Wf a →
+  have hsum : ∀ {a : math.naturals.Natural} {r : ℕ}, Natural.Wf a →
       Under (3 * j) (Natural.value a) ((base : ℝ) ^ k * expSum (Fraction.value x) r j) →
       a.limbs.val.length < Usize.max := by
     intro a r ha hua
     have := (sized_of_le ha (hua.le.trans (mul_le_mul_of_nonneg_left
       (expSum_le h0 h2 r j) (base_pow_pos k).le)) (by rw [base_eq]; norm_num; linarith)).length
     omega
-  have hterm : ∀ {a : naturals.Natural} {n : ℕ} {e : ℝ}, Natural.Wf a →
+  have hterm : ∀ {a : math.naturals.Natural} {n : ℕ} {e : ℝ}, Natural.Wf a →
       Under e (Natural.value a) ((base : ℝ) ^ k * expTerm (Fraction.value x) n) →
       a.limbs.val.length < Usize.max := by
     intro a n e ha hua
@@ -308,7 +308,7 @@ theorem taylor_round_spec {s : enclosures.Taylor} {x : enclosures.Fraction} {k l
     exact_mod_cast this
 
 /-- The sums of the exponential series, when its next term is below a unit. -/
-structure TaylorDone (k : ℕ) (x : ℝ) (s : enclosures.Taylor) : Prop where
+structure TaylorDone (k : ℕ) (x : ℝ) (s : math.enclosures.Taylor) : Prop where
   zeroth : Natural.Wf s.zeroth
   first : Natural.Wf s.first
   second : Natural.Wf s.second
@@ -320,24 +320,24 @@ structure TaylorDone (k : ℕ) (x : ℝ) (s : enclosures.Taylor) : Prop where
     Under (3 * j) (Natural.value s.third) ((base : ℝ) ^ k * expSum x 3 j) ∧
     (base : ℝ) ^ k * expTerm x (4 * j) ≤ 3
 
-theorem taylor_spec {x : enclosures.Fraction} {l : ℕ} {precision : Usize}
+theorem taylor_spec {x : math.enclosures.Fraction} {l : ℕ} {precision : Usize}
     (hx : Fraction.Ok l x) (hk : precision.val ≤ 4096) (hl : l ≤ 8192)
     (h2 : Fraction.value x ≤ 2) :
-    enclosures.taylor x precision ⦃ r => TaylorDone precision.val (Fraction.value x) r ⦄ := by
+    math.enclosures.taylor x precision ⦃ r => TaylorDone precision.val (Fraction.value x) r ⦄ := by
   have h0 := Fraction.nonneg x
-  unfold enclosures.taylor
+  unfold math.enclosures.taylor
   step as ⟨z, hz, hzv⟩
   step as ⟨u, hu, huv⟩
-  have hloop : enclosures.taylor_loop x ⟨z, z, z, z, u, 0#u32⟩ ⦃ p => ∃ j, 0 < j ∧ TaylorInv precision.val (Fraction.value x) j
+  have hloop : math.enclosures.taylor_loop x ⟨z, z, z, z, u, 0#u32⟩ ⦃ p => ∃ j, 0 < j ∧ TaylorInv precision.val (Fraction.value x) j
         ⟨p.1, p.2.1, p.2.2.1, p.2.2.2.1, p.2.2.2.2.1, p.2.2.2.2.2⟩ ∧ j ≤ 40000 ∧
         Natural.value p.2.2.2.2.1 = 0 ⦄ := by
-    unfold enclosures.taylor_loop
+    unfold math.enclosures.taylor_loop
     apply loop.spec_decr_nat
-      (measure := fun (s : enclosures.Taylor) => Natural.value s.term)
+      (measure := fun (s : math.enclosures.Taylor) => Natural.value s.term)
       (inv := fun s => ∃ j, (j = 0 → 0 < Natural.value s.term) ∧ j ≤ 40000 ∧
         TaylorInv precision.val (Fraction.value x) j s)
     · rintro s ⟨j, hj, hj4, hs⟩
-      unfold enclosures.taylor_loop.body
+      unfold math.enclosures.taylor_loop.body
       step with is_zero_spec hs.term as ⟨b, hb⟩
       split_ifs with hc
       · simp only [spec_ok]

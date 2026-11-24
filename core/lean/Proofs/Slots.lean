@@ -2,13 +2,13 @@ import Specification.Typing
 import Proofs.LibraryFinite
 import Specification.Frames
 
-/-! Places and their slots (`core/src/tables.rs`). -/
+/-! Places and their slots (`core/src/evaluation/table.rs`). -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-open answers programs planning Specification
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout Specification
 
 theorem _root_.Lemma.Specification.Valid.extend {p : Program} {frames : List Frame} {pl : Place} (more : List Frame)
     (h : Valid p frames pl) : Valid p (frames ++ more) pl := by
@@ -109,22 +109,43 @@ theorem placesOf_mono (p : Program) (frames more : List Frame) :
 
 /-! ## Slots -/
 
-/-- The slot of a place. -/
-def slotOf (layout : Layout) (frames : List Frame) (pl : Place) : Nat :=
-  match frames[pl.frame.val]?, layout.positions.val[pl.term.val]? with
-  | some frame, some k => frame.base.val + k.val
-  | _, _ => 0
+/-- Where the slots of a frame start. -/
+def baseOf (p : Program) (frames : List Frame) (i : Nat) : Nat :=
+  ((frames.take i).map fun frame => sizeOf p frame.scope.val).sum
 
-theorem slotOf_extend {layout : Layout} {frames : List Frame} {pl : Place} (more : List Frame)
-    (h : pl.frame.val < frames.length) :
-    slotOf layout (frames ++ more) pl = slotOf layout frames pl := by
-  unfold slotOf
-  rw [List.getElem?_append_left h]
+/-- The slot of a place. -/
+def slotOf (p : Program) (layout : Layout) (frames : List Frame) (pl : Place) : Nat :=
+  match layout.positions.val[pl.term.val]? with
+  | some k => baseOf p frames pl.frame.val + k.val
+  | none => 0
+
+theorem slotOf_extend {p : Program} {layout : Layout} {frames : List Frame} {pl : Place}
+    (more : List Frame) (h : pl.frame.val < frames.length) :
+    slotOf p layout (frames ++ more) pl = slotOf p layout frames pl := by
+  unfold slotOf baseOf
+  rw [List.take_append_of_le_length (Nat.le_of_lt h)]
 
 /-- Where the places of the frames are. -/
-structure BasesOk (p : Program) (frames : List Frame) : Prop where
-  base : ∀ (i : Nat) (frame : Frame), frames[i]? = some frame → frame.base.val =
-    ((frames.take i).map fun frame => sizeOf p frame.scope.val).sum
+structure BasesOk (p : Program) (frames : List Frame) (bases : List Usize) : Prop where
+  count : bases.length = frames.length
+  base : ∀ (i : Nat) (b : Usize), bases[i]? = some b → b.val = baseOf p frames i
+
+theorem BasesOk.add {p : Program} {frames : List Frame} {bases : List Usize}
+    (h : BasesOk p frames bases) (f : Frame) {b : Usize}
+    (hb : b.val = (frames.map fun frame => sizeOf p frame.scope.val).sum) :
+    BasesOk p (frames ++ [f]) (bases ++ [b]) where
+  count := by simp [h.count]
+  base i c hc := by
+    rcases Nat.lt_or_ge i bases.length with hi | hi
+    · rw [List.getElem?_append_left hi] at hc
+      rw [h.base i c hc, baseOf, baseOf, List.take_append_of_le_length (by rw [← h.count]; omega)]
+    · have hlt := (List.getElem?_eq_some_iff.mp hc).1
+      simp only [List.length_append, List.length_cons, List.length_nil] at hlt
+      have hie : i = bases.length := by omega
+      subst hie
+      rw [List.getElem?_concat_length] at hc
+      obtain rfl := Option.some.inj hc
+      rw [hb, baseOf, List.take_append_of_le_length (by rw [← h.count]), h.count, List.take_length]
 
 variable {p : Program} {layout : Layout} {frames : List Frame}
 
@@ -178,56 +199,56 @@ theorem sum_take_le {l : List Nat} {i j : Nat} (h : i ≤ j) :
 theorem slot_bounds (hl : IsLayout p layout) {pl : Place}
     (h : Valid p frames pl) : ∃ frame k, frames[pl.frame.val]? = some frame ∧
       layout.positions.val[pl.term.val]? = some k ∧
-      slotOf layout frames pl = frame.base.val + k.val ∧ k.val < sizeOf p frame.scope.val := by
+      slotOf p layout frames pl = baseOf p frames pl.frame.val + k.val ∧ k.val < sizeOf p frame.scope.val := by
   obtain ⟨f, node, hf, hn, hs⟩ := h
   have hlt := (List.getElem?_eq_some_iff.mp hn).1
   have hk : layout.positions.val[pl.term.val]? =
       some (layout.positions.val[pl.term.val]'(by rw [hl.positions]; exact hlt)) :=
     List.getElem?_eq_getElem _
-  refine ⟨f, _, hf, hk, by unfold slotOf; rw [hf, hk], ?_⟩
+  refine ⟨f, _, hf, hk, by unfold slotOf; rw [hk], ?_⟩
   rw [hs]
   exact position_lt hl hn hk
 
-theorem base_succ_le (hb : BasesOk p frames) {i : Nat} {frame : Frame}
-    (hf : frames[i]? = some frame) : frame.base.val + sizeOf p frame.scope.val =
-      ((frames.take (i + 1)).map fun frame => sizeOf p frame.scope.val).sum := by
+theorem base_succ {i : Nat} {frame : Frame} (hf : frames[i]? = some frame) :
+    baseOf p frames i + sizeOf p frame.scope.val = baseOf p frames (i + 1) := by
   obtain ⟨hlt, hfe⟩ := List.getElem?_eq_some_iff.mp hf
-  rw [hb.base i frame hf, List.take_succ_eq_append_getElem hlt, List.map_append, List.sum_append,
+  rw [baseOf, baseOf, List.take_succ_eq_append_getElem hlt, List.map_append, List.sum_append,
     hfe]
   simp
 
-theorem slot_lt (hl : IsLayout p layout) (hb : BasesOk p frames) {pl : Place}
-    (h : Valid p frames pl) : slotOf layout frames pl <
+theorem slot_lt (hl : IsLayout p layout) {pl : Place}
+    (h : Valid p frames pl) : slotOf p layout frames pl <
       (frames.map fun frame => sizeOf p frame.scope.val).sum := by
   obtain ⟨f, k, hf, hk, hs, hlt⟩ := slot_bounds hl h
-  have h1 := base_succ_le hb hf
-  have h2 : ((frames.take (pl.frame.val + 1)).map fun frame => sizeOf p frame.scope.val).sum ≤
+  have h1 := base_succ (p := p) hf
+  have h2 : baseOf p frames (pl.frame.val + 1) ≤
       (frames.map fun frame => sizeOf p frame.scope.val).sum := by
-    rw [List.map_take]
+    rw [baseOf, List.map_take]
     have := sum_take_le (l := frames.map fun frame => sizeOf p frame.scope.val)
       (i := pl.frame.val + 1) (j := max (pl.frame.val + 1) frames.length) (by omega)
     rwa [List.take_of_length_le (i := max _ _) (by simp)] at this
   omega
 
-theorem slot_inj (hl : IsLayout p layout) (hb : BasesOk p frames) {pl pl' : Place}
+theorem slot_inj (hl : IsLayout p layout) {pl pl' : Place}
     (h : Valid p frames pl) (h' : Valid p frames pl')
-    (he : slotOf layout frames pl = slotOf layout frames pl') : pl = pl' := by
+    (he : slotOf p layout frames pl = slotOf p layout frames pl') : pl = pl' := by
   obtain ⟨f, k, hf, hk, hs, hlt⟩ := slot_bounds hl h
   obtain ⟨f', k', hf', hk', hs', hlt'⟩ := slot_bounds hl h'
-  have key : ∀ (i j : Nat) (a b : Frame), i < j → frames[i]? = some a → frames[j]? = some b →
-      a.base.val + sizeOf p a.scope.val ≤ b.base.val := by
-    intro i j a b hij ha hb'
-    rw [base_succ_le hb ha, hb.base j b hb', List.map_take, List.map_take]
+  have key : ∀ (i j : Nat) (a : Frame), i < j → frames[i]? = some a →
+      baseOf p frames i + sizeOf p a.scope.val ≤ baseOf p frames j := by
+    intro i j a hij ha
+    rw [base_succ ha, baseOf, baseOf, List.map_take, List.map_take]
     exact sum_take_le hij
   have hframe : pl.frame.val = pl'.frame.val := by
     rcases Nat.lt_trichotomy pl.frame.val pl'.frame.val with hx | hx | hx
-    · have := key _ _ _ _ hx hf hf'; omega
+    · have := key _ _ _ hx hf; omega
     · exact hx
-    · have := key _ _ _ _ hx hf' hf; omega
+    · have := key _ _ _ hx hf'; omega
   have hff : f = f' := by
     rw [hframe, hf'] at hf
     exact (Option.some.inj hf).symm
   subst hff
+  rw [hframe] at hs
   have hkk : k = k' := by scalar_tac
   subst hkk
   obtain ⟨g, node, hg, hn, hgs⟩ := h

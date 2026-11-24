@@ -7,7 +7,7 @@ open Aeneas Aeneas.Std
 
 namespace Lemma.Provenance
 
-open answers programs Specification Specification.Provenance
+open evaluation.values evaluation.answer ir.program evaluation.request Specification Specification.Provenance
 
 /-! ## The sources of vetoes (3.2) -/
 
@@ -77,7 +77,7 @@ theorem divided_says {kind : ℚ → Val} {q b : ℚ} :
   · exact .veto (by simp)
   · exact exact_says (by simp)
 
-theorem approximated_says {kind : ℚ → Val} {x : Result approximate.Approximation} :
+theorem approximated_says {kind : ℚ → Val} {x : Result math.approximate.Approximation} :
     Says [.BeyondExact, .OutsideDomain, .DivisionByZero, .NotDecided] (approximated kind x) := by
   unfold approximated
   split_ifs with h
@@ -86,14 +86,14 @@ theorem approximated_says {kind : ℚ → Val} {x : Result approximate.Approxima
     all_goals exact .veto (by simp)
   · exact .none
 
-theorem dateOut_says {P : calendar.Date → Prop} {ms : List Message}
+theorem dateOut_says {P : math.calendar.Date → Prop} {ms : List Message}
     (h : .DateOutOfRange ∈ ms) : Says ms (dateOut P) := by
   unfold dateOut
   split_ifs
   · exact .value
   · exact .veto h
 
-theorem dateRangeOut_says {P : calendar.DateRange → Prop} {ms : List Message}
+theorem dateRangeOut_says {P : math.calendar.DateRange → Prop} {ms : List Message}
     (h : .DateOutOfRange ∈ ms) : Says ms (dateRangeOut P) := by
   unfold dateRangeOut
   split_ifs
@@ -116,7 +116,7 @@ theorem single_says {kind : ℚ → Val} {op : Operator} {a : ℚ} {o : Out}
     | exact .value
     | exact stepped_says
 
-theorem calendarOut_says {op : Operator} {d : calendar.Date} {o : Out}
+theorem calendarOut_says {op : Operator} {d : math.calendar.Date} {o : Out}
     (h : calendarOut op d = some o) : Says (messages op) o := by
   cases op <;> simp only [calendarOut, Option.some.injEq, reduceCtorEq] at h <;> subst h
   case ToTime =>

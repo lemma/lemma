@@ -8,7 +8,7 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Proofs
 
-open answers programs Specification
+open evaluation.values evaluation.answer ir.program evaluation.request Specification
 
 /-! ## The premises, read -/
 
@@ -17,16 +17,16 @@ theorem firstOf_none {a b c : Prop} (h : firstOf a b c = none) : a := by
   by_contra ha
   simp [ha] at h
 
-theorem term_scoped {p : Program} (hp : ∀ site, failing p site = none) {e : Usize} {node : Node}
+theorem term_scoped {p : Program} (hp : Premises p) {e : Usize} {node : Node}
     (he : p.terms.val[e.val]? = some node) : Scoped p e node := by
   have h := hp (.Term e)
   simp only [failing, he] at h
   exact firstOf_none h
 
-theorem root_scoped {p : Program} (hp : ∀ site, failing p site = none) : RootScoped p :=
+theorem root_scoped {p : Program} (hp : Premises p) : RootScoped p :=
   firstOf_none (hp .Program)
 
-theorem root_listed {p : Program} (hp : ∀ site, failing p site = none) :
+theorem root_listed {p : Program} (hp : Premises p) :
     ApplicationsListed p p.applications.val none := by
   obtain ⟨-, -, -, -, hl, -⟩ := root_scoped hp
   exact hl
@@ -35,7 +35,7 @@ theorem eq_root {scope : Scope} (h : definitionOf scope = none) : scope = .Root 
   cases scope <;> simp [definitionOf] at h ⊢
 
 /-- An application is not in the body of a list operator, and is named by its position. -/
-theorem applied_scoped {p : Program} (hp : ∀ site, failing p site = none) {e : Usize} {node : Node}
+theorem applied_scoped {p : Program} (hp : Premises p) {e : Usize} {node : Node}
     {application : Application} (he : p.terms.val[e.val]? = some node)
     (ha : node.term = .Apply application) : ∃ scope, p.scopes.val[node.scope.val]? = some scope ∧
       ApplicationScoped p e scope application ∧
@@ -47,7 +47,7 @@ theorem applied_scoped {p : Program} (hp : ∀ site, failing p site = none) {e :
 
 /-- An application is at its name among the applications of the owner of its scope. -/
 theorem application_owned {p : Program} {e : Usize} {scope : Scope} {application : Application}
-    (hm : ApplicationScoped p e scope application) {owner : intake.Owner}
+    (hm : ApplicationScoped p e scope application) {owner : evaluation.intake.Owner}
     (ho : owner.definition = definitionOf scope) :
     (ownApplications p owner)[application.name.val]? = some e := by
   obtain ⟨-, hm⟩ := hm
@@ -131,17 +131,17 @@ theorem instance_once (h : FrameTree p request frames) {i j : Nat}
 
 /-! ## The parts of frames -/
 
-variable {rows : Nat} {owners : List intake.Owner}
+variable {rows : Nat} {owners : List evaluation.intake.Owner}
 
 /-- The owner of the part of an instance. -/
-def OwnerOf (owner : intake.Owner) (d : Usize) (origin : Origin) : Prop :=
+def OwnerOf (owner : evaluation.intake.Owner) (d : Usize) (origin : Origin) : Prop :=
   owner.definition = some d ∧
   (∀ place, origin = .Application place → owner.application = some place.term) ∧
   (origin = .Root → owner.application = none) ∧
   ∀ place j, origin = .Row place j → owner.application = none
 
 /-- The part of an instance, from the part of the frame that makes it. -/
-theorem made_cases (hp : ∀ site, failing p site = none)
+theorem made_cases (hp : Premises p)
     {i : Nat} {d m : Usize} {origin : Origin}
     (callers : ∀ k < i, ∀ g n scope, frames[k]? = some g → g.part = some n →
       scopeAt p g = some scope → NotBody scope →
@@ -185,7 +185,7 @@ theorem made_cases (hp : ∀ site, failing p site = none)
   | Predicate place => exact hm.elim
   | Element place j => exact hm.elim
 
-theorem made_owner (hp : ∀ site, failing p site = none) (ho : OwnersOk p rows request owners)
+theorem made_owner (hp : Premises p) (ho : OwnersOk p rows request owners)
     {i : Nat} {d m : Usize} {origin : Origin}
     (callers : ∀ k < i, ∀ g n scope, frames[k]? = some g → g.part = some n →
       scopeAt p g = some scope → NotBody scope →
@@ -212,7 +212,7 @@ theorem made_owner (hp : ∀ site, failing p site = none) (ho : OwnersOk p rows 
     refine ⟨_, hother, by simp [OwnerOf]⟩
 
 /-- The part of a frame that is not of a body has an owner of the definition of its scope. -/
-theorem part_owner (hp : ∀ site, failing p site = none) (ho : OwnersOk p rows request owners)
+theorem part_owner (hp : Premises p) (ho : OwnersOk p rows request owners)
     (h : FrameTree p request frames) {i : Nat} {f : Frame} {m : Usize} {scope : Scope}
     (hi : frames[i]? = some f) (hm : f.part = some m) (hs : scopeAt p f = some scope)
     (hb : NotBody scope) :
@@ -244,7 +244,7 @@ theorem part_owner (hp : ∀ site, failing p site = none) (ho : OwnersOk p rows 
     | Body e d => exact (hb e d rfl).elim
 
 /-- The owner of the part of an instance is of the application that makes it, if one does. -/
-theorem instance_owner (hp : ∀ site, failing p site = none) (ho : OwnersOk p rows request owners)
+theorem instance_owner (hp : Premises p) (ho : OwnersOk p rows request owners)
     (h : FrameTree p request frames) {i : Nat} {d m : Usize} {origin : Origin}
     (hm : IsMade p request frames i d origin (some m)) :
     ∃ owner, owners[m.val]? = some owner ∧ OwnerOf owner d origin :=
@@ -252,7 +252,7 @@ theorem instance_owner (hp : ∀ site, failing p site = none) (ho : OwnersOk p r
 
 /-- The part of an instance frame has an owner of its definition, with the application that makes
 the instance, or none for the root instance and for a row. -/
-theorem definition_part_owner (hp : ∀ site, failing p site = none)
+theorem definition_part_owner (hp : Premises p)
     (ho : OwnersOk p rows request owners) (h : FrameTree p request frames) {i : Nat} {f : Frame}
     {d m : Usize} (hi : frames[i]? = some f) (hm : f.part = some m)
     (hs : scopeAt p f = some (.Definition d)) :
@@ -262,7 +262,7 @@ theorem definition_part_owner (hp : ∀ site, failing p site = none)
   exact instance_owner hp ho h hmade
 
 /-- The instances of a part have one origin. -/
-theorem made_once (hp : ∀ site, failing p site = none) (ho : OwnersOk p rows request owners)
+theorem made_once (hp : Premises p) (ho : OwnersOk p rows request owners)
     (h : FrameTree p request frames) {i j : Nat} {d m : Usize}
     {origin origin' : Origin}
     (callers : ∀ k < i, ∀ l f g n scope, frames[k]? = some f → frames[l]? = some g →
@@ -321,7 +321,7 @@ theorem made_once (hp : ∀ site, failing p site = none) (ho : OwnersOk p rows r
     rfl
 
 /-- A scope that is not of a body has one frame per part. -/
-theorem part_once (hp : ∀ site, failing p site = none) (ho : OwnersOk p rows request owners)
+theorem part_once (hp : Premises p) (ho : OwnersOk p rows request owners)
     (h : FrameTree p request frames) {i j : Nat} {f g : Frame} {m : Usize}
     {scope : Scope} (hi : frames[i]? = some f) (hj : frames[j]? = some g)
     (hfg : f.scope = g.scope) (hs : scopeAt p f = some scope) (hb : NotBody scope)
@@ -564,8 +564,8 @@ noncomputable def rowInstances (p : Program) (frames : List Frame) (d : Usize) :
     ∃ place j, frame.origin = .Row place j
 
 /-- The rows of a request are within its limit. -/
-theorem rowInstances_le (hp : ∀ site, failing p site = none) {rows : Nat}
-    {owners : List intake.Owner} (ho : OwnersOk p rows request owners)
+theorem rowInstances_le (hp : Premises p) {rows : Nat}
+    {owners : List evaluation.intake.Owner} (ho : OwnersOk p rows request owners)
     (h : FrameTree p request frames) (d : Usize) :
     (rowInstances p frames d).card ≤ rowsOf p rows d.val := by
   unfold rowsOf
@@ -625,7 +625,7 @@ theorem card_applying (applications : List Usize) (d : Usize) :
 
 /-- What the instance frames of a definition are of: the root, a row, an application among those
 of the root binding terms, or one among those of a later definition. -/
-theorem instance_cases (hp : ∀ site, failing p site = none) (h : FrameTree p request frames)
+theorem instance_cases (hp : Premises p) (h : FrameTree p request frames)
     {d : Usize} {i : Nat} (hi : i ∈ instancesOf p frames d) :
     i ∈ rootInstances p frames d ∨ i ∈ rowInstances p frames d ∨
     (∃ e ∈ applying p p.applications.val d, i ∈ instancesAt p frames d e) ∨
@@ -667,7 +667,7 @@ theorem instancesOf_eq_empty (h : FrameTree p request frames) {d : Usize}
   omega
 
 /-- The scope of an application of a list is of its owner, and not of a body. -/
-theorem listed_scope (hp : ∀ site, failing p site = none) {applications : List Usize}
+theorem listed_scope (hp : Premises p) {applications : List Usize}
     {o : Option Usize} (hl : ApplicationsListed p applications o) {d e : Usize}
     (he : e ∈ applying p applications d) : ∃ node scope, p.terms.val[e.val]? = some node ∧
       p.scopes.val[node.scope.val]? = some scope ∧ NotBody scope ∧ definitionOf scope = o := by
@@ -677,7 +677,7 @@ theorem listed_scope (hp : ∀ site, failing p site = none) {applications : List
   obtain rfl : scope = scope' := Option.some.inj (hs.symm.trans hs')
   exact ⟨node, scope, hn, hs, hm.1, ho⟩
 
-theorem definition_listed (hp : ∀ site, failing p site = none) {d : Usize}
+theorem definition_listed (hp : Premises p) {d : Usize}
     (hd : d.val < p.definitions.val.length) :
     ApplicationsListed p (p.definitions.val[d.val]).applications.val (some d) := by
   have hs := hp (.Definition d)
@@ -685,8 +685,8 @@ theorem definition_listed (hp : ∀ site, failing p site = none) {d : Usize}
   exact (firstOf_none hs).2.2.2.2.2.2.2.2
 
 /-- No definition has more instances than are counted. -/
-theorem instancesOf_le (hp : ∀ site, failing p site = none) {rows : Nat}
-    {owners : List intake.Owner} (ho : OwnersOk p rows request owners)
+theorem instancesOf_le (hp : Premises p) {rows : Nat}
+    {owners : List evaluation.intake.Owner} (ho : OwnersOk p rows request owners)
     (h : FrameTree p request frames) {instances : Nat → Nat}
     (hc : IsCount p rows instances) (d : Usize) :
     (instancesOf p frames d).card ≤ instances d.val := by

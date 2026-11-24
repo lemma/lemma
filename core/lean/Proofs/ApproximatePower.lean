@@ -1,6 +1,6 @@
 import Proofs.ApproximateGrowth
 
-/-! Powers of `CORE.md` 8.3 (`core/src/approximate.rs`). -/
+/-! Powers of `CORE.md` 8.3 (`core/src/math/approximate.rs`). -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
@@ -21,9 +21,9 @@ theorem realPower_int (x : ℚ) (k : ℤ) : realPower x k = ((x ^ k : ℚ) : ℝ
 
 /-! ### The size of an exponent -/
 
-theorem more_limbs_spec {e : rationals.Rational} (he : Operand e) :
-    approximate.more_limbs e ⦃ r => r.val ≤ 1025 ∧ magnitude e ≤ (base : ℝ) ^ r.val ⦄ := by
-  unfold approximate.more_limbs
+theorem more_limbs_spec {e : math.rationals.Rational} (he : Operand e) :
+    math.approximate.more_limbs e ⦃ r => r.val ≤ 1025 ∧ magnitude e ≤ (base : ℝ) ^ r.val ⦄ := by
+  unfold math.approximate.more_limbs
   have hu : 4294967295 ≤ Usize.max := by scalar_tac
   have hd0 := he.wf.pos
   have hd0r : (0 : ℝ) < Natural.value e.denominator := by exact_mod_cast hd0
@@ -86,15 +86,15 @@ theorem growth_bounds {a b m D p q : ℕ} (hb : 0 < b) (hD : D = b * 2 ^ m) (hle
       _ ≤ _ := mul_le_mul_of_nonneg_left g1 hpq
   · exact (mul_le_mul_of_nonneg_left g2 hpq).trans hund.near
 
-theorem growth_spec {a b : naturals.Natural} {e : rationals.Rational} (ha : LimbsWithin 1024 a)
+theorem growth_spec {a b : math.naturals.Natural} {e : math.rationals.Rational} (ha : LimbsWithin 1024 a)
     (hb : LimbsWithin 1024 b) (h0 : 0 < Natural.value b)
     (h : Natural.value b ≤ Natural.value a) (he : Operand e) :
-    approximate.growth a b e ⦃ r => LimbsWithin 3000 r ∧
+    math.approximate.growth a b e ⦃ r => LimbsWithin 3000 r ∧
       Real.log 2 * Natural.value r ≤
         magnitude e * Real.log ((Natural.value a : ℝ) / Natural.value b) ∧
       magnitude e * Real.log ((Natural.value a : ℝ) / Natural.value b) ≤
         Natural.value r + 1 ⦄ := by
-  unfold approximate.growth
+  unfold math.approximate.growth
   step with mantissa_spec ha hb h0 h as ⟨m, hm⟩
   step as ⟨i, hi⟩
   have hie : i.val = m.exponent.val := by
@@ -143,14 +143,14 @@ theorem product_near {B P y l : ℝ} {L X T p q : ℕ} (hB : 1 ≤ B) (hy : y = 
     linarith
   exact abs_add_three hT.abs h3 (by norm_num)
 
-theorem exponent_of_spec {a b : naturals.Natural} {e : rationals.Rational} {size : Usize} {w : ℕ}
+theorem exponent_of_spec {a b : math.naturals.Natural} {e : math.rationals.Rational} {size : Usize} {w : ℕ}
     (ha : LimbsWithin 1024 a) (hb : LimbsWithin 1024 b) (h0 : 0 < Natural.value b)
     (h : Natural.value b ≤ Natural.value a) (he : Operand e) (hw : w < 2 ^ 15)
     (hs : size.val = (3 * w + 3) / 64 + 1)
     (ht : magnitude e * Real.log ((Natural.value a : ℝ) / Natural.value b) ≤ w + 1) :
-    approximate.exponent_of a b e size ⦃ x => Exponent x size w
+    math.approximate.exponent_of a b e size ⦃ x => Exponent x size w
       (magnitude e * Real.log ((Natural.value a : ℝ) / Natural.value b)) ⦄ := by
-  unfold approximate.exponent_of
+  unfold math.approximate.exponent_of
   have hu := usize_large
   have hsize : size.val ≤ 1537 := by omega
   step as ⟨p, hp⟩
@@ -189,13 +189,13 @@ theorem exponent_of_spec {a b : naturals.Natural} {e : rationals.Rational} {size
 
 /-! ### Powers that are not rational -/
 
-theorem power_above_spec {s inv : Bool} {a b : naturals.Natural} {e : rationals.Rational} {t : ℝ}
+theorem power_above_spec {s inv : Bool} {a b : math.naturals.Natural} {e : math.rationals.Rational} {t : ℝ}
     (ha : LimbsWithin 1024 a) (hb : LimbsWithin 1024 b) (h0 : 0 < Natural.value b)
     (h : Natural.value b ≤ Natural.value a) (he : Operand e)
     (ht : t = magnitude e * Real.log ((Natural.value a : ℝ) / Natural.value b))
     {g : ℝ} (hg : g = if inv then Real.exp (-t) else Real.exp t) (hi : Irrational g) :
-    approximate.power_above s inv a b e ⦃ r => Approximates (if s then -g else g) r ⦄ := by
-  unfold approximate.power_above
+    math.approximate.power_above s inv a b e ⦃ r => Approximates (if s then -g else g) r ⦄ := by
+  unfold math.approximate.power_above
   step with growth_spec ha hb h0 h he as ⟨w, hw, hw1, hw2⟩
   rw [← ht] at hw1 hw2
   have hir : Irrational (if s then -g else g) := by
@@ -260,14 +260,14 @@ theorem power_above_spec {s inv : Bool} {a b : naturals.Natural} {e : rationals.
       have h3 := Real.log_two_gt_d9
       exact mul_le_mul_of_nonneg_left h2 (by linarith)
 
-theorem value_sign {y : rationals.Rational} (hy : Operand y) (p : ℕ)
+theorem value_sign {y : math.rationals.Rational} (hy : Operand y) (p : ℕ)
     (hp : Natural.value y.numerator = p) : (Rational.value y).num =
       if y.negative then -(p : ℤ) else (p : ℤ) := by
   rw [← hp]
   exact hy.wf.num
 
 /-- The real power of a base other than zero from that of its distance to zero. -/
-theorem realPower_signed {x y : rationals.Rational} (hx : Operand x) (hy : Operand y) :
+theorem realPower_signed {x y : math.rationals.Rational} (hx : Operand x) (hy : Operand y) :
     realPower (Rational.value x) (Rational.value y) =
       if x.negative && decide (Natural.value y.numerator % 2 = 1) then
         -(magnitude x ^ (Rational.value y : ℝ)) else magnitude x ^ (Rational.value y : ℝ) := by
@@ -299,12 +299,12 @@ theorem realPower_signed {x y : rationals.Rational} (hx : Operand x) (hy : Opera
     rw [hpow]
     split_ifs <;> ring
 
-theorem irrational_power_spec {x y : rationals.Rational} (hx : Operand x) (hy : Operand y)
+theorem irrational_power_spec {x y : math.rationals.Rational} (hx : Operand x) (hy : Operand y)
     (hx0 : Rational.value x ≠ 0)
     (hi : Irrational (magnitude x ^ (Rational.value y : ℝ))) :
-    approximate.irrational_power x y ⦃ r =>
+    math.approximate.irrational_power x y ⦃ r =>
       Approximates (realPower (Rational.value x) (Rational.value y)) r ⦄ := by
-  unfold approximate.irrational_power
+  unfold math.approximate.irrational_power
   rw [realPower_signed hx hy]
   step with power_is_negative_spec (a := x) y as ⟨s, hs⟩
   rw [← hs]
@@ -346,13 +346,13 @@ theorem pow_coprime {x y q : ℕ} (hq : 0 < q) (h : Nat.Coprime (x ^ q) (y ^ q))
     Nat.Coprime x y := (Nat.coprime_pow_left_iff hq _ _).mp
       ((Nat.coprime_pow_right_iff hq _ _).mp h)
 
-theorem power_of_root_spec {x y : rationals.Rational} {n d : naturals.Natural} (hx : Operand x)
+theorem power_of_root_spec {x y : math.rationals.Rational} {n d : math.naturals.Natural} (hx : Operand x)
     (hy : Operand y) (hx0 : Rational.value x ≠ 0) (hn : Natural.Wf n) (hd : Natural.Wf d)
     (hnv : Natural.value n ^ Natural.value y.denominator = Natural.value x.numerator)
     (hdv : Natural.value d ^ Natural.value y.denominator = Natural.value x.denominator) :
-    approximate.power_of_root n d x y ⦃ r =>
+    math.approximate.power_of_root n d x y ⦃ r =>
       Approximates (realPower (Rational.value x) (Rational.value y)) r ⦄ := by
-  unfold approximate.power_of_root
+  unfold math.approximate.power_of_root
   have hq0 := hy.wf.pos
   have hn0 : 0 < Natural.value n := by
     by_contra hz
@@ -428,11 +428,11 @@ theorem power_of_root_spec {x y : rationals.Rational} {n d : naturals.Natural} (
         exact fun ho => h (hodd.mp ho)
       rw [heven.neg_zpow]
 
-theorem power_of_nonzero_spec {x y : rationals.Rational} (hx : Operand x) (hy : Operand y)
+theorem power_of_nonzero_spec {x y : math.rationals.Rational} (hx : Operand x) (hy : Operand y)
     (hx0 : Rational.value x ≠ 0) (hq : 2 ≤ Natural.value y.denominator) :
-    approximate.power_of_nonzero x y ⦃ r =>
+    math.approximate.power_of_nonzero x y ⦃ r =>
       Approximates (realPower (Rational.value x) (Rational.value y)) r ⦄ := by
-  unfold approximate.power_of_nonzero
+  unfold math.approximate.power_of_nonzero
   have hxf := hx.wf.fits_iff.mp hx.fits
   have hyf := hy.wf.fits_iff.mp hy.fits
   have hn0 := numerator_pos hx hx0
@@ -454,7 +454,7 @@ theorem power_of_nonzero_spec {x y : rationals.Rational} (hx : Operand x) (hy : 
     · rw [hy.wf.den, hnd.1, hnd.2]
       rintro ⟨a, b, ha, hb⟩
       exact h ⟨⟨a, by exact_mod_cast ha.symm⟩, ⟨b, hb.symm⟩⟩
-  unfold approximate.power_with_roots
+  unfold math.approximate.power_with_roots
   cases n with
   | none => exact irrational_power_spec hx hy hx0 (hirr fun h => hn h.1)
   | some n =>
@@ -464,10 +464,10 @@ theorem power_of_nonzero_spec {x y : rationals.Rational} (hx : Operand x) (hy : 
 
 /-! ### The power -/
 
-theorem is_even_root_spec {x y : rationals.Rational} (hx : Operand x) (hy : Operand y) :
-    approximate.is_even_root x y ⦃ r => r = true ↔
+theorem is_even_root_spec {x y : math.rationals.Rational} (hx : Operand x) (hy : Operand y) :
+    math.approximate.is_even_root x y ⦃ r => r = true ↔
       Rational.value x < 0 ∧ Even (Rational.value y).den ⦄ := by
-  unfold approximate.is_even_root
+  unfold math.approximate.is_even_root
   rw [hy.wf.den]
   split_ifs with h
   · have hneg := hx.wf.neg_of h
@@ -486,9 +486,9 @@ theorem is_even_root_spec {x y : rationals.Rational} (hx : Operand x) (hy : Oper
     simp only [spec_ok, Bool.false_eq_true, false_iff, not_and]
     exact fun hlt => absurd hlt (not_lt.mpr h0)
 
-theorem is_half_spec {y : rationals.Rational} (hy : Operand y) :
-    approximate.is_half y ⦃ r => r = true → Rational.value y = 1 / 2 ⦄ := by
-  unfold approximate.is_half
+theorem is_half_spec {y : math.rationals.Rational} (hy : Operand y) :
+    math.approximate.is_half y ⦃ r => r = true → Rational.value y = 1 / 2 ⦄ := by
+  unfold math.approximate.is_half
   split_ifs with h
   · simp
   · step with is_one_spec hy.wf.numerator as ⟨b, hb⟩
@@ -504,24 +504,24 @@ theorem is_half_spec {y : rationals.Rational} (hy : Operand y) :
 
 /-- What a power is: a division by zero for zero to an exponent below zero, outside the domain for
 an even root of a number below zero, and the real power otherwise. -/
-def IsPower (x y : ℚ) (r : approximate.Approximation) : Prop :=
+def IsPower (x y : ℚ) (r : math.approximate.Approximation) : Prop :=
   if x = 0 ∧ y < 0 then r = .DivisionByZero
   else if x < 0 ∧ Even y.den then r = .OutsideDomain
   else Approximates (realPower x y) r
 
 /-- `pow` (`CORE.md` 8.2 and 8.3). -/
-theorem power_spec {x y : rationals.Rational} (hx : Operand x) (hy : Operand y) :
-    approximate.power x y ⦃ r => IsPower (Rational.value x) (Rational.value y) r ⦄ := by
-  unfold approximate.power
+theorem power_spec {x y : math.rationals.Rational} (hx : Operand x) (hy : Operand y) :
+    math.approximate.power x y ⦃ r => IsPower (Rational.value x) (Rational.value y) r ⦄ := by
+  unfold math.approximate.power
   step with is_integer_spec hy.wf as ⟨b, hb⟩
   split_ifs with h
   · obtain ⟨k, hk⟩ := hb.mp h
-    unfold approximate.integer_power approximate.divides_by_zero
+    unfold math.approximate.integer_power math.approximate.divides_by_zero
     have hden : ¬ Even (Rational.value y).den := by
       rw [hk, Rat.den_intCast]
       decide
     have hdiv : (do
-        if y.negative then rationals.is_zero x else ok false) ⦃ c => c = true ↔
+        if y.negative then math.rationals.is_zero x else ok false) ⦃ c => c = true ↔
           Rational.value x = 0 ∧ Rational.value y < 0 ⦄ := by
       split_ifs with hneg
       · refine spec_mono (is_zero_rational_spec hx.wf) fun c hc => ?_
@@ -553,11 +553,11 @@ theorem power_spec {x y : rationals.Rational} (hx : Operand x) (hy : Operand y) 
     have hy0 : Rational.value y ≠ 0 := by
       intro hz
       exact h (hb.mpr ⟨0, by rw [hz]; simp⟩)
-    unfold approximate.root_power
+    unfold math.approximate.root_power
     step with is_zero_rational_spec hx.wf as ⟨c, hc⟩
     by_cases hx0 : Rational.value x = 0
     · rw [ite_eq_left (hc.mpr hx0)]
-      unfold approximate.power_of_zero
+      unfold math.approximate.power_of_zero
       by_cases hneg : Rational.value y < 0
       · have hn : y.negative = true := by
           by_contra hf

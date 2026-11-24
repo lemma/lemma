@@ -8,7 +8,7 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Proofs
 
-open answers programs Specification
+open evaluation.values evaluation.answer ir.program evaluation.request Specification
 
 section
 
@@ -58,7 +58,7 @@ theorem listOut_length {outs : List Out} {es : List Thunk} (h : listOut outs = .
     exact List.length_filterMap_le _ _
 
 /-- What the value of a request value is: the empty list, rows, or what the request gives. -/
-theorem Filled.given (h : Filled p request frames entries) (hp : ∀ site, failing p site = none)
+theorem Filled.given (h : Filled p request frames entries) (hp : Premises p)
     {φ : Nat} (hφ : φ < frames.length) {e : Usize} {node : Node}
     (hn : p.terms.val[e.val]? = some node) {x : Usize} (ht : node.term = .Given x)
     (hne : m.out (analysisAt entries ⟨index φ, e⟩).outcome ≠ 0) :
@@ -156,7 +156,7 @@ theorem Filled.given (h : Filled p request frames entries) (hp : ∀ site, faili
         exact ⟨_, hv⟩
 
 /-- The rows of a parameter, and the elements of its lists, in all parts. -/
-theorem request_elements_le {rows : Nat} {owners : List intake.Owner}
+theorem request_elements_le {rows : Nat} {owners : List evaluation.intake.Owner}
     (ho : OwnersOk p rows request owners) (x : Nat) :
     ∑ n ∈ Finset.range request.parts.val.length, ((rowsIn request n x).length +
       (((request.parts.val[n]?).bind fun part => part.values.val[x]?).elim 0 elementCount)) ≤
@@ -216,8 +216,8 @@ theorem request_elements_le {rows : Nat} {owners : List intake.Owner}
       simp only [Option.elim_some, Intake.partElements]
       exact List.single_le_sum (by simp) _ (List.mem_map_of_mem (List.mem_of_getElem? hv))
 
-theorem total_given (h : Filled p request frames entries) (hp : ∀ site, failing p site = none)
-    {rows : Nat} {owners : List intake.Owner} (ho : OwnersOk p rows request owners)
+theorem total_given (h : Filled p request frames entries) (hp : Premises p)
+    {rows : Nat} {owners : List evaluation.intake.Owner} (ho : OwnersOk p rows request owners)
     {e : Usize} {node : Node} (hn : p.terms.val[e.val]? = some node) {x : Usize}
     (ht : node.term = .Given x) :
     totalOf (lengthWeight (analysisAt entries)) frames e ≤ rows := by
@@ -275,7 +275,7 @@ theorem total_given (h : Filled p request frames entries) (hp : ∀ site, failin
     exact part_once hp ho h.tree hf hf' (hfs.trans hfs'.symm)
       (scope := .Definition d) (by rw [scopeAt, hfs]; exact hs) (by intro a b; simp) hn1 hn1'
 
-theorem use_given (h : Filled p request frames entries) (hp : ∀ site, failing p site = none)
+theorem use_given (h : Filled p request frames entries) (hp : Premises p)
     {e : Usize} {node : Node} (hn : p.terms.val[e.val]? = some node) {x : Usize}
     (ht : node.term = .Given x) (w : Usize) :
     totalOf (useWeight (analysisAt entries) w) frames e ≤ 1 := by

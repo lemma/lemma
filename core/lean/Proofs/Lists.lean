@@ -1,13 +1,13 @@
 import Proofs.Loops
 import Proofs.Orders
 
-/-! Lists (`core/src/lists.rs`). -/
+/-! Lists (`core/src/evaluation/lists.rs`). -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-open answers programs Specification
+open evaluation.values evaluation.answer ir.program evaluation.request Specification
 
 /-- A loop that makes something step by step: what is true of it after each number of steps. -/
 theorem build_loop_spec {α : Type} (n : Usize) (f : α → Usize → Result α) (inv : Nat → α → Prop)
@@ -47,21 +47,14 @@ theorem take_next {T : Type} {l : List T} {i : Nat} {x : T} (h : l[i]? = some x)
 
 /-! ## Copies -/
 
-theorem with_element_spec (elements : alloc.vec.Vec Element) (e : Element)
-    (h : elements.val.length < Usize.max) :
-    lists.with_element elements e ⦃ r => r.val = elements.val ++ [e] ⦄ := by
-  unfold lists.with_element
-  step as ⟨r, hr⟩
-  exact hr
-
 theorem append_element_spec (elements : alloc.vec.Vec Element) (more : Slice Element) (i : Usize)
     (h : elements.val.length < Usize.max) (hi : i.val < more.val.length) :
-    lists.append_element elements more i
+    evaluation.lists.append_element elements more i
       ⦃ r => ∃ e, more.val[i.val]? = some e ∧ r.val = elements.val ++ [e] ⦄ := by
-  unfold lists.append_element
+  unfold evaluation.lists.append_element
   step as ⟨e, he⟩
   step as ⟨e', he'⟩
-  refine spec_mono (with_element_spec _ _ h) fun r hr => ?_
+  refine spec_mono (pushed_spec _ _ h) fun r hr => ?_
   refine ⟨e, ?_, by rw [hr, he']⟩
   rw [he]
   exact List.getElem?_eq_getElem _
@@ -69,10 +62,10 @@ theorem append_element_spec (elements : alloc.vec.Vec Element) (more : Slice Ele
 theorem append_first_spec (elements : alloc.vec.Vec Element) (more : Slice Element)
     (count : Usize) (hc : count.val ≤ more.val.length)
     (h : elements.val.length + count.val ≤ Usize.max) :
-    lists.append_first elements more count
+    evaluation.lists.append_first elements more count
       ⦃ r => r.val = elements.val ++ more.val.take count.val ⦄ := by
-  unfold lists.append_first lists.append_first_loop
-  refine build_loop_spec count (fun a i => lists.append_element a more i)
+  unfold evaluation.lists.append_first evaluation.lists.append_first_loop
+  refine build_loop_spec count (fun a i => evaluation.lists.append_element a more i)
     (fun i a => a.val = elements.val ++ more.val.take i) elements (by simp) ?_ _ (fun _ _ => rfl)
   intro a i hi ha
   have hl : a.val.length < Usize.max := by
@@ -84,16 +77,16 @@ theorem append_first_spec (elements : alloc.vec.Vec Element) (more : Slice Eleme
   rw [hr, ha, take_next he, List.append_assoc]
 
 theorem copied_spec (elements : Slice Element) :
-    lists.copied elements ⦃ r => r.val = elements.val ⦄ := by
-  unfold lists.copied
+    evaluation.lists.copied elements ⦃ r => r.val = elements.val ⦄ := by
+  unfold evaluation.lists.copied
   refine spec_mono (append_first_spec _ _ _ (by simp) (by simp)) fun r hr => ?_
   rw [hr]
   simp
 
 /-- `++`. -/
 theorem append_spec (a b : Slice Element) (h : a.val.length + b.val.length ≤ Usize.max) :
-    lists.append a b ⦃ r => r.val = a.val ++ b.val ⦄ := by
-  unfold lists.append
+    evaluation.lists.append a b ⦃ r => r.val = a.val ++ b.val ⦄ := by
+  unfold evaluation.lists.append
   have ha := append_first_spec (alloc.vec.Vec.new Element) a (Slice.len a) (by simp)
     (by simp)
   step with ha as ⟨v, hv⟩
@@ -104,15 +97,15 @@ theorem append_spec (a b : Slice Element) (h : a.val.length + b.val.length ≤ U
 
 /-! ## The first elements -/
 
-theorem smaller_count_spec (a b : Usize) :
-    lists.smaller a b ⦃ r => r.val = min a.val b.val ⦄ := by
-  unfold lists.smaller
+theorem smaller_spec (a b : Usize) :
+    vectors.smaller a b ⦃ r => r.val = min a.val b.val ⦄ := by
+  unfold vectors.smaller
   split_ifs with h <;> simp only [spec_ok] <;> scalar_tac
 
-theorem least_spec (a : rationals.Rational) (b : Usize) (ha : Natural.Wf a.numerator)
+theorem least_spec (a : math.rationals.Rational) (b : Usize) (ha : Natural.Wf a.numerator)
     (hb : b.val < base) :
-    lists.least a b ⦃ r => r.val = min (Natural.value a.numerator) b.val ⦄ := by
-  unfold lists.least naturals.limb_count
+    evaluation.lists.least a b ⦃ r => r.val = min (Natural.value a.numerator) b.val ⦄ := by
+  unfold evaluation.lists.least math.naturals.limb_count
   simp only [Std.bind_ok]
   split_ifs with h
   · have hl : 1 < a.numerator.limbs.val.length := by scalar_tac
@@ -123,10 +116,10 @@ theorem least_spec (a : rationals.Rational) (b : Usize) (ha : Natural.Wf a.numer
     simp only [spec_ok, Natural.value]
     omega
   · have hl : a.numerator.limbs.val.length ≤ 1 := by scalar_tac
-    unfold naturals.lowest_limb
+    unfold math.naturals.lowest_limb
     step as ⟨l, hl'⟩
     step as ⟨c, hc⟩
-    refine spec_mono (smaller_count_spec c b) fun r hr => ?_
+    refine spec_mono (smaller_spec c b) fun r hr => ?_
     have hcl : c.val = l.val := by
       rw [hc]
       exact U32.cast_Usize_val_eq l
@@ -141,9 +134,9 @@ theorem least_spec (a : rationals.Rational) (b : Usize) (ha : Natural.Wf a.numer
       simp [limbAt, hlimbs, ht]
 
 /-- `top`. -/
-theorem top_spec (elements : Slice Element) (count : rationals.Rational) (hc : Exact count)
+theorem top_spec (elements : Slice Element) (count : math.rationals.Rational) (hc : Exact count)
     (hl : elements.val.length ≤ 1048576) :
-    lists.top elements count ⦃ o =>
+    evaluation.lists.top elements count ⦃ o =>
       out o = Specification.top (elements.val.map Specification.element) (rational count) ∧
       ((∃ r : alloc.vec.Vec Element, o = .Value (.List r) ∧
           r.val = elements.val.take (rational count).num.toNat) ∨
@@ -153,7 +146,7 @@ theorem top_spec (elements : Slice Element) (count : rationals.Rational) (hc : E
   have hw := ho.wf
   rw [rational_eq]
   have hveto : (¬ ∃ n : ℕ, Rational.value count = n) →
-      primitives.veto Message.CountNotWhole ⦃ o =>
+      evaluation.outcomes.veto Message.CountNotWhole ⦃ o =>
         out o = Specification.top (elements.val.map Specification.element) (Rational.value count) ∧
         ((∃ r : alloc.vec.Vec Element, o = .Value (.List r) ∧
             r.val = elements.val.take (Rational.value count).num.toNat) ∨
@@ -161,12 +154,12 @@ theorem top_spec (elements : Slice Element) (count : rationals.Rational) (hc : E
         ∀ v, o = .Value v →
           ∃ r : alloc.vec.Vec Element, v = .List r ∧ r.val <+: elements.val ⦄ := by
     intro hn
-    unfold primitives.veto
+    unfold evaluation.outcomes.veto
     rw [spec_ok]
     refine ⟨?_, Or.inr rfl, by simp⟩
     rw [Specification.top, ite_eq_right hn]
     rfl
-  unfold lists.top
+  unfold evaluation.lists.top
   step with is_negative_spec hw as ⟨b, hb⟩
   split_ifs with hneg
   · refine hveto ?_
@@ -226,22 +219,22 @@ theorem top_spec (elements : Slice Element) (count : rationals.Rational) (hc : E
 theorem place_element_spec (elements : alloc.vec.Vec Element) (frame : Usize)
     (terms : Slice Usize) (i : Usize) (h : elements.val.length < Usize.max)
     (hi : i.val < terms.val.length) :
-    lists.place_element elements frame terms i ⦃ r =>
+    evaluation.lists.place_element elements frame terms i ⦃ r =>
       ∃ e, terms.val[i.val]? = some e ∧ r.val = elements.val ++ [.Place ⟨frame, e⟩] ⦄ := by
-  unfold lists.place_element
+  unfold evaluation.lists.place_element
   step as ⟨e, he⟩
-  refine spec_mono (with_element_spec _ _ h) fun r hr => ⟨e, ?_, hr⟩
+  refine spec_mono (pushed_spec _ _ h) fun r hr => ⟨e, ?_, hr⟩
   rw [he]
   exact List.getElem?_eq_getElem _
 
 /-- The elements of a list literal. -/
 theorem literal_elements_spec (frame : Usize) (terms : Slice Usize) :
-    lists.literal frame terms
+    evaluation.lists.literal frame terms
       ⦃ r => r.val = terms.val.map fun e => Element.Place ⟨frame, e⟩ ⦄ := by
-  unfold lists.literal lists.literal_loop
+  unfold evaluation.lists.literal evaluation.lists.literal_loop
   have hmax : terms.val.length ≤ Usize.max := terms.property
   have hloop := build_loop_spec (Slice.len terms)
-    (fun a i => lists.place_element a frame terms i)
+    (fun a i => evaluation.lists.place_element a frame terms i)
     (fun i a => a.val = (terms.val.take i).map fun e => Element.Place ⟨frame, e⟩)
     (alloc.vec.Vec.new Element) (by simp) (by
       intro a i hi ha
@@ -253,26 +246,26 @@ theorem literal_elements_spec (frame : Usize) (terms : Slice Usize) :
       refine spec_mono (place_element_spec a frame terms i hl hi') ?_
       rintro r ⟨e, he, hr⟩
       rw [hr, ha, take_next he]
-      simp) (fun a i => lists.literal_loop.body frame terms a i) (fun _ _ => rfl)
+      simp) (fun a i => evaluation.lists.literal_loop.body frame terms a i) (fun _ _ => rfl)
   refine spec_mono hloop fun r hr => ?_
   rw [hr]
   simp
 
 /-- The elements of a `map`. -/
 theorem mapped_spec (first count term : Usize) (h : first.val + count.val ≤ Usize.max) :
-    lists.mapped first count term ⦃ r => r.val.length = count.val ∧
+    evaluation.lists.mapped first count term ⦃ r => r.val.length = count.val ∧
       ∀ j, j < count.val → ∃ k : Usize, k.val = first.val + j ∧
         r.val[j]? = some (.Place ⟨k, term⟩) ⦄ := by
-  unfold lists.mapped lists.mapped_loop
+  unfold evaluation.lists.mapped evaluation.lists.mapped_loop
   refine build_loop_spec count (fun a j => do
       let i ← first + j
-      lists.with_element a (.Place ⟨i, term⟩))
+      vectors.pushed a (Element.Place ⟨i, term⟩))
     (fun n (a : alloc.vec.Vec Element) => a.val.length = n ∧ ∀ j, j < n →
       ∃ k : Usize, k.val = first.val + j ∧ a.val[j]? = some (.Place ⟨k, term⟩))
     _ (by simp) ?_ _ (fun a j => ?_)
   · rintro a i hi ⟨hl, ha⟩
     step as ⟨k, hk⟩
-    refine spec_mono (with_element_spec _ _ (by scalar_tac)) fun r hr => ?_
+    refine spec_mono (pushed_spec _ _ (by scalar_tac)) fun r hr => ?_
     rw [hr]
     refine ⟨by simp [hl], fun j hj => ?_⟩
     rcases Nat.lt_or_ge j i.val with hj' | hj'
@@ -281,19 +274,19 @@ theorem mapped_spec (first count term : Usize) (h : first.val + count.val ≤ Us
     · have : j = i.val := by omega
       subst this
       exact ⟨k, hk, by rw [← hl]; simp⟩
-  · simp only [lists.mapped_loop.body, Std.bind_assoc]
+  · simp only [evaluation.lists.mapped_loop.body, Std.bind_assoc]
 
 /-- The elements for rows. -/
 theorem row_elements_spec (first count : Usize) (h : first.val + 2 * count.val ≤ Usize.max) :
-    lists.row_elements first count ⦃ r => r.val.length = count.val ∧
+    evaluation.lists.row_elements first count ⦃ r => r.val.length = count.val ∧
       ∀ j, j < count.val → ∃ k : Usize, k.val = first.val + 2 * j + 1 ∧
         r.val[j]? = some (.Ready (.Instance k)) ⦄ := by
-  unfold lists.row_elements lists.row_elements_loop
+  unfold evaluation.lists.row_elements evaluation.lists.row_elements_loop
   refine build_loop_spec count (fun a j => do
       let i ← 2#usize * j
       let i1 ← first + i
       let i2 ← i1 + 1#usize
-      lists.with_element a (.Ready (.Instance i2)))
+      vectors.pushed a (Element.Ready (.Instance i2)))
     (fun n (a : alloc.vec.Vec Element) => a.val.length = n ∧ ∀ j, j < n →
       ∃ k : Usize, k.val = first.val + 2 * j + 1 ∧ a.val[j]? = some (.Ready (.Instance k)))
     _ (by simp) ?_ _ (fun a j => ?_)
@@ -301,7 +294,7 @@ theorem row_elements_spec (first count : Usize) (h : first.val + 2 * count.val �
     step as ⟨k1, hk1⟩
     step as ⟨k2, hk2⟩
     step as ⟨k, hk⟩
-    refine spec_mono (with_element_spec _ _ (by scalar_tac)) fun r hr => ?_
+    refine spec_mono (pushed_spec _ _ (by scalar_tac)) fun r hr => ?_
     rw [hr]
     refine ⟨by simp [hl], fun j hj => ?_⟩
     rcases Nat.lt_or_ge j i.val with hj' | hj'
@@ -310,7 +303,7 @@ theorem row_elements_spec (first count : Usize) (h : first.val + 2 * count.val �
     · have : j = i.val := by omega
       subst this
       exact ⟨k, by omega, by rw [← hl]; simp⟩
-  · simp only [lists.row_elements_loop.body, Std.bind_assoc]
+  · simp only [evaluation.lists.row_elements_loop.body, Std.bind_assoc]
 
 /-! ## Values -/
 
@@ -323,8 +316,8 @@ theorem listOut_values (vs : List Val) :
 /-! ## `filter` -/
 
 theorem is_true_spec (v : Value) :
-    lists.is_true v ⦃ b => b = true ↔ val v = .boolean true ⦄ := by
-  unfold lists.is_true
+    evaluation.lists.is_true v ⦃ b => b = true ↔ val v = .boolean true ⦄ := by
+  unfold evaluation.lists.is_true
   cases v with
   | Item i => cases i <;> simp [val, item, measureVal]
   | List es => simp [val]
@@ -356,11 +349,11 @@ theorem keepElements_concat (es : List Thunk) (conditions : List Val) (c : Val) 
 theorem keep_spec (elements : alloc.vec.Vec Element) (all : Slice Element)
     (conditions : Slice Value) (i : Usize) (h : elements.val.length < Usize.max)
     (hi : i.val < all.val.length) (hc : i.val < conditions.val.length) :
-    lists.keep elements all conditions i ⦃ r =>
+    evaluation.lists.keep elements all conditions i ⦃ r =>
       ∃ c e, conditions.val[i.val]? = some c ∧ all.val[i.val]? = some e ∧
         (val c = .boolean true → r.val = elements.val ++ [e]) ∧
         (val c ≠ .boolean true → r.val = elements.val) ⦄ := by
-  unfold lists.keep
+  unfold evaluation.lists.keep
   step as ⟨c, hc'⟩
   have hce : conditions.val[i.val]? = some c := by
     rw [hc']
@@ -377,12 +370,12 @@ theorem keep_spec (elements : alloc.vec.Vec Element) (all : Slice Element)
 /-- `filter`. -/
 theorem kept_spec (elements : Slice Element) (conditions : Slice Value)
     (h : conditions.val.length ≤ elements.val.length) :
-    lists.kept elements conditions ⦃ r => r.val.Sublist elements.val ∧
+    evaluation.lists.kept elements conditions ⦃ r => r.val.Sublist elements.val ∧
       r.val.map Specification.element =
         keepElements (elements.val.map Specification.element) (conditions.val.map val) ⦄ := by
   have hmax : elements.val.length ≤ Usize.max := elements.property
   have hloop := build_loop_spec (Slice.len conditions)
-    (fun a i => lists.keep a elements conditions i)
+    (fun a i => evaluation.lists.keep a elements conditions i)
     (fun i a => a.val.Sublist (elements.val.take i) ∧ a.val.map Specification.element =
       keepElements (elements.val.map Specification.element) ((conditions.val.take i).map val))
     (alloc.vec.Vec.new Element) (by simp [keepElements]) (by
@@ -404,8 +397,8 @@ theorem kept_spec (elements : Slice Element) (conditions : Slice Value)
         exact ⟨hs.append (List.Sublist.refl _), by simp⟩
       · rw [h2 hv, ite_eq_right hv]
         exact ⟨hs.trans (List.sublist_append_left _ _), by simp⟩)
-    (fun a i => lists.kept_loop.body elements conditions a i) (fun _ _ => rfl)
-  unfold lists.kept lists.kept_loop
+    (fun a i => evaluation.lists.kept_loop.body elements conditions a i) (fun _ _ => rfl)
+  unfold evaluation.lists.kept evaluation.lists.kept_loop
   refine spec_mono hloop fun r hr => ?_
   obtain ⟨hs, hr⟩ := hr
   refine ⟨hs.trans (List.take_sublist _ _), ?_⟩
@@ -443,7 +436,7 @@ theorem SortKeys.comparable {keys : List Value} (hk : SortKeys keys) {a b : Valu
     exact ⟨_, _, rfl, rfl, .time⟩
 
 theorem order_spec {keys : List Value} (hk : SortKeys keys) {a b : Value} (ha : a ∈ keys)
-    (hb : b ∈ keys) : lists.order a b ⦃ o => o.map orderingOf = compareVals (val a) (val b) ⦄ := by
+    (hb : b ∈ keys) : evaluation.sorting.order a b ⦃ o => o.map orderingOf = compareVals (val a) (val b) ⦄ := by
   obtain ⟨i, j, rfl, rfl, h⟩ := hk.comparable ha hb
   exact compare_items_spec h
 
@@ -473,9 +466,9 @@ theorem SortKeys.order_trans {keys : List Value} (hk : SortKeys keys) {a b c : V
 
 theorem key_order_spec (keys : Slice Value) (hk : SortKeys keys.val) {first : Value}
     (hf : keys.val[0]? = some first) (i : Usize) (hi : i.val < keys.val.length) :
-    lists.has_order keys i ⦃ b => b = true ↔
+    evaluation.lists.has_order keys i ⦃ b => b = true ↔
       ∀ v, keys.val[i.val]? = some v → compareVals (val first) (val v) ≠ none ⦄ := by
-  unfold lists.has_order
+  unfold evaluation.lists.has_order
   have h0 : 0 < keys.val.length := by omega
   step as ⟨a, ha⟩
   step as ⟨v, hv⟩
@@ -491,24 +484,22 @@ theorem key_order_spec (keys : Slice Value) (hk : SortKeys keys.val) {first : Va
 
 /-- All keys have an order with each other. -/
 theorem have_order_spec (keys : Slice Value) (hk : SortKeys keys.val) :
-    lists.have_order keys ⦃ b => b = true ↔
+    evaluation.lists.have_order keys ⦃ b => b = true ↔
       ¬ ∃ a ∈ keys.val.map val, ∃ b ∈ keys.val.map val, compareVals a b = none ⦄ := by
-  have hall : ∀ first, keys.val[0]? = some first → lists.have_order keys ⦃ b => b = true ↔
+  have hall : ∀ first, keys.val[0]? = some first → evaluation.lists.have_order keys ⦃ b => b = true ↔
       ∀ i, i < keys.val.length →
         ∀ v, keys.val[i]? = some v → compareVals (val first) (val v) ≠ none ⦄ := by
     intro first hf
-    unfold lists.have_order lists.have_order_loop
-    refine spec_mono (all_loop_spec (Slice.len keys) (fun i => lists.has_order keys i)
+    unfold evaluation.lists.have_order
+    refine spec_mono (all_loop_spec (Slice.len keys) (fun i => evaluation.lists.has_order keys i)
       (P := fun i => ∀ v, keys.val[i]? = some v → compareVals (val first) (val v) ≠ none)
-      (fun i hi => key_order_spec keys hk hf i (by simpa using hi))
-      (fun all i => lists.have_order_loop.body keys all i) (fun _ _ => rfl)) fun b hb => ?_
+      (fun i hi => key_order_spec keys hk hf i (by simpa using hi))) fun b hb => ?_
     simpa using hb
   cases hl : keys.val with
   | nil =>
-    unfold lists.have_order lists.have_order_loop
-    refine spec_mono (all_loop_spec (Slice.len keys) (fun i => lists.has_order keys i)
-      (P := fun _ => True) (fun i hi => by simp [hl] at hi)
-      (fun all i => lists.have_order_loop.body keys all i) (fun _ _ => rfl)) fun b hb => ?_
+    unfold evaluation.lists.have_order
+    refine spec_mono (all_loop_spec (Slice.len keys) (fun i => evaluation.lists.has_order keys i)
+      (P := fun _ => True) (fun i hi => by simp [hl] at hi)) fun b hb => ?_
     simpa using hb
   | cons first rest =>
     refine spec_mono (hall first (by simp [hl])) fun b hb => ?_
@@ -532,22 +523,15 @@ def ComesFirst (descending : Bool) (a b : Val) : Prop :=
 
 theorem comes_first_spec (descending : Bool) {keys : List Value} (hk : SortKeys keys)
     {a b : Value} (ha : a ∈ keys) (hb : b ∈ keys) :
-    lists.comes_first descending a b
+    evaluation.sorting.comes_first descending a b
       ⦃ r => r = true ↔ ComesFirst descending (val a) (val b) ⦄ := by
-  unfold lists.comes_first
+  unfold evaluation.sorting.comes_first
   step with order_spec hk ha hb as ⟨o, ho⟩
   unfold ComesFirst
   rw [← ho]
   cases o with
   | none => simp
   | some o => cases o <;> cases descending <;> simp [orderingOf]
-
-theorem with_index_spec (indices : alloc.vec.Vec Usize) (i : Usize)
-    (h : indices.val.length < Usize.max) :
-    lists.with_index indices i ⦃ r => r.val = indices.val ++ [i] ⦄ := by
-  unfold lists.with_index
-  step as ⟨r, hr⟩
-  exact hr
 
 /-- What an index stands for: a key and an element. -/
 def pairAt (elements : List Element) (keys : List Value) (i : Usize) : Val × Thunk :=
@@ -753,7 +737,7 @@ structure InOrder (number : Nat → ℚ) (count : Nat) (l : List Usize) : Prop w
   earlier : l.Pairwise (Earlier number)
 
 /-- How far two lists of indices are merged. -/
-structure Merges (number : Nat → ℚ) (left right : List Usize) (s : lists.Merging) : Prop where
+structure Merges (number : Nat → ℚ) (left right : List Usize) (s : evaluation.sorting.Merging) : Prop where
   leftLe : s.left.val ≤ left.length
   rightLe : s.right.val ≤ right.length
   perm : s.indices.val.Perm (left.take s.left.val ++ right.take s.right.val)
@@ -761,12 +745,12 @@ structure Merges (number : Nat → ℚ) (left right : List Usize) (s : lists.Mer
   before : ∀ x ∈ s.indices.val, ∀ y, y ∈ left.drop s.left.val ∨ y ∈ right.drop s.right.val →
     Earlier number x y
 
-theorem Merges.length {number : Nat → ℚ} {left right : List Usize} {s : lists.Merging}
+theorem Merges.length {number : Nat → ℚ} {left right : List Usize} {s : evaluation.sorting.Merging}
     (h : Merges number left right s) : s.indices.val.length = s.left.val + s.right.val := by
   rw [h.perm.length_eq, List.length_append, List.length_take, List.length_take,
     Nat.min_eq_left h.leftLe, Nat.min_eq_left h.rightLe]
 
-theorem Merges.next {number : Nat → ℚ} {left right : List Usize} {s s' : lists.Merging}
+theorem Merges.next {number : Nat → ℚ} {left right : List Usize} {s s' : evaluation.sorting.Merging}
     (h : Merges number left right s) {x : Usize}
     (hi : s'.indices.val = s.indices.val ++ [x]) (hl : s.left.val ≤ s'.left.val)
     (hr : s.right.val ≤ s'.right.val)
@@ -796,33 +780,33 @@ theorem Merges.next {number : Nat → ℚ} {left right : List Usize} {s s' : lis
       exact hxb y hy
 
 /-- What is sorted is so many, in the order of rational numbers. -/
-structure Sorts (sorting : lists.Sorting) (number : Nat → ℚ) (n : Nat) : Prop where
-  count : lists.count sorting ⦃ r => r.val = n ⦄
+structure Sorts (sorting : evaluation.sorting.Sorting) (number : Nat → ℚ) (n : Nat) : Prop where
+  count : evaluation.sorting.count sorting ⦃ r => r.val = n ⦄
   first : ∀ i j : Usize, i.val < n → j.val < n →
-    lists.is_first sorting i j ⦃ r => r = true ↔ number i.val < number j.val ⦄
+    evaluation.sorting.is_first sorting i j ⦃ r => r = true ↔ number i.val < number j.val ⦄
 
-theorem merge_next_spec {sorting : lists.Sorting} {number : Nat → ℚ} {n : Nat}
+theorem merge_next_spec {sorting : evaluation.sorting.Sorting} {number : Nat → ℚ} {n : Nat}
     (hs : Sorts sorting number n)
     (left right : Slice Usize)
     (hl : InOrder number n left.val)
     (hr' : InOrder number n right.val)
     (hlr : ∀ a ∈ left.val, ∀ b ∈ right.val, a.val < b.val)
-    (hmax : left.val.length + right.val.length ≤ Usize.max) {s : lists.Merging}
+    (hmax : left.val.length + right.val.length ≤ Usize.max) {s : evaluation.sorting.Merging}
     (h : Merges number left.val right.val s)
     (hmore : s.left.val < left.val.length ∨ s.right.val < right.val.length) :
-    lists.merge_next sorting left right s ⦃ s' =>
+    evaluation.sorting.merge_next sorting left right s ⦃ s' =>
       Merges number left.val right.val s' ∧
       s'.left.val + s'.right.val = s.left.val + s.right.val + 1 ⦄ := by
   have hlen := h.length
   -- what is taken
-  have hside : lists.takes_left sorting left right s.left s.right ⦃ b =>
+  have hside : evaluation.sorting.takes_left sorting left right s.left s.right ⦃ b =>
       (b = true → ∃ hi : s.left.val < left.val.length,
         ∀ y ∈ right.val.drop s.right.val,
           Earlier number left.val[s.left.val] y) ∧
       (b = false → ∃ hj : s.right.val < right.val.length,
         ∀ y ∈ left.val.drop s.left.val,
           Earlier number right.val[s.right.val] y) ⦄ := by
-    unfold lists.takes_left
+    unfold evaluation.sorting.takes_left
     dsimp only
     split_ifs with h1 h2
     · have h1' : s.left.val = left.val.length := by scalar_tac
@@ -878,12 +862,12 @@ theorem merge_next_spec {sorting : lists.Sorting} {number : Nat → ℚ} {n : Na
         rcases List.mem_cons.mp hy with rfl | hy
         · exact hji
         · exact hji.trans ((List.pairwise_cons.mp hlp).1 y hy)
-  unfold lists.merge_next
+  unfold evaluation.sorting.merge_next
   step with hside as ⟨b, hbt, hbf⟩
   split_ifs with hb
   · obtain ⟨hi, hall⟩ := hbt hb
     step as ⟨x, hx⟩
-    step with with_index_spec s.indices x (by have := h.rightLe; omega) as ⟨v, hv⟩
+    step with pushed_spec s.indices x (by have := h.rightLe; omega) as ⟨v, hv⟩
     step as ⟨l', hl'⟩
     have hdl : left.val.drop s.left.val = x :: left.val.drop l'.val := by
       rw [List.drop_eq_getElem_cons hi, hx, hl']
@@ -901,7 +885,7 @@ theorem merge_next_spec {sorting : lists.Sorting} {number : Nat → ℚ} {n : Na
       · rw [hx]; exact hall y hy
   · obtain ⟨hj, hall⟩ := hbf (by simpa using hb)
     step as ⟨x, hx⟩
-    step with with_index_spec s.indices x (by have := h.leftLe; omega) as ⟨v, hv⟩
+    step with pushed_spec s.indices x (by have := h.leftLe; omega) as ⟨v, hv⟩
     step as ⟨r', hr''⟩
     have hdr : right.val.drop s.right.val = x :: right.val.drop r'.val := by
       rw [List.drop_eq_getElem_cons hj, hx, hr'']
@@ -917,24 +901,24 @@ theorem merge_next_spec {sorting : lists.Sorting} {number : Nat → ℚ} {n : Na
       · rw [hx]; exact hall y hy
       · exact (List.pairwise_cons.mp hrp).1 y hy
 
-theorem merge_spec {sorting : lists.Sorting} {number : Nat → ℚ} {n : Nat}
+theorem merge_spec {sorting : evaluation.sorting.Sorting} {number : Nat → ℚ} {n : Nat}
     (hs : Sorts sorting number n)
     (left right : Slice Usize)
     (hl : InOrder number n left.val)
     (hr' : InOrder number n right.val)
     (hlr : ∀ a ∈ left.val, ∀ b ∈ right.val, a.val < b.val)
     (hmax : left.val.length + right.val.length ≤ Usize.max) :
-    lists.merge sorting left right ⦃ r => r.val.Perm (left.val ++ right.val) ∧
+    evaluation.sorting.merge sorting left right ⦃ r => r.val.Perm (left.val ++ right.val) ∧
       r.val.Pairwise (Earlier number) ⦄ := by
-  unfold lists.merge lists.merge_loop
+  unfold evaluation.sorting.merge evaluation.sorting.merge_loop
   apply loop.spec_decr_nat
-    (measure := fun (s : lists.Merging) =>
+    (measure := fun (s : evaluation.sorting.Merging) =>
       left.val.length + right.val.length - (s.left.val + s.right.val))
     (inv := fun s => Merges number left.val right.val s)
   · intro s h
     have h1 := h.leftLe
     have h2 := h.rightLe
-    unfold lists.merge_loop.body
+    unfold evaluation.sorting.merge_loop.body
     dsimp only
     split_ifs with hc hc'
     · have hc1 : s.left.val < left.val.length := by scalar_tac
@@ -953,21 +937,21 @@ theorem merge_spec {sorting : lists.Sorting} {number : Nat → ℚ} {n : Nat}
       exact ⟨hp, h.earlier⟩
   · exact ⟨by simp, by simp, by simp, by simp, by simp⟩
 
-theorem sort_between_spec {sorting : lists.Sorting} {number : Nat → ℚ} {n : Nat}
+theorem sort_between_spec {sorting : evaluation.sorting.Sorting} {number : Nat → ℚ} {n : Nat}
     (hs : Sorts sorting number n)
     (low high : Usize) (hlt : low.val < high.val) (hh : high.val ≤ n) (hcap : n ≤ Usize.max) :
-    lists.sort_between sorting low high ⦃ r =>
+    evaluation.sorting.sort_between sorting low high ⦃ r =>
       (r.val.map (·.val)).Perm (List.range' low.val (high.val - low.val)) ∧
       r.val.Pairwise (Earlier number) ⦄ := by
   induction hm : high.val - low.val using Nat.strong_induction_on generalizing low high with
   | _ m ih =>
     subst hm
-    unfold lists.sort_between
+    unfold evaluation.sorting.sort_between
     step as ⟨i, hi⟩
     split_ifs with h1
     · have h1' : high.val - low.val = 1 := by scalar_tac
       have hz : (alloc.vec.Vec.new Usize).val.length < Usize.max := by simp; scalar_tac
-      refine spec_mono (with_index_spec (alloc.vec.Vec.new Usize) low hz) fun r hr => ?_
+      refine spec_mono (pushed_spec (alloc.vec.Vec.new Usize) low hz) fun r hr => ?_
       rw [hr, h1']
       simp
     · have h1' : 2 ≤ high.val - low.val := by scalar_tac
@@ -1017,11 +1001,11 @@ theorem sort_between_spec {sorting : lists.Sorting} {number : Nat → ℚ} {n : 
         rw [this]
 
 /-- The indices of what is sorted, in order. -/
-theorem sort_spec {sorting : lists.Sorting} {number : Nat → ℚ} {n : Nat}
+theorem sort_spec {sorting : evaluation.sorting.Sorting} {number : Nat → ℚ} {n : Nat}
     (hs : Sorts sorting number n) (hcap : n ≤ Usize.max) :
-    lists.sort_indices sorting ⦃ r => (r.val.map (·.val)).Perm (List.range n) ∧
+    evaluation.sorting.sort_indices sorting ⦃ r => (r.val.map (·.val)).Perm (List.range n) ∧
       r.val.Pairwise (Earlier number) ⦄ := by
-  unfold lists.sort_indices
+  unfold evaluation.sorting.sort_indices
   have hcount := hs.count
   step with hcount as ⟨c, hc⟩
   split_ifs with h
@@ -1038,7 +1022,7 @@ theorem sort_spec {sorting : lists.Sorting} {number : Nat → ℚ} {n : Nat}
 theorem sort_indices_spec (descending : Bool) (keys : Slice Value) (hk : SortKeys keys.val)
     (ho : ¬ ∃ a ∈ keys.val.map val, ∃ b ∈ keys.val.map val, compareVals a b = none)
     (elements : List Element) (he : elements.length = keys.val.length) :
-    lists.sort_indices (.Values descending keys) ⦃ r =>
+    evaluation.sorting.sort_indices (.Values descending keys) ⦃ r =>
       r.val.length = keys.val.length ∧ (∀ j ∈ r.val, j.val < keys.val.length) ∧
       r.val.map (pairAt elements keys.val) =
         ((keys.val.map val).zip (elements.map Specification.element)).foldl
@@ -1046,8 +1030,8 @@ theorem sort_indices_spec (descending : Bool) (keys : Slice Value) (hk : SortKey
   obtain ⟨rank, hr⟩ := hk.rank ho
   have hsorts : Sorts (.Values descending keys) (numberAt descending rank keys.val)
       keys.val.length := by
-    refine ⟨by simp [lists.count], fun i j hi hj => ?_⟩
-    unfold lists.is_first
+    refine ⟨by simp [evaluation.sorting.count], fun i j hi hj => ?_⟩
+    unfold evaluation.sorting.is_first
     simp only
     step as ⟨vi, hvi⟩
     step as ⟨vj, hvj⟩
@@ -1072,13 +1056,13 @@ theorem sort_indices_spec (descending : Bool) (keys : Slice Value) (hk : SortKey
 
 theorem pick_spec (elements : Slice Element) (indices : Slice Usize)
     (h : ∀ j ∈ indices.val, j.val < elements.val.length) :
-    lists.pick elements indices ⦃ r =>
+    evaluation.lists.pick elements indices ⦃ r =>
       r.val.map some = indices.val.map fun j => elements.val[j.val]? ⦄ := by
   have hmax : indices.val.length ≤ Usize.max := indices.property
   have hloop := build_loop_spec (Slice.len indices)
     (fun a k => do
       let i1 ← Slice.index_usize indices k
-      lists.append_element a elements i1)
+      evaluation.lists.append_element a elements i1)
     (fun k a => a.val.map some = (indices.val.take k).map fun j => elements.val[j.val]?)
     (alloc.vec.Vec.new Element) (by simp) (by
       intro a k hkl ha
@@ -1094,9 +1078,9 @@ theorem pick_spec (elements : Slice Element) (indices : Slice Usize)
       rintro r ⟨e, he, hr⟩
       rw [hr, take_next hge, List.map_append, List.map_append, ha]
       simp [he])
-    (fun a k => lists.pick_loop.body elements indices a k)
-    (fun a k => by simp only [lists.pick_loop.body, Std.bind_assoc])
-  unfold lists.pick lists.pick_loop
+    (fun a k => evaluation.lists.pick_loop.body elements indices a k)
+    (fun a k => by simp only [evaluation.lists.pick_loop.body, Std.bind_assoc])
+  unfold evaluation.lists.pick evaluation.lists.pick_loop
   refine spec_mono hloop fun r hr => ?_
   rw [hr]
   simp
@@ -1109,7 +1093,7 @@ theorem sorted_elements_spec (descending : Bool) (elements : Slice Element) (key
     (hs : indices.val.map (pairAt elements.val keys.val) =
       ((keys.val.map val).zip (elements.val.map Specification.element)).foldl
         (fun sorted x => insertElement descending x sorted) []) :
-    lists.pick elements indices ⦃ r =>
+    evaluation.lists.pick elements indices ⦃ r =>
       (∀ e ∈ r.val, e ∈ elements.val) ∧ r.val.length = elements.val.length ∧
       r.val.map Specification.element =
         sortElements descending (elements.val.map Specification.element) (keys.val.map val) ⦄ := by
@@ -1137,11 +1121,11 @@ theorem sorted_elements_spec (descending : Bool) (elements : Slice Element) (key
 /-- `sort`. -/
 theorem sorted_spec (descending : Bool) (elements : Slice Element) (keys : Slice Value)
     (hl : keys.val.length = elements.val.length) (hk : SortKeys keys.val) :
-    lists.sorted descending elements keys ⦃ o =>
+    evaluation.lists.sorted descending elements keys ⦃ o =>
       out o = sortOut descending (elements.val.map Specification.element) (keys.val.map val) ∧
       (o = .Veto (.Computation .NoOrdering) ∨ ∃ r : alloc.vec.Vec Element, o = .Value (.List r) ∧
         (∀ e ∈ r.val, e ∈ elements.val) ∧ r.val.length = elements.val.length) ⦄ := by
-  unfold lists.sorted
+  unfold evaluation.lists.sorted
   step with have_order_spec keys hk as ⟨b, hb⟩
   split_ifs with h
   · step with sort_indices_spec descending keys hk (hb.mp h) elements.val hl.symm as ⟨v, hv1, hv2, hv3⟩
@@ -1150,7 +1134,7 @@ theorem sorted_spec (descending : Bool) (elements : Slice Element) (keys : Slice
     refine ⟨?_, .inr ⟨r, rfl, hr1, hr2⟩⟩
     rw [sortOut, ite_eq_right (hb.mp h), ← hr3]
     rfl
-  · unfold primitives.veto
+  · unfold evaluation.outcomes.veto
     rw [spec_ok]
     refine ⟨?_, .inl rfl⟩
     rw [sortOut, ite_eq_left (not_not.mp fun hn => h (hb.mpr hn))]

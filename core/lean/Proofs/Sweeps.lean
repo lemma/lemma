@@ -3,15 +3,15 @@ import Proofs.StabilityFrames
 import Proofs.Room
 import Specification.ChangePoints
 
-/-! The swept places (`core/src/sweeps.rs`, `CORE.md` 10.4). -/
+/-! The swept places (`core/src/evaluation/change_points.rs`, `CORE.md` 10.4). -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-open answers programs planning sweeps Specification
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout evaluation.change_points Specification
 
-variable {plan : Plan} {request : Request} {owners : List intake.Owner}
+variable {plan : Plan} {request : Request} {owners : List evaluation.intake.Owner}
 
 /-! ## What values hold -/
 
@@ -195,7 +195,7 @@ theorem Marking.scope {s : Sweeping} (h : Marking plan request s) {n : Usize}
   obtain ⟨e, he, -⟩ := h.made k n hk
   exact (List.getElem?_eq_some_iff.mp he).1
 
-theorem entries_room (hs : Setting plan request owners) {t : tables.Table}
+theorem entries_room (hs : Setting plan request owners) {t : evaluation.table.Table}
     (h : TableIs plan request [] t) : t.entries.val.length ≤ plan.bound.val := by
   have h1 := room (ks := []) hs h (by simp) (by simp)
   have h2 := TableOk.room hs h
@@ -215,15 +215,15 @@ theorem Marking.room (hs : Setting plan request owners) {s : Sweeping}
   simpa using this
 
 theorem with_marks_spec (marks : alloc.vec.Vec Bool) (count : Usize)
-    (h : marks.val.length ≤ count.val) : sweeps.with_marks marks count
+    (h : marks.val.length ≤ count.val) : evaluation.change_points.with_marks marks count
       ⦃ r => r.val.length = count.val ∧ marks.val <+: r.val ∧
         ∀ i : Nat, r.val[i]? = some true ↔ marks.val[i]? = some true ⦄ := by
-  unfold sweeps.with_marks sweeps.with_marks_loop
+  unfold evaluation.change_points.with_marks evaluation.change_points.with_marks_loop
   apply loop.spec_decr_nat (measure := fun q : alloc.vec.Vec Bool => count.val - q.val.length)
     (inv := fun q => q.val.length ≤ count.val ∧ marks.val <+: q.val ∧
       ∀ i : Nat, q.val[i]? = some true ↔ marks.val[i]? = some true)
   · rintro q ⟨h1, h2, h3⟩
-    unfold sweeps.with_marks_loop.body
+    unfold evaluation.change_points.with_marks_loop.body
     simp only
     split_ifs with hc
     · have hc' : q.val.length < count.val := by scalar_tac
@@ -247,9 +247,9 @@ theorem mark_spec (hs : Setting plan request owners) {s : Sweeping}
       ReadLater s.table.entries.val i)
     (he : s.table.entries.val[u.val]? = some e)
     (hb : SweptBy plan.program (answerOf s) s.swept.val.length e.place) :
-    sweeps.mark s u ⦃ r => SweepingOk plan request r ∧ Grows s r ∧
+    evaluation.change_points.mark s u ⦃ r => SweepingOk plan request r ∧ Grows s r ∧
       SweptAt (answerOf r) e.place ⦄ := by
-  unfold sweeps.mark
+  unfold evaluation.change_points.mark
   have hlen : u.val < s.table.entries.val.length := (List.getElem?_eq_some_iff.mp he).1
   have hentries := entries_room hs h.table
   have hswept := h.room hs
@@ -326,9 +326,9 @@ theorem mark_spec (hs : Setting plan request owners) {s : Sweeping}
 /-- 10.4: a place is swept. -/
 theorem sweep_place_spec (hs : Setting plan request owners) {s : Sweeping}
     (h : SweepingOk plan request s) {pl : Place} (hg : ToSweep plan s pl) :
-    sweeps.sweep_place plan request s pl ⦃ r => SweepingOk plan request r ∧ Grows s r ∧
+    evaluation.change_points.sweep_place plan request s pl ⦃ r => SweepingOk plan request r ∧ Grows s r ∧
       SweptAt (answerOf r) pl ⦄ := by
-  unfold sweeps.sweep_place
+  unfold evaluation.change_points.sweep_place
   step with evaluate_spec hs h.table hg.1 as ⟨r, hr, e, hee, hep, hpre, hfpre, hnd⟩
   have hgrow : Grows s { s with table := r.table } := ⟨hfpre, hpre, List.prefix_refl _⟩
   have hok : Marking plan request { s with table := r.table } := by
@@ -357,26 +357,26 @@ def SweptThen (plan : Plan) (request : Request) (s r : Sweeping) (P : Place → 
 theorem sweep_outlets_spec (hs : Setting plan request owners) {s : Sweeping}
     (h : SweepingOk plan request s) {definition : Definition}
     (hd : plan.program.definitions.val[plan.program.root.val]? = some definition) :
-    sweeps.sweep_outlets plan request s ⦃ r => SweptThen plan request s r
+    evaluation.change_points.sweep_outlets plan request s ⦃ r => SweptThen plan request s r
       fun pl => ∃ o ∈ definition.outlets.val, pl = ⟨2#usize, o.body⟩ ⦄ := by
   obtain ⟨hdl, hde⟩ := List.getElem?_eq_some_iff.mp hd
-  unfold sweeps.sweep_outlets sweeps.sweep_outlets_loop
+  unfold evaluation.change_points.sweep_outlets evaluation.change_points.sweep_outlets_loop
   apply loop.spec_decr_nat
     (measure := fun (q : Sweeping × Usize) => definition.outlets.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ definition.outlets.val.length ∧
       SweptThen plan request s q.1 fun pl => ∃ (j : Nat) (o : Outlet), j < q.2.val ∧
         definition.outlets.val[j]? = some o ∧ pl = ⟨2#usize, o.body⟩)
   · rintro ⟨a, i⟩ ⟨hi, ha, hga, hall⟩
-    unfold sweeps.sweep_outlets_loop.body
+    unfold evaluation.change_points.sweep_outlets_loop.body
     simp only at hi ha hga hall ⊢
     step as ⟨def', hdef⟩
     rw [hde] at hdef
     subst hdef
     split_ifs with hc
     · have hi' : i.val < def'.outlets.val.length := by scalar_tac
-      have hone : sweeps.sweep_outlet plan request a i ⦃ r => SweepingOk plan request r ∧
+      have hone : evaluation.change_points.sweep_outlet plan request a i ⦃ r => SweepingOk plan request r ∧
           Grows a r ∧ SweptAt (answerOf r) ⟨2#usize, (def'.outlets.val[i.val]).body⟩ ⦄ := by
-        unfold sweeps.sweep_outlet
+        unfold evaluation.change_points.sweep_outlet
         step as ⟨def'', hdef⟩
         rw [hde] at hdef
         subst hdef
@@ -417,20 +417,20 @@ theorem sweep_instance_spec (hs : Setting plan request owners) {s : Sweeping}
     (hsc : scopeAt plan.program frame = some (.Definition d)) {definition : Definition}
     (hd : plan.program.definitions.val[d.val]? = some definition)
     (hg : ∀ f ∈ fields definition, ToSweep plan s ⟨w, f.2.2⟩) :
-    sweeps.sweep_instance plan request s w ⦃ r => SweptThen plan request s r
+    evaluation.change_points.sweep_instance plan request s w ⦃ r => SweptThen plan request s r
       fun pl => ∃ f ∈ fields definition, pl = ⟨w, f.2.2⟩ ⦄ := by
-  unfold sweeps.sweep_instance
+  unfold evaluation.change_points.sweep_instance
   step with definition_at_spec (plan := plan) hf hsc as ⟨d', hd'⟩
   subst hd'
   obtain ⟨hdl, hde⟩ := List.getElem?_eq_some_iff.mp hd
-  unfold sweeps.sweep_instance_loop
+  unfold evaluation.change_points.sweep_instance_loop
   apply loop.spec_decr_nat
     (measure := fun (q : Sweeping × Usize) => (fields definition).length - q.2.val)
     (inv := fun q => q.2.val ≤ (fields definition).length ∧
       SweptThen plan request s q.1 fun pl => ∃ (j : Nat) (f : Usize × Ty × Usize), j < q.2.val ∧
         (fields definition)[j]? = some f ∧ pl = ⟨w, f.2.2⟩)
   · rintro ⟨a, i⟩ ⟨hi, ha, hga, hall⟩
-    unfold sweeps.sweep_instance_loop.body
+    unfold evaluation.change_points.sweep_instance_loop.body
     simp only at hi ha hga hall ⊢
     step as ⟨def', hdef⟩
     rw [hde] at hdef
@@ -438,9 +438,9 @@ theorem sweep_instance_spec (hs : Setting plan request owners) {s : Sweeping}
     step with field_count_spec (Sized.fields hs.size hd) as ⟨n, hn⟩
     split_ifs with hc
     · have hi' : i.val < (fields def').length := by scalar_tac
-      have hone : sweeps.sweep_field plan request a w d' i ⦃ r => SweepingOk plan request r ∧
+      have hone : evaluation.change_points.sweep_field plan request a w d' i ⦃ r => SweepingOk plan request r ∧
           Grows a r ∧ SweptAt (answerOf r) ⟨w, ((fields def')[i.val]).2.2⟩ ⦄ := by
-        unfold sweeps.sweep_field
+        unfold evaluation.change_points.sweep_field
         step as ⟨def'', hdef⟩
         rw [hde] at hdef
         subst hdef
@@ -481,9 +481,9 @@ theorem sweep_item_spec (hs : Setting plan request owners) {s : Sweeping}
     (hf : ItemFrames plan.program s.table.frames.val i)
     (hg : ∀ pl, Holds plan.program s.table.frames.val (item i) pl →
       SweptBy plan.program (answerOf s) s.swept.val.length pl) :
-    sweeps.sweep_item plan request s i ⦃ r => SweptThen plan request s r
+    evaluation.change_points.sweep_item plan request s i ⦃ r => SweptThen plan request s r
       fun pl => Holds plan.program s.table.frames.val (item i) pl ⦄ := by
-  unfold sweeps.sweep_item
+  unfold evaluation.change_points.sweep_item
   cases i with
   | Instance w =>
     obtain ⟨frame, d, h1, h2⟩ := hf w rfl
@@ -507,9 +507,9 @@ theorem sweep_elements_spec (hs : Setting plan request owners) {s : Sweeping}
       ∀ pl, e = .Place pl → Valid plan.program s.table.frames.val pl)
     (hg : ∀ pl, Holds plan.program s.table.frames.val (.list (es.val.map element)) pl →
       SweptBy plan.program (answerOf s) s.swept.val.length pl) :
-    sweeps.sweep_elements plan request s es ⦃ r => SweptThen plan request s r
+    evaluation.change_points.sweep_elements plan request s es ⦃ r => SweptThen plan request s r
       fun pl => Holds plan.program s.table.frames.val (.list (es.val.map element)) pl ⦄ := by
-  unfold sweeps.sweep_elements sweeps.sweep_elements_loop
+  unfold evaluation.change_points.sweep_elements evaluation.change_points.sweep_elements_loop
   apply loop.spec_decr_nat
     (measure := fun (q : Sweeping × Usize) => es.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ es.val.length ∧
@@ -517,15 +517,15 @@ theorem sweep_elements_spec (hs : Setting plan request owners) {s : Sweeping}
         es.val[j]? = some e ∧ (e = .Place pl ∨
           ∃ i, e = .Ready i ∧ Holds plan.program s.table.frames.val (item i) pl))
   · rintro ⟨a, i⟩ ⟨hi, ha, hga, hall⟩
-    unfold sweeps.sweep_elements_loop.body
+    unfold evaluation.change_points.sweep_elements_loop.body
     simp only at hi ha hga hall ⊢
     split_ifs with hc
     · have hi' : i.val < es.val.length := by scalar_tac
       have hmem : es.val[i.val] ∈ es.val := List.getElem_mem hi'
-      have hone : sweeps.sweep_element plan request a es i ⦃ r => SweepingOk plan request r ∧
+      have hone : evaluation.change_points.sweep_element plan request a es i ⦃ r => SweepingOk plan request r ∧
           Grows a r ∧ ∀ pl, (es.val[i.val] = .Place pl ∨ ∃ x, es.val[i.val] = .Ready x ∧
             Holds plan.program s.table.frames.val (item x) pl) → SweptAt (answerOf r) pl ⦄ := by
-        unfold sweeps.sweep_element
+        unfold evaluation.change_points.sweep_element
         step as ⟨e, he⟩
         rw [← he] at hmem ⊢
         obtain ⟨more, hmore⟩ := hga.frames
@@ -581,9 +581,9 @@ theorem sweep_value_spec (hs : Setting plan request owners) {s : Sweeping}
     (hf : ValueFrames plan.program s.table.frames.val v)
     (hg : ∀ pl, Holds plan.program s.table.frames.val (val v) pl →
       SweptBy plan.program (answerOf s) s.swept.val.length pl) :
-    sweeps.sweep_value plan request s v ⦃ r => SweptThen plan request s r
+    evaluation.change_points.sweep_value plan request s v ⦃ r => SweptThen plan request s r
       fun pl => Holds plan.program s.table.frames.val (val v) pl ⦄ := by
-  unfold sweeps.sweep_value
+  unfold evaluation.change_points.sweep_value
   cases v with
   | Item i => exact sweep_item_spec hs h hf hg
   | List es =>
@@ -597,7 +597,7 @@ theorem sweep_value_spec (hs : Setting plan request owners) {s : Sweeping}
     exact this
 
 /-- The values of an entry have frames. -/
-theorem entry_frames {t : tables.Table} (h : TableIs plan request [] t) {i : Nat} {e : Entry}
+theorem entry_frames {t : evaluation.table.Table} (h : TableIs plan request [] t) {i : Nat} {e : Entry}
     (he : t.entries.val[i]? = some e) {v : Value} (hv : e.analysis.outcome = .Value v) :
     ValueFrames plan.program t.frames.val v := by
   have hm := List.mem_of_getElem? he
@@ -606,11 +606,11 @@ theorem entry_frames {t : tables.Table} (h : TableIs plan request [] t) {i : Nat
 
 theorem sweep_entry_spec (hs : Setting plan request owners) {s : Sweeping}
     (h : SweepingOk plan request s) (i : Usize) (hi : i.val < s.swept.val.length) :
-    sweeps.sweep_entry plan request s i ⦃ r => SweptThen plan request s r
+    evaluation.change_points.sweep_entry plan request s i ⦃ r => SweptThen plan request s r
       fun pl => ∃ (n : Usize) (e : Entry) (v : Val), s.swept.val[i.val]? = some n ∧
         s.table.entries.val[n.val]? = some e ∧ out e.analysis.outcome = .value v ∧
         Holds plan.program s.table.frames.val v pl ⦄ := by
-  unfold sweeps.sweep_entry
+  unfold evaluation.change_points.sweep_entry
   step as ⟨n, hn⟩
   have hn' : s.swept.val[i.val]? = some n := by rw [List.getElem?_eq_getElem hi, hn]
   have hl : n.val < s.table.entries.val.length :=
@@ -618,7 +618,7 @@ theorem sweep_entry_spec (hs : Setting plan request owners) {s : Sweeping}
   step as ⟨e, he⟩
   have he' : s.table.entries.val[n.val]? = some e := by rw [List.getElem?_eq_getElem hl, he]
   step with outcome_clone_spec e.analysis.outcome as ⟨o, ho⟩
-  unfold sweeps.sweep_outcome
+  unfold evaluation.change_points.sweep_outcome
   cases o with
   | Value v =>
     simp only
@@ -666,16 +666,16 @@ theorem out_value {o : Outcome} {v : Val} (h : out o = .value v) :
 
 theorem sweep_loop_spec (hs : Setting plan request owners) {definition : Definition}
     {s : Sweeping} (h : SweepingOk plan request s) (h0 : SweptTo plan definition s 0) :
-    sweeps.sweep_loop plan request s 0#usize ⦃ q => ∃ r : Sweeping,
+    evaluation.change_points.sweep_loop plan request s 0#usize ⦃ q => ∃ r : Sweeping,
       q = (r.table, r.swept) ∧ SweepingOk plan request r ∧
       SweptTo plan definition r r.swept.val.length ⦄ := by
-  unfold sweeps.sweep_loop
+  unfold evaluation.change_points.sweep_loop
   apply loop.spec_decr_nat
     (measure := fun (q : Sweeping × Usize) => plan.bound.val - q.2.val)
     (inv := fun q => q.2.val ≤ q.1.swept.val.length ∧ SweepingOk plan request q.1 ∧
       SweptTo plan definition q.1 q.2.val)
   · rintro ⟨a, i⟩ ⟨hi, ha, hto⟩
-    unfold sweeps.sweep_loop.body
+    unfold evaluation.change_points.sweep_loop.body
     simp only at hi ha hto ⊢
     split_ifs with hc
     · have hi' : i.val < a.swept.val.length := by scalar_tac
@@ -715,7 +715,7 @@ theorem sweep_loop_spec (hs : Setting plan request owners) {definition : Definit
   · exact ⟨by simp, h, h0⟩
 
 /-- The places of the results of the root have entries, so there is an answer. -/
-theorem sweep_answer {t : tables.Table} (hok : TableIs plan request [] t)
+theorem sweep_answer {t : evaluation.table.Table} (hok : TableIs plan request [] t)
     {definition : Definition}
     (hd : plan.program.definitions.val[plan.program.root.val]? = some definition)
     (h : ∀ o ∈ definition.outlets.val, ∃ n : Usize,
@@ -738,11 +738,11 @@ theorem sweep_answer {t : tables.Table} (hok : TableIs plan request [] t)
 /-- 10.4: a sweep gives an answer for the swept places, from a table without pending places, and as
 many entries as the bound at most. -/
 theorem sweep_spec (hs : Setting plan request owners) :
-    sweeps.sweep plan request ⦃ answer => IsSweep plan.program request answer ∧
+    evaluation.change_points.sweep plan request ⦃ answer => IsSweep plan.program request answer ∧
       answer.entries.val.length ≤ plan.bound.val ∧
       Born plan.program request answer.frames.val answer.entries.val ∧
       ∃ t, TableIs plan request [] t ∧ answer.frames = t.frames ∧ answer.entries = t.entries ⦄ := by
-  unfold sweeps.sweep
+  unfold evaluation.change_points.sweep
   step with root_table_spec hs as ⟨t0, ht0, he0⟩
   obtain ⟨-, -, -, hroot, -⟩ := (premises_root hs.premises).1
   obtain ⟨definition, hd⟩ : ∃ definition,

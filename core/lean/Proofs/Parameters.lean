@@ -6,10 +6,10 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-open answers programs planning tables walks choices evaluation Specification
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout evaluation.table evaluation.walks evaluation.choices evaluation evaluation.steps evaluation.rules evaluation.parameters evaluation.elements evaluation.quantities evaluation.machine Specification
 
-variable {plan : Plan} {request : Request} {owners : List intake.Owner} {pending : List Place}
-  {t : tables.Table} {place : Place} {frame : Frame} {node : Node} {scope : Scope} {state : State}
+variable {plan : Plan} {request : Request} {owners : List evaluation.intake.Owner} {pending : List Place}
+  {t : evaluation.table.Table} {place : Place} {frame : Frame} {node : Node} {scope : Scope} {state : State}
 
 /-! ## The parameter -/
 
@@ -32,8 +32,8 @@ theorem scope_parameter {p : Program} {s : Scope} {x : Usize} {parameter : Param
   | Body e d => simp [scopeParameter] at h
 
 /-- What is known at a place of a parameter: its own, or that of its request value. -/
-structure AtParameter (plan : Plan) (request : Request) (owners : List intake.Owner)
-    (pending : List Place) (t : tables.Table) (place : Place) (frame : Frame) (node : Node)
+structure AtParameter (plan : Plan) (request : Request) (owners : List evaluation.intake.Owner)
+    (pending : List Place) (t : evaluation.table.Table) (place : Place) (frame : Frame) (node : Node)
     (d x : Usize) (definition : Definition) (parameter : Parameter) : Prop where
   at_ : At plan request owners pending t place frame node (.Definition d)
   term : node.term = .Parameter x ∧ parameter.term = place.term ∨
@@ -116,7 +116,7 @@ theorem AtParameter.valid
       (keyAt plan.program t.frames.val ⟨place.frame, e⟩).inst = place.frame.val := by
   obtain ⟨n, hn, hns, -⟩ := he
   refine ⟨⟨frame, n, h.at_.frameAt, hn, h.sameScope.trans hns.symm⟩, ?_⟩
-  rw [keyAt_eq (pl := ⟨place.frame, e⟩) h.at_.frameAt hn]
+  rw [keyAt_eq (pl := ⟨place.frame, e⟩) h.at_.frameAt]
   exact h.instance'
 
 /-- The place of the parameter, for the request value of it. -/
@@ -141,12 +141,24 @@ theorem AtParameter.fits
   rcases h.term with ⟨ht, -⟩ | ⟨ht, -⟩ <;> simp only [Typed, ht] at hty <;>
     obtain ⟨s, q, h1, h2, h3⟩ := hty <;> rw [key s q h1 h2] at h3 <;> exact h3
 
+theorem AtParameter.termIs
+    (h : AtParameter plan request owners pending t place frame node d x definition parameter)
+    (ht : node.term = .Parameter x) : place.term = parameter.term := by
+  rcases h.term with ⟨-, h⟩ | ⟨ht', -⟩
+  · exact h.symm
+  · rw [ht] at ht'
+    simp at ht'
+
 theorem AtParameter.ranked
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
-    (ht : node.term = .Parameter x) : parameter.rank.val ≤ node.rank.val ∧
-      HasRankBelow plan.program parameter.given parameter.rank ∧
-      (∀ t, parameter.default = some t → HasRankBelow plan.program t parameter.rank) ∧
-      ∀ c ∈ parameter.predicates.val, IsBelow plan.program c.condition (levelOf node) := by
+    (ht : node.term = .Parameter x) :
+      HasRankBelow (rankingOf plan.program) parameter.given
+        (levelAt plan.program parameter.term).rank ∧
+      (∀ t, parameter.default = some t → HasRankBelow (rankingOf plan.program) t
+        (levelAt plan.program parameter.term).rank) ∧
+      ∀ c ∈ parameter.predicates.val, IsBelow (rankingOf plan.program) c.condition
+        (levelOf (levelAt plan.program place.term)) := by
+  rw [← h.termIs ht]
   have hrk := h.at_.ranked.2
   simp only [ht] at hrk
   obtain ⟨s, q, h1, h2, h3⟩ := hrk
@@ -158,9 +170,9 @@ theorem AtParameter.ranked
 
 theorem parameter_of_spec
     (h : AtParameter plan request owners pending t place frame node d x definition parameter) :
-    evaluation.parameter_of (alloc.vec.Vec.deref plan.program.definitions) d x
+    evaluation.steps.parameter_of (alloc.vec.Vec.deref plan.program.definitions) d x
       ⦃ r => r = parameter ⦄ := by
-  unfold evaluation.parameter_of
+  unfold evaluation.steps.parameter_of
   obtain ⟨hdl, hde⟩ := List.getElem?_eq_some_iff.mp h.defined
   obtain ⟨hxl, hxe⟩ := List.getElem?_eq_some_iff.mp h.declared
   have hdl' : d.val < (alloc.vec.Vec.deref plan.program.definitions).length := by
@@ -195,8 +207,8 @@ theorem AtParameter.part
 
 theorem request_provides_spec
     (h : AtParameter plan request owners pending t place frame node d x definition parameter) :
-    evaluation.is_provided request frame x ⦃ b => b = (Specification.provided request frame x).isSome ⦄ := by
-  unfold evaluation.is_provided Specification.provided
+    evaluation.parameters.is_provided request frame x ⦃ b => b = (Specification.provided request frame x).isSome ⦄ := by
+  unfold evaluation.parameters.is_provided Specification.provided
   cases hp : frame.part with
   | none => simp
   | some n =>
@@ -212,19 +224,15 @@ theorem request_provides_spec
 
 /-! ## Where the value is from -/
 
-/-- The key of the value of a parameter before its predicates. -/
-abbrev rawKey (parameter : Parameter) (frame : Frame) (place : Place) : Key :=
-  ⟨parameter.rank.val, frame.depth.val, 0, place.frame.val⟩
-
 /-- The term is a veto. -/
 def IsVeto (p : Program) (e : Usize) : Prop :=
   ∃ n k m, p.terms.val[e.val]? = some n ∧ n.term = .Veto k m
 
 /-- A source of the value of a parameter, and what the rules say of it. -/
-structure SourceOk (plan : Plan) (request : Request) (t : tables.Table) (place : Place)
+structure SourceOk (plan : Plan) (request : Request) (t : evaluation.table.Table) (place : Place)
     (frame : Frame) (x : Usize) (parameter : Parameter) (s : Source) : Prop where
   valid : Valid plan.program t.frames.val s.place
-  belowRaw : (keyAt plan.program t.frames.val s.place).Below (rawKey parameter frame place)
+  belowRaw : (keyAt plan.program t.frames.val s.place).Below (rawKey plan.program parameter frame place)
   typed : HasType plan.program s.place.term parameter.declared ∨
     IsVeto plan.program s.place.term
   same : Rowless parameter.declared ∨
@@ -234,26 +242,27 @@ structure SourceOk (plan : Plan) (request : Request) (t : tables.Table) (place :
 
 /-- What has a lower rank than the value before its predicates is below it. -/
 theorem below_raw {frames : List Frame} {pl : Place} (hv : Valid plan.program frames pl)
-    (hr : HasRankBelow plan.program pl.term parameter.rank) :
-    (keyAt plan.program frames pl).Below (rawKey parameter frame place) := by
+    (hr : HasRankBelow (rankingOf plan.program) pl.term
+      (levelAt plan.program parameter.term).rank) :
+    (keyAt plan.program frames pl).Below (rawKey plan.program parameter frame place) := by
   obtain ⟨n, hn, hlt⟩ := hr
   obtain ⟨f, n', hf, hn', -⟩ := hv
-  rw [keyAt_eq hf hn]
+  rw [keyAt_eq hf]
+  have hl := levelAt_eq hn
   unfold Key.Below keyOf
-  simp only
+  simp only [hl]
   omega
 
 /-- What is below the value before its predicates is below the place of the parameter. -/
 theorem AtParameter.key
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
     (ht : node.term = .Parameter x) :
-    (rawKey parameter frame place).AtMost (keyAt plan.program t.frames.val place) := by
+    (rawKey plan.program parameter frame place).AtMost (keyAt plan.program t.frames.val place) := by
   rw [h.at_.key]
-  have h1 := (h.ranked ht).1
   have h2 := h.instance'
   unfold Key.AtMost keyOf
-  simp only
-  omega
+  rw [h.termIs ht]
+  exact ⟨h2.symm, le_refl _, .inr ⟨rfl, Nat.zero_le _⟩⟩
 
 theorem AtParameter.source
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
@@ -264,8 +273,8 @@ theorem AtParameter.source
 
 theorem application_at_spec {e : Usize} {n : Node} {application : Application}
     (hn : plan.program.terms.val[e.val]? = some n) (ht : n.term = .Apply application) :
-    evaluation.application_at plan.program e ⦃ r => r = application ⦄ := by
-  unfold evaluation.application_at
+    evaluation.steps.application_at plan.program e ⦃ r => r = application ⦄ := by
+  unfold evaluation.steps.application_at
   obtain ⟨hl, he⟩ := List.getElem?_eq_some_iff.mp hn
   step as ⟨n', hn'⟩
   rw [he] at hn'
@@ -275,14 +284,14 @@ theorem application_at_spec {e : Usize} {n : Node} {application : Application}
 
 @[step]
 theorem place_in_spec (φ : Usize) (term : Option Usize) :
-    evaluation.place_in φ term ⦃ r => r = term.map (fun t => ⟨φ, t⟩) ⦄ := by
-  unfold evaluation.place_in
+    evaluation.steps.place_in φ term ⦃ r => r = term.map (fun t => ⟨φ, t⟩) ⦄ := by
+  unfold evaluation.steps.place_in
   cases term <;> simp
 
 theorem argument_place_spec (a : Option Argument) (caller own : Usize) :
-    evaluation.argument_place a caller own ⦃ r =>
+    evaluation.parameters.argument_place a caller own ⦃ r =>
       r = a.map (fun a => ⟨if a.literal then own else caller, a.term⟩) ⦄ := by
-  unfold evaluation.argument_place
+  unfold evaluation.parameters.argument_place
   cases a with
   | none => simp
   | some a =>
@@ -292,13 +301,13 @@ theorem argument_place_spec (a : Option Argument) (caller own : Usize) :
 /-- 7.8: the argument that binds the parameter. -/
 theorem argument_spec
     (h : AtParameter plan request owners pending t place frame node d x definition parameter) :
-    evaluation.argument plan.program frame place.frame x ⦃ r =>
+    evaluation.parameters.argument plan.program frame place.frame x ⦃ r =>
       r = argumentPlace plan.program frame place.frame x ∧
       ∀ pl, r = some pl → Valid plan.program t.frames.val pl ∧
-        (keyAt plan.program t.frames.val pl).Below (rawKey parameter frame place) ∧
+        (keyAt plan.program t.frames.val pl).Below (rawKey plan.program parameter frame place) ∧
         (HasType plan.program pl.term parameter.declared ∨ IsVeto plan.program pl.term) ∧
         Rowless parameter.declared ⦄ := by
-  unfold evaluation.argument argumentPlace
+  unfold evaluation.parameters.argument argumentPlace
   cases ho : frame.origin with
   | Root => simp
   | Predicate pl => simp
@@ -355,6 +364,8 @@ theorem argument_spec
         obtain ⟨m, hm, hms, -⟩ := hscope
         exact ⟨caller, m, hcaller, hm, hcs.trans hms.symm⟩
     refine ⟨hV, ?_, hT.imp_left And.left, hrow⟩
+    obtain ⟨l, hl', hrb⟩ := hrb
+    rw [← levelAt_eq hl'] at hrb
     rcases hrb with hrb | ⟨⟨d', hprov⟩, hl, m, hm, hle⟩
     · exact below_raw hV hrb
     · -- the application is in a provider frame, which is of a lesser depth than the instance
@@ -366,26 +377,27 @@ theorem argument_spec
         exact (Option.some.inj h1).symm
       have e1 := hco.deep.provider d' hcp
       have e2 := h.at_.frameOk.deep.application d pl rfl ho
-      rw [hl, ite_eq_right (by simp), keyAt_eq (pl := ⟨pl.frame, arg.term⟩) hcaller hm]
+      rw [hl, ite_eq_right (by simp), keyAt_eq (pl := ⟨pl.frame, arg.term⟩) hcaller]
+      have hlm := levelAt_eq hm
       unfold Key.Below keyOf
-      simp only
+      simp only [hlm]
       omega
 
 /-- 7.8: the cases. -/
 theorem source_spec
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
     (ht : node.term = .Parameter x) :
-    evaluation.source plan.program request t place parameter x ⦃ r =>
+    evaluation.parameters.source plan.program request t place parameter x ⦃ r =>
       SourceOk plan request t place frame x parameter r ⦄ := by
-  unfold evaluation.source
-  obtain ⟨-, hgR, hdR, -⟩ := h.ranked ht
+  unfold evaluation.parameters.source
+  obtain ⟨hgR, hdR, -⟩ := h.ranked ht
   obtain ⟨-, ⟨gn, hgn, hgs, -⟩, hdS, -⟩ := h.scoped
   obtain ⟨-, -, -, -, -, -, hgT, hdT, -⟩ := h.typed
   have hgV : Valid plan.program t.frames.val ⟨place.frame, parameter.given⟩ :=
     ⟨frame, gn, h.at_.frameAt, hgn, h.sameScope.trans hgs.symm⟩
   have hgI : (keyAt plan.program t.frames.val ⟨place.frame, parameter.given⟩).inst =
       place.frame.val := by
-    rw [keyAt_eq (pl := ⟨place.frame, parameter.given⟩) h.at_.frameAt hgn]
+    rw [keyAt_eq (pl := ⟨place.frame, parameter.given⟩) h.at_.frameAt]
     exact h.instance'
   obtain ⟨hfl, hfe⟩ := List.getElem?_eq_some_iff.mp h.at_.frameAt
   step as ⟨f, hf⟩
@@ -402,7 +414,7 @@ theorem source_spec
     rw [← ho]
   | none =>
     simp only
-    unfold evaluation.unbound evaluation.default_place
+    unfold evaluation.parameters.unbound evaluation.parameters.default_place
     have hp := request_provides_spec h
     step with hp as ⟨b, hb⟩
     cases hg : Specification.provided request f x with

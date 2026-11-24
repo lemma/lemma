@@ -7,7 +7,7 @@ open Aeneas Aeneas.Std
 
 namespace Lemma.Determinism
 
-open answers programs operators planning Specification Proofs Stability
+open evaluation.values evaluation.answer ir.program evaluation.request planning.operators planning planning.rejections planning.layout Specification Proofs Stability
 
 variable {F F' : List Frame}
 

@@ -2,24 +2,24 @@ import Proofs.KeyOrders
 import Proofs.Lists
 import Proofs.Table
 
-/-! Indices (`core/src/indices.rs`). -/
+/-! Indices (`core/src/evaluation/indices.rs`). -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-open answers programs Specification
+open evaluation.values evaluation.answer ir.program evaluation.request Specification
 
 /-! ## The order of keys -/
 
-theorem then_spec (a b : naturals.Order) :
-    indices.then a b ⦃ r => orderingOf r = (orderingOf a).then (orderingOf b) ⦄ := by
-  unfold indices.then
+theorem then_spec (a b : math.orders.Order) :
+    math.orders.then a b ⦃ r => orderingOf r = (orderingOf a).then (orderingOf b) ⦄ := by
+  unfold math.orders.then
   cases a <;> simp [orderingOf]
 
 theorem compare_numbers_spec (a b : I64) :
-    indices.compare_numbers a b ⦃ r => orderingOf r = compare a.val b.val ⦄ := by
-  unfold indices.compare_numbers
+    math.orders.compare_integers a b ⦃ r => orderingOf r = compare a.val b.val ⦄ := by
+  unfold math.orders.compare_integers
   split_ifs with h1 h2
   · exact (spec_ok _).mpr (orderingOf_int (by simp only [OrderOf]; scalar_tac))
   · subst h2
@@ -27,8 +27,8 @@ theorem compare_numbers_spec (a b : I64) :
   · exact (spec_ok _).mpr (orderingOf_int (by simp only [OrderOf]; scalar_tac))
 
 theorem compare_points_spec (a b : U32) :
-    indices.compare_points a b ⦃ r => orderingOf r = compare a.val b.val ⦄ := by
-  unfold indices.compare_points
+    math.orders.compare_words a b ⦃ r => orderingOf r = compare a.val b.val ⦄ := by
+  unfold math.orders.compare_words
   split_ifs with h1 h2
   · simp only [spec_ok, orderingOf]
     exact (compare_lt_iff_lt.mpr (by scalar_tac)).symm
@@ -38,8 +38,8 @@ theorem compare_points_spec (a b : U32) :
     exact (compare_gt_iff_gt.mpr (by scalar_tac)).symm
 
 theorem compare_lengths_spec (a b : Usize) :
-    indices.compare_lengths a b ⦃ r => orderingOf r = compare a.val b.val ⦄ := by
-  unfold indices.compare_lengths
+    math.orders.compare_lengths a b ⦃ r => orderingOf r = compare a.val b.val ⦄ := by
+  unfold math.orders.compare_lengths
   split_ifs with h1 h2
   · simp only [spec_ok, orderingOf]
     exact (compare_lt_iff_lt.mpr (by scalar_tac)).symm
@@ -91,22 +91,22 @@ theorem compareTexts_zip (a b : List U32) : compareTexts a b =
         Nat.add_right_cancel_iff]
 
 theorem compare_texts_spec (a b : Slice U32) :
-    indices.compare_texts a b ⦃ r => orderingOf r = compareTexts a.val b.val ⦄ := by
-  unfold indices.compare_texts
-  have hloop : indices.compare_texts_loop a b .Equal 0#usize ⦃ r => orderingOf r =
+    evaluation.keys.compare_texts a b ⦃ r => orderingOf r = compareTexts a.val b.val ⦄ := by
+  unfold evaluation.keys.compare_texts
+  have hloop : evaluation.keys.compare_texts_loop a b .Equal 0#usize ⦃ r => orderingOf r =
       (a.val.zip b.val).foldl textFold Ordering.eq ⦄ := by
-    unfold indices.compare_texts_loop
+    unfold evaluation.keys.compare_texts_loop
     apply loop.spec_decr_nat
-      (measure := fun (q : naturals.Order × Usize) => a.val.length - q.2.val)
+      (measure := fun (q : math.orders.Order × Usize) => a.val.length - q.2.val)
       (inv := fun q => q.2.val ≤ a.val.length ∧ q.2.val ≤ b.val.length ∧ orderingOf q.1 =
         ((a.val.zip b.val).take q.2.val).foldl textFold Ordering.eq)
     · rintro ⟨o, i⟩ ⟨hia, hib, ho⟩
-      unfold indices.compare_texts_loop.body
+      unfold evaluation.keys.compare_texts_loop.body
       simp only at hia hib ho ⊢
       split_ifs with h1 h2
       · have ha : i.val < a.val.length := by scalar_tac
         have hb : i.val < b.val.length := by scalar_tac
-        unfold indices.compare_text_at
+        unfold evaluation.keys.compare_text_at
         step as ⟨x, hx⟩
         step as ⟨y, hy⟩
         step with compare_points_spec x y as ⟨p, hp⟩
@@ -136,8 +136,8 @@ theorem compare_texts_spec (a b : Slice U32) :
   simp
 
 theorem compare_ends_spec {a b : End} {kind : KeyKind} (ha : EndIs a kind) (hb : EndIs b kind) :
-    indices.compare_ends a b ⦃ o => o.map orderingOf = compareVals (endVal a) (endVal b) ⦄ := by
-  unfold indices.compare_ends
+    evaluation.keys.compare_ends a b ⦃ o => o.map orderingOf = compareVals (endVal a) (endVal b) ⦄ := by
+  unfold evaluation.keys.compare_ends
   step with end_item_spec a as ⟨x, hx⟩
   step with end_item_spec b as ⟨y, hy⟩
   have hc : Comparable x y := by
@@ -160,22 +160,22 @@ theorem compare_ends_spec {a b : End} {kind : KeyKind} (ha : EndIs a kind) (hb :
 def SameKind (x y : KeyItem) : Prop := ∃ part part' : KeyPart, PartIs x part ∧ PartIs y part' ∧
   part'.kind = part.kind ∧ (part.range = false → part'.range = false)
 
-theorem compare_parts_spec {x y : KeyItem} (h : SameKind x y) : indices.compare_parts x y
+theorem compare_parts_spec {x y : KeyItem} (h : SameKind x y) : evaluation.keys.compare_parts x y
     ⦃ o => o.map orderingOf = compareParts (partVal x) (partVal y) ⦄ := by
   obtain ⟨part, part', hx, hy, hk, hr⟩ := h
-  unfold indices.compare_parts
+  unfold evaluation.keys.compare_parts
   cases hx with
   | @boolean a =>
-    unfold indices.boolean_part
+    unfold evaluation.keys.boolean_part
     cases hy with
     | @boolean b =>
-      unfold indices.compare_booleans
+      unfold evaluation.keys.compare_booleans
       cases a <;> cases b <;> simp [partVal, compareParts, orderingOf] <;> decide
     | text => simp at hk
     | end' he => simp only at hk; subst hk; cases he
     | range => simp at hr
   | @text a _ =>
-    unfold indices.text_part
+    unfold evaluation.keys.text_part
     cases hy with
     | @text b _ =>
       simp only
@@ -185,19 +185,19 @@ theorem compare_parts_spec {x y : KeyItem} (h : SameKind x y) : indices.compare_
     | end' he => simp only at hk; subst hk; cases he
     | range => simp at hr
   | @end' e _ he =>
-    unfold indices.end_part
+    unfold evaluation.keys.end_part
     cases hy with
     | @end' e' _ he' =>
       simp only at hk
       subst hk
-      unfold indices.compare_keys_of
+      unfold evaluation.keys.compare_keys_of
       have hends := compare_ends_spec he he'
       cases he with
       | time ht =>
         cases he' with
         | @time t' ht' =>
           simp only
-          unfold indices.compare_times
+          unfold evaluation.keys.compare_times
           step with compare_numbers_spec as ⟨o, ho⟩
           step with compare_numbers_spec as ⟨o', ho'⟩
           step with then_spec o o' as ⟨r, hr⟩
@@ -216,7 +216,7 @@ theorem compare_parts_spec {x y : KeyItem} (h : SameKind x y) : indices.compare_
   | @range a kind h1 h2 h3 =>
     obtain ⟨l, u⟩ := a
     simp only at h1 h2 h3
-    unfold indices.range_part
+    unfold evaluation.keys.range_part
     cases hy with
     | @end' e' _ he' =>
       simp only at hk
@@ -231,13 +231,13 @@ theorem compare_parts_spec {x y : KeyItem} (h : SameKind x y) : indices.compare_
     | boolean => simp only at hk; subst hk; cases h1
     | text => simp only at hk; subst hk; cases h1
 
-theorem then_order_spec (a b : Option naturals.Order) : indices.then_order a b
+theorem then_order_spec (a b : Option math.orders.Order) : evaluation.keys.then_order a b
     ⦃ r => r.map orderingOf = thenOrder (a.map orderingOf) (b.map orderingOf) ⦄ := by
-  unfold indices.then_order
+  unfold evaluation.keys.then_order
   cases a with
   | none => simp [thenOrder]
   | some a =>
-    unfold indices.then_after
+    unfold evaluation.keys.then_after
     cases b with
     | none => simp [thenOrder]
     | some b =>
@@ -258,17 +258,17 @@ theorem isKey_sameKind {a b : List KeyItem} {K K' : List KeyPart} (ha : IsKey a 
       | cons hy hb => exact .cons ⟨_, _, hx, hy, rfl, fun _ => rfl⟩ (ih hb (.inr rfl))
 
 theorem compare_keys_spec (a b : Slice KeyItem) (h : List.Forall₂ SameKind a.val b.val) :
-    indices.compare_keys a b
+    evaluation.keys.compare_keys a b
       ⦃ o => o.map orderingOf = compareKeys (keyVal a.val) (keyVal b.val) ⦄ := by
-  unfold indices.compare_keys indices.compare_keys_loop
+  unfold evaluation.keys.compare_keys evaluation.keys.compare_keys_loop
   have hlen := h.length_eq
-  refine spec_mono (build_loop_spec (Slice.len a) (fun o i => indices.compare_at o a b i)
+  refine spec_mono (build_loop_spec (Slice.len a) (fun o i => evaluation.keys.compare_at o a b i)
     (fun i o => o.map orderingOf = (((keyVal a.val).zip (keyVal b.val)).take i).foldl
       (fun o x => thenOrder o (compareParts x.1 x.2)) (some .eq)) (some .Equal) (by simp [orderingOf])
-    (fun o i hi ho => ?_) (indices.compare_keys_loop.body a b) fun _ _ => rfl) fun o ho => ?_
+    (fun o i hi ho => ?_) (evaluation.keys.compare_keys_loop.body a b) fun _ _ => rfl) fun o ho => ?_
   · have ha : i.val < a.val.length := by simpa using hi
     have hb : i.val < b.val.length := by omega
-    unfold indices.compare_at
+    unfold evaluation.keys.compare_at
     step as ⟨x, hx⟩
     step as ⟨y, hy⟩
     have hxy : SameKind x y := by
@@ -286,23 +286,23 @@ theorem compare_keys_spec (a b : Slice KeyItem) (h : List.Forall₂ SameKind a.v
     rw [List.take_of_length_le]
     simp [keyVal, ← hlen]
 
-theorem is_same_spec (o : Option naturals.Order) :
-    indices.is_same o ⦃ r => r = true ↔ o.map orderingOf = some .eq ⦄ := by
-  unfold indices.is_same
+theorem is_same_spec (o : Option math.orders.Order) :
+    evaluation.keys.is_same o ⦃ r => r = true ↔ o.map orderingOf = some .eq ⦄ := by
+  unfold evaluation.keys.is_same
   cases o with
   | none => simp
   | some o => cases o <;> simp [orderingOf]
 
-theorem is_before_spec (o : Option naturals.Order) :
-    indices.is_before o ⦃ r => r = true ↔ o.map orderingOf = some .lt ⦄ := by
-  unfold indices.is_before
+theorem is_before_spec (o : Option math.orders.Order) :
+    evaluation.keys.is_before o ⦃ r => r = true ↔ o.map orderingOf = some .lt ⦄ := by
+  unfold evaluation.keys.is_before
   cases o with
   | none => simp
   | some o => cases o <;> simp [orderingOf]
 
-theorem is_after_spec (o : Option naturals.Order) :
-    indices.is_after o ⦃ r => r = true ↔ o.map orderingOf = some .gt ⦄ := by
-  unfold indices.is_after
+theorem is_after_spec (o : Option math.orders.Order) :
+    evaluation.keys.is_after o ⦃ r => r = true ↔ o.map orderingOf = some .gt ⦄ := by
+  unfold evaluation.keys.is_after
   cases o with
   | none => simp
   | some o => cases o <;> simp [orderingOf]
@@ -315,11 +315,11 @@ theorem forall₂_append' {α β : Type} {R : α → β → Prop} {l l' : List �
   | nil => exact h'
   | cons hab _ ih => exact .cons hab ih
 
-theorem is_in_spec {x : answers.Range} {y : KeyItem} {kind : KeyKind} (h1 : EndIs x.lower kind)
+theorem is_in_spec {x : evaluation.values.Range} {y : KeyItem} {kind : KeyKind} (h1 : EndIs x.lower kind)
     (h2 : EndIs x.upper kind)
     (h3 : compareVals (endVal x.lower) (endVal x.upper) = some .lt) (hy : PartIs y ⟨kind, false⟩) :
-    indices.is_in x y ⦃ r => r = true ↔ PartMatches (partVal (.Range x)) (partVal y) ⦄ := by
-  unfold indices.is_in
+    evaluation.keys.is_in x y ⦃ r => r = true ↔ PartMatches (partVal (.Range x)) (partVal y) ⦄ := by
+  unfold evaluation.keys.is_in
   cases hy with
   | boolean =>
     obtain ⟨l, u⟩ := x
@@ -360,17 +360,17 @@ theorem is_in_spec {x : answers.Range} {y : KeyItem} {kind : KeyKind} (h1 : EndI
         exact hu
 
 theorem part_matches_spec {x y : KeyItem} {part : KeyPart} (hx : PartIs x part)
-    (hy : PartIs y ⟨part.kind, false⟩) : indices.part_matches x y
+    (hy : PartIs y ⟨part.kind, false⟩) : evaluation.keys.part_matches x y
       ⦃ r => r = true ↔ PartMatches (partVal x) (partVal y) ⦄ := by
   have ha : SameKind x y := ⟨part, _, hx, hy, rfl, fun _ => rfl⟩
   have hsame : (∀ v, PartMatches (partVal x) v ↔ compareParts (partVal x) v = some .eq) →
-      (do let o ← indices.compare_parts x y
-          indices.is_same o) ⦃ r => r = true ↔ PartMatches (partVal x) (partVal y) ⦄ := by
+      (do let o ← evaluation.keys.compare_parts x y
+          evaluation.keys.is_same o) ⦃ r => r = true ↔ PartMatches (partVal x) (partVal y) ⦄ := by
     intro hm
     step with compare_parts_spec ha as ⟨o, ho⟩
     refine spec_mono (is_same_spec o) fun r hr => ?_
     rw [hr, ho, hm]
-  unfold indices.part_matches
+  unfold evaluation.keys.part_matches
   cases hx with
   | boolean => exact hsame fun _ => Iff.rfl
   | text => exact hsame fun _ => Iff.rfl
@@ -385,19 +385,18 @@ theorem scalars_get {K : List KeyPart} {i : Nat} (h : i < K.length) (h' : i < (s
     (scalars K)[i] = ⟨K[i].kind, false⟩ := by simp [scalars]
 
 theorem key_matches_spec (a v : Slice KeyItem) {K : List KeyPart} (ha : IsKey a.val K)
-    (hv : IsKey v.val (scalars K)) : indices.key_matches a v
+    (hv : IsKey v.val (scalars K)) : evaluation.keys.key_matches a v
       ⦃ r => r = true ↔ KeyMatches (keyVal a.val) (keyVal v.val) ⦄ := by
-  unfold indices.key_matches indices.key_matches_loop
+  unfold evaluation.keys.key_matches
   have hl1 := ha.length_eq
   have hl2 := hv.length_eq
   have hl3 : (scalars K).length = K.length := by simp [scalars]
-  refine spec_mono (all_loop_spec (Slice.len a) (indices.matches_at a v)
+  refine spec_mono (all_loop_spec (Slice.len a) (evaluation.keys.matches_at a v)
     (P := fun i => ∀ h : i < a.val.length, ∀ h' : i < v.val.length,
-      PartMatches (partVal a.val[i]) (partVal v.val[i])) (fun i hi => ?_)
-    (indices.key_matches_loop.body a v) fun _ _ => rfl) fun r hr => ?_
+      PartMatches (partVal a.val[i]) (partVal v.val[i])) (fun i hi => ?_)) fun r hr => ?_
   · have hia : i.val < a.val.length := by simpa using hi
     have hiv : i.val < v.val.length := by omega
-    unfold indices.matches_at
+    unfold evaluation.keys.matches_at
     step as ⟨x, hx⟩
     step as ⟨y, hy⟩
     have hxp := (List.forall₂_iff_get.mp ha).2 i.val hia (by omega)
@@ -418,19 +417,19 @@ theorem key_matches_spec (a v : Slice KeyItem) {K : List KeyPart} (ha : IsKey a.
       exact h.2 i h1 h2
 
 theorem parts_meet_spec {x y : KeyItem} {part : KeyPart} (hx : PartIs x part)
-    (hy : PartIs y part) : indices.parts_meet x y
+    (hy : PartIs y part) : evaluation.keys.parts_meet x y
       ⦃ r => r = true ↔ PartReaches (partVal x) (point (partVal y)) ⦄ := by
   have ha : SameKind x y := ⟨part, part, hx, hy, rfl, id⟩
   have hsame : point (partVal y) = partVal y →
       (∀ v, PartReaches (partVal x) v ↔ compareParts (partVal x) v = some .eq) →
-      (do let o ← indices.compare_parts x y
-          indices.is_same o)
+      (do let o ← evaluation.keys.compare_parts x y
+          evaluation.keys.is_same o)
         ⦃ r => r = true ↔ PartReaches (partVal x) (point (partVal y)) ⦄ := by
     intro hp hm
     step with compare_parts_spec ha as ⟨o, ho⟩
     refine spec_mono (is_same_spec o) fun r hr => ?_
     rw [hr, ho, hm, hp]
-  unfold indices.parts_meet
+  unfold evaluation.keys.parts_meet
   cases hx with
   | boolean =>
     cases hy with
@@ -455,18 +454,17 @@ theorem parts_meet_spec {x y : KeyItem} {part : KeyPart} (hx : PartIs x part)
       exact Iff.rfl
 
 theorem keys_meet_spec (a b : Slice KeyItem) {K : List KeyPart} (ha : IsKey a.val K)
-    (hb : IsKey b.val K) : indices.keys_meet a b
+    (hb : IsKey b.val K) : evaluation.keys.keys_meet a b
       ⦃ r => r = true ↔ Reaches (keyVal a.val) (points b.val) ⦄ := by
-  unfold indices.keys_meet indices.keys_meet_loop
+  unfold evaluation.keys.keys_meet
   have hl1 := ha.length_eq
   have hl2 := hb.length_eq
-  refine spec_mono (all_loop_spec (Slice.len a) (indices.meet_at a b)
+  refine spec_mono (all_loop_spec (Slice.len a) (evaluation.keys.meet_at a b)
     (P := fun i => ∀ h : i < a.val.length, ∀ h' : i < b.val.length,
-      PartReaches (partVal a.val[i]) (point (partVal b.val[i]))) (fun i hi => ?_)
-    (indices.keys_meet_loop.body a b) fun _ _ => rfl) fun r hr => ?_
+      PartReaches (partVal a.val[i]) (point (partVal b.val[i]))) (fun i hi => ?_)) fun r hr => ?_
   · have hia : i.val < a.val.length := by simpa using hi
     have hib : i.val < b.val.length := by omega
-    unfold indices.meet_at
+    unfold evaluation.keys.meet_at
     step as ⟨x, hx⟩
     step as ⟨y, hy⟩
     have hxp := (List.forall₂_iff_get.mp ha).2 i.val hia (by omega)
@@ -493,8 +491,8 @@ def unownedEnd : End → End
   | .Measure m => .Number m.magnitude
   | e => e
 
-theorem unowned_spec (e : End) : indices.unowned e ⦃ r => r = unownedEnd e ⦄ := by
-  cases e <;> simp [indices.unowned, unownedEnd, end_clone, rational_clone_eq]
+theorem unowned_spec (e : End) : evaluation.indices.unowned e ⦃ r => r = unownedEnd e ⦄ := by
+  cases e <;> simp [evaluation.indices.unowned, unownedEnd, end_clone, rational_clone_eq]
 
 theorem keyEnd_end (e : End) : keyEnd (endVal e) = some (endVal (unownedEnd e)) := by
   cases e <;> rfl
@@ -508,23 +506,23 @@ inductive KeyOf : Item → KeyPart → Prop
   | date {d} : Calendar.ValidDate d → KeyOf (.Date d) ⟨.Date, false⟩
   | time {t} : Calendar.ValidTime t → KeyOf (.Time t) ⟨.Time, false⟩
   | measure {q family} : Exact q → KeyOf (.Number q) ⟨.Measure family, false⟩
-  | range {x : answers.Range} {kind o} : EndIs (unownedEnd x.lower) kind →
+  | range {x : evaluation.values.Range} {kind o} : EndIs (unownedEnd x.lower) kind →
       EndIs (unownedEnd x.upper) kind →
       compareVals (endVal (unownedEnd x.lower)) (endVal (unownedEnd x.upper)) = some o → o ≠ .gt →
       KeyOf (.Range x) ⟨kind, true⟩
 
 /-- A part of a key, or an empty range. -/
 def Loose (x : KeyItem) (part : KeyPart) : Prop :=
-  PartIs x part ∨ ∃ r : answers.Range, x = .Range r ∧ part.range = true ∧
+  PartIs x part ∨ ∃ r : evaluation.values.Range, x = .Range r ∧ part.range = true ∧
     EndIs r.lower part.kind ∧ EndIs r.upper part.kind ∧
     compareVals (endVal r.lower) (endVal r.upper) = some .eq
 
-theorem part_of_spec {i : Item} {part : KeyPart} (h : KeyOf i part) : indices.part_of i
+theorem part_of_spec {i : Item} {part : KeyPart} (h : KeyOf i part) : evaluation.indices.part_of i
     ⦃ r => keyPart (item i) = some (partVal r) ∧ Loose r part ∧
       (part.range = false → PartIs r part) ⦄ := by
   have hp : ∀ {r : KeyItem} {part : KeyPart}, PartIs r part → Loose r part ∧
       (part.range = false → PartIs r part) := fun h => ⟨.inl h, fun _ => h⟩
-  unfold indices.part_of
+  unfold evaluation.indices.part_of
   cases h with
   | boolean => exact (spec_ok _).mpr ⟨rfl, hp .boolean⟩
   | number h =>
@@ -542,7 +540,7 @@ theorem part_of_spec {i : Item} {part : KeyPart} (h : KeyOf i part) : indices.pa
     simp only [rational_clone_eq, Std.bind_ok, spec_ok]
     exact ⟨rfl, (hp (.end' (.measure h))).1, fun _ => (hp (.end' (.measure h))).2 rfl⟩
   | @range x kind o h1 h2 ho hg =>
-    unfold indices.range_key
+    unfold evaluation.indices.range_key
     simp only
     step with unowned_spec as ⟨l, hl⟩
     step with unowned_spec as ⟨u, hu⟩
@@ -566,13 +564,13 @@ theorem mapM_append_one {α β : Type} (f : α → Option β) {l : List α} {m :
 
 theorem key_of_spec (vs : Slice Value) {first : Value} {rest : List Value}
     (hvs : vs.val = first :: rest) {K : List KeyPart} (hk : Keys rest K) :
-    indices.key_of vs ⦃ r => (rest.map val).mapM keyPart = some (keyVal r.val) ∧
+    evaluation.indices.key_of vs ⦃ r => (rest.map val).mapM keyPart = some (keyVal r.val) ∧
       List.Forall₂ Loose r.val K ∧
       ((∀ part ∈ K, part.range = false) → IsKey r.val K) ⦄ := by
   have hcap := vs.property
   have hlen : vs.val.length = rest.length + 1 := by rw [hvs]; rfl
   have hkl := hk.length_eq
-  unfold indices.key_of indices.key_of_loop
+  unfold evaluation.indices.key_of evaluation.indices.key_of_loop
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec KeyItem × Usize) => vs.val.length - q.2.val)
     (inv := fun q => 1 ≤ q.2.val ∧ q.2.val ≤ vs.val.length ∧
@@ -581,11 +579,11 @@ theorem key_of_spec (vs : Slice Value) {first : Value} {rest : List Value}
       List.Forall₂ Loose q.1.val (K.take (q.2.val - 1)) ∧
       ((∀ part ∈ K, part.range = false) → IsKey q.1.val (K.take (q.2.val - 1))))
   · rintro ⟨key, i⟩ ⟨h1, h2, h3, h4, h5, h6⟩
-    unfold indices.key_of_loop.body
+    unfold evaluation.indices.key_of_loop.body
     simp only at h1 h2 h3 h4 h5 h6 ⊢
     split_ifs with hc
     · have hi : i.val < vs.val.length := by scalar_tac
-      unfold indices.part_at
+      unfold evaluation.indices.part_at
       step as ⟨v, hv⟩
       have hir : i.val - 1 < rest.length := by omega
       have hve : v = rest[i.val - 1] := by
@@ -600,7 +598,7 @@ theorem key_of_spec (vs : Slice Value) {first : Value} {rest : List Value}
       subst hx
       simp only
       step with part_of_spec hxk as ⟨r, hr1, hr2, hr3⟩
-      unfold indices.with_part
+      unfold vectors.pushed
       have hroom : key.val.length < Usize.max := by omega
       step as ⟨key', hkey'⟩
       step as ⟨i', hi'⟩
@@ -628,10 +626,10 @@ theorem key_of_spec (vs : Slice Value) {first : Value} {rest : List Value}
   · refine ⟨by simp, by simp [hlen], by simp, ?_, ?_, ?_⟩ <;> simp [keyVal]
 
 theorem is_empty_part_spec {x : KeyItem} {part : KeyPart} (h : Loose x part) :
-    indices.is_empty_part x ⦃ r => r = true ↔ EmptyRange (partVal x) ⦄ := by
-  have hends : ∀ {r : answers.Range} {kind : KeyKind}, EndIs r.lower kind → EndIs r.upper kind →
-      (do let o ← indices.compare_ends r.lower r.upper
-          indices.is_same o) ⦃ b => b = true ↔ EmptyRange (partVal (.Range r)) ⦄ := by
+    evaluation.indices.is_empty_part x ⦃ r => r = true ↔ EmptyRange (partVal x) ⦄ := by
+  have hends : ∀ {r : evaluation.values.Range} {kind : KeyKind}, EndIs r.lower kind → EndIs r.upper kind →
+      (do let o ← evaluation.keys.compare_ends r.lower r.upper
+          evaluation.keys.is_same o) ⦃ b => b = true ↔ EmptyRange (partVal (.Range r)) ⦄ := by
     intro r kind h1 h2
     step with compare_ends_spec h1 h2 as ⟨o, ho⟩
     refine spec_mono (is_same_spec o) fun b hb => ?_
@@ -642,7 +640,7 @@ theorem is_empty_part_spec {x : KeyItem} {part : KeyPart} (h : Loose x part) :
     · rintro ⟨a, b, he, h⟩
       obtain ⟨rfl, rfl⟩ := Val.range.inj he
       exact h
-  unfold indices.is_empty_part
+  unfold evaluation.indices.is_empty_part
   rcases h with h | ⟨r, rfl, -, h1, h2, -⟩
   · cases h with
     | boolean => simp [partVal, EmptyRange]
@@ -662,14 +660,13 @@ theorem forall₂_mem {α β : Type} {R : α → β → Prop} {l : List α} {m :
       exact ⟨b, List.mem_cons_of_mem _ hb, h⟩
 
 theorem matches_nothing_spec (key : Slice KeyItem) {K : List KeyPart}
-    (h : List.Forall₂ Loose key.val K) : indices.matches_nothing key
+    (h : List.Forall₂ Loose key.val K) : evaluation.indices.matches_nothing key
       ⦃ r => r = true ↔ ∃ v ∈ keyVal key.val, EmptyRange v ⦄ := by
-  unfold indices.matches_nothing indices.matches_nothing_loop
-  refine spec_mono (any_loop_spec (Slice.len key) (indices.empty_at key)
-    (P := fun i => ∃ x, key.val[i]? = some x ∧ EmptyRange (partVal x)) (fun i hi => ?_)
-    (indices.matches_nothing_loop.body key) fun _ _ => rfl) fun r hr => ?_
+  unfold evaluation.indices.matches_nothing
+  refine spec_mono (any_loop_spec (Slice.len key) (evaluation.indices.empty_at key)
+    (P := fun i => ∃ x, key.val[i]? = some x ∧ EmptyRange (partVal x)) (fun i hi => ?_)) fun r hr => ?_
   · have hk : i.val < key.val.length := by simpa using hi
-    unfold indices.empty_at
+    unfold evaluation.indices.empty_at
     step as ⟨x, hx⟩
     obtain ⟨part, -, hl⟩ := forall₂_mem h (a := x) (by rw [hx]; exact List.getElem_mem _)
     refine spec_mono (is_empty_part_spec hl) fun b hb => ?_
@@ -709,10 +706,10 @@ theorem entry_spec {p : Program} {frames : List Frame} (vs : Slice Value) {row :
     {rest : List Value} (hvs : vs.val = .Item (.Instance row) :: rest) {T : IndexType}
     (hlen : 1 ≤ T.length.val) (hrow : ∃ frame d, frames[row.val]? = some frame ∧
       scopeAt p frame = some (.Definition d) ∧ d ∈ T.definitions.val) (hk : Keys rest T.key.val) :
-    indices.entry vs ⦃ o => applyIndex .Entry (vs.val.map val) = some (out o) ∧
-      (o = .Veto (.Computation .EmptyKey) ∨ ∃ x : answers.Index, o = .Value (.Item (.Index x)) ∧
+    evaluation.indices.entry vs ⦃ o => applyIndex .Entry (vs.val.map val) = some (out o) ∧
+      (o = .Veto (.Computation .EmptyKey) ∨ ∃ x : evaluation.values.Index, o = .Value (.Item (.Index x)) ∧
         IndexIs p frames x T) ⦄ := by
-  unfold indices.entry
+  unfold evaluation.indices.entry
   have h0 : 0 < vs.val.length := by rw [hvs]; simp
   step as ⟨v, hv⟩
   have hve : v = .Item (.Instance row) := by
@@ -726,22 +723,22 @@ theorem entry_spec {p : Program} {frames : List Frame} (vs : Slice Value) {row :
     change ((rest.map val).mapM keyPart).map (entryOut row) = _
     rw [hkey]
     rfl
-  unfold indices.entry_of
+  unfold evaluation.indices.entry_of
   have hn := matches_nothing_spec (alloc.vec.Vec.deref key) (by simpa using hloose)
   step with hn as ⟨b, hb⟩
   rw [deref_val] at hb
   split_ifs with hbt
-  · unfold primitives.veto
+  · unfold evaluation.outcomes.veto
     rw [spec_ok, happ, entryOut, ite_eq_left (hb.mp hbt)]
     exact ⟨rfl, .inl rfl⟩
   · have hne : ¬ ∃ v ∈ keyVal key.val, EmptyRange v := fun h => hbt (hb.mpr h)
     have hkeyed : IsKey key.val T.key.val := loose_keyed hloose hne
-    unfold indices.with_entry indices.with_position
+    unfold vectors.pushed
     step as ⟨es, hes⟩
     step as ⟨order, horder⟩
     have hes : es.val = [⟨row, key⟩] := by simpa using hes
     have horder : order.val = [0#usize] := by simpa using horder
-    simp only [indices.index_item, spec_ok]
+    simp only [evaluation.indices.index_item, spec_ok]
     refine ⟨?_, .inr ⟨_, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
     · rw [happ, entryOut, ite_eq_right hne]
       simp [out, val, item, hes, entryVal]
@@ -769,16 +766,16 @@ theorem entry_spec {p : Program} {frames : List Frame} (vs : Slice Value) {row :
 
 theorem append_entries_spec (es : alloc.vec.Vec KeyEntry) (more : Slice KeyEntry)
     (h : es.val.length + more.val.length ≤ Usize.max) :
-    indices.append_entries es more ⦃ r => r.val = es.val ++ more.val ⦄ := by
-  unfold indices.append_entries indices.append_entries_loop
-  refine spec_mono (build_loop_spec (Slice.len more) (fun a i => indices.append_entry a more i)
+    evaluation.indices.append_entries es more ⦃ r => r.val = es.val ++ more.val ⦄ := by
+  unfold evaluation.indices.append_entries evaluation.indices.append_entries_loop
+  refine spec_mono (build_loop_spec (Slice.len more) (fun a i => evaluation.indices.append_entry a more i)
     (fun i a => a.val = es.val ++ more.val.take i) es (by simp) (fun a i hi ha => ?_)
-    (indices.append_entries_loop.body more) fun _ _ => rfl) fun r hr => ?_
+    (evaluation.indices.append_entries_loop.body more) fun _ _ => rfl) fun r hr => ?_
   · have hm : i.val < more.val.length := by simpa using hi
-    unfold indices.append_entry
+    unfold evaluation.indices.append_entry
     step as ⟨x, hx⟩
     rw [key_entry_clone, Std.bind_ok]
-    unfold indices.with_entry
+    unfold vectors.pushed
     have hroom : a.val.length < Usize.max := by
       rw [ha, List.length_append, List.length_take]
       omega
@@ -790,21 +787,21 @@ theorem append_entries_spec (es : alloc.vec.Vec KeyEntry) (more : Slice KeyEntry
 
 /-- The values are indices of at most one entry, of a kind. -/
 def Entries (vs : List Value) (Q : KeyEntry → Prop) : Prop :=
-  ∀ v ∈ vs, ∃ x : answers.Index, v = .Item (.Index x) ∧ x.entries.val.length ≤ 1 ∧
+  ∀ v ∈ vs, ∃ x : evaluation.values.Index, v = .Item (.Index x) ∧ x.entries.val.length ≤ 1 ∧
     ∀ e ∈ x.entries.val, Q e
 
 theorem entries_of_spec (vs : Slice Value) {Q : KeyEntry → Prop} (h : Entries vs.val Q) :
-    indices.entries_of vs ⦃ r => r.val.map entryVal = (vs.val.map val).flatMap entriesOf ∧
+    evaluation.indices.entries_of vs ⦃ r => r.val.map entryVal = (vs.val.map val).flatMap entriesOf ∧
       r.val.length ≤ vs.val.length ∧ ∀ e ∈ r.val, Q e ⦄ := by
   have hcap := vs.property
-  unfold indices.entries_of indices.entries_of_loop
-  refine spec_mono (build_loop_spec (Slice.len vs) (fun a i => indices.append_index a vs i)
+  unfold evaluation.indices.entries_of evaluation.indices.entries_of_loop
+  refine spec_mono (build_loop_spec (Slice.len vs) (fun a i => evaluation.indices.append_index a vs i)
     (fun i a => a.val.map entryVal = ((vs.val.take i).map val).flatMap entriesOf ∧
       a.val.length ≤ i ∧ ∀ e ∈ a.val, Q e) (alloc.vec.Vec.new KeyEntry) (by simp)
-    (fun a i hi ha => ?_) (indices.entries_of_loop.body vs) fun _ _ => rfl) fun r hr => ?_
+    (fun a i hi ha => ?_) (evaluation.indices.entries_of_loop.body vs) fun _ _ => rfl) fun r hr => ?_
   · have hv : i.val < vs.val.length := by simpa using hi
     obtain ⟨h1, h2, h3⟩ := ha
-    unfold indices.append_index
+    unfold evaluation.indices.append_index
     step as ⟨v, hve⟩
     obtain ⟨x, hx, hlen, hQ⟩ := h v (by rw [hve]; exact List.getElem_mem _)
     have hg : vs.val[i.val]? = some v := by rw [hve]; exact List.getElem?_eq_getElem _
@@ -832,7 +829,7 @@ theorem keys_entries (es : List KeyEntry) :
 
 theorem compare_entries {es : List KeyEntry} {K : List KeyPart} (hk : AllKeys es K) {a b : KeyEntry}
     (ha : a ∈ es) (hb : b ∈ es) :
-    indices.compare_keys (alloc.vec.Vec.deref a.key) (alloc.vec.Vec.deref b.key)
+    evaluation.keys.compare_keys (alloc.vec.Vec.deref a.key) (alloc.vec.Vec.deref b.key)
       ⦃ o => o.map orderingOf = keyOrder K (points a.key.val) (points b.key.val) ⦄ := by
   refine spec_mono (compare_keys_spec _ _ ?_) fun o ho => ?_
   · rw [deref_val, deref_val]
@@ -856,16 +853,15 @@ theorem unordered_entries {es : List KeyEntry} {K : List KeyPart} (hk : AllKeys 
     exact h
 
 theorem have_order_entries_spec (es : Slice KeyEntry) {K : List KeyPart} (hk : AllKeys es.val K) :
-    indices.have_order es ⦃ r => r = true ↔ ¬ Unordered (es.val.map entryVal) ⦄ := by
+    evaluation.indices.have_order es ⦃ r => r = true ↔ ¬ Unordered (es.val.map entryVal) ⦄ := by
   have hl := keyOrder_laws K
-  unfold indices.have_order indices.have_order_loop
-  refine spec_mono (all_loop_spec (Slice.len es) (indices.has_order es)
+  unfold evaluation.indices.have_order
+  refine spec_mono (all_loop_spec (Slice.len es) (evaluation.indices.has_order es)
     (P := fun i => ∀ a b, es.val[0]? = some a → es.val[i]? = some b →
-      keyOrder K (points a.key.val) (points b.key.val) ≠ none) (fun i hi => ?_)
-    (indices.have_order_loop.body es) fun _ _ => rfl) fun r hr => ?_
+      keyOrder K (points a.key.val) (points b.key.val) ≠ none) (fun i hi => ?_)) fun r hr => ?_
   · have he : i.val < es.val.length := by simpa using hi
     have h0 : 0 < es.val.length := by omega
-    unfold indices.has_order
+    unfold evaluation.indices.has_order
     step as ⟨a, ha⟩
     step as ⟨b, hb⟩
     have hag : es.val[0]? = some a := by rw [ha]; exact List.getElem?_eq_getElem _
@@ -955,10 +951,10 @@ theorem place_lt {es : List KeyEntry} {K : List KeyPart} (hk : AllKeys es K)
     exact absurd (Finset.card_le_card (hsub hj hi hq hji)) (by omega)
 
 theorem precedes_spec (es : Slice KeyEntry) {K : List KeyPart} (hk : AllKeys es.val K) (i j : Usize)
-    (hi : i.val < es.val.length) (hj : j.val < es.val.length) : indices.precedes es i j
+    (hi : i.val < es.val.length) (hj : j.val < es.val.length) : evaluation.keys.precedes es i j
       ⦃ r => r = true ↔
         keyOrder K (keyAtPos es.val i.val) (keyAtPos es.val j.val) = some .lt ⦄ := by
-  unfold indices.precedes
+  unfold evaluation.keys.precedes
   step as ⟨a, ha⟩
   step as ⟨b, hb⟩
   have hag : es.val[i.val]? = some a := by rw [ha]; exact List.getElem?_eq_getElem _
@@ -968,11 +964,11 @@ theorem precedes_spec (es : Slice KeyEntry) {K : List KeyPart} (hk : AllKeys es.
   rw [hr, ho, keyAtPos_of hag, keyAtPos_of hbg]
 
 theorem sort_entries_spec (es : Slice KeyEntry) {K : List KeyPart} (hk : AllKeys es.val K)
-    (ho : ¬ Unordered (es.val.map entryVal)) : lists.sort_indices (.Entries es)
+    (ho : ¬ Unordered (es.val.map entryVal)) : evaluation.sorting.sort_indices (.Entries es)
       ⦃ r => (r.val.map (·.val)).Perm (List.range es.val.length) ∧
         r.val.Pairwise (Earlier (placeOf es.val K)) ⦄ := by
-  refine sort_spec ⟨by simp [lists.count], fun i j hi hj => ?_⟩ es.property
-  unfold lists.is_first
+  refine sort_spec ⟨by simp [evaluation.sorting.count], fun i j hi hj => ?_⟩ es.property
+  unfold evaluation.sorting.is_first
   refine spec_mono (precedes_spec es hk i j hi hj) fun r hr => ?_
   rw [hr, place_lt hk ho hi hj]
 
@@ -1138,7 +1134,7 @@ end
 
 theorem conflicts_at_spec (es : Slice KeyEntry) (order : Slice Usize) {K : List KeyPart}
     (h : Sorted es.val K order.val) (hlast : RangeLast K) (m : Usize)
-    (hm : m.val + 1 < order.val.length) : indices.conflicts_at es order m
+    (hm : m.val + 1 < order.val.length) : evaluation.indices.conflicts_at es order m
       ⦃ r => r = true ↔ ConflictAt es.val order.val m.val (m.val + 1) ⦄ := by
   have hcap := order.property
   obtain ⟨i, a, hi, ha, hka, hpa, hoi⟩ := h.entry (m := m.val) (by omega)
@@ -1147,7 +1143,7 @@ theorem conflicts_at_spec (es : Slice KeyEntry) (order : Slice Usize) {K : List 
   rw [hoi, hoj, hpa, hpb] at hab
   have hil := (List.getElem?_eq_some_iff.mp ha).1
   have hjl := (List.getElem?_eq_some_iff.mp hb).1
-  unfold indices.conflicts_at
+  unfold evaluation.indices.conflicts_at
   step as ⟨i', hi'⟩
   obtain rfl : i' = i := by rw [hi', hoi]
   step as ⟨a', ha'⟩
@@ -1163,10 +1159,10 @@ theorem conflicts_at_spec (es : Slice KeyEntry) (order : Slice Usize) {K : List 
   rw [hr, deref_val, deref_val, conflictAt_iff hi hj ha hb, conflict_iff hlast hka hkb hab ho]
 
 theorem has_conflict_spec (es : Slice KeyEntry) (order : Slice Usize) {K : List KeyPart}
-    (h : Sorted es.val K order.val) (hlast : RangeLast K) : indices.has_conflict es order
+    (h : Sorted es.val K order.val) (hlast : RangeLast K) : evaluation.indices.has_conflict es order
       ⦃ r => r = true ↔ ¬ Distinct (es.val.map entryVal) ⦄ := by
   rw [h.distinct_iff hlast]
-  unfold indices.has_conflict indices.has_conflict_loop
+  unfold evaluation.indices.has_conflict evaluation.indices.has_conflict_loop
   apply loop.spec_decr_nat
     (measure := fun (q : Bool × Usize) => order.val.length - q.2.val)
     (inv := fun q => (q.2.val < order.val.length ∨ q.2.val = 0) ∧
@@ -1174,7 +1170,7 @@ theorem has_conflict_spec (es : Slice KeyEntry) (order : Slice Usize) {K : List 
         ConflictAt es.val order.val m (m + 1)))
   · rintro ⟨any, i⟩ ⟨hi, ha⟩
     have hcap := order.property
-    unfold indices.has_conflict_loop.body
+    unfold evaluation.indices.has_conflict_loop.body
     simp only at hi ha ⊢
     have hroom : i.val < Usize.max := by scalar_tac
     step as ⟨i', hi'⟩
@@ -1216,14 +1212,14 @@ theorem index_spec {p : Program} {frames : List Frame} {T : IndexType}
     (hlast : RangeLast T.key.val) (vs : Slice Value) (hlen : vs.val.length ≤ T.length.val)
     (h : Entries vs.val fun e => (∃ frame d, frames[e.row.val]? = some frame ∧
       scopeAt p frame = some (.Definition d) ∧ d ∈ T.definitions.val) ∧ IsKey e.key.val T.key.val) :
-    indices.index vs ⦃ o => out o = indexOut (vs.val.map val) ∧
+    evaluation.indices.index vs ⦃ o => out o = indexOut (vs.val.map val) ∧
       (o = .Veto (.Computation .NoOrdering) ∨ o = .Veto (.Computation .DuplicateKey) ∨
-        ∃ x : answers.Index, o = .Value (.Item (.Index x)) ∧ IndexIs p frames x T) ⦄ := by
+        ∃ x : evaluation.values.Index, o = .Value (.Item (.Index x)) ∧ IndexIs p frames x T) ⦄ := by
   classical
-  unfold indices.index
+  unfold evaluation.indices.index
   step with entries_of_spec vs h as ⟨es, hes, hel, heq⟩
   have hk : AllKeys es.val T.key.val := fun e he => (heq e he).2
-  unfold indices.ordered_index
+  unfold evaluation.indices.ordered_index
   have ho := have_order_entries_spec (alloc.vec.Vec.deref es) (K := T.key.val)
     (by rw [deref_val]; exact hk)
   step with ho as ⟨b, hb⟩
@@ -1241,7 +1237,7 @@ theorem index_spec {p : Program} {frames : List Frame} {T : IndexType}
     step with hsort as ⟨order, h1, h2⟩
     rw [deref_val] at h1 h2
     have hs : Sorted es.val T.key.val order.val := ⟨hk, hord, h1, h2⟩
-    unfold indices.index_of
+    unfold evaluation.indices.index_of
     have hc := has_conflict_spec (alloc.vec.Vec.deref es) (alloc.vec.Vec.deref order)
       (K := T.key.val) (by rw [deref_val, deref_val]; exact hs) hlast
     step with hc as ⟨c, hc⟩
@@ -1249,30 +1245,30 @@ theorem index_spec {p : Program} {frames : List Frame} {T : IndexType}
     rw [ite_eq_right hord] at hi
     split_ifs with hct
     · have hnd := hc.mp hct
-      unfold primitives.veto
+      unfold evaluation.outcomes.veto
       rw [spec_ok, hi, ite_eq_right hnd]
       exact ⟨rfl, .inr (.inl rfl)⟩
     · have hd : Distinct (es.val.map entryVal) := not_not.mp fun hn => hct (hc.mpr hn)
-      unfold indices.index_item
+      unfold evaluation.indices.index_item
       rw [spec_ok, hi, ite_eq_left hd]
       refine ⟨rfl, .inr (.inr ⟨_, rfl, ?_⟩)⟩
       exact ⟨by simp only; omega, fun e he => (heq e he).1, hk, h1, hord, hd,
         hs.ascending hlast hd⟩
   · have hn : Unordered (es.val.map entryVal) := not_not.mp fun hn => hbt (hb.mpr hn)
-    unfold primitives.veto
+    unfold evaluation.outcomes.veto
     rw [spec_ok, hi, ite_eq_left hn]
     exact ⟨rfl, .inl rfl⟩
 
 /-- 7.10: `unique`. -/
 theorem unique_spec {K : List KeyPart} (hlast : RangeLast K) (vs : Slice Value)
     (h : Entries vs.val fun e => IsKey e.key.val K) :
-    indices.unique vs ⦃ o => out o = uniqueOut (vs.val.map val) ∧
+    evaluation.indices.unique vs ⦃ o => out o = uniqueOut (vs.val.map val) ∧
       (o = .Veto (.Computation .NoOrdering) ∨ ∃ b, o = .Value (.Item (.Boolean b))) ⦄ := by
   classical
-  unfold indices.unique
+  unfold evaluation.indices.unique
   step with entries_of_spec vs h as ⟨es, hes, hel, heq⟩
   have hk : AllKeys es.val K := heq
-  unfold indices.unique_entries
+  unfold evaluation.indices.unique_entries
   have ho := have_order_entries_spec (alloc.vec.Vec.deref es) (K := K)
     (by rw [deref_val]; exact hk)
   step with ho as ⟨b, hb⟩
@@ -1294,7 +1290,7 @@ theorem unique_spec {K : List KeyPart} (hlast : RangeLast K) (vs : Slice Value)
     step with hc as ⟨c, hc⟩
     rw [deref_val] at hc
     rw [ite_eq_right hord] at hi
-    unfold primitives.boolean
+    unfold evaluation.outcomes.boolean
     rw [spec_ok, hi]
     refine ⟨?_, .inr ⟨_, rfl⟩⟩
     have hce : (!c) = decide (Distinct (es.val.map entryVal)) := by
@@ -1305,13 +1301,13 @@ theorem unique_spec {K : List KeyPart} (hlast : RangeLast K) (vs : Slice Value)
         simpa using this
     simp [out, val, item, ← hce]
   · have hn : Unordered (es.val.map entryVal) := not_not.mp fun hn => hbt (hb.mpr hn)
-    unfold primitives.veto
+    unfold evaluation.outcomes.veto
     rw [spec_ok, hi, ite_eq_left hn]
     exact ⟨rfl, .inl rfl⟩
 
 /-! ## `lookup` -/
 
-theorem index_sorted {p : Program} {frames : List Frame} {x : answers.Index} {T : IndexType}
+theorem index_sorted {p : Program} {frames : List Frame} {x : evaluation.values.Index} {T : IndexType}
     (h : IndexIs p frames x T) : Sorted x.entries.val T.key.val x.order.val where
   keyed := h.keys
   ordered := h.comparable
@@ -1331,11 +1327,11 @@ theorem index_sorted {p : Program} {frames : List Frame} {x : answers.Index} {T 
 
 section
 
-variable {p : Program} {frames : List Frame} {x : answers.Index} {T : IndexType}
+variable {p : Program} {frames : List Frame} {x : evaluation.values.Index} {T : IndexType}
   {v : alloc.vec.Vec KeyItem}
 
 /-- What is known where an index is searched for values. -/
-structure Searching (p : Program) (frames : List Frame) (x : answers.Index) (T : IndexType)
+structure Searching (p : Program) (frames : List Frame) (x : evaluation.values.Index) (T : IndexType)
     (v : List KeyItem) : Prop where
   index : IndexIs p frames x T
   last : RangeLast T.key.val
@@ -1347,7 +1343,7 @@ theorem Searching.pointsOf {v : List KeyItem} (h : Searching p frames x T v) {e 
   value_points (h.index.keys e he) h.values
 
 /-- The order of the entry at a position and the values. -/
-noncomputable def orderAt (x : answers.Index) (T : IndexType) (v : List KeyItem) (m : Nat) :
+noncomputable def orderAt (x : evaluation.values.Index) (T : IndexType) (v : List KeyItem) (m : Nat) :
     Option Ordering :=
   match x.order.val[m]? with
   | some i => keyOrder T.key.val (keyAtPos x.entries.val i.val) (points v)
@@ -1384,16 +1380,16 @@ theorem Searching.monotone {v : List KeyItem} (h : Searching p frames x T v) {m 
   rw [ho]
   exact fun he => hrg hqg (fun hc => hg (by rw [hc])) (Option.some.inj he)
 
-theorem search_next_spec (h : Searching p frames x T v.val) (s : indices.Search)
+theorem search_next_spec (h : Searching p frames x T v.val) (s : evaluation.indices.Search)
     (hlh : s.low.val < s.high.val) (hh : s.high.val ≤ x.order.val.length) :
-    indices.search_next x (alloc.vec.Vec.deref v) s ⦃ s' =>
+    evaluation.indices.search_next x (alloc.vec.Vec.deref v) s ⦃ s' =>
       s.low.val ≤ s'.low.val ∧ s'.low.val ≤ s'.high.val ∧ s'.high.val ≤ s.high.val ∧
       s'.high.val - s'.low.val < s.high.val - s.low.val ∧
       ((∀ m, m < s.low.val → orderAt x T v.val m ≠ some .gt) →
         ∀ m, m < s'.low.val → orderAt x T v.val m ≠ some .gt) ∧
       ((∀ m, s.high.val ≤ m → m < x.order.val.length → orderAt x T v.val m = some .gt) →
         ∀ m, s'.high.val ≤ m → m < x.order.val.length → orderAt x T v.val m = some .gt) ⦄ := by
-  unfold indices.search_next
+  unfold evaluation.indices.search_next
   have hcap := x.order.property
   step as ⟨i, hi⟩
   step as ⟨i1, hi1⟩
@@ -1424,16 +1420,16 @@ theorem search_next_spec (h : Searching p frames x T v.val) (s : indices.Search)
     exact h.monotone hml (by omega) fun hc => hbt (hb.mpr hc)
 
 theorem search_spec (h : Searching p frames x T v.val) :
-    indices.search x (alloc.vec.Vec.deref v) ⦃ c => c.val ≤ x.order.val.length ∧
+    evaluation.indices.search x (alloc.vec.Vec.deref v) ⦃ c => c.val ≤ x.order.val.length ∧
       (∀ m, m < c.val → orderAt x T v.val m ≠ some .gt) ∧
       ∀ m, c.val ≤ m → m < x.order.val.length → orderAt x T v.val m = some .gt ⦄ := by
-  unfold indices.search indices.search_loop
-  apply loop.spec_decr_nat (measure := fun (s : indices.Search) => s.high.val - s.low.val)
+  unfold evaluation.indices.search evaluation.indices.search_loop
+  apply loop.spec_decr_nat (measure := fun (s : evaluation.indices.Search) => s.high.val - s.low.val)
     (inv := fun s => s.low.val ≤ s.high.val ∧ s.high.val ≤ x.order.val.length ∧
       (∀ m, m < s.low.val → orderAt x T v.val m ≠ some .gt) ∧
       ∀ m, s.high.val ≤ m → m < x.order.val.length → orderAt x T v.val m = some .gt)
   · rintro s ⟨h1, h2, h3, h4⟩
-    unfold indices.search_loop.body
+    unfold evaluation.indices.search_loop.body
     split_ifs with hc
     · have hlt : s.low.val < s.high.val := by scalar_tac
       step with search_next_spec h s hlt h2 as ⟨s', g1, g2, g3, g4, g5, g6⟩
@@ -1513,7 +1509,7 @@ theorem find_entries (es : List KeyEntry) (P : List Val → Prop) [DecidablePred
   rfl
 
 theorem find_entry_spec (h : IndexIs p frames x T) (hlast : RangeLast T.key.val)
-    (hv : IsKey v.val (scalars T.key.val)) : indices.find_entry x (alloc.vec.Vec.deref v)
+    (hv : IsKey v.val (scalars T.key.val)) : evaluation.indices.find_entry x (alloc.vec.Vec.deref v)
       ⦃ o => out o = lookupOut (x.entries.val.map entryVal) (keyVal v.val) ∧
         (o = .Veto (.Computation .NoOrdering) ∨ o = .Veto (.Computation .NoMatch) ∨
           ∃ e ∈ x.entries.val, o = .Value (.Item (.Instance e.row))) ⦄ := by
@@ -1522,11 +1518,11 @@ theorem find_entry_spec (h : IndexIs p frames x T) (hlast : RangeLast T.key.val)
   have hcmp : ∀ e ∈ x.entries.val, compareKeys (keyVal e.key.val) (keyVal v.val) =
       keyOrder T.key.val (points e.key.val) (points v.val) :=
     fun e he => compareKeys_points (h.keys e he) hv (.inr rfl)
-  unfold indices.find_entry
+  unfold evaluation.indices.find_entry
   step with alloc.vec.Vec.is_empty.spec as ⟨b, hb⟩
   split_ifs with hbt
   · have hnil : x.entries.val = [] := by simpa [hbt] using hb
-    unfold primitives.veto
+    unfold evaluation.outcomes.veto
     rw [spec_ok, hnil]
     refine ⟨?_, .inr (.inl rfl)⟩
     simp [out, why, lookupOut]
@@ -1552,7 +1548,7 @@ theorem find_entry_spec (h : IndexIs p frames x T) (hlast : RangeLast T.key.val)
         exact ⟨_, List.mem_map_of_mem he, by rw [← hcmp e he] at hn; exact hn⟩
     cases c with
     | none =>
-      simp only [Option.isNone_none, ite_true, primitives.veto, spec_ok]
+      simp only [Option.isNone_none, ite_true, evaluation.outcomes.veto, spec_ok]
       have : ∃ e ∈ x.entries.val.map entryVal, compareKeys e.2 (keyVal v.val) = none :=
         hex.mpr ⟨e0, hm0, hc.symm⟩
       unfold lookupOut
@@ -1583,7 +1579,7 @@ theorem find_entry_spec (h : IndexIs p frames x T) (hlast : RangeLast T.key.val)
         congr!
       rw [hlo]
       step with search_spec hs as ⟨c, g1, g2, g3⟩
-      unfold indices.find_last
+      unfold evaluation.indices.find_last
       have hempty : (∀ e ∈ x.entries.val, ¬ KeyMatches (keyVal e.key.val) (keyVal v.val)) →
           (match (x.entries.val.map entryVal).find? fun e =>
               decide (KeyMatches e.2 (keyVal v.val)) with
@@ -1599,7 +1595,7 @@ theorem find_entry_spec (h : IndexIs p frames x T) (hlast : RangeLast T.key.val)
           exact hall e he (of_decide_eq_true hd)
         rw [this]
       split_ifs with hc0
-      · unfold primitives.veto
+      · unfold evaluation.outcomes.veto
         rw [spec_ok, hempty]
         · exact ⟨rfl, .inr (.inl rfl)⟩
         · intro e he hm
@@ -1617,7 +1613,7 @@ theorem find_entry_spec (h : IndexIs p frames x T) (hlast : RangeLast T.key.val)
         step as ⟨e', he'⟩
         obtain rfl : e' = e := by rw [he']; exact (List.getElem?_eq_some_iff.mp he).2
         have hme : e' ∈ x.entries.val := List.mem_of_getElem? he
-        unfold indices.found
+        unfold evaluation.indices.found
         have hm := key_matches_spec (alloc.vec.Vec.deref e'.key) (alloc.vec.Vec.deref v)
           (by rw [deref_val]; exact hk) (by rw [deref_val]; exact hv)
         step with hm as ⟨b', hb'⟩
@@ -1650,7 +1646,7 @@ theorem find_entry_spec (h : IndexIs p frames x T) (hlast : RangeLast T.key.val)
           obtain ⟨f, hf, rfl⟩ := hfind
           rw [hf]
           rfl
-        · unfold primitives.veto
+        · unfold evaluation.outcomes.veto
           rw [spec_ok, hempty]
           · exact ⟨rfl, .inr (.inl rfl)⟩
           · intro f hf hfm
@@ -1660,14 +1656,14 @@ theorem find_entry_spec (h : IndexIs p frames x T) (hlast : RangeLast T.key.val)
 end
 
 /-- 7.10: `lookup`. -/
-theorem lookup_spec {p : Program} {frames : List Frame} (vs : Slice Value) {x : answers.Index}
+theorem lookup_spec {p : Program} {frames : List Frame} (vs : Slice Value) {x : evaluation.values.Index}
     {rest : List Value} (hvs : vs.val = .Item (.Index x) :: rest) {T : IndexType}
     (hx : IndexIs p frames x T) (hlast : RangeLast T.key.val)
     (hk : Keys rest (scalars T.key.val)) :
-    indices.lookup vs ⦃ o => applyIndex .Lookup (vs.val.map val) = some (out o) ∧
+    evaluation.indices.lookup vs ⦃ o => applyIndex .Lookup (vs.val.map val) = some (out o) ∧
       (o = .Veto (.Computation .NoOrdering) ∨ o = .Veto (.Computation .NoMatch) ∨
         ∃ e ∈ x.entries.val, o = .Value (.Item (.Instance e.row))) ⦄ := by
-  unfold indices.lookup
+  unfold evaluation.indices.lookup
   have h0 : 0 < vs.val.length := by rw [hvs]; simp
   step as ⟨v, hv⟩
   have hve : v = .Item (.Index x) := by

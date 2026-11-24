@@ -6,7 +6,7 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Proofs.Constancy
 
-open Lemma.Specification answers programs planning
+open Lemma.Specification evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout
 
 /-! ## What a rule gives depends on what it reads -/
 
@@ -509,7 +509,7 @@ theorem rule_local {p : Program} {request : Request} {frames : List Frame} {α �
 
 /-- A rule sees the instant through the offset only, but for that of the instant. -/
 theorem rule_instant {p : Program} {request : Request} {frames : List Frame} {α : Analyses}
-    {place : Place} {a : Reading} {reads : List (Place × Bool)} {t : Term} {s : calendar.Date}
+    {place : Place} {a : Reading} {reads : List (Place × Bool)} {t : Term} {s : math.calendar.Date}
     (hr : Rule p request frames α place a reads t) (ho : offsetOf s = offsetOf request.instant)
     (ht : t ≠ .Instant) : Rule p (atInstant request s) frames α place a reads t := by
   cases t with
@@ -713,7 +713,7 @@ theorem holds_right {op : Operator} {r s d : Int} (h : r ≤ s)
     simp only [holds, compare_lt_iff_lt, compare_gt_iff_gt, compare_eq_iff_eq, ne_eq,
       Option.some.injEq, decide_eq_decide] <;> omega
 
-theorem compare_left {op : Operator} {r s : calendar.Date} {w : Val} (ho : Comparison op)
+theorem compare_left {op : Operator} {r s : math.calendar.Date} {w : Val} (ho : Comparison op)
     (h : ∀ d, w = .date d → holds op (compare (Calendar.instant r) (Calendar.instant d)) =
       holds op (compare (Calendar.instant s) (Calendar.instant d))) :
     applyBases op [.date r, w] = applyBases op [.date s, w] := by
@@ -729,7 +729,7 @@ theorem compare_left {op : Operator} {r s : calendar.Date} {w : Val} (ho : Compa
     rcases ho with rfl | rfl | rfl | rfl | rfl <;>
       simp [applyBases, apply, approximates, applyDates, applyPlain, applyIndex, base]
 
-theorem compare_right {op : Operator} {r s : calendar.Date} {w : Val} (ho : Comparison op)
+theorem compare_right {op : Operator} {r s : math.calendar.Date} {w : Val} (ho : Comparison op)
     (h : ∀ d, w = .date d → holds op (compare (Calendar.instant d) (Calendar.instant r)) =
       holds op (compare (Calendar.instant d) (Calendar.instant s))) :
     applyBases op [w, .date r] = applyBases op [w, .date s] := by
@@ -745,7 +745,7 @@ theorem compare_right {op : Operator} {r s : calendar.Date} {w : Val} (ho : Comp
     rcases ho with rfl | rfl | rfl | rfl | rfl <;>
       simp [applyBases, apply, approximates, applyDates, applyPlain, applyIndex, base]
 
-theorem member_left {r s : calendar.Date} {w : Val}
+theorem member_left {r s : math.calendar.Date} {w : Val}
     (hrs : Calendar.instant r ≤ Calendar.instant s)
     (h : ∀ a b, w = .range (.date a) (.date b) →
       Clear (Calendar.instant r) (Calendar.instant s) (Calendar.instant a) ∧
@@ -776,39 +776,39 @@ theorem member_left {r s : calendar.Date} {w : Val}
 /-! ## The answer at another instant -/
 
 /-- An entry with a date as its outcome. -/
-def restated (s : calendar.Date) (e : Entry) : Entry :=
+def restated (s : math.calendar.Date) (e : Entry) : Entry :=
   { e with analysis := { e.analysis with outcome := .Value (.Item (.Date s)) } }
 
 /-- The entries, those of which that are the instant with another one. -/
-def moved (ds : List Dep) (s : calendar.Date) (entries : List Entry) : List Entry :=
+def moved (ds : List Dep) (s : math.calendar.Date) (entries : List Entry) : List Entry :=
   entries.mapIdx fun i e => if ds[i]? = some .clock then restated s e else e
 
-theorem moved_at {ds : List Dep} {s : calendar.Date} {entries : List Entry} {i : Nat} {e : Entry}
+theorem moved_at {ds : List Dep} {s : math.calendar.Date} {entries : List Entry} {i : Nat} {e : Entry}
     (h : entries[i]? = some e) :
     (moved ds s entries)[i]? = some (if ds[i]? = some .clock then restated s e else e) := by
   simp [moved, h]
 
-theorem moved_same {ds : List Dep} {s : calendar.Date} {entries : List Entry} {i : Nat}
+theorem moved_same {ds : List Dep} {s : math.calendar.Date} {entries : List Entry} {i : Nat}
     (h : ds[i]? ≠ some .clock) : (moved ds s entries)[i]? = entries[i]? := by
   simp [moved, h]
 
-theorem restated_place (s : calendar.Date) (e : Entry) (c : Prop) [Decidable c] :
+theorem restated_place (s : math.calendar.Date) (e : Entry) (c : Prop) [Decidable c] :
     (if c then restated s e else e).place = e.place := by split <;> rfl
 
-theorem restated_reads (s : calendar.Date) (e : Entry) (c : Prop) [Decidable c] :
+theorem restated_reads (s : math.calendar.Date) (e : Entry) (c : Prop) [Decidable c] :
     (if c then restated s e else e).reads = e.reads := by split <;> rfl
 
-theorem moved_length (ds : List Dep) (s : calendar.Date) (entries : List Entry) :
+theorem moved_length (ds : List Dep) (s : math.calendar.Date) (entries : List Entry) :
     (moved ds s entries).length = entries.length := by simp [moved]
 
-theorem moved_place (ds : List Dep) (s : calendar.Date) (entries : List Entry) (i : Nat) :
+theorem moved_place (ds : List Dep) (s : math.calendar.Date) (entries : List Entry) (i : Nat) :
     ((moved ds s entries)[i]?).map (·.place) = (entries[i]?).map (·.place) := by
   cases h : entries[i]? with
   | none =>
     simp [moved, h]
   | some e => rw [moved_at h, Option.map_some, restated_place]; rfl
 
-theorem moved_places (ds : List Dep) (s : calendar.Date) (entries : List Entry) :
+theorem moved_places (ds : List Dep) (s : math.calendar.Date) (entries : List Entry) :
     (moved ds s entries).map (·.place) = entries.map (·.place) := by
   apply List.ext_getElem?
   intro i
@@ -964,7 +964,7 @@ theorem clock (h : Swept p request answer ds) (i : Nat) (e : Entry)
     · exact absurd rfl hd
     · exact absurd rfl hd
 
-theorem moved_analysis (h : Swept p request answer ds) (s : calendar.Date) {i : Nat} {e : Entry}
+theorem moved_analysis (h : Swept p request answer ds) (s : math.calendar.Date) {i : Nat} {e : Entry}
     (he : answer.entries.val[i]? = some e) :
     analysisAt (moved ds s answer.entries.val) e.place =
       if ds[i]? = some .clock then settledValue (.date s) else reading e.analysis := by
@@ -982,7 +982,7 @@ theorem moved_analysis (h : Swept p request answer ds) (s : calendar.Date) {i : 
   · rfl
 
 /-- A place that is read, when its entry is not the instant. -/
-theorem still (h : Swept p request answer ds) (s : calendar.Date) {e : Entry}
+theorem still (h : Swept p request answer ds) (s : math.calendar.Date) {e : Entry}
     {reads : List (Place × Bool)}
     (hreads : readPlaces answer.entries.val e.reads.val = reads.map (fun r => (some r.1, r.2)))
     {k : Nat} {x : Place × Bool} (hx : reads[k]? = some x)
@@ -997,7 +997,7 @@ theorem still (h : Swept p request answer ds) (s : calendar.Date) {e : Entry}
   · rfl
 
 /-- A place that is read, when its entry is the instant. -/
-theorem turned (h : Swept p request answer ds) (s : calendar.Date) {e : Entry}
+theorem turned (h : Swept p request answer ds) (s : math.calendar.Date) {e : Entry}
     {reads : List (Place × Bool)}
     (hreads : readPlaces answer.entries.val e.reads.val = reads.map (fun r => (some r.1, r.2)))
     {k : Nat} {x : Place × Bool} (hx : reads[k]? = some x)
@@ -1023,8 +1023,8 @@ theorem readOut_at (h : Swept p request answer ds) {e : Entry} {reads : List (Pl
 end Swept
 
 /-- No boundary is between an instant and another one before the next boundary. -/
-theorem clear {p : Program} {entries : List Entry} {ds : List Dep} {r s : calendar.Date}
-    {next : Option calendar.Date} (hr : Calendar.ValidDate r) (hn : IsNext p entries ds r next)
+theorem clear {p : Program} {entries : List Entry} {ds : List Dep} {r s : math.calendar.Date}
+    {next : Option math.calendar.Date} (hr : Calendar.ValidDate r) (hn : IsNext p entries ds r next)
     (hs : Calendar.ValidDate s) (ho : offsetOf s = offsetOf r)
     (hl : ∀ d, next = some d → Calendar.instant s < Calendar.instant d) {n : Int}
     (hb : Boundary p entries ds n) : Clear (Calendar.instant r) (Calendar.instant s) n := by
@@ -1064,7 +1064,7 @@ theorem clear {p : Program} {entries : List Entry} {ds : List Dep} {r s : calend
 
 /-- 10.4: a boundary occurrence gives the same when no boundary is between the instants. -/
 theorem boundary_same {p : Program} {request : Request} {answer : Answer} {ds : List Dep}
-    {s : calendar.Date} (h : Swept p request answer ds) {e : Entry} {node : Node} {op : Operator}
+    {s : math.calendar.Date} (h : Swept p request answer ds) {e : Entry} {node : Node} {op : Operator}
     {es : alloc.vec.Vec Usize} {reads : List (Place × Bool)} {ps : List Place}
     (hm : e ∈ answer.entries.val) (hn : p.terms.val[e.place.term.val]? = some node)
     (ht : node.term = .Primitive op es)
@@ -1130,7 +1130,7 @@ theorem boundary_same {p : Program} {request : Request} {answer : Answer} {ds : 
 
 /-- Every entry at the other instant is what the rule of its term gives there. -/
 theorem moved_rule {p : Program} {request : Request} {answer : Answer} {ds : List Dep}
-    {s : calendar.Date} (h : Swept p request answer ds)
+    {s : math.calendar.Date} (h : Swept p request answer ds)
     (ho : offsetOf s = offsetOf request.instant)
     (hle : Calendar.instant request.instant ≤ Calendar.instant s)
     (hc : ∀ n, Boundary p answer.entries.val ds n →

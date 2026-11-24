@@ -12,7 +12,7 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-open answers programs planning tables evaluation Specification
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout evaluation.table evaluation evaluation.steps evaluation.rules evaluation.parameters evaluation.elements evaluation.quantities evaluation.machine Specification
 
 /-- An answer, for an accepted program and an accepted request, with the outlets of the results of
 the root: what the answers of `eval` and of `change_points` have in common. -/
@@ -25,11 +25,11 @@ structure AnswerOf (p : Program) (limits : Limits) (request : Request) (answer :
   isAnswer : IsAnswer p request answer
   born : Born p request answer.frames.val answer.entries.val
 
-variable {p : Program} {limits : Limits} {request : Request} {answer : Answer}
+variable {p : Program} {rk : Ranking} {limits : Limits} {request : Request} {answer : Answer}
 
 /-- The answers of `eval`. -/
-theorem eval_answer {plan : Plan} (h : planning.plan p limits = ok (.Accepted plan))
-    (hi : intake.intake plan request = ok .Accepted) (ha : eval plan request = ok answer) :
+theorem eval_answer {plan : Plan} (h : planning.plan p rk limits = ok (.Accepted plan))
+    (hi : evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩)) (ha : eval ⟨plan, request⟩ = ok answer) :
     AnswerOf p limits request answer := by
   obtain ⟨rfl, rfl, owners, hs⟩ := accepted_setting h hi
   have ht := eval_table hs
@@ -40,7 +40,7 @@ theorem eval_answer {plan : Plan} (h : planning.plan p limits = ok (.Accepted pl
   exact ⟨⟨plan, owners, a.table, rfl, rfl, hs, hok.table, rfl, rfl⟩, hl.1, hok.table.born⟩
 
 theorem AnswerOf.premises (h : AnswerOf p limits request answer) :
-    ∀ site, failing p site = none := by
+    Premises p := by
   obtain ⟨plan, owners, t, rfl, -, hs, -⟩ := h.table
   exact hs.premises
 

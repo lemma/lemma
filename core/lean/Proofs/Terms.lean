@@ -7,10 +7,10 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-open answers programs planning tables walks choices evaluation Specification
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout evaluation.table evaluation.walks evaluation.choices evaluation evaluation.steps evaluation.rules evaluation.parameters evaluation.elements evaluation.quantities evaluation.machine Specification
 
-variable {plan : Plan} {request : Request} {owners : List intake.Owner} {pending : List Place}
-  {t : tables.Table} {place : Place} {frame : Frame} {node : Node} {scope : Scope} {state : State}
+variable {plan : Plan} {request : Request} {owners : List evaluation.intake.Owner} {pending : List Place}
+  {t : evaluation.table.Table} {place : Place} {frame : Frame} {node : Node} {scope : Scope} {state : State}
 
 /-! ## Strict operators and junctions -/
 
@@ -32,12 +32,12 @@ theorem walk_parts {term : Term} {mode : Mode} {terms : List Usize}
 theorem strict_walk_spec (h : At plan request owners pending t place frame node scope)
     {es : List Usize} (hes : ∀ a ∈ es, a ∈ parts node.term) {w : Walk}
     (hw : WalkAt .Strict t.entries.val (es.map (⟨place.frame, ·⟩)) w)
-    (hend : w.reads.val.length = es.length ∨ w.stopped = true) (strictly : evaluation.Strictly)
+    (hend : w.reads.val.length = es.length ∨ w.stopped = true) (strictly : evaluation.steps.Strictly)
     {f : List Val → Out}
     (hvalue : ∀ vs : Slice Value, List.Forall₂ (fun e v => ∃ n,
         plan.program.terms.val[e.val]? = some n ∧ ValueIs plan.program t.frames.val
           (keyAt plan.program t.frames.val place) v n.ty) es vs.val →
-      evaluation.strict_value strictly vs ⦃ o => WfOutcome (placesOf plan.program t.frames.val) o ∧
+      evaluation.steps.strict_value strictly vs ⦃ o => WfOutcome (placesOf plan.program t.frames.val) o ∧
         OutcomeIs plan.program t.frames.val (keyAt plan.program t.frames.val place) o node.ty ∧
         out o = f (vs.val.map val) ⦄)
     (hrule : ∀ α, Agree t.entries.val α →
@@ -45,8 +45,8 @@ theorem strict_walk_spec (h : At plan request owners pending t place frame node 
         (strict ((es.map (⟨place.frame, ·⟩ : Usize → Place)).map α) f)
         (primitiveReads α (es.map (⟨place.frame, ·⟩))) node.term) :
     (do
-      let s ← analyses.strict_all (alloc.vec.Vec.deref t.entries) (alloc.vec.Vec.deref w.reads)
-      evaluation.strict_analysis s strictly) ⦃ a =>
+      let s ← evaluation.analyses.strict_all (alloc.vec.Vec.deref t.entries) (alloc.vec.Vec.deref w.reads)
+      evaluation.steps.strict_analysis s strictly) ⦃ a =>
       Wf (placesOf plan.program t.frames.val) a ∧
       OutcomeIs plan.program t.frames.val (keyAt plan.program t.frames.val place)
         a.outcome node.ty ∧
@@ -85,13 +85,13 @@ theorem conclude_spec (h : At plan request owners pending t place frame node sco
     {terms : List Usize} (hwalk : walkOf node.term = some (mode, terms)) {w : Walk}
     (hw : WalkAt mode t.entries.val (terms.map (⟨place.frame, ·⟩)) w)
     (hend : w.reads.val.length = terms.length ∨ w.stopped = true) :
-    evaluation.conclude t node.term (alloc.vec.Vec.deref w.reads) ⦃ a =>
+    evaluation.steps.conclude t node.term (alloc.vec.Vec.deref w.reads) ⦃ a =>
       Wf (placesOf plan.program t.frames.val) a ∧
       OutcomeIs plan.program t.frames.val (keyAt plan.program t.frames.val place)
         a.outcome node.ty ∧
       Ruled plan.program request t.frames.val t.entries.val place (reading a) w.reads.val
         node.term ⦄ := by
-  unfold evaluation.conclude
+  unfold evaluation.steps.conclude
   have hty := h.typed
   have hparts := walk_parts hwalk
   unfold Typed at hty
@@ -208,9 +208,9 @@ theorem operands_spec (h : At plan request owners pending t place frame node sco
     (terms : alloc.vec.Vec Usize) (hwalk : walkOf node.term = some (mode, terms.val)) (w : Walk)
     (hw : WalkAt mode t.entries.val (terms.val.map (⟨place.frame, ·⟩)) w)
     (hst : hasFrames state = false) :
-    evaluation.operands plan.layout t node.term mode place.frame (alloc.vec.Vec.deref terms) w ⦃ r =>
+    evaluation.steps.operands plan.layout t node.term mode place.frame (alloc.vec.Vec.deref terms) w ⦃ r =>
       StepOk plan request t place node state r ⦄ := by
-  unfold evaluation.operands
+  unfold evaluation.steps.operands
   have hparts := walk_parts hwalk
   have hops := AreOperands.terms place.frame (alloc.vec.Vec.deref terms)
   rw [deref_val] at hops
@@ -247,9 +247,9 @@ theorem choose_spec (h : At plan request owners pending t place frame node scope
     (hc : ChoiceAt plan.program t.frames.val (keyAt plan.program t.frames.val place) node.ty
       t.entries.val (branchPlaces place.frame bs.val) (some ⟨place.frame, d⟩) c)
     (hopen : c.«end» = none) (hst : hasFrames state = false) :
-    evaluation.choose plan.layout t place.frame d (alloc.vec.Vec.deref bs) c ⦃ r =>
+    evaluation.rules.choose plan.layout t place.frame d (alloc.vec.Vec.deref bs) c ⦃ r =>
       StepOk plan request t place node state r ⦄ := by
-  unfold evaluation.choose
+  unfold evaluation.rules.choose
   have hty := h.typed
   simp only [Typed, ht] at hty
   obtain ⟨hdT, hbT⟩ := hty
@@ -330,9 +330,9 @@ theorem no_reads : (alloc.vec.Vec.new Read).length < Usize.max := by simp; scala
 
 theorem probing_spec (h : At plan request owners pending t place frame node scope) {a : Usize}
     (ht : node.term = .Probe a) (hst : hasFrames state = false) :
-    evaluation.probing plan.layout t ⟨place.frame, a⟩ ⦃ r =>
+    evaluation.rules.probing plan.layout t ⟨place.frame, a⟩ ⦃ r =>
       StepOk plan request t place node state r ⦄ := by
-  unfold evaluation.probing
+  unfold evaluation.rules.probing
   obtain ⟨hv, hbelow, -⟩ := h.part (a := a) (by rw [ht]; simp [parts])
   have hty := h.typed
   simp only [Typed, ht] at hty
@@ -370,8 +370,8 @@ theorem label_place_spec (hs : Setting plan request owners) {φ : Usize} {inst :
     (h2 : scopeAt plan.program inst = some (.Definition d))
     (h3 : plan.program.definitions.val[d.val]? = some definition)
     (h4 : fieldOf definition label = some f) :
-    evaluation.label_place plan.program t φ label ⦃ r => r = ⟨φ, f.2.2⟩ ⦄ := by
-  unfold evaluation.label_place
+    evaluation.rules.label_place plan.program t φ label ⦃ r => r = ⟨φ, f.2.2⟩ ⦄ := by
+  unfold evaluation.rules.label_place
   have hd := definition_at_spec (plan := plan) h1 h2
   step with hd as ⟨d', hd'⟩
   subst hd'
@@ -453,7 +453,7 @@ theorem At.ownDepth (h : At plan request owners pending t place frame node scope
 applications, is less deep than the provider terms that read it. -/
 theorem At.passed (h : At plan request owners pending t place frame node scope) {a : Usize}
     {operand : Node} (hop : plan.program.terms.val[a.val]? = some operand)
-    (hpass : Passed plan.program node operand) {x : Entry} (hx : x ∈ t.entries.val)
+    (hpass : Passed plan.program (rankingOf plan.program) node operand) {x : Entry} (hx : x ∈ t.entries.val)
     (hxp : x.place = ⟨place.frame, a⟩) {i : Usize}
     (hi : instanceOf (reading x.analysis) = some i) {inst : Frame}
     (hinst : t.frames.val[i.val]? = some inst) : inst.depth.val < frame.depth.val := by
@@ -513,10 +513,10 @@ theorem At.passed (h : At plan request owners pending t place frame node scope) 
   cases b with
   | Root =>
     obtain ⟨im', hg', hfol⟩ := hr
-    rw [hg] at hg'
-    obtain rfl := Option.some.inj hg'
-    have hroot := (premises_implicit h.setting.premises hg).1.2 happ
-    refine key ⟨0#usize, im.root⟩ hroot ?_ hfol.1
+    obtain ⟨-, ⟨ir, hir, -, hap⟩, -⟩ := premises_implicit h.setting.premises hg'
+    rw [hg] at hir
+    obtain rfl := Option.some.inj hir
+    refine key ⟨0#usize, im'.root⟩ (hap happ) ?_ hfol.1
     by_contra hz
     obtain ⟨f0, hf0, hfs, -⟩ := h.ok.made.root.root
     have hz' : place.frame.val = 0 := by
@@ -533,26 +533,23 @@ theorem At.passed (h : At plan request owners pending t place frame node scope) 
     rw [h0] at hat
     simp at hat
   | Place pl =>
-    obtain ⟨im', hg', -, -, -, -, hap⟩ := h.frameOk.bindings.bound g.val pl hb
-    rw [hg] at hg'
-    obtain rfl := Option.some.inj hg'
+    obtain ⟨-, -, -, -, -, u, hu, ir, hir, -, hap⟩ := h.frameOk.bindings.bound g.val pl hb
+    rw [hu, hg] at hir
+    obtain rfl := Option.some.inj hir
     exact key pl (hap happ) (h.frameOk.deep.bindings g.val pl hb) hr.1
 
 theorem project_spec (h : At plan request owners pending t place frame node scope) {a label : Usize}
     {ds : alloc.vec.Vec Usize} (ht : node.term = .Project a label ds)
     (hst : hasFrames state = false) :
-    evaluation.project plan.program plan.layout t ⟨place.frame, a⟩ label ⦃ r =>
+    evaluation.rules.project plan.program plan.layout t ⟨place.frame, a⟩ label ⦃ r =>
       StepOk plan request t place node state r ⦄ := by
-  unfold evaluation.project
+  unfold evaluation.rules.project
   obtain ⟨hv, hbelow, hinst'⟩ := h.part (a := a) (by rw [ht]; simp [parts])
   have hty := h.typed
   simp only [Typed, ht] at hty
   obtain ⟨⟨operand, hop, hlists, hbase⟩, hfields⟩ := hty
   have hrk := h.ranked.2
   simp only [ht] at hrk
-  obtain ⟨operand', hop', hrk⟩ := hrk
-  rw [hop] at hop'
-  cases hop'
   have hfind := find_spec h.setting h.ok hv
   step with hfind as ⟨o, ho⟩
   cases o with
@@ -570,7 +567,7 @@ theorem project_spec (h : At plan request owners pending t place frame node scop
     obtain ⟨x, hx, hxp⟩ := ho
     have hmem := List.mem_of_getElem? hx
     simp only
-    unfold evaluation.project_instance
+    unfold evaluation.rules.project_instance
     have hix := index_entry hx
     step with hix as ⟨x', hx'⟩
     subst hx'
@@ -661,9 +658,11 @@ theorem project_spec (h : At plan request owners pending t place frame node scop
       have hfb : (keyAt plan.program t.frames.val ⟨i', f.2.2⟩).Below
           (keyAt plan.program t.frames.val place) := by
         obtain ⟨n', hn', hr⟩ := hrank'
-        rcases hr with hr | ⟨hnr, hr⟩
+        rcases hr with hr | ⟨⟨operand', hop', hnr⟩, hr⟩
         · exact h.lower hinst ⟨n', hn', hr⟩ le_rfl
-        · have hl : (keyOf node frame).inst < i'.val ∧ inst.depth.val ≤ frame.depth.val ∨
+        · rw [hop] at hop'
+          obtain rfl := Option.some.inj hop'
+          have hl : (keyOf plan.program place.term frame).inst < i'.val ∧ inst.depth.val ≤ frame.depth.val ∨
               inst.depth.val < frame.depth.val := by
             rcases hnr with hnr | hnr
             · obtain ⟨pl, j, horigin, hpl⟩ := hlater hnr
@@ -679,14 +678,15 @@ theorem project_spec (h : At plan request owners pending t place frame node scop
               exact .inl ⟨by simp only [keyOf]; omega, hd' ▸ g2⟩
             · exact .inr (h.passed hop hnr hmem hxp hii hinst)
           rw [h.key]
-          rw [keyAt_eq (pl := ⟨i', f.2.2⟩) hinst hn']
+          rw [keyAt_eq (pl := ⟨i', f.2.2⟩) hinst]
+          have hln := levelAt_eq hn'
           have := congrArg UScalar.val hr
           have := congrArg UScalar.val hown
           unfold Key.Below
           unfold keyOf at hl ⊢
-          simp only at hl ⊢
+          simp only [hln] at hl ⊢
           omega
-      unfold evaluation.project_field
+      unfold evaluation.steps.project_field
       have hfind2 := find_spec h.setting h.ok hfv
       step with hfind2 as ⟨o2, ho2⟩
       cases o2 with

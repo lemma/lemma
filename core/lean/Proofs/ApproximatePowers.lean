@@ -1,13 +1,13 @@
 import Proofs.ApproximateSeries
 
-/-! The series of odd powers of `core/src/enclosures.rs`: arctangents and logarithms. -/
+/-! The series of odd powers of `core/src/math/enclosures.rs`: arctangents and logarithms. -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs.Approximate
 
 /-- What the sums of odd powers are after a number of rounds. -/
-structure PowersInv (k : ℕ) (z : ℝ) (j : ℕ) (s : enclosures.Powers) : Prop where
+structure PowersInv (k : ℕ) (z : ℝ) (j : ℕ) (s : math.enclosures.Powers) : Prop where
   even : Natural.Wf s.even
   odd : Natural.Wf s.odd
   power : Natural.Wf s.power
@@ -51,11 +51,11 @@ theorem oddSum_le {z : ℝ} (h0 : 0 ≤ z) (h1 : z ≤ 1 / 2) {r : ℕ} (hr : 0 
     have e : ((j + 1 : ℕ) : ℝ) = j + 1 := by push_cast; rfl
     linarith
 
-theorem next_power_spec {a : naturals.Natural} {y : enclosures.Fraction} {k l n : ℕ} {z : ℝ}
+theorem next_power_spec {a : math.naturals.Natural} {y : math.enclosures.Fraction} {k l n : ℕ} {z : ℝ}
     (ha : Natural.Wf a) (hy : Fraction.Ok l y) (h : k + l ≤ 50000) (h0 : 0 ≤ z) (h1 : z ≤ 1 / 2)
     (hz : Fraction.value y = z ^ 2)
     (hu : Under 2 (Natural.value a) ((base : ℝ) ^ k * z ^ n)) :
-    enclosures.times a y ⦃ r => Natural.Wf r ∧
+    math.enclosures.times a y ⦃ r => Natural.Wf r ∧
       Under 2 (Natural.value r) ((base : ℝ) ^ k * z ^ (n + 2)) ∧
       (Natural.value r : ℝ) ≤ Natural.value a / 4 ⦄ := by
   have hs : LimbsWithin (k + 1) a := sized_of_le ha
@@ -77,10 +77,10 @@ theorem next_power_spec {a : naturals.Natural} {y : enclosures.Fraction} {k l n 
   · have := (Natural.value a).cast_nonneg (α := ℝ)
     nlinarith
 
-theorem powers_round_spec {s : enclosures.Powers} {y : enclosures.Fraction} {k l j : ℕ} {z : ℝ}
+theorem powers_round_spec {s : math.enclosures.Powers} {y : math.enclosures.Fraction} {k l j : ℕ} {z : ℝ}
     (hy : Fraction.Ok l y) (hk : k ≤ 4096) (hl : l ≤ 16384) (h0 : 0 ≤ z) (h1 : z ≤ 1 / 2)
     (hz : Fraction.value y = z ^ 2) (h : PowersInv k z j s) (hpos : 0 < Natural.value s.power) :
-    enclosures.powers_round s y ⦃ r => PowersInv k z (j + 1) r ∧
+    math.enclosures.powers_round s y ⦃ r => PowersInv k z (j + 1) r ∧
       Natural.value r.power < Natural.value s.power ⦄ := by
   have hu := usize_large
   have hj : 4 * j + 1 ≤ 131072 := by
@@ -90,19 +90,19 @@ theorem powers_round_spec {s : enclosures.Powers} {y : enclosures.Fraction} {k l
   have hjr : (j : ℝ) ≤ 40000 := by
     have : j ≤ 40000 := by omega
     exact_mod_cast this
-  have hsum : ∀ {a : naturals.Natural} {r : ℕ}, 0 < r → Natural.Wf a →
+  have hsum : ∀ {a : math.naturals.Natural} {r : ℕ}, 0 < r → Natural.Wf a →
       Under (3 * j) (Natural.value a) ((base : ℝ) ^ k * oddSum z r j) →
       a.limbs.val.length < Usize.max := by
     intro a r hr ha hua
     have := (sized_of_le ha (hua.le.trans (mul_le_mul_of_nonneg_left
       (oddSum_le h0 h1 hr j) (base_pow_pos k).le)) (by rw [base_eq]; norm_num; linarith)).length
     omega
-  have hpow : ∀ {a : naturals.Natural} {n : ℕ}, Natural.Wf a →
+  have hpow : ∀ {a : math.naturals.Natural} {n : ℕ}, Natural.Wf a →
       Under 2 (Natural.value a) ((base : ℝ) ^ k * z ^ n) → LimbsWithin (k + 1) a := by
     intro a n ha hua
     exact sized_of_le ha (hua.le.trans (mul_le_mul_of_nonneg_left
       (odd_power_le h0 h1 n) (base_pow_pos k).le)) (by rw [base_eq]; norm_num)
-  unfold enclosures.powers_round
+  unfold math.enclosures.powers_round
   step with next_power_spec h.power hy (by omega) h0 h1 hz h.power_under as ⟨p1, hp1, hu1, hv1⟩
   step with over_spec (hpow h.power h.power_under) (n := s.exponent) (by omega) (by omega)
     as ⟨q0, hq0, hqv0⟩
@@ -147,7 +147,7 @@ theorem powers_round_spec {s : enclosures.Powers} {y : enclosures.Fraction} {k l
     exact_mod_cast this
 
 /-- The sums of odd powers, when the next power is below a unit. -/
-structure PowersDone (k : ℕ) (z : ℝ) (s : enclosures.Powers) : Prop where
+structure PowersDone (k : ℕ) (z : ℝ) (s : math.enclosures.Powers) : Prop where
   even : Natural.Wf s.even
   odd : Natural.Wf s.odd
   order : Natural.value s.odd ≤ Natural.value s.even
@@ -156,12 +156,12 @@ structure PowersDone (k : ℕ) (z : ℝ) (s : enclosures.Powers) : Prop where
     Under (3 * j) (Natural.value s.odd) ((base : ℝ) ^ k * oddSum z 3 j) ∧
     (base : ℝ) ^ k * z ^ (4 * j + 1) ≤ 2
 
-theorem powers_spec {x : enclosures.Fraction} {l : ℕ} {precision : Usize}
+theorem powers_spec {x : math.enclosures.Fraction} {l : ℕ} {precision : Usize}
     (hx : Fraction.Ok l x) (hk : precision.val ≤ 4096) (hl : l ≤ 8192)
     (h1 : Fraction.value x ≤ 1 / 2) :
-    enclosures.powers x precision ⦃ r => PowersDone precision.val (Fraction.value x) r ⦄ := by
+    math.enclosures.powers x precision ⦃ r => PowersDone precision.val (Fraction.value x) r ⦄ := by
   have h0 := Fraction.nonneg x
-  unfold enclosures.powers
+  unfold math.enclosures.powers
   step with multiply_sized hx.above hx.above (by omega) as ⟨n, hn, hnv⟩
   step with multiply_sized hx.below hx.below (by omega) as ⟨d, hd, hdv⟩
   have hy : Fraction.Ok (l + l) ⟨n, d⟩ :=
@@ -180,16 +180,16 @@ theorem powers_spec {x : enclosures.Fraction} {l : ℕ} {precision : Usize}
     rw [← huv, ← hpv, huv] at this
     push_cast at this
     simpa [Fraction.value] using this
-  have hloop : enclosures.powers_loop n d ⟨z, z, p, 1#u32⟩ ⦃ p => ∃ j,
+  have hloop : math.enclosures.powers_loop n d ⟨z, z, p, 1#u32⟩ ⦃ p => ∃ j,
       PowersInv precision.val (Fraction.value x) j ⟨p.1, p.2.1, p.2.2.1, p.2.2.2⟩ ∧
         j ≤ 8 * precision.val + 1 ∧ Natural.value p.2.2.1 = 0 ⦄ := by
-    unfold enclosures.powers_loop
+    unfold math.enclosures.powers_loop
     apply loop.spec_decr_nat
-      (measure := fun (s : enclosures.Powers) => Natural.value s.power)
+      (measure := fun (s : math.enclosures.Powers) => Natural.value s.power)
       (inv := fun s => ∃ j, j ≤ 8 * precision.val + 1 ∧
         PowersInv precision.val (Fraction.value x) j s)
     · rintro s ⟨j, hj, hs⟩
-      unfold enclosures.powers_loop.body
+      unfold math.enclosures.powers_loop.body
       step with is_zero_spec hs.power as ⟨b, hb⟩
       split_ifs with hc
       · simp only [spec_ok]
@@ -215,14 +215,14 @@ theorem powers_spec {x : enclosures.Fraction} {l : ℕ} {precision : Usize}
 theorem abs_add_three {a b c d e f : ℝ} (h1 : |a - b| ≤ d) (h2 : |b - c| ≤ e) (h : d + e ≤ f) :
     |a - c| ≤ f := (abs_sub_le a b c).trans (by linarith)
 
-theorem arctangent_series_spec {x : enclosures.Fraction} {l : ℕ} {precision : Usize}
+theorem arctangent_series_spec {x : math.enclosures.Fraction} {l : ℕ} {precision : Usize}
     (hx : Fraction.Ok l x) (hk : precision.val ≤ 4096) (hl : l ≤ 8192)
     (h1 : Fraction.value x ≤ 1 / 2) :
-    enclosures.arctangent_series x precision ⦃ r => Natural.Wf r ∧
+    math.enclosures.arctangent_series x precision ⦃ r => Natural.Wf r ∧
       |(Natural.value r : ℝ) - (base : ℝ) ^ precision.val * Real.arctan (Fraction.value x)| ≤
         2 ^ 17 ⦄ := by
   have h0 := Fraction.nonneg x
-  unfold enclosures.arctangent_series
+  unfold math.enclosures.arctangent_series
   step with powers_spec hx hk hl h1 as ⟨s, hs⟩
   obtain ⟨j, hj, hu1, hu3, ht⟩ := hs.sums
   step with difference_spec hs.even hs.odd as ⟨r, hr, hrv⟩
@@ -239,15 +239,15 @@ theorem arctangent_series_spec {x : enclosures.Fraction} {l : ℕ} {precision : 
   rw [abs_le, hcast]
   constructor <;> linarith [hu1.le, hu1.near, hu3.le, hu3.near, htail.1, htail.2]
 
-theorem area_tangent_series_spec {x : enclosures.Fraction} {l : ℕ} {precision : Usize}
+theorem area_tangent_series_spec {x : math.enclosures.Fraction} {l : ℕ} {precision : Usize}
     (hx : Fraction.Ok l x) (hk : precision.val ≤ 4096) (hl : l ≤ 8192)
     (h1 : Fraction.value x ≤ 1 / 2) :
-    enclosures.area_tangent_series x precision ⦃ r => LimbsWithin (precision.val + 1) r ∧
+    math.enclosures.area_tangent_series x precision ⦃ r => LimbsWithin (precision.val + 1) r ∧
       |(Natural.value r : ℝ) - (base : ℝ) ^ precision.val * areaTan (Fraction.value x)| ≤
         2 ^ 18 ⦄ := by
   have h0 := Fraction.nonneg x
   have hu := usize_large
-  unfold enclosures.area_tangent_series
+  unfold math.enclosures.area_tangent_series
   step with powers_spec hx hk hl h1 as ⟨s, hs⟩
   obtain ⟨j, hj, hu1, hu3, ht⟩ := hs.sums
   have hb := base_pow_pos precision.val

@@ -6,7 +6,7 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Specification
 
-open answers programs planning
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout
 
 /-! ## The swept places -/
 
@@ -131,8 +131,8 @@ def Boundary (p : Program) (entries : List Entry) (ds : List Dep) (n : Int) : Pr
   ∃ e ∈ entries, EntryBoundary p entries ds e n
 
 /-- 10.4: the boundary that is next after an instant, in its offset. -/
-def IsNext (p : Program) (entries : List Entry) (ds : List Dep) (s : calendar.Date) :
-    Option calendar.Date → Prop
+def IsNext (p : Program) (entries : List Entry) (ds : List Dep) (s : math.calendar.Date) :
+    Option math.calendar.Date → Prop
   | some d => Boundary p entries ds (Calendar.instant d) ∧
       ShiftedBy s (Calendar.instant d - Calendar.instant s) d ∧
       Calendar.instant s < Calendar.instant d ∧
@@ -142,13 +142,13 @@ def IsNext (p : Program) (entries : List Entry) (ds : List Dep) (s : calendar.Da
       ¬ ∃ d, ShiftedBy s (n - Calendar.instant s) d
 
 /-- A request at another instant. -/
-def atInstant (request : Request) (s : calendar.Date) : Request := { request with instant := s }
+def atInstant (request : Request) (s : math.calendar.Date) : Request := { request with instant := s }
 
 /-! ## Segments -/
 
 /-- 10.4: the first segments of the period that ends at a date, and where the next one starts. -/
-inductive Chain (p : Program) (request : Request) (upTo : calendar.Date) :
-    List sweeps.Segment → Option calendar.Date → Prop
+inductive Chain (p : Program) (request : Request) (upTo : math.calendar.Date) :
+    List evaluation.change_points.Segment → Option math.calendar.Date → Prop
   | empty : Calendar.instant upTo ≤ Calendar.instant request.instant →
       Chain p request upTo [] none
   | start : Calendar.instant request.instant < Calendar.instant upTo →
@@ -160,8 +160,8 @@ inductive Chain (p : Program) (request : Request) (upTo : calendar.Date) :
         (next.filter fun d => Calendar.instant d < Calendar.instant upTo)
 
 /-- 10.4: the segments of the period from the request's instant to a date, or why there are none. -/
-def IsChangePoints (p : Program) (limits : Limits) (request : Request) (upTo : calendar.Date) :
-    sweeps.ChangePoints → Prop
+def IsChangePoints (p : Program) (limits : Limits) (request : Request) (upTo : math.calendar.Date) :
+    evaluation.change_points.ChangePoints → Prop
   | .Segments segments => Calendar.ValidDate upTo ∧
       segments.val.length ≤ limits.segments.val ∧ Chain p request upTo segments.val none
   | .Refused .Until => ¬ Calendar.ValidDate upTo
@@ -173,13 +173,13 @@ def IsChangePoints (p : Program) (limits : Limits) (request : Request) (upTo : c
       ∀ ds, AreDeps p answer.entries.val ds → ¬ NoClock answer ds
 
 /-- 10.4: `change_points` always answers a plan, an accepted request and a date. -/
-def SweepLaw : Prop := ∀ p limits plan request upTo,
-  planning.plan p limits = ok (.Accepted plan) → intake.intake plan request = ok .Accepted →
-  ∃ r, sweeps.change_points plan request upTo = ok r ∧ IsChangePoints p limits request upTo r
+def SweepLaw : Prop := ∀ p rk limits plan request upTo,
+  planning.plan p rk limits = ok (.Accepted plan) → evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
+  ∃ r, evaluation.change_points.change_points ⟨plan, request⟩ upTo = ok r ∧ IsChangePoints p limits request upTo r
 
 /-- 12, theorem 8: between two change points, nothing changes but the instant itself. -/
 def NothingChanges : Prop := ∀ (p : Program) (request : Request) (answer : Answer) (ds : List Dep)
-    (next : Option calendar.Date) (s : calendar.Date),
+    (next : Option math.calendar.Date) (s : math.calendar.Date),
   Calendar.ValidDate request.instant →
   IsSweep p request answer → AreDeps p answer.entries.val ds → NoClock answer ds →
   IsNext p answer.entries.val ds request.instant next →

@@ -1,33 +1,24 @@
+import Generated.LemmaCore
 import Proofs.Basic
 
-/-! Loops that check or find something at every index, in the shape all of `core` uses:
-
-`while i < n && all { all = check(i); i += 1; }` and
-`while i < n && found.is_none() { found = look(i); i += 1; }`. -/
+/-! Loops that check or find something at every index (`core/src/vectors.rs`). -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
 /-- A loop that checks every index. -/
-theorem all_loop_spec (n : Usize) (f : Usize → Result Bool) {P : Nat → Prop}
+theorem all_loop_spec {F : Type} {inst : core.ops.function.Fn F Usize Bool} {holds : F}
+    (n : Usize) (f : Usize → Result Bool) {P : Nat → Prop}
     (hf : ∀ i : Usize, i.val < n.val → f i ⦃ b => b = true ↔ P i.val ⦄)
-    (body : Bool → Usize → Result (ControlFlow (Bool × Usize) Bool))
-    (hbody : ∀ all i, body all i =
-      if i < n then
-        if all = true then do
-          let all1 ← f i
-          let i1 ← i + 1#usize
-          ok (cont (all1, i1))
-        else ok (done all)
-      else ok (done all)) :
-    loop (fun x => match x with | (all, i) => body all i) (true, 0#usize)
-      ⦃ r => r = true ↔ ∀ i, i < n.val → P i ⦄ := by
+    (hcall : ∀ i, inst.call holds i = f i := by intro; rfl) :
+    vectors.all inst n holds ⦃ r => r = true ↔ ∀ i, i < n.val → P i ⦄ := by
+  unfold vectors.all vectors.all_loop vectors.all_loop.body
   apply loop.spec_decr_nat (measure := fun (q : Bool × Usize) => n.val - q.2.val)
     (inv := fun q => q.2.val ≤ n.val ∧ (q.1 = true ↔ ∀ i, i < q.2.val → P i))
   · rintro ⟨all, i⟩ ⟨hi, h⟩
     simp only at hi h ⊢
-    rw [hbody]
+    rw [hcall]
     split_ifs with hc ha
     · have hi' : i.val < n.val := by scalar_tac
       have hfi := hf i hi'
@@ -53,24 +44,17 @@ theorem all_loop_spec (n : Usize) (f : Usize → Result Bool) {P : Nat → Prop}
   · exact ⟨by simp, by simp⟩
 
 /-- A loop that looks for an index. -/
-theorem any_loop_spec (n : Usize) (f : Usize → Result Bool) {P : Nat → Prop}
+theorem any_loop_spec {F : Type} {inst : core.ops.function.Fn F Usize Bool} {holds : F}
+    (n : Usize) (f : Usize → Result Bool) {P : Nat → Prop}
     (hf : ∀ i : Usize, i.val < n.val → f i ⦃ b => b = true ↔ P i.val ⦄)
-    (body : Bool → Usize → Result (ControlFlow (Bool × Usize) Bool))
-    (hbody : ∀ any i, body any i =
-      if i < n then
-        if any = true then ok (done any)
-        else do
-          let any1 ← f i
-          let i1 ← i + 1#usize
-          ok (cont (any1, i1))
-      else ok (done any)) :
-    loop (fun x => match x with | (any, i) => body any i) (false, 0#usize)
-      ⦃ r => r = true ↔ ∃ i, i < n.val ∧ P i ⦄ := by
+    (hcall : ∀ i, inst.call holds i = f i := by intro; rfl) :
+    vectors.any inst n holds ⦃ r => r = true ↔ ∃ i, i < n.val ∧ P i ⦄ := by
+  unfold vectors.any vectors.any_loop vectors.any_loop.body
   apply loop.spec_decr_nat (measure := fun (q : Bool × Usize) => n.val - q.2.val)
     (inv := fun q => q.2.val ≤ n.val ∧ (q.1 = true ↔ ∃ i, i < q.2.val ∧ P i))
   · rintro ⟨any, i⟩ ⟨hi, h⟩
     simp only at hi h ⊢
-    rw [hbody]
+    rw [hcall]
     split_ifs with hc ha
     · simp only [spec_ok]
       obtain ⟨j, hj, hp⟩ := h.mp ha
@@ -94,24 +78,17 @@ theorem any_loop_spec (n : Usize) (f : Usize → Result Bool) {P : Nat → Prop}
   · exact ⟨by simp, by simp⟩
 
 /-- A loop that finds the first index at which something is. -/
-theorem find_loop_spec {α : Type} (n : Usize) (f : Usize → Result (Option α)) {g : Nat → Option α}
+theorem find_loop_spec {α F : Type} {inst : core.ops.function.Fn F Usize (Option α)} {look : F}
+    (n : Usize) (f : Usize → Result (Option α)) {g : Nat → Option α}
     (hf : ∀ i : Usize, i.val < n.val → f i ⦃ r => r = g i.val ⦄)
-    (body : Option α → Usize → Result (ControlFlow (Option α × Usize) (Option α)))
-    (hbody : ∀ found i, body found i =
-      if i < n then
-        if found.isNone = true then do
-          let found1 ← f i
-          let i1 ← i + 1#usize
-          ok (cont (found1, i1))
-        else ok (done found)
-      else ok (done found)) :
-    loop (fun x => match x with | (found, i) => body found i) (none, 0#usize)
-      ⦃ r => r = (List.range n.val).findSome? g ⦄ := by
+    (hcall : ∀ i, inst.call look i = f i := by intro; rfl) :
+    vectors.find_first inst n look ⦃ r => r = (List.range n.val).findSome? g ⦄ := by
+  unfold vectors.find_first vectors.find_first_loop vectors.find_first_loop.body
   apply loop.spec_decr_nat (measure := fun (q : Option α × Usize) => n.val - q.2.val)
     (inv := fun q => q.2.val ≤ n.val ∧ q.1 = (List.range q.2.val).findSome? g)
   · rintro ⟨found, i⟩ ⟨hi, h⟩
     simp only at hi h ⊢
-    rw [hbody]
+    rw [hcall]
     split_ifs with hc ha
     · have hi' : i.val < n.val := by scalar_tac
       have hfi := hf i hi'
@@ -119,12 +96,10 @@ theorem find_loop_spec {α : Type} (n : Usize) (f : Usize → Result (Option α)
       step as ⟨i', hi''⟩
       refine ⟨by scalar_tac, ?_, by scalar_tac⟩
       rw [hi'', List.range_succ, List.findSome?_append, ← h, hb]
-      simp only [Option.isNone_iff_eq_none] at ha
-      rw [ha]
+      rw [Option.isNone_iff_eq_none.mp ha]
       simp
     · simp only [spec_ok]
-      simp only [Option.isNone_iff_eq_none] at ha
-      obtain ⟨x, hx⟩ := Option.ne_none_iff_exists'.mp ha
+      obtain ⟨x, hx⟩ := Option.ne_none_iff_exists'.mp (mt Option.isNone_iff_eq_none.mpr ha)
       have hsplit : n.val = i.val + (n.val - i.val) := by omega
       rw [hsplit, List.range_add, List.findSome?_append, ← h, hx]
       rfl
@@ -132,5 +107,12 @@ theorem find_loop_spec {α : Type} (n : Usize) (f : Usize → Result (Option α)
       have : i.val = n.val := by scalar_tac
       rw [← this]; exact h
   · exact ⟨by simp, by simp⟩
+
+@[step]
+theorem pushed_spec {α : Type} (v : alloc.vec.Vec α) (a : α) (h : v.val.length < Usize.max) :
+    vectors.pushed v a ⦃ r => r.val = v.val ++ [a] ⦄ := by
+  unfold vectors.pushed
+  step as ⟨r, hr⟩
+  exact hr
 
 end Lemma.Proofs

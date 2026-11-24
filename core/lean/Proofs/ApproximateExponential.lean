@@ -1,6 +1,6 @@
 import Proofs.ApproximateAngles
 
-/-! Exponentials and logarithms (`core/src/enclosures.rs`). -/
+/-! Exponentials and logarithms (`core/src/math/enclosures.rs`). -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
@@ -14,20 +14,20 @@ theorem expSum_le_exp {x : ℝ} (h0 : 0 ≤ x) (j : ℕ) :
   rw [← expSum_real]
   exact Real.sum_le_exp_of_nonneg h0 _
 
-theorem exponential_series_spec {x : enclosures.Fraction} {l : ℕ} {precision : Usize}
+theorem exponential_series_spec {x : math.enclosures.Fraction} {l : ℕ} {precision : Usize}
     (hx : Fraction.Ok l x) (hp : precision.val ≤ 4000) (hl : l ≤ 8192)
     (h2 : Fraction.value x ≤ 2) :
-    enclosures.exponential_series x precision ⦃ r => Natural.Wf r ∧
+    math.enclosures.exponential_series x precision ⦃ r => Natural.Wf r ∧
       Under (2 ^ 19) (Natural.value r)
         ((base : ℝ) ^ precision.val * Real.exp (Fraction.value x)) ⦄ := by
   have hu := usize_large
   have h0 := Fraction.nonneg x
-  unfold enclosures.exponential_series
+  unfold math.enclosures.exponential_series
   step with taylor_spec hx (precision := precision) (by omega) hl h2 as ⟨s, hs⟩
   obtain ⟨j, hj0, hj, u0, u1, u2, u3, ht⟩ := hs.sums
   have hjr : (j : ℝ) ≤ 40000 := by exact_mod_cast hj
   have hpos := base_pow_pos precision.val
-  have hsum : ∀ {a : naturals.Natural} {r : ℕ}, Natural.Wf a →
+  have hsum : ∀ {a : math.naturals.Natural} {r : ℕ}, Natural.Wf a →
       Under (3 * j) (Natural.value a) ((base : ℝ) ^ precision.val *
         expSum (Fraction.value x) r j) → LimbsWithin (precision.val + 1) a := by
     intro a r ha hua
@@ -78,12 +78,12 @@ theorem squared_near {S V D : ℝ} {a b : ℕ} (hS : 1 ≤ S) (hV : S ≤ V) (hD
     rw [e]
     linarith [hb.near]
 
-theorem squared_spec {a : naturals.Natural} {count precision : Usize} {size : ℕ} {x : ℝ}
+theorem squared_spec {a : math.naturals.Natural} {count precision : Usize} {size : ℕ} {x : ℝ}
     (ha : Natural.Wf a) (hc : count.val ≤ 100) (hp : precision.val ≤ 2000)
     (hp8 : 8 ≤ precision.val) (hs : size ≤ 2000) (hx : 0 ≤ x)
     (hexp : Real.exp (x * 2 ^ count.val) ≤ (base : ℝ) ^ size)
     (h : Under (2 ^ 19) (Natural.value a) ((base : ℝ) ^ precision.val * Real.exp x)) :
-    enclosures.squared a count precision ⦃ r => Natural.Wf r ∧
+    math.enclosures.squared a count precision ⦃ r => Natural.Wf r ∧
       Under ((base : ℝ) ^ size * 2 ^ 120) (Natural.value r)
         ((base : ℝ) ^ precision.val * Real.exp (x * 2 ^ count.val)) ⦄ := by
   have hu := usize_large
@@ -99,15 +99,15 @@ theorem squared_spec {a : naturals.Natural} {count precision : Usize} {size : �
     have : (2 : ℝ) ^ i * 2 ^ 20 ≤ 2 ^ 100 * 2 ^ 20 := by gcongr
     norm_num at this hSbig ⊢
     linarith
-  unfold enclosures.squared enclosures.squared_loop
+  unfold math.enclosures.squared math.enclosures.squared_loop
   apply loop.spec_decr_nat
-    (measure := fun (p : naturals.Natural × Usize) => count.val - p.2.val)
+    (measure := fun (p : math.naturals.Natural × Usize) => count.val - p.2.val)
     (inv := fun p => p.2.val ≤ count.val ∧ Natural.Wf p.1 ∧
       (Natural.value p.1 : ℝ) ≤ S * Real.exp (x * 2 ^ p.2.val) ∧
       S * Real.exp (x * 2 ^ p.2.val) * (1 - (2 ^ p.2.val * 2 ^ 20 - 1) / S) ≤
         Natural.value p.1)
   · rintro ⟨b, i⟩ ⟨hi, hb, hle, hge⟩
-    unfold enclosures.squared_loop.body
+    unfold math.enclosures.squared_loop.body
     simp only at hi hb hle hge ⊢
     have hmono : Real.exp (x * 2 ^ i.val) ≤ (base : ℝ) ^ size := by
       refine le_trans (Real.exp_le_exp.mpr ?_) hexp
@@ -173,15 +173,15 @@ theorem squared_spec {a : naturals.Natural} {count precision : Usize} {size : �
       nlinarith
 
 /-- The exponential of a fraction up to 2^16, in units of 15 limbs. -/
-theorem exponential_spec {x : enclosures.Fraction} {l : ℕ} {size : Usize}
+theorem exponential_spec {x : math.enclosures.Fraction} {l : ℕ} {size : Usize}
     (hx : Fraction.Ok l x) (hl : l ≤ 8000) (hs : size.val ≤ 1537)
     (h15 : Fraction.value x ≤ 2 ^ 16)
     (hexp : Real.exp (Fraction.value x) ≤ (base : ℝ) ^ size.val) :
-    enclosures.exponential x size ⦃ r => LimbsWithin (size.val + 16) r ∧
+    math.enclosures.exponential x size ⦃ r => LimbsWithin (size.val + 16) r ∧
       Under (2 ^ 25) (Natural.value r) ((base : ℝ) ^ 15 * Real.exp (Fraction.value x)) ⦄ := by
   have hu := usize_large
   have h0 := Fraction.nonneg x
-  unfold enclosures.exponential
+  unfold math.enclosures.exponential
   step as ⟨p, hp⟩
   step as ⟨i, hi⟩
   step as ⟨h, hh⟩

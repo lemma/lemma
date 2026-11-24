@@ -1,7 +1,7 @@
 import Proofs.ApproximatePowers
 import Proofs.ApproximateRoots
 
-/-! The trigonometric enclosures of `core/src/enclosures.rs`: pi, arctangents, arccosines, and
+/-! The trigonometric enclosures of `core/src/math/enclosures.rs`: pi, arctangents, arccosines, and
 the reduction of angles. -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
@@ -31,7 +31,7 @@ theorem difference_near {a b : ℕ} {x e g : ℝ} (h : |(a : ℝ) - b - x| ≤ e
     rw [Nat.sub_eq_zero_of_le hab, Nat.cast_zero]
     constructor <;> linarith
 
-theorem sized_of_near {a : naturals.Natural} {k : ℕ} {x c e : ℝ} (ha : Natural.Wf a)
+theorem sized_of_near {a : math.naturals.Natural} {k : ℕ} {x c e : ℝ} (ha : Natural.Wf a)
     (h : |(Natural.value a : ℝ) - (base : ℝ) ^ k * x| ≤ e) (hx : x ≤ c) (he : 0 ≤ e)
     (hc : c + e < base) : LimbsWithin (k + 1) a := by
   have hp := base_pow_one_le k
@@ -40,11 +40,11 @@ theorem sized_of_near {a : naturals.Natural} {k : ℕ} {x c e : ℝ} (ha : Natur
   have h2 : (base : ℝ) ^ k * x ≤ (base : ℝ) ^ k * c := by gcongr
   nlinarith
 
-theorem scaled_spec {a b : naturals.Natural} {k : ℕ} {precision : Usize} (ha : LimbsWithin k a)
+theorem scaled_spec {a b : math.naturals.Natural} {k : ℕ} {precision : Usize} (ha : LimbsWithin k a)
     (hb : Natural.Wf b) (h0 : 0 < Natural.value b) (h : k + precision.val ≤ 60000) :
-    enclosures.scaled a b precision ⦃ r => LimbsWithin (k + precision.val + 1) r ∧
+    math.enclosures.scaled a b precision ⦃ r => LimbsWithin (k + precision.val + 1) r ∧
       Natural.value r = Natural.value a * base ^ precision.val / Natural.value b ⦄ := by
-  unfold enclosures.scaled
+  unfold math.enclosures.scaled
   step as ⟨u, hu, huv⟩
   step with multiply_sized ha (LimbsWithin.unit hu huv) (by omega) as ⟨n, hn, hnv⟩
   step with divide_sized hn hb h0 (by omega) as ⟨d, hd, _, hdv, _⟩
@@ -56,14 +56,14 @@ theorem scaled_under (a b k : ℕ) (hb : 0 < b) :
   have e : ((a * base ^ k : ℕ) : ℝ) / b = (base : ℝ) ^ k * ((a : ℝ) / b) := by push_cast; ring
   rwa [e] at h
 
-theorem shortened_spec {a b : naturals.Natural} {k : ℕ} {precision : Usize}
+theorem shortened_spec {a b : math.naturals.Natural} {k : ℕ} {precision : Usize}
     (ha : LimbsWithin k a) (hb : LimbsWithin k b) (h0 : 0 < Natural.value b)
     (h : k + precision.val ≤ 50000) :
-    enclosures.shortened a b precision ⦃ r => Fraction.Ok (k + precision.val + 1) r ∧
+    math.enclosures.shortened a b precision ⦃ r => Fraction.Ok (k + precision.val + 1) r ∧
       Fraction.value r ≤ (Natural.value a : ℝ) / Natural.value b ∧
       (base : ℝ) ^ precision.val * ((Natural.value a : ℝ) / Natural.value b) ≤
         (base : ℝ) ^ precision.val * Fraction.value r + 1 ⦄ := by
-  unfold enclosures.shortened
+  unfold math.enclosures.shortened
   step as ⟨c, hc⟩
   split_ifs with hle
   · step as ⟨a', ha'⟩
@@ -87,8 +87,8 @@ theorem shortened_spec {a b : naturals.Natural} {k : ℕ} {precision : Usize}
       exact hs.near
 
 theorem inverse_spec (n : U32) (hn : 0 < n.val) :
-    enclosures.inverse n ⦃ r => Fraction.Ok 1 r ∧ Fraction.value r = 1 / n.val ⦄ := by
-  unfold enclosures.inverse
+    math.enclosures.inverse n ⦃ r => Fraction.Ok 1 r ∧ Fraction.value r = 1 / n.val ⦄ := by
+  unfold math.enclosures.inverse
   step as ⟨o, ho, hov⟩
   step as ⟨s, hs, hsv⟩
   refine ⟨⟨LimbsWithin.small ho (by rw [hov]; decide), LimbsWithin.small hs ?_, ?_⟩, ?_⟩
@@ -99,10 +99,10 @@ theorem inverse_spec (n : U32) (hn : 0 < n.val) :
 /-! ### Pi -/
 
 theorem half_pi_spec {precision : Usize} (hk : precision.val ≤ 4096) (h0 : 0 < precision.val) :
-    enclosures.half_pi precision ⦃ r => LimbsWithin (precision.val + 1) r ∧
+    math.enclosures.half_pi precision ⦃ r => LimbsWithin (precision.val + 1) r ∧
       |(Natural.value r : ℝ) - (base : ℝ) ^ precision.val * (Real.pi / 2)| ≤ 2 ^ 21 ⦄ := by
   have hu := usize_large
-  unfold enclosures.half_pi
+  unfold math.enclosures.half_pi
   step with inverse_spec 5#u32 (by decide) as ⟨f, hf, hfv⟩
   step with arctangent_series_spec hf hk (by omega) (by rw [hfv]; norm_num) as ⟨a, ha, hae⟩
   step with inverse_spec 239#u32 (by decide) as ⟨g, hg, hgv⟩
@@ -140,13 +140,13 @@ theorem arctan_le_two (x : ℝ) : Real.arctan x ≤ 2 := by
   linarith [Real.arctan_lt_pi_div_two x, Real.pi_le_four]
 
 /-- The arctangent of a shortened quotient. -/
-theorem arctangent_shortened_spec {a b : naturals.Natural} {k : ℕ} {precision : Usize}
+theorem arctangent_shortened_spec {a b : math.naturals.Natural} {k : ℕ} {precision : Usize}
     (ha : LimbsWithin k a) (hb : LimbsWithin k b) (h0 : 0 < Natural.value b)
     (hk : k ≤ 4000) (hp : precision.val ≤ 4096)
     (h1 : (Natural.value a : ℝ) / Natural.value b ≤ 1 / 2) :
     (do
-      let f ← enclosures.shortened a b precision
-      enclosures.arctangent_series f precision) ⦃ r => Natural.Wf r ∧
+      let f ← math.enclosures.shortened a b precision
+      math.enclosures.arctangent_series f precision) ⦃ r => Natural.Wf r ∧
       |(Natural.value r : ℝ) - (base : ℝ) ^ precision.val *
         Real.arctan ((Natural.value a : ℝ) / Natural.value b)| ≤ 2 ^ 18 ⦄ := by
   step with shortened_spec ha hb h0 (precision := precision) (by omega) as ⟨f, hf, hfle, hfn⟩
@@ -161,15 +161,15 @@ theorem arctangent_shortened_spec {a b : naturals.Natural} {k : ℕ} {precision 
   rw [abs_le] at hre ⊢
   constructor <;> linarith [hre.1, hre.2, hl2.1, hl2.2]
 
-theorem arctangent_upper_spec {a b : naturals.Natural} {k : ℕ} {precision : Usize}
+theorem arctangent_upper_spec {a b : math.naturals.Natural} {k : ℕ} {precision : Usize}
     (ha : LimbsWithin k a) (hb : LimbsWithin k b) (h0 : 0 < Natural.value b)
     (hk : k ≤ 3000) (hp : precision.val ≤ 4096) (hab : Natural.value a ≤ Natural.value b)
     (h2 : Natural.value b ≤ 2 * Natural.value a) :
-    enclosures.arctangent_upper a b precision ⦃ r => LimbsWithin (precision.val + 1) r ∧
+    math.enclosures.arctangent_upper a b precision ⦃ r => LimbsWithin (precision.val + 1) r ∧
       |(Natural.value r : ℝ) - (base : ℝ) ^ precision.val *
         Real.arctan ((Natural.value a : ℝ) / Natural.value b)| ≤ 2 ^ 19 ⦄ := by
   have hu := usize_large
-  unfold enclosures.arctangent_upper
+  unfold math.enclosures.arctangent_upper
   step with double_sized ha (by omega) as ⟨n, hn, hnv⟩
   step with difference_spec hn.wf hb.wf as ⟨m, hm, hmv⟩
   step with double_sized hb (by omega) as ⟨d, hd, hdv⟩
@@ -217,13 +217,13 @@ theorem arctangent_upper_spec {a b : naturals.Natural} {k : ℕ} {precision : Us
   exact ⟨sized_of_near hr.wf hres (arctan_le_two _) (by norm_num) (by rw [base_eq]; norm_num),
     hres⟩
 
-theorem arctangent_unit_spec {a b : naturals.Natural} {k : ℕ} {precision : Usize}
+theorem arctangent_unit_spec {a b : math.naturals.Natural} {k : ℕ} {precision : Usize}
     (ha : LimbsWithin k a) (hb : LimbsWithin k b) (h0 : 0 < Natural.value b)
     (hk : k ≤ 3000) (hp : precision.val ≤ 4096) (hab : Natural.value a ≤ Natural.value b) :
-    enclosures.arctangent_unit a b precision ⦃ r => LimbsWithin (precision.val + 1) r ∧
+    math.enclosures.arctangent_unit a b precision ⦃ r => LimbsWithin (precision.val + 1) r ∧
       |(Natural.value r : ℝ) - (base : ℝ) ^ precision.val *
         Real.arctan ((Natural.value a : ℝ) / Natural.value b)| ≤ 2 ^ 19 ⦄ := by
-  unfold enclosures.arctangent_unit
+  unfold math.enclosures.arctangent_unit
   step with double_sized ha (by omega) as ⟨n, hn, hnv⟩
   step with at_most_spec hn.wf hb.wf as ⟨c, hc⟩
   split_ifs with h
@@ -243,13 +243,13 @@ theorem arctangent_unit_spec {a b : naturals.Natural} {k : ℕ} {precision : Usi
     have : ¬ Natural.value n ≤ Natural.value b := fun hle => h (hc.mpr hle)
     omega
 
-theorem arctangent_spec {a b : naturals.Natural} {k : ℕ} {precision : Usize}
+theorem arctangent_spec {a b : math.naturals.Natural} {k : ℕ} {precision : Usize}
     (ha : LimbsWithin k a) (hb : LimbsWithin k b) (h0 : 0 < Natural.value b)
     (hk : k ≤ 3000) (hp : precision.val ≤ 4096) (hp0 : 0 < precision.val) :
-    enclosures.arctangent a b precision ⦃ r => LimbsWithin (precision.val + 1) r ∧
+    math.enclosures.arctangent a b precision ⦃ r => LimbsWithin (precision.val + 1) r ∧
       |(Natural.value r : ℝ) - (base : ℝ) ^ precision.val *
         Real.arctan ((Natural.value a : ℝ) / Natural.value b)| ≤ 2 ^ 22 ⦄ := by
-  unfold enclosures.arctangent
+  unfold math.enclosures.arctangent
   step with at_most_spec ha.wf hb.wf as ⟨c, hc⟩
   split_ifs with h
   · refine spec_mono (arctangent_unit_spec ha hb h0 hk hp (hc.mp h)) fun r hr => ?_
@@ -304,14 +304,14 @@ theorem sqrt_near {n : ℕ} {y : ℝ} (h : Under 1 n y) : |((Nat.sqrt n : ℕ) :
   rw [abs_le]
   constructor <;> linarith
 
-theorem arccosine_spec {a b : naturals.Natural} {k : ℕ} {precision : Usize}
+theorem arccosine_spec {a b : math.naturals.Natural} {k : ℕ} {precision : Usize}
     (ha : LimbsWithin k a) (hb : LimbsWithin k b) (h0 : 0 < Natural.value b)
     (hk : k ≤ 1024) (hp : precision.val ≤ 1000) (hab : Natural.value a ≤ Natural.value b) :
-    enclosures.arccosine a b precision ⦃ r => LimbsWithin (precision.val + 1) r ∧
+    math.enclosures.arccosine a b precision ⦃ r => LimbsWithin (precision.val + 1) r ∧
       |(Natural.value r : ℝ) - (base : ℝ) ^ precision.val *
         Real.arccos ((Natural.value a : ℝ) / Natural.value b)| ≤ 2 ^ 21 ⦄ := by
   have hu := usize_large
-  unfold enclosures.arccosine
+  unfold math.enclosures.arccosine
   step with difference_spec hb.wf ha.wf as ⟨n, hn, hnv⟩
   step with add_sized hb ha (by omega) as ⟨d, hd, hdv⟩
   step as ⟨i, hi⟩

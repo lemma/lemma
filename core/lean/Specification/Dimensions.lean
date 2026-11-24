@@ -6,7 +6,7 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Specification
 
-open answers programs planning
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout
 
 /-- The value is a measure of the family, or a range with an end that is one. -/
 inductive HasFamily : Val → Usize → Prop

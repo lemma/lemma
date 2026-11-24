@@ -1,6 +1,6 @@
 import Proofs.CalendarDates
 
-/-! Months and calendar ranges (`core/src/calendar.rs`). -/
+/-! Months and calendar ranges (`core/src/math/calendar.rs`). -/
 
 open Aeneas Aeneas.Std Result WP
 
@@ -71,10 +71,10 @@ theorem plusMonths_out {c : CivilDate} {n : Int}
 @[step]
 theorem clamped_day_spec (target rest : I64) (h : 0 ≤ target.val) (h' : target.val < 200000)
     (hr : 0 ≤ rest.val) :
-    calendar.clamped_day target rest ⦃ r => r.val = clamped target.val rest.val ⦄ := by
+    math.calendar.clamped_day target rest ⦃ r => r.val = clamped target.val rest.val ⦄ := by
   have := monthStart_bounds h
   have := lengthOf_bounds target.val
-  unfold calendar.clamped_day clamped
+  unfold math.calendar.clamped_day clamped
   step as ⟨s, hs⟩
   step as ⟨l, hl⟩
   step as ⟨l', hl'⟩
@@ -86,10 +86,10 @@ theorem clamped_day_spec (target rest : I64) (h : 0 ≤ target.val) (h' : target
 @[step]
 theorem moved_day_spec (m : Int) (day n : I64) (hm : 0 ≤ m) (hd : InMonth m day.val)
     (hv : day.val < days) (h0 : 0 ≤ m + n.val) (h1 : m + n.val < 119988) :
-    calendar.moved_day day n ⦃ r => r.val = clamped (m + n.val) (day.val - monthStart m) ⦄ := by
+    math.calendar.moved_day day n ⦃ r => r.val = clamped (m + n.val) (day.val - monthStart m) ⦄ := by
   have hb := (hd.bounds hm).1
   unfold days at hv
-  unfold calendar.moved_day
+  unfold math.calendar.moved_day
   step as ⟨k, hk0, hk1, hk⟩
   have hkm := hk.unique hk0 hm hd
   have := monthStart_nonneg hm
@@ -102,28 +102,28 @@ theorem moved_day_spec (m : Int) (day n : I64) (hm : 0 ≤ m) (hd : InMonth m da
   rw [hx, hr, ht, hs, hkm]
 
 /-- A date moved by months keeps its form, offset and time of day. -/
-structure Moved (d s : calendar.Date) (m n : Int) : Prop where
+structure Moved (d s : math.calendar.Date) (m n : Int) : Prop where
   valid : ValidDate s
   form : IsDay s ↔ IsDay d
   offset : offset s = offset d
   time : timeOf s = timeOf d
   day : dayOf s = clamped (m + n) (dayOf d - monthStart m)
 
-theorem Moved.inMonth {d s : calendar.Date} {m n : Int} (h : Moved d s m n)
+theorem Moved.inMonth {d s : math.calendar.Date} {m n : Int} (h : Moved d s m n)
     (hd : InMonth m (dayOf d)) (h0 : 0 ≤ m + n) : InMonth (m + n) (dayOf s) := by
   rw [h.day]
   exact clamped_inMonth h0 (by have := hd.1; omega)
 
 @[step]
-theorem moved_spec (m : Int) (d : calendar.Date) (n : I64) (hm : 0 ≤ m) (hd : ValidDate d)
+theorem moved_spec (m : Int) (d : math.calendar.Date) (n : I64) (hm : 0 ≤ m) (hd : ValidDate d)
     (hi : InMonth m (dayOf d)) (h0 : 0 ≤ m + n.val) (h1 : m + n.val < 119988) :
-    calendar.moved d n ⦃ s => Moved d s m n.val ⦄ := by
+    math.calendar.moved d n ⦃ s => Moved d s m n.val ⦄ := by
   have hday := hd.day
   have hr := hi.1
   have hc := ((clamped_inMonth (r := dayOf d - monthStart m) h0 (by omega)).bounds h0)
   have hc' := hc.2.mpr h1
   have hl := hd.low
-  unfold calendar.moved
+  unfold math.calendar.moved
   cases d with
   | Day day o =>
     have he : dayOf (.Day day o) = day.val := by unfold dayOf; rw [wall_day]; omega
@@ -161,16 +161,16 @@ theorem moved_spec (m : Int) (d : calendar.Date) (n : I64) (hm : 0 ≤ m) (hd : 
     · rw [he', hrv, he, ← hq]
 
 /-- `shift_months`, for the month `m` that the date is in. -/
-theorem shift_months_in (m : Int) (d : calendar.Date) (n : I64) (hm : 0 ≤ m) (hd : ValidDate d)
+theorem shift_months_in (m : Int) (d : math.calendar.Date) (n : I64) (hm : 0 ≤ m) (hd : ValidDate d)
     (hi : InMonth m (dayOf d)) :
-    calendar.shift_months d n ⦃ r =>
+    math.calendar.shift_months d n ⦃ r =>
       match r with
       | some s => 0 ≤ m + n.val ∧ m + n.val < 119988 ∧ Moved d s m n.val
       | none => ¬ (0 ≤ m + n.val ∧ m + n.val < 119988) ⦄ := by
   have hday := hd.day
   have hb := (hi.bounds hm).2.mp hday.2
   unfold days at hday
-  unfold calendar.shift_months
+  unfold math.calendar.shift_months
   step as ⟨x, hx⟩
   step as ⟨k, hk0, hk1, hk⟩
   rw [hx] at hk
@@ -188,8 +188,8 @@ theorem shift_months_in (m : Int) (d : calendar.Date) (n : I64) (hm : 0 ≤ m) (
 month at most, with its form, offset and time of day. It is refused exactly when that day is
 not representable. -/
 @[step]
-theorem shift_months_spec (d : calendar.Date) (n : I64) (hd : ValidDate d) :
-    calendar.shift_months d n ⦃ r => ∀ c, IsCivil (dayOf d) c →
+theorem shift_months_spec (d : math.calendar.Date) (n : I64) (hd : ValidDate d) :
+    math.calendar.shift_months d n ⦃ r => ∀ c, IsCivil (dayOf d) c →
       match r with
       | some s => ValidDate s ∧ IsCivil (dayOf s) (c.plusMonths n.val) ∧
           (IsDay s ↔ IsDay d) ∧ offset s = offset d ∧ timeOf s = timeOf d
@@ -208,9 +208,9 @@ theorem shift_months_spec (d : calendar.Date) (n : I64) (hd : ValidDate d) :
   | none => exact plusMonths_out hr
 
 /-- `shift_months` accepts exactly the months that stay in the years 0001 to 9999. -/
-theorem shift_months_accepts (d : calendar.Date) (n : I64) (hd : ValidDate d) {c : CivilDate}
+theorem shift_months_accepts (d : math.calendar.Date) (n : I64) (hd : ValidDate d) {c : CivilDate}
     (hc : IsCivil (dayOf d) c) :
-    (∃ s, calendar.shift_months d n = ok (some s)) ↔
+    (∃ s, math.calendar.shift_months d n = ok (some s)) ↔
       -(12 * ((c.year : Int) - 1) + (c.month - 1)) ≤ n.val ∧
         n.val < 119988 - (12 * ((c.year : Int) - 1) + (c.month - 1)) := by
   obtain ⟨hi, hm, -⟩ := hc.inMonth
@@ -227,9 +227,9 @@ theorem shift_months_accepts (d : calendar.Date) (n : I64) (hd : ValidDate d) {c
     exact hrv (by omega)
 
 /-- What `shift_months` returns, for the month that the date is in. -/
-theorem shift_months_some {d s : calendar.Date} {n : I64} {m : Int} (hm : 0 ≤ m)
+theorem shift_months_some {d s : math.calendar.Date} {n : I64} {m : Int} (hm : 0 ≤ m)
     (hd : ValidDate d) (hi : InMonth m (dayOf d))
-    (h : calendar.shift_months d n = ok (some s)) :
+    (h : math.calendar.shift_months d n = ok (some s)) :
     0 ≤ m + n.val ∧ m + n.val < 119988 ∧ Moved d s m n.val := by
   obtain ⟨r, hr, hp⟩ := spec_imp_exists (shift_months_in m d n hm hd hi)
   rw [h, ok.injEq] at hr
@@ -237,14 +237,14 @@ theorem shift_months_some {d s : calendar.Date} {n : I64} {m : Int} (hm : 0 ≤ 
   exact hp
 
 /-- Days order dates of one offset. -/
-theorem instant_lt {s t : calendar.Date} (ho : offset s = offset t) (h : dayOf s < dayOf t) :
+theorem instant_lt {s t : math.calendar.Date} (ho : offset s = offset t) (h : dayOf s < dayOf t) :
     instant s < instant t := by
   unfold instant dayOf at *
   omega
 
 /-- More months are a later instant. -/
-theorem shift_months_lt {d s t : calendar.Date} {m n : I64} (hd : ValidDate d)
-    (hs : calendar.shift_months d m = ok (some s)) (ht : calendar.shift_months d n = ok (some t))
+theorem shift_months_lt {d s t : math.calendar.Date} {m n : I64} (hd : ValidDate d)
+    (hs : math.calendar.shift_months d m = ok (some s)) (ht : math.calendar.shift_months d n = ok (some t))
     (h : m.val < n.val) : instant s < instant t := by
   obtain ⟨c, hc, -⟩ := hd.civil
   obtain ⟨hi, hm, -⟩ := hc.inMonth
@@ -254,8 +254,8 @@ theorem shift_months_lt {d s t : calendar.Date} {m n : I64} (hd : ValidDate d)
     ((hs.inMonth hi hs0).lt (ht.inMonth hi ht0) hs0 (by omega))
 
 /-- Moving by months is monotone. -/
-theorem shift_months_mono {d s t : calendar.Date} {m n : I64} (hd : ValidDate d)
-    (hs : calendar.shift_months d m = ok (some s)) (ht : calendar.shift_months d n = ok (some t))
+theorem shift_months_mono {d s t : math.calendar.Date} {m n : I64} (hd : ValidDate d)
+    (hs : math.calendar.shift_months d m = ok (some s)) (ht : math.calendar.shift_months d n = ok (some t))
     (h : m.val ≤ n.val) : instant s ≤ instant t := by
   rcases eq_or_lt_of_le h with he | hl
   · rw [(val_inj m n).mpr he, ht, ok.injEq, Option.some.injEq] at hs
@@ -263,8 +263,8 @@ theorem shift_months_mono {d s t : calendar.Date} {m n : I64} (hd : ValidDate d)
   · exact (shift_months_lt hd hs ht hl).le
 
 /-- A date moved by no months is the same date. -/
-theorem shift_months_zero (d : calendar.Date) (hd : ValidDate d) :
-    calendar.shift_months d 0#i64 = ok (some d) := by
+theorem shift_months_zero (d : math.calendar.Date) (hd : ValidDate d) :
+    math.calendar.shift_months d 0#i64 = ok (some d) := by
   obtain ⟨c, hc, -⟩ := hd.civil
   obtain ⟨hi, hm, hm'⟩ := hc.inMonth
   obtain ⟨r, hr, hp⟩ := spec_imp_exists (shift_months_in c.months d 0#i64 hm hd hi)
@@ -284,8 +284,8 @@ theorem shift_months_zero (d : calendar.Date) (hd : ValidDate d) :
 /-! ## Whole months between dates -/
 
 @[step]
-theorem local_in_spec (d : calendar.Date) (o : I64) (hd : ValidDate d) (ho : ValidOffset o.val) :
-    calendar.local_in d o ⦃ r =>
+theorem local_in_spec (d : math.calendar.Date) (o : I64) (hd : ValidDate d) (ho : ValidOffset o.val) :
+    math.calendar.local_in d o ⦃ r =>
       r.val = min (instant d + o.val * 60000000) (315537897600000000 - 1) ⦄ := by
   have h1 := hd.low
   have h2 := hd.high
@@ -294,7 +294,7 @@ theorem local_in_spec (d : calendar.Date) (o : I64) (hd : ValidDate d) (ho : Val
   unfold ValidOffset at *
   have : -86400000000 < instant d ∧ instant d < 400000000000000000 := by
     unfold instant; omega
-  unfold calendar.local_in
+  unfold math.calendar.local_in
   step as ⟨i, hi⟩
   step as ⟨x, hx⟩
   rw [MINUTE_val] at hx
@@ -305,13 +305,13 @@ theorem local_in_spec (d : calendar.Date) (o : I64) (hd : ValidDate d) (ho : Val
   rw [hr, hy, hz, hi, hx]
 
 /-- The whole months from a date to a later microsecond in its offset. -/
-theorem span_until_spec (m k : Int) (d : calendar.Date) (limit : I64) (hm : 0 ≤ m) (hk : 0 ≤ k)
+theorem span_until_spec (m k : Int) (d : math.calendar.Date) (limit : I64) (hm : 0 ≤ m) (hk : 0 ≤ k)
     (hd : ValidDate d) (hi : InMonth m (dayOf d)) (hl : wall d ≤ limit.val)
     (hl' : limit.val < 315537897600000000) (hki : InMonth k (limit.val / 86400000000)) :
-    calendar.span_until d limit ⦃ n => 0 ≤ n.val ∧ n.val ≤ k - m ∧
+    math.calendar.span_until d limit ⦃ n => 0 ≤ n.val ∧ n.val ≤ k - m ∧
       (n.val = k - m ∨ n.val = k - m - 1) ∧
-      (∃ s, calendar.shift_months d n = ok (some s) ∧ wall s ≤ limit.val) ∧
-      (n.val = k - m ∨ ∃ g s, calendar.shift_months d g = ok (some s) ∧ g.val = k - m ∧
+      (∃ s, math.calendar.shift_months d n = ok (some s) ∧ wall s ≤ limit.val) ∧
+      (n.val = k - m ∨ ∃ g s, math.calendar.shift_months d g = ok (some s) ∧ g.val = k - m ∧
         limit.val < wall s) ⦄ := by
   have h0 := hd.low
   have hday := hd.day
@@ -319,7 +319,7 @@ theorem span_until_spec (m k : Int) (d : calendar.Date) (limit : I64) (hm : 0 �
   have hb := (hi.bounds hm).2.mp hd.day.2
   have hkb := (hki.bounds hk).2.mp (by unfold days; omega)
   have hmk : m ≤ k := hi.le hki hk (by unfold dayOf; omega)
-  unfold calendar.span_until calendar.span_by_guess
+  unfold math.calendar.span_until math.calendar.span_by_guess
   step with div_spec as ⟨q, hq⟩
   rw [DAY_val] at hq
   step as ⟨kr, hkr0, hkr1, hkr⟩
@@ -337,7 +337,7 @@ theorem span_until_spec (m k : Int) (d : calendar.Date) (limit : I64) (hm : 0 �
   | none => exact (hsv (by omega)).elim
   | some s =>
     obtain ⟨-, -, hmv⟩ := hsv
-    have hmoved : calendar.moved d g = ok s := by
+    have hmoved : math.calendar.moved d g = ok s := by
       obtain ⟨s', hs', hsm⟩ := spec_imp_exists
         (moved_spec m d g hm hd hi (by omega) (by omega))
       rw [hs', date_ext (hsm.form.trans hmv.form.symm) ?_ (hsm.offset.trans hmv.offset.symm)]
@@ -372,18 +372,18 @@ theorem span_until_spec (m k : Int) (d : calendar.Date) (limit : I64) (hm : 0 �
 /-- The whole months from one date to another that is not before it: the greatest number of
 months by which the first is still at or before the other, among the representable dates. -/
 @[step]
-theorem span_months_spec (a b : calendar.Date) (ha : ValidDate a) (hb : ValidDate b)
+theorem span_months_spec (a b : math.calendar.Date) (ha : ValidDate a) (hb : ValidDate b)
     (h : AtOrBefore a b) :
-    calendar.span_months a b ⦃ n => 0 ≤ n.val ∧
-      (∃ s, calendar.shift_months a n = ok (some s) ∧ AtOrBefore s b) ∧
-      ∀ m s, calendar.shift_months a m = ok (some s) → AtOrBefore s b → m.val ≤ n.val ⦄ := by
+    math.calendar.span_months a b ⦃ n => 0 ≤ n.val ∧
+      (∃ s, math.calendar.shift_months a n = ok (some s) ∧ AtOrBefore s b) ∧
+      ∀ m s, math.calendar.shift_months a m = ok (some s) → AtOrBefore s b → m.val ≤ n.val ⦄ := by
   rw [atOrBefore_iff ha hb] at h
   obtain ⟨c, hc, -⟩ := ha.civil
   obtain ⟨hi, hm, -⟩ := hc.inMonth
   have hah := ha.high
   have hal := ha.low
   unfold days at hah
-  unfold calendar.span_months
+  unfold math.calendar.span_months
   step as ⟨o, ho⟩
   step with local_in_spec b o hb (by rw [ho]; exact ha.offset) as ⟨limit, hlimit⟩
   rw [ho] at hlimit
@@ -428,11 +428,11 @@ theorem dayOf_day (n o : I64) : dayOf (.Day n o) = n.val := by
 
 @[step]
 theorem days_between_spec (low high o : I64) :
-    calendar.days_between low high o ⦃ r =>
+    math.calendar.days_between low high o ⦃ r =>
       match r with
       | some r => r = ⟨.Day low o, .Day high o⟩ ∧ high.val < days
       | none => ¬ high.val < days ⦄ := by
-  unfold calendar.days_between
+  unfold math.calendar.days_between
   split_ifs with h
   · simp only [spec_ok]
     refine ⟨trivial, ?_⟩
@@ -443,7 +443,7 @@ theorem days_between_spec (low high o : I64) :
     scalar_tac
 
 /-- A range of the days between two day numbers holds the dates of those days. -/
-theorem day_range {d : calendar.Date} {low high o : I64} (hd : ValidDate d)
+theorem day_range {d : math.calendar.Date} {low high o : I64} (hd : ValidDate d)
     (ho : o.val = offset d) (h0 : 0 ≤ low.val) (hl : low.val ≤ dayOf d)
     (hh : dayOf d < high.val) (hv : high.val < days) :
     ValidDate (.Day low o) ∧ ValidDate (.Day high o) ∧ instant (.Day low o) ≤ instant d ∧
@@ -454,17 +454,17 @@ theorem day_range {d : calendar.Date} {low high o : I64} (hd : ValidDate d)
     simp only [instant, wall_day, offset_day, ho] <;> unfold dayOf at hl hh <;> omega
 
 /-- The range of whole months that a date is in. -/
-theorem months_between_spec (d : calendar.Date) (low high o : I64) (hd : ValidDate d)
+theorem months_between_spec (d : math.calendar.Date) (low high o : I64) (hd : ValidDate d)
     (ho : o.val = offset d) (h0 : 0 ≤ low.val) (hh : high.val ≤ 200000)
     (hl : monthStart low.val ≤ dayOf d) (hd' : dayOf d < monthStart high.val)
     (hlh : low.val < high.val) :
-    calendar.months_between low high o ⦃ r =>
+    math.calendar.months_between low high o ⦃ r =>
       match r with
       | some r => RangeOf r d (civilAt low.val 0) (civilAt high.val 0)
       | none => ¬ high.val < 119988 ⦄ := by
   have hday := hd.day
   have hlast := monthStart_last
-  unfold calendar.months_between
+  unfold math.calendar.months_between
   step as ⟨s, hs⟩
   step as ⟨t, ht⟩
   step as ⟨r, hr⟩
@@ -495,8 +495,8 @@ theorem months_between_spec (d : calendar.Date) (low high o : I64) (hd : ValidDa
 /-- The calendar year of a date: from its first day to the first day of the next, in the
 date's offset. It is refused exactly when the next year is not representable. -/
 @[step]
-theorem calendar_year_spec (d : calendar.Date) (hd : ValidDate d) :
-    calendar.calendar_year d ⦃ r => ∀ c, IsCivil (dayOf d) c →
+theorem calendar_year_spec (d : math.calendar.Date) (hd : ValidDate d) :
+    math.calendar.calendar_year d ⦃ r => ∀ c, IsCivil (dayOf d) c →
       match r with
       | some r => RangeOf r d ⟨c.year, 1, 1⟩ ⟨c.year + 1, 1, 1⟩
       | none => c.year = 9999 ⦄ := by
@@ -506,7 +506,7 @@ theorem calendar_year_spec (d : calendar.Date) (hd : ValidDate d) :
   obtain ⟨hi, hm, hm'⟩ := hc.inMonth
   have hmon := hc.1.month
   have hy := hc.1.year
-  unfold calendar.calendar_year
+  unfold math.calendar.calendar_year
   step as ⟨x, hx⟩
   step as ⟨k, hk0, hk1, hk⟩
   rw [hx] at hk
@@ -539,8 +539,8 @@ theorem calendar_year_spec (d : calendar.Date) (hd : ValidDate d) :
 /-- The calendar month of a date: from its first day to the first day of the next, in the
 date's offset. It is refused exactly when the next month is not representable. -/
 @[step]
-theorem calendar_month_spec (d : calendar.Date) (hd : ValidDate d) :
-    calendar.calendar_month d ⦃ r => ∀ c, IsCivil (dayOf d) c →
+theorem calendar_month_spec (d : math.calendar.Date) (hd : ValidDate d) :
+    math.calendar.calendar_month d ⦃ r => ∀ c, IsCivil (dayOf d) c →
       match r with
       | some r => RangeOf r d ⟨c.year, c.month, 1⟩ c.nextMonth
       | none => c.year = 9999 ∧ c.month = 12 ⦄ := by
@@ -550,7 +550,7 @@ theorem calendar_month_spec (d : calendar.Date) (hd : ValidDate d) :
   obtain ⟨hi, hm, hm'⟩ := hc.inMonth
   have hmon := hc.1.month
   have hy := hc.1.year
-  unfold calendar.calendar_month
+  unfold math.calendar.calendar_month
   step as ⟨x, hx⟩
   step as ⟨k, hk0, hk1, hk⟩
   rw [hx] at hk
@@ -580,15 +580,15 @@ theorem calendar_month_spec (d : calendar.Date) (hd : ValidDate d) :
 /-- The ISO 8601 week of a date: from the Monday at or before it to the Monday after, in the
 date's offset. It is refused exactly when no representable Monday is after the date. -/
 @[step]
-theorem calendar_week_spec (d : calendar.Date) (hd : ValidDate d) :
-    calendar.calendar_week d ⦃ r =>
+theorem calendar_week_spec (d : math.calendar.Date) (hd : ValidDate d) :
+    math.calendar.calendar_week d ⦃ r =>
       match r with
       | some r => OnMonday r.low (offset d) ∧ OnMonday r.high (offset d) ∧
           dayOf r.high = dayOf r.low + 7 ∧ instant r.low ≤ instant d ∧ instant d < instant r.high
       | none => ∀ e, OnMonday e (offset d) → instant e ≤ instant d ⦄ := by
   have hday := hd.day
   unfold days at hday
-  unfold calendar.calendar_week
+  unfold math.calendar.calendar_week
   step as ⟨x, hx⟩
   step with rem_spec as ⟨t, ht⟩
   step as ⟨low, hlow⟩

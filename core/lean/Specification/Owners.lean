@@ -6,7 +6,7 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Specification
 
-open answers programs planning
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout
 
 /-- The value is a measure with the owner, or a range with an end that is one. -/
 inductive HasOwner : Val → Option Usize → Prop

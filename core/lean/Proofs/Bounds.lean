@@ -7,7 +7,7 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Proofs
 
-open answers programs planning Specification
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout Specification
 
 section
 
@@ -57,7 +57,7 @@ theorem totals_within {number : Nat → Nat} (h : ∀ e : Usize, totalOf m frame
 /-! ## The rules -/
 
 /-- What the values of a term count for is at most what its rule gives. -/
-theorem flow_le (h : Filled p request frames entries) (hp : ∀ site, failing p site = none)
+theorem flow_le (h : Filled p request frames entries) (hp : Premises p)
     {number uses : Nat → Nat} (hnum : ∀ e : Usize, totalOf m frames e ≤ number e.val)
     (huse : ∀ w (e : Usize), totalOf (useWeight (analysisAt entries) w) frames e ≤ uses e.val)
     {e : Usize} {node : Node} (hn : p.terms.val[e.val]? = some node) {scope : Scope}
@@ -154,8 +154,8 @@ theorem flow_le (h : Filled p request frames entries) (hp : ∀ site, failing p 
     exact (total_end h hn ht).trans (hnum _)
   | _ => rw [ht] at hr; cases hr
 
-theorem length_rule_le (h : Filled p request frames entries) (hp : ∀ site, failing p site = none)
-    {rows : Nat} {owners : List intake.Owner} (ho : OwnersOk p rows request owners)
+theorem length_rule_le (h : Filled p request frames entries) (hp : Premises p)
+    {rows : Nat} {owners : List evaluation.intake.Owner} (ho : OwnersOk p rows request owners)
     {c : Specification.Counts}
     (hframes : ∀ s scope, p.scopes.val[s]? = some scope → framesAt frames s ≤ c.frames s)
     (hlen : ∀ e : Usize, totalOf (lengthWeight (analysisAt entries)) frames e ≤ c.lengths e.val)
@@ -207,7 +207,7 @@ theorem length_rule_le (h : Filled p request frames entries) (hp : ∀ site, fai
     rw [ht]
     simpa [lengthRule, ht] using hr
 
-theorem use_rule_le (h : Filled p request frames entries) (hp : ∀ site, failing p site = none)
+theorem use_rule_le (h : Filled p request frames entries) (hp : Premises p)
     {c : Specification.Counts}
     (huse : ∀ w (e : Usize), totalOf (useWeight (analysisAt entries) w) frames e ≤ c.uses e.val)
     (w : Usize) {e : Usize} {node : Node} (hn : p.terms.val[e.val]? = some node) {scope : Scope}
@@ -276,7 +276,7 @@ theorem total_none (h : Filled p request frames entries) {e : Usize}
   cases hn'
 
 /-- A number of every term, from one of the terms of the program. -/
-theorem ofTerm_le (h : Filled p request frames entries) (hp : ∀ site, failing p site = none)
+theorem ofTerm_le (h : Filled p request frames entries) (hp : Premises p)
     {g : Nat → Node → Scope → Nat} (hg : ∀ (e : Usize) node scope,
       p.terms.val[e.val]? = some node → p.scopes.val[node.scope.val]? = some scope →
       totalOf m frames e ≤ g e.val node scope) (e : Usize) :
@@ -294,8 +294,8 @@ theorem getD_le {t a : Nat} {r : Option Nat} (ha : t ≤ a) (hr : ∀ n, r = som
   | none => exact ha
   | some n => exact hr n rfl
 
-theorem CountsHold.pass (h : Filled p request frames entries) (hp : ∀ site, failing p site = none)
-    {rows : Nat} {owners : List intake.Owner} (ho : OwnersOk p rows request owners)
+theorem CountsHold.pass (h : Filled p request frames entries) (hp : Premises p)
+    {rows : Nat} {owners : List evaluation.intake.Owner} (ho : OwnersOk p rows request owners)
     {more : List Frame} (hx : Extended p request frames entries more) {c : Specification.Counts}
     (hc : CountsHold p frames entries more c) :
     CountsHold p frames entries more (Specification.pass p rows c) := by
@@ -326,8 +326,8 @@ theorem CountsHold.pass (h : Filled p request frames entries) (hp : ∀ site, fa
     · exact (use_limit h hn w).trans (Nat.mul_le_mul_right _ (hold _ _ hs))
     · exact getD_le (hc.uses w e) fun n hr => use_rule_le h hp hc.uses w hn hs hr
 
-theorem CountsHold.first (h : Filled p request frames entries) (hp : ∀ site, failing p site = none)
-    {rows : Nat} {owners : List intake.Owner} (ho : OwnersOk p rows request owners)
+theorem CountsHold.first (h : Filled p request frames entries) (hp : Premises p)
+    {rows : Nat} {owners : List evaluation.intake.Owner} (ho : OwnersOk p rows request owners)
     {more : List Frame} (hx : Extended p request frames entries more) {instances f : Nat → Nat}
     (hi : IsCount p rows instances) (hf : IsFrames p instances f) :
     CountsHold p frames entries more (firstCounts p f) := by
@@ -369,8 +369,8 @@ theorem CountsHold.first (h : Filled p request frames entries) (hp : ∀ site, f
         (use_limit h hn w).trans (Nat.mul_le_mul_right _ (hold _ _ hs))) e
 
 /-- No scope has more frames than are counted. -/
-theorem framesAt_counted (h : Filled p request frames entries) (hp : ∀ site, failing p site = none)
-    {rows : Nat} {owners : List intake.Owner} (ho : OwnersOk p rows request owners)
+theorem framesAt_counted (h : Filled p request frames entries) (hp : Premises p)
+    {rows : Nat} {owners : List evaluation.intake.Owner} (ho : OwnersOk p rows request owners)
     {more : List Frame} (hx : Extended p request frames entries more) {instances f : Nat → Nat}
     (hi : IsCount p rows instances) (hf : IsFrames p instances f) {s : Nat} {scope : Scope}
     (hs : p.scopes.val[s]? = some scope) : framesAt more s ≤ passedFrames p rows f s := by
@@ -387,8 +387,8 @@ theorem framesAt_counted (h : Filled p request frames entries) (hp : ∀ site, f
 /-! ## The bound -/
 
 /-- The frames of an evaluation, and their places, are no more than the bound. -/
-theorem places_bound (h : Filled p request frames entries) (hp : ∀ site, failing p site = none)
-    {rows : Nat} {owners : List intake.Owner} (ho : OwnersOk p rows request owners)
+theorem places_bound (h : Filled p request frames entries) (hp : Premises p)
+    {rows : Nat} {owners : List evaluation.intake.Owner} (ho : OwnersOk p rows request owners)
     {more : List Frame} (hx : Extended p request frames entries more) {n : Nat}
     (hn : IsBound p rows n) : (more.map fun frame => sizeOf p frame.scope.val + 1).sum ≤ n := by
   obtain ⟨instances, f, hi, hf, rfl⟩ := hn

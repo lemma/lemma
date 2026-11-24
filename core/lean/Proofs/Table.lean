@@ -1,13 +1,13 @@
 import Proofs.Analyses
 import Proofs.Slots
 
-/-! The table of frames and entries (`core/src/tables.rs`). -/
+/-! The table of frames and entries (`core/src/evaluation/table.rs`). -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-open answers programs planning tables Specification
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout evaluation.table Specification
 
 /-! ## Entries -/
 
@@ -85,15 +85,19 @@ theorem _root_.Lemma.Specification.Key.AtMost.refl (a : Key) : a.AtMost a := by 
 theorem _root_.Lemma.Specification.Key.AtMost.trans {a b c : Key} (h : a.AtMost b) (h' : b.AtMost c) : a.AtMost c := by
   unfold Key.AtMost at *; omega
 
-theorem keyAt_eq {p : Program} {frames : List Frame} {pl : Place} {f : Frame} {node : Node}
-    (hf : frames[pl.frame.val]? = some f) (hn : p.terms.val[pl.term.val]? = some node) :
-    keyAt p frames pl = keyOf node f := by
-  unfold keyAt; rw [hf, hn]
+/-- The key of the value of a parameter before its predicates. -/
+noncomputable abbrev rawKey (p : Program) (parameter : Parameter) (frame : Frame)
+    (place : Place) : Key :=
+  ⟨(levelAt p parameter.term).rank.val, frame.depth.val, 0, place.frame.val⟩
+
+theorem keyAt_eq {p : Program} {frames : List Frame} {pl : Place} {f : Frame}
+    (hf : frames[pl.frame.val]? = some f) : keyAt p frames pl = keyOf p pl.term f := by
+  unfold keyAt; rw [hf]
 
 theorem keyAt_extend {p : Program} {frames : List Frame} {pl : Place} (more : List Frame)
     (h : Valid p frames pl) : keyAt p (frames ++ more) pl = keyAt p frames pl := by
   obtain ⟨f, node, hf, hn, -⟩ := h
-  rw [keyAt_eq hf hn, keyAt_eq _ hn]
+  rw [keyAt_eq hf, keyAt_eq]
   rw [List.getElem?_append_left (List.getElem?_eq_some_iff.mp hf).1, hf]
 
 /-! ## Values (7.13) -/
@@ -286,7 +290,7 @@ theorem baseWithin_trans {a b c : Base} (h : BaseWithin a b) (h' : BaseWithin b 
     | range hf' ho' => exact .range (unitsFit_trans hf hf') (ownedWithin_trans ho ho')
 
 theorem _root_.Lemma.Specification.IndexIs.lift {p : Program} {frames : List Frame}
-    {x : answers.Index} {T T' : IndexType} (h : IndexIs p frames x T) (hs : IndexFits T T') :
+    {x : evaluation.values.Index} {T T' : IndexType} (h : IndexIs p frames x T) (hs : IndexFits T T') :
     IndexIs p frames x T' where
   length := h.length.trans hs.1
   rows e he := by
@@ -595,16 +599,16 @@ def Ruled (p : Program) (request : Request) (frames : List Frame) (entries : Lis
 made: of the parameters whose predicates are being read, of the list operators whose elements
 are, of an application and of rows. -/
 structure TableOk (p : Program) (layout : Layout) (request : Request)
-    (pending : List Place) (frames : List Frame)
+    (pending : List Place) (frames : List Frame) (bases : List Usize)
     (entries : List Entry) (slots : List (Option Usize)) : Prop where
   made : FramesOk p request frames
-  bases : BasesOk p frames
+  bases : BasesOk p frames bases
   length : slots.length = (frames.map fun frame => sizeOf p frame.scope.val).sum
   valid : ∀ e ∈ entries, Valid p frames e.place
   slot : ∀ (i : Nat) (e : Entry), entries[i]? = some e →
-    ∃ u : Usize, u.val = i ∧ slots[slotOf layout frames e.place]? = some (some u)
+    ∃ u : Usize, u.val = i ∧ slots[slotOf p layout frames e.place]? = some (some u)
   entry : ∀ (n : Nat) (u : Usize), slots[n]? = some (some u) →
-    ∃ e, entries[u.val]? = some e ∧ slotOf layout frames e.place = n
+    ∃ e, entries[u.val]? = some e ∧ slotOf p layout frames e.place = n
   wf : ∀ e ∈ entries, Wf (placesOf p frames) e.analysis
   typed : ∀ e ∈ entries, WellTyped p frames e.place e.analysis.outcome
   before : ∀ (i : Nat) (e : Entry), entries[i]? = some e → ∀ r ∈ e.reads.val, r.entry.val < i
@@ -615,21 +619,22 @@ structure TableOk (p : Program) (layout : Layout) (request : Request)
   born : Born p request frames entries
 
 /-- What is known of the program, the plan and the request. -/
-structure Setting (plan : Plan) (request : Request) (owners : List intake.Owner) : Prop where
+structure Setting (plan : Plan) (request : Request) (owners : List evaluation.intake.Owner) : Prop where
   size : Sized plan.program
-  premises : ∀ site, failing plan.program site = none
+  premises : Premises plan.program
   layout : IsLayout plan.program plan.layout
   bound : IsBound plan.program plan.limits.rows.val plan.bound.val
   small : plan.bound.val ≤ 1073741823
   instant : Calendar.ValidDate request.instant
   owners : OwnersOk plan.program plan.limits.rows.val request owners
 
-abbrev TableIs (plan : Plan) (request : Request) (pending : List Place) (t : tables.Table) :
+abbrev TableIs (plan : Plan) (request : Request) (pending : List Place) (t : evaluation.table.Table) :
     Prop :=
-  TableOk plan.program plan.layout request pending t.frames.val t.entries.val t.slots.val
+  TableOk plan.program plan.layout request pending t.frames.val t.bases.val t.entries.val
+    t.slots.val
 
-variable {plan : Plan} {request : Request} {owners : List intake.Owner} {pending : List Place}
-  {t : tables.Table}
+variable {plan : Plan} {request : Request} {owners : List evaluation.intake.Owner} {pending : List Place}
+  {t : evaluation.table.Table}
 
 theorem TableOk.unique (h : TableIs plan request pending t)
     {i j : Nat} {e e' : Entry}
@@ -667,35 +672,36 @@ theorem TableOk.agree (h : TableIs plan request pending t) :
 @[step]
 theorem slot_spec (hs : Setting plan request owners) (h : TableIs plan request pending t)
     {pl : Place} (hv : Valid plan.program t.frames.val pl) :
-    tables.slot plan.layout t pl ⦃ r => r.val = slotOf plan.layout t.frames.val pl ∧
+    evaluation.table.slot plan.layout t pl ⦃ r => r.val = slotOf plan.program plan.layout t.frames.val pl ∧
       r.val < t.slots.val.length ⦄ := by
-  unfold tables.slot
+  unfold evaluation.table.slot
   obtain ⟨f, k, hf, hk, hsl, hlt⟩ := slot_bounds hs.layout hv
-  have hb := slot_lt hs.layout h.bases hv
+  have hb := slot_lt hs.layout hv
   rw [← h.length] at hb
   have hcap := t.slots.property
   obtain ⟨hfl, hfe⟩ := List.getElem?_eq_some_iff.mp hf
   obtain ⟨hkl, hke⟩ := List.getElem?_eq_some_iff.mp hk
-  step as ⟨f', hf'⟩
+  have hbl : pl.frame.val < t.bases.val.length := by rw [h.bases.count]; exact hfl
+  step as ⟨b, hb'⟩
+  have hbe := h.bases.base pl.frame.val b (by rw [hb', List.getElem?_eq_getElem hbl])
   step as ⟨k', hk'⟩
-  rw [hfe] at hf'
   rw [hke] at hk'
-  subst hf' hk'
+  subst hk'
   step as ⟨r, hr⟩
-  exact ⟨by rw [hr, hsl], by rw [hr, ← hsl]; exact hb⟩
+  exact ⟨by rw [hr, hsl, hbe], by rw [hr, hbe, ← hsl]; exact hb⟩
 
 /-- What `find` gives. -/
 theorem find_spec (hs : Setting plan request owners) (h : TableIs plan request pending t)
     {pl : Place} (hv : Valid plan.program t.frames.val pl) :
-    tables.find plan.layout t pl ⦃ r =>
+    evaluation.table.find plan.layout t pl ⦃ r =>
       match r with
-      | none => t.slots.val[slotOf plan.layout t.frames.val pl]? = some none
+      | none => t.slots.val[slotOf plan.program plan.layout t.frames.val pl]? = some none
       | some u => ∃ e, t.entries.val[u.val]? = some e ∧ e.place = pl ⦄ := by
-  unfold tables.find
+  unfold evaluation.table.find
   have hsp := slot_spec hs h hv
   step with hsp as ⟨s, hse, hlt⟩
   step as ⟨o, ho⟩
-  have ho' : t.slots.val[slotOf plan.layout t.frames.val pl]? = some o := by
+  have ho' : t.slots.val[slotOf plan.program plan.layout t.frames.val pl]? = some o := by
     rw [← hse, List.getElem?_eq_getElem hlt, ho]
   cases o with
   | none => simpa using ho'
@@ -703,13 +709,13 @@ theorem find_spec (hs : Setting plan request owners) (h : TableIs plan request p
     simp only
     obtain ⟨e, he, hn⟩ := h.entry _ _ ho'
     refine ⟨e, he, ?_⟩
-    exact slot_inj hs.layout h.bases (h.valid e (List.mem_of_getElem? he)) hv hn
+    exact slot_inj hs.layout (h.valid e (List.mem_of_getElem? he)) hv hn
 
 @[step]
 theorem with_read_spec (rs : alloc.vec.Vec Read) (u : Usize) (b : Bool)
     (h : rs.length < Usize.max) :
-    tables.with_read rs u b ⦃ r => r.val = rs.val ++ [⟨u, b⟩] ⦄ := by
-  unfold tables.with_read
+    evaluation.table.with_read rs u b ⦃ r => r.val = rs.val ++ [⟨u, b⟩] ⦄ := by
+  unfold evaluation.table.with_read
   step*
 
 /-- Reading the analysis of an entry. -/

@@ -1,7 +1,7 @@
 import Proofs.ApproximateNaturals
 import Proofs.ApproximateReals
 
-/-! Roots of natural numbers (`core/src/roots.rs`). -/
+/-! Roots of natural numbers (`core/src/math/roots.rs`). -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
@@ -34,25 +34,25 @@ theorem eq_sqrt_of_mean {a x : ℕ} (hx : 0 < x) (hs : Nat.sqrt a ≤ x)
   rw [Nat.le_div_iff_mul_le hx] at h1
   exact le_antisymm (Nat.le_sqrt.mpr h1) hs
 
-theorem half_spec {a : naturals.Natural} {k : ℕ} (ha : LimbsWithin k a) (h : k ≤ 60000) :
-    roots.half a ⦃ r => LimbsWithin k r ∧ Natural.value r = Natural.value a / 2 ⦄ := by
-  unfold roots.half
+theorem half_spec {a : math.naturals.Natural} {k : ℕ} (ha : LimbsWithin k a) (h : k ≤ 60000) :
+    math.roots.half a ⦃ r => LimbsWithin k r ∧ Natural.value r = Natural.value a / 2 ⦄ := by
+  unfold math.roots.half
   step as ⟨s, hs, hsv⟩
   step with divide_sized ha hs (by rw [hsv]; decide) (by omega) as ⟨d, hd, _, hdv, _⟩
   exact ⟨hd, by rw [hdv, hsv]⟩
 
 /-- A guess for a square root: not below it, with the guess after it. -/
-structure GuessOk (a : ℕ) (g : roots.Guess) : Prop where
+structure GuessOk (a : ℕ) (g : math.roots.Guess) : Prop where
   current : LimbsWithin 8000 g.current
   next : LimbsWithin 8000 g.next
   pos : 0 < Natural.value g.current
   enough : Nat.sqrt a ≤ Natural.value g.current
   mean : Natural.value g.next = (Natural.value g.current + a / Natural.value g.current) / 2
 
-theorem guess_spec {a x : naturals.Natural} (ha : LimbsWithin 4000 a) (hx : LimbsWithin 8000 x)
+theorem guess_spec {a x : math.naturals.Natural} (ha : LimbsWithin 4000 a) (hx : LimbsWithin 8000 x)
     (h0 : 0 < Natural.value x) (hs : Nat.sqrt (Natural.value a) ≤ Natural.value x) :
-    roots.guess a x ⦃ g => GuessOk (Natural.value a) g ∧ g.current = x ⦄ := by
-  unfold roots.guess roots.nearer
+    math.roots.guess a x ⦃ g => GuessOk (Natural.value a) g ∧ g.current = x ⦄ := by
+  unfold math.roots.guess math.roots.nearer
   have hu := usize_large
   step with divide_sized ha hx.wf h0 (by omega) as ⟨d, hd, _, hdv, _⟩
   step with add_sized hx (hd.mono (by omega : 4000 ≤ 8000)) (by omega) as ⟨n, hn, hnv⟩
@@ -65,10 +65,10 @@ theorem guess_spec {a x : naturals.Natural} (ha : LimbsWithin 4000 a) (hx : Limb
   rw [hdv]
   linarith
 
-theorem positive_square_root_spec {a : naturals.Natural} (ha : LimbsWithin 4000 a)
-    (h0 : 0 < Natural.value a) : roots.positive_square_root a ⦃ r => Natural.Wf r ∧
+theorem positive_square_root_spec {a : math.naturals.Natural} (ha : LimbsWithin 4000 a)
+    (h0 : 0 < Natural.value a) : math.roots.positive_square_root a ⦃ r => Natural.Wf r ∧
       Natural.value r = Nat.sqrt (Natural.value a) ⦄ := by
-  unfold roots.positive_square_root
+  unfold math.roots.positive_square_root
   have hu : 4294967295 ≤ Usize.max := by scalar_tac
   have hal := ha.length
   step with bit_length_spec ha.wf (by omega) as ⟨n, hn⟩
@@ -88,14 +88,14 @@ theorem positive_square_root_spec {a : naturals.Natural} (ha : LimbsWithin 4000 
       rw [← Nat.pow_add]; exact Nat.pow_le_pow_right (by decide) (by omega)
     nlinarith
   step with guess_spec ha hulen (by rw [huv]; positivity) hs as ⟨g, hg, _⟩
-  have hloop : roots.positive_square_root_loop a g ⦃ r => GuessOk (Natural.value a) r ∧
+  have hloop : math.roots.positive_square_root_loop a g ⦃ r => GuessOk (Natural.value a) r ∧
       Natural.value r.current ≤ Natural.value r.next ⦄ := by
-    unfold roots.positive_square_root_loop
+    unfold math.roots.positive_square_root_loop
     apply loop.spec_decr_nat
-      (measure := fun (g : roots.Guess) => Natural.value g.current)
+      (measure := fun (g : math.roots.Guess) => Natural.value g.current)
       (inv := fun g => GuessOk (Natural.value a) g)
     · intro x hx
-      unfold roots.positive_square_root_loop.body roots.improves
+      unfold math.roots.positive_square_root_loop.body math.roots.improves
       step with at_most_spec hx.current.wf hx.next.wf as ⟨b, hb⟩
       cases b with
       | true =>
@@ -117,10 +117,10 @@ theorem positive_square_root_spec {a : naturals.Natural} (ha : LimbsWithin 4000 
   exact eq_sqrt_of_mean hr.pos hr.enough hle
 
 @[step]
-theorem square_root_spec {a : naturals.Natural} (ha : LimbsWithin 4000 a) :
-    roots.square_root a ⦃ r => Natural.Wf r ∧
+theorem square_root_spec {a : math.naturals.Natural} (ha : LimbsWithin 4000 a) :
+    math.roots.square_root a ⦃ r => Natural.Wf r ∧
       Natural.value r = Nat.sqrt (Natural.value a) ⦄ := by
-  unfold roots.square_root
+  unfold math.roots.square_root
   step with is_zero_spec ha.wf as ⟨b, hb⟩
   split_ifs with h
   · step as ⟨z, hz, hzv⟩
@@ -128,13 +128,13 @@ theorem square_root_spec {a : naturals.Natural} (ha : LimbsWithin 4000 a) :
   · exact positive_square_root_spec ha (Nat.pos_of_ne_zero fun hz => h (hb.mpr hz))
 
 /-- A root when there is one. -/
-def IsRoot (n q : ℕ) : Option naturals.Natural → Prop
+def IsRoot (n q : ℕ) : Option math.naturals.Natural → Prop
   | some r => Natural.Wf r ∧ Natural.value r ^ q = n
   | none => ¬ ∃ m, m ^ q = n
 
-theorem exact_square_root_spec {a : naturals.Natural} (ha : LimbsWithin 4000 a) :
-    roots.exact_square_root a ⦃ r => IsRoot (Natural.value a) 2 r ⦄ := by
-  unfold roots.exact_square_root
+theorem exact_square_root_spec {a : math.naturals.Natural} (ha : LimbsWithin 4000 a) :
+    math.roots.exact_square_root a ⦃ r => IsRoot (Natural.value a) 2 r ⦄ := by
+  unfold math.roots.exact_square_root
   step with square_root_spec ha as ⟨r, hr, hrv⟩
   have hrl : LimbsWithin 4000 r := ha.le hr (by rw [hrv]; exact Nat.sqrt_le_self _)
   step with multiply_sized hrl hrl (by omega) as ⟨s, hs, hsv⟩
@@ -149,12 +149,12 @@ theorem exact_square_root_spec {a : naturals.Natural} (ha : LimbsWithin 4000 a) 
 
 /-! ### Other roots -/
 
-theorem power_at_most_spec {x q a : naturals.Natural} (hx : Natural.Wf x) (hq : Natural.Wf q)
+theorem power_at_most_spec {x q a : math.naturals.Natural} (hx : Natural.Wf x) (hq : Natural.Wf q)
     (ha : Natural.Wf a) (hxl : Natural.value x < limit) (hql : Natural.value q < limit)
     (hal : Natural.value a < limit) :
-    roots.power_at_most x q a ⦃ r => r = true ↔
+    math.roots.power_at_most x q a ⦃ r => r = true ↔
       Natural.value x ^ Natural.value q ≤ Natural.value a ⦄ := by
-  unfold roots.power_at_most
+  unfold math.roots.power_at_most
   step with power_natural_spec hx hq hxl hql as ⟨o, ho⟩
   cases o with
   | none =>
@@ -167,7 +167,7 @@ theorem power_at_most_spec {x q a : naturals.Natural} (hx : Natural.Wf x) (hq : 
     exact at_most_spec hp ha
 
 /-- Two numbers with a root between them. -/
-structure BracketOk (a q : ℕ) (x : roots.Bracket) : Prop where
+structure BracketOk (a q : ℕ) (x : math.roots.Bracket) : Prop where
   lower : Natural.Wf x.lower
   upper : Natural.Wf x.upper
   upper_lt : Natural.value x.upper < limit
@@ -175,14 +175,14 @@ structure BracketOk (a q : ℕ) (x : roots.Bracket) : Prop where
   below : Natural.value x.lower ^ q ≤ a
   above : a < Natural.value x.upper ^ q
 
-theorem halved_spec {x : roots.Bracket} {a q : naturals.Natural} (ha : Natural.Wf a)
+theorem halved_spec {x : math.roots.Bracket} {a q : math.naturals.Natural} (ha : Natural.Wf a)
     (hq : Natural.Wf q) (hal : Natural.value a < limit) (hql : Natural.value q < limit)
     (hx : BracketOk (Natural.value a) (Natural.value q) x)
     (hw : Natural.value x.lower + 1 < Natural.value x.upper) :
-    roots.halved x a q ⦃ r => BracketOk (Natural.value a) (Natural.value q) r ∧
+    math.roots.halved x a q ⦃ r => BracketOk (Natural.value a) (Natural.value q) r ∧
       Natural.value r.upper - Natural.value r.lower <
         Natural.value x.upper - Natural.value x.lower ⦄ := by
-  unfold roots.halved
+  unfold math.roots.halved
   have hol := hx.order
   have hul := hx.upper_lt
   have hl1 : LimbsWithin 1024 x.lower := LimbsWithin.of_lt hx.lower (by rw [← limit_eq]; omega)
@@ -197,10 +197,10 @@ theorem halved_spec {x : roots.Bracket} {a q : naturals.Natural} (ha : Natural.W
     refine ⟨⟨hx.lower, hm.wf, by simp only; omega, by simp only; omega, hx.below, ?_⟩, by omega⟩
     exact Nat.lt_of_not_le fun hle => h (hb.mpr hle)
 
-theorem is_wide_spec {x : roots.Bracket} {a q : ℕ} (hx : BracketOk a q x) :
-    roots.is_wide x ⦃ r => r = true ↔
+theorem is_wide_spec {x : math.roots.Bracket} {a q : ℕ} (hx : BracketOk a q x) :
+    math.roots.is_wide x ⦃ r => r = true ↔
       Natural.value x.lower + 1 < Natural.value x.upper ⦄ := by
-  unfold roots.is_wide
+  unfold math.roots.is_wide
   have hu := usize_large
   have hol := hx.order
   have hul := hx.upper_lt
@@ -220,13 +220,13 @@ theorem is_wide_spec {x : roots.Bracket} {a q : ℕ} (hx : BracketOk a q x) :
     simp only [Bool.false_eq_true, not_false_eq_true, decide_true, true_iff]
     omega
 
-theorem bisected_spec {a q : naturals.Natural} (ha : Natural.Wf a) (hq : Natural.Wf q)
+theorem bisected_spec {a q : math.naturals.Natural} (ha : Natural.Wf a) (hq : Natural.Wf q)
     (h0 : 0 < Natural.value a) (hal : Natural.value a < limit) (h2 : 2 ≤ Natural.value q)
     (hqs : Natural.value q < Nat.size (Natural.value a)) :
-    roots.bisected a q ⦃ r => Natural.Wf r ∧ Natural.value r < limit ∧
+    math.roots.bisected a q ⦃ r => Natural.Wf r ∧ Natural.value r < limit ∧
       Natural.value r ^ Natural.value q ≤ Natural.value a ∧
       Natural.value a < (Natural.value r + 1) ^ Natural.value q ⦄ := by
-  unfold roots.bisected
+  unfold math.roots.bisected
   have hu : 4294967295 ≤ Usize.max := by scalar_tac
   have hlen := (Natural.lt_limit ha).mpr hal
   have hsize : Nat.size (Natural.value a) ≤ 32768 := lt_limit_iff.mp hal
@@ -262,15 +262,15 @@ theorem bisected_spec {a q : naturals.Natural} (ha : Natural.Wf a) (hq : Natural
       refine lt_of_lt_of_le (Nat.lt_size_self _) (Nat.pow_le_pow_right (by decide) ?_)
       rw [he, hi, hlq, hn, Nat.mul_comm]
       exact (Nat.lt_mul_div_succ _ (by omega)).le
-  have hloop : roots.bisected_loop a q ⟨o, u⟩ ⦃ r =>
+  have hloop : math.roots.bisected_loop a q ⟨o, u⟩ ⦃ r =>
       BracketOk (Natural.value a) (Natural.value q) r ∧
         ¬ Natural.value r.lower + 1 < Natural.value r.upper ⦄ := by
-    unfold roots.bisected_loop
+    unfold math.roots.bisected_loop
     apply loop.spec_decr_nat
-      (measure := fun (x : roots.Bracket) => Natural.value x.upper - Natural.value x.lower)
+      (measure := fun (x : math.roots.Bracket) => Natural.value x.upper - Natural.value x.lower)
       (inv := fun x => BracketOk (Natural.value a) (Natural.value q) x)
     · intro x hx
-      unfold roots.bisected_loop.body
+      unfold math.roots.bisected_loop.body
       step with is_wide_spec hx as ⟨b, hb⟩
       split_ifs with h
       · step with halved_spec ha hq hal hql hx (hb.mp h) as ⟨r, hr, hlt⟩
@@ -286,12 +286,12 @@ theorem bisected_spec {a q : naturals.Natural} (ha : Natural.Wf a) (hq : Natural
   rw [← this]
   exact hr.above
 
-theorem when_power_spec {r q a : naturals.Natural} (hr : Natural.Wf r) (hq : Natural.Wf q)
+theorem when_power_spec {r q a : math.naturals.Natural} (hr : Natural.Wf r) (hq : Natural.Wf q)
     (ha : Natural.Wf a) (hrl : Natural.value r < limit) (hql : Natural.value q < limit)
     (hal : Natural.value a < limit)
     (hroot : ∀ m, m ^ Natural.value q = Natural.value a → m = Natural.value r) :
-    roots.when_power r q a ⦃ o => IsRoot (Natural.value a) (Natural.value q) o ⦄ := by
-  unfold roots.when_power
+    math.roots.when_power r q a ⦃ o => IsRoot (Natural.value a) (Natural.value q) o ⦄ := by
+  unfold math.roots.when_power
   step with power_natural_spec hr hq hrl hql as ⟨o, ho⟩
   cases o with
   | none =>
@@ -312,11 +312,11 @@ theorem when_power_spec {r q a : naturals.Natural} (hr : Natural.Wf r) (hq : Nat
       refine h (hb.mpr ?_)
       rw [hpv, ← hroot m hm, hm]
 
-theorem is_below_bits_spec {q a : naturals.Natural} (hq : Natural.Wf q) (ha : Natural.Wf a)
+theorem is_below_bits_spec {q a : math.naturals.Natural} (hq : Natural.Wf q) (ha : Natural.Wf a)
     (h0 : 0 < Natural.value q) (hal : Natural.value a < limit) :
-    roots.is_below_bits q a ⦃ r => r = true ↔
+    math.roots.is_below_bits q a ⦃ r => r = true ↔
       Natural.value q < Nat.size (Natural.value a) ⦄ := by
-  unfold roots.is_below_bits
+  unfold math.roots.is_below_bits
   have hu : 4294967295 ≤ Usize.max := by scalar_tac
   have hlen := (Natural.lt_limit ha).mpr hal
   have hsize : Nat.size (Natural.value a) ≤ 32768 := lt_limit_iff.mp hal
@@ -342,11 +342,11 @@ theorem is_below_bits_spec {q a : naturals.Natural} (hq : Natural.Wf q) (ha : Na
     apply h
     scalar_tac
 
-theorem exact_root_spec {a q : naturals.Natural} (ha : Natural.Wf a) (hq : Natural.Wf q)
+theorem exact_root_spec {a q : math.naturals.Natural} (ha : Natural.Wf a) (hq : Natural.Wf q)
     (h0 : 0 < Natural.value a) (hal : Natural.value a < limit) (h2 : 2 ≤ Natural.value q)
     (hql : Natural.value q < limit) :
-    roots.exact_root a q ⦃ o => IsRoot (Natural.value a) (Natural.value q) o ⦄ := by
-  unfold roots.exact_root
+    math.roots.exact_root a q ⦃ o => IsRoot (Natural.value a) (Natural.value q) o ⦄ := by
+  unfold math.roots.exact_root
   step with is_one_spec ha as ⟨b, hb⟩
   split_ifs with h
   · step as ⟨o, ho, hov⟩

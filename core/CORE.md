@@ -315,14 +315,14 @@ The dependency graph has a node per parameter and per result of every definition
 
 A term reads: the node of a parameter or result it names; the node of `?g` for `?g`; for `e.l⟨D̄⟩`, the node of field `l` of every definition in `D̄`; for `lit(n, F, u, ω)` and `e in u` with `u` dynamic, the node of `u`; for `lit(…, ω)`, `prim(…, fresh(G, ω))` and `sum(…, own(F, ω))` with `ω = r.l̄`, the reads of the term `r.l̄`; and whatever its subterms read. An application's arguments and providers are not read by the term that contains the application, because an application demands nothing (7.9): the edges of an argument `xᵢ = eᵢ` of an application of `f` go from `f`'s parameter `xᵢ` to the reads of `eᵢ`, and those of a provider binding `?g := e'` from `?g` to the reads of `e'`.
 
-The front end writes a **rank** and a **layer** for every term, a rank for every implicit, and a rank for every parameter, its **value rank**. A term `e` is **below** a term `e'` of the same definition when its rank is lower, or the ranks are equal and its layer is lower. The program is **ranked** when:
+That there is no cycle is shown by a **ranking**, which is no part of the program: it is evidence that the front end gives with it. It has a **rank** and a **layer** for every term, a rank for every implicit, a rank for every dynamic unit, and a rank and a layer for every variable of a scope, which what the variable is bound to is below. The rank of a parameter is that of its place. A term `e` is **below** a term `e'` of the same definition when its rank is lower, or the ranks are equal and its layer is lower. The program is **ranked** when:
 
 - every part of a term is below it, and so are, for a read of a parameter or a result, the term of that field; for a parameter, its predicate conditions; for a list operator, its body;
-- a dynamic unit, for which the front end writes a rank too, has a higher rank than each of its scale terms; and a lower one than every `lit` and `e in u` that names it, and than the place of the request value of a parameter whose type has it at an origin `one(π)`. The term that spells an owner `ω` is a part of the term that has it, and the one that spells the path of a declared origin is below the place of the request value;
+- a dynamic unit has a higher rank than each of its scale terms; and a lower one than every `lit` and `e in u` that names it, and than the place of the request value of a parameter whose type has it at an origin `one(π)`. The term that spells an owner `ω` is a part of the term that has it, and the one that spells the path of a declared origin is below the place of the request value;
 - what is read in another instance has a lower rank: for a projection, the term of the field in every definition of `D̄`; for `?g`, the implicit `g`, which has a higher rank than its root binding term and than every provider term that binds it; for a parameter `x`, the terms that bind `x` in the applications of its definition;
 - **recursion over rows**: for a projection `t.l` with `t` of type `row(D)`, the term of the field has a rank that is not higher;
-- **pass-through of an implicit**: in the provider terms of a definition, outside the bodies of list operators, a projection `?g.l`, where every binding of `g` (its root binding and all providers of it) is an application, may be of a field with a rank that is not higher; and an argument of an application there may have a rank that is not higher than the value rank of the parameter. That `?g` is the outer binding, one provider level up, and the chain of such reads ends at the root binding;
-- **elements**: the value of a list term holds elements that are places (7.1); a read of an element binder `y` evaluates one of them. The binder of a list operator is not below the list operand. The binder of a predicate of a parameter `x` has at least the value rank of `x`, which is at most the rank of `x`; the default term of `x`, the place of its request value and the terms that bind it have a lower rank than that.
+- **pass-through of an implicit**: in the provider terms of a definition, outside the bodies of list operators, a projection `?g.l`, where the ranking has that every binding of `g` (its root binding and all providers of it) is an application, which is checked of every binding, may be of a field with a rank that is not higher; and an argument of an application there may have a rank that is not higher than that of the parameter. That `?g` is the outer binding, one provider level up, and the chain of such reads ends at the root binding;
+- **elements**: the value of a list term holds elements that are places (7.1); a read of an element binder `y` evaluates one of them. The binder of a list operator is not below the list operand. The binder of a predicate of a parameter `x` has at least the rank of `x`; the default term of `x`, the place of its request value and the terms that bind it have a lower rank than `x`. A scope inside another has all its variables, with levels that are no lower.
 
 Every place is then evaluated from places that are lower in one order: by rank, then by depth among providers, then by the instance, a row being lower than the instance that holds it, then by layer. So no place is begun twice, and evaluation ends.
 
@@ -425,13 +425,13 @@ A program is well typed when:
 
 ### 6.5 Acceptance
 
-A program is **accepted** when it is well typed (6.4) and ranked (6.2). Acceptance does not depend on any request: the ranking holds for requests of every depth.
+A program is **accepted** with a ranking when it is well typed (6.4) and ranked by it (6.2). Acceptance does not depend on any request: the ranking holds for requests of every depth.
 
 A cycle is a violation of the ranking premise (6.2).
 
 ### 6.6 Limits, the bound and the plan
 
-Planning takes **limits**: the greatest number of steps of an evaluation, the greatest number `N` of rows and of elements of other lists of a request, together, and the greatest number of segments of a change-point query (10.4). A plan holds for its limits, and `intake` rejects a request beyond them (7.2).
+Planning takes a program, its ranking (6.2) and **limits**: the greatest number of steps of an evaluation, the greatest number `N` of rows and of elements of other lists of a request, together, and the greatest number of segments of a change-point query (10.4). A plan holds for its limits, and `intake` rejects a request beyond them (7.2).
 
 The **bound** of a program under the limits is a number of steps that no accepted request exceeds. It counts frames and places: the sum, over the scopes, of one more than the number of terms of the scope, times the greatest number of frames it can have.
 
@@ -903,7 +903,7 @@ Stated for a plan of a program `P` (6.6) and an accepted request `σ` (7.2). A t
 
 ## 13. Where it is implemented and proven
 
-- `core/src` (crate `lemma-core`): the functions `plan`, `intake`, `eval` and `change_points`, written in the subset of Rust that Charon and Aeneas translate to Lean. They are the only implementation. `plan` reports the rejections of 6.6; a cycle is reported as a violation of the ranking premise, and the front end names its members (`SUGAR.md` 10). Source spans and the presentation of errors belong to the front end.
+- `core/src` (crate `lemma-core`): the functions `plan`, `intake`, `eval` and `change_points`, written in the subset of Rust that Charon and Aeneas translate to Lean. They are the only implementation. It has four parts, each of which uses only those before it: `math` (numbers and dates), `ir` (what a program is: sections 3.3, 4 and 5), `planning` (section 6) and `evaluation` (sections 7 to 10). Outside the crate, only `plan` makes a plan, and only `intake` makes what `eval` and `change_points` take: a request with the plan that accepts it. `plan` reports the rejections of 6.6; a cycle is reported as a violation of the ranking premise, and the front end names its members (`SUGAR.md` 10). Source spans and the presentation of errors belong to the front end.
 - `core/lean`: `Generated`, the Lean made from that Rust; `Specification`, the rules of this document and the theorems of section 12 as definitions and propositions about the generated functions; `Proofs`, the theorems that prove them.
 
 Trusted without proof: Charon, Aeneas, the Rust compiler and Lean's kernel.

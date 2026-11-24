@@ -6,7 +6,7 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Proofs
 
-open answers programs Specification
+open evaluation.values evaluation.answer ir.program evaluation.request Specification
 
 section
 
@@ -406,7 +406,7 @@ theorem total_parameter (h : Filled p request frames entries)
       Specification.raw p request (analysisAt entries) frame P ⟨index φ, e⟩ x := rfl
   rw [this, hraw]
 
-theorem total_refined (h : Filled p request frames entries) (hp : ∀ site, failing p site = none)
+theorem total_refined (h : Filled p request frames entries) (hp : Premises p)
     {e : Usize} {node : Node} (hn : p.terms.val[e.val]? = some node) {k : Usize}
     (ht : node.term = .Binder k) {d x : Usize}
     (hs : p.scopes.val[node.scope.val]? = some (.Predicate d x)) {definition : Definition}
@@ -509,7 +509,7 @@ theorem Filled.instance_value (h : Filled p request frames entries) {pl : Place}
       | row q1 q2 => exact ⟨_, _, _, rfl, q1, q2, q⟩
       | _ => simp_all [baseKind]
 
-theorem total_project (h : Filled p request frames entries) (hp : ∀ site, failing p site = none)
+theorem total_project (h : Filled p request frames entries) (hp : Premises p)
     {e : Usize} {node : Node} (hn : p.terms.val[e.val]? = some node) {a label : Usize}
     {ds : alloc.vec.Vec Usize} (ht : node.term = .Project a label ds) {uses : Nat}
     (hu : ∀ w, totalOf (useWeight (analysisAt entries) w) frames a ≤ uses) :

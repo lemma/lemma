@@ -4,13 +4,13 @@ import Proofs.Loops
 import Proofs.Orders
 import Proofs.Types
 
-/-! The primitives on texts, dates and times (`core/src/dates.rs`). -/
+/-! The primitives on texts, dates and times (`core/src/evaluation/dates.rs`). -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-open answers programs Specification
+open evaluation.values evaluation.answer ir.program evaluation.request Specification
 
 /-! ## What primitives give -/
 
@@ -34,31 +34,31 @@ structure GivesItem (P : Item → Prop) (o' : Out) (o : Outcome) : Prop where
 abbrev Gives (T : Specification.Kind) : Out → Outcome → Prop := GivesItem (KindIs · T)
 
 theorem gives_item {P : Item → Prop} {i : Item} (h : P i) :
-    dates.item i ⦃ o => GivesItem P (.value (item i)) o ⦄ := by
-  unfold dates.item
+    evaluation.outcomes.item_outcome i ⦃ o => GivesItem P (.value (item i)) o ⦄ := by
+  unfold evaluation.outcomes.item_outcome
   rw [spec_ok]
   refine ⟨fun U ks h => by simp at h, fun v hv => ?_, rfl⟩
   cases hv
   exact ⟨i, rfl, h⟩
 
 theorem gives_item_veto (P : Item → Prop) (m : Message) :
-    primitives.veto m ⦃ o => GivesItem P (.veto (.computation m)) o ⦄ := by
-  unfold primitives.veto
+    evaluation.outcomes.veto m ⦃ o => GivesItem P (.veto (.computation m)) o ⦄ := by
+  unfold evaluation.outcomes.veto
   rw [spec_ok]
   exact ⟨fun U ks h => by simp at h, fun v hv => by simp at hv, rfl⟩
 
-theorem gives_bool (b : Bool) : dates.boolean b ⦃ o => Gives .Boolean (.value (.boolean b)) o ⦄ :=
+theorem gives_bool (b : Bool) : evaluation.outcomes.boolean b ⦃ o => Gives .Boolean (.value (.boolean b)) o ⦄ :=
   gives_item .boolean
 
 /-- A number of two limbs is within the limit. -/
-theorem small_lt_limit {n : naturals.Natural} (hn : Natural.Wf n)
+theorem small_lt_limit {n : math.naturals.Natural} (hn : Natural.Wf n)
     (h : Natural.value n < base ^ 2) : Natural.value n < limit := by
   have h2 := (Natural.length_iff hn).mpr h
   rw [← Natural.lt_limit hn]
   omega
 
-theorem gives_number {r : rationals.Rational} {q : ℚ} (hr : Operand r) (h : Rational.value r = q) :
-    dates.item (.Number r) ⦃ o => Gives .Number (.value (.number q)) o ⦄ := by
+theorem gives_number {r : math.rationals.Rational} {q : ℚ} (hr : Operand r) (h : Rational.value r = q) :
+    evaluation.outcomes.item_outcome (.Number r) ⦃ o => Gives .Number (.value (.number q)) o ⦄ := by
   have hg := gives_item (P := (KindIs · .Number)) (i := .Number r) (.number ((exact_iff r).mpr hr))
   rw [item, rational_eq, h] at hg
   exact hg
@@ -69,11 +69,11 @@ theorem GivesItem.mono {P Q : Item → Prop} {o' : Out} {o : Outcome} (h : Gives
 
 /-! ## Written dates and times (3.4) -/
 
-theorem in_offset_spec (d : calendar.Date) (o : I64) : dates.in_offset d o ⦃ r =>
+theorem in_offset_spec (d : math.calendar.Date) (o : I64) : evaluation.dates.in_offset d o ⦃ r =>
     r = match d with
       | .Day day _ => .Day day o
       | .Instant micros _ => .Instant micros o ⦄ := by
-  unfold dates.in_offset
+  unfold evaluation.dates.in_offset
   cases d <;> simp
 
 /-- A valid date is one in every offset. -/
@@ -96,10 +96,10 @@ theorem placedTime_valid {w : WrittenTime} {o : I64} (hw : Calendar.ValidTime w.
 
 /-- A written date, in an offset when it is written without one. -/
 theorem placed_date_spec (w : WrittenDate) (offset : I64) (hw : Calendar.ValidDate w.date)
-    (ho : Calendar.ValidOffset offset.val) : dates.placed_date w offset
+    (ho : Calendar.ValidOffset offset.val) : evaluation.dates.placed_date w offset
       ⦃ d => d = placedDate w offset ∧ Calendar.ValidDate d ⦄ := by
-  have h : dates.placed_date w offset ⦃ d => d = placedDate w offset ⦄ := by
-    unfold dates.placed_date placedDate
+  have h : evaluation.dates.placed_date w offset ⦃ d => d = placedDate w offset ⦄ := by
+    unfold evaluation.dates.placed_date placedDate
     split_ifs with h
     · simp
     · exact in_offset_spec w.date offset
@@ -107,35 +107,34 @@ theorem placed_date_spec (w : WrittenDate) (offset : I64) (hw : Calendar.ValidDa
 
 /-- A written time, in an offset when it is written without one. -/
 theorem placed_time_spec (w : WrittenTime) (offset : I64) (hw : Calendar.ValidTime w.time)
-    (ho : Calendar.ValidOffset offset.val) : dates.placed_time w offset
+    (ho : Calendar.ValidOffset offset.val) : evaluation.dates.placed_time w offset
       ⦃ t => t = placedTime w offset ∧ Calendar.ValidTime t ⦄ := by
-  have h : dates.placed_time w offset ⦃ t => t = placedTime w offset ⦄ := by
-    unfold dates.placed_time placedTime
+  have h : evaluation.dates.placed_time w offset ⦃ t => t = placedTime w offset ⦄ := by
+    unfold evaluation.dates.placed_time placedTime
     split_ifs with h <;> simp
   exact spec_mono h fun t ht => ⟨ht, ht ▸ placedTime_valid hw ho⟩
 
 /-! ## Texts -/
 
-theorem is_code_point_spec (c : U32) : dates.is_code_point c
+theorem is_code_point_spec (c : U32) : ir.types.is_code_point c
     ⦃ b => b = true ↔ (c.val < 0xD800 ∨ (0xDFFF < c.val ∧ c.val < 0x110000)) ⦄ := by
-  unfold dates.is_code_point
+  unfold ir.types.is_code_point
   split_ifs <;> simp only [spec_ok] <;> scalar_tac
 
 /-- The elements of a text are code points (3.1). -/
 theorem is_text_spec (text : Slice U32) :
-    dates.is_text text ⦃ b => b = true ↔ IsText text.val ⦄ := by
-  unfold dates.is_text dates.is_text_loop IsText
-  refine all_elements_spec text (dates.is_code_point_at text) (fun i hi => ?_)
-    (dates.is_text_loop.body text) fun _ _ => rfl
-  unfold dates.is_code_point_at
+    ir.types.is_text text ⦃ b => b = true ↔ IsText text.val ⦄ := by
+  unfold ir.types.is_text IsText
+  refine all_elements_spec text (ir.types.is_code_point_at text) (fun i hi => ?_)
+  unfold ir.types.is_code_point_at
   step as ⟨c, hc⟩
   rw [← hc]
   exact is_code_point_spec c
 
 /-- `text_length`. -/
-theorem text_length_spec (text : Slice U32) : dates.text_length text
+theorem text_length_spec (text : Slice U32) : evaluation.dates.text_length text
     ⦃ o => Gives .Number (.value (.number text.val.length)) o ⦄ := by
-  unfold dates.text_length
+  unfold evaluation.dates.text_length
   simp only [lift, Std.bind_ok]
   step as ⟨n, hn, hnv⟩
   have hnv' : Natural.value n = text.val.length := by
@@ -148,17 +147,16 @@ theorem text_length_spec (text : Slice U32) : dates.text_length text
   exact gives_number hr (by rw [hrv, signed_false, hnv'])
 
 theorem same_text_spec (a b : Slice U32) :
-    dates.same_text a b ⦃ r => r = decide (a.val = b.val) ⦄ := by
-  unfold dates.same_text
+    evaluation.dates.same_text a b ⦃ r => r = decide (a.val = b.val) ⦄ := by
+  unfold evaluation.dates.same_text
   simp only
   split_ifs with h
   · have hl : a.val.length = b.val.length := by scalar_tac
-    unfold dates.same_points dates.same_points_loop
-    refine spec_mono (all_loop_spec (Slice.len a) (fun i => dates.same_point a b i)
-      (P := fun i => a.val[i]? = b.val[i]?) (fun i hi => ?_)
-      (fun all i => dates.same_points_loop.body a b all i) (fun _ _ => rfl)) fun r hr => ?_
+    unfold evaluation.dates.same_points
+    refine spec_mono (all_loop_spec (Slice.len a) (fun i => evaluation.dates.same_point a b i)
+      (P := fun i => a.val[i]? = b.val[i]?) (fun i hi => ?_)) fun r hr => ?_
     · have hi' : i.val < a.val.length := by simpa using hi
-      unfold dates.same_point
+      unfold evaluation.dates.same_point
       step as ⟨x, hx⟩
       step as ⟨y, hy⟩
       rw [List.getElem?_eq_getElem hi', List.getElem?_eq_getElem (hl ▸ hi'), hx, hy]
@@ -180,9 +178,9 @@ theorem same_text_spec (a b : Slice U32) :
 
 /-- Two texts are equal when their code points are. -/
 theorem text_first_spec (a b : alloc.vec.Vec U32) :
-    dates.text_first .Is (alloc.vec.Vec.deref a) (.Text b)
+    evaluation.dates.text_first .Is (alloc.vec.Vec.deref a) (.Text b)
       ⦃ o => Gives .Boolean (.value (.boolean (decide (a.val = b.val)))) o ⦄ := by
-  unfold dates.text_first
+  unfold evaluation.dates.text_first
   simp only
   step with same_text_spec (alloc.vec.Vec.deref a) (alloc.vec.Vec.deref b) as ⟨r, hr⟩
   rw [deref_val, deref_val] at hr
@@ -192,11 +190,11 @@ theorem text_first_spec (a b : alloc.vec.Vec U32) :
 /-! ## Orders -/
 
 /-- The operators of an order, on two dates. -/
-theorem two_dates_spec {op : Operator} {a b : calendar.Date} (ha : Calendar.ValidDate a)
+theorem two_dates_spec {op : Operator} {a b : math.calendar.Date} (ha : Calendar.ValidDate a)
     (hb : Calendar.ValidDate b) {o' : Out}
     (h : ordered op (compareVals (.date a) (.date b)) = some o') :
-    dates.date_first op a (.Date b) ⦃ o => Gives .Boolean o' o ⦄ := by
-  unfold dates.date_first
+    evaluation.dates.date_first op a (.Date b) ⦃ o => Gives .Boolean o' o ⦄ := by
+  unfold evaluation.dates.date_first
   simp only
   step with dates_compare_dates_spec ha hb as ⟨o, ho⟩
   simp only [compareVals, ← ho, ordered, Option.map_eq_some_iff] at h
@@ -205,10 +203,10 @@ theorem two_dates_spec {op : Operator} {a b : calendar.Date} (ha : Calendar.Vali
   rw [hx]
   exact gives_bool r
 
-theorem times_hold_spec {op : Operator} {o : Option naturals.Order} {o' : Out}
+theorem times_hold_spec {op : Operator} {o : Option math.orders.Order} {o' : Out}
     (h : ordered op (o.map orderingOf) = some o') :
-    dates.times_hold op o ⦃ r => Gives .Boolean o' r ⦄ := by
-  unfold dates.times_hold
+    evaluation.dates.times_hold op o ⦃ r => Gives .Boolean o' r ⦄ := by
+  unfold evaluation.dates.times_hold
   cases o with
   | none =>
     simp only [Option.map_none, ordered, Option.map_eq_some_iff] at h
@@ -223,31 +221,31 @@ theorem times_hold_spec {op : Operator} {o : Option naturals.Order} {o' : Out}
     exact gives_bool r
 
 /-- The operators of an order, on two times. -/
-theorem two_times_spec {op : Operator} (hop : op ≠ .Is) {a b : calendar.Time} {o' : Out}
+theorem two_times_spec {op : Operator} (hop : op ≠ .Is) {a b : math.calendar.Time} {o' : Out}
     (h : ordered op (compareVals (.time a) (.time b)) = some o') :
-    dates.time_first op a (.Time b) ⦃ o => Gives .Boolean o' o ⦄ := by
+    evaluation.dates.time_first op a (.Time b) ⦃ o => Gives .Boolean o' o ⦄ := by
   have hs : (do
-      let o ← dates.compare_times a b
-      dates.times_hold op o) ⦃ o => Gives .Boolean o' o ⦄ := by
+      let o ← math.calendar.compare_times a b
+      evaluation.dates.times_hold op o) ⦃ o => Gives .Boolean o' o ⦄ := by
     step with dates_compare_times_spec a b as ⟨o, ho⟩
     exact times_hold_spec (by rw [ho, h])
-  unfold dates.time_first dates.two_times
+  unfold evaluation.dates.time_first evaluation.dates.two_times
   cases op with
   | Is => exact absurd rfl hop
   | _ => exact hs
 
 /-- Two times are equal when their offsets and times of day are. -/
-theorem same_times_spec (a b : calendar.Time) : dates.time_first .Is a (.Time b)
+theorem same_times_spec (a b : math.calendar.Time) : evaluation.dates.time_first .Is a (.Time b)
     ⦃ o => Gives .Boolean (.value (.boolean
       (decide (a.offset = b.offset ∧ a.micros = b.micros)))) o ⦄ := by
-  unfold dates.time_first dates.two_times
+  unfold evaluation.dates.time_first evaluation.dates.two_times
   simp only
   step with Calendar.same_time_spec a b as ⟨r, hr⟩
   have he : decide (a.offset = b.offset ∧ a.micros = b.micros) = r := by
     rw [Bool.eq_iff_iff, decide_eq_true_iff, hr]
     obtain ⟨m, o⟩ := a
     obtain ⟨m', o'⟩ := b
-    simp only [calendar.Time.mk.injEq]
+    simp only [math.calendar.Time.mk.injEq]
     tauto
   rw [he]
   exact gives_bool r
@@ -255,24 +253,24 @@ theorem same_times_spec (a b : calendar.Time) : dates.time_first .Is a (.Time b)
 /-! ## Dates -/
 
 open Classical in
-theorem dateOut_some {P : calendar.Date → Prop} {d : calendar.Date} (h : P d)
+theorem dateOut_some {P : math.calendar.Date → Prop} {d : math.calendar.Date} (h : P d)
     (hu : ∀ e, P e → e = d) : dateOut P = .value (.date d) := by
   have he : ∃ d, P d := ⟨d, h⟩
   rw [dateOut, dite_eq_left he, hu _ he.choose_spec]
 
 open Classical in
-theorem dateOut_none {P : calendar.Date → Prop} (h : ∀ d, ¬ P d) :
+theorem dateOut_none {P : math.calendar.Date → Prop} (h : ∀ d, ¬ P d) :
     dateOut P = .veto (.computation .DateOutOfRange) := by
   rw [dateOut, dite_eq_right fun ⟨d, hd⟩ => h d hd]
 
-theorem date_some {P : calendar.Date → Prop} {d : calendar.Date} (h : P d)
+theorem date_some {P : math.calendar.Date → Prop} {d : math.calendar.Date} (h : P d)
     (hu : ∀ e, P e → e = d) (hv : Calendar.ValidDate d) :
-    dates.date (some d) ⦃ o => Gives .Date (dateOut P) o ⦄ := by
+    evaluation.dates.date (some d) ⦃ o => Gives .Date (dateOut P) o ⦄ := by
   rw [dateOut_some h hu]
   exact gives_item (i := .Date d) (.date hv)
 
-theorem date_none {P : calendar.Date → Prop} (h : ∀ d, ¬ P d) :
-    dates.date none ⦃ o => Gives .Date (dateOut P) o ⦄ := by
+theorem date_none {P : math.calendar.Date → Prop} (h : ∀ d, ¬ P d) :
+    evaluation.dates.date none ⦃ o => Gives .Date (dateOut P) o ⦄ := by
   rw [dateOut_none h]
   exact gives_item_veto _ _
 
@@ -282,32 +280,32 @@ def IsDateRange (i : Item) : Prop :=
     Calendar.instant a ≤ Calendar.instant b
 
 open Classical in
-theorem date_range_some {P : calendar.DateRange → Prop} {x : calendar.DateRange} (h : P x)
+theorem date_range_some {P : math.calendar.DateRange → Prop} {x : math.calendar.DateRange} (h : P x)
     (hu : ∀ y, P y → y = x) (hl : Calendar.ValidDate x.low) (hh : Calendar.ValidDate x.high)
     (ho : Calendar.instant x.low ≤ Calendar.instant x.high) :
-    dates.date_range (some x) ⦃ o => GivesItem IsDateRange (dateRangeOut P) o ⦄ := by
+    evaluation.dates.date_range (some x) ⦃ o => GivesItem IsDateRange (dateRangeOut P) o ⦄ := by
   have he : ∃ x, P x := ⟨x, h⟩
   rw [dateRangeOut, dite_eq_left he, hu _ he.choose_spec]
   exact gives_item (i := .Range ⟨.Date x.low, .Date x.high⟩) ⟨_, _, rfl, hl, hh, ho⟩
 
 open Classical in
-theorem date_range_none {P : calendar.DateRange → Prop} (h : ∀ x, ¬ P x) :
-    dates.date_range none ⦃ o => GivesItem IsDateRange (dateRangeOut P) o ⦄ := by
+theorem date_range_none {P : math.calendar.DateRange → Prop} (h : ∀ x, ¬ P x) :
+    evaluation.dates.date_range none ⦃ o => GivesItem IsDateRange (dateRangeOut P) o ⦄ := by
   rw [dateRangeOut, dite_eq_right fun ⟨x, hx⟩ => h x hx]
   exact gives_item_veto _ _
 
-theorem time_ext {a b : calendar.Time} (hm : a.micros.val = b.micros.val)
+theorem time_ext {a b : math.calendar.Time} (hm : a.micros.val = b.micros.val)
     (ho : a.offset.val = b.offset.val) : a = b := by
   obtain ⟨m, o⟩ := a
   obtain ⟨m', o'⟩ := b
-  rw [calendar.Time.mk.injEq]
+  rw [math.calendar.Time.mk.injEq]
   exact ⟨(Calendar.val_inj _ _).mpr hm, (Calendar.val_inj _ _).mpr ho⟩
 
 /-- `to_time`. -/
-theorem to_time_outcome {d : calendar.Date} (hd : Calendar.ValidDate d) :
-    dates.one_date .ToTime d ⦃ o => Gives .Time (toTime d) o ⦄ := by
+theorem to_time_outcome {d : math.calendar.Date} (hd : Calendar.ValidDate d) :
+    evaluation.dates.one_date .ToTime d ⦃ o => Gives .Time (toTime d) o ⦄ := by
   classical
-  unfold dates.one_date
+  unfold evaluation.dates.one_date
   simp only
   step with Calendar.to_time_spec d hd as ⟨t, hv, hm, ho, _hz⟩
   have he : ∃ t, IsTimeOf d t := ⟨t, hm, ho⟩
@@ -318,7 +316,7 @@ theorem to_time_outcome {d : calendar.Date} (hd : Calendar.ValidDate d) :
   exact gives_item (i := .Time t) (.time hv)
 
 /-- Calendar days of one offset and day are the same. -/
-theorem day_ext {d e : calendar.Date} (hd : Calendar.IsDay d) (he : Calendar.IsDay e)
+theorem day_ext {d e : math.calendar.Date} (hd : Calendar.IsDay d) (he : Calendar.IsDay e)
     (ho : Calendar.offset d = Calendar.offset e) (h : Calendar.dayOf d = Calendar.dayOf e) :
     d = e := by
   have h1 := hd.time
@@ -327,24 +325,24 @@ theorem day_ext {d e : calendar.Date} (hd : Calendar.IsDay d) (he : Calendar.IsD
   unfold Calendar.timeOf at h1 h2
   exact Calendar.date_ext ⟨fun _ => he, fun _ => hd⟩ (by omega) ho
 
-theorem rangeOf_unique {x y : calendar.DateRange} {d : calendar.Date}
+theorem rangeOf_unique {x y : math.calendar.DateRange} {d : math.calendar.Date}
     {low high : Calendar.CivilDate} (h : Calendar.RangeOf x d low high)
     (h' : Calendar.RangeOf y d low high) : y = x := by
   obtain ⟨xl, xh⟩ := x
   obtain ⟨yl, yh⟩ := y
-  rw [calendar.DateRange.mk.injEq]
+  rw [math.calendar.DateRange.mk.injEq]
   exact ⟨day_ext h'.low.form h.low.form (h'.low.offset.trans h.low.offset.symm)
       (h'.low.civil.2.symm.trans h.low.civil.2),
     day_ext h'.high.form h.high.form (h'.high.offset.trans h.high.offset.symm)
       (h'.high.civil.2.symm.trans h.high.civil.2)⟩
 
 /-- A calendar range, when there is one. -/
-theorem civil_range_spec {d : calendar.Date} (hd : Calendar.ValidDate d)
-    (low high : Calendar.CivilDate → Calendar.CivilDate) {r : Option calendar.DateRange}
+theorem civil_range_spec {d : math.calendar.Date} (hd : Calendar.ValidDate d)
+    (low high : Calendar.CivilDate → Calendar.CivilDate) {r : Option math.calendar.DateRange}
     (h : ∀ c, Calendar.IsCivil (Calendar.dayOf d) c → match r with
       | some r => Calendar.RangeOf r d (low c) (high c)
       | none => ¬ (high c).Valid) :
-    dates.date_range r ⦃ o => GivesItem IsDateRange (dateRangeOut fun x => ∀ c,
+    evaluation.dates.date_range r ⦃ o => GivesItem IsDateRange (dateRangeOut fun x => ∀ c,
       Calendar.IsCivil (Calendar.dayOf d) c → Calendar.RangeOf x d (low c) (high c)) o ⦄ := by
   obtain ⟨c, hc, hu⟩ := hd.civil
   have hr := h c hc
@@ -371,7 +369,7 @@ theorem nextMonth_eq {c : Calendar.CivilDate} (hc : c.Valid) :
   split_ifs <;> simp only [Calendar.CivilDate.mk.injEq] <;> refine ⟨?_, ?_, trivial⟩ <;> omega
 
 /-- The Monday of a week is one. -/
-theorem monday_unique {d a b : calendar.Date} (ha : Calendar.OnMonday a (Calendar.offset d))
+theorem monday_unique {d a b : math.calendar.Date} (ha : Calendar.OnMonday a (Calendar.offset d))
     (hb : Calendar.OnMonday b (Calendar.offset d))
     (ha' : Calendar.instant a ≤ Calendar.instant d)
     (ha'' : Calendar.dayOf d < Calendar.dayOf a + 7)
@@ -388,12 +386,12 @@ theorem monday_unique {d a b : calendar.Date} (ha : Calendar.OnMonday a (Calenda
   omega
 
 /-- The calendar year, month or week of a date. -/
-theorem calendar_outcome {op : Operator} {d : calendar.Date} (hd : Calendar.ValidDate d)
+theorem calendar_outcome {op : Operator} {d : math.calendar.Date} (hd : Calendar.ValidDate d)
     (hop : op = .CalendarYear ∨ op = .CalendarMonth ∨ op = .CalendarWeek) :
-    dates.one_date op d ⦃ o => ∃ o', calendarOut op d = some o' ∧ GivesItem IsDateRange o' o ⦄ := by
+    evaluation.dates.one_date op d ⦃ o => ∃ o', calendarOut op d = some o' ∧ GivesItem IsDateRange o' o ⦄ := by
   obtain ⟨c, hc, hu⟩ := hd.civil
   rcases hop with rfl | rfl | rfl
-  · unfold dates.one_date
+  · unfold evaluation.dates.one_date
     simp only
     step with Calendar.calendar_year_spec d hd as ⟨r, hr⟩
     refine spec_mono (civil_range_spec hd (fun c => ⟨c.year, 1, 1⟩) (fun c => ⟨c.year + 1, 1, 1⟩)
@@ -407,7 +405,7 @@ theorem calendar_outcome {op : Operator} {d : calendar.Date} (hd : Calendar.Vali
       have hy := hv.year
       simp only at hy
       omega
-  · unfold dates.one_date
+  · unfold evaluation.dates.one_date
     simp only
     step with Calendar.calendar_month_spec d hd as ⟨r, hr⟩
     refine spec_mono (civil_range_spec hd (fun c => ⟨c.year, c.month, 1⟩)
@@ -424,10 +422,10 @@ theorem calendar_outcome {op : Operator} {d : calendar.Date} (hd : Calendar.Vali
       rw [Calendar.CivilDate.nextMonth, ite_eq_left h.2] at hy
       simp only at hy
       omega
-  · unfold dates.one_date
+  · unfold evaluation.dates.one_date
     simp only
     step with Calendar.calendar_week_spec d hd as ⟨r, hr⟩
-    have key : ∀ x : calendar.DateRange, Calendar.OnMonday x.low (Calendar.offset d) →
+    have key : ∀ x : math.calendar.DateRange, Calendar.OnMonday x.low (Calendar.offset d) →
         Calendar.OnMonday x.high (Calendar.offset d) →
         Calendar.dayOf x.high = Calendar.dayOf x.low + 7 →
         Calendar.instant d < Calendar.instant x.high →
@@ -447,7 +445,7 @@ theorem calendar_outcome {op : Operator} {d : calendar.Date} (hd : Calendar.Vali
       obtain ⟨xl, xh⟩ := x
       obtain ⟨yl, yh⟩ := y
       simp only at *
-      rw [calendar.DateRange.mk.injEq]
+      rw [math.calendar.DateRange.mk.injEq]
       exact ⟨hl, day_ext g2.form h2.form (g2.offset.trans h2.offset.symm) (by rw [g3, h3, hl])⟩
     | none =>
       refine spec_mono (date_range_none ?_) fun o ho => ⟨_, rfl, ho⟩
@@ -456,9 +454,9 @@ theorem calendar_outcome {op : Operator} {d : calendar.Date} (hd : Calendar.Vali
 
 /-! ## Shifts -/
 
-theorem low_u64_spec {a : naturals.Natural} (h : Natural.value a < 2 ^ 64) :
-    naturals.low_u64 a ⦃ r => r.val = Natural.value a ⦄ := by
-  unfold naturals.low_u64
+theorem low_u64_spec {a : math.naturals.Natural} (h : Natural.value a < 2 ^ 64) :
+    math.naturals.low_u64 a ⦃ r => r.val = Natural.value a ⦄ := by
+  unfold math.naturals.low_u64
   simp only [lift, Std.bind_ok]
   step as ⟨i, hi⟩
   step as ⟨j, hj⟩
@@ -482,7 +480,7 @@ theorem low_u64_spec {a : naturals.Natural} (h : Natural.value a < 2 ^ 64) :
       have ht : nat t = 0 := by omega
       simp [limbAt, ht, base_eq, Nat.mul_comm]
 
-theorem abs_value (q : rationals.Rational) : |Rational.value q| =
+theorem abs_value (q : math.rationals.Rational) : |Rational.value q| =
     (Natural.value q.numerator : ℚ) / Natural.value q.denominator := by
   have h0 : (0 : ℚ) ≤ (Natural.value q.numerator : ℚ) / Natural.value q.denominator := by
     positivity
@@ -491,7 +489,7 @@ theorem abs_value (q : rationals.Rational) : |Rational.value q| =
   · rw [signed_false, abs_of_nonneg h0]
   · rw [signed_true, abs_neg, abs_of_nonneg h0]
 
-theorem rational_whole_iff {q : rationals.Rational} (hq : Rational.Wf q) {c : ℕ} :
+theorem rational_whole_iff {q : math.rationals.Rational} (hq : Rational.Wf q) {c : ℕ} :
     (∃ n : Int, Rational.value q * c = n) ↔ Natural.value q.denominator ∣ c := by
   have hd : (Natural.value q.denominator : ℚ) ≠ 0 := by exact_mod_cast hq.pos.ne'
   constructor
@@ -514,17 +512,17 @@ theorem rational_whole_iff {q : rationals.Rational} (hq : Rational.Wf q) {c : �
       simp
 
 /-- The number of parts of a number. -/
-def PartsOf (q : ℚ) (p : dates.Parts) : Prop :=
+def PartsOf (q : ℚ) (p : evaluation.dates.Parts) : Prop :=
   match p with
   | .NotWhole => ¬ ∃ n : Int, q = n
   | .TooLarge => ∃ n : Int, q = n ∧ 2 ^ 60 < n.natAbs
   | .Whole i => q = i.val
 
-theorem whole_parts_spec (s : Bool) {m : naturals.Natural} (hm : Natural.Wf m) :
-    dates.whole_parts s m ⦃ p => PartsOf (signed s (Natural.value m : ℚ)) p ⦄ := by
-  unfold dates.whole_parts
+theorem whole_parts_spec (s : Bool) {m : math.naturals.Natural} (hm : Natural.Wf m) :
+    evaluation.dates.whole_parts s m ⦃ p => PartsOf (signed s (Natural.value m : ℚ)) p ⦄ := by
+  unfold evaluation.dates.whole_parts
   step as ⟨n, hn, hnv⟩
-  have hnv' : Natural.value n = 2 ^ 60 := by rw [hnv]; simp [dates.PARTS]
+  have hnv' : Natural.value n = 2 ^ 60 := by rw [hnv]; simp [evaluation.dates.PARTS]
   step with Approximate.at_most_spec hm hn as ⟨b, hb⟩
   rw [hnv'] at hb
   split_ifs with h
@@ -535,7 +533,7 @@ theorem whole_parts_spec (s : Bool) {m : naturals.Natural} (hm : Natural.Wf m) :
       rw [← hi]
       have : i.val ≤ 2 ^ 60 := by omega
       rw [UScalar.hcast_val_eq, Int.bmod_eq_of_le] <;> simp; omega
-    unfold dates.with_sign
+    unfold evaluation.dates.with_sign
     cases s with
     | false =>
       simp only [Bool.false_eq_true, ite_false, Std.bind_ok, spec_ok, PartsOf]
@@ -552,9 +550,9 @@ theorem whole_parts_spec (s : Bool) {m : naturals.Natural} (hm : Natural.Wf m) :
       cases s <;> simp <;> omega
 
 /-- The number of parts of a number, when it is whole. -/
-theorem parts_spec {q : rationals.Rational} (hq : Operand q) (count : U64) :
-    dates.parts q count ⦃ p => PartsOf (Rational.value q * count.val) p ⦄ := by
-  unfold dates.parts
+theorem parts_spec {q : math.rationals.Rational} (hq : Operand q) (count : U64) :
+    evaluation.dates.parts q count ⦃ p => PartsOf (Rational.value q * count.val) p ⦄ := by
+  unfold evaluation.dates.parts
   have hlarge := usize_large
   step as ⟨n, hn, hnv⟩
   have h64 : Natural.value n < base ^ 2 := by
@@ -586,7 +584,7 @@ theorem parts_spec {q : rationals.Rational} (hq : Operand q) (count : U64) :
   · rw [spec_ok]
     exact fun hx => h (hb.mpr ((rational_whole_iff hq.wf).mp hx))
 
-theorem shiftedBy_unique {d s t : calendar.Date} {n : Int} (hs : ShiftedBy d n s)
+theorem shiftedBy_unique {d s t : math.calendar.Date} {n : Int} (hs : ShiftedBy d n s)
     (ht : ShiftedBy d n t) : s = t := by
   have ho := hs.offset.trans ht.offset.symm
   have hi := hs.instant.trans ht.instant.symm
@@ -594,7 +592,7 @@ theorem shiftedBy_unique {d s t : calendar.Date} {n : Int} (hs : ShiftedBy d n s
   rw [ho] at hi
   exact Calendar.date_ext ⟨fun h => absurd h hs.form, fun h => absurd h ht.form⟩ (by omega) ho
 
-theorem shiftedBy_far {d s : calendar.Date} {n : Int} (hd : Calendar.ValidDate d)
+theorem shiftedBy_far {d s : math.calendar.Date} {n : Int} (hd : Calendar.ValidDate d)
     (hs : ShiftedBy d n s) : n.natAbs < 2 ^ 60 := by
   have h1 := hd.low
   have h2 := hd.high
@@ -607,11 +605,11 @@ theorem shiftedBy_far {d s : calendar.Date} {n : Int} (hd : Calendar.ValidDate d
   omega
 
 /-- `shift_duration`. -/
-theorem shift_duration_spec {d : calendar.Date} (hd : Calendar.ValidDate d)
-    {q : rationals.Rational} (hq : Operand q) :
-    dates.shift_duration d q ⦃ o => Gives .Date (shiftDuration d (Rational.value q)) o ⦄ := by
+theorem shift_duration_spec {d : math.calendar.Date} (hd : Calendar.ValidDate d)
+    {q : math.rationals.Rational} (hq : Operand q) :
+    evaluation.dates.shift_duration d q ⦃ o => Gives .Date (shiftDuration d (Rational.value q)) o ⦄ := by
   classical
-  unfold dates.shift_duration
+  unfold evaluation.dates.shift_duration
   step with parts_spec hq 1000000#u64 as ⟨p, hp⟩
   rw [show ((1000000 : ℕ) : ℚ) = 1000000 by norm_num] at hp
   cases p with
@@ -635,7 +633,7 @@ theorem shift_duration_spec {d : calendar.Date} (hd : Calendar.ValidDate d)
       exact date_some hs (fun e he => shiftedBy_unique he hs) h1
     | none => exact date_none fun s hs => hr s hs.valid hs.offset hs.instant
 
-theorem movedBy_unique {d s t : calendar.Date} {n : Int} (hd : Calendar.ValidDate d)
+theorem movedBy_unique {d s t : math.calendar.Date} {n : Int} (hd : Calendar.ValidDate d)
     (hs : MovedBy d n s) (ht : MovedBy d n t) : s = t := by
   obtain ⟨c, hc, -⟩ := hd.civil
   have h1 := (hs.civil c hc).2
@@ -645,7 +643,7 @@ theorem movedBy_unique {d s t : calendar.Date} {n : Int} (hd : Calendar.ValidDat
   unfold Calendar.timeOf at h3
   exact Calendar.date_ext (hs.form.trans ht.form.symm) (by omega) (hs.offset.trans ht.offset.symm)
 
-theorem movedBy_far {d s : calendar.Date} {n : Int} (hd : Calendar.ValidDate d)
+theorem movedBy_far {d s : math.calendar.Date} {n : Int} (hd : Calendar.ValidDate d)
     (hs : MovedBy d n s) : n.natAbs < 2 ^ 60 := by
   obtain ⟨c, hc, -⟩ := hd.civil
   have hy := (hs.civil c hc).1.year
@@ -656,8 +654,8 @@ theorem movedBy_far {d s : calendar.Date} {n : Int} (hd : Calendar.ValidDate d)
   omega
 
 /-- What `shift_months` gives is the date moved by the months. -/
-theorem shift_months_iff {d s : calendar.Date} (hd : Calendar.ValidDate d) (n : I64) :
-    calendar.shift_months d n = ok (some s) ↔ MovedBy d n.val s := by
+theorem shift_months_iff {d s : math.calendar.Date} (hd : Calendar.ValidDate d) (n : I64) :
+    math.calendar.shift_months d n = ok (some s) ↔ MovedBy d n.val s := by
   obtain ⟨r, hr, hrv⟩ := spec_imp_exists (Calendar.shift_months_spec d n hd)
   obtain ⟨c, hc, hu⟩ := hd.civil
   rw [hr, ok.injEq]
@@ -678,11 +676,11 @@ theorem shift_months_iff {d s : calendar.Date} (hd : Calendar.ValidDate d) (n : 
     exact fun hs => hrc (hs.civil c hc).1
 
 /-- `shift_calendar`. -/
-theorem shift_calendar_spec {d : calendar.Date} (hd : Calendar.ValidDate d)
-    {q : rationals.Rational} (hq : Operand q) :
-    dates.shift_calendar d q ⦃ o => Gives .Date (shiftCalendar d (Rational.value q)) o ⦄ := by
+theorem shift_calendar_spec {d : math.calendar.Date} (hd : Calendar.ValidDate d)
+    {q : math.rationals.Rational} (hq : Operand q) :
+    evaluation.dates.shift_calendar d q ⦃ o => Gives .Date (shiftCalendar d (Rational.value q)) o ⦄ := by
   classical
-  unfold dates.shift_calendar
+  unfold evaluation.dates.shift_calendar
   step with parts_spec hq 1#u64 as ⟨p, hp⟩
   rw [Nat.cast_one, mul_one] at hp
   cases p with
@@ -713,8 +711,8 @@ theorem shift_calendar_spec {d : calendar.Date} (hd : Calendar.ValidDate d)
 /-! ## Spans -/
 
 theorem seconds_spec (n : I64) :
-    dates.seconds n ⦃ r => Operand r ∧ Rational.value r = (n.val : ℚ) / 1000000 ⦄ := by
-  unfold dates.seconds
+    evaluation.dates.seconds n ⦃ r => Operand r ∧ Rational.value r = (n.val : ℚ) / 1000000 ⦄ := by
+  unfold evaluation.dates.seconds
   step as ⟨m, hm⟩
   step as ⟨a, ha, hav⟩
   step as ⟨b, hb, hbv⟩
@@ -756,15 +754,15 @@ theorem seconds_spec (n : I64) :
   omega
 
 /-- The months from a date to another that is not before it. -/
-theorem span_unique {a b : calendar.Date} {m n : Int} (hm : IsSpan a b m) (hn : IsSpan a b n) :
+theorem span_unique {a b : math.calendar.Date} {m n : Int} (hm : IsSpan a b m) (hn : IsSpan a b n) :
     m = n := by
   obtain ⟨s, hs, hsb⟩ := hm.1
   obtain ⟨t, ht, htb⟩ := hn.1
   exact le_antisymm (hn.2 m s hs hsb) (hm.2 n t ht htb)
 
-theorem span_months_outcome {a b : calendar.Date} (ha : Calendar.ValidDate a)
+theorem span_months_outcome {a b : math.calendar.Date} (ha : Calendar.ValidDate a)
     (hb : Calendar.ValidDate b) (h : Calendar.instant a ≤ Calendar.instant b) :
-    calendar.span_months a b ⦃ n => (n.val : ℚ) = spanCalendar a b ⦄ := by
+    math.calendar.span_months a b ⦃ n => (n.val : ℚ) = spanCalendar a b ⦄ := by
   classical
   refine spec_mono (Calendar.span_months_spec a b ha hb ((Calendar.atOrBefore_iff ha hb).mpr h))
     fun n hn => ?_
@@ -782,21 +780,21 @@ theorem span_months_outcome {a b : calendar.Date} (ha : Calendar.ValidDate a)
   rw [spanCalendar, dite_eq_left he, span_unique he.choose_spec hspan]
 
 /-- `span_duration`. -/
-theorem span_duration_spec {a b : calendar.Date} (ha : Calendar.ValidDate a)
-    (hb : Calendar.ValidDate b) : dates.one_range .SpanDuration ⟨.Date a, .Date b⟩
+theorem span_duration_spec {a b : math.calendar.Date} (ha : Calendar.ValidDate a)
+    (hb : Calendar.ValidDate b) : evaluation.dates.one_range .SpanDuration ⟨.Date a, .Date b⟩
       ⦃ o => Gives .Number (.value (.number (spanDuration a b))) o ⦄ := by
-  unfold dates.one_range dates.span
+  unfold evaluation.dates.one_range evaluation.dates.span
   simp only
   step with Calendar.span_micros_spec a b ha hb as ⟨n, hn⟩
   step with seconds_spec n as ⟨r, hr, hrv⟩
   exact gives_number hr (by rw [hrv, hn, spanDuration])
 
 /-- `span_calendar`. -/
-theorem span_calendar_spec {a b : calendar.Date} (ha : Calendar.ValidDate a)
+theorem span_calendar_spec {a b : math.calendar.Date} (ha : Calendar.ValidDate a)
     (hb : Calendar.ValidDate b) (h : Calendar.instant a ≤ Calendar.instant b) :
-    dates.one_range .SpanCalendar ⟨.Date a, .Date b⟩
+    evaluation.dates.one_range .SpanCalendar ⟨.Date a, .Date b⟩
       ⦃ o => Gives .Number (.value (.number (spanCalendar a b))) o ⦄ := by
-  unfold dates.one_range dates.span
+  unfold evaluation.dates.one_range evaluation.dates.span
   simp only
   step with span_months_outcome ha hb h as ⟨n, hn⟩
   step with from_i64_spec n as ⟨r, hr, hrv⟩

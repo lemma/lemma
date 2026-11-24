@@ -3,13 +3,13 @@ import Proofs.Folds
 import Proofs.FrameFunctions
 import Proofs.Checking
 
-/-! The rules of places (`core/src/evaluation.rs`): what each does next. -/
+/-! The rules of places (`core/src/evaluation/steps.rs`): what each does next. -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-open answers programs planning tables walks choices evaluation Specification
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout evaluation.table evaluation.walks evaluation.choices evaluation evaluation.steps evaluation.rules evaluation.parameters evaluation.elements evaluation.quantities evaluation.machine Specification
 
 /-- The operands of a term that is a walk, and its mode. -/
 def walkOf : Term → Option (Mode × List Usize)
@@ -86,14 +86,14 @@ def hasFrames : State → Bool
 
 /-- The rule of a place reads the other, whatever is known of the places without an entry and
 whatever frames are made later. -/
-def Needs (plan : Plan) (request : Request) (t : tables.Table) (place : Place) (term : Term)
+def Needs (plan : Plan) (request : Request) (t : evaluation.table.Table) (place : Place) (term : Term)
     (pl : Place) : Prop :=
   ∀ more α a reads, FrameTree plan.program request (t.frames.val ++ more) →
     Agree t.entries.val α →
     Rule plan.program request (t.frames.val ++ more) α place a reads term → ∃ b, (pl, b) ∈ reads
 
 /-- What the rule of a place does next. -/
-def StepOk (plan : Plan) (request : Request) (t : tables.Table) (place : Place) (node : Node)
+def StepOk (plan : Plan) (request : Request) (t : evaluation.table.Table) (place : Place) (node : Node)
     (state : State) : Step → Prop
   | .Need pl s => Valid plan.program t.frames.val pl ∧
       (keyAt plan.program t.frames.val pl).Below (keyAt plan.program t.frames.val place) ∧
@@ -119,18 +119,18 @@ def StepOk (plan : Plan) (request : Request) (t : tables.Table) (place : Place) 
       plan.program.definitions.val[d.val]? = some definition ∧
       definition.parameters.val[x.val]? = some parameter ∧ place.term = parameter.term ∧
       scope = parameter.scope ∧ parameter.predicates.val ≠ [] ∧
-      ValueIs plan.program t.frames.val ⟨parameter.rank.val, frame.depth.val, 0, place.frame.val⟩ v
+      ValueIs plan.program t.frames.val (rawKey plan.program parameter frame place) v
         parameter.declared ∧
       ∀ α, Agree t.entries.val α →
         (Specification.raw plan.program request α frame parameter place x).reading.outcome = .value (val v)
   | .Elements scope es => hasFrames state = false ∧ ∃ frame each list,
-      scope = each.scope ∧ es.val ≠ [] ∧ ElementsAt plan t place frame node each list es.val ∧
+      scope = each.scope ∧ ElementsAt plan t place frame node each list es.val ∧
       ∀ α, Agree t.entries.val α →
         (α ⟨place.frame, each.list⟩).outcome = .value (.list (es.val.map element))
 
 /-- What is known where the rule of a place is applied. -/
-structure At (plan : Plan) (request : Request) (owners : List intake.Owner) (pending : List Place)
-    (t : tables.Table) (place : Place) (frame : Frame) (node : Node) (scope : Scope) : Prop where
+structure At (plan : Plan) (request : Request) (owners : List evaluation.intake.Owner) (pending : List Place)
+    (t : evaluation.table.Table) (place : Place) (frame : Frame) (node : Node) (scope : Scope) : Prop where
   setting : Setting plan request owners
   ok : TableIs plan request pending t
   frameAt : t.frames.val[place.frame.val]? = some frame
@@ -139,12 +139,12 @@ structure At (plan : Plan) (request : Request) (owners : List intake.Owner) (pen
   scopeIs : plan.program.scopes.val[node.scope.val]? = some scope
   frameOk : FrameOk plan.program t.frames.val place.frame.val frame scope
   inScope : Scoped plan.program place.term node
-  ranked : Ranked plan.program node
+  ranked : RankedAt plan.program (rankingOf plan.program) node (levelAt plan.program place.term)
   formed : WellFormedType plan.program node.scope node.ty
   typed : Typed plan.program node
 
-variable {plan : Plan} {request : Request} {owners : List intake.Owner} {pending : List Place}
-  {t : tables.Table} {place : Place} {frame : Frame} {node : Node} {scope : Scope} {state : State}
+variable {plan : Plan} {request : Request} {owners : List evaluation.intake.Owner} {pending : List Place}
+  {t : evaluation.table.Table} {place : Place} {frame : Frame} {node : Node} {scope : Scope} {state : State}
 
 theorem at_place (hs : Setting plan request owners) (hok : TableIs plan request pending t)
     (hv : Valid plan.program t.frames.val place) :
@@ -158,33 +158,37 @@ theorem at_place (hs : Setting plan request owners) (hok : TableIs plan request 
   rwa [hsc] at this
 
 theorem At.key (h : At plan request owners pending t place frame node scope) :
-    keyAt plan.program t.frames.val place = keyOf node frame := keyAt_eq h.frameAt h.nodeAt
+    keyAt plan.program t.frames.val place =
+      keyOf plan.program place.term frame := keyAt_eq h.frameAt
 
 /-- A term of the same frame that is below the term. -/
 theorem At.below (h : At plan request owners pending t place frame node scope) {φ : Usize}
     {other : Frame} (hf : t.frames.val[φ.val]? = some other)
     (hi : other.instance = frame.instance) (hdep : other.depth.val ≤ frame.depth.val) {a : Usize}
-    (ha : IsBelow plan.program a (levelOf node)) :
+    (ha : IsBelow (rankingOf plan.program) a (levelOf (levelAt plan.program place.term))) :
     (keyAt plan.program t.frames.val ⟨φ, a⟩).Below (keyAt plan.program t.frames.val place) ∧
     (keyAt plan.program t.frames.val ⟨φ, a⟩).inst =
       (keyAt plan.program t.frames.val place).inst := by
   obtain ⟨n, hn, hb⟩ := ha
-  rw [h.key, keyAt_eq (pl := ⟨φ, a⟩) hf hn]
+  rw [h.key, keyAt_eq (pl := ⟨φ, a⟩) hf]
   unfold Level.Below levelOf at hb
+  have hl := levelAt_eq hn
   have hi' := congrArg UScalar.val hi
   unfold Key.Below keyOf
-  simp only at hb ⊢
+  simp only [hl] at hb ⊢
   omega
 
 /-- A term of any frame that has a lower rank. -/
 theorem At.lower (h : At plan request owners pending t place frame node scope) {φ : Usize}
     {other : Frame} (hf : t.frames.val[φ.val]? = some other) {a : Usize} {rank : Usize}
-    (ha : HasRankBelow plan.program a rank) (hr : rank.val ≤ node.rank.val) :
+    (ha : HasRankBelow (rankingOf plan.program) a rank) 
+    (hr : rank.val ≤ (levelAt plan.program place.term).rank.val) :
     (keyAt plan.program t.frames.val ⟨φ, a⟩).Below (keyAt plan.program t.frames.val place) := by
   obtain ⟨n, hn, hb⟩ := ha
-  rw [h.key, keyAt_eq (pl := ⟨φ, a⟩) hf hn]
+  rw [h.key, keyAt_eq (pl := ⟨φ, a⟩) hf]
+  have hl := levelAt_eq hn
   unfold Key.Below keyOf
-  simp only
+  simp only [hl]
   omega
 
 /-- A part of a term is a valid place of its frame, below it. -/
@@ -272,15 +276,15 @@ theorem definitionAt_of {p : Program} {frames : List Frame} {φ : Usize} {inst :
   simp [h1, h2, definitionOf, h3]
 
 theorem definition_of_scope (s : Scope) :
-    checking.definition_of s ⦃ r => r = definitionOf s ⦄ := by
-  unfold checking.definition_of
+    ir.queries.definition_of s ⦃ r => r = definitionOf s ⦄ := by
+  unfold ir.queries.definition_of
   cases s <;> simp [definitionOf]
 
 theorem definition_at_spec {φ : Usize} {inst : Frame} {d : Usize}
     (h1 : t.frames.val[φ.val]? = some inst)
     (h2 : scopeAt plan.program inst = some (.Definition d)) :
-    evaluation.definition_at plan.program t φ ⦃ r => r = d ⦄ := by
-  unfold evaluation.definition_at
+    evaluation.steps.definition_at plan.program t φ ⦃ r => r = d ⦄ := by
+  unfold evaluation.steps.definition_at
   obtain ⟨hl, he⟩ := List.getElem?_eq_some_iff.mp h1
   step as ⟨f, hf⟩
   rw [he] at hf
@@ -300,8 +304,8 @@ theorem field_place_spec {φ : Usize} {inst : Frame} {d l : Usize} {definition :
     (h2 : scopeAt plan.program inst = some (.Definition d))
     (h3 : plan.program.definitions.val[d.val]? = some definition)
     (h4 : (fields definition)[l.val]? = some f) :
-    evaluation.field_place plan.program t φ l ⦃ r => r = ⟨φ, f.2.2⟩ ⦄ := by
-  unfold evaluation.field_place
+    evaluation.rules.field_place plan.program t φ l ⦃ r => r = ⟨φ, f.2.2⟩ ⦄ := by
+  unfold evaluation.rules.field_place
   have hd := definition_at_spec (plan := plan) h1 h2
   step with hd as ⟨d', hd'⟩
   subst hd'
@@ -342,8 +346,8 @@ theorem following_spec (h : At plan request owners pending t place frame node sc
     (hrule : ∀ α a reads, Follows α pl a reads →
       Rule plan.program request t.frames.val α place a reads node.term)
     (hneeds : Needs plan request t place node.term pl) :
-    evaluation.following plan.layout t pl ⦃ r => StepOk plan request t place node state r ⦄ := by
-  unfold evaluation.following
+    evaluation.steps.following plan.layout t pl ⦃ r => StepOk plan request t place node state r ⦄ := by
+  unfold evaluation.steps.following
   have hfind := find_spec h.setting h.ok hv
   step with hfind as ⟨o, ho⟩
   cases o with

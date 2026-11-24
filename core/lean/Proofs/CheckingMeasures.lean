@@ -1,21 +1,21 @@
 import Proofs.Checking
 
-/-! The types of terms (6.3), with those of measures (`core/src/checking.rs`). -/
+/-! The types of terms (6.3), with those of measures (`core/src/planning/typing.rs`). -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-open programs Specification
+open ir.program evaluation.request Specification
 
 /-- What a type is well formed in, in a scope. -/
 theorem type_within_spec {p : Program} (hp : Sized p) (scope : Usize) :
-    checking.within p scope ⦃ w => IsWithin p scope w ⦄ := by
-  unfold checking.within
+    planning.typing.within p scope ⦃ w => IsWithin p scope w ⦄ := by
+  unfold planning.typing.within
   simp only
   step as ⟨o, ho⟩
-  have hf : checking.scope_fields p scope ⦃ n => n.val = fieldsIn p scope ⦄ := by
-    unfold checking.scope_fields fieldsIn
+  have hf : planning.typing.scope_fields p scope ⦃ n => n.val = fieldsIn p scope ⦄ := by
+    unfold planning.typing.scope_fields fieldsIn
     step as ⟨o, ho⟩
     rw [← ho]
     cases h : o with
@@ -110,14 +110,14 @@ theorem spells_iff {p : Program} {e : Usize} {root : Root} {ls : List Usize} :
         exact .project hg ht (ih (List.reverse_reverse m) hr)
 
 theorem projected_at_spec (p : Program) (e label : Usize) :
-    checking.projected_at p e label ⦃ r => r = projectedOf p e label ⦄ := by
-  unfold checking.projected_at projectedOf
+    planning.paths.projected_at p e label ⦃ r => r = projectedOf p e label ⦄ := by
+  unfold planning.paths.projected_at projectedOf
   simp only
   split_ifs with h
   · have hi : e.val < p.terms.val.length := by scalar_tac
     have hg := List.getElem?_eq_getElem hi
     rw [index_eq hg, bind_ok, hg, Option.bind_some]
-    unfold checking.projected
+    unfold planning.paths.projected
     cases p.terms.val[e.val].term with
     | Project a other ds =>
       simp only
@@ -127,22 +127,22 @@ theorem projected_at_spec (p : Program) (e label : Usize) :
     simp [List.getElem?_eq_none hi]
 
 theorem spell_labels_spec (p : Program) (e : Usize) (labels : Slice Usize) (count : Usize)
-    (hc : count.val ≤ labels.val.length) : checking.spell_labels p e labels count
+    (hc : count.val ≤ labels.val.length) : planning.paths.spell_labels p e labels count
       ⦃ r => r = peel p (labels.val.take count.val).reverse (some e) ⦄ := by
-  unfold checking.spell_labels checking.spell_labels_loop
-  apply loop.spec_decr_nat (measure := fun (q : checking.Spelling) => q.count.val)
+  unfold planning.paths.spell_labels planning.paths.spell_labels_loop
+  apply loop.spec_decr_nat (measure := fun (q : planning.paths.Spelling) => q.count.val)
     (inv := fun q => q.count.val ≤ labels.val.length ∧
       peel p (labels.val.take q.count.val).reverse q.term =
         peel p (labels.val.take count.val).reverse (some e))
   · rintro ⟨term, n⟩ ⟨hn, h⟩
     simp only at hn h ⊢
-    unfold checking.spell_labels_loop.body
+    unfold planning.paths.spell_labels_loop.body
     simp only
     split_ifs with hpos
-    · have hs : checking.spell_label p labels ⟨term, n⟩ ⦃ q => q.count.val + 1 = n.val ∧
+    · have hs : planning.paths.spell_label p labels ⟨term, n⟩ ⦃ q => q.count.val + 1 = n.val ∧
           ∃ hi : q.count.val < labels.val.length,
           q.term = term.bind fun e => projectedOf p e labels.val[q.count.val] ⦄ := by
-        unfold checking.spell_label
+        unfold planning.paths.spell_label
         simp only
         step as ⟨i, hi⟩
         step as ⟨l, hl⟩
@@ -165,15 +165,15 @@ theorem spell_labels_spec (p : Program) (e : Usize) (labels : Slice Usize) (coun
   · exact ⟨hc, rfl⟩
 
 theorem reads_root_spec (node : Node) (root : Root) :
-    checking.reads_root node root ⦃ b => b = true ↔ ReadsRoot node root ⦄ := by
-  unfold checking.reads_root checking.is_field_root checking.is_variable_root ReadsRoot
+    planning.paths.reads_root node root ⦃ b => b = true ↔ ReadsRoot node root ⦄ := by
+  unfold planning.paths.reads_root planning.paths.is_field_root planning.paths.is_variable_root ReadsRoot
   cases node.term <;> cases root <;> simp [eq_comm]
 
 /-- 3.3: the term spells the path up to a number of its labels. -/
 theorem spells_spec (p : Program) (e : Usize) (path : Path) (count : Usize)
-    (hc : count.val ≤ path.labels.val.length) : checking.spells p e path count
+    (hc : count.val ≤ path.labels.val.length) : planning.paths.spells p e path count
       ⦃ b => b = true ↔ Spells p e path.root (path.labels.val.take count.val) ⦄ := by
-  unfold checking.spells
+  unfold planning.paths.spells
   have h := spell_labels_spec p e (alloc.vec.Vec.deref path.labels) count (by simpa using hc)
   rw [deref_val] at h
   simp only
@@ -190,14 +190,13 @@ theorem spells_spec (p : Program) (e : Usize) (path : Path) (count : Usize)
 /-- The last labels of the first are the second. -/
 theorem ends_with_spec (a : Slice Usize) (k : Usize) (b : Slice Usize)
     (h : k.val + b.val.length = a.val.length) :
-    checking.ends_with a k b ⦃ r => r = true ↔ a.val.drop k.val = b.val ⦄ := by
-  unfold checking.ends_with checking.ends_with_loop
-  refine spec_mono (all_loop_spec (Slice.len b) (checking.same_label_from a k b)
-    (P := fun i => a.val[k.val + i]? = b.val[i]?) (fun i hi => ?_)
-    (checking.ends_with_loop.body a k b) fun _ _ => rfl) fun r hr => ?_
+    planning.typing.ends_with a k b ⦃ r => r = true ↔ a.val.drop k.val = b.val ⦄ := by
+  unfold planning.typing.ends_with
+  refine spec_mono (all_loop_spec (Slice.len b) (planning.typing.same_label_from a k b)
+    (P := fun i => a.val[k.val + i]? = b.val[i]?) (fun i hi => ?_)) fun r hr => ?_
   · have hb : i.val < b.val.length := by scalar_tac
     have ha : k.val + i.val < a.val.length := by omega
-    unfold checking.same_label_from
+    unfold planning.typing.same_label_from
     step as ⟨j, hj⟩
     step as ⟨x, hx⟩
     step as ⟨y, hy⟩
@@ -216,9 +215,9 @@ theorem ends_with_spec (a : Slice Usize) (k : Usize) (b : Slice Usize)
 
 /-- The path is the term and then the labels. -/
 theorem joins_labels_spec (p : Program) (e : Usize) (labels : Slice Usize) (path : Path) :
-    checking.joins_labels p e labels path ⦃ r => r = true ↔ ∃ before,
+    planning.typing.joins_labels p e labels path ⦃ r => r = true ↔ ∃ before,
       path.labels.val = before ++ labels.val ∧ Spells p e path.root before ⦄ := by
-  unfold checking.joins_labels
+  unfold planning.typing.joins_labels
   simp only
   split_ifs with hc
   · have hle : labels.val.length ≤ path.labels.val.length := by scalar_tac
@@ -248,9 +247,9 @@ theorem joins_labels_spec (p : Program) (e : Usize) (labels : Slice Usize) (path
 
 /-- The path is the term, then the label and the labels. -/
 theorem joins_label_spec (p : Program) (e label : Usize) (labels : Slice Usize) (path : Path) :
-    checking.joins_label p e label labels path ⦃ r => r = true ↔ ∃ before,
+    planning.typing.joins_label p e label labels path ⦃ r => r = true ↔ ∃ before,
       path.labels.val = before ++ label :: labels.val ∧ Spells p e path.root before ⦄ := by
-  unfold checking.joins_label
+  unfold planning.typing.joins_label
   simp only
   split_ifs with hc
   · have hle : labels.val.length < path.labels.val.length := by scalar_tac
@@ -299,10 +298,10 @@ theorem joins_label_spec (p : Program) (e label : Usize) (labels : Slice Usize) 
 /-- The path is the term and then the path of a definition. -/
 theorem joins_spec (p : Program) (e : Usize) {definition : Definition}
     (hd : FieldsSized definition) (inner path : Path) :
-    checking.joins p e definition inner path ⦃ r => r = true ↔ ∃ before after,
+    planning.typing.joins p e definition inner path ⦃ r => r = true ↔ ∃ before after,
       joined definition inner = some after ∧ path.labels.val = before ++ after ∧
       Spells p e path.root before ⦄ := by
-  unfold checking.joins checking.root_label joined
+  unfold planning.typing.joins planning.paths.root_label joined
   cases inner.root with
   | Own =>
     have h := joins_labels_spec p e (alloc.vec.Vec.deref inner.labels) path
@@ -329,14 +328,14 @@ theorem joins_spec (p : Program) (e : Usize) {definition : Definition}
 /-- 6.3: `lift` of an origin. -/
 theorem lifted_owned_fits_spec (p : Program) (e : Usize) {definition : Definition}
     (hd : FieldsSized definition) (inner owned : Owned) :
-    checking.lifted_owned_fits p e definition inner owned
+    planning.typing.lifted_owned_fits p e definition inner owned
       ⦃ r => r = true ↔ LiftOwned p e definition inner owned ⦄ := by
-  unfold checking.lifted_owned_fits LiftOwned
+  unfold planning.typing.lifted_owned_fits LiftOwned
   cases inner with
   | None => exact owned_fits_spec _ _
   | Several => exact owned_fits_spec _ _
   | By inner =>
-    unfold checking.lifted_path_fits
+    unfold planning.typing.lifted_path_fits
     cases owned with
     | None => simp
     | Several => simp
@@ -357,9 +356,9 @@ theorem lifted_owned_fits_spec (p : Program) (e : Usize) {definition : Definitio
 
 theorem lifted_measure_fits_spec (p : Program) (e : Usize) {definition : Definition}
     (hd : FieldsSized definition) (m : MeasureType) (T : Ty) :
-    checking.lifted_measure_fits p e definition m T ⦃ r => r = true ↔ ∃ m',
+    planning.typing.lifted_measure_fits p e definition m T ⦃ r => r = true ↔ ∃ m',
       measureOf T = some m' ∧ UnitsFit m m' ∧ LiftOwned p e definition m.owned m'.owned ⦄ := by
-  unfold checking.lifted_measure_fits
+  unfold planning.typing.lifted_measure_fits
   step as ⟨o, ho⟩
   rw [← ho]
   cases o with
@@ -371,23 +370,23 @@ theorem lifted_measure_fits_spec (p : Program) (e : Usize) {definition : Definit
 
 /-- 6.3: `lift_e(T) ≼ T'`. -/
 theorem lifted_fits_spec (p : Program) (e : Usize) {definition : Definition}
-    (hd : FieldsSized definition) (T T' : Ty) : checking.lifted_fits p e definition T T'
+    (hd : FieldsSized definition) (T T' : Ty) : planning.typing.lifted_fits p e definition T T'
       ⦃ r => r = true ↔ LiftFits p e definition T T' ⦄ := by
   have plain : (do
-      let b ← types.fits T T'
+      let b ← ir.types.fits T T'
       if b = true then do
-        let b1 ← types.is_row T'
+        let b1 ← ir.types.is_row T'
         ok (decide ¬ b1 = true)
       else ok false) ⦃ r => r = true ↔ Specification.Subtype T T' ∧ Rowless T' ⦄ := by
     refine and_spec (type_fits_spec T T') fun _ => ?_
     step as ⟨b, hb⟩
     cases b <;> simp_all
   have lifted (m : MeasureType) : (do
-      let b ← types.list_fits T.list T'.list
+      let b ← ir.types.list_fits T.list T'.list
       if b = true then do
-        let b1 ← types.is_range T.base
-        let b2 ← types.is_range T'.base
-        if b1 = b2 then checking.lifted_measure_fits p e definition m T' else ok false
+        let b1 ← ir.types.is_range T.base
+        let b2 ← ir.types.is_range T'.base
+        if b1 = b2 then planning.typing.lifted_measure_fits p e definition m T' else ok false
       else ok false) ⦃ r => r = true ↔ ListFits T.list T'.list ∧
         ((∃ x, T.base = .Range x) ↔ ∃ x, T'.base = .Range x) ∧ ∃ m', measureOf T' = some m' ∧
           UnitsFit m m' ∧ LiftOwned p e definition m.owned m'.owned ⦄ := by
@@ -396,7 +395,7 @@ theorem lifted_fits_spec (p : Program) (e : Usize) {definition : Definition}
     step with is_range_spec T'.base as ⟨b2, h2⟩
     refine spec_mono (guard_spec fun _ => lifted_measure_fits_spec p e hd m T') fun r hr => ?_
     rw [hr, ← h1, ← h2, Bool.eq_iff_iff]
-  unfold checking.lifted_fits LiftFits
+  unfold planning.typing.lifted_fits LiftFits
   cases hb : T.base with
   | Measure m =>
     rw [base_measure_eq, bind_ok]
@@ -427,15 +426,13 @@ theorem exists_field_iff {α β : Type} {P : α → Prop} {Q R : α → β → P
 
 theorem fields_typed_spec {p : Program} (hp : Sized p) (e : Usize) (ds : Slice Usize)
     (label : Usize) (T : Ty) :
-    checking.fields_typed p e ds label T ⦃ b => b = true ↔ ∀ d ∈ ds.val, ∃ definition f,
+    planning.typing.fields_typed p e ds label T ⦃ b => b = true ↔ ∀ d ∈ ds.val, ∃ definition f,
       p.definitions.val[d.val]? = some definition ∧ fieldOf definition label = some f ∧
       LiftFits p e definition f.2.1 T ⦄ := by
-  unfold checking.fields_typed checking.fields_typed_loop
+  unfold planning.typing.fields_typed
   simp only [← exists_field_iff]
   refine each_spec ds _ (fun d _ => at_spec p.definitions d fun definition hd =>
       label_check_spec (Sized.fields hp hd) label fun l g hg => ?_)
-    (checking.field_typed p e ds label T) (fun _ => rfl)
-    (checking.fields_typed_loop.body p e ds label T) fun _ _ => rfl
   step with field_type_spec hg as ⟨t, ht⟩
   rw [← ht]
   exact lifted_fits_spec p e (Sized.fields hp hd) t T
@@ -444,7 +441,7 @@ theorem fields_typed_spec {p : Program} (hp : Sized p) (e : Usize) (ds : Slice U
 
 /-- 6.3: the term is an instance that the path evaluates to. -/
 theorem owner_spells_spec (p : Program) (e : Usize) (path : Path) :
-    checking.owner_spells p e path ⦃ b => b = true ↔ OwnerSpells p e path ⦄ := by
+    planning.paths.owner_spells p e path ⦃ b => b = true ↔ OwnerSpells p e path ⦄ := by
   refine spec_mono (at_spec p.terms e fun node _ =>
     and_spec (is_instance_of_spec node.ty path.definitions) fun _ =>
       spells_spec p e path (alloc.vec.Vec.len path.labels) (by simp)) fun b hb => ?_
@@ -454,12 +451,12 @@ theorem owner_spells_spec (p : Program) (e : Usize) (path : Path) :
   · rintro ⟨node, hn, h1, h2⟩; exact ⟨⟨node, hn, h1⟩, h2⟩
   · rintro ⟨⟨node, hn, h1⟩, h2⟩; exact ⟨node, hn, h1, h2⟩
 
-theorem is_several_spec (a : Owned) : checking.is_several a ⦃ r => r = true ↔ a = .Several ⦄ := by
-  cases a <;> simp [checking.is_several]
+theorem is_several_spec (a : Owned) : planning.paths.is_several a ⦃ r => r = true ↔ a = .Several ⦄ := by
+  cases a <;> simp [planning.paths.is_several]
 
 theorem is_origin_of_spec (p : Program) (e : Usize) (owned : Owned) :
-    checking.is_origin_of p e owned ⦃ b => b = true ↔ OriginOf p (some e) owned ⦄ := by
-  unfold checking.is_origin_of OriginOf
+    planning.paths.is_origin_of p e owned ⦃ b => b = true ↔ OriginOf p (some e) owned ⦄ := by
+  unfold planning.paths.is_origin_of OriginOf
   cases owned with
   | By path =>
     refine spec_mono (owner_spells_spec p e path) fun b hb => ?_
@@ -469,15 +466,15 @@ theorem is_origin_of_spec (p : Program) (e : Usize) (owned : Owned) :
 
 /-- 6.3: the origin of an owner. -/
 theorem is_origin_spec (p : Program) (owner : Option Usize) (owned : Owned) :
-    checking.is_origin p owner owned ⦃ b => b = true ↔ OriginOf p owner owned ⦄ := by
-  unfold checking.is_origin
+    planning.paths.is_origin p owner owned ⦃ b => b = true ↔ OriginOf p owner owned ⦄ := by
+  unfold planning.paths.is_origin
   cases owner with
   | none => exact or_spec (is_unowned_spec owned) fun _ => is_several_spec owned
   | some e => exact is_origin_of_spec p e owned
 
 /-- 6.3: values of the type are written and read in the unit. -/
 theorem is_unit_of_spec (p : Program) (m : MeasureType) (u : Usize) :
-    checking.is_unit_of p m u ⦃ b => b = true ↔ UnitOfType p m u ⦄ := by
+    planning.operands.is_unit_of p m u ⦃ b => b = true ↔ UnitOfType p m u ⦄ := by
   have h1 := is_among_spec (alloc.vec.Vec.deref m.units) u
   rw [deref_val] at h1
   refine spec_mono (guard_spec (Q := u ∈ m.units.val ∧
@@ -495,7 +492,7 @@ theorem is_unit_of_spec (p : Program) (m : MeasureType) (u : Usize) :
 theorem measure_check_spec (T : Ty) {f : MeasureType → Result Bool} {P : MeasureType → Prop}
     (hf : ∀ m, f m ⦃ b => b = true ↔ P m ⦄) :
     (do
-      let o ← types.measure_of T
+      let o ← ir.types.measure_of T
       match o with
       | none => ok false
       | some m => f m) ⦃ b => b = true ↔ ∃ m, IsMeasure T m ∧ P m ⦄ := by
@@ -517,11 +514,11 @@ theorem measure_check_spec (T : Ty) {f : MeasureType → Result Bool} {P : Measu
 theorem operand_check_spec (p : Program) (e : Usize) {f : MeasureType → Result Bool}
     {P : MeasureType → Prop} (hf : ∀ m, f m ⦃ b => b = true ↔ P m ⦄) :
     (do
-      let o ← checking.operand_measure p e
+      let o ← planning.operands.operand_measure p e
       match o with
       | none => ok false
       | some m => f m) ⦃ b => b = true ↔ HasMeasure p e P ⦄ := by
-  unfold checking.operand_measure HasMeasure
+  unfold planning.operands.operand_measure HasMeasure
   simp only
   split_ifs with h
   · have hi : e.val < p.terms.val.length := by scalar_tac
@@ -535,7 +532,7 @@ theorem operand_check_spec (p : Program) (e : Usize) {f : MeasureType → Result
 
 /-- 6.3: a measure literal. -/
 theorem quantity_typed_spec (p : Program) (q : Quantity) (T : Ty) :
-    checking.quantity_typed p q T ⦃ b => b = true ↔ ∃ m, IsMeasure T m ∧ Exact q.number ∧
+    planning.operands.quantity_typed p q T ⦃ b => b = true ↔ ∃ m, IsMeasure T m ∧ Exact q.number ∧
       m.family = q.family ∧ UnitOfType p m q.unit ∧ OriginOf p q.owner m.owned ⦄ :=
   measure_check_spec T fun m => and_spec (is_exact_spec q.number) fun _ =>
     guard_spec fun _ => and_spec (is_unit_of_spec p m q.unit) fun _ =>
@@ -543,9 +540,9 @@ theorem quantity_typed_spec (p : Program) (q : Quantity) (T : Ty) :
 
 /-- 6.3: a magnitude in a unit. -/
 theorem magnitude_typed_spec (p : Program) (x : Magnitude) (T : Ty) :
-    checking.magnitude_typed p x T ⦃ b => b = true ↔ kindOfType T = some .Number ∧
+    planning.operands.magnitude_typed p x T ⦃ b => b = true ↔ kindOfType T = some .Number ∧
       HasMeasure p x.measure fun m => m.family = x.family ∧ UnitOfType p m x.unit ⦄ := by
-  unfold checking.magnitude_typed HasMeasure
+  unfold planning.operands.magnitude_typed HasMeasure
   simp only
   split_ifs with h
   · have hi : x.measure.val < p.terms.val.length := by scalar_tac
@@ -561,35 +558,30 @@ theorem magnitude_typed_spec (p : Program) (x : Magnitude) (T : Ty) :
 
 /-! ## Primitives on measures (6.3) -/
 
-theorem is_comparison_spec (op : Operator) :
-    checking.is_comparison op ⦃ b => b = true ↔ Comparison op ⦄ := by
-  cases op <;> simp [checking.is_comparison, Comparison]
-
 theorem is_scaling_spec (op : Operator) :
-    checking.is_scaling op ⦃ b => b = true ↔ Scaling op ⦄ := by
-  cases op <;> simp [checking.is_scaling, Scaling]
+    planning.operands.is_scaling op ⦃ b => b = true ↔ Scaling op ⦄ := by
+  cases op <;> simp [planning.operands.is_scaling, Scaling]
 
 /-- 4.2: two measure types have a unit to meet at. -/
 theorem measures_meet_spec (p : Program) (a b : MeasureType) :
-    checking.measures_meet p a b ⦃ r => r = true ↔ Meet p a b ⦄ := by
+    planning.operands.measures_meet p a b ⦃ r => r = true ↔ Meet p a b ⦄ := by
   refine spec_mono (guard_spec (c := a.family = b.family) fun _ => guard_spec
     (Q := ∃ u ∈ a.units.val, u ∈ b.units.val ∧
       ((IsBy a.owned ∧ IsBy b.owned) ∨ IsLiteralUnit p a.family u)) fun hf => ?_) fun r hr => ?_
   · have hi : a.family.val < p.families.val.length := by scalar_tac
     have hg := List.getElem?_eq_getElem hi
     rw [index_eq hg, bind_ok]
-    unfold checking.share_unit checking.share_unit_loop
+    unfold planning.operands.share_unit
     refine some_vec_spec a.units (fun u => do
-        let r ← types.is_among (alloc.vec.Vec.deref b.units) u
+        let r ← ir.types.is_among (alloc.vec.Vec.deref b.units) u
         if r = true then do
-          let r1 ← types.is_by a.owned
+          let r1 ← ir.types.is_by a.owned
           if r1 = true then do
-            let r2 ← types.is_by b.owned
+            let r2 ← ir.types.is_by b.owned
             if r2 = true then ok true
-            else types.is_literal_unit p.families.val[a.family.val] u
-          else types.is_literal_unit p.families.val[a.family.val] u
-        else ok false) (fun u _ => ?_) (checking.is_shared _ a b) (fun _ => rfl)
-      (checking.share_unit_loop.body _ a b) fun _ _ => rfl
+            else ir.types.is_literal_unit p.families.val[a.family.val] u
+          else ir.types.is_literal_unit p.families.val[a.family.val] u
+        else ok false) (fun u _ => ?_)
     have h1 := is_among_spec (alloc.vec.Vec.deref b.units) u
     rw [deref_val] at h1
     refine and_spec h1 fun _ => ?_
@@ -651,7 +643,7 @@ theorem index_second {es : Slice Usize} {a b : Usize} (h : es.val = [a, b]) :
 
 /-- 6.3: a comparison of measures. -/
 theorem comparison_typed_spec (p : Program) (es : Slice Usize) (T : Ty) :
-    checking.comparison_typed p es T ⦃ r => r = true ↔ ∃ a b, es.val = [a, b] ∧
+    planning.operands.comparison_typed p es T ⦃ r => r = true ↔ ∃ a b, es.val = [a, b] ∧
       kindOfType T = some .Boolean ∧
       HasMeasure p a fun m => HasMeasure p b fun n => Meet p m n ⦄ := by
   refine pair_spec es fun a b ha => ?_
@@ -663,7 +655,7 @@ theorem comparison_typed_spec (p : Program) (es : Slice Usize) (T : Ty) :
     have hk := List.getElem?_eq_getElem hj
     refine and_spec (is_spec T _) fun _ => ?_
     rw [index_eq hg, bind_ok, index_eq hk, bind_ok]
-    unfold checking.types_meet checking.meets_measure
+    unfold planning.operands.types_meet planning.operands.meets_measure
     refine spec_mono (measure_check_spec _ fun m => measure_check_spec _ fun n =>
       measures_meet_spec p m n) fun r hr => ?_
     rw [hr]
@@ -695,14 +687,14 @@ theorem hasBase_iff {p : Program} {e : Usize} {k : Kind} :
   · simp [h, hasKind_iff]
 
 theorem operand_base_spec (p : Program) (e : Usize) :
-    checking.operand_base p e ⦃ r => r = baseKindAt p e ⦄ := by
-  unfold checking.operand_base baseKindAt HasMeasure kindAt
+    planning.operands.operand_base p e ⦃ r => r = baseKindAt p e ⦄ := by
+  unfold planning.operands.operand_base baseKindAt HasMeasure kindAt
   simp only
   split_ifs with h hm hm
   · have hi : e.val < p.terms.val.length := by scalar_tac
     have hg := List.getElem?_eq_getElem hi
     rw [index_eq hg, bind_ok]
-    unfold checking.base_kind_of
+    unfold planning.operands.base_kind_of
     step with measure_of_spec as ⟨o, ho⟩
     obtain ⟨node, m, hn, hm, -⟩ := hm
     rw [hg] at hn
@@ -712,7 +704,7 @@ theorem operand_base_spec (p : Program) (e : Usize) :
   · have hi : e.val < p.terms.val.length := by scalar_tac
     have hg := List.getElem?_eq_getElem hi
     rw [index_eq hg, bind_ok, hg]
-    unfold checking.base_kind_of
+    unfold planning.operands.base_kind_of
     step with measure_of_spec as ⟨o, ho⟩
     cases o with
     | none => simp
@@ -723,15 +715,15 @@ theorem operand_base_spec (p : Program) (e : Usize) :
     simp [List.getElem?_eq_none hi]
 
 theorem is_number_spec (o : Option Kind) :
-    checking.is_number o ⦃ b => b = true ↔ o = some .Number ⦄ := by
-  unfold checking.is_number
+    planning.operands.is_number o ⦃ b => b = true ↔ o = some .Number ⦄ := by
+  unfold planning.operands.is_number
   cases o <;> simp
 
 /-- The operator takes the base kinds of the operands to a number. -/
 theorem scales_to_number_spec (p : Program) (op : Operator) (a b : Usize) :
-    checking.scales_to_number p op a b ⦃ r => r = true ↔ ∃ k l, HasBase p a k ∧ HasBase p b l ∧
+    planning.operands.scales_to_number p op a b ⦃ r => r = true ↔ ∃ k l, HasBase p a k ∧ HasBase p b l ∧
       Row op [k, l] .Number ⦄ := by
-  unfold checking.scales_to_number
+  unfold planning.operands.scales_to_number
   simp only [hasBase_iff, row_iff]
   step with operand_base_spec p a as ⟨o, ho⟩
   rw [← ho]
@@ -760,7 +752,7 @@ theorem scalesToNumber_iff {p : Program} {op : Operator} {es : List Usize} :
 
 /-- 6.3: a product or a quotient of measures and numbers, as a number. -/
 theorem scaling_typed_spec (p : Program) (op : Operator) (es : Slice Usize) (T : Ty) :
-    checking.scaling_typed p op es T ⦃ r => r = true ↔ kindOfType T = some .Number ∧
+    planning.operands.scaling_typed p op es T ⦃ r => r = true ↔ kindOfType T = some .Number ∧
       ScalesToNumber p op es.val ⦄ := by
   refine spec_mono (pair_spec es (P := fun a b => kindOfType T = some .Number ∧ ∃ k l,
     HasBase p a k ∧ HasBase p b l ∧ Row op [k, l] .Number) fun a b ha => ?_) fun r hr => ?_
@@ -774,8 +766,8 @@ theorem scaling_typed_spec (p : Program) (op : Operator) (es : Slice Usize) (T :
 
 /-- 6.3: a primitive on measures whose result is none. -/
 theorem measures_typed_spec (p : Program) (op : Operator) (es : Slice Usize) (T : Ty) :
-    checking.measures_typed p op es T ⦃ r => r = true ↔ MeasuresTyped p op es.val T ⦄ := by
-  unfold checking.measures_typed MeasuresTyped
+    planning.operands.measures_typed p op es T ⦃ r => r = true ↔ MeasuresTyped p op es.val T ⦄ := by
+  unfold planning.operands.measures_typed MeasuresTyped
   step with is_comparison_spec as ⟨c, hc⟩
   split_ifs with h
   · have hop := hc.mp h
@@ -796,7 +788,7 @@ theorem measures_typed_spec (p : Program) (op : Operator) (es : Slice Usize) (T 
     exact and_spec (is_scaling_spec op) fun _ => scaling_typed_spec p op es T
 
 theorem plain_typed_spec (p : Program) (op : Operator) (es : Slice Usize) (T : Ty) :
-    checking.plain_typed p op es T ⦃ b => b = true ↔
+    planning.operands.plain_typed p op es T ⦃ b => b = true ↔
       (∃ ks k, List.Forall₂ (HasKind p) es.val ks ∧ Row op ks k ∧ kindOfType T = some k) ∨
         MeasuresTyped p op es.val T ⦄ :=
   or_spec (table_typed_spec p op es T) fun _ => measures_typed_spec p op es T

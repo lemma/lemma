@@ -8,7 +8,7 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Proofs
 
-open answers programs planning Specification
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout Specification
 
 /-! ## The other way around -/
 
@@ -322,7 +322,7 @@ theorem same_elements {ks ks' : List Usize} {scope : Usize} {pl pl' : Place} {es
 
 /-- The frames of the roots. -/
 theorem same_root (h : IsRoot p F) (h' : IsRoot p F') (t : FrameTree p request F)
-    (t' : FrameTree p request' F') (hp : ∀ site, failing p site = none) :
+    (t' : FrameTree p request' F') (hp : Premises p) :
     Same F F' 0 0 ∧ Same F F' 1 1 ∧ Same F F' 2 2 := by
   obtain ⟨f, hf, sf, -, -, vf⟩ := h.root
   obtain ⟨f', hf', sf', -, -, vf'⟩ := h'.root
@@ -358,7 +358,7 @@ section
 
 variable {p : Program} {request : Request} {A : Answer}
 
-theorem scopes_of (hp : ∀ site, failing p site = none) {d : Usize} {definition : Definition}
+theorem scopes_of (hp : Premises p) {d : Usize} {definition : Definition}
     (hd : p.definitions.val[d.val]? = some definition) :
     p.scopes.val[definition.scope.val]? = some (.Definition d) ∧
       p.scopes.val[definition.provider_scope.val]? = some (.Provider d) := by
@@ -366,7 +366,7 @@ theorem scopes_of (hp : ∀ site, failing p site = none) {d : Usize} {definition
   simp only [failing, hd] at hs
   exact ⟨(firstOf_none hs).1, (firstOf_none hs).2.1⟩
 
-theorem parameter_scoped (hp : ∀ site, failing p site = none) {d x : Usize}
+theorem parameter_scoped (hp : Premises p) {d x : Usize}
     {definition : Definition} {parameter : Parameter}
     (hd : p.definitions.val[d.val]? = some definition)
     (hx : definition.parameters.val[x.val]? = some parameter) :
@@ -389,7 +389,7 @@ theorem _root_.Lemma.Specification.Good.entry (h : Good p request A) {i : Nat} {
   exact ⟨e, he, rfl, node, caller, reads, hn, hc, hs, hr, hrule⟩
 
 /-- The frames of an instance, by the rule of the place that it is made for. -/
-theorem _root_.Lemma.Specification.Good.instance_ruled (h : Good p request A) (hp : ∀ site, failing p site = none) {i : Nat}
+theorem _root_.Lemma.Specification.Good.instance_ruled (h : Good p request A) (hp : Premises p) {i : Nat}
     {f : Frame} {d : Usize} (hi : A.frames.val[i]? = some f)
     (hm : IsMade p request A.frames.val i d f.origin f.part) :
     ∃ w outer part, IsInstance p A.frames.val w d f.origin outer part ∧
@@ -467,7 +467,7 @@ theorem _root_.Lemma.Specification.Good.formedAt (h : Good p request A) {i : Usi
   h.formed i (List.getElem?_eq_some_iff.mp hi).1
 
 /-- The two frames of an instance. -/
-theorem instance_frames (hp : ∀ site, failing p site = none) {frames : List Frame} {i d : Usize}
+theorem instance_frames (hp : Premises p) {frames : List Frame} {i d : Usize}
     {origin : Origin} {outer : List Binding} {part : Option Usize}
     (h : IsInstance p frames i d origin outer part) {u : Nat} {f : Frame}
     (hf : frames[u]? = some f) (hu : i.val = u ∨ i.val = u + 1) :
@@ -492,7 +492,7 @@ theorem _root_.Lemma.Specification.FrameTree.instance_made {frames : List Frame}
   · exact h.atDefinition hi hs
   · exact (h.atProvider hi hs).1
 
-theorem _root_.Lemma.Specification.Good.scope_zero (h : Good p request A) (hp : ∀ site, failing p site = none) {f : Frame}
+theorem _root_.Lemma.Specification.Good.scope_zero (h : Good p request A) (hp : Premises p) {f : Frame}
     (hi : A.frames.val[0]? = some f) : scopeAt p f = some .Root := by
   obtain ⟨g, hg, hs, -⟩ := h.isAnswer.root.root
   obtain rfl := Option.some.inj (hg.symm.trans hi)
@@ -500,7 +500,7 @@ theorem _root_.Lemma.Specification.Good.scope_zero (h : Good p request A) (hp : 
   exact (root_scoped hp).1
 
 /-- The frames of the instance of a frame of a definition or of providers. -/
-theorem _root_.Lemma.Specification.Good.instance_held (h : Good p request A) (hp : ∀ site, failing p site = none) {i : Nat}
+theorem _root_.Lemma.Specification.Good.instance_held (h : Good p request A) (hp : Premises p) {i : Nat}
     {f : Frame} {d : Usize} (hi : A.frames.val[i]? = some f)
     (hs : scopeAt p f = some (.Definition d) ∨ scopeAt p f = some (.Provider d)) :
     ∃ w outer, IsInstance p A.frames.val w d f.origin outer f.part ∧
@@ -547,7 +547,7 @@ theorem _root_.Lemma.Specification.Good.instance_held (h : Good p request A) (hp
   exact ⟨w, outer, hw, hor, hat⟩
 
 /-- The frame of the root binding terms. -/
-theorem _root_.Lemma.Specification.Good.root_held (h : Good p request A) (hp : ∀ site, failing p site = none) {i : Nat}
+theorem _root_.Lemma.Specification.Good.root_held (h : Good p request A) (hp : Premises p) {i : Nat}
     {f : Frame} (hi : A.frames.val[i]? = some f) (hs : scopeAt p f = some .Root) : i = 0 := by
   obtain ⟨ho, -⟩ := h.tree.atRoot hi hs
   obtain ⟨u, rfl⟩ := frame_index hi
@@ -573,7 +573,7 @@ theorem _root_.Lemma.Specification.Good.root_held (h : Good p request A) (hp : �
     cases ho'
 
 /-- A frame that is made for predicates or an element is not of an instance or of the root. -/
-theorem _root_.Lemma.Specification.Good.inner (h : Good p request A) (hp : ∀ site, failing p site = none) {u : Usize}
+theorem _root_.Lemma.Specification.Good.inner (h : Good p request A) (hp : Premises p) {u : Usize}
     {f : Frame} (hi : A.frames.val[u.val]? = some f)
     (hm : ∀ d, ¬ IsMade p request A.frames.val u.val d f.origin f.part) (hr : f.origin ≠ .Root) :
     (∃ place scope v, IsPredicate A.frames.val u place scope v) ∨
@@ -588,7 +588,7 @@ theorem _root_.Lemma.Specification.Good.inner (h : Good p request A) (hp : ∀ s
   | element hin => exact .inr ⟨_, _, _, _, hin⟩
 
 /-- The frame of the predicates of a parameter. -/
-theorem _root_.Lemma.Specification.Good.predicate_held (h : Good p request A) (hp : ∀ site, failing p site = none) {i : Nat}
+theorem _root_.Lemma.Specification.Good.predicate_held (h : Good p request A) (hp : Premises p) {i : Nat}
     {f : Frame} {pl : Place} (hi : A.frames.val[i]? = some f) (ho : f.origin = .Predicate pl) :
     ∃ caller, A.frames.val[pl.frame.val]? = some caller ∧ f.instance = pl.frame ∧
       f.implicits.val = caller.implicits.val ∧ f.part = caller.part := by
@@ -603,7 +603,7 @@ theorem _root_.Lemma.Specification.Good.predicate_held (h : Good p request A) (h
   exact ⟨c, hc, hin, him, hpa⟩
 
 /-- The frame of an element of a list operator. -/
-theorem _root_.Lemma.Specification.Good.element_held (h : Good p request A) (hp : ∀ site, failing p site = none) {i : Nat}
+theorem _root_.Lemma.Specification.Good.element_held (h : Good p request A) (hp : Premises p) {i : Nat}
     {f : Frame} {pl : Place} {j : Usize} (hi : A.frames.val[i]? = some f)
     (ho : f.origin = .Element pl j) :
     ∃ caller, A.frames.val[pl.frame.val]? = some caller ∧ f.instance = caller.instance ∧
@@ -676,7 +676,7 @@ theorem same_bind {F F' : List Frame} {providers : List Provider} {k k' : Usize}
 section
 
 variable {p : Program} {rows rows' : Nat} {request request' : Request}
-  {owners owners' : List intake.Owner} {φ : Nat → Nat}
+  {owners owners' : List evaluation.intake.Owner} {φ : Nat → Nat}
 
 theorem rowsIn_valueOf (request : Request) (n x : Nat) : rowsIn request n x =
     match valueOf request n x with
@@ -838,7 +838,7 @@ variable {A A' : Answer}
 
 /-- Frames that are the same hold the same: their instance, their implicit parameters, and their
 part. -/
-theorem _root_.Lemma.Specification.Same.holds (hp : ∀ site, failing p site = none) (ho' : OwnersOk p rows request' owners')
+theorem _root_.Lemma.Specification.Same.holds (hp : Premises p) (ho' : OwnersOk p rows request' owners')
     (hx : Extends p owners' φ request request') (h : Good p request A) (h' : Good p request' A')
     {i i' : Nat} (hi : Same A.frames.val A'.frames.val i i') {f f' : Frame}
     (hf : A.frames.val[i]? = some f) (hf' : A'.frames.val[i']? = some f') :
@@ -969,7 +969,7 @@ theorem same_provided (hx : Extends p owners' φ request request') {f f' : Frame
     exact ⟨g', by rw [hm]; simpa [hmv] using hg', hs⟩
 
 /-- What only the request with more data gives is of a required parameter. -/
-theorem more_provided (hp : ∀ site, failing p site = none)
+theorem more_provided (hp : Premises p)
     (ho' : OwnersOk p rows request' owners') (hx : Extends p owners' φ request request')
     (h' : Good p request' A') {i' : Nat} {f f' : Frame} (hf' : A'.frames.val[i']? = some f')
     (hpart : SamePart φ request f.part f'.part) {d x : Usize} {definition : Definition}

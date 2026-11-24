@@ -3,16 +3,16 @@ import Proofs.Givens
 import Proofs.Refining
 import Proofs.Sizing
 
-/-! Evaluation (`core/src/evaluation.rs`): the rule of every place. -/
+/-! Evaluation (`core/src/evaluation/steps.rs`): the rule of every place. -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-open answers programs planning tables walks choices evaluation Specification
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout evaluation.table evaluation.walks evaluation.choices evaluation evaluation.steps evaluation.rules evaluation.parameters evaluation.elements evaluation.quantities evaluation.machine Specification
 
-variable {plan : Plan} {request : Request} {owners : List intake.Owner} {pending : List Place}
-  {t : tables.Table} {place : Place} {frame : Frame} {node : Node} {scope : Scope} {state : State}
+variable {plan : Plan} {request : Request} {owners : List evaluation.intake.Owner} {pending : List Place}
+  {t : evaluation.table.Table} {place : Place} {frame : Frame} {node : Node} {scope : Scope} {state : State}
 
 theorem not_framed (hst : StateOk plan.program request t.frames.val t.entries.val place node state)
     (hp : ∀ x, node.term ≠ .Parameter x) (he : ∀ e, node.term ≠ .Each e) :
@@ -24,8 +24,8 @@ theorem not_framed (hst : StateOk plan.program request t.frames.val t.entries.va
 
 theorem step_spec (h : At plan request owners pending t place frame node scope)
     (hst : StateOk plan.program request t.frames.val t.entries.val place node state) :
-    evaluation.step plan request t place state ⦃ r => StepOk plan request t place node state r ⦄ := by
-  unfold evaluation.step
+    evaluation.rules.step plan request t place state ⦃ r => StepOk plan request t place node state r ⦄ := by
+  unfold evaluation.rules.step
   obtain ⟨hnl, hne⟩ := List.getElem?_eq_some_iff.mp h.nodeAt
   obtain ⟨hfl, hfe⟩ := List.getElem?_eq_some_iff.mp h.frameAt
   step as ⟨node', hnode'⟩
@@ -101,10 +101,10 @@ theorem step_spec (h : At plan request owners pending t place frame node scope)
   | Choose d bs =>
     have hnr := not_framed hst (by simp [ht]) (by simp [ht])
     simp only
-    have hc : evaluation.choice_of state ⦃ c => c.«end» = none ∧
+    have hc : evaluation.rules.choice_of state ⦃ c => c.«end» = none ∧
         ChoiceAt plan.program t.frames.val (keyAt plan.program t.frames.val place) node'.ty
           t.entries.val (branchPlaces place.frame bs.val) (some ⟨place.frame, d⟩) c ⦄ := by
-      unfold evaluation.choice_of
+      unfold evaluation.rules.choice_of
       cases state with
       | Start =>
         simp only
@@ -138,9 +138,9 @@ theorem step_spec (h : At plan request owners pending t place frame node scope)
     exact choose_spec h ht c hca hce hnr
   | Veto k m =>
     simp only
-    have hv : evaluation.veto k m ⦃ a => Wf (placesOf plan.program t.frames.val) a ∧
+    have hv : evaluation.rules.veto k m ⦃ a => Wf (placesOf plan.program t.frames.val) a ∧
         (∃ w, a.outcome = .Veto w) ∧ reading a = Specification.veto k m ⦄ := by
-      unfold evaluation.veto
+      unfold evaluation.rules.veto
       cases k with
       | User =>
         simp only

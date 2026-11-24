@@ -7,7 +7,7 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Determinism
 
-open answers programs planning Specification Proofs
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout Specification Proofs
 
 /-- What two frames that are the same have the same, for one request. -/
 structure Held (p : Program) (F F' : List Frame) (f f' : Frame) : Prop where
@@ -63,7 +63,7 @@ theorem originates_agree {F F' : List Frame} {d d' : Usize} {origin origin' : Or
 
 /-- Frames that are the same hold the same: their instance, their implicit parameters, and their
 part. -/
-theorem same_held (hp : ∀ site, failing p site = none) (h : Good p request A)
+theorem same_held (hp : Premises p) (h : Good p request A)
     (h' : Good p request A')
     {i i' : Nat} (hi : Same A.frames.val A'.frames.val i i') {f f' : Frame}
     (hf : A.frames.val[i]? = some f) (hf' : A'.frames.val[i']? = some f') :

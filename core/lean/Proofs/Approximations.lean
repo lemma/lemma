@@ -12,12 +12,12 @@ open Specification Approximate Specification.Approximate
 
 /-! ### Representations -/
 
-theorem exact_unique {x y : rationals.Rational} (hx : Exact x) (hy : Exact y)
+theorem exact_unique {x y : math.rationals.Rational} (hx : Exact x) (hy : Exact y)
     (h : rational x = rational y) : x = y := by
   rw [rational_eq, rational_eq] at h
   exact (Rational.eq_iff ((exact_iff x).mp hx).wf ((exact_iff y).mp hy).wf).mpr h
 
-theorem exact_fits {x : rationals.Rational} (hx : Exact x) : Fits (rational x) := by
+theorem exact_fits {x : math.rationals.Rational} (hx : Exact x) : Fits (rational x) := by
   rw [fits_iff, rational_eq]
   exact ((exact_iff x).mp hx).fits
 
@@ -28,7 +28,7 @@ theorem representation_spec {q : ℚ} (h : ∃ x, Exact x ∧ rational x = q) :
   exact h.choose_spec
 
 /-- A number within the limit has one representation. -/
-theorem representation_rational {x : rationals.Rational} (hx : Exact x) :
+theorem representation_rational {x : math.rationals.Rational} (hx : Exact x) :
     representation (rational x) = x := by
   obtain ⟨h1, h2⟩ := representation_spec ⟨x, hx, rfl⟩
   exact exact_unique h1 hx h2
@@ -62,7 +62,7 @@ theorem exists_limbs (n : ℕ) : ∃ l : List U32, nat l = n ∧ NoZero l := by
           exact hz hln
 
 theorem exists_natural {n : ℕ} (h : n < limit) :
-    ∃ a : naturals.Natural, Natural.Wf a ∧ Natural.value a = n := by
+    ∃ a : math.naturals.Natural, Natural.Wf a ∧ Natural.value a = n := by
   obtain ⟨l, hl, hz⟩ := exists_limbs n
   have hlen : l.length ≤ 1024 := by
     refine hz.length_le ?_
@@ -117,12 +117,12 @@ theorem representation_value {q : ℚ} (h : Fits q) : Rational.value (representa
 
 /-! ### What a function returns and what the rules read -/
 
-theorem approximated_ok (kind : ℚ → Val) (r : approximate.Approximation) :
+theorem approximated_ok (kind : ℚ → Val) (r : math.approximate.Approximation) :
     approximated kind (ok r) = approximation kind r := by
-  have h : ∃ y, (ok r : Result approximate.Approximation) = ok y := ⟨r, rfl⟩
+  have h : ∃ y, (ok r : Result math.approximate.Approximation) = ok y := ⟨r, rfl⟩
   unfold approximated
   rw [dite_eq_left h]
-  have hc : ∀ y, (ok r : Result approximate.Approximation) = ok y →
+  have hc : ∀ y, (ok r : Result math.approximate.Approximation) = ok y →
       approximation kind y = approximation kind r := by
     intro y hy
     rw [ok.injEq] at hy
@@ -130,9 +130,9 @@ theorem approximated_ok (kind : ℚ → Val) (r : approximate.Approximation) :
   exact hc _ h.choose_spec
 
 /-- A result, when it is a number, is one within the limit in lowest terms. -/
-def Sound (r : approximate.Approximation) : Prop := ∀ y, r = .Value y → Exact y
+def Sound (r : math.approximate.Approximation) : Prop := ∀ y, r = .Value y → Exact y
 
-theorem approximates_sound {f : ℝ} {r : approximate.Approximation} (h : Approximates f r) :
+theorem approximates_sound {f : ℝ} {r : math.approximate.Approximation} (h : Approximates f r) :
     Sound r := by
   rintro y rfl
   exact (exact_iff y).mpr h.1
@@ -143,7 +143,7 @@ theorem sound_division : Sound .DivisionByZero := fun _ h => by cases h
 
 theorem sound_undecided : Sound .NotDecided := fun _ h => by cases h
 
-theorem power_sound {x y : ℚ} {r : approximate.Approximation} (h : IsPower x y r) :
+theorem power_sound {x y : ℚ} {r : math.approximate.Approximation} (h : IsPower x y r) :
     Sound r := by
   unfold IsPower at h
   split_ifs at h
@@ -151,7 +151,7 @@ theorem power_sound {x y : ℚ} {r : approximate.Approximation} (h : IsPower x y
   · rw [h]; exact sound_outside
   · exact approximates_sound h
 
-theorem approximate_read {x y : Result approximate.Approximation} {P : approximate.Approximation → Prop}
+theorem approximate_read {x y : Result math.approximate.Approximation} {P : math.approximate.Approximation → Prop}
     (hx : x ⦃ r => P r ⦄) (hy : y = x) (hp : ∀ r, P r → Sound r) :
     x ⦃ r => (∀ y, r = .Value y → Exact y) ∧
       ∀ kind, approximated kind y = approximation kind r ⦄ := by
@@ -159,9 +159,9 @@ theorem approximate_read {x y : Result approximate.Approximation} {P : approxima
   rw [hy, hr, spec_ok]
   exact ⟨hp r hP, fun kind => approximated_ok kind r⟩
 
-theorem approximate_sqrt_spec {a : rationals.Rational} (ha : Exact a) :
-    approximate.sqrt a ⦃ r => (∀ y, r = .Value y → Exact y) ∧ ∀ kind,
-      approximated kind (approximate.sqrt (representation (rational a))) =
+theorem approximate_sqrt_spec {a : math.rationals.Rational} (ha : Exact a) :
+    math.approximate.sqrt a ⦃ r => (∀ y, r = .Value y → Exact y) ∧ ∀ kind,
+      approximated kind (math.approximate.sqrt (representation (rational a))) =
         approximation kind r ⦄ := by
   refine approximate_read (sqrt_spec ((exact_iff a).mp ha)) (by rw [representation_rational ha])
     fun r hr => ?_
@@ -169,23 +169,23 @@ theorem approximate_sqrt_spec {a : rationals.Rational} (ha : Exact a) :
   · exact approximates_sound (hr.1 h).1
   · rw [hr.2 (not_le.mp h)]; exact sound_outside
 
-theorem approximate_sin_spec {a : rationals.Rational} (ha : Exact a) :
-    approximate.sin a ⦃ r => (∀ y, r = .Value y → Exact y) ∧ ∀ kind,
-      approximated kind (approximate.sin (representation (rational a))) =
+theorem approximate_sin_spec {a : math.rationals.Rational} (ha : Exact a) :
+    math.approximate.sin a ⦃ r => (∀ y, r = .Value y → Exact y) ∧ ∀ kind,
+      approximated kind (math.approximate.sin (representation (rational a))) =
         approximation kind r ⦄ :=
   approximate_read (sin_spec ((exact_iff a).mp ha)) (by rw [representation_rational ha])
     fun _ hr => approximates_sound hr
 
-theorem approximate_cos_spec {a : rationals.Rational} (ha : Exact a) :
-    approximate.cos a ⦃ r => (∀ y, r = .Value y → Exact y) ∧ ∀ kind,
-      approximated kind (approximate.cos (representation (rational a))) =
+theorem approximate_cos_spec {a : math.rationals.Rational} (ha : Exact a) :
+    math.approximate.cos a ⦃ r => (∀ y, r = .Value y → Exact y) ∧ ∀ kind,
+      approximated kind (math.approximate.cos (representation (rational a))) =
         approximation kind r ⦄ :=
   approximate_read (cos_spec ((exact_iff a).mp ha)) (by rw [representation_rational ha])
     fun _ hr => approximates_sound hr
 
-theorem approximate_tan_spec {a : rationals.Rational} (ha : Exact a) :
-    approximate.tan a ⦃ r => (∀ y, r = .Value y → Exact y) ∧ ∀ kind,
-      approximated kind (approximate.tan (representation (rational a))) =
+theorem approximate_tan_spec {a : math.rationals.Rational} (ha : Exact a) :
+    math.approximate.tan a ⦃ r => (∀ y, r = .Value y → Exact y) ∧ ∀ kind,
+      approximated kind (math.approximate.tan (representation (rational a))) =
         approximation kind r ⦄ := by
   refine approximate_read (tan_spec ((exact_iff a).mp ha)) (by rw [representation_rational ha])
     fun r hr => ?_
@@ -193,9 +193,9 @@ theorem approximate_tan_spec {a : rationals.Rational} (ha : Exact a) :
   · exact approximates_sound hr
   · rw [hr]; exact sound_undecided
 
-theorem approximate_asin_spec {a : rationals.Rational} (ha : Exact a) :
-    approximate.asin a ⦃ r => (∀ y, r = .Value y → Exact y) ∧ ∀ kind,
-      approximated kind (approximate.asin (representation (rational a))) =
+theorem approximate_asin_spec {a : math.rationals.Rational} (ha : Exact a) :
+    math.approximate.asin a ⦃ r => (∀ y, r = .Value y → Exact y) ∧ ∀ kind,
+      approximated kind (math.approximate.asin (representation (rational a))) =
         approximation kind r ⦄ := by
   refine approximate_read (asin_spec ((exact_iff a).mp ha)) (by rw [representation_rational ha])
     fun r hr => ?_
@@ -203,9 +203,9 @@ theorem approximate_asin_spec {a : rationals.Rational} (ha : Exact a) :
   · exact approximates_sound (hr.1 h)
   · rw [hr.2 (not_le.mp h)]; exact sound_outside
 
-theorem approximate_acos_spec {a : rationals.Rational} (ha : Exact a) :
-    approximate.acos a ⦃ r => (∀ y, r = .Value y → Exact y) ∧ ∀ kind,
-      approximated kind (approximate.acos (representation (rational a))) =
+theorem approximate_acos_spec {a : math.rationals.Rational} (ha : Exact a) :
+    math.approximate.acos a ⦃ r => (∀ y, r = .Value y → Exact y) ∧ ∀ kind,
+      approximated kind (math.approximate.acos (representation (rational a))) =
         approximation kind r ⦄ := by
   refine approximate_read (acos_spec ((exact_iff a).mp ha)) (by rw [representation_rational ha])
     fun r hr => ?_
@@ -213,16 +213,16 @@ theorem approximate_acos_spec {a : rationals.Rational} (ha : Exact a) :
   · exact approximates_sound (hr.1 h)
   · rw [hr.2 (not_le.mp h)]; exact sound_outside
 
-theorem approximate_atan_spec {a : rationals.Rational} (ha : Exact a) :
-    approximate.atan a ⦃ r => (∀ y, r = .Value y → Exact y) ∧ ∀ kind,
-      approximated kind (approximate.atan (representation (rational a))) =
+theorem approximate_atan_spec {a : math.rationals.Rational} (ha : Exact a) :
+    math.approximate.atan a ⦃ r => (∀ y, r = .Value y → Exact y) ∧ ∀ kind,
+      approximated kind (math.approximate.atan (representation (rational a))) =
         approximation kind r ⦄ :=
   approximate_read (atan_spec ((exact_iff a).mp ha)) (by rw [representation_rational ha])
     fun _ hr => approximates_sound hr
 
-theorem approximate_log_spec {a : rationals.Rational} (ha : Exact a) :
-    approximate.log a ⦃ r => (∀ y, r = .Value y → Exact y) ∧ ∀ kind,
-      approximated kind (approximate.log (representation (rational a))) =
+theorem approximate_log_spec {a : math.rationals.Rational} (ha : Exact a) :
+    math.approximate.log a ⦃ r => (∀ y, r = .Value y → Exact y) ∧ ∀ kind,
+      approximated kind (math.approximate.log (representation (rational a))) =
         approximation kind r ⦄ := by
   refine approximate_read (log_spec ((exact_iff a).mp ha)) (by rw [representation_rational ha])
     fun r hr => ?_
@@ -230,24 +230,24 @@ theorem approximate_log_spec {a : rationals.Rational} (ha : Exact a) :
   · exact approximates_sound (hr.1 h)
   · rw [hr.2 (not_lt.mp h)]; exact sound_outside
 
-theorem approximate_exp_spec {a : rationals.Rational} (ha : Exact a) :
-    approximate.exp a ⦃ r => (∀ y, r = .Value y → Exact y) ∧ ∀ kind,
-      approximated kind (approximate.exp (representation (rational a))) =
+theorem approximate_exp_spec {a : math.rationals.Rational} (ha : Exact a) :
+    math.approximate.exp a ⦃ r => (∀ y, r = .Value y → Exact y) ∧ ∀ kind,
+      approximated kind (math.approximate.exp (representation (rational a))) =
         approximation kind r ⦄ :=
   approximate_read (exp_spec ((exact_iff a).mp ha)) (by rw [representation_rational ha])
     fun _ hr => approximates_sound hr
 
-theorem approximate_power_spec {a b : rationals.Rational} (ha : Exact a) (hb : Exact b) :
-    approximate.power a b ⦃ r => (∀ y, r = .Value y → Exact y) ∧ ∀ kind,
+theorem approximate_power_spec {a b : math.rationals.Rational} (ha : Exact a) (hb : Exact b) :
+    math.approximate.power a b ⦃ r => (∀ y, r = .Value y → Exact y) ∧ ∀ kind,
       approximated kind
-          (approximate.power (representation (rational a)) (representation (rational b))) =
+          (math.approximate.power (representation (rational a)) (representation (rational b))) =
         approximation kind r ⦄ :=
   approximate_read (Approximate.power_spec ((exact_iff a).mp ha) ((exact_iff b).mp hb))
     (by rw [representation_rational ha, representation_rational hb]) fun _ hr => power_sound hr
 
 /-! ### Theorem 9, the approximate functions -/
 
-theorem approximates_evaluated {f : ℝ} {r : approximate.Approximation} (h : Approximates f r)
+theorem approximates_evaluated {f : ℝ} {r : math.approximate.Approximation} (h : Approximates f r)
     (kind : ℚ → Val) : Evaluated kind f (approximation kind r) := by
   cases r with
   | Value y =>
@@ -262,20 +262,20 @@ theorem approximates_evaluated {f : ℝ} {r : approximate.Approximation} (h : Ap
   | OutsideDomain => exact absurd h id
   | DivisionByZero => exact absurd h id
 
-theorem approximates_always {f : ℝ} {r : approximate.Approximation} (h : Approximates f r)
+theorem approximates_always {f : ℝ} {r : math.approximate.Approximation} (h : Approximates f r)
     (kind : ℚ → Val) : Approximated kind f True (approximation kind r) :=
   ⟨fun _ => approximates_evaluated h kind, fun hn => absurd trivial hn⟩
 
-theorem approximated_of {x : Result approximate.Approximation}
-    {P : approximate.Approximation → Prop} (hx : x ⦃ r => P r ⦄) :
+theorem approximated_of {x : Result math.approximate.Approximation}
+    {P : math.approximate.Approximation → Prop} (hx : x ⦃ r => P r ⦄) :
     ∃ r, P r ∧ ∀ kind, approximated kind x = approximation kind r := by
   obtain ⟨r, hr, hP⟩ := spec_imp_exists hx
   exact ⟨r, hP, fun kind => by rw [hr, approximated_ok]⟩
 
 /-- `sqrt` (`CORE.md` 8.3). Its precision is always enough. -/
 theorem sqrt_approximates (kind : ℚ → Val) {q : ℚ} (hq : Fits q) :
-    Approximated kind √(q : ℝ) (0 ≤ q) (approximated kind (approximate.sqrt (representation q))) ∧
-      approximated kind (approximate.sqrt (representation q)) ≠
+    Approximated kind √(q : ℝ) (0 ≤ q) (approximated kind (math.approximate.sqrt (representation q))) ∧
+      approximated kind (math.approximate.sqrt (representation q)) ≠
         .veto (.computation .NotDecided) := by
   obtain ⟨r, hr, h⟩ := approximated_of (sqrt_spec (representation_operand hq))
   rw [representation_value hq] at hr
@@ -290,7 +290,7 @@ theorem sqrt_approximates (kind : ℚ → Val) {q : ℚ} (hq : Fits q) :
 /-- `sin` (`CORE.md` 8.3). -/
 theorem sin_approximates (kind : ℚ → Val) {q : ℚ} (hq : Fits q) :
     Approximated kind (Real.sin q) True
-      (approximated kind (approximate.sin (representation q))) := by
+      (approximated kind (math.approximate.sin (representation q))) := by
   obtain ⟨r, hr, h⟩ := approximated_of (sin_spec (representation_operand hq))
   rw [representation_value hq] at hr
   rw [h]
@@ -299,7 +299,7 @@ theorem sin_approximates (kind : ℚ → Val) {q : ℚ} (hq : Fits q) :
 /-- `cos` (`CORE.md` 8.3). -/
 theorem cos_approximates (kind : ℚ → Val) {q : ℚ} (hq : Fits q) :
     Approximated kind (Real.cos q) True
-      (approximated kind (approximate.cos (representation q))) := by
+      (approximated kind (math.approximate.cos (representation q))) := by
   obtain ⟨r, hr, h⟩ := approximated_of (cos_spec (representation_operand hq))
   rw [representation_value hq] at hr
   rw [h]
@@ -308,8 +308,8 @@ theorem cos_approximates (kind : ℚ → Val) {q : ℚ} (hq : Fits q) :
 /-- `tan` (`CORE.md` 8.3). Its precision may also not be enough next to a pole. -/
 theorem tan_approximates (kind : ℚ → Val) {q : ℚ} (hq : Fits q) :
     Approximated kind (Real.tan q) True
-        (approximated kind (approximate.tan (representation q))) ∨
-      approximated kind (approximate.tan (representation q)) =
+        (approximated kind (math.approximate.tan (representation q))) ∨
+      approximated kind (math.approximate.tan (representation q)) =
         .veto (.computation .NotDecided) ∧ NearPole q := by
   obtain ⟨r, hr, h⟩ := approximated_of (tan_spec (representation_operand hq))
   rw [representation_value hq] at hr
@@ -321,7 +321,7 @@ theorem tan_approximates (kind : ℚ → Val) {q : ℚ} (hq : Fits q) :
 /-- `asin` (`CORE.md` 8.3), with results in `[-π/2, π/2]`. -/
 theorem asin_approximates (kind : ℚ → Val) {q : ℚ} (hq : Fits q) :
     Approximated kind (Real.arcsin q) (|q| ≤ 1)
-      (approximated kind (approximate.asin (representation q))) := by
+      (approximated kind (math.approximate.asin (representation q))) := by
   obtain ⟨r, hr, h⟩ := approximated_of (asin_spec (representation_operand hq))
   rw [representation_value hq] at hr
   rw [h]
@@ -331,7 +331,7 @@ theorem asin_approximates (kind : ℚ → Val) {q : ℚ} (hq : Fits q) :
 /-- `acos` (`CORE.md` 8.3), with results in `[0, π]`. -/
 theorem acos_approximates (kind : ℚ → Val) {q : ℚ} (hq : Fits q) :
     Approximated kind (Real.arccos q) (|q| ≤ 1)
-      (approximated kind (approximate.acos (representation q))) := by
+      (approximated kind (math.approximate.acos (representation q))) := by
   obtain ⟨r, hr, h⟩ := approximated_of (acos_spec (representation_operand hq))
   rw [representation_value hq] at hr
   rw [h]
@@ -341,7 +341,7 @@ theorem acos_approximates (kind : ℚ → Val) {q : ℚ} (hq : Fits q) :
 /-- `atan` (`CORE.md` 8.3), with results in `(-π/2, π/2)`. -/
 theorem atan_approximates (kind : ℚ → Val) {q : ℚ} (hq : Fits q) :
     Approximated kind (Real.arctan q) True
-      (approximated kind (approximate.atan (representation q))) := by
+      (approximated kind (math.approximate.atan (representation q))) := by
   obtain ⟨r, hr, h⟩ := approximated_of (atan_spec (representation_operand hq))
   rw [representation_value hq] at hr
   rw [h]
@@ -350,7 +350,7 @@ theorem atan_approximates (kind : ℚ → Val) {q : ℚ} (hq : Fits q) :
 /-- `log` (`CORE.md` 8.3). -/
 theorem log_approximates (kind : ℚ → Val) {q : ℚ} (hq : Fits q) :
     Approximated kind (Real.log q) (0 < q)
-      (approximated kind (approximate.log (representation q))) := by
+      (approximated kind (math.approximate.log (representation q))) := by
   obtain ⟨r, hr, h⟩ := approximated_of (log_spec (representation_operand hq))
   rw [representation_value hq] at hr
   rw [h]
@@ -360,7 +360,7 @@ theorem log_approximates (kind : ℚ → Val) {q : ℚ} (hq : Fits q) :
 /-- `exp` (`CORE.md` 8.3). -/
 theorem exp_approximates (kind : ℚ → Val) {q : ℚ} (hq : Fits q) :
     Approximated kind (Real.exp q) True
-      (approximated kind (approximate.exp (representation q))) := by
+      (approximated kind (math.approximate.exp (representation q))) := by
   obtain ⟨r, hr, h⟩ := approximated_of (exp_spec (representation_operand hq))
   rw [representation_value hq] at hr
   rw [h]
@@ -370,10 +370,10 @@ theorem exp_approximates (kind : ℚ → Val) {q : ℚ} (hq : Fits q) :
 by zero, and an even root of a number below zero is outside the domain. -/
 theorem power_approximates (kind : ℚ → Val) {p q : ℚ} (hp : Fits p) (hq : Fits q) :
     if p = 0 ∧ q < 0 then
-      approximated kind (approximate.power (representation p) (representation q)) =
+      approximated kind (math.approximate.power (representation p) (representation q)) =
         .veto (.computation .DivisionByZero)
     else Approximated kind (realPower p q) (¬ (p < 0 ∧ Even q.den))
-      (approximated kind (approximate.power (representation p) (representation q))) := by
+      (approximated kind (math.approximate.power (representation p) (representation q))) := by
   obtain ⟨r, hr, h⟩ := approximated_of
     (Approximate.power_spec (representation_operand hp) (representation_operand hq))
   rw [representation_value hp, representation_value hq] at hr

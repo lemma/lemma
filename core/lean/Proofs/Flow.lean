@@ -7,7 +7,7 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Proofs
 
-open answers programs Specification
+open evaluation.values evaluation.answer ir.program evaluation.request Specification
 
 section
 
@@ -83,7 +83,7 @@ theorem total_veto (h : Filled p request frames entries) {e : Usize} {node : Nod
   rw [ha] at hv
   cases k <;> simp [veto, fixed] at hv
 
-theorem total_read (h : Filled p request frames entries) (hp : ∀ site, failing p site = none)
+theorem total_read (h : Filled p request frames entries) (hp : Premises p)
     {e : Usize} {node : Node} (hn : p.terms.val[e.val]? = some node) {l : Usize}
     (ht : node.term = .Read l) {scope : Scope} (hs : p.scopes.val[node.scope.val]? = some scope)
     (hb : NotBody scope) {d : Usize} (hd : definitionOf scope = some d) {definition : Definition}
@@ -261,7 +261,7 @@ theorem Filled.list (h : Filled p request frames entries) {pl : Place} {v : Val}
   | list _ hlen => exact ⟨_, rfl, by rw [List.length_map]; exact hlen⟩
 
 /-- The elements of the list that a list operator with a value has. -/
-theorem Filled.operator (h : Filled p request frames entries) (hp : ∀ site, failing p site = none) {φ : Nat} (hφ : φ < frames.length)
+theorem Filled.operator (h : Filled p request frames entries) (hp : Premises p) {φ : Nat} (hφ : φ < frames.length)
     {e : Usize} {node : Node} (hn : p.terms.val[e.val]? = some node) {each : Each}
     (ht : node.term = .Each each)
     (hne : m.out (analysisAt entries ⟨index φ, e⟩).outcome ≠ 0) :
@@ -314,7 +314,7 @@ theorem element_frame {scope : Usize} {place : Place} {es : List Thunk} {ks : Li
   obtain ⟨f, c, hf, -, hs, -, ho, -⟩ := hk.2 u k _ hj (List.getElem?_eq_getElem hjl)
   exact ⟨u, rfl, f, hf, hs, ho⟩
 
-theorem total_filter (h : Filled p request frames entries) (hp : ∀ site, failing p site = none)
+theorem total_filter (h : Filled p request frames entries) (hp : Premises p)
     {e : Usize} {node : Node} (hn : p.terms.val[e.val]? = some node) {each : Each}
     (ht : node.term = .Each each)
     (hop : each.operator = .Filter ∨ ∃ b, each.operator = .Sort b) :
@@ -334,7 +334,7 @@ theorem total_filter (h : Filled p request frames entries) (hp : ∀ site, faili
     cases hvs
     exact sortElements_sum b es vs m.elem
 
-theorem total_find (h : Filled p request frames entries) (hp : ∀ site, failing p site = none)
+theorem total_find (h : Filled p request frames entries) (hp : Premises p)
     {e : Usize} {node : Node} (hn : p.terms.val[e.val]? = some node) {each : Each}
     (ht : node.term = .Each each) {y : Usize} (hop : each.operator = .Find y) :
     totalOf m frames e ≤ totalOf m frames y := by
@@ -359,7 +359,7 @@ theorem total_find (h : Filled p request frames entries) (hp : ∀ site, failing
     simp only at this
     rwa [index_lt h.small hφ, index_lt h.small hφ'] at this
 
-theorem total_map (h : Filled p request frames entries) (hp : ∀ site, failing p site = none)
+theorem total_map (h : Filled p request frames entries) (hp : Premises p)
     (hm : m.Placed) {e : Usize} {node : Node} (hn : p.terms.val[e.val]? = some node) {each : Each}
     (ht : node.term = .Each each) (hop : each.operator = .Map) :
     totalOf m frames e ≤ totalOf m frames each.body := by
@@ -425,7 +425,7 @@ theorem total_literal (h : Filled p request frames entries) (hm : m.Placed) {e :
 
 /-- `++` and `top`. -/
 theorem total_primitive (h : Filled p request frames entries)
-    (hp : ∀ site, failing p site = none) {e : Usize} {node : Node}
+    (hp : Premises p) {e : Usize} {node : Node}
     (hn : p.terms.val[e.val]? = some node) {op : Operator} {es : alloc.vec.Vec Usize}
     (ht : node.term = .Primitive op es) (hop : op = .Append ∨ op = .Top) :
     totalOf m frames e ≤ sumOf (fun e' => totalOf m frames (index e')) es.val := by

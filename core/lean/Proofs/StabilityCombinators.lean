@@ -8,7 +8,7 @@ open Aeneas Aeneas.Std
 
 namespace Lemma.Stability
 
-open answers programs operators planning Specification Proofs
+open evaluation.values evaluation.answer ir.program evaluation.request planning.operators planning planning.rejections planning.layout Specification Proofs
 
 variable {F F' : List Frame}
 
@@ -994,37 +994,37 @@ theorem plains_ordered (op : Operator) (o : Option Ordering) : Plains (ordered o
     obtain ⟨b, -, rfl⟩ := hx
     trivial
 
-theorem plain_dateOut (P : calendar.Date → Prop) : Plain (dateOut P) := by
+theorem plain_dateOut (P : math.calendar.Date → Prop) : Plain (dateOut P) := by
   unfold dateOut
   split
   · exact .inl trivial
   · trivial
 
-theorem plain_dateRangeOut (P : calendar.DateRange → Prop) : Plain (dateRangeOut P) := by
+theorem plain_dateRangeOut (P : math.calendar.DateRange → Prop) : Plain (dateRangeOut P) := by
   unfold dateRangeOut
   split
   · exact .inr ⟨_, _, rfl, trivial, trivial⟩
   · trivial
 
-theorem plain_shiftDuration (d : calendar.Date) (q : ℚ) : Plain (shiftDuration d q) := by
+theorem plain_shiftDuration (d : math.calendar.Date) (q : ℚ) : Plain (shiftDuration d q) := by
   unfold shiftDuration
   split
   · exact plain_dateOut _
   · trivial
 
-theorem plain_shiftCalendar (d : calendar.Date) (q : ℚ) : Plain (shiftCalendar d q) := by
+theorem plain_shiftCalendar (d : math.calendar.Date) (q : ℚ) : Plain (shiftCalendar d q) := by
   unfold shiftCalendar
   split
   · exact plain_dateOut _
   · trivial
 
-theorem plain_toTime (d : calendar.Date) : Plain (toTime d) := by
+theorem plain_toTime (d : math.calendar.Date) : Plain (toTime d) := by
   unfold toTime
   split
   · exact .inl trivial
   · rfl
 
-theorem plains_calendarOut (op : Operator) (d : calendar.Date) : Plains (calendarOut op d) := by
+theorem plains_calendarOut (op : Operator) (d : math.calendar.Date) : Plains (calendarOut op d) := by
   unfold calendarOut
   split
   all_goals first
@@ -1033,7 +1033,7 @@ theorem plains_calendarOut (op : Operator) (d : calendar.Date) : Plains (calenda
     | exact plains_none
 
 theorem plain_approximated {kind : ℚ → Val} (hk : Amounts kind)
-    (x : Result approximate.Approximation) : Plain (approximated kind x) := by
+    (x : Result math.approximate.Approximation) : Plain (approximated kind x) := by
   unfold approximated
   split
   · unfold approximation

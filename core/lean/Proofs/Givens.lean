@@ -9,10 +9,10 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-open answers programs planning tables walks choices evaluation Specification
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout evaluation.table evaluation.walks evaluation.choices evaluation evaluation.steps evaluation.rules evaluation.parameters evaluation.elements evaluation.quantities evaluation.machine Specification
 
-variable {plan : Plan} {request : Request} {owners : List intake.Owner} {pending : List Place}
-  {t : tables.Table} {place : Place} {frame : Frame} {node : Node} {scope : Scope} {state : State}
+variable {plan : Plan} {request : Request} {owners : List evaluation.intake.Owner} {pending : List Place}
+  {t : evaluation.table.Table} {place : Place} {frame : Frame} {node : Node} {scope : Scope} {state : State}
   {d x : Usize} {definition : Definition} {parameter : Parameter}
 
 /-- A request value in no units is read without scales. -/
@@ -116,9 +116,11 @@ theorem AtParameter.formed
 theorem AtParameter.givenRanked
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
     (ht : node.term = .Given x) :
-    (∀ o, parameter.owner = some o → IsBelow plan.program o (levelOf node)) ∧
+    (∀ o, parameter.owner = some o → IsBelow (rankingOf plan.program) o
+      (levelOf (levelAt plan.program place.term))) ∧
       ∀ m, measureOf parameter.declared = some m → IsBy m.owned →
-        ∀ u ∈ m.units.val, UnitRanked plan.program m.family u node.rank := by
+        ∀ u ∈ m.units.val, UnitRanked plan.program (rankingOf plan.program) m.family u
+          (levelAt plan.program place.term).rank := by
   have hrk := h.at_.ranked.2
   simp only [ht] at hrk
   obtain ⟨s, q, h1, h2, h3⟩ := hrk
@@ -152,9 +154,9 @@ theorem given_state (ht : node.term = .Given x)
 theorem absent_spec
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
     (ht : node.term = .Given x) (hv : Specification.provided request frame x = none) :
-    (do let a ← evaluation.absent parameter place.frame
-        evaluation.alone a) ⦃ r => StepOk plan request t place node state r ⦄ := by
-  unfold evaluation.absent
+    (do let a ← evaluation.parameters.absent parameter place.frame
+        evaluation.steps.alone a) ⦃ r => StepOk plan request t place node state r ⦄ := by
+  unfold evaluation.parameters.absent
   cases hl : parameter.declared.list with
   | none =>
     simp only [core.option.Option.is_some, Option.isSome_none, Bool.false_eq_true, ite_false]
@@ -178,28 +180,28 @@ theorem analysis_constant (o : Out) : Specification.analysis o ∅ ∅ = constan
 /-- 7.8: a request value that reads no place. -/
 theorem read_value_spec
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
-    (ht : node.term = .Given x) {said : evaluation.Said}
+    (ht : node.term = .Given x) {said : evaluation.steps.Said}
     (hv : Specification.provided request frame x = some said.value)
     (hs : Shape plan.program said.value parameter.declared)
-    (hoff : Calendar.ValidOffset said.offset.val) (sized : measures.Sized)
+    (hoff : Calendar.ValidOffset said.offset.val) (sized : evaluation.measures.Sized)
     (hm : ∀ m, measureOf parameter.declared = some m →
       m.family = sized.family ∧ OwnerIs plan.program t.frames.val m sized.owner)
     (hu : ∀ u ∈ givenUnits said.value, IsLiteralUnit plan.program sized.family u)
     (hrule : (∀ ns, said.value ≠ .Rows ns) → ∀ α,
       Rule plan.program request t.frames.val α place (constant (givenOut ⟨sized.family, sized.owner,
         scaleOf plan.program sized.family [] [], said.offset⟩ said.value)) [] node.term) :
-    evaluation.read_value said (alloc.vec.Vec.deref plan.program.families) sized
+    evaluation.parameters.read_value said (alloc.vec.Vec.deref plan.program.families) sized
       ⦃ r => StepOk plan request t place node state r ⦄ := by
-  unfold evaluation.read_value
+  unfold evaluation.parameters.read_value
   have hread : (∀ ns, said.value ≠ .Rows ns) →
       (do
-        let u ← evaluation.no_units (alloc.vec.Vec.deref plan.program.families) sized.family
+        let u ← evaluation.steps.no_units (alloc.vec.Vec.deref plan.program.families) sized.family
         let s ← lift (Array.to_slice (Std.Array.empty Value))
-        let o ← evaluation.read_said said u s sized
-        let a ← analyses.analysis o (alloc.vec.Vec.new Place) (alloc.vec.Vec.new Place)
-        evaluation.alone a) ⦃ r => StepOk plan request t place node state r ⦄ := by
+        let o ← evaluation.steps.read_said said u s sized
+        let a ← evaluation.analyses.analysis o (alloc.vec.Vec.new Place) (alloc.vec.Vec.new Place)
+        evaluation.steps.alone a) ⦃ r => StepOk plan request t place node state r ⦄ := by
     intro hrows
-    simp only [evaluation.no_units, evaluation.read_said, evaluation.scales, lift, Std.bind_ok]
+    simp only [evaluation.steps.no_units, evaluation.steps.read_said, evaluation.steps.scales, lift, Std.bind_ok]
     have hok := no_scales h.at_.setting sized.family
       (units := Array.to_slice (Std.Array.empty Usize))
       (values := Array.to_slice (Std.Array.empty Value)) (empty_slice _) (empty_slice _)
@@ -255,12 +257,12 @@ theorem family_index {p : Program} {family : Usize} {f : Family}
 /-- 7.8: a request value of no measures. -/
 theorem read_plain_spec
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
-    (ht : node.term = .Given x) {said : evaluation.Said}
+    (ht : node.term = .Given x) {said : evaluation.steps.Said}
     (hv : Specification.provided request frame x = some said.value)
     (hs : Shape plan.program said.value parameter.declared)
     (hoff : Calendar.ValidOffset said.offset.val) (hof : said.offset = offsetOf request.instant)
     (hm : measureOf parameter.declared = none) :
-    evaluation.read_value said (alloc.vec.Vec.deref plan.program.families) ⟨0#usize, none⟩
+    evaluation.parameters.read_value said (alloc.vec.Vec.deref plan.program.families) ⟨0#usize, none⟩
       ⦃ r => StepOk plan request t place node state r ⦄ := by
   have hunits := shape_unitless hs hm
   refine read_value_spec h ht hv hs hoff _ (by simp [hm]) (by simp [hunits]) fun hrows α => ?_
@@ -274,13 +276,13 @@ theorem read_plain_spec
 /-- 7.8: a request value of measures in literal units. -/
 theorem read_measures_spec
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
-    (ht : node.term = .Given x) {said : evaluation.Said}
+    (ht : node.term = .Given x) {said : evaluation.steps.Said}
     (hv : Specification.provided request frame x = some said.value)
     (hs : Shape plan.program said.value parameter.declared)
     (hoff : Calendar.ValidOffset said.offset.val) (hof : said.offset = offsetOf request.instant)
     {m : MeasureType} (hm : measureOf parameter.declared = some m)
     (ho : parameter.owner = none) :
-    evaluation.read_value said (alloc.vec.Vec.deref plan.program.families) ⟨m.family, none⟩
+    evaluation.parameters.read_value said (alloc.vec.Vec.deref plan.program.families) ⟨m.family, none⟩
       ⦃ r => StepOk plan request t place node state r ⦄ := by
   have horigin := (h.origin hm).1
   rw [ho] at horigin
@@ -323,7 +325,7 @@ theorem AtParameter.unitCount
 /-- 7.8: a request value of measures that the instance of a place sizes. -/
 theorem read_sized_spec
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
-    (ht : node.term = .Given x) {said : evaluation.Said}
+    (ht : node.term = .Given x) {said : evaluation.steps.Said}
     (hv : Specification.provided request frame x = some said.value)
     (hs : Shape plan.program said.value parameter.declared)
     (hoff : Calendar.ValidOffset said.offset.val) (hof : said.offset = offsetOf request.instant)
@@ -331,9 +333,9 @@ theorem read_sized_spec
     (hst : StateOk plan.program request t.frames.val t.entries.val place node state)
     {u : Usize} {y : Entry} (hy : t.entries.val[u.val]? = some y)
     (hyp : y.place = ⟨place.frame, e⟩) :
-    evaluation.read_sized plan.program plan.layout t m.family u said state ⦃ r =>
+    evaluation.parameters.read_sized plan.program plan.layout t m.family u said state ⦃ r =>
       StepOk plan request t place node state r ⦄ := by
-  unfold evaluation.read_sized
+  unfold evaluation.parameters.read_sized
   have hmem := List.mem_of_getElem? hy
   obtain ⟨horigin, -⟩ := h.origin hm
   rw [ho] at horigin
@@ -390,10 +392,10 @@ theorem read_sized_spec
       exact ⟨frame, definition, parameter, said.value, m, e, w, d'', h.at_.frameAt, h.definitionAt,
         h.declared, hv, hm, ho, fun α hag => by rw [hα α hag, hii], howned, rfl⟩
     obtain ⟨hframes, hstate⟩ := given_state ht hst
-    have hwalk : evaluation.headed_walk state ⦃ k => WalkAt .Strict t.entries.val
+    have hwalk : evaluation.steps.headed_walk state ⦃ k => WalkAt .Strict t.entries.val
         (scalePlaces plan.program d'' m.family
           (dynamicUnits plan.program m.family (givenUnits said.value)) w) k ⦄ := by
-      unfold evaluation.headed_walk
+      unfold evaluation.steps.headed_walk
       rcases hstate with rfl | ⟨k, rfl⟩
       · exact no_operands_spec _ _ _
       · simp only [spec_ok]
@@ -433,7 +435,7 @@ theorem read_sized_spec
     · refine h.at_.scaleBelow hinst (fun u hu => ?_) hpl
       exact (h.givenRanked ht).2 m hm ⟨path, hpath⟩ u (hmu u ((dynamicUnits_mem _ _ _ _).mp hu).1)
     · intro vs hvs
-      simp only [evaluation.strict_value, evaluation.read_said, evaluation.scales, Std.bind_ok]
+      simp only [evaluation.steps.strict_value, evaluation.steps.read_said, evaluation.steps.scales, Std.bind_ok]
       have hscales := scales_read h.at_.setting h.at_.ok hinst hscope hdeclared
         (values := vs) (by rw [deref_val, hunits]; exact hvs)
       have hg := given_value_spec (placesOf plan.program t.frames.val)
@@ -462,23 +464,23 @@ theorem read_sized_spec
 /-- 7.8: a request value of measures. -/
 theorem read_measure_spec
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
-    (ht : node.term = .Given x) {said : evaluation.Said}
+    (ht : node.term = .Given x) {said : evaluation.steps.Said}
     (hv : Specification.provided request frame x = some said.value)
     (hs : Shape plan.program said.value parameter.declared)
     (hoff : Calendar.ValidOffset said.offset.val) (hof : said.offset = offsetOf request.instant)
     {m : MeasureType} (hm : measureOf parameter.declared = some m)
     (hst : StateOk plan.program request t.frames.val t.entries.val place node state) :
-    evaluation.read_measure plan t m.family
+    evaluation.parameters.read_measure plan t m.family
       (parameter.owner.map fun e => ⟨place.frame, e⟩) said state ⦃ r =>
       StepOk plan request t place node state r ⦄ := by
-  unfold evaluation.read_measure
+  unfold evaluation.parameters.read_measure
   cases hown : parameter.owner with
   | none =>
     simp only [Option.map_none]
     exact read_measures_spec h ht hv hs hoff hof hm hown
   | some e =>
     simp only [Option.map_some]
-    unfold evaluation.read_owned
+    unfold evaluation.parameters.read_owned
     obtain ⟨hvalid, -⟩ := h.valid ((h.origin hm).2 e hown)
     have hbelow := (h.at_.below h.at_.frameAt rfl (le_refl _) ((h.givenRanked ht).1 e hown)).1
     have hfind := find_spec h.at_.setting h.at_.ok hvalid
@@ -513,10 +515,10 @@ theorem read_measure_spec
 theorem given_spec (h : At plan request owners pending t place frame node scope) {x : Usize}
     (ht : node.term = .Given x)
     (hst : StateOk plan.program request t.frames.val t.entries.val place node state) :
-    evaluation.given plan request t place x state ⦃ r =>
+    evaluation.parameters.given plan request t place x state ⦃ r =>
       StepOk plan request t place node state r ⦄ := by
   obtain ⟨d, definition, parameter, hp⟩ := at_parameter h (.inr ht)
-  unfold evaluation.given
+  unfold evaluation.parameters.given
   have hd := definition_at_spec (plan := plan) hp.at_.frameAt hp.atScope
   step with hd as ⟨d', hd'⟩
   subst hd'
@@ -539,19 +541,19 @@ theorem given_spec (h : At plan request owners pending t place frame node scope)
     step as ⟨o, ho⟩
     have ho' : q'.values.val[x.val]? = some o := by rw [List.getElem?_eq_getElem hxl, ho]
     have hprov : Specification.provided request f x = o := by simp [Specification.provided, hpart, hpt, ho']
-    unfold evaluation.read_provided
+    unfold evaluation.parameters.read_provided
     cases o with
     | none => exact absent_spec hp ht hprov
     | some g =>
       simp only
       have hro := request_offset_spec h.setting
       step with hro as ⟨offset, hof, hoff⟩
-      unfold evaluation.read_given
+      unfold evaluation.parameters.read_given
       have hbm := base_measure_spec q.declared
       step with hbm as ⟨om, hom⟩
       cases om with
       | none =>
-        simp only [evaluation.unsized_value, Std.bind_ok]
+        simp only [evaluation.parameters.unsized_value, Std.bind_ok]
         exact read_plain_spec hp ht (said := ⟨g, offset⟩) hprov (hshape g ho') hoff hof hom.symm
       | some m =>
         simp only

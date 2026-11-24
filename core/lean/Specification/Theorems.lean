@@ -16,7 +16,7 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Specification
 
-open answers programs planning
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout
 
 /-! ## 1. Type soundness -/
 
@@ -136,29 +136,29 @@ def MagnitudeFound : Prop := ∀ p limits request answer, Obtained p limits requ
 /-! ## 2. The answer exists, and nothing else is evaluated -/
 
 /-- There is an answer for the swept places, with as many entries as the bound at most. -/
-def SweepExists : Prop := ∀ p limits plan request,
-  planning.plan p limits = ok (.Accepted plan) → intake.intake plan request = ok .Accepted →
-  ∃ answer, sweeps.sweep plan request = ok answer ∧ IsSweep p request answer ∧
+def SweepExists : Prop := ∀ p rk limits plan request,
+  planning.plan p rk limits = ok (.Accepted plan) → evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
+  ∃ answer, evaluation.change_points.sweep plan request = ok answer ∧ IsSweep p request answer ∧
     answer.entries.val.length ≤ plan.bound.val
 
 /-- Each segment has an answer for the swept places at the instant where it starts, with as many
 entries as the bound at most. -/
-def SegmentExists : Prop := ∀ p limits plan request upTo segments g,
-  planning.plan p limits = ok (.Accepted plan) → intake.intake plan request = ok .Accepted →
-  sweeps.change_points plan request upTo = ok (.Segments segments) → g ∈ segments.val →
+def SegmentExists : Prop := ∀ p rk limits plan request upTo segments g,
+  planning.plan p rk limits = ok (.Accepted plan) → evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
+  evaluation.change_points.change_points ⟨plan, request⟩ upTo = ok (.Segments segments) → g ∈ segments.val →
   IsSweep p (atInstant request g.from) g.answer ∧
     g.answer.entries.val.length ≤ plan.bound.val
 
 /-- Every entry of an answer is of a result, or is read by a later entry. -/
-def EvalNeeded : Prop := ∀ p limits plan request answer,
-  planning.plan p limits = ok (.Accepted plan) → intake.intake plan request = ok .Accepted →
-  evaluation.eval plan request = ok answer → ∀ i < answer.entries.val.length,
+def EvalNeeded : Prop := ∀ p rk limits plan request answer,
+  planning.plan p rk limits = ok (.Accepted plan) → evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
+  evaluation.eval ⟨plan, request⟩ = ok answer → ∀ i < answer.entries.val.length,
   (∃ n ∈ answer.outlets.val, n.val = i) ∨ ReadLater answer.entries.val i
 
 /-- Every entry of an answer is reached from a result by what entries read. -/
-def EvalReached : Prop := ∀ p limits plan request answer,
-  planning.plan p limits = ok (.Accepted plan) → intake.intake plan request = ok .Accepted →
-  evaluation.eval plan request = ok answer → ∀ i < answer.entries.val.length,
+def EvalReached : Prop := ∀ p rk limits plan request answer,
+  planning.plan p rk limits = ok (.Accepted plan) → evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
+  evaluation.eval ⟨plan, request⟩ = ok answer → ∀ i < answer.entries.val.length,
   ∃ n ∈ answer.outlets.val, ReadFrom answer n.val i
 
 /-- Every entry of a sweep is reached from a swept entry by what entries read. -/
@@ -224,9 +224,9 @@ def MissingRequired : Prop := ∀ p limits request answer, Obtained p limits req
     ∃ j, Provenance.Demands answer i j ∧ (answer.entries.val[j]?).map (·.place) = some k
 
 /-- A result is not at the place of a request value, so that holds of every result. -/
-def ResultsRequired : Prop := ∀ p limits plan request answer,
-  planning.plan p limits = ok (.Accepted plan) → intake.intake plan request = ok .Accepted →
-  evaluation.eval plan request = ok answer →
+def ResultsRequired : Prop := ∀ p rk limits plan request answer,
+  planning.plan p rk limits = ok (.Accepted plan) → evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
+  evaluation.eval ⟨plan, request⟩ = ok answer →
   ∀ n ∈ answer.outlets.val, ∀ e, answer.entries.val[n.val]? = some e →
   ∀ K, (reading e.analysis).outcome = .veto (.missing K) → ∀ k ∈ K,
     RequiredKey p request answer k ∧
@@ -305,9 +305,9 @@ def OpenRequired : Prop := ∀ p limits request answer, Obtained p limits reques
   ∀ k ∈ (reading e.analysis).openKeys, RequiredKey p request answer k
 
 /-- That holds of every result. -/
-def ResultsOpen : Prop := ∀ p limits plan request answer,
-  planning.plan p limits = ok (.Accepted plan) → intake.intake plan request = ok .Accepted →
-  evaluation.eval plan request = ok answer →
+def ResultsOpen : Prop := ∀ p rk limits plan request answer,
+  planning.plan p rk limits = ok (.Accepted plan) → evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
+  evaluation.eval ⟨plan, request⟩ = ok answer →
   ∀ n ∈ answer.outlets.val, ∀ e, answer.entries.val[n.val]? = some e →
   ∀ k ∈ (reading e.analysis).openKeys, RequiredKey p request answer k
 
@@ -322,29 +322,30 @@ def SweptOpen : Prop := ∀ p limits request answer, Obtained p limits request a
 propositions below are on the functions. -/
 
 /-- 7.2: a request is accepted at every instant when it is at one. -/
-def IntakeAtInstant : Prop := ∀ p limits plan request s,
-  planning.plan p limits = ok (.Accepted plan) → intake.intake plan request = ok .Accepted →
-  Calendar.ValidDate s → intake.intake plan (atInstant request s) = ok .Accepted
+def IntakeAtInstant : Prop := ∀ p rk limits plan request s,
+  planning.plan p rk limits = ok (.Accepted plan) → evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
+  Calendar.ValidDate s → evaluation.intake.intake plan (atInstant request s) =
+      ok (.Accepted ⟨plan, atInstant request s⟩)
 
 /-- Between two change points, a sweep has the swept entries of the segment: at the same places,
 with the same outcomes and the same open and asked keys. -/
-def NothingChangesBetween : Prop := ∀ p limits plan request upTo segments (i : Nat) g s,
-  planning.plan p limits = ok (.Accepted plan) → intake.intake plan request = ok .Accepted →
-  sweeps.change_points plan request upTo = ok (.Segments segments) →
+def NothingChangesBetween : Prop := ∀ p rk limits plan request upTo segments (i : Nat) g s,
+  planning.plan p rk limits = ok (.Accepted plan) → evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
+  evaluation.change_points.change_points ⟨plan, request⟩ upTo = ok (.Segments segments) →
   segments.val[i]? = some g → Calendar.ValidDate s → offsetOf s = offsetOf request.instant →
   Calendar.instant g.from ≤ Calendar.instant s →
   Calendar.instant s < Calendar.instant (segmentEnd segments.val upTo i) →
-  ∃ a, sweeps.sweep plan (atInstant request s) = ok a ∧ SameSwept g.answer a
+  ∃ a, evaluation.change_points.sweep plan (atInstant request s) = ok a ∧ SameSwept g.answer a
 
 /-- Between two change points, an evaluation gives every result the outcome and the open and asked
 keys that it has in the segment. -/
-def ResultsBetween : Prop := ∀ p limits plan request upTo segments (i : Nat) g s,
-  planning.plan p limits = ok (.Accepted plan) → intake.intake plan request = ok .Accepted →
-  sweeps.change_points plan request upTo = ok (.Segments segments) →
+def ResultsBetween : Prop := ∀ p rk limits plan request upTo segments (i : Nat) g s,
+  planning.plan p rk limits = ok (.Accepted plan) → evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
+  evaluation.change_points.change_points ⟨plan, request⟩ upTo = ok (.Segments segments) →
   segments.val[i]? = some g → Calendar.ValidDate s → offsetOf s = offsetOf request.instant →
   Calendar.instant g.from ≤ Calendar.instant s →
   Calendar.instant s < Calendar.instant (segmentEnd segments.val upTo i) →
-  ∃ a, evaluation.eval plan (atInstant request s) = ok a ∧
+  ∃ a, evaluation.eval ⟨plan, atInstant request s⟩ = ok a ∧
     ∀ d, p.definitions.val[p.root.val]? = some d →
       a.outlets.val.length = d.outlets.val.length ∧
       ∀ (k : Nat) (o : Outlet), d.outlets.val[k]? = some o → ∃ n e m e',
@@ -355,43 +356,43 @@ def ResultsBetween : Prop := ∀ p limits plan request upTo segments (i : Nat) g
 /-! ## 9. The approximate functions (8.3) -/
 
 def SqrtApproximates : Prop := ∀ (kind : ℚ → Val) (q : ℚ), Fits q →
-  Approximated kind √(q : ℝ) (0 ≤ q) (approximated kind (approximate.sqrt (representation q))) ∧
-    approximated kind (approximate.sqrt (representation q)) ≠ .veto (.computation .NotDecided)
+  Approximated kind √(q : ℝ) (0 ≤ q) (approximated kind (math.approximate.sqrt (representation q))) ∧
+    approximated kind (math.approximate.sqrt (representation q)) ≠ .veto (.computation .NotDecided)
 
 def SinApproximates : Prop := ∀ (kind : ℚ → Val) (q : ℚ), Fits q →
-  Approximated kind (Real.sin q) True (approximated kind (approximate.sin (representation q)))
+  Approximated kind (Real.sin q) True (approximated kind (math.approximate.sin (representation q)))
 
 def CosApproximates : Prop := ∀ (kind : ℚ → Val) (q : ℚ), Fits q →
-  Approximated kind (Real.cos q) True (approximated kind (approximate.cos (representation q)))
+  Approximated kind (Real.cos q) True (approximated kind (math.approximate.cos (representation q)))
 
 def TanApproximates : Prop := ∀ (kind : ℚ → Val) (q : ℚ), Fits q →
-  Approximated kind (Real.tan q) True (approximated kind (approximate.tan (representation q))) ∨
-    approximated kind (approximate.tan (representation q)) = .veto (.computation .NotDecided) ∧
+  Approximated kind (Real.tan q) True (approximated kind (math.approximate.tan (representation q))) ∨
+    approximated kind (math.approximate.tan (representation q)) = .veto (.computation .NotDecided) ∧
       Approximate.NearPole q
 
 def AsinApproximates : Prop := ∀ (kind : ℚ → Val) (q : ℚ), Fits q →
   Approximated kind (Real.arcsin q) (|q| ≤ 1)
-    (approximated kind (approximate.asin (representation q)))
+    (approximated kind (math.approximate.asin (representation q)))
 
 def AcosApproximates : Prop := ∀ (kind : ℚ → Val) (q : ℚ), Fits q →
   Approximated kind (Real.arccos q) (|q| ≤ 1)
-    (approximated kind (approximate.acos (representation q)))
+    (approximated kind (math.approximate.acos (representation q)))
 
 def AtanApproximates : Prop := ∀ (kind : ℚ → Val) (q : ℚ), Fits q →
-  Approximated kind (Real.arctan q) True (approximated kind (approximate.atan (representation q)))
+  Approximated kind (Real.arctan q) True (approximated kind (math.approximate.atan (representation q)))
 
 def LogApproximates : Prop := ∀ (kind : ℚ → Val) (q : ℚ), Fits q →
-  Approximated kind (Real.log q) (0 < q) (approximated kind (approximate.log (representation q)))
+  Approximated kind (Real.log q) (0 < q) (approximated kind (math.approximate.log (representation q)))
 
 def ExpApproximates : Prop := ∀ (kind : ℚ → Val) (q : ℚ), Fits q →
-  Approximated kind (Real.exp q) True (approximated kind (approximate.exp (representation q)))
+  Approximated kind (Real.exp q) True (approximated kind (math.approximate.exp (representation q)))
 
 /-- A power of two rational numbers. -/
 def PowerApproximates : Prop := ∀ (kind : ℚ → Val) (x y : ℚ), Fits x → Fits y →
   if x = 0 ∧ y < 0 then
-    approximated kind (approximate.power (representation x) (representation y)) =
+    approximated kind (math.approximate.power (representation x) (representation y)) =
       .veto (.computation .DivisionByZero)
   else Approximated kind (Approximate.realPower x y) (¬ (x < 0 ∧ Even y.den))
-    (approximated kind (approximate.power (representation x) (representation y)))
+    (approximated kind (math.approximate.power (representation x) (representation y)))
 
 end Lemma.Specification

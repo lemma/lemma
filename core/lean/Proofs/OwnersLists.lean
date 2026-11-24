@@ -7,7 +7,7 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Proofs
 
-open answers programs Specification
+open evaluation.values evaluation.answer ir.program evaluation.request Specification
 
 section
 
@@ -70,7 +70,7 @@ theorem Feeds.owned {k n m : Nat} {pl : Place} {e : Entry} (h : Feeds answer.ent
 
 /-- What the variables of a frame are bound to. -/
 theorem variable_owned (h : AnswerOf p limits request answer)
-    (hp : ∀ site, failing p site = none) (k : Usize) {f : Frame}
+    (hp : Premises p) (k : Usize) {f : Frame}
     (hf : answer.frames.val[k.val]? = some f) {m : Nat} {e : Entry}
     (he : answer.entries.val[m]? = some e) (hek : e.place.frame = k)
     (hm : OwnedBefore p answer m) {j : Nat} {b : Bound} {w : Variable}
@@ -240,7 +240,7 @@ theorem variable_owned (h : AnswerOf p limits request answer)
 
 /-- 7.9: a variable. -/
 theorem binder_owned (h : AnswerOf p limits request answer)
-    (hp : ∀ site, failing p site = none) {m : Nat} {e : Entry}
+    (hp : Premises p) {m : Nat} {e : Entry}
     (he : answer.entries.val[m]? = some e) (hm : OwnedBefore p answer m) {f : Frame} {node : Node}
     {k : Usize} (hf : answer.frames.val[e.place.frame.val]? = some f) (hs : f.scope = node.scope)
     (ht : node.term = .Binder k) (hty : Typed p node) {a : Reading} {reads : List (Place × Bool)}

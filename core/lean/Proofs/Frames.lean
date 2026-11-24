@@ -1,12 +1,12 @@
 import Proofs.Table
 
-/-! How frames are made (`core/src/frames.rs`). -/
+/-! How frames are made (`core/src/evaluation/frames.rs`). -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-open answers programs planning tables Specification
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout evaluation.table Specification
 
 /-! ## Specification and more frames -/
 
@@ -191,11 +191,13 @@ theorem _root_.Lemma.Specification.BindingsOk.extend {outer : List Binding} (h :
     obtain ⟨i, h1, h2, h3⟩ := h.bound g pl hg
     exact ⟨i, h1, h2.extend more, h3⟩
 
-theorem _root_.Lemma.Specification.VariablesOk.extend {depth inst : Nat} {vs : List Variable} {bs : List Bound}
-    (h : VariablesOk p frames depth inst vs bs) (more : List Frame) :
-    VariablesOk p (frames ++ more) depth inst vs bs where
+theorem _root_.Lemma.Specification.VariablesOk.extend {depth inst : Nat} {vs : List Variable}
+    {ls : List planning.ranking.Level} {bs : List Bound}
+    (h : VariablesOk p frames depth inst vs ls bs) (more : List Frame) :
+    VariablesOk p (frames ++ more) depth inst vs ls bs where
   count := h.count
-  bound k b v hb hv := (h.bound k b v hb hv).extend more
+  covered := h.covered
+  bound k b v l hb hv hl := (h.bound k b v l hb hv hl).extend more
 
 theorem _root_.Lemma.Specification.DepthOk.extend {i : Nat} {frame : Frame} {scope : Scope} (more : List Frame)
     (h : DepthOk frames i frame scope) : DepthOk (frames ++ more) i frame scope where
@@ -380,15 +382,16 @@ theorem precedes_new {n : Nat} {k : Nat} (hv : ∀ e ∈ entries, e.place.frame.
 end
 
 /-- A table with more frames, and slots without entries for them. -/
-theorem TableOk.grow {entries : List Entry} {slots : List (Option Usize)}
-    (h : TableOk p layout request pending frames entries slots) (more : List Frame)
+theorem TableOk.grow {bases bases' : List Usize} {entries : List Entry}
+    {slots : List (Option Usize)}
+    (h : TableOk p layout request pending frames bases entries slots) (more : List Frame)
     (hf : FramesOk p request (frames ++ more))
-    (hb : BasesOk p (frames ++ more)) {count : Nat}
+    (hb : BasesOk p (frames ++ more) bases') {count : Nat}
     (hc : count = (more.map fun frame => sizeOf p frame.scope.val).sum)
     (hi : ∀ frame ∈ more, ∀ place, originPlace frame.origin = some place → place ∈ pending)
     (hn : ∀ (k : Usize) frame, (frames ++ more)[k.val]? = some frame → frames.length ≤ k.val →
       FrameBorn p request (frames ++ more) entries k frame) :
-    TableOk p layout request pending (frames ++ more) entries
+    TableOk p layout request pending (frames ++ more) bases' entries
       (slots ++ List.replicate count none) where
   made := hf
   bases := hb
@@ -427,17 +430,17 @@ theorem TableOk.grow {entries : List Entry} {slots : List (Option Usize)}
     · exact .inr (hi frame (List.mem_of_getElem? hj) place ho)
   born := h.born.grow (List.prefix_append _ _) (List.prefix_refl _) hn
 
-theorem TableOk.frame_lt {entries : List Entry} {slots : List (Option Usize)}
-    (h : TableOk p layout request pending frames entries slots) :
+theorem TableOk.frame_lt {bases : List Usize} {entries : List Entry} {slots : List (Option Usize)}
+    (h : TableOk p layout request pending frames bases entries slots) :
     ∀ e ∈ entries, e.place.frame.val < frames.length := by
   intro e he
   obtain ⟨f, node, hf, -⟩ := h.valid e he
   exact (List.getElem?_eq_some_iff.mp hf).1
 
-theorem TableOk.pend {entries : List Entry} {slots : List (Option Usize)} {pending' : List Place}
-    (h : TableOk p layout request pending frames entries slots)
+theorem TableOk.pend {bases : List Usize} {entries : List Entry} {slots : List (Option Usize)}
+    {pending' : List Place} (h : TableOk p layout request pending frames bases entries slots)
     (hp : ∀ place ∈ pending, place ∈ pending') :
-    TableOk p layout request pending' frames entries slots where
+    TableOk p layout request pending' frames bases entries slots where
   made := h.made
   bases := h.bases
   length := h.length
@@ -460,30 +463,41 @@ theorem firstOf_all {a b c : Prop} (h : firstOf a b c = none) : a ∧ b ∧ c :=
   · by_contra hb; by_cases ha : a <;> simp [ha, hb] at h
   · by_contra hc; by_cases ha : a <;> by_cases hb : b <;> simp [ha, hb, hc] at h
 
-theorem premises_term (h : ∀ site, failing p site = none) {e : Usize} {node : Node}
-    (he : p.terms.val[e.val]? = some node) : Scoped p e node ∧ Ranked p node ∧
+theorem levelAt_eq {p : Program} {e : Usize} {l : planning.ranking.Level}
+    (h : (rankingOf p).terms.val[e.val]? = some l) : levelAt p e = l := by
+  simp [levelAt, h]
+
+theorem rankedAt {p : Program} {e : Usize} {node : Node} (h : Ranked p (rankingOf p) e node) :
+    RankedAt p (rankingOf p) node (levelAt p e) := by
+  obtain ⟨l, hl, hr⟩ := h
+  rwa [levelAt_eq hl]
+
+theorem premises_term (h : Premises p) {e : Usize} {node : Node}
+    (he : p.terms.val[e.val]? = some node) : Scoped p e node ∧
+      RankedAt p (rankingOf p) node (levelAt p e) ∧
       WellFormedType p node.scope node.ty ∧ Typed p node := by
   have := h (.Term e)
   simp only [failing, he] at this
-  exact firstOf_all this
+  obtain ⟨h1, h2, h3⟩ := firstOf_all this
+  exact ⟨h1, rankedAt h2, h3⟩
 
-theorem premises_definition (h : ∀ site, failing p site = none) {d : Usize}
+theorem premises_definition (h : Premises p) {d : Usize}
     {definition : Definition} (hd : p.definitions.val[d.val]? = some definition) :
-    DefinitionScoped p d definition ∧ DefinitionRanked p definition ∧
+    DefinitionScoped p d definition ∧ DefinitionRanked p (rankingOf p) definition ∧
       DefinitionTyped p definition := by
   have := h (.Definition d)
   simp only [failing, hd] at this
   exact firstOf_all this
 
-theorem premises_implicit (h : ∀ site, failing p site = none) {g : Usize} {i : Implicit}
+theorem premises_implicit (h : Premises p) {g : Usize} {i : Implicit}
     (hg : p.implicits.val[g.val]? = some i) :
-      (HasScope p i.root 0#usize ∧ (i.applied = true → IsApply p i.root)) ∧
-      HasRankBelow p i.root i.rank ∧ Free i.declared ∧ WellFormedType p 0#usize i.declared ∧ HasType p i.root i.declared := by
+      HasScope p i.root 0#usize ∧ BoundBelow p (rankingOf p) i.root g ∧ Free i.declared ∧
+      WellFormedType p 0#usize i.declared ∧ HasType p i.root i.declared := by
   have := h (.Implicit g)
   simp only [failing, hg] at this
   exact firstOf_all this
 
-theorem premises_root (h : ∀ site, failing p site = none) : RootScoped p ∧ RootTyped p := by
+theorem premises_root (h : Premises p) : RootScoped p ∧ RootTyped p := by
   have := h .Program
   simp only [failing] at this
   exact ⟨(firstOf_all this).1, (firstOf_all this).2.2⟩
@@ -502,7 +516,7 @@ theorem providerOf_mem {providers : List Provider} {g : Nat} {t : Usize}
 theorem _root_.Lemma.Specification.BindingsOk.bind {outer : List Binding} (h : BindingsOk p frames outer)
     {providers : List Provider} {k : Usize} {frame : Frame} {scope : Usize}
     (hf : frames[k.val]? = some frame) (hsc : frame.scope = scope)
-    (hs : ProvidersScoped p scope providers) (hr : ProvidersRanked p providers)
+    (hs : ProvidersScoped p scope providers) (hr : ProvidersRanked p (rankingOf p) providers)
     (ht : ProvidersTyped p providers) : BindingsOk p frames (Specification.bind providers k outer) where
   count := by unfold Specification.bind; rw [List.length_mapIdx]; exact h.count
   bound g pl hg := by
@@ -522,18 +536,16 @@ theorem _root_.Lemma.Specification.BindingsOk.bind {outer : List Binding} (h : B
         rw [hp] at hg
         simp only [Binding.Place.injEq] at hg
         obtain ⟨b', hb', hbg, hbt⟩ := providerOf_mem hp
-        obtain ⟨i, hi, hrank⟩ := hr b' hb'
-        obtain ⟨i', hi', htype⟩ := ht b' hb'
-        obtain ⟨⟨node, hn, hns⟩, i'', hi'', hfix, happ⟩ := hs.1 b' hb'
-        rw [hbg] at hi hi'
+        have hrank := hr b' hb'
+        obtain ⟨i, hi, htype⟩ := ht b' hb'
+        obtain ⟨⟨node, hn, hns⟩, i', hi', hfix⟩ := hs.1 b' hb'
         rw [hi] at hi'
-        have hii := Option.some.inj hi'
-        subst hii
+        obtain rfl := Option.some.inj hi'
         subst hg
-        rw [hbg, hi] at hi''
-        obtain rfl := Option.some.inj hi''
-        rw [hbt] at hrank htype hn happ
-        exact ⟨i, hi, ⟨frame, node, hf, hn, by rw [hsc, hns.1]⟩, htype, hrank, hfix, happ⟩
+        rw [hbg] at hi
+        rw [hbt] at hrank htype hn
+        exact ⟨i, hi, ⟨frame, node, hf, hn, by rw [hsc, hns.1]⟩, htype, hfix, b'.implicit, hbg,
+          hrank⟩
 
 theorem rootBindings_ok (p : Program) (frames : List Frame) :
     BindingsOk p frames (rootBindings p) where
@@ -602,9 +614,11 @@ structure Pair (definition : Definition) (origin : Origin) (outer : List Binding
   fDepth : f.depth.val = 2 * k.val
   gDepth : g.depth.val = depth
 
-theorem _root_.Lemma.Specification.VariablesOk.none {depth inst : Nat} : VariablesOk p frames depth inst [] [] where
+theorem _root_.Lemma.Specification.VariablesOk.none {depth inst : Nat}
+    {ls : List planning.ranking.Level} : VariablesOk p frames depth inst [] ls [] where
   count := rfl
-  bound k b v hb := by simp at hb
+  covered := by simp
+  bound k b v l hb := by simp at hb
 
 theorem _root_.Lemma.Specification.IsMade.later {i j : Nat} (hij : i ≤ j) (h : IsMade p request frames i d origin part) :
     IsMade p request frames j d origin part := by
@@ -628,7 +642,7 @@ theorem _root_.Lemma.Specification.IsMade.notElement {i : Nat} (h : IsMade p req
   subst ho; exact h
 
 /-- The frames with those of an instance are made as frames are. -/
-theorem Making.tree (hp : ∀ site, failing p site = none) (htree : FrameTree p request frames)
+theorem Making.tree (hp : Premises p) (htree : FrameTree p request frames)
     (hm : Making p request frames d definition origin outer part depth)
     (hfS : f.scope = definition.provider_scope) (hgS : g.scope = definition.scope)
     (hfO : f.origin = origin) (hgO : g.origin = origin) (hfP : f.part = part)
@@ -701,7 +715,7 @@ theorem Pair.isInstance {i : Usize} (hd : p.definitions.val[d.val]? = some defin
   · rw [hpair.next, hk, List.getElem?_append_right (by omega)]; simp
 
 /-- The frames with those of an instance, when each frame is as frames are. -/
-theorem Making.ok (hp : ∀ site, failing p site = none)
+theorem Making.ok (hp : Premises p)
     (heach : ∀ (i : Nat) frame, frames[i]? = some frame → ∃ scope, FrameOk p frames i frame scope)
     (htree : FrameTree p request frames)
     (hformed : ∀ k : Usize, k.val < frames.length → Formed p frames k)

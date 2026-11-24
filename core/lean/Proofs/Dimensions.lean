@@ -8,7 +8,7 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Proofs
 
-open answers programs planning Specification
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout Specification
 
 /-! ## The statements -/
 
@@ -285,7 +285,7 @@ theorem each_reads {frames : List Frame} {α : Analyses} {place : Place} {each :
     exact .inl (by rw [List.mem_singleton.mp hx])
 
 /-- The term of the scale of a unit is a number. -/
-theorem scale_number (hp : ∀ site, failing p site = none) {d family owner : Usize}
+theorem scale_number (hp : Premises p) {d family owner : Usize}
     {units : List Usize} {pl : Place} (h : pl ∈ scalePlaces p d family units owner) :
     HasKind p pl.term .Number := by
   unfold scalePlaces at h
@@ -306,7 +306,7 @@ theorem scale_number (hp : ∀ site, failing p site = none) {d family owner : Us
   · simp at hu
 
 /-- What the rule of a magnitude reads: the measure, and scales. -/
-theorem magnitude_reads (hp : ∀ site, failing p site = none) {frames : List Frame} {α : Analyses}
+theorem magnitude_reads (hp : Premises p) {frames : List Frame} {α : Analyses}
     {place : Place} {m : Magnitude} {a : Reading} {reads : List (Place × Bool)}
     (h : MagnitudeRule p frames α place m a reads) {x : Place × Bool} (hx : x ∈ reads) :
     x.1 = ⟨place.frame, m.measure⟩ ∨ HasKind p x.1.term .Number := by

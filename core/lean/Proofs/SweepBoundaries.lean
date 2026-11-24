@@ -1,15 +1,16 @@
 import Proofs.Loops
 import Proofs.Orders
 import Proofs.Sweeps
+import Proofs.TypeFunctions
 
-/-! How entries depend on the instant, and the next boundary (`core/src/sweeps.rs`,
+/-! How entries depend on the instant, and the next boundary (`core/src/evaluation/change_points.rs`,
 `CORE.md` 10.4). -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-open answers programs planning sweeps Specification
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout evaluation.change_points Specification
 
 /-! ## Entries -/
 
@@ -41,7 +42,7 @@ theorem end_date {p : Program} {frames : List Frame} {n : Nat} {e : End} {T : Ba
   | Measure m => cases h with
     | measure _ _ _ => simp [baseKind] at hT
 
-theorem date_kind {p : Program} {frames : List Frame} {n : Nat} {d : calendar.Date} {T : Base}
+theorem date_kind {p : Program} {frames : List Frame} {n : Nat} {d : math.calendar.Date} {T : Base}
     (h : ItemIs p frames n (.Date d) T) : baseKind T = some .Date ∧ Calendar.ValidDate d := by
   cases h with
   | date hk hv => exact ⟨hk, hv⟩
@@ -68,7 +69,7 @@ theorem typed_dates {p : Program} {frames : List Frame} {k : Key} {o : Outcome} 
           · rw [hb] at h2
             exact (date_kind h2).1
 
-theorem TableOk.entriesOk {plan : Plan} {request : Request} {t : tables.Table}
+theorem TableOk.entriesOk {plan : Plan} {request : Request} {t : evaluation.table.Table}
     (h : TableIs plan request [] t) : EntriesOk plan.program t.entries.val := by
   refine ⟨h.before, fun e he => ?_, fun e he => ?_⟩
   · obtain ⟨node, hn, -⟩ := h.ruled e he
@@ -91,17 +92,17 @@ def Reach (ds : Slice Dependence) (rs : Slice Read) : Prop :=
   ∀ r ∈ rs.val, r.entry.val < ds.val.length
 
 theorem is_clock_spec (d : Dependence) :
-    sweeps.is_clock d ⦃ b => b = true ↔ depOf d = .clock ⦄ := by
-  cases d <;> simp [sweeps.is_clock, depOf]
+    evaluation.change_points.is_clock d ⦃ b => b = true ↔ depOf d = .clock ⦄ := by
+  cases d <;> simp [evaluation.change_points.is_clock, depOf]
 
 theorem is_independent_spec (d : Dependence) :
-    sweeps.is_independent d ⦃ b => b = true ↔ depOf d = .independent ⦄ := by
-  cases d <;> simp [sweeps.is_independent, depOf]
+    evaluation.change_points.is_independent d ⦃ b => b = true ↔ depOf d = .independent ⦄ := by
+  cases d <;> simp [evaluation.change_points.is_independent, depOf]
 
 theorem read_dependence_spec {ds : Slice Dependence} {rs : Slice Read} (h : Reach ds rs)
-    (i : Usize) (hi : i.val < rs.val.length) : sweeps.read_dependence ds rs i
+    (i : Usize) (hi : i.val < rs.val.length) : evaluation.change_points.read_dependence ds rs i
       ⦃ d => (readDeps (depsOf ds) rs.val)[i.val]? = some (depOf d) ⦄ := by
-  unfold sweeps.read_dependence
+  unfold evaluation.change_points.read_dependence
   step as ⟨r, hr⟩
   have hm := h r (hr ▸ List.getElem_mem hi)
   step as ⟨d, hd⟩
@@ -116,44 +117,36 @@ theorem mem_iff_index {α : Type} {l : List α} {a : α} :
   exact ⟨fun ⟨i, hi⟩ => ⟨i, (List.getElem?_eq_some_iff.mp hi).1, hi⟩, fun ⟨i, _, hi⟩ => ⟨i, hi⟩⟩
 
 theorem reads_clock_spec {ds : Slice Dependence} {rs : Slice Read} (h : Reach ds rs) :
-    sweeps.reads_clock ds rs ⦃ b => b = true ↔ Dep.clock ∈ readDeps (depsOf ds) rs.val ⦄ := by
-  unfold sweeps.reads_clock sweeps.reads_clock_loop
-  have hl := any_loop_spec (Slice.len rs)
+    evaluation.change_points.reads_clock ds rs ⦃ b => b = true ↔ Dep.clock ∈ readDeps (depsOf ds) rs.val ⦄ := by
+  unfold evaluation.change_points.reads_clock
+  refine spec_mono (any_loop_spec (Slice.len rs)
     (fun i => do
-      let d ← sweeps.read_dependence ds rs i
-      sweeps.is_clock d)
+      let d ← evaluation.change_points.read_dependence ds rs i
+      evaluation.change_points.is_clock d)
     (P := fun i => (readDeps (depsOf ds) rs.val)[i]? = some .clock)
     (fun i hi => by
       step with read_dependence_spec h i (by simpa using hi) as ⟨d, hd⟩
       refine spec_mono (is_clock_spec d) fun b hb => ?_
       rw [hb, hd]
-      simp)
-    (sweeps.reads_clock_loop.body ds rs) (fun any i => by
-      unfold sweeps.reads_clock_loop.body
-      simp)
-  refine spec_mono hl fun b hb => ?_
+      simp)) fun b hb => ?_
   rw [hb, mem_iff_index, readDeps_length]
   simp
 
 theorem reads_dependent_spec {ds : Slice Dependence} {rs : Slice Read} (h : Reach ds rs) :
-    sweeps.reads_dependent ds rs
+    evaluation.change_points.reads_dependent ds rs
       ⦃ b => b = true ↔ ∃ d ∈ readDeps (depsOf ds) rs.val, d ≠ .independent ⦄ := by
-  unfold sweeps.reads_dependent sweeps.reads_dependent_loop
-  have hl := any_loop_spec (Slice.len rs)
+  unfold evaluation.change_points.reads_dependent
+  refine spec_mono (any_loop_spec (Slice.len rs)
     (fun i => do
-      let d ← sweeps.read_dependence ds rs i
-      let b ← sweeps.is_independent d
+      let d ← evaluation.change_points.read_dependence ds rs i
+      let b ← evaluation.change_points.is_independent d
       ok (¬ b))
     (P := fun i => ∃ d, (readDeps (depsOf ds) rs.val)[i]? = some d ∧ d ≠ .independent)
     (fun i hi => by
       step with read_dependence_spec h i (by simpa using hi) as ⟨d, hd⟩
       step with is_independent_spec d as ⟨b, hb⟩
       rw [hd]
-      simp [← hb])
-    (sweeps.reads_dependent_loop.body ds rs) (fun any i => by
-      unfold sweeps.reads_dependent_loop.body
-      simp)
-  refine spec_mono hl fun b hb => ?_
+      simp [← hb])) fun b hb => ?_
   rw [hb]
   constructor
   · rintro ⟨i, -, d, hd, hne⟩
@@ -172,9 +165,9 @@ theorem two_of {α : Type} {l : List α} {x y : α} (h : l.length = 2) (hx : l[0
     rw [hx, hy]
 
 theorem is_clock_first_spec {ds : Slice Dependence} {rs : Slice Read} (h : Reach ds rs) :
-    sweeps.is_clock_first ds rs
+    evaluation.change_points.is_clock_first ds rs
       ⦃ b => b = true ↔ readDeps (depsOf ds) rs.val = [.clock, .independent] ⦄ := by
-  unfold sweeps.is_clock_first
+  unfold evaluation.change_points.is_clock_first
   simp only
   have hlen := readDeps_length (depsOf ds) rs.val
   split_ifs with hc
@@ -200,9 +193,9 @@ theorem is_clock_first_spec {ds : Slice Dependence} {rs : Slice Read} (h : Reach
     exact hc (UScalar.eq_of_val_eq (by simpa using hlen.symm))
 
 theorem is_clock_second_spec {ds : Slice Dependence} {rs : Slice Read} (h : Reach ds rs) :
-    sweeps.is_clock_second ds rs
+    evaluation.change_points.is_clock_second ds rs
       ⦃ b => b = true ↔ readDeps (depsOf ds) rs.val = [.independent, .clock] ⦄ := by
-  unfold sweeps.is_clock_second
+  unfold evaluation.change_points.is_clock_second
   simp only
   have hlen := readDeps_length (depsOf ds) rs.val
   split_ifs with hc
@@ -227,22 +220,18 @@ theorem is_clock_second_spec {ds : Slice Dependence} {rs : Slice Read} (h : Reac
     rw [hr] at hlen
     exact hc (UScalar.eq_of_val_eq (by simpa using hlen.symm))
 
-theorem sweeps_is_comparison_spec (op : Operator) :
-    sweeps.is_comparison op ⦃ b => b = true ↔ Comparison op ⦄ := by
-  cases op <;> simp [sweeps.is_comparison, Comparison]
-
-theorem is_member_spec (op : Operator) : sweeps.is_member op ⦃ b => b = true ↔ op = .Member ⦄ := by
-  cases op <;> simp [sweeps.is_member]
+theorem is_member_spec (op : Operator) : evaluation.change_points.is_member op ⦃ b => b = true ↔ op = .Member ⦄ := by
+  cases op <;> simp [evaluation.change_points.is_member]
 
 theorem comparison_not_member {op : Operator} (h : Comparison op) : op ≠ .Member := by
   rintro rfl
   simp [Comparison] at h
 
 theorem is_boundary_spec (op : Operator) {ds : Slice Dependence} {rs : Slice Read}
-    (h : Reach ds rs) : sweeps.is_boundary op ds rs
+    (h : Reach ds rs) : evaluation.change_points.is_boundary op ds rs
       ⦃ b => b = true ↔ IsBoundary op (readDeps (depsOf ds) rs.val) ⦄ := by
-  unfold sweeps.is_boundary IsBoundary
-  step with sweeps_is_comparison_spec op as ⟨b, hb⟩
+  unfold evaluation.change_points.is_boundary IsBoundary
+  step with is_comparison_spec op as ⟨b, hb⟩
   split_ifs with hc
   · have hop := hb.mp hc
     have hm := comparison_not_member hop
@@ -270,9 +259,9 @@ theorem is_boundary_spec (op : Operator) {ds : Slice Dependence} {rs : Slice Rea
       simp [hop, h3']
 
 theorem passed_spec {ds : Slice Dependence} {rs : Slice Read} (h : Reach ds rs) :
-    sweeps.passed ds rs
+    evaluation.change_points.passed ds rs
       ⦃ r => r.map depOf = Specification.passed (readDeps (depsOf ds) rs.val) ⦄ := by
-  unfold sweeps.passed Specification.passed
+  unfold evaluation.change_points.passed Specification.passed
   step with reads_clock_spec h as ⟨b, hb⟩
   by_cases hx : Dep.clock ∈ readDeps (depsOf ds) rs.val
   · rw [ite_eq_left (hb.mpr hx), ite_eq_left hx]
@@ -296,10 +285,10 @@ theorem passed_spec {ds : Slice Dependence} {rs : Slice Read} (h : Reach ds rs) 
     simp [depOf]
 
 theorem implicit_dependence_spec {ds : Slice Dependence} {rs : Slice Read} (h : Reach ds rs) :
-    sweeps.implicit_dependence ds rs ⦃ r => r.map depOf =
+    evaluation.change_points.implicit_dependence ds rs ⦃ r => r.map depOf =
       if Dep.clock ∈ readDeps (depsOf ds) rs.val then some .clock
       else Specification.passed (readDeps (depsOf ds) rs.val) ⦄ := by
-  unfold sweeps.implicit_dependence
+  unfold evaluation.change_points.implicit_dependence
   step with reads_clock_spec h as ⟨b, hb⟩
   split_ifs with hc hx hx
   · simp [depOf]
@@ -309,10 +298,10 @@ theorem implicit_dependence_spec {ds : Slice Dependence} {rs : Slice Read} (h : 
 
 open Classical in
 theorem primitive_dependence_spec (op : Operator) {ds : Slice Dependence} {rs : Slice Read}
-    (h : Reach ds rs) : sweeps.primitive_dependence op ds rs ⦃ r => r.map depOf =
+    (h : Reach ds rs) : evaluation.change_points.primitive_dependence op ds rs ⦃ r => r.map depOf =
       if IsBoundary op (readDeps (depsOf ds) rs.val) then some .steps
       else Specification.passed (readDeps (depsOf ds) rs.val) ⦄ := by
-  unfold sweeps.primitive_dependence
+  unfold evaluation.change_points.primitive_dependence
   step with is_boundary_spec op h as ⟨b, hb⟩
   split_ifs with hc hx hx
   · simp [depOf]
@@ -323,8 +312,8 @@ theorem primitive_dependence_spec (op : Operator) {ds : Slice Dependence} {rs : 
 theorem entry_dependence_spec {p : Program} {e : Entry} {node : Node}
     (hn : p.terms.val[e.place.term.val]? = some node) {ds : Slice Dependence}
     (h : ∀ r ∈ e.reads.val, r.entry.val < ds.val.length) :
-    sweeps.entry_dependence p e ds ⦃ r => r.map depOf = entryDep p (depsOf ds) e ⦄ := by
-  unfold sweeps.entry_dependence entryDep
+    evaluation.change_points.entry_dependence p e ds ⦃ r => r.map depOf = entryDep p (depsOf ds) e ⦄ := by
+  unfold evaluation.change_points.entry_dependence entryDep
   have hr : Reach ds (alloc.vec.Vec.deref e.reads) := by
     intro r hm
     exact h r (by simpa using hm)
@@ -383,8 +372,8 @@ def DepsOk (p : Program) (entries : List Entry) (n : Nat) :
 theorem next_dependence_spec {p : Program} {entries : Slice Entry}
     (he : EntriesOk p entries.val) {all : Option (alloc.vec.Vec Dependence)} (i : Usize)
     (hi : i.val < entries.val.length) (h : DepsOk p entries.val i.val all) :
-    sweeps.next_dependence p entries all i ⦃ r => DepsOk p entries.val (i.val + 1) r ⦄ := by
-  unfold sweeps.next_dependence
+    evaluation.change_points.next_dependence p entries all i ⦃ r => DepsOk p entries.val (i.val + 1) r ⦄ := by
+  unfold evaluation.change_points.next_dependence
   cases all with
   | none =>
     simp only [spec_ok]
@@ -402,7 +391,7 @@ theorem next_dependence_spec {p : Program} {entries : Slice Entry}
       have := he.before i.val e hget r hr
       simpa [hlen] using this) as ⟨o, ho⟩
     rw [hdeps] at ho
-    unfold sweeps.with_dependence
+    unfold evaluation.change_points.with_dependence
     cases o with
     | none =>
       simp only [spec_ok]
@@ -437,19 +426,19 @@ theorem next_dependence_spec {p : Program} {entries : Slice Entry}
 
 /-- 10.4: how every entry depends on the instant, or that some entry is unsegmented. -/
 theorem entry_dependences_spec {p : Program} {entries : Slice Entry}
-    (he : EntriesOk p entries.val) : sweeps.entry_dependences p entries ⦃ r =>
+    (he : EntriesOk p entries.val) : evaluation.change_points.entry_dependences p entries ⦃ r =>
       match r with
       | none => ∀ ds, ¬ AreDeps p entries.val ds
       | some ds => AreDeps p entries.val (ds.val.map depOf) ⦄ := by
-  have hloop : sweeps.entry_dependences p entries
+  have hloop : evaluation.change_points.entry_dependences p entries
       ⦃ r => DepsOk p entries.val entries.val.length r ⦄ := by
-    unfold sweeps.entry_dependences sweeps.entry_dependences_loop
+    unfold evaluation.change_points.entry_dependences evaluation.change_points.entry_dependences_loop
     apply loop.spec_decr_nat
       (measure := fun (q : Option (alloc.vec.Vec Dependence) × Usize) =>
         entries.val.length - q.2.val)
       (inv := fun q => q.2.val ≤ entries.val.length ∧ DepsOk p entries.val q.2.val q.1)
     · rintro ⟨all, i⟩ ⟨hi, h⟩
-      unfold sweeps.entry_dependences_loop.body
+      unfold evaluation.change_points.entry_dependences_loop.body
       simp only at hi h ⊢
       split_ifs with hc
       · have hi' : i.val < entries.val.length := by scalar_tac
@@ -469,21 +458,19 @@ theorem entry_dependences_spec {p : Program} {entries : Slice Entry}
     exact hr.2 i e (List.getElem?_eq_some_iff.mp hie).1 hie
 
 theorem sweeps_clock_spec (ds : Slice Dependence) (swept : Slice Usize)
-    (h : ∀ n ∈ swept.val, n.val < ds.val.length) : sweeps.sweeps_clock ds swept
+    (h : ∀ n ∈ swept.val, n.val < ds.val.length) : evaluation.change_points.sweeps_clock ds swept
       ⦃ b => b = true ↔ ∃ n ∈ swept.val, (depsOf ds)[n.val]? = some .clock ⦄ := by
-  unfold sweeps.sweeps_clock sweeps.sweeps_clock_loop
-  have hl := any_loop_spec (Slice.len swept) (sweeps.is_swept_clock ds swept)
+  unfold evaluation.change_points.sweeps_clock
+  refine spec_mono (any_loop_spec (Slice.len swept) (evaluation.change_points.is_swept_clock ds swept)
     (P := fun i => ∃ n, swept.val[i]? = some n ∧ (depsOf ds)[n.val]? = some .clock)
     (fun i hi => by
-      unfold sweeps.is_swept_clock
+      unfold evaluation.change_points.is_swept_clock
       have hi' : i.val < swept.val.length := by simpa using hi
       step as ⟨n, hn⟩
       have hnl := h n (hn ▸ List.getElem_mem hi')
       step as ⟨d, hd⟩
       refine spec_mono (is_clock_spec d) fun b hb => ?_
-      simp [hb, List.getElem?_eq_getElem hi', ← hn, depsOf, List.getElem?_eq_getElem hnl, hd])
-    (sweeps.sweeps_clock_loop.body ds swept) (fun _ _ => rfl)
-  refine spec_mono hl fun b hb => ?_
+      simp [hb, List.getElem?_eq_getElem hi', ← hn, depsOf, List.getElem?_eq_getElem hnl, hd])) fun b hb => ?_
   rw [hb]
   constructor
   · rintro ⟨i, -, n, hn, hc⟩
@@ -495,7 +482,7 @@ theorem sweeps_clock_spec (ds : Slice Dependence) (swept : Slice Usize)
 /-! ## Boundaries -/
 
 /-- The next of some instants after a date, in its offset. -/
-def NextOf (P : Int → Prop) (s : calendar.Date) : Option calendar.Date → Prop
+def NextOf (P : Int → Prop) (s : math.calendar.Date) : Option math.calendar.Date → Prop
   | some d => P (Calendar.instant d) ∧
       ShiftedBy s (Calendar.instant d - Calendar.instant s) d ∧
       Calendar.instant s < Calendar.instant d ∧
@@ -503,20 +490,20 @@ def NextOf (P : Int → Prop) (s : calendar.Date) : Option calendar.Date → Pro
   | none => ∀ n, P n → Calendar.instant s < n →
       ¬ ∃ d, ShiftedBy s (n - Calendar.instant s) d
 
-theorem nextOf_iff {p : Program} {entries : List Entry} {ds : List Dep} {s : calendar.Date}
-    {o : Option calendar.Date} : NextOf (Boundary p entries ds) s o ↔ IsNext p entries ds s o := by
+theorem nextOf_iff {p : Program} {entries : List Entry} {ds : List Dep} {s : math.calendar.Date}
+    {o : Option math.calendar.Date} : NextOf (Boundary p entries ds) s o ↔ IsNext p entries ds s o := by
   cases o <;> exact Iff.rfl
 
-theorem NextOf.congr {P Q : Int → Prop} {s : calendar.Date} {o : Option calendar.Date}
+theorem NextOf.congr {P Q : Int → Prop} {s : math.calendar.Date} {o : Option math.calendar.Date}
     (h : NextOf P s o) (hpq : ∀ n, P n ↔ Q n) : NextOf Q s o := by
   have : P = Q := funext fun n => propext (hpq n)
   exact this ▸ h
 
-theorem nextOf_none {P : Int → Prop} {s : calendar.Date} (h : ∀ n, ¬ P n) : NextOf P s none :=
+theorem nextOf_none {P : Int → Prop} {s : math.calendar.Date} (h : ∀ n, ¬ P n) : NextOf P s none :=
   fun n hn => absurd hn (h n)
 
 /-- A date that is moved by less is representable too. -/
-theorem shifted_between {s d : calendar.Date} {m k : Int} (hs : Calendar.ValidDate s)
+theorem shifted_between {s d : math.calendar.Date} {m k : Int} (hs : Calendar.ValidDate s)
     (hd : ShiftedBy s k d) (h0 : 0 ≤ m) (hm : m ≤ k) : ∃ e, ShiftedBy s m e := by
   have h1 := hs.low
   have h2 := hd.valid.high
@@ -539,23 +526,23 @@ theorem shifted_between {s d : calendar.Date} {m k : Int} (hs : Calendar.ValidDa
     rw [Calendar.wall_instant, Calendar.offset_instant, hov]
     omega
 
-theorem less_of {o : naturals.Order} {a b : Int} (h : orderingOf o = compare a b) :
-    primitives.is_less o ⦃ r => r = true ↔ a < b ⦄ := by
-  unfold primitives.is_less
+theorem less_of {o : math.orders.Order} {a b : Int} (h : orderingOf o = compare a b) :
+    math.orders.is_less o ⦃ r => r = true ↔ a < b ⦄ := by
+  unfold math.orders.is_less
   rw [← compare_lt_iff_lt, ← h]
   cases o <;> simp [orderingOf]
 
-theorem greater_of {o : naturals.Order} {a b : Int} (h : orderingOf o = compare a b) :
-    primitives.is_greater o ⦃ r => r = true ↔ b < a ⦄ := by
-  unfold primitives.is_greater
+theorem greater_of {o : math.orders.Order} {a b : Int} (h : orderingOf o = compare a b) :
+    math.orders.is_greater o ⦃ r => r = true ↔ b < a ⦄ := by
+  unfold math.orders.is_greater
   rw [← compare_gt_iff_gt, ← h]
   cases o <;> simp [orderingOf]
 
-theorem earlier_than_spec {a b : calendar.Date} (ha : Calendar.ValidDate a)
-    (hb : Calendar.ValidDate b) : sweeps.earlier_than a (some b) ⦃ r =>
+theorem earlier_than_spec {a b : math.calendar.Date} (ha : Calendar.ValidDate a)
+    (hb : Calendar.ValidDate b) : evaluation.change_points.earlier_than a (some b) ⦃ r =>
       (r = b ∧ Calendar.instant b < Calendar.instant a) ∨
       (r = a ∧ Calendar.instant a ≤ Calendar.instant b) ⦄ := by
-  unfold sweeps.earlier_than
+  unfold evaluation.change_points.earlier_than
   simp only
   step with dates_compare_dates_spec hb ha as ⟨o, ho⟩
   step with less_of ho as ⟨c, hc⟩
@@ -567,10 +554,10 @@ theorem earlier_than_spec {a b : calendar.Date} (ha : Calendar.ValidDate a)
     exact .inr ⟨rfl, by omega⟩
 
 /-- The next of two kinds of instants. -/
-theorem earlier_spec {P Q : Int → Prop} {s : calendar.Date} (hs : Calendar.ValidDate s)
-    {a b : Option calendar.Date} (ha : NextOf P s a) (hb : NextOf Q s b) :
-    sweeps.earlier a b ⦃ r => NextOf (fun n => P n ∨ Q n) s r ⦄ := by
-  unfold sweeps.earlier
+theorem earlier_spec {P Q : Int → Prop} {s : math.calendar.Date} (hs : Calendar.ValidDate s)
+    {a b : Option math.calendar.Date} (ha : NextOf P s a) (hb : NextOf Q s b) :
+    evaluation.change_points.earlier a b ⦃ r => NextOf (fun n => P n ∨ Q n) s r ⦄ := by
+  unfold evaluation.change_points.earlier
   cases a with
   | none =>
     simp only [spec_ok]
@@ -591,7 +578,7 @@ theorem earlier_spec {P Q : Int → Prop} {s : calendar.Date} (hs : Calendar.Val
     obtain ⟨h1, h2, h3, h4⟩ := ha
     cases b with
     | none =>
-      have hx : sweeps.earlier_than x none ⦃ r => r = x ⦄ := (spec_ok x).mpr rfl
+      have hx : evaluation.change_points.earlier_than x none ⦃ r => r = x ⦄ := (spec_ok x).mpr rfl
       step with hx as ⟨r, hr⟩
       subst hr
       refine ⟨.inl h1, h2, h3, ?_⟩
@@ -615,10 +602,10 @@ theorem earlier_spec {P Q : Int → Prop} {s : calendar.Date} (hs : Calendar.Val
           omega
 
 /-- The instant of a date, after another. -/
-theorem sweeps_after_spec {s d : calendar.Date} (hs : Calendar.ValidDate s)
+theorem sweeps_after_spec {s d : math.calendar.Date} (hs : Calendar.ValidDate s)
     (hd : Calendar.ValidDate d) :
-      sweeps.after s d ⦃ r => NextOf (· = Calendar.instant d) s r ⦄ := by
-  unfold sweeps.after
+      evaluation.change_points.after s d ⦃ r => NextOf (· = Calendar.instant d) s r ⦄ := by
+  unfold evaluation.change_points.after
   step with dates_compare_dates_spec hd hs as ⟨o, ho⟩
   step with greater_of ho as ⟨b, hb⟩
   split_ifs with hc
@@ -640,10 +627,10 @@ theorem sweeps_after_spec {s d : calendar.Date} (hs : Calendar.ValidDate s)
     exact absurd (hb.mpr hm) hc
 
 /-- The instant that follows that of a date, after another. -/
-theorem sweeps_past_spec {s d : calendar.Date} (hs : Calendar.ValidDate s)
+theorem sweeps_past_spec {s d : math.calendar.Date} (hs : Calendar.ValidDate s)
     (hd : Calendar.ValidDate d) :
-      sweeps.past s d ⦃ r => NextOf (· = Calendar.instant d + 1) s r ⦄ := by
-  unfold sweeps.past
+      evaluation.change_points.past s d ⦃ r => NextOf (· = Calendar.instant d + 1) s r ⦄ := by
+  unfold evaluation.change_points.past
   step with dates_compare_dates_spec hd hs as ⟨o, ho⟩
   step with less_of ho as ⟨b, hb⟩
   split_ifs with hc
@@ -654,7 +641,7 @@ theorem sweeps_past_spec {s d : calendar.Date} (hs : Calendar.ValidDate s)
   · have hge : ¬ Calendar.instant d < Calendar.instant s := fun hx => hc (hb.mpr hx)
     step with Calendar.span_micros_spec s d hs hd as ⟨n, hn⟩
     step with Calendar.shift_micros_spec s n hs as ⟨x, hx⟩
-    unfold sweeps.following
+    unfold evaluation.change_points.following
     cases x with
     | none =>
       simp only [spec_ok]
@@ -681,20 +668,20 @@ theorem sweeps_past_spec {s d : calendar.Date} (hs : Calendar.ValidDate s)
         rintro m rfl -
         omega
 
-theorem boundary_at_spec {s d : calendar.Date} (hs : Calendar.ValidDate s)
-    (hd : Calendar.ValidDate d) (itself : Bool) : sweeps.boundary_at itself s d ⦃ r =>
+theorem boundary_at_spec {s d : math.calendar.Date} (hs : Calendar.ValidDate s)
+    (hd : Calendar.ValidDate d) (itself : Bool) : evaluation.change_points.boundary_at itself s d ⦃ r =>
       NextOf (· = if itself then Calendar.instant d else Calendar.instant d + 1) s r ⦄ := by
-  unfold sweeps.boundary_at
+  unfold evaluation.change_points.boundary_at
   cases itself
   · exact sweeps_past_spec hs hd
   · exact sweeps_after_spec hs hd
 
 /-- The next instant at which a comparison with a date changes. -/
 theorem comparison_boundary_spec {op : Operator} (ho : Comparison op) (first : Bool)
-    {s d : calendar.Date} (hs : Calendar.ValidDate s) (hd : Calendar.ValidDate d) :
-    sweeps.comparison_boundary op first s d
+    {s d : math.calendar.Date} (hs : Calendar.ValidDate s) (hd : Calendar.ValidDate d) :
+    evaluation.change_points.comparison_boundary op first s d
       ⦃ r => NextOf (Changes op first (Calendar.instant d)) s r ⦄ := by
-  unfold sweeps.comparison_boundary
+  unfold evaluation.change_points.comparison_boundary
   unfold Comparison at ho
   simp only [List.mem_cons, List.not_mem_nil, or_false] at ho
   rcases ho with rfl | rfl | rfl | rfl | rfl
@@ -710,10 +697,10 @@ theorem comparison_boundary_spec {op : Operator} (ho : Comparison op) (first : B
     exact earlier_spec hs ha hb
 
 theorem outcome_boundary_spec {op : Operator} (ho : Comparison op) (first : Bool)
-    {s : calendar.Date} (hs : Calendar.ValidDate s) {o : Outcome} (hd : DatesOk o) :
-    sweeps.outcome_boundary op first s o ⦃ r => NextOf (fun n => ∃ d,
+    {s : math.calendar.Date} (hs : Calendar.ValidDate s) {o : Outcome} (hd : DatesOk o) :
+    evaluation.change_points.outcome_boundary op first s o ⦃ r => NextOf (fun n => ∃ d,
       out o = .value (.date d) ∧ Changes op first (Calendar.instant d) n) s r ⦄ := by
-  unfold sweeps.outcome_boundary
+  unfold evaluation.change_points.outcome_boundary
   cases o with
   | Veto r =>
     simp only [spec_ok]
@@ -734,11 +721,11 @@ theorem outcome_boundary_spec {op : Operator} (ho : Comparison op) (first : Bool
         simp only [spec_ok]
         exact nextOf_none fun n ⟨d, h, _⟩ => by simp [out, val, item, measureVal] at h
 
-theorem member_boundary_spec {s : calendar.Date} (hs : Calendar.ValidDate s) {o : Outcome}
-    (hd : DatesOk o) : sweeps.member_boundary s o ⦃ r => NextOf (fun n => ∃ a b,
+theorem member_boundary_spec {s : math.calendar.Date} (hs : Calendar.ValidDate s) {o : Outcome}
+    (hd : DatesOk o) : evaluation.change_points.member_boundary s o ⦃ r => NextOf (fun n => ∃ a b,
       out o = .value (.range (.date a) (.date b)) ∧
       (n = Calendar.instant a ∨ n = Calendar.instant b)) s r ⦄ := by
-  unfold sweeps.member_boundary
+  unfold evaluation.change_points.member_boundary
   cases o with
   | Veto r =>
     simp only [spec_ok]
@@ -752,23 +739,23 @@ theorem member_boundary_spec {s : calendar.Date} (hs : Calendar.ValidDate s) {o 
       cases i with
       | Range x =>
         simp only
-        unfold sweeps.range_boundary
+        unfold evaluation.change_points.range_boundary
         rcases hd.range x rfl with ⟨a, b, ha, hb, hva, hvb⟩ | ⟨ha, hb⟩
         · rw [ha, hb]
-          unfold sweeps.end_boundary
+          unfold evaluation.change_points.end_boundary
           simp only
           step with sweeps_after_spec hs hva as ⟨c, hc⟩
           step with sweeps_after_spec hs hvb as ⟨d, hd'⟩
           refine spec_mono (earlier_spec hs hc hd') fun r hr => hr.congr fun n => ?_
           simp [out, val, item, ha, hb, endVal]
         · have hend : ∀ e : End, (∀ a, e ≠ .Date a) →
-              sweeps.end_boundary s e ⦃ r => r = none ⦄ := by
+              evaluation.change_points.end_boundary s e ⦃ r => r = none ⦄ := by
             intro e he
             cases e <;> first | exact absurd rfl (he _) | exact (spec_ok none).mpr rfl
           step with hend _ ha as ⟨c, hc⟩
           step with hend _ hb as ⟨d, hd'⟩
           subst hc hd'
-          unfold sweeps.earlier
+          unfold evaluation.change_points.earlier
           refine (spec_ok none).mpr (nextOf_none fun n hn => ?_)
           obtain ⟨a, b, h, -⟩ := hn
           simp only [out, val, item, Out.value.injEq, Val.range.injEq] at h
@@ -788,16 +775,16 @@ theorem readOut_at_read {entries : Slice Entry} {rs : Slice Read} {k : Nat} {r :
 
 /-- The next boundary of an entry whose first operand is the instant. -/
 theorem first_boundary_spec {p : Program} {op : Operator} (ho : Comparison op ∨ op = .Member)
-    {s : calendar.Date} (hs : Calendar.ValidDate s) {entries : Slice Entry}
+    {s : math.calendar.Date} (hs : Calendar.ValidDate s) {entries : Slice Entry}
     (he : EntriesOk p entries.val) {rs : Slice Read} (hk : 1 < rs.val.length)
     (h : ∀ r ∈ rs.val, r.entry.val < entries.val.length) :
-    sweeps.first_boundary op s entries rs ⦃ r => NextOf (fun n =>
+    evaluation.change_points.first_boundary op s entries rs ⦃ r => NextOf (fun n =>
       (Comparison op ∧ ∃ d, readOut entries.val rs.val 1 = some (.value (.date d)) ∧
         Changes op true (Calendar.instant d) n) ∨
       (op = .Member ∧ ∃ x y,
         readOut entries.val rs.val 1 = some (.value (.range (.date x) (.date y))) ∧
         (n = Calendar.instant x ∨ n = Calendar.instant y))) s r ⦄ := by
-  unfold sweeps.first_boundary
+  unfold evaluation.change_points.first_boundary
   have hk' : (1#usize : Usize).val < rs.val.length := by simpa using hk
   step as ⟨r, hr⟩
   have hm := h r (hr ▸ List.getElem_mem hk')
@@ -822,12 +809,12 @@ theorem first_boundary_spec {p : Program} {op : Operator} (ho : Comparison op �
 
 /-- The next boundary of an entry whose second operand is the instant. -/
 theorem second_boundary_spec {p : Program} {op : Operator} (ho : Comparison op)
-    {s : calendar.Date} (hs : Calendar.ValidDate s) {entries : Slice Entry}
+    {s : math.calendar.Date} (hs : Calendar.ValidDate s) {entries : Slice Entry}
     (he : EntriesOk p entries.val) {rs : Slice Read} (hk : 0 < rs.val.length)
     (h : ∀ r ∈ rs.val, r.entry.val < entries.val.length) : (do
       let r ← Slice.index_usize rs 0#usize
       let e ← Slice.index_usize entries r.entry
-      sweeps.outcome_boundary op false s e.analysis.outcome) ⦃ r => NextOf (fun n =>
+      evaluation.change_points.outcome_boundary op false s e.analysis.outcome) ⦃ r => NextOf (fun n =>
         ∃ d, readOut entries.val rs.val 0 = some (.value (.date d)) ∧
           Changes op false (Calendar.instant d) n) s r ⦄ := by
   have hk' : (0#usize : Usize).val < rs.val.length := by simpa using hk
@@ -844,12 +831,12 @@ theorem second_boundary_spec {p : Program} {op : Operator} (ho : Comparison op)
   exact outcome_boundary_spec ho false hs hd
 
 /-- The next boundary of an entry. -/
-theorem entry_boundary_spec {p : Program} {s : calendar.Date} (hs : Calendar.ValidDate s)
+theorem entry_boundary_spec {p : Program} {s : math.calendar.Date} (hs : Calendar.ValidDate s)
     {entries : Slice Entry} (he : EntriesOk p entries.val) {ds : Slice Dependence}
     (hl : ds.val.length = entries.val.length) (i : Usize) (hi : i.val < entries.val.length) :
-    sweeps.entry_boundary p s entries ds i ⦃ r =>
+    evaluation.change_points.entry_boundary p s entries ds i ⦃ r =>
       NextOf (EntryBoundary p entries.val (depsOf ds) entries.val[i.val]) s r ⦄ := by
-  unfold sweeps.entry_boundary
+  unfold evaluation.change_points.entry_boundary
   step as ⟨e, hee⟩
   rw [← hee]
   have hget : entries.val[i.val]? = some e := by rw [List.getElem?_eq_getElem hi, hee]
@@ -877,7 +864,7 @@ theorem entry_boundary_spec {p : Program} {s : calendar.Date} (hs : Calendar.Val
   cases ht : n'.term with
   | Primitive op es =>
     simp only
-    unfold sweeps.primitive_boundary
+    unfold evaluation.change_points.primitive_boundary
     step with is_boundary_spec op hr as ⟨b, hb⟩
     rw [deref_val] at hb
     have hlen := readDeps_length (depsOf ds) e.reads.val
@@ -902,7 +889,7 @@ theorem entry_boundary_spec {p : Program} {s : calendar.Date} (hs : Calendar.Val
         exact h3
       · exact fun h => ⟨n', op, es, hn, ht, h⟩
     split_ifs with hc
-    · unfold sweeps.boundary
+    · unfold evaluation.change_points.boundary
       step with is_clock_first_spec hr as ⟨b1, hb1⟩
       rw [deref_val] at hb1
       split_ifs with h1
@@ -936,18 +923,18 @@ theorem entry_boundary_spec {p : Program} {s : calendar.Date} (hs : Calendar.Val
   | _ => exact (spec_ok none).mpr (hother fun op es h => by simp [ht] at h)
 
 /-- 10.4: the boundary that is next after an instant, in its offset. -/
-theorem next_boundary_spec {p : Program} {s : calendar.Date} (hs : Calendar.ValidDate s)
+theorem next_boundary_spec {p : Program} {s : math.calendar.Date} (hs : Calendar.ValidDate s)
     {entries : Slice Entry} (he : EntriesOk p entries.val) {ds : Slice Dependence}
-    (hl : ds.val.length = entries.val.length) : sweeps.next_boundary p s entries ds
+    (hl : ds.val.length = entries.val.length) : evaluation.change_points.next_boundary p s entries ds
       ⦃ r => IsNext p entries.val (depsOf ds) s r ⦄ := by
-  unfold sweeps.next_boundary sweeps.next_boundary_loop
+  unfold evaluation.change_points.next_boundary evaluation.change_points.next_boundary_loop
   apply loop.spec_decr_nat
-    (measure := fun (q : Option calendar.Date × Usize) => entries.val.length - q.2.val)
+    (measure := fun (q : Option math.calendar.Date × Usize) => entries.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ entries.val.length ∧ NextOf (fun n => ∃ (j : Nat) (e : Entry),
       j < q.2.val ∧ entries.val[j]? = some e ∧
       EntryBoundary p entries.val (depsOf ds) e n) s q.1)
   · rintro ⟨next, i⟩ ⟨hi, h⟩
-    unfold sweeps.next_boundary_loop.body
+    unfold evaluation.change_points.next_boundary_loop.body
     simp only at hi h ⊢
     split_ifs with hc
     · have hi' : i.val < entries.val.length := by scalar_tac

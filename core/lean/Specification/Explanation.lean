@@ -6,7 +6,7 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Specification.Explanation
 
-open answers programs planning
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout
 
 /-- A scope and an origin have at most one frame. -/
 def Once (frames : List Frame) : Prop := ∀ (i j : Nat) f g, frames[i]? = some f →

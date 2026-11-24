@@ -7,7 +7,7 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Proofs
 
-open answers programs Specification
+open evaluation.values evaluation.answer ir.program evaluation.request Specification
 
 section
 
@@ -40,7 +40,7 @@ theorem PlaceOwned.fits {pl : Place} (h : PlaceOwned p answer pl v) {T : Ty}
 
 /-- 7.8: what a parameter is before its predicates. -/
 theorem raw_owned (h : AnswerOf p limits request answer)
-    (hp : ∀ site, failing p site = none) {place : Place} {f : Frame} {d x : Usize}
+    (hp : Premises p) {place : Place} {f : Frame} {d x : Usize}
     {definition : Definition} {parameter : Parameter}
     (hf : answer.frames.val[place.frame.val]? = some f)
     (hs : scopeAt p f = some (.Definition d)) (hd : p.definitions.val[d.val]? = some definition)
@@ -122,7 +122,7 @@ theorem raw_owned (h : AnswerOf p limits request answer)
 
 /-- 7.8: a parameter. -/
 theorem parameter_owned (h : AnswerOf p limits request answer)
-    (hp : ∀ site, failing p site = none) {place : Place} {f : Frame} {node : Node} {x : Usize}
+    (hp : Premises p) {place : Place} {f : Frame} {node : Node} {x : Usize}
     (hn : p.terms.val[place.term.val]? = some node)
     (hf : answer.frames.val[place.frame.val]? = some f) (hs : f.scope = node.scope)
     (ht : node.term = .Parameter x) (hty : Typed p node) {a : Reading}
@@ -270,7 +270,7 @@ theorem no_instance (h : AnswerOf p limits request answer) {φ e : Usize}
 
 /-- 7.8: the request value of a parameter. -/
 theorem given_owned (h : AnswerOf p limits request answer)
-    (hp : ∀ site, failing p site = none) {place : Place} {f : Frame} {node : Node} {x : Usize}
+    (hp : Premises p) {place : Place} {f : Frame} {node : Node} {x : Usize}
     (hn : p.terms.val[place.term.val]? = some node)
     (hf : answer.frames.val[place.frame.val]? = some f) (hs : f.scope = node.scope)
     (ht : node.term = .Given x) (hty : Typed p node) {a : Reading} {reads : List (Place × Bool)}

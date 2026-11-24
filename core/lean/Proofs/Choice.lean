@@ -7,7 +7,7 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-open answers programs planning tables choices Specification
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout evaluation.table evaluation.choices Specification
 
 /-- The branches whose condition is not settled, around what is inside. -/
 noncomputable def foldUnsettled (es : List Entry) (us : List Unsettled) (inside : Reading) :
@@ -31,7 +31,7 @@ theorem BodyIs.frames {p : Program} {frames : List Frame} {key : Key} {T : Ty} {
   typed := h.typed
 
 theorem BodyIs.outcome {plan : Plan} {request : Request} {pending : List Place}
-    {t : tables.Table} {key : Key} {T : Ty} {pl : Place}
+    {t : evaluation.table.Table} {key : Key} {T : Ty} {pl : Place}
     (h : BodyIs plan.program t.frames.val key T pl) (hok : TableIs plan request pending t)
     {e : Entry} (he : e ∈ t.entries.val) (hp : e.place = pl) :
     OutcomeIs plan.program t.frames.val key e.analysis.outcome T := by
@@ -104,13 +104,13 @@ theorem ChoiceAt.extend {p : Program} {frames : List Frame} {key : Key} {T : Ty}
     obtain ⟨places, hr, hp⟩ := h.reads
     exact ⟨places, hr.extend e, fun α hα => hp α hα.extend⟩
 
-variable {plan : Plan} {request : Request} {owners : List intake.Owner} {pending : List Place}
-  {U : Universe} {t : tables.Table} {key : Key} {T : Ty}
+variable {plan : Plan} {request : Request} {owners : List evaluation.intake.Owner} {pending : List Place}
+  {U : Universe} {t : evaluation.table.Table} {key : Key} {T : Ty}
 
 @[step]
 theorem no_branches_spec (p : Program) (frames : List Frame) (key : Key) (T : Ty) (es : List Entry) (ps : List (Place × Place))
-    (d : Option Place) : choices.no_branches ⦃ c => ChoiceAt p frames key T es ps d c ∧ c.«end» = none ⦄ := by
-  unfold choices.no_branches
+    (d : Option Place) : evaluation.choices.no_branches ⦃ c => ChoiceAt p frames key T es ps d c ∧ c.«end» = none ⦄ := by
+  unfold evaluation.choices.no_branches
   simp only [spec_ok]
   refine ⟨⟨by simp, by simp, by simp, by simp, by simp, by simp, by simp, ?_, ⟨[], by simpa using Reads.nil es, ?_⟩⟩,
     trivial⟩
@@ -123,7 +123,7 @@ def ChoiceNeeds (es : List Entry) (ps : List (Place × Place)) (d : Option Place
   ∀ α, Agree es α → ∃ b, (pl, b) ∈ chooseReads α ps d true
 
 /-- What one more branch, or the default, makes of a choice. -/
-def ScanOk (plan : Plan) (key : Key) (T : Ty) (t : tables.Table) (ps : List (Place × Place))
+def ScanOk (plan : Plan) (key : Key) (T : Ty) (t : evaluation.table.Table) (ps : List (Place × Place))
     (d : Option Place) (c : Choosing) (s : Scanning) : Prop :=
   (∃ pl, s.need = some pl ∧ s.choosing = c ∧ Absent plan t pl ∧
     (d = some pl ∨ ∃ b ∈ ps, pl = b.1 ∨ pl = b.2) ∧ ChoiceNeeds t.entries.val ps d pl) ∨
@@ -138,15 +138,15 @@ theorem foldUnsettled_append (es : List Entry) (us : List Unsettled) (u : Unsett
 
 @[step]
 theorem scanned_spec (c : Choosing) :
-    choices.scanned c ⦃ s => s.choosing = c ∧ s.need = none ⦄ := by
-  unfold choices.scanned
+    evaluation.choices.scanned c ⦃ s => s.choosing = c ∧ s.need = none ⦄ := by
+  unfold evaluation.choices.scanned
   simp
 
 @[step]
 theorem with_unsettled_spec (us : alloc.vec.Vec Unsettled) (c b : Usize)
     (h : us.length < Usize.max) :
-    choices.with_unsettled us c b ⦃ r => r.val = us.val ++ [⟨c, b⟩] ⦄ := by
-  unfold choices.with_unsettled
+    evaluation.choices.with_unsettled us c b ⦃ r => r.val = us.val ++ [⟨c, b⟩] ⦄ := by
+  unfold evaluation.choices.with_unsettled
   step*
 
 /-- A choice that has read its condition at a position: what it is and what it reads next. -/
@@ -201,8 +201,8 @@ section
 variable {ps : List (Place × Place)} {d : Option Place} {c : Choosing} {u : Usize} {e : Entry}
 
 /-- What is common to the steps that read a condition. -/
-structure AtCondition (plan : Plan) (request : Request) (owners : List intake.Owner)
-    (pending : List Place) (key : Key) (T : Ty) (t : tables.Table) (ps : List (Place × Place)) (d : Option Place)
+structure AtCondition (plan : Plan) (request : Request) (owners : List evaluation.intake.Owner)
+    (pending : List Place) (key : Key) (T : Ty) (t : evaluation.table.Table) (ps : List (Place × Place)) (d : Option Place)
     (c : Choosing) (u : Usize) (e : Entry) : Prop where
   setting : Setting plan request owners
   ok : TableIs plan request pending t
@@ -239,8 +239,8 @@ theorem choose_past_spec (h : AtCondition plan request owners pending key T t ps
     (hr : (r = none ∧ ∃ v, (reading e.analysis).outcome = .value v ∧ v ≠ .boolean true) ∨
       ∃ a w, r = some a ∧ (reading e.analysis).outcome = .veto w ∧ reading a = fixed w ∧
         Wf (placesOf plan.program t.frames.val) a) :
-    choices.choose_past u r c ⦃ s => ScanOk plan key T t ps d c s ⦄ := by
-  unfold choices.choose_past
+    evaluation.choices.choose_past u r c ⦃ s => ScanOk plan key T t ps d c s ⦄ := by
+  unfold evaluation.choices.choose_past
   obtain ⟨hb1, hb2, hb3⟩ := h.branches_lt
   have hlt := h.lt
   step as ⟨i, hi⟩
@@ -287,9 +287,9 @@ theorem choose_past_spec (h : AtCondition plan request owners pending key T t ps
 theorem choose_body_spec (h : AtCondition plan request owners pending key T t ps d c u e)
     (hs : (reading e.analysis).Settled)
     (ho : (reading e.analysis).outcome = .value (.boolean true)) :
-    choices.choose_body plan.layout t u (ps[c.branches.val]'h.lt).2 c
+    evaluation.choices.choose_body plan.layout t u (ps[c.branches.val]'h.lt).2 c
       ⦃ s => ScanOk plan key T t ps d c s ⦄ := by
-  unfold choices.choose_body
+  unfold evaluation.choices.choose_body
   obtain ⟨hb1, hb2, hb3⟩ := h.branches_lt
   have hlt := h.lt
   have hmem := List.getElem_mem h.lt
@@ -348,10 +348,10 @@ theorem choose_body_spec (h : AtCondition plan request owners pending key T t ps
 /-- A condition that is not settled. -/
 theorem choose_unsettled_spec (h : AtCondition plan request owners pending key T t ps d c u e)
     (hs : ¬ (reading e.analysis).Settled) :
-    choices.choose_unsettled plan.layout t u (ps[c.branches.val]'h.lt).2 c
+    evaluation.choices.choose_unsettled plan.layout t u (ps[c.branches.val]'h.lt).2 c
       ⦃ s => ScanOk plan key T t ps d c s ⦄ := by
   classical
-  unfold choices.choose_unsettled
+  unfold evaluation.choices.choose_unsettled
   obtain ⟨hb1, hb2, hb3⟩ := h.branches_lt
   have hlt := h.lt
   have hmem := List.getElem_mem h.lt
@@ -433,9 +433,9 @@ theorem choose_unsettled_spec (h : AtCondition plan request owners pending key T
 
 theorem choose_settled_spec (h : AtCondition plan request owners pending key T t ps d c u e)
     (hs : (reading e.analysis).Settled) :
-    choices.choose_settled plan.layout t u (ps[c.branches.val]'h.lt).2 c
+    evaluation.choices.choose_settled plan.layout t u (ps[c.branches.val]'h.lt).2 c
       ⦃ s => ScanOk plan key T t ps d c s ⦄ := by
-  unfold choices.choose_settled
+  unfold evaluation.choices.choose_settled
   have hix := index_entry h.entry
   step with hix as ⟨e1, he1⟩
   subst he1
@@ -506,8 +506,8 @@ theorem choose_settled_spec (h : AtCondition plan request owners pending key T t
 end
 
 /-- What is needed of the table and the choice to go on with it. -/
-structure AtBranches (plan : Plan) (request : Request) (owners : List intake.Owner)
-    (pending : List Place) (key : Key) (T : Ty) (t : tables.Table) (ps : List (Place × Place)) (d : Option Place)
+structure AtBranches (plan : Plan) (request : Request) (owners : List evaluation.intake.Owner)
+    (pending : List Place) (key : Key) (T : Ty) (t : evaluation.table.Table) (ps : List (Place × Place)) (d : Option Place)
     (c : Choosing) : Prop where
   setting : Setting plan request owners
   ok : TableIs plan request pending t
@@ -523,9 +523,9 @@ section
 variable {ps : List (Place × Place)} {d : Option Place} {c : Choosing}
 
 theorem choose_branch_spec (h : AtBranches plan request owners pending key T t ps d c) (hlt : c.branches.val < ps.length) :
-    choices.choose_branch plan.layout t (ps[c.branches.val]).1 (ps[c.branches.val]).2 c
+    evaluation.choices.choose_branch plan.layout t (ps[c.branches.val]).1 (ps[c.branches.val]).2 c
       ⦃ s => ScanOk plan key T t ps d c s ⦄ := by
-  unfold choices.choose_branch
+  unfold evaluation.choices.choose_branch
   have hmem := List.getElem_mem hlt
   have hfind := find_spec h.setting h.ok (h.conditions _ hmem)
   step with hfind as ⟨o, ho'⟩
@@ -551,8 +551,8 @@ theorem choose_branch_spec (h : AtBranches plan request owners pending key T t p
 
 theorem choose_default_spec {pl : Place}
     (h : AtBranches plan request owners pending key T t ps (some pl) c) (hlt : c.branches.val = ps.length) :
-    choices.choose_default plan.layout t pl c ⦃ s => ScanOk plan key T t ps (some pl) c s ⦄ := by
-  unfold choices.choose_default
+    evaluation.choices.choose_default plan.layout t pl c ⦃ s => ScanOk plan key T t ps (some pl) c s ⦄ := by
+  unfold evaluation.choices.choose_default
   have hsz := h.size
   have hroom := h.choice.room h.isOpen
   have hfind := find_spec h.setting h.ok (h.default _ rfl).valid
@@ -601,8 +601,8 @@ theorem choose_default_spec {pl : Place}
 
 theorem choose_none_spec (h : AtBranches plan request owners pending key T t ps none c)
     (hlt : c.branches.val = ps.length) :
-    choices.choose_none c ⦃ s => ScanOk plan key T t ps none c s ⦄ := by
-  unfold choices.choose_none
+    evaluation.choices.choose_none c ⦃ s => ScanOk plan key T t ps none c s ⦄ := by
+  unfold evaluation.choices.choose_none
   have hfx := fixed_spec (placesOf plan.program t.frames.val) (.Computation .NoMatch)
     (by intro ks hk; simp at hk)
   step with hfx as ⟨a, ha, haw, hao⟩
@@ -631,13 +631,13 @@ theorem choose_none_spec (h : AtBranches plan request owners pending key T t ps 
 /-- The branches are at these places, in the order they are read, with this default. -/
 structure AreBranches (branches : Branches) (ps : List (Place × Place)) (d : Option Place) :
     Prop where
-  count : choices.branch_count branches ⦃ n => n.val = ps.length ⦄
+  count : evaluation.choices.branch_count branches ⦃ n => n.val = ps.length ⦄
   arm : ∀ (j : Usize) (h : j.val < ps.length),
-    choices.branch_at branches j ⦃ b => (b.condition, b.body) = ps[j.val] ⦄
-  last : ∀ layout t c, choices.choose_last layout t branches c =
+    evaluation.choices.branch_at branches j ⦃ b => (b.condition, b.body) = ps[j.val] ⦄
+  last : ∀ layout t c, evaluation.choices.choose_last layout t branches c =
     match d with
-    | some pl => choices.choose_default layout t pl c
-    | none => choices.choose_none c
+    | some pl => evaluation.choices.choose_default layout t pl c
+    | none => evaluation.choices.choose_none c
 
 /-- The places of the branches of a choice, from the last. -/
 def branchPlaces (φ : Usize) (bs : List Branch) : List (Place × Place) :=
@@ -649,16 +649,16 @@ theorem branchPlaces_length (φ : Usize) (bs : List Branch) : (branchPlaces φ b
 theorem AreBranches.terms (φ dt : Usize) (bs : Slice Branch) :
     AreBranches (.Terms φ dt bs) (branchPlaces φ bs.val) (some ⟨φ, dt⟩) where
   count := by
-    unfold choices.branch_count
+    unfold evaluation.choices.branch_count
     simp [branchPlaces_length]
   arm j hj := by
     have hl := branchPlaces_length φ bs.val
-    unfold choices.branch_at
+    unfold evaluation.choices.branch_at
     simp only
     step as ⟨i, hi⟩
     step as ⟨i2, hi2⟩
     step as ⟨b, hb⟩
-    unfold choices.branch_arm choices.arm
+    unfold evaluation.choices.branch_arm evaluation.choices.arm
     have hk : bs.val.length - 1 - j.val = i2.val := by scalar_tac
     simp only [spec_ok, branchPlaces, List.getElem_reverse, List.getElem_map, List.length_map, hk,
       hb]
@@ -669,22 +669,22 @@ theorem AreBranches.frames {first count : Usize} (condition body : Usize) {ks : 
     AreBranches (.Frames first count condition body)
       (ks.map fun k => (⟨k, condition⟩, ⟨k, body⟩)) none where
   count := by
-    unfold choices.branch_count
+    unfold evaluation.choices.branch_count
     simp [h.length]
   arm j hj := by
     rw [List.length_map] at hj
-    unfold choices.branch_at
+    unfold evaluation.choices.branch_at
     simp only
     have hk := h.add j hj
     step with hk as ⟨k, hke⟩
-    unfold choices.arm
+    unfold evaluation.choices.arm
     simp [hke]
   last _ _ _ := rfl
 
 theorem choose_next_spec {branches : Branches} (hb : AreBranches branches ps d)
     (h : AtBranches plan request owners pending key T t ps d c) :
-    choices.choose_next plan.layout t branches c ⦃ s => ScanOk plan key T t ps d c s ⦄ := by
-  unfold choices.choose_next
+    evaluation.choices.choose_next plan.layout t branches c ⦃ s => ScanOk plan key T t ps d c s ⦄ := by
+  unfold evaluation.choices.choose_next
   have hle := h.choice.le
   have hcount := hb.count
   step with hcount as ⟨n, hn⟩
@@ -702,7 +702,7 @@ theorem choose_next_spec {branches : Branches} (hb : AreBranches branches ps d)
     | none => exact choose_none_spec h hlp
 
 /-- What the scan of a choice ends in. -/
-def BranchesOk (plan : Plan) (key : Key) (T : Ty) (t : tables.Table) (ps : List (Place × Place)) (d : Option Place)
+def BranchesOk (plan : Plan) (key : Key) (T : Ty) (t : evaluation.table.Table) (ps : List (Place × Place)) (d : Option Place)
     (s : Scanning) : Prop :=
   ChoiceAt plan.program t.frames.val key T t.entries.val ps d s.choosing ∧
     match s.need with
@@ -712,13 +712,13 @@ def BranchesOk (plan : Plan) (key : Key) (T : Ty) (t : tables.Table) (ps : List 
 
 theorem read_branches_spec {branches : Branches} (hbr : AreBranches branches ps d)
     (h : AtBranches plan request owners pending key T t ps d c) :
-    choices.read_branches plan.layout t branches c ⦃ s =>
+    evaluation.choices.read_branches plan.layout t branches c ⦃ s =>
       BranchesOk plan key T t ps d s ⦄ := by
-  unfold choices.read_branches
+  unfold evaluation.choices.read_branches
   step as ⟨s0, hs1, hs2⟩
-  have hloop : choices.read_branches_loop plan.layout t branches s0 ⦃ r =>
+  have hloop : evaluation.choices.read_branches_loop plan.layout t branches s0 ⦃ r =>
       BranchesOk plan key T t ps d ⟨r.1, r.2⟩ ⦄ := by
-    unfold choices.read_branches_loop
+    unfold evaluation.choices.read_branches_loop
     apply loop.spec_decr_nat
       (measure := fun (s : Scanning) => (ps.length - s.choosing.branches.val) * 4 +
         (if s.need = none then 2 else 0) + (if s.choosing.«end» = none then 1 else 0))
@@ -727,7 +727,7 @@ theorem read_branches_spec {branches : Branches} (hbr : AreBranches branches ps 
           Absent plan t pl ∧
           (d = some pl ∨ ∃ b ∈ ps, pl = b.1 ∨ pl = b.2) ∧ ChoiceNeeds t.entries.val ps d pl)
     · rintro ⟨c, need⟩ ⟨hc, hneed⟩
-      unfold choices.read_branches_loop.body
+      unfold evaluation.choices.read_branches_loop.body
       simp only at hc hneed ⊢
       cases need with
       | some pl =>
@@ -780,15 +780,15 @@ theorem fold_branches_spec (hok : TableIs plan request pending t)
       u.body.val < t.entries.val.length ∧
       ¬ (readingAt t.entries.val u.condition.val).Settled)
     (husT : ∀ u ∈ us.val, OutcomeIs plan.program t.frames.val key (analysisOf t.entries.val u.body.val).outcome T) :
-    choices.fold_branches t us a ⦃ r => Wf (placesOf plan.program t.frames.val) r ∧ OutcomeIs plan.program t.frames.val key r.outcome T ∧
+    evaluation.choices.fold_branches t us a ⦃ r => Wf (placesOf plan.program t.frames.val) r ∧ OutcomeIs plan.program t.frames.val key r.outcome T ∧
       reading r = foldUnsettled t.entries.val us.val (reading a) ⦄ := by
-  unfold choices.fold_branches choices.fold_branches_loop
+  unfold evaluation.choices.fold_branches evaluation.choices.fold_branches_loop
   apply loop.spec_decr_nat (measure := fun (q : Analysis × Usize) => q.2.val)
     (inv := fun q => q.2.val ≤ us.val.length ∧ Wf (placesOf plan.program t.frames.val) q.1 ∧ OutcomeIs plan.program t.frames.val key q.1.outcome T ∧
       foldUnsettled t.entries.val (us.val.take q.2.val) (reading q.1) =
         foldUnsettled t.entries.val us.val (reading a))
   · rintro ⟨r, j⟩ ⟨hj, hr, hrT, hf⟩
-    unfold choices.fold_branches_loop.body
+    unfold evaluation.choices.fold_branches_loop.body
     simp only at hj hr hrT hf ⊢
     split_ifs with hc
     · step as ⟨j1, hj1⟩

@@ -25,10 +25,10 @@ The Lemma IR (`CORE.md`) is implemented once, in Rust (`core/src`, crate `lemma-
 
 | Function | Proposition |
 |---|---|
-| `planning::plan` | `PlanLaw`: always answers; accepts exactly the programs that are not too large, meet the premises of `CORE.md` 6 and whose bound is within the limits, and else gives the rejections of 6.6 |
-| `intake::intake` | `IntakeLaw`: always answers; accepts exactly the well-formed requests within the limits (7.2) |
+| `planning::plan` | `PlanLaw`: for a program, a ranking (`CORE.md` 6.2) and limits always answers; accepts exactly the programs that are not too large, meet the premises of `CORE.md` 6 with that ranking and whose bound is within the limits, and else gives the rejections of 6.6 |
+| `evaluation::intake::intake` | `IntakeLaw`: always answers; accepts exactly the well-formed requests within the limits (7.2), and gives the request with its plan, which `eval` and `change_points` take |
 | `evaluation::eval` | `EvalLaw`: for an accepted plan and request always answers, with an answer by the rules, of at most as many entries as the plan's bound |
-| `sweeps::change_points` | `SweepLaw`: always answers; the segments of the period, or why there are none (10.4) |
+| `evaluation::change_points::change_points` | `SweepLaw`: always answers; the segments of the period, or why there are none (10.4) |
 
 So a program that plans always runs: no request that intake accepts makes the evaluation fail, loop or exceed the bound that was counted when it was planned.
 

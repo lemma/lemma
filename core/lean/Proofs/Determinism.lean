@@ -7,14 +7,14 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Determinism
 
-open answers programs planning Specification Proofs Stability
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout Specification Proofs Stability
 
 section
 
 variable {p : Program} {request : Request} {A A' : Answer}
 
 /-- Entries at the same place have the same analysis. -/
-theorem entries_agree (hp : ∀ site, failing p site = none) (h : Good p request A)
+theorem entries_agree (hp : Premises p) (h : Good p request A)
     (h' : Good p request A') {i : Nat} {e e' : Entry} (hi : A.entries.val[i]? = some e)
     (he' : e' ∈ A'.entries.val) (hs : SamePlace A.frames.val A'.frames.val e.place e'.place) :
     SameAnalysis A.frames.val A'.frames.val (reading e.analysis) (reading e'.analysis) ∧
@@ -48,7 +48,7 @@ end
 frames. Entries at the same place have the same outcome, the same open and asked keys, and read the
 same places in the same order, with the same demand. -/
 theorem determinism (p : Program) (request : Request) (A A' : Answer)
-    (hp : ∀ site, failing p site = none) (h : Good p request A) (h' : Good p request A') :
+    (hp : Premises p) (h : Good p request A) (h' : Good p request A') :
     ∀ e ∈ A.entries.val, ∀ e' ∈ A'.entries.val,
       SamePlace A.frames.val A'.frames.val e.place e'.place →
       SameOut A.frames.val A'.frames.val (out e.analysis.outcome) (out e'.analysis.outcome) ∧

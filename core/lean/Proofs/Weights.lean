@@ -9,7 +9,7 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Proofs
 
-open answers programs Specification
+open evaluation.values evaluation.answer ir.program evaluation.request Specification
 
 /-! ## Sums -/
 
@@ -184,9 +184,9 @@ structure Filled (p : Program) (request : Request) (frames : List Frame) (entrie
   born : Born p request frames entries
   agree : Agree entries (analysisAt entries)
 
-theorem TableOk.filled {p : Program} {layout : planning.Layout} {request : Request} {pending : List Place}
-    {frames : List Frame} {entries : List Entry} {slots : List (Option Usize)}
-    (h : TableOk p layout request pending frames entries slots)
+theorem TableOk.filled {p : Program} {layout : planning.layout.Layout} {request : Request} {pending : List Place}
+    {frames : List Frame} {bases : List Usize} {entries : List Entry} {slots : List (Option Usize)}
+    (h : TableOk p layout request pending frames bases entries slots)
     (hα : Agree entries (analysisAt entries)) (hs : frames.length ≤ Usize.max) :
     Filled p request frames entries where
   tree := h.made.tree
@@ -264,7 +264,7 @@ theorem index_lt {F n : Nat} (hF : F ≤ Usize.max) (h : n < F) : (index n).val 
 
 /-- Frames of a scope that is not of a body, with the same instance, are one frame. -/
 theorem Filled.instance_frame (h : Filled p request frames entries)
-    (hp : ∀ site, failing p site = none) {i j : Usize} {f g : Frame}
+    (hp : Premises p) {i j : Usize} {f g : Frame}
     (hi : frames[i.val]? = some f) (hj : frames[j.val]? = some g) (hs : f.scope = g.scope)
     {scope : Scope} (hsc : scopeAt p f = some scope) (hb : NotBody scope)
     (hr : scope ≠ .Root) (hin : f.instance = g.instance) : i = j := by

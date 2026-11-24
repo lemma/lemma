@@ -8,7 +8,7 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Proofs
 
-open answers programs Specification
+open evaluation.values evaluation.answer ir.program evaluation.request Specification
 
 /-! ## Values owned by the instance of a path -/
 
@@ -189,7 +189,7 @@ theorem value_list {frames : List Frame} {key : Key} {w : Value} {T : Ty}
   | list => exact ⟨_, rfl⟩
 
 /-- The definition of the instance of a frame. -/
-theorem frame_definition (hp : ∀ site, failing p site = none) {frames : List Frame} {i : Nat}
+theorem frame_definition (hp : Premises p) {frames : List Frame} {i : Nat}
     {f : Frame} {scope : Scope} (hf : FrameOk p frames i f scope) {d : Usize}
     (hd : definitionOf scope = some d) : ∃ inst definition,
       frames[f.instance.val]? = some inst ∧ inst.instance = f.instance ∧
@@ -214,7 +214,7 @@ theorem scopeDefinition_some {scope : Usize} {definition : Definition}
   exact ⟨s, d, hs, hd, h⟩
 
 /-- The fields of a definition have the types that they are declared with. -/
-theorem field_typed (hp : ∀ site, failing p site = none) {d : Usize} {definition : Definition}
+theorem field_typed (hp : Premises p) {d : Usize} {definition : Definition}
     (hd : p.definitions.val[d.val]? = some definition) {x : Usize × Ty × Usize}
     (hx : x ∈ fields definition) : HasType p x.2.2 x.2.1 ∧
       ∀ path, originOf x.2.1.base = some (.By path) → RootWithin path.root 0 := by
@@ -233,7 +233,7 @@ theorem field_typed (hp : ∀ site, failing p site = none) {d : Usize} {definiti
     exact ⟨h2, wf _ h1⟩
 
 /-- The field at a position is the one of its label. -/
-theorem field_label (hp : ∀ site, failing p site = none) {d : Usize} {definition : Definition}
+theorem field_label (hp : Premises p) {d : Usize} {definition : Definition}
     (hd : p.definitions.val[d.val]? = some definition) {l : Usize} {x : Usize × Ty × Usize}
     (hx : (fields definition)[l.val]? = some x) : fieldOf definition x.1 = some x := by
   obtain ⟨⟨-, -, -, -, hnd, -⟩, -, -⟩ := premises_definition hp hd
@@ -249,7 +249,7 @@ theorem field_label (hp : ∀ site, failing p site = none) {d : Usize} {definiti
 /-! ## Reads of other places -/
 
 /-- 7.9: a field of the instance of the frame. -/
-theorem read_owned (hp : ∀ site, failing p site = none) {place : Place} {f : Frame} {scope : Scope}
+theorem read_owned (hp : Premises p) {place : Place} {f : Frame} {scope : Scope}
     {node : Node} {l : Usize} (hf : answer.frames.val[place.frame.val]? = some f)
     (hok : FrameOk p answer.frames.val place.frame.val f scope) (hs : f.scope = node.scope)
     (ht : node.term = .Read l) (hty : Typed p node) {a : Reading} {reads : List (Place × Bool)}
@@ -281,7 +281,7 @@ theorem read_owned (hp : ∀ site, failing p site = none) {place : Place} {f : F
 
 /-- 7.9: a projection. -/
 theorem project_owned (h : AnswerOf p limits request answer)
-    (hp : ∀ site, failing p site = none) {place : Place} {node : Node} {e label : Usize}
+    (hp : Premises p) {place : Place} {node : Node} {e label : Usize}
     {ds : alloc.vec.Vec Usize} (ht : node.term = .Project e label ds) (hty : Typed p node)
     {a : Reading} {reads : List (Place × Bool)}
     (hr : Rule p request answer.frames.val (analysisAt answer.entries.val) place a reads node.term)

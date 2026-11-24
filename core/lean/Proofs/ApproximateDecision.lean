@@ -15,7 +15,7 @@ open Specification.Approximate
 /-- The result of an approximate function with a real value, within its domain (`CORE.md` 8.3):
 the value itself when it is rational, the nearest multiple of `10^-28` when it is not, that this
 number is beyond the limit, or that a value that is not rational is not decided. -/
-def Approximates (f : ℝ) : approximate.Approximation → Prop
+def Approximates (f : ℝ) : math.approximate.Approximation → Prop
   | .Value r => Operand r ∧
       ((Rational.value r : ℝ) = f ∨ Irrational f ∧ Rational.value r = Rounded f)
   | .TooLarge => (∃ q : ℚ, (q : ℝ) = f ∧ ¬ InLimit q) ∨ Irrational f ∧ ¬ InLimit (Rounded f)
@@ -24,12 +24,12 @@ def Approximates (f : ℝ) : approximate.Approximation → Prop
   | .DivisionByZero => False
 
 /-- A result that is one rational number, or that it is beyond the limit. -/
-def IsExactly (q : ℚ) : approximate.Approximation → Prop
+def IsExactly (q : ℚ) : math.approximate.Approximation → Prop
   | .Value r => Operand r ∧ Rational.value r = q
   | .TooLarge => ¬ InLimit q
   | _ => False
 
-theorem IsExactly.rational {q : ℚ} {f : ℝ} {r : approximate.Approximation} (h : IsExactly q r)
+theorem IsExactly.rational {q : ℚ} {f : ℝ} {r : math.approximate.Approximation} (h : IsExactly q r)
     (hf : (q : ℝ) = f) : Approximates f r := by
   cases r with
   | Value a => exact ⟨h.1, .inl (by rw [h.2]; exact hf)⟩
@@ -38,7 +38,7 @@ theorem IsExactly.rational {q : ℚ} {f : ℝ} {r : approximate.Approximation} (
   | DivisionByZero => exact h
   | NotDecided => exact absurd h id
 
-theorem IsExactly.irrational {q : ℚ} {f : ℝ} {r : approximate.Approximation} (h : IsExactly q r)
+theorem IsExactly.irrational {q : ℚ} {f : ℝ} {r : math.approximate.Approximation} (h : IsExactly q r)
     (hi : Irrational f) (hf : q = Rounded f) : Approximates f r := by
   cases r with
   | Value a => exact ⟨h.1, .inr ⟨hi, by rw [h.2]; exact hf⟩⟩
@@ -47,9 +47,9 @@ theorem IsExactly.irrational {q : ℚ} {f : ℝ} {r : approximate.Approximation}
   | DivisionByZero => exact h
   | NotDecided => exact absurd h id
 
-theorem exactly_spec {q : ℚ} {e : rationals.Exact} (h : Exactly q e) :
-    approximate.exactly e ⦃ r => IsExactly q r ⦄ := by
-  unfold approximate.exactly
+theorem exactly_spec {q : ℚ} {e : math.rationals.Exact} (h : Exactly q e) :
+    math.approximate.exactly e ⦃ r => IsExactly q r ⦄ := by
+  unfold math.approximate.exactly
   cases e with
   | Value a =>
     simp only [spec_ok]
@@ -58,31 +58,31 @@ theorem exactly_spec {q : ℚ} {e : rationals.Exact} (h : Exactly q e) :
     simp only [spec_ok]
     exact h
 
-theorem nothing_spec : approximate.nothing ⦃ r => IsExactly 0 r ⦄ := by
-  unfold approximate.nothing
+theorem nothing_spec : math.approximate.nothing ⦃ r => IsExactly 0 r ⦄ := by
+  unfold math.approximate.nothing
   step as ⟨z, hz, hzv⟩
   exact ⟨hz, hzv⟩
 
-theorem unity_spec : approximate.unity ⦃ r => IsExactly 1 r ⦄ := by
-  unfold approximate.unity
+theorem unity_spec : math.approximate.unity ⦃ r => IsExactly 1 r ⦄ := by
+  unfold math.approximate.unity
   step as ⟨z, hz, hzv⟩
   exact ⟨hz, hzv⟩
 
 /-! ### Multiples of `10^-28` -/
 
-theorem parts_spec : approximate.parts ⦃ r => LimbsWithin 4 r ∧
+theorem parts_spec : math.approximate.parts ⦃ r => LimbsWithin 4 r ∧
     Natural.value r = 10 ^ 28 ⦄ := by
-  unfold approximate.parts
+  unfold math.approximate.parts
   step as ⟨n, hn, hnv⟩
   have hl : LimbsWithin 2 n := LimbsWithin.of_lt hn (by rw [hnv, base_eq]; decide)
   step with multiply_sized hl hl (by omega) as ⟨r, hr, hrv⟩
   exact ⟨hr, by rw [hrv, hnv]; rfl⟩
 
-theorem multiple_spec (s : Bool) {n : naturals.Natural} {k : ℕ} (hn : LimbsWithin k n)
+theorem multiple_spec (s : Bool) {n : math.naturals.Natural} {k : ℕ} (hn : LimbsWithin k n)
     (hk4 : 4 ≤ k) (hk : k ≤ 60000) :
-    approximate.multiple s n ⦃ r =>
+    math.approximate.multiple s n ⦃ r =>
       IsExactly (signed s ((Natural.value n : ℚ) / 10 ^ 28)) r ⦄ := by
-  unfold approximate.multiple
+  unfold math.approximate.multiple
   step with parts_spec as ⟨d, hd, hdv⟩
   step with ratio_spec s hn (hd.mono hk4) (by rw [hdv]; positivity) (by omega) as ⟨r, hr, hrv⟩
   rw [hdv] at hrv
@@ -130,11 +130,11 @@ theorem rounded_signed {g : ℝ} (hg : Irrational g) (s : Bool) {n : ℕ}
     push_cast
     ring
 
-theorem nearest_spec {m : naturals.Natural} {k : ℕ} (hm : LimbsWithin k m) (hk : k ≤ 50000) :
-    approximate.nearest m ⦃ r => LimbsWithin (k + 20) r ∧
+theorem nearest_spec {m : math.naturals.Natural} {k : ℕ} (hm : LimbsWithin k m) (hk : k ≤ 50000) :
+    math.approximate.nearest m ⦃ r => LimbsWithin (k + 20) r ∧
       (Natural.value r : ℝ) ≤ (Natural.value m : ℝ) / (base : ℝ) ^ 15 * 10 ^ 28 + 1 / 2 ∧
       (Natural.value m : ℝ) / (base : ℝ) ^ 15 * 10 ^ 28 + 1 / 2 < Natural.value r + 1 ⦄ := by
-  unfold approximate.nearest
+  unfold math.approximate.nearest
   step with double_sized hm (by omega) as ⟨d, hd, hdv⟩
   step with parts_spec as ⟨p, hp, hpv⟩
   step with multiply_sized hd hp (by omega) as ⟨t, ht, htv⟩
@@ -261,11 +261,11 @@ theorem base_real : (base : ℝ) = 2 ^ 32 := by
 
 /-- A magnitude of units of 15 limbs, within a limb of one real value that is not rational,
 decides its nearest multiple of `10^-28`, unless it is next to the middle of two. -/
-theorem decided_spec {m : naturals.Natural} {k : ℕ} {g : ℝ} (s : Bool) (hm : LimbsWithin k m)
+theorem decided_spec {m : math.naturals.Natural} {k : ℕ} {g : ℝ} (s : Bool) (hm : LimbsWithin k m)
     (hk : k ≤ 10000) (hg : Irrational g)
     (hn : |(Natural.value m : ℝ) - (base : ℝ) ^ 15 * g| ≤ base) :
-    approximate.decided s m ⦃ r => Approximates (if s then -g else g) r ⦄ := by
-  unfold approximate.decided
+    math.approximate.decided s m ⦃ r => Approximates (if s then -g else g) r ⦄ := by
+  unfold math.approximate.decided
   have hu := usize_large
   step as ⟨u, hu1, huv⟩
   have hul : LimbsWithin 2 u := LimbsWithin.unit hu1 huv
@@ -284,7 +284,7 @@ theorem decided_spec {m : naturals.Natural} {k : ℕ} {g : ℝ} (s : Bool) (hm :
   obtain ⟨n1, n2⟩ := enclosure_narrow base_real hSe.symm hTe.symm
   obtain ⟨h1, h2⟩ := nearest_of_ends hS hT n1 n2 hn hav hbv hl1 hl2 hv1 hv2
   rw [← hTe] at h1 h2
-  unfold approximate.agreed
+  unfold math.approximate.agreed
   step with same_spec hl.wf hv.wf as ⟨t, ht⟩
   cases t with
   | true =>

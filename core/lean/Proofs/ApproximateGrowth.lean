@@ -1,6 +1,6 @@
 import Proofs.ApproximateElementary
 
-/-! The exponential function of `CORE.md` 8.3 (`core/src/approximate.rs`), and what powers share
+/-! The exponential function of `CORE.md` 8.3 (`core/src/math/approximate.rs`), and what powers share
 with it. -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
@@ -76,7 +76,7 @@ theorem rounded_tiny {g : ℝ} (h0 : 0 < g) (h : g ≤ 1 / 2 ^ 128) (s : Bool) :
 
 /-- An exponent and what it is for the computation: a fraction near it, the integer below a
 bound of it, and the limbs of its exponential. -/
-structure Exponent (x : enclosures.Fraction) (size : Usize) (w : ℕ) (t : ℝ) : Prop where
+structure Exponent (x : math.enclosures.Fraction) (size : Usize) (w : ℕ) (t : ℝ) : Prop where
   ok : Fraction.Ok 8000 x
   bits : w < 2 ^ 15
   limbs : size.val = (3 * w + 3) / 64 + 1
@@ -84,14 +84,14 @@ structure Exponent (x : enclosures.Fraction) (size : Usize) (w : ℕ) (t : ℝ) 
   le : t ≤ w + 1
   near : (base : ℝ) ^ (size.val + 18) * |Fraction.value x - t| ≤ 2 ^ 36
 
-theorem Exponent.size_le {x : enclosures.Fraction} {size : Usize} {w : ℕ} {t : ℝ}
+theorem Exponent.size_le {x : math.enclosures.Fraction} {size : Usize} {w : ℕ} {t : ℝ}
     (h : Exponent x size w t) : size.val ≤ 1537 := by
   have h1 := h.limbs
   have h2 := h.bits
   omega
 
 /-- The size is large enough for a little more than the exponent. -/
-theorem Exponent.exp_le {x : enclosures.Fraction} {size : Usize} {w : ℕ} {t y : ℝ}
+theorem Exponent.exp_le {x : math.enclosures.Fraction} {size : Usize} {w : ℕ} {t y : ℝ}
     (h : Exponent x size w t) (hy : y ≤ w + 1 + 1 / 4) :
     Real.exp y ≤ (base : ℝ) ^ size.val := by
   have e : (base : ℝ) ^ size.val = 2 ^ (32 * size.val) := by
@@ -127,9 +127,9 @@ theorem exponent_error {w B d : ℝ} {n : ℕ} (hw : w = 2 ^ 32) (hB : B = w ^ n
   linarith
 
 /-- The exponential near an exponent. -/
-theorem exponential_near {x : enclosures.Fraction} {size : Usize} {w : ℕ} {t : ℝ}
+theorem exponential_near {x : math.enclosures.Fraction} {size : Usize} {w : ℕ} {t : ℝ}
     (h : Exponent x size w t) :
-    enclosures.exponential x size ⦃ r => LimbsWithin (size.val + 16) r ∧
+    math.enclosures.exponential x size ⦃ r => LimbsWithin (size.val + 16) r ∧
       |(Natural.value r : ℝ) - (base : ℝ) ^ 15 * Real.exp t| ≤ 2 ^ 26 ⦄ := by
   have hd0 := abs_nonneg (Fraction.value x - t)
   have hd := tiny_exponent base_real (by omega) hd0 h.near
@@ -176,11 +176,11 @@ theorem exponential_near {x : enclosures.Fraction} {size : Usize} {w : ℕ} {t :
       (exponent_error base_real rfl h.near)
   exact abs_add_three hr.2.abs hmove2 (by norm_num)
 
-theorem growing_spec {s : Bool} {x : enclosures.Fraction} {size : Usize} {w : ℕ} {t : ℝ}
+theorem growing_spec {s : Bool} {x : math.enclosures.Fraction} {size : Usize} {w : ℕ} {t : ℝ}
     (h : Exponent x size w t) (hi : Irrational (Real.exp t)) :
-    approximate.growing s x size ⦃ r =>
+    math.approximate.growing s x size ⦃ r =>
       Approximates (if s then -Real.exp t else Real.exp t) r ⦄ := by
-  unfold approximate.growing
+  unfold math.approximate.growing
   step with exponential_near h as ⟨m, hm, hmn⟩
   have := h.size_le
   exact decided_spec s hm (by omega) hi (small_error (by norm_num : 26 ≤ 32) hmn)
@@ -210,11 +210,11 @@ theorem inverse_error {S r E : ℝ} (hS : 2 ^ 27 ≤ S) (hE : 1 ≤ E) (h : |r -
       gcongr
       exact le_mul_of_one_le_right hr0.le hE
 
-theorem shrinking_spec {s : Bool} {x : enclosures.Fraction} {size : Usize} {w : ℕ} {t : ℝ}
+theorem shrinking_spec {s : Bool} {x : math.enclosures.Fraction} {size : Usize} {w : ℕ} {t : ℝ}
     (h : Exponent x size w t) (hi : Irrational (Real.exp (-t))) :
-    approximate.shrinking s x size ⦃ r =>
+    math.approximate.shrinking s x size ⦃ r =>
       Approximates (if s then -Real.exp (-t) else Real.exp (-t)) r ⦄ := by
-  unfold approximate.shrinking approximate.decay
+  unfold math.approximate.shrinking math.approximate.decay
   step with unit_spec 30#usize (by simp) as ⟨u, hu, huv⟩
   have hul : LimbsWithin 31 u := LimbsWithin.unit hu huv
   step with exponential_near h as ⟨m, hm, hmn⟩
@@ -238,9 +238,9 @@ theorem shrinking_spec {s : Bool} {x : enclosures.Fraction} {size : Usize} {w : 
 
 /-! ### The exponential function -/
 
-theorem is_below_spec {a : naturals.Natural} {n : Usize} (ha : LimbsWithin 4000 a) :
-    approximate.is_below a n ⦃ r => r = true ↔ Natural.value a < 2 ^ n.val ⦄ := by
-  unfold approximate.is_below
+theorem is_below_spec {a : math.naturals.Natural} {n : Usize} (ha : LimbsWithin 4000 a) :
+    math.approximate.is_below a n ⦃ r => r = true ↔ Natural.value a < 2 ^ n.val ⦄ := by
+  unfold math.approximate.is_below
   have hu : 4294967295 ≤ Usize.max := by scalar_tac
   have hal := ha.length
   step with bit_length_spec ha.wf (by omega) as ⟨k, hk⟩
@@ -248,9 +248,9 @@ theorem is_below_spec {a : naturals.Natural} {n : Usize} (ha : LimbsWithin 4000 
   simp only [decide_eq_true_eq]
   scalar_tac
 
-theorem size_of_spec {a : naturals.Natural} (h : Natural.value a < 2 ^ 15) :
-    approximate.size_of a ⦃ r => r.val = (3 * Natural.value a + 3) / 64 + 1 ⦄ := by
-  unfold approximate.size_of
+theorem size_of_spec {a : math.naturals.Natural} (h : Natural.value a < 2 ^ 15) :
+    math.approximate.size_of a ⦃ r => r.val = (3 * Natural.value a + 3) / 64 + 1 ⦄ := by
+  unfold math.approximate.size_of
   have hu : 4294967295 ≤ Usize.max := by scalar_tac
   have hb : Natural.value a < base := by rw [base_eq]; omega
   step with lowest_limb_value hb as ⟨l, hl⟩
@@ -280,9 +280,9 @@ theorem exp_tiny {t : ℝ} (h : (256 : ℕ) ≤ t) : Real.exp (-t) ≤ 1 / 2 ^ 1
   rw [Real.exp_neg, ← one_div]
   exact one_div_le_one_div_of_le (by positivity) (exp_ge_of_whole (k := 128) h)
 
-theorem exp_of_spec {a : rationals.Rational} (ha : Operand a) (hne : Rational.value a ≠ 0) :
-    approximate.exp_of a ⦃ r => Approximates (Real.exp (Rational.value a)) r ⦄ := by
-  unfold approximate.exp_of
+theorem exp_of_spec {a : math.rationals.Rational} (ha : Operand a) (hne : Rational.value a ≠ 0) :
+    math.approximate.exp_of a ⦃ r => Approximates (Real.exp (Rational.value a)) r ⦄ := by
+  unfold math.approximate.exp_of
   have hu : 4294967295 ≤ Usize.max := by scalar_tac
   step with divide_sized ha.numerator ha.wf.denominator ha.wf.pos (by omega)
     as ⟨d, hd, _, hdv, _⟩
@@ -293,7 +293,7 @@ theorem exp_of_spec {a : rationals.Rational} (ha : Operand a) (hne : Rational.va
   change Under 1 _ (magnitude a) at hund
   have hexp : ∀ size : Usize, Natural.value d.quotient < 2 ^ 15 →
       size.val = (3 * Natural.value d.quotient + 3) / 64 + 1 → ∀ i : Usize,
-      i.val = size.val + 18 → ∀ x : enclosures.Fraction,
+      i.val = size.val + 18 → ∀ x : math.enclosures.Fraction,
       Fraction.Ok (1024 + i.val + 1) x → Fraction.value x ≤ magnitude a →
       (base : ℝ) ^ i.val * magnitude a ≤ (base : ℝ) ^ i.val * Fraction.value x + 1 →
       Exponent x size (Natural.value d.quotient) (magnitude a) := by
@@ -350,9 +350,9 @@ theorem exp_of_spec {a : rationals.Rational} (ha : Operand a) (hne : Rational.va
       linarith [hund.le]
 
 /-- `exp` (`CORE.md` 8.3). -/
-theorem exp_spec {a : rationals.Rational} (ha : Operand a) :
-    approximate.exp a ⦃ r => Approximates (Real.exp (Rational.value a)) r ⦄ := by
-  unfold approximate.exp
+theorem exp_spec {a : math.rationals.Rational} (ha : Operand a) :
+    math.approximate.exp a ⦃ r => Approximates (Real.exp (Rational.value a)) r ⦄ := by
+  unfold math.approximate.exp
   step with is_zero_rational_spec ha.wf as ⟨b, hb⟩
   split_ifs with h
   · refine spec_mono unity_spec fun r hr => hr.rational ?_

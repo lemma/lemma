@@ -2,14 +2,14 @@ import Proofs.Bounding
 import Proofs.Checking
 import Proofs.Frames
 
-/-! The passes of the bound (`core/src/passes.rs`, `CORE.md` 6.6): the functions give what the rules
+/-! The passes of the bound (`core/src/planning/passes.rs`, `CORE.md` 6.6): the functions give what the rules
 of the passes say. -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-open programs planning Specification
+open ir.program evaluation.request planning planning.rejections planning.layout Specification
 
 /-! ## Numbers of terms and scopes -/
 
@@ -36,8 +36,8 @@ theorem vec_number_at {n : Nat} {all : alloc.vec.Vec (Option Usize)} {f : Nat �
   exact h.at' i.val r (by rw [hr]; exact List.getElem?_eq_getElem _)
 
 theorem lesser_spec (a b : Option Usize) {m n : Nat} (ha : Saturates a m) (hb : Saturates b n) :
-    passes.least a b ⦃ r => Saturates r (min m n) ⦄ := by
-  unfold passes.least
+    planning.passes.least a b ⦃ r => Saturates r (min m n) ⦄ := by
+  unfold planning.passes.least
   cases a with
   | none =>
     cases b with
@@ -47,23 +47,23 @@ theorem lesser_spec (a b : Option Usize) {m n : Nat} (ha : Saturates a m) (hb : 
       simp only [spec_ok, Saturates] at *
       scalar_tac
   | some a =>
-    simp only [passes.least_of]
+    simp only [planning.passes.least_of]
     cases b with
     | none => simp only [spec_ok, Saturates] at *; scalar_tac
     | some b =>
-      simp only [passes.smaller]
+      simp only [vectors.smaller]
       split_ifs with h <;> simp only [bind_ok, spec_ok, Saturates] at * <;> scalar_tac
 
 theorem multiplied_spec (a b : Option Usize) {m n : Nat} (ha : Saturates a m) (hb : Saturates b n) :
-    passes.product a b ⦃ r => Saturates r (m * n) ⦄ := by
-  unfold passes.product
+    planning.passes.product a b ⦃ r => Saturates r (m * n) ⦄ := by
+  unfold planning.passes.product
   cases b with
   | some b =>
     simp only [Saturates] at hb
     subst hb
     exact times_spec a b ha
   | none =>
-    simp only [passes.beyond]
+    simp only [planning.passes.beyond]
     cases a with
     | none =>
       simp only [spec_ok, Saturates] at *
@@ -71,7 +71,7 @@ theorem multiplied_spec (a b : Option Usize) {m n : Nat} (ha : Saturates a m) (h
       have := Nat.le_mul_of_pos_right m hn
       omega
     | some a =>
-      simp only [passes.zero, Saturates] at *
+      simp only [planning.passes.zero, Saturates] at *
       split_ifs with h
       · have : m = 0 := by scalar_tac
         simp [this]
@@ -83,8 +83,8 @@ theorem multiplied_spec (a b : Option Usize) {m n : Nat} (ha : Saturates a m) (h
 theorem with_number_spec {k : Nat} {all : alloc.vec.Vec (Option Usize)} {f : Nat → Nat}
     (h : Numbers k all.val f) (hk : k < Usize.max) {more : Option Usize}
     (hm : Saturates more (f k)) :
-    passes.with_number all more ⦃ r => Numbers (k + 1) r.val f ⦄ := by
-  unfold passes.with_number
+    vectors.pushed all more ⦃ r => Numbers (k + 1) r.val f ⦄ := by
+  unfold vectors.pushed
   have hl : all.length < Usize.max := by have := h.length; simp only [alloc.vec.Vec.length]; omega
   step as ⟨r, hr⟩
   rw [hr]
@@ -107,7 +107,7 @@ theorem numbers_loop_spec (n : Usize) (f : Usize → Result (Option Usize)) {g :
     (hbody : ∀ all i, body all i =
       if i < n then do
         let o ← f i
-        let all1 ← passes.with_number all o
+        let all1 ← vectors.pushed all o
         let i1 ← i + 1#usize
         ok (cont (all1, i1))
       else ok (done all)) :
@@ -139,7 +139,7 @@ theorem sum_loop_spec (n : Usize) (f : Usize → Result (Option Usize)) {g : Nat
     (hbody : ∀ all i, body all i =
       if i < n then do
         let o ← f i
-        let all1 ← planning.plus all o
+        let all1 ← planning.passes.plus all o
         let i1 ← i + 1#usize
         ok (cont (all1, i1))
       else ok (done all)) {a : Option Usize} {m : Nat} (ha : Saturates a m) :
@@ -194,8 +194,8 @@ theorem ofTerm_eq {f : Node → Scope → Nat} {e : Nat} {node : Node} {scope : 
     ofTerm p f e = f node scope := by
   simp [ofTerm, hn, hs]
 
-theorem instance_count_spec (T : Ty) : types.instance_count T ⦃ r => r.val = instanceCount T ⦄ := by
-  unfold types.instance_count types.is_instance_base types.element_count instanceCount
+theorem instance_count_spec (T : Ty) : ir.types.instance_count T ⦃ r => r.val = instanceCount T ⦄ := by
+  unfold ir.types.instance_count ir.types.is_instance_base ir.types.element_count instanceCount
   cases hb : T.base <;> cases hl : T.list <;> simp
 
 /-- A term of the program, with its scope. -/
@@ -208,8 +208,8 @@ theorem term_at (hc : Countable p) {e : Usize} (he : e.val < p.terms.val.length)
 theorem frames_at_spec (hc : Countable p) {frames : Slice (Option Usize)} {f : Nat → Nat}
     (h : ScopeNumbers p frames.val f) {e : Usize} {node : Node}
     (hn : p.terms.val[e.val]? = some node) :
-    passes.frames_at p frames e ⦃ r => Saturates r (f node.scope.val) ⦄ := by
-  unfold passes.frames_at
+    planning.passes.frames_at p frames e ⦃ r => Saturates r (f node.scope.val) ⦄ := by
+  unfold planning.passes.frames_at
   obtain ⟨he, hne⟩ := List.getElem?_eq_some_iff.mp hn
   step as ⟨n, hn'⟩
   rw [hne] at hn'
@@ -218,9 +218,9 @@ theorem frames_at_spec (hc : Countable p) {frames : Slice (Option Usize)} {f : N
 
 theorem length_limit_spec (hc : Countable p) {frames : Slice (Option Usize)} {f : Nat → Nat}
     (h : ScopeNumbers p frames.val f) {e : Usize} {node : Node}
-    (hn : p.terms.val[e.val]? = some node) : passes.length_limit p frames e
+    (hn : p.terms.val[e.val]? = some node) : planning.passes.length_limit p frames e
       ⦃ r => Saturates r (f node.scope.val * lengthOf node.ty) ⦄ := by
-  unfold passes.length_limit
+  unfold planning.passes.length_limit
   obtain ⟨he, hne⟩ := List.getElem?_eq_some_iff.mp hn
   have hf := frames_at_spec hc h hn
   step with hf as ⟨o, ho⟩
@@ -234,9 +234,9 @@ theorem length_limit_spec (hc : Countable p) {frames : Slice (Option Usize)} {f 
 
 theorem use_limit_spec (hc : Countable p) {frames : Slice (Option Usize)} {f : Nat → Nat}
     (h : ScopeNumbers p frames.val f) {e : Usize} {node : Node}
-    (hn : p.terms.val[e.val]? = some node) : passes.use_limit p frames e
+    (hn : p.terms.val[e.val]? = some node) : planning.passes.use_limit p frames e
       ⦃ r => Saturates r (f node.scope.val * instanceCount node.ty) ⦄ := by
-  unfold passes.use_limit
+  unfold planning.passes.use_limit
   obtain ⟨he, hne⟩ := List.getElem?_eq_some_iff.mp hn
   have hf := frames_at_spec hc h hn
   step with hf as ⟨o, ho⟩
@@ -249,30 +249,30 @@ theorem use_limit_spec (hc : Countable p) {frames : Slice (Option Usize)} {f : N
   exact times_spec o k ho
 
 /-- The counts in Rust. -/
-structure CountsAre (p : Program) (c : passes.Counts) (d : Specification.Counts) : Prop where
+structure CountsAre (p : Program) (c : planning.passes.Counts) (d : Specification.Counts) : Prop where
   frames : ScopeNumbers p c.frames.val d.frames
   lengths : TermNumbers p c.lengths.val d.lengths
   uses : TermNumbers p c.uses.val d.uses
 
 theorem first_counts_spec (hc : Countable p) {frames : alloc.vec.Vec (Option Usize)} {f : Nat → Nat}
     (h : ScopeNumbers p frames.val f) :
-    passes.first_counts p frames ⦃ r => CountsAre p r (firstCounts p f) ⦄ := by
-  unfold passes.first_counts
+    planning.passes.first_counts p frames ⦃ r => CountsAre p r (firstCounts p f) ⦄ := by
+  unfold planning.passes.first_counts
   have hd : ScopeNumbers p (alloc.vec.Vec.deref frames).val f := by rw [deref_val]; exact h
-  have h1 : passes.length_limits p (alloc.vec.Vec.deref frames) ⦃ r =>
+  have h1 : planning.passes.length_limits p (alloc.vec.Vec.deref frames) ⦃ r =>
       TermNumbers p r.val (firstCounts p f).lengths ⦄ := by
-    unfold passes.length_limits passes.length_limits_loop
+    unfold planning.passes.length_limits planning.passes.length_limits_loop
     refine spec_mono (numbers_loop_spec (alloc.vec.Vec.len p.terms)
-      (passes.length_limit p (alloc.vec.Vec.deref frames))
+      (planning.passes.length_limit p (alloc.vec.Vec.deref frames))
       (g := (firstCounts p f).lengths) (fun e he => ?_) _ fun _ _ => rfl) fun r hr => by simpa using hr
     obtain ⟨node, scope, hn, -, hs, -⟩ := term_at hc (e := e) (by simpa using he)
     simp only [firstCounts, ofTerm_eq hn hs]
     exact length_limit_spec hc hd hn
-  have h2 : passes.use_limits p (alloc.vec.Vec.deref frames) ⦃ r =>
+  have h2 : planning.passes.use_limits p (alloc.vec.Vec.deref frames) ⦃ r =>
       TermNumbers p r.val (firstCounts p f).uses ⦄ := by
-    unfold passes.use_limits passes.use_limits_loop
+    unfold planning.passes.use_limits planning.passes.use_limits_loop
     refine spec_mono (numbers_loop_spec (alloc.vec.Vec.len p.terms)
-      (passes.use_limit p (alloc.vec.Vec.deref frames))
+      (planning.passes.use_limit p (alloc.vec.Vec.deref frames))
       (g := (firstCounts p f).uses) (fun e he => ?_) _ fun _ _ => rfl) fun r hr => by simpa using hr
     obtain ⟨node, scope, hn, -, hs, -⟩ := term_at hc (e := e) (by simpa using he)
     simp only [firstCounts, ofTerm_eq hn hs]
@@ -283,31 +283,20 @@ theorem first_counts_spec (hc : Countable p) {frames : alloc.vec.Vec (Option Usi
 
 /-! ## The arguments -/
 
-theorem no_numbers_spec (count : Usize) :
-    passes.no_numbers count ⦃ r => Numbers count.val r.val fun _ => 0 ⦄ := by
-  unfold passes.no_numbers passes.no_numbers_loop
-  apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec (Option Usize) × Usize) => count.val - q.2.val)
-    (inv := fun q => q.2.val ≤ count.val ∧ Numbers q.2.val q.1.val fun _ => 0)
-  · rintro ⟨all, i⟩ ⟨hi, h⟩
-    unfold passes.no_numbers_loop.body
-    simp only at hi h ⊢
-    split_ifs with hc
-    · have hw := with_number_spec (more := some 0#usize) h (by scalar_tac) (by simp [Saturates])
-      unfold passes.with_number at hw
-      step with hw as ⟨all', hall'⟩
-      step as ⟨i', hi'⟩
-      exact ⟨by scalar_tac, by rw [hi']; exact hall', by scalar_tac⟩
-    · simp only [spec_ok]
-      have : i.val = count.val := by scalar_tac
-      rw [← this]; exact h
-  · exact ⟨by simp, by simp, by simp⟩
+theorem no_numbers_numbers (count : Usize) :
+    planning.passes.no_numbers count ⦃ r => Numbers count.val r.val fun _ => 0 ⦄ := by
+  refine spec_mono (no_numbers_spec count) fun r hr => ?_
+  refine ⟨by simp [hr], fun i a hi => ?_⟩
+  rw [hr, List.getElem?_replicate] at hi
+  split_ifs at hi
+  obtain rfl := Option.some.inj hi
+  simp [Saturates]
 
 theorem with_more_spec {n : Nat} {all : alloc.vec.Vec (Option Usize)} {f : Nat → Nat}
     (h : Numbers n all.val f) {i : Usize} (hi : i.val < n) {more : Option Usize} {m : Nat}
-    (hm : Saturates more m) : passes.with_more all i more
+    (hm : Saturates more m) : planning.passes.with_more all i more
       ⦃ r => Numbers n r.val fun j => f j + if i.val = j then m else 0 ⦄ := by
-  unfold passes.with_more
+  unfold planning.passes.with_more
   have hlen := h.length
   have hl : i.val < all.length := by simp only [alloc.vec.Vec.length]; omega
   have hv := vec_number_at h hi
@@ -336,7 +325,7 @@ theorem hasScope_lt {e scope : Usize} (h : HasScope p e scope) : e.val < p.terms
   obtain ⟨node, hn, -⟩ := h
   exact (List.getElem?_eq_some_iff.mp hn).1
 
-theorem parameter_lt (hp : ∀ site, failing p site = none) {d : Usize} {definition : Definition}
+theorem parameter_lt (hp : Premises p) {d : Usize} {definition : Definition}
     (hd : p.definitions.val[d.val]? = some definition) {x : Usize} {parameter : Parameter}
     (hx : definition.parameters.val[x.val]? = some parameter) :
     parameter.term.val < p.terms.val.length ∧ parameter.given.val < p.terms.val.length ∧
@@ -346,7 +335,7 @@ theorem parameter_lt (hp : ∀ site, failing p site = none) {d : Usize} {definit
   exact ⟨(List.getElem?_eq_some_iff.mp hn).1, (List.getElem?_eq_some_iff.mp hm).1,
     fun t ht => hasScope_lt (hdef t ht)⟩
 
-theorem arguments_in (hp : ∀ site, failing p site = none) {e : Usize} {node : Node}
+theorem arguments_in (hp : Premises p) {e : Usize} {node : Node}
     (hn : p.terms.val[e.val]? = some node) {application : Application}
     (ha : node.term = .Apply application) : ArgumentsIn p application := by
   obtain ⟨⟨scope, hs, -, hm⟩, -⟩ := premises_term hp hn
@@ -389,16 +378,16 @@ theorem nodeSum_usize (number : Nat → Nat) (t : Usize) (node : Node) :
 theorem with_arguments_spec {numbers : Slice (Option Usize)} {f : Nat → Nat}
     (h : TermNumbers p numbers.val f) {application : Application} (ha : ArgumentsIn p application)
     {sums : alloc.vec.Vec (Option Usize)} {g : Nat → Nat} (hs : TermNumbers p sums.val g) :
-    passes.with_arguments p application numbers sums ⦃ r => TermNumbers p r.val fun t =>
+    planning.passes.with_arguments p application numbers sums ⦃ r => TermNumbers p r.val fun t =>
       g t + boundSum p f application application.arguments.val t ⦄ := by
-  unfold passes.with_arguments passes.with_arguments_loop
+  unfold planning.passes.with_arguments planning.passes.with_arguments_loop
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec (Option Usize) × Usize) =>
       application.arguments.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ application.arguments.val.length ∧ TermNumbers p q.1.val fun t =>
       g t + boundSum p f application (application.arguments.val.take q.2.val) t)
   · rintro ⟨all, i⟩ ⟨hi, hall⟩
-    unfold passes.with_arguments_loop.body passes.with_argument passes.bound_term
+    unfold planning.passes.with_arguments_loop.body planning.passes.with_argument planning.passes.bound_term
     simp only at hi hall ⊢
     split_ifs with hlt
     · have hi' : i.val < application.arguments.val.length := by scalar_tac
@@ -436,25 +425,25 @@ theorem with_arguments_spec {numbers : Slice (Option Usize)} {f : Nat → Nat}
   · refine ⟨by simp, hs.congr fun t _ => ?_⟩
     simp [boundSum]
 
-theorem argument_sums_spec (hp : ∀ site, failing p site = none) {numbers : Slice (Option Usize)}
+theorem argument_sums_spec (hp : Premises p) {numbers : Slice (Option Usize)}
     {f : Nat → Nat} (h : TermNumbers p numbers.val f) :
-    passes.argument_sums p numbers ⦃ r => TermNumbers p r.val fun t =>
+    planning.passes.argument_sums p numbers ⦃ r => TermNumbers p r.val fun t =>
       (p.terms.val.map (nodeSum p f t)).sum ⦄ := by
-  unfold passes.argument_sums passes.argument_sums_loop
-  have h0 := no_numbers_spec (alloc.vec.Vec.len p.terms)
+  unfold planning.passes.argument_sums planning.passes.argument_sums_loop
+  have h0 := no_numbers_numbers (alloc.vec.Vec.len p.terms)
   step with h0 as ⟨none', hnone⟩
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec (Option Usize) × Usize) => p.terms.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ p.terms.val.length ∧ TermNumbers p q.1.val fun t =>
       ((p.terms.val.take q.2.val).map (nodeSum p f t)).sum)
   · rintro ⟨all, e⟩ ⟨he, hall⟩
-    unfold passes.argument_sums_loop.body
+    unfold planning.passes.argument_sums_loop.body
     simp only at he hall ⊢
     split_ifs with hlt
     · have he' : e.val < p.terms.val.length := by scalar_tac
-      have hw : passes.with_arguments_of p numbers e all ⦃ r => TermNumbers p r.val fun t =>
+      have hw : planning.passes.with_arguments_of p numbers e all ⦃ r => TermNumbers p r.val fun t =>
           ((p.terms.val.take e.val).map (nodeSum p f t)).sum + nodeSum p f t p.terms.val[e.val] ⦄ := by
-        unfold passes.with_arguments_of
+        unfold planning.passes.with_arguments_of
         step as ⟨n, hn⟩
         have hnode : p.terms.val[e.val]? = some n := by rw [hn]; exact List.getElem?_eq_getElem he'
         rw [← hn]
@@ -487,19 +476,19 @@ theorem argument_sums_spec (hp : ∀ site, failing p site = none) {numbers : Sli
 /-! ## The rules -/
 
 /-- What the rules read, in Rust. -/
-structure FlowIs (p : Program) (flow : passes.Flow) (uses number : Nat → Nat) : Prop where
+structure FlowIs (p : Program) (flow : planning.passes.Flow) (uses number : Nat → Nat) : Prop where
   program : flow.program = p
   uses : TermNumbers p flow.uses.val uses
   numbers : TermNumbers p flow.numbers.val number
   sums : TermNumbers p flow.sums.val fun t => (p.terms.val.map (nodeSum p number t)).sum
 
-variable {flow : passes.Flow} {u f : Nat → Nat}
+variable {flow : planning.passes.Flow} {u f : Nat → Nat}
 
-theorem source_number_spec (hp : ∀ site, failing p site = none) (h : FlowIs p flow u f)
+theorem source_number_spec (hp : Premises p) (h : FlowIs p flow u f)
     {d x : Usize} {definition : Definition} (hd : p.definitions.val[d.val]? = some definition)
     {parameter : Parameter} (hx : definition.parameters.val[x.val]? = some parameter) :
-    passes.source_number flow d x ⦃ r => Saturates r (sourceNumber p f parameter) ⦄ := by
-  unfold passes.source_number
+    planning.passes.source_number flow d x ⦃ r => Saturates r (sourceNumber p f parameter) ⦄ := by
+  unfold planning.passes.source_number
   rw [h.program]
   obtain ⟨h1, h2, h3⟩ := parameter_lt hp hd hx
   obtain ⟨hdl, hde⟩ := List.getElem?_eq_some_iff.mp hd
@@ -512,9 +501,9 @@ theorem source_number_spec (hp : ∀ site, failing p site = none) (h : FlowIs p 
   subst hy
   have hg := number_at h.numbers h2
   step with hg as ⟨o, ho⟩
-  have hdef : passes.default_number flow.numbers y.default ⦃ r =>
+  have hdef : planning.passes.default_number flow.numbers y.default ⦃ r =>
       Saturates r (sumOf f y.default.toList) ⦄ := by
-    unfold passes.default_number sumOf
+    unfold planning.passes.default_number sumOf
     cases ht : y.default with
     | none => simp [Saturates]
     | some t => simpa using number_at h.numbers (h3 t ht)
@@ -535,11 +524,11 @@ theorem parameterNumber_some {d x : Usize} {definition : Definition}
     parameterNumber p f d x = some (sourceNumber p f parameter) := by
   simp [parameterNumber, hd, hx]
 
-theorem parameter_number_spec (hp : ∀ site, failing p site = none) (h : FlowIs p flow u f)
+theorem parameter_number_spec (hp : Premises p) (h : FlowIs p flow u f)
     {e : Usize} (he : e.val < p.terms.val.length) (d x : Usize) :
-    passes.parameter_number flow e d x ⦃ r =>
+    planning.passes.parameter_number flow e d x ⦃ r =>
       Saturates r ((parameterNumber p f d x).getD (f e.val)) ⦄ := by
-  unfold passes.parameter_number
+  unfold planning.passes.parameter_number
   rw [h.program]
   dsimp only
   split_ifs with hd
@@ -562,7 +551,7 @@ theorem parameter_number_spec (hp : ∀ site, failing p site = none) (h : FlowIs
     exact number_at h.numbers he
 
 /-- The term of a field is one of the program. -/
-theorem field_lt (hp : ∀ site, failing p site = none) {d : Usize} {definition : Definition}
+theorem field_lt (hp : Premises p) {d : Usize} {definition : Definition}
     (hd : p.definitions.val[d.val]? = some definition) {l : Nat} {g : Usize × Ty × Usize}
     (hg : (fields definition)[l]? = some g) : g.2.2.val < p.terms.val.length := by
   have hmem := List.mem_of_getElem? hg
@@ -574,11 +563,11 @@ theorem field_lt (hp : ∀ site, failing p site = none) {d : Usize} {definition 
   · obtain ⟨⟨-, -, -, -, -, -, hos, -⟩, -⟩ := premises_definition hp hd
     exact hasScope_lt (hos o ho)
 
-theorem field_number_spec (hp : ∀ site, failing p site = none) (h : FlowIs p flow u f)
+theorem field_number_spec (hp : Premises p) (h : FlowIs p flow u f)
     {d l : Usize} {definition : Definition} (hd : p.definitions.val[d.val]? = some definition)
     {g : Usize × Ty × Usize} (hg : (fields definition)[l.val]? = some g) :
-    passes.field_number flow d l ⦃ r => Saturates r (f g.2.2.val) ⦄ := by
-  unfold passes.field_number
+    planning.passes.field_number flow d l ⦃ r => Saturates r (f g.2.2.val) ⦄ := by
+  unfold planning.passes.field_number
   rw [h.program]
   obtain ⟨hdl, hde⟩ := List.getElem?_eq_some_iff.mp hd
   step as ⟨d1, hd1⟩
@@ -589,23 +578,23 @@ theorem field_number_spec (hp : ∀ site, failing p site = none) (h : FlowIs p f
   exact number_at h.numbers (field_lt hp hd hg)
 
 theorem list_of_spec {node : Node} {each : Each} (h : node.term = .Each each) :
-    passes.list_of node ⦃ r => r = each.list ⦄ := by
-  unfold passes.list_of
+    planning.passes.list_of node ⦃ r => r = each.list ⦄ := by
+  unfold planning.passes.list_of
   rw [h]
   simp
 
-theorem labelled_numbers_spec (hsz : Sized p) (hp : ∀ site, failing p site = none)
+theorem labelled_numbers_spec (hsz : Sized p) (hp : Premises p)
     (h : FlowIs p flow u f) {ds : alloc.vec.Vec Usize} {label : Usize}
     (hds : ∀ d ∈ ds.val, ∃ definition, p.definitions.val[d.val]? = some definition ∧
       fieldOf definition label ≠ none) :
-    passes.labelled_numbers flow (alloc.vec.Vec.deref ds) label ⦃ r =>
+    planning.passes.labelled_numbers flow (alloc.vec.Vec.deref ds) label ⦃ r =>
       Saturates r ((ds.val.map (labelNumber p f label)).sum) ⦄ := by
-  unfold passes.labelled_numbers passes.labelled_numbers_loop
-  have hflow : (⟨flow.program, flow.uses, flow.numbers, flow.sums⟩ : passes.Flow) = flow := rfl
+  unfold planning.passes.labelled_numbers planning.passes.labelled_numbers_loop
+  have hflow : (⟨flow.program, flow.uses, flow.numbers, flow.sums⟩ : planning.passes.Flow) = flow := rfl
   have key := sum_loop_spec (Slice.len (alloc.vec.Vec.deref ds))
-    (passes.labelled_number flow (alloc.vec.Vec.deref ds) label)
+    (planning.passes.labelled_number flow (alloc.vec.Vec.deref ds) label)
     (g := fun i => (ds.val[i]?.map (labelNumber p f label)).getD 0) (fun i hi => ?_)
-    (passes.labelled_numbers_loop.body flow.program flow.uses flow.numbers flow.sums
+    (planning.passes.labelled_numbers_loop.body flow.program flow.uses flow.numbers flow.sums
       (alloc.vec.Vec.deref ds) label) (fun _ _ => rfl) (a := some 0#usize) (m := 0)
     (by simp [Saturates])
   · refine spec_mono key fun r hr => ?_
@@ -613,7 +602,7 @@ theorem labelled_numbers_spec (hsz : Sized p) (hp : ∀ site, failing p site = n
     rw [hl, Nat.zero_add, sum_range ds.val (labelNumber p f label) _ fun i a ha => by simp [ha]] at hr
     exact hr
   · have hi' : i.val < ds.val.length := by simpa using hi
-    unfold passes.labelled_number
+    unfold planning.passes.labelled_number
     rw [h.program]
     have hil : i.val < (alloc.vec.Vec.deref ds).length := by simpa using hi'
     step as ⟨d, hd⟩
@@ -640,21 +629,21 @@ theorem labelled_numbers_spec (hsz : Sized p) (hp : ∀ site, failing p site = n
 theorem branch_numbers_spec (h : FlowIs p flow u f) {default : Usize}
     (hdl : default.val < p.terms.val.length) {bs : alloc.vec.Vec Branch}
     (hbs : ∀ b ∈ bs.val, b.body.val < p.terms.val.length) :
-    passes.branch_numbers flow.numbers default (alloc.vec.Vec.deref bs) ⦃ r =>
+    planning.passes.branch_numbers flow.numbers default (alloc.vec.Vec.deref bs) ⦃ r =>
       Saturates r (f default.val + sumOf f (bs.val.map (·.body))) ⦄ := by
-  unfold passes.branch_numbers passes.branch_numbers_loop
+  unfold planning.passes.branch_numbers planning.passes.branch_numbers_loop
   have hn := number_at h.numbers hdl
   step with hn as ⟨a, ha⟩
   have key := sum_loop_spec (Slice.len (alloc.vec.Vec.deref bs))
-    (passes.branch_number flow.numbers (alloc.vec.Vec.deref bs))
+    (planning.passes.branch_number flow.numbers (alloc.vec.Vec.deref bs))
     (g := fun i => (bs.val[i]?.map fun b => f b.body.val).getD 0) (fun i hi => ?_)
-    (passes.branch_numbers_loop.body flow.numbers (alloc.vec.Vec.deref bs)) (fun _ _ => rfl) ha
+    (planning.passes.branch_numbers_loop.body flow.numbers (alloc.vec.Vec.deref bs)) (fun _ _ => rfl) ha
   · refine spec_mono key fun r hr => ?_
     have hl : (Slice.len (alloc.vec.Vec.deref bs)).val = bs.val.length := by simp
     rw [hl, sum_range bs.val (fun b => f b.body.val) _ fun i a ha => by simp [ha]] at hr
     simpa [sumOf, Function.comp_def] using hr
   · have hi' : i.val < bs.val.length := by simpa using hi
-    unfold passes.branch_number
+    unfold planning.passes.branch_number
     have hil : i.val < (alloc.vec.Vec.deref bs).length := by simpa using hi'
     step as ⟨b, hb⟩
     have hb' : bs.val[i.val]? = some b := by
@@ -665,20 +654,20 @@ theorem branch_numbers_spec (h : FlowIs p flow u f) {default : Usize}
 
 theorem part_numbers_spec (h : FlowIs p flow u f) {es : alloc.vec.Vec Usize}
     (hes : ∀ e ∈ es.val, e.val < p.terms.val.length) :
-    passes.part_numbers flow.numbers (alloc.vec.Vec.deref es) ⦃ r =>
+    planning.passes.part_numbers flow.numbers (alloc.vec.Vec.deref es) ⦃ r =>
       Saturates r (sumOf f es.val) ⦄ := by
-  unfold passes.part_numbers passes.part_numbers_loop
+  unfold planning.passes.part_numbers planning.passes.part_numbers_loop
   have key := sum_loop_spec (Slice.len (alloc.vec.Vec.deref es))
-    (passes.part_number flow.numbers (alloc.vec.Vec.deref es))
+    (planning.passes.part_number flow.numbers (alloc.vec.Vec.deref es))
     (g := fun i => (es.val[i]?.map fun e => f e.val).getD 0) (fun i hi => ?_)
-    (passes.part_numbers_loop.body flow.numbers (alloc.vec.Vec.deref es)) (fun _ _ => rfl)
+    (planning.passes.part_numbers_loop.body flow.numbers (alloc.vec.Vec.deref es)) (fun _ _ => rfl)
     (a := some 0#usize) (m := 0) (by simp [Saturates])
   · refine spec_mono key fun r hr => ?_
     have hl : (Slice.len (alloc.vec.Vec.deref es)).val = es.val.length := by simp
     rw [hl, Nat.zero_add, sum_range es.val (fun e => f e.val) _ fun i a ha => by simp [ha]] at hr
     exact hr
   · have hi' : i.val < es.val.length := by simpa using hi
-    unfold passes.part_number
+    unfold planning.passes.part_number
     have hil : i.val < (alloc.vec.Vec.deref es).length := by simpa using hi'
     step as ⟨e, he⟩
     have he' : es.val[i.val]? = some e := by
@@ -688,7 +677,7 @@ theorem part_numbers_spec (h : FlowIs p flow u f) {es : alloc.vec.Vec Usize}
     exact number_at h.numbers (hes e (List.mem_of_getElem? he'))
 
 /-- The parts of a term are terms of the program. -/
-theorem part_lt (hp : ∀ site, failing p site = none) {e : Usize} {node : Node}
+theorem part_lt (hp : Premises p) {e : Usize} {node : Node}
     (hn : p.terms.val[e.val]? = some node) {a : Usize} (ha : a ∈ parts node.term) :
     a.val < p.terms.val.length := by
   obtain ⟨⟨scope, -, hparts, -⟩, -⟩ := premises_term hp hn
@@ -699,9 +688,9 @@ theorem scope_of_term (h : FlowIs p flow u f) {e : Usize} {node : Node}
     (hn : p.terms.val[e.val]? = some node) {scope : Scope}
     (hs : p.scopes.val[node.scope.val]? = some scope) {α : Type} {k : Scope → Result α} {P : α → Prop}
     (hk : k scope ⦃ P ⦄) : (do
-      let n ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice programs.Node)
+      let n ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice ir.program.Node)
         flow.program.terms e
-      let s ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice programs.Scope)
+      let s ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice ir.program.Scope)
         flow.program.scopes n.scope
       k s) ⦃ P ⦄ := by
   rw [h.program]
@@ -715,29 +704,29 @@ theorem scope_of_term (h : FlowIs p flow u f) {e : Usize} {node : Node}
   subst hs'
   exact hk
 
-theorem own_number_spec (hp : ∀ site, failing p site = none) (h : FlowIs p flow u f) {e : Usize}
+theorem own_number_spec (hp : Premises p) (h : FlowIs p flow u f) {e : Usize}
     {node : Node} (hn : p.terms.val[e.val]? = some node) {scope : Scope}
     (hs : p.scopes.val[node.scope.val]? = some scope) (x : Usize) :
-    passes.own_number flow e x ⦃ r =>
+    planning.passes.own_number flow e x ⦃ r =>
       Saturates r ((flowNumber p u f scope (.Parameter x)).getD (f e.val)) ⦄ := by
   have he := (List.getElem?_eq_some_iff.mp hn).1
-  unfold passes.own_number
+  unfold planning.passes.own_number
   refine scope_of_term h hn hs ?_
   cases scope with
   | Definition d => exact parameter_number_spec hp h he d x
   | _ => exact number_at h.numbers he
 
-theorem read_number_spec (hp : ∀ site, failing p site = none) (h : FlowIs p flow u f) {e : Usize}
+theorem read_number_spec (hp : Premises p) (h : FlowIs p flow u f) {e : Usize}
     {node : Node} (hn : p.terms.val[e.val]? = some node) {scope : Scope}
     (hs : p.scopes.val[node.scope.val]? = some scope) {l : Usize}
     (hm : ∃ definition, scopeDefinition p node.scope = some definition ∧
       l.val < (fields definition).length) :
-    passes.read_number flow e l ⦃ r =>
+    planning.passes.read_number flow e l ⦃ r =>
       Saturates r ((flowNumber p u f scope (.Read l)).getD (f e.val)) ⦄ := by
   have he := (List.getElem?_eq_some_iff.mp hn).1
   obtain ⟨definition, hdef, hl⟩ := hm
   have hg := List.getElem?_eq_getElem hl
-  have field : ∀ d, definitionOf scope = some d → passes.field_number flow d l ⦃ r =>
+  have field : ∀ d, definitionOf scope = some d → planning.passes.field_number flow d l ⦃ r =>
       Saturates r ((fieldNumber p f d l).getD (f e.val)) ⦄ := by
     intro d hd
     have hdd : p.definitions.val[d.val]? = some definition := by
@@ -746,7 +735,7 @@ theorem read_number_spec (hp : ∀ site, failing p site = none) (h : FlowIs p fl
       simp [fieldNumber, hdd, hg]
     rw [this]
     exact field_number_spec hp h hdd hg
-  unfold passes.read_number
+  unfold planning.passes.read_number
   refine scope_of_term h hn hs ?_
   cases scope with
   | Root => exact number_at h.numbers he
@@ -755,20 +744,20 @@ theorem read_number_spec (hp : ∀ site, failing p site = none) (h : FlowIs p fl
   | Predicate d x => exact field d rfl
   | Body e' d => exact number_at h.numbers he
 
-theorem binder_number_spec (hc : Countable p) (hp : ∀ site, failing p site = none)
+theorem binder_number_spec (hc : Countable p) (hp : Premises p)
     (h : FlowIs p flow u f) {e : Usize} {node : Node} (hn : p.terms.val[e.val]? = some node)
     {scope : Scope} (hs : p.scopes.val[node.scope.val]? = some scope) (k : Usize) :
-    passes.binder_number flow e k ⦃ r =>
+    planning.passes.binder_number flow e k ⦃ r =>
       Saturates r ((flowNumber p u f scope (.Binder k)).getD (f e.val)) ⦄ := by
   have he := (List.getElem?_eq_some_iff.mp hn).1
-  unfold passes.binder_number
+  unfold planning.passes.binder_number
   refine scope_of_term h hn hs ?_
   cases scope with
   | Predicate d x => exact parameter_number_spec hp h he d x
   | Body e' d =>
     obtain ⟨node', each, list, h1, h2, -, h4⟩ := hc.bodies _ e' d hs
     simp only
-    unfold passes.element_number
+    unfold planning.passes.element_number
     rw [h.program]
     obtain ⟨hl1, he1⟩ := List.getElem?_eq_some_iff.mp h1
     step as ⟨m, hm'⟩
@@ -796,9 +785,9 @@ theorem binder_number_spec (hc : Countable p) (hp : ∀ site, failing p site = n
 theorem primitive_number_spec (h : FlowIs p flow u f) {e : Usize} (he : e.val < p.terms.val.length)
     (scope : Scope) (op : Operator) {es : alloc.vec.Vec Usize}
     (hes : ∀ a ∈ es.val, a.val < p.terms.val.length) :
-    passes.primitive_number flow e op (alloc.vec.Vec.deref es) ⦃ r =>
+    planning.passes.primitive_number flow e op (alloc.vec.Vec.deref es) ⦃ r =>
       Saturates r ((flowNumber p u f scope (.Primitive op es)).getD (f e.val)) ⦄ := by
-  unfold passes.primitive_number
+  unfold planning.passes.primitive_number
   cases op with
   | Append => exact part_numbers_spec h hes
   | Top => exact part_numbers_spec h hes
@@ -807,17 +796,17 @@ theorem primitive_number_spec (h : FlowIs p flow u f) {e : Usize} (he : e.val < 
 theorem kept_number_spec (h : FlowIs p flow u f) {e : Usize} (he : e.val < p.terms.val.length)
     (scope : Scope) (each : Each) (hl : each.list.val < p.terms.val.length)
     (hy : ∀ y, each.operator = .Find y → y.val < p.terms.val.length) :
-    passes.kept_number flow e each ⦃ r =>
+    planning.passes.kept_number flow e each ⦃ r =>
       Saturates r ((flowNumber p u f scope (.Each each)).getD (f e.val)) ⦄ := by
   obtain ⟨op, list, body, sc⟩ := each
-  unfold passes.kept_number
+  unfold planning.passes.kept_number
   cases op with
   | Filter => exact number_at h.numbers hl
   | «Sort» b => exact number_at h.numbers hl
   | Find y => exact number_at h.numbers (hy y rfl)
   | _ => exact number_at h.numbers he
 
-theorem each_lt (hp : ∀ site, failing p site = none) {e : Usize} {node : Node}
+theorem each_lt (hp : Premises p) {e : Usize} {node : Node}
     (hn : p.terms.val[e.val]? = some node) {each : Each} (ht : node.term = .Each each) :
     each.list.val < p.terms.val.length ∧ each.body.val < p.terms.val.length ∧
       ∀ y, each.operator = .Find y → y.val < p.terms.val.length := by
@@ -828,17 +817,17 @@ theorem each_lt (hp : ∀ site, failing p site = none) {e : Usize} {node : Node}
   rw [hy] at this
   exact hasScope_lt this.1
 
-theorem flow_number_spec (hc : Countable p) (hp : ∀ site, failing p site = none)
+theorem flow_number_spec (hc : Countable p) (hp : Premises p)
     (h : FlowIs p flow u f) {e : Usize} {node : Node} (hn : p.terms.val[e.val]? = some node)
     {scope : Scope} (hs : p.scopes.val[node.scope.val]? = some scope) :
-    passes.flow_number flow e ⦃ r =>
+    planning.passes.flow_number flow e ⦃ r =>
       Saturates r ((flowNumber p u f scope node.term).getD (f e.val)) ⦄ := by
   obtain ⟨he, hne⟩ := List.getElem?_eq_some_iff.mp hn
   have keep := number_at h.numbers he
   have hm : Scoped p e node := (premises_term hp hn).1
   obtain ⟨scope', -, -, hm⟩ := hm
   have hpl : ∀ a ∈ parts node.term, a.val < p.terms.val.length := fun a ha => part_lt hp hn ha
-  unfold passes.flow_number
+  unfold planning.passes.flow_number
   rw [h.program]
   step as ⟨n, hn'⟩
   rw [hne] at hn'
@@ -872,26 +861,26 @@ theorem flow_number_spec (hc : Countable p) (hp : ∀ site, failing p site = non
 
 /-! ## The passes -/
 
-variable {c : passes.Counts} {d : Specification.Counts} {limit : Usize}
+variable {c : planning.passes.Counts} {d : Specification.Counts} {limit : Usize}
 
 theorem lowered_spec (number bound rule : Option Usize) {a b : Nat} {r : Option Nat}
     (hn : Saturates number a) (hb : Saturates bound b) (hr : Saturates rule (r.getD a)) :
-    passes.lowered number bound rule ⦃ x => Saturates x (lowered a b r) ⦄ := by
-  unfold passes.lowered lowered
+    planning.passes.lowered number bound rule ⦃ x => Saturates x (lowered a b r) ⦄ := by
+  unfold planning.passes.lowered lowered
   have h1 := lesser_spec bound rule hb hr
   step with h1 as ⟨m, hm⟩
   exact lesser_spec number m hn hm
 
-theorem length_rule_spec (hc : Countable p) (hp : ∀ site, failing p site = none)
+theorem length_rule_spec (hc : Countable p) (hp : Premises p)
     (h : FlowIs p flow d.uses d.lengths) {frames : Slice (Option Usize)}
     (hf : ScopeNumbers p frames.val d.frames) {e : Usize} {node : Node}
     (hn : p.terms.val[e.val]? = some node) {scope : Scope}
     (hs : p.scopes.val[node.scope.val]? = some scope) :
-    passes.length_rule flow limit frames e ⦃ r =>
+    planning.passes.length_rule flow limit frames e ⦃ r =>
       Saturates r ((lengthRule p limit.val d node scope).getD (d.lengths e.val)) ⦄ := by
   obtain ⟨he, hne⟩ := List.getElem?_eq_some_iff.mp hn
   have flows := flow_number_spec hc hp h hn hs
-  unfold passes.length_rule lengthRule
+  unfold planning.passes.length_rule lengthRule
   rw [h.program]
   step as ⟨n, hn'⟩
   rw [hne] at hn'
@@ -908,22 +897,22 @@ theorem length_rule_spec (hc : Countable p) (hp : ∀ site, failing p site = non
     have kept := kept_number_spec h he scope each h1 h3
     obtain ⟨op, list, body, sc⟩ := each
     simp only
-    unfold passes.each_length
+    unfold planning.passes.each_length
     cases op with
     | Map => exact number_at h.numbers h1
     | _ => exact kept
   | _ => rw [ht] at flows; exact flows
 
-theorem use_rule_spec (hc : Countable p) (hp : ∀ site, failing p site = none)
+theorem use_rule_spec (hc : Countable p) (hp : Premises p)
     (h : FlowIs p flow d.uses d.uses) {e : Usize} {node : Node}
     (hn : p.terms.val[e.val]? = some node) {scope : Scope}
     (hs : p.scopes.val[node.scope.val]? = some scope) :
-    passes.use_rule flow e ⦃ r =>
+    planning.passes.use_rule flow e ⦃ r =>
       Saturates r ((useRule p d node scope).getD (d.uses e.val)) ⦄ := by
   obtain ⟨he, hne⟩ := List.getElem?_eq_some_iff.mp hn
   have flows := flow_number_spec hc hp h hn hs
   have hpl : ∀ a ∈ parts node.term, a.val < p.terms.val.length := fun a ha => part_lt hp hn ha
-  unfold passes.use_rule useRule
+  unfold planning.passes.use_rule useRule
   rw [h.program]
   step as ⟨n, hn'⟩
   rw [hne] at hn'
@@ -937,22 +926,22 @@ theorem use_rule_spec (hc : Countable p) (hp : ∀ site, failing p site = none)
     have kept := kept_number_spec h he scope each h1 h3
     obtain ⟨op, list, body, sc⟩ := each
     simp only
-    unfold passes.each_use
+    unfold planning.passes.each_use
     cases op with
     | Map => exact number_at h.numbers h2
     | _ => exact kept
   | _ => rw [ht] at flows; exact flows
 
 theorem next_frames_spec (hc : Countable p)
-    (h : CountsAre p c d) : passes.next_frames p c ⦃ r =>
+    (h : CountsAre p c d) : planning.passes.next_frames p c ⦃ r =>
       ScopeNumbers p r.val (pass p limit.val d).frames ⦄ := by
-  unfold passes.next_frames passes.next_frames_loop
-  refine spec_mono (numbers_loop_spec (alloc.vec.Vec.len p.scopes) (passes.next_frames_of p c)
+  unfold planning.passes.next_frames planning.passes.next_frames_loop
+  refine spec_mono (numbers_loop_spec (alloc.vec.Vec.len p.scopes) (planning.passes.next_frames_of p c)
     (g := (pass p limit.val d).frames) (fun s hs => ?_) _ fun _ _ => rfl) fun r hr => by simpa using hr
   have hs' : s.val < p.scopes.val.length := by simpa using hs
   have hse := List.getElem?_eq_getElem hs'
   have hk := vec_number_at h.frames hs'
-  unfold passes.next_frames_of
+  unfold planning.passes.next_frames_of
   step as ⟨scope, hscope⟩
   rw [← hscope] at hse
   simp only [Specification.pass, hse]
@@ -977,10 +966,10 @@ theorem next_frames_spec (hc : Countable p)
     exact lesser_spec o o1 ho ho1'
   | _ => exact hk
 
-theorem next_lengths_spec (hc : Countable p) (hp : ∀ site, failing p site = none)
-    (h : CountsAre p c d) : passes.next_lengths p limit c ⦃ r =>
+theorem next_lengths_spec (hc : Countable p) (hp : Premises p)
+    (h : CountsAre p c d) : planning.passes.next_lengths p limit c ⦃ r =>
       TermNumbers p r.val (pass p limit.val d).lengths ⦄ := by
-  unfold passes.next_lengths
+  unfold planning.passes.next_lengths
   have hl : TermNumbers p (alloc.vec.Vec.deref c.lengths).val d.lengths := by
     rw [deref_val]; exact h.lengths
   have hfr : ScopeNumbers p (alloc.vec.Vec.deref c.frames).val d.frames := by
@@ -990,14 +979,14 @@ theorem next_lengths_spec (hc : Countable p) (hp : ∀ site, failing p site = no
   have hflow : FlowIs p ⟨p, alloc.vec.Vec.deref c.uses, alloc.vec.Vec.deref c.lengths,
       alloc.vec.Vec.deref sums⟩ d.uses d.lengths :=
     ⟨rfl, by rw [deref_val]; exact h.uses, hl, by rw [deref_val]; exact hs⟩
-  unfold passes.next_lengths_by passes.next_lengths_by_loop
+  unfold planning.passes.next_lengths_by planning.passes.next_lengths_by_loop
   refine spec_mono (numbers_loop_spec (alloc.vec.Vec.len p.terms)
-    (passes.next_length ⟨p, alloc.vec.Vec.deref c.uses, alloc.vec.Vec.deref c.lengths,
+    (planning.passes.next_length ⟨p, alloc.vec.Vec.deref c.uses, alloc.vec.Vec.deref c.lengths,
       alloc.vec.Vec.deref sums⟩ limit c)
     (g := (pass p limit.val d).lengths) (fun e he => ?_) _ fun _ _ => rfl) fun r hr => by simpa using hr
   obtain ⟨node, scope, hn, -, hsc, -⟩ := term_at hc (e := e) (by simpa using he)
   simp only [Specification.pass, ofTerm_eq hn hsc]
-  unfold passes.next_length
+  unfold planning.passes.next_length
   have hv := vec_number_at h.lengths (List.getElem?_eq_some_iff.mp hn).1
   step with hv as ⟨o, ho⟩
   have h1 := length_limit_spec hc hfr hn
@@ -1006,10 +995,10 @@ theorem next_lengths_spec (hc : Countable p) (hp : ∀ site, failing p site = no
   step with h2 as ⟨o2, ho2⟩
   exact lowered_spec o o1 o2 ho ho1 ho2
 
-theorem next_uses_spec (hc : Countable p) (hp : ∀ site, failing p site = none)
-    (h : CountsAre p c d) : passes.next_uses p c ⦃ r =>
+theorem next_uses_spec (hc : Countable p) (hp : Premises p)
+    (h : CountsAre p c d) : planning.passes.next_uses p c ⦃ r =>
       TermNumbers p r.val (pass p limit.val d).uses ⦄ := by
-  unfold passes.next_uses
+  unfold planning.passes.next_uses
   have hl : TermNumbers p (alloc.vec.Vec.deref c.uses).val d.uses := by
     rw [deref_val]; exact h.uses
   have hfr : ScopeNumbers p (alloc.vec.Vec.deref c.frames).val d.frames := by
@@ -1019,14 +1008,14 @@ theorem next_uses_spec (hc : Countable p) (hp : ∀ site, failing p site = none)
   have hflow : FlowIs p ⟨p, alloc.vec.Vec.deref c.uses, alloc.vec.Vec.deref c.uses,
       alloc.vec.Vec.deref sums⟩ d.uses d.uses :=
     ⟨rfl, hl, hl, by rw [deref_val]; exact hs⟩
-  unfold passes.next_uses_by passes.next_uses_by_loop
+  unfold planning.passes.next_uses_by planning.passes.next_uses_by_loop
   refine spec_mono (numbers_loop_spec (alloc.vec.Vec.len p.terms)
-    (passes.next_use ⟨p, alloc.vec.Vec.deref c.uses, alloc.vec.Vec.deref c.uses,
+    (planning.passes.next_use ⟨p, alloc.vec.Vec.deref c.uses, alloc.vec.Vec.deref c.uses,
       alloc.vec.Vec.deref sums⟩ c)
     (g := (pass p limit.val d).uses) (fun e he => ?_) _ fun _ _ => rfl) fun r hr => by simpa using hr
   obtain ⟨node, scope, hn, -, hsc, -⟩ := term_at hc (e := e) (by simpa using he)
   simp only [Specification.pass, ofTerm_eq hn hsc]
-  unfold passes.next_use
+  unfold planning.passes.next_use
   have hv := vec_number_at h.uses (List.getElem?_eq_some_iff.mp hn).1
   step with hv as ⟨o, ho⟩
   have h1 := use_limit_spec hc hfr hn
@@ -1035,9 +1024,9 @@ theorem next_uses_spec (hc : Countable p) (hp : ∀ site, failing p site = none)
   step with h2 as ⟨o2, ho2⟩
   exact lowered_spec o o1 o2 ho ho1 ho2
 
-theorem pass_spec (hc : Countable p) (hp : ∀ site, failing p site = none) (h : CountsAre p c d) :
-    passes.pass p limit c ⦃ r => CountsAre p r (pass p limit.val d) ⦄ := by
-  unfold passes.pass
+theorem pass_spec (hc : Countable p) (hp : Premises p) (h : CountsAre p c d) :
+    planning.passes.pass p limit c ⦃ r => CountsAre p r (pass p limit.val d) ⦄ := by
+  unfold planning.passes.pass
   have h1 := next_frames_spec (limit := limit) hc h
   step with h1 as ⟨a, ha⟩
   have h2 := next_lengths_spec (limit := limit) hc hp h
@@ -1047,22 +1036,21 @@ theorem pass_spec (hc : Countable p) (hp : ∀ site, failing p site = none) (h :
   exact ⟨ha, hb, he⟩
 
 theorem same_numbers_spec (a b : alloc.vec.Vec (Option Usize)) (hl : a.val.length = b.val.length) :
-    passes.same_numbers (alloc.vec.Vec.deref a) (alloc.vec.Vec.deref b)
+    planning.passes.same_numbers (alloc.vec.Vec.deref a) (alloc.vec.Vec.deref b)
       ⦃ r => r = true → a.val = b.val ⦄ := by
-  unfold passes.same_numbers passes.same_numbers_loop
-  have key := all_loop_spec (Slice.len (alloc.vec.Vec.deref a))
-    (passes.same_at (alloc.vec.Vec.deref a) (alloc.vec.Vec.deref b))
-    (P := fun i => a.val[i]? = b.val[i]?) (fun i hi => ?_)
-    (passes.same_numbers_loop.body (alloc.vec.Vec.deref a) (alloc.vec.Vec.deref b)) fun _ _ => rfl
-  · refine spec_mono key fun r hr hrt => ?_
-    have hall := hr.mp hrt
+  unfold planning.passes.same_numbers
+  refine spec_mono (all_loop_spec (Slice.len (alloc.vec.Vec.deref a))
+    (planning.passes.same_at (alloc.vec.Vec.deref a) (alloc.vec.Vec.deref b))
+    (P := fun i => a.val[i]? = b.val[i]?) (fun i hi => ?_)) fun r hr hrt => ?_
+  rotate_left
+  · have hall := hr.mp hrt
     apply List.ext_getElem?
     intro i
     rcases Nat.lt_or_ge i a.val.length with hi | hi
     · exact hall i (by simpa using hi)
     · rw [List.getElem?_eq_none hi, List.getElem?_eq_none (hl ▸ hi)]
   · have hi' : i.val < a.val.length := by simpa using hi
-    unfold passes.same_at
+    unfold planning.passes.same_at
     have ha' : i.val < (alloc.vec.Vec.deref a).length := by simpa using hi'
     have hb' : i.val < (alloc.vec.Vec.deref b).length := by simpa using hl ▸ hi'
     step as ⟨x, hx⟩
@@ -1070,17 +1058,17 @@ theorem same_numbers_spec (a b : alloc.vec.Vec (Option Usize)) (hl : a.val.lengt
     have e1 : a.val[i.val]? = some x := by rw [hx, List.getElem?_eq_getElem hi']; simp
     have e2 : b.val[i.val]? = some y := by rw [hy, List.getElem?_eq_getElem (hl ▸ hi')]; simp
     rw [e1, e2]
-    unfold passes.same_number
+    unfold planning.passes.same_number
     cases x with
     | none => cases y <;> simp
     | some x =>
-      simp only [passes.is_number]
+      simp only [planning.passes.is_number]
       cases y <;> simp [eq_comm]
 
-theorem same_counts_spec {c' : passes.Counts} {d' : Specification.Counts} (h : CountsAre p c d)
-    (h' : CountsAre p c' d') : passes.same_counts c c' ⦃ r => r = true →
+theorem same_counts_spec {c' : planning.passes.Counts} {d' : Specification.Counts} (h : CountsAre p c d)
+    (h' : CountsAre p c' d') : planning.passes.same_counts c c' ⦃ r => r = true →
       c.frames.val = c'.frames.val ∧ c.lengths.val = c'.lengths.val ∧ c.uses.val = c'.uses.val ⦄ := by
-  unfold passes.same_counts
+  unfold planning.passes.same_counts
   have h1 := same_numbers_spec c.frames c'.frames (h.frames.length.trans h'.frames.length.symm)
   have h2 := same_numbers_spec c.lengths c'.lengths (h.lengths.length.trans h'.lengths.length.symm)
   have h3 := same_numbers_spec c.uses c'.uses (h.uses.length.trans h'.uses.length.symm)
@@ -1093,8 +1081,8 @@ theorem same_counts_spec {c' : passes.Counts} {d' : Specification.Counts} (h : C
   · simp
 
 /-- Counts that a pass does not change are those after every pass. -/
-theorem CountsAre.stays (hc : Countable p) (hp : ∀ site, failing p site = none) {c' : passes.Counts}
-    (h : CountsAre p c d) (hc' : passes.pass p limit c = ok c')
+theorem CountsAre.stays (hc : Countable p) (hp : Premises p) {c' : planning.passes.Counts}
+    (h : CountsAre p c d) (hc' : planning.passes.pass p limit c = ok c')
     (hs : c.frames.val = c'.frames.val ∧ c.lengths.val = c'.lengths.val ∧ c.uses.val = c'.uses.val)
     (n : Nat) : CountsAre p c ((pass p limit.val)^[n] d) := by
   induction n with
@@ -1105,25 +1093,25 @@ theorem CountsAre.stays (hc : Countable p) (hp : ∀ site, failing p site = none
     rw [hc', spec_ok] at hps
     exact ⟨hs.1 ▸ hps.frames, hs.2.1 ▸ hps.lengths, hs.2.2 ▸ hps.uses⟩
 
-theorem passes_spec (hc : Countable p) (hp : ∀ site, failing p site = none)
+theorem passes_spec (hc : Countable p) (hp : Premises p)
     {frames : alloc.vec.Vec (Option Usize)} {f : Nat → Nat} (h : ScopeNumbers p frames.val f) :
-    passes.passed p limit frames ⦃ r => ScopeNumbers p r.val (passedFrames p limit.val f) ⦄ := by
-  unfold passes.passed
+    planning.passes.passed p limit frames ⦃ r => ScopeNumbers p r.val (passedFrames p limit.val f) ⦄ := by
+  unfold planning.passes.passed
   have h0 := first_counts_spec hc h
   step with h0 as ⟨c0, hc0⟩
-  have key : passes.passed_loop p limit ⟨c0, true⟩ 0#usize ⦃ r =>
+  have key : planning.passes.passed_loop p limit ⟨c0, true⟩ 0#usize ⦃ r =>
       CountsAre p r.counts ((pass p limit.val)^[passCount] (firstCounts p f)) ⦄ := by
-    unfold passes.passed_loop
-    apply loop.spec_decr_nat (measure := fun (q : passes.Passing × Usize) => 1024 - q.2.val)
+    unfold planning.passes.passed_loop
+    apply loop.spec_decr_nat (measure := fun (q : planning.passes.Passing × Usize) => 1024 - q.2.val)
       (inv := fun q => q.2.val ≤ 1024 ∧
         CountsAre p q.1.counts ((pass p limit.val)^[q.2.val] (firstCounts p f)) ∧
         (q.1.changed = false → ∀ n, q.2.val ≤ n →
           CountsAre p q.1.counts ((pass p limit.val)^[n] (firstCounts p f))))
     · rintro ⟨⟨c, changed⟩, i⟩ ⟨hi, h1, h2⟩
-      unfold passes.passed_loop.body passes.PASSES
+      unfold planning.passes.passed_loop.body planning.passes.PASSES
       simp only at hi h1 h2 ⊢
       split_ifs with hlt hch
-      · unfold passes.pass_next
+      · unfold planning.passes.pass_next
         obtain ⟨c', hc', hca⟩ := spec_imp_exists (pass_spec (limit := limit) hc hp h1)
         rw [hc', bind_ok]
         have hsame := same_counts_spec h1 hca

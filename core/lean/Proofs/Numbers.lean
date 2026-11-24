@@ -13,9 +13,9 @@ theorem limbs_eq (l : List U32) : limbs l = nat l := by
   | nil => rfl
   | cons x l ih => rw [limbs, nat, ih, base_eq]; norm_num
 
-theorem natural_eq (n : naturals.Natural) : natural n = Natural.value n := limbs_eq _
+theorem natural_eq (n : math.naturals.Natural) : natural n = Natural.value n := limbs_eq _
 
-theorem rational_eq (r : rationals.Rational) : rational r = Rational.value r := by
+theorem rational_eq (r : math.rationals.Rational) : rational r = Rational.value r := by
   unfold rational Rational.value signed
   rw [natural_eq, natural_eq]
   split_ifs <;> ring
@@ -28,7 +28,7 @@ theorem fits_iff {q : ℚ} : Fits q ↔ InLimit q := by
   rw [within_iff, within_iff, lt_limit_iff, lt_limit_iff]
   rfl
 
-theorem trimmed_iff (n : naturals.Natural) : Trimmed n ↔ Natural.Wf n := by
+theorem trimmed_iff (n : math.naturals.Natural) : Trimmed n ↔ Natural.Wf n := by
   unfold Trimmed Natural.Wf NoZero
   cases h : n.limbs.val.getLast? with
   | none =>
@@ -45,7 +45,7 @@ theorem trimmed_iff (n : naturals.Natural) : Trimmed n ↔ Natural.Wf n := by
     · intro h1 h2; exact h1 (by scalar_tac)
     · intro h1 h2; rw [h2] at h1; simp at h1
 
-theorem exact_iff (r : rationals.Rational) : Exact r ↔ Operand r := by
+theorem exact_iff (r : math.rationals.Rational) : Exact r ↔ Operand r := by
   constructor
   · intro h
     have hw : Rational.Wf r := by
@@ -71,9 +71,9 @@ theorem exact_iff (r : rationals.Rational) : Exact r ↔ Operand r := by
     · rw [natural_eq, natural_eq, within_iff, within_iff]; exact h.wf.fits_iff.mp h.fits
 
 @[step]
-theorem is_trimmed_natural_spec (n : naturals.Natural) :
-    naturals.is_trimmed n ⦃ b => b = true ↔ Natural.Wf n ⦄ := by
-  unfold naturals.is_trimmed
+theorem is_trimmed_natural_spec (n : math.naturals.Natural) :
+    math.naturals.is_trimmed n ⦃ b => b = true ↔ Natural.Wf n ⦄ := by
+  unfold math.naturals.is_trimmed
   step as ⟨e, he⟩
   split_ifs with h
   · have h0 : n.limbs.val = [] := by
@@ -102,18 +102,18 @@ theorem is_trimmed_natural_spec (n : naturals.Natural) :
       have : x ≠ 0#u32 := by scalar_tac
       simpa using this
 
-theorem is_lowest_spec (r : rationals.Rational) (hn : Natural.Wf r.numerator)
+theorem is_lowest_spec (r : math.rationals.Rational) (hn : Natural.Wf r.numerator)
     (hd : Natural.Wf r.denominator) (hnl : Natural.value r.numerator < limit)
     (hdl : Natural.value r.denominator < limit) :
-    rationals.is_lowest r ⦃ b => b = true ↔
+    math.rationals.is_lowest r ⦃ b => b = true ↔
       (r.negative = true → Natural.value r.numerator ≠ 0) ∧
       (Natural.value r.numerator).Coprime (Natural.value r.denominator) ⦄ := by
-  unfold rationals.is_lowest
+  unfold math.rationals.is_lowest
   have h1 := (Natural.lt_limit hn).mpr hnl
   have h2 := (Natural.lt_limit hd).mpr hdl
   have hg : (do
-      let n ← naturals.gcd r.numerator r.denominator
-      naturals.is_one n) ⦃ b => b = true ↔
+      let n ← math.naturals.gcd r.numerator r.denominator
+      math.naturals.is_one n) ⦃ b => b = true ↔
         (Natural.value r.numerator).Coprime (Natural.value r.denominator) ⦄ := by
     have hgs := gcd_spec hn hd (by scalar_tac) (by scalar_tac)
     step with hgs as ⟨g, hgw, hgv⟩
@@ -135,13 +135,13 @@ theorem is_lowest_spec (r : rationals.Rational) (hn : Natural.Wf r.numerator)
     simp [hneg]
 
 @[step]
-theorem is_exact_spec (r : rationals.Rational) :
-    rationals.is_exact r ⦃ b => b = true ↔ Exact r ⦄ := by
+theorem is_exact_spec (r : math.rationals.Rational) :
+    math.rationals.is_exact r ⦃ b => b = true ↔ Exact r ⦄ := by
   rw [exact_iff]
-  unfold rationals.is_exact
-  have ht : rationals.is_trimmed r ⦃ b => b = true ↔
+  unfold math.rationals.is_exact
+  have ht : math.rationals.is_trimmed r ⦃ b => b = true ↔
       Natural.Wf r.numerator ∧ Natural.Wf r.denominator ⦄ := by
-    unfold rationals.is_trimmed
+    unfold math.rationals.is_trimmed
     step as ⟨a, ha⟩
     split_ifs with h
     · step as ⟨b, hb⟩
@@ -152,9 +152,9 @@ theorem is_exact_spec (r : rationals.Rational) :
   step with ht as ⟨a, ha⟩
   split_ifs with h
   · obtain ⟨hn, hd⟩ := ha.mp h
-    have hl : rationals.is_limited r ⦃ b => b = true ↔ Natural.value r.numerator < limit ∧
+    have hl : math.rationals.is_limited r ⦃ b => b = true ↔ Natural.value r.numerator < limit ∧
         Natural.value r.denominator < limit ∧ Natural.value r.denominator ≠ 0 ⦄ := by
-      unfold rationals.is_limited
+      unfold math.rationals.is_limited
       have h1 := within_natural_spec hn
       have h2 := within_natural_spec hd
       have h3 := is_zero_spec hd

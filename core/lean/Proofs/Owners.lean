@@ -7,7 +7,7 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Proofs
 
-open answers programs Specification
+open evaluation.values evaluation.answer ir.program evaluation.request Specification
 
 section
 
@@ -21,7 +21,7 @@ theorem kind_measure {T : Ty} {k : Specification.Kind} (h : kindOfType T = some 
 
 /-- The value of an entry is owned by the instance of the path of its type, when the values that it
 reads are. -/
-theorem rule_owned (h : AnswerOf p limits request answer) (hp : ∀ site, failing p site = none)
+theorem rule_owned (h : AnswerOf p limits request answer) (hp : Premises p)
     {m : Nat} {e : Entry} (he : answer.entries.val[m]? = some e) (hm : OwnedBefore p answer m)
     (hv : out e.analysis.outcome = .value v) : PlaceOwned p answer e.place v := by
   intro node path hn ho
@@ -634,7 +634,7 @@ theorem AnswerOf.given_scales (h : AnswerOf p limits request answer) {e : Entry}
 owner, an instance of a declarer of the unit, and the scale is read in it. -/
 theorem AnswerOf.magnitude_found (h : AnswerOf p limits request answer) {e : Entry}
     (he : e ∈ answer.entries.val) {node : Node} (hn : p.terms.val[e.place.term.val]? = some node)
-    {m : Magnitude} (ht : node.term = .Magnitude m) {unit : programs.Unit}
+    {m : Magnitude} (ht : node.term = .Magnitude m) {unit : ir.program.Unit}
     {declarers : alloc.vec.Vec Declarer} (hu : unitOf p m.family m.unit = some unit)
     (hds : unit.scale = .Dynamic declarers) {y : Entry} (hy : y ∈ answer.entries.val)
     (hyp : y.place = ⟨e.place.frame, m.measure⟩) {q : ℚ} {F : Usize} {owner : Option Usize}

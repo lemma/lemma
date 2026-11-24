@@ -2,7 +2,7 @@ import Proofs.ApproximateTrigonometry
 import Proofs.ApproximateExponential
 import Proofs.ApproximateLogarithm
 
-/-! Square roots, exponentials and logarithms of `CORE.md` 8.3 (`core/src/approximate.rs`). -/
+/-! Square roots, exponentials and logarithms of `CORE.md` 8.3 (`core/src/math/approximate.rs`). -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
@@ -60,11 +60,11 @@ theorem rounded_root {n d : ℕ} (hd : 0 < d) :
   · rw [Int.cast_natCast]; linarith
   · rw [Int.cast_natCast]; linarith
 
-theorem rounded_square_root_spec {a : rationals.Rational} (ha : Operand a)
+theorem rounded_square_root_spec {a : math.rationals.Rational} (ha : Operand a)
     (hi : Irrational √(magnitude a)) :
-    approximate.rounded_square_root a ⦃ r => Approximates √(magnitude a) r ∧
+    math.approximate.rounded_square_root a ⦃ r => Approximates √(magnitude a) r ∧
       r ≠ .NotDecided ⦄ := by
-  unfold approximate.rounded_square_root
+  unfold math.approximate.rounded_square_root
   have hu := usize_large
   step with parts_spec as ⟨p, hp, hpv⟩
   step with double_sized hp (by omega) as ⟨t, ht, htv⟩
@@ -98,7 +98,7 @@ theorem sqrt_of_roots {n d x y : ℕ} (hn : x ^ 2 = n) (hd : y ^ 2 = d) :
   push_cast
   rw [← div_pow, Real.sqrt_sq (by positivity)]
 
-theorem irrational_sqrt_of {a : rationals.Rational} (ha : Operand a)
+theorem irrational_sqrt_of {a : math.rationals.Rational} (ha : Operand a)
     (h : ¬ ((∃ x, x ^ 2 = Natural.value a.numerator) ∧
       ∃ y, y ^ 2 = Natural.value a.denominator)) : Irrational √(magnitude a) := by
   have hd0 : (0 : ℚ) < Natural.value a.denominator := by exact_mod_cast ha.wf.pos
@@ -122,12 +122,12 @@ theorem irrational_sqrt_of {a : rationals.Rational} (ha : Operand a)
     rintro ⟨x, y, hx, hy⟩
     exact h ⟨⟨x, by exact_mod_cast hx.symm⟩, ⟨y, hy.symm⟩⟩
 
-theorem square_root_of_spec {a : rationals.Rational} (ha : Operand a)
-    {x y : Option naturals.Natural} (hx : IsRoot (Natural.value a.numerator) 2 x)
+theorem square_root_of_spec {a : math.rationals.Rational} (ha : Operand a)
+    {x y : Option math.naturals.Natural} (hx : IsRoot (Natural.value a.numerator) 2 x)
     (hy : IsRoot (Natural.value a.denominator) 2 y) :
-    approximate.square_root_of a x y ⦃ r => Approximates √(magnitude a) r ∧
+    math.approximate.square_root_of a x y ⦃ r => Approximates √(magnitude a) r ∧
       r ≠ .NotDecided ⦄ := by
-  unfold approximate.square_root_of
+  unfold math.approximate.square_root_of
   cases x with
   | none => exact rounded_square_root_spec ha (irrational_sqrt_of ha fun h => hx h.1)
   | some n =>
@@ -157,11 +157,11 @@ theorem square_root_of_spec {a : rationals.Rational} (ha : Operand a)
         exact hz
 
 /-- `sqrt` (`CORE.md` 8.3). It always decides. -/
-theorem sqrt_spec {a : rationals.Rational} (ha : Operand a) :
-    approximate.sqrt a ⦃ r => (0 ≤ Rational.value a →
+theorem sqrt_spec {a : math.rationals.Rational} (ha : Operand a) :
+    math.approximate.sqrt a ⦃ r => (0 ≤ Rational.value a →
         Approximates √(Rational.value a : ℝ) r ∧ r ≠ .NotDecided) ∧
       (Rational.value a < 0 → r = .OutsideDomain) ⦄ := by
-  unfold approximate.sqrt
+  unfold math.approximate.sqrt
   split_ifs with h
   · simp only [spec_ok]
     have := ha.wf.neg_of h
@@ -178,14 +178,14 @@ theorem sqrt_spec {a : rationals.Rational} (ha : Operand a) :
 
 /-! ### Logarithms -/
 
-theorem log_of_spec {s : Bool} {a b : naturals.Natural} (ha : LimbsWithin 1024 a)
+theorem log_of_spec {s : Bool} {a b : math.naturals.Natural} (ha : LimbsWithin 1024 a)
     (hb : LimbsWithin 1024 b) (h0 : 0 < Natural.value b)
     (h : Natural.value b ≤ Natural.value a)
     (hi : Irrational (Real.log ((Natural.value a : ℝ) / Natural.value b))) :
-    approximate.log_of s a b ⦃ r => Approximates
+    math.approximate.log_of s a b ⦃ r => Approximates
       (if s then -Real.log ((Natural.value a : ℝ) / Natural.value b)
         else Real.log ((Natural.value a : ℝ) / Natural.value b)) r ⦄ := by
-  unfold approximate.log_of
+  unfold math.approximate.log_of
   step with logarithm_spec (precision := 17#usize) ha hb h0 (by simp) h as ⟨f, hf, hfn⟩
   step with without_spec f 2#usize as ⟨m, hm, hmv⟩
   have hmv : Natural.value m = Natural.value f / base ^ 2 := hmv
@@ -211,11 +211,11 @@ theorem log_of_spec {s : Bool} {a b : naturals.Natural} (ha : LimbsWithin 1024 a
     (small_error (by norm_num : 1 ≤ 32) (by norm_num at hres ⊢; exact hres))
 
 /-- `log` (`CORE.md` 8.3). -/
-theorem log_spec {a : rationals.Rational} (ha : Operand a) :
-    approximate.log a ⦃ r => (0 < Rational.value a →
+theorem log_spec {a : math.rationals.Rational} (ha : Operand a) :
+    math.approximate.log a ⦃ r => (0 < Rational.value a →
         Approximates (Real.log (Rational.value a)) r) ∧
       (Rational.value a ≤ 0 → r = .OutsideDomain) ⦄ := by
-  unfold approximate.log
+  unfold math.approximate.log
   split_ifs with h
   · simp only [spec_ok]
     have := ha.wf.neg_of h
@@ -238,7 +238,7 @@ theorem log_spec {a : rationals.Rational} (ha : Operand a) :
       have hd0 := ha.wf.pos
       have hn0r : (0 : ℝ) < Natural.value a.numerator := by exact_mod_cast hn0
       have hd0r : (0 : ℝ) < Natural.value a.denominator := by exact_mod_cast hd0
-      unfold approximate.log_positive
+      unfold math.approximate.log_positive
       step with compare_natural_spec ha.wf.numerator ha.wf.denominator as ⟨o, ho⟩
       have hirr : Natural.value a.numerator ≠ Natural.value a.denominator →
           Irrational (Real.log (magnitude a)) := by

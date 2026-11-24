@@ -1,6 +1,6 @@
 import Proofs.Naturals
 
-/-! Rational numbers (`core/src/rationals.rs`), the exact arithmetic of `CORE.md` 8.2. -/
+/-! Rational numbers (`core/src/math/rationals.rs`), the exact arithmetic of `CORE.md` 8.2. -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
@@ -18,11 +18,11 @@ def signed (negative : Bool) (x : ℚ) : ℚ := if negative then -x else x
 @[simp] theorem signed_zero (s : Bool) : signed s 0 = 0 := by cases s <;> simp
 
 /-- The rational number that a representation stands for. -/
-def Rational.value (a : rationals.Rational) : ℚ :=
+def Rational.value (a : math.rationals.Rational) : ℚ :=
   signed a.negative ((Natural.value a.numerator : ℚ) / Natural.value a.denominator)
 
 /-- Well formed: in lowest terms, with a denominator that is not zero, and zero not negative. -/
-structure Rational.Wf (a : rationals.Rational) : Prop where
+structure Rational.Wf (a : math.rationals.Rational) : Prop where
   numerator : Natural.Wf a.numerator
   denominator : Natural.Wf a.denominator
   pos : 0 < Natural.value a.denominator
@@ -35,17 +35,17 @@ def InLimit (q : ℚ) : Prop := Nat.size q.num.natAbs ≤ 32768 ∧ Nat.size q.d
 
 /-- A result of exact arithmetic (`CORE.md` 8.2): the number, within the limit, or that it is
 beyond the limit. -/
-def Exactly (q : ℚ) : rationals.Exact → Prop
+def Exactly (q : ℚ) : math.rationals.Exact → Prop
   | .Value r => Rational.Wf r ∧ Rational.value r = q ∧ InLimit q
   | .TooLarge => ¬ InLimit q
 
 /-- An operand: a well formed number within the limit. -/
-structure Operand (a : rationals.Rational) : Prop where
+structure Operand (a : math.rationals.Rational) : Prop where
   wf : Rational.Wf a
   fits : InLimit (Rational.value a)
 
 /-- A result within the limit is the exact number, and an operand again. -/
-theorem Exactly.value {q : ℚ} {e : rationals.Exact} (h : Exactly q e) (hq : InLimit q) :
+theorem Exactly.value {q : ℚ} {e : math.rationals.Exact} (h : Exactly q e) (hq : InLimit q) :
     ∃ r, e = .Value r ∧ Operand r ∧ Rational.value r = q := by
   cases e with
   | Value r =>
@@ -54,14 +54,14 @@ theorem Exactly.value {q : ℚ} {e : rationals.Exact} (h : Exactly q e) (hq : In
   | TooLarge => exact absurd hq h
 
 /-- A result beyond the limit is refused. -/
-theorem Exactly.tooLarge {q : ℚ} {e : rationals.Exact} (h : Exactly q e) (hq : ¬ InLimit q) :
+theorem Exactly.tooLarge {q : ℚ} {e : math.rationals.Exact} (h : Exactly q e) (hq : ¬ InLimit q) :
     e = .TooLarge := by
   cases e with
   | Value r => exact absurd h.2.2 hq
   | TooLarge => rfl
 
 /-- A result that is given is an operand again. -/
-theorem Exactly.operand {q : ℚ} {r : rationals.Rational} (h : Exactly q (.Value r)) :
+theorem Exactly.operand {q : ℚ} {r : math.rationals.Rational} (h : Exactly q (.Value r)) :
     Operand r ∧ Rational.value r = q := by
   obtain ⟨h1, h2, h3⟩ := h
   exact ⟨⟨h1, by rw [h2]; exact h3⟩, h2⟩
@@ -95,16 +95,16 @@ theorem fits_signed {n d : ℕ} (s : Bool) (hd : 0 < d) (h : Nat.Coprime n d) :
   rw [this]
   rfl
 
-theorem Rational.Wf.num {a : rationals.Rational} (h : Rational.Wf a) :
+theorem Rational.Wf.num {a : math.rationals.Rational} (h : Rational.Wf a) :
     (Rational.value a).num = if a.negative then -(Natural.value a.numerator : ℤ)
       else Natural.value a.numerator := (signed_num_den _ h.pos h.coprime).1
 
-theorem Rational.Wf.den {a : rationals.Rational} (h : Rational.Wf a) :
+theorem Rational.Wf.den {a : math.rationals.Rational} (h : Rational.Wf a) :
     (Rational.value a).den = Natural.value a.denominator :=
   (signed_num_den _ h.pos h.coprime).2
 
 /-- Two well formed numbers are equal exactly when their values are. -/
-theorem Rational.eq_iff {a b : rationals.Rational} (ha : Rational.Wf a) (hb : Rational.Wf b) :
+theorem Rational.eq_iff {a b : math.rationals.Rational} (ha : Rational.Wf a) (hb : Rational.Wf b) :
     a = b ↔ Rational.value a = Rational.value b := by
   constructor
   · rintro rfl; rfl
@@ -121,27 +121,27 @@ theorem Rational.eq_iff {a b : rationals.Rational} (ha : Rational.Wf a) (hb : Ra
     obtain ⟨s, n, d⟩ := a
     obtain ⟨s', n', d'⟩ := b
     simp only at hs hd
-    rw [rationals.Rational.mk.injEq]
+    rw [math.rationals.Rational.mk.injEq]
     exact ⟨hs.1, (Natural.eq_iff ha.numerator hb.numerator).mpr hs.2,
       (Natural.eq_iff ha.denominator hb.denominator).mpr hd⟩
 
-theorem Rational.Wf.fits_iff {a : rationals.Rational} (h : Rational.Wf a) :
+theorem Rational.Wf.fits_iff {a : math.rationals.Rational} (h : Rational.Wf a) :
     InLimit (Rational.value a) ↔ Natural.value a.numerator < limit ∧
       Natural.value a.denominator < limit := fits_signed _ h.pos h.coprime
 
-theorem Rational.Wf.zero_iff {a : rationals.Rational} (h : Rational.Wf a) :
+theorem Rational.Wf.zero_iff {a : math.rationals.Rational} (h : Rational.Wf a) :
     Rational.value a = 0 ↔ Natural.value a.numerator = 0 := by
   have hd := h.pos
   unfold Rational.value
   cases a.negative <;> simp <;> omega
 
-theorem Rational.Wf.nonneg {a : rationals.Rational} (h : a.negative = false) :
+theorem Rational.Wf.nonneg {a : math.rationals.Rational} (h : a.negative = false) :
     0 ≤ Rational.value a := by
   unfold Rational.value
   rw [h, signed_false]
   positivity
 
-theorem Rational.Wf.neg_of {a : rationals.Rational} (h : Rational.Wf a)
+theorem Rational.Wf.neg_of {a : math.rationals.Rational} (h : Rational.Wf a)
     (hn : a.negative = true) : Rational.value a < 0 := by
   have h1 : (0 : ℚ) < Natural.value a.numerator := by
     exact_mod_cast Nat.pos_of_ne_zero (h.sign hn)
@@ -153,20 +153,20 @@ theorem Rational.Wf.neg_of {a : rationals.Rational} (h : Rational.Wf a)
 /-! ### Sizes -/
 
 /-- A well formed natural number of at most a number of limbs. -/
-structure LimbsWithin (k : ℕ) (a : naturals.Natural) : Prop where
+structure LimbsWithin (k : ℕ) (a : math.naturals.Natural) : Prop where
   wf : Natural.Wf a
   length : a.limbs.val.length ≤ k
 
-theorem LimbsWithin.of_lt {k : ℕ} {a : naturals.Natural} (h : Natural.Wf a)
+theorem LimbsWithin.of_lt {k : ℕ} {a : math.naturals.Natural} (h : Natural.Wf a)
     (hv : Natural.value a < base ^ k) : LimbsWithin k a := ⟨h, (Natural.length_iff h).mpr hv⟩
 
-theorem LimbsWithin.lt {k : ℕ} {a : naturals.Natural} (h : LimbsWithin k a) :
+theorem LimbsWithin.lt {k : ℕ} {a : math.naturals.Natural} (h : LimbsWithin k a) :
     Natural.value a < base ^ k := (Natural.length_iff h.wf).mp h.length
 
 theorem usize_large : 65536 < Usize.max := by scalar_tac
 
-theorem multiply_sized {a b : naturals.Natural} {k l : ℕ} (ha : LimbsWithin k a) (hb : LimbsWithin l b)
-    (h : k + l ≤ 65536) : naturals.multiply a b ⦃ r => LimbsWithin (k + l) r ∧
+theorem multiply_sized {a b : math.naturals.Natural} {k l : ℕ} (ha : LimbsWithin k a) (hb : LimbsWithin l b)
+    (h : k + l ≤ 65536) : math.naturals.multiply a b ⦃ r => LimbsWithin (k + l) r ∧
       Natural.value r = Natural.value a * Natural.value b ⦄ := by
   have := usize_large
   have h1 := ha.length
@@ -176,8 +176,8 @@ theorem multiply_sized {a b : naturals.Natural} {k l : ℕ} (ha : LimbsWithin k 
   rw [hv, Nat.pow_add]
   exact Nat.mul_lt_mul'' ha.lt hb.lt
 
-theorem add_sized {a b : naturals.Natural} {k : ℕ} (ha : LimbsWithin k a) (hb : LimbsWithin k b)
-    (h : k + 1 ≤ 65536) : naturals.add a b ⦃ r => LimbsWithin (k + 1) r ∧
+theorem add_sized {a b : math.naturals.Natural} {k : ℕ} (ha : LimbsWithin k a) (hb : LimbsWithin k b)
+    (h : k + 1 ≤ 65536) : math.naturals.add a b ⦃ r => LimbsWithin (k + 1) r ∧
       Natural.value r = Natural.value a + Natural.value b ⦄ := by
   have := usize_large
   have h1 := ha.length
@@ -189,16 +189,16 @@ theorem add_sized {a b : naturals.Natural} {k : ℕ} (ha : LimbsWithin k a) (hb 
   rw [hv, Nat.pow_succ, base_eq] at *
   omega
 
-theorem subtract_sized {a b : naturals.Natural} {k : ℕ} (ha : LimbsWithin k a) (hb : Natural.Wf b)
-    (h : Natural.value b ≤ Natural.value a) : naturals.subtract a b ⦃ r => LimbsWithin k r ∧
+theorem subtract_sized {a b : math.naturals.Natural} {k : ℕ} (ha : LimbsWithin k a) (hb : Natural.Wf b)
+    (h : Natural.value b ≤ Natural.value a) : math.naturals.subtract a b ⦃ r => LimbsWithin k r ∧
       Natural.value r = Natural.value a - Natural.value b ⦄ := by
   step as ⟨r, hr, hv⟩
   refine ⟨LimbsWithin.of_lt hr ?_, hv⟩
   have := ha.lt
   omega
 
-theorem divide_sized {a b : naturals.Natural} {k : ℕ} (ha : LimbsWithin k a) (hb : Natural.Wf b)
-    (h0 : 0 < Natural.value b) (h : k ≤ 65000) : naturals.divide a b ⦃ d =>
+theorem divide_sized {a b : math.naturals.Natural} {k : ℕ} (ha : LimbsWithin k a) (hb : Natural.Wf b)
+    (h0 : 0 < Natural.value b) (h : k ≤ 65000) : math.naturals.divide a b ⦃ d =>
       LimbsWithin k d.quotient ∧ LimbsWithin k d.remainder ∧
       Natural.value d.quotient = Natural.value a / Natural.value b ∧
       Natural.value d.remainder = Natural.value a % Natural.value b ⦄ := by
@@ -210,29 +210,29 @@ theorem divide_sized {a b : naturals.Natural} {k : ℕ} (ha : LimbsWithin k a) (
   · rw [hqv]; exact lt_of_le_of_lt (Nat.div_le_self _ _) h2
   · rw [hrv]; exact lt_of_le_of_lt (Nat.mod_le _ _) h2
 
-theorem Operand.numerator {a : rationals.Rational} (h : Operand a) : LimbsWithin 1024 a.numerator :=
+theorem Operand.numerator {a : math.rationals.Rational} (h : Operand a) : LimbsWithin 1024 a.numerator :=
   ⟨h.wf.numerator, (Natural.lt_limit h.wf.numerator).mpr (h.wf.fits_iff.mp h.fits).1⟩
 
-theorem Operand.denominator {a : rationals.Rational} (h : Operand a) :
+theorem Operand.denominator {a : math.rationals.Rational} (h : Operand a) :
     LimbsWithin 1024 a.denominator :=
   ⟨h.wf.denominator, (Natural.lt_limit h.wf.denominator).mpr (h.wf.fits_iff.mp h.fits).2⟩
 
 /-! ### Construction -/
 
 @[step]
-theorem rational_clone (a : rationals.Rational) :
-    rationals.Rational.Insts.CoreCloneClone.clone a ⦃ r => r = a ⦄ := by
-  unfold rationals.Rational.Insts.CoreCloneClone.clone
+theorem rational_clone (a : math.rationals.Rational) :
+    math.rationals.Rational.Insts.CoreCloneClone.clone a ⦃ r => r = a ⦄ := by
+  unfold math.rationals.Rational.Insts.CoreCloneClone.clone
   simp only [core.clone.impls.CloneBool.clone, lift]
   step as ⟨n, hn⟩
   step as ⟨d, hd⟩
   rw [hn, hd]
 
-theorem lowest_spec (s : Bool) {n d : naturals.Natural} (hn : Natural.Wf n) (hd : Natural.Wf d)
+theorem lowest_spec (s : Bool) {n d : math.naturals.Natural} (hn : Natural.Wf n) (hd : Natural.Wf d)
     (h0 : 0 < Natural.value d) (hc : Nat.Coprime (Natural.value n) (Natural.value d)) :
-    rationals.lowest s n d ⦃ r => Rational.Wf r ∧
+    math.rationals.lowest s n d ⦃ r => Rational.Wf r ∧
       Rational.value r = signed s ((Natural.value n : ℚ) / Natural.value d) ⦄ := by
-  unfold rationals.lowest
+  unfold math.rationals.lowest
   step as ⟨b, hb⟩
   split_ifs with h
   · have hz := hb.mp h
@@ -242,11 +242,11 @@ theorem lowest_spec (s : Bool) {n d : naturals.Natural} (hn : Natural.Wf n) (hd 
   · simp only [spec_ok]
     exact ⟨⟨hn, hd, h0, hc, fun _ hz => h (hb.mpr hz)⟩, rfl⟩
 
-theorem ratio_spec (s : Bool) {n d : naturals.Natural} {k : ℕ} (hn : LimbsWithin k n) (hd : LimbsWithin k d)
+theorem ratio_spec (s : Bool) {n d : math.naturals.Natural} {k : ℕ} (hn : LimbsWithin k n) (hd : LimbsWithin k d)
     (h0 : 0 < Natural.value d) (hk : k ≤ 65000) :
-    rationals.ratio s n d ⦃ r => Rational.Wf r ∧
+    math.rationals.ratio s n d ⦃ r => Rational.Wf r ∧
       Rational.value r = signed s ((Natural.value n : ℚ) / Natural.value d) ⦄ := by
-  unfold rationals.ratio
+  unfold math.rationals.ratio
   have := usize_large
   have h1 := hn.length
   have h2 := hd.length
@@ -273,17 +273,17 @@ theorem ratio_spec (s : Bool) {n d : naturals.Natural} {k : ℕ} (hn : LimbsWith
     exact hl
 
 @[step]
-theorem whole_spec (s : Bool) {n : naturals.Natural} (hn : Natural.Wf n) :
-    rationals.whole s n ⦃ r => Rational.Wf r ∧
+theorem whole_spec (s : Bool) {n : math.naturals.Natural} (hn : Natural.Wf n) :
+    math.rationals.whole s n ⦃ r => Rational.Wf r ∧
       Rational.value r = signed s (Natural.value n : ℚ) ⦄ := by
-  unfold rationals.whole
+  unfold math.rationals.whole
   step as ⟨o, ho, hov⟩
   have hl := lowest_spec s hn ho (by omega) (by rw [hov]; exact Nat.coprime_one_right _)
   rw [hov] at hl
   simpa using hl
 
-theorem whole_operand (s : Bool) {n : naturals.Natural} (hn : Natural.Wf n)
-    (hl : Natural.value n < limit) : rationals.whole s n ⦃ r => Operand r ∧
+theorem whole_operand (s : Bool) {n : math.naturals.Natural} (hn : Natural.Wf n)
+    (hl : Natural.value n < limit) : math.rationals.whole s n ⦃ r => Operand r ∧
       Rational.value r = signed s (Natural.value n : ℚ) ⦄ := by
   step with whole_spec s hn as ⟨r, hr, hrv⟩
   have hf := fits_signed s Nat.one_pos (Nat.coprime_one_right (Natural.value n))
@@ -291,23 +291,23 @@ theorem whole_operand (s : Bool) {n : naturals.Natural} (hn : Natural.Wf n)
   exact ⟨⟨hr, by rw [hrv, hf]; exact ⟨hl, one_lt_limit⟩⟩, hrv⟩
 
 @[step]
-theorem zero_rational_spec : rationals.zero ⦃ r => Operand r ∧ Rational.value r = 0 ⦄ := by
-  unfold rationals.zero
+theorem zero_rational_spec : math.rationals.zero ⦃ r => Operand r ∧ Rational.value r = 0 ⦄ := by
+  unfold math.rationals.zero
   step as ⟨z, hz, hzv⟩
   step with whole_operand false hz (by rw [hzv]; exact Nat.zero_lt_of_lt one_lt_limit)
     as ⟨r, hr, hrv⟩
   exact ⟨hr, by rw [hrv, hzv]; simp⟩
 
 @[step]
-theorem one_rational_spec : rationals.one ⦃ r => Operand r ∧ Rational.value r = 1 ⦄ := by
-  unfold rationals.one
+theorem one_rational_spec : math.rationals.one ⦃ r => Operand r ∧ Rational.value r = 1 ⦄ := by
+  unfold math.rationals.one
   step as ⟨z, hz, hzv⟩
   step with whole_operand false hz (by rw [hzv]; exact one_lt_limit) as ⟨r, hr, hrv⟩
   exact ⟨hr, by rw [hrv, hzv]; simp⟩
 
 @[step]
-theorem magnitude_spec (x : I64) : rationals.magnitude x ⦃ r => r.val = x.val.natAbs ⦄ := by
-  unfold rationals.magnitude
+theorem magnitude_spec (x : I64) : math.rationals.magnitude x ⦃ r => r.val = x.val.natAbs ⦄ := by
+  unfold math.rationals.magnitude
   split_ifs with h
   · step as ⟨y, hy⟩
     step as ⟨z, hz⟩
@@ -324,9 +324,9 @@ theorem magnitude_spec (x : I64) : rationals.magnitude x ⦃ r => r.val = x.val.
     rw [IScalar.hcast_val_eq, Int.emod_eq_of_lt] <;> scalar_tac
 
 @[step]
-theorem from_i64_spec (x : I64) : rationals.from_i64 x ⦃ r => Operand r ∧
+theorem from_i64_spec (x : I64) : math.rationals.from_i64 x ⦃ r => Operand r ∧
     Rational.value r = x.val ⦄ := by
-  unfold rationals.from_i64
+  unfold math.rationals.from_i64
   step as ⟨m, hm⟩
   step as ⟨n, hn, hnv⟩
   have hl : Natural.value n < limit := by
@@ -350,9 +350,9 @@ theorem from_i64_spec (x : I64) : rationals.from_i64 x ⦃ r => Operand r ∧
 /-! ### The limit -/
 
 @[step]
-theorem fits_spec {a : rationals.Rational} (ha : Rational.Wf a) :
-    rationals.fits a ⦃ r => r = true ↔ InLimit (Rational.value a) ⦄ := by
-  unfold rationals.fits
+theorem fits_spec {a : math.rationals.Rational} (ha : Rational.Wf a) :
+    math.rationals.fits a ⦃ r => r = true ↔ InLimit (Rational.value a) ⦄ := by
+  unfold math.rationals.fits
   rw [ha.fits_iff]
   step with within_natural_spec ha.numerator as ⟨b, hb⟩
   split_ifs with h
@@ -364,19 +364,19 @@ theorem fits_spec {a : rationals.Rational} (ha : Rational.Wf a) :
 
 /-- `within` gives a number exactly when its numerator and its denominator, in lowest terms,
 have at most 32768 bits. -/
-theorem within_spec {a : rationals.Rational} (ha : Rational.Wf a) :
-    rationals.within a ⦃ e => (e = .Value a ↔ InLimit (Rational.value a)) ∧
+theorem within_spec {a : math.rationals.Rational} (ha : Rational.Wf a) :
+    math.rationals.within a ⦃ e => (e = .Value a ↔ InLimit (Rational.value a)) ∧
       (e = .TooLarge ↔ ¬ InLimit (Rational.value a)) ⦄ := by
-  unfold rationals.within
+  unfold math.rationals.within
   step with fits_spec ha as ⟨b, hb⟩
   split_ifs with h
   · simp [hb.mp h]
   · have : ¬ InLimit (Rational.value a) := fun hf => h (hb.mpr hf)
     simp [this]
 
-theorem within_exactly {a : rationals.Rational} (ha : Rational.Wf a) {q : ℚ}
-    (hq : Rational.value a = q) : rationals.within a ⦃ e => Exactly q e ⦄ := by
-  unfold rationals.within
+theorem within_exactly {a : math.rationals.Rational} (ha : Rational.Wf a) {q : ℚ}
+    (hq : Rational.value a = q) : math.rationals.within a ⦃ e => Exactly q e ⦄ := by
+  unfold math.rationals.within
   step with fits_spec ha as ⟨b, hb⟩
   rw [hq] at hb
   split_ifs with h
@@ -388,16 +388,16 @@ theorem within_exactly {a : rationals.Rational} (ha : Rational.Wf a) {q : ℚ}
 /-! ### Signs and order -/
 
 @[step]
-theorem is_zero_rational_spec {a : rationals.Rational} (ha : Rational.Wf a) :
-    rationals.is_zero a ⦃ r => r = true ↔ Rational.value a = 0 ⦄ := by
-  unfold rationals.is_zero
+theorem is_zero_rational_spec {a : math.rationals.Rational} (ha : Rational.Wf a) :
+    math.rationals.is_zero a ⦃ r => r = true ↔ Rational.value a = 0 ⦄ := by
+  unfold math.rationals.is_zero
   rw [ha.zero_iff]
   exact is_zero_spec ha.numerator
 
 @[step]
-theorem is_negative_spec {a : rationals.Rational} (ha : Rational.Wf a) :
-    rationals.is_negative a ⦃ r => r = true ↔ Rational.value a < 0 ⦄ := by
-  unfold rationals.is_negative
+theorem is_negative_spec {a : math.rationals.Rational} (ha : Rational.Wf a) :
+    math.rationals.is_negative a ⦃ r => r = true ↔ Rational.value a < 0 ⦄ := by
+  unfold math.rationals.is_negative
   simp only [spec_ok]
   constructor
   · exact ha.neg_of
@@ -406,7 +406,7 @@ theorem is_negative_spec {a : rationals.Rational} (ha : Rational.Wf a) :
     have := Rational.Wf.nonneg (a := a) (by simpa using hn)
     linarith
 
-theorem Rational.Wf.integer_iff {a : rationals.Rational} (ha : Rational.Wf a) :
+theorem Rational.Wf.integer_iff {a : math.rationals.Rational} (ha : Rational.Wf a) :
     Natural.value a.denominator = 1 ↔ ∃ n : ℤ, Rational.value a = n := by
   rw [← ha.den]
   constructor
@@ -417,16 +417,16 @@ theorem Rational.Wf.integer_iff {a : rationals.Rational} (ha : Rational.Wf a) :
     exact Rat.den_intCast n
 
 @[step]
-theorem is_integer_spec {a : rationals.Rational} (ha : Rational.Wf a) :
-    rationals.is_integer a ⦃ r => r = true ↔ ∃ n : ℤ, Rational.value a = n ⦄ := by
-  unfold rationals.is_integer
+theorem is_integer_spec {a : math.rationals.Rational} (ha : Rational.Wf a) :
+    math.rationals.is_integer a ⦃ r => r = true ↔ ∃ n : ℤ, Rational.value a = n ⦄ := by
+  unfold math.rationals.is_integer
   rw [← ha.integer_iff]
   exact is_one_spec ha.denominator
 
 @[step]
-theorem negate_spec {a : rationals.Rational} (ha : Rational.Wf a) :
-    rationals.negate a ⦃ r => Rational.Wf r ∧ Rational.value r = -Rational.value a ⦄ := by
-  unfold rationals.negate
+theorem negate_spec {a : math.rationals.Rational} (ha : Rational.Wf a) :
+    math.rationals.negate a ⦃ r => Rational.Wf r ∧ Rational.value r = -Rational.value a ⦄ := by
+  unfold math.rationals.negate
   step as ⟨n, hn⟩
   step as ⟨d, hd⟩
   subst hn hd
@@ -437,9 +437,9 @@ theorem negate_spec {a : rationals.Rational} (ha : Rational.Wf a) :
   cases a.negative <;> simp
 
 @[step]
-theorem absolute_spec {a : rationals.Rational} (ha : Rational.Wf a) :
-    rationals.absolute a ⦃ r => Rational.Wf r ∧ Rational.value r = |Rational.value a| ⦄ := by
-  unfold rationals.absolute
+theorem absolute_spec {a : math.rationals.Rational} (ha : Rational.Wf a) :
+    math.rationals.absolute a ⦃ r => Rational.Wf r ∧ Rational.value r = |Rational.value a| ⦄ := by
+  unfold math.rationals.absolute
   step as ⟨n, hn⟩
   step as ⟨d, hd⟩
   subst hn hd
@@ -458,21 +458,21 @@ theorem fits_abs {q : ℚ} : InLimit |q| ↔ InLimit q := by
   rcases abs_choice q with h | h <;> rw [h]
   exact fits_neg
 
-theorem negate_operand {a : rationals.Rational} (ha : Operand a) :
-    rationals.negate a ⦃ r => Operand r ∧ Rational.value r = -Rational.value a ⦄ := by
+theorem negate_operand {a : math.rationals.Rational} (ha : Operand a) :
+    math.rationals.negate a ⦃ r => Operand r ∧ Rational.value r = -Rational.value a ⦄ := by
   step with negate_spec ha.wf as ⟨r, hr, hrv⟩
   exact ⟨⟨hr, by rw [hrv, fits_neg]; exact ha.fits⟩, hrv⟩
 
-theorem absolute_operand {a : rationals.Rational} (ha : Operand a) :
-    rationals.absolute a ⦃ r => Operand r ∧ Rational.value r = |Rational.value a| ⦄ := by
+theorem absolute_operand {a : math.rationals.Rational} (ha : Operand a) :
+    math.rationals.absolute a ⦃ r => Operand r ∧ Rational.value r = |Rational.value a| ⦄ := by
   step with absolute_spec ha.wf as ⟨r, hr, hrv⟩
   exact ⟨⟨hr, by rw [hrv, fits_abs]; exact ha.fits⟩, hrv⟩
 
-theorem compare_magnitudes_spec {a b : rationals.Rational} (ha : Operand a) (hb : Operand b) :
-    rationals.compare_magnitudes a b ⦃ r => OrderOf
+theorem compare_magnitudes_spec {a b : math.rationals.Rational} (ha : Operand a) (hb : Operand b) :
+    math.rationals.compare_magnitudes a b ⦃ r => OrderOf
       ((Natural.value a.numerator : ℚ) / Natural.value a.denominator)
       ((Natural.value b.numerator : ℚ) / Natural.value b.denominator) r ⦄ := by
-  unfold rationals.compare_magnitudes
+  unfold math.rationals.compare_magnitudes
   step with multiply_sized ha.numerator hb.denominator (by omega) as ⟨n, hn, hnv⟩
   step with multiply_sized hb.numerator ha.denominator (by omega) as ⟨m, hm, hmv⟩
   step with compare_natural_spec hn.wf hm.wf as ⟨o, ho⟩
@@ -495,9 +495,9 @@ theorem compare_magnitudes_spec {a b : rationals.Rational} (ha : Operand a) (hb 
 
 /-- `compare` agrees with the order of the rational numbers. -/
 @[step]
-theorem compare_spec {a b : rationals.Rational} (ha : Operand a) (hb : Operand b) :
-    rationals.compare a b ⦃ r => OrderOf (Rational.value a) (Rational.value b) r ⦄ := by
-  unfold rationals.compare
+theorem compare_spec {a b : math.rationals.Rational} (ha : Operand a) (hb : Operand b) :
+    math.rationals.compare a b ⦃ r => OrderOf (Rational.value a) (Rational.value b) r ⦄ := by
+  unfold math.rationals.compare
   split_ifs with h1 h2 h2
   · step with compare_magnitudes_spec hb ha as ⟨o, ho⟩
     rw [Rational.value, Rational.value, h1, h2, signed_true, signed_true]
@@ -516,11 +516,11 @@ theorem compare_spec {a b : rationals.Rational} (ha : Operand a) (hb : Operand b
 
 /-! ### Sum, difference, product and quotient -/
 
-theorem sum_spec (s t : Bool) {a b d : naturals.Natural} {k : ℕ} (ha : LimbsWithin k a)
+theorem sum_spec (s t : Bool) {a b d : math.naturals.Natural} {k : ℕ} (ha : LimbsWithin k a)
     (hb : LimbsWithin k b) (hd : LimbsWithin k d) (h0 : 0 < Natural.value d) (hk : k ≤ 64000) :
-    rationals.sum s a t b d ⦃ r => Rational.Wf r ∧ Rational.value r =
+    math.rationals.sum s a t b d ⦃ r => Rational.Wf r ∧ Rational.value r =
       (signed s (Natural.value a) + signed t (Natural.value b)) / Natural.value d ⦄ := by
-  unfold rationals.sum
+  unfold math.rationals.sum
   have hdk : LimbsWithin (k + 1) d := ⟨hd.wf, by have := hd.length; omega⟩
   split_ifs with h
   · subst h
@@ -565,10 +565,10 @@ theorem signed_mul_signed (s t : Bool) (x y : ℚ) :
     signed s x * signed t y = signed (s != t) (x * y) := by
   cases s <;> cases t <;> simp
 
-theorem sum_signed_spec {a b : rationals.Rational} (ha : Operand a) (hb : Operand b) (t : Bool) :
-    rationals.sum_signed a b t ⦃ e => Exactly (Rational.value a +
+theorem sum_signed_spec {a b : math.rationals.Rational} (ha : Operand a) (hb : Operand b) (t : Bool) :
+    math.rationals.sum_signed a b t ⦃ e => Exactly (Rational.value a +
       signed t ((Natural.value b.numerator : ℚ) / Natural.value b.denominator)) e ⦄ := by
-  unfold rationals.sum_signed
+  unfold math.rationals.sum_signed
   step with multiply_sized ha.numerator hb.denominator (by omega) as ⟨n, hn, hnv⟩
   step with multiply_sized hb.numerator ha.denominator (by omega) as ⟨m, hm, hmv⟩
   step with multiply_sized ha.denominator hb.denominator (by omega) as ⟨d, hd, hdv⟩
@@ -583,15 +583,15 @@ theorem sum_signed_spec {a b : rationals.Rational} (ha : Operand a) (hb : Operan
 
 /-- `add` gives the exact sum, or that it is beyond the limit. -/
 @[step]
-theorem add_spec {a b : rationals.Rational} (ha : Operand a) (hb : Operand b) :
-    rationals.add a b ⦃ e => Exactly (Rational.value a + Rational.value b) e ⦄ :=
+theorem add_spec {a b : math.rationals.Rational} (ha : Operand a) (hb : Operand b) :
+    math.rationals.add a b ⦃ e => Exactly (Rational.value a + Rational.value b) e ⦄ :=
   sum_signed_spec ha hb b.negative
 
 /-- `subtract` gives the exact difference, or that it is beyond the limit. -/
 @[step]
-theorem subtract_spec {a b : rationals.Rational} (ha : Operand a) (hb : Operand b) :
-    rationals.subtract a b ⦃ e => Exactly (Rational.value a - Rational.value b) e ⦄ := by
-  unfold rationals.subtract
+theorem subtract_spec {a b : math.rationals.Rational} (ha : Operand a) (hb : Operand b) :
+    math.rationals.subtract a b ⦃ e => Exactly (Rational.value a - Rational.value b) e ⦄ := by
+  unfold math.rationals.subtract
   have h := sum_signed_spec ha hb (decide (¬ b.negative = true))
   have he : signed (decide (¬ b.negative = true))
       ((Natural.value b.numerator : ℚ) / Natural.value b.denominator) = -Rational.value b := by
@@ -602,9 +602,9 @@ theorem subtract_spec {a b : rationals.Rational} (ha : Operand a) (hb : Operand 
 
 /-- `multiply` gives the exact product, or that it is beyond the limit. -/
 @[step]
-theorem multiply_spec {a b : rationals.Rational} (ha : Operand a) (hb : Operand b) :
-    rationals.multiply a b ⦃ e => Exactly (Rational.value a * Rational.value b) e ⦄ := by
-  unfold rationals.multiply
+theorem multiply_spec {a b : math.rationals.Rational} (ha : Operand a) (hb : Operand b) :
+    math.rationals.multiply a b ⦃ e => Exactly (Rational.value a * Rational.value b) e ⦄ := by
+  unfold math.rationals.multiply
   step with multiply_sized ha.numerator hb.numerator (by omega) as ⟨n, hn, hnv⟩
   step with multiply_sized ha.denominator hb.denominator (by omega) as ⟨d, hd, hdv⟩
   have h0 : 0 < Natural.value d := by rw [hdv]; exact Nat.mul_pos ha.wf.pos hb.wf.pos
@@ -616,10 +616,10 @@ theorem multiply_spec {a b : rationals.Rational} (ha : Operand a) (hb : Operand 
 
 /-- `divide` gives the exact quotient, or that it is beyond the limit. -/
 @[step]
-theorem divide_spec {a b : rationals.Rational} (ha : Operand a) (hb : Operand b)
+theorem divide_spec {a b : math.rationals.Rational} (ha : Operand a) (hb : Operand b)
     (hz : Rational.value b ≠ 0) :
-    rationals.divide a b ⦃ e => Exactly (Rational.value a / Rational.value b) e ⦄ := by
-  unfold rationals.divide
+    math.rationals.divide a b ⦃ e => Exactly (Rational.value a / Rational.value b) e ⦄ := by
+  unfold math.rationals.divide
   have hbn : 0 < Natural.value b.numerator :=
     Nat.pos_of_ne_zero fun h => hz (hb.wf.zero_iff.mpr h)
   step with multiply_sized ha.numerator hb.denominator (by omega) as ⟨n, hn, hnv⟩
@@ -642,20 +642,20 @@ theorem roundAway_nonneg {q : ℚ} (h : 0 ≤ q) : roundAway q = ⌊q + 1 / 2⌋
 theorem roundAway_neg {q : ℚ} (h : ¬ 0 ≤ q) : roundAway q = ⌈q - 1 / 2⌉ := ite_eq_right h
 
 /-- A number rounded to an integer. -/
-def roundBy : rationals.Rounding → ℚ → ℤ
+def roundBy : math.rationals.Rounding → ℚ → ℤ
   | .Down, q => ⌊q⌋
   | .Up, q => ⌈q⌉
   | .Nearest, q => roundAway q
 
 /-- Whether a quotient of natural numbers with a sign is rounded away from zero. -/
-def Away (r : rationals.Rounding) (s : Bool) (rest b : ℕ) : Prop :=
+def Away (r : math.rationals.Rounding) (s : Bool) (rest b : ℕ) : Prop :=
   match r with
   | .Down => s = true ∧ rest ≠ 0
   | .Up => s = false ∧ rest ≠ 0
   | .Nearest => b ≤ 2 * rest
 
 /-- Rounding a quotient of natural numbers by its remainder. -/
-theorem round_quotient (r : rationals.Rounding) (s : Bool) {a b k : ℕ} (hb : 0 < b)
+theorem round_quotient (r : math.rationals.Rounding) (s : Bool) {a b k : ℕ} (hb : 0 < b)
     (hk : (Away r s (a % b) b ∧ k = a / b + 1) ∨ (¬ Away r s (a % b) b ∧ k = a / b)) :
     signed s k = roundBy r (signed s ((a : ℚ) / b)) := by
   have hbq : (0 : ℚ) < b := by exact_mod_cast hb
@@ -754,10 +754,10 @@ theorem round_quotient (r : rationals.Rounding) (s : Bool) {a b k : ℕ} (hb : 0
   obtain ⟨z, h1, h2⟩ := key
   rw [h1, h2]
 
-theorem at_least_half_spec {r b : naturals.Natural} {k : ℕ} (hr : LimbsWithin k r) (hb : Natural.Wf b)
-    (hk : k ≤ 65000) : rationals.at_least_half r b ⦃ c => c = true ↔
+theorem at_least_half_spec {r b : math.naturals.Natural} {k : ℕ} (hr : LimbsWithin k r) (hb : Natural.Wf b)
+    (hk : k ≤ 65000) : math.rationals.at_least_half r b ⦃ c => c = true ↔
       Natural.value b ≤ 2 * Natural.value r ⦄ := by
-  unfold rationals.at_least_half
+  unfold math.rationals.at_least_half
   have := usize_large
   have := hr.length
   step as ⟨d, hd, hdv⟩
@@ -768,11 +768,11 @@ theorem at_least_half_spec {r b : naturals.Natural} {k : ℕ} (hr : LimbsWithin 
   | Equal => simp only [OrderOf] at ho; simp; omega
   | Greater => simp only [OrderOf] at ho; simp; omega
 
-theorem goes_away_spec (m : rationals.Rounding) (s : Bool) {r b : naturals.Natural} {k : ℕ}
+theorem goes_away_spec (m : math.rationals.Rounding) (s : Bool) {r b : math.naturals.Natural} {k : ℕ}
     (hr : LimbsWithin k r) (hb : Natural.Wf b) (hk : k ≤ 65000) :
-    rationals.goes_away m s r b ⦃ c => c = true ↔
+    math.rationals.goes_away m s r b ⦃ c => c = true ↔
       Away m s (Natural.value r) (Natural.value b) ⦄ := by
-  unfold rationals.goes_away
+  unfold math.rationals.goes_away
   cases m with
   | Down =>
     simp only
@@ -792,13 +792,13 @@ theorem goes_away_spec (m : rationals.Rounding) (s : Bool) {r b : naturals.Natur
       simp [Away, ← hz]
   | Nearest => exact at_least_half_spec hr hb hk
 
-theorem rounded_spec (m : rationals.Rounding) (s : Bool) {a b : naturals.Natural} {k : ℕ}
+theorem rounded_spec (m : math.rationals.Rounding) (s : Bool) {a b : math.naturals.Natural} {k : ℕ}
     (ha : LimbsWithin k a) (hb : Natural.Wf b) (h0 : 0 < Natural.value b) (hk : k ≤ 64000) :
-    rationals.rounded m s a b ⦃ r => LimbsWithin (k + 1) r ∧
+    math.rationals.rounded m s a b ⦃ r => LimbsWithin (k + 1) r ∧
       signed s (Natural.value r) =
         roundBy m (signed s ((Natural.value a : ℚ) / Natural.value b)) ∧
       Natural.value r ≤ Natural.value a ⦄ := by
-  unfold rationals.rounded rationals.away
+  unfold math.rationals.rounded math.rationals.away
   have hu := usize_large
   step with divide_sized ha hb h0 (by omega) as ⟨d, hq, hr, hqv, hrv⟩
   step with goes_away_spec m s hr hb (by omega) as ⟨c, hc⟩
@@ -849,11 +849,11 @@ theorem rounded_spec (m : rationals.Rounding) (s : Bool) {a b : naturals.Natural
     refine ⟨⟨hq.wf, by have := hq.length; omega⟩,
       round_quotient m s h0 (.inr ⟨fun hx => h (hc.mpr hx), hqv⟩), by omega⟩
 
-theorem round_to_spec (m : rationals.Rounding) {a s : rationals.Rational} (ha : Operand a)
+theorem round_to_spec (m : math.rationals.Rounding) {a s : math.rationals.Rational} (ha : Operand a)
     (hs : Operand s) (h0 : 0 < Rational.value s) :
-    rationals.round_to m a s ⦃ e => Exactly
+    math.rationals.round_to m a s ⦃ e => Exactly
       (roundBy m (Rational.value a / Rational.value s) * Rational.value s) e ⦄ := by
-  unfold rationals.round_to
+  unfold math.rationals.round_to
   have hsn : 0 < Natural.value s.numerator :=
     Nat.pos_of_ne_zero fun h => h0.ne' (hs.wf.zero_iff.mpr h)
   have hneg : s.negative = false := by
@@ -885,30 +885,30 @@ theorem round_to_spec (m : rationals.Rounding) {a s : rationals.Rational} (ha : 
 /-- `round` gives the exact multiple of the step, an exact half away from zero, or that it is
 beyond the limit. -/
 @[step]
-theorem round_spec {a s : rationals.Rational} (ha : Operand a) (hs : Operand s)
-    (h0 : 0 < Rational.value s) : rationals.round a s ⦃ e => Exactly
+theorem round_spec {a s : math.rationals.Rational} (ha : Operand a) (hs : Operand s)
+    (h0 : 0 < Rational.value s) : math.rationals.round a s ⦃ e => Exactly
       (roundAway (Rational.value a / Rational.value s) * Rational.value s) e ⦄ :=
   round_to_spec .Nearest ha hs h0
 
 /-- `floor` gives the exact multiple of the step, or that it is beyond the limit. -/
 @[step]
-theorem floor_spec {a s : rationals.Rational} (ha : Operand a) (hs : Operand s)
-    (h0 : 0 < Rational.value s) : rationals.floor a s ⦃ e => Exactly
+theorem floor_spec {a s : math.rationals.Rational} (ha : Operand a) (hs : Operand s)
+    (h0 : 0 < Rational.value s) : math.rationals.floor a s ⦃ e => Exactly
       (⌊Rational.value a / Rational.value s⌋ * Rational.value s) e ⦄ :=
   round_to_spec .Down ha hs h0
 
 /-- `ceiling` gives the exact multiple of the step, or that it is beyond the limit. -/
 @[step]
-theorem ceiling_spec {a s : rationals.Rational} (ha : Operand a) (hs : Operand s)
-    (h0 : 0 < Rational.value s) : rationals.ceiling a s ⦃ e => Exactly
+theorem ceiling_spec {a s : math.rationals.Rational} (ha : Operand a) (hs : Operand s)
+    (h0 : 0 < Rational.value s) : math.rationals.ceiling a s ⦃ e => Exactly
       (⌈Rational.value a / Rational.value s⌉ * Rational.value s) e ⦄ :=
   round_to_spec .Up ha hs h0
 
 /-- `floor_integer` gives the exact floor, which is within the limit. -/
 @[step]
-theorem floor_integer_spec {a : rationals.Rational} (ha : Operand a) :
-    rationals.floor_integer a ⦃ r => Operand r ∧ Rational.value r = ⌊Rational.value a⌋ ⦄ := by
-  unfold rationals.floor_integer
+theorem floor_integer_spec {a : math.rationals.Rational} (ha : Operand a) :
+    math.rationals.floor_integer a ⦃ r => Operand r ∧ Rational.value r = ⌊Rational.value a⌋ ⦄ := by
+  unfold math.rationals.floor_integer
   step with rounded_spec .Down a.negative ha.numerator ha.wf.denominator ha.wf.pos (by omega)
     as ⟨q, hq, hqv, hle⟩
   have h1 := (ha.wf.fits_iff.mp ha.fits).1
@@ -917,12 +917,12 @@ theorem floor_integer_spec {a : rationals.Rational} (ha : Operand a) :
 
 /-! ### Modulo -/
 
-theorem floored_spec (same : Bool) {r d : naturals.Natural} {k : ℕ} (hr : LimbsWithin k r)
+theorem floored_spec (same : Bool) {r d : math.naturals.Natural} {k : ℕ} (hr : LimbsWithin k r)
     (hd : LimbsWithin k d) (hlt : Natural.value r < Natural.value d) :
-    rationals.floored same r d ⦃ x => LimbsWithin k x ∧ Natural.value x =
+    math.rationals.floored same r d ⦃ x => LimbsWithin k x ∧ Natural.value x =
       if same = true ∨ Natural.value r = 0 then Natural.value r
         else Natural.value d - Natural.value r ⦄ := by
-  unfold rationals.floored
+  unfold math.rationals.floored
   split_ifs with h1 h2 h2
   · simp only [spec_ok, and_true]; exact hr
   · exact absurd (.inl h1) h2
@@ -938,10 +938,10 @@ theorem floored_spec (same : Bool) {r d : naturals.Natural} {k : ℕ} (hr : Limb
 
 /-- `modulo` gives exactly `a - b * ⌊a / b⌋`, or that it is beyond the limit. -/
 @[step]
-theorem modulo_spec {a b : rationals.Rational} (ha : Operand a) (hb : Operand b)
-    (hz : Rational.value b ≠ 0) : rationals.modulo a b ⦃ e => Exactly
+theorem modulo_spec {a b : math.rationals.Rational} (ha : Operand a) (hb : Operand b)
+    (hz : Rational.value b ≠ 0) : math.rationals.modulo a b ⦃ e => Exactly
       (Rational.value a - Rational.value b * ⌊Rational.value a / Rational.value b⌋) e ⦄ := by
-  unfold rationals.modulo
+  unfold math.rationals.modulo
   have hbn : 0 < Natural.value b.numerator :=
     Nat.pos_of_ne_zero fun h => hz (hb.wf.zero_iff.mpr h)
   step with multiply_sized hb.numerator ha.denominator (by omega) as ⟨d, hd, hdv⟩
@@ -1022,20 +1022,20 @@ theorem signed_pow (s : Bool) (x : ℚ) (k : ℕ) :
     · rw [h.neg_pow, decide_eq_false (by rw [Nat.even_iff.mp h]; decide), signed_false]
     · rw [h.neg_pow, decide_eq_true (Nat.odd_iff.mp h), signed_true]
 
-theorem power_is_negative_spec {a : rationals.Rational} (e : rationals.Rational) :
-    rationals.power_is_negative a e ⦃ r =>
+theorem power_is_negative_spec {a : math.rationals.Rational} (e : math.rationals.Rational) :
+    math.rationals.power_is_negative a e ⦃ r =>
       r = (a.negative && decide (Natural.value e.numerator % 2 = 1)) ⦄ := by
-  unfold rationals.power_is_negative
+  unfold math.rationals.power_is_negative
   split_ifs with h
   · step as ⟨b, hb⟩
     have hb : b = true ↔ Natural.value e.numerator % 2 = 1 := by simpa using hb
     rw [h, Bool.true_and, Bool.eq_iff_iff, hb, decide_eq_true_eq]
   · simp [h]
 
-theorem power_of_spec (s : Bool) {n d : ℕ} {a b : Option naturals.Natural} (ha : Limited n a)
+theorem power_of_spec (s : Bool) {n d : ℕ} {a b : Option math.naturals.Natural} (ha : Limited n a)
     (hb : Limited d b) (hd : 0 < d) (h : Nat.Coprime n d) :
-    rationals.power_of s a b ⦃ e => Exactly (signed s ((n : ℚ) / d)) e ⦄ := by
-  unfold rationals.power_of
+    math.rationals.power_of s a b ⦃ e => Exactly (signed s ((n : ℚ) / d)) e ⦄ := by
+  unfold math.rationals.power_of
   have hf := fits_signed s hd h
   cases a with
   | none =>
@@ -1059,10 +1059,10 @@ theorem power_of_spec (s : Bool) {n d : ℕ} {a b : Option naturals.Natural} (ha
 
 /-- `power` gives the exact power, or that it is beyond the limit. -/
 @[step]
-theorem power_spec {a e : rationals.Rational} (ha : Operand a) (he : Operand e) {k : ℤ}
+theorem power_spec {a e : math.rationals.Rational} (ha : Operand a) (he : Operand e) {k : ℤ}
     (hk : Rational.value e = k) (hz : Rational.value a ≠ 0 ∨ 0 ≤ k) :
-    rationals.power a e ⦃ x => Exactly (Rational.value a ^ k) x ⦄ := by
-  unfold rationals.power
+    math.rationals.power a e ⦃ x => Exactly (Rational.value a ^ k) x ⦄ := by
+  unfold math.rationals.power
   have haf := ha.wf.fits_iff.mp ha.fits
   have hef := he.wf.fits_iff.mp he.fits
   step with power_natural_spec ha.wf.numerator he.wf.numerator haf.1 hef.1 as ⟨u, hu⟩

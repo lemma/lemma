@@ -7,10 +7,10 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-open answers programs planning tables walks choices evaluation Specification
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout evaluation.table evaluation.walks evaluation.choices evaluation evaluation.steps evaluation.rules evaluation.parameters evaluation.elements evaluation.quantities evaluation.machine Specification
 
-variable {plan : Plan} {request : Request} {owners : List intake.Owner} {pending : List Place}
-  {t : tables.Table} {place : Place} {frame : Frame} {node : Node} {state : State}
+variable {plan : Plan} {request : Request} {owners : List evaluation.intake.Owner} {pending : List Place}
+  {t : evaluation.table.Table} {place : Place} {frame : Frame} {node : Node} {state : State}
   {d x : Usize} {definition : Definition} {parameter : Parameter} {scope : Scope}
 
 /-! ## Checks as operands -/
@@ -94,20 +94,20 @@ theorem checks_demand (pl : Place) (b : Bool) : ∀ (ops : List Reading) (cs : L
 /-! ## The functions -/
 
 /-- 10.2: the analysis of the checks of a value. -/
-theorem checks_analysis_spec {U : Universe} {xs : List Analysis} {s : analyses.Strict}
+theorem checks_analysis_spec {U : Universe} {xs : List Analysis} {s : evaluation.analyses.Strict}
     (hxs : Stricts U xs s) (v : Value)
     (hread : readUntil Reading.Definitive (xs.map reading) = xs.map reading) :
-    evaluation.checks_analysis s (.Value v) ⦃ a => Wf U a ∧
+    evaluation.parameters.checks_analysis s (.Value v) ⦃ a => Wf U a ∧
       ((∃ r, a.outcome = .Veto r) ∨ a.outcome = .Value v) ∧
       reading a = strict (xs.map reading) (fun _ => .value (val v)) ⦄ := by
   classical
-  unfold evaluation.checks_analysis
+  unfold evaluation.parameters.checks_analysis
   have h := hxs.state
   obtain ⟨hv1, hv2, hv3⟩ := strict_veto h (fun _ => .value (val v))
-  have hout : evaluation.refined_outcome s.hard s.missing s.keys (.Value v) ⦃ o => WfOutcome U o ∧
+  have hout : evaluation.parameters.refined_outcome s.hard s.missing s.keys (.Value v) ⦃ o => WfOutcome U o ∧
       ((∃ r, o = .Veto r) ∨ o = .Value v) ∧ out o =
         strictOut (xs.map reading) (fun _ => .value (val v)) ⦄ := by
-    unfold evaluation.refined_outcome
+    unfold evaluation.parameters.refined_outcome
     cases hs : s.hard with
     | some r =>
       obtain ⟨h1, h2⟩ := hv1 r hs
@@ -133,10 +133,10 @@ theorem checks_analysis_spec {U : Universe} {xs : List Analysis} {s : analyses.S
   rw [ha, hoe, h.openKeys, hAe, strict, hread]
 
 /-- What a parameter is before its predicates, and what the rules say of it. -/
-structure RawOk (plan : Plan) (request : Request) (t : tables.Table) (place : Place) (frame : Frame)
-    (x : Usize) (parameter : Parameter) (r : evaluation.Raw) : Prop where
+structure RawOk (plan : Plan) (request : Request) (t : evaluation.table.Table) (place : Place) (frame : Frame)
+    (x : Usize) (parameter : Parameter) (r : evaluation.parameters.Raw) : Prop where
   wf : Wf (placesOf plan.program t.frames.val) r.analysis
-  typed : OutcomeIs plan.program t.frames.val (rawKey parameter frame place) r.analysis.outcome
+  typed : OutcomeIs plan.program t.frames.val (rawKey plan.program parameter frame place) r.analysis.outcome
     parameter.declared
   short : r.reads.val.length ≤ 1
   reads : ∃ places, Reads t.entries.val r.reads.val places ∧ ∀ α, Agree t.entries.val α →
@@ -146,7 +146,7 @@ structure RawOk (plan : Plan) (request : Request) (t : tables.Table) (place : Pl
 /-- A value before the predicates is a value of the place. -/
 theorem RawOk.value
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
-    (ht : node.term = .Parameter x) {r : evaluation.Raw}
+    (ht : node.term = .Parameter x) {r : evaluation.parameters.Raw}
     (hr : RawOk plan request t place frame x parameter r) :
     OutcomeIs plan.program t.frames.val (keyAt plan.program t.frames.val place) r.analysis.outcome
       node.ty :=
@@ -155,10 +155,10 @@ theorem RawOk.value
 theorem unrefined_spec
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
     (ht : node.term = .Parameter x)
-    {r : evaluation.Raw} (hr : RawOk plan request t place frame x parameter r)
+    {r : evaluation.parameters.Raw} (hr : RawOk plan request t place frame x parameter r)
     (hno : (∀ v, r.analysis.outcome ≠ .Value v) ∨ parameter.predicates.val = []) :
-    evaluation.unrefined r ⦃ s => StepOk plan request t place node state s ⦄ := by
-  unfold evaluation.unrefined
+    evaluation.parameters.unrefined r ⦃ s => StepOk plan request t place node state s ⦄ := by
+  unfold evaluation.parameters.unrefined
   simp only [spec_ok]
   obtain ⟨places, hrd, hα⟩ := hr.reads
   refine ⟨hr.wf, hr.value h ht, places, hrd, fun α ha => ?_⟩
@@ -175,17 +175,17 @@ theorem unrefined_spec
 theorem conclude_checks_spec
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
     (ht : node.term = .Parameter x)
-    {r : evaluation.Raw} (hr : RawOk plan request t place frame x parameter r) {v : Value}
+    {r : evaluation.parameters.Raw} (hr : RawOk plan request t place frame x parameter r) {v : Value}
     (hv : r.analysis.outcome = .Value v) {k : Usize}
     (hk : IsPredicate t.frames.val k place parameter.scope (val v))
     (hne : parameter.predicates.val ≠ []) {w : Walk}
     (hw : WalkAt .Checks t.entries.val
       (parameter.predicates.val.map fun c => ⟨k, c.condition⟩) w)
     (hend : w.reads.val.length = parameter.predicates.val.length ∨ w.stopped = true) :
-    evaluation.conclude_checks t (alloc.vec.Vec.deref parameter.predicates) place r
+    evaluation.parameters.conclude_checks t (alloc.vec.Vec.deref parameter.predicates) place r
       (alloc.vec.Vec.deref w.reads) ⦃ c =>
         StepOk plan request t place node state (.Done c) ⦄ := by
-  unfold evaluation.conclude_checks
+  unfold evaluation.parameters.conclude_checks
   have hok := h.at_.ok
   have hin := hw.inRange
   have hin' : InRange (alloc.vec.Vec.deref t.entries).val (alloc.vec.Vec.deref w.reads).val := by
@@ -286,7 +286,7 @@ theorem conclude_checks_spec
       rw [hdem]
 
 /-- The outcome of a value that is read is the value. -/
-theorem raw_value {r : evaluation.Raw} (hr : RawOk plan request t place frame x parameter r)
+theorem raw_value {r : evaluation.parameters.Raw} (hr : RawOk plan request t place frame x parameter r)
     {v : Value} (hv : r.analysis.outcome = .Value v) :
     ∀ α, Agree t.entries.val α →
       (Specification.raw plan.program request α frame parameter place x).reading.outcome =
@@ -318,7 +318,7 @@ theorem predicate_once {p : Program} {frames : List Frame} (h : FrameTree p requ
 theorem checks_needs
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
     (ht : node.term = .Parameter x)
-    {r : evaluation.Raw} (hr : RawOk plan request t place frame x parameter r) {v : Value}
+    {r : evaluation.parameters.Raw} (hr : RawOk plan request t place frame x parameter r) {v : Value}
     (hv : r.analysis.outcome = .Value v) {k : Usize} (hne : parameter.predicates.val ≠ [])
     (hk : IsPredicate t.frames.val k place parameter.scope (val v)) {pl : Place}
     (hn : WalkNeeds .Checks t.entries.val
@@ -370,14 +370,14 @@ theorem source_needs
 theorem check_predicates_spec
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
     (ht : node.term = .Parameter x)
-    {r : evaluation.Raw} (hr : RawOk plan request t place frame x parameter r) {v : Value}
+    {r : evaluation.parameters.Raw} (hr : RawOk plan request t place frame x parameter r) {v : Value}
     (hv : r.analysis.outcome = .Value v) {ref : Refining}
     (hst : StateOk plan.program request t.frames.val t.entries.val place node (.Refining ref)) :
-    evaluation.check_predicates plan.layout t (alloc.vec.Vec.deref parameter.predicates) place r ref
+    evaluation.parameters.check_predicates plan.layout t (alloc.vec.Vec.deref parameter.predicates) place r ref
       ⦃ s => StepOk plan request t place node (.Refining ref) s ⦄ := by
-  unfold evaluation.check_predicates
+  unfold evaluation.parameters.check_predicates
   obtain ⟨-, -, -, -, -, hcs⟩ := h.scoped
-  obtain ⟨-, -, -, hbelow⟩ := h.ranked ht
+  obtain ⟨-, -, hbelow⟩ := h.ranked ht
   -- the state
   obtain ⟨x', hx', hat⟩ := hst
   rw [ht] at hx'
@@ -404,7 +404,7 @@ theorem check_predicates_spec
         (keyAt plan.program t.frames.val place) := by
     intro pl hpl
     obtain ⟨c, hcm, rfl⟩ := List.mem_map.mp hpl
-    obtain ⟨⟨n, hn, hns, -⟩, -⟩ := hcs c hcm
+    obtain ⟨n, hn, hns, -⟩ := hcs c hcm
     obtain ⟨f, inst, hf, hg, hfs, hfi, hfo, -⟩ := hk
     have hi : f.instance = frame.instance := by
       rw [hfi]
@@ -441,11 +441,11 @@ theorem check_predicates_spec
 theorem refine_spec
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
     (ht : node.term = .Parameter x)
-    {r : evaluation.Raw} (hr : RawOk plan request t place frame x parameter r)
+    {r : evaluation.parameters.Raw} (hr : RawOk plan request t place frame x parameter r)
     (hst : StateOk plan.program request t.frames.val t.entries.val place node state) :
-    evaluation.refine plan.layout t parameter place r state ⦃ s =>
+    evaluation.parameters.refine plan.layout t parameter place r state ⦃ s =>
       StepOk plan request t place node state s ⦄ := by
-  unfold evaluation.refine
+  unfold evaluation.parameters.refine
   step as ⟨b, hb⟩
   split_ifs with hc
   · exact unrefined_spec h ht hr (.inr (by simpa [hb] using hc))
@@ -454,7 +454,7 @@ theorem refine_spec
       apply hc
       rw [hb]
       simp [he]
-    unfold evaluation.refine_outcome
+    unfold evaluation.parameters.refine_outcome
     cases ho : r.analysis.outcome with
     | Veto w =>
       exact unrefined_spec h ht hr (.inl fun v hv => by rw [ho] at hv; simp at hv)
@@ -462,7 +462,7 @@ theorem refine_spec
       simp only
       step as ⟨v', hv'⟩
       subst hv'
-      unfold evaluation.refine_value
+      unfold evaluation.parameters.refine_value
       cases state with
       | Start =>
         simp only [spec_ok]
@@ -538,9 +538,9 @@ theorem refine_term_spec
     (ht : node.term = .Parameter x) {s : Source}
     (hs : SourceOk plan request t place frame x parameter s)
     (hst : StateOk plan.program request t.frames.val t.entries.val place node state) :
-    evaluation.refine_term plan.layout t parameter place s state ⦃ r =>
+    evaluation.parameters.refine_term plan.layout t parameter place s state ⦃ r =>
       StepOk plan request t place node state r ⦄ := by
-  unfold evaluation.refine_term
+  unfold evaluation.parameters.refine_term
   have hfind := find_spec h.at_.setting h.at_.ok hs.valid
   step with hfind as ⟨o, ho⟩
   cases o with
@@ -582,10 +582,10 @@ theorem refine_term_spec
 theorem parameter_spec (h : At plan request owners pending t place frame node scope) {x : Usize}
     (ht : node.term = .Parameter x)
     (hst : StateOk plan.program request t.frames.val t.entries.val place node state) :
-    evaluation.parameter plan request t place x state ⦃ r =>
+    evaluation.parameters.parameter plan request t place x state ⦃ r =>
       StepOk plan request t place node state r ⦄ := by
   obtain ⟨d, definition, parameter, hp⟩ := at_parameter h (.inl ht)
-  unfold evaluation.parameter
+  unfold evaluation.parameters.parameter
   have hd := definition_at_spec (plan := plan) hp.at_.frameAt hp.atScope
   step with hd as ⟨d', hd'⟩
   subst hd'

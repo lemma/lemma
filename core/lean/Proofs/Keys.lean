@@ -1,13 +1,13 @@
 import Proofs.Basic
 import Specification.Core
 
-/-! Place sets (`core/src/key_sets.rs`): the union of two ascending lists. -/
+/-! Place sets (`core/src/evaluation/key_sets.rs`): the union of two ascending lists. -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-open answers Specification
+open evaluation.values evaluation.answer Specification
 
 /-- The order of keys. -/
 def Before (a b : Place) : Prop :=
@@ -33,8 +33,8 @@ theorem Ascending.nodup {l : List Place} (h : Ascending l) : l.Nodup :=
   List.Pairwise.imp (by intro a b hab he; subst he; exact Before.irrefl _ hab) h
 
 @[step]
-theorem before_spec (a b : Place) : key_sets.before a b ⦃ r => r = true ↔ Before a b ⦄ := by
-  unfold key_sets.before
+theorem before_spec (a b : Place) : evaluation.key_sets.before a b ⦃ r => r = true ↔ Before a b ⦄ := by
+  unfold evaluation.key_sets.before
   split_ifs with h h'
   · simp only [spec_ok, true_iff]
     left; scalar_tac
@@ -61,15 +61,15 @@ theorem length_le_card {l : List Place} (U : Universe) (hl : Ascending l) (h : �
 theorem key_clone (k : Place) : Place.Insts.CoreCloneClone.clone k = ok k := rfl
 
 @[step]
-theorem one_spec (k : Place) : key_sets.one k ⦃ r => r.val = [k] ⦄ := by
-  unfold key_sets.one key_sets.with
+theorem one_spec (k : Place) : evaluation.key_sets.one k ⦃ r => r.val = [k] ⦄ := by
+  unfold evaluation.key_sets.one vectors.pushed
   step*
 
 /-- How `next` chooses. -/
 @[step]
 theorem next_spec (a b : Slice Place) (i j : Usize) (hi : i.val ≤ a.length) (hj : j.val ≤ b.length)
     (h : i.val < a.length ∨ j.val < b.length) :
-    key_sets.next a b i j ⦃ r =>
+    evaluation.key_sets.next a b i j ⦃ r =>
       match r with
       | .Left => ∃ hi : i.val < a.val.length, ∀ hj : j.val < b.val.length,
           Before a.val[i.val] b.val[j.val]
@@ -77,7 +77,7 @@ theorem next_spec (a b : Slice Place) (i j : Usize) (hi : i.val ≤ a.length) (h
           Before b.val[j.val] a.val[i.val]
       | .Both => ∃ hi : i.val < a.val.length, ∃ hj : j.val < b.val.length,
           a.val[i.val] = b.val[j.val] ⦄ := by
-  unfold key_sets.next
+  unfold evaluation.key_sets.next
   step*
   refine ⟨by scalar_tac, by scalar_tac, ?_⟩
   simp_all
@@ -85,8 +85,8 @@ theorem next_spec (a b : Slice Place) (i j : Usize) (hi : i.val ≤ a.length) (h
 
 @[step]
 theorem more_spec (a b : Slice Place) (i j : Usize) :
-    key_sets.more a b i j ⦃ r => r = true ↔ i.val < a.length ∨ j.val < b.length ⦄ := by
-  unfold key_sets.more
+    evaluation.key_sets.more a b i j ⦃ r => r = true ↔ i.val < a.length ∨ j.val < b.length ⦄ := by
+  unfold evaluation.key_sets.more
   step*
 
 /-- Where the union of two lists stands. -/
@@ -184,9 +184,9 @@ structure Bounded (U : Universe) (l : List Place) : Prop where
 theorem union_loop_spec (U : Universe) (hU : U.card ≤ Usize.max) (a b : Slice Place)
     (ha : Bounded U a.val) (hb : Bounded U b.val) (all : alloc.vec.Vec Place) (i j : Usize)
     (h : Merging a.val b.val all.val i.val j.val) :
-    key_sets.union_loop a b all i j ⦃ r => Bounded U r.val ∧
+    evaluation.key_sets.union_loop a b all i j ⦃ r => Bounded U r.val ∧
       ∀ k, k ∈ r.val ↔ k ∈ a.val ∨ k ∈ b.val ⦄ := by
-  unfold key_sets.union_loop
+  unfold evaluation.key_sets.union_loop
   apply loop.spec_decr_nat
     (measure := fun (p : alloc.vec.Vec Place × Usize × Usize) =>
       (a.length - p.2.1.val) + (b.length - p.2.2.val))
@@ -208,7 +208,7 @@ theorem union_loop_spec (U : Universe) (hU : U.card ≤ Usize.max) (a b : Slice 
         · rw [List.mem_singleton.mp hx]; exact hkU)
       simp at this
       scalar_tac
-    unfold key_sets.union_loop.body
+    unfold evaluation.key_sets.union_loop.body
     step as ⟨m, hm'⟩
     split_ifs with hm
     · rw [hm'] at hm
@@ -239,9 +239,9 @@ theorem union_loop_spec (U : Universe) (hU : U.card ≤ Usize.max) (a b : Slice 
 @[step]
 theorem union_spec (U : Universe) (hU : U.card ≤ Usize.max) (a b : Slice Place)
     (ha : Bounded U a.val) (hb : Bounded U b.val) :
-    key_sets.union a b ⦃ r => Bounded U r.val ∧
+    evaluation.key_sets.union a b ⦃ r => Bounded U r.val ∧
       ∀ k, k ∈ r.val ↔ k ∈ a.val ∨ k ∈ b.val ⦄ := by
-  unfold key_sets.union
+  unfold evaluation.key_sets.union
   exact union_loop_spec U hU a b ha hb _ _ _
     ⟨by simp, by simp, by simp [Ascending], by simp, by simp, by simp⟩
 

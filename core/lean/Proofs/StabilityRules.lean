@@ -10,7 +10,7 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Stability
 
-open answers programs planning Specification Proofs
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout Specification Proofs
 
 /-! ## The place of a parameter -/
 
@@ -19,7 +19,7 @@ section
 variable {p : Program} {F F' : List Frame}
 
 /-- The places of a parameter, and of its request value, are in an instance frame. -/
-theorem parameter_site (hp : ∀ site, failing p site = none) {place : Place} {node : Node}
+theorem parameter_site (hp : Premises p) {place : Place} {node : Node}
     {f : Frame} {x : Usize} {definition : Definition}
     (hn : p.terms.val[place.term.val]? = some node) (hf : F[place.frame.val]? = some f)
     (hs : f.scope = node.scope) (ht : node.term = .Parameter x ∨ node.term = .Given x)
@@ -71,11 +71,11 @@ end
 
 section
 
-variable {p : Program} {rows : Nat} {request request' : Request} {owners' : List intake.Owner}
+variable {p : Program} {rows : Nat} {request request' : Request} {owners' : List evaluation.intake.Owner}
   {φ : Nat → Nat} {A A' : Answer}
 
 /-- The place of a request value that a request does not give is open, when it is required. -/
-theorem given_open (hp : ∀ site, failing p site = none) (h : IsAnswer p request A) {e : Entry}
+theorem given_open (hp : Premises p) (h : IsAnswer p request A) {e : Entry}
     (he : e ∈ A.entries.val) {f : Frame} {d x : Usize} {definition : Definition}
     {parameter : Parameter} (hf : A.frames.val[e.place.frame.val]? = some f)
     (hs : scopeAt p f = some (.Definition d)) (hd : p.definitions.val[d.val]? = some definition)
@@ -101,7 +101,7 @@ theorem given_open (hp : ∀ site, failing p site = none) (h : IsAnswer p reques
   simp
 
 /-- What a parameter is before its predicates. -/
-theorem raw_stable (hp : ∀ site, failing p site = none) (ho' : OwnersOk p rows request' owners')
+theorem raw_stable (hp : Premises p) (ho' : OwnersOk p rows request' owners')
     (hx : Extends p owners' φ request request') (h : Good p request A) (h' : Good p request' A')
     {place place' : Place} (hs : SamePlace A.frames.val A'.frames.val place place') {f f' : Frame}
     (hf : A.frames.val[place.frame.val]? = some f)
@@ -153,7 +153,7 @@ theorem raw_stable (hp : ∀ site, failing p site = none) (ho' : OwnersOk p rows
           (by rw [hplace]) hg hl)
 
 /-- The place of the request value of a parameter. -/
-theorem given_stable (hp : ∀ site, failing p site = none) (ho' : OwnersOk p rows request' owners')
+theorem given_stable (hp : Premises p) (ho' : OwnersOk p rows request' owners')
     (hx : Extends p owners' φ request request') (h : Good p request A) (h' : Good p request' A')
     {place place' : Place} (hs : SamePlace A.frames.val A'.frames.val place place') {node : Node}
     {f f' : Frame} (hn : p.terms.val[place.term.val]? = some node)
@@ -231,7 +231,7 @@ theorem given_stable (hp : ∀ site, failing p site = none) (ho' : OwnersOk p ro
       exact settledValue_stable (.list (same_rows hare hare' hs hlen ns.property))
 
 /-- The place of a parameter. -/
-theorem parameter_stable (hp : ∀ site, failing p site = none)
+theorem parameter_stable (hp : Premises p)
     (ho' : OwnersOk p rows request' owners') (hx : Extends p owners' φ request request')
     (h : Good p request A) (h' : Good p request' A') {place place' : Place}
     (hs : SamePlace A.frames.val A'.frames.val place place') {node : Node} {f f' : Frame}
@@ -269,7 +269,7 @@ theorem parameter_stable (hp : ∀ site, failing p site = none)
     (fun k k' v v' hv hP hP' => same_predicate hP hP' hs hv) hk
 
 /-- The rule of a term at the same place in two answers. -/
-theorem rule_stable (hp : ∀ site, failing p site = none)
+theorem rule_stable (hp : Premises p)
     (ho' : OwnersOk p rows request' owners') (hx : Extends p owners' φ request request')
     (h : Good p request A) (h' : Good p request' A') {place place' : Place}
     (hs : SamePlace A.frames.val A'.frames.val place place') {node : Node} {f f' : Frame}

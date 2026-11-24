@@ -1,15 +1,15 @@
 import Proofs.Scales
 
-/-! The rules of lists (`core/src/evaluation.rs`): literals, ends and list operators. -/
+/-! The rules of lists (`core/src/evaluation/steps.rs`): literals, ends and list operators. -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-open answers programs planning tables walks choices evaluation Specification
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout evaluation.table evaluation.walks evaluation.choices evaluation evaluation.steps evaluation.rules evaluation.parameters evaluation.elements evaluation.quantities evaluation.machine Specification
 
-variable {plan : Plan} {request : Request} {owners : List intake.Owner} {pending : List Place}
-  {t : tables.Table} {place : Place} {frame : Frame} {node : Node} {scope : Scope} {state : State}
+variable {plan : Plan} {request : Request} {owners : List evaluation.intake.Owner} {pending : List Place}
+  {t : evaluation.table.Table} {place : Place} {frame : Frame} {node : Node} {scope : Scope} {state : State}
 
 /-! ## List literals -/
 
@@ -30,9 +30,9 @@ theorem At.partElement (h : At plan request owners pending t place frame node sc
 theorem list_literal_spec (h : At plan request owners pending t place frame node scope)
     {es : alloc.vec.Vec Usize} (ht : node.term = .List es) :
     (do
-      let v ← lists.literal place.frame (alloc.vec.Vec.deref es)
-      let a ← analyses.settled (.List v)
-      evaluation.alone a) ⦃ r => StepOk plan request t place node state r ⦄ := by
+      let v ← evaluation.lists.literal place.frame (alloc.vec.Vec.deref es)
+      let a ← evaluation.analyses.settled (.List v)
+      evaluation.steps.alone a) ⦃ r => StepOk plan request t place node state r ⦄ := by
   have hty := h.typed
   simp only [Typed, ht] at hty
   obtain ⟨hl, hlen, helems⟩ := hty
@@ -41,7 +41,7 @@ theorem list_literal_spec (h : At plan request owners pending t place frame node
   rw [deref_val] at hv
   have hu := settled_spec (placesOf plan.program t.frames.val) (.List v)
   step with hu as ⟨a, ha, haw, hao⟩
-  unfold evaluation.alone
+  unfold evaluation.steps.alone
   simp only [spec_ok]
   refine ⟨haw, fun w hw => ?_, [], by simpa using Reads.nil _, fun α _ => ?_⟩
   · rw [hao] at hw
@@ -76,8 +76,8 @@ theorem conclude_list_spec (h : At plan request owners pending t place frame nod
     (hrule : ∀ α, Agree t.entries.val α → Rule plan.program request t.frames.val α place
       (Specification.dependent (reading x.analysis) (reading rest)) ((x.place, true) :: places)
       node.term) :
-    evaluation.conclude_list t u rest rs ⦃ r => StepOk plan request t place node state r ⦄ := by
-  unfold evaluation.conclude_list
+    evaluation.steps.conclude_list t u rest rs ⦃ r => StepOk plan request t place node state r ⦄ := by
+  unfold evaluation.steps.conclude_list
   have hix := index_entry hx
   step with hix as ⟨x', hx'⟩
   subst hx'
@@ -101,8 +101,8 @@ theorem list_veto_spec (h : At plan request owners pending t place frame node sc
     (hrule : ∀ α, Agree t.entries.val α → Rule plan.program request t.frames.val α place
       (reading x.analysis) [(x.place, true)] node.term) :
     (do
-      let a ← answers.Analysis.Insts.CoreCloneClone.clone x.analysis
-      let v ← tables.with_read (alloc.vec.Vec.new Read) u true
+      let a ← evaluation.values.Analysis.Insts.CoreCloneClone.clone x.analysis
+      let v ← evaluation.table.with_read (alloc.vec.Vec.new Read) u true
       ok (Step.Done { analysis := a, reads := v })) ⦃ r =>
         StepOk plan request t place node state r ⦄ := by
   step as ⟨a, ha⟩
@@ -115,7 +115,7 @@ theorem list_veto_spec (h : At plan request owners pending t place frame node sc
 /-! ## The list of a rule -/
 
 /-- The entry of the list that is a part of the term of a place, with its type. -/
-structure ListAt (plan : Plan) (t : tables.Table) (place : Place) (node : Node) (l u : Usize)
+structure ListAt (plan : Plan) (t : evaluation.table.Table) (place : Place) (node : Node) (l u : Usize)
     (x : Entry) (list : Node) : Prop where
   part : l ∈ parts node.term
   listAt : plan.program.terms.val[l.val]? = some list
@@ -143,18 +143,18 @@ theorem ListAt.elements (hl : ListAt plan t place node l u x list)
     (h : At plan request owners pending t place frame node scope) {es : alloc.vec.Vec Element}
     (hv : x.analysis.outcome = .Value (.List es)) :
     es.val.length ≤ lengthOf list.ty ∧
-      ∀ e ∈ es.val, ElementIs plan.program t.frames.val (keyOf list frame) e list.ty.base := by
+      ∀ e ∈ es.val, ElementIs plan.program t.frames.val (keyOf plan.program l frame) e list.ty.base := by
   have := h.ok.typed x (List.mem_of_getElem? hl.entry) list (by rw [hl.place]; exact hl.listAt) _ hv
-  rw [hl.place, keyAt_eq (pl := ⟨place.frame, l⟩) h.frameAt hl.listAt] at this
+  rw [hl.place, keyAt_eq (pl := ⟨place.frame, l⟩) h.frameAt] at this
   cases this with
   | list _ h1 h2 => exact ⟨h1, h2⟩
 
 theorem ListAt.below (hl : ListAt plan t place node l u x list)
     (h : At plan request owners pending t place frame node scope) :
-    (keyOf list frame).Below (keyAt plan.program t.frames.val place) ∧
-      (keyOf list frame).inst = (keyAt plan.program t.frames.val place).inst := by
+    (keyOf plan.program l frame).Below (keyAt plan.program t.frames.val place) ∧
+      (keyOf plan.program l frame).inst = (keyAt plan.program t.frames.val place).inst := by
   have := (h.part hl.part).2
-  rwa [keyAt_eq (pl := ⟨place.frame, l⟩) h.frameAt hl.listAt] at this
+  rwa [keyAt_eq (pl := ⟨place.frame, l⟩) h.frameAt] at this
 
 /-! ## The ends of a list -/
 
@@ -165,14 +165,14 @@ theorem not_row_or {T : Base} : (∀ d, T ≠ .Row d) ∨ ∃ d, T = .Row d := b
 
 theorem force_spec (h : At plan request owners pending t place frame node scope)
     (hl : ListAt plan t place node l u x list) {e : Element}
-    (he : ElementIs plan.program t.frames.val (keyOf list frame) e list.ty.base)
+    (he : ElementIs plan.program t.frames.val (keyOf plan.program l frame) e list.ty.base)
     (hfit : ElementFits list.ty node.ty) (hst : hasFrames state = false)
     (hrule : ∀ α, Agree t.entries.val α → Rule plan.program request t.frames.val α place
       (Specification.dependent (reading x.analysis) (Specification.force α (Specification.element e)).1)
       ((x.place, true) :: (Specification.force α (Specification.element e)).2) node.term)
     (hneeds : ∀ pl, e = .Place pl → Needs plan request t place node.term pl) :
-    evaluation.force plan.layout t u e ⦃ r => StepOk plan request t place node state r ⦄ := by
-  unfold evaluation.force
+    evaluation.elements.force plan.layout t u e ⦃ r => StepOk plan request t place node state r ⦄ := by
+  unfold evaluation.elements.force
   obtain ⟨hbelow, hinst⟩ := hl.below h
   cases he with
   | @ready i _ hi =>
@@ -181,7 +181,7 @@ theorem force_spec (h : At plan request owners pending t place frame node scope)
     subst hi'
     have hu := settled_spec (placesOf plan.program t.frames.val) (.Item i')
     step with hu as ⟨a, ha, haw, hao⟩
-    unfold walks.no_operands
+    unfold evaluation.walks.no_operands
     simp only [Std.bind_ok]
     refine conclude_list_spec h hl.entry haw ?_ (by simp; scalar_tac)
       (places := []) (by simpa using Reads.nil _) fun α hα => ?_
@@ -194,7 +194,7 @@ theorem force_spec (h : At plan request owners pending t place frame node scope)
       exact hrule α hα
   | @place pl _ hp =>
     simp only
-    unfold evaluation.project_field
+    unfold evaluation.steps.project_field
     have hfind := find_spec h.setting h.ok hp.valid
     step with hfind as ⟨o, ho⟩
     cases o with
@@ -244,9 +244,9 @@ theorem force_spec (h : At plan request owners pending t place frame node scope)
 /-- 7.10, 10.3: `first` and `last`. -/
 theorem end_spec (h : At plan request owners pending t place frame node scope) {last : Bool}
     {list : Usize} (ht : node.term = .End last list) (hst : hasFrames state = false) :
-    evaluation.end plan.layout t last ⟨place.frame, list⟩ ⦃ r =>
+    evaluation.elements.end plan.layout t last ⟨place.frame, list⟩ ⦃ r =>
       StepOk plan request t place node state r ⦄ := by
-  unfold evaluation.end
+  unfold evaluation.elements.end
   have hpart : list ∈ parts node.term := by rw [ht]; simp [parts]
   obtain ⟨hv, hb, -⟩ := h.part hpart
   have hty := h.typed
@@ -287,7 +287,7 @@ theorem end_spec (h : At plan request owners pending t place frame node scope) {
         obtain ⟨-, hes⟩ := hl.elements h ho
         have hval : (reading x'.analysis).outcome = .value (.list (es.val.map element)) := by
           simp [reading, out, ho, val]
-        unfold evaluation.force_end
+        unfold evaluation.elements.force_end
         step as ⟨b, hbe⟩
         have hbe' : b = true ↔ es.val = [] := by
           rw [hbe]; simp
@@ -296,7 +296,7 @@ theorem end_spec (h : At plan request owners pending t place frame node scope) {
           have hf := fixed_spec (placesOf plan.program t.frames.val)
             (.Computation .ListEmpty) (fun ks hk => by simp at hk)
           step with hf as ⟨a, ha, haw, hao⟩
-          unfold walks.no_operands
+          unfold evaluation.walks.no_operands
           simp only [Std.bind_ok]
           refine conclude_list_spec h hx haw (by rw [hao]; exact OutcomeIs.veto)
             (by simp; scalar_tac) (places := []) (by simpa using Reads.nil _) fun α hα => ?_
@@ -305,9 +305,9 @@ theorem end_spec (h : At plan request owners pending t place frame node scope) {
           cases last <;> simp [why]
         · have hne : es.val ≠ [] := fun h0 => hc (hbe'.mpr h0)
           have hpos := List.length_pos_iff.mpr hne
-          have hidx : evaluation.end_index last (Slice.len (alloc.vec.Vec.deref es)) ⦃ i =>
+          have hidx : evaluation.elements.end_index last (Slice.len (alloc.vec.Vec.deref es)) ⦃ i =>
               i.val = if last = true then es.val.length - 1 else 0 ⦄ := by
-            unfold evaluation.end_index
+            unfold evaluation.elements.end_index
             have hlen : (Slice.len (alloc.vec.Vec.deref es)).val = es.val.length := by simp
             split_ifs
             · step as ⟨i, hi⟩
@@ -373,7 +373,8 @@ theorem elements_frame {frames : List Frame} {ks : List Usize} {s : Usize}
 theorem At.inElement (h : At plan request owners pending t place frame node scope)
     {ks : List Usize} {s : Usize} {es : alloc.vec.Vec Element}
     (hks : AreElements t.frames.val ks place s (es.val.map element)) {a : Usize}
-    (ha : HasScope plan.program a s) (hb : IsBelow plan.program a (levelOf node)) {k : Usize}
+    (ha : HasScope plan.program a s) (hb : IsBelow (rankingOf plan.program) a
+      (levelOf (levelAt plan.program place.term))) {k : Usize}
     (hk : k ∈ ks) : Valid plan.program t.frames.val ⟨k, a⟩ ∧
       (keyAt plan.program t.frames.val ⟨k, a⟩).Below (keyAt plan.program t.frames.val place) ∧
       (keyAt plan.program t.frames.val ⟨k, a⟩).inst =
@@ -387,8 +388,8 @@ theorem At.inElement (h : At plan request owners pending t place frame node scop
   exact ⟨⟨f, n, h1, hn, h2.trans hns.symm⟩, h.below h1 h3 (by rw [hd]) hb⟩
 
 /-- What is known where a list operator goes on: its list has a value, and its frames are made. -/
-structure EachAt (plan : Plan) (request : Request) (owners : List intake.Owner)
-    (pending : List Place) (t : tables.Table) (place : Place) (frame : Frame) (node : Node)
+structure EachAt (plan : Plan) (request : Request) (owners : List evaluation.intake.Owner)
+    (pending : List Place) (t : evaluation.table.Table) (place : Place) (frame : Frame) (node : Node)
     (scope : Scope) (each : Each) (u : Usize) (x : Entry) (list : Node)
     (es : alloc.vec.Vec Element) (ks : List Usize) (s : Elements) : Prop where
   at_ : At plan request owners pending t place frame node scope
@@ -403,7 +404,8 @@ variable {each : Each} {es : alloc.vec.Vec Element} {ks : List Usize} {s : Eleme
 theorem At.eachOk (h : At plan request owners pending t place frame node scope)
     (ht : node.term = .Each each) :
     EachScoped plan.program place.term node.scope scope each ∧
-    EachRanked plan.program node each ∧ EachTyped plan.program node each := by
+    EachRanked plan.program (rankingOf plan.program) node (levelAt plan.program place.term) each ∧
+    EachTyped plan.program node each := by
   obtain ⟨scope', h1, -, h2⟩ := h.inScope
   have hr := h.ranked.2
   have hty := h.typed
@@ -455,7 +457,7 @@ theorem EachAt.conclude
     (hrule : ∀ α, Agree t.entries.val α →
       eachOf α place.frame each.operator (es.val.map element) ks each.body =
         (reading rest, places)) :
-    evaluation.conclude_list t u rest rs ⦃ r => StepOk plan request t place node state r ⦄ := by
+    evaluation.steps.conclude_list t u rest rs ⦃ r => StepOk plan request t place node state r ⦄ := by
   refine conclude_list_spec h.at_ h.list.entry hw hT hroom hr fun α hα => ?_
   have hval : (reading x.analysis).outcome = .value (.list (es.val.map element)) := by
     simp [reading, out, h.value, val]
@@ -501,9 +503,9 @@ theorem map_spec
     (h : EachAt plan request owners pending t place frame node scope each u x list es ks s)
     (hop : each.operator = .Map) :
     (do
-      let v ← lists.mapped s.first (Slice.len (alloc.vec.Vec.deref es)) each.body
-      let a ← analyses.settled (.List v)
-      evaluation.conclude_list t u a (alloc.vec.Vec.deref s.walk.reads)) ⦃ r =>
+      let v ← evaluation.lists.mapped s.first (Slice.len (alloc.vec.Vec.deref es)) each.body
+      let a ← evaluation.analyses.settled (.List v)
+      evaluation.steps.conclude_list t u a (alloc.vec.Vec.deref s.walk.reads)) ⦃ r =>
         StepOk plan request t place node state r ⦄ := by
   have hty := h.operator
   have hst := h.made.state
@@ -583,9 +585,9 @@ theorem Reads.length {es : List Entry} {rs : List Read} {ps : List (Place × Boo
 theorem find_element_spec
     (h : EachAt plan request owners pending t place frame node scope each u x list es ks s)
     {y : Usize} (hop : each.operator = .Find y) (hst : hasFrames (.Elements s) = hasFrames state) :
-    evaluation.find_element plan.layout t y each.body u (alloc.vec.Vec.deref es) s ⦃ r =>
+    evaluation.elements.find_element plan.layout t y each.body u (alloc.vec.Vec.deref es) s ⦃ r =>
       StepOk plan request t place node state r ⦄ := by
-  unfold evaluation.find_element
+  unfold evaluation.elements.find_element
   have hty := h.operator
   have hs := h.made.state
   obtain ⟨hsc, hrk, -⟩ := h.at_.eachOk h.term
@@ -692,11 +694,11 @@ theorem body_measure (hok : TableIs plan request pending t) {body : Usize}
 
 /-- What a list operator is of the values of the bodies, when all are values: an outcome of the
 type of the operator. -/
-def StrictlyIs (plan : Plan) (t : tables.Table) (place : Place) (node : Node)
+def StrictlyIs (plan : Plan) (t : evaluation.table.Table) (place : Place) (node : Node)
     (es : alloc.vec.Vec Element) (strictly : Strictly) (K : Value → Prop) (f : List Val → Out) :
     Prop :=
   ∀ vs : Slice Value, vs.val.length = es.val.length → (∀ v ∈ vs.val, K v) →
-    evaluation.strict_value strictly vs ⦃ o => WfOutcome (placesOf plan.program t.frames.val) o ∧
+    evaluation.steps.strict_value strictly vs ⦃ o => WfOutcome (placesOf plan.program t.frames.val) o ∧
       OutcomeIs plan.program t.frames.val (keyAt plan.program t.frames.val place) o node.ty ∧
       out o = f (vs.val.map val) ⦄
 
@@ -714,9 +716,9 @@ theorem strict_elements_spec
     (heq : ∀ α, rest α = (strict ((ks.map (⟨·, each.body⟩ : Usize → Place)).map α) f,
         primitiveReads α (ks.map (⟨·, each.body⟩)))) :
     (do
-      let st ← analyses.strict_all (alloc.vec.Vec.deref t.entries)
+      let st ← evaluation.analyses.strict_all (alloc.vec.Vec.deref t.entries)
         (alloc.vec.Vec.deref w.reads)
-      evaluation.strict_analysis st strictly) ⦃ a =>
+      evaluation.steps.strict_analysis st strictly) ⦃ a =>
         Wf (placesOf plan.program t.frames.val) a ∧ OutcomeIs plan.program t.frames.val
           (keyAt plan.program t.frames.val place) a.outcome node.ty ∧
         ∃ places, Reads t.entries.val w.reads.val places ∧
@@ -753,7 +755,7 @@ theorem filter_strictly
     StrictlyIs plan t place node es (.Filter (alloc.vec.Vec.deref es)) K
       fun vs => .value (.list (keepElements (es.val.map Specification.element) vs)) := by
   intro vs hl _
-  unfold evaluation.strict_value
+  unfold evaluation.steps.strict_value
   simp only
   have hkept := kept_spec (alloc.vec.Vec.deref es) vs (by rw [deref_val, hl])
   step with hkept as ⟨v, hsl, hv⟩
@@ -794,7 +796,7 @@ theorem sort_strictly
     StrictlyIs plan t place node es (.Sort descending (alloc.vec.Vec.deref es)) K
       (sortOut descending (es.val.map Specification.element)) := by
   intro vs hl hvs
-  unfold evaluation.strict_value
+  unfold evaluation.steps.strict_value
   simp only
   have hsorted := sorted_spec descending (alloc.vec.Vec.deref es) vs (by rw [deref_val, hl])
     (hK _ hvs)
@@ -815,7 +817,7 @@ theorem sum_strictly {total : Total} {owner : Option Usize}
       (keyAt plan.program t.frames.val place) o node.ty) :
     StrictlyIs plan t place node es (.Sum total owner) (SumTakes total) (sumOut total owner) := by
   intro vs _ hvs
-  unfold evaluation.strict_value
+  unfold evaluation.steps.strict_value
   simp only
   refine spec_mono (sum_of_spec (placesOf plan.program t.frames.val) total owner vs hvs)
     fun o ho => ?_
@@ -826,7 +828,7 @@ theorem product_strictly {kind : Amount} (hT : kindOfType node.ty = some (amount
       fun vs => if vs = [] then .veto (.computation .ListEmpty)
         else foldOut .Multiply (Specification.amount kind 1) vs := by
   intro vs _ hvs
-  unfold evaluation.strict_value
+  unfold evaluation.steps.strict_value
   simp only
   refine spec_mono (product_outcome_spec (placesOf plan.program t.frames.val) kind vs hvs)
     fun o ho => ?_
@@ -834,10 +836,10 @@ theorem product_strictly {kind : Amount} (hT : kindOfType node.ty = some (amount
 
 /-- What bodies of the type of indices of one row give. -/
 def IsEntry (p : Program) (frames : List Frame) (x : IndexType) (v : Value) : Prop :=
-  ∃ y : answers.Index, v = .Item (.Index y) ∧ IndexIs p frames y x
+  ∃ y : evaluation.values.Index, v = .Item (.Index y) ∧ IndexIs p frames y x
 
 theorem body_entry {p : Program} {request : Request} {body : Usize} {P : IndexType → Prop}
-    {t : tables.Table} {pending : List Place} {plan : Plan} (hp : plan.program = p)
+    {t : evaluation.table.Table} {pending : List Place} {plan : Plan} (hp : plan.program = p)
     (hok : TableIs plan request pending t) (h : HasEntry p body P) :
     ∃ n x, p.terms.val[body.val]? = some n ∧ IsIndex n.ty x ∧ x.length.val ≤ 1 ∧ P x ∧
       ∀ e ∈ t.entries.val, e.place.term = body → ∀ v, e.analysis.outcome = .Value v →
@@ -855,7 +857,7 @@ theorem unique_strictly {x : IndexType} (hlast : RangeLast x.key.val) (h1 : x.le
     (hT : kindOfType node.ty = some .Boolean) :
     StrictlyIs plan t place node es .Unique (IsEntry plan.program t.frames.val x) uniqueOut := by
   intro vs _ hvs
-  unfold evaluation.strict_value
+  unfold evaluation.steps.strict_value
   simp only
   refine spec_mono (unique_spec hlast vs fun v hv => ?_) fun o ho => ?_
   · obtain ⟨y, rfl, hy⟩ := hvs v hv
@@ -874,7 +876,7 @@ theorem index_strictly {x y : IndexType} (hlast : RangeLast y.key.val) (h1 : x.l
     (hxy : KeyFits x y) (hT : IsIndex node.ty y) (hlen : es.val.length ≤ y.length.val) :
     StrictlyIs plan t place node es .Index (IsEntry plan.program t.frames.val x) indexOut := by
   intro vs hl hvs
-  unfold evaluation.strict_value
+  unfold evaluation.steps.strict_value
   simp only
   have hs := index_spec (p := plan.program) (frames := t.frames.val) (T := y) hlast vs
     (by omega) fun v hv => by
@@ -898,8 +900,8 @@ def modeOf : ListOperator → Mode
   | .Junction β => .Junction β
   | _ => .Strict
 
-theorem mode_of_spec (op : ListOperator) : evaluation.mode_of op ⦃ m => m = modeOf op ⦄ := by
-  unfold evaluation.mode_of
+theorem mode_of_spec (op : ListOperator) : evaluation.elements.mode_of op ⦃ m => m = modeOf op ⦄ := by
+  unfold evaluation.elements.mode_of
   cases op <;> simp [modeOf]
 
 /-- A list operator that walks over its bodies. -/
@@ -924,8 +926,8 @@ def totalOwner : ListOperator → Option Usize
   | _ => none
 
 theorem total_owner_spec (op : ListOperator) :
-    evaluation.total_owner op ⦃ o => o = totalOwner op ⦄ := by
-  unfold evaluation.total_owner
+    evaluation.elements.total_owner op ⦃ o => o = totalOwner op ⦄ := by
+  unfold evaluation.elements.total_owner
   cases op with
   | Sum total => cases total <;> simp [totalOwner]
   | _ => simp [totalOwner]
@@ -962,8 +964,8 @@ theorem eachOf_owned {α : Analyses} {φ e : Usize} {op : ListOperator} {ts : Li
   | _ => simp [totalOwner] at h
 
 /-- The owner of a sum, whose entry is read. -/
-structure OwnerAt (plan : Plan) (t : tables.Table) (place : Place) (node : Node) (each : Each)
-    (o : evaluation.Owner) : Prop where
+structure OwnerAt (plan : Plan) (t : evaluation.table.Table) (place : Place) (node : Node) (each : Each)
+    (o : evaluation.elements.Owner) : Prop where
   entry : match o.head with
     | none => o.owner = none ∧ totalOwner each.operator = none
     | some u => ∃ x e w, t.entries.val[u.val]? = some x ∧ x.place = ⟨place.frame, e⟩ ∧
@@ -975,19 +977,19 @@ structure OwnerAt (plan : Plan) (t : tables.Table) (place : Place) (node : Node)
 /-- What is concluded of a walk over the bodies that has ended. -/
 theorem conclude_elements_spec
     (h : EachAt plan request owners pending t place frame node scope each u x list es ks s)
-    (hop : Walks each.operator) {w : Walk} {o : evaluation.Owner}
+    (hop : Walks each.operator) {w : Walk} {o : evaluation.elements.Owner}
     (ho : OwnerAt plan t place node each o)
     (hw : WalkAt (modeOf each.operator) t.entries.val (ks.map (⟨·, each.body⟩)) w)
     (hend : w.reads.val.length = (ks.map (⟨·, each.body⟩ : Usize → Place)).length ∨
       w.stopped = true) :
-    evaluation.conclude_elements t each.operator o (alloc.vec.Vec.deref es)
+    evaluation.elements.conclude_elements t each.operator o (alloc.vec.Vec.deref es)
       (alloc.vec.Vec.deref w.reads) ⦃ a =>
         Wf (placesOf plan.program t.frames.val) a ∧ OutcomeIs plan.program t.frames.val
           (keyAt plan.program t.frames.val place) a.outcome node.ty ∧
         ∃ places, Reads t.entries.val w.reads.val places ∧ ∀ α, Agree t.entries.val α →
           restOf α place.frame o.owner each.operator (es.val.map Specification.element) ks each.body =
             (reading a, places) ⦄ := by
-  unfold evaluation.conclude_elements
+  unfold evaluation.elements.conclude_elements
   have hty := h.operator
   have hok := h.at_.ok
   cases hc : each.operator with
@@ -1083,7 +1085,7 @@ theorem conclude_elements_spec
 /-- A walk over the bodies reads what the rule of the operator does. -/
 theorem EachAt.walk_needs
     (h : EachAt plan request owners pending t place frame node scope each u x list es ks s)
-    (hop : Walks each.operator) {o : evaluation.Owner} (ho : OwnerAt plan t place node each o)
+    (hop : Walks each.operator) {o : evaluation.elements.Owner} (ho : OwnerAt plan t place node each o)
     {pl : Place} (hn : WalkNeeds (modeOf each.operator) t.entries.val
       (ks.map (⟨·, each.body⟩)) pl) : Needs plan request t place node.term pl := by
   refine h.needs fun α hα => ?_
@@ -1111,11 +1113,11 @@ theorem EachAt.walk_needs
 
 theorem walk_elements_spec
     (h : EachAt plan request owners pending t place frame node scope each u x list es ks s)
-    (hop : Walks each.operator) {o : evaluation.Owner} (ho : OwnerAt plan t place node each o)
+    (hop : Walks each.operator) {o : evaluation.elements.Owner} (ho : OwnerAt plan t place node each o)
     (hst : hasFrames (.Elements s) = hasFrames state) :
-    evaluation.walk_elements plan.layout t each o u (alloc.vec.Vec.deref es) s ⦃ r =>
+    evaluation.elements.walk_elements plan.layout t each o u (alloc.vec.Vec.deref es) s ⦃ r =>
       StepOk plan request t place node state r ⦄ := by
-  unfold evaluation.walk_elements
+  unfold evaluation.elements.walk_elements
   have hm := mode_of_spec each.operator
   step with hm as ⟨m, hme⟩
   subst hme
@@ -1149,7 +1151,7 @@ theorem walk_elements_spec
     have hmax : 2097152 < Usize.max := by scalar_tac
     have hentry := ho.entry
     have hnew := list_read_room
-    unfold evaluation.owned_rest evaluation.owned_reads
+    unfold evaluation.elements.owned_rest evaluation.elements.owned_reads
     cases hh : o.head with
     | none =>
       rw [hh] at hentry
@@ -1220,9 +1222,9 @@ theorem owned_elements_spec
     (h : EachAt plan request owners pending t place frame node scope each u x list es ks s)
     (hop : Walks each.operator) {e : Usize} (he : totalOwner each.operator = some e)
     (hst : hasFrames (.Elements s) = hasFrames state) :
-    evaluation.owned_elements plan.layout t each ⟨place.frame, e⟩ u (alloc.vec.Vec.deref es) s
+    evaluation.elements.owned_elements plan.layout t each ⟨place.frame, e⟩ u (alloc.vec.Vec.deref es) s
       ⦃ r => StepOk plan request t place node state r ⦄ := by
-  unfold evaluation.owned_elements
+  unfold evaluation.elements.owned_elements
   have hone : 1 < Usize.max := by scalar_tac
   obtain ⟨⟨hv, hb⟩, n, m, path, hn, hT, hown, hspells⟩ := h.owner he
   have hfind := find_spec h.at_.setting h.at_.ok hv
@@ -1273,9 +1275,9 @@ theorem owned_elements_spec
 theorem walk_of_elements_spec
     (h : EachAt plan request owners pending t place frame node scope each u x list es ks s)
     (hop : Walks each.operator) (hst : hasFrames (.Elements s) = hasFrames state) :
-    evaluation.walk_of_elements plan.layout t each place.frame u (alloc.vec.Vec.deref es) s
+    evaluation.elements.walk_of_elements plan.layout t each place.frame u (alloc.vec.Vec.deref es) s
       ⦃ r => StepOk plan request t place node state r ⦄ := by
-  unfold evaluation.walk_of_elements evaluation.place_in
+  unfold evaluation.elements.walk_of_elements evaluation.steps.place_in
   have hto := total_owner_spec each.operator
   step with hto as ⟨o, ho⟩
   subst ho
@@ -1292,9 +1294,9 @@ theorem walk_of_elements_spec
 theorem each_element_spec
     (h : EachAt plan request owners pending t place frame node scope each u x list es ks s)
     (hst : hasFrames (.Elements s) = hasFrames state) :
-    evaluation.each_element plan.layout t each place.frame u (alloc.vec.Vec.deref es) s ⦃ r =>
+    evaluation.elements.each_element plan.layout t each place.frame u (alloc.vec.Vec.deref es) s ⦃ r =>
       StepOk plan request t place node state r ⦄ := by
-  unfold evaluation.each_element
+  unfold evaluation.elements.each_element
   have hw := walk_of_elements_spec h (state := state)
   cases hc : each.operator with
   | Map => exact map_spec h hc
@@ -1304,14 +1306,14 @@ theorem each_element_spec
 /-- Nothing is read yet of the frames of a list operator. -/
 theorem elements_from_spec (p : Program) (frames : List Frame) (entries : List Entry)
     (first : Usize) :
-    evaluation.elements_from first ⦃ s => s.first = first ∧ s.walk.reads.val = [] ∧
+    evaluation.elements.elements_from first ⦃ s => s.first = first ∧ s.walk.reads.val = [] ∧
       (∀ mode ps, WalkAt mode entries ps s.walk) ∧ s.choosing.«end» = none ∧
       ∀ key T ps d, ChoiceAt p frames key T entries ps d s.choosing ⦄ := by
-  unfold evaluation.elements_from
+  unfold evaluation.elements.elements_from
   obtain ⟨w, hw, hwe⟩ := spec_imp_exists
-    (show walks.no_operands ⦃ w => w.reads.val = [] ⦄ by unfold walks.no_operands; simp)
+    (show evaluation.walks.no_operands ⦃ w => w.reads.val = [] ⦄ by unfold evaluation.walks.no_operands; simp)
   obtain ⟨c, hc, hce⟩ := spec_imp_exists
-    (show choices.no_branches ⦃ c => c.«end» = none ⦄ by unfold choices.no_branches; simp)
+    (show evaluation.choices.no_branches ⦃ c => c.«end» = none ⦄ by unfold evaluation.choices.no_branches; simp)
   have hwk := fun mode ps => no_operands_spec mode entries ps
   have hch := fun key T ps d => no_branches_spec p frames key T entries ps d
   rw [hw] at hwk
@@ -1341,40 +1343,23 @@ theorem each_of_spec (h : At plan request owners pending t place frame node scop
     (ht : node.term = .Each each) (hl : ListAt plan t place node each.list u x list)
     (hv : x.analysis.outcome = .Value (.List es))
     (hst : StateOk plan.program request t.frames.val t.entries.val place node state) :
-    evaluation.each_of plan.layout t each place.frame u (alloc.vec.Vec.deref es) state ⦃ r =>
+    evaluation.elements.each_of plan.layout t each place.frame u (alloc.vec.Vec.deref es) state ⦃ r =>
       StepOk plan request t place node state r ⦄ := by
-  unfold evaluation.each_of
+  unfold evaluation.elements.each_of
   have hlist : ∀ α, Agree t.entries.val α →
       (α ⟨place.frame, each.list⟩).outcome = .value (.list (es.val.map Specification.element)) := by
     intro α hα
     simp [hl.agree hα, reading, out, hv, val]
   rcases state_each ht hst with rfl | ⟨s, ts, ks, rfl, hin⟩
   · simp only
-    unfold evaluation.each_begun
-    step as ⟨b, hb⟩
-    have hb' : b = true ↔ es.val = [] := by rw [hb]; simp
-    split_ifs with hc
-    · have hnil := hb'.mp hc
-      have hfrom := elements_from_spec plan.program t.frames.val t.entries.val 0#usize
-      step with hfrom as ⟨s, hs1, hs2, hs3, hs4, hs5⟩
-      refine each_element_spec (ks := []) ⟨h, ht, hl, hv, ⟨hlist, ?_, ?_, ?_⟩⟩
-        (by simp only [hasFrames, hs1]; rfl)
-      · simp [AreElements, hnil]
-      · intro n hn
-        rw [hnil] at hn
-        exact ⟨by simpa using hn.symm, fun j hj => by simp at hn; omega⟩
-      · cases each.operator <;> simp only <;> first
-          | exact hs2 | exact hs3 _ _ | exact ⟨hs4, hs5 _ _ _ _⟩
-    · have hcopied := copied_spec (alloc.vec.Vec.deref es)
-      step with hcopied as ⟨v, hve⟩
-      rw [deref_val] at hve
-      obtain ⟨hlen, hels⟩ := hl.elements h hv
-      refine ⟨rfl, frame, each, list, rfl, ?_, ⟨h.frameAt, h.nodeAt, ht, h.same, hl.listAt, ?_, ?_⟩,
-        ?_⟩
-      · rw [hve]; exact fun h0 => hc (hb'.mpr h0)
-      · rw [hve]; exact hlen
-      · rw [hve]; exact hels
-      · rw [hve]; exact hlist
+    have hcopied := copied_spec (alloc.vec.Vec.deref es)
+    step with hcopied as ⟨v, hve⟩
+    rw [deref_val] at hve
+    obtain ⟨hlen, hels⟩ := hl.elements h hv
+    refine ⟨rfl, frame, each, list, rfl, ⟨h.frameAt, h.nodeAt, ht, h.same, hl.listAt, ?_, ?_⟩, ?_⟩
+    · rw [hve]; exact hlen
+    · rw [hve]; exact hels
+    · rw [hve]; exact hlist
   · simp only
     have hts : ts = es.val.map Specification.element := by
       have h1 := hin.list _ h.ok.agree
@@ -1388,9 +1373,9 @@ theorem each_of_spec (h : At plan request owners pending t place frame node scop
 theorem each_list_spec (h : At plan request owners pending t place frame node scope)
     (ht : node.term = .Each each)
     (hst : StateOk plan.program request t.frames.val t.entries.val place node state) :
-    evaluation.each_list plan.layout t each ⟨place.frame, each.list⟩ state ⦃ r =>
+    evaluation.elements.each_list plan.layout t each ⟨place.frame, each.list⟩ state ⦃ r =>
       StepOk plan request t place node state r ⦄ := by
-  unfold evaluation.each_list
+  unfold evaluation.elements.each_list
   have hpart : each.list ∈ parts node.term := by rw [ht]; simp [parts]
   obtain ⟨hv, hb, -⟩ := h.part hpart
   obtain ⟨-, -, n, hn, hne, -⟩ := h.eachOk ht

@@ -6,7 +6,7 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Proofs
 
-open answers programs Specification
+open evaluation.values evaluation.answer ir.program evaluation.request Specification
 
 section
 
@@ -225,7 +225,7 @@ theorem elements_element {frames : List Frame} {ks : List Usize} {place : Place}
 
 /-- 7.10: a list operator. -/
 theorem each_owned (h : AnswerOf p limits request answer)
-    (hp : ∀ site, failing p site = none) {place : Place} {f : Frame} {node : Node} {each : Each}
+    (hp : Premises p) {place : Place} {f : Frame} {node : Node} {each : Each}
     (hn : p.terms.val[place.term.val]? = some node)
     (hf : answer.frames.val[place.frame.val]? = some f) (hs : f.scope = node.scope)
     (ht : node.term = .Each each) {a : Reading} {reads : List (Place × Bool)}

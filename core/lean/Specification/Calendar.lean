@@ -65,26 +65,26 @@ def weekday : Nat → Weekday
 def days : Nat := 3652059
 
 /-- The offset of a date, in minutes. -/
-def offset : calendar.Date → Int
+def offset : math.calendar.Date → Int
   | .Day _ o => o.val
   | .Instant _ o => o.val
 
 /-- The microseconds from 0001-01-01T00:00 to a date, in its offset: to the start of a day. -/
-def wall : calendar.Date → Int
+def wall : math.calendar.Date → Int
   | .Day d _ => d.val * 86400000000
   | .Instant m _ => m.val
 
 /-- The instant of a date: its microseconds in UTC. -/
-def instant (d : calendar.Date) : Int := wall d - offset d * 60000000
+def instant (d : math.calendar.Date) : Int := wall d - offset d * 60000000
 
 /-- The number of the day a date is in, in its offset. -/
-def dayOf (d : calendar.Date) : Int := wall d / 86400000000
+def dayOf (d : math.calendar.Date) : Int := wall d / 86400000000
 
 /-- The time of day of a date, in microseconds. -/
-def timeOf (d : calendar.Date) : Int := wall d % 86400000000
+def timeOf (d : math.calendar.Date) : Int := wall d % 86400000000
 
 /-- A date is a calendar day. -/
-def IsDay : calendar.Date → Prop
+def IsDay : math.calendar.Date → Prop
   | .Day _ _ => True
   | .Instant _ _ => False
 
@@ -92,13 +92,13 @@ def IsDay : calendar.Date → Prop
 def ValidOffset (o : Int) : Prop := -1440 < o ∧ o < 1440
 
 /-- A date is representable: of the years 0001 to 9999 in its offset. -/
-structure ValidDate (d : calendar.Date) : Prop where
+structure ValidDate (d : math.calendar.Date) : Prop where
   low : 0 ≤ wall d
   high : wall d < days * 86400000000
   offset : ValidOffset (offset d)
 
 /-- A time is representable. -/
-structure ValidTime (t : calendar.Time) : Prop where
+structure ValidTime (t : math.calendar.Time) : Prop where
   low : 0 ≤ t.micros.val
   high : t.micros.val < 86400000000
   offset : ValidOffset t.offset.val
@@ -107,8 +107,8 @@ structure ValidTime (t : calendar.Time) : Prop where
 def IsCivil (day : Int) (c : CivilDate) : Prop := c.Valid ∧ (c.number : Int) = day
 
 /-- A date is at or before another. -/
-def AtOrBefore (a b : calendar.Date) : Prop :=
-  calendar.compare_dates a b = ok .Less ∨ calendar.compare_dates a b = ok .Equal
+def AtOrBefore (a b : math.calendar.Date) : Prop :=
+  math.calendar.compare_dates a b = ok .Less ∨ math.calendar.compare_dates a b = ok .Equal
 
 /-- A day of the calendar moved by months: the same day of the month, or its last. -/
 def CivilDate.plusMonths (c : CivilDate) (n : Int) : CivilDate :=
@@ -118,13 +118,13 @@ def CivilDate.plusMonths (c : CivilDate) (n : Int) : CivilDate :=
   ⟨year, month, min c.day (monthLength year month)⟩
 
 /-- A date is a calendar day. -/
-structure OnDay (d : calendar.Date) (c : CivilDate) (o : Int) : Prop where
+structure OnDay (d : math.calendar.Date) (c : CivilDate) (o : Int) : Prop where
   form : IsDay d
   offset : offset d = o
   civil : IsCivil (dayOf d) c
 
 /-- A range of calendar days in the offset of a date, that the date is in. -/
-structure RangeOf (r : calendar.DateRange) (d : calendar.Date) (low high : CivilDate) : Prop where
+structure RangeOf (r : math.calendar.DateRange) (d : math.calendar.Date) (low high : CivilDate) : Prop where
   lowValid : ValidDate r.low
   highValid : ValidDate r.high
   low : OnDay r.low low (offset d)
@@ -137,7 +137,7 @@ def CivilDate.nextMonth (c : CivilDate) : CivilDate :=
   if c.month = 12 then ⟨c.year + 1, 1, 1⟩ else ⟨c.year, c.month + 1, 1⟩
 
 /-- A date is a calendar day that is a Monday. -/
-structure OnMonday (d : calendar.Date) (o : Int) : Prop where
+structure OnMonday (d : math.calendar.Date) (o : Int) : Prop where
   valid : ValidDate d
   form : IsDay d
   offset : offset d = o

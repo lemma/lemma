@@ -8,7 +8,7 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Proofs
 
-open answers programs planning Specification
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout Specification
 
 /-! ## Analyses -/
 
@@ -567,7 +567,7 @@ theorem missing_open (h : IsAnswer p request answer) {e : Entry}
     K ⊆ (reading e.analysis).openKeys := (answer_analyzed h he).missing K hK
 
 /-- The open keys of an entry are of required parameters, or the key of its own missing site. -/
-theorem open_sites (h : IsAnswer p request answer) (hp : ∀ site, failing p site = none)
+theorem open_sites (h : IsAnswer p request answer) (hp : Premises p)
     (hh : HoldsNoGiven p answer.frames.val (analysisAt answer.entries.val)) {e : Entry}
     (he : e ∈ answer.entries.val) :
     Keyed {k | RequiredKey p request answer k ∨ SiteKey p request answer e.place k}
@@ -585,7 +585,7 @@ theorem open_sites (h : IsAnswer p request answer) (hp : ∀ site, failing p sit
 
 /-- 10.2: every open key of a place that is not of a request value is of a required parameter that
 nothing binds and the request does not provide. -/
-theorem open_required (h : IsAnswer p request answer) (hp : ∀ site, failing p site = none)
+theorem open_required (h : IsAnswer p request answer) (hp : Premises p)
     (hh : HoldsNoGiven p answer.frames.val (analysisAt answer.entries.val)) {e : Entry}
     (he : e ∈ answer.entries.val) (hg : NotGiven p e.place) :
     ∀ k ∈ (reading e.analysis).openKeys, RequiredKey p request answer k := by

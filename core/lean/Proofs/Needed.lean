@@ -7,13 +7,13 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-open answers programs planning tables evaluation Specification
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout evaluation.table evaluation evaluation.steps evaluation.rules evaluation.parameters evaluation.elements evaluation.quantities evaluation.machine Specification
 
-variable {p : Program} {limits : Limits} {request : Request} {answer : Answer}
+variable {p : Program} {rk : Ranking} {limits : Limits} {request : Request} {answer : Answer}
 
 /-- Every entry of an answer is of a result, or is read by a later entry. -/
-theorem eval_needed {plan : Plan} (h1 : planning.plan p limits = ok (.Accepted plan))
-    (h2 : intake.intake plan request = ok .Accepted) (h3 : eval plan request = ok answer) {i : Nat}
+theorem eval_needed {plan : Plan} (h1 : planning.plan p rk limits = ok (.Accepted plan))
+    (h2 : evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩)) (h3 : eval ⟨plan, request⟩ = ok answer) {i : Nat}
     (hi : i < answer.entries.val.length) :
     (∃ n ∈ answer.outlets.val, n.val = i) ∨ ReadLater answer.entries.val i := by
   obtain ⟨-, -, owners, hs⟩ := accepted_setting h1 h2
@@ -48,8 +48,8 @@ theorem reached_of_needed
 termination_by answer.entries.val.length - i
 
 /-- 7.13: every entry of an answer of `eval` is reached from a result. -/
-theorem eval_reached {plan : Plan} (h1 : planning.plan p limits = ok (.Accepted plan))
-    (h2 : intake.intake plan request = ok .Accepted) (h3 : eval plan request = ok answer) {i : Nat}
+theorem eval_reached {plan : Plan} (h1 : planning.plan p rk limits = ok (.Accepted plan))
+    (h2 : evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩)) (h3 : eval ⟨plan, request⟩ = ok answer) {i : Nat}
     (hi : i < answer.entries.val.length) : ∃ n ∈ answer.outlets.val, ReadFrom answer n.val i :=
   reached_of_needed (fun _ hi => eval_needed h1 h2 h3 hi) hi
 

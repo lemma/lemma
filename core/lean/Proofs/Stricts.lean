@@ -6,10 +6,10 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-open answers programs planning tables walks choices evaluation Specification
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout evaluation.table evaluation.walks evaluation.choices evaluation evaluation.steps evaluation.rules evaluation.parameters evaluation.elements evaluation.quantities evaluation.machine Specification
 
-variable {plan : Plan} {request : Request} {owners : List intake.Owner} {pending : List Place}
-  {t : tables.Table} {place : Place} {frame : Frame} {node : Node} {scope : Scope} {state : State}
+variable {plan : Plan} {request : Request} {owners : List evaluation.intake.Owner} {pending : List Place}
+  {t : evaluation.table.Table} {place : Place} {frame : Frame} {node : Node} {scope : Scope} {state : State}
 
 /-- The operands that a walk has read are entries of their places. -/
 theorem WalkAt.entry {mode : Mode} {es : List Entry} {ps : List Place} {w : Walk}
@@ -45,7 +45,7 @@ theorem WalkAt.entries {mode : Mode} {es : List Entry} {ps : List Place} {w : Wa
   exact ⟨e, he, (Option.some.inj hp).symm, (Option.some.inj ha).symm⟩
 
 /-- The operands read have the kinds of their terms. -/
-theorem WalkAt.kinds {plan : Plan} {request : Request} {pending : List Place} {t : tables.Table}
+theorem WalkAt.kinds {plan : Plan} {request : Request} {pending : List Place} {t : evaluation.table.Table}
     {mode : Mode} {ps : List Place} {w : Walk} (hok : TableIs plan request pending t)
     (h : WalkAt mode t.entries.val ps w) {ks : List Specification.Kind}
     (hks : List.Forall₂ (fun pl k => HasKind plan.program pl.term k) ps ks)
@@ -100,7 +100,7 @@ theorem raw_values {xs : List Analysis}
       simp [reading, out, why, ho, Reading.hard] at hnil
 
 /-- The values of a strict operator whose operands are values, in order. -/
-theorem Stricts.values {U : Universe} {xs : List Analysis} {s : analyses.Strict}
+theorem Stricts.values {U : Universe} {xs : List Analysis} {s : evaluation.analyses.Strict}
     (h : Stricts U xs s) (hv : ∀ a ∈ xs, ∃ v, a.outcome = .Value v) :
     List.Forall₂ (fun (a : Analysis) v => a.outcome = .Value v) xs s.values.val := by
   rw [h.raws]
@@ -112,13 +112,13 @@ theorem Stricts.values {U : Universe} {xs : List Analysis} {s : analyses.Strict}
     rw [List.filterMap_cons_some (b := v) (by rw [raw, ha])]
     exact .cons ha (ih fun b hb => hv b (List.mem_cons_of_mem _ hb))
 
-theorem Stricts.length {U : Universe} {xs : List Analysis} {s : analyses.Strict}
+theorem Stricts.length {U : Universe} {xs : List Analysis} {s : evaluation.analyses.Strict}
     (h : Stricts U xs s) (hv : ∀ a ∈ xs, ∃ v, a.outcome = .Value v) :
     s.values.val.length = xs.length := (h.values hv).length_eq.symm
 
 /-- The values of a strict operator are those of the entries of its operands, in order. -/
 theorem Stricts.entries {U : Universe} {es : List Entry} {ps : List Place} {w : Walk}
-    {s : analyses.Strict} (h : Stricts U (analysesOf es w.reads.val) s)
+    {s : evaluation.analyses.Strict} (h : Stricts U (analysesOf es w.reads.val) s)
     (hw : WalkAt .Strict es ps w) (hend : w.reads.val.length = ps.length ∨ w.stopped = true)
     (hv : ∀ a ∈ analysesOf es w.reads.val, ∃ v, a.outcome = .Value v) :
     List.Forall₂ (fun pl v => ∃ e ∈ es, e.place = pl ∧ e.analysis.outcome = .Value v) ps
@@ -130,13 +130,13 @@ theorem Stricts.entries {U : Universe} {es : List Entry} {ps : List Place} {w : 
   obtain ⟨e, he, hp, ha⟩ := h1.2 i hi (h1.1 ▸ hi)
   exact ⟨e, he, hp, ha ▸ h2.2 i (h1.1 ▸ hi) hj⟩
 
-theorem strict_asked_spec {U : Universe} {xs : List Analysis} {s : analyses.Strict}
+theorem strict_asked_spec {U : Universe} {xs : List Analysis} {s : evaluation.analyses.Strict}
     (h : StrictState U (xs.map reading) s) : open Classical in
-    evaluation.strict_asked s.definitive s.asked ⦃ A => Bounded U A.val ∧
+    evaluation.steps.strict_asked s.definitive s.asked ⦃ A => Bounded U A.val ∧
       keys A = if ∃ a ∈ xs.map reading, a.Definitive then ∅
         else union ((xs.map reading).map Reading.askOrOpen) ⦄ := by
   classical
-  unfold evaluation.strict_asked
+  unfold evaluation.steps.strict_asked
   split_ifs with hd hd' hd'
   · simp only [spec_ok]
     exact ⟨by simpa using Bounded.nil U, keys_nil⟩
@@ -146,7 +146,7 @@ theorem strict_asked_spec {U : Universe} {xs : List Analysis} {s : analyses.Stri
     exact ⟨h.askedB, h.asked⟩
 
 /-- A hard veto is not missing, and the missing keys are from the set. -/
-theorem strict_veto {U : Universe} {xs : List Analysis} {s : analyses.Strict}
+theorem strict_veto {U : Universe} {xs : List Analysis} {s : evaluation.analyses.Strict}
     (h : StrictState U (xs.map reading) s) (f : List Val → Out) :
     (∀ r, s.hard = some r → WfOutcome U (.Veto r) ∧ strictOut (xs.map reading) f = .veto (why r)) ∧
     (s.hard = none → s.missing = true → WfOutcome U (.Veto (.Missing s.keys)) ∧
@@ -187,23 +187,23 @@ theorem strict_veto {U : Universe} {xs : List Analysis} {s : analyses.Strict}
     rw [ite_eq_right hno]
 
 /-- 10.2: the analysis of a strict operator, for what it gives of the values of its operands. -/
-theorem strict_analysis_spec {U : Universe} {xs : List Analysis} {s : analyses.Strict}
-    (strictly : evaluation.Strictly) (hxs : Stricts U xs s) {f : List Val → Out}
+theorem strict_analysis_spec {U : Universe} {xs : List Analysis} {s : evaluation.analyses.Strict}
+    (strictly : evaluation.steps.Strictly) (hxs : Stricts U xs s) {f : List Val → Out}
     {Q : Outcome → Prop} (hveto : ∀ r, Q (.Veto r))
     (hvalue : (∀ a ∈ xs, ∃ v, a.outcome = .Value v) →
-      evaluation.strict_value strictly (alloc.vec.Vec.deref s.values)
+      evaluation.steps.strict_value strictly (alloc.vec.Vec.deref s.values)
         ⦃ o => WfOutcome U o ∧ Q o ∧ out o = f (s.values.val.map val) ⦄)
     (hread : readUntil Reading.Definitive (xs.map reading) = xs.map reading) :
-    evaluation.strict_analysis s strictly
+    evaluation.steps.strict_analysis s strictly
       ⦃ a => Wf U a ∧ Q a.outcome ∧ reading a = strict (xs.map reading) f ⦄ := by
   classical
-  unfold evaluation.strict_analysis
+  unfold evaluation.steps.strict_analysis
   have h := hxs.state
   obtain ⟨hv1, hv2, hv3⟩ := strict_veto h f
-  have hout : evaluation.strict_outcome s.hard s.missing s.keys strictly
+  have hout : evaluation.steps.strict_outcome s.hard s.missing s.keys strictly
       (alloc.vec.Vec.deref s.values) ⦃ o => WfOutcome U o ∧ Q o ∧
         out o = strictOut (xs.map reading) f ⦄ := by
-    unfold evaluation.strict_outcome
+    unfold evaluation.steps.strict_outcome
     cases hs : s.hard with
     | some r =>
       obtain ⟨h1, h2⟩ := hv1 r hs
@@ -231,19 +231,19 @@ theorem strict_analysis_spec {U : Universe} {xs : List Analysis} {s : analyses.S
 
 theorem append_reads_spec (rs : alloc.vec.Vec Read) (more : Slice Read)
     (h : rs.val.length + more.val.length ≤ Usize.max) :
-    evaluation.append_reads rs more ⦃ r => r.val = rs.val ++ more.val ⦄ := by
-  unfold evaluation.append_reads evaluation.append_reads_loop
+    evaluation.steps.append_reads rs more ⦃ r => r.val = rs.val ++ more.val ⦄ := by
+  unfold evaluation.steps.append_reads evaluation.steps.append_reads_loop
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec Read × Usize) => more.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ more.val.length ∧ q.1.val = rs.val ++ more.val.take q.2.val)
   · rintro ⟨v, i⟩ ⟨hi, hv⟩
-    unfold evaluation.append_reads_loop.body
+    unfold evaluation.steps.append_reads_loop.body
     simp only at hi hv ⊢
     split_ifs with hc
     · have hi' : i.val < more.val.length := by scalar_tac
       have hlen : v.val.length = rs.val.length + i.val := by
         rw [hv, List.length_append, List.length_take]; omega
-      unfold evaluation.append_read
+      unfold evaluation.steps.append_read
       step as ⟨c, hce⟩
       have : v.length < Usize.max := by scalar_tac
       step as ⟨v', hv'⟩
@@ -277,7 +277,7 @@ theorem subtype_self (T : Ty) : Specification.Subtype T T := by
     | _ => constructor
 
 /-- Only the last part of the keys of an index type is of ranges. -/
-theorem rangeLast_of {p : Program} (h : ∀ site, failing p site = none) {e : Usize} {n : Node}
+theorem rangeLast_of {p : Program} (h : Premises p) {e : Usize} {n : Node}
     {x : IndexType} (hn : p.terms.val[e.val]? = some n) (hx : IsIndex n.ty x) :
     RangeLast x.key.val := by
   obtain ⟨-, -, hformed, -⟩ := premises_term h hn
@@ -335,8 +335,8 @@ theorem entries_kind (hok : TableIs plan request pending t) {k : Specification.K
 /-! ## The instance that is read first (7.11) -/
 
 theorem instance_of_spec (a : Analysis) :
-    evaluation.instance_of a.outcome ⦃ r => r = instanceOf (reading a) ⦄ := by
-  unfold evaluation.instance_of
+    evaluation.steps.instance_of a.outcome ⦃ r => r = instanceOf (reading a) ⦄ := by
+  unfold evaluation.steps.instance_of
   cases ho : a.outcome with
   | Value v =>
     cases v with
@@ -410,8 +410,8 @@ theorem copied_head_spec (h : At plan request owners pending t place frame node 
     (hv : ∀ v, x.analysis.outcome ≠ .Value v)
     (hrule : ∀ α, Agree t.entries.val α → Rule plan.program request t.frames.val α place
       (reading x.analysis) [(x.place, true)] node.term) :
-    evaluation.copied_head t u ⦃ r => StepOk plan request t place node state r ⦄ := by
-  unfold evaluation.copied_head
+    evaluation.steps.copied_head t u ⦃ r => StepOk plan request t place node state r ⦄ := by
+  unfold evaluation.steps.copied_head
   have hix := index_entry hx
   step with hix as ⟨x', hx'⟩
   subst hx'
@@ -501,18 +501,18 @@ theorem walk_headed_spec (h : At plan request owners pending t place frame node 
       (keyAt plan.program t.frames.val pl).Below (keyAt plan.program t.frames.val place))
     (hheaded : HeadedAt plan.program request t.frames.val t.entries.val place ps node.term)
     {w : Walk} (hw : WalkAt .Strict t.entries.val ps w) (hst : hasFrames state = false)
-    (strictly : evaluation.Strictly) {f : List Val → Out}
+    (strictly : evaluation.steps.Strictly) {f : List Val → Out}
     (hvalue : ∀ vs : Slice Value, List.Forall₂ (fun pl v => ∃ e ∈ t.entries.val, e.place = pl ∧
         e.analysis.outcome = .Value v) ps vs.val →
-      evaluation.strict_value strictly vs ⦃ o => WfOutcome (placesOf plan.program t.frames.val) o ∧
+      evaluation.steps.strict_value strictly vs ⦃ o => WfOutcome (placesOf plan.program t.frames.val) o ∧
         OutcomeIs plan.program t.frames.val (keyAt plan.program t.frames.val place) o node.ty ∧
         out o = f (vs.val.map val) ⦄)
     (hrule : ∀ α, Agree t.entries.val α → ∀ a reads,
       (a, reads) = headed α x.place (strict (ps.map α) f, primitiveReads α ps) →
       Rule plan.program request t.frames.val α place a reads node.term) :
-    evaluation.walk_headed plan.layout t u operands strictly w ⦃ r =>
+    evaluation.steps.walk_headed plan.layout t u operands strictly w ⦃ r =>
       StepOk plan request t place node state r ⦄ := by
-  unfold evaluation.walk_headed
+  unfold evaluation.steps.walk_headed
   have hro := walk_operands_spec h.setting h.ok hops (fun pl hm => (hvalid pl hm).1) hw
   step with hro as ⟨r, hwk⟩
   obtain ⟨hr, hn⟩ := hwk
@@ -543,7 +543,7 @@ theorem walk_headed_spec (h : At plan request owners pending t place frame node 
         rwa [deref_val] at hv)
       (by rw [hrs]; exact hread)
     step with hsa as ⟨a, haw, haT, har⟩
-    unfold evaluation.conclude_list
+    unfold evaluation.steps.conclude_list
     have hix := index_entry hx
     step with hix as ⟨x', hx'⟩
     subst hx'

@@ -8,7 +8,7 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Proofs
 
-open answers programs planning Specification
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout Specification
 
 theorem scope_noGiven {p : Program} {e scope : Usize} (h : HasScope p e scope) (k : Usize) :
     NotGiven p ⟨k, e⟩ := by
@@ -77,7 +77,7 @@ theorem headed_noGiven {head : Place} {rest : Reading × List (Place × Bool)} {
   obtain ⟨-, rfl⟩ := Prod.mk.inj he
   exact .cons h hr
 
-theorem scaled_noGiven (hp : ∀ site, failing p site = none) {d family w : Usize}
+theorem scaled_noGiven (hp : Premises p) {d family w : Usize}
     {units : List Usize} {f : (Usize → ℚ) → Out} :
     ReadsNoGiven p (scaled p α d family units w f).2 := by
   refine primitive_noGiven fun q hq => ?_
@@ -134,7 +134,7 @@ theorem bind_noGiven {providers : List Provider} {scope k : Usize} {outer : List
 
 /-- The places that bind implicit parameters are of providers. -/
 theorem _root_.Lemma.Specification.Good.bindings_noGiven (h : Good p request answer)
-    (hp : ∀ site, failing p site = none) {i : Nat} {f : Frame} {g : Nat} {pl : Place}
+    (hp : Premises p) {i : Nat} {f : Frame} {g : Nat} {pl : Place}
     (hi : answer.frames.val[i]? = some f) (hg : f.implicits.val[g]? = some (.Place pl)) :
     NotGiven p pl := by
   induction i using Nat.strong_induction_on generalizing f g pl with
@@ -192,7 +192,8 @@ theorem AnswerOf.variables_noGiven (h : AnswerOf p limits request answer) {i : N
   obtain ⟨scope, hf⟩ := h.frames_typed hi
   have hlt := (List.getElem?_eq_some_iff.mp hk).1
   rw [hf.bounds.count] at hlt
-  cases hf.bounds.bound k _ _ hk (List.getElem?_eq_getElem hlt) with
+  cases hf.bounds.bound k _ _ _ hk (List.getElem?_eq_getElem hlt)
+    (List.getElem?_eq_getElem (lt_of_lt_of_le hlt hf.bounds.covered)) with
   | place _ hp => exact hp.read
 
 theorem AnswerOf.elements_noGiven (h : AnswerOf p limits request answer) {pl q : Place}
@@ -239,7 +240,7 @@ section
 variable {p : Program} {request : Request} {frames : List Frame} {α : Analyses} {place : Place}
   {a : Reading} {reads : List (Place × Bool)}
 
-theorem field_noGiven (hp : ∀ site, failing p site = none) {d : Usize} {definition : Definition}
+theorem field_noGiven (hp : Premises p) {d : Usize} {definition : Definition}
     (hd : p.definitions.val[d.val]? = some definition) {f : Usize × Ty × Usize}
     (hf : f ∈ fields definition) (k : Usize) : NotGiven p ⟨k, f.2.2⟩ := by
   obtain ⟨⟨-, -, -, -, -, hps, hos, -⟩, -⟩ := premises_definition hp hd
@@ -265,7 +266,7 @@ theorem definitionAt_mem {φ : Usize} {definition : Definition}
   obtain ⟨_, -, _, -, d, -, hd⟩ := h
   exact ⟨d, hd⟩
 
-theorem argument_noGiven (hp : ∀ site, failing p site = none) {frame : Frame} {own x : Usize}
+theorem argument_noGiven (hp : Premises p) {frame : Frame} {own x : Usize}
     {q : Place} (h : argumentPlace p frame own x = some q) : NotGiven p q := by
   unfold argumentPlace at h
   split at h
@@ -283,7 +284,7 @@ theorem argument_noGiven (hp : ∀ site, failing p site = none) {frame : Frame} 
     · simp at h
   · simp at h
 
-theorem quantity_noGiven (hp : ∀ site, failing p site = none) {q : Quantity}
+theorem quantity_noGiven (hp : Premises p) {q : Quantity}
     (hs : ∀ e, q.owner = some e → NotGiven p ⟨place.frame, e⟩)
     (h : QuantityRule p frames α place q a reads) : ReadsNoGiven p reads := by
   unfold QuantityRule at h
@@ -296,7 +297,7 @@ theorem quantity_noGiven (hp : ∀ site, failing p site = none) {q : Quantity}
     · obtain ⟨d, -, h⟩ := h
       exact headed_noGiven h (hs e he) (scaled_noGiven hp)
 
-theorem magnitude_noGiven (hp : ∀ site, failing p site = none) {m : Magnitude}
+theorem magnitude_noGiven (hp : Premises p) {m : Magnitude}
     (hs : NotGiven p ⟨place.frame, m.measure⟩)
     (h : MagnitudeRule p frames α place m a reads) : ReadsNoGiven p reads := by
   unfold MagnitudeRule at h
@@ -398,7 +399,7 @@ theorem end_noGiven (hh : HoldsNoGiven p frames α) {list : Place} {last : Bool}
   · rw [h.2]
     exact .cons hl .nil
 
-theorem given_noGiven (hp : ∀ site, failing p site = none) {x : Usize}
+theorem given_noGiven (hp : Premises p) {x : Usize}
     (h : GivenRule p request frames α place x a reads) : ReadsNoGiven p reads := by
   obtain ⟨frame, definition, parameter, -, hd, hx, h⟩ := h
   obtain ⟨d, hd⟩ := definitionAt_mem hd
@@ -429,7 +430,7 @@ theorem given_noGiven (hp : ∀ site, failing p site = none) {x : Usize}
   · rw [h.1]; exact .nil
 
 /-- The rule of a term that is no parameter reads no request value. -/
-theorem rule_noGiven (hp : ∀ site, failing p site = none) (hh : HoldsNoGiven p frames α)
+theorem rule_noGiven (hp : Premises p) (hh : HoldsNoGiven p frames α)
     {node : Node} (hn : p.terms.val[place.term.val]? = some node)
     (hr : Rule p request frames α place a reads node.term)
     (hx : ∀ x, node.term ≠ .Parameter x) :
@@ -472,7 +473,7 @@ theorem rule_noGiven (hp : ∀ site, failing p site = none) (hh : HoldsNoGiven p
       exact .cons (hh.bindings _ _ _ _ hf hb) .nil
     | Root =>
       obtain ⟨i, hi, -, rfl⟩ := hr
-      exact .cons (scope_noGiven (premises_implicit hp hi).1.1 _) .nil
+      exact .cons (scope_noGiven (premises_implicit hp hi).1 _) .nil
   | Project e label ds =>
     rw [ht] at hr hpart
     have he : NotGiven p ⟨place.frame, e⟩ := hpart e (by simp [parts])
@@ -536,7 +537,7 @@ theorem rule_noGiven (hp : ∀ site, failing p site = none) (hh : HoldsNoGiven p
 
 /-- The place of a parameter reads a request value only when it is that of the parameter, which has
 no argument, and which the request provides or which has no default. -/
-theorem parameter_reads (hp : ∀ site, failing p site = none) {x : Usize}
+theorem parameter_reads (hp : Premises p) {x : Usize}
     (hr : ParameterRule p request frames α place x a reads) {r : Place × Bool} (hm : r ∈ reads)
     (hg : ¬ NotGiven p r.1) : ∃ frame definition parameter,
       frames[place.frame.val]? = some frame ∧ definitionAt p frames place.frame = some definition ∧
@@ -554,7 +555,7 @@ theorem parameter_reads (hp : ∀ site, failing p site = none) {x : Usize}
       · exact hm
       · refine absurd (zip_noGiven (p := p) _ (fun q hq => ?_) r hm) hg
         obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hq
-        exact scope_noGiven (hcs c hc).1 k
+        exact scope_noGiven (hcs c hc) k
   refine ⟨frame, definition, parameter, hf, hd, hpx, ?_⟩
   unfold Specification.raw at hraw
   dsimp only at hraw
@@ -608,7 +609,7 @@ theorem _root_.Lemma.Specification.NotGiven.no_site {q k : Place} (hg : NotGiven
 
 /-- The key of a missing site that an entry reads is of a required parameter, whose place the entry
 has. -/
-theorem site_required (hp : ∀ site, failing p site = none)
+theorem site_required (hp : Premises p)
     (hh : HoldsNoGiven p answer.frames.val (analysisAt answer.entries.val)) {e : Entry}
     {node : Node} {f : Frame} {reads : List (Place × Bool)}
     (hn : p.terms.val[e.place.term.val]? = some node)
@@ -693,7 +694,7 @@ theorem AnswerOf.required (h : AnswerOf p limits request answer) {i : Nat} {e : 
   exact h.missing_site (hS j hj).1 hs he hg
 
 /-- The place of a result of the root is not of a request value. -/
-theorem outlet_noGiven (h : IsAnswer p request answer) (hp : ∀ site, failing p site = none)
+theorem outlet_noGiven (h : IsAnswer p request answer) (hp : Premises p)
     {n : Usize} (hn : n ∈ answer.outlets.val) {e : Entry}
     (he : answer.entries.val[n.val]? = some e) : NotGiven p e.place := by
   obtain ⟨D, hD, -⟩ := (premises_root hp).2

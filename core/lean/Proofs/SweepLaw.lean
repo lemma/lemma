@@ -7,12 +7,12 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-open answers programs planning sweeps Specification
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout evaluation.change_points Specification
 
-variable {plan : Plan} {request : Request} {owners : List intake.Owner}
+variable {plan : Plan} {request : Request} {owners : List evaluation.intake.Owner}
 
 /-- What is known of a request is known of it at another instant. -/
-theorem Setting.atInstant (hs : Setting plan request owners) {s : calendar.Date}
+theorem Setting.atInstant (hs : Setting plan request owners) {s : math.calendar.Date}
     (h : Calendar.ValidDate s) : Setting plan (Specification.atInstant request s) owners :=
   ⟨hs.size, hs.premises, hs.layout, hs.bound, hs.small, h, hs.owners.length, hs.owners.root,
     hs.owners.instance', hs.owners.fits, hs.owners.ref, hs.owners.once, hs.owners.rows⟩
@@ -30,7 +30,7 @@ theorem areDeps_unique {p : Program} {entries : List Entry} (he : EntriesOk p en
 /-- 10.4: a sweep gives an answer for the swept places, with as many entries as the bound at most.
 With the outlets of the results of the root, it is an answer of the request. -/
 theorem sweep_answer_spec (hs : Setting plan request owners) :
-    sweeps.sweep plan request ⦃ answer => IsSweep plan.program request answer ∧
+    evaluation.change_points.sweep plan request ⦃ answer => IsSweep plan.program request answer ∧
       answer.entries.val.length ≤ plan.bound.val ∧
       ∃ outlets, AnswerOf plan.program plan.limits request
         { answer with outlets := outlets } ⦄ := by
@@ -47,7 +47,7 @@ structure SegmentOk (plan : Plan) (request : Request) (g : Segment) : Prop where
     { g.answer with outlets := outlets }
 
 /-- The segments so far, of a period that ends at a date. -/
-inductive SegmentsOk (p : Program) (limits : Limits) (request : Request) (upTo : calendar.Date)
+inductive SegmentsOk (p : Program) (limits : Limits) (request : Request) (upTo : math.calendar.Date)
     (all : Segments) : Prop
   | running : all.running = true → all.refusal = none →
       all.request = atInstant request all.request.instant →
@@ -66,16 +66,16 @@ def remaining (limits : Limits) (all : Segments) : Nat :=
   if all.running then limits.segments.val - all.segments.val.length + 1 else 0
 
 /-- The boundary, when it is before the end of the period. -/
-theorem sweeps_before_spec {next : Option calendar.Date} {upTo : calendar.Date}
+theorem sweeps_before_spec {next : Option math.calendar.Date} {upTo : math.calendar.Date}
     (h : ∀ d, next = some d → Calendar.ValidDate d) (hu : Calendar.ValidDate upTo) :
-    sweeps.before next upTo ⦃ r =>
+    evaluation.change_points.before next upTo ⦃ r =>
       r = next.filter fun d => Calendar.instant d < Calendar.instant upTo ⦄ := by
-  unfold sweeps.before
+  unfold evaluation.change_points.before
   cases next with
   | none => simp
   | some d =>
     simp only
-    unfold sweeps.when_before
+    unfold evaluation.change_points.when_before
     step with dates_compare_dates_spec (h d rfl) hu as ⟨o, ho⟩
     step with less_of ho as ⟨b, hb⟩
     split_ifs with hc
@@ -83,21 +83,21 @@ theorem sweeps_before_spec {next : Option calendar.Date} {upTo : calendar.Date}
     · have : ¬ Calendar.instant d < Calendar.instant upTo := fun hx => hc (hb.mpr hx)
       rw [spec_ok, Option.filter_some, ite_eq_right (by simpa using this)]
 
-theorem next_segment_spec (hs : Setting plan request owners) {upTo : calendar.Date}
+theorem next_segment_spec (hs : Setting plan request owners) {upTo : math.calendar.Date}
     (hu : Calendar.ValidDate upTo) {all : Segments} (hrun : all.running = true)
     (href : all.refusal = none) (hreq : all.request = atInstant request all.request.instant)
     (hv : Calendar.ValidDate all.request.instant)
     (hlen : all.segments.val.length ≤ plan.limits.segments.val)
     (hchain : Chain plan.program request upTo all.segments.val (some all.request.instant))
     (hall : ∀ g ∈ all.segments.val, SegmentOk plan request g) :
-    sweeps.next_segment plan upTo all ⦃ r =>
+    evaluation.change_points.next_segment plan upTo all ⦃ r =>
       SegmentsOk plan.program plan.limits request upTo r ∧
       r.segments.val.length ≤ plan.limits.segments.val ∧
       (∀ g ∈ r.segments.val, SegmentOk plan request g) ∧
       remaining plan.limits r < remaining plan.limits all ⦄ := by
   have hrem : remaining plan.limits all =
       plan.limits.segments.val - all.segments.val.length + 1 := ite_eq_left hrun
-  unfold sweeps.next_segment
+  unfold evaluation.change_points.next_segment
   simp only
   split_ifs with hc
   · have hlt : all.segments.val.length < plan.limits.segments.val := by
@@ -118,7 +118,7 @@ theorem next_segment_spec (hs : Setting plan request owners) {upTo : calendar.Da
     cases o with
     | none =>
       simp only at ho ⊢
-      unfold sweeps.refused
+      unfold evaluation.change_points.refused
       rw [spec_ok]
       refine ⟨.refused rfl rfl ⟨hu, _, _, answer, hchain, hlt, hsweep,
         fun ds hds => absurd hds (ho ds)⟩, hlen, hall, ?_⟩
@@ -132,7 +132,7 @@ theorem next_segment_spec (hs : Setting plan request owners) {upTo : calendar.Da
           (alloc.vec.Vec.deref answer.entries).val.length := by
         have := ho.1
         simpa [depsOf] using this
-      unfold sweeps.add_segment
+      unfold evaluation.change_points.add_segment
       step with sweeps_clock_spec (alloc.vec.Vec.deref ds) (alloc.vec.Vec.deref answer.outlets)
         (by
           intro n hn
@@ -143,7 +143,7 @@ theorem next_segment_spec (hs : Setting plan request owners) {upTo : calendar.Da
           exact (List.getElem?_eq_some_iff.mp he).1) as ⟨b, hb⟩
       rw [deref_val] at hb
       split_ifs with hclock
-      · unfold sweeps.refused
+      · unfold evaluation.change_points.refused
         rw [spec_ok]
         refine ⟨.refused rfl rfl ⟨hu, _, _, answer, hchain, hlt, hsweep, fun ds' hds' hno => ?_⟩,
           hlen, hall, ?_⟩
@@ -163,7 +163,7 @@ theorem next_segment_spec (hs : Setting plan request owners) {upTo : calendar.Da
         step with sweeps_before_spec hvalid hu as ⟨next', hn'⟩
         have hmore := Chain.more hchain hsweep ho hno hnext
         rw [← hn'] at hmore
-        unfold sweeps.with_segment
+        unfold evaluation.change_points.with_segment
         have hmax : all.segments.length < Usize.max := by
           clear hreq
           scalar_tac
@@ -197,7 +197,7 @@ theorem next_segment_spec (hs : Setting plan request owners) {upTo : calendar.Da
             rw [ite_eq_left hrun]
             simp only
             omega
-  · unfold sweeps.refused
+  · unfold evaluation.change_points.refused
     rw [spec_ok]
     have hfull : all.segments.val.length = plan.limits.segments.val := by
       clear hreq
@@ -206,26 +206,26 @@ theorem next_segment_spec (hs : Setting plan request owners) {upTo : calendar.Da
     rw [hrem]
     simp [remaining]
 
-theorem segments_until_spec (hs : Setting plan request owners) {upTo : calendar.Date}
-    (hu : Calendar.ValidDate upTo) : sweeps.segments_until plan request upTo
+theorem segments_until_spec (hs : Setting plan request owners) {upTo : math.calendar.Date}
+    (hu : Calendar.ValidDate upTo) : evaluation.change_points.segments_until plan request upTo
       ⦃ r => IsChangePoints plan.program plan.limits request upTo r ∧
         ∀ segments, r = .Segments segments → ∀ g ∈ segments.val, SegmentOk plan request g ⦄ := by
-  unfold sweeps.segments_until
+  unfold evaluation.change_points.segments_until
   step with dates_compare_dates_spec hs.instant hu as ⟨o, ho⟩
   step with less_of ho as ⟨b, hb⟩
-  have hloop : sweeps.segments_until_loop plan upTo
+  have hloop : evaluation.change_points.segments_until_loop plan upTo
       ⟨request, alloc.vec.Vec.new Segment, none, b⟩ ⦃ q => ∃ all : Segments,
         q = (all.request, all.segments, all.refusal, all.running) ∧ all.running = false ∧
         SegmentsOk plan.program plan.limits request upTo all ∧
         all.segments.val.length ≤ plan.limits.segments.val ∧
         ∀ g ∈ all.segments.val, SegmentOk plan request g ⦄ := by
-    unfold sweeps.segments_until_loop
+    unfold evaluation.change_points.segments_until_loop
     apply loop.spec_decr_nat (measure := remaining plan.limits)
       (inv := fun all => SegmentsOk plan.program plan.limits request upTo all ∧
         all.segments.val.length ≤ plan.limits.segments.val ∧
         ∀ g ∈ all.segments.val, SegmentOk plan request g)
     · rintro all ⟨hok, hlen, hall⟩
-      unfold sweeps.segments_until_loop.body
+      unfold evaluation.change_points.segments_until_loop.body
       split_ifs with hrun
       · cases hok with
         | running h1 h2 h3 h4 h5 =>
@@ -245,7 +245,7 @@ theorem segments_until_spec (hs : Setting plan request owners) {upTo : calendar.
         simpa using Chain.empty (by omega)
   step with hloop as ⟨r, v, o1, b1, all, h1, h2, h3, h4, hrun, hok, hlen, hall⟩
   subst h1 h2 h3 h4
-  unfold sweeps.result
+  unfold evaluation.change_points.result
   cases hok with
   | running h _ _ _ _ => simp [h] at hrun
   | finished _ h hchain =>
@@ -255,11 +255,11 @@ theorem segments_until_spec (hs : Setting plan request owners) {upTo : calendar.
     simp only [h, spec_ok]
     exact ⟨hc, fun _ hx => by cases hx⟩
 
-theorem change_points_spec (hs : Setting plan request owners) (upTo : calendar.Date) :
-    sweeps.change_points plan request upTo
+theorem change_points_spec (hs : Setting plan request owners) (upTo : math.calendar.Date) :
+    evaluation.change_points.change_points ⟨plan, request⟩ upTo
       ⦃ r => IsChangePoints plan.program plan.limits request upTo r ∧
         ∀ segments, r = .Segments segments → ∀ g ∈ segments.val, SegmentOk plan request g ⦄ := by
-  unfold sweeps.change_points
+  unfold evaluation.change_points.change_points
   step with Calendar.is_valid_date_spec upTo as ⟨b, hb⟩
   split_ifs with hc
   · exact segments_until_spec hs (hb.mp hc)
@@ -269,7 +269,7 @@ theorem change_points_spec (hs : Setting plan request owners) (upTo : calendar.D
 /-- 10.4: `change_points` always answers, and gives the segments of the period or why there are
 none. -/
 theorem sweep_law : SweepLaw := by
-  intro p limits plan request upTo h hi
+  intro p rk limits plan request upTo h hi
   obtain ⟨rfl, rfl, owners, hs⟩ := accepted_setting h hi
   exact spec_imp_exists (spec_mono (change_points_spec hs upTo) fun _ hr => hr.1)
 
@@ -277,31 +277,31 @@ theorem sweep_law : SweepLaw := by
 
 section
 
-variable {p : Program} {limits : Limits} {answer : Answer} {upTo : calendar.Date}
+variable {p : Program} {rk : Ranking} {limits : Limits} {answer : Answer} {upTo : math.calendar.Date}
   {segments : alloc.vec.Vec Segment} {g : Segment}
 
 /-- 12, theorem 2: there is an answer for the swept places, with as many entries as the bound at
 most. -/
-theorem sweep_exists (h : planning.plan p limits = ok (.Accepted plan))
-    (hi : intake.intake plan request = ok .Accepted) : ∃ answer,
-      sweeps.sweep plan request = ok answer ∧ IsSweep p request answer ∧
+theorem sweep_exists (h : planning.plan p rk limits = ok (.Accepted plan))
+    (hi : evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩)) : ∃ answer,
+      evaluation.change_points.sweep plan request = ok answer ∧ IsSweep p request answer ∧
       answer.entries.val.length ≤ plan.bound.val := by
   obtain ⟨rfl, rfl, owners, hs⟩ := accepted_setting h hi
   exact spec_imp_exists (spec_mono (sweep_answer_spec hs) fun _ hr => ⟨hr.1, hr.2.1⟩)
 
 /-- What holds of the answers of `eval` holds of the frames and the entries of a sweep. -/
-theorem sweep_answers (h : planning.plan p limits = ok (.Accepted plan))
-    (hi : intake.intake plan request = ok .Accepted)
-    (ha : sweeps.sweep plan request = ok answer) :
+theorem sweep_answers (h : planning.plan p rk limits = ok (.Accepted plan))
+    (hi : evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩))
+    (ha : evaluation.change_points.sweep plan request = ok answer) :
     ∃ outlets, AnswerOf p limits request { answer with outlets := outlets } := by
   obtain ⟨rfl, rfl, owners, hs⟩ := accepted_setting h hi
   have hr := sweep_answer_spec hs
   rw [ha, spec_ok] at hr
   exact hr.2.2
 
-theorem segments_ok (h : planning.plan p limits = ok (.Accepted plan))
-    (hi : intake.intake plan request = ok .Accepted)
-    (hc : sweeps.change_points plan request upTo = ok (.Segments segments))
+theorem segments_ok (h : planning.plan p rk limits = ok (.Accepted plan))
+    (hi : evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩))
+    (hc : evaluation.change_points.change_points ⟨plan, request⟩ upTo = ok (.Segments segments))
     (hg : g ∈ segments.val) : SegmentOk plan request g := by
   obtain ⟨rfl, rfl, owners, hs⟩ := accepted_setting h hi
   have hr := change_points_spec hs upTo
@@ -310,9 +310,9 @@ theorem segments_ok (h : planning.plan p limits = ok (.Accepted plan))
 
 /-- 12, theorem 2, for the segments: each has an answer for the swept places at the instant where
 it starts, with as many entries as the bound at most. -/
-theorem segment_exists (h : planning.plan p limits = ok (.Accepted plan))
-    (hi : intake.intake plan request = ok .Accepted)
-    (hc : sweeps.change_points plan request upTo = ok (.Segments segments))
+theorem segment_exists (h : planning.plan p rk limits = ok (.Accepted plan))
+    (hi : evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩))
+    (hc : evaluation.change_points.change_points ⟨plan, request⟩ upTo = ok (.Segments segments))
     (hg : g ∈ segments.val) : IsSweep p (Specification.atInstant request g.from) g.answer ∧
       g.answer.entries.val.length ≤ plan.bound.val := by
   have hok := segments_ok h hi hc hg
@@ -321,9 +321,9 @@ theorem segment_exists (h : planning.plan p limits = ok (.Accepted plan))
 
 /-- What holds of the answers of `eval` holds of the frames and the entries of the segments, at the
 instants where they start. -/
-theorem segment_answers (h : planning.plan p limits = ok (.Accepted plan))
-    (hi : intake.intake plan request = ok .Accepted)
-    (hc : sweeps.change_points plan request upTo = ok (.Segments segments))
+theorem segment_answers (h : planning.plan p rk limits = ok (.Accepted plan))
+    (hi : evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩))
+    (hc : evaluation.change_points.change_points ⟨plan, request⟩ upTo = ok (.Segments segments))
     (hg : g ∈ segments.val) : ∃ outlets, AnswerOf p limits (Specification.atInstant request g.from)
       { g.answer with outlets := outlets } := by
   have hok := segments_ok h hi hc hg

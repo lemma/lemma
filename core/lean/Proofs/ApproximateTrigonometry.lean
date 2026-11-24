@@ -1,7 +1,7 @@
 import Proofs.ApproximateDecision
 import Proofs.ApproximateTurns
 
-/-! The trigonometric functions of `CORE.md` 8.3 (`core/src/approximate.rs`). -/
+/-! The trigonometric functions of `CORE.md` 8.3 (`core/src/math/approximate.rs`). -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
@@ -12,37 +12,37 @@ open Specification.Approximate
 /-! ### Operands as real numbers -/
 
 /-- The distance of an operand to zero. -/
-noncomputable def magnitude (a : rationals.Rational) : ℝ :=
+noncomputable def magnitude (a : math.rationals.Rational) : ℝ :=
   (Natural.value a.numerator : ℝ) / Natural.value a.denominator
 
-theorem magnitude_nonneg (a : rationals.Rational) : 0 ≤ magnitude a := by
+theorem magnitude_nonneg (a : math.rationals.Rational) : 0 ≤ magnitude a := by
   unfold magnitude
   positivity
 
-theorem value_real (a : rationals.Rational) :
+theorem value_real (a : math.rationals.Rational) :
     (Rational.value a : ℝ) = if a.negative then -magnitude a else magnitude a := by
   unfold Rational.value magnitude
   cases a.negative <;> simp
 
-theorem magnitude_eq (a : rationals.Rational) : magnitude a = |(Rational.value a : ℝ)| := by
+theorem magnitude_eq (a : math.rationals.Rational) : magnitude a = |(Rational.value a : ℝ)| := by
   rw [value_real]
   have := magnitude_nonneg a
   split_ifs
   · rw [abs_neg, abs_of_nonneg this]
   · rw [abs_of_nonneg this]
 
-theorem magnitude_rat (a : rationals.Rational) : ((|Rational.value a| : ℚ) : ℝ) = magnitude a := by
+theorem magnitude_rat (a : math.rationals.Rational) : ((|Rational.value a| : ℚ) : ℝ) = magnitude a := by
   rw [magnitude_eq, Rat.cast_abs]
 
-theorem magnitude_ne_zero {a : rationals.Rational} (h : Rational.value a ≠ 0) :
+theorem magnitude_ne_zero {a : math.rationals.Rational} (h : Rational.value a ≠ 0) :
     (|Rational.value a| : ℚ) ≠ 0 := abs_ne_zero.mpr h
 
-theorem numerator_pos {a : rationals.Rational} (ha : Operand a) (h : Rational.value a ≠ 0) :
+theorem numerator_pos {a : math.rationals.Rational} (ha : Operand a) (h : Rational.value a ≠ 0) :
     0 < Natural.value a.numerator :=
   Nat.pos_of_ne_zero fun hz => h (ha.wf.zero_iff.mpr hz)
 
 /-- The magnitude is at most one exactly when the numerator is at most the denominator. -/
-theorem magnitude_le_one {a : rationals.Rational} (ha : Operand a) :
+theorem magnitude_le_one {a : math.rationals.Rational} (ha : Operand a) :
     magnitude a ≤ 1 ↔ Natural.value a.numerator ≤ Natural.value a.denominator := by
   have hd : (0 : ℝ) < Natural.value a.denominator := by exact_mod_cast ha.wf.pos
   unfold magnitude
@@ -90,9 +90,9 @@ theorem cos_quarter (r : ℝ) (q : ℕ) : Real.cos (r + q * (Real.pi / 2)) =
         r + Real.pi / 2 + Real.pi + m * (2 * Real.pi) by ring,
       Real.cos_add_nat_mul_two_pi, Real.cos_add_pi, Real.cos_add_pi_div_two, neg_neg]
 
-theorem choice_spec (c : Bool) (a b : naturals.Natural) :
-    approximate.choice c a b ⦃ r => r = if c then b else a ⦄ := by
-  unfold approximate.choice
+theorem choice_spec (c : Bool) (a b : math.naturals.Natural) :
+    math.approximate.choice c a b ⦃ r => r = if c then b else a ⦄ := by
+  unfold math.approximate.choice
   split_ifs
   · step as ⟨r, hr⟩
     rw [hr]
@@ -100,7 +100,7 @@ theorem choice_spec (c : Bool) (a b : naturals.Natural) :
     rw [hr]
 
 /-- The sine of the magnitude, from the angle that the reduction gives. -/
-theorem Turns.sin {k q : ℕ} {x : ℝ} {a : enclosures.Angle} (h : Turns k x a q) :
+theorem Turns.sin {k q : ℕ} {x : ℝ} {a : math.enclosures.Angle} (h : Turns k x a q) :
     Real.sin x = if a.turned then
       -(if a.crossed then Real.cos (x - q * (Real.pi / 2)) else Real.sin (x - q * (Real.pi / 2)))
       else (if a.crossed then Real.cos (x - q * (Real.pi / 2))
@@ -110,7 +110,7 @@ theorem Turns.sin {k q : ℕ} {x : ℝ} {a : enclosures.Angle} (h : Turns k x a 
   rw [h1]
   simp only [← h.crossed, ← h.turned]
 
-theorem Turns.cos {k q : ℕ} {x : ℝ} {a : enclosures.Angle} (h : Turns k x a q) :
+theorem Turns.cos {k q : ℕ} {x : ℝ} {a : math.enclosures.Angle} (h : Turns k x a q) :
     Real.cos x = if a.crossed != a.turned then
       -(if a.crossed then Real.sin (x - q * (Real.pi / 2)) else Real.cos (x - q * (Real.pi / 2)))
       else (if a.crossed then Real.sin (x - q * (Real.pi / 2))
@@ -127,10 +127,10 @@ theorem small_error {v : ℝ} {n : ℕ} (hn : n ≤ 32) (h : v ≤ 2 ^ n) : v �
 
 /-! ### Sine and cosine -/
 
-theorem sin_of_spec {s : Bool} {a : enclosures.Angle} {q : ℕ} {x : ℝ} (h : Turns 15 x a q)
+theorem sin_of_spec {s : Bool} {a : math.enclosures.Angle} {q : ℕ} {x : ℝ} (h : Turns 15 x a q)
     (hi : Irrational (Real.sin x)) :
-    approximate.sin_of s a ⦃ r => Approximates (if s then -Real.sin x else Real.sin x) r ⦄ := by
-  unfold approximate.sin_of
+    math.approximate.sin_of s a ⦃ r => Approximates (if s then -Real.sin x else Real.sin x) r ⦄ := by
+  unfold math.approximate.sin_of
   step with choice_spec as ⟨m, hm⟩
   have hsin := h.sin
   set g := if a.crossed then Real.cos (x - q * (Real.pi / 2))
@@ -159,10 +159,10 @@ theorem sin_of_spec {s : Bool} {a : enclosures.Angle} {q : ℕ} {x : ℝ} (h : T
     cases s <;> cases a.turned <;> simp
   rwa [he] at hd
 
-theorem cos_of_spec {a : enclosures.Angle} {q : ℕ} {x : ℝ} (h : Turns 15 x a q)
+theorem cos_of_spec {a : math.enclosures.Angle} {q : ℕ} {x : ℝ} (h : Turns 15 x a q)
     (hi : Irrational (Real.cos x)) :
-    approximate.cos_of a ⦃ r => Approximates (Real.cos x) r ⦄ := by
-  unfold approximate.cos_of
+    math.approximate.cos_of a ⦃ r => Approximates (Real.cos x) r ⦄ := by
+  unfold math.approximate.cos_of
   step with choice_spec as ⟨m, hm⟩
   have hcos := h.cos
   set g := if a.crossed then Real.sin (x - q * (Real.pi / 2))
@@ -188,9 +188,9 @@ theorem cos_of_spec {a : enclosures.Angle} {q : ℕ} {x : ℝ} (h : Turns 15 x a
   rwa [← hcos] at hd
 
 /-- `sin` (`CORE.md` 8.3). -/
-theorem sin_spec {a : rationals.Rational} (ha : Operand a) :
-    approximate.sin a ⦃ r => Approximates (Real.sin (Rational.value a)) r ⦄ := by
-  unfold approximate.sin
+theorem sin_spec {a : math.rationals.Rational} (ha : Operand a) :
+    math.approximate.sin a ⦃ r => Approximates (Real.sin (Rational.value a)) r ⦄ := by
+  unfold math.approximate.sin
   step with is_zero_rational_spec ha.wf as ⟨b, hb⟩
   split_ifs with h
   · refine spec_mono nothing_spec fun r hr => hr.rational ?_
@@ -209,9 +209,9 @@ theorem sin_spec {a : rationals.Rational} (ha : Operand a) :
     exact he ▸ hs
 
 /-- `cos` (`CORE.md` 8.3). -/
-theorem cos_spec {a : rationals.Rational} (ha : Operand a) :
-    approximate.cos a ⦃ r => Approximates (Real.cos (Rational.value a)) r ⦄ := by
-  unfold approximate.cos
+theorem cos_spec {a : math.rationals.Rational} (ha : Operand a) :
+    math.approximate.cos a ⦃ r => Approximates (Real.cos (Rational.value a)) r ⦄ := by
+  unfold math.approximate.cos
   step with is_zero_rational_spec ha.wf as ⟨b, hb⟩
   split_ifs with h
   · refine spec_mono unity_spec fun r hr => hr.rational ?_
@@ -286,14 +286,14 @@ theorem tangent_error {w m S : ℝ} (hS : S = w ^ 31) (hw : w = 2 ^ 32) (hm : w 
     rw [hw]
     norm_num
 
-theorem tangent_spec {s : Bool} {n m : naturals.Natural} {u v : ℝ} (hn : LimbsWithin 32 n)
+theorem tangent_spec {s : Bool} {n m : math.naturals.Natural} {u v : ℝ} (hn : LimbsWithin 32 n)
     (hm : LimbsWithin 32 m) (hu : |u| ≤ 1) (hv : |v| ≤ 1)
     (hnu : |(Natural.value n : ℝ) - (base : ℝ) ^ 31 * u| ≤ 2 ^ 23)
     (hmv : |(Natural.value m : ℝ) - (base : ℝ) ^ 31 * v| ≤ 2 ^ 23) (hi : Irrational (u / v))
     {f : ℝ} (hf : (if s then -(u / v) else u / v) = f) :
-    approximate.tangent s n m ⦃ r => Approximates f r ∨
+    math.approximate.tangent s n m ⦃ r => Approximates f r ∨
       r = .NotDecided ∧ |v| < poleWidth ⦄ := by
-  unfold approximate.tangent
+  unfold math.approximate.tangent
   step with limb_count_bounds hm.wf as ⟨c, hc1, hc2, _⟩
   have hmr : (0 : ℝ) ≤ Natural.value m := Nat.cast_nonneg _
   split_ifs with h
@@ -332,12 +332,12 @@ theorem tangent_spec {s : Bool} {n m : naturals.Natural} {u v : ℝ} (hn : Limbs
       (small_error (by norm_num : 26 ≤ 32) hres)) fun r hr => .inl ?_
     rwa [hf] at hr
 
-theorem tan_of_spec {s : Bool} {a : enclosures.Angle} {q : ℕ} {x : ℝ} (h : Turns 31 x a q)
+theorem tan_of_spec {s : Bool} {a : math.enclosures.Angle} {q : ℕ} {x : ℝ} (h : Turns 31 x a q)
     (hi : Irrational (Real.tan x)) :
-    approximate.tan_of s a ⦃ r =>
+    math.approximate.tan_of s a ⦃ r =>
       Approximates (if s then -Real.tan x else Real.tan x) r ∨
         r = .NotDecided ∧ NearPole x ⦄ := by
-  unfold approximate.tan_of
+  unfold math.approximate.tan_of
   step with choice_spec as ⟨n, hn⟩
   step with choice_spec as ⟨m, hm⟩
   set y := x - q * (Real.pi / 2) with hy
@@ -396,10 +396,10 @@ theorem tan_of_spec {s : Bool} {a : enclosures.Angle} {q : ℕ} {x : ℝ} (h : T
     · exact h1.2
 
 /-- `tan` (`CORE.md` 8.3). Next to a pole the result may be not decided. -/
-theorem tan_spec {a : rationals.Rational} (ha : Operand a) :
-    approximate.tan a ⦃ r => Approximates (Real.tan (Rational.value a)) r ∨
+theorem tan_spec {a : math.rationals.Rational} (ha : Operand a) :
+    math.approximate.tan a ⦃ r => Approximates (Real.tan (Rational.value a)) r ∨
       r = .NotDecided ∧ NearPole (Rational.value a) ⦄ := by
-  unfold approximate.tan
+  unfold math.approximate.tan
   step with is_zero_rational_spec ha.wf as ⟨b, hb⟩
   split_ifs with h
   · refine spec_mono nothing_spec fun r hr => .inl (hr.rational ?_)
@@ -425,9 +425,9 @@ theorem tan_spec {a : rationals.Rational} (ha : Operand a) :
 /-! ### Arctangent, arcsine and arccosine -/
 
 /-- `atan` (`CORE.md` 8.3). -/
-theorem atan_spec {a : rationals.Rational} (ha : Operand a) :
-    approximate.atan a ⦃ r => Approximates (Real.arctan (Rational.value a)) r ⦄ := by
-  unfold approximate.atan
+theorem atan_spec {a : math.rationals.Rational} (ha : Operand a) :
+    math.approximate.atan a ⦃ r => Approximates (Real.arctan (Rational.value a)) r ⦄ := by
+  unfold math.approximate.atan
   step with is_zero_rational_spec ha.wf as ⟨b, hb⟩
   split_ifs with h
   · refine spec_mono nothing_spec fun r hr => hr.rational ?_
@@ -446,17 +446,17 @@ theorem atan_spec {a : rationals.Rational} (ha : Operand a) :
       cases a.negative <;> simp [Real.arctan_neg]
     exact he ▸ hs
 
-theorem abs_value_le_one {a : rationals.Rational} (ha : Operand a) :
+theorem abs_value_le_one {a : math.rationals.Rational} (ha : Operand a) :
     |Rational.value a| ≤ 1 ↔ Natural.value a.numerator ≤ Natural.value a.denominator := by
   rw [← magnitude_le_one ha, ← magnitude_rat]
   exact_mod_cast Iff.rfl
 
 /-- `asin` (`CORE.md` 8.3). -/
-theorem asin_spec {a : rationals.Rational} (ha : Operand a) :
-    approximate.asin a ⦃ r => (|Rational.value a| ≤ 1 →
+theorem asin_spec {a : math.rationals.Rational} (ha : Operand a) :
+    math.approximate.asin a ⦃ r => (|Rational.value a| ≤ 1 →
         Approximates (Real.arcsin (Rational.value a)) r) ∧
       (1 < |Rational.value a| → r = .OutsideDomain) ⦄ := by
-  unfold approximate.asin
+  unfold math.approximate.asin
   step with at_most_spec ha.wf.numerator ha.wf.denominator as ⟨c, hc⟩
   rw [← abs_value_le_one ha] at hc
   split_ifs with hd
@@ -474,7 +474,7 @@ theorem asin_spec {a : rationals.Rational} (ha : Operand a) :
       have hi := irrational_arcsin_rat _ (by linarith [abs_nonneg (Rational.value a)]) hd
         (magnitude_ne_zero hne)
       rw [magnitude_rat] at hi
-      unfold approximate.asin_of
+      unfold math.approximate.asin_of
       step with arccosine_spec (precision := 15#usize) ha.numerator ha.denominator ha.wf.pos
         (by simp) (by simp) ((abs_value_le_one ha).mp hd) as ⟨n, hn, hnn⟩
       step with half_pi_spec (precision := 15#usize) (by simp) (by simp) as ⟨p, hp, hpn⟩
@@ -506,9 +506,9 @@ theorem asin_spec {a : rationals.Rational} (ha : Operand a) :
     have hd : ¬ |Rational.value a| ≤ 1 := fun h => hd (hc.mpr h)
     exact ⟨fun h => absurd h hd, fun _ => by trivial⟩
 
-theorem is_one_rational_spec {a : rationals.Rational} (ha : Operand a) :
-    approximate.is_one a ⦃ r => r = true ↔ Rational.value a = 1 ⦄ := by
-  unfold approximate.is_one
+theorem is_one_rational_spec {a : math.rationals.Rational} (ha : Operand a) :
+    math.approximate.is_one a ⦃ r => r = true ↔ Rational.value a = 1 ⦄ := by
+  unfold math.approximate.is_one
   have hd : (Natural.value a.denominator : ℚ) ≠ 0 := by exact_mod_cast ha.wf.pos.ne'
   split_ifs with h
   · have hneg := ha.wf.neg_of h
@@ -520,11 +520,11 @@ theorem is_one_rational_spec {a : rationals.Rational} (ha : Operand a) :
     rw [Rational.value, h, signed_false, div_eq_one_iff_eq hd]
     exact Nat.cast_inj.symm
 
-theorem reflected_spec {s : Bool} {n : naturals.Natural} {x : ℝ} (hn : LimbsWithin 16 n)
+theorem reflected_spec {s : Bool} {n : math.naturals.Natural} {x : ℝ} (hn : LimbsWithin 16 n)
     (hnn : |(Natural.value n : ℝ) - (base : ℝ) ^ 15 * Real.arccos x| ≤ 2 ^ 21) :
-    approximate.reflected s n ⦃ r => LimbsWithin 17 r ∧
+    math.approximate.reflected s n ⦃ r => LimbsWithin 17 r ∧
       |(Natural.value r : ℝ) - (base : ℝ) ^ 15 * Real.arccos (if s then -x else x)| ≤ 2 ^ 23 ⦄ := by
-  unfold approximate.reflected
+  unfold math.approximate.reflected
   cases s with
   | false =>
     simp only [Bool.false_eq_true, ite_false, spec_ok]
@@ -549,11 +549,11 @@ theorem reflected_spec {s : Bool} {n : naturals.Natural} {x : ℝ} (hn : LimbsWi
     rwa [← hmv, add_zero] at hres
 
 /-- `acos` (`CORE.md` 8.3). -/
-theorem acos_spec {a : rationals.Rational} (ha : Operand a) :
-    approximate.acos a ⦃ r => (|Rational.value a| ≤ 1 →
+theorem acos_spec {a : math.rationals.Rational} (ha : Operand a) :
+    math.approximate.acos a ⦃ r => (|Rational.value a| ≤ 1 →
         Approximates (Real.arccos (Rational.value a)) r) ∧
       (1 < |Rational.value a| → r = .OutsideDomain) ⦄ := by
-  unfold approximate.acos
+  unfold math.approximate.acos
   step with at_most_spec ha.wf.numerator ha.wf.denominator as ⟨c, hc⟩
   rw [← abs_value_le_one ha] at hc
   split_ifs with hd
@@ -569,7 +569,7 @@ theorem acos_spec {a : rationals.Rational} (ha : Operand a) :
       simp
     · have hne : Rational.value a ≠ 1 := fun hz => h (hb.mpr hz)
       have hi := irrational_arccos_rat _ (abs_le.mp hd).1 (abs_le.mp hd).2 hne
-      unfold approximate.acos_of
+      unfold math.approximate.acos_of
       step with arccosine_spec (precision := 15#usize) ha.numerator ha.denominator ha.wf.pos
         (by simp) (by simp) ((abs_value_le_one ha).mp hd) as ⟨n, hn, hnn⟩
       step with reflected_spec (s := a.negative) (x := magnitude a) hn hnn

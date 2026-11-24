@@ -6,13 +6,13 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Specification
 
-open answers programs
+open evaluation.values evaluation.answer ir.program evaluation.request
 
 /-- The scope of a frame. -/
 def scopeAt (p : Program) (frame : Frame) : Option Scope := p.scopes.val[frame.scope.val]?
 
 /-- The owners of the parts of a request (7.2). -/
-structure OwnersOk (p : Program) (rows : Nat) (request : Request) (owners : List intake.Owner) :
+structure OwnersOk (p : Program) (rows : Nat) (request : Request) (owners : List evaluation.intake.Owner) :
     Prop where
   length : owners.length = request.parts.val.length
   root : owners[0]? = some ⟨none, none⟩

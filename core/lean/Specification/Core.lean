@@ -8,16 +8,17 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Specification
 
-open answers programs planning
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout planning.ranking
 
-abbrev Kind := operators.Kind
+abbrev Kind := ir.types.Kind
+abbrev Ranking := planning.ranking.Ranking
 
 deriving instance DecidableEq for Place, Message, VetoKind, Operator, Scope, Predicate, Provider
 deriving instance DecidableEq for Amount, Total, Sizing, Root, Magnitude, Declarer
-deriving instance DecidableEq for ListOperator, Each, FamilyKind, calendar.Date, calendar.Time
+deriving instance DecidableEq for ListOperator, Each, FamilyKind, math.calendar.Date, math.calendar.Time
 deriving instance DecidableEq for WrittenDate, WrittenTime
-deriving instance DecidableEq for operators.Kind, Branch, Argument, Binding, Origin
-deriving instance DecidableEq for Site, Premise, Rejection, intake.Fault, intake.Owner
+deriving instance DecidableEq for ir.types.Kind, Branch, Argument, Binding, Origin
+deriving instance DecidableEq for Site, Premise, Rejection, evaluation.intake.Fault, evaluation.intake.Owner
 
 /-! ## Numbers (3.1, 8.2) -/
 
@@ -26,14 +27,14 @@ def limbs : List U32 → Nat
   | [] => 0
   | l :: ls => l.val + 2 ^ 32 * limbs ls
 
-def natural (n : naturals.Natural) : Nat := limbs n.limbs.val
+def natural (n : math.naturals.Natural) : Nat := limbs n.limbs.val
 
 /-- The rational number that a representation stands for. -/
-def rational (r : rationals.Rational) : ℚ :=
+def rational (r : math.rationals.Rational) : ℚ :=
   (if r.negative then -1 else 1) * (natural r.numerator : ℚ) / (natural r.denominator : ℚ)
 
 /-- No limb is there for nothing. -/
-def Trimmed (n : naturals.Natural) : Prop := n.limbs.val.getLast? ≠ some 0#u32
+def Trimmed (n : math.naturals.Natural) : Prop := n.limbs.val.getLast? ≠ some 0#u32
 
 /-- 8.2: the greatest number of bits of a numerator or a denominator. -/
 def exactBits : Nat := 32768
@@ -45,7 +46,7 @@ def Within (n : Nat) : Prop := n < 2 ^ exactBits
 def Fits (q : ℚ) : Prop := Within q.num.natAbs ∧ Within q.den
 
 /-- 3.1: the representation is of a number within the limit, in lowest terms. -/
-structure Exact (r : rationals.Rational) : Prop where
+structure Exact (r : math.rationals.Rational) : Prop where
   numerator : Trimmed r.numerator
   denominator : Trimmed r.denominator
   nonzero : natural r.denominator ≠ 0
@@ -67,8 +68,8 @@ inductive Val where
   /-- A magnitude in the base unit of a family, and the owner. -/
   | measure (magnitude : ℚ) (family : Usize) (owner : Option Usize)
   | text (points : List U32)
-  | date (d : calendar.Date)
-  | time (t : calendar.Time)
+  | date (d : math.calendar.Date)
+  | time (t : math.calendar.Time)
   | range (lower upper : Val)
   | list (elements : List Thunk)
   /-- The instance frames of rows, with their keys. -/
@@ -484,24 +485,24 @@ def ordered (op : Operator) (o : Option Ordering) : Option Out :=
 
 open Classical in
 /-- A date with a property, or the veto that there is none. -/
-noncomputable def dateOut (P : calendar.Date → Prop) : Out :=
+noncomputable def dateOut (P : math.calendar.Date → Prop) : Out :=
   if h : ∃ d, P d then .value (.date h.choose) else .veto (.computation .DateOutOfRange)
 
 open Classical in
 /-- A range of dates with a property, or the veto that there is none. -/
-noncomputable def dateRangeOut (P : calendar.DateRange → Prop) : Out :=
+noncomputable def dateRangeOut (P : math.calendar.DateRange → Prop) : Out :=
   if h : ∃ x, P x then .value (.range (.date h.choose.low) (.date h.choose.high))
   else .veto (.computation .DateOutOfRange)
 
 /-- 8.4: a date moved by microseconds. -/
-structure ShiftedBy (d : calendar.Date) (n : Int) (s : calendar.Date) : Prop where
+structure ShiftedBy (d : math.calendar.Date) (n : Int) (s : math.calendar.Date) : Prop where
   valid : Calendar.ValidDate s
   form : ¬ Calendar.IsDay s
   offset : Calendar.offset s = Calendar.offset d
   instant : Calendar.instant s = Calendar.instant d + n
 
 /-- 8.4: a date moved by months, with the day clamped to the last day of the month. -/
-structure MovedBy (d : calendar.Date) (n : Int) (s : calendar.Date) : Prop where
+structure MovedBy (d : math.calendar.Date) (n : Int) (s : math.calendar.Date) : Prop where
   valid : Calendar.ValidDate s
   civil : ∀ c, Calendar.IsCivil (Calendar.dayOf d) c →
     Calendar.IsCivil (Calendar.dayOf s) (c.plusMonths n)
@@ -511,40 +512,40 @@ structure MovedBy (d : calendar.Date) (n : Int) (s : calendar.Date) : Prop where
 
 open Classical in
 /-- `shift_duration`. -/
-noncomputable def shiftDuration (d : calendar.Date) (q : ℚ) : Out :=
+noncomputable def shiftDuration (d : math.calendar.Date) (q : ℚ) : Out :=
   if ∃ n : Int, q * 1000000 = n then dateOut (ShiftedBy d (q * 1000000).num)
   else .veto (.computation .NotMicroseconds)
 
 open Classical in
 /-- `shift_calendar`. -/
-noncomputable def shiftCalendar (d : calendar.Date) (q : ℚ) : Out :=
+noncomputable def shiftCalendar (d : math.calendar.Date) (q : ℚ) : Out :=
   if ∃ n : Int, q = n then dateOut (MovedBy d q.num)
   else .veto (.computation .NotMonths)
 
 /-- `span_duration`: the seconds from one date to another. -/
-def spanDuration (a b : calendar.Date) : ℚ :=
+def spanDuration (a b : math.calendar.Date) : ℚ :=
   ((Calendar.instant b - Calendar.instant a : Int) : ℚ) / 1000000
 
 /-- `span_calendar`: the greatest number of months by which the first date moves to one that is not
 after the second. -/
-def IsSpan (a b : calendar.Date) (n : Int) : Prop :=
+def IsSpan (a b : math.calendar.Date) (n : Int) : Prop :=
   (∃ s, MovedBy a n s ∧ Calendar.instant s ≤ Calendar.instant b) ∧
   ∀ m s, MovedBy a m s → Calendar.instant s ≤ Calendar.instant b → m ≤ n
 
 open Classical in
-noncomputable def spanCalendar (a b : calendar.Date) : ℚ :=
+noncomputable def spanCalendar (a b : math.calendar.Date) : ℚ :=
   if h : ∃ n, IsSpan a b n then h.choose else 0
 
 /-- `to_time`. -/
-def IsTimeOf (d : calendar.Date) (t : calendar.Time) : Prop :=
+def IsTimeOf (d : math.calendar.Date) (t : math.calendar.Time) : Prop :=
   t.micros.val = Calendar.timeOf d ∧ t.offset.val = Calendar.offset d
 
 open Classical in
-noncomputable def toTime (d : calendar.Date) : Out :=
+noncomputable def toTime (d : math.calendar.Date) : Out :=
   if h : ∃ t, IsTimeOf d t then .value (.time h.choose) else .veto (.missing ∅)
 
 /-- `calendar_year`, `calendar_month` and `calendar_week`. -/
-noncomputable def calendarOut (op : Operator) (d : calendar.Date) : Option Out :=
+noncomputable def calendarOut (op : Operator) (d : math.calendar.Date) : Option Out :=
   match op with
   | .CalendarYear => some (dateRangeOut fun x => ∀ c, Calendar.IsCivil
       (Calendar.dayOf d) c → Calendar.RangeOf x d ⟨c.year, 1, 1⟩ ⟨c.year + 1, 1, 1⟩)
@@ -592,12 +593,12 @@ noncomputable def applyDates : Operator → List Val → Option Out
 
 open Classical in
 /-- The representation of a number within the limit. -/
-noncomputable def representation (q : ℚ) : rationals.Rational :=
+noncomputable def representation (q : ℚ) : math.rationals.Rational :=
   if h : ∃ x, Exact x ∧ rational x = q then h.choose else ⟨false, ⟨alloc.vec.Vec.new U32⟩,
     ⟨alloc.vec.Vec.new U32⟩⟩
 
 /-- The result of an approximate function. -/
-noncomputable def approximation (kind : ℚ → Val) : approximate.Approximation → Out
+noncomputable def approximation (kind : ℚ → Val) : math.approximate.Approximation → Out
   | .Value y => .value (kind (rational y))
   | .TooLarge => .veto (.computation .BeyondExact)
   | .OutsideDomain => .veto (.computation .OutsideDomain)
@@ -606,28 +607,28 @@ noncomputable def approximation (kind : ℚ → Val) : approximate.Approximation
 
 open Classical in
 /-- What an approximate function gives. Theorem 9 says what that is. -/
-noncomputable def approximated (kind : ℚ → Val) (x : Result approximate.Approximation) : Out :=
+noncomputable def approximated (kind : ℚ → Val) (x : Result math.approximate.Approximation) : Out :=
   if h : ∃ y, x = ok y then approximation kind h.choose else .veto (.missing ∅)
 
 /-- The approximate functions (8.3). -/
 noncomputable def approximates : Operator → List Val → Option Out
-  | .Sqrt, [.number a] => some (approximated .number (approximate.sqrt (representation a)))
-  | .Sin, [.number a] => some (approximated .number (approximate.sin (representation a)))
-  | .Cos, [.number a] => some (approximated .number (approximate.cos (representation a)))
-  | .Tan, [.number a] => some (approximated .number (approximate.tan (representation a)))
-  | .Asin, [.number a] => some (approximated .number (approximate.asin (representation a)))
-  | .Acos, [.number a] => some (approximated .number (approximate.acos (representation a)))
-  | .Atan, [.number a] => some (approximated .number (approximate.atan (representation a)))
-  | .Log, [.number a] => some (approximated .number (approximate.log (representation a)))
-  | .Exp, [.number a] => some (approximated .number (approximate.exp (representation a)))
+  | .Sqrt, [.number a] => some (approximated .number (math.approximate.sqrt (representation a)))
+  | .Sin, [.number a] => some (approximated .number (math.approximate.sin (representation a)))
+  | .Cos, [.number a] => some (approximated .number (math.approximate.cos (representation a)))
+  | .Tan, [.number a] => some (approximated .number (math.approximate.tan (representation a)))
+  | .Asin, [.number a] => some (approximated .number (math.approximate.asin (representation a)))
+  | .Acos, [.number a] => some (approximated .number (math.approximate.acos (representation a)))
+  | .Atan, [.number a] => some (approximated .number (math.approximate.atan (representation a)))
+  | .Log, [.number a] => some (approximated .number (math.approximate.log (representation a)))
+  | .Exp, [.number a] => some (approximated .number (math.approximate.exp (representation a)))
   | .Power, [.number a, .number b] => some (approximated .number
-      (approximate.power (representation a) (representation b)))
+      (math.approximate.power (representation a) (representation b)))
   | .Power, [.number a, .ratio b] => some (approximated .number
-      (approximate.power (representation a) (representation b)))
+      (math.approximate.power (representation a) (representation b)))
   | .Power, [.ratio a, .number b] => some (approximated .ratio
-      (approximate.power (representation a) (representation b)))
+      (math.approximate.power (representation a) (representation b)))
   | .Power, [.ratio a, .ratio b] => some (approximated .ratio
-      (approximate.power (representation a) (representation b)))
+      (math.approximate.power (representation a) (representation b)))
   | _, _ => none
 
 /-- 8.2: a primitive applied to values; none where the operator table has no row. -/
@@ -848,7 +849,7 @@ def instanceOf (a : Reading) : Option Usize :=
 def declarerOf (declarers : List Declarer) (d : Usize) : Option Usize :=
   (declarers.find? (fun x => x.definition = d)).map (·.term)
 
-def unitOf (p : Program) (family unit : Usize) : Option programs.Unit := do
+def unitOf (p : Program) (family unit : Usize) : Option ir.program.Unit := do
   let f ← p.families.val[family.val]?
   f.units.val[unit.val]?
 
@@ -921,18 +922,18 @@ def givenUnits : Given → List Usize
   | .Rows _ => []
 
 /-- 3.4: a date in an offset, when it is written without one. -/
-def placedDate (w : WrittenDate) (offset : I64) : calendar.Date :=
+def placedDate (w : WrittenDate) (offset : I64) : math.calendar.Date :=
   if w.placed then w.date else
   match w.date with
   | .Day day _ => .Day day offset
   | .Instant micros _ => .Instant micros offset
 
 /-- 3.4: a time in an offset, when it is written without one. -/
-def placedTime (w : WrittenTime) (offset : I64) : calendar.Time :=
+def placedTime (w : WrittenTime) (offset : I64) : math.calendar.Time :=
   if w.placed then w.time else ⟨w.time.micros, offset⟩
 
 /-- The offset of a date. -/
-def offsetOf : calendar.Date → I64
+def offsetOf : math.calendar.Date → I64
   | .Day _ o => o
   | .Instant _ o => o
 
@@ -1545,26 +1546,29 @@ def ItemFits (a b : Ty) : Prop := a.list = none ∧ b.list ≠ none ∧ BaseFits
 def HasScope (p : Program) (e : Usize) (scope : Usize) : Prop :=
   ∃ node, p.terms.val[e.val]? = some node ∧ node.scope = scope ∧ ∀ x, node.term ≠ .Given x
 
-def HasRankBelow (p : Program) (e : Usize) (rank : Usize) : Prop :=
-  ∃ node, p.terms.val[e.val]? = some node ∧ node.rank.val < rank.val
+def HasRankBelow (rk : Ranking) (e : Usize) (rank : Usize) : Prop :=
+  ∃ l, rk.terms.val[e.val]? = some l ∧ l.rank.val < rank.val
 
 /-- A rank and a layer (6.2). -/
 structure Level where
   rank : Nat
   layer : Nat
 
-def levelOf (node : Node) : Level := ⟨node.rank.val, node.layer.val⟩
+def levelOf (l : planning.ranking.Level) : Level := ⟨l.rank.val, l.layer.val⟩
 
 def Level.Below (a b : Level) : Prop := a.rank < b.rank ∨ (a.rank = b.rank ∧ a.layer < b.layer)
 
 def Level.AtMost (a b : Level) : Prop := a.rank < b.rank ∨ (a.rank = b.rank ∧ a.layer ≤ b.layer)
 
 /-- 6.2: the term is below the level. -/
-def IsBelow (p : Program) (e : Usize) (l : Level) : Prop :=
-  ∃ node, p.terms.val[e.val]? = some node ∧ (levelOf node).Below l
+def IsBelow (rk : Ranking) (e : Usize) (l : Level) : Prop :=
+  ∃ x, rk.terms.val[e.val]? = some x ∧ (levelOf x).Below l
 
-/-- 6.2: what a variable is bound to is below this. -/
-def variableLevel (v : Variable) : Level := ⟨v.rank.val, v.layer.val⟩
+/-- 6.2: what the variables of a scope are bound to is below these. -/
+def variableLevels (rk : Ranking) (scope : Usize) : List planning.ranking.Level :=
+  match rk.variables.val[scope.val]? with
+  | some ls => ls.val
+  | none => []
 
 /-- 6.3: `Γ ⊢ e ≼ T`. -/
 def HasType (p : Program) (e : Usize) (T : Ty) : Prop :=
@@ -1626,10 +1630,10 @@ def IsApply (p : Program) (e : Usize) : Prop :=
   ∃ node application, p.terms.val[e.val]? = some node ∧ node.term = .Apply application
 
 /-- 6.1: providers are terms of the scope, in the order of their implicit parameters, none of which
-is fixed, and applications where those of the implicit all are. -/
+is fixed. -/
 def ProvidersScoped (p : Program) (scope : Usize) (providers : List Provider) : Prop :=
   (∀ b ∈ providers, HasScope p b.term scope ∧ ∃ i, p.implicits.val[b.implicit.val]? = some i ∧
-    i.fixed = false ∧ (i.applied = true → IsApply p b.term)) ∧
+    i.fixed = false) ∧
   providers.Pairwise (fun a b => a.implicit.val < b.implicit.val)
 
 /-- 6.1, 6.2: an application is of a definition listed before the one it is in, and its name is
@@ -1674,7 +1678,6 @@ def Scoped (p : Program) (e : Usize) (node : Node) : Prop :=
       ProvidersScoped p node.scope application.providers.val ∧
       ∃ callee, p.definitions.val[application.definition.val]? = some callee ∧
         ArgumentsScoped p callee node.scope application.arguments.val
-  | .Veto _ m => m.val < p.messages.val
   | .Each each => EachScoped p e node.scope scope each
   | .Own => definitionOf scope ≠ none
   | .Quantity q => unitOf p q.family q.unit ≠ none
@@ -1685,14 +1688,19 @@ def Scoped (p : Program) (e : Usize) (node : Node) : Prop :=
   | .Instant => scope = .Root
   | _ => True
 
-/-- 6.2: providers have a lower rank than the implicit parameters they bind. -/
-def ProvidersRanked (p : Program) (providers : List Provider) : Prop :=
-  ∀ b ∈ providers, ∃ i, p.implicits.val[b.implicit.val]? = some i ∧ HasRankBelow p b.term i.rank
+/-- 6.2: what binds an implicit parameter has a lower rank, and is an application where all that
+binds it is. -/
+def BoundBelow (p : Program) (rk : Ranking) (e : Usize) (g : Usize) : Prop :=
+  ∃ i, rk.implicits.val[g.val]? = some i ∧ HasRankBelow rk e i.rank ∧
+    (i.applied = true → IsApply p e)
+
+/-- 6.2: providers are below the implicit parameters they bind. -/
+def ProvidersRanked (p : Program) (rk : Ranking) (providers : List Provider) : Prop :=
+  ∀ b ∈ providers, BoundBelow p rk b.term b.implicit
 
 /-- 6.2: the rank of a field read in another instance: lower, or not higher in a recursion. -/
-def HasFieldRank (p : Program) (e : Usize) (rank : Usize) (recursive : Prop) : Prop :=
-  ∃ node, p.terms.val[e.val]? = some node ∧
-    (node.rank.val < rank.val ∨ (recursive ∧ node.rank = rank))
+def HasFieldRank (rk : Ranking) (e : Usize) (rank : Usize) (recursive : Prop) : Prop :=
+  ∃ l, rk.terms.val[e.val]? = some l ∧ (l.rank.val < rank.val ∨ (recursive ∧ l.rank = rank))
 
 /-- The term is one of the provider terms of a definition. -/
 def InProvider (p : Program) (node : Node) : Prop :=
@@ -1700,73 +1708,90 @@ def InProvider (p : Program) (node : Node) : Prop :=
 
 /-- 6.2, pass-through: the provider terms of a definition read an implicit whose bindings are all
 applications. -/
-def Passed (p : Program) (node operand : Node) : Prop :=
-  InProvider p node ∧ ∃ g i, operand.term = .Implicit g ∧ p.implicits.val[g.val]? = some i ∧
+def Passed (p : Program) (rk : Ranking) (node operand : Node) : Prop :=
+  InProvider p node ∧ ∃ g i, operand.term = .Implicit g ∧ rk.implicits.val[g.val]? = some i ∧
     i.applied = true
 
-/-- 6.2: an argument has a lower rank than the value rank of its parameter; or, in the provider
-terms of a definition, not a higher one. -/
-def ArgumentRanked (p : Program) (node : Node) (parameter : Parameter) (a : Argument) : Prop :=
-  HasRankBelow p a.term parameter.rank ∨
-  (InProvider p node ∧ a.literal = false ∧
-    ∃ n, p.terms.val[a.term.val]? = some n ∧ n.rank.val ≤ parameter.rank.val)
+/-- 6.2: the operand of a projection is a row, or is passed through. -/
+def MayRecur (p : Program) (rk : Ranking) (node : Node) (e : Usize) : Prop :=
+  ∃ operand, p.terms.val[e.val]? = some operand ∧
+    (¬ Rowless operand.ty ∨ Passed p rk node operand)
+
+/-- 6.2: an argument has a lower rank than its parameter; or, in the provider terms of a definition,
+not a higher one. -/
+def ArgumentRanked (p : Program) (rk : Ranking) (node : Node) (parameter : Parameter)
+    (a : Argument) : Prop :=
+  ∃ l, rk.terms.val[parameter.term.val]? = some l ∧ (HasRankBelow rk a.term l.rank ∨
+    (InProvider p node ∧ a.literal = false ∧
+      ∃ x, rk.terms.val[a.term.val]? = some x ∧ x.rank.val ≤ l.rank.val))
 
 /-- 6.2: what the variables of the body of a list operator are bound to. -/
-def EachRanked (p : Program) (node : Node) (each : Each) : Prop :=
-  IsBelow p each.body (levelOf node) ∧
-  (∀ (k : Nat) v w, (variablesOf p node.scope)[k]? = some v →
-    (variablesOf p each.scope)[k]? = some w → (variableLevel v).AtMost (variableLevel w)) ∧
-  (∃ list w, p.terms.val[each.list.val]? = some list ∧
-    (variablesOf p each.scope)[(variablesOf p node.scope).length]? = some w ∧
-    (levelOf list).AtMost (variableLevel w)) ∧
+def EachRanked (p : Program) (rk : Ranking) (node : Node) (own : planning.ranking.Level)
+    (each : Each) : Prop :=
+  IsBelow rk each.body (levelOf own) ∧
+  (∃ outer, rk.variables.val[node.scope.val]? = some outer ∧
+    ∀ (k : Nat) v, outer.val[k]? = some v →
+      ∃ w, (variableLevels rk each.scope)[k]? = some w ∧ (levelOf v).AtMost (levelOf w)) ∧
+  (∃ list w, rk.terms.val[each.list.val]? = some list ∧
+    (variableLevels rk each.scope)[(variablesOf p node.scope).length]? = some w ∧
+    (levelOf list).AtMost (levelOf w)) ∧
   match each.operator with
-  | .Find y => IsBelow p y (levelOf node)
-  | .Sum (.Owned _ o) => IsBelow p o (levelOf node)
+  | .Find y => IsBelow rk y (levelOf own)
+  | .Sum (.Owned _ o) => IsBelow rk o (levelOf own)
   | _ => True
 
-/-- 6.2: a dynamic unit has a lower rank. -/
-def UnitRanked (p : Program) (family u : Usize) (rank : Usize) : Prop :=
-  ∃ unit, unitOf p family u = some unit ∧ ∀ ds, unit.scale = .Dynamic ds →
-    unit.rank.val < rank.val
+/-- 6.2: the rank of a unit. -/
+def unitRank (rk : Ranking) (family u : Usize) : Option Usize := do
+  let ranks ← rk.units.val[family.val]?
+  ranks.val[u.val]?
 
-/-- 6.2, for one term: what it reads is below it. -/
-def Ranked (p : Program) (node : Node) : Prop :=
-  (∀ a ∈ parts node.term, IsBelow p a (levelOf node)) ∧
+/-- 6.2: a dynamic unit has a lower rank. -/
+def UnitRanked (p : Program) (rk : Ranking) (family u : Usize) (rank : Usize) : Prop :=
+  ∃ unit, unitOf p family u = some unit ∧ ∀ ds, unit.scale = .Dynamic ds →
+    ∃ r, unitRank rk family u = some r ∧ r.val < rank.val
+
+/-- 6.2, for one term with its level: what it reads is below it. -/
+def RankedAt (p : Program) (rk : Ranking) (node : Node) (own : planning.ranking.Level) : Prop :=
+  (∀ a ∈ parts node.term, IsBelow rk a (levelOf own)) ∧
   match node.term with
   | .Parameter x => ∃ scope parameter, p.scopes.val[node.scope.val]? = some scope ∧
-      scopeParameter p scope x = some parameter ∧ parameter.rank.val ≤ node.rank.val ∧
-      HasRankBelow p parameter.given parameter.rank ∧
-      (∀ t, parameter.default = some t → HasRankBelow p t parameter.rank) ∧
-      ∀ c ∈ parameter.predicates.val, IsBelow p c.condition (levelOf node)
+      scopeParameter p scope x = some parameter ∧
+      HasRankBelow rk parameter.given own.rank ∧
+      (∀ t, parameter.default = some t → HasRankBelow rk t own.rank) ∧
+      ∀ c ∈ parameter.predicates.val, IsBelow rk c.condition (levelOf own)
   | .Read l => ∃ definition f, scopeDefinition p node.scope = some definition ∧
-      (fields definition)[l.val]? = some f ∧ IsBelow p f.2.2 (levelOf node)
-  | .Binder k => ∃ v, (variablesOf p node.scope)[k.val]? = some v ∧
-      (variableLevel v).AtMost (levelOf node)
-  | .Implicit g => ∃ i, p.implicits.val[g.val]? = some i ∧ i.rank.val < node.rank.val
-  | .Project e label ds => ∃ operand, p.terms.val[e.val]? = some operand ∧
+      (fields definition)[l.val]? = some f ∧ IsBelow rk f.2.2 (levelOf own)
+  | .Binder k => ∃ v, (variableLevels rk node.scope)[k.val]? = some v ∧
+      (levelOf v).AtMost (levelOf own)
+  | .Implicit g => ∃ i, rk.implicits.val[g.val]? = some i ∧ i.rank.val < own.rank.val
+  | .Project e label ds =>
       ∀ d ∈ ds.val, ∃ definition f, p.definitions.val[d.val]? = some definition ∧
         fieldOf definition label = some f ∧
-        HasFieldRank p f.2.2 node.rank (¬ Rowless operand.ty ∨ Passed p node operand)
-  | .Apply application => ProvidersRanked p application.providers.val ∧
+        HasFieldRank rk f.2.2 own.rank (MayRecur p rk node e)
+  | .Apply application => ProvidersRanked p rk application.providers.val ∧
       ∃ callee, p.definitions.val[application.definition.val]? = some callee ∧
         ∀ a ∈ application.arguments.val, ∃ parameter,
           callee.parameters.val[a.parameter.val]? = some parameter ∧
-          ArgumentRanked p node parameter a
-  | .Each each => EachRanked p node each
+          ArgumentRanked p rk node parameter a
+  | .Each each => EachRanked p rk node own each
   | .Given x => ∃ scope parameter, p.scopes.val[node.scope.val]? = some scope ∧
       scopeParameter p scope x = some parameter ∧
-      (∀ o, parameter.owner = some o → IsBelow p o (levelOf node)) ∧
+      (∀ o, parameter.owner = some o → IsBelow rk o (levelOf own)) ∧
       ∀ m, measureOf parameter.declared = some m → IsBy m.owned →
-        ∀ u ∈ m.units.val, UnitRanked p m.family u node.rank
-  | .Quantity q => UnitRanked p q.family q.unit node.rank
-  | .Magnitude m => UnitRanked p m.family m.unit node.rank
+        ∀ u ∈ m.units.val, UnitRanked p rk m.family u own.rank
+  | .Quantity q => UnitRanked p rk q.family q.unit own.rank
+  | .Magnitude m => UnitRanked p rk m.family m.unit own.rank
   | _ => True
+
+/-- 6.2, for one term. -/
+def Ranked (p : Program) (rk : Ranking) (e : Usize) (node : Node) : Prop :=
+  ∃ own, rk.terms.val[e.val]? = some own ∧ RankedAt p rk node own
 
 /-- The kinds with arithmetic. -/
 def Numeric (k : Kind) : Prop := k = .Number ∨ k = .Ratio
 
 /-- The kinds with an order. -/
-def Ordered (k : Kind) : Prop := k ∈ [operators.Kind.Number, .Ratio, .Date, .Time]
+def Ordered (k : Kind) : Prop := k ∈ [ir.types.Kind.Number, .Ratio, .Date, .Time]
 
 /-- 8.2: the operator table. -/
 inductive Row : Operator → List Kind → Kind → Prop
@@ -2129,8 +2154,7 @@ def ParameterScoped (p : Program) (definition : Definition) (d x : Usize)
   (∀ t, parameter.default = some t → HasScope p t definition.scope) ∧
   HasScopeKind p parameter.scope (.Predicate d x) ∧
   (variablesOf p parameter.scope).length = 1 ∧
-  ∀ c ∈ parameter.predicates.val, HasScope p c.condition parameter.scope ∧
-    c.message.val < p.messages.val
+  ∀ c ∈ parameter.predicates.val, HasScope p c.condition parameter.scope
 
 /-- The applications of a list are terms that its definition, or the root, has, and their names
 are their positions. -/
@@ -2150,11 +2174,12 @@ def DefinitionScoped (p : Program) (d : Usize) (definition : Definition) : Prop 
   ProvidersScoped p definition.provider_scope definition.providers.val ∧
   ApplicationsListed p definition.applications.val (some d)
 
-/-- 6.2: what the variable of the predicates of a parameter is bound to is below its value
-rank. -/
-def DefinitionRanked (p : Program) (definition : Definition) : Prop :=
-  (∀ x ∈ definition.parameters.val, ∃ v, variablesOf p x.scope = [v] ∧ x.rank.val ≤ v.rank.val) ∧
-  ProvidersRanked p definition.providers.val
+/-- 6.2: what the variable of the predicates of a parameter is bound to has at least the rank of the
+parameter. -/
+def DefinitionRanked (p : Program) (rk : Ranking) (definition : Definition) : Prop :=
+  (∀ x ∈ definition.parameters.val, ∃ v l, variableLevels rk x.scope = [v] ∧
+    rk.terms.val[x.term.val]? = some l ∧ l.rank.val ≤ v.rank.val) ∧
+  ProvidersRanked p rk definition.providers.val
 
 /-- 6.4, for a parameter. -/
 def ParameterTyped (p : Program) (scope : Usize) (x : Parameter) : Prop :=
@@ -2194,9 +2219,10 @@ def FamilyScoped (p : Program) (family : Family) : Prop :=
       HasScope p x.term definition.scope) ∧
     ds.val.Pairwise (fun a b => a.definition.val < b.definition.val)
 
-def FamilyRanked (p : Program) (family : Family) : Prop :=
-  ∀ unit ∈ family.units.val, ∀ ds, unit.scale = .Dynamic ds →
-    ∀ x ∈ ds.val, HasRankBelow p x.term unit.rank
+def FamilyRanked (rk : Ranking) (f : Usize) (family : Family) : Prop :=
+  ∃ ranks, rk.units.val[f.val]? = some ranks ∧
+    ∀ (u : Nat) unit, family.units.val[u]? = some unit → ∀ ds, unit.scale = .Dynamic ds →
+      ∃ r, ranks.val[u]? = some r ∧ ∀ x ∈ ds.val, HasRankBelow rk x.term r
 
 def FamilyTyped (p : Program) (family : Family) : Prop :=
   ∀ unit ∈ family.units.val, match unit.scale with
@@ -2210,28 +2236,36 @@ noncomputable def firstOf (scopes ranks types : Prop) : Option Premise :=
   else if ¬ types then some .Type else none
 
 /-- The premise that does not hold at a site, if one does not. -/
-noncomputable def failing (p : Program) : Site → Option Premise
+noncomputable def failing (p : Program) (rk : Ranking) : Site → Option Premise
   | .Term e =>
     match p.terms.val[e.val]? with
-    | some node => firstOf (Scoped p e node) (Ranked p node)
+    | some node => firstOf (Scoped p e node) (Ranked p rk e node)
         (WellFormedType p node.scope node.ty ∧ Typed p node)
     | none => none
   | .Definition d =>
     match p.definitions.val[d.val]? with
     | some definition => firstOf (DefinitionScoped p d definition)
-        (DefinitionRanked p definition) (DefinitionTyped p definition)
+        (DefinitionRanked p rk definition) (DefinitionTyped p definition)
     | none => none
   | .Implicit g =>
     match p.implicits.val[g.val]? with
-    | some i => firstOf (HasScope p i.root 0#usize ∧ (i.applied = true → IsApply p i.root))
-        (HasRankBelow p i.root i.rank)
+    | some i => firstOf (HasScope p i.root 0#usize) (BoundBelow p rk i.root g)
         (Free i.declared ∧ WellFormedType p 0#usize i.declared ∧ HasType p i.root i.declared)
     | none => none
   | .Family f =>
     match p.families.val[f.val]? with
-    | some family => firstOf (FamilyScoped p family) (FamilyRanked p family) (FamilyTyped p family)
+    | some family => firstOf (FamilyScoped p family) (FamilyRanked rk f family) (FamilyTyped p family)
     | none => none
   | .Program => firstOf (RootScoped p) True (RootTyped p)
+
+open Classical in
+/-- A ranking with which every premise holds, when there is one. -/
+noncomputable def rankingOf (p : Program) : Ranking :=
+  if h : ∃ rk, ∀ site, failing p rk site = none then h.choose
+  else ⟨alloc.vec.Vec.new _, alloc.vec.Vec.new _, alloc.vec.Vec.new _, alloc.vec.Vec.new _⟩
+
+/-- Every premise of section 6 holds, with some ranking. -/
+def Premises (p : Program) : Prop := ∀ site, failing p (rankingOf p) site = none
 
 /-! ## The bound (6.6) -/
 
@@ -2482,18 +2516,18 @@ structure Sized (p : Program) : Prop where
     d.outlets.val.length ≤ 1048576 ∧ ∀ x ∈ d.parameters.val, x.predicates.val.length ≤ 1048576
 
 /-- 6.5 and 6.6: the program is accepted under the limits. -/
-structure Accepts (p : Program) (limits : Limits) : Prop where
+structure Accepts (p : Program) (rk : Ranking) (limits : Limits) : Prop where
   size : Sized p
-  premises : ∀ site, failing p site = none
+  premises : ∀ site, failing p rk site = none
   steps : ∃ n, IsBound p limits.rows.val n ∧ n ≤ limits.steps.val ∧ n ≤ 1073741823
 
 open Classical in
 /-- What `plan` reports: the first premise that fails at every site; or only the size of a program
 that is too large, or the steps of one whose premises hold. -/
-def Reported (p : Program) (limits : Limits) (r : Rejection) : Prop :=
+def Reported (p : Program) (rk : Ranking) (limits : Limits) (r : Rejection) : Prop :=
   if ¬ Sized p then r = ⟨.Program, .Size⟩
-  else if ∃ site, failing p site ≠ none then failing p r.site = some r.premise
-  else ¬ Accepts p limits ∧ r = ⟨.Program, .Steps⟩
+  else if ∃ site, failing p rk site ≠ none then failing p rk r.site = some r.premise
+  else ¬ Accepts p rk limits ∧ r = ⟨.Program, .Steps⟩
 
 /-- Where the places of a frame are among its slots. -/
 structure IsLayout (p : Program) (layout : Layout) : Prop where
@@ -2534,7 +2568,7 @@ inductive Shape (p : Program) : Given → Ty → Prop
   | rows {ns T} : rowDefinition T ≠ none → ns.val.length ≤ lengthOf T → Shape p (.Rows ns) T
 
 /-- The applications of an owner of a part. -/
-def ownApplications (p : Program) (owner : intake.Owner) : List Usize :=
+def ownApplications (p : Program) (owner : evaluation.intake.Owner) : List Usize :=
   match owner.definition with
   | none => p.applications.val
   | some d => match p.definitions.val[d.val]? with
@@ -2542,13 +2576,13 @@ def ownApplications (p : Program) (owner : intake.Owner) : List Usize :=
     | none => []
 
 /-- A parameter that the application of an owner binds. -/
-def Binds (p : Program) (owner : intake.Owner) (x : Usize) : Prop :=
+def Binds (p : Program) (owner : evaluation.intake.Owner) (x : Usize) : Prop :=
   ∃ e node application, owner.application = some e ∧ p.terms.val[e.val]? = some node ∧
     node.term = .Apply application ∧ argumentOf application.arguments.val x ≠ none
 
 /-- 7.2: a part of a request fits its owner: it has a value or none per parameter, and a child or
 none per application, and only open parameters have values, of their shape. -/
-def PartFits (p : Program) (owner : intake.Owner) (part : Part) : Prop :=
+def PartFits (p : Program) (owner : evaluation.intake.Owner) (part : Part) : Prop :=
   part.children.val.length = (ownApplications p owner).length ∧
   match owner.definition with
   | none => part.values.val = []
@@ -2597,7 +2631,7 @@ def refOf (request : Request) : Ref → Option Usize
   | .row n x j => (rowsIn request n x)[j]?
 
 /-- 7.2: the owner of a part, from that of the part that refers to it. -/
-def OwnerFits (p : Program) (owner : intake.Owner) : Ref → intake.Owner → Prop
+def OwnerFits (p : Program) (owner : evaluation.intake.Owner) : Ref → evaluation.intake.Owner → Prop
   | .child _ k, other => ∃ e d, (ownApplications p owner)[k]? = some e ∧ appliedBy p e = some d ∧
       other = ⟨some d, some e⟩
   | .row _ x _, other => ∃ d definition parameter d', owner.definition = some d ∧
@@ -2610,7 +2644,7 @@ fit, with no more rows and elements of lists than the limit. The first is of the
 the second of the root instance. -/
 def WellFormed (p : Program) (limits : Limits) (request : Request) : Prop :=
   Calendar.ValidDate request.instant ∧
-  ∃ owners : List intake.Owner, owners.length = request.parts.val.length ∧
+  ∃ owners : List evaluation.intake.Owner, owners.length = request.parts.val.length ∧
     owners[0]? = some ⟨none, none⟩ ∧ owners[1]? = some ⟨some p.root, none⟩ ∧
     (∀ (n : Nat) part owner, request.parts.val[n]? = some part → owners[n]? = some owner →
       PartFits p owner part) ∧
@@ -2626,24 +2660,24 @@ def WellFormed (p : Program) (limits : Limits) (request : Request) : Prop :=
 
 /-- 6: `plan` always answers, accepts exactly the accepted programs, and otherwise gives
 exactly what is to be reported. -/
-def PlanLaw : Prop := ∀ p limits,
-  (Accepts p limits ∧ ∃ plan, planning.plan p limits = ok (.Accepted plan) ∧
+def PlanLaw : Prop := ∀ p rk limits,
+  (Accepts p rk limits ∧ ∃ plan, planning.plan p rk limits = ok (.Accepted plan) ∧
     plan.program = p ∧ plan.limits = limits ∧ IsLayout p plan.layout ∧
     IsBound p limits.rows.val plan.bound.val) ∨
-  (¬ Accepts p limits ∧ ∃ rs, planning.plan p limits = ok (.Rejected rs) ∧ rs.val.Nodup ∧
-    ∀ r, r ∈ rs.val ↔ Reported p limits r)
+  (¬ Accepts p rk limits ∧ ∃ rs, planning.plan p rk limits = ok (.Rejected rs) ∧ rs.val.Nodup ∧
+    ∀ r, r ∈ rs.val ↔ Reported p rk limits r)
 
 /-- 7.2: `intake` always answers a plan, and accepts exactly the well formed requests. -/
-def IntakeLaw : Prop := ∀ p limits plan request,
-  planning.plan p limits = ok (.Accepted plan) →
-  (WellFormed p limits request ∧ intake.intake plan request = ok .Accepted) ∨
-  (¬ WellFormed p limits request ∧ ∃ f, intake.intake plan request = ok (.Rejected f))
+def IntakeLaw : Prop := ∀ p rk limits plan request,
+  planning.plan p rk limits = ok (.Accepted plan) →
+  (WellFormed p limits request ∧ evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩)) ∨
+  (¬ WellFormed p limits request ∧ ∃ f, evaluation.intake.intake plan request = ok (.Rejected f))
 
 /-- 7.1: `eval` always answers a plan and an accepted request, within the bound, and what it
 gives is the answer. -/
-def EvalLaw : Prop := ∀ p limits plan request,
-  planning.plan p limits = ok (.Accepted plan) → intake.intake plan request = ok .Accepted →
-  ∃ answer, evaluation.eval plan request = ok answer ∧ IsAnswer p request answer ∧
+def EvalLaw : Prop := ∀ p rk limits plan request,
+  planning.plan p rk limits = ok (.Accepted plan) → evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
+  ∃ answer, evaluation.eval ⟨plan, request⟩ = ok answer ∧ IsAnswer p request answer ∧
     answer.entries.val.length ≤ plan.bound.val
 
 end Lemma.Specification

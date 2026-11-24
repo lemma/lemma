@@ -8,7 +8,7 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Proofs.Explanation
 
-open answers programs planning Specification Specification.Explanation
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout Specification Specification.Explanation
 
 /-- The outcomes of the demanded reads are the same. -/
 def Agree (α β : Analyses) (reads : List (Place × Bool)) : Prop :=
@@ -667,7 +667,7 @@ theorem parameter_demand (honce : Once frames) {x : Usize}
           (α ⟨k, c.condition⟩))
         (g := fun c => check (refusal place (raw p request α f P place x).provided c.message)
           (β ⟨k, c.condition⟩))
-        (place := fun c : programs.Predicate => ⟨k, c.condition⟩) (fun c hc => check_outcome _ hc)
+        (place := fun c : ir.program.Predicate => ⟨k, c.condition⟩) (fun c hc => check_outcome _ hc)
         (l := P.predicates.val) (fun _ => .value v)
         (fun pl hp => hd pl (List.mem_append_right _ hp))
       obtain ⟨h1, h2⟩ := hw

@@ -6,7 +6,7 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Specification
 
-open answers programs planning
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout
 
 /-! ## Answers with the frames they make -/
 
@@ -110,14 +110,14 @@ inductive SameGiven (φ : Nat → Nat) : Given → Given → Prop
         n'.val = φ n.val) → SameGiven φ (.Rows ns) (.Rows ns')
 
 /-- 5.1: the parameter of the definition of an owner is required. -/
-def RequiredAt (p : Program) (owners : List intake.Owner) (m x : Nat) : Prop :=
+def RequiredAt (p : Program) (owners : List evaluation.intake.Owner) (m x : Nat) : Prop :=
   ∃ owner d definition parameter, owners[m]? = some owner ∧ owner.definition = some d ∧
     p.definitions.val[d.val]? = some definition ∧ definition.parameters.val[x]? = some parameter ∧
     parameter.default = none ∧ parameter.declared.list = none
 
 /-- The second request gives the same values as the first, and more for required parameters only.
 `φ` is where the parts of the first are in the second, and `owners` are those of the second. -/
-structure Extends (p : Program) (owners : List intake.Owner) (φ : Nat → Nat)
+structure Extends (p : Program) (owners : List evaluation.intake.Owner) (φ : Nat → Nat)
     (request request' : Request) : Prop where
   instant : request'.instant = request.instant
   root : φ 0 = 0
@@ -136,8 +136,8 @@ structure Extends (p : Program) (owners : List intake.Owner) (φ : Nat → Nat)
 /-- 12, theorem 7: without open keys, more data changes nothing; without asked keys, more data turns
 no veto into a value. -/
 def Stability : Prop := ∀ (p : Program) (limits : Limits) (request request' : Request)
-    (owners owners' : List intake.Owner) (φ : Nat → Nat) (A A' : Answer),
-  (∀ site, failing p site = none) → OwnersOk p limits.rows.val request owners →
+    (owners owners' : List evaluation.intake.Owner) (φ : Nat → Nat) (A A' : Answer),
+  Premises p → OwnersOk p limits.rows.val request owners →
   OwnersOk p limits.rows.val request' owners' → Extends p owners' φ request request' →
   Good p request A → Good p request' A' →
   ∀ e ∈ A.entries.val, ∀ e' ∈ A'.entries.val,

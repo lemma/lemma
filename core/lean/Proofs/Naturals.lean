@@ -2,7 +2,7 @@ import Proofs.Analyses
 import Specification.Library
 import Generated.LemmaCore
 
-/-! Natural numbers (`core/src/naturals.rs`), the exact arithmetic of `CORE.md` 8.2. -/
+/-! Natural numbers (`core/src/math/naturals.rs`), the exact arithmetic of `CORE.md` 8.2. -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
@@ -129,13 +129,13 @@ theorem nat_inj {a b : List U32} (hl : a.length = b.length) (h : nat a = nat b) 
 /-! ### Well formed natural numbers -/
 
 /-- The natural number that limbs stand for. -/
-def Natural.value (a : naturals.Natural) : ℕ := nat a.limbs.val
+def Natural.value (a : math.naturals.Natural) : ℕ := nat a.limbs.val
 
 /-- No limb at the end is zero. -/
 def NoZero (l : List U32) : Prop := ∀ h : l ≠ [], (l.getLast h).val ≠ 0
 
 /-- Well formed: no limb at the end is zero. -/
-def Natural.Wf (a : naturals.Natural) : Prop := NoZero a.limbs.val
+def Natural.Wf (a : math.naturals.Natural) : Prop := NoZero a.limbs.val
 
 theorem NoZero.le {l : List U32} (h : NoZero l) (hn : l ≠ []) :
     base ^ (l.length - 1) ≤ nat l := by
@@ -177,7 +177,7 @@ theorem NoZero.eq_nil {a : List U32} (ha : NoZero a) : a = [] ↔ nat a = 0 := b
     exact ha.inj (b := []) (by simp [NoZero]) h
 
 /-- Two well formed natural numbers of one value are equal. -/
-theorem Natural.eq_iff {a b : naturals.Natural} (ha : Natural.Wf a) (hb : Natural.Wf b) :
+theorem Natural.eq_iff {a b : math.naturals.Natural} (ha : Natural.Wf a) (hb : Natural.Wf b) :
     a = b ↔ Natural.value a = Natural.value b := by
   constructor
   · rintro rfl; rfl
@@ -189,10 +189,10 @@ theorem Natural.eq_iff {a b : naturals.Natural} (ha : Natural.Wf a) (hb : Natura
     exact alloc.vec.Vec.eq_iff _ _ |>.mpr this
 
 /-- A natural number below a power of the base has as many limbs at most. -/
-theorem Natural.length_iff {a : naturals.Natural} (ha : Natural.Wf a) {k : ℕ} :
+theorem Natural.length_iff {a : math.naturals.Natural} (ha : Natural.Wf a) {k : ℕ} :
     a.limbs.val.length ≤ k ↔ Natural.value a < base ^ k := NoZero.length_iff ha
 
-theorem Natural.length_pos {a : naturals.Natural} (h : 0 < Natural.value a) :
+theorem Natural.length_pos {a : math.naturals.Natural} (h : 0 < Natural.value a) :
     0 < a.limbs.val.length := by
   by_contra hn
   rw [Natural.value, List.eq_nil_of_length_eq_zero (l := a.limbs.val) (by omega)] at h
@@ -202,26 +202,26 @@ theorem Natural.length_pos {a : naturals.Natural} (h : 0 < Natural.value a) :
 
 @[step]
 theorem limb_spec (l : Slice U32) (i : Usize) :
-    naturals.limb l i ⦃ r => r.val = limbAt l.val i.val ⦄ := by
-  unfold naturals.limb limbAt
+    math.naturals.limb l i ⦃ r => r.val = limbAt l.val i.val ⦄ := by
+  unfold math.naturals.limb limbAt
   step*
 
 @[step]
-theorem low_spec (x : U64) : naturals.low x ⦃ r => r.val = x.val % base ⦄ := by
-  unfold naturals.low
+theorem low_spec (x : U64) : math.naturals.low x ⦃ r => r.val = x.val % base ⦄ := by
+  unfold math.naturals.low
   rw [base_eq]
   step*
 
 @[step]
 theorem with_spec (l : alloc.vec.Vec U32) (x : U32) (h : l.val.length < Usize.max) :
-    naturals.with l x ⦃ r => r.val = l.val ++ [x] ⦄ := by
-  unfold naturals.with
+    vectors.pushed l x ⦃ r => r.val = l.val ++ [x] ⦄ := by
+  unfold vectors.pushed
   step*
 
 @[step]
-theorem add_limb_spec (a f b c : U32) : naturals.add_limb a f b c ⦃ s d =>
+theorem add_limb_spec (a f b c : U32) : math.naturals.add_limb a f b c ⦃ s d =>
     s.val + base * d.val = a.val + f.val * b.val + c.val ⦄ := by
-  unfold naturals.add_limb
+  unfold math.naturals.add_limb
   have ha := limb_lt a
   have hf := limb_lt f
   have hb := limb_lt b
@@ -234,9 +234,9 @@ theorem add_limb_spec (a f b c : U32) : naturals.add_limb a f b c ⦃ s d =>
   omega
 
 @[step]
-theorem subtract_limb_spec (a f b c : U32) : naturals.subtract_limb a f b c ⦃ s d =>
+theorem subtract_limb_spec (a f b c : U32) : math.naturals.subtract_limb a f b c ⦃ s d =>
     s.val + f.val * b.val + c.val = a.val + base * d.val ⦄ := by
-  unfold naturals.subtract_limb
+  unfold math.naturals.subtract_limb
   have ha := limb_lt a
   have hf := limb_lt f
   have hb := limb_lt b
@@ -250,9 +250,9 @@ theorem subtract_limb_spec (a f b c : U32) : naturals.subtract_limb a f b c ⦃ 
 
 @[step]
 theorem divide_limb_spec (h a d : U32) (hd : h.val < d.val) :
-    naturals.divide_limb h a d ⦃ q r =>
+    math.naturals.divide_limb h a d ⦃ q r =>
       q.val * d.val + r.val = h.val * base + a.val ∧ r.val < d.val ⦄ := by
-  unfold naturals.divide_limb
+  unfold math.naturals.divide_limb
   have ha := limb_lt a
   have hh := limb_lt h
   have hdb := limb_lt d
@@ -273,13 +273,13 @@ theorem divide_limb_spec (h a d : U32) (hd : h.val < d.val) :
 
 @[step]
 theorem zeros_spec (count : Usize) :
-    naturals.zeros count ⦃ r => r.val = List.replicate count.val 0#u32 ⦄ := by
-  unfold naturals.zeros naturals.zeros_loop
+    math.naturals.zeros count ⦃ r => r.val = List.replicate count.val 0#u32 ⦄ := by
+  unfold math.naturals.zeros math.naturals.zeros_loop
   apply loop.spec_decr_nat
     (measure := fun (p : alloc.vec.Vec U32 × Usize) => count.val - p.2.val)
     (inv := fun p => p.2.val ≤ count.val ∧ p.1.val = List.replicate p.2.val 0#u32)
   · rintro ⟨l, i⟩ ⟨hi, hl⟩
-    unfold naturals.zeros_loop.body
+    unfold math.naturals.zeros_loop.body
     simp only at hi hl ⊢
     split_ifs with h
     · have : l.val.length = i.val := by rw [hl, List.length_replicate]
@@ -294,13 +294,13 @@ theorem zeros_spec (count : Usize) :
 
 @[step]
 theorem first_spec (l : Slice U32) (count : Usize) (h : count.val ≤ l.val.length) :
-    naturals.first l count ⦃ r => r.val = l.val.take count.val ⦄ := by
-  unfold naturals.first naturals.first_loop
+    math.naturals.first l count ⦃ r => r.val = l.val.take count.val ⦄ := by
+  unfold math.naturals.first math.naturals.first_loop
   apply loop.spec_decr_nat
     (measure := fun (p : alloc.vec.Vec U32 × Usize) => count.val - p.2.val)
     (inv := fun p => p.2.val ≤ count.val ∧ p.1.val = l.val.take p.2.val)
   · rintro ⟨c, i⟩ ⟨hi, hl⟩
-    unfold naturals.first_loop.body
+    unfold math.naturals.first_loop.body
     simp only at hi hl ⊢
     split_ifs with hc
     · have : c.val.length = i.val := by rw [hl, List.length_take]; scalar_tac
@@ -318,9 +318,9 @@ theorem first_spec (l : Slice U32) (count : Usize) (h : count.val ≤ l.val.leng
 
 @[step]
 theorem ends_in_zero_spec (l : Slice U32) (count : Usize) (h : count.val ≤ l.val.length) :
-    naturals.ends_in_zero l count ⦃ r => r = true ↔
+    math.naturals.ends_in_zero l count ⦃ r => r = true ↔
       ∃ h : 0 < count.val, l.val[count.val - 1].val = 0 ⦄ := by
-  unfold naturals.ends_in_zero
+  unfold math.naturals.ends_in_zero
   split_ifs with hc
   · step as ⟨i, hi⟩
     step as ⟨x, hx⟩
@@ -333,14 +333,14 @@ theorem ends_in_zero_spec (l : Slice U32) (count : Usize) (h : count.val ≤ l.v
 
 @[step]
 theorem significant_spec (l : Slice U32) :
-    naturals.significant l ⦃ r => r.val ≤ l.val.length ∧ nat (l.val.take r.val) = nat l.val ∧
+    math.naturals.significant l ⦃ r => r.val ≤ l.val.length ∧ nat (l.val.take r.val) = nat l.val ∧
       NoZero (l.val.take r.val) ⦄ := by
-  unfold naturals.significant naturals.significant_loop
+  unfold math.naturals.significant math.naturals.significant_loop
   apply loop.spec_decr_nat
     (measure := fun (c : Usize) => c.val)
     (inv := fun c => c.val ≤ l.val.length ∧ nat (l.val.take c.val) = nat l.val)
   · rintro c ⟨hc, hv⟩
-    unfold naturals.significant_loop.body
+    unfold math.naturals.significant_loop.body
     step as ⟨b, hb⟩
     split_ifs with h
     · obtain ⟨h0, hz⟩ := hb.mp h
@@ -363,8 +363,8 @@ theorem significant_spec (l : Slice U32) :
 
 @[step]
 theorem normal_spec (l : alloc.vec.Vec U32) :
-    naturals.normal l ⦃ r => Natural.Wf r ∧ Natural.value r = nat l.val ⦄ := by
-  unfold naturals.normal
+    math.naturals.normal l ⦃ r => Natural.Wf r ∧ Natural.value r = nat l.val ⦄ := by
+  unfold math.naturals.normal
   step as ⟨c, hc, hv, hw⟩
   rw [deref_val] at hc hv hw
   split_ifs with h
@@ -386,34 +386,34 @@ theorem limbs_clone (l : alloc.vec.Vec U32) :
   simp
 
 @[step]
-theorem natural_clone (a : naturals.Natural) :
-    naturals.Natural.Insts.CoreCloneClone.clone a ⦃ r => r = a ⦄ := by
-  unfold naturals.Natural.Insts.CoreCloneClone.clone
+theorem natural_clone (a : math.naturals.Natural) :
+    math.naturals.Natural.Insts.CoreCloneClone.clone a ⦃ r => r = a ⦄ := by
+  unfold math.naturals.Natural.Insts.CoreCloneClone.clone
   step as ⟨v, hv⟩
   rw [hv]
 
 @[step]
-theorem zero_spec : naturals.zero ⦃ r => Natural.Wf r ∧ Natural.value r = 0 ⦄ := by
-  unfold naturals.zero
+theorem zero_spec : math.naturals.zero ⦃ r => Natural.Wf r ∧ Natural.value r = 0 ⦄ := by
+  unfold math.naturals.zero
   simp [Natural.Wf, Natural.value, NoZero]
 
 @[step]
 theorem small_spec (x : U32) :
-    naturals.small x ⦃ r => Natural.Wf r ∧ Natural.value r = x.val ⦄ := by
-  unfold naturals.small
+    math.naturals.small x ⦃ r => Natural.Wf r ∧ Natural.value r = x.val ⦄ := by
+  unfold math.naturals.small
   step as ⟨l, hl⟩
   step as ⟨r, hr, hv⟩
   exact ⟨hr, by simp [hv, hl]⟩
 
 @[step]
-theorem one_natural_spec : naturals.one ⦃ r => Natural.Wf r ∧ Natural.value r = 1 ⦄ := by
-  unfold naturals.one
+theorem one_natural_spec : math.naturals.one ⦃ r => Natural.Wf r ∧ Natural.value r = 1 ⦄ := by
+  unfold math.naturals.one
   step*
 
 @[step]
 theorem from_u64_spec (x : U64) :
-    naturals.from_u64 x ⦃ r => Natural.Wf r ∧ Natural.value r = x.val ⦄ := by
-  unfold naturals.from_u64
+    math.naturals.from_u64 x ⦃ r => Natural.Wf r ∧ Natural.value r = x.val ⦄ := by
+  unfold math.naturals.from_u64
   step as ⟨l, hl⟩
   step as ⟨v, hv⟩
   step as ⟨h, hh⟩
@@ -429,17 +429,17 @@ theorem from_u64_spec (x : U64) :
   omega
 
 @[step]
-theorem is_zero_spec {a : naturals.Natural} (ha : Natural.Wf a) :
-    naturals.is_zero a ⦃ r => r = true ↔ Natural.value a = 0 ⦄ := by
-  unfold naturals.is_zero
+theorem is_zero_spec {a : math.naturals.Natural} (ha : Natural.Wf a) :
+    math.naturals.is_zero a ⦃ r => r = true ↔ Natural.value a = 0 ⦄ := by
+  unfold math.naturals.is_zero
   step as ⟨b, hb⟩
   rw [hb, Natural.value, ← ha.eq_nil]
   simp
 
 @[step]
-theorem is_one_spec {a : naturals.Natural} (ha : Natural.Wf a) :
-    naturals.is_one a ⦃ r => r = true ↔ Natural.value a = 1 ⦄ := by
-  unfold naturals.is_one
+theorem is_one_spec {a : math.naturals.Natural} (ha : Natural.Wf a) :
+    math.naturals.is_one a ⦃ r => r = true ↔ Natural.value a = 1 ⦄ := by
+  unfold math.naturals.is_one
   obtain ⟨o, ho, hw, hv⟩ := spec_imp_exists one_natural_spec
   simp only
   split_ifs with h
@@ -463,7 +463,7 @@ theorem is_one_spec {a : naturals.Natural} (ha : Natural.Wf a) :
 /-! ### Order -/
 
 /-- What an order says of two numbers. -/
-def OrderOf {α : Type} [LT α] (a b : α) : naturals.Order → Prop
+def OrderOf {α : Type} [LT α] (a b : α) : math.orders.Order → Prop
   | .Less => a < b
   | .Equal => a = b
   | .Greater => b < a
@@ -471,9 +471,9 @@ def OrderOf {α : Type} [LT α] (a b : α) : naturals.Order → Prop
 @[step]
 theorem same_before_spec (a b : Slice U32) (count : Usize) (ha : count.val ≤ a.val.length)
     (hb : count.val ≤ b.val.length) :
-    naturals.same_before a b count ⦃ r => r = true ↔
+    math.naturals.same_before a b count ⦃ r => r = true ↔
       0 < count.val ∧ limbAt a.val (count.val - 1) = limbAt b.val (count.val - 1) ⦄ := by
-  unfold naturals.same_before
+  unfold math.naturals.same_before
   split_ifs with hc
   · step as ⟨i, hi⟩
     step as ⟨x, hx⟩
@@ -489,15 +489,15 @@ theorem same_before_spec (a b : Slice U32) (count : Usize) (ha : count.val ≤ a
 /-- Where two numbers of one length differ first, from the end. -/
 @[step]
 theorem differing_spec (a b : Slice U32) (hl : a.val.length = b.val.length) :
-    naturals.differing a b ⦃ r => r.val ≤ a.val.length ∧
+    math.naturals.differing a b ⦃ r => r.val ≤ a.val.length ∧
       nat (a.val.drop r.val) = nat (b.val.drop r.val) ∧
       (0 < r.val → limbAt a.val (r.val - 1) ≠ limbAt b.val (r.val - 1)) ⦄ := by
-  unfold naturals.differing naturals.differing_loop
+  unfold math.naturals.differing math.naturals.differing_loop
   apply loop.spec_decr_nat
     (measure := fun (c : Usize) => c.val)
     (inv := fun c => c.val ≤ a.val.length ∧ nat (a.val.drop c.val) = nat (b.val.drop c.val))
   · rintro c ⟨hc, hv⟩
-    unfold naturals.differing_loop.body
+    unfold math.naturals.differing_loop.body
     step as ⟨s, hs⟩
     split_ifs with h
     · obtain ⟨h0, hz⟩ := hs.mp h
@@ -526,8 +526,8 @@ theorem nat_lt_of_limb {a b : List U32} {i : ℕ} (hd : nat (a.drop (i + 1)) = n
 
 @[step]
 theorem compare_same_spec (a b : Slice U32) (hl : a.val.length = b.val.length) :
-    naturals.compare_same a b ⦃ r => OrderOf (nat a.val) (nat b.val) r ⦄ := by
-  unfold naturals.compare_same
+    math.naturals.compare_same a b ⦃ r => OrderOf (nat a.val) (nat b.val) r ⦄ := by
+  unfold math.naturals.compare_same
   step as ⟨c, hc, hv, hd⟩
   split_ifs with h
   · simp only [spec_ok, OrderOf]
@@ -544,7 +544,7 @@ theorem compare_same_spec (a b : Slice U32) (hl : a.val.length = b.val.length) :
     have hxa : limbAt a.val i.val = x.val := by rw [limbAt_of_lt hai, hx]
     have hyb : limbAt b.val i.val = y.val := by rw [limbAt_of_lt hbi, hy]
     rw [← hi, hxa, hyb] at hd
-    unfold naturals.compare_limbs
+    unfold math.orders.compare_words
     split_ifs with h1 h2
     · rw [spec_ok]
       exact nat_lt_of_limb hv (by rw [hxa, hyb]; scalar_tac)
@@ -553,9 +553,9 @@ theorem compare_same_spec (a b : Slice U32) (hl : a.val.length = b.val.length) :
       exact nat_lt_of_limb hv.symm (by rw [hxa, hyb]; scalar_tac)
 
 @[step]
-theorem compare_natural_spec {a b : naturals.Natural} (ha : Natural.Wf a) (hb : Natural.Wf b) :
-    naturals.compare a b ⦃ r => OrderOf (Natural.value a) (Natural.value b) r ⦄ := by
-  unfold naturals.compare
+theorem compare_natural_spec {a b : math.naturals.Natural} (ha : Natural.Wf a) (hb : Natural.Wf b) :
+    math.naturals.compare a b ⦃ r => OrderOf (Natural.value a) (Natural.value b) r ⦄ := by
+  unfold math.naturals.compare
   simp only
   split_ifs with h1 h2
   · have : a.limbs.val.length < b.limbs.val.length := by scalar_tac
@@ -574,12 +574,12 @@ theorem compare_natural_spec {a b : naturals.Natural} (ha : Natural.Wf a) (hb : 
 @[step]
 theorem add_scaled_spec (work : alloc.vec.Vec U32) (other : Slice U32) (factor : U32)
     (offset count : Usize) (start : U32) (h : offset.val + count.val ≤ work.val.length) :
-    naturals.add_scaled work other factor offset count start ⦃ r carry =>
+    math.naturals.add_scaled work other factor offset count start ⦃ r carry =>
       r.val.length = work.val.length ∧
       r.val.drop (offset.val + count.val) = work.val.drop (offset.val + count.val) ∧
       nat r.val + base ^ (offset.val + count.val) * carry.val = nat work.val +
         base ^ offset.val * (factor.val * nat (other.val.take count.val) + start.val) ⦄ := by
-  unfold naturals.add_scaled naturals.add_scaled_loop
+  unfold math.naturals.add_scaled math.naturals.add_scaled_loop
   apply loop.spec_decr_nat
     (measure := fun (p : alloc.vec.Vec U32 × U32 × Usize) => count.val - p.2.2.val)
     (inv := fun p => p.2.2.val ≤ count.val ∧ p.1.val.length = work.val.length ∧
@@ -587,7 +587,7 @@ theorem add_scaled_spec (work : alloc.vec.Vec U32) (other : Slice U32) (factor :
       nat p.1.val + base ^ (offset.val + p.2.2.val) * p.2.1.val = nat work.val +
         base ^ offset.val * (factor.val * nat (other.val.take p.2.2.val) + start.val))
   · rintro ⟨w, c, i⟩ ⟨hi, hl, hd, hv⟩
-    unfold naturals.add_scaled_loop.body
+    unfold math.naturals.add_scaled_loop.body
     simp only at hi hl hd hv ⊢
     split_ifs with hc
     · have hci : i.val < count.val := by scalar_tac
@@ -619,12 +619,12 @@ theorem add_scaled_spec (work : alloc.vec.Vec U32) (other : Slice U32) (factor :
 @[step]
 theorem subtract_scaled_spec (work : alloc.vec.Vec U32) (other : Slice U32) (factor : U32)
     (offset count : Usize) (h : offset.val + count.val ≤ work.val.length) :
-    naturals.subtract_scaled work other factor offset count ⦃ r borrow =>
+    math.naturals.subtract_scaled work other factor offset count ⦃ r borrow =>
       r.val.length = work.val.length ∧
       r.val.drop (offset.val + count.val) = work.val.drop (offset.val + count.val) ∧
       nat r.val + base ^ offset.val * (factor.val * nat (other.val.take count.val)) =
         nat work.val + base ^ (offset.val + count.val) * borrow.val ⦄ := by
-  unfold naturals.subtract_scaled naturals.subtract_scaled_loop
+  unfold math.naturals.subtract_scaled math.naturals.subtract_scaled_loop
   apply loop.spec_decr_nat
     (measure := fun (p : alloc.vec.Vec U32 × U32 × Usize) => count.val - p.2.2.val)
     (inv := fun p => p.2.2.val ≤ count.val ∧ p.1.val.length = work.val.length ∧
@@ -632,7 +632,7 @@ theorem subtract_scaled_spec (work : alloc.vec.Vec U32) (other : Slice U32) (fac
       nat p.1.val + base ^ offset.val * (factor.val * nat (other.val.take p.2.2.val)) =
         nat work.val + base ^ (offset.val + p.2.2.val) * p.2.1.val)
   · rintro ⟨w, c, i⟩ ⟨hi, hl, hd, hv⟩
-    unfold naturals.subtract_scaled_loop.body
+    unfold math.naturals.subtract_scaled_loop.body
     simp only at hi hl hd hv ⊢
     split_ifs with hc
     · have hci : i.val < count.val := by scalar_tac
@@ -663,9 +663,9 @@ theorem subtract_scaled_spec (work : alloc.vec.Vec U32) (other : Slice U32) (fac
 
 @[step]
 theorem scale_spec (a : Slice U32) (factor more : U32) (h : a.val.length < Usize.max) :
-    naturals.scale a factor more ⦃ r => Natural.Wf r ∧
+    math.naturals.scale a factor more ⦃ r => Natural.Wf r ∧
       Natural.value r = factor.val * nat a.val + more.val ⦄ := by
-  unfold naturals.scale
+  unfold math.naturals.scale
   step as ⟨z, hz⟩
   step as ⟨w, c, hl, _, hv⟩
   have hzl : z.val.length = a.val.length := by simp [hz]
@@ -675,10 +675,10 @@ theorem scale_spec (a : Slice U32) (factor more : U32) (h : a.val.length < Usize
   rw [hrv, hl', nat_concat, hl, hzl]
   simpa [hz, nat_replicate] using hv
 
-theorem add_shorter_spec {a b : naturals.Natural} (h : b.limbs.val.length ≤ a.limbs.val.length)
-    (hm : a.limbs.val.length < Usize.max) : naturals.add_shorter a b ⦃ r => Natural.Wf r ∧
+theorem add_shorter_spec {a b : math.naturals.Natural} (h : b.limbs.val.length ≤ a.limbs.val.length)
+    (hm : a.limbs.val.length < Usize.max) : math.naturals.add_shorter a b ⦃ r => Natural.Wf r ∧
       Natural.value r = Natural.value a + Natural.value b ⦄ := by
-  unfold naturals.add_shorter
+  unfold math.naturals.add_shorter
   step as ⟨v, hve⟩
   subst hve
   step as ⟨w, c, hl, _, hv⟩
@@ -689,10 +689,10 @@ theorem add_shorter_spec {a b : naturals.Natural} (h : b.limbs.val.length ≤ a.
   simpa [Natural.value, List.take_of_length_le h] using hv
 
 @[step]
-theorem add_natural_spec (a b : naturals.Natural) (ha : a.limbs.val.length < Usize.max)
-    (hb : b.limbs.val.length < Usize.max) : naturals.add a b ⦃ r => Natural.Wf r ∧
+theorem add_natural_spec (a b : math.naturals.Natural) (ha : a.limbs.val.length < Usize.max)
+    (hb : b.limbs.val.length < Usize.max) : math.naturals.add a b ⦃ r => Natural.Wf r ∧
       Natural.value r = Natural.value a + Natural.value b ⦄ := by
-  unfold naturals.add
+  unfold math.naturals.add
   simp only
   split_ifs with h
   · have := add_shorter_spec (a := b) (b := a) (by scalar_tac) hb
@@ -701,18 +701,18 @@ theorem add_natural_spec (a b : naturals.Natural) (ha : a.limbs.val.length < Usi
   · exact add_shorter_spec (by scalar_tac) ha
 
 @[step]
-theorem double_spec (a : naturals.Natural) (ha : a.limbs.val.length < Usize.max) :
-    naturals.double a ⦃ r => Natural.Wf r ∧ Natural.value r = 2 * Natural.value a ⦄ := by
-  unfold naturals.double
+theorem double_spec (a : math.naturals.Natural) (ha : a.limbs.val.length < Usize.max) :
+    math.naturals.double a ⦃ r => Natural.Wf r ∧ Natural.value r = 2 * Natural.value a ⦄ := by
+  unfold math.naturals.double
   step as ⟨r, hr, hv⟩
   · rw [deref_val]; exact ha
   exact ⟨hr, by simpa [Natural.value] using hv⟩
 
 @[step]
-theorem subtract_natural_spec {a b : naturals.Natural} (hb : Natural.Wf b)
-    (h : Natural.value b ≤ Natural.value a) : naturals.subtract a b ⦃ r => Natural.Wf r ∧
+theorem subtract_natural_spec {a b : math.naturals.Natural} (hb : Natural.Wf b)
+    (h : Natural.value b ≤ Natural.value a) : math.naturals.subtract a b ⦃ r => Natural.Wf r ∧
       Natural.value r = Natural.value a - Natural.value b ⦄ := by
-  unfold naturals.subtract
+  unfold math.naturals.subtract
   step as ⟨v, hve⟩
   subst hve
   step as ⟨w, c, hl, _, hv⟩
@@ -736,15 +736,15 @@ theorem subtract_natural_spec {a b : naturals.Natural} (hb : Natural.Wf b)
 
 @[step]
 theorem product_spec (a b : Slice U32) (h : a.val.length + b.val.length ≤ Usize.max) :
-    naturals.product a b ⦃ r => nat r.val = nat a.val * nat b.val ⦄ := by
-  unfold naturals.product naturals.product_loop
+    math.naturals.product a b ⦃ r => nat r.val = nat a.val * nat b.val ⦄ := by
+  unfold math.naturals.product math.naturals.product_loop
   step as ⟨z, hz⟩
   apply loop.spec_decr_nat
     (measure := fun (p : alloc.vec.Vec U32 × Usize) => a.val.length - p.2.val)
     (inv := fun p => p.2.val ≤ a.val.length ∧ p.1.val.length = p.2.val + b.val.length ∧
       nat p.1.val = nat (a.val.take p.2.val) * nat b.val)
   · rintro ⟨s, i⟩ ⟨hi, hl, hv⟩
-    unfold naturals.product_loop.body
+    unfold math.naturals.product_loop.body
     simp only at hi hl hv ⊢
     split_ifs with hc
     · have hci : i.val < a.val.length := by scalar_tac
@@ -768,11 +768,11 @@ theorem product_spec (a b : Slice U32) (h : a.val.length + b.val.length ≤ Usiz
   · simp [hz, nat_replicate]
 
 @[step]
-theorem multiply_natural_spec (a b : naturals.Natural)
+theorem multiply_natural_spec (a b : math.naturals.Natural)
     (h : a.limbs.val.length + b.limbs.val.length ≤ Usize.max) :
-    naturals.multiply a b ⦃ r => Natural.Wf r ∧
+    math.naturals.multiply a b ⦃ r => Natural.Wf r ∧
       Natural.value r = Natural.value a * Natural.value b ⦄ := by
-  unfold naturals.multiply
+  unfold math.naturals.multiply
   step as ⟨l, hl⟩
   · rw [deref_val, deref_val]; exact h
   step as ⟨r, hr, hv⟩
@@ -781,21 +781,21 @@ theorem multiply_natural_spec (a b : naturals.Natural)
 /-! ### Division -/
 
 theorem divide_small_spec (a : Slice U32) (d : U32) (hd : 0 < d.val) :
-    naturals.divide_small a d ⦃ q r => Natural.Wf q ∧
+    math.naturals.divide_small a d ⦃ q r => Natural.Wf q ∧
       Natural.value q * d.val + r.val = nat a.val ∧ r.val < d.val ⦄ := by
-  unfold naturals.divide_small
+  unfold math.naturals.divide_small
   step as ⟨z, hz⟩
   have hz : z.val = a.val := by simpa using hz
-  have hloop : naturals.divide_small_loop d z 0#u32 a.len ⦃ w r =>
+  have hloop : math.naturals.divide_small_loop d z 0#u32 a.len ⦃ w r =>
       nat w.val * d.val + r.val = nat a.val ∧ r.val < d.val ⦄ := by
-    unfold naturals.divide_small_loop
+    unfold math.naturals.divide_small_loop
     apply loop.spec_decr_nat
       (measure := fun (p : alloc.vec.Vec U32 × U32 × Usize) => p.2.2.val)
       (inv := fun p => p.2.2.val ≤ a.val.length ∧ p.1.val.length = a.val.length ∧
         p.1.val.take p.2.2.val = a.val.take p.2.2.val ∧ p.2.1.val < d.val ∧
         nat (p.1.val.drop p.2.2.val) * d.val + p.2.1.val = nat (a.val.drop p.2.2.val))
     · rintro ⟨w, r, i⟩ ⟨hi, hl, ht, hr, hv⟩
-      unfold naturals.divide_small_loop.body
+      unfold math.naturals.divide_small_loop.body
       simp only at hi hl ht hr hv ⊢
       split_ifs with hc
       · have hci : 0 < i.val := by scalar_tac
@@ -830,10 +830,10 @@ theorem divide_small_spec (a : Slice U32) (d : U32) (hd : 0 < d.val) :
 
 theorem estimate_spec (work : Slice U32) (top : U32) (position : Usize) (ht : 0 < top.val)
     (h0 : 0 < position.val) (h : position.val < work.val.length) :
-    naturals.estimate work top position ⦃ r => r.val =
+    math.naturals.estimate work top position ⦃ r => r.val =
       min ((limbAt work.val position.val * base + limbAt work.val (position.val - 1)) / top.val)
         (base - 1) ⦄ := by
-  unfold naturals.estimate
+  unfold math.naturals.estimate
   step as ⟨x, hx⟩
   have hxb := limb_lt x
   rw [base_eq] at hxb
@@ -874,13 +874,13 @@ theorem correct_spec (work : alloc.vec.Vec U32) (divisor : Slice U32) (offset : 
     (he : nat work.val + base ^ offset.val * (digit.val * nat divisor.val) =
       total + base ^ (offset.val + divisor.val.length + 1) * borrow.val)
     (hd : total < base ^ offset.val * ((digit.val + 1) * nat divisor.val)) :
-    naturals.correct work divisor offset digit borrow ⦃ r d =>
+    math.naturals.correct work divisor offset digit borrow ⦃ r d =>
       r.val.length = work.val.length ∧
       nat r.val + base ^ offset.val * (d.val * nat divisor.val) = total ∧
       nat r.val < base ^ offset.val * nat divisor.val ⦄ := by
-  unfold naturals.correct
+  unfold math.naturals.correct
   step as ⟨count, hcount⟩
-  unfold naturals.correct_loop
+  unfold math.naturals.correct_loop
   apply loop.spec_decr_nat
     (measure := fun (p : alloc.vec.Vec U32 × U32 × U32) => p.2.1.val)
     (inv := fun p => p.1.val.length = work.val.length ∧
@@ -889,7 +889,7 @@ theorem correct_spec (work : alloc.vec.Vec U32) (divisor : Slice U32) (offset : 
         total + base ^ (offset.val + divisor.val.length + 1) * p.2.2.val ∧
       total < base ^ offset.val * ((p.2.1.val + 1) * nat divisor.val))
   · rintro ⟨w, d, b⟩ ⟨hwl, hwz, hwe, hwd⟩
-    unfold naturals.correct_loop.body
+    unfold math.naturals.correct_loop.body
     simp only at hwl hwz hwe hwd ⊢
     have hwlt := nat_lt_of_drop hwz
     split_ifs with hc
@@ -996,11 +996,11 @@ theorem divide_digit_spec (work : alloc.vec.Vec U32) (divisor : Slice U32) (offs
     (hl : offset.val + divisor.val.length + 1 ≤ work.val.length)
     (hw : nat work.val < base ^ (offset.val + 1) * nat divisor.val)
     (ht : 0 < limbAt divisor.val (divisor.val.length - 1)) :
-    naturals.divide_digit work divisor offset ⦃ r d =>
+    math.naturals.divide_digit work divisor offset ⦃ r d =>
       r.val.length = work.val.length ∧
       nat r.val + base ^ offset.val * (d.val * nat divisor.val) = nat work.val ∧
       nat r.val < base ^ offset.val * nat divisor.val ⦄ := by
-  unfold naturals.divide_digit
+  unfold math.naturals.divide_digit
   have hwl : work.val.length ≤ Usize.max := work.property
   simp only
   step as ⟨i, hi⟩
@@ -1045,15 +1045,15 @@ theorem divide_digits_spec (work : alloc.vec.Vec U32) (divisor : Slice U32) {m :
     (hn : 0 < divisor.val.length) (hl : work.val.length = m + divisor.val.length)
     (hw : nat work.val < base ^ m * nat divisor.val)
     (ht : 0 < limbAt divisor.val (divisor.val.length - 1)) :
-    naturals.divide_digits work divisor ⦃ q r =>
+    math.naturals.divide_digits work divisor ⦃ q r =>
       nat q.val * nat divisor.val + nat r.val = nat work.val ∧ nat r.val < nat divisor.val ⦄ := by
-  unfold naturals.divide_digits
+  unfold math.naturals.divide_digits
   simp only
   step as ⟨o, ho⟩
   step as ⟨z, hz⟩
   have ho : o.val = m := by simp at ho; omega
   rw [ho] at hz
-  unfold naturals.divide_digits_loop
+  unfold math.naturals.divide_digits_loop
   apply loop.spec_decr_nat
     (measure := fun (p : alloc.vec.Vec U32 × Usize × alloc.vec.Vec U32) => p.2.1.val)
     (inv := fun p => p.2.1.val ≤ m ∧ p.1.val.length = work.val.length ∧
@@ -1061,7 +1061,7 @@ theorem divide_digits_spec (work : alloc.vec.Vec U32) (divisor : Slice U32) {m :
       nat (p.2.2.val.take p.2.1.val) = 0 ∧
       nat p.2.2.val * nat divisor.val + nat p.1.val = nat work.val)
   · rintro ⟨w, o, q⟩ ⟨hom, hwl, hql, hwv, hq0, he⟩
-    unfold naturals.divide_digits_loop.body
+    unfold math.naturals.divide_digits_loop.body
     simp only at hom hwl hql hwv hq0 he ⊢
     split_ifs with hc
     · have h0 : 0 < o.val := by scalar_tac
@@ -1091,8 +1091,8 @@ theorem divide_digits_spec (work : alloc.vec.Vec U32) (divisor : Slice U32) {m :
 
 theorem normalizer_spec (divisor : Slice U32) (hn : 0 < divisor.val.length)
     (ht : 0 < limbAt divisor.val (divisor.val.length - 1)) :
-    naturals.normalizer divisor ⦃ r => 0 < r.val ⦄ := by
-  unfold naturals.normalizer
+    math.naturals.normalizer divisor ⦃ r => 0 < r.val ⦄ := by
+  unfold math.naturals.normalizer
   simp only
   step as ⟨i, hi⟩
   have hi : i.val = divisor.val.length - 1 := by simpa using hi
@@ -1115,13 +1115,13 @@ theorem normalizer_spec (divisor : Slice U32) (hn : 0 < divisor.val.length)
   rw [hr, base_eq, hdv, Nat.mod_eq_of_lt h2]
   omega
 
-theorem divide_long_spec {a b : naturals.Natural} (hb : Natural.Wf b)
+theorem divide_long_spec {a b : math.naturals.Natural} (hb : Natural.Wf b)
     (h0 : 0 < Natural.value b) (h : Natural.value b ≤ Natural.value a)
     (hm : a.limbs.val.length + 1 < Usize.max) :
-    naturals.divide_long a b ⦃ d => Natural.Wf d.quotient ∧ Natural.Wf d.remainder ∧
+    math.naturals.divide_long a b ⦃ d => Natural.Wf d.quotient ∧ Natural.Wf d.remainder ∧
       Natural.value d.quotient = Natural.value a / Natural.value b ∧
       Natural.value d.remainder = Natural.value a % Natural.value b ⦄ := by
-  unfold naturals.divide_long
+  unfold math.naturals.divide_long
   have hbl : b.limbs.val.length ≤ a.limbs.val.length := hb.length_le (lt_of_le_of_lt h (nat_lt _))
   have hbn : 0 < b.limbs.val.length := Natural.length_pos h0
   have hns := normalizer_spec (alloc.vec.Vec.deref b.limbs) (by rw [deref_val]; exact hbn)
@@ -1183,12 +1183,12 @@ theorem divide_long_spec {a b : naturals.Natural} (hb : Natural.Wf b)
   rw [this, Nat.mul_div_cancel_left _ hf]
 
 @[step]
-theorem divide_natural_spec {a b : naturals.Natural} (ha : Natural.Wf a) (hb : Natural.Wf b)
+theorem divide_natural_spec {a b : math.naturals.Natural} (ha : Natural.Wf a) (hb : Natural.Wf b)
     (h0 : 0 < Natural.value b) (hm : a.limbs.val.length + 1 < Usize.max) :
-    naturals.divide a b ⦃ d => Natural.Wf d.quotient ∧ Natural.Wf d.remainder ∧
+    math.naturals.divide a b ⦃ d => Natural.Wf d.quotient ∧ Natural.Wf d.remainder ∧
       Natural.value d.quotient = Natural.value a / Natural.value b ∧
       Natural.value d.remainder = Natural.value a % Natural.value b ⦄ := by
-  unfold naturals.divide
+  unfold math.naturals.divide
   simp only
   split_ifs with h
   · have h1 : b.limbs.val.length = 1 := by scalar_tac
@@ -1223,23 +1223,23 @@ theorem divide_natural_spec {a b : naturals.Natural} (ha : Natural.Wf a) (hb : N
     | Greater => exact divide_long_spec hb h0 (Nat.le_of_lt ho) hm
 
 @[step]
-theorem gcd_spec {a b : naturals.Natural} (ha : Natural.Wf a) (hb : Natural.Wf b)
+theorem gcd_spec {a b : math.naturals.Natural} (ha : Natural.Wf a) (hb : Natural.Wf b)
     (hma : a.limbs.val.length + 1 < Usize.max) (hmb : b.limbs.val.length + 1 < Usize.max) :
-    naturals.gcd a b ⦃ d => Natural.Wf d ∧
+    math.naturals.gcd a b ⦃ d => Natural.Wf d ∧
       Natural.value d = Nat.gcd (Natural.value a) (Natural.value b) ⦄ := by
-  unfold naturals.gcd
+  unfold math.naturals.gcd
   step as ⟨x, hx⟩
   step as ⟨y, hy⟩
   subst hx hy
-  unfold naturals.gcd_loop
+  unfold math.naturals.gcd_loop
   apply loop.spec_decr_nat
-    (measure := fun (p : naturals.Natural × naturals.Natural) => Natural.value p.2)
+    (measure := fun (p : math.naturals.Natural × math.naturals.Natural) => Natural.value p.2)
     (inv := fun p => Natural.Wf p.1 ∧ Natural.Wf p.2 ∧
       p.1.limbs.val.length + 1 < Usize.max ∧ p.2.limbs.val.length + 1 < Usize.max ∧
       Nat.gcd (Natural.value p.1) (Natural.value p.2) =
         Nat.gcd (Natural.value x) (Natural.value y))
   · rintro ⟨u, v⟩ ⟨hu, hv, hul, hvl, hg⟩
-    unfold naturals.gcd_loop.body
+    unfold math.naturals.gcd_loop.body
     simp only at hu hv hul hvl hg ⊢
     step as ⟨z, hz⟩
     split_ifs with hc
@@ -1293,9 +1293,9 @@ theorem base_pow (k : ℕ) : base ^ k = 2 ^ (32 * k) := by
   rw [Nat.pow_mul]; rfl
 
 @[step]
-theorem limb_bits_spec (x : U32) : naturals.limb_bits x ⦃ r => r.val = Nat.size x.val ∧
+theorem limb_bits_spec (x : U32) : math.naturals.limb_bits x ⦃ r => r.val = Nat.size x.val ∧
     r.val ≤ 32 ⦄ := by
-  unfold naturals.limb_bits naturals.limb_bits_loop
+  unfold math.naturals.limb_bits math.naturals.limb_bits_loop
   have hs : Nat.size x.val ≤ 32 := by
     rw [Nat.size_le]
     exact limb_lt x
@@ -1303,7 +1303,7 @@ theorem limb_bits_spec (x : U32) : naturals.limb_bits x ⦃ r => r.val = Nat.siz
     (measure := fun (p : U32 × Usize) => p.1.val)
     (inv := fun p => p.2.val + Nat.size p.1.val = Nat.size x.val)
   · rintro ⟨y, c⟩ h
-    unfold naturals.limb_bits_loop.body
+    unfold math.naturals.limb_bits_loop.body
     simp only at h ⊢
     split_ifs with hc
     · have h0 : 0 < y.val := by scalar_tac
@@ -1319,10 +1319,10 @@ theorem limb_bits_spec (x : U32) : naturals.limb_bits x ⦃ r => r.val = Nat.siz
   · simp
 
 @[step]
-theorem bit_length_spec {a : naturals.Natural} (ha : Natural.Wf a)
+theorem bit_length_spec {a : math.naturals.Natural} (ha : Natural.Wf a)
     (hm : a.limbs.val.length * 32 ≤ Usize.max) :
-    naturals.bit_length a ⦃ r => r.val = Nat.size (Natural.value a) ⦄ := by
-  unfold naturals.bit_length
+    math.naturals.bit_length a ⦃ r => r.val = Nat.size (Natural.value a) ⦄ := by
+  unfold math.naturals.bit_length
   simp only
   split_ifs with h
   · have : a.limbs.val = [] := List.eq_nil_of_length_eq_zero (by scalar_tac)
@@ -1351,13 +1351,13 @@ theorem bit_length_spec {a : naturals.Natural} (ha : Natural.Wf a)
 
 @[step]
 theorem shifted_spec (x : U32) (count : Usize) :
-    naturals.shifted x count ⦃ r => r.val = x.val / 2 ^ count.val ⦄ := by
-  unfold naturals.shifted naturals.shifted_loop
+    math.naturals.shifted x count ⦃ r => r.val = x.val / 2 ^ count.val ⦄ := by
+  unfold math.naturals.shifted math.naturals.shifted_loop
   apply loop.spec_decr_nat
     (measure := fun (p : U32 × Usize) => count.val - p.2.val)
     (inv := fun p => p.2.val ≤ count.val ∧ p.1.val = x.val / 2 ^ p.2.val)
   · rintro ⟨y, i⟩ ⟨hi, h⟩
-    unfold naturals.shifted_loop.body
+    unfold math.naturals.shifted_loop.body
     simp only at hi h ⊢
     split_ifs with hc
     · have hci : i.val < count.val := by scalar_tac
@@ -1371,9 +1371,9 @@ theorem shifted_spec (x : U32) (count : Usize) :
   · simp
 
 @[step]
-theorem bit_spec (a : naturals.Natural) (i : Usize) :
-    naturals.bit a i ⦃ r => r = true ↔ Natural.value a / 2 ^ i.val % 2 = 1 ⦄ := by
-  unfold naturals.bit
+theorem bit_spec (a : math.naturals.Natural) (i : Usize) :
+    math.naturals.bit a i ⦃ r => r = true ↔ Natural.value a / 2 ^ i.val % 2 = 1 ⦄ := by
+  unfold math.naturals.bit
   have hv : Natural.value a / 2 ^ i.val =
       nat (a.limbs.val.drop (i.val / 32)) / 2 ^ (i.val % 32) := by
     conv_lhs => rw [← Nat.div_add_mod i.val 32]
@@ -1416,18 +1416,18 @@ theorem bit_spec (a : naturals.Natural) (i : Usize) :
 def decimal (digits : List U8) : ℕ := digits.foldl (fun n d => n * 10 + d.val) 0
 
 @[step]
-theorem from_decimal_spec (digits : Slice U8) : naturals.from_decimal digits ⦃ r =>
+theorem from_decimal_spec (digits : Slice U8) : math.naturals.from_decimal digits ⦃ r =>
     Natural.Wf r ∧ Natural.value r = decimal digits.val ⦄ := by
-  unfold naturals.from_decimal
+  unfold math.naturals.from_decimal
   step as ⟨z, hz, hzv⟩
-  unfold naturals.from_decimal_loop
+  unfold math.naturals.from_decimal_loop
   apply loop.spec_decr_nat
-    (measure := fun (p : naturals.Natural × Usize) => digits.val.length - p.2.val)
+    (measure := fun (p : math.naturals.Natural × Usize) => digits.val.length - p.2.val)
     (inv := fun p => p.2.val ≤ digits.val.length ∧ Natural.Wf p.1 ∧
       p.1.limbs.val.length ≤ p.2.val ∧
       Natural.value p.1 = decimal (digits.val.take p.2.val))
   · rintro ⟨a, i⟩ ⟨hi, ha, hl, hv⟩
-    unfold naturals.from_decimal_loop.body
+    unfold math.naturals.from_decimal_loop.body
     simp only at hi ha hl hv ⊢
     split_ifs with hc
     · have hci : i.val < digits.val.length := by scalar_tac
@@ -1477,14 +1477,14 @@ theorem one_lt_limit : 1 < limit := by
 theorem lt_limit_iff {n : ℕ} : n < limit ↔ Nat.size n ≤ limitBits := by
   rw [limit, Nat.size_le]
 
-theorem Natural.lt_limit {a : naturals.Natural} (ha : Natural.Wf a) :
+theorem Natural.lt_limit {a : math.naturals.Natural} (ha : Natural.Wf a) :
     a.limbs.val.length ≤ 1024 ↔ Natural.value a < limit := by
   rw [limit_eq, Natural.length_iff ha]
 
 @[step]
-theorem within_natural_spec {a : naturals.Natural} (ha : Natural.Wf a) :
-    naturals.within a ⦃ r => r = true ↔ Natural.value a < limit ⦄ := by
-  unfold naturals.within
+theorem within_natural_spec {a : math.naturals.Natural} (ha : Natural.Wf a) :
+    math.naturals.within a ⦃ r => r = true ↔ Natural.value a < limit ⦄ := by
+  unfold math.naturals.within
   rw [← Natural.lt_limit ha]
   simp only [spec_ok, decide_eq_true_eq]
   constructor
@@ -1492,14 +1492,14 @@ theorem within_natural_spec {a : naturals.Natural} (ha : Natural.Wf a) :
   · intro h; scalar_tac
 
 /-- A number when it is below the limit, or none when it is not. -/
-def Limited (n : ℕ) : Option naturals.Natural → Prop
+def Limited (n : ℕ) : Option math.naturals.Natural → Prop
   | some a => Natural.Wf a ∧ Natural.value a = n ∧ n < limit
   | none => limit ≤ n
 
 @[step]
-theorem limited_spec {a : naturals.Natural} (ha : Natural.Wf a) :
-    naturals.limited a ⦃ r => Limited (Natural.value a) r ⦄ := by
-  unfold naturals.limited
+theorem limited_spec {a : math.naturals.Natural} (ha : Natural.Wf a) :
+    math.naturals.limited a ⦃ r => Limited (Natural.value a) r ⦄ := by
+  unfold math.naturals.limited
   step as ⟨b, hb⟩
   split_ifs with h
   · simp only [spec_ok]
@@ -1516,15 +1516,15 @@ theorem limit_le_pow {b k e : ℕ} (hk : k ≤ e) (h : limit ≤ b ^ k) : limit 
     · exact hb
   exact h.trans (Nat.pow_le_pow_right hb hk)
 
-theorem power_step_spec {a b : naturals.Natural} (ha : Natural.Wf a) (hb : Natural.Wf b)
+theorem power_step_spec {a b : math.naturals.Natural} (ha : Natural.Wf a) (hb : Natural.Wf b)
     (hal : Natural.value a < limit) (hbl : Natural.value b < limit) (set : Bool) :
-    naturals.power_step a b set ⦃ r =>
+    math.naturals.power_step a b set ⦃ r =>
       match r with
       | some c => Limited (Natural.value a * Natural.value a *
           (if set then Natural.value b else 1)) (some c)
       | none => limit ≤ Natural.value a * Natural.value a ∨
           limit ≤ Natural.value a * Natural.value a * (if set then Natural.value b else 1) ⦄ := by
-  unfold naturals.power_step
+  unfold math.naturals.power_step
   have h1 := (Natural.lt_limit ha).mpr hal
   have h2 := (Natural.lt_limit hb).mpr hbl
   step as ⟨s, hs, hsv⟩
@@ -1536,7 +1536,7 @@ theorem power_step_spec {a b : naturals.Natural} (ha : Natural.Wf a) (hb : Natur
     exact Or.inl ho
   | some q =>
     obtain ⟨hq, hqv, hql⟩ := ho
-    unfold naturals.multiply_when
+    unfold math.naturals.multiply_when
     have h3 := (Natural.lt_limit hq).mpr (by rw [hqv]; exact hql)
     cases set with
     | true =>
@@ -1552,9 +1552,9 @@ theorem power_step_spec {a b : naturals.Natural} (ha : Natural.Wf a) (hb : Natur
       exact ⟨hq, hqv, hql⟩
 
 @[step]
-theorem goes_on_spec (s : Option naturals.Natural) (i : Usize) :
-    naturals.goes_on s i ⦃ r => r = true ↔ s.isSome = true ∧ 0 < i.val ⦄ := by
-  unfold naturals.goes_on core.option.Option.is_some
+theorem goes_on_spec (s : Option math.naturals.Natural) (i : Usize) :
+    math.naturals.goes_on s i ⦃ r => r = true ↔ s.isSome = true ∧ 0 < i.val ⦄ := by
+  unfold math.naturals.goes_on core.option.Option.is_some
   cases s with
   | none => simp
   | some a =>
@@ -1564,21 +1564,21 @@ theorem goes_on_spec (s : Option naturals.Natural) (i : Usize) :
     · intro h; scalar_tac
 
 @[step]
-theorem power_natural_spec {b e : naturals.Natural} (hb : Natural.Wf b) (he : Natural.Wf e)
+theorem power_natural_spec {b e : math.naturals.Natural} (hb : Natural.Wf b) (he : Natural.Wf e)
     (hbl : Natural.value b < limit) (hel : Natural.value e < limit) :
-    naturals.power b e ⦃ r => Limited (Natural.value b ^ Natural.value e) r ⦄ := by
-  unfold naturals.power
+    math.naturals.power b e ⦃ r => Limited (Natural.value b ^ Natural.value e) r ⦄ := by
+  unfold math.naturals.power
   have h2 := (Natural.lt_limit he).mpr hel
   step as ⟨o, ho, hov⟩
   step as ⟨n, hn⟩
-  unfold naturals.power_loop
+  unfold math.naturals.power_loop
   apply loop.spec_decr_nat
-    (measure := fun (p : Option naturals.Natural × Usize) => p.2.val)
+    (measure := fun (p : Option math.naturals.Natural × Usize) => p.2.val)
     (inv := fun p => match p.1 with
       | some a => Limited (Natural.value b ^ (Natural.value e / 2 ^ p.2.val)) (some a)
       | none => limit ≤ Natural.value b ^ Natural.value e)
   · rintro ⟨s, i⟩ h
-    unfold naturals.power_loop.body
+    unfold math.naturals.power_loop.body
     step as ⟨g, hg⟩
     cases s with
     | none =>

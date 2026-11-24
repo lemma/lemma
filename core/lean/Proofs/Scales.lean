@@ -8,43 +8,47 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-open answers programs planning tables walks choices evaluation Specification
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout evaluation.table evaluation.walks evaluation.choices evaluation evaluation.steps evaluation.rules evaluation.parameters evaluation.elements evaluation.quantities evaluation.machine Specification
 
-variable {plan : Plan} {request : Request} {owners : List intake.Owner} {pending : List Place}
-  {t : tables.Table} {place : Place} {frame : Frame} {node : Node} {scope : Scope} {state : State}
+variable {plan : Plan} {request : Request} {owners : List evaluation.intake.Owner} {pending : List Place}
+  {t : evaluation.table.Table} {place : Place} {frame : Frame} {node : Node} {scope : Scope} {state : State}
 
 /-! ## Families -/
 
-theorem premises_family {p : Program} (h : ∀ site, failing p site = none) {f : Usize}
+theorem premises_family {p : Program} (h : Premises p) {f : Usize}
     {family : Family} (hf : p.families.val[f.val]? = some family) :
-    FamilyScoped p family ∧ FamilyRanked p family ∧ FamilyTyped p family := by
+    FamilyScoped p family ∧ FamilyRanked (rankingOf p) f family ∧ FamilyTyped p family := by
   have := h (.Family f)
   simp only [failing, hf] at this
   exact firstOf_all this
 
 /-- The family of a unit. -/
-theorem family_of_unit {p : Program} {family u : Usize} {unit : programs.Unit}
+theorem family_of_unit {p : Program} {family u : Usize} {unit : ir.program.Unit}
     (h : unitOf p family u = some unit) :
-    ∃ f, p.families.val[family.val]? = some f ∧ unit ∈ f.units.val := by
+    ∃ f, p.families.val[family.val]? = some f ∧ f.units.val[u.val]? = some unit := by
   cases hf : p.families.val[family.val]? with
   | none => simp [unitOf, hf] at h
   | some f =>
     rw [unitOf_eq hf] at h
-    exact ⟨f, rfl, List.mem_of_getElem? h⟩
+    exact ⟨f, rfl, h⟩
 
 /-- The term by which a definition gives a unit its scale: of its scope, below the unit, and a
 number. -/
-theorem scale_declared {p : Program} (h : ∀ site, failing p site = none) {family u : Usize}
-    {unit : programs.Unit} (hu : unitOf p family u = some unit) {ds : alloc.vec.Vec Declarer}
+theorem scale_declared {p : Program} (h : Premises p) {family u : Usize}
+    {unit : ir.program.Unit} (hu : unitOf p family u = some unit) {ds : alloc.vec.Vec Declarer}
     (hs : unit.scale = .Dynamic ds) {x : Declarer} (hx : x ∈ ds.val) :
     (∃ definition, p.definitions.val[x.definition.val]? = some definition ∧
-      HasScope p x.term definition.scope) ∧ HasRankBelow p x.term unit.rank ∧
+      HasScope p x.term definition.scope) ∧ (∃ r, unitRank (rankingOf p) family u = some r ∧
+        HasRankBelow (rankingOf p) x.term r) ∧
       HasKind p x.term .Number := by
-  obtain ⟨f, hf, hm⟩ := family_of_unit hu
+  obtain ⟨f, hf, hg⟩ := family_of_unit hu
+  have hm := List.mem_of_getElem? hg
   obtain ⟨h1, h2, h3⟩ := premises_family h hf
   have h3' := h3 unit hm
   rw [hs] at h3'
-  exact ⟨(h1 unit hm ds hs).2.1 x hx, h2 unit hm ds hs x hx, h3' x hx⟩
+  obtain ⟨ranks, hr, h2⟩ := h2
+  obtain ⟨r, hr', h2⟩ := h2 u.val unit hg ds hs
+  exact ⟨(h1 unit hm ds hs).2.1 x hx, ⟨r, by simp [unitRank, hr, hr'], h2 x hx⟩, h3' x hx⟩
 
 /-! ## Owners -/
 
@@ -163,16 +167,20 @@ theorem scale_valid (hs : Setting plan request owners) (hok : TableIs plan reque
 /-- The place of a scale is below a term whose units are of a lower rank. -/
 theorem At.scaleBelow (h : At plan request owners pending t place frame node scope) {w : Usize}
     {f : Frame} (hf : t.frames.val[w.val]? = some f) {d family : Usize} {units : List Usize}
-    (hr : ∀ u ∈ units, UnitRanked plan.program family u node.rank) {pl : Place}
+    (hr : ∀ u ∈ units, UnitRanked plan.program (rankingOf plan.program) family u
+      (levelAt plan.program place.term).rank) {pl : Place}
     (hpl : pl ∈ scalePlaces plan.program d family units w) :
     (keyAt plan.program t.frames.val pl).Below (keyAt plan.program t.frames.val place) := by
   obtain ⟨hfr, u, hu, unit, ds, x, h1, h2, h3, -, h5⟩ := scalePlaces_mem hpl
-  obtain ⟨-, hrank, -⟩ := scale_declared h.setting.premises h1 h2 h3
+  obtain ⟨-, ⟨r, hur, hrank⟩, -⟩ := scale_declared h.setting.premises h1 h2 h3
   obtain ⟨unit', h1', hlt⟩ := hr u hu
   rw [h1] at h1'
   obtain rfl := Option.some.inj h1'
+  obtain ⟨r', hur', hle⟩ := hlt ds h2
+  rw [hur] at hur'
+  obtain rfl := Option.some.inj hur'
   rw [h5] at hrank
-  have := h.lower (φ := pl.frame) (by rw [hfr]; exact hf) hrank (hlt ds h2).le
+  have := h.lower (φ := pl.frame) (by rw [hfr]; exact hf) hrank hle.le
   exact this
 
 /-- The scales that are read of an owner, when all its places have values. -/
@@ -225,7 +233,7 @@ theorem headed_walk_spec
     (hps : ∀ ps', HeadedAt plan.program request t.frames.val t.entries.val place ps' node.term →
       ps' = ps) :
     hasFrames state = false ∧
-      evaluation.headed_walk state ⦃ w => WalkAt .Strict t.entries.val ps w ⦄ := by
+      evaluation.steps.headed_walk state ⦃ w => WalkAt .Strict t.entries.val ps w ⦄ := by
   cases state with
   | Start => exact ⟨rfl, no_operands_spec .Strict t.entries.val ps⟩
   | Walk w =>
@@ -245,7 +253,7 @@ theorem headed_walk_spec
     obtain ⟨ps', hh, hw⟩ := hst
     obtain rfl := hps ps' hh
     refine ⟨rfl, ?_⟩
-    simp only [evaluation.headed_walk, spec_ok]
+    simp only [evaluation.steps.headed_walk, spec_ok]
     exact hw
 
 /-- 7.11, 10.3: what is made of the scales of some units for an owner. -/
@@ -255,25 +263,26 @@ theorem scaled_walk_spec (h : At plan request owners pending t place frame node 
     {w : Usize} {f : Frame} {d : Usize} (hf : t.frames.val[w.val]? = some f)
     (hd : scopeAt plan.program f = some (.Definition d))
     (hdeclared : ∀ u ∈ us, IsDeclared plan.program family u d)
-    (hranked : ∀ u ∈ us, UnitRanked plan.program family u node.rank)
+    (hranked : ∀ u ∈ us, UnitRanked plan.program (rankingOf plan.program) family u
+      (levelAt plan.program place.term).rank)
     (hroom : us.length < Usize.max)
     (hterms : terms.val.map (⟨w, ·⟩) = scalePlaces plan.program d family units.val w)
     (hheaded : HeadedAt plan.program request t.frames.val t.entries.val place
       (scalePlaces plan.program d family (dynamicUnits plan.program family us) w) node.term)
     {walk : Walk} (hw : WalkAt .Strict t.entries.val
       (scalePlaces plan.program d family (dynamicUnits plan.program family us) w) walk)
-    (hst : hasFrames state = false) (strictly : evaluation.Strictly) {g : (Usize → ℚ) → Out}
+    (hst : hasFrames state = false) (strictly : evaluation.steps.Strictly) {g : (Usize → ℚ) → Out}
     (hvalue : ∀ vs : Slice Value,
       ScalesOk plan.program family ⟨alloc.vec.Vec.deref plan.program.families, family,
         alloc.vec.Vec.deref units, vs⟩ →
-      evaluation.strict_value strictly vs ⦃ o => WfOutcome (placesOf plan.program t.frames.val) o ∧
+      evaluation.steps.strict_value strictly vs ⦃ o => WfOutcome (placesOf plan.program t.frames.val) o ∧
         OutcomeIs plan.program t.frames.val (keyAt plan.program t.frames.val place) o node.ty ∧
         out o = g (scaleOf plan.program family (dynamicUnits plan.program family us)
           (vs.val.map val)) ⦄)
     (hrule : ∀ α, Agree t.entries.val α → ∀ a reads,
       (a, reads) = headed α x.place (scaled plan.program α d family us w g) →
       Rule plan.program request t.frames.val α place a reads node.term) :
-    evaluation.walk_headed plan.layout t u (.Terms w (alloc.vec.Vec.deref terms)) strictly walk
+    evaluation.steps.walk_headed plan.layout t u (.Terms w (alloc.vec.Vec.deref terms)) strictly walk
       ⦃ r => StepOk plan request t place node state r ⦄ := by
   have hops := AreOperands.terms w (alloc.vec.Vec.deref terms)
   rw [deref_val, hterms, hunits] at hops

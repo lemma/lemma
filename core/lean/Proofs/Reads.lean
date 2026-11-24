@@ -7,25 +7,25 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-open answers programs planning tables walks choices evaluation Specification
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout evaluation.table evaluation.walks evaluation.choices evaluation evaluation.steps evaluation.rules evaluation.parameters evaluation.elements evaluation.quantities evaluation.machine Specification
 
-variable {plan : Plan} {request : Request} {owners : List intake.Owner} {pending : List Place}
-  {t : tables.Table} {place : Place} {frame : Frame} {node : Node} {scope : Scope} {state : State}
+variable {plan : Plan} {request : Request} {owners : List evaluation.intake.Owner} {pending : List Place}
+  {t : evaluation.table.Table} {place : Place} {frame : Frame} {node : Node} {scope : Scope} {state : State}
 
 theorem alone_spec {a : Analysis} (hw : Wf (placesOf plan.program t.frames.val) a)
     (hT : OutcomeIs plan.program t.frames.val (keyAt plan.program t.frames.val place) a.outcome
       node.ty)
     (hr : ∀ α, Rule plan.program request t.frames.val α place (reading a) [] node.term) :
-    evaluation.alone a ⦃ r => StepOk plan request t place node state r ⦄ := by
-  unfold evaluation.alone
+    evaluation.steps.alone a ⦃ r => StepOk plan request t place node state r ⦄ := by
+  unfold evaluation.steps.alone
   simp only [spec_ok]
   exact ⟨hw, hT, [], by simpa using Reads.nil _, fun α _ => hr α⟩
 
 theorem literal_spec (v : Value) (hv : ValueIs plan.program t.frames.val
       (keyAt plan.program t.frames.val place) v node.ty)
     (hr : ∀ α, Rule plan.program request t.frames.val α place (settledValue (val v)) [] node.term) :
-    (do let a ← analyses.settled v
-        evaluation.alone a) ⦃ r => StepOk plan request t place node state r ⦄ := by
+    (do let a ← evaluation.analyses.settled v
+        evaluation.steps.alone a) ⦃ r => StepOk plan request t place node state r ⦄ := by
   have hu := settled_spec (placesOf plan.program t.frames.val) v
   step with hu as ⟨a, ha, haw, hao⟩
   refine alone_spec haw (fun v' hv' => ?_) (fun α => ha ▸ hr α)
@@ -44,8 +44,8 @@ theorem subtype_trans {a b c : Ty} (h1 : Specification.Subtype a b) (h2 : Specif
 
 theorem read_spec (h : At plan request owners pending t place frame node scope) {l : Usize}
     (ht : node.term = .Read l) (hst : hasFrames state = false) :
-    (do let p ← evaluation.field_place plan.program t frame.instance l
-        evaluation.following plan.layout t p) ⦃ r => StepOk plan request t place node state r ⦄ := by
+    (do let p ← evaluation.rules.field_place plan.program t frame.instance l
+        evaluation.steps.following plan.layout t p) ⦃ r => StepOk plan request t place node state r ⦄ := by
   have hty := h.typed
   simp only [Typed, ht] at hty
   obtain ⟨definition, f, hsd, hf, hsub⟩ := hty
@@ -92,27 +92,27 @@ theorem read_spec (h : At plan request owners pending t place frame node scope) 
 
 theorem implicit_spec (h : At plan request owners pending t place frame node scope) {g : Usize}
     (ht : node.term = .Implicit g) (hst : hasFrames state = false) :
-    (do let p ← evaluation.binding_place plan.program frame g
-        evaluation.following plan.layout t p) ⦃ r => StepOk plan request t place node state r ⦄ := by
+    (do let p ← evaluation.rules.binding_place plan.program frame g
+        evaluation.steps.following plan.layout t p) ⦃ r => StepOk plan request t place node state r ⦄ := by
   have hty := h.typed
   simp only [Typed, ht] at hty
   obtain ⟨i, hi, hsub⟩ := hty
   have hrk := h.ranked.2
   simp only [ht] at hrk
-  obtain ⟨i', hi', hrank⟩ := hrk
-  rw [hi] at hi'
-  obtain rfl := Option.some.inj hi'
+  obtain ⟨ir, hir, hrank⟩ := hrk
   obtain ⟨hil, hie⟩ := List.getElem?_eq_some_iff.mp hi
   have hgl : g.val < frame.implicits.val.length := by rw [h.frameOk.bindings.count]; exact hil
-  obtain ⟨⟨hroot1, -⟩, hroot2, hfree, -, hroot4⟩ := premises_implicit h.setting.premises hi
+  obtain ⟨hroot1, ⟨ir', hir', hroot2, -⟩, hfree, -, hroot4⟩ := premises_implicit h.setting.premises hi
+  rw [hir] at hir'
+  obtain rfl := Option.some.inj hir'
   have hrow : Rowless node.ty := rowless_subtype hsub hfree.1
-  have hbp : evaluation.binding_place plan.program frame g ⦃ pl =>
+  have hbp : evaluation.rules.binding_place plan.program frame g ⦃ pl =>
       Valid plan.program t.frames.val pl ∧ (keyAt plan.program t.frames.val pl).Below
         (keyAt plan.program t.frames.val place) ∧
       HasType plan.program pl.term i.declared ∧ (∀ α a reads, Follows α pl a reads →
         Rule plan.program request t.frames.val α place a reads node.term) ∧
       Needs plan request t place node.term pl ⦄ := by
-    unfold evaluation.binding_place
+    unfold evaluation.rules.binding_place
     step as ⟨b, hb⟩
     have hb' : frame.implicits.val[g.val]? = some b := by rw [List.getElem?_eq_getElem hgl, hb]
     cases b with
@@ -139,9 +139,11 @@ theorem implicit_spec (h : At plan request owners pending t place frame node sco
         exact ⟨true, List.mem_cons_self⟩
     | Place pl =>
       simp only [spec_ok]
-      obtain ⟨i', hi', hv, hT, hr, -⟩ := h.frameOk.bindings.bound g.val pl hb'
+      obtain ⟨i', hi', hv, hT, -, u, hu, ir', hir', hr, -⟩ := h.frameOk.bindings.bound g.val pl hb'
       rw [hi] at hi'
       obtain rfl := Option.some.inj hi'
+      rw [hu, hir] at hir'
+      obtain rfl := Option.some.inj hir'
       obtain ⟨f, n, hf, hn⟩ := hv
       refine ⟨⟨f, n, hf, hn⟩, h.lower hf hr (by omega), hT, ?_, ?_⟩
       · intro α a reads hfol
@@ -163,27 +165,25 @@ theorem implicit_spec (h : At plan request owners pending t place frame node sco
 theorem binder_spec (h : At plan request owners pending t place frame node scope) {k : Usize}
     (ht : node.term = .Binder k) (hst : hasFrames state = false) :
     (do let b ← alloc.vec.Vec.index_usize frame.variables k
-        evaluation.variable plan.layout t b) ⦃ r => StepOk plan request t place node state r ⦄ := by
+        evaluation.rules.variable plan.layout t b) ⦃ r => StepOk plan request t place node state r ⦄ := by
   have hty := h.typed
   simp only [Typed, ht] at hty
   obtain ⟨v, hv, hsub⟩ := hty
   have hrk := h.ranked.2
   simp only [ht] at hrk
-  obtain ⟨v', hv', hlevel⟩ := hrk
-  rw [hv] at hv'
-  obtain rfl := Option.some.inj hv'
+  obtain ⟨l, hl, hlevel⟩ := hrk
   have hbounds := h.frameOk.bounds
   rw [h.same] at hbounds
   have hkl : k.val < frame.variables.val.length := by
     rw [hbounds.count]; exact (List.getElem?_eq_some_iff.mp hv).1
   step as ⟨b, hb⟩
   have hb' : frame.variables.val[k.val]? = some b := by rw [List.getElem?_eq_getElem hkl, hb]
-  have hbd := hbounds.bound k.val b v hb' hv
-  have hatMost : (⟨v.rank.val, frame.depth.val, v.layer.val, frame.instance.val⟩ : Key).AtMost
+  have hbd := hbounds.bound k.val b v l hb' hv hl
+  have hatMost : (⟨l.rank.val, frame.depth.val, l.layer.val, frame.instance.val⟩ : Key).AtMost
       (keyAt plan.program t.frames.val place) := by
     rw [h.key]
     exact ⟨rfl, le_refl _, hlevel⟩
-  unfold evaluation.variable
+  unfold evaluation.rules.variable
   cases hbd with
   | @ready w T hw =>
     simp only
@@ -229,8 +229,8 @@ theorem binder_spec (h : At plan request owners pending t place frame node scope
 /-- 7.9: the instance of the frame. -/
 theorem own_spec (h : At plan request owners pending t place frame node scope)
     (ht : node.term = .Own) :
-    (do let a ← analyses.settled (.Item (.Instance frame.instance))
-        evaluation.alone a) ⦃ r => StepOk plan request t place node state r ⦄ := by
+    (do let a ← evaluation.analyses.settled (.Item (.Instance frame.instance))
+        evaluation.steps.alone a) ⦃ r => StepOk plan request t place node state r ⦄ := by
   have hty := h.typed
   simp only [Typed, ht] at hty
   obtain ⟨d, hd, hl, ds, hb, hmem⟩ := hty
@@ -253,10 +253,10 @@ theorem own_spec (h : At plan request owners pending t place frame node scope)
 
 /-- 3.4: the offset of the request. -/
 theorem request_offset_spec (hs : Setting plan request owners) :
-    calendar.offset_of request.instant ⦃ r => r = offsetOf request.instant ∧
+    math.calendar.offset_of request.instant ⦃ r => r = offsetOf request.instant ∧
       Calendar.ValidOffset r.val ⦄ := by
   have hi := hs.instant.offset
-  unfold calendar.offset_of
+  unfold math.calendar.offset_of
   cases hd : request.instant with
   | Day day o =>
     rw [hd] at hi
@@ -277,8 +277,8 @@ theorem kind_list {T : Ty} {k : Specification.Kind} (h : kindOfType T = some k) 
 theorem text_spec (h : At plan request owners pending t place frame node scope)
     {text : alloc.vec.Vec U32} (ht : node.term = .Text text) :
     (do let v ← alloc.vec.CloneVec.clone core.clone.CloneU32 text
-        let a ← analyses.settled (.Item (.Text v))
-        evaluation.alone a) ⦃ r => StepOk plan request t place node state r ⦄ := by
+        let a ← evaluation.analyses.settled (.Item (.Text v))
+        evaluation.steps.alone a) ⦃ r => StepOk plan request t place node state r ⦄ := by
   have hty := h.typed
   simp only [Typed, ht] at hty
   obtain ⟨hl, hk⟩ := kind_list hty.1
@@ -288,10 +288,10 @@ theorem text_spec (h : At plan request owners pending t place frame node scope)
 /-- 7.9: a date literal. -/
 theorem date_spec (h : At plan request owners pending t place frame node scope)
     {d : WrittenDate} (ht : node.term = .Date d) :
-    (do let o ← calendar.offset_of request.instant
-        let d1 ← dates.placed_date d o
-        let a ← analyses.settled (.Item (.Date d1))
-        evaluation.alone a) ⦃ r => StepOk plan request t place node state r ⦄ := by
+    (do let o ← math.calendar.offset_of request.instant
+        let d1 ← evaluation.dates.placed_date d o
+        let a ← evaluation.analyses.settled (.Item (.Date d1))
+        evaluation.steps.alone a) ⦃ r => StepOk plan request t place node state r ⦄ := by
   have hty := h.typed
   simp only [Typed, ht] at hty
   obtain ⟨hl, hk⟩ := kind_list hty.1
@@ -304,10 +304,10 @@ theorem date_spec (h : At plan request owners pending t place frame node scope)
 /-- 7.9: a time literal. -/
 theorem time_spec (h : At plan request owners pending t place frame node scope)
     {w : WrittenTime} (ht : node.term = .Time w) :
-    (do let o ← calendar.offset_of request.instant
-        let t1 ← dates.placed_time w o
-        let a ← analyses.settled (.Item (.Time t1))
-        evaluation.alone a) ⦃ r => StepOk plan request t place node state r ⦄ := by
+    (do let o ← math.calendar.offset_of request.instant
+        let t1 ← evaluation.dates.placed_time w o
+        let a ← evaluation.analyses.settled (.Item (.Time t1))
+        evaluation.steps.alone a) ⦃ r => StepOk plan request t place node state r ⦄ := by
   have hty := h.typed
   simp only [Typed, ht] at hty
   obtain ⟨hl, hk⟩ := kind_list hty.1
@@ -320,8 +320,8 @@ theorem time_spec (h : At plan request owners pending t place frame node scope)
 /-- 7.9: the instant of the request. -/
 theorem instant_spec (h : At plan request owners pending t place frame node scope)
     (ht : node.term = .Instant) :
-    (do let a ← analyses.settled (.Item (.Date request.instant))
-        evaluation.alone a) ⦃ r => StepOk plan request t place node state r ⦄ := by
+    (do let a ← evaluation.analyses.settled (.Item (.Date request.instant))
+        evaluation.steps.alone a) ⦃ r => StepOk plan request t place node state r ⦄ := by
   have hty := h.typed
   simp only [Typed, ht] at hty
   obtain ⟨hl, hk⟩ := kind_list hty

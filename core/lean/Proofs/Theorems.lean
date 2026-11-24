@@ -18,7 +18,7 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Theorems
 
-open answers programs planning Specification Proofs
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout Specification Proofs
 
 /-! ## Answers of the functions -/
 
@@ -133,14 +133,14 @@ theorem magnitude_found : MagnitudeFound := by
 
 /-! ## 2. The answer exists, and nothing else is evaluated -/
 
-theorem sweep_exists : SweepExists := fun _ _ _ _ h hi => Proofs.sweep_exists h hi
+theorem sweep_exists : SweepExists := fun _ _ _ _ _ h hi => Proofs.sweep_exists h hi
 
 theorem segment_exists : SegmentExists :=
-  fun _ _ _ _ _ _ _ h hi hc hg => Proofs.segment_exists h hi hc hg
+  fun _ _ _ _ _ _ _ _ h hi hc hg => Proofs.segment_exists h hi hc hg
 
-theorem eval_needed : EvalNeeded := fun _ _ _ _ _ h hi ha _ hl => Proofs.eval_needed h hi ha hl
+theorem eval_needed : EvalNeeded := fun _ _ _ _ _ _ h hi ha _ hl => Proofs.eval_needed h hi ha hl
 
-theorem eval_reached : EvalReached := fun _ _ _ _ _ h hi ha _ hl => Proofs.eval_reached h hi ha hl
+theorem eval_reached : EvalReached := fun _ _ _ _ _ _ h hi ha _ hl => Proofs.eval_reached h hi ha hl
 
 theorem sweep_reached : SweepReached := fun _ _ _ h _ hl => Proofs.sweep_reached h hl
 
@@ -179,7 +179,7 @@ theorem missing_required : MissingRequired := by
   exact ⟨hr, j, demands hd, hj⟩
 
 theorem results_required : ResultsRequired :=
-  fun _ _ _ _ _ h hi ha _ hn _ he _ hK k hk =>
+  fun _ _ _ _ _ _ h hi ha _ hn _ he _ hK k hk =>
     (eval_answer h hi ha).results_required hn he hK k hk
 
 theorem swept_required : SweptRequired := by
@@ -234,7 +234,7 @@ theorem open_required : OpenRequired := by
   exact h.open_required he hg k hk
 
 theorem results_open : ResultsOpen :=
-  fun _ _ _ _ _ h hi ha _ hn _ he k hk => (eval_answer h hi ha).results_open hn he k hk
+  fun _ _ _ _ _ _ h hi ha _ hn _ he k hk => (eval_answer h hi ha).results_open hn he k hk
 
 theorem swept_open : SweptOpen := by
   intro p limits request answer h hs n hn e he k hk
@@ -246,14 +246,14 @@ theorem swept_open : SweptOpen := by
 theorem nothing_changes : NothingChanges := Proofs.Constancy.nothing_changes
 
 theorem intake_at_instant : IntakeAtInstant :=
-  fun _ _ _ _ _ h hi hs => Proofs.intake_atInstant h hi hs
+  fun _ _ _ _ _ _ h hi hs => Proofs.intake_atInstant h hi hs
 
 theorem nothing_changes_between : NothingChangesBetween :=
-  fun _ _ _ _ _ _ _ _ _ h hi hc hg hs ho hle hlt =>
+  fun _ _ _ _ _ _ _ _ _ _ h hi hc hg hs ho hle hlt =>
     Proofs.nothing_changes_between h hi hc hg hs ho hle hlt
 
 theorem results_between : ResultsBetween :=
-  fun _ _ _ _ _ _ _ _ _ h hi hc hg hs ho hle hlt =>
+  fun _ _ _ _ _ _ _ _ _ _ h hi hc hg hs ho hle hlt =>
     Proofs.results_between h hi hc hg hs ho hle hlt
 
 /-! ## 9. The approximate functions -/

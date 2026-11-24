@@ -6,7 +6,7 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Specification
 
-open answers programs planning
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout
 
 /-! ## Places -/
 
@@ -28,14 +28,20 @@ def Key.Below (a b : Key) : Prop :=
   a.rank < b.rank ∨ (a.rank = b.rank ∧ (a.depth < b.depth ∨ (a.depth = b.depth ∧
     (b.inst < a.inst ∨ (a.inst = b.inst ∧ a.layer < b.layer)))))
 
-def keyOf (node : Node) (frame : Frame) : Key :=
-  ⟨node.rank.val, frame.depth.val, node.layer.val, frame.instance.val⟩
+/-- The level of a term, in the ranking of its program. -/
+noncomputable def levelAt (p : Program) (e : Usize) : planning.ranking.Level :=
+  match (rankingOf p).terms.val[e.val]? with
+  | some l => l
+  | none => ⟨0#usize, 0#usize⟩
+
+noncomputable def keyOf (p : Program) (e : Usize) (frame : Frame) : Key :=
+  ⟨(levelAt p e).rank.val, frame.depth.val, (levelAt p e).layer.val, frame.instance.val⟩
 
 /-- The key of a place. -/
-def keyAt (p : Program) (frames : List Frame) (pl : Place) : Key :=
-  match frames[pl.frame.val]?, p.terms.val[pl.term.val]? with
-  | some f, some node => keyOf node f
-  | _, _ => ⟨0, 0, 0, 0⟩
+noncomputable def keyAt (p : Program) (frames : List Frame) (pl : Place) : Key :=
+  match frames[pl.frame.val]? with
+  | some f => keyOf p pl.term f
+  | none => ⟨0, 0, 0, 0⟩
 
 /-! ## Values (7.13) -/
 
@@ -63,7 +69,7 @@ def endItem : End → Item
   | .Measure m => .Measure m
 
 /-- 3.1: the ends of a range are in order. -/
-def OrderedRange (x : answers.Range) : Prop :=
+def OrderedRange (x : evaluation.values.Range) : Prop :=
   ∃ o, compareVals (endVal x.lower) (endVal x.upper) = some o ∧ o ≠ .gt
 
 /-- 7.13: an end of a kind of keys. -/
@@ -79,12 +85,12 @@ inductive PartIs : KeyItem → KeyPart → Prop
   | boolean {b} : PartIs (.Boolean b) ⟨.Boolean, false⟩
   | text {t} : IsText t.val → PartIs (.Text t) ⟨.Text, false⟩
   | end' {e kind} : EndIs e kind → PartIs (.End e) ⟨kind, false⟩
-  | range {x : answers.Range} {kind} : EndIs x.lower kind → EndIs x.upper kind →
+  | range {x : evaluation.values.Range} {kind} : EndIs x.lower kind → EndIs x.upper kind →
       compareVals (endVal x.lower) (endVal x.upper) = some .lt → PartIs (.Range x) ⟨kind, true⟩
 
 /-- 7.13: an index of a type. The positions of its entries are in the order of their keys, all of
 which have an order with each other and do not conflict. -/
-structure IndexIs (p : Program) (frames : List Frame) (x : answers.Index) (T : IndexType) :
+structure IndexIs (p : Program) (frames : List Frame) (x : evaluation.values.Index) (T : IndexType) :
     Prop where
   length : x.entries.val.length ≤ T.length.val
   rows : ∀ e ∈ x.entries.val, ∃ frame d, frames[e.row.val]? = some frame ∧
@@ -173,10 +179,11 @@ def WellTyped (p : Program) (frames : List Frame) (pl : Place) (o : Outcome) : P
 
 /-- What the variables of a scope are bound to, in an instance. -/
 structure VariablesOk (p : Program) (frames : List Frame) (depth inst : Nat) (vs : List Variable)
-    (bounds : List Bound) : Prop where
+    (ls : List planning.ranking.Level) (bounds : List Bound) : Prop where
   count : bounds.length = vs.length
-  bound : ∀ (k : Nat) b v, bounds[k]? = some b → vs[k]? = some v →
-    BoundIs p frames ⟨v.rank.val, depth, v.layer.val, inst⟩ b v.declared
+  covered : vs.length ≤ ls.length
+  bound : ∀ (k : Nat) b v l, bounds[k]? = some b → vs[k]? = some v → ls[k]? = some l →
+    BoundIs p frames ⟨l.rank.val, depth, l.layer.val, inst⟩ b v.declared
 
 /-- The bindings that a frame has received are of the implicit parameters. One that is fixed has its
 root binding. -/
@@ -184,8 +191,8 @@ structure BindingsOk (p : Program) (frames : List Frame) (outer : List Binding) 
   count : outer.length = p.implicits.val.length
   bound : ∀ (g : Nat) pl, outer[g]? = some (.Place pl) → ∃ implicit,
     p.implicits.val[g]? = some implicit ∧ Valid p frames pl ∧
-    HasType p pl.term implicit.declared ∧ HasRankBelow p pl.term implicit.rank ∧
-    implicit.fixed = false ∧ (implicit.applied = true → IsApply p pl.term)
+    HasType p pl.term implicit.declared ∧ implicit.fixed = false ∧
+    ∃ u : Usize, u.val = g ∧ BoundBelow p (rankingOf p) pl.term u
 
 /-- The depth of a frame, where it is among the frames: that of the providers of an instance is
 more than that of what they are made from. -/
@@ -216,7 +223,7 @@ structure FrameOk (p : Program) (frames : List Frame) (i : Nat) (frame : Frame) 
   own : ∀ d, scope = .Definition d → frame.instance.val = i
   bindings : BindingsOk p frames frame.implicits.val
   bounds : VariablesOk p frames frame.depth.val frame.instance.val (variablesOf p frame.scope)
-    frame.variables.val
+    (variableLevels (rankingOf p) frame.scope) frame.variables.val
   deep : DepthOk frames i frame scope
 
 end Lemma.Specification

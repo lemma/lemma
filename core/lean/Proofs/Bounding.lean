@@ -1,26 +1,26 @@
 import Proofs.TypeFunctions
 
-/-! The layout, the bound and the assembly of `plan` (`core/src/planning.rs`). -/
+/-! The layout, the bound and the assembly of `plan` (`core/src/planning/mod.rs`). -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-open programs planning Specification
+open ir.program evaluation.request planning planning.rejections planning.layout Specification
 
 /-! ## The size (6.6) -/
 
 theorem is_term_sized_spec (terms : Slice Node) (e : Usize) (he : e.val < terms.val.length) :
-    planning.is_term_sized terms e ⦃ b => b = true ↔ width terms.val[e.val].term ≤ 1048576 ⦄ := by
-  unfold planning.is_term_sized planning.SIZE
+    planning.sizes.is_term_sized terms e ⦃ b => b = true ↔ width terms.val[e.val].term ≤ 1048576 ⦄ := by
+  unfold planning.sizes.is_term_sized planning.sizes.SIZE
   step as ⟨n, hn⟩
   rw [← hn]
   cases n.term <;> simp only [spec_ok, width, decide_eq_true_eq, Nat.zero_le] <;>
     constructor <;> intro h <;> scalar_tac
 
-theorem is_type_sized_spec (T : Ty) : planning.is_type_sized T ⦃ b => b = true ↔
+theorem is_type_sized_spec (T : Ty) : planning.sizes.is_type_sized T ⦃ b => b = true ↔
     lengthOf T ≤ 1048576 ∧ unitCount T ≤ 1048576 ⦄ := by
-  unfold planning.is_type_sized planning.SIZE unitCount
+  unfold planning.sizes.is_type_sized planning.sizes.SIZE unitCount
   step with base_measure_spec T as ⟨o, ho⟩
   rw [← ho]
   cases o with
@@ -43,10 +43,10 @@ theorem is_type_sized_spec (T : Ty) : planning.is_type_sized T ⦃ b => b = true
       intro h'; have := h'.1; scalar_tac
 
 theorem is_node_sized_spec (terms : Slice Node) (e : Usize) (he : e.val < terms.val.length) :
-    planning.is_node_sized terms e ⦃ b => b = true ↔
+    planning.sizes.is_node_sized terms e ⦃ b => b = true ↔
       width terms.val[e.val].term ≤ 1048576 ∧ lengthOf terms.val[e.val].ty ≤ 1048576 ∧
         unitCount terms.val[e.val].ty ≤ 1048576 ⦄ := by
-  unfold planning.is_node_sized
+  unfold planning.sizes.is_node_sized
   have h1 := is_term_sized_spec terms e he
   step with h1 as ⟨b, hb⟩
   split_ifs with h
@@ -59,19 +59,18 @@ theorem is_node_sized_spec (terms : Slice Node) (e : Usize) (he : e.val < terms.
 
 @[step]
 theorem are_terms_sized_spec (terms : Slice Node) :
-    planning.are_terms_sized terms ⦃ b => b = true ↔ ∀ n ∈ terms.val,
+    planning.sizes.are_terms_sized terms ⦃ b => b = true ↔ ∀ n ∈ terms.val,
       width n.term ≤ 1048576 ∧ lengthOf n.ty ≤ 1048576 ∧ unitCount n.ty ≤ 1048576 ⦄ := by
-  unfold planning.are_terms_sized planning.are_terms_sized_loop
-  exact all_elements_spec terms (planning.is_node_sized terms)
+  unfold planning.sizes.are_terms_sized
+  exact all_elements_spec terms (planning.sizes.is_node_sized terms)
     (P := fun n => width n.term ≤ 1048576 ∧ lengthOf n.ty ≤ 1048576 ∧ unitCount n.ty ≤ 1048576)
-    (fun e he => is_node_sized_spec terms e he) (planning.are_terms_sized_loop.body terms)
-    fun _ _ => rfl
+    (fun e he => is_node_sized_spec terms e he)
 
 theorem is_parameter_sized_spec (parameters : Slice Parameter) (x : Usize)
     (hx : x.val < parameters.val.length) :
-    planning.is_parameter_sized parameters x ⦃ b =>
+    planning.sizes.is_parameter_sized parameters x ⦃ b =>
       b = true ↔ parameters.val[x.val].predicates.val.length ≤ 1048576 ⦄ := by
-  unfold planning.is_parameter_sized planning.SIZE
+  unfold planning.sizes.is_parameter_sized planning.sizes.SIZE
   step as ⟨q, hq⟩
   rw [← hq]
   simp only [decide_eq_true_eq]
@@ -79,21 +78,20 @@ theorem is_parameter_sized_spec (parameters : Slice Parameter) (x : Usize)
 
 @[step]
 theorem are_parameters_sized_spec (parameters : Slice Parameter) :
-    planning.are_parameters_sized parameters ⦃ b =>
+    planning.sizes.are_parameters_sized parameters ⦃ b =>
       b = true ↔ ∀ x ∈ parameters.val, x.predicates.val.length ≤ 1048576 ⦄ := by
-  unfold planning.are_parameters_sized planning.are_parameters_sized_loop
-  exact all_elements_spec parameters (planning.is_parameter_sized parameters)
+  unfold planning.sizes.are_parameters_sized
+  exact all_elements_spec parameters (planning.sizes.is_parameter_sized parameters)
     (P := fun x => x.predicates.val.length ≤ 1048576)
     (fun x hx => is_parameter_sized_spec parameters x hx)
-    (planning.are_parameters_sized_loop.body parameters) fun _ _ => rfl
 
 theorem is_definition_sized_spec (definitions : Slice Definition) (d : Usize)
     (hd : d.val < definitions.val.length) :
-    planning.is_definition_sized definitions d ⦃ b => b = true ↔
+    planning.sizes.is_definition_sized definitions d ⦃ b => b = true ↔
       definitions.val[d.val].parameters.val.length ≤ 1048576 ∧
       definitions.val[d.val].outlets.val.length ≤ 1048576 ∧
       ∀ x ∈ definitions.val[d.val].parameters.val, x.predicates.val.length ≤ 1048576 ⦄ := by
-  unfold planning.is_definition_sized planning.SIZE
+  unfold planning.sizes.is_definition_sized planning.sizes.SIZE
   step as ⟨q, hq⟩
   rw [← hq]
   split_ifs with h1 h2
@@ -109,21 +107,20 @@ theorem is_definition_sized_spec (definitions : Slice Definition) (d : Usize)
 
 @[step]
 theorem are_definitions_sized_spec (definitions : Slice Definition) :
-    planning.are_definitions_sized definitions ⦃ b => b = true ↔
+    planning.sizes.are_definitions_sized definitions ⦃ b => b = true ↔
       ∀ d ∈ definitions.val, d.parameters.val.length ≤ 1048576 ∧
         d.outlets.val.length ≤ 1048576 ∧
         ∀ x ∈ d.parameters.val, x.predicates.val.length ≤ 1048576 ⦄ := by
-  unfold planning.are_definitions_sized planning.are_definitions_sized_loop
-  exact all_elements_spec definitions (planning.is_definition_sized definitions)
+  unfold planning.sizes.are_definitions_sized
+  exact all_elements_spec definitions (planning.sizes.is_definition_sized definitions)
     (P := fun d => d.parameters.val.length ≤ 1048576 ∧ d.outlets.val.length ≤ 1048576 ∧
       ∀ x ∈ d.parameters.val, x.predicates.val.length ≤ 1048576)
     (fun d hd => is_definition_sized_spec definitions d hd)
-    (planning.are_definitions_sized_loop.body definitions) fun _ _ => rfl
 
 /-- 6.6: whether the program is not larger than a program can be. -/
 @[step]
-theorem is_sized_spec (p : Program) : planning.is_sized p ⦃ b => b = true ↔ Sized p ⦄ := by
-  unfold planning.is_sized planning.SIZE
+theorem is_sized_spec (p : Program) : planning.sizes.is_sized p ⦃ b => b = true ↔ Sized p ⦄ := by
+  unfold planning.sizes.is_sized planning.sizes.SIZE
   dsimp only
   split_ifs with h1 h2 h3 h4 h5
   · step as ⟨a, ha⟩
@@ -179,13 +176,13 @@ structure Countable (p : Program) : Prop where
     rowDefinition x.declared = some d → d.val < p.definitions.val.length
   bodies : Bodied p
 
-private theorem term_premises {p : Program} (hpr : ∀ site, failing p site = none)
+private theorem term_premises {p : Program} (hpr : Premises p)
     (e : Usize) (node : Node) (h : p.terms.val[e.val]? = some node) : Scoped p e node := by
   have := hpr (.Term e)
   simp only [failing, h] at this
   exact (firstOf_none.mp this).1
 
-theorem listed_callee {p : Program} (hpr : ∀ site, failing p site = none)
+theorem listed_callee {p : Program} (hpr : Premises p)
     {applications : List Usize} {d : Option Usize} (hl : ApplicationsListed p applications d)
     (e : Usize) (he : e ∈ applications) : ∃ node application,
       p.terms.val[e.val]? = some node ∧ node.term = .Apply application ∧
@@ -205,7 +202,7 @@ theorem listed_callee {p : Program} (hpr : ∀ site, failing p site = none)
   | none => exact ha.2.1
   | some d => exact ha.2.1
 
-theorem bodied {p : Program} (hpr : ∀ site, failing p site = none) : Bodied p := by
+theorem bodied {p : Program} (hpr : Premises p) : Bodied p := by
   have hroot := hpr .Program
   simp only [failing] at hroot
   obtain ⟨⟨-, -, -, -, -, hb⟩, -⟩ := firstOf_none.mp hroot
@@ -217,7 +214,7 @@ theorem bodied {p : Program} (hpr : ∀ site, failing p site = none) : Bodied p 
   obtain ⟨list, hl, -⟩ := hparts each.list (by simp [parts])
   exact ⟨node, each, list, hn, ht, hm.2.1, hl⟩
 
-theorem countable {p : Program} (hsz : Sized p) (hpr : ∀ site, failing p site = none) :
+theorem countable {p : Program} (hsz : Sized p) (hpr : Premises p) :
     Countable p := by
   have hroot := hpr .Program
   simp only [failing] at hroot
@@ -244,13 +241,13 @@ theorem countable {p : Program} (hsz : Sized p) (hpr : ∀ site, failing p site 
 
 @[step]
 theorem no_sizes_spec (count : Usize) :
-    planning.zeros count ⦃ v => v.val = List.replicate count.val 0#usize ⦄ := by
-  unfold planning.zeros planning.zeros_loop
+    planning.layout.zeros count ⦃ v => v.val = List.replicate count.val 0#usize ⦄ := by
+  unfold planning.layout.zeros planning.layout.zeros_loop
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec Usize × Usize) => count.val - q.2.val)
     (inv := fun q => q.2.val ≤ count.val ∧ q.1.val = List.replicate q.2.val 0#usize)
   · rintro ⟨v, i⟩ ⟨hi, hv⟩
-    unfold planning.zeros_loop.body
+    unfold planning.layout.zeros_loop.body
     simp only at hi hv ⊢
     split_ifs with hc
     · have hl : v.length < Usize.max := by
@@ -267,9 +264,9 @@ theorem no_sizes_spec (count : Usize) :
   · simp
 
 @[step]
-theorem no_layout_spec (p : Program) : planning.no_layout p ⦃ l =>
+theorem no_layout_spec (p : Program) : planning.layout.no_layout p ⦃ l =>
     l.sizes.val = List.replicate p.scopes.val.length 0#usize ∧ l.positions.val = [] ⦄ := by
-  unfold planning.no_layout
+  unfold planning.layout.no_layout
   step as ⟨v, hv⟩
   simp [hv]
 
@@ -291,8 +288,8 @@ theorem filter_scope (l : List Node) (scope : Usize) :
 
 theorem place_term_spec (p : Program) (hc : Countable p) (layout : Layout) (e : Usize)
     (he : e.val < p.terms.val.length) (h : PlacedTerms p e.val layout) :
-    planning.place_term p layout e ⦃ l => PlacedTerms p (e.val + 1) l ⦄ := by
-  unfold planning.place_term
+    planning.layout.place_term p layout e ⦃ l => PlacedTerms p (e.val + 1) l ⦄ := by
+  unfold planning.layout.place_term
   have hterms := hc.size.terms
   step as ⟨n, hn⟩
   have hs : n.scope.val < p.scopes.val.length :=
@@ -347,14 +344,14 @@ theorem place_term_spec (p : Program) (hc : Countable p) (layout : Layout) (e : 
       rw [hpos, filter_scope]
 
 theorem lay_out_countable (p : Program) (hc : Countable p) :
-    planning.lay_out p ⦃ l => IsLayout p l ⦄ := by
-  unfold planning.lay_out planning.lay_out_loop
+    planning.layout.lay_out p ⦃ l => IsLayout p l ⦄ := by
+  unfold planning.layout.lay_out planning.layout.lay_out_loop
   step as ⟨l, hsizes, hpositions⟩
   apply loop.spec_decr_nat
     (measure := fun (q : Layout × Usize) => p.terms.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ p.terms.val.length ∧ PlacedTerms p q.2.val q.1)
   · rintro ⟨l, e⟩ ⟨he, h⟩
-    unfold planning.lay_out_loop.body
+    unfold planning.layout.lay_out_loop.body
     simp only at he h ⊢
     split_ifs with hlt
     · have he' : e.val < p.terms.val.length := by scalar_tac
@@ -377,8 +374,8 @@ theorem lay_out_countable (p : Program) (hc : Countable p) :
     by_cases hj : j < p.scopes.val.length <;> simp [hj]
 
 /-- Every term has the next position in its scope. -/
-theorem lay_out_spec (p : Program) (hsz : Sized p) (hpr : ∀ site, failing p site = none) :
-    planning.lay_out p ⦃ l => IsLayout p l ⦄ :=
+theorem lay_out_spec (p : Program) (hsz : Sized p) (hpr : Premises p) :
+    planning.layout.lay_out p ⦃ l => IsLayout p l ⦄ :=
   lay_out_countable p (countable hsz hpr)
 
 /-! ## Numbers that can be too large for one -/
@@ -391,8 +388,8 @@ def Saturates (a : Option Usize) (n : Nat) : Prop :=
 
 @[step]
 theorem plus_spec (a b : Option Usize) {m n : Nat} (ha : Saturates a m) (hb : Saturates b n) :
-    planning.plus a b ⦃ r => Saturates r (m + n) ⦄ := by
-  unfold planning.plus
+    planning.passes.plus a b ⦃ r => Saturates r (m + n) ⦄ := by
+  unfold planning.passes.plus
   cases a with
   | none => simp only [spec_ok, Saturates] at *; omega
   | some a =>
@@ -407,8 +404,8 @@ theorem plus_spec (a b : Option Usize) {m n : Nat} (ha : Saturates a m) (hb : Sa
 
 @[step]
 theorem times_spec (a : Option Usize) (b : Usize) {m : Nat} (ha : Saturates a m) :
-    planning.times a b ⦃ r => Saturates r (m * b.val) ⦄ := by
-  unfold planning.times
+    planning.passes.times a b ⦃ r => Saturates r (m * b.val) ⦄ := by
+  unfold planning.passes.times
   split_ifs with h0
   · simp [Saturates, h0]
   · have hb : 0 < b.val := by scalar_tac
@@ -554,36 +551,12 @@ def InstanceCounts (p : Program) (all : List (Option Usize)) (count : Nat → Na
   all.length = p.definitions.val.length ∧
   ∀ (d : Nat) (a : Option Usize), all[d]? = some a → Saturates a (count d)
 
-@[step]
-theorem no_instances_spec (count : Usize) :
-    planning.no_instances count ⦃ v => v.val = List.replicate count.val (some 0#usize) ⦄ := by
-  unfold planning.no_instances planning.no_instances_loop
-  apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec (Option Usize) × Usize) => count.val - q.2.val)
-    (inv := fun q => q.2.val ≤ count.val ∧ q.1.val = List.replicate q.2.val (some 0#usize))
-  · rintro ⟨v, i⟩ ⟨hi, hv⟩
-    unfold planning.no_instances_loop.body
-    simp only at hi hv ⊢
-    split_ifs with hc
-    · have hl : v.length < Usize.max := by
-        have : v.length = i.val := by simp [alloc.vec.Vec.length, hv]
-        scalar_tac
-      step as ⟨v', hv'⟩
-      step as ⟨i', hi'⟩
-      refine ⟨by scalar_tac, ?_, by scalar_tac⟩
-      rw [hv', hv, hi', List.replicate_succ']
-    · simp only [spec_ok]
-      rw [hv]
-      congr 1
-      scalar_tac
-  · simp
-
 theorem with_instances_spec (p : Program) (all : alloc.vec.Vec (Option Usize)) (d : Usize)
     (more : Option Usize) {count : Nat → Nat} {m : Nat} (hd : d.val < p.definitions.val.length)
     (h : InstanceCounts p all.val count) (hm : Saturates more m) :
-    planning.with_instances all d more ⦃ r =>
+    planning.bound.with_instances all d more ⦃ r =>
       InstanceCounts p r.val fun i => count i + if d.val = i then m else 0 ⦄ := by
-  unfold planning.with_instances
+  unfold planning.bound.with_instances
   have hlen := h.1
   step as ⟨o, ho⟩
   have hos : Saturates o (count d.val) := h.2 d.val o (by
@@ -603,8 +576,8 @@ theorem with_instances_spec (p : Program) (all : alloc.vec.Vec (Option Usize)) (
 
 theorem callee_spec (node : Node) {application : Application}
     (h : node.term = .Apply application) :
-    planning.callee node ⦃ d => d = application.definition ⦄ := by
-  unfold planning.callee
+    planning.bound.callee node ⦃ d => d = application.definition ⦄ := by
+  unfold planning.bound.callee
   rw [h]
   simp
 
@@ -614,16 +587,16 @@ theorem count_applications_spec (p : Program) (applications : Slice Usize) (fram
       p.terms.val[e.val]? = some node ∧ node.term = .Apply application ∧
       application.definition.val < p.definitions.val.length)
     (h : InstanceCounts p all.val count) (hm : Saturates frames m) :
-    planning.count_applications p applications frames all ⦃ r =>
+    planning.bound.count_applications p applications frames all ⦃ r =>
       InstanceCounts p r.val fun d => count d + m * applicationsOf p applications.val d ⦄ := by
-  unfold planning.count_applications planning.count_applications_loop
+  unfold planning.bound.count_applications planning.bound.count_applications_loop
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec (Option Usize) × Usize) =>
       applications.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ applications.val.length ∧ InstanceCounts p q.1.val fun d =>
       count d + m * applicationsOf p (applications.val.take q.2.val) d)
   · rintro ⟨all, i⟩ ⟨hi, h⟩
-    unfold planning.count_applications_loop.body
+    unfold planning.bound.count_applications_loop.body
     simp only at hi h ⊢
     split_ifs with hlt
     · have hi' : i.val < applications.val.length := by scalar_tac
@@ -659,8 +632,8 @@ theorem count_applications_spec (p : Program) (applications : Slice Usize) (fram
 theorem count_definition_spec (p : Program) (rows : Nat) (hc : Countable p)
     (all : alloc.vec.Vec (Option Usize)) (d : Usize) (hd : d.val < p.definitions.val.length)
     (h : InstanceCounts p all.val (partialCount p rows (d.val + 1))) :
-    planning.count_definition p all d ⦃ r => InstanceCounts p r.val (partialCount p rows d.val) ⦄ := by
-  unfold planning.count_definition
+    planning.bound.count_definition p all d ⦃ r => InstanceCounts p r.val (partialCount p rows d.val) ⦄ := by
+  unfold planning.bound.count_definition
   have hlen := h.1
   step as ⟨frames, hframes⟩
   step as ⟨definition, hdefinition⟩
@@ -681,23 +654,22 @@ theorem count_definition_spec (p : Program) (rows : Nat) (hc : Countable p)
 
 theorem is_row_parameter_spec (parameters : Slice Parameter) (d x : Usize)
     (hx : x.val < parameters.val.length) :
-    planning.is_row_parameter parameters d x ⦃ b => b = true ↔
+    planning.bound.is_row_parameter parameters d x ⦃ b => b = true ↔
       rowDefinition parameters.val[x.val].declared = some d ⦄ := by
-  unfold planning.is_row_parameter
+  unfold planning.bound.is_row_parameter
   step as ⟨q, hq⟩
   step as ⟨o, ho⟩
   rw [← hq, ← ho]
-  unfold planning.is_row_definition
+  unfold planning.bound.is_row_definition
   cases o <;> simp
 
 theorem has_rows_in_spec (parameters : Slice Parameter) (d : Usize) :
-    planning.has_rows_in parameters d ⦃ b => b = true ↔
+    planning.bound.has_rows_in parameters d ⦃ b => b = true ↔
       ∃ x ∈ parameters.val, rowDefinition x.declared = some d ⦄ := by
-  unfold planning.has_rows_in planning.has_rows_in_loop
-  refine spec_mono (any_loop_spec (Slice.len parameters) (planning.is_row_parameter parameters d)
+  unfold planning.bound.has_rows_in
+  refine spec_mono (any_loop_spec (Slice.len parameters) (planning.bound.is_row_parameter parameters d)
     (P := fun i => ∃ h : i < parameters.val.length,
-      rowDefinition parameters.val[i].declared = some d) (fun i hi => ?_)
-    (planning.has_rows_in_loop.body parameters d) fun _ _ => rfl) fun b hb => ?_
+      rowDefinition parameters.val[i].declared = some d) (fun i hi => ?_)) fun b hb => ?_
   · have hi' : i.val < parameters.val.length := by scalar_tac
     refine spec_mono (is_row_parameter_spec parameters d i hi') fun b hb => ?_
     rw [hb]
@@ -708,15 +680,15 @@ theorem has_rows_in_spec (parameters : Slice Parameter) (d : Usize) :
     · rintro ⟨i, h, hp⟩; exact ⟨i, by simpa using h, h, hp⟩
 
 theorem has_rows_spec (p : Program) (d : Usize) :
-    planning.has_rows p d ⦃ b => b = true ↔ ∃ definition ∈ p.definitions.val,
+    planning.bound.has_rows p d ⦃ b => b = true ↔ ∃ definition ∈ p.definitions.val,
       ∃ x ∈ definition.parameters.val, rowDefinition x.declared = some d ⦄ := by
-  unfold planning.has_rows planning.has_rows_loop
-  refine spec_mono (any_loop_spec (alloc.vec.Vec.len p.definitions) (planning.has_rows_of p d)
+  unfold planning.bound.has_rows
+  refine spec_mono (any_loop_spec (alloc.vec.Vec.len p.definitions) (planning.bound.has_rows_of p d)
     (P := fun i => ∃ h : i < p.definitions.val.length,
       ∃ x ∈ p.definitions.val[i].parameters.val, rowDefinition x.declared = some d)
-    (fun i hi => ?_) (planning.has_rows_loop.body p d) fun _ _ => rfl) fun b hb => ?_
+    (fun i hi => ?_)) fun b hb => ?_
   · have hi' : i.val < p.definitions.val.length := by scalar_tac
-    unfold planning.has_rows_of
+    unfold planning.bound.has_rows_of
     step as ⟨q, hq⟩
     refine spec_mono (has_rows_in_spec _ d) fun b hb => ?_
     rw [hb, deref_val, hq]
@@ -728,8 +700,8 @@ theorem has_rows_spec (p : Program) (d : Usize) :
     · rintro ⟨i, h, hp⟩; exact ⟨i, by simpa using h, h, hp⟩
 
 theorem rows_of_spec (p : Program) (rows d : Usize) :
-    planning.rows_of p rows d ⦃ n => n.val = rowsOf p rows.val d.val ⦄ := by
-  unfold planning.rows_of rowsOf
+    planning.bound.rows_of p rows d ⦃ n => n.val = rowsOf p rows.val d.val ⦄ := by
+  unfold planning.bound.rows_of rowsOf
   have h := has_rows_spec p d
   step with h as ⟨b, hb⟩
   have he : b = true ↔ ∃ definition ∈ p.definitions.val, ∃ x ∈ definition.parameters.val,
@@ -748,16 +720,16 @@ theorem rows_of_spec (p : Program) (rows d : Usize) :
 
 theorem count_rows_spec (p : Program) (rows : Usize) (all : alloc.vec.Vec (Option Usize))
     {count : Nat → Nat} (h : InstanceCounts p all.val count) :
-    planning.count_rows p rows all ⦃ r =>
+    planning.bound.count_rows p rows all ⦃ r =>
       InstanceCounts p r.val fun d => count d + rowsOf p rows.val d ⦄ := by
-  unfold planning.count_rows planning.count_rows_loop
+  unfold planning.bound.count_rows planning.bound.count_rows_loop
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec (Option Usize) × Usize) =>
       p.definitions.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ p.definitions.val.length ∧ InstanceCounts p q.1.val fun d =>
       count d + if d < q.2.val then rowsOf p rows.val d else 0)
   · rintro ⟨all, i⟩ ⟨hi, h⟩
-    unfold planning.count_rows_loop.body
+    unfold planning.bound.count_rows_loop.body
     simp only at hi h ⊢
     split_ifs with hlt
     · have hi' : i.val < p.definitions.val.length := by scalar_tac
@@ -788,9 +760,33 @@ theorem count_rows_spec (p : Program) (rows : Usize) (all : alloc.vec.Vec (Optio
   · exact ⟨by simp, by simpa using h⟩
 
 @[step]
+theorem no_numbers_spec (count : Usize) :
+    planning.passes.no_numbers count ⦃ v => v.val = List.replicate count.val (some 0#usize) ⦄ := by
+  unfold planning.passes.no_numbers planning.passes.no_numbers_loop
+  apply loop.spec_decr_nat
+    (measure := fun (q : alloc.vec.Vec (Option Usize) × Usize) => count.val - q.2.val)
+    (inv := fun q => q.2.val ≤ count.val ∧ q.1.val = List.replicate q.2.val (some 0#usize))
+  · rintro ⟨v, i⟩ ⟨hi, hv⟩
+    unfold planning.passes.no_numbers_loop.body
+    simp only at hi hv ⊢
+    split_ifs with hc
+    · have hl : v.length < Usize.max := by
+        have : v.length = i.val := by simp [alloc.vec.Vec.length, hv]
+        scalar_tac
+      step as ⟨v', hv'⟩
+      step as ⟨i', hi'⟩
+      refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+      rw [hv', hv, hi', List.replicate_succ']
+    · simp only [spec_ok]
+      rw [hv]
+      congr 1
+      scalar_tac
+  · simp
+
+@[step]
 theorem count_instances_spec (p : Program) (rows : Usize) (hc : Countable p) :
-    planning.count_instances p rows ⦃ r => InstanceCounts p r.val (countOf p rows.val) ⦄ := by
-  unfold planning.count_instances planning.count_instances_loop
+    planning.bound.count_instances p rows ⦃ r => InstanceCounts p r.val (countOf p rows.val) ⦄ := by
+  unfold planning.bound.count_instances planning.bound.count_instances_loop
   step as ⟨v, hv⟩
   have hv' : InstanceCounts p v.val fun _ => 0 := by
     refine ⟨by simp [hv], fun d a hd => ?_⟩
@@ -813,7 +809,7 @@ theorem count_instances_spec (p : Program) (rows : Usize) (hc : Countable p) :
     (inv := fun q => q.2.val ≤ p.definitions.val.length ∧
       InstanceCounts p q.1.val (partialCount p rows.val q.2.val))
   · rintro ⟨all, d⟩ ⟨hd, h⟩
-    unfold planning.count_instances_loop.body
+    unfold planning.bound.count_instances_loop.body
     simp only at hd h ⊢
     split_ifs with hlt
     · step as ⟨d', hd'⟩
@@ -880,7 +876,7 @@ theorem isFrames_unique {p : Program} (hb : Bodied p) {instances f g : Nat → N
     | some scope => exact framesOf_congr hb instances hs ih
 
 /-- There is one bound of a program whose premises hold. -/
-theorem isBound_unique {p : Program} {limit m n : Nat} (hp : ∀ site, failing p site = none)
+theorem isBound_unique {p : Program} {limit m n : Nat} (hp : Premises p)
     (hm : IsBound p limit m) (hn : IsBound p limit n) : m = n := by
   obtain ⟨a, f, ha, hf, hm⟩ := hm
   obtain ⟨b, g, hb, hg, hn⟩ := hn
@@ -890,8 +886,8 @@ theorem isBound_unique {p : Program} {limit m n : Nat} (hp : ∀ site, failing p
 
 theorem instances_of_spec (p : Program) (rows : Nat) (hc : Countable p)
     (instances : Slice (Option Usize)) (d : Usize) (h : InstanceCounts p instances.val (countOf p rows)) :
-    planning.instances_of instances d ⦃ r => Saturates r (countOf p rows d.val) ⦄ := by
-  unfold planning.instances_of
+    planning.bound.instances_of instances d ⦃ r => Saturates r (countOf p rows d.val) ⦄ := by
+  unfold planning.bound.instances_of
   dsimp only
   have hlen := h.1
   split_ifs with hd
@@ -902,8 +898,8 @@ theorem instances_of_spec (p : Program) (rows : Nat) (hc : Countable p)
 
 theorem list_length_spec (p : Program) (node : Node) {each : Each} {list : Node}
     (ht : node.term = .Each each) (hl : p.terms.val[each.list.val]? = some list) :
-    planning.list_length p node ⦃ n => n.val = lengthOf list.ty ⦄ := by
-  unfold planning.list_length
+    planning.bound.list_length p node ⦃ n => n.val = lengthOf list.ty ⦄ := by
+  unfold planning.bound.list_length
   rw [ht]
   simp only
   obtain ⟨hlt, hlist⟩ := List.getElem?_eq_some_iff.mp hl
@@ -917,9 +913,9 @@ theorem frames_of_spec (p : Program) (rows : Nat) (hc : Countable p)
     (hs : p.scopes.val[s]? = some scope) (h : InstanceCounts p instances.val (countOf p rows))
     (hlen : frames.val.length = s)
     (hf : ∀ (t : Nat) (a : Option Usize), frames.val[t]? = some a → Saturates a (f t)) :
-    planning.frames_of p instances frames scope ⦃ r =>
+    planning.bound.frames_of p instances frames scope ⦃ r =>
       Saturates r (framesOf p (countOf p rows) f scope) ⦄ := by
-  unfold planning.frames_of
+  unfold planning.bound.frames_of
   cases scope with
   | Root => simp [Saturates, framesOf]
   | Definition d => exact instances_of_spec p rows hc instances d h
@@ -928,13 +924,13 @@ theorem frames_of_spec (p : Program) (rows : Nat) (hc : Countable p)
   | Body e d =>
     obtain ⟨node, each, list, hn, ht, hlt, hl⟩ := hc.bodies s e d hs
     simp only [framesOf, hn, ht, hl]
-    unfold planning.body_frames
+    unfold planning.bound.body_frames
     obtain ⟨hel, hnode⟩ := List.getElem?_eq_some_iff.mp hn
     step as ⟨n, hn'⟩
     rw [hnode] at hn'
     subst hn'
-    have hi : planning.instances_of frames n.scope ⦃ r => Saturates r (f n.scope.val) ⦄ := by
-      unfold planning.instances_of
+    have hi : planning.bound.instances_of frames n.scope ⦃ r => Saturates r (f n.scope.val) ⦄ := by
+      unfold planning.bound.instances_of
       dsimp only
       split_ifs with hd
       · step as ⟨r, hr⟩
@@ -953,16 +949,16 @@ def FrameCounts (p : Program) (rows : Nat) (all : List (Option Usize)) : Prop :=
 
 theorem count_frames_spec (p : Program) (rows : Nat) (hc : Countable p)
     (instances : Slice (Option Usize)) (h : InstanceCounts p instances.val (countOf p rows)) :
-    planning.count_frames p instances ⦃ r => r.val.length = p.scopes.val.length ∧
+    planning.bound.count_frames p instances ⦃ r => r.val.length = p.scopes.val.length ∧
       FrameCounts p rows r.val ⦄ := by
-  unfold planning.count_frames planning.count_frames_loop
+  unfold planning.bound.count_frames planning.bound.count_frames_loop
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec (Option Usize) × Usize) =>
       p.scopes.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ p.scopes.val.length ∧ q.1.val.length = q.2.val ∧
       FrameCounts p rows q.1.val)
   · rintro ⟨all, s⟩ ⟨hs, hlen, hall⟩
-    unfold planning.count_frames_loop.body
+    unfold planning.bound.count_frames_loop.body
     simp only at hs hlen hall ⊢
     split_ifs with hlt
     · have hs' : s.val < p.scopes.val.length := by scalar_tac
@@ -974,7 +970,7 @@ theorem count_frames_spec (p : Program) (rows : Nat) (hc : Countable p)
         (by rw [deref_val]; exact hall)
       step with hf as ⟨more, hmore⟩
       rw [← frameCount_eq hc.bodies (countOf p rows) hscope] at hmore
-      unfold planning.with_frames
+      unfold vectors.pushed
       have hl : all.length < Usize.max := by scalar_tac
       step as ⟨all', hall'⟩
       step as ⟨s', hs''⟩

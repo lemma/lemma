@@ -1,6 +1,6 @@
 import Proofs.Calendar
 
-/-! Dates and times (`core/src/calendar.rs`): their order, shifts, spans and calendar ranges. -/
+/-! Dates and times (`core/src/math/calendar.rs`): their order, shifts, spans and calendar ranges. -/
 
 open Aeneas Aeneas.Std Result WP
 
@@ -15,19 +15,19 @@ theorem wall_instant (m o : I64) : wall (.Instant m o) = m.val := rfl
 theorem offset_day (d o : I64) : offset (.Day d o) = o.val := rfl
 theorem offset_instant (m o : I64) : offset (.Instant m o) = o.val := rfl
 
-theorem IsDay.time {d : calendar.Date} (h : IsDay d) : timeOf d = 0 := by
+theorem IsDay.time {d : math.calendar.Date} (h : IsDay d) : timeOf d = 0 := by
   cases d with
   | Day d o => unfold timeOf; rw [wall_day]; omega
   | Instant m o => exact h.elim
 
-theorem ValidDate.day {d : calendar.Date} (h : ValidDate d) : 0 ≤ dayOf d ∧ dayOf d < days := by
+theorem ValidDate.day {d : math.calendar.Date} (h : ValidDate d) : 0 ≤ dayOf d ∧ dayOf d < days := by
   have := h.low
   have := h.high
   unfold dayOf
   omega
 
 /-- Every representable date is in exactly one day of the calendar. -/
-theorem ValidDate.civil {d : calendar.Date} (h : ValidDate d) : ∃! c, IsCivil (dayOf d) c := by
+theorem ValidDate.civil {d : math.calendar.Date} (h : ValidDate d) : ∃! c, IsCivil (dayOf d) c := by
   obtain ⟨h0, h1⟩ := h.day
   obtain ⟨c, hv, hc⟩ := number_bijective.surjOn (a := (dayOf d).toNat)
     (by simp only [Set.mem_Iic]; unfold days at h1; omega)
@@ -37,18 +37,18 @@ theorem ValidDate.civil {d : calendar.Date} (h : ValidDate d) : ∃! c, IsCivil 
   omega
 
 /-- Two dates of one form, offset and wall clock are the same. -/
-theorem date_ext {d e : calendar.Date} (hf : IsDay d ↔ IsDay e) (hw : wall d = wall e)
+theorem date_ext {d e : math.calendar.Date} (hf : IsDay d ↔ IsDay e) (hw : wall d = wall e)
     (ho : offset d = offset e) : d = e := by
   cases d <;> cases e <;> simp only [IsDay, wall_day, wall_instant, offset_day, offset_instant, iff_true, iff_false, not_true] at * <;>
-    simp only [calendar.Date.Day.injEq, calendar.Date.Instant.injEq, val_inj] <;> omega
+    simp only [math.calendar.Date.Day.injEq, math.calendar.Date.Instant.injEq, val_inj] <;> omega
 
 @[step]
-theorem is_valid_date_spec (d : calendar.Date) :
-    calendar.is_valid_date d ⦃ r => r = true ↔ ValidDate d ⦄ := by
+theorem is_valid_date_spec (d : math.calendar.Date) :
+    math.calendar.is_valid_date d ⦃ r => r = true ↔ ValidDate d ⦄ := by
   have key : ValidDate d ↔ (0 ≤ wall d ∧ wall d < days * 86400000000) ∧ ValidOffset (offset d) :=
     ⟨fun h => ⟨⟨h.low, h.high⟩, h.offset⟩, fun h => ⟨h.1.1, h.1.2, h.2⟩⟩
   rw [key]
-  unfold calendar.is_valid_date
+  unfold math.calendar.is_valid_date
   cases d <;> simp only [wall_day, wall_instant, offset_day, offset_instant, days, ValidOffset] <;> step as ⟨b, hb⟩ <;>
     simp at hb <;> split_ifs with h
   · rw [hb] at h
@@ -67,13 +67,13 @@ theorem is_valid_date_spec (d : calendar.Date) :
     omega
 
 @[step]
-theorem is_valid_time_spec (t : calendar.Time) :
-    calendar.is_valid_time t ⦃ r => r = true ↔ ValidTime t ⦄ := by
+theorem is_valid_time_spec (t : math.calendar.Time) :
+    math.calendar.is_valid_time t ⦃ r => r = true ↔ ValidTime t ⦄ := by
   have key : ValidTime t ↔ (0 ≤ t.micros.val ∧ t.micros.val < 86400000000) ∧
       ValidOffset t.offset.val :=
     ⟨fun h => ⟨⟨h.low, h.high⟩, h.offset⟩, fun h => ⟨h.1.1, h.1.2, h.2⟩⟩
   rw [key]
-  unfold calendar.is_valid_time ValidOffset
+  unfold math.calendar.is_valid_time ValidOffset
   step as ⟨b, hb⟩
   simp at hb
   split_ifs with h
@@ -86,17 +86,17 @@ theorem is_valid_time_spec (t : calendar.Time) :
     omega
 
 @[step]
-theorem offset_of_spec (d : calendar.Date) :
-    calendar.offset_of d ⦃ r => r.val = offset d ⦄ := by
-  unfold calendar.offset_of offset
+theorem offset_of_spec (d : math.calendar.Date) :
+    math.calendar.offset_of d ⦃ r => r.val = offset d ⦄ := by
+  unfold math.calendar.offset_of offset
   cases d <;> simp
 
 @[step]
-theorem local_of_spec (d : calendar.Date) (h : ValidDate d) :
-    calendar.local_of d ⦃ r => r.val = wall d ⦄ := by
+theorem local_of_spec (d : math.calendar.Date) (h : ValidDate d) :
+    math.calendar.local_of d ⦃ r => r.val = wall d ⦄ := by
   have := h.low
   have := h.high
-  unfold calendar.local_of
+  unfold math.calendar.local_of
   cases d with
   | Day day o =>
     simp only [wall_day, days] at *
@@ -106,10 +106,10 @@ theorem local_of_spec (d : calendar.Date) (h : ValidDate d) :
   | Instant m o => simp only [spec_ok, wall_instant]
 
 @[step]
-theorem day_of_spec (d : calendar.Date) (h : ValidDate d) :
-    calendar.day_of d ⦃ r => r.val = dayOf d ⦄ := by
+theorem day_of_spec (d : math.calendar.Date) (h : ValidDate d) :
+    math.calendar.day_of d ⦃ r => r.val = dayOf d ⦄ := by
   have := h.low
-  unfold calendar.day_of dayOf
+  unfold math.calendar.day_of dayOf
   cases d with
   | Day day o =>
     simp only [wall_day, spec_ok] at *
@@ -120,12 +120,12 @@ theorem day_of_spec (d : calendar.Date) (h : ValidDate d) :
     rw [hr, DAY_val]
 
 @[step]
-theorem instant_of_spec (d : calendar.Date) (h : ValidDate d) :
-    calendar.instant_of d ⦃ r => r.val = instant d ⦄ := by
+theorem instant_of_spec (d : math.calendar.Date) (h : ValidDate d) :
+    math.calendar.instant_of d ⦃ r => r.val = instant d ⦄ := by
   obtain ⟨h1, h2, h3⟩ := id h
   unfold days at h2
   unfold ValidOffset at h3
-  unfold calendar.instant_of instant
+  unfold math.calendar.instant_of instant
   step as ⟨w, hw⟩
   step as ⟨o, ho⟩
   step as ⟨m, hm⟩
@@ -135,37 +135,37 @@ theorem instant_of_spec (d : calendar.Date) (h : ValidDate d) :
 /-! ## Order -/
 
 /-- What an order says about two integers. -/
-def Orders (o : calendar.Order) (a b : Int) : Prop :=
+def Orders (o : math.orders.Order) (a b : Int) : Prop :=
   match o with
   | .Less => a < b
   | .Equal => a = b
   | .Greater => b < a
 
 /-- An order is determined by the integers. -/
-theorem Orders.unique {o o' : calendar.Order} {a b : Int} (h : Orders o a b)
+theorem Orders.unique {o o' : math.orders.Order} {a b : Int} (h : Orders o a b)
     (h' : Orders o' a b) : o = o' := by
   cases o <;> cases o' <;> simp only [Orders] at * <;> omega
 
 /-- The reverse of an order. -/
-def reverse : calendar.Order → calendar.Order
+def reverse : math.orders.Order → math.orders.Order
   | .Less => .Greater
   | .Equal => .Equal
   | .Greater => .Less
 
-theorem Orders.reverse {o : calendar.Order} {a b : Int} (h : Orders o a b) :
+theorem Orders.reverse {o : math.orders.Order} {a b : Int} (h : Orders o a b) :
     Orders (reverse o) b a := by
   cases o <;> simp only [Orders, Calendar.reverse] at * <;> omega
 
 @[step]
-theorem compare_spec (a b : I64) : calendar.compare a b ⦃ o => Orders o a.val b.val ⦄ := by
-  unfold calendar.compare
+theorem compare_spec (a b : I64) : math.orders.compare_integers a b ⦃ o => Orders o a.val b.val ⦄ := by
+  unfold math.orders.compare_integers
   split_ifs <;> simp [Orders] <;> scalar_tac
 
 /-- Dates are ordered as instants. -/
 @[step]
-theorem compare_dates_spec (a b : calendar.Date) (ha : ValidDate a) (hb : ValidDate b) :
-    calendar.compare_dates a b ⦃ o => Orders o (instant a) (instant b) ⦄ := by
-  unfold calendar.compare_dates
+theorem compare_dates_spec (a b : math.calendar.Date) (ha : ValidDate a) (hb : ValidDate b) :
+    math.calendar.compare_dates a b ⦃ o => Orders o (instant a) (instant b) ⦄ := by
+  unfold math.calendar.compare_dates
   step as ⟨i, hi⟩
   step as ⟨j, hj⟩
   rw [← hi, ← hj]
@@ -173,8 +173,8 @@ theorem compare_dates_spec (a b : calendar.Date) (ha : ValidDate a) (hb : ValidD
   exact ho
 
 /-- The order of dates in Rust is the order of their instants. -/
-theorem compare_dates_iff {a b : calendar.Date} (ha : ValidDate a) (hb : ValidDate b)
-    (o : calendar.Order) : calendar.compare_dates a b = ok o ↔ Orders o (instant a) (instant b) := by
+theorem compare_dates_iff {a b : math.calendar.Date} (ha : ValidDate a) (hb : ValidDate b)
+    (o : math.orders.Order) : math.calendar.compare_dates a b = ok o ↔ Orders o (instant a) (instant b) := by
   obtain ⟨o', h, ho⟩ := spec_imp_exists (compare_dates_spec a b ha hb)
   rw [h]
   constructor
@@ -185,44 +185,44 @@ theorem compare_dates_iff {a b : calendar.Date} (ha : ValidDate a) (hb : ValidDa
   · intro h'
     rw [h'.unique ho]
 
-theorem atOrBefore_iff {a b : calendar.Date} (ha : ValidDate a) (hb : ValidDate b) :
+theorem atOrBefore_iff {a b : math.calendar.Date} (ha : ValidDate a) (hb : ValidDate b) :
     AtOrBefore a b ↔ instant a ≤ instant b := by
   unfold AtOrBefore
   rw [compare_dates_iff ha hb, compare_dates_iff ha hb]
   unfold Orders
   omega
 
-theorem compare_dates_refl {a : calendar.Date} (h : ValidDate a) :
-    calendar.compare_dates a a = ok .Equal :=
+theorem compare_dates_refl {a : math.calendar.Date} (h : ValidDate a) :
+    math.calendar.compare_dates a a = ok .Equal :=
   (compare_dates_iff h h _).mpr rfl
 
-theorem compare_dates_reverse {a b : calendar.Date} (ha : ValidDate a) (hb : ValidDate b)
-    {o : calendar.Order} (h : calendar.compare_dates a b = ok o) :
-    calendar.compare_dates b a = ok (reverse o) :=
+theorem compare_dates_reverse {a b : math.calendar.Date} (ha : ValidDate a) (hb : ValidDate b)
+    {o : math.orders.Order} (h : math.calendar.compare_dates a b = ok o) :
+    math.calendar.compare_dates b a = ok (reverse o) :=
   (compare_dates_iff hb ha _).mpr ((compare_dates_iff ha hb _).mp h).reverse
 
-theorem atOrBefore_trans {a b c : calendar.Date} (ha : ValidDate a) (hb : ValidDate b)
+theorem atOrBefore_trans {a b c : math.calendar.Date} (ha : ValidDate a) (hb : ValidDate b)
     (hc : ValidDate c) (h : AtOrBefore a b) (h' : AtOrBefore b c) : AtOrBefore a c := by
   rw [atOrBefore_iff] at * <;> first | assumption | omega
 
-theorem atOrBefore_total {a b : calendar.Date} (ha : ValidDate a) (hb : ValidDate b) :
+theorem atOrBefore_total {a b : math.calendar.Date} (ha : ValidDate a) (hb : ValidDate b) :
     AtOrBefore a b ∨ AtOrBefore b a := by
   rw [atOrBefore_iff ha hb, atOrBefore_iff hb ha]
   omega
 
 /-- Dates are equal when they are the same instant. -/
 @[step]
-theorem same_instant_spec (a b : calendar.Date) (ha : ValidDate a) (hb : ValidDate b) :
-    calendar.same_instant a b ⦃ r => r = true ↔ instant a = instant b ⦄ := by
-  unfold calendar.same_instant
+theorem same_instant_spec (a b : math.calendar.Date) (ha : ValidDate a) (hb : ValidDate b) :
+    math.calendar.same_instant a b ⦃ r => r = true ↔ instant a = instant b ⦄ := by
+  unfold math.calendar.same_instant
   step as ⟨i, hi⟩
   step as ⟨j, hj⟩
   rw [← hi, ← hj]
   simp [val_inj]
 
 /-- Dates are equal exactly when each is at or before the other. -/
-theorem same_instant_law {a b : calendar.Date} (ha : ValidDate a) (hb : ValidDate b) :
-    calendar.same_instant a b = ok true ↔ AtOrBefore a b ∧ AtOrBefore b a := by
+theorem same_instant_law {a b : math.calendar.Date} (ha : ValidDate a) (hb : ValidDate b) :
+    math.calendar.same_instant a b = ok true ↔ AtOrBefore a b ∧ AtOrBefore b a := by
   obtain ⟨r, h, hr⟩ := spec_imp_exists (same_instant_spec a b ha hb)
   rw [h, atOrBefore_iff ha hb, atOrBefore_iff hb ha, ok.injEq, hr]
   omega
@@ -234,20 +234,20 @@ theorem day_is_start (d o m : I64) (h : m.val = d.val * 86400000000) :
 
 /-- Times are ordered when their offsets are equal. -/
 @[step]
-theorem compare_times_spec (a b : calendar.Time) :
-    calendar.compare_times a b ⦃ r =>
+theorem compare_times_spec (a b : math.calendar.Time) :
+    math.calendar.compare_times a b ⦃ r =>
       match r with
       | some o => a.offset.val = b.offset.val ∧ Orders o a.micros.val b.micros.val
       | none => a.offset.val ≠ b.offset.val ⦄ := by
-  unfold calendar.compare_times
+  unfold math.calendar.compare_times
   split_ifs with h <;> rw [val_inj] at h
   · step as ⟨o, ho⟩
     exact ⟨h, ho⟩
   · simpa only [spec_ok] using h
 
 /-- The order of times in Rust. -/
-theorem compare_times_iff (a b : calendar.Time) (o : calendar.Order) :
-    calendar.compare_times a b = ok (some o) ↔
+theorem compare_times_iff (a b : math.calendar.Time) (o : math.orders.Order) :
+    math.calendar.compare_times a b = ok (some o) ↔
       a.offset.val = b.offset.val ∧ Orders o a.micros.val b.micros.val := by
   obtain ⟨r, h, hr⟩ := spec_imp_exists (compare_times_spec a b)
   rw [h]
@@ -260,46 +260,46 @@ theorem compare_times_iff (a b : calendar.Time) (o : calendar.Order) :
       exact hr
     · exact fun h' => hr.2.unique h'.2
 
-theorem compare_times_refl (a : calendar.Time) :
-    calendar.compare_times a a = ok (some .Equal) :=
+theorem compare_times_refl (a : math.calendar.Time) :
+    math.calendar.compare_times a a = ok (some .Equal) :=
   (compare_times_iff a a _).mpr ⟨rfl, rfl⟩
 
-theorem compare_times_reverse {a b : calendar.Time} {o : calendar.Order}
-    (h : calendar.compare_times a b = ok (some o)) :
-    calendar.compare_times b a = ok (some (reverse o)) := by
+theorem compare_times_reverse {a b : math.calendar.Time} {o : math.orders.Order}
+    (h : math.calendar.compare_times a b = ok (some o)) :
+    math.calendar.compare_times b a = ok (some (reverse o)) := by
   obtain ⟨h1, h2⟩ := (compare_times_iff a b o).mp h
   exact (compare_times_iff b a _).mpr ⟨h1.symm, h2.reverse⟩
 
 /-- A time is at or before another: their order is defined. -/
-def TimeAtOrBefore (a b : calendar.Time) : Prop :=
-  calendar.compare_times a b = ok (some .Less) ∨ calendar.compare_times a b = ok (some .Equal)
+def TimeAtOrBefore (a b : math.calendar.Time) : Prop :=
+  math.calendar.compare_times a b = ok (some .Less) ∨ math.calendar.compare_times a b = ok (some .Equal)
 
-theorem timeAtOrBefore_iff (a b : calendar.Time) :
+theorem timeAtOrBefore_iff (a b : math.calendar.Time) :
     TimeAtOrBefore a b ↔ a.offset.val = b.offset.val ∧ a.micros.val ≤ b.micros.val := by
   unfold TimeAtOrBefore
   rw [compare_times_iff, compare_times_iff]
   unfold Orders
   omega
 
-theorem timeAtOrBefore_trans {a b c : calendar.Time} (h : TimeAtOrBefore a b)
+theorem timeAtOrBefore_trans {a b c : math.calendar.Time} (h : TimeAtOrBefore a b)
     (h' : TimeAtOrBefore b c) : TimeAtOrBefore a c := by
   rw [timeAtOrBefore_iff] at *
   omega
 
 /-- Times of one offset are ordered. -/
-theorem timeAtOrBefore_total {a b : calendar.Time} (h : a.offset.val = b.offset.val) :
+theorem timeAtOrBefore_total {a b : math.calendar.Time} (h : a.offset.val = b.offset.val) :
     TimeAtOrBefore a b ∨ TimeAtOrBefore b a := by
   rw [timeAtOrBefore_iff, timeAtOrBefore_iff]
   omega
 
 /-- Times are equal when their offsets and times of day are. -/
 @[step]
-theorem same_time_spec (a b : calendar.Time) :
-    calendar.same_time a b ⦃ r => r = true ↔ a = b ⦄ := by
+theorem same_time_spec (a b : math.calendar.Time) :
+    math.calendar.same_time a b ⦃ r => r = true ↔ a = b ⦄ := by
   obtain ⟨m, o⟩ := a
   obtain ⟨m', o'⟩ := b
-  unfold calendar.same_time
-  simp only [calendar.Time.mk.injEq]
+  unfold math.calendar.same_time
+  simp only [math.calendar.Time.mk.injEq]
   split_ifs with h
   · simp [h]
   · simp [h]
@@ -309,9 +309,9 @@ theorem same_time_spec (a b : calendar.Time) :
 @[step]
 theorem stays_below_spec (number change limit : I64) (h : 0 ≤ number.val)
     (h' : number.val < limit.val) :
-    calendar.stays_below number change limit ⦃ r =>
+    math.calendar.stays_below number change limit ⦃ r =>
       r = true ↔ 0 ≤ number.val + change.val ∧ number.val + change.val < limit.val ⦄ := by
-  unfold calendar.stays_below
+  unfold math.calendar.stays_below
   step as ⟨i, hi⟩
   split_ifs with hc
   · step as ⟨j, hj⟩
@@ -321,15 +321,15 @@ theorem stays_below_spec (number change limit : I64) (h : 0 ≤ number.val)
 /-- A date moved by microseconds is the instant that long after it, in its offset, and is
 refused exactly when that is not representable. -/
 @[step]
-theorem shift_micros_spec (d : calendar.Date) (n : I64) (h : ValidDate d) :
-    calendar.shift_micros d n ⦃ r =>
+theorem shift_micros_spec (d : math.calendar.Date) (n : I64) (h : ValidDate d) :
+    math.calendar.shift_micros d n ⦃ r =>
       match r with
       | some s => ValidDate s ∧ ¬ IsDay s ∧ offset s = offset d ∧ instant s = instant d + n.val
       | none => ∀ s, ValidDate s → offset s = offset d → instant s ≠ instant d + n.val ⦄ := by
   have hl := h.low
   have hh := h.high
   unfold days at hh
-  unfold calendar.shift_micros
+  unfold math.calendar.shift_micros
   step as ⟨w, hw⟩
   step as ⟨b, hb⟩
   simp only [MICROS_val] at hb
@@ -357,8 +357,8 @@ theorem shift_micros_spec (d : calendar.Date) (n : I64) (h : ValidDate d) :
 
 /-- `shift_micros` accepts exactly the microseconds that stay in the years 0001 to 9999, in the
 offset of the date. -/
-theorem shift_micros_accepts (d : calendar.Date) (n : I64) (h : ValidDate d) :
-    (∃ s, calendar.shift_micros d n = ok (some s)) ↔
+theorem shift_micros_accepts (d : math.calendar.Date) (n : I64) (h : ValidDate d) :
+    (∃ s, math.calendar.shift_micros d n = ok (some s)) ↔
       -wall d ≤ n.val ∧ n.val < 315537897600000000 - wall d := by
   obtain ⟨r, hr, hrv⟩ := spec_imp_exists (shift_micros_spec d n h)
   rw [hr]
@@ -384,8 +384,8 @@ theorem shift_micros_accepts (d : calendar.Date) (n : I64) (h : ValidDate d) :
 
 /-- A date moved by one microsecond is the least date after it, and is refused only when no
 date in its offset is after it. -/
-theorem shift_micros_one (d : calendar.Date) (h : ValidDate d) :
-    calendar.shift_micros d 1#i64 ⦃ r =>
+theorem shift_micros_one (d : math.calendar.Date) (h : ValidDate d) :
+    math.calendar.shift_micros d 1#i64 ⦃ r =>
       match r with
       | some s => ValidDate s ∧ offset s = offset d ∧ instant d < instant s ∧
           ∀ e, instant d < instant e → instant s ≤ instant e
@@ -414,8 +414,8 @@ theorem shift_micros_one (d : calendar.Date) (h : ValidDate d) :
 
 /-- The microseconds from one date to another. -/
 @[step]
-theorem span_micros_spec (a b : calendar.Date) (ha : ValidDate a) (hb : ValidDate b) :
-    calendar.span_micros a b ⦃ n => n.val = instant b - instant a ⦄ := by
+theorem span_micros_spec (a b : math.calendar.Date) (ha : ValidDate a) (hb : ValidDate b) :
+    math.calendar.span_micros a b ⦃ n => n.val = instant b - instant a ⦄ := by
   have bound : ∀ d, ValidDate d → -86400000000 < instant d ∧
       instant d < 3652059 * 86400000000 + 86400000000 := by
     rintro d ⟨h1, h2, h3⟩
@@ -425,7 +425,7 @@ theorem span_micros_spec (a b : calendar.Date) (ha : ValidDate a) (hb : ValidDat
     omega
   have := bound a ha
   have := bound b hb
-  unfold calendar.span_micros
+  unfold math.calendar.span_micros
   step as ⟨i, hi⟩
   step as ⟨j, hj⟩
   step as ⟨n, hn⟩
@@ -433,10 +433,10 @@ theorem span_micros_spec (a b : calendar.Date) (ha : ValidDate a) (hb : ValidDat
 
 /-- For dates `s`, `b` and `t` in that order, where `t` has the offset of `s`, `s` moved by
 the microseconds from `s` to `b` is a date equal to `b`. -/
-theorem shift_span {s b t : calendar.Date} (hs : ValidDate s) (hb : ValidDate b)
+theorem shift_span {s b t : math.calendar.Date} (hs : ValidDate s) (hb : ValidDate b)
     (ht : ValidDate t) (ho : offset t = offset s) (hsb : AtOrBefore s b) (hbt : AtOrBefore b t) :
-    ∃ n r, calendar.span_micros s b = ok n ∧ calendar.shift_micros s n = ok (some r) ∧
-      ValidDate r ∧ offset r = offset s ∧ calendar.same_instant r b = ok true := by
+    ∃ n r, math.calendar.span_micros s b = ok n ∧ math.calendar.shift_micros s n = ok (some r) ∧
+      ValidDate r ∧ offset r = offset s ∧ math.calendar.same_instant r b = ok true := by
   rw [atOrBefore_iff hs hb] at hsb
   rw [atOrBefore_iff hb ht] at hbt
   obtain ⟨n, hn, hnv⟩ := spec_imp_exists (span_micros_spec s b hs hb)
@@ -463,11 +463,11 @@ theorem shift_span {s b t : calendar.Date} (hs : ValidDate s) (hb : ValidDate b)
 
 /-- The time of day of a date, with its offset. -/
 @[step]
-theorem to_time_spec (d : calendar.Date) (h : ValidDate d) :
-    calendar.to_time d ⦃ t => ValidTime t ∧ t.micros.val = timeOf d ∧
+theorem to_time_spec (d : math.calendar.Date) (h : ValidDate d) :
+    math.calendar.to_time d ⦃ t => ValidTime t ∧ t.micros.val = timeOf d ∧
       t.offset.val = offset d ∧ (IsDay d → t.micros.val = 0) ⦄ := by
   have hl := h.low
-  unfold calendar.to_time
+  unfold math.calendar.to_time
   step as ⟨w, hw⟩
   step with rem_spec as ⟨m, hm⟩
   step as ⟨o, ho⟩

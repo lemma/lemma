@@ -2,7 +2,7 @@ import Specification.Calendar
 import Proofs.Basic
 import Generated.LemmaCore
 
-/-! The calendar (`core/src/calendar.rs`): dates, times and their functions. -/
+/-! The calendar (`core/src/math/calendar.rs`): dates, times and their functions. -/
 
 open Aeneas Aeneas.Std Result WP
 
@@ -338,11 +338,11 @@ theorem first_day_2000 : weekday (CivilDate.mk 2000 1 1).number = .saturday := b
 
 /-! ## Months and days in Rust -/
 
-@[simp, scalar_tac_simps] theorem MINUTE_val : calendar.MINUTE.val = 60000000 := by simp [global_simps]
-@[simp, scalar_tac_simps] theorem DAY_val : calendar.DAY.val = 86400000000 := by simp [global_simps]
-@[simp, scalar_tac_simps] theorem DAYS_val : calendar.DAYS.val = 3652059 := by simp [global_simps]
-@[simp, scalar_tac_simps] theorem MONTHS_val : calendar.MONTHS.val = 119988 := by simp [global_simps]
-@[simp, scalar_tac_simps] theorem MICROS_val : calendar.MICROS.val = 315537897600000000 := by simp [global_simps]
+@[simp, scalar_tac_simps] theorem MINUTE_val : math.calendar.MINUTE.val = 60000000 := by simp [global_simps]
+@[simp, scalar_tac_simps] theorem DAY_val : math.calendar.DAY.val = 86400000000 := by simp [global_simps]
+@[simp, scalar_tac_simps] theorem DAYS_val : math.calendar.DAYS.val = 3652059 := by simp [global_simps]
+@[simp, scalar_tac_simps] theorem MONTHS_val : math.calendar.MONTHS.val = 119988 := by simp [global_simps]
+@[simp, scalar_tac_simps] theorem MICROS_val : math.calendar.MICROS.val = 315537897600000000 := by simp [global_simps]
 
 theorem val_inj (a b : I64) : a = b ↔ a.val = b.val := by
   constructor
@@ -367,25 +367,25 @@ theorem rem_spec {x y : I64} (hx : 0 ≤ x.val) (hy : 0 < y.val) :
 
 @[step]
 theorem is_below_spec (number limit : I64) :
-    calendar.is_below number limit ⦃ r => r = true ↔ 0 ≤ number.val ∧ number.val < limit.val ⦄ := by
-  unfold calendar.is_below
+    math.calendar.is_below number limit ⦃ r => r = true ↔ 0 ≤ number.val ∧ number.val < limit.val ⦄ := by
+  unfold math.calendar.is_below
   split_ifs <;> simp <;> scalar_tac
 
 @[step]
 theorem is_offset_spec (offset : I64) :
-    calendar.is_offset offset ⦃ r => r = true ↔ -1440 < offset.val ∧ offset.val < 1440 ⦄ := by
-  unfold calendar.is_offset
+    math.calendar.is_offset offset ⦃ r => r = true ↔ -1440 < offset.val ∧ offset.val < 1440 ⦄ := by
+  unfold math.calendar.is_offset
   split_ifs <;> simp <;> scalar_tac
 
 @[step]
-theorem smaller_spec (a b : I64) : calendar.smaller a b ⦃ r => r.val = min a.val b.val ⦄ := by
-  unfold calendar.smaller
+theorem smaller_spec (a b : I64) : math.calendar.smaller a b ⦃ r => r.val = min a.val b.val ⦄ := by
+  unfold math.calendar.smaller
   split_ifs <;> simp <;> scalar_tac
 
 @[step]
 theorem days_of_years_spec (years : I64) (h : 0 ≤ years.val) (h' : years.val ≤ 100000) :
-    calendar.days_of_years years ⦃ r => r.val = daysOfYears years.val ⦄ := by
-  unfold calendar.days_of_years daysOfYears
+    math.calendar.days_of_years years ⦃ r => r.val = daysOfYears years.val ⦄ := by
+  unfold math.calendar.days_of_years daysOfYears
   step as ⟨i, hi⟩
   step with div_spec as ⟨i1, hi1⟩
   step as ⟨i2, hi2⟩
@@ -397,8 +397,8 @@ theorem days_of_years_spec (years : I64) (h : 0 ≤ years.val) (h' : years.val �
 
 @[step]
 theorem days_of_months_spec (months : I64) :
-    calendar.days_of_months months ⦃ r => r.val = daysOfMonths months.val ⦄ := by
-  unfold calendar.days_of_months daysOfMonths
+    math.calendar.days_of_months months ⦃ r => r.val = daysOfMonths months.val ⦄ := by
+  unfold math.calendar.days_of_months daysOfMonths
   split
   case h_12 h0 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 =>
     have g0 : months.val ≠ 0 := apart h0
@@ -417,8 +417,8 @@ theorem days_of_months_spec (months : I64) :
 
 @[step]
 theorem is_leap_spec (year : I64) (h : 0 ≤ year.val) :
-    calendar.is_leap year ⦃ r => r = true ↔ Leap year.val ⦄ := by
-  unfold calendar.is_leap Leap
+    math.calendar.is_leap year ⦃ r => r = true ↔ Leap year.val ⦄ := by
+  unfold math.calendar.is_leap Leap
   step with rem_spec as ⟨i, hi⟩
   split_ifs with h4
   · step with rem_spec as ⟨i1, hi1⟩
@@ -431,9 +431,9 @@ theorem is_leap_spec (year : I64) (h : 0 ≤ year.val) :
 
 @[step]
 theorem is_past_leap_day_spec (year months : I64) (h : 0 ≤ year.val) :
-    calendar.is_past_leap_day year months ⦃ r =>
+    math.calendar.is_past_leap_day year months ⦃ r =>
       r = true ↔ 2 ≤ months.val ∧ Leap year.val ⦄ := by
-  unfold calendar.is_past_leap_day
+  unfold math.calendar.is_past_leap_day
   split_ifs with hm
   · step as ⟨b, hb⟩
     rw [hb]
@@ -445,8 +445,8 @@ theorem is_past_leap_day_spec (year months : I64) (h : 0 ≤ year.val) :
 
 @[step]
 theorem leap_days_spec (year months : I64) (h : 0 ≤ year.val) :
-    calendar.leap_days year months ⦃ r => r.val = leapDays year.val months.val ⦄ := by
-  unfold calendar.leap_days leapDays
+    math.calendar.leap_days year months ⦃ r => r.val = leapDays year.val months.val ⦄ := by
+  unfold math.calendar.leap_days leapDays
   step as ⟨b, hb⟩
   simp only [← hb]
   split_ifs <;> simp
@@ -475,11 +475,11 @@ theorem monthStart_bounds {m : Int} (h : 0 ≤ m) :
 
 @[step]
 theorem month_start_spec (months : I64) (h : 0 ≤ months.val) (h' : months.val ≤ 1000000) :
-    calendar.month_start months ⦃ r => r.val = monthStart months.val ⦄ := by
+    math.calendar.month_start months ⦃ r => r.val = monthStart months.val ⦄ := by
   have := daysOfYears_bounds (y := months.val / 12) (by omega)
   have := daysOfMonths_bounds (months.val % 12)
   have := leapDays_bounds (months.val / 12 + 1) (months.val % 12)
-  unfold calendar.month_start monthStart
+  unfold math.calendar.month_start monthStart
   step with div_spec as ⟨years, hy⟩
   step with rem_spec as ⟨rest, hr⟩
   step as ⟨i, hi⟩
@@ -495,11 +495,11 @@ theorem month_start_spec (months : I64) (h : 0 ≤ months.val) (h' : months.val 
 
 @[step]
 theorem month_length_spec (months : I64) (h : 0 ≤ months.val) (h' : months.val < 1000000) :
-    calendar.month_length months ⦃ r => r.val = lengthOf months.val ⦄ := by
+    math.calendar.month_length months ⦃ r => r.val = lengthOf months.val ⦄ := by
   have := monthStart_bounds h
   have := monthStart_succ _ h
   have := lengthOf_bounds months.val
-  unfold calendar.month_length
+  unfold math.calendar.month_length
   step as ⟨i, hi⟩
   step as ⟨i1, hi1⟩
   rw [hi] at hi1
@@ -509,10 +509,10 @@ theorem month_length_spec (months : I64) (h : 0 ≤ months.val) (h' : months.val
 
 @[step]
 theorem years_before_spec (day : I64) (h : 0 ≤ day.val) (h' : day.val ≤ 4000000) :
-    calendar.years_before day ⦃ r => 0 ≤ r.val ∧ daysOfYears r.val ≤ day.val ∧
+    math.calendar.years_before day ⦃ r => 0 ≤ r.val ∧ daysOfYears r.val ≤ day.val ∧
       day.val < daysOfYears (r.val + 1) ⦄ := by
   have hg := guess_year day.val
-  unfold calendar.years_before calendar.years_by_guess
+  unfold math.calendar.years_before math.calendar.years_by_guess
   step as ⟨i, hi⟩
   step with div_spec as ⟨g, hgv⟩
   rw [hi] at hgv
@@ -531,8 +531,8 @@ theorem years_before_spec (day : I64) (h : 0 ≤ day.val) (h' : day.val ≤ 4000
 /-- Every day is in a month. -/
 @[step]
 theorem month_of_spec (day : I64) (h : 0 ≤ day.val) (h' : day.val ≤ 4000000) :
-    calendar.month_of day ⦃ r => 0 ≤ r.val ∧ r.val ≤ 200000 ∧ InMonth r.val day.val ⦄ := by
-  unfold calendar.month_of calendar.months_in_year calendar.months_by_guess
+    math.calendar.month_of day ⦃ r => 0 ≤ r.val ∧ r.val ≤ 200000 ∧ InMonth r.val day.val ⦄ := by
+  unfold math.calendar.month_of math.calendar.months_in_year math.calendar.months_by_guess
   step as ⟨y, hy0, hy1, hy2⟩
   have hb := daysOfYears_bounds hy0
   have hb' := daysOfYears_succ y.val
@@ -565,19 +565,19 @@ theorem month_of_spec (day : I64) (h : 0 ≤ day.val) (h' : day.val ≤ 4000000)
 /-! ## Civil days in Rust -/
 
 /-- The day of the calendar a Rust value is: a number below zero is no year, month or day. -/
-def civil (c : calendar.Civil) : CivilDate := ⟨c.year.val.toNat, c.month.val.toNat, c.day.val.toNat⟩
+def civil (c : math.calendar.Civil) : CivilDate := ⟨c.year.val.toNat, c.month.val.toNat, c.day.val.toNat⟩
 
 @[step]
 theorem counts_to_spec (number last : I64) :
-    calendar.counts_to number last ⦃ r => r = true ↔ 1 ≤ number.val ∧ number.val ≤ last.val ⦄ := by
-  unfold calendar.counts_to
+    math.calendar.counts_to number last ⦃ r => r = true ↔ 1 ≤ number.val ∧ number.val ≤ last.val ⦄ := by
+  unfold math.calendar.counts_to
   split_ifs <;> simp <;> scalar_tac
 
 @[step]
 theorem is_month_spec (year month : I64) :
-    calendar.is_month year month ⦃ r => r = true ↔
+    math.calendar.is_month year month ⦃ r => r = true ↔
       (1 ≤ year.val ∧ year.val ≤ 9999) ∧ 1 ≤ month.val ∧ month.val ≤ 12 ⦄ := by
-  unfold calendar.is_month
+  unfold math.calendar.is_month
   step as ⟨b, hb⟩
   split_ifs with h
   · rw [hb] at h
@@ -591,21 +591,21 @@ theorem is_month_spec (year month : I64) :
 @[step]
 theorem months_before_spec (year month : I64) (h : 1 ≤ year.val) (h' : year.val ≤ 9999)
     (hm : 1 ≤ month.val) (hm' : month.val ≤ 12) :
-    calendar.months_before year month ⦃ r =>
+    math.calendar.months_before year month ⦃ r =>
       r.val = 12 * (year.val - 1) + (month.val - 1) ⦄ := by
-  unfold calendar.months_before
+  unfold math.calendar.months_before
   step*
 
-theorem civil_months (c : calendar.Civil) (h : 1 ≤ c.year.val) (hm : 1 ≤ c.month.val) :
+theorem civil_months (c : math.calendar.Civil) (h : 1 ≤ c.year.val) (hm : 1 ≤ c.month.val) :
     (civil c).months = 12 * (c.year.val - 1) + (c.month.val - 1) := by
   simp only [civil, CivilDate.months]
   omega
 
 /-- A Rust value is valid exactly when it is an existing day of the calendar. -/
 @[step]
-theorem is_valid_civil_spec (c : calendar.Civil) :
-    calendar.is_valid_civil c ⦃ r => r = true ↔ (civil c).Valid ⦄ := by
-  unfold calendar.is_valid_civil calendar.has_day
+theorem is_valid_civil_spec (c : math.calendar.Civil) :
+    math.calendar.is_valid_civil c ⦃ r => r = true ↔ (civil c).Valid ⦄ := by
+  unfold math.calendar.is_valid_civil math.calendar.has_day
   step as ⟨b, hb⟩
   split_ifs with h
   · rw [hb] at h
@@ -630,12 +630,12 @@ theorem is_valid_civil_spec (c : calendar.Civil) :
 
 /-- The day number of a day of the calendar, for exactly the days that exist. -/
 @[step]
-theorem day_of_civil_spec (c : calendar.Civil) :
-    calendar.day_of_civil c ⦃ r =>
+theorem day_of_civil_spec (c : math.calendar.Civil) :
+    math.calendar.day_of_civil c ⦃ r =>
       match r with
       | some day => (civil c).Valid ∧ day.val = (civil c).number
       | none => ¬ (civil c).Valid ⦄ := by
-  unfold calendar.day_of_civil calendar.number_of
+  unfold math.calendar.day_of_civil math.calendar.number_of
   step as ⟨b, hb⟩
   split_ifs with h
   · rw [hb] at h
@@ -666,9 +666,9 @@ theorem day_of_civil_spec (c : calendar.Civil) :
 /-- The day of the calendar of a day number. -/
 @[step]
 theorem civil_of_day_spec (day : I64) (h : 0 ≤ day.val) (h' : day.val < days) :
-    calendar.civil_of_day day ⦃ c => (civil c).Valid ∧ ((civil c).number : Int) = day.val ⦄ := by
+    math.calendar.civil_of_day day ⦃ c => (civil c).Valid ∧ ((civil c).number : Int) = day.val ⦄ := by
   unfold days at h'
-  unfold calendar.civil_of_day
+  unfold math.calendar.civil_of_day
   step as ⟨m, hm0, hm1, hm⟩
   have hb := (hm.bounds hm0).2.mp (by unfold days; omega)
   have hs := monthStart_bounds hm0
@@ -692,19 +692,19 @@ theorem civil_of_day_spec (day : I64) (h : 0 ≤ day.val) (h' : day.val < days) 
   omega
 
 /-- The same values in Rust: a value is determined by the day of the calendar it is. -/
-theorem civil_injective {c c' : calendar.Civil} (h : (civil c).Valid) (he : civil c = civil c') :
+theorem civil_injective {c c' : math.calendar.Civil} (h : (civil c).Valid) (he : civil c = civil c') :
     c = c' := by
   obtain ⟨y, m, d⟩ := c
   obtain ⟨y', m', d'⟩ := c'
   obtain ⟨hy, hm, hd⟩ := h
   simp only [civil, CivilDate.mk.injEq] at *
   obtain ⟨h1, h2, h3⟩ := he
-  rw [calendar.Civil.mk.injEq, val_inj, val_inj, val_inj]
+  rw [math.calendar.Civil.mk.injEq, val_inj, val_inj, val_inj]
   omega
 
 /-- Day number to day of the calendar and back. -/
 theorem day_civil_day (day : I64) (h : 0 ≤ day.val) (h' : day.val < days) :
-    ∃ c, calendar.civil_of_day day = ok c ∧ calendar.day_of_civil c = ok (some day) := by
+    ∃ c, math.calendar.civil_of_day day = ok c ∧ math.calendar.day_of_civil c = ok (some day) := by
   obtain ⟨c, hc, hv, hn⟩ := spec_imp_exists (civil_of_day_spec day h h')
   obtain ⟨r, hr, hp⟩ := spec_imp_exists (day_of_civil_spec c)
   refine ⟨c, hc, ?_⟩
@@ -714,8 +714,8 @@ theorem day_civil_day (day : I64) (h : 0 ≤ day.val) (h' : day.val < days) :
     rw [hr, (val_inj d day).mpr (by rw [hp.2, hn])]
 
 /-- Day of the calendar to day number and back. -/
-theorem civil_day_civil (c : calendar.Civil) (h : (civil c).Valid) :
-    ∃ day, calendar.day_of_civil c = ok (some day) ∧ calendar.civil_of_day day = ok c := by
+theorem civil_day_civil (c : math.calendar.Civil) (h : (civil c).Valid) :
+    ∃ day, math.calendar.day_of_civil c = ok (some day) ∧ math.calendar.civil_of_day day = ok c := by
   obtain ⟨r, hr, hp⟩ := spec_imp_exists (day_of_civil_spec c)
   cases r with
   | none => exact absurd h hp

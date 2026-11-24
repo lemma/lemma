@@ -10,7 +10,7 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Proofs
 
-open answers programs planning sweeps Specification
+open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout evaluation.change_points Specification
 
 /-! ## Entries of two answers -/
 
@@ -22,7 +22,7 @@ section
 
 variable {p : Program} {request : Request} {A A' : Answer} {os os' : alloc.vec.Vec Usize}
 
-theorem entry_agrees (hp : ∀ site, failing p site = none)
+theorem entry_agrees (hp : Premises p)
     (h : Good p request { A with outlets := os }) (h' : Good p request { A' with outlets := os' })
     {e e' : Entry} (he : e ∈ A.entries.val) (he' : e' ∈ A'.entries.val)
     (hs : SamePlace A.frames.val A'.frames.val e.place e'.place) : SameEntry A A' e e' := by
@@ -61,7 +61,7 @@ theorem holds_agree {F F' : List Frame} {v v' : Val} {pl : Place} (h : Holds p F
       exact ⟨_, .field hd hf, rfl, hw⟩
 
 /-- A swept place of an answer is the same as one of every other answer of its request. -/
-theorem swept_left (hp : ∀ site, failing p site = none)
+theorem swept_left (hp : Premises p)
     (h : Good p request { A with outlets := os }) (h' : Good p request { A' with outlets := os' })
     (hs : IsSwept p A) (hs' : IsSwept p A') {k : Nat} {n : Usize} {e : Entry}
     (hk : A.outlets.val[k]? = some n) (he : A.entries.val[n.val]? = some e) :
@@ -90,7 +90,7 @@ theorem swept_left (hp : ∀ site, failing p site = none)
 
 /-- The swept places are determined: two answers for the swept places of one program and one
 request have the same swept entries. -/
-theorem swept_agree (hp : ∀ site, failing p site = none)
+theorem swept_agree (hp : Premises p)
     (h : Good p request { A with outlets := os }) (h' : Good p request { A' with outlets := os' })
     (hs : IsSwept p A) (hs' : IsSwept p A') : SameSwept A A' := by
   refine ⟨fun n e he => ?_, fun n' e' he' => ?_⟩
@@ -106,18 +106,19 @@ end
 
 section
 
-variable {p : Program} {limits : Limits} {plan : Plan} {request : Request}
+variable {p : Program} {rk : Ranking} {limits : Limits} {plan : Plan} {request : Request}
 
 /-- 7.2: a request is accepted at every instant when it is at one. -/
-theorem intake_atInstant (h : planning.plan p limits = ok (.Accepted plan))
-    (hi : intake.intake plan request = ok .Accepted) {s : calendar.Date}
-    (hs : Calendar.ValidDate s) : intake.intake plan (atInstant request s) = ok .Accepted := by
+theorem intake_atInstant (h : planning.plan p rk limits = ok (.Accepted plan))
+    (hi : evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩)) {s : math.calendar.Date}
+    (hs : Calendar.ValidDate s) : evaluation.intake.intake plan (atInstant request s) =
+      ok (.Accepted ⟨plan, atInstant request s⟩) := by
   have hw : WellFormed p limits request := by
-    rcases intake_law p limits plan request h with ⟨hw, -⟩ | ⟨-, f, hf⟩
+    rcases intake_law p rk limits plan request h with ⟨hw, -⟩ | ⟨-, f, hf⟩
     · exact hw
     · rw [hi] at hf
       simp at hf
-  rcases intake_law p limits plan (atInstant request s) h with ⟨-, ha⟩ | ⟨hn, -⟩
+  rcases intake_law p rk limits plan (atInstant request s) h with ⟨-, ha⟩ | ⟨hn, -⟩
   · exact ha
   · exact absurd ⟨hs, hw.2⟩ hn
 
@@ -126,9 +127,9 @@ end
 /-! ## Segments -/
 
 /-- What is known of a segment of a period, and of the boundary after it. -/
-structure Between (p : Program) (request : Request) (upTo : calendar.Date)
-    (segments : List Segment) (last : Option calendar.Date) (i : Nat) (g : Segment) (ds : List Dep)
-    (next : Option calendar.Date) : Prop where
+structure Between (p : Program) (request : Request) (upTo : math.calendar.Date)
+    (segments : List Segment) (last : Option math.calendar.Date) (i : Nat) (g : Segment) (ds : List Dep)
+    (next : Option math.calendar.Date) : Prop where
   sweep : IsSweep p (atInstant request g.from) g.answer
   deps : AreDeps p g.answer.entries.val ds
   noClock : NoClock g.answer ds
@@ -141,13 +142,13 @@ structure Between (p : Program) (request : Request) (upTo : calendar.Date)
     i + 1 = segments.length ∧
       (last = some d ∨ last = none ∧ Calendar.instant upTo ≤ Calendar.instant d)
 
-theorem offsetOf_eq {a b : calendar.Date} (h : Calendar.offset a = Calendar.offset b) :
+theorem offsetOf_eq {a b : math.calendar.Date} (h : Calendar.offset a = Calendar.offset b) :
     offsetOf a = offsetOf b := by
   cases a <;> cases b <;> exact IScalar.eq_of_val_eq h
 
-theorem chain_between {p : Program} {request : Request} {upTo : calendar.Date}
+theorem chain_between {p : Program} {request : Request} {upTo : math.calendar.Date}
     (hv : Calendar.ValidDate request.instant) {segments : List Segment}
-    {last : Option calendar.Date} (h : Chain p request upTo segments last) :
+    {last : Option math.calendar.Date} (h : Chain p request upTo segments last) :
     (∀ s, last = some s → Calendar.ValidDate s ∧ offsetOf s = offsetOf request.instant) ∧
     ∀ (i : Nat) g, segments[i]? = some g →
       ∃ ds next, Between p request upTo segments last i g ds next := by
@@ -190,13 +191,13 @@ theorem chain_between {p : Program} {request : Request} {upTo : calendar.Date}
 
 section
 
-variable {p : Program} {limits : Limits} {plan : Plan} {request : Request} {upTo : calendar.Date}
-  {segments : alloc.vec.Vec Segment} {i : Nat} {g : Segment} {s : calendar.Date}
+variable {p : Program} {rk : Ranking} {limits : Limits} {plan : Plan} {request : Request} {upTo : math.calendar.Date}
+  {segments : alloc.vec.Vec Segment} {i : Nat} {g : Segment} {s : math.calendar.Date}
 
 /-- An answer at the other instant with the swept entries of the segment. -/
-theorem moved_segment (h : planning.plan p limits = ok (.Accepted plan))
-    (hi : intake.intake plan request = ok .Accepted)
-    (hc : sweeps.change_points plan request upTo = ok (.Segments segments))
+theorem moved_segment (h : planning.plan p rk limits = ok (.Accepted plan))
+    (hi : evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩))
+    (hc : evaluation.change_points.change_points ⟨plan, request⟩ upTo = ok (.Segments segments))
     (hg : segments.val[i]? = some g) (hs : Calendar.ValidDate s)
     (ho : offsetOf s = offsetOf request.instant)
     (hle : Calendar.instant g.from ≤ Calendar.instant s)
@@ -206,7 +207,7 @@ theorem moved_segment (h : planning.plan p limits = ok (.Accepted plan))
       ∀ n ∈ A.outlets.val, (A.entries.val[n.val]?).map (fun e => (e.place, e.analysis)) =
         (g.answer.entries.val[n.val]?).map fun e => (e.place, e.analysis) := by
   have hcp : IsChangePoints p limits request upTo (.Segments segments) := by
-    obtain ⟨r, hr, hcr⟩ := sweep_law p limits plan request upTo h hi
+    obtain ⟨r, hr, hcr⟩ := sweep_law p rk limits plan request upTo h hi
     rw [hc] at hr
     obtain rfl : ChangePoints.Segments segments = r := by simpa using hr
     exact hcr
@@ -255,14 +256,14 @@ theorem moved_segment (h : planning.plan p limits = ok (.Accepted plan))
 
 /-- 12, theorem 8: between two change points, a sweep has the swept entries of the segment: at the
 same places, with the same outcomes and the same open and asked keys. -/
-theorem nothing_changes_between (h : planning.plan p limits = ok (.Accepted plan))
-    (hi : intake.intake plan request = ok .Accepted)
-    (hc : sweeps.change_points plan request upTo = ok (.Segments segments))
+theorem nothing_changes_between (h : planning.plan p rk limits = ok (.Accepted plan))
+    (hi : evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩))
+    (hc : evaluation.change_points.change_points ⟨plan, request⟩ upTo = ok (.Segments segments))
     (hg : segments.val[i]? = some g) (hs : Calendar.ValidDate s)
     (ho : offsetOf s = offsetOf request.instant)
     (hle : Calendar.instant g.from ≤ Calendar.instant s)
     (hlt : Calendar.instant s < Calendar.instant (segmentEnd segments.val upTo i)) :
-    ∃ a, sweeps.sweep plan (atInstant request s) = ok a ∧ SameSwept g.answer a := by
+    ∃ a, evaluation.change_points.sweep plan (atInstant request s) = ok a ∧ SameSwept g.answer a := by
   obtain ⟨A, os, hgood, hswept, hframes, houtlets, hsame⟩ := moved_segment h hi hc hg hs ho hle hlt
   have hi' := intake_atInstant h hi hs
   obtain ⟨a, ha, hsw, -⟩ := sweep_exists h hi'
@@ -292,14 +293,14 @@ theorem nothing_changes_between (h : planning.plan p limits = ok (.Accepted plan
 
 /-- 12, theorem 8, for the results: between two change points, an evaluation gives every result the
 outcome and the open and asked keys that it has in the segment. -/
-theorem results_between (h : planning.plan p limits = ok (.Accepted plan))
-    (hi : intake.intake plan request = ok .Accepted)
-    (hc : sweeps.change_points plan request upTo = ok (.Segments segments))
+theorem results_between (h : planning.plan p rk limits = ok (.Accepted plan))
+    (hi : evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩))
+    (hc : evaluation.change_points.change_points ⟨plan, request⟩ upTo = ok (.Segments segments))
     (hg : segments.val[i]? = some g) (hs : Calendar.ValidDate s)
     (ho : offsetOf s = offsetOf request.instant)
     (hle : Calendar.instant g.from ≤ Calendar.instant s)
     (hlt : Calendar.instant s < Calendar.instant (segmentEnd segments.val upTo i)) :
-    ∃ a, evaluation.eval plan (atInstant request s) = ok a ∧
+    ∃ a, evaluation.eval ⟨plan, atInstant request s⟩ = ok a ∧
       ∀ d, p.definitions.val[p.root.val]? = some d →
         a.outlets.val.length = d.outlets.val.length ∧
         ∀ (k : Nat) (o : Outlet), d.outlets.val[k]? = some o → ∃ n e m e',
@@ -308,7 +309,7 @@ theorem results_between (h : planning.plan p limits = ok (.Accepted plan))
           SameEntry g.answer a e e' := by
   obtain ⟨A, os, hgood, hswept, hframes, houtlets, hsame⟩ := moved_segment h hi hc hg hs ho hle hlt
   have hi' := intake_atInstant h hi hs
-  obtain ⟨a, ha, hanswer, -⟩ := eval_law p limits plan (atInstant request s) h hi'
+  obtain ⟨a, ha, hanswer, -⟩ := eval_law p rk limits plan (atInstant request s) h hi'
   have hof := eval_answer h hi' ha
   refine ⟨a, ha, fun d hd => ⟨(hanswer.outlets d hd).1, fun k o hk => ?_⟩⟩
   obtain ⟨m, hm, hmp⟩ := (hanswer.outlets d hd).2 k o hk

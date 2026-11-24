@@ -1,12 +1,12 @@
 import Proofs.Folds
 
-/-! Measures (`core/src/measures.rs`). -/
+/-! Measures (`core/src/evaluation/measures.rs`). -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-open answers programs Specification
+open evaluation.values evaluation.answer ir.program evaluation.request Specification
 
 /-! ## Units -/
 
@@ -90,68 +90,39 @@ theorem unit_at_spec {p : Program} {family : Usize} {f : Family}
   step as ⟨r, hr⟩
   rw [List.getElem?_eq_getElem hlt, hr]
 
-theorem is_dynamic_spec {p : Program} {family : Usize} {f : Family}
-    (hf : p.families.val[family.val]? = some f) {u : Usize} (hu : unitOf p family u ≠ none) :
-    measures.is_dynamic f u ⦃ b => b = true ↔ IsDynamicUnit p family u ⦄ := by
-  unfold measures.is_dynamic
-  step with unit_at_spec hf hu as ⟨unit, hunit⟩
-  unfold IsDynamicUnit
-  cases hs : unit.scale with
-  | Literal q => simp [hunit, hs]
-  | Dynamic ds => simp [hunit, hs]
-
-theorem has_unit_spec (units : Slice Usize) (u : Usize) :
-    measures.has_unit units u ⦃ b => b = true ↔ u ∈ units.val ⦄ := by
-  unfold measures.has_unit measures.has_unit_loop
-  refine spec_mono (any_loop_spec (Slice.len units) (measures.is_at units u)
-    (P := fun i => ∃ h : i < units.val.length, units.val[i] = u) ?_
-    (measures.has_unit_loop.body units u) fun _ _ => rfl) fun b hb => ?_
-  · intro i hi
-    have hi' : i.val < units.val.length := by scalar_tac
-    unfold measures.is_at
-    step as ⟨j, hj⟩
-    simp [hj, hi']
-  · rw [hb]
-    constructor
-    · rintro ⟨i, -, h, rfl⟩; exact List.getElem_mem h
-    · intro hm
-      obtain ⟨i, h, rfl⟩ := List.getElem_of_mem hm
-      exact ⟨i, by simpa using h, h, rfl⟩
-
 theorem add_unit_spec {p : Program} {family : Usize} {f : Family}
     (hf : p.families.val[family.val]? = some f) (units : alloc.vec.Vec Usize) {u : Usize}
     (hu : unitOf p family u ≠ none) (hl : units.val.length < Usize.max) :
-    measures.add_unit f units u ⦃ r => r.val = addUnit p family units.val u ⦄ := by
-  unfold measures.add_unit
-  step with is_dynamic_spec hf hu as ⟨b, hb⟩
-  obtain ⟨unit, hunit⟩ := Option.ne_none_iff_exists'.mp hu
+    evaluation.measures.add_unit f units u ⦃ r => r.val = addUnit p family units.val u ⦄ := by
+  unfold evaluation.measures.add_unit
+  step with unit_at_spec hf hu as ⟨unit, hunit⟩
+  step with is_dynamic_spec as ⟨b, hb⟩
   unfold addUnit
-  unfold IsDynamicUnit at hb
-  rw [hunit] at hb ⊢
+  rw [hunit]
   cases hs : unit.scale with
   | Literal q =>
     have : ¬ b = true := by rw [hb]; simp [hs]
     rw [ite_eq_right this, spec_ok]
     simp only [hs]
   | Dynamic ds =>
-    have : b = true := by rw [hb]; exact ⟨unit, ds, rfl, hs⟩
+    have : b = true := by rw [hb]; exact ⟨ds, hs⟩
     rw [ite_eq_left this]
     simp only [hs]
-    step with has_unit_spec (alloc.vec.Vec.deref units) u as ⟨b1, hb1⟩
+    step with is_among_spec (alloc.vec.Vec.deref units) u as ⟨b1, hb1⟩
     rw [deref_val] at hb1
     split_ifs with h1 h2 h2
     · rw [spec_ok]
     · exact absurd (hb1.mp h1) h2
     · exact absurd (hb1.mpr h2) h1
-    · unfold measures.with_unit
+    · unfold vectors.pushed
       step as ⟨r, hr⟩
       exact hr
 
 /-- The unit, when it is dynamic. -/
 theorem unit_alone_spec {p : Program} {family : Usize} {f : Family}
     (hf : p.families.val[family.val]? = some f) {u : Usize} (hu : unitOf p family u ≠ none) :
-    measures.unit_alone f u ⦃ r => r.val = dynamicUnits p family [u] ⦄ := by
-  unfold measures.unit_alone
+    evaluation.measures.unit_alone f u ⦃ r => r.val = dynamicUnits p family [u] ⦄ := by
+  unfold evaluation.measures.unit_alone
   refine spec_mono (add_unit_spec hf _ hu (by simp; scalar_tac)) fun r hr => ?_
   rw [hr]
   rfl
@@ -162,9 +133,9 @@ theorem givenUnits_list (is : alloc.vec.Vec GivenItem) :
 theorem add_end_unit_spec {p : Program} {family : Usize} {f : Family}
     (hf : p.families.val[family.val]? = some f) (units : alloc.vec.Vec Usize) (e : GivenEnd)
     (hu : ∀ u ∈ endUnits e, unitOf p family u ≠ none) (hl : units.val.length < Usize.max) :
-    measures.add_end_unit f units e
+    evaluation.measures.add_end_unit f units e
       ⦃ r => r.val = (endUnits e).foldl (addUnit p family) units.val ⦄ := by
-  unfold measures.add_end_unit
+  unfold evaluation.measures.add_end_unit
   cases e with
   | Magnitude n u => exact add_unit_spec hf units (hu u (by simp [endUnits])) hl
   | _ => simp [endUnits]
@@ -186,9 +157,9 @@ theorem add_item_unit_spec {p : Program} {family : Usize} {f : Family}
     (hf : p.families.val[family.val]? = some f) (units : alloc.vec.Vec Usize) (i : GivenItem)
     (hu : ∀ u ∈ itemUnits i, unitOf p family u ≠ none)
     (hl : units.val.length + 1 < Usize.max) :
-    measures.add_item_unit f units i
+    evaluation.measures.add_item_unit f units i
       ⦃ r => r.val = (itemUnits i).foldl (addUnit p family) units.val ⦄ := by
-  unfold measures.add_item_unit
+  unfold evaluation.measures.add_item_unit
   cases i with
   | Magnitude n u => exact add_unit_spec hf units (hu u (by simp [itemUnits])) (by omega)
   | Range a b =>
@@ -226,8 +197,8 @@ theorem given_units_spec {p : Program} {family : Usize} {f : Family}
     (hf : p.families.val[family.val]? = some f) (g : Given)
     (hlen : ∀ is, g = .List is → 2 * is.val.length < Usize.max)
     (hu : ∀ u ∈ givenUnits g, unitOf p family u ≠ none) :
-    measures.given_units f g ⦃ r => r.val = dynamicUnits p family (givenUnits g) ⦄ := by
-  unfold measures.given_units
+    evaluation.measures.given_units f g ⦃ r => r.val = dynamicUnits p family (givenUnits g) ⦄ := by
+  unfold evaluation.measures.given_units
   cases g with
   | Rows ns => simp [givenUnits, dynamicUnits]
   | Item i =>
@@ -238,7 +209,7 @@ theorem given_units_spec {p : Program} {family : Usize} {f : Family}
     have hmax := hlen is rfl
     rw [givenUnits_list] at hu ⊢
     have hloop := build_loop_spec (Slice.len (alloc.vec.Vec.deref is))
-      (fun a i => measures.add_unit_at f a (alloc.vec.Vec.deref is) i)
+      (fun a i => evaluation.measures.add_unit_at f a (alloc.vec.Vec.deref is) i)
       (fun i a => a.val = dynamicUnits p family ((is.val.take i).flatMap itemUnits))
       (alloc.vec.Vec.new Usize) (by simp [dynamicUnits]) (by
         intro a i hi ha
@@ -249,7 +220,7 @@ theorem given_units_spec {p : Program} {family : Usize} {f : Family}
           have h2 := flatMap_itemUnits_length (is.val.take i.val)
           rw [List.length_take] at h2
           omega
-        unfold measures.add_unit_at
+        unfold evaluation.measures.add_unit_at
         step as ⟨g, hg⟩
         have hge : is.val[i.val]? = some g := by
           rw [List.getElem?_eq_getElem hi', hg]
@@ -259,8 +230,8 @@ theorem given_units_spec {p : Program} {family : Usize} {f : Family}
         · rw [hr, ha, take_next hge, List.flatMap_append, dynamicUnits_eq, dynamicUnits_eq,
             List.foldl_append]
           simp)
-      (fun a i => measures.list_units_loop.body f (alloc.vec.Vec.deref is) a i) (fun _ _ => rfl)
-    simp only [measures.list_units, measures.list_units_loop]
+      (fun a i => evaluation.measures.list_units_loop.body f (alloc.vec.Vec.deref is) a i) (fun _ _ => rfl)
+    simp only [evaluation.measures.list_units, evaluation.measures.list_units_loop]
     refine spec_mono hloop fun r hr => ?_
     rw [hr]
     simp
@@ -316,10 +287,10 @@ theorem scaleTerm_some {p : Program} {d family u t : Usize} (h : scaleTerm p d f
 theorem scale_term_spec {p : Program} {family : Usize} {f : Family}
     (hf : p.families.val[family.val]? = some f) {d u : Usize} (hu : IsDynamicUnit p family u)
     (hd : IsDeclared p family u d) :
-    measures.scale_term f d u ⦃ t => scaleTerm p d family u = some t ⦄ := by
+    evaluation.measures.scale_term f d u ⦃ t => scaleTerm p d family u = some t ⦄ := by
   obtain ⟨t, ht⟩ := scaleTerm_declared hu hd
   obtain ⟨unit, ds, hunit, hs⟩ := hu
-  unfold measures.scale_term
+  unfold evaluation.measures.scale_term
   step with unit_at_spec hf (u := u) (by rw [hunit]; simp) as ⟨r, hr⟩
   rw [hunit] at hr
   cases hr
@@ -337,14 +308,14 @@ theorem scale_term_spec {p : Program} {family : Usize} {f : Family}
 theorem scale_terms_spec {p : Program} {family : Usize} {f : Family}
     (hf : p.families.val[family.val]? = some f) (d : Usize) (units : Slice Usize)
     (hu : ∀ u ∈ units.val, IsDynamicUnit p family u ∧ IsDeclared p family u d) :
-    measures.scale_terms f d units ⦃ r =>
+    evaluation.measures.scale_terms f d units ⦃ r =>
       r.val.map some = units.val.map (scaleTerm p d family) ∧
       (∀ w, r.val.map (fun t => (⟨w, t⟩ : Place)) = scalePlaces p d family units.val w) ∧
       ∀ t ∈ r.val, ∃ u ∈ units.val, ∃ unit ds x, unitOf p family u = some unit ∧
         unit.scale = .Dynamic ds ∧ x ∈ ds.val ∧ x.definition = d ∧ x.term = t ⦄ := by
   have hmax : units.val.length ≤ Usize.max := units.property
   have hloop := build_loop_spec (Slice.len units)
-    (fun a i => measures.add_term f d units a i)
+    (fun a i => evaluation.measures.add_term f d units a i)
     (fun i a => a.val.map some = (units.val.take i).map (scaleTerm p d family))
     (alloc.vec.Vec.new Usize) (by simp) (by
       intro a i hi ha
@@ -353,7 +324,7 @@ theorem scale_terms_spec {p : Program} {family : Usize} {f : Family}
         have := congrArg List.length ha
         simp only [List.length_map, List.length_take] at this
         omega
-      unfold measures.add_term measures.with_unit
+      unfold evaluation.measures.add_term vectors.pushed
       step as ⟨u, hue⟩
       have hg : units.val[i.val]? = some u := by rw [List.getElem?_eq_getElem hi', hue]
       obtain ⟨h1, h2⟩ := hu u (List.mem_of_getElem? hg)
@@ -361,8 +332,8 @@ theorem scale_terms_spec {p : Program} {family : Usize} {f : Family}
       step as ⟨r, hr⟩
       rw [hr, take_next hg, List.map_append, List.map_append, ha]
       simp [ht])
-    (fun a i => measures.scale_terms_loop.body f d units a i) (fun _ _ => rfl)
-  unfold measures.scale_terms measures.scale_terms_loop
+    (fun a i => evaluation.measures.scale_terms_loop.body f d units a i) (fun _ _ => rfl)
+  unfold evaluation.measures.scale_terms evaluation.measures.scale_terms_loop
   refine spec_mono hloop fun r hr => ?_
   have hr' : r.val.map some = units.val.map (scaleTerm p d family) := by
     rw [hr]
@@ -385,7 +356,7 @@ theorem scale_terms_spec {p : Program} {family : Usize} {f : Family}
 /-! ## Scales (7.11) -/
 
 /-- The scales that are read of a family: a number within the limit for every unit. -/
-structure ScalesOk (p : Program) (family : Usize) (s : measures.Scales) : Prop where
+structure ScalesOk (p : Program) (family : Usize) (s : evaluation.measures.Scales) : Prop where
   families : s.families.val = p.families.val
   ofFamily : s.family = family
   typed : ∀ f, p.families.val[family.val]? = some f → FamilyTyped p f
@@ -409,17 +380,17 @@ theorem scaleRead_literal {p : Program} {family u : Usize} (h : IsLiteralUnit p 
   exact ⟨unit, hunit, fun ds hd => by rw [hs] at hd; simp at hd⟩
 
 /-- The number that a value is. -/
-def numberOf : Value → Option rationals.Rational
+def numberOf : Value → Option math.rationals.Rational
   | .Item (.Number q) => some q
   | _ => none
 
-theorem number_of_spec {v : Value} {q : rationals.Rational} (h : v = .Item (.Number q)) :
-    measures.number_of v ⦃ r => r = q ⦄ := by
+theorem number_of_spec {v : Value} {q : math.rationals.Rational} (h : v = .Item (.Number q)) :
+    evaluation.measures.number_of v ⦃ r => r = q ⦄ := by
   subst h
-  simp [measures.number_of, rational_clone_eq]
+  simp [evaluation.measures.number_of, rational_clone_eq]
 
 /-- What is found for a unit among units with their scales. -/
-def valueFor (u : Usize) (x : Usize × Value) : Option rationals.Rational :=
+def valueFor (u : Usize) (x : Usize × Value) : Option math.rationals.Rational :=
   if x.1 = u then numberOf x.2 else none
 
 theorem valueFor_found {units : List Usize} {values : List Value} {u : Usize}
@@ -454,15 +425,14 @@ theorem valueFor_found {units : List Usize} {values : List Value} {u : Usize}
 theorem find_value_spec (units : Slice Usize) (values : Slice Value) (u : Usize)
     (hl : values.val.length = units.val.length)
     (hn : ∀ v ∈ values.val, ∃ q, v = .Item (.Number q) ∧ Exact q) :
-    measures.find_value units values u
+    evaluation.measures.find_value units values u
       ⦃ r => r = (units.val.zip values.val).findSome? (valueFor u) ⦄ := by
-  unfold measures.find_value measures.find_value_loop
-  refine spec_mono (find_loop_spec (Slice.len units) (measures.value_at units values u)
-    (g := fun i => ((units.val.zip values.val)[i]?).bind (valueFor u)) (fun i hi => ?_)
-    (measures.find_value_loop.body units values u) fun _ _ => rfl) fun r hr => ?_
+  unfold evaluation.measures.find_value
+  refine spec_mono (find_loop_spec (Slice.len units) (evaluation.measures.value_at units values u)
+    (g := fun i => ((units.val.zip values.val)[i]?).bind (valueFor u)) (fun i hi => ?_)) fun r hr => ?_
   · have hi' : i.val < units.val.length := by scalar_tac
     have hi2 : i.val < values.val.length := by omega
-    unfold measures.value_at
+    unfold evaluation.measures.value_at
     step as ⟨x, hx⟩
     have hz : (units.val.zip values.val)[i.val]? =
         some (units.val[i.val], values.val[i.val]) := by
@@ -484,16 +454,16 @@ theorem find_value_spec (units : Slice Usize) (values : Slice Value) (u : Usize)
     rw [hr, hlen, findSome_range]
 
 /-- 7.11: the scale of a unit. -/
-theorem scale_of_spec {p : Program} {family : Usize} {s : measures.Scales}
+theorem scale_of_spec {p : Program} {family : Usize} {s : evaluation.measures.Scales}
     (hs : ScalesOk p family s) {u : Usize} (hu : ScaleRead p family s.units.val u) :
-    measures.scale_of s u ⦃ q => Exact q ∧
+    evaluation.measures.scale_of s u ⦃ q => Exact q ∧
       rational q = scaleOf p family s.units.val (s.values.val.map val) u ⦄ := by
   obtain ⟨unit, hunit, hd⟩ := hu
   obtain ⟨f, hf⟩ : ∃ f, p.families.val[family.val]? = some f := by
     cases hf : p.families.val[family.val]? with
     | none => simp [unitOf, hf] at hunit
     | some f => exact ⟨f, rfl⟩
-  unfold measures.scale_of measures.unit_scale
+  unfold evaluation.measures.scale_of evaluation.measures.unit_scale
   have hf' := hf
   rw [← hs.families, ← hs.ofFamily] at hf'
   obtain ⟨hfl, hfe⟩ := List.getElem?_eq_some_iff.mp hf'
@@ -524,12 +494,12 @@ theorem scale_of_spec {p : Program} {family : Usize} {s : measures.Scales}
 /-! ## Measures and magnitudes -/
 
 /-- An outcome that is a measure of a family and an owner, or any veto. -/
-def SizedOutcome (sized : measures.Sized) (o : Outcome) : Prop :=
+def SizedOutcome (sized : evaluation.measures.Sized) (o : Outcome) : Prop :=
   ∀ v, o = .Value v → ∃ m : Measure, v = .Item (.Measure m) ∧ m.family = sized.family ∧
     m.owner = sized.owner ∧ Exact m.magnitude
 
 theorem SizedOutcome.outcomeIs {p : Program} {frames : List Frame} {key : Key}
-    {sized : measures.Sized} {o : Outcome} {T : Ty} {m : MeasureType} (h : SizedOutcome sized o)
+    {sized : evaluation.measures.Sized} {o : Outcome} {T : Ty} {m : MeasureType} (h : SizedOutcome sized o)
     (hT : IsMeasure T m) (hf : sized.family = m.family)
     (ho : OwnerIs p frames m sized.owner) : OutcomeIs p frames key o T := by
   intro v hv
@@ -542,14 +512,14 @@ theorem wf_computation (U : Universe) (m : Message) :
 theorem wf_value (U : Universe) (v : Value) : WfOutcome U (.Value v) := fun ks h => by simp at h
 
 /-- 7.11: a number in a unit, for an owner. -/
-theorem in_unit_spec (U : Universe) {p : Program} {family : Usize} {s : measures.Scales}
-    (hs : ScalesOk p family s) (sized : measures.Sized) {n : rationals.Rational} (hn : Exact n)
+theorem in_unit_spec (U : Universe) {p : Program} {family : Usize} {s : evaluation.measures.Scales}
+    (hs : ScalesOk p family s) (sized : evaluation.measures.Sized) {n : math.rationals.Rational} (hn : Exact n)
     {u : Usize} (hu : ScaleRead p family s.units.val u) :
-    measures.in_unit s sized n u ⦃ o => WfOutcome U o ∧ SizedOutcome sized o ∧
+    evaluation.measures.in_unit s sized n u ⦃ o => WfOutcome U o ∧ SizedOutcome sized o ∧
       out o = inUnit sized.family sized.owner (rational n)
         (scaleOf p family s.units.val (s.values.val.map val) u) ⦄ := by
   classical
-  unfold measures.in_unit
+  unfold evaluation.measures.in_unit
   step with scale_of_spec hs hu as ⟨q, hq, hqv⟩
   rw [← hqv]
   have hq' := (exact_iff q).mp hq
@@ -559,14 +529,14 @@ theorem in_unit_spec (U : Universe) {p : Program} {family : Usize} {s : measures
   split_ifs with h
   · step with multiply_spec hn' hq' as ⟨e, he⟩
     rw [← rational_eq, ← rational_eq] at he
-    unfold measures.measured
+    unfold evaluation.measures.measured
     rw [inUnit, ite_eq_left (hb.mp h)]
     cases e with
     | Value r =>
       obtain ⟨hr, hv⟩ := he.operand
       have hfit : Fits (rational n * rational q) := fits_iff.mpr (hv ▸ hr.fits)
       rw [ite_eq_left hfit]
-      simp only [measures.measure, Std.bind_ok, spec_ok]
+      simp only [evaluation.measures.measure, Std.bind_ok, spec_ok]
       refine ⟨wf_value U _, fun v hv' => ?_, ?_⟩
       · cases hv'
         exact ⟨_, rfl, rfl, rfl, (exact_iff r).mpr hr⟩
@@ -574,31 +544,31 @@ theorem in_unit_spec (U : Universe) {p : Program} {family : Usize} {s : measures
     | TooLarge =>
       have hfit : ¬ Fits (rational n * rational q) := fun hx => he (fits_iff.mp hx)
       rw [ite_eq_right hfit]
-      simp only [primitives.veto, spec_ok]
+      simp only [evaluation.outcomes.veto, spec_ok]
       exact ⟨wf_computation U _, fun v hv => by simp at hv, rfl⟩
   · rw [inUnit, ite_eq_right fun hx => h (hb.mpr hx)]
-    simp only [primitives.veto, spec_ok]
+    simp only [evaluation.outcomes.veto, spec_ok]
     exact ⟨wf_computation U _, fun v hv => by simp at hv, rfl⟩
 
 /-- 7.11: a measure literal. -/
-theorem literal_quantity_spec (U : Universe) {p : Program} {s : measures.Scales} {q : Quantity}
+theorem literal_quantity_spec (U : Universe) {p : Program} {s : evaluation.measures.Scales} {q : Quantity}
     (hs : ScalesOk p q.family s) (hn : Exact q.number) (owner : Option Usize)
     (hu : ScaleRead p q.family s.units.val q.unit) :
-    measures.literal s q owner ⦃ o => WfOutcome U o ∧ SizedOutcome ⟨q.family, owner⟩ o ∧
+    evaluation.measures.literal s q owner ⦃ o => WfOutcome U o ∧ SizedOutcome ⟨q.family, owner⟩ o ∧
       out o = inUnit q.family owner (rational q.number)
         (scaleOf p q.family s.units.val (s.values.val.map val) q.unit) ⦄ := by
-  unfold measures.literal
+  unfold evaluation.measures.literal
   exact in_unit_spec U hs ⟨q.family, owner⟩ hn hu
 
 /-- 7.11: the magnitude of a measure in a unit. -/
-theorem magnitude_in_spec (U : Universe) {p : Program} {family : Usize} {s : measures.Scales}
-    (hs : ScalesOk p family s) {q : rationals.Rational} (hq : Exact q) {u : Usize}
+theorem magnitude_in_spec (U : Universe) {p : Program} {family : Usize} {s : evaluation.measures.Scales}
+    (hs : ScalesOk p family s) {q : math.rationals.Rational} (hq : Exact q) {u : Usize}
     (hu : ScaleRead p family s.units.val u) :
-    measures.magnitude_in s q u ⦃ o => WfOutcome U o ∧ OfKind o .Number ∧
+    evaluation.measures.magnitude_in s q u ⦃ o => WfOutcome U o ∧ OfKind o .Number ∧
       out o = magnitudeIn (rational q)
         (scaleOf p family s.units.val (s.values.val.map val) u) ⦄ := by
   classical
-  unfold measures.magnitude_in
+  unfold evaluation.measures.magnitude_in
   step with scale_of_spec hs hu as ⟨c, hc, hcv⟩
   rw [← hcv]
   have hc' := (exact_iff c).mp hc
@@ -610,7 +580,7 @@ theorem magnitude_in_spec (U : Universe) {p : Program} {family : Usize} {s : mea
     have hne : Rational.value c ≠ 0 := by rw [← rational_eq]; exact hpos.ne'
     step with divide_spec hq' hc' hne as ⟨e, he⟩
     rw [← rational_eq, ← rational_eq] at he
-    unfold measures.magnitude
+    unfold evaluation.measures.magnitude
     rw [magnitudeIn, ite_eq_left hpos]
     cases e with
     | Value r =>
@@ -625,21 +595,21 @@ theorem magnitude_in_spec (U : Universe) {p : Program} {family : Usize} {s : mea
     | TooLarge =>
       have hfit : ¬ Fits (rational q / rational c) := fun hx => he (fits_iff.mp hx)
       rw [ite_eq_right hfit]
-      simp only [primitives.veto, spec_ok]
+      simp only [evaluation.outcomes.veto, spec_ok]
       exact ⟨wf_computation U _, fun v hv => by simp at hv, rfl⟩
   · rw [magnitudeIn, ite_eq_right fun hx => h (hb.mpr hx)]
-    simp only [primitives.veto, spec_ok]
+    simp only [evaluation.outcomes.veto, spec_ok]
     exact ⟨wf_computation U _, fun v hv => by simp at hv, rfl⟩
 
 /-! ## Request values (7.8) -/
 
 /-- How a request value is read, with scales that are read. -/
-noncomputable def readerOf (p : Program) (s : measures.Scales) (r : measures.Reader) : Reader :=
+noncomputable def readerOf (p : Program) (s : evaluation.measures.Scales) (r : evaluation.measures.Reader) : Reader :=
   ⟨r.sized.family, r.sized.owner, scaleOf p s.family s.units.val (s.values.val.map val), r.offset⟩
 
 /-- What is known where a request value of a type is read: its measures are of the family and the
 owner, and the scales of their units are read. -/
-structure ReadsAs (p : Program) (frames : List Frame) (s : measures.Scales) (r : measures.Reader)
+structure ReadsAs (p : Program) (frames : List Frame) (s : evaluation.measures.Scales) (r : evaluation.measures.Reader)
     (units : List Usize) (T : Base) : Prop where
   scales : ScalesOk p r.sized.family s
   offset : Calendar.ValidOffset r.offset.val
@@ -652,15 +622,15 @@ def ItemOutcome (p : Program) (frames : List Frame) (T : Base) (o : Outcome) : P
   ∀ v, o = .Value v → ∃ i, v = .Item i ∧ ∀ n, ItemIs p frames n i T
 
 theorem measures_item_spec {p : Program} {frames : List Frame} {T : Base} {i : Item}
-    (h : ∀ n, ItemIs p frames n i T) (U : Universe) : measures.item i
+    (h : ∀ n, ItemIs p frames n i T) (U : Universe) : evaluation.outcomes.item_outcome i
       ⦃ o => WfOutcome U o ∧ ItemOutcome p frames T o ∧ out o = .value (item i) ⦄ := by
-  unfold measures.item
+  unfold evaluation.outcomes.item_outcome
   rw [spec_ok]
   refine ⟨wf_value U _, fun v hv => ?_, rfl⟩
   cases hv
   exact ⟨i, rfl, h⟩
 
-theorem SizedOutcome.item {p : Program} {frames : List Frame} {sized : measures.Sized}
+theorem SizedOutcome.item {p : Program} {frames : List Frame} {sized : evaluation.measures.Sized}
     {o : Outcome} {m : MeasureType} (h : SizedOutcome sized o) (hf : m.family = sized.family)
     (ho : OwnerIs p frames m sized.owner) : ItemOutcome p frames (.Measure m) o := by
   intro v hv
@@ -668,12 +638,12 @@ theorem SizedOutcome.item {p : Program} {frames : List Frame} {sized : measures.
   exact ⟨_, rfl, fun n => .measure (h1.trans hf.symm) h3 (by rw [h2]; exact ho)⟩
 
 /-- 7.8: an end of a request range. -/
-theorem given_end_spec (U : Universe) {p : Program} {frames : List Frame} {s : measures.Scales}
-    {r : measures.Reader} {e : GivenEnd} {x : EndType}
+theorem given_end_spec (U : Universe) {p : Program} {frames : List Frame} {s : evaluation.measures.Scales}
+    {r : evaluation.measures.Reader} {e : GivenEnd} {x : EndType}
     (h : ReadsAs p frames s r (endUnits e) (.Range x)) (he : EndShape p e x) :
-    measures.given_end s r e ⦃ o => WfOutcome U o ∧ ItemOutcome p frames (endBase x) o ∧
+    evaluation.measures.given_end s r e ⦃ o => WfOutcome U o ∧ ItemOutcome p frames (endBase x) o ∧
       out o = givenEnd (readerOf p s r) e ⦄ := by
-  unfold measures.given_end
+  unfold evaluation.measures.given_end
   cases he with
   | number hx =>
     simp only [rational_clone_eq, Std.bind_ok]
@@ -700,7 +670,7 @@ theorem given_end_spec (U : Universe) {p : Program} {frames : List Frame} {s : m
 theorem range_items_spec {p : Program} {frames : List Frame} {a b : Item} {x : EndType}
     (ha : ∀ n, ItemIs p frames n a (endBase x)) (hb : ∀ n, ItemIs p frames n b (endBase x))
     (U : Universe) :
-    primitives.range_of a b ⦃ r => WfOutcome U r ∧ ItemOutcome p frames (.Range x) r ∧
+    evaluation.primitives.range_of a b ⦃ r => WfOutcome U r ∧ ItemOutcome p frames (.Range x) r ∧
       out r = rangeOut (.value (item a)) (.value (item b)) ⦄ := by
   refine spec_mono (range_of_spec ((ha 0).comparable (hb 0))) ?_
   rintro r ⟨o', ho', hr⟩
@@ -720,9 +690,9 @@ theorem range_items_spec {p : Program} {frames : List Frame} {a b : Item} {x : E
 theorem given_range_spec {U : Universe} {p : Program} {frames : List Frame} {a b : Outcome}
     {x : EndType} (ha : WfOutcome U a ∧ ItemOutcome p frames (endBase x) a)
     (hb : WfOutcome U b ∧ ItemOutcome p frames (endBase x) b) :
-    measures.given_range a b ⦃ r => WfOutcome U r ∧ ItemOutcome p frames (.Range x) r ∧
+    evaluation.measures.given_range a b ⦃ r => WfOutcome U r ∧ ItemOutcome p frames (.Range x) r ∧
       out r = rangeOut (out a) (out b) ⦄ := by
-  unfold measures.given_range measures.range_to
+  unfold evaluation.measures.given_range evaluation.measures.range_to
   cases a with
   | Veto r =>
     simp only [spec_ok]
@@ -738,12 +708,12 @@ theorem given_range_spec {U : Universe} {p : Program} {frames : List Frame} {a b
       exact range_items_spec hi hj U
 
 /-- 7.8: a request value that is no list. -/
-theorem given_outcome_spec (U : Universe) {p : Program} {frames : List Frame} {s : measures.Scales}
-    {r : measures.Reader} {i : GivenItem} {T : Base}
+theorem given_outcome_spec (U : Universe) {p : Program} {frames : List Frame} {s : evaluation.measures.Scales}
+    {r : evaluation.measures.Reader} {i : GivenItem} {T : Base}
     (h : ReadsAs p frames s r (itemUnits i) T) (hi : ItemShape p i T) :
-    measures.given_outcome s r i ⦃ o => WfOutcome U o ∧ ItemOutcome p frames T o ∧
+    evaluation.measures.given_outcome s r i ⦃ o => WfOutcome U o ∧ ItemOutcome p frames T o ∧
       out o = givenItem (readerOf p s r) i ⦄ := by
-  unfold measures.given_outcome
+  unfold evaluation.measures.given_outcome
   cases hi with
   | boolean hk => exact measures_item_spec (fun n => .boolean hk) U
   | number hk hx =>
@@ -795,19 +765,19 @@ theorem listOut_veto {outs : List Out} {r : Why} (h : outs.findSome? vetoOf = so
 
 /-- The elements of a request list so far, or the first veto. -/
 def ReadsTo (U : Universe) (p : Program) (frames : List Frame) (T : Base) (outs : List Out) :
-    measures.Reading → Prop
+    evaluation.measures.Reading → Prop
   | .Veto r => WfOutcome U (.Veto r) ∧ outs.findSome? vetoOf = some (why r)
   | .Elements es => ∃ is : List Item, es.val = is.map .Ready ∧
       outs = (is.map item).map Out.value ∧ ∀ i ∈ is, ∀ n, ItemIs p frames n i T
 
 theorem add_given_value_spec (U : Universe) {p : Program} {frames : List Frame}
-    {s : measures.Scales} {r : measures.Reader} {T : Base} (items : Slice GivenItem)
-    {reading : measures.Reading} {i : Usize} {g : GivenItem} (hg : items.val[i.val]? = some g)
+    {s : evaluation.measures.Scales} {r : evaluation.measures.Reader} {T : Base} (items : Slice GivenItem)
+    {reading : evaluation.measures.Reading} {i : Usize} {g : GivenItem} (hg : items.val[i.val]? = some g)
     (hr : ReadsAs p frames s r (itemUnits g) T) (hi : ItemShape p g T)
     {outs : List Out} (h : ReadsTo U p frames T outs reading) (hl : outs.length < Usize.max) :
-    measures.add_given s r items reading i ⦃ q =>
+    evaluation.measures.add_given s r items reading i ⦃ q =>
       ReadsTo U p frames T (outs ++ [givenItem (readerOf p s r) g]) q ⦄ := by
-  unfold measures.add_given
+  unfold evaluation.measures.add_given
   cases reading with
   | Veto r =>
     rw [spec_ok]
@@ -823,7 +793,7 @@ theorem add_given_value_spec (U : Universe) {p : Program} {frames : List Frame}
     subst this
     step with given_outcome_spec U hr hi as ⟨o, ho1, ho2, ho3⟩
     rw [← ho3]
-    unfold measures.add_outcome
+    unfold evaluation.measures.add_outcome
     cases o with
     | Veto r =>
       rw [spec_ok]
@@ -841,7 +811,7 @@ theorem add_given_value_spec (U : Universe) {p : Program} {frames : List Frame}
         rw [h2] at hl
         rw [h1]
         simpa using hl
-      simp only [measures.with_element]
+      simp only [evaluation.measures.with_element]
       step as ⟨es', hes'⟩
       refine ⟨is ++ [m], ?_, ?_, ?_⟩
       · rw [hes', h1, List.map_append]
@@ -856,12 +826,12 @@ theorem add_given_value_spec (U : Universe) {p : Program} {frames : List Frame}
 
 /-- 7.8: a request value of a type, but for rows. -/
 theorem given_value_spec (U : Universe) {p : Program} {frames : List Frame} {key : Key}
-    {s : measures.Scales} {r : measures.Reader} {g : Given} {T : Ty}
+    {s : evaluation.measures.Scales} {r : evaluation.measures.Reader} {g : Given} {T : Ty}
     (h : ReadsAs p frames s r (givenUnits g) T.base) (hg : Shape p g T)
     (hrows : ∀ ns, g ≠ .Rows ns) :
-    measures.given s r g ⦃ o => WfOutcome U o ∧ OutcomeIs p frames key o T ∧
+    evaluation.measures.given s r g ⦃ o => WfOutcome U o ∧ OutcomeIs p frames key o T ∧
       out o = givenOut (readerOf p s r) g ⦄ := by
-  unfold measures.given
+  unfold evaluation.measures.given
   cases hg with
   | rows => exact absurd rfl (hrows _)
   | @item i T hl hi =>
@@ -871,7 +841,7 @@ theorem given_value_spec (U : Universe) {p : Program} {frames : List Frame} {key
   | @list is T hl hrow hinst hlen hi =>
     have hmax : is.val.length ≤ Usize.max := is.property
     have hloop := build_loop_spec (Slice.len (alloc.vec.Vec.deref is))
-      (fun a i => measures.add_given s r (alloc.vec.Vec.deref is) a i)
+      (fun a i => evaluation.measures.add_given s r (alloc.vec.Vec.deref is) a i)
       (fun i a => ReadsTo U p frames T.base
         ((is.val.take i).map (givenItem (readerOf p s r))) a)
       (.Elements (alloc.vec.Vec.new Element)) ⟨[], by simp, by simp, by simp⟩ (by
@@ -889,9 +859,9 @@ theorem given_value_spec (U : Universe) {p : Program} {frames : List Frame} {key
         refine spec_mono hstep fun q hq => ?_
         rw [take_next hge, List.map_append]
         exact hq)
-      (fun a i => measures.read_list_loop.body s.families s.family s.units s.values r
+      (fun a i => evaluation.measures.read_list_loop.body s.families s.family s.units s.values r
         (alloc.vec.Vec.deref is) a i) (fun _ _ => rfl)
-    simp only [measures.given_list, measures.read_list, measures.read_list_loop]
+    simp only [evaluation.measures.given_list, evaluation.measures.read_list, evaluation.measures.read_list_loop]
     step with hloop as ⟨q, hq⟩
     have hq' : ReadsTo U p frames T.base (is.val.map (givenItem (readerOf p s r))) q := by
       simpa using hq
@@ -993,10 +963,10 @@ theorem shape_measure {p : Program} {g : Given} {T : Ty} {m : MeasureType} (h : 
 /-! ## Primitives whose result is a measure (7.11) -/
 
 /-- A number as a measure. -/
-theorem sized_outcome_spec (sized : measures.Sized) {o : Outcome} (hk : OfKind o .Number) :
-    measures.sized_outcome sized o ⦃ r => (∀ U, WfOutcome U o → WfOutcome U r) ∧
+theorem sized_outcome_spec (sized : evaluation.measures.Sized) {o : Outcome} (hk : OfKind o .Number) :
+    evaluation.measures.sized_outcome sized o ⦃ r => (∀ U, WfOutcome U o → WfOutcome U r) ∧
       SizedOutcome sized r ∧ out r = measured sized.family sized.owner (out o) ⦄ := by
-  unfold measures.sized_outcome
+  unfold evaluation.measures.sized_outcome
   cases o with
   | Veto r =>
     rw [spec_ok]
@@ -1005,7 +975,7 @@ theorem sized_outcome_spec (sized : measures.Sized) {o : Outcome} (hk : OfKind o
     obtain ⟨i, rfl, hi⟩ := hk v rfl
     cases hi with
     | number hq =>
-      simp only [measures.measure, Std.bind_ok, spec_ok]
+      simp only [evaluation.measures.measure, Std.bind_ok, spec_ok]
       refine ⟨fun U _ => wf_value U _, fun v hv => ?_, rfl⟩
       cases hv
       exact ⟨_, rfl, rfl, rfl, hq⟩
@@ -1123,7 +1093,7 @@ theorem sized_base_spec (U : Universe) {p : Program} {frames : List Frame} {key 
     (ht : SizedTyped p op es sizing T) (vs : Slice Value)
     (hv : List.Forall₂ (fun e v => ∃ node, p.terms.val[e.val]? = some node ∧
       ValueIs p frames key v node.ty) es vs.val) :
-    measures.apply_bases op vs ⦃ o => WfOutcome U o ∧ OfKind o .Number ∧
+    evaluation.measures.apply_bases op vs ⦃ o => WfOutcome U o ∧ OfKind o .Number ∧
       out o = Specification.applyBases op (vs.val.map val) ⦄ := by
   rcases SizedTyped.row ht with ⟨ks, hks, hrow⟩ | ⟨hop, e, rfl, n, x, hn, hx, rfl⟩
   · exact apply_bases_spec U op vs (bases_of_kinds hks hv) hrow
@@ -1147,14 +1117,14 @@ theorem apply_sized_spec (U : Universe) {p : Program} {frames : List Frame} {key
     (vs : Slice Value)
     (hv : List.Forall₂ (fun e v => ∃ node, p.terms.val[e.val]? = some node ∧
       ValueIs p frames key v node.ty) es vs.val) :
-    measures.apply_sized op sizing owner vs ⦃ o => WfOutcome U o ∧ OutcomeIs p frames key o T ∧
+    evaluation.measures.apply_sized op sizing owner vs ⦃ o => WfOutcome U o ∧ OutcomeIs p frames key o T ∧
       out o = applySized op sizing owner (vs.val.map val) ⦄ := by
   have hbases := sized_base_spec U ht vs hv
   obtain ⟨m, hT, ht⟩ := ht
-  unfold measures.apply_sized
+  unfold evaluation.measures.apply_sized
   cases sizing with
   | Fresh family e =>
-    simp only [measures.result_sized, Std.bind_ok]
+    simp only [evaluation.measures.result_sized, Std.bind_ok]
     step with hbases as ⟨o, ho1, ho2, ho3⟩
     refine spec_mono (sized_outcome_spec ⟨family, owner⟩ ho2) ?_
     rintro r ⟨h1, h2, h3⟩
@@ -1171,16 +1141,16 @@ theorem apply_sized_spec (U : Universe) {p : Program} {frames : List Frame} {key
     rw [hn] at hn'
     cases hn'
     obtain ⟨x, rfl, hx1, hx2, hx3⟩ := hvt.measure_of ha
-    have hres : measures.result_sized (.Keep j) owner vs
+    have hres : evaluation.measures.result_sized (.Keep j) owner vs
         ⦃ r => r = ⟨x.family, x.owner⟩ ⦄ := by
       have hlt : j.val < vs.val.length := (List.getElem?_eq_some_iff.mp hvj).1
-      simp only [measures.result_sized]
+      simp only [evaluation.measures.result_sized]
       step as ⟨v, hve⟩
       have : v = .Item (.Measure x) := by
         rw [List.getElem?_eq_getElem hlt, ← hve] at hvj
         exact Option.some.inj hvj
       subst this
-      simp only [measures.family_of, measures.owner_of, Std.bind_ok, spec_ok]
+      simp only [evaluation.measures.family_of, evaluation.measures.owner_of, Std.bind_ok, spec_ok]
     step with hres as ⟨sized, hsized⟩
     subst hsized
     step with hbases as ⟨o, ho1, ho2, ho3⟩
@@ -1193,12 +1163,12 @@ theorem apply_sized_spec (U : Universe) {p : Program} {frames : List Frame} {key
 
 /-! ## `sum` of measures (7.10) -/
 
-theorem sum_sized_spec (U : Universe) (sized : measures.Sized) (values : Slice Value)
+theorem sum_sized_spec (U : Universe) (sized : evaluation.measures.Sized) (values : Slice Value)
     (hv : ∀ v ∈ values.val, ValueOfKind (baseValue v) .Number) :
-    evaluation.sum_sized sized values ⦃ o => WfOutcome U o ∧ SizedOutcome sized o ∧
+    evaluation.steps.sum_sized sized values ⦃ o => WfOutcome U o ∧ SizedOutcome sized o ∧
       out o = measured sized.family sized.owner
         (foldOut .Add (.number 0) ((values.val.map val).map Specification.base)) ⦄ := by
-  unfold evaluation.sum_sized
+  unfold evaluation.steps.sum_sized
   step with bases_spec values as ⟨b, hb⟩
   have hkinds : ∀ v ∈ (alloc.vec.Vec.deref b).val, ValueOfKind v (amountKind .Number) := by
     intro v hm
@@ -1228,9 +1198,9 @@ def SumGives (total : Total) (owner : Option Usize) (o : Outcome) : Prop :=
 /-- 7.10: `sum`, with its owner. -/
 theorem sum_of_spec (U : Universe) (total : Total) (owner : Option Usize) (values : Slice Value)
     (hv : ∀ v ∈ values.val, SumTakes total v) :
-    evaluation.sum_of total owner values ⦃ o => WfOutcome U o ∧ SumGives total owner o ∧
+    evaluation.steps.sum_of total owner values ⦃ o => WfOutcome U o ∧ SumGives total owner o ∧
       out o = sumOut total owner (values.val.map val) ⦄ := by
-  unfold evaluation.sum_of
+  unfold evaluation.steps.sum_of
   cases total with
   | Amount kind => exact sum_outcome_spec U kind values hv
   | Loose family => exact sum_sized_spec U ⟨family, owner⟩ values hv

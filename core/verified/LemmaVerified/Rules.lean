@@ -545,6 +545,10 @@ noncomputable def calendarOut (op : Operator) (d : calendar.Date) : Option Out :
   | .ToTime => some (toTime d)
   | _ => none
 
+/-- 3.1: the elements of a text are Unicode code points, which surrogates are not. -/
+def IsText (points : List U32) : Prop :=
+  ∀ c ∈ points, c.val < 0xD800 ∨ (0xDFFF < c.val ∧ c.val < 0x110000)
+
 /-- The operators on texts, dates, times and ranges (7.12, 8.2). -/
 noncomputable def applyDates : Operator → List Val → Option Out
   | .TextLength, [.text t] => some (.value (.number t.length))
@@ -1378,7 +1382,7 @@ def MeasureIn (p : Program) (scope : Usize) (m : MeasureType) : Prop :=
 only, and paths of the scope. -/
 def WellFormedType (p : Program) (scope : Usize) (T : Ty) : Prop :=
   match T.base with
-  | .Instance ds => ∀ d ∈ ds.val, d.val < p.definitions.val.length
+  | .Instance ds => ds.val ≠ [] ∧ ∀ d ∈ ds.val, d.val < p.definitions.val.length
   | .Row d' => definitionIn p scope = some d'
   | .Measure m => MeasureIn p scope m
   | .Range (.Measure m) => MeasureIn p scope m
@@ -1616,7 +1620,7 @@ def Ranked (p : Program) (node : Node) : Prop :=
   | .Given x => ∃ scope parameter, p.scopes.val[node.scope.val]? = some scope ∧
       scopeParameter p scope x = some parameter ∧
       (∀ o, parameter.owner = some o → IsBelow p o (levelOf node)) ∧
-      ∀ m, measureOf parameter.declared = some m →
+      ∀ m, measureOf parameter.declared = some m → IsBy m.owned →
         ∀ u ∈ m.units.val, UnitRanked p m.family u node.rank
   | .Quantity q => UnitRanked p q.family q.unit node.rank
   | .Magnitude m => UnitRanked p m.family m.unit node.rank
@@ -1758,8 +1762,9 @@ def NumericTerm (p : Program) (e : Usize) : Prop := HasKind p e .Number ∨ HasK
 def KeepTyped (p : Program) (op : Operator) (es : List Usize) (j : Usize) (m : MeasureType) :
     Prop :=
   m.owned ≠ .Several ∧ (∃ e, es[j.val]? = some e ∧ HasMeasure p e fun a => MeasureFits a m) ∧
-  ((OfFamily op es.length ∧ ∀ e ∈ es, HasMeasure p e fun a =>
-      UnitsFit a m ∧ (a.owned = .None ∨ OwnedFits a.owned m.owned)) ∨
+  ((OfFamily op es.length ∧ (j.val = 0 ∨ op ∈ [Operator.Add, .Subtract]) ∧
+      ∀ e ∈ es, HasMeasure p e fun a =>
+        UnitsFit a m ∧ (a.owned = .None ∨ OwnedFits a.owned m.owned) ∧ Meet p a m) ∨
    (∃ a b, es = [a, b] ∧ ((j.val = 0 ∧ op ∈ [Operator.Multiply, .Divide] ∧ NumericTerm p b) ∨
       (j.val = 1 ∧ op = .Multiply ∧ NumericTerm p a))))
 
@@ -1861,8 +1866,9 @@ def OperatorTyped (p : Program) (op : ListOperator) (list : Ty) (body : Usize) (
   | .Find y => HasType p y T ∧ HasKind p body .Boolean
   | .Junction _ => kindOfType T = some .Boolean ∧ HasKind p body .Boolean
   | .Sum (.Amount kind) => kindOfType T = some (amountKind kind) ∧ HasKind p body (amountKind kind)
-  | .Sum (.Loose family) => ∃ m, IsMeasure T m ∧ m.family = family ∧ m.owned = .Several ∧
-      HasMeasure p body fun a => UnitsFit a m
+  | .Sum (.Loose family) => ∃ m, IsMeasure T m ∧ m.family = family ∧
+      ((m.owned = .Several ∧ HasMeasure p body fun a => UnitsFit a m) ∨
+        (m.owned = .None ∧ HasMeasure p body fun a => MeasureFits a m))
   | .Sum (.Owned family o) => ∃ m, IsMeasure T m ∧ m.family = family ∧
       OriginOf p (some o) m.owned ∧ HasMeasure p body fun a => MeasureFits a m
   | .Product kind => kindOfType T = some (amountKind kind) ∧ HasKind p body (amountKind kind)
@@ -1923,7 +1929,7 @@ def Typed (p : Program) (node : Node) : Prop :=
   | .Magnitude x => kindOfType node.ty = some .Number ∧ HasMeasure p x.measure fun m =>
       m.family = x.family ∧ UnitOfType p m x.unit
   | .Sized op es sizing => SizedTyped p op es.val sizing node.ty
-  | .Text _ => kindOfType node.ty = some .Text
+  | .Text t => kindOfType node.ty = some .Text ∧ IsText t.val
   | .Date d => kindOfType node.ty = some .Date ∧ Proofs.Calendar.ValidDate d.date
   | .Time t => kindOfType node.ty = some .Time ∧ Proofs.Calendar.ValidTime t.time
   | .Instant => kindOfType node.ty = some .Date
@@ -2171,7 +2177,7 @@ inductive ItemShape (p : Program) : GivenItem → Base → Prop
   | number {r T} : baseKind T = some .Number → Exact r → ItemShape p (.Number r) T
   | ratio {r T} : baseKind T = some .Ratio → Exact r → ItemShape p (.Ratio r) T
   | magnitude {r u m} : Exact r → UnitOfType p m u → ItemShape p (.Magnitude r u) (.Measure m)
-  | text {t T} : baseKind T = some .Text → ItemShape p (.Text t) T
+  | text {t T} : baseKind T = some .Text → IsText t.val → ItemShape p (.Text t) T
   | date {d T} : baseKind T = some .Date → Proofs.Calendar.ValidDate d.date →
       ItemShape p (.Date d) T
   | time {t T} : baseKind T = some .Time → Proofs.Calendar.ValidTime t.time →

@@ -288,9 +288,11 @@ theorem base_has_shape_spec (p : Program) (g : GivenItem) (T : Base) :
     rw [hr]
     exact ⟨fun h => .ratio h.1 h.2, fun | .ratio h1 h2 => ⟨h1, h2⟩⟩
   | Text t =>
-    refine spec_mono (is_kind_spec T _) fun r hr => ?_
+    have h := is_text_spec (alloc.vec.Vec.deref t)
+    rw [deref_val] at h
+    refine spec_mono (and_spec (is_kind_spec T _) fun _ => h) fun r hr => ?_
     rw [hr]
-    exact ⟨.text, fun | .text h => h⟩
+    exact ⟨fun h => .text h.1 h.2, fun | .text h1 h2 => ⟨h1, h2⟩⟩
   | Date d =>
     refine spec_mono (and_spec (is_kind_spec T _) fun _ =>
       Calendar.is_valid_date_spec d.date) fun r hr => ?_

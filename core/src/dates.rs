@@ -45,6 +45,26 @@ pub fn placed_time(written: WrittenTime, offset: i64) -> Time {
 
 // Texts
 
+/// 3.1: a Unicode code point that a text can have.
+fn is_code_point(point: u32) -> bool {
+    point < 0xD800 || (point > 0xDFFF && point < 0x11_0000)
+}
+
+fn is_code_point_at(text: &[u32], i: usize) -> bool {
+    is_code_point(text[i])
+}
+
+/// 3.1: the elements of a text are code points.
+pub fn is_text(text: &[u32]) -> bool {
+    let mut all = true;
+    let mut i = 0;
+    while i < text.len() && all {
+        all = is_code_point_at(text, i);
+        i += 1;
+    }
+    all
+}
+
 /// `text_length`.
 pub fn text_length(text: &[u32]) -> Outcome {
     item(Item::Number(rationals::whole(

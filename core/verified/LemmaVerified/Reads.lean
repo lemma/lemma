@@ -248,7 +248,7 @@ theorem text_spec (h : At plan request owners pending t place frame node scope)
         evaluation.alone a) ⦃ r => StepOk plan request t place node state r ⦄ := by
   have hty := h.typed
   simp only [Typed, ht] at hty
-  obtain ⟨hl, hk⟩ := kind_list hty
+  obtain ⟨hl, hk⟩ := kind_list hty.1
   simp only [text_clone, Std.bind_ok]
   exact literal_spec _ (.item hl (.text hk)) fun α => by rw [ht]; exact ⟨rfl, rfl⟩
 

@@ -1,6 +1,7 @@
 //! The premises of terms (`CORE.md` 6.1 to 6.3), for one term.
 
 use crate::calendar::{is_valid_date, is_valid_time};
+use crate::dates::is_text;
 use crate::operators::{is_ordered, row, Kind};
 use crate::programs::{
     Amount, Application, Argument, Branch, Definition, Each, Family, FamilyKind, ListOperator,
@@ -929,7 +930,7 @@ fn type_units_ranked(program: &Program, m: &MeasureType, rank: usize) -> bool {
 fn base_ranked(program: &Program, ty: &Ty, rank: usize) -> bool {
     match base_measure(&ty.base) {
         None => true,
-        Some(m) => type_units_ranked(program, m, rank),
+        Some(m) => !is_by(&m.owned) || type_units_ranked(program, m, rank),
     }
 }
 
@@ -1821,7 +1822,9 @@ fn magnitude_typed(program: &Program, magnitude: Magnitude, ty: &Ty) -> bool {
 fn keeps(program: &Program, e: usize, m: &MeasureType) -> bool {
     match operand_measure(program, e) {
         None => false,
-        Some(a) => units_fit(a, m) && is_owned_as(&a.owned, &m.owned),
+        Some(a) => {
+            units_fit(a, m) && is_owned_as(&a.owned, &m.owned) && measures_meet(program, a, m)
+        }
     }
 }
 
@@ -1844,7 +1847,8 @@ fn keeps_at(program: &Program, operands: &[usize], m: &MeasureType, i: usize) ->
     keeps(program, operands[i], m)
 }
 
-/// Every operand is a measure of the type, or of its family and units with no owner.
+/// Every operand is a measure of the type, or of its family and units with no owner, and meets the
+/// type.
 fn all_keep(program: &Program, operands: &[usize], m: &MeasureType) -> bool {
     let mut all = true;
     let mut i = 0;
@@ -1898,7 +1902,9 @@ fn keep_typed(
     !is_several(&m.owned)
         && j < operands.len()
         && is_kept(program, operands[j], m)
-        && ((is_of_family(operator, operands.len()) && all_keep(program, operands, m))
+        && ((is_of_family(operator, operands.len())
+            && (j == 0 || is_additive(operator))
+            && all_keep(program, operands, m))
             || (j < 2 && scales_kept(program, operator, operands, j)))
 }
 
@@ -2008,7 +2014,10 @@ fn total_measure_typed(
 ) -> bool {
     m.family == family
         && match owner {
-            None => is_several(&m.owned) && units_kept(program, &[body], m, 0),
+            None => {
+                (is_several(&m.owned) && units_kept(program, &[body], m, 0))
+                    || (is_unowned(&m.owned) && is_kept(program, body, m))
+            }
             Some(e) => is_origin_of(program, e, &m.owned) && is_kept(program, body, m),
         }
 }
@@ -2160,7 +2169,7 @@ fn term_typed(program: &Program, node: &Node) -> bool {
         Term::Sized(operator, operands, sizing) => {
             sized_typed(program, *operator, operands, *sizing, &node.ty)
         }
-        Term::Text(_) => is(&node.ty, Kind::Text),
+        Term::Text(text) => is(&node.ty, Kind::Text) && is_text(text),
         Term::Date(d) => is(&node.ty, Kind::Date) && is_valid_date(d.date),
         Term::Time(t) => is(&node.ty, Kind::Time) && is_valid_time(t.time),
         Term::Instant => is(&node.ty, Kind::Date),

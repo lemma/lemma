@@ -6,6 +6,8 @@ import LemmaVerified.Constancy
 import LemmaVerified.Explanation
 import LemmaVerified.Irrational
 import LemmaVerified.Laws
+import LemmaVerified.OpenKeys
+import LemmaVerified.Owners
 import LemmaVerified.Provenance
 import LemmaVerified.Required
 import LemmaVerified.SweepLaw
@@ -69,3 +71,17 @@ open Lemma
 #print axioms Proofs.EvalAnswer.stable
 #print axioms Proofs.EvalAnswer.required
 #print axioms Proofs.EvalAnswer.results_required
+#print axioms Proofs.EvalAnswer.keys
+#print axioms Proofs.EvalAnswer.open_required
+#print axioms Proofs.EvalAnswer.results_open
+#print axioms Proofs.EvalAnswer.one_family
+#print axioms Proofs.EvalAnswer.range_family
+#print axioms Proofs.EvalAnswer.unowned
+#print axioms Proofs.EvalAnswer.owned_by
+#print axioms Proofs.EvalAnswer.element_owned_by
+#print axioms Proofs.EvalAnswer.place_element_owned_by
+#print axioms Proofs.EvalAnswer.keep_owner
+#print axioms Proofs.EvalAnswer.quantity_scales
+#print axioms Proofs.EvalAnswer.magnitude_scales
+#print axioms Proofs.EvalAnswer.given_scales
+#print axioms Proofs.EvalAnswer.magnitude_found

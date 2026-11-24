@@ -79,7 +79,7 @@ Determinism: two answers for one request agree on every place they share, howeve
 | 1 | Decide where the code lives, delete the old basis | Done |
 | 2 | Settle the text of `CORE.md`: the list below, then the rules of slice 1 | Done |
 | 3 | Skeleton of slice 1, and its first translation | Done |
-| 4 | Laws of slice 1 (`core/verified/LemmaVerified/Rules.lean`) | Done |
+| 4 | Laws of slice 1 (`core/lean/Proofs/Rules.lean`) | Done |
 | 5 | Implement and prove slice 1 | Done |
 | 6 | Slices 2 to 8, each as steps 2 to 5 | Done |
 | 7 | The theorems over the whole | Done (`core/VERIFIED.md` names them) |
@@ -96,11 +96,11 @@ The front end (parser, elaborator, reading of requests and presentation of respo
 - The limit of 32,768 bits covers every number: a result vetoes, a literal is a planning error, a request number is a request error.
 - Offsets are whole minutes, less than 24 hours either way.
 - Approximate functions use at most 128 decimal places, and veto when that does not decide the result.
-- Section 13 names what is in `core/src` and `core/verified`.
+- Section 13 names what is in `core/src` and `core/lean`.
 
 ## Decided
 
-- The new code lives in `core/src`, which starts empty; the laws in `core/verified`. The old `core/src`, `compare/`, and the hand-written evaluator with its statements in `core/lean` are deleted. `core/lean` is removed: what was left of it is restated on the generated types. There are no size limits.
+- The new code lives in `core/src`, which starts empty; the laws in `core/lean`. The old `core/src`, `compare/`, and the hand-written evaluator with its statements in `core/lean` are deleted. `core/lean` is removed: what was left of it is restated on the generated types. There are no size limits.
 - `SUGAR.md`, its open findings and the row lowering wait for the front end. So does algebraic simplification: front end, proven separately, on data and across rules, with every domain check, veto and data dependency kept.
 - Precision: exact rationals with the limit of 32,768 bits; 28 decimal places for approximate functions. `text_length` counts Unicode code points.
 - Versions and types: `../lemma-wt/version-design.md`.

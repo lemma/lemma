@@ -51,11 +51,11 @@
               pkgs.beamPackages.hex
               pkgs.beamPackages.rebar3
               pkgs.python3
-              # Lean 4 and Lake for the verified core (core/verified). elan installs the
-              # version pinned in core/verified/lean-toolchain, as rustup does for
+              # Lean 4 and Lake for the verified core (core/lean). elan installs the
+              # version pinned in core/lean/lean-toolchain, as rustup does for
               # rust-toolchain.toml; Aeneas pins its Lean library to that version.
               pkgs.elan
-              # Charon (Rust to LLBC) and Aeneas (LLBC to Lean) for core/verified.
+              # Charon (Rust to LLBC) and Aeneas (LLBC to Lean) for core/lean.
               aeneas.packages.${system}.aeneas
               aeneas.packages.${system}.charon
               pkgs.git

@@ -1,8 +1,8 @@
 //! **`verified`:** the gate of `plan-core.md`.
 //!
 //! Charon extracts `core` (crate `lemma-core`) to LLBC under `target/verified`, Aeneas
-//! translates the LLBC to Lean in `core/verified/Generated`, and Lake builds the
-//! refinement proofs in `core/verified`. The gate fails when Charon or Aeneas reports an
+//! translates the LLBC to Lean in `core/lean/Generated`, and Lake builds the
+//! refinement proofs in `core/lean`. The gate fails when Charon or Aeneas reports an
 //! error or an unsupported item, when the translation contains `sorry` or an axiom, when
 //! a Lean file outside `Generated` warns, and when a proven theorem depends on an axiom
 //! beyond `propext`, `Classical.choice` and `Quot.sound`.
@@ -14,7 +14,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const VERIFIED_REL: &str = "core/verified";
+const LEAN_REL: &str = "core/lean";
 const GENERATED_DIR: &str = "Generated";
 /// The file Aeneas writes for crate `lemma_core`; any other file means unsupported items
 /// (Aeneas writes templates for external definitions it cannot translate).
@@ -28,11 +28,11 @@ const STANDARD_AXIOMS: &[&str] = &["propext", "Classical.choice", "Quot.sound"];
 pub fn run(workspace: &Path) -> Result<(), String> {
     let llbc = extract(workspace, CORE_REL, CORE_LLBC_REL)?;
 
-    let verified = workspace.join(VERIFIED_REL);
+    let verified = workspace.join(LEAN_REL);
     translate_llbc(
         workspace,
         &llbc,
-        VERIFIED_REL,
+        LEAN_REL,
         CORE_NAMESPACE,
         &["-warnings-as-errors", "-abort-on-error"],
     )?;
@@ -224,7 +224,7 @@ fn check_lean_output(output: &str) -> Result<(), String> {
     }
     if axiom_reports == 0 {
         return Err(
-            "lake build printed no `#print axioms` report (LemmaVerified/Axioms.lean)".to_string(),
+            "lake build printed no `#print axioms` report (Proofs/Axioms.lean)".to_string(),
         );
     }
     Ok(())
@@ -235,13 +235,13 @@ mod tests {
     use super::*;
 
     const AXIOMS_OK: &str =
-        "info: LemmaVerified/Axioms.lean:3:0: 'x' depends on axioms: [propext, Quot.sound]\n";
+        "info: Proofs/Axioms.lean:3:0: 'x' depends on axioms: [propext, Quot.sound]\n";
 
     #[test]
     fn generated_warnings_pass_and_others_fail() {
         let generated = format!("warning: Generated/LemmaCore.lean:5:0: unused\n{AXIOMS_OK}");
         assert_eq!(check_lean_output(&generated), Ok(()));
-        let ours = format!("warning: LemmaVerified/Analysis.lean:5:0: unused\n{AXIOMS_OK}");
+        let ours = format!("warning: Proofs/Analysis.lean:5:0: unused\n{AXIOMS_OK}");
         assert!(check_lean_output(&ours)
             .unwrap_err()
             .contains("warnings are errors"));

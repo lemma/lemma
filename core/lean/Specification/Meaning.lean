@@ -1,4 +1,5 @@
 module
+public import Mathlib.Algebra.Order.Ring.Rat
 public import Mathlib.Data.Rat.Lemmas
 public import Mathlib.Data.Set.Basic
 
@@ -9,7 +10,7 @@ the rules say which outcome a term has. They compute nothing.
 
 So far: booleans, numbers, parameters with their predicates, results, primitives on numbers and
 booleans, `and`, `or`, `choose`, vetoes and `is_veto`, applications, instances and projections,
-implicit parameters and providers. -/
+implicit parameters and providers, lists and their operators. -/
 
 @[expose] public section
 
@@ -32,6 +33,10 @@ abbrev Key := List Segment
 inductive Cause where
   | beyondExact
   | divisionByZero
+  | listEmpty
+  | countNotWhole
+  | noMatch
+  | noOrdering
   | program (message : Nat)
 
 /-- Why a term has no value (3.2). -/
@@ -52,6 +57,21 @@ inductive Operator where
   | add | subtract | multiply | divide
   | less | atMost | greater | atLeast | is
   | not
+  /-- Two lists, one after the other. -/
+  | append
+  /-- The first elements of a list. -/
+  | top
+
+/-- An operator on the elements of a list, with a body (5.2). -/
+inductive ListOperator where
+  | map
+  | filter
+  | sort (descending : Bool)
+  | find
+  /-- `any` with `true` absorbing, `all` with `false`. -/
+  | junction (absorbing : Bool)
+  | sum
+  | product
 
 inductive VetoKind where
   | user
@@ -83,6 +103,11 @@ inductive Term where
   | apply (definition name : Nat) (arguments providers : List (Nat × Term))
   /-- A read of an implicit parameter. -/
   | implicit (g : Nat)
+  | list (elements : List Term)
+  /-- A list operator: its list, and its body, which has one variable more. -/
+  | each (op : ListOperator) (list body : Term)
+  /-- The last element of a list, or the first. -/
+  | end (last : Bool) (list : Term)
 
 /-- A predicate of a parameter: a condition on its value, and a message (4.4). -/
 structure Predicate where
@@ -91,6 +116,8 @@ structure Predicate where
 
 structure Parameter where
   label : Nat
+  /-- Its type is of lists. -/
+  list : Bool
   default : Option Term
   predicates : List Predicate
 
@@ -124,29 +151,42 @@ inductive Value where
   | boolean (b : Bool)
   | number (q : ℚ)
   | instance (i : Instance)
+  | list (elements : List Thunk)
+
+/-- A value, or a term in a frame (7.1). -/
+inductive Thunk where
+  | ready (v : Value)
+  | term (Φ : Frame) (t : Term)
 
 /-- An instance, by how it is made: the root, or by an application in a frame. -/
 inductive Instance where
   | root (definition : Nat)
   | applied (caller : Frame) (definition name : Nat) (arguments providers : List (Nat × Term))
 
-/-- A frame: that of the root binding terms, one of an instance with the values of its variables, or
-that of the providers of an instance. -/
+/-- A frame: that of the root binding terms, one of an instance, or one of the providers of an
+instance; with what its variables are bound to, the outermost first. -/
 inductive Frame where
   | root
-  | mk (inst : Instance) (bound : List Value)
-  | provider (inst : Instance)
+  | mk (inst : Instance) (bound : List Thunk)
+  | provider (inst : Instance) (bound : List Thunk)
 
 end
 
 def Frame.inst : Frame → Option Instance
   | .root => none
   | .mk i _ => some i
-  | .provider i => some i
+  | .provider i _ => some i
 
-def Frame.bound : Frame → List Value
+def Frame.bound : Frame → List Thunk
+  | .root => []
   | .mk _ ρ => ρ
-  | _ => []
+  | .provider _ ρ => ρ
+
+/-- The frame with a variable more: that of an element of a list (7.10). -/
+def Frame.extend : Frame → Thunk → Frame
+  | .root, _ => .root
+  | .mk i ρ, ℓ => .mk i (ρ ++ [ℓ])
+  | .provider i ρ, ℓ => .provider i (ρ ++ [ℓ])
 
 def Instance.definition : Instance → Nat
   | .root f => f
@@ -157,13 +197,13 @@ def Instance.path : Instance → Key
   | .root _ => []
   | .applied .root _ n _ _ => [.root, .application n]
   | .applied (.mk i _) _ n _ _ => i.path ++ [.application n]
-  | .applied (.provider i) _ n _ _ => i.path ++ [.application n]
+  | .applied (.provider i _) _ n _ _ => i.path ++ [.application n]
 
 /-- The path that the applications of a frame add their names to. -/
 def Frame.path : Frame → Key
   | .root => [.root]
   | .mk i _ => i.path
-  | .provider i => i.path
+  | .provider i _ => i.path
 
 /-- The term that binds a parameter of an instance, with its frame. -/
 def Instance.argument : Instance → Nat → Option (Frame × Term)
@@ -196,18 +236,18 @@ def Instance.received (P : Program) : Instance → Nat → Option (Frame × Term
       | .root => none
       | .mk i _ =>
         match P.provider i g with
-        | some e => some (.provider i, e)
+        | some e => some (.provider i [], e)
         | none => i.received P g
-      | .provider i => i.received P g
+      | .provider i _ => i.received P g
 
 /-- The nearest binding of an implicit parameter in a frame (5.4, 7.1). -/
 def Frame.binding (P : Program) : Frame → Nat → Option (Frame × Term)
   | .root, _ => none
   | .mk i _, g =>
     match P.provider i g with
-    | some e => some (.provider i, e)
+    | some e => some (.provider i [], e)
     | none => i.received P g
-  | .provider i, g => i.received P g
+  | .provider i _, g => i.received P g
 
 inductive Outcome where
   | value (v : Value)
@@ -230,6 +270,12 @@ noncomputable def exact (q : ℚ) : Outcome :=
 
 def holds (b : Prop) [Decidable b] : Outcome := .value (.boolean (decide b))
 
+open Classical in
+/-- The first elements, so many as a whole number of at least zero says (7.10). -/
+noncomputable def first (ls : List Thunk) (q : ℚ) : Outcome :=
+  if ∃ n : ℕ, q = n then .value (.list (ls.take q.num.toNat))
+  else .veto (.computation .countNotWhole)
+
 /-- A primitive applied to values; none where it has no meaning. -/
 noncomputable def apply : Operator → List Value → Option Outcome
   | .add, [.number a, .number b] => some (exact (a + b))
@@ -244,7 +290,51 @@ noncomputable def apply : Operator → List Value → Option Outcome
   | .is, [.number a, .number b] => some (holds (a = b))
   | .is, [.boolean a, .boolean b] => some (holds (a = b))
   | .not, [.boolean b] => some (.value (.boolean !b))
+  | .append, [.list a, .list b] => some (.value (.list (a ++ b)))
+  | .top, [.list ls, .number q] => some (first ls q)
   | _, _ => none
+
+/-- The order of two keys of a sort, where they have one (8.1). -/
+def order : Value → Value → Option Ordering
+  | .number a, .number b => some (compare a b)
+  | _, _ => none
+
+/-- 7.10: an element among sorted ones, after those with an equal key. -/
+def insert (descending : Bool) (x : Value × Thunk) : List (Value × Thunk) → List (Value × Thunk)
+  | [] => [x]
+  | y :: ys =>
+    if order x.1 y.1 = some (if descending then .gt else .lt) then x :: y :: ys
+    else y :: insert descending x ys
+
+open Classical in
+/-- 7.10: the elements sorted by their keys, those with equal keys in their order. -/
+noncomputable def sorted (descending : Bool) (ls : List Thunk) (keys : List Value) : Outcome :=
+  if ∃ a ∈ keys, ∃ b ∈ keys, order a b = none then .veto (.computation .noOrdering)
+  else .value (.list (((keys.zip ls).foldl (fun s x => insert descending x s) []).map (·.2)))
+
+/-- 7.10: the elements whose condition is true. -/
+def kept (ls : List Thunk) : List Value → List Thunk
+  | [] => []
+  | .boolean true :: vs => ls.take 1 ++ kept (ls.drop 1) vs
+  | _ :: vs => kept (ls.drop 1) vs
+
+/-- 7.10: a left fold of a primitive. -/
+noncomputable def fold (op : Operator) : Value → List Value → Option Outcome
+  | a, [] => some (.value a)
+  | a, v :: vs => match apply op [a, v] with
+    | some (.value b) => fold op b vs
+    | o => o
+
+/-- 7.10: what an operator on lists is of the values of its bodies, when it is strict in them. -/
+noncomputable def collect (op : ListOperator) (ls : List Thunk) (vs : List Value) :
+    Option Outcome :=
+  match op with
+  | .filter => some (.value (.list (kept ls vs)))
+  | .sort descending => some (sorted descending ls vs)
+  | .sum => fold .add (.number 0) vs
+  | .product => if vs = [] then some (.veto (.computation .listEmpty)) else
+      fold .multiply (.number 1) vs
+  | _ => none
 
 /-- The outcome of a strict operator, from the outcomes it demands (7.4). -/
 inductive Strict (f : List Value → Option Outcome) : List Outcome → Outcome → Prop
@@ -281,16 +371,17 @@ mutual
 inductive Evaluates : Frame → Term → Outcome → Prop
   | boolean {Φ b} : Evaluates Φ (.boolean b) (.value (.boolean b))
   | number {Φ q} : Evaluates Φ (.number q) (.value (.number q))
-  | binder {Φ k v} : Φ.bound[k]? = some v → Evaluates Φ (.binder k) (.value v)
+  | binder {Φ k ℓ o} : Φ.bound[k]? = some ℓ → Forces ℓ o → Evaluates Φ (.binder k) o
   /-- 7.8: a parameter has the outcome of what gives it, refined. -/
   | parameter {Φ i D x p refusal o o'} : Φ.inst = some i → P.definitionOf i = some D →
       D.parameters[x]? = some p → Gives i x p refusal o →
       Refines i refusal p.predicates o o' → Evaluates Φ (.parameter x) o'
   | result {Φ i D r q o} : Φ.inst = some i → P.definitionOf i = some D → D.results[r]? = some q →
       Evaluates i.frame q.body o → Evaluates Φ (.result r) o
-  | primitive {Φ op es os o} : Walks Φ es os → Strict (apply op) os o →
+  | primitive {Φ op es os o} : Walks (es.map fun e => (Φ, e)) os → Strict (apply op) os o →
       Evaluates Φ (.primitive op es) o
-  | junction {Φ β es os o} : Joins Φ β es os → Junction β os o → Evaluates Φ (.junction β es) o
+  | junction {Φ β es os o} : Joins β (es.map fun e => (Φ, e)) os → Junction β os o →
+      Evaluates Φ (.junction β es) o
   | choose {Φ d bs o} : Chooses Φ bs.reverse d o → Evaluates Φ (.choose d bs) o
   | user {Φ m} : Evaluates Φ (.veto .user m) (.veto (.user m))
   | computation {Φ m} : Evaluates Φ (.veto .computation m) (.veto (.computation (.program m)))
@@ -311,6 +402,42 @@ inductive Evaluates : Frame → Term → Outcome → Prop
   /-- 7.2: the root binding. -/
   | rootBinding {Φ g t o} : Φ.binding P g = none → P.implicits[g]? = some t →
       Evaluates .root t o → Evaluates Φ (.implicit g) o
+  /-- 7.10: the elements are not evaluated. -/
+  | list {Φ es} : Evaluates Φ (.list es) (.value (.list (es.map fun e => .term Φ e)))
+  /-- 7.10: without its list, an operator has no value. -/
+  | noList {Φ op e b r} : Evaluates Φ e (.veto r) → Evaluates Φ (.each op e b) (.veto r)
+  /-- 7.10: no element is evaluated. -/
+  | map {Φ e b ls} : Evaluates Φ e (.value (.list ls)) →
+      Evaluates Φ (.each .map e b) (.value (.list (ls.map fun ℓ => .term (Φ.extend ℓ) b)))
+  /-- 7.10: an operator that is strict in its bodies. -/
+  | collect {Φ op e b ls os o} : op = .filter ∨ (∃ d, op = .sort d) ∨ op = .sum ∨ op = .product →
+      Evaluates Φ e (.value (.list ls)) → Walks (ls.map fun ℓ => (Φ.extend ℓ, b)) os →
+      Strict (collect op ls) os o → Evaluates Φ (.each op e b) o
+  | find {Φ e b ls o} : Evaluates Φ e (.value (.list ls)) →
+      Finds (ls.map fun ℓ => (Φ.extend ℓ, b, ℓ)) o → Evaluates Φ (.each .find e b) o
+  /-- 7.5: `any` and `all`. -/
+  | quantifier {Φ β e b ls os o} : Evaluates Φ e (.value (.list ls)) →
+      Joins β (ls.map fun ℓ => (Φ.extend ℓ, b)) os → Junction β os o →
+      Evaluates Φ (.each (.junction β) e b) o
+  | noEnd {Φ last e r} : Evaluates Φ e (.veto r) → Evaluates Φ (.end last e) (.veto r)
+  | end {Φ last e ls ℓ o} : Evaluates Φ e (.value (.list ls)) →
+      (if last then ls.getLast? else ls.head?) = some ℓ → Forces ℓ o → Evaluates Φ (.end last e) o
+  | empty {Φ last e} : Evaluates Φ e (.value (.list [])) →
+      Evaluates Φ (.end last e) (.veto (.computation .listEmpty))
+
+/-- 7.1: a thunk has the outcome. -/
+inductive Forces : Thunk → Outcome → Prop
+  | ready {v} : Forces (.ready v) (.value v)
+  | term {Φ t o} : Evaluates Φ t o → Forces (.term Φ t) o
+
+/-- 7.10: the first element whose condition is true. -/
+inductive Finds : List (Frame × Term × Thunk) → Outcome → Prop
+  | nowhere : Finds [] (.veto (.computation .noMatch))
+  | here {Φ c ℓ es o} : Evaluates Φ c (.value (.boolean true)) → Forces ℓ o →
+      Finds ((Φ, c, ℓ) :: es) o
+  | later {Φ c ℓ es o} : Evaluates Φ c (.value (.boolean false)) → Finds es o →
+      Finds ((Φ, c, ℓ) :: es) o
+  | stops {Φ c ℓ es r} : Evaluates Φ c (.veto r) → Finds ((Φ, c, ℓ) :: es) (.veto r)
 
 /-- 7.8: what gives a parameter of an instance its outcome, before its predicates, and the reason of
 a predicate that refuses it. -/
@@ -324,9 +451,12 @@ inductive Gives : Instance → Nat → Parameter → (Nat → Reason) → Outcom
   /-- The default. -/
   | default {i x p t o} : i.argument x = none → σ (i.path ++ [.label p.label]) = none →
       p.default = some t → Evaluates i.frame t o → Gives i x p ofComputation o
+  /-- Nothing, for a list. -/
+  | noElements {i x p} : i.argument x = none → σ (i.path ++ [.label p.label]) = none →
+      p.default = none → p.list = true → Gives i x p ofComputation (.value (.list []))
   /-- Nothing. -/
   | nothing {i x p} : i.argument x = none → σ (i.path ++ [.label p.label]) = none →
-      p.default = none →
+      p.default = none → p.list = false →
       Gives i x p ofComputation (.veto (.missing {i.path ++ [.label p.label]}))
 
 /-- 7.8: an outcome, refined by predicates. -/
@@ -338,34 +468,35 @@ inductive Refines : Instance → (Nat → Reason) → List Predicate → Outcome
 /-- 7.8: the checks of a value that its predicates demand, as a strict operator demands them. -/
 inductive Checks : Instance → (Nat → Reason) → Value → List Predicate → List Outcome → Prop
   | all {i f v} : Checks i f v [] []
-  | fails {i f v c cs o r} : Evaluates (.mk i [v]) c.condition o →
+  | fails {i f v c cs o r} : Evaluates (.mk i [.ready v]) c.condition o →
       check f c.message o = .veto r → r.Hard → Checks i f v (c :: cs) [.veto r]
-  | holds {i f v c cs o w os} : Evaluates (.mk i [v]) c.condition o →
+  | holds {i f v c cs o w os} : Evaluates (.mk i [.ready v]) c.condition o →
       check f c.message o = .value w → Checks i f v cs os →
       Checks i f v (c :: cs) (.value w :: os)
-  | waits {i f v c cs o K os} : Evaluates (.mk i [v]) c.condition o →
+  | waits {i f v c cs o K os} : Evaluates (.mk i [.ready v]) c.condition o →
       check f c.message o = .veto (.missing K) → Checks i f v cs os →
       Checks i f v (c :: cs) (.veto (.missing K) :: os)
 
-/-- 7.4: the outcomes that a strict operator demands, up to the first veto that is not for missing
-data. -/
-inductive Walks : Frame → List Term → List Outcome → Prop
-  | done {Φ} : Walks Φ [] []
-  | hard {Φ e es r} : Evaluates Φ e (.veto r) → r.Hard → Walks Φ (e :: es) [.veto r]
-  | goes {Φ e es v os} : Evaluates Φ e (.value v) → Walks Φ es os →
-      Walks Φ (e :: es) (.value v :: os)
-  | lacks {Φ e es K os} : Evaluates Φ e (.veto (.missing K)) → Walks Φ es os →
-      Walks Φ (e :: es) (.veto (.missing K) :: os)
+/-- 7.4: the outcomes that a strict operator demands of terms, each in its frame, up to the first
+veto that is not for missing data. -/
+inductive Walks : List (Frame × Term) → List Outcome → Prop
+  | done : Walks [] []
+  | hard {Φ e es r} : Evaluates Φ e (.veto r) → r.Hard → Walks ((Φ, e) :: es) [.veto r]
+  | goes {Φ e es v os} : Evaluates Φ e (.value v) → Walks es os →
+      Walks ((Φ, e) :: es) (.value v :: os)
+  | lacks {Φ e es K os} : Evaluates Φ e (.veto (.missing K)) → Walks es os →
+      Walks ((Φ, e) :: es) (.veto (.missing K) :: os)
 
-/-- 7.5: the outcomes that `and` or `or` demands, up to the first that absorbs. -/
-inductive Joins : Frame → Bool → List Term → List Outcome → Prop
-  | empty {Φ β} : Joins Φ β [] []
-  | absorbs {Φ β e es} : Evaluates Φ e (.value (.boolean β)) →
-      Joins Φ β (e :: es) [.value (.boolean β)]
-  | passes {Φ β e es os} : Evaluates Φ e (.value (.boolean !β)) → Joins Φ β es os →
-      Joins Φ β (e :: es) (.value (.boolean !β) :: os)
-  | vetoed {Φ β e es r os} : Evaluates Φ e (.veto r) → Joins Φ β es os →
-      Joins Φ β (e :: es) (.veto r :: os)
+/-- 7.5: the outcomes that `and` or `or` demands of terms, each in its frame, up to the first that
+absorbs. -/
+inductive Joins : Bool → List (Frame × Term) → List Outcome → Prop
+  | ended {β} : Joins β [] []
+  | absorbs {β Φ e es} : Evaluates Φ e (.value (.boolean β)) →
+      Joins β ((Φ, e) :: es) [.value (.boolean β)]
+  | passes {β Φ e es os} : Evaluates Φ e (.value (.boolean !β)) → Joins β es os →
+      Joins β ((Φ, e) :: es) (.value (.boolean !β) :: os)
+  | vetoed {β Φ e es r os} : Evaluates Φ e (.veto r) → Joins β es os →
+      Joins β ((Φ, e) :: es) (.veto r :: os)
 
 /-- 7.6: a choice among branches, the first of these that is true, or a default. -/
 inductive Chooses : Frame → List (Term × Term) → Term → Outcome → Prop

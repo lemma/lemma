@@ -104,3 +104,4 @@ open Lemma
 #print axioms Proofs.number_writes
 #print axioms Proofs.tree_means
 #print axioms Meaning.Evaluates.unique
+#print axioms Meaning.sorted_spec

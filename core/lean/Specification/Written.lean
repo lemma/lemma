@@ -27,6 +27,18 @@ def writtenOperator : Meaning.Operator → Operator
   | .atLeast => .AtLeast
   | .is => .Is
   | .not => .Not
+  | .append => .Append
+  | .top => .Top
+
+/-- An operator on lists as it is written: sums and products are of numbers. -/
+inductive WrittenList : ListOperator → Meaning.ListOperator → Prop
+  | map : WrittenList .Map .map
+  | filter : WrittenList .Filter .filter
+  | sort {d} : WrittenList (.Sort d) (.sort d)
+  | find {y} : WrittenList (.Find y) .find
+  | junction {β} : WrittenList (.Junction β) (.junction β)
+  | sum : WrittenList (.Sum (.Amount .Number)) .sum
+  | product : WrittenList (.Product .Number) .product
 
 def writtenVeto : Meaning.VetoKind → VetoKind
   | .user => .User
@@ -72,6 +84,16 @@ inductive WrittenTerm (p : Program) (count : Nat) : Usize → Meaning.Term → P
   | project {e node a label ds t} : p.terms.val[e.val]? = some node →
       node.term = .Project a label ds → WrittenTerm p count a t →
       WrittenTerm p count e (.project t label.val)
+  | list {e node es ts} : p.terms.val[e.val]? = some node → node.term = .List es →
+      es.val.length = ts.length →
+      (∀ (i : Nat) (a : Usize) (t : Meaning.Term), es.val[i]? = some a → ts[i]? = some t →
+         WrittenTerm p count a t) →
+      WrittenTerm p count e (.list ts)
+  | each {e node a op t b} : p.terms.val[e.val]? = some node → node.term = .Each a →
+      WrittenList a.operator op → WrittenTerm p count a.list t → WrittenTerm p count a.body b →
+      WrittenTerm p count e (.each op t b)
+  | end' {e node last a t} : p.terms.val[e.val]? = some node → node.term = .End last a →
+      WrittenTerm p count a t → WrittenTerm p count e (.end last t)
   | implicit {e node g} : p.terms.val[e.val]? = some node → node.term = .Implicit g →
       WrittenTerm p count e (.implicit g.val)
   | apply {e node a args providers} : p.terms.val[e.val]? = some node → node.term = .Apply a →
@@ -87,11 +109,12 @@ inductive WrittenTerm (p : Program) (count : Nat) : Usize → Meaning.Term → P
         providers[i]? = some x → WrittenTerm p count b.term x.2) →
       WrittenTerm p count e (.apply a.definition.val a.name.val args providers)
 
-/-- A parameter as it is written: of a type that is no list and has no measures. -/
+/-- A parameter as it is written: of a type that has no measures. -/
 structure WrittenParameter (p : Program) (count : Nat) (x : Parameter) (q : Meaning.Parameter) :
     Prop where
   label : x.label.val = q.label
-  declared : x.declared.list = none ∧ measureOf x.declared = none
+  declared : measureOf x.declared = none
+  list : x.declared.list.isSome = q.list
   predicates : List.Forall₂ (fun c r => c.message.val = r.message ∧
     WrittenTerm p count c.condition r.condition) x.predicates.val q.predicates
   default : match x.default, q.default with
@@ -139,29 +162,37 @@ inductive WrittenInstance (p : Program) (request : Request) (frames : List Frame
       WrittenInstance p request frames φ
         (.applied Φ a.definition.val a.name.val args providers)
 
-/-- A frame, as it is written: that of the root binding terms, that of an instance or of the
-predicates of a parameter, with variables that are bound to values, or that of the providers of an
-instance. -/
+/-- A frame, as it is written: that of the root binding terms, or one that has the bindings of an
+instance frame or of the frame of providers, and variables that are bound to thunks. -/
 inductive WrittenFrame (p : Program) (request : Request) (frames : List Frame) :
     Usize → Meaning.Frame → Prop
   | top : WrittenFrame p request frames 0#usize .root
-  | mk {φ frame inst i ρ} : frames[φ.val]? = some frame →
-      (∃ d, scopeAt p frame = some (.Definition d) ∨ ∃ x, scopeAt p frame = some (.Predicate d x)) →
+  | mk {φ frame scope d inst i ρ} : frames[φ.val]? = some frame →
+      scopeAt p frame = some scope → definitionOf scope = some d →
       frames[frame.instance.val]? = some inst → frame.implicits.val = inst.implicits.val →
       WrittenInstance p request frames frame.instance i →
       frame.variables.val.length = ρ.length →
-      (∀ (k : Nat) b v, frame.variables.val[k]? = some b → ρ[k]? = some v →
-        WrittenBound p request frames b v) →
+      (∀ (k : Nat) b ℓ, frame.variables.val[k]? = some b → ρ[k]? = some ℓ →
+        WrittenThunk p request frames (bound b) ℓ) →
       WrittenFrame p request frames φ (.mk i ρ)
-  | provider {φ frame d i} : frames[φ.val]? = some frame →
-      scopeAt p frame = some (.Provider d) → frame.instance.val = φ.val + 1 →
+  | provider {φ frame scope d d' i ρ} {k : Usize} {own : Frame} : frames[φ.val]? = some frame →
+      scopeAt p frame = some scope → definitionOf scope = some d →
+      frame.instance.val = k.val + 1 → frames[k.val]? = some own →
+      scopeAt p own = some (.Provider d') → frame.implicits.val = own.implicits.val →
       WrittenInstance p request frames frame.instance i →
-      WrittenFrame p request frames φ (.provider i)
+      frame.variables.val.length = ρ.length →
+      (∀ (k : Nat) b ℓ, frame.variables.val[k]? = some b → ρ[k]? = some ℓ →
+        WrittenThunk p request frames (bound b) ℓ) →
+      WrittenFrame p request frames φ (.provider i ρ)
 
-inductive WrittenBound (p : Program) (request : Request) (frames : List Frame) :
-    Bound → Meaning.Value → Prop
-  | ready {b w v} : bound b = .ready w → WrittenValue p request frames w v →
-      WrittenBound p request frames b v
+/-- A thunk as it is written. -/
+inductive WrittenThunk (p : Program) (request : Request) (frames : List Frame) :
+    Thunk → Meaning.Thunk → Prop
+  | ready {w v} : WrittenValue p request frames w v →
+      WrittenThunk p request frames (.ready w) (.ready v)
+  | place {pl Φ t} : WrittenFrame p request frames pl.frame Φ →
+      WrittenTerm p (countAt p frames pl.frame) pl.term t →
+      WrittenThunk p request frames (.place pl) (.term Φ t)
 
 /-- A value as it is written. -/
 inductive WrittenValue (p : Program) (request : Request) (frames : List Frame) :
@@ -170,12 +201,20 @@ inductive WrittenValue (p : Program) (request : Request) (frames : List Frame) :
   | number {q} : WrittenValue p request frames (.number q) (.number q)
   | instance' {φ i} : WrittenInstance p request frames φ i →
       WrittenValue p request frames (.instance φ) (.instance i)
+  | list {es ls} : es.length = ls.length →
+      (∀ (k : Nat) e ℓ, es[k]? = some e → ls[k]? = some ℓ →
+        WrittenThunk p request frames e ℓ) →
+      WrittenValue p request frames (.list es) (.list ls)
 
 end
 
 inductive WrittenCause : Message → Meaning.Cause → Prop
   | beyondExact : WrittenCause .BeyondExact .beyondExact
   | divisionByZero : WrittenCause .DivisionByZero .divisionByZero
+  | listEmpty : WrittenCause .ListEmpty .listEmpty
+  | countNotWhole : WrittenCause .CountNotWhole .countNotWhole
+  | noMatch : WrittenCause .NoMatch .noMatch
+  | noOrdering : WrittenCause .NoOrdering .noOrdering
   | program {m} : WrittenCause (.Program m) (.program m.val)
 
 /-- The key of the place of a parameter. -/
@@ -220,9 +259,14 @@ def givenIn (request : Request) (part : Option Usize) (x : Usize) : Option Given
   let value ← part.values.val[x.val]?
   value
 
+inductive WrittenItem : GivenItem → Meaning.Value → Prop
+  | boolean {b} : WrittenItem (.Boolean b) (.boolean b)
+  | number {r} : WrittenItem (.Number r) (.number (rational r))
+
 inductive WrittenGiven : Given → Meaning.Value → Prop
-  | boolean {b} : WrittenGiven (.Item (.Boolean b)) (.boolean b)
-  | number {r} : WrittenGiven (.Item (.Number r)) (.number (rational r))
+  | item {i v} : WrittenItem i v → WrittenGiven (.Item i) v
+  | list {is vs} : List.Forall₂ WrittenItem is.val vs →
+      WrittenGiven (.List is) (.list (vs.map .ready))
 
 /-- A request as it is written. -/
 def WrittenRequest (p : Program) (request : Request) (σ : Meaning.Request) : Prop :=

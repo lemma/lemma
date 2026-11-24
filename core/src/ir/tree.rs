@@ -1,9 +1,10 @@
 //! The IR as a tree (`CORE.md` 5): what a front end gives.
 //!
-//! A tree is its terms in postfix order: the parts of a term are the trees right before it. So
-//! nothing here contains itself, and nothing that builds a tree, reads it or drops it calls itself.
+//! A tree is its terms in postfix order: the parts of a term are the trees right before it. The body
+//! of a list operator is a tree of its own, which the definition lists. So nothing here contains
+//! itself, and nothing that builds a tree, reads it or drops it calls itself.
 
-use crate::ir::program::{Operator, Ty, VetoKind};
+use crate::ir::program::{Amount, Operator, Ty, VetoKind};
 use crate::math::rationals::Rational;
 
 /// A term with its type (5.2).
@@ -19,6 +20,20 @@ pub struct Application {
     pub name: usize,
     pub parameters: Vec<usize>,
     pub implicits: Vec<usize>,
+}
+
+/// A list operator with a body (5.2).
+#[derive(Clone, Copy)]
+pub enum ListOperator {
+    Map,
+    Filter,
+    /// Its keys descend, or ascend.
+    Sort(bool),
+    Find,
+    /// `any` with `true` absorbing, `all` with `false`.
+    Junction(bool),
+    Sum(Amount),
+    Product(Amount),
 }
 
 /// What a term is, with the number of its parts where that differs (5.2).
@@ -45,6 +60,12 @@ pub enum Form {
     Implicit(usize),
     /// A field of one operand, an instance of one of the definitions, which ascend.
     Project(usize, Vec<usize>),
+    /// A list of so many elements.
+    List(usize),
+    /// The last element of one operand, or the first.
+    End(bool),
+    /// A list operator on one operand, with a body that the definition lists.
+    Each(ListOperator, usize),
     /// Of the terms that bind parameters, and then those that bind implicit parameters.
     Apply(Application),
 }
@@ -76,9 +97,18 @@ pub struct Provider {
     pub term: Vec<Term>,
 }
 
-/// A definition (5.1). Its terms are those of its parameters, a default before the predicates, then
-/// those of its results, and then its providers, which ascend by implicit.
+/// The body of a list operator, with the types of its variables, the outermost first (5.2).
+pub struct Body {
+    pub variables: Vec<Ty>,
+    pub terms: Vec<Term>,
+}
+
+/// A definition (5.1). Its terms are those of its bodies, then those of its parameters, a default
+/// before the predicates, then those of its results, and then its providers, which ascend by
+/// implicit. A body has only operators with bodies before it, and the operators have the bodies in
+/// the order of the terms.
 pub struct Definition {
+    pub bodies: Vec<Body>,
     pub parameters: Vec<Parameter>,
     pub outlets: Vec<Outlet>,
     pub providers: Vec<Provider>,

@@ -97,16 +97,19 @@ theorem Junction.unique {β : Bool} {os : List Outcome} {o o' : Outcome} (h : Ju
 theorem Evaluates.unique {Φ : Frame} {t : Term} {o o' : Outcome} (h : Evaluates P σ Φ t o)
     (h' : Evaluates P σ Φ t o') : o = o' := by
   induction h using Evaluates.rec
-    (motive_2 := fun i x p f o _ => ∀ f' o', Gives P σ i x p f' o' → f = f' ∧ o = o')
-    (motive_3 := fun i f cs o o1 _ => ∀ o2, Refines P σ i f cs o o2 → o1 = o2)
-    (motive_4 := fun i f v cs os _ => ∀ os', Checks P σ i f v cs os' → os = os')
-    (motive_5 := fun Φ es os _ => ∀ os', Walks P σ Φ es os' → os = os')
-    (motive_6 := fun Φ β es os _ => ∀ os', Joins P σ Φ β es os' → os = os')
-    (motive_7 := fun Φ bs d o _ => ∀ o', Chooses P σ Φ bs d o' → o = o')
+    (motive_2 := fun ℓ o _ => ∀ o', Forces P σ ℓ o' → o = o')
+    (motive_3 := fun es o _ => ∀ o', Finds P σ es o' → o = o')
+    (motive_4 := fun i x p f o _ => ∀ f' o', Gives P σ i x p f' o' → f = f' ∧ o = o')
+    (motive_5 := fun i f cs o o1 _ => ∀ o2, Refines P σ i f cs o o2 → o1 = o2)
+    (motive_6 := fun i f v cs os _ => ∀ os', Checks P σ i f v cs os' → os = os')
+    (motive_7 := fun es os _ => ∀ os', Walks P σ es os' → os = os')
+    (motive_8 := fun β es os _ => ∀ os', Joins P σ β es os' → os = os')
+    (motive_9 := fun Φ bs d o _ => ∀ o', Chooses P σ Φ bs d o' → o = o')
     generalizing o' with
   | boolean => cases h'; rfl
   | number => cases h'; rfl
-  | binder hv => cases h' with | binder hv' => rw [hv] at hv'; cases hv'; rfl
+  | binder hv _ ih =>
+    cases h' with | binder hv' hf => rw [hv] at hv'; cases hv'; exact ih _ hf
   | parameter hi hD hp _ _ ih1 ih2 =>
     cases h' with
     | parameter hi' hD' hp' hg hr =>
@@ -156,34 +159,118 @@ theorem Evaluates.unique {Φ : Frame} {t : Term} {o o' : Outcome} (h : Evaluates
     cases h' with
     | implicit hb' _ => rw [hb] at hb'; cases hb'
     | rootBinding _ ht' he => rw [ht] at ht'; cases ht'; exact ih he
+  | list => cases h'; rfl
+  | noList _ ih =>
+    cases h' with
+    | noList he => exact ih he
+    | map he => cases ih he
+    | collect _ he _ _ => cases ih he
+    | find he _ => cases ih he
+    | quantifier he _ _ => cases ih he
+  | map _ ih =>
+    cases h' with
+    | noList he => cases ih he
+    | map he => cases ih he; rfl
+    | collect hop _ _ _ => rcases hop with h | ⟨_, h⟩ | h | h <;> cases h
+  | collect hop _ _ hs ih1 ih2 =>
+    cases h' with
+    | noList he => cases ih1 he
+    | map _ => rcases hop with h | ⟨_, h⟩ | h | h <;> cases h
+    | collect _ he hw hs' =>
+      cases ih1 he
+      rw [ih2 _ hw] at hs
+      exact hs.unique hs'
+    | find _ _ => rcases hop with h | ⟨_, h⟩ | h | h <;> cases h
+    | quantifier _ _ _ => rcases hop with h | ⟨_, h⟩ | h | h <;> cases h
+  | find _ _ ih1 ih2 =>
+    cases h' with
+    | noList he => cases ih1 he
+    | collect hop _ _ _ => rcases hop with h | ⟨_, h⟩ | h | h <;> cases h
+    | find he hf => cases ih1 he; exact ih2 _ hf
+  | quantifier _ _ hs ih1 ih2 =>
+    cases h' with
+    | noList he => cases ih1 he
+    | collect hop _ _ _ => rcases hop with h | ⟨_, h⟩ | h | h <;> cases h
+    | quantifier he hj hs' =>
+      cases ih1 he
+      rw [ih2 _ hj] at hs
+      exact hs.unique hs'
+  | noEnd _ ih =>
+    cases h' with
+    | noEnd he => exact ih he
+    | «end» he _ _ => cases ih he
+    | empty he => cases ih he
+  | «end» _ hℓ _ ih1 ih2 =>
+    cases h' with
+    | noEnd he => cases ih1 he
+    | «end» he hℓ' hf => cases ih1 he; rw [hℓ] at hℓ'; cases hℓ'; exact ih2 _ hf
+    | empty he => cases ih1 he; simp at hℓ
+  | empty _ ih =>
+    cases h' with
+    | noEnd he => cases ih he
+    | «end» he hℓ _ => cases ih he; simp at hℓ
+    | empty _ => rfl
+  | ready => rename_i o' hf; cases hf; rfl
+  | term _ ih => rename_i o' hf; cases hf with | term he => exact ih he
+  | nowhere => rename_i o' hf; cases hf; rfl
+  | here _ _ ih1 ih2 =>
+    rename_i o' hf
+    cases hf with
+    | here _ hℓ => exact ih2 _ hℓ
+    | later he _ => have := ih1 he; simp at this
+    | stops he => cases ih1 he
+  | later _ _ ih1 ih2 =>
+    rename_i o' hf
+    cases hf with
+    | here he _ => have := ih1 he; simp at this
+    | later _ hr => exact ih2 _ hr
+    | stops he => cases ih1 he
+  | stops _ ih =>
+    rename_i o' hf
+    cases hf with
+    | here he _ => cases ih he
+    | later he _ => cases ih he
+    | stops he => cases ih he; rfl
   | argument ha _ ih =>
     rename_i f' o' hg
     cases hg with
     | argument ha' he => rw [ha] at ha'; cases ha'; exact ⟨rfl, ih he⟩
     | request hn _ => rw [ha] at hn; cases hn
     | default hn _ _ _ => rw [ha] at hn; cases hn
-    | nothing hn _ _ => rw [ha] at hn; cases hn
+    | noElements hn _ _ _ => rw [ha] at hn; cases hn
+    | nothing hn _ _ _ => rw [ha] at hn; cases hn
   | request hn hv =>
     rename_i f' o' hg
     cases hg with
     | argument ha _ => rw [hn] at ha; cases ha
     | request _ hv' => rw [hv] at hv'; cases hv'; exact ⟨rfl, rfl⟩
     | default _ hv' _ _ => rw [hv] at hv'; cases hv'
-    | nothing _ hv' _ => rw [hv] at hv'; cases hv'
+    | noElements _ hv' _ _ => rw [hv] at hv'; cases hv'
+    | nothing _ hv' _ _ => rw [hv] at hv'; cases hv'
   | default hn hv hd _ ih =>
     rename_i f' o' hg
     cases hg with
     | argument ha _ => rw [hn] at ha; cases ha
     | request _ hv' => rw [hv] at hv'; cases hv'
     | default _ _ hd' he => rw [hd] at hd'; cases hd'; exact ⟨rfl, ih he⟩
-    | nothing _ _ hd' => rw [hd] at hd'; cases hd'
-  | nothing hn hv hd =>
+    | noElements _ _ hd' _ => rw [hd] at hd'; cases hd'
+    | nothing _ _ hd' _ => rw [hd] at hd'; cases hd'
+  | noElements hn hv hd hl =>
     rename_i f' o' hg
     cases hg with
     | argument ha _ => rw [hn] at ha; cases ha
     | request _ hv' => rw [hv] at hv'; cases hv'
     | default _ _ hd' _ => rw [hd] at hd'; cases hd'
-    | nothing _ _ _ => exact ⟨rfl, rfl⟩
+    | noElements _ _ _ _ => exact ⟨rfl, rfl⟩
+    | nothing _ _ _ hl' => rw [hl] at hl'; cases hl'
+  | nothing hn hv hd hl =>
+    rename_i f' o' hg
+    cases hg with
+    | argument ha _ => rw [hn] at ha; cases ha
+    | request _ hv' => rw [hv] at hv'; cases hv'
+    | default _ _ hd' _ => rw [hd] at hd'; cases hd'
+    | noElements _ _ _ hl' => rw [hl] at hl'; cases hl'
+    | nothing _ _ _ _ => exact ⟨rfl, rfl⟩
   | veto => rename_i o2 hr; cases hr; rfl
   | value _ hs ih =>
     rename_i o2 hr
@@ -227,7 +314,7 @@ theorem Evaluates.unique {Φ : Frame} {t : Term} {o o' : Outcome} (h : Evaluates
     | hard he hh => cases ih1 he; exact absurd hh id
     | goes he _ => cases ih1 he
     | lacks he hw => cases ih1 he; rw [ih2 _ hw]
-  | empty => rename_i os' hw; cases hw; rfl
+  | ended => rename_i os' hw; cases hw; rfl
   | absorbs _ ih =>
     rename_i os' hw
     cases hw with
@@ -265,5 +352,127 @@ theorem Evaluates.unique {Φ : Frame} {t : Term} {o o' : Outcome} (h : Evaluates
     | yes hc _ => cases ih hc
     | no hc _ => cases ih hc
     | refused hc => cases ih hc; rfl
+
+/-! ## Sorting -/
+
+theorem insert_perm (descending : Bool) (x : Value × Thunk) : ∀ ys : List (Value × Thunk),
+    (insert descending x ys).Perm (x :: ys)
+  | [] => .refl _
+  | y :: ys => by
+    unfold insert
+    by_cases h : order x.1 y.1 = some (if descending then .gt else .lt)
+    · rw [ite_eq_left h]
+    · rw [ite_eq_right h]
+      exact ((insert_perm descending x ys).cons y).trans (.swap x y ys)
+
+theorem fold_perm (descending : Bool) : ∀ xs s : List (Value × Thunk),
+    (xs.foldl (fun s x => insert descending x s) s).Perm (xs ++ s)
+  | [], s => .refl _
+  | x :: xs, s => by
+    rw [List.foldl_cons, List.cons_append]
+    exact (fold_perm descending xs _).trans
+      (((insert_perm descending x s).append_left xs).trans List.perm_middle)
+
+/-- A key of a pair is a number. -/
+def Numbered (x : Value × Thunk) : Prop := ∃ q, x.1 = .number q
+
+/-- The first number does not come after the second. -/
+def Before (descending : Bool) (a b : ℚ) : Prop := if descending then b ≤ a else a ≤ b
+
+theorem Before.trans {descending : Bool} {a b c : ℚ} (h : Before descending a b)
+    (h' : Before descending b c) : Before descending a c := by
+  cases descending
+  · exact le_trans (show a ≤ b from h) h'
+  · exact le_trans (show c ≤ b from h') h
+
+/-- The first of two pairs does not come after the second. -/
+def Ordered (descending : Bool) (x y : Value × Thunk) : Prop :=
+  ∀ a b, x.1 = .number a → y.1 = .number b → Before descending a b
+
+theorem order_before {descending : Bool} {a b : ℚ} :
+    (order (.number a) (.number b) = some (if descending then .gt else .lt) →
+      Before descending a b) ∧
+    (order (.number a) (.number b) ≠ some (if descending then .gt else .lt) →
+      Before descending b a) := by
+  cases descending
+  · refine ⟨fun h => ?_, fun h => ?_⟩
+    · have : a < b := compare_lt_iff_lt.mp (by simpa [order] using h)
+      exact le_of_lt this
+    · have : ¬ a < b := fun hl => h (by simpa [order] using compare_lt_iff_lt.mpr hl)
+      exact not_lt.mp this
+  · refine ⟨fun h => ?_, fun h => ?_⟩
+    · have : b < a := compare_gt_iff_gt.mp (by simpa [order] using h)
+      exact le_of_lt this
+    · have : ¬ b < a := fun hl => h (by simpa [order] using compare_gt_iff_gt.mpr hl)
+      exact not_lt.mp this
+
+theorem insert_ordered {descending : Bool} {x : Value × Thunk} (hx : Numbered x) :
+    ∀ {ys : List (Value × Thunk)}, (∀ y ∈ ys, Numbered y) → ys.Pairwise (Ordered descending) →
+    (insert descending x ys).Pairwise (Ordered descending)
+  | [], _, _ => by simp [insert]
+  | y :: ys, hn, hs => by
+    obtain ⟨a, ha⟩ := hx
+    obtain ⟨b, hb⟩ := hn y (by simp)
+    obtain ⟨h1, h2⟩ := List.pairwise_cons.mp hs
+    unfold insert
+    rw [ha, hb]
+    by_cases h : order (.number a) (.number b) = some (if descending then .gt else .lt)
+    · rw [ite_eq_left h]
+      refine List.pairwise_cons.mpr ⟨fun z hz a' c ha' hc => ?_, hs⟩
+      rw [ha] at ha'
+      cases ha'
+      rcases List.mem_cons.mp hz with rfl | hz
+      · rw [hb] at hc
+        cases hc
+        exact order_before.1 h
+      · exact (order_before.1 h).trans (h1 z hz b c hb hc)
+    · rw [ite_eq_right h]
+      refine List.pairwise_cons.mpr ⟨fun z hz => ?_,
+        insert_ordered ⟨a, ha⟩ (fun z hz => hn z (by simp [hz])) h2⟩
+      rcases List.mem_cons.mp ((insert_perm descending x ys).mem_iff.mp hz) with rfl | hz
+      · intro b' a' hb' ha'
+        rw [hb] at hb'
+        rw [ha] at ha'
+        cases hb'
+        cases ha'
+        exact order_before.2 h
+      · exact h1 z hz
+
+/-- A sort has the same elements, in the order of their keys. -/
+theorem sorted_spec {descending : Bool} {ls ls' : List Thunk} {keys : List Value}
+    (hl : keys.length = ls.length)
+    (h : sorted descending ls keys = .value (.list ls')) : ls'.Perm ls ∧
+      ∃ xs : List (Value × Thunk), xs.Perm (keys.zip ls) ∧ xs.map (·.2) = ls' ∧
+        xs.Pairwise (Ordered descending) := by
+  unfold sorted at h
+  split_ifs at h with hn
+  simp only [Outcome.value.injEq, Value.list.injEq] at h
+  have hp := fold_perm descending (keys.zip ls) []
+  rw [List.append_nil] at hp
+  have hnum : ∀ x ∈ keys.zip ls, Numbered x := by
+    intro x hx
+    have hm := (List.of_mem_zip (a := x.1) (b := x.2) hx).1
+    cases hk : x.1 with
+    | number q => exact ⟨q, hk⟩
+    | _ => exact absurd ⟨x.1, hm, x.1, hm, by rw [hk]; rfl⟩ hn
+  refine ⟨?_, _, hp, h, ?_⟩
+  · rw [← h]
+    have := hp.map (·.2)
+    rwa [List.map_snd_zip (by omega)] at this
+  · have hgen : ∀ (xs s : List (Value × Thunk)), (∀ x ∈ xs, Numbered x) → (∀ x ∈ s, Numbered x) →
+        s.Pairwise (Ordered descending) →
+        (xs.foldl (fun s x => insert descending x s) s).Pairwise (Ordered descending) := by
+      intro xs
+      induction xs with
+      | nil => exact fun s _ _ hs => hs
+      | cons x xs ih =>
+        intro s hx hs ho
+        rw [List.foldl_cons]
+        refine ih _ (fun y hy => hx y (by simp [hy])) (fun y hy => ?_)
+          (insert_ordered (hx x (by simp)) hs ho)
+        rcases List.mem_cons.mp ((insert_perm descending x s).mem_iff.mp hy) with rfl | hy
+        · exact hx _ (by simp)
+        · exact hs y hy
+    exact hgen _ [] hnum (by simp) .nil
 
 end Lemma.Meaning

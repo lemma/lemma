@@ -8,7 +8,7 @@ The Lemma IR (`CORE.md`) is implemented once, in Rust (`core/src`, crate `lemma-
 
 | Function | Law | Where |
 |---|---|---|
-| `planning::plan` | `plan_law`: always answers; accepts exactly the programs that meet the premises of `CORE.md` 6 and whose bound is within the limit, and else gives the rejections of 6.6 | `Rules.lean` (`PlanLaw`), `Laws.lean` |
+| `planning::plan` | `plan_law`: always answers; accepts exactly the programs that are not too large, meet the premises of `CORE.md` 6 and whose bound is within the limits, and else gives the rejections of 6.6 | `Rules.lean` (`PlanLaw`), `Laws.lean` |
 | `intake::intake` | `intake_law`: always answers; accepts exactly the well-formed requests within the limits (7.2) | `IntakeLaw` |
 | `evaluation::eval` | `eval_law`: for an accepted plan and request always answers, with an answer by the rules, of at most as many entries as the plan's bound | `EvalLaw` |
 | `sweeps::change_points` | `sweep_law`: always answers; the segments of the period, or why there are none (10.4) | `RulesSweep.lean` (`SweepLaw`) |

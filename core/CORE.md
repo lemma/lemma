@@ -112,12 +112,11 @@ o ::= ·                          no instance is needed: the value has no owner
     | one(π : D̄)                 every value is sized by the instance π evaluates to,
                                  an instance of one of the definitions D̄
     | several                    no static claim on the owner
-π ::= self | r.l₁⟨D̄₁⟩…lₙ⟨D̄ₙ⟩    n ≥ 0; r a parameter, a result or an element binder
-                                 of the current scope, each lᵢ a field label with
-                                 its definition set D̄ᵢ
+π ::= self | r | π.l⟨D̄⟩          r a parameter, a result or an element binder of the
+                                 current scope, l a field label with its definition set D̄
 ```
 
-A path is spelled by a term: `r` is a read and each `.lᵢ⟨D̄ᵢ⟩` is a projection (5.2), and `self` is a term too. In a type a path is written as its root and its labels, so that two paths are compared without a term. `one(π)` is written for `one(π : D̄)` where `D̄` does not matter.
+A path is spelled by a term: `r` is a read and each `.l⟨D̄⟩` is a projection (5.2), and `self` is a term too. In a type a path is written as its root and its labels, so that two paths are compared without a term. `one(π)` is written for `one(π : D̄)` where `D̄` does not matter.
 
 - `·`: the family is static, or the value is a base magnitude with no owner (an ownerless literal in a literal unit, an ownerless fresh result). Its magnitude does not depend on any scale.
 - `one(π : D̄)`: the value's owner is the instance the path `π` evaluates to in the term's frame, an instance of one of the definitions `D̄`. `self` is the instance of the frame.
@@ -268,7 +267,7 @@ e ::= c                                         scalar or boolean literal
 - The bindings `?ḡ := ē'` are terms of the caller's scope, evaluated in the caller's frame. They bind for the new instance and everything below it, and `f`'s own providers bind inside them (5.4).
 - Its instance's **path** is the path of the instance of the frame that evaluates the application, followed by `n`. A path is a sequence of segments, each a label or a position; a label is never equal to a position. No application occurs in the body of a list operator (6.1), so every application is evaluated in the frame of an instance or in the root's provider frame. The request key of an open parameter `x` of an instance is the instance's path followed by `x`. Two applications with different names make instances with different paths, so their open parameters have different keys.
 
-An argument that reads, directly or through other members, the parameter it binds is a cycle (6.2). The ranking has one node per parameter of a definition, not per instance, so this holds also when the read goes through another instance of the same definition.
+An argument that reads, directly or through other members, the parameter it binds is a cycle (6.2), except in the pass-through form of 6.2. The ranking has one node per parameter of a definition, not per instance, so this holds also when the read goes through another instance of the same definition.
 
 ### 5.4 Implicit parameters and providers
 
@@ -276,7 +275,7 @@ An argument that reads, directly or through other members, the parameter it bind
 
 - the root binds every implicit parameter of the program (7.2);
 - an application's bindings `with ?g := e` bind `g` for the instance it makes and everything below it, at any depth, including list elements and request rows;
-- a definition's provider `with ?g := e` binds `g` for the definition's own terms and everything below them. It is evaluated in the instance's frame with the bindings the instance received, so it may read the instance's parameters and results. A read of `?g` inside it would read the outer binding of `g`; the ranking admits that only in the pass-through form of 6.2, and rejects every other such read as a cycle;
+- a definition's provider `with ?g := e` binds `g` for the definition's own terms and everything below them. It is evaluated in the instance's frame with the bindings the instance received, so it may read the instance's parameters and results. A read of `?g` inside it reads the outer binding of `g`. One that the provider term itself reads is a cycle; in an argument of an application there, the ranking decides (6.2), which admits the pass-through form;
 - inside an instance, the definition's providers are nearer than the application's bindings, and those are nearer than the caller's.
 
 ### 5.5 Recursion over rows
@@ -289,7 +288,7 @@ The static semantics accepts or rejects a program. It evaluates no term.
 
 ### 6.1 Scope
 
-Every name in a term is a parameter or a result of the enclosing definition, an element binder in scope, an implicit parameter, a field label, a definition, a family or a unit of a family. Every index is in range: an application binds distinct parameters of its definition, its providers bind distinct implicits, and a definition's providers bind distinct implicits. That `keep(j)` names an operand is a premise of the `keep` rows of 6.3. Within a definition, the binders of list operators have pairwise distinct labels, and each differs from the binders of its predicates. A binder needs no distinctness from the labels of the parameters and results: a parameter read, a result read and a binder read are different terms (5.2), and so are the roots of paths. So no binder shadows another, and no origin typed against one binder is read against another. No application occurs in the body of a list operator (the `e'` or `c` of `y. e'` or `y. c`); its list operand may hold applications.
+Every name in a term is a parameter or a result of the enclosing definition, an element binder in scope, an implicit parameter, a field label, a definition, a family or a unit of a family. Every index is in range: an application binds distinct parameters of its definition, its providers bind distinct implicits, and a definition's providers bind distinct implicits. Premises of scope are too: `keep(j)` names an operand; `self` and the list operators with a body occur only in the scope of a definition, and `instant` only in the root scope; a literal argument is a measure literal or a range of two, of the scope of the definition applied; an application in the terms of a definition is of one listed before it. Within a definition, the binders of list operators have pairwise distinct labels, and each differs from the binders of its predicates. A binder needs no distinctness from the labels of the parameters and results: a parameter read, a result read and a binder read are different terms (5.2), and so are the roots of paths. So no binder shadows another, and no origin typed against one binder is read against another. No application occurs in the body of a list operator (the `e'` or `c` of `y. e'` or `y. c`); its list operand may hold applications.
 
 ### 6.2 The ranking
 
@@ -313,7 +312,7 @@ The front end writes a **rank** and a **layer** for every term, a rank for every
 - **pass-through of an implicit**: in the provider terms of a definition, outside the bodies of list operators, a projection `?g.l`, where every binding of `g` (its root binding and all providers of it) is an application, may be of a field with a rank that is not higher; and an argument of an application there, for a parameter that is no list, may have a rank that is not higher than that of the parameter. That `?g` is the outer binding, one provider level up, and the chain of such reads ends at the root binding;
 - **elements**: the value of a list term holds elements that are places (7.1); a read of an element binder `y` evaluates one of them. The binder of a list operator is not below the list operand. The binder of a predicate of a parameter `x` has at least the value rank of `x`, which is at most the rank of `x`; the default term of `x`, the place of its request value and the terms that bind it have a lower rank than that.
 
-Every place is then evaluated from places that are lower in one order: by rank, then by depth among providers, then by the instance, a row coming after the instance that holds it, then by layer. So no place is begun twice, and evaluation ends.
+Every place is then evaluated from places that are lower in one order: by rank, then by depth among providers, then by the instance, a row being lower than the instance that holds it, then by layer. So no place is begun twice, and evaluation ends.
 
 Separately, the definitions are listed so that an application in the terms of a definition `D` (its default terms, predicates, result bodies, provider terms, and the scale terms `D` declares, as in 7.2) is of a definition listed before `D`.
 
@@ -533,7 +532,7 @@ Cases 3, 5 and 6 read the place of the request value of `x`, whose outcome is th
 **Reading a request value** of shape `T`:
 
 - a boolean or a scalar: the value, with a date or time without an offset placed in the request's offset (3.4);
-- a magnitude `n u` for `measure(F, U, o)`: the owner `w` is none for `o ∈ { ·, several }`, and for `o = one(π)` the outcome of the path `π` in `Φᵢ` (7.9), demanded once for the whole value; if `π` vetoes, that is the outcome. Then the scales, for `w`, of the dynamic units that the request value is in are demanded, each once, in the order in which the value names them, as by a strict operator (7.4) whose operands are the outcomes of the scale terms. The value is then `meas(n · s, F, w)` with `s` the scale of `u` for `w`, with the product by the primitive `mul`; at the first unit the value names whose scale is not greater than zero, the veto of 7.11;
+- a magnitude `n u` for `measure(F, U, o)`: the owner `w` is none for `o ∈ { ·, several }`, and for `o = one(π)` the outcome of the path `π` in `Φᵢ` (7.9), demanded once for the whole value; if `π` vetoes, that is the outcome. Then the scales, for `w`, of the dynamic units that the request value is in are demanded, each once, in the order in which the value names them, as by a strict operator (7.4) whose operands are the outcomes of the scale terms. A magnitude `n u` is then `meas(n · s, F, w)` with `s` the scale of `u` for `w`, with the product by the primitive `mul`; where `s` is not greater than zero, it is the veto of 7.11;
 - a range: both ends read with one owner, strict over the two readings (7.4), then ordered as range construction orders them (7.12);
 - a list: the owner and the scales are demanded for the whole list; then each element is read in order, and the first veto is the outcome; the value is the list of the element values as ready thunks;
 - a row count `n` for `list(inst([d]), _)` or `list(row(d), _)`: `list(ℓ₁ … ℓₙ)` with `ℓⱼ` the ready value `inst(d, k ++ [j], [], E(Φᵢ))`, where `E(Φᵢ)` are the implicit bindings of `Φᵢ`;
@@ -716,7 +715,7 @@ The rational values listed for the transcendental functions are their only ratio
 - a measure literal: for `ω = π`, the owner path; then, for a dynamic unit, the scale term in the owner's instance frame;
 - a read of a parameter: the place of the parameter (7.1);
 - the place of a parameter: the argument thunk, the term of the literal argument in the instance frame, the place of the request value (cases 3, 5 and 6 of 7.8), or the default term; then, when that is a value and there are predicates, the conditions the strict walk demands;
-- the place of a request value: for magnitudes the owner path, then the scales; otherwise nothing;
+- the place of a request value: for a type of measures (a measure, a range or a list of these) the owner path at an origin `one(π)`, then the scales, when a value is given; otherwise nothing;
 - a result, an element binder or an implicit read: the bound term in its frame, for a thunk that is not ready, and the root binding term in `Φ₀` for `root`;
 - a projection: the instance term, then the term of the field in the instance's frame;
 - a strict operator (`prim`, `range`, `lower`, `upper`, `member`, `++`, `top`): for `fresh(G, π)`, the owner path first; then the operands up to and including the first veto that is not `missing`;
@@ -734,7 +733,7 @@ The explanation of a result is exactly its demanded set, with every place once a
 
 An **analysis** of a term in a frame is a triple `(out, K, A)`: the outcome `out`, the open keys `K`, and the asked keys `A ⊆ K`. `A` is empty when `out` is a value. Write `mk(out, K, A)` for the analysis with `A` replaced by `∅` when `out` is a value.
 
-- The **open keys** over-approximate the unprovided keys of required parameters whose provision may change the outcome. A term is **settled** when `K = ∅`: then no extension of the request with such keys changes its outcome (theorem 7).
+- The **open keys** over-approximate the unprovided keys of required parameters whose provision may change the outcome. A term is **settled** when `K = ∅`: then no extension of the request with such keys changes its outcome in the same frame (theorem 7).
 - The **asked keys** over-approximate the open keys whose provision may turn a veto into a value. A term **can yield** when its outcome is a value or `A ≠ ∅`. `askOrOpen(a)` is `K` for a value and `A` for a veto. An analysis is **settled definitive** when it is settled and its outcome is a veto with a reason other than `missing`.
 
 Both are over-approximations. `is_veto(a / b)` with `b = 0` provided has open keys `{a}`, yet it is `val(bool(true))` for every `a`; `a / b` with `b = 0` provided asks for `a`, yet no `a` yields a value. Their emptiness is what theorem 7 guarantees.
@@ -766,7 +765,7 @@ An argument that is the analysis of an occurrence contributes that occurrence; a
 - A parameter, by the case of 7.8:
   1. an argument: `refine` of the argument thunk's analysis;
   2. a literal argument: `refine` of the analysis of its term in the instance frame;
-  3. a request value: `refine` of its reading: for a value without magnitudes, its outcome with no open and no asked keys; for magnitudes, `strict` over the scales that are demanded, with the reading as its function; with owner path `π`, `dependent(π, ·)` of that analysis;
+  3. a request value: `refine` of its reading: for a type without measures, its outcome with no open and no asked keys; for a type with measures, `strict` over the scales that are demanded, with the reading as its function; with owner path `π`, `dependent(π, ·)` of that analysis, for an empty list too;
   4. a default term: `refine` of the default term's analysis;
   5. the empty list: `refine` of `settled(list())`;
   6. missing: `mk(veto(missing({k})), {k}, {k})`.
@@ -830,7 +829,7 @@ A front-end check never replaces an IR rule: a program the front end emits is ac
 
 Stated for a plan of a program `P` (6.6) and an accepted request `σ` (7.2). A term that no answer for `σ` has an entry for is not spoken of.
 
-0. **Answering.** `plan` and `intake` always answer. `plan` gives a plan exactly when the program is accepted (6.5) and its bound is within the step limit, and otherwise the rejections of 6.6. `intake` accepts exactly the well-formed requests within the limits (7.2). `eval` always answers: it fails nowhere, takes at most the bound of its plan in steps, and its result is the answer (7.1) for the root places.
+0. **Answering.** `plan` and `intake` always answer. `plan` gives a plan exactly when the program is accepted (6.5), is not too large, and its bound is within the step limit and at most 1,073,741,823 (6.6), and otherwise the rejections of 6.6. `intake` accepts exactly the well-formed requests within the limits (7.2). `eval` always answers: it fails nowhere, takes at most the bound of its plan in steps, and its result is the answer (7.1) for the root places.
 1. **Type soundness.** If an occurrence `(Φ, e)` is reachable under `σ` (7.13), `Φ` is well typed for `Γ` (7.13) and `Γ ⊢ e : T`, its outcome has type `T` at `Φ`: `val(v)` with `Φ ⊨ v : T`, or `veto(r)` with `r` one of the four reasons of 3.2. The frame of every reachable occurrence is well typed for a scope in which its term is typed: there are `Γ` and `T` with `Φ` well typed for `Γ` and `Γ ⊢ e : T`. Its corollaries:
    - a value of origin `one(π)` is owned by `π`'s instance; a value of origin `·` has no owner;
    - every scale evaluation demands (7.11) is evaluated in an instance of a declarer of the unit, and `e in u` reads the scale in the value's own owner, so with a dynamic unit it always finds it;
@@ -842,7 +841,7 @@ Stated for a plan of a program `P` (6.6) and an accepted request `σ` (7.2). A t
    - For any other `r`: there is an occurrence in `demanded(Φ, e)` that is one of the sites of 3.2 and has exactly the reason `r`.
 5. **Explanation faithfulness.** For an occurrence `(Φ, e)`, the places reached from it by demanded reads (7.1) are the places of `demanded(Φ, e)`, each once, with the outcome of that place.
 6. **Dimension soundness.** Let `(Φ, e)` be as in theorem 1. In every entry of `analyzed(Φ, e)` of one of the forms below, the measure values the entry's rule reads are of one family `F`: the operand values of `prim(op, ē, ρ)` with `op ∈ { add, sub, lt, le, gt, ge, is, round, floor, ceil }`; the two end values of `range(e₁, e₂)`; the value and the range ends of `member(e, e')`; the body values of `sum`; the key values of `sort`; and the operand value of `e in u`, whose family is the family of `u`. The two ends of every range value of measures are of one family. It is a corollary of theorem 1: each of these forms is typed only with measure operands of one family (6.3), and value typing (7.13) gives each value the family of its type.
-7. **Stability and intake.** Let `σ'` extend `σ` with values for keys that `σ` does not provide and such that every parameter that constrains the key (7.2) is required (5.1), with `σ'` well formed, and let `(Φ, e)` be reachable under `σ` and under `σ'`, with `Φ` well typed for `Γ` and `Γ ⊢ e : T`.
+7. **Stability and intake.** Let `σ'` extend `σ` with values for keys that `σ` does not provide and such that every parameter that constrains the key (7.2) is required (5.1), with `σ'` well formed, and let `(Φ, e)` be reachable under `σ` and under `σ'`, with `Φ` the same frame under both: made in the same way, at the same place or parameter and for the same row or element number, with the same element bindings, and so for the frames and instances these name; with `Φ` well typed for `Γ` and `Γ ⊢ e : T`.
    - If `open(Φ, e)` is empty under `σ`, `e` has the same outcome under `σ'`.
    - If `e` vetoes under `σ` and `ask(Φ, e)` is empty, `e` vetoes under `σ'`. A vetoed result that reports no missing data never needs more data.
 8. **Change points.** Let `s` be an instant in the request's offset, let the analyzed sequences of the swept occurrences under `σ[s]` (10.4) have no continuous entry, and let `s'` be the earliest boundary of their boundary occurrences greater than `s`. Then for every instant `s₁` in the request's offset with `s ≤ s₁ < s'`, or with `s₁ ≥ s` when there is no such boundary, the swept occurrences under `σ[s₁]` are those under `σ[s]`, and each has the same outcome, open keys and asked keys under both.

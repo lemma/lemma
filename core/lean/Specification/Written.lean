@@ -36,6 +36,31 @@ def writtenOperator : Meaning.Operator → Operator
   | .not => .Not
   | .append => .Append
   | .top => .Top
+  | .textLength => .TextLength
+  | .toTime => .ToTime
+  | .range => .Range
+  | .lower => .Lower
+  | .upper => .Upper
+  | .member => .Member
+  | .shiftDuration => .ShiftDuration
+  | .shiftCalendar => .ShiftCalendar
+  | .spanDuration => .SpanDuration
+  | .spanCalendar => .SpanCalendar
+  | .calendarYear => .CalendarYear
+  | .calendarMonth => .CalendarMonth
+  | .calendarWeek => .CalendarWeek
+  | .entry => .Entry
+  | .lookup => .Lookup
+  | .sqrt => .Sqrt
+  | .sin => .Sin
+  | .cos => .Cos
+  | .tan => .Tan
+  | .asin => .Asin
+  | .acos => .Acos
+  | .atan => .Atan
+  | .log => .Log
+  | .exp => .Exp
+  | .power => .Power
 
 def writtenAmount : Meaning.Amount → Amount
   | .number => .Number
@@ -50,71 +75,128 @@ inductive WrittenList : ListOperator → Meaning.ListOperator → Prop
   | junction {β} : WrittenList (.Junction β) (.junction β)
   | sum {k} : WrittenList (.Sum (.Amount (writtenAmount k))) (.sum k)
   | product {k} : WrittenList (.Product (writtenAmount k)) (.product k)
+  | unique : WrittenList .Unique .unique
+  | index : WrittenList .Index .index
 
 def writtenVeto : Meaning.VetoKind → VetoKind
   | .user => .User
   | .computation => .Computation
 
+/-- The date that is written. -/
+def dateOf : math.calendar.Date → Meaning.Date
+  | .Day d o => .day d.val o.val
+  | .Instant m o => .instant m.val o.val
+
+/-- The time that is written. -/
+def timeOf (t : math.calendar.Time) : Meaning.Time := ⟨t.micros.val, t.offset.val⟩
+
+/-- The code points of the text that is written. -/
+def pointsOf (points : List U32) : List Nat := points.map (·.val)
+
 /-- The term of a number, in a definition with so many parameters, is written for a term. -/
-inductive WrittenTerm (p : Program) (count : Nat) : Usize → Meaning.Term → Prop
-  | boolean {e node b} : p.terms.val[e.val]? = some node → node.term = .Boolean b →
+inductive WrittenTerm (p : Program) : Nat → Usize → Meaning.Term → Prop
+  | boolean {count e node b} : p.terms.val[e.val]? = some node → node.term = .Boolean b →
       WrittenTerm p count e (.boolean b)
-  | number {e node r} : p.terms.val[e.val]? = some node → node.term = .Number r →
+  | number {count e node r} : p.terms.val[e.val]? = some node → node.term = .Number r →
       WrittenTerm p count e (.number (rational r))
-  | ratio {e node r} : p.terms.val[e.val]? = some node → node.term = .Ratio r →
+  | ratio {count e node r} : p.terms.val[e.val]? = some node → node.term = .Ratio r →
       WrittenTerm p count e (.ratio (rational r))
-  | own {e node x} : p.terms.val[e.val]? = some node → node.term = .Parameter x →
+  | text {count e node t} : p.terms.val[e.val]? = some node → node.term = .Text t →
+      WrittenTerm p count e (.text (pointsOf t.val))
+  | date {count e node d} : p.terms.val[e.val]? = some node → node.term = .Date d →
+      WrittenTerm p count e (.date (dateOf d.date) d.placed)
+  | time {count e node t} : p.terms.val[e.val]? = some node → node.term = .Time t →
+      WrittenTerm p count e (.time (timeOf t.time) t.placed)
+  | instant {count e node} : p.terms.val[e.val]? = some node → node.term = .Instant →
+      WrittenTerm p count e .instant
+  | own {count e node x} : p.terms.val[e.val]? = some node → node.term = .Parameter x →
       WrittenTerm p count e (.parameter x.val)
-  | parameter {e node l} : p.terms.val[e.val]? = some node → node.term = .Read l →
+  | parameter {count e node l} : p.terms.val[e.val]? = some node → node.term = .Read l →
       l.val < count → WrittenTerm p count e (.parameter l.val)
-  | result {e node} {l : Usize} {r : Nat} : p.terms.val[e.val]? = some node →
+  | result {count e node} {l : Usize} {r : Nat} : p.terms.val[e.val]? = some node →
       node.term = .Read l → l.val = count + r → WrittenTerm p count e (.result r)
-  | binder {e node k} : p.terms.val[e.val]? = some node → node.term = .Binder k →
+  | binder {count e node k} : p.terms.val[e.val]? = some node → node.term = .Binder k →
       WrittenTerm p count e (.binder k.val)
-  | primitive {e node es op ts} : p.terms.val[e.val]? = some node →
+  | primitive {count e node es op ts} : p.terms.val[e.val]? = some node →
       node.term = .Primitive (writtenOperator op) es → es.val.length = ts.length →
       (∀ (i : Nat) (a : Usize) (t : Meaning.Term), es.val[i]? = some a → ts[i]? = some t →
          WrittenTerm p count a t) →
       WrittenTerm p count e (.primitive op ts)
-  | junction {e node β es ts} : p.terms.val[e.val]? = some node → node.term = .Junction β es →
+  | junction {count e node β es ts} : p.terms.val[e.val]? = some node → node.term = .Junction β es →
       es.val.length = ts.length →
       (∀ (i : Nat) (a : Usize) (t : Meaning.Term), es.val[i]? = some a → ts[i]? = some t →
          WrittenTerm p count a t) →
       WrittenTerm p count e (.junction β ts)
-  | choose {e node d bs t ts} : p.terms.val[e.val]? = some node → node.term = .Choose d bs →
+  | choose {count e node d bs t ts} : p.terms.val[e.val]? = some node → node.term = .Choose d bs →
       WrittenTerm p count d t → bs.val.length = ts.length →
       (∀ (i : Nat) (b : Branch) (x : Meaning.Term × Meaning.Term), bs.val[i]? = some b →
         ts[i]? = some x → WrittenTerm p count b.condition x.1) →
       (∀ (i : Nat) (b : Branch) (x : Meaning.Term × Meaning.Term), bs.val[i]? = some b →
         ts[i]? = some x → WrittenTerm p count b.body x.2) →
       WrittenTerm p count e (.choose t ts)
-  | veto {e node kind m} : p.terms.val[e.val]? = some node →
+  | veto {count e node kind m} : p.terms.val[e.val]? = some node →
       node.term = .Veto (writtenVeto kind) m → WrittenTerm p count e (.veto kind m.val)
-  | isVeto {e node a t} : p.terms.val[e.val]? = some node → node.term = .Probe a →
+  | isVeto {count e node a t} : p.terms.val[e.val]? = some node → node.term = .Probe a →
       WrittenTerm p count a t → WrittenTerm p count e (.isVeto t)
-  | self {e node} : p.terms.val[e.val]? = some node → node.term = .Own →
+  | self {count e node} : p.terms.val[e.val]? = some node → node.term = .Own →
       WrittenTerm p count e .self
-  | project {e node a label ds t} : p.terms.val[e.val]? = some node →
+  | project {count e node a label ds t} : p.terms.val[e.val]? = some node →
       node.term = .Project a label ds → WrittenTerm p count a t →
       WrittenTerm p count e (.project t label.val)
-  | list {e node es ts} : p.terms.val[e.val]? = some node → node.term = .List es →
+  | list {count e node es ts} : p.terms.val[e.val]? = some node → node.term = .List es →
       es.val.length = ts.length →
       (∀ (i : Nat) (a : Usize) (t : Meaning.Term), es.val[i]? = some a → ts[i]? = some t →
          WrittenTerm p count a t) →
       WrittenTerm p count e (.list ts)
-  | each {e node a op t b} : p.terms.val[e.val]? = some node → node.term = .Each a →
+  | each {count e node a op t b} : p.terms.val[e.val]? = some node → node.term = .Each a →
       WrittenList a.operator op → WrittenTerm p count a.list t → WrittenTerm p count a.body b →
       WrittenTerm p count e (.each op t b)
-  | end' {e node last a t} : p.terms.val[e.val]? = some node → node.term = .End last a →
+  | end' {count e node last a t} : p.terms.val[e.val]? = some node → node.term = .End last a →
       WrittenTerm p count a t → WrittenTerm p count e (.end last t)
-  | implicit {e node g} : p.terms.val[e.val]? = some node → node.term = .Implicit g →
+  | quantity {count e node q} : p.terms.val[e.val]? = some node → node.term = .Quantity q →
+      q.owner = none →
+      WrittenTerm p count e (.quantity (rational q.number) q.family.val q.unit.val none)
+  | owned {count e node q a t} : p.terms.val[e.val]? = some node → node.term = .Quantity q →
+      q.owner = some a → WrittenTerm p count a t →
+      WrittenTerm p count e (.quantity (rational q.number) q.family.val q.unit.val (some t))
+  | magnitude {count e node m t} : p.terms.val[e.val]? = some node → node.term = .Magnitude m →
+      WrittenTerm p count m.measure t →
+      WrittenTerm p count e (.magnitude t m.family.val m.unit.val)
+  | keep {count e node es op j ts} : p.terms.val[e.val]? = some node →
+      node.term = .Sized (writtenOperator op) es (.Keep j) → es.val.length = ts.length →
+      (∀ (i : Nat) (a : Usize) (t : Meaning.Term), es.val[i]? = some a → ts[i]? = some t →
+         WrittenTerm p count a t) →
+      WrittenTerm p count e (.keep op ts j.val)
+  | fresh {count e node es op F ts} : p.terms.val[e.val]? = some node →
+      node.term = .Sized (writtenOperator op) es (.Fresh F none) → es.val.length = ts.length →
+      (∀ (i : Nat) (a : Usize) (t : Meaning.Term), es.val[i]? = some a → ts[i]? = some t →
+         WrittenTerm p count a t) →
+      WrittenTerm p count e (.fresh op ts F.val none)
+  | freshOwned {count e node es op F a' t' ts} : p.terms.val[e.val]? = some node →
+      node.term = .Sized (writtenOperator op) es (.Fresh F (some a')) →
+      es.val.length = ts.length → WrittenTerm p count a' t' →
+      (∀ (i : Nat) (a : Usize) (t : Meaning.Term), es.val[i]? = some a → ts[i]? = some t →
+         WrittenTerm p count a t) →
+      WrittenTerm p count e (.fresh op ts F.val (some t'))
+  | total {count e node a F t b} : p.terms.val[e.val]? = some node → node.term = .Each a →
+      a.operator = .Sum (.Loose F) → WrittenTerm p count a.list t → WrittenTerm p count a.body b →
+      WrittenTerm p count e (.total F.val none t b)
+  | totalOwned {count e node a F a' t' t b} : p.terms.val[e.val]? = some node → node.term = .Each a →
+      a.operator = .Sum (.Owned F a') → WrittenTerm p count a' t' → WrittenTerm p count a.list t →
+      WrittenTerm p count a.body b →
+      WrittenTerm p count e (.total F.val (some t') t b)
+  | implicit {count e node g} : p.terms.val[e.val]? = some node → node.term = .Implicit g →
       WrittenTerm p count e (.implicit g.val)
-  | apply {e node a args providers} : p.terms.val[e.val]? = some node → node.term = .Apply a →
+  | apply {count e node a args providers} : p.terms.val[e.val]? = some node → node.term = .Apply a →
       a.arguments.val.length = args.length →
-      (∀ (i : Nat) (b : Argument) (x : Nat × Meaning.Term), a.arguments.val[i]? = some b →
-        args[i]? = some x → b.literal = false ∧ b.parameter.val = x.1) →
-      (∀ (i : Nat) (b : Argument) (x : Nat × Meaning.Term), a.arguments.val[i]? = some b →
-        args[i]? = some x → WrittenTerm p count b.term x.2) →
+      (∀ (i : Nat) (b : Argument) (x : Nat × Bool × Meaning.Term), a.arguments.val[i]? = some b →
+        args[i]? = some x → b.literal = x.2.1 ∧ b.parameter.val = x.1) →
+      (∀ (i : Nat) (b : Argument) (x : Nat × Bool × Meaning.Term), a.arguments.val[i]? = some b →
+        args[i]? = some x → x.2.1 = false → WrittenTerm p count b.term x.2.2) →
+      (∀ (i : Nat) (b : Argument) (x : Nat × Bool × Meaning.Term), a.arguments.val[i]? = some b →
+        args[i]? = some x → x.2.1 = true → ∀ definition : Definition,
+        p.definitions.val[a.definition.val]? = some definition →
+        WrittenTerm p definition.parameters.val.length b.term x.2.2) →
       a.providers.val.length = providers.length →
       (∀ (i : Nat) (b : Provider) (x : Nat × Meaning.Term), a.providers.val[i]? = some b →
         providers[i]? = some x → b.implicit.val = x.1) →
@@ -122,11 +204,17 @@ inductive WrittenTerm (p : Program) (count : Nat) : Usize → Meaning.Term → P
         providers[i]? = some x → WrittenTerm p count b.term x.2) →
       WrittenTerm p count e (.apply a.definition.val a.name.val args providers)
 
-/-- A parameter as it is written: of a type that has no measures. -/
+/-- A parameter as it is written. -/
 structure WrittenParameter (p : Program) (count : Nat) (x : Parameter) (q : Meaning.Parameter) :
     Prop where
   label : x.label.val = q.label
-  declared : measureOf x.declared = none
+  measure : match measureOf x.declared, q.measure with
+    | none, none => True
+    | some m, some (F, ω) => m.family.val = F ∧ match x.owner, ω with
+      | none, none => True
+      | some e, some t => WrittenTerm p count e t
+      | _, _ => False
+    | _, _ => False
   list : x.declared.list.isSome = q.list
   rows : (rowDefinition x.declared).map (·.val) = q.rows
   predicates : List.Forall₂ (fun c r => c.message.val = r.message ∧
@@ -145,13 +233,54 @@ structure WrittenDefinition (p : Program) (d : Definition) (D : Meaning.Definiti
   results : List.Forall₂ (fun o r => o.label.val = r.label ∧
     WrittenTerm p d.parameters.val.length o.body r.body) d.outlets.val D.results
 
+/-- The scale of a unit as it is written. -/
+inductive WrittenScale (p : Program) : Scale → Meaning.Scale → Prop
+  | literal {q} : WrittenScale p (.Literal q) (.literal (rational q))
+  | dynamic {ds xs} : List.Forall₂ (fun d x => d.definition.val = x.1 ∧ ∃ definition,
+      p.definitions.val[d.definition.val]? = some definition ∧
+      WrittenTerm p definition.parameters.val.length d.term x.2) ds.val xs →
+      WrittenScale p (.Dynamic ds) (.dynamic xs)
+
+/-! ## The working precision -/
+
+/-- What the generated functions decide. -/
+def precision : Meaning.Precision := fun op x y =>
+  Fits x → Fits y →
+    approximates (writtenOperator op) (match op with
+      | .power => [.number x, .number y]
+      | _ => [.number x]) ≠
+      some (.veto (.computation .NotDecided))
+
+/-- 8.3: they decide all but what is next to a half, or to a pole of the tangent. -/
+def PrecisionFaithful : Prop := Meaning.Faithful precision
+
+/-! ## Programs, whole -/
+
 /-- A program as it is written. -/
 structure WrittenProgram (p : Program) (P : Meaning.Program) : Prop where
   root : p.root.val = P.root
+  precision : P.precision = precision
+  families : List.Forall₂ (fun f scales =>
+    List.Forall₂ (fun u s => WrittenScale p u.scale s) f.units.val scales) p.families.val P.families
   implicits : List.Forall₂ (fun i t => WrittenTerm p 0 i.root t) p.implicits.val P.implicits
   definitions : List.Forall₂ (WrittenDefinition p) p.definitions.val P.definitions
 
 /-! ## Values, instances and frames -/
+
+/-- A scalar of a key as it is written. -/
+inductive WrittenScalar : Val → Meaning.Scalar → Prop
+  | boolean {b} : WrittenScalar (.boolean b) (.boolean b)
+  | number {q} : WrittenScalar (.number q) (.number q)
+  | ratio {q} : WrittenScalar (.ratio q) (.ratio q)
+  | text {t} : WrittenScalar (.text t) (.text (pointsOf t))
+  | date {d} : WrittenScalar (.date d) (.date (dateOf d))
+  | time {t} : WrittenScalar (.time t) (.time (timeOf t))
+
+/-- A part of a key as it is written. -/
+inductive WrittenPart : Val → Meaning.Part → Prop
+  | one {v s} : WrittenScalar v s → WrittenPart v (.one s)
+  | range {a b s s'} : WrittenScalar a s → WrittenScalar b s' →
+      WrittenPart (.range a b) (.range s s')
 
 /-- The number of the parameters of the definition of a frame. -/
 def countAt (p : Program) (frames : List Frame) (φ : Usize) : Nat :=
@@ -216,7 +345,7 @@ inductive WrittenThunk (p : Program) (request : Request) (frames : List Frame) :
       WrittenTerm p (countAt p frames pl.frame) pl.term t →
       WrittenThunk p request frames (.place pl) (.term Φ t)
 
-/-- A value as it is written. -/
+/-- A value as it is written. Its dates are representable, and the ends of its ranges are in order. -/
 inductive WrittenValue (p : Program) (request : Request) (frames : List Frame) :
     Val → Meaning.Value → Prop
   | boolean {b} : WrittenValue p request frames (.boolean b) (.boolean b)
@@ -224,6 +353,20 @@ inductive WrittenValue (p : Program) (request : Request) (frames : List Frame) :
   | ratio {q} : WrittenValue p request frames (.ratio q) (.ratio q)
   | instance' {φ i} : WrittenInstance p request frames φ i →
       WrittenValue p request frames (.instance φ) (.instance i)
+  | measure {q F} : WrittenValue p request frames (.measure q F none) (.measure q F.val none)
+  | owned {q F w i} : WrittenInstance p request frames w i →
+      WrittenValue p request frames (.measure q F (some w)) (.measure q F.val (some i))
+  | text {t} : WrittenValue p request frames (.text t) (.text (pointsOf t))
+  | date {d} : Calendar.ValidDate d → WrittenValue p request frames (.date d) (.date (dateOf d))
+  | time {t} : WrittenValue p request frames (.time t) (.time (timeOf t))
+  | range {a b a' b' o} : WrittenValue p request frames a a' → WrittenValue p request frames b b' →
+      compareVals a b = some o → o ≠ .gt → WrittenValue p request frames (.range a b) (.range a' b')
+  | index {es is} : es.length = is.length →
+      (∀ (k : Nat) (e : Usize × List Val) (i : Meaning.Instance × List Meaning.Part),
+        es[k]? = some e → is[k]? = some i → List.Forall₂ WrittenPart e.2 i.2) →
+      (∀ (k : Nat) (e : Usize × List Val) (i : Meaning.Instance × List Meaning.Part),
+        es[k]? = some e → is[k]? = some i → WrittenInstance p request frames e.1 i.1) →
+      WrittenValue p request frames (.index es) (.index is)
   | list {es ls} : es.length = ls.length →
       (∀ (k : Nat) e ℓ, es[k]? = some e → ls[k]? = some ℓ →
         WrittenThunk p request frames e ℓ) →
@@ -234,11 +377,19 @@ end
 inductive WrittenCause : Message → Meaning.Cause → Prop
   | beyondExact : WrittenCause .BeyondExact .beyondExact
   | divisionByZero : WrittenCause .DivisionByZero .divisionByZero
+  | scaleNotPositive : WrittenCause .ScaleNotPositive .scaleNotPositive
   | stepNotPositive : WrittenCause .StepNotPositive .stepNotPositive
   | listEmpty : WrittenCause .ListEmpty .listEmpty
   | countNotWhole : WrittenCause .CountNotWhole .countNotWhole
   | noMatch : WrittenCause .NoMatch .noMatch
   | noOrdering : WrittenCause .NoOrdering .noOrdering
+  | notMicroseconds : WrittenCause .NotMicroseconds .notMicroseconds
+  | notMonths : WrittenCause .NotMonths .notMonths
+  | dateOutOfRange : WrittenCause .DateOutOfRange .dateOutOfRange
+  | duplicateKey : WrittenCause .DuplicateKey .duplicateKey
+  | emptyKey : WrittenCause .EmptyKey .emptyKey
+  | outsideDomain : WrittenCause .OutsideDomain .outsideDomain
+  | notDecided : WrittenCause .NotDecided .notDecided
   | program {m} : WrittenCause (.Program m) (.program m.val)
 
 /-- The key of the place of a parameter. -/
@@ -289,25 +440,46 @@ def givenIn (request : Request) (part : Option Usize) (x : Usize) : Option Given
   let value ← part.values.val[x.val]?
   value
 
-inductive WrittenItem : GivenItem → Meaning.Value → Prop
-  | boolean {b} : WrittenItem (.Boolean b) (.boolean b)
-  | number {r} : WrittenItem (.Number r) (.number (rational r))
-  | ratio {r} : WrittenItem (.Ratio r) (.ratio (rational r))
+/-- An end of a range that a request gives, as it is written. -/
+inductive WrittenEnd (measures : Prop) : GivenEnd → Meaning.GivenItem → Prop
+  | number {r} : WrittenEnd measures (.Number r) (.value (.number (rational r)))
+  | ratio {r} : WrittenEnd measures (.Ratio r) (.value (.ratio (rational r)))
+  | date {d} : Calendar.ValidDate d.date →
+      WrittenEnd measures (.Date d) (.date (dateOf d.date) d.placed)
+  | time {t} : WrittenEnd measures (.Time t) (.time (timeOf t.time) t.placed)
+  | magnitude {n u} : measures →
+      WrittenEnd measures (.Magnitude n u) (.magnitude (rational n) u.val)
 
-inductive WrittenGiven : Given → Meaning.Given → Prop
-  | item {i v} : WrittenItem i v → WrittenGiven (.Item i) (.value v)
-  | list {is vs} : List.Forall₂ WrittenItem is.val vs →
-      WrittenGiven (.List is) (.value (.list (vs.map .ready)))
-  | rows {ns} : WrittenGiven (.Rows ns) (.rows ns.val.length)
+/-- What a request gives that is no list, as it is written: numbers in units only for measures, and
+dates that are representable. -/
+inductive WrittenItem (measures : Prop) : GivenItem → Meaning.GivenItem → Prop
+  | boolean {b} : WrittenItem measures (.Boolean b) (.value (.boolean b))
+  | number {r} : WrittenItem measures (.Number r) (.value (.number (rational r)))
+  | ratio {r} : WrittenItem measures (.Ratio r) (.value (.ratio (rational r)))
+  | magnitude {n u} : measures →
+      WrittenItem measures (.Magnitude n u) (.magnitude (rational n) u.val)
+  | text {t} : WrittenItem measures (.Text t) (.value (.text (pointsOf t.val)))
+  | date {d} : Calendar.ValidDate d.date →
+      WrittenItem measures (.Date d) (.date (dateOf d.date) d.placed)
+  | time {t} : WrittenItem measures (.Time t) (.time (timeOf t.time) t.placed)
+  | range {a b a' b'} : WrittenEnd measures a a' → WrittenEnd measures b b' →
+      WrittenItem measures (.Range a b) (.range a' b')
+
+inductive WrittenGiven (measures : Prop) : Given → Meaning.Given → Prop
+  | item {i v} : WrittenItem measures i v → WrittenGiven measures (.Item i) (.item v)
+  | list {is vs} : List.Forall₂ (WrittenItem measures) is.val vs →
+      WrittenGiven measures (.List is) (.list vs)
+  | rows {ns} : WrittenGiven measures (.Rows ns) (.rows ns.val.length)
 
 /-- A request as it is written. -/
 def WrittenRequest (p : Program) (request : Request) (σ : Meaning.Request) : Prop :=
+  dateOf request.instant = σ.instant ∧
   ∀ part path d definition (x : Usize) parameter, PartOf p request part path d →
     p.definitions.val[d.val]? = some definition →
     definition.parameters.val[x.val]? = some parameter →
     match givenIn request part x, σ (path ++ [.label parameter.label.val]) with
     | none, none => True
-    | some g, some v => WrittenGiven g v
+    | some g, some v => WrittenGiven (measureOf parameter.declared ≠ none) g v
     | _, _ => False
 
 /-! ## The link -/

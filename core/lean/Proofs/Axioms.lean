@@ -2,9 +2,15 @@ import Proofs.ApproximatePower
 import Proofs.Approximations
 import Proofs.CalendarMonths
 import Proofs.Irrational
+import Proofs.MeaningChanges
+import Proofs.MeaningExplanations
+import Proofs.MeaningSources
+import Proofs.MeaningStability
+import Proofs.Runs
 import Proofs.Theorems
 import Proofs.Trees
 import Proofs.Written
+import Proofs.WrittenAnalysis
 
 /-! The assumptions of the theorems: Lean's own axioms only. First those of the propositions of
 `Specification`, then those of the arithmetic, the calendar and the approximate functions by
@@ -105,3 +111,27 @@ open Lemma
 #print axioms Proofs.tree_means
 #print axioms Meaning.Evaluates.unique
 #print axioms Meaning.sorted_spec
+#print axioms Proofs.precision_faithful
+#print axioms Meaning.add_exact
+#print axioms Meaning.subtract_exact
+#print axioms Meaning.multiply_exact
+#print axioms Meaning.divide_exact
+#print axioms Meaning.approximate_spec
+#print axioms Meaning.approximate_decided
+#print axioms Meaning.apply_entry_wellMade
+#print axioms Meaning.indexOut_wellMade
+#print axioms Meaning.lookupOut_value
+#print axioms Meaning.Derives.evaluates
+#print axioms Meaning.Derives.unique
+#print axioms Meaning.Derives.keys
+#print axioms Meaning.veto_source
+#print axioms Meaning.missing_source
+#print axioms Meaning.open_required
+#print axioms Meaning.stability
+#print axioms Meaning.explained
+#print axioms Meaning.nothing_changes
+#print axioms Proofs.analyses_mean
+#print axioms Proofs.results_mean
+#print axioms Proofs.whole_means
+#print axioms Proofs.request_means
+#print axioms Proofs.trees_run

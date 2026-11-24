@@ -12,12 +12,15 @@ namespace Lemma.Proofs
 
 open ir.program Specification
 
-variable {B : List ir.tree.Body} {n : Nat}
+variable {ds : List ir.tree.Definition} {before n : Nat} {S : TreeSite}
 
 /-! ## Copies -/
 
 theorem usizes_clone (v : alloc.vec.Vec Usize) :
     alloc.vec.CloneVec.clone core.clone.CloneUsize v = ok v := vec_clone (fun _ => rfl) v
+
+theorem points_clone (v : alloc.vec.Vec U32) :
+    alloc.vec.CloneVec.clone core.clone.CloneU32 v = ok v := vec_clone (fun _ => rfl) v
 
 theorem path_clone (x : Path) : Path.Insts.CoreCloneClone.clone x = ok x := by
   simp [Path.Insts.CoreCloneClone.clone, Root.Insts.CoreCloneClone.clone, usizes_clone]
@@ -56,26 +59,29 @@ theorem small_before {a b : alloc.vec.Vec Node} (h : a.val <+: b.val) (hb : Smal
 theorem added_spec {α : Type} (v : alloc.vec.Vec α) (a : α)
     (h : v.val.length ≤ ir.number.ROOM.val) :
     ir.number.added v a ⦃ r => v.val <+: r.val ∧ r.val.length ≤ ir.number.ROOM.val ∧
-      (r.val.length ≤ planning.sizes.SIZE.val → r.val = v.val ++ [a]) ⦄ := by
+      (r.val.length ≤ planning.sizes.SIZE.val → r.val = v.val ++ [a]) ∧
+      r.val.length ≤ v.val.length + 1 ⦄ := by
   unfold ir.number.added
   simp only [ir.number.ROOM, planning.sizes.SIZE] at *
   split_ifs with hc
   · step as ⟨r, hr⟩
-    refine ⟨hr ▸ List.prefix_append _ _, by simp [hr]; scalar_tac, fun _ => hr⟩
+    refine ⟨hr ▸ List.prefix_append _ _, by simp [hr]; scalar_tac, fun _ => hr, by simp [hr]⟩
   · simp only [spec_ok]
-    exact ⟨List.prefix_refl _, h, fun hs => by scalar_tac⟩
+    exact ⟨List.prefix_refl _, h, fun hs => by scalar_tac, by omega⟩
 
 @[step]
 theorem push_spec (terms : alloc.vec.Vec Node) (scope : Usize) (ty : Ty) (term : Term)
-    (h : Roomy terms) : ir.number.push terms scope ty term ⦃ w => terms.val <+: w.terms.val ∧ Roomy w.terms ∧
-      (Small w.terms → ∃ node, w.terms.val[w.place.val]? = some node ∧ node.term = term) ⦄ := by
+    (h : Roomy terms) : ir.number.push terms scope ty term ⦃ w =>
+      terms.val <+: w.terms.val ∧ Roomy w.terms ∧
+      (Small w.terms → w.terms.val.length = terms.val.length + 1 ∧
+        ∃ node, w.terms.val[w.place.val]? = some node ∧ node.term = term) ⦄ := by
   unfold ir.number.push
   simp only [ty_clone]
   unfold Roomy at h
   step as ⟨r, hp, hr, hs⟩
   refine ⟨hp, hr, ?_⟩
   intro hsm
-  refine ⟨⟨scope, ty, term⟩, ?_, rfl⟩
+  refine ⟨by simp [hs hsm], ⟨scope, ty, term⟩, ?_, rfl⟩
   simp [hs hsm]
 
 theorem at_prefix {α : Type} {a b : List α} (h : a <+: b) {i : Nat} {x : α}
@@ -88,8 +94,8 @@ theorem at_prefix {α : Type} {a b : List α} (h : a <+: b) {i : Nat} {x : α}
 /-! ## Postfix -/
 
 theorem trees_snoc {ts : List ir.tree.Term} {t : ir.tree.Term} {k : Nat}
-    (h : Trees n (ts ++ [t]) k) :
-    ∃ j, k = j + 1 ∧ Trees n ts (j + partCount t.form) ∧ Refers n t.form := by
+    (h : Trees ds before n (ts ++ [t]) k) :
+    ∃ j, k = j + 1 ∧ Trees ds before n ts (j + partCount t.form) ∧ Refers ds before n t.form := by
   generalize hl : ts ++ [t] = l at h
   cases h with
   | nil => simp at hl
@@ -98,8 +104,8 @@ theorem trees_snoc {ts : List ir.tree.Term} {t : ir.tree.Term} {k : Nat}
     cases h2
     exact ⟨_, rfl, h, hf⟩
 
-theorem trees_unique {ts : List ir.tree.Term} {j k : Nat} (h : Trees n ts j) (h' : Trees n ts k) :
-    j = k := by
+theorem trees_unique {ts : List ir.tree.Term} {j k : Nat} (h : Trees ds before n ts j)
+    (h' : Trees ds before n ts k) : j = k := by
   induction h generalizing k with
   | nil =>
     generalize hl : ([] : List ir.tree.Term) = l at h'
@@ -113,7 +119,7 @@ theorem trees_unique {ts : List ir.tree.Term} {j k : Nat} (h : Trees n ts j) (h'
 
 /-- Trees begin with trees. -/
 theorem trees_before {ts : List ir.tree.Term} (more : List ir.tree.Term) {k : Nat}
-    (h : Trees n (ts ++ more) k) : ∃ j, Trees n ts j := by
+    (h : Trees ds before n (ts ++ more) k) : ∃ j, Trees ds before n ts j := by
   induction more using List.reverseRecOn generalizing k with
   | nil => exact ⟨k, by simpa using h⟩
   | append_singleton more t ih =>
@@ -121,24 +127,40 @@ theorem trees_before {ts : List ir.tree.Term} (more : List ir.tree.Term) {k : Na
     obtain ⟨j, -, hj, -⟩ := trees_snoc h
     exact ih hj
 
-theorem composes_count {count : Nat} {f : ir.tree.Form} {parts : List Meaning.Term}
-    {T : Meaning.Term} (h : Composes B count f parts T) : parts.length = partCount f := by
+/-- The arguments without a literal. -/
+theorem open_arguments {xs : List ir.tree.Argument} {args : List (Nat × Bool × Meaning.Term)}
+    (h : xs.map (fun x => (x.parameter.val, x.literal.isSome)) =
+      args.map (fun a => (a.1, a.2.1))) :
+    xs.countP (·.literal.isNone) = (args.filter fun a => !a.2.1).length := by
+  have := congrArg (List.countP fun y : Nat × Bool => !y.2) h
+  rw [List.countP_map, List.countP_map] at this
+  rw [← List.countP_eq_length_filter]
+  simpa [Function.comp_def] using this
+
+theorem composes_count {f : ir.tree.Form} {parts : List Meaning.Term}
+    {T : Meaning.Term} (h : Composes S f parts T) : parts.length = partCount f := by
   cases h with
   | primitive h => simp [partCount, h]
   | junction h => simp [partCount, h]
   | list h => simp [partCount, h]
+  | keep h => simp [partCount, h]
+  | quantity h => simp [partCount, h]
+  | owned h => simp [partCount, h]
+  | fresh _ h h' => simp [partCount, h, h']
+  | freshOwned _ h h' => simp [partCount, h, h']
+  | total h => simp [partCount, h]
+  | totalOwned h => simp [partCount, h]
   | apply h h' =>
-    have h1 := congrArg List.length h
     have h2 := congrArg List.length h'
-    simp only [List.length_map] at h1 h2
-    simp [partCount, h1, h2]
+    simp only [List.length_map] at h2
+    simp [partCount, open_arguments h, h2]
   | choose h => simp [partCount, h, List.length_flatMap, Nat.add_comm, Nat.mul_comm]
   | _ => simp [partCount]
 
-theorem tree_terms_snoc {count : Nat} {ts : List ir.tree.Term} {t : ir.tree.Term}
-    {Ts : List Meaning.Term} (h : TreeTerms B count (ts ++ [t]) Ts) : ∃ before parts T,
-    Ts = before ++ [T] ∧ TreeTerms B count ts (before ++ parts) ∧
-    Composes B count t.form parts T := by
+theorem tree_terms_snoc {ts : List ir.tree.Term} {t : ir.tree.Term}
+    {Ts : List Meaning.Term} (h : TreeTerms S (ts ++ [t]) Ts) : ∃ others parts T,
+    Ts = others ++ [T] ∧ TreeTerms S ts (others ++ parts) ∧
+    Composes S t.form parts T := by
   generalize hl : ts ++ [t] = l at h
   cases h with
   | nil => simp at hl
@@ -147,15 +169,19 @@ theorem tree_terms_snoc {count : Nat} {ts : List ir.tree.Term} {t : ir.tree.Term
     cases h2
     exact ⟨_, _, _, rfl, h, hc⟩
 
-theorem composes_refers {count : Nat} {f : ir.tree.Form} {parts : List Meaning.Term}
-    {T : Meaning.Term} (h : Composes B count f parts T) : Refers B.length f := by
+theorem composes_refers {f : ir.tree.Form} {parts : List Meaning.Term}
+    {T : Meaning.Term} (h : Composes S f parts T) :
+    Refers S.definitions S.before S.bodies.length f := by
   cases h with
   | each hb => exact (List.getElem?_eq_some_iff.mp hb).1
+  | total _ hb => exact (List.getElem?_eq_some_iff.mp hb).1
+  | totalOwned _ hb => exact (List.getElem?_eq_some_iff.mp hb).1
+  | apply _ _ hr => exact hr
   | _ => trivial
 
-theorem tree_terms_trees {count : Nat} {ts : List ir.tree.Term} {Ts : List Meaning.Term}
-    (h : TreeTerms B count ts Ts) : Trees B.length ts Ts.length := by
-  induction h using TreeTerms.rec (motive_1 := fun _ _ _ _ => True) with
+theorem tree_terms_trees {ts : List ir.tree.Term} {Ts : List Meaning.Term}
+    (h : TreeTerms S ts Ts) : Trees S.definitions S.before S.bodies.length ts Ts.length := by
+  induction h using TreeTerms.rec (motive_1 := fun _ _ _ _ _ => True) with
   | nil => exact .nil
   | term _ hc ih _ =>
     rw [List.length_append] at ih ⊢
@@ -208,16 +234,55 @@ theorem tree_list_unique {op : ir.tree.ListOperator} {a b : Meaning.ListOperator
     rw [written_amount_injective hop]
   | _ => cases h' <;> cases hop; rfl
 
-theorem composes_unique {count : Nat} {f : ir.tree.Form} {parts : List Meaning.Term}
-    {T T' : Meaning.Term} (h : Composes B count f parts T) (h' : Composes B count f parts T')
-    (hb : ∀ op op' (b : Usize) body e T0, f = .Each op b → T = .each op' e T0 →
-      B[b.val]? = some body → ∀ T1, TreeTerms B count body.terms.val [T1] → T0 = T1) : T = T' := by
+/-- Arguments are the same when their parameters, the parts and the literal arguments are. -/
+theorem arguments_unique : ∀ {xs ys : List (Nat × Bool × Meaning.Term)},
+    xs.map (fun a => (a.1, a.2.1)) = ys.map (fun a => (a.1, a.2.1)) →
+    (xs.filter fun a => !a.2.1).map (·.2.2) = (ys.filter fun a => !a.2.1).map (·.2.2) →
+    (∀ (i : Nat) (a b : Nat × Bool × Meaning.Term), xs[i]? = some a → ys[i]? = some b →
+      a.2.1 = true → a.2.2 = b.2.2) → xs = ys
+  | [], [], _, _, _ => rfl
+  | [], _ :: _, h, _, _ => by simp at h
+  | _ :: _, [], h, _, _ => by simp at h
+  | (x, l, t) :: xs, (y, l', t') :: ys, h1, h2, h3 => by
+    simp only [List.map_cons, List.cons.injEq, Prod.mk.injEq] at h1
+    obtain ⟨⟨rfl, rfl⟩, h1⟩ := h1
+    have hr := fun i a b => h3 (i + 1) a b
+    simp only [List.getElem?_cons_succ] at hr
+    cases l with
+    | true =>
+      have h0 := h3 0 _ _ rfl rfl rfl
+      simp only at h0
+      simp only [List.filter_cons, Bool.not_true, Bool.false_eq_true, ite_false] at h2
+      rw [h0, arguments_unique h1 h2 hr]
+    | false =>
+      simp only [List.filter_cons, Bool.not_false, ite_true, List.map_cons, List.cons.injEq] at h2
+      rw [h2.1, arguments_unique h1 h2.2 hr]
+
+/-- The body of an operator is one term at most, and so is a literal argument. -/
+structure OneBody (S : TreeSite) (f : ir.tree.Form) (T : Meaning.Term) : Prop where
+  each : ∀ op op' (b : Usize) body e T0, f = .Each op b → T = .each op' e T0 →
+    S.bodies[b.val]? = some body → ∀ T1, TreeTerms S body.terms.val [T1] → T0 = T1
+  sum : ∀ (s : ir.tree.Sum) F ω body e T0, f = .Sum s → T = .total F ω e T0 →
+    S.bodies[s.body.val]? = some body → ∀ T1, TreeTerms S body.terms.val [T1] → T0 = T1
+  literal : ∀ g n xs gs args providers, f = .Apply ⟨g, n, xs, gs⟩ →
+    T = .apply g.val n.val args providers →
+    ∀ (i : Nat) (x : ir.tree.Argument) (a : Nat × Bool × Meaning.Term) (k : Usize)
+      (d : ir.tree.Definition) (l : ir.tree.Literal), xs.val[i]? = some x → args[i]? = some a →
+      x.literal = some k → S.definitions[g.val]? = some d → d.literals.val[k.val]? = some l →
+      ∀ T1, TreeTerms (siteOf S.definitions g.val d) l.terms.val [T1] → a.2.2 = T1
+
+theorem composes_unique {f : ir.tree.Form} {parts : List Meaning.Term} {T T' : Meaning.Term}
+    (h : Composes S f parts T) (h' : Composes S f parts T') (hb : OneBody S f T) : T = T' := by
   generalize hf : f = f' at h'
   generalize hp : parts = parts' at h'
   cases h with
   | boolean => cases h' <;> cases hf; rfl
   | number => cases h' <;> cases hf; rfl
   | ratio => cases h' <;> cases hf; rfl
+  | text => cases h' <;> cases hf; rfl
+  | date => cases h' <;> cases hf; rfl
+  | time => cases h' <;> cases hf; rfl
+  | instant => cases h' <;> cases hf; rfl
   | binder => cases h' <;> cases hf; rfl
   | parameter hl =>
     cases h' <;> cases hf
@@ -247,7 +312,7 @@ theorem composes_unique {count : Nat} {f : ir.tree.Form} {parts : List Meaning.T
       simp only [List.cons.injEq, and_true] at hp
       rw [hbody] at hbody'
       obtain rfl := Option.some.inj hbody'
-      rw [hp, tree_list_unique hop hop', hb _ _ _ _ _ _ rfl rfl hbody _ hT']
+      rw [hp, tree_list_unique hop hop', hb.each _ _ _ _ _ _ rfl rfl hbody _ hT']
     | _ => cases hf
   | choose _ =>
     cases h' <;> cases hf
@@ -260,26 +325,92 @@ theorem composes_unique {count : Nat} {f : ir.tree.Form} {parts : List Meaning.T
     cases h' <;> cases hf
     simp only [List.cons.injEq, and_true] at hp
     rw [hp]
+  | quantity h =>
+    cases h' with
+    | quantity _ => cases hf; rfl
+    | owned h2 => cases hf; rw [h] at h2; cases h2
+    | _ => cases hf
+  | owned h =>
+    cases h' with
+    | quantity h2 => cases hf; rw [h] at h2; cases h2
+    | owned _ =>
+      cases hf
+      simp only [List.cons.injEq, and_true] at hp
+      rw [hp]
+    | _ => cases hf
+  | magnitude =>
+    cases h' <;> cases hf
+    simp only [List.cons.injEq, and_true] at hp
+    rw [hp]
+  | keep _ =>
+    cases h' <;> simp only [ir.tree.Form.Keep.injEq, reduceCtorEq] at hf
+    rw [written_operator_injective hf.1, hf.2.2, hp]
+  | fresh ho _ h =>
+    cases h' with
+    | fresh ho2 _ _ =>
+      cases hf
+      rw [written_operator_injective (ho.symm.trans ho2), hp]
+    | freshOwned _ _ h2 => cases hf; rw [h] at h2; cases h2
+    | _ => cases hf
+  | freshOwned ho _ h =>
+    cases h' with
+    | fresh _ _ h2 => cases hf; rw [h] at h2; cases h2
+    | freshOwned ho2 _ _ =>
+      cases hf
+      simp only [List.cons.injEq] at hp
+      rw [written_operator_injective (ho.symm.trans ho2), hp.1, hp.2]
+    | _ => cases hf
+  | total h hbody hT =>
+    cases h' with
+    | total _ hbody' hT' =>
+      cases hf
+      simp only [List.cons.injEq, and_true] at hp
+      rw [hbody] at hbody'
+      obtain rfl := Option.some.inj hbody'
+      rw [hp, hb.sum _ _ _ _ _ _ rfl rfl hbody _ hT']
+    | totalOwned h2 _ _ => cases hf; rw [h] at h2; cases h2
+    | _ => cases hf
+  | totalOwned h hbody hT =>
+    cases h' with
+    | total h2 _ _ => cases hf; rw [h] at h2; cases h2
+    | totalOwned _ hbody' hT' =>
+      cases hf
+      simp only [List.cons.injEq, and_true] at hp
+      rw [hbody] at hbody'
+      obtain rfl := Option.some.inj hbody'
+      rw [hp.1, hp.2, hb.sum _ _ _ _ _ _ rfl rfl hbody _ hT']
+    | _ => cases hf
   | self => cases h' <;> cases hf; rfl
   | project =>
     cases h' <;> cases hf
     simp only [List.cons.injEq, and_true] at hp
     rw [hp]
   | implicit => cases h' <;> cases hf; rfl
-  | apply hps hgs =>
-    cases h' <;> cases hf
-    rename_i hps' hgs'
-    have h1 := hps.symm.trans hps'
-    have hl := congrArg List.length h1
-    simp only [List.length_map] at hl
-    obtain ⟨h3, h4⟩ := List.append_inj hp (by simpa using hl)
-    rw [pairs_injective h1 h3, pairs_injective (hgs.symm.trans hgs') h4]
+  | apply hps hgs hr hl =>
+    cases h' with
+    | apply hps' hgs' hr' hl' =>
+      cases hf
+      have h1 := hps.symm.trans hps'
+      have hc := (open_arguments hps).symm.trans (open_arguments hps')
+      obtain ⟨h3, h4⟩ := List.append_inj hp (by simpa using hc)
+      rw [pairs_injective (hgs.symm.trans hgs') h4, arguments_unique h1 h3 ?_]
+      intro i a b ha hb' hlit
+      have hx := congrArg (fun l => l[i]?) hps
+      simp only [List.getElem?_map, ha, Option.map_some] at hx
+      obtain ⟨x, hxi, hxa⟩ := Option.map_eq_some_iff.mp hx
+      simp only [Prod.mk.injEq] at hxa
+      rw [hlit] at hxa
+      obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hxa.2
+      obtain ⟨-, d, hd, hkd⟩ := hr x (List.mem_of_getElem? hxi) k hk
+      have hkl := List.getElem?_eq_getElem hkd
+      exact hb.literal _ _ _ _ _ _ rfl rfl i x a k d _ hxi ha hk hd hkl _
+        (hl' i x b k d _ hxi hb' hk hd hkl)
+    | _ => cases hf
 
 theorem trees_of_one : TreesUnique := by
-  intro B count ts Ts Ts' h
-  induction h using TreeTerms.rec (motive_1 := fun f _ T _ => ∀ op op' (b : Usize) body e T0,
-    f = .Each op b → T = .each op' e T0 → B[b.val]? = some body →
-    ∀ T1, TreeTerms B count body.terms.val [T1] → T0 = T1) generalizing Ts' with
+  intro S ts Ts Ts' h
+  induction h using TreeTerms.rec (motive_1 := fun S f _ T _ => OneBody S f T)
+    generalizing Ts' with
   | nil =>
     intro h'
     generalize hl : ([] : List ir.tree.Term) = l at h'
@@ -288,20 +419,43 @@ theorem trees_of_one : TreesUnique := by
     | term => simp at hl
   | term _ hc ih ihc =>
     intro h'
-    obtain ⟨before, parts, T, rfl, h1, h2⟩ := tree_terms_snoc h'
+    obtain ⟨others, parts, T, rfl, h1, h2⟩ := tree_terms_snoc h'
     have he := ih _ h1
     obtain ⟨rfl, rfl⟩ := List.append_inj' he
       ((composes_count hc).trans (composes_count h2).symm)
     rw [composes_unique hc h2 ihc]
   | each hbody _ _ ih =>
-    rename_i op op' b body e T0 hf hT hb T1 h1
+    refine ⟨fun op op' b body e T0 hf hT hb T1 h1 => ?_, fun s _ _ _ _ _ hf => (by cases hf),
+      fun _ _ _ _ _ _ hf => (by cases hf)⟩
     cases hf
     cases hT
     rw [hbody] at hb
     obtain rfl := Option.some.inj hb
-    have := ih _ h1
-    simpa using this
-  | _ => rename_i hf _ _ _ _; cases hf
+    simpa using ih _ h1
+  | total _ hbody _ ih =>
+    refine ⟨fun op op' b body e T0 hf => (by cases hf), fun s _ _ _ _ _ hf hT hb T1 h1 => ?_,
+      fun _ _ _ _ _ _ hf => (by cases hf)⟩
+    cases hf
+    cases hT
+    rw [hbody] at hb
+    obtain rfl := Option.some.inj hb
+    simpa using ih _ h1
+  | totalOwned _ hbody _ ih =>
+    refine ⟨fun op op' b body e T0 hf => (by cases hf), fun s _ _ _ _ _ hf hT hb T1 h1 => ?_,
+      fun _ _ _ _ _ _ hf => (by cases hf)⟩
+    cases hf
+    cases hT
+    rw [hbody] at hb
+    obtain rfl := Option.some.inj hb
+    simpa using ih _ h1
+  | apply _ _ _ _ ih =>
+    refine ⟨fun _ _ _ _ _ _ hf => (by cases hf), fun _ _ _ _ _ _ hf => (by cases hf),
+      fun g n xs gs args providers hf hT i x a k d l hx ha hk hd hl T1 h1 => ?_⟩
+    cases hf
+    cases hT
+    simpa using ih i x a k d l hx ha hk hd hl _ h1
+  | _ => exact ⟨fun _ _ _ _ _ _ hf => (by cases hf), fun _ _ _ _ _ _ hf => (by cases hf),
+      fun _ _ _ _ _ _ hf => (by cases hf)⟩
 
 /-- A list with an element more has this element, or one that it had. -/
 theorem snoc_cases {α : Type} {l : List α} {a b : α} {i n : Nat} (hl : l.length = n)
@@ -320,24 +474,78 @@ theorem snoc_cases {α : Type} {l : List α} {a b : α} {i n : Nat} (hl : l.leng
 
 /-! ## Writing a tree -/
 
-/-- What terms are written in: the bodies that their definition lists, where those are that are
-written, and how many parameters it has. -/
-structure Context where
-  bodies : List ir.tree.Body
-  placed : List ir.number.Placed
-  count : Nat
+/-- A program has these terms, and more, and definitions with the parameters of these. -/
+structure Continues (ds : List ir.tree.Definition) (terms : alloc.vec.Vec Node) (p : Program) :
+    Prop where
+  terms : terms.val <+: p.terms.val
+  counts : ∀ (j : Nat) y z, p.definitions.val[j]? = some y → ds[j]? = some z →
+    y.parameters.val.length = z.parameters.val.length
 
-/-- The bodies that are written are, among the terms. -/
+theorem Continues.earlier {terms terms' : alloc.vec.Vec Node} {p : Program}
+    (h : Continues ds terms' p) (hp : terms.val <+: terms'.val) : Continues ds terms p :=
+  ⟨hp.trans h.terms, h.counts⟩
+
+/-- What terms are written in: where they are in their tree, where those bodies are that are
+written, and where the literal arguments of the definitions before theirs are. -/
+structure Context where
+  site : TreeSite
+  placed : List ir.number.Placed
+  literals : List (alloc.vec.Vec Usize)
+
+/-- Terms are so many trees, with the bodies that are written. -/
+abbrev Context.Trees (K : Context) (ts : List ir.tree.Term) (k : Nat) : Prop :=
+  Specification.Trees K.site.definitions K.site.before K.placed.length ts k
+
+/-- The program knows what terms are written in. -/
+structure Knows (K : Context) (known : ir.number.Known) : Prop where
+  bodies : known.bodies.val = K.placed
+  literals : known.literals.val = K.literals
+
+/-- The literal arguments of the first definitions are written, among the terms. -/
+structure LiteralsOk (ds : List ir.tree.Definition) (before : Nat)
+    (literals : List (alloc.vec.Vec Usize)) (terms : alloc.vec.Vec Node) : Prop where
+  length : literals.length = before
+  counts : ∀ (f : Nat) ps, literals[f]? = some ps → ∃ d, ds[f]? = some d ∧
+    ps.val.length = d.literals.val.length
+  written : Small terms → ∀ (f : Nat) ps d (k : Nat) e l, literals[f]? = some ps →
+    ds[f]? = some d → ps.val[k]? = some e → d.literals.val[k]? = some l →
+    ∀ T, TreeTerm (siteOf ds f d) l.terms.val T → ∀ p : Program, Continues ds terms p →
+    WrittenTerm p d.parameters.val.length e T
+
+theorem LiteralsOk.later {literals : List (alloc.vec.Vec Usize)}
+    {terms terms' : alloc.vec.Vec Node} (h : LiteralsOk ds before literals terms)
+    (hp : terms.val <+: terms'.val) : LiteralsOk ds before literals terms' :=
+  ⟨h.length, h.counts, fun hs f ps d k e l h1 h2 h3 h4 T hT p hpre =>
+    h.written (small_before hp hs) f ps d k e l h1 h2 h3 h4 T hT p (hpre.earlier hp)⟩
+
+/-- The literal arguments exist that are written. -/
+theorem LiteralsOk.exists {literals : List (alloc.vec.Vec Usize)} {terms : alloc.vec.Vec Node}
+    (h : LiteralsOk ds before literals terms) (f k : Nat) :
+    LiteralAt ds before f k ↔ ∃ ps, literals[f]? = some ps ∧ k < ps.val.length := by
+  constructor
+  · rintro ⟨hf, d, hd, hk⟩
+    have hp := List.getElem?_eq_getElem (l := literals) (i := f) (by rw [h.length]; exact hf)
+    obtain ⟨d', hd', hl⟩ := h.counts f _ hp
+    rw [hd] at hd'
+    obtain rfl := Option.some.inj hd'
+    exact ⟨_, hp, by omega⟩
+  · rintro ⟨ps, hp, hk⟩
+    obtain ⟨d, hd, hl⟩ := h.counts f ps hp
+    exact ⟨by rw [← h.length]; exact (List.getElem?_eq_some_iff.mp hp).1, d, hd, by omega⟩
+
+/-- What terms are written in is written, among the terms. -/
 structure BodiesOk (K : Context) (terms : alloc.vec.Vec Node) : Prop where
-  le : K.placed.length ≤ K.bodies.length
+  le : K.placed.length ≤ K.site.bodies.length
   written : Small terms → ∀ (b : Nat) pl body, K.placed[b]? = some pl →
-    K.bodies[b]? = some body → ∀ T, TreeTerm K.bodies K.count body.terms.val T → ∀ p : Program,
-    terms.val <+: p.terms.val → WrittenTerm p K.count pl.place T
+    K.site.bodies[b]? = some body → ∀ T, TreeTerm K.site body.terms.val T → ∀ p : Program,
+    Continues K.site.definitions terms p → WrittenTerm p K.site.count pl.place T
+  literals : LiteralsOk K.site.definitions K.site.before K.literals terms
 
 theorem BodiesOk.later {K : Context} {terms terms' : alloc.vec.Vec Node} (h : BodiesOk K terms)
     (hp : terms.val <+: terms'.val) : BodiesOk K terms' :=
   ⟨h.le, fun hs b pl body hb hbody T hT p hpre =>
-    h.written (small_before hp hs) b pl body hb hbody T hT p (hp.trans hpre)⟩
+    h.written (small_before hp hs) b pl body hb hbody T hT p (hpre.earlier hp),
+    h.literals.later hp⟩
 
 /-- What is pending after these terms, from any terms written before. -/
 structure After (K : Context) (start : alloc.vec.Vec Node) (ts : List ir.tree.Term)
@@ -347,10 +555,11 @@ structure After (K : Context) (start : alloc.vec.Vec Node) (ts : List ir.tree.Te
   bodies : BodiesOk K w.terms
   height : w.height.val ≤ w.places.val.length
   length : w.places.val.length ≤ ts.length
-  trees : Trees K.placed.length ts w.height.val
-  written : Small w.terms → ∀ Ts, TreeTerms K.bodies K.count ts Ts → ∀ p : Program,
-    w.terms.val <+: p.terms.val →
-    List.Forall₂ (WrittenTerm p K.count) (w.places.val.take w.height.val) Ts
+  trees : K.Trees ts w.height.val
+  grows : Small w.terms → start.val.length + ts.length ≤ w.terms.val.length
+  written : Small w.terms → ∀ Ts, TreeTerms K.site ts Ts → ∀ p : Program,
+    Continues K.site.definitions w.terms p →
+    List.Forall₂ (WrittenTerm p K.site.count) (w.places.val.take w.height.val) Ts
 
 @[step]
 theorem put_spec (places : alloc.vec.Vec Usize) (height place : Usize)
@@ -376,18 +585,19 @@ theorem put_spec (places : alloc.vec.Vec Usize) (height place : Usize)
 def Next (K : Context) (start : alloc.vec.Vec Node) (ts : List ir.tree.Term) (t : ir.tree.Term) :
     Option ir.number.Pending → Prop
   | some w => After K start (ts ++ [t]) w
-  | none => ∀ k, ¬ Trees K.placed.length (ts ++ [t]) k
+  | none => ∀ k, ¬ K.Trees (ts ++ [t]) k
 
 theorem put_term_spec {K : Context} {start : alloc.vec.Vec Node} {ts : List ir.tree.Term}
     {w : ir.number.Pending} (h : After K start ts w) (t : ir.tree.Term) (height : Usize)
     (term : Term) (hh : height.val + partCount t.form = w.height.val)
-    (href : Refers K.placed.length t.form)
+    (href : Refers K.site.definitions K.site.before K.placed.length t.form)
     (hmax : ts.length < Usize.max)
-    (hw : ∀ p : Program, Small w.terms → w.terms.val <+: p.terms.val → ∀ parts T, Composes K.bodies K.count t.form parts T →
-      List.Forall₂ (WrittenTerm p K.count)
+    (hw : ∀ p : Program, Small w.terms → Continues K.site.definitions w.terms p →
+      ∀ parts T, Composes K.site t.form parts T →
+      List.Forall₂ (WrittenTerm p K.site.count)
         ((w.places.val.take w.height.val).drop height.val) parts →
       ∀ (e : Usize) node, p.terms.val[e.val]? = some node → node.term = term →
-        WrittenTerm p K.count e T) :
+        WrittenTerm p K.site.count e T) :
     ir.number.put_term w height t.ty term ⦃ r => Next K start ts t r ⦄ := by
   have h1 := h.height
   have h2 := h.length
@@ -396,20 +606,25 @@ theorem put_term_spec {K : Context} {start : alloc.vec.Vec Node} {ts : List ir.t
   step as ⟨n, hp, hr, hn⟩
   step as ⟨places, htake, hle, hlen⟩
   step as ⟨height', hh'⟩
-  refine ⟨h.before.trans hp, hr, h.bodies.later hp, by simp only; omega, by simp; omega, ?_, ?_⟩
+  refine ⟨h.before.trans hp, hr, h.bodies.later hp, by simp only; omega, by simp; omega, ?_, ?_, ?_⟩
   · simp only [hh']
     exact .term href (by rw [hh]; exact h.trees)
+  · intro hs
+    have hg1 := h.grows (small_before hp hs)
+    have hg2 : n.terms.val.length = w.terms.val.length + 1 := (hn hs).1
+    simp only [List.length_append, List.length_singleton]
+    omega
   · intro hs Ts hTs p hpre
-    obtain ⟨before, parts, T, rfl, hb, hc⟩ := tree_terms_snoc hTs
-    have hall := h.written (small_before hp hs) _ hb p (hp.trans hpre)
-    obtain ⟨node, hnode, hterm⟩ := hn hs
+    obtain ⟨others, parts, T, rfl, hb, hc⟩ := tree_terms_snoc hTs
+    have hall := h.written (small_before hp hs) _ hb p (hpre.earlier hp)
+    obtain ⟨-, node, hnode, hterm⟩ := hn hs
     have hcount := composes_count hc
-    have hlb : before.length = height.val := by
+    have hlb : others.length = height.val := by
       have := hall.length_eq
       rw [List.length_take, List.length_append] at this
       omega
-    have e1 : (before ++ parts).take height.val = before := by rw [← hlb]; exact List.take_left
-    have e2 : (before ++ parts).drop height.val = parts := by rw [← hlb]; exact List.drop_left
+    have e1 : (others ++ parts).take height.val = others := by rw [← hlb]; exact List.take_left
+    have e2 : (others ++ parts).drop height.val = parts := by rw [← hlb]; exact List.drop_left
     have e3 : (w.places.val.take w.height.val).take height.val = w.places.val.take height.val := by
       rw [List.take_take, Nat.min_eq_left (by omega)]
     have hfirst := List.forall₂_take height.val hall
@@ -417,8 +632,9 @@ theorem put_term_spec {K : Context} {start : alloc.vec.Vec Node} {ts : List ir.t
     rw [e1, e3] at hfirst
     rw [e2] at hrest
     simp only [hh', htake]
-    exact List.rel_append (R := WrittenTerm p K.count) hfirst
-      (.cons (hw p (small_before hp hs) (hp.trans hpre) parts T hc hrest _ node (at_prefix hpre hnode) hterm) .nil)
+    exact List.rel_append (R := WrittenTerm p K.site.count) hfirst
+      (.cons (hw p (small_before hp hs) (hpre.earlier hp) parts T hc hrest _ node
+        (at_prefix hpre.terms hnode) hterm) .nil)
 
 theorem no_parts {K : Context} {start : alloc.vec.Vec Node} {ts : List ir.tree.Term}
     {w : ir.number.Pending} (h : After K start ts w) (t : ir.tree.Term)
@@ -513,42 +729,197 @@ theorem branches_spec (places : Slice Usize) (low count : Usize)
       exact ⟨by omega, h3⟩
   · exact ⟨by simp, by simp, by simp⟩
 
-theorem arguments_spec (places : Slice Usize) (low : Usize) (parameters : Slice Usize)
-    (h : low.val + parameters.val.length ≤ places.val.length) :
-    ir.number.arguments places low parameters ⦃ r => r.val.length = parameters.val.length ∧
-      ∀ (i : Nat) b, r.val[i]? = some b → b.literal = false ∧
-        parameters.val[i]? = some b.parameter ∧ places.val[low.val + i]? = some b.term ⦄ := by
+/-- Where a literal argument is, if it is written. -/
+theorem literal_at_spec (literals : Slice (alloc.vec.Vec Usize)) (f k : Usize) :
+    ir.number.literal_at literals f k ⦃ r => match r with
+      | some e => ∃ ps, literals.val[f.val]? = some ps ∧ ps.val[k.val]? = some e
+      | none => ¬ ∃ ps, literals.val[f.val]? = some ps ∧ k.val < ps.val.length ⦄ := by
+  unfold ir.number.literal_at
+  simp only
+  split_ifs with hf
+  · have hlt : f.val < literals.val.length := by scalar_tac
+    step as ⟨ps, hps⟩
+    have hat : literals.val[f.val]? = some ps := by rw [hps]; exact List.getElem?_eq_getElem _
+    split_ifs with hk
+    · step as ⟨e, he⟩
+      exact ⟨ps, hat, by rw [he]; exact List.getElem?_eq_getElem _⟩
+    · simp only [spec_ok]
+      rintro ⟨ps', hps', hk'⟩
+      rw [hat] at hps'
+      obtain rfl := Option.some.inj hps'
+      scalar_tac
+  · simp only [spec_ok]
+    rintro ⟨ps, hps, -⟩
+    have := (List.getElem?_eq_some_iff.mp hps).1
+    scalar_tac
+
+/-- The first arguments of an application, bound to places. -/
+structure BoundTo (places : List Usize) (low : Nat) (literals : List (alloc.vec.Vec Usize)) (f : Nat)
+    (xs : List ir.tree.Argument) (m : Nat) (b : ir.number.Bound) : Prop where
+  length : b.arguments.val.length = m
+  next : b.next.val = low + (xs.take m).countP (·.literal.isNone)
+  part : ∀ (i : Nat) c x, b.arguments.val[i]? = some c → xs[i]? = some x →
+    c.parameter = x.parameter ∧ c.literal = x.literal.isSome
+  place : ∀ (i : Nat) c x, b.arguments.val[i]? = some c → xs[i]? = some x → x.literal = none →
+    places[low + (xs.take i).countP (·.literal.isNone)]? = some c.term
+  literal : ∀ (i : Nat) c x k, b.arguments.val[i]? = some c → xs[i]? = some x →
+    x.literal = some k → ∃ ps, literals[f]? = some ps ∧ ps.val[k.val]? = some c.term
+
+/-- What binding the first arguments gives. -/
+def BindsFirst (places : List Usize) (low : Nat) (literals : List (alloc.vec.Vec Usize)) (f : Nat)
+    (xs : List ir.tree.Argument) (m : Nat) : Option ir.number.Bound → Prop
+  | some b => BoundTo places low literals f xs m b
+  | none => ∃ x ∈ xs, ∃ k, x.literal = some k ∧
+      ¬ ∃ ps, literals[f]? = some ps ∧ k.val < ps.val.length
+
+theorem bind_argument_spec (places : Slice Usize) (low : Nat)
+    (literals : Slice (alloc.vec.Vec Usize)) (f : Usize) (xs : List ir.tree.Argument) (m : Nat) (b : ir.number.Bound) (x : ir.tree.Argument)
+    (hx : xs[m]? = some x) (hmax : xs.length ≤ Usize.max)
+    (hroom : low + xs.countP (·.literal.isNone) ≤ places.val.length)
+    (h : BoundTo places.val low literals.val f.val xs m b) :
+    ir.number.bind b places literals f x ⦃ r =>
+      BindsFirst places.val low literals.val f.val xs (m + 1) r ⦄ := by
+  have hm : m < xs.length := (List.getElem?_eq_some_iff.mp hx).1
+  have hlen := h.length
+  have hnext := h.next
+  have hcount : (xs.take (m + 1)).countP (·.literal.isNone) ≤ xs.countP (·.literal.isNone) :=
+    (List.take_sublist _ _).countP_le
+  rw [take_next hx, List.countP_append, List.countP_singleton] at hcount
+  unfold ir.number.bind
+  cases hl : x.literal with
+  | none =>
+    simp only [hl, Option.isNone_none, ite_true] at hcount ⊢
+    unfold ir.number.bind_part
+    have hlt : b.next.val < places.val.length := by omega
+    step as ⟨e, he⟩
+    step with pushed_spec b.arguments ⟨x.parameter, e, false⟩ (by omega) as ⟨v, hv⟩
+    step as ⟨n, hn⟩
+    refine ⟨by simp [hv, hlen], ?_, ?_, ?_, ?_⟩
+    · rw [take_next hx, List.countP_append, List.countP_singleton]
+      simp only [hl, Option.isNone_none, ite_true]
+      omega
+    · intro i c y hc hy
+      simp only [hv] at hc
+      rcases snoc_cases hlen hc with ⟨_, hc⟩ | ⟨rfl, rfl⟩
+      · exact h.part i c y hc hy
+      · rw [hx] at hy
+        obtain rfl := Option.some.inj hy
+        exact ⟨rfl, by simp [hl]⟩
+    · intro i c y hc hy hn'
+      simp only [hv] at hc
+      rcases snoc_cases hlen hc with ⟨_, hc⟩ | ⟨rfl, rfl⟩
+      · exact h.place i c y hc hy hn'
+      · rw [← hnext, he]
+        exact List.getElem?_eq_getElem _
+    · intro i c y k hc hy hk
+      simp only [hv] at hc
+      rcases snoc_cases hlen hc with ⟨_, hc⟩ | ⟨rfl, rfl⟩
+      · exact h.literal i c y k hc hy hk
+      · rw [hx] at hy
+        obtain rfl := Option.some.inj hy
+        rw [hl] at hk
+        cases hk
+  | some k =>
+    simp only
+    step with literal_at_spec literals f k as ⟨r, hr⟩
+    unfold ir.number.bind_literal
+    cases r with
+    | none =>
+      simp only [spec_ok]
+      exact ⟨x, List.mem_of_getElem? hx, k, hl, hr⟩
+    | some e =>
+      simp only
+      step with pushed_spec b.arguments ⟨x.parameter, e, true⟩ (by omega) as ⟨v, hv⟩
+      refine ⟨by simp [hv, hlen], ?_, ?_, ?_, ?_⟩
+      · rw [take_next hx, List.countP_append, List.countP_singleton]
+        simp [hl, hnext]
+      · intro i c y hc hy
+        simp only [hv] at hc
+        rcases snoc_cases hlen hc with ⟨_, hc⟩ | ⟨rfl, rfl⟩
+        · exact h.part i c y hc hy
+        · rw [hx] at hy
+          obtain rfl := Option.some.inj hy
+          exact ⟨rfl, by simp [hl]⟩
+      · intro i c y hc hy hn'
+        simp only [hv] at hc
+        rcases snoc_cases hlen hc with ⟨_, hc⟩ | ⟨rfl, rfl⟩
+        · exact h.place i c y hc hy hn'
+        · rw [hx] at hy
+          obtain rfl := Option.some.inj hy
+          rw [hl] at hn'
+          cases hn'
+      · intro i c y k' hc hy hk
+        simp only [hv] at hc
+        rcases snoc_cases hlen hc with ⟨_, hc⟩ | ⟨rfl, rfl⟩
+        · exact h.literal i c y k' hc hy hk
+        · rw [hx] at hy
+          obtain rfl := Option.some.inj hy
+          rw [hl] at hk
+          obtain rfl := Option.some.inj hk
+          exact hr
+
+theorem arguments_spec (places : Slice Usize) (low : Usize)
+    (literals : Slice (alloc.vec.Vec Usize)) (a : ir.tree.Application)
+    (hroom : low.val + a.arguments.val.countP (·.literal.isNone) ≤ places.val.length) :
+    ir.number.arguments places low literals a ⦃ r =>
+      BindsFirst places.val low.val literals.val a.definition.val a.arguments.val
+        a.arguments.val.length r ⦄ := by
   unfold ir.number.arguments ir.number.arguments_loop
-  have hmax := places.property
+  have hmax := a.arguments.property
   apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec Argument × Usize) => parameters.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ parameters.val.length ∧ q.1.val.length = q.2.val ∧
-      ∀ (i : Nat) b, q.1.val[i]? = some b → b.literal = false ∧
-        parameters.val[i]? = some b.parameter ∧ places.val[low.val + i]? = some b.term)
-  · rintro ⟨r, i⟩ ⟨h1, h2, h3⟩
-    simp only at h1 h2 h3
+    (measure := fun (q : Option ir.number.Bound × Usize) => a.arguments.val.length - q.2.val)
+    (inv := fun q => q.2.val ≤ a.arguments.val.length ∧
+      BindsFirst places.val low.val literals.val a.definition.val a.arguments.val q.2.val q.1)
+  · rintro ⟨r, i⟩ ⟨hi, hr⟩
+    simp only at hi hr ⊢
     unfold ir.number.arguments_loop.body
     simp only
     split_ifs with hc
-    · have hlt : i.val < parameters.val.length := by scalar_tac
+    · have hlt : i.val < a.arguments.val.length := by scalar_tac
       step as ⟨x, hx⟩
-      step as ⟨i3, hi3⟩
-      step as ⟨e, he⟩
-      have hroom : r.val.length < Usize.max := by omega
-      step with pushed_spec r ⟨x, e, false⟩ hroom as ⟨r', hr'⟩
-      step as ⟨i', hi'⟩
-      refine ⟨by scalar_tac, by simp [hr', h2, hi'], ?_, by scalar_tac⟩
-      intro j b hb
-      rw [hr'] at hb
-      rcases snoc_cases h2 hb with ⟨_, hb⟩ | ⟨rfl, rfl⟩
-      · exact h3 j b hb
-      · refine ⟨rfl, by rw [hx]; exact List.getElem?_eq_getElem _, ?_⟩
-        rw [← hi3, he]
-        exact List.getElem?_eq_getElem _
+      unfold ir.number.then_bind
+      cases r with
+      | none =>
+        simp only [bind_ok]
+        step as ⟨i', hi'⟩
+        exact ⟨by scalar_tac, hr, by scalar_tac⟩
+      | some b =>
+        simp only
+        step with bind_argument_spec places low.val literals a.definition a.arguments.val i.val b x
+          (by rw [hx]; exact List.getElem?_eq_getElem _) hmax hroom hr as ⟨r', hr'⟩
+        step as ⟨i', hi'⟩
+        refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+        rw [hi']
+        exact hr'
     · simp only [spec_ok]
-      have : i.val = parameters.val.length := by scalar_tac
-      exact ⟨by omega, h3⟩
-  · exact ⟨by simp, by simp, by simp⟩
+      have : i.val = a.arguments.val.length := by scalar_tac
+      rw [← this]; exact hr
+  · exact ⟨by simp, by simp, by simp, by simp, by simp, by simp⟩
+
+/-- The element of a list among those that are kept. -/
+theorem filter_at {α : Type} (f : α → Bool) : ∀ (l : List α) (i : Nat) (a : α), l[i]? = some a →
+    f a = true → (l.filter f)[(l.take i).countP f]? = some a
+  | [], i, a, h, _ => by simp at h
+  | x :: l, 0, a, h, hf => by
+    simp only [List.getElem?_cons_zero, Option.some.injEq] at h
+    subst h
+    simp [hf]
+  | x :: l, i + 1, a, h, hf => by
+    simp only [List.getElem?_cons_succ] at h
+    have ih := filter_at f l i a h hf
+    cases hx : f x with
+    | true => simp [hx, ih]
+    | false => simp [hx, ih]
+
+/-- So many of the first arguments have no literal. -/
+theorem open_before {xs : List ir.tree.Argument} {args : List (Nat × Bool × Meaning.Term)}
+    (h : xs.map (fun x => (x.parameter.val, x.literal.isSome)) =
+      args.map (fun a => (a.1, a.2.1))) (i : Nat) :
+    (xs.take i).countP (·.literal.isNone) = (args.take i).countP fun a => !a.2.1 := by
+  have h' : (xs.take i).map (fun x => (x.parameter.val, x.literal.isSome)) =
+      (args.take i).map (fun a => (a.1, a.2.1)) := by
+    rw [List.map_take, h, List.map_take]
+  rw [open_arguments h', List.countP_eq_length_filter]
 
 theorem providers_spec (places : Slice Usize) (low : Usize) (implicits : Slice Usize)
     (h : low.val + implicits.val.length ≤ places.val.length) :
@@ -587,17 +958,63 @@ theorem providers_spec (places : Slice Usize) (low : Usize) (implicits : Slice U
       exact ⟨by omega, h3⟩
   · exact ⟨by simp, by simp, by simp⟩
 
+theorem parts_in_spec (xs : Slice ir.tree.Argument) :
+    ir.number.parts_in xs ⦃ r => r.val = xs.val.countP (·.literal.isNone) ⦄ := by
+  unfold ir.number.parts_in ir.number.parts_in_loop
+  have hmax := xs.property
+  apply loop.spec_decr_nat
+    (measure := fun (q : Usize × Usize) => xs.val.length - q.2.val)
+    (inv := fun q => q.2.val ≤ xs.val.length ∧
+      q.1.val = (xs.val.take q.2.val).countP (·.literal.isNone))
+  · rintro ⟨c, i⟩ ⟨hi, h⟩
+    simp only at hi h
+    unfold ir.number.parts_in_loop.body
+    simp only
+    split_ifs with hc
+    · have hlt : i.val < xs.val.length := by scalar_tac
+      have hle : c.val ≤ i.val := by
+        rw [h]
+        exact List.countP_le_length.trans (by rw [List.length_take]; omega)
+      step as ⟨x, hx⟩
+      have htake := take_next (l := xs.val) (i := i.val) (x := x)
+        (by rw [hx]; exact List.getElem?_eq_getElem _)
+      unfold ir.number.is_part
+      simp only [bind_ok]
+      cases hl : x.literal with
+      | none =>
+        simp only [core.option.Option.is_none, ite_true, Option.isNone_none]
+        step as ⟨c', hc'⟩
+        step as ⟨i', hi'⟩
+        refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+        rw [hi', htake, List.countP_append, List.countP_singleton, ← h]
+        simp [hl, hc']
+      | some k =>
+        simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ite_false,
+          bind_ok]
+        step as ⟨i', hi'⟩
+        refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+        rw [hi', htake, List.countP_append, List.countP_singleton, ← h]
+        simp [hl]
+    · simp only [spec_ok]
+      have : i.val = xs.val.length := by scalar_tac
+      rw [this, List.take_length] at h
+      exact h
+  · exact ⟨by simp, by simp⟩
+
 theorem apply_height_spec (height : Usize) (application : ir.tree.Application) :
     ir.number.apply_height height application ⦃ r => match r with
       | some low => low.val + partCount (.Apply application) = height.val
       | none => height.val < partCount (.Apply application) ⦄ := by
   unfold ir.number.apply_height
   simp only [partCount]
+  have hp := parts_in_spec (alloc.vec.Vec.deref application.arguments)
+  rw [deref_val] at hp
+  step with hp as ⟨parts, hparts⟩
+  rw [← hparts]
   split_ifs with h1
-  · step as ⟨i3, hi3⟩
+  · step as ⟨i1, hi1⟩
     split_ifs with h2
-    · step as ⟨i5, hi5⟩
-      step as ⟨i7, hi7⟩
+    · step as ⟨i3, hi3⟩
       scalar_tac
     · simp only [spec_ok]
       scalar_tac
@@ -628,6 +1045,27 @@ theorem choice_parts {R : Usize → Meaning.Term → Prop} :
           simp only [List.getElem?_cons_succ] at hx hc hb
           exact choice_parts h i x c b hx hc hb
 
+theorem quantity_eq (q : ir.tree.Quantity) (owner : Option Usize) : ir.number.quantity q owner =
+    ok (.Quantity ⟨q.number, q.family, q.unit, owner⟩) := by
+  unfold ir.number.quantity
+  simp [rational_clone_eq]
+
+/-- The only part of a term is what is pending on top. -/
+theorem one_part {p : Program} {count : Nat} {places : alloc.vec.Vec Usize} {top height a : Usize}
+    {e : Meaning.Term} {es : List Meaning.Term} (hle : top.val ≤ places.val.length)
+    (hh : height.val + 1 = top.val) (ha : a = places.val[height.val]'(by omega))
+    (hall : List.Forall₂ (WrittenTerm p count) ((places.val.take top.val).drop height.val)
+      (e :: es)) : WrittenTerm p count a e := by
+  have hlt : height.val < (places.val.take top.val).length := by
+    rw [List.length_take]; omega
+  rw [List.drop_eq_getElem_cons hlt] at hall
+  cases hall with
+  | cons ha' _ =>
+    have ha2 : (places.val.take top.val)[height.val] = a := by
+      rw [ha]; simp
+    rw [ha2] at ha'
+    exact ha'
+
 theorem write_found_spec (terms : alloc.vec.Vec Node) (operator : ir.tree.ListOperator) (ty : Ty)
     (body : ir.number.Placed) (hr : Roomy terms) :
     ir.number.write_found terms operator ty body ⦃ w =>
@@ -653,11 +1091,13 @@ theorem plain_spec (operator : ir.tree.ListOperator) (found : Usize) :
   · cases h; exact .junction
   · cases h; exact .sum
   · cases h; exact .product
+  · cases h; exact .unique
+  · cases h; exact .index
 
 theorem put_next_spec {K : Context} {start : alloc.vec.Vec Node} {ts : List ir.tree.Term}
-    {w : ir.number.Pending} (h : After K start ts w) (placed : Slice ir.number.Placed)
-    (hplaced : placed.val = K.placed) (t : ir.tree.Term) (hmax : ts.length < Usize.max) :
-    ir.number.put_next w placed t ⦃ r => Next K start ts t r ⦄ := by
+    {w : ir.number.Pending} (h : After K start ts w) (known : ir.number.Known)
+    (hknown : Knows K known) (t : ir.tree.Term) (hmax : ts.length < Usize.max) :
+    ir.number.put_next w known t ⦃ r => Next K start ts t r ⦄ := by
   have h1 := h.height
   obtain ⟨ty, form⟩ := t
   unfold ir.number.put_next
@@ -680,6 +1120,27 @@ theorem put_next_spec {K : Context} {start : alloc.vec.Vec Node} {ts : List ir.t
     exact put_term_spec h ⟨ty, .Ratio q⟩ w.height _ (by simp [partCount]) trivial hmax
       fun p _ _ parts T hc _ e node hnode hterm => by
         cases hc; exact .ratio hnode hterm
+  | Text points =>
+    simp only [points_clone, bind_ok]
+    unfold ir.number.put_leaf
+    exact put_term_spec h ⟨ty, .Text points⟩ w.height _ (by simp [partCount]) trivial hmax
+      fun p _ _ parts T hc _ e node hnode hterm => by
+        cases hc; exact .text hnode hterm
+  | Date d =>
+    unfold ir.number.put_leaf
+    exact put_term_spec h ⟨ty, .Date d⟩ w.height _ (by simp [partCount]) trivial hmax
+      fun p _ _ parts T hc _ e node hnode hterm => by
+        cases hc; exact .date hnode hterm
+  | Time t =>
+    unfold ir.number.put_leaf
+    exact put_term_spec h ⟨ty, .Time t⟩ w.height _ (by simp [partCount]) trivial hmax
+      fun p _ _ parts T hc _ e node hnode hterm => by
+        cases hc; exact .time hnode hterm
+  | Instant =>
+    unfold ir.number.put_leaf
+    exact put_term_spec h ⟨ty, .Instant⟩ w.height _ (by simp [partCount]) trivial hmax
+      fun p _ _ parts T hc _ e node hnode hterm => by
+        cases hc; exact .instant hnode hterm
   | Read l =>
     unfold ir.number.put_leaf
     exact put_term_spec h ⟨ty, .Read l⟩ w.height _ (by simp [partCount]) trivial hmax
@@ -757,7 +1218,7 @@ theorem put_next_spec {K : Context} {start : alloc.vec.Vec Node} {ts : List ir.t
         refine put_term_spec h ⟨ty, .Choose n⟩ height _ (by simpa only [partCount] using hh)
           trivial hmax fun p hsm hpr parts T hcs hall e node hnode hterm => ?_
         cases hcs with
-        | @choose _ dT bT hn =>
+        | @choose _ _ dT bT hn =>
           have hlt : height.val < (w.places.val.take w.height.val).length := by
             rw [List.length_take]; omega
           rw [List.drop_eq_getElem_cons hlt] at hall
@@ -775,7 +1236,8 @@ theorem put_next_spec {K : Context} {start : alloc.vec.Vec Node} {ts : List ir.t
               exact hu
             have hboth : ∀ (j : Nat) (b : Branch) (x : Meaning.Term × Meaning.Term),
                 bs.val[j]? = some b → bT[j]? = some x →
-                WrittenTerm p K.count b.condition x.1 ∧ WrittenTerm p K.count b.body x.2 := by
+                WrittenTerm p K.site.count b.condition x.1 ∧
+                  WrittenTerm p K.site.count b.body x.2 := by
               intro j b x hbj hx
               have hj : j < n.val := by
                 have := (List.getElem?_eq_some_iff.mp hx).1; omega
@@ -854,75 +1316,122 @@ theorem put_next_spec {K : Context} {start : alloc.vec.Vec Node} {ts : List ir.t
       simp only [spec_ok]
       exact no_parts h _ hr
     | some height =>
-      obtain ⟨f, n, ps, gs⟩ := application
+      obtain ⟨f, n, xs, gs⟩ := application
       simp only at hr ⊢
-      have hh : height.val + (ps.val.length + gs.val.length) = w.height.val := hr
-      step as ⟨middle, hmid⟩
-      have hb := arguments_spec (alloc.vec.Vec.deref w.places) height (alloc.vec.Vec.deref ps)
-        (by rw [deref_val, deref_val]; omega)
-      rw [deref_val, deref_val] at hb
-      step with hb as ⟨args', hlen, hargs⟩
-      have hb := providers_spec (alloc.vec.Vec.deref w.places) middle (alloc.vec.Vec.deref gs)
-        (by rw [deref_val, deref_val]; scalar_tac)
-      rw [deref_val, deref_val] at hb
-      step with hb as ⟨provs', hlen', hprovs⟩
-      refine put_term_spec h ⟨ty, .Apply ⟨f, n, ps, gs⟩⟩ height _
-        (by simpa only [partCount] using hh) trivial hmax fun p hsm hpr parts T hcs hall e node hnode hterm => ?_
-      cases hcs with
-      | @apply _ _ _ _ args providers hps hgs =>
-        have hpl : ps.val.length = args.length := by
-          have := congrArg List.length hps
-          simpa using this
-        have hgl : gs.val.length = providers.length := by
-          have := congrArg List.length hgs
-          simpa using this
-        have hmv : middle.val = height.val + ps.val.length := by scalar_tac
-        obtain ⟨hl2, hget⟩ := List.forall₂_iff_get.mp hall
-        have hat : ∀ (i : Nat) (u : Usize) (T : Meaning.Term),
-            i < args.length + providers.length → w.places.val[height.val + i]? = some u →
-            (args.map (·.2) ++ providers.map (·.2))[i]? = some T → WrittenTerm p K.count u T := by
-          intro i u T hi hu hT
-          have h1 : ((w.places.val.take w.height.val).drop height.val)[i]? = some u := by
-            rw [List.getElem?_drop, List.getElem?_take_of_lt (by omega)]
-            exact hu
-          obtain ⟨hi1, he1⟩ := List.getElem?_eq_some_iff.mp h1
-          obtain ⟨hi2, he2⟩ := List.getElem?_eq_some_iff.mp hT
-          have := hget i hi1 hi2
-          simp only [List.get_eq_getElem, he1, he2] at this
-          exact this
-        have hfirst : ∀ (i : Nat) (b : Argument) (x : Nat × Meaning.Term),
-            args'.val[i]? = some b → args[i]? = some x →
-            (b.literal = false ∧ b.parameter.val = x.1) ∧ WrittenTerm p K.count b.term x.2 := by
-          intro i b x hbi hx
-          obtain ⟨hl, hp, hpl'⟩ := hargs i b hbi
-          have hi : i < args.length := (List.getElem?_eq_some_iff.mp hx).1
-          refine ⟨⟨hl, ?_⟩, hat i _ _ (by omega) hpl' ?_⟩
-          · have h1 : (ps.val.map (·.val))[i]? = some b.parameter.val := by
-              rw [List.getElem?_map, hp]; rfl
-            rw [hps, List.getElem?_map, hx] at h1
-            simpa using h1.symm
-          · rw [List.getElem?_append_left (by simpa using hi), List.getElem?_map, hx]
+      have hh : height.val + (xs.val.countP (·.literal.isNone) + gs.val.length) = w.height.val := hr
+      have hb := arguments_spec (alloc.vec.Vec.deref w.places) height known.literals ⟨f, n, xs, gs⟩
+        (by rw [deref_val]; simp only; omega)
+      rw [deref_val, hknown.literals] at hb
+      step with hb as ⟨r, hbound⟩
+      unfold ir.number.put_bound
+      cases r with
+      | none =>
+        simp only [spec_ok]
+        intro k hk
+        obtain ⟨j, -, -, href⟩ := trees_snoc hk
+        obtain ⟨x, hx, l, hl, hno⟩ := hbound
+        exact hno ((h.bodies.literals.exists _ _).mp (href x hx l hl))
+      | some b =>
+        have hbound : BoundTo _ _ _ _ _ _ b := hbound
+        have hnext := hbound.next
+        simp only [List.take_length] at hnext
+        simp only
+        have hb := providers_spec (alloc.vec.Vec.deref w.places) b.next (alloc.vec.Vec.deref gs)
+          (by rw [deref_val, deref_val]; omega)
+        rw [deref_val, deref_val] at hb
+        step with hb as ⟨provs', hlen', hprovs⟩
+        have hrefers : Refers K.site.definitions K.site.before K.placed.length
+            (.Apply ⟨f, n, xs, gs⟩) := by
+          intro x hx l hl
+          obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hx
+          have hi2 := (List.getElem?_eq_some_iff.mp hi).1
+          have hc := List.getElem?_eq_getElem (l := b.arguments.val) (i := i)
+            (by rw [hbound.length]; exact hi2)
+          obtain ⟨ps, hps, hpl⟩ := hbound.literal i _ x l hc hi hl
+          exact (h.bodies.literals.exists _ _).mpr
+            ⟨ps, hps, (List.getElem?_eq_some_iff.mp hpl).1⟩
+        refine put_term_spec h ⟨ty, .Apply ⟨f, n, xs, gs⟩⟩ height _
+          (by simpa only [partCount] using hh) hrefers hmax
+          fun p hsm hpr parts T hcs hall e node hnode hterm => ?_
+        cases hcs with
+        | @apply _ _ _ _ _ args providers hxs hgs hrf hlits =>
+          have hxl : xs.val.length = args.length := by
+            have := congrArg List.length hxs
+            simpa using this
+          have hgl : gs.val.length = providers.length := by
+            have := congrArg List.length hgs
+            simpa using this
+          have hopen := open_arguments hxs
+          obtain ⟨hl2, hget⟩ := List.forall₂_iff_get.mp hall
+          have hat : ∀ (i : Nat) (u : Usize) (T : Meaning.Term),
+              i < (args.filter fun a => !a.2.1).length + providers.length →
+              w.places.val[height.val + i]? = some u →
+              ((args.filter fun a => !a.2.1).map (·.2.2) ++ providers.map (·.2))[i]? = some T →
+              WrittenTerm p K.site.count u T := by
+            intro i u T hi hu hT
+            have h1 : ((w.places.val.take w.height.val).drop height.val)[i]? = some u := by
+              rw [List.getElem?_drop, List.getElem?_take_of_lt (by omega)]
+              exact hu
+            obtain ⟨hi1, he1⟩ := List.getElem?_eq_some_iff.mp h1
+            obtain ⟨hi2, he2⟩ := List.getElem?_eq_some_iff.mp hT
+            have := hget i hi1 hi2
+            simp only [List.get_eq_getElem, he1, he2] at this
+            exact this
+          have hsame : ∀ (i : Nat) (a : Nat × Bool × Meaning.Term), args[i]? = some a →
+              ∃ x, xs.val[i]? = some x ∧ x.parameter.val = a.1 ∧ x.literal.isSome = a.2.1 := by
+            intro i a ha
+            have hx := congrArg (fun l => l[i]?) hxs
+            simp only [List.getElem?_map, ha, Option.map_some] at hx
+            obtain ⟨x, hxi, hxa⟩ := Option.map_eq_some_iff.mp hx
+            simp only [Prod.mk.injEq] at hxa
+            exact ⟨x, hxi, hxa⟩
+          have hsecond : ∀ (i : Nat) (c : Provider) (x : Nat × Meaning.Term),
+              provs'.val[i]? = some c → providers[i]? = some x →
+              c.implicit.val = x.1 ∧ WrittenTerm p K.site.count c.term x.2 := by
+            intro i c x hbi hx
+            obtain ⟨hp, hpl'⟩ := hprovs i c hbi
+            have hi : i < providers.length := (List.getElem?_eq_some_iff.mp hx).1
+            refine ⟨?_, hat ((args.filter fun a => !a.2.1).length + i) _ _ (by omega) ?_ ?_⟩
+            · have h1 : (gs.val.map (·.val))[i]? = some c.implicit.val := by
+                rw [List.getElem?_map, hp]; rfl
+              rw [hgs, List.getElem?_map, hx] at h1
+              simpa using h1.symm
+            · rw [← hopen, ← Nat.add_assoc, ← hnext]
+              exact hpl'
+            · rw [List.getElem?_append_right (by simp), List.length_map, Nat.add_sub_cancel_left,
+                List.getElem?_map, hx]
+              rfl
+          refine .apply (a := ⟨f, n, b.arguments, provs'⟩) hnode hterm (hbound.length.trans hxl)
+            (fun i c a hc ha => ?_) (fun i c a hc ha hf => ?_)
+            (fun i c a hc ha ht definition hdef => ?_) (hlen'.trans hgl)
+            (fun i b x hb hx => (hsecond i b x hb hx).1) (fun i b x hb hx => (hsecond i b x hb hx).2)
+          · obtain ⟨x, hx, hxp, hxl⟩ := hsame i a ha
+            obtain ⟨hp1, hp2⟩ := hbound.part i c x hc hx
+            exact ⟨hp2.trans hxl, by rw [hp1]; exact hxp⟩
+          · obtain ⟨x, hx, -, hxl⟩ := hsame i a ha
+            rw [hf] at hxl
+            have hnone : x.literal = none := by
+              cases hx0 : x.literal with
+              | none => rfl
+              | some _ => rw [hx0] at hxl; cases hxl
+            have hplace := hbound.place i c x hc hx hnone
+            have hfil := filter_at (fun a : Nat × Bool × Meaning.Term => !a.2.1) args i a ha
+              (by simp [hf])
+            rw [open_before hxs i] at hplace
+            have hlt := (List.getElem?_eq_some_iff.mp hfil).1
+            refine hat _ _ _ (by omega) hplace ?_
+            rw [List.getElem?_append_left (by simpa using hlt), List.getElem?_map, hfil]
             rfl
-        have hsecond : ∀ (i : Nat) (b : Provider) (x : Nat × Meaning.Term),
-            provs'.val[i]? = some b → providers[i]? = some x →
-            b.implicit.val = x.1 ∧ WrittenTerm p K.count b.term x.2 := by
-          intro i b x hbi hx
-          obtain ⟨hp, hpl'⟩ := hprovs i b hbi
-          have hi : i < providers.length := (List.getElem?_eq_some_iff.mp hx).1
-          refine ⟨?_, hat (args.length + i) _ _ (by omega) ?_ ?_⟩
-          · have h1 : (gs.val.map (·.val))[i]? = some b.implicit.val := by
-              rw [List.getElem?_map, hp]; rfl
-            rw [hgs, List.getElem?_map, hx] at h1
-            simpa using h1.symm
-          · rw [← hpl, ← Nat.add_assoc, ← hmv]
-            exact hpl'
-          · rw [List.getElem?_append_right (by simp), List.length_map, Nat.add_sub_cancel_left,
-              List.getElem?_map, hx]
-            rfl
-        exact .apply (a := ⟨f, n, args', provs'⟩) hnode hterm (hlen.trans hpl)
-          (fun i b x hb hx => (hfirst i b x hb hx).1) (fun i b x hb hx => (hfirst i b x hb hx).2)
-          (hlen'.trans hgl) (fun i b x hb hx => (hsecond i b x hb hx).1)
-          (fun i b x hb hx => (hsecond i b x hb hx).2)
+          · obtain ⟨x, hx, -, hxl⟩ := hsame i a ha
+            rw [ht] at hxl
+            obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hxl
+            obtain ⟨-, d, hd, hkd⟩ := hrf x (List.mem_of_getElem? hx) k hk
+            have hkl := List.getElem?_eq_getElem hkd
+            obtain ⟨ps, hps, hpl⟩ := hbound.literal i c x k hc hx hk
+            simp only at hdef
+            rw [hpr.counts _ _ _ hdef hd]
+            exact h.bodies.literals.written hsm _ ps d k.val c.term _ hps hd hpl hkl a.2.2
+              (hlits i x a k d _ hx ha hk hd hkl) p hpr
   | List n =>
     unfold ir.number.put_list
     simp only
@@ -965,14 +1474,190 @@ theorem put_next_spec {K : Context} {start : alloc.vec.Vec Node} {ts : List ir.t
           exact .end' hnode hterm ha'
     · simp only [spec_ok]
       exact no_parts h _ (by simp only [partCount]; scalar_tac)
+  | Quantity q =>
+    unfold ir.number.put_quantity
+    cases hown : q.owned with
+    | true =>
+      simp only [hown, reduceIte]
+      split_ifs with hpos
+      · step as ⟨height, hheight⟩
+        step as ⟨a, ha⟩
+        simp only [quantity_eq, bind_ok]
+        have hh : height.val + 1 = w.height.val := by scalar_tac
+        refine put_term_spec h ⟨ty, .Quantity q⟩ height _
+          (by simpa only [partCount, hown, reduceIte] using hh)
+          trivial hmax fun p hsm hpr parts T hcs hall e node hnode hterm => ?_
+        cases hcs with
+        | quantity hq => rw [hown] at hq; cases hq
+        | owned _ =>
+          have hone := one_part h1 hh ha hall
+          exact .owned hnode hterm rfl hone
+      · simp only [spec_ok]
+        exact no_parts h _ (by simp only [partCount, hown, reduceIte]; scalar_tac)
+    | false =>
+      simp only [hown, Bool.false_eq_true, reduceIte, quantity_eq, bind_ok]
+      refine put_term_spec h ⟨ty, .Quantity q⟩ w.height _ (by simp [partCount, hown])
+        trivial hmax fun p hsm hpr parts T hcs hall e node hnode hterm => ?_
+      cases hcs with
+      | quantity _ => exact .quantity hnode hterm rfl
+      | owned hq => rw [hq] at hown; cases hown
+  | Magnitude F u =>
+    unfold ir.number.put_magnitude
+    split_ifs with hpos
+    · step as ⟨height, hheight⟩
+      step as ⟨a, ha⟩
+      have hh : height.val + 1 = w.height.val := by scalar_tac
+      refine put_term_spec h ⟨ty, .Magnitude F u⟩ height _ (by simpa only [partCount] using hh)
+        trivial hmax fun p hsm hpr parts T hcs hall e node hnode hterm => ?_
+      cases hcs with
+      | magnitude =>
+        exact .magnitude (m := ⟨a, F, u⟩) hnode hterm (one_part h1 hh ha hall)
+    · simp only [spec_ok]
+      exact no_parts h _ (by simp only [partCount]; scalar_tac)
+  | Keep op n j =>
+    unfold ir.number.put_keep
+    simp only
+    split_ifs with hc
+    · step as ⟨height, hheight⟩
+      have hb := between_spec (alloc.vec.Vec.deref w.places) height w.height (by scalar_tac)
+        (by rw [deref_val]; exact h1)
+      rw [deref_val] at hb
+      step with hb as ⟨operands, hops⟩
+      refine put_term_spec h ⟨ty, .Keep op n j⟩ height _ (by simp only [partCount]; scalar_tac)
+        trivial hmax fun p hsm hpr parts T hcs hall e node hnode hterm => ?_
+      rw [← hops] at hall
+      cases hcs with
+      | keep hlen =>
+        exact .keep hnode hterm hall.length_eq fun i a x ha hx => by
+          obtain ⟨hl', hget⟩ := List.forall₂_iff_get.mp hall
+          obtain ⟨hi, rfl⟩ := List.getElem?_eq_some_iff.mp ha
+          obtain ⟨hi', rfl⟩ := List.getElem?_eq_some_iff.mp hx
+          exact hget i hi hi'
+    · simp only [spec_ok]
+      exact no_parts h _ (by simp only [partCount]; scalar_tac)
+  | Fresh f =>
+    unfold ir.number.put_fresh
+    simp only
+    split_ifs with hc
+    · step as ⟨height, hheight⟩
+      have hb := between_spec (alloc.vec.Vec.deref w.places) height w.height (by scalar_tac)
+        (by rw [deref_val]; exact h1)
+      rw [deref_val] at hb
+      step with hb as ⟨operands, hops⟩
+      have hh : height.val + f.operands.val = w.height.val := by scalar_tac
+      unfold ir.number.put_made
+      split_ifs with hown hpos
+      · step as ⟨low, hlow⟩
+        step as ⟨a, ha⟩
+        have hl1 : low.val + 1 = height.val := by scalar_tac
+        refine put_term_spec h ⟨ty, .Fresh f⟩ low _
+          (by simp only [partCount, hown, ite_true]; omega)
+          trivial hmax fun p hsm hpr parts T hcs hall e node hnode hterm => ?_
+        cases hcs with
+        | fresh _ _ hf => rw [hown] at hf; cases hf
+        | freshOwned hop hlen _ =>
+          rw [hop] at hterm
+          have hlt : low.val < (w.places.val.take w.height.val).length := by
+            rw [List.length_take]; omega
+          rw [List.drop_eq_getElem_cons hlt] at hall
+          cases hall with
+          | cons ha' hrest =>
+            have ha2 : (w.places.val.take w.height.val)[low.val] = a := by
+              rw [ha]; simp
+            rw [ha2] at ha'
+            rw [hl1, ← hops] at hrest
+            exact .freshOwned hnode hterm hrest.length_eq ha' fun i b x hb hx => by
+              obtain ⟨hl', hget⟩ := List.forall₂_iff_get.mp hrest
+              obtain ⟨hi, rfl⟩ := List.getElem?_eq_some_iff.mp hb
+              obtain ⟨hi', rfl⟩ := List.getElem?_eq_some_iff.mp hx
+              exact hget i hi hi'
+      · simp only [spec_ok]
+        exact no_parts h _ (by simp only [partCount, hown, ite_true]; scalar_tac)
+      · refine put_term_spec h ⟨ty, .Fresh f⟩ height _
+          (by simp [partCount, hown]; omega)
+          trivial hmax fun p hsm hpr parts T hcs hall e node hnode hterm => ?_
+        cases hcs with
+        | fresh hop hlen _ =>
+          rw [hop] at hterm
+          rw [← hops] at hall
+          exact .fresh hnode hterm hall.length_eq fun i b x hb hx => by
+            obtain ⟨hl', hget⟩ := List.forall₂_iff_get.mp hall
+            obtain ⟨hi, rfl⟩ := List.getElem?_eq_some_iff.mp hb
+            obtain ⟨hi', rfl⟩ := List.getElem?_eq_some_iff.mp hx
+            exact hget i hi hi'
+        | freshOwned _ _ hf => rw [hf] at hown; exact absurd rfl hown
+    · simp only [spec_ok]
+      exact no_parts h _ (by simp only [partCount]; split_ifs <;> scalar_tac)
+  | Sum s =>
+    unfold ir.number.put_sum
+    simp only
+    split_ifs with hbl
+    · step as ⟨pl, hpl⟩
+      have hlt : s.body.val < K.placed.length := by rw [← hknown.bodies]; scalar_tac
+      have hatp : K.placed[s.body.val]? = some pl := by
+        rw [← hknown.bodies, hpl]
+        exact List.getElem?_eq_getElem _
+      unfold ir.number.put_placed_sum
+      split_ifs with hown hpos hpos
+      · step as ⟨height, hheight⟩
+        step as ⟨i1, hi1⟩
+        step as ⟨o, ho⟩
+        unfold ir.number.put_total
+        step as ⟨a, ha⟩
+        have hh : height.val + 2 = w.height.val := by scalar_tac
+        refine put_term_spec h ⟨ty, .Sum s⟩ height _
+          (by simp only [partCount, hown, ite_true]; exact hh) hlt hmax
+          fun p hsm hpr parts T hcs hall e node hnode hterm => ?_
+        cases hcs with
+        | total hs => rw [hown] at hs; cases hs
+        | totalOwned _ hbody hT =>
+          have hlt1 : height.val < (w.places.val.take w.height.val).length := by
+            rw [List.length_take]; omega
+          have hlt2 : height.val + 1 < (w.places.val.take w.height.val).length := by
+            rw [List.length_take]; omega
+          rw [List.drop_eq_getElem_cons hlt1, List.drop_eq_getElem_cons hlt2] at hall
+          cases hall with
+          | cons ha' hrest =>
+            cases hrest with
+            | cons ho' _ =>
+              have ha2 : (w.places.val.take w.height.val)[height.val] = a := by
+                rw [ha]; simp
+              have ho2 : (w.places.val.take w.height.val)[height.val + 1] = o := by
+                rw [ho]; simp [hi1]
+              rw [ha2] at ha'
+              rw [ho2] at ho'
+              exact .totalOwned hnode hterm rfl ho' ha'
+                (h.bodies.written hsm s.body.val pl _ hatp hbody _ hT p hpr)
+      · simp only [spec_ok]
+        exact no_parts h _ (by simp only [partCount, hown, ite_true]; scalar_tac)
+      · step as ⟨height, hheight⟩
+        unfold ir.number.put_total
+        step as ⟨a, ha⟩
+        have hh : height.val + 1 = w.height.val := by scalar_tac
+        refine put_term_spec h ⟨ty, .Sum s⟩ height _
+          (by simp [partCount, hown]; exact hh) hlt hmax
+          fun p hsm hpr parts T hcs hall e node hnode hterm => ?_
+        cases hcs with
+        | total _ hbody hT =>
+          exact .total hnode hterm rfl (one_part h1 hh ha hall)
+            (h.bodies.written hsm s.body.val pl _ hatp hbody _ hT p hpr)
+        | totalOwned hs => rw [hs] at hown; exact absurd rfl hown
+      · simp only [spec_ok]
+        exact no_parts h _ (by simp [partCount, hown]; scalar_tac)
+    · simp only [spec_ok]
+      intro k hk
+      obtain ⟨j, -, -, href⟩ := trees_snoc hk
+      have : s.body.val < K.placed.length := href
+      rw [← hknown.bodies] at this
+      scalar_tac
   | Each operator body =>
     unfold ir.number.put_each
     simp only
     split_ifs with hpos hbl
     · step as ⟨pl, hpl⟩
-      have hlt : body.val < K.placed.length := by rw [← hplaced]; scalar_tac
+      have hlt : body.val < K.placed.length := by rw [← hknown.bodies]; scalar_tac
       have hat : K.placed[body.val]? = some pl := by
-        rw [← hplaced, hpl]
+        rw [← hknown.bodies, hpl]
         exact List.getElem?_eq_getElem _
       unfold ir.number.put_operator
       step as ⟨height, hheight⟩
@@ -982,8 +1667,9 @@ theorem put_next_spec {K : Context} {start : alloc.vec.Vec Node} {ts : List ir.t
       step with plain_spec operator found.place as ⟨lo, hlo⟩
       have hafter : After K start ts { w with terms := found.terms } :=
         ⟨h.before.trans hfp, hfr, h.bodies.later hfp, h.height, h.length, h.trees,
+          fun hs => (h.grows (small_before hfp hs)).trans hfp.length_le,
           fun hs Ts hTs p hpre =>
-            h.written (small_before hfp hs) Ts hTs p (hfp.trans hpre)⟩
+            h.written (small_before hfp hs) Ts hTs p (hpre.earlier hfp)⟩
       refine put_term_spec hafter ⟨ty, .Each operator body⟩ height _
         (by simpa only [partCount] using hh) hlt hmax
         fun p hsm hpr parts T hcs hall e node hnode hterm => ?_
@@ -1003,24 +1689,24 @@ theorem put_next_spec {K : Context} {start : alloc.vec.Vec Node} {ts : List ir.t
       intro k hk
       obtain ⟨j, -, -, href⟩ := trees_snoc hk
       have : body.val < K.placed.length := href
-      rw [← hplaced] at this
+      rw [← hknown.bodies] at this
       scalar_tac
     · simp only [spec_ok]
       exact no_parts h _ (by simp only [partCount]; scalar_tac)
 
 theorem put_all_spec (K : Context) (terms : alloc.vec.Vec Node) (scope : Usize)
-    (placed : Slice ir.number.Placed) (hplaced : placed.val = K.placed)
+    (known : ir.number.Known) (hknown : Knows K known)
     (tree : Slice ir.tree.Term) (hr : Roomy terms) (hb : BodiesOk K terms) :
-    ir.number.put_all terms scope placed tree ⦃ r => match r with
+    ir.number.put_all terms scope known tree ⦃ r => match r with
       | some w => After K terms tree.val w
-      | none => ∀ k, ¬ Trees K.placed.length tree.val k ⦄ := by
+      | none => ∀ k, ¬ K.Trees tree.val k ⦄ := by
   unfold ir.number.put_all ir.number.put_all_loop
   have hmax := tree.property
   apply loop.spec_decr_nat
     (measure := fun (q : Option ir.number.Pending × Usize) => tree.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ tree.val.length ∧ match q.1 with
       | some w => After K terms (tree.val.take q.2.val) w
-      | none => ∀ k, ¬ Trees K.placed.length tree.val k)
+      | none => ∀ k, ¬ K.Trees tree.val k)
   · rintro ⟨r, i⟩ ⟨hi, h⟩
     simp only at hi h
     unfold ir.number.put_all_loop.body
@@ -1038,7 +1724,7 @@ theorem put_all_spec (K : Context) (terms : alloc.vec.Vec Node) (scope : Usize)
         exact ⟨by scalar_tac, h, by scalar_tac⟩
       | some w =>
         simp only
-        step with put_next_spec h placed hplaced t (by rw [List.length_take]; omega) as ⟨r', hr'⟩
+        step with put_next_spec h known hknown t (by rw [List.length_take]; omega) as ⟨r', hr'⟩
         step as ⟨i', hi'⟩
         refine ⟨by scalar_tac, ?_, by scalar_tac⟩
         cases r' with
@@ -1054,7 +1740,7 @@ theorem put_all_spec (K : Context) (terms : alloc.vec.Vec Node) (scope : Usize)
       rw [this, List.take_length] at h
       exact h
   · refine ⟨by simp, ?_⟩
-    exact ⟨List.prefix_refl _, hr, hb, by simp, by simp, by simpa using Trees.nil,
+    exact ⟨List.prefix_refl _, hr, hb, by simp, by simp, by simpa using Trees.nil, by simp,
       fun _ Ts hTs p _ => by
         have := tree_terms_trees hTs
         have hz := trees_unique this (by simpa using Trees.nil)
@@ -1064,17 +1750,18 @@ theorem put_all_spec (K : Context) (terms : alloc.vec.Vec Node) (scope : Usize)
 /-- What writing a tree gives. -/
 def Writes (K : Context) (terms : alloc.vec.Vec Node) (tree : List ir.tree.Term) :
     Option ir.number.Written → Prop
-  | some w => Trees K.placed.length tree 1 ∧ terms.val <+: w.terms.val ∧ Roomy w.terms ∧
-    (Small w.terms → ∀ T, TreeTerm K.bodies K.count tree T → ∀ p : Program,
-      w.terms.val <+: p.terms.val → WrittenTerm p K.count w.place T)
-  | none => ¬ Trees K.placed.length tree 1
+  | some w => K.Trees tree 1 ∧ terms.val <+: w.terms.val ∧ Roomy w.terms ∧
+    (Small w.terms → terms.val.length < w.terms.val.length) ∧
+    (Small w.terms → ∀ T, TreeTerm K.site tree T → ∀ p : Program,
+      Continues K.site.definitions w.terms p → WrittenTerm p K.site.count w.place T)
+  | none => ¬ K.Trees tree 1
 
 theorem write_spec (K : Context) (terms : alloc.vec.Vec Node) (scope : Usize)
-    (placed : Slice ir.number.Placed) (hplaced : placed.val = K.placed)
+    (known : ir.number.Known) (hknown : Knows K known)
     (tree : Slice ir.tree.Term) (hr : Roomy terms) (hb : BodiesOk K terms) :
-    ir.number.write terms scope placed tree ⦃ r => Writes K terms tree.val r ⦄ := by
+    ir.number.write terms scope known tree ⦃ r => Writes K terms tree.val r ⦄ := by
   unfold ir.number.write
-  step with put_all_spec K terms scope placed hplaced tree hr hb as ⟨r, h⟩
+  step with put_all_spec K terms scope known hknown tree hr hb as ⟨r, h⟩
   cases r with
   | none =>
     simp only [spec_ok]
@@ -1086,7 +1773,17 @@ theorem write_spec (K : Context) (terms : alloc.vec.Vec Node) (scope : Usize)
     · have hh : w.height.val = 1 := by scalar_tac
       have hle := h.height
       step as ⟨place, hplace⟩
-      refine ⟨by rw [← hh]; exact h.trees, h.before, h.roomy, fun hs T hT p hpre => ?_⟩
+      have hne : tree.val ≠ [] := by
+        intro hnil
+        have ht := h.trees
+        rw [hnil, hh] at ht
+        have := trees_unique ht .nil
+        omega
+      have hpos := List.length_pos_iff.mpr hne
+      refine ⟨by rw [← hh]; exact h.trees, h.before, h.roomy, fun hs => ?_, fun hs T hT p hpre => ?_⟩
+      · have := h.grows hs
+        simp only
+        omega
       have hall := h.written hs _ hT p hpre
       have hlt : 0 < (w.places.val.take w.height.val).length := by
         rw [List.length_take]; omega
@@ -1101,28 +1798,29 @@ theorem write_spec (K : Context) (terms : alloc.vec.Vec Node) (scope : Usize)
 /-! ## Definitions -/
 
 /-- The default of a parameter is one tree, if there is one. -/
-def DefaultWhole (n : Nat) (default : Option (alloc.vec.Vec ir.tree.Term)) : Prop :=
-  ∀ e, default = some e → Trees n e.val 1
+def DefaultWhole (K : Context) (default : Option (alloc.vec.Vec ir.tree.Term)) : Prop :=
+  ∀ e, default = some e → K.Trees e.val 1
 
 /-- What writing the default of a parameter gives. -/
 def WritesDefault (K : Context) (terms : alloc.vec.Vec Node)
     (default : Option (alloc.vec.Vec ir.tree.Term)) : Option ir.number.WrittenDefault → Prop
-  | some w => DefaultWhole K.placed.length default ∧ terms.val <+: w.terms.val ∧ Roomy w.terms ∧
-    (Small w.terms → ∀ p : Program, w.terms.val <+: p.terms.val → ∀ q : Option Meaning.Term,
+  | some w => DefaultWhole K default ∧ terms.val <+: w.terms.val ∧ Roomy w.terms ∧
+    (Small w.terms → ∀ p : Program, Continues K.site.definitions w.terms p →
+      ∀ q : Option Meaning.Term,
       (match default, q with
         | none, none => True
-        | some e, some t => TreeTerm K.bodies K.count e.val t
+        | some e, some t => TreeTerm K.site e.val t
         | _, _ => False) →
       match w.place, q with
         | none, none => True
-        | some e, some t => WrittenTerm p K.count e t
+        | some e, some t => WrittenTerm p K.site.count e t
         | _, _ => False)
-  | none => ¬ DefaultWhole K.placed.length default
+  | none => ¬ DefaultWhole K default
 
 theorem write_default_spec (K : Context) (terms : alloc.vec.Vec Node) (scope : Usize)
-    (placed : Slice ir.number.Placed) (hplaced : placed.val = K.placed)
+    (known : ir.number.Known) (hknown : Knows K known)
     (default : Option (alloc.vec.Vec ir.tree.Term)) (hr : Roomy terms) (hb : BodiesOk K terms) :
-    ir.number.write_default terms scope placed default ⦃ r => WritesDefault K terms default r ⦄ := by
+    ir.number.write_default terms scope known default ⦃ r => WritesDefault K terms default r ⦄ := by
   unfold ir.number.write_default
   cases default with
   | none =>
@@ -1131,7 +1829,7 @@ theorem write_default_spec (K : Context) (terms : alloc.vec.Vec Node) (scope : U
     cases q <;> simp_all
   | some e =>
     simp only
-    have hw := write_spec K terms scope placed hplaced (alloc.vec.Vec.deref e) hr hb
+    have hw := write_spec K terms scope known hknown (alloc.vec.Vec.deref e) hr hb
     rw [deref_val] at hw
     step with hw as ⟨r, h⟩
     cases r with
@@ -1140,7 +1838,7 @@ theorem write_default_spec (K : Context) (terms : alloc.vec.Vec Node) (scope : U
       exact fun hd => h (hd e rfl)
     | some w =>
       simp only [spec_ok]
-      obtain ⟨ht, hp, hrw, hwr⟩ := h
+      obtain ⟨ht, hp, hrw, -, hwr⟩ := h
       refine ⟨fun e' he' => by cases he'; exact ht, hp, hrw, fun hs p hpre q h => ?_⟩
       cases q with
       | none => simp at h
@@ -1152,28 +1850,28 @@ structure Predicates (K : Context) (start : alloc.vec.Vec Node) (list : List ir.
   before : start.val <+: w.terms.val
   terms : Roomy w.terms
   length : w.predicates.val.length = i
-  whole : ∀ c ∈ list.take i, Trees K.placed.length c.condition.val 1
-  written : Small w.terms → ∀ p : Program, w.terms.val <+: p.terms.val →
+  whole : ∀ c ∈ list.take i, K.Trees c.condition.val 1
+  written : Small w.terms → ∀ p : Program, Continues K.site.definitions w.terms p →
     ∀ (j : Nat) y c, w.predicates.val[j]? = some y → list[j]? = some c →
       y.message = c.message ∧
-        ∀ T, TreeTerm K.bodies K.count c.condition.val T → WrittenTerm p K.count y.condition T
+        ∀ T, TreeTerm K.site c.condition.val T → WrittenTerm p K.site.count y.condition T
 
 /-- What the predicates of a parameter give. -/
 def AllPredicates (K : Context) (start : alloc.vec.Vec Node) (list : List ir.tree.Predicate)
     (i : Nat) : Option ir.number.WrittenPredicates → Prop
   | some w => Predicates K start list i w
-  | none => ∃ c ∈ list, ¬ Trees K.placed.length c.condition.val 1
+  | none => ∃ c ∈ list, ¬ K.Trees c.condition.val 1
 
 theorem write_predicate_spec (K : Context) (start : alloc.vec.Vec Node) (scope : Usize)
-    (placed : Slice ir.number.Placed) (hplaced : placed.val = K.placed) (hb : BodiesOk K start)
+    (known : ir.number.Known) (hknown : Knows K known) (hb : BodiesOk K start)
     (list : List ir.tree.Predicate) (i : Nat) (w : ir.number.WrittenPredicates)
     (c : ir.tree.Predicate) (h : Predicates K start list i w) (hc : list[i]? = some c)
-    (hl : list.length ≤ Usize.max) : ir.number.write_predicate w scope placed c ⦃ r =>
+    (hl : list.length ≤ Usize.max) : ir.number.write_predicate w scope known c ⦃ r =>
       AllPredicates K start list (i + 1) r ⦄ := by
   have hi : i < list.length := (List.getElem?_eq_some_iff.mp hc).1
   have hlen := h.length
   unfold ir.number.write_predicate
-  have hw := write_spec K w.terms scope placed hplaced (alloc.vec.Vec.deref c.condition) h.terms
+  have hw := write_spec K w.terms scope known hknown (alloc.vec.Vec.deref c.condition) h.terms
     (hb.later h.before)
   rw [deref_val] at hw
   step with hw as ⟨r, hb⟩
@@ -1182,7 +1880,7 @@ theorem write_predicate_spec (K : Context) (start : alloc.vec.Vec Node) (scope :
     simp only [spec_ok]
     exact ⟨c, List.mem_of_getElem? hc, hb⟩
   | some b =>
-    obtain ⟨ht, hp, hr, hw⟩ := hb
+    obtain ⟨ht, hp, hr, -, hw⟩ := hb
     simp only
     step as ⟨ps, hps⟩
     refine ⟨h.before.trans hp, hr, by simp [hps, hlen], ?_, ?_⟩
@@ -1194,15 +1892,15 @@ theorem write_predicate_spec (K : Context) (start : alloc.vec.Vec Node) (scope :
     · intro hs p hpp j y c' hy hc'
       rw [hps] at hy
       rcases snoc_cases hlen hy with ⟨_, hy⟩ | ⟨rfl, rfl⟩
-      · exact h.written (small_before hp hs) p (hp.trans hpp) j y c' hy hc'
+      · exact h.written (small_before hp hs) p (hpp.earlier hp) j y c' hy hc'
       · rw [hc] at hc'
         cases hc'
         exact ⟨rfl, fun T hT => hw hs T hT p hpp⟩
 
 theorem write_predicates_spec (K : Context) (terms : alloc.vec.Vec Node) (scope : Usize)
-    (placed : Slice ir.number.Placed) (hplaced : placed.val = K.placed)
+    (known : ir.number.Known) (hknown : Knows K known)
     (list : Slice ir.tree.Predicate) (hr : Roomy terms) (hb : BodiesOk K terms) :
-    ir.number.write_predicates terms scope placed list ⦃ r =>
+    ir.number.write_predicates terms scope known list ⦃ r =>
       AllPredicates K terms list.val list.val.length r ⦄ := by
   unfold ir.number.write_predicates ir.number.write_predicates_loop
   apply loop.spec_decr_nat (measure := fun (q : Option ir.number.WrittenPredicates × Usize) =>
@@ -1223,7 +1921,7 @@ theorem write_predicates_spec (K : Context) (terms : alloc.vec.Vec Node) (scope 
         exact ⟨by scalar_tac, hr, by scalar_tac⟩
       | some w =>
         simp only
-        step with write_predicate_spec K terms scope placed hplaced hb list.val i.val w c hr
+        step with write_predicate_spec K terms scope known hknown hb list.val i.val w c hr
           (by simp [hcv, hlt]) list.property as ⟨r', hr'⟩
         step as ⟨i', hi'⟩
         refine ⟨by scalar_tac, ?_, by scalar_tac⟩
@@ -1235,28 +1933,37 @@ theorem write_predicates_spec (K : Context) (terms : alloc.vec.Vec Node) (scope 
   · exact ⟨by simp, List.prefix_refl _, hr, by simp, by simp, by simp⟩
 
 /-- The default and the predicates of a parameter are whole. -/
-def ParameterWhole (n : Nat) (z : ir.tree.Parameter) : Prop :=
-  DefaultWhole n z.default ∧ ∀ c ∈ z.predicates.val, Trees n c.condition.val 1
+def ParameterWhole (K : Context) (z : ir.tree.Parameter) : Prop :=
+  DefaultWhole K z.default ∧ DefaultWhole K z.owner ∧
+    ∀ c ∈ z.predicates.val, K.Trees c.condition.val 1
 
 /-- What writing the default and the predicates of a parameter gives. -/
 def WritesRules (K : Context) (terms : alloc.vec.Vec Node) (z : ir.tree.Parameter) :
     Option ir.number.WrittenRules → Prop
-  | some w => ParameterWhole K.placed.length z ∧ terms.val <+: w.terms.val ∧ Roomy w.terms ∧
-    (Small w.terms → ∀ p : Program, w.terms.val <+: p.terms.val → ∀ q,
-      TreeParameter K.bodies K.count z q →
+  | some w => ParameterWhole K z ∧ terms.val <+: w.terms.val ∧ Roomy w.terms ∧
+    (Small w.terms → ∀ p : Program, Continues K.site.definitions w.terms p → ∀ q,
+      TreeParameter K.site z q →
       (match w.default, q.default with
         | none, none => True
-        | some e, some t => WrittenTerm p K.count e t
+        | some e, some t => WrittenTerm p K.site.count e t
+        | _, _ => False) ∧
+      (match measureOf z.declared, q.measure with
+        | none, none => True
+        | some m, some (F, ω) => m.family.val = F ∧ match w.owner, ω with
+          | none, none => True
+          | some e, some t => WrittenTerm p K.site.count e t
+          | _, _ => False
         | _, _ => False) ∧
       List.Forall₂ (fun c r => c.message.val = r.message ∧
-        WrittenTerm p K.count c.condition r.condition) w.predicates.val q.predicates)
-  | none => ¬ ParameterWhole K.placed.length z
+        WrittenTerm p K.site.count c.condition r.condition) w.predicates.val q.predicates)
+  | none => ¬ ParameterWhole K z
 
 theorem write_rules_spec (K : Context) (terms : alloc.vec.Vec Node) (site : ir.number.Site)
-    (own : Usize) (hplaced : site.bodies.val = K.placed) (z : ir.tree.Parameter) (hr : Roomy terms)
-    (hb : BodiesOk K terms) : ir.number.write_rules terms site own z ⦃ r => WritesRules K terms z r ⦄ := by
+    (own : Usize) (hknown : Knows K site.known) (z : ir.tree.Parameter) (hr : Roomy terms)
+    (hb : BodiesOk K terms) :
+    ir.number.write_rules terms site own z ⦃ r => WritesRules K terms z r ⦄ := by
   unfold ir.number.write_rules
-  step with write_default_spec K terms site.scope site.bodies hplaced z.default hr hb as ⟨r, hd⟩
+  step with write_default_spec K terms site.scope site.known hknown z.default hr hb as ⟨r, hd⟩
   cases r with
   | none =>
     simp only [spec_ok]
@@ -1264,28 +1971,54 @@ theorem write_rules_spec (K : Context) (terms : alloc.vec.Vec Node) (site : ir.n
   | some d =>
     obtain ⟨hwd, hp1, hr1, hd⟩ := hd
     simp only
-    have hps := write_predicates_spec K d.terms own site.bodies hplaced
-      (alloc.vec.Vec.deref z.predicates) hr1 (hb.later hp1)
-    rw [deref_val] at hps
-    step with hps as ⟨r, hc⟩
+    unfold ir.number.write_owner
+    step with write_default_spec K d.terms site.scope site.known hknown z.owner hr1
+      (hb.later hp1) as ⟨r, ho⟩
     cases r with
     | none =>
       simp only [spec_ok]
-      obtain ⟨c, hcm, hct⟩ := hc
-      exact fun hw => hct (hw.2 c hcm)
-    | some w =>
-      have hc : Predicates _ _ _ _ w := hc
-      simp only [spec_ok]
-      refine ⟨⟨hwd, fun c hcm => hc.whole c (by rw [List.take_length]; exact hcm)⟩,
-        hp1.trans hc.before, hc.terms, fun hs p hpp q hq => ⟨?_, ?_⟩⟩
-      · exact hd (small_before hc.before hs) p (hc.before.trans hpp) q.default hq.default
-      · obtain ⟨hlen, hget⟩ := List.forall₂_iff_get.mp hq.predicates
-        refine List.forall₂_iff_get.mpr ⟨hc.length.trans hlen, fun i h1 h2 => ?_⟩
-        have hi : i < z.predicates.val.length := by rw [hlen]; exact h2
-        obtain ⟨hm, hcond⟩ := hc.written hs p hpp i (w.predicates.val[i]) z.predicates.val[i]
-          (by simp) (by simp)
-        obtain ⟨hm', hcond'⟩ := hget i hi h2
-        exact ⟨by simpa [hm] using hm', hcond _ hcond'⟩
+      exact fun hw => ho hw.2.1
+    | some o =>
+      obtain ⟨hwo, hp2, hr2, ho⟩ := ho
+      simp only
+      have hps := write_predicates_spec K o.terms own site.known hknown
+        (alloc.vec.Vec.deref z.predicates) hr2 (hb.later (hp1.trans hp2))
+      rw [deref_val] at hps
+      step with hps as ⟨r, hc⟩
+      cases r with
+      | none =>
+        simp only [spec_ok]
+        obtain ⟨c, hcm, hct⟩ := hc
+        exact fun hw => hct (hw.2.2 c hcm)
+      | some w =>
+        have hc : Predicates _ _ _ _ w := hc
+        simp only [spec_ok]
+        refine ⟨⟨hwd, hwo, fun c hcm => hc.whole c (by rw [List.take_length]; exact hcm)⟩,
+          hp1.trans (hp2.trans hc.before), hc.terms, fun hs p hpp q hq => ⟨?_, ?_, ?_⟩⟩
+        · exact hd (small_before (hp2.trans hc.before) hs) p (hpp.earlier (hp2.trans hc.before))
+            q.default hq.default
+        · have hm := hq.measure
+          cases hmo : measureOf z.declared with
+          | none =>
+            rw [hmo] at hm
+            cases hqm : q.measure with
+            | none => trivial
+            | some Fω => rw [hqm] at hm; exact hm
+          | some m =>
+            rw [hmo] at hm
+            cases hqm : q.measure with
+            | none => rw [hqm] at hm; exact hm
+            | some Fω =>
+              obtain ⟨F, ω⟩ := Fω
+              rw [hqm] at hm
+              exact ⟨hm.1, ho (small_before hc.before hs) p (hpp.earlier hc.before) ω hm.2⟩
+        · obtain ⟨hlen, hget⟩ := List.forall₂_iff_get.mp hq.predicates
+          refine List.forall₂_iff_get.mpr ⟨hc.length.trans hlen, fun i h1 h2 => ?_⟩
+          have hi : i < z.predicates.val.length := by rw [hlen]; exact h2
+          obtain ⟨hm, hcond⟩ := hc.written hs p hpp i (w.predicates.val[i]) z.predicates.val[i]
+            (by simp) (by simp)
+          obtain ⟨hm', hcond'⟩ := hget i hi h2
+          exact ⟨by simpa [hm] using hm', hcond _ hcond'⟩
 
 /-- What is written of the parameters of a definition so far. -/
 structure Parameters (K : Context) (start : alloc.vec.Vec Node) (list : List ir.tree.Parameter)
@@ -1296,10 +2029,10 @@ structure Parameters (K : Context) (start : alloc.vec.Vec Node) (list : List ir.
   binders : w.«variables».val.length ≤ ir.number.ROOM.val
   outlets : w.outlets.val = []
   length : w.parameters.val.length = x
-  whole : ∀ z ∈ list.take x, ParameterWhole K.placed.length z
-  written : Small w.terms → ∀ p : Program, w.terms.val <+: p.terms.val →
+  whole : ∀ z ∈ list.take x, ParameterWhole K z
+  written : Small w.terms → ∀ p : Program, Continues K.site.definitions w.terms p →
     ∀ (i : Nat) y z q, w.parameters.val[i]? = some y → list[i]? = some z →
-      TreeParameter K.bodies K.count z q → WrittenParameter p K.count y q
+      TreeParameter K.site z q → WrittenParameter p K.site.count y q
 
 theorem variables_of_spec (declared : Ty) : ∃ v, ir.number.variables_of declared = ok v := by
   unfold ir.number.variables_of
@@ -1311,10 +2044,10 @@ theorem variables_of_spec (declared : Ty) : ∃ v, ir.number.variables_of declar
 def AllParameters (K : Context) (start : alloc.vec.Vec Node) (list : List ir.tree.Parameter)
     (x : Nat) : Option ir.number.Writing → Prop
   | some w => Parameters K start list x w
-  | none => ∃ z ∈ list, ¬ ParameterWhole K.placed.length z
+  | none => ∃ z ∈ list, ¬ ParameterWhole K z
 
 theorem write_parameter_spec (K : Context) (start : alloc.vec.Vec Node) (site : ir.number.Site)
-    (hplaced : site.bodies.val = K.placed) (hb : BodiesOk K start)
+    (hknown : Knows K site.known) (hb : BodiesOk K start)
     (list : List ir.tree.Parameter) (x : Nat) (w : ir.number.Writing) (z : ir.tree.Parameter)
     (h : Parameters K start list x w)
     (hz : list[x]? = some z) (hl : list.length ≤ Usize.max) :
@@ -1327,7 +2060,7 @@ theorem write_parameter_spec (K : Context) (start : alloc.vec.Vec Node) (site : 
   unfold ir.number.write_parameter
   step as ⟨own, hp1, hr1, hw1⟩
   step as ⟨given, hp2, hr2, hw2⟩
-  have hd := write_rules_spec K given.terms site (alloc.vec.Vec.len w.scopes) hplaced z hr2
+  have hd := write_rules_spec K given.terms site (alloc.vec.Vec.len w.scopes) hknown z hr2
     (hb.later (h.before.trans (hp1.trans hp2)))
   step with hd as ⟨r, hd⟩
   cases r with
@@ -1352,14 +2085,14 @@ theorem write_parameter_spec (K : Context) (start : alloc.vec.Vec Node) (site : 
     · intro hs p hpp i y z' q hy hz' hq
       rw [hps] at hy
       rcases snoc_cases hlen hy with ⟨_, hy⟩ | ⟨rfl, rfl⟩
-      · exact h.written (small_before hpre hs) p (hpre.trans hpp) i y z' q hy hz' hq
+      · exact h.written (small_before hpre hs) p (hpp.earlier hpre) i y z' q hy hz' hq
       · rw [hz] at hz'
         cases hz'
-        obtain ⟨hqd, hqp⟩ := hw3 hs p hpp q hq
-        exact ⟨hq.label, hq.declared, hq.list, hq.rows, hqp, hqd⟩
+        obtain ⟨hqd, hqm, hqp⟩ := hw3 hs p hpp q hq
+        exact ⟨hq.label, hqm, hq.list, hq.rows, hqp, hqd⟩
 
 theorem write_parameters_spec (K : Context) (start : alloc.vec.Vec Node) (site : ir.number.Site)
-    (hplaced : site.bodies.val = K.placed) (hb : BodiesOk K start)
+    (hknown : Knows K site.known) (hb : BodiesOk K start)
     (w : ir.number.Writing) (list : Slice ir.tree.Parameter)
     (h : Parameters K start list.val 0 w) :
     ir.number.write_parameters w site list ⦃ r =>
@@ -1383,8 +2116,8 @@ theorem write_parameters_spec (K : Context) (start : alloc.vec.Vec Node) (site :
         exact ⟨by scalar_tac, hr, by scalar_tac⟩
       | some w =>
         simp only
-        step with write_parameter_spec K start site hplaced hb list.val x.val w z hr (by simp [hz, hlt])
-          list.property as ⟨r', hr'⟩
+        step with write_parameter_spec K start site hknown hb list.val x.val w z hr
+          (by simp [hz, hlt]) list.property as ⟨r', hr'⟩
         step as ⟨x', hx'⟩
         refine ⟨by scalar_tac, ?_, by scalar_tac⟩
         rw [hx']
@@ -1403,19 +2136,19 @@ structure Outlets (K : Context) (start : ir.number.Writing) (list : List ir.tree
   terms : Roomy w.terms
   parameters : w.parameters = start.parameters
   length : w.outlets.val.length = i
-  whole : ∀ z ∈ list.take i, Trees K.placed.length z.body.val 1
-  written : Small w.terms → ∀ p : Program, w.terms.val <+: p.terms.val →
+  whole : ∀ z ∈ list.take i, K.Trees z.body.val 1
+  written : Small w.terms → ∀ p : Program, Continues K.site.definitions w.terms p →
     ∀ (j : Nat) y z, w.outlets.val[j]? = some y → list[j]? = some z →
-      y.label = z.label ∧ ∀ T, TreeTerm K.bodies K.count z.body.val T → WrittenTerm p K.count y.body T
+      y.label = z.label ∧ ∀ T, TreeTerm K.site z.body.val T → WrittenTerm p K.site.count y.body T
 
 /-- What the results of a definition give. -/
 def AllOutlets (K : Context) (start : ir.number.Writing) (list : List ir.tree.Outlet) (i : Nat) :
     Option ir.number.Writing → Prop
   | some w => Outlets K start list i w
-  | none => ∃ z ∈ list, ¬ Trees K.placed.length z.body.val 1
+  | none => ∃ z ∈ list, ¬ K.Trees z.body.val 1
 
 theorem write_outlet_spec (K : Context) (start : ir.number.Writing) (site : ir.number.Site)
-    (hplaced : site.bodies.val = K.placed) (hbo : BodiesOk K start.terms)
+    (hknown : Knows K site.known) (hbo : BodiesOk K start.terms)
     (list : List ir.tree.Outlet)
     (i : Nat) (w : ir.number.Writing) (z : ir.tree.Outlet) (h : Outlets K start list i w)
     (hz : list[i]? = some z) (hl : list.length ≤ Usize.max) :
@@ -1423,7 +2156,7 @@ theorem write_outlet_spec (K : Context) (start : ir.number.Writing) (site : ir.n
   have hi : i < list.length := (List.getElem?_eq_some_iff.mp hz).1
   have hlen := h.length
   unfold ir.number.write_outlet
-  have hw := write_spec K w.terms site.scope site.bodies hplaced (alloc.vec.Vec.deref z.body) h.terms
+  have hw := write_spec K w.terms site.scope site.known hknown (alloc.vec.Vec.deref z.body) h.terms
     (hbo.later h.before)
   rw [deref_val] at hw
   step with hw as ⟨r, hb⟩
@@ -1432,7 +2165,7 @@ theorem write_outlet_spec (K : Context) (start : ir.number.Writing) (site : ir.n
     simp only [spec_ok]
     exact ⟨z, List.mem_of_getElem? hz, hb⟩
   | some b =>
-    obtain ⟨ht, hp, hr, hw⟩ := hb
+    obtain ⟨ht, hp, hr, -, hw⟩ := hb
     simp only [ty_clone]
     step as ⟨os, hos⟩
     refine ⟨h.before.trans hp, h.scopes, h.binders, hr, h.parameters, by simp [hos, hlen], ?_, ?_⟩
@@ -1444,13 +2177,13 @@ theorem write_outlet_spec (K : Context) (start : ir.number.Writing) (site : ir.n
     · intro hs p hpp j y z' hy hz'
       rw [hos] at hy
       rcases snoc_cases hlen hy with ⟨_, hy⟩ | ⟨rfl, rfl⟩
-      · exact h.written (small_before hp hs) p (hp.trans hpp) j y z' hy hz'
+      · exact h.written (small_before hp hs) p (hpp.earlier hp) j y z' hy hz'
       · rw [hz] at hz'
         cases hz'
         exact ⟨rfl, fun T hT => hw hs T hT p hpp⟩
 
 theorem write_outlets_spec (K : Context) (start : ir.number.Writing) (site : ir.number.Site)
-    (hplaced : site.bodies.val = K.placed) (hbo : BodiesOk K start.terms)
+    (hknown : Knows K site.known) (hbo : BodiesOk K start.terms)
     (list : Slice ir.tree.Outlet) (h : Outlets K start list.val 0 start) :
     ir.number.write_outlets (some start) site list ⦃ r =>
       AllOutlets K start list.val list.val.length r ⦄ := by
@@ -1473,7 +2206,7 @@ theorem write_outlets_spec (K : Context) (start : ir.number.Writing) (site : ir.
         exact ⟨by scalar_tac, hr, by scalar_tac⟩
       | some w =>
         simp only
-        step with write_outlet_spec K start site hplaced hbo list.val i.val w z hr (by simp [hz, hlt])
+        step with write_outlet_spec K start site hknown hbo list.val i.val w z hr (by simp [hz, hlt])
           list.property as ⟨r', hr'⟩
         step as ⟨i', hi'⟩
         refine ⟨by scalar_tac, ?_, by scalar_tac⟩
@@ -1512,28 +2245,28 @@ structure Providers (K : Context) (start : alloc.vec.Vec Node) (list : List ir.t
   before : start.val <+: w.terms.val
   terms : Roomy w.terms
   length : w.providers.val.length = i
-  whole : ∀ b ∈ list.take i, Trees K.placed.length b.term.val 1
-  written : Small w.terms → ∀ p : Program, w.terms.val <+: p.terms.val →
+  whole : ∀ b ∈ list.take i, K.Trees b.term.val 1
+  written : Small w.terms → ∀ p : Program, Continues K.site.definitions w.terms p →
     ∀ (j : Nat) y b, w.providers.val[j]? = some y → list[j]? = some b →
       y.implicit = b.implicit ∧
-        ∀ T, TreeTerm K.bodies K.count b.term.val T → WrittenTerm p K.count y.term T
+        ∀ T, TreeTerm K.site b.term.val T → WrittenTerm p K.site.count y.term T
 
 /-- What the providers of a definition give. -/
 def AllProviders (K : Context) (start : alloc.vec.Vec Node) (list : List ir.tree.Provider)
     (i : Nat) : Option ir.number.WrittenProviders → Prop
   | some w => Providers K start list i w
-  | none => ∃ b ∈ list, ¬ Trees K.placed.length b.term.val 1
+  | none => ∃ b ∈ list, ¬ K.Trees b.term.val 1
 
 theorem write_provider_spec (K : Context) (start : alloc.vec.Vec Node) (scope : Usize)
-    (placed : Slice ir.number.Placed) (hplaced : placed.val = K.placed) (hbo : BodiesOk K start)
+    (known : ir.number.Known) (hknown : Knows K known) (hbo : BodiesOk K start)
     (list : List ir.tree.Provider) (i : Nat) (w : ir.number.WrittenProviders)
     (b : ir.tree.Provider) (h : Providers K start list i w) (hb : list[i]? = some b)
-    (hl : list.length ≤ Usize.max) : ir.number.write_provider w scope placed b ⦃ r =>
+    (hl : list.length ≤ Usize.max) : ir.number.write_provider w scope known b ⦃ r =>
       AllProviders K start list (i + 1) r ⦄ := by
   have hi : i < list.length := (List.getElem?_eq_some_iff.mp hb).1
   have hlen := h.length
   unfold ir.number.write_provider
-  have hw := write_spec K w.terms scope placed hplaced (alloc.vec.Vec.deref b.term) h.terms
+  have hw := write_spec K w.terms scope known hknown (alloc.vec.Vec.deref b.term) h.terms
     (hbo.later h.before)
   rw [deref_val] at hw
   step with hw as ⟨r, hr⟩
@@ -1542,7 +2275,7 @@ theorem write_provider_spec (K : Context) (start : alloc.vec.Vec Node) (scope : 
     simp only [spec_ok]
     exact ⟨b, List.mem_of_getElem? hb, hr⟩
   | some e =>
-    obtain ⟨ht, hp, hr, hw⟩ := hr
+    obtain ⟨ht, hp, hr, -, hw⟩ := hr
     simp only
     step as ⟨ps, hps⟩
     refine ⟨h.before.trans hp, hr, by simp [hps, hlen], ?_, ?_⟩
@@ -1554,15 +2287,15 @@ theorem write_provider_spec (K : Context) (start : alloc.vec.Vec Node) (scope : 
     · intro hs p hpp j y b' hy hb'
       rw [hps] at hy
       rcases snoc_cases hlen hy with ⟨_, hy⟩ | ⟨rfl, rfl⟩
-      · exact h.written (small_before hp hs) p (hp.trans hpp) j y b' hy hb'
+      · exact h.written (small_before hp hs) p (hpp.earlier hp) j y b' hy hb'
       · rw [hb] at hb'
         cases hb'
         exact ⟨rfl, fun T hT => hw hs T hT p hpp⟩
 
 theorem write_providers_spec (K : Context) (terms : alloc.vec.Vec Node) (scope : Usize)
-    (placed : Slice ir.number.Placed) (hplaced : placed.val = K.placed)
+    (known : ir.number.Known) (hknown : Knows K known)
     (list : Slice ir.tree.Provider) (hr : Roomy terms) (hbo : BodiesOk K terms) :
-    ir.number.write_providers terms scope placed list ⦃ r =>
+    ir.number.write_providers terms scope known list ⦃ r =>
       AllProviders K terms list.val list.val.length r ⦄ := by
   unfold ir.number.write_providers ir.number.write_providers_loop
   apply loop.spec_decr_nat (measure := fun (q : Option ir.number.WrittenProviders × Usize) =>
@@ -1583,7 +2316,7 @@ theorem write_providers_spec (K : Context) (terms : alloc.vec.Vec Node) (scope :
         exact ⟨by scalar_tac, hr, by scalar_tac⟩
       | some w =>
         simp only
-        step with write_provider_spec K terms scope placed hplaced hbo list.val i.val w b hr
+        step with write_provider_spec K terms scope known hknown hbo list.val i.val w b hr
           (by simp [hbv, hlt]) list.property as ⟨r', hr'⟩
         step as ⟨i', hi'⟩
         refine ⟨by scalar_tac, ?_, by scalar_tac⟩
@@ -1595,35 +2328,32 @@ theorem write_providers_spec (K : Context) (terms : alloc.vec.Vec Node) (scope :
   · exact ⟨by simp, List.prefix_refl _, hr, by simp, by simp, by simp⟩
 
 /-- What is written of the implicit parameters of a program so far. -/
-structure Implicits (list : List ir.tree.Implicit) (i : Nat) (w : ir.number.WrittenImplicits) :
-    Prop where
+structure Implicits (K : Context) (start : alloc.vec.Vec Node) (list : List ir.tree.Implicit)
+    (i : Nat) (w : ir.number.WrittenImplicits) : Prop where
+  before : start.val <+: w.terms.val
   terms : Roomy w.terms
   length : w.implicits.val.length = i
-  whole : ∀ z ∈ list.take i, Trees 0 z.root.val 1
-  written : Small w.terms → ∀ p : Program, w.terms.val <+: p.terms.val →
+  whole : ∀ z ∈ list.take i, K.Trees z.root.val 1
+  written : Small w.terms → ∀ p : Program, Continues K.site.definitions w.terms p →
     ∀ (j : Nat) y z T, w.implicits.val[j]? = some y → list[j]? = some z →
-      TreeTerm [] 0 z.root.val T → WrittenTerm p 0 y.root T
+      TreeTerm K.site z.root.val T → WrittenTerm p K.site.count y.root T
 
 /-- What the implicit parameters of a program give. -/
-def AllImplicits (list : List ir.tree.Implicit) (i : Nat) :
-    Option ir.number.WrittenImplicits → Prop
-  | some w => Implicits list i w
-  | none => ∃ z ∈ list, ¬ Trees 0 z.root.val 1
+def AllImplicits (K : Context) (start : alloc.vec.Vec Node) (list : List ir.tree.Implicit)
+    (i : Nat) : Option ir.number.WrittenImplicits → Prop
+  | some w => Implicits K start list i w
+  | none => ∃ z ∈ list, ¬ K.Trees z.root.val 1
 
-theorem write_implicit_spec (list : List ir.tree.Implicit) (i : Nat)
-    (w : ir.number.WrittenImplicits) (z : ir.tree.Implicit) (h : Implicits list i w)
+theorem write_implicit_spec (K : Context) (start : alloc.vec.Vec Node) (known : ir.number.Known)
+    (hknown : Knows K known) (hbo : BodiesOk K start) (list : List ir.tree.Implicit) (i : Nat)
+    (w : ir.number.WrittenImplicits) (z : ir.tree.Implicit) (h : Implicits K start list i w)
     (hz : list[i]? = some z) (hl : list.length ≤ Usize.max) :
-    ir.number.write_implicit w z ⦃ r => AllImplicits list (i + 1) r ⦄ := by
+    ir.number.write_implicit w known z ⦃ r => AllImplicits K start list (i + 1) r ⦄ := by
   have hi : i < list.length := (List.getElem?_eq_some_iff.mp hz).1
   have hlen := h.length
   unfold ir.number.write_implicit
-  have hempty : (Array.to_slice (Std.Array.empty ir.number.Placed)).val = [] := by
-    have : (Std.Array.empty ir.number.Placed).val = [] :=
-      List.length_eq_zero_iff.mp (Std.Array.empty ir.number.Placed).property
-    simp [this]
-  have hw := write_spec ⟨[], [], 0⟩ w.terms ir.number.ROOT _ hempty (alloc.vec.Vec.deref z.root)
-    h.terms ⟨by simp, fun _ b pl body hb => by simp at hb⟩
-  simp only [lift, bind_ok]
+  have hw := write_spec K w.terms ir.number.ROOT known hknown (alloc.vec.Vec.deref z.root)
+    h.terms (hbo.later h.before)
   rw [deref_val] at hw
   step with hw as ⟨r, hr⟩
   cases r with
@@ -1631,10 +2361,10 @@ theorem write_implicit_spec (list : List ir.tree.Implicit) (i : Nat)
     simp only [spec_ok]
     exact ⟨z, List.mem_of_getElem? hz, hr⟩
   | some e =>
-    obtain ⟨ht, hp, hr, hw⟩ := hr
+    obtain ⟨ht, hp, hr, -, hw⟩ := hr
     simp only [ty_clone]
     step as ⟨ps, hps⟩
-    refine ⟨hr, by simp [hps, hlen], ?_, ?_⟩
+    refine ⟨h.before.trans hp, hr, by simp [hps, hlen], ?_, ?_⟩
     · intro y hy
       rw [take_next hz, List.mem_append, List.mem_singleton] at hy
       rcases hy with hy | rfl
@@ -1643,17 +2373,27 @@ theorem write_implicit_spec (list : List ir.tree.Implicit) (i : Nat)
     · intro hs p hpp j y z' T hy hz' hT
       rw [hps] at hy
       rcases snoc_cases hlen hy with ⟨_, hy⟩ | ⟨rfl, rfl⟩
-      · exact h.written (small_before hp hs) p (hp.trans hpp) j y z' T hy hz' hT
+      · exact h.written (small_before hp hs) p (hpp.earlier hp) j y z' T hy hz' hT
       · rw [hz] at hz'
         cases hz'
         exact hw hs T hT p hpp
 
-theorem write_implicits_spec (list : Slice ir.tree.Implicit) :
-    ir.number.write_implicits list ⦃ r => AllImplicits list.val list.val.length r ⦄ := by
+theorem write_implicits_spec (K : Context) (terms : alloc.vec.Vec Node)
+    (literals : Slice (alloc.vec.Vec Usize)) (hplaced : K.placed = [])
+    (hliterals : literals.val = K.literals) (list : Slice ir.tree.Implicit) (hr : Roomy terms)
+    (hbo : BodiesOk K terms) : ir.number.write_implicits terms literals list ⦃ r =>
+      AllImplicits K terms list.val list.val.length r ⦄ := by
   unfold ir.number.write_implicits ir.number.write_implicits_loop
+  have hempty : (Array.to_slice (Std.Array.empty ir.number.Placed)).val = [] := by
+    have : (Std.Array.empty ir.number.Placed).val = [] :=
+      List.length_eq_zero_iff.mp (Std.Array.empty ir.number.Placed).property
+    simp [this]
+  simp only [lift, bind_ok]
+  have hknown : Knows K ⟨Array.to_slice (Std.Array.empty ir.number.Placed), literals⟩ :=
+    ⟨hempty.trans hplaced.symm, hliterals⟩
   apply loop.spec_decr_nat (measure := fun (q : Option ir.number.WrittenImplicits × Usize) =>
       list.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ list.val.length ∧ AllImplicits list.val q.2.val q.1)
+    (inv := fun q => q.2.val ≤ list.val.length ∧ AllImplicits K terms list.val q.2.val q.1)
   · rintro ⟨r, i⟩ ⟨hi, hr⟩
     simp only at hi hr ⊢
     unfold ir.number.write_implicits_loop.body
@@ -1669,8 +2409,8 @@ theorem write_implicits_spec (list : Slice ir.tree.Implicit) :
         exact ⟨by scalar_tac, hr, by scalar_tac⟩
       | some w =>
         simp only
-        step with write_implicit_spec list.val i.val w z hr (by simp [hz, hlt])
-          list.property as ⟨r', hr'⟩
+        step with write_implicit_spec K terms _ hknown hbo list.val i.val w z hr
+          (by simp [hz, hlt]) list.property as ⟨r', hr'⟩
         step as ⟨i', hi'⟩
         refine ⟨by scalar_tac, ?_, by scalar_tac⟩
         rw [hi']
@@ -1678,7 +2418,92 @@ theorem write_implicits_spec (list : Slice ir.tree.Implicit) :
     · simp only [spec_ok]
       have : i.val = list.val.length := by scalar_tac
       rw [← this]; exact hr
-  · exact ⟨by simp, by simp [Roomy], by simp, by simp, by simp⟩
+  · exact ⟨by simp, List.prefix_refl _, hr, by simp, by simp, by simp⟩
+
+/-- What is written of the literal arguments of a definition so far. -/
+structure Literals (K : Context) (start : alloc.vec.Vec Node) (list : List ir.tree.Literal)
+    (i : Nat) (w : ir.number.WrittenLiterals) : Prop where
+  before : start.val <+: w.terms.val
+  terms : Roomy w.terms
+  length : w.places.val.length = i
+  whole : ∀ l ∈ list.take i, K.Trees l.terms.val 1
+  written : Small w.terms → ∀ p : Program, Continues K.site.definitions w.terms p →
+    ∀ (j : Nat) e l T, w.places.val[j]? = some e → list[j]? = some l →
+      TreeTerm K.site l.terms.val T → WrittenTerm p K.site.count e T
+
+/-- What the literal arguments of a definition give. -/
+def AllLiterals (K : Context) (start : alloc.vec.Vec Node) (list : List ir.tree.Literal)
+    (i : Nat) : Option ir.number.WrittenLiterals → Prop
+  | some w => Literals K start list i w
+  | none => ∃ l ∈ list, ¬ K.Trees l.terms.val 1
+
+theorem write_literal_spec (K : Context) (start : alloc.vec.Vec Node) (site : ir.number.Site)
+    (hknown : Knows K site.known) (hbo : BodiesOk K start) (list : List ir.tree.Literal) (i : Nat)
+    (w : ir.number.WrittenLiterals) (l : ir.tree.Literal) (h : Literals K start list i w)
+    (hl : list[i]? = some l) (hmax : list.length ≤ Usize.max) :
+    ir.number.write_literal w site l ⦃ r => AllLiterals K start list (i + 1) r ⦄ := by
+  have hi : i < list.length := (List.getElem?_eq_some_iff.mp hl).1
+  have hlen := h.length
+  unfold ir.number.write_literal
+  have hw := write_spec K w.terms site.scope site.known hknown (alloc.vec.Vec.deref l.terms)
+    h.terms (hbo.later h.before)
+  rw [deref_val] at hw
+  step with hw as ⟨r, hr⟩
+  cases r with
+  | none =>
+    simp only [spec_ok]
+    exact ⟨l, List.mem_of_getElem? hl, hr⟩
+  | some e =>
+    obtain ⟨ht, hp, hr, -, hw⟩ := hr
+    simp only
+    step as ⟨ps, hps⟩
+    refine ⟨h.before.trans hp, hr, by simp [hps, hlen], ?_, ?_⟩
+    · intro y hy
+      rw [take_next hl, List.mem_append, List.mem_singleton] at hy
+      rcases hy with hy | rfl
+      · exact h.whole y hy
+      · exact ht
+    · intro hs p hpp j y l' T hy hl' hT
+      rw [hps] at hy
+      rcases snoc_cases hlen hy with ⟨_, hy⟩ | ⟨rfl, rfl⟩
+      · exact h.written (small_before hp hs) p (hpp.earlier hp) j y l' T hy hl' hT
+      · rw [hl] at hl'
+        cases hl'
+        exact hw hs T hT p hpp
+
+theorem write_literals_spec (K : Context) (terms : alloc.vec.Vec Node) (site : ir.number.Site)
+    (hknown : Knows K site.known) (hbo : BodiesOk K terms) (list : Slice ir.tree.Literal)
+    (hr : Roomy terms) : ir.number.write_literals terms site list ⦃ r =>
+      AllLiterals K terms list.val list.val.length r ⦄ := by
+  unfold ir.number.write_literals ir.number.write_literals_loop
+  apply loop.spec_decr_nat (measure := fun (q : Option ir.number.WrittenLiterals × Usize) =>
+      list.val.length - q.2.val)
+    (inv := fun q => q.2.val ≤ list.val.length ∧ AllLiterals K terms list.val q.2.val q.1)
+  · rintro ⟨r, i⟩ ⟨hi, hr⟩
+    simp only at hi hr ⊢
+    unfold ir.number.write_literals_loop.body
+    simp only
+    split_ifs with hc
+    · have hlt : i.val < list.val.length := by scalar_tac
+      step as ⟨l, hl⟩
+      unfold ir.number.then_literal
+      cases r with
+      | none =>
+        simp only [bind_ok]
+        step as ⟨i', hi'⟩
+        exact ⟨by scalar_tac, hr, by scalar_tac⟩
+      | some w =>
+        simp only
+        step with write_literal_spec K terms site hknown hbo list.val i.val w l hr
+          (by simp [hl, hlt]) list.property as ⟨r', hr'⟩
+        step as ⟨i', hi'⟩
+        refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+        rw [hi']
+        exact hr'
+    · simp only [spec_ok]
+      have : i.val = list.val.length := by scalar_tac
+      rw [← this]; exact hr
+  · exact ⟨by simp, List.prefix_refl _, hr, by simp, by simp, by simp⟩
 
 /-! ## Programs -/
 
@@ -1781,26 +2606,28 @@ theorem element_of_spec (body : ir.tree.Body) : ∃ r, ir.number.element_of body
   exact ⟨r, hr⟩
 
 /-- What is written of the bodies of a definition so far. -/
-structure Bodies (count : Nat) (start : alloc.vec.Vec Node) (list : List ir.tree.Body) (i : Nat)
-    (w : ir.number.WrittenBodies) : Prop where
+structure Bodies (S : TreeSite) (literals : List (alloc.vec.Vec Usize)) (start : alloc.vec.Vec Node)
+    (i : Nat) (w : ir.number.WrittenBodies) : Prop where
   before : start.val <+: w.terms.val
   terms : Roomy w.terms
   length : w.bodies.val.length = i
-  whole : ∀ (j : Nat) body, j < i → list[j]? = some body → Trees j body.terms.val 1
-  ok : BodiesOk ⟨list, w.bodies.val, count⟩ w.terms
+  whole : ∀ (j : Nat) body, j < i → S.bodies[j]? = some body →
+    Trees S.definitions S.before j body.terms.val 1
+  ok : BodiesOk ⟨S, w.bodies.val, literals⟩ w.terms
 
 /-- What the bodies of a definition give. -/
-def AllBodies (count : Nat) (start : alloc.vec.Vec Node) (list : List ir.tree.Body) (i : Nat) :
-    Option ir.number.WrittenBodies → Prop
-  | some w => Bodies count start list i w
-  | none => ∃ (j : Nat) (body : ir.tree.Body), list[j]? = some body ∧
-      ¬ Trees j body.terms.val 1
+def AllBodies (S : TreeSite) (literals : List (alloc.vec.Vec Usize)) (start : alloc.vec.Vec Node)
+    (i : Nat) : Option ir.number.WrittenBodies → Prop
+  | some w => Bodies S literals start i w
+  | none => ∃ (j : Nat) (body : ir.tree.Body), S.bodies[j]? = some body ∧
+      ¬ Trees S.definitions S.before j body.terms.val 1
 
-theorem write_body_spec (count : Nat) (start : alloc.vec.Vec Node) (first : Usize)
-    (list : Slice ir.tree.Body) (i : Nat) (w : ir.number.WrittenBodies) (z : ir.tree.Body)
-    (h : Bodies count start list.val i w) (hz : list.val[i]? = some z) :
-    ir.number.write_body w first (Slice.len list) z ⦃ r =>
-      AllBodies count start list.val (i + 1) r ⦄ := by
+theorem write_body_spec (S : TreeSite) (literals : Slice (alloc.vec.Vec Usize))
+    (start : alloc.vec.Vec Node) (first : Usize) (list : Slice ir.tree.Body)
+    (hlist : list.val = S.bodies) (i : Nat) (w : ir.number.WrittenBodies) (z : ir.tree.Body)
+    (h : Bodies S literals.val start i w) (hz : list.val[i]? = some z) :
+    ir.number.write_body w literals first (Slice.len list) z ⦃ r =>
+      AllBodies S literals.val start (i + 1) r ⦄ := by
   have hi : i < list.val.length := (List.getElem?_eq_some_iff.mp hz).1
   have hlen := h.length
   have hmax := list.property
@@ -1809,50 +2636,56 @@ theorem write_body_spec (count : Nat) (start : alloc.vec.Vec Node) (first : Usiz
   step as ⟨i2, hi2⟩
   obtain ⟨scope, hscope⟩ := capped_spec first i2
   simp only [hscope, bind_ok]
-  have hw := write_spec ⟨list.val, w.bodies.val, count⟩ w.terms scope
-    (alloc.vec.Vec.deref w.bodies) (by rw [deref_val]) (alloc.vec.Vec.deref z.terms) h.terms h.ok
+  have hw := write_spec ⟨S, w.bodies.val, literals.val⟩ w.terms scope
+    ⟨alloc.vec.Vec.deref w.bodies, literals⟩ ⟨deref_val _, rfl⟩ (alloc.vec.Vec.deref z.terms)
+    h.terms h.ok
   rw [deref_val] at hw
   step with hw as ⟨r, hr⟩
   cases r with
   | none =>
     simp only [spec_ok]
+    rw [hlist] at hz
     refine ⟨i, z, hz, ?_⟩
     rw [← hlen]
     exact hr
   | some e =>
-    obtain ⟨ht, hp, hr, hw⟩ := hr
-    simp only at ht
+    obtain ⟨ht, hp, hr, -, hw⟩ := hr
+    simp only [Context.Trees] at ht
     rw [hlen] at ht
+    have hz' := hz
+    rw [hlist] at hz'
     obtain ⟨el, hel⟩ := element_of_spec z
     simp only [hel, bind_ok]
     step as ⟨ps, hps⟩
-    refine ⟨h.before.trans hp, hr, by simp [hps, hlen], ?_, ?_, ?_⟩
+    refine ⟨h.before.trans hp, hr, by simp [hps, hlen], ?_, ?_, ?_, h.ok.literals.later hp⟩
     · intro j body hj hbody
       rcases Nat.lt_or_ge j i with hlt | hge
       · exact h.whole j body hlt hbody
       · obtain rfl : j = i := by omega
-        rw [hz] at hbody
+        rw [hz'] at hbody
         obtain rfl := Option.some.inj hbody
         exact ht
-    · simp [hps, hlen]
+    · simp [hps, hlen, ← hlist]
       omega
     · intro hs b pl body hb hbody T hT p hpre
       simp only [hps] at hb
       rcases snoc_cases hlen hb with ⟨_, hb⟩ | ⟨rfl, rfl⟩
       · exact (h.ok.later hp).written hs b pl body hb hbody T hT p hpre
       · simp only at hbody
-        rw [hz] at hbody
+        rw [hz'] at hbody
         obtain rfl := Option.some.inj hbody
         exact hw hs T hT p hpre
 
-theorem write_bodies_spec (count : Nat) (terms : alloc.vec.Vec Node) (first : Usize)
-    (list : Slice ir.tree.Body) (hr : Roomy terms) :
-    ir.number.write_bodies terms first list ⦃ r =>
-      AllBodies count terms list.val list.val.length r ⦄ := by
+theorem write_bodies_spec (S : TreeSite) (terms : alloc.vec.Vec Node)
+    (literals : Slice (alloc.vec.Vec Usize)) (first : Usize) (list : Slice ir.tree.Body)
+    (hlist : list.val = S.bodies) (hr : Roomy terms)
+    (hlit : LiteralsOk S.definitions S.before literals.val terms) :
+    ir.number.write_bodies terms literals first list ⦃ r =>
+      AllBodies S literals.val terms list.val.length r ⦄ := by
   unfold ir.number.write_bodies ir.number.write_bodies_loop
   apply loop.spec_decr_nat (measure := fun (q : Option ir.number.WrittenBodies × Usize) =>
       list.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ list.val.length ∧ AllBodies count terms list.val q.2.val q.1)
+    (inv := fun q => q.2.val ≤ list.val.length ∧ AllBodies S literals.val terms q.2.val q.1)
   · rintro ⟨r, i⟩ ⟨hi, hr⟩
     simp only at hi hr ⊢
     unfold ir.number.write_bodies_loop.body
@@ -1868,7 +2701,7 @@ theorem write_bodies_spec (count : Nat) (terms : alloc.vec.Vec Node) (first : Us
         exact ⟨by scalar_tac, hr, by scalar_tac⟩
       | some w =>
         simp only
-        step with write_body_spec count terms first list i.val w z hr (by simp [hz, hlt])
+        step with write_body_spec S literals terms first list hlist i.val w z hr (by simp [hz, hlt])
           as ⟨r', hr'⟩
         step as ⟨i', hi'⟩
         refine ⟨by scalar_tac, ?_, by scalar_tac⟩
@@ -1877,7 +2710,7 @@ theorem write_bodies_spec (count : Nat) (terms : alloc.vec.Vec Node) (first : Us
     · simp only [spec_ok]
       have : i.val = list.val.length := by scalar_tac
       rw [← this]; exact hr
-  · refine ⟨by simp, List.prefix_refl _, hr, by simp, ?_, by simp, ?_⟩
+  · refine ⟨by simp, List.prefix_refl _, hr, by simp, ?_, by simp, ?_, hlit⟩
     · intro j body hj
       simp at hj
     · intro _ b pl body hb
@@ -1947,50 +2780,223 @@ theorem with_scopes_spec (scopes : ir.number.Scopes) (d : Usize) (hs : ScopesRoo
   step as ⟨v2, _, hv2, _⟩
   exact ⟨hs2, hv2⟩
 
-/-- What is written of a program so far. -/
-structure Definitions (start : alloc.vec.Vec Node) (list : List ir.tree.Definition) (i : Nat)
-    (w : ir.number.Numbering) : Prop where
-  before : start.val <+: w.terms.val
+/-- The scales that definitions give so far, among the terms. -/
+structure Scales (ds : List ir.tree.Definition)
+    (done : List (Nat × ir.tree.Definition × ir.tree.DefinedScale))
+    (terms : alloc.vec.Vec Node) (scales : alloc.vec.Vec ir.number.GivenScale) : Prop where
+  le : scales.val.length ≤ ir.number.ROOM.val
+  few : Small terms → scales.val.length ≤ terms.val.length
+  same : Small terms → ∀ p : Program, Continues ds terms p →
+    List.Forall₂ (fun g a => g.definition.val = a.1 ∧ g.family = a.2.2.family ∧
+      g.unit = a.2.2.unit ∧ ∀ T,
+      TreeTerm (siteOf ds a.1 a.2.1) a.2.2.term.val T →
+      WrittenTerm p a.2.1.parameters.val.length g.place T) scales.val done
+
+theorem Scales.later {done : List (Nat × ir.tree.Definition × ir.tree.DefinedScale)}
+    {terms terms' : alloc.vec.Vec Node} {scales : alloc.vec.Vec ir.number.GivenScale}
+    (h : Scales ds done terms scales) (hp : terms.val <+: terms'.val) :
+    Scales ds done terms' scales :=
+  ⟨h.le, fun hs => (h.few (small_before hp hs)).trans hp.length_le,
+    fun hs p hpp => h.same (small_before hp hs) p (hpp.earlier hp)⟩
+
+/-- What the scales of a definition give. -/
+def AllScales (K : Context) (start : alloc.vec.Vec Node)
+    (done : List (Nat × ir.tree.Definition × ir.tree.DefinedScale)) (d : Nat)
+    (z : ir.tree.Definition) (i : Nat) : Option ir.number.WrittenScales → Prop
+  | some w => start.val <+: w.terms.val ∧ Roomy w.terms ∧
+      Scales K.site.definitions (done ++ (z.scales.val.take i).map fun s => (d, z, s)) w.terms
+        w.scales ∧
+      ∀ s ∈ z.scales.val.take i, K.Trees s.term.val 1
+  | none => ∃ s ∈ z.scales.val, ¬ K.Trees s.term.val 1
+
+theorem write_scale_spec (K : Context) (start : alloc.vec.Vec Node)
+    (done : List (Nat × ir.tree.Definition × ir.tree.DefinedScale)) (z : ir.tree.Definition)
+    (site : ir.number.Site) (hK : siteOf K.site.definitions site.definition.val z = K.site)
+    (hknown : Knows K site.known) (hb : BodiesOk K start) (i : Nat)
+    (w : ir.number.WrittenScales) (s : ir.tree.DefinedScale)
+    (h : AllScales K start done site.definition.val z i (some w)) (hs : z.scales.val[i]? = some s) :
+    ir.number.write_scale w site s ⦃ r =>
+      AllScales K start done site.definition.val z (i + 1) r ⦄ := by
+  obtain ⟨hp0, hr0, hsc, hwh⟩ := h
+  unfold ir.number.write_scale
+  have hw := write_spec K w.terms site.scope site.known hknown (alloc.vec.Vec.deref s.term) hr0
+    (hb.later hp0)
+  rw [deref_val] at hw
+  step with hw as ⟨r, hr⟩
+  cases r with
+  | none =>
+    simp only [spec_ok]
+    exact ⟨s, List.mem_of_getElem? hs, hr⟩
+  | some e =>
+    obtain ⟨ht, hp, hr, hgrow, hw⟩ := hr
+    simp only
+    step with added_spec w.scales ⟨site.definition, s.family, s.unit, e.place⟩ hsc.le
+      as ⟨v, hv1, hv2, hv3, hv4⟩
+    refine ⟨hp0.trans hp, hr, ⟨hv2, fun hsm => ?_, fun hsm p hpp => ?_⟩, ?_⟩
+    · have := hsc.few (small_before hp hsm)
+      have := hgrow hsm
+      simp only at hv4 ⊢
+      omega
+    · have h1 := hsc.few (small_before hp hsm)
+      have h2 := hgrow hsm
+      have h3 : e.terms.val.length ≤ planning.sizes.SIZE.val := hsm
+      have heq := hv3 (by omega)
+      rw [heq, take_next hs, List.map_append, ← List.append_assoc]
+      refine List.rel_append ?_ (.cons ⟨rfl, rfl, rfl, fun T hT => ?_⟩ .nil)
+      · exact (hsc.later hp).same hsm p hpp
+      · have := hw hsm T (by rw [← hK]; exact hT) p hpp
+        rw [← hK] at this
+        exact this
+    · intro x hx
+      rw [take_next hs, List.mem_append, List.mem_singleton] at hx
+      rcases hx with hx | rfl
+      · exact hwh x hx
+      · exact ht
+
+theorem write_scales_spec (K : Context) (start : alloc.vec.Vec Node)
+    (done : List (Nat × ir.tree.Definition × ir.tree.DefinedScale)) (z : ir.tree.Definition)
+    (site : ir.number.Site) (hK : siteOf K.site.definitions site.definition.val z = K.site)
+    (hknown : Knows K site.known) (hb : BodiesOk K start) (w : ir.number.WrittenScales)
+    (hterms : w.terms = start) (hr : Roomy start)
+    (hs : Scales K.site.definitions done start w.scales) :
+    ir.number.write_scales w site (alloc.vec.Vec.deref z.scales) ⦃ r =>
+      AllScales K start done site.definition.val z z.scales.val.length r ⦄ := by
+  unfold ir.number.write_scales ir.number.write_scales_loop
+  apply loop.spec_decr_nat (measure := fun (q : Option ir.number.WrittenScales × Usize) =>
+      z.scales.val.length - q.2.val)
+    (inv := fun q => q.2.val ≤ z.scales.val.length ∧
+      AllScales K start done site.definition.val z q.2.val q.1)
+  · rintro ⟨r, i⟩ ⟨hi, hr⟩
+    simp only at hi hr ⊢
+    unfold ir.number.write_scales_loop.body
+    simp only
+    split_ifs with hc
+    · have hlt : i.val < z.scales.val.length := by simpa using hc
+      step as ⟨s, hsv⟩
+      unfold ir.number.then_scale
+      cases r with
+      | none =>
+        simp only [bind_ok]
+        step as ⟨i', hi'⟩
+        exact ⟨by scalar_tac, hr, by scalar_tac⟩
+      | some w =>
+        simp only
+        step with write_scale_spec K start done z site hK hknown hb i.val w s hr
+          (by simp [hsv, hlt]) as ⟨r', hr'⟩
+        step as ⟨i', hi'⟩
+        refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+        rw [hi']
+        exact hr'
+    · simp only [spec_ok]
+      have : i.val = z.scales.val.length := by
+        have : ¬ i.val < z.scales.val.length := by simpa using hc
+        omega
+      rw [← this]; exact hr
+  · refine ⟨by simp, ?_, ?_, ?_, ?_⟩
+    · rw [hterms]
+    · rw [hterms]; exact hr
+    · simpa [hterms] using hs
+    · simp
+
+theorem scalesOf_snoc (ds : List ir.tree.Definition) (z : ir.tree.Definition) :
+    scalesOf (ds ++ [z]) = scalesOf ds ++ z.scales.val.map fun s => (ds.length, z, s) := by
+  unfold scalesOf
+  simp [List.zipIdx_append]
+
+theorem scalesOf_mem {ds : List ir.tree.Definition}
+    {a : Nat × ir.tree.Definition × ir.tree.DefinedScale} (h : a ∈ scalesOf ds) :
+    ds[a.1]? = some a.2.1 := by
+  unfold scalesOf at h
+  obtain ⟨x, hx, ha⟩ := List.mem_flatMap.mp h
+  obtain ⟨s, -, rfl⟩ := List.mem_map.mp ha
+  have := List.mem_zipIdx_iff_getElem?.mp hx
+  exact this
+
+/-- What is written of the definitions of a program so far. -/
+structure Definitions (list : List ir.tree.Definition) (i : Nat) (w : ir.number.Numbering) :
+    Prop where
   terms : Roomy w.terms
   scopes : w.scopes.val.length ≤ ir.number.ROOM.val
   binders : w.«variables».val.length ≤ ir.number.ROOM.val
   length : w.definitions.val.length = i
-  whole : ∀ z ∈ list.take i, DefinitionWhole z
-  written : Small w.terms → ∀ p : Program, w.terms.val <+: p.terms.val →
+  counts : ∀ (j : Nat) y z, w.definitions.val[j]? = some y → list[j]? = some z →
+    y.parameters.val.length = z.parameters.val.length
+  scales : Scales list (scalesOf (list.take i)) w.terms w.scales
+  literals : LiteralsOk list i w.literals.val w.terms
+  whole : ∀ (j : Nat) z, j < i → list[j]? = some z → DefinitionWhole list j z
+  written : Small w.terms → ∀ p : Program, Continues list w.terms p →
     ∀ (j : Nat) y z D, w.definitions.val[j]? = some y → list[j]? = some z →
-      TreeDefinition z D → WrittenDefinition p y D
+      TreeDefinition list j z D → WrittenDefinition p y D
 
 /-- What the definitions of a program give. -/
-def AllDefinitions (start : alloc.vec.Vec Node) (list : List ir.tree.Definition) (i : Nat) :
+def AllDefinitions (list : List ir.tree.Definition) (i : Nat) :
     Option ir.number.Numbering → Prop
-  | some w => Definitions start list i w
-  | none => ∃ z ∈ list, ¬ DefinitionWhole z
+  | some w => Definitions list i w
+  | none => ∃ (j : Nat) (z : ir.tree.Definition), list[j]? = some z ∧ ¬ DefinitionWhole list j z
 
-theorem write_rest_spec (start terms : alloc.vec.Vec Node) (list : List ir.tree.Definition)
-    (i : Nat) (definitions : alloc.vec.Vec Definition) (scopes : ir.number.Scopes)
+/-- What a definition gives, after those before it, which have these literal arguments. -/
+def AfterDefinition (list : List ir.tree.Definition) (i : Nat)
+    (literals : List (alloc.vec.Vec Usize)) : Option ir.number.Finished → Prop
+  | some w => ∀ v : alloc.vec.Vec (alloc.vec.Vec Usize), v.val = literals ++ [w.places] →
+      Definitions list (i + 1) ⟨w.terms, w.scopes, w.«variables», w.definitions, w.scales, v⟩
+  | none => ∃ (j : Nat) (z : ir.tree.Definition), list[j]? = some z ∧ ¬ DefinitionWhole list j z
+
+/-- The literal arguments of one definition more are written. -/
+theorem literals_more {list : List ir.tree.Definition} {i : Nat} {z : ir.tree.Definition}
+    {literals : List (alloc.vec.Vec Usize)} {placed : List ir.number.Placed}
+    {start : alloc.vec.Vec Node} {w : ir.number.WrittenLiterals} (hz : list[i]? = some z)
+    (hold : LiteralsOk list i literals start)
+    (h : Literals ⟨siteOf list i z, placed, literals⟩ start z.literals.val z.literals.val.length w) :
+    LiteralsOk list (i + 1) (literals ++ [w.places]) w.terms := by
+  have hlater := hold.later h.before
+  refine ⟨by simp [hold.length], fun f ps hf => ?_, fun hs f ps d k e l hf hd he hl T hT p hp => ?_⟩
+  · rcases snoc_cases hold.length hf with ⟨_, hf⟩ | ⟨rfl, rfl⟩
+    · exact hold.counts f ps hf
+    · exact ⟨z, hz, h.length⟩
+  · rcases snoc_cases hold.length hf with ⟨_, hf⟩ | ⟨rfl, rfl⟩
+    · exact hlater.written hs f ps d k e l hf hd he hl T hT p hp
+    · rw [hz] at hd
+      obtain rfl := Option.some.inj hd
+      exact h.written hs p hp k e l T he hl hT
+
+theorem write_rest_spec (terms : alloc.vec.Vec Node) (list : List ir.tree.Definition) (i : Nat)
+    (w : ir.number.Numbering) (hterms : terms = w.terms) (h : Definitions list i w)
     (wb : ir.number.WrittenBodies) (first : Usize) (z : ir.tree.Definition)
-    (hstart : start.val <+: terms.val) (hs : ScopesRoomy scopes) (hlen : definitions.val.length = i)
-    (hwhole : ∀ z ∈ list.take i, DefinitionWhole z)
-    (hwritten : Small terms → ∀ p : Program, terms.val <+: p.terms.val →
-      ∀ (j : Nat) y z D, definitions.val[j]? = some y → list[j]? = some z →
-        TreeDefinition z D → WrittenDefinition p y D)
-    (hb : Bodies z.parameters.val.length terms z.bodies.val z.bodies.val.length wb)
+    (hb : Bodies (siteOf list i z) w.literals.val terms z.bodies.val.length wb)
     (hfirst : first.val ≤ terms.val.length) (hz : list[i]? = some z)
     (hl : list.length ≤ Usize.max) :
-    ir.number.write_rest definitions scopes wb first z ⦃ r =>
-      AllDefinitions start list (i + 1) r ⦄ := by
+    ir.number.write_rest ⟨w.definitions, w.scales⟩ ⟨w.scopes, w.«variables»⟩ wb
+      (alloc.vec.Vec.deref w.literals) first z ⦃ r =>
+      AfterDefinition list i w.literals.val r ⦄ := by
+  subst hterms
   have hi : i < list.length := (List.getElem?_eq_some_iff.mp hz).1
+  have hlen := h.length
+  have hs : ScopesRoomy ⟨w.scopes, w.«variables»⟩ := ⟨h.scopes, h.binders⟩
   unfold ir.number.write_rest
-  have hroom : scopes.scopes.val.length < Usize.max := by
+  have hroom : w.scopes.val.length < Usize.max := by
     have := hs.1
     simp only [ir.number.ROOM] at this
     scalar_tac
-  step with with_scopes_spec scopes (alloc.vec.Vec.len definitions) hs as ⟨s2, hs2⟩
-  have hplaced : (alloc.vec.Vec.deref wb.bodies).val = wb.bodies.val := deref_val _
+  step with with_scopes_spec ⟨w.scopes, w.«variables»⟩ (alloc.vec.Vec.len w.definitions) hs
+    as ⟨s2, hs2⟩
   have hn : wb.bodies.val.length = z.bodies.val.length := hb.length
-  have hps := write_parameters_spec ⟨z.bodies.val, wb.bodies.val, z.parameters.val.length⟩ wb.terms
-    ⟨alloc.vec.Vec.len definitions, alloc.vec.Vec.len scopes.scopes, alloc.vec.Vec.deref wb.bodies⟩
-    hplaced hb.ok
+  generalize hK : (⟨siteOf list i z, wb.bodies.val, w.literals.val⟩ : Context) = K at *
+  have hsite : K.site = siteOf list i z := by rw [← hK]
+  have hdefs : K.site.definitions = list := by rw [hsite]; rfl
+  have hcount : K.site.count = z.parameters.val.length := by rw [hsite]; rfl
+  have htrees : ∀ ts, K.Trees ts 1 ↔ Trees list i z.bodies.val.length ts 1 := by
+    intro ts
+    rw [← hK, ← hn]
+    exact Iff.rfl
+  have hbodies : BodiesOk K wb.terms := by rw [← hK]; exact hb.ok
+  generalize hsiteR : (⟨alloc.vec.Vec.len w.definitions, alloc.vec.Vec.len w.scopes,
+    ⟨alloc.vec.Vec.deref wb.bodies, alloc.vec.Vec.deref w.literals⟩⟩ : ir.number.Site) = site
+  have hknown : Knows K site.known := by
+    rw [← hK, ← hsiteR]
+    exact ⟨deref_val _, deref_val _⟩
+  have hsd : site.definition.val = i := by rw [← hsiteR]; simpa using hlen
+  have hsc : site.scope.val < Usize.max := by rw [← hsiteR]; simpa using hroom
+  have hps := write_parameters_spec K wb.terms site hknown hbodies
     ⟨wb.terms, s2.scopes, s2.«variables», alloc.vec.Vec.new Parameter, alloc.vec.Vec.new Outlet⟩
     (alloc.vec.Vec.deref z.parameters)
     { before := List.prefix_refl _
@@ -2006,19 +3012,16 @@ theorem write_rest_spec (start terms : alloc.vec.Vec Node) (list : List ir.tree.
   cases r with
   | none =>
     obtain ⟨x, hx, hd⟩ := hw
-    simp only [hn] at hd
-    step with write_outlets_none
-      ⟨alloc.vec.Vec.len definitions, alloc.vec.Vec.len scopes.scopes,
-        alloc.vec.Vec.deref wb.bodies⟩ (alloc.vec.Vec.deref z.outlets) as ⟨r, hr⟩
+    step with write_outlets_none site (alloc.vec.Vec.deref z.outlets) as ⟨r, hr⟩
     subst hr
     simp only [spec_ok]
-    exact ⟨z, List.mem_of_getElem? hz, fun hwhole =>
-      hd ⟨fun e he => hwhole.defaults x hx e he, hwhole.predicates x hx⟩⟩
+    exact ⟨i, z, hz, fun hwhole =>
+      hd ⟨fun e he => (htrees _).mpr (hwhole.defaults x hx e he),
+        fun e he => (htrees _).mpr (hwhole.owners x hx e he),
+        fun c hc => (htrees _).mpr (hwhole.predicates x hx c hc)⟩⟩
   | some wp =>
     have hw : Parameters _ _ _ _ wp := hw
-    have hos := write_outlets_spec ⟨z.bodies.val, wb.bodies.val, z.parameters.val.length⟩ wp
-      ⟨alloc.vec.Vec.len definitions, alloc.vec.Vec.len scopes.scopes,
-        alloc.vec.Vec.deref wb.bodies⟩ hplaced (hb.ok.later hw.before)
+    have hos := write_outlets_spec K wp site hknown (hbodies.later hw.before)
       (alloc.vec.Vec.deref z.outlets)
       ⟨List.prefix_refl _, rfl, rfl, hw.terms, rfl, by simp [hw.outlets], by simp,
         by simp [hw.outlets]⟩
@@ -2028,117 +3031,190 @@ theorem write_rest_spec (start terms : alloc.vec.Vec Node) (list : List ir.tree.
     | none =>
       simp only [spec_ok]
       obtain ⟨x, hx, hbx⟩ := hw'
-      simp only [hn] at hbx
-      exact ⟨z, List.mem_of_getElem? hz, fun hwhole => hbx (hwhole.bodies x hx)⟩
+      exact ⟨i, z, hz, fun hwhole => hbx ((htrees _).mpr (hwhole.bodies x hx))⟩
     | some wo =>
       have hw' : Outlets _ _ _ _ wo := hw'
       simp only
-      unfold ir.number.with_definition
+      unfold ir.number.write_bindings
       step as ⟨i1, hi1⟩
-      have hprov := write_providers_spec ⟨z.bodies.val, wb.bodies.val, z.parameters.val.length⟩
-        wo.terms i1 (alloc.vec.Vec.deref wb.bodies) hplaced
-        (alloc.vec.Vec.deref z.providers) hw'.terms (hb.ok.later (hw.before.trans hw'.before))
+      have hprov := write_providers_spec K wo.terms i1 site.known hknown
+        (alloc.vec.Vec.deref z.providers) hw'.terms (hbodies.later (hw.before.trans hw'.before))
       rw [deref_val] at hprov
       step with hprov as ⟨r, hv⟩
       cases r with
       | none =>
         simp only [spec_ok]
         obtain ⟨b, hbm, hbt⟩ := hv
-        simp only [hn] at hbt
-        exact ⟨z, List.mem_of_getElem? hz, fun hwhole => hbt (hwhole.providers b hbm)⟩
+        exact ⟨i, z, hz, fun hwhole => hbt ((htrees _).mpr (hwhole.providers b hbm))⟩
       | some wv =>
         have hv : Providers _ _ _ _ wv := hv
         simp only
-        have hpre' : wp.terms.val <+: wv.terms.val := hw'.before.trans hv.before
-        have hpre : terms.val <+: wv.terms.val := hb.before.trans (hw.before.trans hpre')
-        have hle : first.val ≤ (alloc.vec.Vec.deref wv.terms).val.length := by
-          rw [deref_val]
-          exact hfirst.trans hpre.length_le
-        obtain ⟨ops, hops⟩ := operators_from_spec (alloc.vec.Vec.deref wv.terms) first hle
-        obtain ⟨apps, happs⟩ := applications_from_spec (alloc.vec.Vec.deref wv.terms) first hle
-        simp only [hops, bind_ok]
-        step with with_bodies_spec ⟨wo.scopes, wo.«variables»⟩ (alloc.vec.Vec.len definitions)
-          (alloc.vec.Vec.deref ops) (alloc.vec.Vec.deref z.bodies)
-          ⟨by rw [hw'.scopes]; exact hw.scopes, by rw [hw'.binders]; exact hw.binders⟩ as ⟨s3, hs3⟩
-        simp only [happs, bind_ok]
-        step as ⟨ds, hds⟩
-        have hl1 : wo.parameters.val.length = z.parameters.val.length := by
-          rw [hw'.parameters, hw.length]
-        refine ⟨hstart.trans hpre, hv.terms, hs3.1, hs3.2, by simp [hds, hlen], ?_, ?_⟩
-        · intro y hy
-          rw [take_next hz, List.mem_append, List.mem_singleton] at hy
-          rcases hy with hy | rfl
-          · exact hwhole y hy
-          · have h1 := fun x hx => hw.whole x (by rw [List.take_length]; exact hx)
-            have h2 := fun x hx => hw'.whole x (by rw [List.take_length]; exact hx)
-            have h3 := fun x hx => hv.whole x (by rw [List.take_length]; exact hx)
-            simp only [hn] at h1 h2 h3
-            exact ⟨fun j body hbody => hb.whole j body
-                (List.getElem?_eq_some_iff.mp hbody).1 hbody,
-              fun x hx => (h1 x hx).1, fun x hx => (h1 x hx).2, h2, h3⟩
-        · intro hsm p hpp j y z' D hy hz' hD
-          rw [hds] at hy
-          rcases snoc_cases hlen hy with ⟨_, hy⟩ | ⟨rfl, rfl⟩
-          · exact hwritten (small_before hpre hsm) p (hpre.trans hpp) j y z' D hy hz' hD
-          · rw [hz] at hz'
-            cases hz'
-            have hso := small_before hv.before hsm
-            refine ⟨?_, ?_, ?_⟩
-            · simp only [hl1]
-              obtain ⟨hlen, hall⟩ := List.forall₂_iff_get.mp hD.providers
-              refine List.forall₂_iff_get.mpr ⟨hv.length.trans hlen, fun i h1 h2 => ?_⟩
-              have hi : i < z.providers.val.length := by omega
-              obtain ⟨himp, hbody⟩ := hv.written hsm p hpp i (wv.providers.val[i])
-                z.providers.val[i] (by simp) (by simp)
-              obtain ⟨hl', ht'⟩ := hall i hi h2
-              exact ⟨by simpa [himp] using hl', hbody _ ht'⟩
-            · simp only [hl1]
-              obtain ⟨hlen, hall⟩ := List.forall₂_iff_get.mp hD.parameters
-              refine List.forall₂_iff_get.mpr ⟨hl1.trans hlen, fun i h1 h2 => ?_⟩
-              have hi : i < z.parameters.val.length := by omega
-              refine hw.written (small_before hpre' hsm) p (hpre'.trans hpp) i _
-                z.parameters.val[i] _ ?_ ?_ (hall i hi h2)
-              · rw [← hw'.parameters]; simp
-              · simp
-            · simp only [hl1]
-              obtain ⟨hlen, hall⟩ := List.forall₂_iff_get.mp hD.results
-              have hlo : wo.outlets.val.length = z.outlets.val.length := hw'.length
-              refine List.forall₂_iff_get.mpr ⟨hlo.trans hlen, fun i h1 h2 => ?_⟩
-              have hi : i < z.outlets.val.length := by omega
-              obtain ⟨hlabel, hbody⟩ := hw'.written hso p (hv.before.trans hpp) i
-                (wo.outlets.val[i]) z.outlets.val[i] (by simp) (by simp)
-              obtain ⟨hl', ht'⟩ := hall i hi h2
-              exact ⟨by simpa [hlabel] using hl', hbody _ ht'⟩
+        unfold ir.number.finish_definition
+        have hwt : wb.terms.val <+: wv.terms.val := hw.before.trans (hw'.before.trans hv.before)
+        have hsc := write_scales_spec K wv.terms (scalesOf (list.take i)) z site
+          (by rw [hsd, hdefs]; exact hsite.symm) hknown (hbodies.later hwt) ⟨wv.terms, w.scales⟩ rfl
+          hv.terms (by rw [hdefs]; exact h.scales.later (hb.before.trans hwt))
+        step with hsc as ⟨r, hg⟩
+        cases r with
+        | none =>
+          simp only [spec_ok]
+          obtain ⟨x, hxm, hxt⟩ := hg
+          exact ⟨i, z, hz, fun hwhole => hxt ((htrees _).mpr (hwhole.scales x hxm))⟩
+        | some ws =>
+          obtain ⟨hgp, hgr, hgs, hgw⟩ := hg
+          simp only
+          unfold ir.number.finish_literals
+          have hls := write_literals_spec K ws.terms site hknown (hbodies.later (hwt.trans hgp))
+            (alloc.vec.Vec.deref z.literals) hgr
+          rw [deref_val] at hls
+          step with hls as ⟨r, hlt⟩
+          cases r with
+          | none =>
+            simp only [spec_ok]
+            obtain ⟨x, hxm, hxt⟩ := hlt
+            exact ⟨i, z, hz, fun hwhole => hxt ((htrees _).mpr (hwhole.literals x hxm))⟩
+          | some wl =>
+            have hlt : Literals _ _ _ _ wl := hlt
+            simp only
+            unfold ir.number.with_definition
+            have hgl : ws.terms.val <+: wl.terms.val := hlt.before
+            have hpl : wv.terms.val <+: wl.terms.val := hgp.trans hgl
+            have hol : wo.terms.val <+: wl.terms.val := hv.before.trans hpl
+            have hpre' : wp.terms.val <+: wl.terms.val := hw'.before.trans hol
+            have hpre : w.terms.val <+: wl.terms.val := hb.before.trans (hw.before.trans hpre')
+            have hle : first.val ≤ (alloc.vec.Vec.deref wl.terms).val.length := by
+              rw [deref_val]
+              exact hfirst.trans hpre.length_le
+            obtain ⟨ops, hops⟩ := operators_from_spec (alloc.vec.Vec.deref wl.terms) first hle
+            obtain ⟨apps, happs⟩ := applications_from_spec (alloc.vec.Vec.deref wl.terms) first hle
+            simp only [hops, bind_ok]
+            step with with_bodies_spec ⟨wo.scopes, wo.«variables»⟩ site.definition
+              (alloc.vec.Vec.deref ops) (alloc.vec.Vec.deref z.bodies)
+              ⟨by rw [hw'.scopes]; exact hw.scopes, by rw [hw'.binders]; exact hw.binders⟩
+              as ⟨s3, hs3⟩
+            step as ⟨i2, hi2⟩
+            simp only [happs, bind_ok]
+            step as ⟨ds, hds⟩
+            have hl1 : wo.parameters.val.length = z.parameters.val.length := by
+              rw [hw'.parameters, hw.length]
+            intro v hvl
+            refine ⟨hlt.terms, hs3.1, hs3.2, by simp [hds, hlen], ?_, ?_, ?_, ?_, ?_⟩
+            · intro j y z' hy hz'
+              simp only [hds] at hy
+              rcases snoc_cases hlen hy with ⟨_, hy⟩ | ⟨rfl, rfl⟩
+              · exact h.counts j y z' hy hz'
+              · rw [hz] at hz'
+                cases hz'
+                exact hl1
+            · rw [take_next hz, scalesOf_snoc]
+              have hli : (list.take i).length = i := by
+                rw [List.length_take]; omega
+              rw [hli]
+              have := hgs.later hgl
+              rw [List.take_length, hsd, hdefs] at this
+              exact this
+            · simp only [hvl]
+              refine literals_more (placed := wb.bodies.val) hz
+                (h.literals.later (hb.before.trans (hwt.trans hgp))) ?_
+              rw [hK]
+              exact hlt
+            · intro j y hj hy
+              rcases Nat.lt_or_ge j i with hji | hji
+              · exact h.whole j y hji hy
+              · obtain rfl : j = i := by omega
+                rw [hz] at hy
+                obtain rfl := Option.some.inj hy
+                have h1 := fun x hx => hw.whole x (by rw [List.take_length]; exact hx)
+                have h2 := fun x hx => hw'.whole x (by rw [List.take_length]; exact hx)
+                have h3 := fun x hx => hv.whole x (by rw [List.take_length]; exact hx)
+                have h4 := fun x hx => hgw x (by rw [List.take_length]; exact hx)
+                have h5 := fun x hx => hlt.whole x (by rw [List.take_length]; exact hx)
+                exact ⟨fun k body hbody => hb.whole k body
+                    (List.getElem?_eq_some_iff.mp hbody).1 hbody,
+                  fun x hx e he => (htrees _).mp ((h1 x hx).1 e he),
+                  fun x hx e he => (htrees _).mp ((h1 x hx).2.1 e he),
+                  fun x hx c hc => (htrees _).mp ((h1 x hx).2.2 c hc),
+                  fun x hx => (htrees _).mp (h2 x hx), fun x hx => (htrees _).mp (h3 x hx),
+                  fun x hx => (htrees _).mp (h4 x hx), fun x hx => (htrees _).mp (h5 x hx)⟩
+            · intro hsm p hpp j y z' D hy hz' hD
+              simp only [hds] at hy
+              rcases snoc_cases hlen hy with ⟨_, hy⟩ | ⟨rfl, rfl⟩
+              · exact h.written (small_before hpre hsm) p (hpp.earlier hpre) j y z' D hy hz' hD
+              · rw [hz] at hz'
+                cases hz'
+                have hso := small_before hol hsm
+                have hsv := small_before hpl hsm
+                have hpp' : Continues K.site.definitions wl.terms p := by rw [hdefs]; exact hpp
+                refine ⟨?_, ?_, ?_⟩
+                · simp only [hl1]
+                  obtain ⟨hlen, hall⟩ := List.forall₂_iff_get.mp hD.providers
+                  refine List.forall₂_iff_get.mpr ⟨hv.length.trans hlen, fun i h1 h2 => ?_⟩
+                  have hi : i < z.providers.val.length := by omega
+                  obtain ⟨himp, hbody⟩ := hv.written hsv p (hpp'.earlier hpl) i
+                    (wv.providers.val[i]) z.providers.val[i] (by simp) (by simp)
+                  rw [hsite] at hbody
+                  obtain ⟨hl', ht'⟩ := hall i hi h2
+                  exact ⟨by simpa [himp] using hl', hbody _ ht'⟩
+                · simp only [hl1]
+                  obtain ⟨hlen, hall⟩ := List.forall₂_iff_get.mp hD.parameters
+                  refine List.forall₂_iff_get.mpr ⟨hl1.trans hlen, fun i h1 h2 => ?_⟩
+                  have hi : i < z.parameters.val.length := by omega
+                  rw [← hcount]
+                  refine hw.written (small_before hpre' hsm) p (hpp'.earlier hpre') i _
+                    z.parameters.val[i] _ ?_ ?_ (by rw [hsite]; exact hall i hi h2)
+                  · rw [← hw'.parameters]; simp
+                  · simp
+                · simp only [hl1]
+                  obtain ⟨hlen, hall⟩ := List.forall₂_iff_get.mp hD.results
+                  have hlo : wo.outlets.val.length = z.outlets.val.length := hw'.length
+                  refine List.forall₂_iff_get.mpr ⟨hlo.trans hlen, fun i h1 h2 => ?_⟩
+                  have hi : i < z.outlets.val.length := by omega
+                  obtain ⟨hlabel, hbody⟩ := hw'.written hso p (hpp'.earlier hol) i
+                    (wo.outlets.val[i]) z.outlets.val[i] (by simp) (by simp)
+                  rw [hsite] at hbody
+                  obtain ⟨hl', ht'⟩ := hall i hi h2
+                  exact ⟨by simpa [hlabel] using hl', hbody _ ht'⟩
 
-theorem write_definition_spec (start : alloc.vec.Vec Node) (list : List ir.tree.Definition) (i : Nat)
-    (w : ir.number.Numbering) (z : ir.tree.Definition) (h : Definitions start list i w)
+theorem write_definition_spec (list : List ir.tree.Definition) (i : Nat)
+    (w : ir.number.Numbering) (z : ir.tree.Definition) (h : Definitions list i w)
     (hz : list[i]? = some z) (hl : list.length ≤ Usize.max) :
-    ir.number.write_definition w z ⦃ r => AllDefinitions start list (i + 1) r ⦄ := by
+    ir.number.write_definition w z ⦃ r => AllDefinitions list (i + 1) r ⦄ := by
+  have hi : i < list.length := (List.getElem?_eq_some_iff.mp hz).1
   unfold ir.number.write_definition
   obtain ⟨c1, hc1⟩ := capped_spec (alloc.vec.Vec.len w.scopes) 2#usize
   obtain ⟨c2, hc2⟩ := capped_spec c1 (alloc.vec.Vec.len z.parameters)
   simp only [hc1, hc2, bind_ok]
-  have hb := write_bodies_spec z.parameters.val.length w.terms c2 (alloc.vec.Vec.deref z.bodies)
-    h.terms
-  rw [deref_val] at hb
+  have hb := write_bodies_spec (siteOf list i z) w.terms (alloc.vec.Vec.deref w.literals) c2
+    (alloc.vec.Vec.deref z.bodies) (deref_val _) h.terms (by rw [deref_val]; exact h.literals)
+  rw [deref_val, deref_val] at hb
   step with hb as ⟨r, hb⟩
   cases r with
   | none =>
     simp only [spec_ok]
     obtain ⟨j, body, hbody, ht⟩ := hb
-    exact ⟨z, List.mem_of_getElem? hz, fun hwhole => ht (hwhole.operators j body hbody)⟩
+    exact ⟨i, z, hz, fun hwhole => ht (hwhole.operators j body hbody)⟩
   | some wb =>
-    exact write_rest_spec start w.terms list i w.definitions ⟨w.scopes, w.«variables»⟩ wb
-      (alloc.vec.Vec.len w.terms) z h.before ⟨h.scopes, h.binders⟩ h.length h.whole h.written hb
-      (by simp) hz hl
+    simp only
+    step with write_rest_spec w.terms list i w rfl h wb (alloc.vec.Vec.len w.terms) z hb (by simp)
+      hz hl as ⟨r, hr⟩
+    unfold ir.number.with_literals
+    cases r with
+    | none =>
+      simp only [spec_ok]
+      exact hr
+    | some f =>
+      simp only
+      have hlen := h.literals.length
+      step with pushed_spec w.literals f.places (by omega) as ⟨v, hv⟩
+      exact hr v hv
 
-theorem write_definitions_spec (start : alloc.vec.Vec Node) (w : ir.number.Numbering)
-    (list : Slice ir.tree.Definition) (h : Definitions start list.val 0 w) :
-    ir.number.write_definitions w list ⦃ r => AllDefinitions start list.val list.val.length r ⦄ := by
+theorem write_definitions_spec (w : ir.number.Numbering) (list : Slice ir.tree.Definition)
+    (h : Definitions list.val 0 w) : ir.number.write_definitions w list ⦃ r =>
+      AllDefinitions list.val list.val.length r ⦄ := by
   unfold ir.number.write_definitions ir.number.write_definitions_loop
   apply loop.spec_decr_nat (measure := fun (q : Option ir.number.Numbering × Usize) =>
       list.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ list.val.length ∧ AllDefinitions start list.val q.2.val q.1)
+    (inv := fun q => q.2.val ≤ list.val.length ∧ AllDefinitions list.val q.2.val q.1)
   · rintro ⟨r, d⟩ ⟨hd, hr⟩
     simp only at hd hr ⊢
     unfold ir.number.write_definitions_loop.body
@@ -2154,7 +3230,7 @@ theorem write_definitions_spec (start : alloc.vec.Vec Node) (w : ir.number.Numbe
         exact ⟨by scalar_tac, hr, by scalar_tac⟩
       | some w =>
         simp only
-        step with write_definition_spec start list.val d.val w z hr (by simp [hz, hlt])
+        step with write_definition_spec list.val d.val w z hr (by simp [hz, hlt])
           list.property as ⟨r', hr'⟩
         step as ⟨d', hd'⟩
         refine ⟨by scalar_tac, ?_, by scalar_tac⟩
@@ -2165,29 +3241,320 @@ theorem write_definitions_spec (start : alloc.vec.Vec Node) (w : ir.number.Numbe
       rw [← this]; exact hr
   · exact ⟨by simp, h⟩
 
+/-! ## Families -/
+
+theorem declarers_spec (scales : Slice ir.number.GivenScale) (family unit : Usize) :
+    ir.number.declarers scales family unit ⦃ r => r.val =
+      (scales.val.filter fun g => decide (g.family = family ∧ g.unit = unit)).map
+        fun g => ⟨g.definition, g.place⟩ ⦄ := by
+  unfold ir.number.declarers ir.number.declarers_loop
+  have hmax := scales.property
+  apply loop.spec_decr_nat
+    (measure := fun (q : alloc.vec.Vec Declarer × Usize) => scales.val.length - q.2.val)
+    (inv := fun q => q.2.val ≤ scales.val.length ∧ q.1.val.length ≤ q.2.val ∧ q.1.val =
+      ((scales.val.take q.2.val).filter fun g => decide (g.family = family ∧ g.unit = unit)).map
+        fun g => ⟨g.definition, g.place⟩)
+  · rintro ⟨r, i⟩ ⟨hi, hl, h⟩
+    simp only at hi hl h
+    unfold ir.number.declarers_loop.body
+    simp only
+    split_ifs with hc
+    · have hlt : i.val < scales.val.length := by scalar_tac
+      step as ⟨g, hg⟩
+      have htake := take_next (l := scales.val) (i := i.val) (x := g)
+        (by rw [hg]; exact List.getElem?_eq_getElem _)
+      by_cases h1 : g.family = family
+      · by_cases h2 : g.unit = unit
+        · simp only [h1, h2, ite_true]
+          step as ⟨r', hr'⟩
+          step as ⟨i', hi'⟩
+          refine ⟨by scalar_tac, by simp [hr', hi']; omega, ?_, by scalar_tac⟩
+          rw [hr', hi', htake, List.filter_append, List.map_append, ← h]
+          simp [h1, h2]
+        · simp only [h1, h2, ite_true, ite_false, bind_ok]
+          step as ⟨i', hi'⟩
+          refine ⟨by scalar_tac, by omega, ?_, by scalar_tac⟩
+          rw [hi', htake, List.filter_append, List.map_append, ← h]
+          simp [h2]
+      · simp only [h1, ite_false, bind_ok]
+        step as ⟨i', hi'⟩
+        refine ⟨by scalar_tac, by omega, ?_, by scalar_tac⟩
+        rw [hi', htake, List.filter_append, List.map_append, ← h]
+        simp [h1]
+    · simp only [spec_ok]
+      have : i.val = scales.val.length := by scalar_tac
+      rw [this, List.take_length] at h
+      exact h
+  · exact ⟨by simp, by simp, by simp⟩
+
+theorem forall_filter {α β : Type} {R : α → β → Prop} {f : α → Bool} {g : β → Bool}
+    (hfg : ∀ a b, R a b → f a = g b) : ∀ {xs : List α} {ys : List β}, List.Forall₂ R xs ys →
+    List.Forall₂ R (xs.filter f) (ys.filter g)
+  | [], [], _ => .nil
+  | x :: xs, y :: ys, .cons hxy hrest => by
+    have ih := forall_filter hfg hrest
+    rw [List.filter_cons, List.filter_cons, hfg x y hxy]
+    split_ifs
+    · exact .cons hxy ih
+    · exact ih
+
+theorem forall_trans {α β γ : Type} {R : α → β → Prop} {S : β → γ → Prop} {T : α → γ → Prop} :
+    ∀ {xs : List α} {ys : List β} {zs : List γ},
+    (∀ a b c, b ∈ ys → R a b → S b c → T a c) → List.Forall₂ R xs ys → List.Forall₂ S ys zs →
+    List.Forall₂ T xs zs
+  | [], [], [], _, _, _ => .nil
+  | _ :: _, _ :: _, _ :: _, h, .cons h1 h2, .cons h3 h4 =>
+    .cons (h _ _ _ (by simp) h1 h3) (forall_trans (fun a b c hb => h a b c (by simp [hb])) h2 h4)
+
+theorem unit_of_spec (scales : Slice ir.number.GivenScale) (family unit : Usize)
+    (scale : ir.tree.Scale) : ir.number.unit_of scales family unit scale ⦃ y =>
+      match scale with
+      | .Literal q => y.scale = .Literal q
+      | .Dynamic => ∃ ds, y.scale = .Dynamic ds ∧ ds.val =
+        (scales.val.filter fun g => decide (g.family = family ∧ g.unit = unit)).map
+          fun g => ⟨g.definition, g.place⟩ ⦄ := by
+  unfold ir.number.unit_of
+  cases scale with
+  | Literal q => simp [rational_clone_eq]
+  | Dynamic =>
+    simp only
+    step with declarers_spec scales family unit as ⟨v, hv⟩
+    exact ⟨v, rfl, hv⟩
+
+/-- The units of a family, with what their scales are. -/
+def FamilyUnits (scales : List ir.number.GivenScale) (F : Usize) (units : List ir.program.Unit)
+    (xs : List ir.tree.Scale) : Prop :=
+  units.length = xs.length ∧ ∀ (u : Usize) y s, units[u.val]? = some y →
+    xs[u.val]? = some s → match s with
+      | .Literal q => y.scale = .Literal q
+      | .Dynamic => ∃ ds, y.scale = .Dynamic ds ∧ ds.val =
+        (scales.filter fun g => decide (g.family = F ∧ g.unit = u)).map
+          fun g => ⟨g.definition, g.place⟩
+
+theorem family_of_spec (scales : Slice ir.number.GivenScale) (F : Usize) (f : ir.tree.Family) :
+    ir.number.family_of scales F f ⦃ r => FamilyUnits scales.val F r.units.val f.units.val ⦄ := by
+  unfold ir.number.family_of
+  have hmax := f.units.property
+  have hloop : ir.number.family_of_loop scales F f (alloc.vec.Vec.new ir.program.Unit) 0#usize
+      ⦃ r => FamilyUnits scales.val F r.2.val f.units.val ⦄ := by
+    unfold ir.number.family_of_loop
+    apply loop.spec_decr_nat
+      (measure := fun (q : alloc.vec.Vec ir.program.Unit × Usize) => f.units.val.length - q.2.val)
+      (inv := fun q => q.2.val ≤ f.units.val.length ∧
+        FamilyUnits scales.val F q.1.val (f.units.val.take q.2.val))
+    · rintro ⟨r, u⟩ ⟨hu, hl, h⟩
+      simp only at hu hl h
+      have hlu : r.val.length = u.val := by rw [hl, List.length_take]; omega
+      unfold ir.number.family_of_loop.body
+      simp only
+      split_ifs with hc
+      · have hlt : u.val < f.units.val.length := by scalar_tac
+        step as ⟨s, hs⟩
+        have hsu : f.units.val[u.val]? = some s := by rw [hs]; exact List.getElem?_eq_getElem _
+        step with unit_of_spec scales F u s as ⟨y, hy⟩
+        step as ⟨r', hr'⟩
+        step as ⟨u', hu'⟩
+        refine ⟨by scalar_tac, ⟨?_, ?_⟩, by scalar_tac⟩
+        · rw [hr', hu', List.length_append, List.length_take, hlu]
+          simp
+          omega
+        · intro k y' s' hy' hs'
+          rw [hr'] at hy'
+          rw [hu', take_next hsu] at hs'
+          rcases snoc_cases hlu hy' with ⟨hk, hy'⟩ | ⟨hk, rfl⟩
+          · rw [List.getElem?_append_left (by rw [List.length_take]; omega)] at hs'
+            exact h k y' s' hy' hs'
+          · have hku : k = u := UScalar.eq_of_val_eq hk
+            subst hku
+            rw [List.getElem?_append_right (by rw [List.length_take]; omega)] at hs'
+            have h0 : k.val - (f.units.val.take k.val).length = 0 := by
+              rw [List.length_take]; omega
+            rw [h0] at hs'
+            simp only [List.getElem?_cons_zero, Option.some.injEq] at hs'
+            subst hs'
+            exact hy
+      · simp only [spec_ok]
+        have : u.val = f.units.val.length := by scalar_tac
+        rw [this, List.take_length] at hl h
+        exact ⟨hl, h⟩
+    · refine ⟨by simp, by simp, fun k y s hy => ?_⟩
+      simp at hy
+  step with hloop as ⟨kind, us, h⟩
+  exact h
+
+theorem families_of_spec (scales : Slice ir.number.GivenScale) (fs : Slice ir.tree.Family) :
+    ir.number.families_of scales fs ⦃ r => r.val.length = fs.val.length ∧
+      ∀ (F : Usize) y f, r.val[F.val]? = some y → fs.val[F.val]? = some f →
+        FamilyUnits scales.val F y.units.val f.units.val ⦄ := by
+  unfold ir.number.families_of ir.number.families_of_loop
+  have hmax := fs.property
+  apply loop.spec_decr_nat
+    (measure := fun (q : alloc.vec.Vec Family × Usize) => fs.val.length - q.2.val)
+    (inv := fun q => q.2.val ≤ fs.val.length ∧ q.1.val.length = q.2.val ∧
+      ∀ (F : Usize) y f, q.1.val[F.val]? = some y → fs.val[F.val]? = some f →
+        FamilyUnits scales.val F y.units.val f.units.val)
+  · rintro ⟨r, i⟩ ⟨hi, hl, h⟩
+    simp only at hi hl h
+    unfold ir.number.families_of_loop.body
+    simp only
+    split_ifs with hc
+    · have hlt : i.val < fs.val.length := by scalar_tac
+      step as ⟨f, hf⟩
+      have hfi : fs.val[i.val]? = some f := by rw [hf]; exact List.getElem?_eq_getElem _
+      step with family_of_spec scales i f as ⟨y, hy⟩
+      step as ⟨r', hr'⟩
+      step as ⟨i', hi'⟩
+      refine ⟨by scalar_tac, by simp [hr', hl, hi'], ?_, by scalar_tac⟩
+      intro F y' f' hy' hf'
+      rw [hr'] at hy'
+      rcases snoc_cases hl hy' with ⟨_, hy'⟩ | ⟨hk, rfl⟩
+      · exact h F y' f' hy' hf'
+      · have hFi : F = i := UScalar.eq_of_val_eq hk
+        subst hFi
+        rw [hfi] at hf'
+        obtain rfl := Option.some.inj hf'
+        exact hy
+    · simp only [spec_ok]
+      have : i.val = fs.val.length := by scalar_tac
+      exact ⟨by omega, h⟩
+  · exact ⟨by simp, by simp, by simp⟩
+
+/-- The scale of a unit is written for that of its tree. -/
+theorem scale_written {p : Program} {ds : List ir.tree.Definition} {terms : alloc.vec.Vec Node}
+    {scales : alloc.vec.Vec ir.number.GivenScale} (hs : Scales ds (scalesOf ds) terms scales)
+    (hsmall : Small terms) (hpre : Continues ds terms p)
+    (hlen : p.definitions.val.length = ds.length) {F u : Usize} {y : ir.program.Unit}
+    {s : ir.tree.Scale} {s' : Meaning.Scale}
+    (hy : match s with
+      | .Literal q => y.scale = .Literal q
+      | .Dynamic => ∃ xs, y.scale = .Dynamic xs ∧ xs.val =
+        (scales.val.filter fun g => decide (g.family = F ∧ g.unit = u)).map
+          fun g => ⟨g.definition, g.place⟩)
+    (ht : TreeScale ds F.val u.val s s') : WrittenScale p y.scale s' := by
+  cases ht with
+  | literal =>
+    simp only at hy
+    rw [hy]
+    exact .literal
+  | dynamic hall =>
+    simp only at hy
+    obtain ⟨xs, hyx, hxs⟩ := hy
+    rw [hyx]
+    refine .dynamic ?_
+    rw [hxs]
+    refine List.forall₂_map_left_iff.mpr ?_
+    have hfil := forall_filter (f := fun g : ir.number.GivenScale =>
+        decide (g.family = F ∧ g.unit = u))
+      (g := fun a : Nat × ir.tree.Definition × ir.tree.DefinedScale =>
+        decide (a.2.2.family.val = F.val ∧ a.2.2.unit.val = u.val))
+      (fun g a hga => by
+        obtain ⟨-, h1, h2, -⟩ := hga
+        have e1 : g.family = F ↔ a.2.2.family.val = F.val := by
+          rw [h1]; exact UScalar.eq_equiv _ _
+        have e2 : g.unit = u ↔ a.2.2.unit.val = u.val := by
+          rw [h2]; exact UScalar.eq_equiv _ _
+        simp [e1, e2]) (hs.same hsmall p hpre)
+    refine forall_trans ?_ hfil hall
+    intro g a x ha hga hax
+    obtain ⟨hd, -, -, hw⟩ := hga
+    have hmem := scalesOf_mem (List.mem_filter.mp ha).1
+    have hlt := (List.getElem?_eq_some_iff.mp hmem).1
+    have hdef := List.getElem?_eq_getElem (l := p.definitions.val) (i := a.1) (by omega)
+    refine ⟨hd.trans hax.1, _, by simp only [hd]; exact hdef, ?_⟩
+    rw [hpre.counts a.1 _ _ hdef hmem]
+    exact hw _ hax.2
+
 /-- What `number` gives. -/
 def Numbered (t : ir.tree.Program) : Option Program → Prop
   | some p => Whole t ∧ ∀ P, TreeProgram t P →
     p.terms.val.length ≤ planning.sizes.SIZE.val → WrittenProgram p P
   | none => ¬ Whole t
 
-theorem number_after_spec (first : ir.number.WrittenImplicits) (t : ir.tree.Program)
-    (h : Implicits t.implicits.val t.implicits.val.length first) :
-    ir.number.number_after first t ⦃ r => Numbered t r ⦄ := by
+theorem number_after_spec (w : ir.number.Numbering) (t : ir.tree.Program)
+    (h : Definitions t.definitions.val t.definitions.val.length w) :
+    ir.number.number_after w t ⦃ r => Numbered t r ⦄ := by
   unfold ir.number.number_after
-  obtain ⟨apps, happs⟩ := applications_from_spec (alloc.vec.Vec.deref first.terms) 0#usize
-    (by simp)
-  simp only [happs, bind_ok]
+  have hi := write_implicits_spec
+    ⟨⟨t.definitions.val, t.definitions.val.length, [], 0⟩, [], w.literals.val⟩ w.terms
+    (alloc.vec.Vec.deref w.literals) rfl (deref_val _) (alloc.vec.Vec.deref t.implicits) h.terms
+    ⟨by simp, fun _ b pl body hb => by simp at hb, h.literals⟩
+  rw [deref_val] at hi
+  step with hi as ⟨r, hr⟩
+  cases r with
+  | none =>
+    simp only [spec_ok]
+    obtain ⟨z, hz, hd⟩ := hr
+    exact fun hwhole => hd (hwhole.implicits z hz)
+  | some rest =>
+    have hr : Implicits _ _ _ _ rest := hr
+    simp only
+    unfold ir.number.written
+    obtain ⟨apps, happs⟩ := applications_from_spec (alloc.vec.Vec.deref rest.terms)
+      (alloc.vec.Vec.len w.terms) (by simpa using hr.before.length_le)
+    simp only [happs, bind_ok]
+    step with families_of_spec (alloc.vec.Vec.deref w.scales) (alloc.vec.Vec.deref t.families)
+      as ⟨fams, hfl, hfams⟩
+    rw [deref_val] at hfl hfams
+    refine ⟨⟨fun z hz => hr.whole z (by rw [List.take_length]; exact hz),
+      fun i z hz => h.whole i z (List.getElem?_eq_some_iff.mp hz).1 hz⟩, fun P hP hs => ?_⟩
+    obtain ⟨hlen, hall⟩ := hP.definitions
+    obtain ⟨hlen', hall'⟩ := List.forall₂_iff_get.mp hP.implicits
+    obtain ⟨hlf, hallf⟩ := hP.families
+    generalize hp : (⟨w.definitions, fams, rest.implicits, w.scopes, w.«variables», rest.terms,
+      t.root, apps⟩ : Program) = p at hs ⊢
+    have hext : Continues t.definitions.val rest.terms p := by
+      rw [← hp]
+      exact ⟨List.prefix_refl _, h.counts⟩
+    have hsmall : Small rest.terms := by rw [← hp] at hs; exact hs
+    have hsw := small_before hr.before hsmall
+    have hew := hext.earlier hr.before
+    have hdp : p.definitions = w.definitions := by rw [← hp]
+    have hfp : p.families = fams := by rw [← hp]
+    have hip : p.implicits = rest.implicits := by rw [← hp]
+    refine ⟨by rw [← hp]; exact hP.root, hP.precision, ?_, ?_, ?_⟩
+    · rw [hfp]
+      refine List.forall₂_iff_get.mpr ⟨hfl.trans hlf, fun i h1 h2 => ?_⟩
+      obtain ⟨F, rfl⟩ := exists_index fams h1
+      have hF : F.val < t.families.val.length := by omega
+      have hu := hfams F _ _ (List.getElem?_eq_getElem h1) (List.getElem?_eq_getElem hF)
+      obtain ⟨hul, hua⟩ := hu
+      obtain ⟨hsl, hsa⟩ := hallf F.val _ _ (List.getElem?_eq_getElem hF)
+        (List.getElem?_eq_getElem h2)
+      refine List.forall₂_iff_get.mpr ⟨hul.trans hsl, fun k hk1 hk2 => ?_⟩
+      obtain ⟨u, rfl⟩ := exists_index _ hk1
+      have hk3 : u.val < (t.families.val[F.val]).units.val.length := by rw [← hul]; exact hk1
+      refine scale_written (ds := t.definitions.val)
+        (by have := h.scales; rw [List.take_length] at this; exact this) hsw hew
+        (by rw [hdp]; exact h.length) ?_
+        (hsa u.val _ _ (List.getElem?_eq_getElem hk3) (List.getElem?_eq_getElem hk2))
+      have := hua u _ _ (List.getElem?_eq_getElem hk1) (List.getElem?_eq_getElem hk3)
+      rw [deref_val] at this
+      exact this
+    · rw [hip]
+      refine List.forall₂_iff_get.mpr ⟨hr.length.trans hlen', fun i h1 h2 => ?_⟩
+      have hi : i < t.implicits.val.length := by omega
+      exact hr.written hsmall p hext i _ t.implicits.val[i] _ (by simp) (by simp) (hall' i hi h2)
+    · rw [hdp]
+      refine List.forall₂_iff_get.mpr ⟨h.length.trans hlen, fun i h1 h2 => ?_⟩
+      have hi : i < t.definitions.val.length := by omega
+      exact h.written hsw p hew i _ t.definitions.val[i] _ (by simp) (by simp)
+        (hall i _ _ (List.getElem?_eq_getElem hi) (List.getElem?_eq_getElem h2))
+
+theorem number_spec (t : ir.tree.Program) : ir.number.number t ⦃ r => Numbered t r ⦄ := by
+  unfold ir.number.number
   step as ⟨scopes, hsc⟩
   step as ⟨vars, hvr⟩
-  have hds := write_definitions_spec first.terms
-    ⟨first.terms, scopes, vars, alloc.vec.Vec.new Definition⟩
+  have hds := write_definitions_spec
+    ⟨alloc.vec.Vec.new Node, scopes, vars, alloc.vec.Vec.new Definition,
+      alloc.vec.Vec.new ir.number.GivenScale, alloc.vec.Vec.new (alloc.vec.Vec Usize)⟩
     (alloc.vec.Vec.deref t.definitions)
-    { before := List.prefix_refl _
-      terms := h.terms
+    { terms := by simp [Roomy]
       scopes := by simp [ir.number.ROOM, hsc]
       binders := by simp [ir.number.ROOM, hvr]
       length := by simp
+      counts := by simp
+      scales := ⟨by simp, fun _ => by simp, fun _ _ _ => by simp [scalesOf]⟩
+      literals := ⟨by simp, by simp, by simp⟩
       whole := by simp
       written := by simp }
   rw [deref_val] at hds
@@ -2195,41 +3562,15 @@ theorem number_after_spec (first : ir.number.WrittenImplicits) (t : ir.tree.Prog
   cases r with
   | none =>
     simp only [spec_ok]
-    obtain ⟨z, hz, hd⟩ := hw
-    exact fun hwhole => hd (hwhole.definitions z hz)
-  | some w =>
-    have hw : Definitions _ _ _ w := hw
-    simp only
-    unfold ir.number.written
-    simp only [spec_ok]
-    refine ⟨⟨fun z hz => h.whole z (by rw [List.take_length]; exact hz),
-      fun z hz => hw.whole z (by rw [List.take_length]; exact hz)⟩, fun P hP hs => ?_⟩
-    obtain ⟨hlen, hall⟩ := List.forall₂_iff_get.mp hP.definitions
-    obtain ⟨hlen', hall'⟩ := List.forall₂_iff_get.mp hP.implicits
-    refine ⟨hP.root, List.forall₂_iff_get.mpr ⟨h.length.trans hlen', fun i h1 h2 => ?_⟩,
-      List.forall₂_iff_get.mpr ⟨hw.length.trans hlen, fun i h1 h2 => ?_⟩⟩
-    · have hi : i < t.implicits.val.length := by omega
-      exact h.written (small_before hw.before hs) _ hw.before i _ t.implicits.val[i] _ (by simp)
-        (by simp) (hall' i hi h2)
-    · have hi : i < t.definitions.val.length := by omega
-      exact hw.written hs _ (List.prefix_refl _) i _ t.definitions.val[i] _ (by simp) (by simp)
-        (hall i hi h2)
-
-theorem number_spec (t : ir.tree.Program) : ir.number.number t ⦃ r => Numbered t r ⦄ := by
-  unfold ir.number.number
-  have hi := write_implicits_spec (alloc.vec.Vec.deref t.implicits)
-  rw [deref_val] at hi
-  step with hi as ⟨r, h⟩
-  cases r with
-  | none =>
-    simp only [spec_ok]
-    obtain ⟨z, hz, hd⟩ := h
-    exact fun hwhole => hd (hwhole.implicits z hz)
-  | some first => exact number_after_spec first t h
+    obtain ⟨j, z, hz, hd⟩ := hw
+    exact fun hwhole => hd (hwhole.definitions j z hz)
+  | some w => exact number_after_spec w t hw
 
 theorem definition_whole {t : ir.tree.Definition} {D : Meaning.Definition}
-    (h : TreeDefinition t D) : DefinitionWhole t := by
-  refine ⟨h.operators, fun z hz e he => ?_, fun z hz c hc => ?_, fun z hz => ?_, fun z hz => ?_⟩
+    (h : TreeDefinition ds before t D) (hs : SizesWhole ds before t) :
+    DefinitionWhole ds before t := by
+  refine ⟨h.operators, fun z hz e he => ?_, hs.owners, fun z hz c hc => ?_, fun z hz => ?_,
+    fun z hz => ?_, hs.scales, hs.literals⟩
   · obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hz
     obtain ⟨hlen, hall⟩ := List.forall₂_iff_get.mp h.parameters
     have hd := (hall i hi (by omega)).default
@@ -2253,13 +3594,13 @@ theorem definition_whole {t : ir.tree.Definition} {D : Meaning.Definition}
     exact tree_terms_trees (hall i hi (by omega)).2
 
 theorem meaning_whole : MeaningWhole := fun t P h => by
-  refine ⟨fun z hz => ?_, fun z hz => ?_⟩
+  refine ⟨fun z hz => ?_, fun i z hz => ?_⟩
   · obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hz
     obtain ⟨hlen, hall⟩ := List.forall₂_iff_get.mp h.implicits
     exact tree_terms_trees (hall i hi (by omega))
-  · obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hz
-    obtain ⟨hlen, hall⟩ := List.forall₂_iff_get.mp h.definitions
-    exact definition_whole (hall i hi (by omega))
+  · obtain ⟨hlen, hall⟩ := h.definitions
+    have hi := (List.getElem?_eq_some_iff.mp hz).1
+    exact definition_whole (hall i z _ hz (List.getElem?_eq_getElem (by omega))) (h.sizes i z hz)
 
 theorem number_answers : NumberAnswers := fun t => by
   obtain ⟨r, hr, h⟩ := spec_imp_exists (number_spec t)

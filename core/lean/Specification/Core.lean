@@ -1488,11 +1488,11 @@ def ArgumentsScoped (p : Program) (callee : Definition) (scope : Usize)
 def IsApply (p : Program) (e : Usize) : Prop :=
   ∃ node application, p.terms.val[e.val]? = some node ∧ node.term = .Apply application
 
-/-- 6.1: providers are terms of the scope, in the order of their implicit parameters, and
-applications where those of the implicit all are. -/
+/-- 6.1: providers are terms of the scope, in the order of their implicit parameters, none of which
+is fixed, and applications where those of the implicit all are. -/
 def ProvidersScoped (p : Program) (scope : Usize) (providers : List Provider) : Prop :=
   (∀ b ∈ providers, HasScope p b.term scope ∧ ∃ i, p.implicits.val[b.implicit.val]? = some i ∧
-    (i.applied = true → IsApply p b.term)) ∧
+    i.fixed = false ∧ (i.applied = true → IsApply p b.term)) ∧
   providers.Pairwise (fun a b => a.implicit.val < b.implicit.val)
 
 /-- 6.1, 6.2: an application is of a definition listed before the one it is in, and its name is

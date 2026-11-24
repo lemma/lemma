@@ -12,7 +12,7 @@ The IR is designed from the semantics, not from the surface syntax. The surface 
 4. **The IR is total.** Every accepted program evaluates every accepted request (7.2) to an answer, within the bound its plan carries (6.6). Two recursions are admitted, each well founded for its own reason: recursion over the rows of a request (5.5), and the pass-through of an implicit parameter over provider depth (6.2). There is no other recursion.
 5. **Evaluation is deterministic.** The same program and the same request give the same outcome, open keys, asked keys and demanded set for every term.
 6. **No identity beyond value.** An instance value is its definition, its path, its arguments with the frame they are evaluated in, and its implicit bindings. Evaluation is a function of the program, the request, the frame and the term. A frame is named by how it was made (7.1), so that it can be listed and referred to; two frames with the same contents give every term the same outcome and keys.
-7. **One instant, no system clock.** A request has one instant, with its offset (7.2). `?now` and `?effective` are ordinary implicit parameters (5.4) whose root binding is that instant (6.4). A provider may bind `?effective` for a scope; no provider binds `?now`, which is always the request's instant.
+7. **One instant, no system clock.** A request has one instant, with its offset (7.2): data of the request, supplied whole. `?now` and `?effective` are implicit parameters (5.4) whose root binding is that instant (6.4). A provider may bind `?effective` for a scope; `?now` is fixed (5.1), so it is the request's instant everywhere.
 8. **Acceptance is static, evaluation cannot fail.** The static semantics (6) decides acceptance without evaluating any term. An accepted program evaluates, for every accepted request (7.2), every term it reaches to a value or a veto. A state that no rule covers is a failure of the evaluating function, not a result, and theorem 1 excludes it.
 
 ## 2. Notation
@@ -128,7 +128,7 @@ Two origins are equal when they are the same path: the same root and the same la
 
 A date is a calendar day (`2025-03-01`) or an instant (`2025-03-01T10:00`). A time is a time of day (`09:00`). Each may be written with an offset from UTC (`+01:00`, `Z`) or without one.
 
-- **The request's instant carries an offset, the request's offset** (7.2).
+- **The request's instant carries an offset, the request's offset** (7.2). An instant that a request gives without one is in UTC (`SUGAR.md` 9).
 - **A date or a time written without an offset is placed in the request's offset.** This holds wherever it comes from: a literal, a provided value or a term of the front end's lowering. A date or time written with an offset keeps it.
 - Instants have a resolution of one microsecond.
 - An offset is a whole number of minutes, less than 24 hours either way.
@@ -137,6 +137,8 @@ A date is a calendar day (`2025-03-01`) or an instant (`2025-03-01T10:00`). A ti
 **Dates are ordered as instants.** A calendar day is the instant its day starts in its offset. The order on dates is a total preorder. **Two dates are equal when each is at or before the other**: equality on dates is equality of instants, so a calendar day equals the instant its day starts, and two instants with different offsets are equal when they are the same instant.
 
 **Times are ordered when their offsets are equal**; two times with different offsets have no ordering, and a construct that needs their order vetoes with `computation` ("the values have no ordering"). Two times are equal when their offsets are equal and their times of day are equal; two times with different offsets are not equal.
+
+**A date keeps the form it is written in.** A calendar day is ordered as 00:00 of that day and stays a day, also when it is moved by months; moved by a duration it is an instant (8.4). An instant keeps its time and its offset.
 
 An offset is fixed. A date that follows daylight saving time needs a named zone (`SUGAR.md` gap G13).
 
@@ -217,7 +219,7 @@ implicit ::= ?g : T, root binding e
 - A parameter is **required** when it has no default term and its type is not a list type. An open parameter that is not required never vetoes with `missing`: without a request value it reads its default term, or the empty list when it has a list type and no default term (7.8). The empty list is not a default term.
 - A result's body may read the definition's parameters and results. The dependency relation must be well founded (6.2).
 - The provider bindings `?gⱼ := eⱼ` of a definition are distinct implicits. They bind for the definition's own terms and for every application made from them (5.4).
-- An implicit parameter has a declared type and a root binding, a term evaluated at the root (7.2). That of `?now` and of `?effective` is the term `instant`.
+- An implicit parameter has a declared type and a root binding, a term evaluated at the root (7.2). That of `?now` and of `?effective` is the term `instant`. It may be **fixed**: then no provider binds it (6.1), and every read of it is of its root binding. `?now` is fixed.
 
 ### 5.2 Terms
 
@@ -288,7 +290,7 @@ The static semantics accepts or rejects a program. It evaluates no term.
 
 ### 6.1 Scope
 
-Every name in a term is a parameter or a result of the enclosing definition, an element binder in scope, an implicit parameter, a field label, a definition, a family or a unit of a family. Every index is in range: an application binds distinct parameters of its definition, its providers bind distinct implicits, and a definition's providers bind distinct implicits. Premises of scope are too: `keep(j)` names an operand; `self` and the list operators with a body occur only in the scope of a definition, and `instant` only in the root scope; a literal argument is a measure literal or a range of two, of the scope of the definition applied; an application in the terms of a definition is of one listed before it. Within a definition, the binders of list operators have pairwise distinct labels, and each differs from the binders of its predicates. A binder needs no distinctness from the labels of the parameters and results: a parameter read, a result read and a binder read are different terms (5.2), and so are the roots of paths. So no binder shadows another, and no origin typed against one binder is read against another. No application occurs in the body of a list operator (the `e'` or `c` of `y. e'` or `y. c`); its list operand may hold applications.
+Every name in a term is a parameter or a result of the enclosing definition, an element binder in scope, an implicit parameter, a field label, a definition, a family or a unit of a family. Every index is in range: an application binds distinct parameters of its definition, its providers bind distinct implicits, and a definition's providers bind distinct implicits; none of them binds a fixed implicit (5.1). Premises of scope are too: `keep(j)` names an operand; `self` and the list operators with a body occur only in the scope of a definition, and `instant` only in the root scope; a literal argument is a measure literal or a range of two, of the scope of the definition applied; an application in the terms of a definition is of one listed before it. Within a definition, the binders of list operators have pairwise distinct labels, and each differs from the binders of its predicates. A binder needs no distinctness from the labels of the parameters and results: a parameter read, a result read and a binder read are different terms (5.2), and so are the roots of paths. So no binder shadows another, and no origin typed against one binder is read against another. No application occurs in the body of a list operator (the `e'` or `c` of `y. e'` or `y. c`); its list operand may hold applications.
 
 ### 6.2 The ranking
 
@@ -400,7 +402,7 @@ A program is well typed when:
 1. every declared type is well formed (4.3);
 2. the units of every family have distinct names; every literal scale is greater than zero; and every scale term is typed `scalar(number)` in the scope of its declarer;
 3. a parameter whose declared type has an origin `one(π : D̄)`, under lists and ranges too, has `π` typed `inst(D̄')` with `D̄' ⊆ D̄` in the definition's scope; every default term has its parameter's declared type, every predicate condition is typed `boolean` with `y` of the parameter's declared type, and every result body has its result's declared type;
-4. every provider term of a definition has the declared type of its implicit, typed in the definition's scope; that no definition has a provider of `?now` and no application binds `?now` is the front end's check;
+4. every provider term of a definition has the declared type of its implicit, typed in the definition's scope;
 5. every root binding term has the declared type of its implicit, typed in the root scope `Γ_root` (6.3): it reads no parameter, result or binder, and contains no list operator with a body (`map`, `filter`, `sort`, `find`, `any`, `all`, `sum`, `product`); the term `instant : scalar(date)` occurs only in the root scope;
 6. every parameter `x` of an instance type of a definition `f` has a default term, or every application of `f` binds `x` and no parameter of the program has a type `list(inst([f]), n)` or `list(row(f), n)`; and every parameter of `f₀` of an instance type has a default term. So no instance reads `x` as required (5.1), so no request value reaches it and no missing-data veto names its key;
 7. scopes and indices are as 6.1 requires.
@@ -714,7 +716,7 @@ The rational values listed for the transcendental functions are their only ratio
 
 **Veto.** The result is `computation("outside the domain of the function")` when the operand is outside the domain above (`0 ^ y` with `y < 0` is `computation("division by zero")`), and `computation("beyond the limit of exact arithmetic")` when the result, exact or rounded, has a numerator or a denominator of more than 32,768 bits.
 
-**Working precision.** The digits of the result are decided from one enclosure of `f(x)` of fixed precision, about 125 decimal places. When it does not decide case 2, the result is `computation("the precision is not enough")`. That happens only when `f(x) · 10^28` is within `10^-96` of a half, as for an operand chosen to approximate the inverse of one to some hundred digits; `tan` also where `cos(x)` is closer to zero than `10^-76`. There the outcome is the number of case 2 or this veto, decided by the fixed precision. Nothing else vetoes.
+**Working precision.** The digits of the result are decided from one enclosure of `f(x)` of fixed precision, at least 128 decimal places. When it does not decide case 2, the result is `computation("the precision is not enough")`. That happens only when `f(x) · 10^28` is within `10^-100` of a half, as for an operand chosen to approximate the inverse of one to some hundred digits; `tan` also where `cos(x)` is closer to zero than `10^-76`. There the outcome is the number of case 2 or this veto, decided by the fixed precision. Nothing else vetoes.
 
 ### 8.4 Dates, times and texts
 
@@ -728,7 +730,7 @@ The rational values listed for the transcendental functions are their only ratio
 
 ## 9. Time
 
-`?now` and `?effective` are implicits of type `scalar(date)` whose root binding is the term `instant`, the request's instant (7.2). A provider may bind `?effective` for a scope (5.4); the front end lets no provider bind `?now`. The IR has no other construct for time: temporal versions are lowered by the front end (`SUGAR.md` 7). An unpinned or dynamically pinned use of a spec with versions is a selection among applications of its selectable versions, a field read through it has a common type of the versions' field types (6.3), and the measure types that meet there are of one family (3.3); a literal pin is the application of one version.
+`?now` and `?effective` are implicits of type `scalar(date)` whose root binding is the term `instant`, the request's instant (7.2). A provider may bind `?effective` for a scope (5.4); `?now` is fixed (5.1). `now` is not a clock: evaluation reads no system time, and it is one date in the whole of an evaluation. The IR has no other construct for time: temporal versions are lowered by the front end (`SUGAR.md` 7). An unpinned or dynamically pinned use of a spec with versions is a selection among applications of its selectable versions, a field read through it has a common type of the versions' field types (6.3), and the measure types that meet there are of one family (3.3); a literal pin is the application of one version.
 
 ## 10. Demanded set, open keys, asked keys and change points
 
@@ -819,7 +821,7 @@ A vetoed term reports its asked keys as missing data. They may differ from the k
 
 ### 10.4 Change points
 
-The change points of an evaluation are the instants where its outcomes may change when only the request's instant varies. For a request `σ` and an instant `s` in the request's offset, `σ[s]` is `σ` with instant `s` (7.2): the root `f₀` and the request values are those of `σ`, and the term `instant` evaluates to `val(date(s))`. `σ[s]` is well formed when `σ` is, because the sites of 7.2 do not depend on the instant. The root is fixed during a sweep: a request layer that chooses `f₀` by the instant splits a period where its choice changes and sweeps each piece with its own `f₀` (`SUGAR.md` 9).
+The change points of an evaluation are the instants where its outcomes may change between requests that differ only in their instant. For a request `σ` and an instant `s` in the request's offset, `σ[s]` is `σ` with instant `s` (7.2): the root `f₀` and the request values are those of `σ`, and the term `instant` evaluates to `val(date(s))`. `σ[s]` is well formed when `σ` is, because the sites of 7.2 do not depend on the instant. The root is fixed during a sweep: a request layer that chooses `f₀` by the instant splits a period where its choice changes and sweeps each piece with its own `f₀` (`SUGAR.md` 9).
 
 An occurrence **is the instant** when its term is `instant`, or it is an implicit read and the bound term it reads, in its frame or at the root, is the instant: so are `?now` and `?effective` where nothing binds them, and `?effective` bound by `?effective := ?now`. An occurrence is **instant-independent** when no entry of its analyzed sequence (10.2) is the instant.
 
@@ -832,11 +834,11 @@ When `e'` vetoes, a boundary occurrence has no boundaries: it is strict (7.4) an
 
 A boundary is an instant in the request's offset. A date `d` used as a boundary stands for the instant of `d`, the start of its day in its offset for a calendar day (3.4), expressed in the request's offset: `shift_duration(s, span_duration(range(s, d)))` under `σ[s]`; the instant is the same, only its offset is the request's. Only a date at or after `s` gives boundaries: a date before `s` is no boundary greater than `s`, and neither is its `d⁺`, by the resolution of 3.4. A date whose instant the request's offset cannot express, and a `d⁺` that is not a representable date, give no boundary: such an instant is after every date in the request's offset (8.1).
 
-An entry of an analyzed sequence that is the instant is part of its parent entry when that is a boundary occurrence with the entry as its operand `a`, or an implicit read that is the instant by it. Every other entry that is the instant is **continuous**, and so is a swept occurrence that is the instant.
+An entry of an analyzed sequence that is the instant is part of its parent entry when that is a boundary occurrence with the entry as its operand `a`, or an implicit read that is the instant by it. Every other entry that is the instant is **unsegmented**, and so is a swept occurrence that is the instant.
 
 The **swept occurrences** under `σ[s]` are the least set that contains the root occurrences (7.13) and, for every swept value: for `list(ℓ̄)`, each element thunk `ℓⱼ` that is a term in a frame; for `inst(i)`, the term of each field of `i` in its instance frame. A **swept value** is the value of a swept occurrence, or a ready element thunk of a swept value. The set is finite: every instance in it is the root instance, an instance made by an application in the frame of an instance of a definition listed later (6.2), an instance made by an application in a root binding term (finitely many), or a request row, and a request has finitely many keys; an instance met twice adds no occurrence. So the sweep covers the elements and fields of list and instance results, whose analyses are their own (10.3).
 
-The **sweep** over a period `[t₀, t₁)`, with `t₀` the request's instant and `t₁` a date, compared as instants: while `s`, at first `t₀`, is before `t₁`, take the analyzed sequences of every swept occurrence under `σ[s]`. If an entry of them is continuous, the segmentation is refused. Otherwise collect the boundaries of every boundary occurrence in them; the segment ends at `s'`, the earliest boundary greater than `s`, or at `t₁` when there is none or when it is after `t₁`. Repeat from `s'`. So a period whose `t₁` is not after `t₀` has no segments, and nothing is analyzed for it. A period whose `t₁` is not a date, or that has more segments than the limit (6.6), is refused too. A boundary that comes from data needs no special case: `ge(?effective, start)` with `start` provided splits at the provided date.
+The **sweep** over a period `[t₀, t₁)`, with `t₀` the request's instant and `t₁` a date, compared as instants: while `s`, at first `t₀`, is before `t₁`, take the analyzed sequences of every swept occurrence under `σ[s]`. If an entry of them is unsegmented, the segmentation is refused. Otherwise collect the boundaries of every boundary occurrence in them; the segment ends at `s'`, the earliest boundary greater than `s`, or at `t₁` when there is none or when it is after `t₁`. Repeat from `s'`. So a period whose `t₁` is not after `t₀` has no segments, and nothing is analyzed for it. A period whose `t₁` is not a date, or that has more segments than the limit (6.6), is refused too. A boundary that comes from data needs no special case: `ge(?effective, start)` with `start` provided splits at the provided date.
 
 ## 11. The front-end boundary
 
@@ -869,7 +871,7 @@ Stated for a plan of a program `P` (6.6) and an accepted request `σ` (7.2). A t
 7. **Stability and intake.** Let `σ'` extend `σ` with values for keys that `σ` does not provide and such that every parameter that constrains the key (7.2) is required (5.1), with `σ'` well formed, and let `(Φ, e)` be reachable under `σ` and under `σ'`, with `Φ` the same frame under both: made in the same way, at the same place or parameter and for the same row or element number, with the same element bindings, and so for the frames and instances these name; with `Φ` well typed for `Γ` and `Γ ⊢ e : T`.
    - If `open(Φ, e)` is empty under `σ`, `e` has the same outcome under `σ'`.
    - If `e` vetoes under `σ` and `ask(Φ, e)` is empty, `e` vetoes under `σ'`. A vetoed result that reports no missing data never needs more data.
-8. **Change points.** Let `s` be an instant in the request's offset, let the analyzed sequences of the swept occurrences under `σ[s]` (10.4) have no continuous entry, and let `s'` be the earliest boundary of their boundary occurrences greater than `s`. Then for every instant `s₁` in the request's offset with `s ≤ s₁ < s'`, or with `s₁ ≥ s` when there is no such boundary, the swept occurrences under `σ[s₁]` are those under `σ[s]`, and each has the same outcome, open keys and asked keys under both.
+8. **Change points.** Let `s` be an instant in the request's offset, let the analyzed sequences of the swept occurrences under `σ[s]` (10.4) have no unsegmented entry, and let `s'` be the earliest boundary of their boundary occurrences greater than `s`. Then for every instant `s₁` in the request's offset with `s ≤ s₁ < s'`, or with `s₁ ≥ s` when there is no such boundary, the swept occurrences under `σ[s₁]` are those under `σ[s]`, and each has the same outcome, open keys and asked keys under both.
 
 **Lemma (range order).** Every range value that a reachable occurrence yields or stores has `base(v_lo) ≤ base(v_hi)`: by range construction (7.12), request reading (7.8) and the primitive contract (8.1), the three sources of 3.1. It is not a corollary of theorem 1, as value typing (7.13) puts no order on range ends.
 

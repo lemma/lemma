@@ -130,6 +130,8 @@ pub struct Implicit {
     pub declared: Ty,
     /// Its bindings are all applications (6.2, pass-through).
     pub applied: bool,
+    /// No provider binds it (6.1).
+    pub fixed: bool,
     pub rank: usize,
     pub root: usize,
 }

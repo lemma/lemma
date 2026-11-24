@@ -127,7 +127,7 @@ theorem small_error {v : ℝ} {n : ℕ} (hn : n ≤ 32) (h : v ≤ 2 ^ n) : v �
 
 /-! ### Sine and cosine -/
 
-theorem sin_of_spec {s : Bool} {a : enclosures.Angle} {q : ℕ} {x : ℝ} (h : Turns 14 x a q)
+theorem sin_of_spec {s : Bool} {a : enclosures.Angle} {q : ℕ} {x : ℝ} (h : Turns 15 x a q)
     (hi : Irrational (Real.sin x)) :
     approximate.sin_of s a ⦃ r => Approximates (if s then -Real.sin x else Real.sin x) r ⦄ := by
   unfold approximate.sin_of
@@ -141,12 +141,12 @@ theorem sin_of_spec {s : Bool} {a : enclosures.Angle} {q : ℕ} {x : ℝ} (h : T
     · exact hi
     · have := hi.neg
       simpa using this
-  have hml : LimbsWithin 15 m := by
+  have hml : LimbsWithin 16 m := by
     rw [hm]
     cases a.crossed
     · exact h.sine
     · exact h.cosine
-  have hmn : |(Natural.value m : ℝ) - (base : ℝ) ^ 14 * g| ≤ base := by
+  have hmn : |(Natural.value m : ℝ) - (base : ℝ) ^ 15 * g| ≤ base := by
     refine small_error (by norm_num : 23 ≤ 32) ?_
     rw [hm, hg]
     cases a.crossed
@@ -159,7 +159,7 @@ theorem sin_of_spec {s : Bool} {a : enclosures.Angle} {q : ℕ} {x : ℝ} (h : T
     cases s <;> cases a.turned <;> simp
   rwa [he] at hd
 
-theorem cos_of_spec {a : enclosures.Angle} {q : ℕ} {x : ℝ} (h : Turns 14 x a q)
+theorem cos_of_spec {a : enclosures.Angle} {q : ℕ} {x : ℝ} (h : Turns 15 x a q)
     (hi : Irrational (Real.cos x)) :
     approximate.cos_of a ⦃ r => Approximates (Real.cos x) r ⦄ := by
   unfold approximate.cos_of
@@ -173,12 +173,12 @@ theorem cos_of_spec {a : enclosures.Angle} {q : ℕ} {x : ℝ} (h : Turns 14 x a
     · exact hi
     · have := hi.neg
       simpa using this
-  have hml : LimbsWithin 15 m := by
+  have hml : LimbsWithin 16 m := by
     rw [hm]
     cases a.crossed
     · exact h.cosine
     · exact h.sine
-  have hmn : |(Natural.value m : ℝ) - (base : ℝ) ^ 14 * g| ≤ base := by
+  have hmn : |(Natural.value m : ℝ) - (base : ℝ) ^ 15 * g| ≤ base := by
     refine small_error (by norm_num : 23 ≤ 32) ?_
     rw [hm, hg]
     cases a.crossed
@@ -199,7 +199,7 @@ theorem sin_spec {a : rationals.Rational} (ha : Operand a) :
   · have hne : Rational.value a ≠ 0 := fun hz => h (hb.mpr hz)
     have hi := irrational_sin_rat _ (magnitude_ne_zero hne)
     rw [magnitude_rat] at hi
-    step with turns_spec (precision := 14#usize) ha.numerator ha.denominator ha.wf.pos
+    step with turns_spec (precision := 15#usize) ha.numerator ha.denominator ha.wf.pos
       (by simp) (by simp) as ⟨t, q, ht⟩
     have hs := sin_of_spec (s := a.negative) ht hi
     have he : (if a.negative then -Real.sin (magnitude a) else Real.sin (magnitude a)) =
@@ -220,7 +220,7 @@ theorem cos_spec {a : rationals.Rational} (ha : Operand a) :
   · have hne : Rational.value a ≠ 0 := fun hz => h (hb.mpr hz)
     have hi := irrational_cos_rat _ (magnitude_ne_zero hne)
     rw [magnitude_rat] at hi
-    step with turns_spec (precision := 14#usize) ha.numerator ha.denominator ha.wf.pos
+    step with turns_spec (precision := 15#usize) ha.numerator ha.denominator ha.wf.pos
       (by simp) (by simp) as ⟨t, q, ht⟩
     have hs := cos_of_spec ht hi
     have he : Real.cos (magnitude a) = Real.cos (Rational.value a) := by
@@ -262,10 +262,10 @@ theorem quotient_near {S n m s c e : ℝ} (hS : 0 < S) (he : 0 ≤ e)
     _ = 4 * e * S * (m * (m / (2 * S))) := by field_simp; ring
     _ ≤ 4 * e * S * (m * c) := by gcongr
 
-theorem pole_bound {w c S : ℝ} (hS : S = w ^ 30) (hw : w = 2 ^ 32) (hc : S * c ≤ w ^ 22 + 2 ^ 23) :
+theorem pole_bound {w c S : ℝ} (hS : S = w ^ 31) (hw : w = 2 ^ 32) (hc : S * c ≤ w ^ 23 + 2 ^ 23) :
     c < poleWidth := by
   have hS0 : 0 < S := by rw [hS, hw]; positivity
-  have h1 : c ≤ (w ^ 22 + 2 ^ 23) / S := by
+  have h1 : c ≤ (w ^ 23 + 2 ^ 23) / S := by
     rw [le_div_iff₀ hS0]
     linarith
   refine lt_of_le_of_lt h1 ?_
@@ -273,23 +273,23 @@ theorem pole_bound {w c S : ℝ} (hS : S = w ^ 30) (hw : w = 2 ^ 32) (hc : S * c
   rw [hS, hw]
   norm_num
 
-theorem tangent_error {w m S : ℝ} (hS : S = w ^ 30) (hw : w = 2 ^ 32) (hm : w ^ 22 ≤ m) :
-    w ^ 14 * (4 * 2 ^ 23 * S / (m * m)) ≤ 2 ^ 25 ∧ 2 * 2 ^ 23 ≤ m ∧ 0 < m := by
+theorem tangent_error {w m S : ℝ} (hS : S = w ^ 31) (hw : w = 2 ^ 32) (hm : w ^ 23 ≤ m) :
+    w ^ 15 * (4 * 2 ^ 23 * S / (m * m)) ≤ 2 ^ 25 ∧ 2 * 2 ^ 23 ≤ m ∧ 0 < m := by
   have hw0 : 0 < w := by rw [hw]; positivity
   have hm0 : 0 < m := lt_of_lt_of_le (by positivity) hm
   refine ⟨?_, ?_, hm0⟩
   · rw [← mul_div_assoc, div_le_iff₀ (by positivity)]
-    have h1 : w ^ 22 * w ^ 22 ≤ m * m := by gcongr
-    calc w ^ 14 * (4 * 2 ^ 23 * S) = 2 ^ 25 * (w ^ 22 * w ^ 22) := by rw [hS]; ring
+    have h1 : w ^ 23 * w ^ 23 ≤ m * m := by gcongr
+    calc w ^ 15 * (4 * 2 ^ 23 * S) = 2 ^ 25 * (w ^ 23 * w ^ 23) := by rw [hS]; ring
       _ ≤ 2 ^ 25 * (m * m) := by gcongr
   · refine le_trans ?_ hm
     rw [hw]
     norm_num
 
-theorem tangent_spec {s : Bool} {n m : naturals.Natural} {u v : ℝ} (hn : LimbsWithin 31 n)
-    (hm : LimbsWithin 31 m) (hu : |u| ≤ 1) (hv : |v| ≤ 1)
-    (hnu : |(Natural.value n : ℝ) - (base : ℝ) ^ 30 * u| ≤ 2 ^ 23)
-    (hmv : |(Natural.value m : ℝ) - (base : ℝ) ^ 30 * v| ≤ 2 ^ 23) (hi : Irrational (u / v))
+theorem tangent_spec {s : Bool} {n m : naturals.Natural} {u v : ℝ} (hn : LimbsWithin 32 n)
+    (hm : LimbsWithin 32 m) (hu : |u| ≤ 1) (hv : |v| ≤ 1)
+    (hnu : |(Natural.value n : ℝ) - (base : ℝ) ^ 31 * u| ≤ 2 ^ 23)
+    (hmv : |(Natural.value m : ℝ) - (base : ℝ) ^ 31 * v| ≤ 2 ^ 23) (hi : Irrational (u / v))
     {f : ℝ} (hf : (if s then -(u / v) else u / v) = f) :
     approximate.tangent s n m ⦃ r => Approximates f r ∨
       r = .NotDecided ∧ |v| < poleWidth ⦄ := by
@@ -299,32 +299,32 @@ theorem tangent_spec {s : Bool} {n m : naturals.Natural} {u v : ℝ} (hn : Limbs
   split_ifs with h
   · simp only [spec_ok]
     refine .inr ⟨by trivial, pole_bound rfl base_real ?_⟩
-    have hc : c.val ≤ 22 := by scalar_tac
-    have h1 : Natural.value m ≤ base ^ 22 :=
+    have hc : c.val ≤ 23 := by scalar_tac
+    have h1 : Natural.value m ≤ base ^ 23 :=
       hc1.le.trans (Nat.pow_le_pow_right base_pos hc)
-    have h2 : (Natural.value m : ℝ) ≤ (base : ℝ) ^ 22 := by exact_mod_cast h1
-    rw [← abs_of_pos (base_pow_pos 30), ← abs_mul]
-    have h3 := abs_sub_abs_le_abs_sub ((base : ℝ) ^ 30 * v) (Natural.value m : ℝ)
+    have h2 : (Natural.value m : ℝ) ≤ (base : ℝ) ^ 23 := by exact_mod_cast h1
+    rw [← abs_of_pos (base_pow_pos 31), ← abs_mul]
+    have h3 := abs_sub_abs_le_abs_sub ((base : ℝ) ^ 31 * v) (Natural.value m : ℝ)
     rw [abs_sub_comm, abs_of_nonneg hmr] at h3
     linarith
-  · have hc : 22 < c.val := by scalar_tac
+  · have hc : 23 < c.val := by scalar_tac
     have hm0 : 0 < Natural.value m := by
       by_contra hz
       have hz : Natural.value m = 0 := by omega
       have hl : m.limbs.val.length ≤ 0 := (Natural.length_iff hm.wf).mpr (by rw [hz]; simp)
       omega
-    have h1 : base ^ 22 ≤ Natural.value m :=
+    have h1 : base ^ 23 ≤ Natural.value m :=
       (Nat.pow_le_pow_right base_pos (by omega)).trans (hc2 hm0).2
-    have h2 : (base : ℝ) ^ 22 ≤ Natural.value m := by exact_mod_cast h1
-    step with scaled_spec (precision := 14#usize) hn hm.wf hm0 (by simp) as ⟨q, hq, hqv⟩
-    have hund := scaled_under (Natural.value n) (Natural.value m) 14 hm0
-    have hqv : Natural.value q = Natural.value n * base ^ 14 / Natural.value m := hqv
+    have h2 : (base : ℝ) ^ 23 ≤ Natural.value m := by exact_mod_cast h1
+    step with scaled_spec (precision := 15#usize) hn hm.wf hm0 (by simp) as ⟨q, hq, hqv⟩
+    have hund := scaled_under (Natural.value n) (Natural.value m) 15 hm0
+    have hqv : Natural.value q = Natural.value n * base ^ 15 / Natural.value m := hqv
     rw [← hqv] at hund
     obtain ⟨t1, t2, t3⟩ := tangent_error rfl base_real h2
-    have hnear := quotient_near (base_pow_pos 30) (by positivity) t2 hu hv hnu hmv t3
-    have hpos := base_pow_pos 14
-    have hnear2 : |(base : ℝ) ^ 14 * ((Natural.value n : ℝ) / Natural.value m) -
-        (base : ℝ) ^ 14 * (u / v)| ≤ 2 ^ 25 := by
+    have hnear := quotient_near (base_pow_pos 31) (by positivity) t2 hu hv hnu hmv t3
+    have hpos := base_pow_pos 15
+    have hnear2 : |(base : ℝ) ^ 15 * ((Natural.value n : ℝ) / Natural.value m) -
+        (base : ℝ) ^ 15 * (u / v)| ≤ 2 ^ 25 := by
       rw [← mul_sub, abs_mul, abs_of_pos hpos]
       exact (mul_le_mul_of_nonneg_left hnear hpos.le).trans t1
     have hres := abs_add_three hund.abs hnear2 (by norm_num : (1 : ℝ) + 2 ^ 25 ≤ 2 ^ 26)
@@ -332,7 +332,7 @@ theorem tangent_spec {s : Bool} {n m : naturals.Natural} {u v : ℝ} (hn : Limbs
       (small_error (by norm_num : 26 ≤ 32) hres)) fun r hr => .inl ?_
     rwa [hf] at hr
 
-theorem tan_of_spec {s : Bool} {a : enclosures.Angle} {q : ℕ} {x : ℝ} (h : Turns 30 x a q)
+theorem tan_of_spec {s : Bool} {a : enclosures.Angle} {q : ℕ} {x : ℝ} (h : Turns 31 x a q)
     (hi : Irrational (Real.tan x)) :
     approximate.tan_of s a ⦃ r =>
       Approximates (if s then -Real.tan x else Real.tan x) r ∨
@@ -354,22 +354,22 @@ theorem tan_of_spec {s : Bool} {a : enclosures.Angle} {q : ℕ} {x : ℝ} (h : T
     · exact hi
     · have := hi.neg
       simpa using this
-  have hnl : LimbsWithin 31 n := by
+  have hnl : LimbsWithin 32 n := by
     rw [hn]
     cases a.crossed
     · exact h.sine
     · exact h.cosine
-  have hml : LimbsWithin 31 m := by
+  have hml : LimbsWithin 32 m := by
     rw [hm]
     cases a.crossed
     · exact h.cosine
     · exact h.sine
-  have hnn : |(Natural.value n : ℝ) - (base : ℝ) ^ 30 * u| ≤ 2 ^ 23 := by
+  have hnn : |(Natural.value n : ℝ) - (base : ℝ) ^ 31 * u| ≤ 2 ^ 23 := by
     rw [hn, hu]
     cases a.crossed
     · exact h.sine_near
     · exact h.cosine_near
-  have hmm : |(Natural.value m : ℝ) - (base : ℝ) ^ 30 * v| ≤ 2 ^ 23 := by
+  have hmm : |(Natural.value m : ℝ) - (base : ℝ) ^ 31 * v| ≤ 2 ^ 23 := by
     rw [hm, hv]
     cases a.crossed
     · exact h.cosine_near
@@ -408,7 +408,7 @@ theorem tan_spec {a : rationals.Rational} (ha : Operand a) :
   · have hne : Rational.value a ≠ 0 := fun hz => h (hb.mpr hz)
     have hi := irrational_tan_rat _ (magnitude_ne_zero hne)
     rw [magnitude_rat] at hi
-    step with turns_spec (precision := 30#usize) ha.numerator ha.denominator ha.wf.pos
+    step with turns_spec (precision := 31#usize) ha.numerator ha.denominator ha.wf.pos
       (by simp) (by simp) as ⟨t, q, ht⟩
     have hs := tan_of_spec (s := a.negative) ht hi
     have he : (if a.negative then -Real.tan (magnitude a) else Real.tan (magnitude a)) =
@@ -436,7 +436,7 @@ theorem atan_spec {a : rationals.Rational} (ha : Operand a) :
   · have hne : Rational.value a ≠ 0 := fun hz => h (hb.mpr hz)
     have hi := irrational_arctan_rat _ (magnitude_ne_zero hne)
     rw [magnitude_rat] at hi
-    step with arctangent_spec (precision := 14#usize) ha.numerator ha.denominator ha.wf.pos
+    step with arctangent_spec (precision := 15#usize) ha.numerator ha.denominator ha.wf.pos
       (by simp) (by simp) (by simp) as ⟨m, hm, hmn⟩
     have hs := decided_spec a.negative hm (by simp) hi
       (small_error (by norm_num : 22 ≤ 32) hmn)
@@ -475,15 +475,15 @@ theorem asin_spec {a : rationals.Rational} (ha : Operand a) :
         (magnitude_ne_zero hne)
       rw [magnitude_rat] at hi
       unfold approximate.asin_of
-      step with arccosine_spec (precision := 14#usize) ha.numerator ha.denominator ha.wf.pos
+      step with arccosine_spec (precision := 15#usize) ha.numerator ha.denominator ha.wf.pos
         (by simp) (by simp) ((abs_value_le_one ha).mp hd) as ⟨n, hn, hnn⟩
-      step with half_pi_spec (precision := 14#usize) (by simp) (by simp) as ⟨p, hp, hpn⟩
+      step with half_pi_spec (precision := 15#usize) (by simp) (by simp) as ⟨p, hp, hpn⟩
       step with difference_spec hp.wf hn.wf as ⟨m, hm, hmv⟩
-      change |(Natural.value n : ℝ) - (base : ℝ) ^ 14 * Real.arccos (magnitude a)| ≤ _ at hnn
-      change |(Natural.value p : ℝ) - (base : ℝ) ^ 14 * (Real.pi / 2)| ≤ _ at hpn
-      have hpos := base_pow_pos 14
+      change |(Natural.value n : ℝ) - (base : ℝ) ^ 15 * Real.arccos (magnitude a)| ≤ _ at hnn
+      change |(Natural.value p : ℝ) - (base : ℝ) ^ 15 * (Real.pi / 2)| ≤ _ at hpn
+      have hpos := base_pow_pos 15
       have hnear : |((Natural.value p : ℕ) : ℝ) - (Natural.value n : ℕ) -
-          (base : ℝ) ^ 14 * Real.arcsin (magnitude a)| ≤ 2 ^ 22 := by
+          (base : ℝ) ^ 15 * Real.arcsin (magnitude a)| ≤ 2 ^ 22 := by
         have e1 := Real.arccos_eq_pi_div_two_sub_arcsin (magnitude a)
         rw [e1] at hnn
         rw [abs_le] at hnn hpn ⊢
@@ -520,10 +520,10 @@ theorem is_one_rational_spec {a : rationals.Rational} (ha : Operand a) :
     rw [Rational.value, h, signed_false, div_eq_one_iff_eq hd]
     exact Nat.cast_inj.symm
 
-theorem reflected_spec {s : Bool} {n : naturals.Natural} {x : ℝ} (hn : LimbsWithin 15 n)
-    (hnn : |(Natural.value n : ℝ) - (base : ℝ) ^ 14 * Real.arccos x| ≤ 2 ^ 21) :
-    approximate.reflected s n ⦃ r => LimbsWithin 16 r ∧
-      |(Natural.value r : ℝ) - (base : ℝ) ^ 14 * Real.arccos (if s then -x else x)| ≤ 2 ^ 23 ⦄ := by
+theorem reflected_spec {s : Bool} {n : naturals.Natural} {x : ℝ} (hn : LimbsWithin 16 n)
+    (hnn : |(Natural.value n : ℝ) - (base : ℝ) ^ 15 * Real.arccos x| ≤ 2 ^ 21) :
+    approximate.reflected s n ⦃ r => LimbsWithin 17 r ∧
+      |(Natural.value r : ℝ) - (base : ℝ) ^ 15 * Real.arccos (if s then -x else x)| ≤ 2 ^ 23 ⦄ := by
   unfold approximate.reflected
   cases s with
   | false =>
@@ -531,14 +531,14 @@ theorem reflected_spec {s : Bool} {n : naturals.Natural} {x : ℝ} (hn : LimbsWi
     exact ⟨hn.mono (by omega), hnn.trans (by norm_num)⟩
   | true =>
     simp only [ite_true]
-    step with half_pi_spec (precision := 14#usize) (by simp) (by simp) as ⟨p, hp, hpn⟩
+    step with half_pi_spec (precision := 15#usize) (by simp) (by simp) as ⟨p, hp, hpn⟩
     step with double_sized hp (by simp) as ⟨d, hd, hdv⟩
     step with difference_spec hd.wf hn.wf as ⟨m, hm, hmv⟩
-    change |(Natural.value p : ℝ) - (base : ℝ) ^ 14 * (Real.pi / 2)| ≤ _ at hpn
+    change |(Natural.value p : ℝ) - (base : ℝ) ^ 15 * (Real.pi / 2)| ≤ _ at hpn
     refine ⟨hd.le hm (by rw [hmv]; omega), ?_⟩
-    have hpos := base_pow_pos 14
+    have hpos := base_pow_pos 15
     have hnear : |((Natural.value d : ℕ) : ℝ) - (Natural.value n : ℕ) -
-        (base : ℝ) ^ 14 * Real.arccos (-x)| ≤ 2 ^ 23 := by
+        (base : ℝ) ^ 15 * Real.arccos (-x)| ≤ 2 ^ 23 := by
       rw [Real.arccos_neg, hdv]
       push_cast
       rw [abs_le] at hnn hpn ⊢
@@ -570,7 +570,7 @@ theorem acos_spec {a : rationals.Rational} (ha : Operand a) :
     · have hne : Rational.value a ≠ 1 := fun hz => h (hb.mpr hz)
       have hi := irrational_arccos_rat _ (abs_le.mp hd).1 (abs_le.mp hd).2 hne
       unfold approximate.acos_of
-      step with arccosine_spec (precision := 14#usize) ha.numerator ha.denominator ha.wf.pos
+      step with arccosine_spec (precision := 15#usize) ha.numerator ha.denominator ha.wf.pos
         (by simp) (by simp) ((abs_value_le_one ha).mp hd) as ⟨n, hn, hnn⟩
       step with reflected_spec (s := a.negative) (x := magnitude a) hn hnn
         as ⟨m, hm, hmn⟩

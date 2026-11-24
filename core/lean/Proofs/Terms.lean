@@ -532,7 +532,7 @@ theorem At.passed (h : At plan request owners pending t place frame node scope) 
     rw [h0] at hat
     simp at hat
   | Place pl =>
-    obtain ⟨im', hg', -, -, -, hap⟩ := h.frameOk.bindings.bound g.val pl hb
+    obtain ⟨im', hg', -, -, -, -, hap⟩ := h.frameOk.bindings.bound g.val pl hb
     rw [hg] at hg'
     obtain rfl := Option.some.inj hg'
     exact key pl (hap happ) (h.frameOk.deep.bindings g.val pl hb) hr.1

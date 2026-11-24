@@ -40,10 +40,10 @@ fn multiple(negative: bool, count: Natural) -> Approximation {
     )))
 }
 
-/// The multiple of 10^-28 nearest to a number of units of 14 limbs (`CORE.md` 8.3).
+/// The multiple of 10^-28 nearest to a number of units of 15 limbs (`CORE.md` 8.3).
 fn nearest(magnitude: &Natural) -> Natural {
     let twice = naturals::multiply(&naturals::double(magnitude), &parts());
-    let unit = naturals::unit(14);
+    let unit = naturals::unit(15);
     naturals::divide(&naturals::add(&twice, &unit), &naturals::double(&unit)).quotient
 }
 
@@ -57,7 +57,7 @@ fn agreed(negative: bool, lower: &Natural, upper: Natural) -> Approximation {
 }
 
 /// The result for a real value that is not rational, from its distance to zero in units of
-/// 14 limbs, with an error of a unit of 13 limbs at most (`CORE.md` 8.3).
+/// 15 limbs, with an error of a unit of 14 limbs at most (`CORE.md` 8.3).
 fn decided(negative: bool, magnitude: &Natural) -> Approximation {
     let error = naturals::unit(1);
     let lower = nearest(&naturals::difference(magnitude, &error));
@@ -109,10 +109,10 @@ pub fn sqrt(a: &Rational) -> Approximation {
     }
 }
 
-/// One over the exponential of a quotient, in units of 14 limbs
+/// One over the exponential of a quotient, in units of 15 limbs
 /// (`CORE.md` 8.3).
 fn decay(x: &Fraction, size: usize) -> Natural {
-    naturals::divide(&naturals::unit(28), &enclosures::exponential(x, size)).quotient
+    naturals::divide(&naturals::unit(30), &enclosures::exponential(x, size)).quotient
 }
 
 /// As many limbs as the exponential of a number has at most, when the integer part of the number
@@ -144,14 +144,14 @@ fn exp_of(a: &Rational) -> Approximation {
     if a.negative {
         if is_below(&whole, 8) {
             let size = size_of(&whole);
-            let x = enclosures::shortened(&a.numerator, &a.denominator, size + 17);
+            let x = enclosures::shortened(&a.numerator, &a.denominator, size + 18);
             shrinking(false, &x, size)
         } else {
             nothing()
         }
     } else if is_below(&whole, 15) {
         let size = size_of(&whole);
-        let x = enclosures::shortened(&a.numerator, &a.denominator, size + 17);
+        let x = enclosures::shortened(&a.numerator, &a.denominator, size + 18);
         growing(false, &x, size)
     } else {
         Approximation::TooLarge
@@ -169,7 +169,7 @@ pub fn exp(a: &Rational) -> Approximation {
 
 /// The logarithm of a quotient above 1, with a sign (`CORE.md` 8.3).
 fn log_of(negative: bool, above: &Natural, below: &Natural) -> Approximation {
-    let fine = enclosures::logarithm(above, below, 16);
+    let fine = enclosures::logarithm(above, below, 17);
     decided(negative, &naturals::without(&fine, 2))
 }
 
@@ -213,7 +213,7 @@ pub fn sin(a: &Rational) -> Approximation {
     } else {
         sin_of(
             a.negative,
-            &enclosures::turns(&a.numerator, &a.denominator, 14),
+            &enclosures::turns(&a.numerator, &a.denominator, 15),
         )
     }
 }
@@ -231,17 +231,17 @@ pub fn cos(a: &Rational) -> Approximation {
     if rationals::is_zero(a) {
         unity()
     } else {
-        cos_of(&enclosures::turns(&a.numerator, &a.denominator, 14))
+        cos_of(&enclosures::turns(&a.numerator, &a.denominator, 15))
     }
 }
 
 /// The quotient of a sine and a cosine, not decided when the cosine is too near to zero
 /// (`CORE.md` 8.3).
 fn tangent(negative: bool, sine: &Natural, cosine: &Natural) -> Approximation {
-    if naturals::limb_count(cosine) <= 22 {
+    if naturals::limb_count(cosine) <= 23 {
         Approximation::NotDecided
     } else {
-        decided(negative, &enclosures::scaled(sine, cosine, 14))
+        decided(negative, &enclosures::scaled(sine, cosine, 15))
     }
 }
 
@@ -262,7 +262,7 @@ pub fn tan(a: &Rational) -> Approximation {
     } else {
         tan_of(
             a.negative,
-            &enclosures::turns(&a.numerator, &a.denominator, 30),
+            &enclosures::turns(&a.numerator, &a.denominator, 31),
         )
     }
 }
@@ -274,17 +274,17 @@ pub fn atan(a: &Rational) -> Approximation {
     } else {
         decided(
             a.negative,
-            &enclosures::arctangent(&a.numerator, &a.denominator, 14),
+            &enclosures::arctangent(&a.numerator, &a.denominator, 15),
         )
     }
 }
 
 /// The arcsine of a number other than zero, from its distance to zero (`CORE.md` 8.3).
 fn asin_of(a: &Rational) -> Approximation {
-    let rest = enclosures::arccosine(&a.numerator, &a.denominator, 14);
+    let rest = enclosures::arccosine(&a.numerator, &a.denominator, 15);
     decided(
         a.negative,
-        &naturals::difference(&enclosures::half_pi(14), &rest),
+        &naturals::difference(&enclosures::half_pi(15), &rest),
     )
 }
 
@@ -303,7 +303,7 @@ pub fn asin(a: &Rational) -> Approximation {
 /// (`CORE.md` 8.3).
 fn reflected(negative: bool, arccosine: Natural) -> Natural {
     if negative {
-        naturals::difference(&naturals::double(&enclosures::half_pi(14)), &arccosine)
+        naturals::difference(&naturals::double(&enclosures::half_pi(15)), &arccosine)
     } else {
         arccosine
     }
@@ -311,7 +311,7 @@ fn reflected(negative: bool, arccosine: Natural) -> Natural {
 
 /// The arccosine of a number from -1 to 1 other than 1 (`CORE.md` 8.3).
 fn acos_of(a: &Rational) -> Approximation {
-    let magnitude = enclosures::arccosine(&a.numerator, &a.denominator, 14);
+    let magnitude = enclosures::arccosine(&a.numerator, &a.denominator, 15);
     decided(false, &reflected(a.negative, magnitude))
 }
 
@@ -363,7 +363,7 @@ fn more_limbs(exponent: &Rational) -> usize {
 
 /// The exponent times the logarithm of a quotient that is at least 1 (`CORE.md` 8.3).
 fn exponent_of(above: &Natural, below: &Natural, exponent: &Rational, size: usize) -> Fraction {
-    let precision = size + 17;
+    let precision = size + 18;
     let more = more_limbs(exponent);
     let logarithm = enclosures::logarithm(above, below, precision + more);
     let product = naturals::multiply(&logarithm, &exponent.numerator);

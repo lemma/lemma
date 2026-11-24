@@ -186,24 +186,24 @@ theorem log_of_spec {s : Bool} {a b : naturals.Natural} (ha : LimbsWithin 1024 a
       (if s then -Real.log ((Natural.value a : ℝ) / Natural.value b)
         else Real.log ((Natural.value a : ℝ) / Natural.value b)) r ⦄ := by
   unfold approximate.log_of
-  step with logarithm_spec (precision := 16#usize) ha hb h0 (by simp) h as ⟨f, hf, hfn⟩
+  step with logarithm_spec (precision := 17#usize) ha hb h0 (by simp) h as ⟨f, hf, hfn⟩
   step with without_spec f 2#usize as ⟨m, hm, hmv⟩
   have hmv : Natural.value m = Natural.value f / base ^ 2 := hmv
-  have hfn : |(Natural.value f : ℝ) - (base : ℝ) ^ 16 *
+  have hfn : |(Natural.value f : ℝ) - (base : ℝ) ^ 17 *
       Real.log ((Natural.value a : ℝ) / Natural.value b)| ≤ 2 ^ 35 := hfn
   have hund := under_div (Natural.value f) (base ^ 2) (pow_base_pos 2)
   rw [← hmv] at hund
   push_cast at hund
   have hB := base_pow_pos 2
   have hB2 : (2 : ℝ) ^ 35 ≤ (base : ℝ) ^ 2 := by rw [base_real]; norm_num
-  have hres : |(Natural.value m : ℝ) - (base : ℝ) ^ 14 *
+  have hres : |(Natural.value m : ℝ) - (base : ℝ) ^ 15 *
       Real.log ((Natural.value a : ℝ) / Natural.value b)| ≤ 2 := by
     refine abs_add_three hund.abs (e := 1) ?_ (by norm_num)
-    have e1 : (Natural.value f : ℝ) / (base : ℝ) ^ 2 - (base : ℝ) ^ 14 *
+    have e1 : (Natural.value f : ℝ) / (base : ℝ) ^ 2 - (base : ℝ) ^ 15 *
         Real.log ((Natural.value a : ℝ) / Natural.value b) =
-        (Natural.value f - (base : ℝ) ^ 16 *
+        (Natural.value f - (base : ℝ) ^ 17 *
           Real.log ((Natural.value a : ℝ) / Natural.value b)) / (base : ℝ) ^ 2 := by
-      rw [show (16 : ℕ) = 14 + 2 by rfl, pow_add]
+      rw [show (17 : ℕ) = 15 + 2 by rfl, pow_add]
       field_simp
     rw [e1, abs_div, abs_of_pos hB, div_le_one hB]
     exact hfn.trans hB2

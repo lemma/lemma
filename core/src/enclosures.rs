@@ -264,10 +264,10 @@ fn exponential_series(x: &Fraction, precision: usize) -> Natural {
     )
 }
 
-/// The exponential of a quotient below 2^15 that is at most `size` limbs, in units of 14 limbs
+/// The exponential of a quotient below 2^15 that is at most `size` limbs, in units of 15 limbs
 /// (`CORE.md` 8.3).
 pub fn exponential(x: &Fraction, size: usize) -> Natural {
-    let precision = size + 17;
+    let precision = size + 18;
     let halvings = 23 + precision / 20;
     let reduced = Fraction {
         above: x.above.clone(),

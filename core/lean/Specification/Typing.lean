@@ -147,13 +147,14 @@ structure VariablesOk (p : Program) (frames : List Frame) (depth inst : Nat) (vs
   bound : ∀ (k : Nat) b v, bounds[k]? = some b → vs[k]? = some v →
     BoundIs p frames ⟨v.rank.val, depth, v.layer.val, inst⟩ b v.declared
 
-/-- The bindings that a frame has received are of the implicit parameters. -/
+/-- The bindings that a frame has received are of the implicit parameters. One that is fixed has its
+root binding. -/
 structure BindingsOk (p : Program) (frames : List Frame) (outer : List Binding) : Prop where
   count : outer.length = p.implicits.val.length
   bound : ∀ (g : Nat) pl, outer[g]? = some (.Place pl) → ∃ implicit,
     p.implicits.val[g]? = some implicit ∧ Valid p frames pl ∧
     HasType p pl.term implicit.declared ∧ HasRankBelow p pl.term implicit.rank ∧
-    (implicit.applied = true → IsApply p pl.term)
+    implicit.fixed = false ∧ (implicit.applied = true → IsApply p pl.term)
 
 /-- The depth of a frame, where it is among the frames: that of the providers of an instance is
 more than that of what they are made from. -/

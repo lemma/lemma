@@ -16,9 +16,9 @@ noncomputable def Rounded (f : ℝ) : ℚ := (round (f * 10 ^ 28) : ℚ) / 10 ^ 
 
 /-- How near a value is to the middle of two multiples of `10^-28`, in such multiples, when it is
 not decided which is the nearest. -/
-@[irreducible] noncomputable def halfWidth : ℝ := 1 / 10 ^ 96
+@[irreducible] noncomputable def halfWidth : ℝ := 1 / 10 ^ 100
 
-/-- A real number so near to the middle of two multiples of `10^-28` that 124 decimal places do
+/-- A real number so near to the middle of two multiples of `10^-28` that 128 decimal places do
 not tell which is the nearest. -/
 def NearHalf (f : ℝ) : Prop := ∃ m : ℤ, |f * 10 ^ 28 - (m + 1 / 2)| < halfWidth
 

@@ -524,7 +524,7 @@ theorem _root_.Lemma.Specification.BindingsOk.bind {outer : List Binding} (h : B
         obtain ⟨b', hb', hbg, hbt⟩ := providerOf_mem hp
         obtain ⟨i, hi, hrank⟩ := hr b' hb'
         obtain ⟨i', hi', htype⟩ := ht b' hb'
-        obtain ⟨⟨node, hn, hns⟩, i'', hi'', happ⟩ := hs.1 b' hb'
+        obtain ⟨⟨node, hn, hns⟩, i'', hi'', hfix, happ⟩ := hs.1 b' hb'
         rw [hbg] at hi hi'
         rw [hi] at hi'
         have hii := Option.some.inj hi'
@@ -533,7 +533,7 @@ theorem _root_.Lemma.Specification.BindingsOk.bind {outer : List Binding} (h : B
         rw [hbg, hi] at hi''
         obtain rfl := Option.some.inj hi''
         rw [hbt] at hrank htype hn happ
-        exact ⟨i, hi, ⟨frame, node, hf, hn, by rw [hsc, hns.1]⟩, htype, hrank, happ⟩
+        exact ⟨i, hi, ⟨frame, node, hf, hn, by rw [hsc, hns.1]⟩, htype, hrank, hfix, happ⟩
 
 theorem rootBindings_ok (p : Program) (frames : List Frame) :
     BindingsOk p frames (rootBindings p) where

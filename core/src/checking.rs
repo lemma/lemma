@@ -4,9 +4,9 @@ use crate::calendar::{is_valid_date, is_valid_time};
 use crate::dates::is_text;
 use crate::operators::{is_ordered, row, Kind};
 use crate::programs::{
-    Amount, Application, Argument, Branch, Definition, Each, Family, FamilyKind, ListOperator,
-    Magnitude, MeasureType, Node, Operator, Owned, Parameter, Path, Predicate, Program, Provider,
-    Quantity, Root, Scale, Scope, Sizing, Term, Total, Ty, Unit, Variable,
+    Amount, Application, Argument, Branch, Definition, Each, Family, FamilyKind, Implicit,
+    ListOperator, Magnitude, MeasureType, Node, Operator, Owned, Parameter, Path, Predicate,
+    Program, Provider, Quantity, Root, Scale, Scope, Sizing, Term, Total, Ty, Unit, Variable,
 };
 use crate::rationals::is_exact;
 use crate::types::{
@@ -419,14 +419,19 @@ pub fn is_applied(program: &Program, e: usize, applied: bool) -> bool {
     !applied || (e < program.terms.len() && is_apply(&program.terms[e]))
 }
 
+/// 6.1: a provider may bind an implicit to a term.
+fn may_bind(program: &Program, implicit: &Implicit, e: usize) -> bool {
+    !implicit.fixed && is_applied(program, e, implicit.applied)
+}
+
 /// Every implicit before this one is lower.
 fn provider_scoped(program: &Program, providers: &[Provider], scope: usize, i: usize) -> bool {
     has_scope(program, providers[i].term, scope)
         && providers[i].implicit < program.implicits.len()
-        && is_applied(
+        && may_bind(
             program,
+            &program.implicits[providers[i].implicit],
             providers[i].term,
-            program.implicits[providers[i].implicit].applied,
         )
         && (i == 0 || providers[i - 1].implicit < providers[i].implicit)
 }

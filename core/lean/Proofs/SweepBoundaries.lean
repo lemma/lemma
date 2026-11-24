@@ -374,7 +374,7 @@ theorem deps_unique {p : Program} {entries : List Entry} (he : EntriesOk p entri
     have := he.before i _ hx r hr
     exact ih _ this (by omega)
 
-/-- How entries depend on the instant, or that some entry is continuous. -/
+/-- How entries depend on the instant, or that some entry is unsegmented. -/
 def DepsOk (p : Program) (entries : List Entry) (n : Nat) :
     Option (alloc.vec.Vec Dependence) → Prop
   | none => ∀ ds, ¬ AreDeps p entries ds
@@ -435,7 +435,7 @@ theorem next_dependence_spec {p : Program} {entries : Slice Entry}
         rw [List.getElem?_append_right (by simp; omega), ← ho]
         simp [hlen]
 
-/-- 10.4: how every entry depends on the instant, or that some entry is continuous. -/
+/-- 10.4: how every entry depends on the instant, or that some entry is unsegmented. -/
 theorem entry_dependences_spec {p : Program} {entries : Slice Entry}
     (he : EntriesOk p entries.val) : sweeps.entry_dependences p entries ⦃ r =>
       match r with

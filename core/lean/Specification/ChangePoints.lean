@@ -70,12 +70,12 @@ def IsBoundary (op : Operator) (rs : List Dep) : Prop :=
   (Comparison op ∧ (rs = [.clock, .independent] ∨ rs = [.independent, .clock])) ∨
   (op = .Member ∧ rs = [.clock, .independent])
 
-/-- The dependence of an entry by what it reads; none when it is continuous. -/
+/-- The dependence of an entry by what it reads; none when it is unsegmented. -/
 def passed (rs : List Dep) : Option Dep :=
   if .clock ∈ rs then none else if .steps ∈ rs then some .steps else some .independent
 
 open Classical in
-/-- 10.4: how an entry depends on the instant; none when it is continuous. -/
+/-- 10.4: how an entry depends on the instant; none when it is unsegmented. -/
 noncomputable def entryDep (p : Program) (ds : List Dep) (e : Entry) : Option Dep :=
   let rs := readDeps ds e.reads.val
   match (p.terms.val[e.place.term.val]?).map (·.term) with
@@ -84,7 +84,7 @@ noncomputable def entryDep (p : Program) (ds : List Dep) (e : Entry) : Option De
   | some (Term.Primitive op _) => if IsBoundary op rs then some .steps else passed rs
   | _ => passed rs
 
-/-- 10.4: the dependences of entries, none of which is continuous. -/
+/-- 10.4: the dependences of entries, none of which is unsegmented. -/
 def AreDeps (p : Program) (entries : List Entry) (ds : List Dep) : Prop :=
   ds.length = entries.length ∧ ∀ (i : Nat) e, entries[i]? = some e → entryDep p ds e = ds[i]?
 
@@ -167,7 +167,7 @@ def IsChangePoints (p : Program) (limits : Limits) (request : Request) (upTo : c
   | .Refused .Until => ¬ Calendar.ValidDate upTo
   | .Refused .TooMany => Calendar.ValidDate upTo ∧ ∃ segments s,
       Chain p request upTo segments (some s) ∧ segments.length = limits.segments.val
-  | .Refused .Continuous => Calendar.ValidDate upTo ∧ ∃ segments s answer,
+  | .Refused .Unsegmented => Calendar.ValidDate upTo ∧ ∃ segments s answer,
       Chain p request upTo segments (some s) ∧ segments.length < limits.segments.val ∧
       IsSweep p (atInstant request s) answer ∧
       ∀ ds, AreDeps p answer.entries.val ds → ¬ NoClock answer ds

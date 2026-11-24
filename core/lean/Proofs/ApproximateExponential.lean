@@ -172,13 +172,13 @@ theorem squared_spec {a : naturals.Natural} {count precision : Usize} {size : �
       norm_num at hn ⊢
       nlinarith
 
-/-- The exponential of a fraction up to 2^16, in units of 14 limbs. -/
+/-- The exponential of a fraction up to 2^16, in units of 15 limbs. -/
 theorem exponential_spec {x : enclosures.Fraction} {l : ℕ} {size : Usize}
     (hx : Fraction.Ok l x) (hl : l ≤ 8000) (hs : size.val ≤ 1537)
     (h15 : Fraction.value x ≤ 2 ^ 16)
     (hexp : Real.exp (Fraction.value x) ≤ (base : ℝ) ^ size.val) :
-    enclosures.exponential x size ⦃ r => LimbsWithin (size.val + 15) r ∧
-      Under (2 ^ 25) (Natural.value r) ((base : ℝ) ^ 14 * Real.exp (Fraction.value x)) ⦄ := by
+    enclosures.exponential x size ⦃ r => LimbsWithin (size.val + 16) r ∧
+      Under (2 ^ 25) (Natural.value r) ((base : ℝ) ^ 15 * Real.exp (Fraction.value x)) ⦄ := by
   have hu := usize_large
   have h0 := Fraction.nonneg x
   unfold enclosures.exponential
@@ -219,15 +219,15 @@ theorem exponential_spec {x : enclosures.Fraction} {l : ℕ} {size : Usize}
   rw [← hrv] at hund
   push_cast at hund
   have hB := base_pow_pos j.val
-  have hpj : (base : ℝ) ^ p.val = (base : ℝ) ^ 14 * (base : ℝ) ^ j.val := by
+  have hpj : (base : ℝ) ^ p.val = (base : ℝ) ^ 15 * (base : ℝ) ^ j.val := by
     rw [← pow_add]; congr 1; omega
   have hjs : (base : ℝ) ^ j.val = (base : ℝ) ^ size.val * (base : ℝ) ^ 3 := by
     rw [hj, pow_add]
   have e1 : (base : ℝ) ^ p.val * Real.exp (Fraction.value x) / (base : ℝ) ^ j.val =
-      (base : ℝ) ^ 14 * Real.exp (Fraction.value x) := by
+      (base : ℝ) ^ 15 * Real.exp (Fraction.value x) := by
     rw [hpj]; field_simp
   have hres : Under (2 ^ 25) (Natural.value r)
-      ((base : ℝ) ^ 14 * Real.exp (Fraction.value x)) := by
+      ((base : ℝ) ^ 15 * Real.exp (Fraction.value x)) := by
     constructor
     · refine hund.le.trans ?_
       rw [← e1]
@@ -244,11 +244,11 @@ theorem exponential_spec {x : enclosures.Fraction} {l : ℕ} {size : Usize}
       norm_num at h1 ⊢
       linarith [hund.near]
   refine ⟨LimbsWithin.of_lt hr ?_, hres⟩
-  have h1 : (Natural.value r : ℝ) ≤ (base : ℝ) ^ (size.val + 14) := by
+  have h1 : (Natural.value r : ℝ) ≤ (base : ℝ) ^ (size.val + 15) := by
     refine hres.le.trans ?_
     rw [pow_add, mul_comm]
-    exact mul_le_mul_of_nonneg_right hexp (base_pow_pos 14).le
-  have h2 : Natural.value r ≤ base ^ (size.val + 14) := by exact_mod_cast h1
+    exact mul_le_mul_of_nonneg_right hexp (base_pow_pos 15).le
+  have h2 : Natural.value r ≤ base ^ (size.val + 15) := by exact_mod_cast h1
   exact lt_of_le_of_lt h2 (Nat.pow_lt_pow_right (by decide) (by omega))
 
 end Lemma.Proofs.Approximate

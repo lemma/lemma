@@ -82,7 +82,7 @@ structure Exponent (x : enclosures.Fraction) (size : Usize) (w : ℕ) (t : ℝ) 
   limbs : size.val = (3 * w + 3) / 64 + 1
   nonneg : 0 ≤ t
   le : t ≤ w + 1
-  near : (base : ℝ) ^ (size.val + 17) * |Fraction.value x - t| ≤ 2 ^ 36
+  near : (base : ℝ) ^ (size.val + 18) * |Fraction.value x - t| ≤ 2 ^ 36
 
 theorem Exponent.size_le {x : enclosures.Fraction} {size : Usize} {w : ℕ} {t : ℝ}
     (h : Exponent x size w t) : size.val ≤ 1537 := by
@@ -105,11 +105,11 @@ theorem Exponent.exp_le {x : enclosures.Fraction} {size : Usize} {w : ℕ} {t y 
   push_cast at h2 ⊢
   linarith
 
-theorem tiny_exponent {w d : ℝ} {k : ℕ} (hw : w = 2 ^ 32) (hk : 17 ≤ k) (hd : 0 ≤ d)
+theorem tiny_exponent {w d : ℝ} {k : ℕ} (hw : w = 2 ^ 32) (hk : 18 ≤ k) (hd : 0 ≤ d)
     (h : w ^ k * d ≤ 2 ^ 36) : d ≤ 1 / 4 := by
-  have h1 : w ^ 17 ≤ w ^ k := pow_le_pow_right₀ (by rw [hw]; norm_num) hk
-  have h2 : w ^ 17 * d ≤ 2 ^ 36 := (mul_le_mul_of_nonneg_right h1 hd).trans h
-  have h3 : 2 ^ 38 * d ≤ w ^ 17 * d := by
+  have h1 : w ^ 18 ≤ w ^ k := pow_le_pow_right₀ (by rw [hw]; norm_num) hk
+  have h2 : w ^ 18 * d ≤ 2 ^ 36 := (mul_le_mul_of_nonneg_right h1 hd).trans h
+  have h3 : 2 ^ 38 * d ≤ w ^ 18 * d := by
     refine mul_le_mul_of_nonneg_right ?_ hd
     rw [hw, ← pow_mul]
     exact pow_le_pow_right₀ one_le_two (by norm_num)
@@ -117,9 +117,9 @@ theorem tiny_exponent {w d : ℝ} {k : ℕ} (hw : w = 2 ^ 32) (hk : 17 ≤ k) (h
   linarith
 
 theorem exponent_error {w B d : ℝ} {n : ℕ} (hw : w = 2 ^ 32) (hB : B = w ^ n)
-    (h : w ^ (n + 17) * d ≤ 2 ^ 36) : w ^ 14 * (B * (2 * d)) ≤ 2 ^ 5 := by
+    (h : w ^ (n + 18) * d ≤ 2 ^ 36) : w ^ 15 * (B * (2 * d)) ≤ 2 ^ 5 := by
   have hw0 : 0 < w := by rw [hw]; positivity
-  have e : w ^ (n + 17) * d = w ^ 14 * (B * d) * w ^ 3 := by rw [hB]; ring
+  have e : w ^ (n + 18) * d = w ^ 15 * (B * d) * w ^ 3 := by rw [hB]; ring
   rw [e] at h
   have h3 : w ^ 3 = 2 ^ 96 := by rw [hw]; norm_num
   rw [h3] at h
@@ -129,8 +129,8 @@ theorem exponent_error {w B d : ℝ} {n : ℕ} (hw : w = 2 ^ 32) (hB : B = w ^ n
 /-- The exponential near an exponent. -/
 theorem exponential_near {x : enclosures.Fraction} {size : Usize} {w : ℕ} {t : ℝ}
     (h : Exponent x size w t) :
-    enclosures.exponential x size ⦃ r => LimbsWithin (size.val + 15) r ∧
-      |(Natural.value r : ℝ) - (base : ℝ) ^ 14 * Real.exp t| ≤ 2 ^ 26 ⦄ := by
+    enclosures.exponential x size ⦃ r => LimbsWithin (size.val + 16) r ∧
+      |(Natural.value r : ℝ) - (base : ℝ) ^ 15 * Real.exp t| ≤ 2 ^ 26 ⦄ := by
   have hd0 := abs_nonneg (Fraction.value x - t)
   have hd := tiny_exponent base_real (by omega) hd0 h.near
   have hd' := abs_le.mp hd
@@ -145,7 +145,7 @@ theorem exponential_near {x : enclosures.Fraction} {size : Usize} {w : ℕ} {t :
   have hte : Real.exp t ≤ (base : ℝ) ^ size.val := h.exp_le (by linarith [h.le])
   refine spec_mono (exponential_spec h.ok (by omega) h.size_le
     (by norm_num at hbits ⊢; linarith [h.le, hd'.2]) hxe) fun r hr => ⟨hr.1, ?_⟩
-  have hpos := base_pow_pos 14
+  have hpos := base_pow_pos 15
   have hmove : |Real.exp (Fraction.value x) - Real.exp t| ≤
       (base : ℝ) ^ size.val * (2 * |Fraction.value x - t|) := by
     have key : ∀ y z : ℝ, y ≤ z → z - y ≤ 1 / 4 → Real.exp y ≤ (base : ℝ) ^ size.val →
@@ -169,8 +169,8 @@ theorem exponential_near {x : enclosures.Fraction} {size : Usize} {w : ℕ} {t :
     · obtain ⟨k1, k2⟩ := key _ _ hxt (by linarith [hd'.2]) hte
       rw [abs_of_nonneg k2, abs_of_nonneg (by linarith)]
       exact k1
-  have hmove2 : |(base : ℝ) ^ 14 * Real.exp (Fraction.value x) -
-      (base : ℝ) ^ 14 * Real.exp t| ≤ 2 ^ 5 := by
+  have hmove2 : |(base : ℝ) ^ 15 * Real.exp (Fraction.value x) -
+      (base : ℝ) ^ 15 * Real.exp t| ≤ 2 ^ 5 := by
     rw [← mul_sub, abs_mul, abs_of_pos hpos]
     exact (mul_le_mul_of_nonneg_left hmove hpos.le).trans
       (exponent_error base_real rfl h.near)
@@ -215,10 +215,10 @@ theorem shrinking_spec {s : Bool} {x : enclosures.Fraction} {size : Usize} {w : 
     approximate.shrinking s x size ⦃ r =>
       Approximates (if s then -Real.exp (-t) else Real.exp (-t)) r ⦄ := by
   unfold approximate.shrinking approximate.decay
-  step with unit_spec 28#usize (by simp) as ⟨u, hu, huv⟩
-  have hul : LimbsWithin 29 u := LimbsWithin.unit hu huv
+  step with unit_spec 30#usize (by simp) as ⟨u, hu, huv⟩
+  have hul : LimbsWithin 31 u := LimbsWithin.unit hu huv
   step with exponential_near h as ⟨m, hm, hmn⟩
-  have hS : (2 : ℝ) ^ 27 ≤ (base : ℝ) ^ 14 := by
+  have hS : (2 : ℝ) ^ 27 ≤ (base : ℝ) ^ 15 := by
     rw [base_real, ← pow_mul]
     exact pow_le_pow_right₀ one_le_two (by norm_num)
   have hE : 1 ≤ Real.exp t := Real.one_le_exp h.nonneg
@@ -227,7 +227,7 @@ theorem shrinking_spec {s : Bool} {x : enclosures.Fraction} {size : Usize} {w : 
   step with divide_sized hul hm.wf hm0 (by omega) as ⟨d, hd, _, hdv, _⟩
   have hund := under_div (Natural.value u) (Natural.value m) hm0
   rw [← hdv] at hund
-  have huv : (Natural.value u : ℝ) = (base : ℝ) ^ 14 * (base : ℝ) ^ 14 := by
+  have huv : (Natural.value u : ℝ) = (base : ℝ) ^ 15 * (base : ℝ) ^ 15 := by
     rw [huv, ← pow_add]
     push_cast
     rfl
@@ -293,7 +293,7 @@ theorem exp_of_spec {a : rationals.Rational} (ha : Operand a) (hne : Rational.va
   change Under 1 _ (magnitude a) at hund
   have hexp : ∀ size : Usize, Natural.value d.quotient < 2 ^ 15 →
       size.val = (3 * Natural.value d.quotient + 3) / 64 + 1 → ∀ i : Usize,
-      i.val = size.val + 17 → ∀ x : enclosures.Fraction,
+      i.val = size.val + 18 → ∀ x : enclosures.Fraction,
       Fraction.Ok (1024 + i.val + 1) x → Fraction.value x ≤ magnitude a →
       (base : ℝ) ^ i.val * magnitude a ≤ (base : ℝ) ^ i.val * Fraction.value x + 1 →
       Exponent x size (Natural.value d.quotient) (magnitude a) := by

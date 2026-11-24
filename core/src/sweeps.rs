@@ -254,7 +254,7 @@ fn is_boundary(operator: Operator, dependences: &[Dependence], reads: &[Read]) -
         || (is_member(operator) && is_clock_first(dependences, reads))
 }
 
-/// The dependence of an entry that only depends by what it reads; none when it is continuous.
+/// The dependence of an entry that only depends by what it reads; none when it is unsegmented.
 fn passed(dependences: &[Dependence], reads: &[Read]) -> Option<Dependence> {
     if reads_clock(dependences, reads) {
         None
@@ -326,7 +326,7 @@ fn next_dependence(
     }
 }
 
-/// How every entry depends on the instant; none when one is continuous.
+/// How every entry depends on the instant; none when one is unsegmented.
 fn entry_dependences(program: &Program, entries: &[Entry]) -> Option<Vec<Dependence>> {
     let mut all = Some(Vec::new());
     let mut i = 0;
@@ -552,7 +552,7 @@ pub struct Segment {
 #[derive(Clone, Copy)]
 pub enum Refusal {
     /// Something depends on the instant, and not by steps.
-    Continuous,
+    Unsegmented,
     /// There are more segments than the limit.
     TooMany,
     /// The end of the period is no date.
@@ -614,7 +614,7 @@ fn add_segment(
     dependences: &[Dependence],
 ) -> Segments {
     if sweeps_clock(dependences, &answer.outlets) {
-        refused(all, Refusal::Continuous)
+        refused(all, Refusal::Unsegmented)
     } else {
         let next = next_boundary(
             &plan.program,
@@ -630,7 +630,7 @@ fn next_segment(plan: &Plan, until: Date, all: Segments) -> Segments {
     if all.segments.len() < plan.limits.segments {
         let answer = sweep(plan, &all.request);
         match entry_dependences(&plan.program, &answer.entries) {
-            None => refused(all, Refusal::Continuous),
+            None => refused(all, Refusal::Unsegmented),
             Some(dependences) => add_segment(plan, until, all, answer, &dependences),
         }
     } else {

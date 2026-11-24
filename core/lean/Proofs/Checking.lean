@@ -1194,6 +1194,15 @@ theorem is_applied_spec (p : Program) (e : Usize) (applied : Bool) :
   · simp [h]
 
 @[step]
+theorem may_bind_spec (p : Program) (implicit : Implicit) (e : Usize) :
+    checking.may_bind p implicit e ⦃ b => b = true ↔
+      implicit.fixed = false ∧ (implicit.applied = true → IsApply p e) ⦄ := by
+  unfold checking.may_bind
+  cases implicit.fixed with
+  | true => simp
+  | false => simpa using is_applied_spec p e implicit.applied
+
+@[step]
 theorem providers_scoped_spec (p : Program) (bs : Slice Provider) (scope : Usize) :
     checking.providers_scoped p bs scope ⦃ b => b = true ↔
       ProvidersScoped p scope bs.val ⦄ := by
@@ -1201,7 +1210,7 @@ theorem providers_scoped_spec (p : Program) (bs : Slice Provider) (scope : Usize
   refine spec_mono (all_loop_spec (Slice.len bs) (checking.provider_scoped p bs scope)
     (P := fun i => ∀ h : i < bs.val.length, HasScope p bs.val[i].term scope ∧
       ∃ implicit, p.implicits.val[bs.val[i].implicit.val]? = some implicit ∧
-        (implicit.applied = true → IsApply p bs.val[i].term) ∧
+        implicit.fixed = false ∧ (implicit.applied = true → IsApply p bs.val[i].term) ∧
         (i = 0 ∨ bs.val[i - 1].implicit.val < bs.val[i].implicit.val)) (fun i hi => ?_)
     (checking.providers_scoped_loop.body p bs scope) fun _ _ => rfl) fun b hb => ?_
   · have hi' : i.val < bs.val.length := by scalar_tac
@@ -1210,23 +1219,24 @@ theorem providers_scoped_spec (p : Program) (bs : Slice Provider) (scope : Usize
     rw [ha]
     refine spec_mono (and_spec (has_scope_spec p _ scope) fun _ =>
       at_spec p.implicits _ fun implicit _ =>
-        and_spec (is_applied_spec p _ implicit.applied) fun _ =>
+        and_spec (may_bind_spec p implicit _) fun _ =>
           after_spec bs i hi' (·.implicit)) fun b hb => ?_
     rw [hb]
+    simp only [and_assoc]
     exact ⟨fun h _ => h, fun h => h hi'⟩
   · rw [hb, ProvidersScoped, ← ascending_iff, ← forall_getElem bs.val fun a =>
       HasScope p a.term scope ∧ ∃ implicit, p.implicits.val[a.implicit.val]? = some implicit ∧
-        (implicit.applied = true → IsApply p a.term)]
+        implicit.fixed = false ∧ (implicit.applied = true → IsApply p a.term)]
     constructor
     · intro h
       refine ⟨fun i hi => ?_, fun i hi => ?_⟩
-      · obtain ⟨hs, implicit, hn, ha, -⟩ := h i (by simpa using hi) hi
-        exact ⟨hs, implicit, hn, ha⟩
-      · obtain ⟨-, -, -, -, ho⟩ := h i (by simpa using hi) hi
+      · obtain ⟨hs, implicit, hn, hf, ha, -⟩ := h i (by simpa using hi) hi
+        exact ⟨hs, implicit, hn, hf, ha⟩
+      · obtain ⟨-, -, -, -, -, ho⟩ := h i (by simpa using hi) hi
         exact ho
     · rintro ⟨h1, h2⟩ i - hi
-      obtain ⟨hs, implicit, hn, ha⟩ := h1 i hi
-      exact ⟨hs, implicit, hn, ha, h2 i hi⟩
+      obtain ⟨hs, implicit, hn, hf, ha⟩ := h1 i hi
+      exact ⟨hs, implicit, hn, hf, ha, h2 i hi⟩
 
 theorem is_named_spec (applications : alloc.vec.Vec Usize) (n e : Usize) :
     checking.is_named (alloc.vec.Vec.deref applications) n e

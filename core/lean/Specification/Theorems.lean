@@ -21,8 +21,8 @@ open answers programs planning
 /-! ## 1. Type soundness -/
 
 /-- Every frame is well typed for a scope. Its instance is one of the scope's definition; it has a
-binding of the declared type for every implicit parameter, and for every variable of the scope one
-of the variable's type. -/
+binding of the declared type for every implicit parameter, the root binding for a fixed one, and
+for every variable of the scope one of the variable's type. -/
 def FramesTyped : Prop := ∀ p limits request answer, Obtained p limits request answer →
   ∀ (i : Nat) frame, answer.frames.val[i]? = some frame →
     ∃ scope, FrameOk p answer.frames.val i frame scope

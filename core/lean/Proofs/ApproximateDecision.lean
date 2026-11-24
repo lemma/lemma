@@ -132,29 +132,29 @@ theorem rounded_signed {g : ℝ} (hg : Irrational g) (s : Bool) {n : ℕ}
 
 theorem nearest_spec {m : naturals.Natural} {k : ℕ} (hm : LimbsWithin k m) (hk : k ≤ 50000) :
     approximate.nearest m ⦃ r => LimbsWithin (k + 20) r ∧
-      (Natural.value r : ℝ) ≤ (Natural.value m : ℝ) / (base : ℝ) ^ 14 * 10 ^ 28 + 1 / 2 ∧
-      (Natural.value m : ℝ) / (base : ℝ) ^ 14 * 10 ^ 28 + 1 / 2 < Natural.value r + 1 ⦄ := by
+      (Natural.value r : ℝ) ≤ (Natural.value m : ℝ) / (base : ℝ) ^ 15 * 10 ^ 28 + 1 / 2 ∧
+      (Natural.value m : ℝ) / (base : ℝ) ^ 15 * 10 ^ 28 + 1 / 2 < Natural.value r + 1 ⦄ := by
   unfold approximate.nearest
   step with double_sized hm (by omega) as ⟨d, hd, hdv⟩
   step with parts_spec as ⟨p, hp, hpv⟩
   step with multiply_sized hd hp (by omega) as ⟨t, ht, htv⟩
   step as ⟨u, hu, huv⟩
-  have hul : LimbsWithin 15 u := LimbsWithin.unit hu huv
-  step with add_sized (ht.mono (by omega : k + 1 + 4 ≤ k + 15))
-    (hul.mono (by omega : 15 ≤ k + 15)) (by omega) as ⟨a, ha, hav⟩
+  have hul : LimbsWithin 16 u := LimbsWithin.unit hu huv
+  step with add_sized (ht.mono (by omega : k + 1 + 4 ≤ k + 16))
+    (hul.mono (by omega : 16 ≤ k + 16)) (by omega) as ⟨a, ha, hav⟩
   step with double_sized hul (by omega) as ⟨w, hw, hwv⟩
   have hw0 : 0 < Natural.value w := by
     rw [hwv, huv]
     exact Nat.mul_pos two_pos (pow_base_pos _)
   step with divide_sized ha hw.wf hw0 (by omega) as ⟨e, he, _, hev, _⟩
-  have hpos := base_pow_pos 14
-  have hwr : (Natural.value w : ℝ) = 2 * (base : ℝ) ^ 14 := by rw [hwv, huv]; push_cast; rfl
-  have har : (Natural.value a : ℝ) = 2 * Natural.value m * 10 ^ 28 + (base : ℝ) ^ 14 := by
+  have hpos := base_pow_pos 15
+  have hwr : (Natural.value w : ℝ) = 2 * (base : ℝ) ^ 15 := by rw [hwv, huv]; push_cast; rfl
+  have har : (Natural.value a : ℝ) = 2 * Natural.value m * 10 ^ 28 + (base : ℝ) ^ 15 := by
     rw [hav, htv, hdv, hpv, huv]; push_cast; ring
   have hq : (Natural.value a : ℝ) / Natural.value w =
-      (Natural.value m : ℝ) / (base : ℝ) ^ 14 * 10 ^ 28 + 1 / 2 := by
+      (Natural.value m : ℝ) / (base : ℝ) ^ 15 * 10 ^ 28 + 1 / 2 := by
     rw [hwr, har]
-    generalize (base : ℝ) ^ 14 = S at hpos
+    generalize (base : ℝ) ^ 15 = S at hpos
     have hne := hpos.ne'
     rw [add_div, mul_assoc, mul_div_mul_left _ _ two_ne_zero, mul_div_right_comm,
       div_mul_cancel_right₀ hne, one_div]
@@ -248,8 +248,8 @@ theorem nearest_of_ends {m a b l v w : ℕ} {S T g e : ℝ} (hS : 0 < S) (hT : 0
     rw [abs_le]
     constructor <;> linarith [hy.1, hy.2, hlower.1]
 
-/-- An enclosure of units of 14 limbs, by a limb at each side, is narrow. -/
-theorem enclosure_narrow {w S T : ℝ} (hw : w = 2 ^ 32) (hS : S = w ^ 14) (hT : T = 10 ^ 28) :
+/-- An enclosure of units of 15 limbs, by a limb at each side, is narrow. -/
+theorem enclosure_narrow {w S T : ℝ} (hw : w = 2 ^ 32) (hS : S = w ^ 15) (hT : T = 10 ^ 28) :
     2 * (w / S * T) < halfWidth ∧ w / S * T ≤ 1 / 2 := by
   unfold halfWidth
   rw [hS, hT, hw]
@@ -259,11 +259,11 @@ theorem base_real : (base : ℝ) = 2 ^ 32 := by
   rw [base_eq]
   norm_num
 
-/-- A magnitude of units of 14 limbs, within a limb of one real value that is not rational,
+/-- A magnitude of units of 15 limbs, within a limb of one real value that is not rational,
 decides its nearest multiple of `10^-28`, unless it is next to the middle of two. -/
 theorem decided_spec {m : naturals.Natural} {k : ℕ} {g : ℝ} (s : Bool) (hm : LimbsWithin k m)
     (hk : k ≤ 10000) (hg : Irrational g)
-    (hn : |(Natural.value m : ℝ) - (base : ℝ) ^ 14 * g| ≤ base) :
+    (hn : |(Natural.value m : ℝ) - (base : ℝ) ^ 15 * g| ≤ base) :
     approximate.decided s m ⦃ r => Approximates (if s then -g else g) r ⦄ := by
   unfold approximate.decided
   have hu := usize_large
@@ -279,8 +279,8 @@ theorem decided_spec {m : naturals.Natural} {k : ℕ} {g : ℝ} (s : Bool) (hm :
   rw [huv] at hav hbv
   have hT : (0 : ℝ) < 10 ^ 28 := by positivity
   generalize hTe : (10 : ℝ) ^ 28 = T at hT hl1 hl2 hv1 hv2
-  generalize hSe : (base : ℝ) ^ 14 = S at hn hl1 hl2 hv1 hv2
-  have hS : 0 < S := by rw [← hSe]; exact base_pow_pos 14
+  generalize hSe : (base : ℝ) ^ 15 = S at hn hl1 hl2 hv1 hv2
+  have hS : 0 < S := by rw [← hSe]; exact base_pow_pos 15
   obtain ⟨n1, n2⟩ := enclosure_narrow base_real hSe.symm hTe.symm
   obtain ⟨h1, h2⟩ := nearest_of_ends hS hT n1 n2 hn hav hbv hl1 hl2 hv1 hv2
   rw [← hTe] at h1 h2

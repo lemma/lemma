@@ -7,6 +7,7 @@ import LemmaVerified.Explanation
 import LemmaVerified.Irrational
 import LemmaVerified.Laws
 import LemmaVerified.Provenance
+import LemmaVerified.Required
 
 /-! The assumptions of the theorems: Lean's own axioms only. -/
 
@@ -64,3 +65,5 @@ open Lemma
 #print axioms Proofs.EvalAnswer.explained
 #print axioms Proofs.EvalAnswer.missing
 #print axioms Proofs.EvalAnswer.stable
+#print axioms Proofs.EvalAnswer.required
+#print axioms Proofs.EvalAnswer.results_required

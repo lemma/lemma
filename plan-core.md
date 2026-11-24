@@ -60,14 +60,14 @@ Each slice covers `plan`, `intake` and `eval` for its part of the grammar.
 Stated with the slice that first makes sense of them, extended with every slice, proven when the last slice they need is done.
 
 1. `plan` and `intake` always answer.
-2. `plan` accepts exactly the programs that `CORE.md` 6 accepts and whose bound is within the step limit, and reports every premise that fails. `intake` accepts exactly the well-formed requests within the limits.
+2. `plan` accepts exactly the programs that `CORE.md` 6 accepts and whose bound is within the step limit, and reports, for every site, the first kind of premise that fails (`CORE.md` 6.6). `intake` accepts exactly the well-formed requests within the limits.
 3. `eval` always answers, for a plan and an accepted request: it fails nowhere, and its fuel never runs out.
 4. The value of a term has the type the checker gave it.
 5. Every veto has a source that `CORE.md` 3.2 names.
 6. Without open keys, more data never changes the outcome. Without asked keys, more data never turns a veto into a value.
 7. The explanation is exactly what evaluation demanded, with the same outcomes.
 8. Units and owners never mix.
-9. Exact arithmetic is exact. An approximate function gives the exact value when it is rational, otherwise the nearest multiple of `10^-28`, or vetoes when 128 decimal places do not decide it.
+9. Exact arithmetic is exact. An approximate function gives the exact value when it is rational, otherwise the nearest multiple of `10^-28`, or vetoes when its fixed precision does not decide it.
 10. Between two change points, results do not change.
 
 Determinism: two answers for one request agree on every place they share, however they number their frames.
@@ -83,7 +83,7 @@ Determinism: two answers for one request agree on every place they share, howeve
 | 5 | Implement and prove slice 1 | Done |
 | 6 | Slices 2 to 8, each as steps 2 to 5 | Done |
 | 7 | The theorems over the whole | Done (`core/VERIFIED.md` names them) |
-| 8 | Audit of the statements against `CORE.md`, and its fixes | Done |
+| 8 | Audit of the statements against `CORE.md`, and its fixes | Last proof: nothing is evaluated that is not needed |
 
 The front end (parser, elaborator, reading of requests and presentation of responses) and the deletion of `engine/` come after this plan, in a plan of their own.
 

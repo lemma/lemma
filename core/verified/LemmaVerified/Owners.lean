@@ -1,7 +1,7 @@
 import LemmaVerified.Dimensions
 import LemmaVerified.OwnersOperators
 
-/-! The owners of the measures of an answer of `eval` (`CORE.md` 12, theorem 1). -/
+/-! The owners of the measures of an answer (`CORE.md` 12, theorem 1). -/
 
 open Aeneas Aeneas.Std Result
 
@@ -21,7 +21,7 @@ theorem kind_measure {T : Ty} {k : Rules.Kind} (h : kindOfType T = some k)
 
 /-- The value of an entry is owned by the instance of the path of its type, when the values that it
 reads are. -/
-theorem rule_owned (h : EvalAnswer p limits request answer) (hp : ∀ site, failing p site = none)
+theorem rule_owned (h : AnswerOf p limits request answer) (hp : ∀ site, failing p site = none)
     {m : Nat} {e : Entry} (he : answer.entries.val[m]? = some e) (hm : OwnedBefore p answer m)
     (hv : out e.analysis.outcome = .value v) : PlaceOwned p answer e.place v := by
   intro node path hn ho
@@ -103,13 +103,13 @@ theorem rule_owned (h : EvalAnswer p limits request answer) (hp : ∀ site, fail
   | Time t => simp only [Typed, ht] at hty; exact (kind_measure hty.1 ho).elim
   | Instant => simp only [Typed, ht] at hty; exact (kind_measure hty ho).elim
 
-theorem EvalAnswer.place_owned (h : EvalAnswer p limits request answer) {e : Entry}
+theorem AnswerOf.place_owned (h : AnswerOf p limits request answer) {e : Entry}
     (he : e ∈ answer.entries.val) (hv : out e.analysis.outcome = .value v) :
     PlaceOwned p answer e.place v := by
   obtain ⟨m, hm⟩ := List.mem_iff_getElem?.mp he
   clear he
   induction m using Nat.strong_induction_on generalizing e v with
-  | _ m ih => exact rule_owned h h.premises_hold hm (fun n e' hn he' w hw => ih n hn hw he') hv
+  | _ m ih => exact rule_owned h h.premises hm (fun n e' hn he' w hw => ih n hn hw he') hv
 
 theorem measure_origin {T : Ty} {m : MeasureType} (h : measureOf T = some m) :
     originOf T.base = some m.owned := by
@@ -124,7 +124,7 @@ theorem measure_origin {T : Ty} {m : MeasureType} (h : measureOf T = some m) :
 
 /-- 12, theorem 1: a value of origin `one(π)`, and a range of such values, is owned by the instance
 of `π`. -/
-theorem EvalAnswer.owned_by (h : EvalAnswer p limits request answer) {e : Entry}
+theorem AnswerOf.owned_by (h : AnswerOf p limits request answer) {e : Entry}
     (he : e ∈ answer.entries.val) {node : Node} (hn : p.terms.val[e.place.term.val]? = some node)
     {m : MeasureType} (hm : measureOf node.ty = some m) (hp : m.owned = .By path)
     (hv : out e.analysis.outcome = .value v) {owner : Option Usize} (ho : HasOwner v owner) :
@@ -132,7 +132,7 @@ theorem EvalAnswer.owned_by (h : EvalAnswer p limits request answer) {e : Entry}
   (h.place_owned he hv node path hn (by rw [measure_origin hm, hp])).owns owner ho
 
 /-- The same of the ready elements of a list. -/
-theorem EvalAnswer.element_owned_by (h : EvalAnswer p limits request answer) {e : Entry}
+theorem AnswerOf.element_owned_by (h : AnswerOf p limits request answer) {e : Entry}
     (he : e ∈ answer.entries.val) {node : Node} (hn : p.terms.val[e.place.term.val]? = some node)
     {m : MeasureType} (hm : measureOf node.ty = some m) (hp : m.owned = .By path)
     {es : List Thunk} (hv : out e.analysis.outcome = .value (.list es)) (hx : .ready v ∈ es)
@@ -141,7 +141,7 @@ theorem EvalAnswer.element_owned_by (h : EvalAnswer p limits request answer) {e 
   (h.place_owned he hv node path hn (by rw [measure_origin hm, hp])).elements es rfl _ hx owner ho
 
 /-- The same of the elements of a list that are places. -/
-theorem EvalAnswer.place_element_owned_by (h : EvalAnswer p limits request answer) {e : Entry}
+theorem AnswerOf.place_element_owned_by (h : AnswerOf p limits request answer) {e : Entry}
     (he : e ∈ answer.entries.val) {node : Node} (hn : p.terms.val[e.place.term.val]? = some node)
     {m : MeasureType} (hm : measureOf node.ty = some m) (hp : m.owned = .By path)
     {es : List Thunk} (hv : out e.analysis.outcome = .value (.list es)) {x : Entry}
@@ -188,7 +188,7 @@ theorem ItemIs.unowned {frames : List Frame} {i : Nat} {x : Item} {T : Base}
   | _ => cases ho
 
 /-- 12, theorem 1: a value of origin `·`, or a range of such values, has no owner. -/
-theorem EvalAnswer.unowned (h : EvalAnswer p limits request answer) {e : Entry}
+theorem AnswerOf.unowned (h : AnswerOf p limits request answer) {e : Entry}
     (he : e ∈ answer.entries.val) {node : Node} (hn : p.terms.val[e.place.term.val]? = some node)
     {m : MeasureType} (hm : measureOf node.ty = some m) (hp : m.owned = .None)
     (hv : out e.analysis.outcome = .value v) {owner : Option Usize} (ho : HasOwner v owner) :
@@ -207,7 +207,7 @@ theorem EvalAnswer.unowned (h : EvalAnswer p limits request answer) {e : Entry}
     | list => cases ho
 
 /-- The same of the ready elements of a list. -/
-theorem EvalAnswer.element_unowned (h : EvalAnswer p limits request answer) {e : Entry}
+theorem AnswerOf.element_unowned (h : AnswerOf p limits request answer) {e : Entry}
     (he : e ∈ answer.entries.val) {node : Node} (hn : p.terms.val[e.place.term.val]? = some node)
     {m : MeasureType} (hm : measureOf node.ty = some m) (hp : m.owned = .None) {es : List Thunk}
     (hv : out e.analysis.outcome = .value (.list es)) (hmem : .ready v ∈ es)
@@ -236,7 +236,7 @@ theorem EvalAnswer.element_unowned (h : EvalAnswer p limits request answer) {e :
 
 /-! ## `keep` -/
 
-theorem EvalAnswer.kind_owner (h : EvalAnswer p limits request answer) {x : Entry}
+theorem AnswerOf.kind_owner (h : AnswerOf p limits request answer) {x : Entry}
     (hx : x ∈ answer.entries.val) {q : ℚ} {F : Usize} {owner : Option Usize}
     (hv : out x.analysis.outcome = .value (.measure q F owner)) {k : Rules.Kind}
     (hk : HasKind p x.place.term k) : False := by
@@ -255,7 +255,7 @@ theorem EvalAnswer.kind_owner (h : EvalAnswer p limits request answer) {x : Entr
   | list => simp [val] at hwv
 
 /-- 12, theorem 1: a measure operand of a `keep` result has the owner of the result, or none. -/
-theorem EvalAnswer.keep_owner (h : EvalAnswer p limits request answer) {e : Entry}
+theorem AnswerOf.keep_owner (h : AnswerOf p limits request answer) {e : Entry}
     (he : e ∈ answer.entries.val) {node : Node} (hn : p.terms.val[e.place.term.val]? = some node)
     {op : Operator} {es : alloc.vec.Vec Usize} {j : Usize} (ht : node.term = .Sized op es (.Keep j))
     {q : ℚ} {F : Usize} {owner : Option Usize}
@@ -264,7 +264,7 @@ theorem EvalAnswer.keep_owner (h : EvalAnswer p limits request answer) {e : Entr
     (hxp : x.place = ⟨e.place.frame, a⟩) {q' : ℚ} {F' : Usize} {owner' : Option Usize}
     (hxv : out x.analysis.outcome = .value (.measure q' F' owner')) :
     owner' = none ∨ owner' = owner := by
-  obtain ⟨-, -, -, hty⟩ := premises_term h.premises_hold hn
+  obtain ⟨-, -, -, hty⟩ := premises_term h.premises hn
   simp only [Typed, ht] at hty
   obtain ⟨m, ⟨hl, hb⟩, hns, ⟨e₁, hj, n₁, b₁, hn₁, hb₁, hfit₁⟩, hcase⟩ := hty
   have hxa : x.place.term = a := by rw [hxp]
@@ -323,7 +323,7 @@ def ScaleIn (p : Program) (answer : Answer) (family : Usize) (units : List Usize
     unit.scale = .Dynamic declarers ∧ declarerOf declarers.val d = some pl.term
 
 /-- The frame of an instance that is the value of a place. -/
-theorem instance_at (h : EvalAnswer p limits request answer) {pl : Place} {w : Usize}
+theorem instance_at (h : AnswerOf p limits request answer) {pl : Place} {w : Usize}
     (hw : instanceOf (analysisAt answer.entries.val pl) = some w) :
     ∃ f d, answer.frames.val[w.val]? = some f ∧ scopeAt p f = some (.Definition d) := by
   have hv := instanceOf_some hw
@@ -411,7 +411,7 @@ theorem read_place {e : Entry} {reads : List (Place × Bool)}
 
 /-- 12, theorem 1: but for the owner, a measure literal reads scales only, in its owner, which is an
 instance of a declarer of the unit. -/
-theorem EvalAnswer.quantity_scales (h : EvalAnswer p limits request answer) {e : Entry}
+theorem AnswerOf.quantity_scales (h : AnswerOf p limits request answer) {e : Entry}
     (he : e ∈ answer.entries.val) {node : Node} (hn : p.terms.val[e.place.term.val]? = some node)
     {q : Quantity} (ht : node.term = .Quantity q) {r : Read} (hm : r ∈ e.reads.val) {x : Entry}
     (hx : answer.entries.val[r.entry.val]? = some x) : ∃ o, q.owner = some o ∧
@@ -442,7 +442,7 @@ theorem EvalAnswer.quantity_scales (h : EvalAnswer p limits request answer) {e :
 
 /-- 12, theorem 1: but for the measure, a magnitude reads scales only, in the owner of the measure,
 which is an instance of a declarer of the unit. -/
-theorem EvalAnswer.magnitude_scales (h : EvalAnswer p limits request answer) {e : Entry}
+theorem AnswerOf.magnitude_scales (h : AnswerOf p limits request answer) {e : Entry}
     (he : e ∈ answer.entries.val) {node : Node} (hn : p.terms.val[e.place.term.val]? = some node)
     {m : Magnitude} (ht : node.term = .Magnitude m) {r : Read} (hm : r ∈ e.reads.val) {x : Entry}
     (hx : answer.entries.val[r.entry.val]? = some x) : x.place = ⟨e.place.frame, m.measure⟩ ∨
@@ -498,7 +498,7 @@ theorem EvalAnswer.magnitude_scales (h : EvalAnswer p limits request answer) {e 
 
 /-- 12, theorem 1: but for the owner of its parameter, a request value reads scales only, in that
 owner, which is an instance of a declarer of every unit whose scale is read. -/
-theorem EvalAnswer.given_scales (h : EvalAnswer p limits request answer) {e : Entry}
+theorem AnswerOf.given_scales (h : AnswerOf p limits request answer) {e : Entry}
     (he : e ∈ answer.entries.val) {node : Node} (hn : p.terms.val[e.place.term.val]? = some node)
     {x : Usize} (ht : node.term = .Given x) {r : Read} (hm : r ∈ e.reads.val) {y : Entry}
     (hy : answer.entries.val[r.entry.val]? = some y) :
@@ -542,7 +542,7 @@ theorem EvalAnswer.given_scales (h : EvalAnswer p limits request answer) {e : En
 
 /-- 12, theorem 1: a magnitude of a measure in a dynamic unit finds its scale: the measure has an
 owner, an instance of a declarer of the unit, and the scale is read in it. -/
-theorem EvalAnswer.magnitude_found (h : EvalAnswer p limits request answer) {e : Entry}
+theorem AnswerOf.magnitude_found (h : AnswerOf p limits request answer) {e : Entry}
     (he : e ∈ answer.entries.val) {node : Node} (hn : p.terms.val[e.place.term.val]? = some node)
     {m : Magnitude} (ht : node.term = .Magnitude m) {unit : programs.Unit}
     {declarers : alloc.vec.Vec Declarer} (hu : unitOf p m.family m.unit = some unit)
@@ -552,7 +552,7 @@ theorem EvalAnswer.magnitude_found (h : EvalAnswer p limits request answer) {e :
     ∃ w f d t, owner = some w ∧ answer.frames.val[w.val]? = some f ∧
       scopeAt p f = some (.Definition d) ∧ declarerOf declarers.val d = some t ∧
       ∃ r ∈ e.reads.val, ∃ x, answer.entries.val[r.entry.val]? = some x ∧ x.place = ⟨w, t⟩ := by
-  have hp := h.premises_hold
+  have hp := h.premises
   obtain ⟨-, -, -, hty⟩ := premises_term hp hn
   simp only [Typed, ht] at hty
   obtain ⟨-, n, b, hnb, hb, hfam, hunit, -, hby⟩ := hty

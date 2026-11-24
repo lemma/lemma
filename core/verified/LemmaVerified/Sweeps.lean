@@ -1,4 +1,4 @@
-import LemmaVerified.Machine
+import LemmaVerified.OwnersFrames
 import LemmaVerified.Room
 import LemmaVerified.RulesSweep
 
@@ -125,6 +125,7 @@ def answerOf (s : Sweeping) : Answer := ⟨s.table.frames, s.table.entries, s.sw
 /-- The invariant of a sweep. -/
 structure SweepingOk (plan : Plan) (request : Request) (s : Sweeping) : Prop where
   table : TableIs plan request [] s.table
+  born : Born plan.program request s.table.frames.val s.table.entries.val
   nodup : s.swept.val.Nodup
   marks : s.marks.val.length ≤ s.table.entries.val.length
   marked : ∀ n : Usize, s.marks.val[n.val]? = some true ↔ n ∈ s.swept.val
@@ -256,7 +257,7 @@ theorem mark_spec (hs : Setting plan request owners) {s : Sweeping}
   · subst hc
     rw [spec_ok]
     have hmem : u ∈ s.swept.val := (h.marked u).mp ((hv3 _).mp hbv)
-    refine ⟨⟨h.table, h.nodup, by simp [hvl], fun n => ?_, h.made⟩,
+    refine ⟨⟨h.table, h.born, h.nodup, by simp [hvl], fun n => ?_, h.made⟩,
       ⟨List.prefix_refl _, List.prefix_refl _, List.prefix_refl _⟩, u, hmem, ?_⟩
     · rw [hv3]; exact h.marked n
     · simp [answerOf, he]
@@ -270,7 +271,8 @@ theorem mark_spec (hs : Setting plan request owners) {s : Sweeping}
       have := (hv3 _).mpr ((h.marked u).mpr hm)
       rw [hbv] at this
       exact hc (by simpa using this)
-    refine ⟨⟨h.table, ?_, by simp [hback, hvl], fun n => ?_, fun k n hk => ?_⟩, hgrow, u, ?_, ?_⟩
+    refine ⟨⟨h.table, h.born, ?_, by simp [hback, hvl], fun n => ?_, fun k n hk => ?_⟩,
+      hgrow, u, ?_, ?_⟩
     · simp only [hw]
       rw [List.nodup_append]
       refine ⟨h.nodup, by simp, ?_⟩
@@ -310,10 +312,11 @@ theorem sweep_place_spec (hs : Setting plan request owners) {s : Sweeping}
     sweeps.sweep_place plan request s pl ⦃ r => SweepingOk plan request r ∧ Grows s r ∧
       SweptAt (answerOf r) pl ⦄ := by
   unfold sweeps.sweep_place
-  step with evaluate_spec hs h.table hg.1 as ⟨r, hr, e, hee, hep, hpre, hfpre⟩
+  step with spec_both (evaluate_spec hs h.table hg.1)
+    (fun _ hr => evaluate_born hs h.table hg.1 h.born hr) as ⟨r, hr, e, hee, hep, hpre, hfpre, hb⟩
   have hgrow : Grows s { s with table := r.table } := ⟨hfpre, hpre, List.prefix_refl _⟩
   have hok : SweepingOk plan request { s with table := r.table } := by
-    refine ⟨hr, h.nodup, h.marks.trans hpre.length_le, h.marked, fun k n hk => ?_⟩
+    refine ⟨hr, hb, h.nodup, h.marks.trans hpre.length_le, h.marked, fun k n hk => ?_⟩
     obtain ⟨e', he', hb'⟩ := h.made k n hk
     exact ⟨e', get_prefix hpre he', hgrow.sweptBy (le_refl _) hb'⟩
   subst hep
@@ -708,9 +711,12 @@ theorem sweep_answer {t : tables.Table} (hok : TableIs plan request [] t)
   obtain rfl := Option.some.inj hd'
   refine ⟨by simp, fun i o ho => ⟨pick o, by simp [ho], hpick o (List.mem_of_getElem? ho)⟩⟩
 
-/-- 10.4: a sweep gives an answer for the swept places, from a table without pending places. -/
+/-- 10.4: a sweep gives an answer for the swept places, from a table without pending places, and as
+many entries as the bound at most. -/
 theorem sweep_spec (hs : Setting plan request owners) :
     sweeps.sweep plan request ⦃ answer => IsSweep plan.program request answer ∧
+      answer.entries.val.length ≤ plan.bound.val ∧
+      Born plan.program request answer.frames.val answer.entries.val ∧
       ∃ t, TableIs plan request [] t ∧ answer.frames = t.frames ∧ answer.entries = t.entries ⦄ := by
   unfold sweeps.sweep
   step with root_table_spec hs as ⟨t0, ht0, he0⟩
@@ -720,7 +726,7 @@ theorem sweep_spec (hs : Setting plan request owners) :
     ⟨_, List.getElem?_eq_getElem hroot⟩
   have hstart : SweepingOk plan request
       ⟨t0, alloc.vec.Vec.new Usize, alloc.vec.Vec.new Bool⟩ :=
-    ⟨ht0, by simp, by simp, fun n => by simp, fun k n hk => by simp at hk⟩
+    ⟨ht0, root_born ht0 he0, by simp, by simp, fun n => by simp, fun k n hk => by simp at hk⟩
   step with sweep_outlets_spec hs hstart hd as ⟨s, hsr⟩
   obtain ⟨hs1, -, hs3⟩ := hsr
   step with sweep_loop_spec (definition := definition) hs hs1
@@ -728,7 +734,7 @@ theorem sweep_spec (hs : Setting plan request owners) :
     as ⟨t1, w, r, ht1, hw, hr, hto⟩
   subst ht1 hw
   refine ⟨⟨sweep_answer hr.table hd fun o ho => ?_, hr.nodup, fun d hd' o ho => ?_, ?_, hr.made⟩,
-    r.table, hr.table, rfl, rfl⟩
+    entries_room hs hr.table, hr.born, r.table, hr.table, rfl, rfl⟩
   · obtain ⟨n, -, hn⟩ := hto.roots o ho
     exact ⟨n, hn⟩
   · rw [hd] at hd'

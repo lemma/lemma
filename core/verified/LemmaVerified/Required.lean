@@ -105,11 +105,6 @@ section
 
 variable {p : Program} {limits : Limits} {request : Request} {answer : Answer}
 
-theorem EvalAnswer.premises (h : EvalAnswer p limits request answer) :
-    ∀ site, failing p site = none := by
-  obtain ⟨plan, owners, t, outlets, rfl, -, hs, -, -⟩ := h.table
-  exact hs.premises
-
 theorem rootBindings_noGiven {g : Nat} {pl : Place}
     (h : (rootBindings p)[g]? = some (.Place pl)) : NotGiven p pl := by
   unfold rootBindings at h
@@ -194,17 +189,16 @@ theorem Good.bindings_noGiven (h : Good p request answer)
       obtain ⟨caller, hc, -, him, -⟩ := Good.element_held h hp hi ho
       exact ih _ hlt hc (him ▸ hg)
 
-theorem EvalAnswer.variables_noGiven (h : EvalAnswer p limits request answer) {i : Nat} {f : Frame}
+theorem AnswerOf.variables_noGiven (h : AnswerOf p limits request answer) {i : Nat} {f : Frame}
     {k : Nat} {pl : Place} (hi : answer.frames.val[i]? = some f)
     (hk : f.variables.val[k]? = some (.Place pl)) : NotGiven p pl := by
-  obtain ⟨plan, owners, t, outlets, rfl, -, -, hok, rfl⟩ := h.table
-  obtain ⟨scope, hf⟩ := hok.made.each i f hi
+  obtain ⟨scope, hf⟩ := h.frames_typed hi
   have hlt := (List.getElem?_eq_some_iff.mp hk).1
   rw [hf.bounds.count] at hlt
   cases hf.bounds.bound k _ _ hk (List.getElem?_eq_getElem hlt) with
   | place _ hp => exact hp.read
 
-theorem EvalAnswer.elements_noGiven (h : EvalAnswer p limits request answer) {pl q : Place}
+theorem AnswerOf.elements_noGiven (h : AnswerOf p limits request answer) {pl q : Place}
     {es : List Thunk} (ho : (analysisAt answer.entries.val pl).outcome = .value (.list es))
     (hq : .place q ∈ es) : NotGiven p q := by
   unfold analysisAt at ho
@@ -233,7 +227,7 @@ theorem EvalAnswer.elements_noGiven (h : EvalAnswer p limits request answer) {pl
             | place hp => exact hp.read
   · simp [fixed] at ho
 
-theorem EvalAnswer.holds (h : EvalAnswer p limits request answer) :
+theorem AnswerOf.holds (h : AnswerOf p limits request answer) :
     HoldsNoGiven p answer.frames.val (analysisAt answer.entries.val) where
   bindings _ _ _ _ hi hg := h.good.bindings_noGiven h.premises hi hg
   bounds _ _ _ _ hi hk := h.variables_noGiven hi hk
@@ -612,40 +606,37 @@ theorem demands_last {i j : Nat} (h : Provenance.Demands answer i j) :
     · exact ⟨i, e, r, .refl, he, hr, hj⟩
     · exact ⟨m, e', r', .step he hr hd hj hm, he', hr', hk⟩
 
-/-- A missing site that another entry demands is read by the place of its parameter, which is
-demanded: its key. -/
-theorem EvalAnswer.missing_site (h : EvalAnswer p limits request answer) {i j : Nat}
-    (hd : Provenance.Demands answer i j) {k : Place}
-    (hs : Provenance.IsMissingSite p request answer j k) {e : Entry}
-    (he : answer.entries.val[i]? = some e) (hg : NotGiven p e.place) :
-    RequiredKey p request answer k ∧ ∃ m, Provenance.Demands answer i m ∧
-      (answer.entries.val[m]?).map (·.place) = some k := by
-  have hp := h.premises
-  obtain ⟨e', node', he', hn', x, frame, definition, parameter, ht', hf, hdef, hx, hv, hl, rfl, -⟩ :=
-    hs
-  have hg' : ¬ NotGiven p e'.place := fun hng => hng node' x hn' ht'
-  rcases demands_last hd with rfl | ⟨m, em, r, hm, hem, hr, hrj⟩
-  · obtain rfl := Option.some.inj (he.symm.trans he')
-    exact absurd hg hg'
-  obtain ⟨node, f, hn, hfm, hscope, reads, hreads, hrule⟩ :=
-    h.isAnswer.ruled em (List.mem_of_getElem? hem)
-  have hread : ∃ b, (e'.place, b) ∈ reads := by
-    have hmem : ((answer.entries.val[r.entry.val]?).map (·.place), r.demanded) ∈
-        readPlaces answer.entries.val em.reads.val := List.mem_map_of_mem hr
-    rw [hreads, List.mem_map] at hmem
-    obtain ⟨q, hq, hqe⟩ := hmem
-    rw [hrj, he'] at hqe
-    simp only [Option.map_some, Prod.mk.injEq, Option.some.injEq] at hqe
-    exact ⟨q.2, hqe.1 ▸ hq⟩
-  obtain ⟨b, hb⟩ := hread
+/-- The key of a missing site, for the place that has it. -/
+def SiteKey (p : Program) (request : Request) (answer : Answer) (q k : Place) : Prop :=
+  ∃ e ∈ answer.entries.val, ∃ node, e.place = q ∧ p.terms.val[q.term.val]? = some node ∧
+    Provenance.MissingSite p request answer.frames.val q (reading e.analysis) k node.term
+
+/-- A place that is not of a request value has no missing key of its own. -/
+theorem NotGiven.no_site {q k : Place} (hg : NotGiven p q) : ¬ SiteKey p request answer q k := by
+  rintro ⟨e, -, node, -, hn, x, frame, definition, parameter, ht, -⟩
+  exact hg node x hn ht
+
+/-- The key of a missing site that an entry reads is of a required parameter, whose place the entry
+has. -/
+theorem site_required (hp : ∀ site, failing p site = none)
+    (hh : HoldsNoGiven p answer.frames.val (analysisAt answer.entries.val)) {e : Entry}
+    {node : Node} {f : Frame} {reads : List (Place × Bool)}
+    (hn : p.terms.val[e.place.term.val]? = some node)
+    (hfm : answer.frames.val[e.place.frame.val]? = some f) (hscope : f.scope = node.scope)
+    (hrule : Rule p request answer.frames.val (analysisAt answer.entries.val) e.place
+      (reading e.analysis) reads node.term) {r : Place × Bool} (hr : r ∈ reads) {k : Place}
+    (hs : SiteKey p request answer r.1 k) :
+    RequiredKey p request answer k ∧ e.place = k := by
+  have hg : ¬ NotGiven p r.1 := fun hg => hg.no_site hs
+  obtain ⟨-, -, node', -, hn', x, frame, definition, parameter, ht', hf, hdef, hx, hv, hl, rfl,
+    -⟩ := hs
   by_cases hpar : ∃ y, node.term = .Parameter y
   · obtain ⟨y, hy⟩ := hpar
     have hrule' := hrule
     rw [hy] at hrule'
-    obtain ⟨f₀, D, P, hf₀, hD, hP, harg, hdefault, hplace⟩ := parameter_reads hp hrule' hb hg'
-    simp only at hplace
-    have hframe : e'.place.frame = em.place.frame := by rw [hplace]
-    have hterm : e'.place.term = P.given := by rw [hplace]
+    obtain ⟨f₀, D, P, hf₀, hD, hP, harg, hdefault, hplace⟩ := parameter_reads hp hrule' hr hg
+    have hframe : r.1.frame = e.place.frame := by rw [hplace]
+    have hterm : r.1.term = P.given := by rw [hplace]
     obtain ⟨d, hat, hdd⟩ := Lemma.Stability.parameter_site hp hn hfm hscope (.inl hy) hD
     obtain ⟨-, ⟨given, hgiven, -, hgt⟩, -⟩ := parameter_scoped hp hdd hP
     rw [← hterm, hn'] at hgiven
@@ -670,13 +661,39 @@ theorem EvalAnswer.missing_site (h : EvalAnswer p limits request answer) {i j : 
       exact Option.some.inj (hP'.symm.trans hx)
     subst this
     rw [hframe]
-    refine ⟨⟨frame, definition, x, P', hf, hdef, hx, rfl, hv, harg, hdefault hv, hl⟩, m, hm, ?_⟩
-    rw [hem, Option.map_some, hown]
-  · exact absurd (rule_noGiven hp h.holds hn hrule (fun y hy => hpar ⟨y, hy⟩) _ hb) hg'
+    exact ⟨⟨frame, definition, x, P', hf, hdef, hx, rfl, hv, harg, hdefault hv, hl⟩,
+      congrArg (Place.mk e.place.frame) hown.symm⟩
+  · exact absurd (rule_noGiven hp hh hn hrule (fun y hy => hpar ⟨y, hy⟩) _ hr) hg
+
+/-- A missing site that another entry demands is read by the place of its parameter, which is
+demanded: its key. -/
+theorem AnswerOf.missing_site (h : AnswerOf p limits request answer) {i j : Nat}
+    (hd : Provenance.Demands answer i j) {k : Place}
+    (hs : Provenance.IsMissingSite p request answer j k) {e : Entry}
+    (he : answer.entries.val[i]? = some e) (hg : NotGiven p e.place) :
+    RequiredKey p request answer k ∧ ∃ m, Provenance.Demands answer i m ∧
+      (answer.entries.val[m]?).map (·.place) = some k := by
+  obtain ⟨e', node', he', hn', hsite⟩ := hs
+  have hkey : SiteKey p request answer e'.place k :=
+    ⟨e', List.mem_of_getElem? he', node', rfl, hn', hsite⟩
+  rcases demands_last hd with rfl | ⟨m, em, r, hm, hem, hr, hrj⟩
+  · obtain rfl := Option.some.inj (he.symm.trans he')
+    exact absurd hkey hg.no_site
+  obtain ⟨node, f, hn, hfm, hscope, reads, hreads, hrule⟩ :=
+    h.isAnswer.ruled em (List.mem_of_getElem? hem)
+  have hmem : ((answer.entries.val[r.entry.val]?).map (·.place), r.demanded) ∈
+      readPlaces answer.entries.val em.reads.val := List.mem_map_of_mem hr
+  rw [hreads, List.mem_map] at hmem
+  obtain ⟨q, hq, hqe⟩ := hmem
+  rw [hrj, he'] at hqe
+  simp only [Option.map_some, Prod.mk.injEq, Option.some.injEq] at hqe
+  obtain ⟨hreq, hplace⟩ := site_required h.premises h.holds hn hfm hscope hrule hq
+    (hqe.1 ▸ hkey)
+  exact ⟨hreq, m, hm, by rw [hem, Option.map_some, hplace]⟩
 
 /-- 12, theorem 4: every key of a veto for missing data is of a required parameter that nothing
 binds and the request does not provide, and whose place is demanded. -/
-theorem EvalAnswer.required (h : EvalAnswer p limits request answer) {i : Nat} {e : Entry}
+theorem AnswerOf.required (h : AnswerOf p limits request answer) {i : Nat} {e : Entry}
     (he : answer.entries.val[i]? = some e) (hg : NotGiven p e.place) {K : Set Place}
     (hK : (reading e.analysis).outcome = .veto (.missing K)) :
     ∀ k ∈ K, RequiredKey p request answer k ∧ ∃ j, Provenance.Demands answer i j ∧
@@ -685,27 +702,27 @@ theorem EvalAnswer.required (h : EvalAnswer p limits request answer) {i : Nat} {
   rintro k ⟨j, hj, hs⟩
   exact h.missing_site (hS j hj).1 hs he hg
 
+/-- The place of a result of the root is not of a request value. -/
+theorem outlet_noGiven (h : IsAnswer p request answer) (hp : ∀ site, failing p site = none)
+    {n : Usize} (hn : n ∈ answer.outlets.val) {e : Entry}
+    (he : answer.entries.val[n.val]? = some e) : NotGiven p e.place := by
+  obtain ⟨D, hD, -⟩ := (premises_root hp).2
+  obtain ⟨hlen, houts⟩ := h.outlets D hD
+  obtain ⟨l, hl, rfl⟩ := List.getElem_of_mem hn
+  rw [hlen] at hl
+  obtain ⟨n', hn', hplace⟩ := houts l _ (List.getElem?_eq_getElem hl)
+  rw [← (List.getElem?_eq_some_iff.mp hn').2, he, Option.map_some, Option.some.injEq] at hplace
+  rw [hplace]
+  obtain ⟨⟨-, -, -, -, -, -, hos, -⟩, -⟩ := premises_definition hp hD
+  exact scope_noGiven (hos _ (List.getElem_mem hl)) _
+
 /-- The same, for the results of the root. -/
-theorem EvalAnswer.results_required (h : EvalAnswer p limits request answer) {n : Usize}
+theorem AnswerOf.results_required (h : AnswerOf p limits request answer) {n : Usize}
     (hn : n ∈ answer.outlets.val) {e : Entry} (he : answer.entries.val[n.val]? = some e)
     {K : Set Place} (hK : (reading e.analysis).outcome = .veto (.missing K)) :
     ∀ k ∈ K, RequiredKey p request answer k ∧ ∃ j, Provenance.Demands answer n.val j ∧
-      (answer.entries.val[j]?).map (·.place) = some k := by
-  refine h.required he ?_ hK
-  obtain ⟨D, hD⟩ : ∃ D, p.definitions.val[p.root.val]? = some D := by
-    obtain ⟨D, hD, -⟩ := (premises_root h.premises).2
-    exact ⟨D, hD⟩
-  obtain ⟨hlen, houts⟩ := h.isAnswer.outlets D hD
-  obtain ⟨l, hl, hnl⟩ := List.getElem_of_mem hn
-  rw [hlen] at hl
-  obtain ⟨n', hn', hplace⟩ := houts l _ (List.getElem?_eq_getElem hl)
-  obtain rfl : n' = n := by
-    have := List.getElem?_eq_some_iff.mp hn'
-    rw [← hnl, ← this.2]
-  rw [he, Option.map_some, Option.some.injEq] at hplace
-  rw [hplace]
-  obtain ⟨⟨-, -, -, -, -, -, hos, -⟩, -⟩ := premises_definition h.premises hD
-  exact scope_noGiven (hos _ (List.getElem_mem hl)) _
+      (answer.entries.val[j]?).map (·.place) = some k :=
+  h.required he (outlet_noGiven h.isAnswer h.premises hn he) hK
 
 end
 

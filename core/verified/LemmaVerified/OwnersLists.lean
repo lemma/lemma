@@ -27,7 +27,7 @@ theorem element_root {k j scope : Usize} {place : Place} {x : Thunk} {f : Frame}
   exact RootAt.outer hc hg hi hv hr w
 
 /-- The variables of a frame are those of its scope. -/
-theorem variables_count (h : EvalAnswer p limits request answer) {i : Nat} {f : Frame}
+theorem variables_count (h : AnswerOf p limits request answer) {i : Nat} {f : Frame}
     (hf : answer.frames.val[i]? = some f) :
     f.variables.val.length = (variablesOf p f.scope).length := by
   obtain ⟨scope, hok⟩ := h.framesOk.each i f hf
@@ -69,7 +69,7 @@ theorem Feeds.owned {k n m : Nat} {pl : Place} {e : Entry} (h : Feeds answer.ent
   exact hp ▸ hm n e' (h.before m e he hk) he' v hv
 
 /-- What the variables of a frame are bound to. -/
-theorem variable_owned (h : EvalAnswer p limits request answer)
+theorem variable_owned (h : AnswerOf p limits request answer)
     (hp : ∀ site, failing p site = none) (k : Usize) {f : Frame}
     (hf : answer.frames.val[k.val]? = some f) {m : Nat} {e : Entry}
     (he : answer.entries.val[m]? = some e) (hek : e.place.frame = k)
@@ -239,7 +239,7 @@ theorem variable_owned (h : EvalAnswer p limits request answer)
           omega
 
 /-- 7.9: a variable. -/
-theorem binder_owned (h : EvalAnswer p limits request answer)
+theorem binder_owned (h : AnswerOf p limits request answer)
     (hp : ∀ site, failing p site = none) {m : Nat} {e : Entry}
     (he : answer.entries.val[m]? = some e) (hm : OwnedBefore p answer m) {f : Frame} {node : Node}
     {k : Usize} (hf : answer.frames.val[e.place.frame.val]? = some f) (hs : f.scope = node.scope)

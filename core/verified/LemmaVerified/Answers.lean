@@ -1,9 +1,11 @@
 import LemmaVerified.Explanation
 import LemmaVerified.Laws
+import LemmaVerified.OwnersFrames
 import LemmaVerified.Provenance
 import LemmaVerified.Stability
 
-/-! What holds of the answers of `eval` (`CORE.md` 12). -/
+/-! What holds of the answers of `eval`, and of those of the segments of `change_points`
+(`CORE.md` 12). -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
@@ -11,51 +13,85 @@ namespace Lemma.Proofs
 
 open answers programs planning tables evaluation Rules
 
-/-- An answer that `eval` gives an accepted request. -/
-structure EvalAnswer (p : Program) (limits : Limits) (request : Request) (answer : Answer) : Prop where
-  by_eval : ∃ plan, planning.plan p limits = ok (.Accepted plan) ∧
-    intake.intake plan request = ok .Accepted ∧ eval plan request = ok answer
+/-- An answer, for an accepted program and an accepted request, with the outlets of the results of
+the root: what the answers of `eval` and of `change_points` have in common. -/
+structure AnswerOf (p : Program) (limits : Limits) (request : Request) (answer : Answer) :
+    Prop where
+  /-- The frames and the entries are those of a table without pending places. -/
+  table : ∃ plan owners t, plan.program = p ∧ plan.limits = limits ∧
+    Setting plan request owners ∧ TableIs plan request [] t ∧ answer.frames = t.frames ∧
+    answer.entries = t.entries
+  isAnswer : IsAnswer p request answer
+  born : Born p request answer.frames.val answer.entries.val
 
 variable {p : Program} {limits : Limits} {request : Request} {answer : Answer}
 
-/-- The table of an answer. -/
-theorem EvalAnswer.table (h : EvalAnswer p limits request answer) : ∃ plan owners t outlets,
-    plan.program = p ∧ plan.limits = limits ∧ Setting plan request owners ∧
-    TableIs plan request [] t ∧ answer = ⟨t.frames, t.entries, outlets⟩ := by
-  obtain ⟨plan, h1, h2, h3⟩ := h.by_eval
-  obtain ⟨e1, e2, owners, hs⟩ := accepted_setting h1 h2
-  have := eval_table hs
-  rw [h3] at this
-  simp only [spec_ok] at this
-  obtain ⟨a, definition, -, ha, rfl⟩ := this
-  exact ⟨plan, owners, a.table, a.outlets, e1, e2, hs, ha.table, rfl⟩
+/-- The answers of `eval`. -/
+theorem eval_answer {plan : Plan} (h : planning.plan p limits = ok (.Accepted plan))
+    (hi : intake.intake plan request = ok .Accepted) (ha : eval plan request = ok answer) :
+    AnswerOf p limits request answer := by
+  obtain ⟨rfl, rfl, owners, hs⟩ := accepted_setting h hi
+  have ht := eval_table hs
+  rw [ha, spec_ok] at ht
+  obtain ⟨a, definition, -, hok, rfl⟩ := ht
+  have hl := eval_spec hs
+  rw [ha, spec_ok] at hl
+  exact ⟨⟨plan, owners, a.table, rfl, rfl, hs, hok.table, rfl, rfl⟩, hl.1, eval_born hs ha⟩
 
-theorem EvalAnswer.isAnswer (h : EvalAnswer p limits request answer) : IsAnswer p request answer := by
-  obtain ⟨plan, h1, h2, h3⟩ := h.by_eval
-  obtain ⟨a, ha, hi, -⟩ := eval_law p limits plan request h1 h2
-  rw [h3] at ha
-  simp only [ok.injEq] at ha
-  exact ha ▸ hi
+theorem AnswerOf.premises (h : AnswerOf p limits request answer) :
+    ∀ site, failing p site = none := by
+  obtain ⟨plan, owners, t, rfl, -, hs, -⟩ := h.table
+  exact hs.premises
+
+theorem AnswerOf.framesOk (h : AnswerOf p limits request answer) :
+    FramesOk p request answer.frames.val := by
+  obtain ⟨plan, owners, t, rfl, -, -, hok, hf, -⟩ := h.table
+  rw [hf]
+  exact hok.made
+
+/-- 12, theorem 1: every frame is well typed for a scope. Its instance is one of the scope's
+definition; it has a binding of the declared type for every implicit parameter, and for every
+variable of the scope one of the variable's type. -/
+theorem AnswerOf.frames_typed (h : AnswerOf p limits request answer) {i : Nat} {frame : Frame}
+    (hf : answer.frames.val[i]? = some frame) :
+    ∃ scope, FrameOk p answer.frames.val i frame scope := h.framesOk.each i frame hf
+
+/-- 12, theorem 1: the frame of every entry is well typed for the scope in which its term is
+typed. -/
+theorem AnswerOf.place_valid (h : AnswerOf p limits request answer) {e : Entry}
+    (he : e ∈ answer.entries.val) : ∃ frame node scope,
+    answer.frames.val[e.place.frame.val]? = some frame ∧
+    p.terms.val[e.place.term.val]? = some node ∧ frame.scope = node.scope ∧
+    FrameOk p answer.frames.val e.place.frame.val frame scope ∧
+    Scoped p e.place.term node ∧ Typed p node := by
+  obtain ⟨node, frame, hn, hf, hs, -⟩ := h.isAnswer.ruled e he
+  obtain ⟨scope, hfo⟩ := h.frames_typed hf
+  obtain ⟨hsc, -, -, hty⟩ := premises_term h.premises hn
+  exact ⟨frame, node, scope, hf, hn, hs, hfo, hsc, hty⟩
 
 /-- The frames of an answer are each made in one way, for a place that has an entry. -/
-theorem EvalAnswer.good (h : EvalAnswer p limits request answer) : Good p request answer := by
-  have ha := h.isAnswer
-  obtain ⟨plan, owners, t, outlets, rfl, -, -, hok, rfl⟩ := h.table
-  refine ⟨ha, hok.made.tree, fun i f pl hf ho => ?_, hok.made.formed⟩
+theorem AnswerOf.good (h : AnswerOf p limits request answer) : Good p request answer := by
+  refine ⟨h.isAnswer, h.framesOk.tree, fun i f pl hf ho => ?_, h.framesOk.formed⟩
+  obtain ⟨plan, owners, t, rfl, -, -, hok, e1, e2⟩ := h.table
+  rw [e1] at hf
+  rw [e2]
   rcases hok.origins i f pl hf ho with he | hp
   · exact he
   · simp at hp
 
 /-- 12, theorem 1: every outcome has the type of its term. -/
-theorem EvalAnswer.typed (h : EvalAnswer p limits request answer) {e : Entry}
+theorem AnswerOf.typed (h : AnswerOf p limits request answer) {e : Entry}
     (he : e ∈ answer.entries.val) : WellTyped p answer.frames.val e.place e.analysis.outcome := by
-  obtain ⟨plan, owners, t, outlets, rfl, -, -, hok, rfl⟩ := h.table
+  obtain ⟨plan, owners, t, rfl, -, -, hok, e1, e2⟩ := h.table
+  rw [e2] at he
+  rw [e1]
   exact hok.typed e he
 
 /-- A veto for missing data names some. -/
-theorem EvalAnswer.named (h : EvalAnswer p limits request answer) {e : Entry}
+theorem AnswerOf.named (h : AnswerOf p limits request answer) {e : Entry}
     (he : e ∈ answer.entries.val) : (reading e.analysis).outcome ≠ .veto (.missing ∅) := by
-  obtain ⟨plan, owners, t, outlets, rfl, -, -, hok, rfl⟩ := h.table
+  obtain ⟨plan, owners, t, rfl, -, -, hok, -, e2⟩ := h.table
+  rw [e2] at he
   intro ho
   have hw := (hok.wf e he).outcome
   cases hx : e.analysis.outcome with
@@ -72,7 +108,7 @@ theorem EvalAnswer.named (h : EvalAnswer p limits request answer) {e : Entry}
     | User m => simp [reading, out, why, hx] at ho
 
 /-- 12, theorem 5: the explanation of an entry gives its outcome, and what it demands. -/
-theorem EvalAnswer.explained (h : EvalAnswer p limits request answer) {β : Analyses} {i : Nat}
+theorem AnswerOf.explained (h : AnswerOf p limits request answer) {β : Analyses} {i : Nat}
     {e : Entry} (he : answer.entries.val[i]? = some e)
     (hβ : Explanation.Explains p request answer β i) :
     (β e.place).outcome = out e.analysis.outcome ∧
@@ -84,7 +120,7 @@ theorem EvalAnswer.explained (h : EvalAnswer p limits request answer) {β : Anal
 
 /-- 12, theorem 4: the keys of a veto for missing data are those of demanded places of request
 values that are not given. -/
-theorem EvalAnswer.missing (h : EvalAnswer p limits request answer) {i : Nat} {e : Entry}
+theorem AnswerOf.missing (h : AnswerOf p limits request answer) {i : Nat} {e : Entry}
     (he : answer.entries.val[i]? = some e) {K : Set Place}
     (hK : (reading e.analysis).outcome = .veto (.missing K)) :
     K.Nonempty ∧ ∃ S : List Nat, S ≠ [] ∧
@@ -95,8 +131,8 @@ theorem EvalAnswer.missing (h : EvalAnswer p limits request answer) {i : Nat} {e
 
 /-- 12, theorem 7: more data changes no settled outcome, and turns no veto that asks for nothing
 into a value. -/
-theorem EvalAnswer.stable {request' : Request} {answer' : Answer} {owners owners' φ}
-    (h : EvalAnswer p limits request answer) (h' : EvalAnswer p limits request' answer')
+theorem AnswerOf.stable {request' : Request} {answer' : Answer} {owners owners' φ}
+    (h : AnswerOf p limits request answer) (h' : AnswerOf p limits request' answer')
     (ho : OwnersOk p limits.rows.val request owners)
     (ho' : OwnersOk p limits.rows.val request' owners') (hx : Extends p owners' φ request request')
     {e e' : Entry} (he : e ∈ answer.entries.val) (he' : e' ∈ answer'.entries.val)
@@ -106,10 +142,7 @@ theorem EvalAnswer.stable {request' : Request} {answer' : Answer} {owners owners
         (reading e'.analysis).openKeys = ∅) ∧
     ((∃ r, out e.analysis.outcome = .veto r) → (reading e.analysis).askedKeys = ∅ →
       ∃ r, out e'.analysis.outcome = .veto r) := by
-  have hprem : ∀ site, failing p site = none := by
-    obtain ⟨plan, owners, t, outlets, rfl, -, hs, -, -⟩ := h.table
-    exact hs.premises
-  exact Stability.stability p limits request request' owners owners' φ answer answer' hprem ho ho'
-    hx h.good h'.good e he e' he' hp
+  exact Stability.stability p limits request request' owners owners' φ answer answer' h.premises ho
+    ho' hx h.good h'.good e he e' he' hp
 
 end Lemma.Proofs

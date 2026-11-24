@@ -1,4 +1,4 @@
-import LemmaVerified.OwnersFrames
+import LemmaVerified.Answers
 
 /-! The instance that a path denotes in a frame of an answer (`CORE.md` 3.3, 7.9). -/
 

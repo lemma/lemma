@@ -74,13 +74,8 @@ section
 
 variable {p : Program} {limits : Limits} {request : Request} {answer : Answer}
 
-theorem EvalAnswer.premises_hold (h : EvalAnswer p limits request answer) :
-    ∀ site, failing p site = none := by
-  obtain ⟨plan, owners, t, outlets, rfl, -, hs, -, -⟩ := h.table
-  exact hs.premises
-
 /-- The family of a value is that of the type of its term. -/
-theorem EvalAnswer.family_of (h : EvalAnswer p limits request answer) {x : Entry}
+theorem AnswerOf.family_of (h : AnswerOf p limits request answer) {x : Entry}
     (hx : x ∈ answer.entries.val) {v : Val} (hv : out x.analysis.outcome = .value v) {G : Usize}
     (hG : HasFamily v G) {node : Node} (hn : p.terms.val[x.place.term.val]? = some node) :
     node.ty.list = none ∧
@@ -98,7 +93,7 @@ theorem EvalAnswer.family_of (h : EvalAnswer p limits request answer) {x : Entry
 
 /-! ## Two operands -/
 
-theorem EvalAnswer.kind_family (h : EvalAnswer p limits request answer) {x : Entry}
+theorem AnswerOf.kind_family (h : AnswerOf p limits request answer) {x : Entry}
     (hx : x ∈ answer.entries.val) {v : Val} (hv : out x.analysis.outcome = .value v) {G : Usize}
     (hG : HasFamily v G) {k : Rules.Kind} (hk : HasKind p x.place.term k) : False := by
   obtain ⟨node, hn, hk⟩ := hk
@@ -106,7 +101,7 @@ theorem EvalAnswer.kind_family (h : EvalAnswer p limits request answer) {x : Ent
   rw [kindOfType, ite_eq_left hl] at hk
   rcases hm with hm | hm <;> rw [hm] at hk <;> simp [baseKind] at hk
 
-theorem EvalAnswer.measure_family (h : EvalAnswer p limits request answer) {x : Entry}
+theorem AnswerOf.measure_family (h : AnswerOf p limits request answer) {x : Entry}
     (hx : x ∈ answer.entries.val) {v : Val} (hv : out x.analysis.outcome = .value v) {G : Usize}
     (hG : HasFamily v G) {P : MeasureType → Prop} (hm : HasMeasure p x.place.term P) :
     ∃ m, P m ∧ G = m.family := by
@@ -117,7 +112,7 @@ theorem EvalAnswer.measure_family (h : EvalAnswer p limits request answer) {x : 
   subst hm'
   exact ⟨m, hP, hG⟩
 
-theorem EvalAnswer.range_of (h : EvalAnswer p limits request answer) {x : Entry}
+theorem AnswerOf.range_of (h : AnswerOf p limits request answer) {x : Entry}
     (hx : x ∈ answer.entries.val) {v : Val} (hv : out x.analysis.outcome = .value v) {G : Usize}
     (hG : HasFamily v G) {P : EndType → Prop} (hr : HasRange p x.place.term P) :
     ∃ m, P (.Measure m) ∧ G = m.family := by
@@ -137,7 +132,7 @@ theorem primitive_reads {α : Analyses} {ps : List Place} {x : Place × Bool}
 theorem primitive_family {op : Operator} {es : List Usize} {T : Ty}
     (ht : PrimitiveTyped p op es T) (ho : op ∈ [Operator.Add, .Subtract, .Less, .AtMost, .Greater,
       .AtLeast, .Is, .Round, .Floor, .Ceiling, .Range, .Member])
-    (h : EvalAnswer p limits request answer) : ∃ F, ∀ x ∈ answer.entries.val, x.place.term ∈ es →
+    (h : AnswerOf p limits request answer) : ∃ F, ∀ x ∈ answer.entries.val, x.place.term ∈ es →
       ∀ v, out x.analysis.outcome = .value v → ∀ G, HasFamily v G → G = F := by
   have plain : (∃ ks k, List.Forall₂ (HasKind p) es ks ∧ Row op ks k ∧ kindOfType T = some k) ∨
       MeasuresTyped p op es T → ¬ Scaling op →
@@ -216,7 +211,7 @@ theorem primitive_family {op : Operator} {es : List Usize} {T : Ty}
 theorem sized_family {op : Operator} {es : List Usize} {sizing : Sizing} {T : Ty}
     (ht : SizedTyped p op es sizing T)
     (ho : op ∈ [Operator.Add, .Subtract, .Round, .Floor, .Ceiling])
-    (h : EvalAnswer p limits request answer) : ∃ F, ∀ x ∈ answer.entries.val, x.place.term ∈ es →
+    (h : AnswerOf p limits request answer) : ∃ F, ∀ x ∈ answer.entries.val, x.place.term ∈ es →
       ∀ v, out x.analysis.outcome = .value v → ∀ G, HasFamily v G → G = F := by
   obtain ⟨m, -, ht⟩ := ht
   have hns : ¬ Scaling op := by
@@ -275,7 +270,7 @@ theorem sized_reads {α : Analyses} {place : Place} {op : Operator} {es : List U
     exact .inl (rest x hx)
 
 /-- A term that is an instance has no family. -/
-theorem EvalAnswer.owner_family (h : EvalAnswer p limits request answer) {x : Entry}
+theorem AnswerOf.owner_family (h : AnswerOf p limits request answer) {x : Entry}
     (hx : x ∈ answer.entries.val) {v : Val} (hv : out x.analysis.outcome = .value v) {G : Usize}
     (hG : HasFamily v G) {path : Path} (ho : OwnerSpells p x.place.term path) : False := by
   obtain ⟨⟨node, hn, -, hb⟩, -⟩ := ho
@@ -359,11 +354,11 @@ theorem magnitude_reads (hp : ∀ site, failing p site = none) {frames : List Fr
 
 /-- 12, theorem 6: the measure values that the rule of an entry reads are of one family, for the
 terms that take measures of one family; that of a magnitude is the family of its unit. -/
-theorem EvalAnswer.one_family (h : EvalAnswer p limits request answer) {e : Entry}
+theorem AnswerOf.one_family (h : AnswerOf p limits request answer) {e : Entry}
     (he : e ∈ answer.entries.val) {node : Node} (hn : p.terms.val[e.place.term.val]? = some node)
     (ht : TakesOneFamily node.term) : ∃ F, ReadsFamily answer e F ∧
       ∀ m, node.term = .Magnitude m → F = m.family := by
-  have hp := h.premises_hold
+  have hp := h.premises
   obtain ⟨-, -, -, hty⟩ := premises_term hp hn
   obtain ⟨node', f, hn', -, -, reads, hreads, hrule⟩ := h.isAnswer.ruled e he
   obtain rfl := Option.some.inj (hn'.symm.trans hn)
@@ -490,7 +485,7 @@ theorem EvalAnswer.one_family (h : EvalAnswer p limits request answer) {e : Entr
 
 /-- 12, theorem 6: both ends of a range of measures, that an entry is or holds, are of one
 family. -/
-theorem EvalAnswer.range_family (h : EvalAnswer p limits request answer) {e : Entry}
+theorem AnswerOf.range_family (h : AnswerOf p limits request answer) {e : Entry}
     (he : e ∈ answer.entries.val) {v a b : Val} (hv : out e.analysis.outcome = .value v)
     (hr : IsOrHolds v (.range a b)) {F G : Usize} (hF : HasFamily a F) (hG : HasFamily b G) :
     F = G := by

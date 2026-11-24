@@ -1,7 +1,8 @@
-import LemmaVerified.Answers
+import LemmaVerified.Machine
+import LemmaVerified.StabilityFrames
 
-/-! What the frames for predicates and for elements are made of, in an answer of `eval`: the value
-of an entry before every entry in the frame (`CORE.md` 7.1). -/
+/-! What the frames for predicates and for elements are made of, in an answer: the value of an
+entry before every entry in the frame (`CORE.md` 7.1). -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
@@ -499,6 +500,18 @@ theorem evaluate_born (hs : Setting plan request owners) (hok : TableIs plan req
     rw [← hr]
     exact hrun
 
+/-- The frames of a table without entries. -/
+theorem root_born (hok : TableIs plan request [] t) (he : t.entries.val = []) :
+    Born plan.program request t.frames.val t.entries.val := by
+  intro k f hk
+  have origin : ∀ pl, originPlace f.origin ≠ some pl := by
+    intro pl ho
+    rcases hok.origins k.val f pl hk ho with ⟨e, hm, -⟩ | hp
+    · rw [he] at hm; simp at hm
+    · simp at hp
+  exact .other (fun pl j ho => origin pl (by rw [ho]; rfl)) fun pl ho =>
+    origin pl (by rw [ho]; rfl)
+
 theorem eval_born (hs : Setting plan request owners) {answer : Answer}
     (ha : evaluation.eval plan request = ok answer) :
     Born plan.program request answer.frames.val answer.entries.val := by
@@ -513,15 +526,7 @@ theorem eval_born (hs : Setting plan request owners) {answer : Answer}
   obtain ⟨definition, hd⟩ : ∃ definition,
       plan.program.definitions.val[plan.program.root.val]? = some definition :=
     ⟨_, List.getElem?_eq_getElem hroot⟩
-  have hb0 : Born plan.program request t0.frames.val t0.entries.val := by
-    intro k f hk
-    have origin : ∀ pl, originPlace f.origin ≠ some pl := by
-      intro pl ho
-      rcases hok.origins k.val f pl hk ho with ⟨e, he, -⟩ | hp
-      · rw [he0] at he; simp at he
-      · simp at hp
-    exact .other (fun pl j ho => origin pl (by rw [ho]; rfl)) fun pl ho =>
-      origin pl (by rw [ho]; rfl)
+  have hb0 := root_born hok he0
   have hao : evaluation.answer_outlets plan request t0 ⦃ r =>
       Born plan.program request r.table.frames.val r.table.entries.val ⦄ := by
     unfold evaluation.answer_outlets evaluation.answer_outlets_loop
@@ -577,13 +582,5 @@ theorem eval_born (hs : Setting plan request owners) {answer : Answer}
   rw [haa, spec_ok] at hao
   rw [← ha]
   exact hao
-
-/-- What the frames of an answer of `eval` are made of. -/
-theorem EvalAnswer.born {p : Program} {limits : Limits} {answer : Answer}
-    (h : EvalAnswer p limits request answer) :
-    Born p request answer.frames.val answer.entries.val := by
-  obtain ⟨plan, h1, h2, h3⟩ := h.by_eval
-  obtain ⟨rfl, -, owners, hs⟩ := accepted_setting h1 h2
-  exact eval_born hs h3
 
 end Lemma.Proofs

@@ -549,49 +549,6 @@ theorem missing_open (h : IsAnswer p request answer) {e : Entry}
     (hK : (reading e.analysis).outcome = .veto (.missing K)) :
     K ⊆ (reading e.analysis).openKeys := (answer_analyzed h he).missing K hK
 
-/-- The key of a missing site, for the place that has it. -/
-def SiteKey (p : Program) (request : Request) (answer : Answer) (q k : Place) : Prop :=
-  ∃ e ∈ answer.entries.val, ∃ node, e.place = q ∧ p.terms.val[q.term.val]? = some node ∧
-    Provenance.MissingSite p request answer.frames.val q (reading e.analysis) k node.term
-
-/-- A place that is not of a request value has no missing key of its own. -/
-theorem NotGiven.no_site {q k : Place} (hg : NotGiven p q) : ¬ SiteKey p request answer q k := by
-  rintro ⟨e, -, node, -, hn, x, frame, definition, parameter, ht, -⟩
-  exact hg node x hn ht
-
-/-- The key of a missing site that an entry reads is of a required parameter. -/
-theorem site_required (hp : ∀ site, failing p site = none)
-    (hh : HoldsNoGiven p answer.frames.val (analysisAt answer.entries.val)) {e : Entry}
-    {node : Node} {f : Frame} {reads : List (Place × Bool)}
-    (hn : p.terms.val[e.place.term.val]? = some node)
-    (hfm : answer.frames.val[e.place.frame.val]? = some f) (hscope : f.scope = node.scope)
-    (hrule : Rule p request answer.frames.val (analysisAt answer.entries.val) e.place
-      (reading e.analysis) reads node.term) {r : Place × Bool} (hr : r ∈ reads) {k : Place}
-    (hs : SiteKey p request answer r.1 k) : RequiredKey p request answer k := by
-  have hg : ¬ NotGiven p r.1 := fun hg => hg.no_site hs
-  obtain ⟨-, -, node', -, hn', x, frame, definition, parameter, ht', hf, hdef, hx, hv, hl, rfl,
-    -⟩ := hs
-  by_cases hpar : ∃ y, node.term = .Parameter y
-  · obtain ⟨y, hy⟩ := hpar
-    have hrule' := hrule
-    rw [hy] at hrule'
-    obtain ⟨f₀, D, P, hf₀, hD, hP, harg, hdefault, hplace⟩ := parameter_reads hp hrule' hr hg
-    have hframe : r.1.frame = e.place.frame := by rw [hplace]
-    have hterm : r.1.term = P.given := by rw [hplace]
-    obtain ⟨d, -, hdd⟩ := Lemma.Stability.parameter_site hp hn hfm hscope (.inl hy) hD
-    obtain ⟨-, ⟨given, hgiven, -, hgt⟩, -⟩ := parameter_scoped hp hdd hP
-    rw [← hterm, hn'] at hgiven
-    obtain rfl := Option.some.inj hgiven
-    rw [ht'] at hgt
-    obtain rfl := Term.Given.inj hgt
-    rw [hframe] at hf hdef
-    obtain rfl := Option.some.inj (hdef.symm.trans hD)
-    obtain rfl := Option.some.inj (hx.symm.trans hP)
-    obtain rfl := Option.some.inj (hf.symm.trans hf₀)
-    rw [hframe]
-    exact ⟨frame, definition, x, parameter, hf, hdef, hx, rfl, hv, harg, hdefault hv, hl⟩
-  · exact absurd (rule_noGiven hp hh hn hrule (fun y hy => hpar ⟨y, hy⟩) _ hr) hg
-
 /-- The open keys of an entry are of required parameters, or the key of its own missing site. -/
 theorem open_sites (h : IsAnswer p request answer) (hp : ∀ site, failing p site = none)
     (hh : HoldsNoGiven p answer.frames.val (analysisAt answer.entries.val)) {e : Entry}
@@ -607,7 +564,7 @@ theorem open_sites (h : IsAnswer p request answer) (hp : ∀ site, failing p sit
     exact .inr ⟨e, List.mem_of_getElem? hj, node, rfl, hn, hk⟩
   · rintro e he node reads hn ⟨f, hf, hscope⟩ hrule r hr k (hk | hk)
     · exact .inl hk
-    · exact .inl (site_required hp hh hn hf hscope hrule hr hk)
+    · exact .inl (site_required hp hh hn hf hscope hrule hr hk).1
 
 /-- 10.2: every open key of a place that is not of a request value is of a required parameter that
 nothing binds and the request does not provide. -/
@@ -620,40 +577,26 @@ theorem open_required (h : IsAnswer p request answer) (hp : ∀ site, failing p 
   · exact hk
   · exact absurd hk hg.no_site
 
-/-- The place of a result of the root is not of a request value. -/
-theorem outlet_noGiven (h : IsAnswer p request answer) (hp : ∀ site, failing p site = none)
-    {n : Usize} (hn : n ∈ answer.outlets.val) {e : Entry}
-    (he : answer.entries.val[n.val]? = some e) : NotGiven p e.place := by
-  obtain ⟨D, hD, -⟩ := (premises_root hp).2
-  obtain ⟨hlen, houts⟩ := h.outlets D hD
-  obtain ⟨l, hl, rfl⟩ := List.getElem_of_mem hn
-  rw [hlen] at hl
-  obtain ⟨n', hn', hplace⟩ := houts l _ (List.getElem?_eq_getElem hl)
-  rw [← (List.getElem?_eq_some_iff.mp hn').2, he, Option.map_some, Option.some.injEq] at hplace
-  rw [hplace]
-  obtain ⟨⟨-, -, -, -, -, -, hos, -⟩, -⟩ := premises_definition hp hD
-  exact scope_noGiven (hos _ (List.getElem_mem hl)) _
+/-! ## Accepted requests -/
 
-/-! ## The answers of `eval` -/
-
-/-- 10.2, for the answers of `eval`: the asked keys are open keys, a value asks for nothing, and the
-keys of a veto for missing data are open. -/
-theorem EvalAnswer.keys (h : EvalAnswer p limits request answer) {e : Entry}
+/-- 10.2, for the answers of accepted requests: the asked keys are open keys, a value asks for
+nothing, and the keys of a veto for missing data are open. -/
+theorem AnswerOf.keys (h : AnswerOf p limits request answer) {e : Entry}
     (he : e ∈ answer.entries.val) :
     (reading e.analysis).askedKeys ⊆ (reading e.analysis).openKeys ∧
     (∀ v, (reading e.analysis).outcome = .value v → (reading e.analysis).askedKeys = ∅) ∧
     ∀ K, (reading e.analysis).outcome = .veto (.missing K) → K ⊆ (reading e.analysis).openKeys :=
   ⟨asked_open h.isAnswer he, fun _ => value_asks h.isAnswer he, fun _ => missing_open h.isAnswer he⟩
 
-/-- 10.2, for the answers of `eval`: every open key is of a required parameter that nothing binds
-and the request does not provide. -/
-theorem EvalAnswer.open_required (h : EvalAnswer p limits request answer) {e : Entry}
+/-- 10.2, for the answers of accepted requests: every open key is of a required parameter that
+nothing binds and the request does not provide. -/
+theorem AnswerOf.open_required (h : AnswerOf p limits request answer) {e : Entry}
     (he : e ∈ answer.entries.val) (hg : NotGiven p e.place) :
     ∀ k ∈ (reading e.analysis).openKeys, RequiredKey p request answer k :=
   Proofs.open_required h.isAnswer h.premises h.holds he hg
 
 /-- The same, for the results of the root. -/
-theorem EvalAnswer.results_open (h : EvalAnswer p limits request answer) {n : Usize}
+theorem AnswerOf.results_open (h : AnswerOf p limits request answer) {n : Usize}
     (hn : n ∈ answer.outlets.val) {e : Entry} (he : answer.entries.val[n.val]? = some e) :
     ∀ k ∈ (reading e.analysis).openKeys, RequiredKey p request answer k :=
   h.open_required (List.mem_of_getElem? he) (outlet_noGiven h.isAnswer h.premises hn he)

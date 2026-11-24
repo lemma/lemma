@@ -48,7 +48,7 @@ theorem PlaceOwned.fits {pl : Place} (h : PlaceOwned p answer pl v) {T : Ty}
   exact (h n b hn hb).lead (.fits hbf)
 
 /-- 7.8: what a parameter is before its predicates. -/
-theorem raw_owned (h : EvalAnswer p limits request answer)
+theorem raw_owned (h : AnswerOf p limits request answer)
     (hp : ∀ site, failing p site = none) {place : Place} {f : Frame} {d x : Usize}
     {definition : Definition} {parameter : Parameter}
     (hf : answer.frames.val[place.frame.val]? = some f)
@@ -130,7 +130,7 @@ theorem raw_owned (h : EvalAnswer p limits request answer)
     · cases harg
 
 /-- 7.8: a parameter. -/
-theorem parameter_owned (h : EvalAnswer p limits request answer)
+theorem parameter_owned (h : AnswerOf p limits request answer)
     (hp : ∀ site, failing p site = none) {place : Place} {f : Frame} {node : Node} {x : Usize}
     (hn : p.terms.val[place.term.val]? = some node)
     (hf : answer.frames.val[place.frame.val]? = some f) (hs : f.scope = node.scope)
@@ -290,7 +290,7 @@ theorem instanceOf_some {a : Reading} {w : Usize} (h : instanceOf a = some w) :
   · cases h
 
 /-- A term that spells the path of an owner, and is an instance. -/
-theorem owner_path (h : EvalAnswer p limits request answer) {φ e w : Usize}
+theorem owner_path (h : AnswerOf p limits request answer) {φ e w : Usize}
     (hs : OwnerSpells p e path)
     (hw : instanceOf (analysisAt answer.entries.val ⟨φ, e⟩) = some w) :
     PathAt p answer φ path w :=
@@ -302,7 +302,7 @@ theorem scaled_value {d family owner : Usize} {units : List Usize} {f : (Usize �
   exact ⟨_, hv⟩
 
 /-- A head that is no instance has no value that an owner is needed for. -/
-theorem no_instance (h : EvalAnswer p limits request answer) {φ e : Usize}
+theorem no_instance (h : AnswerOf p limits request answer) {φ e : Usize}
     (hs : OwnerSpells p e path) (hn : instanceOf (analysisAt answer.entries.val ⟨φ, e⟩) = none) :
     (analysisAt answer.entries.val ⟨φ, e⟩).outcome ≠ .value v := by
   intro hv
@@ -320,7 +320,7 @@ theorem no_instance (h : EvalAnswer p limits request answer) {φ e : Usize}
   | list hl' => exact hl' hl
 
 /-- 7.8: the request value of a parameter. -/
-theorem given_owned (h : EvalAnswer p limits request answer)
+theorem given_owned (h : AnswerOf p limits request answer)
     (hp : ∀ site, failing p site = none) {place : Place} {f : Frame} {node : Node} {x : Usize}
     (hn : p.terms.val[place.term.val]? = some node)
     (hf : answer.frames.val[place.frame.val]? = some f) (hs : f.scope = node.scope)
@@ -385,7 +385,7 @@ theorem given_owned (h : EvalAnswer p limits request answer)
 /-! ## Fresh measures -/
 
 /-- 7.11: a measure literal. -/
-theorem quantity_owned (h : EvalAnswer p limits request answer) {place : Place} {node : Node}
+theorem quantity_owned (h : AnswerOf p limits request answer) {place : Place} {node : Node}
     {q : Quantity} (ht : node.term = .Quantity q) (hty : Typed p node) {a : Reading}
     {reads : List (Place × Bool)}
     (hr : Rule p request answer.frames.val (analysisAt answer.entries.val) place a reads node.term)
@@ -434,7 +434,7 @@ theorem forall₂_at {β γ : Type} {R : β → γ → Prop} {l : List β} {l' :
   exact h.get (i := j) (by omega) hlt
 
 /-- 7.11: a primitive whose result is a measure. -/
-theorem sized_owned (h : EvalAnswer p limits request answer) {place : Place} {node : Node}
+theorem sized_owned (h : AnswerOf p limits request answer) {place : Place} {node : Node}
     {op : Operator} {es : alloc.vec.Vec Usize} {sizing : Sizing}
     (ht : node.term = .Sized op es sizing) (hty : Typed p node) {a : Reading}
     {reads : List (Place × Bool)}

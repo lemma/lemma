@@ -106,7 +106,7 @@ theorem end_origin {x : EndType} (h : originOf (.Range x) = some (.By path)) :
   exact h
 
 /-- 7.4, 7.10, 7.12: a primitive. -/
-theorem primitive_owned (h : EvalAnswer p limits request answer) {place : Place} {node : Node}
+theorem primitive_owned (h : AnswerOf p limits request answer) {place : Place} {node : Node}
     {op : Operator} {es : alloc.vec.Vec Usize} (ht : node.term = .Primitive op es)
     (hty : Typed p node) {a : Reading} {reads : List (Place × Bool)}
     (hr : Rule p request answer.frames.val (analysisAt answer.entries.val) place a reads node.term)
@@ -259,7 +259,7 @@ theorem elements_element {frames : List Frame} {ks : List Usize} {place : Place}
   exact ⟨j, _, h.2 j k _ (by rw [List.getElem?_eq_getElem hi, hki]) (List.getElem?_eq_getElem hlt)⟩
 
 /-- 7.10: a list operator. -/
-theorem each_owned (h : EvalAnswer p limits request answer)
+theorem each_owned (h : AnswerOf p limits request answer)
     (hp : ∀ site, failing p site = none) {place : Place} {f : Frame} {node : Node} {each : Each}
     (hn : p.terms.val[place.term.val]? = some node)
     (hf : answer.frames.val[place.frame.val]? = some f) (hs : f.scope = node.scope)
@@ -370,7 +370,7 @@ theorem each_owned (h : EvalAnswer p limits request answer)
     exact hno _ (by rw [hv, ← hwv, hxs])
 
 /-- 7.10: the first or the last element of a list. -/
-theorem end_owned (h : EvalAnswer p limits request answer) {place : Place} {node : Node}
+theorem end_owned (h : AnswerOf p limits request answer) {place : Place} {node : Node}
     {last : Bool} {e : Usize} (ht : node.term = .End last e) (hty : Typed p node) {a : Reading}
     {reads : List (Place × Bool)}
     (hr : Rule p request answer.frames.val (analysisAt answer.entries.val) place a reads node.term)

@@ -250,13 +250,8 @@ theorem choose_value {ps : List (Place × Place)} {d : Option Place} {w : Bool}
 
 /-! ## Values and frames -/
 
-theorem EvalAnswer.framesOk (h : EvalAnswer p limits request answer) :
-    FramesOk p request answer.frames.val := by
-  obtain ⟨plan, owners, t, outlets, rfl, -, -, hok, rfl⟩ := h.table
-  exact hok.made
-
 /-- The value of a place has the type of its term. -/
-theorem EvalAnswer.value_typed (h : EvalAnswer p limits request answer) {pl : Place}
+theorem AnswerOf.value_typed (h : AnswerOf p limits request answer) {pl : Place}
     (hv : (analysisAt answer.entries.val pl).outcome = .value v) {node : Node}
     (hn : p.terms.val[pl.term.val]? = some node) :
     ∃ key w, val w = v ∧ ValueIs p answer.frames.val key w node.ty := by
@@ -377,7 +372,7 @@ theorem read_owned (hp : ∀ site, failing p site = none) {place : Place} {f : F
   exact hw.same_instance h1 hf h2.symm (hroot b hb) w
 
 /-- 7.9: a projection. -/
-theorem project_owned (h : EvalAnswer p limits request answer)
+theorem project_owned (h : AnswerOf p limits request answer)
     (hp : ∀ site, failing p site = none) {place : Place} {node : Node} {e label : Usize}
     {ds : alloc.vec.Vec Usize} (ht : node.term = .Project e label ds) (hty : Typed p node)
     {a : Reading} {reads : List (Place × Bool)}

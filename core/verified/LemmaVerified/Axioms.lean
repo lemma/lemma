@@ -100,6 +100,7 @@ open Lemma
 #print axioms Proofs.AnswerOf.owned_by
 #print axioms Proofs.AnswerOf.element_owned_by
 #print axioms Proofs.AnswerOf.place_element_owned_by
+#print axioms Proofs.AnswerOf.owner_declares
 #print axioms Proofs.AnswerOf.keep_owner
 #print axioms Proofs.AnswerOf.quantity_scales
 #print axioms Proofs.AnswerOf.magnitude_scales

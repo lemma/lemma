@@ -122,22 +122,16 @@ theorem conclude_spec (h : At plan request owners pending t place frame node sco
     obtain ⟨rfl, rfl⟩ := hwalk'
     have hpart : ∀ a ∈ es.val, a ∈ parts node.term := fun a ha => by rw [hterm, hparts]; exact ha
     have hnone : ∀ family e m, sizing = .Fresh family e → IsMeasure node.ty m →
-        OwnerIs plan.program t.frames.val m.family none m.owned := by
+        OwnerIs plan.program t.frames.val m none := by
       intro family e m hs hm
       obtain rfl := hfresh family e hs
       obtain ⟨m', hm', hT⟩ := hty
       obtain rfl : m' = m := by simpa using hm'.2.symm.trans hm.2
       rw [hs] at hT
-      have horigin : ∀ o, OriginOf plan.program none o →
-          OwnerIs plan.program t.frames.val m'.family none o := by
-        rintro o (rfl | rfl)
-        · rfl
-        · exact fun w hw => by simp at hw
       rcases MadeTyped.cases hT.2 with (⟨ho, -⟩ | ⟨-, -, ho⟩) | ⟨-, -, ho⟩
-      · rw [ho]
-        exact fun w hw => by simp at hw
-      · exact horigin _ ho
-      · exact horigin _ ho
+      · exact .unowned (.inr ho)
+      · exact .unowned ho
+      · exact .unowned ho
     have hs := strict_walk_spec h hpart hw hend (.Sized op sizing none)
       (fun vs hvs => apply_sized_spec _ hty none hnone vs hvs) fun α _ => by
         rw [hterm]
@@ -420,12 +414,12 @@ theorem lift_within {p : Program} {e : Usize} {definition : Definition} {T T' : 
     obtain ⟨hl, m', hm', hu, ho⟩ := h
     refine ⟨hl, ?_, fun d hd => by rw [hm'] at hd; cases hd⟩
     rw [hm, hm']
-    exact .measure hu.1 (howned _ _ ho)
+    exact .measure hu (howned _ _ ho)
   · next m hm =>
     obtain ⟨hl, m', hm', hu, ho⟩ := h
     refine ⟨hl, ?_, fun d hd => by rw [hm'] at hd; cases hd⟩
     rw [hm, hm']
-    exact .range hu.1 (howned _ _ ho)
+    exact .range hu (howned _ _ ho)
   · exact ⟨h.1.1, .fits h.1.2, h.2⟩
 
 /-- The instance frame of the instance of a frame is not deeper. -/

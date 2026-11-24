@@ -995,7 +995,7 @@ theorem ValueOfKind.base {v : Value} {k : Rules.Kind} (h : ValueOfKind v k) :
 theorem ValueIs.measure_of {p : Program} {frames : List Frame} {key : Key} {v : Value} {T : Ty}
     {t : MeasureType} (h : ValueIs p frames key v T) (ht : IsMeasure T t) :
     ∃ m : Measure, v = .Item (.Measure m) ∧ m.family = t.family ∧ Exact m.magnitude ∧
-      OwnerIs p frames t.family m.owner t.owned := by
+      OwnerIs p frames t m.owner := by
   obtain ⟨hl, hb⟩ := ht
   cases h with
   | item _ h =>
@@ -1008,7 +1008,7 @@ theorem ValueIs.measure_of {p : Program} {frames : List Frame} {key : Key} {v : 
 /-- A measure is of every measure type of its family and with its owner. -/
 theorem measure_valueIs {p : Program} {frames : List Frame} {key : Key} {m : Measure} {T : Ty}
     {t : MeasureType} (ht : IsMeasure T t) (hf : m.family = t.family) (hx : Exact m.magnitude)
-    (ho : OwnerIs p frames t.family m.owner t.owned) :
+    (ho : OwnerIs p frames t m.owner) :
     ValueIs p frames key (.Item (.Measure m)) T :=
   .item ht.1 (by rw [ht.2]; exact .measure hf hx ho)
 

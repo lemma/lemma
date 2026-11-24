@@ -183,7 +183,7 @@ theorem read_value_spec
     (hs : Shape plan.program said.value parameter.declared)
     (hoff : Calendar.ValidOffset said.offset.val) (sized : measures.Sized)
     (hm : ∀ m, measureOf parameter.declared = some m →
-      m.family = sized.family ∧ OwnerIs plan.program t.frames.val m.family sized.owner m.owned)
+      m.family = sized.family ∧ OwnerIs plan.program t.frames.val m sized.owner)
     (hu : ∀ u ∈ givenUnits said.value, IsLiteralUnit plan.program sized.family u)
     (hrule : (∀ ns, said.value ≠ .Rows ns) → ∀ α,
       Rule plan.program request t.frames.val α place (constant (givenOut ⟨sized.family, sized.owner,
@@ -288,10 +288,7 @@ theorem read_measures_spec
   refine read_value_spec h ht hv hs hoff _ (fun m' hm' => ?_) (fun u hu => ?_) fun hrows α => ?_
   · rw [hm] at hm'
     obtain rfl := Option.some.inj hm'
-    refine ⟨rfl, ?_⟩
-    rcases horigin with hq | hq
-    · rw [hq]; rfl
-    · rw [hq]; exact fun w hw => by simp at hw
+    exact ⟨rfl, .unowned horigin⟩
   · rcases (shape_units hs hm u hu).2.2 with ⟨path, hp⟩ | hl
     · rw [hp] at horigin
       simp at horigin
@@ -451,8 +448,8 @@ theorem read_sized_spec
       · rw [baseMeasure_base, hm] at hb
         rw [Option.some.inj hb]
       · rw [baseMeasure_base, hm] at hb
-        rw [← Option.some.inj hb, hpath]
-        exact hown _ (path_owns h.formed hm hpath hd')
+        rw [← Option.some.inj hb]
+        exact hown m hpath (path_declarer h.formed hm hpath hd')
       · simp only [deref_val, hunits]
         exact scaleRead_dynamic hu (hexists u hu)
     · intro α hag a reads har

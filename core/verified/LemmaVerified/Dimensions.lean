@@ -229,7 +229,7 @@ theorem sized_family {op : Operator} {es : List Usize} {sizing : Sizing} {T : Ty
     exact hG.trans ha
   cases sizing with
   | Keep j =>
-    obtain ⟨-, -, ⟨-, hall⟩ | ⟨a, b, -, ⟨-, hs, -⟩ | ⟨-, rfl, -⟩⟩⟩ := ht
+    obtain ⟨-, -, ⟨-, -, hall⟩ | ⟨a, b, -, ⟨-, hs, -⟩ | ⟨-, rfl, -⟩⟩⟩ := ht
     · intro e he
       obtain ⟨node, a, hn, ha, hu, -⟩ := hall e he
       exact ⟨node, a, hn, ha, hu.1⟩
@@ -465,10 +465,11 @@ theorem EvalAnswer.one_family (h : EvalAnswer p limits request answer) {e : Entr
           exact ⟨0#usize, fun x hx hxb v hv G hG =>
             (h.kind_family hx hv hG (hxb ▸ hop.2)).elim⟩
         | Loose family =>
-          obtain ⟨m, -, -, -, hb⟩ := hop
-          refine ⟨m.family, fun x hx hxb v hv G hG => ?_⟩
-          obtain ⟨a, ha, hG⟩ := h.measure_family hx hv hG (hxb ▸ hb)
-          exact hG.trans ha.1
+          obtain ⟨m, -, -, ⟨-, hb⟩ | ⟨-, hb⟩⟩ := hop <;>
+            refine ⟨m.family, fun x hx hxb v hv G hG => ?_⟩ <;>
+            obtain ⟨a, ha, hG⟩ := h.measure_family hx hv hG (hxb ▸ hb)
+          · exact hG.trans ha.1
+          · exact hG.trans ha.1.1
         | Owned family o =>
           obtain ⟨m, -, -, -, hb⟩ := hop
           refine ⟨m.family, fun x hx hxb v hv G hG => ?_⟩

@@ -342,9 +342,8 @@ theorem each_owned (h : EvalAnswer p limits request answer)
       cases total with
       | Amount kind => exact (origin_kind hop.1 ho).elim
       | Loose family =>
-        obtain ⟨m, ⟨-, hb⟩, -, hso, -⟩ := hop
-        rw [hb] at ho
-        simp [originOf, hso] at ho
+        obtain ⟨m, ⟨-, hb⟩, -, ⟨hso, -⟩ | ⟨hso, -⟩⟩ := hop <;> rw [hb] at ho <;>
+          simp [originOf, hso] at ho
       | Owned family e =>
         obtain ⟨m, ⟨-, hb⟩, -, ⟨path', hpath, hspell⟩, -⟩ := hop
         rw [hb] at ho

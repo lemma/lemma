@@ -98,7 +98,7 @@ theorem rule_owned (h : EvalAnswer p limits request answer) (hp : ∀ site, fail
   | Junction β es => simp only [Typed, ht] at hty; exact (kind_measure hty.1 ho).elim
   | Probe a => simp only [Typed, ht] at hty; exact (kind_measure hty.1 ho).elim
   | Magnitude q => simp only [Typed, ht] at hty; exact (kind_measure hty.1 ho).elim
-  | Text t => simp only [Typed, ht] at hty; exact (kind_measure hty ho).elim
+  | Text t => simp only [Typed, ht] at hty; exact (kind_measure hty.1 ho).elim
   | Date d => simp only [Typed, ht] at hty; exact (kind_measure hty.1 ho).elim
   | Time t => simp only [Typed, ht] at hty; exact (kind_measure hty.1 ho).elim
   | Instant => simp only [Typed, ht] at hty; exact (kind_measure hty ho).elim
@@ -275,8 +275,8 @@ theorem EvalAnswer.keep_owner (h : EvalAnswer p limits request answer) {e : Entr
   -- the type of the operand
   obtain ⟨n, b, hna, hnb, hob⟩ : ∃ n b, p.terms.val[a.val]? = some n ∧ IsMeasure n.ty b ∧
       (b.owned = .None ∨ OwnedFits b.owned m.owned) := by
-    rcases hcase with ⟨-, hall⟩ | ⟨c, d, hes, ⟨hj0, -, hnum⟩ | ⟨hj1, -, hnum⟩⟩
-    · obtain ⟨n, b, h1, h2, -, h3⟩ := hall a ha
+    rcases hcase with ⟨-, -, hall⟩ | ⟨c, d, hes, ⟨hj0, -, hnum⟩ | ⟨hj1, -, hnum⟩⟩
+    · obtain ⟨n, b, h1, h2, -, h3, -⟩ := hall a ha
       exact ⟨n, b, h1, h2, h3⟩
     · rw [hes] at ha hj
       simp only [List.mem_cons, List.not_mem_nil, or_false] at ha

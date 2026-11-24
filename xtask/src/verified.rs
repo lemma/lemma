@@ -245,8 +245,8 @@ mod tests {
         assert!(check_lean_output(&ours)
             .unwrap_err()
             .contains("warnings are errors"));
-        let core = format!("warning: ../lean/LemmaCore/Basic.lean:1:0: unused\n{AXIOMS_OK}");
-        assert!(check_lean_output(&core).is_err());
+        let other = format!("warning: Aeneas/Basic.lean:1:0: unused\n{AXIOMS_OK}");
+        assert!(check_lean_output(&other).is_err());
     }
 
     #[test]

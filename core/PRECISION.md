@@ -1,6 +1,6 @@
 # Plan: deterministic approximate arithmetic
 
-Status: steps 1 to 4 and 6 done (`CORE.md` 8.1, `core/src/approx.rs`); step 5 (Lean) open. Scope: `core/` only. `engine/` is not touched: it is deleted once the specifications are complete.
+Status: done. The functions are defined in `CORE.md` 8.3, implemented in `core/src/approximate.rs`, `enclosures.rs` and `roots.rs`, and proven in `core/verified/LemmaVerified/Approximat*.lean` (`VERIFIED.md`). What follows is the plan as it was, for the core before that. Scope: `core/` only. `engine/` is not touched: it is deleted once the specifications are complete.
 
 ## Requirements
 

@@ -34,6 +34,7 @@ The Rust is the only implementation. There is no evaluator, checker or other mod
 | `plan` | For a program and limits: the execution plan with its step bound, or every rejection. A term is not reported when one of its parts is. |
 | `intake` | For a plan and a request: accepted, or why the request is not well formed or not within the limits |
 | `eval` | For a plan and an accepted request: the answer of every result |
+| `change_points` | For a plan, an accepted request and a date: the segments of the period in which nothing changes, or why there are none |
 
 The answer has its final shape from the first slice: value or veto with its reason, open keys, asked keys, and the explanation. The explanation lists each place once, with links to what it read. Adding these later would change every law.
 
@@ -69,7 +70,7 @@ Stated with the slice that first makes sense of them, extended with every slice,
 9. Exact arithmetic is exact. An approximate function gives the exact value when it is rational, otherwise the nearest multiple of `10^-28`, or vetoes when 128 decimal places do not decide it.
 10. Between two change points, results do not change.
 
-Determinism needs no theorem: the generated functions are functions.
+Determinism: two answers for one request agree on every place they share, however they number their frames.
 
 ## Steps
 
@@ -80,8 +81,9 @@ Determinism needs no theorem: the generated functions are functions.
 | 3 | Skeleton of slice 1, and its first translation | Done |
 | 4 | Laws of slice 1 (`core/verified/LemmaVerified/Rules.lean`) | Done |
 | 5 | Implement and prove slice 1 | Done |
-| 6 | Slices 2 to 8, each as steps 2 to 5 | Slices 2 to 7 done. Slice 8 started: its theorem (change points) is proven of the rules, its functions are written |
-| 7 | The theorems over the whole | 1, 2, 3 and 9 are laws of the slices. Proven of every answer: 5, 7 and 10. Started: 6 |
+| 6 | Slices 2 to 8, each as steps 2 to 5 | Done |
+| 7 | The theorems over the whole | Done (`core/VERIFIED.md` names them) |
+| 8 | Audit of the statements against `CORE.md`, and its fixes | Done |
 
 The front end (parser, elaborator, reading of requests and presentation of responses) and the deletion of `engine/` come after this plan, in a plan of their own.
 
@@ -98,10 +100,11 @@ The front end (parser, elaborator, reading of requests and presentation of respo
 
 ## Decided
 
-- The new code lives in `core/src`, which starts empty; the laws in `core/verified`. The old `core/src`, `compare/`, and the hand-written evaluator with its statements in `core/lean` are deleted. What is left of `core/lean` (`Typing.lean`, `Basic.lean`) is restated on generated types as slices reach it, and removed then. There are no size limits.
+- The new code lives in `core/src`, which starts empty; the laws in `core/verified`. The old `core/src`, `compare/`, and the hand-written evaluator with its statements in `core/lean` are deleted. `core/lean` is removed: what was left of it is restated on the generated types. There are no size limits.
 - `SUGAR.md`, its open findings and the row lowering wait for the front end. So does algebraic simplification: front end, proven separately, on data and across rules, with every domain check, veto and data dependency kept.
 - Precision: exact rationals with the limit of 32,768 bits; 28 decimal places for approximate functions. `text_length` counts Unicode code points.
 - Versions and types: `../lemma-wt/version-design.md`.
+- Step limit: a limit of the host, passed to planning. Measured on a release build: about 2 million steps a second and about 600 bytes a step, linear in the steps (chains of primitives, and nested list operators to 12 million steps). 1,000,000 steps is then about half a second and 600 MB, and is the number recommended; the greatest is 1,073,741,823.
 
 ## Risks
 
@@ -120,13 +123,16 @@ Trusted without proof: Charon, Aeneas, the Rust compiler and Lean's kernel. Runn
 How `core` represents the IR, beyond what `CORE.md` says. Kept current while the slices are built.
 
 - **Checked format.** The front end writes every annotation; planning only checks. A term has one type: `veto`, `choose`, a projection and a list literal carry theirs. Where a rule needs a type `T`, a term of a type `T' ≼ T` serves, at the places the rules name; nothing is joined.
-- **Types are flat.** A type is a list depth and a base (boolean, a scalar, a measure, a range, an instance of a sorted set of definitions), so nothing recurses over types.
+- **Types are flat.** A type is a greatest list length, or none, and a base (boolean, a scalar, a measure, a range, an instance of a sorted set of definitions, a row of the own definition), so nothing recurses over types. An element of a list is not a list.
 - **Scopes.** Every term has a scope: the root binding terms, a definition, the provider terms of a definition, the predicates of a parameter, the body of a list operator. The parts of a term have its scope, except the body of a list operator.
-- **Ranks are given.** Every term has a rank, every implicit one too. Planning checks that each term only reads terms of lower rank: parts, the field a read names, the field of every definition of a projection, the argument terms of a parameter (checked at the application), default and predicates, the binding terms of an implicit (checked where it is bound). Places on the stack have descending ranks, so no place is begun twice.
+- **Levels are given.** Every term has a rank and a layer, every implicit and every dynamic unit a rank, every parameter the rank of its value. A part is below its term by rank, then layer; what is read in another instance has a lower rank, but for recursion over rows (a row is a later instance) and the pass-through of an implicit (the instance is less deep among providers; a frame carries its depth). So the key (rank, depth, instance, layer) descends along the stack, and no place is begun twice.
 - **Definitions are ordered.** An application is of a definition listed before the one it is in; that is the height.
 - **One root.** A program names its root definition, so a plan is for one.
 - **Fields.** The fields of a definition are its parameters, then its results. A parameter has a term of its own, `Parameter(x)`, in its definition's scope: its place is the parameter's place. `Read(l)` in any scope reads the place of field `l` in the instance's frame; a projection reads its operand and then that.
-- **Frames.** The answer lists the frames. A frame has a scope, its instance's frame, its implicit bindings (one per implicit: root, or a place), how it was made, and where its places start among the slots. Frame 0 is the root's provider frame, frame 1 the root instance.
+- **Frames.** The answer lists the frames. A frame has a scope, its instance's frame, its implicit bindings (one per implicit: root, or a place), how it was made, its element bindings, its depth, and where its places start among the slots. Frame 0 is that of the root binding terms, frames 1 and 2 are those of the root instance (its providers', its own).
+- **Request values are places.** A parameter has a place for its request value, which only the parameter reads. It reads its owner once, and each dynamic scale that the value names once.
+- **Measures.** Values are base magnitudes with an owner, a frame. Paths in types are roots and labels; the terms that spell them are annotations.
+- **Literal arguments** are terms of the applied definition.
 - **Applications are named once.** A definition lists its application terms, and the name of an application is its index there. So a request is a tree: a node per instance, with the values of its parameters and a child per application.
 - **Keys are places** of parameters.
 - **Bound.** Frames of a scope are counted from the last definition to the first: the root has one instance, an application makes one per frame of its scope. The bound is the sum over scopes of frames times terms.

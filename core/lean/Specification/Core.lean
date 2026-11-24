@@ -1,8 +1,8 @@
 import Generated.LemmaCore
-import Proofs.CalendarMonths
-import Proofs.Library
+import Specification.Calendar
+import Specification.Library
 
-/-! The rules of `CORE.md` as statements: what they say of the generated types. -/
+/-! The rules of `CORE.md`: what they say of the generated types. -/
 
 open Aeneas Aeneas.Std Result
 
@@ -447,7 +447,7 @@ noncomputable def compareVals : Val → Val → Option Ordering
   | .number a, .number b => some (compare a b)
   | .ratio a, .ratio b => some (compare a b)
   | .measure a _ _, .measure b _ _ => some (compare a b)
-  | .date a, .date b => some (compare (Proofs.Calendar.instant a) (Proofs.Calendar.instant b))
+  | .date a, .date b => some (compare (Calendar.instant a) (Calendar.instant b))
   | .time a, .time b => if a.offset = b.offset then some (compare a.micros.val b.micros.val)
       else none
   | _, _ => none
@@ -480,19 +480,19 @@ noncomputable def dateRangeOut (P : calendar.DateRange → Prop) : Out :=
 
 /-- 8.4: a date moved by microseconds. -/
 structure ShiftedBy (d : calendar.Date) (n : Int) (s : calendar.Date) : Prop where
-  valid : Proofs.Calendar.ValidDate s
-  form : ¬ Proofs.Calendar.IsDay s
-  offset : Proofs.Calendar.offset s = Proofs.Calendar.offset d
-  instant : Proofs.Calendar.instant s = Proofs.Calendar.instant d + n
+  valid : Calendar.ValidDate s
+  form : ¬ Calendar.IsDay s
+  offset : Calendar.offset s = Calendar.offset d
+  instant : Calendar.instant s = Calendar.instant d + n
 
 /-- 8.4: a date moved by months, with the day clamped to the last day of the month. -/
 structure MovedBy (d : calendar.Date) (n : Int) (s : calendar.Date) : Prop where
-  valid : Proofs.Calendar.ValidDate s
-  civil : ∀ c, Proofs.Calendar.IsCivil (Proofs.Calendar.dayOf d) c →
-    Proofs.Calendar.IsCivil (Proofs.Calendar.dayOf s) (c.plusMonths n)
-  form : Proofs.Calendar.IsDay s ↔ Proofs.Calendar.IsDay d
-  offset : Proofs.Calendar.offset s = Proofs.Calendar.offset d
-  time : Proofs.Calendar.timeOf s = Proofs.Calendar.timeOf d
+  valid : Calendar.ValidDate s
+  civil : ∀ c, Calendar.IsCivil (Calendar.dayOf d) c →
+    Calendar.IsCivil (Calendar.dayOf s) (c.plusMonths n)
+  form : Calendar.IsDay s ↔ Calendar.IsDay d
+  offset : Calendar.offset s = Calendar.offset d
+  time : Calendar.timeOf s = Calendar.timeOf d
 
 open Classical in
 /-- `shift_duration`. -/
@@ -508,13 +508,13 @@ noncomputable def shiftCalendar (d : calendar.Date) (q : ℚ) : Out :=
 
 /-- `span_duration`: the seconds from one date to another. -/
 def spanDuration (a b : calendar.Date) : ℚ :=
-  ((Proofs.Calendar.instant b - Proofs.Calendar.instant a : Int) : ℚ) / 1000000
+  ((Calendar.instant b - Calendar.instant a : Int) : ℚ) / 1000000
 
 /-- `span_calendar`: the greatest number of months by which the first date moves to one that is not
 after the second. -/
 def IsSpan (a b : calendar.Date) (n : Int) : Prop :=
-  (∃ s, MovedBy a n s ∧ Proofs.Calendar.instant s ≤ Proofs.Calendar.instant b) ∧
-  ∀ m s, MovedBy a m s → Proofs.Calendar.instant s ≤ Proofs.Calendar.instant b → m ≤ n
+  (∃ s, MovedBy a n s ∧ Calendar.instant s ≤ Calendar.instant b) ∧
+  ∀ m s, MovedBy a m s → Calendar.instant s ≤ Calendar.instant b → m ≤ n
 
 open Classical in
 noncomputable def spanCalendar (a b : calendar.Date) : ℚ :=
@@ -522,7 +522,7 @@ noncomputable def spanCalendar (a b : calendar.Date) : ℚ :=
 
 /-- `to_time`. -/
 def IsTimeOf (d : calendar.Date) (t : calendar.Time) : Prop :=
-  t.micros.val = Proofs.Calendar.timeOf d ∧ t.offset.val = Proofs.Calendar.offset d
+  t.micros.val = Calendar.timeOf d ∧ t.offset.val = Calendar.offset d
 
 open Classical in
 noncomputable def toTime (d : calendar.Date) : Out :=
@@ -531,17 +531,17 @@ noncomputable def toTime (d : calendar.Date) : Out :=
 /-- `calendar_year`, `calendar_month` and `calendar_week`. -/
 noncomputable def calendarOut (op : Operator) (d : calendar.Date) : Option Out :=
   match op with
-  | .CalendarYear => some (dateRangeOut fun x => ∀ c, Proofs.Calendar.IsCivil
-      (Proofs.Calendar.dayOf d) c → Proofs.Calendar.RangeOf x d ⟨c.year, 1, 1⟩ ⟨c.year + 1, 1, 1⟩)
-  | .CalendarMonth => some (dateRangeOut fun x => ∀ c, Proofs.Calendar.IsCivil
-      (Proofs.Calendar.dayOf d) c → Proofs.Calendar.RangeOf x d ⟨c.year, c.month, 1⟩
-        (Proofs.Calendar.CivilDate.plusMonths ⟨c.year, c.month, 1⟩ 1))
+  | .CalendarYear => some (dateRangeOut fun x => ∀ c, Calendar.IsCivil
+      (Calendar.dayOf d) c → Calendar.RangeOf x d ⟨c.year, 1, 1⟩ ⟨c.year + 1, 1, 1⟩)
+  | .CalendarMonth => some (dateRangeOut fun x => ∀ c, Calendar.IsCivil
+      (Calendar.dayOf d) c → Calendar.RangeOf x d ⟨c.year, c.month, 1⟩
+        (Calendar.CivilDate.plusMonths ⟨c.year, c.month, 1⟩ 1))
   | .CalendarWeek => some (dateRangeOut fun x =>
-      Proofs.Calendar.OnMonday x.low (Proofs.Calendar.offset d) ∧
-      Proofs.Calendar.OnMonday x.high (Proofs.Calendar.offset d) ∧
-      Proofs.Calendar.dayOf x.high = Proofs.Calendar.dayOf x.low + 7 ∧
-      Proofs.Calendar.instant x.low ≤ Proofs.Calendar.instant d ∧
-      Proofs.Calendar.instant d < Proofs.Calendar.instant x.high)
+      Calendar.OnMonday x.low (Calendar.offset d) ∧
+      Calendar.OnMonday x.high (Calendar.offset d) ∧
+      Calendar.dayOf x.high = Calendar.dayOf x.low + 7 ∧
+      Calendar.instant x.low ≤ Calendar.instant d ∧
+      Calendar.instant d < Calendar.instant x.high)
   | .ToTime => some (toTime d)
   | _ => none
 
@@ -1930,8 +1930,8 @@ def Typed (p : Program) (node : Node) : Prop :=
       m.family = x.family ∧ UnitOfType p m x.unit
   | .Sized op es sizing => SizedTyped p op es.val sizing node.ty
   | .Text t => kindOfType node.ty = some .Text ∧ IsText t.val
-  | .Date d => kindOfType node.ty = some .Date ∧ Proofs.Calendar.ValidDate d.date
-  | .Time t => kindOfType node.ty = some .Time ∧ Proofs.Calendar.ValidTime t.time
+  | .Date d => kindOfType node.ty = some .Date ∧ Calendar.ValidDate d.date
+  | .Time t => kindOfType node.ty = some .Time ∧ Calendar.ValidTime t.time
   | .Instant => kindOfType node.ty = some .Date
 
 /-! ## The premises of definitions, implicit parameters and the root (5.1, 6.4) -/
@@ -2167,8 +2167,8 @@ structure IsLayout (p : Program) (layout : Layout) : Prop where
 inductive EndShape (p : Program) : GivenEnd → EndType → Prop
   | number {r} : Exact r → EndShape p (.Number r) .Number
   | ratio {r} : Exact r → EndShape p (.Ratio r) .Ratio
-  | date {d} : Proofs.Calendar.ValidDate d.date → EndShape p (.Date d) .Date
-  | time {t} : Proofs.Calendar.ValidTime t.time → EndShape p (.Time t) .Time
+  | date {d} : Calendar.ValidDate d.date → EndShape p (.Date d) .Date
+  | time {t} : Calendar.ValidTime t.time → EndShape p (.Time t) .Time
   | magnitude {r u m} : Exact r → UnitOfType p m u → EndShape p (.Magnitude r u) (.Measure m)
 
 /-- 7.2: a request value that is no list has the shape of a type, but for its lists. -/
@@ -2178,9 +2178,9 @@ inductive ItemShape (p : Program) : GivenItem → Base → Prop
   | ratio {r T} : baseKind T = some .Ratio → Exact r → ItemShape p (.Ratio r) T
   | magnitude {r u m} : Exact r → UnitOfType p m u → ItemShape p (.Magnitude r u) (.Measure m)
   | text {t T} : baseKind T = some .Text → IsText t.val → ItemShape p (.Text t) T
-  | date {d T} : baseKind T = some .Date → Proofs.Calendar.ValidDate d.date →
+  | date {d T} : baseKind T = some .Date → Calendar.ValidDate d.date →
       ItemShape p (.Date d) T
-  | time {t T} : baseKind T = some .Time → Proofs.Calendar.ValidTime t.time →
+  | time {t T} : baseKind T = some .Time → Calendar.ValidTime t.time →
       ItemShape p (.Time t) T
   | range {a b x} : EndShape p a x → EndShape p b x → ItemShape p (.Range a b) (.Range x)
 
@@ -2258,7 +2258,7 @@ def OwnerFits (p : Program) (owner : intake.Owner) : Ref → intake.Owner → Pr
 fit, with no more rows than the limit. The first is of the root binding terms, the second of the
 root instance. -/
 def WellFormed (p : Program) (limits : Limits) (request : Request) : Prop :=
-  Proofs.Calendar.ValidDate request.instant ∧
+  Calendar.ValidDate request.instant ∧
   ∃ owners : List intake.Owner, owners.length = request.parts.val.length ∧
     owners[0]? = some ⟨none, none⟩ ∧ owners[1]? = some ⟨some p.root, none⟩ ∧
     (∀ (n : Nat) part owner, request.parts.val[n]? = some part → owners[n]? = some owner →

@@ -1,5 +1,5 @@
 import Proofs.Analyses
-import Proofs.Library
+import Specification.Library
 import Generated.LemmaCore
 
 /-! Natural numbers (`core/src/naturals.rs`), the exact arithmetic of `CORE.md` 8.2. -/

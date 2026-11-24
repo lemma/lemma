@@ -6,12 +6,9 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs.Approximate
 
-/-! ### The real power -/
+open Specification.Approximate
 
-/-- The real power of `CORE.md` 8.3: for a base below zero the real root, `(-1)^p * |x|^y` with
-`p` the numerator of the exponent in lowest terms. -/
-noncomputable def realPower (x y : ℚ) : ℝ :=
-  if x < 0 then (-1) ^ y.num * |(x : ℝ)| ^ (y : ℝ) else (x : ℝ) ^ (y : ℝ)
+/-! ### The real power -/
 
 theorem realPower_int (x : ℚ) (k : ℤ) : realPower x k = ((x ^ k : ℚ) : ℝ) := by
   unfold realPower

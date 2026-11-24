@@ -1,13 +1,12 @@
-import Proofs.Basic
 import Specification.Core
 
 /-! How the frames of an evaluation are made (`CORE.md` 7.1): each in one way, and once. -/
 
 open Aeneas Aeneas.Std Result
 
-namespace Lemma.Proofs
+namespace Lemma.Specification
 
-open answers programs Specification
+open answers programs
 
 /-- The scope of a frame. -/
 def scopeAt (p : Program) (frame : Frame) : Option Scope := p.scopes.val[frame.scope.val]?
@@ -91,4 +90,4 @@ inductive Formed (p : Program) (frames : List Frame) : Usize → Prop
   | predicate {k place scope v} : IsPredicate frames k place scope v → Formed p frames k
   | element {k place j scope e} : IsElement frames k place j scope e → Formed p frames k
 
-end Lemma.Proofs
+end Lemma.Specification

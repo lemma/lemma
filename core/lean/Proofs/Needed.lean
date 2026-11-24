@@ -1,3 +1,4 @@
+import Specification.Answers
 import Proofs.Answers
 
 /-! Nothing is evaluated that is not needed (`CORE.md` 10.1, 10.2). -/
@@ -22,17 +23,11 @@ theorem eval_needed {plan : Plan} (h1 : planning.plan p limits = ok (.Accepted p
   obtain ⟨a, definition, -, ha, rfl⟩ := this
   exact ha.needed i hi
 
-/-- An entry reaches another by what entries read. -/
-inductive ReadFrom (answer : Answer) : Nat → Nat → Prop
-  | self {i} : ReadFrom answer i i
-  | read {j k i : Nat} {e : Entry} {r : Read} : answer.entries.val[j]? = some e →
-      r ∈ e.reads.val → r.entry.val = k → ReadFrom answer k i → ReadFrom answer j i
-
-theorem ReadFrom.one {i j : Nat} {e : Entry} {r : Read} (he : answer.entries.val[j]? = some e)
+theorem _root_.Lemma.Specification.ReadFrom.one {i j : Nat} {e : Entry} {r : Read} (he : answer.entries.val[j]? = some e)
     (hr : r ∈ e.reads.val) (hi : r.entry.val = i) : ReadFrom answer j i :=
   .read he hr hi .self
 
-theorem ReadFrom.trans {i j k : Nat} (h : ReadFrom answer k j) (h' : ReadFrom answer j i) :
+theorem _root_.Lemma.Specification.ReadFrom.trans {i j k : Nat} (h : ReadFrom answer k j) (h' : ReadFrom answer j i) :
     ReadFrom answer k i := by
   induction h with
   | self => exact h'

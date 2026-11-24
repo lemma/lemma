@@ -22,7 +22,7 @@ theorem holds_extend {p : Program} {frames : List Frame} {v : Val} {pl : Place}
   | field hd hf => exact .field (definitionAt_extend more hd) hf
 
 /-- The frame of an instance that a value of a type is. -/
-theorem ItemIs.instance_frame {p : Program} {frames : List Frame} {i : Nat} {w : Usize} {T : Base}
+theorem _root_.Lemma.Specification.ItemIs.instance_frame {p : Program} {frames : List Frame} {i : Nat} {w : Usize} {T : Base}
     (h : ItemIs p frames i (.Instance w) T) : ∃ frame d, frames[w.val]? = some frame ∧
       scopeAt p frame = some (.Definition d) := by
   cases h with
@@ -75,12 +75,12 @@ def ValueFrames (p : Program) (frames : List Frame) : Value → Prop
   | .List es => ∀ e ∈ es.val, (∀ i, e = .Ready i → ItemFrames p frames i) ∧
       ∀ pl, e = .Place pl → Valid p frames pl
 
-theorem ItemIs.frames {p : Program} {frames : List Frame} {n : Nat} {i : Item} {T : Base}
+theorem _root_.Lemma.Specification.ItemIs.frames {p : Program} {frames : List Frame} {n : Nat} {i : Item} {T : Base}
     (h : ItemIs p frames n i T) : ItemFrames p frames i := by
   rintro w rfl
   exact h.instance_frame
 
-theorem ValueIs.frames {p : Program} {frames : List Frame} {k : Key} {v : Value} {T : Ty}
+theorem _root_.Lemma.Specification.ValueIs.frames {p : Program} {frames : List Frame} {k : Key} {v : Value} {T : Ty}
     (h : ValueIs p frames k v T) : ValueFrames p frames v := by
   cases h with
   | item _ h => exact h.frames

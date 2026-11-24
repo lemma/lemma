@@ -1,5 +1,5 @@
-//! The Lemma IR (`core/CORE.md`), in Rust that Charon and Aeneas translate to Lean. The laws
-//! it satisfies are in `core/lean` (`plan-core.md`).
+//! The Lemma IR (`core/CORE.md`), in Rust that Charon and Aeneas translate to Lean. What
+//! it satisfies is in `core/lean/Specification` (`plan-core.md`).
 
 pub mod analyses;
 pub mod answers;

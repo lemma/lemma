@@ -1,3 +1,4 @@
+import Specification.Explanation
 import Specification.Core
 
 /-! Theorem 7: the explanation is what evaluation demanded. The outcome of a place, and the list of
@@ -7,15 +8,7 @@ open Aeneas Aeneas.Std Result
 
 namespace Lemma.Proofs.Explanation
 
-open answers programs planning Specification
-
-/-- A scope and an origin have at most one frame. -/
-def Once (frames : List Frame) : Prop := ∀ (i j : Nat) f g, frames[i]? = some f →
-  frames[j]? = some g → f.scope = g.scope → f.origin = g.origin → i = j
-
-/-- The lists of analyses have no more elements than a list of a program can have. -/
-def ListsWithin (α : Analyses) : Prop :=
-  ∀ pl es, (α pl).outcome = .value (.list es) → es.length ≤ Usize.max
+open answers programs planning Specification Specification.Explanation
 
 /-- The outcomes of the demanded reads are the same. -/
 def Agree (α β : Analyses) (reads : List (Place × Bool)) : Prop :=
@@ -896,16 +889,7 @@ end
 
 /-! ## Answers -/
 
-/-- An entry that another demands. -/
-def Demands (answer : Answer) (i j : Nat) : Prop :=
-  ∃ e, answer.entries.val[i]? = some e ∧ ∃ r ∈ e.reads.val, r.demanded = true ∧ r.entry.val = j
-
-/-- The explanation of an entry: what is demanded by it, and by what it demands. -/
-inductive Demanded (answer : Answer) (i : Nat) : Nat → Prop
-  | self : Demanded answer i i
-  | step {j k} : Demanded answer i j → Demands answer j k → Demanded answer i k
-
-theorem Demanded.head {answer : Answer} {i j k : Nat} (h : Demands answer i j)
+theorem _root_.Lemma.Specification.Explanation.Demanded.head {answer : Answer} {i j k : Nat} (h : Demands answer i j)
     (hk : Demanded answer j k) : Demanded answer i k := by
   induction hk with
   | self => exact .step .self h
@@ -944,12 +928,6 @@ theorem listsWithin_entries (entries : List Entry) : ListsWithin (analysisAt ent
         rw [← h, List.length_map]
         exact l.property
   · simp [fixed] at h
-
-/-- What the rules give for the explanation of an entry, from any analyses. -/
-def Explains (p : Program) (request : Request) (answer : Answer) (β : Analyses) (i : Nat) : Prop :=
-  ∀ j e node, Demanded answer i j → answer.entries.val[j]? = some e →
-    p.terms.val[e.place.term.val]? = some node →
-    ∃ reads, Rule p request answer.frames.val β e.place (β e.place) reads node.term
 
 /-- Theorem 7: the outcome of an entry, and what it demands, are determined by its explanation.
 Analyses that are by the rules at the places of the explanation give the outcome of the entry,

@@ -11,12 +11,6 @@ open answers programs Specification
 
 /-! ## Values owned by the instance of a path -/
 
-/-- The value is a measure with the owner, or a range with an end that is one. -/
-inductive HasOwner : Val → Option Usize → Prop
-  | measure {q F owner} : HasOwner (.measure q F owner) owner
-  | lower {a b owner} : HasOwner a owner → HasOwner (.range a b) owner
-  | upper {a b owner} : HasOwner b owner → HasOwner (.range a b) owner
-
 /-- The measures of the value are owned by the instance that the path denotes in the frame. -/
 def Owns (p : Program) (answer : Answer) (φ : Usize) (path : Path) (v : Val) : Prop :=
   ∀ owner, HasOwner v owner → ∃ w, owner = some w ∧ PathAt p answer φ path w

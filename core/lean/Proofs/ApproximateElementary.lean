@@ -8,6 +8,8 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs.Approximate
 
+open Specification.Approximate
+
 /-! ### Square roots -/
 
 /-- The rounding of a square root from the integer part of one. -/

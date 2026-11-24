@@ -1,3 +1,4 @@
+import Specification.Sources
 import Proofs.Answers
 
 /-! Theorem 4 of `CORE.md` 12: the keys of a veto for missing data are of required parameters that
@@ -8,10 +9,6 @@ open Aeneas Aeneas.Std Result
 namespace Lemma.Proofs
 
 open answers programs planning Specification
-
-/-- The place is not that of a request value. -/
-def NotGiven (p : Program) (q : Place) : Prop :=
-  ∀ node x, p.terms.val[q.term.val]? = some node → node.term ≠ .Given x
 
 theorem scope_noGiven {p : Program} {e scope : Usize} (h : HasScope p e scope) (k : Usize) :
     NotGiven p ⟨k, e⟩ := by
@@ -136,7 +133,7 @@ theorem bind_noGiven {providers : List Provider} {scope k : Usize} {outer : List
       exact h ▸ scope_noGiven (hs.1 b' hb').1 k
 
 /-- The places that bind implicit parameters are of providers. -/
-theorem Good.bindings_noGiven (h : Good p request answer)
+theorem _root_.Lemma.Specification.Good.bindings_noGiven (h : Good p request answer)
     (hp : ∀ site, failing p site = none) {i : Nat} {f : Frame} {g : Nat} {pl : Place}
     (hi : answer.frames.val[i]? = some f) (hg : f.implicits.val[g]? = some (.Place pl)) :
     NotGiven p pl := by
@@ -581,15 +578,6 @@ end
 
 /-! ## The keys -/
 
-/-- The key is of a required parameter that nothing binds and the request does not provide. -/
-def RequiredKey (p : Program) (request : Request) (answer : Answer) (k : Place) : Prop :=
-  ∃ frame definition, ∃ x : Usize, ∃ parameter,
-    answer.frames.val[k.frame.val]? = some frame ∧
-    definitionAt p answer.frames.val k.frame = some definition ∧
-    definition.parameters.val[x.val]? = some parameter ∧ k.term = parameter.term ∧
-    provided request frame x = none ∧ argumentPlace p frame k.frame x = none ∧
-    parameter.default = none ∧ parameter.declared.list = none
-
 section
 
 variable {p : Program} {limits : Limits} {request : Request} {answer : Answer}
@@ -612,7 +600,7 @@ def SiteKey (p : Program) (request : Request) (answer : Answer) (q k : Place) : 
     Provenance.MissingSite p request answer.frames.val q (reading e.analysis) k node.term
 
 /-- A place that is not of a request value has no missing key of its own. -/
-theorem NotGiven.no_site {q k : Place} (hg : NotGiven p q) : ¬ SiteKey p request answer q k := by
+theorem _root_.Lemma.Specification.NotGiven.no_site {q k : Place} (hg : NotGiven p q) : ¬ SiteKey p request answer q k := by
   rintro ⟨e, -, node, -, hn, x, frame, definition, parameter, ht, -⟩
   exact hg node x hn ht
 

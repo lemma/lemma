@@ -1,3 +1,4 @@
+import Specification.Approximations
 import Proofs.ApproximateAngles
 import Proofs.Irrational
 
@@ -7,18 +8,9 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs.Approximate
 
+open Specification.Approximate
+
 /-! ### The promise -/
-
-/-- The multiple of `10^-28` nearest to a real number (`CORE.md` 8.3). -/
-noncomputable def Rounded (f : ℝ) : ℚ := (round (f * 10 ^ 28) : ℚ) / 10 ^ 28
-
-/-- How near a value is to the middle of two multiples of `10^-28`, in such multiples, when it is
-not decided which is the nearest. -/
-@[irreducible] noncomputable def halfWidth : ℝ := 1 / 10 ^ 96
-
-/-- A real number so near to the middle of two multiples of `10^-28` that 124 decimal places do
-not tell which is the nearest. -/
-def NearHalf (f : ℝ) : Prop := ∃ m : ℤ, |f * 10 ^ 28 - (m + 1 / 2)| < halfWidth
 
 /-- The result of an approximate function with a real value, within its domain (`CORE.md` 8.3):
 the value itself when it is rational, the nearest multiple of `10^-28` when it is not, that this

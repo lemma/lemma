@@ -79,7 +79,7 @@ Determinism: two answers for one request agree on every place they share, howeve
 | 1 | Decide where the code lives, delete the old basis | Done |
 | 2 | Settle the text of `CORE.md`: the list below, then the rules of slice 1 | Done |
 | 3 | Skeleton of slice 1, and its first translation | Done |
-| 4 | Laws of slice 1 (`core/lean/Proofs/Rules.lean`) | Done |
+| 4 | Laws of slice 1 (`core/lean/Specification/Core.lean`) | Done |
 | 5 | Implement and prove slice 1 | Done |
 | 6 | Slices 2 to 8, each as steps 2 to 5 | Done |
 | 7 | The theorems over the whole | Done (`core/VERIFIED.md` names them) |
@@ -136,4 +136,4 @@ How `core` represents the IR, beyond what `CORE.md` says. Kept current while the
 - **Applications are named once.** A definition lists its application terms, and the name of an application is its index there. So a request is a tree: a node per instance, with the values of its parameters and a child per application.
 - **Keys are places** of parameters.
 - **Bound.** Frames of a scope are counted from the last definition to the first: the root has one instance, an application makes one per frame of its scope. The bound is the sum over scopes of frames times terms.
-- **Rules are resumable steps.** A rule reads places one after another; at the first without an entry it returns the place and its state. `IsAnswer` (in `Rules.lean`) is the certificate all theorems over the whole are proven from.
+- **Rules are resumable steps.** A rule reads places one after another; at the first without an entry it returns the place and its state. `IsAnswer` (in `Specification/Core.lean`) is the certificate all theorems over the whole are proven from.

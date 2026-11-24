@@ -4,56 +4,16 @@ import Proofs.Calendar
 
 open Aeneas Aeneas.Std Result WP
 
-namespace Lemma.Proofs.Calendar
+namespace Lemma.Calendar
+
+open Proofs
 
 /-! ## What dates are -/
-
-/-- The offset of a date, in minutes. -/
-def offset : calendar.Date → Int
-  | .Day _ o => o.val
-  | .Instant _ o => o.val
-
-/-- The microseconds from 0001-01-01T00:00 to a date, in its offset: to the start of a day. -/
-def wall : calendar.Date → Int
-  | .Day d _ => d.val * 86400000000
-  | .Instant m _ => m.val
 
 theorem wall_day (d o : I64) : wall (.Day d o) = d.val * 86400000000 := rfl
 theorem wall_instant (m o : I64) : wall (.Instant m o) = m.val := rfl
 theorem offset_day (d o : I64) : offset (.Day d o) = o.val := rfl
 theorem offset_instant (m o : I64) : offset (.Instant m o) = o.val := rfl
-
-/-- The instant of a date: its microseconds in UTC. -/
-def instant (d : calendar.Date) : Int := wall d - offset d * 60000000
-
-/-- The number of the day a date is in, in its offset. -/
-def dayOf (d : calendar.Date) : Int := wall d / 86400000000
-
-/-- The time of day of a date, in microseconds. -/
-def timeOf (d : calendar.Date) : Int := wall d % 86400000000
-
-/-- A date is a calendar day. -/
-def IsDay : calendar.Date → Prop
-  | .Day _ _ => True
-  | .Instant _ _ => False
-
-/-- An offset is less than 24 hours either way. -/
-def ValidOffset (o : Int) : Prop := -1440 < o ∧ o < 1440
-
-/-- A date is representable: of the years 0001 to 9999 in its offset. -/
-structure ValidDate (d : calendar.Date) : Prop where
-  low : 0 ≤ wall d
-  high : wall d < days * 86400000000
-  offset : ValidOffset (offset d)
-
-/-- A time is representable. -/
-structure ValidTime (t : calendar.Time) : Prop where
-  low : 0 ≤ t.micros.val
-  high : t.micros.val < 86400000000
-  offset : ValidOffset t.offset.val
-
-/-- A day number is of a day of the calendar. -/
-def IsCivil (day : Int) (c : CivilDate) : Prop := c.Valid ∧ (c.number : Int) = day
 
 theorem IsDay.time {d : calendar.Date} (h : IsDay d) : timeOf d = 0 := by
   cases d with
@@ -224,10 +184,6 @@ theorem compare_dates_iff {a b : calendar.Date} (ha : ValidDate a) (hb : ValidDa
     exact ho
   · intro h'
     rw [h'.unique ho]
-
-/-- A date is at or before another. -/
-def AtOrBefore (a b : calendar.Date) : Prop :=
-  calendar.compare_dates a b = ok .Less ∨ calendar.compare_dates a b = ok .Equal
 
 theorem atOrBefore_iff {a b : calendar.Date} (ha : ValidDate a) (hb : ValidDate b) :
     AtOrBefore a b ↔ instant a ≤ instant b := by
@@ -522,4 +478,4 @@ theorem to_time_spec (d : calendar.Date) (h : ValidDate d) :
   · simp only; omega
   · simp only; rw [ho]; exact h.offset
 
-end Lemma.Proofs.Calendar
+end Lemma.Calendar

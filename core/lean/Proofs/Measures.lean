@@ -1092,7 +1092,7 @@ theorem SizedTyped.row {p : Program} {op : Operator} {es : List Usize} {sizing :
         · exact .product (.inl rfl)
         · exact .productRight
 
-theorem ItemIs.end_date {p : Program} {frames : List Frame} {n : Nat} {e : End}
+theorem _root_.Lemma.Specification.ItemIs.end_date {p : Program} {frames : List Frame} {n : Nat} {e : End}
     (h : ItemIs p frames n (endItem e) .Date) : ∃ d, e = .Date d ∧ Calendar.ValidDate d := by
   cases e with
   | Date d =>
@@ -1104,7 +1104,7 @@ theorem ItemIs.end_date {p : Program} {frames : List Frame} {n : Nat} {e : End}
   | Time t => cases h with | time hk => simp [baseKind] at hk
 
 /-- A value of a range type of dates is a range of two valid dates, in order. -/
-theorem ValueIs.dates_of {p : Program} {frames : List Frame} {key : Key} {v : Value} {T : Ty}
+theorem _root_.Lemma.Specification.ValueIs.dates_of {p : Program} {frames : List Frame} {key : Key} {v : Value} {T : Ty}
     (h : ValueIs p frames key v T) (ht : IsRange T .Date) :
     ∃ a b, v = .Item (.Range ⟨.Date a, .Date b⟩) ∧ Calendar.ValidDate a ∧ Calendar.ValidDate b ∧
       Calendar.instant a ≤ Calendar.instant b := by

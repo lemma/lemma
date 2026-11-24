@@ -1,3 +1,4 @@
+import Specification.Owners
 import Proofs.Answers
 
 /-! The instance that a path denotes in a frame of an answer (`CORE.md` 3.3, 7.9). -/
@@ -10,40 +11,6 @@ open answers programs Specification
 
 /-! ## Paths -/
 
-/-- The entry of the place has the instance as its value. -/
-def InstanceAt (answer : Answer) (pl : Place) (w : Usize) : Prop :=
-  ∃ e ∈ answer.entries.val, e.place = pl ∧ out e.analysis.outcome = .value (.instance w)
-
-/-- The instance that the root of a path denotes in a frame. -/
-inductive RootAt (p : Program) (answer : Answer) (φ : Usize) : Root → Usize → Prop
-  /-- The instance of the frame. -/
-  | own {f} : answer.frames.val[φ.val]? = some f → RootAt p answer φ .Own f.instance
-  /-- A field of the instance of the frame. -/
-  | field {f definition l x w} : answer.frames.val[φ.val]? = some f →
-      definitionAt p answer.frames.val f.instance = some definition →
-      (fields definition)[l.val]? = some x → InstanceAt answer ⟨f.instance, x.2.2⟩ w →
-      RootAt p answer φ (.Field l) w
-  /-- A variable that is bound to a value. -/
-  | ready {f k b w} : answer.frames.val[φ.val]? = some f → f.variables.val[k.val]? = some b →
-      bound b = .ready (.instance w) → RootAt p answer φ (.Variable k) w
-  /-- A variable that is bound to a place. -/
-  | place {f k b pl w} : answer.frames.val[φ.val]? = some f → f.variables.val[k.val]? = some b →
-      bound b = .place pl → InstanceAt answer pl w → RootAt p answer φ (.Variable k) w
-
-/-- The instance that a root followed by labels denotes in a frame: every label is of a field of the
-instance so far. -/
-inductive LabelsAt (p : Program) (answer : Answer) (φ : Usize) (root : Root) :
-    List Usize → Usize → Prop
-  | root {w} : RootAt p answer φ root w → LabelsAt p answer φ root [] w
-  | field {labels v definition label x w} : LabelsAt p answer φ root labels v →
-      definitionAt p answer.frames.val v = some definition →
-      fieldOf definition label = some x → InstanceAt answer ⟨v, x.2.2⟩ w →
-      LabelsAt p answer φ root (labels ++ [label]) w
-
-/-- The instance that a path denotes in a frame. -/
-def PathAt (p : Program) (answer : Answer) (φ : Usize) (path : Path) (w : Usize) : Prop :=
-  LabelsAt p answer φ path.root path.labels.val w
-
 section
 
 variable {p : Program} {request : Request} {limits : Limits} {answer : Answer}
@@ -54,7 +21,7 @@ theorem entry_unique (h : IsAnswer p request answer) {e e' : Entry}
     (he : e ∈ answer.entries.val) (he' : e' ∈ answer.entries.val) (hp : e.place = e'.place) :
     e = e' := List.inj_on_of_nodup_map h.once he he' hp
 
-theorem InstanceAt.unique (h : IsAnswer p request answer) {pl : Place} {w w' : Usize}
+theorem _root_.Lemma.Specification.InstanceAt.unique (h : IsAnswer p request answer) {pl : Place} {w w' : Usize}
     (hw : InstanceAt answer pl w) (hw' : InstanceAt answer pl w') : w = w' := by
   obtain ⟨e, he, hp, hv⟩ := hw
   obtain ⟨e', he', hp', hv'⟩ := hw'
@@ -63,7 +30,7 @@ theorem InstanceAt.unique (h : IsAnswer p request answer) {pl : Place} {w w' : U
   cases hv'
   rfl
 
-theorem RootAt.unique (h : IsAnswer p request answer) {φ : Usize} {root : Root} {w w' : Usize}
+theorem _root_.Lemma.Specification.RootAt.unique (h : IsAnswer p request answer) {φ : Usize} {root : Root} {w w' : Usize}
     (hw : RootAt p answer φ root w) (hw' : RootAt p answer φ root w') : w = w' := by
   cases hw with
   | own h1 =>
@@ -103,7 +70,7 @@ theorem RootAt.unique (h : IsAnswer p request answer) {φ : Usize} {root : Root}
       cases k3
       exact h4.unique h k4
 
-theorem LabelsAt.last {φ : Usize} {root : Root} {all : List Usize} {w : Usize}
+theorem _root_.Lemma.Specification.LabelsAt.last {φ : Usize} {root : Root} {all : List Usize} {w : Usize}
     (h : LabelsAt p answer φ root all w) : (all = [] ∧ RootAt p answer φ root w) ∨
       ∃ labels label v definition x, all = labels ++ [label] ∧ LabelsAt p answer φ root labels v ∧
         definitionAt p answer.frames.val v = some definition ∧
@@ -112,7 +79,7 @@ theorem LabelsAt.last {φ : Usize} {root : Root} {all : List Usize} {w : Usize}
   | root h1 => exact .inl ⟨rfl, h1⟩
   | field h1 h2 h3 h4 => exact .inr ⟨_, _, _, _, _, rfl, h1, h2, h3, h4⟩
 
-theorem LabelsAt.unique (h : IsAnswer p request answer) {φ : Usize} {root : Root}
+theorem _root_.Lemma.Specification.LabelsAt.unique (h : IsAnswer p request answer) {φ : Usize} {root : Root}
     {labels : List Usize} {w w' : Usize} (hw : LabelsAt p answer φ root labels w)
     (hw' : LabelsAt p answer φ root labels w') : w = w' := by
   induction hw generalizing w' with
@@ -131,7 +98,7 @@ theorem LabelsAt.unique (h : IsAnswer p request answer) {φ : Usize} {root : Roo
       exact h4.unique h k4
 
 /-- A path denotes at most one instance in a frame. -/
-theorem PathAt.unique (h : IsAnswer p request answer) {φ : Usize} {path : Path} {w w' : Usize}
+theorem _root_.Lemma.Specification.PathAt.unique (h : IsAnswer p request answer) {φ : Usize} {path : Path} {w w' : Usize}
     (hw : PathAt p answer φ path w) (hw' : PathAt p answer φ path w') : w = w' :=
   LabelsAt.unique h hw hw'
 
@@ -165,7 +132,7 @@ theorem Leads.root {φ φ' : Usize} {path : Path}
 def RootWithin (root : Root) (count : Nat) : Prop := ∀ k, root = .Variable k → k.val < count
 
 /-- Frames of one instance, of which the second has the variables of the first. -/
-theorem RootAt.outer {φ k : Usize} {f g : Frame} (hf : answer.frames.val[φ.val]? = some f)
+theorem _root_.Lemma.Specification.RootAt.outer {φ k : Usize} {f g : Frame} (hf : answer.frames.val[φ.val]? = some f)
     (hg : answer.frames.val[k.val]? = some g) (hi : g.instance = f.instance) {more : List Bound}
     (hv : g.variables.val = f.variables.val ++ more) {root : Root}
     (hr : RootWithin root f.variables.val.length) (w : Usize) :
@@ -208,7 +175,7 @@ theorem RootAt.outer {φ k : Usize} {f g : Frame} (hf : answer.frames.val[φ.val
       exact .place hf ((var rfl).symm.trans h2) h3 h4
 
 /-- Frames of one instance, for a path whose root is not a variable. -/
-theorem RootAt.same_instance {φ k : Usize} {f g : Frame}
+theorem _root_.Lemma.Specification.RootAt.same_instance {φ k : Usize} {f g : Frame}
     (hf : answer.frames.val[φ.val]? = some f) (hg : answer.frames.val[k.val]? = some g)
     (hi : g.instance = f.instance) {root : Root} (hr : RootWithin root 0) (w : Usize)
     (h : RootAt p answer φ root w) : RootAt p answer k root w := by
@@ -298,7 +265,7 @@ theorem spells_at (h : IsAnswer p request answer) {φ e : Usize} {root : Root} {
 /-! ## Paths of a callee -/
 
 /-- A label after the labels of a path, in the instance that they denote. -/
-theorem LabelsAt.append_own {φ i : Usize} {root : Root} {before after : List Usize} {g : Frame}
+theorem _root_.Lemma.Specification.LabelsAt.append_own {φ i : Usize} {root : Root} {before after : List Usize} {g : Frame}
     (hb : LabelsAt p answer φ root before i) (hg : answer.frames.val[i.val]? = some g)
     (hi : g.instance = i) {w : Usize} (h : LabelsAt p answer i .Own after w) :
     LabelsAt p answer φ root (before ++ after) w := by
@@ -313,7 +280,7 @@ theorem LabelsAt.append_own {φ i : Usize} {root : Root} {before after : List Us
     rw [← List.append_assoc]
     exact .field ih h2 h3 h4
 
-theorem LabelsAt.append_field {φ i l : Usize} {root : Root} {before after : List Usize} {g : Frame}
+theorem _root_.Lemma.Specification.LabelsAt.append_field {φ i l : Usize} {root : Root} {before after : List Usize} {g : Frame}
     (hb : LabelsAt p answer φ root before i) (hg : answer.frames.val[i.val]? = some g)
     (hi : g.instance = i) {definition : Definition} {x : Usize × Ty × Usize}
     (hd : definitionAt p answer.frames.val i = some definition)

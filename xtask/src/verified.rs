@@ -2,7 +2,7 @@
 //!
 //! Charon extracts `core` (crate `lemma-core`) to LLBC under `target/verified`, Aeneas
 //! translates the LLBC to Lean in `core/lean/Generated`, and Lake builds the
-//! refinement proofs in `core/lean`. The gate fails when Charon or Aeneas reports an
+//! specification and the proofs in `core/lean`. The gate fails when Charon or Aeneas reports an
 //! error or an unsupported item, when the translation contains `sorry` or an axiom, when
 //! a Lean file outside `Generated` warns, and when a proven theorem depends on an axiom
 //! beyond `propext`, `Classical.choice` and `Quot.sound`.

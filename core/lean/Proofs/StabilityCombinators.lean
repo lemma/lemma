@@ -1,3 +1,4 @@
+import Proofs.Basic
 import Specification.Stability
 
 /-! Stability of analyses (`CORE.md` 12, theorem 7): every combinator keeps it, and what is made of

@@ -1,3 +1,4 @@
+import Specification.Calendar
 import Proofs.Basic
 import Generated.LemmaCore
 
@@ -5,66 +6,11 @@ import Generated.LemmaCore
 
 open Aeneas Aeneas.Std Result WP
 
-namespace Lemma.Proofs.Calendar
+namespace Lemma.Calendar
+
+open Proofs
 
 /-! ## The Gregorian calendar -/
-
-/-- Whether a year has a leap day. -/
-def IsLeap (year : Nat) : Prop := 4 ∣ year ∧ (¬ 100 ∣ year ∨ 400 ∣ year)
-
-instance (year : Nat) : Decidable (IsLeap year) := by unfold IsLeap; infer_instance
-
-/-- The number of days of a year. -/
-def yearLength (year : Nat) : Nat := if IsLeap year then 366 else 365
-
-/-- The number of days of a month. -/
-def monthLength (year month : Nat) : Nat :=
-  match month with
-  | 2 => if IsLeap year then 29 else 28
-  | 4 | 6 | 9 | 11 => 30
-  | _ => 31
-
-/-- A day of the calendar. -/
-@[ext] structure CivilDate where
-  year : Nat
-  month : Nat
-  day : Nat
-
-/-- A day that exists, in the years 0001 to 9999. -/
-structure CivilDate.Valid (c : CivilDate) : Prop where
-  year : 1 ≤ c.year ∧ c.year ≤ 9999
-  month : 1 ≤ c.month ∧ c.month ≤ 12
-  day : 1 ≤ c.day ∧ c.day ≤ monthLength c.year c.month
-
-/-- The days from 0001-01-01 to a day: those of the years before its year, of the months of
-its year before its month, and of its month before it. -/
-def CivilDate.number (c : CivilDate) : Nat :=
-  ∑ y ∈ Finset.Ico 1 c.year, yearLength y
-    + ∑ m ∈ Finset.Ico 1 c.month, monthLength c.year m
-    + (c.day - 1)
-
-/-- The days of the week. -/
-inductive Weekday where
-  | monday | tuesday | wednesday | thursday | friday | saturday | sunday
-deriving DecidableEq
-
-/-- The day of the week after one. -/
-def Weekday.next : Weekday → Weekday
-  | monday => tuesday
-  | tuesday => wednesday
-  | wednesday => thursday
-  | thursday => friday
-  | friday => saturday
-  | saturday => sunday
-  | sunday => monday
-
-/-- The weekday of a day number: 0001-01-01 was a Monday. -/
-def weekday : Nat → Weekday
-  | 0 => .monday
-  | n + 1 => (weekday n).next
-
-/-- The days that make up the calendar. -/
-def days : Nat := 3652059
 
 /-! ## Formulas -/
 
@@ -795,4 +741,4 @@ theorem number_bijective :
       (civil_of_day_spec day (by omega) (by unfold days; omega))
     exact ⟨civil c, hv, by omega⟩
 
-end Lemma.Proofs.Calendar
+end Lemma.Calendar

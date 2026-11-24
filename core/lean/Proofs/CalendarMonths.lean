@@ -4,16 +4,11 @@ import Proofs.CalendarDates
 
 open Aeneas Aeneas.Std Result WP
 
-namespace Lemma.Proofs.Calendar
+namespace Lemma.Calendar
+
+open Proofs
 
 /-! ## Moving by months -/
-
-/-- A day of the calendar moved by months: the same day of the month, or its last. -/
-def CivilDate.plusMonths (c : CivilDate) (n : Int) : CivilDate :=
-  let months := 12 * ((c.year : Int) - 1) + (c.month - 1) + n
-  let year := (months / 12 + 1).toNat
-  let month := (months % 12 + 1).toNat
-  ⟨year, month, min c.day (monthLength year month)⟩
 
 /-- The day `rest` days into a month, or its last. -/
 def clamped (target rest : Int) : Int := monthStart target + min rest (lengthOf target - 1)
@@ -426,21 +421,6 @@ theorem span_months_spec (a b : calendar.Date) (ha : ValidDate a) (hb : ValidDat
 
 /-! ## Calendar ranges -/
 
-/-- A date is a calendar day. -/
-structure OnDay (d : calendar.Date) (c : CivilDate) (o : Int) : Prop where
-  form : IsDay d
-  offset : offset d = o
-  civil : IsCivil (dayOf d) c
-
-/-- A range of calendar days in the offset of a date, that the date is in. -/
-structure RangeOf (r : calendar.DateRange) (d : calendar.Date) (low high : CivilDate) : Prop where
-  lowValid : ValidDate r.low
-  highValid : ValidDate r.high
-  low : OnDay r.low low (offset d)
-  high : OnDay r.high high (offset d)
-  after : instant r.low ≤ instant d
-  before : instant d < instant r.high
-
 theorem dayOf_day (n o : I64) : dayOf (.Day n o) = n.val := by
   unfold dayOf
   rw [wall_day]
@@ -556,10 +536,6 @@ theorem calendar_year_spec (d : calendar.Date) (hd : ValidDate d) :
     rw [e1, e2] at hr
     exact hr
 
-/-- The first day of the month after the month of a day. -/
-def CivilDate.nextMonth (c : CivilDate) : CivilDate :=
-  if c.month = 12 then ⟨c.year + 1, 1, 1⟩ else ⟨c.year, c.month + 1, 1⟩
-
 /-- The calendar month of a date: from its first day to the first day of the next, in the
 date's offset. It is refused exactly when the next month is not representable. -/
 @[step]
@@ -601,13 +577,6 @@ theorem calendar_month_spec (d : calendar.Date) (hd : ValidDate d) :
     rw [e1, e2] at hr
     exact hr
 
-/-- A date is a calendar day that is a Monday. -/
-structure OnMonday (d : calendar.Date) (o : Int) : Prop where
-  valid : ValidDate d
-  form : IsDay d
-  offset : offset d = o
-  weekday : weekday (dayOf d).toNat = .monday
-
 /-- The ISO 8601 week of a date: from the Monday at or before it to the Monday after, in the
 date's offset. It is refused exactly when no representable Monday is after the date. -/
 @[step]
@@ -647,4 +616,4 @@ theorem calendar_week_spec (d : calendar.Date) (hd : ValidDate d) :
     · rw [weekday_monday, dayOf_day]; omega
     · rw [dayOf_day, dayOf_day, hhigh]
 
-end Lemma.Proofs.Calendar
+end Lemma.Calendar

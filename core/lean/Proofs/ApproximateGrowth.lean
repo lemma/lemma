@@ -7,6 +7,8 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs.Approximate
 
+open Specification.Approximate
+
 /-! ### Results beyond the limit, and results next to zero -/
 
 theorem limit_real : ((limit : ℕ) : ℝ) = (2 : ℝ) ^ limitBits := by

@@ -960,7 +960,7 @@ theorem member_spec {a : Item} {x : answers.Range} (hl : Comparable (endItem x.l
 /-! ## The primitives with their types (6.3) -/
 
 /-- An item of a base type with a kind is of the kind. -/
-theorem ItemIs.kind {p : Program} {frames : List Frame} {n : Nat} {i : Item} {T : Base}
+theorem _root_.Lemma.Specification.ItemIs.kind {p : Program} {frames : List Frame} {n : Nat} {i : Item} {T : Base}
     {k : Specification.Kind} (h : ItemIs p frames n i T) (hk : baseKind T = some k) : KindIs i k := by
   cases h with
   | boolean h => rw [h] at hk; cases hk; exact .boolean
@@ -975,7 +975,7 @@ theorem ItemIs.kind {p : Program} {frames : List Frame} {n : Nat} {i : Item} {T 
   | range => simp [baseKind] at hk
 
 /-- A value of a type with a kind is an item of the kind. -/
-theorem ValueIs.kind {p : Program} {frames : List Frame} {key : Key} {v : Value} {T : Ty}
+theorem _root_.Lemma.Specification.ValueIs.kind {p : Program} {frames : List Frame} {key : Key} {v : Value} {T : Ty}
     {k : Specification.Kind} (h : ValueIs p frames key v T) (hk : kindOfType T = some k) :
     ValueOfKind v k := by
   unfold kindOfType at hk
@@ -992,7 +992,7 @@ theorem ValueOfKind.base {v : Value} {k : Specification.Kind} (h : ValueOfKind v
   exact ⟨i, by cases hi <;> rfl, hi⟩
 
 /-- A value of a measure type is a measure. -/
-theorem ValueIs.measure_of {p : Program} {frames : List Frame} {key : Key} {v : Value} {T : Ty}
+theorem _root_.Lemma.Specification.ValueIs.measure_of {p : Program} {frames : List Frame} {key : Key} {v : Value} {T : Ty}
     {t : MeasureType} (h : ValueIs p frames key v T) (ht : IsMeasure T t) :
     ∃ m : Measure, v = .Item (.Measure m) ∧ m.family = t.family ∧ Exact m.magnitude ∧
       OwnerIs p frames t m.owner := by
@@ -1013,7 +1013,7 @@ theorem measure_valueIs {p : Program} {frames : List Frame} {key : Key} {m : Mea
   .item ht.1 (by rw [ht.2]; exact .measure hf hx ho)
 
 /-- The base of a value is of the kind of the base of its type. -/
-theorem ValueIs.base {p : Program} {frames : List Frame} {key : Key} {v : Value} {e : Usize}
+theorem _root_.Lemma.Specification.ValueIs.base {p : Program} {frames : List Frame} {key : Key} {v : Value} {e : Usize}
     {node : Node} {k : Specification.Kind} (hn : p.terms.val[e.val]? = some node)
     (h : ValueIs p frames key v node.ty) (hk : HasBase p e k) : ValueOfKind (baseValue v) k := by
   rcases hk with ⟨n, hn', hkn⟩ | ⟨rfl, n, t, hn', ht, -⟩
@@ -1072,7 +1072,7 @@ theorem ValueOfKind.valueIs {p : Program} {frames : List Frame} {key : Key} {v :
   | time ht => exact .time hk ht
 
 /-- A value of a range type is a range. Its ends are of the type of the ends, and in order. -/
-theorem ValueIs.range_of {p : Program} {frames : List Frame} {key : Key} {v : Value} {T : Ty}
+theorem _root_.Lemma.Specification.ValueIs.range_of {p : Program} {frames : List Frame} {key : Key} {v : Value} {T : Ty}
     {t : EndType} (h : ValueIs p frames key v T) (ht : IsRange T t) :
     ∃ x : answers.Range, v = .Item (.Range x) ∧
       ItemIs p frames key.inst (endItem x.lower) (endBase t) ∧
@@ -1087,7 +1087,7 @@ theorem ValueIs.range_of {p : Program} {frames : List Frame} {key : Key} {v : Va
   | list h => exact absurd hl h
 
 /-- A value of a type that is of no lists is an item. -/
-theorem ValueIs.item_of {p : Program} {frames : List Frame} {key : Key} {v : Value} {T : Ty}
+theorem _root_.Lemma.Specification.ValueIs.item_of {p : Program} {frames : List Frame} {key : Key} {v : Value} {T : Ty}
     (h : ValueIs p frames key v T) (hl : T.list = none) :
     ∃ i, v = .Item i ∧ ItemIs p frames key.inst i T.base := by
   cases h with
@@ -1095,7 +1095,7 @@ theorem ValueIs.item_of {p : Program} {frames : List Frame} {key : Key} {v : Val
   | list hn => exact absurd hl hn
 
 /-- Two values of the type of the ends of a range are of one ordered kind. -/
-theorem ItemIs.comparable {p : Program} {frames : List Frame} {n m : Nat} {a b : Item}
+theorem _root_.Lemma.Specification.ItemIs.comparable {p : Program} {frames : List Frame} {n m : Nat} {a b : Item}
     {x : EndType} (ha : ItemIs p frames n a (endBase x)) (hb : ItemIs p frames m b (endBase x)) :
     Comparable a b := by
   cases x with
@@ -1112,7 +1112,7 @@ theorem ItemIs.comparable {p : Program} {frames : List Frame} {n m : Nat} {a b :
   | Time => exact (ha.kind rfl).comparable (hb.kind rfl) (by simp [Ordered])
 
 /-- A range of two valid dates, in order, is of the range type of dates. -/
-theorem ItemIs.ofDates {p : Program} {frames : List Frame} {n : Nat} {i : Item}
+theorem _root_.Lemma.Specification.ItemIs.ofDates {p : Program} {frames : List Frame} {n : Nat} {i : Item}
     (h : IsDateRange i) : ItemIs p frames n i (.Range .Date) := by
   obtain ⟨a, b, rfl, ha, hb, hab⟩ := h
   refine .range (.date rfl ha) (.date rfl hb) ⟨_, rfl, ?_⟩
@@ -1120,7 +1120,7 @@ theorem ItemIs.ofDates {p : Program} {frames : List Frame} {n : Nat} {i : Item}
   exact not_lt.mpr hab
 
 /-- A value of a list type is a list. -/
-theorem ValueIs.list_of {p : Program} {frames : List Frame} {key : Key} {v : Value} {T : Ty}
+theorem _root_.Lemma.Specification.ValueIs.list_of {p : Program} {frames : List Frame} {key : Key} {v : Value} {T : Ty}
     (h : ValueIs p frames key v T) (hl : T.list ≠ none) :
     ∃ es : alloc.vec.Vec Element, v = .List es ∧ es.val.length ≤ lengthOf T ∧
       ∀ e ∈ es.val, ElementIs p frames key e T.base := by

@@ -4,9 +4,9 @@ import Specification.Frames
 
 open Aeneas Aeneas.Std Result
 
-namespace Lemma.Proofs
+namespace Lemma.Specification
 
-open answers programs planning Specification
+open answers programs planning
 
 /-! ## Answers with the frames they make -/
 
@@ -142,4 +142,4 @@ def Stability : Prop := ∀ (p : Program) (limits : Limits) (request request' : 
     ((∃ r, out e.analysis.outcome = .veto r) → (reading e.analysis).askedKeys = ∅ →
       ∃ r, out e'.analysis.outcome = .veto r)
 
-end Lemma.Proofs
+end Lemma.Specification

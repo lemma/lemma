@@ -6,6 +6,7 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs.Approximate
 
+
 /-! ### Exponentials -/
 
 theorem expSum_le_exp {x : ℝ} (h0 : 0 ≤ x) (j : ℕ) :

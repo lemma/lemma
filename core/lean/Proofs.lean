@@ -1,3 +1,4 @@
 import Proofs.Axioms
 
-/-! The laws of the core, about the Aeneas translation of `core` (`plan-core.md`). -/
+/-! The proofs that the Lean made from `core` satisfies `Specification`. `Proofs/Theorems.lean` has the
+theorems. -/

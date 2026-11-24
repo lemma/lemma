@@ -154,7 +154,7 @@ theorem AnswerOf.place_element_owned_by (h : AnswerOf p limits request answer) {
   obtain ⟨w, hw, hpw⟩ := (h.place_owned hx hxv n path' hxn hp').owns owner ho
   exact ⟨w, hw, hl w hpw⟩
 
-theorem ItemIs.unowned {frames : List Frame} {i : Nat} {x : Item} {T : Base}
+theorem _root_.Lemma.Specification.ItemIs.unowned {frames : List Frame} {i : Nat} {x : Item} {T : Base}
     (h : ItemIs p frames i x T) (hT : originOf T = some .None) {owner : Option Usize}
     (ho : HasOwner (item x) owner) : owner = none := by
   have ends : ∀ {y : End} {E : EndType}, ItemIs p frames i (endItem y) (endBase E) →
@@ -234,7 +234,7 @@ theorem AnswerOf.element_unowned (h : AnswerOf p limits request answer) {e : Ent
 
 /-! ## What an owner declares -/
 
-theorem ItemIs.owner_declares {frames : List Frame} {i : Nat} {x : Item} {T : Ty} {m : MeasureType}
+theorem _root_.Lemma.Specification.ItemIs.owner_declares {frames : List Frame} {i : Nat} {x : Item} {T : Ty} {m : MeasureType}
     (h : ItemIs p frames i x T.base) (hm : measureOf T = some m) {w : Usize}
     (ho : HasOwner (item x) (some w)) : ∃ f d, frames[w.val]? = some f ∧
       scopeAt p f = some (.Definition d) ∧ Declares p m d := by
@@ -420,14 +420,6 @@ theorem AnswerOf.keep_owner (h : AnswerOf p limits request answer) {e : Entry}
       exact .inr (by rw [PathAt.unique h.isAnswer (Leads.fits hf w' hw') hw])
 
 /-! ## Scales -/
-
-/-- The place is of the scale that a definition gives a dynamic unit of the family, in an instance
-of that definition. -/
-def ScaleIn (p : Program) (answer : Answer) (family : Usize) (units : List Usize) (pl : Place) :
-    Prop :=
-  ∃ f d u unit declarers, answer.frames.val[pl.frame.val]? = some f ∧
-    scopeAt p f = some (.Definition d) ∧ u ∈ units ∧ unitOf p family u = some unit ∧
-    unit.scale = .Dynamic declarers ∧ declarerOf declarers.val d = some pl.term
 
 /-- The frame of an instance that is the value of a place. -/
 theorem instance_at (h : AnswerOf p limits request answer) {pl : Place} {w : Usize}

@@ -1,3 +1,4 @@
+import Specification.Answers
 import Proofs.Constancy
 import Proofs.Determinism
 import Proofs.SweepLaw
@@ -13,26 +14,7 @@ open answers programs planning sweeps Specification
 
 /-! ## Entries of two answers -/
 
-/-- Entries of two answers at the same place, with the same outcome and the same open and asked
-keys. -/
-structure SameEntry (A A' : Answer) (e e' : Entry) : Prop where
-  place : SamePlace A.frames.val A'.frames.val e.place e'.place
-  outcome : SameOut A.frames.val A'.frames.val (out e.analysis.outcome) (out e'.analysis.outcome)
-  openKeys : SameKeys A.frames.val A'.frames.val (reading e.analysis).openKeys
-    (reading e'.analysis).openKeys
-  askedKeys : SameKeys A.frames.val A'.frames.val (reading e.analysis).askedKeys
-    (reading e'.analysis).askedKeys
-
-/-- The entry is swept, and at the index. -/
-def SweptEntry (A : Answer) (n : Usize) (e : Entry) : Prop :=
-  n ∈ A.outlets.val ∧ A.entries.val[n.val]? = some e
-
-/-- Two answers have the same swept entries. -/
-structure SameSwept (A A' : Answer) : Prop where
-  left : ∀ n e, SweptEntry A n e → ∃ n' e', SweptEntry A' n' e' ∧ SameEntry A A' e e'
-  right : ∀ n' e', SweptEntry A' n' e' → ∃ n e, SweptEntry A n e ∧ SameEntry A A' e e'
-
-theorem SameEntry.symm {A A' : Answer} {e e' : Entry} (h : SameEntry A A' e e') :
+theorem _root_.Lemma.Specification.SameEntry.symm {A A' : Answer} {e e' : Entry} (h : SameEntry A A' e e') :
     SameEntry A' A e' e :=
   ⟨h.place.symm, h.outcome.symm, h.openKeys.symm, h.askedKeys.symm⟩
 
@@ -142,12 +124,6 @@ theorem intake_atInstant (h : planning.plan p limits = ok (.Accepted plan))
 end
 
 /-! ## Segments -/
-
-/-- Where a segment ends: where the next one starts, or the period ends. -/
-def segmentEnd (segments : List Segment) (upTo : calendar.Date) (i : Nat) : calendar.Date :=
-  match segments[i + 1]? with
-  | some g => g.from
-  | none => upTo
 
 /-- What is known of a segment of a period, and of the boundary after it. -/
 structure Between (p : Program) (request : Request) (upTo : calendar.Date)

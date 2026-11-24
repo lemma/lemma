@@ -18,11 +18,11 @@ variable {F F' : List Frame}
 
 mutual
 
-theorem Same.symm {i i' : Nat} (h : Same F F' i i') : Same F' F i' i :=
+theorem _root_.Lemma.Specification.Same.symm {i i' : Nat} (h : Same F F' i i') : Same F' F i' i :=
   match h with
   | .mk h1 h2 h3 h4 h5 => .mk h2 h1 h3.symm h4.symm h5.symm
 
-theorem SameOrigin.symm {o o' : Origin} (h : SameOrigin F F' o o') : SameOrigin F' F o' o :=
+theorem _root_.Lemma.Specification.SameOrigin.symm {o o' : Origin} (h : SameOrigin F F' o o') : SameOrigin F' F o' o :=
   match h with
   | .root => .root
   | .application h1 h2 => .application h1.symm h2.symm
@@ -30,7 +30,7 @@ theorem SameOrigin.symm {o o' : Origin} (h : SameOrigin F F' o o') : SameOrigin 
   | .row h1 h2 => .row h1.symm h2.symm
   | .element h1 h2 => .element h1.symm h2.symm
 
-theorem SameVal.symm {v v' : Val} (h : SameVal F F' v v') : SameVal F' F v' v :=
+theorem _root_.Lemma.Specification.SameVal.symm {v v' : Val} (h : SameVal F F' v v') : SameVal F' F v' v :=
   match h with
   | .boolean => .boolean
   | .number => .number
@@ -44,12 +44,12 @@ theorem SameVal.symm {v v' : Val} (h : SameVal F F' v v') : SameVal F' F v' v :=
   | .range h1 h2 => .range h1.symm h2.symm
   | .list h => .list h.symm
 
-theorem SameThunk.symm {t t' : Thunk} (h : SameThunk F F' t t') : SameThunk F' F t' t :=
+theorem _root_.Lemma.Specification.SameThunk.symm {t t' : Thunk} (h : SameThunk F F' t t') : SameThunk F' F t' t :=
   match h with
   | .ready h => .ready h.symm
   | .place h1 h2 => .place h1.symm h2.symm
 
-theorem SameThunks.symm {ts ts' : List Thunk} (h : SameThunks F F' ts ts') :
+theorem _root_.Lemma.Specification.SameThunks.symm {ts ts' : List Thunk} (h : SameThunks F F' ts ts') :
     SameThunks F' F ts' ts :=
   match h with
   | .nil => .nil
@@ -57,37 +57,37 @@ theorem SameThunks.symm {ts ts' : List Thunk} (h : SameThunks F F' ts ts') :
 
 end
 
-theorem SamePlace.symm {pl pl' : Place} (h : SamePlace F F' pl pl') : SamePlace F' F pl' pl :=
+theorem _root_.Lemma.Specification.SamePlace.symm {pl pl' : Place} (h : SamePlace F F' pl pl') : SamePlace F' F pl' pl :=
   ⟨h.1.symm, h.2.symm⟩
 
-theorem SameKeys.symm {K K' : Set Place} (h : SameKeys F F' K K') : SameKeys F' F K' K := by
+theorem _root_.Lemma.Specification.SameKeys.symm {K K' : Set Place} (h : SameKeys F F' K K') : SameKeys F' F K' K := by
   refine ⟨fun k hk => ?_, fun k hk => ?_⟩
   · obtain ⟨k', hk', hs⟩ := h.2 k hk
     exact ⟨k', hk', hs.symm⟩
   · obtain ⟨k', hk', hs⟩ := h.1 k hk
     exact ⟨k', hk', hs.symm⟩
 
-theorem SameWhy.symm {r r' : Why} (h : SameWhy F F' r r') : SameWhy F' F r' r := by
+theorem _root_.Lemma.Specification.SameWhy.symm {r r' : Why} (h : SameWhy F F' r r') : SameWhy F' F r' r := by
   cases h with
   | missing h => exact .missing h.symm
   | computation => exact .computation
   | invalidData h => exact .invalidData h.symm
   | user => exact .user
 
-theorem SameOut.symm {o o' : Out} (h : SameOut F F' o o') : SameOut F' F o' o := by
+theorem _root_.Lemma.Specification.SameOut.symm {o o' : Out} (h : SameOut F F' o o') : SameOut F' F o' o := by
   cases h with
   | value h => exact .value h.symm
   | veto h => exact .veto h.symm
 
 /-! ## Thunks -/
 
-theorem SameThunks.length {ts ts' : List Thunk} (h : SameThunks F F' ts ts') :
+theorem _root_.Lemma.Specification.SameThunks.length {ts ts' : List Thunk} (h : SameThunks F F' ts ts') :
     ts.length = ts'.length :=
   match h with
   | .nil => rfl
   | .cons _ h => congrArg (· + 1) h.length
 
-theorem SameThunks.get {ts ts' : List Thunk} (h : SameThunks F F' ts ts') {j : Nat} {t t' : Thunk}
+theorem _root_.Lemma.Specification.SameThunks.get {ts ts' : List Thunk} (h : SameThunks F F' ts ts') {j : Nat} {t t' : Thunk}
     (hj : ts[j]? = some t) (hj' : ts'[j]? = some t') : SameThunk F F' t t' :=
   match h, j with
   | .nil, _ => by simp at hj
@@ -99,7 +99,7 @@ theorem SameThunks.get {ts ts' : List Thunk} (h : SameThunks F F' ts ts') {j : N
     simp only [List.getElem?_cons_succ] at hj hj'
     exact h.get hj hj'
 
-theorem SameThunks.of_get {ts ts' : List Thunk} (hl : ts.length = ts'.length)
+theorem _root_.Lemma.Specification.SameThunks.of_get {ts ts' : List Thunk} (hl : ts.length = ts'.length)
     (h : ∀ (j : Nat) t t', ts[j]? = some t → ts'[j]? = some t' → SameThunk F F' t t') :
     SameThunks F F' ts ts' := by
   induction ts generalizing ts' with
@@ -113,14 +113,14 @@ theorem SameThunks.of_get {ts ts' : List Thunk} (hl : ts.length = ts'.length)
       exact .cons (h 0 t t' rfl rfl) (ih (by simpa using hl) fun j a a' hj hj' =>
         h (j + 1) a a' (by simpa using hj) (by simpa using hj'))
 
-theorem SameThunks.append {ts ts' us us' : List Thunk} (h : SameThunks F F' ts ts')
+theorem _root_.Lemma.Specification.SameThunks.append {ts ts' us us' : List Thunk} (h : SameThunks F F' ts ts')
     (hu : SameThunks F F' us us') : SameThunks F F' (ts ++ us) (ts' ++ us') :=
   match h with
   | .nil => hu
   | .cons h1 h2 => .cons h1 (h2.append hu)
 
 /-- What two frames that are the same have. -/
-theorem Same.elim {i i' : Nat} (h : Same F F' i i') {f f' : Frame} (hi : F[i]? = some f)
+theorem _root_.Lemma.Specification.Same.elim {i i' : Nat} (h : Same F F' i i') {f f' : Frame} (hi : F[i]? = some f)
     (hi' : F'[i']? = some f') : f.scope = f'.scope ∧ SameOrigin F F' f.origin f'.origin ∧
       SameThunks F F' (f.variables.val.map bound) (f'.variables.val.map bound) := by
   obtain ⟨h1, h2, h3, h4, h5⟩ := h
@@ -128,7 +128,7 @@ theorem Same.elim {i i' : Nat} (h : Same F F' i i') {f f' : Frame} (hi : F[i]? =
   obtain rfl := Option.some.inj (h2.symm.trans hi')
   exact ⟨h3, h4, h5⟩
 
-theorem Same.frames {i i' : Nat} (h : Same F F' i i') : ∃ f f', F[i]? = some f ∧
+theorem _root_.Lemma.Specification.Same.frames {i i' : Nat} (h : Same F F' i i') : ∃ f f', F[i]? = some f ∧
     F'[i']? = some f' := by
   obtain ⟨h1, h2, -⟩ := h
   exact ⟨_, _, h1, h2⟩
@@ -177,7 +177,7 @@ theorem origin_before (h : FrameTree p request F) {i : Nat} {f : Frame} {pl : Pl
     exact hlt
 
 /-- A frame is the same as one frame of the second answer. -/
-theorem Same.right (h : FrameTree p request F) (h' : FrameTree p request' F') {i i' j' : Nat}
+theorem _root_.Lemma.Specification.Same.right (h : FrameTree p request F) (h' : FrameTree p request' F') {i i' j' : Nat}
     (hi : Same F F' i i') (hj : Same F F' i j') : i' = j' := by
   induction i using Nat.strong_induction_on generalizing i' j' with
   | _ i ih =>
@@ -216,11 +216,11 @@ theorem Same.right (h : FrameTree p request F) (h' : FrameTree p request' F') {i
       | element ht' hq' => rw [hp (rfl) ht ht' hq hq']
 
 /-- A frame of the second answer is the same as one frame. -/
-theorem Same.left (h : FrameTree p request F) (h' : FrameTree p request' F') {i j i' : Nat}
+theorem _root_.Lemma.Specification.Same.left (h : FrameTree p request F) (h' : FrameTree p request' F') {i j i' : Nat}
     (hi : Same F F' i i') (hj : Same F F' j i') : i = j :=
   Same.right h' h hi.symm hj.symm
 
-theorem SamePlace.right (h : FrameTree p request F) (h' : FrameTree p request' F')
+theorem _root_.Lemma.Specification.SamePlace.right (h : FrameTree p request F) (h' : FrameTree p request' F')
     {pl q q' : Place} (hq : SamePlace F F' pl q) (hq' : SamePlace F F' pl q') : q = q' := by
   have := Same.right h h' hq.2 hq'.2
   cases q
@@ -228,7 +228,7 @@ theorem SamePlace.right (h : FrameTree p request F) (h' : FrameTree p request' F
   simp only [Place.mk.injEq]
   exact ⟨UScalar.eq_of_val_eq this, hq.1.symm.trans hq'.1⟩
 
-theorem SamePlace.left (h : FrameTree p request F) (h' : FrameTree p request' F')
+theorem _root_.Lemma.Specification.SamePlace.left (h : FrameTree p request F) (h' : FrameTree p request' F')
     {pl pl' q : Place} (hq : SamePlace F F' pl q) (hq' : SamePlace F F' pl' q) : pl = pl' :=
   SamePlace.right h' h hq.symm hq'.symm
 
@@ -369,7 +369,7 @@ theorem parameter_scoped (hp : ∀ site, failing p site = none) {d x : Usize}
   exact (firstOf_none hs).2.2.2.2.2.1 x parameter hx
 
 /-- The place that a frame is made for has an entry, which its rule gives. -/
-theorem Good.entry (h : Good p request A) {i : Nat} {f : Frame} {pl : Place}
+theorem _root_.Lemma.Specification.Good.entry (h : Good p request A) {i : Nat} {f : Frame} {pl : Place}
     (hi : A.frames.val[i]? = some f) (hm : originPlace f.origin = some pl) :
     ∃ e ∈ A.entries.val, e.place = pl ∧ ∃ node caller reads,
       p.terms.val[pl.term.val]? = some node ∧ A.frames.val[pl.frame.val]? = some caller ∧
@@ -382,7 +382,7 @@ theorem Good.entry (h : Good p request A) {i : Nat} {f : Frame} {pl : Place}
   exact ⟨e, he, rfl, node, caller, reads, hn, hc, hs, hr, hrule⟩
 
 /-- The frames of an instance, by the rule of the place that it is made for. -/
-theorem Good.instance_ruled (h : Good p request A) (hp : ∀ site, failing p site = none) {i : Nat}
+theorem _root_.Lemma.Specification.Good.instance_ruled (h : Good p request A) (hp : ∀ site, failing p site = none) {i : Nat}
     {f : Frame} {d : Usize} (hi : A.frames.val[i]? = some f)
     (hm : IsMade p request A.frames.val i d f.origin f.part) :
     ∃ w outer part, IsInstance p A.frames.val w d f.origin outer part ∧
@@ -455,7 +455,7 @@ theorem frame_index {i : Nat} {f : Frame} (hi : A.frames.val[i]? = some f) :
   exact ⟨Usize.ofNatCore i (by scalar_tac), by simp⟩
 
 /-- A frame is formed in its place. -/
-theorem Good.formedAt (h : Good p request A) {i : Usize} {f : Frame}
+theorem _root_.Lemma.Specification.Good.formedAt (h : Good p request A) {i : Usize} {f : Frame}
     (hi : A.frames.val[i.val]? = some f) : Formed p A.frames.val i :=
   h.formed i (List.getElem?_eq_some_iff.mp hi).1
 
@@ -477,7 +477,7 @@ theorem instance_frames (hp : ∀ site, failing p site = none) {frames : List Fr
     obtain rfl := Option.some.inj (ha.symm.trans hf)
     exact ⟨.inr (by rw [scopeAt, sa, hD2]), oa, pa⟩
 
-theorem FrameTree.instance_made {frames : List Frame} (h : FrameTree p request frames) {i : Nat}
+theorem _root_.Lemma.Specification.FrameTree.instance_made {frames : List Frame} (h : FrameTree p request frames) {i : Nat}
     {f : Frame} {d : Usize} (hi : frames[i]? = some f)
     (hs : scopeAt p f = some (.Definition d) ∨ scopeAt p f = some (.Provider d)) :
     IsMade p request frames i d f.origin f.part := by
@@ -485,7 +485,7 @@ theorem FrameTree.instance_made {frames : List Frame} (h : FrameTree p request f
   · exact h.atDefinition hi hs
   · exact (h.atProvider hi hs).1
 
-theorem Good.scope_zero (h : Good p request A) (hp : ∀ site, failing p site = none) {f : Frame}
+theorem _root_.Lemma.Specification.Good.scope_zero (h : Good p request A) (hp : ∀ site, failing p site = none) {f : Frame}
     (hi : A.frames.val[0]? = some f) : scopeAt p f = some .Root := by
   obtain ⟨g, hg, hs, -⟩ := h.isAnswer.root.root
   obtain rfl := Option.some.inj (hg.symm.trans hi)
@@ -493,7 +493,7 @@ theorem Good.scope_zero (h : Good p request A) (hp : ∀ site, failing p site = 
   exact (root_scoped hp).1
 
 /-- The frames of the instance of a frame of a definition or of providers. -/
-theorem Good.instance_held (h : Good p request A) (hp : ∀ site, failing p site = none) {i : Nat}
+theorem _root_.Lemma.Specification.Good.instance_held (h : Good p request A) (hp : ∀ site, failing p site = none) {i : Nat}
     {f : Frame} {d : Usize} (hi : A.frames.val[i]? = some f)
     (hs : scopeAt p f = some (.Definition d) ∨ scopeAt p f = some (.Provider d)) :
     ∃ w outer, IsInstance p A.frames.val w d f.origin outer f.part ∧
@@ -540,7 +540,7 @@ theorem Good.instance_held (h : Good p request A) (hp : ∀ site, failing p site
   exact ⟨w, outer, hw, hor, hat⟩
 
 /-- The frame of the root binding terms. -/
-theorem Good.root_held (h : Good p request A) (hp : ∀ site, failing p site = none) {i : Nat}
+theorem _root_.Lemma.Specification.Good.root_held (h : Good p request A) (hp : ∀ site, failing p site = none) {i : Nat}
     {f : Frame} (hi : A.frames.val[i]? = some f) (hs : scopeAt p f = some .Root) : i = 0 := by
   obtain ⟨ho, -⟩ := h.tree.atRoot hi hs
   obtain ⟨u, rfl⟩ := frame_index hi
@@ -566,7 +566,7 @@ theorem Good.root_held (h : Good p request A) (hp : ∀ site, failing p site = n
     cases ho'
 
 /-- A frame that is made for predicates or an element is not of an instance or of the root. -/
-theorem Good.inner (h : Good p request A) (hp : ∀ site, failing p site = none) {u : Usize}
+theorem _root_.Lemma.Specification.Good.inner (h : Good p request A) (hp : ∀ site, failing p site = none) {u : Usize}
     {f : Frame} (hi : A.frames.val[u.val]? = some f)
     (hm : ∀ d, ¬ IsMade p request A.frames.val u.val d f.origin f.part) (hr : f.origin ≠ .Root) :
     (∃ place scope v, IsPredicate A.frames.val u place scope v) ∨
@@ -581,7 +581,7 @@ theorem Good.inner (h : Good p request A) (hp : ∀ site, failing p site = none)
   | element hin => exact .inr ⟨_, _, _, _, hin⟩
 
 /-- The frame of the predicates of a parameter. -/
-theorem Good.predicate_held (h : Good p request A) (hp : ∀ site, failing p site = none) {i : Nat}
+theorem _root_.Lemma.Specification.Good.predicate_held (h : Good p request A) (hp : ∀ site, failing p site = none) {i : Nat}
     {f : Frame} {pl : Place} (hi : A.frames.val[i]? = some f) (ho : f.origin = .Predicate pl) :
     ∃ caller, A.frames.val[pl.frame.val]? = some caller ∧ f.instance = pl.frame ∧
       f.implicits.val = caller.implicits.val ∧ f.part = caller.part := by
@@ -596,7 +596,7 @@ theorem Good.predicate_held (h : Good p request A) (hp : ∀ site, failing p sit
   exact ⟨c, hc, hin, him, hpa⟩
 
 /-- The frame of an element of a list operator. -/
-theorem Good.element_held (h : Good p request A) (hp : ∀ site, failing p site = none) {i : Nat}
+theorem _root_.Lemma.Specification.Good.element_held (h : Good p request A) (hp : ∀ site, failing p site = none) {i : Nat}
     {f : Frame} {pl : Place} {j : Usize} (hi : A.frames.val[i]? = some f)
     (ho : f.origin = .Element pl j) :
     ∃ caller, A.frames.val[pl.frame.val]? = some caller ∧ f.instance = caller.instance ∧
@@ -686,7 +686,7 @@ theorem rowsIn_valueOf (request : Request) (n x : Nat) : rowsIn request n x =
     · cases g <;> rfl
 
 /-- The rows of a request value are rows of the same parameter in a request with more data. -/
-theorem Extends.row (hx : Extends p owners' φ request request') {n x j : Nat} {c : Usize}
+theorem _root_.Lemma.Specification.Extends.row (hx : Extends p owners' φ request request') {n x j : Nat} {c : Usize}
     (h : refOf request (.row n x j) = some c) :
     ∃ c', refOf request' (.row (φ n) x j) = some c' ∧ c'.val = φ c.val := by
   simp only [refOf] at h ⊢
@@ -831,7 +831,7 @@ variable {A A' : Answer}
 
 /-- Frames that are the same hold the same: their instance, their implicit parameters, and their
 part. -/
-theorem Same.holds (hp : ∀ site, failing p site = none) (ho' : OwnersOk p rows request' owners')
+theorem _root_.Lemma.Specification.Same.holds (hp : ∀ site, failing p site = none) (ho' : OwnersOk p rows request' owners')
     (hx : Extends p owners' φ request request') (h : Good p request A) (h' : Good p request' A')
     {i i' : Nat} (hi : Same A.frames.val A'.frames.val i i') {f f' : Frame}
     (hf : A.frames.val[i]? = some f) (hf' : A'.frames.val[i']? = some f') :

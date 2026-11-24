@@ -118,13 +118,13 @@ def EntryBoundary (p : Program) (entries : List Entry) (ds : List Dep) (e : Entr
   let rs := readDeps ds e.reads.val
   (Comparison op ∧ rs = [.clock, .independent] ∧ ∃ d,
     readOut entries e.reads.val 1 = some (.value (.date d)) ∧
-    Changes op true (Proofs.Calendar.instant d) n) ∨
+    Changes op true (Calendar.instant d) n) ∨
   (Comparison op ∧ rs = [.independent, .clock] ∧ ∃ d,
     readOut entries e.reads.val 0 = some (.value (.date d)) ∧
-    Changes op false (Proofs.Calendar.instant d) n) ∨
+    Changes op false (Calendar.instant d) n) ∨
   (op = .Member ∧ rs = [.clock, .independent] ∧ ∃ a b,
     readOut entries e.reads.val 1 = some (.value (.range (.date a) (.date b))) ∧
-    (n = Proofs.Calendar.instant a ∨ n = Proofs.Calendar.instant b))
+    (n = Calendar.instant a ∨ n = Calendar.instant b))
 
 /-- 10.4: a boundary, as an instant. -/
 def Boundary (p : Program) (entries : List Entry) (ds : List Dep) (n : Int) : Prop :=
@@ -133,13 +133,13 @@ def Boundary (p : Program) (entries : List Entry) (ds : List Dep) (n : Int) : Pr
 /-- 10.4: the boundary that is next after an instant, in its offset. -/
 def IsNext (p : Program) (entries : List Entry) (ds : List Dep) (s : calendar.Date) :
     Option calendar.Date → Prop
-  | some d => Boundary p entries ds (Proofs.Calendar.instant d) ∧
-      ShiftedBy s (Proofs.Calendar.instant d - Proofs.Calendar.instant s) d ∧
-      Proofs.Calendar.instant s < Proofs.Calendar.instant d ∧
-      ∀ n, Boundary p entries ds n → Proofs.Calendar.instant s < n →
-        Proofs.Calendar.instant d ≤ n
-  | none => ∀ n, Boundary p entries ds n → Proofs.Calendar.instant s < n →
-      ¬ ∃ d, ShiftedBy s (n - Proofs.Calendar.instant s) d
+  | some d => Boundary p entries ds (Calendar.instant d) ∧
+      ShiftedBy s (Calendar.instant d - Calendar.instant s) d ∧
+      Calendar.instant s < Calendar.instant d ∧
+      ∀ n, Boundary p entries ds n → Calendar.instant s < n →
+        Calendar.instant d ≤ n
+  | none => ∀ n, Boundary p entries ds n → Calendar.instant s < n →
+      ¬ ∃ d, ShiftedBy s (n - Calendar.instant s) d
 
 /-- A request at another instant. -/
 def atInstant (request : Request) (s : calendar.Date) : Request := { request with instant := s }
@@ -149,25 +149,25 @@ def atInstant (request : Request) (s : calendar.Date) : Request := { request wit
 /-- 10.4: the first segments of the period that ends at a date, and where the next one starts. -/
 inductive Chain (p : Program) (request : Request) (upTo : calendar.Date) :
     List sweeps.Segment → Option calendar.Date → Prop
-  | empty : Proofs.Calendar.instant upTo ≤ Proofs.Calendar.instant request.instant →
+  | empty : Calendar.instant upTo ≤ Calendar.instant request.instant →
       Chain p request upTo [] none
-  | start : Proofs.Calendar.instant request.instant < Proofs.Calendar.instant upTo →
+  | start : Calendar.instant request.instant < Calendar.instant upTo →
       Chain p request upTo [] (some request.instant)
   | more {segments s answer ds next} : Chain p request upTo segments (some s) →
       IsSweep p (atInstant request s) answer → AreDeps p answer.entries.val ds →
       NoClock answer ds → IsNext p answer.entries.val ds s next →
       Chain p request upTo (segments ++ [⟨s, answer⟩])
-        (next.filter fun d => Proofs.Calendar.instant d < Proofs.Calendar.instant upTo)
+        (next.filter fun d => Calendar.instant d < Calendar.instant upTo)
 
 /-- 10.4: the segments of the period from the request's instant to a date, or why there are none. -/
 def IsChangePoints (p : Program) (limits : Limits) (request : Request) (upTo : calendar.Date) :
     sweeps.ChangePoints → Prop
-  | .Segments segments => Proofs.Calendar.ValidDate upTo ∧
+  | .Segments segments => Calendar.ValidDate upTo ∧
       segments.val.length ≤ limits.segments.val ∧ Chain p request upTo segments.val none
-  | .Refused .Until => ¬ Proofs.Calendar.ValidDate upTo
-  | .Refused .TooMany => Proofs.Calendar.ValidDate upTo ∧ ∃ segments s,
+  | .Refused .Until => ¬ Calendar.ValidDate upTo
+  | .Refused .TooMany => Calendar.ValidDate upTo ∧ ∃ segments s,
       Chain p request upTo segments (some s) ∧ segments.length = limits.segments.val
-  | .Refused .Continuous => Proofs.Calendar.ValidDate upTo ∧ ∃ segments s answer,
+  | .Refused .Continuous => Calendar.ValidDate upTo ∧ ∃ segments s answer,
       Chain p request upTo segments (some s) ∧ segments.length < limits.segments.val ∧
       IsSweep p (atInstant request s) answer ∧
       ∀ ds, AreDeps p answer.entries.val ds → ¬ NoClock answer ds
@@ -180,12 +180,12 @@ def SweepLaw : Prop := ∀ p limits plan request upTo,
 /-- 12, theorem 8: between two change points, nothing changes but the instant itself. -/
 def NothingChanges : Prop := ∀ (p : Program) (request : Request) (answer : Answer) (ds : List Dep)
     (next : Option calendar.Date) (s : calendar.Date),
-  Proofs.Calendar.ValidDate request.instant →
+  Calendar.ValidDate request.instant →
   IsSweep p request answer → AreDeps p answer.entries.val ds → NoClock answer ds →
   IsNext p answer.entries.val ds request.instant next →
-  Proofs.Calendar.ValidDate s → offsetOf s = offsetOf request.instant →
-  Proofs.Calendar.instant request.instant ≤ Proofs.Calendar.instant s →
-  (∀ d, next = some d → Proofs.Calendar.instant s < Proofs.Calendar.instant d) →
+  Calendar.ValidDate s → offsetOf s = offsetOf request.instant →
+  Calendar.instant request.instant ≤ Calendar.instant s →
+  (∀ d, next = some d → Calendar.instant s < Calendar.instant d) →
   ∃ answer', IsSweep p (atInstant request s) answer' ∧ answer'.frames = answer.frames ∧
     answer'.outlets = answer.outlets ∧
     answer'.entries.val.length = answer.entries.val.length ∧

@@ -184,20 +184,20 @@ theorem Rule_extend {p : Program} {request : Request} {frames : List Frame} {α 
 variable {p : Program} {layout : Layout} {request : Request} {pending : List Place}
   {frames : List Frame}
 
-theorem BindingsOk.extend {outer : List Binding} (h : BindingsOk p frames outer)
+theorem _root_.Lemma.Specification.BindingsOk.extend {outer : List Binding} (h : BindingsOk p frames outer)
     (more : List Frame) : BindingsOk p (frames ++ more) outer where
   count := h.count
   bound g pl hg := by
     obtain ⟨i, h1, h2, h3⟩ := h.bound g pl hg
     exact ⟨i, h1, h2.extend more, h3⟩
 
-theorem VariablesOk.extend {depth inst : Nat} {vs : List Variable} {bs : List Bound}
+theorem _root_.Lemma.Specification.VariablesOk.extend {depth inst : Nat} {vs : List Variable} {bs : List Bound}
     (h : VariablesOk p frames depth inst vs bs) (more : List Frame) :
     VariablesOk p (frames ++ more) depth inst vs bs where
   count := h.count
   bound k b v hb hv := (h.bound k b v hb hv).extend more
 
-theorem DepthOk.extend {i : Nat} {frame : Frame} {scope : Scope} (more : List Frame)
+theorem _root_.Lemma.Specification.DepthOk.extend {i : Nat} {frame : Frame} {scope : Scope} (more : List Frame)
     (h : DepthOk frames i frame scope) : DepthOk (frames ++ more) i frame scope where
   provider := h.provider
   application := h.application
@@ -215,7 +215,7 @@ theorem DepthOk.extend {i : Nat} {frame : Frame} {scope : Scope} (more : List Fr
   first := h.first
   root := h.root
 
-theorem FrameOk.extend {i : Nat} {frame : Frame} {scope : Scope} (more : List Frame)
+theorem _root_.Lemma.Specification.FrameOk.extend {i : Nat} {frame : Frame} {scope : Scope} (more : List Frame)
     (h : FrameOk p frames i frame scope) : FrameOk p (frames ++ more) i frame scope where
   atScope := h.atScope
   instance' d hd := by
@@ -226,7 +226,7 @@ theorem FrameOk.extend {i : Nat} {frame : Frame} {scope : Scope} (more : List Fr
   bounds := h.bounds.extend more
   deep := h.deep.extend more
 
-theorem IsMade.extend {i : Nat} {d : Usize} {origin : Origin} {part : Option Usize}
+theorem _root_.Lemma.Specification.IsMade.extend {i : Nat} {d : Usize} {origin : Origin} {part : Option Usize}
     (more : List Frame) (h : IsMade p request frames i d origin part) :
     IsMade p request (frames ++ more) i d origin part := by
   cases origin with
@@ -240,7 +240,7 @@ theorem IsMade.extend {i : Nat} {d : Usize} {origin : Origin} {part : Option Usi
   | Predicate _ => exact h
   | Element _ _ => exact h
 
-theorem Made.extend {i : Nat} {frame : Frame} (more : List Frame)
+theorem _root_.Lemma.Specification.Made.extend {i : Nat} {frame : Frame} (more : List Frame)
     (h : Made p request frames i frame) : Made p request (frames ++ more) i frame := by
   unfold Made at h ⊢
   cases hs : scopeAt p frame with
@@ -268,7 +268,7 @@ theorem get_append {α : Type} {l more : List α} {x : α} {i : Nat} (h : (l ++ 
     exact .inr ⟨i - l.length, by omega, h⟩
 
 /-- More frames, which are made as frames are, and not as any other is. -/
-theorem FrameTree.add (h : FrameTree p request frames) {more : List Frame}
+theorem _root_.Lemma.Specification.FrameTree.add (h : FrameTree p request frames) {more : List Frame}
     (hmade : ∀ (j : Nat) f, more[j]? = some f →
       Made p request (frames ++ more) (frames.length + j) f)
     (hnew : ∀ f ∈ more, ∀ g ∈ frames, g.scope = f.scope → g.origin ≠ f.origin)
@@ -294,7 +294,7 @@ theorem FrameTree.add (h : FrameTree p request frames) {more : List Frame}
     · exact hown f (List.mem_of_getElem? hj) d hd
 
 /-- More frames, each of which is as frames are. -/
-theorem Formed.extend {k : Usize} (more : List Frame) (h : Formed p frames k) :
+theorem _root_.Lemma.Specification.Formed.extend {k : Usize} (more : List Frame) (h : Formed p frames k) :
     Formed p (frames ++ more) k := by
   cases h with
   | root => exact .root
@@ -437,7 +437,7 @@ theorem providerOf_mem {providers : List Provider} {g : Nat} {t : Usize}
   exact ⟨b, List.mem_of_find?_eq_some hb, by simpa using this, rfl⟩
 
 /-- Providers of a scope, inside bindings, for a frame of that scope. -/
-theorem BindingsOk.bind {outer : List Binding} (h : BindingsOk p frames outer)
+theorem _root_.Lemma.Specification.BindingsOk.bind {outer : List Binding} (h : BindingsOk p frames outer)
     {providers : List Provider} {k : Usize} {frame : Frame} {scope : Usize}
     (hf : frames[k.val]? = some frame) (hsc : frame.scope = scope)
     (hs : ProvidersScoped p scope providers) (hr : ProvidersRanked p providers)
@@ -540,11 +540,11 @@ structure Pair (definition : Definition) (origin : Origin) (outer : List Binding
   fDepth : f.depth.val = 2 * k.val
   gDepth : g.depth.val = depth
 
-theorem VariablesOk.none {depth inst : Nat} : VariablesOk p frames depth inst [] [] where
+theorem _root_.Lemma.Specification.VariablesOk.none {depth inst : Nat} : VariablesOk p frames depth inst [] [] where
   count := rfl
   bound k b v hb := by simp at hb
 
-theorem IsMade.later {i j : Nat} (hij : i ≤ j) (h : IsMade p request frames i d origin part) :
+theorem _root_.Lemma.Specification.IsMade.later {i j : Nat} (hij : i ≤ j) (h : IsMade p request frames i d origin part) :
     IsMade p request frames j d origin part := by
   cases origin with
   | Root => exact h
@@ -557,11 +557,11 @@ theorem IsMade.later {i j : Nat} (hij : i ≤ j) (h : IsMade p request frames i 
   | Predicate _ => exact h
   | Element _ _ => exact h
 
-theorem IsMade.notPredicate {i : Nat} (h : IsMade p request frames i d origin part) (pl : Place)
+theorem _root_.Lemma.Specification.IsMade.notPredicate {i : Nat} (h : IsMade p request frames i d origin part) (pl : Place)
     (ho : origin = .Predicate pl) : False := by
   subst ho; exact h
 
-theorem IsMade.notElement {i : Nat} (h : IsMade p request frames i d origin part) (pl : Place)
+theorem _root_.Lemma.Specification.IsMade.notElement {i : Nat} (h : IsMade p request frames i d origin part) (pl : Place)
     (j : Usize) (ho : origin = .Element pl j) : False := by
   subst ho; exact h
 

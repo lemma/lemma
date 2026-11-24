@@ -8,6 +8,7 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs.Approximate
 
+
 /-! ### Quotients in units -/
 
 theorem base_pow_ge {k : ℕ} (hk : 0 < k) : (2 : ℝ) ^ 32 ≤ (base : ℝ) ^ k := by

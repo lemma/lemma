@@ -853,6 +853,6 @@ Stated for a plan of a program `P` (6.6) and an accepted request `σ` (7.2). A t
 ## 13. Where it is implemented and proven
 
 - `core/src` (crate `lemma-core`): the functions `plan`, `intake`, `eval` and `change_points`, written in the subset of Rust that Charon and Aeneas translate to Lean. They are the only implementation. `plan` reports the rejections of 6.6; a cycle is reported as a violation of the ranking premise, and the front end names its members (`SUGAR.md` 10). Source spans and the presentation of errors belong to the front end.
-- `core/lean`: the laws, one per rule of this document, and the theorems of section 12 (`LemmaVerified`), all stated and proven about the generated functions (`Generated`).
+- `core/lean`: `Generated`, the Lean made from that Rust; `Specification`, the rules of this document and the theorems of section 12 as definitions and propositions about the generated functions; `Proofs`, the theorems that prove them.
 
-Each rule's law and each theorem is named in `core/lean` where its slice is done (`plan-core.md`). Trusted without proof: Charon, Aeneas, the Rust compiler and Lean's kernel.
+Trusted without proof: Charon, Aeneas, the Rust compiler and Lean's kernel.

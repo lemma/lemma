@@ -1,3 +1,4 @@
+import Specification.Typing
 import Proofs.LibraryFinite
 import Specification.Frames
 
@@ -9,12 +10,7 @@ namespace Lemma.Proofs
 
 open answers programs planning Specification
 
-/-- A place is valid: its term is of the scope of its frame. -/
-def Valid (p : Program) (frames : List Frame) (pl : Place) : Prop :=
-  ∃ frame node, frames[pl.frame.val]? = some frame ∧ p.terms.val[pl.term.val]? = some node ∧
-    frame.scope = node.scope
-
-theorem Valid.extend {p : Program} {frames : List Frame} {pl : Place} (more : List Frame)
+theorem _root_.Lemma.Specification.Valid.extend {p : Program} {frames : List Frame} {pl : Place} (more : List Frame)
     (h : Valid p frames pl) : Valid p (frames ++ more) pl := by
   obtain ⟨f, node, hf, hn, hs⟩ := h
   exact ⟨f, node, by rw [List.getElem?_append_left (List.getElem?_eq_some_iff.mp hf).1, hf], hn, hs⟩

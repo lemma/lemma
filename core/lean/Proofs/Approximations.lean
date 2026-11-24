@@ -8,7 +8,7 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-open Specification Approximate
+open Specification Approximate Specification.Approximate
 
 /-! ### Representations -/
 
@@ -246,22 +246,6 @@ theorem approximate_power_spec {a b : rationals.Rational} (ha : Exact a) (hb : E
     (by rw [representation_rational ha, representation_rational hb]) fun _ hr => power_sound hr
 
 /-! ### Theorem 9, the approximate functions -/
-
-/-- The outcome of a function with the exact real value `f` (`CORE.md` 8.3): `f` itself when it is
-rational and the multiple of `10^-28` nearest to it when it is not, within the limit; that this
-number is beyond the limit; or that the working precision is not enough, for an `f` that is not
-rational and is next to a half. -/
-def Evaluated (kind : ℚ → Val) (f : ℝ) (o : Out) : Prop :=
-  (∃ y : ℚ, o = .value (kind y) ∧ Fits y ∧ ((y : ℝ) = f ∨ Irrational f ∧ y = Rounded f)) ∨
-  o = .veto (.computation .BeyondExact) ∧
-    ((∃ y : ℚ, (y : ℝ) = f ∧ ¬ Fits y) ∨ Irrational f ∧ ¬ Fits (Rounded f)) ∨
-  o = .veto (.computation .NotDecided) ∧ Irrational f ∧ NearHalf f
-
-/-- The outcome of an approximate function with the exact real value `f` in its domain
-(`CORE.md` 8.3): outside the domain it is that veto, and it is nowhere else. -/
-def Approximated (kind : ℚ → Val) (f : ℝ) (inDomain : Prop) (o : Out) : Prop :=
-  (inDomain → Evaluated kind f o) ∧
-    (¬ inDomain → o = .veto (.computation .OutsideDomain))
 
 theorem approximates_evaluated {f : ℝ} {r : approximate.Approximation} (h : Approximates f r)
     (kind : ℚ → Val) : Evaluated kind f (approximation kind r) := by

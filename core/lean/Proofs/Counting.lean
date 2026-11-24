@@ -1,3 +1,4 @@
+import Proofs.Basic
 import Proofs.LibraryFinite
 import Specification.Frames
 
@@ -67,24 +68,24 @@ section
 
 variable {p : Program} {request : Request} {frames : List Frame}
 
-theorem FrameTree.atRoot (h : FrameTree p request frames) {i : Nat} {f : Frame}
+theorem _root_.Lemma.Specification.FrameTree.atRoot (h : FrameTree p request frames) {i : Nat} {f : Frame}
     (hi : frames[i]? = some f) (hs : scopeAt p f = some .Root) :
     f.origin = .Root ∧ f.part = some 0#usize := by
   simpa only [Made, hs] using h.made i f hi
 
-theorem FrameTree.atDefinition (h : FrameTree p request frames) {i : Nat} {f : Frame} {d : Usize}
+theorem _root_.Lemma.Specification.FrameTree.atDefinition (h : FrameTree p request frames) {i : Nat} {f : Frame} {d : Usize}
     (hi : frames[i]? = some f) (hs : scopeAt p f = some (.Definition d)) :
     IsMade p request frames i d f.origin f.part := by
   simpa only [Made, hs] using h.made i f hi
 
-theorem FrameTree.atProvider (h : FrameTree p request frames) {i : Nat} {f : Frame} {d : Usize}
+theorem _root_.Lemma.Specification.FrameTree.atProvider (h : FrameTree p request frames) {i : Nat} {f : Frame} {d : Usize}
     (hi : frames[i]? = some f) (hs : scopeAt p f = some (.Provider d)) :
     IsMade p request frames i d f.origin f.part ∧
       ∃ (j : Nat) (f' : Frame), frames[j]? = some f' ∧
         scopeAt p f' = some (.Definition d) ∧ f'.origin = f.origin := by
   simpa only [Made, hs] using h.made i f hi
 
-theorem FrameTree.atPredicate (h : FrameTree p request frames) {i : Nat} {f : Frame} {d x : Usize}
+theorem _root_.Lemma.Specification.FrameTree.atPredicate (h : FrameTree p request frames) {i : Nat} {f : Frame} {d x : Usize}
     (hi : frames[i]? = some f) (hs : scopeAt p f = some (.Predicate d x)) :
     ∃ place caller definition parameter,
       f.origin = .Predicate place ∧ frames[place.frame.val]? = some caller ∧
@@ -94,7 +95,7 @@ theorem FrameTree.atPredicate (h : FrameTree p request frames) {i : Nat} {f : Fr
       f.part = caller.part := by
   simpa only [Made, hs] using h.made i f hi
 
-theorem FrameTree.atBody (h : FrameTree p request frames) {i : Nat} {f : Frame} {e d : Usize}
+theorem _root_.Lemma.Specification.FrameTree.atBody (h : FrameTree p request frames) {i : Nat} {f : Frame} {e d : Usize}
     (hi : frames[i]? = some f) (hs : scopeAt p f = some (.Body e d)) :
     ∃ place j caller node each list,
       f.origin = .Element place j ∧ place.term = e ∧
@@ -104,7 +105,7 @@ theorem FrameTree.atBody (h : FrameTree p request frames) {i : Nat} {f : Frame} 
   simpa only [Made, hs] using h.made i f hi
 
 /-- A frame has a scope of the program. -/
-theorem FrameTree.hasScope (h : FrameTree p request frames) {i : Nat} {f : Frame}
+theorem _root_.Lemma.Specification.FrameTree.hasScope (h : FrameTree p request frames) {i : Nat} {f : Frame}
     (hi : frames[i]? = some f) : ∃ scope, scopeAt p f = some scope := by
   have hm := h.made i f hi
   unfold Made at hm

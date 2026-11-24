@@ -7,6 +7,8 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs.Approximate
 
+open Specification.Approximate
+
 /-! ### Operands as real numbers -/
 
 /-- The distance of an operand to zero. -/
@@ -259,12 +261,6 @@ theorem quotient_near {S n m s c e : ℝ} (hS : 0 < S) (he : 0 ≤ e)
   calc |(n - S * s) * c - s * (m - S * c)| * (m * m) ≤ 2 * e * (m * m) := by gcongr
     _ = 4 * e * S * (m * (m / (2 * S))) := by field_simp; ring
     _ ≤ 4 * e * S * (m * c) := by gcongr
-
-/-- How near to zero a cosine is when its tangent is not decided. -/
-@[irreducible] noncomputable def poleWidth : ℝ := 1 / 10 ^ 76
-
-/-- Near a pole of the tangent: the cosine is below `10^-76`. -/
-def NearPole (x : ℝ) : Prop := |Real.cos x| < poleWidth
 
 theorem pole_bound {w c S : ℝ} (hS : S = w ^ 30) (hw : w = 2 ^ 32) (hc : S * c ≤ w ^ 22 + 2 ^ 23) :
     c < poleWidth := by

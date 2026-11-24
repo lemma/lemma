@@ -4,6 +4,7 @@ import Proofs.ChangePoints
 import Proofs.Determinism
 import Proofs.Dimensions
 import Proofs.Laws
+import Proofs.ListKeys
 import Proofs.Needed
 import Proofs.OpenKeys
 import Proofs.Owners
@@ -270,5 +271,27 @@ theorem exp_approximates : ExpApproximates := fun kind _ h => Proofs.exp_approxi
 
 theorem power_approximates : PowerApproximates :=
   fun kind _ _ hx hy => Proofs.power_approximates kind hx hy
+
+/-! ## 10. List keys -/
+
+theorem keys_contain : KeysContain := by
+  intro p limits request answer h e he es ho k hk
+  obtain ⟨_, h⟩ := obtained h
+  exact h.keys_contain he ho hk
+
+theorem keys_distinct : KeysDistinct := by
+  intro p limits request answer h e he es ho i j a b vs hi hj ha hb
+  obtain ⟨_, h⟩ := obtained h
+  exact h.keys_distinct he ho hi hj ha hb
+
+theorem lookup_finds : LookupFinds := by
+  intro p limits request answer h e he node hn operands ht v ho
+  obtain ⟨_, h⟩ := obtained h
+  exact h.lookup_finds he hn ht ho
+
+theorem index_holds : IndexHolds := by
+  intro p limits request answer h e he node hn each ht hop v ho
+  obtain ⟨_, h⟩ := obtained h
+  exact h.index_holds he hn ht hop ho
 
 end Lemma.Theorems

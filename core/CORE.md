@@ -878,6 +878,23 @@ A front-end check never replaces an IR rule: a program the front end emits is ac
 
 ## 12. Theorems
 
+The theorems below give the twelve guarantees about Lemma:
+
+| # | Guarantee | Theorem |
+|---|---|---|
+| 1 | **Answering.** Planning and intake always answer | 0 |
+| 2 | **Acceptance.** Planning accepts exactly the valid programs within the limits, and otherwise says what is wrong and where; intake does the same for requests | 0 |
+| 3 | **Termination.** A spec that plans always runs, within its bound | 0, 2 |
+| 4 | **Soundness.** Every value has the type that planning gave it | 1 |
+| 5 | **Veto provenance.** Every veto has a source that the rules name | 4 |
+| 6 | **Stability.** More data never changes a settled outcome, and a veto that asks for nothing stays a veto | 7 |
+| 7 | **Explanations.** An explanation is exactly what evaluation used | 5 |
+| 8 | **Units and owners** never mix | 1, 6 |
+| 9 | **Precision.** Exact arithmetic is exact; an approximate function gives the nearest value, or vetoes | 9 |
+| 10 | **Change points.** Between two of them, results do not change | 8 |
+| 11 | **Determinism.** The same program and request give the same answer | 3 |
+| 12 | **List keys.** A key contains a value, no two entries of an index conflict, and a lookup finds the one that matches | 10 |
+
 Stated for a plan of a program `P` (6.6) and an accepted request `σ` (7.2). A term that no answer for `σ` has an entry for is not spoken of.
 
 0. **Answering.** `plan` and `intake` always answer. `plan` gives a plan exactly when the program is accepted (6.5), is not too large, and its bound is within the step limit and at most 1,073,741,823 (6.6), and otherwise the rejections of 6.6. `intake` accepts exactly the well-formed requests within the limits (7.2). `eval` always answers: it fails nowhere, takes at most the bound of its plan in steps, and its result is the answer (7.1) for the root places.
@@ -900,6 +917,7 @@ Stated for a plan of a program `P` (6.6) and an accepted request `σ` (7.2). A t
 **Lemma (range order).** Every range value that a reachable occurrence yields or stores has `base(v_lo) ≤ base(v_hi)`: by range construction (7.12), request reading (7.8) and the primitive contract (8.1), the three sources of 3.1. It is not a corollary of theorem 1, as value typing (7.13) puts no order on range ends.
 
 9. **Exact arithmetic is exact**, and an approximate function gives the result of 8.3.
+10. **List keys.** Every key of an index matches some values, and no values match the keys of two of its entries. An `index` that gives a value holds the entries of every element, in order. A `lookup` that gives a value gives the instance of the entry whose key matches.
 
 ## 13. Where it is implemented and proven
 

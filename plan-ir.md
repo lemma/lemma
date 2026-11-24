@@ -12,6 +12,34 @@ Nothing proven is rewritten. This plan adds the level that was missing.
 
 Level 2 states rules and computes nothing. The Rust is the only implementation.
 
+The IR is a tree. In Rust it has a type of its own, and `number` writes it down as the `Program` that `plan` takes:
+
+```
+Lemma text -> front end -> IR (tree) -> number -> Program -> plan -> eval
+                new          new         new      as it is
+```
+
+The theorem of `number`: what it returns is what the tree is written as (`Specification/Written.lean`). With `EvalMeans`, the meaning of a tree is what the Rust computes.
+
+## The goal: twelve guarantees about Lemma
+
+`CORE.md` 12 lists them. All are proven about the Rust in `core/src`, from the numbered program on. The aim is to have each stated at level 2, where it does not depend on how anything is stored.
+
+| # | Guarantee | Rust | Level 2 |
+|---|---|---|---|
+| 1 | Answering | Proven | About the functions: stays |
+| 2 | Acceptance | Proven | Needs typing and ranking at level 2 |
+| 3 | Termination | Proven | About the functions: stays |
+| 4 | Soundness | Proven | Not yet |
+| 5 | Veto provenance | Proven | Not yet |
+| 6 | Stability | Proven | Not yet, needs the keys |
+| 7 | Explanations | Proven | Not yet |
+| 8 | Units and owners | Proven | Not yet |
+| 9 | Precision | Proven | Not yet |
+| 10 | Change points | Proven | Not yet, needs the keys |
+| 11 | Determinism | Proven | Proven for the first piece |
+| 12 | List keys | Proven | Not yet |
+
 ## Done
 
 The smallest piece: booleans, numbers, parameters without predicates (a request value, a default, or missing), results, ten primitives on booleans and numbers, `and`, `or`, `choose`, both kinds of `veto`, and `is_veto`, in one definition.
@@ -27,7 +55,7 @@ The smallest piece: booleans, numbers, parameters without predicates (a request 
 
 ## Next pieces
 
-Each is one addition to level 2 and one to the link.
+Each is one addition to level 2, one to the link, and one to the tree and `number`. The tree and `number` for the first piece come before piece 1: they test whether Aeneas translates terms that hold lists of terms in a form that can be proven about.
 
 1. Predicates of parameters.
 2. Applications, instances, projections, implicit parameters and providers.
@@ -35,6 +63,8 @@ Each is one addition to level 2 and one to the link.
 4. Measures.
 5. Texts, dates, times, ranges, the calendar, approximate functions, indices.
 6. Open and asked keys, and change points.
+
+Then the guarantees at level 2, one by one; then the front end, which gives a tree.
 
 ## Rules
 

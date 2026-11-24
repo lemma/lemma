@@ -48,6 +48,7 @@ So a program that plans always runs: no request that intake accepts makes the ev
 | 7 | Stability | `Stability`, `AnswersStable`; open and asked keys: `Keys`, `OpenRequired`, `ResultsOpen`, `SweptOpen` |
 | 8 | Change points | `SweepLaw`, `NothingChanges`, `IntakeAtInstant`, `NothingChangesBetween`, `ResultsBetween` |
 | 9 | Arithmetic | the rational, rounding, calendar and text primitives in the rules of `Core.lean`, which `EvalLaw` covers; `SqrtApproximates` to `PowerApproximates` |
+| 10 | List keys | `KeysContain`, `KeysDistinct`, `IndexHolds`, `LookupFinds` |
 
 ## Trusted without proof
 

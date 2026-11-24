@@ -395,4 +395,42 @@ def PowerApproximates : Prop := ∀ (kind : ℚ → Val) (x y : ℚ), Fits x →
   else Approximated kind (Approximate.realPower x y) (¬ (x < 0 ∧ Even y.den))
     (approximated kind (math.approximate.power (representation x) (representation y)))
 
+/-! ## 10. List keys -/
+
+/-- Every key of an index contains a value: some values match it. -/
+def KeysContain : Prop := ∀ p limits request answer, Obtained p limits request answer →
+  ∀ e ∈ answer.entries.val, ∀ es, out e.analysis.outcome = .value (.index es) →
+  ∀ k ∈ es, ∃ vs, KeyMatches k.2 vs
+
+/-- No values match the keys of two entries of an index. -/
+def KeysDistinct : Prop := ∀ p limits request answer, Obtained p limits request answer →
+  ∀ e ∈ answer.entries.val, ∀ es, out e.analysis.outcome = .value (.index es) →
+  ∀ (i j : Nat) a b vs, es[i]? = some a → es[j]? = some b → KeyMatches a.2 vs → KeyMatches b.2 vs →
+    i = j
+
+/-- A lookup that gives a value gives the instance of an entry of the index whose key matches the
+values. By `KeysDistinct` there is only one. -/
+def LookupFinds : Prop := ∀ p limits request answer, Obtained p limits request answer →
+  ∀ e ∈ answer.entries.val, ∀ node, p.terms.val[e.place.term.val]? = some node →
+  ∀ operands, node.term = .Primitive .Lookup operands →
+  ∀ v, out e.analysis.outcome = .value v →
+    ∃ a rest es vs key row k, operands.val = a :: rest ∧
+      (analysisAt answer.entries.val ⟨e.place.frame, a⟩).outcome = .value (.index es) ∧
+      List.Forall₂ (fun x w =>
+        (analysisAt answer.entries.val ⟨e.place.frame, x⟩).outcome = .value w) rest vs ∧
+      (vs.map base).mapM keyPart = some key ∧ v = .instance row ∧ (row, k) ∈ es ∧
+      KeyMatches k key
+
+/-- An index of a list holds the entries of every element, in order. -/
+def IndexHolds : Prop := ∀ p limits request answer, Obtained p limits request answer →
+  ∀ e ∈ answer.entries.val, ∀ node, p.terms.val[e.place.term.val]? = some node →
+  ∀ each, node.term = .Each each → each.operator = .Index →
+  ∀ v, out e.analysis.outcome = .value v →
+    ∃ elements ks vs,
+      (analysisAt answer.entries.val ⟨e.place.frame, each.list⟩).outcome = .value (.list elements) ∧
+      AreElements answer.frames.val ks e.place each.scope elements ∧
+      List.Forall₂ (fun k w =>
+        (analysisAt answer.entries.val ⟨k, each.body⟩).outcome = .value w) ks vs ∧
+      v = .index (vs.flatMap entriesOf)
+
 end Lemma.Specification

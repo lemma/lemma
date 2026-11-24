@@ -64,6 +64,10 @@ open Lemma
 #print axioms Theorems.log_approximates
 #print axioms Theorems.exp_approximates
 #print axioms Theorems.power_approximates
+#print axioms Theorems.keys_contain
+#print axioms Theorems.keys_distinct
+#print axioms Theorems.lookup_finds
+#print axioms Theorems.index_holds
 
 #print axioms Proofs.power_spec
 #print axioms Calendar.shift_micros_spec

@@ -31,7 +31,12 @@ def SweptBy (p : Program) (answer : Answer) (k : Nat) (pl : Place) : Prop :=
     answer.entries.val[n.val]? = some e ∧ out e.analysis.outcome = .value v ∧
     Holds p answer.frames.val v pl
 
-/-- 10.4: the swept places of an answer, of which the results are the swept entries. -/
+/-- An entry is read by a later one. -/
+def ReadLater (es : List Entry) (i : Nat) : Prop :=
+  ∃ j e, i < j ∧ es[j]? = some e ∧ ∃ x ∈ e.reads.val, x.entry.val = i
+
+/-- 10.4: the swept places of an answer, of which the results are the swept entries. No other place
+is evaluated but for them. -/
 structure IsSwept (p : Program) (answer : Answer) : Prop where
   nodup : answer.outlets.val.Nodup
   roots : ∀ d, p.definitions.val[p.root.val]? = some d → ∀ o ∈ d.outlets.val,
@@ -40,6 +45,8 @@ structure IsSwept (p : Program) (answer : Answer) : Prop where
     out e.analysis.outcome = .value v → Holds p answer.frames.val v pl → SweptAt answer pl
   made : ∀ (k : Nat) (n : Usize), answer.outlets.val[k]? = some n → ∃ e,
     answer.entries.val[n.val]? = some e ∧ SweptBy p answer k e.place
+  needed : ∀ i < answer.entries.val.length,
+    (∃ n ∈ answer.outlets.val, n.val = i) ∨ ReadLater answer.entries.val i
 
 /-- 10.4: an answer for the swept places. -/
 def IsSweep (p : Program) (request : Request) (answer : Answer) : Prop :=

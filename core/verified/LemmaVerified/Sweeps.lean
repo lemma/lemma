@@ -27,7 +27,7 @@ theorem ItemIs.instance_frame {p : Program} {frames : List Frame} {i : Nat} {w :
       scopeAt p frame = some (.Definition d) := by
   cases h with
   | instance' h1 h2 h3 => exact ⟨_, _, h1, h2⟩
-  | row h1 h2 h3 h4 h5 => exact ⟨_, _, h1, h2⟩
+  | row h1 h2 => exact ⟨_, _, h1, h2⟩
 
 theorem item_holds {p : Program} {frames : List Frame} {i : Item} {pl : Place}
     (h : Holds p frames (item i) pl) : ∃ w definition f, i = .Instance w ∧
@@ -123,7 +123,7 @@ theorem value_holds_base {p : Program} {frames more : List Frame} {v : Value} {p
 def answerOf (s : Sweeping) : Answer := ⟨s.table.frames, s.table.entries, s.swept⟩
 
 /-- The invariant of a sweep. -/
-structure SweepingOk (plan : Plan) (request : Request) (s : Sweeping) : Prop where
+structure Marking (plan : Plan) (request : Request) (s : Sweeping) : Prop where
   table : TableIs plan request [] s.table
   born : Born plan.program request s.table.frames.val s.table.entries.val
   nodup : s.swept.val.Nodup
@@ -131,6 +131,12 @@ structure SweepingOk (plan : Plan) (request : Request) (s : Sweeping) : Prop whe
   marked : ∀ n : Usize, s.marks.val[n.val]? = some true ↔ n ∈ s.swept.val
   made : ∀ (k : Nat) (n : Usize), s.swept.val[k]? = some n → ∃ e,
     s.table.entries.val[n.val]? = some e ∧ SweptBy plan.program (answerOf s) k e.place
+
+/-- A sweep in which every entry is swept, or read by a later one. -/
+structure SweepingOk (plan : Plan) (request : Request) (s : Sweeping) : Prop
+    extends Marking plan request s where
+  needed : ∀ i < s.table.entries.val.length,
+    (∃ n ∈ s.swept.val, n.val = i) ∨ ReadLater s.table.entries.val i
 
 /-- A sweep that goes on. -/
 structure Grows (s s' : Sweeping) : Prop where
@@ -183,7 +189,7 @@ theorem Grows.toSweep {s s' : Sweeping} (h : Grows s s') {pl : Place} (hp : ToSw
   rw [← hm]
   exact hp.1.extend more
 
-theorem SweepingOk.scope {s : Sweeping} (h : SweepingOk plan request s) {n : Usize}
+theorem Marking.scope {s : Sweeping} (h : Marking plan request s) {n : Usize}
     (hn : n ∈ s.swept.val) : n.val < s.table.entries.val.length := by
   obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hn
   obtain ⟨e, he, -⟩ := h.made k n hk
@@ -196,8 +202,8 @@ theorem entries_room (hs : Setting plan request owners) {t : tables.Table}
   simp only [List.length_nil] at h1
   omega
 
-theorem SweepingOk.room (hs : Setting plan request owners) {s : Sweeping}
-    (h : SweepingOk plan request s) : s.swept.val.length ≤ plan.bound.val := by
+theorem Marking.room (hs : Setting plan request owners) {s : Sweeping}
+    (h : Marking plan request s) : s.swept.val.length ≤ plan.bound.val := by
   refine le_trans ?_ (entries_room hs h.table)
   have hnd : (s.swept.val.map UScalar.val).Nodup :=
     h.nodup.map fun a b hab => UScalar.eq_of_val_eq hab
@@ -236,7 +242,9 @@ theorem with_marks_spec (marks : alloc.vec.Vec Bool) (count : Usize)
   · exact ⟨h, List.prefix_refl _, fun _ => Iff.rfl⟩
 
 theorem mark_spec (hs : Setting plan request owners) {s : Sweeping}
-    (h : SweepingOk plan request s) {u : Usize} {e : Entry}
+    (h : Marking plan request s) {u : Usize} {e : Entry}
+    (hn : ∀ i < s.table.entries.val.length, i = u.val ∨ (∃ n ∈ s.swept.val, n.val = i) ∨
+      ReadLater s.table.entries.val i)
     (he : s.table.entries.val[u.val]? = some e)
     (hb : SweptBy plan.program (answerOf s) s.swept.val.length e.place) :
     sweeps.mark s u ⦃ r => SweepingOk plan request r ∧ Grows s r ∧
@@ -257,9 +265,12 @@ theorem mark_spec (hs : Setting plan request owners) {s : Sweeping}
   · subst hc
     rw [spec_ok]
     have hmem : u ∈ s.swept.val := (h.marked u).mp ((hv3 _).mp hbv)
-    refine ⟨⟨h.table, h.born, h.nodup, by simp [hvl], fun n => ?_, h.made⟩,
+    refine ⟨⟨⟨h.table, h.born, h.nodup, by simp [hvl], fun n => ?_, h.made⟩, fun i hi => ?_⟩,
       ⟨List.prefix_refl _, List.prefix_refl _, List.prefix_refl _⟩, u, hmem, ?_⟩
     · rw [hv3]; exact h.marked n
+    · rcases hn i hi with rfl | hn
+      · exact .inl ⟨u, hmem, rfl⟩
+      · exact hn
     · simp [answerOf, he]
   · step as ⟨x, back, _hx, hback⟩
     have hmax : s.swept.length < Usize.max := by scalar_tac
@@ -271,7 +282,8 @@ theorem mark_spec (hs : Setting plan request owners) {s : Sweeping}
       have := (hv3 _).mpr ((h.marked u).mpr hm)
       rw [hbv] at this
       exact hc (by simpa using this)
-    refine ⟨⟨h.table, h.born, ?_, by simp [hback, hvl], fun n => ?_, fun k n hk => ?_⟩,
+    refine ⟨⟨⟨h.table, h.born, ?_, by simp [hback, hvl], fun n => ?_, fun k n hk => ?_⟩,
+      fun i hi => ?_⟩,
       hgrow, u, ?_, ?_⟩
     · simp only [hw]
       rw [List.nodup_append]
@@ -303,6 +315,11 @@ theorem mark_spec (hs : Setting plan request owners) {s : Sweeping}
         simp only [List.getElem_singleton] at hk1
         subst hk1
         exact ⟨e, he, hgrow.sweptBy (by omega) hb⟩
+    · simp only [hw, List.mem_append, List.mem_singleton]
+      rcases hn i hi with rfl | ⟨n, hm, rfl⟩ | hn
+      · exact .inl ⟨u, .inr rfl, rfl⟩
+      · exact .inl ⟨n, .inl hm, rfl⟩
+      · exact .inr hn
     · simp [answerOf, hw]
     · simp [answerOf, he]
 
@@ -313,14 +330,23 @@ theorem sweep_place_spec (hs : Setting plan request owners) {s : Sweeping}
       SweptAt (answerOf r) pl ⦄ := by
   unfold sweeps.sweep_place
   step with spec_both (evaluate_spec hs h.table hg.1)
-    (fun _ hr => evaluate_born hs h.table hg.1 h.born hr) as ⟨r, hr, e, hee, hep, hpre, hfpre, hb⟩
+    (fun _ hr => evaluate_born hs h.table hg.1 h.born hr)
+    as ⟨r, hr, e, hee, hep, hpre, hfpre, hnd, hb⟩
   have hgrow : Grows s { s with table := r.table } := ⟨hfpre, hpre, List.prefix_refl _⟩
-  have hok : SweepingOk plan request { s with table := r.table } := by
+  have hok : Marking plan request { s with table := r.table } := by
     refine ⟨hr, hb, h.nodup, h.marks.trans hpre.length_le, h.marked, fun k n hk => ?_⟩
     obtain ⟨e', he', hb'⟩ := h.made k n hk
     exact ⟨e', get_prefix hpre he', hgrow.sweptBy (le_refl _) hb'⟩
   subst hep
-  refine spec_mono (mark_spec hs hok hee (hgrow.toSweep hg).2) ?_
+  have hall : ∀ i < r.table.entries.val.length, i = r.entry.val ∨ (∃ n ∈ s.swept.val, n.val = i) ∨
+      ReadLater r.table.entries.val i := by
+    intro i hi
+    rcases Nat.lt_or_ge i s.table.entries.val.length with hl | hl
+    · rcases h.needed i hl with hm | ⟨j, e', hj, he', hx⟩
+      · exact .inr (.inl hm)
+      · exact .inr (.inr ⟨j, e', hj, get_prefix hpre he', hx⟩)
+    · exact (hnd i hl hi).imp_right .inr
+  refine spec_mono (mark_spec hs hok hall hee (hgrow.toSweep hg).2) ?_
   rintro x ⟨h1, h2, h3⟩
   exact ⟨h1, hgrow.trans h2, h3⟩
 
@@ -726,14 +752,16 @@ theorem sweep_spec (hs : Setting plan request owners) :
     ⟨_, List.getElem?_eq_getElem hroot⟩
   have hstart : SweepingOk plan request
       ⟨t0, alloc.vec.Vec.new Usize, alloc.vec.Vec.new Bool⟩ :=
-    ⟨ht0, root_born ht0 he0, by simp, by simp, fun n => by simp, fun k n hk => by simp at hk⟩
+    ⟨⟨ht0, root_born ht0 he0, by simp, by simp, fun n => by simp, fun k n hk => by simp at hk⟩,
+      fun i hi => by simp [he0] at hi⟩
   step with sweep_outlets_spec hs hstart hd as ⟨s, hsr⟩
   obtain ⟨hs1, -, hs3⟩ := hsr
   step with sweep_loop_spec (definition := definition) hs hs1
     ⟨fun o ho => hs3 _ ⟨o, ho, rfl⟩, fun j n e v pl hj => absurd hj (by omega)⟩
     as ⟨t1, w, r, ht1, hw, hr, hto⟩
   subst ht1 hw
-  refine ⟨⟨sweep_answer hr.table hd fun o ho => ?_, hr.nodup, fun d hd' o ho => ?_, ?_, hr.made⟩,
+  refine ⟨⟨sweep_answer hr.table hd fun o ho => ?_, hr.nodup, fun d hd' o ho => ?_, ?_, hr.made,
+    hr.needed⟩,
     entries_room hs hr.table, hr.born, r.table, hr.table, rfl, rfl⟩
   · obtain ⟨n, -, hn⟩ := hto.roots o ho
     exact ⟨n, hn⟩

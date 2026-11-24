@@ -485,7 +485,7 @@ theorem AnswerOf.magnitude_scales (h : AnswerOf p limits request answer) {e : En
               exact ⟨f, d, h1, h2⟩
             | Several =>
               rw [hT] at ho
-              exact ho w rfl
+              exact (ho w rfl).imp fun f h => h.imp fun d h => ⟨h.1, h.2.1⟩
         | list => simp [val] at hu
       obtain ⟨hfr, hsc⟩ := scaled_in hd hw hy
       rw [hfr]
@@ -581,7 +581,7 @@ theorem AnswerOf.magnitude_found (h : AnswerOf p limits request answer) {e : Ent
       cases hi with
       | measure _ _ ho =>
         rw [hu'.2.2, hpath] at ho
-        obtain ⟨w, f, d, h1, h2, h3, h4⟩ := ho
+        obtain ⟨w, f, d, h1, h2, h3, -, h4⟩ := ho
         exact ⟨w, f, d, h1, h2, h3, h4⟩
     | list => simp [val] at hu'
   -- its definition gives the scale

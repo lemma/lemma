@@ -296,6 +296,77 @@ theorem raw_value {r : evaluation.Raw} (hr : RawOk plan request t place frame x 
   rw [h α hα]
   simp [reading, out, hv]
 
+theorem readUntil_length (P : Reading → Prop) (ops : List Reading) :
+    (readUntil P ops).length ≤ ops.length := by
+  induction ops with
+  | nil => exact le_refl _
+  | cons a ops ih =>
+    unfold Rules.readUntil
+    split_ifs
+    · simp
+    · simpa using ih
+
+/-- The frame for the predicates of a parameter is made once. -/
+theorem predicate_once {p : Program} {frames : List Frame} (h : FrameTree p request frames)
+    {k k' : Usize} {scope : Usize} {v v' : Val} (hk : IsPredicate frames k place scope v)
+    (hk' : IsPredicate frames k' place scope v') : k = k' := by
+  obtain ⟨f, -, hf, -, hs, -, ho, -⟩ := hk
+  obtain ⟨f', -, hf', -, hs', -, ho', -⟩ := hk'
+  exact UScalar.eq_of_val_eq (h.once _ _ f f' hf hf' (hs.trans hs'.symm) (ho.trans ho'.symm))
+
+/-- A parameter whose predicates are read reads what the walk over them does. -/
+theorem checks_needs
+    (h : AtParameter plan request owners pending t place frame node d x definition parameter)
+    (ht : node.term = .Parameter x)
+    {r : evaluation.Raw} (hr : RawOk plan request t place frame x parameter r) {v : Value}
+    (hv : r.analysis.outcome = .Value v) {k : Usize} (hne : parameter.predicates.val ≠ [])
+    (hk : IsPredicate t.frames.val k place parameter.scope (val v)) {pl : Place}
+    (hn : WalkNeeds .Checks t.entries.val
+      (parameter.predicates.val.map fun c => ⟨k, c.condition⟩) pl) :
+    Needs plan request t place node.term pl := by
+  intro more α a reads htree hα hrule
+  rw [ht] at hrule
+  obtain ⟨frame', definition', parameter', r1, r2, r3, hcase⟩ := hrule
+  obtain rfl := Option.some.inj (r1.symm.trans (get_extend more h.at_.frameAt))
+  obtain rfl := Option.some.inj (r2.symm.trans (definitionAt_extend more h.definitionAt))
+  obtain rfl := Option.some.inj (r3.symm.trans h.declared)
+  have hval := raw_value hr hv α hα
+  rcases hcase with ⟨hno | hno, -⟩ | ⟨w, k', hw, -, hk', -, rfl⟩
+  · exact absurd hval (hno _)
+  · exact absurd hno hne
+  · obtain rfl := predicate_once htree (predicate_extend more hk) hk'
+    obtain ⟨b, hb⟩ := hn α hα
+    refine ⟨b, List.mem_append_right _ ?_⟩
+    have hchecks : parameter'.predicates.val.map (fun c => check (refusal place
+        (Rules.raw plan.program request α frame' parameter' place x).provided c.message)
+          (α ⟨k, c.condition⟩)) = checksIn place
+        (Rules.raw plan.program request α frame' parameter' place x).provided
+        ((parameter'.predicates.val.map fun c => (⟨k, c.condition⟩ : Place)).map α)
+          parameter'.predicates.val := by
+      unfold checksIn
+      rw [List.map_map, List.zipWith_map_left, List.zipWith_self]
+      rfl
+    rw [hchecks, checks_read _ _ _ _ (by simp), checks_demand _ _ _ _
+      ((readUntil_length _ _).trans (by simp))]
+    exact hb
+
+/-- A parameter reads its source. -/
+theorem source_needs
+    (h : AtParameter plan request owners pending t place frame node d x definition parameter)
+    (ht : node.term = .Parameter x) {s : Source}
+    (hs : SourceOk plan request t place frame x parameter s) :
+    Needs plan request t place node.term s.place := by
+  intro more α a reads _ _ hrule
+  rw [ht] at hrule
+  obtain ⟨frame', definition', parameter', r1, r2, r3, hcase⟩ := hrule
+  obtain rfl := Option.some.inj (r1.symm.trans (get_extend more h.at_.frameAt))
+  obtain rfl := Option.some.inj (r2.symm.trans (definitionAt_extend more h.definitionAt))
+  obtain rfl := Option.some.inj (r3.symm.trans h.declared)
+  rw [hs.raw α] at hcase
+  rcases hcase with ⟨-, -, rfl⟩ | ⟨-, -, -, -, -, -, rfl⟩
+  · exact ⟨true, List.mem_cons_self⟩
+  · exact ⟨true, List.mem_cons_self⟩
+
 theorem check_predicates_spec
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
     (ht : node.term = .Parameter x)
@@ -353,11 +424,12 @@ theorem check_predicates_spec
   cases hneed : q.need with
   | some pl =>
     rw [hneed] at hn
-    obtain ⟨hm, habs⟩ := hn
+    obtain ⟨hm, habs, hnd⟩ := hn
     obtain ⟨h1, h2⟩ := hvalid pl hm
     simp only [spec_ok]
     refine ⟨h1, h2, habs, ⟨x, ht, ⟨frame, definition, parameter, val v, h.at_.frameAt,
-      h.definitionAt, h.declared, hne, hval, hk, hq⟩⟩, rfl⟩
+      h.definitionAt, h.declared, hne, hval, hk, hq⟩⟩, rfl,
+      checks_needs h ht hr hv hne hk hnd⟩
   | none =>
     rw [hneed] at hn
     simp only at hn ⊢
@@ -474,7 +546,7 @@ theorem refine_term_spec
   cases o with
   | none =>
     simp only [spec_ok]
-    refine ⟨hs.valid, hs.below, ho, trivial, ?_⟩
+    refine ⟨hs.valid, hs.below, ho, trivial, ?_, source_needs h ht hs⟩
     cases state with
     | Start => rfl
     | Walk _ => rfl

@@ -122,14 +122,14 @@ theorem conclude_spec (h : At plan request owners pending t place frame node sco
     obtain ⟨rfl, rfl⟩ := hwalk'
     have hpart : ∀ a ∈ es.val, a ∈ parts node.term := fun a ha => by rw [hterm, hparts]; exact ha
     have hnone : ∀ family e m, sizing = .Fresh family e → IsMeasure node.ty m →
-        OwnerIs plan.program t.frames.val none m.owned := by
+        OwnerIs plan.program t.frames.val m.family none m.owned := by
       intro family e m hs hm
       obtain rfl := hfresh family e hs
       obtain ⟨m', hm', hT⟩ := hty
       obtain rfl : m' = m := by simpa using hm'.2.symm.trans hm.2
       rw [hs] at hT
       have horigin : ∀ o, OriginOf plan.program none o →
-          OwnerIs plan.program t.frames.val none o := by
+          OwnerIs plan.program t.frames.val m'.family none o := by
         rintro o (rfl | rfl)
         · rfl
         · exact fun w hw => by simp at hw
@@ -171,6 +171,44 @@ theorem conclude_spec (h : At plan request owners pending t place frame node sco
       rw [h1, hread]
   | _ => rw [hterm] at hwalk; simp [walkOf] at hwalk
 
+/-- A term that is a walk reads what the walk does. -/
+theorem walk_needs {mode : Mode} {terms : List Usize} (hwalk : walkOf node.term = some (mode, terms))
+    {pl : Place} (hn : WalkNeeds mode t.entries.val (terms.map (⟨place.frame, ·⟩)) pl) :
+    Needs plan request t place node.term pl := by
+  intro more α a reads _ hα hrule
+  cases hterm : node.term with
+  | Primitive op es =>
+    rw [hterm] at hwalk hrule
+    simp only [walkOf, Option.some.injEq, Prod.mk.injEq] at hwalk
+    obtain ⟨rfl, rfl⟩ := hwalk
+    obtain ⟨-, rfl⟩ := hrule
+    exact hn α hα
+  | Sized op es sizing =>
+    rw [hterm] at hwalk hrule
+    cases sizing with
+    | Keep j =>
+      simp only [walkOf, Option.some.injEq, Prod.mk.injEq] at hwalk
+      obtain ⟨rfl, rfl⟩ := hwalk
+      simp only [Rule, SizedRule, Prod.mk.injEq] at hrule
+      rw [hrule.2]
+      exact hn α hα
+    | Fresh family e =>
+      cases e with
+      | some e => simp [walkOf] at hwalk
+      | none =>
+        simp only [walkOf, Option.some.injEq, Prod.mk.injEq] at hwalk
+        obtain ⟨rfl, rfl⟩ := hwalk
+        simp only [Rule, SizedRule, Prod.mk.injEq] at hrule
+        rw [hrule.2]
+        exact hn α hα
+  | Junction β es =>
+    rw [hterm] at hwalk hrule
+    simp only [walkOf, Option.some.injEq, Prod.mk.injEq] at hwalk
+    obtain ⟨rfl, rfl⟩ := hwalk
+    obtain ⟨-, rfl⟩ := hrule
+    exact hn α hα
+  | _ => rw [hterm] at hwalk; simp [walkOf] at hwalk
+
 theorem operands_spec (h : At plan request owners pending t place frame node scope) {mode : Mode}
     (terms : alloc.vec.Vec Usize) (hwalk : walkOf node.term = some (mode, terms.val)) (w : Walk)
     (hw : WalkAt mode t.entries.val (terms.val.map (⟨place.frame, ·⟩)) w)
@@ -190,12 +228,12 @@ theorem operands_spec (h : At plan request owners pending t place frame node sco
   cases hneed : r.need with
   | some pl =>
     rw [hneed] at hn
-    obtain ⟨hm, hsl⟩ := hn
+    obtain ⟨hm, hsl, hnd⟩ := hn
     rw [List.mem_map] at hm
     obtain ⟨a, ha, rfl⟩ := hm
     simp only [spec_ok]
     obtain ⟨hv, hbelow, -⟩ := h.part (hparts ▸ ha)
-    exact ⟨hv, hbelow, hsl, ⟨mode, terms.val, hwalk, hr⟩, hst.symm⟩
+    exact ⟨hv, hbelow, hsl, ⟨mode, terms.val, hwalk, hr⟩, hst.symm, walk_needs hwalk hnd⟩
   | none =>
     rw [hneed] at hn
     simp only at hn ⊢
@@ -255,7 +293,7 @@ theorem choose_spec (h : At plan request owners pending t place frame node scope
   cases hneed : s.need with
   | some pl =>
     rw [hneed] at hn
-    obtain ⟨h1, h2, h3⟩ := hn
+    obtain ⟨h1, h2, h3, h4⟩ := hn
     simp only [spec_ok]
     have hpl : Valid plan.program t.frames.val pl ∧ (keyAt plan.program t.frames.val pl).Below
         (keyAt plan.program t.frames.val place) := by
@@ -264,7 +302,10 @@ theorem choose_spec (h : At plan request owners pending t place frame node scope
         exact h3 ▸ ⟨hd.valid, hd.below⟩
       · exact (hplaces b hbm).1
       · exact ⟨(hplaces b hbm).2.valid, (hplaces b hbm).2.below⟩
-    exact ⟨hpl.1, hpl.2, h2, ⟨d, bs, ht, h1, hc'⟩, hst.symm⟩
+    refine ⟨hpl.1, hpl.2, h2, ⟨d, bs, ht, h1, hc'⟩, hst.symm, fun more α a reads _ hα hrule => ?_⟩
+    rw [ht] at hrule
+    obtain ⟨-, rfl⟩ := hrule
+    exact h4 α hα
   | none =>
     rw [hneed] at hn
     simp only at hn ⊢
@@ -305,7 +346,10 @@ theorem probing_spec (h : At plan request owners pending t place frame node scop
   cases o with
   | none =>
     simp only [spec_ok]
-    exact ⟨hv, hbelow, ho, trivial, hst.symm⟩
+    refine ⟨hv, hbelow, ho, trivial, hst.symm, fun more α a reads _ _ hrule => ?_⟩
+    rw [ht] at hrule
+    obtain ⟨-, rfl⟩ := hrule
+    exact ⟨true, List.mem_cons_self⟩
   | some u =>
     obtain ⟨x, hx, hxp⟩ := ho
     simp only
@@ -519,7 +563,14 @@ theorem project_spec (h : At plan request owners pending t place frame node scop
   cases o with
   | none =>
     simp only [spec_ok]
-    exact ⟨hv, hbelow, ho, trivial, hst.symm⟩
+    refine ⟨hv, hbelow, ho, trivial, hst.symm, fun more α a reads _ _ hrule => ?_⟩
+    rw [ht] at hrule
+    simp only [Rule, ProjectRule] at hrule
+    split at hrule
+    · obtain ⟨-, rfl⟩ := hrule
+      exact ⟨true, List.mem_cons_self⟩
+    · obtain ⟨-, -, -, -, -, rfl⟩ := hrule
+      exact ⟨true, List.mem_cons_self⟩
   | some u =>
     obtain ⟨x, hx, hxp⟩ := ho
     have hmem := List.mem_of_getElem? hx
@@ -620,13 +671,17 @@ theorem project_spec (h : At plan request owners pending t place frame node scop
         · have hl : (keyOf node frame).inst < i'.val ∧ inst.depth.val ≤ frame.depth.val ∨
               inst.depth.val < frame.depth.val := by
             rcases hnr with hnr | hnr
-            · obtain ⟨hl, caller, hc, hd'⟩ := hlater hnr
+            · obtain ⟨pl, j, horigin, hpl⟩ := hlater hnr
+              have hmade := h.ok.made.tree.atDefinition hinst hinstS
+              rw [horigin] at hmade
+              obtain ⟨-, -, -, -, -, -, -, -, hl, -⟩ := hmade
+              obtain ⟨caller, hc, hd'⟩ := hfo'.deep.row d pl j rfl horigin
               obtain ⟨own, g1, g2⟩ := h.ownDepth
-              rw [h.key] at hl hc
-              simp only [keyOf] at hc
-              rw [g1] at hc
+              rw [h.key] at hpl
+              simp only [keyOf] at hpl
+              rw [hpl, g1] at hc
               obtain rfl := Option.some.inj hc
-              exact .inl ⟨hl, hd'.trans g2⟩
+              exact .inl ⟨by simp only [keyOf]; omega, hd' ▸ g2⟩
             · exact .inr (h.passed hop hnr hmem hxp hii hinst)
           rw [h.key]
           rw [keyAt_eq (pl := ⟨i', f.2.2⟩) hinst hn']
@@ -642,7 +697,16 @@ theorem project_spec (h : At plan request owners pending t place frame node scop
       cases o2 with
       | none =>
         simp only [spec_ok]
-        exact ⟨hfv, hfb, ho2, trivial, hst.symm⟩
+        refine ⟨hfv, hfb, ho2, trivial, hst.symm, fun more α r reads _ hα hrule => ?_⟩
+        rw [ht] at hrule
+        have hαx : α ⟨place.frame, a⟩ = reading x'.analysis := by
+          rw [← hxp]; exact hα x' hmem
+        simp only [Rule, ProjectRule, hαx, hii] at hrule
+        obtain ⟨definition', f', r1, r2, -, rfl⟩ := hrule
+        obtain rfl := Option.some.inj
+          (r1.symm.trans (definitionAt_extend more (definitionAt_of hinst hinstS hdef)))
+        obtain rfl := Option.some.inj (r2.symm.trans hfo)
+        exact ⟨true, by simp⟩
       | some u2 =>
         obtain ⟨y, hy, hyp⟩ := ho2
         have hymem := List.mem_of_getElem? hy

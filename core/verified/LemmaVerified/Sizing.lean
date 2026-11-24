@@ -90,7 +90,15 @@ theorem quantity_spec (h : At plan request owners pending t place frame node sco
     cases o with
     | none =>
       simp only [spec_ok]
-      exact ⟨hv, hbelow, hfind, hst, rfl⟩
+      refine ⟨hv, hbelow, hfind, hst, rfl, fun more α a reads _ _ hrule => ?_⟩
+      rw [ht] at hrule
+      simp only [Rule, QuantityRule, ho] at hrule
+      split at hrule
+      · obtain ⟨-, rfl⟩ := hrule
+        exact ⟨true, List.mem_cons_self⟩
+      · obtain ⟨d, -, hr⟩ := hrule
+        simp only [headed, Prod.mk.injEq] at hr
+        exact ⟨true, by rw [hr.2]; exact List.mem_cons_self⟩
     | some u =>
       obtain ⟨x, hx, hxp⟩ := hfind
       simp only
@@ -163,7 +171,8 @@ theorem quantity_spec (h : At plan request owners pending t place frame node sco
               rw [deref_val, hunits]
               exact scaleRead_dynamic (by simp) (by rw [hunit]; simp))
           step with hl as ⟨o, ho1, ho2, ho3⟩
-          refine ⟨ho1, ho2.outcomeIs hm hfam.symm (hby ▸ howner), ?_⟩
+          refine ⟨ho1, ho2.outcomeIs hm hfam.symm (hby ▸ howner _
+            (path_owns h.formed (base_measureOf hm.2) hby hdp)), ?_⟩
           rw [ho3, deref_val, hunits]
         · rw [ht]
           simp only [Rule, QuantityRule, ho, hαx α hα, hi]
@@ -334,7 +343,17 @@ theorem measure_magnitude_spec (h : At plan request owners pending t place frame
   cases o with
   | none =>
     simp only [spec_ok]
-    exact ⟨hv, hbelow, hfind, hst, rfl⟩
+    refine ⟨hv, hbelow, hfind, hst, rfl, fun more α a reads _ _ hrule => ?_⟩
+    rw [ht] at hrule
+    simp only [Rule, MagnitudeRule] at hrule
+    split at hrule
+    · obtain ⟨d, -, hr⟩ := hrule
+      simp only [headed, Prod.mk.injEq] at hr
+      exact ⟨true, by rw [hr.2]; exact List.mem_cons_self⟩
+    · simp only [headed, Prod.mk.injEq] at hrule
+      exact ⟨true, by rw [hrule.2]; exact List.mem_cons_self⟩
+    · obtain ⟨-, rfl⟩ := hrule
+      exact ⟨true, List.mem_cons_self⟩
   | some u =>
     obtain ⟨x, hx, hxp⟩ := hfind
     simp only
@@ -369,7 +388,7 @@ theorem measure_magnitude_spec (h : At plan request owners pending t place frame
             IsDeclared plan.program m.family m.unit d := by
           rcases hlit with ⟨path, hp⟩ | ⟨unit, c, hu, hs⟩
           · rw [hp] at howner
-            obtain ⟨w', f, d, hw, hf, hd, hdp⟩ := howner
+            obtain ⟨w', f, d, hw, hf, hd, -, hdp⟩ := howner
             obtain rfl := Option.some.inj hw
             exact ⟨f, d, hf, hd, hfam ▸ path_declares hformed (base_measureOf hmt.2) hp hdp hum⟩
           · have hdecl : ∀ d, IsDeclared plan.program m.family m.unit d :=
@@ -385,7 +404,7 @@ theorem measure_magnitude_spec (h : At plan request owners pending t place frame
               exact ⟨f, d, hf, hd, hdecl d⟩
             | Several =>
               rw [hmo] at howner
-              obtain ⟨f, d, hf, hd⟩ := howner w rfl
+              obtain ⟨f, d, hf, hd, -⟩ := howner w rfl
               exact ⟨f, d, hf, hd, hdecl d⟩
         obtain ⟨f, d, hf, hd, hdecl⟩ := hfd
         exact magnitude_owned_spec h ht hx hxp ho hexact hown hf hd hdecl hst
@@ -470,12 +489,12 @@ theorem fresh_of_spec (h : At plan request owners pending t place frame node sco
     have hheaded : HeadedAt plan.program request t.frames.val t.entries.val place
         (es.val.map (⟨place.frame, ·⟩)) node.term := by
       rw [ht]
-      exact rfl
+      exact ⟨rfl, w, fun α hα => by rw [hαx α hα]; exact hi⟩
     obtain ⟨hfr, hwalk⟩ := headed_walk_spec hst (by rw [ht]; rfl) (by rw [ht]; simp)
       (by rw [ht]; simp) (by rw [ht]; simp) (ps := es.val.map (⟨place.frame, ·⟩)) (by
         intro ps' hps'
         rw [ht] at hps'
-        exact hps')
+        exact hps'.1)
     step with hwalk as ⟨walk, hwalk'⟩
     have hops := AreOperands.terms place.frame (alloc.vec.Vec.deref es)
     rw [deref_val] at hops
@@ -491,7 +510,7 @@ theorem fresh_of_spec (h : At plan request owners pending t place frame node sco
         have hb := hm.2.symm.trans hm'.2
         simpa using hb
       rw [← hmm, hby]
-      exact howner
+      exact howner _ (path_owns h.formed (base_measureOf hm.2) hby hdp)
     · rw [ht]
       simp only [Rule, SizedRule, hαx α hα, hi]
       rw [ha, hxp]
@@ -530,7 +549,14 @@ theorem sized_spec (h : At plan request owners pending t place frame node scope)
       cases o with
       | none =>
         simp only [spec_ok]
-        exact ⟨hv, hbelow, hfind, hst, rfl⟩
+        refine ⟨hv, hbelow, hfind, hst, rfl, fun more α a reads _ _ hrule => ?_⟩
+        rw [ht] at hrule
+        simp only [Rule, SizedRule] at hrule
+        split at hrule
+        · obtain ⟨-, rfl⟩ := hrule
+          exact ⟨true, List.mem_cons_self⟩
+        · simp only [headed, Prod.mk.injEq] at hrule
+          exact ⟨true, by rw [hrule.2]; exact List.mem_cons_self⟩
       | some u =>
         obtain ⟨x, hx, hxp⟩ := hfind
         exact fresh_of_spec h ht hx hxp hst

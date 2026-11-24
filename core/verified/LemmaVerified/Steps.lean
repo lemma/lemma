@@ -29,7 +29,8 @@ def HeadedAt (p : Program) (request : Request) (frames : List Frame) (es : List 
       (∀ α, Agree es α → (α ⟨place.frame, m.measure⟩).outcome = .value (.measure q family owner)) ∧
       ((owner = none ∧ ps = []) ∨ ∃ w d, owner = some w ∧ OwnedBy p frames w d ∧
         ps = scalePlaces p d m.family (dynamicUnits p m.family [m.unit]) w)
-  | .Sized _ terms (.Fresh _ (some _)) => ps = terms.val.map (⟨place.frame, ·⟩)
+  | .Sized _ terms (.Fresh _ (some e)) => ps = terms.val.map (⟨place.frame, ·⟩) ∧
+      ∃ w, ∀ α, Agree es α → instanceOf (α ⟨place.frame, e⟩) = some w
   | .Given x => ∃ frame definition parameter g m e w d, frames[place.frame.val]? = some frame ∧
       definitionAt p frames place.frame = some definition ∧
       definition.parameters.val[x.val]? = some parameter ∧ provided request frame x = some g ∧
@@ -83,13 +84,21 @@ def hasFrames : State → Bool
   | .Elements s => decide (s.first.val ≠ 0)
   | _ => false
 
+/-- The rule of a place reads the other, whatever is known of the places without an entry and
+whatever frames are made later. -/
+def Needs (plan : Plan) (request : Request) (t : tables.Table) (place : Place) (term : Term)
+    (pl : Place) : Prop :=
+  ∀ more α a reads, FrameTree plan.program request (t.frames.val ++ more) →
+    Agree t.entries.val α →
+    Rule plan.program request (t.frames.val ++ more) α place a reads term → ∃ b, (pl, b) ∈ reads
+
 /-- What the rule of a place does next. -/
 def StepOk (plan : Plan) (request : Request) (t : tables.Table) (place : Place) (node : Node)
     (state : State) : Step → Prop
   | .Need pl s => Valid plan.program t.frames.val pl ∧
       (keyAt plan.program t.frames.val pl).Below (keyAt plan.program t.frames.val place) ∧
       Absent plan t pl ∧ StateOk plan.program request t.frames.val t.entries.val place node s ∧
-      hasFrames s = hasFrames state
+      hasFrames s = hasFrames state ∧ Needs plan request t place node.term pl
   | .Done c => Wf (placesOf plan.program t.frames.val) c.analysis ∧
       OutcomeIs plan.program t.frames.val (keyAt plan.program t.frames.val place)
         c.analysis.outcome node.ty ∧
@@ -331,7 +340,8 @@ theorem following_spec (h : At plan request owners pending t place frame node sc
       (keyAt plan.program t.frames.val place).inst)
     (hst : hasFrames state = false)
     (hrule : ∀ α a reads, Follows α pl a reads →
-      Rule plan.program request t.frames.val α place a reads node.term) :
+      Rule plan.program request t.frames.val α place a reads node.term)
+    (hneeds : Needs plan request t place node.term pl) :
     evaluation.following plan.layout t pl ⦃ r => StepOk plan request t place node state r ⦄ := by
   unfold evaluation.following
   have hfind := find_spec h.setting h.ok hv
@@ -339,7 +349,7 @@ theorem following_spec (h : At plan request owners pending t place frame node sc
   cases o with
   | none =>
     simp only [spec_ok]
-    exact ⟨hv, hb, ho, trivial, hst.symm⟩
+    exact ⟨hv, hb, ho, trivial, hst.symm, hneeds⟩
   | some u =>
     obtain ⟨e, he, hp⟩ := ho
     simp only

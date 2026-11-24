@@ -1249,7 +1249,7 @@ theorem nothing_changes : NothingChanges := by
       exact ⟨n, hn, (show (entries.val[n.val]?).map (·.place) = _ from
         hentries ▸ (moved_place _ _ _ _).trans hp)⟩
   · have hi := hsweep.2
-    refine ⟨hi.nodup, fun d hd o hod => (hat _).mpr (hi.roots d hd o hod), ?_, ?_⟩
+    refine ⟨hi.nodup, fun d hd o hod => (hat _).mpr (hi.roots d hd o hod), ?_, ?_, ?_⟩
     · intro n hn e v pl he hv hh
       replace he : entries.val[n.val]? = some e := he
       rw [hentries] at he
@@ -1262,6 +1262,16 @@ theorem nothing_changes : NothingChanges := by
       · exact .inl hb
       · exact .inr ⟨j, m, e0, v, hj, hm, (show entries.val[m.val]? = some e0 from
           hentries ▸ (hswept m (List.mem_of_getElem? hm)).trans he0), hv, hh⟩
+    · intro j hj
+      have hl : entries.val.length = answer.entries.val.length := by
+        rw [hentries]; simp [moved]
+      change j < entries.val.length at hj
+      rcases hi.needed j (hl ▸ hj) with hn | ⟨m, e, hjm, he, hx⟩
+      · exact .inl hn
+      · refine .inr ⟨m, _, hjm, (show entries.val[m]? = some _ from
+          hentries ▸ moved_at (ds := ds) (s := s) he), ?_⟩
+        rw [restated_reads]
+        exact hx
   · intro i e e' he he'
     have hx := moved_at (ds := ds) (s := s) he
     replace he' : entries.val[i]? = some e' := he'

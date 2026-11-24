@@ -183,7 +183,7 @@ theorem read_value_spec
     (hs : Shape plan.program said.value parameter.declared)
     (hoff : Calendar.ValidOffset said.offset.val) (sized : measures.Sized)
     (hm : ∀ m, measureOf parameter.declared = some m →
-      m.family = sized.family ∧ OwnerIs plan.program t.frames.val sized.owner m.owned)
+      m.family = sized.family ∧ OwnerIs plan.program t.frames.val m.family sized.owner m.owned)
     (hu : ∀ u ∈ givenUnits said.value, IsLiteralUnit plan.program sized.family u)
     (hrule : (∀ ns, said.value ≠ .Rows ns) → ∀ α,
       Rule plan.program request t.frames.val α place (constant (givenOut ⟨sized.family, sized.owner,
@@ -452,7 +452,7 @@ theorem read_sized_spec
         rw [Option.some.inj hb]
       · rw [baseMeasure_base, hm] at hb
         rw [← Option.some.inj hb, hpath]
-        exact hown
+        exact hown _ (path_owns h.formed hm hpath hd')
       · simp only [deref_val, hunits]
         exact scaleRead_dynamic hu (hexists u hu)
     · intro α hag a reads har
@@ -489,7 +489,25 @@ theorem read_measure_spec
     cases o with
     | none =>
       simp only [spec_ok]
-      exact ⟨hvalid, hbelow, ho, hst, rfl⟩
+      refine ⟨hvalid, hbelow, ho, hst, rfl, fun more α a reads _ _ hrule => ?_⟩
+      have hrows := shape_measure hs hm
+      rw [ht] at hrule
+      obtain ⟨frame', definition', parameter', r1, r2, r3, hr⟩ := hrule
+      obtain rfl := Option.some.inj (r1.symm.trans (get_extend more h.at_.frameAt))
+      obtain rfl := Option.some.inj (r2.symm.trans (definitionAt_extend more h.definitionAt))
+      obtain rfl := Option.some.inj (r3.symm.trans h.declared)
+      rw [hv] at hr
+      generalize said.value = g at hr hrows
+      cases g with
+      | Rows rows => exact absurd rfl (hrows rows)
+      | _ =>
+        simp only [hm, GivenMeasure, hown] at hr
+        split at hr
+        · obtain ⟨-, rfl⟩ := hr
+          exact ⟨true, List.mem_cons_self⟩
+        · obtain ⟨d', -, hr⟩ := hr
+          simp only [headed, scaled, Prod.mk.injEq] at hr
+          exact ⟨true, by rw [hr.2]; exact List.mem_cons_self⟩
     | some u =>
       obtain ⟨y, hy, hyp⟩ := ho
       exact read_sized_spec h ht hv hs hoff hof hm hown hst hy hyp

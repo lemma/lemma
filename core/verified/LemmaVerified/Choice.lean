@@ -117,11 +117,16 @@ theorem no_branches_spec (p : Program) (frames : List Frame) (key : Key) (T : Ty
   · simp [foldUnsettled]
   · simp
 
+/-- A choice reads the place, whatever is known of those without an entry. -/
+def ChoiceNeeds (es : List Entry) (ps : List (Place × Place)) (d : Option Place) (pl : Place) :
+    Prop :=
+  ∀ α, Agree es α → ∃ b, (pl, b) ∈ chooseReads α ps d true
+
 /-- What one more branch, or the default, makes of a choice. -/
 def ScanOk (plan : Plan) (key : Key) (T : Ty) (t : tables.Table) (ps : List (Place × Place))
     (d : Option Place) (c : Choosing) (s : Scanning) : Prop :=
   (∃ pl, s.need = some pl ∧ s.choosing = c ∧ Absent plan t pl ∧
-    (d = some pl ∨ ∃ b ∈ ps, pl = b.1 ∨ pl = b.2)) ∨
+    (d = some pl ∨ ∃ b ∈ ps, pl = b.1 ∨ pl = b.2) ∧ ChoiceNeeds t.entries.val ps d pl) ∨
   (s.need = none ∧ ChoiceAt plan.program t.frames.val key T t.entries.val ps d s.choosing ∧
     c.branches.val ≤ s.choosing.branches.val ∧
     (s.choosing.«end» = none → s.choosing.branches.val = c.branches.val + 1))
@@ -218,6 +223,16 @@ theorem AtCondition.branches_lt (h : AtCondition plan request owners pending key
   have h4 := h.choice.count
   refine ⟨by scalar_tac, by scalar_tac, by scalar_tac⟩
 
+/-- What an open choice reads next. -/
+theorem ChoiceAt.needs {p : Program} {frames : List Frame} {key : Key} {T : Ty} {es : List Entry}
+    {c : Choosing} (h : ChoiceAt p frames key T es ps d c) (hopen : c.«end» = none) {pl : Place}
+    (hr : ∀ α, Agree es α → ∃ b, (pl, b) ∈ chooseReads α (ps.drop c.branches.val) d c.demanded) :
+    ChoiceNeeds es ps d pl := by
+  intro α hα
+  obtain ⟨places, -, hp⟩ := h.reads
+  obtain ⟨b, hb⟩ := hr α hα
+  exact ⟨b, by rw [hp α hα, hopen]; exact List.mem_append_right _ hb⟩
+
 /-- A settled condition that is false, or a veto. -/
 theorem choose_past_spec (h : AtCondition plan request owners pending key T t ps d c u e)
     (hs : (reading e.analysis).Settled) (r : Option Analysis)
@@ -283,7 +298,9 @@ theorem choose_body_spec (h : AtCondition plan request owners pending key T t ps
   cases o with
   | none =>
     simp only [spec_ok]
-    exact .inl ⟨_, rfl, rfl, ho', .inr ⟨_, hmem, .inr rfl⟩⟩
+    refine .inl ⟨_, rfl, rfl, ho', .inr ⟨_, hmem, .inr rfl⟩, h.choice.needs h.isOpen fun α hα => ?_⟩
+    exact ⟨c.demanded, by
+      rw [chooseReads_true hlt (h.place ▸ hα e (List.mem_of_getElem? h.entry)) hs ho]; simp⟩
   | some v =>
     simp only
     obtain ⟨e', he', hp'⟩ := ho'
@@ -343,7 +360,10 @@ theorem choose_unsettled_spec (h : AtCondition plan request owners pending key T
   cases o with
   | none =>
     simp only [spec_ok]
-    exact .inl ⟨_, rfl, rfl, ho', .inr ⟨_, hmem, .inr rfl⟩⟩
+    refine .inl ⟨_, rfl, rfl, ho', .inr ⟨_, hmem, .inr rfl⟩, h.choice.needs h.isOpen fun α hα => ?_⟩
+    exact ⟨_, by
+      rw [chooseReads_unsettled hlt (h.place ▸ hα e (List.mem_of_getElem? h.entry)) hs]
+      exact List.mem_cons_of_mem _ List.mem_cons_self⟩
   | some v =>
     simp only
     obtain ⟨e', he', hp'⟩ := ho'
@@ -508,7 +528,9 @@ theorem choose_branch_spec (h : AtBranches plan request owners pending key T t p
   cases o with
   | none =>
     simp only [spec_ok]
-    exact .inl ⟨_, rfl, rfl, ho', .inr ⟨_, hmem, .inl rfl⟩⟩
+    refine .inl ⟨_, rfl, rfl, ho', .inr ⟨_, hmem, .inl rfl⟩, h.choice.needs h.isOpen fun α _ => ?_⟩
+    exact ⟨c.demanded, by
+      rw [List.drop_eq_getElem_cons hlt, chooseReads]; exact List.mem_cons_self⟩
   | some u =>
     simp only
     obtain ⟨e, he, hp⟩ := ho'
@@ -534,7 +556,9 @@ theorem choose_default_spec {pl : Place}
   cases o with
   | none =>
     simp only [spec_ok]
-    exact .inl ⟨_, rfl, rfl, ho', .inl rfl⟩
+    refine .inl ⟨_, rfl, rfl, ho', .inl rfl, h.choice.needs h.isOpen fun α _ => ?_⟩
+    exact ⟨c.demanded, by
+      rw [hlt, List.drop_length, chooseReads, endingReads]; exact List.mem_cons_self⟩
   | some u =>
     simp only
     obtain ⟨e, he, hp⟩ := ho'
@@ -679,7 +703,7 @@ def BranchesOk (plan : Plan) (key : Key) (T : Ty) (t : tables.Table) (ps : List 
   ChoiceAt plan.program t.frames.val key T t.entries.val ps d s.choosing ∧
     match s.need with
     | some pl => s.choosing.«end» = none ∧ Absent plan t pl ∧
-        (d = some pl ∨ ∃ b ∈ ps, pl = b.1 ∨ pl = b.2)
+        (d = some pl ∨ ∃ b ∈ ps, pl = b.1 ∨ pl = b.2) ∧ ChoiceNeeds t.entries.val ps d pl
     | none => s.choosing.«end» ≠ none
 
 theorem read_branches_spec {branches : Branches} (hbr : AreBranches branches ps d)
@@ -697,7 +721,7 @@ theorem read_branches_spec {branches : Branches} (hbr : AreBranches branches ps 
       (inv := fun s => ChoiceAt plan.program t.frames.val key T t.entries.val ps d s.choosing ∧
         ∀ pl, s.need = some pl → s.choosing.«end» = none ∧
           Absent plan t pl ∧
-          (d = some pl ∨ ∃ b ∈ ps, pl = b.1 ∨ pl = b.2))
+          (d = some pl ∨ ∃ b ∈ ps, pl = b.1 ∨ pl = b.2) ∧ ChoiceNeeds t.entries.val ps d pl)
     · rintro ⟨c, need⟩ ⟨hc, hneed⟩
       unfold choices.read_branches_loop.body
       simp only at hc hneed ⊢

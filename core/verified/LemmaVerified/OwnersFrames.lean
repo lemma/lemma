@@ -255,7 +255,7 @@ theorem advance_born (hs : Setting plan request owners) (hm : MachineOk plan req
     Born plan.program request r.table.frames.val r.table.entries.val := by
   have hadv := advance_spec hs hm hrun
   rw [hr, spec_ok] at hadv
-  obtain ⟨-, -, hpe, hpf⟩ := hadv
+  obtain ⟨-, -, hpe, hpf, -⟩ := hadv
   obtain ⟨htab, hts⟩ := hm.running hrun
   have hcok := hts.each m.current (by simp [tasks])
   obtain ⟨frame, node, scope, hat⟩ := at_place hs htab hcok.valid
@@ -460,7 +460,7 @@ theorem run_born (hs : Setting plan request owners) (hok : TableIs plan request 
     unfold evaluation.run_loop.body
     split_ifs with hrun
     · have ha := spec_both (advance_spec hs hm hrun) fun r => advance_born hs hm hrun hbm
-      step with ha as ⟨m', hm', hw, _, _, hbm'⟩
+      step with ha as ⟨m', hm', hw, _, _, _, hbm'⟩
       exact ⟨hm', hbm', hw⟩
     · simp only [spec_ok]
       exact hbm
@@ -578,7 +578,7 @@ theorem eval_born (hs : Setting plan request owners) {answer : Answer}
         rw [hi'']
         exact ⟨by scalar_tac, ha', hb', by scalar_tac⟩
       · simpa using hb
-    · exact ⟨by simp, ⟨hok, by simp, by simp⟩, hb0⟩
+    · exact ⟨by simp, ⟨hok, by simp, by simp, by simp [he0]⟩, hb0⟩
   rw [haa, spec_ok] at hao
   rw [← ha]
   exact hao

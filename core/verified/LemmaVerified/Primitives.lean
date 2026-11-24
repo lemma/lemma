@@ -969,7 +969,7 @@ theorem ItemIs.kind {p : Program} {frames : List Frame} {n : Nat} {i : Item} {T 
   | instance' => simp [baseKind] at hk
   | row => simp [baseKind] at hk
   | measure => simp [baseKind] at hk
-  | text h => rw [h] at hk; cases hk; exact .text
+  | text h ht => rw [h] at hk; cases hk; exact .text ht
   | date h hd => rw [h] at hk; cases hk; exact .date hd
   | time h ht => rw [h] at hk; cases hk; exact .time ht
   | range => simp [baseKind] at hk
@@ -995,7 +995,7 @@ theorem ValueOfKind.base {v : Value} {k : Rules.Kind} (h : ValueOfKind v k) :
 theorem ValueIs.measure_of {p : Program} {frames : List Frame} {key : Key} {v : Value} {T : Ty}
     {t : MeasureType} (h : ValueIs p frames key v T) (ht : IsMeasure T t) :
     ∃ m : Measure, v = .Item (.Measure m) ∧ m.family = t.family ∧ Exact m.magnitude ∧
-      OwnerIs p frames m.owner t.owned := by
+      OwnerIs p frames t.family m.owner t.owned := by
   obtain ⟨hl, hb⟩ := ht
   cases h with
   | item _ h =>
@@ -1008,7 +1008,7 @@ theorem ValueIs.measure_of {p : Program} {frames : List Frame} {key : Key} {v : 
 /-- A measure is of every measure type of its family and with its owner. -/
 theorem measure_valueIs {p : Program} {frames : List Frame} {key : Key} {m : Measure} {T : Ty}
     {t : MeasureType} (ht : IsMeasure T t) (hf : m.family = t.family) (hx : Exact m.magnitude)
-    (ho : OwnerIs p frames m.owner t.owned) :
+    (ho : OwnerIs p frames t.family m.owner t.owned) :
     ValueIs p frames key (.Item (.Measure m)) T :=
   .item ht.1 (by rw [ht.2]; exact .measure hf hx ho)
 
@@ -1067,7 +1067,7 @@ theorem ValueOfKind.valueIs {p : Program} {frames : List Frame} {key : Key} {v :
   | boolean => exact .boolean hk
   | number hr => exact .number hk hr
   | ratio hr => exact .ratio hk hr
-  | text => exact .text hk
+  | text ht => exact .text hk ht
   | date hd => exact .date hk hd
   | time ht => exact .time hk ht
 

@@ -7,6 +7,7 @@ import LemmaVerified.Determinism
 import LemmaVerified.Explanation
 import LemmaVerified.Irrational
 import LemmaVerified.Laws
+import LemmaVerified.Needed
 import LemmaVerified.OpenKeys
 import LemmaVerified.Owners
 import LemmaVerified.Provenance
@@ -74,6 +75,9 @@ open Lemma
 #print axioms Proofs.AnswerOf.place_valid
 #print axioms Proofs.AnswerOf.good
 #print axioms Proofs.AnswerOf.typed
+#print axioms Proofs.eval_needed
+#print axioms Proofs.eval_reached
+#print axioms Proofs.sweep_reached
 #print axioms Proofs.AnswerOf.named
 #print axioms Proofs.AnswerOf.explained
 #print axioms Proofs.AnswerOf.missing

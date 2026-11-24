@@ -1,5 +1,4 @@
-import LemmaVerified.Measures
-import LemmaVerified.Stricts
+import LemmaVerified.Scales
 
 /-! The rules of lists (`core/src/evaluation.rs`): literals, ends and list operators. -/
 
@@ -170,7 +169,8 @@ theorem force_spec (h : At plan request owners pending t place frame node scope)
     (hfit : ElementFits list.ty node.ty) (hst : hasFrames state = false)
     (hrule : ∀ α, Agree t.entries.val α → Rule plan.program request t.frames.val α place
       (Rules.dependent (reading x.analysis) (Rules.force α (Rules.element e)).1)
-      ((x.place, true) :: (Rules.force α (Rules.element e)).2) node.term) :
+      ((x.place, true) :: (Rules.force α (Rules.element e)).2) node.term)
+    (hneeds : ∀ pl, e = .Place pl → Needs plan request t place node.term pl) :
     evaluation.force plan.layout t u e ⦃ r => StepOk plan request t place node state r ⦄ := by
   unfold evaluation.force
   obtain ⟨hbelow, hinst⟩ := hl.below h
@@ -200,7 +200,7 @@ theorem force_spec (h : At plan request owners pending t place frame node scope)
     cases o with
     | none =>
       simp only [spec_ok]
-      exact ⟨hp.valid, hp.below.trans hbelow, ho, trivial, hst.symm⟩
+      exact ⟨hp.valid, hp.below.trans hbelow, ho, trivial, hst.symm, hneeds pl rfl⟩
     | some w =>
       obtain ⟨y, hy, hyp⟩ := ho
       have hmem := List.mem_of_getElem? hl.entry
@@ -257,7 +257,14 @@ theorem end_spec (h : At plan request owners pending t place frame node scope) {
   cases o with
   | none =>
     simp only [spec_ok]
-    exact ⟨hv, hb, ho, trivial, hst.symm⟩
+    refine ⟨hv, hb, ho, trivial, hst.symm, fun more α a reads _ _ hrule => ?_⟩
+    rw [ht] at hrule
+    simp only [Rule, EndRule] at hrule
+    split at hrule
+    · obtain ⟨-, rfl⟩ := hrule
+      exact ⟨true, List.mem_cons_self⟩
+    · obtain ⟨-, rfl⟩ := hrule
+      exact ⟨true, List.mem_cons_self⟩
   | some u =>
     obtain ⟨x, hx, hxp⟩ := ho
     have hl : ListAt plan t place node list u x n := ⟨hpart, hn, hfit.1, hx, hxp⟩
@@ -313,9 +320,6 @@ theorem end_spec (h : At plan request owners pending t place frame node scope) {
           have he' : es.val[i.val]? = some e := by
             rw [List.getElem?_eq_getElem hlt, he]
             simp
-          refine force_spec h hl (hes e (List.mem_of_getElem? he')) hfit hst fun α hα => ?_
-          rw [ht, hxp]
-          simp only [Rule, EndRule, hl.agree hα, hval]
           have hend : (if last = true then (es.val.map element).getLast?
               else (es.val.map element).head?) = some (element e) := by
             cases last with
@@ -327,8 +331,17 @@ theorem end_spec (h : At plan request owners pending t place frame node scope) {
               simp only [Bool.false_eq_true, ite_false] at hi ⊢
               rw [List.head?_eq_getElem?, ← hi, List.getElem?_map, he']
               rfl
-          rw [hend]
-          exact ⟨rfl, rfl⟩
+          refine force_spec h hl (hes e (List.mem_of_getElem? he')) hfit hst (fun α hα => ?_)
+            fun pl hpl more α a reads _ hα hrule => ?_
+          · rw [ht, hxp]
+            simp only [Rule, EndRule, hl.agree hα, hval]
+            rw [hend]
+            exact ⟨rfl, rfl⟩
+          · rw [ht] at hrule
+            simp only [Rule, EndRule, hl.agree hα, hval] at hrule
+            rw [hend, hpl] at hrule
+            obtain ⟨-, rfl⟩ := hrule
+            exact ⟨true, by simp [Rules.force, element]⟩
 
 /-! ## The frames of a list operator -/
 
@@ -450,6 +463,38 @@ theorem EachAt.conclude
   simp only [Rule, EachRule, h.list.agree hα, hval]
   exact ⟨ks, h.made.made, by rw [hrule α hα], by rw [hrule α hα]⟩
 
+/-- The frames for the elements of a list are made once. -/
+theorem elements_once {p : Program} {frames : List Frame} (h : FrameTree p request frames)
+    {ks ks' : List Usize} {s : Usize} (hk : AreElements frames ks place s (es.val.map element))
+    (hk' : AreElements frames ks' place s (es.val.map element)) : ks = ks' := by
+  have hl := hk.1
+  have hl' := hk'.1
+  rw [List.length_map] at hl hl'
+  refine List.ext_getElem (hl.trans hl'.symm) fun j h1 h2 => ?_
+  obtain ⟨i, rfl⟩ := exists_index es (hl ▸ h1)
+  have hje : i.val < (es.val.map element).length := by rw [List.length_map]; omega
+  obtain ⟨f, -, hf, -, hs, -, ho, -⟩ := hk.2 i _ _ (List.getElem?_eq_getElem h1)
+    (List.getElem?_eq_getElem hje)
+  obtain ⟨f', -, hf', -, hs', -, ho', -⟩ := hk'.2 i _ _ (List.getElem?_eq_getElem h2)
+    (List.getElem?_eq_getElem hje)
+  exact UScalar.eq_of_val_eq (h.once _ _ f f' hf hf' (hs.trans hs'.symm) (ho.trans ho'.symm))
+
+/-- What the rule of the operator reads is read. -/
+theorem EachAt.needs
+    (h : EachAt plan request owners pending t place frame node scope each u x list es ks s)
+    {pl : Place} (hn : ∀ α, Agree t.entries.val α → ∃ b, (pl, b) ∈
+      (eachOf α place.frame each.operator (es.val.map element) ks each.body).2) :
+    Needs plan request t place node.term pl := by
+  intro more α a reads htree hα hrule
+  have hval : (reading x.analysis).outcome = .value (.list (es.val.map element)) := by
+    simp [reading, out, h.value, val]
+  rw [h.term] at hrule
+  simp only [Rule, EachRule, h.list.agree hα, hval] at hrule
+  obtain ⟨ks', hks, -, rfl⟩ := hrule
+  obtain rfl := elements_once htree (elements_extend more h.made.made) hks
+  obtain ⟨b, hb⟩ := hn α hα
+  exact ⟨b, List.mem_cons_of_mem _ hb⟩
+
 /-! ## `map` -/
 
 theorem map_spec
@@ -570,7 +615,7 @@ theorem find_element_spec
   cases hneed : sc.need with
   | some pl =>
     rw [hneed] at hn
-    obtain ⟨h1, h2, h3⟩ := hn
+    obtain ⟨h1, h2, h3, h4⟩ := hn
     simp only [spec_ok]
     have hpl : Valid plan.program t.frames.val pl ∧
         (keyAt plan.program t.frames.val pl).Below (keyAt plan.program t.frames.val place) := by
@@ -581,7 +626,7 @@ theorem find_element_spec
         · exact ⟨(h.body hk).1, (h.body hk).2.1⟩
         · exact ⟨(hel k hk).valid, (hel k hk).below⟩
     refine ⟨hpl.1, hpl.2, h2, ⟨each, _, ks, h.term, ⟨h.made.list, h.made.made,
-      h.made.consecutive, ?_⟩⟩, hst⟩
+      h.made.consecutive, ?_⟩⟩, hst, h.needs fun α hα => by rw [hop]; exact h4 α hα⟩
     simp only [hop]
     exact ⟨h1, hc⟩
   | none =>
@@ -864,7 +909,7 @@ structure OwnerAt (plan : Plan) (t : tables.Table) (place : Place) (node : Node)
         totalOwner each.operator = some e ∧ o.owner = some w ∧
         instanceOf (reading x.analysis) = some w
   typed : ∀ m e, totalOwner each.operator = some e → IsMeasure node.ty m →
-    OwnerIs plan.program t.frames.val o.owner m.owned
+    OwnerIs plan.program t.frames.val m.family o.owner m.owned
 
 /-- What is concluded of a walk over the bodies that has ended. -/
 theorem conclude_elements_spec
@@ -960,6 +1005,35 @@ theorem conclude_elements_spec
       simp only [restOf, eachOf, junctionReads, junctionOf]
       rw [h2, junction, junction, h1, hread]
 
+/-- A walk over the bodies reads what the rule of the operator does. -/
+theorem EachAt.walk_needs
+    (h : EachAt plan request owners pending t place frame node scope each u x list es ks s)
+    (hop : Walks each.operator) {o : evaluation.Owner} (ho : OwnerAt plan t place node each o)
+    {pl : Place} (hn : WalkNeeds (modeOf each.operator) t.entries.val
+      (ks.map (⟨·, each.body⟩)) pl) : Needs plan request t place node.term pl := by
+  refine h.needs fun α hα => ?_
+  have hrest : ∀ owner, (restOf α place.frame owner each.operator (es.val.map element) ks
+      each.body).2 = walkReads α (StopsAt (modeOf each.operator)) (EndsAt (modeOf each.operator))
+        (ks.map (⟨·, each.body⟩)) := by
+    intro owner
+    cases hc : each.operator <;> simp only [hc, Walks] at hop <;> rfl
+  obtain ⟨b, hb⟩ := hn α hα
+  have hentry := ho.entry
+  cases hh : o.head with
+  | none =>
+    rw [hh] at hentry
+    exact ⟨b, by rw [eachOf_alone hentry.2, hrest]; exact hb⟩
+  | some i =>
+    rw [hh] at hentry
+    obtain ⟨y, e, w, hy, hyp, hte, -, hyi⟩ := hentry
+    have hαy : α ⟨place.frame, e⟩ = reading y.analysis := by
+      rw [← hyp]; exact hα y (List.mem_of_getElem? hy)
+    refine ⟨b, ?_⟩
+    rw [eachOf_owned hte, hαy, hyi]
+    simp only [headed]
+    rw [hrest]
+    exact List.mem_cons_of_mem _ hb
+
 theorem walk_elements_spec
     (h : EachAt plan request owners pending t place frame node scope each u x list es ks s)
     (hop : Walks each.operator) {o : evaluation.Owner} (ho : OwnerAt plan t place node each o)
@@ -979,12 +1053,12 @@ theorem walk_elements_spec
   cases hneed : r.need with
   | some pl =>
     rw [hneed] at hn
-    obtain ⟨hmem, habs⟩ := hn
+    obtain ⟨hmem, habs, hnd⟩ := hn
     obtain ⟨k, hk, rfl⟩ := List.mem_map.mp hmem
     simp only [spec_ok]
     obtain ⟨h1, h2, -⟩ := h.body hk
     refine ⟨h1, h2, habs, ⟨each, _, ks, h.term, ⟨h.made.list, h.made.made,
-      h.made.consecutive, ?_⟩⟩, hst⟩
+      h.made.consecutive, ?_⟩⟩, hst, h.walk_needs hop ho hnd⟩
     cases hc : each.operator <;> simp only [hc, Walks, modeOf] at hr hop ⊢
     all_goals exact hr
   | none =>
@@ -1081,7 +1155,11 @@ theorem owned_elements_spec
   cases o with
   | none =>
     simp only [spec_ok]
-    exact ⟨hv, hb, ho, ⟨each, _, ks, h.term, h.made⟩, hst⟩
+    refine ⟨hv, hb, ho, ⟨each, _, ks, h.term, h.made⟩, hst, h.needs fun α _ => ⟨true, ?_⟩⟩
+    rw [eachOf_owned he]
+    split
+    · exact List.mem_cons_self
+    · exact List.mem_cons_self
   | some i =>
     obtain ⟨y, hy, hyp⟩ := ho
     simp only
@@ -1108,14 +1186,14 @@ theorem owned_elements_spec
         rw [eachOf_owned he, hαy, ← ho1]
     | some w =>
       simp only
-      obtain ⟨-, -, -, -, -, -, howner⟩ := hsome w ho1.symm
+      obtain ⟨-, d, -, -, hd, -, howner⟩ := hsome w ho1.symm
       refine walk_elements_spec h hop ⟨⟨y', e, w, hy, hyp, he, rfl, ho1.symm⟩, ?_⟩ hst
       intro m' e' _ hT'
       have : m' = m := by
         have h1 := hT'.2.symm.trans hT.2
         simpa using h1
       rw [this, hown]
-      exact howner
+      exact howner _ (path_owns h.at_.formed (base_measureOf hT.2) hown hd)
 
 theorem walk_of_elements_spec
     (h : EachAt plan request owners pending t place frame node scope each u x list es ks s)
@@ -1246,7 +1324,14 @@ theorem each_list_spec (h : At plan request owners pending t place frame node sc
   cases o with
   | none =>
     simp only [spec_ok]
-    exact ⟨hv, hb, ho, hst, rfl⟩
+    refine ⟨hv, hb, ho, hst, rfl, fun more α a reads _ _ hrule => ?_⟩
+    rw [ht] at hrule
+    simp only [Rule, EachRule] at hrule
+    split at hrule
+    · obtain ⟨_, -, -, rfl⟩ := hrule
+      exact ⟨true, List.mem_cons_self⟩
+    · obtain ⟨-, rfl⟩ := hrule
+      exact ⟨true, List.mem_cons_self⟩
   | some u =>
     obtain ⟨x, hx, hxp⟩ := ho
     have hl : ListAt plan t place node each.list u x n := ⟨hpart, hn, hne, hx, hxp⟩

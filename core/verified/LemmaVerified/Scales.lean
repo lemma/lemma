@@ -66,17 +66,6 @@ theorem ownedBy_of {p : Program} {frames : List Frame} {w : Usize} {f : Frame} {
     (hf : frames[w.val]? = some f) (hs : scopeAt p f = some (.Definition d)) :
     OwnedBy p frames w d := ⟨f, _, hf, hs, rfl⟩
 
-theorem ownedBy_unique {p : Program} {frames : List Frame} {w d d' : Usize}
-    (h : OwnedBy p frames w d) (h' : OwnedBy p frames w d') : d = d' := by
-  obtain ⟨f, s, hf, hs, hd⟩ := h
-  obtain ⟨f', s', hf', hs', hd'⟩ := h'
-  rw [hf] at hf'
-  obtain rfl := Option.some.inj hf'
-  rw [hs] at hs'
-  obtain rfl := Option.some.inj hs'
-  rw [hd] at hd'
-  exact Option.some.inj hd'
-
 theorem base_measureOf {T : Ty} {m : MeasureType} (h : T.base = .Measure m) :
     measureOf T = some m := by rw [← baseMeasure_base, h]; rfl
 
@@ -102,6 +91,14 @@ theorem path_declares {p : Program} {s : Usize} {T : Ty} (h : WellFormedType p s
   have hown := (formed_measure h hm).2.2
   simp only [OwnedIn, ho] at hown
   exact (hown.2.2 d hd).2.2 u hu
+
+/-- The definitions of the path of a type are owners of its family. -/
+theorem path_owns {p : Program} {s : Usize} {T : Ty} (h : WellFormedType p s T) {m : MeasureType}
+    (hm : measureOf T = some m) {path : Path} (ho : m.owned = .By path) {d : Usize}
+    (hd : d ∈ path.definitions.val) : IsOwner p m.family d := by
+  have hown := (formed_measure h hm).2.2
+  simp only [OwnedIn, ho] at hown
+  exact (hown.2.2 d hd).2.1
 
 /-- The units of a well-formed type are of its family. -/
 theorem type_units {p : Program} {s : Usize} {T : Ty} (h : WellFormedType p s T)

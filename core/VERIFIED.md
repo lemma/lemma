@@ -25,7 +25,7 @@ So a program that plans always runs: no request that intake accepts makes the ev
 |---|---|---|
 | 0 | Answering | `plan_law`, `intake_law`, `eval_law`, `sweep_law` |
 | 1 | Type soundness | `AnswerOf.typed`, `AnswerOf.frames_typed`, `AnswerOf.place_valid`; owners: `AnswerOf.unowned`, `owned_by`, `element_owned_by`, `place_element_owned_by`, `keep_owner`; scales: `quantity_scales`, `magnitude_scales`, `given_scales`, `magnitude_found` |
-| 2 | The answer exists | `sweep_exists`, `segment_exists`, `eval_law` |
+| 2 | The answer exists, and nothing else is evaluated | `sweep_exists`, `segment_exists`, `eval_law`, `eval_needed`, `eval_reached`, `sweep_reached` |
 | 3 | Determinism | `Determinism.determinism` |
 | 4 | Veto provenance | `Provenance.veto_source`, `AnswerOf.missing`, `AnswerOf.named`, `AnswerOf.required`, `results_required`, `swept_required` |
 | 5 | Explanation faithfulness | `Explanation.rule_demand`, `AnswerOf.explained` |

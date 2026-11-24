@@ -83,7 +83,7 @@ Determinism: two answers for one request agree on every place they share, howeve
 | 5 | Implement and prove slice 1 | Done |
 | 6 | Slices 2 to 8, each as steps 2 to 5 | Done |
 | 7 | The theorems over the whole | Done (`core/VERIFIED.md` names them) |
-| 8 | Audit of the statements against `CORE.md`, and its fixes | Last proof: nothing is evaluated that is not needed |
+| 8 | Audit of the statements against `CORE.md`, and its fixes | Done |
 
 The front end (parser, elaborator, reading of requests and presentation of responses) and the deletion of `engine/` come after this plan, in a plan of their own.
 

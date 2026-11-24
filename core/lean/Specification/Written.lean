@@ -21,6 +21,13 @@ def writtenOperator : Meaning.Operator → Operator
   | .subtract => .Subtract
   | .multiply => .Multiply
   | .divide => .Divide
+  | .modulo => .Modulo
+  | .absolute => .Absolute
+  | .round => .Round
+  | .floor => .Floor
+  | .ceiling => .Ceiling
+  | .toNumber => .ToNumber
+  | .toRatio => .ToRatio
   | .less => .Less
   | .atMost => .AtMost
   | .greater => .Greater
@@ -30,15 +37,19 @@ def writtenOperator : Meaning.Operator → Operator
   | .append => .Append
   | .top => .Top
 
-/-- An operator on lists as it is written: sums and products are of numbers. -/
+def writtenAmount : Meaning.Amount → Amount
+  | .number => .Number
+  | .ratio => .Ratio
+
+/-- An operator on lists as it is written. -/
 inductive WrittenList : ListOperator → Meaning.ListOperator → Prop
   | map : WrittenList .Map .map
   | filter : WrittenList .Filter .filter
   | sort {d} : WrittenList (.Sort d) (.sort d)
   | find {y} : WrittenList (.Find y) .find
   | junction {β} : WrittenList (.Junction β) (.junction β)
-  | sum : WrittenList (.Sum (.Amount .Number)) .sum
-  | product : WrittenList (.Product .Number) .product
+  | sum {k} : WrittenList (.Sum (.Amount (writtenAmount k))) (.sum k)
+  | product {k} : WrittenList (.Product (writtenAmount k)) (.product k)
 
 def writtenVeto : Meaning.VetoKind → VetoKind
   | .user => .User
@@ -50,6 +61,8 @@ inductive WrittenTerm (p : Program) (count : Nat) : Usize → Meaning.Term → P
       WrittenTerm p count e (.boolean b)
   | number {e node r} : p.terms.val[e.val]? = some node → node.term = .Number r →
       WrittenTerm p count e (.number (rational r))
+  | ratio {e node r} : p.terms.val[e.val]? = some node → node.term = .Ratio r →
+      WrittenTerm p count e (.ratio (rational r))
   | own {e node x} : p.terms.val[e.val]? = some node → node.term = .Parameter x →
       WrittenTerm p count e (.parameter x.val)
   | parameter {e node l} : p.terms.val[e.val]? = some node → node.term = .Read l →
@@ -208,6 +221,7 @@ inductive WrittenValue (p : Program) (request : Request) (frames : List Frame) :
     Val → Meaning.Value → Prop
   | boolean {b} : WrittenValue p request frames (.boolean b) (.boolean b)
   | number {q} : WrittenValue p request frames (.number q) (.number q)
+  | ratio {q} : WrittenValue p request frames (.ratio q) (.ratio q)
   | instance' {φ i} : WrittenInstance p request frames φ i →
       WrittenValue p request frames (.instance φ) (.instance i)
   | list {es ls} : es.length = ls.length →
@@ -220,6 +234,7 @@ end
 inductive WrittenCause : Message → Meaning.Cause → Prop
   | beyondExact : WrittenCause .BeyondExact .beyondExact
   | divisionByZero : WrittenCause .DivisionByZero .divisionByZero
+  | stepNotPositive : WrittenCause .StepNotPositive .stepNotPositive
   | listEmpty : WrittenCause .ListEmpty .listEmpty
   | countNotWhole : WrittenCause .CountNotWhole .countNotWhole
   | noMatch : WrittenCause .NoMatch .noMatch
@@ -277,6 +292,7 @@ def givenIn (request : Request) (part : Option Usize) (x : Usize) : Option Given
 inductive WrittenItem : GivenItem → Meaning.Value → Prop
   | boolean {b} : WrittenItem (.Boolean b) (.boolean b)
   | number {r} : WrittenItem (.Number r) (.number (rational r))
+  | ratio {r} : WrittenItem (.Ratio r) (.ratio (rational r))
 
 inductive WrittenGiven : Given → Meaning.Given → Prop
   | item {i v} : WrittenItem i v → WrittenGiven (.Item i) (.value v)

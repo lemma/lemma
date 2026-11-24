@@ -40,6 +40,7 @@ pub enum ListOperator {
 pub enum Form {
     Boolean(bool),
     Number(Rational),
+    Ratio(Rational),
     /// A read of a field: a parameter, or after the parameters a result.
     Read(usize),
     /// A read of a variable of the scope: what a predicate binds.

@@ -1,5 +1,6 @@
 module
 public import Mathlib.Algebra.Order.Ring.Rat
+public import Mathlib.Data.Rat.Floor
 public import Mathlib.Data.Rat.Lemmas
 public import Mathlib.Data.Set.Basic
 
@@ -8,8 +9,7 @@ public import Mathlib.Data.Set.Basic
 Nothing here knows how a program is stored or evaluated. A program is a tree, a value is a value, and
 the rules say which outcome a term has. They compute nothing.
 
-So far: booleans, numbers, parameters with their predicates, results, primitives on numbers and
-booleans, `and`, `or`, `choose`, vetoes and `is_veto`, applications, instances and projections,
+So far: booleans, numbers, ratios, parameters with their predicates, results, primitives on these, `and`, `or`, `choose`, vetoes and `is_veto`, applications, instances and projections,
 implicit parameters and providers, lists and their operators, rows. -/
 
 @[expose] public section
@@ -33,6 +33,7 @@ abbrev Key := List Segment
 inductive Cause where
   | beyondExact
   | divisionByZero
+  | stepNotPositive
   | listEmpty
   | countNotWhole
   | noMatch
@@ -53,8 +54,14 @@ def Reason.Hard : Reason → Prop
 
 /-! ## Programs (5) -/
 
+/-- The kinds of amounts. -/
+inductive Amount where
+  | number | ratio
+
 inductive Operator where
-  | add | subtract | multiply | divide
+  | add | subtract | multiply | divide | modulo
+  | absolute | round | floor | ceiling
+  | toNumber | toRatio
   | less | atMost | greater | atLeast | is
   | not
   /-- Two lists, one after the other. -/
@@ -70,8 +77,8 @@ inductive ListOperator where
   | find
   /-- `any` with `true` absorbing, `all` with `false`. -/
   | junction (absorbing : Bool)
-  | sum
-  | product
+  | sum (kind : Amount)
+  | product (kind : Amount)
 
 inductive VetoKind where
   | user
@@ -81,6 +88,7 @@ inductive VetoKind where
 inductive Term where
   | boolean (b : Bool)
   | number (q : ℚ)
+  | ratio (q : ℚ)
   /-- A read of a parameter. -/
   | parameter (x : Nat)
   /-- A read of a result. -/
@@ -152,6 +160,7 @@ mutual
 inductive Value where
   | boolean (b : Bool)
   | number (q : ℚ)
+  | ratio (q : ℚ)
   | instance (i : Instance)
   | list (elements : List Thunk)
 
@@ -282,10 +291,26 @@ def bits : Nat := 32768
 
 def Fits (q : ℚ) : Prop := q.num.natAbs < 2 ^ bits ∧ q.den < 2 ^ bits
 
+/-- An amount of a kind. -/
+def amount : Amount → ℚ → Value
+  | .number, q => .number q
+  | .ratio, q => .ratio q
+
 open Classical in
-/-- A number within the limit, or the veto beyond it. -/
-noncomputable def exact (q : ℚ) : Outcome :=
-  if Fits q then .value (.number q) else .veto (.computation .beyondExact)
+/-- An amount within the limit, or the veto beyond it. -/
+noncomputable def exact (kind : Amount) (q : ℚ) : Outcome :=
+  if Fits q then .value (amount kind q) else .veto (.computation .beyondExact)
+
+/-- A quotient, or the veto of a zero divisor. -/
+noncomputable def divided (kind : Amount) (q divisor : ℚ) : Outcome :=
+  if divisor = 0 then .veto (.computation .divisionByZero) else exact kind q
+
+/-- A whole multiple of a step, or the veto of a step that is not greater than zero. -/
+noncomputable def stepped (kind : Amount) (round : ℚ → Int) (q step : ℚ) : Outcome :=
+  if 0 < step then exact kind (round (q / step) * step) else .veto (.computation .stepNotPositive)
+
+/-- The nearest integer, an exact half away from zero. -/
+def nearest (q : ℚ) : Int := if 0 ≤ q then ⌊q + 1 / 2⌋ else ⌈q - 1 / 2⌉
 
 def holds (b : Prop) [Decidable b] : Outcome := .value (.boolean (decide b))
 
@@ -295,27 +320,56 @@ noncomputable def first (ls : List Thunk) (q : ℚ) : Outcome :=
   if ∃ n : ℕ, q = n then .value (.list (ls.take q.num.toNat))
   else .veto (.computation .countNotWhole)
 
-/-- A primitive applied to values; none where it has no meaning. -/
+/-- The operators on two amounts of one kind. -/
+noncomputable def arithmetic (kind : Amount) : Operator → ℚ → ℚ → Option Outcome
+  | .add, a, b => some (exact kind (a + b))
+  | .subtract, a, b => some (exact kind (a - b))
+  | .modulo, a, b => some (divided kind (a - b * ⌊a / b⌋) b)
+  | .round, a, b => some (stepped kind nearest a b)
+  | .floor, a, b => some (stepped kind Int.floor a b)
+  | .ceiling, a, b => some (stepped kind Int.ceil a b)
+  | .less, a, b => some (holds (a < b))
+  | .atMost, a, b => some (holds (a ≤ b))
+  | .greater, a, b => some (holds (b < a))
+  | .atLeast, a, b => some (holds (b ≤ a))
+  | .is, a, b => some (holds (a = b))
+  | _, _, _ => none
+
+/-- The operators on one amount. -/
+noncomputable def single (kind : Amount) : Operator → ℚ → Option Outcome
+  | .absolute, a => some (.value (amount kind |a|))
+  | .round, a => some (stepped kind nearest a 1)
+  | .floor, a => some (stepped kind Int.floor a 1)
+  | .ceiling, a => some (stepped kind Int.ceil a 1)
+  | _, _ => none
+
+/-- A primitive applied to values; none where it has no meaning. A product keeps the kind of the
+factor that is not a ratio, and a quotient that of its numerator. -/
 noncomputable def apply : Operator → List Value → Option Outcome
-  | .add, [.number a, .number b] => some (exact (a + b))
-  | .subtract, [.number a, .number b] => some (exact (a - b))
-  | .multiply, [.number a, .number b] => some (exact (a * b))
-  | .divide, [.number a, .number b] =>
-    some (if b = 0 then .veto (.computation .divisionByZero) else exact (a / b))
-  | .less, [.number a, .number b] => some (holds (a < b))
-  | .atMost, [.number a, .number b] => some (holds (a ≤ b))
-  | .greater, [.number a, .number b] => some (holds (b < a))
-  | .atLeast, [.number a, .number b] => some (holds (b ≤ a))
-  | .is, [.number a, .number b] => some (holds (a = b))
+  | .multiply, [.number a, .number b] => some (exact .number (a * b))
+  | .multiply, [.number a, .ratio b] => some (exact .number (a * b))
+  | .multiply, [.ratio a, .number b] => some (exact .number (a * b))
+  | .multiply, [.ratio a, .ratio b] => some (exact .ratio (a * b))
+  | .divide, [.number a, .number b] => some (divided .number (a / b) b)
+  | .divide, [.number a, .ratio b] => some (divided .number (a / b) b)
+  | .divide, [.ratio a, .number b] => some (divided .ratio (a / b) b)
+  | .divide, [.ratio a, .ratio b] => some (divided .ratio (a / b) b)
+  | .toNumber, [.ratio a] => some (.value (.number a))
+  | .toRatio, [.number a] => some (.value (.ratio a))
   | .is, [.boolean a, .boolean b] => some (holds (a = b))
   | .not, [.boolean b] => some (.value (.boolean !b))
   | .append, [.list a, .list b] => some (.value (.list (a ++ b)))
   | .top, [.list ls, .number q] => some (first ls q)
+  | op, [.number a, .number b] => arithmetic .number op a b
+  | op, [.ratio a, .ratio b] => arithmetic .ratio op a b
+  | op, [.number a] => single .number op a
+  | op, [.ratio a] => single .ratio op a
   | _, _ => none
 
 /-- The order of two keys of a sort, where they have one (8.1). -/
 def order : Value → Value → Option Ordering
   | .number a, .number b => some (compare a b)
+  | .ratio a, .ratio b => some (compare a b)
   | _, _ => none
 
 /-- 7.10: an element among sorted ones, after those with an equal key. -/
@@ -350,9 +404,9 @@ noncomputable def collect (op : ListOperator) (ls : List Thunk) (vs : List Value
   match op with
   | .filter => some (.value (.list (kept ls vs)))
   | .sort descending => some (sorted descending ls vs)
-  | .sum => fold .add (.number 0) vs
-  | .product => if vs = [] then some (.veto (.computation .listEmpty)) else
-      fold .multiply (.number 1) vs
+  | .sum kind => fold .add (amount kind 0) vs
+  | .product kind => if vs = [] then some (.veto (.computation .listEmpty)) else
+      fold .multiply (amount kind 1) vs
   | _ => none
 
 /-- The outcome of a strict operator, from the outcomes it demands (7.4). -/
@@ -390,6 +444,7 @@ mutual
 inductive Evaluates : Frame → Term → Outcome → Prop
   | boolean {Φ b} : Evaluates Φ (.boolean b) (.value (.boolean b))
   | number {Φ q} : Evaluates Φ (.number q) (.value (.number q))
+  | ratio {Φ q} : Evaluates Φ (.ratio q) (.value (.ratio q))
   | binder {Φ k ℓ o} : Φ.bound[k]? = some ℓ → Forces ℓ o → Evaluates Φ (.binder k) o
   /-- 7.8: a parameter has the outcome of what gives it, refined. -/
   | parameter {Φ i D x p refusal o o'} : Φ.inst = some i → P.definitionOf i = some D →
@@ -429,7 +484,8 @@ inductive Evaluates : Frame → Term → Outcome → Prop
   | map {Φ e b ls} : Evaluates Φ e (.value (.list ls)) →
       Evaluates Φ (.each .map e b) (.value (.list (ls.map fun ℓ => .term (Φ.extend ℓ) b)))
   /-- 7.10: an operator that is strict in its bodies. -/
-  | collect {Φ op e b ls os o} : op = .filter ∨ (∃ d, op = .sort d) ∨ op = .sum ∨ op = .product →
+  | collect {Φ op e b ls os o} : op = .filter ∨ (∃ d, op = .sort d) ∨ (∃ k, op = .sum k) ∨
+        (∃ k, op = .product k) →
       Evaluates Φ e (.value (.list ls)) → Walks (ls.map fun ℓ => (Φ.extend ℓ, b)) os →
       Strict (collect op ls) os o → Evaluates Φ (.each op e b) o
   | find {Φ e b ls o} : Evaluates Φ e (.value (.list ls)) →

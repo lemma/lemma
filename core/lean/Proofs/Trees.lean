@@ -192,9 +192,21 @@ theorem pairs_injective : ∀ {xs ys : List (Nat × Meaning.Term)},
     obtain ⟨rfl, h2⟩ := h2
     rw [pairs_injective h1 h2]
 
+theorem written_amount_injective {a b : Meaning.Amount} (h : writtenAmount a = writtenAmount b) :
+    a = b := by
+  cases a <;> cases b <;> simp_all [writtenAmount]
+
 theorem tree_list_unique {op : ir.tree.ListOperator} {a b : Meaning.ListOperator}
     (h : TreeList op a) (h' : TreeList op b) : a = b := by
-  cases h <;> cases h' <;> rfl
+  generalize hop : op = op' at h'
+  cases h with
+  | sum =>
+    cases h' <;> simp only [ir.tree.ListOperator.Sum.injEq, reduceCtorEq] at hop
+    rw [written_amount_injective hop]
+  | product =>
+    cases h' <;> simp only [ir.tree.ListOperator.Product.injEq, reduceCtorEq] at hop
+    rw [written_amount_injective hop]
+  | _ => cases h' <;> cases hop; rfl
 
 theorem composes_unique {count : Nat} {f : ir.tree.Form} {parts : List Meaning.Term}
     {T T' : Meaning.Term} (h : Composes B count f parts T) (h' : Composes B count f parts T')
@@ -205,6 +217,7 @@ theorem composes_unique {count : Nat} {f : ir.tree.Form} {parts : List Meaning.T
   cases h with
   | boolean => cases h' <;> cases hf; rfl
   | number => cases h' <;> cases hf; rfl
+  | ratio => cases h' <;> cases hf; rfl
   | binder => cases h' <;> cases hf; rfl
   | parameter hl =>
     cases h' <;> cases hf
@@ -632,14 +645,14 @@ theorem write_found_spec (terms : alloc.vec.Vec Node) (operator : ir.tree.ListOp
 theorem plain_spec (operator : ir.tree.ListOperator) (found : Usize) :
     ir.number.plain operator found ⦃ lo => ∀ op, TreeList operator op → WrittenList lo op ⦄ := by
   unfold ir.number.plain
-  cases operator <;> simp only [spec_ok] <;> intro op h <;> cases h
-  · exact .map
-  · exact .filter
-  · exact .sort
-  · exact .find
-  · exact .junction
-  · exact .sum
-  · exact .product
+  cases operator <;> simp only [spec_ok] <;> intro op h
+  · cases h; exact .map
+  · cases h; exact .filter
+  · cases h; exact .sort
+  · cases h; exact .find
+  · cases h; exact .junction
+  · cases h; exact .sum
+  · cases h; exact .product
 
 theorem put_next_spec {K : Context} {start : alloc.vec.Vec Node} {ts : List ir.tree.Term}
     {w : ir.number.Pending} (h : After K start ts w) (placed : Slice ir.number.Placed)
@@ -661,6 +674,12 @@ theorem put_next_spec {K : Context} {start : alloc.vec.Vec Node} {ts : List ir.t
     exact put_term_spec h ⟨ty, .Number q⟩ w.height _ (by simp [partCount]) trivial hmax
       fun p _ _ parts T hc _ e node hnode hterm => by
         cases hc; exact .number hnode hterm
+  | Ratio q =>
+    simp only [rational_clone_eq, bind_ok]
+    unfold ir.number.put_leaf
+    exact put_term_spec h ⟨ty, .Ratio q⟩ w.height _ (by simp [partCount]) trivial hmax
+      fun p _ _ parts T hc _ e node hnode hterm => by
+        cases hc; exact .ratio hnode hterm
   | Read l =>
     unfold ir.number.put_leaf
     exact put_term_spec h ⟨ty, .Read l⟩ w.height _ (by simp [partCount]) trivial hmax

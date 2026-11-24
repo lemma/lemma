@@ -43,7 +43,7 @@ The theorem of `number`: what it returns is what the tree is written as (`Specif
 
 ## Done
 
-Booleans, numbers, parameters (a request value, a default, or missing) with their predicates, results, ten primitives on booleans and numbers, lists of any elements (`List`, `++`, `top`, first and last, `map`, `filter`, `sort`, `find`, `any`, `all`, and the sum and the product of numbers), rows and recursion over rows, `and`, `or`, `choose`, both kinds of `veto`, `is_veto`, applications, instances, projections, `self`, implicit parameters and providers.
+Booleans, numbers, ratios, parameters (a request value, a default, or missing) with their predicates, results, the exact primitives on these (all of `CORE.md` 8.2 on booleans, numbers and ratios but powers), lists of any elements (`List`, `++`, `top`, first and last, `map`, `filter`, `sort`, `find`, `any`, `all`, and the sum and the product of numbers and of ratios), rows and recursion over rows, `and`, `or`, `choose`, both kinds of `veto`, `is_veto`, applications, instances, projections, `self`, implicit parameters and providers.
 
 - `Meaning.Evaluates`: the rules of `CORE.md` 7 for these, as relations over trees.
 - `Meaning.Evaluates.unique`: a term has at most one outcome. Proven at level 2 alone.
@@ -63,7 +63,7 @@ Booleans, numbers, parameters (a request value, a default, or missing) with thei
 
 Each is one addition to level 2, one to the link, and one to the tree and `number`.
 
-1. Ratios and measures.
+1. Measures.
 2. Texts, dates, times, ranges, the calendar, approximate functions, indices.
 3. Open and asked keys, and change points.
 

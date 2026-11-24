@@ -55,15 +55,15 @@ structure Whole (t : ir.tree.Program) : Prop where
 
 /-! ## Meaning -/
 
-/-- A list operator of a tree is one of the meaning: sums and products are of numbers. -/
+/-- A list operator of a tree is one of the meaning. -/
 inductive TreeList : ir.tree.ListOperator → Meaning.ListOperator → Prop
   | map : TreeList .Map .map
   | filter : TreeList .Filter .filter
   | sort {d} : TreeList (.Sort d) (.sort d)
   | find : TreeList .Find .find
   | junction {β} : TreeList (.Junction β) (.junction β)
-  | sum : TreeList (.Sum .Number) .sum
-  | product : TreeList (.Product .Number) .product
+  | sum {k} : TreeList (.Sum (writtenAmount k)) (.sum k)
+  | product {k} : TreeList (.Product (writtenAmount k)) (.product k)
 
 mutual
 
@@ -73,6 +73,7 @@ inductive Composes (bodies : List ir.tree.Body) (count : Nat) :
     ir.tree.Form → List Meaning.Term → Meaning.Term → Prop
   | boolean {b} : Composes bodies count (.Boolean b) [] (.boolean b)
   | number {r} : Composes bodies count (.Number r) [] (.number (rational r))
+  | ratio {r} : Composes bodies count (.Ratio r) [] (.ratio (rational r))
   | parameter {l : Usize} : l.val < count → Composes bodies count (.Read l) [] (.parameter l.val)
   | result {l : Usize} {r : Nat} : l.val = count + r → Composes bodies count (.Read l) [] (.result r)
   | binder {k : Usize} : Composes bodies count (.Binder k) [] (.binder k.val)

@@ -259,6 +259,7 @@ theorem check_means {why : Why} {refusal : Nat → Meaning.Reason} {m : Nat} {a 
         | false => exact absurd ha hf
         | true => exact .value .boolean
       | number => exact .value .number
+      | ratio => exact .value .ratio
       | instance' hi => exact .value (.instance' hi)
       | list hl he => exact .value (.list hl he)
     | missing hk => exact .missing hk
@@ -538,17 +539,72 @@ theorem fits_iff_meaning {q : ℚ} : Fits q ↔ Meaning.Fits q := by
   unfold Specification.Fits Specification.Within Meaning.Fits
   rw [show exactBits = Meaning.bits from rfl]
 
-theorem exact_means {q : ℚ} :
-    WrittenOut p request frames (Specification.exact .number q) (Meaning.exact q) := by
+theorem amount_means {kind : Meaning.Amount} {q : ℚ} :
+    WrittenValue p request frames (amount (writtenAmount kind) q) (Meaning.amount kind q) := by
+  cases kind
+  · exact .number
+  · exact .ratio
+
+theorem exact_means {kind : Meaning.Amount} {q : ℚ} :
+    WrittenOut p request frames (Specification.exact (amount (writtenAmount kind)) q)
+      (Meaning.exact kind q) := by
   unfold Specification.exact Meaning.exact
   by_cases h : Fits q
   · rw [ite_eq_left h, ite_eq_left (fits_iff_meaning.mp h)]
-    exact .value .number
+    exact .value amount_means
   · rw [ite_eq_right h, ite_eq_right fun h' => h (fits_iff_meaning.mpr h')]
     exact .computation .beyondExact
 
+theorem divided_means {kind : Meaning.Amount} {q d : ℚ} :
+    WrittenOut p request frames (Specification.divided (amount (writtenAmount kind)) q d)
+      (Meaning.divided kind q d) := by
+  unfold Specification.divided Meaning.divided
+  split_ifs
+  · exact .computation .divisionByZero
+  · exact exact_means
+
+theorem stepped_means {kind : Meaning.Amount} {round : ℚ → Int} {q s : ℚ} :
+    WrittenOut p request frames (Specification.stepped (amount (writtenAmount kind)) round q s)
+      (Meaning.stepped kind round q s) := by
+  unfold Specification.stepped Meaning.stepped
+  split_ifs
+  · exact exact_means
+  · exact .computation .stepNotPositive
+
 theorem holds_means {b : Prop} [Decidable b] :
     WrittenOut p request frames (.value (.boolean (decide b))) (Meaning.holds b) := .value .boolean
+
+theorem nearest_means : Specification.nearest = Meaning.nearest := rfl
+
+/-- What an operator gives, where it gives something. -/
+def SameOut (p : Program) (request : Request) (frames : List Frame) (a : Option Out)
+    (b : Option Meaning.Outcome) : Prop :=
+  match a, b with
+  | some a, some b => WrittenOut p request frames a b
+  | none, none => True
+  | _, _ => False
+
+/-- 8.2: the operators on two amounts of one kind. -/
+theorem arithmetic_means {kind : Meaning.Amount} {op : Meaning.Operator} {a b : ℚ} :
+    SameOut p request frames
+      (Specification.arithmetic (amount (writtenAmount kind)) (writtenOperator op) a b)
+      (Meaning.arithmetic kind op a b) := by
+  cases op <;> simp only [writtenOperator, Specification.arithmetic, Meaning.arithmetic, SameOut] <;>
+    first
+    | exact exact_means
+    | exact divided_means
+    | exact stepped_means
+    | exact holds_means
+
+/-- 8.2: the operators on one amount. -/
+theorem single_means {kind : Meaning.Amount} {op : Meaning.Operator} {a : ℚ} :
+    SameOut p request frames
+      (Specification.single (amount (writtenAmount kind)) (writtenOperator op) a)
+      (Meaning.single kind op a) := by
+  cases op <;> simp only [writtenOperator, Specification.single, Meaning.single, SameOut] <;>
+    first
+    | exact stepped_means
+    | exact .value amount_means
 
 /-- 7.10: two lists, one after the other. -/
 theorem written_append {a b : List Thunk} {a' b' : List Meaning.Thunk}
@@ -607,34 +663,94 @@ theorem apply_means {op : Meaning.Operator} {vs : List Val}
     rw [hbase h]
     split_ifs <;> rfl
   rw [happ] at hne ⊢
-  cases h with
-  | nil =>
-    cases op <;>
-      simp [Specification.apply, writtenOperator, approximates, applyDates, applyPlain,
-        applyIndex] at hne
-  | cons h1 h =>
+  have halike : SameOut p request frames (Specification.apply (writtenOperator op) vs)
+      (Meaning.apply op ws) ∨ Specification.apply (writtenOperator op) vs = none := by
     cases h with
     | nil =>
-      cases h1 <;> cases op <;>
-        simp [Specification.apply, writtenOperator, approximates, applyDates, applyPlain,
-          applyIndex, single, Meaning.apply] at hne ⊢
-      exact .value .boolean
-    | cons h2 h =>
+      right
+      cases op <;> rfl
+    | cons h1 h =>
       cases h with
       | nil =>
-        cases h1 <;> cases h2 <;> cases op <;>
-          simp [Specification.apply, writtenOperator, approximates, applyDates, applyPlain,
-            applyIndex, Specification.arithmetic, Meaning.apply] at hne ⊢ <;>
-          first
-          | exact exact_means
-          | exact holds_means
-          | exact append_means ‹_› ‹_› ‹_› ‹_›
-          | exact top_means ‹_› ‹_›
-          | (unfold divided; split_ifs <;> first | exact .computation .divisionByZero | exact exact_means)
-      | cons h3 h =>
-        cases op <;>
-          simp [Specification.apply, writtenOperator, approximates, applyDates, applyPlain,
-            applyIndex] at hne
+        cases h1 with
+        | @number a =>
+          left
+          have := single_means (p := p) (request := request) (frames := frames) (kind := .number)
+            (op := op) (a := a)
+          cases op <;> first | exact this | exact .value .ratio
+        | @ratio a =>
+          left
+          have := single_means (p := p) (request := request) (frames := frames) (kind := .ratio)
+            (op := op) (a := a)
+          cases op <;> first | exact this | exact .value .number
+        | boolean => cases op <;> first | (right; rfl) | (left; exact .value .boolean)
+        | instance' _ => right; cases op <;> rfl
+        | list _ _ => right; cases op <;> rfl
+      | cons h2 h =>
+        cases h with
+        | nil =>
+          cases h1 with
+          | @number a =>
+            cases h2 with
+            | @number b =>
+              left
+              have := arithmetic_means (p := p) (request := request) (frames := frames)
+                (kind := .number) (op := op) (a := a) (b := b)
+              cases op <;> first
+                | exact this
+                | exact exact_means (kind := .number)
+                | exact divided_means (kind := .number)
+            | @ratio b =>
+              cases op <;> first
+                | (right; rfl)
+                | (left; exact exact_means (kind := .number))
+                | (left; exact divided_means (kind := .number))
+            | _ => right; cases op <;> rfl
+          | @ratio a =>
+            cases h2 with
+            | @number b =>
+              cases op <;> first
+                | (right; rfl)
+                | (left; exact exact_means (kind := .number))
+                | (left; exact divided_means (kind := .ratio))
+            | @ratio b =>
+              left
+              have := arithmetic_means (p := p) (request := request) (frames := frames)
+                (kind := .ratio) (op := op) (a := a) (b := b)
+              cases op <;> first
+                | exact this
+                | exact exact_means (kind := .ratio)
+                | exact divided_means (kind := .ratio)
+            | _ => right; cases op <;> rfl
+          | @boolean a =>
+            cases h2 with
+            | @boolean b =>
+              cases op <;> first
+                | (right; rfl)
+                | (left; cases a <;> cases b <;> exact .value .boolean)
+            | _ => right; cases op <;> rfl
+          | instance' _ => right; cases h2 <;> cases op <;> rfl
+          | list hl he =>
+            cases h2 with
+            | number => cases op <;> first | (right; rfl) | (left; exact top_means hl he)
+            | list hl' he' =>
+              cases op <;> first | (right; rfl) | (left; exact append_means hl he hl' he')
+            | _ => right; cases op <;> rfl
+        | cons h3 h =>
+          right
+          cases h1 <;> cases h2 <;> cases h3 <;> cases op <;> rfl
+  rcases halike with hal | hnone
+  · cases ha : Specification.apply (writtenOperator op) vs with
+    | none => rw [ha] at hne; exact absurd rfl hne
+    | some out =>
+      rw [ha] at hal
+      cases hb : Meaning.apply op ws with
+      | none => rw [hb] at hal; exact absurd hal id
+      | some o =>
+        rw [hb] at hal
+        exact ⟨o, rfl, hal⟩
+  · rw [hnone] at hne
+    exact absurd rfl hne
 
 /-! ## Lists -/
 
@@ -815,6 +931,7 @@ theorem list_given {reader : Reader} : ∀ {is : List GivenItem} {vs : List Mean
     cases hi with
     | boolean => exact ⟨_ :: ws, by rw [List.map_cons, hws]; rfl, .cons .boolean hall⟩
     | number => exact ⟨_ :: ws, by rw [List.map_cons, hws]; rfl, .cons .number hall⟩
+    | ratio => exact ⟨_ :: ws, by rw [List.map_cons, hws]; rfl, .cons .ratio hall⟩
 
 /-- The frame of an element is written for that of its operator, with a variable more. -/
 theorem written_extend {φ k : Usize} {Φ : Meaning.Frame} {frame f : Frame} {scope : Scope}
@@ -1273,6 +1390,7 @@ theorem instance_is (h : AnswerOf p limits request answer) {φ : Usize} {i : Mea
   | place => trivial
   | boolean => trivial
   | number => trivial
+  | ratio => trivial
   | instance' => trivial
   | list => trivial
 
@@ -1374,6 +1492,7 @@ theorem instance_path (h : AnswerOf p limits request answer) {φ : Usize} {i j :
   | place => trivial
   | boolean => trivial
   | number => trivial
+  | ratio => trivial
   | instance' => trivial
   | list => trivial
 
@@ -1567,6 +1686,7 @@ theorem binding_is (h : AnswerOf p limits request answer) (hP : WrittenProgram p
   | place => trivial
   | boolean => trivial
   | number => trivial
+  | ratio => trivial
   | instance' => trivial
   | list => trivial
 
@@ -1848,6 +1968,13 @@ theorem entry_means (h : AnswerOf p limits request answer) (hP : WrittenProgram 
       refine ⟨_, ?_, .number⟩
       rw [hrule.1]
       exact .value .number
+    | ratio hn' hterm =>
+      rw [hn] at hn'
+      obtain rfl := Option.some.inj hn'
+      rw [hterm] at hrule
+      refine ⟨_, ?_, .ratio⟩
+      rw [hrule.1]
+      exact .value .ratio
     | veto hn' hterm =>
       rename_i kind m
       rw [hn] at hn'
@@ -2207,36 +2334,39 @@ theorem entry_means (h : AnswerOf p limits request answer) (hP : WrittenProgram 
                 (fun q hq => by rw [hr]; exact List.mem_cons_of_mem _ hq)
                 (fun vs ws hvw _ => ⟨_, rfl, sort_means hlistv hvw⟩)
               exact ⟨o, hwo, .collect (.inr (.inl ⟨_, rfl⟩)) hev hwk hst⟩
-            | sum =>
-              obtain ⟨os, o, hwk, hst, hwo⟩ := hwalk (f := sumOut (.Amount .Number) none)
-                (g := Meaning.collect .sum ls)
+            | @sum kind =>
+              obtain ⟨os, o, hwk, hst, hwo⟩ := hwalk
+                (f := sumOut (.Amount (writtenAmount kind)) none)
+                (g := Meaning.collect (.sum kind) ls)
                 (fun q hq => by rw [hr]; exact List.mem_cons_of_mem _ hq)
                 (fun vs ws hvw hout => by
-                  refine fold_means (op := .add) (.inl rfl) hvw .number fun hmiss => hne ?_
+                  refine fold_means (op := .add) (.inl rfl) hvw amount_means fun hmiss => hne ?_
                   change (strict _ _).outcome = _
                   rw [hout]
                   exact hmiss)
-              exact ⟨o, hwo, .collect (.inr (.inr (.inl rfl))) hev hwk hst⟩
-            | product =>
+              exact ⟨o, hwo, .collect (.inr (.inr (.inl ⟨_, rfl⟩))) hev hwk hst⟩
+            | @product kind =>
               obtain ⟨os, o, hwk, hst, hwo⟩ := hwalk (f := fun vs =>
                   if vs = [] then .veto (.computation .ListEmpty) else
-                    foldOut .Multiply (amount .Number 1) vs)
-                (g := Meaning.collect .product ls)
+                    foldOut .Multiply (amount (writtenAmount kind) 1) vs)
+                (g := Meaning.collect (.product kind) ls)
                 (fun q hq => by rw [hr]; exact List.mem_cons_of_mem _ hq)
                 (fun vs ws hvw hout => by
                   unfold Meaning.collect
                   simp only
                   cases hvw with
-                  | nil => exact ⟨_, ite_eq_left rfl, by rw [ite_eq_left rfl]; exact .computation .listEmpty⟩
+                  | nil =>
+                    exact ⟨_, ite_eq_left rfl, by
+                      rw [ite_eq_left rfl]; exact .computation .listEmpty⟩
                   | cons hx hxs =>
                     simp only [reduceCtorEq, ite_false]
-                    refine fold_means (op := .multiply) (.inr rfl) (.cons hx hxs) .number
+                    refine fold_means (op := .multiply) (.inr rfl) (.cons hx hxs) amount_means
                       fun hmiss => hne ?_
                     change (strict _ _).outcome = _
                     rw [hout]
                     rw [ite_eq_right (by simp)]
                     exact hmiss)
-              exact ⟨o, hwo, .collect (.inr (.inr (.inr rfl))) hev hwk hst⟩
+              exact ⟨o, hwo, .collect (.inr (.inr (.inr ⟨_, rfl⟩))) hev hwk hst⟩
             | @junction β =>
               obtain ⟨os, o, hwo, hj, hjo⟩ := junction_means (β := β)
                 (ps := ks.map (⟨·, ebody⟩)) (ts := ls.map fun ℓ => (Φ.extend ℓ, b))
@@ -2479,6 +2609,10 @@ theorem entry_means (h : AnswerOf p limits request answer) (hP : WrittenProgram 
                   simp only [hw.declared] at hrule
                   rw [hrule.1]
                   exact .value .number
+                | ratio =>
+                  simp only [hw.declared] at hrule
+                  rw [hrule.1]
+                  exact .value .ratio
               | @list is vs hall =>
                 refine ⟨_, _, ?_, .request hnarg hs, hdata⟩
                 simp only [hw.declared] at hrule

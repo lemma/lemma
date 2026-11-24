@@ -333,6 +333,7 @@ fn put_next(pending: Pending, bodies: &[Placed], term: &Term) -> Option<Pending>
     match &term.form {
         Form::Boolean(b) => put_leaf(pending, &term.ty, program::Term::Boolean(*b)),
         Form::Number(q) => put_leaf(pending, &term.ty, program::Term::Number(q.clone())),
+        Form::Ratio(q) => put_leaf(pending, &term.ty, program::Term::Ratio(q.clone())),
         Form::Read(l) => put_leaf(pending, &term.ty, program::Term::Read(*l)),
         Form::Binder(k) => put_leaf(pending, &term.ty, program::Term::Binder(*k)),
         Form::Primitive(operator, count) => put_primitive(pending, &term.ty, *operator, *count),

@@ -59,10 +59,7 @@ theorem literal_unowned_spec (h : At plan request owners pending t place frame n
   step with constant_spec _ ho1 as ⟨a, ha1, ha2, ha3⟩
   refine alone_spec ha2 ?_ fun α => ?_
   · rw [ha3]
-    refine ho2.outcomeIs hm hfam.symm ?_
-    rcases horigin with hn | hn
-    · rw [hn]; exact rfl
-    · rw [hn]; intro w hw; simp at hw
+    exact ho2.outcomeIs hm hfam.symm (.unowned horigin)
   · rw [ht, ha1, ho3, empty_slice, empty_slice, List.map_nil]
     simp only [Rule, QuantityRule, ho, and_self]
 
@@ -171,8 +168,8 @@ theorem quantity_spec (h : At plan request owners pending t place frame node sco
               rw [deref_val, hunits]
               exact scaleRead_dynamic (by simp) (by rw [hunit]; simp))
           step with hl as ⟨o, ho1, ho2, ho3⟩
-          refine ⟨ho1, ho2.outcomeIs hm hfam.symm (hby ▸ howner _
-            (path_owns h.formed (base_measureOf hm.2) hby hdp)), ?_⟩
+          refine ⟨ho1, ho2.outcomeIs hm hfam.symm (howner m hby
+            (path_declarer h.formed (base_measureOf hm.2) hby hdp)), ?_⟩
           rw [ho3, deref_val, hunits]
         · rw [ht]
           simp only [Rule, QuantityRule, ho, hαx α hα, hi]
@@ -184,14 +181,14 @@ theorem quantity_spec (h : At plan request owners pending t place frame node sco
 theorem magnitude_operand (h : At plan request owners pending t place frame node scope)
     {m : Magnitude} (ht : node.term = .Magnitude m) : ∃ n mt,
       plan.program.terms.val[m.measure.val]? = some n ∧ IsMeasure n.ty mt ∧
-      WellFormedType plan.program n.scope n.ty ∧ mt.family = m.family ∧
+      mt.family = m.family ∧
       m.unit ∈ mt.units.val ∧ (IsBy mt.owned ∨ IsLiteralUnit plan.program m.family m.unit) ∧
       kindOfType node.ty = some .Number := by
   have hty := h.typed
   simp only [Typed, ht] at hty
   obtain ⟨hk, n, mt, hn, hmt, hfam, hu, -, hlit⟩ := hty
   rw [hfam] at hlit
-  exact ⟨n, mt, hn, hmt, (premises_term h.setting.premises hn).2.2.1, hfam, hu, hlit, hk⟩
+  exact ⟨n, mt, hn, hmt, hfam, hu, hlit, hk⟩
 
 /-- The magnitude of a measure without an owner: no scale is read. -/
 theorem magnitude_unowned_spec (h : At plan request owners pending t place frame node scope)
@@ -232,7 +229,7 @@ theorem magnitude_unowned_spec (h : At plan request owners pending t place frame
       · exact hps
       · rw [hw] at hα'; simp at hα')
   step with hwalk as ⟨walk, hwalk'⟩
-  obtain ⟨-, -, -, -, -, -, -, -, hk⟩ := magnitude_operand h ht
+  obtain ⟨-, -, -, -, -, -, -, hk⟩ := magnitude_operand h ht
   have hops := AreOperands.terms 0#usize (alloc.vec.Vec.deref (alloc.vec.Vec.new Usize))
   refine walk_headed_spec h hx hops (by simp; scalar_tac) (by simp) (by simpa using hheaded)
     (by simpa using hwalk') hfr _ (f := fun vs => magnitudeIn (rational v.magnitude)
@@ -311,7 +308,7 @@ theorem magnitude_owned_spec (h : At plan request owners pending t place frame n
         obtain rfl := ownedBy_unique hd'' howned
         rfl)
   step with hwalk as ⟨walk, hwalk'⟩
-  obtain ⟨-, -, -, -, -, -, -, -, hk⟩ := magnitude_operand h ht
+  obtain ⟨-, -, -, -, -, -, -, hk⟩ := magnitude_operand h ht
   refine scaled_walk_spec h hx hunits hf hd
     (by intro v hv; rw [List.mem_singleton] at hv; exact hv ▸ hdecl)
     (by intro v hv; rw [List.mem_singleton] at hv; exact hv ▸ hrk)
@@ -336,7 +333,7 @@ theorem measure_magnitude_spec (h : At plan request owners pending t place frame
     (hst : StateOk plan.program request t.frames.val t.entries.val place node state) :
     evaluation.magnitude plan.program plan.layout t m ⟨place.frame, m.measure⟩ state ⦃ r =>
       StepOk plan request t place node state r ⦄ := by
-  obtain ⟨n, mt, hn, hmt, hformed, hfam, hum, hlit, -⟩ := magnitude_operand h ht
+  obtain ⟨n, mt, hn, hmt, hfam, hum, hlit, -⟩ := magnitude_operand h ht
   obtain ⟨hv, hbelow, hinst⟩ := h.part (a := m.measure) (by rw [ht]; simp [parts])
   unfold evaluation.magnitude
   step with find_spec h.setting h.ok hv as ⟨o, hfind⟩
@@ -377,36 +374,14 @@ theorem measure_magnitude_spec (h : At plan request owners pending t place frame
       | none =>
         refine magnitude_unowned_spec h ht hx hxp ho hexact hown ?_ hst
         rcases hlit with ⟨path, hp⟩ | hlit
-        · rw [hp, hown] at howner
-          obtain ⟨w, f, d, hw, -⟩ := howner
+        · rw [hown] at howner
+          obtain ⟨w, f, d, hw, -⟩ := howner.by' hp
           simp at hw
         · exact hlit
       | some w =>
         rw [hown] at howner
-        have hfd : ∃ f d, t.frames.val[w.val]? = some f ∧
-            scopeAt plan.program f = some (.Definition d) ∧
-            IsDeclared plan.program m.family m.unit d := by
-          rcases hlit with ⟨path, hp⟩ | ⟨unit, c, hu, hs⟩
-          · rw [hp] at howner
-            obtain ⟨w', f, d, hw, hf, hd, -, hdp⟩ := howner
-            obtain rfl := Option.some.inj hw
-            exact ⟨f, d, hf, hd, hfam ▸ path_declares hformed (base_measureOf hmt.2) hp hdp hum⟩
-          · have hdecl : ∀ d, IsDeclared plan.program m.family m.unit d :=
-              fun d => ⟨unit, hu, fun ds hd => by rw [hs] at hd; simp at hd⟩
-            cases hmo : mt.owned with
-            | None =>
-              rw [hmo] at howner
-              exact absurd howner (by simp [OwnerIs])
-            | By path =>
-              rw [hmo] at howner
-              obtain ⟨w', f, d, hw, hf, hd, -⟩ := howner
-              obtain rfl := Option.some.inj hw
-              exact ⟨f, d, hf, hd, hdecl d⟩
-            | Several =>
-              rw [hmo] at howner
-              obtain ⟨f, d, hf, hd, -⟩ := howner w rfl
-              exact ⟨f, d, hf, hd, hdecl d⟩
-        obtain ⟨f, d, hf, hd, hdecl⟩ := hfd
+        obtain ⟨f, d, hf, hd, hdecl⟩ := howner.declares
+        have hdecl := hfam ▸ hdecl.2 m.unit hum
         exact magnitude_owned_spec h ht hx hxp ho hexact hown hf hd hdecl hst
 
 /-! ## Primitives whose result is a measure -/
@@ -509,8 +484,8 @@ theorem fresh_of_spec (h : At plan request owners pending t place frame node sco
       have hmm : m = m' := by
         have hb := hm.2.symm.trans hm'.2
         simpa using hb
-      rw [← hmm, hby]
-      exact howner _ (path_owns h.formed (base_measureOf hm.2) hby hdp)
+      rw [← hmm]
+      exact howner m hby (path_declarer h.formed (base_measureOf hm.2) hby hdp)
     · rw [ht]
       simp only [Rule, SizedRule, hαx α hα, hi]
       rw [ha, hxp]

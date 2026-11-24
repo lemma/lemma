@@ -909,7 +909,7 @@ structure OwnerAt (plan : Plan) (t : tables.Table) (place : Place) (node : Node)
         totalOwner each.operator = some e ∧ o.owner = some w ∧
         instanceOf (reading x.analysis) = some w
   typed : ∀ m e, totalOwner each.operator = some e → IsMeasure node.ty m →
-    OwnerIs plan.program t.frames.val m.family o.owner m.owned
+    OwnerIs plan.program t.frames.val m o.owner
 
 /-- What is concluded of a walk over the bodies that has ended. -/
 theorem conclude_elements_spec
@@ -972,9 +972,9 @@ theorem conclude_elements_spec
       exact strict_elements_spec h hw hend (K := SumTakes (.Loose family))
         (hmeasure hbody) (sum_strictly fun _ hg => hg.outcomeIs hT hf.symm (by
           rw [hnone]
-          rcases hor with ⟨hs, -⟩ | ⟨hs, -⟩ <;> rw [hs]
-          · intro w hw; simp at hw
-          · rfl)) (by simp [restOf])
+          rcases hor with ⟨hs, -⟩ | ⟨hs, -⟩
+          · exact .unowned (.inr hs)
+          · exact .unowned (.inl hs))) (by simp [restOf])
     | Owned family e =>
       simp only [hc, modeOf, OperatorTyped] at hw hty ⊢
       obtain ⟨m, hT, hf, -, hbody⟩ := hty
@@ -1192,8 +1192,8 @@ theorem owned_elements_spec
       have : m' = m := by
         have h1 := hT'.2.symm.trans hT.2
         simpa using h1
-      rw [this, hown]
-      exact howner _ (path_owns h.at_.formed (base_measureOf hT.2) hown hd)
+      rw [this]
+      exact howner m hown (path_declarer h.at_.formed (base_measureOf hT.2) hown hd)
 
 theorem walk_of_elements_spec
     (h : EachAt plan request owners pending t place frame node scope each u x list es ks s)

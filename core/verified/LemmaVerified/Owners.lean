@@ -168,16 +168,14 @@ theorem ItemIs.unowned {frames : List Frame} {i : Nat} {x : Item} {T : Base}
         | measure _ _ h3 =>
           cases ho
           simp only [endBase, originOf, Option.some.injEq] at hE
-          rw [hE] at h3
-          exact h3
+          exact h3.none hE
       | _ => cases hy
     | _ => cases ho
   cases h with
   | measure _ _ h3 =>
     cases ho
     simp only [originOf, Option.some.injEq] at hT
-    rw [hT] at h3
-    exact h3
+    exact h3.none hT
   | @range r E h1 h2 =>
     have hE : originOf (endBase E) = some .None := by
       cases E <;> simp [endBase, originOf] at hT ⊢
@@ -233,6 +231,115 @@ theorem AnswerOf.element_unowned (h : AnswerOf p limits request answer) {e : Ent
         subst hele
         exact hi.unowned hT ho
       | place => simp [element] at hele
+
+/-! ## What an owner declares -/
+
+theorem ItemIs.owner_declares {frames : List Frame} {i : Nat} {x : Item} {T : Ty} {m : MeasureType}
+    (h : ItemIs p frames i x T.base) (hm : measureOf T = some m) {w : Usize}
+    (ho : HasOwner (item x) (some w)) : ∃ f d, frames[w.val]? = some f ∧
+      scopeAt p f = some (.Definition d) ∧ Declares p m d := by
+  rw [← baseMeasure_base] at hm
+  generalize T.base = B at h hm
+  have ends : ∀ {y : End}, ItemIs p frames i (endItem y) (.Measure m) →
+      HasOwner (endVal y) (some w) → ∃ f d, frames[w.val]? = some f ∧
+        scopeAt p f = some (.Definition d) ∧ Declares p m d := by
+    intro y hy ho
+    obtain ⟨v, rfl, -, -, h3⟩ := hy.end_measure
+    generalize hw : some w = o at ho
+    cases ho
+    rw [← hw] at h3
+    exact h3.declares
+  cases h with
+  | measure _ _ h3 =>
+    cases hm
+    generalize hw : some w = o at ho
+    cases ho
+    rw [← hw] at h3
+    exact h3.declares
+  | @range r E h1 h2 =>
+    cases E <;> simp [baseMeasure] at hm
+    subst hm
+    cases ho with
+    | lower ho => exact ends h1 ho
+    | upper ho => exact ends h2 ho
+  | _ => cases ho
+
+/-- 12, theorem 1 (7.13): the owner of a measure, of an end of a range of measures, or of a ready
+element of a list of either, is the instance frame of a definition that is an owner of the family
+and declares every dynamic unit of the type of the term. -/
+theorem AnswerOf.owner_declares (h : AnswerOf p limits request answer) {e : Entry}
+    (he : e ∈ answer.entries.val) {node : Node} (hn : p.terms.val[e.place.term.val]? = some node)
+    {m : MeasureType} (hm : measureOf node.ty = some m) (hv : out e.analysis.outcome = .value v)
+    {w : Usize} (ho : HasOwner v (some w) ∨
+      ∃ es x, v = .list es ∧ .ready x ∈ es ∧ HasOwner x (some w)) :
+    ∃ f d, answer.frames.val[w.val]? = some f ∧ scopeAt p f = some (.Definition d) ∧
+      IsOwner p m.family d ∧ ∀ u ∈ m.units.val, IsDeclared p m.family u d := by
+  have ht := h.typed he node hn
+  cases hx : e.analysis.outcome with
+  | Veto r => rw [hx] at hv; simp [out] at hv
+  | Value y =>
+    rw [hx] at hv
+    simp only [out, Out.value.injEq] at hv
+    cases ht y hx with
+    | item _ hi =>
+      rcases ho with ho | ⟨es, x, hes, -⟩
+      · rw [← hv] at ho
+        exact hi.owner_declares hm ho
+      · exact absurd (hv.trans hes) (item_not_list _ es)
+    | list _ _ hels =>
+      rcases ho with ho | ⟨es, x, hes, hmem, ho⟩
+      · rw [← hv] at ho
+        cases ho
+      · rw [← hv] at hes
+        simp only [val, Val.list.injEq] at hes
+        subst hes
+        obtain ⟨el, hel, hele⟩ := List.mem_map.mp hmem
+        cases hels el hel with
+        | ready hi =>
+          simp only [element, Thunk.ready.injEq] at hele
+          subst hele
+          exact hi.owner_declares hm ho
+        | place => simp [element] at hele
+
+/-- The same of the elements of a list that are places. -/
+theorem AnswerOf.place_element_owner_declares (h : AnswerOf p limits request answer) {e : Entry}
+    (he : e ∈ answer.entries.val) {node : Node} (hn : p.terms.val[e.place.term.val]? = some node)
+    {m : MeasureType} (hm : measureOf node.ty = some m) {es : List Thunk}
+    (hv : out e.analysis.outcome = .value (.list es)) {x : Entry} (hx : x ∈ answer.entries.val)
+    (hxe : .place x.place ∈ es) (hxv : out x.analysis.outcome = .value v) {w : Usize}
+    (ho : HasOwner v (some w)) :
+    ∃ f d, answer.frames.val[w.val]? = some f ∧ scopeAt p f = some (.Definition d) ∧
+      IsOwner p m.family d ∧ ∀ u ∈ m.units.val, IsDeclared p m.family u d := by
+  have ht := h.typed he node hn
+  cases hy : e.analysis.outcome with
+  | Veto r => rw [hy] at hv; simp [out] at hv
+  | Value y =>
+    rw [hy] at hv
+    simp only [out, Out.value.injEq] at hv
+    cases ht y hy with
+    | item _ hi => exact absurd hv (item_not_list _ es)
+    | list _ _ hels =>
+      simp only [val, Val.list.injEq] at hv
+      subst hv
+      obtain ⟨el, hel, hele⟩ := List.mem_map.mp hxe
+      cases hels el hel with
+      | ready => simp [element] at hele
+      | place hp =>
+        simp only [element, Thunk.place.injEq] at hele
+        subst hele
+        obtain ⟨n, hxn, hl, hb⟩ := hp.typed
+        cases hz : x.analysis.outcome with
+        | Veto r => rw [hz] at hxv; simp [out] at hxv
+        | Value z =>
+          rw [hz] at hxv
+          simp only [out, Out.value.injEq] at hxv
+          subst hxv
+          cases h.typed hx n hxn z hz with
+          | item _ hi =>
+            refine (hi.within (i' := 0) hb (.inl fun d hd => ?_)).owner_declares hm ho
+            rw [← baseMeasure_base, hd] at hm
+            simp [baseMeasure] at hm
+          | list hne => exact absurd hl hne
 
 /-! ## `keep` -/
 
@@ -476,16 +583,7 @@ theorem AnswerOf.magnitude_scales (h : AnswerOf p limits request answer) {e : En
           cases hi with
           | @measure g T _ _ ho =>
             rw [hu.2.2] at ho
-            cases hT : T.owned with
-            | None => rw [hT] at ho; cases ho
-            | By path =>
-              rw [hT] at ho
-              obtain ⟨w', f, d, hww, h1, h2, -⟩ := ho
-              cases hww
-              exact ⟨f, d, h1, h2⟩
-            | Several =>
-              rw [hT] at ho
-              exact (ho w rfl).imp fun f h => h.imp fun d h => ⟨h.1, h.2.1⟩
+            exact ho.declares.imp fun f h => h.imp fun d h => ⟨h.1, h.2.1⟩
         | list => simp [val] at hu
       obtain ⟨hfr, hsc⟩ := scaled_in hd hw hy
       rw [hfr]
@@ -580,8 +678,8 @@ theorem AnswerOf.magnitude_found (h : AnswerOf p limits request answer) {e : Ent
       cases it <;> simp [val, item, measureVal] at hu'
       cases hi with
       | measure _ _ ho =>
-        rw [hu'.2.2, hpath] at ho
-        obtain ⟨w, f, d, h1, h2, h3, -, h4⟩ := ho
+        rw [hu'.2.2] at ho
+        obtain ⟨w, f, d, h1, h2, h3, -, h4⟩ := ho.by' hpath
         exact ⟨w, f, d, h1, h2, h3, h4⟩
     | list => simp [val] at hu'
   -- its definition gives the scale

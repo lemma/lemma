@@ -120,14 +120,20 @@ theorem keyAt_extend {p : Program} {frames : List Frame} {pl : Place} (more : Li
 
 /-! ## Values (7.13) -/
 
-/-- 7.13: the owner of a value of a measure type (3.3) is an instance of an owner of the family. -/
-def OwnerIs (p : Program) (frames : List Frame) (family : Usize) (owner : Option Usize) :
-    Owned → Prop
+/-- 7.13: the definition is an owner of the family of a measure type, and it declares every dynamic
+unit of the type. -/
+def Declares (p : Program) (m : MeasureType) (d : Usize) : Prop :=
+  IsOwner p m.family d ∧ ∀ u ∈ m.units.val, IsDeclared p m.family u d
+
+/-- 7.13: the owner of a value of a measure type (3.3) is an instance of an owner of the family that
+declares every dynamic unit of the type. -/
+def OwnerIs (p : Program) (frames : List Frame) (m : MeasureType) (owner : Option Usize) : Prop :=
+  match m.owned with
   | .None => owner = none
   | .By path => ∃ w f d, owner = some w ∧ frames[w.val]? = some f ∧
-      scopeAt p f = some (.Definition d) ∧ IsOwner p family d ∧ d ∈ path.definitions.val
+      scopeAt p f = some (.Definition d) ∧ Declares p m d ∧ d ∈ path.definitions.val
   | .Several => ∀ w, owner = some w → ∃ f d, frames[w.val]? = some f ∧
-      scopeAt p f = some (.Definition d) ∧ IsOwner p family d
+      scopeAt p f = some (.Definition d) ∧ Declares p m d
 
 /-- An end of a range as a value. -/
 def endItem : End → Item
@@ -156,7 +162,7 @@ inductive ItemIs (p : Program) (frames : List Frame) (inst : Nat) : Item → Bas
       scopeAt p frame = some (.Definition d) → frame.origin = .Row pl j → pl.frame.val = inst →
       ItemIs p frames inst (.Instance i) (.Row d)
   | measure {v T} : v.family = T.family → Exact v.magnitude →
-      OwnerIs p frames T.family v.owner T.owned → ItemIs p frames inst (.Measure v) (.Measure T)
+      OwnerIs p frames T v.owner → ItemIs p frames inst (.Measure v) (.Measure T)
   | text {t T} : baseKind T = some .Text → IsText t.val → ItemIs p frames inst (.Text t) T
   | date {d T} : baseKind T = some .Date → Calendar.ValidDate d → ItemIs p frames inst (.Date d) T
   | time {t T} : baseKind T = some .Time → Calendar.ValidTime t → ItemIs p frames inst (.Time t) T
@@ -174,9 +180,9 @@ inductive OwnedWithin : Owned → Owned → Prop
 /-- The values of a type, in any scope, are values of the other. -/
 inductive BaseWithin : Base → Base → Prop
   | fits {a b} : BaseFits a b → BaseWithin a b
-  | measure {a b} : a.family = b.family → OwnedWithin a.owned b.owned →
+  | measure {a b} : UnitsFit a b → OwnedWithin a.owned b.owned →
       BaseWithin (.Measure a) (.Measure b)
-  | range {a b} : a.family = b.family → OwnedWithin a.owned b.owned →
+  | range {a b} : UnitsFit a b → OwnedWithin a.owned b.owned →
       BaseWithin (.Range (.Measure a)) (.Range (.Measure b))
 
 /-- A place whose value is an element, of a type, of a list at a key. -/
@@ -265,28 +271,71 @@ theorem ownedWithin_trans {a b c : Owned} (h : OwnedWithin a b) (h' : OwnedWithi
   | by' hp' => cases h with
     | by' hp => exact .by' fun d hd => hp' d (hp d hd)
 
-theorem OwnerIs.within {p : Program} {frames : List Frame} {family : Usize} {o : Option Usize}
-    {a b : Owned} (h : OwnerIs p frames family o a) (hf : OwnedWithin a b) :
-    OwnerIs p frames family o b := by
-  cases hf with
-  | none => exact h
-  | by' hp =>
-    obtain ⟨w, f, d, h1, h2, h3, h4, h5⟩ := h
-    exact ⟨w, f, d, h1, h2, h3, h4, hp d h5⟩
-  | several =>
-    intro w hw
-    cases a with
-    | None => rw [show o = none from h] at hw; simp at hw
-    | By path =>
-      obtain ⟨w', f, d, h1, h2, h3, h4, -⟩ := h
-      rw [h1] at hw
-      obtain rfl := Option.some.inj hw
-      exact ⟨f, d, h2, h3, h4⟩
-    | Several => exact h w hw
+theorem Declares.fits {p : Program} {a b : MeasureType} {d : Usize} (h : Declares p a d)
+    (hu : UnitsFit a b) : Declares p b d :=
+  ⟨hu.1 ▸ h.1, fun u hm => hu.1 ▸ h.2 u (hu.2 u hm)⟩
 
-theorem OwnerIs.lift {p : Program} {frames : List Frame} {family : Usize} {o : Option Usize}
-    {a b : Owned} (h : OwnerIs p frames family o a) (hf : OwnedFits a b) :
-    OwnerIs p frames family o b := h.within (ownedFits_within hf)
+/-- A value without an owner is of every type whose values need none. -/
+theorem OwnerIs.unowned {p : Program} {frames : List Frame} {m : MeasureType}
+    (h : m.owned = .None ∨ m.owned = .Several) : OwnerIs p frames m none := by
+  unfold OwnerIs
+  rcases h with h | h <;> rw [h]
+  exact fun w hw => by simp at hw
+
+theorem OwnerIs.by' {p : Program} {frames : List Frame} {m : MeasureType} {o : Option Usize}
+    {path : Path} (h : OwnerIs p frames m o) (hp : m.owned = .By path) :
+    ∃ w f d, o = some w ∧ frames[w.val]? = some f ∧ scopeAt p f = some (.Definition d) ∧
+      Declares p m d ∧ d ∈ path.definitions.val := by
+  unfold OwnerIs at h
+  rw [hp] at h
+  exact h
+
+theorem OwnerIs.none {p : Program} {frames : List Frame} {m : MeasureType} {o : Option Usize}
+    (h : OwnerIs p frames m o) (hp : m.owned = .None) : o = none := by
+  unfold OwnerIs at h
+  rw [hp] at h
+  exact h
+
+/-- The owner of a value of any origin. -/
+theorem OwnerIs.declares {p : Program} {frames : List Frame} {m : MeasureType} {w : Usize}
+    (h : OwnerIs p frames m (some w)) : ∃ f d, frames[w.val]? = some f ∧
+      scopeAt p f = some (.Definition d) ∧ Declares p m d := by
+  cases hm : m.owned with
+  | None => exact absurd (h.none hm) (by simp)
+  | By path =>
+    obtain ⟨w', f, d, h1, h2, h3, h4, -⟩ := h.by' hm
+    obtain rfl := Option.some.inj h1
+    exact ⟨f, d, h2, h3, h4⟩
+  | Several =>
+    unfold OwnerIs at h
+    rw [hm] at h
+    exact h w rfl
+
+theorem OwnerIs.within {p : Program} {frames : List Frame} {o : Option Usize} {a b : MeasureType}
+    (h : OwnerIs p frames a o) (hu : UnitsFit a b) (hf : OwnedWithin a.owned b.owned) :
+    OwnerIs p frames b o := by
+  cases hb : b.owned with
+  | None =>
+    cases ha : a.owned <;> rw [ha, hb] at hf <;> cases hf
+    rw [h.none ha]
+    exact .unowned (.inl hb)
+  | By path =>
+    cases ha : a.owned <;> rw [ha, hb] at hf <;> cases hf
+    rename_i hp
+    obtain ⟨w, f, d, h1, h2, h3, h4, h5⟩ := h.by' ha
+    unfold OwnerIs
+    rw [hb]
+    exact ⟨w, f, d, h1, h2, h3, h4.fits hu, hp d h5⟩
+  | Several =>
+    unfold OwnerIs
+    rw [hb]
+    rintro w rfl
+    obtain ⟨f, d, h1, h2, h3⟩ := h.declares
+    exact ⟨f, d, h1, h2, h3.fits hu⟩
+
+theorem OwnerIs.lift {p : Program} {frames : List Frame} {o : Option Usize} {a b : MeasureType}
+    (h : OwnerIs p frames a o) (hf : MeasureFits a b) : OwnerIs p frames b o :=
+  h.within hf.1 (ownedFits_within hf.2)
 
 theorem endFits_trans {a b c : EndType} (h : EndFits a b) (h' : EndFits b c) : EndFits a c := by
   cases h with
@@ -333,20 +382,26 @@ theorem baseWithin_trans {a b c : Base} (h : BaseWithin a b) (h' : BaseWithin b 
   | fits h => cases h' with
     | fits h' => exact .fits (baseFits_trans h h')
     | measure hf' ho' => cases h with
-      | measure hm => exact .measure (hm.1.1.trans hf') (ownedWithin_trans (ownedFits_within hm.2) ho')
+      | measure hm =>
+        exact .measure (unitsFit_trans hm.1 hf')
+          (ownedWithin_trans (ownedFits_within hm.2) ho')
     | range hf' ho' => cases h with
       | range he => cases he with
         | measure hm =>
-          exact .range (hm.1.1.trans hf') (ownedWithin_trans (ownedFits_within hm.2) ho')
+          exact .range (unitsFit_trans hm.1 hf') (ownedWithin_trans (ownedFits_within hm.2) ho')
   | measure hf ho => cases h' with
     | fits h' => cases h' with
-      | measure hm => exact .measure (hf.trans hm.1.1) (ownedWithin_trans ho (ownedFits_within hm.2))
-    | measure hf' ho' => exact .measure (hf.trans hf') (ownedWithin_trans ho ho')
+      | measure hm =>
+        exact .measure (unitsFit_trans hf hm.1)
+          (ownedWithin_trans ho (ownedFits_within hm.2))
+    | measure hf' ho' => exact .measure (unitsFit_trans hf hf') (ownedWithin_trans ho ho')
   | range hf ho => cases h' with
     | fits h' => cases h' with
       | range he => cases he with
-        | measure hm => exact .range (hf.trans hm.1.1) (ownedWithin_trans ho (ownedFits_within hm.2))
-    | range hf' ho' => exact .range (hf.trans hf') (ownedWithin_trans ho ho')
+        | measure hm =>
+          exact .range (unitsFit_trans hf hm.1)
+            (ownedWithin_trans ho (ownedFits_within hm.2))
+    | range hf' ho' => exact .range (unitsFit_trans hf hf') (ownedWithin_trans ho ho')
 
 /-- A value of a type is one of a greater type, read elsewhere: in the same instance, or at a type
 without rows. -/
@@ -366,7 +421,7 @@ theorem ItemIs.lift {p : Program} {frames : List Frame} {i i' : Nat} {v : Item} 
       · exact .row hf hsc ho hp
     | rowInstance hm => exact .instance' hf hsc hm
   | measure hfam hr ho => cases hs with
-    | measure hm => exact .measure (hfam.trans hm.1.1) hr (hm.1.1 ▸ ho.lift hm.2)
+    | measure hm => exact .measure (hfam.trans hm.1.1) hr (ho.lift hm)
   | text hk ht => exact .text (baseKind_fits hs ▸ hk) ht
   | date hk hv => exact .date (baseKind_fits hs ▸ hk) hv
   | time hk hv => exact .time (baseKind_fits hs ▸ hk) hv
@@ -378,7 +433,7 @@ theorem ItemIs.lift {p : Program} {frames : List Frame} {i i' : Nat} {v : Item} 
 /-- An end of a range of measures is a measure. -/
 theorem ItemIs.end_measure {p : Program} {frames : List Frame} {i : Nat} {e : End}
     {m : MeasureType} (h : ItemIs p frames i (endItem e) (.Measure m)) : ∃ v, e = .Measure v ∧
-      v.family = m.family ∧ Exact v.magnitude ∧ OwnerIs p frames m.family v.owner m.owned := by
+      v.family = m.family ∧ Exact v.magnitude ∧ OwnerIs p frames m v.owner := by
   cases e with
   | Measure v => cases h with
     | measure h1 h2 h3 => exact ⟨v, rfl, h1, h2, h3⟩
@@ -403,7 +458,7 @@ theorem ItemIs.within {p : Program} {frames : List Frame} {i i' : Nat} {v : Item
     | text hk => simp [baseKind] at hk
     | date hk => simp [baseKind] at hk
     | time hk => simp [baseKind] at hk
-    | measure hfam hr hown => exact .measure (hfam.trans hf) hr (hf ▸ hown.within ho)
+    | measure hfam hr hown => exact .measure (hfam.trans hf.1) hr (hown.within hf ho)
   | range hf ho => cases h with
     | boolean hk => simp [baseKind] at hk
     | number hk => simp [baseKind] at hk
@@ -415,8 +470,8 @@ theorem ItemIs.within {p : Program} {frames : List Frame} {i i' : Nat} {v : Item
       obtain ⟨v, hv, e1, e2, e3⟩ := ItemIs.end_measure h1
       obtain ⟨w, hw, e4, e5, e6⟩ := ItemIs.end_measure h2
       refine .range ?_ ?_ hord
-      · rw [hv]; exact .measure (e1.trans hf) e2 (hf ▸ e3.within ho)
-      · rw [hw]; exact .measure (e4.trans hf) e5 (hf ▸ e6.within ho)
+      · rw [hv]; exact .measure (e1.trans hf.1) e2 (e3.within hf ho)
+      · rw [hw]; exact .measure (e4.trans hf.1) e5 (e6.within hf ho)
 
 theorem PlaceIs.within {p : Program} {frames : List Frame} {k k' : Key} {pl : Place} {T T' : Base}
     (h : PlaceIs p frames k pl T) (hk : ∀ x : Key, x.Below k → x.Below k') (hs : BaseWithin T T')
@@ -496,15 +551,17 @@ theorem get_extend {α : Type} {l : List α} {i : Nat} {a : α} (more : List α)
     (h : l[i]? = some a) : (l ++ more)[i]? = some a := by
   rw [List.getElem?_append_left (List.getElem?_eq_some_iff.mp h).1, h]
 
-theorem OwnerIs.extend {p : Program} {frames : List Frame} {family : Usize} {o : Option Usize}
-    {owned : Owned} (more : List Frame) (h : OwnerIs p frames family o owned) :
-    OwnerIs p (frames ++ more) family o owned := by
-  cases owned with
-  | None => exact h
+theorem OwnerIs.extend {p : Program} {frames : List Frame} {m : MeasureType} {o : Option Usize}
+    (more : List Frame) (h : OwnerIs p frames m o) : OwnerIs p (frames ++ more) m o := by
+  unfold OwnerIs at h ⊢
+  cases hm : m.owned with
+  | None => rw [hm] at h; exact h
   | By path =>
+    rw [hm] at h
     obtain ⟨w, f, d, h1, h2, h3⟩ := h
     exact ⟨w, f, d, h1, get_extend more h2, h3⟩
   | Several =>
+    rw [hm] at h
     intro w hw
     obtain ⟨f, d, h1, h2⟩ := h w hw
     exact ⟨f, d, get_extend more h1, h2⟩

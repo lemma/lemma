@@ -375,7 +375,7 @@ theorem owner_head {p : Program} {frames : List Frame} {key : Key} {o : Analysis
     ∀ w, instanceOf (reading o) = some w → ∃ inst d, frames[w.val]? = some inst ∧
       scopeAt p inst = some (.Definition d) ∧ d ∈ path.definitions.val ∧
       OwnedBy p frames w d ∧
-      ∀ family, IsOwner p family d → OwnerIs p frames family (some w) (.By path) := by
+      ∀ m : MeasureType, m.owned = .By path → Declares p m d → OwnerIs p frames m (some w) := by
   obtain ⟨⟨n', hn', hl, hb⟩, -⟩ := hs
   rw [hn] at hn'
   obtain rfl := Option.some.inj hn'
@@ -389,7 +389,10 @@ theorem owner_head {p : Program} {frames : List Frame} {key : Key} {o : Analysis
     refine ⟨by simp, fun w hw => ?_⟩
     obtain rfl := Option.some.inj hw
     exact ⟨inst, d, hf, hsc, hd, ⟨inst, .Definition d, hf, hsc, rfl⟩,
-      fun _ ho => ⟨i, inst, d, rfl, hf, hsc, ho, hd⟩⟩
+      fun m hm ho => by
+      unfold OwnerIs
+      rw [hm]
+      exact ⟨i, inst, d, rfl, hf, hsc, ho, hd⟩⟩
 
 /-- The rule of a place ends in the veto of what it reads first. -/
 theorem copied_head_spec (h : At plan request owners pending t place frame node scope) {u : Usize}

@@ -1,3 +1,0 @@
-large: menu.2
-└─ menu -> where size > 1
-   └─ drink: latte, size: 2

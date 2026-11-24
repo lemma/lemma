@@ -3,6 +3,7 @@ import Proofs.Approximations
 import Proofs.CalendarMonths
 import Proofs.Irrational
 import Proofs.Theorems
+import Proofs.Written
 
 /-! The assumptions of the theorems: Lean's own axioms only. First those of the propositions of
 `Specification`, then those of the arithmetic, the calendar and the approximate functions by
@@ -91,3 +92,5 @@ open Lemma
 #print axioms Proofs.Approximate.acos_spec
 #print axioms Proofs.Approximate.atan_spec
 #print axioms Proofs.Approximate.power_spec
+#print axioms Proofs.eval_means
+#print axioms Meaning.Evaluates.unique

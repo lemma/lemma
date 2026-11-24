@@ -1,5 +1,0 @@
-selected_price: 3.5 eur
-└─ (menu -> find ordered).price
-   └─ menu -> find ordered
-      ├─ ordered: latte
-      └─ drink: latte, price: 3.5 eur

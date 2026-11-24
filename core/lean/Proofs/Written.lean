@@ -15,11 +15,12 @@ open evaluation.values evaluation.answer ir.program evaluation.request planning 
 section Combinators
 
 variable {κ : Place → Meaning.Key} {D : Meaning.Definition} {σ : Meaning.Request} {α : Analyses}
+  {ρ : List Meaning.Value}
 
-/-- The place has the outcome of the term. -/
-def Means (κ : Place → Meaning.Key) (D : Meaning.Definition) (σ : Meaning.Request) (α : Analyses)
-    (q : Place) (t : Meaning.Term) : Prop :=
-  ∃ o, WrittenOut κ (α q).outcome o ∧ Meaning.Evaluates D σ t o
+/-- The place has the outcome of the term, where the variables have these values. -/
+def Means (κ : Place → Meaning.Key) (D : Meaning.Definition) (σ : Meaning.Request)
+    (ρ : List Meaning.Value) (α : Analyses) (q : Place) (t : Meaning.Term) : Prop :=
+  ∃ o, WrittenOut κ (α q).outcome o ∧ Meaning.Evaluates D σ ρ t o
 
 /-- A written veto with a reason other than `missing` is one. -/
 theorem written_hard {r : Why} {o : Meaning.Outcome} (h : WrittenOut κ (.veto r) o)
@@ -38,53 +39,79 @@ theorem hard_none {a : Reading} (h : a.hard = none) :
   · next K hK => exact .inr ⟨K, hK⟩
   · simp at h
 
-open Classical in
+/-- What is demanded in turn, up to the first veto that is not for missing data. -/
+structure IsWalk {T : Type} (E : T → Meaning.Outcome → Prop)
+    (W : List T → List Meaning.Outcome → Prop) : Prop where
+  done : W [] []
+  hard : ∀ {t ts r}, E t (.veto r) → r.Hard → W (t :: ts) [.veto r]
+  goes : ∀ {t ts v os}, E t (.value v) → W ts os → W (t :: ts) (.value v :: os)
+  lacks : ∀ {t ts K os}, E t (.veto (.missing K)) → W ts os → W (t :: ts) (.veto (.missing K) :: os)
+
+theorem walks_walk : IsWalk (Meaning.Evaluates D σ ρ) (Meaning.Walks D σ ρ) :=
+  ⟨.done, .hard, .goes, .lacks⟩
+
+/-- What is after readings that are not hard is demanded. -/
+theorem demanded_after : ∀ {rs : List Reading} {i : Nat}, i < rs.length →
+    (∀ a ∈ rs.take i, a.hard = none) →
+    (demandUntil Reading.Hard (readUntil Reading.Definitive rs))[i]? = some true
+  | [], _, h, _ => by simp at h
+  | a :: rs, 0, _, _ => by
+    simp only [readUntil]
+    split_ifs <;> simp [demandUntil]
+  | a :: rs, i + 1, h, hs => by
+    have ha : a.hard = none := hs a (by simp)
+    have hd : ¬ Reading.Definitive a := fun hd => hd.2 ha
+    have hn : ¬ Reading.Hard a := fun hn => hn ha
+    simp only [readUntil, ite_eq_right hd, demandUntil, ite_eq_right hn, List.getElem?_cons_succ]
+    exact demanded_after (by simpa using h) fun b hb => hs b (by simp [hb])
+
+theorem demanded_read {ps : List Place} {rs : List Reading} (hl : ps.length = rs.length) {i : Nat}
+    {q : Place} (hq : ps[i]? = some q) (hs : ∀ a ∈ rs.take i, a.hard = none) :
+    (q, true) ∈ ps.zip (demandUntil Reading.Hard (readUntil Reading.Definitive rs)) := by
+  have hi := (List.getElem?_eq_some_iff.mp hq).1
+  exact List.mem_of_getElem? (List.getElem?_zip_eq_some.mpr ⟨hq, demanded_after (by omega) hs⟩)
+
 /-- 7.4: what a strict operator demands. -/
-theorem walk_means : ∀ {ps : List Place} {ts : List Meaning.Term}, ps.length = ts.length →
-    (∀ (i : Nat) q t, ps[i]? = some q → ts[i]? = some t → (q, true) ∈ primitiveReads α ps →
-      Means κ D σ α q t) →
-    ∃ os, Meaning.Walks D σ ts os ∧
-      ((∃ r r', ((readUntil Reading.Definitive (ps.map α)).filterMap Reading.hard).head? = some r ∧
+theorem walk_means {T : Type} {E : T → Meaning.Outcome → Prop}
+    {W : List T → List Meaning.Outcome → Prop} (hW : IsWalk E W) :
+    ∀ {rs : List Reading} {ts : List T}, rs.length = ts.length →
+    (∀ (i : Nat) a t, rs[i]? = some a → ts[i]? = some t → (∀ b ∈ rs.take i, b.hard = none) →
+      ∃ o, WrittenOut κ a.outcome o ∧ E t o) →
+    ∃ os, W ts os ∧
+      ((∃ r r', ((readUntil Reading.Definitive rs).filterMap Reading.hard).head? = some r ∧
         os.getLast? = some (.veto r') ∧ r'.Hard ∧ WrittenOut κ (.veto r) (.veto r')) ∨
-      ((∀ a ∈ readUntil Reading.Definitive (ps.map α), a.hard = none) ∧
-        List.Forall₂ (fun q o => WrittenOut κ (α q).outcome o) ps os))
-  | [], [], _, _ => ⟨[], .done, .inr ⟨by simp [readUntil], .nil⟩⟩
+      ((∀ a ∈ readUntil Reading.Definitive rs, a.hard = none) ∧
+        List.Forall₂ (fun a o => WrittenOut κ a.outcome o) rs os))
+  | [], [], _, _ => ⟨[], hW.done, .inr ⟨by simp [readUntil], .nil⟩⟩
   | [], _ :: _, h, _ => by simp at h
   | _ :: _, [], h, _ => by simp at h
-  | q :: ps, t :: ts, hl, h => by
-    have hreads : primitiveReads α (q :: ps) = (q, true) ::
-        (if Reading.Definitive (α q) then [] else if Reading.Hard (α q) then
-          ps.zip ((readUntil Reading.Definitive (ps.map α)).map fun _ => false)
-          else primitiveReads α ps) := by
-      simp only [primitiveReads, walkReads, List.map_cons, readUntil]
-      split_ifs <;> simp [demandUntil, *]
-    obtain ⟨o, ho, he⟩ := h 0 q t rfl rfl (by rw [hreads]; simp)
-    cases hhard : (α q).hard with
+  | a :: rs, t :: ts, hl, h => by
+    obtain ⟨o, ho, he⟩ := h 0 a t rfl rfl (by simp)
+    cases hhard : a.hard with
     | some r =>
       obtain ⟨hr, hh⟩ := Provenance.hard_eq.mp hhard
       rw [hr] at ho
       obtain ⟨r', rfl, hh'⟩ := written_hard ho hh
-      refine ⟨[.veto r'], .hard he hh', .inl ⟨r, r', ?_, by simp, hh', ho⟩⟩
-      simp only [List.map_cons, readUntil]
+      refine ⟨[.veto r'], hW.hard he hh', .inl ⟨r, r', ?_, by simp, hh', ho⟩⟩
+      simp only [readUntil]
       split_ifs <;> simp [hhard]
     | none =>
-      have hd : ¬ Reading.Definitive (α q) := fun hd => hd.2 hhard
-      have hnh : ¬ Reading.Hard (α q) := fun hn => hn hhard
-      rw [ite_eq_right hd, ite_eq_right hnh] at hreads
-      obtain ⟨os, hw, hos⟩ := walk_means (ps := ps) (ts := ts) (by simpa using hl)
-        fun i q' t' hq ht hm => h (i + 1) q' t' (by simpa using hq) (by simpa using ht)
-          (by rw [hreads]; exact List.mem_cons_of_mem _ hm)
-      have hru : readUntil Reading.Definitive ((q :: ps).map α) =
-          α q :: readUntil Reading.Definitive (ps.map α) := by
-        simp only [List.map_cons, readUntil, ite_eq_right hd]
-      have hw' : Meaning.Walks D σ (t :: ts) (o :: os) := by
+      have hd : ¬ Reading.Definitive a := fun hd => hd.2 hhard
+      obtain ⟨os, hw, hos⟩ := walk_means hW (rs := rs) (ts := ts) (by simpa using hl)
+        fun i b t' hb ht hs => h (i + 1) b t' (by simpa using hb) (by simpa using ht) fun c hc => by
+          rcases List.mem_cons.mp (by simpa using hc : c ∈ a :: rs.take i) with rfl | hc
+          · exact hhard
+          · exact hs c hc
+      have hru : readUntil Reading.Definitive (a :: rs) = a :: readUntil Reading.Definitive rs := by
+        simp only [readUntil, ite_eq_right hd]
+      have hw' : W (t :: ts) (o :: os) := by
         rcases hard_none hhard with ⟨v, hv⟩ | ⟨K, hK⟩
         · rw [hv] at ho
           cases ho with
-          | value _ => exact .goes he hw
+          | value _ => exact hW.goes he hw
         · rw [hK] at ho
           cases ho with
-          | missing => exact .lacks he hw
+          | missing => exact hW.lacks he hw
       refine ⟨o :: os, hw', ?_⟩
       rw [hru]
       rcases hos with ⟨r, r', h1, h2, h3, h4⟩ | ⟨h1, h2⟩
@@ -92,93 +119,77 @@ theorem walk_means : ∀ {ps : List Place} {ts : List Meaning.Term}, ps.length =
         · rw [List.filterMap_cons_none hhard]; exact h1
         · rw [List.getLast?_cons, h2]; rfl
       · refine .inr ⟨?_, .cons ho h2⟩
-        intro a ha
-        rcases List.mem_cons.mp ha with rfl | ha
+        intro b hb
+        rcases List.mem_cons.mp hb with rfl | hb
         · exact hhard
-        · exact h1 a ha
+        · exact h1 b hb
 
 /-- 7.4: a strict operator, with a function that is written. -/
-theorem strict_means {ps : List Place} {ts : List Meaning.Term} (hl : ps.length = ts.length)
-    (h : ∀ (i : Nat) q t, ps[i]? = some q → ts[i]? = some t → (q, true) ∈ primitiveReads α ps →
-      Means κ D σ α q t)
+theorem strict_means {T : Type} {E : T → Meaning.Outcome → Prop}
+    {W : List T → List Meaning.Outcome → Prop} (hW : IsWalk E W) {rs : List Reading} {ts : List T}
+    (hl : rs.length = ts.length)
+    (h : ∀ (i : Nat) a t, rs[i]? = some a → ts[i]? = some t →
+      (∀ b ∈ rs.take i, b.hard = none) → ∃ o, WrittenOut κ a.outcome o ∧ E t o)
     {f : List Val → Out} {g : List Meaning.Value → Option Meaning.Outcome}
-    (hf : ∀ vs ws, List.Forall₂ WrittenValue vs ws → (strict (ps.map α) f).outcome = f vs →
+    (hf : ∀ vs ws, List.Forall₂ WrittenValue vs ws → (strict rs f).outcome = f vs →
       ∃ o, g ws = some o ∧ WrittenOut κ (f vs) o) :
-    ∃ os o, Meaning.Walks D σ ts os ∧ Meaning.Strict g os o ∧
-      WrittenOut κ (strict (ps.map α) f).outcome o := by
-  obtain ⟨os, hw, hos⟩ := walk_means hl h
-  have hout : (strict (ps.map α) f).outcome =
-      strictOut (readUntil Reading.Definitive (ps.map α)) f := by simp [strict]
+    ∃ os o, W ts os ∧ Meaning.Strict g os o ∧ WrittenOut κ (strict rs f).outcome o := by
+  obtain ⟨os, hw, hos⟩ := walk_means hW hl h
+  have hout : (strict rs f).outcome =
+      strictOut (readUntil Reading.Definitive rs) f := by simp [strict]
   rcases hos with ⟨r, r', h1, h2, h3, h4⟩ | ⟨h1, h2⟩
   · refine ⟨os, .veto r', hw, .stop h2 h3, ?_⟩
     rw [hout, strictOut, h1]
     exact h4
-  · have hru := Provenance.readUntil_eq (stops := Reading.Definitive) (l := ps.map α)
+  · have hru := Provenance.readUntil_eq (stops := Reading.Definitive) (l := rs)
       fun a ha hd => hd.2 (h1 a ha)
     rw [hru] at h1 hout
-    have hnone : (ps.map α).filterMap Reading.hard = [] := by
+    have hnone : rs.filterMap Reading.hard = [] := by
       rw [List.filterMap_eq_nil_iff]; exact h1
-    have hmem : ∀ o ∈ os, ∃ q ∈ ps, WrittenOut κ (α q).outcome o :=
-      fun o ho => by
-        obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp ho
-        have hi' := (List.getElem?_eq_some_iff.mp hi).1
-        have hlen := h2.length_eq
-        obtain ⟨q, hq⟩ : ∃ q, ps[i]? = some q := ⟨_, List.getElem?_eq_getElem (by omega)⟩
-        have := List.forall₂_iff_get.mp h2
-        have hr := this.2 i (by omega) hi'
-        simp only [List.get_eq_getElem] at hr
-        rw [List.getElem?_eq_some_iff] at hi hq
-        obtain ⟨_, rfl⟩ := hi
-        obtain ⟨_, rfl⟩ := hq
-        exact ⟨_, List.getElem_mem _, hr⟩
-    have hback : ∀ q ∈ ps, ∃ o ∈ os, WrittenOut κ (α q).outcome o :=
-      fun q hq => by
-        obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hq
-        have hlen := h2.length_eq
-        have hr := (List.forall₂_iff_get.mp h2).2 i hi (by omega)
-        simp only [List.get_eq_getElem] at hr
-        exact ⟨_, List.getElem_mem _, hr⟩
-    have hsoft : ∀ q ∈ ps, (∃ v, (α q).outcome = .value v) ∨
-        ∃ K, (α q).outcome = .veto (.missing K) :=
-      fun q hq => hard_none (h1 _ (List.mem_map_of_mem hq))
-    by_cases hm : ∃ a ∈ ps.map α, a.isMissing
-    · have hso : (strict (ps.map α) f).outcome =
-          .veto (.missing (union ((ps.map α).map Reading.missing))) := by
+    have hlen := h2.length_eq
+    have hget := (List.forall₂_iff_get.mp h2).2
+    have hmem : ∀ o ∈ os, ∃ a ∈ rs, WrittenOut κ a.outcome o := fun o ho => by
+      obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem ho
+      exact ⟨_, List.getElem_mem _, hget i (by omega) hi⟩
+    have hback : ∀ a ∈ rs, ∃ o ∈ os, WrittenOut κ a.outcome o := fun a ha => by
+      obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem ha
+      exact ⟨_, List.getElem_mem _, hget i hi (by omega)⟩
+    have hsoft : ∀ a ∈ rs, (∃ v, a.outcome = .value v) ∨ ∃ K, a.outcome = .veto (.missing K) :=
+      fun a ha => hard_none (h1 _ ha)
+    by_cases hm : ∃ a ∈ rs, a.isMissing
+    · have hso : (strict rs f).outcome = .veto (.missing (union (rs.map Reading.missing))) := by
         rw [hout, strictOut, hnone]
         simp only [List.head?_nil]
         rw [ite_eq_left hm]
       refine ⟨os, _, hw, .missing ?_ ?_, ?_⟩
       · intro r hr hh
-        obtain ⟨q, hq, hwo⟩ := hmem _ hr
-        rcases hsoft q hq with ⟨v, hv⟩ | ⟨K, hK⟩
+        obtain ⟨a, ha, hwo⟩ := hmem _ hr
+        rcases hsoft a ha with ⟨v, hv⟩ | ⟨K, hK⟩
         · rw [hv] at hwo; cases hwo
         · rw [hK] at hwo; cases hwo; exact hh
       · obtain ⟨a, ha, K, hK⟩ := hm
-        obtain ⟨q, hq, rfl⟩ := List.mem_map.mp ha
-        obtain ⟨o, ho, hwo⟩ := hback q hq
+        obtain ⟨o, ho, hwo⟩ := hback a ha
         rw [hK] at hwo
         cases hwo
         exact ⟨_, ho⟩
       · rw [hso]
         have hset : {k | ∃ K, Meaning.Outcome.veto (.missing K) ∈ os ∧ k ∈ K} =
-            κ '' union ((ps.map α).map Reading.missing) := by
+            κ '' union (rs.map Reading.missing) := by
           ext k
           constructor
           · rintro ⟨K, hK, hk⟩
-            obtain ⟨q, hq, hwo⟩ := hmem _ hK
-            rcases hsoft q hq with ⟨v, hv⟩ | ⟨K', hK'⟩
+            obtain ⟨a, ha, hwo⟩ := hmem _ hK
+            rcases hsoft a ha with ⟨v, hv⟩ | ⟨K', hK'⟩
             · rw [hv] at hwo; cases hwo
             · rw [hK'] at hwo
               cases hwo
               obtain ⟨p, hp, rfl⟩ := hk
-              refine ⟨p, ⟨(α q).missing, ?_, ?_⟩, rfl⟩
-              · exact List.mem_map_of_mem (List.mem_map_of_mem hq)
-              · simp [Reading.missing, hK', hp]
+              refine ⟨p, ⟨a.missing, List.mem_map_of_mem ha, ?_⟩, rfl⟩
+              simp [Reading.missing, hK', hp]
           · rintro ⟨p, ⟨s, hs, hp⟩, rfl⟩
             obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hs
-            obtain ⟨q, hq, rfl⟩ := List.mem_map.mp ha
-            obtain ⟨o, ho, hwo⟩ := hback q hq
-            rcases hsoft q hq with ⟨v, hv⟩ | ⟨K, hK⟩
+            obtain ⟨o, ho, hwo⟩ := hback a ha
+            rcases hsoft a ha with ⟨v, hv⟩ | ⟨K, hK⟩
             · simp [Reading.missing, hv] at hp
             · rw [hK] at hwo
               cases hwo
@@ -186,13 +197,13 @@ theorem strict_means {ps : List Place} {ts : List Meaning.Term} (hl : ps.length 
               exact ⟨_, ho, p, hp, rfl⟩
         rw [hset]
         exact .missing
-    · have hval : ∀ q ∈ ps, ∃ v, (α q).outcome = .value v := fun q hq =>
-        (hsoft q hq).resolve_right fun ⟨K, hK⟩ => hm ⟨α q, List.mem_map_of_mem hq, K, hK⟩
-      have key : ∀ {qs : List Place} {os : List Meaning.Outcome},
-          List.Forall₂ (fun q o => WrittenOut κ (α q).outcome o) qs os →
-          (∀ q ∈ qs, ∃ v, (α q).outcome = .value v) →
+    · have hval : ∀ a ∈ rs, ∃ v, a.outcome = .value v := fun a ha =>
+        (hsoft a ha).resolve_right fun ⟨K, hK⟩ => hm ⟨a, ha, K, hK⟩
+      have key : ∀ {qs : List Reading} {os : List Meaning.Outcome},
+          List.Forall₂ (fun a o => WrittenOut κ a.outcome o) qs os →
+          (∀ a ∈ qs, ∃ v, a.outcome = .value v) →
           ∃ ws, os = ws.map Meaning.Outcome.value ∧
-            List.Forall₂ WrittenValue ((qs.map α).filterMap Reading.value?) ws := by
+            List.Forall₂ WrittenValue (qs.filterMap Reading.value?) ws := by
         intro qs os hf
         induction hf with
         | nil => exact fun _ => ⟨[], rfl, .nil⟩
@@ -204,26 +215,60 @@ theorem strict_means {ps : List Place} {ts : List Meaning.Term} (hl : ps.length 
           cases hq with
           | @value _ w hw =>
             refine ⟨w :: ws, rfl, ?_⟩
-            have hv' : (α q).value? = some v := by unfold Reading.value?; rw [hv]
-            rw [List.map_cons, List.filterMap_cons_some hv']
+            have hv' : q.value? = some v := by unfold Reading.value?; rw [hv]
+            rw [List.filterMap_cons_some hv']
             exact .cons hw hws
       obtain ⟨ws, rfl, hws⟩ := key h2 hval
-      have hso : (strict (ps.map α) f).outcome = f ((ps.map α).filterMap Reading.value?) := by
+      have hso : (strict rs f).outcome = f (rs.filterMap Reading.value?) := by
         rw [hout, strictOut, hnone]
         simp only [List.head?_nil]
         rw [ite_eq_right hm]
       obtain ⟨o, ho, hwo⟩ := hf _ ws hws hso
       exact ⟨ws.map Meaning.Outcome.value, o, hw, .value ho, by rw [hso]; exact hwo⟩
 
+/-- 7.8: the check of a predicate. -/
+theorem check_means {why : Why} {refusal : Nat → Meaning.Reason} {m : Nat} {a : Reading}
+    {o : Meaning.Outcome} (hr : WrittenOut κ (.veto why) (.veto (refusal m)))
+    (ho : WrittenOut κ a.outcome o) :
+    WrittenOut κ (Specification.check why a).outcome (Meaning.check refusal m o) := by
+  unfold Specification.check
+  split_ifs with hf
+  · rw [hf] at ho
+    cases ho with
+    | value hw =>
+      cases hw
+      exact hr
+  · generalize ha : a.outcome = out at ho
+    cases ho with
+    | value hw =>
+      cases hw with
+      | @boolean b =>
+        cases b with
+        | false => exact absurd ha hf
+        | true => exact .value .boolean
+      | number => exact .value .number
+    | missing => exact .missing
+    | computation hc => exact .computation hc
+    | invalidData => exact .invalidData
+    | user => exact .user
+
+/-- 7.8: the checks of a value. -/
+theorem checks_walk {f : Nat → Meaning.Reason} {v : Meaning.Value} :
+    IsWalk (fun (c : Meaning.Predicate) o =>
+      ∃ o', Meaning.Evaluates D σ [v] c.condition o' ∧ o = Meaning.check f c.message o')
+      (Meaning.Checks D σ f v) :=
+  ⟨.all, fun ⟨_, h, he⟩ hh => .fails h he.symm hh, fun ⟨_, h, he⟩ hw => .holds h he.symm hw,
+    fun ⟨_, h, he⟩ hw => .waits h he.symm hw⟩
+
 open Classical in
 /-- 7.5: what `and` or `or` demands. -/
 theorem join_means {β : Bool} : ∀ {ps : List Place} {ts : List Meaning.Term},
     ps.length = ts.length →
     (∀ (i : Nat) q t, ps[i]? = some q → ts[i]? = some t → (q, true) ∈ junctionReads α β ps →
-      Means κ D σ α q t) →
+      Means κ D σ ρ α q t) →
     (∀ q ∈ ps, (q, true) ∈ junctionReads α β ps → ∀ v, (α q).outcome = .value v →
       ∃ b, v = .boolean b) →
-    ∃ os, Meaning.Joins D σ β ts os ∧
+    ∃ os, Meaning.Joins D σ ρ β ts os ∧
       (((∃ a ∈ readUntil (Reading.Decides β) (ps.map α), a.Absorbs β) ∧
         .value (.boolean β) ∈ os) ∨
       ((∀ a ∈ readUntil (Reading.Decides β) (ps.map α), ¬ a.Absorbs β) ∧
@@ -264,7 +309,7 @@ theorem join_means {β : Bool} : ∀ {ps : List Place} {ts : List Meaning.Term},
         obtain ⟨b, rfl⟩ := hb q (by simp) (by rw [hreads]; simp) v hv
         have : b ≠ β := fun hbβ => hab (by unfold Reading.Absorbs; rw [hv, hbβ])
         cases b <;> cases β <;> simp_all
-      have hj' : Meaning.Joins D σ β (t :: ts) (o :: os) := by
+      have hj' : Meaning.Joins D σ ρ β (t :: ts) (o :: os) := by
         cases hq : (α q).outcome with
         | value v =>
           rw [hq] at ho
@@ -326,11 +371,11 @@ theorem unabsorbed {β : Bool} : ∀ {ps : List Place} {os : List Meaning.Outcom
 theorem junction_means {β : Bool} {ps : List Place} {ts : List Meaning.Term}
     (hl : ps.length = ts.length)
     (h : ∀ (i : Nat) q t, ps[i]? = some q → ts[i]? = some t → (q, true) ∈ junctionReads α β ps →
-      Means κ D σ α q t)
+      Means κ D σ ρ α q t)
     (hb : ∀ q ∈ ps, (q, true) ∈ junctionReads α β ps → ∀ v, (α q).outcome = .value v →
       ∃ b, v = .boolean b) :
     ∃ o, WrittenOut κ (junctionOf α β ps).outcome o ∧
-      Meaning.Evaluates D σ (.junction β ts) o := by
+      Meaning.Evaluates D σ ρ (.junction β ts) o := by
   obtain ⟨os, hj, hos⟩ := join_means hl h hb
   simp only [junctionOf, junction]
   rcases hos with ⟨⟨a, ha, haa⟩, hm⟩ | ⟨h1, h2⟩
@@ -373,11 +418,11 @@ theorem choose_means {d : Place} {td : Meaning.Term} :
     ∀ {cs : List (Place × Place)} {ts : List (Meaning.Term × Meaning.Term)},
     cs.length = ts.length →
     (∀ (i : Nat) c t, cs[i]? = some c → ts[i]? = some t →
-      ((c.1, true) ∈ chooseReads α cs (some d) true → Means κ D σ α c.1 t.1 ∧
+      ((c.1, true) ∈ chooseReads α cs (some d) true → Means κ D σ ρ α c.1 t.1 ∧
         ∀ v, (α c.1).outcome = .value v → ∃ b, v = .boolean b) ∧
-      ((c.2, true) ∈ chooseReads α cs (some d) true → Means κ D σ α c.2 t.2)) →
-    ((d, true) ∈ chooseReads α cs (some d) true → Means κ D σ α d td) →
-    ∃ o, WrittenOut κ (choose α cs (some d)).outcome o ∧ Meaning.Chooses D σ ts td o
+      ((c.2, true) ∈ chooseReads α cs (some d) true → Means κ D σ ρ α c.2 t.2)) →
+    ((d, true) ∈ chooseReads α cs (some d) true → Means κ D σ ρ α d td) →
+    ∃ o, WrittenOut κ (choose α cs (some d)).outcome o ∧ Meaning.Chooses D σ ρ ts td o
   | [], [], _, _, hd => by
     obtain ⟨o, ho, he⟩ := hd (by simp [chooseReads, endingReads])
     exact ⟨o, by simpa [choose, ending] using ho, .otherwise he⟩
@@ -537,18 +582,28 @@ theorem written_result (hD : WrittenDefinition p d D) {r : Nat} {o : Outlet}
   simp only [List.get_eq_getElem, he] at this
   exact ⟨_, List.getElem?_eq_getElem (by omega), this.2⟩
 
+/-- The frame is of the root instance, and its variables have these values. -/
+structure InRoot (p : Program) (frames : List Frame) (d : Definition) (φ : Usize)
+    (ρ : List Meaning.Value) (frame : Frame) : Prop where
+  at' : frames[φ.val]? = some frame
+  inst : frame.instance = 2#usize
+  values : List.Forall₂ (fun b v => ∃ w, bound b = .ready w ∧ WrittenValue w v)
+    frame.variables.val ρ
+  own : φ = 2#usize ∨ ∃ d x, p.scopes.val[frame.scope.val]? = some (.Predicate d x)
+
 /-- The root instance frame. -/
 theorem root_frame (h : AnswerOf p limits request answer)
     (hd : p.definitions.val[p.root.val]? = some d) : ∃ frame,
     answer.frames.val[(2#usize : Usize).val]? = some frame ∧ frame.instance = 2#usize ∧
     frame.origin = .Root ∧ frame.part = some 1#usize ∧
-    definitionAt p answer.frames.val 2#usize = some d := by
-  obtain ⟨definition, k, f, g, h1, -, -, h4, -, h6, -, h8, -, h10, -, h12, -⟩ :=
+    definitionAt p answer.frames.val 2#usize = some d ∧
+    InRoot p answer.frames.val d 2#usize [] frame := by
+  obtain ⟨definition, k, f, g, h1, -, -, h4, -, h6, -, h8, -, h10, -, h12, -, -, -, h16⟩ :=
     h.isAnswer.root.instance'.exists'
   rw [hd] at h1
   obtain rfl := Option.some.inj h1
   obtain ⟨⟨hs, -⟩, -⟩ := premises_definition h.premises hd
-  refine ⟨g, h4, h8, h10, h12, definitionAt_of h4 ?_ hd⟩
+  refine ⟨g, h4, h8, h10, h12, definitionAt_of h4 ?_ hd, h4, h8, by rw [h16]; exact .nil, .inl rfl⟩
   unfold scopeAt
   rw [h6]
   exact hs
@@ -571,34 +626,48 @@ theorem given_means (h : AnswerOf p limits request answer)
   rw [← hpl, Provenance.analysisAt_entry h.isAnswer.once he]
   exact hrule
 
+/-- What a read of a parameter gives does not depend on the variables. -/
+theorem parameter_anywhere {ρ ρ' : List Meaning.Value} {x : Nat} {o : Meaning.Outcome}
+    (h : Meaning.Evaluates D σ ρ (.parameter x) o) : Meaning.Evaluates D σ ρ' (.parameter x) o := by
+  cases h with
+  | given h1 h2 h3 h4 => exact .given h1 h2 h3 h4
+  | default h1 h2 h3 h4 h5 h6 => exact .default h1 h2 h3 h4 h5 h6
+  | noDefault h1 h2 h3 h4 => exact .noDefault h1 h2 h3 h4
+  | missing h1 h2 h3 => exact .missing h1 h2 h3
+
 /-- Every entry of the root instance, of a term that is written, has the outcome of that term. -/
 theorem entry_means (h : AnswerOf p limits request answer)
     (hd : p.definitions.val[p.root.val]? = some d) (hD : WrittenDefinition p d D)
     (hσ : WrittenRequest request d σ) (hκ : ParameterKeys d κ) :
-    ∀ (i : Nat) (e : Entry), answer.entries.val[i]? = some e → e.place.frame = 2#usize →
+    ∀ (i : Nat) (e : Entry), answer.entries.val[i]? = some e →
+      ∀ ρ φ, InRoot p answer.frames.val d e.place.frame ρ φ →
       ∀ t, WrittenTerm p d.parameters.val.length e.place.term t →
-        Means κ D σ (analysisAt answer.entries.val) e.place t := by
-  obtain ⟨frame, hframe, hinst, horigin, hpart, hdef⟩ := root_frame h hd
+        Means κ D σ ρ (analysisAt answer.entries.val) e.place t := by
+  obtain ⟨frame, hframe, hinst, horigin, hpart, hdef, hroot⟩ := root_frame h hd
   intro i
   induction i using Nat.strong_induction_on with
   | _ i ih =>
-    intro e he hfr t ht
+    intro e he ρ φ hφ t ht
     have hmem := List.mem_of_getElem? he
-    obtain ⟨node, frame', hn, hf', -, reads, hreads, hrule⟩ := h.isAnswer.ruled e hmem
+    obtain ⟨node, frame', hn, hf', hscope, reads, hreads, hrule⟩ := h.isAnswer.ruled e hmem
     rw [← Provenance.analysisAt_entry h.isAnswer.once hmem] at hrule
-    rw [hfr, hframe] at hf'
+    rw [hφ.at'] at hf'
     obtain rfl := Option.some.inj hf'
-    -- what is read with demand, in the root instance, means what it is written for
-    have hread : ∀ (a : Usize) (t : Meaning.Term), ((⟨2#usize, a⟩ : Place), true) ∈ reads →
+    -- what is read with demand means what it is written for
+    have hanywhere : ∀ (f : Usize) ρ' φ', InRoot p answer.frames.val d f ρ' φ' →
+        ∀ (a : Usize) (t : Meaning.Term), ((⟨f, a⟩ : Place), true) ∈ reads →
         WrittenTerm p d.parameters.val.length a t →
-        Means κ D σ (analysisAt answer.entries.val) ⟨2#usize, a⟩ t := by
-      intro a t hq hw
+        Means κ D σ ρ' (analysisAt answer.entries.val) ⟨f, a⟩ t := by
+      intro f ρ' φ' hφ' a t hq hw
       obtain ⟨j, e', hj, he', hp⟩ := demanded_entry h.isAnswer he hreads hq
-      have := ih j hj e' he' (by rw [hp]) t (by rw [hp]; exact hw)
+      have := ih j hj e' he' ρ' φ' (by rw [hp]; exact hφ') t (by rw [hp]; exact hw)
       rwa [hp] at this
-    have hbool : ∀ (a : Usize), ((⟨2#usize, a⟩ : Place), true) ∈ reads →
+    have hread := hanywhere e.place.frame ρ φ hφ
+    have hreadRoot := hanywhere 2#usize [] frame hroot
+    have hbool : ∀ (a : Usize), ((⟨e.place.frame, a⟩ : Place), true) ∈ reads →
         HasKind p a .Boolean → ∀ v,
-        (analysisAt answer.entries.val ⟨2#usize, a⟩).outcome = .value v → ∃ b, v = .boolean b := by
+        (analysisAt answer.entries.val ⟨e.place.frame, a⟩).outcome = .value v →
+        ∃ b, v = .boolean b := by
       intro a hq hk v hv
       obtain ⟨j, e', -, he', hp⟩ := demanded_entry h.isAnswer he hreads hq
       refine boolean_value h (List.mem_of_getElem? he') (by rw [hp]; exact hk) ?_
@@ -633,7 +702,6 @@ theorem entry_means (h : AnswerOf p limits request answer)
       obtain rfl := Option.some.inj hn'
       rw [hterm] at hrule
       obtain ⟨ha, hr⟩ := hrule
-      rw [hfr] at ha hr
       obtain ⟨o, ho, hev⟩ := hread _ _ (by rw [hr]; simp) hw
       rw [Means, ha]
       simp only [probe]
@@ -650,9 +718,9 @@ theorem entry_means (h : AnswerOf p limits request answer)
       obtain rfl := Option.some.inj hn'
       rw [hterm] at hrule
       obtain ⟨frame', definition, f, hf', hdef', hfield, ha, hr⟩ := hrule
-      rw [hfr, hframe] at hf'
+      rw [hφ.at'] at hf'
       obtain rfl := Option.some.inj hf'
-      rw [hinst, hdef] at hdef'
+      rw [hφ.inst, hdef] at hdef'
       obtain rfl := Option.some.inj hdef'
       have hx := List.getElem?_eq_getElem hl
       have hf : f = ((d.parameters.val[l.val]).label, (d.parameters.val[l.val]).declared,
@@ -663,33 +731,59 @@ theorem entry_means (h : AnswerOf p limits request answer)
       subst hf
       obtain ⟨⟨-, -, -, -, -, hparams, -⟩, -⟩ := premises_definition h.premises hd
       obtain ⟨⟨node', hn', -, hterm'⟩, -⟩ := hparams l _ hx
-      rw [hinst] at ha hr
-      have := hread _ _ (by rw [hr]; simp) (.own hn' hterm')
+      rw [hφ.inst] at ha hr
+      obtain ⟨o, ho, hev⟩ := hreadRoot _ _ (by rw [hr]; simp) (.own hn' hterm')
       rw [Means, ha]
-      exact this
+      exact ⟨o, ho, parameter_anywhere hev⟩
     | result hn' hterm hl =>
       rename_i node' l r
       rw [hn] at hn'
       obtain rfl := Option.some.inj hn'
       rw [hterm] at hrule
       obtain ⟨frame', definition, f, hf', hdef', hfield, ha, hr⟩ := hrule
-      rw [hfr, hframe] at hf'
+      rw [hφ.at'] at hf'
       obtain rfl := Option.some.inj hf'
-      rw [hinst, hdef] at hdef'
+      rw [hφ.inst, hdef] at hdef'
       obtain rfl := Option.some.inj hdef'
       unfold fields at hfield
       rw [List.getElem?_append_right (by simp; omega), List.getElem?_map] at hfield
       obtain ⟨o, ho, rfl⟩ := Option.map_eq_some_iff.mp hfield
       rw [List.length_map, hl, Nat.add_sub_cancel_left] at ho
       obtain ⟨q, hq, hw⟩ := written_result hD ho
-      rw [hinst] at ha hr
-      obtain ⟨o', ho', hev⟩ := hread _ _ (by rw [hr]; simp) hw
+      rw [hφ.inst] at ha hr
+      obtain ⟨o', ho', hev⟩ := hreadRoot _ _ (by rw [hr]; simp) hw
       rw [Means, ha]
       exact ⟨o', ho', .result hq hev⟩
+    | binder hn' hterm =>
+      rename_i node' k
+      rw [hn] at hn'
+      obtain rfl := Option.some.inj hn'
+      rw [hterm] at hrule
+      obtain ⟨frame', b, hf', hb, hforce⟩ := hrule
+      rw [hφ.at'] at hf'
+      obtain rfl := Option.some.inj hf'
+      obtain ⟨hlen, hget⟩ := List.forall₂_iff_get.mp hφ.values
+      obtain ⟨hk, hbk⟩ := List.getElem?_eq_some_iff.mp hb
+      obtain ⟨w, hw, hwv⟩ := hget k.val hk (by omega)
+      simp only [List.get_eq_getElem] at hw hwv
+      rw [hbk] at hw
+      rw [hw] at hforce
+      simp only [force, Prod.mk.injEq] at hforce
+      rw [Means, hforce.1]
+      exact ⟨_, .value hwv, .binder (List.getElem?_eq_getElem (by omega))⟩
     | own hn' hterm =>
       rename_i node' x
       rw [hn] at hn'
       obtain rfl := Option.some.inj hn'
+      obtain ⟨scope, hsc, -, hsp⟩ := (premises_term h.premises hn).1
+      rw [hterm] at hsp
+      obtain ⟨parameter', hsp, hpt⟩ := hsp
+      have hfr : e.place.frame = 2#usize := by
+        rcases hφ.own with hfr | ⟨d', x', hs⟩
+        · exact hfr
+        · rw [hscope, hsc] at hs
+          obtain rfl := Option.some.inj hs
+          simp [scopeParameter] at hsp
       rw [hterm] at hrule
       obtain ⟨frame', definition, parameter, hf', hdef', hx, hrest⟩ := hrule
       rw [hfr] at hf' hdef'
@@ -697,6 +791,23 @@ theorem entry_means (h : AnswerOf p limits request answer)
       obtain rfl := Option.some.inj hf'
       rw [hdef] at hdef'
       obtain rfl := Option.some.inj hdef'
+      have hplace : e.place = ⟨2#usize, parameter.term⟩ := by
+        have hsame : parameter' = parameter := by
+          have hdef' := hdef
+          have hsame := hφ.at'
+          rw [hfr, hframe] at hsame
+          obtain rfl := Option.some.inj hsame
+          rw [← hscope] at hsc
+          simp only [definitionAt, hframe, hsc, Option.bind_eq_bind, Option.bind_some] at hdef'
+          cases scope with
+          | Definition d' =>
+            simp only [definitionOf, Option.bind_some] at hdef'
+            simp only [scopeParameter, hdef', Option.bind_eq_bind, Option.bind_some, hx,
+              Option.some.injEq] at hsp
+            exact hsp.symm
+          | _ => simp [scopeParameter] at hsp
+        change (⟨e.place.frame, e.place.term⟩ : Place) = _
+        rw [hfr, ← hpt, hsame]
       obtain ⟨q, hq, hw⟩ := written_parameter hD hx
       have hprov : provided request frame x = givenAt request x := by
         unfold provided givenAt
@@ -708,105 +819,192 @@ theorem entry_means (h : AnswerOf p limits request answer)
       have hmeasure : measureOf parameter.declared = none := by
         unfold measureOf
         rcases hw.declared.2 with hb | hb <;> rw [hb]
-      rcases hrest with ⟨-, ha, hr⟩ | ⟨-, -, -, hne, -⟩
-      swap
-      · exact absurd hw.predicates hne
-      rw [Means, ha]
+      have hkey : κ e.place = [.label q.label] := by
+        rw [hplace, hκ x parameter hx, hw.label]
       have hgiven := hσ x parameter hx
       rw [hw.label] at hgiven
-      unfold Specification.raw at ha hr ⊢
-      simp only [hfr, harg, hprov] at ha hr ⊢
-      cases hg : givenAt request x with
-      | some g =>
-        rw [hg] at hgiven
-        simp only [hg] at ha hr ⊢
-        cases hs : σ [.label q.label] with
-        | none => rw [hs] at hgiven; exact absurd hgiven id
-        | some v =>
-          rw [hs] at hgiven
-          obtain ⟨j, e', -, he', hp⟩ := demanded_entry h.isAnswer he hreads
-            (q := ⟨2#usize, parameter.given⟩) (by rw [hr]; simp)
-          obtain ⟨-, reads', -, -, hgr⟩ := given_means h hd (List.mem_of_getElem? he') hx hp
-          obtain ⟨frame', definition, parameter', hf', hdef', hx', hrule⟩ := hgr
-          rw [hp] at hf' hdef'
-          rw [hframe] at hf'
-          obtain rfl := Option.some.inj hf'
-          rw [hdef] at hdef'
-          obtain rfl := Option.some.inj hdef'
-          rw [hx] at hx'
-          obtain rfl := Option.some.inj hx'
-          rw [hprov, hg] at hrule
-          refine ⟨.value v, ?_, .given hq hs⟩
-          cases hgiven with
-          | boolean =>
-            simp only [hmeasure] at hrule
-            rw [hrule.1]
-            exact .value .boolean
-          | number =>
-            simp only [hmeasure] at hrule
-            rw [hrule.1]
-            exact .value .number
-      | none =>
-        rw [hg] at hgiven
-        simp only [hg] at ha hr ⊢
-        have hs : σ [.label q.label] = none := by
+      have hsub : ∀ r ∈ (Specification.raw p request (analysisAt answer.entries.val) frame
+          parameter e.place x).reads, r ∈ reads := by
+        rcases hrest with ⟨-, -, hr⟩ | ⟨v, k, -, -, -, -, hr⟩
+        · rw [hr]; exact fun _ h => h
+        · rw [hr]; exact fun _ h => List.mem_append_left _ h
+      -- what the parameter is before its predicates
+      have hraw : ∃ o, WrittenOut κ (Specification.raw p request (analysisAt answer.entries.val)
+            frame parameter e.place x).reading.outcome o ∧
+          (∀ r, o = .veto r → Meaning.Evaluates D σ ρ (.parameter x.val) (.veto r)) ∧
+          ∀ v, o = .value v → ∃ f : Nat → Meaning.Reason,
+            (∀ m : Usize, WrittenOut κ (.veto (refusal e.place (Specification.raw p request
+              (analysisAt answer.entries.val) frame parameter e.place x).provided m))
+              (.veto (f m.val))) ∧
+            ∀ os o', Meaning.Checks D σ f v q.predicates os →
+              Meaning.Strict (fun _ => some (.value v)) os o' →
+              Meaning.Evaluates D σ ρ (.parameter x.val) o' := by
+        unfold Specification.raw at hsub ⊢
+        simp only [hfr, harg, hprov] at hsub ⊢
+        cases hg : givenAt request x with
+        | some g =>
+          rw [hg] at hgiven
+          simp only [hg] at hsub ⊢
           cases hs : σ [.label q.label] with
-          | none => rfl
-          | some v => rw [hs] at hgiven; exact absurd hgiven id
-        have hdefault := hw.default
-        cases hdf : parameter.default with
-        | some a =>
-          rw [hdf] at hdefault
-          simp only [hdf] at ha hr ⊢
-          cases hqd : q.default with
-          | none => rw [hqd] at hdefault; exact absurd hdefault id
-          | some t =>
-            rw [hqd] at hdefault
-            obtain ⟨o, ho, hev⟩ := hread _ _ (by rw [hr]; simp) hdefault
-            exact ⟨o, ho, .default hq hs hqd hev⟩
+          | none => rw [hs] at hgiven; exact absurd hgiven id
+          | some v =>
+            rw [hs] at hgiven
+            obtain ⟨j, e', -, he', hp⟩ := demanded_entry h.isAnswer he hreads
+              (q := ⟨2#usize, parameter.given⟩) (hsub _ (by simp))
+            obtain ⟨-, reads', -, -, hgr⟩ := given_means h hd (List.mem_of_getElem? he') hx hp
+            obtain ⟨frame', definition, parameter', hf', hdef', hx', hrule⟩ := hgr
+            rw [hp] at hf' hdef'
+            rw [hframe] at hf'
+            obtain rfl := Option.some.inj hf'
+            rw [hdef] at hdef'
+            obtain rfl := Option.some.inj hdef'
+            rw [hx] at hx'
+            obtain rfl := Option.some.inj hx'
+            rw [hprov, hg] at hrule
+            refine ⟨.value v, ?_, fun r hr => by simp at hr, fun v' hv' => ?_⟩
+            · cases hgiven with
+              | boolean =>
+                simp only [hmeasure] at hrule
+                rw [hrule.1]
+                exact .value .boolean
+              | number =>
+                simp only [hmeasure] at hrule
+                rw [hrule.1]
+                exact .value .number
+            · cases hv'
+              refine ⟨Meaning.ofData q.label, fun m => ?_, fun os o' hc hst => .given hq hs hc hst⟩
+              simp only [refusal, ite_true, Meaning.ofData]
+              rw [← hkey]
+              exact .invalidData
         | none =>
-          rw [hdf] at hdefault
-          simp only [hdf] at ha hr ⊢
-          have hqd : q.default = none := by
-            cases hqd : q.default with
+          rw [hg] at hgiven
+          simp only [hg] at hsub ⊢
+          have hs : σ [.label q.label] = none := by
+            cases hs : σ [.label q.label] with
             | none => rfl
-            | some t => rw [hqd] at hdefault; exact absurd hdefault id
-          obtain ⟨j, e', -, he', hp⟩ := demanded_entry h.isAnswer he hreads
-            (q := ⟨2#usize, parameter.given⟩) (by rw [hr]; simp)
-          obtain ⟨-, reads', -, -, hgr⟩ := given_means h hd (List.mem_of_getElem? he') hx hp
-          obtain ⟨frame', definition, parameter', hf', hdef', hx', hrule⟩ := hgr
-          rw [hp] at hf' hdef'
-          rw [hframe] at hf'
-          obtain rfl := Option.some.inj hf'
-          rw [hdef] at hdef'
-          obtain rfl := Option.some.inj hdef'
-          rw [hx] at hx'
-          obtain rfl := Option.some.inj hx'
-          rw [hprov, hg] at hrule
-          simp only [hp, hw.declared.1, ite_true] at hrule
-          refine ⟨_, ?_, .missing hq hs hqd⟩
-          rw [hrule.2]
-          have := hκ x parameter hx
-          rw [hw.label] at this
-          have hm := WrittenOut.missing (κ := κ) (K := {(⟨2#usize, parameter.term⟩ : Place)})
-          rw [Set.image_singleton, this] at hm
-          exact hm
+            | some v => rw [hs] at hgiven; exact absurd hgiven id
+          have hdefault := hw.default
+          cases hdf : parameter.default with
+          | some a =>
+            rw [hdf] at hdefault
+            simp only [hdf] at hsub ⊢
+            cases hqd : q.default with
+            | none => rw [hqd] at hdefault; exact absurd hdefault id
+            | some t =>
+              rw [hqd] at hdefault
+              obtain ⟨o, ho, hev⟩ := hreadRoot _ _ (hsub _ (by simp)) hdefault
+              refine ⟨o, ho, fun r hr => ?_, fun v hv => ?_⟩
+              · subst hr
+                exact .noDefault hq hs hqd hev
+              · subst hv
+                exact ⟨Meaning.ofComputation, fun m => .computation .program,
+                  fun os o' hc hst => .default hq hs hqd hev hc hst⟩
+          | none =>
+            rw [hdf] at hdefault
+            simp only [hdf] at hsub ⊢
+            have hqd : q.default = none := by
+              cases hqd : q.default with
+              | none => rfl
+              | some t => rw [hqd] at hdefault; exact absurd hdefault id
+            obtain ⟨j, e', -, he', hp⟩ := demanded_entry h.isAnswer he hreads
+              (q := ⟨2#usize, parameter.given⟩) (hsub _ (by simp))
+            obtain ⟨-, reads', -, -, hgr⟩ := given_means h hd (List.mem_of_getElem? he') hx hp
+            obtain ⟨frame', definition, parameter', hf', hdef', hx', hrule⟩ := hgr
+            rw [hp] at hf' hdef'
+            rw [hframe] at hf'
+            obtain rfl := Option.some.inj hf'
+            rw [hdef] at hdef'
+            obtain rfl := Option.some.inj hdef'
+            rw [hx] at hx'
+            obtain rfl := Option.some.inj hx'
+            rw [hprov, hg] at hrule
+            simp only [hp, hw.declared.1, ite_true] at hrule
+            refine ⟨.veto (.missing {[.label q.label]}), ?_, fun r hr => ?_,
+              fun v hv => by simp at hv⟩
+            · rw [hrule.2]
+              have hm := WrittenOut.missing (κ := κ) (K := {(⟨2#usize, parameter.term⟩ : Place)})
+              rw [Set.image_singleton, ← hplace, hkey, hplace] at hm
+              exact hm
+            · cases hr
+              exact .missing hq hs hqd
+      obtain ⟨o, ho, hveto, hvalue⟩ := hraw
+      rcases hrest with ⟨hstop, ha, hr⟩ | ⟨v, k, hv, hne, hpred, ha, hr⟩
+      · rw [Means, ha]
+        refine ⟨o, ho, ?_⟩
+        cases o with
+        | veto r => exact hveto r rfl
+        | value v =>
+          obtain ⟨f, -, hdone⟩ := hvalue v rfl
+          have hnone : parameter.predicates.val = [] := by
+            refine hstop.resolve_left fun hno => ?_
+            generalize (Specification.raw p request (analysisAt answer.entries.val) frame
+              parameter e.place x).reading.outcome = out at ho hno
+            cases ho with
+            | value _ => exact hno _ rfl
+          have hempty : q.predicates = [] := by
+            have := hw.predicates.length_eq
+            rw [hnone] at this
+            exact List.length_eq_zero_iff.mp this.symm
+          exact hdone [] (.value v) (by rw [hempty]; exact .all) (.value (vs := []) rfl)
+      · rw [hv] at ho
+        cases ho with
+        | @value _ v' hvw =>
+          obtain ⟨f, href, hdone⟩ := hvalue v' rfl
+          obtain ⟨fk, caller, hfk, -, hks, hki, -, -, -, w, hkv, hkw⟩ := hpred
+          obtain ⟨⟨-, -, -, -, -, hparams, -⟩, -⟩ := premises_definition h.premises hd
+          obtain ⟨-, -, -, hkind, -, -⟩ := hparams x parameter hx
+          have hk : InRoot p answer.frames.val d k [v'] fk :=
+            { at' := hfk
+              inst := by rw [hki, hfr]
+              values := by
+                rw [hkv]
+                exact .cons ⟨v, by rw [bound, hkw], hvw⟩ .nil
+              own := .inr ⟨_, _, by rw [hks]; exact hkind⟩ }
+          obtain ⟨hplen, hpget⟩ := List.forall₂_iff_get.mp hw.predicates
+          obtain ⟨os, o', hwalk, hst, ho'⟩ := strict_means (κ := κ)
+            (checks_walk (D := D) (σ := σ) (f := f) (v := v'))
+            (rs := parameter.predicates.val.map fun c => Specification.check
+              (refusal e.place (Specification.raw p request (analysisAt answer.entries.val) frame
+                parameter e.place x).provided c.message)
+              (analysisAt answer.entries.val ⟨k, c.condition⟩))
+            (ts := q.predicates) (by simpa using hplen)
+            (fun i a c ha' hc hbefore => by
+              rw [List.getElem?_map] at ha'
+              obtain ⟨c', hc', rfl⟩ := Option.map_eq_some_iff.mp ha'
+              obtain ⟨hi, rfl⟩ := List.getElem?_eq_some_iff.mp hc'
+              obtain ⟨hi', rfl⟩ := List.getElem?_eq_some_iff.mp hc
+              obtain ⟨hm, hcond⟩ := hpget i hi hi'
+              simp only [List.get_eq_getElem] at hm hcond
+              have hdem := demanded_read (ps := parameter.predicates.val.map fun c =>
+                (⟨k, c.condition⟩ : Place)) (by simp) (i := i)
+                (by rw [List.getElem?_map, hc']; rfl) hbefore
+              obtain ⟨oc, hoc, hev⟩ := hanywhere k [v'] fk hk _ _
+                (by rw [hr]; exact List.mem_append_right _ hdem) hcond
+              refine ⟨_, check_means (href _) hoc, oc, hev, ?_⟩
+              rw [hm])
+            (f := fun _ => .value v) (g := fun _ => some (.value v'))
+            (fun _ _ _ _ => ⟨_, rfl, .value hvw⟩)
+          rw [Means, ha, Provenance.dependent_outcome]
+          exact ⟨o', ho', hdone os o' hwalk hst⟩
     | primitive hn' hterm hlen hw =>
       rename_i node' es op ts
       rw [hn] at hn'
       obtain rfl := Option.some.inj hn'
       rw [hterm] at hrule
       obtain ⟨ha, hr⟩ := hrule
-      rw [hfr] at ha hr
       have hne := h.named hmem
       rw [← Provenance.analysisAt_entry h.isAnswer.once hmem, ha] at hne
-      obtain ⟨os, o, hwalk, hs, ho⟩ := strict_means (κ := κ) (D := D) (σ := σ)
-        (α := analysisAt answer.entries.val) (ps := es.val.map (⟨2#usize, ·⟩)) (ts := ts)
+      obtain ⟨os, o, hwalk, hs, ho⟩ := strict_means (κ := κ)
+        (walks_walk (D := D) (σ := σ) (ρ := ρ))
+        (rs := (es.val.map (⟨e.place.frame, ·⟩)).map (analysisAt answer.entries.val)) (ts := ts)
         (by simpa using hlen)
-        (fun i q t hq ht hm => by
+        (fun i b t hb ht hbefore => by
+          rw [List.getElem?_map] at hb
+          obtain ⟨q, hq, rfl⟩ := Option.map_eq_some_iff.mp hb
+          have hdem := demanded_read (by simp) hq hbefore
           rw [List.getElem?_map] at hq
           obtain ⟨a, ha', rfl⟩ := Option.map_eq_some_iff.mp hq
-          exact hread a t (by rw [hr]; exact hm) (hw i a t ha' ht))
+          exact hread a t (by rw [hr]; exact hdem) (hw i a t ha' ht))
         (f := applyBases (writtenOperator op)) (g := Meaning.apply op)
         (fun vs ws hv hout => apply_means hv fun hmiss => hne (by
           unfold Specification.primitive
@@ -819,7 +1017,6 @@ theorem entry_means (h : AnswerOf p limits request answer)
       obtain rfl := Option.some.inj hn'
       rw [hterm] at hrule
       obtain ⟨ha, hr⟩ := hrule
-      rw [hfr] at ha hr
       simp only [Typed, hterm] at hty
       rw [Means, ha]
       refine junction_means (by simpa using hlen) (fun i q t hq ht hm => ?_) fun q hq hm => ?_
@@ -834,13 +1031,12 @@ theorem entry_means (h : AnswerOf p limits request answer)
       obtain rfl := Option.some.inj hn'
       rw [hterm] at hrule
       obtain ⟨ha, hr⟩ := hrule
-      rw [hfr] at ha hr
       simp only [Typed, hterm] at hty
       rw [Means, ha]
-      obtain ⟨o, ho, hch⟩ := choose_means (κ := κ) (D := D) (σ := σ)
-        (α := analysisAt answer.entries.val) (d := ⟨2#usize, df⟩) (td := td)
+      obtain ⟨o, ho, hch⟩ := choose_means (κ := κ) (D := D) (σ := σ) (ρ := ρ)
+        (α := analysisAt answer.entries.val) (d := ⟨e.place.frame, df⟩) (td := td)
         (cs := (bs.val.map fun b =>
-          ((⟨2#usize, b.condition⟩, ⟨2#usize, b.body⟩) : Place × Place)).reverse)
+          ((⟨e.place.frame, b.condition⟩, ⟨e.place.frame, b.body⟩) : Place × Place)).reverse)
         (ts := ts.reverse) (by simpa using hlen)
         (fun i c t hci hti => by
           have hil := (List.getElem?_eq_some_iff.mp hci).1
@@ -874,7 +1070,9 @@ theorem eval_means : EvalMeans := by
   obtain rfl := Option.some.inj hn'
   obtain ⟨e, he, hpe⟩ := Option.map_eq_some_iff.mp hpl
   obtain ⟨q, hq, hw⟩ := written_result hD ho
-  obtain ⟨o, hwo, hev⟩ := entry_means hA hd hD hσ hκ n.val e he (by rw [hpe]) q.body
+  obtain ⟨frame, -, -, -, -, -, hroot⟩ := root_frame hA hd
+  obtain ⟨o, hwo, hev⟩ := entry_means hA hd hD hσ hκ n.val e he [] frame
+    (by rw [hpe]; exact hroot) q.body
     (by rw [hpe]; exact hw)
   rw [Provenance.analysisAt_entry hA.isAnswer.once (List.mem_of_getElem? he)] at hwo
   exact ⟨e, o, he, hwo, .result hq hev⟩

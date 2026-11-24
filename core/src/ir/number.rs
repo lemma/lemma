@@ -4,7 +4,7 @@
 
 use crate::ir::program;
 use crate::ir::program::{Branch, Node, Operator, Program, Scope, Ty, Variable};
-use crate::ir::tree::{Definition, Form, Outlet, Parameter, Term};
+use crate::ir::tree::{Definition, Form, Outlet, Parameter, Predicate, Term};
 use crate::vectors::pushed;
 
 /// More than the size of any program that planning accepts (6.6).
@@ -22,9 +22,10 @@ struct Written {
     place: usize,
 }
 
-/// The terms written so far, and where those are that are part of no other yet: the places up to a
-/// height, the last one on top.
+/// The terms written so far, and where those of a scope are that are part of no other yet: the
+/// places up to a height, the last one on top.
 struct Pending {
+    scope: usize,
     terms: Vec<Node>,
     places: Vec<usize>,
     height: usize,
@@ -45,10 +46,10 @@ fn added<T>(vector: Vec<T>, element: T) -> Vec<T> {
     }
 }
 
-fn push(terms: Vec<Node>, ty: &Ty, term: program::Term) -> Written {
+fn push(terms: Vec<Node>, scope: usize, ty: &Ty, term: program::Term) -> Written {
     let place = terms.len();
     let node = Node {
-        scope: SCOPE,
+        scope,
         ty: ty.clone(),
         term,
     };
@@ -96,8 +97,9 @@ fn branches(places: &[usize], low: usize, count: usize) -> Vec<Branch> {
 
 /// Writes a term that takes the place of what is pending from a height.
 fn put_term(pending: Pending, height: usize, ty: &Ty, term: program::Term) -> Option<Pending> {
-    let written = push(pending.terms, ty, term);
+    let written = push(pending.terms, pending.scope, ty, term);
     Some(Pending {
+        scope: pending.scope,
         terms: written.terms,
         places: put(pending.places, height, written.place),
         height: height + 1,
@@ -171,6 +173,7 @@ fn put_next(pending: Pending, term: &Term) -> Option<Pending> {
         Form::Boolean(b) => put_leaf(pending, &term.ty, program::Term::Boolean(*b)),
         Form::Number(q) => put_leaf(pending, &term.ty, program::Term::Number(q.clone())),
         Form::Read(l) => put_leaf(pending, &term.ty, program::Term::Read(*l)),
+        Form::Binder(k) => put_leaf(pending, &term.ty, program::Term::Binder(*k)),
         Form::Primitive(operator, count) => put_primitive(pending, &term.ty, *operator, *count),
         Form::Junction(absorbing, count) => put_junction(pending, &term.ty, *absorbing, *count),
         Form::Choose(count) => put_choose(pending, &term.ty, *count),
@@ -189,8 +192,9 @@ fn then_put(pending: Option<Pending>, term: &Term) -> Option<Pending> {
 }
 
 /// Writes terms one after another.
-fn put_all(terms: Vec<Node>, tree: &[Term]) -> Option<Pending> {
+fn put_all(terms: Vec<Node>, scope: usize, tree: &[Term]) -> Option<Pending> {
     let mut pending = Some(Pending {
+        scope,
         terms,
         places: Vec::new(),
         height: 0,
@@ -203,9 +207,9 @@ fn put_all(terms: Vec<Node>, tree: &[Term]) -> Option<Pending> {
     pending
 }
 
-/// Writes a tree; nothing when the terms are not one.
-fn write(terms: Vec<Node>, tree: &[Term]) -> Option<Written> {
-    match put_all(terms, tree) {
+/// Writes a tree of a scope; nothing when the terms are not one.
+fn write(terms: Vec<Node>, scope: usize, tree: &[Term]) -> Option<Written> {
+    match put_all(terms, scope, tree) {
         None => None,
         Some(pending) => only(pending),
     }
@@ -226,7 +230,7 @@ fn only(pending: Pending) -> Option<Written> {
 fn write_default(terms: Vec<Node>, default: &Option<Vec<Term>>) -> Option<WrittenDefault> {
     match default {
         None => Some(WrittenDefault { terms, place: None }),
-        Some(tree) => match write(terms, tree) {
+        Some(tree) => match write(terms, SCOPE, tree) {
             None => None,
             Some(written) => Some(WrittenDefault {
                 terms: written.terms,
@@ -234,6 +238,60 @@ fn write_default(terms: Vec<Node>, default: &Option<Vec<Term>>) -> Option<Writte
             }),
         },
     }
+}
+
+/// The terms written so far, and the predicates of a parameter.
+struct WrittenPredicates {
+    terms: Vec<Node>,
+    predicates: Vec<program::Predicate>,
+}
+
+fn write_predicate(
+    written: WrittenPredicates,
+    scope: usize,
+    predicate: &Predicate,
+) -> Option<WrittenPredicates> {
+    match write(written.terms, scope, &predicate.condition) {
+        None => None,
+        Some(condition) => {
+            let one = program::Predicate {
+                condition: condition.place,
+                message: predicate.message,
+            };
+            Some(WrittenPredicates {
+                terms: condition.terms,
+                predicates: pushed(written.predicates, one),
+            })
+        }
+    }
+}
+
+fn then_predicate(
+    written: Option<WrittenPredicates>,
+    scope: usize,
+    predicate: &Predicate,
+) -> Option<WrittenPredicates> {
+    match written {
+        None => None,
+        Some(written) => write_predicate(written, scope, predicate),
+    }
+}
+
+fn write_predicates(
+    terms: Vec<Node>,
+    scope: usize,
+    predicates: &[Predicate],
+) -> Option<WrittenPredicates> {
+    let mut written = Some(WrittenPredicates {
+        terms,
+        predicates: Vec::new(),
+    });
+    let mut i = 0;
+    while i < predicates.len() {
+        written = then_predicate(written, scope, &predicates[i]);
+        i += 1;
+    }
+    written
 }
 
 /// What is written of a definition so far.
@@ -252,27 +310,50 @@ fn variables_of(declared: &Ty) -> Vec<Variable> {
     pushed(Vec::new(), variable)
 }
 
+/// The terms written so far, with the default and the predicates of a parameter.
+struct WrittenRules {
+    terms: Vec<Node>,
+    default: Option<usize>,
+    predicates: Vec<program::Predicate>,
+}
+
+/// Writes the default of a parameter, then its predicates.
+fn write_rules(terms: Vec<Node>, scope: usize, parameter: &Parameter) -> Option<WrittenRules> {
+    match write_default(terms, &parameter.default) {
+        None => None,
+        Some(default) => match write_predicates(default.terms, scope, &parameter.predicates) {
+            None => None,
+            Some(predicates) => Some(WrittenRules {
+                default: default.place,
+                terms: predicates.terms,
+                predicates: predicates.predicates,
+            }),
+        },
+    }
+}
+
 /// A parameter has a term of its own, one of its request value, and a scope for its predicates.
 fn write_parameter(writing: Writing, parameter: &Parameter) -> Option<Writing> {
     let x = writing.parameters.len();
+    let scope = writing.scopes.len();
     let declared = &parameter.declared;
-    let own = push(writing.terms, declared, program::Term::Parameter(x));
-    let given = push(own.terms, declared, program::Term::Given(x));
-    match write_default(given.terms, &parameter.default) {
+    let own = push(writing.terms, SCOPE, declared, program::Term::Parameter(x));
+    let given = push(own.terms, SCOPE, declared, program::Term::Given(x));
+    match write_rules(given.terms, scope, parameter) {
         None => None,
-        Some(default) => {
+        Some(rules) => {
             let written = program::Parameter {
                 label: parameter.label,
                 declared: declared.clone(),
                 term: own.place,
                 given: given.place,
                 owner: None,
-                default: default.place,
-                predicates: Vec::new(),
-                scope: writing.scopes.len(),
+                default: rules.default,
+                predicates: rules.predicates,
+                scope,
             };
             Some(Writing {
-                terms: default.terms,
+                terms: rules.terms,
                 scopes: added(writing.scopes, Scope::Predicate(0, x)),
                 variables: added(writing.variables, variables_of(declared)),
                 parameters: pushed(writing.parameters, written),
@@ -300,7 +381,7 @@ fn write_parameters(writing: Writing, parameters: &[Parameter]) -> Option<Writin
 }
 
 fn write_outlet(writing: Writing, outlet: &Outlet) -> Option<Writing> {
-    match write(writing.terms, &outlet.body) {
+    match write(writing.terms, SCOPE, &outlet.body) {
         None => None,
         Some(body) => {
             let written = program::Outlet {

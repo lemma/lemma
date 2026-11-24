@@ -65,6 +65,8 @@ inductive WrittenTerm (p : Program) (count : Nat) : Usize → Meaning.Term → P
       l.val < count → WrittenTerm p count e (.parameter l.val)
   | result {e node} {l : Usize} {r : Nat} : p.terms.val[e.val]? = some node →
       node.term = .Read l → l.val = count + r → WrittenTerm p count e (.result r)
+  | binder {e node k} : p.terms.val[e.val]? = some node → node.term = .Binder k →
+      WrittenTerm p count e (.binder k.val)
   | primitive {e node es op ts} : p.terms.val[e.val]? = some node →
       node.term = .Primitive (writtenOperator op) es → es.val.length = ts.length →
       (∀ (i : Nat) (a : Usize) (t : Meaning.Term), es.val[i]? = some a → ts[i]? = some t →
@@ -87,13 +89,14 @@ inductive WrittenTerm (p : Program) (count : Nat) : Usize → Meaning.Term → P
   | isVeto {e node a t} : p.terms.val[e.val]? = some node → node.term = .Probe a →
       WrittenTerm p count a t → WrittenTerm p count e (.isVeto t)
 
-/-- A parameter as it is written: of a boolean or a number, without predicates. -/
+/-- A parameter as it is written: of a boolean or a number. -/
 structure WrittenParameter (p : Program) (count : Nat) (x : Parameter) (q : Meaning.Parameter) :
     Prop where
   label : x.label.val = q.label
   declared : x.declared.list = none ∧
     (x.declared.base = .Boolean ∨ x.declared.base = .Number)
-  predicates : x.predicates.val = []
+  predicates : List.Forall₂ (fun c r => c.message.val = r.message ∧
+    WrittenTerm p count c.condition r.condition) x.predicates.val q.predicates
   default : match x.default, q.default with
     | none, none => True
     | some e, some t => WrittenTerm p count e t
@@ -140,6 +143,6 @@ def EvalMeans : Prop := ∀ p rk limits plan request answer d D σ κ,
   WrittenRequest request d σ → ParameterKeys d κ →
   ∀ (r : Nat) (n : Usize), answer.outlets.val[r]? = some n → ∃ e o,
     answer.entries.val[n.val]? = some e ∧ WrittenOut κ (out e.analysis.outcome) o ∧
-    Meaning.Evaluates D σ (.result r) o
+    Meaning.Evaluates D σ [] (.result r) o
 
 end Lemma.Specification

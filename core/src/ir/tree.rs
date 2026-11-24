@@ -18,6 +18,8 @@ pub enum Form {
     Number(Rational),
     /// A read of a field: a parameter, or after the parameters a result.
     Read(usize),
+    /// A read of a variable of the scope: what a predicate binds.
+    Binder(usize),
     /// Of so many operands.
     Primitive(Operator, usize),
     /// `or` with `true` absorbing, `and` with `false`, of so many operands.
@@ -30,11 +32,18 @@ pub enum Form {
     Probe,
 }
 
+/// A predicate of a parameter: a condition on its value, and a message (4.4).
+pub struct Predicate {
+    pub condition: Vec<Term>,
+    pub message: usize,
+}
+
 /// A parameter of a definition (5.1).
 pub struct Parameter {
     pub label: usize,
     pub declared: Ty,
     pub default: Option<Vec<Term>>,
+    pub predicates: Vec<Predicate>,
 }
 
 /// A result of a definition (5.1).

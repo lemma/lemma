@@ -26,9 +26,10 @@ inductive Trees : List ir.tree.Term → Nat → Prop
   | nil : Trees [] 0
   | term {ts t k} : Trees ts (k + partCount t.form) → Trees (ts ++ [t]) (k + 1)
 
-/-- The defaults and the bodies are each one tree. -/
+/-- The defaults, the conditions of predicates and the bodies are each one tree. -/
 structure Whole (t : ir.tree.Definition) : Prop where
   defaults : ∀ x ∈ t.parameters.val, ∀ e, x.default = some e → Trees e.val 1
+  predicates : ∀ x ∈ t.parameters.val, ∀ c ∈ x.predicates.val, Trees c.condition.val 1
   bodies : ∀ o ∈ t.outlets.val, Trees o.body.val 1
 
 /-! ## Meaning -/
@@ -40,6 +41,7 @@ inductive Composes (count : Nat) : ir.tree.Form → List Meaning.Term → Meanin
   | number {r} : Composes count (.Number r) [] (.number (rational r))
   | parameter {l : Usize} : l.val < count → Composes count (.Read l) [] (.parameter l.val)
   | result {l : Usize} {r : Nat} : l.val = count + r → Composes count (.Read l) [] (.result r)
+  | binder {k : Usize} : Composes count (.Binder k) [] (.binder k.val)
   | primitive {op n es} : n.val = es.length →
       Composes count (.Primitive (writtenOperator op) n) es (.primitive op es)
   | junction {β n es} : n.val = es.length → Composes count (.Junction β n) es (.junction β es)
@@ -67,6 +69,8 @@ structure TreeParameter (count : Nat) (x : ir.tree.Parameter) (q : Meaning.Param
     | none, none => True
     | some e, some t => TreeTerm count e.val t
     | _, _ => False
+  predicates : List.Forall₂ (fun c r => c.message.val = r.message ∧
+    TreeTerm count c.condition.val r.condition) x.predicates.val q.predicates
 
 /-- A tree is of a definition. -/
 structure TreeDefinition (d : ir.tree.Definition) (D : Meaning.Definition) : Prop where
@@ -103,6 +107,6 @@ def TreeMeans : Prop := ∀ t p rk limits plan request answer d D σ κ,
   WrittenRequest request d σ → ParameterKeys d κ →
   ∀ (r : Nat) (n : Usize), answer.outlets.val[r]? = some n → ∃ e o,
     answer.entries.val[n.val]? = some e ∧ WrittenOut κ (out e.analysis.outcome) o ∧
-    Meaning.Evaluates D σ (.result r) o
+    Meaning.Evaluates D σ [] (.result r) o
 
 end Lemma.Specification

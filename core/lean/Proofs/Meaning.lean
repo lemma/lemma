@@ -94,29 +94,47 @@ theorem Junction.unique {β : Bool} {os : List Outcome} {o o' : Outcome} (h : Ju
     | all _ => rfl
 
 /-- A term has one outcome. -/
-theorem Evaluates.unique {t : Term} {o o' : Outcome} (h : Evaluates D σ t o)
-    (h' : Evaluates D σ t o') : o = o' := by
+theorem Evaluates.unique {ρ : List Value} {t : Term} {o o' : Outcome} (h : Evaluates D σ ρ t o)
+    (h' : Evaluates D σ ρ t o') : o = o' := by
   induction h using Evaluates.rec
-    (motive_2 := fun es os _ => ∀ os', Walks D σ es os' → os = os')
-    (motive_3 := fun β es os _ => ∀ os', Joins D σ β es os' → os = os')
-    (motive_4 := fun bs d o _ => ∀ o', Chooses D σ bs d o' → o = o')
+    (motive_2 := fun ρ es os _ => ∀ os', Walks D σ ρ es os' → os = os')
+    (motive_3 := fun f v cs os _ => ∀ os', Checks D σ f v cs os' → os = os')
+    (motive_4 := fun ρ β es os _ => ∀ os', Joins D σ ρ β es os' → os = os')
+    (motive_5 := fun ρ bs d o _ => ∀ o', Chooses D σ ρ bs d o' → o = o')
     generalizing o' with
   | boolean => cases h'; rfl
   | number => cases h'; rfl
-  | given hp hv =>
+  | binder hv => cases h' with | binder hv' => rw [hv] at hv'; cases hv'; rfl
+  | given hp hv _ hs ih =>
     cases h' with
-    | given hp' hv' => rw [hp] at hp'; cases hp'; rw [hv] at hv'; cases hv'; rfl
-    | default hp' hn _ _ => rw [hp] at hp'; cases hp'; rw [hv] at hn; cases hn
+    | given hp' hv' hc' hs' =>
+      rw [hp] at hp'; cases hp'; rw [hv] at hv'; cases hv'
+      rw [ih _ hc'] at hs
+      exact hs.unique hs'
+    | default hp' hn _ _ _ _ => rw [hp] at hp'; cases hp'; rw [hv] at hn; cases hn
+    | noDefault hp' hn _ _ => rw [hp] at hp'; cases hp'; rw [hv] at hn; cases hn
     | missing hp' hn _ => rw [hp] at hp'; cases hp'; rw [hv] at hn; cases hn
-  | default hp hn hd _ ih =>
+  | default hp hn hd _ _ hs ih1 ih2 =>
     cases h' with
-    | given hp' hv => rw [hp] at hp'; cases hp'; rw [hn] at hv; cases hv
-    | default hp' _ hd' he => rw [hp] at hp'; cases hp'; rw [hd] at hd'; cases hd'; exact ih he
+    | given hp' hv _ _ => rw [hp] at hp'; cases hp'; rw [hn] at hv; cases hv
+    | default hp' _ hd' he hc' hs' =>
+      rw [hp] at hp'; cases hp'; rw [hd] at hd'; cases hd'
+      cases ih1 he
+      rw [ih2 _ hc'] at hs
+      exact hs.unique hs'
+    | noDefault hp' _ hd' he => rw [hp] at hp'; cases hp'; rw [hd] at hd'; cases hd'; cases ih1 he
+    | missing hp' _ hd' => rw [hp] at hp'; cases hp'; rw [hd] at hd'; cases hd'
+  | noDefault hp hn hd _ ih =>
+    cases h' with
+    | given hp' hv _ _ => rw [hp] at hp'; cases hp'; rw [hn] at hv; cases hv
+    | default hp' _ hd' he _ _ => rw [hp] at hp'; cases hp'; rw [hd] at hd'; cases hd'; cases ih he
+    | noDefault hp' _ hd' he => rw [hp] at hp'; cases hp'; rw [hd] at hd'; cases hd'; exact ih he
     | missing hp' _ hd' => rw [hp] at hp'; cases hp'; rw [hd] at hd'; cases hd'
   | missing hp hn hd =>
     cases h' with
-    | given hp' hv => rw [hp] at hp'; cases hp'; rw [hn] at hv; cases hv
-    | default hp' _ hd' _ => rw [hp] at hp'; cases hp'; rw [hd] at hd'; cases hd'
+    | given hp' hv _ _ => rw [hp] at hp'; cases hp'; rw [hn] at hv; cases hv
+    | default hp' _ hd' _ _ _ => rw [hp] at hp'; cases hp'; rw [hd] at hd'; cases hd'
+    | noDefault hp' _ hd' _ => rw [hp] at hp'; cases hp'; rw [hd] at hd'; cases hd'
     | missing hp' _ _ => rw [hp] at hp'; cases hp'; rfl
   | result hr _ ih =>
     cases h' with
@@ -157,6 +175,25 @@ theorem Evaluates.unique {t : Term} {o o' : Outcome} (h : Evaluates D σ t o)
     | hard he hh => cases ih1 he; exact absurd hh id
     | goes he _ => cases ih1 he
     | lacks he hw => cases ih1 he; rw [ih2 _ hw]
+  | all => rename_i os' hw; cases hw; rfl
+  | fails _ hk hh ih =>
+    rename_i os' hw
+    cases hw with
+    | fails he hk' _ => cases ih he; rw [hk] at hk'; cases hk'; rfl
+    | holds he hk' _ => cases ih he; rw [hk] at hk'; cases hk'
+    | waits he hk' _ => cases ih he; rw [hk] at hk'; cases hk'; exact absurd hh id
+  | holds _ hk _ ih1 ih2 =>
+    rename_i os' hw
+    cases hw with
+    | fails he hk' _ => cases ih1 he; rw [hk] at hk'; cases hk'
+    | holds he hk' hw => cases ih1 he; rw [hk] at hk'; cases hk'; rw [ih2 _ hw]
+    | waits he hk' _ => cases ih1 he; rw [hk] at hk'; cases hk'
+  | waits _ hk _ ih1 ih2 =>
+    rename_i os' hw
+    cases hw with
+    | fails he hk' hh => cases ih1 he; rw [hk] at hk'; cases hk'; exact absurd hh id
+    | holds he hk' _ => cases ih1 he; rw [hk] at hk'; cases hk'
+    | waits he hk' hw => cases ih1 he; rw [hk] at hk'; cases hk'; rw [ih2 _ hw]
   | empty => rename_i os' hw; cases hw; rfl
   | absorbs _ ih =>
     rename_i os' hw

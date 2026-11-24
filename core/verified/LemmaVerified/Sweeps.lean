@@ -27,7 +27,7 @@ theorem ItemIs.instance_frame {p : Program} {frames : List Frame} {i : Nat} {w :
       scopeAt p frame = some (.Definition d) := by
   cases h with
   | instance' h1 h2 h3 => exact ⟨_, _, h1, h2⟩
-  | row h1 h2 h3 h4 h5 => exact ⟨_, _, h1, h2⟩
+  | row h1 h2 => exact ⟨_, _, h1, h2⟩
 
 theorem item_holds {p : Program} {frames : List Frame} {i : Item} {pl : Place}
     (h : Holds p frames (item i) pl) : ∃ w definition f, i = .Instance w ∧

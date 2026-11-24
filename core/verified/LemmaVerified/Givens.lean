@@ -183,7 +183,7 @@ theorem read_value_spec
     (hs : Shape plan.program said.value parameter.declared)
     (hoff : Calendar.ValidOffset said.offset.val) (sized : measures.Sized)
     (hm : ∀ m, measureOf parameter.declared = some m →
-      m.family = sized.family ∧ OwnerIs plan.program t.frames.val sized.owner m.owned)
+      m.family = sized.family ∧ OwnerIs plan.program t.frames.val m.family sized.owner m.owned)
     (hu : ∀ u ∈ givenUnits said.value, IsLiteralUnit plan.program sized.family u)
     (hrule : (∀ ns, said.value ≠ .Rows ns) → ∀ α,
       Rule plan.program request t.frames.val α place (constant (givenOut ⟨sized.family, sized.owner,
@@ -452,7 +452,7 @@ theorem read_sized_spec
         rw [Option.some.inj hb]
       · rw [baseMeasure_base, hm] at hb
         rw [← Option.some.inj hb, hpath]
-        exact hown
+        exact hown _ (path_owns h.formed hm hpath hd')
       · simp only [deref_val, hunits]
         exact scaleRead_dynamic hu (hexists u hu)
     · intro α hag a reads har

@@ -18,7 +18,7 @@ inductive KindIs : Item → Rules.Kind → Prop
   | boolean {b} : KindIs (.Boolean b) .Boolean
   | number {r} : Exact r → KindIs (.Number r) .Number
   | ratio {r} : Exact r → KindIs (.Ratio r) .Ratio
-  | text {t} : KindIs (.Text t) .Text
+  | text {t} : IsText t.val → KindIs (.Text t) .Text
   | date {d} : Calendar.ValidDate d → KindIs (.Date d) .Date
   | time {t} : Calendar.ValidTime t → KindIs (.Time t) .Time
 

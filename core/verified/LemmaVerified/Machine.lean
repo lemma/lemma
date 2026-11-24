@@ -946,20 +946,11 @@ theorem read_rows_spec (hs : Setting plan request owners)
         refine .ready ?_
         rcases hbase with hb | ⟨ds, hb, hmem⟩
         · rw [hb]
-          obtain ⟨s1, hgo⟩ := ht1.made.each _ _ q4
-          have hs1 : s1 = .Definition d1 := by
-            have := hgo.atScope
-            rw [hgat] at this
-            exact (Option.some.inj this).symm
-          obtain ⟨caller, hcaller, hdepth⟩ := hgo.deep.row d1 m.current.place u hs1 q10
           have hki : (keyAt plan.program t1.frames.val m.current.place).inst =
               m.current.place.frame.val := by
             rw [keyAt_eq hframe1 hat.nodeAt]
             exact hown
-          refine .row q4 hgat ?_ (hki ▸ hcaller) (le_of_eq (congrArg _ hdepth))
-          rw [hki]
-          have := (hisv _ _ hj).1
-          omega
+          exact .row q4 hgat q10 hki.symm
         · rw [hb]
           exact .instance' q4 hgat hmem
     · rw [ht]

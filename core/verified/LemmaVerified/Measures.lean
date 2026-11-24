@@ -531,7 +531,7 @@ def SizedOutcome (sized : measures.Sized) (o : Outcome) : Prop :=
 theorem SizedOutcome.outcomeIs {p : Program} {frames : List Frame} {key : Key}
     {sized : measures.Sized} {o : Outcome} {T : Ty} {m : MeasureType} (h : SizedOutcome sized o)
     (hT : IsMeasure T m) (hf : sized.family = m.family)
-    (ho : OwnerIs p frames sized.owner m.owned) : OutcomeIs p frames key o T := by
+    (ho : OwnerIs p frames m.family sized.owner m.owned) : OutcomeIs p frames key o T := by
   intro v hv
   obtain ⟨x, rfl, h1, h2, h3⟩ := h v hv
   exact measure_valueIs hT (h1.trans hf) h3 (by rw [h2]; exact ho)
@@ -644,7 +644,7 @@ structure ReadsAs (p : Program) (frames : List Frame) (s : measures.Scales) (r :
   scales : ScalesOk p r.sized.family s
   offset : Calendar.ValidOffset r.offset.val
   family : ∀ m, baseMeasure T = some m → m.family = r.sized.family
-  owner : ∀ m, baseMeasure T = some m → OwnerIs p frames r.sized.owner m.owned
+  owner : ∀ m, baseMeasure T = some m → OwnerIs p frames m.family r.sized.owner m.owned
   read : ∀ u ∈ units, ScaleRead p r.sized.family s.units.val u
 
 /-- An outcome that is an item of a type, or any veto. -/
@@ -662,7 +662,7 @@ theorem measures_item_spec {p : Program} {frames : List Frame} {T : Base} {i : I
 
 theorem SizedOutcome.item {p : Program} {frames : List Frame} {sized : measures.Sized}
     {o : Outcome} {m : MeasureType} (h : SizedOutcome sized o) (hf : m.family = sized.family)
-    (ho : OwnerIs p frames sized.owner m.owned) : ItemOutcome p frames (.Measure m) o := by
+    (ho : OwnerIs p frames m.family sized.owner m.owned) : ItemOutcome p frames (.Measure m) o := by
   intro v hv
   obtain ⟨x, rfl, h1, h2, h3⟩ := h v hv
   exact ⟨_, rfl, fun n => .measure (h1.trans hf.symm) h3 (by rw [h2]; exact ho)⟩
@@ -752,9 +752,9 @@ theorem given_outcome_spec (U : Universe) {p : Program} {frames : List Frame} {s
   | ratio hk hx =>
     simp only [rational_clone_eq, Std.bind_ok]
     exact measures_item_spec (fun n => .ratio hk hx) U
-  | text hk =>
+  | text hk ht =>
     simp only [text_clone, Std.bind_ok]
-    exact measures_item_spec (fun n => .text hk) U
+    exact measures_item_spec (fun n => .text hk ht) U
   | date hk hd =>
     simp only
     step with placed_date_spec _ _ hd h.offset as ⟨d, hde, hdv⟩
@@ -1142,7 +1142,8 @@ theorem sized_base_spec (U : Universe) {p : Program} {frames : List Frame} {key 
 theorem apply_sized_spec (U : Universe) {p : Program} {frames : List Frame} {key : Key}
     {op : Operator} {es : List Usize} {sizing : Sizing} {T : Ty}
     (ht : SizedTyped p op es sizing T) (owner : Option Usize)
-    (ho : ∀ family e m, sizing = .Fresh family e → IsMeasure T m → OwnerIs p frames owner m.owned)
+    (ho : ∀ family e m, sizing = .Fresh family e → IsMeasure T m →
+      OwnerIs p frames m.family owner m.owned)
     (vs : Slice Value)
     (hv : List.Forall₂ (fun e v => ∃ node, p.terms.val[e.val]? = some node ∧
       ValueIs p frames key v node.ty) es vs.val) :
@@ -1185,7 +1186,8 @@ theorem apply_sized_spec (U : Universe) {p : Program} {frames : List Frame} {key
     step with hbases as ⟨o, ho1, ho2, ho3⟩
     refine spec_mono (sized_outcome_spec ⟨x.family, x.owner⟩ ho2) ?_
     rintro r ⟨h1, h2, h3⟩
-    refine ⟨h1 U ho1, h2.outcomeIs hT (hx1.trans hfit.1.1) (hx3.lift hfit.2), ?_⟩
+    refine ⟨h1 U ho1, h2.outcomeIs hT (hx1.trans hfit.1.1)
+      (hfit.1.1 ▸ hx3.lift hfit.2), ?_⟩
     rw [h3, ho3, applySized, List.getElem?_map, hvj]
     rfl
 

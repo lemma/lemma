@@ -334,14 +334,13 @@ theorem instance_of_spec (a : Analysis) :
     | List es => simp [instanceOf, reading, out, val, ho]
   | Veto r => simp [instanceOf, reading, out, ho]
 
-/-- A value that is of an instance type is an instance of one of its definitions. A row is of an
-instance made later. -/
+/-- A value that is of an instance type is an instance of one of its definitions. A row is one of a
+parameter of the instance it is read in. -/
 theorem instance_value {p : Program} {frames : List Frame} {key : Key} {v : Value} {T : Ty}
     {ds : alloc.vec.Vec Usize} (h : ValueIs p frames key v T) (hl : T.list = none)
     (hb : BaseFits T.base (.Instance ds)) : ∃ i inst d, v = .Item (.Instance i) ∧
       frames[i.val]? = some inst ∧ scopeAt p inst = some (.Definition d) ∧ d ∈ ds.val ∧
-      (¬ Rowless T → key.inst < i.val ∧ ∃ caller, frames[key.inst]? = some caller ∧
-        inst.depth.val ≤ caller.depth.val) := by
+      (¬ Rowless T → ∃ pl j, inst.origin = .Row pl j ∧ pl.frame.val = key.inst) := by
   cases h with
   | list hn => exact absurd hl hn
   | item hl' hi =>
@@ -366,7 +365,7 @@ theorem instance_value {p : Program} {frames : List Frame} {key : Key} {v : Valu
       | text hk => simp [baseKind] at hk
       | date hk => simp [baseKind] at hk
       | time hk => simp [baseKind] at hk
-      | row hf hs hlt hc hd => exact ⟨_, _, _, rfl, hf, hs, hm, fun _ => ⟨hlt, _, hc, hd⟩⟩
+      | row hf hs ho hp => exact ⟨_, _, _, rfl, hf, hs, hm, fun _ => ⟨_, _, ho, hp⟩⟩
 
 /-- The owner that is read is an instance of one of the definitions of its path, or a veto. -/
 theorem owner_head {p : Program} {frames : List Frame} {key : Key} {o : Analysis} {e : Usize}
@@ -375,7 +374,8 @@ theorem owner_head {p : Program} {frames : List Frame} {key : Key} {o : Analysis
     (instanceOf (reading o) = none → ∀ v, o.outcome ≠ .Value v) ∧
     ∀ w, instanceOf (reading o) = some w → ∃ inst d, frames[w.val]? = some inst ∧
       scopeAt p inst = some (.Definition d) ∧ d ∈ path.definitions.val ∧
-      OwnedBy p frames w d ∧ OwnerIs p frames (some w) (.By path) := by
+      OwnedBy p frames w d ∧
+      ∀ family, IsOwner p family d → OwnerIs p frames family (some w) (.By path) := by
   obtain ⟨⟨n', hn', hl, hb⟩, -⟩ := hs
   rw [hn] at hn'
   obtain rfl := Option.some.inj hn'
@@ -388,7 +388,8 @@ theorem owner_head {p : Program} {frames : List Frame} {key : Key} {o : Analysis
     rw [hi]
     refine ⟨by simp, fun w hw => ?_⟩
     obtain rfl := Option.some.inj hw
-    exact ⟨inst, d, hf, hsc, hd, ⟨inst, .Definition d, hf, hsc, rfl⟩, i, inst, d, rfl, hf, hsc, hd⟩
+    exact ⟨inst, d, hf, hsc, hd, ⟨inst, .Definition d, hf, hsc, rfl⟩,
+      fun _ ho => ⟨i, inst, d, rfl, hf, hsc, ho, hd⟩⟩
 
 /-- The rule of a place ends in the veto of what it reads first. -/
 theorem copied_head_spec (h : At plan request owners pending t place frame node scope) {u : Usize}

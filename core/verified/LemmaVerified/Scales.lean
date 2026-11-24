@@ -103,6 +103,14 @@ theorem path_declares {p : Program} {s : Usize} {T : Ty} (h : WellFormedType p s
   simp only [OwnedIn, ho] at hown
   exact (hown.2.2 d hd).2.2 u hu
 
+/-- The definitions of the path of a type are owners of its family. -/
+theorem path_owns {p : Program} {s : Usize} {T : Ty} (h : WellFormedType p s T) {m : MeasureType}
+    (hm : measureOf T = some m) {path : Path} (ho : m.owned = .By path) {d : Usize}
+    (hd : d ∈ path.definitions.val) : IsOwner p m.family d := by
+  have hown := (formed_measure h hm).2.2
+  simp only [OwnedIn, ho] at hown
+  exact (hown.2.2 d hd).2.1
+
 /-- The units of a well-formed type are of its family. -/
 theorem type_units {p : Program} {s : Usize} {T : Ty} (h : WellFormedType p s T)
     {m : MeasureType} (hm : measureOf T = some m) :

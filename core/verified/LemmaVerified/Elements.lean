@@ -1,5 +1,4 @@
-import LemmaVerified.Measures
-import LemmaVerified.Stricts
+import LemmaVerified.Scales
 
 /-! The rules of lists (`core/src/evaluation.rs`): literals, ends and list operators. -/
 
@@ -864,7 +863,7 @@ structure OwnerAt (plan : Plan) (t : tables.Table) (place : Place) (node : Node)
         totalOwner each.operator = some e ∧ o.owner = some w ∧
         instanceOf (reading x.analysis) = some w
   typed : ∀ m e, totalOwner each.operator = some e → IsMeasure node.ty m →
-    OwnerIs plan.program t.frames.val o.owner m.owned
+    OwnerIs plan.program t.frames.val m.family o.owner m.owned
 
 /-- What is concluded of a walk over the bodies that has ended. -/
 theorem conclude_elements_spec
@@ -1108,14 +1107,14 @@ theorem owned_elements_spec
         rw [eachOf_owned he, hαy, ← ho1]
     | some w =>
       simp only
-      obtain ⟨-, -, -, -, -, -, howner⟩ := hsome w ho1.symm
+      obtain ⟨-, d, -, -, hd, -, howner⟩ := hsome w ho1.symm
       refine walk_elements_spec h hop ⟨⟨y', e, w, hy, hyp, he, rfl, ho1.symm⟩, ?_⟩ hst
       intro m' e' _ hT'
       have : m' = m := by
         have h1 := hT'.2.symm.trans hT.2
         simpa using h1
       rw [this, hown]
-      exact howner
+      exact howner _ (path_owns h.at_.formed (base_measureOf hT.2) hown hd)
 
 theorem walk_of_elements_spec
     (h : EachAt plan request owners pending t place frame node scope each u x list es ks s)

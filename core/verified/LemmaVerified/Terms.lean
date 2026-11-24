@@ -122,14 +122,14 @@ theorem conclude_spec (h : At plan request owners pending t place frame node sco
     obtain ⟨rfl, rfl⟩ := hwalk'
     have hpart : ∀ a ∈ es.val, a ∈ parts node.term := fun a ha => by rw [hterm, hparts]; exact ha
     have hnone : ∀ family e m, sizing = .Fresh family e → IsMeasure node.ty m →
-        OwnerIs plan.program t.frames.val none m.owned := by
+        OwnerIs plan.program t.frames.val m.family none m.owned := by
       intro family e m hs hm
       obtain rfl := hfresh family e hs
       obtain ⟨m', hm', hT⟩ := hty
       obtain rfl : m' = m := by simpa using hm'.2.symm.trans hm.2
       rw [hs] at hT
       have horigin : ∀ o, OriginOf plan.program none o →
-          OwnerIs plan.program t.frames.val none o := by
+          OwnerIs plan.program t.frames.val m'.family none o := by
         rintro o (rfl | rfl)
         · rfl
         · exact fun w hw => by simp at hw
@@ -620,13 +620,17 @@ theorem project_spec (h : At plan request owners pending t place frame node scop
         · have hl : (keyOf node frame).inst < i'.val ∧ inst.depth.val ≤ frame.depth.val ∨
               inst.depth.val < frame.depth.val := by
             rcases hnr with hnr | hnr
-            · obtain ⟨hl, caller, hc, hd'⟩ := hlater hnr
+            · obtain ⟨pl, j, horigin, hpl⟩ := hlater hnr
+              have hmade := h.ok.made.tree.atDefinition hinst hinstS
+              rw [horigin] at hmade
+              obtain ⟨-, -, -, -, -, -, -, -, hl, -⟩ := hmade
+              obtain ⟨caller, hc, hd'⟩ := hfo'.deep.row d pl j rfl horigin
               obtain ⟨own, g1, g2⟩ := h.ownDepth
-              rw [h.key] at hl hc
-              simp only [keyOf] at hc
-              rw [g1] at hc
+              rw [h.key] at hpl
+              simp only [keyOf] at hpl
+              rw [hpl, g1] at hc
               obtain rfl := Option.some.inj hc
-              exact .inl ⟨hl, hd'.trans g2⟩
+              exact .inl ⟨by simp only [keyOf]; omega, hd' ▸ g2⟩
             · exact .inr (h.passed hop hnr hmem hxp hii hinst)
           rw [h.key]
           rw [keyAt_eq (pl := ⟨i', f.2.2⟩) hinst hn']

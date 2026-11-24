@@ -250,7 +250,7 @@ theorem text_spec (h : At plan request owners pending t place frame node scope)
   simp only [Typed, ht] at hty
   obtain ⟨hl, hk⟩ := kind_list hty.1
   simp only [text_clone, Std.bind_ok]
-  exact literal_spec _ (.item hl (.text hk)) fun α => by rw [ht]; exact ⟨rfl, rfl⟩
+  exact literal_spec _ (.item hl (.text hk hty.2)) fun α => by rw [ht]; exact ⟨rfl, rfl⟩
 
 /-- 7.9: a date literal. -/
 theorem date_spec (h : At plan request owners pending t place frame node scope)

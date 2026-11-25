@@ -2,13 +2,13 @@
 
 use crate::ir::program::{Declarer, Program, Scale, Unit};
 use crate::ir::types::Kind;
+use crate::math::loops::all;
 use crate::math::rationals::{is_exact, is_negative, is_zero, Rational};
 use crate::planning::operands::has_kind;
 use crate::planning::ranking::Ranking;
 use crate::planning::ranks::has_rank_below;
 use crate::planning::rejections::{first, Premise};
 use crate::planning::scopes::has_scope;
-use crate::vectors::all;
 
 fn literal_typed(scale: &Rational) -> bool {
     is_exact(scale) && !is_negative(scale) && !is_zero(scale)

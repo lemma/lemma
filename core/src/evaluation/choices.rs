@@ -4,8 +4,8 @@ use crate::evaluation::outcomes::veto;
 use crate::evaluation::table::{find, Table};
 use crate::evaluation::values::{Item, Message, Outcome, Place, Value};
 use crate::ir::program::Branch;
+use crate::math::vectors::pushed;
 use crate::planning::layout::Layout;
-use crate::vectors::pushed;
 
 /// The branches of a choice so far (7.6).
 pub struct Choosing {

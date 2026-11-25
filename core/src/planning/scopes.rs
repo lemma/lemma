@@ -7,7 +7,7 @@ use crate::ir::program::{
 use crate::ir::queries::{
     definition_of, field_count, find_field, valid_definition, variable_count,
 };
-use crate::vectors::all;
+use crate::math::loops::all;
 
 fn is_given_term(node: &Node) -> bool {
     matches!(&node.term, Term::Given(_))

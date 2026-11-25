@@ -3,10 +3,11 @@
 use crate::evaluation::outcomes::veto;
 use crate::evaluation::sorting::{order, sort_indices, Sorting};
 use crate::evaluation::values::{Element, Item, Message, Outcome, Place, Value};
+use crate::math::loops::all;
 use crate::math::naturals::{limb_count, lowest_limb};
 use crate::math::rationals;
 use crate::math::rationals::Rational;
-use crate::vectors::{all, pushed, smaller};
+use crate::math::vectors::pushed;
 
 fn append_element(elements: Vec<Element>, more: &[Element], i: usize) -> Vec<Element> {
     pushed(elements, more[i].clone())
@@ -37,7 +38,7 @@ fn least(a: &Rational, b: usize) -> usize {
     if limb_count(&a.numerator) > 1 {
         b
     } else {
-        smaller(lowest_limb(&a.numerator) as usize, b)
+        (lowest_limb(&a.numerator) as usize).min(b)
     }
 }
 

@@ -18,7 +18,7 @@ theorem each_vec_spec {α F : Type} {inst : core.ops.function.Fn F Usize Bool} {
     (hcall : ∀ i, inst.call holds i = (do
       let a ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice α) v i
       g a) := by intro; rfl) :
-    vectors.all inst (alloc.vec.Vec.len v) holds
+    math.loops.all inst (alloc.vec.Vec.len v) holds
       ⦃ r => r = true ↔ ∀ a ∈ v.val, P a ⦄ := by
   refine spec_mono (all_loop_spec (alloc.vec.Vec.len v) (inst.call holds)
     (P := fun i => ∀ h : i < v.val.length, P v.val[i]) (fun i hi => ?_) fun _ => rfl) fun b hb => ?_
@@ -39,7 +39,7 @@ theorem some_vec_spec {α F : Type} {inst : core.ops.function.Fn F Usize Bool} {
     (hcall : ∀ i, inst.call holds i = (do
       let a ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice α) v i
       g a) := by intro; rfl) :
-    vectors.any inst (alloc.vec.Vec.len v) holds
+    math.loops.any inst (alloc.vec.Vec.len v) holds
       ⦃ r => r = true ↔ ∃ a ∈ v.val, P a ⦄ := by
   refine spec_mono (any_loop_spec (alloc.vec.Vec.len v) (inst.call holds)
     (P := fun i => ∃ h : i < v.val.length, P v.val[i]) (fun i hi => ?_) fun _ => rfl) fun b hb => ?_
@@ -726,7 +726,7 @@ theorem alike_spec {α F : Type} {inst : core.ops.function.Fn F Usize Bool} {hol
       let w ← Slice.index_usize inner k
       g v w
       else ok false) := by intro; rfl) :
-    vectors.all inst (Slice.len outer) holds
+    math.loops.all inst (Slice.len outer) holds
       ⦃ r => r = true ↔ Alike P outer.val inner.val ⦄ := by
   refine spec_mono (all_loop_spec (Slice.len outer) (inst.call holds)
     (P := fun k => ∀ v, outer.val[k]? = some v → ∃ w, inner.val[k]? = some w ∧ P v w)

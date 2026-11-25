@@ -7,6 +7,7 @@ use crate::ir::queries::{definition_of, field_count, field_label, find_field, va
 use crate::ir::types::{
     base_measure, fits, has_index, is_free, is_rowless, is_well_formed, row_definition, Kind,
 };
+use crate::math::loops::all;
 use crate::planning::operands::{has_kind, has_type};
 use crate::planning::paths::owner_spells;
 use crate::planning::ranking::{Level, Ranking};
@@ -14,7 +15,6 @@ use crate::planning::ranks::{is_bound_below, providers_ranked};
 use crate::planning::rejections::{first, Premise};
 use crate::planning::scopes::{has_scope, is_position, option_scoped, providers_scoped};
 use crate::planning::typing::{all_provided, providers_typed, within};
-use crate::vectors::all;
 
 fn label_first(definition: &Definition, l: usize) -> bool {
     is_position(find_field(definition, field_label(definition, l)), l)

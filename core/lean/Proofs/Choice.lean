@@ -177,7 +177,7 @@ theorem choose_past_spec (h : AtCondition plan request owners pending key T t ps
       ∃ a, r = some a ∧ (out e.outcome).NoValue ∧ out a = out e.outcome ∧ (∀ v, a ≠ .Value v) ∧
         Wf (needsOf plan.program t.frames.val) a) :
     evaluation.choices.choose_past u r c ⦃ s => ScanOk plan key T t ps d c s ⦄ := by
-  unfold evaluation.choices.choose_past vectors.pushed
+  unfold evaluation.choices.choose_past math.vectors.pushed
   obtain ⟨hb1, hb2⟩ := h.branches_lt
   have hlt := h.lt
   step as ⟨i, hi⟩
@@ -226,7 +226,7 @@ theorem choose_body_spec (h : AtCondition plan request owners pending key T t ps
     (ho : out e.outcome = .value (.boolean true)) :
     evaluation.choices.choose_body plan.layout t u (ps[c.branches.val]'h.lt).2 c
       ⦃ s => ScanOk plan key T t ps d c s ⦄ := by
-  unfold evaluation.choices.choose_body vectors.pushed
+  unfold evaluation.choices.choose_body math.vectors.pushed
   obtain ⟨hb1, hb2⟩ := h.branches_lt
   have hlt := h.lt
   have hmem := List.getElem_mem h.lt
@@ -366,7 +366,7 @@ theorem choose_branch_spec (h : AtBranches plan request owners pending key T t p
 theorem choose_default_spec {pl : Place}
     (h : AtBranches plan request owners pending key T t ps (some pl) c) (hlt : c.branches.val = ps.length) :
     evaluation.choices.choose_default plan.layout t pl c ⦃ s => ScanOk plan key T t ps (some pl) c s ⦄ := by
-  unfold evaluation.choices.choose_default vectors.pushed
+  unfold evaluation.choices.choose_default math.vectors.pushed
   have hsz := h.size
   have hroom := h.choice.room h.isOpen
   have hfind := find_spec h.setting h.ok (h.default _ rfl).valid

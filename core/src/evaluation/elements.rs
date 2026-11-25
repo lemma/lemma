@@ -12,8 +12,8 @@ use crate::evaluation::table::{find, Table};
 use crate::evaluation::values::{Element, Message, Outcome, Place, Value};
 use crate::evaluation::walks::{no_operands, walk_operands, Mode, Operands};
 use crate::ir::program::{Each, ListOperator, Total};
+use crate::math::vectors::pushed;
 use crate::planning::layout::Layout;
-use crate::vectors::pushed;
 
 /// The owner of a sum: the entry of its path, and the instance it is (7.10).
 #[derive(Clone, Copy)]

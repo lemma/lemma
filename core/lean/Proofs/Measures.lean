@@ -114,7 +114,7 @@ theorem add_unit_spec {p : Program} {family : Usize} {f : Family}
     · rw [spec_ok]
     · exact absurd (hb1.mp h1) h2
     · exact absurd (hb1.mpr h2) h1
-    · unfold vectors.pushed
+    · unfold math.vectors.pushed
       step as ⟨r, hr⟩
       exact hr
 
@@ -325,7 +325,7 @@ theorem scale_terms_spec {p : Program} {family : Usize} {f : Family}
         have := congrArg List.length ha
         simp only [List.length_map, List.length_take] at this
         omega
-      unfold evaluation.measures.add_term vectors.pushed
+      unfold evaluation.measures.add_term math.vectors.pushed
       step as ⟨u, hue⟩
       have hg : units.val[i.val]? = some u := by rw [List.getElem?_eq_getElem hi', hue]
       obtain ⟨h1, h2⟩ := hu u (List.mem_of_getElem? hg)

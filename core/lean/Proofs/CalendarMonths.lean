@@ -79,6 +79,7 @@ theorem clamped_day_spec (target rest : I64) (h : 0 ≤ target.val) (h' : target
   step as ⟨l, hl⟩
   step as ⟨l', hl'⟩
   step as ⟨k, hk⟩
+  replace hk : k.val = min rest.val l'.val := by rw [hk, core.cmp.impls.OrdI64.min_val]
   have : 0 ≤ k.val ∧ k.val ≤ 31 := by omega
   step as ⟨r, hr⟩
   omega
@@ -300,9 +301,9 @@ theorem local_in_spec (d : math.calendar.Date) (o : I64) (hd : ValidDate d) (ho 
   rw [MINUTE_val] at hx
   step as ⟨y, hy⟩
   step as ⟨z, hz⟩
-  step as ⟨r, hr⟩
   rw [MICROS_val] at hz
-  rw [hr, hy, hz, hi, hx]
+  simp only [core.cmp.impls.OrdI64.min_val]
+  rw [hy, hz, hi, hx]
 
 /-- The whole months from a date to a later microsecond in its offset. -/
 theorem span_until_spec (m k : Int) (d : math.calendar.Date) (limit : I64) (hm : 0 ≤ m) (hk : 0 ≤ k)

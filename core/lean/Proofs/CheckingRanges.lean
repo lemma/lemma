@@ -236,7 +236,7 @@ theorem key_operands_spec {F : Type} {inst : core.ops.function.Fn F Usize Bool} 
         let kp ← Slice.index_usize key i
         g node.ty kp
       else ok false) := by intro; rfl) :
-    vectors.all inst (Slice.len key) holds
+    math.loops.all inst (Slice.len key) holds
       ⦃ r => r = true ↔ List.Forall₂ (fun a part => ∃ n, p.terms.val[a.val]? = some n ∧ P n.ty part)
         es' key.val ⦄ := by
   refine spec_mono (all_loop_spec (Slice.len key) (inst.call holds)
@@ -475,7 +475,7 @@ theorem forall_operands_spec {F : Type} {inst : core.ops.function.Fn F Usize Boo
       match o with
       | none => ok false
       | some m => g m) := by intro; rfl) :
-    vectors.all inst (Slice.len es) holds
+    math.loops.all inst (Slice.len es) holds
       ⦃ r => r = true ↔ ∀ e ∈ es.val, HasMeasure p e P ⦄ :=
   each_spec es (fun e => do
     let o ← planning.operands.operand_measure p e

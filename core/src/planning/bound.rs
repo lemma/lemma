@@ -2,9 +2,10 @@
 
 use crate::ir::program::{Node, Parameter, Program, Scope, Term};
 use crate::ir::types::{length, row_definition};
+use crate::math::loops::any;
+use crate::math::vectors::pushed;
 use crate::planning::layout::Layout;
 use crate::planning::passes::{no_numbers, passed, plus, times};
-use crate::vectors::{any, pushed};
 
 fn with_instances(
     mut instances: Vec<Option<usize>>,

@@ -91,7 +91,7 @@ theorem add_operand_spec {ps : List Place} {w : Walk} (h : WalkAt mode t.entries
   unfold evaluation.walks.add_operand
   obtain ⟨hl, hee⟩ := entry_index he
   have hroom : w.reads.length < Usize.max := by scalar_tac
-  unfold vectors.pushed
+  unfold math.vectors.pushed
   step as ⟨v, hv⟩
   step as ⟨e', he'⟩
   rw [hee] at he'

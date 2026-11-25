@@ -1,4 +1,4 @@
-//! What is done with vectors everywhere.
+//! Loops that check or find something at every number below a count.
 
 /// Something holds of every number below a count.
 pub fn all<F: Fn(usize) -> bool>(count: usize, holds: F) -> bool {
@@ -31,19 +31,4 @@ pub fn find_first<T, F: Fn(usize) -> Option<T>>(count: usize, look: F) -> Option
         i += 1;
     }
     found
-}
-
-/// The vector with one more element.
-pub fn pushed<T>(mut vector: Vec<T>, element: T) -> Vec<T> {
-    vector.push(element);
-    vector
-}
-
-/// The smaller of two numbers.
-pub fn smaller(a: usize, b: usize) -> usize {
-    if a < b {
-        a
-    } else {
-        b
-    }
 }

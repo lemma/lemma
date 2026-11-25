@@ -2,7 +2,7 @@
 
 use crate::evaluation::sorting::after_two;
 use crate::evaluation::values::{Lack, Need, Place};
-use crate::vectors::pushed;
+use crate::math::vectors::pushed;
 
 /// The order of two keys: by frame, then by term.
 fn place_before(a: Place, b: Place) -> bool {

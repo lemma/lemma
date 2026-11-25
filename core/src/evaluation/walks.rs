@@ -4,8 +4,8 @@ use crate::evaluation::analyses::{is_boolean, is_veto};
 use crate::evaluation::table::{find, Table};
 use crate::evaluation::values::{Outcome, Place};
 use crate::ir::program::Predicate;
+use crate::math::vectors::pushed;
 use crate::planning::layout::Layout;
-use crate::vectors::pushed;
 
 /// What a walk is for.
 #[derive(Clone, Copy)]

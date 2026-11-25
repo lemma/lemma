@@ -48,7 +48,7 @@ theorem all_elements_spec {α F : Type} {inst : core.ops.function.Fn F Usize Boo
     (s : Slice α) (f : Usize → Result Bool) {P : α → Prop}
     (hf : ∀ (i : Usize) (h : i.val < s.val.length), f i ⦃ b => b = true ↔ P s.val[i.val] ⦄)
     (hcall : ∀ i, inst.call holds i = f i := by intro; rfl) :
-    vectors.all inst (Slice.len s) holds
+    math.loops.all inst (Slice.len s) holds
       ⦃ r => r = true ↔ ∀ a ∈ s.val, P a ⦄ := by
   refine spec_mono (all_loop_spec (Slice.len s) f
     (P := fun i => ∀ h : i < s.val.length, P s.val[i]) ?_ hcall) fun b hb => ?_

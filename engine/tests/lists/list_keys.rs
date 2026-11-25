@@ -204,7 +204,10 @@ rule appended:
 #[test]
 fn append_under_key_that_is_no_member_is_a_planning_error() {
     let message = load_planning_err(&append_under_bad_key("absent"));
-    assert_contains(&message, "`-> key` field `absent` is not a member of `item`");
+    assert_contains(
+        &message,
+        "`-> key` field `absent` is not a member of `item`",
+    );
 }
 
 #[test]

@@ -97,11 +97,6 @@ theorem append_spec (a b : Slice Element) (h : a.val.length + b.val.length ≤ U
 
 /-! ## The first elements -/
 
-theorem smaller_spec (a b : Usize) :
-    vectors.smaller a b ⦃ r => r.val = min a.val b.val ⦄ := by
-  unfold vectors.smaller
-  split_ifs with h <;> simp only [spec_ok] <;> scalar_tac
-
 theorem least_spec (a : math.rationals.Rational) (b : Usize) (ha : Natural.Wf a.numerator)
     (hb : b.val < base) :
     evaluation.lists.least a b ⦃ r => r.val = min (Natural.value a.numerator) b.val ⦄ := by
@@ -119,11 +114,10 @@ theorem least_spec (a : math.rationals.Rational) (b : Usize) (ha : Natural.Wf a.
     unfold math.naturals.lowest_limb
     step as ⟨l, hl'⟩
     step as ⟨c, hc⟩
-    refine spec_mono (smaller_spec c b) fun r hr => ?_
     have hcl : c.val = l.val := by
       rw [hc]
       exact U32.cast_Usize_val_eq l
-    rw [hr, hcl, hl', Natural.value]
+    rw [core.cmp.impls.OrdUsize.min_val, hcl, hl', Natural.value]
     congr 1
     cases hlimbs : a.numerator.limbs.val with
     | nil => simp [limbAt, hlimbs]
@@ -259,7 +253,7 @@ theorem mapped_spec (first count term : Usize) (h : first.val + count.val ≤ Us
   unfold evaluation.lists.mapped evaluation.lists.mapped_loop
   refine build_loop_spec count (fun a j => do
       let i ← first + j
-      vectors.pushed a (Element.Place ⟨i, term⟩))
+      math.vectors.pushed a (Element.Place ⟨i, term⟩))
     (fun n (a : alloc.vec.Vec Element) => a.val.length = n ∧ ∀ j, j < n →
       ∃ k : Usize, k.val = first.val + j ∧ a.val[j]? = some (.Place ⟨k, term⟩))
     _ (by simp) ?_ _ (fun a j => ?_)
@@ -286,7 +280,7 @@ theorem row_elements_spec (first count : Usize) (h : first.val + 2 * count.val �
       let i ← 2#usize * j
       let i1 ← first + i
       let i2 ← i1 + 1#usize
-      vectors.pushed a (Element.Ready (.Instance i2)))
+      math.vectors.pushed a (Element.Ready (.Instance i2)))
     (fun n (a : alloc.vec.Vec Element) => a.val.length = n ∧ ∀ j, j < n →
       ∃ k : Usize, k.val = first.val + 2 * j + 1 ∧ a.val[j]? = some (.Ready (.Instance k)))
     _ (by simp) ?_ _ (fun a j => ?_)

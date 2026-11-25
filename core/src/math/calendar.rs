@@ -71,15 +71,6 @@ pub fn is_valid_time(time: Time) -> bool {
     is_below(time.micros, DAY) && is_offset(time.offset)
 }
 
-/// The smaller of two numbers.
-fn smaller(a: i64, b: i64) -> i64 {
-    if a <= b {
-        a
-    } else {
-        b
-    }
-}
-
 /// The days of the first `years` years (`CORE.md` 3.4).
 fn days_of_years(years: i64) -> i64 {
     365 * years + years / 4 - years / 100 + years / 400
@@ -292,7 +283,7 @@ pub fn shift_micros(date: Date, micros: i64) -> Option<Date> {
 
 /// The day `rest` days into the month `target`, at most its last day (`CORE.md` 8.4).
 fn clamped_day(target: i64, rest: i64) -> i64 {
-    month_start(target) + smaller(rest, month_length(target) - 1)
+    month_start(target) + rest.min(month_length(target) - 1)
 }
 
 /// The day of the calendar `months` months after a day (`CORE.md` 8.4).
@@ -332,7 +323,7 @@ pub fn span_micros(a: Date, b: Date) -> i64 {
 /// The last representable microsecond in an offset that is at or before a date, for a date
 /// that is not before every one of them (`CORE.md` 8.4).
 fn local_in(date: Date, offset: i64) -> i64 {
-    smaller(instant_of(date) + offset * MINUTE, MICROS - 1)
+    (instant_of(date) + offset * MINUTE).min(MICROS - 1)
 }
 
 /// The whole months from a date to a microsecond in its offset, which are `guess` or one

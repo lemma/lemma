@@ -351,7 +351,7 @@ theorem probing_spec (h : At plan request owners pending t place frame node scop
     have hp := probe_spec _ x'.outcome (h.ok.wf x' hmem)
     step with hp as ⟨r, hrw, hrb, hrr⟩
     have := no_reads
-    unfold vectors.pushed
+    unfold math.vectors.pushed
     step as ⟨rs, hrs⟩
     refine ⟨hrw, fun v hv' => ?_, [x'.place], ?_, fun α hα => ?_⟩
     · obtain ⟨b, rfl⟩ := hrb v hv'
@@ -580,7 +580,7 @@ theorem project_spec (h : At plan request owners pending t place frame node scop
       rw [hii] at hoi
       subst hoi
       simp only
-      unfold evaluation.steps.copied_head vectors.pushed
+      unfold evaluation.steps.copied_head math.vectors.pushed
       have hix2 := index_entry hx
       step with hix2 as ⟨x2, hx2⟩
       rw [hx2]
@@ -713,7 +713,7 @@ theorem project_spec (h : At plan request owners pending t place frame node scop
         subst hy'
         step as ⟨r, hr⟩
         subst hr
-        unfold vectors.pushed
+        unfold math.vectors.pushed
         step as ⟨v1, hv1⟩
         have : v1.length < Usize.max := by simp [hv1]; scalar_tac
         step as ⟨v2, hv2⟩

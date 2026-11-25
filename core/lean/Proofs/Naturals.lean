@@ -214,8 +214,8 @@ theorem low_spec (x : U64) : math.naturals.low x ⦃ r => r.val = x.val % base �
 
 @[step]
 theorem with_spec (l : alloc.vec.Vec U32) (x : U32) (h : l.val.length < Usize.max) :
-    vectors.pushed l x ⦃ r => r.val = l.val ++ [x] ⦄ := by
-  unfold vectors.pushed
+    math.vectors.pushed l x ⦃ r => r.val = l.val ++ [x] ⦄ := by
+  unfold math.vectors.pushed
   step*
 
 @[step]

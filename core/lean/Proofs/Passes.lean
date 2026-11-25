@@ -51,8 +51,10 @@ theorem lesser_spec (a b : Option Usize) {m n : Nat} (ha : Saturates a m) (hb : 
     cases b with
     | none => simp only [spec_ok, Saturates] at *; scalar_tac
     | some b =>
-      simp only [vectors.smaller]
-      split_ifs with h <;> simp only [bind_ok, spec_ok, Saturates] at * <;> scalar_tac
+      step as ⟨i, hi⟩
+      simp only [Saturates] at *
+      rw [hi, core.cmp.impls.OrdUsize.min_val]
+      omega
 
 theorem multiplied_spec (a b : Option Usize) {m n : Nat} (ha : Saturates a m) (hb : Saturates b n) :
     planning.passes.product a b ⦃ r => Saturates r (m * n) ⦄ := by
@@ -83,8 +85,8 @@ theorem multiplied_spec (a b : Option Usize) {m n : Nat} (ha : Saturates a m) (h
 theorem with_number_spec {k : Nat} {all : alloc.vec.Vec (Option Usize)} {f : Nat → Nat}
     (h : Numbers k all.val f) (hk : k < Usize.max) {more : Option Usize}
     (hm : Saturates more (f k)) :
-    vectors.pushed all more ⦃ r => Numbers (k + 1) r.val f ⦄ := by
-  unfold vectors.pushed
+    math.vectors.pushed all more ⦃ r => Numbers (k + 1) r.val f ⦄ := by
+  unfold math.vectors.pushed
   have hl : all.length < Usize.max := by have := h.length; simp only [alloc.vec.Vec.length]; omega
   step as ⟨r, hr⟩
   rw [hr]
@@ -107,7 +109,7 @@ theorem numbers_loop_spec (n : Usize) (f : Usize → Result (Option Usize)) {g :
     (hbody : ∀ all i, body all i =
       if i < n then do
         let o ← f i
-        let all1 ← vectors.pushed all o
+        let all1 ← math.vectors.pushed all o
         let i1 ← i + 1#usize
         ok (cont (all1, i1))
       else ok (done all)) :

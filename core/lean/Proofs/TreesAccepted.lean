@@ -460,7 +460,7 @@ theorem Adds.trans {a b c : alloc.vec.Vec Node} {ns ms : List Nat} (h : Adds a b
     rw [h'.2 hs, h.2 (small_before h'.1 hs), List.append_assoc]⟩
 
 theorem pushed_partial {α : Type} {v r : alloc.vec.Vec α} {a : α}
-    (h : vectors.pushed v a = ok r) (hv : v.val.length < Usize.max) : r.val = v.val ++ [a] := by
+    (h : math.vectors.pushed v a = ok r) (hv : v.val.length < Usize.max) : r.val = v.val ++ [a] := by
   obtain ⟨r', hr, h'⟩ := spec_imp_exists (pushed_spec v a hv)
   rw [h] at hr
   obtain rfl := ok_inj hr

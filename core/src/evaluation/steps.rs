@@ -20,8 +20,8 @@ use crate::ir::program::{
 };
 use crate::ir::queries::definition_of;
 use crate::math::rationals::Rational;
+use crate::math::vectors::pushed;
 use crate::planning::layout::Layout;
-use crate::vectors::pushed;
 
 /// The predicates of a parameter that are read so far, in their frame (7.8).
 pub struct Refining {

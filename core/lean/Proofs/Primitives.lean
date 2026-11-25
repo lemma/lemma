@@ -730,7 +730,7 @@ theorem bases_spec (vs : Slice Value) :
         rw [ha]
         simp only [List.length_map, List.length_take]
         omega
-      unfold evaluation.measures.add_base vectors.pushed
+      unfold evaluation.measures.add_base math.vectors.pushed
       step as ⟨v, hv⟩
       have hg : vs.val[i.val]? = some v := by rw [List.getElem?_eq_getElem hi', hv]
       step with base_value_spec v as ⟨w, hw⟩

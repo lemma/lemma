@@ -103,7 +103,7 @@ theorem need_clone (n : Need) : Need.Insts.CoreCloneClone.clone n = ok n := rfl
 
 @[step]
 theorem one_spec (k : Need) : evaluation.key_sets.one k ⦃ r => r.val = [k] ⦄ := by
-  unfold evaluation.key_sets.one vectors.pushed
+  unfold evaluation.key_sets.one math.vectors.pushed
   step*
 
 /-- How `next` chooses. -/
@@ -430,7 +430,7 @@ theorem with_set_spec (U : Universe) (hU : U.card ≤ Usize.max)
         exact hrun
     · rw [hr', hr, InRuns.append, InRuns.append]
       simp [InRuns, hrun', or_assoc]
-  · unfold vectors.pushed
+  · unfold math.vectors.pushed
     step as ⟨runs', hr⟩
     have he := extend_last_spec U hU runs' ns hr (by simpa using hn)
     step with he as ⟨r, run', hr', hrun'⟩
@@ -512,7 +512,7 @@ theorem merge_runs_needs_spec (U : Universe) (hU : U.card ≤ Usize.max)
     split_ifs with hc
     · have hlt : i.val < runs.val.length := by scalar_tac
       step with merge_run_needs_spec U hU runs i hlt h as ⟨v, hv, hvm⟩
-      unfold vectors.pushed
+      unfold math.vectors.pushed
       have hroom : merged.length < Usize.max := by simp only [alloc.vec.Vec.length]; scalar_tac
       step as ⟨merged', hmerged⟩
       step as ⟨i', hi'⟩

@@ -84,7 +84,7 @@ theorem each_spec {α F : Type} {inst : core.ops.function.Fn F Usize Bool} {hold
     (hg : ∀ a ∈ s.val, g a ⦃ b => b = true ↔ P a ⦄)
     (hcall : ∀ i, inst.call holds i = (do let a ← Slice.index_usize s i; g a) := by
       intro; rfl) :
-    vectors.all inst (Slice.len s) holds
+    math.loops.all inst (Slice.len s) holds
       ⦃ r => r = true ↔ ∀ a ∈ s.val, P a ⦄ := by
   refine all_elements_spec s (inst.call holds) (fun i hi => ?_) fun _ => rfl
   rw [hcall]
@@ -876,7 +876,7 @@ theorem some_spec {α F : Type} {inst : core.ops.function.Fn F Usize Bool} {hold
     (hg : ∀ a ∈ s.val, g a ⦃ b => b = true ↔ P a ⦄)
     (hcall : ∀ i, inst.call holds i = (do let a ← Slice.index_usize s i; g a) := by
       intro; rfl) :
-    vectors.any inst (Slice.len s) holds
+    math.loops.any inst (Slice.len s) holds
       ⦃ r => r = true ↔ ∃ a ∈ s.val, P a ⦄ := by
   refine spec_mono (any_loop_spec (Slice.len s) (inst.call holds)
     (P := fun i => ∃ h : i < s.val.length, P s.val[i]) (fun i hi => ?_) fun _ => rfl) fun b hb => ?_

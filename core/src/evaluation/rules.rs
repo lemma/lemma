@@ -20,9 +20,9 @@ use crate::evaluation::walks::Mode;
 use crate::ir::program::{Branch, Program, Term};
 use crate::ir::queries::{field_term, find_field};
 use crate::math::calendar::offset_of;
+use crate::math::vectors::pushed;
 use crate::planning::layout::Layout;
 use crate::planning::Plan;
-use crate::vectors::pushed;
 
 /// The choice a rule is in.
 fn choice_of(state: State) -> Choosing {

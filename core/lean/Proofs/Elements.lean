@@ -72,7 +72,7 @@ theorem conclude_list_spec
     (hrule : ∀ α, Agree t.entries.val α → Rule plan.program request t.frames.val α place
       (out rest) (x.place :: places) node.term) :
     evaluation.steps.conclude_headed u rest rs ⦃ r => StepOk plan request t place node state r ⦄ := by
-  unfold evaluation.steps.conclude_headed vectors.pushed
+  unfold evaluation.steps.conclude_headed math.vectors.pushed
   have := list_read_room
   step as ⟨v, hv⟩
   have happ := append_reads_spec v rs (by simp [hv]; scalar_tac)
@@ -179,7 +179,7 @@ theorem force_spec (h : At plan request owners pending t place frame node scope)
       step as ⟨r, hr⟩
       subst hr
       have := list_read_room
-      unfold vectors.pushed
+      unfold math.vectors.pushed
       step as ⟨v1, hv1⟩
       have : v1.length < Usize.max := by simp [hv1]; scalar_tac
       step as ⟨v2, hv2⟩
@@ -1120,7 +1120,7 @@ theorem walk_elements_spec
       obtain ⟨y, e, w, hy, hyp, hte, how, hyi⟩ := hentry
       simp only
       have hymem := List.mem_of_getElem? hy
-      unfold vectors.pushed
+      unfold math.vectors.pushed
       step as ⟨v, hv⟩
       have hv1 : v.val = [i] := by simpa using hv
       have happ := append_reads_spec v (alloc.vec.Vec.deref r.walk.reads)
@@ -1202,7 +1202,7 @@ theorem owned_elements_spec
       have hnew := list_read_room
       step as ⟨c, hc⟩
       subst hc
-      unfold vectors.pushed
+      unfold math.vectors.pushed
       step as ⟨v, hv'⟩
       have hv1 : v.val = [i] := by simpa using hv'
       refine h.conclude (h.at_.ok.wf _ hymem) (fun w hw => absurd hw (hno ho1.symm w))

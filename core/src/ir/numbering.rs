@@ -12,7 +12,8 @@ use crate::ir::tree::{
     Term,
 };
 use crate::ir::types::base_measure;
-use crate::vectors::{all, pushed};
+use crate::math::loops::all;
+use crate::math::vectors::pushed;
 
 /// More than the size of any program that planning accepts (6.6).
 const ROOM: usize = 1_048_577;

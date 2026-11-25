@@ -483,7 +483,7 @@ theorem refine_term_spec
     subst he'
     step as ⟨a, ha⟩
     subst ha
-    unfold vectors.pushed
+    unfold math.vectors.pushed
     have hroom : (alloc.vec.Vec.new Usize).length < Usize.max := by simp; scalar_tac
     step as ⟨rs, hrs⟩
     refine refine_spec h ht ⟨h.at_.ok.wf e' hmem, ?_, ?_, [s.place], ?_,

@@ -3,8 +3,8 @@
 use crate::evaluation::orders::{compare_items, end_item};
 use crate::evaluation::values::{End, KeyEntry, KeyItem, Range};
 use crate::math::calendar::Time;
+use crate::math::loops::all;
 use crate::math::orders::{compare_integers, compare_lengths, compare_words, then, Order};
-use crate::vectors::all;
 
 // The order of keys
 

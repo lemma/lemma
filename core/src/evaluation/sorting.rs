@@ -4,7 +4,7 @@ use crate::evaluation::keys::precedes;
 use crate::evaluation::orders::compare_items;
 use crate::evaluation::values::{KeyEntry, Value};
 use crate::math::orders::Order;
-use crate::vectors::pushed;
+use crate::math::vectors::pushed;
 
 /// The order of two keys, when they have one.
 pub fn order(a: &Value, b: &Value) -> Option<Order> {

@@ -92,7 +92,6 @@ Every predicate's message `m` is a fixed text per construct that names the const
 | `-> with x: 12 usd`, or a range of two such literals, of a dynamic family, where `x` has origin `one(π)` in `alias`'s spec (`one(self)` when it declares the type, `one(currency)` when it names the family through its own `uses currency`) | A literal argument `κ`, sized through the new instance by the instance `π` evaluates to there (`CORE.md` 5.3). |
 | `-> with pricing.tax_rate: x` (a path into a nested instance) | Gap G6. |
 | `-> with x: i` with `i` an alias | A front-end error: a spec reference where a value is expected. Only data can be provided: a consumer never injects or replaces another spec's `uses` instance. |
-| A single-instance data slot (`data buyer: party`) | Gap G11. |
 
 **Arguments through another instance of the same spec.** The ranking has one node per parameter of a definition, not per instance (`CORE.md` 6.2). So an argument `x: e` of a use of `n` whose `e` reads, directly or through other members, a field of another instance of `n` that reads `x` is a cycle, even where evaluation would not loop: `uses a: tax` with `uses b: tax -> with income: a.net`, where `net` reads `income`. So is an argument of a global provider that reads a field of the outer binding `?global_R_v` that reads the parameter it binds. This is an over-approximation of the IR, as for a dynamic pin (section 7); the front end reports it as a cycle and names its members (section 10).
 
@@ -405,5 +404,3 @@ Surface constructs the lowering cannot express yet:
 |---|---|
 | G1 | Compound units: the scale of a compound unit as the product of its factors' scales, possibly of families with different owners. |
 | G6 | Arguments for open parameters of nested instances, by path. |
-| G11 | A parameter of instance type (a single-instance data slot) and a request form for it. |
-| G13 | Named zones with daylight saving time, such as `Europe/Amsterdam`. Fixed offsets work. |

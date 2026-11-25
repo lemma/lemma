@@ -6,12 +6,12 @@ use crate::evaluation::values::{End, Item, Message, Outcome, Range};
 use crate::ir::program::{Operator, WrittenDate, WrittenTime};
 use crate::math::calendar;
 use crate::math::calendar::{compare_dates, compare_times, Date, DateRange, Time};
+use crate::math::loops::all;
 use crate::math::naturals;
 use crate::math::naturals::Natural;
 use crate::math::orders::Order;
 use crate::math::rationals;
 use crate::math::rationals::Rational;
-use crate::vectors::all;
 
 /// The date, in an offset when it is written without one (3.4).
 pub fn placed_date(written: WrittenDate, offset: i64) -> Date {

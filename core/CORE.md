@@ -146,7 +146,7 @@ A date is a calendar day (`2025-03-01`) or an instant (`2025-03-01T10:00`). A ti
 
 **A date keeps the form it is written in.** A calendar day is ordered as 00:00 of that day and stays a day, also when it is moved by months; moved by a duration it is an instant (8.4). An instant keeps its time and its offset.
 
-An offset is fixed. A date that follows daylight saving time needs a named zone (`SUGAR.md` gap G13).
+An offset is fixed.
 
 ## 4. Types
 
@@ -887,7 +887,7 @@ Stated for a plan of a program `P` (6.6) and an accepted request `σ` (7.2). A t
 
 ## 13. Where it is implemented and proven
 
-- `core/src` (crate `lemma-core`): the functions `number` (of `ir::numbering`), `plan`, `intake`, `eval` and `sweep`, written in the subset of Rust that Charon and Aeneas translate to Lean. They are the only implementation. It has four parts, each of which uses only those before it: `math` (numbers and dates), `ir` (what a program is: sections 3.3, 4 and 5), `planning` (section 6) and `evaluation` (sections 7 to 10). Outside the crate, only `plan` makes a plan, and only `intake` makes what `eval` and `sweep` take: a request with the plan that accepts it. `plan` reports the rejections of 6.6; a cycle is reported as a violation of the ranking premise, and the front end names its members (`SUGAR.md` 10). Numbering writes a program, as trees in postfix order (`ir::tree`), down as what `plan` takes. It refuses a tree that is not whole: what is not exactly one tree where one belongs, and parts that nothing uses: bodies that the list operators do not have in order, each once, an owner of a parameter whose type has no measures, a scale of a unit that is not dynamic, and a literal argument that no application binds. Source spans and the presentation of errors belong to the front end.
+- `core/src` (crate `lemma-core`): the functions `number` (of `ir::numbering`), `plan`, `intake`, `eval` and `sweep`, written in the subset of Rust that Charon and Aeneas translate to Lean. They are the only implementation. It has four parts, each of which uses only those before it: `math` (numbers and dates, and the loops and vector helpers), `ir` (what a program is: sections 3.3, 4 and 5), `planning` (section 6) and `evaluation` (sections 7 to 10). Outside the crate, only `plan` makes a plan, and only `intake` makes what `eval` and `sweep` take: a request with the plan that accepts it. `plan` reports the rejections of 6.6; a cycle is reported as a violation of the ranking premise, and the front end names its members (`SUGAR.md` 10). Numbering writes a program, as trees in postfix order (`ir::tree`), down as what `plan` takes. It refuses a tree that is not whole: what is not exactly one tree where one belongs, and parts that nothing uses: bodies that the list operators do not have in order, each once, an owner of a parameter whose type has no measures, a scale of a unit that is not dynamic, and a literal argument that no application binds. Source spans and the presentation of errors belong to the front end.
 - `core/lean`: `Generated`, the Lean made from that Rust; `Specification`, the rules of this document and the theorems of section 12 as definitions and propositions about the generated functions; `Proofs`, the theorems that prove them.
 
 `VERIFIED.md` says which propositions state which theorem, and which rules of this document the Rust and the Lean do not have yet.

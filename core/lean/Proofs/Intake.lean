@@ -1586,7 +1586,7 @@ theorem check_next_spec (hpre : Premises p) {n : Usize} {checking : evaluation.i
 theorem first_owners_spec (p : Program) :
     evaluation.intake.first_owners p ⦃ v =>
       v.val = [some ⟨none, none⟩, some ⟨some p.root, none⟩] ⦄ := by
-  unfold evaluation.intake.first_owners vectors.pushed
+  unfold evaluation.intake.first_owners math.vectors.pushed
   step as ⟨v, hv⟩
   step as ⟨w, hw⟩
   simp [hw, hv]
@@ -1602,7 +1602,7 @@ theorem no_owners_spec (owners : alloc.vec.Vec (Option evaluation.intake.Owner))
       ∃ k, q.val = owners.val ++ List.replicate k none)
   · rintro q ⟨h1, k, h2⟩
     have hk : q.val.length = owners.val.length + k := by rw [h2]; simp
-    unfold evaluation.intake.no_owners_loop.body vectors.pushed
+    unfold evaluation.intake.no_owners_loop.body math.vectors.pushed
     simp only
     split_ifs with hc
     · have hlt : q.val.length < count.val := by scalar_tac

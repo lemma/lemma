@@ -1,7 +1,7 @@
 //! Natural numbers of any size, for the exact arithmetic of `CORE.md` 8.2.
 
 use crate::math::orders::{compare_words, Order};
-use crate::vectors::pushed;
+use crate::math::vectors::pushed;
 
 /// A natural number in base 2^32: the least significant limb first, the last one not zero
 /// (`CORE.md` 3.1).

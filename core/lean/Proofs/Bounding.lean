@@ -970,7 +970,7 @@ theorem count_frames_spec (p : Program) (rows : Nat) (hc : Countable p)
         (by rw [deref_val]; exact hall)
       step with hf as ⟨more, hmore⟩
       rw [← frameCount_eq hc.bodies (countOf p rows) hscope] at hmore
-      unfold vectors.pushed
+      unfold math.vectors.pushed
       have hl : all.length < Usize.max := by scalar_tac
       step as ⟨all', hall'⟩
       step as ⟨s', hs''⟩

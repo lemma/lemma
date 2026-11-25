@@ -11,10 +11,10 @@ use crate::ir::types::{
     is_literal_unit, is_ordered, is_owned_as, is_unowned, key_fits, kind_of, length, listed_fits,
     measure_fits, measure_of, units_fit, Kind,
 };
+use crate::math::loops::{all, any};
 use crate::math::rationals::is_exact;
 use crate::planning::operators::row;
 use crate::planning::paths::{is_origin, is_origin_of, is_several};
-use crate::vectors::{all, any};
 
 /// The type of the term fits.
 pub fn has_type(program: &Program, e: usize, ty: &Ty) -> bool {

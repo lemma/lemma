@@ -199,7 +199,7 @@ theorem append_reads_spec (rs : alloc.vec.Vec Usize) (more : Slice Usize)
     · have hi' : i.val < more.val.length := by scalar_tac
       have hlen : v.val.length = rs.val.length + i.val := by
         rw [hv, List.length_append, List.length_take]; omega
-      unfold vectors.pushed
+      unfold math.vectors.pushed
       step as ⟨c, hce⟩
       have : v.length < Usize.max := by scalar_tac
       step as ⟨v', hv'⟩
@@ -375,7 +375,7 @@ theorem copied_head_spec (h : At plan request owners pending t place frame node 
   subst hx'
   step as ⟨a, ha⟩
   subst ha
-  unfold vectors.pushed
+  unfold math.vectors.pushed
   have hroom : (alloc.vec.Vec.new Usize).length < Usize.max := by simp; scalar_tac
   step as ⟨v, hv'⟩
   have hr := (Reads.nil t.entries.val).push hx
@@ -501,7 +501,7 @@ theorem walk_headed_spec (h : At plan request owners pending t place frame node 
           (by rw [deref_val]; exact hs.entries hr hn hvs)
         rwa [deref_val] at hv)
     step with hsa as ⟨a, haw, haT, har⟩
-    unfold evaluation.steps.conclude_headed vectors.pushed
+    unfold evaluation.steps.conclude_headed math.vectors.pushed
     have hnew : (alloc.vec.Vec.new Usize).length < Usize.max := by simp; scalar_tac
     step as ⟨v, hv⟩
     have hle := hr.le

@@ -35,8 +35,8 @@ use crate::evaluation::machine::evaluate;
 use crate::evaluation::request::Request;
 use crate::evaluation::table::Table;
 use crate::evaluation::values::Place;
+use crate::math::vectors::pushed;
 use crate::planning::Plan;
-use crate::vectors::pushed;
 
 /// An answer in the making.
 struct Answering {

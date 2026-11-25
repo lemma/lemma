@@ -5,8 +5,9 @@ use crate::evaluation::request::Request;
 use crate::evaluation::table::Table;
 use crate::evaluation::values::{Element, Place, Value};
 use crate::ir::program::{Application, Program, Provider};
+use crate::math::loops::find_first;
+use crate::math::vectors::pushed;
 use crate::planning::Plan;
-use crate::vectors::{find_first, pushed};
 
 fn more_slots(slots: Vec<Option<usize>>, count: usize) -> Vec<Option<usize>> {
     let mut all = slots;

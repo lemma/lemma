@@ -4,7 +4,7 @@ use crate::ir::program::{
     Base, Declarer, EndType, Family, FamilyKind, IndexType, KeyKind, KeyPart, MeasureType, Owned,
     Path, Root, Scale, Ty, Unit,
 };
-use crate::vectors::{all, any, find_first};
+use crate::math::loops::{all, any, find_first};
 
 /// 3.1: a Unicode code point that a text can have.
 fn is_code_point(point: u32) -> bool {

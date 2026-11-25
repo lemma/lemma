@@ -1,7 +1,7 @@
 //! Questions about a program (`CORE.md` 5).
 
 use crate::ir::program::{Argument, Definition, Operator, Program, Scope, Ty};
-use crate::vectors::find_first;
+use crate::math::loops::find_first;
 
 /// The definition whose instance the frames of a scope have.
 pub fn definition_of(scope: Scope) -> Option<usize> {

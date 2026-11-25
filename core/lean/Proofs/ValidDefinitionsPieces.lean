@@ -12,11 +12,11 @@ open TreesAccepted (bind_iff ok_inj loop_partial index_partial next_partial each
 
 /-! ## Vectors -/
 
-theorem pushed_eq {α : Type} {v r : alloc.vec.Vec α} {a : α} (h : vectors.pushed v a = ok r) :
+theorem pushed_eq {α : Type} {v r : alloc.vec.Vec α} {a : α} (h : math.vectors.pushed v a = ok r) :
     r.val = v.val ++ [a] := by
   by_cases hv : v.val.length < Usize.max
   · exact TreesAccepted.pushed_partial h hv
-  · unfold vectors.pushed alloc.vec.Vec.push at h
+  · unfold math.vectors.pushed alloc.vec.Vec.push at h
     simp only [] at h
     split at h
     · scalar_tac
@@ -461,7 +461,7 @@ theorem list_partial {terms : Slice Node} {first : Usize} {v : alloc.vec.Vec Usi
     (hbody : ∀ q, body q = if q.2 < Slice.len terms then do
         let n ← Slice.index_usize terms q.2
         let b ← ok (test n.term)
-        let r ← if b then vectors.pushed q.1 q.2 else ok q.1
+        let r ← if b then math.vectors.pushed q.1 q.2 else ok q.1
         let e ← q.2 + 1#usize
         ok (cont (r, e)) else ok (done q.1))
     (hf : first.val ≤ terms.val.length)

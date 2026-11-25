@@ -378,11 +378,6 @@ theorem is_offset_spec (offset : I64) :
   split_ifs <;> simp <;> scalar_tac
 
 @[step]
-theorem smaller_spec (a b : I64) : math.calendar.smaller a b ⦃ r => r.val = min a.val b.val ⦄ := by
-  unfold math.calendar.smaller
-  split_ifs <;> simp <;> scalar_tac
-
-@[step]
 theorem days_of_years_spec (years : I64) (h : 0 ≤ years.val) (h' : years.val ≤ 100000) :
     math.calendar.days_of_years years ⦃ r => r.val = daysOfYears years.val ⦄ := by
   unfold math.calendar.days_of_years daysOfYears

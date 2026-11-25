@@ -598,7 +598,7 @@ theorem key_of_spec (vs : Slice Value) {first : Value} {rest : List Value}
       subst hx
       simp only
       step with part_of_spec hxk as ⟨r, hr1, hr2, hr3⟩
-      unfold vectors.pushed
+      unfold math.vectors.pushed
       have hroom : key.val.length < Usize.max := by omega
       step as ⟨key', hkey'⟩
       step as ⟨i', hi'⟩
@@ -733,7 +733,7 @@ theorem entry_spec {p : Program} {frames : List Frame} (vs : Slice Value) {row :
     exact ⟨rfl, .inl rfl⟩
   · have hne : ¬ ∃ v ∈ keyVal key.val, EmptyRange v := fun h => hbt (hb.mpr h)
     have hkeyed : IsKey key.val T.key.val := loose_keyed hloose hne
-    unfold vectors.pushed
+    unfold math.vectors.pushed
     step as ⟨es, hes⟩
     step as ⟨order, horder⟩
     have hes : es.val = [⟨row, key⟩] := by simpa using hes
@@ -775,7 +775,7 @@ theorem append_entries_spec (es : alloc.vec.Vec KeyEntry) (more : Slice KeyEntry
     unfold evaluation.indices.append_entry
     step as ⟨x, hx⟩
     rw [key_entry_clone, Std.bind_ok]
-    unfold vectors.pushed
+    unfold math.vectors.pushed
     have hroom : a.val.length < Usize.max := by
       rw [ha, List.length_append, List.length_take]
       omega

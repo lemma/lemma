@@ -13,6 +13,7 @@ use crate::ir::types::{
     Within,
 };
 use crate::math::calendar::{is_valid_date, is_valid_time};
+use crate::math::loops::all;
 use crate::math::rationals::is_exact;
 use crate::planning::operands::{
     has_kind, has_type, magnitude_typed, operand_is_instance, operator_typed, primitive_typed,
@@ -20,7 +21,6 @@ use crate::planning::operands::{
 };
 use crate::planning::paths::{root_label, spells};
 use crate::planning::scopes::parameter_at;
-use crate::vectors::all;
 
 fn own_typed(program: &Program, scope: Scope, x: usize, ty: &Ty) -> bool {
     match scope {

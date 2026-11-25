@@ -8,9 +8,9 @@ use crate::ir::queries::{
     field_count, field_term, find_field, scope_at, valid_definition, variable_count,
 };
 use crate::ir::types::{base_measure, is_by, is_dynamic, is_row};
+use crate::math::loops::all;
 use crate::planning::ranking::{ImplicitRank, Level, Ranking};
 use crate::planning::scopes::{is_unit, parameter_at};
-use crate::vectors::all;
 
 /// The term has a lower rank.
 pub fn has_rank_below(ranking: &Ranking, e: usize, rank: usize) -> bool {

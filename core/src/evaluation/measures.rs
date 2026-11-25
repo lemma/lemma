@@ -7,9 +7,10 @@ use crate::evaluation::request::{Given, GivenEnd, GivenItem};
 use crate::evaluation::values::{Element, Item, Measure, Message, Outcome, Value};
 use crate::ir::program::{Family, Operator, Quantity, Scale, Sizing};
 use crate::ir::types::{find_declarer, is_among, is_dynamic};
+use crate::math::loops::find_first;
 use crate::math::rationals;
 use crate::math::rationals::{Exact, Rational};
-use crate::vectors::{find_first, pushed};
+use crate::math::vectors::pushed;
 
 /// The scales that are read of the units of a family: those of the dynamic units, in an order.
 #[derive(Clone, Copy)]

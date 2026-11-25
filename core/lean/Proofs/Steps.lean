@@ -362,7 +362,7 @@ theorem following_spec (h : At plan request owners pending t place frame node sc
     subst he'
     step as ⟨a, ha⟩
     subst ha
-    unfold vectors.pushed
+    unfold math.vectors.pushed
     have hroom : (alloc.vec.Vec.new Usize).length < Usize.max := by simp; scalar_tac
     step as ⟨rs, hrs⟩
     have hmem := List.mem_of_getElem? he

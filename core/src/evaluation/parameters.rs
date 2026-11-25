@@ -18,9 +18,9 @@ use crate::ir::program::{Argument, Family, Parameter, Predicate, Program};
 use crate::ir::queries::find_argument;
 use crate::ir::types::base_measure;
 use crate::math::calendar::offset_of;
+use crate::math::vectors::pushed;
 use crate::planning::layout::Layout;
 use crate::planning::Plan;
-use crate::vectors::pushed;
 
 /// The argument that binds a parameter of the instance of a frame.
 fn argument(program: &Program, frame: &Frame, own: usize, x: usize) -> Option<Place> {

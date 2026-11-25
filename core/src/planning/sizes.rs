@@ -2,7 +2,7 @@
 
 use crate::ir::program::{Definition, Node, Parameter, Program, Term, Ty};
 use crate::ir::types::{base_measure, length};
-use crate::vectors::all;
+use crate::math::loops::all;
 
 /// The greatest number of terms, of scopes, of definitions, of implicits, and of the parts of a
 /// term or a definition (6.6).

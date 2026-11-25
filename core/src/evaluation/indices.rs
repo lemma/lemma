@@ -8,7 +8,8 @@ use crate::evaluation::sorting::{sort_indices, Sorting};
 use crate::evaluation::values::{
     End, Index, Item, KeyEntry, KeyItem, Message, Outcome, Range, Value,
 };
-use crate::vectors::{all, any, pushed};
+use crate::math::loops::{all, any};
+use crate::math::vectors::pushed;
 
 // Entries
 

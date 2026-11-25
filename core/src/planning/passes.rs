@@ -5,7 +5,8 @@ use crate::ir::program::{
 };
 use crate::ir::queries::{field_term, find_field, variable_count};
 use crate::ir::types::{instance_count, length};
-use crate::vectors::{all, pushed, smaller};
+use crate::math::loops::all;
+use crate::math::vectors::pushed;
 
 /// What is counted: the frames of every scope; and of every term, in the frames of its scope, the
 /// lengths of the lists that are its values, and how often one instance is its value or an
@@ -51,7 +52,7 @@ fn least(a: Option<usize>, b: Option<usize>) -> Option<usize> {
 fn least_of(a: usize, b: Option<usize>) -> Option<usize> {
     match b {
         None => Some(a),
-        Some(b) => Some(smaller(a, b)),
+        Some(b) => Some(a.min(b)),
     }
 }
 

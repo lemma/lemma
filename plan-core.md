@@ -25,7 +25,7 @@ The Rust is the only implementation. There is no evaluator, checker or other mod
 6. **Nothing on the side.** No oracle, no comparison with the engine, no new directory or crate without the user's word. Tests do not replace a law.
 7. **Clean proofs.** No `sorry`, no axiom beyond `propext`, `Classical.choice` and `Quot.sound`, no warning. Nothing is excluded from the translation or marked opaque. No external dependencies.
 8. **Aeneas runs on the new code only.** `xtask verified` is the command. `xtask translate` stays, and is not used until the plan is done.
-9. **Every command runs through `nix develop`.** Commits stay on `poc/unified-graph`, without attribution lines. Nothing is pushed without being asked for. `engine/` is not changed.
+9. **Every command runs through `nix develop`.** Commits stay on `lemma-core`, without attribution lines. Nothing is pushed without being asked for. `engine/` is not changed.
 
 ## Functions
 

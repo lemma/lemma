@@ -1,7 +1,8 @@
 import Generated.LemmaCore
 import Proofs.Basic
 
-/-! Loops that check or find something at every index (`core/src/vectors.rs`). -/
+/-! Loops that check or find something at every index (`core/src/math/loops.rs`), and the vector
+with one more element (`core/src/math/vectors.rs`). -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
@@ -12,8 +13,8 @@ theorem all_loop_spec {F : Type} {inst : core.ops.function.Fn F Usize Bool} {hol
     (n : Usize) (f : Usize → Result Bool) {P : Nat → Prop}
     (hf : ∀ i : Usize, i.val < n.val → f i ⦃ b => b = true ↔ P i.val ⦄)
     (hcall : ∀ i, inst.call holds i = f i := by intro; rfl) :
-    vectors.all inst n holds ⦃ r => r = true ↔ ∀ i, i < n.val → P i ⦄ := by
-  unfold vectors.all vectors.all_loop vectors.all_loop.body
+    math.loops.all inst n holds ⦃ r => r = true ↔ ∀ i, i < n.val → P i ⦄ := by
+  unfold math.loops.all math.loops.all_loop math.loops.all_loop.body
   apply loop.spec_decr_nat (measure := fun (q : Bool × Usize) => n.val - q.2.val)
     (inv := fun q => q.2.val ≤ n.val ∧ (q.1 = true ↔ ∀ i, i < q.2.val → P i))
   · rintro ⟨all, i⟩ ⟨hi, h⟩
@@ -48,8 +49,8 @@ theorem any_loop_spec {F : Type} {inst : core.ops.function.Fn F Usize Bool} {hol
     (n : Usize) (f : Usize → Result Bool) {P : Nat → Prop}
     (hf : ∀ i : Usize, i.val < n.val → f i ⦃ b => b = true ↔ P i.val ⦄)
     (hcall : ∀ i, inst.call holds i = f i := by intro; rfl) :
-    vectors.any inst n holds ⦃ r => r = true ↔ ∃ i, i < n.val ∧ P i ⦄ := by
-  unfold vectors.any vectors.any_loop vectors.any_loop.body
+    math.loops.any inst n holds ⦃ r => r = true ↔ ∃ i, i < n.val ∧ P i ⦄ := by
+  unfold math.loops.any math.loops.any_loop math.loops.any_loop.body
   apply loop.spec_decr_nat (measure := fun (q : Bool × Usize) => n.val - q.2.val)
     (inv := fun q => q.2.val ≤ n.val ∧ (q.1 = true ↔ ∃ i, i < q.2.val ∧ P i))
   · rintro ⟨any, i⟩ ⟨hi, h⟩
@@ -82,8 +83,8 @@ theorem find_loop_spec {α F : Type} {inst : core.ops.function.Fn F Usize (Optio
     (n : Usize) (f : Usize → Result (Option α)) {g : Nat → Option α}
     (hf : ∀ i : Usize, i.val < n.val → f i ⦃ r => r = g i.val ⦄)
     (hcall : ∀ i, inst.call look i = f i := by intro; rfl) :
-    vectors.find_first inst n look ⦃ r => r = (List.range n.val).findSome? g ⦄ := by
-  unfold vectors.find_first vectors.find_first_loop vectors.find_first_loop.body
+    math.loops.find_first inst n look ⦃ r => r = (List.range n.val).findSome? g ⦄ := by
+  unfold math.loops.find_first math.loops.find_first_loop math.loops.find_first_loop.body
   apply loop.spec_decr_nat (measure := fun (q : Option α × Usize) => n.val - q.2.val)
     (inv := fun q => q.2.val ≤ n.val ∧ q.1 = (List.range q.2.val).findSome? g)
   · rintro ⟨found, i⟩ ⟨hi, h⟩
@@ -110,8 +111,8 @@ theorem find_loop_spec {α F : Type} {inst : core.ops.function.Fn F Usize (Optio
 
 @[step]
 theorem pushed_spec {α : Type} (v : alloc.vec.Vec α) (a : α) (h : v.val.length < Usize.max) :
-    vectors.pushed v a ⦃ r => r.val = v.val ++ [a] ⦄ := by
-  unfold vectors.pushed
+    math.vectors.pushed v a ⦃ r => r.val = v.val ++ [a] ⦄ := by
+  unfold math.vectors.pushed
   step as ⟨r, hr⟩
   exact hr
 

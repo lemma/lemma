@@ -10,9 +10,10 @@ use crate::ir::types::{
     is_kind, is_literal_unit, is_text, length, own_measure, row_definition, Kind,
 };
 use crate::math::calendar::{is_valid_date, is_valid_time};
+use crate::math::loops::all;
 use crate::math::rationals::is_exact;
+use crate::math::vectors::pushed;
 use crate::planning::Plan;
-use crate::vectors::{all, pushed};
 
 /// Why a request is not accepted (7.2).
 #[derive(Clone, Copy)]

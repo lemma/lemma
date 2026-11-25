@@ -12,6 +12,7 @@ import Proofs.Runs
 import Proofs.Theorems
 import Proofs.Trees
 import Proofs.TreesAccepted
+import Proofs.ValidProgram
 import Proofs.Written
 import Proofs.WrittenAnalysis
 import Proofs.WrittenTypes
@@ -151,3 +152,4 @@ open Lemma
 #print axioms Meaning.keys_kept
 #print axioms Proofs.trees_accepted
 #print axioms Proofs.trees_requested
+#print axioms Proofs.trees_valid

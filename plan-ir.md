@@ -29,7 +29,7 @@ The theorem of numbering: what it returns is what the tree is written as (`Speci
 | # | Guarantee | Rust | Level 2 |
 |---|---|---|---|
 | 1 | Answering | Proven | About the functions: stays |
-| 2 | Acceptance | Proven | One half: what `plan` accepts is accepted at level 2 |
+| 2 | Acceptance | Proven | Proven |
 | 3 | Termination | Proven | About the functions: stays |
 | 4 | Soundness | Proven | Proven |
 | 5 | Veto provenance | Proven | Proven |
@@ -52,21 +52,21 @@ Booleans, numbers, ratios, measures (their units with scales, their owners, resu
 - `AnalysesMean` and `ResultsMean` (`Specification/Written.lean`): every entry of an answer has the analysis of its site at level 2, and reads what that reads, in order, with the same demand. So the guarantees at level 2 are about what the Rust gives.
 - `WholeMeans` and `TreesRun` (`Specification/Trees.lean`) and `RequestMeans` (`Specification/Written.lean`): every whole tree and every accepted request have a meaning, and a tree that plans always runs, with the results of its meaning.
 - `Specification/Types.lean`: types, typing with the ranking, and value typing at level 2. Soundness, units and owners, and list keys are stated there and proven at level 2 alone. `AcceptedMeans`: a program that `plan` accepts is accepted there, with the types it is written with. `TreesAccepted` and `TreesRequested`: so is every tree that plans, and its accepted requests have the shapes of its types.
+- `TreesValid`, the other half of acceptance: a program that is valid at level 2, of a tree that is arranged, has annotations and a ranking with which `plan` accepts it, or rejects it for its size or its steps only.
 - `ir::tree`, the tree in Rust: its terms in postfix order, so no type contains itself and nothing that builds, reads or drops a tree calls itself. The bodies of list operators are trees that the definition lists, a body after the bodies it uses.
 - Numbering (`ir::numbering::number`), a loop that writes a tree down as a `Program`. It refuses what is not whole: a root binding, a default, an owner, a condition of a predicate, a body, a provider, a scale or a literal argument that is not exactly one tree. It also refuses what nothing uses: bodies that the list operators do not have in order, each once; an owner where there is no measure; a scale of a unit that is not dynamic; and a literal argument that no application binds. What has no room makes the program larger than `plan` accepts, so size needs no error here.
 - `TreesUnique`: postfix terms are one tree at most. `MeaningWhole`: what has a meaning is whole. `NumberAnswers`: numbering writes down exactly what is whole. `NumberWrites`: a program of numbering that is not too large is written for the program that the trees are of. `TreeMeans`: the outcomes that the Rust gives for a tree are those that `Meaning.Evaluates` gives it.
 
 ## Not shown
 
-- That `plan` accepts what numbering writes for a valid tree.
+- For requests, acceptance at level 2 has one half: an accepted request has the shapes of the types (`TreesRequested`). That `intake` accepts every request with these shapes, within the limits, is proven about the Rust (`IntakeLaw`) and not stated at level 2.
+- How to find the annotations and the ranking of a valid program: `TreesValid` says that there are some. The front end gives them.
 - The order that `plan` wants, and rejects programs without: the names of the applications of a definition count up in the order of its terms. The front end must keep to it.
 - That the units of a family have scales: at level 2 the scale of a unit that has none is zero.
 
 ## Next pieces
 
-1. The other half of acceptance at level 2 (guarantee 2): `plan` accepts what numbering writes for a valid tree with a ranking.
-
-The front end, which gives a tree, is out of scope of this plan.
+None. The front end, which gives a tree, is out of scope of this plan.
 
 ## Rules
 

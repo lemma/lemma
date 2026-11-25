@@ -59,7 +59,7 @@ theorem BoundOwned.lead {φ φ' : Usize} {path' : Path} {x : Thunk}
 /-- The values of the entries before an index are owned by the instances of their paths. -/
 def OwnedBefore (p : Program) (answer : Answer) (m : Nat) : Prop :=
   ∀ (n : Nat) e, n < m → answer.entries.val[n]? = some e → ∀ v,
-    out e.analysis.outcome = .value v → PlaceOwned p answer e.place v
+    out e.outcome = .value v → PlaceOwned p answer e.place v
 
 /-- What feeds a frame of an entry is an entry before it. -/
 theorem Feeds.owned {k n m : Nat} {pl : Place} {e : Entry} (h : Feeds answer.entries.val k n pl v)
@@ -135,7 +135,7 @@ theorem variable_owned (h : AnswerOf p limits request answer)
         obtain ⟨⟨-, -, hv0, -⟩, -, -⟩ := premises_definition hp hD
         rw [hv0] at hroot
         obtain ⟨se, hse, hsp, hsv⟩ := hfeed.entry
-        have hval : (analysisAt answer.entries.val s).outcome = .value v := by
+        have hval : analysisAt answer.entries.val s = .value v := by
           rw [← hsp, Explanation.analysisAt_entry h.isAnswer.once (List.mem_of_getElem? hse)]
           exact hsv
         have hraw' := raw_owned h hp hc hcs hD hP hraw hval
@@ -220,7 +220,7 @@ theorem variable_owned (h : AnswerOf p limits request answer)
           | ready y =>
             refine .item hlead ?_
             -- an element is no list
-            have hval : (analysisAt answer.entries.val ⟨place.frame, each.list⟩).outcome =
+            have hval : analysisAt answer.entries.val ⟨place.frame, each.list⟩ =
                 .value (.list es) := by
               rw [← hlp, Explanation.analysisAt_entry h.isAnswer.once (List.mem_of_getElem? hle)]
               exact hlv
@@ -243,11 +243,11 @@ theorem binder_owned (h : AnswerOf p limits request answer)
     (hp : Premises p) {m : Nat} {e : Entry}
     (he : answer.entries.val[m]? = some e) (hm : OwnedBefore p answer m) {f : Frame} {node : Node}
     {k : Usize} (hf : answer.frames.val[e.place.frame.val]? = some f) (hs : f.scope = node.scope)
-    (ht : node.term = .Binder k) (hty : Typed p node) {a : Reading} {reads : List (Place × Bool)}
+    (ht : node.term = .Binder k) (hty : Typed p node) {a : Out} {reads : List Place}
     (hr : Rule p request answer.frames.val (analysisAt answer.entries.val) e.place a reads
       node.term)
     (hreads : ReadsOwned p answer (analysisAt answer.entries.val) reads)
-    (hv : a.outcome = .value v) (ho : originOf node.ty.base = some (.By path)) :
+    (hv : a = .value v) (ho : originOf node.ty.base = some (.By path)) :
     AllOwned p answer e.place.frame path v := by
   rw [ht] at hr
   simp only [Typed, ht] at hty

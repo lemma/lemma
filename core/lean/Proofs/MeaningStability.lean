@@ -1,1420 +1,645 @@
-import Specification.Guarantees
+import Proofs.MeaningSources
 
-/-! Stability (`CORE.md` 12, 6): more data changes no outcome without open keys, and turns no veto
-without asked keys into a value.
+/-! Stability (`CORE.md` 12, 6): more data never changes what is determined.
 
 The proof is by induction on the derivation under the smaller request. Under the larger one a site has
-the same rule, and what both read has analyses that are stable. -/
+the same rule, and what both read is in order. -/
 
 namespace Lemma.Meaning
 
 namespace MeaningStability
 
-variable {P : Program} {σ σ' : Request}
+/-! ## The order of outcomes -/
 
-/-! ## Stable analyses -/
+/-- An outcome with more data: a value is the same, and a veto is one. -/
+def Le (o o' : Outcome) : Prop := (∀ v, o = .value v → o' = .value v) ∧ (o.IsVeto → o'.IsVeto)
 
-/-- An analysis is stable in another one, with more data. -/
-def Keeps (a a' : Analysis) : Prop :=
-  (a.opened = ∅ → a'.outcome = a.outcome ∧ a'.opened = ∅) ∧
-    ((∃ r, a.outcome = .veto r) → a.asked = ∅ → ∃ r, a'.outcome = .veto r)
+theorem Le.refl (o : Outcome) : Le o o := ⟨fun _ h => h, fun h => h⟩
 
-theorem keeps_refl (a : Analysis) : Keeps a a := ⟨fun h => ⟨rfl, h⟩, fun h _ => h⟩
+theorem Le.waits {N : Waits} {o' : Outcome} : Le (.waits N) o' :=
+  ⟨fun _ h => (by cases h), fun ⟨_, h⟩ => (by cases h)⟩
 
-theorem keeps_open {a a' : Analysis} (h : a.opened ≠ ∅)
-    (h' : (∃ r, a.outcome = .veto r) → a.asked ≠ ∅) : Keeps a a' :=
-  ⟨fun e => absurd e h, fun v e => absurd e (h' v)⟩
+theorem Le.value {v : Value} {o' : Outcome} (h : Le (.value v) o') : o' = .value v := h.1 _ rfl
 
-theorem mk_outcome (o : Outcome) (K A : Set Key) : (mk o K A).outcome = o := by
-  cases o <;> rfl
+theorem Le.veto {m : Cause} {o' : Outcome} (h : Le (.veto m) o') : ∃ m', o' = .veto m' :=
+  h.2 ⟨_, rfl⟩
 
-theorem mk_opened (o : Outcome) (K A : Set Key) : (mk o K A).opened = K := by
-  cases o <;> rfl
+/-- Below a value, there is a value or a wait. -/
+theorem le_noValue {o o' : Outcome} {v : Value} (hn : o.NoValue) (h : Le o (.value v)) : Le o o' := by
+  cases o with
+  | value w => exact absurd rfl (hn w)
+  | veto m =>
+    obtain ⟨_, h⟩ := h.veto
+    cases h
+  | waits N => exact Le.waits
 
-theorem mk_asked {o : Outcome} (K A : Set Key) (h : ∃ r, o = .veto r) : (mk o K A).asked = A := by
-  obtain ⟨r, rfl⟩ := h
-  rfl
+theorem value_notVeto {v : Value} : ¬ (Outcome.value v).IsVeto := by
+  rintro ⟨_, h⟩
+  cases h
 
-theorem union_empty {l : List (Set Key)} : union l = ∅ ↔ ∀ s ∈ l, s = ∅ := by
-  constructor
-  · intro h s hs
-    apply Set.eq_empty_of_forall_notMem
-    intro k hk
-    have : k ∈ union l := ⟨s, hs, hk⟩
-    rw [h] at this
-    exact this
-  · intro h
-    apply Set.eq_empty_of_forall_notMem
-    rintro k ⟨s, hs, hk⟩
-    rw [h s hs] at hk
-    exact hk
+theorem value_absurd {v : Value} (h : (Outcome.value v).NoValue) : False := h v rfl
 
-theorem not_value {a : Analysis} {r : Reason} (h : a.outcome = .veto r) : ¬ a.IsValue := by
-  rintro ⟨v, hv⟩
-  rw [h] at hv
-  cases hv
+/-! ## Reads in order -/
 
-theorem not_value_veto {a : Analysis} (h : ¬ a.IsValue) : ∃ r, a.outcome = .veto r := by
-  cases e : a.outcome with
-  | value v => exact absurd ⟨v, e⟩ h
-  | veto r => exact ⟨r, rfl⟩
+/-- The outcomes of walks up to the first veto, under two requests: where the larger one stops, the
+other may go on. -/
+inductive Runs : List Outcome → List Outcome → Prop
+  | nil : Runs [] []
+  | veto {o o' os os'} : o'.IsVeto → Le o o' → Runs (o :: os) (o' :: os')
+  | cons {o o' os os'} : Le o o' → Runs os os' → Runs (o :: os) (o' :: os')
 
-theorem dependent_open {a b c : Analysis} (h : a.opened ≠ ∅) : Keeps (dependent a b) c := by
-  apply keeps_open
-  · rw [dependent, mk_opened]
-    exact fun e => h (Set.union_empty_iff.1 e).1
-  · intro hv
-    rw [dependent, mk_outcome] at hv
-    rw [dependent, mk_asked _ _ hv]
-    exact fun e => h (Set.union_empty_iff.1 e).1
+theorem Runs.hasVeto {os os' : List Outcome} (h : Runs os os') {m : Cause}
+    (hm : Outcome.veto m ∈ os) : ∃ m', Outcome.veto m' ∈ os' := by
+  induction h with
+  | nil => simp at hm
+  | veto hv _ => obtain ⟨m', rfl⟩ := hv; exact ⟨m', by simp⟩
+  | cons hl _ ih =>
+    rcases List.mem_cons.mp hm with rfl | hm
+    · obtain ⟨m', rfl⟩ := hl.veto; exact ⟨m', by simp⟩
+    · obtain ⟨m', h⟩ := ih hm; exact ⟨m', List.mem_cons_of_mem _ h⟩
 
-theorem dependent_keeps {a a' b b' : Analysis} (h' : a'.opened = ∅)
-    (hb : Keeps b b') : Keeps (dependent a b) (dependent a' b') := by
-  simp only [Keeps, dependent, mk_outcome, mk_opened, Set.union_empty_iff]
-  refine ⟨fun e => ⟨(hb.1 e.2).1, h', (hb.1 e.2).2⟩, ?_⟩
-  intro hv e
-  rw [mk_asked _ _ hv] at e
-  exact hb.2 hv (Set.union_empty_iff.1 e).2
+theorem Runs.values {os os' : List Outcome} (h : Runs os os') (hv : ∀ o ∈ os, ∃ v, o = .value v) :
+    os' = os := by
+  induction h with
+  | nil => rfl
+  | veto hm hl =>
+    obtain ⟨v, rfl⟩ := hv _ List.mem_cons_self
+    rw [hl.value] at hm; exact absurd hm value_notVeto
+  | cons hl _ ih =>
+    obtain ⟨v, rfl⟩ := hv _ List.mem_cons_self
+    rw [hl.value, ih fun o ho => hv o (List.mem_cons_of_mem _ ho)]
 
-theorem probe_keeps {a a' : Analysis} (h : Keeps a a') : Keeps (probe a) (probe a') := by
-  constructor
-  · intro e
-    obtain ⟨ho, hk⟩ := h.1 e
-    exact ⟨by rw [probe, probe, ho], hk⟩
-  · rintro ⟨r, hr⟩
-    cases hr
+theorem values_inj {vs vs' : List Value} (h : vs.map Outcome.value = vs'.map Outcome.value) :
+    vs = vs' :=
+  (List.map_inj_right fun _ _ e => Outcome.value.inj e).mp h
 
-theorem checked_veto (ρ : Reason) {a : Analysis} (h : ∃ r, a.outcome = .veto r) :
-    checked ρ a = a := by
-  obtain ⟨r, hr⟩ := h
-  unfold checked
-  rw [hr]
+theorem strict_mono {f : List Value → Option Outcome} {os os' : List Outcome} {o o' : Outcome}
+    (hl : Runs os os') (h : Strict f os o) (h' : Strict f os' o') : Le o o' := by
+  cases h with
+  | waits _ _ => exact Le.waits
+  | stop hm =>
+    obtain ⟨m', hm'⟩ := hl.hasVeto (List.mem_of_getLast? hm)
+    refine ⟨fun _ h => (by cases h), fun _ => ?_⟩
+    cases h' with
+    | stop _ => exact ⟨_, rfl⟩
+    | waits hn _ => exact absurd hm' (hn _)
+    | value _ =>
+      obtain ⟨_, _, h⟩ := List.mem_map.mp hm'
+      cases h
+  | @value vs _ hf =>
+    have hv : ∀ o ∈ vs.map Outcome.value, ∃ v, o = .value v := by
+      intro o ho
+      obtain ⟨w, _, rfl⟩ := List.mem_map.mp ho
+      exact ⟨w, rfl⟩
+    obtain rfl := hl.values hv
+    generalize hos : vs.map Outcome.value = os at h' hv
+    cases h' with
+    | stop hm =>
+      obtain ⟨_, h⟩ := hv _ (List.mem_of_getLast? hm)
+      cases h
+    | waits _ he =>
+      obtain ⟨N, hN⟩ := he
+      obtain ⟨_, h⟩ := hv _ hN
+      cases h
+    | value hf' =>
+      obtain rfl := values_inj hos
+      rw [hf] at hf'
+      cases hf'
+      exact Le.refl _
 
-theorem checked_keeps (ρ : Reason) {a a' : Analysis} (h : Keeps a a') :
-    Keeps (checked ρ a) (checked ρ a') := by
-  by_cases hf : a.outcome = .value (.boolean false)
-  · have e : checked ρ a = ⟨.veto ρ, a.opened, a.opened⟩ := by
-      unfold checked
-      rw [hf]
-    rw [e]
-    have same : a.opened = ∅ → checked ρ a' = ⟨.veto ρ, a'.opened, a'.opened⟩ := by
-      intro k
-      unfold checked
-      rw [(h.1 k).1, hf]
-    constructor
-    · intro k
-      rw [same k]
-      exact ⟨rfl, (h.1 k).2⟩
-    · intro _ k
-      rw [same k]
-      exact ⟨ρ, rfl⟩
-  · have plain : ∀ {b : Analysis}, b.outcome ≠ .value (.boolean false) → checked ρ b = b := by
-      intro b hb
-      unfold checked
-      split
-      · exact absurd ‹_› hb
-      · rfl
-    rw [plain hf]
-    constructor
-    · intro k
-      obtain ⟨ho, hk⟩ := h.1 k
-      rw [plain (by rw [ho]; exact hf)]
-      exact ⟨ho, hk⟩
-    · intro hv k
-      have hv' := h.2 hv k
-      rw [checked_veto ρ hv']
-      exact hv'
+/-- Where two lists of reads have the same site, their outcomes are in order. -/
+def Rel (rs rs' : List Read) : Prop := ∀ r ∈ rs, ∀ r' ∈ rs', r.site = r'.site →
+  Le r.outcome r'.outcome
 
-/-! ## Reads of both derivations -/
-
-/-- What is read at one site is stable. -/
-def Agree (rs rs' : List Read) : Prop :=
-  ∀ r ∈ rs, ∀ r' ∈ rs', r'.site = r.site → Keeps r.analysis r'.analysis
-
-/-- What is read at one position is stable. -/
-def Near (rs rs' : List Read) : Prop :=
-  ∀ (n : Nat) (r r' : Read), rs[n]? = some r → rs'[n]? = some r' → Keeps r.analysis r'.analysis
-
-theorem Agree.mono {rs rs' ss ss' : List Read} (h : Agree rs rs') (hs : ∀ r ∈ ss, r ∈ rs)
-    (hs' : ∀ r ∈ ss', r ∈ rs') : Agree ss ss' :=
-  fun r hr r' hr' e => h r (hs r hr) r' (hs' r' hr') e
-
-theorem Agree.tail {r r' : Read} {rs rs' : List Read} (h : Agree (r :: rs) (r' :: rs')) :
-    Agree rs rs' :=
-  h.mono (fun _ => List.mem_cons_of_mem _) (fun _ => List.mem_cons_of_mem _)
-
-theorem Agree.head {s : Site} {a a' : Analysis} {w w' : Prop} {rs rs' : List Read}
-    (h : Agree (⟨s, a, w⟩ :: rs) (⟨s, a', w'⟩ :: rs')) : Keeps a a' :=
+theorem Rel.head {s : Site} {o o' : Outcome} {rs rs' : List Read}
+    (h : Rel (⟨s, o⟩ :: rs) (⟨s, o'⟩ :: rs')) : Le o o' :=
   h _ List.mem_cons_self _ List.mem_cons_self rfl
 
-theorem Near.tail {r r' : Read} {rs rs' : List Read} (h : Near (r :: rs) (r' :: rs')) :
-    Near rs rs' := fun n a b ha hb => h (n + 1) a b (by simpa using ha) (by simpa using hb)
+theorem Rel.tail {r r' : Read} {rs rs' : List Read} (h : Rel (r :: rs) (r' :: rs')) : Rel rs rs' :=
+  fun x hx y hy => h x (List.mem_cons_of_mem _ hx) y (List.mem_cons_of_mem _ hy)
 
-theorem Near.head {r r' : Read} {rs rs' : List Read} (h : Near (r :: rs) (r' :: rs')) :
-    Keeps r.analysis r'.analysis := h 0 r r' rfl rfl
+theorem Rel.parts {l₁ l₂ l₁' l₂' : List Read} (h : Rel (l₁ ++ l₂) (l₁' ++ l₂')) :
+    Rel l₁ l₁' ∧ Rel l₂ l₂' :=
+  ⟨fun x hx y hy => h x (List.mem_append_left _ hx) y (List.mem_append_left _ hy),
+    fun x hx y hy => h x (List.mem_append_right _ hx) y (List.mem_append_right _ hy)⟩
 
-variable {stops ends : Analysis → Prop}
-
-theorem walk_site {w : Prop} {ss : List Site} {rs : List Read} (h : Walk stops ends w ss rs) :
-    ∀ (n : Nat) (r : Read), rs[n]? = some r → ss[n]? = some r.site := by
+theorem walk_runs {ss : List Site} {rs : List Read} (h : Walk Outcome.IsVeto ss rs) :
+    ∀ {rs'}, Walk Outcome.IsVeto ss rs' → Rel rs rs' → Runs (outcomes rs) (outcomes rs') := by
   induction h with
-  | done => intro n r h; simp at h
-  | stop _ =>
-    intro n r h
-    cases n with
-    | zero => cases h; rfl
-    | succ n => simp at h
-  | go _ _ ih =>
-    intro n r h
-    cases n with
-    | zero => cases h; rfl
-    | succ n => simpa using ih n r (by simpa using h)
+  | done => intro rs' h' _; cases h'; exact .nil
+  | stop hs =>
+    intro rs' h' hr
+    cases h' with
+    | stop hs' => exact .veto hs' hr.head
+    | go hs' _ => exact absurd (hr.head.2 hs) hs'
+  | go hs _ ih =>
+    intro rs' h' hr
+    cases h' with
+    | stop hs' => exact .veto hs' hr.head
+    | go hs' hw => exact .cons hr.head (ih hw hr.tail)
 
-theorem walk_near {w w' : Prop} {ss : List Site} {rs rs' : List Read}
-    (h : Walk stops ends w ss rs) (h' : Walk stops ends w' ss rs') (ha : Agree rs rs') :
-    Near rs rs' := by
-  intro n r r' hr hr'
-  refine ha r (List.mem_of_getElem? hr) r' (List.mem_of_getElem? hr') ?_
-  have e := walk_site h n r hr
-  rw [walk_site h' n r' hr'] at e
-  exact Option.some.inj e
+theorem strictly_mono {ss : List Site} {f : List Value → Option Outcome} {o o' : Outcome}
+    {rs rs' : List Read} (h : Strictly ss f o rs) (h' : Strictly ss f o' rs') (hr : Rel rs rs') :
+    Le o o' := by
+  cases h with
+  | mk hw hs =>
+    cases h' with
+    | mk hw' hs' => exact strict_mono (walk_runs hw hw' hr) hs hs'
 
-/-- A walk whose reads are settled is the same. -/
-theorem walk_settled (hs : ∀ {a a' : Analysis}, a.opened = ∅ → a'.opened = ∅ →
-      a'.outcome = a.outcome → (stops a ↔ stops a'))
-    {w : Prop} {ss : List Site} {rs : List Read} (h : Walk stops ends w ss rs) :
-    ∀ {w' : Prop} {rs' : List Read}, Walk stops ends w' ss rs' → Near rs rs' →
-      (∀ r ∈ rs, r.analysis.opened = ∅) →
-      (analyses rs').map (·.outcome) = (analyses rs).map (·.outcome) ∧
-        ∀ r ∈ rs', r.analysis.opened = ∅ := by
+/-- The outcomes of walks up to the first value that absorbs, under two requests. -/
+inductive Joining (β : Bool) : List Outcome → List Outcome → Prop
+  | nil : Joining β [] []
+  | absorb {o os os'} : Le o (.value (.boolean β)) → Joining β (o :: os) (.value (.boolean β) :: os')
+  | cons {o o' os os'} : Le o o' → Joining β os os' → Joining β (o :: os) (o' :: os')
+
+theorem walk_joining {β : Bool} {ss : List Site} {rs : List Read}
+    (h : Walk (· = .value (.boolean β)) ss rs) :
+    ∀ {rs'}, Walk (· = .value (.boolean β)) ss rs' → Rel rs rs' →
+      Joining β (outcomes rs) (outcomes rs') := by
   induction h with
-  | done =>
-    intro w' rs' h' _ _
-    cases h'
-    exact ⟨rfl, by simp⟩
-  | @stop w s ss a ha =>
-    intro w' rs' h' hn ho
-    have oa : a.opened = ∅ := ho _ List.mem_cons_self
+  | done => intro rs' h' _; cases h'; exact .nil
+  | stop hs =>
+    intro rs' h' hr
     cases h' with
-    | stop _ =>
-      obtain ⟨e, e'⟩ := hn.head.1 oa
-      exact ⟨by simpa [analyses] using e, by simpa using e'⟩
-    | go hna _ =>
-      obtain ⟨e, e'⟩ := hn.head.1 oa
-      exact absurd ((hs oa e' e).1 ha) hna
-  | @go w s ss a rs ha _ ih =>
-    intro w' rs' h' hn ho
-    have oa : a.opened = ∅ := ho _ List.mem_cons_self
+    | stop hs' => subst hs'; exact .absorb hr.head
+    | go hs' _ => subst hs; exact absurd hr.head.value hs'
+  | go hs _ ih =>
+    intro rs' h' hr
     cases h' with
-    | stop ha' =>
-      obtain ⟨e, e'⟩ := hn.head.1 oa
-      exact absurd ((hs oa e' e).2 ha') ha
-    | go _ hw =>
-      obtain ⟨e, e'⟩ := hn.head.1 oa
-      obtain ⟨i, i'⟩ := ih hw hn.tail (fun r hr => ho r (List.mem_cons_of_mem _ hr))
-      constructor
-      · simp only [analyses, List.map_cons, List.cons.injEq] at i ⊢
-        exact ⟨e, i⟩
-      · intro r hr
-        rcases List.mem_cons.1 hr with rfl | hr
-        · exact e'
-        · exact i' r hr
+    | stop hs' => subst hs'; exact .absorb hr.head
+    | go hs' hw => exact .cons hr.head (ih hw hr.tail)
 
-/-- A walk meets what another one reads, unless it stops before. -/
-theorem walk_meets {w : Prop} {ss : List Site} {rs : List Read} (h : Walk stops ends w ss rs) :
-    ∀ {w' : Prop} {rs' : List Read}, Walk stops ends w' ss rs' → Near rs rs' → ∀ r ∈ rs,
-      (∃ r' ∈ rs', Keeps r.analysis r'.analysis) ∨ ∃ r' ∈ rs', stops r'.analysis := by
+theorem Joining.absorbs {β : Bool} {os os' : List Outcome} (h : Joining β os os')
+    (hm : Outcome.value (.boolean β) ∈ os) : Outcome.value (.boolean β) ∈ os' := by
   induction h with
-  | done => intro w' rs' _ _ r hr; simp at hr
-  | stop _ =>
-    intro w' rs' h' hn r hr
-    cases List.mem_singleton.1 hr
-    cases h' with
-    | stop _ => exact .inl ⟨_, List.mem_cons_self, hn.head⟩
-    | go _ _ => exact .inl ⟨_, List.mem_cons_self, hn.head⟩
-  | go _ _ ih =>
-    intro w' rs' h' hn r hr
-    cases h' with
-    | stop hs => exact .inr ⟨_, List.mem_cons_self, hs⟩
-    | go _ hw =>
-      rcases List.mem_cons.1 hr with rfl | hr
-      · exact .inl ⟨_, List.mem_cons_self, hn.head⟩
-      · rcases ih hw hn.tail r hr with ⟨r', hr', k⟩ | ⟨r', hr', k⟩
-        · exact .inl ⟨r', List.mem_cons_of_mem _ hr', k⟩
-        · exact .inr ⟨r', List.mem_cons_of_mem _ hr', k⟩
+  | nil => simp at hm
+  | absorb _ => simp
+  | cons hl _ ih =>
+    rcases List.mem_cons.mp hm with rfl | hm
+    · rw [hl.value]
+      simp
+    · exact List.mem_cons_of_mem _ (ih hm)
 
-/-! ## Strict operators -/
+/-- Where nothing absorbs or waits, nothing does with more data, and a veto stays one. -/
+theorem Joining.determined {β : Bool} {os os' : List Outcome} (h : Joining β os os')
+    (hb : .value (.boolean β) ∉ os) (hn : ∀ N, .waits N ∉ os) :
+    (∀ m, Outcome.veto m ∈ os → ∃ m', Outcome.veto m' ∈ os') ∧ .value (.boolean β) ∉ os' ∧
+      ∀ N, .waits N ∉ os' := by
+  induction h with
+  | nil => simp
+  | @absorb o os os' hl =>
+    cases o with
+    | value v =>
+      cases hl.value
+      exact absurd List.mem_cons_self hb
+    | veto m =>
+      obtain ⟨_, h⟩ := hl.veto
+      cases h
+    | waits N => exact absurd List.mem_cons_self (hn N)
+  | @cons o o' os os' hl _ ih =>
+    obtain ⟨h₁, h₂, h₃⟩ := ih (fun h => hb (List.mem_cons_of_mem _ h))
+      fun N h => hn N (List.mem_cons_of_mem _ h)
+    cases o with
+    | value v =>
+      obtain rfl := hl.value
+      refine ⟨fun m hm => ?_, fun h => ?_, fun N h => ?_⟩
+      · rcases List.mem_cons.mp hm with h | hm
+        · cases h
+        · obtain ⟨m', h⟩ := h₁ m hm
+          exact ⟨m', List.mem_cons_of_mem _ h⟩
+      · rcases List.mem_cons.mp h with h | h
+        · exact hb (h ▸ List.mem_cons_self)
+        · exact h₂ h
+      · rcases List.mem_cons.mp h with h | h
+        · cases h
+        · exact h₃ N h
+    | veto m =>
+      obtain ⟨m', rfl⟩ := hl.veto
+      refine ⟨fun _ _ => ⟨m', List.mem_cons_self⟩, fun h => ?_, fun N h => ?_⟩
+      · rcases List.mem_cons.mp h with h | h
+        · cases h
+        · exact h₂ h
+      · rcases List.mem_cons.mp h with h | h
+        · cases h
+        · exact h₃ N h
+    | waits N => exact absurd List.mem_cons_self (hn N)
 
-theorem hard_congr {a a' : Analysis} (h : a'.outcome = a.outcome) : a.Hard ↔ a'.Hard := by
-  simp only [Analysis.Hard, h]
-
-theorem value_congr {a a' : Analysis} (h : a'.outcome = a.outcome) : a.IsValue ↔ a'.IsValue := by
-  simp only [Analysis.IsValue, h]
-
-theorem forall_outcome {p : Analysis → Prop} {as as' : List Analysis}
-    (hp : ∀ {a a' : Analysis}, a'.outcome = a.outcome → (p a ↔ p a'))
-    (h : as'.map (·.outcome) = as.map (·.outcome)) : (∀ a ∈ as, p a) → ∀ a ∈ as', p a := by
-  intro ha a' ha'
-  have hm : a'.outcome ∈ as.map (·.outcome) := by
-    rw [← h]
-    exact List.mem_map_of_mem ha'
-  obtain ⟨a, hm, e⟩ := List.mem_map.1 hm
-  exact (hp e.symm).1 (ha a hm)
-
-theorem first_unique {p : Analysis → Prop}
-    (hp : ∀ {a a' : Analysis}, a'.outcome = a.outcome → (p a ↔ p a')) {a a' : Analysis}
-    (ha : ¬ p a) (ha' : ¬ p a') {after after' : List Analysis} :
-    ∀ {before before' : List Analysis},
-      (before' ++ a' :: after').map (·.outcome) = (before ++ a :: after).map (·.outcome) →
-      (∀ b ∈ before, p b) → (∀ b ∈ before', p b) → a'.outcome = a.outcome
-  | [], [], e, _, _ => by simp at e; exact e.1
-  | [], b' :: _, e, _, h' => by
+theorem Joining.values {β : Bool} {os os' : List Outcome} (h : Joining β os os')
+    (hv : ∀ o ∈ os, o = .value (.boolean !β)) : os' = os := by
+  induction h with
+  | nil => rfl
+  | absorb hl =>
+    obtain rfl := hv _ List.mem_cons_self
+    have e := hl.value
     simp at e
-    exact absurd ((hp e.1).2 (h' b' List.mem_cons_self)) ha
-  | b :: _, [], e, h, _ => by
-    simp at e
-    exact absurd ((hp e.1).1 (h b List.mem_cons_self)) ha'
-  | b :: before, b' :: before', e, h, h' => by
-    simp only [List.cons_append, List.map_cons, List.cons.injEq] at e
-    exact first_unique hp ha ha' e.2 (fun c hc => h c (List.mem_cons_of_mem _ hc))
-      (fun c hc => h' c (List.mem_cons_of_mem _ hc))
+  | cons hl _ ih =>
+    obtain rfl := hv _ List.mem_cons_self
+    rw [hl.value, ih fun o ho => hv o (List.mem_cons_of_mem _ ho)]
 
-theorem values_of {as : List Analysis} {vs : List Value}
-    (h : as.map (·.outcome) = vs.map .value) : ∀ a ∈ as, a.IsValue := by
-  intro a ha
-  have hm : a.outcome ∈ vs.map Outcome.value := by
-    rw [← h]
-    exact List.mem_map_of_mem ha
-  obtain ⟨v, _, e⟩ := List.mem_map.1 hm
-  exact ⟨v, e.symm⟩
-
-theorem hard_not_value {a : Analysis} (h : a.Hard) : ¬ a.IsValue := by
-  obtain ⟨r, e, _⟩ := h
-  exact not_value e
-
-theorem strictOut_unique {f : List Value → Option Outcome} {as as' : List Analysis}
-    {o o' : Outcome} (e : as'.map (·.outcome) = as.map (·.outcome)) (h : StrictOut f as o)
-    (h' : StrictOut f as' o') : o' = o := by
-  have ne : ∀ {a a' : Analysis}, a'.outcome = a.outcome → (¬ a.Hard ↔ ¬ a'.Hard) :=
-    fun e => not_congr (hard_congr e)
+theorem junction_mono {β : Bool} {os os' : List Outcome} {o o' : Outcome} (hl : Joining β os os')
+    (h : Junction β os o) (h' : Junction β os' o') : Le o o' := by
+  have ne : Outcome.value (.boolean !β) ≠ .value (.boolean β) := by simp
   cases h with
-  | @stop before a after r hb ha hr =>
-    have hard : a.Hard := ⟨r, ha, hr⟩
-    have hm : a ∈ before ++ a :: after := by simp
+  | absorbed ha =>
+    have m := hl.absorbs ha
     cases h' with
-    | @stop before' a' after' r' hb' ha' hr' =>
-      have := first_unique ne (not_not.2 hard) (not_not.2 ⟨r', ha', hr'⟩) e hb hb'
-      rw [ha, ha'] at this
-      exact this
-    | missing hn _ => exact absurd hard (forall_outcome ne e.symm hn a hm)
-    | value hv _ =>
-      exact absurd (forall_outcome value_congr e.symm (values_of hv) a hm) (hard_not_value hard)
-  | missing hn hx =>
+    | absorbed _ => exact Le.refl _
+    | waits hn _ => exact absurd m hn
+    | veto hn _ _ _ => exact absurd m hn
+    | all hall => exact absurd (hall _ m).symm ne
+  | waits _ _ => exact Le.waits
+  | veto hn hw e _ =>
+    obtain ⟨h₁, h₂, h₃⟩ := hl.determined hn hw
+    obtain ⟨m', hm'⟩ := h₁ _ (by rw [e]; exact List.mem_append_right _ List.mem_cons_self)
+    refine ⟨fun _ h => (by cases h), fun _ => ?_⟩
     cases h' with
-    | @stop before' a' after' r' hb' ha' hr' =>
-      exact absurd ⟨r', ha', hr'⟩ (forall_outcome ne e hn a' (by simp))
-    | missing _ _ =>
-      congr 2
-      ext k
-      have key : ∀ l : List Analysis, (∃ a ∈ l, ∃ K, a.outcome = .veto (.missing K) ∧ k ∈ K) ↔
-          ∃ o ∈ l.map (·.outcome), ∃ K, o = .veto (.missing K) ∧ k ∈ K := by
-        intro l
-        simp only [List.mem_map, exists_exists_and_eq_and]
-      simp only [Set.mem_ofPred_eq]
-      rw [key, key, e]
-    | value hv _ =>
-      obtain ⟨a, ha, hx⟩ := hx
-      exact absurd (forall_outcome value_congr e.symm (values_of hv) a ha) hx
-  | @value _ vs _ hv hf =>
+    | absorbed ha => exact absurd ha h₂
+    | waits _ he =>
+      obtain ⟨N, hN⟩ := he
+      exact absurd hN (h₃ N)
+    | veto _ _ _ _ => exact ⟨_, rfl⟩
+    | all hall => cases hall _ hm'
+  | all hall =>
+    obtain rfl := hl.values hall
     cases h' with
-    | @stop before' a' after' r' hb' ha' hr' =>
-      exact absurd (forall_outcome value_congr e (values_of hv) a' (by simp)) (not_value ha')
-    | missing _ hx =>
-      obtain ⟨a, ha, hx⟩ := hx
-      exact absurd (forall_outcome value_congr e (values_of hv) a ha) hx
-    | @value _ vs' _ hv' hf' =>
-      have hvs : vs' = vs := by
-        have : vs'.map Outcome.value = vs.map Outcome.value := by rw [← hv', ← hv, e]
-        exact List.map_injective_iff.2 (fun a b h => Outcome.value.inj h) this
-      rw [hvs, hf] at hf'
-      exact (Option.some.inj hf').symm
+    | absorbed ha => exact absurd (hall _ ha).symm ne
+    | waits _ he =>
+      obtain ⟨N, hN⟩ := he
+      cases hall _ hN
+    | veto _ _ e _ => cases hall _ (by rw [e]; exact List.mem_append_right _ List.mem_cons_self)
+    | all _ => exact Le.refl _
 
-theorem strictOut_veto {f : List Value → Option Outcome} {as : List Analysis} {o : Outcome}
-    (h : StrictOut f as o) {a : Analysis} (ha : a ∈ as) (hv : ¬ a.IsValue) :
-    ∃ r, o = .veto r := by
+theorem joined_mono {β : Bool} {ss : List Site} {o o' : Outcome} {rs rs' : List Read}
+    (h : Joined β ss o rs) (h' : Joined β ss o' rs') (hr : Rel rs rs') : Le o o' := by
   cases h with
-  | stop _ _ _ => exact ⟨_, rfl⟩
-  | missing _ _ => exact ⟨_, rfl⟩
-  | value h _ => exact absurd (values_of h a ha) hv
+  | mk hw _ hs =>
+    cases h' with
+    | mk hw' _ hs' => exact junction_mono (walk_joining hw hw' hr) hs hs'
 
-theorem mem_analyses {rs : List Read} {a : Analysis} (h : a ∈ analyses rs) :
-    ∃ r ∈ rs, r.analysis = a := List.mem_map.1 h
-
-theorem analyses_mem {rs : List Read} {r : Read} (h : r ∈ rs) : r.analysis ∈ analyses rs :=
-  List.mem_map_of_mem h
-
-theorem union_opened {as : List Analysis} :
-    union (as.map (·.opened)) = ∅ ↔ ∀ a ∈ as, a.opened = ∅ := by
-  simp [union_empty]
-
-theorem strictly_near {ss : List Site} {f : List Value → Option Outcome} {a a' : Analysis}
-    {rs rs' : List Read} (h : Strictly ss f a rs) (h' : Strictly ss f a' rs') (hn : Near rs rs') :
-    Keeps a a' := by
-  obtain ⟨hw, ho⟩ := h
-  obtain ⟨hw', ho'⟩ := h'
-  have definitive : ∀ {a a' : Analysis}, a.opened = ∅ → a'.opened = ∅ → a'.outcome = a.outcome →
-      (a.Definitive ↔ a'.Definitive) := by
-    intro a a' e e' eo
-    simp only [Analysis.Definitive, Analysis.Settled, e, e', hard_congr eo]
-  have settled : (∀ r ∈ rs, r.analysis.opened = ∅) → _ :=
-    fun k => walk_settled definitive hw hw' hn k
-  have all : (∀ b ∈ analyses rs, b.opened = ∅) → ∀ r ∈ rs, r.analysis.opened = ∅ :=
-    fun k r hr => k _ (analyses_mem hr)
-  have meets : ∀ r ∈ rs, ¬ r.analysis.IsValue → r.analysis.asked = ∅ ∨ r.analysis.opened = ∅ →
-      ∃ b ∈ analyses rs', ¬ b.IsValue := by
-    intro r hr hv hk
-    rcases walk_meets hw hw' hn r hr with ⟨r', hr', k⟩ | ⟨r', hr', hd⟩
-    · refine ⟨r'.analysis, analyses_mem hr', ?_⟩
-      rcases hk with hk | hk
-      · obtain ⟨q, e⟩ := k.2 (not_value_veto hv) hk
-        exact not_value e
-      · rw [← value_congr (k.1 hk).1]
-        exact hv
-    · exact ⟨r'.analysis, analyses_mem hr', hard_not_value hd.2⟩
-  constructor
-  · intro k
-    simp only [strictOf, mk_opened, mk_outcome] at k ⊢
-    obtain ⟨e, e'⟩ := settled (all (union_opened.1 k))
-    refine ⟨strictOut_unique e ho ho', union_opened.2 ?_⟩
-    intro b hb
-    obtain ⟨r, hr, rfl⟩ := mem_analyses hb
-    exact e' r hr
-  · intro hv k
-    simp only [strictOf, mk_outcome] at hv ⊢
-    rw [strictOf, mk_asked _ _ hv] at k
-    split at k
-    · rename_i hd
-      obtain ⟨b, hb, hs, hh⟩ := hd
-      obtain ⟨r, hr, rfl⟩ := mem_analyses hb
-      obtain ⟨c, hc, hcv⟩ := meets r hr (hard_not_value hh) (.inr hs)
-      exact strictOut_veto ho' hc hcv
-    · have none : ∀ r ∈ rs, r.analysis.askOrOpen = ∅ := fun r hr =>
-        union_empty.1 k _ (List.mem_map_of_mem (analyses_mem hr))
-      by_cases hx : ∃ r ∈ rs, ¬ r.analysis.IsValue
-      · obtain ⟨r, hr, hrv⟩ := hx
-        obtain ⟨q, e⟩ := not_value_veto hrv
-        have hk := none r hr
-        simp only [Analysis.askOrOpen, e] at hk
-        obtain ⟨c, hc, hcv⟩ := meets r hr hrv (.inl hk)
-        exact strictOut_veto ho' hc hcv
-      · push Not at hx
-        have k' : ∀ r ∈ rs, r.analysis.opened = ∅ := by
-          intro r hr
-          obtain ⟨v, e⟩ := hx r hr
-          have hk := none r hr
-          simp only [Analysis.askOrOpen, e] at hk
-          exact hk
-        rw [strictOut_unique (settled k').1 ho ho']
-        exact hv
-
-theorem strictly_keeps {ss : List Site} {f : List Value → Option Outcome} {a a' : Analysis}
-    {rs rs' : List Read} (h : Strictly ss f a rs) (h' : Strictly ss f a' rs') (hn : Agree rs rs') :
-    Keeps a a' := by
-  have w := h
-  have w' := h'
-  obtain ⟨hw, -⟩ := w
-  obtain ⟨hw', -⟩ := w'
-  exact strictly_near h h' (walk_near hw hw' hn)
-
-/-! ## Junctions -/
-
-theorem absorbs_congr {β : Bool} {a a' : Analysis} (h : a'.outcome = a.outcome) :
-    a.Absorbs β ↔ a'.Absorbs β := by
-  simp only [Analysis.Absorbs, h]
-
-theorem junctionOut_unique {β : Bool} {as as' : List Analysis} {o o' : Outcome}
-    (e : as'.map (·.outcome) = as.map (·.outcome)) (h : JunctionOut β as o)
-    (h' : JunctionOut β as' o') : o' = o := by
-  have ne : ∀ {a a' : Analysis}, a'.outcome = a.outcome → (¬ a.Absorbs β ↔ ¬ a'.Absorbs β) :=
-    fun e => not_congr (absorbs_congr e)
-  have not_all : ∀ {l : List Analysis}, (∀ a ∈ l, a.outcome = .value (.boolean !β)) →
-      ∀ a ∈ l, ¬ a.Absorbs β := by
-    intro l hl a ha hab
-    rw [Analysis.Absorbs, hl a ha] at hab
-    cases β <;> simp at hab
-  have all_congr : ∀ {a a' : Analysis}, a'.outcome = a.outcome →
-      (a.outcome = .value (.boolean !β) ↔ a'.outcome = .value (.boolean !β)) := by
-    intro a a' e
-    rw [e]
+theorem headed_mono {s : Site} {rest rest' : Value → Outcome → List Read → Prop} {o o' : Outcome}
+    {rs rs' : List Read} (h : Headed s rest o rs) (h' : Headed s rest' o' rs') (hr : Rel rs rs')
+    (hm : ∀ v o o' rs rs', rest v o rs → rest' v o' rs' → Rel rs rs' → Le o o') : Le o o' := by
   cases h with
-  | @absorbed _ a _ _ hab =>
+  | value ho =>
     cases h' with
-    | absorbed _ _ => rfl
-    | veto hn _ _ => exact absurd hab (forall_outcome ne e.symm (fun x hx => (hn x hx).2) a (by simp))
-    | all hl => exact absurd hab (forall_outcome ne e.symm (not_all hl) a (by simp))
-  | @veto before a after r hn hb ha =>
+    | value ho' => have := hr.head.value; cases this; exact hm _ _ _ _ _ ho ho' hr.tail
+    | without hn => have := hr.head.value; subst this; exact (value_absurd hn).elim
+  | without hn =>
     cases h' with
-    | @absorbed _ b _ _ hab =>
-      exact absurd hab (forall_outcome ne e (fun x hx => (hn x hx).2) b (by simp))
-    | @veto before' a' after' r' hn' hb' ha' =>
-      have := first_unique value_congr (not_value ha) (not_value ha') e hb hb'
-      rw [ha, ha'] at this
-      exact this
-    | all hl =>
-      have := forall_outcome all_congr e.symm hl a (by simp)
-      rw [ha] at this
-      cases this
-  | all hl =>
-    cases h' with
-    | @absorbed _ b _ _ hab =>
-      exact absurd hab (forall_outcome ne e (not_all hl) b (by simp))
-    | @veto before' a' after' r' hn' hb' ha' =>
-      have := forall_outcome all_congr e hl a' (by simp)
-      rw [ha'] at this
-      cases this
-    | all _ => rfl
+    | value ho' => exact le_noValue (o' := o') hn hr.head
+    | without _ => exact hr.head
 
-theorem decided {β : Bool} {as : List Analysis} {o : Outcome} (h : ∃ a ∈ as, a.Decides β) :
-    junctionOf β as o = settledValue (.boolean β) := by
-  unfold junctionOf
-  split
-  · rfl
-  · exact absurd h ‹_›
-
-theorem undecided {β : Bool} {as : List Analysis} {o : Outcome} (h : ¬ ∃ a ∈ as, a.Decides β) :
-    junctionOf β as o = mk o (union (as.map (·.opened))) (union (as.map (·.opened))) := by
-  unfold junctionOf
-  split
-  · exact absurd ‹_› h
-  · rfl
-
-theorem joined_keeps {β : Bool} {ss : List Site} {a a' : Analysis} {rs rs' : List Read}
-    (h : Joined β ss a rs) (h' : Joined β ss a' rs') (ha : Agree rs rs') : Keeps a a' := by
-  obtain @⟨_, o, hw, ho⟩ := h
-  obtain @⟨_, o', hw', ho'⟩ := h'
-  have hn := walk_near hw hw' ha
-  have decides : ∀ {a a' : Analysis}, a.opened = ∅ → a'.opened = ∅ → a'.outcome = a.outcome →
-      (a.Decides β ↔ a'.Decides β) := by
-    intro a a' e e' eo
-    simp only [Analysis.Decides, Analysis.Settled, e, e', absorbs_congr eo]
-  by_cases hd : ∃ a ∈ analyses rs, a.Decides β
-  · have hd' : ∃ a ∈ analyses rs', a.Decides β := by
-      obtain ⟨b, hb, hs⟩ := hd
-      obtain ⟨r, hr, rfl⟩ := mem_analyses hb
-      rcases walk_meets hw hw' hn r hr with ⟨r', hr', k⟩ | ⟨r', hr', hd⟩
-      · obtain ⟨e, e'⟩ := k.1 hs.1
-        exact ⟨_, analyses_mem hr', (decides hs.1 e' e).1 hs⟩
-      · exact ⟨_, analyses_mem hr', hd⟩
-    rw [decided hd, decided hd']
-    exact keeps_refl _
-  · have main : (∀ b ∈ analyses rs, b.opened = ∅) →
-        (junctionOf β (analyses rs') o').outcome = o ∧
-          (junctionOf β (analyses rs') o').opened = ∅ := by
-      intro k
-      obtain ⟨e, e'⟩ := walk_settled decides hw hw' hn (fun r hr => k _ (analyses_mem hr))
-      have k' : ∀ b ∈ analyses rs', b.opened = ∅ := by
-        intro b hb
-        obtain ⟨r, hr, rfl⟩ := mem_analyses hb
-        exact e' r hr
-      have hd' : ¬ ∃ a ∈ analyses rs', a.Decides β := by
-        rintro ⟨b, hb, hs⟩
-        have hm : b.outcome ∈ (analyses rs).map (·.outcome) := by
-          rw [← e]
-          exact List.mem_map_of_mem hb
-        obtain ⟨c, hc, ec⟩ := List.mem_map.1 hm
-        exact hd ⟨c, hc, (decides (k c hc) (k' b hb) ec.symm).2 hs⟩
-      rw [undecided hd', mk_outcome, mk_opened]
-      exact ⟨junctionOut_unique e ho ho', union_opened.2 k'⟩
-    rw [undecided hd]
-    constructor
-    · intro k
-      rw [mk_opened] at k
-      rw [mk_outcome]
-      exact main (union_opened.1 k)
-    · intro hv k
-      rw [mk_outcome] at hv
-      rw [mk_asked _ _ hv] at k
-      rw [(main (union_opened.1 k)).1]
-      exact hv
-
-/-! ## Dependence, choices and owners -/
-
-theorem headed_keeps {s : Site} {rest rest' : Value → Analysis → List Read → Prop}
-    {a a' : Analysis} {rs rs' : List Read} (h : Headed s rest a rs) (h' : Headed s rest' a' rs')
-    (ha : Agree rs rs') (hr : ∀ {v b b' qs qs'}, rest v b qs → rest' v b' qs' → Agree qs qs' →
-      Keeps b b') : Keeps a a' := by
+theorem owned_mono {Φ : Frame} {ω : Option Term}
+    {rest rest' : Option Instance → Outcome → List Read → Prop} {o o' : Outcome}
+    {rs rs' : List Read} (h : Owned Φ ω rest o rs) (h' : Owned Φ ω rest' o' rs') (hr : Rel rs rs')
+    (hm : ∀ w o o' rs rs', rest w o rs → rest' w o' rs' → Rel rs rs' → Le o o') : Le o o' := by
   cases h with
-  | @value a b v qs e hb =>
-    by_cases ho : a.opened = ∅
-    · cases h' with
-      | @value a' b' v' qs' e' hb' =>
-        obtain ⟨k, k'⟩ := ha.head.1 ho
-        rw [e, e'] at k
-        cases k
-        exact dependent_keeps k' (hr hb hb' ha.tail)
-      | veto e' =>
-        have k := (ha.head.1 ho).1
-        rw [e, e'] at k
-        cases k
-    · exact dependent_open ho
-  | veto e =>
+  | nobody e ho =>
     cases h' with
-    | value e' hb' =>
-      have k := ha.head
-      apply keeps_open
-      · intro ho
-        have := (k.1 ho).1
-        rw [e, e'] at this
-        cases this
-      · intro hv ho
-        obtain ⟨q, hq⟩ := k.2 hv ho
-        rw [e'] at hq
-        cases hq
-    | veto e' => exact ha.head
-
-theorem branch_keeps {c b d a' : Analysis} (hc : ¬ c.Settled)
-    (h : (∃ r, b.outcome = .veto r) → b.asked = ∅ → (∃ r, d.outcome = .veto r) → d.asked = ∅ →
-      ∃ r, a'.outcome = .veto r) : Keeps (branchOf c b d) a' := by
-  constructor
-  · intro k
-    rw [branchOf, mk_opened] at k
-    exact absurd (Set.union_empty_iff.1 (Set.union_empty_iff.1 k).1).1 hc
-  · intro hv k
-    rw [branchOf, mk_outcome] at hv
-    rw [branchOf, mk_asked _ _ hv] at k
-    split at k
-    · exact absurd (Set.union_empty_iff.1 (Set.union_empty_iff.1 k).1).1 hc
-    · rename_i hy
-      simp only [Analysis.CanYield, not_or, not_not] at hy
-      exact h (not_value_veto hy.1.1) hy.1.2 (not_value_veto hy.2.1) hy.2.2
-
-theorem chosen_keeps {last last' : Prop → Analysis → List Read → Prop}
-    (hl : ∀ {w w' b b' qs qs'}, last w b qs → last' w' b' qs' → Agree qs qs' → Keeps b b')
-    {w : Prop} {cs : List (Site × Site)} {a : Analysis} {rs : List Read}
-    (h : Chosen last w cs a rs) : ∀ {w' : Prop} {a' : Analysis} {rs' : List Read},
-      Chosen last' w' cs a' rs' → Agree rs rs' → Keeps a a' := by
-  induction h with
-  | last hb =>
-    intro w' a' rs' h' ha
-    cases h' with
-    | last hb' => exact hl hb hb' ha
-  | yes hs e =>
-    intro w' a' rs' h' ha
-    cases h' with
-    | yes hs' e' => exact ha.tail.head
-    | no hs' e' _ =>
-      have k := (ha.head.1 hs).1
-      rw [e, e'] at k
-      cases k
-    | fixed hs' e' =>
-      have k := (ha.head.1 hs).1
-      rw [e, e'] at k
-      cases k
-    | unsettled hs' _ _ => exact absurd (ha.head.1 hs).2 hs'
-  | no hs e _ ih =>
-    intro w' a' rs' h' ha
-    cases h' with
-    | yes hs' e' =>
-      have k := (ha.head.1 hs).1
-      rw [e, e'] at k
-      cases k
-    | no hs' e' hb' => exact ih hb' ha.tail
-    | fixed hs' e' =>
-      have k := (ha.head.1 hs).1
-      rw [e, e'] at k
-      cases k
-    | unsettled hs' _ _ => exact absurd (ha.head.1 hs).2 hs'
-  | fixed hs e =>
-    intro w' a' rs' h' ha
-    cases h' with
-    | yes hs' e' =>
-      have k := (ha.head.1 hs).1
-      rw [e, e'] at k
-      cases k
-    | no hs' e' hb' =>
-      have k := (ha.head.1 hs).1
-      rw [e, e'] at k
-      cases k
-    | fixed hs' e' =>
-      have k := (ha.head.1 hs).1
-      rw [e, e'] at k
-      cases k
-      exact keeps_refl _
-    | unsettled hs' _ _ => exact absurd (ha.head.1 hs).2 hs'
-  | @unsettled w c b cs a e d rs hs _ _ ih =>
-    intro w' a' rs' h' ha
-    apply branch_keeps hs
-    intro hb kb hd kd
-    have body : ∀ {q : Analysis} {v : Prop}, ⟨b, q, v⟩ ∈ rs' → ∃ r, q.outcome = .veto r :=
-      fun {q v} hm =>
-        (ha ⟨b, e, _⟩ (List.mem_cons_of_mem _ List.mem_cons_self) ⟨b, q, v⟩ hm
-          rfl).2 hb kb
-    have later : ∀ {qs : List Read} {q : Analysis} {v : Prop}, Chosen last' v cs q qs →
-        (∀ r ∈ qs, r ∈ rs') → ∃ r, q.outcome = .veto r := by
-      intro qs q v hq hm
-      exact (ih hq (ha.mono
-        (fun r hr => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hr)) hm)).2 hd kd
-    cases h' with
-    | yes hs' e' => exact body (List.mem_cons_of_mem _ List.mem_cons_self)
-    | no hs' e' hq => exact later hq (fun r hr => List.mem_cons_of_mem _ hr)
-    | fixed hs' e' => exact ⟨_, rfl⟩
-    | unsettled hs' _ hq =>
-      rw [branchOf, mk_outcome]
-      unfold branchOut
-      split
-      · exact body (List.mem_cons_of_mem _ List.mem_cons_self)
-      · exact later hq (fun r hr => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hr))
-      · exact ⟨_, rfl⟩
-
-theorem follows_keeps {s : Site} {w w' : Prop} {b b' : Analysis} {qs qs' : List Read}
-    (h : Follows s w b qs) (h' : Follows s w' b' qs') (ha : Agree qs qs') : Keeps b b' := by
-  cases h
-  cases h'
-  exact ha.head
-
-theorem forced_keeps {ℓ : Thunk} {b b' : Analysis} {qs qs' : List Read}
-    (h : Forced ℓ b qs) (h' : Forced ℓ b' qs') (ha : Agree qs qs') : Keeps b b' := by
-  cases h with
-  | ready =>
-    cases h'
-    exact keeps_refl _
-  | term =>
-    cases h'
-    exact ha.head
-
-theorem owned_keeps {Φ : Frame} {ω : Option Term}
-    {rest rest' : Option Instance → Analysis → List Read → Prop} {a a' : Analysis}
-    {rs rs' : List Read} (h : Owned Φ ω rest a rs) (h' : Owned Φ ω rest' a' rs')
-    (ha : Agree rs rs') (hr : ∀ {w b b' qs qs'}, rest w b qs → rest' w b' qs' → Agree qs qs' →
-      Keeps b b') : Keeps a a' := by
-  cases h with
-  | nobody e hb =>
-    cases h' with
-    | nobody _ hb' => exact hr hb hb' ha
+    | nobody _ ho' => exact hm _ _ _ _ _ ho ho' hr
     | somebody e' _ => rw [e] at e'; cases e'
-  | somebody e hb =>
+  | somebody e ho =>
     cases h' with
     | nobody e' _ => rw [e] at e'; cases e'
-    | somebody e' hb' =>
-      rw [e] at e'
-      cases e'
-      refine headed_keeps hb hb' ha ?_
-      rintro v b b' qs qs' ⟨w, rfl, k⟩ ⟨w', ew, k'⟩ hq
-      cases ew
-      exact hr k k' hq
+    | somebody e' ho' =>
+      rw [e] at e'; cases e'
+      refine headed_mono ho ho' hr ?_
+      rintro v _ _ _ _ ⟨w, rfl, h⟩ ⟨w', e, h'⟩ hr
+      cases e; exact hm _ _ _ _ _ h h' hr
 
-theorem sized_keeps {F : Nat} {us : List Nat} {f : (Nat → ℚ) → Option Outcome}
-    {w : Option Instance} {b b' : Analysis} {qs qs' : List Read} (h : Sized P F us f w b qs)
-    (h' : Sized P F us f w b' qs') (ha : Agree qs qs') : Keeps b b' := by
+variable {P : Program} {σ σ' : Request}
+
+theorem sized_mono {F : Nat} {us : List Nat} {f : (Nat → ℚ) → Option Outcome} {w : Option Instance}
+    {o o' : Outcome} {rs rs' : List Read} (h : Sized P F us f w o rs)
+    (h' : Sized P F us f w o' rs') (hr : Rel rs rs') : Le o o' := by
   cases h with
-  | literals e =>
-    cases h' with
-    | literals e' =>
-      rw [e] at e'
-      cases e'
-      exact keeps_refl _
-  | scales hb =>
-    cases h' with
-    | scales hb' => exact strictly_keeps hb hb' ha
+  | literals e => cases h' with | literals e' => rw [e] at e'; cases e'; exact Le.refl _
+  | scales hs => cases h' with | scales hs' => exact strictly_mono hs hs' hr
 
-/-! ## Parameters and lists -/
+theorem chosen_mono {last : Outcome → List Read → Prop} {cs : List (Site × Site)}
+    (hm : ∀ o o' rs rs', last o rs → last o' rs' → Rel rs rs' → Le o o') {o : Outcome}
+    {rs : List Read} (h : Chosen last cs o rs) :
+    ∀ {o' rs'}, Chosen last cs o' rs' → Rel rs rs' → Le o o' := by
+  induction h with
+  | last hl => intro o' rs' h' hr; cases h' with | last hl' => exact hm _ _ _ _ hl hl' hr
+  | yes =>
+    intro o' rs' h' hr
+    cases h' with
+    | yes => exact hr.tail.head
+    | no _ => have := hr.head.value; cases this
+    | stops hn => have := hr.head.value; subst this; exact (value_absurd hn).elim
+  | no _ ih =>
+    intro o' rs' h' hr
+    cases h' with
+    | yes => have := hr.head.value; cases this
+    | no hc => exact ih hc hr.tail
+    | stops hn => have := hr.head.value; subst this; exact (value_absurd hn).elim
+  | stops hn =>
+    intro o' rs' h' hr
+    cases h' with
+    | yes => exact le_noValue (o' := o') hn hr.head
+    | no _ => exact le_noValue (o' := o') hn hr.head
+    | stops _ => exact hr.head
 
-theorem given_none {i : Instance} {x : Nat} {D : Definition} {p : Parameter} {a : Analysis}
-    (h : Derives P σ (.given i x) a) (hD : P.definitionOf i = some D)
-    (hp : D.parameters[x]? = some p) (hs : σ (i.path ++ [.label p.label]) = none)
-    (hl : p.list = false) : ¬ a.IsValue := by
+theorem forced_mono {ℓ : Thunk} {o o' : Outcome} {rs rs' : List Read} (h : Forced ℓ o rs)
+    (h' : Forced ℓ o' rs') (hr : Rel rs rs') : Le o o' := by
   cases h with
-  | mk hr _ =>
-    cases hr with
-    | given hD' hp' hg =>
-      rw [hD] at hD'
-      cases hD'
-      rw [hp] at hp'
-      cases hp'
-      cases hg with
-      | plain e _ _ _ => rw [hs] at e; cases e
-      | measures e _ _ _ => rw [hs] at e; cases e
-      | rows e _ _ => rw [hs] at e; cases e
-      | noElements _ e => rw [hl] at e; cases e
-      | nothing _ _ => exact not_value rfl
+  | ready => cases h'; exact Le.refl _
+  | term => cases h'; exact hr.head
 
-theorem gives_keeps {i : Instance} {x : Nat} {D : Definition} {p : Parameter}
-    {refusal refusal' : Nat → Reason} {a a' : Analysis} {rs rs' : List Read}
-    (same : ∀ k g, σ k = some g → σ' k = some g)
-    (req : σ (i.path ++ [.label p.label]) = none → σ' (i.path ++ [.label p.label]) ≠ none →
-      p.default = none ∧ p.list = false)
-    (hD : P.definitionOf i = some D) (hp : D.parameters[x]? = some p)
-    (h : Gives' σ i x p refusal a rs) (hd : ∀ r ∈ rs, Derives P σ r.site r.analysis)
-    (h' : Gives' σ' i x p refusal' a' rs') (ha : Agree rs rs') :
-    Keeps a a' ∧ (a.IsValue → refusal' = refusal) := by
+theorem check_mono {f : Nat → Outcome} {m : Nat} {o o' : Outcome} (h : Le o o') :
+    Le (check f m o) (check f m o') := by
+  cases o with
+  | value v => rw [h.value]; exact Le.refl _
+  | veto c => obtain ⟨c', rfl⟩ := h.veto; exact h
+  | waits N => exact Le.waits
+
+theorem checked_runs {i : Instance} {f : Nat → Outcome} {v : Value} {cs : List Predicate}
+    {os : List Outcome} {rs : List Read} (h : Checked i f v cs os rs) :
+    ∀ {os' rs'}, Checked i f v cs os' rs' → Rel rs rs' → Runs os os' := by
+  induction h with
+  | done => intro os' rs' h' _; cases h'; exact .nil
+  | stop hs =>
+    intro os' rs' h' hr
+    cases h' with
+    | stop hs' => exact .veto hs' (check_mono hr.head)
+    | go hs' _ => exact absurd ((check_mono hr.head).2 hs) hs'
+  | go hs _ ih =>
+    intro os' rs' h' hr
+    cases h' with
+    | stop hs' => exact .veto hs' (check_mono hr.head)
+    | go _ hc => exact .cons (check_mono hr.head) (ih hc hr.tail)
+
+theorem refined_mono {i : Instance} {f : Nat → Outcome} {cs : List Predicate} {v : Value}
+    {o o' : Outcome} {rs rs' : List Read} (h : Refined i f cs v o rs)
+    (h' : Refined i f cs v o' rs') (hr : Rel rs rs') : Le o o' := by
   cases h with
-  | argument e =>
+  | mk hc hs =>
     cases h' with
-    | argument e' =>
-      rw [e] at e'
-      cases e'
-      exact ⟨ha.head, fun _ => rfl⟩
-    | request e' _ => rw [e] at e'; cases e'
-    | default e' _ _ => rw [e] at e'; cases e'
-    | nothing e' _ _ => rw [e] at e'; cases e'
-  | request e s =>
-    have s' := same _ _ s
-    cases h' with
-    | argument e' => rw [e] at e'; cases e'
-    | request _ _ => exact ⟨ha.head, fun _ => rfl⟩
-    | default _ n _ => rw [s'] at n; cases n
-    | nothing _ n _ => rw [s'] at n; cases n
-  | default e s t =>
-    cases h' with
-    | argument e' => rw [e] at e'; cases e'
-    | request _ g =>
-      have := (req s (by rw [g]; simp)).1
-      rw [t] at this
-      cases this
-    | default _ _ t' =>
-      rw [t] at t'
-      cases t'
-      exact ⟨ha.head, fun _ => rfl⟩
-    | nothing _ _ t' => rw [t] at t'; cases t'
-  | nothing e s t =>
-    cases h' with
-    | argument e' => rw [e] at e'; cases e'
-    | request _ g =>
-      have hl := (req s (by rw [g]; simp)).2
-      exact ⟨ha.head, fun hv => absurd hv (given_none (hd _ List.mem_cons_self) hD hp s hl)⟩
-    | default _ _ t' => rw [t] at t'; cases t'
-    | nothing _ _ _ => exact ⟨ha.head, fun _ => rfl⟩
+    | mk hc' hs' => exact strict_mono (checked_runs hc hc' hr) hs hs'
 
-theorem refined_keeps {i : Instance} {refusal : Nat → Reason} {cs : List Predicate} {v : Value}
-    {a a' : Analysis} {rs rs' : List Read} (h : Refined i refusal cs v a rs)
-    (h' : Refined i refusal cs v a' rs') (ha : Agree rs rs') : Keeps a a' := by
-  obtain ⟨checks, hl, hc, hs⟩ := h
-  obtain ⟨checks', hl', hc', hs'⟩ := h'
-  have w := hs
-  have w' := hs'
-  obtain ⟨hw, -⟩ := w
-  obtain ⟨hw', -⟩ := w'
-  refine strictly_near hs hs' ?_
-  intro n k k' hk hk'
-  have site := walk_site hw n k hk
-  have site' := walk_site hw' n k' hk'
-  rw [List.getElem?_map] at site site'
-  cases hn : cs[n]? with
-  | none => rw [hn] at site; cases site
-  | some c =>
-    rw [hn] at site site'
-    have se : k'.site = k.site := by
-      rw [Option.map_some, Option.some.injEq] at site site'
-      rw [← site, ← site']
-    have lt : n < rs.length := by
-      rw [← hl]
-      exact (List.getElem?_eq_some_iff.1 hk).1
-    have lt' : n < rs'.length := by
-      rw [← hl']
-      exact (List.getElem?_eq_some_iff.1 hk').1
-    obtain ⟨s1, -, an⟩ := hc n c rs[n] k hn (List.getElem?_eq_getElem lt) hk
-    obtain ⟨s1', -, an'⟩ := hc' n c rs'[n] k' hn (List.getElem?_eq_getElem lt') hk'
-    rw [an, an']
-    apply checked_keeps
-    exact ha _ (List.getElem_mem lt) _ (List.getElem_mem lt') (by rw [← s1, ← s1', se])
+theorem probe_mono {o o' : Outcome} (h : Le o o') : Le (probe o) (probe o') := by
+  cases o with
+  | value v => rw [h.value]; exact Le.refl _
+  | veto c => obtain ⟨c', rfl⟩ := h.veto; exact Le.refl _
+  | waits N => exact Le.waits
 
-theorem provides_keeps {i : Instance} {p : Parameter} {a a' : Analysis} {rs rs' : List Read}
-    (inst : σ'.instant = σ.instant) (same : ∀ k g, σ k = some g → σ' k = some g)
-    (req : σ (i.path ++ [.label p.label]) = none → σ' (i.path ++ [.label p.label]) ≠ none →
-      p.default = none ∧ p.list = false)
-    (h : Provides P σ i p a rs) (h' : Provides P σ' i p a' rs') (ha : Agree rs rs') :
-    Keeps a a' := by
-  cases h with
-  | plain s m u e =>
-    have s' := same _ _ s
-    cases h' with
-    | plain g _ _ e' =>
-      rw [s'] at g
-      cases g
-      rw [inst, e] at e'
-      cases e'
-      exact keeps_refl _
-    | measures _ m' _ _ => rw [m] at m'; cases m'
-    | rows g _ _ =>
-      rw [s'] at g
-      cases g
-      cases e
-    | noElements g _ => rw [s'] at g; cases g
-    | nothing g _ => rw [s'] at g; cases g
-  | measures s m n hb =>
-    have s' := same _ _ s
-    cases h' with
-    | plain _ m' _ _ => rw [m] at m'; cases m'
-    | measures g m' _ hb' =>
-      rw [s'] at g
-      cases g
-      rw [m] at m'
-      cases m'
-      rw [inst] at hb'
-      exact owned_keeps hb hb' ha (fun k k' hq => sized_keeps k k' hq)
-    | rows g _ m' => rw [m] at m'; cases m'
-    | noElements g _ => rw [s'] at g; cases g
-    | nothing g _ => rw [s'] at g; cases g
-  | rows s d m =>
-    have s' := same _ _ s
-    cases h' with
-    | plain g _ _ e' =>
-      rw [s'] at g
-      cases g
-      cases e'
-    | measures _ m' _ _ => rw [m] at m'; cases m'
-    | rows g d' _ =>
-      rw [s'] at g
-      cases g
-      rw [d] at d'
-      cases d'
-      exact keeps_refl _
-    | noElements g _ => rw [s'] at g; cases g
-    | nothing g _ => rw [s'] at g; cases g
-  | noElements s l =>
-    have clash : ∀ {g}, σ' (i.path ++ [.label p.label]) = some g → False := by
-      intro g e
-      have := (req s (by rw [e]; simp)).2
-      rw [l] at this
-      cases this
-    cases h' with
-    | plain g _ _ _ => exact (clash g).elim
-    | measures g _ _ _ => exact (clash g).elim
-    | rows g _ _ => exact (clash g).elim
-    | noElements _ _ => exact keeps_refl _
-    | nothing _ l' => rw [l] at l'; cases l'
-  | nothing s l =>
-    exact keeps_open (Set.singleton_ne_empty _) (fun _ => Set.singleton_ne_empty _)
-
-theorem each_keeps {Φ : Frame} {b : Term} {ls : List Thunk} {op : ListOperator} {a a' : Analysis}
-    {rs rs' : List Read} (h : Each' P Φ b ls op a rs) (h' : Each' P Φ b ls op a' rs')
-    (ha : Agree rs rs') : Keeps a a' := by
+theorem each_mono {Φ : Frame} {b : Term} {ls : List Thunk} {op : ListOperator} {o o' : Outcome}
+    {rs rs' : List Read} (h : Each' P Φ b ls op o rs) (h' : Each' P Φ b ls op o' rs')
+    (hr : Rel rs rs') : Le o o' := by
   cases h with
   | map =>
     cases h' with
-    | map => exact keeps_refl _
-    | collect c _ => simp at c
-  | collect c hb =>
+    | map => exact Le.refl _
+    | collect hop _ => rcases hop with h | ⟨_, h⟩ | ⟨_, h⟩ | ⟨_, h⟩ | h | h <;> cases h
+  | collect hop hs =>
     cases h' with
-    | map => simp at c
-    | collect _ hb' => exact strictly_keeps hb hb' ha
-    | find _ => simp at c
-    | quantifier _ => simp at c
-  | find hb =>
+    | collect _ hs' => exact strictly_mono hs hs' hr
+    | _ => rcases hop with h | ⟨_, h⟩ | ⟨_, h⟩ | ⟨_, h⟩ | h | h <;> cases h
+  | find hc =>
     cases h' with
-    | collect c _ => simp at c
-    | find hb' =>
-      refine chosen_keeps ?_ hb hb' ha
-      rintro _ _ _ _ _ _ ⟨rfl, _⟩ ⟨rfl, _⟩ _
-      exact keeps_refl _
-  | quantifier hb =>
+    | find hc' =>
+      refine chosen_mono ?_ hc hc' hr
+      rintro _ _ _ _ ⟨rfl, _⟩ ⟨rfl, _⟩ _; exact Le.refl _
+    | collect hop _ => rcases hop with h | ⟨_, h⟩ | ⟨_, h⟩ | ⟨_, h⟩ | h | h <;> cases h
+  | quantifier hj =>
     cases h' with
-    | collect c _ => simp at c
-    | quantifier hb' => exact joined_keeps hb hb' ha
+    | quantifier hj' => exact joined_mono hj hj' hr
+    | collect hop _ => rcases hop with h | ⟨_, h⟩ | ⟨_, h⟩ | ⟨_, h⟩ | h | h <;> cases h
 
-/-! ## The sites that read a request value -/
-
-/-- No read is of a request value. -/
-def Plain (rs : List Read) : Prop := ∀ r ∈ rs, ∀ i x, r.site ≠ .given i x
-
-theorem Plain.nil : Plain [] := by
-  intro r hr
-  simp at hr
-
-theorem Plain.cons {r : Read} {rs : List Read} (h : ∀ i x, r.site ≠ .given i x) (hs : Plain rs) :
-    Plain (r :: rs) := by
-  intro q hq
-  rcases List.mem_cons.1 hq with rfl | hq
-  · exact h
-  · exact hs q hq
-
-theorem Plain.one {Φ : Frame} {t : Term} {a : Analysis} {w : Prop} :
-    Plain [⟨.term Φ t, a, w⟩] := Plain.cons (fun _ _ => by simp) .nil
-
-/-- The site of a field is no request value. -/
-theorem field_site {i : Instance} {label : Nat} {s : Site} (h : P.fieldSite i label = some s)
-    (j : Instance) (x : Nat) : s ≠ .given j x := by
-  unfold Program.fieldSite at h
-  rintro rfl
-  cases hD : P.definitionOf i with
-  | none => rw [hD] at h; cases h
-  | some D =>
-    rw [hD] at h
-    simp only [Option.bind_eq_bind, Option.bind_some] at h
-    split at h
-    · cases h
-    · simp only [Option.map_eq_some_iff] at h
-      obtain ⟨_, _, e⟩ := h
-      cases e
-
-theorem walk_plain {w : Prop} {ss : List Site} {rs : List Read} (h : Walk stops ends w ss rs)
-    (hs : ∀ s ∈ ss, ∃ Φ t, s = .term Φ t) : Plain rs := by
-  intro r hr i x e
-  obtain ⟨n, hn⟩ := List.mem_iff_getElem?.1 hr
-  obtain ⟨Φ, t, e'⟩ := hs _ (List.mem_of_getElem? (walk_site h n r hn))
-  rw [e] at e'
-  cases e'
-
-theorem strictly_plain {ss : List Site} {f : List Value → Option Outcome} {a : Analysis}
-    {rs : List Read} (h : Strictly ss f a rs) (hs : ∀ s ∈ ss, ∃ Φ t, s = .term Φ t) :
-    Plain rs := by
-  obtain ⟨hw, -⟩ := h
-  exact walk_plain hw hs
-
-theorem joined_plain {β : Bool} {ss : List Site} {a : Analysis}
-    {rs : List Read} (h : Joined β ss a rs) (hs : ∀ s ∈ ss, ∃ Φ t, s = .term Φ t) :
-    Plain rs := by
-  obtain ⟨hw, -⟩ := h
-  exact walk_plain hw hs
-
-theorem terms {α : Type} {l : List α} {f : α → Frame} {g : α → Term} :
-    ∀ s ∈ l.map (fun e => Site.term (f e) (g e)), ∃ Φ t, s = .term Φ t := by
-  intro s hs
-  obtain ⟨e, _, rfl⟩ := List.mem_map.1 hs
-  exact ⟨_, _, rfl⟩
-
-theorem headed_plain {Φ : Frame} {t : Term} {rest : Value → Analysis → List Read → Prop}
-    {a : Analysis} {rs : List Read} (h : Headed (.term Φ t) rest a rs)
-    (hr : ∀ {v b qs}, rest v b qs → Plain qs) : Plain rs := by
+theorem provides_mono (hi : σ'.instant = σ.instant) {i : Instance} {p : Parameter} {o o' : Outcome}
+    {rs rs' : List Read} (hk : σ' (keyOf i p) = σ (keyOf i p)) (h : Provides P σ i p o rs)
+    (h' : Provides P σ' i p o' rs') (hr : Rel rs rs') : Le o o' := by
+  unfold keyOf at hk
   cases h with
-  | value _ hb => exact Plain.cons (fun _ _ => by simp) (hr hb)
-  | veto _ => exact Plain.one
-
-theorem chosen_plain {last : Prop → Analysis → List Read → Prop}
-    (hl : ∀ {w b qs}, last w b qs → Plain qs) {w : Prop} {cs : List (Site × Site)} {a : Analysis}
-    {rs : List Read} (h : Chosen last w cs a rs) :
-    (∀ s ∈ cs, (∃ Φ t, s.1 = .term Φ t) ∧ ∃ Φ t, s.2 = .term Φ t) → Plain rs := by
-  induction h with
-  | last hb => exact fun _ => hl hb
-  | yes _ _ =>
-    intro hs
-    obtain ⟨⟨Φ, t, e⟩, Φ', t', e'⟩ := hs _ List.mem_cons_self
-    cases e
-    cases e'
-    exact Plain.cons (fun _ _ => by simp) .one
-  | no _ _ _ ih =>
-    intro hs
-    obtain ⟨⟨Φ, t, e⟩, -⟩ := hs _ List.mem_cons_self
-    cases e
-    exact Plain.cons (fun _ _ => by simp) (ih fun s h => hs s (List.mem_cons_of_mem _ h))
-  | fixed _ _ =>
-    intro hs
-    obtain ⟨⟨Φ, t, e⟩, -⟩ := hs _ List.mem_cons_self
-    cases e
-    exact .one
-  | unsettled _ _ _ ih =>
-    intro hs
-    obtain ⟨⟨Φ, t, e⟩, Φ', t', e'⟩ := hs _ List.mem_cons_self
-    cases e
-    cases e'
-    exact Plain.cons (fun _ _ => by simp) (Plain.cons (fun _ _ => by simp)
-      (ih fun s h => hs s (List.mem_cons_of_mem _ h)))
-
-theorem forced_plain {ℓ : Thunk} {a : Analysis} {rs : List Read} (h : Forced ℓ a rs) :
-    Plain rs := by
-  cases h with
-  | ready => exact .nil
-  | term => exact .one
-
-theorem owned_plain {Φ : Frame} {ω : Option Term}
-    {rest : Option Instance → Analysis → List Read → Prop} {a : Analysis} {rs : List Read}
-    (h : Owned Φ ω rest a rs) (hr : ∀ {w b qs}, rest w b qs → Plain qs) : Plain rs := by
-  cases h with
-  | nobody _ hb => exact hr hb
-  | somebody _ hb =>
-    refine headed_plain hb ?_
-    rintro v b qs ⟨w, _, k⟩
-    exact hr k
-
-theorem sized_plain {F : Nat} {us : List Nat} {f : (Nat → ℚ) → Option Outcome}
-    {w : Option Instance} {b : Analysis} {qs : List Read} (h : Sized P F us f w b qs) :
-    Plain qs := by
-  cases h with
-  | literals _ => exact .nil
-  | scales hb => exact strictly_plain hb terms
-
-theorem each_plain {Φ : Frame} {b : Term} {ls : List Thunk} {op : ListOperator} {a : Analysis}
-    {rs : List Read} (h : Each' P Φ b ls op a rs) : Plain rs := by
-  cases h with
-  | map => exact .nil
-  | collect _ hb => exact strictly_plain hb terms
-  | find hb =>
-    refine chosen_plain ?_ hb ?_
-    · rintro _ _ _ ⟨_, rfl⟩
-      exact .nil
-    · intro s hs
-      obtain ⟨e, _, rfl⟩ := List.mem_map.1 hs
-      exact ⟨⟨_, _, rfl⟩, _, _, rfl⟩
-  | quantifier hb => exact joined_plain hb terms
-
-theorem refined_plain {i : Instance} {refusal : Nat → Reason} {cs : List Predicate} {v : Value}
-    {a : Analysis} {rs : List Read} (h : Refined i refusal cs v a rs) : Plain rs := by
-  obtain ⟨checks, hl, hc, hs⟩ := h
-  have w := hs
-  obtain ⟨hw, -⟩ := w
-  intro r hr j y e
-  obtain ⟨n, hn⟩ := List.mem_iff_getElem?.1 hr
-  have lt : n < checks.length := by
-    rw [hl]
-    exact (List.getElem?_eq_some_iff.1 hn).1
-  have site := walk_site hw n _ (List.getElem?_eq_getElem lt)
-  rw [List.getElem?_map] at site
-  cases hk : cs[n]? with
-  | none => rw [hk] at site; cases site
-  | some c =>
-    rw [hk] at site
-    obtain ⟨s1, -, -⟩ := hc n c r _ hk hn (List.getElem?_eq_getElem lt)
-    rw [s1, e] at site
-    cases site
-
-/-- A site that reads a request value is the place of its parameter. -/
-theorem reader {s : Site} {a : Analysis} {rs : List Read} (h : Rule P σ s a rs) {r : Read}
-    (hr : r ∈ rs) {i : Instance} {x : Nat} (e : r.site = .given i x) : s = .parameter i x := by
-  have plain : Plain rs → s = .parameter i x := fun hp => absurd e (hp r hr i x)
-  cases h with
-  | boolean | number | ratio | text | date | time | instant | self | apply | list | user
-  | computation => exact plain .nil
-  | binder _ hf => exact plain (forced_plain hf)
-  | read _ => exact plain (Plain.cons (fun _ _ => by simp) .nil)
-  | result _ _ _ | implicit _ | rootBinding _ _ | probe => exact plain .one
-  | parameter _ _ hg _ =>
-    cases hg with
-    | argument _ => exact plain .one
-    | request _ _ =>
-      cases List.mem_singleton.1 hr
-      cases e
-      rfl
-    | default _ _ _ => exact plain .one
-    | nothing _ _ _ =>
-      cases List.mem_singleton.1 hr
-      cases e
-      rfl
-  | refined _ _ hg _ _ hf =>
-    rcases List.mem_append.1 hr with hr | hr
-    · cases hg with
-      | argument _ => exact absurd e (Plain.one r hr i x)
-      | request _ _ =>
-        cases List.mem_singleton.1 hr
-        cases e
-        rfl
-      | default _ _ _ => exact absurd e (Plain.one r hr i x)
-      | nothing _ _ _ =>
-        cases List.mem_singleton.1 hr
-        cases e
-        rfl
-    · exact absurd e (refined_plain hf r hr i x)
-  | given _ _ hp =>
-    cases hp with
-    | plain _ _ _ _ | rows _ _ _ | noElements _ _ | nothing _ _ => exact plain .nil
-    | measures _ _ _ hb => exact plain (owned_plain hb sized_plain)
-  | project hb =>
-    refine plain (headed_plain hb ?_)
-    rintro v b qs ⟨_, _, _, hs, rfl⟩
-    exact .cons (field_site hs) .nil
-  | primitive hb => exact plain (strictly_plain hb terms)
-  | junction hb => exact plain (joined_plain hb terms)
-  | choose hb =>
-    refine plain (chosen_plain ?_ hb ?_)
-    · rintro _ _ _ ⟨⟩
-      exact .one
-    · intro s hs
-      obtain ⟨b, _, rfl⟩ := List.mem_map.1 (List.mem_reverse.1 hs)
-      exact ⟨⟨_, _, rfl⟩, _, _, rfl⟩
-  | each hb =>
-    refine plain (headed_plain hb ?_)
-    rintro v b qs ⟨_, _, k⟩
-    exact each_plain k
-  | «end» hb =>
-    refine plain (headed_plain hb ?_)
-    rintro v b qs ⟨_, _, k⟩
-    split at k
-    · exact forced_plain k
-    · rw [k.2]
-      exact .nil
-  | quantity hb => exact plain (owned_plain hb sized_plain)
-  | magnitude hb =>
-    refine plain (headed_plain hb ?_)
-    rintro v b qs ⟨_, _, _, _, k⟩
-    exact sized_plain k
-  | keep hb => exact plain (strictly_plain hb terms)
-  | fresh hb => exact plain (owned_plain hb (fun k => strictly_plain k terms))
-  | total hb =>
-    refine plain (headed_plain hb ?_)
-    rintro v b qs ⟨_, _, k⟩
-    exact owned_plain k (fun k => strictly_plain k terms)
-
-/-! ## Reached sites -/
-
-theorem analyzed_step {t s : Site} (h : Analyzed P σ t s) {a : Analysis} {rs : List Read}
-    (hr : Reads P σ s a rs) {r : Read} (hm : r ∈ rs) : Analyzed P σ t r.site := by
-  induction h with
-  | self => exact .read hr hm .self
-  | read hq hn _ ih => exact .read hq hn (ih hr)
-
-theorem reached_step {s : Site} (h : Reached P σ s) {a : Analysis} {rs : List Read}
-    (hr : Reads P σ s a rs) {r : Read} (hm : r ∈ rs) : Reached P σ r.site := by
-  obtain ⟨t, ht, ha⟩ := h
-  exact ⟨t, ht, analyzed_step ha hr hm⟩
-
-theorem holds_plain {v : Value} {s : Site} (h : Holds P v s) : ∀ i x, s ≠ .given i x := by
-  induction h with
-  | element _ => intro i x e; cases e
-  | item _ _ ih => exact ih
-  | parameter _ _ => intro i x e; cases e
-  | result _ _ => intro i x e; cases e
-
-theorem swept_plain {s : Site} (h : Swept P σ s) : ∀ i x, s ≠ .given i x := by
-  cases h with
-  | root _ _ => intro i x e; cases e
-  | holds _ _ _ h => exact holds_plain h
-
-theorem analyzed_given {t s : Site} (h : Analyzed P σ t s) {i : Instance} {x : Nat}
-    (e : s = .given i x) : t = s ∨ Analyzed P σ t (.parameter i x) := by
-  induction h with
-  | self => exact .inl rfl
-  | @read s a rs r t hr hm _ ih =>
-    right
-    rcases ih e with k | k
-    · rw [reader hr.1 hm (k.trans e)]
-      exact .self
-    · exact .read hr hm k
-
-theorem reached_given {i : Instance} {x : Nat} (h : Reached P σ (.given i x)) :
-    Reached P σ (.parameter i x) := by
-  obtain ⟨t, ht, ha⟩ := h
-  rcases analyzed_given ha rfl with e | k
-  · exact absurd e (swept_plain ht i x)
-  · exact ⟨t, ht, k⟩
-
-/-! ## Rules -/
-
-theorem project_keeps {v : Value} {label : Nat} {b b' : Analysis} {qs qs' : List Read}
-    (h : ∃ i s, v = .instance i ∧ P.fieldSite i label = some s ∧ qs = [⟨s, b, True⟩])
-    (h' : ∃ i s, v = .instance i ∧ P.fieldSite i label = some s ∧ qs' = [⟨s, b', True⟩])
-    (ha : Agree qs qs') : Keeps b b' := by
-  obtain ⟨i, s, rfl, hs, rfl⟩ := h
-  obtain ⟨i', s', e, hs', rfl⟩ := h'
-  cases e
-  rw [hs] at hs'
-  cases hs'
-  exact ha.head
-
-theorem end_keeps {v : Value} {last : Bool} {b b' : Analysis} {qs qs' : List Read}
-    (h : ∃ ls, v = .list ls ∧ match (if last then ls.getLast? else ls.head?) with
-      | some ℓ => Forced ℓ b qs
-      | none => b = fixed (.computation .listEmpty) ∧ qs = [])
-    (h' : ∃ ls, v = .list ls ∧ match (if last then ls.getLast? else ls.head?) with
-      | some ℓ => Forced ℓ b' qs'
-      | none => b' = fixed (.computation .listEmpty) ∧ qs' = []) (ha : Agree qs qs') :
-    Keeps b b' := by
-  obtain ⟨ls, rfl, k⟩ := h
-  obtain ⟨ls', e, k'⟩ := h'
-  cases e
-  generalize (if last then ls.getLast? else ls.head?) = ℓ at k k'
-  cases ℓ with
-  | none =>
-    rw [k.1, k'.1]
-    exact keeps_refl _
-  | some ℓ => exact forced_keeps k k' ha
-
-/-- A value with its predicates. -/
-theorem refine_keeps {i : Instance} {refusal refusal' : Nat → Reason} {cs : List Predicate}
-    {v v' : Value} {a a' b b' : Analysis} {rs rs' : List Read} (k : Keeps a a')
-    (er : a.IsValue → refusal' = refusal) (hv : a.outcome = .value v)
-    (hv' : a'.outcome = .value v') (h : Refined i refusal cs v b rs)
-    (h' : Refined i refusal' cs v' b' rs') (ha : Agree rs rs') :
-    Keeps (dependent a b) (dependent a' b') := by
-  by_cases ho : a.opened = ∅
-  · obtain ⟨e, e'⟩ := k.1 ho
-    rw [hv, hv'] at e
-    cases e
-    rw [er ⟨_, hv⟩] at h'
-    exact dependent_keeps e' (refined_keeps h h' ha)
-  · exact dependent_open ho
-
-/-- The rules of a reached site under both requests are stable when what both read is. -/
-theorem rule_keeps {s : Site} {a a' : Analysis} {rs rs' : List Read} (hx : Extends P σ σ')
-    (hR : Reached P σ s) (h : Rule P σ s a rs) (hd : ∀ r ∈ rs, Derives P σ r.site r.analysis)
-    (h' : Rule P σ' s a' rs') (ha : Agree rs rs') : Keeps a a' := by
-  cases h with
-  | boolean => cases h'; exact keeps_refl _
-  | number => cases h'; exact keeps_refl _
-  | ratio => cases h'; exact keeps_refl _
-  | text => cases h'; exact keeps_refl _
-  | date => cases h'; rw [hx.instant]; exact keeps_refl _
-  | time => cases h'; rw [hx.instant]; exact keeps_refl _
-  | instant => cases h'; rw [hx.instant]; exact keeps_refl _
-  | self e =>
+  | plain hg hm hu ho =>
     cases h' with
-    | self e' =>
-      rw [e] at e'
-      cases e'
-      exact keeps_refl _
-  | apply => cases h'; exact keeps_refl _
-  | list => cases h'; exact keeps_refl _
-  | user => cases h'; exact keeps_refl _
-  | computation => cases h'; exact keeps_refl _
-  | binder e hf =>
+    | plain hg' _ _ ho' =>
+      rw [hk, hg] at hg'; cases hg'
+      rw [hi, ho] at ho'; cases ho'
+      exact Le.refl _
+    | measures _ _ hm' _ => rw [hm] at hm'; cases hm'
+    | rows hg' _ _ => rw [hk, hg] at hg'; cases hg'; simp [givenOut] at ho
+    | invalid hg' => rw [hk, hg] at hg'; cases hg'; simp [givenOut] at ho
+    | noElements hg' _ => rw [hk, hg] at hg'; cases hg'
+    | nothing hg' _ => rw [hk, hg] at hg'; cases hg'
+  | measures hg ht hm ho =>
     cases h' with
-    | binder e' hf' =>
-      rw [e] at e'
-      cases e'
-      exact forced_keeps hf hf' ha
-  | read e =>
+    | plain _ hm' _ _ => rw [hm] at hm'; cases hm'
+    | measures hg' _ hm' ho' =>
+      rw [hk, hg] at hg'; cases hg'; rw [hm] at hm'; cases hm'
+      rw [hi] at ho'
+      exact owned_mono ho ho' hr fun _ _ _ _ _ h h' hr => sized_mono h h' hr
+    | rows _ _ hm' => rw [hm] at hm'; cases hm'
+    | invalid hg' => rw [hk, hg] at hg'; cases hg'; exact ht.elim
+    | noElements hg' _ => rw [hk, hg] at hg'; cases hg'
+    | nothing hg' _ => rw [hk, hg] at hg'; cases hg'
+  | rows hg hd hm =>
     cases h' with
-    | read e' =>
-      rw [e] at e'
-      cases e'
-      exact ha.head
-  | result e d q =>
+    | plain hg' _ _ ho' => rw [hk, hg] at hg'; cases hg'; simp [givenOut] at ho'
+    | measures _ _ hm' _ => rw [hm] at hm'; cases hm'
+    | rows hg' hd' _ => rw [hk, hg] at hg'; cases hg'; rw [hd] at hd'; cases hd'; exact Le.refl _
+    | invalid hg' => rw [hk, hg] at hg'; cases hg'
+    | noElements hg' _ => rw [hk, hg] at hg'; cases hg'
+    | nothing hg' _ => rw [hk, hg] at hg'; cases hg'
+  | invalid _ => exact Le.waits
+  | noElements hg hl =>
     cases h' with
-    | result e' d' q' =>
-      rw [e] at e'
-      cases e'
-      rw [d] at d'
-      cases d'
-      rw [q] at q'
-      cases q'
-      exact ha.head
+    | noElements _ _ => exact Le.refl _
+    | nothing _ hl' => rw [hl] at hl'; cases hl'
+    | plain hg' => rw [hk, hg] at hg'; cases hg'
+    | measures hg' => rw [hk, hg] at hg'; cases hg'
+    | rows hg' => rw [hk, hg] at hg'; cases hg'
+    | invalid hg' => rw [hk, hg] at hg'; cases hg'
+  | nothing _ _ => exact Le.waits
+
+theorem gives_mono {i : Instance} {x : Nat} {p : Parameter} {f f' : Nat → Outcome} {o o' : Outcome}
+    {rs rs' : List Read} (hk : i.argument x = none → σ' (keyOf i p) = σ (keyOf i p))
+    (h : Gives' σ i x p f o rs) (h' : Gives' σ' i x p f' o' rs') :
+    f' = f ∧ (Rel rs rs' → Le o o') := by
+  unfold keyOf at hk
+  cases h with
+  | argument ha =>
+    cases h' with
+    | argument ha' => rw [ha] at ha'; cases ha'; exact ⟨rfl, fun hr => hr.head⟩
+    | request ha' => rw [ha] at ha'; cases ha'
+    | default ha' => rw [ha] at ha'; cases ha'
+    | nothing ha' => rw [ha] at ha'; cases ha'
+  | request ha hg =>
+    cases h' with
+    | argument ha' => rw [ha] at ha'; cases ha'
+    | request _ _ => exact ⟨rfl, fun hr => hr.head⟩
+    | default _ hg' => rw [hk ha, hg] at hg'; cases hg'
+    | nothing _ hg' => rw [hk ha, hg] at hg'; cases hg'
+  | default ha hg hd =>
+    cases h' with
+    | argument ha' => rw [ha] at ha'; cases ha'
+    | request _ hg' => rw [hk ha, hg] at hg'; cases hg'
+    | default _ _ hd' => rw [hd] at hd'; cases hd'; exact ⟨rfl, fun hr => hr.head⟩
+    | nothing _ _ hd' => rw [hd] at hd'; cases hd'
+  | nothing ha hg hd =>
+    cases h' with
+    | argument ha' => rw [ha] at ha'; cases ha'
+    | request _ hg' => rw [hk ha, hg] at hg'; cases hg'
+    | default _ _ hd' => rw [hd] at hd'; cases hd'
+    | nothing _ _ _ => exact ⟨rfl, fun hr => hr.head⟩
+
+/-- If the site is a parameter that nothing binds, both requests give the same at its key. -/
+def SameRead (P : Program) (σ σ' : Request) (s : Site) : Prop := ∀ i x D p, s = .parameter i x →
+  P.definitionOf i = some D → D.parameters[x]? = some p → i.argument x = none →
+  σ' (keyOf i p) = σ (keyOf i p)
+
+/-- Where the requests give the same, the rules of a site are in order when what they read is. -/
+theorem rule_mono (hi : σ'.instant = σ.instant) {s : Site} {o o' : Outcome} {rs rs' : List Read}
+    (hg : SameGiven P σ σ' s) (hf : SameRead P σ σ' s) (h : Rule P σ s o rs) (h' : Rule P σ' s o' rs')
+    (hr : Rel rs rs') : Le o o' := by
+  cases h with
+  | boolean => cases h'; exact Le.refl _
+  | number => cases h'; exact Le.refl _
+  | ratio => cases h'; exact Le.refl _
+  | text => cases h'; exact Le.refl _
+  | date => cases h'; rw [hi]; exact Le.refl _
+  | time => cases h'; rw [hi]; exact Le.refl _
+  | instant => cases h'; rw [hi]; exact Le.refl _
+  | self e => cases h' with | self e' => rw [e] at e'; cases e'; exact Le.refl _
+  | apply => cases h'; exact Le.refl _
+  | list => cases h'; exact Le.refl _
+  | veto => cases h'; exact Le.refl _
+  | binder e hc =>
+    cases h' with
+    | binder e' hc' =>
+      rw [e] at e'; cases e'
+      exact forced_mono hc hc' hr
+  | read e => cases h' with | read e' => rw [e] at e'; cases e'; exact hr.head
+  | result e hD hq =>
+    cases h' with
+    | result e' hD' hq' =>
+      rw [e] at e'; cases e'
+      rw [hD] at hD'; cases hD'
+      rw [hq] at hq'; cases hq'
+      exact hr.head
   | implicit e =>
     cases h' with
-    | implicit e' =>
-      rw [e] at e'
-      cases e'
-      exact ha.head
+    | implicit e' => rw [e] at e'; cases e'; exact hr.head
     | rootBinding e' _ => rw [e] at e'; cases e'
-  | rootBinding e t =>
+  | rootBinding e ht =>
     cases h' with
     | implicit e' => rw [e] at e'; cases e'
-    | rootBinding _ t' =>
-      rw [t] at t'
-      cases t'
-      exact ha.head
-  | parameter hD hp hg hn =>
-    have req := hx.required _ _ _ _ hR hD hp
+    | rootBinding _ ht' => rw [ht] at ht'; cases ht'; exact hr.head
+  | parameter hD hp hv hn =>
     cases h' with
-    | parameter hD' hp' hg' hn' =>
-      rw [hD] at hD'
-      cases hD'
-      rw [hp] at hp'
-      cases hp'
-      exact (gives_keeps hx.same req hD hp hg hd hg' ha).1
-    | refined hD' hp' hg' hv' hne' _ =>
-      rw [hD] at hD'
-      cases hD'
-      rw [hp] at hp'
-      cases hp'
-      have k := (gives_keeps hx.same req hD hp hg hd hg'
-        (ha.mono (fun _ h => h) (fun _ => List.mem_append_left _))).1
+    | parameter hD' hp' hv' _ =>
+      rw [hD] at hD'; cases hD'; rw [hp] at hp'; cases hp'
+      exact (gives_mono (hf _ _ _ _ rfl hD hp) hv hv').2 hr
+    | refined hD' hp' hv' hne hrf =>
+      rw [hD] at hD'; cases hD'; rw [hp] at hp'; cases hp'
+      have hl := (gives_mono (hf _ _ _ _ rfl hD hp) hv hv').2
+        (fun a ha b hb => hr a ha b (List.mem_append_left _ hb))
       rcases hn with hn | hn
-      · apply keeps_open
-        · intro ho
-          rw [value_congr (k.1 ho).1] at hn
-          exact hn ⟨_, hv'⟩
-        · intro hv ho
-          obtain ⟨q, hq⟩ := k.2 hv ho
-          rw [hv'] at hq
-          cases hq
-      · exact absurd hn hne'
-  | refined hD hp hg hv hne hf =>
-    have req := hx.required _ _ _ _ hR hD hp
-    have hd1 := fun r hr => hd r (List.mem_append_left _ hr)
+      · exact le_noValue (o' := o') hn hl
+      · exact absurd hn hne
+  | refined hD hp hv hne hrf =>
     cases h' with
-    | parameter hD' hp' hg' hn' =>
-      rw [hD] at hD'
-      cases hD'
-      rw [hp] at hp'
-      cases hp'
-      have k := (gives_keeps hx.same req hD hp hg hd1 hg'
-        (ha.mono (fun _ => List.mem_append_left _) (fun _ h => h))).1
-      apply dependent_open
-      intro ho
-      rcases hn' with hn' | hn'
-      · exact hn' ⟨_, ((k.1 ho).1.trans hv)⟩
-      · exact hne hn'
-    | refined hD' hp' hg' hv' hne' hf' =>
-      rw [hD] at hD'
-      cases hD'
-      rw [hp] at hp'
-      cases hp'
-      obtain ⟨k, er⟩ := gives_keeps hx.same req hD hp hg hd1 hg'
-        (ha.mono (fun _ => List.mem_append_left _) (fun _ => List.mem_append_left _))
-      exact refine_keeps k er hv hv' hf hf'
-        (ha.mono (fun _ => List.mem_append_right _) (fun _ => List.mem_append_right _))
-  | given hD hp hg =>
+    | parameter hD' hp' hv' hn' =>
+      rw [hD] at hD'; cases hD'; rw [hp] at hp'; cases hp'
+      have hl := (gives_mono (hf _ _ _ _ rfl hD hp) hv hv').2
+        (fun a ha b hb => hr a (List.mem_append_left _ ha) b hb)
+      rcases hn' with hn | hn
+      · have := hl.value; subst this; exact (value_absurd hn).elim
+      · exact absurd hn hne
+    | refined hD' hp' hv' _ hrf' =>
+      rw [hD] at hD'; cases hD'; rw [hp] at hp'; cases hp'
+      obtain ⟨e, hl⟩ := gives_mono (hf _ _ _ _ rfl hD hp) hv hv'
+      have := (hl hr.parts.1).value; cases this; subst e
+      exact refined_mono hrf hrf' hr.parts.2
+  | given hD hp hv =>
     cases h' with
-    | given hD' hp' hg' =>
-      rw [hD] at hD'
-      cases hD'
-      rw [hp] at hp'
-      cases hp'
-      exact provides_keeps hx.instant hx.same
-        (hx.required _ _ _ _ (reached_given hR) hD hp) hg hg' ha
-  | project hb =>
+    | given hD' hp' hv' =>
+      rw [hD] at hD'; cases hD'; rw [hp] at hp'; cases hp'
+      exact provides_mono hi (hg _ _ _ _ rfl hD hp) hv hv' hr
+  | project hh =>
     cases h' with
-    | project hb' => exact headed_keeps hb hb' ha (fun k k' hq => project_keeps k k' hq)
-  | primitive hb =>
+    | project hh' =>
+      refine headed_mono hh hh' hr ?_
+      rintro _ _ _ _ _ ⟨i, s, rfl, hs, rfl⟩ ⟨i', s', e, hs', rfl⟩ hr
+      cases e; rw [hs] at hs'; cases hs'; exact hr.head
+  | primitive hs => cases h' with | primitive hs' => exact strictly_mono hs hs' hr
+  | junction hj => cases h' with | junction hj' => exact joined_mono hj hj' hr
+  | choose hc =>
     cases h' with
-    | primitive hb' => exact strictly_keeps hb hb' ha
-  | junction hb =>
+    | choose hc' =>
+      refine chosen_mono ?_ hc hc' hr
+      rintro _ _ _ _ ⟨⟩ ⟨⟩ hr; exact hr.head
+  | probe => cases h' with | probe => exact probe_mono hr.head
+  | each hh =>
     cases h' with
-    | junction hb' => exact joined_keeps hb hb' ha
-  | choose hb =>
+    | each hh' =>
+      refine headed_mono hh hh' hr ?_
+      rintro _ _ _ _ _ ⟨ls, rfl, he⟩ ⟨ls', e, he'⟩ hr
+      cases e; exact each_mono he he' hr
+  | «end» hh =>
     cases h' with
-    | choose hb' => exact chosen_keeps (fun k k' hq => follows_keeps k k' hq) hb hb' ha
-  | probe =>
-    cases h' with
-    | probe => exact probe_keeps ha.head
-  | each hb =>
-    cases h' with
-    | each hb' =>
-      refine headed_keeps hb hb' ha ?_
-      rintro v b b' qs qs' ⟨ls, rfl, k⟩ ⟨ls', e, k'⟩ hq
+    | «end» hh' =>
+      refine headed_mono hh hh' hr ?_
+      rintro _ _ _ _ _ ⟨ls, rfl, he⟩ ⟨ls', e, he'⟩ hr
       cases e
-      exact each_keeps k k' hq
-  | «end» hb =>
+      split at he
+      · rename_i ℓ hl; rw [hl] at he'; exact forced_mono he he' hr
+      · rename_i hl; rw [hl] at he'; rw [he.1, he'.1]; exact Le.refl _
+  | quantity ho =>
     cases h' with
-    | «end» hb' => exact headed_keeps hb hb' ha (fun k k' hq => end_keeps k k' hq)
-  | quantity hb =>
+    | quantity ho' => exact owned_mono ho ho' hr fun _ _ _ _ _ h h' hr => sized_mono h h' hr
+  | magnitude hh =>
     cases h' with
-    | quantity hb' => exact owned_keeps hb hb' ha (fun k k' hq => sized_keeps k k' hq)
-  | magnitude hb =>
+    | magnitude hh' =>
+      refine headed_mono hh hh' hr ?_
+      rintro _ _ _ _ _ ⟨q, F, w, rfl, he⟩ ⟨_, _, _, e, he'⟩ hr
+      cases e; exact sized_mono he he' hr
+  | keep hs => cases h' with | keep hs' => exact strictly_mono hs hs' hr
+  | fresh ho =>
     cases h' with
-    | magnitude hb' =>
-      refine headed_keeps hb hb' ha ?_
-      rintro v b b' qs qs' ⟨q, F', w, rfl, k⟩ ⟨q', F'', w', e, k'⟩ hq
+    | fresh ho' => exact owned_mono ho ho' hr fun _ _ _ _ _ h h' hr => strictly_mono h h' hr
+  | total hh =>
+    cases h' with
+    | total hh' =>
+      refine headed_mono hh hh' hr ?_
+      rintro _ _ _ _ _ ⟨ls, rfl, he⟩ ⟨_, e, he'⟩ hr
       cases e
-      exact sized_keeps k k' hq
-  | keep hb =>
-    cases h' with
-    | keep hb' => exact strictly_keeps hb hb' ha
-  | fresh hb =>
-    cases h' with
-    | fresh hb' => exact owned_keeps hb hb' ha (fun k k' hq => strictly_keeps k k' hq)
-  | total hb =>
-    cases h' with
-    | total hb' =>
-      refine headed_keeps hb hb' ha ?_
-      rintro v b b' qs qs' ⟨ls, rfl, k⟩ ⟨ls', e, k'⟩ hq
-      cases e
-      exact owned_keeps k k' hq (fun k k' hq => strictly_keeps k k' hq)
+      exact owned_mono he he' hr fun _ _ _ _ _ h h' hr => strictly_mono h h' hr
+
+theorem demanded_trans {s t u : Site} (h : Demanded P σ s t) (h' : Demanded P σ t u) :
+    Demanded P σ s u := by
+  induction h with
+  | self => exact h'
+  | read hr hm _ ih => exact .read hr hm (ih h')
+
+theorem reached_read {s : Site} {o : Outcome} {rs : List Read} (h : Reached P σ s)
+    (hr : Reads P σ s o rs) {r : Read} (m : r ∈ rs) : Reached P σ r.site := by
+  obtain ⟨t, ht, hs⟩ := h
+  exact ⟨t, ht, demanded_trans hs (.read hr m .self)⟩
+
+theorem derives_mono (hm : More P σ σ') {s : Site} {o : Outcome} (h : Derives P σ s o) :
+    Reached P σ s → SameGiven P σ σ' s → ∀ o', Derives P σ' s o' → Le o o' := by
+  induction h with
+  | @mk s o rs hr hd ih =>
+    intro hs hg o' h'
+    by_cases hf : SameRead P σ σ' s
+    · cases h' with
+      | @mk _ _ rs' hr' hd' =>
+        refine rule_mono hm.instant hg hf hr hr' fun r m r' m' e => ?_
+        refine ih r m (reached_read hs ⟨hr, hd⟩ m) ?_ _ (e ▸ hd' r' m')
+        intro i x D p hx hD hp
+        obtain ⟨ho, hs⟩ := Sources.opens hr m
+        exact hf i x D p (hs i x hx) hD hp (ho i x hx).1
+    · simp only [SameRead, not_forall] at hf
+      obtain ⟨i, x, D, p, rfl, hD, hp, ha, hne⟩ := hf
+      obtain ⟨N, l, rfl, _⟩ := hm.awaited i x D p hs hD hp ha hne o (.mk hr hd)
+      exact Le.waits
 
 end MeaningStability
 
-open MeaningStability in
-/-- More data changes no outcome without open keys, and turns no veto without asked keys into a
-value. -/
-theorem stability (P : Program) (σ : Request) : Stability P σ := by
-  intro σ' hx s a a' hR h
-  induction h generalizing a' with
-  | mk hr hd ih =>
-    intro h'
-    cases h' with
-    | mk hr' hd' =>
-      refine rule_keeps hx hR hr hd hr' ?_
-      intro r hm r' hm' e
-      refine ih r hm r'.analysis (reached_step hR ⟨hr, hd⟩ hm) ?_
-      rw [← e]
-      exact hd' r' hm'
+/-- More data never changes what is determined. -/
+theorem stability (P : Program) (σ : Request) : Stability P σ :=
+  fun _ hm _ _ o' hs hg h h' => MeaningStability.derives_mono hm h hs hg o' h'
 
 end Lemma.Meaning

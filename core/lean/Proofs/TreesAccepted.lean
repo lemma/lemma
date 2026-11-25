@@ -561,7 +561,7 @@ theorem put_next_adds {w w' : ir.numbering.Pending} {known : ir.numbering.Known}
         exact put_term_adds h
       · simp at h
     · simp at h
-  | Veto k m => exact put_term_adds h
+  | Veto m => exact put_term_adds h
   | Probe =>
     simp only [ir.numbering.put_probe] at h
     split at h
@@ -2163,15 +2163,15 @@ theorem trees_accepted : TreesAccepted := by
   exact accepted_means p rk limits plan P S hplan (planned hn hplan hP).2.2
     (trees_named hn hplan hP) hS
 
-/-- An accepted request, of a tree that plans, has a meaning with the shapes of its types. -/
+/-- An accepted request, of a tree that plans, has a meaning that is well formed. -/
 theorem trees_requested : TreesRequested := by
-  intro t p rk limits plan request P S hn hplan hintake hP hS
+  intro t p rk limits plan sent request P S hn hplan hintake hP hS
   obtain ⟨hs, hp, hw⟩ := planned hn hplan hP
   obtain ⟨hl, hr⟩ := number_names hn hs
   have hused : ApplicationsUsed p P := applications_used hp hw hP hl hr
   obtain ⟨rfl, -, owners, hset⟩ := accepted_setting hplan hintake
   have hσ := WrittenRequests.meant_written hset.premises hset.owners
   exact ⟨_, hσ,
-    request_types _ rk limits plan request P S _ hplan hintake hw hσ hS hused meant_given⟩
+    request_types _ rk limits plan sent request P S _ hplan hintake hw hσ hS hused meant_given⟩
 
 end Lemma.Proofs

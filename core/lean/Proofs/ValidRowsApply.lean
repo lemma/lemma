@@ -60,12 +60,12 @@ theorem argument_of {arguments : List Argument} {x : Usize}
 /-- What is written for a veto term is one. -/
 theorem veto_of {p : Program} {count : Nat} {a : Usize} {t : Meaning.Term}
     (hw : WrittenTerm p count a t) (ht : Meaning.IsVeto t) :
-    ∃ n k m, p.terms.val[a.val]? = some n ∧ n.term = .Veto k m := by
+    ∃ n m, p.terms.val[a.val]? = some n ∧ n.term = .Veto m := by
   obtain ⟨kind, message, rfl⟩ := ht
   obtain ⟨n, hn, hf⟩ := WrittenTypes.form_of hw
   generalize hx : n.term = x at hf
   cases hf with
-  | veto => exact ⟨n, _, _, hn, hx⟩
+  | veto => exact ⟨n, _, hn, hx⟩
 
 end Lemma.Proofs.ValidRowsApply
 

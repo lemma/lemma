@@ -52,7 +52,7 @@ inductive Put (bodies : Nat → Option ir.numbering.Placed) (literal : Nat → N
   | binder {k} : Put bodies literal found (.Binder k) [] (.Binder k)
   | implicit {g} : Put bodies literal found (.Implicit g) [] (.Implicit g)
   | own : Put bodies literal found .Own [] .Own
-  | veto {k m} : Put bodies literal found (.Veto k m) [] (.Veto k m)
+  | veto {m} : Put bodies literal found (.Veto m) [] (.Veto m)
   | primitive {op n} {es : alloc.vec.Vec Usize} :
       Put bodies literal found (.Primitive op n) es.val (.Primitive op es)
   | junction {β n} {es : alloc.vec.Vec Usize} :

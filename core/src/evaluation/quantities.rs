@@ -1,6 +1,5 @@
 //! The rules of measures (`CORE.md` 7.11).
 
-use crate::evaluation::analyses::analysis;
 use crate::evaluation::measures;
 use crate::evaluation::measures::{scale_terms, unit_alone};
 use crate::evaluation::steps::{
@@ -20,11 +19,7 @@ fn literal_quantity(program: &Program, q: &Quantity) -> Step {
         family: q.family,
         units: &[],
     };
-    alone(analysis(
-        measures::literal(scales(none, &[]), q, None),
-        Vec::new(),
-        Vec::new(),
-    ))
+    alone(measures::literal(scales(none, &[]), q, None))
 }
 
 /// A measure literal of an owner.
@@ -36,7 +31,7 @@ fn quantity_of(
     head: usize,
     state: State,
 ) -> Step {
-    match instance_of(&table.entries[head].analysis.outcome) {
+    match instance_of(&table.entries[head].outcome) {
         None => copied_head(table, head),
         Some(w) => {
             let units = unit_alone(&program.families[q.family], q.unit);
@@ -136,7 +131,7 @@ pub fn magnitude(
 ) -> Step {
     match find(layout, table, operand) {
         None => Step::Need(operand, state),
-        Some(head) => match &table.entries[head].analysis.outcome {
+        Some(head) => match &table.entries[head].outcome {
             Outcome::Value(Value::Item(Item::Measure(m))) => {
                 magnitude_of(program, layout, table, magnitude, head, m, state)
             }
@@ -161,7 +156,7 @@ fn fresh_of(
     head: usize,
     state: State,
 ) -> Step {
-    match instance_of(&table.entries[head].analysis.outcome) {
+    match instance_of(&table.entries[head].outcome) {
         None => copied_head(table, head),
         Some(w) => walk_headed(
             layout,

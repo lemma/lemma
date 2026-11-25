@@ -190,7 +190,7 @@ theorem scales_read (hs : Setting plan request owners) (hok : TableIs plan reque
     (hu : ∀ u ∈ units.val, IsDynamicUnit plan.program family u ∧ IsDeclared plan.program family u d)
     {values : Slice Value}
     (hv : List.Forall₂ (fun pl v => ∃ e ∈ t.entries.val, e.place = pl ∧
-      e.analysis.outcome = .Value v) (scalePlaces plan.program d family units.val w) values.val) :
+      e.outcome = .Value v) (scalePlaces plan.program d family units.val w) values.val) :
     ScalesOk plan.program family
       ⟨alloc.vec.Vec.deref plan.program.families, family, units, values⟩ where
   families := deref_val _
@@ -275,12 +275,12 @@ theorem scaled_walk_spec (h : At plan request owners pending t place frame node 
     (hvalue : ∀ vs : Slice Value,
       ScalesOk plan.program family ⟨alloc.vec.Vec.deref plan.program.families, family,
         alloc.vec.Vec.deref units, vs⟩ →
-      evaluation.steps.strict_value strictly vs ⦃ o => WfOutcome (placesOf plan.program t.frames.val) o ∧
+      evaluation.steps.strict_value strictly vs ⦃ o => Wf (needsOf plan.program t.frames.val) o ∧
         OutcomeIs plan.program t.frames.val (keyAt plan.program t.frames.val place) o node.ty ∧
         out o = g (scaleOf plan.program family (dynamicUnits plan.program family us)
           (vs.val.map val)) ⦄)
     (hrule : ∀ α, Agree t.entries.val α → ∀ a reads,
-      (a, reads) = headed α x.place (scaled plan.program α d family us w g) →
+      (a, reads) = headed x.place (scaled plan.program α d family us w g) →
       Rule plan.program request t.frames.val α place a reads node.term) :
     evaluation.steps.walk_headed plan.layout t u (.Terms w (alloc.vec.Vec.deref terms)) strictly walk
       ⦃ r => StepOk plan request t place node state r ⦄ := by

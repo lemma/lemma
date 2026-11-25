@@ -620,6 +620,13 @@ theorem own_measure_spec (b : Base) :
     ir.types.own_measure b ⦃ r => ∀ m, r = some m ↔ b = .Measure m ⦄ := by
   cases b <;> simp [ir.types.own_measure]
 
+/-- The type is neither of instances nor of lists of them. -/
+@[step]
+theorem has_item_base_spec (T : Ty) : ir.types.has_item_base T
+    ⦃ r => r = true ↔ Rowless T ∧ ∀ ds, T.base ≠ .Instance ds ⦄ := by
+  unfold ir.types.has_item_base ir.types.is_item_base Rowless
+  cases T.base <;> simp
+
 /-- The elements of a list type are no instances and no rows. -/
 @[step]
 theorem has_item_elements_spec (T : Ty) : ir.types.has_item_elements T
@@ -627,8 +634,7 @@ theorem has_item_elements_spec (T : Ty) : ir.types.has_item_elements T
   unfold ir.types.has_item_elements
   simp only [isSome_iff]
   refine guard_spec fun _ => ?_
-  unfold ir.types.is_item_base Rowless
-  cases T.base <;> simp
+  exact has_item_base_spec T
 
 /-! ## Ranges (4.1, 7.12) -/
 

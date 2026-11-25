@@ -1,7 +1,7 @@
-//! The frames and the entries so far, and the reads of a rule (`CORE.md` 7.1).
+//! The frames and the entries so far (`CORE.md` 7.1).
 
-use crate::evaluation::answer::{Entry, Frame, Read};
-use crate::evaluation::values::{Analysis, Place};
+use crate::evaluation::answer::{Entry, Frame};
+use crate::evaluation::values::{Outcome, Place};
 use crate::planning::layout::Layout;
 
 /// The frames and the entries so far.
@@ -23,13 +23,8 @@ pub fn find(layout: &Layout, table: &Table, place: Place) -> Option<usize> {
     table.slots[slot(layout, table, place)]
 }
 
-pub fn with_read(mut reads: Vec<Read>, entry: usize, demanded: bool) -> Vec<Read> {
-    reads.push(Read { entry, demanded });
-    reads
-}
-
-/// An analysis and the reads it is from.
+/// What a place has, and the entries it read.
 pub struct Conclusion {
-    pub analysis: Analysis,
-    pub reads: Vec<Read>,
+    pub outcome: Outcome,
+    pub reads: Vec<usize>,
 }

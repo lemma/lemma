@@ -20,8 +20,8 @@ noncomputable abbrev totalOf (m : Weight (analysisAt entries)) (frames : List Fr
 
 /-- A frame in which a term has a value that counts. -/
 theorem Filled.counted (h : Filled p request frames entries) {φ : Nat} (hφ : φ < frames.length)
-    {e : Usize} (hne : m.out (analysisAt entries ⟨index φ, e⟩).outcome ≠ 0) :
-    ∃ v node frame reads, (analysisAt entries ⟨index φ, e⟩).outcome = .value v ∧
+    {e : Usize} (hne : m.out (analysisAt entries ⟨index φ, e⟩) ≠ 0) :
+    ∃ v node frame reads, analysisAt entries ⟨index φ, e⟩ = .value v ∧
       p.terms.val[e.val]? = some node ∧ frames[φ]? = some frame ∧ frame.scope = node.scope ∧
       Rule p request frames (analysisAt entries) ⟨index φ, e⟩ (analysisAt entries ⟨index φ, e⟩)
         reads node.term := by
@@ -40,15 +40,15 @@ theorem total_index {φ : Usize} (hφ : φ.val < frames.length) (e : Usize) :
 /-- When every value of a term counts for no more than one of another term, in another frame each
 time. -/
 theorem total_le (h : Filled p request frames entries) {e e' : Usize} {R : Nat → Usize → Prop}
-    (goes : ∀ φ < frames.length, m.out (analysisAt entries ⟨index φ, e⟩).outcome ≠ 0 →
-      ∃ ψ : Usize, R φ ψ ∧ m.out (analysisAt entries ⟨index φ, e⟩).outcome ≤
-        m.out (analysisAt entries ⟨ψ, e'⟩).outcome)
+    (goes : ∀ φ < frames.length, m.out (analysisAt entries ⟨index φ, e⟩) ≠ 0 →
+      ∃ ψ : Usize, R φ ψ ∧ m.out (analysisAt entries ⟨index φ, e⟩) ≤
+        m.out (analysisAt entries ⟨ψ, e'⟩))
     (once : ∀ φ < frames.length, ∀ φ' < frames.length, ∀ ψ, R φ ψ → R φ' ψ → φ = φ') :
     totalOf m frames e ≤ totalOf m frames e' := by
   unfold totalOf total
   refine sum_le_of_once (R := fun φ k => ∃ ψ : Usize, ψ.val = k ∧ R φ ψ) (fun φ hφ hne => ?_) ?_
   · obtain ⟨ψ, hR, hle⟩ := goes φ (Finset.mem_range.mp hφ) hne
-    have hψ : m.out (analysisAt entries ⟨ψ, e'⟩).outcome ≠ 0 := by omega
+    have hψ : m.out (analysisAt entries ⟨ψ, e'⟩) ≠ 0 := by omega
     obtain ⟨v, hv⟩ := m.out_value hψ
     obtain ⟨-, f, -, hf, -⟩ := h.ruled _ v hv
     have hl := (List.getElem?_eq_some_iff.mp hf).1
@@ -60,20 +60,20 @@ theorem total_le (h : Filled p request frames entries) {e e' : Usize} {R : Nat �
 
 /-- The same, in the frame itself. -/
 theorem total_same {e e' : Usize}
-    (goes : ∀ φ < frames.length, m.out (analysisAt entries ⟨index φ, e⟩).outcome ≠ 0 →
-      m.out (analysisAt entries ⟨index φ, e⟩).outcome ≤
-        m.out (analysisAt entries ⟨index φ, e'⟩).outcome) :
+    (goes : ∀ φ < frames.length, m.out (analysisAt entries ⟨index φ, e⟩) ≠ 0 →
+      m.out (analysisAt entries ⟨index φ, e⟩) ≤
+        m.out (analysisAt entries ⟨index φ, e'⟩)) :
     totalOf m frames e ≤ totalOf m frames e' :=
   Finset.sum_le_sum fun φ hφ => by
-    by_cases hne : m.out (analysisAt entries ⟨index φ, e⟩).outcome = 0
+    by_cases hne : m.out (analysisAt entries ⟨index φ, e⟩) = 0
     · rw [hne]; exact Nat.zero_le _
     · exact goes φ (Finset.mem_range.mp hφ) hne
 
 /-! ## Reads -/
 
 theorem total_veto (h : Filled p request frames entries) {e : Usize} {node : Node}
-    (hn : p.terms.val[e.val]? = some node) {k : VetoKind} {msg : Usize}
-    (ht : node.term = .Veto k msg) : totalOf m frames e = 0 := by
+    (hn : p.terms.val[e.val]? = some node) {msg : Usize}
+    (ht : node.term = .Veto msg) : totalOf m frames e = 0 := by
   refine Finset.sum_eq_zero fun φ hφ => ?_
   by_contra hne
   obtain ⟨v, n, frame, reads, hv, hn', -, -, hr⟩ := h.counted (Finset.mem_range.mp hφ) hne
@@ -81,7 +81,7 @@ theorem total_veto (h : Filled p request frames entries) {e : Usize} {node : Nod
   rw [ht] at hr
   obtain ⟨ha, -⟩ := hr
   rw [ha] at hv
-  cases k <;> simp [veto, fixed] at hv
+  simp at hv
 
 theorem total_read (h : Filled p request frames entries) (hp : Premises p)
     {e : Usize} {node : Node} (hn : p.terms.val[e.val]? = some node) {l : Usize}
@@ -135,10 +135,9 @@ theorem total_end (h : Filled p request frames entries) {e : Usize} {node : Node
   · rename_i es hes
     obtain ⟨ha, -⟩ := hr
     rw [ha, hes]
-    simp only [dependent, Explanation.analysis_outcome]
     cases hx : (if last = true then es.getLast? else es.head?) with
     | none =>
-      simp only [fixed, Weight.out]
+      simp only [Weight.out]
       exact Nat.zero_le _
     | some x =>
       have hmem : x ∈ es := by
@@ -157,9 +156,9 @@ theorem total_choose (h : Filled p request frames entries) {e : Usize} {node : N
       (bs.val.map (·.body)) := by
   have hsum : totalOf m frames d + sumOf (fun e' => totalOf m frames (index e'))
       (bs.val.map (·.body)) = ∑ φ ∈ Finset.range frames.length,
-        (m.out (analysisAt entries ⟨index φ, d⟩).outcome +
+        (m.out (analysisAt entries ⟨index φ, d⟩) +
           ((bs.val.map (·.body)).map fun b =>
-            m.out (analysisAt entries ⟨index φ, b⟩).outcome).sum) := by
+            m.out (analysisAt entries ⟨index φ, b⟩)).sum) := by
     rw [Finset.sum_add_distrib]
     congr 1
     unfold sumOf totalOf total
@@ -169,14 +168,14 @@ theorem total_choose (h : Filled p request frames entries) {e : Usize} {node : N
     | cons b l ih => simp only [List.map_cons, List.sum_cons, Finset.sum_add_distrib, ih]
   rw [hsum]
   refine Finset.sum_le_sum fun φ hφ => ?_
-  by_cases hne : m.out (analysisAt entries ⟨index φ, e⟩).outcome = 0
+  by_cases hne : m.out (analysisAt entries ⟨index φ, e⟩) = 0
   · rw [hne]; exact Nat.zero_le _
   obtain ⟨v, n, frame, reads, hv, hn', -, -, hr⟩ := h.counted (Finset.mem_range.mp hφ) hne
   obtain rfl := Option.some.inj (hn.symm.trans hn')
   rw [ht] at hr
   obtain ⟨ha, -⟩ := hr
   rw [ha] at hv
-  obtain ⟨pl, b, -, hpv, hpl⟩ := choose_value (w := true) hv
+  obtain ⟨pl, -, hpv, hpl⟩ := choose_value hv
   rw [ha, hv]
   rcases hpl with hpl | ⟨c, hc⟩
   · obtain rfl := Option.some.inj hpl
@@ -185,9 +184,9 @@ theorem total_choose (h : Filled p request frames entries) {e : Usize} {node : N
   · simp only [List.mem_reverse, List.mem_map] at hc
     obtain ⟨br, hbr, hbe⟩ := hc
     obtain ⟨-, rfl⟩ := Prod.mk.inj hbe
-    have : m.out (analysisAt entries ⟨index φ, br.body⟩).outcome ≤
+    have : m.out (analysisAt entries ⟨index φ, br.body⟩) ≤
         ((bs.val.map (·.body)).map fun b =>
-          m.out (analysisAt entries ⟨index φ, b⟩).outcome).sum :=
+          m.out (analysisAt entries ⟨index φ, b⟩)).sum :=
       List.single_le_sum (by simp) _ (List.mem_map_of_mem (List.mem_map_of_mem hbr))
     rw [hpv] at this
     omega
@@ -252,7 +251,7 @@ theorem sortElements_sum (descending : Bool) (es : List Thunk) (keys : List Val)
 
 /-- A value of a list type is a list. -/
 theorem Filled.list (h : Filled p request frames entries) {pl : Place} {v : Val}
-    (hv : (analysisAt entries pl).outcome = .value v) {node : Node}
+    (hv : analysisAt entries pl = .value v) {node : Node}
     (hn : p.terms.val[pl.term.val]? = some node) (hl : node.ty.list ≠ none) :
     ∃ es, v = .list es ∧ es.length ≤ lengthOf node.ty := by
   obtain ⟨w, rfl, hw⟩ := h.typed pl v node hv hn
@@ -264,11 +263,11 @@ theorem Filled.list (h : Filled p request frames entries) {pl : Place} {v : Val}
 theorem Filled.operator (h : Filled p request frames entries) (hp : Premises p) {φ : Nat} (hφ : φ < frames.length)
     {e : Usize} {node : Node} (hn : p.terms.val[e.val]? = some node) {each : Each}
     (ht : node.term = .Each each)
-    (hne : m.out (analysisAt entries ⟨index φ, e⟩).outcome ≠ 0) :
-    ∃ v es ks, (analysisAt entries ⟨index φ, e⟩).outcome = .value v ∧
-      (analysisAt entries ⟨index φ, each.list⟩).outcome = .value (.list es) ∧
+    (hne : m.out (analysisAt entries ⟨index φ, e⟩) ≠ 0) :
+    ∃ v es ks, analysisAt entries ⟨index φ, e⟩ = .value v ∧
+      analysisAt entries ⟨index φ, each.list⟩ = .value (.list es) ∧
       AreElements frames ks ⟨index φ, e⟩ each.scope es ∧
-      (eachOf (analysisAt entries) (index φ) each.operator es ks each.body).1.outcome = .value v := by
+      (eachOf (analysisAt entries) (index φ) each.operator es ks each.body).1 = .value v := by
   obtain ⟨v, n, frame, reads, hv, hn', -, -, hr⟩ := h.counted hφ hne
   obtain rfl := Option.some.inj (hn.symm.trans hn')
   rw [ht] at hr
@@ -278,7 +277,7 @@ theorem Filled.operator (h : Filled p request frames entries) (hp : Premises p) 
     obtain ⟨ks, hk, ha, -⟩ := hr
     refine ⟨v, es, ks, hv, hes, hk, ?_⟩
     rw [ha] at hv
-    simpa only [dependent, Explanation.analysis_outcome] using hv
+    exact hv
   · rename_i hno
     rw [hr.1] at hv
     have hty := (premises_term hp hn).2.2.2
@@ -293,12 +292,12 @@ noncomputable abbrev slots (frames : List Frame) : Finset (Nat × Nat) :=
 
 /-- The lists that are values are no longer than lists can be. -/
 theorem list_length_le {pl : Place} {es : List Thunk}
-    (h : (analysisAt entries pl).outcome = .value (.list es)) : es.length ≤ Usize.max :=
+    (h : analysisAt entries pl = .value (.list es)) : es.length ≤ Usize.max :=
   Explanation.listsWithin_entries entries pl es h
 
 theorem total_slots (m : Weight (analysisAt entries)) (frames : List Frame) (e : Usize) :
     totalOf m frames e =
-      ∑ x ∈ slots frames, m.slot (analysisAt entries ⟨index x.1, e⟩).outcome x.2 := by
+      ∑ x ∈ slots frames, m.slot (analysisAt entries ⟨index x.1, e⟩) x.2 := by
   unfold totalOf total slots
   rw [Finset.sum_product]
   exact Finset.sum_congr rfl fun φ _ => m.out_slots fun es hes => list_length_le hes
@@ -324,10 +323,12 @@ theorem total_filter (h : Filled p request frames entries) (hp : Premises p)
   rw [hv, hes]
   rcases hop with hop | ⟨b, hop⟩
   · rw [hop] at hof
+    simp only [eachOf] at hof
     obtain ⟨vs, -, hvs, -⟩ := strict_value hof
     cases hvs
     exact mapped_sum_sublist (keepElements_sublist es vs) m.elem
   · rw [hop] at hof
+    simp only [eachOf] at hof
     obtain ⟨vs, -, hvs, -⟩ := strict_value hof
     unfold sortOut at hvs
     split_ifs at hvs
@@ -343,7 +344,7 @@ theorem total_find (h : Filled p request frames entries) (hp : Premises p)
   · obtain ⟨v, es, ks, hv, hes, hk, hof⟩ := h.operator hp hφ hn ht hne
     rw [hop] at hof
     simp only [eachOf] at hof
-    obtain ⟨pl, b, -, hpv, hpl⟩ := choose_value (w := true) hof
+    obtain ⟨pl, -, hpv, hpl⟩ := choose_value hof
     rcases hpl with hpl | ⟨c, hc⟩
     · cases hpl
     · obtain ⟨k, hkm, hke⟩ := List.mem_map.mp hc
@@ -370,13 +371,13 @@ theorem total_map (h : Filled p request frames entries) (hp : Premises p)
   · obtain ⟨φ, j⟩ := x
     have hφ : φ < frames.length := Finset.mem_range.mp (Finset.mem_product.mp hx).1
     simp only at hne ⊢
-    have hne' : m.out (analysisAt entries ⟨index φ, e⟩).outcome ≠ 0 := by
+    have hne' : m.out (analysisAt entries ⟨index φ, e⟩) ≠ 0 := by
       rw [m.out_slots fun es hes => list_length_le hes]
       intro hz
       exact hne (Finset.sum_eq_zero_iff.mp hz j (Finset.mem_product.mp hx).2)
     obtain ⟨v, es, ks, hv, hes, hk, hof⟩ := h.operator hp hφ hn ht hne'
     rw [hop] at hof
-    simp only [eachOf, settledValue, Out.value.injEq] at hof
+    simp only [eachOf, Out.value.injEq] at hof
     subst hof
     rw [hv] at hne ⊢
     simp only [Weight.slot, List.map_map, List.getElem?_map] at hne ⊢
@@ -406,7 +407,7 @@ theorem total_literal (h : Filled p request frames entries) (hm : m.Placed) {e :
     totalOf m frames e ≤ sumOf (fun e' => totalOf m frames (index e')) es.val := by
   have hsum : sumOf (fun e' => totalOf m frames (index e')) es.val =
       ∑ φ ∈ Finset.range frames.length,
-        (es.val.map fun a => m.out (analysisAt entries ⟨index φ, a⟩).outcome).sum := by
+        (es.val.map fun a => m.out (analysisAt entries ⟨index φ, a⟩)).sum := by
     unfold sumOf totalOf total
     simp only [index_usize]
     induction es.val with
@@ -414,13 +415,13 @@ theorem total_literal (h : Filled p request frames entries) (hm : m.Placed) {e :
     | cons b l ih => simp only [List.map_cons, List.sum_cons, Finset.sum_add_distrib, ih]
   rw [hsum]
   refine Finset.sum_le_sum fun φ hφ => ?_
-  by_cases hne : m.out (analysisAt entries ⟨index φ, e⟩).outcome = 0
+  by_cases hne : m.out (analysisAt entries ⟨index φ, e⟩) = 0
   · rw [hne]; exact Nat.zero_le _
   obtain ⟨v, n, frame, reads, hv, hn', -, -, hr⟩ := h.counted (Finset.mem_range.mp hφ) hne
   obtain rfl := Option.some.inj (hn.symm.trans hn')
   rw [ht] at hr
   rw [hr.1]
-  simp only [settledValue, Weight.out, Weight.of, List.map_map]
+  simp only [Weight.out, Weight.of, List.map_map]
   exact List.sum_le_sum fun a _ => hm ⟨index φ, a⟩
 
 /-- `++` and `top`. -/
@@ -431,7 +432,7 @@ theorem total_primitive (h : Filled p request frames entries)
     totalOf m frames e ≤ sumOf (fun e' => totalOf m frames (index e')) es.val := by
   have hsum : sumOf (fun e' => totalOf m frames (index e')) es.val =
       ∑ φ ∈ Finset.range frames.length,
-        (es.val.map fun a => m.out (analysisAt entries ⟨index φ, a⟩).outcome).sum := by
+        (es.val.map fun a => m.out (analysisAt entries ⟨index φ, a⟩)).sum := by
     unfold sumOf totalOf total
     simp only [index_usize]
     induction es.val with
@@ -441,7 +442,7 @@ theorem total_primitive (h : Filled p request frames entries)
   have hty := (premises_term hp hn).2.2.2
   simp only [Typed, ht] at hty
   refine Finset.sum_le_sum fun φ hφ => ?_
-  by_cases hne : m.out (analysisAt entries ⟨index φ, e⟩).outcome = 0
+  by_cases hne : m.out (analysisAt entries ⟨index φ, e⟩) = 0
   · rw [hne]; exact Nat.zero_le _
   obtain ⟨v, n, frame, reads, hv, hn', -, -, hr⟩ := h.counted (Finset.mem_range.mp hφ) hne
   obtain rfl := Option.some.inj (hn.symm.trans hn')

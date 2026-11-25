@@ -74,7 +74,7 @@ is. -/
 structure Weight (α : Analyses) where
   item : Val → Nat
   elem : Thunk → Nat
-  forced : ∀ t v, (force α t).1.outcome = .value v → (∀ es, v ≠ .list es) → item v ≤ elem t
+  forced : ∀ t v, (force α t).1 = .value v → (∀ es, v ≠ .list es) → item v ≤ elem t
 
 variable {α : Analyses}
 
@@ -89,12 +89,13 @@ theorem Weight.of_item (m : Weight α) {v : Val} (h : ∀ es, v ≠ .list es) : 
 /-- What an outcome counts for. -/
 def Weight.out (m : Weight α) : Out → Nat
   | .value v => m.of v
-  | .veto _ => 0
+  | _ => 0
 
 theorem Weight.out_value (m : Weight α) {o : Out} (h : m.out o ≠ 0) : ∃ v, o = .value v := by
   cases o with
   | value v => exact ⟨v, rfl⟩
   | veto r => exact absurd rfl h
+  | waits N => exact absurd rfl h
 
 /-- The lengths of lists. -/
 def lengthWeight (α : Analyses) : Weight α where
@@ -109,14 +110,14 @@ open Classical in
 /-- How often an instance is a value or an element. -/
 noncomputable def useWeight (α : Analyses) (w : Usize) : Weight α where
   item v := if v = .instance w then 1 else 0
-  elem t := if (force α t).1.outcome = .value (.instance w) then 1 else 0
+  elem t := if (force α t).1 = .value (.instance w) then 1 else 0
   forced t v h _ := by rw [h]; simp
 
 /-- What an element of a list counts for, or the first of a value that is no list. -/
 def Weight.slot (m : Weight α) : Out → Nat → Nat
   | .value (.list es), j => (es[j]?.map m.elem).getD 0
   | .value v, j => if j = 0 then m.item v else 0
-  | .veto _, _ => 0
+  | _, _ => 0
 
 theorem Weight.slot_item (m : Weight α) {v : Val} (h : ∀ es, v ≠ .list es) (j : Nat) :
     m.slot (.value v) j = if j = 0 then m.item v else 0 := by
@@ -128,6 +129,7 @@ theorem Weight.out_slots (m : Weight α) {o : Out}
     m.out o = ∑ j ∈ Finset.range (Usize.max + 1), m.slot o j := by
   cases o with
   | veto r => simp [Weight.out, Weight.slot]
+  | waits N => simp [Weight.out, Weight.slot]
   | value v =>
     by_cases hv : ∃ es, v = .list es
     · obtain ⟨es, rfl⟩ := hv
@@ -152,17 +154,17 @@ theorem Weight.out_slots (m : Weight α) {o : Out}
       simp
 
 /-- An element that is a place counts for no more than its value. -/
-def Weight.Placed (m : Weight α) : Prop := ∀ pl, m.elem (.place pl) ≤ m.out (α pl).outcome
+def Weight.Placed (m : Weight α) : Prop := ∀ pl, m.elem (.place pl) ≤ m.out (α pl)
 
 theorem useWeight_placed (w : Usize) : (useWeight α w).Placed := by
   intro pl
-  by_cases h : (α pl).outcome = .value (.instance w)
+  by_cases h : α pl = .value (.instance w)
   · simp [useWeight, force, h, Weight.out, Weight.of]
   · simp [useWeight, force, h]
 
 /-- What the values of a term count for, in the first frames. -/
 noncomputable def total (m : Weight α) (F : Nat) (e : Usize) : Nat :=
-  ∑ φ ∈ Finset.range F, m.out (α ⟨index φ, e⟩).outcome
+  ∑ φ ∈ Finset.range F, m.out (α ⟨index φ, e⟩)
 
 /-! ## What is known of the entries -/
 
@@ -174,11 +176,11 @@ structure Filled (p : Program) (request : Request) (frames : List Frame) (entrie
   formed : ∀ k : Usize, k.val < frames.length → Formed p frames k
   root : frames ≠ [] → IsRoot p frames
   small : frames.length ≤ Usize.max
-  ruled : ∀ pl v, (analysisAt entries pl).outcome = .value v → ∃ node frame,
+  ruled : ∀ pl v, analysisAt entries pl = .value v → ∃ node frame,
     p.terms.val[pl.term.val]? = some node ∧ frames[pl.frame.val]? = some frame ∧
     frame.scope = node.scope ∧ ∃ reads,
       Rule p request frames (analysisAt entries) pl (analysisAt entries pl) reads node.term
-  typed : ∀ pl v node, (analysisAt entries pl).outcome = .value v →
+  typed : ∀ pl v node, analysisAt entries pl = .value v →
     p.terms.val[pl.term.val]? = some node → ∃ w, val w = v ∧
       ValueIs p frames (keyAt p frames pl) w node.ty
   born : Born p request frames entries
@@ -203,8 +205,9 @@ theorem TableOk.filled {p : Program} {layout : planning.layout.Layout} {request 
   typed pl v node hv hn := by
     obtain ⟨e, he, rfl, hve⟩ := analysisAt_value hv
     have ht := h.typed e he node hn
-    cases ho : e.analysis.outcome with
+    cases ho : e.outcome with
     | Veto r => rw [ho] at hve; simp [Specification.out] at hve
+    | Waits ns => rw [ho] at hve; simp [Specification.out] at hve
     | Value w =>
       rw [ho] at hve
       simp only [Specification.out, Out.value.injEq] at hve
@@ -224,8 +227,8 @@ theorem value_no_list {frames : List Frame} {key : Key} {w : Value} {T : Ty}
 
 /-- An element of a list is no list. -/
 theorem Filled.element (h : Filled p request frames entries) {pl : Place} {es : List Thunk}
-    (hes : (analysisAt entries pl).outcome = .value (.list es)) {t : Thunk} (ht : t ∈ es) {v : Val}
-    (hv : (force (analysisAt entries) t).1.outcome = .value v) : ∀ es, v ≠ .list es := by
+    (hes : analysisAt entries pl = .value (.list es)) {t : Thunk} (ht : t ∈ es) {v : Val}
+    (hv : (force (analysisAt entries) t).1 = .value v) : ∀ es, v ≠ .list es := by
   obtain ⟨node, frame, hn, -⟩ := h.ruled pl _ hes
   obtain ⟨w, hw, hty⟩ := h.typed pl _ node hes hn
   cases hty with
@@ -236,7 +239,7 @@ theorem Filled.element (h : Filled p request frames entries) {pl : Place} {es : 
     obtain ⟨x, hx, rfl⟩ := List.mem_map.mp ht
     cases hall x hx with
     | ready hi =>
-      simp only [Specification.element, force, settledValue, Out.value.injEq] at hv
+      simp only [Specification.element, force, Out.value.injEq] at hv
       subst hv
       exact item_not_list _
     | place hp =>
@@ -247,11 +250,12 @@ theorem Filled.element (h : Filled p request frames entries) {pl : Place} {es : 
 
 /-- What an element counts for is not less than the value it is. -/
 theorem Filled.forced (h : Filled p request frames entries) (m : Weight (analysisAt entries))
-    {pl : Place} {es : List Thunk} (hes : (analysisAt entries pl).outcome = .value (.list es))
+    {pl : Place} {es : List Thunk} (hes : analysisAt entries pl = .value (.list es))
     {t : Thunk} (ht : t ∈ es) :
-    m.out (force (analysisAt entries) t).1.outcome ≤ m.elem t := by
-  cases hv : (force (analysisAt entries) t).1.outcome with
+    m.out (force (analysisAt entries) t).1 ≤ m.elem t := by
+  cases hv : (force (analysisAt entries) t).1 with
   | veto r => exact Nat.zero_le _
+  | waits N => exact Nat.zero_le _
   | value v =>
     have hl := h.element hes ht hv
     simp only [Weight.out, m.of_item hl]

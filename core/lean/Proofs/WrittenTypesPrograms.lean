@@ -1104,7 +1104,7 @@ theorem path_flat : ∀ (t : Meaning.Term) (π : Meaning.Path), t.path = some π
     · simp [Meaning.Term.parts] at hs
   | .boolean _, _, h | .number _, _, h | .ratio _, _, h | .text _, _, h | .date _ _, _, h
   | .time _ _, _, h | .instant, _, h | .primitive _ _, _, h | .junction _ _, _, h
-  | .choose _ _, _, h | .veto _ _, _, h | .isVeto _, _, h | .apply _ _ _ _, _, h
+  | .choose _ _, _, h | .veto _, _, h | .isVeto _, _, h | .apply _ _ _ _, _, h
   | .implicit _, _, h | .list _, _, h | .each _ _ _, _, h | .end _ _, _, h
   | .quantity _ _ _ _, _, h | .magnitude _ _ _, _, h | .keep _ _ _, _, h
   | .fresh _ _ _ _, _, h | .total _ _ _ _, _, h => by
@@ -1297,7 +1297,7 @@ theorem inside_terms (hp : Premises p) (hP : WrittenProgram p P) {d : Option Nat
       · obtain ⟨x, hx, hwq⟩ := forall_mem hw.parameters hq
         obtain ⟨i, hi, hix⟩ := List.getElem_of_mem hx
         obtain ⟨v, rfl⟩ := exists_index definition.parameters hi
-        obtain ⟨-, -, hdef, hpred, -, hcond⟩ := hps v x (by rw [List.getElem?_eq_getElem hi, hix])
+        obtain ⟨-, -, hdef, hpred, -, hcond, -⟩ := hps v x (by rw [List.getElem?_eq_getElem hi, hix])
         rcases h with h | h
         · have hm := hwq.default
           rw [Option.mem_toList.mp h] at hm
@@ -1710,7 +1710,7 @@ theorem parameter_typed (hp : Premises p) (hP : WrittenProgram p P) (hS : Writte
   have hscope := predicate_scope hp hP hS hd hx
   rw [hSx] at hscope ⊢
   obtain ⟨⟨-, -, -, -, -, hps, -⟩, -, hct, -⟩ := premises_definition hp hd
-  obtain ⟨-, -, hds, -, -, hcs⟩ := hps x q hx
+  obtain ⟨-, -, hds, -, -, hcs, -⟩ := hps x q hx
   obtain ⟨⟨hwf, hidx⟩, hrow, hown, -, -, -, -, hdt, hpt⟩ := hct q hm
   obtain ⟨-, hr1, hr2, -⟩ := parameter_ranked hp hd hx
   refine ⟨formed_of hp hP hd hwf, ?_, ?_, parameter_fits hp hP hS hrows hd hx hw, ?_, ?_⟩

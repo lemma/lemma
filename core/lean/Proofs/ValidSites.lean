@@ -62,7 +62,7 @@ theorem path_fine_of : ∀ (T : Meaning.Term) {ts : List ir.tree.Term}, TreeTerm
     exact ⟨this, by simp⟩
   | .boolean _, _, _ | .number _, _, _ | .ratio _, _, _ | .text _, _, _ | .date _ _, _, _
   | .time _ _, _, _ | .instant, _, _ | .primitive _ _, _, _ | .junction _ _, _, _
-  | .choose _ _, _, _ | .veto _ _, _, _ | .isVeto _, _, _ | .apply _ _ _ _, _, _
+  | .choose _ _, _, _ | .veto _, _, _ | .isVeto _, _, _ | .apply _ _ _ _, _, _
   | .implicit _, _, _ | .list _, _, _ | .each _ _ _, _, _ | .end _ _, _, _
   | .quantity _ _ _ _, _, _ | .magnitude _ _ _, _, _ | .keep _ _ _, _, _
   | .fresh _ _ _ _, _, _ | .total _ _ _ _, _, _ => by

@@ -29,11 +29,15 @@ pub enum GivenItem {
     Range(GivenEnd, GivenEnd),
 }
 
-/// A request value (7.2). Rows are parts of the request.
+/// A request value (7.2). Rows are parts of the request. What has not the shape of its parameter is
+/// invalid: intake marks it, and a request may say so itself, with the number of its rows or elements,
+/// which counts toward the limit. So is a row count given at a parameter that has no rows: no instance
+/// has their parts.
 pub enum Given {
     Item(GivenItem),
     List(Vec<GivenItem>),
     Rows(Vec<usize>),
+    Invalid(usize),
 }
 
 /// What a request gives an instance: a value per parameter, and a part per application.

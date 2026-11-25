@@ -680,7 +680,7 @@ inductive Form (p : Program) (count : Nat) : Term → Meaning.Term → Prop
       List.Forall₂ (fun (b : Branch) (x : Meaning.Term × Meaning.Term) =>
         WrittenTerm p count b.condition x.1 ∧ WrittenTerm p count b.body x.2) bs.val ts →
       Form p count (.Choose d bs) (.choose t ts)
-  | veto {k kind m} : k = writtenVeto kind → Form p count (.Veto k m) (.veto kind m.val)
+  | veto {m} : Form p count (.Veto m) (.veto m.val)
   | isVeto {a t} : WrittenTerm p count a t → Form p count (.Probe a) (.isVeto t)
   | self : Form p count .Own .self
   | project {a label ds t} : WrittenTerm p count a t →
@@ -741,7 +741,7 @@ theorem form_of {count : Nat} {e : Usize} {t : Meaning.Term} (h : WrittenTerm p 
   | junction hn ht hl ha => exact ⟨_, hn, ht ▸ .junction (forall_of hl ha)⟩
   | choose hn ht hd hl hc hb => exact ⟨_, hn, ht ▸ .choose hd
       (forall_of hl fun i a b h1 h2 => ⟨hc i a b h1 h2, hb i a b h1 h2⟩)⟩
-  | veto hn ht => exact ⟨_, hn, ht ▸ .veto rfl⟩
+  | veto hn ht => exact ⟨_, hn, ht ▸ .veto⟩
   | isVeto hn ht ha => exact ⟨_, hn, ht ▸ .isVeto ha⟩
   | self hn ht => exact ⟨_, hn, ht ▸ .self⟩
   | project hn ht ha => exact ⟨_, hn, ht ▸ .project ha⟩
@@ -1951,16 +1951,16 @@ theorem literal_written {count : Nat} {a : Usize} {t : Meaning.Term} (h : Litera
       rw [this]
       exact .inr ⟨u, v, rfl, quantity_written hx h1, quantity_written hy h2⟩
 
-theorem veto_written {count : Nat} {a : Usize} {t : Meaning.Term} {n : Node} {k : VetoKind}
-    {m : Usize} (hn : p.terms.val[a.val]? = some n) (ht : n.term = .Veto k m)
+theorem veto_written {count : Nat} {a : Usize} {t : Meaning.Term} {n : Node}
+    {m : Usize} (hn : p.terms.val[a.val]? = some n) (ht : n.term = .Veto m)
     (hw : WrittenTerm p count a t) : Meaning.IsVeto t := by
   have hf := form_at hw hn
   rw [ht] at hf
   cases hf
-  exact ⟨_, _, rfl⟩
+  exact ⟨_, rfl⟩
 
-theorem not_literal {a : Usize} {n : Node} {k : VetoKind} {m : Usize}
-    (hn : p.terms.val[a.val]? = some n) (ht : n.term = .Veto k m) : ¬ LiteralTerm p a := by
+theorem not_literal {a : Usize} {n : Node} {m : Usize}
+    (hn : p.terms.val[a.val]? = some n) (ht : n.term = .Veto m) : ¬ LiteralTerm p a := by
   rintro (⟨node, q, hn', ht'⟩ | ⟨node, es, x, y, hn', ht', -⟩) <;> rw [hn] at hn' <;>
     obtain rfl := Option.some.inj hn' <;> rw [ht] at ht' <;> cases ht'
 
@@ -2026,7 +2026,7 @@ theorem apply_typed (hS : WrittenSignature p S) (h : At p P e node Γ r) {a : Ap
         writtenType callee.parameters.val.length q.declared ∧ Rowless q.declared ∧
       ((Specification.HasType p b.term q.declared ∧
         (b.literal = true ∨ Specification.Free q.declared)) ∨
-        ∃ n k m, p.terms.val[b.term.val]? = some n ∧ n.term = .Veto k m) ∧
+        ∃ n m, p.terms.val[b.term.val]? = some n ∧ n.term = .Veto m) ∧
       ArgumentRanked p (rankingOf p) node q b ∧ WellFormedType p callee.scope q.declared := by
     intro b hb
     obtain ⟨q, hq, hr, hor⟩ := hat b hb
@@ -2046,7 +2046,7 @@ theorem apply_typed (hS : WrittenSignature p S) (h : At p P e node Γ r) {a : Ap
     simp only at hbx hlit hw ih
     subst hbx
     obtain ⟨q, hq, hSq, hr, hor, -, hwf⟩ := hparam b hb
-    rcases hor with ⟨hT, hf⟩ | ⟨n, k, m, hn, hveto⟩
+    rcases hor with ⟨hT, hf⟩ | ⟨n, m, hn, hveto⟩
     · have hf : Specification.Free q.declared := by
         rcases hf with hf | hf
         · rw [hlit] at hf
@@ -2113,7 +2113,7 @@ theorem apply_typed (hS : WrittenSignature p S) (h : At p P e node Γ r) {a : Ap
     subst hbx
     obtain ⟨q, hq, hSq, hr, hor, -, hwf⟩ := hparam b hb
     have hliteral := (hasc b hb).2.1 hlit
-    rcases hor with ⟨hT, -⟩ | ⟨n, k, m, hn, hveto⟩
+    rcases hor with ⟨hT, -⟩ | ⟨n, m, hn, hveto⟩
     · have hΓ' := definition_scope (P := P) hp hc (high p b.term)
       have hcount : countOf p ((Meaning.Scope.of a.definition.val).ranked (some (ranks p)) false
           fun _ => high p b.term) = callee.parameters.val.length := count_of hc rfl

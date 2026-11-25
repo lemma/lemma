@@ -171,7 +171,7 @@ inductive Composes : TreeSite → ir.tree.Form → List Meaning.Term → Meaning
   | junction {S β n es} : n.val = es.length → Composes S (.Junction β n) es (.junction β es)
   | choose {S n d bs} : n.val = bs.length →
       Composes S (.Choose n) (d :: bs.flatMap fun b => [b.1, b.2]) (.choose d bs)
-  | veto {S kind} {m : Usize} : Composes S (.Veto (writtenVeto kind) m) [] (.veto kind m.val)
+  | veto {S} {m : Usize} : Composes S (.Veto m) [] (.veto m.val)
   | isVeto {S e} : Composes S .Probe [e] (.isVeto e)
   | self {S} : Composes S .Own [] .self
   | project {S label ds e} : Composes S (.Project label ds) [e] (.project e label.val)
@@ -319,30 +319,30 @@ def NumberWrites : Prop := ∀ t p P, ir.numbering.number t = ok (some p) → Tr
   p.terms.val.length ≤ planning.sizes.SIZE.val → WrittenProgram p P
 
 /-- The meaning of a tree is what is computed of it. -/
-def TreeMeans : Prop := ∀ t p rk limits plan request answer P σ,
+def TreeMeans : Prop := ∀ t p rk limits plan sent request answer P σ,
   ir.numbering.number t = ok (some p) →
   planning.plan p rk limits = ok (.Accepted plan) →
-  evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
+  evaluation.intake.intake plan sent = ok (.Accepted ⟨plan, request⟩) →
   evaluation.eval ⟨plan, request⟩ = ok answer →
   TreeProgram t P → WrittenRequest p request σ →
   ∀ (r : Nat) (n : Usize), answer.outlets.val[r]? = some n → ∃ e o,
     answer.entries.val[n.val]? = some e ∧
-    WrittenOut p request answer.frames.val (out e.analysis.outcome) o ∧
+    WrittenOut p request answer.frames.val (out e.outcome) o ∧
     Meaning.Evaluates P σ (Meaning.Instance.root P.root).frame (.result r) o
 
 /-! ## A tree that plans always runs (12, guarantee 3) -/
 
 /-- A tree that numbering writes down as a program that plans has a meaning, every accepted request has
 one, and evaluation answers with the results of that meaning: for each result of the root definition,
-in order, the analysis that is derived for it. -/
-def TreesRun : Prop := ∀ t p rk limits plan request,
+in order, the outcome that is derived for it. -/
+def TreesRun : Prop := ∀ t p rk limits plan sent request,
   ir.numbering.number t = ok (some p) → planning.plan p rk limits = ok (.Accepted plan) →
-  evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
+  evaluation.intake.intake plan sent = ok (.Accepted ⟨plan, request⟩) →
   ∃ P σ D answer, TreeProgram t P ∧ WrittenRequest p request σ ∧ P.definitions[P.root]? = some D ∧
     evaluation.eval ⟨plan, request⟩ = ok answer ∧
-    List.Forall₂ (fun (n : Usize) q => ∃ e a, answer.entries.val[n.val]? = some e ∧
-      Meaning.Derives P σ (.term (Meaning.Instance.root P.root).frame q.body) a ∧
-      WrittenAnalysis p request answer.frames.val (reading e.analysis) a) answer.outlets.val D.results
+    List.Forall₂ (fun (n : Usize) q => ∃ e o, answer.entries.val[n.val]? = some e ∧
+      Meaning.Derives P σ (.term (Meaning.Instance.root P.root).frame q.body) o ∧
+      WrittenOut p request answer.frames.val (out e.outcome) o) answer.outlets.val D.results
 
 /-! ## Acceptance (12, guarantee 2) -/
 
@@ -351,10 +351,10 @@ def TreesAccepted : Prop := ∀ t p rk limits plan P S,
   ir.numbering.number t = ok (some p) → planning.plan p rk limits = ok (.Accepted plan) →
   TreeProgram t P → WrittenSignature p S → Meaning.Accepted P S
 
-/-- An accepted request, of a tree that plans, has a meaning with the shapes of its types. -/
-def TreesRequested : Prop := ∀ t p rk limits plan request P S,
+/-- An accepted request, of a tree that plans, has a meaning that is well formed. -/
+def TreesRequested : Prop := ∀ t p rk limits plan sent request P S,
   ir.numbering.number t = ok (some p) → planning.plan p rk limits = ok (.Accepted plan) →
-  evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
+  evaluation.intake.intake plan sent = ok (.Accepted ⟨plan, request⟩) →
   TreeProgram t P → WrittenSignature p S →
   ∃ σ, WrittenRequest p request σ ∧ Meaning.RequestTyped P S σ
 

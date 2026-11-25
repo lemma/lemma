@@ -12,8 +12,8 @@ open evaluation.values evaluation.answer ir.program evaluation.request planning 
 variable {p : Program} {rk : Ranking} {limits : Limits} {request : Request} {answer : Answer}
 
 /-- Every entry of an answer is of a result, or is read by a later entry. -/
-theorem eval_needed {plan : Plan} (h1 : planning.plan p rk limits = ok (.Accepted plan))
-    (h2 : evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩)) (h3 : eval ⟨plan, request⟩ = ok answer) {i : Nat}
+theorem eval_needed {plan : Plan} {sent : Request} (h1 : planning.plan p rk limits = ok (.Accepted plan))
+    (h2 : evaluation.intake.intake plan sent = ok (.Accepted ⟨plan, request⟩)) (h3 : eval ⟨plan, request⟩ = ok answer) {i : Nat}
     (hi : i < answer.entries.val.length) :
     (∃ n ∈ answer.outlets.val, n.val = i) ∨ ReadLater answer.entries.val i := by
   obtain ⟨-, -, owners, hs⟩ := accepted_setting h1 h2
@@ -23,8 +23,8 @@ theorem eval_needed {plan : Plan} (h1 : planning.plan p rk limits = ok (.Accepte
   obtain ⟨a, definition, -, ha, rfl⟩ := this
   exact ha.needed i hi
 
-theorem _root_.Lemma.Specification.ReadFrom.one {i j : Nat} {e : Entry} {r : Read} (he : answer.entries.val[j]? = some e)
-    (hr : r ∈ e.reads.val) (hi : r.entry.val = i) : ReadFrom answer j i :=
+theorem _root_.Lemma.Specification.ReadFrom.one {i j : Nat} {e : Entry} {r : Usize} (he : answer.entries.val[j]? = some e)
+    (hr : r ∈ e.reads.val) (hi : r.val = i) : ReadFrom answer j i :=
   .read he hr hi .self
 
 theorem _root_.Lemma.Specification.ReadFrom.trans {i j k : Nat} (h : ReadFrom answer k j) (h' : ReadFrom answer j i) :
@@ -48,8 +48,8 @@ theorem reached_of_needed
 termination_by answer.entries.val.length - i
 
 /-- 7.13: every entry of an answer of `eval` is reached from a result. -/
-theorem eval_reached {plan : Plan} (h1 : planning.plan p rk limits = ok (.Accepted plan))
-    (h2 : evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩)) (h3 : eval ⟨plan, request⟩ = ok answer) {i : Nat}
+theorem eval_reached {plan : Plan} {sent : Request} (h1 : planning.plan p rk limits = ok (.Accepted plan))
+    (h2 : evaluation.intake.intake plan sent = ok (.Accepted ⟨plan, request⟩)) (h3 : eval ⟨plan, request⟩ = ok answer) {i : Nat}
     (hi : i < answer.entries.val.length) : ∃ n ∈ answer.outlets.val, ReadFrom answer n.val i :=
   reached_of_needed (fun _ hi => eval_needed h1 h2 h3 hi) hi
 

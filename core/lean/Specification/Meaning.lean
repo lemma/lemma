@@ -34,7 +34,7 @@ inductive Segment where
 /-- The key of a value that a request may give (5.3). -/
 abbrev Key := List Segment
 
-/-- What a computation vetoes with. -/
+/-- What a veto says: why there is no value. -/
 inductive Cause where
   | beyondExact
   | divisionByZero
@@ -51,19 +51,18 @@ inductive Cause where
   | emptyKey
   | outsideDomain
   | notDecided
+  /-- A message that the program states. -/
   | program (message : Nat)
 
-/-- Why a term has no value (3.2). -/
-inductive Reason where
-  | missing (keys : Set Key)
-  | computation (cause : Cause)
-  | invalidData (key : Key) (message : Nat)
-  | user (message : Nat)
+/-- What is wrong with a key that is waited for: nothing is given there, what is given has not the
+shape of its parameter, or a predicate with a message refuses it. -/
+inductive Lack where
+  | missing
+  | shape
+  | refused (message : Nat)
 
-/-- A reason other than `missing`. -/
-def Reason.Hard : Reason → Prop
-  | .missing _ => False
-  | _ => True
+/-- What a term waits for: keys, with what is wrong there. -/
+abbrev Waits := Set (Key × Lack)
 
 /-! ## Dates and times (3.4) -/
 
@@ -223,10 +222,6 @@ inductive ListOperator where
   /-- The index of the entries of a list. -/
   | index
 
-inductive VetoKind where
-  | user
-  | computation
-
 /-- A term (5.2). -/
 inductive Term where
   | boolean (b : Bool)
@@ -251,7 +246,7 @@ inductive Term where
   | junction (absorbing : Bool) (operands : List Term)
   /-- The default, and the branches: a condition and a body each. -/
   | choose (default : Term) (branches : List (Term × Term))
-  | veto (kind : VetoKind) (message : Nat)
+  | veto (message : Nat)
   | isVeto (e : Term)
   /-- The instance of the frame. -/
   | self
@@ -473,9 +468,17 @@ def Frame.binding (P : Program) : Frame → Nat → Option (Frame × Term)
     | none => i.received P g
   | .provider i _, g => i.received P g
 
+/-- What a term has: a value, a veto, or neither while it waits for data (3.2). -/
 inductive Outcome where
   | value (v : Value)
-  | veto (r : Reason)
+  | veto (m : Cause)
+  | waits (N : Waits)
+
+/-- There is no value. -/
+def Outcome.NoValue (o : Outcome) : Prop := ∀ v, o ≠ .value v
+
+/-- All that outcomes wait for. -/
+def waited (os : List Outcome) : Waits := {n | ∃ N, .waits N ∈ os ∧ n ∈ N}
 
 /-- What a request gives that is no list (7.2): a value, a number in a unit, a date or a time, written
 with its offset or without, or a range of two ends, in either order. -/
@@ -486,11 +489,18 @@ inductive GivenItem where
   | time (t : Time) (written : Bool)
   | range (a b : GivenItem)
 
-/-- What a request gives at a key (7.2): an item, a list of them, or a number of rows. -/
+/-- What a request gives at a key (7.2): an item, a list of them, a number of rows, or what has not
+the shape of the parameter. -/
 inductive Given where
   | item (i : GivenItem)
   | list (items : List GivenItem)
   | rows (n : Nat)
+  | invalid
+
+/-- It is an item, or a list of them. -/
+def Given.Items : Given → Prop
+  | .item _ | .list _ => True
+  | .rows _ | .invalid => False
 
 /-- A request: its instant, with its offset, and what it gives at keys. -/
 structure Request where
@@ -518,15 +528,15 @@ def amount : Amount → ℚ → Value
 open Classical in
 /-- An amount within the limit, or the veto beyond it. -/
 noncomputable def exact (kind : Amount) (q : ℚ) : Outcome :=
-  if Fits q then .value (amount kind q) else .veto (.computation .beyondExact)
+  if Fits q then .value (amount kind q) else .veto .beyondExact
 
 /-- A quotient, or the veto of a zero divisor. -/
 noncomputable def divided (kind : Amount) (q divisor : ℚ) : Outcome :=
-  if divisor = 0 then .veto (.computation .divisionByZero) else exact kind q
+  if divisor = 0 then .veto .divisionByZero else exact kind q
 
 /-- A whole multiple of a step, or the veto of a step that is not greater than zero. -/
 noncomputable def stepped (kind : Amount) (round : ℚ → Int) (q step : ℚ) : Outcome :=
-  if 0 < step then exact kind (round (q / step) * step) else .veto (.computation .stepNotPositive)
+  if 0 < step then exact kind (round (q / step) * step) else .veto .stepNotPositive
 
 /-- The nearest integer, an exact half away from zero. -/
 def nearest (q : ℚ) : Int := if 0 ≤ q then ⌊q + 1 / 2⌋ else ⌈q - 1 / 2⌉
@@ -537,7 +547,7 @@ open Classical in
 /-- The first elements, so many as a whole number of at least zero says (7.10). -/
 noncomputable def first (ls : List Thunk) (q : ℚ) : Outcome :=
   if ∃ n : ℕ, q = n then .value (.list (ls.take q.num.toNat))
-  else .veto (.computation .countNotWhole)
+  else .veto .countNotWhole
 
 /-- The operators on two amounts of one kind. -/
 noncomputable def arithmetic (kind : Amount) : Operator → ℚ → ℚ → Option Outcome
@@ -579,25 +589,25 @@ def ordered : Operator → Option Ordering → Option Outcome
   | .atLeast, some o => some (holds (o ≠ .lt))
   | .is, some o => some (holds (o = .eq))
   | .less, none | .atMost, none | .greater, none | .atLeast, none | .is, none =>
-    some (.veto (.computation .noOrdering))
+    some (.veto .noOrdering)
   | _, _ => none
 
 open Classical in
 /-- A date that is representable, or the veto that it is not (8.4). -/
 noncomputable def dated (d : Date) : Outcome :=
-  if d.Valid then .value (.date d) else .veto (.computation .dateOutOfRange)
+  if d.Valid then .value (.date d) else .veto .dateOutOfRange
 
 open Classical in
 /-- The range of two representable dates (8.4). -/
 noncomputable def datedRange (a b : Date) : Outcome :=
   if a.Valid ∧ b.Valid then .value (.range (.date a) (.date b))
-  else .veto (.computation .dateOutOfRange)
+  else .veto .dateOutOfRange
 
 open Classical in
 /-- A date moved by seconds (8.4). -/
 noncomputable def shiftDuration (d : Date) (q : ℚ) : Outcome :=
   if ∃ n : Int, q * 1000000 = n then dated (d.later (q * 1000000).num)
-  else .veto (.computation .notMicroseconds)
+  else .veto .notMicroseconds
 
 /-- The day of a date moved by months is in the calendar, and it is that of another date. -/
 def Moved (d : Date) (n : Int) (s : Date) : Prop :=
@@ -608,8 +618,8 @@ open Classical in
 noncomputable def shiftCalendar (d : Date) (q : ℚ) : Outcome :=
   if ∃ n : Int, q = n then
     if (d.civil.plusMonths q.num).Valid then .value (.date (d.on (d.civil.plusMonths q.num)))
-    else .veto (.computation .dateOutOfRange)
-  else .veto (.computation .notMonths)
+    else .veto .dateOutOfRange
+  else .veto .notMonths
 
 /-- The seconds from one date to another (8.4). -/
 def spanDuration (a b : Date) : ℚ := ((b.point - a.point : Int) : ℚ) / 1000000
@@ -638,7 +648,7 @@ noncomputable def calendarWeek (d : Date) : Outcome :=
 /-- The range of two ends, the lower first (7.12). -/
 def ranged (a b : Value) : Outcome :=
   match order a b with
-  | none => .veto (.computation .noOrdering)
+  | none => .veto .noOrdering
   | some .gt => .value (.range b a)
   | some _ => .value (.range a b)
 
@@ -661,7 +671,7 @@ noncomputable def applyDates : Operator → List Value → Option Outcome
   | .range, [a, b] => some (ranged a b)
   | .member, [a, .range lo hi] => some (match order lo a, order hi a with
       | some l, some h => holds (l ≠ .gt ∧ h = .gt)
-      | _, _ => .veto (.computation .noOrdering))
+      | _, _ => .veto .noOrdering)
   | op, [.date a, .date b] => ordered op (order (.date a) (.date b))
   | op, [.time a, .time b] => ordered op (order (.time a) (.time b))
   | _, _ => none
@@ -756,7 +766,7 @@ def Part.Empty : Part → Prop
 open Classical in
 /-- The index of one instance, with its key. -/
 noncomputable def entryOut (i : Instance) (key : List Part) : Outcome :=
-  if ∃ x ∈ key, x.Empty then .veto (.computation .emptyKey) else .value (.index [(i, key)])
+  if ∃ x ∈ key, x.Empty then .veto .emptyKey else .value (.index [(i, key)])
 
 /-- The entries of an index. -/
 def entries : Value → List (Instance × List Part)
@@ -775,15 +785,15 @@ open Classical in
 /-- Whether the entries of indices are distinct. -/
 noncomputable def uniqueOut (vs : List Value) : Outcome :=
   if Sortable (vs.flatMap entries) then holds (Distinct (vs.flatMap entries))
-  else .veto (.computation .noOrdering)
+  else .veto .noOrdering
 
 open Classical in
 /-- The entries of indices as one index. -/
 noncomputable def indexOut (vs : List Value) : Outcome :=
   if Sortable (vs.flatMap entries) then
     if Distinct (vs.flatMap entries) then .value (.index (vs.flatMap entries))
-    else .veto (.computation .duplicateKey)
-  else .veto (.computation .noOrdering)
+    else .veto .duplicateKey
+  else .veto .noOrdering
 
 open Classical in
 /-- The instance in an index whose key matches values. -/
@@ -791,8 +801,8 @@ noncomputable def lookupOut (es : List (Instance × List Part)) (key : List Part
   if ∀ e ∈ es, Comparable e.2 key then
     match es.find? fun e => ∃ vs, key = vs.map .one ∧ Matches e.2 vs with
     | some e => .value (.instance e.1)
-    | none => .veto (.computation .noMatch)
-  else .veto (.computation .noOrdering)
+    | none => .veto .noMatch
+  else .veto .noOrdering
 
 /-- `entry` and `lookup`. -/
 noncomputable def applyIndex : Operator → List Value → Option Outcome
@@ -834,12 +844,12 @@ noncomputable def rounded (f : ℝ) : ℚ := (round (f * 10 ^ 28) : ℚ) / 10 ^ 
 open Classical in
 /-- An approximate function, with its results of a kind. -/
 noncomputable def approximate (δ : Precision) (kind : Amount) (op : Operator) (x y : ℚ) : Outcome :=
-  if op = .power ∧ x = 0 ∧ y < 0 then .veto (.computation .divisionByZero)
+  if op = .power ∧ x = 0 ∧ y < 0 then .veto .divisionByZero
   else if InDomain op x y then
     if h : ∃ q : ℚ, (q : ℝ) = realOf op x y then exact kind h.choose
     else if δ op x y then exact kind (rounded (realOf op x y))
-    else .veto (.computation .notDecided)
-  else .veto (.computation .outsideDomain)
+    else .veto .notDecided
+  else .veto .outsideDomain
 
 /-- The approximate functions. -/
 noncomputable def applyApproximate (δ : Precision) : Operator → List Value → Option Outcome
@@ -919,21 +929,21 @@ open Classical in
 noncomputable def inUnit (family : Nat) (owner : Option Instance) (n scale : ℚ) : Outcome :=
   if 0 < scale then
     if Fits (n * scale) then .value (.measure (n * scale) family owner)
-    else .veto (.computation .beyondExact)
-  else .veto (.computation .scaleNotPositive)
+    else .veto .beyondExact
+  else .veto .scaleNotPositive
 
 open Classical in
 /-- The magnitude of a measure in a unit of a scale. -/
 noncomputable def magnitudeIn (q scale : ℚ) : Outcome :=
   if 0 < scale then
     if Fits (q / scale) then .value (.number (q / scale))
-    else .veto (.computation .beyondExact)
-  else .veto (.computation .scaleNotPositive)
+    else .veto .beyondExact
+  else .veto .scaleNotPositive
 
 /-- A number as a measure; none where it is no number. -/
 def measured (family : Nat) (owner : Option Instance) : Option Outcome → Option Outcome
   | some (.value (.number q)) => some (.value (.measure q family owner))
-  | some (.veto r) => some (.veto r)
+  | some (.veto m) => some (.veto m)
   | _ => none
 
 /-- A primitive whose result has the family and the owner of an operand. -/
@@ -953,12 +963,13 @@ def Given.units : Given → List Nat
   | .item i => i.units
   | .list items => items.flatMap GivenItem.units
   | .rows _ => []
+  | .invalid => []
 
-/-- 7.8: the range of two ends, or the first veto. -/
+/-- 7.8: the range of two ends, or the first outcome that is no value. -/
 def rangeOut : Outcome → Outcome → Outcome
   | .value a, .value b => ranged a b
-  | .veto r, _ => .veto r
-  | _, .veto r => .veto r
+  | .value _, o => o
+  | o, _ => o
 
 /-- 7.8: a request value that is no list, in a request with an offset, with the scales of units. -/
 noncomputable def itemOut (offset : Int) (family : Nat) (owner : Option Instance) (scale : Nat → ℚ) :
@@ -969,21 +980,24 @@ noncomputable def itemOut (offset : Int) (family : Nat) (owner : Option Instance
   | .time t written => .value (.time (t.placed written offset))
   | .range a b => rangeOut (itemOut offset family owner scale a) (itemOut offset family owner scale b)
 
-/-- The first veto, or the list of the values. -/
+/-- The first outcome that is no value, or the list of the values. -/
 def listOf : List Outcome → Outcome
   | [] => .value (.list [])
-  | .veto r :: _ => .veto r
+  | .veto m :: _ => .veto m
+  | .waits N :: _ => .waits N
   | .value v :: os =>
     match listOf os with
     | .value (.list ls) => .value (.list (.ready v :: ls))
     | o => o
 
-/-- 7.8: a request value, with the scales of units; none for rows. -/
+/-- 7.8: a request value, with the scales of units; none for rows and for what has not the
+shape. -/
 noncomputable def givenOut (offset : Int) (family : Nat) (owner : Option Instance) (scale : Nat → ℚ) :
     Given → Option Outcome
   | .item i => some (itemOut offset family owner scale i)
   | .list items => some (listOf (items.map (itemOut offset family owner scale)))
   | .rows _ => none
+  | .invalid => none
 
 /-- 7.10: an element among sorted ones, after those with an equal key. -/
 def insert (descending : Bool) (x : Value × Thunk) : List (Value × Thunk) → List (Value × Thunk)
@@ -995,7 +1009,7 @@ def insert (descending : Bool) (x : Value × Thunk) : List (Value × Thunk) → 
 open Classical in
 /-- 7.10: the elements sorted by their keys, those with equal keys in their order. -/
 noncomputable def sorted (descending : Bool) (ls : List Thunk) (keys : List Value) : Outcome :=
-  if ∃ a ∈ keys, ∃ b ∈ keys, order a b = none then .veto (.computation .noOrdering)
+  if ∃ a ∈ keys, ∃ b ∈ keys, order a b = none then .veto .noOrdering
   else .value (.list (((keys.zip ls).foldl (fun s x => insert descending x s) []).map (·.2)))
 
 /-- 7.10: the elements whose condition is true. -/
@@ -1020,39 +1034,42 @@ noncomputable def collect (δ : Precision) (op : ListOperator) (ls : List Thunk)
   | .sum kind => fold δ .add (amount kind 0) vs
   | .unique => some (uniqueOut vs)
   | .index => some (indexOut vs)
-  | .product kind => if vs = [] then some (.veto (.computation .listEmpty)) else
+  | .product kind => if vs = [] then some (.veto .listEmpty) else
       fold δ .multiply (amount kind 1) vs
   | _ => none
 
-/-- The owner that a term is, where there is one; or its veto. -/
+/-- The owner that a term is, where there is one; or its outcome that is no value. -/
 inductive Owner where
   | of (w : Option Instance)
-  | veto (r : Reason)
+  | without (o : Outcome)
 
-/-- The outcome of a strict operator, from the outcomes it demands (7.4). -/
+/-- The outcome of a strict operator, from the outcomes it reads (7.4): the veto they stop at, or what
+they wait for, or what the values give. -/
 inductive Strict (f : List Value → Option Outcome) : List Outcome → Outcome → Prop
-  | stop {os r} : os.getLast? = some (.veto r) → r.Hard → Strict f os (.veto r)
-  | missing {os} : (∀ r, .veto r ∈ os → ¬ r.Hard) → (∃ r, .veto r ∈ os) →
-      Strict f os (.veto (.missing {k | ∃ K, .veto (.missing K) ∈ os ∧ k ∈ K}))
+  | stop {os m} : os.getLast? = some (.veto m) → Strict f os (.veto m)
+  | waits {os} : (∀ m, .veto m ∉ os) → (∃ N, .waits N ∈ os) → Strict f os (.waits (waited os))
   | value {vs o} : f vs = some o → Strict f (vs.map .value) o
 
-/-- The outcome of `and` or `or`, from the outcomes it demands (7.5). -/
+/-- The outcome of `and` or `or`, from the outcomes it reads (7.5): the value that absorbs, or what
+they wait for, or the first veto, or the other value. -/
 inductive Junction (β : Bool) : List Outcome → Outcome → Prop
   | absorbed {os} : .value (.boolean β) ∈ os → Junction β os (.value (.boolean β))
-  | veto {os r before after} : .value (.boolean β) ∉ os → os = before ++ .veto r :: after →
-      (∀ o ∈ before, ∃ v, o = .value v) → Junction β os (.veto r)
+  | waits {os} : .value (.boolean β) ∉ os → (∃ N, .waits N ∈ os) →
+      Junction β os (.waits (waited os))
+  | veto {os m before after} : .value (.boolean β) ∉ os → (∀ N, .waits N ∉ os) →
+      os = before ++ .veto m :: after → (∀ o ∈ before, ∃ v, o = .value v) → Junction β os (.veto m)
   | all {os} : (∀ o ∈ os, o = .value (.boolean !β)) → Junction β os (.value (.boolean !β))
 
 /-- The check of a predicate, from the outcome of its condition (7.8). -/
-def check (refusal : Nat → Reason) (message : Nat) : Outcome → Outcome
-  | .value (.boolean false) => .veto (refusal message)
+def check (refusal : Nat → Outcome) (message : Nat) : Outcome → Outcome
+  | .value (.boolean false) => refusal message
   | o => o
 
-/-- The reason of a predicate that a value of the request refuses. -/
-def ofData (key : Key) (message : Nat) : Reason := .invalidData key message
+/-- A predicate refuses what the request gives at a key: the parameter waits for it. -/
+def ofData (key : Key) (message : Nat) : Outcome := .waits {(key, .refused message)}
 
-/-- The reason of a predicate that any other value refuses. -/
-def ofComputation (message : Nat) : Reason := .computation (.program message)
+/-- A predicate refuses any other value. -/
+def ofProgram (message : Nat) : Outcome := .veto (.program message)
 
 /-! ## Evaluation (7) -/
 
@@ -1086,16 +1103,18 @@ inductive Evaluates : Frame → Term → Outcome → Prop
   | junction {Φ β es os o} : Joins β (es.map fun e => (Φ, e)) os → Junction β os o →
       Evaluates Φ (.junction β es) o
   | choose {Φ d bs o} : Chooses Φ bs.reverse d o → Evaluates Φ (.choose d bs) o
-  | user {Φ m} : Evaluates Φ (.veto .user m) (.veto (.user m))
-  | computation {Φ m} : Evaluates Φ (.veto .computation m) (.veto (.computation (.program m)))
+  | veto {Φ m} : Evaluates Φ (.veto m) (.veto (.program m))
   | isValue {Φ e v} : Evaluates Φ e (.value v) → Evaluates Φ (.isVeto e) (.value (.boolean false))
-  | isVeto {Φ e r} : Evaluates Φ e (.veto r) → Evaluates Φ (.isVeto e) (.value (.boolean true))
+  | isVeto {Φ e m} : Evaluates Φ e (.veto m) → Evaluates Φ (.isVeto e) (.value (.boolean true))
+  /-- 7.7: whether a term that waits is a veto, is not determined. -/
+  | isWaits {Φ e N} : Evaluates Φ e (.waits N) → Evaluates Φ (.isVeto e) (.waits N)
   | self {Φ i} : Φ.inst = some i → Evaluates Φ .self (.value (.instance i))
   /-- 7.9: a field of an instance, in its instance frame. -/
   | project {Φ e label i D t o} : Evaluates Φ e (.value (.instance i)) →
       P.definitionOf i = some D → D.field label = some t → Evaluates i.frame t o →
       Evaluates Φ (.project e label) o
-  | noInstance {Φ e label r} : Evaluates Φ e (.veto r) → Evaluates Φ (.project e label) (.veto r)
+  /-- Without an instance, there is no field. -/
+  | noInstance {Φ e label o} : Evaluates Φ e o → o.NoValue → Evaluates Φ (.project e label) o
   /-- 7.9: an application is an instance, whatever its arguments are. -/
   | apply {Φ f n arguments providers} : Evaluates Φ (.apply f n arguments providers)
       (.value (.instance (.applied Φ f n arguments providers)))
@@ -1108,7 +1127,7 @@ inductive Evaluates : Frame → Term → Outcome → Prop
   /-- 7.10: the elements are not evaluated. -/
   | list {Φ es} : Evaluates Φ (.list es) (.value (.list (es.map fun e => .term Φ e)))
   /-- 7.10: without its list, an operator has no value. -/
-  | noList {Φ op e b r} : Evaluates Φ e (.veto r) → Evaluates Φ (.each op e b) (.veto r)
+  | noList {Φ op e b o} : Evaluates Φ e o → o.NoValue → Evaluates Φ (.each op e b) o
   /-- 7.10: no element is evaluated. -/
   | map {Φ e b ls} : Evaluates Φ e (.value (.list ls)) →
       Evaluates Φ (.each .map e b) (.value (.list (ls.map fun ℓ => .term (Φ.extend ℓ) b)))
@@ -1123,42 +1142,43 @@ inductive Evaluates : Frame → Term → Outcome → Prop
   | quantifier {Φ β e b ls os o} : Evaluates Φ e (.value (.list ls)) →
       Joins β (ls.map fun ℓ => (Φ.extend ℓ, b)) os → Junction β os o →
       Evaluates Φ (.each (.junction β) e b) o
-  | noEnd {Φ last e r} : Evaluates Φ e (.veto r) → Evaluates Φ (.end last e) (.veto r)
+  | noEnd {Φ last e o} : Evaluates Φ e o → o.NoValue → Evaluates Φ (.end last e) o
   | end {Φ last e ls ℓ o} : Evaluates Φ e (.value (.list ls)) →
       (if last then ls.getLast? else ls.head?) = some ℓ → Forces ℓ o → Evaluates Φ (.end last e) o
   | empty {Φ last e} : Evaluates Φ e (.value (.list [])) →
-      Evaluates Φ (.end last e) (.veto (.computation .listEmpty))
+      Evaluates Φ (.end last e) (.veto .listEmpty)
 
   /-- 7.11: a number in a unit. -/
   | quantity {Φ n F u ω w o} : Owns Φ ω (.of w) →
       Scaled F w [u] (fun scale => some (inUnit F w n (scale u))) o →
       Evaluates Φ (.quantity n F u ω) o
-  | noQuantity {Φ n F u ω r} : Owns Φ ω (.veto r) → Evaluates Φ (.quantity n F u ω) (.veto r)
+  | noQuantity {Φ n F u ω o} : Owns Φ ω (.without o) → Evaluates Φ (.quantity n F u ω) o
   /-- 7.11: the magnitude of a measure in a unit. -/
   | magnitude {Φ e F u q F' w o} : Evaluates Φ e (.value (.measure q F' w)) →
       Scaled F w [u] (fun scale => some (magnitudeIn q (scale u))) o →
       Evaluates Φ (.magnitude e F u) o
-  | noMagnitude {Φ e F u r} : Evaluates Φ e (.veto r) → Evaluates Φ (.magnitude e F u) (.veto r)
+  | noMagnitude {Φ e F u o} : Evaluates Φ e o → o.NoValue → Evaluates Φ (.magnitude e F u) o
   | keep {Φ op es j os o} : Walks (es.map fun e => (Φ, e)) os → Strict (kept' P.precision op j) os o →
       Evaluates Φ (.keep op es j) o
   | fresh {Φ op es F ω w os o} : Owns Φ ω (.of w) → Walks (es.map fun e => (Φ, e)) os →
       Strict (fun vs => measured F w (applied P.precision op vs)) os o →
       Evaluates Φ (.fresh op es F ω) o
-  | noFresh {Φ op es F ω r} : Owns Φ ω (.veto r) → Evaluates Φ (.fresh op es F ω) (.veto r)
+  /-- 7.11: without its owner, whatever its operands are. -/
+  | noFresh {Φ op es F ω o} : Owns Φ ω (.without o) → Evaluates Φ (.fresh op es F ω) o
   /-- 7.10: a sum of measures. -/
   | total {Φ F ω e b ls w os o} : Evaluates Φ e (.value (.list ls)) → Owns Φ ω (.of w) →
       Walks (ls.map fun ℓ => (Φ.extend ℓ, b)) os →
       Strict (fun vs => measured F w (fold P.precision .add (.number 0) (vs.map base))) os o →
       Evaluates Φ (.total F ω e b) o
-  | noAddends {Φ F ω e b r} : Evaluates Φ e (.veto r) → Evaluates Φ (.total F ω e b) (.veto r)
-  | noTotal {Φ F ω e b ls r} : Evaluates Φ e (.value (.list ls)) → Owns Φ ω (.veto r) →
-      Evaluates Φ (.total F ω e b) (.veto r)
+  | noAddends {Φ F ω e b o} : Evaluates Φ e o → o.NoValue → Evaluates Φ (.total F ω e b) o
+  | noTotal {Φ F ω e b ls o} : Evaluates Φ e (.value (.list ls)) → Owns Φ ω (.without o) →
+      Evaluates Φ (.total F ω e b) o
 
-/-- 7.11: the owner that a term is, where there is one; or its veto. -/
+/-- 7.11: the owner that a term is, where there is one; or its outcome that is no value. -/
 inductive Owns : Frame → Option Term → Owner → Prop
   | nobody {Φ} : Owns Φ none (.of none)
   | somebody {Φ e w} : Evaluates Φ e (.value (.instance w)) → Owns Φ (some e) (.of (some w))
-  | unknown {Φ e r} : Evaluates Φ e (.veto r) → Owns Φ (some e) (.veto r)
+  | unknown {Φ e o} : Evaluates Φ e o → o.NoValue → Owns Φ (some e) (.without o)
 
 /-- 7.11: what depends on the scales of units for an owner. -/
 inductive Scaled : Nat → Option Instance → List Nat → ((Nat → ℚ) → Option Outcome) → Outcome → Prop
@@ -1173,19 +1193,19 @@ inductive Forces : Thunk → Outcome → Prop
 
 /-- 7.10: the first element whose condition is true. -/
 inductive Finds : List (Frame × Term × Thunk) → Outcome → Prop
-  | nowhere : Finds [] (.veto (.computation .noMatch))
+  | nowhere : Finds [] (.veto .noMatch)
   | here {Φ c ℓ es o} : Evaluates Φ c (.value (.boolean true)) → Forces ℓ o →
       Finds ((Φ, c, ℓ) :: es) o
   | later {Φ c ℓ es o} : Evaluates Φ c (.value (.boolean false)) → Finds es o →
       Finds ((Φ, c, ℓ) :: es) o
-  | stops {Φ c ℓ es r} : Evaluates Φ c (.veto r) → Finds ((Φ, c, ℓ) :: es) (.veto r)
+  | stops {Φ c ℓ es o} : Evaluates Φ c o → o.NoValue → Finds ((Φ, c, ℓ) :: es) o
 
-/-- 7.8: what gives a parameter of an instance its outcome, before its predicates, and the reason of
+/-- 7.8: what gives a parameter of an instance its outcome, before its predicates, and the outcome of
 a predicate that refuses it. -/
-inductive Gives : Instance → Nat → Parameter → (Nat → Reason) → Outcome → Prop
+inductive Gives : Instance → Nat → Parameter → (Nat → Outcome) → Outcome → Prop
   /-- An argument. -/
   | argument {i x p caller t o} : i.argument x = some (caller, t) → Evaluates caller t o →
-      Gives i x p ofComputation o
+      Gives i x p ofProgram o
   /-- The request. -/
   | request {i x p g o} : i.argument x = none → σ (i.path ++ [.label p.label]) = some g →
       p.measure = none → g.units = [] →
@@ -1193,56 +1213,60 @@ inductive Gives : Instance → Nat → Parameter → (Nat → Reason) → Outcom
       Gives i x p (ofData (i.path ++ [.label p.label])) o
   /-- The request, with measures. -/
   | measures {i x p g F ω w o} : i.argument x = none → σ (i.path ++ [.label p.label]) = some g →
-      p.measure = some (F, ω) → Owns i.frame ω (.of w) →
+      g.Items → p.measure = some (F, ω) → Owns i.frame ω (.of w) →
       Scaled F w g.units (fun scale => givenOut σ.instant.offset F w scale g) o →
       Gives i x p (ofData (i.path ++ [.label p.label])) o
-  | noMeasures {i x p g F ω r} : i.argument x = none → σ (i.path ++ [.label p.label]) = some g →
-      p.measure = some (F, ω) → Owns i.frame ω (.veto r) →
-      Gives i x p (ofData (i.path ++ [.label p.label])) (.veto r)
+  | noMeasures {i x p g F ω o} : i.argument x = none → σ (i.path ++ [.label p.label]) = some g →
+      g.Items → p.measure = some (F, ω) → Owns i.frame ω (.without o) →
+      Gives i x p (ofData (i.path ++ [.label p.label])) o
   /-- The rows of the request. -/
   | rows {i x p n d} : i.argument x = none → σ (i.path ++ [.label p.label]) = some (.rows n) →
       p.rows = some d → p.measure = none →
       Gives i x p (ofData (i.path ++ [.label p.label])) (.value (.list (i.rows p.label d n)))
+  /-- The request, with what has not the shape of the parameter. -/
+  | invalid {i x p} : i.argument x = none → σ (i.path ++ [.label p.label]) = some .invalid →
+      Gives i x p (ofData (i.path ++ [.label p.label]))
+        (.waits {(i.path ++ [.label p.label], .shape)})
   /-- The default. -/
   | default {i x p t o} : i.argument x = none → σ (i.path ++ [.label p.label]) = none →
-      p.default = some t → Evaluates i.frame t o → Gives i x p ofComputation o
+      p.default = some t → Evaluates i.frame t o → Gives i x p ofProgram o
   /-- Nothing, for a list. -/
   | noElements {i x p} : i.argument x = none → σ (i.path ++ [.label p.label]) = none →
-      p.default = none → p.list = true → Gives i x p ofComputation (.value (.list []))
+      p.default = none → p.list = true → Gives i x p ofProgram (.value (.list []))
   /-- Nothing. -/
   | nothing {i x p} : i.argument x = none → σ (i.path ++ [.label p.label]) = none →
       p.default = none → p.list = false →
-      Gives i x p ofComputation (.veto (.missing {i.path ++ [.label p.label]}))
+      Gives i x p ofProgram (.waits {(i.path ++ [.label p.label], .missing)})
 
 /-- 7.8: an outcome, refined by predicates. -/
-inductive Refines : Instance → (Nat → Reason) → List Predicate → Outcome → Outcome → Prop
-  | veto {i f cs r} : Refines i f cs (.veto r) (.veto r)
+inductive Refines : Instance → (Nat → Outcome) → List Predicate → Outcome → Outcome → Prop
+  | without {i f cs o} : o.NoValue → Refines i f cs o o
   | value {i f cs v os o} : Checks i f v cs os → Strict (fun _ => some (.value v)) os o →
       Refines i f cs (.value v) o
 
-/-- 7.8: the checks of a value that its predicates demand, as a strict operator demands them. -/
-inductive Checks : Instance → (Nat → Reason) → Value → List Predicate → List Outcome → Prop
+/-- 7.8: the checks of a value, as a strict operator reads its operands: up to the first veto. -/
+inductive Checks : Instance → (Nat → Outcome) → Value → List Predicate → List Outcome → Prop
   | all {i f v} : Checks i f v [] []
-  | fails {i f v c cs o r} : Evaluates (.mk i [.ready v]) c.condition o →
-      check f c.message o = .veto r → r.Hard → Checks i f v (c :: cs) [.veto r]
+  | fails {i f v c cs o m} : Evaluates (.mk i [.ready v]) c.condition o →
+      check f c.message o = .veto m → Checks i f v (c :: cs) [.veto m]
   | holds {i f v c cs o w os} : Evaluates (.mk i [.ready v]) c.condition o →
       check f c.message o = .value w → Checks i f v cs os →
       Checks i f v (c :: cs) (.value w :: os)
-  | waits {i f v c cs o K os} : Evaluates (.mk i [.ready v]) c.condition o →
-      check f c.message o = .veto (.missing K) → Checks i f v cs os →
-      Checks i f v (c :: cs) (.veto (.missing K) :: os)
+  | waits {i f v c cs o N os} : Evaluates (.mk i [.ready v]) c.condition o →
+      check f c.message o = .waits N → Checks i f v cs os →
+      Checks i f v (c :: cs) (.waits N :: os)
 
-/-- 7.4: the outcomes that a strict operator demands of terms, each in its frame, up to the first
-veto that is not for missing data. -/
+/-- 7.4: the outcomes that a strict operator reads of terms, each in its frame, up to the first
+veto. -/
 inductive Walks : List (Frame × Term) → List Outcome → Prop
   | done : Walks [] []
-  | hard {Φ e es r} : Evaluates Φ e (.veto r) → r.Hard → Walks ((Φ, e) :: es) [.veto r]
+  | stops {Φ e es m} : Evaluates Φ e (.veto m) → Walks ((Φ, e) :: es) [.veto m]
   | goes {Φ e es v os} : Evaluates Φ e (.value v) → Walks es os →
       Walks ((Φ, e) :: es) (.value v :: os)
-  | lacks {Φ e es K os} : Evaluates Φ e (.veto (.missing K)) → Walks es os →
-      Walks ((Φ, e) :: es) (.veto (.missing K) :: os)
+  | waits {Φ e es N os} : Evaluates Φ e (.waits N) → Walks es os →
+      Walks ((Φ, e) :: es) (.waits N :: os)
 
-/-- 7.5: the outcomes that `and` or `or` demands of terms, each in its frame, up to the first that
+/-- 7.5: the outcomes that `and` or `or` reads of terms, each in its frame, up to the first that
 absorbs. -/
 inductive Joins : Bool → List (Frame × Term) → List Outcome → Prop
   | ended {β} : Joins β [] []
@@ -1250,8 +1274,8 @@ inductive Joins : Bool → List (Frame × Term) → List Outcome → Prop
       Joins β ((Φ, e) :: es) [.value (.boolean β)]
   | passes {β Φ e es os} : Evaluates Φ e (.value (.boolean !β)) → Joins β es os →
       Joins β ((Φ, e) :: es) (.value (.boolean !β) :: os)
-  | vetoed {β Φ e es r os} : Evaluates Φ e (.veto r) → Joins β es os →
-      Joins β ((Φ, e) :: es) (.veto r :: os)
+  | without {β Φ e es o os} : Evaluates Φ e o → o.NoValue → Joins β es os →
+      Joins β ((Φ, e) :: es) (o :: os)
 
 /-- 7.6: a choice among branches, the first of these that is true, or a default. -/
 inductive Chooses : Frame → List (Term × Term) → Term → Outcome → Prop
@@ -1260,7 +1284,7 @@ inductive Chooses : Frame → List (Term × Term) → Term → Outcome → Prop
       Chooses Φ ((c, b) :: bs) d o
   | no {Φ c b bs d o} : Evaluates Φ c (.value (.boolean false)) → Chooses Φ bs d o →
       Chooses Φ ((c, b) :: bs) d o
-  | refused {Φ c b bs d r} : Evaluates Φ c (.veto r) → Chooses Φ ((c, b) :: bs) d (.veto r)
+  | stops {Φ c b bs d o} : Evaluates Φ c o → o.NoValue → Chooses Φ ((c, b) :: bs) d o
 
 end
 

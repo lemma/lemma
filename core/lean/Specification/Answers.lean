@@ -9,31 +9,26 @@ namespace Lemma.Specification
 
 open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout
 
-/-- An answer that the functions give for an accepted program and an accepted request: that of
+/-- An answer that the functions give for an accepted program and a request as it is accepted: that of
 `eval`, or that of `sweep`. -/
 inductive Obtained (p : Program) (limits : Limits) : Request → Answer → Prop
-  | eval {rk plan request answer} : planning.plan p rk limits = ok (.Accepted plan) →
-      evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) → evaluation.eval ⟨plan, request⟩ = ok answer →
+  | eval {rk plan sent request answer} : planning.plan p rk limits = ok (.Accepted plan) →
+      evaluation.intake.intake plan sent = ok (.Accepted ⟨plan, request⟩) → evaluation.eval ⟨plan, request⟩ = ok answer →
       Obtained p limits request answer
-  | sweep {rk plan request answer} : planning.plan p rk limits = ok (.Accepted plan) →
-      evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) → evaluation.sweep.sweep ⟨plan, request⟩ = ok answer →
+  | sweep {rk plan sent request answer} : planning.plan p rk limits = ok (.Accepted plan) →
+      evaluation.intake.intake plan sent = ok (.Accepted ⟨plan, request⟩) → evaluation.sweep.sweep ⟨plan, request⟩ = ok answer →
       Obtained p limits request answer
 
 /-- An entry reaches another by what entries read. -/
 inductive ReadFrom (answer : Answer) : Nat → Nat → Prop
   | self {i} : ReadFrom answer i i
-  | read {j k i : Nat} {e : Entry} {r : Read} : answer.entries.val[j]? = some e →
-      r ∈ e.reads.val → r.entry.val = k → ReadFrom answer k i → ReadFrom answer j i
+  | read {j k i : Nat} {e : Entry} {r : Usize} : answer.entries.val[j]? = some e →
+      r ∈ e.reads.val → r.val = k → ReadFrom answer k i → ReadFrom answer j i
 
-/-- Entries of two answers at the same place, with the same outcome and the same open and asked
-keys. -/
+/-- Entries of two answers at the same place, with the same outcome. -/
 structure SameEntry (A A' : Answer) (e e' : Entry) : Prop where
   place : SamePlace A.frames.val A'.frames.val e.place e'.place
-  outcome : SameOut A.frames.val A'.frames.val (out e.analysis.outcome) (out e'.analysis.outcome)
-  openKeys : SameKeys A.frames.val A'.frames.val (reading e.analysis).openKeys
-    (reading e'.analysis).openKeys
-  askedKeys : SameKeys A.frames.val A'.frames.val (reading e.analysis).askedKeys
-    (reading e'.analysis).askedKeys
+  outcome : SameOut A.frames.val A'.frames.val (out e.outcome) (out e'.outcome)
 
 /-- The entry is swept, and at the index. -/
 def SweptEntry (A : Answer) (n : Usize) (e : Entry) : Prop :=

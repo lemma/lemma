@@ -40,6 +40,12 @@ theorem owns_evaluates {Φ : Frame} {ω : Option Term} {w : Option Instance}
   | nobody => exact .inl ⟨rfl, rfl⟩
   | somebody he => exact .inr ⟨_, _, rfl, rfl, he⟩
 
+/-- Without an owner there is no value. -/
+theorem owns_without {Φ : Frame} {ω : Option Term} {o : Outcome} (h : Owns P σ Φ ω (.without o)) :
+    o.NoValue := by
+  cases h with
+  | unknown _ hn => exact hn
+
 theorem owns_sizes {Φ : Frame} {Γ : Scope} {m : MeasureType} {ω : Option Term} {w : Option Instance}
     (hf : FrameTyped P S σ Φ Γ) (hω : OriginOf P S Γ ω m.origin) (hm : MeasureIn P Γ m)
     (ho : Owns P σ Φ ω (.of w)) (ih : OwnsTyped P S σ Φ ω (.of w)) : Sizes P S σ Φ m w := by
@@ -66,11 +72,26 @@ theorem scaled_value {F : Nat} {w : Option Instance} {us : List Nat}
   | literals h => exact ⟨_, h⟩
   | scales _ hs => cases hs with | value h => exact ⟨_, h⟩
 
+theorem strict_value {f : List Value → Option Outcome} {os : List Outcome} {v : Value}
+    (h : Strict f os (.value v)) : ∃ vs : List Value, os = vs.map .value ∧ f vs = some (.value v) := by
+  cases h with | value h => exact ⟨_, rfl, h⟩
+
+theorem sized_value {F : Nat} {us : List Nat} {f : (Nat → ℚ) → Option Outcome}
+    {w : Option Instance} {v : Value} {rs : List Read} (h : Sized P F us f w (.value v) rs) :
+    ∃ scale, f scale = some (.value v) := by
+  cases h with
+  | literals h => exact ⟨_, h⟩
+  | scales h =>
+    cases h with
+    | mk _ hs =>
+      obtain ⟨vs, -, e⟩ := strict_value hs
+      exact ⟨_, e⟩
+
 theorem gives_measures (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {i : Instance}
     {D : Definition} {x : Nat} {p : Parameter} {offset : Int} {g : Given} {F : Nat} {ω : Option Term}
     {w : Option Instance} {us : List Nat} {o : Outcome} (hi : InstanceTyped P S σ i)
     (hD : P.definitionOf i = some D) (hp : D.parameters[x]? = some p) (ha : i.argument x = none)
-    (hg : σ (i.path ++ [.label p.label]) = some g) (hm : p.measure = some (F, ω))
+    (hg : σ (i.path ++ [.label p.label]) = some g) (hgi : g.Items) (hm : p.measure = some (F, ω))
     (ho : Owns P σ i.frame ω (.of w)) (ih : OwnsTyped P S σ i.frame ω (.of w))
     (h : Scaled P σ F w us (fun scale => givenOut offset F w scale g) o) :
     OutcomeTyped P S σ i.frame o (S.parameter i.definition x) := by
@@ -78,7 +99,9 @@ theorem gives_measures (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {i : 
   subst e
   obtain ⟨scale, hs⟩ := scaled_value h
   obtain ⟨m, hT, hF, hω⟩ := owner_typed hP hi hD hp hm
-  refine given_typed (hσ.shaped _ _ _ hg (constrained hi hD hp ha)) (fun m' hm' => ?_) hs
+  refine given_typed (shaped hσ hg (constrained hi hD hp ha) ?_) (fun m' hm' => ?_) hs
+  · rintro rfl
+    exact hgi
   cases hT.symm.trans hm'
   refine ⟨hF, ?_⟩
   have hw := ((hP.definitions _ D hD).parameters x p hp).wellFormed
@@ -97,7 +120,7 @@ theorem gives_rows (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {i : Inst
     ValueTyped P S σ i.frame (.list (i.rows p.label d n)) (S.parameter i.definition x) := by
   have hf := ((hP.definitions _ D hD).parameters x p hp).fits
   have hr := (hf.rows d).mp hd
-  have hs := hσ.shaped _ _ _ hg (constrained hi hD hp ha)
+  have hs := shaped hσ hg (constrained hi hD hp ha) (by simp)
   have hrow : ∀ j, InstanceTyped P S σ (.row i p.label j d) := fun j => .row j hi hD hp ha hr
   rcases rows_cases hr with ⟨N, e⟩ | ⟨N, e⟩
   · rw [e] at hs ⊢
@@ -439,19 +462,16 @@ theorem map_typed {Φ : Frame} {Γ : Scope} {ls : List Thunk} {b : Term} {E E' :
 
 /-! ## Soundness -/
 
-theorem strict_value {f : List Value → Option Outcome} {os : List Outcome} {v : Value}
-    (h : Strict f os (.value v)) : ∃ vs : List Value, os = vs.map .value ∧ f vs = some (.value v) := by
-  cases h with | value h => exact ⟨_, rfl, h⟩
-
 theorem junction_boolean {β : Bool} {os : List Outcome} {v : Value}
     (h : Junction β os (.value v)) : ∃ b, v = .boolean b := by
   cases h with
   | absorbed => exact ⟨_, rfl⟩
   | all => exact ⟨_, rfl⟩
 
-theorem refines_value {i : Instance} {f : Nat → Reason} {cs : List Predicate} {o : Outcome} {v : Value}
+theorem refines_value {i : Instance} {f : Nat → Outcome} {cs : List Predicate} {o : Outcome} {v : Value}
     (h : Refines P σ i f cs o (.value v)) : o = .value v := by
   cases h with
+  | without _ => rfl
   | value _ hs =>
     obtain ⟨vs, -, e⟩ := strict_value hs
     exact Option.some.inj e
@@ -500,42 +520,55 @@ def ChoosesTyped (P : Program) (S : Signature) (σ : Request) (Φ : Frame) (bs :
 /-- The outcome of a typed term has its type. -/
 theorem sound (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {Φ : Frame} {t : Term} {o : Outcome}
     (h : Evaluates P σ Φ t o) : Agrees P S σ Φ t o := by
-  induction h using Evaluates.rec
-    (motive_2 := fun Φ ω x _ => OwnsTyped P S σ Φ ω x)
-    (motive_3 := fun _ _ _ _ _ _ => True)
-    (motive_4 := fun ℓ o _ => ForcesTyped P S σ ℓ o)
-    (motive_5 := fun es o _ => FindsTyped P S σ es o)
-    (motive_6 := fun i x p _ o _ => GivesTyped P S σ i x p o)
-    (motive_7 := fun _ _ _ _ _ _ => True)
-    (motive_8 := fun _ _ _ _ _ _ => True)
-    (motive_9 := fun es os _ => WalksTyped P S σ es os)
-    (motive_10 := fun _ _ _ _ => True)
-    (motive_11 := fun Φ bs d o _ => ChoosesTyped P S σ Φ bs d o) with
-  | boolean =>
+  apply @Evaluates.rec P σ
+    (fun Φ t o _ => Agrees P S σ Φ t o)
+    (fun Φ ω x _ => OwnsTyped P S σ Φ ω x)
+    (fun _ _ _ _ _ _ => True)
+    (fun ℓ o _ => ForcesTyped P S σ ℓ o)
+    (fun es o _ => FindsTyped P S σ es o)
+    (fun i x p _ o _ => GivesTyped P S σ i x p o)
+    (fun _ _ _ _ _ _ => True)
+    (fun _ _ _ _ _ _ => True)
+    (fun es os _ => WalksTyped P S σ es os)
+    (fun _ _ _ _ => True)
+    (fun Φ bs d o _ => ChoosesTyped P S σ Φ bs d o)
+  case t => exact h
+  case boolean =>
+    intros
     refine of_rule fun Γ T v e hf hr hw hn => ?_
     cases e; cases hr; exact .item .boolean
-  | number =>
+  case number =>
+    intros
     refine of_rule fun Γ T v e hf hr hw hn => ?_
     cases e; cases hr; exact .item .number
-  | ratio =>
+  case ratio =>
+    intros
     refine of_rule fun Γ T v e hf hr hw hn => ?_
     cases e; cases hr; exact .item .ratio
-  | text =>
+  case text =>
+    intros
     refine of_rule fun Γ T v e hf hr hw hn => ?_
     cases e; cases hr; exact .item .text
-  | date =>
+  case date =>
+    intros
     refine of_rule fun Γ T v e hf hr hw hn => ?_
     cases e; cases hr; exact .item .date
-  | time =>
+  case time =>
+    intros
     refine of_rule fun Γ T v e hf hr hw hn => ?_
     cases e; cases hr; exact .item .time
-  | «instant» =>
+  case «instant» =>
+    intros
     refine of_rule fun Γ T v e hf hr hw hn => ?_
     cases e; cases hr; exact .item .date
-  | binder hk _ ih =>
+  case binder =>
+    intros
+    rename_i hk _ ih
     refine of_rule fun Γ T v e hf hr hw hn => ?_
     cases hr with | binder hT _ => exact ih _ _ (frame_binder hf hk hT) v e
-  | parameter hi hD hp _ hR ih _ =>
+  case parameter =>
+    intros
+    rename_i hi hD hp _ hR ih _
     refine of_rule fun Γ T v e hf hr hw hn => ?_
     subst e
     obtain ⟨ht, hd⟩ := frame_inst' hf hi
@@ -545,7 +578,9 @@ theorem sound (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {Φ : Frame} {
       have := ih _ ht hD hp v (refines_value hR)
       exact value_moves this
         (moves_inst ((hP.definitions _ _ hD).parameters _ _ hp).wellFormed hi.symm)
-  | result hi hD hq _ ih =>
+  case result =>
+    intros
+    rename_i hi hD hq _ ih
     refine of_rule fun Γ T v e hf hr hw hn => ?_
     obtain ⟨ht, hd⟩ := frame_inst' hf hi
     cases hr with
@@ -553,16 +588,22 @@ theorem sound (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {Φ : Frame} {
       cases hd.symm.trans hd'
       obtain ⟨hwf, hT⟩ := body_typed hP ht hD hq
       exact value_moves (ih _ _ hT v e) (moves_inst hwf hi.symm)
-  | primitive _ hs ih =>
+  case primitive =>
+    intros
+    rename_i hs ih
     refine of_rule fun Γ T v e hf hr hw hn => ?_
     subst e
     obtain ⟨vs, hvs, hv⟩ := strict_value hs
     exact primitive_typed hf hr (fun e he => native_part hn he) (walks_vals ih hvs) hv
-  | junction _ hj _ =>
+  case junction =>
+    intros
+    rename_i hj _
     refine of_rule fun Γ T v e hf hr hw hn => ?_
     subst e
     cases hr with | junction => exact .item (boolean_item (junction_boolean hj))
-  | choose _ ih =>
+  case choose =>
+    intros
+    rename_i ih
     refine of_rule fun Γ T v e hf hr hw hn => ?_
     cases hr with
     | choose hd _ hb =>
@@ -570,15 +611,23 @@ theorem sound (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {Φ : Frame} {
       have m := List.mem_reverse.mp m
       exact ⟨hf, hb b m, native_part hn (List.mem_cons_of_mem _
         (List.mem_flatMap.mpr ⟨b, m, by simp⟩))⟩
-  | user => exact fun Γ T ht v e => by cases e
-  | computation => exact fun Γ T ht v e => by cases e
-  | isValue _ _ =>
+  case veto =>
+    intros
+    exact fun Γ T ht v e => by cases e
+  case isValue =>
+    intros
     refine of_rule fun Γ T v e hf hr hw hn => ?_
     cases e; cases hr; exact .item .boolean
-  | isVeto _ _ =>
+  case isVeto =>
+    intros
     refine of_rule fun Γ T v e hf hr hw hn => ?_
     cases e; cases hr; exact .item .boolean
-  | self hi =>
+  case isWaits =>
+    intros
+    exact fun Γ T ht v e => by cases e
+  case self =>
+    intros
+    rename_i hi
     refine of_rule fun Γ T v e hf hr hw hn => ?_
     cases e
     obtain ⟨ht, hd⟩ := frame_inst' hf hi
@@ -586,7 +635,9 @@ theorem sound (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {Φ : Frame} {
     | self hd' =>
       cases hd.symm.trans hd'
       exact .item (.instance ht (Finset.mem_singleton_self _))
-  | @project Φ t label i D s o he hD hs _ ih1 ih2 =>
+  case project =>
+    intros
+    rename_i Φ t label i D s o he hD hs _ ih1 ih2
     refine of_rule fun Γ T v e hf hr hw hn => ?_
     have hne : Native P Γ.definition t := native_part hn (by simp [Term.parts])
     -- The field, of the definition of the instance.
@@ -610,29 +661,38 @@ theorem sound (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {Φ : Frame} {
     | projectRow ht hfit _ =>
       cases item_of (ih1 _ _ ⟨hf, ht, hne⟩ _ rfl) with
       | row _ hi => exact key hi hfit
-  | noInstance _ _ => exact fun Γ T ht v e => by cases e
-  | apply =>
+  case noInstance =>
+    intros
+    rename_i hn _
+    exact fun Γ T ht v e => absurd e (hn v)
+  case apply =>
+    intros
     refine of_rule fun Γ T v e hf hr hw hn => ?_
     cases e
     have ht : HasType P S Γ _ T := .fits hr hw (fits_refl T) hw
     have hr' := hr
     cases hr' with
     | apply => exact .item (.instance (.applied hf ht hn) (Finset.mem_singleton_self _))
-  | implicit hb _ ih =>
+  case implicit =>
+    intros
+    rename_i hb _ ih
     refine of_rule fun Γ T v e hf hr hw hn => ?_
     cases hr with
     | implicit hg _ =>
       obtain ⟨Γ', ht⟩ := (bindings hP hf _).2 _ _ hb
       exact value_moves (ih _ _ ht v e)
         (moves_free (hP.implicits _ _ (List.getElem?_eq_getElem hg)).1)
-  | rootBinding _ ht _ ih =>
+  case rootBinding =>
+    intros
+    rename_i ht _ ih
     refine of_rule fun Γ T v e hf hr hw hn => ?_
     cases hr with
     | implicit hg _ =>
       obtain ⟨hfree, -, L, -, hT⟩ := hP.implicits _ _ ht
       exact value_moves (ih .root _ ⟨.root, hT, native_term (List.mem_of_getElem? ht)⟩ v e)
         (moves_free hfree)
-  | list =>
+  case list =>
+    intros
     refine of_rule fun Γ T v e hf hr hw hn => ?_
     cases e
     cases hr with
@@ -640,20 +700,29 @@ theorem sound (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {Φ : Frame} {
       refine .list (by simp) fun ℓ hℓ => ?_
       obtain ⟨t, hm, rfl⟩ := List.mem_map.mp hℓ
       exact .term hf (ht t hm) (native_part hn hm) (moves_refl _ _)
-  | noList _ _ => exact fun Γ T ht v e => by cases e
-  | map _ ih =>
+  case noList =>
+    intros
+    rename_i hn _
+    exact fun Γ T ht v e => absurd e (hn v)
+  case map =>
+    intros
+    rename_i ih
     refine of_rule fun Γ T v e hf hr hw hn => ?_
     cases e
     cases hr with
     | map hd he hb =>
       exact map_typed hf hd (ih _ _ ⟨hf, he, native_part hn (by simp [Term.parts])⟩ _ rfl) hb
         (native_part hn (by simp [Term.parts]))
-  | collect ho _ _ hs ih1 ih2 =>
+  case collect =>
+    intros
+    rename_i ho _ _ hs ih1 ih2
     refine of_rule fun Γ T v e hf hr hw hn => ?_
     subst e
     obtain ⟨vs, hvs, hv⟩ := strict_value hs
     exact collect_typed hf hr hn ho (fun Γ T ht => ih1 Γ T ht _ rfl) (ih2 vs hvs) hv
-  | find _ _ ih1 ih2 =>
+  case find =>
+    intros
+    rename_i ih1 ih2
     refine of_rule fun Γ T v e hf hr hw hn => ?_
     cases hr with
     | find hd he hb =>
@@ -661,12 +730,19 @@ theorem sound (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {Φ : Frame} {
       obtain ⟨ℓ, hℓ, rfl⟩ := List.mem_map.mp hx
       cases ih1 _ _ ⟨hf, he, native_part hn (by simp [Term.parts])⟩ _ rfl with
       | list _ ht => exact ht ℓ hℓ
-  | quantifier _ _ hj _ _ =>
+  case quantifier =>
+    intros
+    rename_i hj _ _
     refine of_rule fun Γ T v e hf hr hw hn => ?_
     subst e
     cases hr with | quantifier => exact .item (boolean_item (junction_boolean hj))
-  | noEnd _ _ => exact fun Γ T ht v e => by cases e
-  | «end» _ hl _ ih1 ih2 =>
+  case noEnd =>
+    intros
+    rename_i hn _
+    exact fun Γ T ht v e => absurd e (hn v)
+  case «end» =>
+    intros
+    rename_i hl _ ih1 ih2
     refine of_rule fun Γ T v e hf hr hw hn => ?_
     cases hr with
     | «end» he =>
@@ -676,8 +752,12 @@ theorem sound (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {Φ : Frame} {
         split at hl
         · exact List.mem_of_getLast? hl
         · exact List.mem_of_head? hl
-  | empty _ _ => exact fun Γ T ht v e => by cases e
-  | quantity ho hs ih _ =>
+  case empty =>
+    intros
+    exact fun Γ T ht v e => by cases e
+  case quantity =>
+    intros
+    rename_i ho hs ih _
     refine of_rule fun Γ T v e hf hr hw hn => ?_
     subst e
     obtain ⟨scale, hv⟩ := scaled_value hs
@@ -685,86 +765,171 @@ theorem sound (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {Φ : Frame} {
     cases hr with
     | @quantity _ _ _ _ U _ O _ _ hω _ _ =>
       exact .item (sizes_item (m := ⟨_, U, O⟩) (owns_sizes hf hω hw ho ih))
-  | noQuantity _ _ => exact fun Γ T ht v e => by cases e
-  | magnitude _ hs _ _ =>
+  case noQuantity =>
+    intros
+    rename_i ho _
+    exact fun Γ T ht v e => absurd e (owns_without ho v)
+  case magnitude =>
+    intros
+    rename_i hs _ _
     refine of_rule fun Γ T v e hf hr hw hn => ?_
     subst e
     obtain ⟨scale, hv⟩ := scaled_value hs
     obtain ⟨rfl, -⟩ := magnitudeIn_value (Option.some.inj hv)
     cases hr with | magnitude => exact .item .number
-  | noMagnitude _ _ => exact fun Γ T ht v e => by cases e
-  | keep _ hs ih =>
+  case noMagnitude =>
+    intros
+    rename_i hn _
+    exact fun Γ T ht v e => absurd e (hn v)
+  case keep =>
+    intros
+    rename_i hs ih
     refine of_rule fun Γ T v e hf hr hw hn => ?_
     subst e
     obtain ⟨vs, hvs, hv⟩ := strict_value hs
     exact keep_typed hf hr (fun e he => native_part hn he) (walks_vals ih hvs) hv
-  | fresh ho _ hs ih1 ih2 =>
+  case fresh =>
+    intros
+    rename_i ho _ hs ih1 ih2
     refine of_rule fun Γ T v e hf hr hw hn => ?_
     subst e
     obtain ⟨vs, hvs, hv⟩ := strict_value hs
     obtain ⟨q, -, rfl⟩ := measured_value hv
     exact fresh_typed hf hr hw ho ih1
-  | noFresh _ _ => exact fun Γ T ht v e => by cases e
-  | total _ ho _ hs _ ih _ =>
+  case noFresh =>
+    intros
+    rename_i ho _
+    exact fun Γ T ht v e => absurd e (owns_without ho v)
+  case total =>
+    intros
+    rename_i ho _ hs _ ih _
     refine of_rule fun Γ T v e hf hr hw hn => ?_
     subst e
     obtain ⟨vs, hvs, hv⟩ := strict_value hs
     obtain ⟨q, -, rfl⟩ := measured_value hv
     exact total_typed hf hr hw ho ih
-  | noAddends _ _ => exact fun Γ T ht v e => by cases e
-  | noTotal _ _ _ _ => exact fun Γ T ht v e => by cases e
-  | nobody => intro e w h; cases h
-  | somebody _ ih =>
+  case noAddends =>
+    intros
+    rename_i hn _
+    exact fun Γ T ht v e => absurd e (hn v)
+  case noTotal =>
+    intros
+    rename_i ho _ _
+    exact fun Γ T ht v e => absurd e (owns_without ho v)
+  case nobody =>
+    intros
+    intro e w h; cases h
+  case somebody =>
+    intros
+    rename_i ih
     intro e w h h' Γ ds ht
     cases h
     cases h'
     obtain ⟨i, e, h1, h2⟩ := instance_of (item_of (ih _ _ ht _ rfl))
     cases e
     exact ⟨h1, h2⟩
-  | unknown _ _ => intro e w h h'; cases h'
-  | literals _ => trivial
-  | scales _ _ _ => trivial
-  | ready =>
+  case unknown =>
+    intros
+    exact fun e w h h' => by cases h'
+  case literals =>
+    intros
+    trivial
+  case scales =>
+    intros
+    trivial
+  case ready =>
+    intros
     intro Φ T ht v e
     cases e
     cases ht with | ready h => exact h
-  | term he ih =>
+  case term =>
+    intros
+    rename_i he ih
     intro Φ T ht v e
     cases ht with
     | term hf hT hn hm => exact value_moves (ih _ _ ⟨hf, hT, hn⟩ v e) hm
     | veto => subst e; cases he
-  | nowhere => intro Φ T ht v e; cases e
-  | here _ _ _ ih => exact fun Φ T ht => ih Φ T (ht _ List.mem_cons_self)
-  | later _ _ _ ih => exact fun Φ T ht => ih Φ T fun x hx => ht x (List.mem_cons_of_mem _ hx)
-  | stops _ _ => intro Φ T ht v e; cases e
-  | argument ha he ih => exact fun D hi hD hp => gives_argument hi ha he ih
-  | request ha hg hm _ ho => exact fun D hi hD hp => gives_request hP hσ hi hD hp ha hg hm ho
-  | measures ha hg hm ho hs ih _ =>
-    exact fun D hi hD hp => gives_measures hP hσ hi hD hp ha hg hm ho ih hs
-  | noMeasures _ _ _ _ _ => intro D hi hD hp v e; cases e
-  | rows ha hg hd _ =>
+  case nowhere =>
+    intro Φ T ht v e; cases e
+  case here =>
+    intros
+    rename_i ih
+    exact fun Φ T ht => ih Φ T (ht _ List.mem_cons_self)
+  case later =>
+    intros
+    rename_i ih
+    exact fun Φ T ht => ih Φ T fun x hx => ht x (List.mem_cons_of_mem _ hx)
+  case stops =>
+    intros
+    rename_i hn _
+    exact fun Φ T ht v e => absurd e (hn v)
+  case argument =>
+    intros
+    rename_i ha he ih
+    exact fun D hi hD hp => gives_argument hi ha he ih
+  case request =>
+    intros
+    rename_i ha hg hm _ ho
+    exact fun D hi hD hp => gives_request hP hσ hi hD hp ha hg hm ho
+  case measures =>
+    intros
+    rename_i ha hg hgi hm ho hs ih _
+    exact fun D hi hD hp => gives_measures hP hσ hi hD hp ha hg hgi hm ho ih hs
+  case noMeasures =>
+    intros
+    rename_i ho _
+    exact fun D hi hD hp v e => absurd e (owns_without ho v)
+  case rows =>
+    intros
+    rename_i ha hg hd _
     intro D hi hD hp v e
     cases e
     exact gives_rows hP hσ hi hD hp ha hg hd
-  | default ha hg hd _ ih => exact fun D hi hD hp => ih _ _ (default_typed hP hi hD hp hd)
-  | noElements _ _ _ hl =>
+  case invalid =>
+    intros
+    exact fun D hi hD hp v e => by cases e
+  case default =>
+    intros
+    rename_i ha hg hd _ ih
+    exact fun D hi hD hp => ih _ _ (default_typed hP hi hD hp hd)
+  case noElements =>
+    intros
+    rename_i hl
     intro D hi hD hp v e
     cases e
     exact gives_none hP hD hp hl
-  | nothing _ _ _ _ => intro D hi hD hp v e; cases e
-  | veto => trivial
-  | value _ _ _ => trivial
-  | all => trivial
-  | fails _ _ _ _ => trivial
-  | holds _ _ _ _ _ => trivial
-  | waits _ _ _ _ _ => trivial
-  | done => intro vs e; cases vs with | nil => exact .nil | cons => cases e
-  | hard _ _ _ =>
+  case nothing =>
+    intros
+    intro D hi hD hp v e; cases e
+  case without =>
+    intros
+    trivial
+  case value =>
+    intros
+    trivial
+  case all =>
+    intros
+    trivial
+  case fails =>
+    intros
+    trivial
+  case holds =>
+    intros
+    trivial
+  case waits =>
+    intros
+    trivial
+  case done =>
+    intro vs e; cases vs with | nil => exact .nil | cons => cases e
+  case stops =>
+    intros
     intro vs e
     cases vs with
     | nil => cases e
     | cons => cases e
-  | goes _ _ ih1 ih2 =>
+  case goes =>
+    intros
+    rename_i ih1 ih2
     intro vs e
     cases vs with
     | nil => cases e
@@ -772,20 +937,40 @@ theorem sound (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {Φ : Frame} {
       simp only [List.map_cons, List.cons.injEq, Outcome.value.injEq] at e
       obtain ⟨rfl, e⟩ := e
       exact .cons (fun Γ T ht => ih1 Γ T ht _ rfl) (ih2 vs e)
-  | lacks _ _ _ _ =>
+  case waits =>
+    intros
     intro vs e
     cases vs with
     | nil => cases e
     | cons => cases e
-  | ended => trivial
-  | absorbs _ _ => trivial
-  | passes _ _ _ _ => trivial
-  | vetoed _ _ _ _ => trivial
-  | otherwise _ ih => exact fun Γ T hd _ => ih Γ T hd
-  | yes _ _ _ ih => exact fun Γ T _ hb => ih Γ T (hb _ List.mem_cons_self)
-  | no _ _ _ ih =>
+  case ended =>
+    intros
+    trivial
+  case absorbs =>
+    intros
+    trivial
+  case passes =>
+    intros
+    trivial
+  case without =>
+    intros
+    trivial
+  case otherwise =>
+    intros
+    rename_i ih
+    exact fun Γ T hd _ => ih Γ T hd
+  case yes =>
+    intros
+    rename_i ih
+    exact fun Γ T _ hb => ih Γ T (hb _ List.mem_cons_self)
+  case no =>
+    intros
+    rename_i ih
     exact fun Γ T hd hb => ih Γ T hd fun b m => hb b (List.mem_cons_of_mem _ m)
-  | refused _ _ => intro Γ T hd hb v e; cases e
+  case stops =>
+    intros
+    rename_i hn _
+    exact fun Γ T hd hb v e => absurd e (hn v)
 
 /-! ## The sites that are read -/
 
@@ -802,19 +987,20 @@ theorem owns_typed (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {Φ : Fra
     exact ⟨h1, h2⟩
 
 theorem gives_typed (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {i : Instance} {x : Nat}
-    {p : Parameter} {f : Nat → Reason} {o : Outcome} (h : Gives P σ i x p f o) :
+    {p : Parameter} {f : Nat → Outcome} {o : Outcome} (h : Gives P σ i x p f o) :
     GivesTyped P S σ i x p o := by
   intro D hi hD hp
   cases h with
   | argument ha he => exact gives_argument hi ha he (sound hP hσ he)
   | request ha hg hm _ ho => exact gives_request hP hσ hi hD hp ha hg hm ho
-  | measures ha hg hm ho hs =>
-    exact gives_measures hP hσ hi hD hp ha hg hm ho (owns_typed hP hσ ho) hs
-  | noMeasures => intro v e; cases e
+  | measures ha hg hgi hm ho hs =>
+    exact gives_measures hP hσ hi hD hp ha hg hgi hm ho (owns_typed hP hσ ho) hs
+  | noMeasures _ _ _ _ ho => exact fun v e => absurd e (owns_without ho v)
   | rows ha hg hd _ =>
     intro v e
     cases e
     exact gives_rows hP hσ hi hD hp ha hg hd
+  | invalid => intro v e; cases e
   | default ha hg hd he => exact sound hP hσ he _ _ (default_typed hP hi hD hp hd)
   | noElements _ _ _ hl =>
     intro v e
@@ -823,8 +1009,8 @@ theorem gives_typed (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {i : Ins
   | nothing => intro v e; cases e
 
 theorem given_outcome (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {i : Instance} {x : Nat}
-    {a : Analysis} (hs : SiteTyped P S σ (.given i x)) (h : Derives P σ (.given i x) a) :
-    OutcomeTyped P S σ i.frame a.outcome (S.parameter i.definition x) := by
+    {o : Outcome} (hs : SiteTyped P S σ (.given i x)) (h : Derives P σ (.given i x) o) :
+    OutcomeTyped P S σ i.frame o (S.parameter i.definition x) := by
   cases hs with
   | @given _ D _ hi hD hx ha =>
     have hp := List.getElem?_eq_getElem hx
@@ -842,6 +1028,7 @@ theorem given_outcome (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {i : I
           | plain hg => cases hk.symm.trans hg
           | measures hg => cases hk.symm.trans hg
           | rows hg => cases hk.symm.trans hg
+          | invalid hg => cases hk.symm.trans hg
           | noElements _ hl =>
             intro v e
             cases e
@@ -849,15 +1036,15 @@ theorem given_outcome (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {i : I
           | nothing => intro v e; cases e
 
 theorem parameter_outcome (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {i : Instance} {x : Nat}
-    {a : Analysis} (hs : SiteTyped P S σ (.parameter i x)) (h : Derives P σ (.parameter i x) a) :
-    OutcomeTyped P S σ i.frame a.outcome (S.parameter i.definition x) := by
+    {o : Outcome} (hs : SiteTyped P S σ (.parameter i x)) (h : Derives P σ (.parameter i x) o) :
+    OutcomeTyped P S σ i.frame o (S.parameter i.definition x) := by
   cases hs with
   | parameter hi hD hx =>
     exact sound hP hσ (h.meets i.frame rfl) _ _ (parameter_typed hP hi hD hx)
 
 /-- The value of a typed site has a type. -/
-theorem site_value (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {s : Site} {a : Analysis}
-    {v : Value} (hs : SiteTyped P S σ s) (h : Derives P σ s a) (e : a.outcome = .value v) :
+theorem site_value (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {s : Site} {o : Outcome}
+    {v : Value} (hs : SiteTyped P S σ s) (h : Derives P σ s o) (e : o = .value v) :
     ∃ Φ T, ValueTyped P S σ Φ v T := by
   cases s with
   | term Φ t => cases hs with | term ht => exact ⟨_, _, sound hP hσ h.evaluates _ _ ht v e⟩
@@ -868,7 +1055,7 @@ theorem site_thunk {Φ Φ' : Frame} {t : Term} {T : Ty} (h : ThunkTyped P S σ �
     SiteTyped P S σ (.term Φ' t) := by
   cases h with
   | term hf ht hn _ => exact .term ⟨hf, ht, hn⟩
-  | veto hf => exact .term (veto_typed ⟨_, _, rfl⟩ hf)
+  | veto hf => exact .term (veto_typed ⟨_, rfl⟩ hf)
 
 theorem site_body (hP : ProgramTyped P S) {i : Instance} {D : Definition} {q : Result}
     (hi : InstanceTyped P S σ i) (hD : P.definitionOf i = some D) (hq : q ∈ D.results) :
@@ -906,7 +1093,7 @@ def AllSites (p : Site → Prop) (rs : List Read) : Prop := ∀ r ∈ rs, p r.si
 
 /-- Reads have derivations. -/
 def AllDerived (P : Program) (σ : Request) (rs : List Read) : Prop :=
-  ∀ r ∈ rs, Derives P σ r.site r.analysis
+  ∀ r ∈ rs, Derives P σ r.site r.outcome
 
 variable {p : Site → Prop}
 
@@ -919,59 +1106,65 @@ theorem allSites_cons {r : Read} {rs : List Read} (h : p r.site)
   · exact h
   · exact h' x hx
 
-theorem allSites_one {s : Site} {a : Analysis} {w : Prop} (h : p s) :
-    AllSites p [⟨s, a, w⟩] := allSites_cons h allSites_nil
+theorem allSites_one {s : Site} {o : Outcome} (h : p s) :
+    AllSites p [⟨s, o⟩] := allSites_cons h allSites_nil
 
 theorem derived_tail {r : Read} {rs : List Read} (h : AllDerived P σ (r :: rs)) : AllDerived P σ rs :=
   fun x hx => h x (List.mem_cons_of_mem _ hx)
 
-theorem walk_sites {stops ends : Analysis → Prop} {w : Prop} {ss : List Site} {rs : List Read}
-    (h : Walk stops ends w ss rs) (hs : ∀ s ∈ ss, p s) : AllSites p rs := by
-  intro r hr
-  obtain ⟨n, hn⟩ := List.mem_iff_getElem?.mp hr
-  exact hs _ (List.mem_of_getElem? (h.site n r hn))
+theorem walk_sites {stops : Outcome → Prop} {ss : List Site} {rs : List Read}
+    (h : Walk stops ss rs) : (∀ s ∈ ss, p s) → AllSites p rs := by
+  induction h with
+  | done => exact fun _ => allSites_nil
+  | stop _ => exact fun hs => allSites_one (hs _ List.mem_cons_self)
+  | go _ _ ih =>
+    exact fun hs => allSites_cons (hs _ List.mem_cons_self)
+      (ih fun s m => hs s (List.mem_cons_of_mem _ m))
 
-theorem strictly_sites {ss : List Site} {f : List Value → Option Outcome} {a : Analysis}
-    {rs : List Read} (h : Strictly ss f a rs) (hs : ∀ s ∈ ss, p s) :
+theorem strictly_sites {ss : List Site} {f : List Value → Option Outcome} {o : Outcome}
+    {rs : List Read} (h : Strictly ss f o rs) (hs : ∀ s ∈ ss, p s) :
     AllSites p rs := by
   cases h with | mk hw _ => exact walk_sites hw hs
 
-theorem joined_sites {β : Bool} {ss : List Site} {a : Analysis} {rs : List Read}
-    (h : Joined β ss a rs) (hs : ∀ s ∈ ss, p s) : AllSites p rs := by
+theorem joined_sites {β : Bool} {ss : List Site} {o : Outcome} {rs : List Read}
+    (h : Joined β ss o rs) (hs : ∀ s ∈ ss, p s) : AllSites p rs := by
   cases h with | mk hw _ => exact walk_sites hw hs
 
-theorem headed_sites {s : Site} {rest : Value → Analysis → List Read → Prop} {a : Analysis}
-    {rs : List Read} (h : Headed s rest a rs) (hd : AllDerived P σ rs) (hs : p s)
-    (hr : ∀ a b v rs, Derives P σ s a → a.outcome = .value v → rest v b rs → AllDerived P σ rs →
-      AllSites p rs) : AllSites p rs := by
+theorem headed_sites {s : Site} {rest : Value → Outcome → List Read → Prop} {o : Outcome}
+    {rs : List Read} (h : Headed s rest o rs) (hd : AllDerived P σ rs) (hs : p s)
+    (hr : ∀ v rs, Derives P σ s (.value v) → rest v o rs → AllDerived P σ rs → AllSites p rs) :
+    AllSites p rs := by
   cases h with
-  | value e h =>
-    exact allSites_cons hs (hr _ _ _ _ (hd _ List.mem_cons_self) e h (derived_tail hd))
-  | veto e => exact allSites_one hs
+  | value h => exact allSites_cons hs (hr _ _ (hd _ List.mem_cons_self) h (derived_tail hd))
+  | without _ => exact allSites_one hs
 
-theorem chosen_sites {last : Prop → Analysis → List Read → Prop} {w : Prop} {cs : List (Site × Site)}
-    {a : Analysis} {rs : List Read} (h : Chosen last w cs a rs)
-    (hl : ∀ w a rs, last w a rs → AllSites p rs) :
+theorem chosen_sites {last : Outcome → List Read → Prop} {cs : List (Site × Site)}
+    {o : Outcome} {rs : List Read} (h : Chosen last cs o rs)
+    (hl : ∀ o rs, last o rs → AllSites p rs) :
     (∀ c ∈ cs, p c.1 ∧ p c.2) → AllSites p rs := by
   induction h with
-  | last h => exact fun _ => hl _ _ _ h
-  | yes _ _ =>
+  | last h => exact fun _ => hl _ _ h
+  | yes =>
     intro hc
     obtain ⟨h1, h2⟩ := hc _ List.mem_cons_self
     exact allSites_cons h1 (allSites_one h2)
-  | no _ _ _ ih =>
+  | no _ ih =>
     intro hc
     exact allSites_cons (hc _ List.mem_cons_self).1 (ih fun c m => hc c (List.mem_cons_of_mem _ m))
-  | fixed _ _ =>
-    intro hc
-    exact allSites_one (hc _ List.mem_cons_self).1
-  | unsettled _ _ _ ih =>
-    intro hc
-    obtain ⟨h1, h2⟩ := hc _ List.mem_cons_self
-    exact allSites_cons h1 (allSites_cons h2 (ih fun c m => hc c (List.mem_cons_of_mem _ m)))
+  | stops _ => exact fun hc => allSites_one (hc _ List.mem_cons_self).1
 
-theorem forced_typed {ℓ : Thunk} {a : Analysis} {rs : List Read} {Φ : Frame} {T : Ty}
-    (h : Forced ℓ a rs) (ht : ThunkTyped P S σ Φ ℓ T) : AllSites (SiteTyped P S σ) rs := by
+theorem checked_sites {i : Instance} {f : Nat → Outcome} {v : Value} {cs : List Predicate}
+    {os : List Outcome} {rs : List Read} (h : Checked i f v cs os rs) :
+    (∀ c ∈ cs, p (.term (.mk i [.ready v]) c.condition)) → AllSites p rs := by
+  induction h with
+  | done => exact fun _ => allSites_nil
+  | stop _ => exact fun hc => allSites_one (hc _ List.mem_cons_self)
+  | go _ _ ih =>
+    exact fun hc => allSites_cons (hc _ List.mem_cons_self)
+      (ih fun c m => hc c (List.mem_cons_of_mem _ m))
+
+theorem forced_typed {ℓ : Thunk} {o : Outcome} {rs : List Read} {Φ : Frame} {T : Ty}
+    (h : Forced ℓ o rs) (ht : ThunkTyped P S σ Φ ℓ T) : AllSites (SiteTyped P S σ) rs := by
   cases h with
   | ready => exact allSites_nil
   | term => exact allSites_one (site_thunk ht)
@@ -993,8 +1186,8 @@ theorem scales_typed (hP : ProgramTyped P S) {F : Nat} {us : List Nat} {w : Inst
   · cases h
 
 theorem sized_typed (hP : ProgramTyped P S) {F : Nat} {us : List Nat}
-    {f : (Nat → ℚ) → Option Outcome} {w : Option Instance} {a : Analysis} {rs : List Read}
-    (h : Sized P F us f w a rs) (hw : ∀ i, w = some i → InstanceTyped P S σ i) :
+    {f : (Nat → ℚ) → Option Outcome} {w : Option Instance} {o : Outcome} {rs : List Read}
+    (h : Sized P F us f w o rs) (hw : ∀ i, w = some i → InstanceTyped P S σ i) :
     AllSites (SiteTyped P S σ) rs := by
   cases h with
   | literals => exact allSites_nil
@@ -1008,19 +1201,19 @@ def OwnerTyped (P : Program) (S : Signature) (σ : Request) (Φ : Frame) (ω : O
   ∀ e, ω = some e → ∃ Γ ds, TermTyped P S σ Φ Γ e (.item (.inst ds))
 
 theorem owned_typed (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {Φ : Frame} {ω : Option Term}
-    {rest : Option Instance → Analysis → List Read → Prop} {a : Analysis} {rs : List Read}
-    (h : Owned Φ ω rest a rs) (hd : AllDerived P σ rs) (hω : OwnerTyped P S σ Φ ω)
-    (hr : ∀ w b rs, (∀ i, w = some i → InstanceTyped P S σ i) → rest w b rs → AllDerived P σ rs →
+    {rest : Option Instance → Outcome → List Read → Prop} {o : Outcome} {rs : List Read}
+    (h : Owned Φ ω rest o rs) (hd : AllDerived P σ rs) (hω : OwnerTyped P S σ Φ ω)
+    (hr : ∀ w rs, (∀ i, w = some i → InstanceTyped P S σ i) → rest w o rs → AllDerived P σ rs →
       AllSites (SiteTyped P S σ) rs) : AllSites (SiteTyped P S σ) rs := by
   cases h with
-  | nobody _ h => exact hr _ _ _ (fun i e => by cases e) h hd
+  | nobody _ h => exact hr _ _ (fun i e => by cases e) h hd
   | somebody e h =>
     obtain ⟨Γ, ds, ht⟩ := hω _ e
     refine headed_sites h hd (.term ht) ?_
-    rintro a b v rs hD he ⟨w, rfl, h⟩ hd
-    obtain ⟨j, e, hj, -⟩ := instance_of (item_of (sound hP hσ hD.evaluates _ _ ht _ he))
+    rintro v rs hD ⟨w, rfl, h⟩ hd
+    obtain ⟨j, e, hj, -⟩ := instance_of (item_of (sound hP hσ hD.evaluates _ _ ht _ rfl))
     cases e
-    exact hr _ _ _ (fun i e => by cases e; exact hj) h hd
+    exact hr _ _ (fun i e => by cases e; exact hj) h hd
 
 /-- The owner term is typed in a scope, where there is one. -/
 def OwnerIn (P : Program) (S : Signature) (Γ : Scope) (ω : Option Term) : Prop :=
@@ -1193,7 +1386,7 @@ theorem element_typed {Φ : Frame} {Γ : Scope} {E : Base} {ℓ : Thunk} (hf : F
     cases hr
 
 theorem each_typed {Φ : Frame} {Γ : Scope} {E E' : Base} {b : Term} {ls : List Thunk}
-    {op : ListOperator} {a : Analysis} {rs : List Read} (h : Each' P Φ b ls op a rs)
+    {op : ListOperator} {o : Outcome} {rs : List Read} (h : Each' P Φ b ls op o rs)
     (hf : FrameTyped P S σ Φ Γ) (hd : Γ.definition ≠ none) (hw : BaseIn P Γ E)
     (hl : ∀ ℓ ∈ ls, ThunkTyped P S σ Φ ℓ (.item E)) (hb : HasType P S (Γ.bind E) b (.item E'))
     (hn : Native P Γ.definition b) : AllSites (SiteTyped P S σ) rs := by
@@ -1208,7 +1401,7 @@ theorem each_typed {Φ : Frame} {Γ : Scope} {E E' : Base} {b : Term} {ls : List
   | collect _ h => exact strictly_sites h hbodies
   | find h =>
     refine chosen_sites h ?_ ?_
-    · rintro w a rs ⟨-, rfl⟩
+    · rintro o rs ⟨-, rfl⟩
       exact allSites_nil
     · intro c hc
       obtain ⟨ℓ, hℓ, rfl⟩ := List.mem_map.mp hc
@@ -1232,24 +1425,12 @@ theorem predicate_typed (hP : ProgramTyped P S) {i : Instance} {D : Definition} 
   | succ k => simp at hk
 
 theorem refined_typed (hP : ProgramTyped P S) {i : Instance} {D : Definition} {x : Nat}
-    {p : Parameter} {v : Value} {f : Nat → Reason} {a : Analysis} {rs : List Read}
+    {p : Parameter} {v : Value} {f : Nat → Outcome} {o : Outcome} {rs : List Read}
     (hi : InstanceTyped P S σ i) (hD : P.definitionOf i = some D) (hp : D.parameters[x]? = some p)
     (hv : ValueTyped P S σ i.frame v (S.parameter i.definition x))
-    (h : Refined i f p.predicates v a rs) : AllSites (SiteTyped P S σ) rs := by
+    (h : Refined i f p.predicates v o rs) : AllSites (SiteTyped P S σ) rs := by
   cases h with
-  | mk h =>
-    obtain ⟨ks, hl, hc, hs⟩ := h
-    cases hs with
-    | mk hw _ =>
-      intro r hr
-      obtain ⟨n, hn⟩ := List.mem_iff_getElem?.mp hr
-      have hlt : n < ks.length := by rw [hl]; exact (List.getElem?_eq_some_iff.mp hn).1
-      obtain ⟨c, r', hcn, hrn, hsite, hr', -⟩ :=
-        refined_at hl hc hw n _ (List.getElem?_eq_getElem hlt)
-      cases hn.symm.trans hrn
-      rw [hr']
-      simp only [hsite]
-      exact predicate_typed hP hi hD hp (List.mem_of_getElem? hcn) hv
+  | mk h _ => exact checked_sites h fun c hc => predicate_typed hP hi hD hp hc hv
 
 theorem argument_site {i : Instance} {x : Nat} {Φ : Frame} {t : Term} (hi : InstanceTyped P S σ i)
     (ha : i.argument x = some (Φ, t)) : SiteTyped P S σ (.term Φ t) := by
@@ -1258,9 +1439,9 @@ theorem argument_site {i : Instance} {x : Nat} {Φ : Frame} {t : Term} (hi : Ins
   · exact .term (veto_typed hv hf)
 
 theorem gives_sites (hP : ProgramTyped P S) {i : Instance} {D : Definition} {x : Nat} {p : Parameter}
-    {f : Nat → Reason} {a : Analysis} {rs : List Read} (hi : InstanceTyped P S σ i)
+    {f : Nat → Outcome} {o : Outcome} {rs : List Read} (hi : InstanceTyped P S σ i)
     (hD : P.definitionOf i = some D) (hp : D.parameters[x]? = some p)
-    (h : Gives' σ i x p f a rs) : AllSites (SiteTyped P S σ) rs := by
+    (h : Gives' σ i x p f o rs) : AllSites (SiteTyped P S σ) rs := by
   have hx := (List.getElem?_eq_some_iff.mp hp).1
   cases h with
   | argument ha => exact allSites_one (argument_site hi ha)
@@ -1269,16 +1450,17 @@ theorem gives_sites (hP : ProgramTyped P S) {i : Instance} {D : Definition} {x :
   | nothing ha _ _ => exact allSites_one (.given hi hD hx ha)
 
 theorem provides_sites (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {i : Instance}
-    {D : Definition} {x : Nat} {p : Parameter} {a : Analysis} {rs : List Read}
+    {D : Definition} {x : Nat} {p : Parameter} {o : Outcome} {rs : List Read}
     (hi : InstanceTyped P S σ i) (hD : P.definitionOf i = some D) (hp : D.parameters[x]? = some p)
-    (h : Provides P σ i p a rs) (hd : AllDerived P σ rs) : AllSites (SiteTyped P S σ) rs := by
+    (h : Provides P σ i p o rs) (hd : AllDerived P σ rs) : AllSites (SiteTyped P S σ) rs := by
   cases h with
   | plain => exact allSites_nil
   | rows => exact allSites_nil
   | noElements => exact allSites_nil
   | nothing => exact allSites_nil
-  | measures _ hm _ h =>
-    refine owned_typed hP hσ h hd ?_ fun w b rs hw hs _ => sized_typed hP hs hw
+  | invalid => exact allSites_nil
+  | measures _ _ hm h =>
+    refine owned_typed hP hσ h hd ?_ fun w rs hw hs _ => sized_typed hP hs hw
     obtain ⟨m, -, -, ⟨rfl, -⟩ | ⟨e, π, ds, rfl, -, -, ht⟩⟩ := owner_typed hP hi hD hp hm
     · exact fun _ e => by cases e
     · intro e' he'
@@ -1313,8 +1495,8 @@ theorem parts_sites {Φ : Frame} {Γ : Scope} {es : List Term} (hf : FrameTyped 
   exact .term ⟨hf, hT, hn e he⟩
 
 /-- Every site that a typed site reads is typed. -/
-theorem reads_typed (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {s : Site} {a : Analysis}
-    {rs : List Read} (hs : SiteTyped P S σ s) (h : Rule P σ s a rs) (hd : AllDerived P σ rs) :
+theorem reads_typed (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {s : Site} {o : Outcome}
+    {rs : List Read} (hs : SiteTyped P S σ s) (h : Rule P σ s o rs) (hd : AllDerived P σ rs) :
     AllSites (SiteTyped P S σ) rs := by
   cases h with
   | boolean => exact allSites_nil
@@ -1327,8 +1509,7 @@ theorem reads_typed (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {s : Sit
   | self => exact allSites_nil
   | apply => exact allSites_nil
   | list => exact allSites_nil
-  | user => exact allSites_nil
-  | computation => exact allSites_nil
+  | veto => exact allSites_nil
   | binder hk h =>
     obtain ⟨Γ, T, hf, hr, hw, hn⟩ := rule_of hs
     cases hr with | binder hT _ => exact forced_typed h (frame_binder hf hk hT)
@@ -1351,11 +1532,11 @@ theorem reads_typed (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {s : Sit
     exact allSites_one (.term (Γ := .root) ⟨.root, hT, native_term (List.mem_of_getElem? ht)⟩)
   | parameter hD hp h _ =>
     cases hs with | parameter hi _ _ => exact gives_sites hP hi hD hp h
-  | refined hD hp h e _ hr =>
+  | refined hD hp h _ hr =>
     cases hs with
     | parameter hi _ _ =>
       have hm : AllMeet P σ _ := fun r hr => (hd r hr).meets
-      have hv := gives_typed hP hσ (h.gives hD hp hm.left) _ hi hD hp _ e
+      have hv := gives_typed hP hσ (h.gives hD hp hm.left) _ hi hD hp _ rfl
       intro r hmem
       rcases List.mem_append.mp hmem with hmem | hmem
       · exact gives_sites hP hi hD hp h r hmem
@@ -1370,8 +1551,8 @@ theorem reads_typed (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {s : Sit
         InstanceTyped P S σ i) → AllSites (SiteTyped P S σ) rs := by
       intro T' hT' hi
       refine headed_sites h hd (.term ⟨hf, hT', hne⟩) ?_
-      rintro a b v rs hD e ⟨i, s, rfl, hs, rfl⟩ _
-      have := sound hP hσ hD.evaluates _ _ ⟨hf, hT', hne⟩ _ e
+      rintro v rs hD ⟨i, s, rfl, hs, rfl⟩ _
+      have := sound hP hσ hD.evaluates _ _ ⟨hf, hT', hne⟩ _ rfl
       exact allSites_one (field_site hP (hi i ⟨_, this⟩) hs)
     cases hr with
     | project ht _ _ =>
@@ -1397,7 +1578,7 @@ theorem reads_typed (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {s : Sit
     cases hr with
     | choose hT hc hb =>
       refine chosen_sites h ?_ ?_
-      · intro w a rs h
+      · intro o rs h
         cases h
         exact allSites_one (.term ⟨hf, hT, native_part hn (by simp [Term.parts])⟩)
       · intro c m
@@ -1414,8 +1595,8 @@ theorem reads_typed (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {s : Sit
     obtain ⟨hdef, E, n, E', he, hb⟩ := each_operands hr
     have hte : TermTyped P S σ _ Γ _ _ := ⟨hf, he, native_part hn (by simp [Term.parts])⟩
     refine headed_sites h hd (.term hte) ?_
-    rintro a b' v rs hD e ⟨ls, rfl, h⟩ _
-    obtain ⟨ls', e', -, hl⟩ := list_of (sound hP hσ hD.evaluates _ _ hte _ e)
+    rintro v rs hD ⟨ls, rfl, h⟩ _
+    obtain ⟨ls', e', -, hl⟩ := list_of (sound hP hσ hD.evaluates _ _ hte _ rfl)
     cases e'
     exact each_typed h hf hdef (wellFormed he) hl hb (native_part hn (by simp [Term.parts]))
   | «end» h =>
@@ -1424,8 +1605,8 @@ theorem reads_typed (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {s : Sit
     | «end» he =>
       have hte : TermTyped P S σ _ Γ _ _ := ⟨hf, he, native_part hn (by simp [Term.parts])⟩
       refine headed_sites h hd (.term hte) ?_
-      rintro a b' v rs hD e ⟨ls, rfl, h⟩ _
-      obtain ⟨ls', e', -, hl⟩ := list_of (sound hP hσ hD.evaluates _ _ hte _ e)
+      rintro v rs hD ⟨ls, rfl, h⟩ _
+      obtain ⟨ls', e', -, hl⟩ := list_of (sound hP hσ hD.evaluates _ _ hte _ rfl)
       cases e'
       split at h
       · rename_i ℓ hℓ
@@ -1439,15 +1620,15 @@ theorem reads_typed (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {s : Sit
     obtain ⟨Γ, T, hf, hr, hw, hn⟩ := rule_of hs
     cases hr with
     | quantity _ _ hω _ _ =>
-      exact owned_typed hP hσ h hd (owner_of hf (origin_owner hω)) fun w b rs hw hs _ => sized_typed hP hs hw
+      exact owned_typed hP hσ h hd (owner_of hf (origin_owner hω)) fun w rs hw hs _ => sized_typed hP hs hw
   | magnitude h =>
     obtain ⟨Γ, T, hf, hr, hw, hn⟩ := rule_of hs
     cases hr with
     | magnitude he _ _ _ =>
       have hte : TermTyped P S σ _ Γ _ _ := ⟨hf, he, native_part hn (by simp [Term.parts])⟩
       refine headed_sites h hd (.term hte) ?_
-      rintro a b' v rs hD e ⟨q, F', w, rfl, h⟩ _
-      obtain ⟨q', w', e', hz⟩ := item_sizes (item_of (sound hP hσ hD.evaluates _ _ hte _ e))
+      rintro v rs hD ⟨q, F', w, rfl, h⟩ _
+      obtain ⟨q', w', e', hz⟩ := item_sizes (item_of (sound hP hσ hD.evaluates _ _ hte _ rfl))
       cases e'
       exact sized_typed hP h hz.typed
   | keep h =>
@@ -1456,7 +1637,7 @@ theorem reads_typed (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {s : Sit
   | fresh h =>
     obtain ⟨Γ, T, hf, hr, hw, hn⟩ := rule_of hs
     obtain ⟨he, hω⟩ := fresh_operands hr
-    refine owned_typed hP hσ h hd (owner_of hf hω) fun w b rs _ h _ => ?_
+    refine owned_typed hP hσ h hd (owner_of hf hω) fun w rs _ h _ => ?_
     exact strictly_sites h (parts_sites hf he fun e m =>
       native_part hn (List.mem_append_right _ m))
   | @total Φ F ω e b _ _ h =>
@@ -1465,16 +1646,16 @@ theorem reads_typed (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {s : Sit
     have hte : TermTyped P S σ Φ Γ e _ := ⟨hf, he, native_part hn (by simp [Term.parts])⟩
     have hnb : Native P Γ.definition b := native_part hn (by simp [Term.parts])
     refine headed_sites h hd (.term hte) ?_
-    rintro a b' v rs hD ev ⟨ls, rfl, h⟩ hd'
-    obtain ⟨ls', e', -, hl⟩ := list_of (sound hP hσ hD.evaluates _ _ hte _ ev)
+    rintro v rs hD ⟨ls, rfl, h⟩ hd'
+    obtain ⟨ls', e', -, hl⟩ := list_of (sound hP hσ hD.evaluates _ _ hte _ rfl)
     cases e'
-    refine owned_typed hP hσ h hd' (owner_of hf hω) fun w b rs _ h _ => ?_
+    refine owned_typed hP hσ h hd' (owner_of hf hω) fun w rs _ h _ => ?_
     refine strictly_sites h fun s hs => ?_
     obtain ⟨ℓ, hℓ, rfl⟩ := List.mem_map.mp hs
     exact .term ⟨frame_extend hf hdef (hl ℓ hℓ), hb, hnb⟩
 
-theorem analyzed_typed (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {s t : Site}
-    (h : Analyzed P σ s t) : SiteTyped P S σ s → SiteTyped P S σ t := by
+theorem demanded_typed (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {s t : Site}
+    (h : Demanded P σ s t) : SiteTyped P S σ s → SiteTyped P S σ t := by
   induction h with
   | self => exact id
   | read hr hm _ ih => exact fun hs => ih (reads_typed hP hσ hs hr.1 hr.2 _ hm)
@@ -1483,8 +1664,8 @@ theorem swept_typed (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {s : Sit
     (h : Swept P σ s) : SiteTyped P S σ s := by
   induction h with
   | root hD hq => exact site_body hP (i := .root P.root) .root hD hq
-  | holds _ hD e hh ih =>
-    obtain ⟨Φ, T, hv⟩ := site_value hP hσ ih hD e
+  | holds _ hD hh ih =>
+    obtain ⟨Φ, T, hv⟩ := site_value hP hσ ih hD rfl
     exact holds_typed hP hh Φ T hv
 
 /-! ## The literals of a program are within the limits -/
@@ -1649,12 +1830,8 @@ theorem item_good {s : Date} (hs : s.Valid) {F : Nat} {w : Option Instance} {sca
     unfold itemOut at ho
     cases h with
     | range ha hb =>
-      unfold rangeOut at ho
-      split at ho
-      · rename_i x y hx hy
-        exact ranged_good (iha ha hx) (ihb hb hy) ho
-      · cases ho
-      · cases ho
+      obtain ⟨x, y, hx, hy, ho⟩ := rangeOut_value ho
+      exact ranged_good (iha ha hx) (ihb hb hy) ho
 
 theorem limited (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) : Limited P σ := by
   refine ⟨hσ.instant, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
@@ -1694,7 +1871,10 @@ theorem limited (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) : Limited P 
   · intro k g offset F w scale v hg hw ho h
     subst ho
     obtain ⟨T, hT⟩ := hσ.constrained k (by rw [hg]; simp)
-    cases hσ.shaped k g T hg hT with
+    have hs : g ≠ .invalid := by
+      rintro rfl
+      cases h
+    cases shaped hσ hg hT hs with
     | item hi => exact item_good hσ.instant hw hi (Option.some.inj h)
     | list _ _ _ hi =>
       obtain ⟨vs, e, rfl⟩ := listOf_value (Option.some.inj h)
@@ -1845,9 +2025,12 @@ theorem good_binding (hL : Limited P σ) {Φ : Frame} (h : GoodFrame Φ) (g : Na
 def GoodTerm (Φ : Frame) (t : Term) (o : Outcome) : Prop :=
   GoodFrame Φ → Literals t → GoodOutcome o
 
-/-- The outcomes that a walk demands are within the limits. -/
+/-- The outcomes that a walk reads are within the limits. -/
 def GoodWalk (es : List (Frame × Term)) (os : List Outcome) : Prop :=
   (∀ x ∈ es, GoodFrame x.1 ∧ Literals x.2) → ∀ o ∈ os, GoodOutcome o
+
+/-- What a thunk is forced to is within the limits. -/
+def GoodForce (ℓ : Thunk) (o : Outcome) : Prop := GoodThunk ℓ → GoodOutcome o
 
 /-- What is found is within the limits. -/
 def GoodFind (es : List (Frame × Term × Thunk)) (o : Outcome) : Prop :=
@@ -1891,119 +2074,202 @@ theorem owner_good {Φ : Frame} {t : Term} {ω : Option Term} {w : Option Instan
 /-- A term has a value within the limits, in a frame of what is. -/
 theorem good (hL : Limited P σ) {Φ : Frame} {t : Term} {o : Outcome} (h : Evaluates P σ Φ t o) :
     GoodTerm Φ t o := by
-  induction h using Evaluates.rec
-    (motive_2 := fun Φ ω x _ => GoodOwner Φ ω x)
-    (motive_3 := fun _ _ _ _ _ _ => True)
-    (motive_4 := fun ℓ o _ => GoodThunk ℓ → GoodOutcome o)
-    (motive_5 := fun es o _ => GoodFind es o)
-    (motive_6 := fun i _ p _ o _ => GoodGift P i p o)
-    (motive_7 := fun _ _ _ _ _ _ => True)
-    (motive_8 := fun _ _ _ _ _ _ => True)
-    (motive_9 := fun es os _ => GoodWalk es os)
-    (motive_10 := fun _ _ _ _ => True)
-    (motive_11 := fun Φ bs d o _ => GoodChoice Φ bs d o) with
-  | boolean => intro _ _ v e; cases e; exact .boolean
-  | number => intro _ ht v e; cases e; exact .number (ht _ .self)
-  | ratio => intro _ ht v e; cases e; exact .ratio (ht _ .self)
-  | text => intro _ ht v e; cases e; exact .text (ht _ .self)
-  | date => intro _ ht v e; cases e; exact .date (date_placed (ht _ .self) hL.instant)
-  | time => intro _ ht v e; cases e; exact .time (time_placed (ht _ .self) hL.instant)
-  | «instant» => intro _ _ v e; cases e; exact .date hL.instant
-  | binder hk _ ih => exact fun hΦ _ => ih (good_bound hΦ hk)
-  | parameter hi hD hp _ hR ih _ =>
+  apply @Evaluates.rec P σ
+    (fun Φ t o _ => GoodTerm Φ t o)
+    (fun Φ ω x _ => GoodOwner Φ ω x)
+    (fun _ _ _ _ _ _ => True)
+    (fun ℓ o _ => GoodForce ℓ o)
+    (fun es o _ => GoodFind es o)
+    (fun i _ p _ o _ => GoodGift P i p o)
+    (fun _ _ _ _ _ _ => True)
+    (fun _ _ _ _ _ _ => True)
+    (fun es os _ => GoodWalk es os)
+    (fun _ _ _ _ => True)
+    (fun Φ bs d o _ => GoodChoice Φ bs d o)
+  case t => exact h
+  case boolean =>
+    intros
+    intro _ _ v e; cases e; exact .boolean
+  case number =>
+    intros
+    intro _ ht v e; cases e; exact .number (ht _ .self)
+  case ratio =>
+    intros
+    intro _ ht v e; cases e; exact .ratio (ht _ .self)
+  case text =>
+    intros
+    intro _ ht v e; cases e; exact .text (ht _ .self)
+  case date =>
+    intros
+    intro _ ht v e; cases e; exact .date (date_placed (ht _ .self) hL.instant)
+  case time =>
+    intros
+    intro _ ht v e; cases e; exact .time (time_placed (ht _ .self) hL.instant)
+  case «instant» =>
+    intros
+    intro _ _ v e; cases e; exact .date hL.instant
+  case binder =>
+    intros
+    rename_i hk _ ih
+    exact fun hΦ _ => ih (good_bound hΦ hk)
+  case parameter =>
+    intros
+    rename_i hi hD hp _ hR ih _
     intro hΦ _ v e
     subst e
     exact ih (good_inst hΦ hi) ⟨_, hD, List.mem_of_getElem? hp⟩ v (refines_value hR)
-  | result hi hD hq _ ih =>
+  case result =>
+    intros
+    rename_i hi hD hq _ ih
     exact fun hΦ _ => ih (good_frame (good_inst hΦ hi)) (hL.body _ _ _ hD (List.mem_of_getElem? hq))
-  | primitive _ hs ih =>
+  case primitive =>
+    intros
+    rename_i hs ih
     intro hΦ ht v e
     subst e
     obtain ⟨vs, hvs, hv⟩ := strict_value hs
     exact applied_good (walk_operands hΦ ht (fun _ h => h) ih hvs) hv
-  | junction _ hj _ =>
+  case junction =>
+    intros
+    rename_i hj _
     intro _ _ v e
     subst e
     exact boolean_good (junction_boolean hj)
-  | choose _ ih =>
+  case choose =>
+    intros
+    rename_i ih
     intro hΦ ht
     refine ih hΦ (literals_part ht (by simp [Term.parts])) fun b m => ?_
     exact literals_part ht (List.mem_cons_of_mem _
       (List.mem_flatMap.mpr ⟨b, List.mem_reverse.mp m, by simp⟩))
-  | user => exact fun _ _ => good_veto
-  | computation => exact fun _ _ => good_veto
-  | isValue _ _ => intro _ _ v e; cases e; exact .boolean
-  | isVeto _ _ => intro _ _ v e; cases e; exact .boolean
-  | self hi => intro hΦ _ v e; cases e; exact .instance (good_inst hΦ hi)
-  | project _ hD hs _ ih1 ih2 =>
+  case veto =>
+    intros
+    exact fun _ _ => good_veto
+  case isValue =>
+    intros
+    intro _ _ v e; cases e; exact .boolean
+  case isVeto =>
+    intros
+    intro _ _ v e; cases e; exact .boolean
+  case isWaits =>
+    intros
+    exact fun _ _ => good_waits
+  case self =>
+    intros
+    rename_i hi
+    intro hΦ _ v e; cases e; exact .instance (good_inst hΦ hi)
+  case project =>
+    intros
+    rename_i hD hs _ ih1 ih2
     intro hΦ ht
     have hi := good_instance (ih1 hΦ (literals_part ht (by simp [Term.parts])) _ rfl)
     refine ih2 (good_frame hi) ?_
     rcases field_cases hs with ⟨x, p, rfl, -⟩ | ⟨r, q, rfl, -⟩
     · exact literals_path (π := ⟨.parameter x, []⟩) rfl
     · exact literals_path (π := ⟨.result r, []⟩) rfl
-  | noInstance _ _ => exact fun _ _ => good_veto
-  | apply => intro hΦ ht v e; cases e; exact .instance (.applied hΦ ht)
-  | implicit hb _ ih =>
+  case noInstance =>
+    intros
+    rename_i hn _
+    exact fun _ _ => good_without hn
+  case apply =>
+    intros
+    intro hΦ ht v e; cases e; exact .instance (.applied hΦ ht)
+  case implicit =>
+    intros
+    rename_i hb _ ih
     intro hΦ _
     obtain ⟨h1, h2⟩ := good_binding hL hΦ _ _ _ hb
     exact ih h1 h2
-  | rootBinding _ ht _ ih => exact fun _ _ => ih .root (hL.root _ (List.mem_of_getElem? ht))
-  | list =>
+  case rootBinding =>
+    intros
+    rename_i ht _ ih
+    exact fun _ _ => ih .root (hL.root _ (List.mem_of_getElem? ht))
+  case list =>
+    intros
     intro hΦ ht v e
     cases e
     refine .list fun ℓ hℓ => ?_
     obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hℓ
     exact .term hΦ (literals_part ht hs)
-  | noList _ _ => exact fun _ _ => good_veto
-  | map _ ih =>
+  case noList =>
+    intros
+    rename_i hn _
+    exact fun _ _ => good_without hn
+  case map =>
+    intros
+    rename_i ih
     intro hΦ ht v e
     cases e
     have hl := good_list (ih hΦ (literals_part ht (by simp [Term.parts])) _ rfl)
     refine .list fun ℓ' hℓ' => ?_
     obtain ⟨ℓ, hℓ, rfl⟩ := List.mem_map.mp hℓ'
     exact .term (good_extend hΦ (hl ℓ hℓ)) (literals_part ht (by simp [Term.parts]))
-  | collect _ _ _ hs ih1 ih2 =>
+  case collect =>
+    intros
+    rename_i hs ih1 ih2
     intro hΦ ht v e
     subst e
     obtain ⟨vs, hvs, hv⟩ := strict_value hs
     have hl := good_list (ih1 hΦ (literals_part ht (by simp [Term.parts])) _ rfl)
     exact collect_good hl
       (walk_bodies hΦ (literals_part ht (by simp [Term.parts])) hl ih2 hvs) hv
-  | find _ _ ih1 ih2 =>
+  case find =>
+    intros
+    rename_i ih1 ih2
     intro hΦ ht
     have hl := good_list (ih1 hΦ (literals_part ht (by simp [Term.parts])) _ rfl)
     refine ih2 fun x hx => ?_
     obtain ⟨ℓ, hℓ, rfl⟩ := List.mem_map.mp hx
     exact hl ℓ hℓ
-  | quantifier _ _ hj _ _ =>
+  case quantifier =>
+    intros
+    rename_i hj _ _
     intro _ _ v e
     subst e
     exact boolean_good (junction_boolean hj)
-  | noEnd _ _ => exact fun _ _ => good_veto
-  | «end» _ hℓ _ ih1 ih2 =>
+  case noEnd =>
+    intros
+    rename_i hn _
+    exact fun _ _ => good_without hn
+  case «end» =>
+    intros
+    rename_i hℓ _ ih1 ih2
     intro hΦ ht
     have hl := good_list (ih1 hΦ (literals_part ht (by simp [Term.parts])) _ rfl)
     refine ih2 (hl _ ?_)
     split at hℓ
     · exact List.mem_of_getLast? hℓ
     · exact List.mem_of_head? hℓ
-  | empty _ _ => exact fun _ _ => good_veto
-  | quantity _ hs ih _ =>
+  case empty =>
+    intros
+    exact fun _ _ => good_veto
+  case quantity =>
+    intros
+    rename_i hs ih _
     intro hΦ ht v e
     subst e
     obtain ⟨scale, hv⟩ := scaled_value hs
     obtain ⟨rfl, -, hf⟩ := inUnit_value (Option.some.inj hv)
     exact .measure hf (owner_good hΦ ht (fun _ h => h) ih)
-  | noQuantity _ _ => exact fun _ _ => good_veto
-  | magnitude _ hs _ _ =>
+  case noQuantity =>
+    intros
+    rename_i ho _
+    exact fun _ _ => good_without (owns_without ho)
+  case magnitude =>
+    intros
+    rename_i hs _ _
     intro _ _ v e
     subst e
     obtain ⟨scale, hv⟩ := scaled_value hs
     obtain ⟨rfl, hf⟩ := magnitudeIn_value (Option.some.inj hv)
     exact .number hf
-  | noMagnitude _ _ => exact fun _ _ => good_veto
-  | keep _ hs ih =>
+  case noMagnitude =>
+    intros
+    rename_i hn _
+    exact fun _ _ => good_without hn
+  case keep =>
+    intros
+    rename_i hs ih
     intro hΦ ht v e
     subst e
     obtain ⟨vs, hvs, hv⟩ := strict_value hs
@@ -2011,7 +2277,9 @@ theorem good (hL : Limited P σ) {Φ : Frame} {t : Term} {o : Outcome} (h : Eval
     obtain ⟨q, q', F, w, hj, rfl, ha⟩ := kept_value hv
     cases hg _ (List.mem_of_getElem? hj) with
     | measure _ hw => exact .measure (good_number (applied_good hg ha)) hw
-  | fresh _ _ hs ih1 ih2 =>
+  case fresh =>
+    intros
+    rename_i hs ih1 ih2
     intro hΦ ht v e
     subst e
     obtain ⟨vs, hvs, hv⟩ := strict_value hs
@@ -2019,8 +2287,13 @@ theorem good (hL : Limited P σ) {Φ : Frame} {t : Term} {o : Outcome} (h : Eval
     obtain ⟨q, ha, rfl⟩ := measured_value hv
     exact .measure (good_number (applied_good hg ha))
       (owner_good hΦ ht (fun _ h => List.mem_append_left _ h) ih1)
-  | noFresh _ _ => exact fun _ _ => good_veto
-  | total _ _ _ hs ih1 ih2 ih3 =>
+  case noFresh =>
+    intros
+    rename_i ho _
+    exact fun _ _ => good_without (owns_without ho)
+  case total =>
+    intros
+    rename_i hs ih1 ih2 ih3
     intro hΦ ht v e
     subst e
     obtain ⟨vs, hvs, hv⟩ := strict_value hs
@@ -2032,37 +2305,71 @@ theorem good (hL : Limited P σ) {Φ : Frame} {t : Term} {o : Outcome} (h : Eval
       exact_mod_cast this
     exact .measure (good_number (fold_good h0 (bases_good hg) ha))
       (owner_good hΦ ht (fun _ h => List.mem_append_left _ h) ih2)
-  | noAddends _ _ => exact fun _ _ => good_veto
-  | noTotal _ _ _ _ => exact fun _ _ => good_veto
-  | nobody => intro _ _ w e; cases e
-  | somebody _ ih =>
+  case noAddends =>
+    intros
+    rename_i hn _
+    exact fun _ _ => good_without hn
+  case noTotal =>
+    intros
+    rename_i ho _ _
+    exact fun _ _ => good_without (owns_without ho)
+  case nobody =>
+    intros
+    intro _ _ w e; cases e
+  case somebody =>
+    intros
+    rename_i ih
     intro hΦ hω w e
     cases e
     exact good_instance (ih hΦ (hω _ rfl) _ rfl)
-  | unknown _ _ => intro _ _ w e; cases e
-  | literals _ => trivial
-  | scales _ _ _ => trivial
-  | ready =>
-    rename_i h
-    intro v e
+  case unknown =>
+    intros
+    exact fun _ _ w e => by cases e
+  case literals =>
+    intros
+    trivial
+  case scales =>
+    intros
+    trivial
+  case ready =>
+    intros
+    intro h v e
     cases e
     cases h with | ready h => exact h
-  | term _ ih =>
-    rename_i h
+  case term =>
+    intros
+    rename_i ih
+    intro h
     cases h with | term hΦ ht => exact ih hΦ ht
-  | nowhere => exact fun _ => good_veto
-  | here _ _ _ ih => exact fun h => ih (h _ List.mem_cons_self)
-  | later _ _ _ ih => exact fun h => ih fun x hx => h x (List.mem_cons_of_mem _ hx)
-  | stops _ _ => exact fun _ => good_veto
-  | argument ha _ ih =>
+  case nowhere =>
+    exact fun _ => good_veto
+  case here =>
+    intros
+    rename_i ih
+    exact fun h => ih (h _ List.mem_cons_self)
+  case later =>
+    intros
+    rename_i ih
+    exact fun h => ih fun x hx => h x (List.mem_cons_of_mem _ hx)
+  case stops =>
+    intros
+    rename_i hn _
+    exact fun _ => good_without hn
+  case argument =>
+    intros
+    rename_i ha _ ih
     intro hi _
     obtain ⟨h1, h2⟩ := good_argument hi ha
     exact ih h1 h2
-  | request _ hg _ _ ho =>
+  case request =>
+    intros
+    rename_i hg _ _ ho
     intro _ _ v e
     subst e
     exact hL.given _ _ _ _ none _ v hg (fun i h => by cases h) rfl ho
-  | measures _ hg hm _ hs ih _ =>
+  case measures =>
+    intros
+    rename_i hg _ hm _ hs ih _
     rintro hi ⟨D, hD, hp⟩ v e
     subst e
     obtain ⟨scale, hv⟩ := scaled_value hs
@@ -2071,50 +2378,100 @@ theorem good (hL : Limited P σ) {Φ : Frame} {t : Term} {o : Outcome} (h : Eval
     refine ih (good_frame hi) (fun e he => ?_) w rfl
     subst he
     exact hL.owner _ D _ _ e hD hp hm
-  | noMeasures _ _ _ _ _ => exact fun _ _ => good_veto
-  | rows _ _ _ _ =>
+  case noMeasures =>
+    intros
+    rename_i ho _
+    exact fun _ _ => good_without (owns_without ho)
+  case rows =>
+    intros
     intro hi _ v e
     cases e
     refine .list fun ℓ hℓ => ?_
     obtain ⟨j, -, rfl⟩ := List.mem_map.mp hℓ
     exact .ready (.instance (.row hi))
-  | default _ _ hd _ ih =>
+  case invalid =>
+    intros
+    exact fun _ _ => good_waits
+  case default =>
+    intros
+    rename_i hd _ ih
     rintro hi ⟨D, hD, hp⟩
     exact ih (good_frame hi) (hL.default _ D _ _ hD hp hd)
-  | noElements _ _ _ _ =>
+  case noElements =>
+    intros
     intro _ _ v e
     cases e
     exact .list fun ℓ hℓ => by cases hℓ
-  | nothing _ _ _ _ => exact fun _ _ => good_veto
-  | veto => trivial
-  | value _ _ _ => trivial
-  | all => trivial
-  | fails _ _ _ _ => trivial
-  | holds _ _ _ _ _ => trivial
-  | waits _ _ _ _ _ => trivial
-  | done => intro _ o ho; cases ho
-  | hard _ _ _ =>
+  case nothing =>
+    intros
+    exact fun _ _ => good_waits
+  case without =>
+    intros
+    trivial
+  case value =>
+    intros
+    trivial
+  case all =>
+    intros
+    trivial
+  case fails =>
+    intros
+    trivial
+  case holds =>
+    intros
+    trivial
+  case waits =>
+    intros
+    trivial
+  case done =>
+    intro _ o ho; cases ho
+  case stops =>
+    intros
     intro _ o ho
     rw [List.mem_singleton.mp ho]
     exact good_veto
-  | goes _ _ ih1 ih2 =>
+  case goes =>
+    intros
+    rename_i ih1 ih2
     intro h o ho
     rcases List.mem_cons.mp ho with rfl | ho
     · exact ih1 (h _ List.mem_cons_self).1 (h _ List.mem_cons_self).2
     · exact ih2 (fun x hx => h x (List.mem_cons_of_mem _ hx)) o ho
-  | lacks _ _ _ ih =>
+  case waits =>
+    intros
+    rename_i ih
     intro h o ho
     rcases List.mem_cons.mp ho with rfl | ho
-    · exact good_veto
+    · exact good_waits
     · exact ih (fun x hx => h x (List.mem_cons_of_mem _ hx)) o ho
-  | ended => trivial
-  | absorbs _ _ => trivial
-  | passes _ _ _ _ => trivial
-  | vetoed _ _ _ _ => trivial
-  | otherwise _ ih => exact fun hΦ hd _ => ih hΦ hd
-  | yes _ _ _ ih => exact fun hΦ _ hb => ih hΦ (hb _ List.mem_cons_self)
-  | no _ _ _ ih => exact fun hΦ hd hb => ih hΦ hd fun b m => hb b (List.mem_cons_of_mem _ m)
-  | refused _ _ => exact fun _ _ _ => good_veto
+  case ended =>
+    intros
+    trivial
+  case absorbs =>
+    intros
+    trivial
+  case passes =>
+    intros
+    trivial
+  case without =>
+    intros
+    trivial
+  case otherwise =>
+    intros
+    rename_i ih
+    exact fun hΦ hd _ => ih hΦ hd
+  case yes =>
+    intros
+    rename_i ih
+    exact fun hΦ _ hb => ih hΦ (hb _ List.mem_cons_self)
+  case no =>
+    intros
+    rename_i ih
+    exact fun hΦ hd hb => ih hΦ hd fun b m => hb b (List.mem_cons_of_mem _ m)
+  case stops =>
+    intros
+    rename_i hn _
+    exact fun _ _ _ => good_without hn
 
 /-! ## Sites of what is within the limits -/
 
@@ -2127,15 +2484,14 @@ inductive GoodSite : Site → Prop
 theorem literals_parameter {x : Nat} : Literals (.parameter x) :=
   literals_path (π := ⟨.parameter x, []⟩) rfl
 
-theorem good_site_value (hL : Limited P σ) {s : Site} {a : Analysis} (hs : GoodSite s)
-    (h : Derives P σ s a) : GoodOutcome a.outcome := by
+theorem good_site_value (hL : Limited P σ) {s : Site} {o : Outcome} (hs : GoodSite s)
+    (h : Derives P σ s o) : GoodOutcome o := by
   cases hs with
   | term hΦ ht => exact good hL h.evaluates hΦ ht
   | parameter hi => exact good hL (h.meets (Instance.frame _) rfl) (good_frame hi) literals_parameter
   | @«given» i x hi =>
     cases h with
     | mk hr hd =>
-      have hm : AllMeet P σ _ := fun r hr => (hd r hr).meets
       cases hr with
       | «given» hD hp hr =>
         cases hr with
@@ -2143,19 +2499,26 @@ theorem good_site_value (hL : Limited P σ) {s : Site} {a : Analysis} (hs : Good
           intro v e
           exact hL.given _ _ _ _ none _ v hg (fun i h => by cases h) rfl
             (ho.trans (congrArg some e))
-        | measures hg hm' _ hr =>
-          rcases hr.cases hm with ⟨w, b, rs', ho, hs, hm, e⟩ | ⟨r, ho, e⟩
-          · intro v hv
-            obtain ⟨scale, hv⟩ := scaled_value ((e.symm.trans hv) ▸ hs.scaled hm)
-            refine hL.given _ _ _ _ _ _ v hg ?_ rfl hv
-            rintro w' rfl
-            rcases owns_evaluates ho with ⟨-, e'⟩ | ⟨e', j, rfl, e2, he⟩
-            · cases e'
-            · cases e2
+        | measures hg _ hm hr =>
+          cases hr with
+          | nobody _ hs =>
+            rintro v rfl
+            obtain ⟨scale, hv⟩ := sized_value hs
+            exact hL.given _ _ _ _ _ _ v hg (fun i e => by cases e) rfl hv
+          | somebody e' hh =>
+            cases hh with
+            | value hr =>
+              obtain ⟨w, rfl, hs⟩ := hr
+              rintro v rfl
+              obtain ⟨scale, hv⟩ := sized_value hs
+              refine hL.given _ _ _ _ _ _ v hg ?_ rfl hv
+              rintro w' e
+              cases e
+              have he := (hd _ List.mem_cons_self).evaluates
               refine good_instance (good hL he (good_frame hi) ?_ _ rfl)
-              exact hL.owner _ _ _ _ e' hD (List.mem_of_getElem? hp) hm'
-          · rw [e]
-            exact good_veto
+              exact hL.owner _ _ _ _ _ hD (List.mem_of_getElem? hp) (e' ▸ hm)
+            | without hn => exact good_without hn
+        | invalid => exact good_waits
         | rows =>
           intro v e
           cases e
@@ -2166,7 +2529,7 @@ theorem good_site_value (hL : Limited P σ) {s : Site} {a : Analysis} (hs : Good
           intro v e
           cases e
           exact .list fun ℓ hℓ => by cases hℓ
-        | nothing => exact good_veto
+        | nothing => exact good_waits
 
 theorem good_thunk_site {Φ : Frame} {t : Term} (h : GoodThunk (.term Φ t)) :
     GoodSite (.term Φ t) := by
@@ -2195,14 +2558,14 @@ theorem good_bodies {Φ : Frame} {b : Term} {ls : List Thunk} (hΦ : GoodFrame �
   obtain ⟨ℓ, hℓ, rfl⟩ := List.mem_map.mp h
   exact .term (good_extend hΦ (hl ℓ hℓ)) hb
 
-theorem good_forced {ℓ : Thunk} {a : Analysis} {rs : List Read} (h : Forced ℓ a rs)
+theorem good_forced {ℓ : Thunk} {o : Outcome} {rs : List Read} (h : Forced ℓ o rs)
     (hℓ : GoodThunk ℓ) : AllSites GoodSite rs := by
   cases h with
   | ready => exact allSites_nil
   | term => exact allSites_one (good_thunk_site hℓ)
 
 theorem good_sized (hL : Limited P σ) {F : Nat} {us : List Nat} {f : (Nat → ℚ) → Option Outcome}
-    {w : Option Instance} {a : Analysis} {rs : List Read} (h : Sized P F us f w a rs)
+    {w : Option Instance} {o : Outcome} {rs : List Read} (h : Sized P F us f w o rs)
     (hw : ∀ i, w = some i → GoodInstance i) : AllSites GoodSite rs := by
   cases h with
   | literals => exact allSites_nil
@@ -2218,22 +2581,22 @@ theorem good_sized (hL : Limited P σ) {F : Nat} {us : List Nat} {f : (Nat → �
     · cases hx
 
 theorem good_owned (hL : Limited P σ) {Φ : Frame} {ω : Option Term}
-    {rest : Option Instance → Analysis → List Read → Prop} {a : Analysis} {rs : List Read}
-    (h : Owned Φ ω rest a rs) (hd : AllDerived P σ rs) (hΦ : GoodFrame Φ)
+    {rest : Option Instance → Outcome → List Read → Prop} {o : Outcome} {rs : List Read}
+    (h : Owned Φ ω rest o rs) (hd : AllDerived P σ rs) (hΦ : GoodFrame Φ)
     (hω : ∀ e, ω = some e → Literals e)
-    (hr : ∀ w b rs, (∀ i, w = some i → GoodInstance i) → rest w b rs → AllDerived P σ rs →
+    (hr : ∀ w rs, (∀ i, w = some i → GoodInstance i) → rest w o rs → AllDerived P σ rs →
       AllSites GoodSite rs) : AllSites GoodSite rs := by
   cases h with
-  | nobody _ h => exact hr _ _ _ (fun i e => by cases e) h hd
+  | nobody _ h => exact hr _ _ (fun i e => by cases e) h hd
   | somebody e h =>
     refine headed_sites h hd (.term hΦ (hω _ e)) ?_
-    rintro a b v rs hD he ⟨w, rfl, h⟩ hd
-    have hw := good_instance (good hL hD.evaluates hΦ (hω _ e) _ he)
-    exact hr _ _ _ (fun i e => by cases e; exact hw) h hd
+    rintro v rs hD ⟨w, rfl, h⟩ hd
+    have hw := good_instance (good hL hD.evaluates hΦ (hω _ e) _ rfl)
+    exact hr _ _ (fun i e => by cases e; exact hw) h hd
 
 theorem good_gives (hL : Limited P σ) {i : Instance} {D : Definition} {x : Nat} {p : Parameter}
-    {f : Nat → Reason} {a : Analysis} {rs : List Read} (hi : GoodInstance i)
-    (hD : P.definitionOf i = some D) (hp : p ∈ D.parameters) (h : Gives' σ i x p f a rs) :
+    {f : Nat → Outcome} {o : Outcome} {rs : List Read} (hi : GoodInstance i)
+    (hD : P.definitionOf i = some D) (hp : p ∈ D.parameters) (h : Gives' σ i x p f o rs) :
     AllSites GoodSite rs := by
   cases h with
   | argument ha =>
@@ -2244,35 +2607,25 @@ theorem good_gives (hL : Limited P σ) {i : Instance} {D : Definition} {x : Nat}
   | nothing => exact allSites_one (.given hi)
 
 theorem good_refined (hL : Limited P σ) {i : Instance} {D : Definition} {p : Parameter} {v : Value}
-    {f : Nat → Reason} {a : Analysis} {rs : List Read} (hi : GoodInstance i)
+    {f : Nat → Outcome} {o : Outcome} {rs : List Read} (hi : GoodInstance i)
     (hD : P.definitionOf i = some D) (hp : p ∈ D.parameters) (hv : Good v)
-    (h : Refined i f p.predicates v a rs) : AllSites GoodSite rs := by
+    (h : Refined i f p.predicates v o rs) : AllSites GoodSite rs := by
   cases h with
-  | mk h =>
-    obtain ⟨ks, hl, hc, hs⟩ := h
-    cases hs with
-    | mk hw _ =>
-      intro r hr
-      obtain ⟨n, hn⟩ := List.mem_iff_getElem?.mp hr
-      have hlt : n < ks.length := by rw [hl]; exact (List.getElem?_eq_some_iff.mp hn).1
-      obtain ⟨c, r', hcn, hrn, hsite, hr', -⟩ :=
-        refined_at hl hc hw n _ (List.getElem?_eq_getElem hlt)
-      cases hn.symm.trans hrn
-      rw [hr']
-      simp only [hsite]
-      refine .term (.mk hi fun ℓ hℓ => ?_) (hL.condition _ D p c hD hp (List.mem_of_getElem? hcn))
-      rw [List.mem_singleton.mp hℓ]
-      exact .ready hv
+  | mk h _ =>
+    refine checked_sites h fun c hc => ?_
+    refine .term (.mk hi fun ℓ hℓ => ?_) (hL.condition _ D p c hD hp hc)
+    rw [List.mem_singleton.mp hℓ]
+    exact .ready hv
 
-theorem good_each {Φ : Frame} {b : Term} {ls : List Thunk} {op : ListOperator} {a : Analysis}
-    {rs : List Read} (h : Each' P Φ b ls op a rs) (hΦ : GoodFrame Φ) (hb : Literals b)
+theorem good_each {Φ : Frame} {b : Term} {ls : List Thunk} {op : ListOperator} {o : Outcome}
+    {rs : List Read} (h : Each' P Φ b ls op o rs) (hΦ : GoodFrame Φ) (hb : Literals b)
     (hl : ∀ ℓ ∈ ls, GoodThunk ℓ) : AllSites GoodSite rs := by
   cases h with
   | map => exact allSites_nil
   | collect _ h => exact strictly_sites h (good_bodies hΦ hb hl)
   | find h =>
     refine chosen_sites h ?_ ?_
-    · rintro w a rs ⟨-, rfl⟩
+    · rintro o rs ⟨-, rfl⟩
       exact allSites_nil
     · intro c hc
       obtain ⟨ℓ, hℓ, rfl⟩ := List.mem_map.mp hc
@@ -2289,8 +2642,8 @@ theorem good_instance_of {i : Instance} {x : Nat} {s : Site} (h : GoodSite s)
   rcases e with rfl | rfl <;> (cases h; assumption)
 
 /-- Every site that a site reads is of what is within the limits, as it is. -/
-theorem good_reads (hL : Limited P σ) {s : Site} {a : Analysis} {rs : List Read} (hs : GoodSite s)
-    (h : Rule P σ s a rs) (hd : AllDerived P σ rs) : AllSites GoodSite rs := by
+theorem good_reads (hL : Limited P σ) {s : Site} {o : Outcome} {rs : List Read} (hs : GoodSite s)
+    (h : Rule P σ s o rs) (hd : AllDerived P σ rs) : AllSites GoodSite rs := by
   cases h with
   | boolean => exact allSites_nil
   | number => exact allSites_nil
@@ -2302,8 +2655,7 @@ theorem good_reads (hL : Limited P σ) {s : Site} {a : Analysis} {rs : List Read
   | self => exact allSites_nil
   | apply => exact allSites_nil
   | list => exact allSites_nil
-  | user => exact allSites_nil
-  | computation => exact allSites_nil
+  | veto => exact allSites_nil
   | binder hk h => exact good_forced h (good_bound (good_frame_of hs).1 hk)
   | read hi => exact allSites_one (.parameter (good_inst (good_frame_of hs).1 hi))
   | result hi hD hq =>
@@ -2315,19 +2667,19 @@ theorem good_reads (hL : Limited P σ) {s : Site} {a : Analysis} {rs : List Read
   | rootBinding _ ht => exact allSites_one (.term .root (hL.root _ (List.mem_of_getElem? ht)))
   | parameter hD hp h _ =>
     exact good_gives hL (good_instance_of hs (.inl rfl)) hD (List.mem_of_getElem? hp) h
-  | @refined _ _ _ _ _ _ _ v _ _ hD hp h e _ hr =>
+  | @refined _ _ _ _ _ v _ _ _ hD hp h _ hr =>
     have hi := good_instance_of hs (.inl rfl)
     have hp' := List.mem_of_getElem? hp
     have hm : AllMeet P σ _ := fun r hr => (hd r hr).meets
     have hv : Good v := by
       have hg := h.gives hD hp hm.left
-      rw [e] at hg
       cases hg with
       | argument ha he =>
         obtain ⟨h1, h2⟩ := good_argument hi ha
         exact good hL he h1 h2 _ rfl
       | request _ hg _ _ ho => exact hL.given _ _ _ _ none _ _ hg (fun i h => by cases h) rfl ho
-      | measures _ hg hm' ho hs =>
+      | noMeasures _ _ _ _ ho => exact absurd rfl (owns_without ho _)
+      | measures _ hg _ hm' ho hs =>
         obtain ⟨scale, hv⟩ := scaled_value hs
         refine hL.given _ _ _ _ _ _ _ hg ?_ rfl hv
         rintro w' rfl
@@ -2352,16 +2704,17 @@ theorem good_reads (hL : Limited P σ) {s : Site} {a : Analysis} {rs : List Read
     | rows => exact allSites_nil
     | noElements => exact allSites_nil
     | nothing => exact allSites_nil
-    | measures _ hm _ h =>
-      refine good_owned hL h hd (good_frame hi) ?_ fun w b rs hw hs _ => good_sized hL hs hw
+    | invalid => exact allSites_nil
+    | measures _ _ hm h =>
+      refine good_owned hL h hd (good_frame hi) ?_ fun w rs hw hs _ => good_sized hL hs hw
       rintro e rfl
       exact hL.owner _ _ _ _ e hD (List.mem_of_getElem? hp) hm
   | project h =>
     obtain ⟨hΦ, ht⟩ := good_frame_of hs
     have he := literals_part ht (List.mem_singleton_self _)
     refine headed_sites h hd (.term hΦ he) ?_
-    rintro a b v rs hD e ⟨i, s, rfl, hs, rfl⟩ _
-    have hi := good_instance (good hL hD.evaluates hΦ he _ e)
+    rintro v rs hD ⟨i, s, rfl, hs, rfl⟩ _
+    have hi := good_instance (good hL hD.evaluates hΦ he _ rfl)
     refine allSites_one ?_
     unfold Program.fieldSite at hs
     simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at hs
@@ -2380,7 +2733,7 @@ theorem good_reads (hL : Limited P σ) {s : Site} {a : Analysis} {rs : List Read
   | choose h =>
     obtain ⟨hΦ, ht⟩ := good_frame_of hs
     refine chosen_sites h ?_ ?_
-    · intro w a rs h
+    · intro o rs h
       cases h
       exact allSites_one (.term hΦ (literals_part ht (by simp [Term.parts])))
     · intro c m
@@ -2395,15 +2748,15 @@ theorem good_reads (hL : Limited P σ) {s : Site} {a : Analysis} {rs : List Read
     obtain ⟨hΦ, ht⟩ := good_frame_of hs
     have he : Literals e := literals_part ht (by simp [Term.parts])
     refine headed_sites h hd (.term hΦ he) ?_
-    rintro a b' v rs hD ev ⟨ls, rfl, h⟩ _
+    rintro v rs hD ⟨ls, rfl, h⟩ _
     exact good_each h hΦ (literals_part ht (by simp [Term.parts]))
-      (good_list (good hL hD.evaluates hΦ he _ ev))
+      (good_list (good hL hD.evaluates hΦ he _ rfl))
   | @«end» Φ last e _ _ h =>
     obtain ⟨hΦ, ht⟩ := good_frame_of hs
     have he : Literals e := literals_part ht (by simp [Term.parts])
     refine headed_sites h hd (.term hΦ he) ?_
-    rintro a b' v rs hD ev ⟨ls, rfl, h⟩ _
-    have hl := good_list (good hL hD.evaluates hΦ he _ ev)
+    rintro v rs hD ⟨ls, rfl, h⟩ _
+    have hl := good_list (good hL hD.evaluates hΦ he _ rfl)
     split at h
     · rename_i ℓ hℓ
       refine good_forced h (hl ℓ ?_)
@@ -2414,22 +2767,22 @@ theorem good_reads (hL : Limited P σ) {s : Site} {a : Analysis} {rs : List Read
       exact allSites_nil
   | quantity h =>
     obtain ⟨hΦ, ht⟩ := good_frame_of hs
-    refine good_owned hL h hd hΦ ?_ fun w b rs hw hs _ => good_sized hL hs hw
+    refine good_owned hL h hd hΦ ?_ fun w rs hw hs _ => good_sized hL hs hw
     rintro e rfl
     exact literals_part ht (by simp [Term.parts])
   | @magnitude Φ e F u _ _ h =>
     obtain ⟨hΦ, ht⟩ := good_frame_of hs
     have he : Literals e := literals_part ht (by simp [Term.parts])
     refine headed_sites h hd (.term hΦ he) ?_
-    rintro a b' v rs hD ev ⟨q, F', w, rfl, h⟩ _
+    rintro v rs hD ⟨q, F', w, rfl, h⟩ _
     refine good_sized hL h ?_
-    cases good hL hD.evaluates hΦ he _ ev with | measure _ hw => exact hw
+    cases good hL hD.evaluates hΦ he _ rfl with | measure _ hw => exact hw
   | keep h =>
     obtain ⟨hΦ, ht⟩ := good_frame_of hs
     exact strictly_sites h (good_parts hΦ ht fun _ h => h)
   | fresh h =>
     obtain ⟨hΦ, ht⟩ := good_frame_of hs
-    refine good_owned hL h hd hΦ ?_ fun w b rs _ h _ => ?_
+    refine good_owned hL h hd hΦ ?_ fun w rs _ h _ => ?_
     · rintro e rfl
       exact literals_part ht (by simp [Term.parts])
     · exact strictly_sites h (good_parts hΦ ht fun _ h => List.mem_append_right _ h)
@@ -2437,14 +2790,14 @@ theorem good_reads (hL : Limited P σ) {s : Site} {a : Analysis} {rs : List Read
     obtain ⟨hΦ, ht⟩ := good_frame_of hs
     have he : Literals e := literals_part ht (by simp [Term.parts])
     refine headed_sites h hd (.term hΦ he) ?_
-    rintro a b' v rs hD ev ⟨ls, rfl, h⟩ hd'
-    have hl := good_list (good hL hD.evaluates hΦ he _ ev)
-    refine good_owned hL h hd' hΦ ?_ fun w b rs _ h _ => ?_
+    rintro v rs hD ⟨ls, rfl, h⟩ hd'
+    have hl := good_list (good hL hD.evaluates hΦ he _ rfl)
+    refine good_owned hL h hd' hΦ ?_ fun w rs _ h _ => ?_
     · rintro e rfl
       exact literals_part ht (by simp [Term.parts])
     · exact strictly_sites h (good_bodies hΦ (literals_part ht (by simp [Term.parts])) hl)
 
-theorem good_analyzed (hL : Limited P σ) {s t : Site} (h : Analyzed P σ s t) :
+theorem good_demanded (hL : Limited P σ) {s t : Site} (h : Demanded P σ s t) :
     GoodSite s → GoodSite t := by
   induction h with
   | self => exact id
@@ -2453,7 +2806,7 @@ theorem good_analyzed (hL : Limited P σ) {s t : Site} (h : Analyzed P σ s t) :
 theorem good_swept (hL : Limited P σ) {s : Site} (h : Swept P σ s) : GoodSite s := by
   induction h with
   | root hD hq => exact .term (good_frame .root) (hL.body _ _ _ hD hq)
-  | holds _ hD e hh ih => exact good_holds hL hh (good_site_value hL ih hD _ e)
+  | holds _ hD hh ih => exact good_holds hL hh (good_site_value hL ih hD _ rfl)
 
 theorem good_yields (hL : Limited P σ) {v u : Value} (h : Yields P σ v u) (hv : Good v) :
     u.Within := by
@@ -2475,7 +2828,7 @@ open MeaningTypes in
 /-- The outcome of a parameter has its declared type, and so has that of its request value. -/
 theorem parameter_soundness {P : Program} {S : Signature} {σ : Request} :
     ParameterSoundness P S σ := by
-  rintro hP hσ i x s a (rfl | rfl) hs h
+  rintro hP hσ i x s o (rfl | rfl) hs h
   · exact parameter_outcome hP hσ hs h
   · exact given_outcome hP hσ hs h
 
@@ -2483,15 +2836,15 @@ open MeaningTypes in
 /-- Every site that an evaluation reaches is typed. -/
 theorem reached_typed {P : Program} {S : Signature} {σ : Request} : ReachedTyped P S σ := by
   rintro hP hσ s ⟨t, ht, h⟩
-  exact analyzed_typed hP hσ h (swept_typed hP hσ ht)
+  exact demanded_typed hP hσ h (swept_typed hP hσ ht)
 
 open MeaningTypes in
 /-- Every value of a site that an evaluation reaches, and every value of an element of a list, is
 within the limits. -/
 theorem values_within {P : Program} {S : Signature} {σ : Request} : ValuesWithin P S σ := by
-  intro hP hσ s a v u hs ha hv hu
+  intro hP hσ s v u hs hv hu
   obtain ⟨t, ht, hts⟩ := hs
   have hL := limited hP hσ
-  exact good_yields hL hu (good_site_value hL (good_analyzed hL hts (good_swept hL ht)) ha v hv)
+  exact good_yields hL hu (good_site_value hL (good_demanded hL hts (good_swept hL ht)) hv v rfl)
 
 end Lemma.Meaning

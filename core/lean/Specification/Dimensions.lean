@@ -28,8 +28,8 @@ def TakesOneFamily : Term → Prop
 
 /-- The measure values that the rule of an entry reads are of the family. -/
 def ReadsFamily (answer : Answer) (e : Entry) (F : Usize) : Prop :=
-  ∀ r ∈ e.reads.val, ∀ x v, answer.entries.val[r.entry.val]? = some x →
-    out x.analysis.outcome = .value v → ∀ G, HasFamily v G → G = F
+  ∀ r ∈ e.reads.val, ∀ x v, answer.entries.val[r.val]? = some x →
+    out x.outcome = .value v → ∀ G, HasFamily v G → G = F
 
 /-- The value is the other, or a ready element of it. -/
 def IsOrHolds (v w : Val) : Prop := w = v ∨ ∃ es, v = .list es ∧ Thunk.ready w ∈ es

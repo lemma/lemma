@@ -1,19 +1,12 @@
 //! Frames, entries and answers (`CORE.md` 7.1).
 
-use crate::evaluation::values::{Analysis, Place, Value};
+use crate::evaluation::values::{Outcome, Place, Value};
 
-/// A read of an entry (7.1): the entry it read, and whether evaluation demanded it (10.1).
-#[derive(Clone, Copy)]
-pub struct Read {
-    pub entry: usize,
-    pub demanded: bool,
-}
-
-/// An entry of an answer (7.1).
+/// An entry of an answer (7.1): a place, what it has, and the entries it read, in order.
 pub struct Entry {
     pub place: Place,
-    pub analysis: Analysis,
-    pub reads: Vec<Read>,
+    pub outcome: Outcome,
+    pub reads: Vec<usize>,
 }
 
 /// What an implicit parameter is bound to (7.1).

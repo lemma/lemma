@@ -45,8 +45,8 @@ theorem raw_owned (h : AnswerOf p limits request answer)
     (hf : answer.frames.val[place.frame.val]? = some f)
     (hs : scopeAt p f = some (.Definition d)) (hd : p.definitions.val[d.val]? = some definition)
     (hx : definition.parameters.val[x.val]? = some parameter) {s : Place}
-    (hraw : ∀ α, (Specification.raw p request α f parameter place x).reads = [(s, true)])
-    (hv : (analysisAt answer.entries.val s).outcome = .value v) (hown : PlaceOwned p answer s v)
+    (hraw : ∀ α, (Specification.raw p request α f parameter place x).reads = [s])
+    (hv : analysisAt answer.entries.val s = .value v) (hown : PlaceOwned p answer s v)
     (ho : originOf parameter.declared.base = some (.By path)) :
     AllOwned p answer place.frame path v := by
   obtain ⟨-, -, hty, -⟩ := premises_definition hp hd
@@ -60,7 +60,7 @@ theorem raw_owned (h : AnswerOf p limits request answer)
     cases hg : provided request f x with
     | some g =>
       rw [hg] at hraw
-      simp only [List.cons.injEq, Prod.mk.injEq, and_true] at hraw
+      simp only [List.cons.injEq, and_true] at hraw
       subst hraw
       exact hown.fits hgiven ho
     | none =>
@@ -69,17 +69,17 @@ theorem raw_owned (h : AnswerOf p limits request answer)
       cases hdef : parameter.default with
       | none =>
         rw [hdef] at hraw
-        simp only [List.cons.injEq, Prod.mk.injEq, and_true] at hraw
+        simp only [List.cons.injEq, and_true] at hraw
         subst hraw
         exact hown.fits hgiven ho
       | some t =>
         rw [hdef] at hraw
-        simp only [List.cons.injEq, Prod.mk.injEq, and_true] at hraw
+        simp only [List.cons.injEq, and_true] at hraw
         subst hraw
         exact hown.fits (hdefault t hdef) ho
   | some a =>
     rw [harg] at hraw
-    simp only [List.cons.injEq, Prod.mk.injEq, and_true] at hraw
+    simp only [List.cons.injEq, and_true] at hraw
     subst hraw
     obtain ⟨w, outer, -, horig, -⟩ := h.good.instance_held hp hf (.inl hs)
     unfold argumentPlace at harg
@@ -102,7 +102,7 @@ theorem raw_owned (h : AnswerOf p limits request answer)
         obtain ⟨parameter', hx', -, hcase⟩ := hargs arg (List.mem_of_find?_eq_some hfind)
         rw [hparam] at hx'
         obtain rfl := Option.some.inj (hx'.symm.trans hx)
-        rcases hcase with ⟨ht, hl | hfree⟩ | ⟨n, k, m, hn', hveto⟩
+        rcases hcase with ⟨ht, hl | hfree⟩ | ⟨n, m, hn', hveto⟩
         · rw [hl] at hplace
           simp only [ite_true] at hplace
           subst hplace
@@ -117,7 +117,7 @@ theorem raw_owned (h : AnswerOf p limits request answer)
           have hre := Explanation.analysisAt_entry h.isAnswer.once he
           rw [hep] at hre
           rw [hre, hrule.1] at hv
-          cases k <;> simp [veto, fixed] at hv
+          cases hv
     · cases harg
 
 /-- 7.8: a parameter. -/
@@ -125,11 +125,11 @@ theorem parameter_owned (h : AnswerOf p limits request answer)
     (hp : Premises p) {place : Place} {f : Frame} {node : Node} {x : Usize}
     (hn : p.terms.val[place.term.val]? = some node)
     (hf : answer.frames.val[place.frame.val]? = some f) (hs : f.scope = node.scope)
-    (ht : node.term = .Parameter x) (hty : Typed p node) {a : Reading}
-    {reads : List (Place × Bool)}
+    (ht : node.term = .Parameter x) (hty : Typed p node) {a : Out}
+    {reads : List Place}
     (hr : Rule p request answer.frames.val (analysisAt answer.entries.val) place a reads node.term)
     (hreads : ReadsOwned p answer (analysisAt answer.entries.val) reads)
-    (hv : a.outcome = .value v) (ho : originOf node.ty.base = some (.By path)) :
+    (hv : a = .value v) (ho : originOf node.ty.base = some (.By path)) :
     AllOwned p answer place.frame path v := by
   rw [ht] at hr
   simp only [Typed, ht] at hty
@@ -144,11 +144,11 @@ theorem parameter_owned (h : AnswerOf p limits request answer)
   obtain rfl := Option.some.inj ((scopeParameter_definition hdd hpar).symm.trans hx)
   obtain ⟨b, hb, hbf⟩ := origin_fits hsub.2 ho
   obtain ⟨s, hsr⟩ := raw_place p request f' parameter' place x
-  have key : (analysisAt answer.entries.val s).outcome = .value v ∧ (s, true) ∈ reads := by
+  have key : analysisAt answer.entries.val s = .value v ∧ s ∈ reads := by
     rcases hr with ⟨-, ha, hre⟩ | ⟨v₀, k, hv₀, -, -, ha, hre⟩
     · rw [ha, (hsr _).1] at hv
       exact ⟨hv, by rw [hre, (hsr _).2]; simp⟩
-    · rw [ha, Explanation.dependent_outcome] at hv
+    · rw [ha] at hv
       obtain rfl := strict_const hv
       rw [(hsr _).1] at hv₀
       exact ⟨hv₀, by rw [hre, (hsr _).2]; simp⟩
@@ -192,9 +192,11 @@ theorem givenItem_owner {x : Reader} {i : GivenItem} (h : givenItem x i = .value
     simp only [givenItem] at h
     cases ha : givenEnd x a with
     | veto r => rw [ha] at h; simp [rangeOut] at h
+    | waits N => rw [ha] at h; simp [rangeOut] at h
     | value va =>
       cases hb : givenEnd x b with
       | veto r => rw [ha, hb] at h; simp [rangeOut] at h
+      | waits N => rw [ha, hb] at h; simp [rangeOut] at h
       | value vb =>
         rw [ha, hb] at h
         simp only [rangeOut, applyDates_range, Option.getD_some] at h
@@ -226,9 +228,11 @@ theorem givenOut_owned {x : Reader} {g : Given} (h : givenOut x g = .value v) {�
         simp only [givenItem] at hi
         cases ha : givenEnd x a with
         | veto r => rw [ha] at hi; simp [rangeOut] at hi
+        | waits N => rw [ha] at hi; simp [rangeOut] at hi
         | value va =>
           cases hb : givenEnd x b with
           | veto r => rw [ha, hb] at hi; simp [rangeOut] at hi
+          | waits N => rw [ha, hb] at hi; simp [rangeOut] at hi
           | value vb =>
             rw [ha, hb] at hi
             simp only [rangeOut, applyDates_range, Option.getD_some] at hi
@@ -242,6 +246,7 @@ theorem givenOut_owned {x : Reader} {g : Given} (h : givenOut x g = .value v) {�
     obtain ⟨i, -, hi⟩ := List.mem_map.mp hu
     exact owns (givenItem_owner hi)
   | Rows rows => simp [givenOut] at h
+  | Invalid n => simp [givenOut] at h
 
 /-- A term that spells the path of an owner, and is an instance. -/
 theorem owner_path (h : AnswerOf p limits request answer) {φ e w : Usize}
@@ -253,7 +258,7 @@ theorem owner_path (h : AnswerOf p limits request answer) {φ e w : Usize}
 /-- A head that is no instance has no value that an owner is needed for. -/
 theorem no_instance (h : AnswerOf p limits request answer) {φ e : Usize}
     (hs : OwnerSpells p e path) (hn : instanceOf (analysisAt answer.entries.val ⟨φ, e⟩) = none) :
-    (analysisAt answer.entries.val ⟨φ, e⟩).outcome ≠ .value v := by
+    analysisAt answer.entries.val ⟨φ, e⟩ ≠ .value v := by
   intro hv
   obtain ⟨⟨node, hnode, hl, hb⟩, -⟩ := hs
   obtain ⟨key, w, rfl, hw⟩ := h.value_typed hv hnode
@@ -273,9 +278,9 @@ theorem given_owned (h : AnswerOf p limits request answer)
     (hp : Premises p) {place : Place} {f : Frame} {node : Node} {x : Usize}
     (hn : p.terms.val[place.term.val]? = some node)
     (hf : answer.frames.val[place.frame.val]? = some f) (hs : f.scope = node.scope)
-    (ht : node.term = .Given x) (hty : Typed p node) {a : Reading} {reads : List (Place × Bool)}
+    (ht : node.term = .Given x) (hty : Typed p node) {a : Out} {reads : List Place}
     (hr : Rule p request answer.frames.val (analysisAt answer.entries.val) place a reads node.term)
-    (hv : a.outcome = .value v) (ho : originOf node.ty.base = some (.By path)) :
+    (hv : a = .value v) (ho : originOf node.ty.base = some (.By path)) :
     AllOwned p answer place.frame path v := by
   rw [ht] at hr
   simp only [Typed, ht] at hty
@@ -308,7 +313,7 @@ theorem given_owned (h : AnswerOf p limits request answer)
     · rename_i w hw
       obtain ⟨d', -, hg⟩ := hg
       simp only [headed, Prod.mk.injEq] at hg
-      rw [hg.1, Explanation.dependent_outcome] at hv
+      rw [hg.1] at hv
       obtain ⟨scale, hscale⟩ := scaled_value hv
       exact givenOut_owned hscale rfl (owner_path h hspell hw)
   split at hr
@@ -321,7 +326,8 @@ theorem given_owned (h : AnswerOf p limits request answer)
     · rename_i hb'; rw [hb'] at hm; cases hm
     · rename_i hb'; rw [hb'] at hm; cases hm
     · cases hrow
-  · rename_i g hg hnr
+  · rw [hr.2] at hv; cases hv
+  · rename_i g hg hnr hni
     rw [hm] at hr
     exact measure g hr
   · obtain ⟨-, hr⟩ := hr
@@ -335,10 +341,10 @@ theorem given_owned (h : AnswerOf p limits request answer)
 
 /-- 7.11: a measure literal. -/
 theorem quantity_owned (h : AnswerOf p limits request answer) {place : Place} {node : Node}
-    {q : Quantity} (ht : node.term = .Quantity q) (hty : Typed p node) {a : Reading}
-    {reads : List (Place × Bool)}
+    {q : Quantity} (ht : node.term = .Quantity q) (hty : Typed p node) {a : Out}
+    {reads : List Place}
     (hr : Rule p request answer.frames.val (analysisAt answer.entries.val) place a reads node.term)
-    (hv : a.outcome = .value v) (ho : originOf node.ty.base = some (.By path)) :
+    (hv : a = .value v) (ho : originOf node.ty.base = some (.By path)) :
     AllOwned p answer place.frame path v := by
   rw [ht] at hr
   simp only [Typed, ht] at hty
@@ -361,7 +367,7 @@ theorem quantity_owned (h : AnswerOf p limits request answer) {place : Place} {n
     · rename_i w hw
       obtain ⟨d, -, hr⟩ := hr
       simp only [headed, Prod.mk.injEq] at hr
-      rw [hr.1, Explanation.dependent_outcome] at hv
+      rw [hr.1] at hv
       obtain ⟨scale, hscale⟩ := scaled_value hv
       obtain ⟨n, rfl⟩ := inUnit_value hscale
       exact .measure (owner_path h hspell hw)
@@ -371,6 +377,7 @@ theorem measured_value {F : Usize} {owner : Option Usize} {o : Out}
   unfold measured at h
   split at h
   · cases h; exact ⟨_, rfl⟩
+  · cases h
   · cases h
   · cases h
 
@@ -385,11 +392,11 @@ theorem forall₂_at {β γ : Type} {R : β → γ → Prop} {l : List β} {l' :
 /-- 7.11: a primitive whose result is a measure. -/
 theorem sized_owned (h : AnswerOf p limits request answer) {place : Place} {node : Node}
     {op : Operator} {es : alloc.vec.Vec Usize} {sizing : Sizing}
-    (ht : node.term = .Sized op es sizing) (hty : Typed p node) {a : Reading}
-    {reads : List (Place × Bool)}
+    (ht : node.term = .Sized op es sizing) (hty : Typed p node) {a : Out}
+    {reads : List Place}
     (hr : Rule p request answer.frames.val (analysisAt answer.entries.val) place a reads node.term)
     (hreads : ReadsOwned p answer (analysisAt answer.entries.val) reads)
-    (hv : a.outcome = .value v) (ho : originOf node.ty.base = some (.By path)) :
+    (hv : a = .value v) (ho : originOf node.ty.base = some (.By path)) :
     AllOwned p answer place.frame path v := by
   rw [ht] at hr
   simp only [Typed, ht] at hty
@@ -441,7 +448,7 @@ theorem sized_owned (h : AnswerOf p limits request answer) {place : Place} {node
         exact absurd hv (no_instance h hspell hnone)
       · rename_i w hw
         simp only [headed, Prod.mk.injEq] at hr
-        rw [hr.1, Explanation.dependent_outcome] at hv
+        rw [hr.1] at hv
         obtain ⟨vs, -, hout, -⟩ := strict_value hv
         obtain ⟨q, rfl⟩ := measured_value hout
         exact .measure (owner_path h hspell hw)

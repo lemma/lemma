@@ -23,6 +23,7 @@ theorem denotes_labels {Φ' Φ : Frame} : ∀ {labels : List Nat} {s t : Term},
     intro j hj
     cases hj with
     | project he hD ht ho => exact .project (h _ he) hD ht ho
+    | noInstance _ hn => exact absurd rfl (hn _)
 
 theorem denotes_root {Φ' Φ : Frame} {π : Path} (h : ∀ i,
     Evaluates P σ Φ' π.root.term (.value (.instance i)) →
@@ -61,7 +62,7 @@ theorem path_spells : ∀ {t : Term} {π : Path}, t.path = some π → t = π.te
     simp [Path.term]
   | .boolean _, _, h | .number _, _, h | .ratio _, _, h | .text _, _, h | .date _ _, _, h
   | .time _ _, _, h | .instant, _, h | .primitive _ _, _, h | .junction _ _, _, h
-  | .choose _ _, _, h | .veto _ _, _, h | .isVeto _, _, h | .apply _ _ _ _, _, h
+  | .choose _ _, _, h | .veto _, _, h | .isVeto _, _, h | .apply _ _ _ _, _, h
   | .implicit _, _, h | .list _, _, h | .each _ _ _, _, h | .end _ _, _, h
   | .quantity _ _ _ _, _, h | .magnitude _ _ _, _, h | .keep _ _ _, _, h | .fresh _ _ _ _, _, h
   | .total _ _ _ _, _, h => by cases h
@@ -535,7 +536,7 @@ theorem occurs_path : ∀ {t : Term} {π : Path}, t.path = some π → ∀ {s : 
   | .boolean _, _, h, _, _ | .number _, _, h, _, _ | .ratio _, _, h, _, _ | .text _, _, h, _, _
   | .date _ _, _, h, _, _ | .time _ _, _, h, _, _ | .instant, _, h, _, _
   | .primitive _ _, _, h, _, _ | .junction _ _, _, h, _, _ | .choose _ _, _, h, _, _
-  | .veto _ _, _, h, _, _ | .isVeto _, _, h, _, _ | .apply _ _ _ _, _, h, _, _
+  | .veto _, _, h, _, _ | .isVeto _, _, h, _, _ | .apply _ _ _ _, _, h, _, _
   | .implicit _, _, h, _, _ | .list _, _, h, _, _ | .each _ _ _, _, h, _, _ | .end _ _, _, h, _, _
   | .quantity _ _ _ _, _, h, _, _ | .magnitude _ _ _, _, h, _, _ | .keep _ _ _, _, h, _, _
   | .fresh _ _ _ _, _, h, _, _ | .total _ _ _ _, _, h, _, _ => by cases h
@@ -547,8 +548,8 @@ theorem native_path {d : Option Nat} {t : Term} {π : Path} (h : t.path = some �
   obtain ⟨π', e⟩ := occurs_path h ho
   cases e
 
-theorem native_veto {d : Option Nat} {kind : VetoKind} {message : Nat} :
-    Native P d (.veto kind message) := by
+theorem native_veto {d : Option Nat} {message : Nat} :
+    Native P d (.veto message) := by
   intro f n as bs ho
   cases ho with | part hs _ => cases hs
 
@@ -1711,6 +1712,17 @@ theorem sizes_none {Φ : Frame} {m : MeasureType} (h : ∀ π ds, m.origin ≠ .
   | one π ds => exact absurd ho (h π ds)
   | several => trivial
 
+theorem rangeOut_value {o o' : Outcome} {v : Value} (h : rangeOut o o' = .value v) :
+    ∃ a b, o = .value a ∧ o' = .value b ∧ ranged a b = .value v := by
+  cases o with
+  | veto m => cases h
+  | waits N => cases h
+  | value a =>
+    cases o' with
+    | value b => exact ⟨a, b, rfl, rfl, h⟩
+    | veto m => cases h
+    | waits N => cases h
+
 /-- A request value that is no list, in a frame of its instance. -/
 theorem given_item {Φ : Frame} {offset : Int} {F : Nat} {w : Option Instance} {scale : Nat → ℚ} :
     ∀ {g : GivenItem} {E : Base} {v : Value}, ItemShape P g E →
@@ -1756,12 +1768,8 @@ theorem given_item {Φ : Frame} {offset : Int} {F : Nat} {w : Option Instance} {
         cases R with
         | scalar => cases e
         | measure => exact e
-      unfold rangeOut at h
-      split at h
-      · rename_i x y hx hy
-        exact ranged_item (iha ha hm' hx) (ihb hb hm' hy) h
-      · cases h
-      · cases h
+      obtain ⟨x, y, hx, hy, h⟩ := rangeOut_value h
+      exact ranged_item (iha ha hm' hx) (ihb hb hm' hy) h
 
 theorem listOf_value : ∀ {os : List Outcome} {v : Value}, listOf os = .value v →
     ∃ vs : List Value, os = vs.map .value ∧ v = .list (vs.map .ready)
@@ -1769,7 +1777,10 @@ theorem listOf_value : ∀ {os : List Outcome} {v : Value}, listOf os = .value v
     unfold listOf at h
     cases h
     exact ⟨[], rfl, rfl⟩
-  | .veto r :: os, v, h => by
+  | .veto m :: os, v, h => by
+    unfold listOf at h
+    cases h
+  | .waits N :: os, v, h => by
     unfold listOf at h
     cases h
   | .value u :: os, v, h => by
@@ -1844,12 +1855,12 @@ theorem argument_typed {i : Instance} {x : Nat} {Φ : Frame} {t : Term} (hi : In
 /-- A typed site of a veto term. -/
 theorem veto_typed {Φ : Frame} {Γ : Scope} {t : Term} (hv : IsVeto t) (h : FrameTyped P S σ Φ Γ) :
     TermTyped P S σ Φ Γ t (.item .boolean) := by
-  obtain ⟨kind, message, rfl⟩ := hv
+  obtain ⟨message, rfl⟩ := hv
   exact ⟨h, .fits (T' := .item .boolean) .veto trivial (fits_refl _) trivial, native_veto⟩
 
 theorem veto_outcome {Φ Φ' : Frame} {t : Term} {o : Outcome} {T : Ty} (hv : IsVeto t)
     (h : Evaluates P σ Φ t o) : OutcomeTyped P S σ Φ' o T := by
-  obtain ⟨kind, message, rfl⟩ := hv
+  obtain ⟨message, rfl⟩ := hv
   intro v e
   subst e
   cases h
@@ -1865,6 +1876,11 @@ theorem gives_argument {i : Instance} {x : Nat} {Φ : Frame} {t : Term} {o : Out
   · exact fun v e => value_moves (ih Γ _ ht v e) hm
   · exact veto_outcome hv he
 
+/-- What is given and is not invalid has the shape of the type of its parameters. -/
+theorem shaped (hσ : RequestTyped P S σ) {k : Key} {g : Given} {T : Ty} (hg : σ k = some g)
+    (hT : Constrains P S k T) (h : g ≠ .invalid) : Shape P g T :=
+  (hσ.shaped k g T hg hT).resolve_left h
+
 theorem gives_request (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {i : Instance}
     {D : Definition} {x : Nat} {p : Parameter} {offset : Int} {g : Given} {o : Outcome}
     (hi : InstanceTyped P S σ i) (hD : P.definitionOf i = some D) (hp : D.parameters[x]? = some p)
@@ -1874,7 +1890,9 @@ theorem gives_request (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {i : I
   intro v e
   subst e
   have hf := ((hP.definitions _ D hD).parameters x p hp).fits
-  refine given_typed (hσ.shaped _ _ _ hg (constrained hi hD hp ha)) (fun m hm' => ?_) h
+  refine given_typed (shaped hσ hg (constrained hi hD hp ha) ?_) (fun m hm' => ?_) h
+  · rintro rfl
+    cases h
   by_cases ho : ∃ π ds, m.origin = .one π ds
   · obtain ⟨π, ds, ho⟩ := ho
     obtain ⟨ω, hω, -⟩ := hf.owned m π ds hm' ho
@@ -1982,7 +2000,11 @@ end
 /-- If an outcome is a value, it is within the limits. -/
 def GoodOutcome (o : Outcome) : Prop := ∀ v, o = .value v → Good v
 
-theorem good_veto {r : Reason} : GoodOutcome (.veto r) := fun _ e => by cases e
+theorem good_veto {m : Cause} : GoodOutcome (.veto m) := fun _ e => by cases e
+
+theorem good_waits {N : Waits} : GoodOutcome (.waits N) := fun _ e => by cases e
+
+theorem good_without {o : Outcome} (h : o.NoValue) : GoodOutcome o := fun v e => absurd e (h v)
 
 theorem good_within : ∀ {v : Value}, Good v → v.Within
   | .boolean _, _ => .boolean

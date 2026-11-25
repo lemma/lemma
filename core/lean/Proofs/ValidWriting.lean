@@ -526,7 +526,7 @@ theorem put_next_after {start : List Node} {scope : Usize} {known : ir.numbering
     exact h.leaf hmax hn hs rfl rfl .ratio
   | Read l => exact h.leaf hmax hn hs rfl rfl .read
   | Binder k => exact h.leaf hmax hn hs rfl rfl .binder
-  | Veto k m => exact h.leaf hmax hn hs rfl rfl .veto
+  | Veto m => exact h.leaf hmax hn hs rfl rfl .veto
   | Own => exact h.leaf hmax hn hs rfl rfl .own
   | Implicit g => exact h.leaf hmax hn hs rfl rfl .implicit
   | Text s =>

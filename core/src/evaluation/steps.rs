@@ -1,18 +1,18 @@
 //! How a rule goes on: what it reads, and what it concludes (`CORE.md` 7, 10.3).
 
-use crate::evaluation::analyses::{analysis, dependent, junction_analysis, strict_all, Strict};
-use crate::evaluation::answer::Read;
+use crate::evaluation::analyses::{junction_of, strict_all, Strict};
 use crate::evaluation::choices::Choosing;
 use crate::evaluation::folds::{product, sum};
 use crate::evaluation::indices;
+use crate::evaluation::key_sets::set_of;
 use crate::evaluation::lists::{kept, sorted};
 use crate::evaluation::measures;
 use crate::evaluation::measures::{
     apply_bases, apply_sized, bases, magnitude_in, sized_outcome, Reader, Scales, Sized,
 };
 use crate::evaluation::request::Given;
-use crate::evaluation::table::{find, with_read, Conclusion, Table};
-use crate::evaluation::values::{Analysis, Element, Item, Outcome, Place, Reason, Value};
+use crate::evaluation::table::{find, Conclusion, Table};
+use crate::evaluation::values::{Element, Item, Outcome, Place, Value};
 use crate::evaluation::walks::{no_operands, walk_operands, Mode, Operands, Walk};
 use crate::ir::program::{
     Amount, Application, Definition, Family, Operator, Parameter, Program, Quantity, Sizing, Term,
@@ -21,6 +21,7 @@ use crate::ir::program::{
 use crate::ir::queries::definition_of;
 use crate::math::rationals::Rational;
 use crate::planning::layout::Layout;
+use crate::vectors::pushed;
 
 /// The predicates of a parameter that are read so far, in their frame (7.8).
 pub struct Refining {
@@ -62,9 +63,9 @@ pub enum Step {
     Elements(usize, Vec<Element>),
 }
 
-pub fn alone(analysis: Analysis) -> Step {
+pub fn alone(outcome: Outcome) -> Step {
     Step::Done(Conclusion {
-        analysis,
+        outcome,
         reads: Vec::new(),
     })
 }
@@ -141,51 +142,35 @@ fn strict_value(strictly: Strictly, values: &[Value]) -> Outcome {
     }
 }
 
-/// 10.2: the outcome and the asked keys of a strict operator.
-fn strict_outcome(
-    hard: Option<Reason>,
-    missing: bool,
-    keys: Vec<Place>,
-    strictly: Strictly,
-    values: &[Value],
-) -> Outcome {
-    match hard {
-        Some(reason) => Outcome::Veto(reason),
-        None => {
-            if missing {
-                Outcome::Veto(Reason::Missing(keys))
-            } else {
-                strict_value(strictly, values)
-            }
-        }
-    }
-}
-
-pub fn strict_asked(definitive: bool, asked: Vec<Place>) -> Vec<Place> {
-    if definitive {
-        Vec::new()
+/// What a strict operator is when no operand is a veto.
+fn strict_unvetoed(s: Strict, strictly: Strictly) -> Outcome {
+    if s.runs.is_empty() {
+        strict_value(strictly, &s.values)
     } else {
-        asked
+        Outcome::Waits(set_of(s.runs))
     }
 }
 
-pub fn strict_analysis(s: Strict, strictly: Strictly) -> Analysis {
-    let outcome = strict_outcome(s.hard, s.missing, s.keys, strictly, &s.values);
-    analysis(outcome, s.open, strict_asked(s.definitive, s.asked))
+/// 7.4, 10.2: the outcome of a strict operator.
+pub fn strict_outcome(s: Strict, strictly: Strictly) -> Outcome {
+    match s.veto {
+        Some(message) => Outcome::Veto(message),
+        None => strict_unvetoed(s, strictly),
+    }
 }
 
 /// What a walk over the operands of a term concludes.
-fn conclude(table: &Table, term: &Term, reads: &[Read]) -> Analysis {
+fn conclude(table: &Table, term: &Term, reads: &[usize]) -> Outcome {
     match term {
-        Term::Primitive(operator, _) => strict_analysis(
+        Term::Primitive(operator, _) => strict_outcome(
             strict_all(&table.entries, reads),
             Strictly::Apply(*operator),
         ),
-        Term::Sized(operator, _, sizing) => strict_analysis(
+        Term::Sized(operator, _, sizing) => strict_outcome(
             strict_all(&table.entries, reads),
             Strictly::Sized(*operator, *sizing, None),
         ),
-        Term::Junction(absorbing, _) => junction_analysis(*absorbing, &table.entries, reads),
+        Term::Junction(absorbing, _) => junction_of(*absorbing, &table.entries, reads),
         _ => panic!("BUG: the term has no walk"),
     }
 }
@@ -204,7 +189,7 @@ pub fn operands(
     match walked.need {
         Some(place) => Step::Need(place, State::Walk(walked.walk)),
         None => Step::Done(Conclusion {
-            analysis: conclude(table, term, &walked.walk.reads),
+            outcome: conclude(table, term, &walked.walk.reads),
             reads: walked.walk.reads,
         }),
     }
@@ -219,13 +204,13 @@ pub fn walk_of(state: State) -> Walk {
     }
 }
 
-/// 10.3: the analysis of another place.
+/// 10.3: what another place has.
 pub fn following(layout: &Layout, table: &Table, place: Place) -> Step {
     match find(layout, table, place) {
         None => Step::Need(place, State::Start),
         Some(entry) => Step::Done(Conclusion {
-            analysis: table.entries[entry].analysis.clone(),
-            reads: with_read(Vec::new(), entry, true),
+            outcome: table.entries[entry].outcome.clone(),
+            reads: pushed(Vec::new(), entry),
         }),
     }
 }
@@ -250,11 +235,8 @@ pub fn project_field(layout: &Layout, table: &Table, operand: usize, place: Plac
     match find(layout, table, place) {
         None => Step::Need(place, State::Start),
         Some(entry) => Step::Done(Conclusion {
-            analysis: dependent(
-                &table.entries[operand].analysis,
-                &table.entries[entry].analysis,
-            ),
-            reads: with_read(with_read(Vec::new(), operand, true), entry, true),
+            outcome: table.entries[entry].outcome.clone(),
+            reads: pushed(pushed(Vec::new(), operand), entry),
         }),
     }
 }
@@ -290,15 +272,11 @@ pub fn read_said(said: Said, units: Units, values: &[Value], sized: Sized) -> Ou
     measures::given(scales(units, values), reader, said.value)
 }
 
-fn append_read(reads: Vec<Read>, more: &[Read], i: usize) -> Vec<Read> {
-    with_read(reads, more[i].entry, more[i].demanded)
-}
-
-pub fn append_reads(reads: Vec<Read>, more: &[Read]) -> Vec<Read> {
+pub fn append_reads(reads: Vec<usize>, more: &[usize]) -> Vec<usize> {
     let mut all = reads;
     let mut i = 0;
     while i < more.len() {
-        all = append_read(all, more, i);
+        all = pushed(all, more[i]);
         i += 1;
     }
     all
@@ -308,19 +286,19 @@ pub fn parameter_of(definitions: &[Definition], d: usize, x: usize) -> &Paramete
     &definitions[d].parameters[x]
 }
 
-/// What a list operator concludes, after its list, from the analysis over the elements.
-pub fn conclude_list(table: &Table, list: usize, rest: &Analysis, reads: &[Read]) -> Step {
+/// What depends on the value of a place that is read first.
+pub fn conclude_headed(head: usize, outcome: Outcome, reads: &[usize]) -> Step {
     Step::Done(Conclusion {
-        analysis: dependent(&table.entries[list].analysis, rest),
-        reads: append_reads(with_read(Vec::new(), list, true), reads),
+        outcome,
+        reads: append_reads(pushed(Vec::new(), head), reads),
     })
 }
 
-/// The analysis of a place that is read first, when it has no value to go on with.
+/// What a place that is read first has, when it has no value to go on with.
 pub fn copied_head(table: &Table, head: usize) -> Step {
     Step::Done(Conclusion {
-        analysis: table.entries[head].analysis.clone(),
-        reads: with_read(Vec::new(), head, true),
+        outcome: table.entries[head].outcome.clone(),
+        reads: pushed(Vec::new(), head),
     })
 }
 
@@ -344,10 +322,9 @@ pub fn walk_headed(
     let walked = walk_operands(layout, table, Mode::Strict, operands, walk);
     match walked.need {
         Some(place) => Step::Need(place, State::Headed(walked.walk)),
-        None => conclude_list(
-            table,
+        None => conclude_headed(
             head,
-            &strict_analysis(strict_all(&table.entries, &walked.walk.reads), strictly),
+            strict_outcome(strict_all(&table.entries, &walked.walk.reads), strictly),
             &walked.walk.reads,
         ),
     }

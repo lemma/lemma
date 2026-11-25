@@ -67,24 +67,21 @@ end
 theorem _root_.Lemma.Specification.SamePlace.symm {pl pl' : Place} (h : SamePlace F F' pl pl') : SamePlace F' F pl' pl :=
   ⟨h.1.symm, h.2.symm⟩
 
-theorem _root_.Lemma.Specification.SameKeys.symm {K K' : Set Place} (h : SameKeys F F' K K') : SameKeys F' F K' K := by
-  refine ⟨fun k hk => ?_, fun k hk => ?_⟩
-  · obtain ⟨k', hk', hs⟩ := h.2 k hk
-    exact ⟨k', hk', hs.symm⟩
-  · obtain ⟨k', hk', hs⟩ := h.1 k hk
-    exact ⟨k', hk', hs.symm⟩
-
-theorem _root_.Lemma.Specification.SameWhy.symm {r r' : Why} (h : SameWhy F F' r r') : SameWhy F' F r' r := by
-  cases h with
-  | missing h => exact .missing h.symm
-  | computation => exact .computation
-  | invalidData h => exact .invalidData h.symm
-  | user => exact .user
+theorem _root_.Lemma.Specification.SameNeeds.symm {N N' : Needs} (h : SameNeeds F F' N N') :
+    SameNeeds F' F N' N := by
+  constructor
+  · intro n hn
+    obtain ⟨n', hn', hs, hl⟩ := h.2 n hn
+    exact ⟨n', hn', hs.symm, hl.symm⟩
+  · intro n hn
+    obtain ⟨n', hn', hs, hl⟩ := h.1 n hn
+    exact ⟨n', hn', hs.symm, hl.symm⟩
 
 theorem _root_.Lemma.Specification.SameOut.symm {o o' : Out} (h : SameOut F F' o o') : SameOut F' F o' o := by
   cases h with
   | value h => exact .value h.symm
-  | veto h => exact .veto h.symm
+  | veto => exact .veto
+  | waits h => exact .waits h.symm
 
 /-! ## Thunks -/
 
@@ -381,8 +378,8 @@ theorem _root_.Lemma.Specification.Good.entry (h : Good p request A) {i : Nat} {
     ∃ e ∈ A.entries.val, e.place = pl ∧ ∃ node caller reads,
       p.terms.val[pl.term.val]? = some node ∧ A.frames.val[pl.frame.val]? = some caller ∧
       caller.scope = node.scope ∧ readPlaces A.entries.val e.reads.val =
-        reads.map (fun r => (some r.1, r.2)) ∧
-      Rule p request A.frames.val (analysisAt A.entries.val) pl (reading e.analysis) reads
+        reads.map some ∧
+      Rule p request A.frames.val (analysisAt A.entries.val) pl (out e.outcome) reads
         node.term := by
   obtain ⟨e, he, rfl⟩ := h.made i f pl hi hm
   obtain ⟨node, caller, hn, hc, hs, reads, hr, hrule⟩ := h.isAnswer.ruled e he
@@ -627,18 +624,9 @@ inductive SameBinding (F F' : List Frame) : Binding → Binding → Prop
   | root : SameBinding F F' .Root .Root
   | place {pl pl'} : SamePlace F F' pl pl' → SameBinding F F' (.Place pl) (.Place pl')
 
-/-- The parts of a frame in two answers: the same one, or one that the first request does not
-have. -/
-def SamePart (φ : Nat → Nat) (request : Request) (part part' : Option Usize) : Prop :=
-  match part with
-  | some n => ∃ m, part' = some m ∧ m.val = φ n.val
-  | none => ∀ m, part' = some m → ∀ n, n < request.parts.val.length → φ n ≠ m.val
-
 /-- What two frames that are the same have the same. -/
-structure SameHeld (p : Program) (request : Request) (φ : Nat → Nat) (F F' : List Frame)
-    (f f' : Frame) : Prop where
+structure SameHeld (p : Program) (F F' : List Frame) (f f' : Frame) : Prop where
   implicits : List.Forall₂ (SameBinding F F') f.implicits.val f'.implicits.val
-  part : SamePart φ request f.part f'.part
   /-- But the frame of the root binding terms has no instance. -/
   instance' : ∀ scope d, scopeAt p f = some scope → definitionOf scope = some d →
     Same F F' f.instance.val f'.instance.val
@@ -675,132 +663,21 @@ theorem same_bind {F F' : List Frame} {providers : List Provider} {k k' : Usize}
 
 section
 
-variable {p : Program} {rows rows' : Nat} {request request' : Request}
-  {owners owners' : List evaluation.intake.Owner} {φ : Nat → Nat}
-
-theorem rowsIn_valueOf (request : Request) (n x : Nat) : rowsIn request n x =
-    match valueOf request n x with
-    | some (.Rows rows) => rows.val
-    | _ => [] := by
-  unfold rowsIn valueOf
-  cases request.parts.val[n]? with
-  | none => rfl
-  | some part =>
-    simp only [Option.bind_eq_bind, Option.bind_some]
-    rcases part.values.val[x]? with _ | (_ | g)
-    · rfl
-    · rfl
-    · cases g <;> rfl
-
-/-- The rows of a request value are rows of the same parameter in a request with more data. -/
-theorem _root_.Lemma.Specification.Extends.row (hx : Extends p owners' φ request request') {n x j : Nat} {c : Usize}
-    (h : refOf request (.row n x j) = some c) :
-    ∃ c', refOf request' (.row (φ n) x j) = some c' ∧ c'.val = φ c.val := by
-  simp only [refOf] at h ⊢
-  rw [rowsIn_valueOf] at h ⊢
-  cases hv : valueOf request n x with
-  | none => rw [hv] at h; simp at h
-  | some g =>
-    rw [hv] at h
-    obtain ⟨g', hg', hs⟩ := hx.value n x g hv
-    rw [hg']
-    cases hs with
-    | item => simp at h
-    | list => simp at h
-    | rows hl hr =>
-      simp only at h ⊢
-      obtain ⟨hlt, -⟩ := List.getElem?_eq_some_iff.mp h
-      have hc := List.getElem?_eq_getElem (hl ▸ hlt)
-      exact ⟨_, hc, hr _ _ _ h hc⟩
-
-/-- A child of a part that the first request does not give one is not a part of the first
-request. -/
-theorem fresh_child (ho' : OwnersOk p rows request' owners')
-    (hx : Extends p owners' φ request request') {m k : Nat} {c : Usize}
-    (hc : childOf request' m k = some c)
-    (hn : ∀ n, n < request.parts.val.length → φ n = m → childOf request n k = none) :
-    ∀ n, n < request.parts.val.length → φ n ≠ c.val := by
-  intro n hlt hnc
-  have hmlt : m < request'.parts.val.length := by
-    unfold childOf at hc
-    cases h : request'.parts.val[m]? with
-    | none => rw [h] at hc; simp at hc
-    | some part => exact (List.getElem?_eq_some_iff.mp h).1
-  obtain ⟨owner, hown⟩ : ∃ owner, owners'[m]? = some owner :=
-    ⟨_, List.getElem?_eq_getElem (ho'.length ▸ hmlt)⟩
-  have h2 := (ho'.ref (.child m k) c owner hc hown).2.1
-  have hn2 : 2 ≤ n := by
-    rcases Nat.lt_or_ge n 2 with h | h
-    · have : n = 0 ∨ n = 1 := by omega
-      rcases this with rfl | rfl
-      · have := hx.root; omega
-      · have := hx.instance'; omega
-    · exact h
-  obtain ⟨u, rfl⟩ : ∃ u : Usize, u.val = n := by
-    have := request.parts.property
-    exact ⟨Usize.ofNatCore n (by scalar_tac), by simp⟩
-  obtain ⟨r, hr⟩ := hx.referred u hn2 hlt
-  cases r with
-  | child n₀ k₀ =>
-    obtain ⟨c', hc', hcv⟩ := hx.child n₀ k₀ u hr
-    obtain rfl : c' = c := UScalar.eq_of_val_eq (by omega)
-    obtain ⟨h1, rfl⟩ := Ref.child.inj (ho'.once (.child (φ n₀) k₀) (.child m k) c' hc' hc)
-    have hlt₀ : n₀ < request.parts.val.length := by
-      simp only [refOf, childOf] at hr
-      cases h : request.parts.val[n₀]? with
-      | none => rw [h] at hr; simp at hr
-      | some part => exact (List.getElem?_eq_some_iff.mp h).1
-    have := hn n₀ hlt₀ h1
-    simp only [refOf] at hr
-    rw [this] at hr
-    simp at hr
-  | row n₀ x j =>
-    obtain ⟨c', hc', hcv⟩ := hx.row hr
-    obtain rfl : c' = c := UScalar.eq_of_val_eq (by omega)
-    cases ho'.once (.row (φ n₀) x j) (.child m k) c' hc' hc
-
-/-- The parts of an application in frames that have the same parts. -/
-theorem SamePart.child (ho' : OwnersOk p rows request' owners')
-    (hx : Extends p owners' φ request request') {part part' : Option Usize} {k : Nat}
-    (h : SamePart φ request part part') :
-    SamePart φ request (part.bind fun n => childOf request n.val k)
-      (part'.bind fun n => childOf request' n.val k) := by
-  cases part with
-  | some n =>
-    obtain ⟨m, rfl, hm⟩ := h
-    simp only [Option.bind_some]
-    cases hc : childOf request n.val k with
-    | some c =>
-      obtain ⟨c', hc', hcv⟩ := hx.child _ _ _ hc
-      exact ⟨c', by rw [hm]; exact hc', hcv⟩
-    | none =>
-      intro c hc'
-      refine fresh_child ho' hx hc' fun n' _ hn' => ?_
-      rw [hm] at hn'
-      rw [hx.injective _ _ hn']
-      exact hc
-  | none =>
-    intro c hc'
-    cases part' with
-    | none => simp at hc'
-    | some m => exact fresh_child ho' hx hc' fun n hn hm => (h m rfl n hn hm).elim
+variable {p : Program} {request request' : Request}
 
 /-- What the instances of frames that are the same receive. -/
-theorem same_originates (hx : Extends p owners' φ request request')
-    (ho' : OwnersOk p rows request' owners') {F F' : List Frame} {d d' : Usize}
+theorem same_originates {F F' : List Frame} {d d' : Usize}
     {origin origin' : Origin} {outer outer' : List Binding} {part part' : Option Usize}
     (h : Originates p request F d origin outer part)
     (h' : Originates p request' F' d' origin' outer' part') (ho : SameOrigin F F' origin origin')
     (callers : ∀ pl pl' c c', originPlace origin = some pl → originPlace origin' = some pl' →
-      F[pl.frame.val]? = some c → F'[pl'.frame.val]? = some c' → SameHeld p request φ F F' c c') :
-    List.Forall₂ (SameBinding F F') outer outer' ∧ SamePart φ request part part' := by
+      F[pl.frame.val]? = some c → F'[pl'.frame.val]? = some c' → SameHeld p F F' c c') :
+    List.Forall₂ (SameBinding F F') outer outer' := by
   cases h with
   | root =>
     cases ho
     cases h'
-    refine ⟨same_root_bindings p, _, rfl, ?_⟩
-    have := hx.instance'
-    simpa using this.symm
+    exact same_root_bindings p
   | application hn ha hc =>
     cases ho with
     | application ht hs =>
@@ -810,39 +687,20 @@ theorem same_originates (hx : Extends p owners' φ request request')
         obtain rfl := Option.some.inj hn
         rw [ha] at ha'
         obtain rfl := Term.Apply.inj ha'
-        have hcc := callers _ _ _ _ rfl rfl hc hc'
-        exact ⟨same_bind hs hcc.implicits, hcc.part.child ho' hx⟩
+        exact same_bind hs (callers _ _ _ _ rfl rfl hc hc').implicits
   | row hn ha hc hcn hr =>
     cases ho with
     | row ht hs =>
       cases h' with
-      | row hn' ha' hc' hcn' hr' =>
-        rw [ht, hn'] at hn
-        obtain rfl := Option.some.inj hn
-        rw [ha] at ha'
-        obtain rfl := Term.Given.inj ha'
-        have hcc := callers _ _ _ _ rfl rfl hc hc'
-        have hpart := hcc.part
-        rw [hcn] at hpart
-        obtain ⟨m, hm, hmv⟩ := hpart
-        rw [hcn'] at hm
-        obtain rfl := Option.some.inj hm
-        obtain ⟨c', hc₂, hcv⟩ := hx.row (n := _) (x := _) (j := _) hr
-        rw [← hmv] at hc₂
-        simp only [refOf] at hc₂
-        rw [hr'] at hc₂
-        obtain rfl := Option.some.inj hc₂
-        exact ⟨hcc.implicits, _, rfl, hcv⟩
+      | row hn' ha' hc' hcn' hr' => exact (callers _ _ _ _ rfl rfl hc hc').implicits
 
 variable {A A' : Answer}
 
-/-- Frames that are the same hold the same: their instance, their implicit parameters, and their
-part. -/
-theorem _root_.Lemma.Specification.Same.holds (hp : Premises p) (ho' : OwnersOk p rows request' owners')
-    (hx : Extends p owners' φ request request') (h : Good p request A) (h' : Good p request' A')
+/-- Frames that are the same hold the same: their instance, and their implicit parameters. -/
+theorem _root_.Lemma.Specification.Same.holds (hp : Premises p) (h : Good p request A) (h' : Good p request' A')
     {i i' : Nat} (hi : Same A.frames.val A'.frames.val i i') {f f' : Frame}
     (hf : A.frames.val[i]? = some f) (hf' : A'.frames.val[i']? = some f') :
-    SameHeld p request φ A.frames.val A'.frames.val f f' := by
+    SameHeld p A.frames.val A'.frames.val f f' := by
   induction i using Nat.strong_induction_on generalizing i' f f' with
   | _ i ih =>
     obtain ⟨hs, ho, -⟩ := hi.elim hf hf'
@@ -850,7 +708,7 @@ theorem _root_.Lemma.Specification.Same.holds (hp : Premises p) (ho' : OwnersOk 
     have hat' : scopeAt p f' = some scope := by rw [scopeAt, ← hs]; exact hat
     have callers : ∀ pl pl' c c', originPlace f.origin = some pl → originPlace f'.origin = some pl' →
         A.frames.val[pl.frame.val]? = some c → A'.frames.val[pl'.frame.val]? = some c' →
-        SameHeld p request φ A.frames.val A'.frames.val c c' := by
+        SameHeld p A.frames.val A'.frames.val c c' := by
       intro pl pl' c c' hm hm' hc hc'
       refine ih _ (origin_before h.tree hf hm) (i' := pl'.frame.val) ?_ hc hc'
       generalize f.origin = o at ho hm
@@ -859,7 +717,7 @@ theorem _root_.Lemma.Specification.Same.holds (hp : Premises p) (ho' : OwnersOk 
         (subst hm hm'; assumption)
     have instance' : ∀ d, (scopeAt p f = some (.Definition d) ∨
         scopeAt p f = some (.Provider d)) →
-        SameHeld p request φ A.frames.val A'.frames.val f f' := by
+        SameHeld p A.frames.val A'.frames.val f f' := by
       intro d hd
       have hd' : scopeAt p f' = some (.Definition d) ∨ scopeAt p f' = some (.Provider d) := by
         rw [hat'] at *
@@ -867,7 +725,7 @@ theorem _root_.Lemma.Specification.Same.holds (hp : Premises p) (ho' : OwnersOk 
         exact hd
       obtain ⟨w, outer, hw, hor, hwi⟩ := h.instance_held hp hf hd
       obtain ⟨w', outer', hw', hor', hwi'⟩ := h'.instance_held hp hf' hd'
-      obtain ⟨hout, hpart⟩ := same_originates hx ho' hor hor' ho callers
+      have hout := same_originates hor hor' ho callers
       obtain ⟨hsw, hsk⟩ := same_instance hw hw' ho
       obtain ⟨D, k, a, b, hD, hk, ha, hb, sa, sb, ia, ib, -, -, -, -, ma, mb, -⟩ := hw
       obtain ⟨D', k', a', b', hD', hk', ha', hb', sa', sb', ia', ib', -, -, -, -, ma', mb', -⟩ :=
@@ -891,7 +749,7 @@ theorem _root_.Lemma.Specification.Same.holds (hp : Premises p) (ho' : OwnersOk 
             exact (hne (sb.symm.trans (hs.trans sa'))).elim
         rw [hwi'] at hb'
         obtain rfl := Option.some.inj (hb'.symm.trans hf')
-        exact ⟨by rw [mb, mb']; exact same_bind hsk hout, hpart,
+        exact ⟨by rw [mb, mb']; exact same_bind hsk hout,
           fun _ _ _ _ => by rw [ib, ib']; exact hsw⟩
       · have hki : k.val = i := by omega
         rw [hki] at ha
@@ -904,7 +762,7 @@ theorem _root_.Lemma.Specification.Same.holds (hp : Premises p) (ho' : OwnersOk 
           · omega
         rw [hwi'] at ha'
         obtain rfl := Option.some.inj (ha'.symm.trans hf')
-        exact ⟨by rw [ma, ma']; exact hout, hpart, fun _ _ _ _ => by rw [ia, ia']; exact hsw⟩
+        exact ⟨by rw [ma, ma']; exact hout, fun _ _ _ _ => by rw [ia, ia']; exact hsw⟩
     cases scope with
     | Root =>
       obtain rfl := h.root_held hp hf hat
@@ -913,13 +771,10 @@ theorem _root_.Lemma.Specification.Same.holds (hp : Premises p) (ho' : OwnersOk 
       obtain ⟨g', hg', -, mg', pg', -⟩ := h'.isAnswer.root.root
       obtain rfl := Option.some.inj (hg.symm.trans hf)
       obtain rfl := Option.some.inj (hg'.symm.trans hf')
-      refine ⟨by rw [mg, mg']; exact same_root_bindings p, ?_, fun scope d hsc hd => ?_⟩
-      · rw [pg, pg']
-        have := hx.root
-        exact ⟨_, rfl, by simpa using this.symm⟩
-      · rw [hat] at hsc
-        obtain rfl := Option.some.inj hsc
-        simp [definitionOf] at hd
+      refine ⟨by rw [mg, mg']; exact same_root_bindings p, fun scope d hsc hd => ?_⟩
+      rw [hat] at hsc
+      obtain rfl := Option.some.inj hsc
+      simp [definitionOf] at hd
     | Definition d => exact instance' d (.inl hat)
     | Provider d => exact instance' d (.inr hat)
     | Predicate d x =>
@@ -929,7 +784,7 @@ theorem _root_.Lemma.Specification.Same.holds (hp : Premises p) (ho' : OwnersOk 
       obtain ⟨c₂', hc₂', hin', him', hpa'⟩ := h'.predicate_held hp hf' hor'
       have hcc := callers pl pl' c₂ c₂' (by rw [hor]; rfl) (by rw [hor']; rfl) hc₂ hc₂'
       rw [hor, hor'] at ho
-      refine ⟨by rw [him, him']; exact hcc.implicits, by rw [hpa, hpa']; exact hcc.part,
+      refine ⟨by rw [him, him']; exact hcc.implicits,
         fun _ _ _ _ => ?_⟩
       rw [hin, hin']
       cases ho with
@@ -941,75 +796,13 @@ theorem _root_.Lemma.Specification.Same.holds (hp : Premises p) (ho' : OwnersOk 
       obtain ⟨c₂', hc₂', hin', him', hpa'⟩ := h'.element_held hp hf' hor'
       obtain rfl := Option.some.inj (hc₂.symm.trans hc)
       have hcc := callers pl pl' c₂ c₂' (by rw [hor]; rfl) (by rw [hor']; rfl) hc₂ hc₂'
-      refine ⟨by rw [him, him']; exact hcc.implicits, by rw [hpa, hpa']; exact hcc.part,
+      refine ⟨by rw [him, him']; exact hcc.implicits,
         fun _ _ _ _ => ?_⟩
       rw [hin, hin']
       obtain ⟨outer, hos, -, hm⟩ := term_scoped hp hn
       rw [hnt] at hm
       obtain ⟨⟨d', hd', -⟩, -⟩ := hm
       exact hcc.instance' outer d' (by rw [scopeAt, hcs]; exact hos) hd'
-
-/-! ## What the requests give -/
-
-theorem provided_eq (request : Request) (f : Frame) (x : Usize) :
-    provided request f x = f.part.bind fun n => valueOf request n.val x.val := rfl
-
-/-- What the request gives a parameter of an instance, the request with more data gives it. -/
-theorem same_provided (hx : Extends p owners' φ request request') {f f' : Frame}
-    (hpart : SamePart φ request f.part f'.part) {x : Usize} {g : Given}
-    (hg : provided request f x = some g) :
-    ∃ g', provided request' f' x = some g' ∧ SameGiven φ g g' := by
-  rw [provided_eq] at hg ⊢
-  cases hn : f.part with
-  | none => rw [hn] at hg; simp at hg
-  | some n =>
-    rw [hn] at hg hpart
-    obtain ⟨m, hm, hmv⟩ := hpart
-    obtain ⟨g', hg', hs⟩ := hx.value _ _ _ hg
-    exact ⟨g', by rw [hm]; simpa [hmv] using hg', hs⟩
-
-/-- What only the request with more data gives is of a required parameter. -/
-theorem more_provided (hp : Premises p)
-    (ho' : OwnersOk p rows request' owners') (hx : Extends p owners' φ request request')
-    (h' : Good p request' A') {i' : Nat} {f f' : Frame} (hf' : A'.frames.val[i']? = some f')
-    (hpart : SamePart φ request f.part f'.part) {d x : Usize} {definition : Definition}
-    {parameter : Parameter} (hs : scopeAt p f' = some (.Definition d))
-    (hd : p.definitions.val[d.val]? = some definition)
-    (hpx : definition.parameters.val[x.val]? = some parameter) {g : Given}
-    (hn : provided request f x = none) (hg : provided request' f' x = some g) :
-    parameter.default = none ∧ parameter.declared.list = none := by
-  rw [provided_eq] at hn hg
-  cases hm : f'.part with
-  | none => rw [hm] at hg; simp at hg
-  | some m =>
-    rw [hm] at hg hpart
-    simp only [Option.bind_some] at hg
-    rcases hx.more _ _ _ hg with ⟨n, g₀, hnm, hg₀⟩ | ⟨owner, d', D, P, hown, hod, hD, hP, h1, h2⟩
-    · cases hfn : f.part with
-      | none =>
-        rw [hfn] at hpart
-        have hlt : n < request.parts.val.length := by
-          unfold valueOf at hg₀
-          cases h : request.parts.val[n]? with
-          | none => rw [h] at hg₀; simp at hg₀
-          | some part => exact (List.getElem?_eq_some_iff.mp h).1
-        exact (hpart m rfl n hlt hnm).elim
-      | some n' =>
-        rw [hfn] at hpart hn
-        obtain ⟨m', hm', hmv⟩ := hpart
-        obtain rfl := Option.some.inj hm'
-        have := hx.injective _ _ (hnm.trans hmv)
-        subst this
-        simp only [Option.bind_some] at hn
-        rw [hn] at hg₀
-        simp at hg₀
-    · obtain ⟨owner', hown', hod'⟩ := part_owner hp ho' h'.tree hf' hm hs (by intro e d; simp)
-      obtain rfl := Option.some.inj (hown'.symm.trans hown)
-      rw [hod] at hod'
-      obtain rfl : d' = d := by simpa [definitionOf] using hod'
-      obtain rfl := Option.some.inj (hD.symm.trans hd)
-      obtain rfl := Option.some.inj (hP.symm.trans hpx)
-      exact ⟨h1, h2⟩
 
 end
 

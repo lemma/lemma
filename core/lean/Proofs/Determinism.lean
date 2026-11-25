@@ -13,14 +13,14 @@ section
 
 variable {p : Program} {request : Request} {A A' : Answer}
 
-/-- Entries at the same place have the same analysis. -/
+/-- Entries at the same place have the same outcome. -/
 theorem entries_agree (hp : Premises p) (h : Good p request A)
     (h' : Good p request A') {i : Nat} {e e' : Entry} (hi : A.entries.val[i]? = some e)
     (he' : e' ∈ A'.entries.val) (hs : SamePlace A.frames.val A'.frames.val e.place e'.place) :
-    SameAnalysis A.frames.val A'.frames.val (reading e.analysis) (reading e'.analysis) ∧
-      ∃ reads reads' : List (Place × Bool),
-        readPlaces A.entries.val e.reads.val = reads.map (fun r => (some r.1, r.2)) ∧
-        readPlaces A'.entries.val e'.reads.val = reads'.map (fun r => (some r.1, r.2)) ∧
+    SameOut A.frames.val A'.frames.val (out e.outcome) (out e'.outcome) ∧
+      ∃ reads reads' : List Place,
+        readPlaces A.entries.val e.reads.val = reads.map some ∧
+        readPlaces A'.entries.val e'.reads.val = reads'.map some ∧
         SameReads A.frames.val A'.frames.val reads reads' := by
   induction i using Nat.strong_induction_on generalizing e e' with
   | _ i ih =>
@@ -30,8 +30,8 @@ theorem entries_agree (hp : Premises p) (h : Good p request A)
     rw [← hs.1, hn] at hn'
     obtain rfl := Option.some.inj hn'
     obtain ⟨i', hi'⟩ := List.mem_iff_getElem?.mp he'
-    have hr : SameRule A.frames.val A'.frames.val (reading e.analysis, reads)
-        (reading e'.analysis, reads') := by
+    have hr : SameRule A.frames.val A'.frames.val (out e.outcome, reads)
+        (out e'.outcome, reads') := by
       refine rule_agree hp h h' hs hn hf hf' hscope hrule hrule' ?_
       intro x hxr x' hxr' hsame
       obtain ⟨j, e₁, hj, he₁, hpl⟩ := read_before h.isAnswer hi hreads hxr
@@ -45,25 +45,18 @@ theorem entries_agree (hp : Premises p) (h : Good p request A)
 end
 
 /-- Theorem 3 of 12: one program and one request have one answer, but for the numbers of its
-frames. Entries at the same place have the same outcome, the same open and asked keys, and read the
-same places in the same order, with the same demand. -/
+frames. Entries at the same place have the same outcome, and read the same places in the same order. -/
 theorem determinism (p : Program) (request : Request) (A A' : Answer)
     (hp : Premises p) (h : Good p request A) (h' : Good p request A') :
     ∀ e ∈ A.entries.val, ∀ e' ∈ A'.entries.val,
       SamePlace A.frames.val A'.frames.val e.place e'.place →
-      SameOut A.frames.val A'.frames.val (out e.analysis.outcome) (out e'.analysis.outcome) ∧
-      SameKeys A.frames.val A'.frames.val (reading e.analysis).openKeys
-        (reading e'.analysis).openKeys ∧
-      SameKeys A.frames.val A'.frames.val (reading e.analysis).askedKeys
-        (reading e'.analysis).askedKeys ∧
-      ∃ reads reads' : List (Place × Bool),
-        readPlaces A.entries.val e.reads.val = reads.map (fun r => (some r.1, r.2)) ∧
-        readPlaces A'.entries.val e'.reads.val = reads'.map (fun r => (some r.1, r.2)) ∧
-        List.Forall₂ (fun x x' => SamePlace A.frames.val A'.frames.val x.1 x'.1 ∧ x.2 = x'.2)
-          reads reads' := by
+      SameOut A.frames.val A'.frames.val (out e.outcome) (out e'.outcome) ∧
+      ∃ reads reads' : List Place,
+        readPlaces A.entries.val e.reads.val = reads.map some ∧
+        readPlaces A'.entries.val e'.reads.val = reads'.map some ∧
+        List.Forall₂ (SamePlace A.frames.val A'.frames.val) reads reads' := by
   intro e he e' he' hs
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
-  obtain ⟨ha, hr⟩ := entries_agree hp h h' hi he' hs
-  exact ⟨ha.outcome, ha.openKeys, ha.askedKeys, hr⟩
+  exact entries_agree hp h h' hi he' hs
 
 end Lemma.Determinism

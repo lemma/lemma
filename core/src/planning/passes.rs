@@ -346,7 +346,7 @@ fn flow_number(flow: Flow, e: usize) -> Option<usize> {
         }
         Term::Primitive(operator, terms) => primitive_number(flow, e, *operator, terms),
         Term::Choose(default, branches) => branch_numbers(flow.numbers, *default, branches),
-        Term::Veto(_, _) => Some(0),
+        Term::Veto(_) => Some(0),
         Term::Each(each) => kept_number(flow, e, *each),
         Term::End(_, list) => flow.numbers[*list],
         _ => flow.numbers[e],

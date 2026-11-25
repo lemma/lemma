@@ -6,8 +6,8 @@ use crate::ir::program::{
 };
 use crate::ir::queries::find_argument;
 use crate::ir::types::{
-    base_ends, end_measure, has_item_elements, is_among, is_by, is_end_kind, is_kind,
-    is_literal_unit, is_text, length, own_measure, row_definition, Kind,
+    base_ends, end_measure, has_item_base, has_item_elements, is_among, is_by, is_end_kind,
+    is_kind, is_literal_unit, is_text, length, own_measure, row_definition, Kind,
 };
 use crate::math::calendar::{is_valid_date, is_valid_time};
 use crate::math::rationals::is_exact;
@@ -21,8 +21,8 @@ pub enum Fault {
     Part(usize),
     /// The part does not have one entry per parameter or per application of its definition.
     Size(usize),
-    /// The value is not of the shape of its parameter, or of one that is bound.
-    Value(usize, usize),
+    /// The parameter is bound, or a request can give it no values.
+    Key(usize, usize),
     /// There are more rows and elements of lists than the limit.
     Rows,
     /// The instant is no date.
@@ -37,8 +37,9 @@ pub struct Owner {
     pub application: Option<usize>,
 }
 
-/// A request with the plan that accepts it (7.2), from which an answer is made. Only intake makes
-/// one.
+/// A request with the plan that accepts it (7.2), from which an answer is made. Every value in it has
+/// the shape of its parameter, or is marked as invalid. The parts of the rows of a list that is marked
+/// are still there, and no instance has them. Only intake makes one.
 pub struct Accepted<'a> {
     pub(crate) plan: &'a Plan,
     pub(crate) request: Request,
@@ -120,7 +121,13 @@ fn has_shape(program: &Program, value: &Given, ty: &Ty) -> bool {
                 && elements_have_shape(program, items, ty)
         }
         Given::Rows(rows) => row_definition(ty).is_some() && rows.len() <= length(ty),
+        Given::Invalid(_) => false,
     }
+}
+
+/// A request can give values of the type (7.2).
+fn can_give(ty: &Ty) -> bool {
+    has_item_base(ty) || row_definition(ty).is_some()
 }
 
 /// The argument that binds a parameter in the application.
@@ -138,15 +145,10 @@ fn is_bound(program: &Program, application: Option<usize>, x: usize) -> bool {
     }
 }
 
-fn value_fits(
-    program: &Program,
-    value: &Option<Given>,
-    parameter: &Parameter,
-    bound: bool,
-) -> bool {
+fn key_fits(value: &Option<Given>, parameter: &Parameter, bound: bool) -> bool {
     match value {
         None => true,
-        Some(value) => !bound && has_shape(program, value, &parameter.declared),
+        Some(_) => !bound && can_give(&parameter.declared),
     }
 }
 
@@ -158,7 +160,7 @@ struct Checking {
     fault: Option<Fault>,
 }
 
-fn check_value(
+fn check_key(
     program: &Program,
     definition: &Definition,
     part: &Part,
@@ -166,19 +168,18 @@ fn check_value(
     n: usize,
     x: usize,
 ) -> Option<Fault> {
-    if value_fits(
-        program,
+    if key_fits(
         &part.values[x],
         &definition.parameters[x],
         is_bound(program, owner.application, x),
     ) {
         None
     } else {
-        Some(Fault::Value(n, x))
+        Some(Fault::Key(n, x))
     }
 }
 
-fn check_values(
+fn check_keys(
     program: &Program,
     definition: &Definition,
     part: &Part,
@@ -188,7 +189,7 @@ fn check_values(
     let mut fault = None;
     let mut x = 0;
     while x < definition.parameters.len() && fault.is_none() {
-        fault = check_value(program, definition, part, owner, n, x);
+        fault = check_key(program, definition, part, owner, n, x);
         x += 1;
     }
     fault
@@ -204,13 +205,13 @@ fn check_sized(
     if part.values.len() == definition.parameters.len()
         && part.children.len() == definition.applications.len()
     {
-        check_values(program, definition, part, owner, n)
+        check_keys(program, definition, part, owner, n)
     } else {
         Some(Fault::Size(n))
     }
 }
 
-/// The values of a part fit its owner.
+/// The keys of a part fit its owner.
 fn check_part(program: &Program, part: &Part, owner: Owner, n: usize) -> Option<Fault> {
     match owner.definition {
         None => {
@@ -284,27 +285,38 @@ fn own_children(
     all
 }
 
-fn row_owner(definition: Option<usize>) -> Owner {
-    Owner {
-        definition,
-        application: None,
+/// The row gets its owner, if it has none, and there are not too many.
+fn own_row(
+    limit: usize,
+    n: usize,
+    row: usize,
+    definition: usize,
+    mut checking: Checking,
+) -> Checking {
+    if checking.rows < limit {
+        checking.rows += 1;
+        let owner = Owner {
+            definition: Some(definition),
+            application: None,
+        };
+        own(checking, n, row, owner)
+    } else {
+        with_fault(checking, Some(Fault::Rows))
     }
 }
 
-/// The row gets its owner, if it has none, and there are not too many.
-fn own_row(
+/// A row of a parameter that has no rows is part of no instance.
+fn own_row_of(
     limit: usize,
     n: usize,
     rows: &[usize],
     definition: Option<usize>,
     j: usize,
-    mut checking: Checking,
+    checking: Checking,
 ) -> Checking {
-    if checking.rows < limit {
-        checking.rows += 1;
-        own(checking, n, rows[j], row_owner(definition))
-    } else {
-        with_fault(checking, Some(Fault::Rows))
+    match definition {
+        None => with_fault(checking, Some(Fault::Part(rows[j]))),
+        Some(d) => own_row(limit, n, rows[j], d, checking),
     }
 }
 
@@ -318,7 +330,7 @@ fn own_rows(
     let mut all = checking;
     let mut j = 0;
     while j < rows.len() && all.fault.is_none() {
-        all = own_row(limit, n, rows, definition, j, all);
+        all = own_row_of(limit, n, rows, definition, j, all);
         j += 1;
     }
     all
@@ -351,6 +363,7 @@ fn own_value(
             checking,
         ),
         Some(Given::List(items)) => count_elements(limit, items.len(), checking),
+        Some(Given::Invalid(count)) => count_elements(limit, *count, checking),
         _ => checking,
     }
 }
@@ -457,21 +470,111 @@ fn check_parts(program: &Program, limit: usize, parts: &[Part]) -> Checking {
     checking
 }
 
-fn intake_fault(plan: &Plan, request: Request, fault: Option<Fault>) -> Intake<'_> {
+// Marks
+
+fn value_has_shape(program: &Program, value: &Option<Given>, parameter: &Parameter) -> bool {
+    match value {
+        None => true,
+        Some(value) => has_shape(program, value, &parameter.declared),
+    }
+}
+
+fn with_invalid(mut parts: Vec<Part>, n: usize, x: usize) -> Vec<Part> {
+    parts[n].values[x] = Some(Given::Invalid(0));
+    parts
+}
+
+/// A value that has not the shape of its parameter is marked as invalid.
+fn mark_value(
+    program: &Program,
+    parameter: &Parameter,
+    parts: Vec<Part>,
+    n: usize,
+    x: usize,
+) -> Vec<Part> {
+    if value_has_shape(program, &parts[n].values[x], parameter) {
+        parts
+    } else {
+        with_invalid(parts, n, x)
+    }
+}
+
+fn mark_values(
+    program: &Program,
+    definition: &Definition,
+    parts: Vec<Part>,
+    n: usize,
+) -> Vec<Part> {
+    let mut all = parts;
+    let mut x = 0;
+    while x < definition.parameters.len() {
+        all = mark_value(program, &definition.parameters[x], all, n, x);
+        x += 1;
+    }
+    all
+}
+
+fn mark_part(program: &Program, owner: Owner, parts: Vec<Part>, n: usize) -> Vec<Part> {
+    match owner.definition {
+        None => parts,
+        Some(d) => mark_values(program, &program.definitions[d], parts, n),
+    }
+}
+
+fn mark_owned(
+    program: &Program,
+    owners: &[Option<Owner>],
+    parts: Vec<Part>,
+    n: usize,
+) -> Vec<Part> {
+    let owner = owners[n];
+    match owner {
+        None => panic!("BUG: a part that is accepted has no owner"),
+        Some(owner) => mark_part(program, owner, parts, n),
+    }
+}
+
+/// The parts of a request that is accepted, with marks.
+fn mark_parts(program: &Program, owners: &[Option<Owner>], parts: Vec<Part>) -> Vec<Part> {
+    let mut all = parts;
+    let mut n = 0;
+    while n < owners.len() {
+        all = mark_owned(program, owners, all, n);
+        n += 1;
+    }
+    all
+}
+
+fn accept<'a>(plan: &'a Plan, request: Request, owners: &[Option<Owner>]) -> Accepted<'a> {
+    Accepted {
+        plan,
+        request: Request {
+            instant: request.instant,
+            parts: mark_parts(&plan.program, owners, request.parts),
+        },
+    }
+}
+
+fn intake_checked<'a>(
+    plan: &'a Plan,
+    request: Request,
+    fault: Option<Fault>,
+    owners: &[Option<Owner>],
+) -> Intake<'a> {
     match fault {
-        None => Intake::Accepted(Accepted { plan, request }),
+        None => Intake::Accepted(accept(plan, request, owners)),
         Some(fault) => Intake::Rejected(fault),
     }
 }
 
-/// Whether the plan accepts the request (7.2).
+/// Whether the plan accepts the request (7.2): by its keys and its rows, and by no other value.
 pub fn intake(plan: &Plan, request: Request) -> Intake<'_> {
     if request.parts.len() < 2 {
         Intake::Rejected(Fault::Part(request.parts.len()))
     } else if !is_valid_date(request.instant) {
         Intake::Rejected(Fault::Instant)
     } else {
-        let fault = check_parts(&plan.program, plan.limits.rows, &request.parts).fault;
-        intake_fault(plan, request, fault)
+        let checking = check_parts(&plan.program, plan.limits.rows, &request.parts);
+        intake_checked(plan, request, checking.fault, &checking.owners)
     }
 }

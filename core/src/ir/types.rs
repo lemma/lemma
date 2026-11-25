@@ -607,9 +607,14 @@ fn is_item_base(base: &Base) -> bool {
     !matches!(base, Base::Instance(_) | Base::Row(_))
 }
 
-/// The elements of a list type are no instances. No parameter has indices (6.4).
+/// The type is neither of instances nor of lists of them. No parameter has indices (6.4).
+pub fn has_item_base(ty: &Ty) -> bool {
+    is_item_base(&ty.base)
+}
+
+/// The elements of a list type are no instances.
 pub fn has_item_elements(ty: &Ty) -> bool {
-    ty.list.is_some() && is_item_base(&ty.base)
+    ty.list.is_some() && has_item_base(ty)
 }
 
 /// The type is a boolean or a scalar of the kind.

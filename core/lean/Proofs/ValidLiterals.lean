@@ -282,7 +282,7 @@ theorem path_least_of (hT : Meaning.TypedWith P S (some R)) {f : Nat} {L : Meani
   | .boolean _, _, _, h, _ | .number _, _, _, h, _ | .ratio _, _, _, h, _ | .text _, _, _, h, _
   | .date _ _, _, _, h, _ | .time _ _, _, _, h, _ | .instant, _, _, h, _
   | .primitive _ _, _, _, h, _ | .junction _ _, _, _, h, _ | .choose _ _, _, _, h, _
-  | .veto _ _, _, _, h, _ | .isVeto _, _, _, h, _ | .apply _ _ _ _, _, _, h, _
+  | .veto _, _, _, h, _ | .isVeto _, _, _, h, _ | .apply _ _ _ _, _, _, h, _
   | .implicit _, _, _, h, _ | .list _, _, _, h, _ | .each _ _ _, _, _, h, _
   | .end _ _, _, _, h, _ | .quantity _ _ _ _, _, _, h, _ | .magnitude _ _ _, _, _, h, _
   | .keep _ _ _, _, _, h, _ | .fresh _ _ _ _, _, _, h, _ | .total _ _ _ _, _, _, h, _ => by
@@ -806,7 +806,7 @@ theorem path_simple : ∀ (T : Meaning.Term) (π : Meaning.Path), T.path = some 
     simple_of (by simp) (by simp) (by simp) (by simp [Meaning.Term.parts])
   | .boolean _, _, h | .number _, _, h | .ratio _, _, h | .text _, _, h | .date _ _, _, h
   | .time _ _, _, h | .instant, _, h | .primitive _ _, _, h | .junction _ _, _, h
-  | .choose _ _, _, h | .veto _ _, _, h | .isVeto _, _, h | .apply _ _ _ _, _, h
+  | .choose _ _, _, h | .veto _, _, h | .isVeto _, _, h | .apply _ _ _ _, _, h
   | .implicit _, _, h | .list _, _, h | .each _ _ _, _, h | .end _ _, _, h
   | .quantity _ _ _ _, _, h | .magnitude _ _ _, _, h | .keep _ _ _, _, h
   | .fresh _ _ _ _, _, h | .total _ _ _ _, _, h => by

@@ -644,7 +644,7 @@ theorem add_one (hs : Setting plan request owners) (hok : TableIs plan request p
       exact absurd (Option.some.inj hd) (hnd d)
   have hborn0 : ∀ ψ o j node each, f.origin = .Element ⟨ψ, o⟩ j →
       plan.program.terms.val[o.val]? = some node → node.term = .Each each →
-      ∃ es, (analysisAt t.entries.val ⟨ψ, each.list⟩).outcome = .value (.list es) ∧
+      ∃ es, analysisAt t.entries.val ⟨ψ, each.list⟩ = .value (.list es) ∧
         j.val < es.length := by
     intro ψ o j node each ho hn ht
     obtain ⟨k, hk⟩ : ∃ k : Usize, k.val = t.frames.val.length :=
@@ -732,7 +732,7 @@ theorem add_predicates_spec (hs : Setting plan request owners)
       parameter.declared)
     (habs : ∀ e ∈ t.entries.val, e.place ≠ place) (hpend : place ∉ pending)
     (hraw : (Specification.raw plan.program request (analysisAt t.entries.val) frame parameter place
-      x).reading.outcome = .value (val v)) :
+      x).outcome = .value (val v)) :
     evaluation.frames.add_predicates plan t place parameter.scope v ⦃ r =>
       TableIs plan request (place :: pending) r ∧ Grown t r ∧
       ∃ k : Usize, k.val + 1 = r.frames.val.length ∧
@@ -884,7 +884,7 @@ theorem add_element_spec (hs : Setting plan request owners) (hok : TableIs plan 
     (he : ElementsAt plan t place caller node each list es.val) (hpend : place ∈ pending)
     (j : Usize) (hj : j.val < es.val.length)
     (hfresh : ∀ frame ∈ t.frames.val, frame.origin ≠ .Element place j)
-    (hval : (analysisAt t.entries.val ⟨place.frame, each.list⟩).outcome =
+    (hval : analysisAt t.entries.val ⟨place.frame, each.list⟩ =
       .value (.list (es.val.map element))) :
     evaluation.frames.add_element plan t place each.scope es j ⦃ r => TableIs plan request pending r ∧
       Grown t r ∧ r.frames.val.length = t.frames.val.length + 1 ∧
@@ -1022,7 +1022,7 @@ theorem add_elements_spec (hs : Setting plan request owners) (hok : TableIs plan
     {place : Place} {caller : Frame} {node list : Node} {each : Each} {es : Slice Element}
     (he : ElementsAt plan t place caller node each list es.val) (hpend : place ∉ pending)
     (habs : ∀ e ∈ t.entries.val, e.place ≠ place)
-    (hlist : (analysisAt t.entries.val ⟨place.frame, each.list⟩).outcome =
+    (hlist : analysisAt t.entries.val ⟨place.frame, each.list⟩ =
       .value (.list (es.val.map element))) :
     evaluation.frames.add_elements plan t place each.scope es ⦃ r =>
       TableIs plan request (place :: pending) r ∧ Grown t r ∧

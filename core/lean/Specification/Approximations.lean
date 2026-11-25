@@ -45,14 +45,14 @@ number is beyond the limit; or that the working precision is not enough, for an 
 rational and is next to a half. -/
 def Evaluated (kind : ℚ → Val) (f : ℝ) (o : Out) : Prop :=
   (∃ y : ℚ, o = .value (kind y) ∧ Fits y ∧ ((y : ℝ) = f ∨ Irrational f ∧ y = Rounded f)) ∨
-  o = .veto (.computation .BeyondExact) ∧
+  o = .veto .BeyondExact ∧
     ((∃ y : ℚ, (y : ℝ) = f ∧ ¬ Fits y) ∨ Irrational f ∧ ¬ Fits (Rounded f)) ∨
-  o = .veto (.computation .NotDecided) ∧ Irrational f ∧ NearHalf f
+  o = .veto .NotDecided ∧ Irrational f ∧ NearHalf f
 
 /-- The outcome of an approximate function with the exact real value `f` in its domain
 (`CORE.md` 8.3): outside the domain it is that veto, and it is nowhere else. -/
 def Approximated (kind : ℚ → Val) (f : ℝ) (inDomain : Prop) (o : Out) : Prop :=
   (inDomain → Evaluated kind f o) ∧
-    (¬ inDomain → o = .veto (.computation .OutsideDomain))
+    (¬ inDomain → o = .veto .OutsideDomain)
 
 end Lemma.Specification

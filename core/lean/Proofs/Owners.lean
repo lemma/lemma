@@ -23,13 +23,13 @@ theorem kind_measure {T : Ty} {k : Specification.Kind} (h : kindOfType T = some 
 reads are. -/
 theorem rule_owned (h : AnswerOf p limits request answer) (hp : Premises p)
     {m : Nat} {e : Entry} (he : answer.entries.val[m]? = some e) (hm : OwnedBefore p answer m)
-    (hv : out e.analysis.outcome = .value v) : PlaceOwned p answer e.place v := by
+    (hv : out e.outcome = .value v) : PlaceOwned p answer e.place v := by
   intro node path hn ho
   obtain ⟨node', f, hn', hf, hs, reads, hre, hr⟩ := h.isAnswer.ruled e (List.mem_of_getElem? he)
   obtain rfl := Option.some.inj (hn'.symm.trans hn)
   obtain ⟨scope, hok⟩ := h.framesOk.each _ _ hf
   obtain ⟨-, -, -, hty⟩ := premises_term hp hn
-  have hv : (reading e.analysis).outcome = .value v := hv
+  have hv : (out e.outcome) = .value v := hv
   have hreads : ReadsOwned p answer (analysisAt answer.entries.val) reads := by
     intro x hx w hw
     obtain ⟨j, e₁, hj, he₁, hpl⟩ := Stability.read_before h.isAnswer he hre hx
@@ -59,7 +59,7 @@ theorem rule_owned (h : AnswerOf p limits request answer) (hp : Premises p)
     simp only [Typed, ht] at hty
     obtain ⟨ha, rfl⟩ := hr
     rw [ha] at hv
-    obtain ⟨pl, b, hmem, hplv, hcase⟩ := choose_value (w := true) hv
+    obtain ⟨pl, hmem, hplv, hcase⟩ := choose_value hv
     rcases hcase with hd | ⟨c, hc⟩
     · cases hd
       exact (hreads _ hmem v hplv).fits hty.1 ho
@@ -67,10 +67,10 @@ theorem rule_owned (h : AnswerOf p limits request answer) (hp : Premises p)
       obtain ⟨br, hbr, hcb⟩ := List.mem_map.mp hc
       cases hcb
       exact (hreads _ hmem v hplv).fits (hty.2 br hbr).2 ho
-  | Veto k n =>
+  | Veto n =>
     rw [ht] at hr
     rw [hr.1] at hv
-    cases k <;> simp [veto, fixed] at hv
+    cases hv
   | List es =>
     rw [ht] at hr
     simp only [Typed, ht] at hty
@@ -104,7 +104,7 @@ theorem rule_owned (h : AnswerOf p limits request answer) (hp : Premises p)
   | Instant => simp only [Typed, ht] at hty; exact (kind_measure hty ho).elim
 
 theorem AnswerOf.place_owned (h : AnswerOf p limits request answer) {e : Entry}
-    (he : e ∈ answer.entries.val) (hv : out e.analysis.outcome = .value v) :
+    (he : e ∈ answer.entries.val) (hv : out e.outcome = .value v) :
     PlaceOwned p answer e.place v := by
   obtain ⟨m, hm⟩ := List.mem_iff_getElem?.mp he
   clear he
@@ -127,7 +127,7 @@ of `π`. -/
 theorem AnswerOf.owned_by (h : AnswerOf p limits request answer) {e : Entry}
     (he : e ∈ answer.entries.val) {node : Node} (hn : p.terms.val[e.place.term.val]? = some node)
     {m : MeasureType} (hm : measureOf node.ty = some m) (hp : m.owned = .By path)
-    (hv : out e.analysis.outcome = .value v) {owner : Option Usize} (ho : HasOwner v owner) :
+    (hv : out e.outcome = .value v) {owner : Option Usize} (ho : HasOwner v owner) :
     ∃ w, owner = some w ∧ PathAt p answer e.place.frame path w :=
   (h.place_owned he hv node path hn (by rw [measure_origin hm, hp])).owns owner ho
 
@@ -135,7 +135,7 @@ theorem AnswerOf.owned_by (h : AnswerOf p limits request answer) {e : Entry}
 theorem AnswerOf.element_owned_by (h : AnswerOf p limits request answer) {e : Entry}
     (he : e ∈ answer.entries.val) {node : Node} (hn : p.terms.val[e.place.term.val]? = some node)
     {m : MeasureType} (hm : measureOf node.ty = some m) (hp : m.owned = .By path)
-    {es : List Thunk} (hv : out e.analysis.outcome = .value (.list es)) (hx : .ready v ∈ es)
+    {es : List Thunk} (hv : out e.outcome = .value (.list es)) (hx : .ready v ∈ es)
     {owner : Option Usize} (ho : HasOwner v owner) :
     ∃ w, owner = some w ∧ PathAt p answer e.place.frame path w :=
   (h.place_owned he hv node path hn (by rw [measure_origin hm, hp])).elements es rfl _ hx owner ho
@@ -144,9 +144,9 @@ theorem AnswerOf.element_owned_by (h : AnswerOf p limits request answer) {e : En
 theorem AnswerOf.place_element_owned_by (h : AnswerOf p limits request answer) {e : Entry}
     (he : e ∈ answer.entries.val) {node : Node} (hn : p.terms.val[e.place.term.val]? = some node)
     {m : MeasureType} (hm : measureOf node.ty = some m) (hp : m.owned = .By path)
-    {es : List Thunk} (hv : out e.analysis.outcome = .value (.list es)) {x : Entry}
+    {es : List Thunk} (hv : out e.outcome = .value (.list es)) {x : Entry}
     (hx : x ∈ answer.entries.val) (hxe : .place x.place ∈ es)
-    (hxv : out x.analysis.outcome = .value v) {owner : Option Usize} (ho : HasOwner v owner) :
+    (hxv : out x.outcome = .value v) {owner : Option Usize} (ho : HasOwner v owner) :
     ∃ w, owner = some w ∧ PathAt p answer e.place.frame path w := by
   obtain ⟨n, -, hxn, -⟩ := h.isAnswer.ruled x hx
   obtain ⟨path', hp', hl⟩ := (h.place_owned he hv node path hn
@@ -189,13 +189,14 @@ theorem _root_.Lemma.Specification.ItemIs.unowned {frames : List Frame} {i : Nat
 theorem AnswerOf.unowned (h : AnswerOf p limits request answer) {e : Entry}
     (he : e ∈ answer.entries.val) {node : Node} (hn : p.terms.val[e.place.term.val]? = some node)
     {m : MeasureType} (hm : measureOf node.ty = some m) (hp : m.owned = .None)
-    (hv : out e.analysis.outcome = .value v) {owner : Option Usize} (ho : HasOwner v owner) :
+    (hv : out e.outcome = .value v) {owner : Option Usize} (ho : HasOwner v owner) :
     owner = none := by
   have ht := h.typed he node hn
   have hT := measure_origin hm
   rw [hp] at hT
-  cases hx : e.analysis.outcome with
+  cases hx : e.outcome with
   | Veto r => rw [hx] at hv; simp [out] at hv
+  | Waits ns => rw [hx] at hv; simp [out] at hv
   | Value w =>
     rw [hx] at hv
     simp only [out, Out.value.injEq] at hv
@@ -208,13 +209,14 @@ theorem AnswerOf.unowned (h : AnswerOf p limits request answer) {e : Entry}
 theorem AnswerOf.element_unowned (h : AnswerOf p limits request answer) {e : Entry}
     (he : e ∈ answer.entries.val) {node : Node} (hn : p.terms.val[e.place.term.val]? = some node)
     {m : MeasureType} (hm : measureOf node.ty = some m) (hp : m.owned = .None) {es : List Thunk}
-    (hv : out e.analysis.outcome = .value (.list es)) (hmem : .ready v ∈ es)
+    (hv : out e.outcome = .value (.list es)) (hmem : .ready v ∈ es)
     {owner : Option Usize} (ho : HasOwner v owner) : owner = none := by
   have ht := h.typed he node hn
   have hT := measure_origin hm
   rw [hp] at hT
-  cases hx : e.analysis.outcome with
+  cases hx : e.outcome with
   | Veto r => rw [hx] at hv; simp [out] at hv
+  | Waits ns => rw [hx] at hv; simp [out] at hv
   | Value w =>
     rw [hx] at hv
     simp only [out, Out.value.injEq] at hv
@@ -269,14 +271,15 @@ element of a list of either, is the instance frame of a definition that is an ow
 and declares every dynamic unit of the type of the term. -/
 theorem AnswerOf.owner_declares (h : AnswerOf p limits request answer) {e : Entry}
     (he : e ∈ answer.entries.val) {node : Node} (hn : p.terms.val[e.place.term.val]? = some node)
-    {m : MeasureType} (hm : measureOf node.ty = some m) (hv : out e.analysis.outcome = .value v)
+    {m : MeasureType} (hm : measureOf node.ty = some m) (hv : out e.outcome = .value v)
     {w : Usize} (ho : HasOwner v (some w) ∨
       ∃ es x, v = .list es ∧ .ready x ∈ es ∧ HasOwner x (some w)) :
     ∃ f d, answer.frames.val[w.val]? = some f ∧ scopeAt p f = some (.Definition d) ∧
       IsOwner p m.family d ∧ ∀ u ∈ m.units.val, IsDeclared p m.family u d := by
   have ht := h.typed he node hn
-  cases hx : e.analysis.outcome with
+  cases hx : e.outcome with
   | Veto r => rw [hx] at hv; simp [out] at hv
+  | Waits ns => rw [hx] at hv; simp [out] at hv
   | Value y =>
     rw [hx] at hv
     simp only [out, Out.value.injEq] at hv
@@ -305,14 +308,15 @@ theorem AnswerOf.owner_declares (h : AnswerOf p limits request answer) {e : Entr
 theorem AnswerOf.place_element_owner_declares (h : AnswerOf p limits request answer) {e : Entry}
     (he : e ∈ answer.entries.val) {node : Node} (hn : p.terms.val[e.place.term.val]? = some node)
     {m : MeasureType} (hm : measureOf node.ty = some m) {es : List Thunk}
-    (hv : out e.analysis.outcome = .value (.list es)) {x : Entry} (hx : x ∈ answer.entries.val)
-    (hxe : .place x.place ∈ es) (hxv : out x.analysis.outcome = .value v) {w : Usize}
+    (hv : out e.outcome = .value (.list es)) {x : Entry} (hx : x ∈ answer.entries.val)
+    (hxe : .place x.place ∈ es) (hxv : out x.outcome = .value v) {w : Usize}
     (ho : HasOwner v (some w)) :
     ∃ f d, answer.frames.val[w.val]? = some f ∧ scopeAt p f = some (.Definition d) ∧
       IsOwner p m.family d ∧ ∀ u ∈ m.units.val, IsDeclared p m.family u d := by
   have ht := h.typed he node hn
-  cases hy : e.analysis.outcome with
+  cases hy : e.outcome with
   | Veto r => rw [hy] at hv; simp [out] at hv
+  | Waits ns => rw [hy] at hv; simp [out] at hv
   | Value y =>
     rw [hy] at hv
     simp only [out, Out.value.injEq] at hv
@@ -328,8 +332,9 @@ theorem AnswerOf.place_element_owner_declares (h : AnswerOf p limits request ans
         simp only [element, Thunk.place.injEq] at hele
         subst hele
         obtain ⟨n, hxn, hl, hb⟩ := hp.typed
-        cases hz : x.analysis.outcome with
+        cases hz : x.outcome with
         | Veto r => rw [hz] at hxv; simp [out] at hxv
+        | Waits ns => rw [hz] at hxv; simp [out] at hxv
         | Value z =>
           rw [hz] at hxv
           simp only [out, Out.value.injEq] at hxv
@@ -345,10 +350,10 @@ theorem AnswerOf.place_element_owner_declares (h : AnswerOf p limits request ans
 
 theorem AnswerOf.kind_owner (h : AnswerOf p limits request answer) {x : Entry}
     (hx : x ∈ answer.entries.val) {q : ℚ} {F : Usize} {owner : Option Usize}
-    (hv : out x.analysis.outcome = .value (.measure q F owner)) {k : Specification.Kind}
+    (hv : out x.outcome = .value (.measure q F owner)) {k : Specification.Kind}
     (hk : HasKind p x.place.term k) : False := by
   obtain ⟨node, hn, hk⟩ := hk
-  have hval : (analysisAt answer.entries.val x.place).outcome = .value (.measure q F owner) := by
+  have hval : analysisAt answer.entries.val x.place = .value (.measure q F owner) := by
     rw [Explanation.analysisAt_entry h.isAnswer.once hx]; exact hv
   obtain ⟨key, w, hwv, hw⟩ := h.value_typed hval hn
   cases hw with
@@ -366,10 +371,10 @@ theorem AnswerOf.keep_owner (h : AnswerOf p limits request answer) {e : Entry}
     (he : e ∈ answer.entries.val) {node : Node} (hn : p.terms.val[e.place.term.val]? = some node)
     {op : Operator} {es : alloc.vec.Vec Usize} {j : Usize} (ht : node.term = .Sized op es (.Keep j))
     {q : ℚ} {F : Usize} {owner : Option Usize}
-    (hv : out e.analysis.outcome = .value (.measure q F owner)) {x : Entry}
+    (hv : out e.outcome = .value (.measure q F owner)) {x : Entry}
     (hx : x ∈ answer.entries.val) {a : Usize} (ha : a ∈ es.val)
     (hxp : x.place = ⟨e.place.frame, a⟩) {q' : ℚ} {F' : Usize} {owner' : Option Usize}
-    (hxv : out x.analysis.outcome = .value (.measure q' F' owner')) :
+    (hxv : out x.outcome = .value (.measure q' F' owner')) :
     owner' = none ∨ owner' = owner := by
   obtain ⟨-, -, -, hty⟩ := premises_term h.premises hn
   simp only [Typed, ht] at hty
@@ -453,10 +458,10 @@ theorem owned_definition {w d : Usize} {f : Frame} {d' : Usize}
 /-- The scales that are read for an owner are in it. -/
 theorem scaled_in {α : Analyses} {d family w : Usize} {units : List Usize} {f : (Usize → ℚ) → Out}
     (ho : OwnedBy p answer.frames.val w d) (hw : ∃ f d, answer.frames.val[w.val]? = some f ∧
-      scopeAt p f = some (.Definition d)) {x : Place × Bool}
+      scopeAt p f = some (.Definition d)) {x : Place}
     (hx : x ∈ (scaled p α d family units w f).2) :
-    x.1.frame = w ∧ ScaleIn p answer family units x.1 := by
-  have hm := (List.of_mem_zip hx).1
+    x.frame = w ∧ ScaleIn p answer family units x := by
+  have hm := mem_readUntil hx
   unfold scalePlaces at hm
   obtain ⟨u, hu, hp⟩ := List.mem_filterMap.mp hm
   simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at hp
@@ -498,34 +503,33 @@ theorem scaled_in {α : Analyses} {d family w : Usize} {units : List Usize} {f :
   · simp at hp
 
 /-- The entries that an entry reads are of the places that its rule reads. -/
-theorem read_place {e : Entry} {reads : List (Place × Bool)}
-    (hr : readPlaces answer.entries.val e.reads.val = reads.map fun r => (some r.1, r.2))
-    {r : Read} (hm : r ∈ e.reads.val) {x : Entry}
-    (hx : answer.entries.val[r.entry.val]? = some x) : ∃ y ∈ reads, y.1 = x.place := by
-  have hp : (some x.place, r.demanded) ∈ readPlaces answer.entries.val e.reads.val :=
+theorem read_place {e : Entry} {reads : List Place}
+    (hr : readPlaces answer.entries.val e.reads.val = reads.map some)
+    {r : Usize} (hm : r ∈ e.reads.val) {x : Entry}
+    (hx : answer.entries.val[r.val]? = some x) : x.place ∈ reads := by
+  have hp : some x.place ∈ readPlaces answer.entries.val e.reads.val :=
     List.mem_map.mpr ⟨r, hm, by rw [hx]; rfl⟩
   rw [hr] at hp
   obtain ⟨y, hy, hyx⟩ := List.mem_map.mp hp
-  exact ⟨y, hy, Option.some.inj (Prod.mk.inj hyx).1⟩
+  exact Option.some.inj hyx ▸ hy
 
 /-- 12, theorem 1: but for the owner, a measure literal reads scales only, in its owner, which is an
 instance of a declarer of the unit. -/
 theorem AnswerOf.quantity_scales (h : AnswerOf p limits request answer) {e : Entry}
     (he : e ∈ answer.entries.val) {node : Node} (hn : p.terms.val[e.place.term.val]? = some node)
-    {q : Quantity} (ht : node.term = .Quantity q) {r : Read} (hm : r ∈ e.reads.val) {x : Entry}
-    (hx : answer.entries.val[r.entry.val]? = some x) : ∃ o, q.owner = some o ∧
+    {q : Quantity} (ht : node.term = .Quantity q) {r : Usize} (hm : r ∈ e.reads.val) {x : Entry}
+    (hx : answer.entries.val[r.val]? = some x) : ∃ o, q.owner = some o ∧
       (x.place = ⟨e.place.frame, o⟩ ∨ (InstanceAt answer ⟨e.place.frame, o⟩ x.place.frame ∧
         ScaleIn p answer q.family [q.unit] x.place)) := by
   obtain ⟨node', f, hn', -, -, reads, hre, hr⟩ := h.isAnswer.ruled e he
   obtain rfl := Option.some.inj (hn'.symm.trans hn)
-  obtain ⟨y, hy, hyx⟩ := read_place hre hm hx
+  have hy := read_place hre hm hx
   rw [ht] at hr
   simp only [Rule, QuantityRule] at hr
   split at hr
   · rw [hr.2] at hy; simp at hy
   · rename_i o ho
     refine ⟨o, ho, ?_⟩
-    rw [← hyx]
     split at hr
     · rw [hr.2] at hy
       exact .inl (by rw [List.mem_singleton.mp hy])
@@ -533,8 +537,8 @@ theorem AnswerOf.quantity_scales (h : AnswerOf p limits request answer) {e : Ent
       obtain ⟨d, hd, hr⟩ := hr
       simp only [headed, Prod.mk.injEq] at hr
       rw [hr.2] at hy
-      rcases List.mem_cons.mp hy with rfl | hy
-      · exact .inl rfl
+      rcases List.mem_cons.mp hy with hy | hy
+      · exact .inl hy
       · obtain ⟨hfr, hsc⟩ := scaled_in hd (instance_at h hw) hy
         rw [hfr]
         exact .inr ⟨analysisAt_value (instanceOf_some hw), hsc⟩
@@ -543,24 +547,23 @@ theorem AnswerOf.quantity_scales (h : AnswerOf p limits request answer) {e : Ent
 which is an instance of a declarer of the unit. -/
 theorem AnswerOf.magnitude_scales (h : AnswerOf p limits request answer) {e : Entry}
     (he : e ∈ answer.entries.val) {node : Node} (hn : p.terms.val[e.place.term.val]? = some node)
-    {m : Magnitude} (ht : node.term = .Magnitude m) {r : Read} (hm : r ∈ e.reads.val) {x : Entry}
-    (hx : answer.entries.val[r.entry.val]? = some x) : x.place = ⟨e.place.frame, m.measure⟩ ∨
+    {m : Magnitude} (ht : node.term = .Magnitude m) {r : Usize} (hm : r ∈ e.reads.val) {x : Entry}
+    (hx : answer.entries.val[r.val]? = some x) : x.place = ⟨e.place.frame, m.measure⟩ ∨
       (ScaleIn p answer m.family [m.unit] x.place ∧ ∃ y ∈ answer.entries.val, ∃ q F,
         y.place = ⟨e.place.frame, m.measure⟩ ∧
-        out y.analysis.outcome = .value (.measure q F (some x.place.frame))) := by
+        out y.outcome = .value (.measure q F (some x.place.frame))) := by
   obtain ⟨node', f, hn', -, -, reads, hre, hr⟩ := h.isAnswer.ruled e he
   obtain rfl := Option.some.inj (hn'.symm.trans hn)
-  obtain ⟨y, hy, hyx⟩ := read_place hre hm hx
+  have hy := read_place hre hm hx
   rw [ht] at hr
   simp only [Rule, MagnitudeRule] at hr
-  rw [← hyx]
   split at hr
   · rename_i q F w hv
     obtain ⟨d, hd, hr⟩ := hr
     simp only [headed, Prod.mk.injEq] at hr
     rw [hr.2] at hy
-    rcases List.mem_cons.mp hy with rfl | hy
-    · exact .inl rfl
+    rcases List.mem_cons.mp hy with hy | hy
+    · exact .inl hy
     · obtain ⟨z, hz, hzp, hzv⟩ := analysisAt_value hv
       have hw : ∃ f d, answer.frames.val[w.val]? = some f ∧ scopeAt p f = some (.Definition d) := by
         obtain ⟨n, -, hzn, -⟩ := h.isAnswer.ruled z hz
@@ -590,8 +593,8 @@ theorem AnswerOf.magnitude_scales (h : AnswerOf p limits request answer) {e : En
 owner, which is an instance of a declarer of every unit whose scale is read. -/
 theorem AnswerOf.given_scales (h : AnswerOf p limits request answer) {e : Entry}
     (he : e ∈ answer.entries.val) {node : Node} (hn : p.terms.val[e.place.term.val]? = some node)
-    {x : Usize} (ht : node.term = .Given x) {r : Read} (hm : r ∈ e.reads.val) {y : Entry}
-    (hy : answer.entries.val[r.entry.val]? = some y) :
+    {x : Usize} (ht : node.term = .Given x) {r : Usize} (hm : r ∈ e.reads.val) {y : Entry}
+    (hy : answer.entries.val[r.val]? = some y) :
     ∃ frame definition parameter m g o, answer.frames.val[e.place.frame.val]? = some frame ∧
       definitionAt p answer.frames.val e.place.frame = some definition ∧
       definition.parameters.val[x.val]? = some parameter ∧ provided request frame x = some g ∧
@@ -600,12 +603,13 @@ theorem AnswerOf.given_scales (h : AnswerOf p limits request answer) {e : Entry}
         ScaleIn p answer m.family (givenUnits g) y.place)) := by
   obtain ⟨node', f, hn', -, -, reads, hre, hr⟩ := h.isAnswer.ruled e he
   obtain rfl := Option.some.inj (hn'.symm.trans hn)
-  obtain ⟨z, hz, hzy⟩ := read_place hre hm hy
+  have hz := read_place hre hm hy
   rw [ht] at hr
   obtain ⟨frame, definition, parameter, hf, hd, hx, hr⟩ := hr
   split at hr
   · rw [hr.1] at hz; simp at hz
-  · rename_i g _ hg
+  · rw [hr.1] at hz; simp at hz
+  · rename_i g _ _ hg
     split at hr
     · rename_i m hmo
       unfold GivenMeasure at hr
@@ -613,7 +617,6 @@ theorem AnswerOf.given_scales (h : AnswerOf p limits request answer) {e : Entry}
       · rw [hr.2] at hz; simp at hz
       · rename_i o ho
         refine ⟨frame, definition, parameter, m, g, o, hf, hd, hx, hg, hmo, ho, ?_⟩
-        rw [← hzy]
         simp only at hr
         split at hr
         · rw [hr.2] at hz
@@ -622,8 +625,8 @@ theorem AnswerOf.given_scales (h : AnswerOf p limits request answer) {e : Entry}
           obtain ⟨d, hd, hr⟩ := hr
           simp only [headed, Prod.mk.injEq] at hr
           rw [hr.2] at hz
-          rcases List.mem_cons.mp hz with rfl | hz
-          · exact .inl rfl
+          rcases List.mem_cons.mp hz with hz | hz
+          · exact .inl hz
           · obtain ⟨hfr, hsc⟩ := scaled_in hd (instance_at h hw) hz
             rw [hfr]
             exact .inr ⟨analysisAt_value (instanceOf_some hw), hsc⟩
@@ -638,16 +641,16 @@ theorem AnswerOf.magnitude_found (h : AnswerOf p limits request answer) {e : Ent
     {declarers : alloc.vec.Vec Declarer} (hu : unitOf p m.family m.unit = some unit)
     (hds : unit.scale = .Dynamic declarers) {y : Entry} (hy : y ∈ answer.entries.val)
     (hyp : y.place = ⟨e.place.frame, m.measure⟩) {q : ℚ} {F : Usize} {owner : Option Usize}
-    (hv : out y.analysis.outcome = .value (.measure q F owner)) :
+    (hv : out y.outcome = .value (.measure q F owner)) :
     ∃ w f d t, owner = some w ∧ answer.frames.val[w.val]? = some f ∧
       scopeAt p f = some (.Definition d) ∧ declarerOf declarers.val d = some t ∧
-      ∃ r ∈ e.reads.val, ∃ x, answer.entries.val[r.entry.val]? = some x ∧ x.place = ⟨w, t⟩ := by
+      ∃ r ∈ e.reads.val, ∃ x, answer.entries.val[r.val]? = some x ∧ x.place = ⟨w, t⟩ := by
   have hp := h.premises
   obtain ⟨-, -, -, hty⟩ := premises_term hp hn
   simp only [Typed, ht] at hty
   obtain ⟨-, n, b, hnb, hb, hfam, hunit, -, hby⟩ := hty
   have hyn : p.terms.val[y.place.term.val]? = some n := by rw [hyp]; exact hnb
-  have hval : (analysisAt answer.entries.val ⟨e.place.frame, m.measure⟩).outcome =
+  have hval : analysisAt answer.entries.val ⟨e.place.frame, m.measure⟩ =
       .value (.measure q F owner) := by
     rw [← hyp, Explanation.analysisAt_entry h.isAnswer.once hy]; exact hv
   have hby : IsBy b.owned := by
@@ -697,7 +700,7 @@ theorem AnswerOf.magnitude_found (h : AnswerOf p limits request answer) {e : Ent
   obtain ⟨d', hd', hr⟩ := hr
   obtain rfl := owned_definition hd' hf hs
   simp only [headed, Prod.mk.injEq] at hr
-  have hmem : ((⟨w, t⟩ : Place), true) ∈ reads := by
+  have hmem : (⟨w, t⟩ : Place) ∈ reads := by
     rw [hr.2]
     refine List.mem_cons_of_mem _ ?_
     have hunits : dynamicUnits p m.family [m.unit] = [m.unit] := by
@@ -706,9 +709,9 @@ theorem AnswerOf.magnitude_found (h : AnswerOf p limits request answer) {e : Ent
     have hplaces : scalePlaces p d m.family [m.unit] w = [⟨w, t⟩] := by
       simp [scalePlaces, hu, hds, hdt]
     rw [hplaces]
-    simp only [primitiveReads, walkReads, List.map_cons, List.map_nil]
+    simp only [strictReads, walkReads]
     unfold readUntil
-    split_ifs <;> simp [readUntil, demandUntil]
+    split_ifs <;> simp [readUntil]
   obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hmem
   obtain ⟨r, x, hrk, hx, hxp⟩ := Explanation.read_at hre hk
   exact ⟨r, List.mem_of_getElem? hrk, x, hx, hxp⟩

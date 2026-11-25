@@ -484,7 +484,7 @@ fn term_ranked(program: &Program, ranking: &Ranking, node: &Node, level: Level) 
         Term::Choose(default, branches) => {
             is_below(ranking, *default, level) && branches_ranked(ranking, branches, level)
         }
-        Term::Veto(_, _) => true,
+        Term::Veto(_) => true,
         Term::Probe(a) => is_below(ranking, *a, level),
         Term::List(elements) => operands_ranked(ranking, elements, level),
         Term::Each(each) => each_ranked(program, ranking, node, *each, level),

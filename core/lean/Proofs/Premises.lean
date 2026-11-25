@@ -175,6 +175,49 @@ theorem predicates_scoped_spec (p : Program) (cs : Slice Predicate) (scope : Usi
   unfold planning.definitions.predicates_scoped
   exact each_spec cs _ (fun c _ => has_scope_spec p c.condition scope)
 
+theorem condition_differs_spec {cs : Slice Predicate} {i j : Usize} {a b : Predicate}
+    (hi : cs.val[i.val]? = some a) (hj : cs.val[j.val]? = some b) :
+    planning.definitions.condition_differs cs i j ⦃ r => r = true ↔ b.condition ≠ a.condition ⦄ := by
+  unfold planning.definitions.condition_differs
+  obtain ⟨hil, hia⟩ := List.getElem?_eq_some_iff.mp hi
+  obtain ⟨hjl, hjb⟩ := List.getElem?_eq_some_iff.mp hj
+  clear hi hj
+  step as ⟨b', hb⟩
+  step as ⟨a', ha⟩
+  rw [hb, ha, hia, hjb]
+  simp
+
+theorem condition_new_spec {cs : Slice Predicate} {i : Usize} (hi : i.val < cs.val.length) :
+    planning.definitions.condition_new cs i ⦃ r => r = true ↔ ∀ (j : Nat) (hj : j < i.val),
+      cs.val[j].condition ≠ cs.val[i.val].condition ⦄ := by
+  unfold planning.definitions.condition_new
+  refine spec_mono (all_loop_spec i (planning.definitions.condition_differs cs i)
+    (P := fun j => ∀ h : j < i.val, cs.val[j].condition ≠ cs.val[i.val].condition)
+    (fun j hj => ?_)) fun r hr => ?_
+  · refine spec_mono (condition_differs_spec (List.getElem?_eq_getElem hi)
+      (List.getElem?_eq_getElem (hj.trans hi))) fun r hr => ?_
+    rw [hr]
+    exact ⟨fun h _ => h, fun h => h hj⟩
+  · rw [hr]
+    exact ⟨fun h j hj => h j hj hj, fun h j hj _ => h j hj⟩
+
+/-- 5.1: the conditions of a parameter are distinct terms. -/
+theorem are_conditions_distinct_spec (cs : Slice Predicate) :
+    planning.definitions.are_conditions_distinct cs
+      ⦃ r => r = true ↔ (cs.val.map (·.condition)).Nodup ⦄ := by
+  unfold planning.definitions.are_conditions_distinct
+  refine spec_mono (all_loop_spec (Slice.len cs) (planning.definitions.condition_new cs)
+    (P := fun i => ∀ (hi : i < cs.val.length) (j : Nat) (hj : j < i),
+      cs.val[j].condition ≠ cs.val[i].condition) (fun i hi => ?_)) fun r hr => ?_
+  · have hi' : i.val < cs.val.length := by scalar_tac
+    refine spec_mono (condition_new_spec hi') fun r hr => ?_
+    rw [hr]
+    exact ⟨fun h _ => h, fun h => h hi'⟩
+  · have hl : (Slice.len cs).val = cs.val.length := by scalar_tac
+    rw [hr, hl, List.Nodup, List.pairwise_iff_getElem]
+    simp only [List.length_map, List.getElem_map]
+    exact ⟨fun h i j _ hj hij => h j hj hj i hij, fun h i _ hi j hj => h j i (hj.trans hi) hi hj⟩
+
 theorem definition_parameter_scoped_spec {p : Program} {d x : Usize} {definition : Definition}
     {parameter : Parameter} (hd : p.definitions.val[d.val]? = some definition)
     (hx : definition.parameters.val[x.val]? = some parameter) :
@@ -183,13 +226,14 @@ theorem definition_parameter_scoped_spec {p : Program} {d x : Usize} {definition
   unfold planning.definitions.parameter_scoped ParameterScoped
   rw [index_eq hd, bind_ok, index_eq hx, bind_ok]
   have h := predicates_scoped_spec p (alloc.vec.Vec.deref parameter.predicates) parameter.scope
-  rw [deref_val] at h
+  have hn := are_conditions_distinct_spec (alloc.vec.Vec.deref parameter.predicates)
+  rw [deref_val] at h hn
   exact and_spec (is_own_spec p parameter.term definition.scope x) fun _ =>
     and_spec (is_given_spec p parameter.given definition.scope x) fun _ =>
     and_spec ((spec_mono (option_scoped_spec p parameter.default definition.scope) fun _ hb => by
         rw [hb, forall_toList])) fun _ =>
     and_spec (is_predicate_scope_spec p parameter.scope d x) fun _ =>
-    count_check_spec p parameter.scope 1#usize h
+    count_check_spec p parameter.scope 1#usize (and_spec h fun _ => hn)
 
 theorem parameters_scoped_spec {p : Program} {d : Usize} {definition : Definition}
     (hd : p.definitions.val[d.val]? = some definition) :

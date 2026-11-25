@@ -1055,7 +1055,7 @@ theorem term_typed_spec {p : Program} (hp : Sized p) (e : Usize) (node : Node) :
     have h := branches_typed_spec p (alloc.vec.Vec.deref bs) node.ty
     rw [deref_val] at h
     exact always (and_spec (has_type_spec p d node.ty) fun _ => h)
-  | Veto k m => simp
+  | Veto m => simp
   | Probe a => exact always (and_spec (is_spec _ _) fun _ => by simp)
   | List es =>
     have h := list_typed_spec p (alloc.vec.Vec.deref es) node.ty

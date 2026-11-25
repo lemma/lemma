@@ -186,7 +186,7 @@ inductive Rule (P : Program) (S : Signature) :
       Rule P S Γ (.junction β es) (es.map fun e => ⟨Γ, e, .item .boolean⟩) none [] (.item .boolean)
   | choose {Γ d bs T} : Rule P S Γ (.choose d bs)
       (⟨Γ, d, T⟩ :: bs.flatMap fun b => [⟨Γ, b.1, .item .boolean⟩, ⟨Γ, b.2, T⟩]) none [] T
-  | veto {Γ kind message T} : Rule P S Γ (.veto kind message) [] none [] T
+  | veto {Γ message T} : Rule P S Γ (.veto message) [] none [] T
   | isVeto {Γ e T} : Rule P S Γ (.isVeto e) [⟨Γ, e, T⟩] none [] (.item .boolean)
   | list {Γ es E} : Rule P S Γ (.list es) (es.map fun e => ⟨Γ, e, .item E⟩) none []
       (.list E es.length)

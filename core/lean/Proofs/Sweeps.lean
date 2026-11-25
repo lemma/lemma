@@ -598,7 +598,7 @@ theorem sweep_value_spec (hs : Setting plan request owners) {s : Sweeping}
 
 /-- The values of an entry have frames. -/
 theorem entry_frames {t : evaluation.table.Table} (h : TableIs plan request [] t) {i : Nat} {e : Entry}
-    (he : t.entries.val[i]? = some e) {v : Value} (hv : e.analysis.outcome = .Value v) :
+    (he : t.entries.val[i]? = some e) {v : Value} (hv : e.outcome = .Value v) :
     ValueFrames plan.program t.frames.val v := by
   have hm := List.mem_of_getElem? he
   obtain ⟨f, n, -, hn, -⟩ := h.valid e hm
@@ -608,7 +608,7 @@ theorem sweep_entry_spec (hs : Setting plan request owners) {s : Sweeping}
     (h : SweepingOk plan request s) (i : Usize) (hi : i.val < s.swept.val.length) :
     evaluation.sweep.sweep_entry plan request s i ⦃ r => SweptThen plan request s r
       fun pl => ∃ (n : Usize) (e : Entry) (v : Val), s.swept.val[i.val]? = some n ∧
-        s.table.entries.val[n.val]? = some e ∧ out e.analysis.outcome = .value v ∧
+        s.table.entries.val[n.val]? = some e ∧ out e.outcome = .value v ∧
         Holds plan.program s.table.frames.val v pl ⦄ := by
   unfold evaluation.sweep.sweep_entry
   step as ⟨n, hn⟩
@@ -617,12 +617,12 @@ theorem sweep_entry_spec (hs : Setting plan request owners) {s : Sweeping}
     h.scope (List.mem_of_getElem? hn')
   step as ⟨e, he⟩
   have he' : s.table.entries.val[n.val]? = some e := by rw [List.getElem?_eq_getElem hl, he]
-  step with outcome_clone_spec e.analysis.outcome as ⟨o, ho⟩
+  step with outcome_clone_spec e.outcome as ⟨o, ho⟩
   unfold evaluation.sweep.sweep_outcome
   cases o with
   | Value v =>
     simp only
-    have hout : out e.analysis.outcome = .value (val v) := by rw [← ho]; rfl
+    have hout : out e.outcome = .value (val v) := by rw [← ho]; rfl
     refine spec_mono (sweep_value_spec hs h (entry_frames h.table he' ho.symm) fun pl hp =>
       .inr ⟨i.val, n, e, val v, hi, hn', he', hout, hp⟩) ?_
     rintro r ⟨h1, h2, h3⟩
@@ -645,7 +645,17 @@ theorem sweep_entry_spec (hs : Setting plan request owners) {s : Sweeping}
     rw [he'] at q2
     obtain rfl := Option.some.inj q2
     rw [← ho] at q3
-    cases r <;> simp [out] at q3
+    simp [out] at q3
+  | Waits ns =>
+    simp only [spec_ok]
+    refine ⟨h, Grows.refl s, ?_⟩
+    rintro pl ⟨n', e', v', q1, q2, q3, q4⟩
+    rw [hn'] at q1
+    obtain rfl := Option.some.inj q1
+    rw [he'] at q2
+    obtain rfl := Option.some.inj q2
+    rw [← ho] at q3
+    simp [out] at q3
 
 /-! ## The sweep -/
 
@@ -653,7 +663,7 @@ theorem sweep_entry_spec (hs : Setting plan request owners) {s : Sweeping}
 structure SweptTo (plan : Plan) (definition : Definition) (s : Sweeping) (i : Nat) : Prop where
   roots : ∀ o ∈ definition.outlets.val, SweptAt (answerOf s) ⟨2#usize, o.body⟩
   holds : ∀ (j : Nat) (n : Usize) (e : Entry) (v : Val) pl, j < i → s.swept.val[j]? = some n →
-    s.table.entries.val[n.val]? = some e → out e.analysis.outcome = .value v →
+    s.table.entries.val[n.val]? = some e → out e.outcome = .value v →
     Holds plan.program s.table.frames.val v pl → SweptAt (answerOf s) pl
 
 theorem out_value {o : Outcome} {v : Val} (h : out o = .value v) :
@@ -662,7 +672,8 @@ theorem out_value {o : Outcome} {v : Val} (h : out o = .value v) :
   | Value x =>
     simp only [out, Out.value.injEq] at h
     exact ⟨x, rfl, h.symm⟩
-  | Veto r => cases r <;> simp [out] at h
+  | Veto r => simp [out] at h
+  | Waits ns => simp [out] at h
 
 theorem sweep_entries_loop_spec (hs : Setting plan request owners) {definition : Definition}
     {s : Sweeping} (h : SweepingOk plan request s) (h0 : SweptTo plan definition s 0) :

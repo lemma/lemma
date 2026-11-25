@@ -13,26 +13,26 @@ open evaluation.values evaluation.answer ir.program evaluation.request planning 
 
 /-- Analyses that agree with the entries. -/
 def Agree (entries : List Entry) (α : Analyses) : Prop :=
-  ∀ e ∈ entries, α e.place = reading e.analysis
+  ∀ e ∈ entries, α e.place = out e.outcome
 
-/-- The reads are these places, with this demand. -/
-def Reads (entries : List Entry) (reads : List Read) (places : List (Place × Bool)) : Prop :=
-  readPlaces entries reads = places.map (fun r => (some r.1, r.2))
+/-- The reads are these places. -/
+def Reads (entries : List Entry) (reads : List Usize) (places : List Place) : Prop :=
+  readPlaces entries reads = places.map some
 
 theorem Agree.extend {es : List Entry} {e : Entry} {α : Analyses} (h : Agree (es ++ [e]) α) :
     Agree es α := fun x hx => h x (List.mem_append_left _ hx)
 
-theorem readPlaces_extend {es : List Entry} (e : Entry) {rs : List Read}
-    (h : ∀ r ∈ rs, r.entry.val < es.length) :
+theorem readPlaces_extend {es : List Entry} (e : Entry) {rs : List Usize}
+    (h : ∀ r ∈ rs, r.val < es.length) :
     readPlaces (es ++ [e]) rs = readPlaces es rs := by
   apply List.map_congr_left
   intro r hr
   rw [List.getElem?_append_left (h r hr)]
 
-theorem Reads.scope {es : List Entry} {rs : List Read} {ps : List (Place × Bool)}
-    (h : Reads es rs ps) : ∀ r ∈ rs, r.entry.val < es.length := by
+theorem Reads.scope {es : List Entry} {rs : List Usize} {ps : List Place}
+    (h : Reads es rs ps) : ∀ r ∈ rs, r.val < es.length := by
   intro r hr
-  have hm : ((es[r.entry.val]?).map (·.place), r.demanded) ∈ readPlaces es rs :=
+  have hm : (es[r.val]?).map (·.place) ∈ readPlaces es rs :=
     List.mem_map_of_mem hr
   rw [h, List.mem_map] at hm
   obtain ⟨x, -, hx⟩ := hm
@@ -40,7 +40,7 @@ theorem Reads.scope {es : List Entry} {rs : List Read} {ps : List (Place × Bool
   rw [List.getElem?_eq_none (by omega)] at hx
   simp at hx
 
-theorem Reads.extend {es : List Entry} (e : Entry) {rs : List Read} {ps : List (Place × Bool)}
+theorem Reads.extend {es : List Entry} (e : Entry) {rs : List Usize} {ps : List Place}
     (h : Reads es rs ps) : Reads (es ++ [e]) rs ps := by
   unfold Reads
   rw [readPlaces_extend e h.scope]
@@ -48,22 +48,22 @@ theorem Reads.extend {es : List Entry} (e : Entry) {rs : List Read} {ps : List (
 
 theorem Reads.nil (es : List Entry) : Reads es [] [] := rfl
 
-theorem Reads.push {es : List Entry} {rs : List Read} {ps : List (Place × Bool)}
-    (h : Reads es rs ps) {u : Usize} {e : Entry} (he : es[u.val]? = some e) (b : Bool) :
-    Reads es (rs ++ [⟨u, b⟩]) (ps ++ [(e.place, b)]) := by
+theorem Reads.push {es : List Entry} {rs : List Usize} {ps : List Place}
+    (h : Reads es rs ps) {u : Usize} {e : Entry} (he : es[u.val]? = some e) :
+    Reads es (rs ++ [u]) (ps ++ [e.place]) := by
   unfold Reads readPlaces at *
   rw [List.map_append, List.map_append, h]
   simp [he]
 
-theorem Reads.append {es : List Entry} {rs rs' : List Read} {ps ps' : List (Place × Bool)}
+theorem Reads.append {es : List Entry} {rs rs' : List Usize} {ps ps' : List Place}
     (h : Reads es rs ps) (h' : Reads es rs' ps') : Reads es (rs ++ rs') (ps ++ ps') := by
   unfold Reads readPlaces at *
   rw [List.map_append, List.map_append, h, h']
 
 /-- The analysis of an entry is what any agreeing analyses give its place. -/
 theorem Agree.at {es : List Entry} {α : Analyses} (h : Agree es α) {i : Nat} {e : Entry}
-    (he : es[i]? = some e) : α e.place = readingAt es i := by
-  rw [h e (List.mem_of_getElem? he), readingAt, he]
+    (he : es[i]? = some e) : α e.place = outAt es i := by
+  rw [h e (List.mem_of_getElem? he), outAt, he]
 
 /-! ## The order of places (6.2) -/
 
@@ -438,8 +438,11 @@ theorem _root_.Lemma.Specification.OutcomeIs.subtype {p : Program} {frames : Lis
     (h : OutcomeIs p frames k o T) (hs : Subtype T T') : OutcomeIs p frames k o T' :=
   fun v hv => (h v hv).subtype hs
 
-theorem _root_.Lemma.Specification.OutcomeIs.veto {p : Program} {frames : List Frame} {k : Key} {r : Reason} {T : Ty} :
-    OutcomeIs p frames k (.Veto r) T := fun v hv => by simp at hv
+theorem _root_.Lemma.Specification.OutcomeIs.veto {p : Program} {frames : List Frame} {k : Key} {m : Message} {T : Ty} :
+    OutcomeIs p frames k (.Veto m) T := fun v hv => by simp at hv
+
+theorem _root_.Lemma.Specification.OutcomeIs.waits {p : Program} {frames : List Frame} {k : Key}
+    {ns : alloc.vec.Vec Need} {T : Ty} : OutcomeIs p frames k (.Waits ns) T := fun v hv => by simp at hv
 
 theorem _root_.Lemma.Specification.BoundIs.lift {p : Program} {frames : List Frame} {k k' : Key} {b : Bound} {T T' : Ty}
     (h : BoundIs p frames k b T) (hk : ∀ x : Key, x.Below k → x.Below k') (hs : Subtype T T')
@@ -532,7 +535,7 @@ def Precedes (entries : List Entry) (n k : Nat) : Prop :=
 
 /-- The entry at the index is of the place, with the value, and before every entry in the frame. -/
 structure Feeds (entries : List Entry) (k n : Nat) (pl : Place) (v : Val) : Prop where
-  entry : ∃ e, entries[n]? = some e ∧ e.place = pl ∧ out e.analysis.outcome = .value v
+  entry : ∃ e, entries[n]? = some e ∧ e.place = pl ∧ out e.outcome = .value v
   before : Precedes entries n k
 
 /-- The frame is of an element of the list that the list operator of the place reads. -/
@@ -548,7 +551,7 @@ def PredicateBorn (p : Program) (request : Request) (frames : List Frame) (entri
   ∃ frame d definition x parameter s n v, frames[pl.frame.val]? = some frame ∧
     scopeAt p frame = some (.Definition d) ∧ p.definitions.val[d.val]? = some definition ∧
     definition.parameters.val[x.val]? = some parameter ∧ pl.term = parameter.term ∧
-    (∀ α, (Specification.raw p request α frame parameter pl x).reads = [(s, true)]) ∧
+    (∀ α, (Specification.raw p request α frame parameter pl x).reads = [s]) ∧
     Feeds entries k.val n s v ∧ IsPredicate frames k pl parameter.scope v
 
 /-- What a frame is made of. -/
@@ -563,19 +566,19 @@ def Born (p : Program) (request : Request) (frames : List Frame) (entries : List
 
 /-- A place with a value has an entry. -/
 theorem analysisAt_value {entries : List Entry} {pl : Place} {v : Val}
-    (h : (analysisAt entries pl).outcome = .value v) : ∃ e ∈ entries, e.place = pl ∧
-      out e.analysis.outcome = .value v := by
+    (h : analysisAt entries pl = .value v) : ∃ e ∈ entries, e.place = pl ∧
+      out e.outcome = .value v := by
   unfold analysisAt at h
   split at h
   · rename_i e he
     exact ⟨e, List.mem_of_find?_eq_some he, by simpa using List.find?_some he, h⟩
-  · simp [fixed] at h
+  · simp at h
 
-/-- What a parameter is before its predicates is the analysis of one place. -/
+/-- What a parameter is before its predicates is the outcome of one place. -/
 theorem raw_place (p : Program) (request : Request) (frame : Frame) (parameter : Parameter)
     (place : Place) (x : Usize) : ∃ s, ∀ α,
-      (Specification.raw p request α frame parameter place x).reading = α s ∧
-      (Specification.raw p request α frame parameter place x).reads = [(s, true)] := by
+      (Specification.raw p request α frame parameter place x).outcome = α s ∧
+      (Specification.raw p request α frame parameter place x).reads = [s] := by
   unfold Specification.raw
   cases argumentPlace p frame place.frame x with
   | some a => exact ⟨a, fun α => ⟨rfl, rfl⟩⟩
@@ -587,11 +590,119 @@ theorem raw_place (p : Program) (request : Request) (frame : Frame) (parameter :
       | some t => exact ⟨_, fun α => ⟨rfl, rfl⟩⟩
       | none => exact ⟨_, fun α => ⟨rfl, rfl⟩⟩
 
+open Classical in
+/-- The request gives the value of a parameter. -/
+noncomputable def isProvided (p : Program) (request : Request) (frame : Frame) (place : Place)
+    (x : Usize) : Bool :=
+  decide (argumentPlace p frame place.frame x = none ∧ provided request frame x ≠ none)
+
+theorem raw_isProvided (p : Program) (request : Request) (α : Analyses) (frame : Frame)
+    (parameter : Parameter) (place : Place) (x : Usize) :
+    (Specification.raw p request α frame parameter place x).provided =
+      isProvided p request frame place x := by
+  unfold Specification.raw isProvided
+  cases argumentPlace p frame place.frame x with
+  | some a => simp
+  | none =>
+    cases provided request frame x with
+    | some g => simp
+    | none => cases parameter.default <;> simp
+
+/-! ## What can be waited for -/
+
+/-- The needs of a frame: what predicates with the frame can refuse. -/
+def refusalsOf (p : Program) (f : Frame) : List Need :=
+  match f.origin, scopeAt p f with
+  | .Predicate pl, some (.Predicate d x) => match scopeParameter p (.Definition d) x with
+    | some parameter => if parameter.scope = f.scope then
+        parameter.predicates.val.map fun c => ⟨pl, .Refused c.message⟩ else []
+    | none => []
+  | _, _ => []
+
+/-- The needs of frames: their places without a value, and what predicates can refuse. -/
+noncomputable def needsOf (p : Program) (frames : List Frame) : Universe :=
+  open Classical in
+  (placesOf p frames).image (fun pl => ⟨pl, .Missing⟩) ∪
+    (placesOf p frames).image (fun pl => ⟨pl, .Shape⟩) ∪ (frames.flatMap (refusalsOf p)).toFinset
+
+theorem needsOf_missing {p : Program} {frames : List Frame} {pl : Place} (h : Valid p frames pl) :
+    (⟨pl, .Missing⟩ : Need) ∈ needsOf p frames := by
+  classical
+  unfold needsOf
+  simp [mem_placesOf h]
+
+theorem needsOf_shape {p : Program} {frames : List Frame} {pl : Place} (h : Valid p frames pl) :
+    (⟨pl, .Shape⟩ : Need) ∈ needsOf p frames := by
+  classical
+  unfold needsOf
+  simp [mem_placesOf h]
+
+theorem needsOf_refused {p : Program} {frames : List Frame} {k : Nat} {f : Frame} {pl : Place}
+    {d x : Usize} {parameter : Parameter} {c : ir.program.Predicate} (hf : frames[k]? = some f)
+    (ho : f.origin = .Predicate pl) (hs : scopeAt p f = some (.Predicate d x))
+    (hp : scopeParameter p (.Definition d) x = some parameter) (hsc : parameter.scope = f.scope)
+    (hc : c ∈ parameter.predicates.val) : (⟨pl, .Refused c.message⟩ : Need) ∈ needsOf p frames := by
+  classical
+  unfold needsOf
+  refine Finset.mem_union_right _ ?_
+  rw [List.mem_toFinset, List.mem_flatMap]
+  refine ⟨f, List.mem_of_getElem? hf, ?_⟩
+  unfold refusalsOf
+  simp only [ho, hs, hp, ite_eq_left hsc]
+  exact List.mem_map_of_mem hc
+
+theorem needsOf_mono (p : Program) (frames more : List Frame) :
+    needsOf p frames ⊆ needsOf p (frames ++ more) := by
+  classical
+  unfold needsOf
+  refine Finset.union_subset_union (Finset.union_subset_union ?_ ?_) ?_
+  · exact Finset.image_subset_image (placesOf_mono p frames more)
+  · exact Finset.image_subset_image (placesOf_mono p frames more)
+  · intro n hn
+    rw [List.mem_toFinset] at hn ⊢
+    rw [List.flatMap_append]
+    exact List.mem_append_left _ hn
+
+theorem needsOf_card {p : Program} {frames : List Frame}
+    (h : ∀ D ∈ p.definitions.val, ∀ x ∈ D.parameters.val,
+      x.predicates.val.length ≤ sizeOf p x.scope.val) :
+    (needsOf p frames).card ≤ 3 * (frames.map fun frame => sizeOf p frame.scope.val).sum := by
+  classical
+  have h1 := placesOf_card p frames
+  have h2 : (frames.flatMap (refusalsOf p)).length ≤
+      (frames.map fun frame => sizeOf p frame.scope.val).sum := by
+    rw [List.length_flatMap]
+    refine List.sum_le_sum fun f _ => ?_
+    unfold refusalsOf
+    split
+    · rename_i pl d x ho hs
+      split
+      · rename_i parameter hp
+        split_ifs with hsc
+        · rw [List.length_map, ← hsc]
+          simp only [scopeParameter, Option.bind_eq_bind, Option.bind_eq_some_iff] at hp
+          obtain ⟨D, hD, hx⟩ := hp
+          exact h D (List.mem_of_getElem? hD) parameter (List.mem_of_getElem? hx)
+        · simp
+      · simp
+    · simp
+  unfold needsOf
+  have h3 := Finset.card_union_le ((placesOf p frames).image (fun pl => (⟨pl, .Missing⟩ : Need)) ∪
+    (placesOf p frames).image (fun pl => ⟨pl, .Shape⟩)) (frames.flatMap (refusalsOf p)).toFinset
+  have h4 := Finset.card_union_le ((placesOf p frames).image (fun pl => (⟨pl, .Missing⟩ : Need)))
+    ((placesOf p frames).image (fun pl => ⟨pl, .Shape⟩))
+  have h5 : ((placesOf p frames).image (fun pl => (⟨pl, .Missing⟩ : Need))).card ≤ _ :=
+    Finset.card_image_le
+  have h6 : ((placesOf p frames).image (fun pl => (⟨pl, .Shape⟩ : Need))).card ≤ _ :=
+    Finset.card_image_le
+  have h7 := List.toFinset_card_le (frames.flatMap (refusalsOf p))
+  omega
+
 /-! ## The table -/
 
 /-- What an entry is under any analyses that agree with the entries. -/
 def Ruled (p : Program) (request : Request) (frames : List Frame) (entries : List Entry)
-    (place : Place) (a : Reading) (reads : List Read) (term : Term) : Prop :=
+    (place : Place) (a : Out) (reads : List Usize) (term : Term) : Prop :=
   ∃ places, Reads entries reads places ∧
     ∀ α, Agree entries α → Rule p request frames α place a places term
 
@@ -609,11 +720,11 @@ structure TableOk (p : Program) (layout : Layout) (request : Request)
     ∃ u : Usize, u.val = i ∧ slots[slotOf p layout frames e.place]? = some (some u)
   entry : ∀ (n : Nat) (u : Usize), slots[n]? = some (some u) →
     ∃ e, entries[u.val]? = some e ∧ slotOf p layout frames e.place = n
-  wf : ∀ e ∈ entries, Wf (placesOf p frames) e.analysis
-  typed : ∀ e ∈ entries, WellTyped p frames e.place e.analysis.outcome
-  before : ∀ (i : Nat) (e : Entry), entries[i]? = some e → ∀ r ∈ e.reads.val, r.entry.val < i
+  wf : ∀ e ∈ entries, Wf (needsOf p frames) e.outcome
+  typed : ∀ e ∈ entries, WellTyped p frames e.place e.outcome
+  before : ∀ (i : Nat) (e : Entry), entries[i]? = some e → ∀ r ∈ e.reads.val, r.val < i
   ruled : ∀ e ∈ entries, ∃ node, p.terms.val[e.place.term.val]? = some node ∧
-    Ruled p request frames entries e.place (reading e.analysis) e.reads.val node.term
+    Ruled p request frames entries e.place (out e.outcome) e.reads.val node.term
   origins : ∀ (i : Nat) frame place, frames[i]? = some frame →
     originPlace frame.origin = some place → (∃ e ∈ entries, e.place = place) ∨ place ∈ pending
   born : Born p request frames entries
@@ -626,6 +737,9 @@ structure Setting (plan : Plan) (request : Request) (owners : List evaluation.in
   bound : IsBound plan.program plan.limits.rows.val plan.bound.val
   small : plan.bound.val ≤ 1073741823
   instant : Calendar.ValidDate request.instant
+  /-- A parameter has no more predicates than the scope of their conditions has terms. -/
+  conditions : ∀ D ∈ plan.program.definitions.val, ∀ x ∈ D.parameters.val,
+    x.predicates.val.length ≤ sizeOf plan.program x.scope.val
   owners : OwnersOk plan.program plan.limits.rows.val request owners
 
 abbrev TableIs (plan : Plan) (request : Request) (pending : List Place) (t : evaluation.table.Table) :
@@ -645,12 +759,6 @@ theorem TableOk.unique (h : TableIs plan request pending t)
   rw [hp, hv] at hu
   simp at hu
   rw [hu]
-
-theorem TableOk.card (h : TableIs plan request pending t) :
-    (placesOf plan.program t.frames.val).card ≤ Usize.max := by
-  refine le_trans (placesOf_card _ _) ?_
-  rw [← h.length]
-  exact t.slots.property
 
 theorem TableOk.agree (h : TableIs plan request pending t) :
     Agree t.entries.val (analysisAt t.entries.val) := by
@@ -711,14 +819,7 @@ theorem find_spec (hs : Setting plan request owners) (h : TableIs plan request p
     refine ⟨e, he, ?_⟩
     exact slot_inj hs.layout (h.valid e (List.mem_of_getElem? he)) hv hn
 
-@[step]
-theorem with_read_spec (rs : alloc.vec.Vec Read) (u : Usize) (b : Bool)
-    (h : rs.length < Usize.max) :
-    evaluation.table.with_read rs u b ⦃ r => r.val = rs.val ++ [⟨u, b⟩] ⦄ := by
-  unfold evaluation.table.with_read
-  step*
-
-/-- Reading the analysis of an entry. -/
+/-- Reading an entry. -/
 theorem entry_index {u : Usize} {e : Entry} (h : t.entries.val[u.val]? = some e) :
     ∃ hl : u.val < t.entries.val.length, t.entries.val[u.val] = e := by
   obtain ⟨hl, he⟩ := List.getElem?_eq_some_iff.mp h

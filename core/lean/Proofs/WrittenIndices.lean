@@ -488,7 +488,7 @@ theorem entryOut_means {φ : Usize} {i : Meaning.Instance}
   unfold Specification.entryOut Meaning.entryOut
   by_cases hc : ∃ v ∈ key, EmptyRange v
   · rw [ite_eq_left hc, ite_eq_left (he.mp hc)]
-    exact .computation .emptyKey
+    exact .veto .emptyKey
   · rw [ite_eq_right hc, ite_eq_right (hc ∘ he.mpr)]
     exact .value (index_written (.cons ⟨h, hi⟩ .nil))
 
@@ -502,11 +502,11 @@ theorem lookupOut_means {es : List (Usize × List Val)}
   unfold Specification.lookupOut Meaning.lookupOut
   by_cases hc : ∃ e ∈ es, compareKeys e.2 key = none
   · rw [ite_eq_left hc, ite_eq_right (hn.mp hc)]
-    exact .computation .noOrdering
+    exact .veto .noOrdering
   · rw [ite_eq_right hc, ite_eq_left (not_not.mp (hc ∘ hn.mpr))]
     clear hn hc
     induction h with
-    | nil => exact .computation .noMatch
+    | nil => exact .veto .noMatch
     | @cons e i es is hx _ ih =>
       have hm := matches_means hx.1 hk
       by_cases hc : KeyMatches e.2 key
@@ -571,7 +571,7 @@ theorem unique_means {vs : List Val} {ws : List Meaning.Value}
   by_cases hc : Unordered (vs.flatMap entriesOf)
   · rw [ite_eq_right (hn.mp hc)]
     simp only [hc, ite_true]
-    exact .computation .noOrdering
+    exact .veto .noOrdering
   · rw [ite_eq_left (not_not.mp (hc ∘ hn.mpr))]
     simp only [hc, ite_false, Meaning.holds, distinct_means hes]
     exact .value .boolean
@@ -588,7 +588,7 @@ theorem index_means {vs : List Val} {ws : List Meaning.Value}
   by_cases hc : Unordered (vs.flatMap entriesOf)
   · rw [ite_eq_right (hn.mp hc)]
     simp only [hc, ite_true]
-    exact .computation .noOrdering
+    exact .veto .noOrdering
   · rw [ite_eq_left (not_not.mp (hc ∘ hn.mpr))]
     by_cases hu : Specification.Distinct (vs.flatMap entriesOf)
     · rw [ite_eq_left (hd.mp hu)]
@@ -596,6 +596,6 @@ theorem index_means {vs : List Val} {ws : List Meaning.Value}
       exact .value (index_written hes)
     · rw [ite_eq_right (hu ∘ hd.mpr)]
       simp only [hc, hu, ite_false]
-      exact .computation .duplicateKey
+      exact .veto .duplicateKey
 
 end Lemma.Proofs

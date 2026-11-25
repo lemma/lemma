@@ -58,8 +58,8 @@ theorem ownedBy_extend {p : Program} {frames : List Frame} {w d : Usize} (more :
   exact ⟨f, s, get_extend more h1, h2⟩
 
 theorem givenMeasure_extend {p : Program} {frames : List Frame} {α : Analyses} {place : Place}
-    {offset : I64} {family : Usize} {owner : Option Usize} {g : Given} {a : Reading}
-    {reads : List (Place × Bool)} (more : List Frame)
+    {offset : I64} {family : Usize} {owner : Option Usize} {g : Given} {a : Out}
+    {reads : List Place} (more : List Frame)
     (h : GivenMeasure p frames α place offset family owner g a reads) :
     GivenMeasure p (frames ++ more) α place offset family owner g a reads := by
   unfold GivenMeasure at h ⊢
@@ -75,7 +75,7 @@ theorem givenMeasure_extend {p : Program} {frames : List Frame} {α : Analyses} 
       exact ⟨d, ownedBy_extend more h1, h2⟩
 
 theorem Rule_extend {p : Program} {request : Request} {frames : List Frame} {α : Analyses}
-    {place : Place} {a : Reading} {reads : List (Place × Bool)} {t : Term} (more : List Frame)
+    {place : Place} {a : Out} {reads : List Place} {t : Term} (more : List Frame)
     (h : Rule p request frames α place a reads t) :
     Rule p request (frames ++ more) α place a reads t := by
   cases t with
@@ -95,13 +95,13 @@ theorem Rule_extend {p : Program} {request : Request} {frames : List Frame} {α 
         (match measureOf parameter.declared with
           | some m => GivenMeasure p frames α place (offsetOf request.instant) m.family
               parameter.owner g a reads
-          | none => a = constant (givenOut ⟨0#usize, none, fun _ => 0,
-              offsetOf request.instant⟩ g) ∧ reads = []) →
+          | none => a = givenOut ⟨0#usize, none, fun _ => 0,
+              offsetOf request.instant⟩ g ∧ reads = []) →
         match measureOf parameter.declared with
           | some m => GivenMeasure p (frames ++ more) α place (offsetOf request.instant) m.family
               parameter.owner g a reads
-          | none => a = constant (givenOut ⟨0#usize, none, fun _ => 0,
-              offsetOf request.instant⟩ g) ∧ reads = [] := by
+          | none => a = givenOut ⟨0#usize, none, fun _ => 0,
+              offsetOf request.instant⟩ g ∧ reads = [] := by
       intro g _ hg
       cases hm : measureOf parameter.declared with
       | none => rw [hm] at hg; exact hg
@@ -116,6 +116,7 @@ theorem Rule_extend {p : Program} {request : Request} {frames : List Frame} {α 
       | Rows rows =>
         obtain ⟨h5, d, is, h6, h7, h8⟩ := h4
         exact ⟨h5, d, is, h6, rows_extend more h7, h8⟩
+      | Invalid n => exact h4
   | Binder k =>
     obtain ⟨f, b, h1, h2⟩ := h
     exact ⟨f, b, get_extend more h1, h2⟩
@@ -139,7 +140,7 @@ theorem Rule_extend {p : Program} {request : Request} {frames : List Frame} {α 
   | Primitive _ _ => exact h
   | Junction _ _ => exact h
   | Choose _ _ => exact h
-  | Veto _ _ => exact h
+  | Veto _ => exact h
   | Probe _ => exact h
   | List _ => exact h
   | End _ _ => exact h
@@ -323,12 +324,11 @@ theorem FramesOk.add (h : FramesOk p request frames) {more : List Frame}
     · exact (h.formed k hl).extend more
     · exact hformed k hl hk
 
-theorem Bounded.mono {U U' : Universe} {l : List Place} (hu : U ⊆ U') (h : Bounded U l) :
+theorem Bounded.mono {U U' : Universe} {l : List Need} (hu : U ⊆ U') (h : Bounded U l) :
     Bounded U' l := ⟨h.ascending, fun k hk => hu (h.mem k hk)⟩
 
-theorem Wf.mono {U U' : Universe} {a : Analysis} (hu : U ⊆ U') (h : Wf U a) : Wf U' a :=
-  ⟨h.openKeys.mono hu, h.asked.mono hu,
-    fun ks hk => ⟨(h.outcome ks hk).1.mono hu, (h.outcome ks hk).2⟩⟩
+theorem Wf.mono {U U' : Universe} {o : Outcome} (hu : U ⊆ U') (h : Wf U o) : Wf U' o :=
+  fun ns hn => ⟨(h ns hn).1.mono hu, (h ns hn).2⟩
 
 section
 
@@ -416,7 +416,7 @@ theorem TableOk.grow {bases bases' : List Usize} {entries : List Entry}
       have := List.mem_of_getElem? hu
       rw [List.mem_replicate] at this
       simp at this
-  wf e he := (h.wf e he).mono (placesOf_mono p frames more)
+  wf e he := (h.wf e he).mono (needsOf_mono p frames more)
   typed e he node hn := by
     rw [keyAt_extend more (h.valid e he)]
     exact (h.typed e he node hn).extend more

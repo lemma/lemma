@@ -592,9 +592,7 @@ fn put_next(pending: Pending, known: Known, term: &Term) -> Option<Pending> {
         Form::Primitive(operator, count) => put_primitive(pending, &term.ty, *operator, *count),
         Form::Junction(absorbing, count) => put_junction(pending, &term.ty, *absorbing, *count),
         Form::Choose(count) => put_choose(pending, &term.ty, *count),
-        Form::Veto(kind, message) => {
-            put_leaf(pending, &term.ty, program::Term::Veto(*kind, *message))
-        }
+        Form::Veto(message) => put_leaf(pending, &term.ty, program::Term::Veto(*message)),
         Form::Probe => put_probe(pending, &term.ty),
         Form::Own => put_leaf(pending, &term.ty, program::Term::Own),
         Form::Implicit(g) => put_leaf(pending, &term.ty, program::Term::Implicit(*g)),

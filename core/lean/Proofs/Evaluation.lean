@@ -37,7 +37,7 @@ theorem step_spec (h : At plan request owners pending t place frame node scope)
     simp only [Typed, ht] at hty
     simp only
     obtain ⟨hl, hk⟩ := kind_list hty
-    exact literal_spec (.Item (.Boolean b)) (.item hl (.boolean hk)) fun α => by
+    exact item_spec (.Boolean b) (.item hl (.boolean hk)) fun α => by
       rw [ht]; exact ⟨rfl, rfl⟩
   | Number q =>
     simp only [Typed, ht] at hty
@@ -45,7 +45,7 @@ theorem step_spec (h : At plan request owners pending t place frame node scope)
     step as ⟨q', hq'⟩
     subst hq'
     obtain ⟨hl, hk⟩ := kind_list hty.1
-    exact literal_spec (.Item (.Number q')) (.item hl (.number hk hty.2)) fun α => by
+    exact item_spec (.Number q') (.item hl (.number hk hty.2)) fun α => by
       rw [ht]; exact ⟨rfl, rfl⟩
   | Ratio q =>
     simp only [Typed, ht] at hty
@@ -53,7 +53,7 @@ theorem step_spec (h : At plan request owners pending t place frame node scope)
     step as ⟨q', hq'⟩
     subst hq'
     obtain ⟨hl, hk⟩ := kind_list hty.1
-    exact literal_spec (.Item (.Ratio q')) (.item hl (.ratio hk hty.2)) fun α => by
+    exact item_spec (.Ratio q') (.item hl (.ratio hk hty.2)) fun α => by
       rw [ht]; exact ⟨rfl, rfl⟩
   | Parameter x => exact parameter_spec h ht hst
   | Given x => exact given_spec h ht hst
@@ -136,27 +136,9 @@ theorem step_spec (h : At plan request owners pending t place frame node scope)
         exact hh.elim
     step with hc as ⟨c, hce, hca⟩
     exact choose_spec h ht c hca hce hnr
-  | Veto k m =>
+  | Veto m =>
     simp only
-    have hv : evaluation.rules.veto k m ⦃ a => Wf (placesOf plan.program t.frames.val) a ∧
-        (∃ w, a.outcome = .Veto w) ∧ reading a = Specification.veto k m ⦄ := by
-      unfold evaluation.rules.veto
-      cases k with
-      | User =>
-        simp only
-        have hu := fixed_spec (placesOf plan.program t.frames.val) (.User m)
-          (by intro ks hk; simp at hk)
-        step with hu as ⟨a, ha, haw, hao⟩
-        exact ⟨haw, ⟨_, hao⟩, ha⟩
-      | Computation =>
-        simp only
-        have hu := fixed_spec (placesOf plan.program t.frames.val) (.Computation (.Program m))
-          (by intro ks hk; simp at hk)
-        step with hu as ⟨a, ha, haw, hao⟩
-        exact ⟨haw, ⟨_, hao⟩, ha⟩
-    step with hv as ⟨a, haw, w, haw', ha⟩
-    refine alone_spec haw ?_ fun α => by rw [ht]; exact ⟨ha, rfl⟩
-    rw [haw']; exact OutcomeIs.veto
+    exact alone_spec (wf_veto _ _) OutcomeIs.veto fun α => by rw [ht]; exact ⟨rfl, rfl⟩
   | Probe a =>
     have hnr := not_framed hst (by simp [ht]) (by simp [ht])
     exact probing_spec h ht hnr

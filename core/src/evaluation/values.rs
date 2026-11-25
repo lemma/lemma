@@ -1,4 +1,4 @@
-//! Values, outcomes and analyses (`CORE.md` 3, 10.2).
+//! Values and outcomes (`CORE.md` 3).
 
 use crate::math::calendar::{Date, Time};
 use crate::math::rationals::Rational;
@@ -93,7 +93,7 @@ pub enum Value {
     List(Vec<Element>),
 }
 
-/// The message of a computation veto (3.2).
+/// The message of a veto (3.2).
 #[derive(Clone, Copy)]
 pub enum Message {
     /// A message of the program.
@@ -137,26 +137,28 @@ pub struct Place {
     pub term: usize,
 }
 
-/// The reason of a veto (3.2). The keys of `Missing` ascend.
-#[derive(Clone)]
-pub enum Reason {
-    Missing(Vec<Place>),
-    Computation(Message),
-    InvalidData(Place, usize),
-    User(usize),
+/// What is wrong with a key that is waited for (3.2).
+#[derive(Clone, Copy)]
+pub enum Lack {
+    /// The request gives nothing.
+    Missing,
+    /// What the request gives has not the shape of the parameter.
+    Shape,
+    /// A predicate with the message is false for what the request gives.
+    Refused(usize),
 }
 
-/// An outcome (3.2).
+/// A key that is waited for, and what is wrong there (3.2).
+#[derive(Clone, Copy)]
+pub struct Need {
+    pub place: Place,
+    pub lack: Lack,
+}
+
+/// What a term has (3.2): a value, a veto, or what it waits for, ascending.
 #[derive(Clone)]
 pub enum Outcome {
     Value(Value),
-    Veto(Reason),
-}
-
-/// An analysis (10.2). Both key lists ascend.
-#[derive(Clone)]
-pub struct Analysis {
-    pub outcome: Outcome,
-    pub open: Vec<Place>,
-    pub asked: Vec<Place>,
+    Veto(Message),
+    Waits(Vec<Need>),
 }

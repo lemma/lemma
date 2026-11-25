@@ -92,6 +92,19 @@ fn predicates_scoped(program: &Program, predicates: &[Predicate], scope: usize) 
     })
 }
 
+fn condition_differs(predicates: &[Predicate], i: usize, j: usize) -> bool {
+    predicates[j].condition != predicates[i].condition
+}
+
+fn condition_new(predicates: &[Predicate], i: usize) -> bool {
+    all(i, |j| condition_differs(predicates, i, j))
+}
+
+/// 5.1: the conditions of a parameter are distinct terms.
+fn are_conditions_distinct(predicates: &[Predicate]) -> bool {
+    all(predicates.len(), |i| condition_new(predicates, i))
+}
+
 fn parameter_scoped(program: &Program, scope: usize, d: usize, x: usize) -> bool {
     let parameter = &program.definitions[d].parameters[x];
     is_own(program, parameter.term, scope, x)
@@ -100,6 +113,7 @@ fn parameter_scoped(program: &Program, scope: usize, d: usize, x: usize) -> bool
         && is_predicate_scope(program, parameter.scope, d, x)
         && variable_count(program, parameter.scope) == 1
         && predicates_scoped(program, &parameter.predicates, parameter.scope)
+        && are_conditions_distinct(&parameter.predicates)
 }
 
 fn parameters_scoped(program: &Program, scope: usize, d: usize) -> bool {

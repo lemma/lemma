@@ -1,17 +1,17 @@
 //! The machine: it evaluates a place, with a stack of its own (`CORE.md` 7.1).
 
-use crate::evaluation::analyses::settled;
 use crate::evaluation::answer::{Entry, Frame};
 use crate::evaluation::elements::elements_from;
 use crate::evaluation::frames::{add_application, add_elements, add_predicates, add_rows};
 use crate::evaluation::lists::row_elements;
+use crate::evaluation::outcomes::item_outcome;
 use crate::evaluation::request::{Given, Request};
 use crate::evaluation::rules::step;
 use crate::evaluation::steps::{
     application_at, definition_at, parameter_of, Refining, State, Step,
 };
 use crate::evaluation::table::{find, slot, Conclusion, Table};
-use crate::evaluation::values::{Element, Item, Place, Value};
+use crate::evaluation::values::{Element, Item, Outcome, Place, Value};
 use crate::evaluation::walks::no_operands;
 use crate::ir::program::{Program, Term};
 use crate::ir::types::row_definition;
@@ -56,7 +56,7 @@ fn finish(layout: &Layout, mut table: Table, place: Place, conclusion: Conclusio
     table.slots[s] = Some(table.entries.len());
     table.entries.push(Entry {
         place,
-        analysis: conclusion.analysis,
+        outcome: conclusion.outcome,
         reads: conclusion.reads,
     });
     table
@@ -98,10 +98,10 @@ fn ascend(layout: &Layout, machine: Machine, place: Place, conclusion: Conclusio
     resume(table, machine.stack, machine.depth)
 }
 
-/// The analysis of an application: the instance whose frames are made last.
+/// What an application has: the instance whose frames are made last.
 fn instance_conclusion(table: &Table) -> Conclusion {
     Conclusion {
-        analysis: settled(Value::Item(Item::Instance(table.frames.len() - 1))),
+        outcome: item_outcome(Item::Instance(table.frames.len() - 1)),
         reads: Vec::new(),
     }
 }
@@ -161,7 +161,7 @@ fn given_parameter(program: &Program, e: usize) -> usize {
 /// The list of the rows whose frames are made last.
 fn rows_conclusion(first: usize, count: usize) -> Conclusion {
     Conclusion {
-        analysis: settled(Value::List(row_elements(first, count))),
+        outcome: Outcome::Value(Value::List(row_elements(first, count))),
         reads: Vec::new(),
     }
 }

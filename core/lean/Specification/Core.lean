@@ -13,7 +13,7 @@ open evaluation.values evaluation.answer ir.program evaluation.request planning 
 abbrev Kind := ir.types.Kind
 abbrev Ranking := planning.ranking.Ranking
 
-deriving instance DecidableEq for Place, Message, VetoKind, Operator, Scope, Predicate, Provider
+deriving instance DecidableEq for Place, Message, Lack, Need, Operator, Scope, Predicate, Provider
 deriving instance DecidableEq for Amount, Total, Sizing, Root, Magnitude, Declarer
 deriving instance DecidableEq for ListOperator, Each, FamilyKind, math.calendar.Date, math.calendar.Time
 deriving instance DecidableEq for WrittenDate, WrittenTime
@@ -127,191 +127,98 @@ def bound : Bound → Thunk
   | .Ready v => .ready (val v)
   | .Place p => .place p
 
-/-! ## Outcomes and analyses (3.2, 10.2), with key lists read as sets -/
+/-! ## Outcomes (3.2, 10.2), with lists of what is waited for read as sets -/
 
-/-- The reason of a veto (3.2). -/
-inductive Why where
-  | missing (keys : Set Place)
-  | computation (message : Message)
-  | invalidData (key : Place) (message : Usize)
-  | user (message : Usize)
+/-- What is waited for (3.2): keys, with what is wrong there. -/
+abbrev Needs := Set (Place × Lack)
 
-/-- An outcome (3.2). -/
+/-- What a term has (3.2): a value, a veto, or what it waits for. -/
 inductive Out where
   | value (v : Val)
-  | veto (why : Why)
+  | veto (m : Message)
+  | waits (N : Needs)
 
-/-- The set of the keys of a list. -/
-def keys (v : alloc.vec.Vec Place) : Set Place := {k | k ∈ v.val}
-
-def why : Reason → Why
-  | .Missing ks => .missing (keys ks)
-  | .Computation m => .computation m
-  | .InvalidData k m => .invalidData k m
-  | .User m => .user m
+/-- The set of a list. -/
+def needs (v : alloc.vec.Vec Need) : Needs := {n | ∃ x ∈ v.val, n = (x.place, x.lack)}
 
 def out : Outcome → Out
   | .Value v => .value (val v)
-  | .Veto r => .veto (why r)
+  | .Veto m => .veto m
+  | .Waits N => .waits (needs N)
 
-/-- An analysis (10.2). -/
-structure Reading where
-  outcome : Out
-  openKeys : Set Place
-  askedKeys : Set Place
+namespace Out
 
-def reading (a : Analysis) : Reading := ⟨out a.outcome, keys a.«open», keys a.asked⟩
+/-- There is no value. -/
+def NoValue (o : Out) : Prop := ∀ v, o ≠ .value v
 
-/-- 10.2: `A` is empty when the outcome is a value. -/
-def analysis (o : Out) (K A : Set Place) : Reading :=
-  match o with
-  | .value _ => ⟨o, K, ∅⟩
-  | .veto _ => ⟨o, K, A⟩
+def IsVeto (o : Out) : Prop := ∃ m, o = .veto m
 
-def settledValue (v : Val) : Reading := ⟨.value v, ∅, ∅⟩
-def fixed (r : Why) : Reading := ⟨.veto r, ∅, ∅⟩
-
-namespace Reading
-
-def Settled (a : Reading) : Prop := a.openKeys = ∅
-
-def isValue (a : Reading) : Prop := ∃ v, a.outcome = .value v
-
-/-- A veto with a reason other than `missing`. -/
-def hard (a : Reading) : Option Why :=
-  match a.outcome with
-  | .value _ => none
-  | .veto (.missing _) => none
-  | .veto r => some r
-
-def missing (a : Reading) : Set Place :=
-  match a.outcome with
-  | .veto (.missing K) => K
-  | _ => ∅
-
-def isMissing (a : Reading) : Prop := ∃ K, a.outcome = .veto (.missing K)
-
-def Definitive (a : Reading) : Prop := a.Settled ∧ a.hard ≠ none
-
-def CanYield (a : Reading) : Prop := a.isValue ∨ a.askedKeys ≠ ∅
-
-def askOrOpen (a : Reading) : Set Place :=
-  match a.outcome with
-  | .value _ => a.openKeys
-  | .veto _ => a.askedKeys
-
-def why? (a : Reading) : Option Why :=
-  match a.outcome with
-  | .value _ => none
-  | .veto r => some r
-
-def value? (a : Reading) : Option Val :=
-  match a.outcome with
-  | .value v => some v
-  | .veto _ => none
-
-end Reading
-
-/-- The union of sets of a list. -/
-def union (l : List (Set Place)) : Set Place := {k | ∃ s ∈ l, k ∈ s}
-
-open Classical in
-/-- 7.4: the outcome of a strict operator. -/
-noncomputable def strictOut (ops : List Reading) (f : List Val → Out) : Out :=
-  match (ops.filterMap Reading.hard).head? with
-  | some r => .veto r
-  | none =>
-    if ∃ a ∈ ops, a.isMissing then .veto (.missing (union (ops.map Reading.missing)))
-    else f (ops.filterMap Reading.value?)
-
-open Classical in
-/-- The operands that are read: up to and including the first that stops the walk. -/
-noncomputable def readUntil (stops : Reading → Prop) : List Reading → List Reading
-  | [] => []
-  | a :: ops => if stops a then [a] else a :: readUntil stops ops
-
-open Classical in
-/-- Which of the operands that are read are demanded (10.1): those up to and including the
-first that ends the demand. -/
-noncomputable def demandUntil (ends : Reading → Prop) : List Reading → List Bool
-  | [] => []
-  | a :: ops => true :: if ends a then ops.map fun _ => false else demandUntil ends ops
-
-/-- A settled veto with a reason other than `missing` stops a strict operator, and any veto
-with a reason other than `missing` ends its demand. -/
-def Reading.Hard (a : Reading) : Prop := a.hard ≠ none
-
-open Classical in
-/-- 10.2, `strict`. -/
-noncomputable def strict (ops : List Reading) (f : List Val → Out) : Reading :=
-  let rs := readUntil Reading.Definitive ops
-  analysis (strictOut rs f) (union (rs.map Reading.openKeys))
-    (if ∃ a ∈ rs, a.Definitive then ∅ else union (rs.map Reading.askOrOpen))
-
-open Classical in
-/-- 10.2, `branch`. -/
-noncomputable def branch (c b d : Reading) : Reading :=
-  if c.Settled then
-    match c.outcome with
-    | .value (.boolean true) => b
-    | .value _ => d
-    | .veto r => fixed r
-  else
-    analysis
-      (match c.outcome with
-        | .value (.boolean true) => b.outcome
-        | .value _ => d.outcome
-        | .veto r => .veto r)
-      (c.openKeys ∪ b.openKeys ∪ d.openKeys)
-      (if b.CanYield ∨ d.CanYield then
-        c.openKeys ∪ (if b.CanYield then b.askedKeys else ∅)
-          ∪ (if d.CanYield then d.askedKeys else ∅)
-      else ∅)
+def IsWaiting (o : Out) : Prop := ∃ N, o = .waits N
 
 /-- 7.5: the operand is the absorbing value. -/
-def Reading.Absorbs (β : Bool) (a : Reading) : Prop := a.outcome = .value (.boolean β)
+def Absorbs (β : Bool) (o : Out) : Prop := o = .value (.boolean β)
 
-/-- 10.2: the operand is the absorbing value, and settled. -/
-def Reading.Decides (β : Bool) (a : Reading) : Prop := a.Settled ∧ a.Absorbs β
+def value? : Out → Option Val
+  | .value v => some v
+  | _ => none
+
+def veto? : Out → Option Message
+  | .veto m => some m
+  | _ => none
+
+end Out
+
+/-- All that outcomes wait for. -/
+def waited (os : List Out) : Needs := {n | ∃ N, .waits N ∈ os ∧ n ∈ N}
 
 open Classical in
-/-- 7.5: the outcome of a junction with `β` absorbing. -/
-noncomputable def junctionOut (β : Bool) (ops : List Reading) : Out :=
-  if ∃ a ∈ ops, a.Absorbs β then .value (.boolean β)
-  else match (ops.filterMap Reading.why?).head? with
-    | some r => .veto r
+/-- 7.4 and 10.2, `strict`: the first veto, or what is waited for, or what the values give. -/
+noncomputable def strict (os : List Out) (f : List Val → Out) : Out :=
+  match (os.filterMap Out.veto?).head? with
+  | some m => .veto m
+  | none =>
+    if ∃ o ∈ os, o.IsWaiting then .waits (waited os) else f (os.filterMap Out.value?)
+
+open Classical in
+/-- What a walk reads: up to and including the first that stops it. -/
+noncomputable def readUntil {A : Type} (stops : A → Prop) : List A → List A
+  | [] => []
+  | a :: rest => if stops a then [a] else a :: readUntil stops rest
+
+/-- 10.2, `branch`. -/
+def branch (c b d : Out) : Out :=
+  match c with
+  | .value (.boolean true) => b
+  | .value _ => d
+  | o => o
+
+open Classical in
+/-- 7.5 and 10.2, `junction` with `β` absorbing: the absorbing value, or what is waited for, or the
+first veto, or the other value. -/
+noncomputable def junction (β : Bool) (os : List Out) : Out :=
+  if ∃ o ∈ os, o.Absorbs β then .value (.boolean β)
+  else if ∃ o ∈ os, o.IsWaiting then .waits (waited os)
+  else match (os.filterMap Out.veto?).head? with
+    | some m => .veto m
     | none => .value (.boolean !β)
 
-open Classical in
-/-- 10.2, `junction`. -/
-noncomputable def junction (β : Bool) (ops : List Reading) : Reading :=
-  let rs := readUntil (Reading.Decides β) ops
-  if ∃ a ∈ rs, a.Decides β then
-    ⟨.value (.boolean β), ∅, ∅⟩
-  else
-    let K := union (rs.map Reading.openKeys)
-    analysis (junctionOut β rs) K K
-
 /-- 7.7 and 10.2, `probe`. -/
-def probe (a : Reading) : Reading :=
-  ⟨.value (.boolean (match a.outcome with | .value _ => false | .veto _ => true)),
-    a.openKeys, ∅⟩
-
-/-- 10.2, `dependent`, for an analysis whose outcome is a value and what is computed from it. -/
-def dependent (a b : Reading) : Reading :=
-  analysis b.outcome (a.openKeys ∪ b.openKeys) (a.openKeys ∪ b.askedKeys)
+def probe : Out → Out
+  | .value _ => .value (.boolean false)
+  | .veto _ => .value (.boolean true)
+  | .waits N => .waits N
 
 /-! ## Entries (7.1) -/
 
 /-- The analysis of a place among entries. -/
-noncomputable def analysisAt (entries : List Entry) (p : Place) : Reading :=
+noncomputable def analysisAt (entries : List Entry) (p : Place) : Out :=
   match entries.find? (fun e => e.place = p) with
-  | some e => reading e.analysis
-  | none => fixed (.missing ∅)
+  | some e => out e.outcome
+  | none => .waits ∅
 
-/-- Entries read, as places with their demand. -/
-def readPlaces (entries : List Entry) (reads : List Read) : List (Option Place × Bool) :=
-  reads.map fun r => ((entries[r.entry.val]?).map (·.place), r.demanded)
+/-- Entries read, as places. -/
+def readPlaces (entries : List Entry) (reads : List Usize) : List (Option Place) :=
+  reads.map fun r => (entries[r.val]?).map (·.place)
 
 /-! ## The program -/
 
@@ -406,18 +313,18 @@ def AreElements (frames : List Frame) (ks : List Usize) (place : Place) (scope :
 
 Each gives the analysis of a place and what it reads, from the analyses of other places. -/
 
-abbrev Analyses := Place → Reading
+abbrev Analyses := Place → Out
 
 /-- A number within the limit, or the veto beyond it (8.2). -/
 noncomputable def exact (kind : ℚ → Val) (q : ℚ) : Out :=
   open Classical in
-  if Fits q then .value (kind q) else .veto (.computation .BeyondExact)
+  if Fits q then .value (kind q) else .veto .BeyondExact
 
 /-- A whole multiple of a step, or the veto of a step that is not positive (8.2). -/
 noncomputable def stepped (kind : ℚ → Val) (round : ℚ → Int) (q step : ℚ) : Out :=
   open Classical in
   if 0 < step then exact kind (round (q / step) * step)
-  else .veto (.computation .StepNotPositive)
+  else .veto .StepNotPositive
 
 /-- The nearest integer, an exact half away from zero (8.2). -/
 def nearest (q : ℚ) : Int := if 0 ≤ q then ⌊q + 1 / 2⌋ else ⌈q - 1 / 2⌉
@@ -425,7 +332,7 @@ def nearest (q : ℚ) : Int := if 0 ≤ q then ⌊q + 1 / 2⌋ else ⌈q - 1 / 2
 /-- A quotient, or the veto of a zero divisor (8.2). -/
 noncomputable def divided (kind : ℚ → Val) (result : ℚ) (divisor : ℚ) : Out :=
   open Classical in
-  if divisor = 0 then .veto (.computation .DivisionByZero) else exact kind result
+  if divisor = 0 then .veto .DivisionByZero else exact kind result
 
 /-- The operators on one kind of number (8.2): `kind` is the kind of the values. -/
 noncomputable def arithmetic (kind : ℚ → Val) : Operator → ℚ → ℚ → Option Out
@@ -454,7 +361,7 @@ noncomputable def single (kind : ℚ → Val) : Operator → ℚ → Option Out
 noncomputable def top (es : List Thunk) (q : ℚ) : Out :=
   open Classical in
   if ∃ n : ℕ, q = n then .value (.list (es.take q.num.toNat))
-  else .veto (.computation .CountNotWhole)
+  else .veto .CountNotWhole
 
 /-! ### Texts, dates and times (3.4, 8.4) -/
 
@@ -481,18 +388,18 @@ def holds : Operator → Ordering → Option Bool
 def ordered (op : Operator) (o : Option Ordering) : Option Out :=
   match o with
   | some o => (holds op o).map fun b => .value (.boolean b)
-  | none => (holds op .eq).map fun _ => .veto (.computation .NoOrdering)
+  | none => (holds op .eq).map fun _ => .veto .NoOrdering
 
 open Classical in
 /-- A date with a property, or the veto that there is none. -/
 noncomputable def dateOut (P : math.calendar.Date → Prop) : Out :=
-  if h : ∃ d, P d then .value (.date h.choose) else .veto (.computation .DateOutOfRange)
+  if h : ∃ d, P d then .value (.date h.choose) else .veto .DateOutOfRange
 
 open Classical in
 /-- A range of dates with a property, or the veto that there is none. -/
 noncomputable def dateRangeOut (P : math.calendar.DateRange → Prop) : Out :=
   if h : ∃ x, P x then .value (.range (.date h.choose.low) (.date h.choose.high))
-  else .veto (.computation .DateOutOfRange)
+  else .veto .DateOutOfRange
 
 /-- 8.4: a date moved by microseconds. -/
 structure ShiftedBy (d : math.calendar.Date) (n : Int) (s : math.calendar.Date) : Prop where
@@ -514,13 +421,13 @@ open Classical in
 /-- `shift_duration`. -/
 noncomputable def shiftDuration (d : math.calendar.Date) (q : ℚ) : Out :=
   if ∃ n : Int, q * 1000000 = n then dateOut (ShiftedBy d (q * 1000000).num)
-  else .veto (.computation .NotMicroseconds)
+  else .veto .NotMicroseconds
 
 open Classical in
 /-- `shift_calendar`. -/
 noncomputable def shiftCalendar (d : math.calendar.Date) (q : ℚ) : Out :=
   if ∃ n : Int, q = n then dateOut (MovedBy d q.num)
-  else .veto (.computation .NotMonths)
+  else .veto .NotMonths
 
 /-- `span_duration`: the seconds from one date to another. -/
 def spanDuration (a b : math.calendar.Date) : ℚ :=
@@ -542,7 +449,7 @@ def IsTimeOf (d : math.calendar.Date) (t : math.calendar.Time) : Prop :=
 
 open Classical in
 noncomputable def toTime (d : math.calendar.Date) : Out :=
-  if h : ∃ t, IsTimeOf d t then .value (.time h.choose) else .veto (.missing ∅)
+  if h : ∃ t, IsTimeOf d t then .value (.time h.choose) else .waits ∅
 
 /-- `calendar_year`, `calendar_month` and `calendar_week`. -/
 noncomputable def calendarOut (op : Operator) (d : math.calendar.Date) : Option Out :=
@@ -579,12 +486,12 @@ noncomputable def applyDates : Operator → List Val → Option Out
   | .Is, [.time a, .time b] => some (.value (.boolean (decide
       (a.offset = b.offset ∧ a.micros = b.micros))))
   | .Range, [a, b] => some (match compareVals a b with
-      | none => .veto (.computation .NoOrdering)
+      | none => .veto .NoOrdering
       | some .gt => .value (.range b a)
       | some _ => .value (.range a b))
   | .Member, [a, .range lo hi] => some (match compareVals lo a, compareVals hi a with
       | some l, some h => .value (.boolean (decide (l ≠ .gt ∧ h = .gt)))
-      | _, _ => .veto (.computation .NoOrdering))
+      | _, _ => .veto .NoOrdering)
   | op, [.date a, .date b] => ordered op (compareVals (.date a) (.date b))
   | op, [.time a, .time b] => ordered op (compareVals (.time a) (.time b))
   | _, _ => none
@@ -600,15 +507,15 @@ noncomputable def representation (q : ℚ) : math.rationals.Rational :=
 /-- The result of an approximate function. -/
 noncomputable def approximation (kind : ℚ → Val) : math.approximate.Approximation → Out
   | .Value y => .value (kind (rational y))
-  | .TooLarge => .veto (.computation .BeyondExact)
-  | .OutsideDomain => .veto (.computation .OutsideDomain)
-  | .DivisionByZero => .veto (.computation .DivisionByZero)
-  | .NotDecided => .veto (.computation .NotDecided)
+  | .TooLarge => .veto .BeyondExact
+  | .OutsideDomain => .veto .OutsideDomain
+  | .DivisionByZero => .veto .DivisionByZero
+  | .NotDecided => .veto .NotDecided
 
 open Classical in
 /-- What an approximate function gives. Theorem 8 says what that is. -/
 noncomputable def approximated (kind : ℚ → Val) (x : Result math.approximate.Approximation) : Out :=
-  if h : ∃ y, x = ok y then approximation kind h.choose else .veto (.missing ∅)
+  if h : ∃ y, x = ok y then approximation kind h.choose else .waits ∅
 
 /-- The approximate functions (8.3). -/
 noncomputable def approximates : Operator → List Val → Option Out
@@ -720,7 +627,7 @@ def EmptyRange (v : Val) : Prop := ∃ a b, v = .range a b ∧ compareVals a b =
 open Classical in
 /-- 7.10: the index of one instance. A key always contains a value. -/
 noncomputable def entryOut (row : Usize) (key : List Val) : Out :=
-  if ∃ v ∈ key, EmptyRange v then .veto (.computation .EmptyKey) else .value (.index [(row, key)])
+  if ∃ v ∈ key, EmptyRange v then .veto .EmptyKey else .value (.index [(row, key)])
 
 /-- The entries of an index. -/
 def entriesOf : Val → List (Usize × List Val)
@@ -738,22 +645,22 @@ open Classical in
 /-- 7.10: whether the entries of indices are distinct. -/
 noncomputable def uniqueOut (vs : List Val) : Out :=
   let es := vs.flatMap entriesOf
-  if Unordered es then .veto (.computation .NoOrdering) else .value (.boolean (decide (Distinct es)))
+  if Unordered es then .veto .NoOrdering else .value (.boolean (decide (Distinct es)))
 
 open Classical in
 /-- 7.10: the entries of indices as one index. -/
 noncomputable def indexOut (vs : List Val) : Out :=
   let es := vs.flatMap entriesOf
-  if Unordered es then .veto (.computation .NoOrdering)
-  else if Distinct es then .value (.index es) else .veto (.computation .DuplicateKey)
+  if Unordered es then .veto .NoOrdering
+  else if Distinct es then .value (.index es) else .veto .DuplicateKey
 
 open Classical in
 /-- 7.10: the instance in an index whose key matches values. -/
 noncomputable def lookupOut (es : List (Usize × List Val)) (vs : List Val) : Out :=
-  if ∃ e ∈ es, compareKeys e.2 vs = none then .veto (.computation .NoOrdering)
+  if ∃ e ∈ es, compareKeys e.2 vs = none then .veto .NoOrdering
   else match es.find? fun e => KeyMatches e.2 vs with
     | some e => .value (.instance e.1)
-    | none => .veto (.computation .NoMatch)
+    | none => .veto .NoMatch
 
 /-- 7.10: `entry` and `lookup`. -/
 noncomputable def applyIndex : Operator → List Val → Option Out
@@ -767,13 +674,14 @@ noncomputable def apply (op : Operator) (vs : List Val) : Option Out :=
 
 /-- 7.11: a primitive on the bases of values. -/
 noncomputable def applyBases (op : Operator) (vs : List Val) : Out :=
-  (apply op (if op = .Range ∨ op = .Member then vs else vs.map base)).getD (.veto (.missing ∅))
+  (apply op (if op = .Range ∨ op = .Member then vs else vs.map base)).getD (.waits ∅)
 
 /-- 7.11: a number as a measure. -/
 def measured (family : Usize) (owner : Option Usize) : Out → Out
   | .value (.number q) => .value (.measure q family owner)
-  | .value _ => .veto (.missing ∅)
-  | .veto r => .veto r
+  | .value _ => .waits ∅
+  | .veto m => .veto m
+  | .waits _ => .waits ∅
 
 /-- 7.11: a primitive result as a measure, with the owner of a fresh one. -/
 noncomputable def applySized (op : Operator) (sizing : Sizing) (owner : Option Usize)
@@ -781,67 +689,53 @@ noncomputable def applySized (op : Operator) (sizing : Sizing) (owner : Option U
   match sizing with
   | .Keep j => match vs[j.val]? with
     | some (.measure _ family own) => measured family own (applyBases op vs)
-    | _ => .veto (.missing ∅)
+    | _ => .waits ∅
   | .Fresh family _ => measured family owner (applyBases op vs)
 
 /-- 7.4, 7.11: a primitive with its operand places. -/
-noncomputable def primitive (α : Analyses) (op : Operator) (operands : List Place) : Reading :=
+noncomputable def primitive (α : Analyses) (op : Operator) (operands : List Place) : Out :=
   strict (operands.map α) (applyBases op)
 
-/-- The operands a walk reads, with their demand. -/
-noncomputable def walkReads (α : Analyses) (stops ends : Reading → Prop)
-    (operands : List Place) : List (Place × Bool) :=
-  operands.zip (demandUntil ends (readUntil stops (operands.map α)))
+/-- The operands that a walk reads. -/
+noncomputable def walkReads (α : Analyses) (stops : Out → Prop) (operands : List Place) :
+    List Place :=
+  readUntil (fun p => stops (α p)) operands
 
-noncomputable def primitiveReads (α : Analyses) (operands : List Place) : List (Place × Bool) :=
-  walkReads α Reading.Definitive Reading.Hard operands
+/-- 7.4: the operands that a strict operator reads: up to and including the first veto. -/
+noncomputable def strictReads (α : Analyses) (operands : List Place) : List Place :=
+  walkReads α Out.IsVeto operands
 
 /-- 7.5: a junction with its operand places. -/
-noncomputable def junctionOf (α : Analyses) (β : Bool) (operands : List Place) : Reading :=
+noncomputable def junctionOf (α : Analyses) (β : Bool) (operands : List Place) : Out :=
   junction β (operands.map α)
 
-noncomputable def junctionReads (α : Analyses) (β : Bool) (operands : List Place) :
-    List (Place × Bool) :=
-  walkReads α (Reading.Decides β) (Reading.Absorbs β) operands
+noncomputable def junctionReads (α : Analyses) (β : Bool) (operands : List Place) : List Place :=
+  walkReads α (Out.Absorbs β) operands
 
 /-- 7.6, 7.10: what a choice without a true branch is: its default, or no match. -/
-def ending (α : Analyses) : Option Place → Reading
+def ending (α : Analyses) : Option Place → Out
   | some d => α d
-  | none => fixed (.computation .NoMatch)
-
-def endingReads (d : Option Place) (w : Bool) : List (Place × Bool) :=
-  match d with
-  | some d => [(d, w)]
-  | none => []
+  | none => .veto .NoMatch
 
 /-- 7.6: a choice, its branches from last to first. -/
-noncomputable def choose (α : Analyses) : List (Place × Place) → Option Place → Reading
+def choose (α : Analyses) : List (Place × Place) → Option Place → Out
   | [], d => ending α d
   | (c, b) :: rest, d => branch (α c) (α b) (choose α rest d)
 
-open Classical in
-/-- 7.6, 10.1, 10.2: what a choice reads. `w` says whether evaluation gets this far. -/
-noncomputable def chooseReads (α : Analyses) : List (Place × Place) → Option Place → Bool →
-    List (Place × Bool)
-  | [], d, w => endingReads d w
-  | (c, b) :: rest, d, w =>
-    let yes := (α c).outcome = .value (.boolean true)
-    let no := ∃ v, (α c).outcome = .value v ∧ v ≠ .boolean true
-    (c, w) ::
-      if (α c).Settled then
-        if yes then [(b, w)] else if no then chooseReads α rest d w else []
-      else (b, w && decide yes) :: chooseReads α rest d (w && decide no)
-
-/-- 7.7: a veto term. -/
-def veto : VetoKind → Usize → Reading
-  | .User, m => fixed (.user m)
-  | .Computation, m => fixed (.computation (.Program m))
+/-- 7.6, 10.2: what a choice reads: the conditions up to the first that is not false, and what that
+selects. -/
+def chooseReads (α : Analyses) : List (Place × Place) → Option Place → List Place
+  | [], d => d.toList
+  | (c, b) :: rest, d => c :: match α c with
+    | .value (.boolean true) => [b]
+    | .value _ => chooseReads α rest d
+    | _ => []
 
 /-! ## Measures (3.3, 7.11) -/
 
 /-- The instance that a term has as its value. -/
-def instanceOf (a : Reading) : Option Usize :=
-  match a.outcome with
+def instanceOf (o : Out) : Option Usize :=
+  match o with
   | .value (.instance i) => some i
   | _ => none
 
@@ -893,16 +787,16 @@ open Classical in
 noncomputable def inUnit (family : Usize) (owner : Option Usize) (n scale : ℚ) : Out :=
   if 0 < scale then
     if Fits (n * scale) then .value (.measure (n * scale) family owner)
-    else .veto (.computation .BeyondExact)
-  else .veto (.computation .ScaleNotPositive)
+    else .veto .BeyondExact
+  else .veto .ScaleNotPositive
 
 open Classical in
 /-- 7.11: the magnitude of a measure in a unit of a scale. -/
 noncomputable def magnitudeIn (q scale : ℚ) : Out :=
   if 0 < scale then
     if Fits (q / scale) then .value (.number (q / scale))
-    else .veto (.computation .BeyondExact)
-  else .veto (.computation .ScaleNotPositive)
+    else .veto .BeyondExact
+  else .veto .ScaleNotPositive
 
 /-- The units that an end of a request range is in. -/
 def endUnits : GivenEnd → List Usize
@@ -920,6 +814,7 @@ def givenUnits : Given → List Usize
   | .Item i => itemUnits i
   | .List is => is.val.flatMap itemUnits
   | .Rows _ => []
+  | .Invalid _ => []
 
 /-- 3.4: a date in an offset, when it is written without one. -/
 def placedDate (w : WrittenDate) (offset : I64) : math.calendar.Date :=
@@ -953,11 +848,11 @@ noncomputable def givenEnd (x : Reader) : GivenEnd → Out
   | .Time t => .value (.time (placedTime t x.offset))
   | .Magnitude n u => inUnit x.family x.owner (rational n) (x.scale u)
 
-/-- 7.8: the range of two ends, or the first veto. -/
+/-- 7.8: the range of two ends, or the first outcome that is no value. -/
 noncomputable def rangeOut : Out → Out → Out
-  | .value a, .value b => (applyDates .Range [a, b]).getD (.veto (.missing ∅))
-  | .veto r, _ => .veto r
-  | _, .veto r => .veto r
+  | .value a, .value b => (applyDates .Range [a, b]).getD (.waits ∅)
+  | .value _, o => o
+  | o, _ => o
 
 /-- 7.8: a request value that is no list. -/
 noncomputable def givenItem (x : Reader) : GivenItem → Out
@@ -970,74 +865,68 @@ noncomputable def givenItem (x : Reader) : GivenItem → Out
   | .Magnitude n u => inUnit x.family x.owner (rational n) (x.scale u)
   | .Range a b => rangeOut (givenEnd x a) (givenEnd x b)
 
-/-- The first veto, or the list of the values. -/
+/-- The first outcome that is no value, or the list of the values. -/
 def listOut (outs : List Out) : Out :=
   match outs.findSome? (fun o => match o with
-    | .veto r => some r
-    | .value _ => none) with
-  | some r => .veto r
-  | none => .value (.list (outs.filterMap fun o => match o with
-    | .value v => some (.ready v)
-    | .veto _ => none))
+    | .value _ => none
+    | o => some o) with
+  | some o => o
+  | none => .value (.list ((outs.filterMap Out.value?).map .ready))
 
-/-- 7.8: a request value. -/
+/-- 7.8: a request value of the shape of its parameter, but for rows. -/
 noncomputable def givenOut (x : Reader) : Given → Out
   | .Item i => givenItem x i
   | .List is => listOut (is.val.map (givenItem x))
-  | .Rows _ => .veto (.missing ∅)
+  | .Rows _ => .waits ∅
+  | .Invalid _ => .waits ∅
 
 /-- A place that is read first, and what depends on its value. -/
-noncomputable def headed (α : Analyses) (head : Place) (rest : Reading × List (Place × Bool)) :
-    Reading × List (Place × Bool) :=
-  (dependent (α head) rest.1, (head, true) :: rest.2)
+def headed (head : Place) (rest : Out × List Place) : Out × List Place := (rest.1, head :: rest.2)
 
 /-- What is read of the scales of units for an owner, and made of it. -/
 noncomputable def scaled (p : Program) (α : Analyses) (d : Usize) (family : Usize)
-    (units : List Usize) (owner : Usize) (f : (Usize → ℚ) → Out) : Reading × List (Place × Bool) :=
+    (units : List Usize) (owner : Usize) (f : (Usize → ℚ) → Out) : Out × List Place :=
   let dynamic := dynamicUnits p family units
   let ps := scalePlaces p d family dynamic owner
-  (strict (ps.map α) fun vs => f (scaleOf p family dynamic vs), primitiveReads α ps)
-
-/-- An analysis without keys. -/
-def constant (o : Out) : Reading := ⟨o, ∅, ∅⟩
+  (strict (ps.map α) fun vs => f (scaleOf p family dynamic vs), strictReads α ps)
 
 /-- 7.11, 10.3: a measure literal. -/
 noncomputable def QuantityRule (p : Program) (frames : List Frame) (α : Analyses) (place : Place)
-    (q : Quantity) (a : Reading) (reads : List (Place × Bool)) : Prop :=
+    (q : Quantity) (a : Out) (reads : List Place) : Prop :=
   match q.owner with
-  | none => a = constant (inUnit q.family none (rational q.number)
-      (scaleOf p q.family [] [] q.unit)) ∧ reads = []
+  | none => a = inUnit q.family none (rational q.number)
+      (scaleOf p q.family [] [] q.unit) ∧ reads = []
   | some e =>
     let head : Place := ⟨place.frame, e⟩
     match instanceOf (α head) with
-    | none => a = α head ∧ reads = [(head, true)]
+    | none => a = α head ∧ reads = [head]
     | some w => ∃ d, OwnedBy p frames w d ∧
-        (a, reads) = headed α head (scaled p α d q.family [q.unit] w fun scale =>
+        (a, reads) = headed head (scaled p α d q.family [q.unit] w fun scale =>
           inUnit q.family (some w) (rational q.number) (scale q.unit))
 
 /-- 7.11, 10.3: the magnitude of a measure in a unit. -/
 noncomputable def MagnitudeRule (p : Program) (frames : List Frame) (α : Analyses) (place : Place)
-    (m : Magnitude) (a : Reading) (reads : List (Place × Bool)) : Prop :=
+    (m : Magnitude) (a : Out) (reads : List Place) : Prop :=
   let head : Place := ⟨place.frame, m.measure⟩
-  match (α head).outcome with
-  | .value (.measure q _ (some w)) => ∃ d, OwnedBy p frames w d ∧ (a, reads) = headed α head
+  match α head with
+  | .value (.measure q _ (some w)) => ∃ d, OwnedBy p frames w d ∧ (a, reads) = headed head
       (scaled p α d m.family [m.unit] w fun scale => magnitudeIn q (scale m.unit))
-  | .value (.measure q _ none) => (a, reads) = headed α head
-      (constant (magnitudeIn q (scaleOf p m.family [] [] m.unit)), [])
-  | _ => a = α head ∧ reads = [(head, true)]
+  | .value (.measure q _ none) => (a, reads) = headed head
+      (magnitudeIn q (scaleOf p m.family [] [] m.unit), [])
+  | _ => a = α head ∧ reads = [head]
 
 /-- 7.11, 10.3: a primitive whose result is a measure. -/
 noncomputable def SizedRule (α : Analyses) (place : Place) (op : Operator) (es : List Usize)
-    (sizing : Sizing) (a : Reading) (reads : List (Place × Bool)) : Prop :=
+    (sizing : Sizing) (a : Out) (reads : List Place) : Prop :=
   let ps : List Place := es.map (⟨place.frame, ·⟩)
-  let rest (owner : Option Usize) : Reading × List (Place × Bool) :=
-    (strict (ps.map α) (applySized op sizing owner), primitiveReads α ps)
+  let rest (owner : Option Usize) : Out × List Place :=
+    (strict (ps.map α) (applySized op sizing owner), strictReads α ps)
   match sizing with
   | .Fresh _ (some e) =>
     let head : Place := ⟨place.frame, e⟩
     match instanceOf (α head) with
-    | none => a = α head ∧ reads = [(head, true)]
-    | some w => (a, reads) = headed α head (rest (some w))
+    | none => a = α head ∧ reads = [head]
+    | some w => (a, reads) = headed head (rest (some w))
   | _ => (a, reads) = rest none
 
 /-- The definition of the instance of a frame. -/
@@ -1050,8 +939,8 @@ def definitionAt (p : Program) (frames : List Frame) (φ : Usize) : Option Defin
 /-- What a parameter is before its predicates: its analysis, what it reads, and whether the
 request gives its value. -/
 structure Raw where
-  reading : Reading
-  reads : List (Place × Bool)
+  outcome : Out
+  reads : List Place
   provided : Bool
 
 /-- 7.8: the argument that binds a parameter of the instance of a frame. A literal argument is in
@@ -1081,14 +970,14 @@ noncomputable def raw (p : Program) (request : Request) (α : Analyses) (frame :
     (parameter : Parameter) (place : Place) (x : Usize) : Raw :=
   let value : Place := ⟨place.frame, parameter.given⟩
   match argumentPlace p frame place.frame x with
-  | some a => ⟨α a, [(a, true)], false⟩
+  | some a => ⟨α a, [a], false⟩
   | none =>
     match provided request frame x with
-    | some _ => ⟨α value, [(value, true)], true⟩
+    | some _ => ⟨α value, [value], true⟩
     | none =>
       match parameter.default with
-      | some t => ⟨α ⟨place.frame, t⟩, [(⟨place.frame, t⟩, true)], false⟩
-      | none => ⟨α value, [(value, true)], false⟩
+      | some t => ⟨α ⟨place.frame, t⟩, [⟨place.frame, t⟩], false⟩
+      | none => ⟨α value, [value], false⟩
 
 /-- 4.1: the definition whose instances the rows of a list type are. -/
 def rowDefinition (T : Ty) : Option Usize :=
@@ -1108,83 +997,80 @@ def measureOf (T : Ty) : Option MeasureType :=
 
 /-- 7.8: a request value of measures, sized by the owner of a term, or in literal units. -/
 noncomputable def GivenMeasure (p : Program) (frames : List Frame) (α : Analyses) (place : Place)
-    (offset : I64) (family : Usize) (owner : Option Usize) (g : Given) (a : Reading)
-    (reads : List (Place × Bool)) : Prop :=
+    (offset : I64) (family : Usize) (owner : Option Usize) (g : Given) (a : Out)
+    (reads : List Place) : Prop :=
   match owner with
-  | none => a = constant (givenOut ⟨family, none, scaleOf p family [] [], offset⟩ g) ∧ reads = []
+  | none => a = givenOut ⟨family, none, scaleOf p family [] [], offset⟩ g ∧ reads = []
   | some e =>
     let head : Place := ⟨place.frame, e⟩
     match instanceOf (α head) with
-    | none => a = α head ∧ reads = [(head, true)]
+    | none => a = α head ∧ reads = [head]
     | some w => ∃ d, OwnedBy p frames w d ∧
-        (a, reads) = headed α head (scaled p α d family (givenUnits g) w fun scale =>
+        (a, reads) = headed head (scaled p α d family (givenUnits g) w fun scale =>
           givenOut ⟨family, some w, scale, offset⟩ g)
 
 /-- 7.8, 10.3: the place of the request value of a parameter. -/
 noncomputable def GivenRule (p : Program) (request : Request) (frames : List Frame) (α : Analyses)
-    (place : Place) (x : Usize) (a : Reading) (reads : List (Place × Bool)) : Prop :=
+    (place : Place) (x : Usize) (a : Out) (reads : List Place) : Prop :=
   ∃ frame definition parameter, frames[place.frame.val]? = some frame ∧
     definitionAt p frames place.frame = some definition ∧
     definition.parameters.val[x.val]? = some parameter ∧
     match provided request frame x with
     | some (.Rows rows) => reads = [] ∧ ∃ d is, rowDefinition parameter.declared = some d ∧
         AreRows p frames is d place frame.implicits.val rows.val ∧
-        a = settledValue (.list (is.map fun i => .ready (.instance i)))
+        a = .value (.list (is.map fun i => .ready (.instance i)))
+    | some (.Invalid _) => reads = [] ∧ a = .waits {(⟨place.frame, parameter.term⟩, .Shape)}
     | some g => match measureOf parameter.declared with
       | some m => GivenMeasure p frames α place (offsetOf request.instant) m.family
           parameter.owner g a reads
-      | none => a = constant (givenOut ⟨0#usize, none, fun _ => 0, offsetOf request.instant⟩ g) ∧
+      | none => a = givenOut ⟨0#usize, none, fun _ => 0, offsetOf request.instant⟩ g ∧
           reads = []
-    | none =>
-      let key : Place := ⟨place.frame, parameter.term⟩
-      reads = [] ∧ if parameter.declared.list = none then a = ⟨.veto (.missing {key}), {key}, {key}⟩
-      else a = settledValue (.list [])
+    | none => reads = [] ∧ if parameter.declared.list = none then
+        a = .waits {(⟨place.frame, parameter.term⟩, .Missing)}
+      else a = .value (.list [])
 
-/-- 7.8: the reason of a predicate that is false. -/
-def refusal (place : Place) (provided : Bool) (message : Usize) : Why :=
-  if provided then .invalidData place message else .computation (.Program message)
+/-- 7.8: a predicate that is false: of the value that the request gives, or of another. -/
+def refusal (place : Place) (provided : Bool) (message : Usize) : Out :=
+  if provided then .waits {(place, .Refused message)} else .veto (.Program message)
 
 open Classical in
-/-- 7.8 and 10.3: the check of a predicate. -/
-noncomputable def check (r : Why) (a : Reading) : Reading :=
-  if a.outcome = .value (.boolean false) then ⟨.veto r, a.openKeys, a.openKeys⟩ else a
+/-- 7.8: the check of a predicate, from the analysis of its condition. -/
+noncomputable def check (refused : Out) (a : Out) : Out :=
+  if a = .value (.boolean false) then refused else a
 
 /-- 7.8, 10.3: the place of a parameter. -/
 def ParameterRule (p : Program) (request : Request) (frames : List Frame) (α : Analyses)
-    (place : Place) (x : Usize) (a : Reading) (reads : List (Place × Bool)) : Prop :=
+    (place : Place) (x : Usize) (a : Out) (reads : List Place) : Prop :=
   ∃ frame definition parameter, frames[place.frame.val]? = some frame ∧
     definitionAt p frames place.frame = some definition ∧
     definition.parameters.val[x.val]? = some parameter ∧
     let r := raw p request α frame parameter place x
-    (((∀ v, r.reading.outcome ≠ .value v) ∨ parameter.predicates.val = []) ∧
-      a = r.reading ∧ reads = r.reads) ∨
-    (∃ v k, r.reading.outcome = .value v ∧ parameter.predicates.val ≠ [] ∧
+    ((r.outcome.NoValue ∨ parameter.predicates.val = []) ∧ a = r.outcome ∧ reads = r.reads) ∨
+    (∃ v k, r.outcome = .value v ∧ parameter.predicates.val ≠ [] ∧
       IsPredicate frames k place parameter.scope v ∧
-      let cs : List Place := parameter.predicates.val.map fun c => ⟨k, c.condition⟩
-      let checks := parameter.predicates.val.map fun c =>
+      let checked (c : Predicate) : Out :=
         check (refusal place r.provided c.message) (α ⟨k, c.condition⟩)
-      a = dependent r.reading (strict checks fun _ => .value v) ∧
-      reads = r.reads ++
-        cs.zip (demandUntil Reading.Hard (readUntil Reading.Definitive checks)))
+      a = strict (parameter.predicates.val.map checked) (fun _ => .value v) ∧
+      reads = r.reads ++ (readUntil (fun c => (checked c).IsVeto) parameter.predicates.val).map
+        fun c => ⟨k, c.condition⟩)
 
 /-- 7.9: a projection. -/
 def ProjectRule (p : Program) (frames : List Frame) (α : Analyses) (operand : Place)
-    (label : Usize) (a : Reading) (reads : List (Place × Bool)) : Prop :=
+    (label : Usize) (a : Out) (reads : List Place) : Prop :=
   match instanceOf (α operand) with
-  | none => a = α operand ∧ reads = [(operand, true)]
+  | none => a = α operand ∧ reads = [operand]
   | some i => ∃ definition f, definitionAt p frames i = some definition ∧
       fieldOf definition label = some f ∧
-      a = dependent (α operand) (α ⟨i, f.2.2⟩) ∧
-      reads = [(operand, true), (⟨i, f.2.2⟩, true)]
+      a = α ⟨i, f.2.2⟩ ∧ reads = [operand, ⟨i, f.2.2⟩]
 
 /-- 7.9: a read of another place. -/
-def Follows (α : Analyses) (place : Place) (a : Reading) (reads : List (Place × Bool)) : Prop :=
-  a = α place ∧ reads = [(place, true)]
+def Follows (α : Analyses) (place : Place) (a : Out) (reads : List Place) : Prop :=
+  a = α place ∧ reads = [place]
 
 /-- 7.9: the instance of an application. -/
 def ApplyRule (p : Program) (request : Request) (frames : List Frame) (place : Place)
-    (application : Application) (a : Reading) (reads : List (Place × Bool)) : Prop :=
-  ∃ frame i, frames[place.frame.val]? = some frame ∧ a = settledValue (.instance i) ∧ reads = [] ∧
+    (application : Application) (a : Out) (reads : List Place) : Prop :=
+  ∃ frame i, frames[place.frame.val]? = some frame ∧ a = .value (.instance i) ∧ reads = [] ∧
     IsInstance p frames i application.definition (.Application place)
       (bind application.providers.val place.frame frame.implicits.val)
       (do
@@ -1210,7 +1096,7 @@ noncomputable def sortElements (descending : Bool) (es : List Thunk) (keys : Lis
 open Classical in
 /-- 7.10: the elements sorted, or the veto of keys that have no ordering. -/
 noncomputable def sortOut (descending : Bool) (es : List Thunk) (keys : List Val) : Out :=
-  if ∃ a ∈ keys, ∃ b ∈ keys, compareVals a b = none then .veto (.computation .NoOrdering)
+  if ∃ a ∈ keys, ∃ b ∈ keys, compareVals a b = none then .veto .NoOrdering
   else .value (.list (sortElements descending es keys))
 
 open Classical in
@@ -1222,8 +1108,8 @@ noncomputable def keepElements (es : List Thunk) (conditions : List Val) : List 
 noncomputable def foldOut (op : Operator) (first : Val) (vs : List Val) : Out :=
   vs.foldl (fun total v =>
     match total with
-    | .value a => (apply op [a, v]).getD (.veto (.missing ∅))
-    | .veto r => .veto r) (.value first)
+    | .value a => (apply op [a, v]).getD (.waits ∅)
+    | o => o) (.value first)
 
 /-- A number as a value. -/
 def amount : Amount → ℚ → Val
@@ -1239,70 +1125,70 @@ noncomputable def sumOut (total : Total) (owner : Option Usize) (vs : List Val) 
 
 /-- 7.10: a sum, of the owner that a place is, when it has one. -/
 noncomputable def sumRule (α : Analyses) (frame : Usize) (total : Total) (ps : List Place) :
-    Reading × List (Place × Bool) :=
-  let rest (owner : Option Usize) : Reading × List (Place × Bool) :=
-    (strict (ps.map α) (sumOut total owner), primitiveReads α ps)
+    Out × List Place :=
+  let rest (owner : Option Usize) : Out × List Place :=
+    (strict (ps.map α) (sumOut total owner), strictReads α ps)
   match total with
   | .Owned _ e =>
     let head : Place := ⟨frame, e⟩
     match instanceOf (α head) with
-    | none => (α head, [(head, true)])
-    | some w => headed α head (rest (some w))
+    | none => (α head, [head])
+    | some w => headed head (rest (some w))
   | _ => rest none
 
 /-- 7.10, 10.3: a list operator over the elements of its list: their places, the places of the
 bodies, and of the elements. -/
 noncomputable def eachOf (α : Analyses) (frame : Usize) (op : ListOperator) (es : List Thunk)
-    (ks : List Usize) (body : Usize) : Reading × List (Place × Bool) :=
+    (ks : List Usize) (body : Usize) : Out × List Place :=
   let ps : List Place := ks.map (⟨·, body⟩)
   match op with
-  | .Map => (settledValue (.list (ps.map .place)), [])
+  | .Map => (.value (.list (ps.map .place)), [])
   | .Filter => (strict (ps.map α) fun vs => .value (.list (keepElements es vs)),
-      primitiveReads α ps)
-  | .Sort descending => (strict (ps.map α) (sortOut descending es), primitiveReads α ps)
+      strictReads α ps)
+  | .Sort descending => (strict (ps.map α) (sortOut descending es), strictReads α ps)
   | .Find y =>
     let cs : List (Place × Place) := ks.map fun k => (⟨k, body⟩, ⟨k, y⟩)
-    (choose α cs none, chooseReads α cs none true)
+    (choose α cs none, chooseReads α cs none)
   | .Junction β => (junctionOf α β ps, junctionReads α β ps)
   | .Sum total => sumRule α frame total ps
   | .Product kind => (strict (ps.map α) fun vs =>
-      if vs = [] then .veto (.computation .ListEmpty) else foldOut .Multiply (amount kind 1) vs,
-      primitiveReads α ps)
-  | .Unique => (strict (ps.map α) uniqueOut, primitiveReads α ps)
-  | .Index => (strict (ps.map α) indexOut, primitiveReads α ps)
+      if vs = [] then .veto .ListEmpty else foldOut .Multiply (amount kind 1) vs,
+      strictReads α ps)
+  | .Unique => (strict (ps.map α) uniqueOut, strictReads α ps)
+  | .Index => (strict (ps.map α) indexOut, strictReads α ps)
 
 /-- 7.10, 10.3: a list operator at a place. -/
-def EachRule (frames : List Frame) (α : Analyses) (place : Place) (each : Each) (a : Reading)
-    (reads : List (Place × Bool)) : Prop :=
+def EachRule (frames : List Frame) (α : Analyses) (place : Place) (each : Each) (a : Out)
+    (reads : List Place) : Prop :=
   let list : Place := ⟨place.frame, each.list⟩
-  match (α list).outcome with
+  match α list with
   | .value (.list es) => ∃ ks, AreElements frames ks place each.scope es ∧
       let r := eachOf α place.frame each.operator es ks each.body
-      a = dependent (α list) r.1 ∧ reads = (list, true) :: r.2
-  | _ => a = α list ∧ reads = [(list, true)]
+      a = r.1 ∧ reads = list :: r.2
+  | _ => a = α list ∧ reads = [list]
 
 /-- 7.9: a thunk that is forced. -/
-def force (α : Analyses) : Thunk → Reading × List (Place × Bool)
-  | .ready v => (settledValue v, [])
-  | .place p => (α p, [(p, true)])
+def force (α : Analyses) : Thunk → Out × List Place
+  | .ready v => (.value v, [])
+  | .place p => (α p, [p])
 
 /-- 7.10, 10.3: the first or the last element of a list. -/
-def EndRule (α : Analyses) (list : Place) (last : Bool) (a : Reading)
-    (reads : List (Place × Bool)) : Prop :=
-  match (α list).outcome with
+def EndRule (α : Analyses) (list : Place) (last : Bool) (a : Out)
+    (reads : List Place) : Prop :=
+  match α list with
   | .value (.list es) =>
     let r := match (if last then es.getLast? else es.head?) with
       | some e => force α e
-      | none => (fixed (.computation .ListEmpty), [])
-    a = dependent (α list) r.1 ∧ reads = (list, true) :: r.2
-  | _ => a = α list ∧ reads = [(list, true)]
+      | none => (.veto .ListEmpty, [])
+    a = r.1 ∧ reads = list :: r.2
+  | _ => a = α list ∧ reads = [list]
 
 /-- 7 and 10.3: the rule of the term of a place. -/
 noncomputable def Rule (p : Program) (request : Request) (frames : List Frame) (α : Analyses)
-    (place : Place) (a : Reading) (reads : List (Place × Bool)) : Term → Prop
-  | .Boolean b => a = settledValue (.boolean b) ∧ reads = []
-  | .Number r => a = settledValue (.number (rational r)) ∧ reads = []
-  | .Ratio r => a = settledValue (.ratio (rational r)) ∧ reads = []
+    (place : Place) (a : Out) (reads : List Place) : Term → Prop
+  | .Boolean b => a = .value (.boolean b) ∧ reads = []
+  | .Number r => a = .value (.number (rational r)) ∧ reads = []
+  | .Ratio r => a = .value (.ratio (rational r)) ∧ reads = []
   | .Parameter x => ParameterRule p request frames α place x a reads
   | .Read l => ∃ frame definition f, frames[place.frame.val]? = some frame ∧
       definitionAt p frames frame.instance = some definition ∧
@@ -1319,7 +1205,7 @@ noncomputable def Rule (p : Program) (request : Request) (frames : List Frame) (
   | .Apply application => ApplyRule p request frames place application a reads
   | .Primitive op es =>
     let ps := es.val.map (⟨place.frame, ·⟩)
-    a = primitive α op ps ∧ reads = primitiveReads α ps
+    a = primitive α op ps ∧ reads = strictReads α ps
   | .Junction β es =>
     let ps := es.val.map (⟨place.frame, ·⟩)
     a = junctionOf α β ps ∧ reads = junctionReads α β ps
@@ -1327,37 +1213,37 @@ noncomputable def Rule (p : Program) (request : Request) (frames : List Frame) (
     let ps := (bs.val.map fun b =>
       (⟨place.frame, b.condition⟩, ⟨place.frame, b.body⟩)).reverse
     a = choose α ps (some ⟨place.frame, d⟩) ∧
-      reads = chooseReads α ps (some ⟨place.frame, d⟩) true
-  | .Veto k m => a = veto k m ∧ reads = []
-  | .Probe e => a = probe (α ⟨place.frame, e⟩) ∧ reads = [(⟨place.frame, e⟩, true)]
-  | .List es => a = settledValue (.list (es.val.map fun e => .place ⟨place.frame, e⟩)) ∧ reads = []
+      reads = chooseReads α ps (some ⟨place.frame, d⟩)
+  | .Veto m => a = .veto (.Program m) ∧ reads = []
+  | .Probe e => a = probe (α ⟨place.frame, e⟩) ∧ reads = [⟨place.frame, e⟩]
+  | .List es => a = .value (.list (es.val.map fun e => .place ⟨place.frame, e⟩)) ∧ reads = []
   | .Each each => EachRule frames α place each a reads
   | .End last list => EndRule α ⟨place.frame, list⟩ last a reads
   | .Own => ∃ frame, frames[place.frame.val]? = some frame ∧
-      a = settledValue (.instance frame.instance) ∧ reads = []
+      a = .value (.instance frame.instance) ∧ reads = []
   | .Quantity q => QuantityRule p frames α place q a reads
   | .Magnitude m => MagnitudeRule p frames α place m a reads
   | .Sized op es sizing => SizedRule α place op es.val sizing a reads
-  | .Text t => a = settledValue (.text t.val) ∧ reads = []
-  | .Date d => a = settledValue (.date (placedDate d (offsetOf request.instant))) ∧ reads = []
-  | .Time t => a = settledValue (.time (placedTime t (offsetOf request.instant))) ∧ reads = []
-  | .Instant => a = settledValue (.date request.instant) ∧ reads = []
+  | .Text t => a = .value (.text t.val) ∧ reads = []
+  | .Date d => a = .value (.date (placedDate d (offsetOf request.instant))) ∧ reads = []
+  | .Time t => a = .value (.time (placedTime t (offsetOf request.instant))) ∧ reads = []
+  | .Instant => a = .value (.date request.instant) ∧ reads = []
 
-/-- 7.1: an answer for a program, a request and the root places (7.2). -/
+/-- 7.1: an answer for a program, an accepted request and the root places (7.2). -/
 structure IsAnswer (p : Program) (request : Request) (answer : Answer) : Prop where
   root : IsRoot p answer.frames.val
   /-- Every place has at most one entry. -/
   once : (answer.entries.val.map (·.place)).Nodup
   /-- Every place an entry reads has an entry earlier in the sequence. -/
   before : ∀ i (h : i < answer.entries.val.length), ∀ r ∈ (answer.entries.val[i]).reads.val,
-    r.entry.val < i
+    r.val < i
   /-- Every entry is what the rule of its term gives. -/
   ruled : ∀ e ∈ answer.entries.val, ∃ node frame,
     p.terms.val[e.place.term.val]? = some node ∧
     answer.frames.val[e.place.frame.val]? = some frame ∧ frame.scope = node.scope ∧
-    ∃ reads, readPlaces answer.entries.val e.reads.val = reads.map (fun r => (some r.1, r.2)) ∧
+    ∃ reads, readPlaces answer.entries.val e.reads.val = reads.map some ∧
       Rule p request answer.frames.val (analysisAt answer.entries.val) e.place
-        (reading e.analysis) reads node.term
+        (out e.outcome) reads node.term
   /-- Every result of the root definition has an entry. -/
   outlets : ∀ d, p.definitions.val[p.root.val]? = some d →
     answer.outlets.val.length = d.outlets.val.length ∧
@@ -2120,12 +2006,12 @@ def Typed (p : Program) (node : Node) : Prop :=
           callee.parameters.val[a.parameter.val]? = some parameter ∧
           Rowless parameter.declared ∧
           ((HasType p a.term parameter.declared ∧ (a.literal = true ∨ Free parameter.declared)) ∨
-            ∃ n k m, p.terms.val[a.term.val]? = some n ∧ n.term = .Veto k m)
+            ∃ n m, p.terms.val[a.term.val]? = some n ∧ n.term = .Veto m)
   | .Primitive op es => PrimitiveTyped p op es.val node.ty
   | .Junction _ es => kindOfType node.ty = some .Boolean ∧ ∀ a ∈ es.val, HasKind p a .Boolean
   | .Choose d bs => HasType p d node.ty ∧
       ∀ b ∈ bs.val, HasKind p b.condition .Boolean ∧ HasType p b.body node.ty
-  | .Veto _ _ => True
+  | .Veto _ => True
   | .Probe e => kindOfType node.ty = some .Boolean ∧ e.val < p.terms.val.length
   | .List es => node.ty.list ≠ none ∧ es.val.length ≤ lengthOf node.ty ∧
       ∀ e ∈ es.val, ∃ n, p.terms.val[e.val]? = some n ∧ ItemFits n.ty node.ty
@@ -2157,7 +2043,8 @@ def ParameterScoped (p : Program) (definition : Definition) (d x : Usize)
   (∀ t, parameter.default = some t → HasScope p t definition.scope) ∧
   HasScopeKind p parameter.scope (.Predicate d x) ∧
   (variablesOf p parameter.scope).length = 1 ∧
-  ∀ c ∈ parameter.predicates.val, HasScope p c.condition parameter.scope
+  (∀ c ∈ parameter.predicates.val, HasScope p c.condition parameter.scope) ∧
+  (parameter.predicates.val.map (·.condition)).Nodup
 
 /-- The applications of a list are terms that its definition, or the root, has, and their names
 are their positions. -/
@@ -2421,7 +2308,7 @@ def flowNumber (p : Program) (uses number : Nat → Nat) (scope : Scope) : Term 
   | .Primitive .Append es => some (sumOf number es.val)
   | .Primitive .Top es => some (sumOf number es.val)
   | .Choose d bs => some (number d.val + sumOf number (bs.val.map (·.body)))
-  | .Veto _ _ => some 0
+  | .Veto _ => some 0
   | .Each ⟨.Filter, list, _, _⟩ => some (number list.val)
   | .Each ⟨.Sort _, list, _, _⟩ => some (number list.val)
   | .Each ⟨.Find y, _, _, _⟩ => some (number y.val)
@@ -2570,6 +2457,9 @@ inductive Shape (p : Program) : Given → Ty → Prop
       is.val.length ≤ lengthOf T → (∀ i ∈ is.val, ItemShape p i T.base) → Shape p (.List is) T
   | rows {ns T} : rowDefinition T ≠ none → ns.val.length ≤ lengthOf T → Shape p (.Rows ns) T
 
+/-- 7.2: a request can give values of the type. -/
+def Givable (p : Program) (T : Ty) : Prop := ∃ g, Shape p g T
+
 /-- The applications of an owner of a part. -/
 def ownApplications (p : Program) (owner : evaluation.intake.Owner) : List Usize :=
   match owner.definition with
@@ -2584,7 +2474,8 @@ def Binds (p : Program) (owner : evaluation.intake.Owner) (x : Usize) : Prop :=
     node.term = .Apply application ∧ argumentOf application.arguments.val x ≠ none
 
 /-- 7.2: a part of a request fits its owner: it has a value or none per parameter, and a child or
-none per application, and only open parameters have values, of their shape. -/
+none per application, and only open parameters have values, of types that a request can give values
+of. -/
 def PartFits (p : Program) (owner : evaluation.intake.Owner) (part : Part) : Prop :=
   part.children.val.length = (ownApplications p owner).length ∧
   match owner.definition with
@@ -2594,7 +2485,7 @@ def PartFits (p : Program) (owner : evaluation.intake.Owner) (part : Part) : Pro
       ∀ (x : Usize) (parameter : Parameter) (g : Given),
         definition.parameters.val[x.val]? = some parameter →
         part.values.val[x.val]? = some (some g) →
-        ¬ Binds p owner x ∧ Shape p g parameter.declared
+        ¬ Binds p owner x ∧ Givable p parameter.declared
 
 /-- The child of a part, for an application. -/
 def childOf (request : Request) (n k : Nat) : Option Usize := do
@@ -2610,9 +2501,12 @@ def rowsIn (request : Request) (n x : Nat) : List Usize :=
     | _ => []
   | none => []
 
-/-- 7.2: the number of the elements of a request value that is a list, but for rows. -/
+/-- 7.2: the number of the elements of a request value that is a list, but for rows, or of those of a
+value that the request itself says is invalid. A row count at a parameter that has no rows is such a
+value, with the number of rows. -/
 def elementCount : Option Given → Nat
   | some (.List items) => items.val.length
+  | some (.Invalid n) => n.val
   | _ => 0
 
 /-- 7.2: the number of the elements of the lists of a request, but for rows. -/
@@ -2642,12 +2536,13 @@ def OwnerFits (p : Program) (owner : evaluation.intake.Owner) : Ref → evaluati
       definition.parameters.val[x]? = some parameter ∧
       rowDefinition parameter.declared = some d' ∧ other = ⟨some d', none⟩
 
-/-- 7.2: the request is well formed: its parts are a tree of the instances of the program, and
-fit, with no more rows and elements of lists than the limit. The first is of the root binding terms,
-the second of the root instance. -/
-def WellFormed (p : Program) (limits : Limits) (request : Request) : Prop :=
-  Calendar.ValidDate request.instant ∧
-  ∃ owners : List evaluation.intake.Owner, owners.length = request.parts.val.length ∧
+/-- 7.2: the request is well formed, with the owners of its parts: its parts are a tree of the
+instances of the program, and fit, with no more rows and elements of lists than the limit. The first is
+of the root binding terms, the second of the root instance. Of the values it has nothing to say, but for
+the numbers of rows and elements. -/
+def WellFormed (p : Program) (limits : Limits) (request : Request)
+    (owners : List evaluation.intake.Owner) : Prop :=
+  Calendar.ValidDate request.instant ∧ owners.length = request.parts.val.length ∧
     owners[0]? = some ⟨none, none⟩ ∧ owners[1]? = some ⟨some p.root, none⟩ ∧
     (∀ (n : Nat) part owner, request.parts.val[n]? = some part → owners[n]? = some owner →
       PartFits p owner part) ∧
@@ -2658,6 +2553,27 @@ def WellFormed (p : Program) (limits : Limits) (request : Request) : Prop :=
     (∀ c : Usize, 2 ≤ c.val → c.val < request.parts.val.length →
       ∃ r, refOf request r = some c) ∧
     ((owners.drop 2).filter (·.application = none)).length + elementsIn request ≤ limits.rows.val
+
+open Classical in
+/-- 7.2: a request value as it is accepted: without the shape of the type it is invalid. -/
+noncomputable def accepted (p : Program) (T : Ty) (g : Given) : Given :=
+  if Shape p g T then g else .Invalid 0#usize
+
+/-- 7.2: a request as it is accepted, with the owners of its parts: the same, with its values as they
+are accepted. The parts of the rows of a list that is invalid are still there, and nothing refers to
+them. -/
+structure Accepted (p : Program) (owners : List evaluation.intake.Owner) (sent request : Request) :
+    Prop where
+  instant : request.instant = sent.instant
+  length : request.parts.val.length = sent.parts.val.length
+  children : ∀ (n : Nat) part part', sent.parts.val[n]? = some part →
+    request.parts.val[n]? = some part' → part'.children = part.children
+  values : ∀ (n : Nat) part part', sent.parts.val[n]? = some part →
+    request.parts.val[n]? = some part' → part'.values.val.length = part.values.val.length ∧
+      ∀ owner d definition (x : Nat) parameter, owners[n]? = some owner → owner.definition = some d →
+        p.definitions.val[d.val]? = some definition →
+        definition.parameters.val[x]? = some parameter →
+        part'.values.val[x]? = (part.values.val[x]?).map (·.map (accepted p parameter.declared))
 
 /-! ## The laws -/
 
@@ -2670,16 +2586,20 @@ def PlanLaw : Prop := ∀ p rk limits,
   (¬ Accepts p rk limits ∧ ∃ rs, planning.plan p rk limits = ok (.Rejected rs) ∧ rs.val.Nodup ∧
     ∀ r, r ∈ rs.val ↔ Reported p rk limits r)
 
-/-- 7.2: `intake` always answers a plan, and accepts exactly the well formed requests. -/
-def IntakeLaw : Prop := ∀ p rk limits plan request,
+/-- 7.2: `intake` always answers a plan. It accepts exactly the requests that are well formed, as they
+are accepted: with what has not the shape of its parameter marked as invalid. -/
+def IntakeLaw : Prop := ∀ p rk limits plan sent,
   planning.plan p rk limits = ok (.Accepted plan) →
-  (WellFormed p limits request ∧ evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩)) ∨
-  (¬ WellFormed p limits request ∧ ∃ f, evaluation.intake.intake plan request = ok (.Rejected f))
+  (∃ owners request, WellFormed p limits sent owners ∧ Accepted p owners sent request ∧
+    evaluation.intake.intake plan sent = ok (.Accepted ⟨plan, request⟩)) ∨
+  ((∀ owners, ¬ WellFormed p limits sent owners) ∧
+    ∃ f, evaluation.intake.intake plan sent = ok (.Rejected f))
 
 /-- 7.1: `eval` always answers a plan and an accepted request, within the bound, and what it
 gives is the answer. -/
-def EvalLaw : Prop := ∀ p rk limits plan request,
-  planning.plan p rk limits = ok (.Accepted plan) → evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
+def EvalLaw : Prop := ∀ p rk limits plan sent request,
+  planning.plan p rk limits = ok (.Accepted plan) →
+  evaluation.intake.intake plan sent = ok (.Accepted ⟨plan, request⟩) →
   ∃ answer, evaluation.eval ⟨plan, request⟩ = ok answer ∧ IsAnswer p request answer ∧
     answer.entries.val.length ≤ plan.bound.val
 

@@ -4,7 +4,7 @@
 //! of a list operator is a tree of its own, which the definition lists. So nothing here contains
 //! itself, and nothing that builds a tree, reads it or drops it calls itself.
 
-use crate::ir::program::{Amount, FamilyKind, Operator, Ty, VetoKind, WrittenDate, WrittenTime};
+use crate::ir::program::{Amount, FamilyKind, Operator, Ty, WrittenDate, WrittenTime};
 use crate::math::rationals::Rational;
 
 /// A term with its type (5.2).
@@ -91,7 +91,7 @@ pub enum Form {
     /// The default, then so many branches: a condition and a body each.
     Choose(usize),
     /// A veto with its message.
-    Veto(VetoKind, usize),
+    Veto(usize),
     /// Of one operand.
     Probe,
     /// The instance of the frame.

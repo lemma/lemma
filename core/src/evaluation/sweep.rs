@@ -146,15 +146,13 @@ fn sweep_outcome(
     match outcome {
         Outcome::Value(value) => sweep_value(plan, request, sweeping, value),
         Outcome::Veto(_) => sweeping,
+        Outcome::Waits(_) => sweeping,
     }
 }
 
 /// Sweeps what the value of a swept entry holds.
 fn sweep_entry(plan: &Plan, request: &Request, sweeping: Sweeping, i: usize) -> Sweeping {
-    let outcome = sweeping.table.entries[sweeping.swept[i]]
-        .analysis
-        .outcome
-        .clone();
+    let outcome = sweeping.table.entries[sweeping.swept[i]].outcome.clone();
     sweep_outcome(plan, request, sweeping, &outcome)
 }
 

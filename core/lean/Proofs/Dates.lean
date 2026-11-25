@@ -23,10 +23,10 @@ inductive KindIs : Item → Specification.Kind → Prop
   | date {d} : Calendar.ValidDate d → KindIs (.Date d) .Date
   | time {t} : Calendar.ValidTime t → KindIs (.Time t) .Time
 
-/-- What a primitive gives: a value that is an item of a kind, or a veto that is not `missing`, and
+/-- What a primitive gives: a value that is an item of a kind, or a veto, and
 the outcome that the rules give. -/
 structure GivesItem (P : Item → Prop) (o' : Out) (o : Outcome) : Prop where
-  notMissing : ∀ U, WfOutcome U o
+  determined : ∀ U, Wf U o
   typed : ∀ v, o = .Value v → ∃ i, v = .Item i ∧ P i
   out : out o = o'
 
@@ -42,7 +42,7 @@ theorem gives_item {P : Item → Prop} {i : Item} (h : P i) :
   exact ⟨i, rfl, h⟩
 
 theorem gives_item_veto (P : Item → Prop) (m : Message) :
-    evaluation.outcomes.veto m ⦃ o => GivesItem P (.veto (.computation m)) o ⦄ := by
+    evaluation.outcomes.veto m ⦃ o => GivesItem P (.veto m) o ⦄ := by
   unfold evaluation.outcomes.veto
   rw [spec_ok]
   exact ⟨fun U ks h => by simp at h, fun v hv => by simp at hv, rfl⟩
@@ -65,7 +65,7 @@ theorem gives_number {r : math.rationals.Rational} {q : ℚ} (hr : Operand r) (h
 
 theorem GivesItem.mono {P Q : Item → Prop} {o' : Out} {o : Outcome} (h : GivesItem P o' o)
     (hPQ : ∀ i, P i → Q i) : GivesItem Q o' o :=
-  ⟨h.notMissing, fun v hv => by obtain ⟨i, hi, hp⟩ := h.typed v hv; exact ⟨i, hi, hPQ i hp⟩, h.out⟩
+  ⟨h.determined, fun v hv => by obtain ⟨i, hi, hp⟩ := h.typed v hv; exact ⟨i, hi, hPQ i hp⟩, h.out⟩
 
 /-! ## Written dates and times (3.4) -/
 
@@ -260,7 +260,7 @@ theorem dateOut_some {P : math.calendar.Date → Prop} {d : math.calendar.Date} 
 
 open Classical in
 theorem dateOut_none {P : math.calendar.Date → Prop} (h : ∀ d, ¬ P d) :
-    dateOut P = .veto (.computation .DateOutOfRange) := by
+    dateOut P = .veto .DateOutOfRange := by
   rw [dateOut, dite_eq_right fun ⟨d, hd⟩ => h d hd]
 
 theorem date_some {P : math.calendar.Date → Prop} {d : math.calendar.Date} (h : P d)

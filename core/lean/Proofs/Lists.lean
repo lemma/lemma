@@ -140,7 +140,7 @@ theorem top_spec (elements : Slice Element) (count : math.rationals.Rational) (h
       out o = Specification.top (elements.val.map Specification.element) (rational count) ∧
       ((∃ r : alloc.vec.Vec Element, o = .Value (.List r) ∧
           r.val = elements.val.take (rational count).num.toNat) ∨
-        o = .Veto (.Computation .CountNotWhole)) ∧
+        o = .Veto .CountNotWhole) ∧
       ∀ v, o = .Value v → ∃ r : alloc.vec.Vec Element, v = .List r ∧ r.val <+: elements.val ⦄ := by
   have ho := (exact_iff count).mp hc
   have hw := ho.wf
@@ -150,7 +150,7 @@ theorem top_spec (elements : Slice Element) (count : math.rationals.Rational) (h
         out o = Specification.top (elements.val.map Specification.element) (Rational.value count) ∧
         ((∃ r : alloc.vec.Vec Element, o = .Value (.List r) ∧
             r.val = elements.val.take (Rational.value count).num.toNat) ∨
-          o = .Veto (.Computation .CountNotWhole)) ∧
+          o = .Veto .CountNotWhole) ∧
         ∀ v, o = .Value v →
           ∃ r : alloc.vec.Vec Element, v = .List r ∧ r.val <+: elements.val ⦄ := by
     intro hn
@@ -310,8 +310,11 @@ theorem row_elements_spec (first count : Usize) (h : first.val + 2 * count.val �
 /-- The values of outcomes that are all values. -/
 theorem listOut_values (vs : List Val) :
     listOut (vs.map Out.value) = .value (.list (vs.map Thunk.ready)) := by
-  have h1 : ∀ l : List Val, l.findSome? (fun _ => (none : Option Why)) = none := by simp
-  simp [listOut, List.findSome?_map, List.filterMap_map, Function.comp_def, h1]
+  have h1 : ∀ l : List Val, l.findSome? (fun _ => (none : Option Out)) = none := by simp
+  have h2 : ∀ l : List Val, l.filterMap (fun x => (Out.value x).value?) = l := by
+    intro l
+    exact List.filterMap_some
+  simp [listOut, List.findSome?_map, List.filterMap_map, Function.comp_def, h1, h2]
 
 /-! ## `filter` -/
 
@@ -1261,7 +1264,7 @@ theorem sorted_spec (descending : Bool) (elements : Slice Element) (keys : Slice
     (hl : keys.val.length = elements.val.length) (hk : SortKeys keys.val) :
     evaluation.lists.sorted descending elements keys ⦃ o =>
       out o = sortOut descending (elements.val.map Specification.element) (keys.val.map val) ∧
-      (o = .Veto (.Computation .NoOrdering) ∨ ∃ r : alloc.vec.Vec Element, o = .Value (.List r) ∧
+      (o = .Veto .NoOrdering ∨ ∃ r : alloc.vec.Vec Element, o = .Value (.List r) ∧
         (∀ e ∈ r.val, e ∈ elements.val) ∧ r.val.length = elements.val.length) ⦄ := by
   unfold evaluation.lists.sorted
   step with have_order_spec keys hk as ⟨b, hb⟩

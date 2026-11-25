@@ -16,7 +16,7 @@ inductive HasOwner : Val → Option Usize → Prop
 
 /-- The entry of the place has the instance as its value. -/
 def InstanceAt (answer : Answer) (pl : Place) (w : Usize) : Prop :=
-  ∃ e ∈ answer.entries.val, e.place = pl ∧ out e.analysis.outcome = .value (.instance w)
+  ∃ e ∈ answer.entries.val, e.place = pl ∧ out e.outcome = .value (.instance w)
 
 /-- The instance that the root of a path denotes in a frame. -/
 inductive RootAt (p : Program) (answer : Answer) (φ : Usize) : Root → Usize → Prop

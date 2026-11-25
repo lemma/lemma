@@ -54,9 +54,9 @@ open MeaningTypes MeaningKeys in
 /-- Every key of an index of a site that an evaluation reaches, or of an element of a list there,
 matches some values, and no values match the keys of two of its entries. -/
 theorem keys_kept {P : Program} {S : Signature} {σ : Request} : KeysKept P S σ := by
-  intro hP hσ s a v es hs ha hv hu
-  have hw := values_within hP hσ s a v _ hs ha hv hu
-  obtain ⟨Φ, T, ht⟩ := site_value hP hσ (reached_typed hP hσ s hs) ha hv
+  intro hP hσ s v es hs hv hu
+  have hw := values_within hP hσ s v _ hs hv hu
+  obtain ⟨Φ, T, ht⟩ := site_value hP hσ (reached_typed hP hσ s hs) hv rfl
   obtain ⟨Φ', T', hd⟩ := yields_typed hP hσ hu ht
   refine ⟨fun e he => ?_, typed_distinct hd⟩
   cases hw with

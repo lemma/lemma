@@ -61,6 +61,16 @@ theorem TableOk.room (hs : Setting plan request owners) (h : TableIs plan reques
   rw [h.length]
   exact tree_room hs (TableOk.isFilled h) (TableOk.extended h)
 
+/-- What can be waited for in a table is not more than a list can be. -/
+theorem TableOk.card (hs : Setting plan request owners) (h : TableIs plan request pending t) :
+    (needsOf plan.program t.frames.val).card ≤ Usize.max := by
+  have h1 := needsOf_card (frames := t.frames.val) hs.conditions
+  have h2 := TableOk.room hs h
+  have h3 := hs.small
+  rw [← h.length] at h1
+  have h4 : 4294967295 ≤ Usize.max := by scalar_tac
+  omega
+
 /-- The part of the request that a frame has, and its owner. -/
 theorem frame_owner (hs : Setting plan request owners) (h : TableIs plan request pending t)
     {i : Nat} {frame : Frame} {scope : Scope} (hf : t.frames.val[i]? = some frame)

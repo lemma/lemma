@@ -37,9 +37,11 @@ theorem givenItem_plain {x : Reader} {i : GivenItem} {v : Val} (h : givenItem x 
     simp only [givenItem] at h
     cases ha : givenEnd x a with
     | veto r => rw [ha] at h; simp [rangeOut] at h
+    | waits N => rw [ha] at h; simp [rangeOut] at h
     | value va =>
       cases hb : givenEnd x b with
       | veto r => rw [ha, hb] at h; simp [rangeOut] at h
+      | waits N => rw [ha, hb] at h; simp [rangeOut] at h
       | value vb =>
         rw [ha, hb] at h
         simp only [rangeOut, applyDates_range, Option.getD_some] at h
@@ -53,16 +55,20 @@ theorem listOut_length {outs : List Out} {es : List Thunk} (h : listOut outs = .
     es.length ≤ outs.length := by
   unfold listOut at h
   split at h
+  · rename_i o ho
+    obtain ⟨x, -, hx⟩ := List.exists_of_findSome?_eq_some ho
+    subst h
+    cases x <;> simp at hx
   · cases h
-  · cases h
+    rw [List.length_map]
     exact List.length_filterMap_le _ _
 
 /-- What the value of a request value is: the empty list, rows, or what the request gives. -/
 theorem Filled.given (h : Filled p request frames entries) (hp : Premises p)
     {φ : Nat} (hφ : φ < frames.length) {e : Usize} {node : Node}
     (hn : p.terms.val[e.val]? = some node) {x : Usize} (ht : node.term = .Given x)
-    (hne : m.out (analysisAt entries ⟨index φ, e⟩).outcome ≠ 0) :
-    ∃ v frame, (analysisAt entries ⟨index φ, e⟩).outcome = .value v ∧ frames[φ]? = some frame ∧
+    (hne : m.out (analysisAt entries ⟨index φ, e⟩) ≠ 0) :
+    ∃ v frame, analysisAt entries ⟨index φ, e⟩ = .value v ∧ frames[φ]? = some frame ∧
       frame.scope = node.scope ∧
       (v = .list [] ∨
       (∃ rows d is, provided request frame x = some (.Rows rows) ∧
@@ -87,7 +93,7 @@ theorem Filled.given (h : Filled p request frames entries) (hp : Premises p)
     · rw [hrest] at hv
       cases hv
     · rw [hrest] at hv
-      simp only [settledValue, Out.value.injEq] at hv
+      simp only [Out.value.injEq] at hv
       exact .inl hv.symm
   | some g =>
     rw [hg] at hrest
@@ -95,8 +101,11 @@ theorem Filled.given (h : Filled p request frames entries) (hp : Premises p)
     | Rows rows =>
       obtain ⟨-, d, is, -, hrows, hav⟩ := hrest
       rw [hav] at hv
-      simp only [settledValue, Out.value.injEq] at hv
+      simp only [Out.value.injEq] at hv
       exact .inr (.inl ⟨rows, d, is, rfl, hrows, hv.symm⟩)
+    | Invalid n =>
+      rw [hrest.2] at hv
+      cases hv
     | _ =>
       suffices hs : ∃ reader, givenOut reader _ = .value v from
         .inr (.inr ⟨_, hs.choose, rfl, hs.choose_spec⟩)
@@ -146,9 +155,9 @@ theorem Filled.given (h : Filled p request frames entries) (hp : Premises p)
             rw [hvi] at hv
             simp [instanceOf, hv] at hnone
           · obtain ⟨d, -, hhead⟩ := hrest
-            have hav : a = (headed (analysisAt entries) _ _).1 := congrArg Prod.fst hhead
+            have hav : a = (headed _ _).1 := congrArg Prod.fst hhead
             rw [hav] at hv
-            simp only [headed, dependent, Explanation.analysis_outcome] at hv
+            simp only [headed] at hv
             obtain ⟨scale, hs⟩ := scaled_value hv
             exact ⟨_, hs⟩
       · obtain ⟨hav, -⟩ := hrest
@@ -258,6 +267,7 @@ theorem total_given (h : Filled p request frames entries) (hp : Premises p)
         ⟨frame, n, hf, hfs, hpn, rfl⟩, ?_⟩
       cases g with
       | Rows r => cases hout
+      | Invalid n => cases hout
       | Item i =>
         have := (givenItem_plain hout).1
         simp only [Weight.out, Weight.of_item _ this, lengthWeight]
@@ -287,7 +297,7 @@ theorem use_given (h : Filled p request frames entries) (hp : Premises p)
   · obtain ⟨φ, j⟩ := y
     have hφ : φ < frames.length := Finset.mem_range.mp (Finset.mem_product.mp hy).1
     simp only at hne ⊢
-    have hne' : (useWeight (analysisAt entries) w).out (analysisAt entries ⟨index φ, e⟩).outcome ≠
+    have hne' : (useWeight (analysisAt entries) w).out (analysisAt entries ⟨index φ, e⟩) ≠
         0 := by
       rw [Weight.out_slots _ fun es hes => list_length_le hes]
       intro hz
@@ -303,7 +313,7 @@ theorem use_given (h : Filled p request frames entries) (hp : Premises p)
         simp only [hj, Option.map_some, Option.getD_some] at hne ⊢
         have hiw : i = w := by
           by_contra hno
-          simp [useWeight, force, settledValue, hno] at hne
+          simp [useWeight, force, hno] at hne
         have hjl := (List.getElem?_eq_some_iff.mp hj).1
         rw [hrows.1] at hjl
         obtain ⟨u, rfl⟩ := exists_index rows hjl
@@ -316,6 +326,7 @@ theorem use_given (h : Filled p request frames entries) (hp : Premises p)
     · exfalso
       cases g with
       | Rows r => cases hout
+      | Invalid n => cases hout
       | Item i =>
         obtain ⟨hl, hi⟩ := givenItem_plain hout
         rw [Weight.slot_item _ hl] at hne
@@ -329,7 +340,7 @@ theorem use_given (h : Filled p request frames entries) (hp : Premises p)
           obtain ⟨y, rfl, hmem⟩ := hes t (List.mem_of_getElem? hj)
           obtain ⟨i, -, hi⟩ := List.mem_map.mp hmem
           have := (givenItem_plain hi).2 w
-          simp [hj, useWeight, force, settledValue, this] at hne
+          simp [hj, useWeight, force, this] at hne
   · rintro ⟨φ, j⟩ hy ⟨φ', j'⟩ hy' - ⟨f, u, hf, hu, ho⟩ ⟨f', u', hf', hu', ho'⟩
     have hφ : φ < frames.length := Finset.mem_range.mp (Finset.mem_product.mp hy).1
     have hφ' : φ' < frames.length := Finset.mem_range.mp (Finset.mem_product.mp hy').1
@@ -355,7 +366,7 @@ theorem use_apply (h : Filled p request frames entries) {e : Usize} {node : Node
     rw [ht] at hr
     obtain ⟨f, i, -, ha, -, hin⟩ := hr
     rw [ha] at hne ⊢
-    simp only [settledValue, Weight.out, Weight.of, useWeight, Val.instance.injEq] at hne ⊢
+    simp only [Weight.out, Weight.of, useWeight, Val.instance.injEq] at hne ⊢
     split_ifs at hne with hiw
     · obtain ⟨D, q, a, b, -, -, -, hb, -, -, -, -, -, hbo, -⟩ := hin.exists'
       rw [hiw] at hb
@@ -373,12 +384,12 @@ theorem use_apply (h : Filled p request frames entries) {e : Usize} {node : Node
 /-- What values that count for a number at most count for, together. -/
 theorem total_limit (h : Filled p request frames entries) {e : Usize} {node : Node}
     (hn : p.terms.val[e.val]? = some node) {n : Nat}
-    (hle : ∀ φ < frames.length, ∀ v, (analysisAt entries ⟨index φ, e⟩).outcome = .value v →
+    (hle : ∀ φ < frames.length, ∀ v, analysisAt entries ⟨index φ, e⟩ = .value v →
       m.of v ≤ n) :
     totalOf m frames e ≤ framesAt frames node.scope.val * n := by
   classical
   unfold totalOf total framesAt
-  have h1 : ∑ φ ∈ Finset.range frames.length, m.out (analysisAt entries ⟨index φ, e⟩).outcome ≤
+  have h1 : ∑ φ ∈ Finset.range frames.length, m.out (analysisAt entries ⟨index φ, e⟩) ≤
       ∑ φ ∈ positions frames fun frame => frame.scope.val = node.scope.val, n := by
     refine sum_le_of_once (R := fun φ k => φ = k) (fun φ hφ hne => ?_)
       (fun φ _ φ' _ k h1 h2 => h1.trans h2.symm)
@@ -465,7 +476,7 @@ theorem use_limit (h : Filled p request frames entries) {e : Usize} {node : Node
         cases hall t ht with
         | ready hi =>
           rename_i x
-          simp only [element, force, settledValue, Out.value.injEq] at hf
+          simp only [element, force, Out.value.injEq] at hf
           obtain rfl : x = .Instance w := item_of_instance hf
           exact item_instance hi
         | place hpl =>

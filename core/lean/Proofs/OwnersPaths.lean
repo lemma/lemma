@@ -205,7 +205,7 @@ theorem spells_at (h : IsAnswer p request answer) {φ e : Usize} {root : Root} {
     obtain rfl := Option.some.inj (hn'.symm.trans hn)
     rw [ht] at hrule
     obtain ⟨f', hf', ha, -⟩ := hrule
-    have hv' : (reading x.analysis).outcome = .value (.instance w) := hv
+    have hv' : (out x.outcome) = .value (.instance w) := hv
     rw [ha] at hv'
     cases hv'
     exact .root (.own hf')
@@ -216,7 +216,7 @@ theorem spells_at (h : IsAnswer p request answer) {φ e : Usize} {root : Root} {
     obtain rfl := Option.some.inj (hn'.symm.trans hn)
     rw [ht] at hrule
     obtain ⟨f', definition, y, hf', hd, hy, ha, -⟩ := hrule
-    have hv' : (reading x.analysis).outcome = .value (.instance w) := hv
+    have hv' : (out x.outcome) = .value (.instance w) := hv
     rw [ha] at hv'
     exact .root (.field hf' hd hy (analysisAt_value hv'))
   | «variable» hn ht =>
@@ -226,7 +226,7 @@ theorem spells_at (h : IsAnswer p request answer) {φ e : Usize} {root : Root} {
     obtain rfl := Option.some.inj (hn'.symm.trans hn)
     rw [ht] at hrule
     obtain ⟨f', b, hf', hb, hforce⟩ := hrule
-    have hv' : (reading x.analysis).outcome = .value (.instance w) := hv
+    have hv' : (out x.outcome) = .value (.instance w) := hv
     cases hbb : bound b with
     | ready y =>
       rw [hbb] at hforce
@@ -245,7 +245,7 @@ theorem spells_at (h : IsAnswer p request answer) {φ e : Usize} {root : Root} {
     rw [hp] at hn' hrule
     obtain rfl := Option.some.inj (hn'.symm.trans hn)
     rw [ht] at hrule
-    have hv' : (reading x.analysis).outcome = .value (.instance w) := hv
+    have hv' : (out x.outcome) = .value (.instance w) := hv
     simp only [Rule, ProjectRule] at hrule
     split at hrule
     · rename_i hnone
@@ -253,7 +253,7 @@ theorem spells_at (h : IsAnswer p request answer) {φ e : Usize} {root : Root} {
       simp [instanceOf, hv'] at hnone
     · rename_i i hi
       obtain ⟨definition, y, hd, hy, ha, -⟩ := hrule
-      rw [ha, Explanation.dependent_outcome] at hv'
+      rw [ha] at hv'
       refine .field (ih ?_) hd hy (analysisAt_value hv')
       unfold instanceOf at hi
       split at hi

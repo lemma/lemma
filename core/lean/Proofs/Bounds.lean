@@ -131,7 +131,7 @@ theorem flow_le (h : Filled p request frames entries) (hp : Premises p)
     rw [ht] at hr
     cases hr
     exact (total_choose h hn ht).trans (Nat.add_le_add (hnum d) (sumOf_mono hw _))
-  | Veto k msg =>
+  | Veto msg =>
     rw [total_veto h hn ht]
     exact Nat.zero_le _
   | Each each =>
@@ -176,12 +176,12 @@ theorem length_rule_le (h : Filled p request frames entries) (hp : Premises p)
     by_cases hne : (lengthWeight (analysisAt entries)).of v = 0
     · rw [hne]; exact Nat.zero_le _
     have hne' : (lengthWeight (analysisAt entries)).out
-        (analysisAt entries ⟨index φ, e⟩).outcome ≠ 0 := by rw [hv]; exact hne
+        (analysisAt entries ⟨index φ, e⟩) ≠ 0 := by rw [hv]; exact hne
     obtain ⟨u, n', frame, reads, hu, hn', -, -, hrule⟩ := h.counted hφ hne'
     obtain rfl := Option.some.inj (hn.symm.trans hn')
     rw [ht] at hrule
     rw [hrule.1] at hv
-    simp only [settledValue, Out.value.injEq] at hv
+    simp only [Out.value.injEq] at hv
     subst hv
     rw [lengthWeight_list, List.length_map]
   | Each each =>
@@ -192,7 +192,7 @@ theorem length_rule_le (h : Filled p request frames entries) (hp : Premises p)
       rw [← hr]
       refine le_trans (total_same fun φ hφ hne => ?_) (hlen list)
       obtain ⟨v, es, ks, hv, hes, hk, hof⟩ := h.operator hp hφ hn ht hne
-      simp only [eachOf, settledValue, Out.value.injEq] at hof
+      simp only [eachOf, Out.value.injEq] at hof
       subst hof
       simp only at hes
       rw [hv, hes]
@@ -249,7 +249,7 @@ structure Extended (p : Program) (request : Request) (frames : List Frame) (entr
   tree : FrameTree p request more
   listed : ∀ (k : Nat) f ψ o j node each, more[k]? = some f → f.origin = .Element ⟨ψ, o⟩ j →
     p.terms.val[o.val]? = some node → node.term = .Each each →
-    ∃ es, (analysisAt entries ⟨ψ, each.list⟩).outcome = .value (.list es) ∧ j.val < es.length
+    ∃ es, analysisAt entries ⟨ψ, each.list⟩ = .value (.list es) ∧ j.val < es.length
 
 theorem framesAt_prefix {more : List Frame} (h : frames <+: more) (s : Nat) :
     framesAt frames s ≤ framesAt more s := by

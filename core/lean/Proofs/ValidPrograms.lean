@@ -1,3 +1,4 @@
+import Proofs.ValidRankingPlaces
 import Proofs.ValidRowsApply
 import Proofs.ValidRowsLists
 import Proofs.ValidRowsPlain
@@ -367,13 +368,31 @@ theorem Placed.scoped (h : Valid.Setting t p P S R A N) (hy : Triple t p P S R N
   obtain ⟨literals, hat⟩ := hb.placed
   obtain ⟨h1, h2⟩ := hb.own
   refine ⟨⟨_, h1, rfl, rfl⟩, ⟨_, h2, rfl, rfl⟩, fun e he => (hb.default h hy he).1, ?_, ?_,
-    fun c hc => (hb.predicate h hc).1⟩
+    fun c hc => (hb.predicate h hc).1, ?_⟩
   · obtain ⟨k, hk, hs⟩ := hat.scope
     rw [one_usize hk] at hs
     exact hs
   · obtain ⟨vs, hv, hvs⟩ := hat.binders
     rw [variables_eq hv hvs]
     rfl
+  · rw [List.Nodup, List.pairwise_iff_getElem]
+    simp only [List.length_map, List.getElem_map]
+    intro i j hi hj hij he
+    have terms : ∀ (k : Nat) (hk : k < b.predicates.val.length), ∃ ts : List ir.tree.Term,
+        (Spot.predicate F.val x.val k).terms t = some ts ∧ 0 < ts.length ∧
+        b.predicates.val[k].condition = N.term (.predicate F.val x.val k) (ts.length - 1) := by
+      intro k hk
+      obtain ⟨w, hw⟩ := some_at hat.predicates.1 (List.getElem?_eq_getElem hk)
+      have hs := predicate_terms hb.tree hw
+      refine ⟨_, hs, List.length_pos_iff.mpr (h.numbered.trees _ _ hs).nonempty, ?_⟩
+      rw [(hat.predicates.2 k w _ hw (List.getElem?_eq_getElem hk)).2, Places.root, hs]
+      rfl
+    obtain ⟨ts, hs, hl, hi⟩ := terms i hi
+    obtain ⟨ts', hs', hl', hj⟩ := terms j hj
+    have := (ValidRanking.place_one h.numbered hs hs' (i := ts.length - 1)
+      (j := ts'.length - 1) (by omega) (by omega) (by rw [← hi, ← hj, he])).1
+    cases this
+    omega
 
 theorem Placed.typedAs (h : Valid.Setting t p P S R A N) (hy : Triple t p P S R N F z y D)
     (hb : Placed t p P S R N F x y a b D q) : Specification.ParameterTyped p y.scope b := by

@@ -1,10 +1,9 @@
 import Specification.Answers
 import Proofs.Determinism
-import Proofs.OpenKeys
+import Proofs.Required
 import Proofs.Sweeps
 
-/-! The law of `sweep` (`CORE.md` 10.4), the keys of the swept places, and that they are
-determined. -/
+/-! The law of `sweep` (`CORE.md` 10.4), and that the swept places are determined. -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
@@ -30,25 +29,25 @@ theorem sweep_answer_spec (hs : Setting plan request owners) :
 
 section
 
-variable {p : Program} {rk : Ranking} {limits : Limits} {answer : Answer}
+variable {p : Program} {rk : Ranking} {limits : Limits} {sent : Request} {answer : Answer}
 
 /-- 12, theorem 2: there is an answer for the swept places, with as many entries as the bound at
 most. -/
 theorem sweep_exists (h : planning.plan p rk limits = ok (.Accepted plan))
-    (hi : evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩)) : ∃ answer,
+    (hi : evaluation.intake.intake plan sent = ok (.Accepted ⟨plan, request⟩)) : ∃ answer,
       evaluation.sweep.sweep ⟨plan, request⟩ = ok answer ∧ IsSweep p request answer ∧
       answer.entries.val.length ≤ plan.bound.val := by
   obtain ⟨rfl, rfl, owners, hs⟩ := accepted_setting h hi
   exact spec_imp_exists (spec_mono (sweep_answer_spec hs) fun _ hr => ⟨hr.1, hr.2.1⟩)
 
 /-- 10.4: `sweep` always answers, with the answer for the swept places. -/
-theorem sweep_law : SweepLaw := fun _ _ _ _ _ h hi =>
+theorem sweep_law : SweepLaw := fun _ _ _ _ _ _ h hi =>
   have ⟨answer, ha, hs, _⟩ := sweep_exists h hi
   ⟨answer, ha, hs⟩
 
 /-- What holds of the answers of `eval` holds of the frames and the entries of a sweep. -/
 theorem sweep_answers (h : planning.plan p rk limits = ok (.Accepted plan))
-    (hi : evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩))
+    (hi : evaluation.intake.intake plan sent = ok (.Accepted ⟨plan, request⟩))
     (ha : evaluation.sweep.sweep ⟨plan, request⟩ = ok answer) :
     ∃ outlets, AnswerOf p limits request { answer with outlets := outlets } := by
   obtain ⟨rfl, rfl, owners, hs⟩ := accepted_setting h hi
@@ -56,13 +55,13 @@ theorem sweep_answers (h : planning.plan p rk limits = ok (.Accepted plan))
   rw [ha, spec_ok] at hr
   exact hr.2.2
 
-/-! ## The keys of swept places -/
+/-! ## Swept places -/
 
 variable {outlets : alloc.vec.Vec Usize}
 
 /-- A place that the value of an entry holds is not of a request value. -/
 theorem AnswerOf.holds_noGiven (h : AnswerOf p limits request answer) {e : Entry}
-    (he : e ∈ answer.entries.val) {v : Val} (hv : out e.analysis.outcome = .value v) {pl : Place}
+    (he : e ∈ answer.entries.val) {v : Val} (hv : out e.outcome = .value v) {pl : Place}
     (hp : Holds p answer.frames.val v pl) : NotGiven p pl := by
   have items : ∀ {i pl}, Holds p answer.frames.val (item i) pl → NotGiven p pl := by
     intro i pl hp
@@ -95,27 +94,14 @@ theorem AnswerOf.swept_noGiven
     exact scope_noGiven (hos o ho) _
   · exact h.holds_noGiven (List.mem_of_getElem? hx) hv hp
 
-/-- 12, theorem 4, for the swept places: every key of a veto for missing data is of a required
-parameter that nothing binds and the request does not provide, and whose place is demanded. -/
-theorem AnswerOf.swept_required
-    (h : AnswerOf p limits request { answer with outlets := outlets }) (hs : IsSwept p answer)
-    {n : Usize} (hn : n ∈ answer.outlets.val) {e : Entry}
-    (he : answer.entries.val[n.val]? = some e) {K : Set Place}
-    (hK : (reading e.analysis).outcome = .veto (.missing K)) :
-    ∀ k ∈ K, RequiredKey p request { answer with outlets := outlets } k ∧
-      ∃ j, Provenance.Demands { answer with outlets := outlets } n.val j ∧
-        (answer.entries.val[j]?).map (·.place) = some k :=
-  h.required he (h.swept_noGiven hs hn he) hK
-
-/-- 10.2, for the swept places: every open key is of a required parameter that nothing binds and the
-request does not provide. -/
-theorem AnswerOf.swept_open
-    (h : AnswerOf p limits request { answer with outlets := outlets }) (hs : IsSwept p answer)
-    {n : Usize} (hn : n ∈ answer.outlets.val) {e : Entry}
-    (he : answer.entries.val[n.val]? = some e) :
-    ∀ k ∈ (reading e.analysis).openKeys,
-      RequiredKey p request { answer with outlets := outlets } k :=
-  h.open_required (List.mem_of_getElem? he) (h.swept_noGiven hs hn he)
+/-- Every request value of a sweep is read. -/
+theorem AnswerOf.swept_givenRead
+    (h : AnswerOf p limits request { answer with outlets := outlets }) (hs : IsSwept p answer) :
+    GivenRead p answer := by
+  intro i e he hg
+  rcases hs.needed i (List.getElem?_eq_some_iff.mp he).1 with ⟨n, hn, rfl⟩ | hr
+  · exact absurd (h.swept_noGiven hs hn he) hg
+  · exact hr
 
 end
 
@@ -123,7 +109,7 @@ end
 
 theorem _root_.Lemma.Specification.SameEntry.symm {A A' : Answer} {e e' : Entry} (h : SameEntry A A' e e') :
     SameEntry A' A e' e :=
-  ⟨h.place.symm, h.outcome.symm, h.openKeys.symm, h.askedKeys.symm⟩
+  ⟨h.place.symm, h.outcome.symm⟩
 
 section
 
@@ -133,8 +119,8 @@ theorem entry_agrees (hp : Premises p)
     (h : Good p request { A with outlets := os }) (h' : Good p request { A' with outlets := os' })
     {e e' : Entry} (he : e ∈ A.entries.val) (he' : e' ∈ A'.entries.val)
     (hs : SamePlace A.frames.val A'.frames.val e.place e'.place) : SameEntry A A' e e' := by
-  obtain ⟨h1, h2, h3, -⟩ := Determinism.determinism p request _ _ hp h h' e he e' he' hs
-  exact ⟨hs, h1, h2, h3⟩
+  obtain ⟨h1, -⟩ := Determinism.determinism p request _ _ hp h h' e he e' he' hs
+  exact ⟨hs, h1⟩
 
 /-- The same value holds the same places. -/
 theorem holds_agree {F F' : List Frame} {v v' : Val} {pl : Place} (h : Holds p F v pl)
@@ -189,7 +175,7 @@ theorem swept_left (hp : Premises p)
     · obtain ⟨m', x', ⟨hm', hx'⟩, hxx⟩ := ih j hj hm hx
       have ho := hxx.outcome
       rw [hv] at ho
-      generalize ho' : out x'.analysis.outcome = o' at ho
+      generalize ho' : out x'.outcome = o' at ho
       cases ho with
       | value hvv =>
         obtain ⟨pl, hpl, hsame⟩ := holds_agree hh hvv

@@ -1,4 +1,5 @@
 import Specification.Frames
+import Specification.Sources
 
 /-! Stability (`CORE.md` 12, theorem 7) as a statement. -/
 
@@ -17,6 +18,14 @@ structure Good (p : Program) (request : Request) (answer : Answer) : Prop where
   made : ∀ (i : Nat) f pl, answer.frames.val[i]? = some f → originPlace f.origin = some pl →
     ∃ e ∈ answer.entries.val, e.place = pl
   formed : ∀ k : Usize, k.val < answer.frames.val.length → Formed p answer.frames.val k
+
+/-- No place that frames bind, and no element of a list, is of a request value. -/
+structure HoldsNoGiven (p : Program) (frames : List Frame) (α : Analyses) : Prop where
+  bindings : ∀ (i : Nat) f (g : Nat) pl, frames[i]? = some f →
+    f.implicits.val[g]? = some (.Place pl) → NotGiven p pl
+  bounds : ∀ (i : Nat) f (k : Nat) pl, frames[i]? = some f →
+    f.variables.val[k]? = some (.Place pl) → NotGiven p pl
+  elements : ∀ pl es q, α pl = .value (.list es) → .place q ∈ es → NotGiven p q
 
 /-! ## Frames, places and values of two answers -/
 
@@ -77,75 +86,66 @@ end
 def SamePlace (F F' : List Frame) (pl pl' : Place) : Prop :=
   pl.term = pl'.term ∧ Same F F' pl.frame.val pl'.frame.val
 
-/-- The same keys in two answers. -/
-def SameKeys (F F' : List Frame) (K K' : Set Place) : Prop :=
-  (∀ k ∈ K, ∃ k' ∈ K', SamePlace F F' k k') ∧ ∀ k' ∈ K', ∃ k ∈ K, SamePlace F F' k k'
-
-/-- The same reason in two answers. -/
-inductive SameWhy (F F' : List Frame) : Why → Why → Prop
-  | missing {K K'} : SameKeys F F' K K' → SameWhy F F' (.missing K) (.missing K')
-  | computation {m} : SameWhy F F' (.computation m) (.computation m)
-  | invalidData {k k' m} : SamePlace F F' k k' → SameWhy F F' (.invalidData k m) (.invalidData k' m)
-  | user {m} : SameWhy F F' (.user m) (.user m)
+/-- The same keys in two answers, with the same wrong there. -/
+def SameNeeds (F F' : List Frame) (N N' : Needs) : Prop :=
+  (∀ n ∈ N, ∃ n' ∈ N', SamePlace F F' n.1 n'.1 ∧ n.2 = n'.2) ∧
+    ∀ n' ∈ N', ∃ n ∈ N, SamePlace F F' n.1 n'.1 ∧ n.2 = n'.2
 
 /-- The same outcome in two answers. -/
 inductive SameOut (F F' : List Frame) : Out → Out → Prop
   | value {v v'} : SameVal F F' v v' → SameOut F F' (.value v) (.value v')
-  | veto {r r'} : SameWhy F F' r r' → SameOut F F' (.veto r) (.veto r')
+  | veto {m} : SameOut F F' (.veto m) (.veto m)
+  | waits {N N'} : SameNeeds F F' N N' → SameOut F F' (.waits N) (.waits N')
 
 /-! ## A request with more data -/
 
-/-- The value that a request gives a parameter of a part. -/
-def valueOf (request : Request) (n : Nat) (x : Nat) : Option Given := do
-  let part ← request.parts.val[n]?
-  let value ← part.values.val[x]?
-  value
-
-/-- The same request value, rows being parts that correspond. -/
-inductive SameGiven (φ : Nat → Nat) : Given → Given → Prop
-  | item {i} : SameGiven φ (.Item i) (.Item i)
-  | list {is} : SameGiven φ (.List is) (.List is)
+/-- What two requests give a parameter, at one key: nothing, or the same. The rows of a list are keys of
+their own, so of them only the number is the same. -/
+inductive SameGiven : Option Given → Option Given → Prop
+  | nothing : SameGiven none none
+  | item {i} : SameGiven (some (.Item i)) (some (.Item i))
+  | list {is} : SameGiven (some (.List is)) (some (.List is))
   | rows {ns ns' : alloc.vec.Vec Usize} : ns.val.length = ns'.val.length →
-      (∀ (j : Nat) (n n' : Usize), ns.val[j]? = some n → ns'.val[j]? = some n' →
-        n'.val = φ n.val) → SameGiven φ (.Rows ns) (.Rows ns')
+      SameGiven (some (.Rows ns)) (some (.Rows ns'))
+  | invalid {n n'} : SameGiven (some (.Invalid n)) (some (.Invalid n'))
 
-/-- 5.1: the parameter of the definition of an owner is required. -/
-def RequiredAt (p : Program) (owners : List evaluation.intake.Owner) (m x : Nat) : Prop :=
-  ∃ owner d definition parameter, owners[m]? = some owner ∧ owner.definition = some d ∧
-    p.definitions.val[d.val]? = some definition ∧ definition.parameters.val[x]? = some parameter ∧
-    parameter.default = none ∧ parameter.declared.list = none
+/-- Two requests give parameter `x` of the instances of two frames the same. -/
+def GivenAlike (request request' : Request) (A A' : Answer) (φ φ' x : Usize) : Prop :=
+  ∀ f f', A.frames.val[φ.val]? = some f → A'.frames.val[φ'.val]? = some f' →
+    SameGiven (provided request f x) (provided request' f' x)
 
-/-- The second request gives the same values as the first, and more for required parameters only.
-`φ` is where the parts of the first are in the second, and `owners` are those of the second. -/
-structure Extends (p : Program) (owners : List evaluation.intake.Owner) (φ : Nat → Nat)
-    (request request' : Request) : Prop where
+/-- The second request has more data than the first, for an answer of each: they have one instant, and
+where they differ, every parameter that reads the key in the first answer waits for it. Then the key was
+not given, or what it was given was invalid or refused. A parameter with a default or of a list type does
+not wait for a key that is not given. -/
+structure More (p : Program) (request request' : Request) (A A' : Answer) : Prop where
   instant : request'.instant = request.instant
-  root : φ 0 = 0
-  instance' : φ 1 = 1
-  injective : ∀ n m, φ n = φ m → n = m
-  part : ∀ (n : Nat), n < request.parts.val.length → φ n < request'.parts.val.length
-  child : ∀ n k c, childOf request n k = some c → ∃ c', childOf request' (φ n) k = some c' ∧
-    c'.val = φ c.val
-  value : ∀ n x g, valueOf request n x = some g → ∃ g', valueOf request' (φ n) x = some g' ∧
-    SameGiven φ g g'
-  more : ∀ m x g, valueOf request' m x = some g →
-    (∃ n h, φ n = m ∧ valueOf request n x = some h) ∨ RequiredAt p owners m x
-  referred : ∀ c : Usize, 2 ≤ c.val → c.val < request.parts.val.length →
-    ∃ r, refOf request r = some c
+  awaited : ∀ e ∈ A.entries.val, ∀ pl', SamePlace A.frames.val A'.frames.val e.place pl' →
+    ∀ node x f, p.terms.val[e.place.term.val]? = some node → node.term = .Parameter x →
+    A.frames.val[e.place.frame.val]? = some f → argumentPlace p f e.place.frame x = none →
+    ¬ GivenAlike request request' A A' e.place.frame pl'.frame x →
+    ∃ N l, out e.outcome = .waits N ∧ (e.place, l) ∈ N
 
-/-- 12, theorem 7: without open keys, more data changes nothing; without asked keys, more data turns
-no veto into a value. -/
+/-- If the place is that of a request value, both requests give the same at its key. -/
+def SameAt (p : Program) (request request' : Request) (A A' : Answer) (pl pl' : Place) : Prop :=
+  ∀ node x, p.terms.val[pl.term.val]? = some node → node.term = .Given x →
+    GivenAlike request request' A A' pl.frame pl'.frame x
+
+/-- A value stays the same value, and a veto stays a veto. -/
+def Stays (F F' : List Frame) (o o' : Out) : Prop :=
+  (∀ v, o = .value v → SameOut F F' o o') ∧ (o.IsVeto → o'.IsVeto)
+
+/-- 12, theorem 7: more data never changes what is determined. Of the place of a request value this is
+said where its key is the same: a value there may be refused, and corrected. Only its parameter reads
+it, so nothing else of the first answer holds its place. -/
 def Stability : Prop := ∀ (p : Program) (limits : Limits) (request request' : Request)
-    (owners owners' : List evaluation.intake.Owner) (φ : Nat → Nat) (A A' : Answer),
+    (owners owners' : List evaluation.intake.Owner) (A A' : Answer),
   Premises p → OwnersOk p limits.rows.val request owners →
-  OwnersOk p limits.rows.val request' owners' → Extends p owners' φ request request' →
-  Good p request A → Good p request' A' →
+  OwnersOk p limits.rows.val request' owners' → More p request request' A A' →
+  Good p request A → Good p request' A' → HoldsNoGiven p A.frames.val (analysisAt A.entries.val) →
   ∀ e ∈ A.entries.val, ∀ e' ∈ A'.entries.val,
     SamePlace A.frames.val A'.frames.val e.place e'.place →
-    ((reading e.analysis).openKeys = ∅ → SameOut A.frames.val A'.frames.val
-      (out e.analysis.outcome) (out e'.analysis.outcome) ∧
-        (reading e'.analysis).openKeys = ∅) ∧
-    ((∃ r, out e.analysis.outcome = .veto r) → (reading e.analysis).askedKeys = ∅ →
-      ∃ r, out e'.analysis.outcome = .veto r)
+    SameAt p request request' A A' e.place e'.place →
+    Stays A.frames.val A'.frames.val (out e.outcome) (out e'.outcome)
 
 end Lemma.Specification

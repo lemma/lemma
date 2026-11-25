@@ -13,80 +13,57 @@ open evaluation.values evaluation.answer ir.program evaluation.request Specifica
 variable {α : Analyses} {v : Val}
 
 theorem strict_value {ps : List Place} {f : List Val → Out}
-    (h : (strict (ps.map α) f).outcome = .value v) : ∃ vs,
-      List.Forall₂ (fun pl v => (α pl).outcome = .value v) ps vs ∧ f vs = .value v ∧
-      ∀ pl ∈ ps, (pl, true) ∈ primitiveReads α ps := by
-  simp only [strict, Explanation.analysis_outcome] at h
-  have hall : ∀ a ∈ readUntil Reading.Definitive (ps.map α), a.isValue := by
-    intro a ha
-    cases ho : a.outcome with
-    | value w => exact ⟨w, ho⟩
-    | veto r =>
-      obtain ⟨r', hr'⟩ := Stability.strictOut_vetoes (f := f) ha ⟨r, ho⟩
-      rw [h] at hr'
-      cases hr'
-  have nhard : ∀ a : Reading, a.isValue → ¬ a.Hard := by
-    rintro a ⟨w, hw⟩ hh
-    exact hh (by simp [Reading.hard, hw])
-  have heq := Provenance.readUntil_eq (stops := Reading.Definitive) (l := ps.map α)
-    fun a ha hd => nhard a (hall a ha) hd.2
-  rw [heq] at hall h
-  rw [Stability.strictOut_values hall] at h
-  refine ⟨_, ?_, h, fun pl hpl => ?_⟩
-  · clear h heq
-    induction ps with
-    | nil => exact .nil
-    | cons pl ps ih =>
-      obtain ⟨w, hw⟩ := hall (α pl) (by simp)
-      rw [List.map_cons, List.filterMap_cons_some (b := w) (by simp [Reading.value?, hw])]
-      exact .cons hw (ih fun a ha => hall a (by simp only [List.map_cons, List.mem_cons]; exact .inr ha))
-  · unfold primitiveReads walkReads
-    rw [heq, Provenance.demandUntil_eq fun a ha => nhard a (hall a ha)]
-    clear h heq hall
-    induction ps with
-    | nil => simp at hpl
-    | cons q ps ih =>
-      rcases List.mem_cons.mp hpl with rfl | hpl
-      · simp
-      · simp only [List.map_cons, List.zip_cons_cons, List.mem_cons]
-        exact .inr (ih hpl)
+    (h : strict (ps.map α) f = .value v) : ∃ vs,
+      List.Forall₂ (fun pl v => α pl = .value v) ps vs ∧ f vs = .value v ∧
+      ∀ pl ∈ ps, pl ∈ strictReads α ps := by
+  rcases strict_cases (ps.map α) f with ⟨pre, m, post, -, -, hs⟩ | ⟨-, -, hs⟩ | ⟨vs, hvs, hs⟩
+  · rw [h] at hs; cases hs
+  · rw [h] at hs; cases hs
+  · refine ⟨vs, ?_, hs.symm.trans h, fun pl hpl => ?_⟩
+    · have : List.Forall₂ (fun o v => o = Out.value v) (ps.map α) vs := by
+        rw [hvs, List.forall₂_map_left_iff]
+        exact List.forall₂_same.mpr fun _ _ => rfl
+      rwa [List.forall₂_map_left_iff] at this
+    · have hn : ∀ pl ∈ ps, ¬ (α pl).IsVeto := by
+        intro pl hpl
+        have : α pl ∈ vs.map Out.value := hvs ▸ List.mem_map_of_mem hpl
+        obtain ⟨w, -, hw⟩ := List.mem_map.mp this
+        rw [← hw]
+        simp [Out.IsVeto]
+      unfold strictReads walkReads
+      rw [readUntil_all hn]
+      exact hpl
 
-theorem choose_value {ps : List (Place × Place)} {d : Option Place} {w : Bool}
-    (h : (choose α ps d).outcome = .value v) : ∃ pl b, (pl, b) ∈ chooseReads α ps d w ∧
-      (α pl).outcome = .value v ∧ (d = some pl ∨ ∃ c, (c, pl) ∈ ps) := by
-  induction ps generalizing w with
+theorem choose_value {ps : List (Place × Place)} {d : Option Place}
+    (h : choose α ps d = .value v) : ∃ pl, pl ∈ chooseReads α ps d ∧
+      α pl = .value v ∧ (d = some pl ∨ ∃ c, (c, pl) ∈ ps) := by
+  induction ps with
   | nil =>
     cases d with
-    | none => simp [choose, ending, fixed] at h
-    | some d => exact ⟨d, w, by simp [chooseReads, endingReads], h, .inl rfl⟩
+    | none => simp [choose, ending] at h
+    | some d => exact ⟨d, by simp [chooseReads], h, .inl rfl⟩
   | cons cb ps ih =>
     obtain ⟨c, b⟩ := cb
-    simp only [choose, Explanation.branch_outcome] at h
-    have rest : ∀ u, (choose α ps d).outcome = .value v →
-        (∀ x, x ∈ chooseReads α ps d u → x ∈ chooseReads α ((c, b) :: ps) d w) →
-        ∃ pl b', (pl, b') ∈ chooseReads α ((c, b) :: ps) d w ∧ (α pl).outcome = .value v ∧
-          (d = some pl ∨ ∃ c', (c', pl) ∈ (c, b) :: ps) := by
-      intro u hr hsub
-      obtain ⟨pl, b', h1, h2, h3⟩ := ih (w := u) hr
-      refine ⟨pl, b', hsub _ h1, h2, ?_⟩
-      rcases h3 with h3 | ⟨c', h3⟩
-      · exact .inl h3
-      · exact .inr ⟨c', List.mem_cons_of_mem _ h3⟩
-    split at h
-    · rename_i hc
-      by_cases hs : (α c).Settled
-      · exact ⟨b, w, by simp [chooseReads, hs, hc], h, .inr ⟨c, by simp⟩⟩
-      · exact ⟨b, w && true, by simp [chooseReads, hs, hc], h, .inr ⟨c, by simp⟩⟩
-    · rename_i x hx hc
-      have hx' : x ≠ .boolean true := hx
-      by_cases hs : (α c).Settled
-      · refine rest w h fun y hy => ?_
-        simp [chooseReads, hs, hc, hx', hy]
-      · refine rest (w && true) h fun y hy => ?_
-        simp only [chooseReads, hs, ite_false, List.mem_cons]
-        refine .inr (.inr ?_)
-        simpa [hc, hx'] using hy
-    · cases h
+    simp only [choose] at h
+    cases hc : α c with
+    | veto m => simp [hc, branch] at h
+    | waits N => simp [hc, branch] at h
+    | value x =>
+      by_cases hx : x = .boolean true
+      · subst hx
+        simp only [hc, branch] at h
+        exact ⟨b, by simp [chooseReads, hc], h, .inr ⟨c, by simp⟩⟩
+      · rw [hc, branch_false hx] at h
+        obtain ⟨pl, h1, h2, h3⟩ := ih h
+        refine ⟨pl, ?_, h2, ?_⟩
+        · have : chooseReads α ((c, b) :: ps) d = c :: chooseReads α ps d := by
+            conv_lhs => unfold chooseReads
+            simp only [hc]
+          rw [this]
+          exact List.mem_cons_of_mem _ h1
+        · rcases h3 with h3 | ⟨c', h3⟩
+          · exact .inl h3
+          · exact .inr ⟨c', List.mem_cons_of_mem _ h3⟩
 
 theorem item_not_list (i : Item) (es : List Thunk) : item i ≠ .list es := by
   cases i <;> simp [item, measureVal]
@@ -126,7 +103,7 @@ theorem top_value {es : List Thunk} {x : Val} (h : applyBases .Top [.list es, x]
     split_ifs at h
     cases h
     exact ⟨_, rfl⟩
-  have veto : applyBases .Top [.list es, x] = .veto (.missing ∅) → ∃ n, v = .list (es.take n) := by
+  have veto : applyBases .Top [.list es, x] = .waits ∅ → ∃ n, v = .list (es.take n) := by
     intro hq
     rw [hq] at h
     cases h
@@ -144,7 +121,7 @@ theorem inUnit_value {F : Usize} {owner : Option Usize} {n s : ℚ}
 
 theorem applyDates_range (a b : Val) : applyDates .Range [a, b] =
     some (match compareVals a b with
-      | none => .veto (.computation .NoOrdering)
+      | none => .veto .NoOrdering
       | some .gt => .value (.range b a)
       | some _ => .value (.range a b)) := by
   cases a <;> cases b <;> rfl
@@ -153,36 +130,39 @@ theorem listOut_value {outs : List Out} (h : listOut outs = .value v) : ∃ es, 
     ∀ x ∈ es, ∃ w, x = .ready w ∧ .value w ∈ outs := by
   unfold listOut at h
   split at h
-  · cases h
+  · rename_i o ho
+    obtain ⟨x, -, hx⟩ := List.exists_of_findSome?_eq_some ho
+    subst h
+    cases x <;> simp at hx
   · cases h
     refine ⟨_, rfl, fun x hx => ?_⟩
-    obtain ⟨o, ho, hox⟩ := List.mem_filterMap.mp hx
+    obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hx
+    obtain ⟨o, ho, hox⟩ := List.mem_filterMap.mp hw
     cases o with
-    | veto r => simp at hox
-    | value w =>
-      simp only [Option.some.injEq] at hox
-      exact ⟨w, hox.symm, ho⟩
+    | veto r => simp [Out.value?] at hox
+    | waits N => simp [Out.value?] at hox
+    | value w' =>
+      simp only [Out.value?, Option.some.injEq] at hox
+      exact ⟨w, rfl, hox ▸ ho⟩
 
-theorem instanceOf_some {a : Reading} {w : Usize} (h : instanceOf a = some w) :
-    a.outcome = .value (.instance w) := by
+theorem instanceOf_some {a : Out} {w : Usize} (h : instanceOf a = some w) :
+    a = .value (.instance w) := by
   unfold instanceOf at h
   split at h
-  · rename_i j hj
-    cases h
-    exact hj
+  · cases h
+    rfl
   · cases h
 
-theorem strict_const {ops : List Reading} {v₀ : Val}
-    (h : (strict ops fun _ => .value v₀).outcome = .value v) : v = v₀ := by
-  simp only [strict, Explanation.analysis_outcome, strictOut] at h
-  split at h
-  · cases h
-  · split at h
-    · cases h
-    · cases h; rfl
+theorem strict_const {ops : List Out} {v₀ : Val}
+    (h : (strict ops fun _ => .value v₀) = .value v) : v = v₀ := by
+  rcases strict_cases ops (fun _ => .value v₀) with ⟨_, _, _, -, -, hs⟩ | ⟨-, -, hs⟩ | ⟨_, -, hs⟩ <;>
+    rw [h] at hs <;> cases hs
+  rfl
 
 theorem scaled_value {p : Program} {d family owner : Usize} {units : List Usize} {f : (Usize → ℚ) → Out}
-    (h : (scaled p α d family units owner f).1.outcome = .value v) : ∃ scale, f scale = .value v := by
+    (h : (scaled p α d family units owner f).1 = .value v) : ∃ scale, f scale = .value v := by
+  unfold scaled at h
+  dsimp only at h
   obtain ⟨vs, -, hv, -⟩ := strict_value h
   exact ⟨_, hv⟩
 

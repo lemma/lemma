@@ -1,60 +1,63 @@
+import Proofs.Combinators
 import Specification.Sources
-import Specification.Core
+import Specification.Answers
 
-/-! Theorem 4 of `CORE.md` 12: every veto has a source that 3.2 names. -/
+/-! Theorem 4 of `CORE.md` 12: every veto, and what is waited for, has a source that 3.2 names. -/
 
 open Aeneas Aeneas.Std
 
 namespace Lemma.Provenance
 
-open evaluation.values evaluation.answer ir.program evaluation.request Specification Specification.Provenance
+open evaluation.values evaluation.answer ir.program evaluation.request Specification Specification.Provenance Lemma.Proofs
 
 /-! ## The sources of vetoes (3.2) -/
 
-/-- The operands of a primitive are values for which the operator table has no row, which types
-exclude. -/
-inductive Undefined (frames : List Frame) (α : Analyses) : Term → Place → Prop
-  | primitive {op es place vs} : Values α (es.val.map (⟨place.frame, ·⟩)) vs →
-      applyBases op vs = .veto (.missing ∅) → Undefined frames α (.Primitive op es) place
-  | sized {op es sizing place owner vs} : Values α (es.val.map (⟨place.frame, ·⟩)) vs →
-      applySized op sizing owner vs = .veto (.missing ∅) →
-      Undefined frames α (.Sized op es sizing) place
-  | sum {each place es ks vs total owner} : Over frames α place each es ks →
-      each.operator = .Sum total → Values α (ks.map (⟨·, each.body⟩)) vs →
-      sumOut total owner vs = .veto (.missing ∅) → Undefined frames α (.Each each) place
-  | product {each place es ks vs kind} : Over frames α place each es ks →
-      each.operator = .Product kind → Values α (ks.map (⟨·, each.body⟩)) vs → vs ≠ [] →
-      foldOut .Multiply (amount kind 1) vs = .veto (.missing ∅) →
-      Undefined frames α (.Each each) place
+/-- What an outcome has: a veto, or a need that it waits for. -/
+inductive Target where
+  | veto (m : Message)
+  | need (n : Place × Lack)
 
-/-- The reason of a veto is not `missing`. -/
-def IsHard : Why → Prop
-  | .missing _ => False
-  | _ => True
+def Target.In : Target → Out → Prop
+  | .veto m, o => o = .veto m
+  | .need n, o => ∃ N, o = .waits N ∧ n ∈ N
 
-theorem isHard_iff {r : Why} : IsHard r ↔ ∀ K, r ≠ .missing K := by
-  cases r <;> simp [IsHard]
+theorem Target.not_value {t : Target} {v : Val} : ¬ t.In (.value v) := by
+  cases t <;> simp [Target.In]
 
-theorem _root_.Lemma.Specification.Provenance.Site.hard {p : Program} {request : Request} {frames : List Frame} {α : Analyses}
-    {t : Term} {place : Place} {r : Why} (h : Site p request frames α t place r) : IsHard r := by
-  cases h <;> trivial
+theorem Target.in_veto {t : Target} {m : Message} (h : t.In (.veto m)) : t = .veto m := by
+  cases t with
+  | veto m' => simp only [Target.In, Out.veto.injEq] at h; rw [h]
+  | need n => simp [Target.In] at h
+
+theorem Target.in_waits {t : Target} {N : Needs} (h : t.In (.waits N)) : ∃ n ∈ N, t = .need n := by
+  cases t with
+  | veto m' => simp [Target.In] at h
+  | need n =>
+    simp only [Target.In, Out.waits.injEq, exists_eq_left'] at h
+    exact ⟨n, h, rfl⟩
+
+theorem Target.not_empty {t : Target} : ¬ t.In (.waits ∅) := by
+  intro h
+  obtain ⟨n, hn, -⟩ := Target.in_waits h
+  exact hn
 
 /-! ## What the operators give -/
 
-/-- The outcome is a value, a veto of one of the messages, or not defined. -/
-def Says (ms : List Message) (o : Out) : Prop :=
-  ∀ r, o = .veto r → r = .missing ∅ ∨ ∃ m ∈ ms, r = .computation m
+/-- What the outcome has is a veto with one of the messages. -/
+def Says (ms : List Message) (o : Out) : Prop := ∀ t : Target, t.In o → ∃ m ∈ ms, t = .veto m
 
-theorem Says.value {ms : List Message} {v : Val} : Says ms (.value v) := nofun
+theorem Says.value {ms : List Message} {v : Val} : Says ms (.value v) :=
+  fun _ h => absurd h Target.not_value
 
-theorem Says.veto {ms : List Message} {m : Message} (h : m ∈ ms) :
-    Says ms (.veto (.computation m)) := by
-  rintro r ⟨⟩
-  exact .inr ⟨m, h, rfl⟩
+theorem Says.veto {ms : List Message} {m : Message} (h : m ∈ ms) : Says ms (.veto m) :=
+  fun _ ht => ⟨m, h, Target.in_veto ht⟩
 
-theorem Says.none {ms : List Message} : Says ms (.veto (.missing ∅)) := by
-  rintro r ⟨⟩
-  exact .inl rfl
+theorem Says.none {ms : List Message} : Says ms (.waits ∅) := fun _ h => absurd h Target.not_empty
+
+theorem Says.mono {ms ms' : List Message} {o : Out} (h : Says ms o) (hs : ms ⊆ ms') :
+    Says ms' o := fun t ht => by
+  obtain ⟨m, hm, rfl⟩ := h t ht
+  exact ⟨m, hs hm, rfl⟩
 
 theorem exact_says {kind : ℚ → Val} {q : ℚ} {ms : List Message} (h : .BeyondExact ∈ ms) :
     Says ms (Specification.exact kind q) := by
@@ -234,7 +237,7 @@ theorem apply_says {op : Operator} {vs : List Val} {o : Out}
         exact applyIndex_says h
 
 theorem applyGet_says {op : Operator} {vs : List Val} :
-    Says (messages op) ((Specification.apply op vs).getD (.veto (.missing ∅))) := by
+    Says (messages op) ((Specification.apply op vs).getD (.waits ∅)) := by
   cases h : Specification.apply op vs with
   | none => exact .none
   | some o => exact apply_says h
@@ -242,24 +245,24 @@ theorem applyGet_says {op : Operator} {vs : List Val} :
 theorem applyBases_says {op : Operator} {vs : List Val} :
     Says (messages op) (applyBases op vs) := applyGet_says
 
-/-- A primitive of measures vetoes when it has no row, or its bases veto. -/
-theorem measured_veto {family : Usize} {owner : Option Usize} {o : Out} {r : Why}
-    (h : measured family owner o = .veto r) : r = .missing ∅ ∨ o = .veto r := by
+/-- What a primitive of measures has, its bases have. -/
+theorem measured_in {family : Usize} {owner : Option Usize} {o : Out} {t : Target}
+    (h : t.In (measured family owner o)) : t.In o := by
   unfold measured at h
   split at h
-  · simp at h
-  · exact .inl (by simpa using h.symm)
-  · exact .inr h
+  · exact absurd h Target.not_value
+  · exact absurd h Target.not_empty
+  · exact h
+  · exact absurd h Target.not_empty
 
-theorem applySized_veto {op : Operator} {sizing : Sizing} {owner : Option Usize} {vs : List Val}
-    {r : Why} (h : applySized op sizing owner vs = .veto r) :
-    r = .missing ∅ ∨ applyBases op vs = .veto r := by
+theorem applySized_in {op : Operator} {sizing : Sizing} {owner : Option Usize} {vs : List Val}
+    {t : Target} (h : t.In (applySized op sizing owner vs)) : t.In (applyBases op vs) := by
   unfold applySized at h
   split at h
   · split at h
-    · exact measured_veto h
-    · exact .inl (by simpa using h.symm)
-  · exact measured_veto h
+    · exact measured_in h
+    · exact absurd h Target.not_empty
+  · exact measured_in h
 
 theorem foldOut_says {op : Operator} {first : Val} {vs : List Val} :
     Says (messages op) (foldOut op first vs) := by
@@ -267,8 +270,8 @@ theorem foldOut_says {op : Operator} {first : Val} {vs : List Val} :
   have hstep : ∀ (l : List Val) (total : Out), Says (messages op) total →
       Says (messages op) (l.foldl (fun total v =>
         match total with
-        | .value a => (Specification.apply op [a, v]).getD (.veto (.missing ∅))
-        | .veto r => .veto r) total) := by
+        | .value a => (Specification.apply op [a, v]).getD (.waits ∅)
+        | o => o) total) := by
     intro l
     induction l with
     | nil => exact fun _ h => h
@@ -278,6 +281,7 @@ theorem foldOut_says {op : Operator} {first : Val} {vs : List Val} :
       cases total with
       | value a => exact applyGet_says
       | veto r => exact h
+      | waits N => exact h
   exact hstep vs _ .value
 
 theorem sumOut_says {total : Total} {owner : Option Usize} {vs : List Val} :
@@ -286,56 +290,38 @@ theorem sumOut_says {total : Total} {owner : Option Usize} {vs : List Val} :
   unfold sumOut at h
   split at h
   · exact foldOut_says r h
-  · rcases measured_veto h with h | h
-    · exact .inl h
-    · exact foldOut_says r h
-  · rcases measured_veto h with h | h
-    · exact .inl h
-    · exact foldOut_says r h
+  · exact foldOut_says r (measured_in h)
+  · exact foldOut_says r (measured_in h)
 
-/-- The outcome is a value, or a veto of one of the messages. -/
-def Tells (ms : List Message) (o : Out) : Prop :=
-  ∀ r, o = .veto r → ∃ m ∈ ms, r = .computation m
-
-theorem Tells.value {ms : List Message} {v : Val} : Tells ms (.value v) := nofun
-
-theorem Tells.veto {ms : List Message} {m : Message} (h : m ∈ ms) :
-    Tells ms (.veto (.computation m)) := by
-  rintro r ⟨⟩
-  exact ⟨m, h, rfl⟩
-
-theorem Tells.mono {ms ms' : List Message} {o : Out} (h : Tells ms o) (hs : ms ⊆ ms') :
-    Tells ms' o := fun r hr => by
-  obtain ⟨m, hm, rfl⟩ := h r hr
-  exact ⟨m, hs hm, rfl⟩
-
-theorem inUnit_tells {family : Usize} {owner : Option Usize} {n scale : ℚ} :
-    Tells [.BeyondExact, .ScaleNotPositive] (inUnit family owner n scale) := by
+theorem inUnit_says {family : Usize} {owner : Option Usize} {n scale : ℚ} :
+    Says [.BeyondExact, .ScaleNotPositive] (inUnit family owner n scale) := by
   unfold inUnit
   split_ifs
   · exact .value
   · exact .veto (by simp)
   · exact .veto (by simp)
 
-theorem magnitudeIn_tells {q scale : ℚ} :
-    Tells [.BeyondExact, .ScaleNotPositive] (magnitudeIn q scale) := by
+theorem magnitudeIn_says {q scale : ℚ} :
+    Says [.BeyondExact, .ScaleNotPositive] (magnitudeIn q scale) := by
   unfold magnitudeIn
   split_ifs
   · exact .value
   · exact .veto (by simp)
   · exact .veto (by simp)
 
-theorem givenEnd_tells {x : Reader} {e : GivenEnd} :
-    Tells [.BeyondExact, .ScaleNotPositive, .NoOrdering] (givenEnd x e) := by
-  cases e <;> first | exact .value | exact inUnit_tells.mono (by simp)
+theorem givenEnd_says {x : Reader} {e : GivenEnd} :
+    Says [.BeyondExact, .ScaleNotPositive, .NoOrdering] (givenEnd x e) := by
+  cases e <;> first | exact .value | exact inUnit_says.mono (by simp)
 
-theorem rangeOut_tells {ms : List Message} {a b : Out} (ha : Tells ms a) (hb : Tells ms b)
-    (hm : .NoOrdering ∈ ms) : Tells ms (rangeOut a b) := by
+theorem rangeOut_says {ms : List Message} {a b : Out} (ha : Says ms a) (hb : Says ms b)
+    (hm : .NoOrdering ∈ ms) : Says ms (rangeOut a b) := by
   cases a with
   | veto r => exact ha
+  | waits N => exact ha
   | value a =>
     cases b with
     | veto r => exact hb
+    | waits N => exact hb
     | value b =>
       simp only [rangeOut, applyDates, Option.getD_some]
       split
@@ -343,365 +329,219 @@ theorem rangeOut_tells {ms : List Message} {a b : Out} (ha : Tells ms a) (hb : T
       · exact .value
       · exact .value
 
-theorem givenItem_tells {x : Reader} {i : GivenItem} :
-    Tells [.BeyondExact, .ScaleNotPositive, .NoOrdering] (givenItem x i) := by
+theorem givenItem_says {x : Reader} {i : GivenItem} :
+    Says [.BeyondExact, .ScaleNotPositive, .NoOrdering] (givenItem x i) := by
   cases i
-  case Range a b => exact rangeOut_tells givenEnd_tells givenEnd_tells (by simp)
-  case Magnitude n u => exact inUnit_tells.mono (by simp)
+  case Range a b => exact rangeOut_says givenEnd_says givenEnd_says (by simp)
+  case Magnitude n u => exact inUnit_says.mono (by simp)
   all_goals exact .value
 
-theorem listOut_tells {ms : List Message} {os : List Out} (h : ∀ o ∈ os, Tells ms o) :
-    Tells ms (listOut os) := by
+theorem listOut_says {ms : List Message} {os : List Out} (h : ∀ o ∈ os, Says ms o) :
+    Says ms (listOut os) := by
   unfold listOut
   split
   · next r hr =>
     obtain ⟨o, ho, hor⟩ := List.exists_of_findSome?_eq_some hr
     cases o with
     | value v => simp at hor
-    | veto r' =>
-      obtain rfl : r' = r := by simpa using hor
+    | veto m =>
+      obtain rfl : Out.veto m = r := by simpa using hor
+      exact h _ ho
+    | waits N =>
+      obtain rfl : Out.waits N = r := by simpa using hor
       exact h _ ho
   · exact .value
 
-theorem givenOut_tells {x : Reader} {g : Given} (h : ∀ rows, g ≠ .Rows rows) :
-    Tells [.BeyondExact, .ScaleNotPositive, .NoOrdering] (givenOut x g) := by
+theorem givenOut_says {x : Reader} {g : Given} (h : ∀ rows, g ≠ .Rows rows) :
+    Says [.BeyondExact, .ScaleNotPositive, .NoOrdering] (givenOut x g) := by
   cases g with
-  | Item i => exact givenItem_tells
+  | Item i => exact givenItem_says
   | List is =>
-    refine listOut_tells fun o ho => ?_
+    refine listOut_says fun o ho => ?_
     obtain ⟨i, -, rfl⟩ := List.mem_map.mp ho
-    exact givenItem_tells
+    exact givenItem_says
   | Rows rows => exact absurd rfl (h rows)
+  | Invalid n => exact .none
 
-/-! ## Where the veto of a rule comes from -/
+/-! ## Where what a rule has comes from -/
 
-/-- The veto of a demanded read, or the merged keys of demanded reads, or from a source. -/
-inductive Traced (α : Analyses) (reads : List (Place × Bool)) (S : Why → Prop) : Why → Prop
-  | read {q r} : (q, true) ∈ reads → (α q).outcome = .veto r → Traced α reads S r
-  | merged {qs : List Place} : qs ≠ [] →
-      (∀ q ∈ qs, (q, true) ∈ reads ∧ (α q).isMissing) →
-      Traced α reads S (.missing {k | ∃ q ∈ qs, k ∈ (α q).missing})
-  | source {r} : S r → Traced α reads S r
+/-- What a read has, or from a source that reads no veto. -/
+def Traced (α : Analyses) (reads : List Place) (S : Target → Prop) (t : Target) : Prop :=
+  (∃ q ∈ reads, t.In (α q)) ∨ S t ∧ ∀ q ∈ reads, ¬ (α q).IsVeto
 
-theorem Traced.mono {α : Analyses} {reads reads' : List (Place × Bool)} {S S' : Why → Prop}
-    {r : Why} (h : Traced α reads S r) (hr : reads ⊆ reads') (hs : ∀ r, S r → S' r) :
-    Traced α reads' S' r := by
-  cases h with
-  | read hq ho => exact .read (hr hq) ho
-  | merged hne hq => exact .merged hne fun q h => ⟨hr (hq q h).1, (hq q h).2⟩
-  | source h => exact .source (hs _ h)
+theorem Traced.read {α : Analyses} {reads : List Place} {S : Target → Prop} {t : Target} {q : Place}
+    (hq : q ∈ reads) (h : t.In (α q)) : Traced α reads S t := .inl ⟨q, hq, h⟩
 
-@[simp] theorem analysis_outcome (o : Out) (K A : Set Place) : (analysis o K A).outcome = o := by
-  cases o <;> rfl
+/-- More reads, which are no vetoes. -/
+theorem Traced.mono {α : Analyses} {reads reads' : List Place} {S : Target → Prop} {t : Target}
+    (h : Traced α reads S t) (hr : reads ⊆ reads')
+    (hv : ∀ q ∈ reads', q ∉ reads → ¬ (α q).IsVeto) : Traced α reads' S t := by
+  rcases h with ⟨q, hq, h⟩ | ⟨h, hn⟩
+  · exact .inl ⟨q, hr hq, h⟩
+  · refine .inr ⟨h, fun q hq => ?_⟩
+    by_cases hm : q ∈ reads
+    · exact hn q hm
+    · exact hv q hq hm
 
-@[simp] theorem dependent_outcome (a b : Reading) : (dependent a b).outcome = b.outcome := by
-  simp [dependent]
-
-theorem hard_eq {a : Reading} {r : Why} : a.hard = some r ↔ a.outcome = .veto r ∧ IsHard r := by
-  cases ho : a.outcome with
-  | value v => simp [Reading.hard, ho]
-  | veto r' =>
-    cases r' <;> simp only [Reading.hard, ho, reduceCtorEq, false_iff, Option.some.injEq,
-      Out.veto.injEq]
-    · rintro ⟨rfl, h⟩
-      exact h
-    all_goals exact ⟨fun h => ⟨h, h ▸ trivial⟩, fun h => h.1⟩
-
-section Demand
-
-variable {β : Type} {g : β → Reading} {stops ends : Reading → Prop}
-
-theorem readUntil_eq {l : List Reading} (h : ∀ a ∈ readUntil stops l, ¬ stops a) :
-    readUntil stops l = l := by
-  induction l with
-  | nil => rfl
-  | cons a l ih =>
-    unfold readUntil at h ⊢
-    split_ifs at h ⊢ with hs
-    · exact absurd hs (h a (by simp))
-    · rw [ih fun x hx => h x (by simp [hx])]
-
-theorem demandUntil_eq {l : List Reading} (h : ∀ a ∈ l, ¬ ends a) :
-    demandUntil ends l = l.map fun _ => true := by
-  induction l with
-  | nil => rfl
-  | cons a l ih =>
-    simp only [demandUntil, List.map_cons, List.cons.injEq, true_and]
-    rw [ite_eq_right (h a (by simp)), ih fun x hx => h x (by simp [hx])]
-
-/-- Without an operand that ends the demand, every operand that is read is demanded. -/
-theorem read_demanded {items : List β} {a : Reading}
-    (h : ∀ a ∈ readUntil stops (items.map g), ¬ ends a)
-    (ha : a ∈ readUntil stops (items.map g)) :
-    ∃ x, (x, true) ∈ items.zip (demandUntil ends (readUntil stops (items.map g))) ∧ g x = a := by
-  rw [demandUntil_eq h]
-  clear h
-  induction items with
-  | nil => simp [readUntil] at ha
-  | cons x items ih =>
-    simp only [List.map_cons, readUntil] at ha ⊢
-    split_ifs at ha ⊢ with hs
-    · exact ⟨x, by simp, (List.mem_singleton.mp ha).symm⟩
-    · rcases List.mem_cons.mp ha with ha | ha
-      · exact ⟨x, by simp, ha.symm⟩
-      · obtain ⟨y, hy, hya⟩ := ih ha
-        exact ⟨y, List.mem_cons_of_mem _ hy, hya⟩
-
-/-- The first veto with a reason other than `missing` is demanded. -/
-theorem hard_demanded {items : List β} {r : Why}
-    (h : ((readUntil Reading.Definitive (items.map g)).filterMap Reading.hard).head? = some r) :
-    ∃ x, (x, true) ∈ items.zip
-      (demandUntil Reading.Hard (readUntil Reading.Definitive (items.map g))) ∧
-      (g x).outcome = .veto r := by
-  induction items with
-  | nil => simp [readUntil] at h
-  | cons x items ih =>
-    simp only [List.map_cons, readUntil] at h ⊢
-    cases hx : (g x).hard with
-    | some r' =>
-      refine ⟨x, ?_, ?_⟩
-      · split_ifs <;> simp [demandUntil]
-      · have : r' = r := by
-          split_ifs at h <;> simpa [hx] using h
-        subst this
-        exact (hard_eq.mp hx).1
-    | none =>
-      split_ifs at h ⊢ with hs
-      · exact absurd hx hs.2
-      · rw [List.filterMap_cons_none hx] at h
-        obtain ⟨y, hy, hyr⟩ := ih h
-        refine ⟨y, ?_, hyr⟩
-        simp [demandUntil, Reading.Hard, hx, hy]
-
-end Demand
-
-theorem mem_zip_map {β γ δ : Type} {f : β → γ} {l : List β} {m : List δ} {x : β} {b : δ}
-    (h : (x, b) ∈ l.zip m) : (f x, b) ∈ (l.map f).zip m := by
-  rw [List.zip_map_left]
-  exact List.mem_map.mpr ⟨(x, b), h, rfl⟩
-
-theorem missing_of_not {a : Reading} (h : ¬ a.isMissing) : a.missing = ∅ := by
-  unfold Reading.missing
-  split
-  · next K hK => exact absurd ⟨K, hK⟩ h
-  · rfl
-
-theorem values_of {β : Type} {g : β → Reading} {items : List β}
-    (hh : ∀ x ∈ items, (g x).hard = none) (hm : ∀ x ∈ items, ¬ (g x).isMissing) :
-    items.map (fun x => (g x).outcome) = ((items.map g).filterMap Reading.value?).map .value := by
-  induction items with
-  | nil => rfl
-  | cons x items ih =>
-    have ih := ih (fun y hy => hh y (by simp [hy])) fun y hy => hm y (by simp [hy])
-    have hx := hh x (by simp)
-    have hx' := hm x (by simp)
-    cases ho : (g x).outcome with
-    | value v =>
-      rw [List.map_cons, List.map_cons, List.filterMap_cons_some (b := v)
-        (by simp [Reading.value?, ho]), List.map_cons, ih, ho]
-    | veto r =>
-      cases r with
-      | missing K => exact absurd ⟨K, ho⟩ hx'
-      | _ => simp [Reading.hard, ho] at hx
-
-/-- 7.4: the veto of a strict operator. -/
-theorem strict_traced {β : Type} {α : Analyses} {g : β → Reading} {at' : β → Place}
-    {items : List β} {f : List Val → Out} {S : Why → Prop} {r : Why}
-    (hg : ∀ x ∈ items, ∀ r, (g x).outcome = .veto r →
-      (α (at' x)).outcome = .veto r ∨ S r ∧ IsHard r)
-    (hf : ∀ vs, items.map (fun x => (g x).outcome) = vs.map .value → f vs = .veto r → S r)
-    (h : (strict (items.map g) f).outcome = .veto r) :
-    Traced α ((items.map at').zip
-      (demandUntil Reading.Hard (readUntil Reading.Definitive (items.map g)))) S r := by
-  simp only [strict, analysis_outcome, strictOut] at h
-  split at h
-  · next r' hr =>
-    obtain rfl : r' = r := by simpa using h
-    obtain ⟨x, hx, ho⟩ := hard_demanded hr
-    rcases hg x (List.of_mem_zip hx).1 _ ho with hα | hS
-    · exact .read (mem_zip_map hx) hα
-    · exact .source hS.1
-  · next hn =>
-    have hn : ∀ a ∈ readUntil Reading.Definitive (items.map g), a.hard = none := by
-      simpa using hn
-    have hrs := readUntil_eq (stops := Reading.Definitive) (l := items.map g)
-      fun a ha hd => hd.2 (hn a ha)
-    rw [hrs] at h hn ⊢
-    have hd : demandUntil Reading.Hard (items.map g) = (items.map g).map fun _ => true :=
-      demandUntil_eq fun a ha hh => hh (hn a ha)
-    rw [hd]
-    have hin : ∀ x ∈ items, (at' x, true) ∈ (items.map at').zip
-        ((items.map g).map fun _ => true) := by
-      intro x hx
-      rw [List.map_map, List.zip_map']
-      exact List.mem_map.mpr ⟨x, hx, rfl⟩
-    have hα : ∀ x ∈ items, (g x).isMissing → (α (at' x)).outcome = (g x).outcome := by
-      rintro x hx ⟨K, hK⟩
-      rcases hg x hx _ hK with hα | hS
-      · rw [hα, hK]
-      · exact hS.2.elim
-    split_ifs at h with hm
-    · obtain rfl : Why.missing (union ((items.map g).map Reading.missing)) = r := by simpa using h
-      obtain ⟨a, ha, ham⟩ := hm
-      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp ha
-      classical
-      have hset : union ((items.map g).map Reading.missing) =
-          {k | ∃ q ∈ (items.filter fun x => decide (g x).isMissing).map at',
-            k ∈ (α q).missing} := by
-        ext k
-        simp only [union, List.map_map, List.mem_map, Function.comp_apply, Set.mem_ofPred_eq,
-          List.mem_filter, decide_eq_true_eq, exists_exists_and_eq_and]
-        constructor
-        · rintro ⟨y, hy, hk⟩
-          have hym : (g y).isMissing := by
-            by_contra hc
-            rw [missing_of_not hc] at hk
-            exact hk
-          refine ⟨y, ⟨hy, hym⟩, ?_⟩
-          unfold Reading.missing at hk ⊢
-          rw [hα y hy hym]
-          exact hk
-        · rintro ⟨y, ⟨hy, hym⟩, hk⟩
-          refine ⟨y, hy, ?_⟩
-          unfold Reading.missing at hk ⊢
-          rw [hα y hy hym] at hk
-          exact hk
-      rw [hset]
-      refine .merged ?_ ?_
-      · exact List.ne_nil_of_mem (List.mem_map_of_mem
-          (List.mem_filter.mpr ⟨hx, by simpa using ham⟩))
-      · intro q hq
-        obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hq
-        obtain ⟨hy, hym⟩ := List.mem_filter.mp hy
-        have hym : (g y).isMissing := by simpa using hym
-        obtain ⟨K, hK⟩ := hym
-        exact ⟨hin y hy, K, (hα y hy ⟨K, hK⟩).trans hK⟩
-    · refine .source (hf _ (values_of (fun x hx => hn _ (List.mem_map_of_mem hx)) ?_) h)
-      exact fun x hx hxm => hm ⟨g x, List.mem_map_of_mem hx, hxm⟩
+/-- A strict operator, of outcomes that come from those of places, or from a source. -/
+theorem strict_traced {ι : Type} {α : Analyses} {g : ι → Out} {at' : ι → Place}
+    {items : List ι} {f : List Val → Out} {S : Target → Prop} {t : Target}
+    (hg : ∀ x ∈ items, ∀ t : Target, t.In (g x) →
+      t.In (α (at' x)) ∨ S t ∧ ¬ (α (at' x)).IsVeto)
+    (hn : ∀ x ∈ items, (α (at' x)).IsVeto → (g x).IsVeto)
+    (hf : ∀ vs, items.map g = vs.map .value → t.In (f vs) → S t)
+    (h : t.In (strict (items.map g) f)) :
+    Traced α ((readUntil (fun x => (g x).IsVeto) items).map at') S t := by
+  rcases strict_cases (items.map g) f with ⟨pre, m, post, hs, hpre, hm⟩ | ⟨hv, -, hw⟩ | ⟨vs, hvs, hf'⟩
+  · obtain ⟨l, r, rfl, hl, hr⟩ := List.map_eq_append_iff.mp hs
+    obtain ⟨x, r, rfl, hx, -⟩ := List.map_eq_cons_iff.mp hr
+    have hpre : ∀ y ∈ l, ¬ (g y).IsVeto := fun y hy => hpre _ (hl ▸ List.mem_map_of_mem hy)
+    rw [readUntil_split hpre ⟨m, hx⟩]
+    rw [hm, ← hx] at h
+    rcases hg x (by simp) t h with ha | ⟨hS, hx⟩
+    · exact .read (by simp) ha
+    · refine .inr ⟨hS, fun q hq => ?_⟩
+      obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hq
+      rcases List.mem_append.mp hy with hy' | hy'
+      · exact fun hα => hpre y hy' (hn y (by simp [hy']) hα)
+      · rwa [List.mem_singleton.mp hy']
+  · have hv : ∀ x ∈ items, ¬ (g x).IsVeto := fun x hx => hv _ (List.mem_map_of_mem hx)
+    rw [readUntil_all hv]
+    rw [hw] at h
+    obtain ⟨n, ⟨N, hN, hn'⟩, rfl⟩ := Target.in_waits h
+    obtain ⟨x, hx, hxN⟩ := List.mem_map.mp hN
+    rcases hg x hx (.need n) ⟨N, hxN, hn'⟩ with ha | ⟨hS, -⟩
+    · exact .read (List.mem_map_of_mem hx) ha
+    · refine .inr ⟨hS, fun q hq => ?_⟩
+      obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hq
+      exact fun hα => hv y hy (hn y hy hα)
+  · rw [hf'] at h
+    refine .inr ⟨hf vs hvs h, fun q hq => ?_⟩
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hq
+    intro hα
+    obtain ⟨m, hm⟩ := hn y (mem_readUntil hy) hα
+    have hmem : g y ∈ vs.map Out.value := hvs ▸ List.mem_map_of_mem (mem_readUntil hy)
+    simp [hm] at hmem
 
 /-- A strict operator on places. -/
-theorem places_traced {α : Analyses} {ps : List Place} {f : List Val → Out} {S : Why → Prop}
-    {r : Why} (hf : ∀ vs, Values α ps vs → f vs = .veto r → S r)
-    (h : (strict (ps.map α) f).outcome = .veto r) : Traced α (primitiveReads α ps) S r := by
+theorem places_traced {α : Analyses} {ps : List Place} {f : List Val → Out} {S : Target → Prop}
+    {t : Target} (hf : ∀ vs, Values α ps vs → t.In (f vs) → S t)
+    (h : t.In (strict (ps.map α) f)) : Traced α (strictReads α ps) S t := by
   have := strict_traced (α := α) (g := α) (at' := id) (S := S)
-    (fun x _ r hr => .inl hr) hf h
+    (fun x _ t ht => .inl ht) (fun _ _ h => h) hf h
   rwa [List.map_id] at this
 
-/-- 7.5: the veto of a junction. -/
-theorem junction_traced {α : Analyses} {β : Bool} {ps : List Place} {S : Why → Prop} {r : Why}
-    (h : (junctionOf α β ps).outcome = .veto r) : Traced α (junctionReads α β ps) S r := by
-  simp only [junctionOf, junction] at h
-  split_ifs at h with hd
-  simp only [analysis_outcome, junctionOut] at h
-  split_ifs at h with ha
-  split at h
-  · next r' hr =>
-    obtain rfl : r' = r := by simpa using h
-    obtain ⟨a, har, hwhy⟩ := List.mem_filterMap.mp (List.mem_of_head? hr)
-    obtain ⟨q, hq, rfl⟩ := read_demanded (ends := Reading.Absorbs β)
-      (fun a hm hab => ha ⟨a, hm, hab⟩) har
-    refine .read hq ?_
-    unfold Reading.why? at hwhy
-    split at hwhy
-    · simp at hwhy
-    · next hv => rw [hv]; simpa using hwhy
-  · simp at h
+/-- 7.5: what a junction has. -/
+theorem junction_traced {α : Analyses} {β : Bool} {ps : List Place} {t : Target}
+    (h : t.In (junctionOf α β ps)) : ∃ q ∈ junctionReads α β ps, t.In (α q) := by
+  unfold junctionOf at h
+  have hall : (∀ o ∈ ps.map α, ¬ o.Absorbs β) → junctionReads α β ps = ps := fun hn =>
+    readUntil_all fun q hq => hn _ (List.mem_map_of_mem hq)
+  rcases junction_cases β (ps.map α) with
+    ⟨_, _, -, -, hj⟩ | ⟨hn, -, hj⟩ | ⟨hn, -, pre, m, post, hs, -, hj⟩ | ⟨-, -, hj⟩
+  · exact absurd (hj ▸ h) Target.not_value
+  · rw [hall hn]
+    rw [hj] at h
+    obtain ⟨n, ⟨N, hN, hn⟩, rfl⟩ := Target.in_waits h
+    obtain ⟨q, hq, hqN⟩ := List.mem_map.mp hN
+    exact ⟨q, hq, N, hqN, hn⟩
+  · rw [hall hn]
+    rw [hj] at h
+    have hm : Out.veto m ∈ ps.map α := by rw [hs]; simp
+    obtain ⟨q, hq, hqm⟩ := List.mem_map.mp hm
+    exact ⟨q, hq, hqm ▸ h⟩
+  · exact absurd (hj ▸ h) Target.not_value
 
-/-- 7.6: the veto of a choice. -/
-theorem choose_traced {α : Analyses} {d : Option Place} {S : Why → Prop} {r : Why} :
+/-- 7.6: what a choice has. -/
+theorem choose_traced {α : Analyses} {d : Option Place} {S : Target → Prop} {t : Target} :
     ∀ {cs : List (Place × Place)},
-    (d = none → (∀ c ∈ cs, ∃ v, (α c.1).outcome = .value v ∧ v ≠ .boolean true) →
-      S (.computation .NoMatch)) →
-    (choose α cs d).outcome = .veto r → Traced α (chooseReads α cs d true) S r
-  | [], hS, h => by
+    (d = none → (∀ c ∈ cs, ∃ v, α c.1 = .value v ∧ v ≠ .boolean true) → S (.veto .NoMatch)) →
+    t.In (choose α cs d) → Traced α (chooseReads α cs d) S t := by
+  intro cs
+  induction cs with
+  | nil =>
+    intro hS h
     cases d with
     | none =>
-      obtain rfl : Why.computation .NoMatch = r := by simpa [choose, ending, fixed] using h
-      exact .source (hS rfl (by simp))
-    | some d => exact .read (q := d) (by simp [chooseReads, endingReads]) h
-  | (c, b) :: rest, hS, h => by
-    simp only [choose, branch] at h
-    simp only [chooseReads, Bool.true_and]
-    have hrest : ∀ v, (α c).outcome = .value v → v ≠ .boolean true →
-        (choose α rest d).outcome = .veto r → Traced α (chooseReads α rest d true) S r := by
-      intro v hv hne hr
-      refine choose_traced (fun hd hall => hS hd ?_) hr
-      intro x hx
-      rcases List.mem_cons.mp hx with rfl | hx
-      · exact ⟨v, hv, hne⟩
-      · exact hall x hx
-    cases hc : (α c).outcome with
-    | veto r' =>
-      have : r' = r := by
-        split_ifs at h <;> simpa [hc, fixed] using h
-      subst this
-      exact .read (q := c) (by simp) hc
-    | value v =>
-      by_cases hv : v = .boolean true
-      · subst hv
-        have hb : (α b).outcome = .veto r := by
-          split_ifs at h <;> simpa [hc] using h
-        exact .read (q := b) (by split_ifs <;> first | contradiction | simp) hb
-      · have hr : (choose α rest d).outcome = .veto r := by
-          split_ifs at h
-          all_goals
-            revert h
-            rw [hc]
-            split
-            · next heq => exact absurd (by simpa using heq) hv
-            · simp
-            · next heq => simp at heq
-        have hno : ∃ v', Out.value v = .value v' ∧ v' ≠ .boolean true := ⟨v, rfl, hv⟩
-        have hyes : ¬ Out.value v = .value (.boolean true) := by simpa using hv
-        refine (hrest v hc hv hr).mono ?_ fun _ h => h
-        split_ifs
-        · simp
-        · have hdec : @decide _ (Classical.propDecidable
-              (∃ v', Out.value v = .value v' ∧ v' ≠ .boolean true)) = true :=
-            @decide_eq_true _ (Classical.propDecidable _) hno
-          rw [hdec]
-          exact fun x hx => by simp [hx]
+      rw [Target.in_veto h]
+      exact .inr ⟨hS rfl (by simp), by simp [chooseReads]⟩
+    | some d => exact .read (q := d) (by simp [chooseReads]) h
+  | cons c rest ih =>
+    obtain ⟨c, b⟩ := c
+    intro hS h
+    simp only [choose] at h
+    simp only [chooseReads]
+    by_cases hc : (α c).NoValue
+    · rw [branch_stop hc] at h
+      exact .read (by simp) h
+    · obtain ⟨v, hv⟩ : ∃ v, α c = .value v := by
+        simpa [Out.NoValue] using hc
+      rw [hv] at h ⊢
+      by_cases ht : v = .boolean true
+      · subst ht
+        exact .read (q := b) (by simp) h
+      · rw [branch_false ht] at h
+        split
+        · next he => exact absurd (Out.value.inj he) ht
+        · refine (ih (fun hd hall => hS hd ?_) h).mono (by simp) fun q hq hn => ?_
+          · intro x hx
+            rcases List.mem_cons.mp hx with rfl | hx
+            · exact ⟨v, hv, ht⟩
+            · exact hall x hx
+          · rcases List.mem_cons.mp hq with rfl | hq
+            · simp [hv, Out.IsVeto]
+            · exact absurd hq hn
+        · next hne => exact absurd rfl (hne v)
 
 /-- A read of another place. -/
-theorem follows_traced {α : Analyses} {q : Place} {a : Reading} {reads : List (Place × Bool)}
-    {S : Why → Prop} {r : Why} (h : Follows α q a reads) (ha : a.outcome = .veto r) :
-    Traced α reads S r := by
+theorem follows_traced {α : Analyses} {q : Place} {a : Out} {reads : List Place}
+    {S : Target → Prop} {t : Target} (h : Follows α q a reads) (ha : t.In a) :
+    Traced α reads S t := by
   obtain ⟨rfl, rfl⟩ := h
   exact .read (q := q) (by simp) ha
 
-theorem force_traced {α : Analyses} {x : Thunk} {S : Why → Prop} {r : Why}
-    (h : (force α x).1.outcome = .veto r) : Traced α (force α x).2 S r := by
+theorem force_traced {α : Analyses} {x : Thunk} {S : Target → Prop} {t : Target}
+    (h : t.In (force α x).1) : Traced α (force α x).2 S t := by
   cases x with
-  | ready v => simp [force, settledValue] at h
+  | ready v => exact absurd h Target.not_value
   | place q => exact .read (q := q) (by simp [force]) h
 
-theorem headed_traced {α : Analyses} {head : Place} {rest : Reading × List (Place × Bool)}
-    {a : Reading} {reads : List (Place × Bool)} {S : Why → Prop} {r : Why}
-    (h : (a, reads) = headed α head rest) (ha : a.outcome = .veto r)
-    (hr : rest.1.outcome = .veto r → Traced α rest.2 S r) : Traced α reads S r := by
+/-- What depends on a place with a value. -/
+theorem headed_traced {α : Analyses} {head : Place} {rest : Out × List Place}
+    {a : Out} {reads : List Place} {S : Target → Prop} {t : Target}
+    (hv : ¬ (α head).IsVeto) (h : (a, reads) = headed head rest) (ha : t.In a)
+    (hr : t.In rest.1 → Traced α rest.2 S t) : Traced α reads S t := by
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
-  rw [dependent_outcome] at ha
-  exact (hr ha).mono (by simp) fun _ h => h
+  refine (hr ha).mono (by simp) fun q hq hn => ?_
+  rcases List.mem_cons.mp hq with rfl | hq
+  · exact hv
+  · exact absurd hq hn
 
 theorem scaled_traced {p : Program} {α : Analyses} {d family owner : Usize} {units : List Usize}
-    {f : (Usize → ℚ) → Out} {S : Why → Prop} {r : Why}
-    (hf : ∀ scale, f scale = .veto r → S r)
-    (h : (scaled p α d family units owner f).1.outcome = .veto r) :
-    Traced α (scaled p α d family units owner f).2 S r :=
+    {f : (Usize → ℚ) → Out} {S : Target → Prop} {t : Target}
+    (hf : ∀ scale, t.In (f scale) → S t)
+    (h : t.In (scaled p α d family units owner f).1) :
+    Traced α (scaled p α d family units owner f).2 S t :=
   places_traced (fun _ _ h => hf _ h) h
 
+theorem instance_noVeto {o : Out} {w : Usize} (h : instanceOf o = some w) : ¬ o.IsVeto := by
+  rintro ⟨m, rfl⟩
+  cases h
+
 theorem sum_traced {α : Analyses} {frame : Usize} {total : Total} {ps : List Place}
-    {S : Why → Prop} {r : Why}
-    (hf : ∀ vs owner, Values α ps vs → sumOut total owner vs = .veto r → S r)
-    (h : (sumRule α frame total ps).1.outcome = .veto r) :
-    Traced α (sumRule α frame total ps).2 S r := by
+    {S : Target → Prop} {t : Target}
+    (hf : ∀ vs owner, Values α ps vs → t.In (sumOut total owner vs) → S t)
+    (h : t.In (sumRule α frame total ps).1) :
+    Traced α (sumRule α frame total ps).2 S t := by
   unfold sumRule at h ⊢
   simp only at h ⊢
   split at h
   · next family e =>
     split at h
     · exact .read (q := ⟨frame, e⟩) (by simp) h
-    · exact headed_traced rfl h fun h => places_traced (fun vs hv h => hf vs _ hv h) h
+    · next w hw =>
+      exact headed_traced (instance_noVeto hw) rfl h fun h =>
+        places_traced (fun vs hv h => hf vs _ hv h) h
   · next hne =>
     cases total with
     | Owned family e => exact absurd rfl (hne family e)
@@ -710,18 +550,17 @@ theorem sum_traced {α : Analyses} {frame : Usize} {total : Total} {ps : List Pl
 section Rules
 
 variable {p : Program} {request : Request} {frames : List Frame} {α : Analyses} {place : Place}
-  {a : Reading} {reads : List (Place × Bool)} {r : Why}
+  {a : Out} {reads : List Place} {t : Target}
 
 /-- What an occurrence is the source of. -/
 def Source (p : Program) (request : Request) (frames : List Frame) (α : Analyses) (place : Place)
-    (a : Reading) (t : Term) (r : Why) : Prop :=
-  Site p request frames α t place r ∨
-  (∃ key, r = .missing {key} ∧ MissingSite p request frames place a key t) ∨
-  (r = .missing ∅ ∧ Undefined frames α t place)
+    (term : Term) : Target → Prop
+  | .veto m => Site p request frames α term place m
+  | .need n => NeedSite p request frames α term place n
 
-theorem raw_traced {frame : Frame} {parameter : Parameter} {x : Usize} {S : Why → Prop}
-    (h : (raw p request α frame parameter place x).reading.outcome = .veto r) :
-    Traced α (raw p request α frame parameter place x).reads S r := by
+theorem raw_traced {frame : Frame} {parameter : Parameter} {x : Usize} {S : Target → Prop}
+    (h : t.In (raw p request α frame parameter place x).outcome) :
+    Traced α (raw p request α frame parameter place x).reads S t := by
   unfold raw at h ⊢
   simp only at h ⊢
   split at h
@@ -731,6 +570,14 @@ theorem raw_traced {frame : Frame} {parameter : Parameter} {x : Usize} {S : Why 
     · split at h
       · next t _ => exact .read (q := ⟨place.frame, t⟩) (by simp) h
       · exact .read (q := ⟨place.frame, parameter.given⟩) (by simp) h
+
+theorem raw_reads {frame : Frame} {parameter : Parameter} {x : Usize} {q : Place}
+    (h : q ∈ (raw p request α frame parameter place x).reads) :
+    α q = (raw p request α frame parameter place x).outcome := by
+  unfold raw at h ⊢
+  simp only at h ⊢
+  repeat' split at h
+  all_goals simp_all
 
 theorem raw_provided {frame : Frame} {parameter : Parameter} {x : Usize} :
     (raw p request α frame parameter place x).provided = true ↔
@@ -744,133 +591,155 @@ theorem raw_provided {frame : Frame} {parameter : Parameter} {x : Usize} :
     · split <;> simp_all
 
 theorem parameter_traced {x : Usize}
-    (h : ParameterRule p request frames α place x a reads) (ha : a.outcome = .veto r) :
-    Traced α reads (Source p request frames α place a (.Parameter x)) r := by
+    (h : ParameterRule p request frames α place x a reads) (ha : t.In a) :
+    Traced α reads (Source p request frames α place (.Parameter x)) t := by
   obtain ⟨frame, definition, parameter, hf, hd, hp, h⟩ := h
   rcases h with ⟨-, rfl, rfl⟩ | ⟨v, k, hv, -, hk, rfl, rfl⟩
   · exact raw_traced ha
-  · rw [dependent_outcome] at ha
-    refine (strict_traced (α := α) (at' := fun c : Predicate => ⟨k, c.condition⟩)
-      (S := Source p request frames α place _ (.Parameter x)) ?_ ?_ ha).mono
-      (List.subset_append_right _ _) fun _ h => h
-    · intro c hc r' hr
-      unfold Specification.check at hr
-      split_ifs at hr with hfalse
-      · right
-        obtain rfl : refusal place _ c.message = r' := by simpa using hr
+  · refine (strict_traced (α := α) (at' := fun c : Predicate => ⟨k, c.condition⟩)
+      (S := Source p request frames α place (.Parameter x)) ?_ ?_ ?_ ha).mono
+      (List.subset_append_right _ _) ?_
+    · intro c hc t ht
+      unfold Specification.check at ht
+      split_ifs at ht with hfalse
+      · refine .inr ⟨?_, by simp [hfalse, Out.IsVeto]⟩
         have hre : Refuted p request frames α frame place x c.message :=
           ⟨definition, parameter, c, k, v, hd, hp, hv, hc, rfl, hk, hfalse⟩
-        unfold refusal
-        split_ifs with hprov
-        · exact ⟨.inl (.invalidData hf hre (raw_provided.mp hprov)), trivial⟩
-        · exact ⟨.inl (.refuted hf hre fun hb => hprov (raw_provided.mpr hb)), trivial⟩
-      · exact .inl hr
-    · intro vs _ h
-      simp at h
+        unfold refusal at ht
+        split_ifs at ht with hprov
+        · obtain ⟨n, hn, rfl⟩ := Target.in_waits ht
+          rw [Set.mem_singleton_iff.mp hn]
+          exact .refused hf hre (raw_provided.mp hprov)
+        · rw [Target.in_veto ht]
+          exact .refuted hf hre fun hb => hprov (raw_provided.mpr hb)
+      · exact .inl ht
+    · rintro c - ⟨m, hm⟩
+      exact ⟨m, by simp [Specification.check, hm]⟩
+    · exact fun _ _ h => absurd h Target.not_value
+    · intro q hq hn
+      rcases List.mem_append.mp hq with hq | hq
+      · rw [raw_reads hq, hv]
+        simp [Out.IsVeto]
+      · exact absurd hq hn
 
+/-- The place of a request value. Where the request gives it a value or nothing, nothing binds the
+parameter and it has no default. -/
 theorem given_traced {x : Usize}
-    (h : GivenRule p request frames α place x a reads) (ha : a.outcome = .veto r) :
-    Traced α reads (Source p request frames α place a (.Given x)) r := by
+    (hu : ∀ frame definition parameter, frames[place.frame.val]? = some frame →
+      definitionAt p frames place.frame = some definition →
+      definition.parameters.val[x.val]? = some parameter →
+      argumentPlace p frame place.frame x = none ∧
+        (provided request frame x = none → parameter.default = none))
+    (h : GivenRule p request frames α place x a reads) (ha : t.In a) :
+    Traced α reads (Source p request frames α place (.Given x)) t := by
   obtain ⟨frame, definition, parameter, hf, hd, hp, h⟩ := h
+  obtain ⟨harg, hdef⟩ := hu frame definition parameter hf hd hp
+  have hun : Unbound p frames place x frame parameter := ⟨hf, harg, definition, hd, hp⟩
   split at h
   · obtain ⟨-, d, is, -, -, rfl⟩ := h
-    simp [settledValue] at ha
-  · next g hne hg =>
-    have hsite : ∀ reader, givenOut reader g = .veto r →
-        Source p request frames α place a (.Given x) r := by
+    exact absurd ha Target.not_value
+  · next n hg =>
+    obtain ⟨rfl, rfl⟩ := h
+    obtain ⟨n, hn, rfl⟩ := Target.in_waits ha
+    rw [Set.mem_singleton_iff.mp hn]
+    exact .inr ⟨.shape hun hg, by simp⟩
+  · next g hne _ hg =>
+    have hsite : ∀ reader, t.In (givenOut reader g) →
+        Source p request frames α place (.Given x) t := by
       intro reader ho
-      obtain ⟨m, hm, rfl⟩ := givenOut_tells (fun rows hr => hne rows hr) _ ho
-      exact .inl (.given hf hg ho hm)
+      obtain ⟨m, hm, rfl⟩ := givenOut_says hne t ho
+      exact .given hf hg ho hm
     split at h
     · unfold GivenMeasure at h
       split at h
       · obtain ⟨rfl, rfl⟩ := h
-        exact .source (hsite _ ha)
+        exact .inr ⟨hsite _ ha, by simp⟩
       · next e =>
         simp only at h
         split at h
         · exact follows_traced h ha
-        · obtain ⟨d, -, h⟩ := h
-          exact headed_traced h ha (scaled_traced fun scale h => hsite _ h)
+        · next w hw =>
+          obtain ⟨d, -, h⟩ := h
+          exact headed_traced (instance_noVeto hw) h ha (scaled_traced fun scale h => hsite _ h)
     · obtain ⟨rfl, rfl⟩ := h
-      exact .source (hsite _ ha)
+      exact .inr ⟨hsite _ ha, by simp⟩
   · next hnone =>
     obtain ⟨rfl, h⟩ := h
     split_ifs at h with hl
     · subst h
-      obtain rfl : Why.missing _ = r := by simpa using ha
-      exact .source (.inr (.inl ⟨_, rfl, x, frame, definition, parameter, rfl, hf, hd, hp, hnone,
-        hl, rfl, rfl⟩))
+      obtain ⟨n, hn, rfl⟩ := Target.in_waits ha
+      rw [Set.mem_singleton_iff.mp hn]
+      exact .inr ⟨.missing hun hnone (hdef hnone) hl, by simp⟩
     · subst h
-      simp [settledValue] at ha
+      exact absurd ha Target.not_value
 
 theorem each_traced {each : Each}
-    (h : EachRule frames α place each a reads) (ha : a.outcome = .veto r) :
-    Traced α reads (Source p request frames α place a (.Each each)) r := by
+    (h : EachRule frames α place each a reads) (ha : t.In a) :
+    Traced α reads (Source p request frames α place (.Each each)) t := by
   unfold EachRule at h
   simp only at h
   split at h
   · next es hes =>
-    obtain ⟨ks, hks, h⟩ := h
+    obtain ⟨ks, hks, rfl, rfl⟩ := h
     have hover : Over frames α place each es ks := ⟨hes, hks⟩
-    obtain ⟨rfl, rfl⟩ := h
-    rw [dependent_outcome] at ha
-    generalize dependent _ _ = a at *
-    refine Traced.mono (reads := (eachOf α place.frame each.operator es ks each.body).2) ?_
-      (by simp) fun _ h => h
+    have hhead : ¬ (α ⟨place.frame, each.list⟩).IsVeto := by simp [hes, Out.IsVeto]
+    refine headed_traced hhead rfl ha fun ha => ?_
     cases hop : each.operator with
-    | Map => simp [eachOf, hop, settledValue] at ha
+    | Map =>
+      rw [hop] at ha
+      exact absurd ha Target.not_value
     | Filter =>
       rw [hop] at ha
-      exact places_traced (fun vs _ h => by simp at h) ha
+      exact places_traced (fun vs _ h => absurd h Target.not_value) ha
     | «Sort» descending =>
       rw [hop] at ha
       refine places_traced (fun vs hv h => ?_) ha
       unfold sortOut at h
       split_ifs at h with hn
-      obtain ⟨x, hx, y, hy, hxy⟩ := hn
-      obtain rfl : Why.computation .NoOrdering = r := by simpa using h
-      exact .inl (.sorted hover hop hv hx hy hxy)
+      · obtain ⟨x, hx, y, hy, hxy⟩ := hn
+        rw [Target.in_veto h]
+        exact .sorted hover hop hv hx hy hxy
+      · exact absurd h Target.not_value
     | Find y =>
       rw [hop] at ha
-      refine choose_traced (fun _ hall => .inl (.unmatched hover hop ?_)) ha
+      refine choose_traced (fun _ hall => .unmatched hover hop ?_) ha
       intro k hk
       exact hall (⟨k, each.body⟩, ⟨k, y⟩) (List.mem_map.mpr ⟨k, hk, rfl⟩)
     | Junction β =>
       rw [hop] at ha
-      exact junction_traced ha
+      exact .inl (junction_traced ha)
     | Sum total =>
       rw [hop] at ha
       refine sum_traced (fun vs owner hv h => ?_) ha
-      rcases sumOut_says _ h with rfl | ⟨m, hm, rfl⟩
-      · exact .inr (.inr ⟨rfl, .sum hover hop hv h⟩)
-      · obtain rfl : m = .BeyondExact := by simpa using hm
-        exact .inl (.sum hover hop hv h)
+      obtain ⟨m, hm, rfl⟩ := sumOut_says t h
+      obtain rfl := List.mem_singleton.mp hm
+      exact .sum hover hop hv h
     | Product kind =>
       rw [hop] at ha
+      simp only [eachOf] at ha ⊢
       refine places_traced (fun vs hv h => ?_) ha
       split_ifs at h with hnil
-      · obtain rfl : Why.computation .ListEmpty = r := by simpa using h
+      · rw [Target.in_veto h]
         have hks' : ks = [] := by simpa [Values, hnil] using hv
         have hes' : es = [] := by
           have := hks.1
           rw [hks', List.length_nil] at this
           exact List.eq_nil_of_length_eq_zero this.symm
         subst hes'
-        exact .inl (.emptyProduct hes hop)
-      · rcases foldOut_says _ h with rfl | ⟨m, hm, rfl⟩
-        · exact .inr (.inr ⟨rfl, .product hover hop hv hnil h⟩)
-        · obtain rfl : m = .BeyondExact := by simpa [messages] using hm
-          exact .inl (.product hover hop hv h)
+        exact .emptyProduct hes hop
+      · obtain ⟨m, hm, rfl⟩ := foldOut_says t h
+        obtain rfl : m = .BeyondExact := by simpa [messages] using hm
+        exact .product hover hop hv h
     | Unique =>
       rw [hop] at ha
       refine places_traced (fun vs hv h => ?_) ha
       unfold uniqueOut at h
       simp only at h
       split_ifs at h with hn
-      obtain ⟨x, hx, y, hy, hxy⟩ := hn
-      obtain rfl : Why.computation .NoOrdering = r := by simpa using h
-      exact .inl (.unordered hover (.inl hop) hv hx hy hxy)
+      · obtain ⟨x, hx, y, hy, hxy⟩ := hn
+        rw [Target.in_veto h]
+        exact .unordered hover (.inl hop) hv hx hy hxy
+      · exact absurd h Target.not_value
     | Index =>
       rw [hop] at ha
       refine places_traced (fun vs hv h => ?_) ha
@@ -878,109 +747,117 @@ theorem each_traced {each : Each}
       simp only at h
       split_ifs at h with hn hd
       · obtain ⟨x, hx, y, hy, hxy⟩ := hn
-        obtain rfl : Why.computation .NoOrdering = r := by simpa using h
-        exact .inl (.unordered hover (.inr hop) hv hx hy hxy)
-      · obtain rfl : Why.computation .DuplicateKey = r := by simpa using h
-        exact .inl (.duplicate hover hop hv hd)
+        rw [Target.in_veto h]
+        exact .unordered hover (.inr hop) hv hx hy hxy
+      · exact absurd h Target.not_value
+      · rw [Target.in_veto h]
+        exact .duplicate hover hop hv hd
   · exact follows_traced h ha
 
 theorem end_traced {last : Bool} {list : Usize}
-    (h : EndRule α ⟨place.frame, list⟩ last a reads) (ha : a.outcome = .veto r) :
-    Traced α reads (Source p request frames α place a (.End last list)) r := by
+    (h : EndRule α ⟨place.frame, list⟩ last a reads) (ha : t.In a) :
+    Traced α reads (Source p request frames α place (.End last list)) t := by
   unfold EndRule at h
   split at h
   · next es hes =>
+    have hhead : ¬ (α ⟨place.frame, list⟩).IsVeto := by simp [hes, Out.IsVeto]
     simp only at h
     split at h
     · obtain ⟨rfl, rfl⟩ := h
-      rw [dependent_outcome] at ha
-      exact (force_traced ha).mono (by simp) fun _ h => h
+      exact headed_traced hhead rfl ha force_traced
     · next hn =>
       have hnil : es = [] := by
         split_ifs at hn <;> simpa using hn
       subst hnil
       obtain ⟨rfl, rfl⟩ := h
-      rw [dependent_outcome] at ha
-      obtain rfl : Why.computation .ListEmpty = r := by simpa [fixed] using ha
-      exact .source (.inl (.emptyEnd hes))
+      rw [Target.in_veto ha]
+      exact .inr ⟨.emptyEnd hes, by simp [hes, Out.IsVeto]⟩
   · exact follows_traced h ha
 
-theorem project_traced {operand : Place} {label : Usize} {S : Why → Prop}
-    (h : ProjectRule p frames α operand label a reads) (ha : a.outcome = .veto r) :
-    Traced α reads S r := by
+theorem project_traced {operand : Place} {label : Usize} {S : Target → Prop}
+    (h : ProjectRule p frames α operand label a reads) (ha : t.In a) :
+    Traced α reads S t := by
   unfold ProjectRule at h
   split at h
   · exact follows_traced h ha
   · obtain ⟨definition, f, -, -, rfl, rfl⟩ := h
-    rw [dependent_outcome] at ha
     exact .read (by simp) ha
 
 theorem quantity_traced {q : Quantity}
-    (h : QuantityRule p frames α place q a reads) (ha : a.outcome = .veto r) :
-    Traced α reads (Source p request frames α place a (.Quantity q)) r := by
-  have hsite : ∀ owner scale, inUnit q.family owner (rational q.number) scale = .veto r →
-      Source p request frames α place a (.Quantity q) r := by
+    (h : QuantityRule p frames α place q a reads) (ha : t.In a) :
+    Traced α reads (Source p request frames α place (.Quantity q)) t := by
+  have hsite : ∀ owner scale, t.In (inUnit q.family owner (rational q.number) scale) →
+      Source p request frames α place (.Quantity q) t := by
     intro owner scale ho
-    obtain ⟨m, hm, rfl⟩ := inUnit_tells _ ho
-    exact .inl (.quantity ho hm)
+    obtain ⟨m, hm, rfl⟩ := inUnit_says t ho
+    exact .quantity ho hm
   unfold QuantityRule at h
   split at h
   · obtain ⟨rfl, rfl⟩ := h
-    exact .source (hsite _ _ ha)
+    exact .inr ⟨hsite _ _ ha, by simp⟩
   · simp only at h
     split at h
     · exact follows_traced h ha
-    · obtain ⟨d, -, h⟩ := h
-      exact headed_traced h ha (scaled_traced fun scale h => hsite _ _ h)
+    · next hw =>
+      obtain ⟨d, -, h⟩ := h
+      exact headed_traced (instance_noVeto hw) h ha (scaled_traced fun scale h => hsite _ _ h)
 
 theorem magnitude_traced {m : Magnitude}
-    (h : MagnitudeRule p frames α place m a reads) (ha : a.outcome = .veto r) :
-    Traced α reads (Source p request frames α place a (.Magnitude m)) r := by
+    (h : MagnitudeRule p frames α place m a reads) (ha : t.In a) :
+    Traced α reads (Source p request frames α place (.Magnitude m)) t := by
   have hsite : ∀ q family owner scale,
-      (α ⟨place.frame, m.measure⟩).outcome = .value (.measure q family owner) →
-      magnitudeIn q scale = .veto r →
-      Source p request frames α place a (.Magnitude m) r := by
+      α ⟨place.frame, m.measure⟩ = .value (.measure q family owner) →
+      t.In (magnitudeIn q scale) → Source p request frames α place (.Magnitude m) t := by
     intro q family owner scale hv ho
-    obtain ⟨n, hn, rfl⟩ := magnitudeIn_tells _ ho
-    exact .inl (.magnitude hv ho hn)
+    obtain ⟨n, hn, rfl⟩ := magnitudeIn_says t ho
+    exact .magnitude hv ho hn
   unfold MagnitudeRule at h
   simp only at h
   split at h
   · next hv =>
     obtain ⟨d, -, h⟩ := h
-    exact headed_traced h ha (scaled_traced fun scale h => hsite _ _ _ _ hv h)
-  · next hv => exact headed_traced h ha fun h => .source (hsite _ _ _ _ hv h)
+    exact headed_traced (by simp [hv, Out.IsVeto]) h ha
+      (scaled_traced fun scale h => hsite _ _ _ _ hv h)
+  · next hv =>
+    exact headed_traced (by simp [hv, Out.IsVeto]) h ha
+      fun h => .inr ⟨hsite _ _ _ _ hv h, by simp⟩
   · exact follows_traced h ha
 
 theorem sized_traced {op : Operator} {es : alloc.vec.Vec Usize} {sizing : Sizing}
-    (h : SizedRule α place op es.val sizing a reads) (ha : a.outcome = .veto r) :
-    Traced α reads (Source p request frames α place a (.Sized op es sizing)) r := by
+    (h : SizedRule α place op es.val sizing a reads) (ha : t.In a) :
+    Traced α reads (Source p request frames α place (.Sized op es sizing)) t := by
   have hsite : ∀ owner vs, Values α (es.val.map (⟨place.frame, ·⟩)) vs →
-      applySized op sizing owner vs = .veto r →
-      Source p request frames α place a (.Sized op es sizing) r := by
+      t.In (applySized op sizing owner vs) →
+      Source p request frames α place (.Sized op es sizing) t := by
     intro owner vs hv ho
-    by_cases hr : r = .missing ∅
-    · subst hr
-      exact .inr (.inr ⟨rfl, .sized hv ho⟩)
-    · have hb := (applySized_veto ho).resolve_left hr
-      obtain ⟨m, hm, rfl⟩ := (applyBases_says _ hb).resolve_left hr
-      exact .inl (.sized hv hb hm)
+    have hb := applySized_in ho
+    obtain ⟨m, hm, rfl⟩ := applyBases_says t hb
+    exact .sized hv hb hm
   unfold SizedRule at h
   simp only at h
   split at h
   · split at h
     · exact follows_traced h ha
-    · exact headed_traced h ha (places_traced fun vs hv h => hsite _ vs hv h)
+    · next hw =>
+      exact headed_traced (instance_noVeto hw) h ha
+        (places_traced fun vs hv h => hsite _ vs hv h)
   · obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
     exact places_traced (fun vs hv h => hsite _ vs hv h) ha
 
-/-- The veto of every term comes from what it demands, or the term is its source. -/
-theorem rule_traced {t : Term} (h : Rule p request frames α place a reads t)
-    (ha : a.outcome = .veto r) :
-    Traced α reads (Source p request frames α place a t) r := by
-  cases t with
+/-- What every term has comes from what it reads, or the term is its source. Of the place of a request
+value this needs that nothing binds its parameter. -/
+theorem rule_traced {term : Term}
+    (hu : ∀ x, term = .Given x → ∀ frame definition parameter,
+      frames[place.frame.val]? = some frame →
+      definitionAt p frames place.frame = some definition →
+      definition.parameters.val[x.val]? = some parameter →
+      argumentPlace p frame place.frame x = none ∧
+        (provided request frame x = none → parameter.default = none))
+    (h : Rule p request frames α place a reads term) (ha : t.In a) :
+    Traced α reads (Source p request frames α place term) t := by
+  cases term with
   | Parameter x => exact parameter_traced h ha
-  | Given x => exact given_traced h ha
+  | Given x => exact given_traced (hu x rfl) h ha
   | Read l =>
     obtain ⟨_, _, _, -, -, -, h⟩ := h
     exact follows_traced h ha
@@ -998,24 +875,18 @@ theorem rule_traced {t : Term} (h : Rule p request frames α place a reads t)
   | Primitive op es =>
     obtain ⟨rfl, rfl⟩ := h
     refine places_traced (fun vs hv h => ?_) ha
-    rcases applyBases_says _ h with rfl | ⟨m, hm, rfl⟩
-    · exact .inr (.inr ⟨rfl, .primitive hv h⟩)
-    · exact .inl (.primitive hv h hm)
+    obtain ⟨m, hm, rfl⟩ := applyBases_says t h
+    exact .primitive hv h hm
   | Junction β es =>
     obtain ⟨rfl, rfl⟩ := h
-    exact junction_traced ha
+    exact .inl (junction_traced ha)
   | Choose d bs =>
     obtain ⟨rfl, rfl⟩ := h
     exact choose_traced (by simp) ha
-  | Veto k m =>
+  | Veto m =>
     obtain ⟨rfl, rfl⟩ := h
-    cases k with
-    | User =>
-      obtain rfl : Why.user m = r := by simpa [Specification.veto, fixed] using ha
-      exact .source (.inl .user)
-    | Computation =>
-      obtain rfl : Why.computation (.Program m) = r := by simpa [Specification.veto, fixed] using ha
-      exact .source (.inl .stated)
+    rw [Target.in_veto ha]
+    exact .inr ⟨.stated, by simp⟩
   | Each each => exact each_traced h ha
   | End last list => exact end_traced h ha
   | Quantity q => exact quantity_traced h ha
@@ -1023,32 +894,32 @@ theorem rule_traced {t : Term} (h : Rule p request frames α place a reads t)
   | Sized op es sizing => exact sized_traced h ha
   | Apply application =>
     obtain ⟨_, _, -, rfl, -⟩ := h
-    simp [settledValue] at ha
+    exact absurd ha Target.not_value
   | Own =>
     obtain ⟨_, -, rfl, -⟩ := h
-    simp [settledValue] at ha
+    exact absurd ha Target.not_value
   | Probe e =>
-    obtain ⟨rfl, -⟩ := h
-    simp [probe] at ha
+    obtain ⟨rfl, rfl⟩ := h
+    refine .read (q := ⟨place.frame, e⟩) (by simp) ?_
+    cases hα : α ⟨place.frame, e⟩ with
+    | waits N => rwa [hα] at ha
+    | _ =>
+      rw [hα] at ha
+      exact absurd ha Target.not_value
   | _ =>
     obtain ⟨rfl, -⟩ := h
-    simp [settledValue] at ha
+    exact absurd ha Target.not_value
 
 end Rules
 
 /-! ## Answers -/
-
-/-- No entry is an operator on values for which the operator table has no row. -/
-def Defined (p : Program) (answer : Answer) : Prop :=
-  ∀ e ∈ answer.entries.val, ∀ node, p.terms.val[e.place.term.val]? = some node →
-    ¬ Undefined answer.frames.val (analyses answer) node.term e.place
 
 section Answers
 
 variable {p : Program} {request : Request} {answer : Answer}
 
 theorem analysisAt_entry {entries : List Entry} (hn : (entries.map (·.place)).Nodup) {e : Entry}
-    (he : e ∈ entries) : analysisAt entries e.place = reading e.analysis := by
+    (he : e ∈ entries) : analysisAt entries e.place = out e.outcome := by
   unfold analysisAt
   split
   · next e' hf =>
@@ -1056,202 +927,85 @@ theorem analysisAt_entry {entries : List Entry} (hn : (entries.map (·.place)).N
     rw [List.inj_on_of_nodup_map hn (List.mem_of_find?_eq_some hf) he hp]
   · next hf => simpa using List.find?_eq_none.mp hf e he
 
-/-- A place that is read with demand is a demanded earlier entry. -/
+/-- A place that is read is an earlier entry. -/
 theorem read_entry (h : IsAnswer p request answer) {i : Nat} {e : Entry}
-    (he : answer.entries.val[i]? = some e) {reads : List (Place × Bool)}
-    (hr : readPlaces answer.entries.val e.reads.val = reads.map fun r => (some r.1, r.2))
-    {q : Place} (hq : (q, true) ∈ reads) :
-    ∃ r ∈ e.reads.val, r.demanded = true ∧ r.entry.val < i ∧
-      ∃ e', answer.entries.val[r.entry.val]? = some e' ∧
-        analyses answer q = reading e'.analysis := by
-  have hmem : (some q, true) ∈ readPlaces answer.entries.val e.reads.val := by
+    (he : answer.entries.val[i]? = some e) {reads : List Place}
+    (hr : readPlaces answer.entries.val e.reads.val = reads.map some)
+    {q : Place} (hq : q ∈ reads) :
+    ∃ r ∈ e.reads.val, r.val < i ∧ ∃ e', answer.entries.val[r.val]? = some e' ∧ e'.place = q ∧
+      analyses answer q = out e'.outcome := by
+  have hmem : some q ∈ readPlaces answer.entries.val e.reads.val := by
     rw [hr]
     exact List.mem_map.mpr ⟨_, hq, rfl⟩
-  obtain ⟨r, hrm, hrq⟩ := List.mem_map.mp hmem
-  obtain ⟨hp, hd⟩ := Prod.mk.inj hrq
+  obtain ⟨r, hrm, hp⟩ := List.mem_map.mp hmem
   obtain ⟨e', he', hq'⟩ := Option.map_eq_some_iff.mp hp
   obtain ⟨hi, rfl⟩ := List.getElem?_eq_some_iff.mp he
-  refine ⟨r, hrm, hd, h.before i hi r hrm, e', he', ?_⟩
+  refine ⟨r, hrm, h.before i hi r hrm, e', he', hq', ?_⟩
   subst hq'
   exact analysisAt_entry h.once (List.mem_of_getElem? he')
 
-/-- The veto of an entry comes from what it demands, or the entry is its source. -/
-theorem entry_traced (h : IsAnswer p request answer) {i : Nat} {e : Entry}
-    (he : answer.entries.val[i]? = some e) {r : Why}
-    (hr : (reading e.analysis).outcome = .veto r) :
-    ∃ node reads, p.terms.val[e.place.term.val]? = some node ∧
-      readPlaces answer.entries.val e.reads.val = reads.map (fun r => (some r.1, r.2)) ∧
-      Traced (analyses answer) reads
-        (Source p request answer.frames.val (analyses answer) e.place (reading e.analysis)
-          node.term) r := by
-  obtain ⟨node, _, hn, -, -, reads, hreads, hrule⟩ := h.ruled e (List.mem_of_getElem? he)
-  exact ⟨node, reads, hn, hreads, rule_traced hrule hr⟩
+/-- The places of request values are read of parameters that nothing binds. -/
+def GivenUnbound (p : Program) (request : Request) (answer : Answer) : Prop :=
+  ∀ e ∈ answer.entries.val, ∀ node x, p.terms.val[e.place.term.val]? = some node →
+    node.term = .Given x → ∀ frame definition parameter,
+    answer.frames.val[e.place.frame.val]? = some frame →
+    definitionAt p answer.frames.val e.place.frame = some definition →
+    definition.parameters.val[x.val]? = some parameter →
+    argumentPlace p frame e.place.frame x = none ∧
+      (provided request frame x = none → parameter.default = none)
 
-/-- Theorem 4 of 12, for the reasons other than `missing`: a veto is that of a demanded entry that
-is a site of its reason, and that demands no entry with that veto. -/
-theorem veto_source (h : IsAnswer p request answer) {i : Nat} {e : Entry}
-    (he : answer.entries.val[i]? = some e) {r : Why}
-    (hr : (reading e.analysis).outcome = .veto r) (hh : ∀ K, r ≠ .missing K) :
-    ∃ j e' node, Demands answer i j ∧ answer.entries.val[j]? = some e' ∧
-      (reading e'.analysis).outcome = .veto r ∧
-      (∀ x ∈ e'.reads.val, x.demanded = true → ∀ e'', answer.entries.val[x.entry.val]? = some e'' →
-        (reading e''.analysis).outcome ≠ .veto r) ∧
+/-- What an entry has comes from what it reads, or the entry is its source. -/
+theorem entry_traced (h : IsAnswer p request answer) (hu : GivenUnbound p request answer)
+    {i : Nat} {e : Entry} (he : answer.entries.val[i]? = some e) {t : Target}
+    (ht : t.In (out e.outcome)) :
+    ∃ node reads, p.terms.val[e.place.term.val]? = some node ∧
+      readPlaces answer.entries.val e.reads.val = reads.map some ∧
+      Traced (analyses answer) reads
+        (Source p request answer.frames.val (analyses answer) e.place node.term) t := by
+  obtain ⟨node, _, hn, -, -, reads, hreads, hrule⟩ := h.ruled e (List.mem_of_getElem? he)
+  exact ⟨node, reads, hn, hreads, rule_traced
+    (fun x hx => hu e (List.mem_of_getElem? he) node x hn hx) hrule ht⟩
+
+/-- Theorem 4 of 12, for vetoes: a veto is that of an entry that is read for it, that is a site of its
+message, and that reads no veto. -/
+theorem veto_source (h : IsAnswer p request answer) (hu : GivenUnbound p request answer) {i : Nat}
+    {e : Entry} (he : answer.entries.val[i]? = some e) {m : Message}
+    (hm : out e.outcome = .veto m) :
+    ∃ j e' node, ReadFrom answer i j ∧ answer.entries.val[j]? = some e' ∧
+      out e'.outcome = .veto m ∧
+      (∀ x ∈ e'.reads.val, ∀ e'', answer.entries.val[x.val]? = some e'' →
+        ¬ (out e''.outcome).IsVeto) ∧
       p.terms.val[e'.place.term.val]? = some node ∧
-      Site p request answer.frames.val (analyses answer) node.term e'.place r := by
+      Site p request answer.frames.val (analyses answer) node.term e'.place m := by
   induction i using Nat.strong_induction_on generalizing e with
   | _ i ih =>
-    by_cases hdeep : ∃ x ∈ e.reads.val, x.demanded = true ∧
-        ∃ e', answer.entries.val[x.entry.val]? = some e' ∧
-          (reading e'.analysis).outcome = .veto r
-    · obtain ⟨x, hx, hd, e', he', hr'⟩ := hdeep
-      have hlt : x.entry.val < i := by
-        obtain ⟨hi, rfl⟩ := List.getElem?_eq_some_iff.mp he
-        exact h.before i hi x hx
-      obtain ⟨j, e'', node, hj, hrest⟩ := ih _ hlt he' hr'
-      exact ⟨j, e'', node, .step he hx hd rfl hj, hrest⟩
-    · obtain ⟨node, reads, hn, hreads, ht⟩ := entry_traced h he hr
-      refine ⟨i, e, node, .refl, he, hr,
-        fun x hx hd e' he' hr' => hdeep ⟨x, hx, hd, e', he', hr'⟩, hn, ?_⟩
-      cases ht with
-      | read hq hqr =>
-        obtain ⟨x, hx, hd, -, e', he', hα⟩ := read_entry h he hreads hq
-        exact absurd ⟨x, hx, hd, e', he', hα ▸ hqr⟩ hdeep
-      | merged => exact absurd rfl (hh _)
-      | source hs =>
-        rcases hs with hs | ⟨key, rfl, -⟩ | ⟨rfl, -⟩
-        · exact hs
-        · exact absurd rfl (hh _)
-        · exact absurd rfl (hh _)
+    obtain ⟨node, reads, hn, hreads, ht⟩ := entry_traced h hu he (t := .veto m) hm
+    rcases ht with ⟨q, hq, hqm⟩ | ⟨hs, hv⟩
+    · obtain ⟨x, hx, hlt, e', he', -, hα⟩ := read_entry h he hreads hq
+      obtain ⟨j, e'', node, hj, hrest⟩ := ih _ hlt he' (hα ▸ hqm)
+      exact ⟨j, e'', node, .read he hx rfl hj, hrest⟩
+    · refine ⟨i, e, node, .self, he, hm, fun x hx e' he' => ?_, hn, hs⟩
+      have hmem : some e'.place ∈ reads.map some := by
+        rw [← hreads]
+        exact List.mem_map.mpr ⟨x, hx, by rw [he']; rfl⟩
+      rw [← analysisAt_entry h.once (List.mem_of_getElem? he')]
+      exact hv _ (by simpa using hmem)
 
-/-- The sites of the keys of several sets. -/
-theorem merge_sites {P : Nat → Place → Prop} {f : Place → Set Place} {qs : List Place}
-    (h : ∀ q ∈ qs, ∃ S : List Nat, S ≠ [] ∧ (∀ j ∈ S, ∃ key, P j key) ∧
-      f q = {k | ∃ j ∈ S, P j k}) (hne : qs ≠ []) :
-    ∃ S : List Nat, S ≠ [] ∧ (∀ j ∈ S, ∃ key, P j key) ∧
-      {k | ∃ q ∈ qs, k ∈ f q} = {k | ∃ j ∈ S, P j k} := by
-  have hall : ∃ S : List Nat, (qs ≠ [] → S ≠ []) ∧ (∀ j ∈ S, ∃ key, P j key) ∧
-      {k | ∃ q ∈ qs, k ∈ f q} = {k | ∃ j ∈ S, P j k} := by
-    clear hne
-    induction qs with
-    | nil => exact ⟨[], by simp, by simp, by simp⟩
-    | cons q qs ih =>
-      obtain ⟨S, -, hP, hS⟩ := ih fun x hx => h x (by simp [hx])
-      obtain ⟨T, hT, hQ, hTq⟩ := h q (by simp)
-      refine ⟨T ++ S, fun _ => by simp [hT], ?_, ?_⟩
-      · intro j hj
-        rcases List.mem_append.mp hj with hj | hj
-        · exact hQ j hj
-        · exact hP j hj
-      · ext k
-        have hk := Set.ext_iff.mp hS k
-        have hk' := Set.ext_iff.mp hTq k
-        simp only [Set.mem_ofPred_eq] at hk hk' ⊢
-        simp only [List.mem_cons, List.mem_append, or_and_right, exists_or, exists_eq_left, hk,
-          hk']
-  obtain ⟨S, hS, hrest⟩ := hall
-  exact ⟨S, hS hne, hrest⟩
-
-/-- Theorem 4 of 12, for `missing`, with what excludes operators without a row: that no veto of an
-entry is of no keys. -/
-theorem missing_source_of (h : IsAnswer p request answer)
-    (hd : ∀ e ∈ answer.entries.val, ∀ node, p.terms.val[e.place.term.val]? = some node →
-      (reading e.analysis).outcome = .veto (.missing ∅) →
-      ¬ Undefined answer.frames.val (analyses answer) node.term e.place)
-    {i : Nat} {e : Entry} (he : answer.entries.val[i]? = some e) {K : Set Place}
-    (hK : (reading e.analysis).outcome = .veto (.missing K)) :
-    K.Nonempty ∧ ∃ S : List Nat, S ≠ [] ∧
-      (∀ j ∈ S, Demands answer i j ∧ ∃ key, IsMissingSite p request answer j key) ∧
-      K = {k | ∃ j ∈ S, IsMissingSite p request answer j k} := by
-  have hmain : ∃ S : List Nat, S ≠ [] ∧
-      (∀ j ∈ S, ∃ key, Demands answer i j ∧ IsMissingSite p request answer j key) ∧
-      K = {k | ∃ j ∈ S, Demands answer i j ∧ IsMissingSite p request answer j k} := by
-    induction i using Nat.strong_induction_on generalizing e K with
-    | _ i ih =>
-      obtain ⟨node, reads, hn, hreads, ht⟩ := entry_traced h he hK
-      have hread : ∀ q K', (q, true) ∈ reads → (analyses answer q).outcome = .veto (.missing K') →
-          ∃ S : List Nat, S ≠ [] ∧
-            (∀ j ∈ S, ∃ key, Demands answer i j ∧ IsMissingSite p request answer j key) ∧
-            K' = {k | ∃ j ∈ S, Demands answer i j ∧ IsMissingSite p request answer j k} := by
-        intro q K' hq hqK
-        obtain ⟨x, hx, hdem, hlt, e', he', hα⟩ := read_entry h he hreads hq
-        obtain ⟨S, hS, hsites, hSK⟩ := ih _ hlt he' (hα ▸ hqK)
-        have hstep : ∀ {j}, Demands answer x.entry.val j → Demands answer i j :=
-          fun hj => .step he hx hdem rfl hj
-        refine ⟨S, hS, fun j hj => ?_, hSK.trans ?_⟩
-        · obtain ⟨key, hj, hsite⟩ := hsites j hj
-          exact ⟨key, hstep hj, hsite⟩
-        · ext k
-          constructor
-          · rintro ⟨j, hj, hjd, hsite⟩
-            exact ⟨j, hj, hstep hjd, hsite⟩
-          · rintro ⟨j, hj, -, hsite⟩
-            obtain ⟨_, hjd, -⟩ := hsites j hj
-            exact ⟨j, hj, hjd, hsite⟩
-      cases ht with
-      | read hq hqK => exact hread _ _ hq hqK
-      | merged hne hqs =>
-        refine merge_sites (fun q hq => ?_) hne
-        obtain ⟨hq, K', hK'⟩ := hqs q hq
-        have hm : (analyses answer q).missing = K' := by simp [Reading.missing, hK']
-        rw [hm]
-        exact hread q K' hq hK'
-      | source hs =>
-        rcases hs with hs | ⟨key, hkey, hs⟩ | ⟨hempty, hs⟩
-        · exact hs.hard.elim
-        · obtain rfl : K = {key} := by simpa using hkey
-          have hsite : IsMissingSite p request answer i key := ⟨e, node, he, hn, hs⟩
-          refine ⟨[i], by simp, ?_, ?_⟩
-          · intro j hj
-            obtain rfl : j = i := by simpa using hj
-            exact ⟨key, .refl, hsite⟩
-          · ext k
-            simp only [Set.mem_singleton_iff, List.mem_singleton, Set.mem_ofPred_eq,
-              exists_eq_left]
-            constructor
-            · rintro rfl
-              exact ⟨.refl, hsite⟩
-            · rintro ⟨-, e', node', he', hn', hs'⟩
-              obtain rfl : e = e' := by simpa [he] using he'
-              obtain rfl : node = node' := by simpa [hn] using hn'
-              obtain ⟨_, _, _, _, -, -, -, -, -, -, -, hk⟩ := hs
-              obtain ⟨_, _, _, _, -, -, -, -, -, -, -, hk'⟩ := hs'
-              rw [hk] at hk'
-              have := congrArg Reading.openKeys hk'
-              exact (Set.singleton_eq_singleton_iff.mp this).symm
-        · exact absurd hs (hd e (List.mem_of_getElem? he) node hn (hempty ▸ hK))
-  obtain ⟨S, hS, hsites, hSK⟩ := hmain
-  refine ⟨?_, S, hS, fun j hj => ?_, hSK.trans ?_⟩
-  · obtain ⟨j, hj⟩ := List.exists_mem_of_ne_nil S hS
-    obtain ⟨key, hkey⟩ := hsites j hj
-    exact ⟨key, hSK ▸ ⟨j, hj, hkey⟩⟩
-  · obtain ⟨key, hd, hs⟩ := hsites j hj
-    exact ⟨hd, key, hs⟩
-  · ext k
-    constructor
-    · rintro ⟨j, hj, -, hs⟩
-      exact ⟨j, hj, hs⟩
-    · rintro ⟨j, hj, hs⟩
-      obtain ⟨_, hd, -⟩ := hsites j hj
-      exact ⟨j, hj, hd, hs⟩
-
-/-- Theorem 4 of 12, for `missing`: the keys are those of demanded missing sites. -/
-theorem missing_source (h : IsAnswer p request answer) (hd : Defined p answer)
-    {i : Nat} {e : Entry} (he : answer.entries.val[i]? = some e) {K : Set Place}
-    (hK : (reading e.analysis).outcome = .veto (.missing K)) :
-    K.Nonempty ∧ ∃ S : List Nat, S ≠ [] ∧
-      (∀ j ∈ S, Demands answer i j ∧ ∃ key, IsMissingSite p request answer j key) ∧
-      K = {k | ∃ j ∈ S, IsMissingSite p request answer j k} :=
-  missing_source_of h (fun e he node hn _ => hd e he node hn) he hK
-
-/-- The same, from the keys of the answer alone. -/
-theorem missing_source_of_nonempty (h : IsAnswer p request answer)
-    (hne : ∀ e ∈ answer.entries.val, (reading e.analysis).outcome ≠ .veto (.missing ∅))
-    {i : Nat} {e : Entry} (he : answer.entries.val[i]? = some e) {K : Set Place}
-    (hK : (reading e.analysis).outcome = .veto (.missing K)) :
-    K.Nonempty ∧ ∃ S : List Nat, S ≠ [] ∧
-      (∀ j ∈ S, Demands answer i j ∧ ∃ key, IsMissingSite p request answer j key) ∧
-      K = {k | ∃ j ∈ S, IsMissingSite p request answer j k} :=
-  missing_source_of h (fun e he _ _ ho => absurd ho (hne e he)) he hK
+/-- Theorem 4 of 12, for what is waited for: every need has a site among what is read for it. -/
+theorem need_source (h : IsAnswer p request answer) (hu : GivenUnbound p request answer) {i : Nat}
+    {e : Entry} (he : answer.entries.val[i]? = some e) {N : Needs}
+    (hN : out e.outcome = .waits N) {n : Place × Lack} (hn : n ∈ N) :
+    ∃ j e' node, ReadFrom answer i j ∧ answer.entries.val[j]? = some e' ∧
+      p.terms.val[e'.place.term.val]? = some node ∧
+      NeedSite p request answer.frames.val (analyses answer) node.term e'.place n := by
+  induction i using Nat.strong_induction_on generalizing e N with
+  | _ i ih =>
+    obtain ⟨node, reads, hn', hreads, ht⟩ := entry_traced h hu he (t := .need n) ⟨N, hN, hn⟩
+    rcases ht with ⟨q, hq, N', hqN, hn⟩ | ⟨hs, -⟩
+    · obtain ⟨x, hx, hlt, e', he', -, hα⟩ := read_entry h he hreads hq
+      obtain ⟨j, e'', node, hj, hrest⟩ := ih _ hlt he' (hα ▸ hqN) hn
+      exact ⟨j, e'', node, .read he hx rfl hj, hrest⟩
+    · exact ⟨i, e, node, .self, he, hn', hs⟩
 
 end Answers
 

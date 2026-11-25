@@ -176,13 +176,6 @@ pub struct Implicit {
     pub root: usize,
 }
 
-/// The kind of a veto term (5.2).
-#[derive(Clone, Copy)]
-pub enum VetoKind {
-    User,
-    Computation,
-}
-
 /// A primitive operator (8.2).
 #[derive(Clone, Copy)]
 pub enum Operator {
@@ -350,7 +343,7 @@ pub enum Term {
     Junction(bool, Vec<usize>),
     Choose(usize, Vec<Branch>),
     /// A veto with its message.
-    Veto(VetoKind, usize),
+    Veto(usize),
     Probe(usize),
     List(Vec<usize>),
     Each(Each),

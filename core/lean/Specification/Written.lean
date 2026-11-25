@@ -79,10 +79,6 @@ inductive WrittenList : ListOperator → Meaning.ListOperator → Prop
   | unique : WrittenList .Unique .unique
   | index : WrittenList .Index .index
 
-def writtenVeto : Meaning.VetoKind → VetoKind
-  | .user => .User
-  | .computation => .Computation
-
 /-- The date that is written. -/
 def dateOf : math.calendar.Date → Meaning.Date
   | .Day d o => .day d.val o.val
@@ -135,8 +131,8 @@ inductive WrittenTerm (p : Program) : Nat → Usize → Meaning.Term → Prop
       (∀ (i : Nat) (b : Branch) (x : Meaning.Term × Meaning.Term), bs.val[i]? = some b →
         ts[i]? = some x → WrittenTerm p count b.body x.2) →
       WrittenTerm p count e (.choose t ts)
-  | veto {count e node kind m} : p.terms.val[e.val]? = some node →
-      node.term = .Veto (writtenVeto kind) m → WrittenTerm p count e (.veto kind m.val)
+  | veto {count e node m} : p.terms.val[e.val]? = some node → node.term = .Veto m →
+      WrittenTerm p count e (.veto m.val)
   | isVeto {count e node a t} : p.terms.val[e.val]? = some node → node.term = .Probe a →
       WrittenTerm p count a t → WrittenTerm p count e (.isVeto t)
   | self {count e node} : p.terms.val[e.val]? = some node → node.term = .Own →
@@ -250,7 +246,7 @@ def precision : Meaning.Precision := fun op x y =>
     approximates (writtenOperator op) (match op with
       | .power => [.number x, .number y]
       | _ => [.number x]) ≠
-      some (.veto (.computation .NotDecided))
+      some (.veto .NotDecided)
 
 /-- 8.3: they decide all but what is next to a half, or to a pole of the tangent. -/
 def PrecisionFaithful : Prop := Meaning.Faithful precision
@@ -400,18 +396,19 @@ def KeyOf (p : Program) (request : Request) (frames : List Frame) (place : Place
     p.definitions.val[i.definition]? = some definition ∧ parameter ∈ definition.parameters.val ∧
     place.term = parameter.term ∧ key = i.path ++ [.label parameter.label.val]
 
+/-- What is wrong with a key, as it is written. -/
+def lackOf : Lack → Meaning.Lack
+  | .Missing => .missing
+  | .Shape => .shape
+  | .Refused m => .refused m.val
+
 /-- An outcome as it is written. -/
 inductive WrittenOut (p : Program) (request : Request) (frames : List Frame) :
     Out → Meaning.Outcome → Prop
   | value {v w} : WrittenValue p request frames v w → WrittenOut p request frames (.value v) (.value w)
-  | missing {K} : (∀ q ∈ K, ∃ k, KeyOf p request frames q k) →
-      WrittenOut p request frames (.veto (.missing K))
-      (.veto (.missing {k | ∃ q ∈ K, KeyOf p request frames q k}))
-  | computation {m c} : WrittenCause m c →
-      WrittenOut p request frames (.veto (.computation m)) (.veto (.computation c))
-  | invalidData {q m k} : KeyOf p request frames q k →
-      WrittenOut p request frames (.veto (.invalidData q m)) (.veto (.invalidData k m.val))
-  | user {m} : WrittenOut p request frames (.veto (.user m)) (.veto (.user m.val))
+  | veto {m c} : WrittenCause m c → WrittenOut p request frames (.veto m) (.veto c)
+  | waits {N} : (∀ n ∈ N, ∃ k, KeyOf p request frames n.1 k) → WrittenOut p request frames (.waits N)
+      (.waits {x | ∃ n ∈ N, KeyOf p request frames n.1 x.1 ∧ lackOf n.2 = x.2})
 
 /-! ## Requests -/
 
@@ -466,13 +463,15 @@ inductive WrittenItem (measures : Prop) : GivenItem → Meaning.GivenItem → Pr
   | range {a b a' b'} : WrittenEnd measures a a' → WrittenEnd measures b b' →
       WrittenItem measures (.Range a b) (.range a' b')
 
+/-- What an accepted request gives, as it is written. -/
 inductive WrittenGiven (measures : Prop) : Given → Meaning.Given → Prop
   | item {i v} : WrittenItem measures i v → WrittenGiven measures (.Item i) (.item v)
   | list {is vs} : List.Forall₂ (WrittenItem measures) is.val vs →
       WrittenGiven measures (.List is) (.list vs)
   | rows {ns} : WrittenGiven measures (.Rows ns) (.rows ns.val.length)
+  | invalid {n} : WrittenGiven measures (.Invalid n) .invalid
 
-/-- A request as it is written. -/
+/-- A request, as it is accepted, as it is written. It gives nothing below a list that is invalid. -/
 def WrittenRequest (p : Program) (request : Request) (σ : Meaning.Request) : Prop :=
   dateOf request.instant = σ.instant ∧
   ∀ part path d definition (x : Usize) parameter, PartOf p request part path d →
@@ -486,19 +485,19 @@ def WrittenRequest (p : Program) (request : Request) (σ : Meaning.Request) : Pr
 /-! ## The link -/
 
 /-- Every result of an answer has the outcome that its term has by the rules of the meaning. -/
-def EvalMeans : Prop := ∀ p rk limits plan request answer P σ,
+def EvalMeans : Prop := ∀ p rk limits plan sent request answer P σ,
   planning.plan p rk limits = ok (.Accepted plan) →
-  evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
+  evaluation.intake.intake plan sent = ok (.Accepted ⟨plan, request⟩) →
   evaluation.eval ⟨plan, request⟩ = ok answer →
   WrittenProgram p P → WrittenRequest p request σ →
   ∀ (r : Nat) (n : Usize), answer.outlets.val[r]? = some n → ∃ e o,
     answer.entries.val[n.val]? = some e ∧
-    WrittenOut p request answer.frames.val (out e.analysis.outcome) o ∧
+    WrittenOut p request answer.frames.val (out e.outcome) o ∧
     Meaning.Evaluates P σ (Meaning.Instance.root P.root).frame (.result r) o
 
-/-! ## Analyses and reads (10)
+/-! ## Reads (10)
 
-The analyses and the reads of the answers are those of `Specification/Analysis.lean`. -/
+The outcomes and the reads of the answers are those of `Specification/Analysis.lean`. -/
 
 /-- A place as it is written: that of a parameter, that of its request value, or that of another
 term. -/
@@ -516,18 +515,6 @@ inductive WrittenSite (p : Program) (request : Request) (frames : List Frame) :
       definition.parameters.val[x]? = some parameter → pl.term = parameter.given →
       WrittenSite p request frames pl (.given i x)
 
-/-- Keys as they are written. -/
-def WrittenKeys (p : Program) (request : Request) (frames : List Frame) (K : Set Place)
-    (L : Set Meaning.Key) : Prop :=
-  (∀ q ∈ K, ∃ k, KeyOf p request frames q k) ∧ L = {k | ∃ q ∈ K, KeyOf p request frames q k}
-
-/-- An analysis as it is written. -/
-structure WrittenAnalysis (p : Program) (request : Request) (frames : List Frame) (a : Reading)
-    (b : Meaning.Analysis) : Prop where
-  outcome : WrittenOut p request frames a.outcome b.outcome
-  opened : WrittenKeys p request frames a.openKeys b.opened
-  asked : WrittenKeys p request frames a.askedKeys b.asked
-
 /-- The site of a read as it is written: a term that is the own term of a parameter is read at the
 place of the parameter. -/
 def WrittenReadSite (p : Program) (request : Request) (frames : List Frame) (pl : Place)
@@ -536,37 +523,35 @@ def WrittenReadSite (p : Program) (request : Request) (frames : List Frame) (pl 
     WrittenSite p request frames pl (.parameter i x)
 
 /-- What an entry reads, as it is written. -/
-def WrittenRead (p : Program) (request : Request) (answer : Answer) (r : Read) (x : Meaning.Read) :
+def WrittenRead (p : Program) (request : Request) (answer : Answer) (r : Usize) (x : Meaning.Read) :
     Prop :=
-  ∃ e, answer.entries.val[r.entry.val]? = some e ∧
+  ∃ e, answer.entries.val[r.val]? = some e ∧
     WrittenReadSite p request answer.frames.val e.place x.site ∧
-    WrittenAnalysis p request answer.frames.val (reading e.analysis) x.analysis ∧
-    (r.demanded = true ↔ x.demanded)
+    WrittenOut p request answer.frames.val (out e.outcome) x.outcome
 
-/-- Every entry of an answer has the analysis of its site, and reads what that reads, in order, with
-the same demand. -/
+/-- Every entry of an answer has the outcome of its site, and reads what that reads, in order. -/
 def AnalysesMean : Prop := ∀ p limits request answer P σ, Obtained p limits request answer →
   WrittenProgram p P → WrittenRequest p request σ →
   ∀ e ∈ answer.entries.val, ∀ s, WrittenSite p request answer.frames.val e.place s →
-    ∃ a rs, Meaning.Reads P σ s a rs ∧
-      WrittenAnalysis p request answer.frames.val (reading e.analysis) a ∧
+    ∃ o rs, Meaning.Reads P σ s o rs ∧
+      WrittenOut p request answer.frames.val (out e.outcome) o ∧
       List.Forall₂ (WrittenRead p request answer) e.reads.val rs
 
 /-- An accepted request has a meaning. -/
-def RequestMeans : Prop := ∀ p rk limits plan request,
+def RequestMeans : Prop := ∀ p rk limits plan sent request,
   planning.plan p rk limits = ok (.Accepted plan) →
-  evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
+  evaluation.intake.intake plan sent = ok (.Accepted ⟨plan, request⟩) →
   ∃ σ, WrittenRequest p request σ
 
-/-- The results of an evaluation have analyses, of the results of the root. -/
-def ResultsMean : Prop := ∀ p rk limits plan request answer P σ D,
+/-- The results of an evaluation have derivations, of the results of the root. -/
+def ResultsMean : Prop := ∀ p rk limits plan sent request answer P σ D,
   planning.plan p rk limits = ok (.Accepted plan) →
-  evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
+  evaluation.intake.intake plan sent = ok (.Accepted ⟨plan, request⟩) →
   evaluation.eval ⟨plan, request⟩ = ok answer →
   WrittenProgram p P → WrittenRequest p request σ → P.definitions[P.root]? = some D →
-  List.Forall₂ (fun (n : Usize) q => ∃ e a, answer.entries.val[n.val]? = some e ∧
-    Meaning.Derives P σ (.term (Meaning.Instance.root P.root).frame q.body) a ∧
-    WrittenAnalysis p request answer.frames.val (reading e.analysis) a) answer.outlets.val D.results
+  List.Forall₂ (fun (n : Usize) q => ∃ e o, answer.entries.val[n.val]? = some e ∧
+    Meaning.Derives P σ (.term (Meaning.Instance.root P.root).frame q.body) o ∧
+    WrittenOut p request answer.frames.val (out e.outcome) o) answer.outlets.val D.results
 
 /-! ## Types (4) -/
 
@@ -692,10 +677,10 @@ def NamesMean : Prop := ∀ p rk limits plan P,
   f = f' ∧ arguments = arguments' ∧ providers = providers'
 
 /-- An accepted request, of a program that uses the applications it lists, and with no more keys than are
-given, has the shapes of the types. -/
-def RequestTypes : Prop := ∀ p rk limits plan request P S σ,
+given, is well formed. -/
+def RequestTypes : Prop := ∀ p rk limits plan sent request P S σ,
   planning.plan p rk limits = ok (.Accepted plan) →
-  evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
+  evaluation.intake.intake plan sent = ok (.Accepted ⟨plan, request⟩) →
   WrittenProgram p P → WrittenRequest p request σ → WrittenSignature p S →
   ApplicationsUsed p P → OnlyGiven p request σ → Meaning.RequestTyped P S σ
 

@@ -15,7 +15,7 @@ The Lemma IR (`CORE.md`) is implemented once, in Rust (`core/src`, crate `lemma-
 | `Core.lean` | Values, the rule of every term, the premises of programs, the bound, requests; `PlanLaw`, `IntakeLaw`, `EvalLaw` | 3 to 8, 10 |
 | `Sweeps.lean` | Swept places; `SweepLaw` | 10.4 |
 | `Calendar.lean`, `Approximations.lean` | The calendar, and the approximate functions | 8.3, 8.4 |
-| `Frames.lean`, `Typing.lean`, `Owners.lean`, `Sources.lean`, `Explanation.lean`, `Dimensions.lean`, `Answers.lean` | What the theorems speak of: how frames are made, the types of values, owners, the sources of vetoes, explanations, families, and the answers of the functions | 3.2, 3.3, 7.1, 7.13, 10.1 |
+| `Frames.lean`, `Typing.lean`, `Owners.lean`, `Sources.lean`, `Explanation.lean`, `Dimensions.lean`, `Answers.lean` | What the theorems speak of: how frames are made, the types of values, owners, the sources of vetoes and of what is waited for, explanations, families, and the answers of the functions | 3.2, 3.3, 7.1, 7.13, 10.1 |
 | `Stability.lean` | Requests with more data; `Stability` | 12 |
 | `Theorems.lean` | The other theorems, as propositions | 12 |
 
@@ -24,8 +24,8 @@ The level above, level 2 of `plan-ir.md`, is what a program means apart from how
 | File | Content | `CORE.md` |
 |---|---|---|
 | `Meaning.lean` | Programs as trees, values, the rules of evaluation | 3, 5, 7, 8 |
-| `Analysis.lean` | What an evaluation reads, the open and asked keys | 10 |
-| `Guarantees.lean` | Veto provenance, stability, explanations | 12 |
+| `Analysis.lean` | What an evaluation reads | 10 |
+| `Guarantees.lean` | Provenance, stability, explanations | 12 |
 | `Types.lean` | Types, typing with the ranking, value typing; soundness, units and owners, list keys | 4, 6, 7.13, 12 |
 
 Two files know both: `Written.lean`, what a program, a request and an answer are written as, and that answers have that meaning; and `Trees.lean`, what a tree of the IR means, what numbering writes it down as, and that exactly the valid trees plan. Their theorems, and those of level 2, are in `Proofs/Meaning*`, `Derivations`, `Written*`, `Trees*`, `Runs` and `Valid*`.
@@ -38,7 +38,7 @@ Two files know both: `Written.lean`, what a program, a request and an answer are
 |---|---|
 | `ir::numbering::number` | `NumberAnswers`: always answers; writes down exactly the whole trees. `NumberWrites`: as the program that they mean. `TreesValid` and `TreesAccepted`: what it writes of a valid program plans, with some annotations and ranking, and what plans is valid. `TreesRun`: what plans runs, with the results of its meaning |
 | `planning::plan` | `PlanLaw`: for a program, a ranking (`CORE.md` 6.2) and limits always answers; accepts exactly the programs that are not too large, meet the premises of `CORE.md` 6 with that ranking and whose bound is within the limits, and else gives the rejections of 6.6 |
-| `evaluation::intake::intake` | `IntakeLaw`: always answers; accepts exactly the well-formed requests within the limits (7.2), and gives the request with its plan, which `eval` and `sweep` take |
+| `evaluation::intake::intake` | `IntakeLaw`: always answers; accepts exactly the well-formed requests within the limits (7.2): those whose keys and rows fit, and so by no other value; and gives the request, with what has not the shape of its parameter marked as invalid, and its plan, which `eval` and `sweep` take |
 | `evaluation::eval` | `EvalLaw`: for an accepted plan and request always answers, with an answer by the rules, of at most as many entries as the plan's bound |
 | `evaluation::sweep::sweep` | `SweepLaw`: for an accepted plan and request always answers, with the answer for the swept places (10.4); `SweepExists`: of at most as many entries as the plan's bound |
 
@@ -53,13 +53,17 @@ So a program that plans always runs: no request that intake accepts makes the ev
 | 0 | Answering | `PlanLaw`, `IntakeLaw`, `EvalLaw`, `SweepLaw` |
 | 1 | Type soundness | `FramesTyped`, `PlacesTyped`, `OutcomesTyped`; owners: `ValuesUnowned`, `ValuesOwnedBy`, `ElementsOwnedBy`, `PlaceElementsOwnedBy`, `OwnerDeclares`, `KeepOwner`; scales: `QuantityScales`, `MagnitudeScales`, `GivenScales`, `MagnitudeFound` |
 | 2 | The answer exists, and nothing else is evaluated | `SweepExists`, `EvalLaw`, `EvalNeeded`, `EvalReached`, `SweepReached` |
-| 3 | Determinism | `Determinism`, `SweptAgree` |
-| 4 | Veto provenance | `VetoSource`, `MissingSource`, `MissingRequired`, `ResultsRequired`, `SweptRequired` |
-| 5 | Explanation faithfulness | `RuleDemand`, `Explained` |
+| 3 | Determinism | `AcceptedOnce`, `Determinism`, `SweptAgree` |
+| 4 | Provenance | `VetoSource`, `WaitSource`, `WaitRead`; of results and swept places: `ResultsWait`, `SweptWait` |
+| 5 | Explanation faithfulness | `RuleReads`, `Explained` |
 | 6 | Dimension soundness | `OneFamily`, `RangeFamily` |
-| 7 | Stability | `Stability`, `AnswersStable`; open and asked keys: `Keys`, `OpenRequired`, `ResultsOpen`, `SweptOpen` |
+| 7 | Stability | `Stability`, `AnswersStable` |
 | 8 | Arithmetic | the rational, rounding, calendar and text primitives in the rules of `Core.lean`, which `EvalLaw` covers; `SqrtApproximates` to `PowerApproximates` |
 | 9 | List keys | `KeysContain`, `KeysDistinct`, `IndexHolds`, `LookupFinds` |
+
+`WaitSource` is of every place. That the place of the key is read too, `WaitRead`, is of every place but those of request values, which only their parameters read.
+
+A request of the functions (`request.rs`) is a tree of parts, one for each instance and row. A row count of `CORE.md` 7.2 at a parameter that has no rows has no parts. It is given as an invalid value with its number, and that counts toward the limit; rows with parts at such a parameter are rejected.
 
 ## Trusted without proof
 

@@ -11,15 +11,15 @@ open evaluation.values evaluation.answer ir.program evaluation.request Specifica
 /-- One step of a fold (7.10). -/
 noncomputable def foldStep (op : Operator) (total : Out) (v : Val) : Out :=
   match total with
-  | .value a => (Specification.apply op [a, v]).getD (.veto (.missing ∅))
-  | .veto r => .veto r
+  | .value a => (Specification.apply op [a, v]).getD (.waits ∅)
+  | o => o
 
 theorem foldOut_eq (op : Operator) (first : Val) (vs : List Val) :
     foldOut op first vs = vs.foldl (foldStep op) (.value first) := rfl
 
 /-- A fold over the values so far. -/
 structure Folds (k : Specification.Kind) (o' : Out) (o : Outcome) : Prop where
-  wf : ∀ U, WfOutcome U o
+  wf : ∀ U, Wf U o
   typed : OfKind o k
   out : out o = o'
 
@@ -31,6 +31,7 @@ theorem fold_value_spec {op : Operator} {k : Specification.Kind} (hr : Row op [k
   | Veto r =>
     rw [spec_ok]
     exact ⟨ht.wf, ht.typed, by rw [← ht.out]; rfl⟩
+  | Waits ns => exact absurd rfl (no_waits ht.wf ns)
   | Value a =>
     simp only [value_clone, Std.bind_ok, lift]
     have hs : (Array.to_slice (Array.make 2#usize [a, v])).val = [a, v] := rfl
@@ -90,7 +91,7 @@ theorem amount_spec (kind : Amount) {q : math.rationals.Rational} (hq : Operand 
 /-- 7.10: `sum`. -/
 theorem sum_outcome_spec (U : Universe) (kind : Amount) (values : Slice Value)
     (hv : ∀ v ∈ values.val, ValueOfKind v (amountKind kind)) :
-    evaluation.folds.sum kind values ⦃ o => WfOutcome U o ∧ OfKind o (amountKind kind) ∧
+    evaluation.folds.sum kind values ⦃ o => Wf U o ∧ OfKind o (amountKind kind) ∧
       out o = foldOut .Add (Specification.amount kind 0) (values.val.map val) ⦄ := by
   unfold evaluation.folds.sum
   step with zero_rational_spec as ⟨q, hq, hq0⟩
@@ -102,8 +103,8 @@ theorem sum_outcome_spec (U : Universe) (kind : Amount) (values : Slice Value)
 /-- 7.10: `product`. -/
 theorem product_outcome_spec (U : Universe) (kind : Amount) (values : Slice Value)
     (hv : ∀ v ∈ values.val, ValueOfKind v (amountKind kind)) :
-    evaluation.folds.product kind values ⦃ o => WfOutcome U o ∧ OfKind o (amountKind kind) ∧
-      out o = if values.val.map val = [] then .veto (.computation .ListEmpty)
+    evaluation.folds.product kind values ⦃ o => Wf U o ∧ OfKind o (amountKind kind) ∧
+      out o = if values.val.map val = [] then .veto .ListEmpty
         else foldOut .Multiply (Specification.amount kind 1) (values.val.map val) ⦄ := by
   unfold evaluation.folds.product
   step as ⟨b, hb⟩

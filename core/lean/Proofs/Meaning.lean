@@ -11,32 +11,32 @@ variable {P : Program} {σ : Request}
 theorem Strict.unique {f : List Value → Option Outcome} {os : List Outcome} {o o' : Outcome}
     (h : Strict f os o) (h' : Strict f os o') : o = o' := by
   cases h with
-  | stop hl hh =>
+  | stop hl =>
     cases h' with
-    | stop hl' _ => rw [hl] at hl'; exact Option.some.inj hl'
-    | missing hn _ => exact absurd hh (hn _ (List.mem_of_getLast? hl))
+    | stop hl' => rw [hl] at hl'; exact Option.some.inj hl'
+    | waits hn _ => exact absurd (List.mem_of_getLast? hl) (hn _)
     | value hv =>
       obtain ⟨v, -, hv⟩ := List.mem_map.mp (List.mem_of_getLast? hl)
       cases hv
-  | missing hn he =>
-    obtain ⟨r, hr⟩ := he
+  | waits hn he =>
+    obtain ⟨N, hN⟩ := he
     cases h' with
-    | stop hl' hh => exact absurd hh (hn _ (List.mem_of_getLast? hl'))
-    | missing _ _ => rfl
+    | stop hl' => exact absurd (List.mem_of_getLast? hl') (hn _)
+    | waits _ _ => rfl
     | value hv =>
-      obtain ⟨v, -, hv⟩ := List.mem_map.mp hr
+      obtain ⟨v, -, hv⟩ := List.mem_map.mp hN
       cases hv
   | @value vs _ hv =>
     generalize hos : vs.map Outcome.value = os at h'
     cases h' with
-    | stop hl _ =>
+    | stop hl =>
       rw [← hos] at hl
       obtain ⟨v, -, hv⟩ := List.mem_map.mp (List.mem_of_getLast? hl)
       cases hv
-    | missing _ he =>
-      obtain ⟨r, hr⟩ := he
-      rw [← hos] at hr
-      obtain ⟨v, -, hv⟩ := List.mem_map.mp hr
+    | waits _ he =>
+      obtain ⟨N, hN⟩ := he
+      rw [← hos] at hN
+      obtain ⟨v, -, hv⟩ := List.mem_map.mp hN
       cases hv
     | value hv' =>
       have := (List.map_inj_right fun a b hab => Outcome.value.inj hab).mp hos
@@ -50,138 +50,222 @@ theorem Junction.unique {β : Bool} {os : List Outcome} {o o' : Outcome} (h : Ju
   have hne : ∀ o : Outcome, o = .value (.boolean !β) → o ≠ .value (.boolean β) := by
     rintro o rfl he
     simp at he
-  have first : ∀ (b1 b2 a1 a2 : List Outcome) (r1 r2 : Reason),
+  have first : ∀ (b1 b2 a1 a2 : List Outcome) (m1 m2 : Cause),
       (∀ o ∈ b1, ∃ v, o = .value v) → (∀ o ∈ b2, ∃ v, o = .value v) →
-      b1 ++ .veto r1 :: a1 = b2 ++ .veto r2 :: a2 → r1 = r2 := by
+      b1 ++ .veto m1 :: a1 = b2 ++ .veto m2 :: a2 → m1 = m2 := by
     intro b1
     induction b1 with
     | nil =>
-      intro b2 a1 a2 r1 r2 _ h2 he
+      intro b2 a1 a2 m1 m2 _ h2 he
       cases b2 with
       | nil => simp at he; exact he.1
       | cons x b2 =>
         obtain ⟨v, rfl⟩ := h2 x (by simp)
         simp at he
     | cons x b1 ih =>
-      intro b2 a1 a2 r1 r2 h1 h2 he
+      intro b2 a1 a2 m1 m2 h1 h2 he
       cases b2 with
       | nil =>
         obtain ⟨v, rfl⟩ := h1 x (by simp)
         simp at he
       | cons y b2 =>
         simp only [List.cons_append, List.cons.injEq] at he
-        exact ih b2 a1 a2 r1 r2 (fun o ho => h1 o (by simp [ho])) (fun o ho => h2 o (by simp [ho]))
+        exact ih b2 a1 a2 m1 m2 (fun o ho => h1 o (by simp [ho])) (fun o ho => h2 o (by simp [ho]))
           he.2
   cases h with
   | absorbed ha =>
     cases h' with
     | absorbed _ => rfl
-    | veto hn _ _ => exact absurd ha hn
+    | waits hn _ => exact absurd ha hn
+    | veto hn _ _ _ => exact absurd ha hn
     | all hall => exact absurd rfl (hne _ (hall _ ha))
-  | veto hn he hb =>
+  | waits hn he =>
+    obtain ⟨N, hN⟩ := he
     cases h' with
     | absorbed ha => exact absurd ha hn
-    | veto _ he' hb' => rw [first _ _ _ _ _ _ hb hb' (he.symm.trans he')]
-    | all hall =>
-      have := hall _ (he ▸ List.mem_append_right _ List.mem_cons_self)
-      cases this
+    | waits _ _ => rfl
+    | veto _ hw _ _ => exact absurd hN (hw N)
+    | all hall => cases hall _ hN
+  | veto hn hw he hb =>
+    cases h' with
+    | absorbed ha => exact absurd ha hn
+    | waits _ he' =>
+      obtain ⟨N, hN⟩ := he'
+      exact absurd hN (hw N)
+    | veto _ _ he' hb' => rw [first _ _ _ _ _ _ hb hb' (he.symm.trans he')]
+    | all hall => cases hall _ (he ▸ List.mem_append_right _ List.mem_cons_self)
   | all hall =>
     cases h' with
     | absorbed ha => exact absurd rfl (hne _ (hall _ ha))
-    | veto _ he' _ =>
-      have := hall _ (he' ▸ List.mem_append_right _ List.mem_cons_self)
-      cases this
+    | waits _ he =>
+      obtain ⟨N, hN⟩ := he
+      cases hall _ hN
+    | veto _ _ he' _ => cases hall _ (he' ▸ List.mem_append_right _ List.mem_cons_self)
     | all _ => rfl
 
 /-- Determinism (12, guarantee 10): a term has at most one outcome in a frame. -/
 theorem Evaluates.unique {Φ : Frame} {t : Term} {o o' : Outcome} (h : Evaluates P σ Φ t o)
     (h' : Evaluates P σ Φ t o') : o = o' := by
-  induction h using Evaluates.rec
-    (motive_2 := fun Φ ω x _ => ∀ x', Owns P σ Φ ω x' → x = x')
-    (motive_3 := fun F w us f o _ => ∀ o', Scaled P σ F w us f o' → o = o')
-    (motive_4 := fun ℓ o _ => ∀ o', Forces P σ ℓ o' → o = o')
-    (motive_5 := fun es o _ => ∀ o', Finds P σ es o' → o = o')
-    (motive_6 := fun i x p f o _ => ∀ f' o', Gives P σ i x p f' o' → f = f' ∧ o = o')
-    (motive_7 := fun i f cs o o1 _ => ∀ o2, Refines P σ i f cs o o2 → o1 = o2)
-    (motive_8 := fun i f v cs os _ => ∀ os', Checks P σ i f v cs os' → os = os')
-    (motive_9 := fun es os _ => ∀ os', Walks P σ es os' → os = os')
-    (motive_10 := fun β es os _ => ∀ os', Joins P σ β es os' → os = os')
-    (motive_11 := fun Φ bs d o _ => ∀ o', Chooses P σ Φ bs d o' → o = o')
-    generalizing o' with
-  | boolean => cases h'; rfl
-  | number => cases h'; rfl
-  | ratio => cases h'; rfl
-  | text => cases h'; rfl
-  | date => cases h'; rfl
-  | time => cases h'; rfl
-  | instant => cases h'; rfl
-  | binder hv _ ih =>
+  revert o'
+  apply @Evaluates.rec P σ
+    (fun Φ t o _ => ∀ {o'}, Evaluates P σ Φ t o' → o = o')
+    (fun Φ ω x _ => ∀ x', Owns P σ Φ ω x' → x = x')
+    (fun F w us f o _ => ∀ o', Scaled P σ F w us f o' → o = o')
+    (fun ℓ o _ => ∀ o', Forces P σ ℓ o' → o = o')
+    (fun es o _ => ∀ o', Finds P σ es o' → o = o')
+    (fun i x p f o _ => ∀ f' o', Gives P σ i x p f' o' → f = f' ∧ o = o')
+    (fun i f cs o o1 _ => ∀ o2, Refines P σ i f cs o o2 → o1 = o2)
+    (fun i f v cs os _ => ∀ os', Checks P σ i f v cs os' → os = os')
+    (fun es os _ => ∀ os', Walks P σ es os' → os = os')
+    (fun β es os _ => ∀ os', Joins P σ β es os' → os = os')
+    (fun Φ bs d o _ => ∀ o', Chooses P σ Φ bs d o' → o = o')
+  case t => exact h
+  case boolean =>
+    intros
+    rename_i h'
+    cases h'; rfl
+  case number =>
+    intros
+    rename_i h'
+    cases h'; rfl
+  case ratio =>
+    intros
+    rename_i h'
+    cases h'; rfl
+  case text =>
+    intros
+    rename_i h'
+    cases h'; rfl
+  case date =>
+    intros
+    rename_i h'
+    cases h'; rfl
+  case time =>
+    intros
+    rename_i h'
+    cases h'; rfl
+  case instant =>
+    intros
+    rename_i h'
+    cases h'; rfl
+  case binder =>
+    intros
+    rename_i hv _ ih o' h'
     cases h' with | binder hv' hf => rw [hv] at hv'; cases hv'; exact ih _ hf
-  | parameter hi hD hp _ _ ih1 ih2 =>
+  case parameter =>
+    intros
+    rename_i hi hD hp _ _ ih1 ih2 o' h'
     cases h' with
     | parameter hi' hD' hp' hg hr =>
       rw [hi] at hi'; cases hi'; rw [hD] at hD'; cases hD'; rw [hp] at hp'; cases hp'
       obtain ⟨rfl, rfl⟩ := ih1 _ _ hg
       exact ih2 _ hr
-  | result hi hD hr _ ih =>
+  case result =>
+    intros
+    rename_i hi hD hr _ ih o' h'
     cases h' with
     | result hi' hD' hr' he =>
       rw [hi] at hi'; cases hi'; rw [hD] at hD'; cases hD'; rw [hr] at hr'; cases hr'
       exact ih he
-  | primitive _ hs ih =>
+  case primitive =>
+    intros
+    rename_i _ hs ih o' h'
     cases h' with
     | primitive hw hs' => rw [ih _ hw] at hs; exact hs.unique hs'
-  | junction _ hs ih =>
+  case junction =>
+    intros
+    rename_i _ hs ih o' h'
     cases h' with
     | junction hw hs' => rw [ih _ hw] at hs; exact hs.unique hs'
-  | choose _ ih => cases h' with | choose hc => exact ih _ hc
-  | user => cases h'; rfl
-  | computation => cases h'; rfl
-  | isValue _ ih =>
+  case choose =>
+    intros
+    rename_i _ ih o' h'
+    cases h' with | choose hc => exact ih _ hc
+  case veto =>
+    intros
+    rename_i h'
+    cases h'; rfl
+  case isValue =>
+    intros
+    rename_i _ ih o' h'
     cases h' with
     | isValue _ => rfl
     | isVeto he => cases ih he
-  | isVeto _ ih =>
+    | isWaits he => cases ih he
+  case isVeto =>
+    intros
+    rename_i _ ih o' h'
     cases h' with
     | isValue he => cases ih he
     | isVeto _ => rfl
-  | self hi => cases h' with | self hi' => rw [hi] at hi'; cases hi'; rfl
-  | project _ hD ht _ ih1 ih2 =>
+    | isWaits he => cases ih he
+  case isWaits =>
+    intros
+    rename_i _ ih o' h'
+    cases h' with
+    | isValue he => cases ih he
+    | isVeto he => cases ih he
+    | isWaits he => cases ih he; rfl
+  case self =>
+    intros
+    rename_i hi o' h'
+    cases h' with | self hi' => rw [hi] at hi'; cases hi'; rfl
+  case project =>
+    intros
+    rename_i _ hD ht _ ih1 ih2 o' h'
     cases h' with
     | project he hD' ht' ho =>
       cases ih1 he
       rw [hD] at hD'; cases hD'; rw [ht] at ht'; cases ht'
       exact ih2 ho
-    | noInstance he => cases ih1 he
-  | noInstance _ ih =>
+    | noInstance he hn => cases ih1 he; exact absurd rfl (hn _)
+  case noInstance =>
+    intros
+    rename_i _ hn ih o' h'
     cases h' with
-    | project he _ _ _ => cases ih he
-    | noInstance he => exact ih he
-  | apply => cases h'; rfl
-  | implicit hb _ ih =>
+    | project he _ _ _ => cases ih he; exact absurd rfl (hn _)
+    | noInstance he _ => exact ih he
+  case apply =>
+    intros
+    rename_i h'
+    cases h'; rfl
+  case implicit =>
+    intros
+    rename_i hb _ ih o' h'
     cases h' with
     | implicit hb' he => rw [hb] at hb'; cases hb'; exact ih he
     | rootBinding hb' _ _ => rw [hb] at hb'; cases hb'
-  | rootBinding hb ht _ ih =>
+  case rootBinding =>
+    intros
+    rename_i hb ht _ ih o' h'
     cases h' with
     | implicit hb' _ => rw [hb] at hb'; cases hb'
     | rootBinding _ ht' he => rw [ht] at ht'; cases ht'; exact ih he
-  | list => cases h'; rfl
-  | noList _ ih =>
+  case list =>
+    intros
+    rename_i h'
+    cases h'; rfl
+  case noList =>
+    intros
+    rename_i _ hn ih o' h'
     cases h' with
-    | noList he => exact ih he
-    | map he => cases ih he
-    | collect _ he _ _ => cases ih he
-    | find he _ => cases ih he
-    | quantifier he _ _ => cases ih he
-  | map _ ih =>
+    | noList he _ => exact ih he
+    | map he => cases ih he; exact absurd rfl (hn _)
+    | collect _ he _ _ => cases ih he; exact absurd rfl (hn _)
+    | find he _ => cases ih he; exact absurd rfl (hn _)
+    | quantifier he _ _ => cases ih he; exact absurd rfl (hn _)
+  case map =>
+    intros
+    rename_i _ ih o' h'
     cases h' with
-    | noList he => cases ih he
+    | noList he hn => cases ih he; exact absurd rfl (hn _)
     | map he => cases ih he; rfl
     | collect hop _ _ _ => rcases hop with h | ⟨_, h⟩ | ⟨_, h⟩ | ⟨_, h⟩ | h | h <;> cases h
-  | collect hop _ _ hs ih1 ih2 =>
+  case collect =>
+    intros
+    rename_i hop _ _ hs ih1 ih2 o' h'
     cases h' with
-    | noList he => cases ih1 he
+    | noList he hn => cases ih1 he; exact absurd rfl (hn _)
     | map _ => rcases hop with h | ⟨_, h⟩ | ⟨_, h⟩ | ⟨_, h⟩ | h | h <;> cases h
     | collect _ he hw hs' =>
       cases ih1 he
@@ -189,308 +273,417 @@ theorem Evaluates.unique {Φ : Frame} {t : Term} {o o' : Outcome} (h : Evaluates
       exact hs.unique hs'
     | find _ _ => rcases hop with h | ⟨_, h⟩ | ⟨_, h⟩ | ⟨_, h⟩ | h | h <;> cases h
     | quantifier _ _ _ => rcases hop with h | ⟨_, h⟩ | ⟨_, h⟩ | ⟨_, h⟩ | h | h <;> cases h
-  | find _ _ ih1 ih2 =>
+  case find =>
+    intros
+    rename_i _ _ ih1 ih2 o' h'
     cases h' with
-    | noList he => cases ih1 he
+    | noList he hn => cases ih1 he; exact absurd rfl (hn _)
     | collect hop _ _ _ => rcases hop with h | ⟨_, h⟩ | ⟨_, h⟩ | ⟨_, h⟩ | h | h <;> cases h
     | find he hf => cases ih1 he; exact ih2 _ hf
-  | quantifier _ _ hs ih1 ih2 =>
+  case quantifier =>
+    intros
+    rename_i _ _ hs ih1 ih2 o' h'
     cases h' with
-    | noList he => cases ih1 he
+    | noList he hn => cases ih1 he; exact absurd rfl (hn _)
     | collect hop _ _ _ => rcases hop with h | ⟨_, h⟩ | ⟨_, h⟩ | ⟨_, h⟩ | h | h <;> cases h
     | quantifier he hj hs' =>
       cases ih1 he
       rw [ih2 _ hj] at hs
       exact hs.unique hs'
-  | noEnd _ ih =>
+  case noEnd =>
+    intros
+    rename_i _ hn ih o' h'
     cases h' with
-    | noEnd he => exact ih he
-    | «end» he _ _ => cases ih he
-    | empty he => cases ih he
-  | «end» _ hℓ _ ih1 ih2 =>
+    | noEnd he _ => exact ih he
+    | «end» he _ _ => cases ih he; exact absurd rfl (hn _)
+    | empty he => cases ih he; exact absurd rfl (hn _)
+  case «end» =>
+    intros
+    rename_i _ hℓ _ ih1 ih2 o' h'
     cases h' with
-    | noEnd he => cases ih1 he
+    | noEnd he hn => cases ih1 he; exact absurd rfl (hn _)
     | «end» he hℓ' hf => cases ih1 he; rw [hℓ] at hℓ'; cases hℓ'; exact ih2 _ hf
     | empty he => cases ih1 he; simp at hℓ
-  | empty _ ih =>
+  case empty =>
+    intros
+    rename_i _ ih o' h'
     cases h' with
-    | noEnd he => cases ih he
+    | noEnd he hn => cases ih he; exact absurd rfl (hn _)
     | «end» he hℓ _ => cases ih he; simp at hℓ
     | empty _ => rfl
-  | quantity _ _ ih1 ih2 =>
+  case quantity =>
+    intros
+    rename_i _ _ ih1 ih2 o' h'
     cases h' with
     | quantity hw hs => cases ih1 _ hw; exact ih2 _ hs
     | noQuantity hw => cases ih1 _ hw
-  | noQuantity _ ih =>
+  case noQuantity =>
+    intros
+    rename_i _ ih o' h'
     cases h' with
     | quantity hw _ => cases ih _ hw
     | noQuantity hw => cases ih _ hw; rfl
-  | magnitude _ _ ih1 ih2 =>
+  case magnitude =>
+    intros
+    rename_i _ _ ih1 ih2 o' h'
     cases h' with
     | magnitude he hs => cases ih1 he; exact ih2 _ hs
-    | noMagnitude he => cases ih1 he
-  | noMagnitude _ ih =>
+    | noMagnitude he hn => cases ih1 he; exact absurd rfl (hn _)
+  case noMagnitude =>
+    intros
+    rename_i _ hn ih o' h'
     cases h' with
-    | magnitude he _ => cases ih he
-    | noMagnitude he => exact ih he
-  | keep _ hs ih =>
+    | magnitude he _ => cases ih he; exact absurd rfl (hn _)
+    | noMagnitude he _ => exact ih he
+  case keep =>
+    intros
+    rename_i _ hs ih o' h'
     cases h' with
     | keep hw hs' => rw [ih _ hw] at hs; exact hs.unique hs'
-  | fresh _ _ hs ih1 ih2 =>
+  case fresh =>
+    intros
+    rename_i _ _ hs ih1 ih2 o' h'
     cases h' with
     | fresh hw hk hs' =>
       cases ih1 _ hw
       rw [ih2 _ hk] at hs
       exact hs.unique hs'
     | noFresh hw => cases ih1 _ hw
-  | noFresh _ ih =>
+  case noFresh =>
+    intros
+    rename_i _ ih o' h'
     cases h' with
     | fresh hw _ _ => cases ih _ hw
     | noFresh hw => cases ih _ hw; rfl
-  | total _ _ _ hs ih1 ih2 ih3 =>
+  case total =>
+    intros
+    rename_i _ _ _ hs ih1 ih2 ih3 o' h'
     cases h' with
     | total he hw hk hs' =>
       cases ih1 he
       cases ih2 _ hw
       rw [ih3 _ hk] at hs
       exact hs.unique hs'
-    | noAddends he => cases ih1 he
+    | noAddends he hn => cases ih1 he; exact absurd rfl (hn _)
     | noTotal he hw => cases ih2 _ hw
-  | noAddends _ ih =>
+  case noAddends =>
+    intros
+    rename_i _ hn ih o' h'
     cases h' with
-    | total he _ _ _ => cases ih he
-    | noAddends he => exact ih he
-    | noTotal he _ => cases ih he
-  | noTotal _ _ ih1 ih2 =>
+    | total he _ _ _ => cases ih he; exact absurd rfl (hn _)
+    | noAddends he _ => exact ih he
+    | noTotal he _ => cases ih he; exact absurd rfl (hn _)
+  case noTotal =>
+    intros
+    rename_i _ _ ih1 ih2 o' h'
     cases h' with
     | total he hw _ _ => cases ih2 _ hw
-    | noAddends he => cases ih1 he
+    | noAddends he hn => cases ih1 he; exact absurd rfl (hn _)
     | noTotal he hw => cases ih2 _ hw; rfl
-  | nobody => rename_i x' hw; cases hw; rfl
-  | somebody _ ih =>
+  case nobody =>
+    intros
     rename_i x' hw
+    cases hw; rfl
+  case somebody =>
+    intros
+    rename_i _ ih x' hw
     cases hw with
     | somebody he => cases ih he; rfl
-    | unknown he => cases ih he
-  | unknown _ ih =>
-    rename_i x' hw
+    | unknown he hn => cases ih he; exact absurd rfl (hn _)
+  case unknown =>
+    intros
+    rename_i _ hn ih x' hw
     cases hw with
-    | somebody he => cases ih he
-    | unknown he => cases ih he; rfl
-  | literals hf =>
-    rename_i o' hs
+    | somebody he => cases ih he; exact absurd rfl (hn _)
+    | unknown he _ => cases ih he; rfl
+  case literals =>
+    intros
+    rename_i hf o' hs
     cases hs with
     | literals hf' => rw [hf] at hf'; exact Option.some.inj hf'
-  | scales _ hs ih =>
-    rename_i o' hs'
+  case scales =>
+    intros
+    rename_i _ hs ih o' hs'
     cases hs' with
     | scales hw hs'' => rw [ih _ hw] at hs; exact hs.unique hs''
-  | ready => rename_i o' hf; cases hf; rfl
-  | term _ ih => rename_i o' hf; cases hf with | term he => exact ih he
-  | nowhere => rename_i o' hf; cases hf; rfl
-  | here _ _ ih1 ih2 =>
+  case ready =>
+    intros
     rename_i o' hf
+    cases hf; rfl
+  case term =>
+    intros
+    rename_i _ ih o' hf
+    cases hf with | term he => exact ih he
+  case nowhere =>
+    intros
+    rename_i o' hf
+    cases hf; rfl
+  case here =>
+    intros
+    rename_i _ _ ih1 ih2 o' hf
     cases hf with
     | here _ hℓ => exact ih2 _ hℓ
     | later he _ => have := ih1 he; simp at this
-    | stops he => cases ih1 he
-  | later _ _ ih1 ih2 =>
-    rename_i o' hf
+    | stops he hn => cases ih1 he; exact absurd rfl (hn _)
+  case later =>
+    intros
+    rename_i _ _ ih1 ih2 o' hf
     cases hf with
     | here he _ => have := ih1 he; simp at this
     | later _ hr => exact ih2 _ hr
-    | stops he => cases ih1 he
-  | stops _ ih =>
-    rename_i o' hf
+    | stops he hn => cases ih1 he; exact absurd rfl (hn _)
+  case stops =>
+    intros
+    rename_i _ hn ih o' hf
     cases hf with
-    | here he _ => cases ih he
-    | later he _ => cases ih he
-    | stops he => cases ih he; rfl
-  | argument ha _ ih =>
-    rename_i f' o' hg
+    | here he _ => cases ih he; exact absurd rfl (hn _)
+    | later he _ => cases ih he; exact absurd rfl (hn _)
+    | stops he _ => cases ih he; rfl
+  case argument =>
+    intros
+    rename_i ha _ ih f' o' hg
     cases hg with
     | argument ha' he => rw [ha] at ha'; cases ha'; exact ⟨rfl, ih he⟩
     | request hn _ _ _ _ => rw [ha] at hn; cases hn
-    | measures hn _ _ _ _ => rw [ha] at hn; cases hn
-    | noMeasures hn _ _ _ => rw [ha] at hn; cases hn
+    | measures hn _ _ _ _ _ => rw [ha] at hn; cases hn
+    | noMeasures hn _ _ _ _ => rw [ha] at hn; cases hn
     | rows hn _ _ _ => rw [ha] at hn; cases hn
+    | invalid hn _ => rw [ha] at hn; cases hn
     | default hn _ _ _ => rw [ha] at hn; cases hn
     | noElements hn _ _ _ => rw [ha] at hn; cases hn
     | nothing hn _ _ _ => rw [ha] at hn; cases hn
-  | request hn hv hm _ hp =>
-    rename_i f' o' hg
+  case request =>
+    intros
+    rename_i hn hv hm _ hp f' o' hg
     cases hg with
     | argument ha _ => rw [hn] at ha; cases ha
     | request _ hv' _ _ hp' =>
       rw [hv] at hv'; cases hv'
       rw [hp] at hp'; cases hp'
       exact ⟨rfl, rfl⟩
-    | measures _ _ hm' _ _ => rw [hm] at hm'; cases hm'
-    | noMeasures _ _ hm' _ => rw [hm] at hm'; cases hm'
+    | measures _ _ _ hm' _ _ => rw [hm] at hm'; cases hm'
+    | noMeasures _ _ _ hm' _ => rw [hm] at hm'; cases hm'
     | rows _ hv' _ _ => rw [hv] at hv'; cases hv'; cases hp
+    | invalid _ hv' => rw [hv] at hv'; cases hv'; cases hp
     | default _ hv' _ _ => rw [hv] at hv'; cases hv'
     | noElements _ hv' _ _ => rw [hv] at hv'; cases hv'
     | nothing _ hv' _ _ => rw [hv] at hv'; cases hv'
-  | measures hn hv hm _ _ ih1 ih2 =>
-    rename_i f' o' hg
+  case measures =>
+    intros
+    rename_i hn hv hi hm _ _ ih1 ih2 f' o' hg
     cases hg with
     | argument ha _ => rw [hn] at ha; cases ha
     | request _ _ hm' _ _ => rw [hm] at hm'; cases hm'
-    | measures _ hv' hm' hw hs =>
+    | measures _ hv' _ hm' hw hs =>
       rw [hv] at hv'; cases hv'
       rw [hm] at hm'; cases hm'
       cases ih1 _ hw
       exact ⟨rfl, ih2 _ hs⟩
-    | noMeasures _ hv' hm' hw =>
+    | noMeasures _ hv' _ hm' hw =>
       rw [hm] at hm'; cases hm'
       cases ih1 _ hw
     | rows _ _ _ hm' => rw [hm] at hm'; cases hm'
+    | invalid _ hv' => rw [hv] at hv'; cases hv'; exact absurd hi id
     | default _ hv' _ _ => rw [hv] at hv'; cases hv'
     | noElements _ hv' _ _ => rw [hv] at hv'; cases hv'
     | nothing _ hv' _ _ => rw [hv] at hv'; cases hv'
-  | noMeasures hn hv hm _ ih =>
-    rename_i f' o' hg
+  case noMeasures =>
+    intros
+    rename_i hn hv hi hm _ ih f' o' hg
     cases hg with
     | argument ha _ => rw [hn] at ha; cases ha
     | request _ _ hm' _ _ => rw [hm] at hm'; cases hm'
-    | measures _ _ hm' hw _ =>
+    | measures _ _ _ hm' hw _ =>
       rw [hm] at hm'; cases hm'
       cases ih _ hw
-    | noMeasures _ _ hm' hw =>
+    | noMeasures _ _ _ hm' hw =>
       rw [hm] at hm'; cases hm'
       cases ih _ hw
       exact ⟨rfl, rfl⟩
     | rows _ _ _ hm' => rw [hm] at hm'; cases hm'
+    | invalid _ hv' => rw [hv] at hv'; cases hv'; exact absurd hi id
     | default _ hv' _ _ => rw [hv] at hv'; cases hv'
     | noElements _ hv' _ _ => rw [hv] at hv'; cases hv'
     | nothing _ hv' _ _ => rw [hv] at hv'; cases hv'
-  | rows hn hv hr hm =>
-    rename_i f' o' hg
+  case rows =>
+    intros
+    rename_i hn hv hr hm f' o' hg
     cases hg with
     | argument ha _ => rw [hn] at ha; cases ha
     | request _ hv' _ _ hp => rw [hv] at hv'; cases hv'; cases hp
-    | measures _ _ hm' _ _ => rw [hm] at hm'; cases hm'
-    | noMeasures _ _ hm' _ => rw [hm] at hm'; cases hm'
+    | measures _ _ _ hm' _ _ => rw [hm] at hm'; cases hm'
+    | noMeasures _ _ _ hm' _ => rw [hm] at hm'; cases hm'
     | rows _ hv' hr' _ =>
       rw [hv] at hv'; cases hv'; rw [hr] at hr'; cases hr'
       exact ⟨rfl, rfl⟩
+    | invalid _ hv' => rw [hv] at hv'; cases hv'
     | default _ hv' _ _ => rw [hv] at hv'; cases hv'
     | noElements _ hv' _ _ => rw [hv] at hv'; cases hv'
     | nothing _ hv' _ _ => rw [hv] at hv'; cases hv'
-  | default hn hv hd _ ih =>
-    rename_i f' o' hg
+  case invalid =>
+    intros
+    rename_i hn hv f' o' hg
+    cases hg with
+    | argument ha _ => rw [hn] at ha; cases ha
+    | request _ hv' _ _ hp => rw [hv] at hv'; cases hv'; cases hp
+    | measures _ hv' hi _ _ _ => rw [hv] at hv'; cases hv'; exact absurd hi id
+    | noMeasures _ hv' hi _ _ => rw [hv] at hv'; cases hv'; exact absurd hi id
+    | rows _ hv' _ _ => rw [hv] at hv'; cases hv'
+    | invalid _ _ => exact ⟨rfl, rfl⟩
+    | default _ hv' _ _ => rw [hv] at hv'; cases hv'
+    | noElements _ hv' _ _ => rw [hv] at hv'; cases hv'
+    | nothing _ hv' _ _ => rw [hv] at hv'; cases hv'
+  case default =>
+    intros
+    rename_i hn hv hd _ ih f' o' hg
     cases hg with
     | argument ha _ => rw [hn] at ha; cases ha
     | request _ hv' _ _ _ => rw [hv] at hv'; cases hv'
-    | measures _ hv' _ _ _ => rw [hv] at hv'; cases hv'
-    | noMeasures _ hv' _ _ => rw [hv] at hv'; cases hv'
+    | measures _ hv' _ _ _ _ => rw [hv] at hv'; cases hv'
+    | noMeasures _ hv' _ _ _ => rw [hv] at hv'; cases hv'
     | rows _ hv' _ _ => rw [hv] at hv'; cases hv'
+    | invalid _ hv' => rw [hv] at hv'; cases hv'
     | default _ _ hd' he => rw [hd] at hd'; cases hd'; exact ⟨rfl, ih he⟩
     | noElements _ _ hd' _ => rw [hd] at hd'; cases hd'
     | nothing _ _ hd' _ => rw [hd] at hd'; cases hd'
-  | noElements hn hv hd hl =>
-    rename_i f' o' hg
+  case noElements =>
+    intros
+    rename_i hn hv hd hl f' o' hg
     cases hg with
     | argument ha _ => rw [hn] at ha; cases ha
     | request _ hv' _ _ _ => rw [hv] at hv'; cases hv'
-    | measures _ hv' _ _ _ => rw [hv] at hv'; cases hv'
-    | noMeasures _ hv' _ _ => rw [hv] at hv'; cases hv'
+    | measures _ hv' _ _ _ _ => rw [hv] at hv'; cases hv'
+    | noMeasures _ hv' _ _ _ => rw [hv] at hv'; cases hv'
     | rows _ hv' _ _ => rw [hv] at hv'; cases hv'
+    | invalid _ hv' => rw [hv] at hv'; cases hv'
     | default _ _ hd' _ => rw [hd] at hd'; cases hd'
     | noElements _ _ _ _ => exact ⟨rfl, rfl⟩
     | nothing _ _ _ hl' => rw [hl] at hl'; cases hl'
-  | nothing hn hv hd hl =>
-    rename_i f' o' hg
+  case nothing =>
+    intros
+    rename_i hn hv hd hl f' o' hg
     cases hg with
     | argument ha _ => rw [hn] at ha; cases ha
     | request _ hv' _ _ _ => rw [hv] at hv'; cases hv'
-    | measures _ hv' _ _ _ => rw [hv] at hv'; cases hv'
-    | noMeasures _ hv' _ _ => rw [hv] at hv'; cases hv'
+    | measures _ hv' _ _ _ _ => rw [hv] at hv'; cases hv'
+    | noMeasures _ hv' _ _ _ => rw [hv] at hv'; cases hv'
     | rows _ hv' _ _ => rw [hv] at hv'; cases hv'
+    | invalid _ hv' => rw [hv] at hv'; cases hv'
     | default _ _ hd' _ => rw [hd] at hd'; cases hd'
     | noElements _ _ _ hl' => rw [hl] at hl'; cases hl'
     | nothing _ _ _ _ => exact ⟨rfl, rfl⟩
-  | veto => rename_i o2 hr; cases hr; rfl
-  | value _ hs ih =>
-    rename_i o2 hr
+  case without =>
+    intros
+    rename_i hn o2 hr
     cases hr with
+    | without _ => rfl
+    | value _ _ => exact absurd rfl (hn _)
+  case value =>
+    intros
+    rename_i _ hs ih o2 hr
+    cases hr with
+    | without hn => exact absurd rfl (hn _)
     | value hc hs' => rw [ih _ hc] at hs; exact hs.unique hs'
-  | all => rename_i os' hw; cases hw; rfl
-  | fails _ hk hh ih =>
+  case all =>
+    intros
     rename_i os' hw
+    cases hw; rfl
+  case fails =>
+    intros
+    rename_i _ hk ih os' hw
     cases hw with
-    | fails he hk' _ => cases ih he; rw [hk] at hk'; cases hk'; rfl
+    | fails he hk' => cases ih he; rw [hk] at hk'; cases hk'; rfl
     | holds he hk' _ => cases ih he; rw [hk] at hk'; cases hk'
-    | waits he hk' _ => cases ih he; rw [hk] at hk'; cases hk'; exact absurd hh id
-  | holds _ hk _ ih1 ih2 =>
-    rename_i os' hw
+    | waits he hk' _ => cases ih he; rw [hk] at hk'; cases hk'
+  case holds =>
+    intros
+    rename_i _ hk _ ih1 ih2 os' hw
     cases hw with
-    | fails he hk' _ => cases ih1 he; rw [hk] at hk'; cases hk'
+    | fails he hk' => cases ih1 he; rw [hk] at hk'; cases hk'
     | holds he hk' hw => cases ih1 he; rw [hk] at hk'; cases hk'; rw [ih2 _ hw]
     | waits he hk' _ => cases ih1 he; rw [hk] at hk'; cases hk'
-  | waits _ hk _ ih1 ih2 =>
-    rename_i os' hw
+  case waits =>
+    intros
+    rename_i _ hk _ ih1 ih2 os' hw
     cases hw with
-    | fails he hk' hh => cases ih1 he; rw [hk] at hk'; cases hk'; exact absurd hh id
+    | fails he hk' => cases ih1 he; rw [hk] at hk'; cases hk'
     | holds he hk' _ => cases ih1 he; rw [hk] at hk'; cases hk'
     | waits he hk' hw => cases ih1 he; rw [hk] at hk'; cases hk'; rw [ih2 _ hw]
-  | done => rename_i os' hw; cases hw; rfl
-  | hard _ hh ih =>
+  case done =>
+    intros
     rename_i os' hw
+    cases hw; rfl
+  case goes =>
+    intros
+    rename_i _ _ ih1 ih2 os' hw
     cases hw with
-    | hard he _ => cases ih he; rfl
-    | goes he _ => cases ih he
-    | lacks he _ => cases ih he; exact absurd hh id
-  | goes _ _ ih1 ih2 =>
-    rename_i os' hw
-    cases hw with
-    | hard he _ => cases ih1 he
+    | stops he => cases ih1 he
     | goes he hw => cases ih1 he; rw [ih2 _ hw]
-    | lacks he _ => cases ih1 he
-  | lacks _ _ ih1 ih2 =>
+    | waits he _ => cases ih1 he
+  case ended =>
+    intros
     rename_i os' hw
-    cases hw with
-    | hard he hh => cases ih1 he; exact absurd hh id
-    | goes he _ => cases ih1 he
-    | lacks he hw => cases ih1 he; rw [ih2 _ hw]
-  | ended => rename_i os' hw; cases hw; rfl
-  | absorbs _ ih =>
-    rename_i os' hw
+    cases hw; rfl
+  case absorbs =>
+    intros
+    rename_i _ ih os' hw
     cases hw with
     | absorbs _ => rfl
     | passes he _ => have := ih he; simp at this
-    | vetoed he _ => cases ih he
-  | passes _ _ ih1 ih2 =>
-    rename_i os' hw
+    | without he hn _ => cases ih he; exact absurd rfl (hn _)
+  case passes =>
+    intros
+    rename_i _ _ ih1 ih2 os' hw
     cases hw with
     | absorbs he => have := ih1 he; simp at this
     | passes _ hw => rw [ih2 _ hw]
-    | vetoed he _ => cases ih1 he
-  | vetoed _ _ ih1 ih2 =>
-    rename_i os' hw
-    cases hw with
-    | absorbs he => cases ih1 he
-    | passes he _ => cases ih1 he
-    | vetoed he hw => cases ih1 he; rw [ih2 _ hw]
-  | otherwise _ ih => rename_i o' hc; cases hc with | otherwise he => exact ih he
-  | yes _ _ ih1 ih2 =>
-    rename_i o' hc
+    | without he hn _ => cases ih1 he; exact absurd rfl (hn _)
+  case otherwise =>
+    intros
+    rename_i _ ih o' hc
+    cases hc with | otherwise he => exact ih he
+  case yes =>
+    intros
+    rename_i _ _ ih1 ih2 o' hc
     cases hc with
     | yes _ hb => exact ih2 hb
     | no hc _ => have := ih1 hc; simp at this
-    | refused hc => cases ih1 hc
-  | no _ _ ih1 ih2 =>
-    rename_i o' hc
+    | stops hc hn => cases ih1 hc; exact absurd rfl (hn _)
+  case no =>
+    intros
+    rename_i _ _ ih1 ih2 o' hc
     cases hc with
     | yes hc _ => have := ih1 hc; simp at this
     | no _ hr => exact ih2 _ hr
-    | refused hc => cases ih1 hc
-  | refused _ ih =>
-    rename_i o' hc
+    | stops hc hn => cases ih1 hc; exact absurd rfl (hn _)
+  case stops =>
+    intros
+    rename_i ih os' hw
+    cases hw with
+    | stops he => cases ih he; rfl
+    | goes he _ => cases ih he
+    | waits he _ => cases ih he
+  case waits =>
+    intros
+    rename_i ih1 ih2 os' hw
+    cases hw with
+    | stops he => cases ih1 he
+    | goes he _ => cases ih1 he
+    | waits he hw => cases ih1 he; rw [ih2 _ hw]
+  case without =>
+    intros
+    rename_i hn _ ih1 ih2 os' hw
+    cases hw with
+    | absorbs he => cases ih1 he; exact absurd rfl (hn _)
+    | passes he _ => cases ih1 he; exact absurd rfl (hn _)
+    | without he _ hw => cases ih1 he; rw [ih2 _ hw]
+  case stops =>
+    intros
+    rename_i hn ih o' hc
     cases hc with
-    | yes hc _ => cases ih hc
-    | no hc _ => cases ih hc
-    | refused hc => cases ih hc; rfl
+    | yes hc _ => cases ih hc; exact absurd rfl (hn _)
+    | no hc _ => cases ih hc; exact absurd rfl (hn _)
+    | stops hc _ => cases ih hc; rfl
 
 /-! ## Sorting -/
 
@@ -1039,7 +1232,7 @@ inductive WellMade : Value → Prop
 key contains no value. -/
 theorem entryOut_wellMade {i : Instance} {key : List Part} (hk : ∀ p ∈ key, p.InOrder) :
     (entryOut i key = .value (.index [(i, key)]) ∧ WellMade (.index [(i, key)])) ∨
-      entryOut i key = .veto (.computation .emptyKey) := by
+      entryOut i key = .veto .emptyKey := by
   unfold entryOut
   split
   · exact .inr rfl
@@ -1080,8 +1273,8 @@ theorem apply_entry_wellMade {δ : Precision} {i : Instance} {vs : List Value} {
 /-- `index`, of well-made indices, gives a well-made index of all their entries, in order, or a veto. -/
 theorem indexOut_wellMade {vs : List Value} (hvs : ∀ v ∈ vs, WellMade v) :
     (indexOut vs = .value (.index (vs.flatMap entries)) ∧ WellMade (.index (vs.flatMap entries))) ∨
-      indexOut vs = .veto (.computation .duplicateKey) ∨
-      indexOut vs = .veto (.computation .noOrdering) := by
+      indexOut vs = .veto .duplicateKey ∨
+      indexOut vs = .veto .noOrdering := by
   unfold indexOut
   split
   · split
@@ -1150,10 +1343,10 @@ theorem lookupOut_matched {es : List (Instance × List Part)} {e : Instance × L
 open Classical in
 /-- A `lookup` that gives no value has no key that matches, or a key without an ordering with the
 values. -/
-theorem lookupOut_veto {es : List (Instance × List Part)} {key : List Part} {r : Reason}
-    (h : lookupOut es key = .veto r) :
-    (r = .computation .noMatch ∧ ∀ e ∈ es, ∀ vs, key = vs.map .one → ¬ Matches e.2 vs) ∨
-      (r = .computation .noOrdering ∧ ∃ e ∈ es, ¬ Comparable e.2 key) := by
+theorem lookupOut_veto {es : List (Instance × List Part)} {key : List Part} {m : Cause}
+    (h : lookupOut es key = .veto m) :
+    (m = .noMatch ∧ ∀ e ∈ es, ∀ vs, key = vs.map .one → ¬ Matches e.2 vs) ∨
+      (m = .noOrdering ∧ ∃ e ∈ es, ¬ Comparable e.2 key) := by
   unfold lookupOut at h
   split at h
   · split at h
@@ -1179,8 +1372,8 @@ theorem exact_value {k : Amount} {q : ℚ} {v : Value} :
   · rename_i h
     simp [h]
 
-theorem exact_veto {k : Amount} {q : ℚ} {r : Reason} :
-    exact k q = .veto r ↔ ¬ Fits q ∧ r = .computation .beyondExact := by
+theorem exact_veto {k : Amount} {q : ℚ} {m : Cause} :
+    exact k q = .veto m ↔ ¬ Fits q ∧ m = .beyondExact := by
   unfold exact
   split
   · rename_i h
@@ -1250,7 +1443,7 @@ theorem approximate_inDomain {δ : Precision} {k : Amount} {op : Operator} {x y 
     (hz : ¬ (op = .power ∧ x = 0 ∧ y < 0)) (hd : InDomain op x y) :
     (∃ q, IsResult δ op x y q ∧ approximate δ k op x y = exact k q) ∨
       (Irrational (realOf op x y) ∧ ¬ δ op x y ∧
-        approximate δ k op x y = .veto (.computation .notDecided)) := by
+        approximate δ k op x y = .veto .notDecided) := by
   unfold approximate
   rw [ite_eq_right hz, ite_eq_left hd]
   split
@@ -1265,13 +1458,13 @@ theorem approximate_inDomain {δ : Precision} {k : Amount} {op : Operator} {x y 
 
 theorem approximate_zero {δ : Precision} {k : Amount} {op : Operator} {x y : ℚ}
     (hz : op = .power ∧ x = 0 ∧ y < 0) :
-    approximate δ k op x y = .veto (.computation .divisionByZero) := by
+    approximate δ k op x y = .veto .divisionByZero := by
   unfold approximate
   rw [ite_eq_left hz]
 
 theorem approximate_outside {δ : Precision} {k : Amount} {op : Operator} {x y : ℚ}
     (hz : ¬ (op = .power ∧ x = 0 ∧ y < 0)) (hd : ¬ InDomain op x y) :
-    approximate δ k op x y = .veto (.computation .outsideDomain) := by
+    approximate δ k op x y = .veto .outsideDomain := by
   unfold approximate
   rw [ite_eq_right hz, ite_eq_right hd]
 
@@ -1280,13 +1473,13 @@ inductive Approximates (δ : Precision) (k : Amount) (op : Operator) (x y : ℚ)
   | value {q} : ¬ (op = .power ∧ x = 0 ∧ y < 0) → InDomain op x y → IsResult δ op x y q → Fits q →
       Approximates δ k op x y (.value (amount k q))
   | beyondExact {q} : ¬ (op = .power ∧ x = 0 ∧ y < 0) → InDomain op x y → IsResult δ op x y q →
-      ¬ Fits q → Approximates δ k op x y (.veto (.computation .beyondExact))
+      ¬ Fits q → Approximates δ k op x y (.veto .beyondExact)
   | divisionByZero : op = .power ∧ x = 0 ∧ y < 0 →
-      Approximates δ k op x y (.veto (.computation .divisionByZero))
+      Approximates δ k op x y (.veto .divisionByZero)
   | outsideDomain : ¬ (op = .power ∧ x = 0 ∧ y < 0) → ¬ InDomain op x y →
-      Approximates δ k op x y (.veto (.computation .outsideDomain))
+      Approximates δ k op x y (.veto .outsideDomain)
   | notDecided : ¬ (op = .power ∧ x = 0 ∧ y < 0) → InDomain op x y → Irrational (realOf op x y) →
-      ¬ δ op x y → Approximates δ k op x y (.veto (.computation .notDecided))
+      ¬ δ op x y → Approximates δ k op x y (.veto .notDecided)
 
 theorem IsResult.decided {δ : Precision} {op : Operator} {x y q : ℚ} (h : IsResult δ op x y q) :
     ¬ (Irrational (realOf op x y) ∧ ¬ δ op x y) := by
@@ -1387,7 +1580,7 @@ theorem rounded_nearest {f : ℝ} (hf : Irrational f) (n : ℤ)
 /-- With a faithful precision, only a real value near the middle of two multiples of `10^-28`, or a
 tangent near a pole, is not decided. -/
 theorem approximate_decided {δ : Precision} {k : Amount} {op : Operator} {x y : ℚ}
-    (hδ : Faithful δ) (h : approximate δ k op x y = .veto (.computation .notDecided)) :
+    (hδ : Faithful δ) (h : approximate δ k op x y = .veto .notDecided) :
     (∃ m : ℤ, |realOf op x y * 10 ^ 28 - (m + 1 / 2)| < 1 / 10 ^ 100) ∨
       op = .tan ∧ |Real.cos x| < 1 / 10 ^ 76 := by
   have hd : InDomain op x y ∧ ¬ δ op x y := by

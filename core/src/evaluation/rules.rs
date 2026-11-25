@@ -1,25 +1,28 @@
 //! The rules of terms (`CORE.md` 7, 10.3).
 
-use crate::evaluation::analyses::{fixed, probe, settled};
+use crate::evaluation::analyses::probe;
 use crate::evaluation::answer::{Binding, Bound, Frame};
-use crate::evaluation::choices::{fold_branches, no_branches, read_branches, Branches, Choosing};
+use crate::evaluation::choices::{no_branches, read_branches, Branches, Choosing};
 use crate::evaluation::dates::{placed_date, placed_time};
 use crate::evaluation::elements::{each_list, end};
 use crate::evaluation::lists::literal;
+use crate::evaluation::outcomes::{boolean, item_outcome};
 use crate::evaluation::parameters::{given, parameter};
 use crate::evaluation::quantities::{magnitude, quantity, sized, Fresh};
 use crate::evaluation::request::Request;
 use crate::evaluation::steps::{
-    alone, definition_at, following, instance_of, operands, project_field, walk_of, State, Step,
+    alone, copied_head, definition_at, following, instance_of, operands, project_field, walk_of,
+    State, Step,
 };
-use crate::evaluation::table::{find, with_read, Conclusion, Table};
-use crate::evaluation::values::{Analysis, Item, Message, Place, Reason, Value};
+use crate::evaluation::table::{find, Conclusion, Table};
+use crate::evaluation::values::{Item, Message, Outcome, Place, Value};
 use crate::evaluation::walks::Mode;
-use crate::ir::program::{Branch, Program, Term, VetoKind};
+use crate::ir::program::{Branch, Program, Term};
 use crate::ir::queries::{field_term, find_field};
 use crate::math::calendar::offset_of;
 use crate::planning::layout::Layout;
 use crate::planning::Plan;
+use crate::vectors::pushed;
 
 /// The choice a rule is in.
 fn choice_of(state: State) -> Choosing {
@@ -49,7 +52,7 @@ fn choose(
         Some(place) => Step::Need(place, State::Choice(scanning.choosing)),
         None => match scanning.choosing.end {
             Some(end) => Step::Done(Conclusion {
-                analysis: fold_branches(table, &scanning.choosing.unsettled, end),
+                outcome: end,
                 reads: scanning.choosing.reads,
             }),
             None => panic!("BUG: a choice ends without an end"),
@@ -62,17 +65,9 @@ fn probing(layout: &Layout, table: &Table, place: Place) -> Step {
     match find(layout, table, place) {
         None => Step::Need(place, State::Start),
         Some(entry) => Step::Done(Conclusion {
-            analysis: probe(&table.entries[entry].analysis),
-            reads: with_read(Vec::new(), entry, true),
+            outcome: probe(&table.entries[entry].outcome),
+            reads: pushed(Vec::new(), entry),
         }),
-    }
-}
-
-/// 7.7: a veto term.
-fn veto(kind: VetoKind, message: usize) -> Analysis {
-    match kind {
-        VetoKind::User => fixed(Reason::User(message)),
-        VetoKind::Computation => fixed(Reason::Computation(Message::Program(message))),
     }
 }
 
@@ -99,7 +94,7 @@ fn binding_place(program: &Program, frame: &Frame, g: usize) -> Place {
 /// 7.9: a variable.
 fn variable(layout: &Layout, table: &Table, bound: &Bound) -> Step {
     match bound {
-        Bound::Ready(value) => alone(settled(value.clone())),
+        Bound::Ready(value) => alone(Outcome::Value(value.clone())),
         Bound::Place(place) => following(layout, table, *place),
     }
 }
@@ -120,11 +115,8 @@ fn project_instance(
     operand: usize,
     label: usize,
 ) -> Step {
-    match instance_of(&table.entries[operand].analysis.outcome) {
-        None => Step::Done(Conclusion {
-            analysis: table.entries[operand].analysis.clone(),
-            reads: with_read(Vec::new(), operand, true),
-        }),
+    match instance_of(&table.entries[operand].outcome) {
+        None => copied_head(table, operand),
         Some(instance) => project_field(
             layout,
             table,
@@ -155,9 +147,9 @@ pub fn step(plan: &Plan, request: &Request, table: &Table, place: Place, state: 
     let frame = place.frame;
     let term = &program.terms[place.term].term;
     match term {
-        Term::Boolean(b) => alone(settled(Value::Item(Item::Boolean(*b)))),
-        Term::Number(q) => alone(settled(Value::Item(Item::Number(q.clone())))),
-        Term::Ratio(q) => alone(settled(Value::Item(Item::Ratio(q.clone())))),
+        Term::Boolean(b) => alone(boolean(*b)),
+        Term::Number(q) => alone(item_outcome(Item::Number(q.clone()))),
+        Term::Ratio(q) => alone(item_outcome(Item::Ratio(q.clone()))),
         Term::Parameter(x) => parameter(plan, request, table, place, *x, state),
         Term::Read(l) => following(
             layout,
@@ -196,9 +188,9 @@ pub fn step(plan: &Plan, request: &Request, table: &Table, place: Place, state: 
         Term::Choose(default, branches) => {
             choose(layout, table, frame, *default, branches, choice_of(state))
         }
-        Term::Veto(kind, message) => alone(veto(*kind, *message)),
+        Term::Veto(message) => alone(Outcome::Veto(Message::Program(*message))),
         Term::Probe(e) => probing(layout, table, Place { frame, term: *e }),
-        Term::List(terms) => alone(settled(Value::List(literal(frame, terms)))),
+        Term::List(terms) => alone(Outcome::Value(Value::List(literal(frame, terms)))),
         Term::Each(each) => each_list(
             layout,
             table,
@@ -209,19 +201,17 @@ pub fn step(plan: &Plan, request: &Request, table: &Table, place: Place, state: 
             },
             state,
         ),
-        Term::Text(text) => alone(settled(Value::Item(Item::Text(text.clone())))),
-        Term::Date(d) => alone(settled(Value::Item(Item::Date(placed_date(
+        Term::Text(text) => alone(item_outcome(Item::Text(text.clone()))),
+        Term::Date(d) => alone(item_outcome(Item::Date(placed_date(
             *d,
             offset_of(request.instant),
-        ))))),
-        Term::Time(t) => alone(settled(Value::Item(Item::Time(placed_time(
+        )))),
+        Term::Time(t) => alone(item_outcome(Item::Time(placed_time(
             *t,
             offset_of(request.instant),
-        ))))),
-        Term::Instant => alone(settled(Value::Item(Item::Date(request.instant)))),
-        Term::Own => alone(settled(Value::Item(Item::Instance(
-            table.frames[frame].instance,
         )))),
+        Term::Instant => alone(item_outcome(Item::Date(request.instant))),
+        Term::Own => alone(item_outcome(Item::Instance(table.frames[frame].instance))),
         Term::Quantity(q) => quantity(program, layout, table, frame, q, state),
         Term::Magnitude(m) => {
             let operand = Place {

@@ -42,7 +42,7 @@ theorem has_typed (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {Φ : Fram
     (h : Has P S σ Φ v T) : ValueTyped P S σ Φ v T := by
   cases h with
   | term ht he => exact sound hP hσ ht he
-  | parameter hs ht hd ho => exact parameter_soundness hP hσ _ _ _ _ hs ht hd _ ho
+  | parameter hs ht hd => exact parameter_soundness hP hσ _ _ _ _ hs ht hd _ rfl
 
 /-- The value of an instance type is a typed instance of it. -/
 theorem instance_typed {Φ : Frame} {i : Instance} {ds : Finset Nat}
@@ -167,7 +167,7 @@ theorem labels_extend {Φ : Frame} {ℓ : Thunk} : ∀ (labels : List Nat) {t : 
   | _ :: labels, _, h, _, he => labels_extend labels (fun o he => by
       cases he with
       | project hi hD hf ht => exact .project (h _ hi) hD hf ht
-      | noInstance hr => exact .noInstance (h _ hr)) he
+      | noInstance hr hn => exact .noInstance (h _ hr) hn) he
 
 theorem denotes_extend {Φ : Frame} {ℓ : Thunk} {π : Path} {i : Instance} (h : Denotes P σ Φ π i) :
     Denotes P σ (Φ.extend ℓ) π i := by
@@ -344,51 +344,50 @@ theorem no_scalar (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {Φ : Fram
 
 /-! ## What is read -/
 
-theorem walk_sites {stops ends : Analysis → Prop} {w : Prop} {ss : List Site} {rs : List Read}
-    (h : Walk stops ends w ss rs) {r : Read} (hr : r ∈ rs) : r.site ∈ ss := by
-  obtain ⟨n, hn⟩ := List.mem_iff_getElem?.mp hr
-  exact List.mem_of_getElem? (h.site n r hn)
+theorem walk_sites {stops : Outcome → Prop} {ss : List Site} {rs : List Read}
+    (h : Walk stops ss rs) {r : Read} (hr : r ∈ rs) : r.site ∈ ss :=
+  MeaningTypes.walk_sites h (p := (· ∈ ss)) (fun _ m => m) r hr
 
-theorem strictly_sites {ss : List Site} {f : List Value → Option Outcome} {a : Analysis}
-    {rs : List Read} (h : Strictly ss f a rs) {r : Read} (hr : r ∈ rs) : r.site ∈ ss := by
+theorem strictly_sites {ss : List Site} {f : List Value → Option Outcome} {o : Outcome}
+    {rs : List Read} (h : Strictly ss f o rs) {r : Read} (hr : r ∈ rs) : r.site ∈ ss := by
   cases h with | mk hw _ => exact walk_sites hw hr
 
-theorem terms_sites {Φ : Frame} {es : List Term} {f : List Value → Option Outcome} {a : Analysis}
-    {rs : List Read} (h : Strictly (es.map fun e => .term Φ e) f a rs) {r : Read} (hr : r ∈ rs) :
+theorem terms_sites {Φ : Frame} {es : List Term} {f : List Value → Option Outcome} {o : Outcome}
+    {rs : List Read} (h : Strictly (es.map fun e => .term Φ e) f o rs) {r : Read} (hr : r ∈ rs) :
     ∃ e ∈ es, r.site = .term Φ e := by
   obtain ⟨e, he, hs⟩ := List.mem_map.mp (strictly_sites h hr)
   exact ⟨e, he, hs.symm⟩
 
 /-- A read is the head, or one of what depends on its value. -/
-theorem headed_reads {s : Site} {rest : Value → Analysis → List Read → Prop} {a : Analysis}
-    {rs : List Read} (h : Headed s rest a rs) {r : Read} (hr : r ∈ rs) : r.site = s ∨
-      ∃ v b rs', rest v b rs' ∧ r ∈ rs' ∧ ∃ x ∈ rs, x.site = s ∧ x.analysis.outcome = .value v := by
+theorem headed_reads {s : Site} {rest : Value → Outcome → List Read → Prop} {o : Outcome}
+    {rs : List Read} (h : Headed s rest o rs) {r : Read} (hr : r ∈ rs) : r.site = s ∨
+      ∃ v rs', rest v o rs' ∧ r ∈ rs' ∧ ∃ x ∈ rs, x.site = s ∧ x.outcome = .value v := by
   cases h with
-  | value hv hrest =>
+  | value hrest =>
     rcases List.mem_cons.mp hr with rfl | hr
     · exact .inl rfl
-    · exact .inr ⟨_, _, _, hrest, hr, _, List.mem_cons_self, rfl, hv⟩
-  | veto _ =>
+    · exact .inr ⟨_, _, hrest, hr, _, List.mem_cons_self, rfl, rfl⟩
+  | without _ =>
     cases List.mem_singleton.mp hr
     exact .inl rfl
 
 theorem owned_reads {Φ : Frame} {ω : Option Term}
-    {rest : Option Instance → Analysis → List Read → Prop} {a : Analysis} {rs : List Read}
-    (h : Owned Φ ω rest a rs) {r : Read} (hr : r ∈ rs) :
-    (∃ e, ω = some e ∧ r.site = .term Φ e) ∨ ∃ w b rs', rest w b rs' ∧ r ∈ rs' := by
+    {rest : Option Instance → Outcome → List Read → Prop} {o : Outcome} {rs : List Read}
+    (h : Owned Φ ω rest o rs) {r : Read} (hr : r ∈ rs) :
+    (∃ e, ω = some e ∧ r.site = .term Φ e) ∨ ∃ w rs', rest w o rs' ∧ r ∈ rs' := by
   cases h with
-  | nobody _ hrest => exact .inr ⟨_, _, _, hrest, hr⟩
+  | nobody _ hrest => exact .inr ⟨_, _, hrest, hr⟩
   | somebody he hh =>
-    rcases headed_reads hh hr with hs | ⟨v, b, rs', ⟨w, -, hrest⟩, hr, -⟩
+    rcases headed_reads hh hr with hs | ⟨v, rs', ⟨w, -, hrest⟩, hr, -⟩
     · exact .inl ⟨_, he, hs⟩
-    · exact .inr ⟨_, _, _, hrest, hr⟩
+    · exact .inr ⟨_, _, hrest, hr⟩
 
 /-- The measures that a read gives are of the family. -/
 def Of (F : Nat) (r : Read) : Prop :=
-  ∀ v G w, r.analysis.outcome = .value v → HasMeasure v G w → G = F
+  ∀ v G w, r.outcome = .value v → HasMeasure v G w → G = F
 
 theorem read_of (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {Φ : Frame} {Γ : Scope} {e : Term}
-    {T : Ty} {F : Nat} {r : Read} (hd : Derives P σ r.site r.analysis) (hs : r.site = .term Φ e)
+    {T : Ty} {F : Nat} {r : Read} (hd : Derives P σ r.site r.outcome) (hs : r.site = .term Φ e)
     (ht : TermTyped P S σ Φ Γ e T)
     (hT : ∀ E m, T = .item E → E.measured = some m → m.family = F) : Of F r := by
   intro v G w hv hm
@@ -401,7 +400,7 @@ def Family (P : Program) (S : Signature) (Γ : Scope) (es : List Term) (F : Nat)
 
 theorem reads_family (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {Φ : Frame} {Γ : Scope}
     {t : Term} {T : Ty} {es : List Term} {F : Nat} {r : Read} (ht : TermTyped P S σ Φ Γ t T)
-    (hes : ∀ e ∈ es, e ∈ t.parts) (hF : Family P S Γ es F) (hd : Derives P σ r.site r.analysis)
+    (hes : ∀ e ∈ es, e ∈ t.parts) (hF : Family P S Γ es F) (hd : Derives P σ r.site r.outcome)
     (hs : ∃ e ∈ es, r.site = .term Φ e) : Of F r := by
   obtain ⟨e, he, hs⟩ := hs
   obtain ⟨E, hE, hm⟩ := hF e he
@@ -499,8 +498,8 @@ theorem body_typed (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {Φ : Fra
     {t e b : Term} {T T' : Ty} {E : Base} {n : Nat} {x : Read} {ls : List Thunk} {ℓ : Thunk}
     (ht : TermTyped P S σ Φ Γ t T) (he : e ∈ t.parts) (hb : b ∈ t.parts)
     (hΓ : Γ.definition ≠ none) (hE : HasType P S Γ e (.list E n))
-    (hT : HasType P S (Γ.bind E) b T') (hd : Derives P σ x.site x.analysis)
-    (hs : x.site = .term Φ e) (hv : x.analysis.outcome = .value (.list ls)) (hℓ : ℓ ∈ ls) :
+    (hT : HasType P S (Γ.bind E) b T') (hd : Derives P σ x.site x.outcome)
+    (hs : x.site = .term Φ e) (hv : x.outcome = .value (.list ls)) (hℓ : ℓ ∈ ls) :
     TermTyped P S σ (Φ.extend ℓ) (Γ.bind E) b T' := by
   rw [hs] at hd
   have typed := sound hP hσ (typed_part ht he hE) (hv ▸ hd.evaluates)
@@ -509,27 +508,27 @@ theorem body_typed (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {Φ : Fra
 
 /-- The reads of a list operator that is strict in its bodies. -/
 theorem collect_of (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {Φ : Frame} {Γ : Scope}
-    {t e b : Term} {T : Ty} {E B : Base} {n F : Nat} {rs : List Read} {a : Analysis}
-    {rest : List Thunk → Analysis → List Read → Prop}
+    {t e b : Term} {T : Ty} {E B : Base} {n F : Nat} {rs : List Read} {o : Outcome}
+    {rest : List Thunk → Outcome → List Read → Prop}
     (ht : TermTyped P S σ Φ Γ t T) (he : e ∈ t.parts) (hb : b ∈ t.parts)
     (hΓ : Γ.definition ≠ none) (hE : HasType P S Γ e (.list E n))
     (hB : HasType P S (Γ.bind E) b (.item B)) (hF : ∀ m, B.measured = some m → m.family = F)
-    (hd : ∀ r ∈ rs, Derives P σ r.site r.analysis)
-    (hh : Headed (.term Φ e) (fun v b' rs' => ∃ ls, v = .list ls ∧ rest ls b' rs') a rs)
-    (hrest : ∀ ls b' rs', rest ls b' rs' → ∀ r ∈ rs', r ∈ rs → Of F r ∨
+    (hd : ∀ r ∈ rs, Derives P σ r.site r.outcome)
+    (hh : Headed (.term Φ e) (fun v o' rs' => ∃ ls, v = .list ls ∧ rest ls o' rs') o rs)
+    (hrest : ∀ ls o' rs', rest ls o' rs' → ∀ r ∈ rs', r ∈ rs → Of F r ∨
       ∃ ℓ ∈ ls, r.site = .term (Φ.extend ℓ) b) : ∀ r ∈ rs, Of F r := by
   intro r hr
-  rcases headed_reads hh hr with hs | ⟨v, b', rs', ⟨ls, rfl, hl⟩, hr', x, hx, hxs, hxv⟩
+  rcases headed_reads hh hr with hs | ⟨v, rs', ⟨ls, rfl, hl⟩, hr', x, hx, hxs, hxv⟩
   · exact read_of hP hσ (hd r hr) hs (typed_part ht he hE) fun E' m h => nomatch h
-  · rcases hrest ls b' rs' hl r hr' hr with hof | ⟨ℓ, hℓ, hs⟩
+  · rcases hrest ls o rs' hl r hr' hr with hof | ⟨ℓ, hℓ, hs⟩
     · exact hof
     · exact read_of hP hσ (hd r hr) hs
         (body_typed hP hσ ht he hb hΓ hE hB (hd x hx) hxs hxv hℓ) fun E' m h h' => by
           cases h; exact hF m h'
 
 theorem bodies_sites {Φ : Frame} {b : Term} {ls : List Thunk} {f : List Value → Option Outcome}
-    {a : Analysis} {rs : List Read}
-    (h : Strictly (ls.map fun ℓ => .term (Φ.extend ℓ) b) f a rs) {r : Read} (hr : r ∈ rs) :
+    {o : Outcome} {rs : List Read}
+    (h : Strictly (ls.map fun ℓ => .term (Φ.extend ℓ) b) f o rs) {r : Read} (hr : r ∈ rs) :
     ∃ ℓ ∈ ls, r.site = .term (Φ.extend ℓ) b := by
   obtain ⟨ℓ, hℓ, hs⟩ := List.mem_map.mp (strictly_sites h hr)
   exact ⟨ℓ, hℓ, hs.symm⟩
@@ -538,7 +537,7 @@ theorem bodies_sites {Φ : Frame} {b : Term} {ls : List Thunk} {f : List Value �
 theorem owner_of (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {Φ : Frame} {Γ : Scope}
     {t e : Term} {T : Ty} {ds : Finset Nat} {F : Nat} {r : Read} (ht : TermTyped P S σ Φ Γ t T)
     (he : e ∈ t.parts) (hE : HasType P S Γ e (.item (.inst ds)))
-    (hd : Derives P σ r.site r.analysis) (hs : r.site = .term Φ e) : Of F r :=
+    (hd : Derives P σ r.site r.outcome) (hs : r.site = .term Φ e) : Of F r :=
   read_of hP hσ hd hs (typed_part ht he hE) fun E' m h h' => by cases h; cases h'
 
 /-! ## Scales -/
@@ -727,7 +726,7 @@ theorem keeps_owner : KeepsOwner P S σ := by
         exact keep_operand hP hσ ht hem hb res ho h₂ hev'
 
 theorem one_family : OneFamily P S σ := by
-  intro hP hσ Φ Γ t T a rs ht htake hr
+  intro hP hσ Φ Γ t T o rs ht htake hr
   obtain ⟨hrule, hd⟩ := hr
   cases ht.typed with
   | fits htype hw hf hw' =>
@@ -749,7 +748,7 @@ theorem one_family : OneFamily P S σ := by
       refine ⟨F, fun _ _ _ h => (nomatch h), fun _ _ _ _ h => (nomatch h), fun r hr => ?_⟩
       cases hrule with
       | fresh ho =>
-        rcases owned_reads ho hr with ⟨e, h, -⟩ | ⟨w, b, rs', hs, hr'⟩
+        rcases owned_reads ho hr with ⟨e, h, -⟩ | ⟨w, rs', hs, hr'⟩
         · cases h
         · exact reads_family hP hσ ht (fun e he => he) hF (hd r hr) (terms_sites hs hr')
     | magnitude e F u =>
@@ -759,7 +758,7 @@ theorem one_family : OneFamily P S σ := by
         have hmem : e ∈ (Term.magnitude e F u).parts := List.mem_singleton.mpr rfl
         cases hrule with
         | magnitude hh =>
-          rcases headed_reads hh hr with hs | ⟨v, b, rs', ⟨q, F', w, rfl, hsized⟩, hr', x, hx, hxs, hxv⟩
+          rcases headed_reads hh hr with hs | ⟨v, rs', ⟨q, F', w, rfl, hsized⟩, hr', x, hx, hxs, hxv⟩
           · exact read_of hP hσ (hd r hr) hs (typed_part ht hmem he) fun E m h h' => by
               cases h; exact of_measure m h'
           · cases hsized with
@@ -782,7 +781,7 @@ theorem one_family : OneFamily P S σ := by
         | total hΓ he hω hb =>
           refine collect_of hP hσ ht hmem hmem' hΓ he hb of_measure hd hh
             fun ls b' rs' ho r hr' hr => ?_
-          rcases owned_reads ho hr' with ⟨e', rfl, hs⟩ | ⟨w, b'', rs'', hs, hr''⟩
+          rcases owned_reads ho hr' with ⟨e', rfl, hs⟩ | ⟨w, rs'', hs, hr''⟩
           · cases hω with
             | path hπ ht' =>
               exact .inl (owner_of hP hσ ht (by simp [Term.parts]) ht' (hd r hr) hs)
@@ -790,7 +789,7 @@ theorem one_family : OneFamily P S σ := by
         | looseTotal hΓ he hb =>
           refine collect_of hP hσ ht hmem hmem' hΓ he hb of_measure hd hh
             fun ls b' rs' ho r hr' hr => ?_
-          rcases owned_reads ho hr' with ⟨e', h, hs⟩ | ⟨w, b'', rs'', hs, hr''⟩
+          rcases owned_reads ho hr' with ⟨e', h, hs⟩ | ⟨w, rs'', hs, hr''⟩
           · cases h
           · exact .inr (bodies_sites hs hr'')
     | each op e b =>
@@ -861,7 +860,9 @@ theorem scales_found : ScalesFound P S σ := by
           exact has_scale (hi i rfl).2 hu
   · intro i D x p g F ω w hi hD hp harg hg hm ho u hu
     obtain ⟨bound, hs, hfree⟩ := site_of i hi
-    have hshape := hσ.shaped _ g _ hg (.mk hs hD hp (hfree x harg))
+    have hshape := MeaningTypes.shaped hσ hg (.mk hs hD hp (hfree x harg)) fun e => by
+      subst e
+      cases hu
     obtain ⟨m, hmT, hum, hor⟩ := shape_units hshape u hu
     have hpar := (hP.definitions _ D hD).parameters x p hp
     by_cases hone : ∃ π ds, m.origin = .one π ds

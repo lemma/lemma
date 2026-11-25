@@ -42,19 +42,20 @@ theorem givenOut_unitless {g : Given} (h : givenUnits g = []) {x y : Reader}
     rw [givenUnits_list, List.flatMap_eq_nil_iff] at h
     rw [List.map_congr_left fun i hi => hitem i (h i hi)]
   | Rows ns => rfl
+  | Invalid n => rfl
 
 /-- What the rules say of a place of a request value that reads nothing. -/
 theorem AtParameter.given
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
     (ht : node.term = .Given x) {v : Option Given} (hv : Specification.provided request frame x = v)
-    (hm : v ≠ none → measureOf parameter.declared = none) {a : Reading} (ha : match v with
+    (hm : v ≠ none → (∀ n, v ≠ some (.Invalid n)) → measureOf parameter.declared = none) {a : Out} (ha : match v with
       | some (.Rows _) => False
-      | some g => a = constant (givenOut ⟨0#usize, none, fun _ => 0, offsetOf request.instant⟩ g)
+      | some (.Invalid _) => a = .waits {(⟨place.frame, parameter.term⟩, .Shape)}
+      | some g => a = givenOut ⟨0#usize, none, fun _ => 0, offsetOf request.instant⟩ g
       | none =>
         if parameter.declared.list = none then
-          a = ⟨.veto (.missing {⟨place.frame, parameter.term⟩}), {⟨place.frame, parameter.term⟩},
-            {⟨place.frame, parameter.term⟩}⟩
-        else a = settledValue (.list [])) (α : Analyses) :
+          a = .waits {(⟨place.frame, parameter.term⟩, .Missing)}
+        else a = .value (.list [])) (α : Analyses) :
     Rule plan.program request t.frames.val α place a [] node.term := by
   rw [ht]
   refine ⟨frame, definition, parameter, h.at_.frameAt, h.definitionAt, h.declared, ?_⟩
@@ -62,18 +63,19 @@ theorem AtParameter.given
   cases v with
   | none => exact ⟨rfl, ha⟩
   | some g =>
-    rw [hm (by simp)]
     cases g with
-    | Item i => exact ⟨ha, rfl⟩
-    | List is => exact ⟨ha, rfl⟩
+    | Item i => rw [hm (by simp) (by simp)]; exact ⟨ha, rfl⟩
+    | List is => rw [hm (by simp) (by simp)]; exact ⟨ha, rfl⟩
     | Rows rows => exact ha.elim
+    | Invalid n => exact ⟨rfl, ha⟩
 
 /-- What the rules say of a place of a request value of measures. -/
 theorem AtParameter.givenMeasure
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
     (ht : node.term = .Given x) {g : Given} (hv : Specification.provided request frame x = some g)
-    (hr : ∀ ns, g ≠ .Rows ns) {m : MeasureType} (hm : measureOf parameter.declared = some m)
-    {α : Analyses} {a : Reading} {reads : List (Place × Bool)}
+    (hr : ∀ ns, g ≠ .Rows ns) (hi : ∀ n, g ≠ .Invalid n) {m : MeasureType}
+    (hm : measureOf parameter.declared = some m)
+    {α : Analyses} {a : Out} {reads : List Place}
     (hg : GivenMeasure plan.program t.frames.val α place (offsetOf request.instant) m.family
       parameter.owner g a reads) :
     Rule plan.program request t.frames.val α place a reads node.term := by
@@ -84,6 +86,12 @@ theorem AtParameter.givenMeasure
   | Item i => exact hg
   | List is => exact hg
   | Rows ns => exact absurd rfl (hr ns)
+  | Invalid n => exact absurd rfl (hi n)
+
+/-- A value of a shape is not invalid. -/
+theorem shape_valid {p : Program} {g : Given} {T : Ty} (h : Shape p g T) : ∀ n, g ≠ .Invalid n := by
+  rintro n rfl
+  cases h
 
 /-- The owner of a request value is the path of the origin of the type. -/
 theorem AtParameter.origin
@@ -150,7 +158,7 @@ theorem given_state (ht : node.term = .Given x)
     obtain ⟨each, ts, ks, he, -⟩ := hst
     simp [ht] at he
 
-/-- 7.8: a parameter without a request value is missing, or is the empty list. -/
+/-- 7.8: a parameter without a request value waits for its key, or is the empty list. -/
 theorem absent_spec
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
     (ht : node.term = .Given x) (hv : Specification.provided request frame x = none) :
@@ -160,22 +168,37 @@ theorem absent_spec
   cases hl : parameter.declared.list with
   | none =>
     simp only [core.option.Option.is_some, Option.isSome_none, Bool.false_eq_true, ite_false]
-    have hu := unprovided_spec (placesOf plan.program t.frames.val) ⟨place.frame, parameter.term⟩
-      (mem_placesOf h.parameterValid)
-    step with hu as ⟨a, ha, haw, w, hao⟩
-    refine alone_spec haw (by rw [hao]; exact OutcomeIs.veto) (h.given ht hv (by simp) ?_)
+    simp only [evaluation.parameters.key_of, Std.bind_ok]
+    have hu := waits_spec (needsOf plan.program t.frames.val) ⟨place.frame, parameter.term⟩ .Missing
+      (needsOf_missing h.parameterValid)
+    step with hu as ⟨a, ha, haw, ns, hao⟩
+    refine alone_spec haw (by rw [hao]; exact OutcomeIs.waits) (h.given ht hv (by simp) ?_)
     simp only [hl, ite_true]
     exact ha
   | some n =>
-    simp only [core.option.Option.is_some, Option.isSome_some, ite_true]
+    simp only [core.option.Option.is_some, Option.isSome_some, ite_true, Std.bind_ok]
     refine literal_spec _ (ValueIs.subtype (.list ?_ ?_ ?_) h.fits) (h.given ht hv (by simp) ?_)
     · simp [hl]
     · simp
     · simp
     · simp [hl, val]
 
-theorem analysis_constant (o : Out) : Specification.analysis o ∅ ∅ = constant o := by
-  cases o <;> rfl
+/-- 7.8: a request value that has not the shape of its parameter. -/
+theorem invalid_spec
+    (h : AtParameter plan request owners pending t place frame node d x definition parameter)
+    (ht : node.term = .Given x) {n : Usize}
+    (hv : Specification.provided request frame x = some (.Invalid n)) :
+    (do let p ← evaluation.parameters.key_of parameter place.frame
+        let a ← evaluation.outcomes.waits p .Shape
+        evaluation.steps.alone a) ⦃ r => StepOk plan request t place node state r ⦄ := by
+  simp only [evaluation.parameters.key_of, Std.bind_ok]
+  have hu := waits_spec (needsOf plan.program t.frames.val) ⟨place.frame, parameter.term⟩ .Shape
+    (needsOf_shape h.parameterValid)
+  step with hu as ⟨a, ha, haw, ns, hao⟩
+  refine alone_spec haw (by rw [hao]; exact OutcomeIs.waits) (h.given ht hv ?_ ?_)
+  · intro _ hi
+    exact absurd rfl (hi n)
+  · exact ha
 
 /-- 7.8: a request value that reads no place. -/
 theorem read_value_spec
@@ -188,8 +211,8 @@ theorem read_value_spec
       m.family = sized.family ∧ OwnerIs plan.program t.frames.val m sized.owner)
     (hu : ∀ u ∈ givenUnits said.value, IsLiteralUnit plan.program sized.family u)
     (hrule : (∀ ns, said.value ≠ .Rows ns) → ∀ α,
-      Rule plan.program request t.frames.val α place (constant (givenOut ⟨sized.family, sized.owner,
-        scaleOf plan.program sized.family [] [], said.offset⟩ said.value)) [] node.term) :
+      Rule plan.program request t.frames.val α place (givenOut ⟨sized.family, sized.owner,
+        scaleOf plan.program sized.family [] [], said.offset⟩ said.value) [] node.term) :
     evaluation.parameters.read_value said (alloc.vec.Vec.deref plan.program.families) sized
       ⦃ r => StepOk plan request t place node state r ⦄ := by
   unfold evaluation.parameters.read_value
@@ -198,32 +221,26 @@ theorem read_value_spec
         let u ← evaluation.steps.no_units (alloc.vec.Vec.deref plan.program.families) sized.family
         let s ← lift (Array.to_slice (Std.Array.empty Value))
         let o ← evaluation.steps.read_said said u s sized
-        let a ← evaluation.analyses.analysis o (alloc.vec.Vec.new Place) (alloc.vec.Vec.new Place)
-        evaluation.steps.alone a) ⦃ r => StepOk plan request t place node state r ⦄ := by
+        evaluation.steps.alone o) ⦃ r => StepOk plan request t place node state r ⦄ := by
     intro hrows
     simp only [evaluation.steps.no_units, evaluation.steps.read_said, evaluation.steps.scales, lift, Std.bind_ok]
     have hok := no_scales h.at_.setting sized.family
       (units := Array.to_slice (Std.Array.empty Usize))
       (values := Array.to_slice (Std.Array.empty Value)) (empty_slice _) (empty_slice _)
-    have hg := given_value_spec (placesOf plan.program t.frames.val)
+    have hg := given_value_spec (needsOf plan.program t.frames.val)
       (key := keyAt plan.program t.frames.val place) (r := ⟨sized, said.offset⟩)
       (frames := t.frames.val) ⟨hok, hoff,
         fun m hb => (hm m (by rw [← baseMeasure_base]; exact hb)).1,
         fun m hb => (hm m (by rw [← baseMeasure_base]; exact hb)).2,
         fun u hmu => scaleRead_literal (hu u hmu) _⟩ hs hrows
     step with hg as ⟨o, how, hot, hoe⟩
-    have hana := analysis_spec _ o (alloc.vec.Vec.new Place) (alloc.vec.Vec.new Place) how
-      (by simpa using Bounded.nil _) (by simpa using Bounded.nil _)
-    step with hana as ⟨a, ha, haw, hao⟩
-    rw [keys_nil, analysis_constant, hoe] at ha
-    refine alone_spec haw ?_ fun α => ?_
-    · rw [hao]
-      exact OutcomeIs.subtype hot h.fits
-    · rw [ha]
-      exact hrule hrows α
+    refine alone_spec how (OutcomeIs.subtype hot h.fits) fun α => ?_
+    rw [hoe]
+    exact hrule hrows α
   cases hg : said.value with
   | Item i => exact hread (by simp [hg])
   | List is => exact hread (by simp [hg])
+  | Invalid n => exact absurd hg (shape_valid hs n)
   | Rows ns =>
     simp only [spec_ok]
     rw [hg] at hs hv
@@ -266,12 +283,13 @@ theorem read_plain_spec
       ⦃ r => StepOk plan request t place node state r ⦄ := by
   have hunits := shape_unitless hs hm
   refine read_value_spec h ht hv hs hoff _ (by simp [hm]) (by simp [hunits]) fun hrows α => ?_
-  refine h.given ht hv (fun _ => hm) ?_ α
+  refine h.given ht hv (fun _ _ => hm) ?_ α
   obtain ⟨g, offset⟩ := said
   cases g with
   | Rows ns => exact absurd rfl (hrows ns)
-  | Item i => exact congrArg constant (givenOut_unitless hunits hof)
-  | List is => exact congrArg constant (givenOut_unitless hunits hof)
+  | Invalid n => exact absurd rfl (shape_valid hs n)
+  | Item i => exact givenOut_unitless hunits hof
+  | List is => exact givenOut_unitless hunits hof
 
 /-- 7.8: a request value of measures in literal units. -/
 theorem read_measures_spec
@@ -295,7 +313,7 @@ theorem read_measures_spec
     · rw [hp] at horigin
       simp at horigin
     · exact hl
-  · refine h.givenMeasure ht hv hrows hm ?_
+  · refine h.givenMeasure ht hv hrows (shape_valid hs) hm ?_
     rw [ho, hof]
     exact ⟨rfl, rfl⟩
 
@@ -346,17 +364,17 @@ theorem read_sized_spec
   subst hy'
   obtain ⟨hnone, hsome⟩ := owner_head hen
     (h.at_.ok.typed y' hmem en (by rw [hyp]; exact hen)) hspell
-  have hα : ∀ α, Agree t.entries.val α → α ⟨place.frame, e⟩ = reading y'.analysis :=
+  have hα : ∀ α, Agree t.entries.val α → α ⟨place.frame, e⟩ = out y'.outcome :=
     fun α hag => by rw [← hyp]; exact hag y' hmem
-  have hio := instance_of_spec y'.analysis
+  have hio := instance_of_spec y'.outcome
   step with hio as ⟨oi, hoi⟩
-  cases hii : instanceOf (reading y'.analysis) with
+  cases hii : instanceOf (out y'.outcome) with
   | none =>
     rw [hii] at hoi
     subst hoi
     simp only
     refine copied_head_spec h.at_ hy (hnone hii) fun α hag => ?_
-    refine h.givenMeasure ht hv (shape_measure hs hm) hm ?_
+    refine h.givenMeasure ht hv (shape_measure hs hm) (shape_valid hs) hm ?_
     simp only [GivenMeasure, ho, hα α hag, hii, hyp]
     trivial
   | some w =>
@@ -438,7 +456,7 @@ theorem read_sized_spec
       simp only [evaluation.steps.strict_value, evaluation.steps.read_said, evaluation.steps.scales, Std.bind_ok]
       have hscales := scales_read h.at_.setting h.at_.ok hinst hscope hdeclared
         (values := vs) (by rw [deref_val, hunits]; exact hvs)
-      have hg := given_value_spec (placesOf plan.program t.frames.val)
+      have hg := given_value_spec (needsOf plan.program t.frames.val)
         (key := keyAt plan.program t.frames.val place) (r := ⟨⟨m.family, some w⟩, said.offset⟩)
         (frames := t.frames.val) ⟨hscales, hoff, fun m' hb => ?_, fun m' hb => ?_, fun u hu => ?_⟩
         hs (shape_measure hs hm)
@@ -455,7 +473,7 @@ theorem read_sized_spec
       · simp only [deref_val, hunits]
         exact scaleRead_dynamic hu (hexists u hu)
     · intro α hag a reads har
-      refine h.givenMeasure ht hv (shape_measure hs hm) hm ?_
+      refine h.givenMeasure ht hv (shape_measure hs hm) (shape_valid hs) hm ?_
       simp only [GivenMeasure, ho, hα α hag, hii]
       refine ⟨d'', howned, ?_⟩
       rw [har, hyp, hof]
@@ -496,17 +514,19 @@ theorem read_measure_spec
       obtain rfl := Option.some.inj (r2.symm.trans (definitionAt_extend more h.definitionAt))
       obtain rfl := Option.some.inj (r3.symm.trans h.declared)
       rw [hv] at hr
-      generalize said.value = g at hr hrows
+      have hinvalid := shape_valid hs
+      generalize said.value = g at hr hrows hinvalid
       cases g with
       | Rows rows => exact absurd rfl (hrows rows)
+      | Invalid n => exact absurd rfl (hinvalid n)
       | _ =>
         simp only [hm, GivenMeasure, hown] at hr
         split at hr
         · obtain ⟨-, rfl⟩ := hr
-          exact ⟨true, List.mem_cons_self⟩
+          exact List.mem_cons_self
         · obtain ⟨d', -, hr⟩ := hr
           simp only [headed, scaled, Prod.mk.injEq] at hr
-          exact ⟨true, by rw [hr.2]; exact List.mem_cons_self⟩
+          rw [hr.2]; exact List.mem_cons_self
     | some u =>
       obtain ⟨y, hy, hyp⟩ := ho
       exact read_sized_spec h ht hv hs hoff hof hm hown hst hy hyp
@@ -548,18 +568,25 @@ theorem given_spec (h : At plan request owners pending t place frame node scope)
       simp only
       have hro := request_offset_spec h.setting
       step with hro as ⟨offset, hof, hoff⟩
-      unfold evaluation.parameters.read_given
-      have hbm := base_measure_spec q.declared
-      step with hbm as ⟨om, hom⟩
-      cases om with
-      | none =>
-        simp only [evaluation.parameters.unsized_value, Std.bind_ok]
-        exact read_plain_spec hp ht (said := ⟨g, offset⟩) hprov (hshape g ho') hoff hof hom.symm
-      | some m =>
-        simp only
-        step as ⟨pl, hpl⟩
-        subst hpl
-        exact read_measure_spec hp ht (said := ⟨g, offset⟩) hprov (hshape g ho') hoff hof hom.symm
-          hst
+      unfold evaluation.parameters.read_marked
+      rcases hshape g ho' with ⟨n, rfl⟩ | hshape
+      · exact invalid_spec hp ht hprov
+      have key : evaluation.parameters.read_given plan t q place.frame ⟨g, offset⟩ state ⦃ r =>
+          StepOk plan request t place node state r ⦄ := by
+        unfold evaluation.parameters.read_given
+        have hbm := base_measure_spec q.declared
+        step with hbm as ⟨om, hom⟩
+        cases om with
+        | none =>
+          simp only [evaluation.parameters.unsized_value, Std.bind_ok]
+          exact read_plain_spec hp ht (said := ⟨g, offset⟩) hprov hshape hoff hof hom.symm
+        | some m =>
+          simp only
+          step as ⟨pl, hpl⟩
+          subst hpl
+          exact read_measure_spec hp ht (said := ⟨g, offset⟩) hprov hshape hoff hof hom.symm hst
+      cases g with
+      | Invalid n => exact absurd rfl (shape_valid hshape n)
+      | _ => exact key
 
 end Lemma.Proofs

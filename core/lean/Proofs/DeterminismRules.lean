@@ -3,7 +3,7 @@ import Proofs.DeterminismFrames
 import Proofs.Stability
 
 /-! Determinism of the rules of the terms (`CORE.md` 12, theorem 3): at the same place in two
-answers for one request, a rule gives the same analysis and the same reads, when what it reads is
+answers for one request, a rule gives the same outcome and the same reads, when what it reads is
 the same. -/
 
 open Aeneas Aeneas.Std Result
@@ -22,42 +22,43 @@ theorem raw_agree {F F' : List Frame} {α α' : Analyses} {place place' : Place}
     (ho : SameOrigin F F' f.origin f'.origin) (hpart : f.part = f'.part)
     (hk : Shared F F' α α' (raw p request α f parameter place x).reads
       (raw p request α' f' parameter place' x).reads) :
-    SameRule F F' ((raw p request α f parameter place x).reading,
+    SameRule F F' ((raw p request α f parameter place x).outcome,
         (raw p request α f parameter place x).reads)
-      ((raw p request α' f' parameter place' x).reading,
+      ((raw p request α' f' parameter place' x).outcome,
         (raw p request α' f' parameter place' x).reads) ∧
     (raw p request α f parameter place x).provided =
       (raw p request α' f' parameter place' x).provided := by
   have harg := argument_same p x ho hs.2
   have hprov : provided request f x = provided request f' x := by
-    rw [provided_eq, provided_eq, hpart]
+    unfold provided
+    rw [hpart]
   unfold Specification.raw at hk ⊢
   rw [← hprov] at hk ⊢
   generalize argumentPlace p f place.frame x = ap at harg hk ⊢
   generalize argumentPlace p f' place'.frame x = ap' at harg hk ⊢
   cases harg with
-  | some harg => exact ⟨⟨hk.head harg, .cons ⟨harg, rfl⟩ .nil⟩, rfl⟩
+  | some harg => exact ⟨⟨hk.head harg, .cons harg .nil⟩, rfl⟩
   | none =>
     simp only at hk ⊢
     cases hg : provided request f x with
     | some g =>
       simp only [hg] at hk ⊢
-      exact ⟨⟨hk.head ⟨rfl, hs.2⟩, .cons ⟨⟨rfl, hs.2⟩, rfl⟩ .nil⟩, trivial⟩
+      exact ⟨⟨hk.head ⟨rfl, hs.2⟩, .cons ⟨rfl, hs.2⟩ .nil⟩, trivial⟩
     | none =>
       simp only [hg] at hk ⊢
       cases hdef : parameter.default with
       | none =>
         simp only [hdef] at hk ⊢
-        exact ⟨⟨hk.head ⟨rfl, hs.2⟩, .cons ⟨⟨rfl, hs.2⟩, rfl⟩ .nil⟩, trivial⟩
+        exact ⟨⟨hk.head ⟨rfl, hs.2⟩, .cons ⟨rfl, hs.2⟩ .nil⟩, trivial⟩
       | some t =>
         simp only [hdef] at hk ⊢
-        exact ⟨⟨hk.head ⟨rfl, hs.2⟩, .cons ⟨⟨rfl, hs.2⟩, rfl⟩ .nil⟩, trivial⟩
+        exact ⟨⟨hk.head ⟨rfl, hs.2⟩, .cons ⟨rfl, hs.2⟩ .nil⟩, trivial⟩
 
 /-- The place of the request value of a parameter. -/
 theorem given_agree {F F' : List Frame} {α α' : Analyses} {place place' : Place}
     (hs : SamePlace F F' place place') {f f' : Frame} (hf : F[place.frame.val]? = some f)
     (hf' : F'[place'.frame.val]? = some f') (hpart : f.part = f'.part) {x : Usize}
-    {a a' : Reading} {reads reads' : List (Place × Bool)}
+    {a a' : Out} {reads reads' : List Place}
     (hr : GivenRule p request F α place x a reads)
     (hr' : GivenRule p request F' α' place' x a' reads')
     (hk : Shared F F' α α' reads reads') : SameRule F F' (a, reads) (a', reads') := by
@@ -69,7 +70,8 @@ theorem given_agree {F F' : List Frame} {α α' : Analyses} {place place' : Plac
   obtain rfl := Option.some.inj hd'
   obtain rfl := Option.some.inj (hpx'.symm.trans hpx)
   have hprov : provided request g₀' x = provided request g₀ x := by
-    rw [provided_eq, provided_eq, hpart]
+    unfold provided
+    rw [hpart]
   rw [hprov] at hr'
   cases hg : provided request g₀ x with
   | none =>
@@ -79,25 +81,23 @@ theorem given_agree {F F' : List Frame} {α α' : Analyses} {place place' : Plac
     by_cases hl : parameter'.declared.list = none
     · rw [ite_eq_left hl] at hr hr'
       subst hr hr'
-      have hkey : SameKeys F F' {(⟨place.frame, parameter'.term⟩ : Place)}
-          {(⟨place'.frame, parameter'.term⟩ : Place)} := keys_singleton ⟨rfl, hs.2⟩
-      exact ⟨⟨.veto (.missing hkey), hkey, hkey⟩, .nil⟩
+      exact ⟨.waits (sameNeeds_singleton _ ⟨rfl, hs.2⟩), .nil⟩
     · rw [ite_eq_right hl] at hr hr'
       subst hr hr'
-      exact ⟨settledValue_agree (.list .nil), .nil⟩
+      exact ⟨.value (.list .nil), .nil⟩
   | some g =>
     rw [hg] at hr hr'
     have plain : ∀ {g : Given},
         (match measureOf parameter'.declared with
           | some m => GivenMeasure p F α place (offsetOf request.instant) m.family
               parameter'.owner g a reads
-          | none => a = constant (givenOut ⟨0#usize, none, fun _ => 0,
-              offsetOf request.instant⟩ g) ∧ reads = []) →
+          | none => a = givenOut ⟨0#usize, none, fun _ => 0,
+              offsetOf request.instant⟩ g ∧ reads = []) →
         (match measureOf parameter'.declared with
           | some m => GivenMeasure p F' α' place' (offsetOf request.instant) m.family
               parameter'.owner g a' reads'
-          | none => a' = constant (givenOut ⟨0#usize, none, fun _ => 0,
-              offsetOf request.instant⟩ g) ∧ reads' = []) →
+          | none => a' = givenOut ⟨0#usize, none, fun _ => 0,
+              offsetOf request.instant⟩ g ∧ reads' = []) →
         SameRule F F' (a, reads) (a', reads') := by
       intro g hr hr'
       cases hm : measureOf parameter'.declared with
@@ -108,21 +108,25 @@ theorem given_agree {F F' : List Frame} {α α' : Analyses} {place place' : Plac
         rw [hm] at hr hr'
         obtain ⟨rfl, rfl⟩ := hr
         obtain ⟨rfl, rfl⟩ := hr'
-        exact ⟨constant_agree (givenOut_same (reader_same .none) _), .nil⟩
+        exact ⟨givenOut_same (reader_same .none) _, .nil⟩
     cases g with
     | Item => exact plain hr hr'
     | List => exact plain hr hr'
+    | Invalid n =>
+      obtain ⟨rfl, rfl⟩ := hr
+      obtain ⟨rfl, rfl⟩ := hr'
+      exact ⟨.waits (sameNeeds_singleton _ ⟨rfl, hs.2⟩), .nil⟩
     | Rows ns =>
       obtain ⟨rfl, d₁, is, hd₁, hare, rfl⟩ := hr
       obtain ⟨rfl, d₂, is', hd₂, hare', rfl⟩ := hr'
       obtain rfl := Option.some.inj (hd₁.symm.trans hd₂)
-      exact ⟨settledValue_agree (.list (same_rows hare hare' hs rfl ns.property)), .nil⟩
+      exact ⟨.value (.list (same_rows hare hare' hs rfl ns.property)), .nil⟩
 
 /-- The place of a parameter. -/
 theorem parameter_agree {F F' : List Frame} {α α' : Analyses} {place place' : Place}
     (hs : SamePlace F F' place place') {f f' : Frame} (hf : F[place.frame.val]? = some f)
     (hf' : F'[place'.frame.val]? = some f') (hpart : f.part = f'.part) {x : Usize}
-    {a a' : Reading} {reads reads' : List (Place × Bool)}
+    {a a' : Out} {reads reads' : List Place}
     (hr : ParameterRule p request F α place x a reads)
     (hr' : ParameterRule p request F' α' place' x a' reads')
     (hk : Shared F F' α α' reads reads') : SameRule F F' (a, reads) (a', reads') := by
@@ -152,7 +156,7 @@ theorem rule_agree (hp : Premises p)
     (hn : p.terms.val[place.term.val]? = some node)
     (hf : A.frames.val[place.frame.val]? = some f)
     (hf' : A'.frames.val[place'.frame.val]? = some f') (hscope : f.scope = node.scope)
-    {a a' : Reading} {reads reads' : List (Place × Bool)}
+    {a a' : Out} {reads reads' : List Place}
     (hr : Rule p request A.frames.val (analysisAt A.entries.val) place a reads node.term)
     (hr' : Rule p request A'.frames.val (analysisAt A'.entries.val) place' a' reads' node.term)
     (hk : Shared A.frames.val A'.frames.val (analysisAt A.entries.val) (analysisAt A'.entries.val)
@@ -171,42 +175,42 @@ theorem rule_agree (hp : Premises p)
     rw [ht] at hr hr'
     obtain ⟨rfl, rfl⟩ := hr
     obtain ⟨rfl, rfl⟩ := hr'
-    exact ⟨settledValue_agree .boolean, .nil⟩
+    exact ⟨.value .boolean, .nil⟩
   | Number r =>
     rw [ht] at hr hr'
     obtain ⟨rfl, rfl⟩ := hr
     obtain ⟨rfl, rfl⟩ := hr'
-    exact ⟨settledValue_agree .number, .nil⟩
+    exact ⟨.value .number, .nil⟩
   | Ratio r =>
     rw [ht] at hr hr'
     obtain ⟨rfl, rfl⟩ := hr
     obtain ⟨rfl, rfl⟩ := hr'
-    exact ⟨settledValue_agree .ratio, .nil⟩
+    exact ⟨.value .ratio, .nil⟩
   | Text t =>
     rw [ht] at hr hr'
     obtain ⟨rfl, rfl⟩ := hr
     obtain ⟨rfl, rfl⟩ := hr'
-    exact ⟨settledValue_agree .text, .nil⟩
+    exact ⟨.value .text, .nil⟩
   | Date d =>
     rw [ht] at hr hr'
     obtain ⟨rfl, rfl⟩ := hr
     obtain ⟨rfl, rfl⟩ := hr'
-    exact ⟨settledValue_agree .date, .nil⟩
+    exact ⟨.value .date, .nil⟩
   | Time t =>
     rw [ht] at hr hr'
     obtain ⟨rfl, rfl⟩ := hr
     obtain ⟨rfl, rfl⟩ := hr'
-    exact ⟨settledValue_agree .time, .nil⟩
+    exact ⟨.value .time, .nil⟩
   | Instant =>
     rw [ht] at hr hr'
     obtain ⟨rfl, rfl⟩ := hr
     obtain ⟨rfl, rfl⟩ := hr'
-    exact ⟨settledValue_agree .date, .nil⟩
-  | Veto k m =>
+    exact ⟨.value .date, .nil⟩
+  | Veto m =>
     rw [ht] at hr hr'
     obtain ⟨rfl, rfl⟩ := hr
     obtain ⟨rfl, rfl⟩ := hr'
-    exact ⟨veto_agree k m, .nil⟩
+    exact ⟨.veto, .nil⟩
   | Parameter x =>
     rw [ht] at hr hr'
     exact parameter_agree hs hf hf' hh.part hr hr' hk
@@ -270,7 +274,7 @@ theorem rule_agree (hp : Premises p)
     rw [ht] at hr hr'
     obtain ⟨_, i, -, rfl, rfl, hw⟩ := hr
     obtain ⟨_, i', -, rfl, rfl, hw'⟩ := hr'
-    exact ⟨settledValue_agree (same_application hw hw' hs), .nil⟩
+    exact ⟨.value (same_application hw hw' hs), .nil⟩
   | Primitive op es =>
     rw [ht] at hr hr'
     obtain ⟨rfl, rfl⟩ := hr
@@ -293,14 +297,14 @@ theorem rule_agree (hp : Premises p)
     rw [ht] at hr hr'
     obtain ⟨rfl, rfl⟩ := hr
     obtain ⟨rfl, rfl⟩ := hr'
-    exact ⟨probe_agree (hk.head ⟨rfl, hi⟩), .cons ⟨⟨rfl, hi⟩, rfl⟩ .nil⟩
+    exact ⟨probe_agree (hk.head ⟨rfl, hi⟩), .cons ⟨rfl, hi⟩ .nil⟩
   | List es =>
     rw [ht] at hr hr'
     obtain ⟨rfl, rfl⟩ := hr
     obtain ⟨rfl, rfl⟩ := hr'
     have := places_same (samePlaces hi es.val)
     rw [List.map_map, List.map_map] at this
-    exact ⟨settledValue_agree this, .nil⟩
+    exact ⟨.value this, .nil⟩
   | Each each =>
     rw [ht] at hr hr'
     refine each_agree hi hr hr' (fun es es' ks ks' hlist he hks hks' => ?_) hk
@@ -318,7 +322,7 @@ theorem rule_agree (hp : Premises p)
     obtain ⟨g', hg', rfl, rfl⟩ := hr'
     obtain rfl := Option.some.inj (hg.symm.trans hf)
     obtain rfl := Option.some.inj (hg'.symm.trans hf')
-    exact ⟨settledValue_agree (.instance' (hin d (by rw [hscope']; exact hd))), .nil⟩
+    exact ⟨.value (.instance' (hin d (by rw [hscope']; exact hd))), .nil⟩
   | Quantity q =>
     rw [ht] at hr hr'
     exact quantity_agree hi hr hr' hk

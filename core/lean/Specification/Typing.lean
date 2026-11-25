@@ -167,7 +167,7 @@ inductive BoundIs (p : Program) (frames : List Frame) (key : Key) : Bound → Ty
   | place {pl T} : T.list = none → PlaceIs p frames key pl T.base →
       BoundIs p frames key (.Place pl) T
 
-/-- An outcome of a type: a value of the type, or any veto. -/
+/-- An outcome of a type: a value of the type, any veto, or waiting for any keys. -/
 def OutcomeIs (p : Program) (frames : List Frame) (key : Key) (o : Outcome) (T : Ty) : Prop :=
   ∀ v, o = .Value v → ValueIs p frames key v T
 

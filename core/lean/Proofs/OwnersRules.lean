@@ -41,8 +41,8 @@ def PlaceOwned (p : Program) (answer : Answer) (pl : Place) (v : Val) : Prop :=
     originOf node.ty.base = some (.By path) → AllOwned p answer pl.frame path v
 
 /-- The values of the places that are read are. -/
-def ReadsOwned (p : Program) (answer : Answer) (α : Analyses) (reads : List (Place × Bool)) : Prop :=
-  ∀ x ∈ reads, ∀ v, (α x.1).outcome = .value v → PlaceOwned p answer x.1 v
+def ReadsOwned (p : Program) (answer : Answer) (α : Analyses) (reads : List Place) : Prop :=
+  ∀ x ∈ reads, ∀ v, α x = .value v → PlaceOwned p answer x v
 
 section
 
@@ -149,8 +149,8 @@ theorem origin_root {scope : Usize} {T : Ty} (h : WellFormedType p scope T)
   · simp at ho
 
 /-- A place that is read with a term whose type fits. -/
-theorem ReadsOwned.pass {reads : List (Place × Bool)} (h : ReadsOwned p answer α reads) {pl : Place}
-    {b : Bool} (hr : (pl, b) ∈ reads) (hv : (α pl).outcome = .value v) {T : Base} {node : Node}
+theorem ReadsOwned.pass {reads : List Place} (h : ReadsOwned p answer α reads) {pl : Place}
+    (hr : pl ∈ reads) (hv : α pl = .value v) {T : Base} {node : Node}
     (hn : p.terms.val[pl.term.val]? = some node) (hf : BaseFits node.ty.base T)
     (ho : originOf T = some (.By path)) :
     ∃ path', PathFits path' path ∧ AllOwned p answer pl.frame path' v := by
@@ -158,8 +158,8 @@ theorem ReadsOwned.pass {reads : List (Place × Bool)} (h : ReadsOwned p answer 
   exact ⟨path', hfits, h _ hr v hv node path' hn hp'⟩
 
 /-- The same, in the frame itself. -/
-theorem ReadsOwned.same {reads : List (Place × Bool)} (h : ReadsOwned p answer α reads) {e : Usize}
-    {b : Bool} (hr : ((⟨φ, e⟩ : Place), b) ∈ reads) (hv : (α ⟨φ, e⟩).outcome = .value v)
+theorem ReadsOwned.same {reads : List Place} (h : ReadsOwned p answer α reads) {e : Usize}
+    (hr : (⟨φ, e⟩ : Place) ∈ reads) (hv : α ⟨φ, e⟩ = .value v)
     {T : Base} {node : Node} (hn : p.terms.val[e.val]? = some node) (hf : BaseFits node.ty.base T)
     (ho : originOf T = some (.By path)) : AllOwned p answer φ path v := by
   obtain ⟨path', hfits, hown⟩ := h.pass hr hv hn hf ho
@@ -169,13 +169,14 @@ theorem ReadsOwned.same {reads : List (Place × Bool)} (h : ReadsOwned p answer 
 
 /-- The value of a place has the type of its term. -/
 theorem AnswerOf.value_typed (h : AnswerOf p limits request answer) {pl : Place}
-    (hv : (analysisAt answer.entries.val pl).outcome = .value v) {node : Node}
+    (hv : analysisAt answer.entries.val pl = .value v) {node : Node}
     (hn : p.terms.val[pl.term.val]? = some node) :
     ∃ key w, val w = v ∧ ValueIs p answer.frames.val key w node.ty := by
   obtain ⟨e, he, rfl, hve⟩ := analysisAt_value hv
   have ht := h.typed he node hn
-  cases ho : e.analysis.outcome with
+  cases ho : e.outcome with
   | Veto r => rw [ho] at hve; simp [out] at hve
+  | Waits ns => rw [ho] at hve; simp [out] at hve
   | Value w =>
     rw [ho] at hve
     simp only [out, Out.value.injEq] at hve
@@ -252,9 +253,9 @@ theorem field_label (hp : Premises p) {d : Usize} {definition : Definition}
 theorem read_owned (hp : Premises p) {place : Place} {f : Frame} {scope : Scope}
     {node : Node} {l : Usize} (hf : answer.frames.val[place.frame.val]? = some f)
     (hok : FrameOk p answer.frames.val place.frame.val f scope) (hs : f.scope = node.scope)
-    (ht : node.term = .Read l) (hty : Typed p node) {a : Reading} {reads : List (Place × Bool)}
+    (ht : node.term = .Read l) (hty : Typed p node) {a : Out} {reads : List Place}
     (hr : Rule p request answer.frames.val α place a reads node.term)
-    (hreads : ReadsOwned p answer α reads) (hv : a.outcome = .value v)
+    (hreads : ReadsOwned p answer α reads) (hv : a = .value v)
     (ho : originOf node.ty.base = some (.By path)) : AllOwned p answer place.frame path v := by
   rw [ht] at hr
   simp only [Typed, ht] at hty
@@ -283,17 +284,17 @@ theorem read_owned (hp : Premises p) {place : Place} {f : Frame} {scope : Scope}
 theorem project_owned (h : AnswerOf p limits request answer)
     (hp : Premises p) {place : Place} {node : Node} {e label : Usize}
     {ds : alloc.vec.Vec Usize} (ht : node.term = .Project e label ds) (hty : Typed p node)
-    {a : Reading} {reads : List (Place × Bool)}
+    {a : Out} {reads : List Place}
     (hr : Rule p request answer.frames.val (analysisAt answer.entries.val) place a reads node.term)
     (hreads : ReadsOwned p answer (analysisAt answer.entries.val) reads)
-    (hv : a.outcome = .value v) (ho : originOf node.ty.base = some (.By path)) :
+    (hv : a = .value v) (ho : originOf node.ty.base = some (.By path)) :
     AllOwned p answer place.frame path v := by
   rw [ht] at hr
   simp only [Typed, ht] at hty
   obtain ⟨⟨operand, hon, hol, hob⟩, hlift⟩ := hty
   simp only [Rule, ProjectRule] at hr
   have hinst : ∀ {i : Usize}, instanceOf (analysisAt answer.entries.val ⟨place.frame, e⟩) = some i →
-      (analysisAt answer.entries.val ⟨place.frame, e⟩).outcome = .value (.instance i) := by
+      analysisAt answer.entries.val ⟨place.frame, e⟩ = .value (.instance i) := by
     intro i hi
     unfold instanceOf at hi
     split at hi
@@ -352,7 +353,7 @@ theorem project_owned (h : AnswerOf p limits request answer)
       unfold fieldOf at hx
       exact List.mem_of_find?_eq_some hx
     obtain ⟨⟨n, hn, hfit⟩, -⟩ := field_typed hp h3 hxm
-    rw [ha, Explanation.dependent_outcome] at hv
+    rw [ha] at hv
     subst hre
     have lifted : ∀ (m m' : MeasureType), originOf x.2.1.base = some m.owned →
         LiftOwned p e definition m.owned m'.owned → m'.owned = .By path →

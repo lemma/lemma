@@ -113,7 +113,7 @@ theorem shift_duration_means {d : math.calendar.Date} {q : ℚ} :
       rw [dateOut_some hm fun e he => shiftedBy_unique he hm]
       exact .value (.date hsv)
     · rw [dateOut_none]
-      · exact .computation .dateOutOfRange
+      · exact .veto .dateOutOfRange
       · intro s hs
         apply hv
         have hi := hs.instant
@@ -130,7 +130,7 @@ theorem shift_duration_means {d : math.calendar.Date} {q : ℚ} :
             omega
         rw [e]
         exact (valid_means s).mpr hs.valid
-  · exact .computation .notMicroseconds
+  · exact .veto .notMicroseconds
 
 /-! ## Days of the calendar -/
 
@@ -241,9 +241,9 @@ theorem shift_calendar_means {d : math.calendar.Date} (hd : Calendar.ValidDate d
     rw [hs, dateOut_some hm fun e he => movedBy_unique hd he hm]
     exact .value (.date hm.valid)
   · rw [dateOut_none]
-    · exact .computation .dateOutOfRange
+    · exact .veto .dateOutOfRange
     · exact fun s hs => hv ((moved_means hd).mpr ⟨s, rfl, hs⟩).1
-  · exact .computation .notMonths
+  · exact .veto .notMonths
 
 theorem span_duration_means (a b : math.calendar.Date) :
     Specification.spanDuration a b = Meaning.spanDuration (dateOf a) (dateOf b) := by
@@ -334,7 +334,7 @@ theorem dateRangeOut_some {P : math.calendar.DateRange → Prop} {x : math.calen
 
 open Classical in
 theorem dateRangeOut_none {P : math.calendar.DateRange → Prop} (h : ∀ x, ¬ P x) :
-    dateRangeOut P = .veto (.computation .DateOutOfRange) := by
+    dateRangeOut P = .veto .DateOutOfRange := by
   rw [dateRangeOut, dite_eq_right fun ⟨x, hx⟩ => h x hx]
 
 /-- A range of representable dates. -/
@@ -371,7 +371,7 @@ theorem range_means {d : math.calendar.Date} (hd : Calendar.ValidDate d) {c : Ca
   | none =>
     simp only at h
     rw [dateRangeOut_none, Meaning.datedRange, ite_eq_right]
-    · exact .computation .dateOutOfRange
+    · exact .veto .dateOutOfRange
     · rintro ⟨-, -, hh, -⟩
       simp only [Meaning.Civil.date, Meaning.Date.wall, number_means, Meaning.dayMicros,
         Meaning.days] at hh
@@ -473,7 +473,7 @@ theorem calendar_week_means {d : math.calendar.Date} (hd : Calendar.ValidDate d)
   | none =>
     simp only at hr
     rw [dateRangeOut_none, Meaning.datedRange, ite_eq_right]
-    · exact .computation .dateOutOfRange
+    · exact .veto .dateOutOfRange
     · rintro ⟨-, hv⟩
       obtain ⟨e, he, hev⟩ := exists_date hv
       have hm : Calendar.OnMonday e (Calendar.offset d) := by

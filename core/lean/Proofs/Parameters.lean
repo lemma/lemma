@@ -188,12 +188,13 @@ theorem parameter_of_spec
 /-! ## The request -/
 
 /-- The part of the request that the frame has, if it has one, has a value or none for the
-parameter, of its shape. -/
+parameter, which is invalid or of its shape. -/
 theorem AtParameter.part
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
     {n : Usize} (hn : frame.part = some n) : ∃ part, request.parts.val[n.val]? = some part ∧
       x.val < part.values.val.length ∧
-      ∀ g, part.values.val[x.val]? = some (some g) → Shape plan.program g parameter.declared := by
+      ∀ g, part.values.val[x.val]? = some (some g) →
+        (∃ n, g = .Invalid n) ∨ Shape plan.program g parameter.declared := by
   obtain ⟨part, owner, hp, ho, hod⟩ := frame_owner h.at_.setting h.at_.ok h.at_.frameAt h.atScope hn
   have hfit := (h.at_.setting.owners.fits n.val part owner hp ho).2
   rw [hod] at hfit
@@ -201,7 +202,9 @@ theorem AtParameter.part
   obtain ⟨def', hdef', hlen, hvals⟩ := hfit
   rw [h.defined] at hdef'
   obtain rfl := Option.some.inj hdef'
-  refine ⟨part, hp, ?_, fun g hg => (hvals x parameter g h.declared hg).2⟩
+  refine ⟨part, hp, ?_, fun g hg =>
+    h.at_.setting.owners.shaped n.val part owner d definition x.val parameter g hp ho hod h.defined
+      h.declared hg⟩
   rw [hlen]
   exact (List.getElem?_eq_some_iff.mp h.declared).1
 
@@ -226,7 +229,7 @@ theorem request_provides_spec
 
 /-- The term is a veto. -/
 def IsVeto (p : Program) (e : Usize) : Prop :=
-  ∃ n k m, p.terms.val[e.val]? = some n ∧ n.term = .Veto k m
+  ∃ n m, p.terms.val[e.val]? = some n ∧ n.term = .Veto m
 
 /-- A source of the value of a parameter, and what the rules say of it. -/
 structure SourceOk (plan : Plan) (request : Request) (t : evaluation.table.Table) (place : Place)
@@ -238,7 +241,7 @@ structure SourceOk (plan : Plan) (request : Request) (t : evaluation.table.Table
   same : Rowless parameter.declared ∨
     (keyAt plan.program t.frames.val s.place).inst = place.frame.val
   raw : ∀ α, Specification.raw plan.program request α frame parameter place x =
-    ⟨α s.place, [(s.place, true)], s.provided⟩
+    ⟨α s.place, [s.place], s.provided⟩
 
 /-- What has a lower rank than the value before its predicates is below it. -/
 theorem below_raw {frames : List Frame} {pl : Place} (hv : Valid plan.program frames pl)

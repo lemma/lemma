@@ -24,7 +24,7 @@ The theorem of numbering: what it returns is what the tree is written as (`Speci
 
 ## The goal: eleven guarantees about Lemma
 
-`CORE.md` 12 lists them. All are proven about the Rust in `core/src`, from the numbered program on. The aim is to have each stated at level 2, where it does not depend on how anything is stored.
+`CORE.md` 12 lists them. They are proven about the Rust in `core/src`, from the numbered program on. The aim is to have each stated at level 2, where it does not depend on how anything is stored.
 
 | # | Guarantee | Rust | Level 2 |
 |---|---|---|---|
@@ -32,7 +32,7 @@ The theorem of numbering: what it returns is what the tree is written as (`Speci
 | 2 | Acceptance | Proven | Proven |
 | 3 | Termination | Proven | About the functions: stays |
 | 4 | Soundness | Proven | Proven |
-| 5 | Veto provenance | Proven | Proven |
+| 5 | Provenance | Proven | Proven |
 | 6 | Stability | Proven | Proven |
 | 7 | Explanations | Proven | Proven |
 | 8 | Units and owners | Proven | Proven |
@@ -42,24 +42,24 @@ The theorem of numbering: what it returns is what the tree is written as (`Speci
 
 ## Done
 
-Booleans, numbers, ratios, measures (their units with scales, their owners, results that keep an owner and results that get one, sums of them, magnitudes, request values in units), texts, dates, times, ranges and the calendar, the instant of the request, parameters (a request value, a default, or missing) with their predicates, results, the exact primitives on these (all of `CORE.md` 8), lists of any elements (`List`, `++`, `top`, first and last, `map`, `filter`, `sort`, `find`, `any`, `all`, `unique`, `index`, and the sum and the product of numbers and of ratios), rows and recursion over rows, `and`, `or`, `choose`, both kinds of `veto`, `is_veto`, applications with literal arguments, indices with `entry` and `lookup`, instances, projections, `self`, implicit parameters and providers.
+Booleans, numbers, ratios, measures (their units with scales, their owners, results that keep an owner and results that get one, sums of them, magnitudes, request values in units), texts, dates, times, ranges and the calendar, the instant of the request, parameters (a request value, a default, the empty list, or waiting for their key) with their predicates, results, the exact primitives on these (all of `CORE.md` 8), lists of any elements (`List`, `++`, `top`, first and last, `map`, `filter`, `sort`, `find`, `any`, `all`, `unique`, `index`, and the sum and the product of numbers and of ratios), rows and recursion over rows, `and`, `or`, `choose`, `veto`, `is_veto`, applications with literal arguments, indices with `entry` and `lookup`, instances, projections, `self`, implicit parameters and providers.
 
 - `Meaning.Evaluates`: the rules of `CORE.md` 7 for these, as relations over trees.
-- `Meaning.Evaluates.unique`: a term has at most one outcome. Proven at level 2 alone.
-- `EvalMeans`, proven as `eval_means`: for an accepted plan and request, every result in the answer of the generated `eval` has an outcome that `Meaning.Evaluates` gives its term.
-- The analyses of `CORE.md` 10: `Specification/Analysis.lean` has the rule of every site, with its reads, its demanded reads, and its open and asked keys. Its outcomes are those of `Meaning.Evaluates` (`Derives.evaluates`), and a site has one analysis (`Derives.unique`).
-- `Specification/Guarantees.lean`: veto provenance, open keys, stability and explanations, each stated and proven at level 2 alone. List keys and precision are in `Proofs/Meaning.lean`.
-- `AnalysesMean` and `ResultsMean` (`Specification/Written.lean`): every entry of an answer has the analysis of its site at level 2, and reads what that reads, in order, with the same demand. So the guarantees at level 2 are about what the Rust gives.
+- `Meaning.Evaluates.unique`: a term has at most one analysis. Proven at level 2 alone.
+- `EvalMeans`, proven as `eval_means`: for an accepted plan and request, every result in the answer of the generated `eval` has the analysis that `Meaning.Evaluates` gives its term.
+- The analyses of `CORE.md` 10: `Specification/Analysis.lean` has the rule of every site, with its reads. Its analyses are those of `Meaning.Evaluates` (`Derives.evaluates`), and a site has one analysis (`Derives.unique`).
+- `Specification/Guarantees.lean`: provenance, stability and explanations, each stated and proven at level 2 alone. List keys and precision are in `Proofs/Meaning.lean`.
+- `AnalysesMean` and `ResultsMean` (`Specification/Written.lean`): every entry of an answer has the analysis of its site at level 2, and reads what that reads, in order. So the guarantees at level 2 are about what the Rust gives.
 - `WholeMeans` and `TreesRun` (`Specification/Trees.lean`) and `RequestMeans` (`Specification/Written.lean`): every whole tree and every accepted request have a meaning, and a tree that plans always runs, with the results of its meaning.
-- `Specification/Types.lean`: types, typing with the ranking, and value typing at level 2. Soundness, units and owners, and list keys are stated there and proven at level 2 alone. `AcceptedMeans`: a program that `plan` accepts is accepted there, with the types it is written with. `TreesAccepted` and `TreesRequested`: so is every tree that plans, and its accepted requests have the shapes of its types.
+- `Specification/Types.lean`: types, typing with the ranking, and value typing at level 2. Soundness, units and owners, and list keys are stated there and proven at level 2 alone. `AcceptedMeans`: a program that `plan` accepts is accepted there, with the types it is written with. `TreesAccepted` and `TreesRequested`: so is every tree that plans, and the keys and rows of its accepted requests fit.
 - `TreesValid`, the other half of acceptance: a program that is valid at level 2, of a tree that is arranged, has annotations and a ranking with which `plan` accepts it, or rejects it for its size or its steps only.
 - `ir::tree`, the tree in Rust: its terms in postfix order, so no type contains itself and nothing that builds, reads or drops a tree calls itself. The bodies of list operators are trees that the definition lists, a body after the bodies it uses.
 - Numbering (`ir::numbering::number`), a loop that writes a tree down as a `Program`. It refuses what is not whole: a root binding, a default, an owner, a condition of a predicate, a body, a provider, a scale or a literal argument that is not exactly one tree. It also refuses what nothing uses: bodies that the list operators do not have in order, each once; an owner where there is no measure; a scale of a unit that is not dynamic; and a literal argument that no application binds. What has no room makes the program larger than `plan` accepts, so size needs no error here.
-- `TreesUnique`: postfix terms are one tree at most. `MeaningWhole`: what has a meaning is whole. `NumberAnswers`: numbering writes down exactly what is whole. `NumberWrites`: a program of numbering that is not too large is written for the program that the trees are of. `TreeMeans`: the outcomes that the Rust gives for a tree are those that `Meaning.Evaluates` gives it.
+- `TreesUnique`: postfix terms are one tree at most. `MeaningWhole`: what has a meaning is whole. `NumberAnswers`: numbering writes down exactly what is whole. `NumberWrites`: a program of numbering that is not too large is written for the program that the trees are of. `TreeMeans`: the analyses that the Rust gives for a tree are those that `Meaning.Evaluates` gives it.
 
 ## Not shown
 
-- For requests, acceptance at level 2 has one half: an accepted request has the shapes of the types (`TreesRequested`). That `intake` accepts every request with these shapes, within the limits, is proven about the Rust (`IntakeLaw`) and not stated at level 2.
+- For requests, acceptance at level 2 has one half: the keys and rows of an accepted request fit (`TreesRequested`). That `intake` accepts every request whose keys and rows fit, within the limits, is proven about the Rust (`IntakeLaw`) and not stated at level 2.
 - How to find the annotations and the ranking of a valid program: `TreesValid` says that there are some. The front end gives them.
 - The order that `plan` wants, and rejects programs without: the names of the applications of a definition count up in the order of its terms. The front end must keep to it.
 - That the units of a family have scales: at level 2 the scale of a unit that has none is zero.
@@ -73,4 +73,4 @@ None. The front end, which gives a tree, is out of scope of this plan.
 1. Level 2 imports nothing generated.
 2. `Specification/Written.lean` and `Specification/Trees.lean` are the only statement files that know both.
 3. No recursion in Rust, in functions or in the types of a program. `xtask recursion-check` scans `core/src`.
-4. Nothing existing changes for a piece. If one needs it, work stops and you decide. You accepted the changes up to `aab0b2a` on 2026-11-24: the request with its instant, its items, request values that veto, bases of primitives, the working precision, literal arguments, the parameters of the statements for trees, and the order in numbering. On 2026-11-25 you decided on these: `plan` rejects types whose definitions do not ascend, `ValuesWithin` is replaced, `number` is `ir::numbering`, numbering refuses what nothing uses, change points go, and `sweep` is public.
+4. Nothing existing changes for a piece. If one needs it, work stops and you decide. You accepted the changes up to `aab0b2a` on 2026-11-24: the request with its instant, its items, request values that veto, bases of primitives, the working precision, literal arguments, the parameters of the statements for trees, and the order in numbering. On 2026-11-25 you decided on these: `plan` rejects types whose definitions do not ascend, `ValuesWithin` is replaced, `number` is `ir::numbering`, numbering refuses what nothing uses, change points go, and `sweep` is public. On the same day you approved `plan-outcomes.md`, with the changes that its section 8 names, and that the conditions of the predicates of a parameter are distinct terms.

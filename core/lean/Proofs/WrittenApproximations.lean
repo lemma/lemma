@@ -19,8 +19,8 @@ theorem zero_fits : Fits 0 :=
 
 /-- Whether a result is not decided does not depend on its kind. -/
 theorem undecided_kind (kind kind' : ℚ → Val) (x : Result math.approximate.Approximation) :
-    approximated kind x = .veto (.computation .NotDecided) ↔
-      approximated kind' x = .veto (.computation .NotDecided) := by
+    approximated kind x = .veto .NotDecided ↔
+      approximated kind' x = .veto .NotDecided := by
   unfold approximated
   split_ifs with h
   · generalize h.choose = r
@@ -29,11 +29,11 @@ theorem undecided_kind (kind kind' : ℚ → Val) (x : Result math.approximate.A
 
 /-- The result is not decided, and it is not rational. -/
 def Undecided (f : ℝ) (o : Out) : Prop :=
-  o = .veto (.computation .NotDecided) ∧ Irrational f
+  o = .veto .NotDecided ∧ Irrational f
 
 theorem evaluated_decided {kind : ℚ → Val} {f : ℝ} {o : Out} (h : Evaluated kind f o)
     (hf : ¬ ∃ m : ℤ, |f * 10 ^ 28 - (m + 1 / 2)| < 1 / 10 ^ 100) :
-    o ≠ .veto (.computation .NotDecided) := by
+    o ≠ .veto .NotDecided := by
   rcases h with ⟨y, rfl, _⟩ | ⟨rfl, _⟩ | ⟨_, _, hn⟩
   · simp
   · simp
@@ -43,11 +43,11 @@ theorem evaluated_decided {kind : ℚ → Val} {f : ℝ} {o : Out} (h : Evaluate
 theorem approximated_decided {kind : ℚ → Val} {f : ℝ} {D D' : Prop} {o : Out}
     (h : Approximated kind f D o) (hD : D' → D) (hd : D')
     (hf : ¬ ∃ m : ℤ, |f * 10 ^ 28 - (m + 1 / 2)| < 1 / 10 ^ 100) :
-    o ≠ .veto (.computation .NotDecided) :=
+    o ≠ .veto .NotDecided :=
   evaluated_decided (h.1 (hD hd)) hf
 
-theorem approximated_some {o : Out} (h : o ≠ .veto (.computation .NotDecided)) :
-    some o ≠ some (.veto (.computation .NotDecided)) :=
+theorem approximated_some {o : Out} (h : o ≠ .veto .NotDecided) :
+    some o ≠ some (.veto .NotDecided) :=
   fun h' => h (Option.some.inj h')
 
 /-! ### The outcomes -/
@@ -57,8 +57,8 @@ theorem approximation_means {kind : Meaning.Amount} {op : Meaning.Operator} {x y
     (hin : Meaning.InDomain op x y →
       Evaluated (amount (writtenAmount kind)) (Meaning.realOf op x y) o ∨
         Undecided (Meaning.realOf op x y) o)
-    (hout : ¬ Meaning.InDomain op x y → o = .veto (.computation .OutsideDomain))
-    (hp : precision op x y ↔ o ≠ .veto (.computation .NotDecided)) :
+    (hout : ¬ Meaning.InDomain op x y → o = .veto .OutsideDomain)
+    (hp : precision op x y ↔ o ≠ .veto .NotDecided) :
     WrittenOut p request frames o (Meaning.approximate precision kind op x y) := by
   have hlimit : ∀ q, Fits q ↔ Meaning.Fits q := fun _ => by
     unfold Specification.Fits Specification.Within Meaning.Fits
@@ -76,7 +76,7 @@ theorem approximation_means {kind : Meaning.Amount} {op : Meaning.Operator} {x y
     unfold Meaning.approximate
     rw [ite_eq_right hz, ite_eq_left hd, dite_eq_right (fun ⟨q, hq⟩ => hi ⟨q, hq⟩),
       ite_eq_right (fun h => hp.mp h rfl)]
-    exact .computation .notDecided
+    exact .veto .notDecided
   by_cases hd : Meaning.InDomain op x y
   · rcases hin hd with h | h
     · rcases h with ⟨q, rfl, hfit, hq | ⟨hi, rfl⟩⟩ | ⟨rfl, ⟨q, hq, hfit⟩ | ⟨hi, hfit⟩⟩ | ⟨ho, hi, _⟩
@@ -99,24 +99,24 @@ theorem approximation_means {kind : Meaning.Amount} {op : Meaning.Operator} {x y
         rw [ite_eq_right hz, ite_eq_left hd, dite_eq_left hr, hc]
         unfold Meaning.exact
         rw [ite_eq_right (fun h => hfit ((hlimit _).mpr h))]
-        exact .computation .beyondExact
+        exact .veto .beyondExact
       · unfold Meaning.approximate
         rw [ite_eq_right hz, ite_eq_left hd, dite_eq_right (fun ⟨q, hq⟩ => hi ⟨q, hq⟩),
           ite_eq_left (hp.mpr (by simp)), ← hround]
         unfold Meaning.exact
         rw [ite_eq_right (fun h => hfit ((hlimit _).mpr h))]
-        exact .computation .beyondExact
+        exact .veto .beyondExact
       · exact hundecided ⟨ho, hi⟩ hd
     · exact hundecided h hd
   · rw [hout hd]
     unfold Meaning.approximate
     rw [ite_eq_right hz, ite_eq_right hd]
-    exact .computation .outsideDomain
+    exact .veto .outsideDomain
 
 /-- A function of one operand. -/
 theorem one_means {op : Meaning.Operator} {x : ℚ} {D : Prop} {o : Out} (hop : op ≠ .power)
     (hx : Fits x)
-    (hp : precision op x 0 = (Fits x → Fits 0 → some o ≠ some (.veto (.computation .NotDecided))))
+    (hp : precision op x 0 = (Fits x → Fits 0 → some o ≠ some (.veto .NotDecided)))
     (hD : D ↔ Meaning.InDomain op x 0)
     (h : Approximated .number (Meaning.realOf op x 0) D o ∨
       Undecided (Meaning.realOf op x 0) o ∧ Meaning.InDomain op x 0) :
@@ -132,7 +132,7 @@ theorem one_means {op : Meaning.Operator} {x : ℚ} {D : Prop} {o : Out} (hop : 
     exact ⟨fun h' ho => h' hx zero_fits (congrArg some ho), fun h' _ _ => approximated_some h'⟩
 
 /-- A tangent is not decided next to a pole only where it is not rational. -/
-theorem tan_undecided {x : ℚ} {o : Out} (ho : o = .veto (.computation .NotDecided))
+theorem tan_undecided {x : ℚ} {o : Out} (ho : o = .veto .NotDecided)
     (hn : Specification.Approximate.NearPole x) : Undecided (Real.tan x) o := by
   refine ⟨ho, irrational_tan_rat x ?_⟩
   rintro rfl
@@ -150,7 +150,7 @@ theorem power_means {kind : Meaning.Amount} {x y : ℚ} (hx : Fits x) (hy : Fits
     rw [h]
     unfold Meaning.approximate
     rw [ite_eq_left ⟨rfl, hz⟩]
-    exact .computation .divisionByZero
+    exact .veto .divisionByZero
   · rw [ite_eq_right hz] at h
     refine approximation_means (fun h' => hz h'.2) (fun hd => .inl (h.1 hd)) (fun hd => h.2 hd) ?_
     rw [ne_eq, undecided_kind _ .number]

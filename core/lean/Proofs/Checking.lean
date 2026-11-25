@@ -1380,7 +1380,7 @@ theorem is_scoped_spec {p : Program} (hp : Sized p) {e : Usize} {node : Node}
       rw [hb]
       simp [parts]
     | Implicit g => simp [parts]
-    | Veto k m => simp [parts]
+    | Veto m => simp [parts]
     | Instant =>
       simp only
       rw [index_eq hs, bind_ok]
@@ -2055,8 +2055,8 @@ theorem operand_is_instance_spec (p : Program) (a : Usize) (ds : alloc.vec.Vec U
 
 /-- 6.3: a term that is a veto, which has no value. -/
 theorem is_veto_at_spec (p : Program) (e : Usize) : planning.typing.is_veto_at p e
-    ⦃ b => b = true ↔ ∃ n k m, p.terms.val[e.val]? = some n ∧ n.term = .Veto k m ⦄ := by
-  refine spec_mono (at_spec p.terms e (P := fun n => ∃ k m, n.term = .Veto k m)
+    ⦃ b => b = true ↔ ∃ n m, p.terms.val[e.val]? = some n ∧ n.term = .Veto m ⦄ := by
+  refine spec_mono (at_spec p.terms e (P := fun n => ∃ m, n.term = .Veto m)
     fun n _ => ?_) fun b hb => ?_
   · unfold planning.typing.is_veto_term
     cases n.term <;> simp
@@ -2066,7 +2066,7 @@ theorem is_veto_at_spec (p : Program) (e : Usize) : planning.typing.is_veto_at p
 /-- 6.3: what an argument is, for the type of its parameter. -/
 def ArgumentFits (p : Program) (a : Argument) (T : Ty) : Prop :=
   Rowless T ∧ ((HasType p a.term T ∧ (a.literal = true ∨ Free T)) ∨
-    ∃ n k m, p.terms.val[a.term.val]? = some n ∧ n.term = .Veto k m)
+    ∃ n m, p.terms.val[a.term.val]? = some n ∧ n.term = .Veto m)
 
 theorem argument_fits_spec (p : Program) (a : Argument) (T : Ty) :
     planning.typing.argument_fits p a T ⦃ b => b = true ↔ ArgumentFits p a T ⦄ := by

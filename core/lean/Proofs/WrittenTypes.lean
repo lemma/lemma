@@ -22,9 +22,6 @@ theorem operator_one {a b : Meaning.Operator} (h : writtenOperator a = writtenOp
     a = b := by
   cases a <;> cases b <;> first | rfl | cases h
 
-theorem veto_one {a b : Meaning.VetoKind} (h : writtenVeto a = writtenVeto b) : a = b := by
-  cases a <;> cases b <;> first | rfl | cases h
-
 theorem list_one {o : ListOperator} {a b : Meaning.ListOperator} (h : WrittenList o a)
     (h' : WrittenList o b) : a = b := by
   cases h with
@@ -108,7 +105,7 @@ theorem written_one (hp : Premises p) {count : Nat} {a : Usize} {t : Meaning.Ter
     have hf := form_at h' hn
     rw [ht] at hf
     cases hf with
-    | veto hk => rw [veto_one hk]
+    | veto => rfl
   | isVeto hn ht hw ih =>
     intro t' h'
     have hf := form_at h' hn
@@ -880,6 +877,7 @@ theorem path_rows (hσ : WrittenRequest p request σ) {part : Option Usize} {pat
                 exact ⟨_, rfl, by omega, by omega⟩
               | Item => simp at hi
               | List => simp at hi
+              | Invalid => simp at hi
     · rw [List.concat_eq_append, ← List.cons_append, ← List.append_assoc] at hk
       have hk' : (path ++ [.label parameter.label.val]) ++ [.position (i + 1)] =
           (k ++ .position j :: k₂) ++ [s] := by simpa using hk
@@ -896,22 +894,45 @@ theorem path_rows (hσ : WrittenRequest p request σ) {part : Option Usize} {pat
       simp
     simp at this
 
+/-- The type that constrains the key of a parameter is the type of the parameter. -/
+theorem constrained_type (hp : Premises p) (hP : WrittenProgram p P) (hS : WrittenSignature p S)
+    {part : Option Usize} {path : Meaning.Key} {d x : Usize} {definition : Definition}
+    {q : Parameter} {T : Meaning.Ty} (h : PartOf p request part path d)
+    (hd : p.definitions.val[d.val]? = some definition)
+    (hx : definition.parameters.val[x.val]? = some q)
+    (hc : Meaning.Constrains P S (path ++ [.label q.label.val]) T) :
+    T = writtenType definition.parameters.val.length q.declared := by
+  generalize hk : path ++ [Meaning.Segment.label q.label.val] = key' at hc
+  cases hc with
+  | mk hsite hD hy hb =>
+    obtain ⟨hpath, hl⟩ := List.append_inj' hk rfl
+    simp only [List.cons.injEq, Meaning.Segment.label.injEq, and_true] at hl
+    obtain rfl := site_definition hp hP hS h hsite hpath
+    obtain ⟨D, hD', hw⟩ := written_definition hP hd
+    rw [hD] at hD'
+    obtain rfl := Option.some.inj hD'
+    have hlt := (List.getElem?_eq_some_iff.mp hy).1
+    rw [← hw.parameters.length_eq] at hlt
+    have hz := List.getElem?_eq_getElem hlt
+    obtain ⟨q', hq', hwq⟩ := written_parameter hw hz
+    rw [hy] at hq'
+    obtain rfl := Option.some.inj hq'
+    obtain rfl := label_place hp hd hx hz (hl.trans hwq.label.symm)
+    exact hS.parameter _ _ _ _ hd hx
+
 /-- 7.2: the request is well formed. -/
 theorem request_typed (hp : Premises p) (hP : WrittenProgram p P) (hS : WrittenSignature p S)
     (hinstant : Calendar.ValidDate request.instant) (ho : OwnersOk p rows request owners)
     (hσ : WrittenRequest p request σ) (hused : ApplicationsUsed p P)
     (hg : OnlyGiven p request σ) : Meaning.RequestTyped P S σ := by
-  refine ⟨?_, keys_finite hp ho hg, ?_, ?_, ?_⟩
-  · rw [← hσ.1]
-    exact (valid_means _).mpr hinstant
-  · intro key hkey
-    obtain ⟨part, path, d, definition, x, q, h, hd, hx, rfl, hgiven⟩ := hg key hkey
+  -- A parameter that is given is not bound, and its type can be given.
+  have hopen : ∀ {part path d definition} {x : Usize} {q : Parameter},
+      PartOf p request part path d → p.definitions.val[d.val]? = some definition →
+      definition.parameters.val[x.val]? = some q → givenIn request part x ≠ none →
+      Givable p q.declared ∧ ∃ bound, Meaning.InstanceSite P S path d.val bound ∧
+        x.val ∉ bound := by
+    intro part path d definition x q h hd hx hgiven
     obtain ⟨bound, hsite, hown⟩ := part_site hp hP hS ho hused h
-    obtain ⟨D, hD, hw⟩ := written_definition hP hd
-    obtain ⟨q', hq', hwq⟩ := written_parameter hw hx
-    refine ⟨S.parameter d.val x.val, ?_⟩
-    rw [hwq.label]
-    refine .mk hsite hD hq' fun hb => ?_
     cases part with
     | none => simp [givenIn] at hgiven
     | some n =>
@@ -926,30 +947,34 @@ theorem request_typed (hp : Premises p) (hP : WrittenProgram p P) (hS : WrittenS
       obtain ⟨D', hD', -, hall⟩ := hfit
       rw [hd] at hD'
       obtain rfl := Option.some.inj hD'
-      exact (hall x q g hx hv).1 (hbinds x hb)
+      obtain ⟨hnot, hgivable⟩ := hall x q g hx hv
+      exact ⟨hgivable, bound, hsite, fun hb => hnot (hbinds x hb)⟩
+  refine ⟨?_, keys_finite hp ho hg, ?_, ?_, ?_, ?_⟩
+  · rw [← hσ.1]
+    exact (valid_means _).mpr hinstant
+  · intro key hkey
+    obtain ⟨part, path, d, definition, x, q, h, hd, hx, rfl, hgiven⟩ := hg key hkey
+    obtain ⟨-, bound, hsite, hb⟩ := hopen h hd hx hgiven
+    obtain ⟨D, hD, hw⟩ := written_definition hP hd
+    obtain ⟨q', hq', hwq⟩ := written_parameter hw hx
+    rw [hwq.label]
+    exact ⟨_, .mk hsite hD hq' hb⟩
+  · intro key T hkey hc
+    obtain ⟨part, path, d, definition, x, q, h, hd, hx, rfl, hgiven⟩ := hg key hkey
+    obtain ⟨⟨g, hs⟩, -⟩ := hopen h hd hx hgiven
+    obtain ⟨v, hv⟩ := written_given (.inr hs)
+    rw [constrained_type hp hP hS h hd hx hc]
+    exact ⟨v, given_shaped hP hs hv⟩
   · intro key g T hkey hc
     obtain ⟨part, path, d, definition, x, q, h, hd, hx, rfl, hgiven⟩ := hg key (by simp [hkey])
-    generalize hk : path ++ [Meaning.Segment.label q.label.val] = key' at hc
-    cases hc with
-    | mk hsite hD hy hb =>
-      obtain ⟨hpath, hl⟩ := List.append_inj' hk rfl
-      simp only [List.cons.injEq, Meaning.Segment.label.injEq, and_true] at hl
-      obtain rfl := site_definition hp hP hS h hsite hpath
-      obtain ⟨D, hD', hw⟩ := written_definition hP hd
-      rw [hD] at hD'
-      obtain rfl := Option.some.inj hD'
-      have hlt := (List.getElem?_eq_some_iff.mp hy).1
-      rw [← hw.parameters.length_eq] at hlt
-      have hz := List.getElem?_eq_getElem hlt
-      obtain ⟨q', hq', hwq⟩ := written_parameter hw hz
-      rw [hy] at hq'
-      obtain rfl := Option.some.inj hq'
-      obtain rfl := label_place hp hd hx hz (hl.trans hwq.label.symm)
-      rw [hS.parameter _ _ _ _ hd hx]
-      have hw' := hσ.2 part path d definition x q h hd hx
-      obtain ⟨g', hg'⟩ := Option.ne_none_iff_exists'.mp hgiven
-      rw [hg', hkey] at hw'
-      exact given_shaped hP (given_shape ho h hd hx hg') hw'
+    rw [constrained_type hp hP hS h hd hx hc]
+    have hw' := hσ.2 part path d definition x q h hd hx
+    obtain ⟨g', hg'⟩ := Option.ne_none_iff_exists'.mp hgiven
+    rw [hg', hkey] at hw'
+    rcases given_shape ho h hd hx hg' with ⟨n, rfl⟩ | hs
+    · cases hw'
+      exact .inl rfl
+    · exact .inr (given_shaped hP hs hw')
   · intro k j k' hkey
     obtain ⟨part, path, d, definition, x, q, h, hd, hx, hk, -⟩ := hg _ hkey
     rcases List.eq_nil_or_concat k' with rfl | ⟨k₂, s, rfl⟩
@@ -989,9 +1014,9 @@ theorem names_mean : NamesMean := by
   obtain ⟨-, -, ha, -⟩ := plan_accepts hplan
   exact WrittenTypes.names_mean (premises_of ha.premises) hP h h'
 
-/-- An accepted request has the shapes of the types. -/
+/-- An accepted request is well formed. -/
 theorem request_types : RequestTypes := by
-  intro p rk limits plan request P S σ hplan hintake hP hσ hS hused hg
+  intro p rk limits plan sent request P S σ hplan hintake hP hσ hS hused hg
   obtain ⟨rfl, -, owners, hs⟩ := accepted_setting hplan hintake
   exact WrittenTypes.request_typed hs.premises hP hS hs.instant hs.owners hσ hused hg
 

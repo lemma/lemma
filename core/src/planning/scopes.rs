@@ -330,7 +330,7 @@ fn term_scoped(program: &Program, e: usize, node: &Node) -> bool {
             has_scope(program, *default, node.scope)
                 && branches_scoped(program, branches, node.scope)
         }
-        Term::Veto(_, _) => true,
+        Term::Veto(_) => true,
         Term::Probe(a) => has_scope(program, *a, node.scope),
         Term::List(elements) => operands_scoped(program, elements, node.scope),
         Term::Each(each) => each_scoped(program, e, node.scope, *each),

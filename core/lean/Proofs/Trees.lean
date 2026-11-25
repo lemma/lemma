@@ -193,10 +193,6 @@ theorem written_operator_injective {a b : Meaning.Operator}
     (h : writtenOperator a = writtenOperator b) : a = b := by
   cases a <;> cases b <;> simp_all [writtenOperator]
 
-theorem written_veto_injective {a b : Meaning.VetoKind} (h : writtenVeto a = writtenVeto b) :
-    a = b := by
-  cases a <;> cases b <;> simp_all [writtenVeto]
-
 theorem branches_injective : ∀ {a b : List (Meaning.Term × Meaning.Term)},
     (a.flatMap fun b => [b.1, b.2]) = (b.flatMap fun b => [b.1, b.2]) → a = b
   | [], [], _ => rfl
@@ -320,7 +316,7 @@ theorem composes_unique {f : ir.tree.Form} {parts : List Meaning.Term} {T T' : M
     rw [hp.1, branches_injective hp.2]
   | veto =>
     cases h' <;> simp only [ir.tree.Form.Veto.injEq, reduceCtorEq] at hf
-    rw [written_veto_injective hf.1, hf.2]
+    rw [hf]
   | isVeto =>
     cases h' <;> cases hf
     simp only [List.cons.injEq, and_true] at hp
@@ -1153,9 +1149,9 @@ theorem put_next_spec {K : Context} {start : alloc.vec.Vec Node} {ts : List ir.t
     exact put_term_spec h ⟨ty, .Binder k⟩ w.height _ (by simp [partCount]) trivial hmax
       fun p _ _ parts T hc _ e node hnode hterm => by
         cases hc; exact .binder hnode hterm
-  | Veto kind m =>
+  | Veto m =>
     unfold ir.numbering.put_leaf
-    exact put_term_spec h ⟨ty, .Veto kind m⟩ w.height _ (by simp [partCount]) trivial hmax
+    exact put_term_spec h ⟨ty, .Veto m⟩ w.height _ (by simp [partCount]) trivial hmax
       fun p _ _ parts T hc _ e node hnode hterm => by
         cases hc; exact .veto hnode hterm
   | Primitive op n =>
@@ -4290,10 +4286,10 @@ theorem number_writes : NumberWrites := fun t p P hp hP hs => by
   exact h.2 P hP hs
 
 theorem tree_means : TreeMeans := by
-  intro t p rk limits plan request answer P σ ht h hi ha hP hσ
+  intro t p rk limits plan sent request answer P σ ht h hi ha hP hσ
   obtain ⟨-, -, hp, -, -⟩ := plan_accepts h
   have hsized : p.terms.val.length ≤ planning.sizes.SIZE.val := by
     simpa [planning.sizes.SIZE] using hp.size.terms
-  exact eval_means p rk limits plan request answer P σ h hi ha (number_writes t p P ht hP hsized) hσ
+  exact eval_means p rk limits plan sent request answer P σ h hi ha (number_writes t p P ht hP hsized) hσ
 
 end Lemma.Proofs

@@ -51,13 +51,14 @@ variable {p : Program} {limits : Limits} {request : Request} {answer : Answer}
 
 /-- The family of a value is that of the type of its term. -/
 theorem AnswerOf.family_of (h : AnswerOf p limits request answer) {x : Entry}
-    (hx : x ∈ answer.entries.val) {v : Val} (hv : out x.analysis.outcome = .value v) {G : Usize}
+    (hx : x ∈ answer.entries.val) {v : Val} (hv : out x.outcome = .value v) {G : Usize}
     (hG : HasFamily v G) {node : Node} (hn : p.terms.val[x.place.term.val]? = some node) :
     node.ty.list = none ∧
       ∃ m, (node.ty.base = .Measure m ∨ node.ty.base = .Range (.Measure m)) ∧ G = m.family := by
   have ht := h.typed hx node hn
-  cases ho : x.analysis.outcome with
+  cases ho : x.outcome with
   | Veto r => rw [ho] at hv; simp [out] at hv
+  | Waits ns => rw [ho] at hv; simp [out] at hv
   | Value w =>
     rw [ho] at hv
     simp only [out, Out.value.injEq] at hv
@@ -69,7 +70,7 @@ theorem AnswerOf.family_of (h : AnswerOf p limits request answer) {x : Entry}
 /-! ## Two operands -/
 
 theorem AnswerOf.kind_family (h : AnswerOf p limits request answer) {x : Entry}
-    (hx : x ∈ answer.entries.val) {v : Val} (hv : out x.analysis.outcome = .value v) {G : Usize}
+    (hx : x ∈ answer.entries.val) {v : Val} (hv : out x.outcome = .value v) {G : Usize}
     (hG : HasFamily v G) {k : Specification.Kind} (hk : HasKind p x.place.term k) : False := by
   obtain ⟨node, hn, hk⟩ := hk
   obtain ⟨hl, m, hm, -⟩ := h.family_of hx hv hG hn
@@ -77,7 +78,7 @@ theorem AnswerOf.kind_family (h : AnswerOf p limits request answer) {x : Entry}
   rcases hm with hm | hm <;> rw [hm] at hk <;> simp [baseKind] at hk
 
 theorem AnswerOf.measure_family (h : AnswerOf p limits request answer) {x : Entry}
-    (hx : x ∈ answer.entries.val) {v : Val} (hv : out x.analysis.outcome = .value v) {G : Usize}
+    (hx : x ∈ answer.entries.val) {v : Val} (hv : out x.outcome = .value v) {G : Usize}
     (hG : HasFamily v G) {P : MeasureType → Prop} (hm : HasMeasure p x.place.term P) :
     ∃ m, P m ∧ G = m.family := by
   obtain ⟨node, m, hn, ⟨-, hb⟩, hP⟩ := hm
@@ -88,7 +89,7 @@ theorem AnswerOf.measure_family (h : AnswerOf p limits request answer) {x : Entr
   exact ⟨m, hP, hG⟩
 
 theorem AnswerOf.range_of (h : AnswerOf p limits request answer) {x : Entry}
-    (hx : x ∈ answer.entries.val) {v : Val} (hv : out x.analysis.outcome = .value v) {G : Usize}
+    (hx : x ∈ answer.entries.val) {v : Val} (hv : out x.outcome = .value v) {G : Usize}
     (hG : HasFamily v G) {P : EndType → Prop} (hr : HasRange p x.place.term P) :
     ∃ m, P (.Measure m) ∧ G = m.family := by
   obtain ⟨node, y, hn, ⟨-, hb⟩, hP⟩ := hr
@@ -100,19 +101,19 @@ theorem AnswerOf.range_of (h : AnswerOf p limits request answer) {x : Entry}
 
 /-! ## What the rules read -/
 
-theorem primitive_reads {α : Analyses} {ps : List Place} {x : Place × Bool}
-    (hx : x ∈ primitiveReads α ps) : x.1 ∈ ps := (List.of_mem_zip hx).1
+theorem primitive_reads {α : Analyses} {ps : List Place} {x : Place}
+    (hx : x ∈ strictReads α ps) : x ∈ ps := mem_readUntil hx
 
 /-- The operands of a primitive that takes measures of one family. -/
 theorem primitive_family {op : Operator} {es : List Usize} {T : Ty}
     (ht : PrimitiveTyped p op es T) (ho : op ∈ [Operator.Add, .Subtract, .Less, .AtMost, .Greater,
       .AtLeast, .Is, .Round, .Floor, .Ceiling, .Range, .Member])
     (h : AnswerOf p limits request answer) : ∃ F, ∀ x ∈ answer.entries.val, x.place.term ∈ es →
-      ∀ v, out x.analysis.outcome = .value v → ∀ G, HasFamily v G → G = F := by
+      ∀ v, out x.outcome = .value v → ∀ G, HasFamily v G → G = F := by
   have plain : (∃ ks k, List.Forall₂ (HasKind p) es ks ∧ Row op ks k ∧ kindOfType T = some k) ∨
       MeasuresTyped p op es T → ¬ Scaling op →
       ∃ F, ∀ x ∈ answer.entries.val, x.place.term ∈ es →
-      ∀ v, out x.analysis.outcome = .value v → ∀ G, HasFamily v G → G = F := by
+      ∀ v, out x.outcome = .value v → ∀ G, HasFamily v G → G = F := by
     rintro (⟨ks, k, hks, -⟩ | ⟨-, -, a, b, rfl, node, m, hn, hm, node', n, hn', hm', hmeet⟩ |
       ⟨hs, -, hk⟩) hc
     · refine ⟨0#usize, fun x hx hxe v hv G hG => ?_⟩
@@ -140,7 +141,7 @@ theorem primitive_family {op : Operator} {es : List Usize} {T : Ty}
   case _ =>
     obtain ⟨a, b, x, rfl, -, ha, hb⟩ := ht
     have key : ∀ e, HasType p e ⟨none, endBase x⟩ → ∀ y ∈ answer.entries.val, y.place.term = e →
-        ∀ v, out y.analysis.outcome = .value v → ∀ G, HasFamily v G →
+        ∀ v, out y.outcome = .value v → ∀ G, HasFamily v G →
         ∃ m, x = .Measure m ∧ G = m.family := by
       rintro e ⟨node, hn, -, hbase⟩ y hy rfl v hv G hG
       obtain ⟨-, m, hm, rfl⟩ := h.family_of hy hv hG hn
@@ -187,7 +188,7 @@ theorem sized_family {op : Operator} {es : List Usize} {sizing : Sizing} {T : Ty
     (ht : SizedTyped p op es sizing T)
     (ho : op ∈ [Operator.Add, .Subtract, .Round, .Floor, .Ceiling])
     (h : AnswerOf p limits request answer) : ∃ F, ∀ x ∈ answer.entries.val, x.place.term ∈ es →
-      ∀ v, out x.analysis.outcome = .value v → ∀ G, HasFamily v G → G = F := by
+      ∀ v, out x.outcome = .value v → ∀ G, HasFamily v G → G = F := by
   obtain ⟨m, -, ht⟩ := ht
   have hns : ¬ Scaling op := by
     intro hs
@@ -220,10 +221,10 @@ theorem sized_family {op : Operator} {es : List Usize} {sizing : Sizing} {T : Ty
 
 /-- What the rule of a primitive whose result is a measure reads: an owner, and the operands. -/
 theorem sized_reads {α : Analyses} {place : Place} {op : Operator} {es : List Usize}
-    {sizing : Sizing} {a : Reading} {reads : List (Place × Bool)}
-    (h : SizedRule α place op es sizing a reads) {x : Place × Bool} (hx : x ∈ reads) :
-    x.1.term ∈ es ∨ ∃ family e, sizing = .Fresh family (some e) ∧ x.1 = ⟨place.frame, e⟩ := by
-  have rest : ∀ x ∈ primitiveReads α (es.map (⟨place.frame, ·⟩)), x.1.term ∈ es := by
+    {sizing : Sizing} {a : Out} {reads : List Place}
+    (h : SizedRule α place op es sizing a reads) {x : Place} (hx : x ∈ reads) :
+    x.term ∈ es ∨ ∃ family e, sizing = .Fresh family (some e) ∧ x = ⟨place.frame, e⟩ := by
+  have rest : ∀ x ∈ strictReads α (es.map (⟨place.frame, ·⟩)), x.term ∈ es := by
     intro x hx
     obtain ⟨e, he, hp⟩ := List.mem_map.mp (primitive_reads hx)
     rw [← hp]
@@ -246,7 +247,7 @@ theorem sized_reads {α : Analyses} {place : Place} {op : Operator} {es : List U
 
 /-- A term that is an instance has no family. -/
 theorem AnswerOf.owner_family (h : AnswerOf p limits request answer) {x : Entry}
-    (hx : x ∈ answer.entries.val) {v : Val} (hv : out x.analysis.outcome = .value v) {G : Usize}
+    (hx : x ∈ answer.entries.val) {v : Val} (hv : out x.outcome = .value v) {G : Usize}
     (hG : HasFamily v G) {path : Path} (ho : OwnerSpells p x.place.term path) : False := by
   obtain ⟨⟨node, hn, -, hb⟩, -⟩ := ho
   obtain ⟨-, m, hm, -⟩ := h.family_of hx hv hG hn
@@ -254,12 +255,12 @@ theorem AnswerOf.owner_family (h : AnswerOf p limits request answer) {x : Entry}
 
 /-- What the rule of a list operator reads: the list, the bodies, and an owner. -/
 theorem each_reads {frames : List Frame} {α : Analyses} {place : Place} {each : Each}
-    {a : Reading} {reads : List (Place × Bool)} (h : EachRule frames α place each a reads)
+    {a : Out} {reads : List Place} (h : EachRule frames α place each a reads)
     (ho : (∃ d, each.operator = .Sort d) ∨ ∃ total, each.operator = .Sum total)
-    {x : Place × Bool} (hx : x ∈ reads) : x.1 = ⟨place.frame, each.list⟩ ∨ x.1.term = each.body ∨
-      ∃ family e, each.operator = .Sum (.Owned family e) ∧ x.1 = ⟨place.frame, e⟩ := by
-  have body : ∀ ks : List Usize, ∀ x ∈ primitiveReads α (ks.map (⟨·, each.body⟩)),
-      x.1.term = each.body := by
+    {x : Place} (hx : x ∈ reads) : x = ⟨place.frame, each.list⟩ ∨ x.term = each.body ∨
+      ∃ family e, each.operator = .Sum (.Owned family e) ∧ x = ⟨place.frame, e⟩ := by
+  have body : ∀ ks : List Usize, ∀ x ∈ strictReads α (ks.map (⟨·, each.body⟩)),
+      x.term = each.body := by
     intro ks x hx
     obtain ⟨k, -, hp⟩ := List.mem_map.mp (primitive_reads hx)
     rw [← hp]
@@ -307,9 +308,9 @@ theorem scale_number (hp : Premises p) {d family owner : Usize}
 
 /-- What the rule of a magnitude reads: the measure, and scales. -/
 theorem magnitude_reads (hp : Premises p) {frames : List Frame} {α : Analyses}
-    {place : Place} {m : Magnitude} {a : Reading} {reads : List (Place × Bool)}
-    (h : MagnitudeRule p frames α place m a reads) {x : Place × Bool} (hx : x ∈ reads) :
-    x.1 = ⟨place.frame, m.measure⟩ ∨ HasKind p x.1.term .Number := by
+    {place : Place} {m : Magnitude} {a : Out} {reads : List Place}
+    (h : MagnitudeRule p frames α place m a reads) {x : Place} (hx : x ∈ reads) :
+    x = ⟨place.frame, m.measure⟩ ∨ HasKind p x.term .Number := by
   unfold MagnitudeRule at h
   simp only at h
   split at h
@@ -337,16 +338,16 @@ theorem AnswerOf.one_family (h : AnswerOf p limits request answer) {e : Entry}
   obtain ⟨-, -, -, hty⟩ := premises_term hp hn
   obtain ⟨node', f, hn', -, -, reads, hreads, hrule⟩ := h.isAnswer.ruled e he
   obtain rfl := Option.some.inj (hn'.symm.trans hn)
-  have hread : ∀ r ∈ e.reads.val, ∀ x, answer.entries.val[r.entry.val]? = some x →
-      ∃ y ∈ reads, y.1 = x.place := by
+  have hread : ∀ r ∈ e.reads.val, ∀ x, answer.entries.val[r.val]? = some x →
+      ∃ y ∈ reads, y = x.place := by
     intro r hr x hx
-    have hm : (some x.place, r.demanded) ∈ readPlaces answer.entries.val e.reads.val :=
+    have hm : some x.place ∈ readPlaces answer.entries.val e.reads.val :=
       List.mem_map.mpr ⟨r, hr, by rw [hx]; rfl⟩
     rw [hreads] at hm
     obtain ⟨y, hy, hyx⟩ := List.mem_map.mp hm
-    exact ⟨y, hy, Option.some.inj (Prod.mk.inj hyx).1⟩
-  suffices hsuff : ∃ F, (∀ x ∈ answer.entries.val, (∃ y ∈ reads, y.1 = x.place) → ∀ v,
-      out x.analysis.outcome = .value v → ∀ G, HasFamily v G → G = F) ∧
+    exact ⟨y, hy, Option.some.inj hyx⟩
+  suffices hsuff : ∃ F, (∀ x ∈ answer.entries.val, (∃ y ∈ reads, y = x.place) → ∀ v,
+      out x.outcome = .value v → ∀ G, HasFamily v G → G = F) ∧
       ∀ m, node'.term = .Magnitude m → F = m.family by
     obtain ⟨F, hF, hm⟩ := hsuff
     exact ⟨F, fun r hr x v hx hv G hG =>
@@ -405,7 +406,7 @@ theorem AnswerOf.one_family (h : AnswerOf p limits request answer) {e : Entry}
     obtain ⟨list, hl, hll, -, -, hop⟩ := hty
     simp only [TakesOneFamily] at ht
     have hlist : ∀ x ∈ answer.entries.val, x.place.term = each.list → ∀ v,
-        out x.analysis.outcome = .value v → ∀ G, HasFamily v G → False := by
+        out x.outcome = .value v → ∀ G, HasFamily v G → False := by
       intro x hx hxl v hv G hG
       exact hll (h.family_of hx hv hG (hxl ▸ hl)).1
     cases hopt : each.operator with
@@ -429,7 +430,7 @@ theorem AnswerOf.one_family (h : AnswerOf p limits request answer) {e : Entry}
     | Sum total =>
       rw [hopt] at hop
       have hfam : ∃ F, ∀ x ∈ answer.entries.val, x.place.term = each.body → ∀ v,
-          out x.analysis.outcome = .value v → ∀ G, HasFamily v G → G = F := by
+          out x.outcome = .value v → ∀ G, HasFamily v G → G = F := by
         cases total with
         | Amount kind =>
           exact ⟨0#usize, fun x hx hxb v hv G hG =>
@@ -461,7 +462,7 @@ theorem AnswerOf.one_family (h : AnswerOf p limits request answer) {e : Entry}
 /-- 12, theorem 6: both ends of a range of measures, that an entry is or holds, are of one
 family. -/
 theorem AnswerOf.range_family (h : AnswerOf p limits request answer) {e : Entry}
-    (he : e ∈ answer.entries.val) {v a b : Val} (hv : out e.analysis.outcome = .value v)
+    (he : e ∈ answer.entries.val) {v a b : Val} (hv : out e.outcome = .value v)
     (hr : IsOrHolds v (.range a b)) {F G : Usize} (hF : HasFamily a F) (hG : HasFamily b G) :
     F = G := by
   obtain ⟨node, -, hn, -⟩ := h.isAnswer.ruled e he
@@ -472,8 +473,9 @@ theorem AnswerOf.range_family (h : AnswerOf p limits request answer) {e : Entry}
     obtain ⟨m, hm, rfl⟩ := hx.hasFamily (G := F) (by rw [hxr]; exact .lower hF)
     obtain ⟨m', hm', rfl⟩ := hx.hasFamily (G := G) (by rw [hxr]; exact .upper hG)
     rcases hm with rfl | rfl <;> rcases hm' with hm' | hm' <;> cases hm' <;> rfl
-  cases ho : e.analysis.outcome with
+  cases ho : e.outcome with
   | Veto r => rw [ho] at hv; simp [out] at hv
+  | Waits ns => rw [ho] at hv; simp [out] at hv
   | Value w =>
     rw [ho] at hv
     simp only [out, Out.value.injEq] at hv

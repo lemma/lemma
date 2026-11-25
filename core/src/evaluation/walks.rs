@@ -1,11 +1,11 @@
 //! Walks over operands (`CORE.md` 7.4, 7.5): strict operators and junctions.
 
-use crate::evaluation::analyses::{is_boolean, is_definitive, is_hard, is_settled};
-use crate::evaluation::answer::Read;
-use crate::evaluation::table::{find, with_read, Table};
-use crate::evaluation::values::{Analysis, Place};
+use crate::evaluation::analyses::{is_boolean, is_veto};
+use crate::evaluation::table::{find, Table};
+use crate::evaluation::values::{Outcome, Place};
 use crate::ir::program::Predicate;
 use crate::planning::layout::Layout;
+use crate::vectors::pushed;
 
 /// What a walk is for.
 #[derive(Clone, Copy)]
@@ -13,8 +13,9 @@ pub enum Mode {
     Strict,
     /// `or` with `true` absorbing, `and` with `false`.
     Junction(bool),
-    /// The predicates of a refinement (7.8), where `false` is a veto.
-    Checks,
+    /// The predicates of a refinement (7.8), of a value that a request gives or of another: `false` is
+    /// a veto of another.
+    Checks(bool),
 }
 
 /// The operands of a walk.
@@ -58,9 +59,7 @@ fn operand_place(operands: Operands, i: usize) -> Place {
 
 /// The operands read so far.
 pub struct Walk {
-    pub reads: Vec<Read>,
-    /// Evaluation demands the next operand.
-    pub demanded: bool,
+    pub reads: Vec<usize>,
     /// The last operand read settles the walk.
     pub stopped: bool,
 }
@@ -68,37 +67,23 @@ pub struct Walk {
 pub fn no_operands() -> Walk {
     Walk {
         reads: Vec::new(),
-        demanded: true,
         stopped: false,
     }
 }
 
-/// 10.1: no operand after this one is demanded.
-fn ends_demand(mode: Mode, a: &Analysis) -> bool {
+/// 7.4, 7.5, 7.8: no operand after this one is read.
+fn stops(mode: Mode, outcome: &Outcome) -> bool {
     match mode {
-        Mode::Strict => is_hard(a),
-        Mode::Junction(absorbing) => is_boolean(&a.outcome, absorbing),
-        Mode::Checks => is_hard(a) || is_boolean(&a.outcome, false),
-    }
-}
-
-/// 10.2: no operand after this one is read.
-fn stops(mode: Mode, a: &Analysis) -> bool {
-    match mode {
-        Mode::Strict => is_definitive(a),
-        Mode::Junction(absorbing) => is_settled(a) && is_boolean(&a.outcome, absorbing),
-        Mode::Checks => is_settled(a) && (is_hard(a) || is_boolean(&a.outcome, false)),
+        Mode::Strict => is_veto(outcome),
+        Mode::Junction(absorbing) => is_boolean(outcome, absorbing),
+        Mode::Checks(provided) => is_veto(outcome) || (!provided && is_boolean(outcome, false)),
     }
 }
 
 fn add_operand(table: &Table, mode: Mode, entry: usize, walk: Walk) -> Walk {
-    let a = &table.entries[entry].analysis;
-    let ended = ends_demand(mode, a);
-    let stopped = stops(mode, a);
     Walk {
-        reads: with_read(walk.reads, entry, walk.demanded),
-        demanded: walk.demanded && !ended,
-        stopped,
+        reads: pushed(walk.reads, entry),
+        stopped: stops(mode, &table.entries[entry].outcome),
     }
 }
 

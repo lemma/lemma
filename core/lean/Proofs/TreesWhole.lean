@@ -64,11 +64,6 @@ theorem amount (k : Amount) : ∃ o, writtenAmount o = k := by
   · exact ⟨.number, rfl⟩
   · exact ⟨.ratio, rfl⟩
 
-theorem veto (k : VetoKind) : ∃ o, writtenVeto o = k := by
-  cases k
-  · exact ⟨.user, rfl⟩
-  · exact ⟨.computation, rfl⟩
-
 theorem list (op : ir.tree.ListOperator) : ∃ o, TreeList op o := by
   cases op with
   | Map => exact ⟨_, .map⟩
@@ -244,7 +239,7 @@ theorem composed (hb : Bodies S bodies) (hs : Literals S) (form : ir.tree.Form)
     | cons d ps =>
       obtain ⟨bs, hn, rfl⟩ := pairs n.val ps (by simp [partCount] at hl; omega)
       exact ⟨_, .choose hn⟩
-  | Veto k m => obtain rfl := none' hl; obtain ⟨o, rfl⟩ := veto k; exact ⟨_, .veto⟩
+  | Veto m => obtain rfl := none' hl; exact ⟨_, .veto⟩
   | Probe => obtain ⟨e, rfl⟩ := one hl; exact ⟨_, .isVeto⟩
   | Own => obtain rfl := none' hl; exact ⟨_, .self⟩
   | Implicit g => obtain rfl := none' hl; exact ⟨_, .implicit⟩

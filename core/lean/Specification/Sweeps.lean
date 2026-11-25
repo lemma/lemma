@@ -28,12 +28,12 @@ def SweptBy (p : Program) (answer : Answer) (k : Nat) (pl : Place) : Prop :=
   (∃ d, p.definitions.val[p.root.val]? = some d ∧ ∃ o ∈ d.outlets.val,
     pl = (⟨2#usize, o.body⟩ : Place)) ∨
   ∃ (j : Nat) (n : Usize) (e : Entry) (v : Val), j < k ∧ answer.outlets.val[j]? = some n ∧
-    answer.entries.val[n.val]? = some e ∧ out e.analysis.outcome = .value v ∧
+    answer.entries.val[n.val]? = some e ∧ out e.outcome = .value v ∧
     Holds p answer.frames.val v pl
 
 /-- An entry is read by a later one. -/
 def ReadLater (es : List Entry) (i : Nat) : Prop :=
-  ∃ j e, i < j ∧ es[j]? = some e ∧ ∃ x ∈ e.reads.val, x.entry.val = i
+  ∃ j e, i < j ∧ es[j]? = some e ∧ ∃ x ∈ e.reads.val, x.val = i
 
 /-- 10.4: the swept places of an answer, of which the results are the swept entries. No other place
 is evaluated but for them. -/
@@ -42,7 +42,7 @@ structure IsSwept (p : Program) (answer : Answer) : Prop where
   roots : ∀ d, p.definitions.val[p.root.val]? = some d → ∀ o ∈ d.outlets.val,
     SweptAt answer ⟨2#usize, o.body⟩
   holds : ∀ n ∈ answer.outlets.val, ∀ e v pl, answer.entries.val[n.val]? = some e →
-    out e.analysis.outcome = .value v → Holds p answer.frames.val v pl → SweptAt answer pl
+    out e.outcome = .value v → Holds p answer.frames.val v pl → SweptAt answer pl
   made : ∀ (k : Nat) (n : Usize), answer.outlets.val[k]? = some n → ∃ e,
     answer.entries.val[n.val]? = some e ∧ SweptBy p answer k e.place
   needed : ∀ i < answer.entries.val.length,
@@ -54,8 +54,8 @@ def IsSweep (p : Program) (request : Request) (answer : Answer) : Prop :=
 
 /-- 10.4: `sweep` always answers a plan and an accepted request, with the answer for the swept
 places. -/
-def SweepLaw : Prop := ∀ p rk limits plan request,
-  planning.plan p rk limits = ok (.Accepted plan) → evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
+def SweepLaw : Prop := ∀ p rk limits plan sent request,
+  planning.plan p rk limits = ok (.Accepted plan) → evaluation.intake.intake plan sent = ok (.Accepted ⟨plan, request⟩) →
   ∃ answer, evaluation.sweep.sweep ⟨plan, request⟩ = ok answer ∧ IsSweep p request answer
 
 end Lemma.Specification

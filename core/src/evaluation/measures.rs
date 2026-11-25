@@ -4,7 +4,7 @@ use crate::evaluation::dates::{placed_date, placed_time};
 use crate::evaluation::outcomes::{item_outcome, veto};
 use crate::evaluation::primitives::{apply, is_positive, range_of};
 use crate::evaluation::request::{Given, GivenEnd, GivenItem};
-use crate::evaluation::values::{Element, Item, Measure, Message, Outcome, Reason, Value};
+use crate::evaluation::values::{Element, Item, Measure, Message, Outcome, Value};
 use crate::ir::program::{Family, Operator, Quantity, Scale, Sizing};
 use crate::ir::types::{find_declarer, is_among, is_dynamic};
 use crate::math::rationals;
@@ -69,6 +69,7 @@ pub fn given_units(family: &Family, value: &Given) -> Vec<usize> {
         Given::Item(item) => add_item_unit(family, Vec::new(), item),
         Given::List(items) => list_units(family, items),
         Given::Rows(_) => Vec::new(),
+        Given::Invalid(_) => Vec::new(),
     }
 }
 
@@ -216,18 +217,20 @@ fn given_end(scales: Scales, reader: Reader, end: &GivenEnd) -> Outcome {
 
 fn range_to(lower: Item, upper: Outcome) -> Outcome {
     match upper {
-        Outcome::Veto(reason) => Outcome::Veto(reason),
         Outcome::Value(Value::Item(upper)) => range_of(&lower, &upper),
         Outcome::Value(Value::List(_)) => panic!("BUG: an end is a list"),
+        Outcome::Veto(message) => Outcome::Veto(message),
+        Outcome::Waits(_) => panic!("BUG: an end waits"),
     }
 }
 
-/// The range of two ends, or the first veto.
+/// The range of two ends, or the first outcome that is no value.
 fn given_range(lower: Outcome, upper: Outcome) -> Outcome {
     match lower {
-        Outcome::Veto(reason) => Outcome::Veto(reason),
         Outcome::Value(Value::Item(lower)) => range_to(lower, upper),
         Outcome::Value(Value::List(_)) => panic!("BUG: an end is a list"),
+        Outcome::Veto(message) => Outcome::Veto(message),
+        Outcome::Waits(_) => panic!("BUG: an end waits"),
     }
 }
 
@@ -246,10 +249,10 @@ fn given_outcome(scales: Scales, reader: Reader, value: &GivenItem) -> Outcome {
     }
 }
 
-/// The elements of a request list so far, or the first veto.
+/// The elements of a request list so far, or the first outcome that is no value.
 enum Reading {
     Elements(Vec<Element>),
-    Veto(Reason),
+    Ended(Outcome),
 }
 
 fn with_element(mut elements: Vec<Element>, item: Item) -> Reading {
@@ -259,9 +262,10 @@ fn with_element(mut elements: Vec<Element>, item: Item) -> Reading {
 
 fn add_outcome(elements: Vec<Element>, outcome: Outcome) -> Reading {
     match outcome {
-        Outcome::Veto(reason) => Reading::Veto(reason),
         Outcome::Value(Value::Item(item)) => with_element(elements, item),
         Outcome::Value(Value::List(_)) => panic!("BUG: an element is a list"),
+        Outcome::Veto(message) => Reading::Ended(Outcome::Veto(message)),
+        Outcome::Waits(_) => panic!("BUG: an element of a request list waits"),
     }
 }
 
@@ -273,7 +277,7 @@ fn add_given(
     i: usize,
 ) -> Reading {
     match reading {
-        Reading::Veto(reason) => Reading::Veto(reason),
+        Reading::Ended(outcome) => Reading::Ended(outcome),
         Reading::Elements(elements) => {
             add_outcome(elements, given_outcome(scales, reader, &items[i]))
         }
@@ -292,17 +296,18 @@ fn read_list(scales: Scales, reader: Reader, items: &[GivenItem]) -> Reading {
 
 fn given_list(scales: Scales, reader: Reader, items: &[GivenItem]) -> Outcome {
     match read_list(scales, reader, items) {
-        Reading::Veto(reason) => Outcome::Veto(reason),
+        Reading::Ended(outcome) => outcome,
         Reading::Elements(elements) => Outcome::Value(Value::List(elements)),
     }
 }
 
-/// 7.8: a request value, but for rows.
+/// 7.8: a request value of the shape of its parameter, but for rows.
 pub fn given(scales: Scales, reader: Reader, value: &Given) -> Outcome {
     match value {
         Given::Item(item) => given_outcome(scales, reader, item),
         Given::List(items) => given_list(scales, reader, items),
         Given::Rows(_) => panic!("BUG: rows are read as instances"),
+        Given::Invalid(_) => panic!("BUG: an invalid value is read"),
     }
 }
 
@@ -377,7 +382,7 @@ pub fn sized_outcome(sized: Sized, outcome: Outcome) -> Outcome {
         Outcome::Value(Value::Item(Item::Number(q))) => {
             Outcome::Value(Value::Item(measure(sized, q)))
         }
-        Outcome::Veto(reason) => Outcome::Veto(reason),
+        Outcome::Veto(message) => Outcome::Veto(message),
         _ => panic!("BUG: a primitive result is no number"),
     }
 }

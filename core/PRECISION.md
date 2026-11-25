@@ -6,7 +6,7 @@ Status: done. The functions are defined in `CORE.md` 8.3, implemented in `core/s
 
 1. Same spec and same data give the same number on every platform, build and dependency version.
 2. The approximate result of a primitive is defined by Lemma (`CORE.md` 8 and the Lean model), not by the internals or the version of a third-party library.
-3. Every approximate result is the correctly rounded value at 28 decimal digits, or a `computation` veto. Nothing in between.
+3. Every approximate result is the correctly rounded value at 28 decimal digits, or a veto. Nothing in between.
 4. The veto boundary is stated in the specification. It is not a side effect of a library's range.
 
 ## State before this plan (`core/src`)

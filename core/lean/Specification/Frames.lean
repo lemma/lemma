@@ -11,7 +11,8 @@ open evaluation.values evaluation.answer ir.program evaluation.request
 /-- The scope of a frame. -/
 def scopeAt (p : Program) (frame : Frame) : Option Scope := p.scopes.val[frame.scope.val]?
 
-/-- The owners of the parts of a request (7.2). -/
+/-- The owners of the parts of an accepted request (7.2): its values have the shapes of their parameters,
+or are invalid. -/
 structure OwnersOk (p : Program) (rows : Nat) (request : Request) (owners : List evaluation.intake.Owner) :
     Prop where
   length : owners.length = request.parts.val.length
@@ -19,6 +20,10 @@ structure OwnersOk (p : Program) (rows : Nat) (request : Request) (owners : List
   instance' : owners[1]? = some ⟨some p.root, none⟩
   fits : ∀ (n : Nat) part owner, request.parts.val[n]? = some part → owners[n]? = some owner →
     PartFits p owner part
+  shaped : ∀ (n : Nat) part owner d definition (x : Nat) parameter g,
+    request.parts.val[n]? = some part → owners[n]? = some owner → owner.definition = some d →
+    p.definitions.val[d.val]? = some definition → definition.parameters.val[x]? = some parameter →
+    part.values.val[x]? = some (some g) → (∃ n, g = .Invalid n) ∨ Shape p g parameter.declared
   ref : ∀ (r : Ref) (c : Usize) owner, refOf request r = some c → owners[r.part]? = some owner →
     r.part < c.val ∧ 2 ≤ c.val ∧ ∃ other, owners[c.val]? = some other ∧ OwnerFits p owner r other
   once : ∀ r r' c, refOf request r = some c → refOf request r' = some c → r = r'

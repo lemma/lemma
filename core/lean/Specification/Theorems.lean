@@ -37,42 +37,42 @@ def PlacesTyped : Prop := ∀ p limits request answer, Obtained p limits request
 
 /-- Every outcome has the type of its term. -/
 def OutcomesTyped : Prop := ∀ p limits request answer, Obtained p limits request answer →
-  ∀ e ∈ answer.entries.val, WellTyped p answer.frames.val e.place e.analysis.outcome
+  ∀ e ∈ answer.entries.val, WellTyped p answer.frames.val e.place e.outcome
 
 /-- A value of a type without an owner has none. -/
 def ValuesUnowned : Prop := ∀ p limits request answer, Obtained p limits request answer →
   ∀ e ∈ answer.entries.val, ∀ node, p.terms.val[e.place.term.val]? = some node →
   ∀ m, measureOf node.ty = some m → m.owned = .None →
-  ∀ v, out e.analysis.outcome = .value v → ∀ owner, HasOwner v owner → owner = none
+  ∀ v, out e.outcome = .value v → ∀ owner, HasOwner v owner → owner = none
 
 /-- A value of a type owned by a path is owned by the instance that the path denotes. -/
 def ValuesOwnedBy : Prop := ∀ p limits request answer, Obtained p limits request answer →
   ∀ e ∈ answer.entries.val, ∀ node, p.terms.val[e.place.term.val]? = some node →
   ∀ m path, measureOf node.ty = some m → m.owned = .By path →
-  ∀ v, out e.analysis.outcome = .value v → ∀ owner, HasOwner v owner →
+  ∀ v, out e.outcome = .value v → ∀ owner, HasOwner v owner →
     ∃ w, owner = some w ∧ PathAt p answer e.place.frame path w
 
 /-- So is an element of a list that is a value. -/
 def ElementsOwnedBy : Prop := ∀ p limits request answer, Obtained p limits request answer →
   ∀ e ∈ answer.entries.val, ∀ node, p.terms.val[e.place.term.val]? = some node →
   ∀ m path, measureOf node.ty = some m → m.owned = .By path →
-  ∀ es v, out e.analysis.outcome = .value (.list es) → Thunk.ready v ∈ es →
+  ∀ es v, out e.outcome = .value (.list es) → Thunk.ready v ∈ es →
   ∀ owner, HasOwner v owner → ∃ w, owner = some w ∧ PathAt p answer e.place.frame path w
 
 /-- So is the value of an element of a list that is a place. -/
 def PlaceElementsOwnedBy : Prop := ∀ p limits request answer, Obtained p limits request answer →
   ∀ e ∈ answer.entries.val, ∀ node, p.terms.val[e.place.term.val]? = some node →
   ∀ m path, measureOf node.ty = some m → m.owned = .By path →
-  ∀ es, out e.analysis.outcome = .value (.list es) →
+  ∀ es, out e.outcome = .value (.list es) →
   ∀ x ∈ answer.entries.val, Thunk.place x.place ∈ es →
-  ∀ v, out x.analysis.outcome = .value v → ∀ owner, HasOwner v owner →
+  ∀ v, out x.outcome = .value v → ∀ owner, HasOwner v owner →
     ∃ w, owner = some w ∧ PathAt p answer e.place.frame path w
 
 /-- The owner of a value is an instance of an owner of the family, which declares every dynamic unit
 of the type. -/
 def OwnerDeclares : Prop := ∀ p limits request answer, Obtained p limits request answer →
   ∀ e ∈ answer.entries.val, ∀ node, p.terms.val[e.place.term.val]? = some node →
-  ∀ m, measureOf node.ty = some m → ∀ v, out e.analysis.outcome = .value v →
+  ∀ m, measureOf node.ty = some m → ∀ v, out e.outcome = .value v →
   ∀ w, (HasOwner v (some w) ∨ ∃ es x, v = .list es ∧ Thunk.ready x ∈ es ∧ HasOwner x (some w)) →
     ∃ f d, answer.frames.val[w.val]? = some f ∧ scopeAt p f = some (.Definition d) ∧
       IsOwner p m.family d ∧ ∀ u ∈ m.units.val, IsDeclared p m.family u d
@@ -81,16 +81,16 @@ def OwnerDeclares : Prop := ∀ p limits request answer, Obtained p limits reque
 def KeepOwner : Prop := ∀ p limits request answer, Obtained p limits request answer →
   ∀ e ∈ answer.entries.val, ∀ node, p.terms.val[e.place.term.val]? = some node →
   ∀ op es j, node.term = .Sized op es (.Keep j) →
-  ∀ q F owner, out e.analysis.outcome = .value (.measure q F owner) →
+  ∀ q F owner, out e.outcome = .value (.measure q F owner) →
   ∀ x ∈ answer.entries.val, ∀ a ∈ es.val, x.place = (⟨e.place.frame, a⟩ : Place) →
-  ∀ q' F' owner', out x.analysis.outcome = .value (.measure q' F' owner') →
+  ∀ q' F' owner', out x.outcome = .value (.measure q' F' owner') →
     owner' = none ∨ owner' = owner
 
 /-- A measure literal reads its owner, and the scale of its unit in that owner. -/
 def QuantityScales : Prop := ∀ p limits request answer, Obtained p limits request answer →
   ∀ e ∈ answer.entries.val, ∀ node, p.terms.val[e.place.term.val]? = some node →
   ∀ q, node.term = .Quantity q →
-  ∀ r ∈ e.reads.val, ∀ x, answer.entries.val[r.entry.val]? = some x →
+  ∀ r ∈ e.reads.val, ∀ x, answer.entries.val[r.val]? = some x →
     ∃ o, q.owner = some o ∧ (x.place = (⟨e.place.frame, o⟩ : Place) ∨
       InstanceAt answer ⟨e.place.frame, o⟩ x.place.frame ∧
         ScaleIn p answer q.family [q.unit] x.place)
@@ -99,18 +99,18 @@ def QuantityScales : Prop := ∀ p limits request answer, Obtained p limits requ
 def MagnitudeScales : Prop := ∀ p limits request answer, Obtained p limits request answer →
   ∀ e ∈ answer.entries.val, ∀ node, p.terms.val[e.place.term.val]? = some node →
   ∀ m, node.term = .Magnitude m →
-  ∀ r ∈ e.reads.val, ∀ x, answer.entries.val[r.entry.val]? = some x →
+  ∀ r ∈ e.reads.val, ∀ x, answer.entries.val[r.val]? = some x →
     x.place = (⟨e.place.frame, m.measure⟩ : Place) ∨
       ScaleIn p answer m.family [m.unit] x.place ∧ ∃ y ∈ answer.entries.val, ∃ q F,
         y.place = (⟨e.place.frame, m.measure⟩ : Place) ∧
-        out y.analysis.outcome = .value (.measure q F (some x.place.frame))
+        out y.outcome = .value (.measure q F (some x.place.frame))
 
 /-- A request value reads the owner of its parameter, and the scales of the units that it is in, in
 that owner. -/
 def GivenScales : Prop := ∀ p limits request answer, Obtained p limits request answer →
   ∀ e ∈ answer.entries.val, ∀ node, p.terms.val[e.place.term.val]? = some node →
   ∀ x : Usize, node.term = .Given x →
-  ∀ r ∈ e.reads.val, ∀ y, answer.entries.val[r.entry.val]? = some y →
+  ∀ r ∈ e.reads.val, ∀ y, answer.entries.val[r.val]? = some y →
     ∃ frame definition parameter m g o,
       answer.frames.val[e.place.frame.val]? = some frame ∧
       definitionAt p answer.frames.val e.place.frame = some definition ∧
@@ -127,29 +127,29 @@ def MagnitudeFound : Prop := ∀ p limits request answer, Obtained p limits requ
   ∀ m, node.term = .Magnitude m →
   ∀ unit declarers, unitOf p m.family m.unit = some unit → unit.scale = .Dynamic declarers →
   ∀ y ∈ answer.entries.val, y.place = (⟨e.place.frame, m.measure⟩ : Place) →
-  ∀ q F owner, out y.analysis.outcome = .value (.measure q F owner) →
+  ∀ q F owner, out y.outcome = .value (.measure q F owner) →
     ∃ w f d t, owner = some w ∧ answer.frames.val[w.val]? = some f ∧
       scopeAt p f = some (.Definition d) ∧ declarerOf declarers.val d = some t ∧
-      ∃ r ∈ e.reads.val, ∃ x, answer.entries.val[r.entry.val]? = some x ∧
+      ∃ r ∈ e.reads.val, ∃ x, answer.entries.val[r.val]? = some x ∧
         x.place = (⟨w, t⟩ : Place)
 
 /-! ## 2. The answer exists, and nothing else is evaluated -/
 
 /-- There is an answer for the swept places, with as many entries as the bound at most. -/
-def SweepExists : Prop := ∀ p rk limits plan request,
-  planning.plan p rk limits = ok (.Accepted plan) → evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
+def SweepExists : Prop := ∀ p rk limits plan sent request,
+  planning.plan p rk limits = ok (.Accepted plan) → evaluation.intake.intake plan sent = ok (.Accepted ⟨plan, request⟩) →
   ∃ answer, evaluation.sweep.sweep ⟨plan, request⟩ = ok answer ∧ IsSweep p request answer ∧
     answer.entries.val.length ≤ plan.bound.val
 
 /-- Every entry of an answer is of a result, or is read by a later entry. -/
-def EvalNeeded : Prop := ∀ p rk limits plan request answer,
-  planning.plan p rk limits = ok (.Accepted plan) → evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
+def EvalNeeded : Prop := ∀ p rk limits plan sent request answer,
+  planning.plan p rk limits = ok (.Accepted plan) → evaluation.intake.intake plan sent = ok (.Accepted ⟨plan, request⟩) →
   evaluation.eval ⟨plan, request⟩ = ok answer → ∀ i < answer.entries.val.length,
   (∃ n ∈ answer.outlets.val, n.val = i) ∨ ReadLater answer.entries.val i
 
 /-- Every entry of an answer is reached from a result by what entries read. -/
-def EvalReached : Prop := ∀ p rk limits plan request answer,
-  planning.plan p rk limits = ok (.Accepted plan) → evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
+def EvalReached : Prop := ∀ p rk limits plan sent request answer,
+  planning.plan p rk limits = ok (.Accepted plan) → evaluation.intake.intake plan sent = ok (.Accepted ⟨plan, request⟩) →
   evaluation.eval ⟨plan, request⟩ = ok answer → ∀ i < answer.entries.val.length,
   ∃ n ∈ answer.outlets.val, ReadFrom answer n.val i
 
@@ -159,23 +159,24 @@ def SweepReached : Prop := ∀ p request answer, IsSweep p request answer →
 
 /-! ## 3. Determinism -/
 
+/-- The plans of one program accept a request as one. -/
+def AcceptedOnce : Prop := ∀ p rk rk' limits limits' plan plan' sent request request',
+  planning.plan p rk limits = ok (.Accepted plan) →
+  planning.plan p rk' limits' = ok (.Accepted plan') →
+  evaluation.intake.intake plan sent = ok (.Accepted ⟨plan, request⟩) →
+  evaluation.intake.intake plan' sent = ok (.Accepted ⟨plan', request'⟩) → request = request'
+
 /-- One program and one request have one answer, but for the numbers of its frames. Entries at the
-same place have the same outcome, the same open and asked keys, and read the same places in the same
-order, with the same demand. -/
+same place have the same outcome, and read the same places in the same order. -/
 def Determinism : Prop := ∀ p limits limits' request A A',
   Obtained p limits request A → Obtained p limits' request A' →
   ∀ e ∈ A.entries.val, ∀ e' ∈ A'.entries.val,
   SamePlace A.frames.val A'.frames.val e.place e'.place →
-    SameOut A.frames.val A'.frames.val (out e.analysis.outcome) (out e'.analysis.outcome) ∧
-    SameKeys A.frames.val A'.frames.val (reading e.analysis).openKeys
-      (reading e'.analysis).openKeys ∧
-    SameKeys A.frames.val A'.frames.val (reading e.analysis).askedKeys
-      (reading e'.analysis).askedKeys ∧
-    ∃ reads reads' : List (Place × Bool),
-      readPlaces A.entries.val e.reads.val = reads.map (fun r => (some r.1, r.2)) ∧
-      readPlaces A'.entries.val e'.reads.val = reads'.map (fun r => (some r.1, r.2)) ∧
-      List.Forall₂ (fun x x' => SamePlace A.frames.val A'.frames.val x.1 x'.1 ∧ x.2 = x'.2)
-        reads reads'
+    SameOut A.frames.val A'.frames.val (out e.outcome) (out e'.outcome) ∧
+    ∃ reads reads' : List Place,
+      readPlaces A.entries.val e.reads.val = reads.map some ∧
+      readPlaces A'.entries.val e'.reads.val = reads'.map some ∧
+      List.Forall₂ (SamePlace A.frames.val A'.frames.val) reads reads'
 
 /-- The swept places are determined: two sweeps of one program and one request have the same swept
 entries. -/
@@ -183,73 +184,73 @@ def SweptAgree : Prop := ∀ p limits limits' request A A',
   Obtained p limits request A → Obtained p limits' request A' →
   IsSwept p A → IsSwept p A' → SameSwept A A'
 
-/-! ## 4. Veto provenance -/
+/-! ## 4. Provenance -/
 
-/-- A veto with a reason other than `missing` is that of a demanded entry that is a site of its
-reason, and that demands no entry with that veto. -/
+/-- A veto is that of an entry that is read for it, that is a site of its message, and that reads no
+veto. -/
 def VetoSource : Prop := ∀ p limits request answer, Obtained p limits request answer →
-  ∀ (i : Nat) e, answer.entries.val[i]? = some e →
-  ∀ r, (reading e.analysis).outcome = .veto r → (∀ K, r ≠ .missing K) →
-    ∃ j e' node, Provenance.Demands answer i j ∧ answer.entries.val[j]? = some e' ∧
-      (reading e'.analysis).outcome = .veto r ∧
-      (∀ x ∈ e'.reads.val, x.demanded = true → ∀ e'', answer.entries.val[x.entry.val]? = some e'' →
-        (reading e''.analysis).outcome ≠ .veto r) ∧
+  ∀ (i : Nat) e, answer.entries.val[i]? = some e → ∀ m, out e.outcome = .veto m →
+    ∃ j e' node, ReadFrom answer i j ∧ answer.entries.val[j]? = some e' ∧
+      out e'.outcome = .veto m ∧
+      (∀ x ∈ e'.reads.val, ∀ e'', answer.entries.val[x.val]? = some e'' →
+        ¬ (out e''.outcome).IsVeto) ∧
       p.terms.val[e'.place.term.val]? = some node ∧
-      Provenance.Site p request answer.frames.val (Provenance.analyses answer) node.term e'.place r
+      Provenance.Site p request answer.frames.val (Provenance.analyses answer) node.term e'.place m
 
-/-- The keys of a veto for missing data are some, and they are those of demanded places of request
-values that are not given. -/
-def MissingSource : Prop := ∀ p limits request answer, Obtained p limits request answer →
+/-- What an entry waits for, has a site among what is read for it. -/
+def Awaited (p : Program) (request : Request) (answer : Answer) (i : Nat) (n : Place × Lack) : Prop :=
+  ∃ j e node, ReadFrom answer i j ∧ answer.entries.val[j]? = some e ∧
+    p.terms.val[e.place.term.val]? = some node ∧
+    Provenance.NeedSite p request answer.frames.val (Provenance.analyses answer) node.term e.place
+      n
+
+/-- The place of a key, which is that of its parameter, is among what is read for an entry. -/
+def ReadsKey (answer : Answer) (i : Nat) (key : Place) : Prop :=
+  ∃ j, ReadFrom answer i j ∧ (answer.entries.val[j]?).map (·.place) = some key
+
+/-- What is waited for is some keys, and each has a site among what is read. -/
+def WaitSource : Prop := ∀ p limits request answer, Obtained p limits request answer →
   ∀ (i : Nat) e, answer.entries.val[i]? = some e →
-  ∀ K, (reading e.analysis).outcome = .veto (.missing K) →
-    K.Nonempty ∧ ∃ S : List Nat, S ≠ [] ∧
-      (∀ j ∈ S, Provenance.Demands answer i j ∧
-        ∃ key, Provenance.IsMissingSite p request answer j key) ∧
-      K = {k | ∃ j ∈ S, Provenance.IsMissingSite p request answer j k}
+  ∀ N, out e.outcome = .waits N → N.Nonempty ∧ ∀ n ∈ N, Awaited p request answer i n
 
-/-- Every key of a veto for missing data is of a required parameter that nothing binds and the
-request does not provide, and its place is demanded. -/
-def MissingRequired : Prop := ∀ p limits request answer, Obtained p limits request answer →
+/-- So is the parameter of every key that is waited for, but for what the place of a request value waits
+for: its parameter reads it. -/
+def WaitRead : Prop := ∀ p limits request answer, Obtained p limits request answer →
   ∀ (i : Nat) e, answer.entries.val[i]? = some e → NotGiven p e.place →
-  ∀ K, (reading e.analysis).outcome = .veto (.missing K) → ∀ k ∈ K,
-    RequiredKey p request answer k ∧
-    ∃ j, Provenance.Demands answer i j ∧ (answer.entries.val[j]?).map (·.place) = some k
+  ∀ N, out e.outcome = .waits N → ∀ n ∈ N, ReadsKey answer i n.1
 
-/-- A result is not at the place of a request value, so that holds of every result. -/
-def ResultsRequired : Prop := ∀ p rk limits plan request answer,
-  planning.plan p rk limits = ok (.Accepted plan) → evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
+/-- A result is not at the place of a request value, so both hold of every result. -/
+def ResultsWait : Prop := ∀ p rk limits plan sent request answer,
+  planning.plan p rk limits = ok (.Accepted plan) →
+  evaluation.intake.intake plan sent = ok (.Accepted ⟨plan, request⟩) →
   evaluation.eval ⟨plan, request⟩ = ok answer →
   ∀ n ∈ answer.outlets.val, ∀ e, answer.entries.val[n.val]? = some e →
-  ∀ K, (reading e.analysis).outcome = .veto (.missing K) → ∀ k ∈ K,
-    RequiredKey p request answer k ∧
-    ∃ j, Provenance.Demands answer n.val j ∧ (answer.entries.val[j]?).map (·.place) = some k
+  ∀ N, out e.outcome = .waits N → N.Nonempty ∧
+    ∀ x ∈ N, Awaited p request answer n.val x ∧ ReadsKey answer n.val x.1
 
-/-- Nor is a swept place, so that holds of every swept place. -/
-def SweptRequired : Prop := ∀ p limits request answer, Obtained p limits request answer →
+/-- Nor is a swept place, so both hold of every swept place. -/
+def SweptWait : Prop := ∀ p limits request answer, Obtained p limits request answer →
   IsSwept p answer → ∀ n ∈ answer.outlets.val, ∀ e, answer.entries.val[n.val]? = some e →
-  ∀ K, (reading e.analysis).outcome = .veto (.missing K) → ∀ k ∈ K,
-    RequiredKey p request answer k ∧
-    ∃ j, Provenance.Demands answer n.val j ∧ (answer.entries.val[j]?).map (·.place) = some k
+  ∀ N, out e.outcome = .waits N → N.Nonempty ∧
+    ∀ x ∈ N, Awaited p request answer n.val x ∧ ReadsKey answer n.val x.1
 
 /-! ## 5. Explanation faithfulness -/
 
-/-- The outcome of a place, and the list of its demanded reads, are determined by the outcomes of
-those reads. Open keys, asked keys, and places that are not demanded do not matter. -/
-def RuleDemand : Prop := ∀ p request frames α β place a a' reads reads' term,
+/-- The outcome of a place, and what it reads, in order, are determined by the outcomes of what it
+reads. -/
+def RuleReads : Prop := ∀ p request frames α β place a a' reads reads' term,
   Explanation.Once frames → Explanation.ListsWithin α →
   Rule p request frames α place a reads term → Rule p request frames β place a' reads' term →
-  (∀ pl, (pl, true) ∈ reads → (α pl).outcome = (β pl).outcome) →
-  a.outcome = a'.outcome ∧ reads.filter (·.2) = reads'.filter (·.2)
+  (∀ pl ∈ reads, α pl = β pl) → a = a' ∧ reads = reads'
 
-/-- The explanation of an entry gives its outcome, and what it demands: analyses that are by the
-rules at the places of the explanation do, whatever they are elsewhere. -/
+/-- The explanation of an entry gives its outcome, and what it reads: analyses that are by the rules at
+the places of the explanation do, whatever they are elsewhere. -/
 def Explained : Prop := ∀ p limits request answer, Obtained p limits request answer →
   ∀ β (i : Nat) e, answer.entries.val[i]? = some e → Explanation.Explains p request answer β i →
-    (β e.place).outcome = out e.analysis.outcome ∧
+    β e.place = out e.outcome ∧
     ∀ node reads, p.terms.val[e.place.term.val]? = some node →
       Rule p request answer.frames.val β e.place (β e.place) reads node.term →
-      (readPlaces answer.entries.val e.reads.val).filter (·.2) =
-        (reads.filter (·.2)).map fun r => (some r.1, r.2)
+      readPlaces answer.entries.val e.reads.val = reads.map some
 
 /-! ## 6. Dimension soundness -/
 
@@ -262,57 +263,29 @@ def OneFamily : Prop := ∀ p limits request answer, Obtained p limits request a
 
 /-- The two ends of a range of measures are of one family. -/
 def RangeFamily : Prop := ∀ p limits request answer, Obtained p limits request answer →
-  ∀ e ∈ answer.entries.val, ∀ v a b, out e.analysis.outcome = .value v →
+  ∀ e ∈ answer.entries.val, ∀ v a b, out e.outcome = .value v →
   IsOrHolds v (.range a b) → ∀ F G, HasFamily a F → HasFamily b G → F = G
 
-/-! ## 7. Stability, and the open and asked keys
+/-! ## 7. Stability
 
 `Stability` (`Stability.lean`) is the theorem for any two answers whose frames are made as those of
 an evaluation; `AnswersStable` is for answers of the functions. -/
 
-/-- More data changes no settled outcome, and turns no veto that asks for nothing into a value. -/
-def AnswersStable : Prop := ∀ p limits request request' answer answer' owners owners' φ,
+/-- More data never changes what is determined: a value stays the same value, and a veto stays a
+veto. -/
+def AnswersStable : Prop := ∀ p limits request request' answer answer',
   Obtained p limits request answer → Obtained p limits request' answer' →
-  OwnersOk p limits.rows.val request owners → OwnersOk p limits.rows.val request' owners' →
-  Extends p owners' φ request request' →
+  More p request request' answer answer' →
   ∀ e ∈ answer.entries.val, ∀ e' ∈ answer'.entries.val,
   SamePlace answer.frames.val answer'.frames.val e.place e'.place →
-    ((reading e.analysis).openKeys = ∅ → SameOut answer.frames.val answer'.frames.val
-      (out e.analysis.outcome) (out e'.analysis.outcome) ∧ (reading e'.analysis).openKeys = ∅) ∧
-    ((∃ r, out e.analysis.outcome = .veto r) → (reading e.analysis).askedKeys = ∅ →
-      ∃ r, out e'.analysis.outcome = .veto r)
-
-/-- The asked keys are open, a value asks for nothing, and the keys of a veto for missing data are
-open. -/
-def Keys : Prop := ∀ p limits request answer, Obtained p limits request answer →
-  ∀ e ∈ answer.entries.val,
-    (reading e.analysis).askedKeys ⊆ (reading e.analysis).openKeys ∧
-    (∀ v, (reading e.analysis).outcome = .value v → (reading e.analysis).askedKeys = ∅) ∧
-    ∀ K, (reading e.analysis).outcome = .veto (.missing K) → K ⊆ (reading e.analysis).openKeys
-
-/-- Every open key is of a required parameter that nothing binds and the request does not
-provide. -/
-def OpenRequired : Prop := ∀ p limits request answer, Obtained p limits request answer →
-  ∀ e ∈ answer.entries.val, NotGiven p e.place →
-  ∀ k ∈ (reading e.analysis).openKeys, RequiredKey p request answer k
-
-/-- That holds of every result. -/
-def ResultsOpen : Prop := ∀ p rk limits plan request answer,
-  planning.plan p rk limits = ok (.Accepted plan) → evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
-  evaluation.eval ⟨plan, request⟩ = ok answer →
-  ∀ n ∈ answer.outlets.val, ∀ e, answer.entries.val[n.val]? = some e →
-  ∀ k ∈ (reading e.analysis).openKeys, RequiredKey p request answer k
-
-/-- That holds of every swept place. -/
-def SweptOpen : Prop := ∀ p limits request answer, Obtained p limits request answer →
-  IsSwept p answer → ∀ n ∈ answer.outlets.val, ∀ e, answer.entries.val[n.val]? = some e →
-  ∀ k ∈ (reading e.analysis).openKeys, RequiredKey p request answer k
+  SameAt p request request' answer answer' e.place e'.place →
+    Stays answer.frames.val answer'.frames.val (out e.outcome) (out e'.outcome)
 
 /-! ## 8. The approximate functions (8.3) -/
 
 def SqrtApproximates : Prop := ∀ (kind : ℚ → Val) (q : ℚ), Fits q →
   Approximated kind √(q : ℝ) (0 ≤ q) (approximated kind (math.approximate.sqrt (representation q))) ∧
-    approximated kind (math.approximate.sqrt (representation q)) ≠ .veto (.computation .NotDecided)
+    approximated kind (math.approximate.sqrt (representation q)) ≠ .veto .NotDecided
 
 def SinApproximates : Prop := ∀ (kind : ℚ → Val) (q : ℚ), Fits q →
   Approximated kind (Real.sin q) True (approximated kind (math.approximate.sin (representation q)))
@@ -322,7 +295,7 @@ def CosApproximates : Prop := ∀ (kind : ℚ → Val) (q : ℚ), Fits q →
 
 def TanApproximates : Prop := ∀ (kind : ℚ → Val) (q : ℚ), Fits q →
   Approximated kind (Real.tan q) True (approximated kind (math.approximate.tan (representation q))) ∨
-    approximated kind (math.approximate.tan (representation q)) = .veto (.computation .NotDecided) ∧
+    approximated kind (math.approximate.tan (representation q)) = .veto .NotDecided ∧
       Approximate.NearPole q
 
 def AsinApproximates : Prop := ∀ (kind : ℚ → Val) (q : ℚ), Fits q →
@@ -346,7 +319,7 @@ def ExpApproximates : Prop := ∀ (kind : ℚ → Val) (q : ℚ), Fits q →
 def PowerApproximates : Prop := ∀ (kind : ℚ → Val) (x y : ℚ), Fits x → Fits y →
   if x = 0 ∧ y < 0 then
     approximated kind (math.approximate.power (representation x) (representation y)) =
-      .veto (.computation .DivisionByZero)
+      .veto .DivisionByZero
   else Approximated kind (Approximate.realPower x y) (¬ (x < 0 ∧ Even y.den))
     (approximated kind (math.approximate.power (representation x) (representation y)))
 
@@ -354,12 +327,12 @@ def PowerApproximates : Prop := ∀ (kind : ℚ → Val) (x y : ℚ), Fits x →
 
 /-- Every key of an index contains a value: some values match it. -/
 def KeysContain : Prop := ∀ p limits request answer, Obtained p limits request answer →
-  ∀ e ∈ answer.entries.val, ∀ es, out e.analysis.outcome = .value (.index es) →
+  ∀ e ∈ answer.entries.val, ∀ es, out e.outcome = .value (.index es) →
   ∀ k ∈ es, ∃ vs, KeyMatches k.2 vs
 
 /-- No values match the keys of two entries of an index. -/
 def KeysDistinct : Prop := ∀ p limits request answer, Obtained p limits request answer →
-  ∀ e ∈ answer.entries.val, ∀ es, out e.analysis.outcome = .value (.index es) →
+  ∀ e ∈ answer.entries.val, ∀ es, out e.outcome = .value (.index es) →
   ∀ (i j : Nat) a b vs, es[i]? = some a → es[j]? = some b → KeyMatches a.2 vs → KeyMatches b.2 vs →
     i = j
 
@@ -368,11 +341,11 @@ values. By `KeysDistinct` there is only one. -/
 def LookupFinds : Prop := ∀ p limits request answer, Obtained p limits request answer →
   ∀ e ∈ answer.entries.val, ∀ node, p.terms.val[e.place.term.val]? = some node →
   ∀ operands, node.term = .Primitive .Lookup operands →
-  ∀ v, out e.analysis.outcome = .value v →
+  ∀ v, out e.outcome = .value v →
     ∃ a rest es vs key row k, operands.val = a :: rest ∧
-      (analysisAt answer.entries.val ⟨e.place.frame, a⟩).outcome = .value (.index es) ∧
+      analysisAt answer.entries.val ⟨e.place.frame, a⟩ = .value (.index es) ∧
       List.Forall₂ (fun x w =>
-        (analysisAt answer.entries.val ⟨e.place.frame, x⟩).outcome = .value w) rest vs ∧
+        analysisAt answer.entries.val ⟨e.place.frame, x⟩ = .value w) rest vs ∧
       (vs.map base).mapM keyPart = some key ∧ v = .instance row ∧ (row, k) ∈ es ∧
       KeyMatches k key
 
@@ -380,12 +353,12 @@ def LookupFinds : Prop := ∀ p limits request answer, Obtained p limits request
 def IndexHolds : Prop := ∀ p limits request answer, Obtained p limits request answer →
   ∀ e ∈ answer.entries.val, ∀ node, p.terms.val[e.place.term.val]? = some node →
   ∀ each, node.term = .Each each → each.operator = .Index →
-  ∀ v, out e.analysis.outcome = .value v →
+  ∀ v, out e.outcome = .value v →
     ∃ elements ks vs,
-      (analysisAt answer.entries.val ⟨e.place.frame, each.list⟩).outcome = .value (.list elements) ∧
+      analysisAt answer.entries.val ⟨e.place.frame, each.list⟩ = .value (.list elements) ∧
       AreElements answer.frames.val ks e.place each.scope elements ∧
       List.Forall₂ (fun k w =>
-        (analysisAt answer.entries.val ⟨k, each.body⟩).outcome = .value w) ks vs ∧
+        analysisAt answer.entries.val ⟨k, each.body⟩ = .value w) ks vs ∧
       v = .index (vs.flatMap entriesOf)
 
 end Lemma.Specification

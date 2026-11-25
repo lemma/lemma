@@ -1,6 +1,7 @@
 //! Outcomes (`CORE.md` 3.2).
 
-use crate::evaluation::values::{Item, Message, Outcome, Reason, Value};
+use crate::evaluation::key_sets::one;
+use crate::evaluation::values::{Item, Lack, Message, Need, Outcome, Place, Value};
 use crate::ir::program::Amount;
 use crate::math::rationals::Rational;
 
@@ -24,5 +25,10 @@ pub fn boolean(b: bool) -> Outcome {
 }
 
 pub fn veto(message: Message) -> Outcome {
-    Outcome::Veto(Reason::Computation(message))
+    Outcome::Veto(message)
+}
+
+/// Waiting for one key.
+pub fn waits(place: Place, lack: Lack) -> Outcome {
+    Outcome::Waits(one(Need { place, lack }))
 }

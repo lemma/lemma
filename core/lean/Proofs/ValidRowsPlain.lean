@@ -83,7 +83,7 @@ variable {p : Program} {P : Meaning.Program} {S : Meaning.Signature} {R : Meanin
 /-- The terms that this file types. -/
 def IsPlain : Term → Prop
   | .Boolean _ | .Number _ | .Ratio _ | .Text _ | .Date _ | .Time _ | .Instant | .Own | .Read _
-  | .Binder _ | .Implicit _ | .Veto _ _ | .Probe _ | .Junction _ _ | .Choose _ _ | .List _
+  | .Binder _ | .Implicit _ | .Veto _ | .Probe _ | .Junction _ _ | .Choose _ _ | .List _
   | .End _ _ => True
   | _ => False
 
@@ -200,7 +200,7 @@ theorem typed_plain (h : NodeAt p P S R e node Γ T parts body literals) (ht : I
       refine ⟨_, hi, subtype_of (c := WrittenTypes.countOf p Γ) ?_⟩
       rw [hτ, free_written hfree]
       exact type_refl _
-  | Veto k m => trivial
+  | Veto m => trivial
   | Probe a =>
     rw [htt] at hf hop
     cases hf

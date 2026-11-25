@@ -124,7 +124,7 @@ fn merge_runs(sorting: Sorting, runs: &[Vec<usize>]) -> Vec<Vec<usize>> {
 }
 
 /// The next but one, up to a count.
-fn after_two(count: usize, i: usize) -> usize {
+pub fn after_two(count: usize, i: usize) -> usize {
     if count - i <= 2 {
         count
     } else {

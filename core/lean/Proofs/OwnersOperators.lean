@@ -30,7 +30,7 @@ theorem value_ends {frames : List Frame} {key : Key} {w : Value} {T : Ty} {x : E
   | list h => exact absurd hr.1 h
 
 theorem range_value (a b : Val) : applyBases .Range [a, b] = match compareVals a b with
-    | none => .veto (.computation .NoOrdering)
+    | none => .veto .NoOrdering
     | some .gt => .value (.range b a)
     | some _ => .value (.range a b) := by
   have h : approximates .Range [a, b] = none := by cases a <;> cases b <;> rfl
@@ -64,16 +64,16 @@ theorem end_origin {x : EndType} (h : originOf (.Range x) = some (.By path)) :
 /-- 7.4, 7.10, 7.12: a primitive. -/
 theorem primitive_owned (h : AnswerOf p limits request answer) {place : Place} {node : Node}
     {op : Operator} {es : alloc.vec.Vec Usize} (ht : node.term = .Primitive op es)
-    (hty : Typed p node) {a : Reading} {reads : List (Place × Bool)}
+    (hty : Typed p node) {a : Out} {reads : List Place}
     (hr : Rule p request answer.frames.val (analysisAt answer.entries.val) place a reads node.term)
     (hreads : ReadsOwned p answer (analysisAt answer.entries.val) reads)
-    (hv : a.outcome = .value v) (ho : originOf node.ty.base = some (.By path)) :
+    (hv : a = .value v) (ho : originOf node.ty.base = some (.By path)) :
     AllOwned p answer place.frame path v := by
   rw [ht] at hr
   simp only [Typed, ht] at hty
   obtain ⟨rfl, rfl⟩ := hr
   obtain ⟨vs, hvs, hout, hall⟩ := strict_value hv
-  have hread : ∀ e ∈ es.val, ((⟨place.frame, e⟩ : Place), true) ∈ primitiveReads
+  have hread : ∀ e ∈ es.val, (⟨place.frame, e⟩ : Place) ∈ strictReads
       (analysisAt answer.entries.val) (es.val.map (⟨place.frame, ·⟩)) :=
     fun e he => hall _ (List.mem_map.mpr ⟨e, he, rfl⟩)
   have plain : (∃ ks k, List.Forall₂ (HasKind p) es.val ks ∧ Row op ks k ∧
@@ -135,7 +135,7 @@ theorem primitive_owned (h : AnswerOf p limits request answer) {place : Place} {
     rw [lower_value] at hout
     cases hout
     obtain ⟨c, hc, hcf⟩ := origin_fits hfit ho
-    have h1 := hreads (⟨place.frame, e⟩, true) (hread e (by rw [hes]; simp)) _ hu n c hn
+    have h1 := hreads ⟨place.frame, e⟩ (hread e (by rw [hes]; simp)) _ hu n c hn
       (by rw [hnx.2]; exact origin_end hc)
     exact .item (Owns.lead (fun o hlo => h1.owns o (.lower hlo)) (.fits hcf)) (endVal_not_list lo)
   case Upper =>
@@ -148,7 +148,7 @@ theorem primitive_owned (h : AnswerOf p limits request answer) {place : Place} {
     rw [upper_value] at hout
     cases hout
     obtain ⟨c, hc, hcf⟩ := origin_fits hfit ho
-    have h1 := hreads (⟨place.frame, e⟩, true) (hread e (by rw [hes]; simp)) _ hu n c hn
+    have h1 := hreads ⟨place.frame, e⟩ (hread e (by rw [hes]; simp)) _ hu n c hn
       (by rw [hnx.2]; exact origin_end hc)
     exact .item (Owns.lead (fun o hhi => h1.owns o (.upper hhi)) (.fits hcf)) (endVal_not_list hi)
   case Member => exact (origin_kind hty.1 ho).elim
@@ -228,10 +228,10 @@ theorem each_owned (h : AnswerOf p limits request answer)
     (hp : Premises p) {place : Place} {f : Frame} {node : Node} {each : Each}
     (hn : p.terms.val[place.term.val]? = some node)
     (hf : answer.frames.val[place.frame.val]? = some f) (hs : f.scope = node.scope)
-    (ht : node.term = .Each each) {a : Reading} {reads : List (Place × Bool)}
+    (ht : node.term = .Each each) {a : Out} {reads : List Place}
     (hr : Rule p request answer.frames.val (analysisAt answer.entries.val) place a reads node.term)
     (hreads : ReadsOwned p answer (analysisAt answer.entries.val) reads)
-    (hv : a.outcome = .value v) (ho : originOf node.ty.base = some (.By path)) :
+    (hv : a = .value v) (ho : originOf node.ty.base = some (.By path)) :
     AllOwned p answer place.frame path v := by
   obtain ⟨-, -, hwf, hty⟩ := premises_term hp hn
   rw [ht] at hr
@@ -244,7 +244,7 @@ theorem each_owned (h : AnswerOf p limits request answer)
   split at hr
   · rename_i es hes
     obtain ⟨ks, hks, ha, hre⟩ := hr
-    rw [ha, Explanation.dependent_outcome] at hv
+    rw [ha] at hv
     obtain ⟨key, w, hwv, hw⟩ := h.value_typed hes hlist
     obtain ⟨xs, hxs⟩ := value_list hw hll
     rw [hwv] at hxs
@@ -257,7 +257,7 @@ theorem each_owned (h : AnswerOf p limits request answer)
       intro k hk b hb
       obtain ⟨j, x, hel⟩ := elements_element hks hmax hk
       exact (Leads.fits hb).trans (Leads.root fun w hw => (element_root hel hf hroot w).mpr hw)
-    have hlr : ((⟨place.frame, each.list⟩ : Place), true) ∈ reads := by rw [hre]; simp
+    have hlr : (⟨place.frame, each.list⟩ : Place) ∈ reads := by rw [hre]; simp
     have sub : ∀ {T : Ty}, Specification.Subtype list.ty T → T = node.ty →
         ∀ x ∈ xs.val.map element, ElementOwns p answer place.frame path x := by
       intro T hsub hT x hx
@@ -280,11 +280,13 @@ theorem each_owned (h : AnswerOf p limits request answer)
       exact ⟨c, hc, inner k hk c hcf⟩
     case Filter =>
       rw [hopt] at hv hop
+      simp only [eachOf] at hv
       obtain ⟨vs, -, hout, -⟩ := strict_value hv
       cases hout
       exact .list fun x hx => sub hop.1 rfl x (mem_keepElements hx)
     case «Sort» d =>
       rw [hopt] at hv hop
+      simp only [eachOf] at hv
       obtain ⟨vs, -, hout, -⟩ := strict_value hv
       unfold sortOut at hout
       split_ifs at hout
@@ -293,7 +295,8 @@ theorem each_owned (h : AnswerOf p limits request answer)
     case Find y =>
       rw [hopt] at hv hop hbody
       obtain ⟨⟨yn, hyn, hfit⟩, -⟩ := hop
-      obtain ⟨pl, b, hmem, hplv, hd | ⟨c, hc⟩⟩ := choose_value (w := true) hv
+      simp only [eachOf] at hv
+      obtain ⟨pl, hmem, hplv, hd | ⟨c, hc⟩⟩ := choose_value hv
       · cases hd
       · obtain ⟨k, hk, hkc⟩ := List.mem_map.mp hc
         cases hkc
@@ -328,7 +331,7 @@ theorem each_owned (h : AnswerOf p limits request answer)
         · rename_i hnone
           exact absurd hv (no_instance h hspell hnone)
         · rename_i w hw
-          simp only [headed, Explanation.dependent_outcome] at hv
+          simp only [headed] at hv
           obtain ⟨vs, -, hout, -⟩ := strict_value hv
           obtain ⟨q, rfl⟩ := measured_value hout
           exact .measure (owner_path h hspell hw)
@@ -344,11 +347,11 @@ theorem each_owned (h : AnswerOf p limits request answer)
 
 /-- 7.10: the first or the last element of a list. -/
 theorem end_owned (h : AnswerOf p limits request answer) {place : Place} {node : Node}
-    {last : Bool} {e : Usize} (ht : node.term = .End last e) (hty : Typed p node) {a : Reading}
-    {reads : List (Place × Bool)}
+    {last : Bool} {e : Usize} (ht : node.term = .End last e) (hty : Typed p node) {a : Out}
+    {reads : List Place}
     (hr : Rule p request answer.frames.val (analysisAt answer.entries.val) place a reads node.term)
     (hreads : ReadsOwned p answer (analysisAt answer.entries.val) reads)
-    (hv : a.outcome = .value v) (ho : originOf node.ty.base = some (.By path)) :
+    (hv : a = .value v) (ho : originOf node.ty.base = some (.By path)) :
     AllOwned p answer place.frame path v := by
   rw [ht] at hr
   simp only [Typed, ht] at hty
@@ -357,12 +360,12 @@ theorem end_owned (h : AnswerOf p limits request answer) {place : Place} {node :
   split at hr
   · rename_i es hes
     obtain ⟨ha, hre⟩ := hr
-    rw [ha, Explanation.dependent_outcome] at hv
+    rw [ha] at hv
     obtain ⟨key, w, hwv, hw⟩ := h.value_typed hes hlist
     obtain ⟨xs, hxs⟩ := value_list hw hll
     rw [hwv] at hxs
     cases hxs
-    have hlr : ((⟨place.frame, e⟩ : Place), true) ∈ reads := by rw [hre]; simp
+    have hlr : (⟨place.frame, e⟩ : Place) ∈ reads := by rw [hre]; simp
     have hown := hreads.same hlr hes hlist hfit ho
     have hmem : ∀ x, (if last then (xs.val.map element).getLast? else
         (xs.val.map element).head?) = some x → x ∈ xs.val.map element := by
@@ -375,20 +378,20 @@ theorem end_owned (h : AnswerOf p limits request answer) {place : Place} {node :
       have hxo := hown.elements _ rfl x (hmem x hx)
       cases x with
       | ready u =>
-        simp only [force, settledValue, Out.value.injEq] at hv
+        simp only [force, Out.value.injEq] at hv
         subst hv
         obtain ⟨el, -, hel⟩ := List.mem_map.mp (hmem _ hx)
         exact .item hxo (element_item hel)
       | place pl =>
         simp only [force] at hv
-        have hpr : (pl, true) ∈ reads := by
+        have hpr : pl ∈ reads := by
           rw [hre, hx]; simp [force]
         obtain ⟨en, hen, hep, -⟩ := analysisAt_value hv
         obtain ⟨n, -, hn, -⟩ := h.isAnswer.ruled en hen
         rw [hep] at hn
         obtain ⟨path', hpo, hl⟩ := hxo n hn
         exact (hreads _ hpr v hv n path' hn hpo).lead hl
-    · simp [fixed] at hv
+    · cases hv
   · rename_i hno
     exfalso
     rw [hr.1] at hv

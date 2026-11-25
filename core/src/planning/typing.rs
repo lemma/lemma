@@ -181,7 +181,7 @@ fn fields_typed(program: &Program, e: usize, definitions: &[usize], label: usize
 }
 
 fn is_veto_term(node: &Node) -> bool {
-    matches!(&node.term, Term::Veto(_, _))
+    matches!(&node.term, Term::Veto(_))
 }
 
 fn is_veto_at(program: &Program, e: usize) -> bool {
@@ -388,7 +388,7 @@ fn term_typed(program: &Program, node: &Node) -> bool {
         Term::Choose(default, branches) => {
             has_type(program, *default, &node.ty) && branches_typed(program, branches, &node.ty)
         }
-        Term::Veto(_, _) => true,
+        Term::Veto(_) => true,
         Term::Probe(a) => is(&node.ty, Kind::Boolean) && *a < program.terms.len(),
         Term::List(elements) => list_typed(program, elements, &node.ty),
         Term::Each(each) => each_typed(program, node, *each),

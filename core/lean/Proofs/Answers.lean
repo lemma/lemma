@@ -27,8 +27,8 @@ structure AnswerOf (p : Program) (limits : Limits) (request : Request) (answer :
 variable {p : Program} {rk : Ranking} {limits : Limits} {request : Request} {answer : Answer}
 
 /-- The answers of `eval`. -/
-theorem eval_answer {plan : Plan} (h : planning.plan p rk limits = ok (.Accepted plan))
-    (hi : evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩)) (ha : eval ⟨plan, request⟩ = ok answer) :
+theorem eval_answer {plan : Plan} {sent : Request} (h : planning.plan p rk limits = ok (.Accepted plan))
+    (hi : evaluation.intake.intake plan sent = ok (.Accepted ⟨plan, request⟩)) (ha : eval ⟨plan, request⟩ = ok answer) :
     AnswerOf p limits request answer := by
   obtain ⟨rfl, rfl, owners, hs⟩ := accepted_setting h hi
   have ht := eval_table hs
@@ -81,68 +81,84 @@ theorem AnswerOf.good (h : AnswerOf p limits request answer) : Good p request an
 
 /-- 12, theorem 1: every outcome has the type of its term. -/
 theorem AnswerOf.typed (h : AnswerOf p limits request answer) {e : Entry}
-    (he : e ∈ answer.entries.val) : WellTyped p answer.frames.val e.place e.analysis.outcome := by
+    (he : e ∈ answer.entries.val) : WellTyped p answer.frames.val e.place e.outcome := by
   obtain ⟨plan, owners, t, rfl, -, -, hok, e1, e2⟩ := h.table
   rw [e2] at he
   rw [e1]
   exact hok.typed e he
 
-/-- A veto for missing data names some. -/
+/-- What is waited for is some keys. -/
 theorem AnswerOf.named (h : AnswerOf p limits request answer) {e : Entry}
-    (he : e ∈ answer.entries.val) : (reading e.analysis).outcome ≠ .veto (.missing ∅) := by
+    (he : e ∈ answer.entries.val) {N : Needs} (hN : out e.outcome = .waits N) : N.Nonempty := by
   obtain ⟨plan, owners, t, rfl, -, -, hok, -, e2⟩ := h.table
   rw [e2] at he
-  intro ho
-  have hw := (hok.wf e he).outcome
-  cases hx : e.analysis.outcome with
-  | Value v => simp [reading, out, hx] at ho
-  | Veto r =>
-    cases r with
-    | Missing ks =>
-      simp only [reading, out, why, hx, Out.veto.injEq, Why.missing.injEq] at ho
-      have := (hw ks hx).2
-      rw [keys_eq_empty] at ho
-      exact this (List.length_eq_zero_iff.mp ho)
-    | Computation m => simp [reading, out, why, hx] at ho
-    | InvalidData k m => simp [reading, out, why, hx] at ho
-    | User m => simp [reading, out, why, hx] at ho
+  exact wf_waits (hok.wf e he) hN
 
-/-- 12, theorem 5: the explanation of an entry gives its outcome, and what it demands. -/
+/-- 12, theorem 5: the explanation of an entry gives its outcome, and what it reads. -/
 theorem AnswerOf.explained (h : AnswerOf p limits request answer) {β : Analyses} {i : Nat}
     {e : Entry} (he : answer.entries.val[i]? = some e)
     (hβ : Explanation.Explains p request answer β i) :
-    (β e.place).outcome = out e.analysis.outcome ∧
+    β e.place = out e.outcome ∧
     ∀ node reads, p.terms.val[e.place.term.val]? = some node →
       Rule p request answer.frames.val β e.place (β e.place) reads node.term →
-      (readPlaces answer.entries.val e.reads.val).filter (·.2) =
-        (reads.filter (·.2)).map fun r => (some r.1, r.2) :=
+      readPlaces answer.entries.val e.reads.val = reads.map some :=
   Explanation.explanation_faithful h.isAnswer h.good.tree.once he hβ
 
-/-- 12, theorem 4: the keys of a veto for missing data are those of demanded places of request
-values that are not given. -/
-theorem AnswerOf.missing (h : AnswerOf p limits request answer) {i : Nat} {e : Entry}
-    (he : answer.entries.val[i]? = some e) {K : Set Place}
-    (hK : (reading e.analysis).outcome = .veto (.missing K)) :
-    K.Nonempty ∧ ∃ S : List Nat, S ≠ [] ∧
-      (∀ j ∈ S, Provenance.Demands answer i j ∧
-        ∃ key, Provenance.IsMissingSite p request answer j key) ∧
-      K = {k | ∃ j ∈ S, Provenance.IsMissingSite p request answer j k} :=
-  Provenance.missing_source_of_nonempty h.isAnswer (fun _ he => h.named he) he hK
+/-- No place that the frames of an answer bind, and no element of its lists, is of a request value. -/
+theorem AnswerOf.variables_noGiven (h : AnswerOf p limits request answer) {i : Nat} {f : Frame}
+    {k : Nat} {pl : Place} (hi : answer.frames.val[i]? = some f)
+    (hk : f.variables.val[k]? = some (.Place pl)) : NotGiven p pl := by
+  obtain ⟨scope, hf⟩ := h.frames_typed hi
+  have hlt := (List.getElem?_eq_some_iff.mp hk).1
+  rw [hf.bounds.count] at hlt
+  cases hf.bounds.bound k _ _ _ hk (List.getElem?_eq_getElem hlt)
+    (List.getElem?_eq_getElem (lt_of_lt_of_le hlt hf.bounds.covered)) with
+  | place _ hp => exact hp.read
 
-/-- 12, theorem 7: more data changes no settled outcome, and turns no veto that asks for nothing
-into a value. -/
-theorem AnswerOf.stable {request' : Request} {answer' : Answer} {owners owners' φ}
+theorem AnswerOf.elements_noGiven (h : AnswerOf p limits request answer) {pl q : Place}
+    {es : List Thunk} (ho : analysisAt answer.entries.val pl = .value (.list es))
+    (hq : .place q ∈ es) : NotGiven p q := by
+  unfold analysisAt at ho
+  split at ho
+  · rename_i e he
+    have hm := List.mem_of_find?_eq_some he
+    have ht := h.typed hm
+    obtain ⟨node, frame, hn, -⟩ := h.isAnswer.ruled e hm
+    cases hx : e.outcome with
+    | Veto r => simp [hx, out] at ho
+    | Waits ns => simp [hx, out] at ho
+    | Value v =>
+      cases v with
+      | Item i => cases i <;> simp [hx, out, val, item, measureVal] at ho
+      | List l =>
+        simp only [hx, out, val, Out.value.injEq, Val.list.injEq] at ho
+        rw [← ho, List.mem_map] at hq
+        obtain ⟨x, hxl, hxq⟩ := hq
+        cases x with
+        | Ready i => simp [element] at hxq
+        | Place q' =>
+          obtain rfl : q' = q := by simpa [element] using hxq
+          cases ht node hn _ hx with
+          | list _ _ hes =>
+            cases hes _ hxl with
+            | place hp => exact hp.read
+  · simp at ho
+
+theorem AnswerOf.holds (h : AnswerOf p limits request answer) :
+    HoldsNoGiven p answer.frames.val (analysisAt answer.entries.val) where
+  bindings _ _ _ _ hi hg := h.good.bindings_noGiven h.premises hi hg
+  bounds _ _ _ _ hi hk := h.variables_noGiven hi hk
+  elements _ _ _ ho hq := h.elements_noGiven ho hq
+
+/-- 12, theorem 7: more data never changes what is determined. -/
+theorem AnswerOf.stable {request' : Request} {answer' : Answer}
     (h : AnswerOf p limits request answer) (h' : AnswerOf p limits request' answer')
-    (ho : OwnersOk p limits.rows.val request owners)
-    (ho' : OwnersOk p limits.rows.val request' owners') (hx : Extends p owners' φ request request')
+    (hm : More p request request' answer answer')
     {e e' : Entry} (he : e ∈ answer.entries.val) (he' : e' ∈ answer'.entries.val)
-    (hp : SamePlace answer.frames.val answer'.frames.val e.place e'.place) :
-    ((reading e.analysis).openKeys = ∅ → SameOut answer.frames.val answer'.frames.val
-      (out e.analysis.outcome) (out e'.analysis.outcome) ∧
-        (reading e'.analysis).openKeys = ∅) ∧
-    ((∃ r, out e.analysis.outcome = .veto r) → (reading e.analysis).askedKeys = ∅ →
-      ∃ r, out e'.analysis.outcome = .veto r) := by
-  exact Stability.stability p limits request request' owners owners' φ answer answer' h.premises ho
-    ho' hx h.good h'.good e he e' he' hp
+    (hp : SamePlace answer.frames.val answer'.frames.val e.place e'.place)
+    (hat : SameAt p request request' answer answer' e.place e'.place) :
+    Stays answer.frames.val answer'.frames.val (out e.outcome) (out e'.outcome) := by
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
+  exact Stability.entries_stay h.premises h.holds hm h.good h'.good hi he' hp hat
 
 end Lemma.Proofs

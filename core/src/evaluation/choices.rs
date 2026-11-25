@@ -1,37 +1,25 @@
 //! Choices (`CORE.md` 7.6).
 
-use crate::evaluation::analyses::{branch, fixed, is_boolean, is_settled, is_untrue};
-use crate::evaluation::answer::Read;
-use crate::evaluation::table::{find, with_read, Table};
-use crate::evaluation::values::{Analysis, Item, Message, Outcome, Place, Reason, Value};
+use crate::evaluation::outcomes::veto;
+use crate::evaluation::table::{find, Table};
+use crate::evaluation::values::{Item, Message, Outcome, Place, Value};
 use crate::ir::program::Branch;
 use crate::planning::layout::Layout;
-
-/// A branch whose condition is not settled: the entries of the condition and the body.
-#[derive(Clone, Copy)]
-pub struct Unsettled {
-    pub condition: usize,
-    pub body: usize,
-}
+use crate::vectors::pushed;
 
 /// The branches of a choice so far (7.6).
 pub struct Choosing {
     /// The number of branches read, from the last.
     pub branches: usize,
-    pub unsettled: Vec<Unsettled>,
-    pub reads: Vec<Read>,
-    /// Evaluation gets to the next branch.
-    pub demanded: bool,
-    /// What the scan ends in, once it has.
-    pub end: Option<Analysis>,
+    pub reads: Vec<usize>,
+    /// What the choice ends in, once it has.
+    pub end: Option<Outcome>,
 }
 
 pub fn no_branches() -> Choosing {
     Choosing {
         branches: 0,
-        unsettled: Vec::new(),
         reads: Vec::new(),
-        demanded: true,
         end: None,
     }
 }
@@ -94,7 +82,7 @@ fn scanned(choosing: Choosing) -> Scanning {
     }
 }
 
-/// A branch whose condition is settled and true.
+/// A branch whose condition is true.
 fn choose_body(
     layout: &Layout,
     table: &Table,
@@ -107,77 +95,40 @@ fn choose_body(
             choosing,
             need: Some(body),
         },
-        Some(entry) => {
-            let reads = with_read(choosing.reads, condition, choosing.demanded);
-            scanned(Choosing {
-                branches: choosing.branches + 1,
-                unsettled: choosing.unsettled,
-                reads: with_read(reads, entry, choosing.demanded),
-                demanded: choosing.demanded,
-                end: Some(table.entries[entry].analysis.clone()),
-            })
-        }
+        Some(entry) => scanned(Choosing {
+            branches: choosing.branches + 1,
+            reads: pushed(pushed(choosing.reads, condition), entry),
+            end: Some(table.entries[entry].outcome.clone()),
+        }),
     }
 }
 
-/// A branch whose condition is settled, and not true.
-fn choose_past(condition: usize, end: Option<Analysis>, choosing: Choosing) -> Scanning {
+/// A branch whose condition is not true: the choice goes on, or ends in what the condition has.
+fn choose_past(condition: usize, end: Option<Outcome>, choosing: Choosing) -> Scanning {
     scanned(Choosing {
         branches: choosing.branches + 1,
-        unsettled: choosing.unsettled,
-        reads: with_read(choosing.reads, condition, choosing.demanded),
-        demanded: choosing.demanded,
+        reads: pushed(choosing.reads, condition),
         end,
     })
 }
 
-fn with_unsettled(mut all: Vec<Unsettled>, condition: usize, body: usize) -> Vec<Unsettled> {
-    all.push(Unsettled { condition, body });
-    all
-}
-
-/// A branch whose condition is not settled.
-fn choose_unsettled(
+/// A branch whose condition has an entry.
+fn choose_by(
     layout: &Layout,
     table: &Table,
     condition: usize,
     body: Place,
     choosing: Choosing,
 ) -> Scanning {
-    match find(layout, table, body) {
-        None => Scanning {
-            choosing,
-            need: Some(body),
-        },
-        Some(entry) => {
-            let outcome = &table.entries[condition].analysis.outcome;
-            let yes = is_boolean(outcome, true);
-            let no = is_untrue(outcome);
-            let reads = with_read(choosing.reads, condition, choosing.demanded);
-            scanned(Choosing {
-                branches: choosing.branches + 1,
-                unsettled: with_unsettled(choosing.unsettled, condition, entry),
-                reads: with_read(reads, entry, choosing.demanded && yes),
-                demanded: choosing.demanded && no,
-                end: None,
-            })
-        }
-    }
-}
-
-fn choose_settled(
-    layout: &Layout,
-    table: &Table,
-    condition: usize,
-    body: Place,
-    choosing: Choosing,
-) -> Scanning {
-    match &table.entries[condition].analysis.outcome {
+    match &table.entries[condition].outcome {
         Outcome::Value(Value::Item(Item::Boolean(true))) => {
             choose_body(layout, table, condition, body, choosing)
         }
         Outcome::Value(_) => choose_past(condition, None, choosing),
-        Outcome::Veto(reason) => choose_past(condition, Some(fixed(reason.clone())), choosing),
+        Outcome::Veto(message) => choose_past(condition, Some(veto(*message)), choosing),
+        Outcome::Waits(needs) => {
+            choose_past(condition, Some(Outcome::Waits(needs.clone())), choosing)
+        }
     }
 }
 
@@ -193,13 +144,7 @@ fn choose_branch(
             choosing,
             need: Some(condition),
         },
-        Some(entry) => {
-            if is_settled(&table.entries[entry].analysis) {
-                choose_settled(layout, table, entry, body, choosing)
-            } else {
-                choose_unsettled(layout, table, entry, body, choosing)
-            }
-        }
+        Some(entry) => choose_by(layout, table, entry, body, choosing),
     }
 }
 
@@ -212,10 +157,8 @@ fn choose_default(layout: &Layout, table: &Table, default: Place, choosing: Choo
         },
         Some(entry) => scanned(Choosing {
             branches: choosing.branches,
-            unsettled: choosing.unsettled,
-            reads: with_read(choosing.reads, entry, choosing.demanded),
-            demanded: choosing.demanded,
-            end: Some(table.entries[entry].analysis.clone()),
+            reads: pushed(choosing.reads, entry),
+            end: Some(table.entries[entry].outcome.clone()),
         }),
     }
 }
@@ -224,10 +167,8 @@ fn choose_default(layout: &Layout, table: &Table, default: Place, choosing: Choo
 fn choose_none(choosing: Choosing) -> Scanning {
     scanned(Choosing {
         branches: choosing.branches,
-        unsettled: choosing.unsettled,
         reads: choosing.reads,
-        demanded: choosing.demanded,
-        end: Some(fixed(Reason::Computation(Message::NoMatch))),
+        end: Some(veto(Message::NoMatch)),
     })
 }
 
@@ -264,20 +205,4 @@ pub fn read_branches(
         scanning = choose_next(layout, table, branches, scanning.choosing);
     }
     scanning
-}
-
-/// 10.2: the branches that are not settled, from the innermost out.
-pub fn fold_branches(table: &Table, unsettled: &[Unsettled], end: Analysis) -> Analysis {
-    let mut result = end;
-    let mut j = unsettled.len();
-    while j > 0 {
-        j -= 1;
-        let u = unsettled[j];
-        result = branch(
-            &table.entries[u.condition].analysis,
-            &table.entries[u.body].analysis,
-            &result,
-        );
-    }
-    result
 }

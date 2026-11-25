@@ -1,18 +1,19 @@
 //! The rules of list operators (`CORE.md` 7.10).
 
-use crate::evaluation::analyses::{dependent, fixed, junction_analysis, settled, strict_all};
-use crate::evaluation::answer::Read;
-use crate::evaluation::choices::{fold_branches, no_branches, read_branches, Branches};
+use crate::evaluation::analyses::{junction_of, strict_all};
+use crate::evaluation::choices::{no_branches, read_branches, Branches};
 use crate::evaluation::lists::{copied, mapped};
+use crate::evaluation::outcomes::{item_outcome, veto};
 use crate::evaluation::steps::{
-    append_reads, conclude_list, instance_of, place_in, project_field, strict_analysis, Elements,
-    State, Step, Strictly,
+    append_reads, conclude_headed, copied_head, instance_of, place_in, project_field,
+    strict_outcome, Elements, State, Step, Strictly,
 };
-use crate::evaluation::table::{find, with_read, Conclusion, Table};
-use crate::evaluation::values::{Analysis, Element, Message, Outcome, Place, Reason, Value};
+use crate::evaluation::table::{find, Table};
+use crate::evaluation::values::{Element, Message, Outcome, Place, Value};
 use crate::evaluation::walks::{no_operands, walk_operands, Mode, Operands};
 use crate::ir::program::{Each, ListOperator, Total};
 use crate::planning::layout::Layout;
+use crate::vectors::pushed;
 
 /// The owner of a sum: the entry of its path, and the instance it is (7.10).
 #[derive(Clone, Copy)]
@@ -21,18 +22,10 @@ struct Owner {
     owner: Option<usize>,
 }
 
-/// What depends on the owner.
-fn owned_rest(table: &Table, owner: Owner, rest: Analysis) -> Analysis {
-    match owner.head {
-        None => rest,
-        Some(head) => dependent(&table.entries[head].analysis, &rest),
-    }
-}
-
-fn owned_reads(owner: Owner, reads: &[Read]) -> Vec<Read> {
+fn owned_reads(owner: Owner, reads: &[usize]) -> Vec<usize> {
     match owner.head {
         None => append_reads(Vec::new(), reads),
-        Some(head) => append_reads(with_read(Vec::new(), head, true), reads),
+        Some(head) => append_reads(pushed(Vec::new(), head), reads),
     }
 }
 
@@ -42,29 +35,27 @@ fn conclude_elements(
     operator: ListOperator,
     owner: Owner,
     elements: &[Element],
-    reads: &[Read],
-) -> Analysis {
+    reads: &[usize],
+) -> Outcome {
     match operator {
-        ListOperator::Filter => strict_analysis(
+        ListOperator::Filter => strict_outcome(
             strict_all(&table.entries, reads),
             Strictly::Filter(elements),
         ),
-        ListOperator::Sort(descending) => strict_analysis(
+        ListOperator::Sort(descending) => strict_outcome(
             strict_all(&table.entries, reads),
             Strictly::Sort(descending, elements),
         ),
-        ListOperator::Sum(total) => strict_analysis(
+        ListOperator::Sum(total) => strict_outcome(
             strict_all(&table.entries, reads),
             Strictly::Sum(total, owner.owner),
         ),
         ListOperator::Product(kind) => {
-            strict_analysis(strict_all(&table.entries, reads), Strictly::Product(kind))
+            strict_outcome(strict_all(&table.entries, reads), Strictly::Product(kind))
         }
-        ListOperator::Junction(absorbing) => junction_analysis(absorbing, &table.entries, reads),
-        ListOperator::Unique => {
-            strict_analysis(strict_all(&table.entries, reads), Strictly::Unique)
-        }
-        ListOperator::Index => strict_analysis(strict_all(&table.entries, reads), Strictly::Index),
+        ListOperator::Junction(absorbing) => junction_of(absorbing, &table.entries, reads),
+        ListOperator::Unique => strict_outcome(strict_all(&table.entries, reads), Strictly::Unique),
+        ListOperator::Index => strict_outcome(strict_all(&table.entries, reads), Strictly::Index),
         _ => panic!("BUG: the list operator has no walk"),
     }
 }
@@ -96,14 +87,9 @@ fn walk_elements(
                 choosing: state.choosing,
             }),
         ),
-        None => conclude_list(
-            table,
+        None => conclude_headed(
             list,
-            &owned_rest(
-                table,
-                owner,
-                conclude_elements(table, each.operator, owner, elements, &walked.walk.reads),
-            ),
+            conclude_elements(table, each.operator, owner, elements, &walked.walk.reads),
             &owned_reads(owner, &walked.walk.reads),
         ),
     }
@@ -131,12 +117,7 @@ fn find_element(
             }),
         ),
         None => match scanning.choosing.end {
-            Some(end) => conclude_list(
-                table,
-                list,
-                &fold_branches(table, &scanning.choosing.unsettled, end),
-                &scanning.choosing.reads,
-            ),
+            Some(end) => conclude_headed(list, end, &scanning.choosing.reads),
             None => panic!("BUG: a choice ends without an end"),
         },
     }
@@ -154,12 +135,11 @@ fn owned_elements(
 ) -> Step {
     match find(layout, table, place) {
         None => Step::Need(place, State::Elements(state)),
-        Some(head) => match instance_of(&table.entries[head].analysis.outcome) {
-            None => conclude_list(
-                table,
+        Some(head) => match instance_of(&table.entries[head].outcome) {
+            None => conclude_headed(
                 list,
-                &table.entries[head].analysis,
-                &with_read(Vec::new(), head, true),
+                table.entries[head].outcome.clone(),
+                &pushed(Vec::new(), head),
             ),
             Some(w) => {
                 let owner = Owner {
@@ -212,10 +192,9 @@ fn each_element(
     state: Elements,
 ) -> Step {
     match each.operator {
-        ListOperator::Map => conclude_list(
-            table,
+        ListOperator::Map => conclude_headed(
             list,
-            &settled(Value::List(mapped(state.first, elements.len(), each.body))),
+            Outcome::Value(Value::List(mapped(state.first, elements.len(), each.body))),
             &state.walk.reads,
         ),
         ListOperator::Find(y) => find_element(layout, table, y, each.body, list, elements, state),
@@ -252,14 +231,11 @@ fn each_of(
 pub fn each_list(layout: &Layout, table: &Table, each: Each, operand: Place, state: State) -> Step {
     match find(layout, table, operand) {
         None => Step::Need(operand, state),
-        Some(list) => match &table.entries[list].analysis.outcome {
+        Some(list) => match &table.entries[list].outcome {
             Outcome::Value(Value::List(elements)) => {
                 each_of(layout, table, each, operand.frame, list, elements, state)
             }
-            _ => Step::Done(Conclusion {
-                analysis: table.entries[list].analysis.clone(),
-                reads: with_read(Vec::new(), list, true),
-            }),
+            _ => copied_head(table, list),
         },
     }
 }
@@ -267,12 +243,9 @@ pub fn each_list(layout: &Layout, table: &Table, each: Each, operand: Place, sta
 /// An element of a list, which is forced.
 fn force(layout: &Layout, table: &Table, list: usize, element: &Element) -> Step {
     match element {
-        Element::Ready(item) => conclude_list(
-            table,
-            list,
-            &settled(Value::Item(item.clone())),
-            &no_operands().reads,
-        ),
+        Element::Ready(item) => {
+            conclude_headed(list, item_outcome(item.clone()), &no_operands().reads)
+        }
         Element::Place(place) => project_field(layout, table, list, *place),
     }
 }
@@ -285,12 +258,7 @@ fn force_end(
     elements: &[Element],
 ) -> Step {
     if elements.is_empty() {
-        conclude_list(
-            table,
-            list,
-            &fixed(Reason::Computation(Message::ListEmpty)),
-            &no_operands().reads,
-        )
+        conclude_headed(list, veto(Message::ListEmpty), &no_operands().reads)
     } else {
         force(
             layout,
@@ -313,12 +281,9 @@ fn end_index(last: bool, count: usize) -> usize {
 pub fn end(layout: &Layout, table: &Table, last: bool, operand: Place) -> Step {
     match find(layout, table, operand) {
         None => Step::Need(operand, State::Start),
-        Some(list) => match &table.entries[list].analysis.outcome {
+        Some(list) => match &table.entries[list].outcome {
             Outcome::Value(Value::List(elements)) => force_end(layout, table, last, list, elements),
-            _ => Step::Done(Conclusion {
-                analysis: table.entries[list].analysis.clone(),
-                reads: with_read(Vec::new(), list, true),
-            }),
+            _ => copied_head(table, list),
         },
     }
 }

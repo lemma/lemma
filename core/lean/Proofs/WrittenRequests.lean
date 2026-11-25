@@ -48,8 +48,10 @@ theorem written_items {T : Ty} : ∀ {is : List GivenItem}, (∀ i ∈ is, ItemS
     obtain ⟨vs, hvs⟩ := written_items (is := is) fun j hj => h j (List.mem_cons_of_mem _ hj)
     exact ⟨v :: vs, .cons hv hvs⟩
 
-theorem written_given {g : Given} {T : Ty} (h : Shape p g T) :
+theorem written_given {g : Given} {T : Ty} (h : (∃ n, g = .Invalid n) ∨ Shape p g T) :
     ∃ v, WrittenGiven (measureOf T ≠ none) g v := by
+  rcases h with ⟨n, rfl⟩ | h
+  · exact ⟨_, .invalid⟩
   cases h with
   | item _ hi =>
     obtain ⟨v, hv⟩ := written_item hi
@@ -233,23 +235,18 @@ theorem part_owner {rows : Nat} {owners : List evaluation.intake.Owner}
     rw [applied_by hn ha] at hd'
     exact ⟨_, hother, hd'.symm⟩
 
-/-- What a part gives has the shape of its parameter. -/
+/-- What a part gives is invalid, or has the shape of its parameter. -/
 theorem given_shape {rows : Nat} {owners : List evaluation.intake.Owner}
     (ho : OwnersOk p rows request owners) {part : Option Usize} {path : Meaning.Key} {d x : Usize}
     {definition : Definition} {parameter : Parameter} {g : Given}
     (h : PartOf p request part path d) (hd : p.definitions.val[d.val]? = some definition)
     (hx : definition.parameters.val[x.val]? = some parameter)
-    (hg : givenIn request part x = some g) : Shape p g parameter.declared := by
+    (hg : givenIn request part x = some g) : (∃ n, g = .Invalid n) ∨ Shape p g parameter.declared := by
   unfold givenIn at hg
   simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at hg
   obtain ⟨n, rfl, q, hq, value, hv, rfl⟩ := hg
   obtain ⟨owner, hown, hod⟩ := part_owner ho h n rfl
-  obtain ⟨-, hfit⟩ := ho.fits n.val q owner hq hown
-  rw [hod] at hfit
-  obtain ⟨D, hD, -, hall⟩ := hfit
-  rw [hd] at hD
-  obtain rfl := Option.some.inj hD
-  exact (hall x parameter g hx hv).2
+  exact ho.shaped n.val q owner d definition x.val parameter g hq hown hod hd hx hv
 
 /-! ## Requests -/
 
@@ -303,7 +300,7 @@ end WrittenRequests
 
 /-- An accepted request has a meaning. -/
 theorem request_means : RequestMeans := by
-  intro p rk limits plan request hplan hintake
+  intro p rk limits plan sent request hplan hintake
   obtain ⟨rfl, -, owners, hs⟩ := accepted_setting hplan hintake
   exact ⟨_, WrittenRequests.meant_written hs.premises hs.owners⟩
 

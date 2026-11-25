@@ -343,7 +343,7 @@ def Root.term : Root → Term
 def Path.term (π : Path) : Term := π.labels.foldl .project π.root.term
 
 /-- A veto term. -/
-def IsVeto (t : Term) : Prop := ∃ kind message, t = .veto kind message
+def IsVeto (t : Term) : Prop := ∃ message, t = .veto message
 
 /-- A measure literal. -/
 def IsQuantity (t : Term) : Prop := ∃ n F u ω, t = .quantity n F u ω
@@ -700,7 +700,7 @@ inductive RuleType : Scope → Term → Ty → Prop
       RuleType Γ (.junction β es) (.item .boolean)
   | choose {Γ d bs T} : HasType Γ d T → (∀ b ∈ bs, HasType Γ b.1 (.item .boolean)) →
       (∀ b ∈ bs, HasType Γ b.2 T) → RuleType Γ (.choose d bs) T
-  | veto {Γ kind message T} : RuleType Γ (.veto kind message) T
+  | veto {Γ message T} : RuleType Γ (.veto message) T
   | isVeto {Γ e T} : HasType Γ e T → RuleType Γ (.isVeto e) (.item .boolean)
   /- Lists. -/
   | list {Γ es E} : (∀ e ∈ es, HasType Γ e (.item E)) → RuleType Γ (.list es) (.list E es.length)
@@ -908,13 +908,15 @@ inductive Shape : Given → Ty → Prop
       (∀ i ∈ is, ItemShape P i E) → Shape (.list is) (.list E n)
   | rows {E n m d} : RowsOf (.list E n) d → m ≤ n → Shape (.rows m) (.list E n)
 
-/-- 7.2: the request is well formed: every key is of open parameters, and what it gives has the
-shape of the type of each of them; and it gives nothing below a row that it does not have. -/
+/-- 7.2: the request is well formed: every key is of open parameters, of types that a request can give
+values of, and what it gives is invalid or has the shape of the type of each of them; and it gives
+nothing below a row that it does not have. -/
 structure RequestTyped (σ : Request) : Prop where
   instant : σ.instant.Valid
   finite : {k | σ k ≠ none}.Finite
   constrained : ∀ k, σ k ≠ none → ∃ T, Constrains P S k T
-  shaped : ∀ k g T, σ k = some g → Constrains P S k T → Shape P g T
+  givable : ∀ k T, σ k ≠ none → Constrains P S k T → ∃ g, Shape P g T
+  shaped : ∀ k g T, σ k = some g → Constrains P S k T → g = .invalid ∨ Shape P g T
   rows : ∀ k j k', σ (k ++ .position j :: k') ≠ none → ∃ n, σ k = some (.rows n) ∧ 1 ≤ j ∧ j ≤ n
 
 /-! ## Values, thunks, instances and frames (7.13) -/
@@ -1014,8 +1016,7 @@ inductive ThunkTyped : Frame → Thunk → Ty → Prop
   | ready {Φ v T} : ValueTyped Φ v T → ThunkTyped Φ (.ready v) T
   | term {Φ Φ' Γ t T T'} : FrameTyped Φ' Γ → HasType P S Γ t T' → Native P Γ.definition t →
       Moves P σ Φ' Φ T' T → ThunkTyped Φ (.term Φ' t) T
-  | veto {Φ Φ' Γ kind message T} : FrameTyped Φ' Γ →
-      ThunkTyped Φ (.term Φ' (.veto kind message)) T
+  | veto {Φ Φ' Γ message T} : FrameTyped Φ' Γ → ThunkTyped Φ (.term Φ' (.veto message)) T
 
 /-- A well typed instance: the root's, one that a typed application makes in a typed frame, or a row
 of an open parameter of a well typed instance. What it binds is typed as the application is. -/
@@ -1045,7 +1046,7 @@ inductive FrameTyped : Frame → Scope → Prop
 
 end
 
-/-- An outcome of a type: a value of the type, or any veto. -/
+/-- An outcome of a type: a value of the type, any veto, or waiting for any keys. -/
 def OutcomeTyped (Φ : Frame) (o : Outcome) (T : Ty) : Prop :=
   ∀ v, o = .value v → ValueTyped P S σ Φ v T
 
@@ -1071,9 +1072,9 @@ def Soundness : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ Φ Γ t
   TermTyped P S σ Φ Γ t T → Evaluates P σ Φ t o → OutcomeTyped P S σ Φ o T
 
 /-- The outcome of a parameter has its declared type, and so has that of its request value. -/
-def ParameterSoundness : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ i x s a,
-  (s = .parameter i x ∨ s = .given i x) → SiteTyped P S σ s → Derives P σ s a →
-  OutcomeTyped P S σ i.frame a.outcome (S.parameter i.definition x)
+def ParameterSoundness : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ i x s o,
+  (s = .parameter i x ∨ s = .given i x) → SiteTyped P S σ s → Derives P σ s o →
+  OutcomeTyped P S σ i.frame o (S.parameter i.definition x)
 
 /-- In a typed frame, the binding of an implicit parameter is a typed term of its type. One that is
 fixed has none but the root binding (5.1). -/
@@ -1089,8 +1090,8 @@ def ReachedTyped : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ s, R
 or by its request value. -/
 inductive Has : Frame → Value → Ty → Prop
   | term {Φ Γ t T v} : TermTyped P S σ Φ Γ t T → Evaluates P σ Φ t (.value v) → Has Φ v T
-  | parameter {i x s a v} : s = .parameter i x ∨ s = .given i x → SiteTyped P S σ s →
-      Derives P σ s a → a.outcome = .value v → Has i.frame v (S.parameter i.definition x)
+  | parameter {i x s v} : s = .parameter i x ∨ s = .given i x → SiteTyped P S σ s →
+      Derives P σ s (.value v) → Has i.frame v (S.parameter i.definition x)
 
 /-- A value is another one, or a list with an element that has it as its value. -/
 inductive Yields : Value → Value → Prop
@@ -1134,15 +1135,15 @@ inductive Value.Within : Value → Prop
 
 /-- Every value of a site that an evaluation reaches, and every value of an element of a list, is within
 the limits. -/
-def ValuesWithin : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ s a v u, Reached P σ s →
-  Derives P σ s a → a.outcome = .value v → Yields P σ v u → u.Within
+def ValuesWithin : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ s v u, Reached P σ s →
+  Derives P σ s (.value v) → Yields P σ v u → u.Within
 
 /-! ## 11. List keys (theorem 9) -/
 
 /-- Every key of an index of a site that an evaluation reaches, or of an element of a list there,
 matches some values, and no values match the keys of two of its entries. -/
-def KeysKept : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ s a v es, Reached P σ s →
-  Derives P σ s a → a.outcome = .value v → Yields P σ v (.index es) →
+def KeysKept : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ s v es, Reached P σ s →
+  Derives P σ s (.value v) → Yields P σ v (.index es) →
   (∀ e ∈ es, ∃ vs, Matches e.2 vs) ∧ Distinct es
 
 /-! ## 8. Units and owners (theorem 1, its corollaries, and theorem 6) -/
@@ -1180,10 +1181,10 @@ def TakesOneFamily : Term → Prop
 
 /-- The measures that such a term reads are of one family; those of a magnitude and of a sum are of
 the family that it names. -/
-def OneFamily : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ Φ Γ t T a rs,
-  TermTyped P S σ Φ Γ t T → TakesOneFamily t → Reads P σ (.term Φ t) a rs →
+def OneFamily : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ Φ Γ t T o rs,
+  TermTyped P S σ Φ Γ t T → TakesOneFamily t → Reads P σ (.term Φ t) o rs →
   ∃ F, (∀ e G u, t = .magnitude e G u → F = G) ∧ (∀ G ω e b, t = .total G ω e b → F = G) ∧
-    ∀ r ∈ rs, ∀ v G w, r.analysis.outcome = .value v → HasMeasure v G w → G = F
+    ∀ r ∈ rs, ∀ v G w, r.outcome = .value v → HasMeasure v G w → G = F
 
 /-- The ends of a range are of one family, also of one in a list. -/
 def RangeFamily : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ Φ v T a b F G w w',

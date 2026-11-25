@@ -8,8 +8,9 @@ use crate::math::rationals;
 
 fn fold_value(operator: Operator, total: Outcome, value: &Value) -> Outcome {
     match total {
-        Outcome::Veto(reason) => Outcome::Veto(reason),
         Outcome::Value(total) => apply(operator, &[total, value.clone()]),
+        Outcome::Veto(message) => Outcome::Veto(message),
+        Outcome::Waits(_) => panic!("BUG: a total waits"),
     }
 }
 

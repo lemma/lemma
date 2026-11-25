@@ -13,142 +13,61 @@ variable {plan : Plan} {request : Request} {owners : List evaluation.intake.Owne
   {t : evaluation.table.Table} {place : Place} {frame : Frame} {node : Node} {state : State}
   {d x : Usize} {definition : Definition} {parameter : Parameter} {scope : Scope}
 
-/-! ## Checks as operands -/
-
-theorem refusal_hard (pl : Place) (b : Bool) (m : Usize) (K A : Set Place) :
-    (⟨.veto (refusal pl b m), K, A⟩ : Reading).hard = some (refusal pl b m) := by
-  cases b <;> rfl
-
-theorem check_hard (pl : Place) (b : Bool) (m : Usize) (a : Reading) :
-    (check (refusal pl b m) a).Hard ↔ a.Hard ∨ a.Absorbs false := by
-  unfold Specification.check Reading.Absorbs
-  by_cases h : a.outcome = .value (.boolean false)
-  · rw [ite_eq_left h]
-    simp [Reading.Hard, refusal_hard, h]
-  · rw [ite_eq_right h]
-    simp [h]
-
-theorem check_definitive (pl : Place) (b : Bool) (m : Usize) (a : Reading) :
-    (check (refusal pl b m) a).Definitive ↔ a.Settled ∧ (a.Hard ∨ a.Absorbs false) := by
-  have hh := check_hard pl b m a
-  unfold Reading.Definitive
-  rw [show ((check (refusal pl b m) a).hard ≠ none) = (check (refusal pl b m) a).Hard from rfl, hh]
-  have : (check (refusal pl b m) a).Settled ↔ a.Settled := by
-    unfold Specification.check
-    split_ifs <;> rfl
-  rw [this]
-
-/-- The checks of predicates, from the readings of their conditions. -/
-noncomputable def checksIn (pl : Place) (b : Bool) (ops : List Reading) (cs : List Predicate) :
-    List Reading :=
-  ops.zipWith (fun a (c : Predicate) => check (refusal pl b c.message) a) cs
-
-theorem checks_read (pl : Place) (b : Bool) : ∀ (ops : List Reading) (cs : List Predicate),
-    ops.length = cs.length → readUntil Reading.Definitive (checksIn pl b ops cs) =
-      checksIn pl b (readUntil (StopsAt .Checks) ops) cs := by
-  intro ops
-  induction ops with
-  | nil => intro cs _; cases cs <;> rfl
-  | cons a ops ih =>
-    intro cs hl
-    cases cs with
-    | nil => simp at hl
-    | cons c cs =>
-      simp only [checksIn, List.zipWith_cons_cons, readUntil] at ih ⊢
-      by_cases h : a.Settled ∧ (a.Hard ∨ a.Absorbs false)
-      · have h1 : (check (refusal pl b c.message) a).Definitive :=
-          (check_definitive pl b c.message a).mpr h
-        have h2 : StopsAt .Checks a := h
-        rw [ite_eq_left h1, ite_eq_left h2]
-        simp
-      · have h1 : ¬ (check (refusal pl b c.message) a).Definitive :=
-          fun hx => h ((check_definitive pl b c.message a).mp hx)
-        have h2 : ¬ StopsAt .Checks a := h
-        rw [ite_eq_right h1, ite_eq_right h2, List.zipWith_cons_cons,
-          ih cs (by simpa using hl)]
-
-theorem checks_demand (pl : Place) (b : Bool) : ∀ (ops : List Reading) (cs : List Predicate),
-    ops.length ≤ cs.length → demandUntil Reading.Hard (checksIn pl b ops cs) =
-      demandUntil (EndsAt .Checks) ops := by
-  intro ops
-  induction ops with
-  | nil => intro cs _; cases cs <;> rfl
-  | cons a ops ih =>
-    intro cs hl
-    cases cs with
-    | nil => simp at hl
-    | cons c cs =>
-      simp only [checksIn, List.zipWith_cons_cons, demandUntil] at ih ⊢
-      have hl' : ops.length ≤ cs.length := by simpa using hl
-      by_cases h : a.Hard ∨ a.Absorbs false
-      · have h1 : (check (refusal pl b c.message) a).Hard := (check_hard pl b c.message a).mpr h
-        have h2 : EndsAt .Checks a := h
-        rw [ite_eq_left h1, ite_eq_left h2]
-        congr 1
-        rw [List.map_const', List.map_const', List.length_zipWith, Nat.min_eq_left hl']
-      · have h1 : ¬ (check (refusal pl b c.message) a).Hard :=
-          fun hx => h ((check_hard pl b c.message a).mp hx)
-        have h2 : ¬ EndsAt .Checks a := h
-        rw [ite_eq_right h1, ite_eq_right h2, ih cs hl']
-
 /-! ## The functions -/
 
-/-- 10.2: the analysis of the checks of a value. -/
-theorem checks_analysis_spec {U : Universe} {xs : List Analysis} {s : evaluation.analyses.Strict}
-    (hxs : Stricts U xs s) (v : Value)
-    (hread : readUntil Reading.Definitive (xs.map reading) = xs.map reading) :
-    evaluation.parameters.checks_analysis s (.Value v) ⦃ a => Wf U a ∧
-      ((∃ r, a.outcome = .Veto r) ∨ a.outcome = .Value v) ∧
-      reading a = strict (xs.map reading) (fun _ => .value (val v)) ⦄ := by
+/-- 10.2: the outcome of the checks of a value. -/
+theorem refined_outcome_spec {U : Universe} (hU : U.card ≤ Usize.max) {xs : List Outcome}
+    {s : evaluation.analyses.Strict} (hxs : Stricts U xs s) (hwf : ∀ a ∈ xs, Wf U a) (v : Value) :
+    evaluation.parameters.refined_outcome s (.Value v) ⦃ o => Wf U o ∧
+      (o = .Value v ∨ ∀ w, o ≠ .Value w) ∧
+      out o = strict (xs.map out) (fun _ => .value (val v)) ⦄ := by
   classical
-  unfold evaluation.parameters.checks_analysis
+  unfold evaluation.parameters.refined_outcome
   have h := hxs.state
-  obtain ⟨hv1, hv2, hv3⟩ := strict_veto h (fun _ => .value (val v))
-  have hout : evaluation.parameters.refined_outcome s.hard s.missing s.keys (.Value v) ⦃ o => WfOutcome U o ∧
-      ((∃ r, o = .Veto r) ∨ o = .Value v) ∧ out o =
-        strictOut (xs.map reading) (fun _ => .value (val v)) ⦄ := by
-    unfold evaluation.parameters.refined_outcome
-    cases hs : s.hard with
-    | some r =>
-      obtain ⟨h1, h2⟩ := hv1 r hs
+  have hv := h.veto
+  unfold strict
+  rw [← hv]
+  cases hs : s.veto with
+  | some m =>
+    simp only [spec_ok]
+    exact ⟨wf_veto _ _, .inr (by simp), rfl⟩
+  | none =>
+    simp only
+    unfold evaluation.parameters.refined_unvetoed
+    step as ⟨b, hb⟩
+    have hbe : b = true ↔ s.runs.val = [] := by rw [hb]; simp
+    by_cases hr : b = true
+    · rw [ite_eq_left hr, ite_eq_right (h.runs.empty.mp (hbe.mp hr))]
       simp only [spec_ok]
-      exact ⟨h1, .inl ⟨r, rfl⟩, by rw [h2]; rfl⟩
-    | none =>
-      simp only
-      cases hmb : s.missing with
-      | true =>
-        obtain ⟨h1, h2⟩ := hv2 hs hmb
-        simp only [ite_true, spec_ok]
-        exact ⟨h1, .inl ⟨_, rfl⟩, by rw [h2]; rfl⟩
-      | false =>
-        obtain ⟨-, -, h2⟩ := hv3 hs hmb
-        simp only [Bool.false_eq_true, ite_false, spec_ok]
-        exact ⟨fun ks hk => by simp at hk, .inr trivial, by rw [h2]; rfl⟩
-  step with hout as ⟨o, how, hoc, hoe⟩
-  have hasked := strict_asked_spec h
-  step with hasked as ⟨A, hA, hAe⟩
-  have hana := analysis_spec U o s.«open» A how h.openB hA
-  step with hana as ⟨a, ha, haw, hao⟩
-  refine ⟨haw, hao ▸ hoc, ?_⟩
-  rw [ha, hoe, h.openKeys, hAe, strict, hread]
+      exact ⟨wf_value _ _, .inl trivial, rfl⟩
+    · have hne : s.runs.val ≠ [] := fun hx => hr (hbe.mpr hx)
+      have hw : ∃ o ∈ xs.map out, o.IsWaiting := by
+        by_contra hc
+        exact hne (h.runs.empty.mpr hc)
+      rw [ite_eq_right hr, ite_eq_left hw]
+      have hset := set_of_out hU h.runs hne fun N hN => by
+        obtain ⟨a, ha, hao⟩ := List.mem_map.mp hN
+        exact wf_waits (hwf a ha) hao
+      step with hset as ⟨ns, hnw, hnn⟩
+      exact ⟨hnw, .inr (by simp), by rw [out, hnn]⟩
 
 /-- What a parameter is before its predicates, and what the rules say of it. -/
 structure RawOk (plan : Plan) (request : Request) (t : evaluation.table.Table) (place : Place) (frame : Frame)
     (x : Usize) (parameter : Parameter) (r : evaluation.parameters.Raw) : Prop where
-  wf : Wf (placesOf plan.program t.frames.val) r.analysis
-  typed : OutcomeIs plan.program t.frames.val (rawKey plan.program parameter frame place) r.analysis.outcome
+  wf : Wf (needsOf plan.program t.frames.val) r.outcome
+  typed : OutcomeIs plan.program t.frames.val (rawKey plan.program parameter frame place) r.outcome
     parameter.declared
   short : r.reads.val.length ≤ 1
   reads : ∃ places, Reads t.entries.val r.reads.val places ∧ ∀ α, Agree t.entries.val α →
     Specification.raw plan.program request α frame parameter place x =
-      ⟨reading r.analysis, places, r.provided⟩
+      ⟨out r.outcome, places, r.provided⟩
 
 /-- A value before the predicates is a value of the place. -/
 theorem RawOk.value
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
     (ht : node.term = .Parameter x) {r : evaluation.parameters.Raw}
     (hr : RawOk plan request t place frame x parameter r) :
-    OutcomeIs plan.program t.frames.val (keyAt plan.program t.frames.val place) r.analysis.outcome
+    OutcomeIs plan.program t.frames.val (keyAt plan.program t.frames.val place) r.outcome
       node.ty :=
   hr.typed.lift (fun _ hx => hx.atMost (h.key ht)) h.fits (.inr (h.key ht).1)
 
@@ -156,7 +75,7 @@ theorem unrefined_spec
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
     (ht : node.term = .Parameter x)
     {r : evaluation.parameters.Raw} (hr : RawOk plan request t place frame x parameter r)
-    (hno : (∀ v, r.analysis.outcome ≠ .Value v) ∨ parameter.predicates.val = []) :
+    (hno : (∀ v, r.outcome ≠ .Value v) ∨ parameter.predicates.val = []) :
     evaluation.parameters.unrefined r ⦃ s => StepOk plan request t place node state s ⦄ := by
   unfold evaluation.parameters.unrefined
   simp only [spec_ok]
@@ -168,18 +87,74 @@ theorem unrefined_spec
   simp only [hα α ha]
   left
   refine ⟨hno.imp_left fun hv v hv' => ?_, trivial, trivial⟩
-  cases ho : r.analysis.outcome with
+  cases ho : r.outcome with
   | Value w => exact hv w ho
-  | Veto w => simp [reading, out, ho] at hv'
+  | Veto w => simp [out, ho] at hv'
+  | Waits ns => simp [out, ho] at hv'
+
+/-- What a predicate of a place refuses is in the set of the table. -/
+theorem refused_need
+    (h : AtParameter plan request owners pending t place frame node d x definition parameter)
+    {k : Usize} {v : Val} (hk : IsPredicate t.frames.val k place parameter.scope v)
+    {c : Predicate} (hc : c ∈ parameter.predicates.val) :
+    (⟨place, .Refused c.message⟩ : Need) ∈ needsOf plan.program t.frames.val := by
+  obtain ⟨f, -, hf, -, hs, -, ho, -⟩ := hk
+  obtain ⟨-, -, -, hsc, -⟩ := h.scoped
+  refine needsOf_refused hf ho (d := d) (x := x) ?_ ?_ hs.symm hc
+  · rw [scopeAt, hs]
+    exact hsc
+  · simp [scopeParameter, h.defined, h.declared]
+
+/-- The predicates that a walk over their conditions has read, when it has ended, are those up to
+the first whose check is a veto. -/
+theorem checks_read {es : List Entry} {k : Usize} {cs : List Predicate} {provided : Bool} {w : Walk}
+    (hw : WalkAt (.Checks provided) es (cs.map fun c => ⟨k, c.condition⟩) w)
+    (hend : w.reads.val.length = cs.length ∨ w.stopped = true) {α : Analyses} (hα : Agree es α)
+    (place : Place) :
+    readUntil (fun c : Predicate => (check (refusal place provided c.message)
+      (α ⟨k, c.condition⟩)).IsVeto) cs = cs.take w.reads.val.length := by
+  conv_lhs => rw [← List.take_append_drop w.reads.val.length cs]
+  simp only [← stopsAt_checks]
+  apply readUntil_prefix
+  · intro c hc
+    refine hw.places hα ⟨k, c.condition⟩ ?_
+    rw [← List.map_take, ← List.map_dropLast]
+    exact List.mem_map_of_mem hc
+  · rcases hend with hl | hs
+    · left; rw [hl, List.drop_length]
+    · right
+      obtain ⟨a, ha, hstop⟩ := hw.stopped.mp hs
+      rw [← hw.agree α hα, ← List.map_take, List.map_map] at ha
+      obtain ⟨c, hc, rfl⟩ := List.mem_map.mp ha
+      exact ⟨c, hc, hstop⟩
+
+/-- The outcomes of the checks of the predicates that a walk over their conditions has read. -/
+theorem checksOf_out {es : List Entry} {k : Usize} {cs : List Predicate} {provided : Bool} {w : Walk}
+    (hw : WalkAt (.Checks provided) es (cs.map fun c => ⟨k, c.condition⟩) w) {α : Analyses}
+    (hα : Agree es α) (place : Place) :
+    (checksOf es w.reads.val cs place provided).map out =
+      (cs.take w.reads.val.length).map fun c =>
+        check (refusal place provided c.message) (α ⟨k, c.condition⟩) := by
+  have hl : (outcomesOf es w.reads.val).length = w.reads.val.length := by simp [outcomesOf]
+  have hle : w.reads.val.length ≤ cs.length := by simpa using hw.le
+  have he : (checksOf es w.reads.val cs place provided).map out =
+      (outsOf es w.reads.val).zipWith (fun a (c : Predicate) =>
+        check (refusal place provided c.message) a) (cs.take w.reads.val.length) := by
+    unfold checksOf
+    rw [List.zipWith_eq_zipWith_take_min, hl, Nat.min_eq_left hle, ← hl, List.take_length,
+      List.map_zipWith, ← outcomesOf_out hw.inRange, List.zipWith_map_left]
+    simp only [checkA_out, refusalA_out]
+  rw [he, ← hw.agree α hα, ← List.map_take, List.map_map, List.zipWith_map_left, List.zipWith_self]
+  rfl
 
 theorem conclude_checks_spec
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
     (ht : node.term = .Parameter x)
     {r : evaluation.parameters.Raw} (hr : RawOk plan request t place frame x parameter r) {v : Value}
-    (hv : r.analysis.outcome = .Value v) {k : Usize}
+    (hv : r.outcome = .Value v) {k : Usize}
     (hk : IsPredicate t.frames.val k place parameter.scope (val v))
     (hne : parameter.predicates.val ≠ []) {w : Walk}
-    (hw : WalkAt .Checks t.entries.val
+    (hw : WalkAt (.Checks r.provided) t.entries.val
       (parameter.predicates.val.map fun c => ⟨k, c.condition⟩) w)
     (hend : w.reads.val.length = parameter.predicates.val.length ∨ w.stopped = true) :
     evaluation.parameters.conclude_checks t (alloc.vec.Vec.deref parameter.predicates) place r
@@ -187,124 +162,57 @@ theorem conclude_checks_spec
         StepOk plan request t place node state (.Done c) ⦄ := by
   unfold evaluation.parameters.conclude_checks
   have hok := h.at_.ok
-  have hin := hw.inRange
-  have hin' : InRange (alloc.vec.Vec.deref t.entries).val (alloc.vec.Vec.deref w.reads).val := by
-    simpa using hin
-  have hwf' : ∀ x ∈ (alloc.vec.Vec.deref t.entries).val,
-      Wf (placesOf plan.program t.frames.val) x.analysis := by simpa using hok.wf
+  have hcard := hok.card h.at_.setting
   have hlen : w.reads.val.length ≤ parameter.predicates.val.length := by simpa using hw.le
-  have hca := check_all_spec _ hok.card (alloc.vec.Vec.deref t.entries)
+  have hca := check_all_spec _ hcard (alloc.vec.Vec.deref t.entries)
     (alloc.vec.Vec.deref w.reads) (alloc.vec.Vec.deref parameter.predicates) place r.provided
-    (by simpa using hlen) hin' hwf'
+    (by simpa using hlen) (by simpa using hw.inRange) (by simpa using hok.wf)
+    (fun _ c hc => refused_need h hk (by simpa using hc))
   step with hca as ⟨s, hst⟩
   rw [deref_val, deref_val, deref_val] at hst
-  step as ⟨o, ho⟩
-  subst ho
   rw [hv]
-  -- the readings of the checks
-  have hmap : (checksOf t.entries.val w.reads.val parameter.predicates.val place r.provided).map
-      reading = checksIn place r.provided (readingsOf t.entries.val w.reads.val)
-        parameter.predicates.val := by
-    unfold checksOf checksIn
-    rw [← analysesOf_reading hin, List.map_zipWith, List.zipWith_map_left]
-    congr 1
-    funext a c
-    rw [checkA_reading, refusalA_why]
-  have hrl : (readingsOf t.entries.val w.reads.val).length = w.reads.val.length := by
-    simp [readingsOf]
-  have hreadW := hw.readUntil
-  have hread : readUntil Reading.Definitive
-      ((checksOf t.entries.val w.reads.val parameter.predicates.val place r.provided).map reading) =
-      (checksOf t.entries.val w.reads.val parameter.predicates.val place r.provided).map reading := by
-    rw [hmap]
-    have htake : checksIn place r.provided (readingsOf t.entries.val w.reads.val)
-        parameter.predicates.val = checksIn place r.provided (readingsOf t.entries.val w.reads.val)
-          (parameter.predicates.val.take w.reads.val.length) := by
-      unfold checksIn
-      conv_lhs => rw [List.zipWith_eq_zipWith_take_min, hrl, Nat.min_eq_left hlen, ← hrl,
-        List.take_length, hrl]
-    rw [htake, checks_read _ _ _ _ (by rw [hrl, List.length_take]; omega), hreadW]
-  have hcs := checks_analysis_spec hst v hread
-  step with hcs as ⟨a, haw, hao, har⟩
-  have hdep := dependent_spec _ hok.card r.analysis a hr.wf haw
-  step with hdep as ⟨b, hbw, hbo, hbr⟩
+  have hwf : ∀ a ∈ checksOf t.entries.val w.reads.val parameter.predicates.val place r.provided,
+      Wf (needsOf plan.program t.frames.val) a := by
+    intro a ha
+    unfold checksOf at ha
+    obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem ha
+    rw [List.getElem_zipWith]
+    exact checkA_wf (refusalA_wf fun _ => refused_need h hk (List.getElem_mem _))
+      (outcomes_wf hok hw.inRange _ (List.getElem_mem _))
+  have hro := refined_outcome_spec hcard hst hwf v
+  step with hro as ⟨o, how, hoc, hoe⟩
   have hsmall := h.at_.setting.size.parameters definition (List.mem_of_getElem? h.defined)
   have hpl := hsmall.2.2 parameter (List.mem_of_getElem? h.declared)
   have hshort := hr.short
-  have har' := append_reads_spec r.reads (alloc.vec.Vec.deref w.reads)
+  have har := append_reads_spec r.reads (alloc.vec.Vec.deref w.reads)
     (by rw [deref_val]; scalar_tac)
-  step with har' as ⟨rs, hrs⟩
+  step with har as ⟨rs, hrs⟩
   rw [deref_val] at hrs
   obtain ⟨places, hrd, hα⟩ := hr.reads
-  have hend' : w.reads.val.length =
-      (parameter.predicates.val.map fun c => (⟨k, c.condition⟩ : Place)).length ∨
-      w.stopped = true := by simpa using hend
-  obtain ⟨places', hrd', hended⟩ := hw.ended hend'
-  refine ⟨hbw, ?_, places ++ places', ?_, fun α ha => ?_⟩
-  · rw [hbo]
-    rcases hao with ⟨q, hq⟩ | hq
-    · rw [hq]; exact OutcomeIs.veto
-    · rw [hq, ← hv]; exact hr.value h ht
-  · simp only [hrs]
-    exact hrd.append hrd'
-  · obtain ⟨e1, e2⟩ := hended α ha
-    rw [ht]
-    refine ⟨frame, definition, parameter, h.at_.frameAt,
-      h.definitionAt, h.declared, ?_⟩
+  refine ⟨how, ?_, _, hrs ▸ hrd.append hw.reads, fun α ha => ?_⟩
+  · rcases hoc with ho | ho
+    · rw [ho, ← hv]
+      exact hr.value h ht
+    · exact fun w hw => absurd hw (ho w)
+  · rw [ht]
+    refine ⟨frame, definition, parameter, h.at_.frameAt, h.definitionAt, h.declared, ?_⟩
     simp only [hα α ha]
     right
-    refine ⟨val v, k, by simp [reading, out, hv], hne, hk, ?_, ?_⟩
-    · have hchecks : parameter.predicates.val.map (fun c =>
-          check (refusal place r.provided c.message) (α ⟨k, c.condition⟩)) =
-          checksIn place r.provided ((parameter.predicates.val.map fun c =>
-            (⟨k, c.condition⟩ : Place)).map α) parameter.predicates.val := by
-        unfold checksIn
-        rw [List.map_map, List.zipWith_map_left, List.zipWith_self]
-        rfl
-      have hlast : strict (parameter.predicates.val.map (fun c =>
-          check (refusal place r.provided c.message) (α ⟨k, c.condition⟩)))
-          (fun _ => .value (val v)) = strict (checksIn place r.provided
-            (readingsOf t.entries.val w.reads.val) parameter.predicates.val)
-            (fun _ => .value (val v)) := by
-        unfold strict
-        rw [hchecks, checks_read _ _ _ _ (by simp), e1, ← hmap, hread]
-      rw [hbr, har, hmap, hlast]
-    · have hdem : (parameter.predicates.val.map fun c => (⟨k, c.condition⟩ : Place)).zip
-          (demandUntil Reading.Hard (readUntil Reading.Definitive
-            (parameter.predicates.val.map fun c =>
-              check (refusal place r.provided c.message) (α ⟨k, c.condition⟩)))) = places' := by
-        rw [← e2, walkReads, e1]
-        have hchecks : parameter.predicates.val.map (fun c =>
-            check (refusal place r.provided c.message) (α ⟨k, c.condition⟩)) =
-            checksIn place r.provided ((parameter.predicates.val.map fun c =>
-              (⟨k, c.condition⟩ : Place)).map α) parameter.predicates.val := by
-          unfold checksIn
-          rw [List.map_map, List.zipWith_map_left, List.zipWith_self]
-          rfl
-        rw [hchecks, checks_read _ _ _ _ (by simp), e1,
-          checks_demand _ _ _ _ (by rw [hrl]; exact hlen)]
-      rw [hdem]
+    have hread := checks_read hw hend ha place
+    refine ⟨val v, k, by simp [out, hv], hne, hk, ?_, ?_⟩
+    · rw [hoe, checksOf_out hw ha place, ← hread, ← readUntil_map, strict_readUntil]
+    · rw [hread, List.map_take]
 
 /-- The outcome of a value that is read is the value. -/
 theorem raw_value {r : evaluation.parameters.Raw} (hr : RawOk plan request t place frame x parameter r)
-    {v : Value} (hv : r.analysis.outcome = .Value v) :
+    {v : Value} (hv : r.outcome = .Value v) :
     ∀ α, Agree t.entries.val α →
-      (Specification.raw plan.program request α frame parameter place x).reading.outcome =
+      (Specification.raw plan.program request α frame parameter place x).outcome =
         .value (val v) := by
   intro α hα
   obtain ⟨places, -, h⟩ := hr.reads
   rw [h α hα]
-  simp [reading, out, hv]
-
-theorem readUntil_length (P : Reading → Prop) (ops : List Reading) :
-    (readUntil P ops).length ≤ ops.length := by
-  induction ops with
-  | nil => exact le_refl _
-  | cons a ops ih =>
-    unfold Specification.readUntil
-    split_ifs
-    · simp
-    · simpa using ih
+  simp [out, hv]
 
 /-- The frame for the predicates of a parameter is made once. -/
 theorem predicate_once {p : Program} {frames : List Frame} (h : FrameTree p request frames)
@@ -319,11 +227,11 @@ theorem checks_needs
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
     (ht : node.term = .Parameter x)
     {r : evaluation.parameters.Raw} (hr : RawOk plan request t place frame x parameter r) {v : Value}
-    (hv : r.analysis.outcome = .Value v) {k : Usize} (hne : parameter.predicates.val ≠ [])
+    (hv : r.outcome = .Value v) {k : Usize} (hne : parameter.predicates.val ≠ [])
     (hk : IsPredicate t.frames.val k place parameter.scope (val v)) {pl : Place}
-    (hn : WalkNeeds .Checks t.entries.val
+    (hn : WalkNeeds (.Checks r.provided) t.entries.val
       (parameter.predicates.val.map fun c => ⟨k, c.condition⟩) pl) :
-    Needs plan request t place node.term pl := by
+    TermNeeds plan request t place node.term pl := by
   intro more α a reads htree hα hrule
   rw [ht] at hrule
   obtain ⟨frame', definition', parameter', r1, r2, r3, hcase⟩ := hrule
@@ -335,27 +243,30 @@ theorem checks_needs
   · exact absurd hval (hno _)
   · exact absurd hno hne
   · obtain rfl := predicate_once htree (predicate_extend more hk) hk'
-    obtain ⟨b, hb⟩ := hn α hα
-    refine ⟨b, List.mem_append_right _ ?_⟩
-    have hchecks : parameter'.predicates.val.map (fun c => check (refusal place
-        (Specification.raw plan.program request α frame' parameter' place x).provided c.message)
-          (α ⟨k, c.condition⟩)) = checksIn place
-        (Specification.raw plan.program request α frame' parameter' place x).provided
-        ((parameter'.predicates.val.map fun c => (⟨k, c.condition⟩ : Place)).map α)
-          parameter'.predicates.val := by
-      unfold checksIn
-      rw [List.map_map, List.zipWith_map_left, List.zipWith_self]
-      rfl
-    rw [hchecks, checks_read _ _ _ _ (by simp), checks_demand _ _ _ _
-      ((readUntil_length _ _).trans (by simp))]
-    exact hb
+    have hprov : (Specification.raw plan.program request α frame' parameter' place x).provided =
+        r.provided := by
+      obtain ⟨places, -, hr'⟩ := hr.reads
+      rw [hr' α hα]
+    refine List.mem_append_right _ ?_
+    have hb := hn α hα
+    unfold walkReads at hb
+    rw [readUntil_map] at hb
+    obtain ⟨c, hc, hcp⟩ := List.mem_map.mp hb
+    refine List.mem_map.mpr ⟨c, ?_, hcp⟩
+    rw [hprov]
+    have hstops : (fun c : Predicate => StopsAt (.Checks r.provided) (α ⟨k, c.condition⟩)) =
+        fun c => (check (refusal place r.provided c.message) (α ⟨k, c.condition⟩)).IsVeto := by
+      funext c
+      exact propext (stopsAt_checks place r.provided c.message _)
+    rw [← hstops]
+    exact hc
 
 /-- A parameter reads its source. -/
 theorem source_needs
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
     (ht : node.term = .Parameter x) {s : Source}
     (hs : SourceOk plan request t place frame x parameter s) :
-    Needs plan request t place node.term s.place := by
+    TermNeeds plan request t place node.term s.place := by
   intro more α a reads _ _ hrule
   rw [ht] at hrule
   obtain ⟨frame', definition', parameter', r1, r2, r3, hcase⟩ := hrule
@@ -364,19 +275,19 @@ theorem source_needs
   obtain rfl := Option.some.inj (r3.symm.trans h.declared)
   rw [hs.raw α] at hcase
   rcases hcase with ⟨-, -, rfl⟩ | ⟨-, -, -, -, -, -, rfl⟩
-  · exact ⟨true, List.mem_cons_self⟩
-  · exact ⟨true, List.mem_cons_self⟩
+  · exact List.mem_cons_self
+  · exact List.mem_cons_self
 
 theorem check_predicates_spec
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
     (ht : node.term = .Parameter x)
     {r : evaluation.parameters.Raw} (hr : RawOk plan request t place frame x parameter r) {v : Value}
-    (hv : r.analysis.outcome = .Value v) {ref : Refining}
+    (hv : r.outcome = .Value v) {ref : Refining}
     (hst : StateOk plan.program request t.frames.val t.entries.val place node (.Refining ref)) :
     evaluation.parameters.check_predicates plan.layout t (alloc.vec.Vec.deref parameter.predicates) place r ref
       ⦃ s => StepOk plan request t place node (.Refining ref) s ⦄ := by
   unfold evaluation.parameters.check_predicates
-  obtain ⟨-, -, -, -, -, hcs⟩ := h.scoped
+  obtain ⟨-, -, -, -, -, hcs, -⟩ := h.scoped
   obtain ⟨-, -, hbelow⟩ := h.ranked ht
   -- the state
   obtain ⟨x', hx', hat⟩ := hst
@@ -415,6 +326,11 @@ theorem check_predicates_spec
     rw [h.at_.frameAt] at hc
     cases hc
     rw [hd]
+  have hprov : isProvided plan.program request frame place x = r.provided := by
+    obtain ⟨places, -, hr'⟩ := hr.reads
+    rw [← raw_isProvided plan.program request (analysisAt t.entries.val) frame parameter place x,
+      hr' _ h.at_.ok.agree]
+  rw [hprov] at hw
   have hro := walk_operands_spec h.at_.setting h.at_.ok
     (AreOperands.conditions ref.frame (alloc.vec.Vec.deref parameter.predicates))
     (by rw [deref_val]; exact fun pl hpl => (hvalid pl hpl).1) (by rw [deref_val]; exact hw)
@@ -428,7 +344,7 @@ theorem check_predicates_spec
     obtain ⟨h1, h2⟩ := hvalid pl hm
     simp only [spec_ok]
     refine ⟨h1, h2, habs, ⟨x, ht, ⟨frame, definition, parameter, val v, h.at_.frameAt,
-      h.definitionAt, h.declared, hne, hval, hk, hq⟩⟩, rfl,
+      h.definitionAt, h.declared, hne, hval, hk, hprov ▸ hq⟩⟩, rfl,
       checks_needs h ht hr hv hne hk hnd⟩
   | none =>
     rw [hneed] at hn
@@ -455,8 +371,10 @@ theorem refine_spec
       rw [hb]
       simp [he]
     unfold evaluation.parameters.refine_outcome
-    cases ho : r.analysis.outcome with
+    cases ho : r.outcome with
     | Veto w =>
+      exact unrefined_spec h ht hr (.inl fun v hv => by rw [ho] at hv; simp at hv)
+    | Waits ns =>
       exact unrefined_spec h ht hr (.inl fun v hv => by rw [ho] at hv; simp at hv)
     | Value v =>
       simp only
@@ -511,27 +429,27 @@ theorem refining_read
     rw [hep, habs] at hu
     simp at hu
   have hagree : Agree t.entries.val
-      (Function.update (analysisAt t.entries.val) s.place (fixed (.missing ∅))) := by
+      (Function.update (analysisAt t.entries.val) s.place (.waits ∅)) := by
     intro e he
     rw [Function.update_of_ne (hno e he)]
     exact h.at_.ok.agree e he
   have := hval _ hagree
   rw [hs.raw] at this
-  simp [fixed] at this
+  simp at this
 
 /-- The entry of a veto term has no value. -/
 theorem entry_veto (hok : TableIs plan request pending t) {e : Entry} (he : e ∈ t.entries.val)
     (hv : IsVeto plan.program e.place.term) {key : Key} {T : Ty} :
-    OutcomeIs plan.program t.frames.val key e.analysis.outcome T := by
-  obtain ⟨n, k, m, hn, hnt⟩ := hv
+    OutcomeIs plan.program t.frames.val key e.outcome T := by
+  obtain ⟨n, m, hn, hnt⟩ := hv
   obtain ⟨n', hn', places, -, hrule⟩ := hok.ruled e he
   rw [hn] at hn'
   obtain rfl := Option.some.inj hn'
   have hr := hrule _ hok.agree
   simp only [hnt, Rule] at hr
   intro v hv
-  have := congrArg Reading.outcome hr.1
-  cases k <;> simp [reading, out, hv, Specification.veto, fixed] at this
+  have := hr.1
+  simp [out, hv] at this
 
 theorem refine_term_spec
     (h : AtParameter plan request owners pending t place frame node d x definition parameter)
@@ -565,15 +483,16 @@ theorem refine_term_spec
     subst he'
     step as ⟨a, ha⟩
     subst ha
-    have hroom : (alloc.vec.Vec.new Read).length < Usize.max := by simp; scalar_tac
+    unfold vectors.pushed
+    have hroom : (alloc.vec.Vec.new Usize).length < Usize.max := by simp; scalar_tac
     step as ⟨rs, hrs⟩
-    refine refine_spec h ht ⟨h.at_.ok.wf e' hmem, ?_, ?_, [(s.place, true)], ?_,
+    refine refine_spec h ht ⟨h.at_.ok.wf e' hmem, ?_, ?_, [s.place], ?_,
       fun α hag => ?_⟩ hst
     · rcases hs.typed with hT | hV
       · exact entry_typed h.at_.ok hmem (hep ▸ hT) (hep ▸ hs.belowRaw) (hep ▸ hs.same)
       · exact entry_veto h.at_.ok hmem (hep ▸ hV)
     · simp [hrs]
-    · have := (Reads.nil t.entries.val).push he true
+    · have := (Reads.nil t.entries.val).push he
       rw [hep] at this
       simpa [hrs] using this
     · rw [hs.raw α, ← hep, hag e' hmem]

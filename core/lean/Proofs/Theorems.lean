@@ -5,7 +5,6 @@ import Proofs.Dimensions
 import Proofs.Laws
 import Proofs.ListKeys
 import Proofs.Needed
-import Proofs.OpenKeys
 import Proofs.Owners
 import Proofs.Required
 import Proofs.SweepLaw
@@ -30,12 +29,38 @@ theorem obtained (h : Obtained p limits request answer) :
   | eval h hi ha => exact ⟨answer.outlets, eval_answer h hi ha⟩
   | sweep h hi ha => exact sweep_answers h hi ha
 
-theorem demands {outlets : alloc.vec.Vec Usize} {i j : Nat}
-    (h : Provenance.Demands { answer with outlets := outlets } i j) :
-    Provenance.Demands answer i j := by
-  induction h with
-  | refl => exact .refl
-  | step he hr hd hj _ ih => exact .step he hr hd hj ih
+/-- Every request value of an answer of the functions is read. -/
+theorem obtained_read (h : Obtained p limits request answer) :
+    ∃ outlets, AnswerOf p limits request { answer with outlets := outlets } ∧
+      GivenRead p { answer with outlets := outlets } := by
+  cases h with
+  | eval h hi ha => exact ⟨answer.outlets, eval_answer h hi ha, eval_givenRead h hi ha⟩
+  | sweep h hi ha =>
+    obtain ⟨outlets, hA⟩ := sweep_answers h hi ha
+    obtain ⟨answer', ha', hs, -⟩ := Proofs.sweep_exists h hi
+    obtain rfl : answer' = answer := by
+      rw [ha, ok.injEq] at ha'; exact ha'.symm
+    exact ⟨outlets, hA, hA.swept_givenRead hs.2⟩
+
+theorem read_from {outlets : alloc.vec.Vec Usize} {i j : Nat} :
+    ReadFrom { answer with outlets := outlets } i j ↔ ReadFrom answer i j := by
+  constructor <;> intro h
+  · induction h with
+    | self => exact .self
+    | read he hr hj _ ih => exact .read he hr hj ih
+  · induction h with
+    | self => exact .self
+    | read he hr hj _ ih => exact .read he hr hj ih
+
+theorem awaited {outlets : alloc.vec.Vec Usize} {i : Nat} {n : Place × Lack}
+    (h : Awaited p request { answer with outlets := outlets } i n) : Awaited p request answer i n := by
+  obtain ⟨j, e, node, hj, h⟩ := h
+  exact ⟨j, e, node, read_from.mp hj, h⟩
+
+theorem reads_key {outlets : alloc.vec.Vec Usize} {i : Nat} {key : Place}
+    (h : ReadsKey { answer with outlets := outlets } i key) : ReadsKey answer i key := by
+  obtain ⟨j, hj, h⟩ := h
+  exact ⟨j, read_from.mp hj, h⟩
 
 theorem rooted {outlets : alloc.vec.Vec Usize} {φ : Usize} {root : Root} {w : Usize}
     (h : RootAt p { answer with outlets := outlets } φ root w) : RootAt p answer φ root w := by
@@ -132,15 +157,18 @@ theorem magnitude_found : MagnitudeFound := by
 
 /-! ## 2. The answer exists, and nothing else is evaluated -/
 
-theorem sweep_exists : SweepExists := fun _ _ _ _ _ h hi => Proofs.sweep_exists h hi
+theorem sweep_exists : SweepExists := fun _ _ _ _ _ _ h hi => Proofs.sweep_exists h hi
 
-theorem eval_needed : EvalNeeded := fun _ _ _ _ _ _ h hi ha _ hl => Proofs.eval_needed h hi ha hl
+theorem eval_needed : EvalNeeded := fun _ _ _ _ _ _ _ h hi ha _ hl => Proofs.eval_needed h hi ha hl
 
-theorem eval_reached : EvalReached := fun _ _ _ _ _ _ h hi ha _ hl => Proofs.eval_reached h hi ha hl
+theorem eval_reached : EvalReached := fun _ _ _ _ _ _ _ h hi ha _ hl => Proofs.eval_reached h hi ha hl
 
 theorem sweep_reached : SweepReached := fun _ _ _ h _ hl => Proofs.sweep_reached h hl
 
 /-! ## 3. Determinism -/
+
+theorem accepted_once : AcceptedOnce :=
+  fun _ _ _ _ _ _ _ _ _ _ h h' hi hi' => Proofs.accepted_once h h' hi hi'
 
 theorem determinism : Specification.Determinism := by
   intro p limits limits' request A A' h h' e he e' he' hp
@@ -154,48 +182,50 @@ theorem swept_agree : SweptAgree := by
   obtain ⟨_, h'⟩ := obtained h'
   exact Proofs.swept_agree h.premises h.good h'.good hs hs'
 
-/-! ## 4. Veto provenance -/
+/-! ## 4. Provenance -/
 
 theorem veto_source : VetoSource := by
-  intro p limits request answer h i e he r hr hk
-  obtain ⟨_, h⟩ := obtained h
-  obtain ⟨j, e', node, hd, hrest⟩ := Lemma.Provenance.veto_source h.isAnswer he hr hk
-  exact ⟨j, e', node, demands hd, hrest⟩
+  intro p limits request answer h i e he m hm
+  obtain ⟨_, h, hr⟩ := obtained_read h
+  obtain ⟨j, e', node, hj, hrest⟩ := Lemma.Provenance.veto_source h.isAnswer (h.unbound hr) he hm
+  exact ⟨j, e', node, read_from.mp hj, hrest⟩
 
-theorem missing_source : MissingSource := by
-  intro p limits request answer h i e he K hK
-  obtain ⟨_, h⟩ := obtained h
-  obtain ⟨hn, S, hS, hd, hk⟩ := h.missing he hK
-  exact ⟨hn, S, hS, fun j hj => ⟨demands (hd j hj).1, (hd j hj).2⟩, hk⟩
+theorem wait_source : WaitSource := by
+  intro p limits request answer h i e he N hN
+  obtain ⟨_, h, hr⟩ := obtained_read h
+  obtain ⟨hne, hs⟩ := h.need_source hr he hN
+  exact ⟨hne, fun n hn => awaited (hs n hn)⟩
 
-theorem missing_required : MissingRequired := by
-  intro p limits request answer h i e he hg K hK k hk
-  obtain ⟨_, h⟩ := obtained h
-  obtain ⟨hr, j, hd, hj⟩ := h.required he hg hK k hk
-  exact ⟨hr, j, demands hd, hj⟩
+theorem wait_read : WaitRead := by
+  intro p limits request answer h i e he hg N hN n hn
+  obtain ⟨_, h, hr⟩ := obtained_read h
+  exact reads_key (h.need_read hr he hg hN n hn)
 
-theorem results_required : ResultsRequired :=
-  fun _ _ _ _ _ _ h hi ha _ hn _ he _ hK k hk =>
-    (eval_answer h hi ha).results_required hn he hK k hk
+theorem results_wait : ResultsWait := by
+  intro p rk limits plan sent request answer h hi ha n hn e he N hN
+  have hA := eval_answer h hi ha
+  have hr := eval_givenRead h hi ha
+  obtain ⟨hne, hs⟩ := hA.need_source hr he hN
+  exact ⟨hne, fun x hx => ⟨hs x hx,
+    hA.need_read hr he (outlet_noGiven hA.isAnswer hA.premises hn he) hN x hx⟩⟩
 
-theorem swept_required : SweptRequired := by
-  intro p limits request answer h hs n hn e he K hK k hk
+theorem swept_wait : SweptWait := by
+  intro p limits request answer h hs n hn e he N hN
   obtain ⟨_, h⟩ := obtained h
-  obtain ⟨hr, j, hd, hj⟩ := h.swept_required hs hn he hK k hk
-  exact ⟨hr, j, demands hd, hj⟩
+  have hr := h.swept_givenRead hs
+  obtain ⟨hne, hx⟩ := h.need_source hr he hN
+  exact ⟨hne, fun x hm => ⟨awaited (hx x hm),
+    reads_key (h.need_read hr he (h.swept_noGiven hs hn he) hN x hm)⟩⟩
 
 /-! ## 5. Explanation faithfulness -/
 
-theorem rule_demand : RuleDemand :=
-  fun _ _ _ _ _ _ _ _ _ _ _ ho hl h h' hd => Proofs.Explanation.rule_demand ho hl h h' hd
+theorem rule_reads : RuleReads :=
+  fun _ _ _ _ _ _ _ _ _ _ _ ho hl h h' hd => Proofs.Explanation.rule_reads ho hl h h' hd
 
 theorem explained : Explained := by
   intro p limits request answer h β i e he hx
   obtain ⟨_, h⟩ := obtained h
-  exact h.explained he fun j e node hj => hx j e node (by
-    induction hj with
-    | self => exact .self
-    | step _ hd ih => exact .step ih hd)
+  exact h.explained he fun j e node hj => hx j e node (read_from.mp hj)
 
 /-! ## 6. Dimension soundness -/
 
@@ -209,33 +239,15 @@ theorem range_family : RangeFamily := by
   obtain ⟨_, h⟩ := obtained h
   exact h.range_family he hv hr hF hG
 
-/-! ## 7. Stability, and the open and asked keys -/
+/-! ## 7. Stability -/
 
 theorem stability : Specification.Stability := Lemma.Stability.stability
 
 theorem answers_stable : AnswersStable := by
-  intro p limits request request' answer answer' owners owners' φ h h' ho ho' hx e he e' he' hp
+  intro p limits request request' answer answer' h h' hm e he e' he' hp hat
   obtain ⟨_, h⟩ := obtained h
   obtain ⟨_, h'⟩ := obtained h'
-  exact h.stable h' ho ho' hx he he' hp
-
-theorem keys : Keys := by
-  intro p limits request answer h e he
-  obtain ⟨_, h⟩ := obtained h
-  exact h.keys he
-
-theorem open_required : OpenRequired := by
-  intro p limits request answer h e he hg k hk
-  obtain ⟨_, h⟩ := obtained h
-  exact h.open_required he hg k hk
-
-theorem results_open : ResultsOpen :=
-  fun _ _ _ _ _ _ h hi ha _ hn _ he k hk => (eval_answer h hi ha).results_open hn he k hk
-
-theorem swept_open : SweptOpen := by
-  intro p limits request answer h hs n hn e he k hk
-  obtain ⟨_, h⟩ := obtained h
-  exact h.swept_open hs hn he k hk
+  exact h.stable h' ⟨hm.instant, hm.awaited⟩ he he' hp hat
 
 /-! ## 8. The approximate functions -/
 

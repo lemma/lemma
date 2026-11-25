@@ -47,7 +47,7 @@ theorem gives_boolean (b : Bool) :
   exact ⟨_, hv.symm, .boolean⟩
 
 theorem gives_veto (T : Specification.Kind) (m : Message) :
-    evaluation.outcomes.veto m ⦃ o => Gives T (.veto (.computation m)) o ⦄ := gives_item_veto _ m
+    evaluation.outcomes.veto m ⦃ o => Gives T (.veto m) o ⦄ := gives_item_veto _ m
 
 /-- 8.3: a result of an approximate function. -/
 theorem gives_approximated {k : Amount} {x : math.approximate.Approximation}
@@ -618,12 +618,12 @@ theorem apply_two_eq {op : Operator} (hop : Unindexed op) {vs : Slice Value} {v 
 /-- 8: `apply` on values of the kinds the operator takes. -/
 theorem apply_spec (U : Universe) (op : Operator) (vs : Slice Value) {ts : List Specification.Kind}
     {T : Specification.Kind} (hv : List.Forall₂ ValueOfKind vs.val ts) (hr : Row op ts T) :
-    evaluation.primitives.apply op vs ⦃ o => WfOutcome U o ∧ OfKind o T ∧
+    evaluation.primitives.apply op vs ⦃ o => Wf U o ∧ OfKind o T ∧
       Specification.apply op (vs.val.map val) = some (out o) ⦄ := by
-  have fin : ∀ o, Applies op (vs.val.map val) T o → WfOutcome U o ∧ OfKind o T ∧
+  have fin : ∀ o, Applies op (vs.val.map val) T o → Wf U o ∧ OfKind o T ∧
       Specification.apply op (vs.val.map val) = some (out o) := by
     rintro o ⟨o', h1, h2⟩
-    exact ⟨h2.notMissing U, h2.typed, by rw [h1, h2.out]⟩
+    exact ⟨h2.determined U, h2.typed, by rw [h1, h2.out]⟩
   have hlen : ts.length = 1 ∨ ts.length = 2 := by cases hr <;> simp
   have hl := hv.length_eq
   rcases hlen with h | h
@@ -675,7 +675,7 @@ theorem top_outcome_spec (vs : Slice Value) {a : alloc.vec.Vec Element} {q : mat
     (hl : a.val.length ≤ 1048576) :
     evaluation.primitives.apply .Top vs ⦃ o =>
       (∀ v, o = .Value v → ∃ r : alloc.vec.Vec Element, v = .List r ∧ r.val <+: a.val) ∧
-      (∀ U, WfOutcome U o) ∧ Specification.apply .Top (vs.val.map val) = some (out o) ⦄ := by
+      (∀ U, Wf U o) ∧ Specification.apply .Top (vs.val.map val) = some (out o) ⦄ := by
   rw [apply_two_eq (by simp [Unindexed]) hvs, hvs]
   simp only [evaluation.primitives.apply_two, evaluation.primitives.list_first,
     evaluation.primitives.top_of, evaluation.primitives.top_item]
@@ -773,13 +773,13 @@ theorem apply_values_eq {op : Operator} (hop : op = .Range ∨ op = .Member) (vs
   rcases hop with rfl | rfl <;> rfl
 
 theorem applyValues_eq {op : Operator} (hop : op = .Range ∨ op = .Member) (vs : List Val) :
-    Specification.applyBases op vs = (Specification.apply op vs).getD (.veto (.missing ∅)) := by
+    Specification.applyBases op vs = (Specification.apply op vs).getD (.waits ∅) := by
   rw [Specification.applyBases, ite_eq_left hop]
 
 /-- 7.11: a primitive on values whose bases are of the kinds the operator takes. -/
 theorem apply_bases_spec (U : Universe) (op : Operator) (vs : Slice Value) {ts : List Specification.Kind}
     {T : Specification.Kind} (hv : List.Forall₂ ValueOfKind (vs.val.map baseValue) ts) (hr : Row op ts T) :
-    evaluation.measures.apply_bases op vs ⦃ o => WfOutcome U o ∧ OfKind o T ∧
+    evaluation.measures.apply_bases op vs ⦃ o => Wf U o ∧ OfKind o T ∧
       out o = Specification.applyBases op (vs.val.map val) ⦄ := by
   refine apply_bases_of (Row.plain hr) fun s hs => ?_
   refine spec_mono (apply_spec U op s (by rw [hs]; exact hv) hr) fun o ho => ?_
@@ -791,16 +791,16 @@ theorem apply_bases_spec (U : Universe) (op : Operator) (vs : Slice Value) {ts :
 
 theorem apply_gives {op : Operator} {vs : List Val} {P : Item → Prop} {o' : Out}
     {x : Result Outcome} (hx : x ⦃ o => GivesItem P o' o ⦄) (ha : Specification.apply op vs = some o') :
-    x ⦃ o => (∀ U, WfOutcome U o) ∧ (∀ v, o = .Value v → ∃ i, v = .Item i ∧ P i) ∧
+    x ⦃ o => (∀ U, Wf U o) ∧ (∀ v, o = .Value v → ∃ i, v = .Item i ∧ P i) ∧
       Specification.apply op vs = some (out o) ⦄ :=
-  spec_mono hx fun _ ho => ⟨ho.notMissing, ho.typed, by rw [ho.out, ha]⟩
+  spec_mono hx fun _ ho => ⟨ho.determined, ho.typed, by rw [ho.out, ha]⟩
 
 /-- `shift_duration` and `shift_calendar` (8.4). -/
 theorem shift_outcome_spec (U : Universe) {op : Operator}
     (hop : op = .ShiftDuration ∨ op = .ShiftCalendar) (vs : Slice Value) {d : math.calendar.Date}
     {w : Value} {q : math.rationals.Rational} (hvs : vs.val = [.Item (.Date d), w])
     (hw : baseValue w = .Item (.Number q)) (hd : Calendar.ValidDate d) (hq : Exact q) :
-    evaluation.measures.apply_bases op vs ⦃ o => WfOutcome U o ∧ OfKind o .Date ∧
+    evaluation.measures.apply_bases op vs ⦃ o => Wf U o ∧ OfKind o .Date ∧
       out o = Specification.applyBases op (vs.val.map val) ⦄ := by
   have hplain : ReadsBases op := by rcases hop with rfl | rfl <;> simp [ReadsBases]
   have hqo := (exact_iff q).mp hq
@@ -811,8 +811,8 @@ theorem shift_outcome_spec (U : Universe) {op : Operator}
   rw [apply_two_eq (by rcases hop with rfl | rfl <;> simp [Unindexed]) hs']
   simp only [evaluation.primitives.apply_two, evaluation.primitives.item_first, two_items_eq hplain.1 hplain.2,
     evaluation.primitives.binary, evaluation.dates.date_first]
-  have hfin : ∀ o, (∀ U, WfOutcome U o) ∧ OfKind o .Date ∧
-      Specification.apply op (s.val.map val) = some (out o) → WfOutcome U o ∧ OfKind o .Date ∧
+  have hfin : ∀ o, (∀ U, Wf U o) ∧ OfKind o .Date ∧
+      Specification.apply op (s.val.map val) = some (out o) → Wf U o ∧ OfKind o .Date ∧
         out o = Specification.applyBases op (vs.val.map val) :=
     fun o ho => ⟨ho.1 U, ho.2.1, applyBases_of hplain (by rw [← hs]; exact ho.2.2)⟩
   refine spec_mono ?_ hfin
@@ -828,7 +828,7 @@ theorem span_outcome_spec (U : Universe) {op : Operator}
     (hop : op = .SpanDuration ∨ op = .SpanCalendar) (vs : Slice Value) {a b : math.calendar.Date}
     (hvs : vs.val = [.Item (.Range ⟨.Date a, .Date b⟩)]) (ha : Calendar.ValidDate a)
     (hb : Calendar.ValidDate b) (hab : Calendar.instant a ≤ Calendar.instant b) :
-    evaluation.measures.apply_bases op vs ⦃ o => WfOutcome U o ∧ OfKind o .Number ∧
+    evaluation.measures.apply_bases op vs ⦃ o => Wf U o ∧ OfKind o .Number ∧
       out o = Specification.applyBases op (vs.val.map val) ⦄ := by
   have hplain : ReadsBases op := by rcases hop with rfl | rfl <;> simp [ReadsBases]
   refine apply_bases_of hplain fun s hs => ?_
@@ -836,8 +836,8 @@ theorem span_outcome_spec (U : Universe) {op : Operator}
     rw [hs, hvs]
     rfl
   rw [apply_one_eq (by rcases hop with rfl | rfl <;> simp [Unindexed]) hs']
-  have hfin : ∀ o, (∀ U, WfOutcome U o) ∧ OfKind o .Number ∧
-      Specification.apply op (s.val.map val) = some (out o) → WfOutcome U o ∧ OfKind o .Number ∧
+  have hfin : ∀ o, (∀ U, Wf U o) ∧ OfKind o .Number ∧
+      Specification.apply op (s.val.map val) = some (out o) → Wf U o ∧ OfKind o .Number ∧
         out o = Specification.applyBases op (vs.val.map val) :=
     fun o ho => ⟨ho.1 U, ho.2.1, applyBases_of hplain (by rw [← hs]; exact ho.2.2)⟩
   refine spec_mono ?_ hfin
@@ -852,7 +852,7 @@ theorem span_outcome_spec (U : Universe) {op : Operator}
 theorem calendar_outcome_spec {op : Operator}
     (hop : op = .CalendarYear ∨ op = .CalendarMonth ∨ op = .CalendarWeek) (vs : Slice Value)
     {d : math.calendar.Date} (hvs : vs.val = [.Item (.Date d)]) (hd : Calendar.ValidDate d) :
-    evaluation.measures.apply_bases op vs ⦃ o => (∀ U, WfOutcome U o) ∧
+    evaluation.measures.apply_bases op vs ⦃ o => (∀ U, Wf U o) ∧
       (∀ v, o = .Value v → ∃ i, v = .Item i ∧ IsDateRange i) ∧
       out o = Specification.applyBases op (vs.val.map val) ⦄ := by
   have hplain : ReadsBases op := by rcases hop with rfl | rfl | rfl <;> simp [ReadsBases]
@@ -861,7 +861,7 @@ theorem calendar_outcome_spec {op : Operator}
   rw [apply_one_eq (by rcases hop with rfl | rfl | rfl <;> simp [Unindexed]) hs']
   refine spec_mono (calendar_outcome hd hop) ?_
   rintro o ⟨o', ho', ho⟩
-  refine ⟨ho.notMissing, ho.typed, applyBases_of hplain ?_⟩
+  refine ⟨ho.determined, ho.typed, applyBases_of hplain ?_⟩
   rw [← hs, hs', ho.out, ← ho']
   rcases hop with rfl | rfl | rfl <;>
     simp [Specification.apply, approximates, applyDates, calendarOut, val, item]
@@ -917,7 +917,7 @@ theorem range_of_spec {a b : Item} (h : Comparable a b) : evaluation.primitives.
   step with compare_items_spec h as ⟨o, ho⟩
   have happ : ∀ x, compareVals (item a) (item b) = x → Specification.apply .Range [item a, item b] =
       some (match x with
-        | none => .veto (.computation .NoOrdering)
+        | none => .veto .NoOrdering
         | some .gt => .value (.range (item b) (item a))
         | some _ => .value (.range (item a) (item b))) := by
     rintro x rfl
@@ -946,7 +946,7 @@ theorem range_of_spec {a b : Item} (h : Comparable a b) : evaluation.primitives.
 theorem is_within_spec (l u : Option math.orders.Order) : evaluation.primitives.is_within l u ⦃ o =>
     Gives .Boolean (match l.map orderingOf, u.map orderingOf with
       | some l, some h => .value (.boolean (decide (l ≠ .gt ∧ h = .gt)))
-      | _, _ => .veto (.computation .NoOrdering)) o ⦄ := by
+      | _, _ => .veto .NoOrdering) o ⦄ := by
   unfold evaluation.primitives.is_within
   cases l with
   | none => exact gives_veto _ _
@@ -1334,10 +1334,10 @@ theorem primitive_outcome (U : Universe) {p : Program} {frames : List Frame} {ke
     (vs : Slice Value)
     (hv : List.Forall₂ (fun e v => ∃ node, p.terms.val[e.val]? = some node ∧
       ValueIs p frames key v node.ty) es vs.val) :
-    evaluation.measures.apply_bases op vs ⦃ o => WfOutcome U o ∧ OutcomeIs p frames key o T ∧
+    evaluation.measures.apply_bases op vs ⦃ o => Wf U o ∧ OutcomeIs p frames key o T ∧
       out o = Specification.applyBases op (vs.val.map val) ⦄ := by
   have hrows : (∃ ks k, List.Forall₂ (HasBase p) es ks ∧ Row op ks k ∧ kindOfType T = some k) →
-      evaluation.measures.apply_bases op vs ⦃ o => WfOutcome U o ∧ OutcomeIs p frames key o T ∧
+      evaluation.measures.apply_bases op vs ⦃ o => Wf U o ∧ OutcomeIs p frames key o T ∧
         out o = Specification.applyBases op (vs.val.map val) ⦄ := by
     rintro ⟨ks, k, hks, hr, hk⟩
     refine spec_mono (apply_bases_spec U op vs (bases_of_kinds hks hv) hr) fun o ho => ?_
@@ -1374,7 +1374,7 @@ theorem primitive_outcome (U : Universe) {p : Program} {frames : List Frame} {ke
       obtain ⟨n, hn, hvn⟩ := h
       exact ⟨_, _, rfl, hn, hvn⟩
   have hend : ∀ op, op = .Lower ∨ op = .Upper → EndTyped p es T →
-      evaluation.measures.apply_bases op vs ⦃ o => WfOutcome U o ∧ OutcomeIs p frames key o T ∧
+      evaluation.measures.apply_bases op vs ⦃ o => Wf U o ∧ OutcomeIs p frames key o T ∧
         out o = Specification.applyBases op (vs.val.map val) ⦄ := by
     rintro op hop ⟨e, hes, hT, n, x, hn, hx, hfit⟩
     obtain ⟨v, n', hvs, hn', hvn⟩ := hone e hes
@@ -1388,7 +1388,7 @@ theorem primitive_outcome (U : Universe) {p : Program} {frames : List Frame} {ke
     have hend' : ∀ e : End, ItemIs p frames key.inst (endItem e) (endBase x) →
         Specification.apply op (s.val.map val) = some (.value (endVal e)) →
         (do let i ← evaluation.orders.end_item e
-            ok (Outcome.Value (.Item i))) ⦃ o => WfOutcome U o ∧ OutcomeIs p frames key o T ∧
+            ok (Outcome.Value (.Item i))) ⦃ o => Wf U o ∧ OutcomeIs p frames key o T ∧
           out o = Specification.applyBases op (vs.val.map val) ⦄ := by
       intro e he ha
       step with end_item_spec e as ⟨i, hi⟩
@@ -1402,7 +1402,7 @@ theorem primitive_outcome (U : Universe) {p : Program} {frames : List Frame} {ke
     · exact hend' r.lower hl (by rw [hs']; simp [Specification.apply, approximates, applyDates, val, item])
     · exact hend' r.upper hu (by rw [hs']; simp [Specification.apply, approximates, applyDates, val, item])
   have hshift : ∀ op kind, op = .ShiftDuration ∨ op = .ShiftCalendar → ShiftTyped p es kind T →
-      evaluation.measures.apply_bases op vs ⦃ o => WfOutcome U o ∧ OutcomeIs p frames key o T ∧
+      evaluation.measures.apply_bases op vs ⦃ o => Wf U o ∧ OutcomeIs p frames key o T ∧
         out o = Specification.applyBases op (vs.val.map val) ⦄ := by
     rintro op kind hop ⟨hT, a, b, hes, ⟨n, hn, hnk⟩, m, t, hm, hmt, -⟩
     obtain ⟨v, w, n', m', hvs, hn', hvn, hm', hvm, -, -⟩ := hpair a b hes
@@ -1417,7 +1417,7 @@ theorem primitive_outcome (U : Universe) {p : Program} {frames : List Frame} {ke
     exact ⟨ho.1, fun v hov => ValueOfKind.valueIs (ho.2.1 v hov) hT, ho.2.2⟩
   have hcalendar : ∀ op, op = .CalendarYear ∨ op = .CalendarMonth ∨ op = .CalendarWeek →
       CalendarTyped p es T →
-      evaluation.measures.apply_bases op vs ⦃ o => WfOutcome U o ∧ OutcomeIs p frames key o T ∧
+      evaluation.measures.apply_bases op vs ⦃ o => Wf U o ∧ OutcomeIs p frames key o T ∧
         out o = Specification.applyBases op (vs.val.map val) ⦄ := by
     rintro op hop ⟨e, hes, ⟨n, hn, hnk⟩, hT, hTb⟩
     obtain ⟨v, n', hvs, hn', hvn⟩ := hone e hes
@@ -1431,13 +1431,13 @@ theorem primitive_outcome (U : Universe) {p : Program} {frames : List Frame} {ke
     exact .item hT (by rw [hTb]; exact .ofDates hi)
   have hmember : ∀ v x, vs.val = [.Item v, .Item (.Range x)] → Comparable (endItem x.lower) v →
       Comparable (endItem x.upper) v → kindOfType T = some .Boolean →
-      evaluation.measures.apply_bases .Member vs ⦃ o => WfOutcome U o ∧ OutcomeIs p frames key o T ∧
+      evaluation.measures.apply_bases .Member vs ⦃ o => Wf U o ∧ OutcomeIs p frames key o T ∧
         out o = Specification.applyBases .Member (vs.val.map val) ⦄ := by
     intro v x hvs hl hu hT
     rw [apply_values_eq (.inr rfl), apply_two_eq (by simp [Unindexed]) hvs, applyValues_eq (.inr rfl), hvs]
     refine spec_mono (member_spec hl hu) ?_
     rintro o ⟨o', ho', ho⟩
-    refine ⟨ho.notMissing U, fun v hv => ValueOfKind.valueIs (ho.typed v hv) hT, ?_⟩
+    refine ⟨ho.determined U, fun v hv => ValueOfKind.valueIs (ho.typed v hv) hT, ?_⟩
     rw [List.map_cons, List.map_singleton, val, val, ho', ho.out]
     rfl
   cases op with
@@ -1453,7 +1453,7 @@ theorem primitive_outcome (U : Universe) {p : Program} {frames : List Frame} {ke
     rw [apply_values_eq (.inl rfl), apply_two_eq (by simp [Unindexed]) hvs, applyValues_eq (.inl rfl), hvs]
     refine spec_mono (range_of_spec (hi.comparable hj)) ?_
     rintro o ⟨o', ho', ho⟩
-    refine ⟨ho.notMissing U, fun v hv => ?_, ?_⟩
+    refine ⟨ho.determined U, fun v hv => ?_, ?_⟩
     · obtain ⟨r, rfl, y, rfl, hord, hends⟩ := ho.typed v hv
       refine .item hT.1 ?_
       rw [hT.2]

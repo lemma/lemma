@@ -21,20 +21,8 @@ theorem index_family {p : Program} {family : Usize} {f : Family}
   step as ⟨r, hr⟩
   rw [hr, he]
 
-theorem strict_nil (f : List Val → Out) : strict [] f = constant (f []) := by
-  unfold strict strictOut
-  simp [readUntil, Specification.analysis, constant, union]
-  cases f [] <;> simp
-
-theorem constant_spec (U : Universe) {o : Outcome} (ho : WfOutcome U o) :
-    evaluation.analyses.analysis o (alloc.vec.Vec.new Place) (alloc.vec.Vec.new Place) ⦃ a =>
-      reading a = constant (out o) ∧ Wf U a ∧ a.outcome = o ⦄ := by
-  have hn : Bounded U (alloc.vec.Vec.new Place).val := by simpa using Bounded.nil U
-  refine spec_mono (analysis_spec U o _ _ ho hn hn) ?_
-  rintro a ⟨h1, h2, h3⟩
-  refine ⟨?_, h2, h3⟩
-  rw [h1, keys_nil]
-  cases out o <;> rfl
+theorem strict_nil (f : List Val → Out) : strict [] f = f [] := by
+  simp [strict]
 
 /-! ## Literals -/
 
@@ -53,14 +41,12 @@ theorem literal_unowned_spec (h : At plan request owners pending t place frame n
   simp only [evaluation.steps.scales, lift, Std.bind_ok]
   have hs := no_scales h.setting q.family (units := Array.to_slice (Std.Array.empty Usize))
     (values := Array.to_slice (Std.Array.empty Value)) (empty_slice _) (empty_slice _)
-  have hl := literal_quantity_spec (placesOf plan.program t.frames.val) hs hexact none
+  have hl := literal_quantity_spec (needsOf plan.program t.frames.val) hs hexact none
     (scaleRead_literal hlit' _)
   step with hl as ⟨o, ho1, ho2, ho3⟩
-  step with constant_spec _ ho1 as ⟨a, ha1, ha2, ha3⟩
-  refine alone_spec ha2 ?_ fun α => ?_
-  · rw [ha3]
-    exact ho2.outcomeIs hm hfam.symm (.unowned horigin)
-  · rw [ht, ha1, ho3, empty_slice, empty_slice, List.map_nil]
+  refine alone_spec ho1 ?_ fun α => ?_
+  · exact ho2.outcomeIs hm hfam.symm (.unowned horigin)
+  · rw [ht, ho3, empty_slice, empty_slice, List.map_nil]
     simp only [Rule, QuantityRule, ho, and_self]
 
 /-- 7.11, 10.3: a measure literal. -/
@@ -92,24 +78,24 @@ theorem quantity_spec (h : At plan request owners pending t place frame node sco
       simp only [Rule, QuantityRule, ho] at hrule
       split at hrule
       · obtain ⟨-, rfl⟩ := hrule
-        exact ⟨true, List.mem_cons_self⟩
+        exact List.mem_cons_self
       · obtain ⟨d, -, hr⟩ := hrule
         simp only [headed, Prod.mk.injEq] at hr
-        exact ⟨true, by rw [hr.2]; exact List.mem_cons_self⟩
+        rw [hr.2]; exact List.mem_cons_self
     | some u =>
       obtain ⟨x, hx, hxp⟩ := hfind
       simp only
       have hmem := List.mem_of_getElem? hx
-      have hαx : ∀ α, Agree t.entries.val α → α ⟨place.frame, e⟩ = reading x.analysis :=
+      have hαx : ∀ α, Agree t.entries.val α → α ⟨place.frame, e⟩ = out x.outcome :=
         fun α hα => by rw [← hxp]; exact hα x hmem
       obtain ⟨n, hn, -⟩ := hspells.1
       obtain ⟨hveto, hvalue⟩ := owner_head hn (h.ok.typed x hmem n (by rw [hxp]; exact hn)) hspells
       unfold evaluation.quantities.quantity_of
       step with index_entry hx as ⟨x', hx'⟩
       subst hx'
-      step with instance_of_spec x'.analysis as ⟨o, hio⟩
+      step with instance_of_spec x'.outcome as ⟨o, hio⟩
       subst hio
-      cases hi : instanceOf (reading x'.analysis) with
+      cases hi : instanceOf (out x'.outcome) with
       | none =>
         simp only
         refine copied_head_spec h hx (hveto hi) fun α hα => ?_
@@ -163,7 +149,7 @@ theorem quantity_spec (h : At plan request owners pending t place frame node sco
           (g := fun scale => inUnit q.family (some w) (rational q.number) (scale q.unit))
           (fun vs hscales => ?_) fun α hα a reads ha => ?_
         · simp only [evaluation.steps.strict_value, evaluation.steps.scales, Std.bind_ok]
-          have hl := literal_quantity_spec (placesOf plan.program t.frames.val) hscales hexact
+          have hl := literal_quantity_spec (needsOf plan.program t.frames.val) hscales hexact
             (some w) (by
               rw [deref_val, hunits]
               exact scaleRead_dynamic (by simp) (by rw [hunit]; simp))
@@ -194,7 +180,7 @@ theorem magnitude_operand (h : At plan request owners pending t place frame node
 theorem magnitude_unowned_spec (h : At plan request owners pending t place frame node scope)
     {m : Magnitude} (ht : node.term = .Magnitude m) {u : Usize} {x : Entry}
     (hx : t.entries.val[u.val]? = some x) (hxp : x.place = ⟨place.frame, m.measure⟩)
-    {v : Measure} (hv : x.analysis.outcome = .Value (.Item (.Measure v)))
+    {v : Measure} (hv : x.outcome = .Value (.Item (.Measure v)))
     (hexact : Exact v.magnitude) (hown : v.owner = none)
     (hlit : IsLiteralUnit plan.program m.family m.unit)
     (hst : StateOk plan.program request t.frames.val t.entries.val place node state) :
@@ -202,8 +188,8 @@ theorem magnitude_unowned_spec (h : At plan request owners pending t place frame
       StepOk plan request t place node state r ⦄ := by
   have hmem := List.mem_of_getElem? hx
   have hαx : ∀ α, Agree t.entries.val α →
-      (α ⟨place.frame, m.measure⟩).outcome = .value (.measure (rational v.magnitude) v.family none) :=
-    fun α hα => by rw [← hxp, hα x hmem]; simp [reading, out, val, item, measureVal, hv, hown]
+      α ⟨place.frame, m.measure⟩ = .value (.measure (rational v.magnitude) v.family none) :=
+    fun α hα => by rw [← hxp, hα x hmem]; simp [out, val, item, measureVal, hv, hown]
   obtain ⟨unit, c, hunit, -⟩ := id hlit
   obtain ⟨fam, hfm, -⟩ := family_of_unit hunit
   unfold evaluation.quantities.magnitude_of
@@ -237,7 +223,7 @@ theorem magnitude_unowned_spec (h : At plan request owners pending t place frame
     have hvs' : vs.val = [] := by simpa using hvs
     have hs := no_scales h.setting m.family (units := alloc.vec.Vec.deref units) (values := vs)
       (by rw [deref_val, hunits]) hvs'
-    have hl := magnitude_in_spec (placesOf plan.program t.frames.val) hs hexact
+    have hl := magnitude_in_spec (needsOf plan.program t.frames.val) hs hexact
       (scaleRead_literal hlit _)
     step with hl as ⟨o, ho1, ho2, ho3⟩
     refine ⟨ho1, of_kind ho2 hk, ?_⟩
@@ -245,13 +231,13 @@ theorem magnitude_unowned_spec (h : At plan request owners pending t place frame
   · rw [ht]
     simp only [Rule, MagnitudeRule, hαx α hα]
     rw [ha, hxp]
-    simp [strict_nil, primitiveReads, walkReads]
+    simp [strict_nil, strictReads, walkReads, Specification.readUntil]
 
 /-- The magnitude of a measure of an owner: the scale is read of the owner. -/
 theorem magnitude_owned_spec (h : At plan request owners pending t place frame node scope)
     {m : Magnitude} (ht : node.term = .Magnitude m) {u : Usize} {x : Entry}
     (hx : t.entries.val[u.val]? = some x) (hxp : x.place = ⟨place.frame, m.measure⟩)
-    {v : Measure} (hv : x.analysis.outcome = .Value (.Item (.Measure v)))
+    {v : Measure} (hv : x.outcome = .Value (.Item (.Measure v)))
     (hexact : Exact v.magnitude) {w d : Usize} {f : Frame} (hown : v.owner = some w)
     (hf : t.frames.val[w.val]? = some f) (hd : scopeAt plan.program f = some (.Definition d))
     (hdecl : IsDeclared plan.program m.family m.unit d)
@@ -259,9 +245,9 @@ theorem magnitude_owned_spec (h : At plan request owners pending t place frame n
     evaluation.quantities.magnitude_of plan.program plan.layout t m u v state ⦃ r =>
       StepOk plan request t place node state r ⦄ := by
   have hmem := List.mem_of_getElem? hx
-  have hαx : ∀ α, Agree t.entries.val α → (α ⟨place.frame, m.measure⟩).outcome =
+  have hαx : ∀ α, Agree t.entries.val α → α ⟨place.frame, m.measure⟩ =
       .value (.measure (rational v.magnitude) v.family (some w)) :=
-    fun α hα => by rw [← hxp, hα x hmem]; simp [reading, out, val, item, measureVal, hv, hown]
+    fun α hα => by rw [← hxp, hα x hmem]; simp [out, val, item, measureVal, hv, hown]
   have howned := ownedBy_of hf hd
   have hrk := h.ranked.2
   simp only [ht] at hrk
@@ -313,7 +299,7 @@ theorem magnitude_owned_spec (h : At plan request owners pending t place frame n
     (g := fun scale => magnitudeIn (rational v.magnitude) (scale m.unit))
     (fun vs hscales => ?_) fun α hα a reads ha => ?_
   · simp only [evaluation.steps.strict_value, evaluation.steps.scales, Std.bind_ok]
-    have hl := magnitude_in_spec (placesOf plan.program t.frames.val) hscales hexact
+    have hl := magnitude_in_spec (needsOf plan.program t.frames.val) hscales hexact
       (u := m.unit) (by
         rw [deref_val, hunits]
         exact scaleRead_dynamic (by simp) (by rw [hunit]; simp))
@@ -343,11 +329,11 @@ theorem measure_magnitude_spec (h : At plan request owners pending t place frame
     split at hrule
     · obtain ⟨d, -, hr⟩ := hrule
       simp only [headed, Prod.mk.injEq] at hr
-      exact ⟨true, by rw [hr.2]; exact List.mem_cons_self⟩
+      rw [hr.2]; exact List.mem_cons_self
     · simp only [headed, Prod.mk.injEq] at hrule
-      exact ⟨true, by rw [hrule.2]; exact List.mem_cons_self⟩
+      rw [hrule.2]; exact List.mem_cons_self
     · obtain ⟨-, rfl⟩ := hrule
-      exact ⟨true, List.mem_cons_self⟩
+      exact List.mem_cons_self
   | some u =>
     obtain ⟨x, hx, hxp⟩ := hfind
     simp only
@@ -355,15 +341,23 @@ theorem measure_magnitude_spec (h : At plan request owners pending t place frame
     step with index_entry hx as ⟨x', hx'⟩
     subst hx'
     have hout := h.ok.typed x' hmem n (by rw [hxp]; exact hn)
-    cases ho : x'.analysis.outcome with
+    cases ho : x'.outcome with
     | Veto r =>
       simp only
       refine copied_head_spec h hx (by rw [ho]; simp) fun α hα => ?_
-      have hα' : α ⟨place.frame, m.measure⟩ = reading x'.analysis := by
+      have hα' : α ⟨place.frame, m.measure⟩ = out x'.outcome := by
         rw [← hxp]; exact hα x' hmem
       rw [ht]
       simp only [Rule, MagnitudeRule, hα', hxp]
-      simp [reading, out, ho]
+      simp [out, ho]
+    | Waits ns =>
+      simp only
+      refine copied_head_spec h hx (by rw [ho]; simp) fun α hα => ?_
+      have hα' : α ⟨place.frame, m.measure⟩ = out x'.outcome := by
+        rw [← hxp]; exact hα x' hmem
+      rw [ht]
+      simp only [Rule, MagnitudeRule, hα', hxp]
+      simp [out, ho]
     | Value v =>
       obtain ⟨v, rfl, hvf, hexact, howner⟩ := (hout _ ho).measure_of hmt
       simp only
@@ -435,7 +429,7 @@ theorem fresh_of_spec (h : At plan request owners pending t place frame node sco
     · exact hor
   obtain ⟨path, hby, hspells⟩ := hor
   have hmem := List.mem_of_getElem? hx
-  have hαx : ∀ α, Agree t.entries.val α → α ⟨place.frame, e⟩ = reading x.analysis :=
+  have hαx : ∀ α, Agree t.entries.val α → α ⟨place.frame, e⟩ = out x.outcome :=
     fun α hα => by rw [← hxp]; exact hα x hmem
   obtain ⟨n, hn, -⟩ := hspells.1
   obtain ⟨hveto, hvalue⟩ := owner_head hn (h.ok.typed x hmem n (by rw [hxp]; exact hn)) hspells
@@ -447,9 +441,9 @@ theorem fresh_of_spec (h : At plan request owners pending t place frame node sco
   unfold evaluation.quantities.fresh_of
   step with index_entry hx as ⟨x', hx'⟩
   subst hx'
-  step with instance_of_spec x'.analysis as ⟨o, hio⟩
+  step with instance_of_spec x'.outcome as ⟨o, hio⟩
   subst hio
-  cases hi : instanceOf (reading x'.analysis) with
+  cases hi : instanceOf (out x'.outcome) with
   | none =>
     simp only
     refine copied_head_spec h hx (hveto hi) fun α hα => ?_
@@ -526,9 +520,9 @@ theorem sized_spec (h : At plan request owners pending t place frame node scope)
         simp only [Rule, SizedRule] at hrule
         split at hrule
         · obtain ⟨-, rfl⟩ := hrule
-          exact ⟨true, List.mem_cons_self⟩
+          exact List.mem_cons_self
         · simp only [headed, Prod.mk.injEq] at hrule
-          exact ⟨true, by rw [hrule.2]; exact List.mem_cons_self⟩
+          rw [hrule.2]; exact List.mem_cons_self
       | some u =>
         obtain ⟨x, hx, hxp⟩ := hfind
         exact fresh_of_spec h ht hx hxp hst

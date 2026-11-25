@@ -17,7 +17,7 @@ variable {p : Program} {request : Request} {frames : List Frame} {entries : List
 
 /-- The value of an entry is that of its place. -/
 theorem Filled.fed (h : Filled p request frames entries) {k n : Nat} {pl : Place} {v : Val}
-    (hf : Feeds entries k n pl v) : (analysisAt entries pl).outcome = .value v := by
+    (hf : Feeds entries k n pl v) : analysisAt entries pl = .value v := by
   obtain ⟨e, he, rfl, hv⟩ := hf.entry
   rw [h.agree e (List.mem_of_getElem? he)]
   exact hv
@@ -28,7 +28,7 @@ theorem Filled.body (h : Filled p request frames entries) {k : Usize} {f : Frame
     ∃ ψ j node each es x caller, f.origin = .Element ⟨ψ, e⟩ j ∧ ψ.val < frames.length ∧
       p.terms.val[e.val]? = some node ∧ node.term = .Each each ∧
       frames[ψ.val]? = some caller ∧ caller.scope = node.scope ∧
-      (analysisAt entries ⟨ψ, each.list⟩).outcome = .value (.list es) ∧ es[j.val]? = some x ∧
+      analysisAt entries ⟨ψ, each.list⟩ = .value (.list es) ∧ es[j.val]? = some x ∧
       IsElement frames k ⟨ψ, e⟩ j each.scope x := by
   obtain ⟨⟨ψ, e'⟩, j, caller, node, each, list, ho, rfl, hc, -, hn, ht, hcs, -, -⟩ :=
     h.tree.atBody hk hs
@@ -76,8 +76,8 @@ theorem total_element (h : Filled p request frames entries) {e : Usize} {node : 
     refine ⟨(ψ.val, j.val), Finset.mem_product.mpr ⟨h1, hjm⟩, ⟨frame, ψ, j, hf, hfs, ho, rfl, rfl⟩,
       ?_⟩
     simp only [h2, hes, Weight.slot, hx, Option.map_some, Option.getD_some]
-    have hout : (analysisAt entries ⟨index φ, e⟩).outcome =
-        (force (analysisAt entries) x).1.outcome := by
+    have hout : analysisAt entries ⟨index φ, e⟩ =
+        (force (analysisAt entries) x).1 := by
       rw [← hb, ← hforce]
     rw [hout]
     exact h.forced m hes (List.mem_of_getElem? hx)
@@ -91,7 +91,7 @@ theorem body_frames_le (h : Filled p request frames entries) {more : List Frame}
     (tree : FrameTree p request more) {s : Nat} {o d : Usize}
     (hs : p.scopes.val[s]? = some (.Body o d)) {each : Each}
     (hel : ∀ (k : Nat) f ψ j, more[k]? = some f → f.scope.val = s → f.origin = .Element ⟨ψ, o⟩ j →
-      ∃ es, (analysisAt entries ⟨ψ, each.list⟩).outcome = .value (.list es) ∧ j.val < es.length) :
+      ∃ es, analysisAt entries ⟨ψ, each.list⟩ = .value (.list es) ∧ j.val < es.length) :
     framesAt more s ≤ totalOf (lengthWeight (analysisAt entries)) frames each.list := by
   rw [total_slots]
   unfold framesAt
@@ -122,14 +122,14 @@ noncomputable def rawOut (p : Program) (request : Request) (frames : List Frame)
   open Classical in
   match frames[i]? with
   | some f => if scopeAt p f = some (.Definition d) then
-      m.out (Specification.raw p request (analysisAt entries) f P ⟨index i, P.term⟩ x).reading.outcome
+      m.out (Specification.raw p request (analysisAt entries) f P ⟨index i, P.term⟩ x).outcome
     else 0
   | none => 0
 
 theorem rawOut_eq {d x : Usize} {P : Parameter} {i : Nat} {f : Frame} (hf : frames[i]? = some f)
     (hs : scopeAt p f = some (.Definition d)) : rawOut p request frames m d x P i =
       m.out (Specification.raw p request (analysisAt entries) f P ⟨index i, P.term⟩
-        x).reading.outcome := by
+        x).outcome := by
   simp [rawOut, hf, hs]
 
 theorem rawOut_some {d x : Usize} {P : Parameter} {i : Nat}
@@ -150,14 +150,14 @@ noncomputable def argumentOut (p : Program) (frames : List Frame) {entries : Lis
   match frames[i]? with
   | some f => if scopeAt p f = some (.Definition d) then
       match argumentPlace p f (index i) x with
-      | some a => m.out (analysisAt entries a).outcome
+      | some a => m.out (analysisAt entries a)
       | none => 0
     else 0
   | none => 0
 
 theorem rawOut_le {d x : Usize} {P : Parameter} {i : Nat} :
-    rawOut p request frames m d x P i ≤ m.out (analysisAt entries ⟨index i, P.given⟩).outcome +
-      (P.default.toList.map fun t => m.out (analysisAt entries ⟨index i, t⟩).outcome).sum +
+    rawOut p request frames m d x P i ≤ m.out (analysisAt entries ⟨index i, P.given⟩) +
+      (P.default.toList.map fun t => m.out (analysisAt entries ⟨index i, t⟩)).sum +
       argumentOut p frames m d x i := by
   by_cases hne : rawOut p request frames m d x P i = 0
   · rw [hne]; exact Nat.zero_le _
@@ -180,7 +180,7 @@ theorem rawOut_le {d x : Usize} {P : Parameter} {i : Nat} :
 theorem argumentOut_some {d x : Usize} {i : Nat} (h : argumentOut p frames m d x i ≠ 0) :
     ∃ f a, frames[i]? = some f ∧ scopeAt p f = some (.Definition d) ∧
       argumentPlace p f (index i) x = some a ∧
-      argumentOut p frames m d x i = m.out (analysisAt entries a).outcome := by
+      argumentOut p frames m d x i = m.out (analysisAt entries a) := by
   unfold argumentOut at h ⊢
   split at h
   · rename_i f hf
@@ -354,20 +354,19 @@ theorem total_source (h : Filled p request frames entries)
     | some t => simp [totalOf, total]
 
 /-- The value of a parameter is what it is before its predicates. -/
-theorem parameter_raw {place : Place} {x : Usize} {a : Reading} {reads : List (Place × Bool)}
+theorem parameter_raw {place : Place} {x : Usize} {a : Out} {reads : List Place}
     (hr : ParameterRule p request frames (analysisAt entries) place x a reads) {v : Val}
-    (hv : a.outcome = .value v) : ∃ frame definition P, frames[place.frame.val]? = some frame ∧
+    (hv : a = .value v) : ∃ frame definition P, frames[place.frame.val]? = some frame ∧
       definitionAt p frames place.frame = some definition ∧
       definition.parameters.val[x.val]? = some P ∧
-      (Specification.raw p request (analysisAt entries) frame P place x).reading.outcome =
+      (Specification.raw p request (analysisAt entries) frame P place x).outcome =
         .value v := by
   obtain ⟨frame, definition, P, h1, h2, h3, h4⟩ := hr
   refine ⟨frame, definition, P, h1, h2, h3, ?_⟩
   simp only at h4
   rcases h4 with ⟨-, rfl, -⟩ | ⟨u, k, hu, -, -, rfl, -⟩
   · exact hv
-  · simp only [dependent, Explanation.analysis_outcome] at hv
-    rw [strict_const hv]
+  · rw [strict_const hv]
     exact hu
 
 theorem definition_at {k : Usize} {f : Frame} {d : Usize}
@@ -385,7 +384,7 @@ theorem total_parameter (h : Filled p request frames entries)
     (hP : definition.parameters.val[x.val]? = some P) :
     totalOf m frames e ≤ sourceNumber p (fun e => totalOf m frames (index e)) P := by
   refine le_trans (Finset.sum_le_sum fun φ hφ => ?_) (total_source h hd hP)
-  by_cases hne : m.out (analysisAt entries ⟨index φ, e⟩).outcome = 0
+  by_cases hne : m.out (analysisAt entries ⟨index φ, e⟩) = 0
   · rw [hne]; exact Nat.zero_le _
   obtain ⟨v, n, frame, reads, hv, hn', hf, hfs, hr⟩ := h.counted (Finset.mem_range.mp hφ) hne
   obtain rfl := Option.some.inj (hn.symm.trans hn')
@@ -456,12 +455,12 @@ theorem total_refined (h : Filled p request frames entries) (hp : Premises p)
       cases hk : k.val with
       | zero => rw [hk] at hb; simpa using hb.symm
       | succ j => rw [hk] at hb; simp at hb
-    have hout : (analysisAt entries ⟨index φ, e⟩).outcome = .value u := by
+    have hout : analysisAt entries ⟨index φ, e⟩ = .value u := by
       have : analysisAt entries ⟨index φ, e⟩ =
           (force (analysisAt entries) (Specification.bound b)).1 := by rw [← hforce]
       rw [this, hbw]
-      simp [Specification.bound, force, settledValue, hw]
-    have hplv : (Specification.raw p request (analysisAt entries) c0 P pl x').reading.outcome =
+      simp [Specification.bound, force, hw]
+    have hplv : (Specification.raw p request (analysisAt entries) c0 P pl x').outcome =
         .value u := by
       obtain ⟨s', hs'⟩ := raw_place p request c0 P pl x'
       obtain ⟨h1, h2⟩ := hs' (analysisAt entries)
@@ -488,7 +487,7 @@ theorem total_refined (h : Filled p request frames entries) (hp : Premises p)
 
 /-- A value of an instance type is an instance of one of its definitions. -/
 theorem Filled.instance_value (h : Filled p request frames entries) {pl : Place} {v : Val}
-    (hv : (analysisAt entries pl).outcome = .value v) {node : Node}
+    (hv : analysisAt entries pl = .value v) {node : Node}
     (hn : p.terms.val[pl.term.val]? = some node) (hl : node.ty.list = none)
     {ds : alloc.vec.Vec Usize} (hb : BaseFits node.ty.base (.Instance ds)) :
     ∃ i g d, v = .instance i ∧ frames[i.val]? = some g ∧ scopeAt p g = some (.Definition d) ∧
@@ -522,7 +521,7 @@ theorem total_project (h : Filled p request frames entries) (hp : Premises p)
   -- what the field of an instance of a definition counts for
   let fieldOut (d : Usize) (i : Nat) : Nat := match frames[i]?, p.definitions.val[d.val]? with
     | some g, some D => if scopeAt p g = some (.Definition d) then match fieldOf D label with
-      | some f => m.out (analysisAt entries ⟨index i, f.2.2⟩).outcome
+      | some f => m.out (analysisAt entries ⟨index i, f.2.2⟩)
       | none => 0
       else 0
     | _, _ => 0
@@ -531,14 +530,14 @@ theorem total_project (h : Filled p request frames entries) (hp : Premises p)
   let inst (φ : Nat) : Nat := match instanceOf (analysisAt entries ⟨index φ, a⟩) with
     | some i => i.val
     | none => 0
-  have hread : ∀ φ < frames.length, m.out (analysisAt entries ⟨index φ, e⟩).outcome ≠ 0 →
-      ∃ i g d D f, (analysisAt entries ⟨index φ, a⟩).outcome = .value (.instance i) ∧
+  have hread : ∀ φ < frames.length, m.out (analysisAt entries ⟨index φ, e⟩) ≠ 0 →
+      ∃ i g d D f, analysisAt entries ⟨index φ, a⟩ = .value (.instance i) ∧
         instanceOf (analysisAt entries ⟨index φ, a⟩) = some i ∧
         frames[i.val]? = some g ∧ scopeAt p g = some (.Definition d) ∧ d ∈ ds.val ∧
         p.definitions.val[d.val]? = some D ∧
         fieldOf D label = some f ∧
-        (analysisAt entries ⟨index φ, e⟩).outcome =
-          (analysisAt entries ⟨i, f.2.2⟩).outcome := by
+        analysisAt entries ⟨index φ, e⟩ =
+          analysisAt entries ⟨i, f.2.2⟩ := by
     intro φ hφ hne
     obtain ⟨v, n, frame, reads, hv, hn', hf, hfs, hr⟩ := h.counted hφ hne
     obtain rfl := Option.some.inj (hn.symm.trans hn')
@@ -560,7 +559,6 @@ theorem total_project (h : Filled p request frames entries) (hp : Premises p)
       obtain rfl := Option.some.inj hD
       refine ⟨i, g, d, DD, f, hvi, hi, hg, hgs, hd, hDD, hfld, ?_⟩
       rw [ha]
-      simp only [dependent, Explanation.analysis_outcome]
   have hone : totalOf m frames e ≤ uses * ∑ i ∈ Finset.range frames.length, field i := by
     unfold totalOf total
     refine sum_le_of_most (j := inst) (fun φ hφ hne => ?_) fun k hk u hus hall => ?_
@@ -569,7 +567,7 @@ theorem total_project (h : Filled p request frames entries) (hp : Premises p)
       have hinst : inst φ = i.val := by simp [inst, hi]
       rw [hinst]
       refine ⟨Finset.mem_range.mpr (List.getElem?_eq_some_iff.mp hg).1, ?_⟩
-      have hfo : fieldOut d i.val = m.out (analysisAt entries ⟨i, f.2.2⟩).outcome := by
+      have hfo : fieldOut d i.val = m.out (analysisAt entries ⟨i, f.2.2⟩) := by
         simp [fieldOut, hg, hD, hgs, hfld, index_usize]
       rw [hout, ← hfo]
       exact List.single_le_sum (by simp) _ (List.mem_map_of_mem hd)

@@ -108,7 +108,7 @@ theorem put_next_grows {w w' : ir.numbering.Pending} {known : ir.numbering.Known
         exact put_term_grows h
       · simp at h
     · simp at h
-  | Veto k m => exact put_term_grows h
+  | Veto m => exact put_term_grows h
   | Probe =>
     simp only [ir.numbering.put_probe] at h
     split at h

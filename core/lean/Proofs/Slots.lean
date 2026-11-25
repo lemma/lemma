@@ -29,40 +29,42 @@ theorem index_usize (u : Usize) : index u.val = u := by
   have := index_val ⟨u, rfl⟩
   scalar_tac
 
+/-- The terms of a scope. -/
+def scopeTerms (p : Program) (scope : Usize) : List Nat :=
+  (List.range p.terms.val.length).filter fun j =>
+    decide ((p.terms.val[j]?).map (·.scope) = some scope)
+
+theorem scopeTerms_length (p : Program) (scope : Usize) :
+    (scopeTerms p scope).length = sizeOf p scope.val := by
+  unfold scopeTerms Specification.sizeOf
+  generalize p.terms.val = l
+  induction l using List.reverseRecOn with
+  | nil => rfl
+  | append_singleton l x ih =>
+    rw [List.length_append, List.length_singleton, List.range_succ, List.filter_append,
+      List.filter_append, List.length_append, List.length_append, ← ih]
+    congr 1
+    · congr 1
+      apply List.filter_congr
+      intro j hj
+      rw [List.mem_range] at hj
+      rw [List.getElem?_append_left hj]
+    · have hiff : x.scope = scope ↔ x.scope.val = scope.val := by
+        constructor
+        · intro h; rw [h]
+        · intro h; scalar_tac
+      by_cases h : x.scope = scope
+      · simp [h]
+      · have h' : ¬ x.scope.val = scope.val := fun hv => h (hiff.mpr hv)
+        simp [h, h']
+
 /-- The places of a frame. -/
 noncomputable def framePlaces (p : Program) (i : Nat) (frame : Frame) : List Place :=
-  ((List.range p.terms.val.length).filter fun j =>
-    decide ((p.terms.val[j]?).map (·.scope) = some frame.scope)).map fun j => ⟨index i, index j⟩
+  (scopeTerms p frame.scope).map fun j => ⟨index i, index j⟩
 
 theorem framePlaces_length (p : Program) (i : Nat) (frame : Frame) :
     (framePlaces p i frame).length = sizeOf p frame.scope.val := by
-  unfold framePlaces Specification.sizeOf
-  rw [List.length_map]
-  have key : ∀ (l : List Node), ((List.range l.length).filter fun j =>
-      decide ((l[j]?).map (·.scope) = some frame.scope)).length =
-      (l.filter fun node => decide (node.scope.val = frame.scope.val)).length := by
-    intro l
-    induction l using List.reverseRecOn with
-    | nil => rfl
-    | append_singleton l x ih =>
-      rw [List.length_append, List.length_singleton, List.range_succ, List.filter_append,
-        List.filter_append, List.length_append, List.length_append, ← ih]
-      congr 1
-      · congr 1
-        apply List.filter_congr
-        intro j hj
-        rw [List.mem_range] at hj
-        rw [List.getElem?_append_left hj]
-      · have hx : (l ++ [x])[l.length]? = some x := by simp
-        have hiff : x.scope = frame.scope ↔ x.scope.val = frame.scope.val := by
-          constructor
-          · intro h; rw [h]
-          · intro h; scalar_tac
-        by_cases h : x.scope = frame.scope
-        · simp [h]
-        · have h' : ¬ x.scope.val = frame.scope.val := fun hv => h (hiff.mpr hv)
-          simp [h, h']
-  exact key _
+  rw [framePlaces, List.length_map, scopeTerms_length]
 
 /-- The places of all frames. -/
 noncomputable def placesOf (p : Program) (frames : List Frame) : Finset Place :=
@@ -92,7 +94,7 @@ theorem mem_placesOf {p : Program} {frames : List Frame} {pl : Place} (h : Valid
   refine ⟨framePlaces p pl.frame.val f, ?_, ?_⟩
   · rw [List.mem_iff_getElem]
     exact ⟨pl.frame.val, by simpa using hfl, by simp [hfe]⟩
-  · unfold framePlaces
+  · unfold framePlaces scopeTerms
     rw [List.mem_map]
     refine ⟨pl.term.val, ?_, by rw [index_usize, index_usize]⟩
     rw [List.mem_filter, List.mem_range]

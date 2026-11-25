@@ -276,7 +276,7 @@ theorem approximated_of {x : Result math.approximate.Approximation}
 theorem sqrt_approximates (kind : ℚ → Val) {q : ℚ} (hq : Fits q) :
     Approximated kind √(q : ℝ) (0 ≤ q) (approximated kind (math.approximate.sqrt (representation q))) ∧
       approximated kind (math.approximate.sqrt (representation q)) ≠
-        .veto (.computation .NotDecided) := by
+        .veto .NotDecided := by
   obtain ⟨r, hr, h⟩ := approximated_of (sqrt_spec (representation_operand hq))
   rw [representation_value hq] at hr
   rw [h]
@@ -310,7 +310,7 @@ theorem tan_approximates (kind : ℚ → Val) {q : ℚ} (hq : Fits q) :
     Approximated kind (Real.tan q) True
         (approximated kind (math.approximate.tan (representation q))) ∨
       approximated kind (math.approximate.tan (representation q)) =
-        .veto (.computation .NotDecided) ∧ NearPole q := by
+        .veto .NotDecided ∧ NearPole q := by
   obtain ⟨r, hr, h⟩ := approximated_of (tan_spec (representation_operand hq))
   rw [representation_value hq] at hr
   rw [h]
@@ -371,7 +371,7 @@ by zero, and an even root of a number below zero is outside the domain. -/
 theorem power_approximates (kind : ℚ → Val) {p q : ℚ} (hp : Fits p) (hq : Fits q) :
     if p = 0 ∧ q < 0 then
       approximated kind (math.approximate.power (representation p) (representation q)) =
-        .veto (.computation .DivisionByZero)
+        .veto .DivisionByZero
     else Approximated kind (realPower p q) (¬ (p < 0 ∧ Even q.den))
       (approximated kind (math.approximate.power (representation p) (representation q))) := by
   obtain ⟨r, hr, h⟩ := approximated_of

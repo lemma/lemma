@@ -26,7 +26,7 @@ def HeadedAt (p : Program) (request : Request) (frames : List Frame) (es : List 
       (∀ α, Agree es α → instanceOf (α ⟨place.frame, e⟩) = some w) ∧ OwnedBy p frames w d ∧
       ps = scalePlaces p d q.family (dynamicUnits p q.family [q.unit]) w
   | .Magnitude m => ∃ q family owner,
-      (∀ α, Agree es α → (α ⟨place.frame, m.measure⟩).outcome = .value (.measure q family owner)) ∧
+      (∀ α, Agree es α → α ⟨place.frame, m.measure⟩ = .value (.measure q family owner)) ∧
       ((owner = none ∧ ps = []) ∨ ∃ w d, owner = some w ∧ OwnedBy p frames w d ∧
         ps = scalePlaces p d m.family (dynamicUnits p m.family [m.unit]) w)
   | .Sized _ terms (.Fresh _ (some e)) => ps = terms.val.map (⟨place.frame, ·⟩) ∧
@@ -45,15 +45,15 @@ structure RefiningAt (p : Program) (request : Request) (frames : List Frame) (es
   at_ : ∃ frame definition parameter v, frames[place.frame.val]? = some frame ∧
     definitionAt p frames place.frame = some definition ∧
     definition.parameters.val[x.val]? = some parameter ∧ parameter.predicates.val ≠ [] ∧
-    (∀ α, Agree es α → (Specification.raw p request α frame parameter place x).reading.outcome = .value v) ∧
+    (∀ α, Agree es α → (Specification.raw p request α frame parameter place x).outcome = .value v) ∧
     IsPredicate frames r.frame place parameter.scope v ∧
-    WalkAt .Checks es (parameter.predicates.val.map fun c => ⟨r.frame, c.condition⟩) r.walk
+    WalkAt (.Checks (isProvided p request frame place x)) es (parameter.predicates.val.map fun c => ⟨r.frame, c.condition⟩) r.walk
 
 /-- A list operator whose frames are made: the thunks of its list, its frames, and how far it is
 in them. -/
 structure ElementsIn (p : Program) (frames : List Frame) (es : List Entry) (place : Place)
     (node : Node) (each : Each) (ts : List Thunk) (ks : List Usize) (s : Elements) : Prop where
-  list : ∀ α, Agree es α → (α ⟨place.frame, each.list⟩).outcome = .value (.list ts)
+  list : ∀ α, Agree es α → α ⟨place.frame, each.list⟩ = .value (.list ts)
   made : AreElements frames ks place each.scope ts
   consecutive : ∀ n : Usize, n.val = ts.length → AreFrames s.first n ks
   state : match each.operator with
@@ -86,11 +86,11 @@ def hasFrames : State → Bool
 
 /-- The rule of a place reads the other, whatever is known of the places without an entry and
 whatever frames are made later. -/
-def Needs (plan : Plan) (request : Request) (t : evaluation.table.Table) (place : Place) (term : Term)
+def TermNeeds (plan : Plan) (request : Request) (t : evaluation.table.Table) (place : Place) (term : Term)
     (pl : Place) : Prop :=
   ∀ more α a reads, FrameTree plan.program request (t.frames.val ++ more) →
     Agree t.entries.val α →
-    Rule plan.program request (t.frames.val ++ more) α place a reads term → ∃ b, (pl, b) ∈ reads
+    Rule plan.program request (t.frames.val ++ more) α place a reads term → pl ∈ reads
 
 /-- What the rule of a place does next. -/
 def StepOk (plan : Plan) (request : Request) (t : evaluation.table.Table) (place : Place) (node : Node)
@@ -98,11 +98,11 @@ def StepOk (plan : Plan) (request : Request) (t : evaluation.table.Table) (place
   | .Need pl s => Valid plan.program t.frames.val pl ∧
       (keyAt plan.program t.frames.val pl).Below (keyAt plan.program t.frames.val place) ∧
       Absent plan t pl ∧ StateOk plan.program request t.frames.val t.entries.val place node s ∧
-      hasFrames s = hasFrames state ∧ Needs plan request t place node.term pl
-  | .Done c => Wf (placesOf plan.program t.frames.val) c.analysis ∧
+      hasFrames s = hasFrames state ∧ TermNeeds plan request t place node.term pl
+  | .Done c => Wf (needsOf plan.program t.frames.val) c.outcome ∧
       OutcomeIs plan.program t.frames.val (keyAt plan.program t.frames.val place)
-        c.analysis.outcome node.ty ∧
-      Ruled plan.program request t.frames.val t.entries.val place (reading c.analysis)
+        c.outcome node.ty ∧
+      Ruled plan.program request t.frames.val t.entries.val place (out c.outcome)
         c.reads.val node.term
   | .Instance => ∃ application, node.term = .Apply application
   | .Rows => ∃ x d caller definition parameter n d' rows, node.term = .Given x ∧
@@ -122,11 +122,11 @@ def StepOk (plan : Plan) (request : Request) (t : evaluation.table.Table) (place
       ValueIs plan.program t.frames.val (rawKey plan.program parameter frame place) v
         parameter.declared ∧
       ∀ α, Agree t.entries.val α →
-        (Specification.raw plan.program request α frame parameter place x).reading.outcome = .value (val v)
+        (Specification.raw plan.program request α frame parameter place x).outcome = .value (val v)
   | .Elements scope es => hasFrames state = false ∧ ∃ frame each list,
       scope = each.scope ∧ ElementsAt plan t place frame node each list es.val ∧
       ∀ α, Agree t.entries.val α →
-        (α ⟨place.frame, each.list⟩).outcome = .value (.list (es.val.map element))
+        α ⟨place.frame, each.list⟩ = .value (.list (es.val.map element))
 
 /-- What is known where the rule of a place is applied. -/
 structure At (plan : Plan) (request : Request) (owners : List evaluation.intake.Owner) (pending : List Place)
@@ -215,7 +215,7 @@ theorem rowless_subtype {T T' : Ty} (hs : Subtype T T') (h : Rowless T) : Rowles
 theorem entry_own (hok : TableIs plan request pending t) {e : Entry}
     (he : e ∈ t.entries.val) {n : Node} (hn : plan.program.terms.val[e.place.term.val]? = some n) :
     OutcomeIs plan.program t.frames.val (keyAt plan.program t.frames.val e.place)
-      e.analysis.outcome n.ty := hok.typed e he n hn
+      e.outcome n.ty := hok.typed e he n hn
 
 /-- 7.13: the values of the term are values of the type, in any scope. -/
 def HasValues (p : Program) (e : Usize) (T : Ty) : Prop :=
@@ -232,7 +232,7 @@ theorem entry_within (hok : TableIs plan request pending t) {e : Entry}
     (he : e ∈ t.entries.val) {T : Ty} (hT : HasValues plan.program e.place.term T) {k : Key}
     (hb : (keyAt plan.program t.frames.val e.place).Below k)
     (hi : Rowless T ∨ (keyAt plan.program t.frames.val e.place).inst = k.inst) :
-    OutcomeIs plan.program t.frames.val k e.analysis.outcome T := by
+    OutcomeIs plan.program t.frames.val k e.outcome T := by
   obtain ⟨n, hn, hl, hw⟩ := hT
   exact fun v hv => (hok.typed e he n hn v hv).within (fun _ hx => hx.trans hb) hl hw hi
 
@@ -241,12 +241,12 @@ theorem entry_typed (hok : TableIs plan request pending t) {e : Entry}
     (he : e ∈ t.entries.val) {T : Ty} (hT : HasType plan.program e.place.term T) {k : Key}
     (hb : (keyAt plan.program t.frames.val e.place).Below k)
     (hi : Rowless T ∨ (keyAt plan.program t.frames.val e.place).inst = k.inst) :
-    OutcomeIs plan.program t.frames.val k e.analysis.outcome T :=
+    OutcomeIs plan.program t.frames.val k e.outcome T :=
   entry_within hok he (hasType_values hT) hb hi
 
 theorem entry_kind (hok : TableIs plan request pending t) {e : Entry}
     (he : e ∈ t.entries.val) {k : Specification.Kind} (hT : HasKind plan.program e.place.term k) :
-    OfKind e.analysis.outcome k := by
+    OfKind e.outcome k := by
   obtain ⟨n, hn, hk⟩ := hT
   exact fun v hv => (hok.typed e he n hn v hv).kind hk
 
@@ -345,7 +345,7 @@ theorem following_spec (h : At plan request owners pending t place frame node sc
     (hst : hasFrames state = false)
     (hrule : ∀ α a reads, Follows α pl a reads →
       Rule plan.program request t.frames.val α place a reads node.term)
-    (hneeds : Needs plan request t place node.term pl) :
+    (hneeds : TermNeeds plan request t place node.term pl) :
     evaluation.steps.following plan.layout t pl ⦃ r => StepOk plan request t place node state r ⦄ := by
   unfold evaluation.steps.following
   have hfind := find_spec h.setting h.ok hv
@@ -362,12 +362,13 @@ theorem following_spec (h : At plan request owners pending t place frame node sc
     subst he'
     step as ⟨a, ha⟩
     subst ha
-    have hroom : (alloc.vec.Vec.new Read).length < Usize.max := by simp; scalar_tac
+    unfold vectors.pushed
+    have hroom : (alloc.vec.Vec.new Usize).length < Usize.max := by simp; scalar_tac
     step as ⟨rs, hrs⟩
     have hmem := List.mem_of_getElem? he
-    refine ⟨h.ok.wf e' hmem, ?_, [(pl, true)], ?_, fun α hα => hrule α _ _ ⟨?_, rfl⟩⟩
+    refine ⟨h.ok.wf e' hmem, ?_, [pl], ?_, fun α hα => hrule α _ _ ⟨?_, rfl⟩⟩
     · exact entry_within h.ok hmem (hp ▸ hT) (hp ▸ hb) (hp ▸ hi)
-    · have := (Reads.nil t.entries.val).push he true
+    · have := (Reads.nil t.entries.val).push he
       rw [hp] at this
       simpa [hrs] using this
     · rw [← hp, hα e' hmem]

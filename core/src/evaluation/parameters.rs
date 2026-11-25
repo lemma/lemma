@@ -1,16 +1,18 @@
 //! The rule of parameters and request values (`CORE.md` 7.8).
 
-use crate::evaluation::analyses::{analysis, check_all, dependent, settled, unprovided, Strict};
-use crate::evaluation::answer::{Frame, Origin, Read};
+use crate::evaluation::analyses::{check_all, Strict};
+use crate::evaluation::answer::{Frame, Origin};
+use crate::evaluation::key_sets::set_of;
 use crate::evaluation::measures::{given_units, scale_terms, Sized};
+use crate::evaluation::outcomes::waits;
 use crate::evaluation::request::{Given, Request};
 use crate::evaluation::steps::{
     alone, append_reads, application_at, copied_head, definition_at, headed_walk, instance_of,
-    no_units, parameter_of, place_in, read_said, strict_asked, walk_headed, Refining, Said, State,
-    Step, Strictly, Units,
+    no_units, parameter_of, place_in, read_said, walk_headed, Refining, Said, State, Step,
+    Strictly, Units,
 };
-use crate::evaluation::table::{find, with_read, Conclusion, Table};
-use crate::evaluation::values::{Analysis, Outcome, Place, Reason, Value};
+use crate::evaluation::table::{find, Conclusion, Table};
+use crate::evaluation::values::{Lack, Outcome, Place, Value};
 use crate::evaluation::walks::{walk_operands, Mode, Operands};
 use crate::ir::program::{Argument, Family, Parameter, Predicate, Program};
 use crate::ir::queries::find_argument;
@@ -18,6 +20,7 @@ use crate::ir::types::base_measure;
 use crate::math::calendar::offset_of;
 use crate::planning::layout::Layout;
 use crate::planning::Plan;
+use crate::vectors::pushed;
 
 /// The argument that binds a parameter of the instance of a frame.
 fn argument(program: &Program, frame: &Frame, own: usize, x: usize) -> Option<Place> {
@@ -103,15 +106,20 @@ fn source(
     }
 }
 
-/// 7.8: the analysis of a parameter without a request value.
-fn absent(parameter: &Parameter, frame: usize) -> Analysis {
+/// The place of a parameter, which is its request key (5.3).
+fn key_of(parameter: &Parameter, frame: usize) -> Place {
+    Place {
+        frame,
+        term: parameter.term,
+    }
+}
+
+/// 7.8: the place of a request value that is not given.
+fn absent(parameter: &Parameter, frame: usize) -> Outcome {
     if parameter.declared.list.is_some() {
-        settled(Value::List(Vec::new()))
+        Outcome::Value(Value::List(Vec::new()))
     } else {
-        unprovided(Place {
-            frame,
-            term: parameter.term,
-        })
+        waits(key_of(parameter, frame), Lack::Missing)
     }
 }
 
@@ -119,10 +127,11 @@ fn absent(parameter: &Parameter, frame: usize) -> Analysis {
 fn read_value(said: Said, families: &[Family], sized: Sized) -> Step {
     match said.value {
         Given::Rows(_) => Step::Rows,
-        _ => alone(analysis(
-            read_said(said, no_units(families, sized.family), &[], sized),
-            Vec::new(),
-            Vec::new(),
+        _ => alone(read_said(
+            said,
+            no_units(families, sized.family),
+            &[],
+            sized,
         )),
     }
 }
@@ -137,7 +146,7 @@ fn read_sized(
     said: Said,
     state: State,
 ) -> Step {
-    match instance_of(&table.entries[head].analysis.outcome) {
+    match instance_of(&table.entries[head].outcome) {
         None => copied_head(table, head),
         Some(w) => {
             let units = given_units(&program.families[family], said.value);
@@ -240,6 +249,21 @@ fn read_given(
     }
 }
 
+/// 7.8: a request value, which is of the shape of its parameter or invalid.
+fn read_marked(
+    plan: &Plan,
+    table: &Table,
+    parameter: &Parameter,
+    frame: usize,
+    said: Said,
+    state: State,
+) -> Step {
+    match said.value {
+        Given::Invalid(_) => alone(waits(key_of(parameter, frame), Lack::Shape)),
+        _ => read_given(plan, table, parameter, frame, said, state),
+    }
+}
+
 fn read_provided(
     plan: &Plan,
     request: &Request,
@@ -256,7 +280,7 @@ fn read_provided(
                 value,
                 offset: offset_of(request.instant),
             };
-            read_given(plan, table, parameter, frame, said, state)
+            read_marked(plan, table, parameter, frame, said, state)
         }
     }
 }
@@ -288,33 +312,25 @@ pub fn given(
 
 /// A parameter before its predicates, with what it read, and whether a request gave its value.
 struct Raw {
-    analysis: Analysis,
-    reads: Vec<Read>,
+    outcome: Outcome,
+    reads: Vec<usize>,
     provided: bool,
 }
 
-/// The outcome of checks, for a value that is refined (7.8).
-fn refined_outcome(
-    hard: Option<Reason>,
-    missing: bool,
-    keys: Vec<Place>,
-    value: Outcome,
-) -> Outcome {
-    match hard {
-        Some(reason) => Outcome::Veto(reason),
-        None => {
-            if missing {
-                Outcome::Veto(Reason::Missing(keys))
-            } else {
-                value
-            }
-        }
+fn refined_unvetoed(s: Strict, value: Outcome) -> Outcome {
+    if s.runs.is_empty() {
+        value
+    } else {
+        Outcome::Waits(set_of(s.runs))
     }
 }
 
-fn checks_analysis(s: Strict, value: Outcome) -> Analysis {
-    let outcome = refined_outcome(s.hard, s.missing, s.keys, value);
-    analysis(outcome, s.open, strict_asked(s.definitive, s.asked))
+/// The outcome of checks, for a value that is refined (7.8).
+fn refined_outcome(s: Strict, value: Outcome) -> Outcome {
+    match s.veto {
+        Some(message) => Outcome::Veto(message),
+        None => refined_unvetoed(s, value),
+    }
 }
 
 /// 7.8, 10.3: `refine`, when the predicates are read.
@@ -323,12 +339,11 @@ fn conclude_checks(
     predicates: &[Predicate],
     place: Place,
     raw: Raw,
-    reads: &[Read],
+    reads: &[usize],
 ) -> Conclusion {
     let checks = check_all(&table.entries, reads, predicates, place, raw.provided);
-    let value = raw.analysis.outcome.clone();
     Conclusion {
-        analysis: dependent(&raw.analysis, &checks_analysis(checks, value)),
+        outcome: refined_outcome(checks, raw.outcome),
         reads: append_reads(raw.reads, reads),
     }
 }
@@ -344,7 +359,7 @@ fn check_predicates(
     let walked = walk_operands(
         layout,
         table,
-        Mode::Checks,
+        Mode::Checks(raw.provided),
         Operands::Conditions(refining.frame, predicates),
         refining.walk,
     );
@@ -387,7 +402,7 @@ fn refine_value(
 
 fn unrefined(raw: Raw) -> Step {
     Step::Done(Conclusion {
-        analysis: raw.analysis,
+        outcome: raw.outcome,
         reads: raw.reads,
     })
 }
@@ -400,12 +415,13 @@ fn refine_outcome(
     raw: Raw,
     state: State,
 ) -> Step {
-    match &raw.analysis.outcome {
-        Outcome::Veto(_) => unrefined(raw),
+    match &raw.outcome {
         Outcome::Value(value) => {
             let value = value.clone();
             refine_value(layout, table, parameter, place, raw, value, state)
         }
+        Outcome::Veto(_) => unrefined(raw),
+        Outcome::Waits(_) => unrefined(raw),
     }
 }
 
@@ -437,8 +453,8 @@ fn refine_term(
         None => Step::Need(source.place, State::Start),
         Some(entry) => {
             let raw = Raw {
-                analysis: table.entries[entry].analysis.clone(),
-                reads: with_read(Vec::new(), entry, true),
+                outcome: table.entries[entry].outcome.clone(),
+                reads: pushed(Vec::new(), entry),
                 provided: source.provided,
             };
             refine(layout, table, parameter, place, raw, state)

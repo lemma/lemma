@@ -707,7 +707,7 @@ theorem entry_spec {p : Program} {frames : List Frame} (vs : Slice Value) {row :
     (hlen : 1 ≤ T.length.val) (hrow : ∃ frame d, frames[row.val]? = some frame ∧
       scopeAt p frame = some (.Definition d) ∧ d ∈ T.definitions.val) (hk : Keys rest T.key.val) :
     evaluation.indices.entry vs ⦃ o => applyIndex .Entry (vs.val.map val) = some (out o) ∧
-      (o = .Veto (.Computation .EmptyKey) ∨ ∃ x : evaluation.values.Index, o = .Value (.Item (.Index x)) ∧
+      (o = .Veto .EmptyKey ∨ ∃ x : evaluation.values.Index, o = .Value (.Item (.Index x)) ∧
         IndexIs p frames x T) ⦄ := by
   unfold evaluation.indices.entry
   have h0 : 0 < vs.val.length := by rw [hvs]; simp
@@ -1213,7 +1213,7 @@ theorem index_spec {p : Program} {frames : List Frame} {T : IndexType}
     (h : Entries vs.val fun e => (∃ frame d, frames[e.row.val]? = some frame ∧
       scopeAt p frame = some (.Definition d) ∧ d ∈ T.definitions.val) ∧ IsKey e.key.val T.key.val) :
     evaluation.indices.index vs ⦃ o => out o = indexOut (vs.val.map val) ∧
-      (o = .Veto (.Computation .NoOrdering) ∨ o = .Veto (.Computation .DuplicateKey) ∨
+      (o = .Veto .NoOrdering ∨ o = .Veto .DuplicateKey ∨
         ∃ x : evaluation.values.Index, o = .Value (.Item (.Index x)) ∧ IndexIs p frames x T) ⦄ := by
   classical
   unfold evaluation.indices.index
@@ -1225,9 +1225,9 @@ theorem index_spec {p : Program} {frames : List Frame} {T : IndexType}
   step with ho as ⟨b, hb⟩
   rw [deref_val] at hb
   have hi : indexOut (vs.val.map val) = if Unordered (es.val.map entryVal) then
-      Out.veto (.computation .NoOrdering)
+      Out.veto .NoOrdering
       else if Distinct (es.val.map entryVal) then Out.value (.index (es.val.map entryVal))
-      else Out.veto (.computation .DuplicateKey) := by
+      else Out.veto .DuplicateKey := by
     unfold indexOut
     simp only [← hes]
   split_ifs with hbt
@@ -1263,7 +1263,7 @@ theorem index_spec {p : Program} {frames : List Frame} {T : IndexType}
 theorem unique_spec {K : List KeyPart} (hlast : RangeLast K) (vs : Slice Value)
     (h : Entries vs.val fun e => IsKey e.key.val K) :
     evaluation.indices.unique vs ⦃ o => out o = uniqueOut (vs.val.map val) ∧
-      (o = .Veto (.Computation .NoOrdering) ∨ ∃ b, o = .Value (.Item (.Boolean b))) ⦄ := by
+      (o = .Veto .NoOrdering ∨ ∃ b, o = .Value (.Item (.Boolean b))) ⦄ := by
   classical
   unfold evaluation.indices.unique
   step with entries_of_spec vs h as ⟨es, hes, hel, heq⟩
@@ -1274,7 +1274,7 @@ theorem unique_spec {K : List KeyPart} (hlast : RangeLast K) (vs : Slice Value)
   step with ho as ⟨b, hb⟩
   rw [deref_val] at hb
   have hi : uniqueOut (vs.val.map val) = if Unordered (es.val.map entryVal) then
-      Out.veto (.computation .NoOrdering)
+      Out.veto .NoOrdering
       else Out.value (.boolean (decide (Distinct (es.val.map entryVal)))) := by
     unfold uniqueOut
     simp only [← hes]
@@ -1511,7 +1511,7 @@ theorem find_entries (es : List KeyEntry) (P : List Val → Prop) [DecidablePred
 theorem find_entry_spec (h : IndexIs p frames x T) (hlast : RangeLast T.key.val)
     (hv : IsKey v.val (scalars T.key.val)) : evaluation.indices.find_entry x (alloc.vec.Vec.deref v)
       ⦃ o => out o = lookupOut (x.entries.val.map entryVal) (keyVal v.val) ∧
-        (o = .Veto (.Computation .NoOrdering) ∨ o = .Veto (.Computation .NoMatch) ∨
+        (o = .Veto .NoOrdering ∨ o = .Veto .NoMatch ∨
           ∃ e ∈ x.entries.val, o = .Value (.Item (.Instance e.row))) ⦄ := by
   classical
   have hl := keyOrder_laws T.key.val
@@ -1525,7 +1525,7 @@ theorem find_entry_spec (h : IndexIs p frames x T) (hlast : RangeLast T.key.val)
     unfold evaluation.outcomes.veto
     rw [spec_ok, hnil]
     refine ⟨?_, .inr (.inl rfl)⟩
-    simp [out, why, lookupOut]
+    simp [out, lookupOut]
   · have hne : x.entries.val ≠ [] := by
       intro hnil
       simp [hnil] at hb
@@ -1573,7 +1573,7 @@ theorem find_entry_spec (h : IndexIs p frames x T) (hlast : RangeLast T.key.val)
           (match (x.entries.val.map entryVal).find? fun e =>
               decide (KeyMatches e.2 (keyVal v.val)) with
             | some e => Out.value (.instance e.1)
-            | none => .veto (.computation .NoMatch)) := by
+            | none => .veto .NoMatch) := by
         unfold lookupOut
         rw [ite_eq_right hnone]
         congr!
@@ -1584,7 +1584,7 @@ theorem find_entry_spec (h : IndexIs p frames x T) (hlast : RangeLast T.key.val)
           (match (x.entries.val.map entryVal).find? fun e =>
               decide (KeyMatches e.2 (keyVal v.val)) with
             | some e => Out.value (.instance e.1)
-            | none => .veto (.computation .NoMatch)) = .veto (.computation .NoMatch) := by
+            | none => .veto .NoMatch) = .veto .NoMatch := by
         intro hall
         have : (x.entries.val.map entryVal).find? (fun e =>
             decide (KeyMatches e.2 (keyVal v.val))) = none := by
@@ -1661,7 +1661,7 @@ theorem lookup_spec {p : Program} {frames : List Frame} (vs : Slice Value) {x : 
     (hx : IndexIs p frames x T) (hlast : RangeLast T.key.val)
     (hk : Keys rest (scalars T.key.val)) :
     evaluation.indices.lookup vs ⦃ o => applyIndex .Lookup (vs.val.map val) = some (out o) ∧
-      (o = .Veto (.Computation .NoOrdering) ∨ o = .Veto (.Computation .NoMatch) ∨
+      (o = .Veto .NoOrdering ∨ o = .Veto .NoMatch ∨
         ∃ e ∈ x.entries.val, o = .Value (.Item (.Instance e.row))) ⦄ := by
   unfold evaluation.indices.lookup
   have h0 : 0 < vs.val.length := by rw [hvs]; simp

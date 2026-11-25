@@ -852,7 +852,7 @@ theorem flow_number_spec (hc : Countable p) (hp : Premises p)
     refine branch_numbers_spec h (hpl d (by simp [ht, parts])) fun b hb => hpl b.body ?_
     simp only [ht, parts, List.mem_cons, List.mem_flatMap]
     exact .inr ⟨b, hb, by simp⟩
-  | Veto k m => simp [flowNumber, Saturates]
+  | Veto m => simp [flowNumber, Saturates]
   | Each each =>
     obtain ⟨h1, -, h3⟩ := each_lt hp hn ht
     exact kept_number_spec h he scope each h1 h3

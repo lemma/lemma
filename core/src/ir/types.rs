@@ -668,6 +668,19 @@ fn are_below(definitions: &[usize], count: usize) -> bool {
     all(definitions.len(), |i| is_below(definitions, count, i))
 }
 
+fn comes_after(definitions: &[usize], i: usize) -> bool {
+    i == 0 || definitions[i - 1] < definitions[i]
+}
+
+fn do_ascend(definitions: &[usize]) -> bool {
+    all(definitions.len(), |i| comes_after(definitions, i))
+}
+
+/// 4.1: the definitions of a type: some, of the program, none of them twice.
+fn are_definitions(definitions: &[usize], count: usize) -> bool {
+    !definitions.is_empty() && are_below(definitions, count) && do_ascend(definitions)
+}
+
 /// The measure type of a type that is of no lists and no ranges.
 pub fn measure_of(ty: &Ty) -> Option<&MeasureType> {
     match ty.list {
@@ -831,15 +844,12 @@ fn is_end_within(within: Within, end: &EndType) -> bool {
 /// and paths of the scope.
 pub fn is_well_formed(ty: &Ty, within: Within) -> bool {
     match &ty.base {
-        Base::Instance(definitions) => {
-            !definitions.is_empty() && are_below(definitions, within.count)
-        }
+        Base::Instance(definitions) => are_definitions(definitions, within.count),
         Base::Row(d) => is_definition(within.definition, *d),
         Base::Measure(m) => is_measure_within(within, m),
         Base::Range(end) => is_end_within(within, end),
         Base::Index(index) => {
-            !index.definitions.is_empty()
-                && are_below(&index.definitions, within.count)
+            are_definitions(&index.definitions, within.count)
                 && is_key_within(within.families, &index.key)
         }
         _ => true,

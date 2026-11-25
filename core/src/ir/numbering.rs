@@ -11,7 +11,8 @@ use crate::ir::tree::{
     ListOperator, Literal, Outlet, Parameter, Predicate, Program, Provider, Quantity, Scale, Sum,
     Term,
 };
-use crate::vectors::pushed;
+use crate::ir::types::base_measure;
+use crate::vectors::{all, pushed};
 
 /// More than the size of any program that planning accepts (6.6).
 const ROOM: usize = 1_048_577;
@@ -1263,8 +1264,8 @@ struct Scopes {
     variables: Vec<Vec<Variable>>,
 }
 
-/// The scopes with those of the bodies, the last body first, which the operators have in order;
-/// planning rejects a program in which they do not.
+/// The scopes with those of the bodies, the last body first, which the operators have in order. Only
+/// a program that has no room for all terms has fewer operators than bodies.
 fn with_bodies(scopes: Scopes, d: usize, operators: &[usize], bodies: &[Body]) -> Scopes {
     let mut scopes = scopes;
     let mut left = bodies.len();
@@ -1594,10 +1595,274 @@ fn number_after(numbering: Numbering, program: &Program) -> Option<program::Prog
     }
 }
 
-/// The program that a tree is written as; nothing when a root binding, a default, an owner, a
-/// condition of a predicate, a body, a provider, a scale or a literal argument is not one tree, or
-/// when an application has a literal argument that its definition does not list.
-pub fn number(program: &Program) -> Option<program::Program> {
+/// What is seen of the terms of a definition with so many bodies: the body that the next operator has,
+/// when those before it have the bodies before that; and which literal arguments of which definitions
+/// applications have.
+struct Seen {
+    bodies: usize,
+    next: Option<usize>,
+    used: Vec<Vec<bool>>,
+}
+
+/// The body after one that an operator has, when that is the next one.
+fn body_after(next: Option<usize>, bodies: usize, body: usize) -> Option<usize> {
+    match next {
+        None => None,
+        Some(next) => {
+            if body == next && next < bodies {
+                Some(next + 1)
+            } else {
+                None
+            }
+        }
+    }
+}
+
+fn see_body(seen: Seen, body: usize) -> Seen {
+    Seen {
+        bodies: seen.bodies,
+        next: body_after(seen.next, seen.bodies, body),
+        used: seen.used,
+    }
+}
+
+fn use_literal(mut used: Vec<Vec<bool>>, definition: usize, k: usize) -> Vec<Vec<bool>> {
+    if definition < used.len() && k < used[definition].len() {
+        used[definition][k] = true;
+        used
+    } else {
+        used
+    }
+}
+
+fn use_argument(used: Vec<Vec<bool>>, definition: usize, argument: &Argument) -> Vec<Vec<bool>> {
+    match argument.literal {
+        None => used,
+        Some(k) => use_literal(used, definition, k),
+    }
+}
+
+fn use_arguments(
+    used: Vec<Vec<bool>>,
+    definition: usize,
+    arguments: &[Argument],
+) -> Vec<Vec<bool>> {
+    let mut used = used;
+    let mut i = 0;
+    while i < arguments.len() {
+        used = use_argument(used, definition, &arguments[i]);
+        i += 1;
+    }
+    used
+}
+
+fn see_application(seen: Seen, application: &Application) -> Seen {
+    Seen {
+        bodies: seen.bodies,
+        next: seen.next,
+        used: use_arguments(seen.used, application.definition, &application.arguments),
+    }
+}
+
+fn see_term(seen: Seen, term: &Term) -> Seen {
+    match &term.form {
+        Form::Each(_, body) => see_body(seen, *body),
+        Form::Sum(sum) => see_body(seen, sum.body),
+        Form::Apply(application) => see_application(seen, application),
+        _ => seen,
+    }
+}
+
+fn see_terms(seen: Seen, terms: &[Term]) -> Seen {
+    let mut seen = seen;
+    let mut i = 0;
+    while i < terms.len() {
+        seen = see_term(seen, &terms[i]);
+        i += 1;
+    }
+    seen
+}
+
+/// Sees so many lists of terms.
+fn see_all<'a, F: Fn(usize) -> &'a [Term]>(seen: Seen, count: usize, terms: F) -> Seen {
+    let mut seen = seen;
+    let mut i = 0;
+    while i < count {
+        seen = see_terms(seen, terms(i));
+        i += 1;
+    }
+    seen
+}
+
+fn see_default(seen: Seen, default: &Option<Vec<Term>>) -> Seen {
+    match default {
+        None => seen,
+        Some(terms) => see_terms(seen, terms),
+    }
+}
+
+fn see_parameter(seen: Seen, parameter: &Parameter) -> Seen {
+    let predicates = &parameter.predicates;
+    let seen = see_default(seen, &parameter.default);
+    let seen = see_default(seen, &parameter.owner);
+    see_all(seen, predicates.len(), |i| &predicates[i].condition)
+}
+
+fn see_parameters(seen: Seen, parameters: &[Parameter]) -> Seen {
+    let mut seen = seen;
+    let mut x = 0;
+    while x < parameters.len() {
+        seen = see_parameter(seen, &parameters[x]);
+        x += 1;
+    }
+    seen
+}
+
+/// Sees the terms of a definition, in the order in which they are written.
+fn see_definition(used: Vec<Vec<bool>>, definition: &Definition) -> Seen {
+    let bodies = &definition.bodies;
+    let outlets = &definition.outlets;
+    let providers = &definition.providers;
+    let scales = &definition.scales;
+    let literals = &definition.literals;
+    let seen = Seen {
+        bodies: bodies.len(),
+        next: Some(0),
+        used,
+    };
+    let seen = see_all(seen, bodies.len(), |i| &bodies[i].terms);
+    let seen = see_parameters(seen, &definition.parameters);
+    let seen = see_all(seen, outlets.len(), |i| &outlets[i].body);
+    let seen = see_all(seen, providers.len(), |i| &providers[i].term);
+    let seen = see_all(seen, scales.len(), |i| &scales[i].term);
+    see_all(seen, literals.len(), |i| &literals[i].terms)
+}
+
+/// The operators of a definition have its bodies in order, each once.
+fn used_by(seen: Seen) -> Option<Vec<Vec<bool>>> {
+    match seen.next {
+        None => None,
+        Some(next) => {
+            if next == seen.bodies {
+                Some(seen.used)
+            } else {
+                None
+            }
+        }
+    }
+}
+
+fn is_scale_dynamic(scale: &Scale) -> bool {
+    matches!(scale, Scale::Dynamic)
+}
+
+fn is_dynamic(families: &[Family], family: usize, unit: usize) -> bool {
+    family < families.len()
+        && unit < families[family].units.len()
+        && is_scale_dynamic(&families[family].units[unit])
+}
+
+/// A parameter has an owner only when its type has a measure.
+fn is_owner_used(parameter: &Parameter) -> bool {
+    parameter.owner.is_none() || base_measure(&parameter.declared.base).is_some()
+}
+
+/// Only parameters of measures have owners, and the units that have scales are dynamic.
+fn are_sizes_used(families: &[Family], definition: &Definition) -> bool {
+    let parameters = &definition.parameters;
+    let scales = &definition.scales;
+    all(parameters.len(), |x| is_owner_used(&parameters[x]))
+        && all(scales.len(), |i| {
+            is_dynamic(families, scales[i].family, scales[i].unit)
+        })
+}
+
+/// Sees a definition; nothing when it has parts that nothing uses.
+fn use_definition(
+    used: Vec<Vec<bool>>,
+    families: &[Family],
+    definition: &Definition,
+) -> Option<Vec<Vec<bool>>> {
+    if are_sizes_used(families, definition) {
+        used_by(see_definition(used, definition))
+    } else {
+        None
+    }
+}
+
+fn then_use(
+    used: Option<Vec<Vec<bool>>>,
+    families: &[Family],
+    definition: &Definition,
+) -> Option<Vec<Vec<bool>>> {
+    match used {
+        None => None,
+        Some(used) => use_definition(used, families, definition),
+    }
+}
+
+fn use_definitions(used: Vec<Vec<bool>>, program: &Program) -> Option<Vec<Vec<bool>>> {
+    let mut used = Some(used);
+    let mut d = 0;
+    while d < program.definitions.len() {
+        used = then_use(used, &program.families, &program.definitions[d]);
+        d += 1;
+    }
+    used
+}
+
+/// Sees the root binding terms, which have no bodies.
+fn see_implicits(used: Vec<Vec<bool>>, implicits: &[Implicit]) -> Seen {
+    let seen = Seen {
+        bodies: 0,
+        next: None,
+        used,
+    };
+    see_all(seen, implicits.len(), |g| &implicits[g].root)
+}
+
+fn falses(count: usize) -> Vec<bool> {
+    let mut falses = Vec::new();
+    let mut i = 0;
+    while i < count {
+        falses = pushed(falses, false);
+        i += 1;
+    }
+    falses
+}
+
+/// No literal argument is used.
+fn unused(definitions: &[Definition]) -> Vec<Vec<bool>> {
+    let mut unused = Vec::new();
+    let mut d = 0;
+    while d < definitions.len() {
+        unused = pushed(unused, falses(definitions[d].literals.len()));
+        d += 1;
+    }
+    unused
+}
+
+fn are_true(values: &[bool]) -> bool {
+    all(values.len(), |i| values[i])
+}
+
+/// Every literal argument is used.
+fn are_all_used(used: &[Vec<bool>]) -> bool {
+    all(used.len(), |d| are_true(&used[d]))
+}
+
+/// The operators of every definition have its bodies in order, each once; only parameters of measures
+/// have owners; the units to which definitions give scales are dynamic; and every literal argument is
+/// one of some application. The tree says so and not the program, which has no room for all terms.
+fn is_all_used(program: &Program) -> bool {
+    match use_definitions(unused(&program.definitions), program) {
+        None => false,
+        Some(used) => are_all_used(&see_implicits(used, &program.implicits).used),
+    }
+}
+
+/// Writes a tree down; nothing when it is not whole.
+fn write_program(program: &Program) -> Option<program::Program> {
     let numbering = Numbering {
         terms: Vec::new(),
         scopes: pushed(Vec::new(), Scope::Root),
@@ -1609,5 +1874,17 @@ pub fn number(program: &Program) -> Option<program::Program> {
     match write_definitions(numbering, &program.definitions) {
         None => None,
         Some(numbering) => number_after(numbering, program),
+    }
+}
+
+/// The program that a tree is written as; nothing when a root binding, a default, an owner, a
+/// condition of a predicate, a body, a provider, a scale or a literal argument is not one tree, when
+/// an application has a literal argument that its definition does not list, or when the tree has
+/// parts that nothing uses.
+pub fn number(program: &Program) -> Option<program::Program> {
+    if is_all_used(program) {
+        write_program(program)
+    } else {
+        None
     }
 }

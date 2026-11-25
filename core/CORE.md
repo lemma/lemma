@@ -431,7 +431,7 @@ A cycle is a violation of the ranking premise (6.2).
 
 ### 6.6 Limits, the bound and the plan
 
-Planning takes a program, its ranking (6.2) and **limits**: the greatest number of steps of an evaluation, the greatest number `N` of rows and of elements of other lists of a request, together, and the greatest number of segments of a change-point query (10.4). A plan holds for its limits, and `intake` rejects a request beyond them (7.2).
+Planning takes a program, its ranking (6.2) and **limits**: the greatest number of steps of an evaluation, and the greatest number `N` of rows and of elements of other lists of a request, together. A plan holds for its limits, and `intake` rejects a request beyond them (7.2).
 
 The **bound** of a program under the limits is a number of steps that no accepted request exceeds. It counts frames and places: the sum, over the scopes, of one more than the number of terms of the scope, times the greatest number of frames it can have.
 
@@ -505,7 +505,7 @@ In the second and third case, `X` is the set of the parameters of `f` outside `x
 
 A key that no parameter constrains makes the request not well formed: only an open parameter can be given a value. So does a key below a row that the request does not have: where a position `j` of a key matches a wildcard, the request has a row count of at least `j` for the part of the key before it. A request is **accepted** by a plan when it is well formed and within the limits of the plan (6.6): its row counts and the lengths of its other lists add up to at most `N`. The function `intake` decides it. The theorems of section 12 assume an accepted request.
 
-The sites do not depend on `t` or on the request values, so `σ` with another instant in the request's offset is well formed when `σ` is. **Lemma (sites).** Every instance `inst(f, p, A, E)` that a reachable occurrence (7.13) creates or reads has a site `(q, f, X)` such that `p` matches `q` and `X` is the set of the parameters of `f` that `A` does not bind. So every key that evaluation reads at an open parameter is constrained by it.
+The sites do not depend on `t` or on the request values. **Lemma (sites).** Every instance `inst(f, p, A, E)` that a reachable occurrence (7.13) creates or reads has a site `(q, f, X)` such that `p` matches `q` and `X` is the set of the parameters of `f` that `A` does not bind. So every key that evaluation reads at an open parameter is constrained by it.
 
 **The root.** `E₀` binds every implicit parameter of the program to `root`. The root instance is `i₀ = inst(f₀, [], [], E₀)`, and the root's **provider frame** is `Φ₀ = (i₀, E₀, [])`. Both are finite: `E₀` holds markers, not thunks. Forcing the binding `root` of `g`:
 
@@ -675,7 +675,6 @@ The **primitive contract** has three parts:
 - **definition**, on operands of the kinds the operator table admits:
   - the rational arithmetic, the rounding, `abs`, `to_number` and `to_ratio` are the functions of 8.2, with their vetoes, and the approximate functions equal the definition of 8.3;
   - `lt`, `le`, `gt` and `ge` follow the ordering, with `computation("the values have no ordering")` where it is not defined; `is` is the equality; `not` is negation (8.2);
-  - `shift_duration` keeps the offset of its date; for a date `d` with an offset, `shift_duration(d, 1/1000000)` is the least date after `d`, and it vetoes only when no date in `d`'s offset is after `d` (the resolution of 3.4); for dates `s ≤ b ≤ t` where `s` has an offset and `t` has the offset of `s`, `span_duration(range(s, b))` is a number `n`, and `shift_duration(s, n)` is a date equal to `b` (8.4). These are the facts of 8.4 that change points (10.4) read;
   - `shift_duration`, `shift_calendar`, `span_duration`, `span_calendar`, `to_time`, `calendar_year`, `calendar_month` and `calendar_week` are the functions of 8.4, with their vetoes;
   - `text_length` is the number of Unicode code points of its text;
 - **flatness**: a primitive returns a boolean, a scalar, or a range of two scalars. It never returns a list, an instance or a measure, so a value a primitive builds holds no thunk.
@@ -756,7 +755,7 @@ The rational values listed for the transcendental functions are their only ratio
 
 `?now` and `?effective` are implicits of type `scalar(date)` whose root binding is the term `instant`, the request's instant (7.2). A provider may bind `?effective` for a scope (5.4); `?now` is fixed (5.1). `now` is not a clock: evaluation reads no system time, and it is one date in the whole of an evaluation. The IR has no other construct for time: temporal versions are lowered by the front end (`SUGAR.md` 7). An unpinned or dynamically pinned use of a spec with versions is a selection among applications of its selectable versions, a field read through it has a common type of the versions' field types (6.3), and the measure types that meet there are of one family (3.3); a literal pin is the application of one version.
 
-## 10. Demanded set, open keys, asked keys and change points
+## 10. Demanded set, open keys, asked keys and swept occurrences
 
 ### 10.1 Demanded set
 
@@ -843,26 +842,15 @@ The open and asked keys of a term whose value is an instance or a list cover whi
 
 A vetoed term reports its asked keys as missing data. They may differ from the keys of its `missing(K)` reason, and may be empty while `K` is not: for `choose(veto(user, "a"); c ⇒ veto(user, "b"))` with `c` unprovided, the outcome is `veto(missing({c}))` with open keys `{c}` and no asked keys, because no value of `c` yields a value.
 
-### 10.4 Change points
+### 10.4 Swept occurrences
 
-The change points of an evaluation are the instants where its outcomes may change between requests that differ only in their instant. For a request `σ` and an instant `s` in the request's offset, `σ[s]` is `σ` with instant `s` (7.2): the root `f₀` and the request values are those of `σ`, and the term `instant` evaluates to `val(date(s))`. `σ[s]` is well formed when `σ` is, because the sites of 7.2 do not depend on the instant. The root is fixed during a sweep: a request layer that chooses `f₀` by the instant splits a period where its choice changes and sweeps each piece with its own `f₀` (`SUGAR.md` 9).
+A response shows the results of the root, and the elements of the lists and the fields of the instances that they hold (`SUGAR.md` 9). The analysis of a list or of an instance does not cover its elements or its fields: they have analyses of their own (10.3). The sweep gives these too.
 
-An occurrence **is the instant** when its term is `instant`, or it is an implicit read and the bound term it reads, in its frame or at the root, is the instant: so are `?now` and `?effective` where nothing binds them, and `?effective` bound by `?effective := ?now`. An occurrence is **instant-independent** when no entry of its analyzed sequence (10.2) is the instant.
+The **swept occurrences** under `σ` are the least set that contains the root occurrences (7.13) and, for every swept value: for `list(ℓ̄)`, each element thunk `ℓⱼ` that is a term in a frame; for `inst(i)`, the term of each field of `i` in its instance frame. A **swept value** is the value of a swept occurrence, or a ready element thunk of a swept value. The **swept places** are the places of the swept occurrences.
 
-A **boundary occurrence** is an occurrence of one of these forms, where `a` is an occurrence that is the instant and the other operand `e'` is instant-independent:
+The set is finite. Every instance in it is the root instance, an instance made by an application in the frame of an instance of a definition listed later (6.2), an instance made by an application in a root binding term (finitely many), or a request row, and a request has finitely many keys. An instance met twice adds no occurrence.
 
-- a comparison `prim(op, [a, e'], plain)` or `prim(op, [e', a], plain)` with `op ∈ { lt, le, gt, ge, is }`. When `e'` has outcome `val(date(d))`, its boundaries are, with `d⁺` the instant of `d` plus one microsecond (`shift_duration(d, 1/1000000)` of `d` in the request's offset): for `a` on the left, `d` for `ge` and `lt`, `d⁺` for `gt` and `le`; for `a` on the right, `d⁺` for `ge` and `lt`, `d` for `gt` and `le`; `d` and `d⁺` for `is` on either side;
-- a membership `member(a, e')`. When `e'` has outcome `val(range(lo, hi))`, its boundaries are `lo` and `hi`.
-
-When `e'` vetoes, a boundary occurrence has no boundaries: it is strict (7.4) and `a` never vetoes, so its outcome is that veto at every instant, and `a` adds no key.
-
-A boundary is an instant in the request's offset. A date `d` used as a boundary stands for the instant of `d`, the start of its day in its offset for a calendar day (3.4), expressed in the request's offset: `shift_duration(s, span_duration(range(s, d)))` under `σ[s]`; the instant is the same, only its offset is the request's. Only a date at or after `s` gives boundaries: a date before `s` is no boundary greater than `s`, and neither is its `d⁺`, by the resolution of 3.4. A date whose instant the request's offset cannot express, and a `d⁺` that is not a representable date, give no boundary: such an instant is after every date in the request's offset (8.1).
-
-An entry of an analyzed sequence that is the instant is part of its parent entry when that is a boundary occurrence with the entry as its operand `a`, or an implicit read that is the instant by it. Every other entry that is the instant is **unsegmented**, and so is a swept occurrence that is the instant.
-
-The **swept occurrences** under `σ[s]` are the least set that contains the root occurrences (7.13) and, for every swept value: for `list(ℓ̄)`, each element thunk `ℓⱼ` that is a term in a frame; for `inst(i)`, the term of each field of `i` in its instance frame. A **swept value** is the value of a swept occurrence, or a ready element thunk of a swept value. The set is finite: every instance in it is the root instance, an instance made by an application in the frame of an instance of a definition listed later (6.2), an instance made by an application in a root binding term (finitely many), or a request row, and a request has finitely many keys; an instance met twice adds no occurrence. So the sweep covers the elements and fields of list and instance results, whose analyses are their own (10.3).
-
-The **sweep** over a period `[t₀, t₁)`, with `t₀` the request's instant and `t₁` a date, compared as instants: while `s`, at first `t₀`, is before `t₁`, take the analyzed sequences of every swept occurrence under `σ[s]`. If an entry of them is unsegmented, the segmentation is refused. Otherwise collect the boundaries of every boundary occurrence in them; the segment ends at `s'`, the earliest boundary greater than `s`, or at `t₁` when there is none or when it is after `t₁`. Repeat from `s'`. So a period whose `t₁` is not after `t₀` has no segments, and nothing is analyzed for it. A period whose `t₁` is not a date, or that has more segments than the limit (6.6), is refused too. A boundary that comes from data needs no special case: `ge(?effective, start)` with `start` provided splits at the provided date.
+The function `sweep` takes a plan and an accepted request, as `eval` does, and gives the answer (7.1) for the swept places. Its outlets are the entries of the swept places, each once: a result is found there by its place.
 
 ## 11. The front-end boundary
 
@@ -878,7 +866,7 @@ A front-end check never replaces an IR rule: a program the front end emits is ac
 
 ## 12. Theorems
 
-The theorems below give the twelve guarantees about Lemma:
+The theorems below give the eleven guarantees about Lemma:
 
 | # | Guarantee | Theorem |
 |---|---|---|
@@ -890,14 +878,13 @@ The theorems below give the twelve guarantees about Lemma:
 | 6 | **Stability.** More data never changes a settled outcome, and a veto that asks for nothing stays a veto | 7 |
 | 7 | **Explanations.** An explanation is exactly what evaluation used | 5 |
 | 8 | **Units and owners** never mix | 1, 6 |
-| 9 | **Precision.** Exact arithmetic is exact; an approximate function gives the nearest value, or vetoes | 9 |
-| 10 | **Change points.** Between two of them, results do not change | 8 |
-| 11 | **Determinism.** The same program and request give the same answer | 3 |
-| 12 | **List keys.** A key contains a value, no two entries of an index conflict, and a lookup finds the one that matches | 10 |
+| 9 | **Precision.** Exact arithmetic is exact; an approximate function gives the nearest value, or vetoes | 8 |
+| 10 | **Determinism.** The same program and request give the same answer | 3 |
+| 11 | **List keys.** A key contains a value, no two entries of an index conflict, and a lookup finds the one that matches | 9 |
 
 Stated for a plan of a program `P` (6.6) and an accepted request `σ` (7.2). A term that no answer for `σ` has an entry for is not spoken of.
 
-0. **Answering.** `plan` and `intake` always answer. `plan` gives a plan exactly when the program is accepted (6.5), is not too large, and its bound is within the step limit and at most 1,073,741,823 (6.6), and otherwise the rejections of 6.6. `intake` accepts exactly the well-formed requests within the limits (7.2). `eval` always answers: it fails nowhere, takes at most the bound of its plan in steps, and its result is the answer (7.1) for the root places.
+0. **Answering.** `plan` and `intake` always answer. `plan` gives a plan exactly when the program is accepted (6.5), is not too large, and its bound is within the step limit and at most 1,073,741,823 (6.6), and otherwise the rejections of 6.6. `intake` accepts exactly the well-formed requests within the limits (7.2). `eval` always answers: it fails nowhere, takes at most the bound of its plan in steps, and its result is the answer (7.1) for the root places. `sweep` always answers, with the answer for the swept places (10.4).
 1. **Type soundness.** If an occurrence `(Φ, e)` is reachable under `σ` (7.13), `Φ` is well typed for `Γ` (7.13) and `Γ ⊢ e : T`, its outcome has type `T` at `Φ`: `val(v)` with `Φ ⊨ v : T`, or `veto(r)` with `r` one of the four reasons of 3.2. The frame of every reachable occurrence is well typed for a scope in which its term is typed: there are `Γ` and `T` with `Φ` well typed for `Γ` and `Γ ⊢ e : T`. Its corollaries:
    - a value of origin `one(π)` is owned by `π`'s instance; a value of origin `·` has no owner;
    - every scale evaluation demands (7.11) is evaluated in an instance of a declarer of the unit, and `e in u` reads the scale in the value's own owner, so with a dynamic unit it always finds it;
@@ -912,16 +899,15 @@ Stated for a plan of a program `P` (6.6) and an accepted request `σ` (7.2). A t
 7. **Stability and intake.** Let `σ'` extend `σ` with values for keys that `σ` does not provide and such that every parameter that constrains the key (7.2) is required (5.1), with `σ'` well formed, and let `(Φ, e)` be reachable under `σ` and under `σ'`, with `Φ` the same frame under both: made in the same way, at the same place or parameter and for the same row or element number, with the same element bindings, and so for the frames and instances these name; with `Φ` well typed for `Γ` and `Γ ⊢ e : T`.
    - If `open(Φ, e)` is empty under `σ`, `e` has the same outcome under `σ'`.
    - If `e` vetoes under `σ` and `ask(Φ, e)` is empty, `e` vetoes under `σ'`. A vetoed result that reports no missing data never needs more data.
-8. **Change points.** Let `s` be an instant in the request's offset, let the analyzed sequences of the swept occurrences under `σ[s]` (10.4) have no unsegmented entry, and let `s'` be the earliest boundary of their boundary occurrences greater than `s`. Then for every instant `s₁` in the request's offset with `s ≤ s₁ < s'`, or with `s₁ ≥ s` when there is no such boundary, the swept occurrences under `σ[s₁]` are those under `σ[s]`, and each has the same outcome, open keys and asked keys under both.
 
 **Lemma (range order).** Every range value that a reachable occurrence yields or stores has `base(v_lo) ≤ base(v_hi)`: by range construction (7.12), request reading (7.8) and the primitive contract (8.1), the three sources of 3.1. It is not a corollary of theorem 1, as value typing (7.13) puts no order on range ends.
 
-9. **Exact arithmetic is exact**, and an approximate function gives the result of 8.3.
-10. **List keys.** Every key of an index matches some values, and no values match the keys of two of its entries. An `index` that gives a value holds the entries of every element, in order. A `lookup` that gives a value gives the instance of the entry whose key matches.
+8. **Exact arithmetic is exact**, and an approximate function gives the result of 8.3.
+9. **List keys.** Every key of an index matches some values, and no values match the keys of two of its entries. An `index` that gives a value holds the entries of every element, in order. A `lookup` that gives a value gives the instance of the entry whose key matches.
 
 ## 13. Where it is implemented and proven
 
-- `core/src` (crate `lemma-core`): the functions `number`, `plan`, `intake`, `eval` and `change_points`, written in the subset of Rust that Charon and Aeneas translate to Lean. They are the only implementation. It has four parts, each of which uses only those before it: `math` (numbers and dates), `ir` (what a program is: sections 3.3, 4 and 5), `planning` (section 6) and `evaluation` (sections 7 to 10). Outside the crate, only `plan` makes a plan, and only `intake` makes what `eval` and `change_points` take: a request with the plan that accepts it. `plan` reports the rejections of 6.6; a cycle is reported as a violation of the ranking premise, and the front end names its members (`SUGAR.md` 10). `number` writes a program, as trees in postfix order (`ir::tree`), down as what `plan` takes; so far it covers what `plan-ir.md` lists as done. Source spans and the presentation of errors belong to the front end.
+- `core/src` (crate `lemma-core`): the functions `number` (of `ir::numbering`), `plan`, `intake`, `eval` and `sweep`, written in the subset of Rust that Charon and Aeneas translate to Lean. They are the only implementation. It has four parts, each of which uses only those before it: `math` (numbers and dates), `ir` (what a program is: sections 3.3, 4 and 5), `planning` (section 6) and `evaluation` (sections 7 to 10). Outside the crate, only `plan` makes a plan, and only `intake` makes what `eval` and `sweep` take: a request with the plan that accepts it. `plan` reports the rejections of 6.6; a cycle is reported as a violation of the ranking premise, and the front end names its members (`SUGAR.md` 10). Numbering writes a program, as trees in postfix order (`ir::tree`), down as what `plan` takes. It refuses a tree that is not whole: what is not exactly one tree where one belongs, and parts that nothing uses: bodies that the list operators do not have in order, each once, an owner of a parameter whose type has no measures, a scale of a unit that is not dynamic, and a literal argument that no application binds. Source spans and the presentation of errors belong to the front end.
 - `core/lean`: `Generated`, the Lean made from that Rust; `Specification`, the rules of this document and the theorems of section 12 as definitions and propositions about the generated functions; `Proofs`, the theorems that prove them.
 
 Trusted without proof: Charon, Aeneas, the Rust compiler and Lean's kernel.

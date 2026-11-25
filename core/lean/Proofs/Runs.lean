@@ -2,7 +2,7 @@ import Proofs.Trees
 import Proofs.TreesWhole
 import Proofs.WrittenAnalysis
 import Proofs.WrittenRequests
-import Specification.Runs
+import Specification.Trees
 
 /-! A tree that plans always runs. -/
 

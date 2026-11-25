@@ -1,7 +1,7 @@
 import Specification.Explanation
 import Specification.Core
 
-/-! Theorem 7: the explanation is what evaluation demanded. The outcome of a place, and the list of
+/-! Theorem 5: the explanation is what evaluation demanded. The outcome of a place, and the list of
 its demanded reads, are determined by the outcomes of the demanded reads alone. -/
 
 open Aeneas Aeneas.Std Result
@@ -823,7 +823,7 @@ theorem pair_demand {x x' : Reading} {l l' : List (Place × Bool)} (h : a = x �
   obtain ⟨rfl, rfl⟩ := h'
   exact hs hd
 
-/-- Theorem 7, for one place: its outcome, and the list of its demanded reads, are determined by the
+/-- Theorem 5, for one place: its outcome, and the list of its demanded reads, are determined by the
 outcomes of those reads. Open keys, asked keys, and places that are not demanded do not matter. -/
 theorem rule_demand (honce : Once frames) (hlists : ListsWithin α) {term : Term}
     (h : Rule p request frames α place a reads term)
@@ -913,6 +913,22 @@ theorem analysisAt_entry {entries : List Entry} (honce : (entries.map (·.place)
         exact ih honce.2 hx
   simp [analysisAt, hf]
 
+/-- A place that a rule reads is of an entry. -/
+theorem read_at {entries : List Entry} {rs : List Read} {reads : List (Place × Bool)}
+    (h : readPlaces entries rs = reads.map (fun r => (some r.1, r.2))) {k : Nat}
+    {x : Place × Bool} (hx : reads[k]? = some x) :
+    ∃ r e, rs[k]? = some r ∧ entries[r.entry.val]? = some e ∧ e.place = x.1 := by
+  have hk := congrArg (·[k]?) h
+  simp only [readPlaces, List.getElem?_map, hx, Option.map_some] at hk
+  cases hr : rs[k]? with
+  | none => simp [hr] at hk
+  | some r =>
+    cases he : entries[r.entry.val]? with
+    | none => simp [hr, he] at hk
+    | some e =>
+      simp [hr, he] at hk
+      exact ⟨r, e, rfl, he, hk.1⟩
+
 /-- The lists of an answer are lists of the machine. -/
 theorem listsWithin_entries (entries : List Entry) : ListsWithin (analysisAt entries) := by
   intro pl es h
@@ -931,7 +947,7 @@ theorem listsWithin_entries (entries : List Entry) : ListsWithin (analysisAt ent
         exact l.property
   · simp [fixed] at h
 
-/-- Theorem 7: the outcome of an entry, and what it demands, are determined by its explanation.
+/-- Theorem 5: the outcome of an entry, and what it demands, are determined by its explanation.
 Analyses that are by the rules at the places of the explanation give the outcome of the entry,
 and demand what it demands, whatever they are elsewhere. -/
 theorem explanation_faithful {p : Program} {request : Request} {answer : Answer}

@@ -5,8 +5,7 @@ import Proofs.StabilityFrames
 import Proofs.Provenance
 import Proofs.Stability
 
-/-! What holds of the answers of `eval`, and of those of the segments of `change_points`
-(`CORE.md` 12). -/
+/-! What holds of the answers of `eval` and of `sweep` (`CORE.md` 12). -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
@@ -15,7 +14,7 @@ namespace Lemma.Proofs
 open evaluation.values evaluation.answer ir.program evaluation.request planning planning.rejections planning.layout evaluation.table evaluation evaluation.steps evaluation.rules evaluation.parameters evaluation.elements evaluation.quantities evaluation.machine Specification
 
 /-- An answer, for an accepted program and an accepted request, with the outlets of the results of
-the root: what the answers of `eval` and of `change_points` have in common. -/
+the root: what the answers of `eval` and of `sweep` have in common. -/
 structure AnswerOf (p : Program) (limits : Limits) (request : Request) (answer : Answer) :
     Prop where
   /-- The frames and the entries are those of a table without pending places. -/

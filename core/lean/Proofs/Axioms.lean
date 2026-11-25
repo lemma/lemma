@@ -2,15 +2,19 @@ import Proofs.ApproximatePower
 import Proofs.Approximations
 import Proofs.CalendarMonths
 import Proofs.Irrational
-import Proofs.MeaningChanges
 import Proofs.MeaningExplanations
+import Proofs.MeaningKeys
+import Proofs.MeaningOwners
 import Proofs.MeaningSources
 import Proofs.MeaningStability
+import Proofs.MeaningTypesSteps
 import Proofs.Runs
 import Proofs.Theorems
 import Proofs.Trees
+import Proofs.TreesAccepted
 import Proofs.Written
 import Proofs.WrittenAnalysis
+import Proofs.WrittenTypes
 
 /-! The assumptions of the theorems: Lean's own axioms only. First those of the propositions of
 `Specification`, then those of the arithmetic, the calendar and the approximate functions by
@@ -36,7 +40,6 @@ open Lemma
 #print axioms Theorems.given_scales
 #print axioms Theorems.magnitude_found
 #print axioms Theorems.sweep_exists
-#print axioms Theorems.segment_exists
 #print axioms Theorems.eval_needed
 #print axioms Theorems.eval_reached
 #print axioms Theorems.sweep_reached
@@ -57,10 +60,6 @@ open Lemma
 #print axioms Theorems.open_required
 #print axioms Theorems.results_open
 #print axioms Theorems.swept_open
-#print axioms Theorems.nothing_changes
-#print axioms Theorems.intake_at_instant
-#print axioms Theorems.nothing_changes_between
-#print axioms Theorems.results_between
 #print axioms Theorems.sqrt_approximates
 #print axioms Theorems.sin_approximates
 #print axioms Theorems.cos_approximates
@@ -129,9 +128,26 @@ open Lemma
 #print axioms Meaning.open_required
 #print axioms Meaning.stability
 #print axioms Meaning.explained
-#print axioms Meaning.nothing_changes
 #print axioms Proofs.analyses_mean
 #print axioms Proofs.results_mean
 #print axioms Proofs.whole_means
 #print axioms Proofs.request_means
 #print axioms Proofs.trees_run
+#print axioms Meaning.bindings_typed
+#print axioms Meaning.soundness
+#print axioms Meaning.parameter_soundness
+#print axioms Meaning.reached_typed
+#print axioms Meaning.values_within
+#print axioms Meaning.owners_known
+#print axioms Meaning.keeps_owner
+#print axioms Meaning.one_family
+#print axioms Meaning.range_family
+#print axioms Meaning.scales_found
+#print axioms Proofs.accepted_means
+#print axioms Proofs.signature_exists
+#print axioms Proofs.names_mean
+#print axioms Proofs.request_types
+#print axioms Proofs.meant_given
+#print axioms Meaning.keys_kept
+#print axioms Proofs.trees_accepted
+#print axioms Proofs.trees_requested

@@ -382,36 +382,6 @@ theorem shift_micros_accepts (d : math.calendar.Date) (n : I64) (h : ValidDate d
       simp only [wall_instant, offset_instant, instant, days] <;>
       first | omega | (rw [hov]; exact h.offset)
 
-/-- A date moved by one microsecond is the least date after it, and is refused only when no
-date in its offset is after it. -/
-theorem shift_micros_one (d : math.calendar.Date) (h : ValidDate d) :
-    math.calendar.shift_micros d 1#i64 ⦃ r =>
-      match r with
-      | some s => ValidDate s ∧ offset s = offset d ∧ instant d < instant s ∧
-          ∀ e, instant d < instant e → instant s ≤ instant e
-      | none => ∀ e, ValidDate e → offset e = offset d → instant e ≤ instant d ⦄ := by
-  step as ⟨r, hr⟩
-  cases r with
-  | some s =>
-    obtain ⟨hv, -, ho, hi⟩ := hr
-    refine ⟨hv, ho, by omega, fun e he => by omega⟩
-  | none =>
-    simp only at hr ⊢
-    intro e he ho
-    by_contra hc
-    have h1 := h.low
-    have h2 := he.high
-    have h3 := h.offset
-    simp only [instant] at hc
-    rw [ho] at hc
-    obtain ⟨m, hm⟩ : ∃ m : I64, m.val = wall d + 1 :=
-      ⟨IScalar.ofIntCore (wall d + 1) (by unfold days at h2; scalar_tac), by simp⟩
-    obtain ⟨o, hov⟩ : ∃ o : I64, o.val = offset d := by
-      cases d <;> exact ⟨_, rfl⟩
-    refine hr (.Instant m o) ⟨?_, ?_, ?_⟩ ?_ ?_ <;>
-      simp only [wall_instant, offset_instant, instant] <;>
-      first | omega | (rw [hov]; exact h3)
-
 /-- The microseconds from one date to another. -/
 @[step]
 theorem span_micros_spec (a b : math.calendar.Date) (ha : ValidDate a) (hb : ValidDate b) :
@@ -430,36 +400,6 @@ theorem span_micros_spec (a b : math.calendar.Date) (ha : ValidDate a) (hb : Val
   step as ⟨j, hj⟩
   step as ⟨n, hn⟩
   rw [hn, hi, hj]
-
-/-- For dates `s`, `b` and `t` in that order, where `t` has the offset of `s`, `s` moved by
-the microseconds from `s` to `b` is a date equal to `b`. -/
-theorem shift_span {s b t : math.calendar.Date} (hs : ValidDate s) (hb : ValidDate b)
-    (ht : ValidDate t) (ho : offset t = offset s) (hsb : AtOrBefore s b) (hbt : AtOrBefore b t) :
-    ∃ n r, math.calendar.span_micros s b = ok n ∧ math.calendar.shift_micros s n = ok (some r) ∧
-      ValidDate r ∧ offset r = offset s ∧ math.calendar.same_instant r b = ok true := by
-  rw [atOrBefore_iff hs hb] at hsb
-  rw [atOrBefore_iff hb ht] at hbt
-  obtain ⟨n, hn, hnv⟩ := spec_imp_exists (span_micros_spec s b hs hb)
-  obtain ⟨r, hr, hrv⟩ := spec_imp_exists (shift_micros_spec s n hs)
-  cases r with
-  | some r =>
-    obtain ⟨hv, -, hro, hi⟩ := hrv
-    refine ⟨n, r, hn, hr, hv, hro, ?_⟩
-    rw [same_instant_law hv hb, atOrBefore_iff hv hb, atOrBefore_iff hb hv]
-    omega
-  | none =>
-    exfalso
-    have h1 := hs.low
-    have h2 := ht.high
-    simp only [instant] at hsb hbt hnv
-    rw [ho] at hbt
-    obtain ⟨m, hm⟩ : ∃ m : I64, m.val = wall s + n.val :=
-      ⟨IScalar.ofIntCore (wall s + n.val) (by unfold days at h2; scalar_tac), by simp⟩
-    obtain ⟨o, hov⟩ : ∃ o : I64, o.val = offset s := by
-      cases s <;> exact ⟨_, rfl⟩
-    refine hrv (.Instant m o) ⟨?_, ?_, ?_⟩ ?_ ?_ <;>
-      simp only [wall_instant, offset_instant, instant] <;>
-      first | omega | (rw [hov]; exact hs.offset)
 
 /-- The time of day of a date, with its offset. -/
 @[step]

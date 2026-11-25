@@ -134,7 +134,7 @@ pub struct Parameter {
     pub label: usize,
     pub declared: Ty,
     pub default: Option<Vec<Term>>,
-    /// The path of the origin of its type.
+    /// The path of the origin of its type. Only a type with measures has one.
     pub owner: Option<Vec<Term>>,
     pub predicates: Vec<Predicate>,
 }
@@ -158,14 +158,15 @@ pub struct Body {
     pub terms: Vec<Term>,
 }
 
-/// The scale that a definition gives a unit of a family (3.3).
+/// The scale that a definition gives a unit of a family (3.3), which is dynamic.
 pub struct DefinedScale {
     pub family: usize,
     pub unit: usize,
     pub term: Vec<Term>,
 }
 
-/// A literal argument that applications of a definition have: a term of the definition (5.3).
+/// A literal argument that applications of a definition have, one at least: a term of the definition
+/// (5.3).
 pub struct Literal {
     pub terms: Vec<Term>,
 }
@@ -185,7 +186,7 @@ pub struct Family {
 /// A definition (5.1). Its terms are those of its bodies, then those of its parameters, a default
 /// and an owner before the predicates, then those of its results, then its providers, which ascend
 /// by implicit, then its scales, and then its literal arguments. A body has only operators with
-/// bodies before it, and the operators have the bodies in the order of the terms.
+/// bodies before it, and the operators have the bodies in the order of the terms, each body once.
 pub struct Definition {
     pub bodies: Vec<Body>,
     pub parameters: Vec<Parameter>,

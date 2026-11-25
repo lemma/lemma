@@ -1,4 +1,3 @@
-import Proofs.Constancy
 import Proofs.Explanation
 import Proofs.StabilityCombinators
 import Proofs.StabilityFrames

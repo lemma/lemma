@@ -807,6 +807,44 @@ theorem are_below_spec (ds : Slice Usize) (n : Usize) :
   unfold ir.types.are_below
   exact each_spec ds (fun d => ok (decide (d < n))) (fun d _ => by simp)
 
+/-- The definitions of a type. -/
+theorem are_definitions_spec {p : Program} (ds : Slice Usize) (n : Usize)
+    (hn : n.val = p.definitions.val.length) :
+    ir.types.are_definitions ds n ⦃ r => r = true ↔ DefinitionsIn p ds.val ⦄ := by
+  unfold ir.types.are_definitions DefinitionsIn
+  have hascend : ir.types.do_ascend ds ⦃ r => r = true ↔ ds.val.Pairwise fun a b => a.val < b.val ⦄ := by
+    unfold ir.types.do_ascend
+    refine spec_mono (all_loop_spec (Slice.len ds) (ir.types.comes_after ds)
+      (P := fun i => ∀ h : i < ds.val.length, i = 0 ∨ (ds.val[i - 1]).val < (ds.val[i]).val)
+      (fun i hi => ?_)) fun r hr => ?_
+    · have hi' : i.val < ds.val.length := by scalar_tac
+      unfold ir.types.comes_after
+      split_ifs with h0
+      · have : i.val = 0 := by scalar_tac
+        simp [this]
+      · have hn0 : i.val ≠ 0 := by scalar_tac
+        step as ⟨j, hj⟩
+        step as ⟨x, hx⟩
+        step as ⟨y, hy⟩
+        have hj' : j.val = i.val - 1 := by scalar_tac
+        simp only [decide_eq_true_eq, hx, hy, hj', hn0, false_or]
+        exact ⟨fun h _ => by scalar_tac, fun h => by have := h hi'; scalar_tac⟩
+    · rw [hr, ← ascending_iff]
+      exact ⟨fun h i hi => h i (by simpa using hi) hi, fun h i _ hi => h i hi⟩
+  have hb := are_below_spec ds n
+  simp only [hn] at hb
+  step as ⟨b, he⟩
+  cases b with
+  | true =>
+    have : ds.val = [] := by simpa using he
+    simp [this]
+  | false =>
+    have hne : ds.val ≠ [] := by simpa using he
+    simp only [Bool.false_eq_true, ite_false]
+    refine spec_mono (and_spec hb fun _ => hascend) fun r hr => ?_
+    rw [hr]
+    simp [hne]
+
 /-! ## Families (3.3) -/
 
 /-- The term by which a definition gives a scale. -/
@@ -1088,17 +1126,9 @@ theorem is_well_formed_spec {p : Program} {scope : Usize} {w : ir.types.Within}
   cases T.base with
   | Instance ds =>
     simp only
-    step with alloc.vec.Vec.is_empty.spec as ⟨b, hb⟩
-    cases b with
-    | true =>
-      have : ds.val = [] := by simpa using hb
-      simp [this]
-    | false =>
-      have hne : ds.val ≠ [] := by simpa using hb
-      simp only [Bool.false_eq_true, ite_false]
-      refine spec_mono (are_below_spec _ _) fun r hr => ?_
-      rw [hr, deref_val, h.count]
-      exact ⟨fun h => ⟨hne, h⟩, fun h => h.2⟩
+    have h1 := are_definitions_spec (alloc.vec.Vec.deref ds) w.count h.count
+    rw [deref_val] at h1
+    exact h1
   | Row d =>
     unfold ir.types.is_definition
     simp only [h.definition]
@@ -1111,21 +1141,10 @@ theorem is_well_formed_spec {p : Program} {scope : Usize} {w : ir.types.Within}
     | _ => simp
   | Index x =>
     simp only
-    step with alloc.vec.Vec.is_empty.spec as ⟨b, hb⟩
-    cases b with
-    | true =>
-      have : x.definitions.val = [] := by simpa using hb
-      simp [this]
-    | false =>
-      have hne : x.definitions.val ≠ [] := by simpa using hb
-      simp only [Bool.false_eq_true, ite_false]
-      have h1 := are_below_spec (alloc.vec.Vec.deref x.definitions) w.count
-      have h2 := is_key_within_spec h.families (alloc.vec.Vec.deref x.key)
-      rw [deref_val, h.count] at h1
-      rw [deref_val] at h2
-      refine spec_mono (and_spec h1 fun _ => h2) fun r hr => ?_
-      rw [hr]
-      simp [hne]
+    have h1 := are_definitions_spec (alloc.vec.Vec.deref x.definitions) w.count h.count
+    have h2 := is_key_within_spec h.families (alloc.vec.Vec.deref x.key)
+    rw [deref_val] at h1 h2
+    exact and_spec h1 fun _ => h2
   | _ => simp
 
 /-! ## Indices (4.1) -/

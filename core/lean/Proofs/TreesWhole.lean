@@ -422,6 +422,6 @@ theorem whole_means : WholeMeans := fun t h => by
       (h.implicits i hi)
   exact ⟨⟨Ds, Fs, es, t.root.val, precision⟩, rfl, rfl,
     fun i d hd => ⟨(h.definitions i d hd).owners, (h.definitions i d hd).scales,
-      (h.definitions i d hd).literals⟩, ⟨hf, hF⟩, he, hn, hD⟩
+      (h.definitions i d hd).literals⟩, h.toUsed, ⟨hf, hF⟩, he, hn, hD⟩
 
 end Lemma.Proofs

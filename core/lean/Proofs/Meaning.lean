@@ -93,7 +93,7 @@ theorem Junction.unique {β : Bool} {os : List Outcome} {o o' : Outcome} (h : Ju
       cases this
     | all _ => rfl
 
-/-- Determinism (12, guarantee 11): a term has at most one outcome in a frame. -/
+/-- Determinism (12, guarantee 10): a term has at most one outcome in a frame. -/
 theorem Evaluates.unique {Φ : Frame} {t : Term} {o o' : Outcome} (h : Evaluates P σ Φ t o)
     (h' : Evaluates P σ Φ t o') : o = o' := by
   induction h using Evaluates.rec
@@ -956,7 +956,7 @@ theorem apply_inOrder {δ : Precision} {op : Operator} {vs : List Value} {v : Va
       · exact applyPlain_inOrder h
   · exact applyIndex_inOrder h
 
-/-! ## List keys (12, guarantee 12) -/
+/-! ## List keys (12, guarantee 11) -/
 
 /-- The lower end of a range of two scalars does not come after its upper end. -/
 def Part.InOrder : Part → Prop

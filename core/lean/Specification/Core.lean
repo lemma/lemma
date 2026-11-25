@@ -606,7 +606,7 @@ noncomputable def approximation (kind : ℚ → Val) : math.approximate.Approxim
   | .NotDecided => .veto (.computation .NotDecided)
 
 open Classical in
-/-- What an approximate function gives. Theorem 9 says what that is. -/
+/-- What an approximate function gives. Theorem 8 says what that is. -/
 noncomputable def approximated (kind : ℚ → Val) (x : Result math.approximate.Approximation) : Out :=
   if h : ∃ y, x = ok y then approximation kind h.choose else .veto (.missing ∅)
 
@@ -1514,16 +1514,19 @@ def KeyIn (p : Program) (key : List KeyPart) : Prop :=
     (∀ family, part.kind = .Measure family → family.val < p.families.val.length) ∧
     (part.range = true → i + 1 = key.length)
 
+/-- 4.1: the definitions of a type: some, of the program, none of them twice. -/
+def DefinitionsIn (p : Program) (ds : List Usize) : Prop :=
+  ds ≠ [] ∧ (∀ d ∈ ds, d.val < p.definitions.val.length) ∧ ds.Pairwise fun a b => a.val < b.val
+
 /-- 4.3: the type names definitions, families and units of the program, rows of the definition
 only, and paths of the scope. -/
 def WellFormedType (p : Program) (scope : Usize) (T : Ty) : Prop :=
   match T.base with
-  | .Instance ds => ds.val ≠ [] ∧ ∀ d ∈ ds.val, d.val < p.definitions.val.length
+  | .Instance ds => DefinitionsIn p ds.val
   | .Row d' => definitionIn p scope = some d'
   | .Measure m => MeasureIn p scope m
   | .Range (.Measure m) => MeasureIn p scope m
-  | .Index x => (x.definitions.val ≠ [] ∧ ∀ d ∈ x.definitions.val, d.val < p.definitions.val.length) ∧
-      KeyIn p x.key.val
+  | .Index x => DefinitionsIn p x.definitions.val ∧ KeyIn p x.key.val
   | _ => True
 
 /-- The type is an instance type. -/

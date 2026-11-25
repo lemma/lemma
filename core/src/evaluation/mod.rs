@@ -2,7 +2,6 @@
 
 pub(crate) mod analyses;
 pub mod answer;
-pub mod change_points;
 pub(crate) mod choices;
 pub(crate) mod dates;
 pub(crate) mod elements;
@@ -24,6 +23,7 @@ pub mod request;
 pub(crate) mod rules;
 pub(crate) mod sorting;
 pub(crate) mod steps;
+pub mod sweep;
 pub(crate) mod table;
 pub mod values;
 pub(crate) mod walks;

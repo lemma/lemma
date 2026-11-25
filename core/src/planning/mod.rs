@@ -33,8 +33,6 @@ pub struct Limits {
     pub steps: usize,
     /// The greatest number of rows and of elements of lists of a request, together.
     pub rows: usize,
-    /// The greatest number of segments of a change-point query.
-    pub segments: usize,
 }
 
 /// A program accepted under its limits, with the bound on its steps (6.6).

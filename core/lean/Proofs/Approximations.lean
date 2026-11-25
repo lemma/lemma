@@ -2,7 +2,7 @@ import Proofs.Numbers
 import Proofs.ApproximatePower
 
 /-! The approximate functions of `CORE.md` 8.3 as the rules read them, and the second half of
-theorem 9: an approximate function gives the result of 8.3. -/
+theorem 8: an approximate function gives the result of 8.3. -/
 
 open Aeneas Aeneas.Std Result ControlFlow WP
 
@@ -245,7 +245,7 @@ theorem approximate_power_spec {a b : math.rationals.Rational} (ha : Exact a) (h
   approximate_read (Approximate.power_spec ((exact_iff a).mp ha) ((exact_iff b).mp hb))
     (by rw [representation_rational ha, representation_rational hb]) fun _ hr => power_sound hr
 
-/-! ### Theorem 9, the approximate functions -/
+/-! ### Theorem 8, the approximate functions -/
 
 theorem approximates_evaluated {f : ℝ} {r : math.approximate.Approximation} (h : Approximates f r)
     (kind : ℚ → Val) : Evaluated kind f (approximation kind r) := by

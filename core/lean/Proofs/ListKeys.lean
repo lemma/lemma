@@ -2,7 +2,7 @@ import Proofs.Answers
 import Proofs.Indices
 import Proofs.Values
 
-/-! The guarantees about list keys (`CORE.md` 12, theorem 10). -/
+/-! The guarantees about list keys (`CORE.md` 12, theorem 9). -/
 
 open Aeneas Aeneas.Std Result
 

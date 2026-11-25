@@ -63,8 +63,8 @@ pub struct Frame {
     pub depth: usize,
 }
 
-/// An answer (7.1): its frames, its entries, and the entry of every result of the root
-/// definition.
+/// An answer (7.1): its frames, its entries, and its outlets: of `eval`, the entry of every result of
+/// the root definition; of `sweep`, the swept entries, each once (10.4).
 pub struct Answer {
     pub frames: Vec<Frame>,
     pub entries: Vec<Entry>,

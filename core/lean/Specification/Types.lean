@@ -2,7 +2,7 @@ module
 public import Specification.Guarantees
 
 /-! The types of programs and of values (`CORE.md` 4, 6 and 7.13), in mathematics of their own, and
-the guarantees that rest on them: soundness (4), and units and owners (8).
+the guarantees that rest on them: soundness (4), units and owners (8), and list keys (11).
 
 A program of the meaning carries no types. A signature says what types it is declared with. -/
 
@@ -473,6 +473,9 @@ inductive Table : Operator → List Base → Base → Prop
       Table op [.range (.scalar .date)] .number
   | calendar {op} : op ∈ [Operator.calendarYear, .calendarMonth, .calendarWeek] →
       Table op [.date] (.range (.scalar .date))
+
+/-- The comparisons. -/
+def Comparison (op : Operator) : Prop := op ∈ [Operator.less, .atMost, .greater, .atLeast, .is]
 
 /-- The operators that are typed only by rows of their own (6.3). -/
 def Shifting (op : Operator) : Prop :=
@@ -1129,9 +1132,18 @@ inductive Value.Within : Value → Prop
       Value.Within (.index es)
   | list {ls} : Value.Within (.list ls)
 
-/-- Every value, and every value of an element of a list, is within the limits. -/
-def ValuesWithin : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ Φ v u T,
-  Has P S σ Φ v T → Yields P σ v u → u.Within
+/-- Every value of a site that an evaluation reaches, and every value of an element of a list, is within
+the limits. -/
+def ValuesWithin : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ s a v u, Reached P σ s →
+  Derives P σ s a → a.outcome = .value v → Yields P σ v u → u.Within
+
+/-! ## 11. List keys (theorem 9) -/
+
+/-- Every key of an index of a site that an evaluation reaches, or of an element of a list there,
+matches some values, and no values match the keys of two of its entries. -/
+def KeysKept : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ s a v es, Reached P σ s →
+  Derives P σ s a → a.outcome = .value v → Yields P σ v (.index es) →
+  (∀ e ∈ es, ∃ vs, Matches e.2 vs) ∧ Distinct es
 
 /-! ## 8. Units and owners (theorem 1, its corollaries, and theorem 6) -/
 

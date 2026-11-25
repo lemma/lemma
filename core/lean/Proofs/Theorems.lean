@@ -1,6 +1,5 @@
 import Proofs.Answers
 import Proofs.Approximations
-import Proofs.ChangePoints
 import Proofs.Determinism
 import Proofs.Dimensions
 import Proofs.Laws
@@ -30,7 +29,6 @@ theorem obtained (h : Obtained p limits request answer) :
   cases h with
   | eval h hi ha => exact ⟨answer.outlets, eval_answer h hi ha⟩
   | sweep h hi ha => exact sweep_answers h hi ha
-  | segment h hi hc hg => exact segment_answers h hi hc hg
 
 theorem demands {outlets : alloc.vec.Vec Usize} {i j : Nat}
     (h : Provenance.Demands { answer with outlets := outlets } i j) :
@@ -136,9 +134,6 @@ theorem magnitude_found : MagnitudeFound := by
 
 theorem sweep_exists : SweepExists := fun _ _ _ _ _ h hi => Proofs.sweep_exists h hi
 
-theorem segment_exists : SegmentExists :=
-  fun _ _ _ _ _ _ _ _ h hi hc hg => Proofs.segment_exists h hi hc hg
-
 theorem eval_needed : EvalNeeded := fun _ _ _ _ _ _ h hi ha _ hl => Proofs.eval_needed h hi ha hl
 
 theorem eval_reached : EvalReached := fun _ _ _ _ _ _ h hi ha _ hl => Proofs.eval_reached h hi ha hl
@@ -242,22 +237,7 @@ theorem swept_open : SweptOpen := by
   obtain ⟨_, h⟩ := obtained h
   exact h.swept_open hs hn he k hk
 
-/-! ## 8. Change points -/
-
-theorem nothing_changes : NothingChanges := Proofs.Constancy.nothing_changes
-
-theorem intake_at_instant : IntakeAtInstant :=
-  fun _ _ _ _ _ _ h hi hs => Proofs.intake_atInstant h hi hs
-
-theorem nothing_changes_between : NothingChangesBetween :=
-  fun _ _ _ _ _ _ _ _ _ _ h hi hc hg hs ho hle hlt =>
-    Proofs.nothing_changes_between h hi hc hg hs ho hle hlt
-
-theorem results_between : ResultsBetween :=
-  fun _ _ _ _ _ _ _ _ _ _ h hi hc hg hs ho hle hlt =>
-    Proofs.results_between h hi hc hg hs ho hle hlt
-
-/-! ## 9. The approximate functions -/
+/-! ## 8. The approximate functions -/
 
 theorem sqrt_approximates : SqrtApproximates := fun kind _ h => Proofs.sqrt_approximates kind h
 theorem sin_approximates : SinApproximates := fun kind _ h => Proofs.sin_approximates kind h
@@ -272,7 +252,7 @@ theorem exp_approximates : ExpApproximates := fun kind _ h => Proofs.exp_approxi
 theorem power_approximates : PowerApproximates :=
   fun kind _ _ hx hy => Proofs.power_approximates kind hx hy
 
-/-! ## 10. List keys -/
+/-! ## 9. List keys -/
 
 theorem keys_contain : KeysContain := by
   intro p limits request answer h e he es ho k hk

@@ -1,5 +1,6 @@
-import Specification.Meaning
+import Specification.Guarantees
 import Specification.Theorems
+import Specification.Types
 
 /-! What a program of `CORE.md` is written as in the generated types, and that its answers have the
 meaning of `Specification/Meaning.lean`.
@@ -494,5 +495,208 @@ def EvalMeans : Prop := ∀ p rk limits plan request answer P σ,
     answer.entries.val[n.val]? = some e ∧
     WrittenOut p request answer.frames.val (out e.analysis.outcome) o ∧
     Meaning.Evaluates P σ (Meaning.Instance.root P.root).frame (.result r) o
+
+/-! ## Analyses and reads (10)
+
+The analyses and the reads of the answers are those of `Specification/Analysis.lean`. -/
+
+/-- A place as it is written: that of a parameter, that of its request value, or that of another
+term. -/
+inductive WrittenSite (p : Program) (request : Request) (frames : List Frame) :
+    Place → Meaning.Site → Prop
+  | term {pl Φ t node} : p.terms.val[pl.term.val]? = some node → (∀ x, node.term ≠ .Parameter x) →
+      WrittenFrame p request frames pl.frame Φ →
+      WrittenTerm p (countAt p frames pl.frame) pl.term t → WrittenSite p request frames pl (.term Φ t)
+  | parameter {pl i definition parameter} {x : Nat} : WrittenInstance p request frames pl.frame i →
+      definitionAt p frames pl.frame = some definition →
+      definition.parameters.val[x]? = some parameter → pl.term = parameter.term →
+      WrittenSite p request frames pl (.parameter i x)
+  | given {pl i definition parameter} {x : Nat} : WrittenInstance p request frames pl.frame i →
+      definitionAt p frames pl.frame = some definition →
+      definition.parameters.val[x]? = some parameter → pl.term = parameter.given →
+      WrittenSite p request frames pl (.given i x)
+
+/-- Keys as they are written. -/
+def WrittenKeys (p : Program) (request : Request) (frames : List Frame) (K : Set Place)
+    (L : Set Meaning.Key) : Prop :=
+  (∀ q ∈ K, ∃ k, KeyOf p request frames q k) ∧ L = {k | ∃ q ∈ K, KeyOf p request frames q k}
+
+/-- An analysis as it is written. -/
+structure WrittenAnalysis (p : Program) (request : Request) (frames : List Frame) (a : Reading)
+    (b : Meaning.Analysis) : Prop where
+  outcome : WrittenOut p request frames a.outcome b.outcome
+  opened : WrittenKeys p request frames a.openKeys b.opened
+  asked : WrittenKeys p request frames a.askedKeys b.asked
+
+/-- The site of a read as it is written: a term that is the own term of a parameter is read at the
+place of the parameter. -/
+def WrittenReadSite (p : Program) (request : Request) (frames : List Frame) (pl : Place)
+    (s : Meaning.Site) : Prop :=
+  WrittenSite p request frames pl s ∨ ∃ Φ i x, s = .term Φ (.parameter x) ∧ Φ.inst = some i ∧
+    WrittenSite p request frames pl (.parameter i x)
+
+/-- What an entry reads, as it is written. -/
+def WrittenRead (p : Program) (request : Request) (answer : Answer) (r : Read) (x : Meaning.Read) :
+    Prop :=
+  ∃ e, answer.entries.val[r.entry.val]? = some e ∧
+    WrittenReadSite p request answer.frames.val e.place x.site ∧
+    WrittenAnalysis p request answer.frames.val (reading e.analysis) x.analysis ∧
+    (r.demanded = true ↔ x.demanded)
+
+/-- Every entry of an answer has the analysis of its site, and reads what that reads, in order, with
+the same demand. -/
+def AnalysesMean : Prop := ∀ p limits request answer P σ, Obtained p limits request answer →
+  WrittenProgram p P → WrittenRequest p request σ →
+  ∀ e ∈ answer.entries.val, ∀ s, WrittenSite p request answer.frames.val e.place s →
+    ∃ a rs, Meaning.Reads P σ s a rs ∧
+      WrittenAnalysis p request answer.frames.val (reading e.analysis) a ∧
+      List.Forall₂ (WrittenRead p request answer) e.reads.val rs
+
+/-- An accepted request has a meaning. -/
+def RequestMeans : Prop := ∀ p rk limits plan request,
+  planning.plan p rk limits = ok (.Accepted plan) →
+  evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
+  ∃ σ, WrittenRequest p request σ
+
+/-- The results of an evaluation have analyses, of the results of the root. -/
+def ResultsMean : Prop := ∀ p rk limits plan request answer P σ D,
+  planning.plan p rk limits = ok (.Accepted plan) →
+  evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
+  evaluation.eval ⟨plan, request⟩ = ok answer →
+  WrittenProgram p P → WrittenRequest p request σ → P.definitions[P.root]? = some D →
+  List.Forall₂ (fun (n : Usize) q => ∃ e a, answer.entries.val[n.val]? = some e ∧
+    Meaning.Derives P σ (.term (Meaning.Instance.root P.root).frame q.body) a ∧
+    WrittenAnalysis p request answer.frames.val (reading e.analysis) a) answer.outlets.val D.results
+
+/-! ## Types (4) -/
+
+/-- The set of the numbers of a list. -/
+def numbersOf (ns : List Usize) : Finset Nat := (ns.map (·.val)).toFinset
+
+/-- The root that is written, in a definition with so many parameters: its fields are its parameters,
+and then its results. -/
+def writtenRoot (count : Nat) : Root → Meaning.Root
+  | .Own => .self
+  | .Field l => if l.val < count then .parameter l.val else .result (l.val - count)
+  | .Variable k => .binder k.val
+
+/-- The path that is written. -/
+def writtenPath (count : Nat) (π : Path) : Meaning.Path :=
+  ⟨writtenRoot count π.root, π.labels.val.map (·.val)⟩
+
+/-- The origin that is written. -/
+def writtenOrigin (count : Nat) : Owned → Meaning.Origin
+  | .None => .none
+  | .By π => .one (writtenPath count π) (numbersOf π.definitions.val)
+  | .Several => .several
+
+/-- The measure type that is written. -/
+def writtenMeasure (count : Nat) (m : MeasureType) : Meaning.MeasureType :=
+  ⟨m.family.val, numbersOf m.units.val, writtenOrigin count m.owned⟩
+
+/-- The type of the ends of a range that is written. -/
+def writtenEnd (count : Nat) : EndType → Meaning.EndType
+  | .Number => .scalar .number
+  | .Ratio => .scalar .ratio
+  | .Date => .scalar .date
+  | .Time => .scalar .time
+  | .Measure m => .measure (writtenMeasure count m)
+
+/-- The kind of a part of a key that is written. -/
+def writtenKey : KeyKind → Meaning.KeyKind
+  | .Boolean => .boolean
+  | .Number => .scalar .number
+  | .Ratio => .scalar .ratio
+  | .Text => .scalar .text
+  | .Date => .scalar .date
+  | .Time => .scalar .time
+  | .Measure F => .family F.val
+
+/-- The part of a key that is written. -/
+def writtenPart (part : KeyPart) : Meaning.KeyPart := ⟨writtenKey part.kind, part.range⟩
+
+/-- The type that is written, but for its lists. -/
+def writtenBase (count : Nat) : Base → Meaning.Base
+  | .Boolean => .boolean
+  | .Number => .scalar .number
+  | .Ratio => .scalar .ratio
+  | .Text => .scalar .text
+  | .Date => .scalar .date
+  | .Time => .scalar .time
+  | .Instance ds => .inst (numbersOf ds.val)
+  | .Row d => .row d.val
+  | .Measure m => .measure (writtenMeasure count m)
+  | .Range x => .range (writtenEnd count x)
+  | .Index x => .index (numbersOf x.definitions.val) (x.key.val.map writtenPart) x.length.val
+
+/-- The type that is written, in a definition with so many parameters. -/
+def writtenType (count : Nat) (T : Ty) : Meaning.Ty :=
+  match T.list with
+  | none => .item (writtenBase count T.base)
+  | some n => .list (writtenBase count T.base) n.val
+
+/-! ### Signatures -/
+
+/-- The kind of a family that is written. -/
+def writtenKind : FamilyKind → Meaning.FamilyKind
+  | .Plain => .plain
+  | .Duration => .duration
+  | .Calendar => .calendar
+
+/-- A signature as it is written: what it says of what the program has. -/
+structure WrittenSignature (p : Program) (S : Meaning.Signature) : Prop where
+  kind : ∀ (F : Nat) family, p.families.val[F]? = some family → S.kind F = writtenKind family.kind
+  parameter : ∀ (f x : Nat) definition parameter, p.definitions.val[f]? = some definition →
+    definition.parameters.val[x]? = some parameter →
+    S.parameter f x = writtenType definition.parameters.val.length parameter.declared
+  result : ∀ (f r : Nat) definition outlet, p.definitions.val[f]? = some definition →
+    definition.outlets.val[r]? = some outlet →
+    S.result f r = writtenType definition.parameters.val.length outlet.declared
+  implicit : ∀ (g : Nat) i, p.implicits.val[g]? = some i → S.implicit g = writtenType 0 i.declared
+  fixed : ∀ (g : Nat) i, p.implicits.val[g]? = some i → (S.fixed g ↔ i.fixed = true)
+
+/-! ## Acceptance (6.5)
+
+First what `CORE.md` says of programs and requests and the premises do not. -/
+
+/-- 5.1: the names of the applications of a definition, or of the root, are distinct: no application
+is written twice. -/
+def NamedOnce (P : Meaning.Program) : Prop := ∀ d, ∃ nss,
+  List.Forall₂ Meaning.Names (P.terms d) nss ∧ nss.flatten.Nodup
+
+/-- Every application that is listed is in a term: a request can give what it leaves unbound. -/
+def ApplicationsUsed (p : Program) (P : Meaning.Program) : Prop :=
+  (∀ (n : Nat) e, p.applications.val[n]? = some e →
+    ∃ f arguments providers, Meaning.Applies P none f n arguments providers) ∧
+  ∀ (d n : Nat) definition e, p.definitions.val[d]? = some definition →
+    definition.applications.val[n]? = some e →
+    ∃ f arguments providers, Meaning.Applies P (some d) f n arguments providers
+
+/-- The request has no key but those of what is given. -/
+def OnlyGiven (p : Program) (request : Request) (σ : Meaning.Request) : Prop :=
+  ∀ key, σ key ≠ none → ∃ part path d definition, ∃ x : Usize, ∃ parameter,
+    PartOf p request part path d ∧ p.definitions.val[d.val]? = some definition ∧
+    definition.parameters.val[x.val]? = some parameter ∧
+    key = path ++ [.label parameter.label.val] ∧ givenIn request part x ≠ none
+
+/-- An accepted program, that names applications once, is accepted with the types it is written with. -/
+def AcceptedMeans : Prop := ∀ p rk limits plan P S,
+  planning.plan p rk limits = ok (.Accepted plan) → WrittenProgram p P →
+  NamedOnce P → WrittenSignature p S → Meaning.Accepted P S
+
+/-- The applications of a definition, or of the root, with one name are one application. -/
+def NamesMean : Prop := ∀ p rk limits plan P,
+  planning.plan p rk limits = ok (.Accepted plan) → WrittenProgram p P →
+  ∀ d f f' n arguments arguments' providers providers',
+  Meaning.Applies P d f n arguments providers → Meaning.Applies P d f' n arguments' providers' →
+  f = f' ∧ arguments = arguments' ∧ providers = providers'
+
+/-- An accepted request, of a program that uses the applications it lists, and with no more keys than are
+given, has the shapes of the types. -/
+def RequestTypes : Prop := ∀ p rk limits plan request P S σ,
+  planning.plan p rk limits = ok (.Accepted plan) →
+  evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
+  WrittenProgram p P → WrittenRequest p request σ → WrittenSignature p S →
+  ApplicationsUsed p P → OnlyGiven p request σ → Meaning.RequestTyped P S σ
 
 end Lemma.Specification

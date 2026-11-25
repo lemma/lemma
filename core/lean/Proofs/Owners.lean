@@ -710,7 +710,7 @@ theorem AnswerOf.magnitude_found (h : AnswerOf p limits request answer) {e : Ent
     unfold readUntil
     split_ifs <;> simp [readUntil, demandUntil]
   obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hmem
-  obtain ⟨r, x, hrk, hx, hxp⟩ := Constancy.read_at hre hk
+  obtain ⟨r, x, hrk, hx, hxp⟩ := Explanation.read_at hre hk
   exact ⟨r, List.mem_of_getElem? hrk, x, hx, hxp⟩
 
 end

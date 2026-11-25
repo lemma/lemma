@@ -9,7 +9,7 @@ import Specification.Typing
 /-! The theorems of `CORE.md` 12, as propositions. `Proofs/Theorems.lean` has a theorem for each of
 them, with the name of the proposition in lower case.
 
-`PlanLaw`, `IntakeLaw` and `EvalLaw` (`Core.lean`), and `SweepLaw` (`ChangePoints.lean`), say what
+`PlanLaw`, `IntakeLaw` and `EvalLaw` (`Core.lean`), and `SweepLaw` (`Sweeps.lean`), say what
 the functions do. The propositions below are about the answers that the functions give. -/
 
 open Aeneas Aeneas.Std Result
@@ -138,16 +138,8 @@ def MagnitudeFound : Prop := ∀ p limits request answer, Obtained p limits requ
 /-- There is an answer for the swept places, with as many entries as the bound at most. -/
 def SweepExists : Prop := ∀ p rk limits plan request,
   planning.plan p rk limits = ok (.Accepted plan) → evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
-  ∃ answer, evaluation.change_points.sweep plan request = ok answer ∧ IsSweep p request answer ∧
+  ∃ answer, evaluation.sweep.sweep ⟨plan, request⟩ = ok answer ∧ IsSweep p request answer ∧
     answer.entries.val.length ≤ plan.bound.val
-
-/-- Each segment has an answer for the swept places at the instant where it starts, with as many
-entries as the bound at most. -/
-def SegmentExists : Prop := ∀ p rk limits plan request upTo segments g,
-  planning.plan p rk limits = ok (.Accepted plan) → evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
-  evaluation.change_points.change_points ⟨plan, request⟩ upTo = ok (.Segments segments) → g ∈ segments.val →
-  IsSweep p (atInstant request g.from) g.answer ∧
-    g.answer.entries.val.length ≤ plan.bound.val
 
 /-- Every entry of an answer is of a result, or is read by a later entry. -/
 def EvalNeeded : Prop := ∀ p rk limits plan request answer,
@@ -316,44 +308,7 @@ def SweptOpen : Prop := ∀ p limits request answer, Obtained p limits request a
   IsSwept p answer → ∀ n ∈ answer.outlets.val, ∀ e, answer.entries.val[n.val]? = some e →
   ∀ k ∈ (reading e.analysis).openKeys, RequiredKey p request answer k
 
-/-! ## 8. Change points
-
-`NothingChanges` (`ChangePoints.lean`) is the theorem for two instants and one answer; the
-propositions below are on the functions. -/
-
-/-- 7.2: a request is accepted at every instant when it is at one. -/
-def IntakeAtInstant : Prop := ∀ p rk limits plan request s,
-  planning.plan p rk limits = ok (.Accepted plan) → evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
-  Calendar.ValidDate s → evaluation.intake.intake plan (atInstant request s) =
-      ok (.Accepted ⟨plan, atInstant request s⟩)
-
-/-- Between two change points, a sweep has the swept entries of the segment: at the same places,
-with the same outcomes and the same open and asked keys. -/
-def NothingChangesBetween : Prop := ∀ p rk limits plan request upTo segments (i : Nat) g s,
-  planning.plan p rk limits = ok (.Accepted plan) → evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
-  evaluation.change_points.change_points ⟨plan, request⟩ upTo = ok (.Segments segments) →
-  segments.val[i]? = some g → Calendar.ValidDate s → offsetOf s = offsetOf request.instant →
-  Calendar.instant g.from ≤ Calendar.instant s →
-  Calendar.instant s < Calendar.instant (segmentEnd segments.val upTo i) →
-  ∃ a, evaluation.change_points.sweep plan (atInstant request s) = ok a ∧ SameSwept g.answer a
-
-/-- Between two change points, an evaluation gives every result the outcome and the open and asked
-keys that it has in the segment. -/
-def ResultsBetween : Prop := ∀ p rk limits plan request upTo segments (i : Nat) g s,
-  planning.plan p rk limits = ok (.Accepted plan) → evaluation.intake.intake plan request = ok (.Accepted ⟨plan, request⟩) →
-  evaluation.change_points.change_points ⟨plan, request⟩ upTo = ok (.Segments segments) →
-  segments.val[i]? = some g → Calendar.ValidDate s → offsetOf s = offsetOf request.instant →
-  Calendar.instant g.from ≤ Calendar.instant s →
-  Calendar.instant s < Calendar.instant (segmentEnd segments.val upTo i) →
-  ∃ a, evaluation.eval ⟨plan, atInstant request s⟩ = ok a ∧
-    ∀ d, p.definitions.val[p.root.val]? = some d →
-      a.outlets.val.length = d.outlets.val.length ∧
-      ∀ (k : Nat) (o : Outlet), d.outlets.val[k]? = some o → ∃ n e m e',
-        SweptEntry g.answer n e ∧ a.outlets.val[k]? = some m ∧ a.entries.val[m.val]? = some e' ∧
-        e.place = (⟨2#usize, o.body⟩ : Place) ∧ e'.place = e.place ∧
-        SameEntry g.answer a e e'
-
-/-! ## 9. The approximate functions (8.3) -/
+/-! ## 8. The approximate functions (8.3) -/
 
 def SqrtApproximates : Prop := ∀ (kind : ℚ → Val) (q : ℚ), Fits q →
   Approximated kind √(q : ℝ) (0 ≤ q) (approximated kind (math.approximate.sqrt (representation q))) ∧
@@ -395,7 +350,7 @@ def PowerApproximates : Prop := ∀ (kind : ℚ → Val) (x y : ℚ), Fits x →
   else Approximated kind (Approximate.realPower x y) (¬ (x < 0 ∧ Even y.den))
     (approximated kind (math.approximate.power (representation x) (representation y)))
 
-/-! ## 10. List keys -/
+/-! ## 9. List keys -/
 
 /-- Every key of an index contains a value: some values match it. -/
 def KeysContain : Prop := ∀ p limits request answer, Obtained p limits request answer →

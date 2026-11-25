@@ -48,7 +48,7 @@ def Reached (s : Site) : Prop := ∃ t, Swept P σ t ∧ Analyzed P σ t s
 /-- The key of the request value of a parameter. -/
 def keyOf (i : Instance) (p : Parameter) : Key := i.path ++ [.label p.label]
 
-/-! ## 4. Veto provenance -/
+/-! ## 5. Veto provenance -/
 
 /-- 8: the causes with which an operator vetoes. -/
 def causes : Operator → List Cause
@@ -143,68 +143,5 @@ def Explained : Prop := ∀ (β : Site → Outcome) s a a' rs rs', Rule P σ s a
   (∀ r ∈ rs', r.analysis.outcome = β r.site) →
   a'.outcome = a.outcome ∧ (rs'.filter (·.demanded)).map (·.site) =
     (rs.filter (·.demanded)).map (·.site)
-
-/-! ## 10. Change points (10.4) -/
-
-/-- A site is the instant: its term is, or it is an implicit read of one that is. -/
-inductive Clock : Site → Prop
-  | instant {Φ} : Clock (.term Φ .instant)
-  | implicit {Φ Φ' g t} : Φ.binding P g = some (Φ', t) → Clock (.term Φ' t) →
-      Clock (.term Φ (.implicit g))
-  | rootBinding {Φ g t} : Φ.binding P g = none → P.implicits[g]? = some t → Clock (.term .root t) →
-      Clock (.term Φ (.implicit g))
-
-/-- A site is independent of the instant: no site that is analyzed for it is the instant. -/
-def Independent (s : Site) : Prop := ∀ t, Analyzed P σ s t → ¬ Clock P t
-
-/-- The comparisons. -/
-def Comparison (op : Operator) : Prop := op ∈ [Operator.less, .atMost, .greater, .atLeast, .is]
-
-/-- 10.4: a boundary occurrence. -/
-inductive BoundarySite : Site → Prop
-  | left {Φ op e e'} : Comparison op → Clock P (.term Φ e) → Independent P σ (.term Φ e') →
-      BoundarySite (.term Φ (.primitive op [e, e']))
-  | right {Φ op e e'} : Comparison op → Clock P (.term Φ e') → Independent P σ (.term Φ e) →
-      BoundarySite (.term Φ (.primitive op [e, e']))
-  | member {Φ e e'} : Clock P (.term Φ e) → Independent P σ (.term Φ e') →
-      BoundarySite (.term Φ (.primitive .member [e, e']))
-
-/-- 10.4: the points at which a comparison with a date changes, the instant being its first operand or
-its second. -/
-def Changes (op : Operator) (first : Bool) (d n : Int) : Prop :=
-  match op with
-  | .less | .atLeast => n = if first then d else d + 1
-  | .greater | .atMost => n = if first then d + 1 else d
-  | .is => n = d ∨ n = d + 1
-  | _ => False
-
-/-- 10.4: a boundary of a site, as a point in time. -/
-inductive Boundary : Site → Int → Prop
-  | left {Φ op e e' a d n} : Comparison op → Clock P (.term Φ e) → Independent P σ (.term Φ e') →
-      Derives P σ (.term Φ e') a → a.outcome = .value (.date d) → Changes op true d.point n →
-      Boundary (.term Φ (.primitive op [e, e'])) n
-  | right {Φ op e e' a d n} : Comparison op → Clock P (.term Φ e') → Independent P σ (.term Φ e) →
-      Derives P σ (.term Φ e) a → a.outcome = .value (.date d) → Changes op false d.point n →
-      Boundary (.term Φ (.primitive op [e, e'])) n
-  | member {Φ e e' a lo hi n} : Clock P (.term Φ e) → Independent P σ (.term Φ e') →
-      Derives P σ (.term Φ e') a → a.outcome = .value (.range (.date lo) (.date hi)) →
-      n = lo.point ∨ n = hi.point → Boundary (.term Φ (.primitive .member [e, e'])) n
-
-/-- 10.4: no site that is analyzed for it reads the instant but as a boundary occurrence or as an
-implicit read that is the instant, and it is not the instant itself. -/
-def Segmented (s : Site) : Prop := ¬ Clock P s ∧ ∀ t a rs r, Analyzed P σ s t → Reads P σ t a rs →
-  r ∈ rs → Clock P r.site → Clock P t ∨ BoundarySite P σ t
-
-/-- The request at another instant. -/
-def Request.atInstant (s : Date) : Request := ⟨s, σ.given⟩
-
-/-- From the instant of a request up to the next boundary, nothing changes, when every swept site has an
-analysis. -/
-def NothingChanges : Prop := (∀ s, Swept P σ s → Segmented P σ s) →
-  (∀ s, Swept P σ s → ∃ a, Derives P σ s a) →
-  ∀ s₁ : Date, s₁.offset = σ.instant.offset → σ.instant.point ≤ s₁.point →
-  (∀ s t n, Swept P σ s → Analyzed P σ s t → Boundary P σ t n → σ.instant.point < n → s₁.point < n) →
-  (∀ s, Swept P (σ.atInstant s₁) s ↔ Swept P σ s) ∧
-  ∀ s a, Swept P σ s → (Derives P (σ.atInstant s₁) s a ↔ Derives P σ s a)
 
 end Lemma.Meaning

@@ -34,7 +34,7 @@ The Rust is the only implementation. There is no evaluator, checker or other mod
 | `plan` | For a program and limits: the execution plan with its step bound, or every rejection. A term is not reported when one of its parts is. |
 | `intake` | For a plan and a request: accepted, or why the request is not well formed or not within the limits |
 | `eval` | For a plan and an accepted request: the answer of every result |
-| `change_points` | For a plan, an accepted request and a date: the segments of the period in which nothing changes, or why there are none |
+| `sweep` | For a plan and an accepted request: the answer of every result and, recursively, of the elements and fields of the lists and instances they hold |
 
 The answer has its final shape from the first slice: value or veto with its reason, open keys, asked keys, and the explanation. The explanation lists each place once, with links to what it read. Adding these later would change every law.
 
@@ -53,7 +53,7 @@ Each slice covers `plan`, `intake` and `eval` for its part of the grammar.
 | 5 | Measures: families, units, unit sets, owners and origins | 3.3, 4, 6.3, 7.11 |
 | 6 | Dates, times, the calendar, texts, ranges, `?now` and `?effective` | 3.4, 7.12, 8.4, 9 |
 | 7 | Approximate functions | 8.3 |
-| 8 | Change points | 10.4 |
+| 8 | The sweep | 10.4 |
 
 ## Theorems over the whole
 
@@ -68,7 +68,6 @@ Stated with the slice that first makes sense of them, extended with every slice,
 7. The explanation is exactly what evaluation demanded, with the same outcomes.
 8. Units and owners never mix.
 9. Exact arithmetic is exact. An approximate function gives the exact value when it is rational, otherwise the nearest multiple of `10^-28`, or vetoes when its fixed precision does not decide it.
-10. Between two change points, results do not change.
 
 Determinism: two answers for one request agree on every place they share, however they number their frames.
 
@@ -90,13 +89,14 @@ The front end (parser, elaborator, reading of requests and presentation of respo
 ## Changes to `CORE.md`, agreed
 
 - Evaluation is one function that runs on the plan's bound; the fuel of 7.1 and theorem 2 go. An impossible state is a failure of the function, not the result `stuck`.
-- Places, steps, the bound and the limits. Limits are passed to planning: rows per list, total rows, list depth, value size, steps, segments of a change-point query. A plan holds for its limits.
+- Places, steps, the bound and the limits. Limits are passed to planning: rows per list, total rows, list depth, value size, steps. A plan holds for its limits.
 - The explanation lists each place once.
 - `++` no longer vetoes on length: a list that can become too long is a planning error.
 - The limit of 32,768 bits covers every number: a result vetoes, a literal is a planning error, a request number is a request error.
 - Offsets are whole minutes, less than 24 hours either way.
 - Approximate functions use at most 128 decimal places, and veto when that does not decide the result.
 - Section 13 names what is in `core/src` and `core/lean`.
+- Change points are removed, on the user's decision of 2026-11-25. The sweep stays.
 
 ## Decided
 

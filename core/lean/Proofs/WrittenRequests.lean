@@ -1,5 +1,5 @@
 import Proofs.Written
-import Specification.WrittenAnalysis
+import Specification.Written
 
 /-! An accepted request has a meaning (`CORE.md` 7.2). -/
 

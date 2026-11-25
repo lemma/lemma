@@ -1,5 +1,5 @@
 import Proofs.Evaluation
-import Specification.ChangePoints
+import Specification.Sweeps
 
 /-! The machine (`core/src/evaluation/steps.rs`), and `EvalLaw`. -/
 

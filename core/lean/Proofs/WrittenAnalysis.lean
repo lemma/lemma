@@ -1,6 +1,6 @@
 import Proofs.Theorems
 import Proofs.Written
-import Specification.WrittenAnalysis
+import Specification.Written
 
 /-! The analyses and the reads of the answers are those of `Specification/Analysis.lean`. -/
 

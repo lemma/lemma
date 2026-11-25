@@ -16,7 +16,7 @@ theorem read_before {p : Program} {request : Request} {A : Answer} (h : IsAnswer
     {x : Place × Bool} (hx : x ∈ reads) :
     ∃ (j : Nat) (e₁ : Entry), j < i ∧ A.entries.val[j]? = some e₁ ∧ e₁.place = x.1 := by
   obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hx
-  obtain ⟨r, e₁, hrk, he₁, hp⟩ := Constancy.read_at hr hk
+  obtain ⟨r, e₁, hrk, he₁, hp⟩ := Explanation.read_at hr hk
   obtain ⟨hlt, rfl⟩ := List.getElem?_eq_some_iff.mp hi
   exact ⟨r.entry.val, e₁, h.before i hlt r (List.mem_of_getElem? hrk), he₁, hp⟩
 

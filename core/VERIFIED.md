@@ -13,7 +13,7 @@ The Lemma IR (`CORE.md`) is implemented once, in Rust (`core/src`, crate `lemma-
 | File | Content | `CORE.md` |
 |---|---|---|
 | `Core.lean` | Values, the rule of every term, the premises of programs, the bound, requests; `PlanLaw`, `IntakeLaw`, `EvalLaw` | 3 to 8, 10 |
-| `ChangePoints.lean` | Swept places, boundaries, segments; `SweepLaw`, `NothingChanges` | 10.4 |
+| `Sweeps.lean` | Swept places; `SweepLaw` | 10.4 |
 | `Calendar.lean`, `Approximations.lean` | The calendar, and the approximate functions | 8.3, 8.4 |
 | `Frames.lean`, `Typing.lean`, `Owners.lean`, `Sources.lean`, `Explanation.lean`, `Dimensions.lean`, `Answers.lean` | What the theorems speak of: how frames are made, the types of values, owners, the sources of vetoes, explanations, families, and the answers of the functions | 3.2, 3.3, 7.1, 7.13, 10.1 |
 | `Stability.lean` | Requests with more data; `Stability` | 12 |
@@ -26,9 +26,9 @@ The Lemma IR (`CORE.md`) is implemented once, in Rust (`core/src`, crate `lemma-
 | Function | Proposition |
 |---|---|
 | `planning::plan` | `PlanLaw`: for a program, a ranking (`CORE.md` 6.2) and limits always answers; accepts exactly the programs that are not too large, meet the premises of `CORE.md` 6 with that ranking and whose bound is within the limits, and else gives the rejections of 6.6 |
-| `evaluation::intake::intake` | `IntakeLaw`: always answers; accepts exactly the well-formed requests within the limits (7.2), and gives the request with its plan, which `eval` and `change_points` take |
+| `evaluation::intake::intake` | `IntakeLaw`: always answers; accepts exactly the well-formed requests within the limits (7.2), and gives the request with its plan, which `eval` and `sweep` take |
 | `evaluation::eval` | `EvalLaw`: for an accepted plan and request always answers, with an answer by the rules, of at most as many entries as the plan's bound |
-| `evaluation::change_points::change_points` | `SweepLaw`: always answers; the segments of the period, or why there are none (10.4) |
+| `evaluation::sweep::sweep` | `SweepLaw`: for an accepted plan and request always answers, with the answer for the swept places (10.4); `SweepExists`: of at most as many entries as the plan's bound |
 
 So a program that plans always runs: no request that intake accepts makes the evaluation fail, loop or exceed the bound that was counted when it was planned.
 
@@ -40,15 +40,14 @@ So a program that plans always runs: no request that intake accepts makes the ev
 |---|---|---|
 | 0 | Answering | `PlanLaw`, `IntakeLaw`, `EvalLaw`, `SweepLaw` |
 | 1 | Type soundness | `FramesTyped`, `PlacesTyped`, `OutcomesTyped`; owners: `ValuesUnowned`, `ValuesOwnedBy`, `ElementsOwnedBy`, `PlaceElementsOwnedBy`, `OwnerDeclares`, `KeepOwner`; scales: `QuantityScales`, `MagnitudeScales`, `GivenScales`, `MagnitudeFound` |
-| 2 | The answer exists, and nothing else is evaluated | `SweepExists`, `SegmentExists`, `EvalLaw`, `EvalNeeded`, `EvalReached`, `SweepReached` |
+| 2 | The answer exists, and nothing else is evaluated | `SweepExists`, `EvalLaw`, `EvalNeeded`, `EvalReached`, `SweepReached` |
 | 3 | Determinism | `Determinism`, `SweptAgree` |
 | 4 | Veto provenance | `VetoSource`, `MissingSource`, `MissingRequired`, `ResultsRequired`, `SweptRequired` |
 | 5 | Explanation faithfulness | `RuleDemand`, `Explained` |
 | 6 | Dimension soundness | `OneFamily`, `RangeFamily` |
 | 7 | Stability | `Stability`, `AnswersStable`; open and asked keys: `Keys`, `OpenRequired`, `ResultsOpen`, `SweptOpen` |
-| 8 | Change points | `SweepLaw`, `NothingChanges`, `IntakeAtInstant`, `NothingChangesBetween`, `ResultsBetween` |
-| 9 | Arithmetic | the rational, rounding, calendar and text primitives in the rules of `Core.lean`, which `EvalLaw` covers; `SqrtApproximates` to `PowerApproximates` |
-| 10 | List keys | `KeysContain`, `KeysDistinct`, `IndexHolds`, `LookupFinds` |
+| 8 | Arithmetic | the rational, rounding, calendar and text primitives in the rules of `Core.lean`, which `EvalLaw` covers; `SqrtApproximates` to `PowerApproximates` |
+| 9 | List keys | `KeysContain`, `KeysDistinct`, `IndexHolds`, `LookupFinds` |
 
 ## Trusted without proof
 

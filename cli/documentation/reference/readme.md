@@ -974,7 +974,7 @@ Ranges take no `unit` rows. Endpoints of a `measure range` share one unit family
 
 ### Qualifying units
 
-Qualify a unit when its bare name is ambiguous in scope; otherwise qualification is optional.
+Qualify a unit when its bare name is ambiguous in scope; otherwise qualification is optional. A qualified unit takes the rate of what it names, also for a value that got its rate elsewhere: `price as b.money.usd` uses the rate of `b`.
 
 | Form | Meaning |
 |------|---------|
@@ -985,7 +985,7 @@ Qualify a unit when its bare name is ambiguous in scope; otherwise qualification
 
 Several independent types may declare the same unit name, locally or through imports (`data bag: measure -> unit kilogram: 999` beside `uses lemma units`). Bare literals and `as` targets bind the only declarer in scope; when two or more types declare the name, a bare use is a planning error that lists the qualified forms to write instead. Qualified paths are `Type.unit` or `alias.Type.unit` (not `alias.unit`). Extensions inherit units: bare still binds the declarer; use `Type.unit` or cast to bind the extension. The same rule applies to each factor in a compound unit expression. A type and its extensions are one family, and so are the measure types that meet through the same data or rule of the same spec in different versions (through one import that spans several versions, or two imports at different versions), whatever each version calls the type. Types from unrelated places are not one family, even with identical units. Types of one family must give a shared unit name the same value, and a unit with a fixed value in one cannot be sized by data or a rule in another. Types that meet across versions must share a unit with a fixed value. Where versions meet, a measure type offers the units its versions share.
 
-Units reach a spec only through `uses` imports and its own types. A list of a spec (`data lines: line list`) imports no units: outside the list's arguments a bare `gbp` binds the `uses line` instance's unit, and the rows' unit is written `lines.money.gbp`. Inside a list argument the row is in scope: a bare unit binds the row's own unit first (sized by that row's data and rules), and `line.money.gbp` names the import's. Literals and `as` targets resolve alike. A value read from a row and converted outside the list (`(lines -> first).amount as gbp`) takes the scale of the unit it names: the import's for `gbp` or `line.money.gbp`, its own row's for `lines.money.gbp`.
+Units reach a spec only through `uses` imports and its own types. A list of a spec (`data lines: line list`) imports no units: outside the list's arguments a bare `gbp` binds the `uses line` instance's unit, and the rows' unit is written `lines.money.gbp`. Inside a list argument the row is in scope: a bare unit binds the row's own unit first (sized by that row's data and rules), and `line.money.gbp` names the import's. Literals and `as` targets resolve alike. A value read from a row keeps that row's scales also outside the list: `(lines -> first).amount as gbp` takes that row's scale of `gbp`.
 
 Custom units on `ratio` types follow the same rule. Builtin `percent` and `permille` (`%` / `%%`) are primitive: bare use always binds them (never require `Type.percent`), and they sit on every ratio type's unit list. `as percent` / `as permille` always works; `as` into a uniquely in-scope custom ratio unit (for example `basis_points`) works from any ratio.
 

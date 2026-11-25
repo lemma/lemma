@@ -1,6 +1,6 @@
 # Plan: units of measure in the IR
 
-Status: approved on 2026-11-25, with the decisions of section 8. Step 1 is under way.
+Status: approved on 2026-11-25, with the decisions of section 8. The text of step 1 is written and waits for the user to read it.
 
 ## 1. Requirements
 
@@ -18,7 +18,7 @@ Also decided: `shop` below is valid (section 5). G11 and G13 are dropped.
 
 ## 2. What stays with the front end
 
-No parser theorem is in scope, so the IR checks declarations as the front end writes them. The front end still decides:
+No parser theorem is in scope, so the IR checks declarations as the front end writes them. The implementation of the front end's lowering is to be proven later, in work of its own (user, 2026-11-25). In this plan the front end still decides:
 
 - that a declaration or a unit expression is written down as the author wrote it;
 - which declarations form one family (their lineage);
@@ -63,10 +63,11 @@ family      ::= F : kind, declarations
 
 Today a value has one owner or none, and the front end chooses the owner of a computed result. After:
 
-- A value is `meas(q, d, W)`: base magnitude, dimension, and a map from sizing families to owner instances.
+- A value is `meas(q, X, W)`: the base magnitude; `X`, its family, or for an intermediate its dimension; and a map from sizing families to owners, each read only when a scale is.
 - A type has, per sizing family, an origin: absent (no owner), `one(π)` or `several`.
 - The origins of a computed result follow from its operands. Per family: absent when no operand has it; `one(π)` when every operand that has it has `one(π)`; otherwise `several`, and the value has no owner for that family.
-- The result descriptor may forget an owner. It may not choose another one. It may supply an owner only for a family that no operand has.
+- The result descriptor may forget an owner, which makes the origin `several`; `several` counts as having an owner. It may not choose another one. It may supply an owner only for a family that no operand has.
+- **Limit.** This holds from the operands of an operator to its result. A value that is made a plain number, or goes into a family none of whose units that owner sizes, no longer carries it, and a later operator can supply another. Today's IR allows both, and more. A magnitude (`in u`) always reads the scale of the owner that the value carries.
 - A literal and a request value name one owner per sizing family of their unit.
 - The scale of a compound unit for `W` is `q` times the product, over its factors, of the factor's scale for the owner of its family, to the factor's power. The factor scales are read as a strict operator reads, so their vetoes and waits are as now.
 
@@ -99,14 +100,14 @@ Guarantee 8, "units and owners never mix", becomes these, at level 2 and about t
 
 | # | Statement |
 |---|---|
-| a | A value of a term has the dimension of its type |
-| b | Every operator that combines measures reads values of one dimension |
+| a | A value of a term has the family, or for an intermediate the dimension, of its type |
+| b | An operator that combines declared measures reads values of one family, and one that combines intermediates reads values of one dimension |
 | c | A product, quotient or power has the computed dimension and the exact base magnitude |
 | d | Every scale read is a declared literal, a declarer's term in the value's owner, or `q` times the product of such scales |
 | e | All declarations of a family give a unit the same scale |
 | f | A number written in a unit and read back in that unit for the same owners is the same number |
 
-Theorem 1's corollaries on owners are restated per sizing family. Theorem 6 becomes b. The other ten guarantees keep their statements.
+Theorem 1's corollaries on owners are restated per sizing family. Theorem 6 keeps its statement for declared measures and gains the one for intermediates (b). The other ten guarantees keep their statements.
 
 ## 5. `shop` (gap G6)
 
@@ -207,3 +208,10 @@ On 2026-11-25:
 2. A measure with compound units has no unit given by a plain number.
 3. In `(lines -> first).amount as gbp` the row's scale applies: a value keeps its owner. The sentence of the reference that says the import's scale changes.
 4. A compound unit whose factors cancel, such as `eur/usd`, is rejected by `plan`: every measure has a dimension.
+5. Exponents of units and of dimensions are from -1,024 to 1,024.
+6. A measure type and all types that extend it are one declaration in each version of its definition.
+7. A dynamic unit that cancels inside a compound is not read, and needs no owner.
+8. A conversion to a unit that may take its scale from several instances is a planning error. A response shows every unit it can.
+9. A bare unit is for a value with one source of its scale; a qualified unit always takes the scale of what it names.
+10. `uses global` is removed: specs share data only through `uses` and `-> with`.
+11. Every measure type has a unit with a fixed value, a plain number or a compound of such units.

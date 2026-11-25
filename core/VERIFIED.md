@@ -8,6 +8,23 @@ The Lemma IR (`CORE.md`) is implemented once, in Rust (`core/src`, crate `lemma-
 
 `cargo run -p xtask -- verified` translates and builds it. It fails on a `sorry`, on a warning, and on any axiom other than Lean's own `propext`, `Classical.choice` and `Quot.sound`, which `Proofs/Axioms.lean` prints for every theorem of `Proofs/Theorems.lean` and for the main ones of level 2 and its link. Nothing of `core/src` is excluded from the translation, opaque or axiomatized.
 
+## Not yet in the Rust and the Lean
+
+The unit rules of `plan-units.md` are in `CORE.md` and not yet in `core/src` or `core/lean`: dimensions and intermediates, compound units, declarations of families, owners per family, the descriptors `meas(X, η)` and `meas(F, η)`, and theorem 6 as it is now stated. What this file says of theorems 1 and 6 is of the rules before them.
+
+Also not yet there, decided by the user on 2026-11-25:
+
+- Times are ordered as instants, so no two values lack an ordering: the veto "the values have no ordering" goes.
+- A ratio is not divided by a measure.
+- Every measure type has a static unit (`CORE.md` 4.3).
+- List and index lengths are evidence given with a program, not part of types (`CORE.md` 6.3).
+- An answer holds no reads; `explain` gives them when asked.
+- An owner that a value carries is read only when a scale is.
+- The families of the kinds `duration` and `calendar` measure from `second` and `month`.
+- `mod` takes numbers only.
+- A time range has a span.
+- A measure times a number may offer other units of its family.
+
 ## The specification
 
 | File | Content | `CORE.md` |

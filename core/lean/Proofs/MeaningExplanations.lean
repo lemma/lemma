@@ -144,8 +144,7 @@ theorem rule_of {σ' : Request} {s : Site} {o : Outcome} {rs : List Read}
   | «end» k => exact .end k
   | quantity k => exact .quantity k
   | magnitude k => exact .magnitude k
-  | keep k => exact .keep k
-  | fresh k => exact .fresh k
+  | measured k => exact .measured k
   | total k => exact .total k
 
 end Explanations

@@ -4,6 +4,9 @@ public import Mathlib.Data.Rat.Floor
 public import Mathlib.Algebra.BigOperators.Intervals
 public import Mathlib.Data.Rat.Lemmas
 public import Mathlib.Data.Set.Basic
+public import Mathlib.Data.Finsupp.Basic
+public import Mathlib.Data.Finset.Sort
+public import Mathlib.Order.Prod.Lex.Basic
 public import Mathlib.NumberTheory.Real.Irrational
 public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Inverse
 public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Arctan
@@ -14,7 +17,7 @@ public import Mathlib.Analysis.SpecialFunctions.Pow.Real
 Nothing here knows how a program is stored or evaluated. A program is a tree, a value is a value, and
 the rules say which outcome a term has. They compute nothing.
 
-So far: booleans, numbers, ratios, measures, texts, dates, times, ranges, indices, parameters with their predicates, results, primitives on these, `and`, `or`, `choose`, vetoes and `is_veto`, applications, instances and projections,
+So far: booleans, numbers, ratios, measures with their units and owners, texts, dates, times, ranges, indices, parameters with their predicates, results, primitives on these, `and`, `or`, `choose`, vetoes and `is_veto`, applications, instances and projections,
 implicit parameters and providers, literal arguments, lists and their operators, rows, approximate functions. -/
 
 @[expose] public section
@@ -104,6 +107,9 @@ def Date.wall : Date → Int
 
 /-- The instant of a date, by which dates are ordered: its microseconds in UTC. -/
 def Date.point (d : Date) : Int := d.wall - d.offset * 60000000
+
+/-- Where a time stands (3.4): its microseconds less its offset. -/
+def Time.point (t : Time) : Int := t.micros - t.offset * 60000000
 
 /-- The number of the day a date is in, in its offset. -/
 def Date.dayOf (d : Date) : Int := d.wall / dayMicros
@@ -222,6 +228,36 @@ inductive ListOperator where
   /-- The index of the entries of a list. -/
   | index
 
+/-! ### Dimensions (3.3) -/
+
+/-- A base dimension: `duration`, `calendar`, or a plain family that is not compound. -/
+inductive BaseDimension where
+  | duration
+  | calendar
+  | family (F : Nat)
+deriving DecidableEq
+
+/-- A dimension: whole exponents of base dimensions, of which finitely many are not zero. The empty
+one is `0`. -/
+abbrev Dimension := BaseDimension →₀ Int
+
+/-- What a measure is of (5.2): a family, or the dimension of an intermediate. -/
+inductive MeasureOf where
+  | family (F : Nat)
+  | dimension (d : Dimension)
+
+/-- What the descriptor of a result says of the owner for a family (5.2): that of an operand, by its
+position, that of a term, or none. -/
+inductive Taken (ω : Type) where
+  | operand (j : Nat)
+  | named (term : ω)
+  | several
+
+/-- The term that a descriptor names. -/
+def Taken.term {ω : Type} : Taken ω → Option ω
+  | .named t => some t
+  | _ => none
+
 /-- A term (5.2). -/
 inductive Term where
   | boolean (b : Bool)
@@ -262,16 +298,16 @@ inductive Term where
   | each (op : ListOperator) (list body : Term)
   /-- The last element of a list, or the first. -/
   | end (last : Bool) (list : Term)
-  /-- A measure literal: a number in a unit of a family, with the term of its owner. -/
-  | quantity (n : ℚ) (family unit : Nat) (owner : Option Term)
-  /-- The magnitude of a measure in a unit of its family. -/
+  /-- A measure literal: a number in a unit of a family, with the terms of its owners, each for a
+  family. -/
+  | quantity (n : ℚ) (family unit : Nat) (owners : List (Nat × Term))
+  /-- The magnitude of a measure in a unit of a family. -/
   | magnitude (e : Term) (family unit : Nat)
-  /-- A primitive whose result has the family and the owner of an operand. -/
-  | keep (op : Operator) (operands : List Term) (operand : Nat)
-  /-- A primitive whose result is a measure of a family, with the term of its owner. -/
-  | fresh (op : Operator) (operands : List Term) (family : Nat) (owner : Option Term)
-  /-- A sum of measures of a family, with the term of their owner: the list, and the body. -/
-  | total (family : Nat) (owner : Option Term) (list body : Term)
+  /-- A primitive whose result is a measure, with what it says of its owners, each for a family. -/
+  | measured (op : Operator) (operands : List Term) (into : MeasureOf)
+      (owners : List (Nat × Taken Term))
+  /-- A sum of measures of a family, with what it says of their owners: the list, and the body. -/
+  | total (family : Nat) (owners : List (Nat × Taken Term)) (list body : Term)
 
 /-- A predicate of a parameter: a condition on its value, and a message (4.4). -/
 structure Predicate where
@@ -284,8 +320,9 @@ structure Parameter where
   list : Bool
   /-- The definition whose instances the rows of its request value are. -/
   rows : Option Nat
-  /-- The family of the measures of its type, and the term of their owner. -/
-  measure : Option (Nat × Option Term)
+  /-- The family of the measures of its type, and the terms of the owners that a request value has,
+  each for a family. -/
+  measure : Option (Nat × List (Nat × Term))
   default : Option Term
   predicates : List Predicate
 
@@ -305,13 +342,29 @@ def Definition.field (D : Definition) (label : Nat) : Option Term :=
   | some x => some (.parameter x)
   | none => (D.results.findIdx? (·.label = label)).map .result
 
-/-- The scale of a unit (3.3): a literal, or given by definitions, each by a term. -/
+/-- A factor of a compound unit (3.3): a unit, by its family and its number there, with an
+exponent. -/
+structure Factor where
+  family : Nat
+  unit : Nat
+  exponent : Int
+
+/-- 3.3: the unit of a factor is listed before a unit. -/
+def Factor.Before (f : Factor) (family u : Nat) : Prop :=
+  f.family < family ∨ f.family = family ∧ f.unit < u
+
+instance (f : Factor) (family u : Nat) : Decidable (f.Before family u) := by
+  unfold Factor.Before; infer_instance
+
+/-- The scale of a unit (3.3): a literal, given by definitions, each by a term, or a coefficient
+times the powers of other units. -/
 inductive Scale where
   | literal (q : ℚ)
   | dynamic (declarers : List (Nat × Term))
+  | compound (coefficient : ℚ) (factors : List Factor)
 
-/-- What the working precision decides (8.3): of which functions, with which operands, the digits of a
-result that is not rational. -/
+/-- What the working precision decides (8.3): of which functions, with which operands, the digits of
+a result that is not rational. -/
 abbrev Precision := Operator → ℚ → ℚ → Prop
 
 /-- A program, with the scales of the units of every family, the root binding of every implicit
@@ -349,8 +402,9 @@ inductive Value where
   | ratio (q : ℚ)
   | instance (i : Instance)
   | list (elements : List Thunk)
-  /-- A magnitude in the base unit of a family, and the owner. -/
-  | measure (magnitude : ℚ) (family : Nat) (owner : Option Instance)
+  /-- A magnitude in the base of a family or of a dimension, and its owners, each for a family
+  (3.1). -/
+  | measure (magnitude : ℚ) (of : MeasureOf) (owners : List (Nat × Thunk))
   /-- The code points of a text. -/
   | text (points : List Nat)
   | date (d : Date)
@@ -365,8 +419,8 @@ inductive Thunk where
   | ready (v : Value)
   | term (Φ : Frame) (t : Term)
 
-/-- An instance, by how it is made: the root, by an application in a frame, or as a row of the request
-value of a parameter of an instance. -/
+/-- An instance, by how it is made: the root, by an application in a frame, or as a row of the
+request value of a parameter of an instance. -/
 inductive Instance where
   | root (definition : Nat)
   | applied (caller : Frame) (definition name : Nat) (arguments : List (Nat × Bool × Term))
@@ -420,8 +474,8 @@ def Frame.path : Frame → Key
 /-- The instance frame (7.1). -/
 def Instance.frame (i : Instance) : Frame := .mk i []
 
-/-- The term that binds a parameter of an instance, with its frame: that of the instance itself for a
-literal argument (7.8). -/
+/-- The term that binds a parameter of an instance, with its frame: that of the instance itself for
+a literal argument (7.8). -/
 def Instance.argument : Instance → Nat → Option (Frame × Term)
   | .root _, _ => none
   | .applied caller f n arguments providers, x =>
@@ -480,8 +534,8 @@ def Outcome.NoValue (o : Outcome) : Prop := ∀ v, o ≠ .value v
 /-- All that outcomes wait for. -/
 def waited (os : List Outcome) : Waits := {n | ∃ N, .waits N ∈ os ∧ n ∈ N}
 
-/-- What a request gives that is no list (7.2): a value, a number in a unit, a date or a time, written
-with its offset or without, or a range of two ends, in either order. -/
+/-- What a request gives that is no list (7.2): a value, a number in a unit, a date or a time,
+written with its offset or without, or a range of two ends, in either order. -/
 inductive GivenItem where
   | value (v : Value)
   | magnitude (n : ℚ) (unit : Nat)
@@ -624,6 +678,9 @@ noncomputable def shiftCalendar (d : Date) (q : ℚ) : Outcome :=
 /-- The seconds from one date to another (8.4). -/
 def spanDuration (a b : Date) : ℚ := ((b.point - a.point : Int) : ℚ) / 1000000
 
+/-- The seconds from where one time stands to where another stands (8.4). -/
+def spanTime (a b : Time) : ℚ := ((b.point - a.point : Int) : ℚ) / 1000000
+
 /-- The greatest number of months by which a date moves to one that is not after another (8.4). -/
 def IsSpan (a b : Date) (n : Int) : Prop :=
   (∃ s, Moved a n s ∧ s.point ≤ b.point) ∧ ∀ m s, Moved a m s → s.point ≤ b.point → m ≤ n
@@ -632,8 +689,8 @@ open Classical in
 noncomputable def spanCalendar (a b : Date) : Option ℚ :=
   if h : ∃ n, IsSpan a b n then some h.choose else none
 
-/-- The range of the days of the calendar year that a date is in, of its month, and of its week, which
-starts on a Monday, as 0001-01-01 did (8.4). -/
+/-- The range of the days of the calendar year that a date is in, of its month, and of its week,
+which starts on a Monday, as 0001-01-01 did (8.4). -/
 noncomputable def calendarYear (d : Date) : Outcome :=
   datedRange (Civil.date ⟨d.civil.year, 1, 1⟩ d.offset)
     (Civil.date ⟨d.civil.year + 1, 1, 1⟩ d.offset)
@@ -663,6 +720,7 @@ noncomputable def applyDates : Operator → List Value → Option Outcome
   | .shiftDuration, [.date d, .number q] => some (shiftDuration d q)
   | .shiftCalendar, [.date d, .number q] => some (shiftCalendar d q)
   | .spanDuration, [.range (.date a) (.date b)] => some (.value (.number (spanDuration a b)))
+  | .spanDuration, [.range (.time a) (.time b)] => some (.value (.number (spanTime a b)))
   | .spanCalendar, [.range (.date a) (.date b)] =>
     (spanCalendar a b).map fun q => .value (.number q)
   | .lower, [.range a _] => some (.value a)
@@ -812,8 +870,8 @@ noncomputable def applyIndex : Operator → List Value → Option Outcome
 
 /-! ### Approximate functions (8.3) -/
 
-/-- The real power (8.3): for a base below zero the real root, `(-1)^p * |x|^y` with `p` the numerator of
-the exponent in lowest terms. -/
+/-- The real power (8.3): for a base below zero the real root, `(-1)^p * |x|^y` with `p` the
+numerator of the exponent in lowest terms. -/
 noncomputable def realPower (x y : ℚ) : ℝ :=
   if x < 0 then (-1) ^ y.num * |(x : ℝ)| ^ (y : ℝ) else (x : ℝ) ^ (y : ℝ)
 
@@ -896,39 +954,147 @@ def Program.unit (P : Program) (family u : Nat) : Option Scale := do
   let scales ← P.families[family]?
   scales[u]?
 
-/-- The units among these with scales that definitions give, each once, in the order they occur. -/
-def Program.dynamics (P : Program) (family : Nat) (units : List Nat) : List Nat :=
-  units.foldl (fun all u =>
-    match P.unit family u with
-    | some (.dynamic _) => if u ∈ all then all else all ++ [u]
-    | _ => all) []
+/-! ### Expansions (3.3) -/
 
-/-- The terms that give these units their scales for an owner, in its instance frame. -/
-def Program.scaleTerms (P : Program) (family : Nat) (units : List Nat) (owner : Instance) :
-    List (Frame × Term) :=
-  units.filterMap fun u =>
-    match P.unit family u with
-    | some (.dynamic declarers) =>
-      (declarers.find? (·.1 = owner.definition)).map fun d => (owner.frame, d.2)
-    | _ => none
+/-- The expansion of a unit: a coefficient, and the exponents of dynamic units, each by its family
+and its number there, in the ascending order of these. -/
+structure Expansion where
+  coefficient : ℚ
+  powers : Lex (Nat × Nat) →₀ Int
 
-/-- The scale of a unit, from the values of the scales that definitions give. Where there is none it
-is zero, which is no scale. -/
-def Program.scale (P : Program) (family : Nat) (units : List Nat) (values : List Value) (u : Nat) :
-    ℚ :=
+/-- An expansion times a power of another. -/
+noncomputable def Expansion.times (e x : Expansion) (n : Int) : Expansion :=
+  ⟨e.coefficient * x.coefficient ^ n, e.powers + n • x.powers⟩
+
+/-- The dynamic units of an expansion, ascending, each with its exponent, which is not zero. -/
+noncomputable def Expansion.factors (e : Expansion) : List ((Nat × Nat) × Int) :=
+  (e.powers.support.sort (· ≤ ·)).map fun x => (ofLex x, e.powers x)
+
+/-- The expansion of a unit of a family. The factors of a compound unit are units listed before it;
+one that is not, counts for nothing. Where there is no unit the coefficient is zero. -/
+noncomputable def Program.expansion (P : Program) (family u : Nat) : Expansion :=
   match P.unit family u with
-  | some (.literal q) => q
-  | some (.dynamic _) =>
-    match (units.zip values).find? (·.1 = u) with
-    | some (_, .number q) => q
-    | _ => 0
-  | none => 0
+  | none => ⟨0, 0⟩
+  | some (.literal q) => ⟨q, 0⟩
+  | some (.dynamic _) => ⟨1, Finsupp.single (toLex (family, u)) 1⟩
+  | some (.compound q factors) =>
+    factors.foldl (fun e f =>
+      if _ : f.Before family u then
+        e.times (P.expansion f.family f.unit) f.exponent
+      else e) ⟨q, 0⟩
+termination_by (family, u)
+decreasing_by
+  rcases ‹f.Before family u› with h | ⟨h, h'⟩
+  · exact Prod.Lex.left _ _ h
+  · rw [h]
+    exact Prod.Lex.right _ h'
+
+/-- The sizing families of a unit: those of the dynamic units in its expansion. -/
+noncomputable def Program.sizes (P : Program) (family u : Nat) : Finset Nat :=
+  (P.expansion family u).powers.support.image fun x => (ofLex x).1
+
+/-- The sizing families of all units of a family. -/
+noncomputable def Program.reach (P : Program) (family : Nat) : Finset Nat :=
+  (Finset.range (P.families[family]?.getD []).length).biUnion (P.sizes family)
+
+/-- The dynamic units of a family `G` in the expansions of some units of a family. -/
+noncomputable def Program.dyn (P : Program) (family : Nat) (units : Finset Nat) (G : Nat) :
+    Finset Nat :=
+  units.biUnion fun u =>
+    ((P.expansion family u).powers.support.filter fun x => (ofLex x).1 = G).image
+      fun x => (ofLex x).2
+
+/-! ### Owners and scales (7.11) -/
+
+/-- The owner for a family among owners: of a value, or the terms that name them. -/
+def ownerOf {α : Type} (owners : List (Nat × α)) (G : Nat) : Option α :=
+  (owners.find? (·.1 = G)).map (·.2)
+
+/-- The owner of a value for a family. -/
+def Value.owner : Value → Nat → Option Thunk
+  | .measure _ _ W, G => ownerOf W G
+  | _, _ => none
+
+/-- The owners that terms name in a frame. Naming reads nothing. -/
+def Frame.named (Φ : Frame) (ω : List (Nat × Term)) : List (Nat × Thunk) :=
+  ω.map fun x => (x.1, .term Φ x.2)
+
+/-- The owners of a result, from its descriptor and the values of its operands, in a frame: for each
+family that of an operand, or the one that a term names, and none where it says none. There are none
+where an operand that it names has no owner for the family. -/
+def Frame.taken (Φ : Frame) (vs : List Value) :
+    List (Nat × Taken Term) → Option (List (Nat × Thunk))
+  | [] => some []
+  | (G, .operand j) :: η => do
+    let ℓ ← vs[j]?.bind (·.owner G)
+    let W ← Φ.taken vs η
+    some ((G, ℓ) :: W)
+  | (G, .named ω) :: η => (Φ.taken vs η).map ((G, .term Φ ω) :: ·)
+  | (_, .several) :: η => Φ.taken vs η
+
+/-- The sizing families of some units of a family, each once, ascending. -/
+noncomputable def Program.sizing (P : Program) (family : Nat) (units : List Nat) : List Nat :=
+  (units.toFinset.biUnion (P.sizes family)).sort (· ≤ ·)
+
+/-- The dynamic units in the expansions of some units, each once, in the order in which the units
+are named and their expansions list them. -/
+noncomputable def Program.dynamics (P : Program) (family : Nat) (units : List Nat) :
+    List (Nat × Nat) :=
+  (units.flatMap fun u => (P.expansion family u).factors.map (·.1)).foldl
+    (fun all x => if x ∈ all then all else all ++ [x]) []
+
+/-- The term that gives a dynamic unit its scale for an owner, in the instance frame of the owner.
+-/
+def Program.scaleTerm (P : Program) (x : Nat × Nat) (owner : Instance) : Option (Frame × Term) :=
+  match P.unit x.1 x.2 with
+  | some (.dynamic declarers) =>
+    (declarers.find? (·.1 = owner.definition)).map fun d => (owner.frame, d.2)
+  | _ => none
+
+/-- The terms that give dynamic units their scales, each for the owner of its family; none where one
+has no owner or no term. -/
+def Program.scaleTerms (P : Program) (units : List (Nat × Nat)) (owner : Nat → Option Instance) :
+    Option (List (Frame × Term)) :=
+  units.mapM fun x => (owner x.1).bind (P.scaleTerm x)
+
+/-- The instance that is the owner for a family, of families and their instances. -/
+def instanceFor (families : List Nat) (instances : List Instance) (G : Nat) : Option Instance :=
+  ((families.zip instances).find? (·.1 = G)).map (·.2)
+
+open Classical in
+/-- A coefficient times the powers of scales, in order, each power and each product within the
+limit, as the primitives `pow` and `mul` have them. -/
+noncomputable def powered : ℚ → List (ℚ × Int) → Except Cause ℚ
+  | s, [] => .ok s
+  | s, (x, n) :: rest =>
+    if Fits (x ^ n) ∧ Fits (s * x ^ n) then powered (s * x ^ n) rest else .error .beyondExact
+
+open Classical in
+/-- The scale of a unit of a family, from the values of the scale terms of dynamic units: the veto
+of a scale that is not greater than zero, or the coefficient of the expansion times their powers.
+Where there is no value of a dynamic unit it is zero, which is no scale. -/
+noncomputable def Program.scale (P : Program) (family : Nat) (units : List (Nat × Nat))
+    (values : List Value) (u : Nat) : Except Cause ℚ :=
+  match (P.expansion family u).factors.mapM fun f =>
+      ((units.zip values).find? (·.1 = f.1)).bind fun v =>
+        match v.2 with
+        | .number q => some (q, f.2)
+        | _ => none with
+  | none => .ok 0
+  | some scales =>
+    if ∀ s ∈ scales, 0 < s.1 then powered (P.expansion family u).coefficient scales
+    else .error .scaleNotPositive
+
+/-- What depends on a scale: its veto, or what the number gives. -/
+def onScale : Except Cause ℚ → (ℚ → Outcome) → Outcome
+  | .ok s, f => f s
+  | .error m, _ => .veto m
 
 open Classical in
 /-- A number in a unit of a scale. -/
-noncomputable def inUnit (family : Nat) (owner : Option Instance) (n scale : ℚ) : Outcome :=
+noncomputable def inUnit (of : MeasureOf) (owners : List (Nat × Thunk)) (n scale : ℚ) : Outcome :=
   if 0 < scale then
-    if Fits (n * scale) then .value (.measure (n * scale) family owner)
+    if Fits (n * scale) then .value (.measure (n * scale) of owners)
     else .veto .beyondExact
   else .veto .scaleNotPositive
 
@@ -941,16 +1107,15 @@ noncomputable def magnitudeIn (q scale : ℚ) : Outcome :=
   else .veto .scaleNotPositive
 
 /-- A number as a measure; none where it is no number. -/
-def measured (family : Nat) (owner : Option Instance) : Option Outcome → Option Outcome
-  | some (.value (.number q)) => some (.value (.measure q family owner))
+def measured (of : MeasureOf) (owners : List (Nat × Thunk)) : Option Outcome → Option Outcome
+  | some (.value (.number q)) => some (.value (.measure q of owners))
   | some (.veto m) => some (.veto m)
   | _ => none
 
-/-- A primitive whose result has the family and the owner of an operand. -/
-noncomputable def kept' (δ : Precision) (op : Operator) (operand : Nat) (vs : List Value) : Option Outcome :=
-  match vs[operand]? with
-  | some (.measure _ family owner) => measured family owner (applied δ op vs)
-  | _ => none
+/-- A primitive whose result is a measure: its number, with the owners of the descriptor. -/
+noncomputable def wrapped (δ : Precision) (Φ : Frame) (op : Operator) (into : MeasureOf)
+    (η : List (Nat × Taken Term)) (vs : List Value) : Option Outcome :=
+  (Φ.taken vs η).bind fun W => measured into W (applied δ op vs)
 
 /-- The units that a request value that is no list is in. -/
 def GivenItem.units : GivenItem → List Nat
@@ -972,13 +1137,14 @@ def rangeOut : Outcome → Outcome → Outcome
   | o, _ => o
 
 /-- 7.8: a request value that is no list, in a request with an offset, with the scales of units. -/
-noncomputable def itemOut (offset : Int) (family : Nat) (owner : Option Instance) (scale : Nat → ℚ) :
-    GivenItem → Outcome
+noncomputable def itemOut (offset : Int) (family : Nat) (owners : List (Nat × Thunk))
+    (scale : Nat → Except Cause ℚ) : GivenItem → Outcome
   | .value v => .value v
-  | .magnitude n u => inUnit family owner n (scale u)
+  | .magnitude n u => onScale (scale u) (inUnit (.family family) owners n)
   | .date d written => .value (.date (d.placed written offset))
   | .time t written => .value (.time (t.placed written offset))
-  | .range a b => rangeOut (itemOut offset family owner scale a) (itemOut offset family owner scale b)
+  | .range a b =>
+    rangeOut (itemOut offset family owners scale a) (itemOut offset family owners scale b)
 
 /-- The first outcome that is no value, or the list of the values. -/
 def listOf : List Outcome → Outcome
@@ -992,10 +1158,10 @@ def listOf : List Outcome → Outcome
 
 /-- 7.8: a request value, with the scales of units; none for rows and for what has not the
 shape. -/
-noncomputable def givenOut (offset : Int) (family : Nat) (owner : Option Instance) (scale : Nat → ℚ) :
-    Given → Option Outcome
-  | .item i => some (itemOut offset family owner scale i)
-  | .list items => some (listOf (items.map (itemOut offset family owner scale)))
+noncomputable def givenOut (offset : Int) (family : Nat) (owners : List (Nat × Thunk))
+    (scale : Nat → Except Cause ℚ) : Given → Option Outcome
+  | .item i => some (itemOut offset family owners scale i)
+  | .list items => some (listOf (items.map (itemOut offset family owners scale)))
   | .rows _ => none
   | .invalid => none
 
@@ -1025,6 +1191,12 @@ noncomputable def fold (δ : Precision) (op : Operator) : Value → List Value �
     | some (.value b) => fold δ op b vs
     | o => o
 
+/-- A sum of measures: the sum of the bases from zero, with the owners that the descriptor names. -/
+noncomputable def summed (δ : Precision) (Φ : Frame) (family : Nat) (η : List (Nat × Taken Term))
+    (vs : List Value) : Option Outcome :=
+  (Φ.taken [] η).bind fun W =>
+    measured (.family family) W (fold δ .add (.number 0) (vs.map base))
+
 /-- 7.10: what an operator on lists is of the values of its bodies, when it is strict in them. -/
 noncomputable def collect (δ : Precision) (op : ListOperator) (ls : List Thunk) (vs : List Value) :
     Option Outcome :=
@@ -1038,13 +1210,8 @@ noncomputable def collect (δ : Precision) (op : ListOperator) (ls : List Thunk)
       fold δ .multiply (amount kind 1) vs
   | _ => none
 
-/-- The owner that a term is, where there is one; or its outcome that is no value. -/
-inductive Owner where
-  | of (w : Option Instance)
-  | without (o : Outcome)
-
-/-- The outcome of a strict operator, from the outcomes it reads (7.4): the veto they stop at, or what
-they wait for, or what the values give. -/
+/-- The outcome of a strict operator, from the outcomes it reads (7.4): the veto they stop at, or
+what they wait for, or what the values give. -/
 inductive Strict (f : List Value → Option Outcome) : List Outcome → Outcome → Prop
   | stop {os m} : os.getLast? = some (.veto m) → Strict f os (.veto m)
   | waits {os} : (∀ m, .veto m ∉ os) → (∃ N, .waits N ∈ os) → Strict f os (.waits (waited os))
@@ -1148,43 +1315,45 @@ inductive Evaluates : Frame → Term → Outcome → Prop
   | empty {Φ last e} : Evaluates Φ e (.value (.list [])) →
       Evaluates Φ (.end last e) (.veto .listEmpty)
 
-  /-- 7.11: a number in a unit. -/
-  | quantity {Φ n F u ω w o} : Owns Φ ω (.of w) →
-      Scaled F w [u] (fun scale => some (inUnit F w n (scale u))) o →
+  /-- 7.11: a number in a unit, with the owners that the literal names. -/
+  | quantity {Φ n F u ω o} : Scaled F (Φ.named ω) [u]
+        (fun scale => some (onScale (scale u) (inUnit (.family F) (Φ.named ω) n))) o →
       Evaluates Φ (.quantity n F u ω) o
-  | noQuantity {Φ n F u ω o} : Owns Φ ω (.without o) → Evaluates Φ (.quantity n F u ω) o
-  /-- 7.11: the magnitude of a measure in a unit. -/
-  | magnitude {Φ e F u q F' w o} : Evaluates Φ e (.value (.measure q F' w)) →
-      Scaled F w [u] (fun scale => some (magnitudeIn q (scale u))) o →
+  /-- 7.11: the magnitude of a measure in a unit, with the scale for the owners of the value. -/
+  | magnitude {Φ e F u q X W o} : Evaluates Φ e (.value (.measure q X W)) →
+      Scaled F W [u] (fun scale => some (onScale (scale u) (magnitudeIn q))) o →
       Evaluates Φ (.magnitude e F u) o
   | noMagnitude {Φ e F u o} : Evaluates Φ e o → o.NoValue → Evaluates Φ (.magnitude e F u) o
-  | keep {Φ op es j os o} : Walks (es.map fun e => (Φ, e)) os → Strict (kept' P.precision op j) os o →
-      Evaluates Φ (.keep op es j) o
-  | fresh {Φ op es F ω w os o} : Owns Φ ω (.of w) → Walks (es.map fun e => (Φ, e)) os →
-      Strict (fun vs => measured F w (applied P.precision op vs)) os o →
-      Evaluates Φ (.fresh op es F ω) o
-  /-- 7.11: without its owner, whatever its operands are. -/
-  | noFresh {Φ op es F ω o} : Owns Φ ω (.without o) → Evaluates Φ (.fresh op es F ω) o
+  /-- 7.11: a primitive whose result is a measure. Its owners are not read. -/
+  | measured {Φ op es X η os o} : Walks (es.map fun e => (Φ, e)) os →
+      Strict (wrapped P.precision Φ op X η) os o → Evaluates Φ (.measured op es X η) o
   /-- 7.10: a sum of measures. -/
-  | total {Φ F ω e b ls w os o} : Evaluates Φ e (.value (.list ls)) → Owns Φ ω (.of w) →
-      Walks (ls.map fun ℓ => (Φ.extend ℓ, b)) os →
-      Strict (fun vs => measured F w (fold P.precision .add (.number 0) (vs.map base))) os o →
-      Evaluates Φ (.total F ω e b) o
-  | noAddends {Φ F ω e b o} : Evaluates Φ e o → o.NoValue → Evaluates Φ (.total F ω e b) o
-  | noTotal {Φ F ω e b ls o} : Evaluates Φ e (.value (.list ls)) → Owns Φ ω (.without o) →
-      Evaluates Φ (.total F ω e b) o
+  | total {Φ F η e b ls os o} : Evaluates Φ e (.value (.list ls)) →
+      Walks (ls.map fun ℓ => (Φ.extend ℓ, b)) os → Strict (summed P.precision Φ F η) os o →
+      Evaluates Φ (.total F η e b) o
+  | noAddends {Φ F η e b o} : Evaluates Φ e o → o.NoValue → Evaluates Φ (.total F η e b) o
 
-/-- 7.11: the owner that a term is, where there is one; or its outcome that is no value. -/
-inductive Owns : Frame → Option Term → Owner → Prop
-  | nobody {Φ} : Owns Φ none (.of none)
-  | somebody {Φ e w} : Evaluates Φ e (.value (.instance w)) → Owns Φ (some e) (.of (some w))
-  | unknown {Φ e o} : Evaluates Φ e o → o.NoValue → Owns Φ (some e) (.without o)
+/-- 7.11: what depends on the scales of units of a family for owners. The owners of the sizing
+families of the units are read first, and then the scale terms of the dynamic units in their
+expansions. Units without dynamic units read nothing. -/
+inductive Scaled : Nat → List (Nat × Thunk) → List Nat →
+    ((Nat → Except Cause ℚ) → Option Outcome) → Outcome → Prop
+  /-- An owner has no value. -/
+  | unowned {F W us f ℓs os o} : (P.sizing F us).mapM (ownerOf W) = some ℓs → Forcings ℓs os →
+      Strict (fun _ => none) os o → Scaled F W us f o
+  | scales {F W us f ℓs ws ts os o} : (P.sizing F us).mapM (ownerOf W) = some ℓs →
+      Forcings ℓs (ws.map fun w => .value (.instance w)) →
+      P.scaleTerms (P.dynamics F us) (instanceFor (P.sizing F us) ws) = some ts → Walks ts os →
+      Strict (fun vs => f (P.scale F (P.dynamics F us) vs)) os o → Scaled F W us f o
 
-/-- 7.11: what depends on the scales of units for an owner. -/
-inductive Scaled : Nat → Option Instance → List Nat → ((Nat → ℚ) → Option Outcome) → Outcome → Prop
-  | literals {F us f o} : f (P.scale F [] []) = some o → Scaled F none us f o
-  | scales {F w us f os o} : Walks (P.scaleTerms F (P.dynamics F us) w) os →
-      Strict (fun vs => f (P.scale F (P.dynamics F us) vs)) os o → Scaled F (some w) us f o
+/-- 7.4: the outcomes that a strict operator reads of thunks, up to the first veto. -/
+inductive Forcings : List Thunk → List Outcome → Prop
+  | done : Forcings [] []
+  | stops {ℓ ℓs m} : Forces ℓ (.veto m) → Forcings (ℓ :: ℓs) [.veto m]
+  | goes {ℓ ℓs v os} : Forces ℓ (.value v) → Forcings ℓs os →
+      Forcings (ℓ :: ℓs) (.value v :: os)
+  | waits {ℓ ℓs N os} : Forces ℓ (.waits N) → Forcings ℓs os →
+      Forcings (ℓ :: ℓs) (.waits N :: os)
 
 /-- 7.1: a thunk has the outcome. -/
 inductive Forces : Thunk → Outcome → Prop
@@ -1200,8 +1369,8 @@ inductive Finds : List (Frame × Term × Thunk) → Outcome → Prop
       Finds ((Φ, c, ℓ) :: es) o
   | stops {Φ c ℓ es o} : Evaluates Φ c o → o.NoValue → Finds ((Φ, c, ℓ) :: es) o
 
-/-- 7.8: what gives a parameter of an instance its outcome, before its predicates, and the outcome of
-a predicate that refuses it. -/
+/-- 7.8: what gives a parameter of an instance its outcome, before its predicates, and the outcome
+of a predicate that refuses it. -/
 inductive Gives : Instance → Nat → Parameter → (Nat → Outcome) → Outcome → Prop
   /-- An argument. -/
   | argument {i x p caller t o} : i.argument x = some (caller, t) → Evaluates caller t o →
@@ -1209,15 +1378,13 @@ inductive Gives : Instance → Nat → Parameter → (Nat → Outcome) → Outco
   /-- The request. -/
   | request {i x p g o} : i.argument x = none → σ (i.path ++ [.label p.label]) = some g →
       p.measure = none → g.units = [] →
-      givenOut σ.instant.offset 0 none (fun _ => 0) g = some o →
+      givenOut σ.instant.offset 0 [] (fun _ => .ok 0) g = some o →
       Gives i x p (ofData (i.path ++ [.label p.label])) o
-  /-- The request, with measures. -/
-  | measures {i x p g F ω w o} : i.argument x = none → σ (i.path ++ [.label p.label]) = some g →
-      g.Items → p.measure = some (F, ω) → Owns i.frame ω (.of w) →
-      Scaled F w g.units (fun scale => givenOut σ.instant.offset F w scale g) o →
-      Gives i x p (ofData (i.path ++ [.label p.label])) o
-  | noMeasures {i x p g F ω o} : i.argument x = none → σ (i.path ++ [.label p.label]) = some g →
-      g.Items → p.measure = some (F, ω) → Owns i.frame ω (.without o) →
+  /-- The request, with measures: with one set of owners for the whole value. -/
+  | measures {i x p g F ω o} : i.argument x = none → σ (i.path ++ [.label p.label]) = some g →
+      g.Items → p.measure = some (F, ω) →
+      Scaled F (i.frame.named ω) g.units
+        (fun scale => givenOut σ.instant.offset F (i.frame.named ω) scale g) o →
       Gives i x p (ofData (i.path ++ [.label p.label])) o
   /-- The rows of the request. -/
   | rows {i x p n d} : i.argument x = none → σ (i.path ++ [.label p.label]) = some (.rows n) →

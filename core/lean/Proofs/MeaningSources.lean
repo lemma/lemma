@@ -32,6 +32,12 @@ theorem clean_cons {x : Read} {rs : List Read} (hx : ¬ x.outcome.IsVeto) (h : C
   · exact hx
   · exact h y m
 
+theorem clean_append {rs rs' : List Read} (h : Clean rs) (h' : Clean rs') : Clean (rs ++ rs') := by
+  intro x m
+  rcases List.mem_append.mp m with m | m
+  · exact h x m
+  · exact h' x m
+
 theorem clean_value {s : Site} {v : Value} {rs : List Read} (h : Clean rs) :
     Clean (⟨s, .value v⟩ :: rs) :=
   clean_cons (by rintro ⟨m, e⟩; cases e) h
@@ -135,25 +141,76 @@ theorem chosen {last : Outcome → List Read → Prop} {cs : List (Site × Site)
     · exact .inr ⟨rs', h, fun _ m => List.mem_cons_of_mem _ (s m), fun c => clean_value (k c)⟩
   | stops _ => exact .inl (passed_head hn)
 
-theorem owned {Φ : Frame} {ω : Option Term} {rest : Option Instance → Outcome → List Read → Prop}
-    {o : Outcome} {rs : List Read} (h : Owned Φ ω rest o rs) (hn : o.NoValue) :
-    Passed others rs o ∨ ∃ w rs', rest w o rs' ∧ rs' ⊆ rs ∧ (Clean rs' → Clean rs) := by
+/-- A strict operator that gives nothing of values passes on what is read without a value. -/
+theorem unread {os : List Outcome} {o : Outcome} {rs : List Read}
+    (h : Strict (fun _ => none) os o) (hr : ∀ a ∈ os, a.NoValue → ∃ x ∈ rs, x.outcome = a) :
+    Passed others rs o := by
   cases h with
-  | nobody _ h => exact .inr ⟨_, _, h, fun _ m => m, id⟩
-  | somebody _ h =>
-    rcases headed h hn with h | ⟨v, rs', ⟨w, _, h⟩, s, k⟩
-    · exact .inl h
-    · exact .inr ⟨_, rs', h, s, k⟩
+  | stop hm =>
+    obtain ⟨x, mx, e⟩ := hr _ (List.mem_of_getLast? hm) fun v e => by cases e
+    exact .veto mx e
+  | waits _ hw =>
+    refine .waits (.inr ?_) ?_
+    · obtain ⟨N, m⟩ := hw
+      obtain ⟨x, mx, e⟩ := hr _ m fun v e => by cases e
+      exact ⟨x, mx, N, e, fun n hn => ⟨N, m, hn⟩⟩
+    · rintro n ⟨N, m, hn⟩
+      obtain ⟨x, mx, e⟩ := hr _ m fun v e => by cases e
+      exact .inr ⟨x, mx, N, e, hn⟩
+  | value hf => cases hf
 
-theorem sized {F : Nat} {us : List Nat} {f : (Nat → ℚ) → Option Outcome} {w : Option Instance}
-    {o : Outcome} {rs : List Read} (h : Sized P F us f w o rs) (hn : o.NoValue) :
-    Passed others rs o ∨ Clean rs ∧ ∃ scale, f scale = some o := by
+/-- What a forced thunk gives without a value is read. -/
+theorem forced_read {ℓ : Thunk} {o : Outcome} {rs : List Read} (h : Forced ℓ o rs)
+    (hn : o.NoValue) : ∃ x ∈ rs, x.outcome = o := by
   cases h with
-  | literals h => exact .inr ⟨clean_nil, _, h⟩
-  | scales h =>
-    rcases strictly h hn with h | ⟨k, vs, h⟩
-    · exact .inl h
-    · exact .inr ⟨k, _, h⟩
+  | ready => exact absurd rfl (hn _)
+  | term => exact ⟨_, List.mem_cons_self, rfl⟩
+
+theorem forced_all_read {ℓs : List Thunk} {os : List Outcome} {rs : List Read}
+    (h : ForcedAll ℓs os rs) : ∀ a ∈ os, a.NoValue → ∃ x ∈ rs, x.outcome = a := by
+  induction h with
+  | done => intro a m; cases m
+  | stop hf =>
+    intro a m hn
+    obtain rfl := List.mem_singleton.mp m
+    exact forced_read hf hn
+  | go _ hf _ ih =>
+    intro a m hn
+    rcases List.mem_cons.mp m with rfl | m
+    · obtain ⟨x, mx, e⟩ := forced_read hf hn
+      exact ⟨x, List.mem_append_left _ mx, e⟩
+    · obtain ⟨x, mx, e⟩ := ih a m hn
+      exact ⟨x, List.mem_append_right _ mx, e⟩
+
+/-- Thunks that are forced and give no veto read none. -/
+theorem forced_all_clean {ℓs : List Thunk} {os : List Outcome} {rs : List Read}
+    (h : ForcedAll ℓs os rs) (hv : ∀ a ∈ os, ¬ a.IsVeto) : Clean rs := by
+  have one : ∀ {ℓ : Thunk} {o : Outcome} {rs : List Read}, Forced ℓ o rs → ¬ o.IsVeto →
+      Clean rs := by
+    intro ℓ o rs h hn
+    cases h with
+    | ready => exact clean_nil
+    | term => exact clean_cons hn clean_nil
+  induction h with
+  | done => exact clean_nil
+  | stop hf => exact one hf (hv _ List.mem_cons_self)
+  | go hn hf _ ih =>
+    exact clean_append (one hf hn) (ih fun a m => hv a (List.mem_cons_of_mem _ m))
+
+theorem sized {F : Nat} {W : List (Nat × Thunk)} {us : List Nat}
+    {f : (Nat → Except Cause ℚ) → Option Outcome} {o : Outcome} {rs : List Read}
+    (h : Sized P F W us f o rs) (hn : o.NoValue) :
+    Passed others rs o ∨ Clean rs ∧ ∃ units values, f (P.scale F units values) = some o := by
+  cases h with
+  | unowned _ hf hs => exact .inl (unread hs (forced_all_read hf))
+  | scales _ hf _ hs =>
+    rcases strictly hs hn with h | ⟨k, vs, h⟩
+    · exact .inl (h.mono (List.subset_append_right _ _))
+    · refine .inr ⟨clean_append (forced_all_clean hf ?_) k, _, _, h⟩
+      intro a m
+      obtain ⟨w, -, rfl⟩ := List.mem_map.mp m
+      rintro ⟨c, e⟩
+      cases e
 
 theorem forced {ℓ : Thunk} {o : Outcome} {rs : List Read} (h : Forced ℓ o rs) (hn : o.NoValue) :
     Passed others rs o := by
@@ -433,20 +490,20 @@ theorem covers_applied {δ : Precision} {op : Operator} {vs : List Value} :
   unfold applied
   split <;> exact covers_apply
 
-theorem covers_measured {op : Operator} {F : Nat} {w : Option Instance} {o : Option Outcome}
-    (h : Covers op o) : Covers op (measured F w o) := by
+theorem covers_measured {op : Operator} {X : MeasureOf} {W : List (Nat × Thunk)}
+    {o : Option Outcome} (h : Covers op o) : Covers op (measured X W o) := by
   unfold measured
   split
   · exact covers_some vetoes_value
   · exact h
   · exact covers_none
 
-theorem covers_kept {δ : Precision} {op : Operator} {j : Nat} {vs : List Value} :
-    Covers op (kept' δ op j vs) := by
-  unfold kept'
-  split
-  · exact covers_measured covers_applied
-  · exact covers_none
+theorem covers_wrapped {δ : Precision} {Φ : Frame} {op : Operator} {X : MeasureOf}
+    {η : List (Nat × Taken Term)} {vs : List Value} : Covers op (wrapped δ Φ op X η vs) := by
+  unfold wrapped
+  cases Φ.taken vs η with
+  | none => exact covers_none
+  | some W => exact covers_measured covers_applied
 
 theorem covers_fold {δ : Precision} {op : Operator} (vs : List Value) :
     ∀ a, Covers op (fold δ op a vs) := by
@@ -462,16 +519,53 @@ theorem covers_fold {δ : Precision} {op : Operator} (vs : List Value) :
 theorem Covers.causes {op : Operator} {o : Option Outcome} (h : Covers op o) {o' : Outcome}
     (e : o = some o') (hn : o'.NoValue) : ∃ m ∈ causes op, o' = .veto m := h _ e hn
 
-theorem vetoes_inUnit {F : Nat} {w : Option Instance} {n q : ℚ} :
-    Vetoes [.beyondExact, .scaleNotPositive] (inUnit F w n q) := by
+theorem covers_summed {δ : Precision} {Φ : Frame} {F : Nat} {η : List (Nat × Taken Term)}
+    {vs : List Value} : Covers .add (summed δ Φ F η vs) := by
+  unfold summed
+  cases Φ.taken [] η with
+  | none => exact covers_none
+  | some W => exact covers_measured (covers_fold _ _)
+
+/-- The causes of the vetoes of a number in a unit, or of a magnitude. -/
+abbrev unitCauses : List Cause := [.beyondExact, .scaleNotPositive]
+
+theorem powered_error {l : List (ℚ × Int)} {m : Cause} :
+    ∀ {s : ℚ}, powered s l = .error m → m = .beyondExact := by
+  induction l with
+  | nil => intro s h; cases h
+  | cons x l ih =>
+    intro s h
+    rw [powered] at h
+    split at h
+    · exact ih h
+    · cases h; rfl
+
+theorem scale_error {F : Nat} {units : List (Nat × Nat)} {values : List Value} {u : Nat}
+    {m : Cause} (h : P.scale F units values u = .error m) : m ∈ unitCauses := by
+  unfold Program.scale at h
+  split at h
+  · cases h
+  · split at h
+    · obtain rfl := powered_error h
+      simp
+    · cases h
+      simp
+
+theorem vetoes_onScale {l : List Cause} {s : Except Cause ℚ} {f : ℚ → Outcome}
+    (hs : ∀ m, s = .error m → m ∈ l) (hf : ∀ q, Vetoes l (f q)) : Vetoes l (onScale s f) := by
+  cases s with
+  | ok q => exact hf q
+  | error m => exact vetoes_veto (hs m rfl)
+
+theorem vetoes_inUnit {X : MeasureOf} {W : List (Nat × Thunk)} {n q : ℚ} :
+    Vetoes unitCauses (inUnit X W n q) := by
   unfold inUnit
   repeat' split
   all_goals first
     | exact vetoes_value
     | exact vetoes_veto (by simp)
 
-theorem vetoes_magnitudeIn {n q : ℚ} :
-    Vetoes [.beyondExact, .scaleNotPositive] (magnitudeIn n q) := by
+theorem vetoes_magnitudeIn {n q : ℚ} : Vetoes unitCauses (magnitudeIn n q) := by
   unfold magnitudeIn
   repeat' split
   all_goals first
@@ -481,17 +575,19 @@ theorem vetoes_magnitudeIn {n q : ℚ} :
 /-- The causes of the vetoes of a request value. -/
 abbrev givenCauses : List Cause := [.beyondExact, .scaleNotPositive, .noOrdering]
 
-theorem vetoes_itemOut {offset : Int} {F : Nat} {w : Option Instance} {scale : Nat → ℚ}
-    (g : GivenItem) : Vetoes givenCauses (itemOut offset F w scale g) := by
+theorem vetoes_itemOut {offset : Int} {F : Nat} {W : List (Nat × Thunk)}
+    {scale : Nat → Except Cause ℚ} (hs : ∀ u m, scale u = .error m → m ∈ unitCauses)
+    (g : GivenItem) : Vetoes givenCauses (itemOut offset F W scale g) := by
   induction g with
   | value v => exact vetoes_value
-  | magnitude n u => exact vetoes_inUnit.mono (by simp)
+  | magnitude n u =>
+    exact (vetoes_onScale (hs u) fun _ => vetoes_inUnit).mono (by simp)
   | date d written => exact vetoes_value
   | time t written => exact vetoes_value
   | range a b ha hb =>
     rw [itemOut]
-    generalize itemOut offset F w scale a = x at ha ⊢
-    generalize itemOut offset F w scale b = y at hb ⊢
+    generalize itemOut offset F W scale a = x at ha ⊢
+    generalize itemOut offset F W scale b = y at hb ⊢
     cases x with
     | veto m => exact ha
     | waits N => exact ha
@@ -515,15 +611,16 @@ theorem vetoes_listOf {l : List Cause} (os : List Outcome) (h : ∀ o ∈ os, Ve
       · exact vetoes_value
       · exact ih fun o m => h o (List.mem_cons_of_mem _ m)
 
-theorem vetoes_givenOut {offset : Int} {F : Nat} {w : Option Instance} {scale : Nat → ℚ} {g : Given}
-    {o : Outcome} (h : givenOut offset F w scale g = some o) : Vetoes givenCauses o := by
+theorem vetoes_givenOut {offset : Int} {F : Nat} {W : List (Nat × Thunk)}
+    {scale : Nat → Except Cause ℚ} (hs : ∀ u m, scale u = .error m → m ∈ unitCauses) {g : Given}
+    {o : Outcome} (h : givenOut offset F W scale g = some o) : Vetoes givenCauses o := by
   cases g with
-  | item i => cases h; exact vetoes_itemOut i
+  | item i => cases h; exact vetoes_itemOut hs i
   | list items =>
     cases h
     refine vetoes_listOf _ fun o m => ?_
     obtain ⟨i, _, rfl⟩ := List.mem_map.mp m
-    exact vetoes_itemOut i
+    exact vetoes_itemOut hs i
   | rows n => cases h
   | invalid => cases h
 
@@ -600,23 +697,24 @@ theorem terms_headed {Φ : Frame} {t : Term} {rest : Value → Outcome → List 
   | value h => exact terms_cons (hr _ _ _ h)
   | without _ => exact terms_one
 
-theorem terms_owned {Φ : Frame} {ω : Option Term}
-    {rest : Option Instance → Outcome → List Read → Prop} {a : Outcome} {rs : List Read}
-    (h : Owned Φ ω rest a rs) (hr : ∀ w b rs', rest w b rs' → Terms rs') : Terms rs := by
-  cases h with
-  | nobody _ h => exact hr _ _ _ h
-  | somebody _ h => exact terms_headed h fun _ _ _ ⟨_, _, h⟩ => hr _ _ _ h
-
-theorem terms_sized {F : Nat} {us : List Nat} {f : (Nat → ℚ) → Option Outcome} {w : Option Instance}
-    {a : Outcome} {rs : List Read} (h : Sized P F us f w a rs) : Terms rs := by
-  cases h with
-  | literals _ => exact terms_nil
-  | scales h => exact terms_strictly h
-
 theorem terms_forced {ℓ : Thunk} {a : Outcome} {rs : List Read} (h : Forced ℓ a rs) : Terms rs := by
   cases h with
   | ready => exact terms_nil
   | term => exact terms_one
+
+theorem terms_forced_all {ℓs : List Thunk} {os : List Outcome} {rs : List Read}
+    (h : ForcedAll ℓs os rs) : Terms rs := by
+  induction h with
+  | done => exact terms_nil
+  | stop hf => exact terms_forced hf
+  | go _ hf _ ih => exact terms_append (terms_forced hf) ih
+
+theorem terms_sized {F : Nat} {W : List (Nat × Thunk)} {us : List Nat}
+    {f : (Nat → Except Cause ℚ) → Option Outcome} {a : Outcome} {rs : List Read}
+    (h : Sized P F W us f a rs) : Terms rs := by
+  cases h with
+  | unowned _ hf _ => exact terms_forced_all hf
+  | scales _ hf _ h => exact terms_append (terms_forced_all hf) (terms_strictly h)
 
 theorem terms_chosen {last : Outcome → List Read → Prop} {cs : List (Site × Site)} {a : Outcome}
     {rs : List Read} (h : Chosen last cs a rs)
@@ -736,7 +834,7 @@ theorem opens {s : Site} {a : Outcome} {rs : List Read} (h : Rule P σ s a rs) {
   | given _ _ h =>
     cases h with
     | plain _ _ _ _ => cases m
-    | measures _ _ _ h => exact (terms_owned h fun _ _ _ h => terms_sized h).opens m
+    | measures _ _ _ h => exact (terms_sized h).opens m
     | rows _ _ _ => cases m
     | invalid _ => cases m
     | noElements _ _ => cases m
@@ -766,13 +864,10 @@ theorem opens {s : Site} {a : Outcome} {rs : List Read} (h : Rule P σ s a rs) {
     split at h
     · exact terms_forced h
     · exact h.2 ▸ terms_nil
-  | quantity h => exact (terms_owned h fun _ _ _ h => terms_sized h).opens m
+  | quantity h => exact (terms_sized h).opens m
   | magnitude h => exact (terms_headed h fun _ _ _ ⟨_, _, _, _, h⟩ => terms_sized h).opens m
-  | keep h => exact (terms_strictly h).opens m
-  | fresh h => exact (terms_owned h fun _ _ _ h => terms_strictly h).opens m
-  | total h =>
-    exact (terms_headed h fun _ _ _ ⟨_, _, h⟩ =>
-      terms_owned h fun _ _ _ h => terms_strictly h).opens m
+  | measured h => exact (terms_strictly h).opens m
+  | total h => exact (terms_headed h fun _ _ _ ⟨_, _, h⟩ => terms_strictly h).opens m
 
 /-! ## The outcome of a rule without a value -/
 
@@ -829,12 +924,6 @@ theorem gives_noValue {i : Instance} {x : Nat} {p : Parameter} {refusal : Nat �
 theorem gives_clean {i : Instance} {x : Nat} {p : Parameter} {refusal : Nat → Outcome} {v : Value}
     {rs : List Read} (h : Gives' σ i x p refusal (.value v) rs) : Clean rs := by
   cases h <;> exact clean_value clean_nil
-
-theorem clean_append {rs rs' : List Read} (h : Clean rs) (h' : Clean rs') : Clean (rs ++ rs') := by
-  intro x m
-  rcases List.mem_append.mp m with m | m
-  · exact h x m
-  · exact h' x m
 
 /-- A refusal of what is no request value is a veto. -/
 theorem program_refusal {i : Instance} {x : Nat} {p : Parameter} {D : Definition}
@@ -894,15 +983,13 @@ theorem rule {s : Site} {o : Outcome} {rs : List Read} (h : Rule P σ s o rs)
   | given hD hp h =>
     cases h with
     | plain hg _ _ h =>
-      obtain ⟨m, hm, rfl⟩ := vetoes_givenOut h hn
+      obtain ⟨m, hm, rfl⟩ := vetoes_givenOut (fun _ _ e => by cases e) h hn
       exact .inr ⟨clean_nil, m, rfl, .given hD hp (by simp [keyOf, hg]) hm⟩
     | measures hg _ _ h =>
-      rcases owned h hn with h | ⟨w, rs', h, s, k⟩
+      rcases sized h hn with h | ⟨k, units, values, h⟩
       · exact .inl h
-      rcases sized h hn with h | ⟨k', scale, h⟩
-      · exact .inl (h.mono s)
-      obtain ⟨m, hm, rfl⟩ := vetoes_givenOut h hn
-      exact .inr ⟨k k', m, rfl, .given hD hp (by simp [keyOf, hg]) hm⟩
+      obtain ⟨m, hm, rfl⟩ := vetoes_givenOut (fun _ _ e => scale_error e) h hn
+      exact .inr ⟨k, m, rfl, .given hD hp (by simp [keyOf, hg]) hm⟩
     | rows _ _ _ => exact absurd rfl (hn _)
     | invalid hg =>
       refine .inl (.waits (.inl ⟨_, rfl⟩) ?_)
@@ -952,43 +1039,34 @@ theorem rule {s : Site} {o : Outcome} {rs : List Read} (h : Rule P σ s o rs)
     · obtain ⟨rfl, rfl⟩ := h
       exact .inr ⟨k clean_nil, _, rfl, .end⟩
   | quantity h =>
-    rcases owned h hn with h | ⟨w, rs', h, s, k⟩
+    rcases sized h hn with h | ⟨k, units, values, h⟩
     · exact .inl h
-    rcases sized h hn with h | ⟨k', scale, h⟩
-    · exact .inl (h.mono s)
     cases h
-    obtain ⟨m, hm, e⟩ := vetoes_inUnit hn
-    exact .inr ⟨k k', m, e, .quantity hm⟩
+    obtain ⟨m, hm, e⟩ :=
+      vetoes_onScale (fun _ e => scale_error e) (fun _ => vetoes_inUnit) hn
+    exact .inr ⟨k, m, e, .quantity hm⟩
   | magnitude h =>
-    rcases headed h hn with h | ⟨_, rs', ⟨q, F', w, _, h⟩, s, k⟩
+    rcases headed h hn with h | ⟨_, rs', ⟨q, X, W, _, h⟩, s, k⟩
     · exact .inl h
-    rcases sized h hn with h | ⟨k', scale, h⟩
+    rcases sized h hn with h | ⟨k', units, values, h⟩
     · exact .inl (h.mono s)
     cases h
-    obtain ⟨m, hm, e⟩ := vetoes_magnitudeIn hn
+    obtain ⟨m, hm, e⟩ :=
+      vetoes_onScale (fun _ e => scale_error e) (fun _ => vetoes_magnitudeIn) hn
     exact .inr ⟨k k', m, e, .magnitude hm⟩
-  | keep h =>
+  | measured h =>
     rcases strictly h hn with h | ⟨k, vs, h⟩
     · exact .inl h
-    obtain ⟨m, hm, rfl⟩ := covers_kept.causes h hn
-    exact .inr ⟨k, m, rfl, .keep hm⟩
-  | fresh h =>
-    rcases owned h hn with h | ⟨w, rs', h, s, k⟩
-    · exact .inl h
-    rcases strictly h hn with h | ⟨k', vs, h⟩
-    · exact .inl (h.mono s)
-    obtain ⟨m, hm, rfl⟩ := (covers_measured covers_applied).causes h hn
-    exact .inr ⟨k k', m, rfl, .fresh hm⟩
+    obtain ⟨m, hm, rfl⟩ := covers_wrapped.causes h hn
+    exact .inr ⟨k, m, rfl, .measured hm⟩
   | total h =>
     rcases headed h hn with h | ⟨_, rs', ⟨ls, _, h⟩, s, k⟩
     · exact .inl h
-    rcases owned h hn with h | ⟨w, rs'', h, s', k'⟩
+    rcases strictly h hn with h | ⟨k', vs, h⟩
     · exact .inl (h.mono s)
-    rcases strictly h hn with h | ⟨k'', vs, h⟩
-    · exact .inl (h.mono fun _ m => s (s' m))
-    obtain ⟨m, hm, rfl⟩ := (covers_measured (covers_fold _ _)).causes h hn
+    obtain ⟨m, hm, rfl⟩ := covers_summed.causes h hn
     obtain rfl : m = .beyondExact := by simpa [causes] using hm
-    exact .inr ⟨k (k' k''), _, rfl, .total⟩
+    exact .inr ⟨k k', _, rfl, .total⟩
 
 /-! ## The sources -/
 

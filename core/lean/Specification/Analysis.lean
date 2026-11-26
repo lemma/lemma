@@ -89,22 +89,27 @@ def Program.fieldSite (i : Instance) (label : Nat) : Option Site := do
   | some x => some (.parameter i x)
   | none => (D.results.find? (·.label = label)).map fun q => .term i.frame q.body
 
-/-- 7.11: the owner that a term is, and what depends on it. -/
-inductive Owned (Φ : Frame) (ω : Option Term) (rest : Option Instance → Outcome → List Read → Prop) :
-    Outcome → List Read → Prop
-  | nobody {o rs} : ω = none → rest none o rs → Owned Φ ω rest o rs
-  | somebody {e o rs} : ω = some e →
-      Headed (.term Φ e) (fun v o' rs' => ∃ w, v = .instance w ∧ rest (some w) o' rs') o rs →
-      Owned Φ ω rest o rs
+/-- 7.4: thunks that a strict operator forces, up to the first veto: their outcomes, and what is
+read. -/
+inductive ForcedAll : List Thunk → List Outcome → List Read → Prop
+  | done : ForcedAll [] [] []
+  | stop {ℓ ℓs m rs} : Forced ℓ (.veto m) rs → ForcedAll (ℓ :: ℓs) [.veto m] rs
+  | go {ℓ ℓs o os rs rs'} : ¬ o.IsVeto → Forced ℓ o rs → ForcedAll ℓs os rs' →
+      ForcedAll (ℓ :: ℓs) (o :: os) (rs ++ rs')
 
-/-- 7.11: what depends on the scales of units for an owner. -/
-inductive Sized (F : Nat) (us : List Nat) (f : (Nat → ℚ) → Option Outcome) :
-    Option Instance → Outcome → List Read → Prop
-  | literals {o} : f (P.scale F [] []) = some o → Sized F us f none o []
-  | scales {w o rs} :
-      Strictly ((P.scaleTerms F (P.dynamics F us) w).map fun x => .term x.1 x.2)
-        (fun vs => f (P.scale F (P.dynamics F us) vs)) o rs →
-      Sized F us f (some w) o rs
+/-- 7.11, 10.3: what depends on the scales of units of a family for owners: the owners of the sizing
+families of the units are read, and then the scale terms of the dynamic units in their
+expansions. -/
+inductive Sized (F : Nat) (W : List (Nat × Thunk)) (us : List Nat)
+    (f : (Nat → Except Cause ℚ) → Option Outcome) : Outcome → List Read → Prop
+  | unowned {ℓs os o rs} : (P.sizing F us).mapM (ownerOf W) = some ℓs → ForcedAll ℓs os rs →
+      Strict (fun _ => none) os o → Sized F W us f o rs
+  | scales {ℓs ws ts o rs rs'} : (P.sizing F us).mapM (ownerOf W) = some ℓs →
+      ForcedAll ℓs (ws.map fun w => .value (.instance w)) rs →
+      P.scaleTerms (P.dynamics F us) (instanceFor (P.sizing F us) ws) = some ts →
+      Strictly (ts.map fun x => .term x.1 x.2) (fun vs => f (P.scale F (P.dynamics F us) vs))
+        o rs' →
+      Sized F W us f o (rs ++ rs')
 
 /-- 7.8: what gives a parameter its outcome before its predicates, and the outcome of a predicate that
 refuses it. -/
@@ -121,11 +126,12 @@ inductive Gives' (i : Instance) (x : Nat) (p : Parameter) :
 /-- 7.8, 10.3: the place of a request value. -/
 inductive Provides (i : Instance) (p : Parameter) : Outcome → List Read → Prop
   | plain {g o} : σ (i.path ++ [.label p.label]) = some g → p.measure = none → g.units = [] →
-      givenOut σ.instant.offset 0 none (fun _ => 0) g = some o → Provides i p o []
+      givenOut σ.instant.offset 0 [] (fun _ => .ok 0) g = some o → Provides i p o []
   | measures {g F ω o rs} : σ (i.path ++ [.label p.label]) = some g → g.Items →
       p.measure = some (F, ω) →
-      Owned i.frame ω (fun w => Sized P F g.units
-        (fun scale => givenOut σ.instant.offset F w scale g) w) o rs → Provides i p o rs
+      Sized P F (i.frame.named ω) g.units
+        (fun scale => givenOut σ.instant.offset F (i.frame.named ω) scale g) o rs →
+      Provides i p o rs
   | rows {n d} : σ (i.path ++ [.label p.label]) = some (.rows n) → p.rows = some d →
       p.measure = none → Provides i p (.value (.list (i.rows p.label d n))) []
   | invalid : σ (i.path ++ [.label p.label]) = some .invalid →
@@ -216,21 +222,18 @@ inductive Rule : Site → Outcome → List Read → Prop
         | some ℓ => Forced ℓ o' rs'
         | none => o' = .veto .listEmpty ∧ rs' = []) o rs →
       Rule (.term Φ (.end last e)) o rs
-  | quantity {Φ n F u ω o rs} :
-      Owned Φ ω (fun w => Sized P F [u] (fun scale => some (inUnit F w n (scale u))) w) o rs →
+  | quantity {Φ n F u ω o rs} : Sized P F (Φ.named ω) [u]
+        (fun scale => some (onScale (scale u) (inUnit (.family F) (Φ.named ω) n))) o rs →
       Rule (.term Φ (.quantity n F u ω)) o rs
-  | magnitude {Φ e F u o rs} : Headed (.term Φ e) (fun v o' rs' => ∃ q F' w, v = .measure q F' w ∧
-        Sized P F [u] (fun scale => some (magnitudeIn q (scale u))) w o' rs') o rs →
+  | magnitude {Φ e F u o rs} : Headed (.term Φ e) (fun v o' rs' => ∃ q X W, v = .measure q X W ∧
+        Sized P F W [u] (fun scale => some (onScale (scale u) (magnitudeIn q))) o' rs') o rs →
       Rule (.term Φ (.magnitude e F u)) o rs
-  | keep {Φ op es j o rs} : Strictly (es.map fun e => .term Φ e) (kept' P.precision op j) o rs →
-      Rule (.term Φ (.keep op es j)) o rs
-  | fresh {Φ op es F ω o rs} : Owned Φ ω (fun w => Strictly (es.map fun e => .term Φ e)
-        (fun vs => measured F w (applied P.precision op vs))) o rs →
-      Rule (.term Φ (.fresh op es F ω)) o rs
-  | total {Φ F ω e b o rs} : Headed (.term Φ e) (fun v o' rs' => ∃ ls, v = .list ls ∧
-        Owned Φ ω (fun w => Strictly (ls.map fun ℓ => .term (Φ.extend ℓ) b)
-          (fun vs => measured F w (fold P.precision .add (.number 0) (vs.map base)))) o' rs') o rs →
-      Rule (.term Φ (.total F ω e b)) o rs
+  | measured {Φ op es X η o rs} :
+      Strictly (es.map fun e => .term Φ e) (wrapped P.precision Φ op X η) o rs →
+      Rule (.term Φ (.measured op es X η)) o rs
+  | total {Φ F η e b o rs} : Headed (.term Φ e) (fun v o' rs' => ∃ ls, v = .list ls ∧
+        Strictly (ls.map fun ℓ => .term (Φ.extend ℓ) b) (summed P.precision Φ F η) o' rs') o rs →
+      Rule (.term Φ (.total F η e b)) o rs
 
 /-- A derivation: every read has one. -/
 inductive Derives : Site → Outcome → Prop

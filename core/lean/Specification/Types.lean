@@ -46,11 +46,12 @@ inductive Origin where
   /-- Nothing is known of it. -/
   | several
 
-/-- A measure type: the family, the units it makes available, and the origin. -/
+/-- A measure type: the family, the units it makes available, and the origin of the owners for
+every family (4.1). -/
 structure MeasureType where
   family : Nat
   units : Finset Nat
-  origin : Origin
+  origins : Nat → Origin
 
 /-- The type of the ends of a range. -/
 inductive EndType where
@@ -68,7 +69,7 @@ structure KeyPart where
   kind : KeyKind
   range : Bool
 
-/-- The types that are not of lists. -/
+/-- The types that are not of lists, and the intermediates, which are types of terms only (4.1). -/
 inductive Base where
   | boolean
   | scalar (k : Kind)
@@ -80,6 +81,8 @@ inductive Base where
   | row (definition : Nat)
   /-- At most so many instances of some definitions, by keys. -/
   | index (definitions : Finset Nat) (parts : List KeyPart) (n : Nat)
+  /-- A measure of a dimension and of no family: the type of an intermediate. -/
+  | intermediate (d : Dimension) (origins : Nat → Origin)
 
 /-- A type: of one value, or of lists of at most `n` elements. -/
 inductive Ty where
@@ -99,6 +102,14 @@ def Ty.base : Ty → Base
   | .item E => E
   | .list E _ => E
 
+/-- 4.1: it is a type: no intermediate. -/
+def Base.IsType : Base → Prop
+  | .intermediate _ _ => False
+  | _ => True
+
+/-- 4.1: it is a type: not that of an intermediate. -/
+def Ty.IsType (T : Ty) : Prop := T.base.IsType
+
 /-- The measure type of a type, or of the ends of its ranges. -/
 def Base.measured : Base → Option MeasureType
   | .measure m => some m
@@ -114,7 +125,8 @@ inductive RowsOf : Ty → Nat → Prop
 def Rowless (T : Ty) : Prop := ∀ d, T.base ≠ .row d
 
 /-- The type has no path. -/
-def Pathless (T : Ty) : Prop := ∀ m π ds, T.base.measured = some m → m.origin ≠ .one π ds
+def Pathless (T : Ty) : Prop :=
+  ∀ m G π ds, T.base.measured = some m → m.origins G ≠ .one π ds
 
 /-- The type has no row and no path: it says the same in every frame. -/
 def Free (T : Ty) : Prop := Rowless T ∧ Pathless T
@@ -131,7 +143,7 @@ inductive Origin.Fits : Origin → Origin → Prop
 structure MeasureType.Fits (a b : MeasureType) : Prop where
   family : a.family = b.family
   units : b.units ⊆ a.units
-  origin : a.origin.Fits b.origin
+  origins : ∀ G, (a.origins G).Fits (b.origins G)
 
 /-- `≼` on the types that are not of lists. -/
 inductive Base.Fits : Base → Base → Prop
@@ -153,11 +165,36 @@ inductive Ty.Fits : Ty → Ty → Prop
 inductive FamilyKind where
   | plain | duration | calendar
 
-/-- What a program is declared with: the kind of every family, the type of every parameter and of
-every result of a definition, and that of every implicit parameter and whether it is fixed (3.3,
-5.1). What it says of anything that the program does not have does not matter. -/
+/-- The name of a unit (3.3). The IR fixes two names, `second` and `month`. -/
+inductive UnitName where
+  | second
+  | month
+  | label (l : Nat)
+
+/-- What a declaration says of the scale of a unit (3.3): a literal, a compound, or that definitions
+give it. -/
+inductive Said where
+  | literal (q : ℚ)
+  | compound (coefficient : ℚ) (factors : List Factor)
+  | dynamic
+
+/-- A declaration: units of a family, each with what it says of it. -/
+abbrev Declaration := List (Nat × Said)
+
+/-- What a declaration has to say of a unit with a scale. -/
+def Scale.said : Scale → Said
+  | .literal q => .literal q
+  | .dynamic _ => .dynamic
+  | .compound coefficient factors => .compound coefficient factors
+
+/-- What a program is declared with: the kind of every family, the name of every unit, the
+declarations of every family, the type of every parameter and of every result of a definition, and
+that of every implicit parameter and whether it is fixed (3.3, 5.1). What it says of anything that
+the program does not have does not matter. -/
 structure Signature where
   kind : Nat → FamilyKind
+  name : Nat → Nat → UnitName
+  declarations : Nat → List Declaration
   parameter : Nat → Nat → Ty
   result : Nat → Nat → Ty
   implicit : Nat → Ty
@@ -229,7 +266,8 @@ def Scope.bind (Γ : Scope) (E : Base) : Scope :=
   ⟨Γ.definition, Γ.binders ++ [.item E], true,
     Γ.reader.map fun r => { r with bound := r.bound ++ [r.level.rank] }⟩
 
-/-- The scope, read at a level of a ranking, if there is one. Its variables have the rank of that. -/
+/-- The scope, read at a level of a ranking, if there is one. Its variables have the rank of that.
+-/
 def Scope.ranked (Γ : Scope) (R : Option Ranking) (provider : Bool) (level : Ranking → Level) :
     Scope :=
   { Γ with reader := R.map fun r => ⟨r, Γ.binders.map fun _ => (level r).rank, provider, level r⟩ }
@@ -244,8 +282,59 @@ def Scope.literal (Γ : Scope) (f : Nat) (L : Level) : Scope :=
 
 variable (P : Program) (S : Signature)
 
-/-- 3.3: a literal unit. -/
-def IsLiteralUnit (F u : Nat) : Prop := ∃ q, P.unit F u = some (.literal q)
+/-! ## Units and dimensions (3.3) -/
+
+/-- A unit that definitions give its scale. -/
+def IsDynamicUnit (F u : Nat) : Prop := ∃ ds, P.unit F u = some (.dynamic ds)
+
+/-- A family with a dynamic unit. -/
+def IsDynamic (F : Nat) : Prop := ∃ u, IsDynamicUnit P F u
+
+/-- A family with a compound unit. -/
+def IsCompound (F : Nat) : Prop :=
+  ∃ u coefficient factors, P.unit F u = some (.compound coefficient factors)
+
+/-- A static unit: its expansion has no dynamic unit, so its scale is the coefficient. -/
+def Static (F u : Nat) : Prop := P.unit F u ≠ none ∧ (P.expansion F u).powers = 0
+
+/-- 4.1: a unit is usable at origins when every sizing family of it has a path there. -/
+def Usable (F u : Nat) (origins : Nat → Origin) : Prop :=
+  ∀ G ∈ P.sizes F u, ∃ π ds, origins G = .one π ds
+
+/-- An exponent within the limits. -/
+def IsExponent (n : Int) : Prop := -1024 ≤ n ∧ n ≤ 1024
+
+/-- The dimension of a family: that of its kind, or, for a plain family, itself once, unless it is
+compound: then that of its units, which is that of the first. Its factors are of earlier families;
+one that is not, counts for nothing. -/
+noncomputable def dimension (family : Nat) : Dimension :=
+  match S.kind family with
+  | .duration => Finsupp.single .duration 1
+  | .calendar => Finsupp.single .calendar 1
+  | .plain =>
+    match P.unit family 0 with
+    | some (.compound _ factors) =>
+      (factors.map fun f =>
+        if _ : f.family < family then f.exponent • dimension f.family else 0).sum
+    | _ => Finsupp.single (.family family) 1
+termination_by family
+
+/-- The dimension of a unit of a family: for a compound unit the sum, over its factors, of the
+dimensions of their families, each times the exponent; otherwise that of the family. -/
+noncomputable def unitDimension (family u : Nat) : Dimension :=
+  match P.unit family u with
+  | some (.compound _ factors) =>
+    (factors.map fun f => f.exponent • dimension P S f.family).sum
+  | _ => dimension P S family
+
+/-- A base dimension of the program: `duration`, `calendar`, or a plain family of it that is not
+compound. -/
+def IsBaseDimension : BaseDimension → Prop
+  | .duration => True
+  | .calendar => True
+  | .family F => F < P.families.length ∧ S.kind F = .plain ∧ ¬ IsCompound P F
+
+/-! ## Owners of families (3.3) -/
 
 /-- 3.3: the definition gives the unit its scale. -/
 def IsDeclarer (F u f : Nat) : Prop := ∃ ds, P.unit F u = some (.dynamic ds) ∧ ∃ d ∈ ds, d.1 = f
@@ -253,9 +342,10 @@ def IsDeclarer (F u f : Nat) : Prop := ∃ ds, P.unit F u = some (.dynamic ds) �
 /-- 3.3: the definition is an owner of the family. -/
 def IsOwner (F f : Nat) : Prop := ∃ u, IsDeclarer P F u f
 
-/-- The definition is an owner of the family, and it declares every dynamic unit among some. -/
+/-- The definition is an owner of the family, and it declares every one of some dynamic units of
+it. -/
 def Declares (F : Nat) (units : Finset Nat) (f : Nat) : Prop :=
-  IsOwner P F f ∧ ∀ u ∈ units, IsLiteralUnit P F u ∨ IsDeclarer P F u f
+  IsOwner P F f ∧ ∀ u ∈ units, IsDeclarer P F u f
 
 /-- 4.3: the root of a path is of the scope. -/
 def RootIn (Γ : Scope) : Root → Prop
@@ -265,16 +355,28 @@ def RootIn (Γ : Scope) : Root → Prop
   | .result r => ∃ f D, Γ.definition = some f ∧ P.definitions[f]? = some D ∧ r < D.results.length
   | .binder k => k < Γ.binders.length
 
-/-- 4.3: the origin of a measure type. Without a path, there is a literal unit. -/
-def OriginIn (Γ : Scope) (F : Nat) (units : Finset Nat) : Origin → Prop
-  | .one π ds => RootIn P Γ π.root ∧ ds.Nonempty ∧ ∀ d ∈ ds, Declares P F units d
-  | _ => ∃ u ∈ units, IsLiteralUnit P F u
+/-- 4.3: the origin of the owners for a family, in a type with some dynamic units of it. -/
+def OriginIn (Γ : Scope) (G : Nat) (units : Finset Nat) : Origin → Prop
+  | .one π ds => RootIn P Γ π.root ∧ ds.Nonempty ∧ ∀ d ∈ ds, Declares P G units d
+  | _ => True
 
-/-- 4.3: a well-formed measure type. -/
+/-- 4.3: a well-formed measure type: of units of the family, one of which at least is static, with
+origins for families that the family reaches. -/
 structure MeasureIn (Γ : Scope) (m : MeasureType) : Prop where
   some : m.units.Nonempty
   units : ∀ u ∈ m.units, P.unit m.family u ≠ none
-  origin : OriginIn P Γ m.family m.units m.origin
+  static : ∃ u ∈ m.units, Static P m.family u
+  reached : ∀ G, m.origins G ≠ .none → G ∈ P.reach m.family
+  origins : ∀ G, OriginIn P Γ G (P.dyn m.family m.units G) (m.origins G)
+
+/-- 4.3: the type of an intermediate is well formed: its dimension is not empty, of base dimensions
+of the program with exponents within the limits, and its origins are for dynamic families. -/
+structure IntermediateIn (Γ : Scope) (d : Dimension) (origins : Nat → Origin) : Prop where
+  nonempty : d ≠ 0
+  base : ∀ b ∈ d.support, IsBaseDimension P S b
+  exponents : ∀ b, IsExponent (d b)
+  dynamic : ∀ G, origins G ≠ .none → IsDynamic P G
+  origins : ∀ G, OriginIn P Γ G ∅ (origins G)
 
 /-- Definitions of the program, at least one. -/
 def DefinitionsIn (ds : Finset Nat) : Prop := ds.Nonempty ∧ ∀ d ∈ ds, d < P.definitions.length
@@ -284,7 +386,8 @@ def KeyIn (parts : List KeyPart) : Prop :=
   (∀ part ∈ parts, ∀ F, part.kind = .family F → F < P.families.length) ∧
   ∀ (i : Nat) part, parts[i]? = some part → part.range = true → i + 1 = parts.length
 
-/-- 4.1, 4.3: a well-formed type that is not of lists. The ends of a range have an order. -/
+/-- 4.1, 4.3: a well-formed type that is not of lists, or intermediate. The ends of a range have an
+order. -/
 def BaseIn (Γ : Scope) : Base → Prop
   | .boolean => True
   | .scalar _ => True
@@ -294,9 +397,12 @@ def BaseIn (Γ : Scope) : Base → Prop
   | .inst ds => DefinitionsIn P ds
   | .row d => Γ.definition = some d
   | .index ds parts _ => DefinitionsIn P ds ∧ KeyIn P parts
+  | .intermediate d origins => IntermediateIn P S Γ d origins
 
-/-- 4.3: a well-formed type. -/
-def WellFormed (Γ : Scope) (T : Ty) : Prop := BaseIn P Γ T.base
+/-- 4.3: a well-formed type. No element of a list is an intermediate. -/
+def WellFormed (Γ : Scope) : Ty → Prop
+  | .item E => BaseIn P S Γ E
+  | .list E _ => BaseIn P S Γ E ∧ E.IsType
 
 /-! ## Terms -/
 
@@ -311,11 +417,10 @@ def Term.parts : Term → List Term
   | .list es => es
   | .each _ e b => [e, b]
   | .end _ e => [e]
-  | .quantity _ _ _ ω => ω.toList
+  | .quantity _ _ _ ω => ω.map (·.2)
   | .magnitude e _ _ => [e]
-  | .keep _ es _ => es
-  | .fresh _ es _ ω => ω.toList ++ es
-  | .total _ ω e b => ω.toList ++ [e, b]
+  | .measured _ es _ η => η.filterMap (·.2.term) ++ es
+  | .total _ η e b => η.filterMap (·.2.term) ++ [e, b]
   | _ => []
 
 /-- A term occurs in a term. -/
@@ -364,6 +469,7 @@ def Program.terms : Option Nat → List Term
     P.families.flatMap fun units => units.flatMap fun
       | .literal _ => []
       | .dynamic ds => (ds.filter (·.1 = f)).map (·.2)
+      | .compound _ _ => []
 
 /-- An application is in a term of a definition, or of the root. -/
 def Applies (d : Option Nat) (f n : Nat) (arguments : List (Nat × Bool × Term))
@@ -389,11 +495,11 @@ def Scope.VariableBelow (Γ : Scope) (k : Nat) : Prop :=
 def Scope.ImplicitBelow (Γ : Scope) (g : Nat) : Prop :=
   ∀ r, Γ.reader = some r → r.ranking.implicit g < r.level.rank
 
-/-- A dynamic unit has a lower rank than a rank. -/
+/-- Every dynamic unit in the expansion of a unit has a lower rank than a rank. -/
 def UnitBelow (R : Ranking) (F u rank : Nat) : Prop :=
-  ∀ ds, P.unit F u = some (.dynamic ds) → R.unit F u < rank
+  ∀ x ∈ (P.expansion F u).factors, R.unit x.1.1 x.1.2 < rank
 
-/-- A dynamic unit has a lower rank. -/
+/-- Every dynamic unit in the expansion of a unit has a lower rank. -/
 def Scope.UnitBelow (Γ : Scope) (F u : Nat) : Prop :=
   ∀ r, Γ.reader = some r → Meaning.UnitBelow P r.ranking F u r.level.rank
 
@@ -471,6 +577,7 @@ inductive Table : Operator → List Base → Base → Prop
   | shift {op} : op ∈ [Operator.shiftDuration, .shiftCalendar] → Table op [.date, .number] .date
   | span {op} : op ∈ [Operator.spanDuration, .spanCalendar] →
       Table op [.range (.scalar .date)] .number
+  | spanTimes : Table .spanDuration [.range (.scalar .time)] .number
   | calendar {op} : op ∈ [Operator.calendarYear, .calendarMonth, .calendarWeek] →
       Table op [.date] (.range (.scalar .date))
 
@@ -481,13 +588,125 @@ def Comparison (op : Operator) : Prop := op ∈ [Operator.less, .atMost, .greate
 def Shifting (op : Operator) : Prop :=
   op ∈ [Operator.shiftDuration, .shiftCalendar, .spanDuration, .spanCalendar]
 
-/-- The operators that measures of several families go into (6.3). -/
+/-- The operators that make a measure of another dimension (6.3). -/
 def Scaling (op : Operator) : Prop := op ∈ [Operator.multiply, .divide, .power]
 
 /-- The type of the base of a value of a type (3.1). -/
 def Base.plain : Base → Base
   | .measure _ => .number
+  | .intermediate _ _ => .number
   | E => E
+
+/-! ## Rows of the operator table with measures (6.3) -/
+
+/-- The dimension of an operand that is a measure: that of its family, or that of an
+intermediate. -/
+inductive Dimensioned : Base → Dimension → Prop
+  | measure {m} : Dimensioned (.measure m) (dimension P S m.family)
+  | intermediate {d origins} : Dimensioned (.intermediate d origins) d
+
+/-- Where a result of a dimension goes: it is an intermediate of it, or a measure of a family of
+it. -/
+def Into (d : Dimension) : MeasureOf → Prop
+  | .family G => dimension P S G = d
+  | .dimension e => e = d
+
+/-- The rows with a measure operand, or a shift, and a result that is no measure: the operator, its
+operands, their types, and the type of the result. -/
+inductive PlainRow : Operator → List Term → List Base → Base → Prop
+  | comparison {op es F U O₁ O₂} : Comparison op →
+      PlainRow op es [.measure ⟨F, U, O₁⟩, .measure ⟨F, U, O₂⟩] .boolean
+  | comparisonIntermediate {op es d O₁ O₂} : Comparison op →
+      PlainRow op es [.intermediate d O₁, .intermediate d O₂] .boolean
+  /-- A product, quotient or power whose dimension is empty is a number. -/
+  | product {es A B a b} : Dimensioned P S A a → Dimensioned P S B b → a + b = 0 →
+      PlainRow .multiply es [A, B] .number
+  | quotient {es A B a b} : Dimensioned P S A a → Dimensioned P S B b → a - b = 0 →
+      PlainRow .divide es [A, B] .number
+  | reciprocal {es B b} : Dimensioned P S B b → -b = 0 → PlainRow .divide es [.number, B] .number
+  | power {x A a} {n : Int} : Dimensioned P S A a → n • a = 0 →
+      PlainRow .power [x, .number n] [A, .number] .number
+  | shiftDuration {es A} : Dimensioned P S A (Finsupp.single .duration 1) →
+      PlainRow .shiftDuration es [.date, A] .date
+  | shiftCalendar {es A} : Dimensioned P S A (Finsupp.single .calendar 1) →
+      PlainRow .shiftCalendar es [.date, A] .date
+
+/-- The rows with a result that is a measure: the operator, its operands, their types, what the
+result is of, and its unit set, which matters for a family only. -/
+inductive MeasureRow : Operator → List Term → List Base → MeasureOf → Finset Nat → Prop
+  | additive {op es F U O₁ O₂} : op ∈ [Operator.add, .subtract] →
+      MeasureRow op es [.measure ⟨F, U, O₁⟩, .measure ⟨F, U, O₂⟩] (.family F) U
+  | additiveIntermediate {op es d O₁ O₂ U} : op ∈ [Operator.add, .subtract] →
+      MeasureRow op es [.intermediate d O₁, .intermediate d O₂] (.dimension d) U
+  | absolute {es F U O} : MeasureRow .absolute es [.measure ⟨F, U, O⟩] (.family F) U
+  | rounding {op es F U O} : op ∈ [Operator.round, .floor, .ceiling] →
+      MeasureRow op es [.measure ⟨F, U, O⟩] (.family F) U
+  | stepping {op es F U O₁ O₂} : op ∈ [Operator.round, .floor, .ceiling] →
+      MeasureRow op es [.measure ⟨F, U, O₁⟩, .measure ⟨F, U, O₂⟩] (.family F) U
+  /-- A measure times or divided by a number or a ratio keeps its dimension: a measure goes into a
+  family of it, its own or another, with any unit set; an intermediate stays one or goes into a
+  family. -/
+  | scaled {op es A k a X U} : op ∈ [Operator.multiply, .divide] → Dimensioned P S A a →
+      k.Numeric → Into P S a X → (∀ m, A = .measure m → ∃ G, X = .family G) →
+      MeasureRow op es [A, .scalar k] X U
+  | scaledLeft {es A k a X U} : Dimensioned P S A a → k.Numeric → Into P S a X →
+      (∀ m, A = .measure m → ∃ G, X = .family G) →
+      MeasureRow .multiply es [.scalar k, A] X U
+  | product {es A B a b X U} : Dimensioned P S A a → Dimensioned P S B b → Into P S (a + b) X →
+      MeasureRow .multiply es [A, B] X U
+  | quotient {es A B a b X U} : Dimensioned P S A a → Dimensioned P S B b → Into P S (a - b) X →
+      MeasureRow .divide es [A, B] X U
+  | reciprocal {es B b X U} : Dimensioned P S B b → Into P S (-b) X →
+      MeasureRow .divide es [.number, B] X U
+  /-- A power with a literal whole exponent. -/
+  | power {x A a X U} {n : Int} : Dimensioned P S A a → Into P S (n • a) X →
+      MeasureRow .power [x, .number n] [A, .number] X U
+  | spanDuration {es k G U} : k = .date ∨ k = .time →
+      dimension P S G = Finsupp.single .duration 1 →
+      MeasureRow .spanDuration es [.range (.scalar k)] (.family G) U
+  | spanCalendar {es G U} : dimension P S G = Finsupp.single .calendar 1 →
+      MeasureRow .spanCalendar es [.range (.scalar .date)] (.family G) U
+
+/-- The origins of the owners of an operand: those of a measure, and none for any other. -/
+def Base.origins : Base → Nat → Origin
+  | .measure m => m.origins
+  | .intermediate _ origins => origins
+  | _ => fun _ => .none
+
+/-- The type of a result that is a measure: of a family with a unit set, or of an intermediate. -/
+def MeasureOf.type (units : Finset Nat) (origins : Nat → Origin) : MeasureOf → Base
+  | .family G => .measure ⟨G, units, origins⟩
+  | .dimension d => .intermediate d origins
+
+/-- The origins `O` of the result of a primitive, from its descriptor and the types of its operands.
+An operand has a family when its origin for it is not none. What an owner that the descriptor names
+gives, the rules of typing say. -/
+structure ResultOrigins (into : MeasureOf) (η : List (Nat × Taken Term)) (Es : List Base)
+    (O : Nat → Origin) : Prop where
+  ascending : (η.map (·.1)).Pairwise (· < ·)
+  /-- The owner of an operand: every operand that has the family has one path, and that one is of
+  them. -/
+  operand : ∀ G j, (G, Taken.operand j) ∈ η → ∃ π ds, O G = .one π ds ∧
+    (∃ E, Es[j]? = some E ∧ E.origins G ≠ .none) ∧
+    ∀ E ∈ Es, E.origins G ≠ .none → ∃ ds', E.origins G = .one π ds' ∧ ds' ⊆ ds
+  /-- An owner is named only for a family that no operand has. -/
+  named : ∀ G ω, (G, Taken.named ω) ∈ η → ∀ E ∈ Es, E.origins G = .none
+  several : ∀ G, (G, Taken.several) ∈ η → O G = .several
+  absent : ∀ G, G ∉ η.map (·.1) → O G = .none
+  /-- A family that an operand has is dropped only by a result in a family that does not reach
+  it. -/
+  had : ∀ E ∈ Es, ∀ G, E.origins G ≠ .none →
+    G ∈ η.map (·.1) ∨ ∃ F, into = .family F ∧ G ∉ P.reach F
+
+/-- The origins `O` of a sum of measures, from its descriptor and the origins `O'` of the bodies. -/
+structure SumOrigins (η : List (Nat × Taken Term)) (O' O : Nat → Origin) : Prop where
+  ascending : (η.map (·.1)).Pairwise (· < ·)
+  operand : ∀ G j, (G, Taken.operand j) ∉ η
+  /-- An owner is named where the bodies have none, or the same path. -/
+  named : ∀ G ω π ds, (G, Taken.named ω) ∈ η → O G = .one π ds →
+    O' G = .none ∨ ∃ ds', O' G = .one π ds'
+  several : ∀ G, (G, Taken.several) ∈ η → O G = .several
+  absent : ∀ G, G ∉ η.map (·.1) → O' G = .none ∧ O G = .none
 
 /-! ## Keys (6.3) -/
 
@@ -532,8 +751,9 @@ def Origin.escape (k : Nat) : Origin → Origin
 
 /-- A type with the origins of its measures changed. -/
 def Base.mapOrigin (f : Origin → Origin) : Base → Base
-  | .measure m => .measure { m with origin := f m.origin }
-  | .range (.measure m) => .range (.measure { m with origin := f m.origin })
+  | .measure m => .measure { m with origins := fun G => f (m.origins G) }
+  | .range (.measure m) => .range (.measure { m with origins := fun G => f (m.origins G) })
+  | .intermediate d origins => .intermediate d fun G => f (origins G)
   | E => E
 
 /-- `lift` of a type. A row of the instance is an instance. -/
@@ -577,9 +797,11 @@ inductive RuleType : Scope → Term → Ty → Prop
       RuleType Γ (.time t written) (.item (.scalar .time))
   /-- 6.4: only in the root scope. -/
   | instant {Γ} : Γ.definition = none → RuleType Γ .instant (.item .date)
-  /-- A measure literal. Without an owner, in a literal unit. -/
-  | quantity {Γ n F u U ω o} : Fits n → u ∈ U → OriginOf Γ ω o → (ω = none → IsLiteralUnit P F u) →
-      Γ.UnitBelow P F u → RuleType Γ (.quantity n F u ω) (.item (.measure ⟨F, U, o⟩))
+  /-- A measure literal. It names an owner for every sizing family of its unit, and may for others:
+  the origin of a family is that of the owner named for it. -/
+  | quantity {Γ n F u U ω O} : Fits n → u ∈ U → (ω.map (·.1)).Pairwise (· < ·) →
+      (∀ G ∈ P.sizes F u, G ∈ ω.map (·.1)) → (∀ G, OriginOf Γ (ownerOf ω G) (O G)) →
+      Γ.UnitBelow P F u → RuleType Γ (.quantity n F u ω) (.item (.measure ⟨F, U, O⟩))
   | self {Γ f} : Γ.definition = some f → RuleType Γ .self (.item (.inst {f}))
   /- Reads. -/
   | parameter {Γ f D x} : Γ.definition = some f → P.definitions[f]? = some D →
@@ -600,8 +822,8 @@ inductive RuleType : Scope → Term → Ty → Prop
   /-- An application: not in the body of a list operator, and of a definition listed before. It
   binds distinct parameters, none of them a row parameter, and distinct implicit parameters that are
   not fixed. An argument is a veto term, or has the type of its parameter, which then has no path. A
-  literal argument has that type in the scope of the definition that is applied. The application reads
-  nothing: what it binds has a level of its own. -/
+  literal argument has that type in the scope of the definition that is applied. The application
+  reads nothing: what it binds has a level of its own. -/
   | apply {Γ f n arguments providers D} (as bs : Nat → Level) : P.definitions[f]? = some D →
       Γ.body = false →
       (∀ d, Γ.definition = some d → f < d) →
@@ -621,68 +843,24 @@ inductive RuleType : Scope → Term → Ty → Prop
   /-- Every operator on booleans and scalars. -/
   | plain {Γ op es Es E} : ¬ Shifting op → HasTypes Γ es Es → Table op Es E →
       RuleType Γ (.primitive op es) (.item E)
-  | keepSum {Γ op a b j F U o o₁ o₂} : op ∈ [Operator.add, .subtract] →
-      HasType Γ a (.item (.measure ⟨F, U, o₁⟩)) → HasType Γ b (.item (.measure ⟨F, U, o₂⟩)) →
-      (j = 0 ∧ o = o₁ ∨ j = 1 ∧ o = o₂) → o ≠ .several → (o₁ = o ∨ o₁ = .none) →
-      (o₂ = o ∨ o₂ = .none) → RuleType Γ (.keep op [a, b] j) (.item (.measure ⟨F, U, o⟩))
-  | looseSum {Γ op a b F U o₁ o₂} : op ∈ [Operator.add, .subtract] →
-      HasType Γ a (.item (.measure ⟨F, U, o₁⟩)) → HasType Γ b (.item (.measure ⟨F, U, o₂⟩)) →
-      RuleType Γ (.fresh op [a, b] F none) (.item (.measure ⟨F, U, .several⟩))
-  | comparison {Γ op a b F U o₁ o₂} : Comparison op →
-      HasType Γ a (.item (.measure ⟨F, U, o₁⟩)) → HasType Γ b (.item (.measure ⟨F, U, o₂⟩)) →
-      RuleType Γ (.primitive op [a, b]) (.item .boolean)
-  | keepLeft {Γ op a b F U o k} : op ∈ [Operator.multiply, .divide] →
-      HasType Γ a (.item (.measure ⟨F, U, o⟩)) → HasType Γ b (.item (.scalar k)) → k.Numeric →
-      o ≠ .several → RuleType Γ (.keep op [a, b] 0) (.item (.measure ⟨F, U, o⟩))
-  | keepRight {Γ a b F U o k} : HasType Γ a (.item (.scalar k)) → k.Numeric →
-      HasType Γ b (.item (.measure ⟨F, U, o⟩)) → o ≠ .several →
-      RuleType Γ (.keep .multiply [a, b] 1) (.item (.measure ⟨F, U, o⟩))
-  | looseLeft {Γ op a b F U o k} : op ∈ [Operator.multiply, .divide] →
-      HasType Γ a (.item (.measure ⟨F, U, o⟩)) → HasType Γ b (.item (.scalar k)) → k.Numeric →
-      RuleType Γ (.fresh op [a, b] F none) (.item (.measure ⟨F, U, .several⟩))
-  | looseRight {Γ a b F U o k} : HasType Γ a (.item (.scalar k)) → k.Numeric →
-      HasType Γ b (.item (.measure ⟨F, U, o⟩)) →
-      RuleType Γ (.fresh .multiply [a, b] F none) (.item (.measure ⟨F, U, .several⟩))
-  | keepAbsolute {Γ a F U o} : HasType Γ a (.item (.measure ⟨F, U, o⟩)) → o ≠ .several →
-      RuleType Γ (.keep .absolute [a] 0) (.item (.measure ⟨F, U, o⟩))
-  | looseAbsolute {Γ a F U o} : HasType Γ a (.item (.measure ⟨F, U, o⟩)) →
-      RuleType Γ (.fresh .absolute [a] F none) (.item (.measure ⟨F, U, .several⟩))
-  | keepRound {Γ op a F U o} : op ∈ [Operator.round, .floor, .ceiling] →
-      HasType Γ a (.item (.measure ⟨F, U, o⟩)) → o ≠ .several →
-      RuleType Γ (.keep op [a] 0) (.item (.measure ⟨F, U, o⟩))
-  | keepStep {Γ op a b F U o o₂} : op ∈ [Operator.round, .floor, .ceiling] →
-      HasType Γ a (.item (.measure ⟨F, U, o⟩)) → HasType Γ b (.item (.measure ⟨F, U, o₂⟩)) →
-      o ≠ .several → (o₂ = o ∨ o₂ = .none) →
-      RuleType Γ (.keep op [a, b] 0) (.item (.measure ⟨F, U, o⟩))
-  | looseRound {Γ op a F U o} : op ∈ [Operator.round, .floor, .ceiling] →
-      HasType Γ a (.item (.measure ⟨F, U, o⟩)) →
-      RuleType Γ (.fresh op [a] F none) (.item (.measure ⟨F, U, .several⟩))
-  | looseStep {Γ op a b F U o o₂} : op ∈ [Operator.round, .floor, .ceiling] →
-      HasType Γ a (.item (.measure ⟨F, U, o⟩)) → HasType Γ b (.item (.measure ⟨F, U, o₂⟩)) →
-      RuleType Γ (.fresh op [a, b] F none) (.item (.measure ⟨F, U, .several⟩))
-  /-- A product, quotient or power with a measure, as a number. -/
-  | scaling {Γ op es Es} : Scaling op → HasTypes Γ es Es → (∃ m, Base.measure m ∈ Es) →
-      Table op (Es.map Base.plain) .number → RuleType Γ (.primitive op es) (.item .number)
-  /-- A product, quotient or power, as a measure of a family. -/
-  | fresh {Γ op es Es G U ω o} : Scaling op → HasTypes Γ es Es →
-      Table op (Es.map Base.plain) .number → OriginOf Γ ω o →
-      RuleType Γ (.fresh op es G ω) (.item (.measure ⟨G, U, o⟩))
-  | shiftDuration {Γ a b F U o} : HasType Γ a (.item .date) →
-      HasType Γ b (.item (.measure ⟨F, U, o⟩)) → S.kind F = .duration →
-      RuleType Γ (.primitive .shiftDuration [a, b]) (.item .date)
-  | shiftCalendar {Γ a b F U o} : HasType Γ a (.item .date) →
-      HasType Γ b (.item (.measure ⟨F, U, o⟩)) → S.kind F = .calendar →
-      RuleType Γ (.primitive .shiftCalendar [a, b]) (.item .date)
-  | spanDuration {Γ a G U ω o} : HasType Γ a (.item (.range (.scalar .date))) →
-      S.kind G = .duration → OriginOf Γ ω o →
-      RuleType Γ (.fresh .spanDuration [a] G ω) (.item (.measure ⟨G, U, o⟩))
-  | spanCalendar {Γ a G U ω o} : HasType Γ a (.item (.range (.scalar .date))) →
-      S.kind G = .calendar → OriginOf Γ ω o →
-      RuleType Γ (.fresh .spanCalendar [a] G ω) (.item (.measure ⟨G, U, o⟩))
-  /-- A magnitude. In a dynamic unit, of a measure with one known owner. -/
-  | magnitude {Γ e F u U o} : HasType Γ e (.item (.measure ⟨F, U, o⟩)) → u ∈ U →
-      (IsLiteralUnit P F u ∨ ∃ π ds, o = .one π ds) → Γ.UnitBelow P F u →
-      RuleType Γ (.magnitude e F u) (.item .number)
+  /-- A row with a measure operand, or a shift, and a result that is no measure. -/
+  | measuredPlain {Γ op es Es E} : HasTypes Γ es Es → PlainRow P S op es Es E →
+      RuleType Γ (.primitive op es) (.item E)
+  /-- A row with a result that is a measure, with the origins that its descriptor gives. -/
+  | measured {Γ op es Es X η U O} : HasTypes Γ es Es → MeasureRow P S op es Es X U →
+      ResultOrigins P X η Es O →
+      (∀ G ω, (G, Taken.named ω) ∈ η → OriginOf Γ (some ω) (O G)) →
+      RuleType Γ (.measured op es X η) (.item (X.type U O))
+  /-- A magnitude of a measure of the family, in a unit of its set that is usable. -/
+  | magnitude {Γ e F u U O} : HasType Γ e (.item (.measure ⟨F, U, O⟩)) → u ∈ U → Usable P F u O →
+      Γ.UnitBelow P F u → RuleType Γ (.magnitude e F u) (.item .number)
+  /-- A magnitude of an intermediate, in a unit of a family of its dimension. Its owners declare
+  what the expansion of the unit needs. -/
+  | magnitudeIntermediate {Γ e F u d O} : HasType Γ e (.item (.intermediate d O)) →
+      P.unit F u ≠ none → d = dimension P S F →
+      (∀ G ∈ P.sizes F u, ∃ π ds, O G = .one π ds ∧
+        ∀ f ∈ ds, Declares P G (P.dyn F {u} G) f) →
+      Γ.UnitBelow P F u → RuleType Γ (.magnitude e F u) (.item .number)
   /- Ranges. -/
   | range {Γ a b R} : HasType Γ a (.item (EndType.base R)) → HasType Γ b (.item (EndType.base R)) →
       RuleType Γ (.primitive .range [a, b]) (.item (.range R))
@@ -698,9 +876,9 @@ inductive RuleType : Scope → Term → Ty → Prop
   /- Junctions, choices and vetoes. -/
   | junction {Γ β es} : (∀ e ∈ es, HasType Γ e (.item .boolean)) →
       RuleType Γ (.junction β es) (.item .boolean)
-  | choose {Γ d bs T} : HasType Γ d T → (∀ b ∈ bs, HasType Γ b.1 (.item .boolean)) →
+  | choose {Γ d bs T} : T.IsType → HasType Γ d T → (∀ b ∈ bs, HasType Γ b.1 (.item .boolean)) →
       (∀ b ∈ bs, HasType Γ b.2 T) → RuleType Γ (.choose d bs) T
-  | veto {Γ message T} : RuleType Γ (.veto message) T
+  | veto {Γ message T} : T.IsType → RuleType Γ (.veto message) T
   | isVeto {Γ e T} : HasType Γ e T → RuleType Γ (.isVeto e) (.item .boolean)
   /- Lists. -/
   | list {Γ es E} : (∀ e ∈ es, HasType Γ e (.item E)) → RuleType Γ (.list es) (.list E es.length)
@@ -727,14 +905,12 @@ inductive RuleType : Scope → Term → Ty → Prop
   | sum {Γ e b E n} {kind : Amount} : Γ.definition ≠ none → HasType Γ e (.list E n) →
       HasType (Γ.bind E) b (.item (.scalar kind.kind)) →
       RuleType Γ (.each (.sum kind) e b) (.item (.scalar kind.kind))
-  /-- A sum of measures of one origin of the scope of the operator. -/
-  | total {Γ F ω e b E n U o} : Γ.definition ≠ none → HasType Γ e (.list E n) → OriginOf Γ ω o →
-      HasType (Γ.bind E) b (.item (.measure ⟨F, U, o⟩)) →
-      RuleType Γ (.total F ω e b) (.item (.measure ⟨F, U, o⟩))
-  /-- A sum of measures of any origins. -/
-  | looseTotal {Γ F e b E n U o} : Γ.definition ≠ none → HasType Γ e (.list E n) →
-      HasType (Γ.bind E) b (.item (.measure ⟨F, U, o⟩)) →
-      RuleType Γ (.total F none e b) (.item (.measure ⟨F, U, .several⟩))
+  /-- A sum of measures: its owners are those that the descriptor names, in the scope of the
+  operator. -/
+  | total {Γ F η e b E n U O' O} : Γ.definition ≠ none → HasType Γ e (.list E n) →
+      HasType (Γ.bind E) b (.item (.measure ⟨F, U, O'⟩)) → SumOrigins η O' O →
+      (∀ G ω, (G, Taken.named ω) ∈ η → OriginOf Γ (some ω) (O G)) →
+      RuleType Γ (.total F η e b) (.item (.measure ⟨F, U, O⟩))
   | product {Γ e b E n} {kind : Amount} : Γ.definition ≠ none → HasType Γ e (.list E n) →
       HasType (Γ.bind E) b (.item (.scalar kind.kind)) →
       RuleType Γ (.each (.product kind) e b) (.item (.scalar kind.kind))
@@ -754,7 +930,7 @@ inductive RuleType : Scope → Term → Ty → Prop
 
 /-- `Γ ⊢ t ≼ T`: the rule of the term gives a type `≼ T`, and both are well formed. -/
 inductive HasType : Scope → Term → Ty → Prop
-  | fits {Γ t T T'} : RuleType Γ t T' → WellFormed P Γ T' → T'.Fits T → WellFormed P Γ T →
+  | fits {Γ t T T'} : RuleType Γ t T' → WellFormed P S Γ T' → T'.Fits T → WellFormed P S Γ T →
       HasType Γ t T
 
 /-- Terms, each of a type that is not of lists. -/
@@ -782,24 +958,29 @@ def TypedBelow (R : Option Ranking) (Γ : Scope) (provider : Bool) (rank : Ranki
     HasType P S (Γ.ranked R provider fun _ => L) t T
 
 /-- What a parameter says of its type, for evaluation: that it is of lists, the rows of a request
-value, and the family of its measures with the term of their owner, which spells the path of its
-origin. A request value is sized with that owner, in the units of the type: they have lower ranks. -/
+value, and the family of its measures with the terms of its owners: one for every family whose
+origin is a path, which it spells. A request value is sized with these owners, in the usable units
+of the type: their dynamic units have lower ranks than the parameter. -/
 structure ParameterFits (R : Option Ranking) (f x : Nat) (p : Parameter) (T : Ty) : Prop where
   list : p.list = true ↔ ∃ E n, T = .list E n
   rows : ∀ d, p.rows = some d ↔ RowsOf T d
   plain : T.base.measured = none → p.measure = none
-  unowned : ∀ m, T.base.measured = some m → (∀ π ds, m.origin ≠ .one π ds) →
-    p.measure = some (m.family, none)
-  owned : ∀ m π ds, T.base.measured = some m → m.origin = .one π ds →
-    ∃ ω, p.measure = some (m.family, some ω) ∧ ω.path = some π ∧
-      ∃ L : Level, (∀ r, R = some r → L.rank < (r.parameter f x).rank ∧
-          ∀ u ∈ m.units, UnitBelow P r m.family u L.rank) ∧
-        HasType P S ((Scope.of f).ranked R false fun _ => L) ω (.item (.inst ds))
+  measures : ∀ m, T.base.measured = some m → ∃ ω, p.measure = some (m.family, ω)
+  ascending : ∀ F ω, p.measure = some (F, ω) → (ω.map (·.1)).Pairwise (· < ·)
+  named : ∀ m F ω G π ds, T.base.measured = some m → p.measure = some (F, ω) →
+    m.origins G = .one π ds → G ∈ ω.map (·.1)
+  spelled : ∀ m F ω G t, T.base.measured = some m → p.measure = some (F, ω) → (G, t) ∈ ω →
+    ∃ π ds, m.origins G = .one π ds ∧ t.path = some π ∧
+      ∃ L : Level, (∀ r, R = some r → L.rank < (r.parameter f x).rank) ∧
+        HasType P S ((Scope.of f).ranked R false fun _ => L) t (.item (.inst ds))
+  units : ∀ m u r, T.base.measured = some m → u ∈ m.units → Usable P m.family u m.origins →
+    R = some r → UnitBelow P r m.family u (r.parameter f x).rank
 
 /-- 4.3, 6.4: a parameter of a definition. Only the rows of a row parameter are rows, and it has no
 default. No request gives an index. -/
 structure ParameterTyped (R : Option Ranking) (f x : Nat) (p : Parameter) (T : Ty) : Prop where
-  wellFormed : WellFormed P (.of f) T
+  wellFormed : WellFormed P S (.of f) T
+  isType : T.IsType
   row : ∀ d, T.base = .row d → RowsOf T d ∧ p.default = none
   noIndex : ∀ ds parts n, T.base ≠ .index ds parts n
   fits : ParameterFits P S R f x p T
@@ -813,7 +994,8 @@ structure DefinitionTyped (R : Option Ranking) (f : Nat) (D : Definition) : Prop
   labels : (D.parameters.map (·.label) ++ D.results.map (·.label)).Nodup
   parameters : ∀ (x : Nat) p, D.parameters[x]? = some p →
     ParameterTyped P S R f x p (S.parameter f x)
-  results : ∀ (r : Nat) q, D.results[r]? = some q → WellFormed P (.of f) (S.result f r) ∧
+  results : ∀ (r : Nat) q, D.results[r]? = some q → WellFormed P S (.of f) (S.result f r) ∧
+    (S.result f r).IsType ∧
     HasType P S ((Scope.of f).ranked R false (·.result f r)) q.body (S.result f r)
   distinct : (D.providers.map (·.1)).Nodup
   providers : ∀ b ∈ D.providers, b.1 < P.implicits.length ∧ ¬ S.fixed b.1 ∧
@@ -824,6 +1006,50 @@ def ScaleTyped (R : Option Ranking) (F u : Nat) : Scale → Prop
   | .literal q => 0 < q ∧ Fits q
   | .dynamic ds => ds ≠ [] ∧ (ds.map (·.1)).Nodup ∧ ∀ d ∈ ds, d.1 < P.definitions.length ∧
       TypedBelow P S R (.of d.1) false (·.unit F u) d.2 (.item .number)
+  | .compound q factors => 0 < q ∧ Fits q ∧ factors ≠ [] ∧ ∀ f ∈ factors,
+      f.exponent ≠ 0 ∧ IsExponent f.exponent ∧ f.Before F u ∧ P.unit f.family f.unit ≠ none
+
+/-- Two declarations of a family, named by their positions, share a static unit: a step from one to
+the other. -/
+def Shares (F i j : Nat) : Prop :=
+  ∃ δ δ', (S.declarations F)[i]? = some δ ∧ (S.declarations F)[j]? = some δ' ∧
+    ∃ u said said', Static P F u ∧ (u, said) ∈ δ ∧ (u, said') ∈ δ'
+
+/-- 6.4: the declarations of a family are connected: from any one a chain leads to any other, in
+which each shares a static unit with the next. Declarations that say the same are still two. -/
+def DeclarationsConnected (F : Nat) : Prop :=
+  ∀ i < (S.declarations F).length, ∀ j < (S.declarations F).length,
+    Relation.ReflTransGen (Shares P S F) i j
+
+/-- 3.3, 6.4: a family of the program, with the scales of its units. -/
+structure FamilyTyped (F : Nat) (scales : List Scale) : Prop where
+  names : ((List.range scales.length).map (S.name F)).Nodup
+  /-- With a compound unit, all units are compound. -/
+  compound : IsCompound P F → ∀ s ∈ scales, ∃ coefficient factors, s = .compound coefficient factors
+  /-- The compound units have one dimension, that of the family, which for a duration or a calendar
+  is that of the kind. -/
+  dimensions : IsCompound P F → ∀ u < scales.length, unitDimension P S F u = dimension P S F
+  /-- It is not empty. -/
+  nonempty : IsCompound P F → dimension P S F ≠ 0
+  /-- The dimension of every unit, and its expansion, are within the limits. -/
+  bounded : ∀ u < scales.length, (∀ b, IsExponent (unitDimension P S F u b)) ∧
+    (∀ x, IsExponent ((P.expansion F u).powers x)) ∧ Fits (P.expansion F u).coefficient
+  listed : ∀ u < scales.length, ∃ δ ∈ S.declarations F, ∃ said, (u, said) ∈ δ
+  /-- Every declaration names units of the family, and says of each what its scale is. -/
+  said : ∀ δ ∈ S.declarations F, ∀ u said, (u, said) ∈ δ →
+    ∃ s, P.unit F u = some s ∧ s.said = said
+  connected : DeclarationsConnected P S F
+  second : S.kind F = .duration → ¬ IsCompound P F →
+    ∃ u, S.name F u = .second ∧ P.unit F u = some (.literal 1)
+  month : S.kind F = .calendar → ¬ IsCompound P F →
+    ∃ u, S.name F u = .month ∧ P.unit F u = some (.literal 1)
+
+/-- 6.4: a unit name that two families of the kind duration have, or two of the kind calendar, is
+dynamic in both, or static in both with one scale. -/
+def NamesAgree : Prop := ∀ F G u v, F ≠ G → P.unit F u ≠ none → P.unit G v ≠ none →
+  S.kind F = S.kind G → S.kind F ≠ .plain → S.name F u = S.name G v →
+  (IsDynamicUnit P F u ∧ IsDynamicUnit P G v) ∨
+    (Static P F u ∧ Static P G v ∧ (P.expansion F u).coefficient = (P.expansion G v).coefficient)
 
 /-- The name of a term that is an application. -/
 def Term.name : Term → List Nat
@@ -849,14 +1075,16 @@ structure TypedWith (R : Option Ranking) : Prop where
   root : P.root < P.definitions.length
   definitions : ∀ f D, P.definitions[f]? = some D → DefinitionTyped P S R f D
   units : ∀ F u s, P.unit F u = some s → ScaleTyped P S R F u s
+  families : ∀ (F : Nat) scales, P.families[F]? = some scales → FamilyTyped P S F scales
+  shared : NamesAgree P S
   implicits : ∀ (g : Nat) t, P.implicits[g]? = some t → Free (S.implicit g) ∧
-    WellFormed P .root (S.implicit g) ∧
+    WellFormed P S .root (S.implicit g) ∧ (S.implicit g).IsType ∧
     TypedBelow P S R .root false (·.implicit g) t (S.implicit g)
   instances : InstancesGiven P S
-  /-- 5.1: the names of the applications of a definition, or of the root binding terms, are distinct.
-  A name in the root binding terms may be one in the terms of the root definition, which 5.1 does not
-  allow: here the path of an instance of the first starts with a segment of its own, so it is not
-  that of one of the second. -/
+  /-- 5.1: the names of the applications of a definition, or of the root binding terms, are
+  distinct. A name in the root binding terms may be one in the terms of the root definition, which
+  5.1 does not allow: here the path of an instance of the first starts with a segment of its own, so
+  it is not that of one of the second. -/
   names : ∀ d, ∃ nss, List.Forall₂ Names (P.terms d) nss ∧ nss.flatten.Nodup
 
 /-- 6.4: the program is well typed with the signature. -/
@@ -894,9 +1122,8 @@ inductive ItemShape : GivenItem → Base → Prop
   | text {s} : IsText s → ItemShape (.value (.text s)) (.scalar .text)
   | date {d written} : (d.placed written 0).Valid → ItemShape (.date d written) .date
   | time {t written} : (t.placed written 0).Valid → ItemShape (.time t written) (.scalar .time)
-  /-- Without a path, in a literal unit. -/
-  | magnitude {n u m} : Fits n → u ∈ m.units →
-      (IsLiteralUnit P m.family u ∨ ∃ π ds, m.origin = .one π ds) →
+  /-- In a usable unit. -/
+  | magnitude {n u m} : Fits n → u ∈ m.units → Usable P m.family u m.origins →
       ItemShape (.magnitude n u) (.measure m)
   | range {a b R} : ItemShape a (EndType.base R) → ItemShape b (EndType.base R) →
       ItemShape (.range a b) (.range R)
@@ -908,9 +1135,9 @@ inductive Shape : Given → Ty → Prop
       (∀ i ∈ is, ItemShape P i E) → Shape (.list is) (.list E n)
   | rows {E n m d} : RowsOf (.list E n) d → m ≤ n → Shape (.rows m) (.list E n)
 
-/-- 7.2: the request is well formed: every key is of open parameters, of types that a request can give
-values of, and what it gives is invalid or has the shape of the type of each of them; and it gives
-nothing below a row that it does not have. -/
+/-- 7.2: the request is well formed: every key is of open parameters, of types that a request can
+give values of, and what it gives is invalid or has the shape of the type of each of them; and it
+gives nothing below a row that it does not have. -/
 structure RequestTyped (σ : Request) : Prop where
   instant : σ.instant.Valid
   finite : {k | σ k ≠ none}.Finite
@@ -938,20 +1165,19 @@ inductive PartIs : Part → KeyPart → Prop
   | one {v kind} : ScalarIs v kind → PartIs (.one v) ⟨kind, false⟩
   | range {a b kind} : ScalarIs a kind → ScalarIs b kind → PartIs (.range a b) ⟨kind, true⟩
 
-/-- In the frame, the path evaluates to the instance (7.9). -/
-def Denotes (Φ : Frame) (π : Path) (i : Instance) : Prop :=
-  Evaluates P σ Φ π.term (.value (.instance i))
-
-/-- The owner of a value of an origin, in a frame. -/
-def OwnedBy (Φ : Frame) : Origin → Option Instance → Prop
+/-- The owner for a family of a value of an origin, in a frame: none, or one that has the outcomes
+that the path has there. -/
+def OwnedBy (Φ : Frame) : Origin → Option Thunk → Prop
   | .none, w => w = none
-  | .one π ds, w => ∃ i, w = some i ∧ i.definition ∈ ds ∧ Denotes P σ Φ π i
+  | .one π _, w => ∃ ℓ, w = some ℓ ∧ ∀ o, Forces P σ ℓ o ↔ Evaluates P σ Φ π.term o
   | .several, _ => True
 
-/-- An owner that an origin has in a frame, it has by the other in the other frame. -/
+/-- An origin in a frame is transported to one in another: the path there has the outcomes that the
+path here has. -/
 inductive OriginMoves (Φ' Φ : Frame) : Origin → Origin → Prop
   | none : OriginMoves Φ' Φ .none .none
-  | one {π' π ds' ds} : ds' ⊆ ds → (∀ i, Denotes P σ Φ' π' i → Denotes P σ Φ π i) →
+  | one {π' π ds' ds} : ds' ⊆ ds →
+      (∀ o, Evaluates P σ Φ' π'.term o ↔ Evaluates P σ Φ π.term o) →
       OriginMoves Φ' Φ (.one π' ds') (.one π ds)
   | several {o} : OriginMoves Φ' Φ o .several
 
@@ -959,7 +1185,7 @@ inductive OriginMoves (Φ' Φ : Frame) : Origin → Origin → Prop
 structure MeasureMoves (Φ' Φ : Frame) (a b : MeasureType) : Prop where
   family : a.family = b.family
   units : b.units ⊆ a.units
-  origin : OriginMoves P σ Φ' Φ a.origin b.origin
+  origins : ∀ G, OriginMoves P σ Φ' Φ (a.origins G) (b.origins G)
 
 /-- A type in a frame is transported to one in another. A row is of the same instance. -/
 inductive BaseMoves (Φ' Φ : Frame) : Base → Base → Prop
@@ -973,6 +1199,8 @@ inductive BaseMoves (Φ' Φ : Frame) : Base → Base → Prop
   | row {d} : Φ'.inst = Φ.inst → BaseMoves Φ' Φ (.row d) (.row d)
   | index {ds ds' parts n} : ds ⊆ ds' →
       BaseMoves Φ' Φ (.index ds parts n) (.index ds' parts n)
+  | intermediate {d O' O} : (∀ G, OriginMoves P σ Φ' Φ (O' G) (O G)) →
+      BaseMoves Φ' Φ (.intermediate d O') (.intermediate d O)
 
 /-- `T' @ Φ' ⊑ T @ Φ`. -/
 inductive Moves (Φ' Φ : Frame) : Ty → Ty → Prop
@@ -989,11 +1217,24 @@ inductive ItemTyped : Frame → Value → Base → Prop
   | text {Φ s} : ItemTyped Φ (.text s) (.scalar .text)
   | date {Φ d} : ItemTyped Φ (.date d) .date
   | time {Φ t} : ItemTyped Φ (.time t) (.scalar .time)
-  /-- The owner is none, or a well typed instance of an owner of the family that declares every
-  dynamic unit of the type; and that of the origin. -/
-  | measure {Φ q m w} : (∀ i, w = some i → InstanceTyped i) →
-      (∀ i, w = some i → Declares P m.family m.units i.definition) → OwnedBy P σ Φ m.origin w →
-      ItemTyped Φ (.measure q m.family w) (.measure m)
+  /-- A measure of a family. Its owners are of families that the family reaches, ascending. Each is
+  a thunk of an instance of one of some definitions `ds`, which are owners that declare the dynamic
+  units of the family in the type, and are among those of its origin where that is a path. Every
+  family is owned as its origin says. -/
+  | measure {Φ q m W} (ds : Nat → Finset Nat) : (W.map (·.1)).Pairwise (· < ·) →
+      (∀ x ∈ W, x.1 ∈ P.reach m.family) →
+      (∀ x ∈ W, ThunkTyped Φ x.2 (.item (.inst (ds x.1)))) →
+      (∀ x ∈ W, ∀ f ∈ ds x.1, Declares P x.1 (P.dyn m.family m.units x.1) f) →
+      (∀ x ∈ W, ∀ π among, m.origins x.1 = .one π among → ds x.1 ⊆ among) →
+      (∀ G, OwnedBy P σ Φ (m.origins G) (ownerOf W G)) →
+      ItemTyped Φ (.measure q (.family m.family) W) (.measure m)
+  /-- A measure of a dimension, in the same way, with owners of any dynamic families. -/
+  | intermediate {Φ q d O W} (ds : Nat → Finset Nat) : (W.map (·.1)).Pairwise (· < ·) →
+      (∀ x ∈ W, ThunkTyped Φ x.2 (.item (.inst (ds x.1)))) →
+      (∀ x ∈ W, ∀ f ∈ ds x.1, IsOwner P x.1 f) →
+      (∀ x ∈ W, ∀ π among, O x.1 = .one π among → ds x.1 ⊆ among) →
+      (∀ G, OwnedBy P σ Φ (O G) (ownerOf W G)) →
+      ItemTyped Φ (.measure q (.dimension d) W) (.intermediate d O)
   | range {Φ a b R} : ItemTyped Φ a (EndType.base R) → ItemTyped Φ b (EndType.base R) →
       ItemTyped Φ (.range a b) (.range R)
   | instance {Φ i ds} : InstanceTyped i → i.definition ∈ ds → ItemTyped Φ (.instance i) (.inst ds)
@@ -1030,18 +1271,21 @@ inductive InstanceTyped : Instance → Prop
       D.parameters[x]? = some p → i.argument x = none → RowsOf (S.parameter i.definition x) d →
       InstanceTyped (.row i p.label j d)
 
-/-- The frame is well typed for the scope: its instance is, and its variables are bound to thunks of
-their types. The implicit parameters are bound by applications and definitions, which are typed. -/
+/-- The frame is well typed for the scope: its instance is, its variables are bound to thunks of
+their types, and these types are well formed in the scope, so that their paths are of variables that
+the scope has. The implicit parameters are bound by applications and definitions, which are typed. -/
 inductive FrameTyped : Frame → Scope → Prop
   | root : FrameTyped .root .root
   | mk {i ρ Γ} : InstanceTyped i → Γ.definition = some i.definition →
       ρ.length = Γ.binders.length →
       (∀ (k : Nat) ℓ T, ρ[k]? = some ℓ → Γ.binders[k]? = some T → ThunkTyped (.mk i ρ) ℓ T) →
+      (∀ (k : Nat) T, Γ.binders[k]? = some T → WellFormed P S Γ T) →
       FrameTyped (.mk i ρ) Γ
   | provider {i ρ Γ} : InstanceTyped i → Γ.definition = some i.definition →
       ρ.length = Γ.binders.length →
       (∀ (k : Nat) ℓ T, ρ[k]? = some ℓ → Γ.binders[k]? = some T →
         ThunkTyped (.provider i ρ) ℓ T) →
+      (∀ (k : Nat) T, Γ.binders[k]? = some T → WellFormed P S Γ T) →
       FrameTyped (.provider i ρ) Γ
 
 end
@@ -1086,8 +1330,8 @@ def BindingsTyped : Prop := ProgramTyped P S → ∀ Φ Γ g, FrameTyped P S σ 
 def ReachedTyped : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ s, Reached P σ s →
   SiteTyped P S σ s
 
-/-- In a frame, a value is had with a type: by a typed term, by a parameter of a well typed instance,
-or by its request value. -/
+/-- In a frame, a value is had with a type: by a typed term, by a parameter of a well typed
+instance, or by its request value. -/
 inductive Has : Frame → Value → Ty → Prop
   | term {Φ Γ t T v} : TermTyped P S σ Φ Γ t T → Evaluates P σ Φ t (.value v) → Has Φ v T
   | parameter {i x s v} : s = .parameter i x ∨ s = .given i x → SiteTyped P S σ s →
@@ -1125,7 +1369,7 @@ inductive Value.Within : Value → Prop
   | text {s} : IsText s → Value.Within (.text s)
   | date {d : Date} : d.Valid → Value.Within (.date d)
   | time {t : Time} : t.Valid → Value.Within (.time t)
-  | measure {q F w} : Fits q → Value.Within (.measure q F w)
+  | measure {q X W} : Fits q → Value.Within (.measure q X W)
   | range {a b o} : Value.Within a → Value.Within b → order a b = some o → o ≠ .gt →
       Value.Within (.range a b)
   | instance {i} : Value.Within (.instance i)
@@ -1133,8 +1377,8 @@ inductive Value.Within : Value → Prop
       Value.Within (.index es)
   | list {ls} : Value.Within (.list ls)
 
-/-- Every value of a site that an evaluation reaches, and every value of an element of a list, is within
-the limits. -/
+/-- Every value of a site that an evaluation reaches, and every value of an element of a list, is
+within the limits. -/
 def ValuesWithin : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ s v u, Reached P σ s →
   Derives P σ s (.value v) → Yields P σ v u → u.Within
 
@@ -1148,64 +1392,248 @@ def KeysKept : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ s v es, 
 
 /-! ## 8. Units and owners (theorem 1, its corollaries, and theorem 6) -/
 
-/-- The value is a measure of a family with an owner, or a range with an end that is one. -/
-inductive HasMeasure : Value → Nat → Option Instance → Prop
-  | measure {q F w} : HasMeasure (.measure q F w) F w
-  | lower {a b F w} : HasMeasure a F w → HasMeasure (.range a b) F w
-  | upper {a b F w} : HasMeasure b F w → HasMeasure (.range a b) F w
+/-- The value is a measure of a family or a dimension with owners, or a range with an end that is
+one. -/
+inductive HasMeasure : Value → MeasureOf → List (Nat × Thunk) → Prop
+  | measure {q X W} : HasMeasure (.measure q X W) X W
+  | lower {a b X W} : HasMeasure a X W → HasMeasure (.range a b) X W
+  | upper {a b X W} : HasMeasure b X W → HasMeasure (.range a b) X W
 
-/-- A measure of a type, under lists and ranges too, is of its family. Of origin none it has no
-owner, and of a path it is owned by the instance that the path evaluates to, in the frame of the
-list for an element. An owner is a well typed instance, of an owner of the family that declares every
-dynamic unit of the type. -/
-def OwnersKnown : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ Φ v u T m F w,
-  Has P S σ Φ v T → T.base.measured = some m → Yields P σ v u → HasMeasure u F w →
-  F = m.family ∧ OwnedBy P σ Φ m.origin w ∧
-    ∀ i, w = some i → InstanceTyped P S σ i ∧ Declares P m.family m.units i.definition
+/-- What the measures of a type are of: the family of a measure, and of the ends of its ranges, or
+the dimension of an intermediate. -/
+def Base.measureOf : Base → Option MeasureOf
+  | .measure m => some (.family m.family)
+  | .range (.measure m) => some (.family m.family)
+  | .intermediate d _ => some (.dimension d)
+  | _ => none
 
-/-- The measures that a `keep` reads have the family of its result, and its owner or none. -/
-def KeepsOwner : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ Φ Γ op es j T q F w e q' F' w',
-  TermTyped P S σ Φ Γ (.keep op es j) T →
-  Evaluates P σ Φ (.keep op es j) (.value (.measure q F w)) → e ∈ es →
-  Evaluates P σ Φ e (.value (.measure q' F' w')) → F' = F ∧ (w' = w ∨ w' = none)
+/-- A measure that a value of a type has, under lists and ranges too, is of the family of the type,
+or for an intermediate of its dimension. -/
+def MeasuresOfType : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ Φ v u T X W,
+  Has P S σ Φ v T → Yields P σ v u → HasMeasure u X W → T.base.measureOf = some X
 
-/-- The terms that take measures of one family. -/
+/-- The owner for a family among owners is an instance. -/
+def OwnerIs (W : List (Nat × Thunk)) (G : Nat) (i : Instance) : Prop :=
+  ∃ ℓ, ownerOf W G = some ℓ ∧ Forces P σ ℓ (.value (.instance i))
+
+/-- A measure of a type, under lists and ranges too, is of its family, and has owners only for
+families that this family reaches. For every family: of origin none it has no owner, and of a path
+its owner has the outcomes that the path has, in the frame of the list for an element. An owner that
+has a value is a well typed instance, of an owner of the family that declares every dynamic unit of
+the type, and of a definition of the origin where that is a path. -/
+def OwnersKnown : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ Φ v u T m X W,
+  Has P S σ Φ v T → T.base.measured = some m → Yields P σ v u → HasMeasure u X W →
+  X = .family m.family ∧ ∀ G, OwnedBy P σ Φ (m.origins G) (ownerOf W G) ∧
+    ∀ ℓ, ownerOf W G = some ℓ → G ∈ P.reach m.family ∧ ∀ w, Forces P σ ℓ (.value w) →
+      ∃ i, w = .instance i ∧ InstanceTyped P S σ i ∧
+        Declares P G (P.dyn m.family m.units G) i.definition ∧
+        ∀ π ds, m.origins G = .one π ds → i.definition ∈ ds
+
+/-- The same for an intermediate: for every family, it is owned as its origin says, and an owner
+that has a value is a well typed instance of an owner of the family. -/
+def IntermediateOwnersKnown : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ Φ q X W d O,
+  Has P S σ Φ (.measure q X W) (.item (.intermediate d O)) → ∀ G,
+  OwnedBy P σ Φ (O G) (ownerOf W G) ∧
+    ∀ ℓ, ownerOf W G = some ℓ → ∀ w, Forces P σ ℓ (.value w) →
+      ∃ i, w = .instance i ∧ InstanceTyped P S σ i ∧ IsOwner P G i.definition ∧
+        ∀ π ds, O G = .one π ds → i.definition ∈ ds
+
+/-- Every owner of a value that a primitive gives is that of the operand that the descriptor names
+for the family, whose outcomes the owner of every operand value for that family has; or it is one
+that the descriptor names a term for, and then no operand value has an owner for that family. -/
+def KeepsOwner : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ Φ Γ op es X η T q Y W G ℓ,
+  TermTyped P S σ Φ Γ (.measured op es X η) T →
+  Evaluates P σ Φ (.measured op es X η) (.value (.measure q Y W)) → ownerOf W G = some ℓ →
+  (∃ j e q' Y' W', (G, Taken.operand j) ∈ η ∧ es[j]? = some e ∧
+      Evaluates P σ Φ e (.value (.measure q' Y' W')) ∧ ownerOf W' G = some ℓ ∧
+      ∀ e' ∈ es, ∀ q'' Y'' W'' ℓ', Evaluates P σ Φ e' (.value (.measure q'' Y'' W'')) →
+        ownerOf W'' G = some ℓ' → ∀ o, Forces P σ ℓ' o ↔ Forces P σ ℓ o) ∨
+  (∃ ω, (G, Taken.named ω) ∈ η ∧ ℓ = .term Φ ω ∧
+      ∀ e' ∈ es, ∀ q'' Y'' W'', Evaluates P σ Φ e' (.value (.measure q'' Y'' W'')) →
+        ownerOf W'' G = none)
+
+/-- The terms that take measures of one family, or intermediates of one dimension. -/
 def TakesOneFamily : Term → Prop
   | .primitive op _ => Comparison op ∨
       op ∈ [Operator.add, .subtract, .round, .floor, .ceiling, .range, .member]
-  | .keep op _ _ | .fresh op _ _ _ =>
-      op ∈ [Operator.add, .subtract, .round, .floor, .ceiling, .absolute]
+  | .measured op _ _ _ => op ∈ [Operator.add, .subtract, .round, .floor, .ceiling, .absolute]
   | .magnitude _ _ _ | .total _ _ _ _ => True
   | .each (.sort _) _ _ | .each (.sum _) _ _ => True
   | _ => False
 
-/-- The measures that such a term reads are of one family; those of a magnitude and of a sum are of
-the family that it names. -/
+/-- The measures that such a term reads are of one family, or are intermediates of one dimension.
+Those of a magnitude are of the family of its unit, or of the dimension of that family, those of a
+sum are of the family that it names, and those of a primitive with a result that is a measure are of
+what that result is of. -/
 def OneFamily : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ Φ Γ t T o rs,
   TermTyped P S σ Φ Γ t T → TakesOneFamily t → Reads P σ (.term Φ t) o rs →
-  ∃ F, (∀ e G u, t = .magnitude e G u → F = G) ∧ (∀ G ω e b, t = .total G ω e b → F = G) ∧
-    ∀ r ∈ rs, ∀ v G w, r.outcome = .value v → HasMeasure v G w → G = F
+  ∃ X : MeasureOf,
+    (∀ e G u, t = .magnitude e G u → X = .family G ∨ X = .dimension (dimension P S G)) ∧
+    (∀ G η e b, t = .total G η e b → X = .family G) ∧
+    (∀ op es Y η, t = .measured op es Y η → X = Y) ∧
+    ∀ r ∈ rs, ∀ v Y W, r.outcome = .value v → HasMeasure v Y W → Y = X
 
 /-- The ends of a range are of one family, also of one in a list. -/
-def RangeFamily : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ Φ v T a b F G w w',
-  Has P S σ Φ v T → Yields P σ v (.range a b) → HasMeasure a F w → HasMeasure b G w' → F = G
+def RangeFamily : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ Φ v T a b X Y W W',
+  Has P S σ Φ v T → Yields P σ v (.range a b) → HasMeasure a X W → HasMeasure b Y W' → X = Y
 
-/-- The unit is literal, or there is an owner, whose definition declares the unit, and the scale is
-the term that the definition gives it, in the instance frame of the owner (7.11). -/
-def HasScale (F u : Nat) (w : Option Instance) : Prop :=
-  IsLiteralUnit P F u ∨ ∃ i ds e, w = some i ∧ P.unit F u = some (.dynamic ds) ∧
-    (i.definition, e) ∈ ds ∧ P.scaleTerms F [u] i = [(i.frame, e)]
+/-- A measure read for the `j`-th part of a key, also as an end of a range, is of the family that
+the key gives that part. -/
+def FamilyAt (parts : List KeyPart) (j : Nat) (v : Value) : Prop :=
+  ∀ X W, HasMeasure v X W → ∃ part F, parts[j]? = some part ∧ part.kind = .family F ∧ X = .family F
 
-/-- Every scale that is demanded is there: for a measure literal, in its owner; for a magnitude, in
-the value's own owner, which is of the family of the unit; and for a request value, in the owner of
-the parameter. -/
-def ScalesFound : Prop := ProgramTyped P S → RequestTyped P S σ →
-  (∀ Φ Γ n F u ω w T, TermTyped P S σ Φ Γ (.quantity n F u ω) T → Owns P σ Φ ω (.of w) →
-    HasScale P F u w) ∧
-  (∀ Φ Γ e F u q F' w T, TermTyped P S σ Φ Γ (.magnitude e F u) T →
-    Evaluates P σ Φ e (.value (.measure q F' w)) → F' = F ∧ HasScale P F u w) ∧
-  (∀ i D x p g F ω w, InstanceTyped P S σ i → P.definitionOf i = some D →
+/-- `entry` reads every measure of its key in the family that its type gives the part. -/
+def EntryFamily : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ Φ Γ e es ds parts n o rs,
+  TermTyped P S σ Φ Γ (.primitive .entry (e :: es)) (.item (.index ds parts n)) →
+  Reads P σ (.term Φ (.primitive .entry (e :: es))) o rs →
+  ∀ (j : Nat) a v, es[j]? = some a → ⟨.term Φ a, .value v⟩ ∈ rs → FamilyAt parts j v
+
+/-- `lookup` reads every measure of its key in the family that the type of the index gives the
+part. -/
+def LookupFamily : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ Φ Γ e es T o rs,
+  TermTyped P S σ Φ Γ (.primitive .lookup (e :: es)) T →
+  Reads P σ (.term Φ (.primitive .lookup (e :: es))) o rs →
+  ∃ ds parts n, HasType P S Γ e (.item (.index ds parts n)) ∧
+    ∀ (j : Nat) a v, es[j]? = some a → ⟨.term Φ a, .value v⟩ ∈ rs → FamilyAt parts j v
+
+/-- What a measure is of has this dimension. -/
+noncomputable def MeasureOf.dim : MeasureOf → Dimension
+  | .family F => Meaning.dimension P S F
+  | .dimension d => d
+
+/-- The dimension and the base magnitude of a number, a ratio or a measure. -/
+inductive Amounts : Value → Dimension → ℚ → Prop
+  | number {q} : Amounts (.number q) 0 q
+  | ratio {q} : Amounts (.ratio q) 0 q
+  | measure {q X W} : Amounts (.measure q X W) (X.dim P S) q
+
+/-- The dimension and the exact base magnitude of a product, a quotient or a power, from those of
+its operands. -/
+inductive Computed : Operator → List (Dimension × ℚ) → Dimension → ℚ → Prop
+  | product {a x b y} : Computed .multiply [(a, x), (b, y)] (a + b) (x * y)
+  | quotient {a x b y} : y ≠ 0 → Computed .divide [(a, x), (b, y)] (a - b) (x / y)
+  | power {a x} {n : Int} : Computed .power [(a, x), (0, (n : ℚ))] (n • a) (x ^ n)
+
+/-- The term is the primitive on these operands, with a plain result or a measure. -/
+def IsPrimitive (t : Term) (op : Operator) (es : List Term) : Prop :=
+  t = .primitive op es ∨ ∃ X η, t = .measured op es X η
+
+/-- A product, quotient or power with a measure operand has the computed dimension and the exact
+base magnitude: it is a number when that dimension is empty, and otherwise a measure of it, or of a
+family of it. -/
+def ProductsExact : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ Φ Γ t T op es vs v,
+  TermTyped P S σ Φ Γ t T → IsPrimitive t op es → Scaling op →
+  List.Forall₂ (fun e w => Evaluates P σ Φ e (.value w)) es vs →
+  (∃ q X W, Value.measure q X W ∈ vs) → Evaluates P σ Φ t (.value v) →
+  ∃ amounts d q, List.Forall₂ (fun w a => Amounts P S w a.1 a.2) vs amounts ∧
+    Computed op amounts d q ∧ (d = 0 → v = .number q) ∧
+    (d ≠ 0 → ∃ X W, v = .measure q X W ∧ X.dim P S = d)
+
+/-- The scale of a unit for owners (3.3, 7.11): the coefficient of its expansion, times the powers
+of values of the scale terms of its dynamic units, each greater than zero, and each of the term that
+the definition of the owner of its family gives it, in the instance frame of that owner. -/
+def IsScale (F u : Nat) (W : List (Nat × Thunk)) (s : ℚ) : Prop :=
+  P.unit F u ≠ none ∧ ∃ values : List ℚ,
+    List.Forall₂ (fun x t => 0 < t ∧ ∃ i Φ e, OwnerIs P σ W x.1.1 i ∧
+      P.scaleTerm x.1 i = some (Φ, e) ∧ Evaluates P σ Φ e (.value (.number t)))
+      (P.expansion F u).factors values ∧
+    s = (P.expansion F u).coefficient *
+      (List.zipWith (fun x t => t ^ x.2) (P.expansion F u).factors values).prod
+
+/-- Every scale that makes a value is one: that of a measure literal, for the owners that it names;
+that of a magnitude, for the owners of the value; and those of a request value, for the owners of
+its parameter. -/
+def ScalesExact : Prop := ProgramTyped P S → RequestTyped P S σ →
+  (∀ Φ Γ n F u ω T v, TermTyped P S σ Φ Γ (.quantity n F u ω) T →
+    Evaluates P σ Φ (.quantity n F u ω) (.value v) →
+    ∃ s, IsScale P σ F u (Φ.named ω) s ∧ v = .measure (n * s) (.family F) (Φ.named ω)) ∧
+  (∀ Φ Γ e F u T q X W v, TermTyped P S σ Φ Γ (.magnitude e F u) T →
+    Evaluates P σ Φ e (.value (.measure q X W)) →
+    Evaluates P σ Φ (.magnitude e F u) (.value v) →
+    ∃ s, IsScale P σ F u W s ∧ v = .number (q / s)) ∧
+  (∀ i D x p g F ω v, InstanceTyped P S σ i → P.definitionOf i = some D →
     D.parameters[x]? = some p → i.argument x = none → σ (keyOf i p) = some g →
-    p.measure = some (F, ω) → Owns P σ i.frame ω (.of w) → ∀ u ∈ g.units, HasScale P F u w)
+    p.measure = some (F, ω) → Derives P σ (.given i x) (.value v) →
+    ∃ s : Nat → ℚ, (∀ u ∈ g.units, IsScale P σ F u (i.frame.named ω) (s u)) ∧
+      givenOut σ.instant.offset F (i.frame.named ω) (fun u => .ok (s u)) g = some (.value v))
+
+/-- A site that sizing units of a family for owners reads: the term of the owner of a sizing family,
+or the scale term of a dynamic unit of an expansion, in the instance frame of the owner of its
+family. -/
+def SizingRead (F : Nat) (units : List Nat) (W : List (Nat × Thunk)) (s : Site) : Prop :=
+  (∃ u ∈ units, ∃ G ∈ P.sizes F u, ∃ Φ t, ownerOf W G = some (.term Φ t) ∧ s = .term Φ t) ∨
+  (∃ u ∈ units, ∃ x ∈ (P.expansion F u).factors, ∃ i Φ t, OwnerIs P σ W x.1.1 i ∧
+    P.scaleTerm x.1 i = some (Φ, t) ∧ s = .term Φ t)
+
+/-- Sizing reads nothing else: a measure literal only that, a magnitude that and its operand, and a
+request value only that. -/
+def ScalesRead : Prop :=
+  (∀ Φ n F u ω o rs, Reads P σ (.term Φ (.quantity n F u ω)) o rs →
+    ∀ r ∈ rs, SizingRead P σ F [u] (Φ.named ω) r.site) ∧
+  (∀ Φ e F u o rs, Reads P σ (.term Φ (.magnitude e F u)) o rs →
+    ∀ r ∈ rs, r.site = .term Φ e ∨ ∃ q X W, Evaluates P σ Φ e (.value (.measure q X W)) ∧
+      SizingRead P σ F [u] W r.site) ∧
+  (∀ i D x p g F ω o rs, P.definitionOf i = some D → D.parameters[x]? = some p →
+    σ (keyOf i p) = some g → p.measure = some (F, ω) → Reads P σ (.given i x) o rs →
+    ∀ r ∈ rs, SizingRead P σ F g.units (i.frame.named ω) r.site)
+
+/-- All declarations of a family that list a unit say one thing of it, and that is its scale. And
+the declarations of a family are connected. -/
+def DeclarationsAgree : Prop := ProgramTyped P S →
+  ∀ (F : Nat) scales, P.families[F]? = some scales →
+  (∀ δ ∈ S.declarations F, ∀ u said, (u, said) ∈ δ →
+    (∃ s, P.unit F u = some s ∧ s.said = said) ∧
+    ∀ δ' ∈ S.declarations F, ∀ said', (u, said') ∈ δ' → said' = said) ∧
+  DeclarationsConnected P S F
+
+/-- A number written in a unit and read back in that unit for the same owners is the same number. -/
+def ReadBack : Prop := ∀ Φ Φ' e n F u ω v w,
+  Evaluates P σ Φ (.quantity n F u ω) (.value v) → Evaluates P σ Φ' e (.value v) →
+  Evaluates P σ Φ' (.magnitude e F u) (.value w) → w = .number n
+
+/-- The unit exists, and every dynamic unit in its expansion finds its scale: its family has an
+owner, and where that has a value it is an instance whose definition declares the unit, and the
+scale is the term that the definition gives it, in the instance frame of the owner (7.11). -/
+def HasScale (F u : Nat) (W : List (Nat × Thunk)) : Prop :=
+  P.unit F u ≠ none ∧ ∀ x ∈ (P.expansion F u).factors, ∃ ℓ, ownerOf W x.1.1 = some ℓ ∧
+    ∀ w, Forces P σ ℓ (.value w) → ∃ i ds e, w = .instance i ∧
+      P.unit x.1.1 x.1.2 = some (.dynamic ds) ∧ (i.definition, e) ∈ ds ∧
+      P.scaleTerm x.1 i = some (i.frame, e)
+
+/-- Every scale that is demanded is there: for a measure literal, in the owners that it names; for a
+magnitude, in the value's own owners, where the value is of the family of the unit or of its
+dimension; and for a request value, in the owners of the parameter. -/
+def ScalesFound : Prop := ProgramTyped P S → RequestTyped P S σ →
+  (∀ Φ Γ n F u ω T, TermTyped P S σ Φ Γ (.quantity n F u ω) T →
+    HasScale P σ F u (Φ.named ω)) ∧
+  (∀ Φ Γ e F u q X W T, TermTyped P S σ Φ Γ (.magnitude e F u) T →
+    Evaluates P σ Φ e (.value (.measure q X W)) →
+    (X = .family F ∨ X = .dimension (dimension P S F)) ∧ HasScale P σ F u W) ∧
+  (∀ i D x p g F ω, InstanceTyped P S σ i → P.definitionOf i = some D →
+    D.parameters[x]? = some p → i.argument x = none → σ (keyOf i p) = some g →
+    p.measure = some (F, ω) → ∀ u ∈ g.units, HasScale P σ F u (i.frame.named ω))
+
+/-- A value reads as a number in a unit: where a magnitude in that unit of a term with this value
+has a value, that value is the number. -/
+def ReadsAs (F u : Nat) (v : Value) (n : ℚ) : Prop := ∀ Φ e w,
+  Evaluates P σ Φ e (.value v) → Evaluates P σ Φ (.magnitude e F u) (.value w) → w = .number n
+
+/-- What a request writes in units reads back from its value: a number in a unit reads as itself,
+and a range of two such numbers is a range with ends that read as them, in either order, since a
+range puts its ends in order. -/
+def ItemReadsBack (F : Nat) : GivenItem → Value → Prop
+  | .magnitude n u, v => ReadsAs P σ F u v n
+  | .range (.magnitude n u) (.magnitude m t), v => ∃ a b, v = .range a b ∧
+      (ReadsAs P σ F u a n ∧ ReadsAs P σ F t b m ∨ ReadsAs P σ F t a m ∧ ReadsAs P σ F u b n)
+  | _, _ => True
+
+/-- A number that a request writes in a unit and that is read back in that unit from the request
+value is the same number: in a value, in the ends of a range, and in the elements of a list. -/
+def ReadBackGiven : Prop := ∀ i D x p g F ω v, P.definitionOf i = some D →
+  D.parameters[x]? = some p → i.argument x = none → σ (keyOf i p) = some g →
+  p.measure = some (F, ω) → Derives P σ (.given i x) (.value v) →
+  (∀ item, g = .item item → ItemReadsBack P σ F item v) ∧
+  ∀ items, g = .list items → ∃ values : List Value,
+    v = .list (values.map .ready) ∧ List.Forall₂ (ItemReadsBack P σ F) items values
 
 end Lemma.Meaning

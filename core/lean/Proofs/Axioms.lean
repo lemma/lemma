@@ -5,6 +5,8 @@ import Proofs.Irrational
 import Proofs.MeaningExplanations
 import Proofs.MeaningKeys
 import Proofs.MeaningOwners
+import Proofs.MeaningReadBack
+import Proofs.MeaningSoundness
 import Proofs.MeaningSources
 import Proofs.MeaningStability
 import Proofs.MeaningTypesSteps
@@ -138,7 +140,17 @@ open Lemma
 #print axioms Meaning.keeps_owner
 #print axioms Meaning.one_family
 #print axioms Meaning.range_family
+#print axioms Meaning.measures_of_type
+#print axioms Meaning.intermediate_owners_known
+#print axioms Meaning.entry_family
+#print axioms Meaning.lookup_family
+#print axioms Meaning.products_exact
 #print axioms Meaning.scales_found
+#print axioms Meaning.scales_exact
+#print axioms Meaning.scales_read
+#print axioms Meaning.declarations_agree
+#print axioms Meaning.read_back
+#print axioms Meaning.read_back_given
 #print axioms Proofs.accepted_means
 #print axioms Proofs.signature_exists
 #print axioms Proofs.names_mean

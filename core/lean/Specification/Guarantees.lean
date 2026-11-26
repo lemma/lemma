@@ -69,8 +69,7 @@ inductive Source : Site → Cause → Prop
       c ∈ p.predicates → i.argument x ≠ none ∨ σ (keyOf i p) = none →
       Source (.parameter i x) (.program c.message)
   | primitive {Φ op es m} : m ∈ causes op → Source (.term Φ (.primitive op es)) m
-  | keep {Φ op es j m} : m ∈ causes op → Source (.term Φ (.keep op es j)) m
-  | fresh {Φ op es F ω m} : m ∈ causes op → Source (.term Φ (.fresh op es F ω)) m
+  | measured {Φ op es X η m} : m ∈ causes op → Source (.term Φ (.measured op es X η)) m
   | quantity {Φ n F u ω m} : m ∈ [Cause.beyondExact, .scaleNotPositive] →
       Source (.term Φ (.quantity n F u ω)) m
   | magnitude {Φ e F u m} : m ∈ [Cause.beyondExact, .scaleNotPositive] →
@@ -83,7 +82,7 @@ inductive Source : Site → Cause → Prop
   | sum {Φ k e b} : Source (.term Φ (.each (.sum k) e b)) .beyondExact
   | product {Φ k e b m} : m ∈ [Cause.beyondExact, .listEmpty] →
       Source (.term Φ (.each (.product k) e b)) m
-  | total {Φ F ω e b} : Source (.term Φ (.total F ω e b)) .beyondExact
+  | total {Φ F η e b} : Source (.term Φ (.total F η e b)) .beyondExact
   | unique {Φ e b} : Source (.term Φ (.each .unique e b)) .noOrdering
   | index {Φ e b m} : m ∈ [Cause.noOrdering, .duplicateKey] →
       Source (.term Φ (.each .index e b)) m

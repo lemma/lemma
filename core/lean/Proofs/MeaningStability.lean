@@ -289,32 +289,7 @@ theorem headed_mono {s : Site} {rest rest' : Value → Outcome → List Read →
     | value ho' => exact le_noValue (o' := o') hn hr.head
     | without _ => exact hr.head
 
-theorem owned_mono {Φ : Frame} {ω : Option Term}
-    {rest rest' : Option Instance → Outcome → List Read → Prop} {o o' : Outcome}
-    {rs rs' : List Read} (h : Owned Φ ω rest o rs) (h' : Owned Φ ω rest' o' rs') (hr : Rel rs rs')
-    (hm : ∀ w o o' rs rs', rest w o rs → rest' w o' rs' → Rel rs rs' → Le o o') : Le o o' := by
-  cases h with
-  | nobody e ho =>
-    cases h' with
-    | nobody _ ho' => exact hm _ _ _ _ _ ho ho' hr
-    | somebody e' _ => rw [e] at e'; cases e'
-  | somebody e ho =>
-    cases h' with
-    | nobody e' _ => rw [e] at e'; cases e'
-    | somebody e' ho' =>
-      rw [e] at e'; cases e'
-      refine headed_mono ho ho' hr ?_
-      rintro v _ _ _ _ ⟨w, rfl, h⟩ ⟨w', e, h'⟩ hr
-      cases e; exact hm _ _ _ _ _ h h' hr
-
 variable {P : Program} {σ σ' : Request}
-
-theorem sized_mono {F : Nat} {us : List Nat} {f : (Nat → ℚ) → Option Outcome} {w : Option Instance}
-    {o o' : Outcome} {rs rs' : List Read} (h : Sized P F us f w o rs)
-    (h' : Sized P F us f w o' rs') (hr : Rel rs rs') : Le o o' := by
-  cases h with
-  | literals e => cases h' with | literals e' => rw [e] at e'; cases e'; exact Le.refl _
-  | scales hs => cases h' with | scales hs' => exact strictly_mono hs hs' hr
 
 theorem chosen_mono {last : Outcome → List Read → Prop} {cs : List (Site × Site)}
     (hm : ∀ o o' rs rs', last o rs → last o' rs' → Rel rs rs' → Le o o') {o : Outcome}
@@ -346,6 +321,77 @@ theorem forced_mono {ℓ : Thunk} {o o' : Outcome} {rs rs' : List Read} (h : For
   cases h with
   | ready => cases h'; exact Le.refl _
   | term => cases h'; exact hr.head
+
+theorem forced_all_runs {ℓs : List Thunk} {os : List Outcome} {rs : List Read}
+    (h : ForcedAll ℓs os rs) :
+    ∀ {os' rs'}, ForcedAll ℓs os' rs' → Rel rs rs' → Runs os os' := by
+  induction h with
+  | done => intro os' rs' h' _; cases h'; exact .nil
+  | stop hf =>
+    intro os' rs' h' hr
+    cases h' with
+    | stop hf' => exact .veto ⟨_, rfl⟩ (forced_mono hf hf' hr)
+    | go hn hf' _ =>
+      have hl := forced_mono hf hf' fun x hx y hy => hr x hx y (List.mem_append_left _ hy)
+      exact absurd (hl.2 ⟨_, rfl⟩) hn
+  | go _ hf _ ih =>
+    intro os' rs' h' hr
+    cases h' with
+    | stop hf' =>
+      exact .veto ⟨_, rfl⟩
+        (forced_mono hf hf' fun x hx y hy => hr x (List.mem_append_left _ hx) y hy)
+    | go _ hf' ha => exact .cons (forced_mono hf hf' hr.parts.1) (ih ha hr.parts.2)
+
+/-- A strict operator that gives nothing of values reads an outcome without a value. -/
+theorem unread_noValue {os : List Outcome} {o : Outcome} (h : Strict (fun _ => none) os o) :
+    ∃ a ∈ os, a.NoValue := by
+  cases h with
+  | stop hm => exact ⟨_, List.mem_of_getLast? hm, fun v e => by cases e⟩
+  | waits _ hw =>
+    obtain ⟨N, m⟩ := hw
+    exact ⟨_, m, fun v e => by cases e⟩
+  | value e => cases e
+
+theorem sized_mono {F : Nat} {W : List (Nat × Thunk)} {us : List Nat}
+    {f : (Nat → Except Cause ℚ) → Option Outcome} {o o' : Outcome} {rs rs' : List Read}
+    (h : Sized P F W us f o rs) (h' : Sized P F W us f o' rs') (hr : Rel rs rs') : Le o o' := by
+  have values : ∀ ws : List Instance,
+      ∀ a ∈ ws.map fun w => Outcome.value (.instance w), ∃ v, a = .value v := by
+    intro ws a m
+    obtain ⟨w, -, rfl⟩ := List.mem_map.mp m
+    exact ⟨_, rfl⟩
+  cases h with
+  | unowned hℓ hf hs =>
+    cases h' with
+    | unowned hℓ' hf' hs' =>
+      cases hℓ.symm.trans hℓ'
+      exact strict_mono (forced_all_runs hf hf' hr) hs hs'
+    | scales hℓ' hf' _ _ =>
+      cases hℓ.symm.trans hℓ'
+      have hl := forced_all_runs hf hf' fun x hx y hy => hr x hx y (List.mem_append_left _ hy)
+      cases hs with
+      | waits _ _ => exact Le.waits
+      | stop hm =>
+        obtain ⟨_, hm'⟩ := hl.hasVeto (List.mem_of_getLast? hm)
+        obtain ⟨_, e⟩ := values _ _ hm'
+        cases e
+      | value e => cases e
+  | scales hℓ hf ht hs =>
+    cases h' with
+    | unowned hℓ' hf' hs' =>
+      cases hℓ.symm.trans hℓ'
+      have hl := forced_all_runs hf hf' fun x hx y hy => hr x (List.mem_append_left _ hx) y hy
+      rw [hl.values (values _)] at hs'
+      obtain ⟨a, m, hn⟩ := unread_noValue hs'
+      obtain ⟨v, rfl⟩ := values _ a m
+      exact (value_absurd hn).elim
+    | scales hℓ' hf' ht' hs' =>
+      cases hℓ.symm.trans hℓ'
+      have hl := forced_all_runs hf hf' hr.parts.1
+      obtain rfl := (List.map_inj_right fun a b hab =>
+        Value.instance.inj (Outcome.value.inj hab)).mp (hl.values (values _))
+      cases ht.symm.trans ht'
+      exact strictly_mono hs hs' hr.parts.2
 
 theorem check_mono {f : Nat → Outcome} {m : Nat} {o o' : Outcome} (h : Le o o') :
     Le (check f m o) (check f m o') := by
@@ -429,7 +475,7 @@ theorem provides_mono (hi : σ'.instant = σ.instant) {i : Instance} {p : Parame
     | measures hg' _ hm' ho' =>
       rw [hk, hg] at hg'; cases hg'; rw [hm] at hm'; cases hm'
       rw [hi] at ho'
-      exact owned_mono ho ho' hr fun _ _ _ _ _ h h' hr => sized_mono h h' hr
+      exact sized_mono ho ho' hr
     | rows _ _ hm' => rw [hm] at hm'; cases hm'
     | invalid hg' => rw [hk, hg] at hg'; cases hg'; exact ht.elim
     | noElements hg' _ => rw [hk, hg] at hg'; cases hg'
@@ -586,26 +632,21 @@ theorem rule_mono (hi : σ'.instant = σ.instant) {s : Site} {o o' : Outcome} {r
       split at he
       · rename_i ℓ hl; rw [hl] at he'; exact forced_mono he he' hr
       · rename_i hl; rw [hl] at he'; rw [he.1, he'.1]; exact Le.refl _
-  | quantity ho =>
-    cases h' with
-    | quantity ho' => exact owned_mono ho ho' hr fun _ _ _ _ _ h h' hr => sized_mono h h' hr
+  | quantity hs => cases h' with | quantity hs' => exact sized_mono hs hs' hr
   | magnitude hh =>
     cases h' with
     | magnitude hh' =>
       refine headed_mono hh hh' hr ?_
-      rintro _ _ _ _ _ ⟨q, F, w, rfl, he⟩ ⟨_, _, _, e, he'⟩ hr
+      rintro _ _ _ _ _ ⟨q, X, W, rfl, he⟩ ⟨_, _, _, e, he'⟩ hr
       cases e; exact sized_mono he he' hr
-  | keep hs => cases h' with | keep hs' => exact strictly_mono hs hs' hr
-  | fresh ho =>
-    cases h' with
-    | fresh ho' => exact owned_mono ho ho' hr fun _ _ _ _ _ h h' hr => strictly_mono h h' hr
+  | measured hs => cases h' with | measured hs' => exact strictly_mono hs hs' hr
   | total hh =>
     cases h' with
     | total hh' =>
       refine headed_mono hh hh' hr ?_
       rintro _ _ _ _ _ ⟨ls, rfl, he⟩ ⟨_, e, he'⟩ hr
       cases e
-      exact owned_mono he he' hr fun _ _ _ _ _ h h' hr => strictly_mono h h' hr
+      exact strictly_mono he he' hr
 
 theorem demanded_trans {s t u : Site} (h : Demanded P σ s t) (h' : Demanded P σ t u) :
     Demanded P σ s u := by

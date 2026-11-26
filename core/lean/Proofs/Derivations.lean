@@ -120,31 +120,64 @@ theorem Forced.determined {ℓ : Thunk} : Determined (Forced ℓ) := by
   | ready => cases h'; exact ⟨rfl, rfl⟩
   | term => cases h'; cases ag.head; exact ⟨rfl, rfl⟩
 
-theorem Owned.determined {Φ : Frame} {ω : Option Term}
-    {rest : Option Instance → Outcome → List Read → Prop} (hd : ∀ w, Determined (rest w)) :
-    Determined (Owned Φ ω rest) := by
-  intro o o' rs rs' h h' ag
-  cases h with
-  | nobody hω hr =>
+theorem ForcedAll.determined {ℓs : List Thunk} {os : List Outcome} {rs : List Read}
+    (h : ForcedAll ℓs os rs) : ∀ {os' : List Outcome} {rs' : List Read}, ForcedAll ℓs os' rs' →
+      Agree rs rs' → os = os' ∧ rs = rs' := by
+  induction h with
+  | done => intro os' rs' h' _; cases h'; exact ⟨rfl, rfl⟩
+  | stop hf =>
+    intro os' rs' h' ag
     cases h' with
-    | nobody _ hr' => exact hd _ hr hr' ag
-    | somebody hω' _ => cases hω.symm.trans hω'
-  | somebody hω hr =>
+    | stop hf' =>
+      obtain ⟨e, rfl⟩ := Forced.determined hf hf' ag
+      cases e
+      exact ⟨rfl, rfl⟩
+    | go hn hf' _ =>
+      obtain ⟨e, -⟩ :=
+        Forced.determined hf hf' fun x hx y hy => ag x hx y (List.mem_append_left _ hy)
+      exact absurd ⟨_, e.symm⟩ hn
+  | go hn hf _ ih =>
+    intro os' rs' h' ag
     cases h' with
-    | nobody hω' _ => cases hω.symm.trans hω'
-    | somebody hω' hr' =>
-      cases hω.symm.trans hω'
-      refine Headed.determined (fun v => ?_) hr hr' ag
-      rintro o o' rs rs' ⟨w, rfl, h⟩ ⟨w', hw, h'⟩ ag
-      cases hw
-      exact hd _ h h' ag
+    | stop hf' =>
+      obtain ⟨e, -⟩ :=
+        Forced.determined hf hf' fun x hx y hy => ag x (List.mem_append_left _ hx) y hy
+      exact absurd ⟨_, e⟩ hn
+    | go _ hf' ha =>
+      obtain ⟨rfl, rfl⟩ := Forced.determined hf hf' ag.parts.1
+      obtain ⟨rfl, rfl⟩ := ih ha ag.parts.2
+      exact ⟨rfl, rfl⟩
 
-theorem Sized.determined {F : Nat} {us : List Nat} {f : (Nat → ℚ) → Option Outcome}
-    (w : Option Instance) : Determined (Sized P F us f w) := by
+theorem Sized.determined {F : Nat} {W : List (Nat × Thunk)} {us : List Nat}
+    {f : (Nat → Except Cause ℚ) → Option Outcome} : Determined (Sized P F W us f) := by
   intro o o' rs rs' h h' ag
   cases h with
-  | literals hf => cases h' with | literals hf' => cases hf.symm.trans hf'; exact ⟨rfl, rfl⟩
-  | scales hs => cases h' with | scales hs' => exact Strictly.determined hs hs' ag
+  | unowned hℓ hf hs =>
+    cases h' with
+    | unowned hℓ' hf' hs' =>
+      cases hℓ.symm.trans hℓ'
+      obtain ⟨rfl, rfl⟩ := hf.determined hf' ag
+      exact ⟨hs.unique hs', rfl⟩
+    | scales hℓ' hf' _ _ =>
+      cases hℓ.symm.trans hℓ'
+      obtain ⟨rfl, -⟩ :=
+        hf.determined hf' fun x hx y hy => ag x hx y (List.mem_append_left _ hy)
+      exact (no_values_unread hs).elim
+  | scales hℓ hf ht hs =>
+    cases h' with
+    | unowned hℓ' hf' hs' =>
+      cases hℓ.symm.trans hℓ'
+      obtain ⟨rfl, -⟩ :=
+        hf.determined hf' fun x hx y hy => ag x (List.mem_append_left _ hx) y hy
+      exact (no_values_unread hs').elim
+    | scales hℓ' hf' ht' hs' =>
+      cases hℓ.symm.trans hℓ'
+      obtain ⟨e, rfl⟩ := hf.determined hf' ag.parts.1
+      obtain rfl := (List.map_inj_right fun a b hab =>
+        Value.instance.inj (Outcome.value.inj hab)).mp e
+      cases ht.symm.trans ht'
+      obtain ⟨rfl, rfl⟩ := Strictly.determined hs hs' ag.parts.2
+      exact ⟨rfl, rfl⟩
 
 theorem Gives'.determined {i : Instance} {x : Nat} {p : Parameter} {f f' : Nat → Outcome}
     {o o' : Outcome} {rs rs' : List Read} (h : Gives' σ i x p f o rs) (h' : Gives' σ i x p f' o' rs')
@@ -195,7 +228,7 @@ theorem Provides.determined {i : Instance} {p : Parameter} : Determined (Provide
     | measures hg' _ hm' hr' =>
       cases hg.symm.trans hg'
       cases hm.symm.trans hm'
-      exact Owned.determined (fun w => by exact Sized.determined w) hr hr' ag
+      exact Sized.determined hr hr' ag
     | rows _ _ hm' => cases hm.symm.trans hm'
     | invalid hg' => cases hg.symm.trans hg'; cases hi
     | noElements hg' => cases hg.symm.trans hg'
@@ -394,27 +427,22 @@ theorem Rule.determined {s : Site} : Determined (Rule P σ s) := by
       · rename_i e
         simp only [e] at h'
         exact ⟨h.1.trans h'.1.symm, h.2.trans h'.2.symm⟩
-  | quantity ho =>
-    cases h' with
-    | quantity ho' => exact Owned.determined (fun w => by exact Sized.determined w) ho ho' ag
+  | quantity hs => cases h' with | quantity hs' => exact Sized.determined hs hs' ag
   | magnitude hh =>
     cases h' with
     | magnitude hh' =>
       refine Headed.determined (fun v => ?_) hh hh' ag
-      rintro o o' rs rs' ⟨q, F', w, rfl, h⟩ ⟨q', F'', w', e, h'⟩ ag
+      rintro o o' rs rs' ⟨q, X, W, rfl, h⟩ ⟨q', X', W', e, h'⟩ ag
       cases e
-      exact Sized.determined _ h h' ag
-  | keep hs => cases h' with | keep hs' => exact Strictly.determined hs hs' ag
-  | fresh ho =>
-    cases h' with
-    | fresh ho' => exact Owned.determined (fun w => by exact Strictly.determined) ho ho' ag
+      exact Sized.determined h h' ag
+  | measured hs => cases h' with | measured hs' => exact Strictly.determined hs hs' ag
   | total hh =>
     cases h' with
     | total hh' =>
       refine Headed.determined (fun v => ?_) hh hh' ag
       rintro o o' rs rs' ⟨ls, rfl, h⟩ ⟨ls', e, h'⟩ ag
       cases e
-      exact Owned.determined (fun w => by exact Strictly.determined) h h' ag
+      exact Strictly.determined h h' ag
 
 /-- A site has at most one outcome. -/
 theorem Derives.unique {s : Site} {o o' : Outcome} (h : Derives P σ s o) (h' : Derives P σ s o') :
@@ -600,28 +628,27 @@ theorem Headed.cases {s : Site} {rest : Value → Outcome → List Read → Prop
   | value hr => exact .inl ⟨_, _, hm.head, hr, hm.tail⟩
   | without hn => exact .inr ⟨hm.head, hn⟩
 
-theorem Owned.cases {Φ : Frame} {ω : Option Term} {rest : Option Instance → Outcome → List Read → Prop}
-    {o : Outcome} {rs : List Read} (h : Owned Φ ω rest o rs) (hm : AllMeet P σ rs) :
-    (∃ w rs', Owns P σ Φ ω (.of w) ∧ rest w o rs' ∧ AllMeet P σ rs') ∨
-      Owns P σ Φ ω (.without o) := by
-  cases h with
-  | nobody hω hr =>
-    subst hω
-    exact .inl ⟨_, _, .nobody, hr, hm⟩
-  | somebody hω hh =>
-    subst hω
-    rcases hh.cases hm with ⟨v, rs', h, ⟨w, rfl, hr⟩, hm⟩ | ⟨h, hn⟩
-    · exact .inl ⟨_, _, .somebody h, hr, hm⟩
-    · exact .inr (.unknown h hn)
+theorem ForcedAll.forcings {ℓs : List Thunk} {os : List Outcome} {rs : List Read}
+    (h : ForcedAll ℓs os rs) (hm : AllMeet P σ rs) : Forcings P σ ℓs os := by
+  induction h with
+  | done => exact .done
+  | stop hf => exact .stops (hf.forces hm)
+  | @go ℓ ℓs o os rs rs' hn hf _ ih =>
+    have hf := hf.forces hm.left
+    have ih := ih hm.right
+    cases o with
+    | value v => exact .goes hf ih
+    | veto m => exact absurd ⟨m, rfl⟩ hn
+    | waits N => exact .waits hf ih
 
-theorem Sized.scaled {F : Nat} {us : List Nat} {f : (Nat → ℚ) → Option Outcome} {w : Option Instance}
-    {o : Outcome} {rs : List Read} (h : Sized P F us f w o rs) (hm : AllMeet P σ rs) :
-    Scaled P σ F w us f o := by
+theorem Sized.scaled {F : Nat} {W : List (Nat × Thunk)} {us : List Nat}
+    {f : (Nat → Except Cause ℚ) → Option Outcome} {o : Outcome} {rs : List Read}
+    (h : Sized P F W us f o rs) (hm : AllMeet P σ rs) : Scaled P σ F W us f o := by
   cases h with
-  | literals h => exact .literals h
-  | scales h =>
-    obtain ⟨os, hw, hs⟩ := h.walks rfl hm
-    exact .scales hw hs
+  | unowned hℓ hf hs => exact .unowned hℓ (hf.forcings hm) hs
+  | @scales _ _ ts _ _ _ hℓ hf ht hs =>
+    obtain ⟨os, hw, hs⟩ := hs.walks (es := ts) rfl hm.right
+    exact .scales hℓ (hf.forcings hm.left) ht hw hs
 
 theorem Gives'.gives {i : Instance} {D : Definition} {x : Nat} {p : Parameter} {f : Nat → Outcome}
     {o : Outcome} {rs : List Read} (h : Gives' σ i x p f o rs) (hD : P.definitionOf i = some D)
@@ -641,10 +668,7 @@ theorem Provides.gives {i : Instance} {x : Nat} {p : Parameter} {o : Outcome} {r
   cases h with
   | plain hg hp hu ho => exact ⟨fun _ _ => .request ha hg hp hu ho, fun e => by cases hg.symm.trans e⟩
   | measures hg hi hp hr =>
-    refine ⟨fun _ _ => ?_, fun e => by cases hg.symm.trans e⟩
-    rcases hr.cases hm with ⟨w, rs', h, hs, hm⟩ | h
-    · exact .measures ha hg hi hp h (hs.scaled hm)
-    · exact .noMeasures ha hg hi hp h
+    exact ⟨fun _ _ => .measures ha hg hi hp (hr.scaled hm), fun e => by cases hg.symm.trans e⟩
   | rows hg hd hp => exact ⟨fun _ _ => .rows ha hg hd hp, fun e => by cases hg.symm.trans e⟩
   | invalid hg => exact ⟨fun _ _ => .invalid ha hg, fun e => by cases hg.symm.trans e⟩
   | noElements hg hl =>
@@ -761,28 +785,18 @@ theorem Rule.meets {s : Site} {o : Outcome} {rs : List Read} (h : Rule P σ s o 
         rw [hr.1]
         exact Evaluates.empty h
     · exact Evaluates.noEnd h hn
-  | quantity ho =>
-    rcases ho.cases hm with ⟨w, rs', h, hs, hm⟩ | h
-    · exact Evaluates.quantity h (hs.scaled hm)
-    · exact Evaluates.noQuantity h
+  | quantity hs => exact Evaluates.quantity (hs.scaled hm)
   | magnitude hh =>
-    rcases hh.cases hm with ⟨v, rs', h, ⟨q, F', w, rfl, hs⟩, hm⟩ | ⟨h, hn⟩
+    rcases hh.cases hm with ⟨v, rs', h, ⟨q, X, W, rfl, hs⟩, hm⟩ | ⟨h, hn⟩
     · exact Evaluates.magnitude h (hs.scaled hm)
     · exact Evaluates.noMagnitude h hn
-  | @keep Φ op es _ _ _ hs =>
+  | @measured Φ op es _ _ _ _ hs =>
     obtain ⟨os, hw, hs⟩ := hs.walks (es := es.map fun e => (Φ, e)) (by simp) hm
-    exact Evaluates.keep hw hs
-  | @fresh Φ op es _ _ _ _ ho =>
-    rcases ho.cases hm with ⟨w, rs', h, hs, hm⟩ | h
-    · obtain ⟨os, hw, hs⟩ := hs.walks (es := es.map fun e => (Φ, e)) (by simp) hm
-      exact Evaluates.fresh h hw hs
-    · exact Evaluates.noFresh h
-  | @total Φ F ω t b _ _ hh =>
-    rcases hh.cases hm with ⟨v, rs', h, ⟨ls, rfl, ho⟩, hm⟩ | ⟨h, hn⟩
-    · rcases ho.cases hm with ⟨w, rs'', hw, hs, hm⟩ | hw
-      · obtain ⟨os, hk, hs⟩ := hs.walks (es := ls.map fun ℓ => (Φ.extend ℓ, b)) (by simp) hm
-        exact Evaluates.total h hw hk hs
-      · exact Evaluates.noTotal h hw
+    exact Evaluates.measured hw hs
+  | @total Φ F η t b _ _ hh =>
+    rcases hh.cases hm with ⟨v, rs', h, ⟨ls, rfl, hs⟩, hm⟩ | ⟨h, hn⟩
+    · obtain ⟨os, hk, hs⟩ := hs.walks (es := ls.map fun ℓ => (Φ.extend ℓ, b)) (by simp) hm
+      exact Evaluates.total h hk hs
     · exact Evaluates.noAddends h hn
 
 theorem Derives.meets {s : Site} {o : Outcome} (h : Derives P σ s o) : Meets P σ s o := by

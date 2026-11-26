@@ -1,6 +1,6 @@
 # Plan: units of measure in the IR
 
-Status: approved on 2026-11-25, with the decisions of section 8. The text of step 1 is written and waits for the user to read it.
+Status: approved on 2026-11-25, with the decisions of section 8. Step 1 is committed (3047d20). Step 2 was started on 2026-11-26.
 
 ## 1. Requirements
 
@@ -101,7 +101,7 @@ Guarantee 8, "units and owners never mix", becomes these, at level 2 and about t
 | # | Statement |
 |---|---|
 | a | A value of a term has the family, or for an intermediate the dimension, of its type |
-| b | An operator that combines declared measures reads values of one family, and one that combines intermediates reads values of one dimension |
+| b | An operator that combines declared measures reads values of one family, and one that combines intermediates reads values of one dimension. `entry` and `lookup` read every measure of a key in the family that the key's type gives that part; the keys that `unique` and `index` compare are covered by typing |
 | c | A product, quotient or power has the computed dimension and the exact base magnitude |
 | d | Every scale read is a declared literal, a declarer's term in the value's owner, or `q` times the product of such scales |
 | e | All declarations of a family give a unit the same scale |
@@ -197,7 +197,7 @@ Each step ends with what builds. The gate runs after steps 2 and 4.
 
 1. **The text.** `CORE.md`, `SUGAR.md` and the reference, section 5 included. The user reads it before anything else starts.
 2. **The rules at level 2.** `Types.lean`, `Meaning.lean`, `Analysis.lean`, `Guarantees.lean` and their proofs. Statements a to f are proven here first.
-3. **Level 3 and the Rust.** Sections 6.3 and 6.4.
+3. **Level 3 and the Rust.** Sections 6.3 and 6.4, and the removal of the pass-through ranking rule (section 8, item 14).
 4. **The link and the guarantees.** `Written.lean`, `Trees.lean` and the proofs; every statement at both levels.
 
 ## 8. Decided
@@ -215,3 +215,7 @@ On 2026-11-25:
 9. A bare unit is for a value with one source of its scale; a qualified unit always takes the scale of what it names.
 10. `uses global` is removed: specs share data only through `uses` and `-> with`.
 11. Every measure type has a unit with a fixed value, a plain number or a compound of such units.
+12. For list keys, theorem 6 speaks of the values that `entry` and `lookup` read; typing covers the keys that `unique` and `index` compare.
+13. Value typing checks the type of each owner without evaluating it, and a value passes from one frame to another only when the old and the new owner path have the same outcomes, a veto and waiting included. What an owner evaluates to is a corollary of theorem 1.
+14. The pass-through of an implicit parameter through providers goes with `uses global`, which alone needed it: from `CORE.md` now, from the Rust and its proofs in step 3.
+15. A frame is well typed for a scope only when the type of every variable is well formed in it: a type names no variable that the scope does not have. Without this, type soundness is false.

@@ -103,14 +103,32 @@ theorem Junction.unique {β : Bool} {os : List Outcome} {o o' : Outcome} (h : Ju
     | veto _ _ he' _ => cases hall _ (he' ▸ List.mem_append_right _ List.mem_cons_self)
     | all _ => rfl
 
+/-- A strict operator that gives nothing of values has no outcome of values. -/
+theorem no_values_unread {α : Type} {g : α → Value} {xs : List α} {o : Outcome}
+    (h : Strict (fun _ => none) (xs.map fun x => .value (g x)) o) : False := by
+  generalize hos : (xs.map fun x => Outcome.value (g x)) = os at h
+  have values : ∀ o ∈ os, ∃ v, o = .value v := fun o ho => by
+    rw [← hos] at ho
+    obtain ⟨x, -, hx⟩ := List.mem_map.mp ho
+    exact ⟨g x, hx.symm⟩
+  cases h with
+  | stop hl =>
+    obtain ⟨v, hv⟩ := values _ (List.mem_of_getLast? hl)
+    cases hv
+  | waits _ he =>
+    obtain ⟨N, hN⟩ := he
+    obtain ⟨v, hv⟩ := values _ hN
+    cases hv
+  | value hv => cases hv
+
 /-- Determinism (12, guarantee 10): a term has at most one outcome in a frame. -/
 theorem Evaluates.unique {Φ : Frame} {t : Term} {o o' : Outcome} (h : Evaluates P σ Φ t o)
     (h' : Evaluates P σ Φ t o') : o = o' := by
   revert o'
   apply @Evaluates.rec P σ
     (fun Φ t o _ => ∀ {o'}, Evaluates P σ Φ t o' → o = o')
-    (fun Φ ω x _ => ∀ x', Owns P σ Φ ω x' → x = x')
-    (fun F w us f o _ => ∀ o', Scaled P σ F w us f o' → o = o')
+    (fun F W us f o _ => ∀ o', Scaled P σ F W us f o' → o = o')
+    (fun ℓs os _ => ∀ os', Forcings P σ ℓs os' → os = os')
     (fun ℓ o _ => ∀ o', Forces P σ ℓ o' → o = o')
     (fun es o _ => ∀ o', Finds P σ es o' → o = o')
     (fun i x p f o _ => ∀ f' o', Gives P σ i x p f' o' → f = f' ∧ o = o')
@@ -313,16 +331,8 @@ theorem Evaluates.unique {Φ : Frame} {t : Term} {o o' : Outcome} (h : Evaluates
     | empty _ => rfl
   case quantity =>
     intros
-    rename_i _ _ ih1 ih2 o' h'
-    cases h' with
-    | quantity hw hs => cases ih1 _ hw; exact ih2 _ hs
-    | noQuantity hw => cases ih1 _ hw
-  case noQuantity =>
-    intros
     rename_i _ ih o' h'
-    cases h' with
-    | quantity hw _ => cases ih _ hw
-    | noQuantity hw => cases ih _ hw; rfl
+    cases h' with | quantity hs => exact ih _ hs
   case magnitude =>
     intros
     rename_i _ _ ih1 ih2 o' h'
@@ -335,77 +345,78 @@ theorem Evaluates.unique {Φ : Frame} {t : Term} {o o' : Outcome} (h : Evaluates
     cases h' with
     | magnitude he _ => cases ih he; exact absurd rfl (hn _)
     | noMagnitude he _ => exact ih he
-  case keep =>
+  case measured =>
     intros
     rename_i _ hs ih o' h'
     cases h' with
-    | keep hw hs' => rw [ih _ hw] at hs; exact hs.unique hs'
-  case fresh =>
+    | measured hw hs' => rw [ih _ hw] at hs; exact hs.unique hs'
+  case total =>
     intros
     rename_i _ _ hs ih1 ih2 o' h'
     cases h' with
-    | fresh hw hk hs' =>
-      cases ih1 _ hw
-      rw [ih2 _ hk] at hs
-      exact hs.unique hs'
-    | noFresh hw => cases ih1 _ hw
-  case noFresh =>
-    intros
-    rename_i _ ih o' h'
-    cases h' with
-    | fresh hw _ _ => cases ih _ hw
-    | noFresh hw => cases ih _ hw; rfl
-  case total =>
-    intros
-    rename_i _ _ _ hs ih1 ih2 ih3 o' h'
-    cases h' with
-    | total he hw hk hs' =>
+    | total he hw hs' =>
       cases ih1 he
-      cases ih2 _ hw
-      rw [ih3 _ hk] at hs
+      rw [ih2 _ hw] at hs
       exact hs.unique hs'
     | noAddends he hn => cases ih1 he; exact absurd rfl (hn _)
-    | noTotal he hw => cases ih2 _ hw
   case noAddends =>
     intros
     rename_i _ hn ih o' h'
     cases h' with
-    | total he _ _ _ => cases ih he; exact absurd rfl (hn _)
+    | total he _ _ => cases ih he; exact absurd rfl (hn _)
     | noAddends he _ => exact ih he
-    | noTotal he _ => cases ih he; exact absurd rfl (hn _)
-  case noTotal =>
+  case unowned =>
     intros
-    rename_i _ _ ih1 ih2 o' h'
-    cases h' with
-    | total he hw _ _ => cases ih2 _ hw
-    | noAddends he hn => cases ih1 he; exact absurd rfl (hn _)
-    | noTotal he hw => cases ih2 _ hw; rfl
-  case nobody =>
-    intros
-    rename_i x' hw
-    cases hw; rfl
-  case somebody =>
-    intros
-    rename_i _ ih x' hw
-    cases hw with
-    | somebody he => cases ih he; rfl
-    | unknown he hn => cases ih he; exact absurd rfl (hn _)
-  case unknown =>
-    intros
-    rename_i _ hn ih x' hw
-    cases hw with
-    | somebody he => cases ih he; exact absurd rfl (hn _)
-    | unknown he _ => cases ih he; rfl
-  case literals =>
-    intros
-    rename_i hf o' hs
-    cases hs with
-    | literals hf' => rw [hf] at hf'; exact Option.some.inj hf'
+    rename_i hℓ _ hs ih o' hs'
+    cases hs' with
+    | unowned hℓ' hf hs'' =>
+      rw [hℓ] at hℓ'; cases hℓ'
+      rw [ih _ hf] at hs
+      exact hs.unique hs''
+    | scales hℓ' hf _ _ _ =>
+      rw [hℓ] at hℓ'; cases hℓ'
+      rw [ih _ hf] at hs
+      exact (no_values_unread hs).elim
   case scales =>
     intros
-    rename_i _ hs ih o' hs'
+    rename_i hℓ _ ht _ hs ih1 ih2 o' hs'
     cases hs' with
-    | scales hw hs'' => rw [ih _ hw] at hs; exact hs.unique hs''
+    | unowned hℓ' hf hs'' =>
+      rw [hℓ] at hℓ'; cases hℓ'
+      rw [← ih1 _ hf] at hs''
+      exact (no_values_unread hs'').elim
+    | scales hℓ' hf ht' hw hs'' =>
+      rw [hℓ] at hℓ'; cases hℓ'
+      obtain rfl := (List.map_inj_right fun a b hab =>
+        Value.instance.inj (Outcome.value.inj hab)).mp (ih1 _ hf)
+      rw [ht] at ht'; cases ht'
+      rw [ih2 _ hw] at hs
+      exact hs.unique hs''
+  case done =>
+    intros
+    rename_i os' hw
+    cases hw; rfl
+  case stops =>
+    intros
+    rename_i ih os' hw
+    cases hw with
+    | stops hf => cases ih _ hf; rfl
+    | goes hf _ => cases ih _ hf
+    | waits hf _ => cases ih _ hf
+  case goes =>
+    intros
+    rename_i _ _ ih1 ih2 os' hw
+    cases hw with
+    | stops hf => cases ih1 _ hf
+    | goes hf hw => cases ih1 _ hf; rw [ih2 _ hw]
+    | waits hf _ => cases ih1 _ hf
+  case waits =>
+    intros
+    rename_i _ _ ih1 ih2 os' hw
+    cases hw with
+    | stops hf => cases ih1 _ hf
+    | goes hf _ => cases ih1 _ hf
+    | waits hf hw => cases ih1 _ hf; rw [ih2 _ hw]
   case ready =>
     intros
     rename_i o' hf
@@ -445,8 +456,7 @@ theorem Evaluates.unique {Φ : Frame} {t : Term} {o o' : Outcome} (h : Evaluates
     cases hg with
     | argument ha' he => rw [ha] at ha'; cases ha'; exact ⟨rfl, ih he⟩
     | request hn _ _ _ _ => rw [ha] at hn; cases hn
-    | measures hn _ _ _ _ _ => rw [ha] at hn; cases hn
-    | noMeasures hn _ _ _ _ => rw [ha] at hn; cases hn
+    | measures hn _ _ _ _ => rw [ha] at hn; cases hn
     | rows hn _ _ _ => rw [ha] at hn; cases hn
     | invalid hn _ => rw [ha] at hn; cases hn
     | default hn _ _ _ => rw [ha] at hn; cases hn
@@ -461,8 +471,7 @@ theorem Evaluates.unique {Φ : Frame} {t : Term} {o o' : Outcome} (h : Evaluates
       rw [hv] at hv'; cases hv'
       rw [hp] at hp'; cases hp'
       exact ⟨rfl, rfl⟩
-    | measures _ _ _ hm' _ _ => rw [hm] at hm'; cases hm'
-    | noMeasures _ _ _ hm' _ => rw [hm] at hm'; cases hm'
+    | measures _ _ _ hm' _ => rw [hm] at hm'; cases hm'
     | rows _ hv' _ _ => rw [hv] at hv'; cases hv'; cases hp
     | invalid _ hv' => rw [hv] at hv'; cases hv'; cases hp
     | default _ hv' _ _ => rw [hv] at hv'; cases hv'
@@ -470,36 +479,14 @@ theorem Evaluates.unique {Φ : Frame} {t : Term} {o o' : Outcome} (h : Evaluates
     | nothing _ hv' _ _ => rw [hv] at hv'; cases hv'
   case measures =>
     intros
-    rename_i hn hv hi hm _ _ ih1 ih2 f' o' hg
-    cases hg with
-    | argument ha _ => rw [hn] at ha; cases ha
-    | request _ _ hm' _ _ => rw [hm] at hm'; cases hm'
-    | measures _ hv' _ hm' hw hs =>
-      rw [hv] at hv'; cases hv'
-      rw [hm] at hm'; cases hm'
-      cases ih1 _ hw
-      exact ⟨rfl, ih2 _ hs⟩
-    | noMeasures _ hv' _ hm' hw =>
-      rw [hm] at hm'; cases hm'
-      cases ih1 _ hw
-    | rows _ _ _ hm' => rw [hm] at hm'; cases hm'
-    | invalid _ hv' => rw [hv] at hv'; cases hv'; exact absurd hi id
-    | default _ hv' _ _ => rw [hv] at hv'; cases hv'
-    | noElements _ hv' _ _ => rw [hv] at hv'; cases hv'
-    | nothing _ hv' _ _ => rw [hv] at hv'; cases hv'
-  case noMeasures =>
-    intros
     rename_i hn hv hi hm _ ih f' o' hg
     cases hg with
     | argument ha _ => rw [hn] at ha; cases ha
     | request _ _ hm' _ _ => rw [hm] at hm'; cases hm'
-    | measures _ _ _ hm' hw _ =>
+    | measures _ hv' _ hm' hs =>
+      rw [hv] at hv'; cases hv'
       rw [hm] at hm'; cases hm'
-      cases ih _ hw
-    | noMeasures _ _ _ hm' hw =>
-      rw [hm] at hm'; cases hm'
-      cases ih _ hw
-      exact ⟨rfl, rfl⟩
+      exact ⟨rfl, ih _ hs⟩
     | rows _ _ _ hm' => rw [hm] at hm'; cases hm'
     | invalid _ hv' => rw [hv] at hv'; cases hv'; exact absurd hi id
     | default _ hv' _ _ => rw [hv] at hv'; cases hv'
@@ -511,8 +498,7 @@ theorem Evaluates.unique {Φ : Frame} {t : Term} {o o' : Outcome} (h : Evaluates
     cases hg with
     | argument ha _ => rw [hn] at ha; cases ha
     | request _ hv' _ _ hp => rw [hv] at hv'; cases hv'; cases hp
-    | measures _ _ _ hm' _ _ => rw [hm] at hm'; cases hm'
-    | noMeasures _ _ _ hm' _ => rw [hm] at hm'; cases hm'
+    | measures _ _ _ hm' _ => rw [hm] at hm'; cases hm'
     | rows _ hv' hr' _ =>
       rw [hv] at hv'; cases hv'; rw [hr] at hr'; cases hr'
       exact ⟨rfl, rfl⟩
@@ -526,8 +512,7 @@ theorem Evaluates.unique {Φ : Frame} {t : Term} {o o' : Outcome} (h : Evaluates
     cases hg with
     | argument ha _ => rw [hn] at ha; cases ha
     | request _ hv' _ _ hp => rw [hv] at hv'; cases hv'; cases hp
-    | measures _ hv' hi _ _ _ => rw [hv] at hv'; cases hv'; exact absurd hi id
-    | noMeasures _ hv' hi _ _ => rw [hv] at hv'; cases hv'; exact absurd hi id
+    | measures _ hv' hi _ _ => rw [hv] at hv'; cases hv'; exact absurd hi id
     | rows _ hv' _ _ => rw [hv] at hv'; cases hv'
     | invalid _ _ => exact ⟨rfl, rfl⟩
     | default _ hv' _ _ => rw [hv] at hv'; cases hv'
@@ -539,8 +524,7 @@ theorem Evaluates.unique {Φ : Frame} {t : Term} {o o' : Outcome} (h : Evaluates
     cases hg with
     | argument ha _ => rw [hn] at ha; cases ha
     | request _ hv' _ _ _ => rw [hv] at hv'; cases hv'
-    | measures _ hv' _ _ _ _ => rw [hv] at hv'; cases hv'
-    | noMeasures _ hv' _ _ _ => rw [hv] at hv'; cases hv'
+    | measures _ hv' _ _ _ => rw [hv] at hv'; cases hv'
     | rows _ hv' _ _ => rw [hv] at hv'; cases hv'
     | invalid _ hv' => rw [hv] at hv'; cases hv'
     | default _ _ hd' he => rw [hd] at hd'; cases hd'; exact ⟨rfl, ih he⟩
@@ -552,8 +536,7 @@ theorem Evaluates.unique {Φ : Frame} {t : Term} {o o' : Outcome} (h : Evaluates
     cases hg with
     | argument ha _ => rw [hn] at ha; cases ha
     | request _ hv' _ _ _ => rw [hv] at hv'; cases hv'
-    | measures _ hv' _ _ _ _ => rw [hv] at hv'; cases hv'
-    | noMeasures _ hv' _ _ _ => rw [hv] at hv'; cases hv'
+    | measures _ hv' _ _ _ => rw [hv] at hv'; cases hv'
     | rows _ hv' _ _ => rw [hv] at hv'; cases hv'
     | invalid _ hv' => rw [hv] at hv'; cases hv'
     | default _ _ hd' _ => rw [hd] at hd'; cases hd'
@@ -565,8 +548,7 @@ theorem Evaluates.unique {Φ : Frame} {t : Term} {o o' : Outcome} (h : Evaluates
     cases hg with
     | argument ha _ => rw [hn] at ha; cases ha
     | request _ hv' _ _ _ => rw [hv] at hv'; cases hv'
-    | measures _ hv' _ _ _ _ => rw [hv] at hv'; cases hv'
-    | noMeasures _ hv' _ _ _ => rw [hv] at hv'; cases hv'
+    | measures _ hv' _ _ _ => rw [hv] at hv'; cases hv'
     | rows _ hv' _ _ => rw [hv] at hv'; cases hv'
     | invalid _ hv' => rw [hv] at hv'; cases hv'
     | default _ _ hd' _ => rw [hd] at hd'; cases hd'
@@ -1073,28 +1055,29 @@ theorem applyDates_inOrder {op : Operator} {vs : List Value} {v : Value}
       trivial
     · cases h
   case h_9 => cases h; trivial
-  case h_10 =>
+  case h_10 => cases h; trivial
+  case h_11 =>
     obtain ⟨q, -, hq⟩ := Option.map_eq_some_iff.mp h
     cases hq
     trivial
-  case h_11 =>
-    cases h
-    obtain ⟨o, ho, -⟩ := hvs _ (List.mem_singleton.mpr rfl)
-    exact (InOrder.of_order ho).1
   case h_12 =>
     cases h
     obtain ⟨o, ho, -⟩ := hvs _ (List.mem_singleton.mpr rfl)
+    exact (InOrder.of_order ho).1
+  case h_13 =>
+    cases h
+    obtain ⟨o, ho, -⟩ := hvs _ (List.mem_singleton.mpr rfl)
     exact (InOrder.of_order ho).2
-  case h_13 => exact holds_inOrder (Option.some.inj h)
-  case h_14 => exact ranged_inOrder (Option.some.inj h)
-  case h_15 =>
+  case h_14 => exact holds_inOrder (Option.some.inj h)
+  case h_15 => exact ranged_inOrder (Option.some.inj h)
+  case h_16 =>
     have h := Option.some.inj h
     split at h
     · exact holds_inOrder h
     · cases h
-  case h_16 => exact ordered_inOrder h
   case h_17 => exact ordered_inOrder h
-  case h_18 => cases h
+  case h_18 => exact ordered_inOrder h
+  case h_19 => cases h
 
 theorem first_inOrder {ls : List Thunk} {q : ℚ} {v : Value} (h : first ls q = .value v) :
     InOrder v := by

@@ -126,9 +126,17 @@ A wrong value that silently propagates is infinitely worse than a crash. This is
 
 There is no fourth option. Do not invent one.
 
+**`core/` splits outcomes differently.** The split above is that of `engine/`. The new core follows its design (`plan-expressions.md`, section 1), and its existing Rust and Lean are still of an earlier one:
+
+- **Open** = valid spec, but a value is not there yet: nothing is supplied and there is no fallback, or the unit or a constraint of a supplied value is open. It names the keys that are open. Missing data is open, not a veto.
+- **Veto** = there is no answer. A supplied value of the wrong shape, or one that a constraint refuses, is a veto. A veto is final: whatever reads it is that veto, unless its answer does not depend on it. Nothing catches a veto. It carries its origin.
+- **Error** and **panic/unreachable** are as above.
+
+Evaluation of the core has a value, a veto, or open. Do not invent another outcome.
+
 ### 4. No silent defaults, heuristics, or guesses
 
-If the semantics do not define a value, the code must Error, Veto, or panic. Never infer, guess, or substitute a default to "keep going." Never return an empty string, zero, `None`, or a fallback value when the real answer is "this shouldn't happen" or "this is undefined."
+If the semantics do not define a value, the code must Error, Veto, or panic; in `core/` it is open where rule 3 says so. Never infer, guess, or substitute a default to "keep going." Never return an empty string, zero, `None`, or a fallback value when the real answer is "this shouldn't happen" or "this is undefined."
 
 ### 5. No placeholders anywhere
 

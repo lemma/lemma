@@ -10,7 +10,7 @@ The Lemma IR (`CORE.md`) is implemented once, in Rust (`core/src`, crate `lemma-
 
 ## Not yet in the Rust and the Lean
 
-The unit rules of `plan-units.md` are in `CORE.md` and not yet in `core/src` or `core/lean`: dimensions and intermediates, compound units, declarations of families, owners per family, the descriptors `meas(X, η)` and `meas(F, η)`, and theorem 6 as it is now stated. What this file says of theorems 1 and 6 is of the rules before them.
+The unit rules of `plan-units.md` are in `CORE.md` and in level 2 of `core/lean`, and not yet in `core/src` or level 3: dimensions and intermediates, compound units, declarations of families, owners per family, the descriptors `meas(X, η)` and `meas(F, η)`, and theorem 6 as it is now stated. What this file says of theorems 1 and 6 is of the rules before them.
 
 Also not yet there, decided by the user on 2026-11-25:
 

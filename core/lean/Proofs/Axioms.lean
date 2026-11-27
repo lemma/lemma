@@ -2,6 +2,7 @@ import Proofs.ApproximatePower
 import Proofs.Approximations
 import Proofs.CalendarMonths
 import Proofs.Irrational
+import Proofs.MeaningEntries
 import Proofs.MeaningExplanations
 import Proofs.MeaningKeys
 import Proofs.MeaningOwners
@@ -10,6 +11,7 @@ import Proofs.MeaningSoundness
 import Proofs.MeaningSources
 import Proofs.MeaningStability
 import Proofs.MeaningTypesSteps
+import Proofs.MeaningUses
 import Proofs.Runs
 import Proofs.Theorems
 import Proofs.Trees
@@ -148,6 +150,10 @@ open Lemma
 #print axioms Meaning.scales_found
 #print axioms Meaning.scales_exact
 #print axioms Meaning.scales_read
+#print axioms Meaning.scales_used
+#print axioms Meaning.not_positive_source
+#print axioms Meaning.given_scaled
+#print axioms Meaning.sum_keeps_owner
 #print axioms Meaning.declarations_agree
 #print axioms Meaning.read_back
 #print axioms Meaning.read_back_given
@@ -157,6 +163,8 @@ open Lemma
 #print axioms Proofs.request_types
 #print axioms Proofs.meant_given
 #print axioms Meaning.keys_kept
+#print axioms Meaning.entries_made
+#print axioms Meaning.keys_compared
 #print axioms Proofs.trees_accepted
 #print axioms Proofs.trees_requested
 #print axioms Proofs.trees_valid

@@ -19,7 +19,7 @@ theorem forced_value (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {Φ : F
     {T : Ty} {v : Value} (h : ThunkT P S σ μ τ Φ ℓ T) (hf : Forces P σ ℓ (.value v)) :
     ValueT P S σ μ τ Φ v T := by
   cases hf with
-  | ready => cases h with | ready h => exact h
+  | ready => cases h with | ready _ h => exact h
   | term he =>
     cases h with
     | term hf hT hn hm => exact value_moves (sound hP hσ he _ _ _ _ ⟨hf, hT, hn⟩ _ rfl) hm
@@ -608,6 +608,16 @@ theorem power_number {δ : Precision} {x q : ℚ} {n : Int}
     Option.some.inj h
   exact Value.number.inj (approximate_rational approximated whole)
 
+/-- A power with a whole exponent that has a value is not one of zero to a negative exponent. -/
+theorem power_defined {δ : Precision} {x : ℚ} {n : Int} {v : Value}
+    (h : apply δ .power [.number x, .number n] = some (.value v)) : x ≠ 0 ∨ 0 ≤ n := by
+  have approximated : approximate δ .number .power x n = .value v := Option.some.inj h
+  by_contra undefined
+  rw [not_or, not_not, not_le] at undefined
+  unfold approximate at approximated
+  rw [ite_eq_left ⟨rfl, undefined.1, by exact_mod_cast undefined.2⟩] at approximated
+  cases approximated
+
 /-- The value of a product, a quotient or a power of the bases of operands, one at least with a
 dimension, is the one that is computed from their dimensions and bases. -/
 def Exactly (P : Program) (S : Signature) (op : Operator) (vs : List Value) (d : Dimension)
@@ -668,8 +678,9 @@ theorem plain_exact {Φ : Frame} {δ : Precision} {op : Operator} {es : List Ter
       · unfold exact at h
         split at h <;> cases h
         exact ⟨_, rfl⟩
+    have defined := power_defined h
     cases power_number h
-    have computed := Computed.power (a := X.dim P S) (x := x) (n := n)
+    have computed := Computed.power (a := X.dim P S) (x := x) (n := n) defined
     rw [zero] at computed
     exact ⟨x ^ n, ⟨[(X.dim P S, x), (0, (n : ℚ))], .cons .measure (.cons .number .nil),
       computed⟩, rfl⟩
@@ -771,10 +782,11 @@ theorem measure_exact {Φ : Frame} {δ : Precision} {op : Operator} {es : List T
     obtain ⟨x, Y, W, rfl, rfl⟩ := dimensioned_value ha hu
     cases literal _ n rfl _ _ rfl
     change apply δ .power [.number x, .number n] = _ at h
+    have defined := power_defined h
     cases power_number h
     refine ⟨[(Y.dim P S, x), (0, (n : ℚ))], .cons .measure (.cons .number .nil), ?_⟩
     rw [into_dim into]
-    exact .power
+    exact .power defined
   | spanDuration => simp [Scaling] at scaling
   | spanCalendar => simp [Scaling] at scaling
 
@@ -789,6 +801,43 @@ theorem literal_value {Φ : Frame} {es : List Term} {vs : List Value}
     | cons h _ =>
       cases h
       rfl
+
+/-! ## The owners of a sum -/
+
+/-- The owner that a descriptor names for a family is among the owners that are taken. -/
+theorem taken_named {Φ : Frame} {vs : List Value} {G : Nat} {ω : Term} :
+    ∀ {η : List (Nat × Taken Term)} {W : List (Nat × Thunk)}, Φ.taken vs η = some W →
+      (G, Taken.named ω) ∈ η → (G, Thunk.term Φ ω) ∈ W
+  | [], _, _, m => by cases m
+  | (H, .operand j) :: η, W, h, m => by
+    simp only [Frame.taken, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.some.injEq] at h
+    obtain ⟨_, _, W', h, rfl⟩ := h
+    rcases List.mem_cons.mp m with e | m
+    · cases e
+    · exact List.mem_cons_of_mem _ (taken_named h m)
+  | (H, .named ω') :: η, W, h, m => by
+    simp only [Frame.taken, Option.map_eq_some_iff] at h
+    obtain ⟨W', h, rfl⟩ := h
+    rcases List.mem_cons.mp m with e | m
+    · cases e
+      exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (taken_named h m)
+  | (H, .several) :: η, W, h, m => by
+    rcases List.mem_cons.mp m with e | m
+    · cases e
+    · exact taken_named (η := η) (by simpa only [Frame.taken] using h) m
+
+/-- The owners that are taken without operands are those that the descriptor names. -/
+theorem named_owners {Φ : Frame} {η : List (Nat × Taken Term)} {W : List (Nat × Thunk)}
+    (h : Φ.taken [] η = some W) (ascending : (η.map (·.1)).Pairwise (· < ·)) (G : Nat)
+    (ℓ : Thunk) : ownerOf W G = some ℓ ↔ ∃ ω, (G, Taken.named ω) ∈ η ∧ ℓ = .term Φ ω := by
+  constructor
+  · intro found
+    rcases taken_from h _ (ownerOf_mem found) with ⟨j, -, e⟩ | named
+    · cases e
+    · exact named
+  · rintro ⟨ω, named, rfl⟩
+    exact ownerOf_some (ascending.sublist (taken_keys h)) (taken_named h named)
 
 /-! ## Requests -/
 
@@ -864,10 +913,17 @@ theorem intermediate_owners_known : IntermediateOwnersKnown P S σ := by
     obtain ⟨i, e, hi, hd⟩ := forced_instance hP hσ (typed _ mem) hw
     exact ⟨i, e, hi, owners _ mem _ hd, fun π ds' e => among _ mem π ds' e hd⟩
 
-/-- Every owner of a value that a primitive gives is that of the operand that the descriptor names,
-or the one that it names a term for. -/
+/-- A primitive names an owner only for a family that no operand's type has an owner for. Every
+owner of a value that it gives is that of the operand that the descriptor names, or the one that it
+names a term for. -/
 theorem keeps_owner : KeepsOwner P S σ := by
-  intro hP hσ Φ Γ op es X η T q Y W G ℓ ht he hℓ
+  intro hP hσ Φ Γ op es X η T ht
+  refine ⟨fun G ω hω => ?_, fun q Y W G ℓ he hℓ => ?_⟩
+  · cases ht.typed with
+    | fits hr _ _ _ =>
+      cases hr with
+      | measured hts row ho _ =>
+        exact ⟨_, _, hts, row, fun E hE => ho.named G ω hω E hE⟩
   cases ht.typed with
   | fits hr _ _ _ =>
     cases hr with
@@ -927,6 +983,83 @@ theorem keeps_owner : KeepsOwner P S σ := by
           | none => rfl
           | some ℓ' =>
             exact absurd (ho.named G ω hω E hE) (value_owner typed (G := G) (ℓ := ℓ') found).1
+
+/-- A sum of measures takes the owners that it names, and never another in place of one that an
+addend has. -/
+theorem sum_keeps_owner : SumKeepsOwner P S σ := by
+  intro hP hσ Φ Γ F η e b T ht
+  have hne : Native P Γ.definition e := native_part ht.native (by simp [Term.parts])
+  have hnb : Native P Γ.definition b := native_part ht.native (by simp [Term.parts])
+  cases ht.typed with
+  | fits htype formed _ _ =>
+    cases htype with
+    | @total _ _ _ _ _ E n U O' O defined he hb sums named =>
+      refine ⟨fun G ω hω => ?_, fun q Y W hv => ?_⟩
+      · obtain ⟨π, ds, one, spells, -⟩ := origin_some (named G ω hω)
+        refine ⟨π, E, n, U, O', spells, he, hb, ?_⟩
+        rcases sums.named G ω π ds hω one with h | h
+        · exact .inl h
+        · exact .inr h
+      cases hv with
+      | noAddends _ none => exact absurd rfl (none _)
+      | total _ _ hs =>
+        obtain ⟨vs, -, happ⟩ := strict_value hs
+        obtain ⟨W', taken, sum⟩ := Option.bind_eq_some_iff.mp happ
+        have same : W' = W := by
+          unfold measured at sum
+          split at sum <;> cases sum
+          rfl
+        subst same
+        have owners := named_owners taken sums.ascending
+        refine ⟨owners, fun ls k q' Y' W'' G ℓ' hls hk hbody hℓ' => ?_⟩
+        have frame := frame_strict ht.frame
+        obtain ⟨ls', same, -, elements⟩ :=
+          list_of (sound hP hσ hls _ _ _ _ ⟨frame, he, hne⟩ _ rfl)
+        cases same
+        have extended := frame_extend frame defined (wellFormed he).1 (elements k hk)
+        have addend := item_of (sound hP hσ hbody _ _ _ _ ⟨extended, hb, hnb⟩ _ rfl)
+        cases addend with
+        | measure _ _ _ _ _ _ owned =>
+          have owned := owned G
+          by_cases listed : G ∈ η.map (·.1)
+          swap
+          · change OwnedT P σ _ _ (O' G) _ at owned
+            rw [(sums.absent G listed).1, hℓ'] at owned
+            cases owned
+          obtain ⟨⟨H, taking⟩, mem, rfl⟩ := List.mem_map.mp listed
+          cases taking with
+          | operand j => exact absurd mem (sums.operand _ j)
+          | several =>
+            refine .inr ⟨?_, mem⟩
+            cases found : ownerOf W' H with
+            | none => rfl
+            | some ℓ =>
+              obtain ⟨ω, hω, -⟩ := (owners H ℓ).mp found
+              cases pair_unique sums.ascending mem hω
+          | named ω =>
+            refine .inl ⟨_, (owners H _).mpr ⟨ω, mem, rfl⟩, fun o => ?_⟩
+            obtain ⟨π, ds, one, spells, -⟩ := origin_some (named H ω mem)
+            rcases sums.named H ω π ds mem one with none | ⟨ds', path⟩
+            · change OwnedT P σ _ _ (O' H) _ at owned
+              rw [none, hℓ'] at owned
+              cases owned
+            change OwnedT P σ _ _ (O' H) _ at owned
+            rw [path, hℓ'] at owned
+            obtain ⟨_, same, has⟩ := owned
+            cases same
+            have measure : MeasureIn P Γ ⟨F, U, O⟩ := formed
+            have root := measure.origins H
+            change OriginIn P Γ H _ (O H) at root
+            rw [one] at root
+            have below : ∀ j, π.root = .binder j → j < Γ.binders.length := fun j e => by
+              have inside := root.1
+              rw [e] at inside
+              exact inside
+            have trusted : Trusts (deeper .strict ⊤ Γ.binders.length) π.root := fun j e =>
+              lt_min (ENat.natCast_lt_top j) (by exact_mod_cast below j e)
+            rw [has trusted o, path_like (extend_inst Φ k) fun j e =>
+              extend_bound Φ k (frame_bound frame ▸ below j e), ← path_spells spells]
+            exact ⟨.term, fun h => by cases h with | term h => exact h⟩
 
 /-- The measures that a term of one family reads are of one family, or intermediates of one
 dimension. -/

@@ -81,11 +81,51 @@ theorem passed_waited {rs : List Read} (h : ∃ N, .waits N ∈ outcomes rs) :
     obtain ⟨x, mx, e⟩ := List.mem_map.mp m
     exact .inr ⟨x, mx, N, e, hn⟩
 
-theorem strictly {ss : List Site} {f : List Value → Option Outcome} {o : Outcome} {rs : List Read}
-    (h : Strictly ss f o rs) (hn : o.NoValue) :
-    Passed others rs o ∨ Clean rs ∧ ∃ vs, f vs = some o := by
+/-- A walk that nothing stops reads all its sites. -/
+theorem walk_all {stops : Outcome → Prop} {ss : List Site} {rs : List Read}
+    (h : Walk stops ss rs) : (∀ r ∈ rs, ¬ stops r.outcome) → rs.map (·.site) = ss := by
+  induction h with
+  | done => exact fun _ => rfl
+  | stop s => exact fun none => absurd s (none _ List.mem_cons_self)
+  | go _ _ ih =>
+    intro none
+    rw [List.map_cons, ih fun r hr => none r (List.mem_cons_of_mem _ hr)]
+
+/-- Reads of the sites of some elements, each with a value. -/
+theorem read_values {α : Type} {f : α → Site} : ∀ {rs : List Read} {ls : List α}
+    {vs : List Value}, rs.map (·.site) = ls.map f → outcomes rs = vs.map .value →
+    (∀ r ∈ rs, Derives P σ r.site r.outcome) →
+    List.Forall₂ (fun ℓ v => Derives P σ (f ℓ) (.value v)) ls vs
+  | [], ls, vs, sites, values, _ => by
+    cases ls with
+    | cons => cases sites
+    | nil =>
+      cases vs with
+      | cons => cases values
+      | nil => exact .nil
+  | r :: rs, ls, vs, sites, values, derived => by
+    cases ls with
+    | nil => cases sites
+    | cons ℓ ls =>
+      cases vs with
+      | nil => cases values
+      | cons v vs =>
+        rw [List.map_cons, List.map_cons, List.cons.injEq] at sites
+        unfold outcomes at values
+        rw [List.map_cons, List.map_cons, List.cons.injEq] at values
+        have head := derived r List.mem_cons_self
+        rw [sites.1, values.1] at head
+        exact .cons head
+          (read_values sites.2 values.2 fun x hx => derived x (List.mem_cons_of_mem _ hx))
+
+/-- A strict operator without a value passes on what it reads, or it reads a value of every site and
+the veto or the wait is what its function gives of these. -/
+theorem strictly_walked {ss : List Site} {f : List Value → Option Outcome} {o : Outcome}
+    {rs : List Read} (h : Strictly ss f o rs) (hn : o.NoValue) :
+    Passed others rs o ∨ Clean rs ∧
+      ∃ vs, rs.map (·.site) = ss ∧ outcomes rs = vs.map .value ∧ f vs = some o := by
   cases h with
-  | mk _ hs =>
+  | mk walked hs =>
     generalize hq : outcomes rs = os at hs
     cases hs with
     | stop hm =>
@@ -97,12 +137,18 @@ theorem strictly {ss : List Site} {f : List Value → Option Outcome} {o : Outco
       subst hq
       exact .inl (passed_waited hw)
     | @value vs _ hf =>
-      refine .inr ⟨?_, vs, hf⟩
-      rintro x m ⟨c, e⟩
-      have m' : x.outcome ∈ outcomes rs := List.mem_map_of_mem m
-      rw [hq, e] at m'
-      obtain ⟨_, _, e'⟩ := List.mem_map.mp m'
-      cases e'
+      have clean : Clean rs := by
+        rintro x m ⟨c, e⟩
+        have m' : x.outcome ∈ outcomes rs := List.mem_map_of_mem m
+        rw [hq, e] at m'
+        obtain ⟨_, _, e'⟩ := List.mem_map.mp m'
+        cases e'
+      exact .inr ⟨clean, vs, walk_all walked clean, rfl, hf⟩
+
+theorem strictly {ss : List Site} {f : List Value → Option Outcome} {o : Outcome} {rs : List Read}
+    (h : Strictly ss f o rs) (hn : o.NoValue) :
+    Passed others rs o ∨ Clean rs ∧ ∃ vs, f vs = some o :=
+  (strictly_walked h hn).imp id fun ⟨clean, vs, _, _, given⟩ => ⟨clean, vs, given⟩
 
 theorem joined {β : Bool} {ss : List Site} {o : Outcome} {rs : List Read} (h : Joined β ss o rs)
     (hn : o.NoValue) : Passed others rs o := by
@@ -450,13 +496,11 @@ theorem covers_plain {op : Operator} {vs : List Value} : Covers op (applyPlain o
     | exact covers_arithmetic
     | exact covers_single
 
-theorem covers_index {op : Operator} {vs : List Value} : Covers op (applyIndex op vs) := by
+theorem covers_index {op : Operator} {vs : List Value} (other : op ≠ .entry) :
+    Covers op (applyIndex op vs) := by
   unfold applyIndex
   split
-  · refine covers_map fun key => ?_
-    unfold entryOut; split
-    · exact vetoes_veto (by simp [causes])
-    · exact vetoes_value
+  · exact absurd rfl other
   · refine covers_map fun key => ?_
     unfold lookupOut; split
     · split
@@ -481,14 +525,47 @@ theorem covers_approximate {δ : Precision} {op : Operator} {vs : List Value} :
     | exact covers_none
     | exact covers_some vetoes_approximate
 
-theorem covers_apply {δ : Precision} {op : Operator} {vs : List Value} :
+theorem covers_apply {δ : Precision} {op : Operator} {vs : List Value} (other : op ≠ .entry) :
     Covers op (apply δ op vs) :=
-  covers_or (covers_or covers_approximate (covers_or covers_dates covers_plain)) covers_index
+  covers_or (covers_or covers_approximate (covers_or covers_dates covers_plain))
+    (covers_index other)
 
-theorem covers_applied {δ : Precision} {op : Operator} {vs : List Value} :
+theorem covers_applied {δ : Precision} {op : Operator} {vs : List Value} (other : op ≠ .entry) :
     Covers op (applied δ op vs) := by
   unfold applied
-  split <;> exact covers_apply
+  split
+  · exact covers_apply nofun
+  · exact covers_apply nofun
+  · exact covers_apply other
+
+/-- Without a value, `entry` is the veto that the key contains no value, of an instance and values
+whose key has a part that contains none. -/
+theorem entry_vetoed {δ : Precision} {vs : List Value} {o : Outcome}
+    (h : apply δ .entry vs = some o) (hn : o.NoValue) :
+    o = .veto .emptyKey ∧ ∃ i rest key, vs = .instance i :: rest ∧ rest.mapM part = some key ∧
+      ∃ x ∈ key, x.Empty := by
+  have others : Covers .entry ((applyApproximate δ .entry vs).or
+      ((applyDates .entry vs).or (applyPlain .entry vs))) :=
+    covers_or covers_approximate (covers_or covers_dates covers_plain)
+  unfold apply at h
+  cases found : (applyApproximate δ .entry vs).or
+      ((applyDates .entry vs).or (applyPlain .entry vs)) with
+  | some o' =>
+    rw [found] at h
+    cases h
+    obtain ⟨_, impossible, -⟩ := others _ found hn
+    cases impossible
+  | none =>
+    rw [found, Option.none_or] at h
+    unfold applyIndex at h
+    split at h
+    · obtain ⟨key, made, e⟩ := Option.map_eq_some_iff.mp h
+      unfold entryOut at e
+      split at e
+      · rename_i empty
+        exact ⟨e.symm, _, _, key, rfl, made, empty⟩
+      · exact absurd e.symm (hn _)
+    all_goals contradiction
 
 theorem covers_measured {op : Operator} {X : MeasureOf} {W : List (Nat × Thunk)}
     {o : Option Outcome} (h : Covers op o) : Covers op (measured X W o) := by
@@ -499,13 +576,14 @@ theorem covers_measured {op : Operator} {X : MeasureOf} {W : List (Nat × Thunk)
   · exact covers_none
 
 theorem covers_wrapped {δ : Precision} {Φ : Frame} {op : Operator} {X : MeasureOf}
-    {η : List (Nat × Taken Term)} {vs : List Value} : Covers op (wrapped δ Φ op X η vs) := by
+    {η : List (Nat × Taken Term)} {vs : List Value} (other : op ≠ .entry) :
+    Covers op (wrapped δ Φ op X η vs) := by
   unfold wrapped
   cases Φ.taken vs η with
   | none => exact covers_none
-  | some W => exact covers_measured covers_applied
+  | some W => exact covers_measured (covers_applied other)
 
-theorem covers_fold {δ : Precision} {op : Operator} (vs : List Value) :
+theorem covers_fold {δ : Precision} {op : Operator} (other : op ≠ .entry) (vs : List Value) :
     ∀ a, Covers op (fold δ op a vs) := by
   induction vs with
   | nil => intro a; exact covers_some vetoes_value
@@ -514,7 +592,7 @@ theorem covers_fold {δ : Precision} {op : Operator} (vs : List Value) :
     unfold fold
     split
     · exact ih _
-    · exact covers_apply
+    · exact covers_apply other
 
 theorem Covers.causes {op : Operator} {o : Option Outcome} (h : Covers op o) {o' : Outcome}
     (e : o = some o') (hn : o'.NoValue) : ∃ m ∈ causes op, o' = .veto m := h _ e hn
@@ -524,7 +602,7 @@ theorem covers_summed {δ : Precision} {Φ : Frame} {F : Nat} {η : List (Nat ×
   unfold summed
   cases Φ.taken [] η with
   | none => exact covers_none
-  | some W => exact covers_measured (covers_fold _ _)
+  | some W => exact covers_measured (covers_fold (op := .add) nofun _ _)
 
 /-- The causes of the vetoes of a number in a unit, or of a magnitude. -/
 abbrev unitCauses : List Cause := [.beyondExact, .scaleNotPositive]
@@ -871,19 +949,43 @@ theorem opens {s : Site} {a : Outcome} {rs : List Read} (h : Rule P σ s a rs) {
 
 /-! ## The outcome of a rule without a value -/
 
+/-- Without a value, an `entry` that reads a value of every operand is the veto that the key contains
+no value, and its operands make such a key. -/
+theorem entry_empty {δ : Precision} {Φ : Frame} {es : List Term} {vs : List Value} {o : Outcome}
+    {rs : List Read} (given : applied δ .entry vs = some o) (hn : o.NoValue)
+    (sites : rs.map (·.site) = es.map fun e => .term Φ e) (values : outcomes rs = vs.map .value)
+    (hd : ∀ r ∈ rs, Derives P σ r.site r.outcome) :
+    o = .veto .emptyKey ∧ EmptyEntry P σ Φ es := by
+  have derived := read_values (f := fun e => Site.term Φ e) sites values hd
+  change apply δ .entry (vs.map base) = some o at given
+  obtain ⟨vetoed, i, rest, key, operands, made, empty⟩ := entry_vetoed given hn
+  refine ⟨vetoed, ?_⟩
+  cases derived with
+  | nil => cases operands
+  | @cons a v as vs first others =>
+    rw [List.map_cons, List.cons.injEq] at operands
+    obtain ⟨head, rfl⟩ := operands
+    have owner : v = .instance i := by
+      cases v <;> first
+        | exact head
+        | cases head
+    exact ⟨a, as, i, vs, key, rfl, owner ▸ first, others, made, empty⟩
+
 /-- What a rule gives without a value is passed on, or the site is a source of a veto and reads none. -/
 def Sourced (P : Program) (σ : Request) (s : Site) (rs : List Read) (o : Outcome) : Prop :=
   Passed (fun n => Awaits P σ s n.1 n.2) rs o ∨ Clean rs ∧ ∃ m, o = .veto m ∧ Source P σ s m
 
 /-- A list operator over its elements. -/
 theorem each {Φ : Frame} {e b : Term} {ls : List Thunk} {op : ListOperator} {o : Outcome}
-    {rs : List Read} (h : Each' P Φ b ls op o rs) (hn : o.NoValue) :
+    {rs : List Read} (list : Derives P σ (.term Φ e) (.value (.list ls)))
+    (hd : ∀ r ∈ rs, Derives P σ r.site r.outcome) (h : Each' P Φ b ls op o rs) (hn : o.NoValue) :
     Passed others rs o ∨ Clean rs ∧ ∃ m, o = .veto m ∧ Source P σ (.term Φ (.each op e b)) m := by
   cases h with
   | map => exact absurd rfl (hn _)
   | collect hop h =>
-    rcases strictly h hn with h | ⟨k, vs, h⟩
+    rcases strictly_walked h hn with h | ⟨k, vs, sites, values, h⟩
     · exact .inl h
+    have bodies := read_values (f := fun ℓ => .term (Φ.extend ℓ) b) sites values hd
     refine .inr ⟨k, ?_⟩
     rcases hop with rfl | ⟨d, rfl⟩ | ⟨a, rfl⟩ | ⟨a, rfl⟩ | rfl | rfl
     · cases h; exact absurd rfl (hn _)
@@ -891,13 +993,13 @@ theorem each {Φ : Frame} {e b : Term} {ls : List Thunk} {op : ListOperator} {o 
       split at h
       · cases h; exact ⟨_, rfl, .sorted⟩
       · cases h; exact absurd rfl (hn _)
-    · obtain ⟨m, hm, rfl⟩ := (covers_fold vs _).causes h hn
+    · obtain ⟨m, hm, rfl⟩ := (covers_fold (op := .add) nofun vs _).causes h hn
       obtain rfl : m = .beyondExact := by simpa [causes] using hm
       exact ⟨_, rfl, .sum⟩
     · rw [collect] at h
       split at h
       · cases h; exact ⟨_, rfl, .product (by simp)⟩
-      · obtain ⟨m, hm, rfl⟩ := (covers_fold vs _).causes h hn
+      · obtain ⟨m, hm, rfl⟩ := (covers_fold (op := .multiply) nofun vs _).causes h hn
         obtain rfl : m = .beyondExact := by simpa [causes] using hm
         exact ⟨_, rfl, .product (by simp)⟩
     · rw [collect, uniqueOut] at h
@@ -908,8 +1010,9 @@ theorem each {Φ : Frame} {e b : Term} {ls : List Thunk} {op : ListOperator} {o 
       split at h
       · split at h
         · cases h; exact absurd rfl (hn _)
-        · cases h; exact ⟨_, rfl, .index (by simp)⟩
-      · cases h; exact ⟨_, rfl, .index (by simp)⟩
+        · rename_i twice
+          cases h; exact ⟨_, rfl, .duplicate list bodies twice⟩
+      · cases h; exact ⟨_, rfl, .index⟩
   | find h =>
     rcases chosen h hn with h | ⟨_, ⟨rfl, rfl⟩, _, k⟩
     · exact .inl h
@@ -1009,11 +1112,15 @@ theorem rule {s : Site} {o : Outcome} {rs : List Read} (h : Rule P σ s o rs)
     rcases headed h hn with h | ⟨_, rs', ⟨_, _, _, _, rfl⟩, s, _⟩
     · exact .inl h
     · exact .inl (.one (s List.mem_cons_self) rfl hn)
-  | primitive h =>
-    rcases strictly h hn with h | ⟨k, vs, h⟩
+  | @primitive Φ op es _ _ h =>
+    rcases strictly_walked h hn with h | ⟨k, vs, sites, values, h⟩
     · exact .inl h
-    obtain ⟨m, hm, rfl⟩ := covers_applied.causes h hn
-    exact .inr ⟨k, m, rfl, .primitive hm⟩
+    by_cases entry : op = .entry
+    · subst entry
+      obtain ⟨rfl, empty⟩ := entry_empty h hn sites values hd
+      exact .inr ⟨k, _, rfl, .empty empty⟩
+    · obtain ⟨m, hm, rfl⟩ := (covers_applied entry).causes h hn
+      exact .inr ⟨k, m, rfl, .primitive hm⟩
   | junction h => exact .inl (joined h hn)
   | choose h =>
     rcases chosen h hn with h | ⟨rs', h, s, _⟩
@@ -1026,11 +1133,14 @@ theorem rule {s : Site} {o : Outcome} {rs : List Read} (h : Rule P σ s o rs)
     | veto m => exact absurd rfl (hn _)
     | waits N => exact .inl (passed_head hn)
   | each h =>
-    rcases headed h hn with h | ⟨_, rs', ⟨ls, _, h⟩, s, k⟩
-    · exact .inl h
-    rcases each (σ := σ) h hn with h | ⟨k', h⟩
-    · exact .inl (h.mono s)
-    · exact .inr ⟨k k', h⟩
+    cases h with
+    | without _ => exact .inl (passed_head hn)
+    | value h =>
+      obtain ⟨ls, rfl, h⟩ := h
+      rcases each (hd _ List.mem_cons_self) (fun r m => hd r (List.mem_cons_of_mem _ m)) h hn
+        with h | ⟨k, h⟩
+      · exact .inl (h.mono fun _ m => List.mem_cons_of_mem _ m)
+      · exact .inr ⟨clean_value k, h⟩
   | «end» h =>
     rcases headed h hn with h | ⟨_, rs', ⟨ls, _, h⟩, s, k⟩
     · exact .inl h
@@ -1054,11 +1164,23 @@ theorem rule {s : Site} {o : Outcome} {rs : List Read} (h : Rule P σ s o rs)
     obtain ⟨m, hm, e⟩ :=
       vetoes_onScale (fun _ e => scale_error e) (fun _ => vetoes_magnitudeIn) hn
     exact .inr ⟨k k', m, e, .magnitude hm⟩
-  | measured h =>
-    rcases strictly h hn with h | ⟨k, vs, h⟩
+  | @measured Φ op es X η _ _ h =>
+    rcases strictly_walked h hn with h | ⟨k, vs, sites, values, h⟩
     · exact .inl h
-    obtain ⟨m, hm, rfl⟩ := covers_wrapped.causes h hn
-    exact .inr ⟨k, m, rfl, .measured hm⟩
+    by_cases entry : op = .entry
+    · subst entry
+      obtain ⟨W, -, made⟩ := Option.bind_eq_some_iff.mp h
+      unfold Meaning.measured at made
+      split at made
+      · cases made
+        exact absurd rfl (hn _)
+      · rename_i given
+        cases made
+        obtain ⟨e, empty⟩ := entry_empty given hn sites values hd
+        exact .inr ⟨k, _, e, .emptyMeasured empty⟩
+      · cases made
+    · obtain ⟨m, hm, rfl⟩ := (covers_wrapped entry).causes h hn
+      exact .inr ⟨k, m, rfl, .measured hm⟩
   | total h =>
     rcases headed h hn with h | ⟨_, rs', ⟨ls, _, h⟩, s, k⟩
     · exact .inl h

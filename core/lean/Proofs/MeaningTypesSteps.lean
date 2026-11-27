@@ -44,13 +44,13 @@ theorem gives_rows (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {i : Inst
     | rows _ hn =>
       refine .list (by simpa [Instance.rows] using hn) fun ℓ hℓ => ?_
       obtain ⟨j, -, rfl⟩ := List.mem_map.mp hℓ
-      exact .ready (.item (.instance (hrow _) (by simp [Instance.definition])))
+      exact .ready (fun _ _ => nofun) (.item (.instance (hrow _) (by simp [Instance.definition])))
   · rw [e] at hs ⊢
     cases hs with
     | rows _ hn =>
       refine .list (by simpa [Instance.rows] using hn) fun ℓ hℓ => ?_
       obtain ⟨j, -, rfl⟩ := List.mem_map.mp hℓ
-      exact .ready (.item (.row rfl (hrow _)))
+      exact .ready (fun _ _ => nofun) (.item (.row rfl (hrow _)))
 
 /-- A default in the scope of its definition. -/
 theorem default_typed (hP : ProgramTyped P S) {i : Instance} {D : Definition} {x : Nat}
@@ -320,6 +320,7 @@ theorem escape_moves {Φ : Frame} {Γ : Scope} {E : Base}
       cases μ with
       | strict => exact fun k hr => lt_min (trusted k hr) (by exact_mod_cast below k hr)
       | «scoped» => exact trusts_top _
+      | tidy => exact trusts_top _
 
 /-- The elements of a map. -/
 theorem map_typed {Φ : Frame} {Γ : Scope} {ls : List Thunk} {b : Term} {E E' : Base} {n : Nat}
@@ -708,7 +709,7 @@ theorem sound (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {Φ : Frame} {
     intros
     intro _ _ Φ T ht v e
     cases e
-    cases ht with | ready h => exact h
+    cases ht with | ready _ h => exact h
   case term =>
     intros
     rename_i he ih
@@ -933,7 +934,7 @@ theorem holds_typed (hP : ProgramTyped P S) {v : Value} {s : Site} (h : Holds P 
     intro τ Φ T hv
     cases hv with
     | item h => cases h
-    | list _ ht => cases ht _ hℓ with | ready h => exact ih _ _ _ h
+    | list _ ht => cases ht _ hℓ with | ready _ h => exact ih _ _ _ h
   | parameter hD hp =>
     exact fun _ Φ T hv => .parameter (hinst hv) hD (List.getElem?_eq_some_iff.mp hp).1
   | result hD hq => exact fun _ Φ T hv => site_body hP (hinst hv) hD hq
@@ -1001,7 +1002,7 @@ theorem sized_typed (hP : ProgramTyped P S) (hσ : RequestTyped P S σ) {F : Nat
       obtain ⟨τ, Φ, ds, typed⟩ := hW _ (ownerOf_mem hG)
       have value : ValueT P S σ μ τ Φ (.instance w) (.item (.inst ds)) := by
         cases h with
-        | ready => cases typed with | ready h => exact h
+        | ready => cases typed with | ready _ h => exact h
         | term he =>
           cases typed with
           | term hf hT hn hm =>
@@ -1069,7 +1070,7 @@ theorem each_typed {Φ : Frame} {Γ : Scope} {E E' : Base} {b : Term} {ls : List
   | quantifier h => exact joined_sites h hbodies
 
 /-- The frame of the predicates of a parameter. -/
-theorem predicate_typed (hμ : μ = .scoped) (hP : ProgramTyped P S) {i : Instance} {D : Definition}
+theorem predicate_typed (hμ : μ ≠ .strict) (hP : ProgramTyped P S) {i : Instance} {D : Definition}
     {x : Nat} {p : Parameter} {v : Value} {c : Predicate} (hi : InstT P S σ μ i)
     (hD : P.definitionOf i = some D) (hp : D.parameters[x]? = some p) (hc : c ∈ p.predicates)
     (hv : ValueT P S σ μ ⊤ i.frame v (S.parameter i.definition x)) :
@@ -1095,16 +1096,22 @@ theorem predicate_typed (hμ : μ = .scoped) (hP : ProgramTyped P S) {i : Instan
       | list => exact ⟨same _ _ whole.1, whole.2⟩
     | succ k => simp [Scope.predicate] at hk
   refine .term (τ := ⊤) ⟨.mk hi rfl rfl (fun k ℓ T hk hT => ?_)
-    (fun e => by cases hμ.symm.trans e) (fun _ => ⟨rfl, formed⟩),
+    (fun e => absurd e hμ) (fun _ => ⟨rfl, formed⟩),
     hpt.predicates c hc, native_term (terms_condition hD hp hc)⟩
   cases k with
   | zero =>
     cases hk
     cases hT
-    exact .ready (value_moves hv (moves_inst hpt.wellFormed rfl))
+    refine .ready (fun _ es e => ?_) (value_moves hv (moves_inst hpt.wellFormed rfl))
+    -- A value of the type of a parameter is no index.
+    rw [e] at hv
+    have none := hpt.noIndex
+    generalize S.parameter i.definition x = T at hv none
+    cases hv with
+    | item hv => cases hv with | index => exact none _ _ _ rfl
   | succ k => simp at hk
 
-theorem refined_typed (hμ : μ = .scoped) (hP : ProgramTyped P S) {i : Instance} {D : Definition}
+theorem refined_typed (hμ : μ ≠ .strict) (hP : ProgramTyped P S) {i : Instance} {D : Definition}
     {x : Nat} {p : Parameter} {v : Value} {f : Nat → Outcome} {o : Outcome} {rs : List Read}
     (hi : InstT P S σ μ i) (hD : P.definitionOf i = some D) (hp : D.parameters[x]? = some p)
     (hv : ValueT P S σ μ ⊤ i.frame v (S.parameter i.definition x))
@@ -1172,7 +1179,7 @@ theorem parts_sites {Φ : Frame} {Γ : Scope} {es : List Term} (hf : FrameT P S 
   exact .term ⟨hf, hT, hn e he⟩
 
 /-- Every site that a typed site reads is typed. -/
-theorem reads_typed (hμ : μ = .scoped) (hP : ProgramTyped P S) (hσ : RequestTyped P S σ)
+theorem reads_typed (hμ : μ ≠ .strict) (hP : ProgramTyped P S) (hσ : RequestTyped P S σ)
     {s : Site} {o : Outcome}
     {rs : List Read} (hs : SiteT P S σ μ s) (h : Rule P σ s o rs) (hd : AllDerived P σ rs) :
     AllSites (SiteT P S σ μ) rs := by
@@ -1329,7 +1336,7 @@ theorem reads_typed (hμ : μ = .scoped) (hP : ProgramTyped P S) (hσ : RequestT
     obtain ⟨ℓ, hℓ, rfl⟩ := List.mem_map.mp hs
     exact .term ⟨frame_extend hf hdef (wellFormed he).1 (hl ℓ hℓ), hb, hnb⟩
 
-theorem demanded_typed (hμ : μ = .scoped) (hP : ProgramTyped P S) (hσ : RequestTyped P S σ)
+theorem demanded_typed (hμ : μ ≠ .strict) (hP : ProgramTyped P S) (hσ : RequestTyped P S σ)
     {s t : Site}
     (h : Demanded P σ s t) : SiteT P S σ μ s → SiteT P S σ μ t := by
   induction h with
@@ -1350,7 +1357,8 @@ open MeaningTypes in
 /-- Every site that an evaluation reaches is typed. -/
 theorem reached_typed {P : Program} {S : Signature} {σ : Request} : ReachedTyped P S σ := by
   rintro hP hσ s ⟨t, ht, h⟩
-  have typed : SiteT P S σ .scoped s := demanded_typed rfl hP hσ h (swept_typed hP hσ ht)
+  have loose : Mode.scoped ≠ Mode.strict := nofun
+  have typed : SiteT P S σ .scoped s := demanded_typed loose hP hσ h (swept_typed hP hσ ht)
   cases typed with
   | term ht => exact .term ⟨frame_spec ht.frame, ht.typed, ht.native⟩
   | parameter hi hD hx => exact .parameter (inst_spec hi) hD hx

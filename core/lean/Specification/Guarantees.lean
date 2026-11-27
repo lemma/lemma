@@ -45,14 +45,14 @@ def keyOf (i : Instance) (p : Parameter) : Key := i.path ++ [.label p.label]
 
 /-! ## 5. Provenance -/
 
-/-- 8: the causes with which an operator vetoes. -/
+/-- 8: the causes with which an operator vetoes, but for that of `entry`, which has its condition
+among the sources. -/
 def causes : Operator → List Cause
   | .add | .subtract | .multiply => [.beyondExact]
   | .divide | .modulo => [.divisionByZero, .beyondExact]
   | .round | .floor | .ceiling => [.stepNotPositive, .beyondExact]
   | .less | .atMost | .greater | .atLeast | .range | .member => [.noOrdering]
   | .top => [.countNotWhole]
-  | .entry => [.emptyKey]
   | .lookup => [.noOrdering, .noMatch]
   | .sqrt | .sin | .cos | .tan | .asin | .acos | .atan | .log | .exp | .power =>
     [.beyondExact, .outsideDomain, .divisionByZero, .notDecided]
@@ -60,6 +60,13 @@ def causes : Operator → List Cause
   | .shiftCalendar => [.notMonths, .dateOutOfRange]
   | .calendarYear | .calendarMonth | .calendarWeek => [.dateOutOfRange]
   | _ => []
+
+/-- 7.10: the operands of an `entry` in a frame have values, an instance and values that make a key
+with a part that contains no value. -/
+def EmptyEntry (Φ : Frame) (es : List Term) : Prop := ∃ a as i vs key, es = a :: as ∧
+  Derives P σ (.term Φ a) (.value (.instance i)) ∧
+  List.Forall₂ (fun e v => Derives P σ (.term Φ e) (.value v)) as vs ∧
+  (vs.map base).mapM part = some key ∧ ∃ x ∈ key, x.Empty
 
 /-- 3.2: the sites of vetoes. -/
 inductive Source : Site → Cause → Prop
@@ -84,8 +91,17 @@ inductive Source : Site → Cause → Prop
       Source (.term Φ (.each (.product k) e b)) m
   | total {Φ F η e b} : Source (.term Φ (.total F η e b)) .beyondExact
   | unique {Φ e b} : Source (.term Φ (.each .unique e b)) .noOrdering
-  | index {Φ e b m} : m ∈ [Cause.noOrdering, .duplicateKey] →
-      Source (.term Φ (.each .index e b)) m
+  | index {Φ e b} : Source (.term Φ (.each .index e b)) .noOrdering
+  /-- An `index` whose bodies give entries that are not distinct. -/
+  | duplicate {Φ e b ls vs} : Derives P σ (.term Φ e) (.value (.list ls)) →
+      List.Forall₂ (fun ℓ v => Derives P σ (.term (Φ.extend ℓ) b) (.value v)) ls vs →
+      ¬ Distinct (vs.flatMap entries) → Source (.term Φ (.each .index e b)) .duplicateKey
+  /-- An `entry` with a part of its key that contains no value. -/
+  | empty {Φ es} : EmptyEntry P σ Φ es → Source (.term Φ (.primitive .entry es)) .emptyKey
+  /-- The same of the operator `entry` with a measure as its result, which no typed program
+  holds. -/
+  | emptyMeasured {Φ es X η} : EmptyEntry P σ Φ es →
+      Source (.term Φ (.measured .entry es X η)) .emptyKey
   | end {Φ last e} : Source (.term Φ (.end last e)) .listEmpty
 
 /-- A veto is that of a demanded site that is a source of it, and that reads no veto. -/

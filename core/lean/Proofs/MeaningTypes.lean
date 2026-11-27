@@ -352,11 +352,11 @@ theorem thunk_inst {Φ' Φ : Frame} {ℓ : Thunk} {ds ds' : Finset Nat}
     (h : ThunkT P S σ μ τ' Φ' ℓ (.item (.inst ds))) (hs : ds ⊆ ds') :
     ThunkT P S σ μ τ Φ ℓ (.item (.inst ds')) := by
   cases h with
-  | ready hv =>
+  | ready _ hv =>
     cases hv with
     | item hv =>
       cases hv with
-      | «instance» hi hd => exact .ready (.item (.instance hi (hs hd)))
+      | «instance» hi hd => exact .ready (fun _ _ => nofun) (.item (.instance hi (hs hd)))
   | term hf ht hn hm => exact .term hf ht hn (moves_trans hm (.item (.inst hs)))
   | veto hf => exact .veto hf
 
@@ -438,7 +438,7 @@ theorem thunk_item_moves {Φ' Φ : Frame} {ℓ : Thunk} {E E' : Base}
     (h : ThunkT P S σ μ τ' Φ' ℓ (.item E)) (hm : BaseMovesT P σ τ' τ Φ' Φ E E') :
     ThunkT P S σ μ τ Φ ℓ (.item E') := by
   cases h with
-  | ready hv => cases hv with | item hv => exact .ready (.item (item_moves hv hm))
+  | ready hn hv => cases hv with | item hv => exact .ready hn (.item (item_moves hv hm))
   | term hf ht hn hm' => exact .term hf ht hn (moves_trans hm' (.item hm))
   | veto hf => exact .veto hf
 
@@ -446,7 +446,7 @@ theorem thunk_item_fits {Φ : Frame} {ℓ : Thunk} {E E' : Base}
     (h : ThunkT P S σ μ τ Φ ℓ (.item E)) (hf : E.Fits E') (hg : Grounded P E') :
     ThunkT P S σ μ τ Φ ℓ (.item E') := by
   cases h with
-  | ready hv => cases hv with | item hv => exact .ready (.item (item_fits hv hf))
+  | ready hn hv => cases hv with | item hv => exact .ready hn (.item (item_fits hv hf))
   | veto hf => exact .veto hf
   | term hΦ ht hn hm =>
     cases hm with
@@ -491,7 +491,7 @@ theorem value_fits {Φ : Frame} {v : Value} {T T' : Ty} (h : ValueT P S σ μ τ
 theorem thunk_moves {Φ' Φ : Frame} {ℓ : Thunk} {T T' : Ty} (h : ThunkT P S σ μ τ' Φ' ℓ T)
     (hm : MovesT P σ τ' τ Φ' Φ T T') : ThunkT P S σ μ τ Φ ℓ T' := by
   cases h with
-  | ready hv => exact .ready (value_moves hv hm)
+  | ready hn hv => exact .ready hn (value_moves hv hm)
   | term hf ht hn hm' => exact .term hf ht hn (moves_trans hm' hm)
   | veto hf => exact .veto hf
 
@@ -524,22 +524,24 @@ theorem inst_view {i : Instance} (h : InstT P S σ μ i) : InstView P S σ μ i 
 theorem inst_strict {i : Instance} (h : InstT P S σ .strict i) : InstanceTyped P S σ i := by
   cases h with
   | spec _ h => exact h
-  | root e => cases e
-  | applied e => cases e
-  | row _ e => cases e
+  | root e => exact absurd rfl e
+  | applied e => exact absurd rfl e
+  | row _ e => exact absurd rfl e
 
 theorem inst_root : InstT P S σ μ (.root P.root) := by
-  cases μ with
-  | strict => exact .spec rfl .root
-  | «scoped» => exact .root rfl
+  by_cases h : μ = .strict
+  · subst h
+    exact .spec rfl .root
+  · exact .root h
 
 theorem inst_row {i : Instance} {D : Definition} {x : Nat} {p : Parameter} {d : Nat} (j : Nat)
     (hi : InstT P S σ μ i) (hD : P.definitionOf i = some D) (hp : D.parameters[x]? = some p)
     (ha : i.argument x = none) (hr : RowsOf (S.parameter i.definition x) d) :
     InstT P S σ μ (.row i p.label j d) := by
-  cases μ with
-  | strict => exact .spec rfl (.row j (inst_strict hi) hD hp ha hr)
-  | «scoped» => exact .row j rfl hi hD hp ha hr
+  by_cases h : μ = .strict
+  · subst h
+    exact .spec rfl (.row j (inst_strict hi) hD hp ha hr)
+  · exact .row j h hi hD hp ha hr
 
 /-- An application is typed only outside the bodies of list operators. -/
 theorem apply_outside {Γ : Scope} {f n : Nat} {arguments : List (Nat × Bool × Term)}
@@ -556,15 +558,15 @@ theorem inst_applied {Φ : Frame} {Γ : Scope} {f n : Nat} {arguments : List (Na
     (ht : HasType P S Γ (.apply f n arguments providers) (.item (.inst {f})))
     (hn : Native P Γ.definition (.apply f n arguments providers)) :
     InstT P S σ μ (.applied Φ f n arguments providers) := by
-  cases μ with
-  | «scoped» => exact .applied rfl hf ht hn
-  | strict =>
+  by_cases h : μ = .strict
+  · subst h
     have whole : FrameTyped P S σ Φ Γ := by
       cases hf with
       | root => exact .root
       | mk _ _ _ _ typed => exact typed rfl (apply_outside ht)
       | provider _ _ _ _ typed => exact typed rfl (apply_outside ht)
     exact .spec rfl (.applied whole ht hn)
+  · exact .applied h hf ht hn
 
 /-! ## Frames -/
 
@@ -673,38 +675,45 @@ theorem extend_bound (Φ : Frame) (ℓ : Thunk) {k : Nat} (h : k < Φ.bound.leng
     simp only [Frame.extend, Frame.bound] at h ⊢
     exact List.getElem?_append_left h
 
-/-- A type says the same when the frame is extended. In `scoped` typing it is well formed in the
-scope of the frame. -/
+/-- A type says the same when the frame is extended. In `scoped` and `tidy` typing it is well formed
+in the scope of the frame. -/
 theorem moves_extend {Φ : Frame} {Γ : Scope} {T : Ty}
     (hl : Φ.bound.length = Γ.binders.length)
-    (hw : μ = .scoped → τ = ⊤ ∧ BaseIn P S Γ T.base) (ℓ : Thunk) :
+    (hw : μ ≠ .strict → τ = ⊤ ∧ BaseIn P S Γ T.base) (ℓ : Thunk) :
     MovesT P σ τ (deeper μ τ Γ.binders.length) Φ (Φ.extend ℓ) T T := by
   refine moves_of (baseMoves_of (fun _ _ => (extend_inst Φ ℓ).symm) fun π hπ trusted => ?_)
   have same : (∀ k, π.root = .binder k → k < Γ.binders.length) →
       ∀ o, Evaluates P σ Φ π.term o ↔ Evaluates P σ (Φ.extend ℓ) π.term o := fun h =>
     path_like (extend_inst Φ ℓ).symm fun k hk => (extend_bound Φ ℓ (hl ▸ h k hk)).symm
-  cases μ with
-  | strict =>
-    refine ⟨fun k hk => lt_of_lt_of_le (trusted k hk) (min_le_left _ _), same fun k hk => ?_⟩
-    exact_mod_cast lt_of_lt_of_le (trusted k hk) (min_le_right _ _)
-  | «scoped» =>
-    obtain ⟨top, formed⟩ := hw rfl
+  have loose : μ ≠ .strict → Trusts τ π.root ∧ ∀ o,
+      Evaluates P σ Φ π.term o ↔ Evaluates P σ (Φ.extend ℓ) π.term o := fun h => by
+    obtain ⟨top, formed⟩ := hw h
     refine ⟨top ▸ trusts_top _, same fun k hk => ?_⟩
     have hr := mentions_root formed hπ
     rw [hk] at hr
     exact hr
+  cases μ with
+  | strict =>
+    refine ⟨fun k hk => lt_of_lt_of_le (trusted k hk) (min_le_left _ _), same fun k hk => ?_⟩
+    exact_mod_cast lt_of_lt_of_le (trusted k hk) (min_le_right _ _)
+  | «scoped» => exact loose nofun
+  | tidy => exact loose nofun
 
 theorem frame_extend {Φ : Frame} {Γ : Scope} {ℓ : Thunk} {E : Base} (h : FrameT P S σ μ τ Φ Γ)
     (hd : Γ.definition ≠ none) (hw : BaseIn P S Γ E)
     (ht : ThunkT P S σ μ τ Φ ℓ (.item E)) :
     FrameT P S σ μ (deeper μ τ Γ.binders.length) (Φ.extend ℓ) (Γ.bind E) := by
   have length := frame_bound h
-  have side : (μ = .scoped → τ = ⊤ ∧ BindersFormed P S Γ) → μ = .scoped →
+  have side : (μ ≠ .strict → τ = ⊤ ∧ BindersFormed P S Γ) → μ ≠ .strict →
       deeper μ τ Γ.binders.length = ⊤ ∧ BindersFormed P S (Γ.bind E) := fun formed e =>
-    ⟨by subst e; rfl, formed_bind (formed e).2 hw⟩
+    ⟨by
+      cases μ with
+      | strict => exact absurd rfl e
+      | «scoped» => rfl
+      | tidy => rfl, formed_bind (formed e).2 hw⟩
   have bound : ∀ ρ : List Thunk, Φ.bound = ρ → ρ.length = Γ.binders.length →
       (∀ (k : Nat) ℓ T, ρ[k]? = some ℓ → Γ.binders[k]? = some T → ThunkT P S σ μ τ Φ ℓ T) →
-      (μ = .scoped → τ = ⊤ ∧ BindersFormed P S Γ) →
+      (μ ≠ .strict → τ = ⊤ ∧ BindersFormed P S Γ) →
       ∀ (k : Nat) ℓ' T, (ρ ++ [ℓ])[k]? = some ℓ' → (Γ.bind E).binders[k]? = some T →
         ThunkT P S σ μ (deeper μ τ Γ.binders.length) (Φ.extend ℓ) ℓ' T := by
     intro ρ _ hl hρ formed k ℓ' T hk hT
@@ -2378,7 +2387,11 @@ theorem given_typed {Φ : Frame} {offset : Int} {F : Nat} {W : List (Nat × Thun
       rw [e]
       exact List.mem_map.mpr ⟨u, hu, rfl⟩
     obtain ⟨x, hx, hxu⟩ := List.mem_map.mp this
-    exact .ready (.item (given_item (hi x hx) hm hxu))
+    refine .ready (fun _ es e => ?_) (.item (given_item (hi x hx) hm hxu))
+    have typed := given_item (hi x hx) hm hxu
+    rw [e] at typed
+    cases typed
+    cases hi x hx
   | rows => cases h
 
 /-! ## What gives a parameter its outcome -/

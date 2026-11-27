@@ -53,7 +53,7 @@ termination_by structural h
 theorem thunk_scoped {Φ : Frame} {ℓ : Thunk} {T : Ty} (h : ThunkTyped P S σ Φ ℓ T) :
     ThunkT P S σ .scoped ⊤ Φ ℓ T :=
   match h with
-  | .ready h => .ready (value_scoped h)
+  | .ready h => .ready (fun e => nomatch e) (value_scoped h)
   | .term frame typed native moves =>
     .term (frame_scoped frame) typed native (moves_strict moves)
   | .veto frame => .veto (frame_scoped frame)
@@ -61,10 +61,10 @@ termination_by structural h
 
 theorem inst_scoped {i : Instance} (h : InstanceTyped P S σ i) : InstT P S σ .scoped i :=
   match h with
-  | .root => .root rfl
-  | .applied frame typed native => .applied rfl (frame_scoped frame) typed native
+  | .root => .root nofun
+  | .applied frame typed native => .applied nofun (frame_scoped frame) typed native
   | .row j owner defined parameter open_ rows =>
-    .row j rfl (inst_scoped owner) defined parameter open_ rows
+    .row j nofun (inst_scoped owner) defined parameter open_ rows
 termination_by structural h
 
 theorem frame_scoped {Φ : Frame} {Γ : Scope} (h : FrameTyped P S σ Φ Γ) :

@@ -9,7 +9,9 @@ number of variables that the frame had.
 
 `strict` typing is what the typing of `Specification` gives, and every path is trusted in it, until
 a frame is extended. `scoped` typing is that of frames in whose scopes the types of the variables are
-well formed: every path stays trusted, and it gives the typing of `Specification`. -/
+well formed: every path stays trusted, and it gives the typing of `Specification`. `tidy` typing is
+`scoped` typing in which no ready thunk holds an index: the sites that an evaluation reaches have
+it, so that every index there is the value of a term. -/
 
 namespace Lemma.Meaning
 
@@ -97,6 +99,8 @@ inductive Mode where
   | strict
   /-- Every path is trusted, and the type of every variable is well formed in its scope. -/
   | scoped
+  /-- As `scoped`, and no ready thunk holds an index. -/
+  | tidy
 deriving DecidableEq
 
 /-- A path of this root is trusted below the bound. -/
@@ -107,6 +111,7 @@ noncomputable def deeper (μ : Mode) (τ : ℕ∞) (n : Nat) : ℕ∞ :=
   match μ with
   | .strict => min τ n
   | .scoped => ⊤
+  | .tidy => ⊤
 
 theorem trusts_top (r : Root) : Trusts ⊤ r := fun k _ => ENat.natCast_lt_top k
 
@@ -194,21 +199,22 @@ inductive ValueT : ℕ∞ → Frame → Value → Ty → Prop
       ValueT τ Φ (.list ls) (.list E n)
 
 inductive ThunkT : ℕ∞ → Frame → Thunk → Ty → Prop
-  | ready {τ Φ v T} : ValueT τ Φ v T → ThunkT τ Φ (.ready v) T
+  | ready {τ Φ v T} : (μ = .tidy → ∀ es, v ≠ .index es) → ValueT τ Φ v T →
+      ThunkT τ Φ (.ready v) T
   | term {τ τ' Φ Φ' Γ t T T'} : FrameT τ' Φ' Γ → HasType P S Γ t T' → Native P Γ.definition t →
       MovesT P σ τ' τ Φ' Φ T' T → ThunkT τ Φ (.term Φ' t) T
   | veto {τ τ' Φ Φ' Γ message T} : FrameT τ' Φ' Γ → ThunkT τ Φ (.term Φ' (.veto message)) T
 
-/-- In `strict` typing a well typed instance, and in `scoped` typing one that is made in a
-`scoped` frame. -/
+/-- In `strict` typing a well typed instance, and in any other one that is made in a frame of that
+typing. -/
 inductive InstT : Instance → Prop
   | spec {i} : μ = .strict → InstanceTyped P S σ i → InstT i
-  | root : μ = .scoped → InstT (.root P.root)
-  | applied {τ Φ Γ f n arguments providers} : μ = .scoped → FrameT τ Φ Γ →
+  | root : μ ≠ .strict → InstT (.root P.root)
+  | applied {τ Φ Γ f n arguments providers} : μ ≠ .strict → FrameT τ Φ Γ →
       HasType P S Γ (.apply f n arguments providers) (.item (.inst {f})) →
       Native P Γ.definition (.apply f n arguments providers) →
       InstT (.applied Φ f n arguments providers)
-  | row {i D x p d} (j : Nat) : μ = .scoped → InstT i → P.definitionOf i = some D →
+  | row {i D x p d} (j : Nat) : μ ≠ .strict → InstT i → P.definitionOf i = some D →
       D.parameters[x]? = some p → i.argument x = none → RowsOf (S.parameter i.definition x) d →
       InstT (.row i p.label j d)
 
@@ -217,14 +223,14 @@ inductive FrameT : ℕ∞ → Frame → Scope → Prop
   | mk {τ i ρ Γ} : InstT i → Γ.definition = some i.definition → ρ.length = Γ.binders.length →
       (∀ (k : Nat) ℓ T, ρ[k]? = some ℓ → Γ.binders[k]? = some T → ThunkT τ (.mk i ρ) ℓ T) →
       (μ = .strict → Γ.body = false → FrameTyped P S σ (.mk i ρ) Γ) →
-      (μ = .scoped → τ = ⊤ ∧ BindersFormed P S Γ) →
+      (μ ≠ .strict → τ = ⊤ ∧ BindersFormed P S Γ) →
       FrameT τ (.mk i ρ) Γ
   | provider {τ i ρ Γ} : InstT i → Γ.definition = some i.definition →
       ρ.length = Γ.binders.length →
       (∀ (k : Nat) ℓ T, ρ[k]? = some ℓ → Γ.binders[k]? = some T →
         ThunkT τ (.provider i ρ) ℓ T) →
       (μ = .strict → Γ.body = false → FrameTyped P S σ (.provider i ρ) Γ) →
-      (μ = .scoped → τ = ⊤ ∧ BindersFormed P S Γ) →
+      (μ ≠ .strict → τ = ⊤ ∧ BindersFormed P S Γ) →
       FrameT τ (.provider i ρ) Γ
 
 end
@@ -324,7 +330,7 @@ termination_by structural h
 theorem thunk_strict {Φ : Frame} {ℓ : Thunk} {T : Ty} (h : ThunkTyped P S σ Φ ℓ T) :
     ThunkT P S σ .strict ⊤ Φ ℓ T :=
   match h with
-  | .ready h => .ready (value_strict h)
+  | .ready h => .ready (fun e => nomatch e) (value_strict h)
   | .term frame typed native moves =>
     .term (frame_strict frame) typed native (moves_strict moves)
   | .veto frame => .veto (frame_strict frame)
@@ -421,7 +427,7 @@ termination_by structural h
 theorem thunk_spec {τ : ℕ∞} {Φ : Frame} {ℓ : Thunk} {T : Ty} (h : ThunkT P S σ .scoped τ Φ ℓ T)
     (top : τ = ⊤) : ThunkTyped P S σ Φ ℓ T :=
   match h, top with
-  | .ready h, top => .ready (value_spec h top)
+  | .ready _ h, top => .ready (value_spec h top)
   | .term frame typed native moves, top =>
     .term (frame_spec frame) typed native (moves_spec (top ▸ moves))
   | .veto frame, _ => .veto (frame_spec frame)
@@ -441,15 +447,15 @@ theorem frame_spec {τ : ℕ∞} {Φ : Frame} {Γ : Scope} (h : FrameT P S σ .s
   match h with
   | .root => .root
   | .mk instanced defined length typed _ formed => by
-    have top := (formed rfl).1
+    have top := (formed nofun).1
     have thunks := fun k ℓ T hk hT => thunk_spec (typed k ℓ T hk hT) top
-    have binders := (formed rfl).2
+    have binders := (formed nofun).2
     have owner := inst_spec instanced
     constructor <;> assumption
   | .provider instanced defined length typed _ formed => by
-    have top := (formed rfl).1
+    have top := (formed nofun).1
     have thunks := fun k ℓ T hk hT => thunk_spec (typed k ℓ T hk hT) top
-    have binders := (formed rfl).2
+    have binders := (formed nofun).2
     have owner := inst_spec instanced
     constructor <;> assumption
 termination_by structural h

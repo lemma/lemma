@@ -1438,19 +1438,27 @@ def IntermediateOwnersKnown : Prop := ProgramTyped P S → RequestTyped P S σ �
       ∃ i, w = .instance i ∧ InstanceTyped P S σ i ∧ IsOwner P G i.definition ∧
         ∀ π ds, O G = .one π ds → i.definition ∈ ds
 
-/-- Every owner of a value that a primitive gives is that of the operand that the descriptor names
-for the family, whose outcomes the owner of every operand value for that family has; or it is one
-that the descriptor names a term for, and then no operand value has an owner for that family. -/
-def KeepsOwner : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ Φ Γ op es X η T q Y W G ℓ,
+/-- No operand has an owner for the family: the operands have types that a row of the operator reads
+for a result of `X`, and none of these has an origin for the family. -/
+def NoOperandHas (Γ : Scope) (op : Operator) (es : List Term) (X : MeasureOf) (G : Nat) : Prop :=
+  ∃ Es U, HasTypes P S Γ es Es ∧ MeasureRow P S op es Es X U ∧ ∀ E ∈ Es, E.origins G = .none
+
+/-- A primitive names an owner only for a family that no operand's type has an owner for. Every
+owner of a value that it gives is that of the operand that the descriptor names for the family,
+whose outcomes the owner of every operand value for that family has; or it is one that the
+descriptor names a term for, and then no operand value has an owner for that family. -/
+def KeepsOwner : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ Φ Γ op es X η T,
   TermTyped P S σ Φ Γ (.measured op es X η) T →
-  Evaluates P σ Φ (.measured op es X η) (.value (.measure q Y W)) → ownerOf W G = some ℓ →
-  (∃ j e q' Y' W', (G, Taken.operand j) ∈ η ∧ es[j]? = some e ∧
-      Evaluates P σ Φ e (.value (.measure q' Y' W')) ∧ ownerOf W' G = some ℓ ∧
-      ∀ e' ∈ es, ∀ q'' Y'' W'' ℓ', Evaluates P σ Φ e' (.value (.measure q'' Y'' W'')) →
-        ownerOf W'' G = some ℓ' → ∀ o, Forces P σ ℓ' o ↔ Forces P σ ℓ o) ∨
-  (∃ ω, (G, Taken.named ω) ∈ η ∧ ℓ = .term Φ ω ∧
-      ∀ e' ∈ es, ∀ q'' Y'' W'', Evaluates P σ Φ e' (.value (.measure q'' Y'' W'')) →
-        ownerOf W'' G = none)
+  (∀ G ω, (G, Taken.named ω) ∈ η → NoOperandHas P S Γ op es X G) ∧
+  ∀ q Y W G ℓ, Evaluates P σ Φ (.measured op es X η) (.value (.measure q Y W)) →
+    ownerOf W G = some ℓ →
+    (∃ j e q' Y' W', (G, Taken.operand j) ∈ η ∧ es[j]? = some e ∧
+        Evaluates P σ Φ e (.value (.measure q' Y' W')) ∧ ownerOf W' G = some ℓ ∧
+        ∀ e' ∈ es, ∀ q'' Y'' W'' ℓ', Evaluates P σ Φ e' (.value (.measure q'' Y'' W'')) →
+          ownerOf W'' G = some ℓ' → ∀ o, Forces P σ ℓ' o ↔ Forces P σ ℓ o) ∨
+    (∃ ω, (G, Taken.named ω) ∈ η ∧ ℓ = .term Φ ω ∧
+        ∀ e' ∈ es, ∀ q'' Y'' W'', Evaluates P σ Φ e' (.value (.measure q'' Y'' W'')) →
+          ownerOf W'' G = none)
 
 /-- The terms that take measures of one family, or intermediates of one dimension. -/
 def TakesOneFamily : Term → Prop
@@ -1508,11 +1516,13 @@ inductive Amounts : Value → Dimension → ℚ → Prop
   | measure {q X W} : Amounts (.measure q X W) (X.dim P S) q
 
 /-- The dimension and the exact base magnitude of a product, a quotient or a power, from those of
-its operands. -/
+its operands. A quotient by zero has none, and neither has a power of zero to a negative exponent
+(8.2). -/
 inductive Computed : Operator → List (Dimension × ℚ) → Dimension → ℚ → Prop
   | product {a x b y} : Computed .multiply [(a, x), (b, y)] (a + b) (x * y)
   | quotient {a x b y} : y ≠ 0 → Computed .divide [(a, x), (b, y)] (a - b) (x / y)
-  | power {a x} {n : Int} : Computed .power [(a, x), (0, (n : ℚ))] (n • a) (x ^ n)
+  | power {a x} {n : Int} : x ≠ 0 ∨ 0 ≤ n →
+      Computed .power [(a, x), (0, (n : ℚ))] (n • a) (x ^ n)
 
 /-- The term is the primitive on these operands, with a plain result or a measure. -/
 def IsPrimitive (t : Term) (op : Operator) (es : List Term) : Prop :=
@@ -1635,5 +1645,226 @@ def ReadBackGiven : Prop := ∀ i D x p g F ω v, P.definitionOf i = some D →
   (∀ item, g = .item item → ItemReadsBack P σ F item v) ∧
   ∀ items, g = .list items → ∃ values : List Value,
     v = .list (values.map .ready) ∧ List.Forall₂ (ItemReadsBack P σ F) items values
+
+/-! ## 12. Every use of a scale (theorem 6)
+
+`ScalesExact` speaks of calculations that give a value. These speak of every outcome. -/
+
+/-- The values of the scale terms of the dynamic units in the expansion of a unit for owners, in
+the order of the expansion: each is that of the term that the definition of the owner of its family
+gives the unit, in the instance frame of that owner (7.11). -/
+def ScaleValues (F u : Nat) (W : List (Nat × Thunk)) (values : List ℚ) : Prop :=
+  List.Forall₂ (fun x t => ∃ i Φ e, OwnerIs P σ W x.1.1 i ∧ P.scaleTerm x.1 i = some (Φ, e) ∧
+    Evaluates P σ Φ e (.value (.number t))) (P.expansion F u).factors values
+
+/-- The powers of these values by the exponents of the expansion. -/
+noncomputable def scalePowers (F u : Nat) (values : List ℚ) : List ℚ :=
+  List.zipWith (fun x t => t ^ x.2) (P.expansion F u).factors values
+
+/-- Every power, and every product of the coefficient with the powers up to one of them, is within
+the limit of exact arithmetic (7.11, 8.2). -/
+def WithinExact (coefficient : ℚ) (powers : List ℚ) : Prop :=
+  (∀ q ∈ powers, Fits q) ∧ ∀ k < powers.length, Fits (coefficient * (powers.take (k + 1)).prod)
+
+/-- The scale of a unit for owners, as a calculation has it (7.11). All of it rests on the values of
+the declarers' scale terms: the veto that the scale is not positive, where one of them is at most
+zero; the veto of the limit, where all are greater than zero and a power or a product is beyond it;
+and otherwise the coefficient times the powers, which is greater than zero. -/
+inductive ScaleOf (F u : Nat) (W : List (Nat × Thunk)) : Except Cause ℚ → Prop
+  | notPositive {values} : ScaleValues P σ F u W values → (∃ t ∈ values, t ≤ 0) →
+      ScaleOf F u W (.error .scaleNotPositive)
+  | beyond {values} : ScaleValues P σ F u W values → (∀ t ∈ values, 0 < t) →
+      ¬ WithinExact (P.expansion F u).coefficient (scalePowers P F u values) →
+      ScaleOf F u W (.error .beyondExact)
+  | scale {values s} : ScaleValues P σ F u W values → (∀ t ∈ values, 0 < t) →
+      WithinExact (P.expansion F u).coefficient (scalePowers P F u values) →
+      s = (P.expansion F u).coefficient * (scalePowers P F u values).prod → 0 < s →
+      ScaleOf F u W (.ok s)
+
+/-- What a calculation with a scale `x` comes to: the veto of the scale; or, with a scale `s`, the
+value of the number `number s`, and the veto of the limit where that number is beyond it. -/
+inductive UsesScale (x : Except Cause ℚ) (number : ℚ → ℚ) (value : ℚ → Value) : Outcome → Prop
+  | veto {m} : x = .error m → UsesScale x number value (.veto m)
+  | value {s} : x = .ok s → Fits (number s) → UsesScale x number value (.value (value (number s)))
+  | beyond {s} : x = .ok s → ¬ Fits (number s) → UsesScale x number value (.veto .beyondExact)
+
+/-- An outcome that comes from what is read: a veto that a read has, or waiting where a read
+waits. -/
+def FromReads (o : Outcome) (rs : List Read) : Prop :=
+  (∃ m, o = .veto m ∧ ∃ r ∈ rs, r.outcome = .veto m) ∨
+    (∃ N, o = .waits N ∧ ∃ r ∈ rs, ∃ M, r.outcome = .waits M)
+
+/-- The numbers in units that a request value that is no list writes. -/
+def GivenItem.magnitudes : GivenItem → List (ℚ × Nat)
+  | .magnitude n u => [(n, u)]
+  | .range a b => a.magnitudes ++ b.magnitudes
+  | _ => []
+
+/-- The numbers in units that a request value writes. -/
+def Given.magnitudes : Given → List (ℚ × Nat)
+  | .item i => i.magnitudes
+  | .list items => items.flatMap GivenItem.magnitudes
+  | _ => []
+
+/-- A range with an end that is not a number in a unit. -/
+def GivenItem.Mixed : GivenItem → Prop
+  | .range (.magnitude _ _) (.magnitude _ _) => False
+  | .range _ _ => True
+  | _ => False
+
+/-- A request value that is such a range, or a list with one. -/
+def Given.Mixed : Given → Prop
+  | .item i => i.Mixed
+  | .list items => ∃ i ∈ items, i.Mixed
+  | _ => False
+
+/-- Every calculation with a scale, whatever its outcome, a veto too: its outcome comes from what
+it reads, or it is that of the scale that the declarers' values give. This is said of a measure
+literal, of a magnitude, with the scale for the owners of the value, and of a request value, with a
+scale for each of its units. A request value does not wait but for what it reads. One that is vetoed
+has the veto of one of its numbers in a unit: that of the scale of the unit, or the limit that the
+number times the scale is beyond. The only other veto is that two ends of a range have no ordering,
+which no range of two numbers in units has. -/
+def ScalesUsed : Prop := ProgramTyped P S → RequestTyped P S σ →
+  (∀ Φ Γ n F u ω T o rs, TermTyped P S σ Φ Γ (.quantity n F u ω) T →
+    Reads P σ (.term Φ (.quantity n F u ω)) o rs →
+    FromReads o rs ∨ ∃ x, ScaleOf P σ F u (Φ.named ω) x ∧
+      UsesScale x (n * ·) (fun q => .measure q (.family F) (Φ.named ω)) o) ∧
+  (∀ Φ Γ e F u T o rs, TermTyped P S σ Φ Γ (.magnitude e F u) T →
+    Reads P σ (.term Φ (.magnitude e F u)) o rs →
+    FromReads o rs ∨ ∃ q X W x, Evaluates P σ Φ e (.value (.measure q X W)) ∧
+      ScaleOf P σ F u W x ∧ UsesScale x (q / ·) .number o) ∧
+  (∀ i D x p g F ω o rs, InstanceTyped P S σ i → P.definitionOf i = some D →
+    D.parameters[x]? = some p → i.argument x = none → σ (keyOf i p) = some g → g.Items →
+    p.measure = some (F, ω) → Reads P σ (.given i x) o rs →
+    FromReads o rs ∨ ∃ s : Nat → Except Cause ℚ,
+      (∀ u ∈ g.units, ScaleOf P σ F u (i.frame.named ω) (s u)) ∧
+      givenOut σ.instant.offset F (i.frame.named ω) s g = some o ∧
+      (∀ N, o ≠ .waits N) ∧
+      ∀ m, o = .veto m → (m = .noOrdering ∧ g.Mixed) ∨ ∃ n u, (n, u) ∈ g.magnitudes ∧
+        UsesScale (s u) (n * ·) (fun q => .measure q (.family F) (i.frame.named ω)) (.veto m))
+
+/-- A site that calculates with the scale of unit `u` of `F` for owners `W` (7.8, 7.11). -/
+inductive ScaleUse : Site → Nat → Nat → List (Nat × Thunk) → Prop
+  | quantity {Φ n F u ω} : ScaleUse (.term Φ (.quantity n F u ω)) F u (Φ.named ω)
+  | magnitude {Φ e F u q X W} : Evaluates P σ Φ e (.value (.measure q X W)) →
+      ScaleUse (.term Φ (.magnitude e F u)) F u W
+  | given {i D x p g F ω u} : P.definitionOf i = some D → D.parameters[x]? = some p →
+      i.argument x = none → σ (keyOf i p) = some g → p.measure = some (F, ω) → u ∈ g.units →
+      ScaleUse (.given i x) F u (i.frame.named ω)
+
+/-- The veto that a scale is not positive comes only from a declarer's value of at most zero: it is
+that of a demanded site that reads no veto and calculates with a scale, and the term that an owner
+gives a dynamic unit of the expansion of that unit has such a value. -/
+def NotPositiveSource : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ s, Reached P σ s →
+  Derives P σ s (.veto .scaleNotPositive) →
+  ∃ t rs F u W, Demanded P σ s t ∧ Reads P σ t (.veto .scaleNotPositive) rs ∧
+    (∀ r ∈ rs, ¬ r.outcome.IsVeto) ∧ ScaleUse P σ t F u W ∧
+    ∃ x ∈ (P.expansion F u).factors, ∃ i Φ e v, OwnerIs P σ W x.1.1 i ∧
+      P.scaleTerm x.1 i = some (Φ, e) ∧ Evaluates P σ Φ e (.value (.number v)) ∧ v ≤ 0
+
+/-- What an item of a request value becomes, with the scales `s` of the units and the owners `W`
+(7.8): a number in a unit becomes the measure of the number times the scale of the unit, of the
+family, with the owners, and that product is within the limit. A range becomes the range of what its
+ends become, the smaller first (7.12). Of any other item nothing is said here. -/
+def ItemScaled (F : Nat) (W : List (Nat × Thunk)) (s : Nat → ℚ) : GivenItem → Value → Prop
+  | .magnitude n u, v => Fits (n * s u) ∧ v = .measure (n * s u) (.family F) W
+  | .range a b, v => ∃ x y, ItemScaled F W s a x ∧ ItemScaled F W s b y ∧
+      ((order x y = some .lt ∨ order x y = some .eq) ∧ v = .range x y ∨
+        order x y = some .gt ∧ v = .range y x)
+  | _, _ => True
+
+/-- A request value of a parameter of a measure that is a value is made with scales that the
+declarers' values give, one for each of its units, and with these every number in a unit becomes its
+measure: in a value, in the ends of a range, and in the elements of a list. -/
+def GivenScaled : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ i D x p g F ω v,
+  InstanceTyped P S σ i → P.definitionOf i = some D → D.parameters[x]? = some p →
+  i.argument x = none → σ (keyOf i p) = some g → p.measure = some (F, ω) →
+  Derives P σ (.given i x) (.value v) →
+  ∃ s : Nat → ℚ, (∀ u ∈ g.units, ScaleOf P σ F u (i.frame.named ω) (.ok (s u))) ∧
+    (∀ item, g = .item item → ItemScaled F (i.frame.named ω) s item v) ∧
+    ∀ items, g = .list items → ∃ values : List Value,
+      v = .list (values.map .ready) ∧
+        List.Forall₂ (ItemScaled F (i.frame.named ω) s) items values
+
+/-! ## 13. The keys of indices (theorem 6) -/
+
+/-- A value that is read for a part of a key, of a kind of keys (6.3), and what the part holds of
+it: a boolean or a scalar of that kind itself, and of a measure of that family its base
+magnitude. -/
+inductive KeyBase : Value → KeyKind → Scalar → Prop
+  | boolean {b} : KeyBase (.boolean b) .boolean (.boolean b)
+  | number {q} : KeyBase (.number q) (.scalar .number) (.number q)
+  | ratio {q} : KeyBase (.ratio q) (.scalar .ratio) (.ratio q)
+  | text {s} : KeyBase (.text s) (.scalar .text) (.text s)
+  | date {d} : KeyBase (.date d) (.scalar .date) (.date d)
+  | time {t} : KeyBase (.time t) (.scalar .time) (.time t)
+  | measure {q F W} : KeyBase (.measure q (.family F) W) (.family F) (.number q)
+
+/-- A value for a part of a key: one value, or a range of two. -/
+inductive KeyValue : Value → KeyPart → Part → Prop
+  | one {v kind s} : KeyBase v kind s → KeyValue v ⟨kind, false⟩ (.one s)
+  | range {a b kind s t} : KeyBase a kind s → KeyBase b kind t →
+      KeyValue (.range a b) ⟨kind, true⟩ (.range s t)
+
+/-- Values for the parts of a key, one each. -/
+inductive KeyValues : List Value → List KeyPart → List Part → Prop
+  | nil : KeyValues [] [] []
+  | cons {v vs p parts k key} : KeyValue v p k → KeyValues vs parts key →
+      KeyValues (v :: vs) (p :: parts) (k :: key)
+
+/-- The entry is made for the site: an `entry` that the site demands has the index of this one entry
+as its value. Its instance is that of the first operand, and its key is of the values of the others,
+which are of the kinds and the families that `parts` give. -/
+def MadeFor (s : Site) (parts : List KeyPart) (x : Instance × List Part) : Prop :=
+  ∃ Φ a as vs, Demanded P σ s (.term Φ (.primitive .entry (a :: as))) ∧
+    Derives P σ (.term Φ (.primitive .entry (a :: as))) (.value (.index [x])) ∧
+    Evaluates P σ Φ a (.value (.instance x.1)) ∧
+    List.Forall₂ (fun e v => Evaluates P σ Φ e (.value v)) as vs ∧ KeyValues vs parts x.2
+
+/-- Every entry of an index that a term of a reached site has as its value is made for that site by
+an `entry`, from values of the kinds and the families that the parts of the type of the term give:
+the type of an index gives the family of every part, and its keys hold base magnitudes. -/
+def EntriesMade : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ Φ Γ t ds parts n es,
+  Reached P σ (.term Φ t) → TermTyped P S σ Φ Γ t (.item (.index ds parts n)) →
+  Derives P σ (.term Φ t) (.value (.index es)) → ∀ x ∈ es, MadeFor P σ (.term Φ t) parts x
+
+/-- The keys that `unique` and `index` compare are those of the entries of the values of the body,
+one index for each element of the list, and no others. `unique` says whether no two of these
+entries conflict, and `index` gives them all, in order, where none do. The body has the type of an
+index, and whichever such type it has, every entry is made for the operator from values of the
+families that the parts of that type give. -/
+def KeysCompared : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ Φ Γ op e b T v,
+  op = .unique ∨ op = .index → Reached P σ (.term Φ (.each op e b)) →
+  TermTyped P S σ Φ Γ (.each op e b) T → Derives P σ (.term Φ (.each op e b)) (.value v) →
+  ∃ ls, ∃ bodies : List (List (Instance × List Part)),
+    Derives P σ (.term Φ e) (.value (.list ls)) ∧
+    List.Forall₂ (fun ℓ es => Derives P σ (.term (Φ.extend ℓ) b) (.value (.index es))) ls bodies ∧
+    (op = .unique → ∃ r, v = .boolean r ∧ (r = true ↔ Distinct bodies.flatten)) ∧
+    (op = .index → v = .index bodies.flatten ∧ Distinct bodies.flatten) ∧
+    (∃ E n ds parts, HasType P S Γ e (.list E n) ∧
+      HasType P S (Γ.bind E) b (.item (.index ds parts 1))) ∧
+    ∀ E n ds parts, HasType P S Γ e (.list E n) →
+      HasType P S (Γ.bind E) b (.item (.index ds parts 1)) →
+      ∀ x ∈ bodies.flatten, MadeFor P σ (.term Φ (.each op e b)) parts x
+
+/-! ## 14. The owners of a sum (3.3) -/
+
+/-- A sum of measures takes the owners that it names, and never another in place of one that an
+addend has. It names a term for a family only where the type of the body has no owner for it, or has
+as its origin the path that the term spells. The owners of its value are those that it names, and no
+others. An owner that an addend has for a family has the outcomes of the owner of the sum, unless
+the descriptor says that the sum forgets it, and then the sum has none. -/
+def SumKeepsOwner : Prop := ProgramTyped P S → RequestTyped P S σ → ∀ Φ Γ F η e b T,
+  TermTyped P S σ Φ Γ (.total F η e b) T →
+  (∀ G ω, (G, Taken.named ω) ∈ η → ∃ π E n U O, ω.path = some π ∧
+    HasType P S Γ e (.list E n) ∧ HasType P S (Γ.bind E) b (.item (.measure ⟨F, U, O⟩)) ∧
+    (O G = .none ∨ ∃ ds, O G = .one π ds)) ∧
+  ∀ q Y W, Evaluates P σ Φ (.total F η e b) (.value (.measure q Y W)) →
+    (∀ G ℓ, ownerOf W G = some ℓ ↔ ∃ ω, (G, Taken.named ω) ∈ η ∧ ℓ = .term Φ ω) ∧
+    ∀ ls k q' Y' W' G ℓ', Evaluates P σ Φ e (.value (.list ls)) → k ∈ ls →
+      Evaluates P σ (Φ.extend k) b (.value (.measure q' Y' W')) → ownerOf W' G = some ℓ' →
+      (∃ ℓ, ownerOf W G = some ℓ ∧ ∀ o, Forces P σ ℓ' o ↔ Forces P σ ℓ o) ∨
+        (ownerOf W G = none ∧ (G, Taken.several) ∈ η)
 
 end Lemma.Meaning

@@ -197,7 +197,7 @@ Each step ends with what builds. The gate runs after steps 2 and 4.
 
 1. **The text.** `CORE.md`, `SUGAR.md` and the reference, section 5 included. The user reads it before anything else starts.
 2. **The rules at level 2.** `Types.lean`, `Meaning.lean`, `Analysis.lean`, `Guarantees.lean` and their proofs. Statements a to f are proven here first.
-3. **Level 3 and the Rust.** Sections 6.3 and 6.4, and the removal of the pass-through ranking rule (section 8, item 14).
+3. **Level 3 and the Rust.** Sections 6.3 and 6.4, and the removal of the pass-through ranking rule (section 8, item 14), also from the level 2 `Specification/Types.lean`.
 4. **The link and the guarantees.** `Written.lean`, `Trees.lean` and the proofs; every statement at both levels.
 
 ## 8. Decided
@@ -219,3 +219,13 @@ On 2026-11-25:
 13. Value typing checks the type of each owner without evaluating it, and a value passes from one frame to another only when the old and the new owner path have the same outcomes, a veto and waiting included. What an owner evaluates to is a corollary of theorem 1.
 14. The pass-through of an implicit parameter through providers goes with `uses global`, which alone needed it: from `CORE.md` now, from the Rust and its proofs in step 3.
 15. A frame is well typed for a scope only when the type of every variable is well formed in it: a type names no variable that the scope does not have. Without this, type soundness is false.
+16. Level 2 states theorem 6 and the owner corollaries of theorem 1 in full: scales of calculations that veto, a power of zero, a named owner only where no operand's type has one, the keys that `unique` and `index` compare, and the owners of a sum.
+17. A row type moves only between frames of one instance.
+18. Type soundness is not weakened. Where the Lean typing asks more than `CORE.md`, `CORE.md` is strengthened to say it: a difference is closed by strengthening the text, never by removing a condition from typing. No condition leaves value, thunk, instance or frame typing, no relation used in a conclusion admits more, no proposition gains a premise, and a side proposition never replaces a condition of typing.
+
+On 2026-11-27:
+
+19. Value typing of an index asks that every two keys have an ordering, besides that they are distinct. Level 2 still orders two times only when their offsets are equal; the text orders all times.
+20. Lengths are part of the typing judgments of the text for values, thunks, instances and frames, and of the typing of terms that these use. Type soundness gives the length for every well-typed frame.
+21. The vetoes "the key contains no value" and "duplicate key" have as source only an `entry` whose values make such a key, and an `index` whose entries are not distinct.
+22. The text states the limits on literals: numbers, texts, dates, times and the scales of units.

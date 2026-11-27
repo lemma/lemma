@@ -103,7 +103,7 @@ A name for a derived measure is optional. What has one dimension combines, wheth
 
 **Dimensions.** A **dimension** is a finite map from the measures with a dimension of their own to whole exponents other than zero, each from -1,024 to 1,024.
 
-**Ratios.** The ratio is an ordinary measure without a dimension, distinct from numbers. It has the units `percent`, of size 1/100, and `permille`, of size 1/1000, the same everywhere.
+**Ratios.** The ratio is an ordinary measure without a dimension, distinct from numbers. It has the units `percent`, of size 1/100, and `permille`, of size 1/1000, the same everywhere. A request supplies a ratio as an amount of one of them.
 
 **Unit tables.** Dimensions live in tables: a table of units has one constant dimension, that of its measure. Each instance has its own table of a measure, so sizes may differ per row or per use. One table never holds conflicting units. The size of a unit is how much of the measure one of it is.
 
@@ -116,7 +116,7 @@ A name for a derived measure is optional. What has one dimension combines, wheth
 **Derived units.** The units of a derived measure are the combinations of the units of its factors. The IR computes the dimension and the size of a combination: the sum of the exponents, and the product of the sizes to those exponents.
 
 - A combination needs no declared measure.
-- **Reading:** a unit with a name and a coefficient of its own, such as a kilonewton, is a row added to the table of the derived measure.
+- **Reading:** a unit with a name, such as a kilonewton, is a row added to the table of the derived measure. It has no size of its own: its size is an amount of a combination of units of the factors, and the IR reads the number from that amount.
 - All factors of one measure come from one table, so a derived unit takes a measure from one instance.
 - A combination used as a unit of a derived measure has a dimension that is not empty.
 - A unit is listed before every unit derived from it.
@@ -196,7 +196,7 @@ member  ::= l : T = e
 measure ::= M own | M derived (M₁^n₁ … Mₖ^nₖ)     own: a dimension of its own
 ```
 
-**Reading:** measures are declared for the program. The table of a measure in a definition is a member of the definition: its rows have constant unit names, each with a size, an expression of the definition. So each instance has its own table.
+**Reading:** measures are declared for the program. The table of a measure in a definition is a member of the definition: its rows have constant unit names, each with a size, an expression of the definition: a number for a measure of a dimension of its own, an amount of a combination of units of its factors for a derived measure. So each instance has its own table.
 
 - Definition names are unique, and so are the labels of the members of one definition.
 - Definitions are listed so that an application is of a definition listed before the one it occurs in (6.2).
@@ -224,7 +224,7 @@ e ::= c                                       boolean, number, text, date or tim
     | [e₁, …, eₙ] | e₁ ++ e₂
     | map(e, y. e') | filter(e, y. c) | sort(e, y. e', dir) | find(e, y. c)
     | any(e, y. c) | all(e, y. c)
-    | sum(e, y. e') | product(e, y. e')
+    | sum(e, y. e') : T | product(e, y. e')       T the type it stands for
     | top(e, e') | first(e) | last(e)
     | unique(e) | index(e) | lookup(e, ē)
 ```
@@ -245,7 +245,7 @@ An argument that reads, directly or through other members, the member it binds i
 
 ### 5.4 The definition `given`
 
-`given` is a definition of its own, in the IR and not in any program. An instance of it has the members `supplied` (what the argument, the request or nothing gives), `fallback`, if there is one, and `checks`, the constraints of 4.4, and its value is read by the rules of 7.8. A member `l : T = given φ [else e]` is the application of it, in the instance of the member: the instance has the path of the instance of the member followed by `l`, and a request key is that path.
+`given` is a definition of its own, in the IR and not in any program. An instance of it has the members `supplied` (what the argument, the request or nothing gives), `fallback`, if there is one, and `checks`, the constraints of 4.4, and its value is read by the rules of 7.8. The expression `given` names the member it is the expression of, by its label; it is the whole expression of that member (6.4). A member `l : T = given φ [else e]` is the application of it, in the instance of the member: the instance has the path of the instance of the member followed by `l`, and a request key is that path.
 
 **Reading:** `given` occurs only as the whole expression of a member. It is an application, and an application has a path (5.3), so no list operator's body holds one (6.1), and a place of an expression inside another has no key.
 
@@ -311,7 +311,7 @@ Every judgment `Γ ⊢ e : T` holds only for a type well formed in `Γ`. Every e
 
 - **Ranges.** `range(e₁, e₂) : range(R)` when both are of `R`. `lower(e) : R` and `upper(e) : R` when `e : range(R)`. `member(e, e') : boolean` when `e : R` and `e' : range(R)`.
 - **Junctions, choice, veto.** `and` and `or` of booleans are `boolean`. `choose` has the type `T` when every condition is `boolean` and every body, the default included, is of `T`. `veto(m, T) : T`.
-- **Lists.** `[e₁, …, eₙ] : list(E)` when every `eᵢ : E`. `e₁ ++ e₂ : list(E)` for two lists of `E`. Let `e : list(T)` and `y : T`: `map(e, y. e') : list(E')` when `e' : E'`; `filter(e, y. c) : list(T)`, `any` and `all : boolean`, and `find : T`, when `c : boolean`; `sort(e, y. e', dir) : list(T)` when `e'` is of an ordered type; `sum(e, y. e')` is of the type of `e'`, a `number` or a measure; `product(e, y. e')` is of the type of `e'`, a `number` or the ratio; `top(e, e') : list(T)` when `e' : number`; `first(e) : T` and `last(e) : T`.
+- **Lists.** `[e₁, …, eₙ] : list(E)` when every `eᵢ : E`. `e₁ ++ e₂ : list(E)` for two lists of `E`. Let `e : list(T)` and `y : T`: `map(e, y. e') : list(E')` when `e' : E'`; `filter(e, y. c) : list(T)`, `any` and `all : boolean`, and `find : T`, when `c : boolean`; `sort(e, y. e', dir) : list(T)` when `e'` is of an ordered type; `sum(e, y. e') : T` when `e'` is of the type `T`, a `number` or a measure, which is written so that the sum of an empty list is the zero of its kind (7.10); `product(e, y. e')` is of the type of `e'`, a `number` or the ratio; `top(e, e') : list(T)` when `e' : number`; `first(e) : T` and `last(e) : T`.
 - **Keys.** `unique(e) : boolean` and `index(e) : keyed(D̄, P̄)` when `e : list(inst(D̄))` and every definition of `D̄` has a key whose parts have the types `P̄`. `lookup(e, ē) : inst(D̄)` when `e : keyed(D̄, P̄)` and each `eⱼ` is of the kind of its part.
 
 **Lengths.** A program is accepted with **lengths** `λ`, evidence like the ranking: a number for every expression and every binder of a list or a keyed type, which no list or table that it is can exceed. With `N` the greatest number of rows and elements of a request (6.6), they are right when:
@@ -329,10 +329,11 @@ A program is well typed when:
 
 1. every declared type is well formed (4.3), and every member's expression has its declared type;
 2. every measure is well formed (3.3): a derived measure is declared from measures listed before it, with exponents other than zero, and its dimension is not empty;
-3. every table of a measure is well formed: its unit names are distinct; every constant size is greater than zero and within the limit of exact arithmetic (8.2); every size is a `number`; the tables of one measure are linked as 3.3 says; the measures of the duration and of the calendar period have `second` and `month` of size 1;
+3. every table of a measure is well formed: its unit names are distinct; every constant size is greater than zero and within the limit of exact arithmetic (8.2); every size of a row of a measure of a dimension of its own is a `number`, and of a row of a derived measure an amount of a combination of units of its factors, of the dimension of the measure; the tables of one measure are linked as 3.3 says; the measures of the duration and of the calendar period have `second` and `month` of size 1;
 4. the key of a definition (5.1) names distinct members of it, in order, whose types are the types of the parts of a key (4.1), and of which only the last is a range (4.3);
-5. every member with a `given` of an instance type has a fallback, or every application of its definition binds it and no request makes an instance of its definition;
-6. scopes are as 6.1 requires.
+5. every `given` is the whole expression of the member whose label it names (5.4);
+6. every member with a `given` of an instance type has a fallback, or every application of its definition binds it and no request makes an instance of its definition;
+7. scopes are as 6.1 requires.
 
 ### 6.5 Acceptance
 
@@ -448,7 +449,7 @@ Every other list operator first reads its list. The element frame `Φⱼ` is the
 - `sort`: strict over the keys; the elements ordered by the operand values of their keys, ascending or descending, equal keys keeping their order.
 - `find`: reads the conditions in order; at the first true one, the outcome of the element; a veto or open condition is the outcome; when none is true, `veto("no element matches")`.
 - `first`, `last`: force the element; `veto("the list is empty")` for an empty list.
-- `sum`: strict over the bodies, then the left fold of `add` from zero, an amount of the measure for amounts. The first primitive veto is the outcome.
+- `sum`: strict over the bodies, then the left fold of `add` from zero, which is the zero of the type `T` of the expression: the number 0, or the amount 0 of its measure. The first primitive veto is the outcome.
 - `product`: `veto("the list is empty")` for an empty list; otherwise as `sum`, with `mul` from one.
 
 **Keys.** A part of a key **matches** a scalar or a boolean: a range when it contains it, and any other part when it is equal to it. A key matches values when every part matches its value. Two keys **conflict** when there are values that match both. Rows are **distinct** when no two of them conflict.
@@ -597,19 +598,19 @@ The IR has no calendar. The calendar is a standard library: definitions that the
 - `year`, `month` and `week`, each a `range(date)` from the first instant of the local year, month or week containing `at` up to the first instant of the next. A week starts on Monday: 0001-01-01 is a Monday, so it starts at `day - mod(day, 7)`;
 - `time`, `00:00 + (clock - 60 · offset) · unit(self, duration, second)`: the time of day of `at` in the offset, as a standing (3.4).
 
-An instant of a local day `k` and clock `σ` is `origin + (86400 · k + σ - 60 · offset) · unit(self, duration, second)`, and the days since 0001-01-01 of a Gregorian date `(y, m, d)` are `z - 306` with `y' = y` less 1 for `m ≤ 2`, `era = floor(y' / 400)`, `yoe = y' - 400 · era`, `doy = floor((153 · (m - 3 + 12 · [m ≤ 2]) + 2) / 5) + d - 1`, `doe = 365 · yoe + floor(yoe / 4) - floor(yoe / 100) + doy` and `z = 146097 · era + doe`. A year is a leap year when `mod(y, 4) = 0` and `mod(y, 100) ≠ 0` or `mod(y, 400) = 0`. A month has 31 days, but 30 for April, June, September and November, and 28, or 29 in a leap year, for February.
+An instant of a local day `k` and clock `σ` is `origin + (86400 · k + σ - 60 · offset) · unit(self, duration, second)`, and the days since 0001-01-01 of a Gregorian date `(y, m, d)` are `z - 306` with `y' = y` less 1 for `m ≤ 2`, `era = floor(y' / 400)`, `yoe = y' - 400 · era`, `doy = floor((153 · c + 2) / 5) + d - 1` with `c = m - 3` for `m > 2` and `m + 9` otherwise, `doe = 365 · yoe + floor(yoe / 4) - floor(yoe / 100) + doy` and `z = 146097 · era + doe`. A year is a leap year when `mod(y, 4) = 0` and `mod(y, 100) ≠ 0` or `mod(y, 400) = 0`. A month has 31 days, but 30 for April, June, September and November, and 28, or 29 in a leap year, for February.
 
-`Shifted(at, months, offset)` has the member `date`: `at` moved by `months`, an amount of the calendar period read in months, which must be a whole number, else `veto("the months are not a whole number")`. With `t = 12 · civil_year + civil_month - 1 + months`, the year is `floor(t / 12)`, the month `t` less 12 times that, plus 1, and the day is the least of `civil_day` and the days of that month. The result is that day at `clock` in the offset.
+`Shifted(at, months, offset)` has the member `date`: `at` moved by `months`, an amount of the calendar period, which is read as the number `n = months / unit(self, period, month)` and must be whole, else `veto("the months are not a whole number")`. With `civil_year` and `civil_month` those of `Calendar(at, offset)` and `t = 12 · civil_year + civil_month - 1 + n`, the year is `floor(t / 12)`, the month `t` less 12 times that, plus 1, and the day is the least of `civil_day` and the days of that month. The result is that day at `clock` in the offset.
 
-`Spanned(between, offset)`, with `between` a `range(date)`, has the member `months`: an amount of the calendar period, the greatest whole `n` with `Shifted(lower, n, offset) ≤ upper`. It is the difference of `12 · civil_year + civil_month` of the two ends, or one less when that shift is after `upper`.
+`Spanned(between, offset)`, with `between` a `range(date)`, has the member `months`: the amount of the calendar period `n · unit(self, period, month)`, for the greatest whole `n` with `Shifted(lower, n, offset) ≤ upper`. It is the difference of `12 · civil_year + civil_month` of the two ends, or one less when that shift is after `upper`.
 
-A result that is not representable vetoes with the message of the addition (8.4). Each definition of the library that reads `unit(self, duration, second)` has a table of the duration with the unit `second`, as 3.3 requires.
+A result that is not representable vetoes with the message of the addition (8.4). Each definition of the library that reads `unit(self, duration, second)` or `unit(self, period, month)` has a table of the duration with the unit `second`, or of the calendar period with the unit `month`, as 3.3 requires.
 
 **The library's theorem.** For every date and every valid offset, `civil_year`, `civil_month` and `civil_day` of `Calendar` are the Gregorian date of the local day of the date; the instant of a Gregorian date, taken in the same offset, is the date; every month has its days; `month`, `year` and `week` contain the date, and the next of each starts where it ends; `Shifted` is the date of the clamped day; `Spanned` is the greatest whole number of months that fits. Wherever a result is representable the library gives it, and otherwise a veto.
 
 ## 9. Time
 
-The IR has no construct for time and no name for the present or for an effective date. Every date of a computation is data: a member with `given` (5.4), supplied by the request or bound by an application. The front end names them (`SUGAR.md`). Evaluation reads no system time. Versions are lowered by the front end (`SUGAR.md`).
+The IR has no construct for time. Every date of a computation is data: a member with `given` (5.4), supplied by the request or bound by an application. The front end names them (`SUGAR.md`). Evaluation reads no system time. Versions are lowered by the front end (`SUGAR.md`).
 
 A date is an instant and a time is a standing (3.4). The calendar is the standard library of 8.5, and an offset is a number that its definitions take.
 
@@ -640,6 +641,7 @@ The IR is a checked format: the front end writes every annotation, and the stati
 - the definition set of every projection;
 - the ranking and the lengths, which are evidence;
 - the application names, and so the request keys;
+- the definition of the instance at every site of a request (7.2), and the application that every name stands for in its definition: evidence like the ranking, which the static semantics checks;
 - the full name of every unit, from the shorthands of the surface;
 - the instant of every date the surface writes, the standing of every time, the standard library in a program that reads dates, and the offset and closed application of every calendar call (8.5);
 - the lowering of every surface construct, the static checks that are not part of the IR, the request errors, the delivery of the caller's keys, and the responses (`SUGAR.md`).
@@ -692,4 +694,4 @@ Stated for a plan of a program (6.6) and an accepted request (7.2).
 
 ## 13. Where it is implemented and proven
 
-`core/src` (crate `lemma-core`) and `core/lean` are of the design before this one. They do not implement this document. The code of what the design leaves unchanged, such as exact arithmetic, dates and the approximate functions, is in `core/src/math`. `VERIFIED.md` describes what is in the code and the proofs.
+`core/src` (crate `lemma-core`) and `core/lean` are of the design before this one. They do not implement this document. The code of what the design leaves unchanged, such as exact arithmetic and the approximate functions, is in `core/src/math`. The date code there is of the earlier representation of dates (3.4) and does not carry over as it is. `VERIFIED.md` describes what is in the code and the proofs.

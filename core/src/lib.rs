@@ -1,5 +1,5 @@
 //! The Lemma IR (`core/CORE.md`), in Rust that Charon and Aeneas translate to Lean. What
-//! it satisfies is in `core/lean/Specification` (`plan-core.md`).
+//! it satisfies is in `core/lean/Specification`.
 //!
 //! `ir` is what a program is, `planning` makes a plan of a program, `evaluation` an answer of a
 //! plan and a request, and `math` is numbers and dates, with the loops and vector helpers that

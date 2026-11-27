@@ -1,4 +1,4 @@
-//! **`verified`:** the gate of `plan-core.md`.
+//! **`verified`:** the gate of the verified core.
 //!
 //! Charon extracts `core` (crate `lemma-core`) to LLBC under `target/verified`, Aeneas
 //! translates the LLBC to Lean in `core/lean/Generated`, and Lake builds the

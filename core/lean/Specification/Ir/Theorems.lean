@@ -66,6 +66,15 @@ def Explains (c : Ctx) : Prop :=
 
 /-! ## Provenance (theorem 4) -/
 
+/-- The value that decides an expression that a final violation does not decide: `false` for `and` and
+`all`, `true` for `or` and `any` (7.5). -/
+def Expr.Absorbing : Expr → Option Bool
+  | .and _ => some false
+  | .or _ => some true
+  | .any .. => some true
+  | .all .. => some false
+  | _ => none
+
 /-- The requirement is one that a primitive raises, for some operator and operands (8). -/
 def Requirement.IsPrimitive (r : Requirement) : Prop :=
   ∃ (cause : Cause) (op : Op) (vs : List Value), r = cause.requirement op vs
@@ -239,9 +248,40 @@ def Requirement.FailsOn (c : Ctx) (M : Memo) (π : Place) (rs : List Place) (r :
         SuppliedFails c M Φ Φ.instance.definition l m.ty m.ty rv r)
   | _ => False
 
-/-- A rule raises a source: it has the subject of the place, it is a requirement that the expression
-can raise, that fails on the values the rule read (3.2, 7.3), and no place that the rule reads holds
-it. -/
+/-- The sources held by the outcomes of the places, in the order of the places (3.2). -/
+def Memo.sourcesOf (M : Memo) (rs : List Place) : List Source :=
+  rs.flatMap fun r => (M r).toList.flatMap Outcome.sources
+
+/-- The sources held by the places that a rule read, each once, in the order of first read (3.2). -/
+noncomputable def ReadSources (M : Memo) (rs : List Place) : List Source :=
+  Sources.dedup (M.sourcesOf rs)
+
+/-- The sources of those read that the rule of an expression selects (7.3): the junctions `and`,
+`or`, `any` and `all` the ones that may settle (`Sources.mayYet`); the forms that give what one place
+they read gives (a member, a binder, a projection, `choose`, `find`, `first`, `last`) all of them; every
+other form, a `given` included, the ones that are all needed (`Sources.needed`). -/
+def Expr.Selects : Expr → List Source → List Source
+  | .and _, ss => Sources.mayYet ss
+  | .or _, ss => Sources.mayYet ss
+  | .any .., ss => Sources.mayYet ss
+  | .all .., ss => Sources.mayYet ss
+  | .member _, ss => ss
+  | .binder _, ss => ss
+  | .project .., ss => ss
+  | .choose .., ss => ss
+  | .find .., ss => ss
+  | .first _, ss => ss
+  | .last _, ss => ss
+  | _, ss => Sources.needed ss
+
+/-- A requirement fails where a rule is (3.2, 7.3): the subject of the place, a requirement that its
+expression can raise, that fails on the values the rule read. A source that fails here is raised when
+no place that the rule reads holds it. -/
+def Fails (c : Ctx) (M : Memo) (e : Entry) (s : Source) : Prop :=
+  s.subject = c.subject e.place.frame ∧ e.place.expr.CanRaise s.requirement ∧
+    s.requirement.FailsOn c M e.place e.reads
+
+/-- A rule raises a source: it fails where the rule is, and no place that the rule reads holds it. -/
 def Raises (c : Ctx) (M : Memo) (e : Entry) (s : Source) : Prop :=
   s.subject = c.subject e.place.frame ∧ e.place.expr.CanRaise s.requirement ∧
     s.requirement.FailsOn c M e.place e.reads ∧
@@ -250,7 +290,10 @@ def Raises (c : Ctx) (M : Memo) (e : Entry) (s : Source) : Prop :=
 /-- The sources of a violation (3.2, 7.3, theorem 4):
 
 - **passed on:** a source of a violation that a rule does not raise is among the sources it read, in
-  the places it reads;
+  the places it reads, namely among those that 7.3 selects for it (`Expr.Selects`), and those of them
+  that the rule does not fail on come in the order of 7.3;
+- **exactly:** when the rule raises none, the violation has exactly the sources that 7.3 selects, but
+  for `and`, `or`, `any` and `all` that another operand decides, which are a value;
 - **raised:** every other source is of a requirement that fails where the rule is, with the subject
   of its place;
 - **found:** so every source of a place is raised at a place of its trace, that holds it and reads no
@@ -260,8 +303,13 @@ def Raises (c : Ctx) (M : Memo) (e : Entry) (s : Source) : Prop :=
 def Provenance (c : Ctx) (es : List Entry) : Prop :=
   ∀ i e, es[i]? = some e →
     let M := Memo.ofEntries (es.take i)
+    let sel := e.place.expr.Selects (ReadSources M e.reads)
     (∀ s ∈ e.outcome.sources, (∃ r ∈ e.reads, ∃ o, M r = some o ∧ s ∈ o.sources) ∨
       Raises c M e s) ∧
+    (∀ s ∈ e.outcome.sources, s ∈ sel ∨ Raises c M e s) ∧
+    (e.outcome.sources.filter fun s => decide (s ∈ sel ∧ ¬ Fails c M e s)).Sublist sel ∧
+    ((∀ s ∈ e.outcome.sources, ¬ Fails c M e s) →
+      (e.outcome.NoValue ∨ e.place.expr.Absorbing = none) → e.outcome.sources = sel) ∧
     (∀ s ∈ e.outcome.sources, ∃ e' ∈ es, Reached es e.place e'.place ∧ s ∈ e'.outcome.sources ∧
       Raises c (Memo.ofEntries es) e' s) ∧
     (∀ s ∈ e.outcome.sources, s.requirement = .present → ∃ e' ∈ es, Reached es e.place e'.place ∧
@@ -269,15 +317,6 @@ def Provenance (c : Ctx) (es : List Entry) : Prop :=
         c.req (Φ.instance.path ++ [.label l]) = none ∧ s.subject = c.subject Φ)
 
 /-! ## A final violation is final (theorem 10) -/
-
-/-- The value that decides an expression that a final violation does not decide: `false` for `and` and
-`all`, `true` for `or` and `any` (7.5). -/
-def Expr.Absorbing : Expr → Option Bool
-  | .and _ => some false
-  | .or _ => some true
-  | .any .. => some true
-  | .all .. => some false
-  | _ => none
 
 /-- If the rule of a place reads a violation with a final source, the place is a violation that holds
 that source, with the exceptions for `and`, `or`, `any` and `all`: when an operand read decides it, the

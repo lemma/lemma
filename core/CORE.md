@@ -43,7 +43,7 @@ v ::= bool(b)                    b ∈ { true, false }
 
 **Reading:** `keyed` is a table with keys (3.3). A table without keys is a list of instances.
 
-A **key** is a sequence of parts. A part is a boolean, a scalar, or a range of two scalars. A scalar part is the operand value (below) of a value, and the ends of a range are such operand values.
+A **key** is a sequence of parts. A part is a boolean, a scalar, or a range of two numbers or two amounts of one measure. A scalar part is the operand value (below) of a value, and the ends of a range are such operand values.
 
 An amount carries no unit and no rate. Which unit an expression means is written in the expression (7.11). No value carries a display unit.
 
@@ -53,7 +53,7 @@ An amount carries no unit and no rate. Which unit an expression means is written
 
 The **operand value** of a value is what the primitives and the orderings read: `operand(amt(q, M)) = num(q)`, and `operand(v) = v` for every other value. Where `M` is the ratio, the primitive reads the number as a ratio (8.2).
 
-A range is built only by range construction (7.12), by reading a request value (7.8), and by a primitive that returns a range (8.2). All three store the ends with `operand(v_lo) ≤ operand(v_hi)`.
+A range is built only by range construction (7.12), and by reading a request value (7.8). Both store the ends with `operand(v_lo) ≤ operand(v_hi)`.
 
 A list or an instance is a value even when some of its elements or members have none. Elements and members are evaluated by need.
 
@@ -147,7 +147,7 @@ E ::= boolean | number | text | measure(M) | range(R) | inst(D̄) | row(D)
 R ::= number | measure(M)                  what a range is of
 T ::= E | list(E) | keyed(D̄, P̄)
 M ::= ratio | d                                          d a dimension that is not empty
-P ::= h | range(h)        h ::= boolean | number | text | measure(M),
+P ::= h | range(R)        h ::= boolean | number | text | measure(M),
                                                          the type of a part of a key
 ```
 
@@ -193,7 +193,7 @@ member  ::= l : T about m = e                   m a member of the same definitio
 measure ::= M own | M derived (M₁^n₁ … Mₖ^nₖ)     own: a dimension of its own
 ```
 
-**Reading:** measures are declared for the program. The table of a measure in a definition is a member of the definition: its rows have constant unit names, each with a size, an expression of the definition: a number for a measure of a dimension of its own, an amount of a combination of units of its factors for a derived measure. So each instance has its own table.
+**Reading:** measures are declared for the program. The table of a measure in a definition belongs to the definition, beside its members: its rows have constant unit names, each with a size, an expression of the definition: a number for a measure of a dimension of its own, an amount of a combination of units of its factors for a derived measure. So each instance has its own table.
 
 - Definition names are unique, and so are the labels of the members of one definition.
 - The `about` of a member is a member of its definition, and a member whose expression is `given` is about itself.
@@ -258,7 +258,7 @@ The static semantics accepts or rejects a program. It evaluates no expression.
 
 ### 6.1 Scope
 
-A **scope** `Γ` is the current definition and the types of the binders in scope. Every name in an expression is a member of the definition, a binder in scope, a member label of another definition, a definition, a measure, a unit or, in `violate`, a goal. A goal needs no declaration: it is a label, and two goals are the same when the labels are. An application binds distinct members of its definition, each with a `given`. A factor of `unit(…)` names a unit that the table of its measure has in every definition of the instance. `self` and the list operators with a body occur only in the scope of a definition. The binders of one definition have pairwise distinct labels. No application with a member open to the request occurs in the body of a list operator; a **closed** application, which binds every member with a `given` of its definition, may, and it makes no site (7.2). Its list operand may hold any application.
+A **scope** `Γ` is the current definition and the types of the binders in scope. Every name in an expression is a member of the definition, a binder in scope, a member label of another definition, a definition, a measure, a unit or, in `violate`, a goal. A goal needs no declaration: it is a label, and two goals are the same when the labels are. An application binds distinct members of its definition, each with a `given`. A factor of `unit(…)` names a unit that the table of its measure has in every definition of the instance. `self` and the list operators with a body occur only in the scope of a definition. No application with a member open to the request occurs in the body of a list operator; a **closed** application, which binds every member with a `given` of its definition, may, and it makes no site (7.2). Its list operand may hold any application.
 
 ### 6.2 The ranking
 
@@ -471,7 +471,7 @@ Every other list operator first reads its list. The element frame `Φⱼ` is the
 **Keys.** A part of a key **matches** a scalar or a boolean: a range when it contains it, and any other part when it is equal to it. A key matches values when every part matches its value. Two keys **conflict** when there are values that match both. Rows are **distinct** when no two of them conflict.
 
 - `unique(e)`: reads the list, then for every element, in order, its instance and the members of its key, strict (7.4) over all of them; whether the rows are distinct.
-- `index(e)`: reads as `unique`; the keyed table of all those rows when they are distinct, and otherwise the violation whose sources are those of the two lists below.
+- `index(e)`: reads as `unique`; the keyed table of all those rows when they are distinct and no key range is empty, and otherwise the violation whose sources are those of the two lists below.
 
 **Order of the sources** of `unique` and `index`, once every operand is a value: first `keyContainsValue(r)` for every range `r` that contains no value, in the order of the rows and then of the parts of their keys; then, for `index` only, `keysDistinct(k, k')` for every pair of conflicting keys, ordered by the earlier row and then by the later, with `k` the key of the earlier row. All have the one subject of the expression.
 - `lookup(e, ē)`: the instance of the row whose key matches the values, or the violation `match(v̄)`, with `v̄` the values looked up.
@@ -505,7 +505,7 @@ A judgment of a list or a keyed type is **within** a number `n`, which no list o
 - `Φ ⊨ keyed(…) : keyed(D̄, P̄)` within `n` when it has at most `n` rows, they are distinct, the key of each has an ordering with the key of each, its own included, and they are well-typed instances of `D̄` with keys of `P̄`; and `Φ ⊨ keyed(…) : list(inst(D̄))` within `n` when it has at most `n` rows and they are well-typed instances of `D̄`;
 - `Φ ⊨ inst(i) : inst(D̄)` when `i` is well typed and its definition is in `D̄`, and `Φ ⊨ inst(i) : row(D)` when moreover its definition is `D` and `i` is a row of a row member of the instance of `Φ`: exactly the instance of `D` whose path is the path of that instance, the label of the member and a position of at least 1, with no arguments (7.2).
 
-Keys **have an ordering** when, at every position both have, their parts do: two parts that are no ranges when both are of one kind, two ranges when their lower ends are ordered, a range and a part that is none when the lower end is ordered with it. A part that is no range has none with a range.
+Keys **have an ordering** when, at every position both have, their parts do: two parts that are no ranges when both are of one kind, two ranges when their lower ends are ordered, a range and a part that is none when the lower end is ordered with it.
 
 An outcome has type `T` at `Φ` when it is `val(v)` with `Φ ⊨ v : T`, or a violation, which has every type.
 
@@ -557,8 +557,8 @@ A primitive reads the operand values (3.1): an amount of a dimension as a `numbe
 | `lt`, `le`, `gt`, `ge` | `(k, k)`, `k` ordered | `boolean` |
 | `is` | `(boolean, boolean)`, `(k, k)` for every kind `k` | `boolean` |
 | `not` | `(boolean)` | `boolean` |
-| `to_number` | `(ratio)` | `number` |
-| `to_ratio` | `(number)` | `ratio` |
+| `to_number` | `(ratio)` | `number`, the same rational |
+| `to_ratio` | `(number)` | `ratio`, the same rational |
 | `text_length` | `(text)` | `number` |
 
 A product keeps the kind of the factor that is not a ratio, a quotient the kind of its numerator, and a power the kind of its base. A number plus or minus a ratio has no entry: it is ambiguous (`n * (100% + r)` or `n + n * r`).

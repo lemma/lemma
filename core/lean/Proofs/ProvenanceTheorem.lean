@@ -1,6 +1,7 @@
 module
 public import Proofs.Defined
 public import Proofs.Explains
+public import Proofs.PassedOn
 
 /-! Theorem 4, provenance (`CORE.md` 12): a source of a violation is passed on from a place that
 is read or raised by the place, is raised at a place of its trace that reads no place that holds
@@ -87,7 +88,20 @@ theorem provenance_found {c : Ctx} {es : List Entry} (h : IsAnswer c es) :
 theorem provenance (c : Ctx) (es : List Entry) (h : IsAnswer c es) : Provenance c es := by
   intro i e hi
   have st := h.2 i e hi
-  refine ⟨?_, ?_, ?_⟩
+  have hMP : (Memo.ofEntries (es.take i)).Pure := by
+    intro π o hh
+    obtain ⟨k, a, hk, hka, hap, hao⟩ := Memo.ofEntries_take hh
+    rw [← hao]
+    exact h.pure k a hka
+  have hMT : (Memo.ofEntries (es.take i)).Tidy := by
+    intro π o hh
+    obtain ⟨k, a, hk, hka, hap, hao⟩ := Memo.ofEntries_take hh
+    rw [← hao]
+    exact h.tidy k a hka
+  have hp : Passed c (Memo.ofEntries (es.take i)) e
+      (e.place.expr.Selects (ReadSources (Memo.ofEntries (es.take i)) e.reads)) :=
+    st.passed hMP hMT
+  refine ⟨?_, hp.1, hp.2.1, hp.2.2, ?_, ?_⟩
   · intro s hs
     rcases st.sources hs with hr | ⟨h1, h2, h4, _⟩
     · exact Or.inl hr

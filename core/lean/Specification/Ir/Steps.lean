@@ -316,48 +316,48 @@ positions of the elements that enclose it; nothing is read (7.9). -/
       (h : Gets M [⟨Φ, a⟩, ⟨Φ, b⟩] os) (ho : strict os appendOut = some o) :
       Step c M ⟨Φ, .append a b⟩ [⟨Φ, a⟩, ⟨Φ, b⟩] o
   | map {Φ : Frame} {l body : Expr} {ts : List Thunk}
-      (hl : M ⟨Φ, l⟩ = some (.val (.list ts))) :
+      {v : Value} (hl : M ⟨Φ, l⟩ = some (.val v)) (hv : v.asList? = some ts) :
       Step c M ⟨Φ, .map l body⟩ [⟨Φ, l⟩]
         (.val (.list (ts.mapIdx fun j t => Thunk.pending body (Φ.extend (.map l body) t (j + 1)))))
   | mapNone {Φ : Frame} {l body : Expr} {o : Outcome} (hl : M ⟨Φ, l⟩ = some o) (hn : o.NoValue) :
       Step c M ⟨Φ, .map l body⟩ [⟨Φ, l⟩] o
   | filter {Φ : Frame} {l cond : Expr} {ts : List Thunk} {os : List Outcome} {o : Outcome}
-      (hl : M ⟨Φ, l⟩ = some (.val (.list ts))) (h : Gets M (elementPlaces (.filter l cond) Φ ts cond) os)
+      {v : Value} (hl : M ⟨Φ, l⟩ = some (.val v)) (hv : v.asList? = some ts) (h : Gets M (elementPlaces (.filter l cond) Φ ts cond) os)
       (ho : strict os (fun vs => some (.val (.list (keep ts vs)))) = some o) :
       Step c M ⟨Φ, .filter l cond⟩ (⟨Φ, l⟩ :: elementPlaces (.filter l cond) Φ ts cond) o
   | filterNone {Φ : Frame} {l cond : Expr} {o : Outcome} (hl : M ⟨Φ, l⟩ = some o)
       (hn : o.NoValue) : Step c M ⟨Φ, .filter l cond⟩ [⟨Φ, l⟩] o
   | sort {Φ : Frame} {l key : Expr} {dir : Direction} {ts : List Thunk} {os : List Outcome}
-      {o : Outcome} (hl : M ⟨Φ, l⟩ = some (.val (.list ts))) (h : Gets M (elementPlaces (.sort l key dir) Φ ts key) os)
+      {o : Outcome} {v : Value} (hl : M ⟨Φ, l⟩ = some (.val v)) (hv : v.asList? = some ts) (h : Gets M (elementPlaces (.sort l key dir) Φ ts key) os)
       (ho : strict os (fun vs => some (.val (.list (sortThunks (dir == .desc) ts vs)))) = some o) :
       Step c M ⟨Φ, .sort l key dir⟩ (⟨Φ, l⟩ :: elementPlaces (.sort l key dir) Φ ts key) o
   | sortNone {Φ : Frame} {l key : Expr} {dir : Direction} {o : Outcome} (hl : M ⟨Φ, l⟩ = some o)
       (hn : o.NoValue) : Step c M ⟨Φ, .sort l key dir⟩ [⟨Φ, l⟩] o
   | find {Φ : Frame} {l cond : Expr} {ts : List Thunk} {rs : List Place} {o : Outcome}
-      (hl : M ⟨Φ, l⟩ = some (.val (.list ts))) (h : Finds c M (.find l cond) Φ cond 1 ts rs o) :
+      {v : Value} (hl : M ⟨Φ, l⟩ = some (.val v)) (hv : v.asList? = some ts) (h : Finds c M (.find l cond) Φ cond 1 ts rs o) :
       Step c M ⟨Φ, .find l cond⟩ (⟨Φ, l⟩ :: rs) o
   | findNone {Φ : Frame} {l cond : Expr} {o : Outcome} (hl : M ⟨Φ, l⟩ = some o) (hn : o.NoValue) :
       Step c M ⟨Φ, .find l cond⟩ [⟨Φ, l⟩] o
   | any {Φ : Frame} {l cond : Expr} {ts : List Thunk} {rs : List Place} {os : List Outcome}
-      {o : Outcome} (hl : M ⟨Φ, l⟩ = some (.val (.list ts)))
+      {o : Outcome} {v : Value} (hl : M ⟨Φ, l⟩ = some (.val v)) (hv : v.asList? = some ts)
       (h : GetJunction M true (elementPlaces (.any l cond) Φ ts cond) rs os) (ho : junction true os = some o) :
       Step c M ⟨Φ, .any l cond⟩ (⟨Φ, l⟩ :: rs) o
   | anyNone {Φ : Frame} {l cond : Expr} {o : Outcome} (hl : M ⟨Φ, l⟩ = some o) (hn : o.NoValue) :
       Step c M ⟨Φ, .any l cond⟩ [⟨Φ, l⟩] o
   | all {Φ : Frame} {l cond : Expr} {ts : List Thunk} {rs : List Place} {os : List Outcome}
-      {o : Outcome} (hl : M ⟨Φ, l⟩ = some (.val (.list ts)))
+      {o : Outcome} {v : Value} (hl : M ⟨Φ, l⟩ = some (.val v)) (hv : v.asList? = some ts)
       (h : GetJunction M false (elementPlaces (.all l cond) Φ ts cond) rs os) (ho : junction false os = some o) :
       Step c M ⟨Φ, .all l cond⟩ (⟨Φ, l⟩ :: rs) o
   | allNone {Φ : Frame} {l cond : Expr} {o : Outcome} (hl : M ⟨Φ, l⟩ = some o) (hn : o.NoValue) :
       Step c M ⟨Φ, .all l cond⟩ [⟨Φ, l⟩] o
   | sum {Φ : Frame} {l body : Expr} {ty : Elem} {ts : List Thunk} {os : List Outcome}
-      {o : Outcome} (hl : M ⟨Φ, l⟩ = some (.val (.list ts))) (h : Gets M (elementPlaces (.sum l body ty) Φ ts body) os)
+      {o : Outcome} {v : Value} (hl : M ⟨Φ, l⟩ = some (.val v)) (hv : v.asList? = some ts) (h : Gets M (elementPlaces (.sum l body ty) Φ ts body) os)
       (ho : strict os (sumOut c Φ ty) = some o) :
       Step c M ⟨Φ, .sum l body ty⟩ (⟨Φ, l⟩ :: elementPlaces (.sum l body ty) Φ ts body) o
   | sumNone {Φ : Frame} {l body : Expr} {ty : Elem} {o : Outcome} (hl : M ⟨Φ, l⟩ = some o)
       (hn : o.NoValue) : Step c M ⟨Φ, .sum l body ty⟩ [⟨Φ, l⟩] o
   | product {Φ : Frame} {l body : Expr} {ts : List Thunk} {os : List Outcome}
-      {o : Outcome} (hl : M ⟨Φ, l⟩ = some (.val (.list ts))) (h : Gets M (elementPlaces (.product l body) Φ ts body) os)
+      {o : Outcome} {v : Value} (hl : M ⟨Φ, l⟩ = some (.val v)) (hv : v.asList? = some ts) (h : Gets M (elementPlaces (.product l body) Φ ts body) os)
       (ho : strict os (productOut c Φ) = some o) :
       Step c M ⟨Φ, .product l body⟩ (⟨Φ, l⟩ :: elementPlaces (.product l body) Φ ts body) o
   | productNone {Φ : Frame} {l body : Expr} {o : Outcome} (hl : M ⟨Φ, l⟩ = some o)
@@ -366,27 +366,27 @@ positions of the elements that enclose it; nothing is read (7.9). -/
       (h : Gets M [⟨Φ, l⟩, ⟨Φ, n⟩] os) (ho : strict os (topOut c Φ) = some o) :
       Step c M ⟨Φ, .top l n⟩ [⟨Φ, l⟩, ⟨Φ, n⟩] o
   | first {Φ : Frame} {l : Expr} {t : Thunk} {ts : List Thunk} {rt : List Place} {o : Outcome}
-      (hl : M ⟨Φ, l⟩ = some (.val (.list (t :: ts)))) (h : Forces M t rt o) :
+      {v : Value} (hl : M ⟨Φ, l⟩ = some (.val v)) (hv : v.asList? = some (t :: ts)) (h : Forces M t rt o) :
       Step c M ⟨Φ, .first l⟩ (⟨Φ, l⟩ :: rt) o
-  | firstEmpty {Φ : Frame} {l : Expr} (hl : M ⟨Φ, l⟩ = some (.val (.list []))) :
+  | firstEmpty {Φ : Frame} {l : Expr} {v : Value} (hl : M ⟨Φ, l⟩ = some (.val v)) (hv : v.asList? = some []) :
       Step c M ⟨Φ, .first l⟩ [⟨Φ, l⟩] (c.raise Φ .listNotEmpty)
   | firstNone {Φ : Frame} {l : Expr} {o : Outcome} (hl : M ⟨Φ, l⟩ = some o) (hn : o.NoValue) :
       Step c M ⟨Φ, .first l⟩ [⟨Φ, l⟩] o
   | last {Φ : Frame} {l : Expr} {ts : List Thunk} {t : Thunk} {rt : List Place} {o : Outcome}
-      (hl : M ⟨Φ, l⟩ = some (.val (.list ts))) (ht : ts.getLast? = some t)
+      {v : Value} (hl : M ⟨Φ, l⟩ = some (.val v)) (hv : v.asList? = some ts) (ht : ts.getLast? = some t)
       (h : Forces M t rt o) : Step c M ⟨Φ, .last l⟩ (⟨Φ, l⟩ :: rt) o
-  | lastEmpty {Φ : Frame} {l : Expr} (hl : M ⟨Φ, l⟩ = some (.val (.list []))) :
+  | lastEmpty {Φ : Frame} {l : Expr} {v : Value} (hl : M ⟨Φ, l⟩ = some (.val v)) (hv : v.asList? = some []) :
       Step c M ⟨Φ, .last l⟩ [⟨Φ, l⟩] (c.raise Φ .listNotEmpty)
   | lastNone {Φ : Frame} {l : Expr} {o : Outcome} (hl : M ⟨Φ, l⟩ = some o) (hn : o.NoValue) :
       Step c M ⟨Φ, .last l⟩ [⟨Φ, l⟩] o
   | unique {Φ : Frame} {l : Expr} {ts : List Thunk} {rs : List Place} {os : List Outcome}
-      {o : Outcome} (hl : M ⟨Φ, l⟩ = some (.val (.list ts))) (h : Keys c M ts rs os)
+      {o : Outcome} {v : Value} (hl : M ⟨Φ, l⟩ = some (.val v)) (hv : v.asList? = some ts) (h : Keys c M ts rs os)
       (ho : strict os (keyedOut c Φ false) = some o) :
       Step c M ⟨Φ, .unique l⟩ (⟨Φ, l⟩ :: rs) o
   | uniqueNone {Φ : Frame} {l : Expr} {o : Outcome} (hl : M ⟨Φ, l⟩ = some o) (hn : o.NoValue) :
       Step c M ⟨Φ, .unique l⟩ [⟨Φ, l⟩] o
   | index {Φ : Frame} {l : Expr} {ts : List Thunk} {rs : List Place} {os : List Outcome}
-      {o : Outcome} (hl : M ⟨Φ, l⟩ = some (.val (.list ts))) (h : Keys c M ts rs os)
+      {o : Outcome} {v : Value} (hl : M ⟨Φ, l⟩ = some (.val v)) (hv : v.asList? = some ts) (h : Keys c M ts rs os)
       (ho : strict os (keyedOut c Φ true) = some o) :
       Step c M ⟨Φ, .index l⟩ (⟨Φ, l⟩ :: rs) o
   | indexNone {Φ : Frame} {l : Expr} {o : Outcome} (hl : M ⟨Φ, l⟩ = some o) (hn : o.NoValue) :

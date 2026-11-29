@@ -96,18 +96,18 @@ theorem productOut_fails {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome} 
 
 theorem topOut_fails {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome} {s : Source}
     (ho : topOut c Φ vs = some o) (hs : s ∈ o.sources) :
-    ∃ ts q, vs = [.list ts, .num q] ∧ ¬ (∃ k : ℕ, (k : ℚ) = q) ∧
+    ∃ l ts q, vs = [l, .num q] ∧ l.asList? = some ts ∧ ¬ (∃ k : ℕ, (k : ℚ) = q) ∧
       s = ⟨c.subject Φ, .countWhole (.num q)⟩ := by
   unfold topOut at ho
   split at ho
-  · rename_i ts q
+  · rename_i l q
+    simp only [Option.map_eq_some_iff] at ho
+    obtain ⟨ts, hts, ho⟩ := ho
     split_ifs at ho with hq
-    · simp only [Option.some.injEq] at ho
-      subst ho
+    · subst ho
       simp [Outcome.sources] at hs
-    · simp only [Option.some.injEq] at ho
-      subst ho
-      exact ⟨ts, q, rfl, hq, raise_sources hs⟩
+    · subst ho
+      exact ⟨l, ts, q, rfl, hts, hq, raise_sources hs⟩
   · simp at ho
 
 theorem lookupOut_fails {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome} {s : Source}

@@ -155,7 +155,7 @@ P ::= h | range(h)        h ::= boolean | number | text | measure(M),
 - `inst(D̄)` is an instance of one of the definitions `D̄`, a non-empty set. A selection among applications of different definitions, such as versions, has the type `inst` of all of them, and a member read through it has a common type of its types in them.
 - `list(E)` is a list of elements of type `E`. An element is not a list. How long a list may be is no part of its type: it is its length (6.3), evidence that is given with the program.
 - `row(D)` is a row of the instance of the scope's frame: an instance of `D` that a row member of that instance (5.5) holds. It is the type that admits recursion over rows (6.2).
-- `keyed(D̄, P̄)` is a table with keys: instances of the definitions `D̄`, by the keys that those definitions declare, whose parts have the types `P̄`. It is no element of a list.
+- `keyed(D̄, P̄)` is a table with keys: instances of the definitions `D̄`, by the keys that those definitions declare, whose parts have the types `P̄`. It is no element of a list, and where a list of its rows is expected it is one (4.2).
 - There is no function type and no record type: a member is read by projection on an instance type.
 
 The **ordered types** are `number` and `measure(M)`.
@@ -167,7 +167,8 @@ Subsumption `T ≼ T'` is the least relation with:
 - `T ≼ T`;
 - `list(E) ≼ list(E')` when `E ≼ E'`;
 - `inst(D̄) ≼ inst(D̄')` when `D̄ ⊆ D̄'`, and `row(D) ≼ inst(D̄)` when `D ∈ D̄`;
-- `keyed(D̄, P̄) ≼ keyed(D̄', P̄)` when `D̄ ⊆ D̄'`.
+- `keyed(D̄, P̄) ≼ keyed(D̄', P̄)` when `D̄ ⊆ D̄'`;
+- `keyed(D̄, P̄) ≼ list(E)` when `inst(D̄) ≼ E`: a table is read as the list of the instances of its rows, in the order of the `index` that made it.
 
 A construct that needs one type for several expressions (the branches of a `choose`, the elements of a list, the operands of `++`, the ends of a range) types them at a common type by subsumption. Amounts of different dimensions have no common type, and neither has an amount of the ratio with a number.
 
@@ -455,6 +456,8 @@ The `given` of a member `l : T` in instance `i` takes the first of:
 - `[e₁, …, eₙ]` is a list of the thunks of its elements in the current frame. `e₁ ++ e₂` concatenates.
 - `top(e, e')`: with a count that is a whole number of at least zero, the first elements up to the count; otherwise the violation `countWhole(n)`, with `n` the count.
 
+Where a list operator reads a table with keys (4.2), the list is the thunks of the instances of its rows, in the order of its rows, which is the order of the list `index` read.
+
 Every other list operator first reads its list. The element frame `Φⱼ` is the current frame with the binder bound to element `j`.
 
 - `map`: the list of the thunks of `e'` in the `Φⱼ`. No element is read.
@@ -499,7 +502,7 @@ A judgment of a list or a keyed type is **within** a number `n`, which no list o
 - `Φ ⊨ amt(q, M) : measure(M)`;
 - `Φ ⊨ range(v_lo, v_hi) : range(R)` when both ends are of `R`;
 - `Φ ⊨ list(ℓ₁ … ℓₘ) : list(E)` within `n` when `m ≤ n` and every `ℓⱼ` is a thunk of type `E` at `Φ`;
-- `Φ ⊨ keyed(…) : keyed(D̄, P̄)` within `n` when it has at most `n` rows, they are distinct, the key of each has an ordering with the key of each, its own included, and they are well-typed instances of `D̄` with keys of `P̄`;
+- `Φ ⊨ keyed(…) : keyed(D̄, P̄)` within `n` when it has at most `n` rows, they are distinct, the key of each has an ordering with the key of each, its own included, and they are well-typed instances of `D̄` with keys of `P̄`; and `Φ ⊨ keyed(…) : list(inst(D̄))` within `n` when it has at most `n` rows and they are well-typed instances of `D̄`;
 - `Φ ⊨ inst(i) : inst(D̄)` when `i` is well typed and its definition is in `D̄`, and `Φ ⊨ inst(i) : row(D)` when moreover its definition is `D` and `i` is a row of a row member of the instance of `Φ`: exactly the instance of `D` whose path is the path of that instance, the label of the member and a position of at least 1, with no arguments (7.2).
 
 Keys **have an ordering** when, at every position both have, their parts do: two parts that are no ranges when both are of one kind, two ranges when their lower ends are ordered, a range and a part that is none when the lower end is ordered with it. A part that is no range has none with a range.

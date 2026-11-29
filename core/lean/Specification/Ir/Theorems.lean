@@ -177,15 +177,15 @@ def Requirement.FailsOn (c : Ctx) (M : Memo) (π : Place) (rs : List Place) (r :
       Gets M rs (vs.map Outcome.val) ∧ op.apply c.δ vs = some (.error cause) ∧
       r = cause.requirement op vs
   | ⟨Φ, .sum l body ty⟩ =>
-    ∃ (ts : List Thunk) (vs : List Value) (z : Value),
+    ∃ (v : Value) (ts : List Thunk) (vs : List Value) (z : Value),
       rs = ⟨Φ, l⟩ :: elementPlaces (.sum l body ty) Φ ts body ∧
-      M ⟨Φ, l⟩ = some (.val (.list ts)) ∧
+      M ⟨Φ, l⟩ = some (.val v) ∧ v.asList? = some ts ∧
       Gets M (elementPlaces (.sum l body ty) Φ ts body) (vs.map Outcome.val) ∧
       zeroOf ty = some z ∧ FoldFails c.δ .add z vs r
   | ⟨Φ, .product l body⟩ =>
-    ∃ (ts : List Thunk) (vs : List Value),
+    ∃ (v : Value) (ts : List Thunk) (vs : List Value),
       rs = ⟨Φ, l⟩ :: elementPlaces (.product l body) Φ ts body ∧
-      M ⟨Φ, l⟩ = some (.val (.list ts)) ∧
+      M ⟨Φ, l⟩ = some (.val v) ∧ v.asList? = some ts ∧
       Gets M (elementPlaces (.product l body) Φ ts body) (vs.map Outcome.val) ∧
       ((vs = [] ∧ r = .listNotEmpty) ∨ ∃ v vs', vs = v :: vs' ∧ FoldFails c.δ .mul v vs' r)
   | ⟨Φ, .unit fs⟩ =>
@@ -200,14 +200,18 @@ def Requirement.FailsOn (c : Ctx) (M : Memo) (π : Place) (rs : List Place) (r :
   | ⟨Φ, .sizeOf m u⟩ =>
     ∃ (e : Expr) (v : Value) (q : ℚ), rs = [⟨Φ, e⟩] ∧ M ⟨Φ, e⟩ = some (.val v) ∧
       numOf v = some q ∧ q ≤ 0 ∧ r = .scalePositive m u q
-  | ⟨Φ, .first l⟩ => rs = [⟨Φ, l⟩] ∧ M ⟨Φ, l⟩ = some (.val (.list [])) ∧ r = .listNotEmpty
-  | ⟨Φ, .last l⟩ => rs = [⟨Φ, l⟩] ∧ M ⟨Φ, l⟩ = some (.val (.list [])) ∧ r = .listNotEmpty
+  | ⟨Φ, .first l⟩ =>
+    ∃ v : Value, rs = [⟨Φ, l⟩] ∧ M ⟨Φ, l⟩ = some (.val v) ∧ v.asList? = some [] ∧
+      r = .listNotEmpty
+  | ⟨Φ, .last l⟩ =>
+    ∃ v : Value, rs = [⟨Φ, l⟩] ∧ M ⟨Φ, l⟩ = some (.val v) ∧ v.asList? = some [] ∧
+      r = .listNotEmpty
   | ⟨Φ, .top l n⟩ =>
-    ∃ (ts : List Thunk) (q : ℚ), rs = [⟨Φ, l⟩, ⟨Φ, n⟩] ∧ M ⟨Φ, l⟩ = some (.val (.list ts)) ∧
+    ∃ (v : Value) (ts : List Thunk) (q : ℚ), rs = [⟨Φ, l⟩, ⟨Φ, n⟩] ∧ M ⟨Φ, l⟩ = some (.val v) ∧ v.asList? = some ts ∧
       M ⟨Φ, n⟩ = some (.val (.num q)) ∧ ¬ (∃ k : ℕ, (k : ℚ) = q) ∧ r = .countWhole (.num q)
   | ⟨Φ, .find l cond⟩ =>
-    ∃ (ts : List Thunk) (rs' : List Place), rs = ⟨Φ, l⟩ :: rs' ∧
-      M ⟨Φ, l⟩ = some (.val (.list ts)) ∧ NoneTrue M (.find l cond) Φ cond 1 ts rs' ∧
+    ∃ (v : Value) (ts : List Thunk) (rs' : List Place), rs = ⟨Φ, l⟩ :: rs' ∧
+      M ⟨Φ, l⟩ = some (.val v) ∧ v.asList? = some ts ∧ NoneTrue M (.find l cond) Φ cond 1 ts rs' ∧
       r = .match_ []
   | ⟨Φ, .lookup t ks⟩ =>
     ∃ (rows : List (Instance × List Value)) (vs : List Value) (sc : List Sc),
@@ -215,12 +219,12 @@ def Requirement.FailsOn (c : Ctx) (M : Memo) (π : Place) (rs : List Place) (r :
       Gets M rs (.val (.keyed rows) :: vs.map Outcome.val) ∧ vs.mapM scOf = some sc ∧
       ¬ (∃ r0 key, (r0, key) ∈ rows ∧ List.Forall₂ partMatches key sc) ∧ r = .match_ vs
   | ⟨Φ, .unique l⟩ =>
-    ∃ (ts : List Thunk) (rs' : List Place) (vs : List Value), rs = ⟨Φ, l⟩ :: rs' ∧
-      M ⟨Φ, l⟩ = some (.val (.list ts)) ∧ Keys c M ts rs' (vs.map Outcome.val) ∧
+    ∃ (v : Value) (ts : List Thunk) (rs' : List Place) (vs : List Value), rs = ⟨Φ, l⟩ :: rs' ∧
+      M ⟨Φ, l⟩ = some (.val v) ∧ v.asList? = some ts ∧ Keys c M ts rs' (vs.map Outcome.val) ∧
       KeyedFails c false vs r
   | ⟨Φ, .index l⟩ =>
-    ∃ (ts : List Thunk) (rs' : List Place) (vs : List Value), rs = ⟨Φ, l⟩ :: rs' ∧
-      M ⟨Φ, l⟩ = some (.val (.list ts)) ∧ Keys c M ts rs' (vs.map Outcome.val) ∧
+    ∃ (v : Value) (ts : List Thunk) (rs' : List Place) (vs : List Value), rs = ⟨Φ, l⟩ :: rs' ∧
+      M ⟨Φ, l⟩ = some (.val v) ∧ v.asList? = some ts ∧ Keys c M ts rs' (vs.map Outcome.val) ∧
       KeyedFails c true vs r
   | ⟨Φ, .violate g es _⟩ =>
     ∃ vs : List Value, rs = es.map (fun e => ⟨Φ, e⟩) ∧ Gets M rs (vs.map Outcome.val) ∧
@@ -330,7 +334,7 @@ def ListKeys (es : List Entry) : Prop :=
     let M := Memo.ofEntries (es.take i)
     (∀ rows, e.outcome = .val (.keyed rows) → Distinct rows ∧ ∀ r ∈ rows, ∀ p ∈ r.2, ¬ EmptyPart p) ∧
     (∀ Φ l rows, e.place = ⟨Φ, .index l⟩ → e.outcome = .val (.keyed rows) →
-      ∃ ts, M ⟨Φ, l⟩ = some (.val (.list ts)) ∧ ts.length = rows.length ∧
+      ∃ v ts, M ⟨Φ, l⟩ = some (.val v) ∧ v.asList? = some ts ∧ ts.length = rows.length ∧
         ∀ p ∈ ts.zip rows, ∃ rs, Forces M p.1 rs (.val (.inst p.2.1))) ∧
     (∀ Φ t ks j, e.place = ⟨Φ, .lookup t ks⟩ → e.outcome = .val (.inst j) →
       ∃ (rows : List (Instance × List Value)) (key : List Value) (vs : List Value), M ⟨Φ, t⟩ = some (.val (.keyed rows)) ∧ (j, key) ∈ rows ∧

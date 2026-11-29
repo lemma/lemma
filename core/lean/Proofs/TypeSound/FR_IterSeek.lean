@@ -59,13 +59,13 @@ theorem operand_framed {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ 
 /-- The body places of the elements of the operand are framed. -/
 theorem body_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame}
     {Γ : Scope} {ns : List Nat} {d : Nat} {e l x : Expr} {a al ax : Ann} {E : Elem} {T : Ty}
-    {ts : List Thunk} {n : Nat}
+    {ts : List Thunk} {n : Nat} {v : Value}
     (H : LocalHyp c A L Mi Φ Γ ns) (ho : Occ c.prog A d Γ ns e a) (hb : e.bodyOp? = some (l, x))
     (hp : a.parts = [al, ax]) (hl : Typed c.prog Γ l (.list E))
-    (hv : ValTy c.prog A Φ (.list ts) (.list E) n) (hx : Typed c.prog (Γ.push (.elem E)) x T) :
+    (hv : ValTy c.prog A Φ v (.list E) n) (hva : v.asList? = some ts) (hx : Typed c.prog (Γ.push (.elem E)) x T) :
     ∀ t ∈ ts, ∀ j, Framed c A ⟨Φ.extend op t j, x⟩ := by
   intro t ht j
-  exact ⟨d, Γ.push (.elem E), ax, 0 :: ns, FIter.body_frame I H hl hv t ht j,
+  exact ⟨d, Γ.push (.elem E), ax, 0 :: ns, FIter.body_frame I H hl hv hva t ht j,
     Occ.body ho hb hp hl hx, _, hx⟩
 
 /-- The operand of a family with one part is an occurrence. -/
@@ -128,14 +128,14 @@ theorem framedFam_iter (I : Infra) : FramedFam Fam.iter := by
     rename_i l cd E
     have hbo : (Expr.filter l cd).bodyOp? = some (l, cd) := rfl
     cases hstep with
-    | filter hm hG hs =>
+    | filter hm hva hG hs =>
       rename_i ts os
-      have hv : ValTy c.prog A Φ (.list ts) (.list E) al.length :=
+      have hv : ValTy c.prog A Φ _ (.list E) al.length :=
         hyp.sound _ _ hm d Γ al ns _ hyp.frame (Occ.operand hocc hbo hp) hl'
       rcases List.mem_cons.mp hr with rfl | hr
       · exact operand_framed hyp hocc hbo hp hl'
       · obtain ⟨t, ht, j, rfl⟩ := elementPlaces_mem hr
-        exact body_framed I hyp hocc hbo hp hl' hv hc' t ht j
+        exact body_framed I hyp hocc hbo hp hl' hv hva hc' t ht j
     | filterNone hm hn =>
       simp only [List.mem_singleton] at hr
       subst hr
@@ -144,14 +144,14 @@ theorem framedFam_iter (I : Infra) : FramedFam Fam.iter := by
     rename_i l ky E K dir
     have hbo : (Expr.sort l ky dir).bodyOp? = some (l, ky) := rfl
     cases hstep with
-    | sort hm hG hs =>
+    | sort hm hva hG hs =>
       rename_i ts os
-      have hv : ValTy c.prog A Φ (.list ts) (.list E) al.length :=
+      have hv : ValTy c.prog A Φ _ (.list E) al.length :=
         hyp.sound _ _ hm d Γ al ns _ hyp.frame (Occ.operand hocc hbo hp) hl'
       rcases List.mem_cons.mp hr with rfl | hr
       · exact operand_framed hyp hocc hbo hp hl'
       · obtain ⟨t, ht, j, rfl⟩ := elementPlaces_mem hr
-        exact body_framed I hyp hocc hbo hp hl' hv hk' t ht j
+        exact body_framed I hyp hocc hbo hp hl' hv hva hk' t ht j
     | sortNone hm hn =>
       simp only [List.mem_singleton] at hr
       subst hr
@@ -170,15 +170,15 @@ theorem framedFam_seek (I : Infra) : FramedFam Fam.seek := by
     have hl2 : a.parts.length = 2 := hl
     obtain ⟨al, ab, hp⟩ := List.length_eq_two.mp hl2
     cases hstep with
-    | find hm hf =>
+    | find hm hva hf =>
       rename_i ts rs'
-      have hv : ValTy c.prog A Φ (.list ts) (.list E) al.length :=
+      have hv : ValTy c.prog A Φ _ (.list E) al.length :=
         hyp.sound _ _ hm d Γ al ns _ hyp.frame (Occ.operand hocc hbo hp) hl1
       rcases List.mem_cons.mp hr with rfl | hr
       · exact operand_framed hyp hocc hbo hp hl1
       · rcases finds_places hf r hr with ⟨t, ht, j, rfl⟩ | ⟨t, ht, rt, o', hF, hrt⟩
-        · exact body_framed I hyp hocc hbo hp hl1 hv hc1 t ht j
-        · exact forces_framed ((FIter.operand_list hv).2 t ht) hF r hrt
+        · exact body_framed I hyp hocc hbo hp hl1 hv hva hc1 t ht j
+        · exact forces_framed ((FIter.operand_list hv hva).2 t ht) hF r hrt
     | findNone hm hn =>
       simp only [List.mem_singleton] at hr
       subst hr
@@ -189,14 +189,14 @@ theorem framedFam_seek (I : Infra) : FramedFam Fam.seek := by
     have hl2 : a.parts.length = 2 := hl
     obtain ⟨al, ab, hp⟩ := List.length_eq_two.mp hl2
     cases hstep with
-    | any hm hg =>
+    | any hm hva hg =>
       rename_i ts rs' os' hj
-      have hv : ValTy c.prog A Φ (.list ts) (.list E) al.length :=
+      have hv : ValTy c.prog A Φ _ (.list E) al.length :=
         hyp.sound _ _ hm d Γ al ns _ hyp.frame (Occ.operand hocc hbo hp) hl1
       rcases List.mem_cons.mp hr with rfl | hr
       · exact operand_framed hyp hocc hbo hp hl1
       · obtain ⟨t, ht, j, rfl⟩ := elementPlaces_mem (getJunction_sub hg r hr)
-        exact body_framed I hyp hocc hbo hp hl1 hv hc1 t ht j
+        exact body_framed I hyp hocc hbo hp hl1 hv hva hc1 t ht j
     | anyNone hm hn =>
       simp only [List.mem_singleton] at hr
       subst hr
@@ -207,14 +207,14 @@ theorem framedFam_seek (I : Infra) : FramedFam Fam.seek := by
     have hl2 : a.parts.length = 2 := hl
     obtain ⟨al, ab, hp⟩ := List.length_eq_two.mp hl2
     cases hstep with
-    | all hm hg =>
+    | all hm hva hg =>
       rename_i ts rs' os' hj
-      have hv : ValTy c.prog A Φ (.list ts) (.list E) al.length :=
+      have hv : ValTy c.prog A Φ _ (.list E) al.length :=
         hyp.sound _ _ hm d Γ al ns _ hyp.frame (Occ.operand hocc hbo hp) hl1
       rcases List.mem_cons.mp hr with rfl | hr
       · exact operand_framed hyp hocc hbo hp hl1
       · obtain ⟨t, ht, j, rfl⟩ := elementPlaces_mem (getJunction_sub hg r hr)
-        exact body_framed I hyp hocc hbo hp hl1 hv hc1 t ht j
+        exact body_framed I hyp hocc hbo hp hl1 hv hva hc1 t ht j
     | allNone hm hn =>
       simp only [List.mem_singleton] at hr
       subst hr
@@ -226,13 +226,12 @@ theorem framedFam_seek (I : Infra) : FramedFam Fam.seek := by
     have hocc' : Occ c.prog A d Γ ns l al :=
       part_occ hocc hp rfl rfl (by simp [Expr.IsGiven])
     cases hstep with
-    | first hm hf =>
+    | first hm hva hf =>
       have hv := hyp.sound _ _ hm d Γ al ns _ hyp.frame hocc' hl1
       rcases List.mem_cons.mp hr with rfl | hr
       · exact ⟨d, Γ, al, ns, hyp.frame, hocc', _, hl1⟩
-      · cases hv with
-        | list hlen hts => exact forces_framed (hts _ (by simp)) hf r hr
-    | firstEmpty hm =>
+      · exact forces_framed ((FIter.operand_list hv hva).2 _ (by simp)) hf r hr
+    | firstEmpty hm _ =>
       simp only [List.mem_singleton] at hr
       subst hr
       exact ⟨d, Γ, al, ns, hyp.frame, hocc', _, hl1⟩
@@ -247,13 +246,12 @@ theorem framedFam_seek (I : Infra) : FramedFam Fam.seek := by
     have hocc' : Occ c.prog A d Γ ns l al :=
       part_occ hocc hp rfl rfl (by simp [Expr.IsGiven])
     cases hstep with
-    | last hm ht hf =>
+    | last hm hva ht hf =>
       have hv := hyp.sound _ _ hm d Γ al ns _ hyp.frame hocc' hl1
       rcases List.mem_cons.mp hr with rfl | hr
       · exact ⟨d, Γ, al, ns, hyp.frame, hocc', _, hl1⟩
-      · cases hv with
-        | list hlen hts => exact forces_framed (hts _ (List.mem_of_getLast? ht)) hf r hr
-    | lastEmpty hm =>
+      · exact forces_framed ((FIter.operand_list hv hva).2 _ (List.mem_of_getLast? ht)) hf r hr
+    | lastEmpty hm _ =>
       simp only [List.mem_singleton] at hr
       subst hr
       exact ⟨d, Γ, al, ns, hyp.frame, hocc', _, hl1⟩

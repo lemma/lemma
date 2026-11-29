@@ -109,6 +109,10 @@ inductive ValTy (P : Program) (A : Annotations) :
       (hi : ∀ r ∈ rows, InstTy P A r.1) (hs : ∀ r ∈ rows, r.1.definition ∈ S)
       (hk : ∀ r ∈ rows, List.Forall₂ KeyPartOk r.2 ps) :
       ValTy P A Φ (.keyed rows) (.keyed S ps) n
+  /-- A table with keys has the type of the list of its rows (4.2): the rows are the elements. -/
+  | keyedList {Φ : Frame} {rows : List (Instance × List Value)} {S : Finset Nat} {n : Nat}
+      (hl : rows.length ≤ n) (hi : ∀ r ∈ rows, InstTy P A r.1)
+      (hs : ∀ r ∈ rows, r.1.definition ∈ S) : ValTy P A Φ (.keyed rows) (.list (.inst S)) n
   | inst {Φ : Frame} {i : Instance} {S : Finset Nat} {n : Nat} (hi : InstTy P A i)
       (hs : i.definition ∈ S) : ValTy P A Φ (.inst i) (.elem (.inst S)) n
   | row {Φ : Frame} {i : Instance} {D n : Nat} (hi : InstTy P A i) (hd : i.definition = D)

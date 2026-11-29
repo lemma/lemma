@@ -80,6 +80,7 @@ theorem sweptValue_typed {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (I 
       match hV with
       | .scalar h' => absurd h' (by simp [Value.OfElem])
       | .keyed _ _ _ hi hs _ => ⟨Φ, _, n, ValTy.inst (hi _ hr) (hs _ hr)⟩
+      | .keyedList _ hi hs => ⟨Φ, _, n, ValTy.inst (hi _ hr) (hs _ hr)⟩
 
 end
 

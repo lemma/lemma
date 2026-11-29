@@ -137,8 +137,8 @@ theorem fold_placed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : M
     (H : LocalHyp c A L Mi Φ Γ ns) (hocc : Occ c.prog A d Γ ns e a)
     (hbo : e.bodyOp? = some (l, b)) (hp : a.parts = [al, ab])
     (hlT : Typed c.prog Γ l (.list E)) {T₀ : Ty} (hbT : Typed c.prog (Γ.push (.elem E)) b T₀)
-    {ts : List Thunk}
-    (hl : Mi ⟨Φ, l⟩ = some (.val (.list ts))) :
+    {ts : List Thunk} {v : Value}
+    (hl : Mi ⟨Φ, l⟩ = some (.val v)) (hva : v.asList? = some ts) :
     ∀ r ∈ ⟨Φ, l⟩ :: elementPlaces e Φ ts b, Placed c A r := by
   have hbw : ∀ T' ∈ Γ.binders, T'.WF c.prog Γ.definition := by
     cases H.frame with
@@ -148,10 +148,9 @@ theorem fold_placed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : M
   have hoccl : Occ c.prog A d Γ ns l al := Occ.operand hocc hbo hp
   have hoccb : Occ c.prog A d (Γ.push (.elem E)) (0 :: ns) b ab := Occ.body hocc hbo hp hlT hbT
   have hv := H.sound _ _ hl d Γ al ns (.list E) H.frame hoccl hlT
-  have hv' : ValTy c.prog A Φ (.list ts) (.list E) al.length := hv
-  have hth : ∀ t ∈ ts, ThunkTy c.prog A Φ t (.elem E) 0 := by
-    cases hv' with
-    | list _ h => exact h
+  have hv' : ValTy c.prog A Φ v (.list E) al.length := hv
+  have hth : ∀ t ∈ ts, ThunkTy c.prog A Φ t (.elem E) 0 :=
+    (hv'.elements hva).2
   intro r hr
   rcases List.mem_cons.mp hr with rfl | hr
   · exact ⟨d, Γ, al, ns, H.frame, hoccl, _, hlT⟩
@@ -175,16 +174,16 @@ theorem framedFam_fold (I : Infra) : FramedFam Fam.fold := by
   cases hP with
   | sum hlT hbT hT hw =>
     cases hstep with
-    | sum hlm h ho =>
-      exact FRFoldKeyed.fold_placed I hyp hocc (by rfl) hp hlT hbT hlm r hr
+    | sum hlm hva h ho =>
+      exact FRFoldKeyed.fold_placed I hyp hocc (by rfl) hp hlT hbT hlm hva r hr
     | sumNone hlm hn =>
       simp only [List.mem_singleton] at hr
       subst hr
       exact ⟨d, Γ, al, ns, hyp.frame, Occ.operand hocc (by rfl) hp, _, hlT⟩
   | product hlT hbT hT =>
     cases hstep with
-    | product hlm h ho =>
-      exact FRFoldKeyed.fold_placed I hyp hocc (by rfl) hp hlT hbT hlm r hr
+    | product hlm hva h ho =>
+      exact FRFoldKeyed.fold_placed I hyp hocc (by rfl) hp hlT hbT hlm hva r hr
     | productNone hlm hn =>
       simp only [List.mem_singleton] at hr
       subst hr
@@ -206,8 +205,8 @@ theorem framedFam_keyed (I : Infra) : FramedFam Fam.keyed := by
         Occ.part hocc (by rw [hap]; simp [Expr.parts]) (by simp [Expr.bodyOp?])
           (by simp [Expr.IsGiven])
       cases hstep with
-      | unique hlm h ho =>
-        obtain ⟨-, hts⟩ := FKeyed.operand_list hL hocc rfl hap rfl (by simp [Expr.IsGiven]) hl hlm
+      | unique hlm hva h ho =>
+        obtain ⟨-, hts⟩ := FKeyed.operand_list hL hocc rfl hap rfl (by simp [Expr.IsGiven]) hl hlm hva
         rcases List.mem_cons.mp hr with rfl | hr
         · exact ⟨d, Γ, al, ns, hL.frame, hocl, _, hl⟩
         · exact FRFoldKeyed.keys_placed I hS hL.sound hs hts h r hr
@@ -223,8 +222,8 @@ theorem framedFam_keyed (I : Infra) : FramedFam Fam.keyed := by
         Occ.part hocc (by rw [hap]; simp [Expr.parts]) (by simp [Expr.bodyOp?])
           (by simp [Expr.IsGiven])
       cases hstep with
-      | index hlm h ho =>
-        obtain ⟨-, hts⟩ := FKeyed.operand_list hL hocc rfl hap rfl (by simp [Expr.IsGiven]) hl hlm
+      | index hlm hva h ho =>
+        obtain ⟨-, hts⟩ := FKeyed.operand_list hL hocc rfl hap rfl (by simp [Expr.IsGiven]) hl hlm hva
         rcases List.mem_cons.mp hr with rfl | hr
         · exact ⟨d, Γ, al, ns, hL.frame, hocl, _, hl⟩
         · exact FRFoldKeyed.keys_placed I hS hL.sound hs hts h r hr

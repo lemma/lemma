@@ -449,14 +449,14 @@ theorem Step.finalIsFinal {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o
       have := hg.any_iff.mpr ⟨r', hr', hm⟩
       rw [h1] at this
       cases this
-  have juncL : ∀ {os : List Outcome} {b : Bool} {ps rj : List Place} {Ll : Place} {ts : List Thunk},
-      M Ll = some (.val (.list ts)) → GetJunction M b ps rj os → OutcomesHave os s →
+  have juncL : ∀ {os : List Outcome} {b : Bool} {ps rj : List Place} {Ll : Place} {ts : List Thunk} {v : Value},
+      M Ll = some (.val v) → v.asList? = some ts → GetJunction M b ps rj os → OutcomesHave os s →
       junction b os = some o → π.expr.Absorbing = some b →
       s ∈ o.sources ∨ ∃ b, π.expr.Absorbing = some b ∧
       (((∃ r' ∈ Ll :: rj, M r' = some (.val (.bool b))) ∧ o = .val (.bool b)) ∨
         ((∀ r' ∈ Ll :: rj, M r' ≠ some (.val (.bool b))) ∧
           ∃ s' ∈ o.sources, s'.IsFinal = false)) := by
-    intro os b ps rj Ll ts hl hg hh ho hj
+    intro os b ps rj Ll ts v hl hv hg hh ho hj
     rcases junc hg hh ho hj with h1 | ⟨b', hb', h2 | h2⟩
     · exact Or.inl h1
     · obtain ⟨⟨r', hr', hm⟩, h3⟩ := h2
@@ -468,7 +468,7 @@ theorem Step.finalIsFinal {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o
       subst this
       refine Or.inr ⟨b', hb', Or.inr ⟨fun r' hr' hm => ?_, h3⟩⟩
       rcases List.mem_cons.mp hr' with rfl | h4
-      · rw [hl] at hm; cases hm
+      · rw [hl] at hm; cases hm; simp [Value.asList?] at hv
       · exact h2 r' h4 hm
   cases h with
   | boolean => exact nil hr
@@ -501,32 +501,32 @@ theorem Step.finalIsFinal {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o
   | choose hc => exact Or.inl (hc.reads hr)
   | violate hg ho => exact Or.inl (strict_final (hg.reads hr) hf ho)
   | append hg ho => exact Or.inl (strict_final (hg.reads hr) hf ho)
-  | map hl => exact (Memo.Reads.single_val hl hr).elim
+  | map hl _ => exact (Memo.Reads.single_val hl hr).elim
   | mapNone hl hn => exact Or.inl ((Memo.Reads.single hl).mp hr)
-  | filter hl hg ho => exact Or.inl (strict_final (hg.reads (hr.tail hl)) hf ho)
+  | filter hl _ hg ho => exact Or.inl (strict_final (hg.reads (hr.tail hl)) hf ho)
   | filterNone hl hn => exact Or.inl ((Memo.Reads.single hl).mp hr)
-  | sort hl hg ho => exact Or.inl (strict_final (hg.reads (hr.tail hl)) hf ho)
+  | sort hl _ hg ho => exact Or.inl (strict_final (hg.reads (hr.tail hl)) hf ho)
   | sortNone hl hn => exact Or.inl ((Memo.Reads.single hl).mp hr)
-  | find hl hfd => exact Or.inl (hfd.reads (hr.tail hl))
+  | find hl _ hfd => exact Or.inl (hfd.reads (hr.tail hl))
   | findNone hl hn => exact Or.inl ((Memo.Reads.single hl).mp hr)
-  | any hl hg ho => exact juncL hl hg (hg.reads (hr.tail hl)) ho rfl
+  | any hl hv hg ho => exact juncL hl hv hg (hg.reads (hr.tail hl)) ho rfl
   | anyNone hl hn => exact Or.inl ((Memo.Reads.single hl).mp hr)
-  | all hl hg ho => exact juncL hl hg (hg.reads (hr.tail hl)) ho rfl
+  | all hl hv hg ho => exact juncL hl hv hg (hg.reads (hr.tail hl)) ho rfl
   | allNone hl hn => exact Or.inl ((Memo.Reads.single hl).mp hr)
-  | sum hl hg ho => exact Or.inl (strict_final (hg.reads (hr.tail hl)) hf ho)
+  | sum hl _ hg ho => exact Or.inl (strict_final (hg.reads (hr.tail hl)) hf ho)
   | sumNone hl hn => exact Or.inl ((Memo.Reads.single hl).mp hr)
-  | product hl hg ho => exact Or.inl (strict_final (hg.reads (hr.tail hl)) hf ho)
+  | product hl _ hg ho => exact Or.inl (strict_final (hg.reads (hr.tail hl)) hf ho)
   | productNone hl hn => exact Or.inl ((Memo.Reads.single hl).mp hr)
   | top hg ho => exact Or.inl (strict_final (hg.reads hr) hf ho)
-  | first hl hfd => exact Or.inl (hfd.reads (hr.tail hl))
-  | firstEmpty hl => exact (Memo.Reads.single_val hl hr).elim
+  | first hl _ hfd => exact Or.inl (hfd.reads (hr.tail hl))
+  | firstEmpty hl _ => exact (Memo.Reads.single_val hl hr).elim
   | firstNone hl hn => exact Or.inl ((Memo.Reads.single hl).mp hr)
-  | last hl ht hfd => exact Or.inl (hfd.reads (hr.tail hl))
-  | lastEmpty hl => exact (Memo.Reads.single_val hl hr).elim
+  | last hl _ ht hfd => exact Or.inl (hfd.reads (hr.tail hl))
+  | lastEmpty hl _ => exact (Memo.Reads.single_val hl hr).elim
   | lastNone hl hn => exact Or.inl ((Memo.Reads.single hl).mp hr)
-  | unique hl hk ho => exact Or.inl (strict_final (hk.reads (hr.tail hl)) hf ho)
+  | unique hl _ hk ho => exact Or.inl (strict_final (hk.reads (hr.tail hl)) hf ho)
   | uniqueNone hl hn => exact Or.inl ((Memo.Reads.single hl).mp hr)
-  | index hl hk ho => exact Or.inl (strict_final (hk.reads (hr.tail hl)) hf ho)
+  | index hl _ hk ho => exact Or.inl (strict_final (hk.reads (hr.tail hl)) hf ho)
   | indexNone hl hn => exact Or.inl ((Memo.Reads.single hl).mp hr)
   | lookup hg ho => exact Or.inl (strict_final (hg.reads hr) hf ho)
 

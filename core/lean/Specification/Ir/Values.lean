@@ -54,6 +54,13 @@ inductive Frame where
 
 end
 
+/-- The elements of a value that is a list, or a table with keys read as the list of its rows (4.2,
+7.10): a list is its elements, and a table is the instance of each row, in the order of its rows. -/
+def Value.asList? : Value → Option (List Thunk)
+  | .list ts => some ts
+  | .keyed rows => some (rows.map fun r => Thunk.ready (.inst r.1))
+  | _ => none
+
 /-- A place (7.1): an expression in a frame. -/
 structure Place where
   frame : Frame

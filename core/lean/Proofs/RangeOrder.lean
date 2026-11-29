@@ -21,6 +21,7 @@ theorem rangeOrder_of_valTy {P : Program} {A : Annotations} {Φ : Frame} {v : Va
     case range r => exact hE.2.2
   | list => cases hv
   | keyed => cases hv
+  | keyedList => cases hv
   | inst => cases hv
   | row => cases hv
 

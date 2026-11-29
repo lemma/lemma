@@ -401,13 +401,16 @@ theorem operand_list {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : 
     {Γ : Scope} {ns : List Nat} {d : Nat} {e l : Expr} {a al : Ann} {E : Elem}
     (hL : LocalHyp c A L Mi Φ Γ ns) (hocc : Occ c.prog A d Γ ns e a) (he : e.parts = [l])
     (hap : a.parts = [al]) (hn : e.bodyOp? = none) (hg : ¬ e.IsGiven)
-    (hl : Typed c.prog Γ l (.list E)) {ts : List Thunk} (hm : Mi ⟨Φ, l⟩ = some (.val (.list ts))) :
+    (hl : Typed c.prog Γ l (.list E)) {ts : List Thunk} {v : Value}
+    (hm : Mi ⟨Φ, l⟩ = some (.val v)) (hva : v.asList? = some ts) :
     ts.length ≤ al.length ∧ ∀ t ∈ ts, ThunkTy c.prog A Φ t (.elem E) 0 := by
   have hp : (l, al) ∈ e.parts.zip a.parts := by rw [he, hap]; simp
   have := hL.sound _ _ hm d Γ al ns _ hL.frame (Occ.part hocc hp hn hg) hl
-  have hv : ValTy c.prog A Φ (.list ts) (.list E) al.length := this
-  cases hv with
-  | list hl h => exact ⟨hl, h⟩
+  have hv : ValTy c.prog A Φ v (.list E) al.length := this
+  obtain ⟨u, hu, hl, h⟩ := hv.asList
+  rw [hva] at hu
+  cases hu
+  exact ⟨hl, h⟩
 
 def Fam.uniqueOnly : Expr → Prop
   | .unique _ => True
@@ -436,8 +439,8 @@ theorem soundFam_unique (I : Infra) : SoundFam FKeyed.Fam.uniqueOnly := by
   | node hlen _ _ =>
   obtain ⟨al, hap⟩ := List.length_eq_one_iff.mp (by simpa [Expr.parts] using hlen)
   cases hStep with
-  | unique hlm h ho =>
-    obtain ⟨-, hts⟩ := operand_list hL hOcc rfl hap rfl (by simp [Expr.IsGiven]) hl hlm
+  | unique hlm hva h ho =>
+    obtain ⟨-, hts⟩ := operand_list hL hOcc rfl hap rfl (by simp [Expr.IsGiven]) hl hlm hva
     rcases keyed_core I hS hL.sound hs hk hts h ho with ⟨S, hS', rfl⟩ | ⟨-, b, rfl⟩ | ⟨h1, -⟩
     · trivial
     · exact ValTy.scalar (by trivial)
@@ -461,8 +464,8 @@ theorem soundFam_index (I : Infra) : SoundFam FKeyed.Fam.indexOnly := by
   obtain ⟨al, hap⟩ := List.length_eq_one_iff.mp (by simpa [Expr.parts] using hlen)
   have hlal : al.length ≤ a.length := hloc.2 al hap
   cases hStep with
-  | index hlm h ho =>
-    obtain ⟨hlt, hts⟩ := operand_list hL hOcc rfl hap rfl (by simp [Expr.IsGiven]) hl hlm
+  | index hlm hva h ho =>
+    obtain ⟨hlt, hts⟩ := operand_list hL hOcc rfl hap rfl (by simp [Expr.IsGiven]) hl hlm hva
     rcases keyed_core I hS hL.sound hs hk hts h ho with ⟨S, hS', rfl⟩ |
       ⟨h1, -⟩ | ⟨-, rows, rfl, hlen', hd, hall⟩
     · trivial

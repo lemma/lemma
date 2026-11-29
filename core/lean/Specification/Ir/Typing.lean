@@ -93,6 +93,9 @@ inductive Ty.Sub : Ty → Ty → Prop where
   | elem {a b : Elem} (h : Elem.Sub a b) : Ty.Sub (.elem a) (.elem b)
   | list {a b : Elem} (h : Elem.Sub a b) : Ty.Sub (.list a) (.list b)
   | keyed {a b : Finset Nat} {ps : List KeyPart} (h : a ⊆ b) : Ty.Sub (.keyed a ps) (.keyed b ps)
+  /-- A table with keys may be used where a list of its rows is expected (4.2). -/
+  | keyedList {a : Finset Nat} {ps : List KeyPart} {e : Elem} (h : Elem.Sub (.inst a) e) :
+      Ty.Sub (.keyed a ps) (.list e)
 
 /-! ## Well-formed types (4.3) -/
 

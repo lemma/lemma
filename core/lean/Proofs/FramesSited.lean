@@ -190,6 +190,23 @@ theorem SitV.inst_inv {i : Instance} (h : SitV ev (.inst i)) : SitI ev i := by
 theorem SitV.list_inv {ts : List Thunk} (h : SitV ev (.list ts)) : ∀ t ∈ ts, SitT ev t := by
   cases h with | list ht => exact ht
 
+theorem SitV.asList_inv {v : Value} {ts : List Thunk} (h : SitV ev v) (hv : v.asList? = some ts) :
+    ∀ t ∈ ts, SitT ev t := by
+  cases h with
+  | list ht => simp only [Value.asList?, Option.some.injEq] at hv; subst hv; exact ht
+  | keyed hi _ =>
+    simp only [Value.asList?, Option.some.injEq] at hv
+    subst hv
+    intro t ht
+    obtain ⟨r, hr, rfl⟩ := List.mem_map.mp ht
+    exact SitT.ready (SitV.inst (hi r hr))
+  | bool => simp [Value.asList?] at hv
+  | num => simp [Value.asList?] at hv
+  | amt => simp [Value.asList?] at hv
+  | text => simp [Value.asList?] at hv
+  | range => simp [Value.asList?] at hv
+  | inst => simp [Value.asList?] at hv
+
 theorem SitV.range_inv {lo hi : Value} (h : SitV ev (.range lo hi)) : SitV ev lo ∧ SitV ev hi := by
   cases h with | range h1 h2 => exact ⟨h1, h2⟩
 
@@ -525,11 +542,11 @@ theorem withinOut_sit {vs : List Value} {o : Outcome} (h : withinOut vs = some o
 theorem appendOut_sit {vs : List Value} {o : Outcome} (hs : ∀ v ∈ vs, SitV ev v)
     (h : appendOut vs = some o) : SitO ev o := by
   match vs, h with
-  | [.list a, .list b], h =>
-    simp only [appendOut, Option.some.injEq] at h
-    subst h
-    have ha := (hs (.list a) (by simp)).list_inv
-    have hb := (hs (.list b) (by simp)).list_inv
+  | [a, b], h =>
+    simp only [appendOut, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
+    obtain ⟨x, hx, y, hy, rfl⟩ := h
+    have ha := (hs a (by simp)).asList_inv hx
+    have hb := (hs b (by simp)).asList_inv hy
     refine SitV.list ?_
     intro t ht
     rcases List.mem_append.mp ht with ht | ht
@@ -539,11 +556,12 @@ theorem appendOut_sit {vs : List Value} {o : Outcome} (hs : ∀ v ∈ vs, SitV e
 theorem topOut_sit {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome}
     (hs : ∀ v ∈ vs, SitV ev v) (h : topOut c Φ vs = some o) : SitO ev o := by
   match vs, h with
-  | [.list ts, .num q], h =>
-    simp only [topOut] at h
+  | [l, .num q], h =>
+    simp only [topOut, Option.map_eq_some_iff] at h
+    obtain ⟨ts, hts, h⟩ := h
     split_ifs at h
     · cases h
-      have := (hs (.list ts) (by simp)).list_inv
+      have := (hs l (by simp)).asList_inv hts
       exact SitV.list (fun t ht => this t (List.mem_of_mem_take ht))
     · cases h
       exact SitO.raise _ _ _
@@ -1090,15 +1108,15 @@ theorem step_sit {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup
   | append h ho =>
     exact ⟨strict_sit ho (gets_sit hM h (by simp [hF]))
       (fun vs hvs hf => appendOut_sit hvs hf), by simp [hF]⟩
-  | map hl =>
-    have hts := (hM _ _ hl hF).list_inv
+  | map hl hva =>
+    have hts := (hM _ _ hl hF).asList_inv hva
     refine ⟨SitV.list ?_, by simp [hF]⟩
     intro t ht
     obtain ⟨i, hi, rfl⟩ := List.mem_mapIdx.mp ht
     exact SitT.pending (hF.extend (hts _ (List.getElem_mem hi)) _)
   | mapNone hl hn => exact ⟨SitO.noValue hn, by simp [hF]⟩
-  | filter hl h ho =>
-    have hts := (hM _ _ hl hF).list_inv
+  | filter hl hva h ho =>
+    have hts := (hM _ _ hl hF).asList_inv hva
     have hep := fun op => elementPlaces_sit (op := op) hF hts
     refine ⟨strict_sit ho (gets_sit hM h (hep _ _)) ?_, ?_⟩
     · intro vs _ hf
@@ -1110,8 +1128,8 @@ theorem step_sit {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup
       · exact hF
       · exact hep _ _ r hr
   | filterNone hl hn => exact ⟨SitO.noValue hn, by simp [hF]⟩
-  | sort hl h ho =>
-    have hts := (hM _ _ hl hF).list_inv
+  | sort hl hva h ho =>
+    have hts := (hM _ _ hl hF).asList_inv hva
     have hep := fun op => elementPlaces_sit (op := op) hF hts
     refine ⟨strict_sit ho (gets_sit hM h (hep _ _)) ?_, ?_⟩
     · intro vs _ hf
@@ -1123,8 +1141,8 @@ theorem step_sit {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup
       · exact hF
       · exact hep _ _ r hr
   | sortNone hl hn => exact ⟨SitO.noValue hn, by simp [hF]⟩
-  | find hl h =>
-    have hts := (hM _ _ hl hF).list_inv
+  | find hl hva h =>
+    have hts := (hM _ _ hl hF).asList_inv hva
     obtain ⟨h1, h2⟩ := finds_sit hM h hF hts
     refine ⟨h1, ?_⟩
     intro r hr
@@ -1132,8 +1150,8 @@ theorem step_sit {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup
     · exact hF
     · exact h2 r hr
   | findNone hl hn => exact ⟨SitO.noValue hn, by simp [hF]⟩
-  | any hl h ho =>
-    have hts := (hM _ _ hl hF).list_inv
+  | any hl hva h ho =>
+    have hts := (hM _ _ hl hF).asList_inv hva
     obtain ⟨h1, -⟩ := getJunction_sit hM h (elementPlaces_sit hF hts _)
     refine ⟨junction_sit ho, ?_⟩
     intro r hr
@@ -1141,8 +1159,8 @@ theorem step_sit {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup
     · exact hF
     · exact h1 r hr
   | anyNone hl hn => exact ⟨SitO.noValue hn, by simp [hF]⟩
-  | all hl h ho =>
-    have hts := (hM _ _ hl hF).list_inv
+  | all hl hva h ho =>
+    have hts := (hM _ _ hl hF).asList_inv hva
     obtain ⟨h1, -⟩ := getJunction_sit hM h (elementPlaces_sit hF hts _)
     refine ⟨junction_sit ho, ?_⟩
     intro r hr
@@ -1150,8 +1168,8 @@ theorem step_sit {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup
     · exact hF
     · exact h1 r hr
   | allNone hl hn => exact ⟨SitO.noValue hn, by simp [hF]⟩
-  | sum hl h ho =>
-    have hts := (hM _ _ hl hF).list_inv
+  | sum hl hva h ho =>
+    have hts := (hM _ _ hl hF).asList_inv hva
     have hep := fun op => elementPlaces_sit (op := op) hF hts
     refine ⟨strict_sit ho (gets_sit hM h (hep _ _)) (fun vs _ hf => sumOut_sit hf), ?_⟩
     intro r hr
@@ -1159,8 +1177,8 @@ theorem step_sit {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup
     · exact hF
     · exact hep _ _ r hr
   | sumNone hl hn => exact ⟨SitO.noValue hn, by simp [hF]⟩
-  | product hl h ho =>
-    have hts := (hM _ _ hl hF).list_inv
+  | product hl hva h ho =>
+    have hts := (hM _ _ hl hF).asList_inv hva
     have hep := fun op => elementPlaces_sit (op := op) hF hts
     refine ⟨strict_sit ho (gets_sit hM h (hep _ _))
       (fun vs hvs hf => productOut_sit hvs hf), ?_⟩
@@ -1172,28 +1190,28 @@ theorem step_sit {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup
   | top h ho =>
     exact ⟨strict_sit ho (gets_sit hM h (by simp [hF]))
       (fun vs hvs hf => topOut_sit hvs hf), by simp [hF]⟩
-  | first hl h =>
-    have hts := (hM _ _ hl hF).list_inv
+  | first hl hva h =>
+    have hts := (hM _ _ hl hF).asList_inv hva
     obtain ⟨h1, h2⟩ := forces_sit hM h (hts _ (by simp))
     refine ⟨h1, ?_⟩
     intro r hr
     rcases List.mem_cons.mp hr with rfl | hr
     · exact hF
     · exact h2 r hr
-  | firstEmpty hl => exact ⟨SitO.raise _ _ _, by simp [hF]⟩
+  | firstEmpty hl _ => exact ⟨SitO.raise _ _ _, by simp [hF]⟩
   | firstNone hl hn => exact ⟨SitO.noValue hn, by simp [hF]⟩
-  | last hl ht h =>
-    have hts := (hM _ _ hl hF).list_inv
+  | last hl hva ht h =>
+    have hts := (hM _ _ hl hF).asList_inv hva
     obtain ⟨h1, h2⟩ := forces_sit hM h (hts _ (List.mem_of_getLast? ht))
     refine ⟨h1, ?_⟩
     intro r hr
     rcases List.mem_cons.mp hr with rfl | hr
     · exact hF
     · exact h2 r hr
-  | lastEmpty hl => exact ⟨SitO.raise _ _ _, by simp [hF]⟩
+  | lastEmpty hl _ => exact ⟨SitO.raise _ _ _, by simp [hF]⟩
   | lastNone hl hn => exact ⟨SitO.noValue hn, by simp [hF]⟩
-  | unique hl h ho =>
-    have hts := (hM _ _ hl hF).list_inv
+  | unique hl hva h ho =>
+    have hts := (hM _ _ hl hF).asList_inv hva
     obtain ⟨h1, h2⟩ := keys_sit hM h hts
     refine ⟨strict_sit ho h2 (fun vs hvs hf => keyedOut_sit hvs hf), ?_⟩
     intro r hr
@@ -1201,8 +1219,8 @@ theorem step_sit {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup
     · exact hF
     · exact h1 r hr
   | uniqueNone hl hn => exact ⟨SitO.noValue hn, by simp [hF]⟩
-  | index hl h ho =>
-    have hts := (hM _ _ hl hF).list_inv
+  | index hl hva h ho =>
+    have hts := (hM _ _ hl hF).asList_inv hva
     obtain ⟨h1, h2⟩ := keys_sit hM h hts
     refine ⟨strict_sit ho h2 (fun vs hvs hf => keyedOut_sit hvs hf), ?_⟩
     intro r hr

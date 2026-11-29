@@ -167,12 +167,14 @@ theorem Gets.values {M : Memo} {ps : List Place} {os : List Outcome}
         exact List.Forall₂.cons hmem (ih hm')
 
 theorem appendOut_cases {vs : List Value} {o : Outcome} (h : appendOut vs = some o) :
-    ∃ va vb t1 t2, vs = [va, vb] ∧ va = .list t1 ∧ vb = .list t2 ∧ o = .val (.list (t1 ++ t2)) := by
+    ∃ va vb t1 t2, vs = [va, vb] ∧ va.asList? = some t1 ∧ vb.asList? = some t2 ∧
+      o = .val (.list (t1 ++ t2)) := by
   unfold appendOut at h
   split at h
-  · rename_i t1 t2
-    cases h
-    exact ⟨_, _, t1, t2, rfl, rfl, rfl, rfl⟩
+  · rename_i va vb
+    simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
+    obtain ⟨t1, h1, t2, h2, rfl⟩ := h
+    exact ⟨va, vb, t1, t2, rfl, h1, h2, rfl⟩
   · simp at h
 
 end FLogic
@@ -268,7 +270,7 @@ theorem soundFam_logic (I : Infra) : SoundFam Fam.logic := by
       fun o' hm => FLogic.part_sound hL hOcc hn hg hmy hy hm
     rcases FLogic.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hvs, hap⟩
     · trivial
-    · obtain ⟨va, vb, t1, t2, rfl, rfl, rfl, rfl⟩ := FLogic.appendOut_cases hap
+    · obtain ⟨va, vb, t1, t2, rfl, hva, hvb, rfl⟩ := FLogic.appendOut_cases hap
       have hF := FLogic.Gets.values hG hvs
       cases hF with
       | cons h1 t =>
@@ -276,15 +278,17 @@ theorem soundFam_logic (I : Infra) : SoundFam Fam.logic := by
         | cons h2 t2' =>
           have h1' := hox _ h1
           have h2' := hoy _ h2
-          cases h1' with
-          | list hl1 hh1 =>
-            cases h2' with
-            | list hl2 hh2 =>
-              refine ValTy.list (by simp only [List.length_append]; omega) ?_
-              intro t ht
-              rcases List.mem_append.mp ht with ht | ht
-              · exact hh1 t ht
-              · exact hh2 t ht
+          obtain ⟨u1, hu1, hl1, hh1⟩ := h1'.asList
+          obtain ⟨u2, hu2, hl2, hh2⟩ := h2'.asList
+          rw [hva] at hu1
+          rw [hvb] at hu2
+          cases hu1
+          cases hu2
+          refine ValTy.list (by simp only [List.length_append]; omega) ?_
+          intro t ht
+          rcases List.mem_append.mp ht with ht | ht
+          · exact hh1 t ht
+          · exact hh2 t ht
   | _ => exact hfam.elim
 
 end Lemma.Ir

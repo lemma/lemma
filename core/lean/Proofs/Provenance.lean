@@ -268,12 +268,12 @@ theorem topOut_sources {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome} {s
     s.subject = c.subject Φ ∧ ∃ n, s.requirement = .countWhole n := by
   unfold topOut at ho
   split at ho
-  · split_ifs at ho
-    · simp only [Option.some.injEq] at ho
-      subst ho
+  · simp only [Option.map_eq_some_iff] at ho
+    obtain ⟨ts, -, ho⟩ := ho
+    split_ifs at ho
+    · subst ho
       simp [Outcome.sources] at hs
-    · simp only [Option.some.injEq] at ho
-      subst ho
+    · subst ho
       rw [raise_sources hs]
       exact ⟨rfl, _, rfl⟩
   · simp at ho

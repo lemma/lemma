@@ -174,8 +174,8 @@ theorem fold_val (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo
     (hlT : Typed c.prog Γ l (.list E)) (hbT : Typed c.prog (Γ.push (.elem E)) b (.elem T))
     (hT : T = .number ∨ ∃ m, T = .measure m)
     {ts : List Thunk} {os : List Outcome} {o : Outcome}
-    {f : List Value → Option Outcome}
-    (hl : Mi ⟨Φ, l⟩ = some (.val (.list ts)))
+    {f : List Value → Option Outcome} {v : Value}
+    (hl : Mi ⟨Φ, l⟩ = some (.val v)) (hva : v.asList? = some ts)
     (h : Gets Mi (elementPlaces e Φ ts b) os)
     (ho : strict os f = some o)
     (hf : ∀ vs o, (∀ v ∈ vs, v.OfElem T) → f vs = some o → Good T o) :
@@ -188,10 +188,12 @@ theorem fold_val (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo
   have hoccl : Occ c.prog A d Γ ns l al := Occ.operand hocc hbo hp
   have hoccb : Occ c.prog A d (Γ.push (.elem E)) (0 :: ns) b ab := Occ.body hocc hbo hp hlT hbT
   have hv := H.sound _ _ hl d Γ al ns (.list E) H.frame hoccl hlT
-  have hv' : ValTy c.prog A Φ (.list ts) (.list E) al.length := hv
+  have hv' : ValTy c.prog A Φ v (.list E) al.length := hv
   have hth : ∀ t ∈ ts, ThunkTy c.prog A Φ t (.elem E) 0 := by
-    cases hv' with
-    | list _ h => exact h
+    obtain ⟨u, hu, -, h⟩ := hv'.asList
+    rw [hva] at hu
+    cases hu
+    exact h
   have hplace : ∀ π ∈ elementPlaces e Φ ts b, ∀ o', Mi π = some o' →
       ∃ Φ', OutcomeTy c.prog A Φ' (.elem T) ab.length o' := by
     intro π hπ o' hm
@@ -233,9 +235,9 @@ theorem soundFam_fold (I : Infra) : SoundFam Fam.fold := by
   cases hP with
   | sum hlT hbT hT hw =>
     cases hstep with
-    | sum hlm h ho =>
+    | sum hlm hva h ho =>
       rename_i ts os
-      refine FFold.fold_val I hyp hocc (by rfl) hp hlT hbT ?_ hlm h ho ?_
+      refine FFold.fold_val I hyp hocc (by rfl) hp hlT hbT ?_ hlm hva h ho ?_
       · rcases hT with rfl | ⟨m, rfl⟩
         · exact Or.inl rfl
         · exact Or.inr ⟨m, rfl⟩
@@ -247,9 +249,9 @@ theorem soundFam_fold (I : Infra) : SoundFam Fam.fold := by
     | sumNone hlm hn => exact FFold.fold_none hn
   | product hlT hbT hT =>
     cases hstep with
-    | product hlm h ho =>
+    | product hlm hva h ho =>
       rename_i ts os
-      refine FFold.fold_val I hyp hocc (by rfl) hp hlT hbT ?_ hlm h ho ?_
+      refine FFold.fold_val I hyp hocc (by rfl) hp hlT hbT ?_ hlm hva h ho ?_
       · rcases hT with rfl | rfl
         · exact Or.inl rfl
         · exact Or.inr ⟨_, rfl⟩

@@ -541,22 +541,26 @@ theorem Step.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {π : Place} {rs rs' 
       rw [ho] at ho'
       cases ho'
       exact ⟨rfl, rfl⟩
-  | map hl =>
+  | map hl hv =>
     cases h' with
-    | map hl' =>
+    | map hl' hv' =>
       have e := hA.eq hl hl'
       cases e
+      rw [hv] at hv'
+      cases hv'
       exact ⟨rfl, rfl⟩
     | mapNone hl' hn => exact (hA.noValue hl hl' hn).elim
   | mapNone hl hn =>
     cases h' with
-    | map hl' => exact (hA.noValue' hl hl' hn).elim
+    | map hl' hv' => exact (hA.noValue' hl hl' hn).elim
     | mapNone hl' hn' => exact ⟨rfl, hA.eq hl hl'⟩
-  | filter hl hg ho =>
+  | filter hl hv hg ho =>
     cases h' with
-    | filter hl' hg' ho' =>
+    | filter hl' hv' hg' ho' =>
       have e := hA.eq hl hl'
       cases e
+      rw [hv] at hv'
+      cases hv'
       have a := hg.det hA hg'
       subst a
       rw [ho] at ho'
@@ -565,13 +569,15 @@ theorem Step.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {π : Place} {rs rs' 
     | filterNone hl' hn => exact (hA.noValue hl hl' hn).elim
   | filterNone hl hn =>
     cases h' with
-    | filter hl' _ _ => exact (hA.noValue' hl hl' hn).elim
+    | filter hl' hv' _ _ => exact (hA.noValue' hl hl' hn).elim
     | filterNone hl' hn' => exact ⟨rfl, hA.eq hl hl'⟩
-  | sort hl hg ho =>
+  | sort hl hv hg ho =>
     cases h' with
-    | sort hl' hg' ho' =>
+    | sort hl' hv' hg' ho' =>
       have e := hA.eq hl hl'
       cases e
+      rw [hv] at hv'
+      cases hv'
       have a := hg.det hA hg'
       subst a
       rw [ho] at ho'
@@ -580,26 +586,30 @@ theorem Step.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {π : Place} {rs rs' 
     | sortNone hl' hn => exact (hA.noValue hl hl' hn).elim
   | sortNone hl hn =>
     cases h' with
-    | sort hl' _ _ => exact (hA.noValue' hl hl' hn).elim
+    | sort hl' hv' _ _ => exact (hA.noValue' hl hl' hn).elim
     | sortNone hl' hn' => exact ⟨rfl, hA.eq hl hl'⟩
-  | find hl hf =>
+  | find hl hv hf =>
     cases h' with
-    | find hl' hf' =>
+    | find hl' hv' hf' =>
       have e := hA.eq hl hl'
       cases e
+      rw [hv] at hv'
+      cases hv'
       obtain ⟨a, b⟩ := hf.det hA hf'
       subst a b
       exact ⟨rfl, rfl⟩
     | findNone hl' hn => exact (hA.noValue hl hl' hn).elim
   | findNone hl hn =>
     cases h' with
-    | find hl' _ => exact (hA.noValue' hl hl' hn).elim
+    | find hl' hv' _ => exact (hA.noValue' hl hl' hn).elim
     | findNone hl' hn' => exact ⟨rfl, hA.eq hl hl'⟩
-  | any hl hg ho =>
+  | any hl hv hg ho =>
     cases h' with
-    | any hl' hg' ho' =>
+    | any hl' hv' hg' ho' =>
       have e := hA.eq hl hl'
       cases e
+      rw [hv] at hv'
+      cases hv'
       obtain ⟨a, b⟩ := hg.det hA hg'
       subst a b
       rw [ho] at ho'
@@ -608,13 +618,15 @@ theorem Step.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {π : Place} {rs rs' 
     | anyNone hl' hn => exact (hA.noValue hl hl' hn).elim
   | anyNone hl hn =>
     cases h' with
-    | any hl' _ => exact (hA.noValue' hl hl' hn).elim
+    | any hl' hv' _ => exact (hA.noValue' hl hl' hn).elim
     | anyNone hl' hn' => exact ⟨rfl, hA.eq hl hl'⟩
-  | all hl hg ho =>
+  | all hl hv hg ho =>
     cases h' with
-    | all hl' hg' ho' =>
+    | all hl' hv' hg' ho' =>
       have e := hA.eq hl hl'
       cases e
+      rw [hv] at hv'
+      cases hv'
       obtain ⟨a, b⟩ := hg.det hA hg'
       subst a b
       rw [ho] at ho'
@@ -623,13 +635,15 @@ theorem Step.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {π : Place} {rs rs' 
     | allNone hl' hn => exact (hA.noValue hl hl' hn).elim
   | allNone hl hn =>
     cases h' with
-    | all hl' _ => exact (hA.noValue' hl hl' hn).elim
+    | all hl' hv' _ => exact (hA.noValue' hl hl' hn).elim
     | allNone hl' hn' => exact ⟨rfl, hA.eq hl hl'⟩
-  | sum hl hg ho =>
+  | sum hl hv hg ho =>
     cases h' with
-    | sum hl' hg' ho' =>
+    | sum hl' hv' hg' ho' =>
       have e := hA.eq hl hl'
       cases e
+      rw [hv] at hv'
+      cases hv'
       have a := hg.det hA hg'
       subst a
       rw [ho] at ho'
@@ -638,13 +652,15 @@ theorem Step.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {π : Place} {rs rs' 
     | sumNone hl' hn => exact (hA.noValue hl hl' hn).elim
   | sumNone hl hn =>
     cases h' with
-    | sum hl' _ _ => exact (hA.noValue' hl hl' hn).elim
+    | sum hl' hv' _ _ => exact (hA.noValue' hl hl' hn).elim
     | sumNone hl' hn' => exact ⟨rfl, hA.eq hl hl'⟩
-  | product hl hg ho =>
+  | product hl hv hg ho =>
     cases h' with
-    | product hl' hg' ho' =>
+    | product hl' hv' hg' ho' =>
       have e := hA.eq hl hl'
       cases e
+      rw [hv] at hv'
+      cases hv'
       have a := hg.det hA hg'
       subst a
       rw [ho] at ho'
@@ -653,7 +669,7 @@ theorem Step.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {π : Place} {rs rs' 
     | productNone hl' hn => exact (hA.noValue hl hl' hn).elim
   | productNone hl hn =>
     cases h' with
-    | product hl' _ _ => exact (hA.noValue' hl hl' hn).elim
+    | product hl' hv' _ _ => exact (hA.noValue' hl hl' hn).elim
     | productNone hl' hn' => exact ⟨rfl, hA.eq hl hl'⟩
   | top hg ho =>
     cases h' with
@@ -663,53 +679,59 @@ theorem Step.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {π : Place} {rs rs' 
       rw [ho] at ho'
       cases ho'
       exact ⟨rfl, rfl⟩
-  | first hl hf =>
+  | first hl hv hf =>
     cases h' with
-    | first hl' hf' =>
+    | first hl' hv' hf' =>
       have e := hA.eq hl hl'
       cases e
+      rw [hv] at hv'
+      cases hv'
       obtain ⟨a, b⟩ := hf.det hA hf'
       subst a b
       exact ⟨rfl, rfl⟩
-    | firstEmpty hl' => have e := hA.eq hl hl'; cases e
+    | firstEmpty hl' hv' => have e := hA.eq hl hl'; cases e; rw [hv] at hv'; cases hv'
     | firstNone hl' hn => exact (hA.noValue hl hl' hn).elim
-  | firstEmpty hl =>
+  | firstEmpty hl hv =>
     cases h' with
-    | first hl' _ => have e := hA.eq hl hl'; cases e
-    | firstEmpty hl' => exact ⟨rfl, rfl⟩
+    | first hl' hv' _ => have e := hA.eq hl hl'; cases e; rw [hv] at hv'; cases hv'
+    | firstEmpty hl' hv' => exact ⟨rfl, rfl⟩
     | firstNone hl' hn => exact (hA.noValue hl hl' hn).elim
   | firstNone hl hn =>
     cases h' with
-    | first hl' _ => exact (hA.noValue' hl hl' hn).elim
-    | firstEmpty hl' => exact (hA.noValue' hl hl' hn).elim
+    | first hl' hv' _ => exact (hA.noValue' hl hl' hn).elim
+    | firstEmpty hl' hv' => exact (hA.noValue' hl hl' hn).elim
     | firstNone hl' hn' => exact ⟨rfl, hA.eq hl hl'⟩
-  | last hl ht hf =>
+  | last hl hv ht hf =>
     cases h' with
-    | last hl' ht' hf' =>
+    | last hl' hv' ht' hf' =>
       have e := hA.eq hl hl'
       cases e
+      rw [hv] at hv'
+      cases hv'
       rw [ht] at ht'
       cases ht'
       obtain ⟨a, b⟩ := hf.det hA hf'
       subst a b
       exact ⟨rfl, rfl⟩
-    | lastEmpty hl' => have e := hA.eq hl hl'; cases e; simp at ht
+    | lastEmpty hl' hv' => have e := hA.eq hl hl'; cases e; rw [hv] at hv'; cases hv'; simp at ht
     | lastNone hl' hn => exact (hA.noValue hl hl' hn).elim
-  | lastEmpty hl =>
+  | lastEmpty hl hv =>
     cases h' with
-    | last hl' ht' _ => have e := hA.eq hl hl'; cases e; simp at ht'
-    | lastEmpty hl' => exact ⟨rfl, rfl⟩
+    | last hl' hv' ht' _ => have e := hA.eq hl hl'; cases e; rw [hv] at hv'; cases hv'; simp at ht'
+    | lastEmpty hl' hv' => exact ⟨rfl, rfl⟩
     | lastNone hl' hn => exact (hA.noValue hl hl' hn).elim
   | lastNone hl hn =>
     cases h' with
-    | last hl' _ _ => exact (hA.noValue' hl hl' hn).elim
-    | lastEmpty hl' => exact (hA.noValue' hl hl' hn).elim
+    | last hl' hv' _ _ => exact (hA.noValue' hl hl' hn).elim
+    | lastEmpty hl' hv' => exact (hA.noValue' hl hl' hn).elim
     | lastNone hl' hn' => exact ⟨rfl, hA.eq hl hl'⟩
-  | unique hl hk ho =>
+  | unique hl hv hk ho =>
     cases h' with
-    | unique hl' hk' ho' =>
+    | unique hl' hv' hk' ho' =>
       have e := hA.eq hl hl'
       cases e
+      rw [hv] at hv'
+      cases hv'
       obtain ⟨a, b⟩ := hk.det hA hk'
       subst a b
       rw [ho] at ho'
@@ -718,13 +740,15 @@ theorem Step.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {π : Place} {rs rs' 
     | uniqueNone hl' hn => exact (hA.noValue hl hl' hn).elim
   | uniqueNone hl hn =>
     cases h' with
-    | unique hl' _ _ => exact (hA.noValue' hl hl' hn).elim
+    | unique hl' hv' _ _ => exact (hA.noValue' hl hl' hn).elim
     | uniqueNone hl' hn' => exact ⟨rfl, hA.eq hl hl'⟩
-  | index hl hk ho =>
+  | index hl hv hk ho =>
     cases h' with
-    | index hl' hk' ho' =>
+    | index hl' hv' hk' ho' =>
       have e := hA.eq hl hl'
       cases e
+      rw [hv] at hv'
+      cases hv'
       obtain ⟨a, b⟩ := hk.det hA hk'
       subst a b
       rw [ho] at ho'
@@ -733,7 +757,7 @@ theorem Step.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {π : Place} {rs rs' 
     | indexNone hl' hn => exact (hA.noValue hl hl' hn).elim
   | indexNone hl hn =>
     cases h' with
-    | index hl' _ _ => exact (hA.noValue' hl hl' hn).elim
+    | index hl' hv' _ _ => exact (hA.noValue' hl hl' hn).elim
     | indexNone hl' hn' => exact ⟨rfl, hA.eq hl hl'⟩
   | lookup hg ho =>
     cases h' with

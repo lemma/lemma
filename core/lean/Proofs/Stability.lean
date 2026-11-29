@@ -208,7 +208,9 @@ theorem pureF_appendOut : PureF appendOut := by
   intro vs o h
   unfold appendOut at h
   split at h
-  · simp only [Option.some.injEq] at h; subst h; exact Outcome.Pure.of_val _
+  · simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
+    obtain ⟨x, -, y, -, rfl⟩ := h
+    exact Outcome.Pure.of_val _
   · simp at h
 
 theorem foldOut_pure (c : Ctx) (Φ : Frame) (op : Op) :
@@ -242,9 +244,11 @@ theorem pureF_topOut (c : Ctx) (Φ : Frame) : PureF (topOut c Φ) := by
   intro vs o h
   unfold topOut at h
   split at h
-  · split at h
-    · simp only [Option.some.injEq] at h; subst h; exact Outcome.Pure.of_val _
-    · simp only [Option.some.injEq] at h; subst h; exact c.raise_pure _ _
+  · simp only [Option.map_eq_some_iff] at h
+    obtain ⟨ts, -, h⟩ := h
+    split at h
+    · subst h; exact Outcome.Pure.of_val _
+    · subst h; exact c.raise_pure _ _
   · simp at h
 
 theorem pureF_keyedOut (c : Ctx) (Φ : Frame) (index : Bool) : PureF (keyedOut c Φ index) := by
@@ -396,32 +400,32 @@ theorem Step.pure {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outco
   | choose hc => exact hc.pure hP
   | violate hg ho => exact strict_pure (pureF_raise _ _ _) ho
   | append hg ho => exact strict_pure pureF_appendOut ho
-  | map hl => exact Outcome.Pure.of_val _
+  | map hl _ => exact Outcome.Pure.of_val _
   | mapNone hl hn => exact hP _ _ hl
-  | filter hl hg ho => exact strict_pure (pureF_val _) ho
+  | filter hl _ hg ho => exact strict_pure (pureF_val _) ho
   | filterNone hl hn => exact hP _ _ hl
-  | sort hl hg ho => exact strict_pure (pureF_val _) ho
+  | sort hl _ hg ho => exact strict_pure (pureF_val _) ho
   | sortNone hl hn => exact hP _ _ hl
-  | find hl hf => exact hf.pure hP
+  | find hl _ hf => exact hf.pure hP
   | findNone hl hn => exact hP _ _ hl
-  | any hl hg ho => exact junction_pure ho
+  | any hl _ hg ho => exact junction_pure ho
   | anyNone hl hn => exact hP _ _ hl
-  | all hl hg ho => exact junction_pure ho
+  | all hl _ hg ho => exact junction_pure ho
   | allNone hl hn => exact hP _ _ hl
-  | sum hl hg ho => exact strict_pure (pureF_sumOut _ _ _) ho
+  | sum hl _ hg ho => exact strict_pure (pureF_sumOut _ _ _) ho
   | sumNone hl hn => exact hP _ _ hl
-  | product hl hg ho => exact strict_pure (pureF_productOut _ _) ho
+  | product hl _ hg ho => exact strict_pure (pureF_productOut _ _) ho
   | productNone hl hn => exact hP _ _ hl
   | top hg ho => exact strict_pure (pureF_topOut _ _) ho
-  | first hl hf => exact hf.pure hP
-  | firstEmpty hl => exact c.raise_pure _ _
+  | first hl _ hf => exact hf.pure hP
+  | firstEmpty hl _ => exact c.raise_pure _ _
   | firstNone hl hn => exact hP _ _ hl
-  | last hl ht hf => exact hf.pure hP
-  | lastEmpty hl => exact c.raise_pure _ _
+  | last hl _ ht hf => exact hf.pure hP
+  | lastEmpty hl _ => exact c.raise_pure _ _
   | lastNone hl hn => exact hP _ _ hl
-  | unique hl hk ho => exact strict_pure (pureF_keyedOut _ _ _) ho
+  | unique hl _ hk ho => exact strict_pure (pureF_keyedOut _ _ _) ho
   | uniqueNone hl hn => exact hP _ _ hl
-  | index hl hk ho => exact strict_pure (pureF_keyedOut _ _ _) ho
+  | index hl _ hk ho => exact strict_pure (pureF_keyedOut _ _ _) ho
   | indexNone hl hn => exact hP _ _ hl
   | lookup hg ho => exact strict_pure (pureF_lookupOut _ _) ho
 
@@ -1425,156 +1429,180 @@ theorem Step.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Rel
   | append hg0 ho =>
     cases h' with
     | append hg' ho' => exact strict_ob (Dom.of_forall₂ (Gets.ob hR hg0 hg')) ho ho' (fun _ => rfl)
-  | map hl =>
+  | map hl hv =>
     cases h' with
-    | map hl' =>
+    | map hl' hv' =>
       have e := hR.val hl hl'
       cases e
+      rw [hv] at hv'
+      cases hv'
       exact Ob.refl _
     | mapNone hl' hn => exact (hR.noValue hl hl' hn).elim
   | mapNone hl hn =>
     cases h' with
-    | map hl' => exact Ob.triv hn (hR _ _ _ hl hl').no_final
+    | map hl' hv' => exact Ob.triv hn (hR _ _ _ hl hl').no_final
     | mapNone hl' hn' => exact hR _ _ _ hl hl'
-  | filter hl hg0 ho =>
+  | filter hl hv hg0 ho =>
     cases h' with
-    | filter hl' hg' ho' =>
+    | filter hl' hv' hg' ho' =>
       have e := hR.val hl hl'
       cases e
+      rw [hv] at hv'
+      cases hv'
       exact strict_ob (Dom.of_forall₂ (Gets.ob hR hg0 hg')) ho ho' (fun _ => rfl)
     | filterNone hl' hn => exact (hR.noValue hl hl' hn).elim
   | filterNone hl hn =>
     cases h' with
-    | filter hl' _ _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
+    | filter hl' hv' _ _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
     | filterNone hl' hn' => exact hR _ _ _ hl hl'
-  | sort hl hg0 ho =>
+  | sort hl hv hg0 ho =>
     cases h' with
-    | sort hl' hg' ho' =>
+    | sort hl' hv' hg' ho' =>
       have e := hR.val hl hl'
       cases e
+      rw [hv] at hv'
+      cases hv'
       exact strict_ob (Dom.of_forall₂ (Gets.ob hR hg0 hg')) ho ho' (fun _ => rfl)
     | sortNone hl' hn => exact (hR.noValue hl hl' hn).elim
   | sortNone hl hn =>
     cases h' with
-    | sort hl' _ _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
+    | sort hl' hv' _ _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
     | sortNone hl' hn' => exact hR _ _ _ hl hl'
-  | find hl hf =>
+  | find hl hv hf =>
     cases h' with
-    | find hl' hf' =>
+    | find hl' hv' hf' =>
       have e := hR.val hl hl'
       cases e
+      rw [hv] at hv'
+      cases hv'
       exact hf.ob hR hf'
     | findNone hl' hn => exact (hR.noValue hl hl' hn).elim
   | findNone hl hn =>
     cases h' with
-    | find hl' _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
+    | find hl' hv' _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
     | findNone hl' hn' => exact hR _ _ _ hl hl'
-  | any hl hg0 ho =>
+  | any hl hv hg0 ho =>
     cases h' with
-    | any hl' hg' ho' =>
+    | any hl' hv' hg' ho' =>
       have e := hR.val hl hl'
       cases e
+      rw [hv] at hv'
+      cases hv'
       exact junction_ob hR hP hg0 hg' ho ho'
     | anyNone hl' hn => exact (hR.noValue hl hl' hn).elim
   | anyNone hl hn =>
     cases h' with
-    | any hl' _ _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
+    | any hl' hv' _ _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
     | anyNone hl' hn' => exact hR _ _ _ hl hl'
-  | all hl hg0 ho =>
+  | all hl hv hg0 ho =>
     cases h' with
-    | all hl' hg' ho' =>
+    | all hl' hv' hg' ho' =>
       have e := hR.val hl hl'
       cases e
+      rw [hv] at hv'
+      cases hv'
       exact junction_ob hR hP hg0 hg' ho ho'
     | allNone hl' hn => exact (hR.noValue hl hl' hn).elim
   | allNone hl hn =>
     cases h' with
-    | all hl' _ _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
+    | all hl' hv' _ _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
     | allNone hl' hn' => exact hR _ _ _ hl hl'
-  | sum hl hg0 ho =>
+  | sum hl hv hg0 ho =>
     cases h' with
-    | sum hl' hg' ho' =>
+    | sum hl' hv' hg' ho' =>
       have e := hR.val hl hl'
       cases e
+      rw [hv] at hv'
+      cases hv'
       exact strict_ob (Dom.of_forall₂ (Gets.ob hR hg0 hg')) ho ho' (sumOut_withReq c r' _ _)
     | sumNone hl' hn => exact (hR.noValue hl hl' hn).elim
   | sumNone hl hn =>
     cases h' with
-    | sum hl' _ _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
+    | sum hl' hv' _ _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
     | sumNone hl' hn' => exact hR _ _ _ hl hl'
-  | product hl hg0 ho =>
+  | product hl hv hg0 ho =>
     cases h' with
-    | product hl' hg' ho' =>
+    | product hl' hv' hg' ho' =>
       have e := hR.val hl hl'
       cases e
+      rw [hv] at hv'
+      cases hv'
       exact strict_ob (Dom.of_forall₂ (Gets.ob hR hg0 hg')) ho ho' (productOut_withReq c r' _)
     | productNone hl' hn => exact (hR.noValue hl hl' hn).elim
   | productNone hl hn =>
     cases h' with
-    | product hl' _ _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
+    | product hl' hv' _ _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
     | productNone hl' hn' => exact hR _ _ _ hl hl'
   | top hg0 ho =>
     cases h' with
     | top hg' ho' => exact strict_ob (Dom.of_forall₂ (Gets.ob hR hg0 hg')) ho ho' (fun _ => rfl)
-  | first hl hf =>
+  | first hl hv hf =>
     cases h' with
-    | first hl' hf' =>
+    | first hl' hv' hf' =>
       have e := hR.val hl hl'
       cases e
+      rw [hv] at hv'
+      cases hv'
       exact hf.ob hR hf'
-    | firstEmpty hl' => have e := hR.val hl hl'; simp at e
+    | firstEmpty hl' hv' => have e := hR.val hl hl'; cases e; rw [hv] at hv'; cases hv'
     | firstNone hl' hn => exact (hR.noValue hl hl' hn).elim
-  | firstEmpty hl =>
+  | firstEmpty hl hv =>
     cases h' with
-    | first hl' _ => have e := hR.val hl hl'; simp at e
-    | firstEmpty hl' => exact Ob.refl _
+    | first hl' hv' _ => have e := hR.val hl hl'; cases e; rw [hv] at hv'; cases hv'
+    | firstEmpty hl' hv' => exact Ob.refl _
     | firstNone hl' hn => exact (hR.noValue hl hl' hn).elim
   | firstNone hl hn =>
     cases h' with
-    | first hl' _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
-    | firstEmpty hl' => exact Ob.triv hn (hR _ _ _ hl hl').no_final
+    | first hl' hv' _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
+    | firstEmpty hl' hv' => exact Ob.triv hn (hR _ _ _ hl hl').no_final
     | firstNone hl' hn' => exact hR _ _ _ hl hl'
-  | last hl ht hf =>
+  | last hl hv ht hf =>
     cases h' with
-    | last hl' ht' hf' =>
+    | last hl' hv' ht' hf' =>
       have e := hR.val hl hl'
       cases e
+      rw [hv] at hv'
+      cases hv'
       have e2 := ht.symm.trans ht'
       cases e2
       exact hf.ob hR hf'
-    | lastEmpty hl' => have e := hR.val hl hl'; cases e; simp at ht
+    | lastEmpty hl' hv' => have e := hR.val hl hl'; cases e; rw [hv] at hv'; cases hv'; simp at ht
     | lastNone hl' hn => exact (hR.noValue hl hl' hn).elim
-  | lastEmpty hl =>
+  | lastEmpty hl hv =>
     cases h' with
-    | last hl' ht' _ => have e := hR.val hl hl'; cases e; simp at ht'
-    | lastEmpty hl' => exact Ob.refl _
+    | last hl' hv' ht' _ => have e := hR.val hl hl'; cases e; rw [hv] at hv'; cases hv'; simp at ht'
+    | lastEmpty hl' hv' => exact Ob.refl _
     | lastNone hl' hn => exact (hR.noValue hl hl' hn).elim
   | lastNone hl hn =>
     cases h' with
-    | last hl' _ _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
-    | lastEmpty hl' => exact Ob.triv hn (hR _ _ _ hl hl').no_final
+    | last hl' hv' _ _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
+    | lastEmpty hl' hv' => exact Ob.triv hn (hR _ _ _ hl hl').no_final
     | lastNone hl' hn' => exact hR _ _ _ hl hl'
-  | unique hl hk ho =>
+  | unique hl hv hk ho =>
     cases h' with
-    | unique hl' hk' ho' =>
+    | unique hl' hv' hk' ho' =>
       have e := hR.val hl hl'
       cases e
+      rw [hv] at hv'
+      cases hv'
       exact strict_ob (Keys.dom hR hk hk') ho ho' (fun _ => rfl)
     | uniqueNone hl' hn => exact (hR.noValue hl hl' hn).elim
   | uniqueNone hl hn =>
     cases h' with
-    | unique hl' _ _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
+    | unique hl' hv' _ _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
     | uniqueNone hl' hn' => exact hR _ _ _ hl hl'
-  | index hl hk ho =>
+  | index hl hv hk ho =>
     cases h' with
-    | index hl' hk' ho' =>
+    | index hl' hv' hk' ho' =>
       have e := hR.val hl hl'
       cases e
+      rw [hv] at hv'
+      cases hv'
       exact strict_ob (Keys.dom hR hk hk') ho ho' (fun _ => rfl)
     | indexNone hl' hn => exact (hR.noValue hl hl' hn).elim
   | indexNone hl hn =>
     cases h' with
-    | index hl' _ _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
+    | index hl' hv' _ _ => exact Ob.triv hn (hR _ _ _ hl hl').no_final
     | indexNone hl' hn' => exact hR _ _ _ hl hl'
   | lookup hg0 ho =>
     cases h' with

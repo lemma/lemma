@@ -114,20 +114,19 @@ theorem soundFam_seek (I : Infra) : SoundFam Fam.seek := by
     rename_i l cond E
     obtain ⟨al, hlo⟩ := seek_operand I hyp hocc rfl rfl hl1
     cases hstep with
-    | find hm hf =>
-      cases hlo _ hm with
-      | list hlen hts =>
-        exact finds_ty I hyp.sound hts hf
+    | find hm hva hf =>
+      have hv : ValTy c.prog A Φ _ (.list E) al.length := hlo _ hm
+      exact finds_ty I hyp.sound (hv.elements hva).2 hf
     | findNone hm hn => exact noValue_ty hn
   | any hl1 hc1 =>
     rename_i l cond E
     cases hstep with
-    | any hm hg ho => exact junction_ty ho
+    | any hm _ hg ho => exact junction_ty ho
     | anyNone hm hn => exact noValue_ty hn
   | all hl1 hc1 =>
     rename_i l cond E
     cases hstep with
-    | all hm hg ho => exact junction_ty ho
+    | all hm _ hg ho => exact junction_ty ho
     | allNone hm hn => exact noValue_ty hn
   | first hl1 =>
     rename_i l E
@@ -137,11 +136,11 @@ theorem soundFam_seek (I : Infra) : SoundFam Fam.seek := by
       Occ.part hocc (by rw [hp]; simp [Expr.parts]) (by simp [Expr.bodyOp?])
         (by simp [Expr.IsGiven])
     cases hstep with
-    | first hm hf =>
-      cases hyp.sound _ _ hm d Γ al ns _ hyp.frame hocc' hl1 with
-      | list hlen hts =>
-        exact force_ty I hyp.sound (hts _ (by simp)) hf
-    | firstEmpty hm => exact raise_ty _ _ _
+    | first hm hva hf =>
+      have hv : ValTy c.prog A Φ _ (.list E) al.length :=
+        hyp.sound _ _ hm d Γ al ns _ hyp.frame hocc' hl1
+      exact force_ty I hyp.sound ((hv.elements hva).2 _ (by simp)) hf
+    | firstEmpty hm _ => exact raise_ty _ _ _
     | firstNone hm hn => exact noValue_ty hn
   | last hl1 =>
     rename_i l E
@@ -151,11 +150,11 @@ theorem soundFam_seek (I : Infra) : SoundFam Fam.seek := by
       Occ.part hocc (by rw [hp]; simp [Expr.parts]) (by simp [Expr.bodyOp?])
         (by simp [Expr.IsGiven])
     cases hstep with
-    | last hm ht hf =>
-      cases hyp.sound _ _ hm d Γ al ns _ hyp.frame hocc' hl1 with
-      | list hlen hts =>
-        exact force_ty I hyp.sound (hts _ (List.mem_of_getLast? ht)) hf
-    | lastEmpty hm => exact raise_ty _ _ _
+    | last hm hva ht hf =>
+      have hv : ValTy c.prog A Φ _ (.list E) al.length :=
+        hyp.sound _ _ hm d Γ al ns _ hyp.frame hocc' hl1
+      exact force_ty I hyp.sound ((hv.elements hva).2 _ (List.mem_of_getLast? ht)) hf
+    | lastEmpty hm _ => exact raise_ty _ _ _
     | lastNone hm hn => exact noValue_ty hn
   | top hl1 hc1 =>
     rename_i l n E
@@ -186,19 +185,20 @@ theorem soundFam_seek (I : Infra) : SoundFam Fam.seek := by
           | val v2 =>
             simp [Outcome.value?] at hvs
             subst hvs
-            cases hv1 with
-            | list hlt hts =>
-              unfold topOut at hf
-              split at hf
-              · rename_i ts' q heq
-                simp only [List.cons.injEq, Value.list.injEq, and_true] at heq
-                obtain ⟨rfl, -⟩ := heq
-                split_ifs at hf
-                · cases hf
-                  exact ValTy.list ((List.length_take_le' _ _).trans (hlt.trans hlen))
-                    (fun t ht => hts t (List.mem_of_mem_take ht))
-                · cases hf; trivial
-              · simp at hf
+            unfold topOut at hf
+            split at hf
+            · rename_i va q heq
+              simp only [List.cons.injEq, and_true] at heq
+              obtain ⟨rfl, -⟩ := heq
+              simp only [Option.map_eq_some_iff] at hf
+              obtain ⟨ts', hts', hf⟩ := hf
+              obtain ⟨hlt, hts⟩ := hv1.elements hts'
+              split_ifs at hf
+              · cases hf
+                exact ValTy.list ((List.length_take_le' _ _).trans (hlt.trans hlen))
+                  (fun t ht => hts t (List.mem_of_mem_take ht))
+              · cases hf; trivial
+            · simp at hf
   | _ => exact hfam.elim
 
 end Lemma.Ir

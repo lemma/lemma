@@ -17,6 +17,7 @@ theorem valTyMono : ValTyMono := by
     | scalar h => exact .scalar h
     | list hl h => exact .list (Nat.le_trans hl hn) h
     | keyed hl hd ho hi hs hk => exact .keyed (Nat.le_trans hl hn) hd ho hi hs hk
+    | keyedList hl hi hs => exact .keyedList (Nat.le_trans hl hn) hi hs
     | inst hi hs => exact .inst hi hs
     | row hi hd hr => exact .row hi hd hr
   · intro P A Φ t T n n' h hn
@@ -27,6 +28,7 @@ theorem valTyMono : ValTyMono := by
       | scalar h => exact .scalar h
       | list hl h => exact .list (Nat.le_trans hl hn) h
       | keyed hl hd ho hi hs hk => exact .keyed (Nat.le_trans hl hn) hd ho hi hs hk
+      | keyedList hl hi hs => exact .keyedList (Nat.le_trans hl hn) hi hs
       | inst hi hs => exact .inst hi hs
       | row hi hd hr => exact .row hi hd hr
     | pending hf ho ht hl htr => exact .pending hf ho ht (fun hs => Nat.le_trans (hl hs) hn) htr
@@ -57,6 +59,7 @@ theorem valTyFrame_val {P : Program} {A : Annotations} {Φ Φ' : Frame} {v : Val
       rcases hD with hD | hD <;> cases hD
       · rfl
   | keyed hl hd ho hi hs hk => exact .keyed hl hd ho hi hs hk
+  | keyedList hl hi hs => exact .keyedList hl hi hs
   | inst hi hs => exact .inst hi hs
   | @row _ i D _ hi hd hr =>
     have he := frame_cond_row hc ⟨D, Or.inl rfl⟩

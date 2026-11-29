@@ -45,8 +45,8 @@ theorem appendOut_sources {vs : List Value} {o : Outcome} {s : Source}
     (ho : appendOut vs = some o) (hs : s ∈ o.sources) : False := by
   unfold appendOut at ho
   split at ho
-  · simp only [Option.some.injEq] at ho
-    subst ho
+  · simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at ho
+    obtain ⟨x, -, y, -, rfl⟩ := ho
     simp [Outcome.sources] at hs
   · simp at ho
 

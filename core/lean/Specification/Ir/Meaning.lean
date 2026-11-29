@@ -95,7 +95,8 @@ def withinOut : List Value → Option Outcome
 
 /-- Two lists, one after the other (7.10). -/
 def appendOut : List Value → Option Outcome
-  | [.list a, .list b] => some (.val (.list (a ++ b)))
+  | [a, b] =>
+    (a.asList?).bind fun x => (b.asList?).map fun y => .val (.list (x ++ y))
   | _ => none
 
 /-- A value is the `true` of a condition. -/
@@ -153,9 +154,10 @@ noncomputable def productOut (c : Ctx) (Φ : Frame) : List Value → Option Outc
 open Classical in
 /-- The first elements, so many as a whole number of at least zero says (7.10). -/
 noncomputable def topOut (c : Ctx) (Φ : Frame) : List Value → Option Outcome
-  | [.list ts, .num q] =>
-    if ∃ n : ℕ, (n : ℚ) = q then some (.val (.list (ts.take q.num.toNat)))
-    else some (c.raise Φ (.countWhole (.num q)))
+  | [l, .num q] =>
+    (l.asList?).map fun ts =>
+      if ∃ n : ℕ, (n : ℚ) = q then .val (.list (ts.take q.num.toNat))
+      else c.raise Φ (.countWhole (.num q))
   | _ => none
 
 /-- The number of key parts of the rows of a definition. -/

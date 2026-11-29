@@ -15,6 +15,7 @@ theorem Ty.Sub.notSeq {T' T : Ty} (hs : Ty.Sub T' T) (h : ¬ T'.IsSeq) : ¬ T.Is
   | elem _ => exact id
   | list _ => exact fun _ => h trivial
   | keyed _ => exact fun _ => h trivial
+  | keyedList _ => exact fun _ => h trivial
 
 theorem ValTy.anyLength {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {T : Ty}
     {m n : Nat} (h : ValTy P A Φ v T m) (hq : ¬ T.IsSeq) : ValTy P A Φ v T n := by
@@ -22,6 +23,7 @@ theorem ValTy.anyLength {P : Program} {A : Annotations} {Φ : Frame} {v : Value}
   | scalar ho => exact ValTy.scalar ho
   | list _ _ => exact absurd trivial hq
   | keyed _ _ _ _ _ _ => exact absurd trivial hq
+  | keyedList _ _ _ => exact absurd trivial hq
   | inst hi hs => exact ValTy.inst hi hs
   | row hi hd hr => exact ValTy.row hi hd hr
 

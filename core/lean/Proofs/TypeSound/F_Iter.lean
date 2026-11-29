@@ -79,31 +79,32 @@ theorem sortThunks_length (desc : Bool) (ts : List Thunk) (ks : List Value) :
 
 /-- The frame of an element of the operand of an operator with a body. -/
 theorem body_frame (I : Infra) {op : Expr} {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame}
-    {Γ : Scope} {ns : List Nat} {l : Expr} {E : Elem} {ts : List Thunk} {n : Nat}
+    {Γ : Scope} {ns : List Nat} {l : Expr} {E : Elem} {ts : List Thunk} {n : Nat} {v : Value}
     (H : LocalHyp c A L Mi Φ Γ ns) (hl : Typed c.prog Γ l (.list E))
-    (hv : ValTy c.prog A Φ (.list ts) (.list E) n) :
+    (hv : ValTy c.prog A Φ v (.list E) n) (hva : v.asList? = some ts) :
     ∀ t ∈ ts, ∀ j, FrameTy c.prog A (Φ.extend op t j) (Γ.push (.elem E)) (0 :: ns) := by
   intro t ht j
-  cases hv with
-  | list _ h =>
-    have hw : Ty.WF c.prog Γ.definition (.list E) := by
-      refine I.typedWF c A L Γ l _ H.setup ?_ hl
-      cases H.frame with
-      | mk hw _ _ _ _ _ => exact hw
-    exact I.frameExtend c.prog A Φ Γ ns op t (.elem E) 0 j H.frame (h t ht) hw
+  obtain ⟨u, hu, -, h⟩ := hv.asList
+  rw [hva] at hu
+  cases hu
+  have hw : Ty.WF c.prog Γ.definition (.list E) := by
+    refine I.typedWF c A L Γ l _ H.setup ?_ hl
+    cases H.frame with
+    | mk hw _ _ _ _ _ => exact hw
+  exact I.frameExtend c.prog A Φ Γ ns op t (.elem E) 0 j H.frame (h t ht) hw
 
 /-- The elements of the operand, kept, sorted or mapped, are typed as the operand's elements. -/
 theorem operand_list {c : Ctx} {A : Annotations} {Φ : Frame} {E : Elem} {ts : List Thunk} {n : Nat}
-    (hv : ValTy c.prog A Φ (.list ts) (.list E) n) :
-    ts.length ≤ n ∧ ∀ t ∈ ts, ThunkTy c.prog A Φ t (.elem E) 0 := by
-  cases hv with
-  | list hl h => exact ⟨hl, h⟩
+    {v : Value} (hv : ValTy c.prog A Φ v (.list E) n) (hva : v.asList? = some ts) :
+    ts.length ≤ n ∧ ∀ t ∈ ts, ThunkTy c.prog A Φ t (.elem E) 0 :=
+  hv.elements hva
 
 /-- A list of elements of the operand, within the length of the operand, is typed as it. -/
 theorem sub_list {c : Ctx} {A : Annotations} {Φ : Frame} {E : Elem} {ts us : List Thunk}
-    {n m : Nat} (hv : ValTy c.prog A Φ (.list ts) (.list E) n) (hsub : ∀ t ∈ us, t ∈ ts)
+    {n m : Nat} {v : Value} (hv : ValTy c.prog A Φ v (.list E) n) (hva : v.asList? = some ts)
+    (hsub : ∀ t ∈ us, t ∈ ts)
     (hlen : us.length ≤ ts.length) (hnm : n ≤ m) : ValTy c.prog A Φ (.list us) (.list E) m := by
-  obtain ⟨h1, h2⟩ := operand_list hv
+  obtain ⟨h1, h2⟩ := operand_list hv hva
   exact ValTy.list (by omega) fun t ht => h2 t (hsub t ht)
 
 /-- An outcome that is no value has every type. -/
@@ -130,15 +131,15 @@ theorem soundFam_iter (I : Infra) : SoundFam Fam.iter := by
     have hlen : ∀ x y, a.parts = [x, y] → x.length ≤ a.length := hself
     have hal : al.length ≤ a.length := hlen al ax hp
     cases hstep with
-    | map hm =>
+    | map hm hva =>
       rename_i ts
-      have hv : ValTy c.prog A Φ (.list ts) (.list E) al.length :=
+      have hv : ValTy c.prog A Φ _ (.list E) al.length :=
         hyp.sound _ _ hm d Γ al ns _ hyp.frame hocL hl'
-      obtain ⟨h1, h2⟩ := operand_list hv
+      obtain ⟨h1, h2⟩ := operand_list hv hva
       refine ValTy.list (by simpa using le_trans h1 hal) ?_
       intro t' ht'
       obtain ⟨i, hi, rfl⟩ := List.mem_mapIdx.mp ht'
-      refine ThunkTy.pending (body_frame I hyp hl' hv _ (List.getElem_mem hi) (i + 1))
+      refine ThunkTy.pending (body_frame I hyp hl' hv hva _ (List.getElem_mem hi) (i + 1))
         (Occ.body hocc hbo hp hl' hb') hb'
         (fun h => absurd h (by simp [Ty.IsSeq])) ⟨Ty.Sub.refl _, ?_⟩
       rintro ⟨D, hD⟩
@@ -153,14 +154,14 @@ theorem soundFam_iter (I : Infra) : SoundFam Fam.iter := by
     have hlen : ∀ x y, a.parts = [x, y] → x.length ≤ a.length := hself
     have hal : al.length ≤ a.length := hlen al ax hp
     cases hstep with
-    | filter hm _ hs =>
-      rename_i ts _ os
-      have hv : ValTy c.prog A Φ (.list ts) (.list E) al.length :=
+    | filter hm hva _ hs =>
+      rename_i ts os _ _
+      have hv : ValTy c.prog A Φ _ (.list E) al.length :=
         hyp.sound _ _ hm d Γ al ns _ hyp.frame hocL hl'
       rcases strict_cases hs with ⟨S, hS, rfl⟩ | ⟨vs, -, hvs⟩
       · trivial
       · cases hvs
-        exact sub_list hv (fun t ht => keep_mem ht) (keep_length ts vs) hal
+        exact sub_list hv hva (fun t ht => keep_mem ht) (keep_length ts vs) hal
     | filterNone hm hn => exact noValue_ty hn
   | sort hl' hk' ho' =>
     rename_i l ky E K dir
@@ -169,14 +170,14 @@ theorem soundFam_iter (I : Infra) : SoundFam Fam.iter := by
     have hlen : ∀ x y, a.parts = [x, y] → x.length ≤ a.length := hself
     have hal : al.length ≤ a.length := hlen al ax hp
     cases hstep with
-    | sort hm _ hs =>
-      rename_i ts _ os
-      have hv : ValTy c.prog A Φ (.list ts) (.list E) al.length :=
+    | sort hm hva _ hs =>
+      rename_i ts os _ _
+      have hv : ValTy c.prog A Φ _ (.list E) al.length :=
         hyp.sound _ _ hm d Γ al ns _ hyp.frame hocL hl'
       rcases strict_cases hs with ⟨S, hS, rfl⟩ | ⟨vs, -, hvs⟩
       · trivial
       · cases hvs
-        exact sub_list hv (fun t ht => sortThunks_mem ht)
+        exact sub_list hv hva (fun t ht => sortThunks_mem ht)
           (sortThunks_length _ ts vs) hal
     | sortNone hm hn => exact noValue_ty hn
   | _ => exact hfam.elim

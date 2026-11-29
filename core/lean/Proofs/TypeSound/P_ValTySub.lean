@@ -28,6 +28,15 @@ theorem Transports.sub {Φ' Φ : Frame} {T' T T'' : Ty} (htr : Transports Φ' Φ
     | refl => exact ⟨D, Or.inr rfl⟩
     | list h1 => cases h1 with
       | refl => exact ⟨D, Or.inr rfl⟩
+    | keyedList h1 => cases h1
+
+/-- What a table with keys is subsumed by, as a list element, is an instance type that has its
+definitions. -/
+theorem Elem.Sub.inst_right {a : Finset Nat} {e : Elem} (h : Elem.Sub (.inst a) e) :
+    ∃ b, e = .inst b ∧ a ⊆ b := by
+  cases h with
+  | refl => exact ⟨a, rfl, subset_rfl⟩
+  | inst h1 => exact ⟨_, rfl, h1⟩
 
 mutual
 
@@ -47,10 +56,19 @@ theorem valTySub_val {P : Program} {A : Annotations} {Φ : Frame} {v : Value} {T
     | refl => exact ValTy.list hl ht
     | list h1 =>
       exact ValTy.list hl (fun t hm => valTySub_thunk (ht t hm) (Ty.Sub.elem h1))
+  | keyedList hl hi hs' =>
+    cases hs with
+    | refl => exact ValTy.keyedList hl hi hs'
+    | list h1 =>
+      obtain ⟨b, rfl, hb⟩ := Elem.Sub.inst_right h1
+      exact ValTy.keyedList hl hi (fun r hr => hb (hs' r hr))
   | keyed hl hd ho hi hs' hk =>
     cases hs with
     | refl => exact ValTy.keyed hl hd ho hi hs' hk
     | keyed h1 => exact ValTy.keyed hl hd ho hi (fun r hr => h1 (hs' r hr)) hk
+    | keyedList h1 =>
+      obtain ⟨b, rfl, hb⟩ := Elem.Sub.inst_right h1
+      exact ValTy.keyedList hl hi (fun r hr => hb (hs' r hr))
   | inst hi hmem =>
     cases hs with
     | refl => exact ValTy.inst hi hmem

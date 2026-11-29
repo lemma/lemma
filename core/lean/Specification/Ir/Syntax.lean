@@ -25,21 +25,11 @@ inductive Meas where
   | dimension (d : Dimension)
 deriving DecidableEq
 
-/-- The measure of the duration, and that of the calendar period (3.3): the first two measures of a
-program, each with a dimension of its own. -/
-def durationMeasure : Nat := 0
-def calendarMeasure : Nat := 1
-
-/-- The dimension of the duration. -/
-noncomputable def durationDimension : Dimension := Finsupp.single durationMeasure 1
-
 /-! ## Types (4.1) -/
 
 /-- What a range is of (4.1). -/
 inductive RangeOf where
   | number
-  | date
-  | time
   | measure (m : Meas)
 deriving DecidableEq
 
@@ -48,8 +38,6 @@ inductive Part where
   | boolean
   | number
   | text
-  | date
-  | time
   | measure (m : Meas)
 deriving DecidableEq
 
@@ -64,8 +52,6 @@ inductive Elem where
   | boolean
   | number
   | text
-  | date
-  | time
   | measure (m : Meas)
   | range (r : RangeOf)
   /-- An instance of one of some definitions. -/
@@ -73,6 +59,17 @@ inductive Elem where
   /-- A row of the instance of the scope's frame (5.5). -/
   | row (definition : Nat)
 deriving DecidableEq
+
+/-- The type of an end of a range, as an element type. -/
+def RangeOf.elem : RangeOf → Elem
+  | .number => .number
+  | .measure m => .measure m
+
+/-- An element type that is no instance type. -/
+def Elem.NoInstance : Elem → Prop
+  | .inst _ => False
+  | .row _ => False
+  | _ => True
 
 /-- The types (4.1). -/
 inductive Ty where
@@ -106,14 +103,9 @@ inductive Expr where
   | number (q : ℚ)
   /-- The code points of a text. -/
   | text (points : List Nat)
-  /-- A date: whole microseconds from the origin (3.4). -/
-  | date (micros : Int)
-  /-- A time: the standing, in whole microseconds (3.4). -/
-  | time (micros : Int)
-  /-- The definition `given` (5.4), the whole expression of the member with this label: its
-  constraints, each a condition over the binder that stands for the value and a message, and its
-  fallback. -/
-  | given (label : Nat) (constraints : List (Expr × Nat)) (fallback : Option Expr)
+  /-- The external value of the member with this label (5.4), and its fallback. It is the whole
+  expression of the member. -/
+  | given (label : Nat) (fallback : Option Expr)
   /-- The instance of the frame. -/
   | self
   /-- A member of the instance of the frame, by its label. -/
@@ -136,8 +128,11 @@ inductive Expr where
   | or (operands : List Expr)
   /-- The default, the branches in order, and the type: the last true branch wins. -/
   | choose (default : Expr) (branches : List (Expr × Expr)) (ty : Ty)
-  | veto (message : Nat) (ty : Ty)
-  | list (elements : List Expr)
+  /-- The program states a goal with arguments, and has no value: it stands for a value of the type
+  (7.7). -/
+  | violate (goal : Nat) (args : List Expr) (ty : Ty)
+  /-- A list of these elements, with the type of an element it stands for. -/
+  | list (elements : List Expr) (ty : Elem)
   | append (l₁ l₂ : Expr)
   | map (l body : Expr)
   | filter (l cond : Expr)
@@ -157,10 +152,12 @@ inductive Expr where
 
 /-! ## Programs (5.1) -/
 
-/-- A member: a label, a declared type and an expression. -/
+/-- A member: a label, a declared type, the member it is about (5.1), and an expression. A member
+whose expression is `given` is about itself. -/
 structure MemberDecl where
   label : Nat
   ty : Ty
+  about : Nat
   expr : Expr
 
 /-- A row of a table of units: the name of the unit, and its size. -/

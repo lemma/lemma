@@ -5,10 +5,10 @@ public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Inverse
 public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Arctan
 public import Mathlib.Analysis.SpecialFunctions.Pow.Real
 
-/-! The primitives on values (`CORE.md` 8): the operator table, the approximate functions, and the
-arithmetic on dates and times. A primitive reads the operand values (3.1): an amount of a dimension
-as a number, an amount of the ratio as a ratio. What it gives is a value or a cause. It knows no
-place: the rule that applies it adds one (7.3). -/
+/-! The primitives on values (`CORE.md` 8): the operator table and the approximate functions. A
+primitive reads the operand values (3.1): an amount of a dimension as a number, an amount of the
+ratio as a ratio. What it gives is a value or a cause. It knows no place: the rule that applies it
+adds one (7.3). -/
 
 @[expose] public section
 
@@ -22,20 +22,6 @@ def bits : Nat := 32768
 /-- A rational within the limit of exact arithmetic. -/
 def Fits (q : ℚ) : Prop := q.num.natAbs < 2 ^ bits ∧ q.den < 2 ^ bits
 
-/-- The microseconds of a day, and of a second. -/
-def dayMicros : Int := 86400000000
-def secondMicros : Int := 1000000
-
-/-- The days of the years 0001 to 9999: the dates are those up to, and not including, the day
-after them (3.4). -/
-def days : Int := 3652059
-
-/-- A date that is representable (3.4). -/
-def Date.Valid (n : Int) : Prop := 0 ≤ n ∧ n < days * dayMicros
-
-/-- A time whose standing is within the limits of 3.4. -/
-def Time.Valid (n : Int) : Prop := -dayMicros < n ∧ n < 2 * dayMicros
-
 /-! ## What a primitive reads (3.1) -/
 
 /-- A scalar that a primitive reads: the operand value of a value. -/
@@ -44,8 +30,6 @@ inductive Sc where
   | num (q : ℚ)
   | ratio (q : ℚ)
   | text (points : List Nat)
-  | date (n : Int)
-  | time (n : Int)
 
 /-- What a primitive reads of a value, with the dimension of an amount (zero for the rest). -/
 def view : Value → Option (Sc × Dimension)
@@ -54,8 +38,6 @@ def view : Value → Option (Sc × Dimension)
   | .amt q .ratio => some (.ratio q, 0)
   | .amt q (.dimension d) => some (.num q, d)
   | .text s => some (.text s, 0)
-  | .date n => some (.date n, 0)
-  | .time n => some (.time n, 0)
   | _ => none
 
 /-- A scalar and a dimension as a value: a number of no dimension is a number. -/
@@ -64,8 +46,6 @@ noncomputable def make : Sc → Dimension → Value
   | .num q, d => if d = 0 then .num q else .amt q (.dimension d)
   | .ratio q, _ => .amt q .ratio
   | .text s, _ => .text s
-  | .date n, _ => .date n
-  | .time n, _ => .time n
 
 /-- The result of a primitive: a value, or the cause that there is none. -/
 abbrev Res := Except Cause Value
@@ -143,32 +123,7 @@ def Faithful (δ : Precision) : Prop := ∀ op x y, InDomain op x y →
   (¬ ∃ m : ℤ, |realOf op x y * 10 ^ 28 - (m + 1 / 2)| < 1 / 10 ^ 100) →
   (op = .tan → 1 / 10 ^ 76 ≤ |Real.cos x|) → δ op x y
 
-/-! ## Dates and times (8.4) -/
-
-open Classical in
-/-- A whole number of microseconds that a number of seconds is, if it is one. -/
-noncomputable def toMicros (q : ℚ) : Option Int :=
-  if h : ∃ m : Int, (m : ℚ) = q * 1000000 then some h.choose else none
-
-open Classical in
-/-- A date moved by seconds (8.4). -/
-noncomputable def shiftDate (n : Int) (q : ℚ) : Res :=
-  match toMicros q with
-  | none => .error .notMicroseconds
-  | some m => if Date.Valid (n + m) then .ok (.date (n + m)) else .error .dateOutOfRange
-
-open Classical in
-/-- A time moved by seconds (8.4). -/
-noncomputable def shiftTime (n : Int) (q : ℚ) : Res :=
-  match toMicros q with
-  | none => .error .notMicroseconds
-  | some m => if Time.Valid (n + m) then .ok (.time (n + m)) else .error .timeOutOfRange
-
-/-- The seconds from `b` to `a`: an amount of the duration. -/
-noncomputable def seconds (a b : Int) : Value :=
-  .amt (((a - b : Int) : ℚ) / 1000000) (.dimension durationDimension)
-
-/-! ## The operator table (8.2, 8.4) -/
+/-! ## The operator table (8.2) -/
 
 open Classical in
 /-- A number to a power that is a number: for a plain number the approximate power of 8.3, which is
@@ -188,22 +143,11 @@ noncomputable def Op.apply (δ : Precision) (op : Op) (vs : List Value) : Option
   -- add and sub on amounts of one kind
   | .add, some [(.num a, d), (.num b, e)] =>
     if d = e then some (exact .num d (a + b)) else
-    -- a date or a time and an amount of the duration is not here: see below
     none
   | .add, some [(.ratio a, _), (.ratio b, _)] => some (exact .ratio 0 (a + b))
   | .sub, some [(.num a, d), (.num b, e)] =>
     if d = e then some (exact .num d (a - b)) else none
   | .sub, some [(.ratio a, _), (.ratio b, _)] => some (exact .ratio 0 (a - b))
-  | .add, some [(.date n, _), (.num q, d)] =>
-    if d = durationDimension then some (shiftDate n q) else none
-  | .sub, some [(.date n, _), (.num q, d)] =>
-    if d = durationDimension then some (shiftDate n (-q)) else none
-  | .sub, some [(.date a, _), (.date b, _)] => some (.ok (seconds a b))
-  | .add, some [(.time n, _), (.num q, d)] =>
-    if d = durationDimension then some (shiftTime n q) else none
-  | .sub, some [(.time n, _), (.num q, d)] =>
-    if d = durationDimension then some (shiftTime n (-q)) else none
-  | .sub, some [(.time a, _), (.time b, _)] => some (.ok (seconds a b))
   | .mod, some [(.num a, _), (.num b, _)] => some (divided .num 0 (a - b * ⌊a / b⌋) b)
   -- the product keeps the kind that is not a ratio, and the dimensions add
   | .mul, some [(.num a, d), (.num b, e)] => some (exact .num (d + e) (a * b))
@@ -243,16 +187,6 @@ noncomputable def Op.apply (δ : Precision) (op : Op) (vs : List Value) : Option
   | .gt, some [(.ratio a, _), (.ratio b, _)] => some (holds (b < a))
   | .ge, some [(.ratio a, _), (.ratio b, _)] => some (holds (b ≤ a))
   | .is, some [(.ratio a, _), (.ratio b, _)] => some (holds (a = b))
-  | .lt, some [(.date a, _), (.date b, _)] => some (holds (a < b))
-  | .le, some [(.date a, _), (.date b, _)] => some (holds (a ≤ b))
-  | .gt, some [(.date a, _), (.date b, _)] => some (holds (b < a))
-  | .ge, some [(.date a, _), (.date b, _)] => some (holds (b ≤ a))
-  | .is, some [(.date a, _), (.date b, _)] => some (holds (a = b))
-  | .lt, some [(.time a, _), (.time b, _)] => some (holds (a < b))
-  | .le, some [(.time a, _), (.time b, _)] => some (holds (a ≤ b))
-  | .gt, some [(.time a, _), (.time b, _)] => some (holds (b < a))
-  | .ge, some [(.time a, _), (.time b, _)] => some (holds (b ≤ a))
-  | .is, some [(.time a, _), (.time b, _)] => some (holds (a = b))
   | .is, some [(.bool a, _), (.bool b, _)] => some (holds (a = b))
   | .is, some [(.text a, _), (.text b, _)] => some (holds (a = b))
   | .not, some [(.bool a, _)] => some (.ok (.bool (!a)))

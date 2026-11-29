@@ -1,0 +1,364 @@
+module
+public import Proofs.Raised
+
+/-! Theorem 4, provenance (`CORE.md` 12), the sources of a rule: a source of the outcome that a rule
+gives is a source of a place it reads, or is raised by the rule, at its place, of a requirement that
+its expression can raise; and a `present` source is raised only by the `given` without a fallback
+that nothing supplies and no argument binds. -/
+
+@[expose] public section
+
+namespace Lemma.Ir
+
+/-- A source that a rule raises at a place (3.2, 7.3): the subject of the place, a requirement that
+its expression can raise, and for `present`, a `given` without a fallback that nothing supplies and
+no argument binds. -/
+def Fresh (c : Ctx) (π : Place) (s : Source) : Prop :=
+  s.subject = c.subject π.frame ∧ π.expr.CanRaise s.requirement ∧
+    (s.requirement = .present → ∃ l, π.expr = .given l none ∧
+      π.frame.instance.argument l = none ∧ c.req (π.frame.instance.path ++ [.label l]) = none)
+
+theorem Fresh.mk {c : Ctx} {π : Place} {s : Source} (h1 : s.subject = c.subject π.frame)
+    (h2 : π.expr.CanRaise s.requirement) (h3 : s.requirement ≠ .present) : Fresh c π s :=
+  ⟨h1, h2, fun h => (h3 h).elim⟩
+
+theorem Memo.Reads.at {M : Memo} {rs : List Place} {π : Place} {o : Outcome} {s : Source}
+    (h : M π = some o) (hs : s ∈ o.sources) (hπ : π ∈ rs) : M.Reads rs s :=
+  ⟨π, hπ, o, h, hs⟩
+
+theorem scalePositive_ne_present (m u : Nat) (q : ℚ) : Requirement.scalePositive m u q ≠ .present :=
+  by simp
+
+/-- A source of the outcome of a rule is read, or is raised by the rule. -/
+theorem Step.sources {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
+    {s : Source} (h : Step c M π rs o) (hs : s ∈ o.sources) : M.Reads rs s ∨ Fresh c π s := by
+  have prim : ∀ {Φ : Frame} {e : Expr}, s.subject = c.subject Φ → s.requirement.IsPrimitive →
+      e.CanRaise s.requirement → M.Reads rs s ∨ Fresh c ⟨Φ, e⟩ s :=
+    fun h1 h2 h3 => Or.inr (Fresh.mk h1 h3 h2.ne_present)
+  obtain ⟨Φ, e⟩ := π
+  cases h with
+  | boolean => simp [Outcome.sources] at hs
+  | number => simp [Outcome.sources] at hs
+  | text => simp [Outcome.sources] at hs
+  | self => simp [Outcome.sources] at hs
+  | apply => simp [Outcome.sources] at hs
+  | list => simp [Outcome.sources] at hs
+  | member hD hm hh => exact Or.inl (Memo.Reads.at hh hs (by simp))
+  | binder ht hf' => exact Or.inl (hf'.reads_of hs)
+  | project he hD hm hh => exact Or.inl (Memo.Reads.at hh hs (by simp))
+  | projectNone he hn => exact Or.inl (Memo.Reads.at he hs (by simp))
+  | givenBound hb hf' => exact Or.inl (hf'.reads_of hs)
+  | givenSupplied hb hD hm hq hrs =>
+    rcases ReadsSup.sources hrs hs with h1 | ⟨h1, h2⟩
+    · exact Or.inl h1
+    · refine Or.inr (Fresh.mk h1 ?_ h2.ne_present)
+      rcases h2 with h2 | h2 | h2
+      · exact Or.inl h2
+      · exact Or.inr (Or.inl h2)
+      · exact Or.inr (Or.inr (Or.inl h2))
+  | givenFallback hb hq hh => exact Or.inl (Memo.Reads.at hh hs (by simp))
+  | givenPresent hb hq =>
+    right
+    have hsd := raise_sources hs
+    subst hsd
+    exact ⟨rfl, Or.inr (Or.inr (Or.inr rfl)), fun _ => ⟨_, rfl, hb, hq⟩⟩
+  | unitNone hg hn ho => exact Or.inl (hg.reads_of (Outcome.needed_sub ho hs))
+  | unitSized hg hj hp hsz ho =>
+    rcases strict_sub (P := s.subject = c.subject Φ ∧ (s.requirement.IsPrimitive ∨
+        ∃ m u q, s.requirement = .scalePositive m u q)) ho hs
+      (fun vs o' h1 h2 => unitOut_sources h1 h2) with ⟨x, hx, hxs⟩ | ⟨h1, h2⟩
+    · rcases List.mem_append.mp hx with hx | hx
+      · exact Or.inl ((hg.reads_of ⟨x, hx, hxs⟩).mono fun y hy => List.mem_append_left _ hy)
+      · exact Or.inl ((hsz.reads_of ⟨x, hx, hxs⟩).mono fun y hy => List.mem_append_right _ hy)
+    · rcases h2 with h2 | ⟨m, u, q, h2⟩
+      · exact prim h1 h2 (Or.inl h2)
+      · exact Or.inr (Fresh.mk h1 (Or.inr ⟨m, u, q, h2⟩) (h2 ▸ scalePositive_ne_present m u q))
+  | prim hg ho =>
+    rcases strict_sub (P := s.subject = c.subject Φ ∧ s.requirement.IsPrimitive) ho hs
+      (fun vs o' h1 h2 => primOut_sources h1 h2) with h1 | ⟨h1, h2⟩
+    · exact Or.inl (hg.reads_of h1)
+    · exact prim h1 h2 h2
+  | range hg ho =>
+    rcases strict_sub (P := False) ho hs (fun vs o' h1 h2 => rangeOut_sources h1 h2) with h1 | h1
+    · exact Or.inl (hg.reads_of h1)
+    · exact h1.elim
+  | lower hg ho =>
+    rcases strict_sub (P := False) ho hs (fun vs o' h1 h2 => endOut_sources h1 h2) with h1 | h1
+    · exact Or.inl (hg.reads_of h1)
+    · exact h1.elim
+  | upper hg ho =>
+    rcases strict_sub (P := False) ho hs (fun vs o' h1 h2 => endOut_sources h1 h2) with h1 | h1
+    · exact Or.inl (hg.reads_of h1)
+    · exact h1.elim
+  | within hg ho =>
+    rcases strict_sub (P := False) ho hs (fun vs o' h1 h2 => withinOut_sources h1 h2) with h1 | h1
+    · exact Or.inl (hg.reads_of h1)
+    · exact h1.elim
+  | and hg ho => exact Or.inl (hg.reads_of (junction_sub ho hs))
+  | or hg ho => exact Or.inl (hg.reads_of (junction_sub ho hs))
+  | choose hc => exact Or.inl (hc.reads_of hs)
+  | @violate _ g _ _ _ _ hg ho =>
+    rcases strict_sub (P := ∃ vs, s = ⟨c.subject Φ, .stated g vs⟩) ho hs
+      (fun vs o'' h1 h2 => by
+        simp only [Option.some.injEq] at h1
+        subst h1
+        exact ⟨vs, raise_sources h2⟩) with h1 | ⟨vs, h1⟩
+    · exact Or.inl (hg.reads_of h1)
+    · exact Or.inr (Fresh.mk (by rw [h1]) ⟨vs, by rw [h1]⟩ (by rw [h1]; simp))
+  | append hg ho =>
+    rcases strict_sub (P := False) ho hs (fun vs o' h1 h2 => appendOut_sources h1 h2) with h1 | h1
+    · exact Or.inl (hg.reads_of h1)
+    · exact h1.elim
+  | map hl => simp [Outcome.sources] at hs
+  | mapNone hl hn => exact Or.inl (Memo.Reads.at hl hs (by simp))
+  | filter hl hg ho =>
+    rcases strict_sub (P := False) ho hs (fun vs o' h1 h2 => by
+      simp only [Option.some.injEq] at h1
+      subst h1
+      simp [Outcome.sources] at h2) with h1 | h1
+    · exact Or.inl ((hg.reads_of h1).mono fun y hy => List.mem_cons_of_mem _ hy)
+    · exact h1.elim
+  | filterNone hl hn => exact Or.inl (Memo.Reads.at hl hs (by simp))
+  | sort hl hg ho =>
+    rcases strict_sub (P := False) ho hs (fun vs o' h1 h2 => by
+      simp only [Option.some.injEq] at h1
+      subst h1
+      simp [Outcome.sources] at h2) with h1 | h1
+    · exact Or.inl ((hg.reads_of h1).mono fun y hy => List.mem_cons_of_mem _ hy)
+    · exact h1.elim
+  | sortNone hl hn => exact Or.inl (Memo.Reads.at hl hs (by simp))
+  | find hl hfd =>
+    rcases hfd.reads_of hs with h1 | h1
+    · exact Or.inl (h1.mono fun y hy => List.mem_cons_of_mem _ hy)
+    · subst h1
+      exact Or.inr (Fresh.mk rfl ⟨[], rfl⟩ (by simp))
+  | findNone hl hn => exact Or.inl (Memo.Reads.at hl hs (by simp))
+  | any hl hg ho =>
+    exact Or.inl ((hg.reads_of (junction_sub ho hs)).mono fun y hy => List.mem_cons_of_mem _ hy)
+  | anyNone hl hn => exact Or.inl (Memo.Reads.at hl hs (by simp))
+  | all hl hg ho =>
+    exact Or.inl ((hg.reads_of (junction_sub ho hs)).mono fun y hy => List.mem_cons_of_mem _ hy)
+  | allNone hl hn => exact Or.inl (Memo.Reads.at hl hs (by simp))
+  | sum hl hg ho =>
+    rcases strict_sub (P := s.subject = c.subject Φ ∧ s.requirement.IsPrimitive) ho hs
+      (fun vs o' h1 h2 => sumOut_sources h1 h2) with h1 | ⟨h1, h2⟩
+    · exact Or.inl ((hg.reads_of h1).mono fun y hy => List.mem_cons_of_mem _ hy)
+    · exact prim h1 h2 h2
+  | sumNone hl hn => exact Or.inl (Memo.Reads.at hl hs (by simp))
+  | product hl hg ho =>
+    rcases strict_sub (P := s.subject = c.subject Φ ∧
+        (s.requirement.IsPrimitive ∨ s.requirement = .listNotEmpty)) ho hs
+      (fun vs o' h1 h2 => productOut_sources h1 h2) with h1 | ⟨h1, h2⟩
+    · exact Or.inl ((hg.reads_of h1).mono fun y hy => List.mem_cons_of_mem _ hy)
+    · refine Or.inr (Fresh.mk h1 h2 ?_)
+      rcases h2 with h2 | h2
+      · exact h2.ne_present
+      · rw [h2]; simp
+  | productNone hl hn => exact Or.inl (Memo.Reads.at hl hs (by simp))
+  | top hg ho =>
+    rcases strict_sub (P := s.subject = c.subject Φ ∧ ∃ n, s.requirement = .countWhole n) ho hs
+      (fun vs o' h1 h2 => topOut_sources h1 h2) with h1 | ⟨h1, n, h2⟩
+    · exact Or.inl (hg.reads_of h1)
+    · exact Or.inr (Fresh.mk h1 ⟨n, h2⟩ (by rw [h2]; simp))
+  | first hl hfd => exact Or.inl (Memo.Reads.cons.mpr (Or.inr (hfd.reads_of hs)))
+  | firstEmpty hl =>
+    rw [raise_sources hs]
+    exact Or.inr (Fresh.mk rfl rfl (by simp))
+  | firstNone hl hn => exact Or.inl (Memo.Reads.at hl hs (by simp))
+  | last hl ht hfd => exact Or.inl (Memo.Reads.cons.mpr (Or.inr (hfd.reads_of hs)))
+  | lastEmpty hl =>
+    rw [raise_sources hs]
+    exact Or.inr (Fresh.mk rfl rfl (by simp))
+  | lastNone hl hn => exact Or.inl (Memo.Reads.at hl hs (by simp))
+  | unique hl hk ho =>
+    rcases strict_sub (P := s.subject = c.subject Φ ∧ ((∃ v, s.requirement = .keyContainsValue v) ∨
+        (false = true ∧ ∃ k k', s.requirement = .keysDistinct k k'))) ho hs
+      (fun vs o' h1 h2 => keyedOut_sources h1 h2) with h1 | ⟨h1, h2⟩
+    · exact Or.inl ((hk.reads_of h1).mono fun y hy => List.mem_cons_of_mem _ hy)
+    · rcases h2 with ⟨v, h2⟩ | ⟨hf, _⟩
+      · exact Or.inr (Fresh.mk h1 ⟨v, h2⟩ (by rw [h2]; simp))
+      · exact absurd hf (by simp)
+  | uniqueNone hl hn => exact Or.inl (Memo.Reads.at hl hs (by simp))
+  | index hl hk ho =>
+    rcases strict_sub (P := s.subject = c.subject Φ ∧ ((∃ v, s.requirement = .keyContainsValue v) ∨
+        (true = true ∧ ∃ k k', s.requirement = .keysDistinct k k'))) ho hs
+      (fun vs o' h1 h2 => keyedOut_sources h1 h2) with h1 | ⟨h1, h2⟩
+    · exact Or.inl ((hk.reads_of h1).mono fun y hy => List.mem_cons_of_mem _ hy)
+    · rcases h2 with ⟨v, h2⟩ | ⟨_, k, k', h2⟩
+      · exact Or.inr (Fresh.mk h1 (Or.inl ⟨v, h2⟩) (by rw [h2]; simp))
+      · exact Or.inr (Fresh.mk h1 (Or.inr ⟨k, k', h2⟩) (by rw [h2]; simp))
+  | indexNone hl hn => exact Or.inl (Memo.Reads.at hl hs (by simp))
+  | lookup hg ho =>
+    rcases strict_sub (P := s.subject = c.subject Φ ∧ ∃ vs, s.requirement = .match_ vs) ho hs
+      (fun vs o' h1 h2 => lookupOut_sources h1 h2) with h1 | ⟨h1, vs, h2⟩
+    · exact Or.inl (hg.reads_of h1)
+    · exact Or.inr (Fresh.mk h1 ⟨vs, h2⟩ (by rw [h2]; simp))
+
+/-! ## The places a rule reads have an outcome
+
+The memo of the earlier entries of an answer holds an outcome for every place that the rule of an
+entry reads (7.1). -/
+
+/-- Every place in the list has an outcome in the memo. -/
+def Memo.Defd (M : Memo) (rs : List Place) : Prop := ∀ r ∈ rs, ∃ x, M r = some x
+
+theorem Memo.Defd.nil {M : Memo} : M.Defd [] := by
+  intro r hr; simp at hr
+
+theorem Memo.Defd.cons {M : Memo} {π : Place} {rs : List Place} {o : Outcome} (h : M π = some o)
+    (hr : M.Defd rs) : M.Defd (π :: rs) := by
+  intro r hm
+  rcases List.mem_cons.mp hm with rfl | hm
+  · exact ⟨o, h⟩
+  · exact hr r hm
+
+theorem Memo.Defd.single {M : Memo} {π : Place} {o : Outcome} (h : M π = some o) :
+    M.Defd [π] := Memo.Defd.cons h Memo.Defd.nil
+
+theorem Memo.Defd.append {M : Memo} {a b : List Place} (ha : M.Defd a) (hb : M.Defd b) :
+    M.Defd (a ++ b) := by
+  intro r hm
+  rcases List.mem_append.mp hm with h | h
+  · exact ha r h
+  · exact hb r h
+
+theorem Forces.defd {M : Memo} {t : Thunk} {rs : List Place} {o : Outcome}
+    (h : Forces M t rs o) : M.Defd rs := by
+  cases h with
+  | ready => exact Memo.Defd.nil
+  | pending hm => exact Memo.Defd.single hm
+
+theorem Gets.defd {M : Memo} {ps : List Place} {os : List Outcome} (h : Gets M ps os) :
+    M.Defd ps := by
+  induction h with
+  | nil => exact Memo.Defd.nil
+  | cons hm _ ih => exact Memo.Defd.cons hm ih
+
+theorem GetJunction.defd {M : Memo} {b : Bool} {ps rs : List Place} {os : List Outcome}
+    (h : GetJunction M b ps rs os) : M.Defd rs := by
+  induction h with
+  | nil => exact Memo.Defd.nil
+  | hit hm hd => exact Memo.Defd.single hm
+  | next hm hd hr ih => exact Memo.Defd.cons hm ih
+
+theorem Chooses.defd {M : Memo} {Φ : Frame} {bs : List (Expr × Expr)} {d : Expr}
+    {rs : List Place} {o : Outcome} (h : Chooses M Φ bs d rs o) : M.Defd rs := by
+  induction h with
+  | default hm => exact Memo.Defd.single hm
+  | isTrue hc hb => exact Memo.Defd.cons hc (Memo.Defd.single hb)
+  | isFalse hc hr ih => exact Memo.Defd.cons hc ih
+  | other hc hn => exact Memo.Defd.single hc
+
+theorem Finds.defd {c : Ctx} {M : Memo} {Φ : Frame} {cond : Expr} {k : Nat} {ts : List Thunk}
+    {rs : List Place} {o : Outcome} (h : Finds c M Φ cond k ts rs o) : M.Defd rs := by
+  induction h with
+  | nil => exact Memo.Defd.nil
+  | isTrue hc hf => exact Memo.Defd.cons hc hf.defd
+  | isFalse hc hr ih => exact Memo.Defd.cons hc ih
+  | other hc hn => exact Memo.Defd.single hc
+
+theorem Keys.defd {c : Ctx} {M : Memo} {ts : List Thunk} {rs : List Place} {os : List Outcome}
+    (h : Keys c M ts rs os) : M.Defd rs := by
+  induction h with
+  | nil => exact Memo.Defd.nil
+  | cons hf hp hk hr ih => exact (hf.defd.append hk.defd).append ih
+  | none hf hn hr ih => exact hf.defd.append ih
+
+theorem InstanceAt.defd {c : Ctx} {M : Memo} {q : Key} {i : Instance} {rs : List Place}
+    (h : InstanceAt c M q i rs) : M.Defd rs := by
+  induction h with
+  | root hq => exact Memo.Defd.nil
+  | app hi he hm hp hq ih => exact ih.append (Memo.Defd.single hm)
+  | row hi hD hmm hm ht hf hp hq ih => exact (ih.append (Memo.Defd.single hm)).append hf.defd
+
+theorem InstancesAt.defd {c : Ctx} {M : Memo} {ks : List Key} {js : List Instance}
+    {rs : List Place} (h : InstancesAt c M ks js rs) : M.Defd rs := by
+  induction h with
+  | nil => exact Memo.Defd.nil
+  | cons hi _ ih => exact hi.defd.append ih
+
+mutual
+
+theorem ReadsSup.defd {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat} {T : Ty}
+    {rv : ReqVal} {rs : List Place} {o : Outcome}
+    (h : ReadsSup c M Φ i l T rv rs o) : M.Defd rs := by
+  cases h with
+  | wrong hn => exact Memo.Defd.nil
+  | bool => exact Memo.Defd.nil
+  | num hf' => exact Memo.Defd.nil
+  | text hs => exact Memo.Defd.nil
+  | amount hs hj hp hg ho => exact hj.defd.append hg.defd
+  | ratio hs ho => exact Memo.Defd.nil
+  | range hs ha hb ho => exact (ReadsSup.defd ha).append (ReadsSup.defd hb)
+  | list hs hi ho => exact ReadsItems.defd hi
+  | rowsInst hS => exact Memo.Defd.nil
+  | rowsRow => exact Memo.Defd.nil
+
+theorem ReadsItems.defd {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat} {e : Elem}
+    {xs : List ReqVal} {rs : List Place} {os : List Outcome}
+    (h : ReadsItems c M Φ i l e xs rs os) : M.Defd rs := by
+  cases h with
+  | nil => exact Memo.Defd.nil
+  | cons hx hrest => exact (ReadsSup.defd hx).append (ReadsItems.defd hrest)
+
+end
+
+theorem Step.defd {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
+    (h : Step c M π rs o) : M.Defd rs := by
+  cases h with
+  | boolean => exact Memo.Defd.nil
+  | number => exact Memo.Defd.nil
+  | text => exact Memo.Defd.nil
+  | self => exact Memo.Defd.nil
+  | apply => exact Memo.Defd.nil
+  | list => exact Memo.Defd.nil
+  | member hD hm hh => exact Memo.Defd.single hh
+  | binder ht hf' => exact hf'.defd
+  | project he hD hm hh => exact Memo.Defd.cons he (Memo.Defd.single hh)
+  | projectNone he hn => exact Memo.Defd.single he
+  | givenBound hb hf' => exact hf'.defd
+  | givenSupplied hb hD hm hq hrs => exact hrs.defd
+  | givenFallback hb hq hh => exact Memo.Defd.single hh
+  | givenPresent hb hq => exact Memo.Defd.nil
+  | unitNone hg hn ho => exact hg.defd
+  | unitSized hg hj hp hsz ho => exact hg.defd.append hsz.defd
+  | prim hg ho => exact hg.defd
+  | range hg ho => exact hg.defd
+  | lower hg ho => exact hg.defd
+  | upper hg ho => exact hg.defd
+  | within hg ho => exact hg.defd
+  | and hg ho => exact hg.defd
+  | or hg ho => exact hg.defd
+  | choose hc => exact hc.defd
+  | violate hg ho => exact hg.defd
+  | append hg ho => exact hg.defd
+  | map hl => exact Memo.Defd.single hl
+  | mapNone hl hn => exact Memo.Defd.single hl
+  | filter hl hg ho => exact Memo.Defd.cons hl hg.defd
+  | filterNone hl hn => exact Memo.Defd.single hl
+  | sort hl hg ho => exact Memo.Defd.cons hl hg.defd
+  | sortNone hl hn => exact Memo.Defd.single hl
+  | find hl hfd => exact Memo.Defd.cons hl hfd.defd
+  | findNone hl hn => exact Memo.Defd.single hl
+  | any hl hg ho => exact Memo.Defd.cons hl hg.defd
+  | anyNone hl hn => exact Memo.Defd.single hl
+  | all hl hg ho => exact Memo.Defd.cons hl hg.defd
+  | allNone hl hn => exact Memo.Defd.single hl
+  | sum hl hg ho => exact Memo.Defd.cons hl hg.defd
+  | sumNone hl hn => exact Memo.Defd.single hl
+  | product hl hg ho => exact Memo.Defd.cons hl hg.defd
+  | productNone hl hn => exact Memo.Defd.single hl
+  | top hg ho => exact hg.defd
+  | first hl hfd => exact Memo.Defd.cons hl hfd.defd
+  | firstEmpty hl => exact Memo.Defd.single hl
+  | firstNone hl hn => exact Memo.Defd.single hl
+  | last hl ht hfd => exact Memo.Defd.cons hl hfd.defd
+  | lastEmpty hl => exact Memo.Defd.single hl
+  | lastNone hl hn => exact Memo.Defd.single hl
+  | unique hl hk ho => exact Memo.Defd.cons hl hk.defd
+  | uniqueNone hl hn => exact Memo.Defd.single hl
+  | index hl hk ho => exact Memo.Defd.cons hl hk.defd
+  | indexNone hl hn => exact Memo.Defd.single hl
+  | lookup hg ho => exact hg.defd
+
+end Lemma.Ir

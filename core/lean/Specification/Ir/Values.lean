@@ -30,8 +30,6 @@ inductive Value where
   /-- An amount `q` of a measure. -/
   | amt (q : ℚ) (m : Meas)
   | text (points : List Nat)
-  | date (micros : Int)
-  | time (micros : Int)
   /-- Two values of one ordered kind or of one measure: from the first inclusive to the second
   exclusive. -/
   | range (lo hi : Value)
@@ -49,9 +47,10 @@ inductive Thunk where
 inductive Instance where
   | mk (definition : Nat) (path : Key) (arguments : List (Nat × Thunk))
 
-/-- A frame (7.1): an instance and the thunks that its binders are bound to. -/
+/-- A frame (7.1): an instance, what its binders are bound to (a thunk, and its position in the list
+it is an element of), and the member whose expression is evaluated in it (none for the size of a unit). -/
 inductive Frame where
-  | mk (instance_ : Instance) (binders : List Thunk)
+  | mk (instance_ : Instance) (binders : List (Thunk × Nat)) (owner : Option Nat)
 
 end
 
@@ -60,31 +59,48 @@ structure Place where
   frame : Frame
   expr : Expr
 
-/-- Why there is no answer (3.2). The messages of the expression `veto` are the program's. -/
+/-- Why a primitive has no value (8). The requirement it is is fixed by the operator and the
+operands (`Cause.requirement`). -/
 inductive Cause where
   | beyondExact
   | divisionByZero
   | stepNotPositive
   | outsideDomain
   | precisionNotEnough
-  | scaleNotPositive
-  | listEmpty
-  | countNotWhole
-  | noMatch
-  | emptyKey
-  | duplicateKey
-  | wrongShape
-  | notMicroseconds
-  | dateOutOfRange
-  | timeOutOfRange
-  /-- A message that the program states. -/
-  | program (message : Nat)
 
-/-- The outcome of an expression in a frame (3.2): a value, no answer with the place that raised
-it, or a value that is not there yet, with the keys that are open. -/
+/-- What a violation is about (3.2): the path of the instance, the member (not known until the
+`about` of the member fixes it, 7.3), and the positions of the list elements that enclose it. -/
+structure Subject where
+  path : Key
+  member : Option Nat
+  positions : List Nat
+
+/-- The unmet requirements (3.2). -/
+inductive Requirement where
+  | present
+  | shape (ty : Ty)
+  | divisorNotZero
+  | stepPositive (step : Value)
+  | insideDomain (op : Op) (operands : List Value)
+  | withinExactLimit (op : Op)
+  | precisionEnough (op : Op) (operands : List Value)
+  | scalePositive (measure unit : Nat) (size : ℚ)
+  | listNotEmpty
+  | countWhole (count : Value)
+  | match_ (values : List Value)
+  | keyContainsValue (r : Value)
+  | keysDistinct (k k' : List Value)
+  | stated (goal : Nat) (values : List Value)
+
+/-- A source of a violation: a subject and the requirement it does not meet. -/
+structure Source where
+  subject : Subject
+  requirement : Requirement
+
+/-- The outcome of an expression in a frame (3.2): a value, or a violation: its sources, in the
+order they were first read, without duplicates, and not none. -/
 inductive Outcome where
   | val (v : Value)
-  | veto (cause : Cause) (origin : Place)
-  | open_ (keys : Set Key)
+  | violation (sources : List Source) (nonempty : sources ≠ [])
 
 end Lemma.Ir

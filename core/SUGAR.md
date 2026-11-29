@@ -4,7 +4,7 @@ This document gives the lowering of the surface language (`cli/documentation`) i
 
 Two marks are used. **Reading** marks a rule that interprets a decision and that no decision states: it is to be checked. **Undecided** marks a matter that is not decided, or that `CORE.md` leaves open: nothing is built on it, and what is written for it is the least that the rest needs. What has no mark is a decision, or a rule of the earlier lowering that no decision has changed.
 
-Notation: `⟦s⟧` is the IR term a surface construct `s` lowers to. `veto(m)` is the veto term of `CORE.md` 5.2, written without the type it stands for. `count(l)` is `sum(l, z. 1)`. A surface name that resolves to a member or a binder is written as that name. Every binder a lowering introduces gets a fresh label, distinct from every other binder and member of the definition (`CORE.md` 6.1), and a fresh label for an application differs from every other application name of the definition (`CORE.md` 5.1). Every copy of a lowered subterm, in a lowering that uses it more than once, gets fresh binder labels and application names of its own. The IR admits no application with a member open to the request in the body of a list operator (`CORE.md` 6.1), and no lowering places one there. A surface expression that would (a list expression with `-> with` rows inside a condition, key or element expression of a list operation, or a lookup key) is a front-end error that names the expression: it is written as a rule outside the list operation and read there. A closed application (`CORE.md` 6.1) is allowed there: the calendar and the rows of a list that bind every member are such. `unit(e, M, u)` stands for `unit((e, M, u)^1)` (`CORE.md` 5.2). `Calendar(at: a, offset: o)` and the other definitions of the standard library stand for a closed application with a fresh name. A projection `e.l` is written without its definition set `D̄`; the front end sets `D̄` to the definitions of the inferred instance type of `e` (`CORE.md` 5.2).
+Notation: `⟦s⟧` is the IR term a surface construct `s` lowers to. `violate(g, ē)` is the term of `CORE.md` 5.2, written without the type it stands for. A goal `g` is a label of the program: the name of a surface construct (`minimum`, `maximum`, `options`, …) or the author's text. Every member the front end makes is declared `about` the surface member it came from (`CORE.md` 5.1). `count(l)` is `sum(l, z. 1)`. A surface name that resolves to a member or a binder is written as that name. Every binder a lowering introduces gets a fresh label, distinct from every other binder and member of the definition (`CORE.md` 6.1), and a fresh label for an application differs from every other application name of the definition (`CORE.md` 5.1). Every copy of a lowered subterm, in a lowering that uses it more than once, gets fresh binder labels and application names of its own. The IR admits no application with a member open to the request in the body of a list operator (`CORE.md` 6.1), and no lowering places one there. A surface expression that would (a list expression with `-> with` rows inside a condition, key or element expression of a list operation, or a lookup key) is a front-end error that names the expression: it is written as a rule outside the list operation and read there. A closed application (`CORE.md` 6.1) is allowed there: the calendar and the rows of a list that bind every member are such. `unit(e, M, u)` stands for `unit((e, M, u)^1)` (`CORE.md` 5.2). `Calendar(at: a, offset: o)` and the other definitions of the standard library stand for a closed application with a fresh name. A projection `e.l` is written without its definition set `D̄`; the front end sets `D̄` to the definitions of the inferred instance type of `e` (`CORE.md` 5.2).
 
 ## 1. Programs
 
@@ -15,9 +15,9 @@ Notation: `⟦s⟧` is the IR term a surface construct `s` lowers to. `veto(m)` 
 | `spec name` | An IR definition. |
 | `spec name 2025-01-01` | A temporal version: one IR definition per version (section 7). |
 | Commentary `"""…"""`, `meta key: value` | Annotations of the definition, with no semantics. Duplicate `meta` keys are a front-end error. |
-| A date or time written with an offset | The instant, or the standing, that it stands for (`CORE.md` 3.4). The offset and the form are kept for display only. |
-| A date or time written without an offset | **Undecided:** which offset it means. `CORE.md` has no request offset, so the offset is data. Until it is decided, a front end that meets such a literal reports it and asks for an offset. |
-| A program that reads dates | The front end includes the standard library of `CORE.md` 8.5 in the program. |
+| A date or time written with an offset | The instant, or the standing, that it stands for (6.4). The offset and the form are kept for display only. |
+| A date or time written without an offset | **Undecided:** which offset it means. The IR has no offset, so the offset is data. Until it is decided, a front end that meets such a literal reports it and asks for an offset. |
+| A program that reads dates | The front end synthesizes the definitions of the calendar (6.4) in the program. |
 
 ## 2. Data declarations
 
@@ -26,24 +26,26 @@ A `data` declaration declares a member and may declare a measure that other decl
 | Construct | Lowering |
 |---|---|
 | `data x: 35` | A member `x : number = given else 35`. |
-| `data x: number`, `date`, `text`, … | A member `x : T = given`: open when nothing supplies it. |
+| `data x: number`, `date`, `text`, … | A member `x : T about x = given`: a `present` violation when nothing supplies it. |
 | `data x: number -> with 50` | `x : number = given else 50`. |
 | `-> suggest v`, `-> help "…"` | Annotations for interviews and documentation. They are not lowered. A suggestion is never a fallback: data with a suggestion only is required. |
-| `-> minimum t`, `-> maximum t` | The constraints `(y. ge(y, ⟦t⟧), m)` and `(y. le(y, ⟦t⟧), m)` of the `given`. |
-| `-> option v`, `-> options v₁, …, vₙ` | One constraint `(y. any([⟦v₁⟧, …, ⟦vₙ⟧], z. eq(y, z)), m)`, with `eq(y, z)` the term `is(y, z)`, and on a range type `and(is(lower(y), lower(z)), is(upper(y), upper(z)))`. `any` is decided by an option that matches, so an option that vetoes matters only when none matches: then the check is that veto. A later `-> option` adds to the same list. |
-| `-> options some_rule` (a rule whose result is a list) | `(y. any(some_rule, z. eq(y, z)), m)`. When the rule itself vetoes and nothing matches, so does the check. |
-| `-> decimals n` (number only) | `(y. is(round(y, 10⁻ⁿ), y), m)`. On a ratio or a measure it is a front-end error: their precision depends on the unit, and a rule rounds them to a step instead. |
-| `-> length n` (text) | `(y. is(text_length(y), n), m)`. |
-| `-> lower t`, `-> upper t` on a range | `(y. ge(lower(y), ⟦t⟧), m)`, `(y. le(upper(y), ⟦t⟧), m)`. |
+| `-> minimum t`, `-> maximum t` | The constraints `(y. ge(y, ⟦t⟧), minimum, [⟦t⟧])` and `(y. le(y, ⟦t⟧), maximum, [⟦t⟧])` of the datum. |
+| `-> option v`, `-> options v₁, …, vₙ` | One constraint `(y. any([⟦v₁⟧, …, ⟦vₙ⟧], z. eq(y, z)), options, [⟦v₁⟧, …, ⟦vₙ⟧])`, with `eq(y, z)` the term `is(y, z)`, and on a range type `and(is(lower(y), lower(z)), is(upper(y), upper(z)))`. `any` is decided by an option that matches, so an option that is a violation matters only when none matches: then the check is that violation. A later `-> option` adds to the same list. |
+| `-> options some_rule` (a rule whose result is a list) | `(y. any(some_rule, z. eq(y, z)), options, [])`: a list is no argument of a goal. When the rule itself is a violation and nothing matches, so is the check. |
+| `-> decimals n` (number only) | `(y. is(round(y, 10⁻ⁿ), y), decimals, [n])`. On a ratio or a measure it is a front-end error: their precision depends on the unit, and a rule rounds them to a step instead. |
+| `-> length n` (text) | `(y. is(text_length(y), n), length, [n])`. |
+| `-> lower t`, `-> upper t` on a range | `(y. ge(lower(y), ⟦t⟧), lower, [⟦t⟧])`, `(y. le(upper(y), ⟦t⟧), upper, [⟦t⟧])`. |
 | Span `-> minimum t`, `-> maximum t` on a range | A comparison of the span of `y` (6.4) with `⟦t⟧`. |
 | Parent type `data price: money` | The parent's type, with the parent's constraints before the child's. |
 | Parent type from another spec `data country: iso.code` | The type declared by that definition. |
 | `data period: date range`, `money range` | `range(date)`, `range(measure(M))`. `boolean range` and `text range` are front-end errors: the element has no order. |
-| A value list `data fares: money list`, `data codes: text list` | A member of type `list(E)`, with `E` the element type, `= given else []` (the empty list is the fallback: a list with nothing supplied and no fallback would be open). Each constraint `(y. c, m)` of the element type, and that of the options of the list, is `(y. all(y, e. c[e/y]), m)` of the list, with `e` a fresh binder. `minimum`, `maximum`, `decimals` and `length` on the list itself are a front-end error. |
+| A value list `data fares: money list`, `data codes: text list` | A member of type `list(E)`, with `E` the element type, `= given else []` (the empty list is the fallback: a list with nothing supplied and no fallback would be a `present` violation). Each constraint `(y. c, g, ā)` of the element type, and that of the options of the list, is `(y. all(y, e. c[e/y]), g, ā)` of the list, with `e` a fresh binder. `minimum`, `maximum`, `decimals` and `length` on the list itself are a front-end error. |
 
-Every constraint's message `m` is a fixed text per construct that names the constraint and its bound as written, for example `minimum 18`. A refused value is a veto with that message and the place of the `given` as origin (`CORE.md` 7.8).
+**Constraints.** A constraint `(y. c, g, ā)` of a datum `x : T` is a check: `c` is a boolean expression, `y` stands for the member `x`, `g` is its goal, a fixed label per construct that names the constraint (`minimum`), and `ā` are its arguments, the bound as written (`18`). A datum with constraints `(y. c₁, g₁, ā₁), …, (y. cₙ, gₙ, āₙ)` lowers to two members. `x : T about x = given [else e]` is the external value. `x#checked : T about x = choose(x; not(cₙ[x/y]) ⇒ violate(gₙ, āₙ, T); …; not(c₁[x/y]) ⇒ violate(g₁, ā₁, T))` is the checked value, with a label that no other member has. The branches are in reverse order, so that the first check that is false decides (`CORE.md` 7.6). A refused value is a violation with the source `(x, stated(g, ā))`. When `x` is a `present` violation, so is `x#checked`, because `choose` reads `x` in its conditions and passes the violation on.
 
-**Values of data.** All data needs a value, from the caller or from the author. Data that the spec gives a value (`data x: 35`, `-> with 50`, source rows) has a fallback: a key that is not given takes it, and a request may give another value, which asks another question. A list without declared rows has the empty list as fallback. Other data that is not given is open. A value of the wrong shape, or one that a constraint refuses, is a veto and never takes the fallback. Nothing is given as absent: optionality that rules reason about is data of its own, such as `data has_discount: boolean`.
+Every read of `x` in a rule, in `-> with` and in a response is a read of `x#checked`. The member `x` is read by `x#checked` only, and a request key and an argument name `x`. That every read goes through the checks is a property of this lowering, and not of the IR (`CORE.md` 5.4). A datum without constraints is the one member `x`.
+
+**Values of data.** All data needs a value, from the caller or from the author. Data that the spec gives a value (`data x: 35`, `-> with 50`, source rows) has a fallback: a key that is not given takes it, and a request may give another value, which asks another question. A list without declared rows has the empty list as fallback. Other data that is not given is a `present` violation. A value of the wrong shape, or one that a constraint refuses, is a violation and never takes the fallback. Nothing is given as absent: optionality that rules reason about is data of its own, such as `data has_discount: boolean`.
 
 ### 2.1 Measures and units
 
@@ -55,11 +57,11 @@ A measure type is a measure of the program (`CORE.md` 5.1) and the tables of it 
 | `-> unit eur: 1.00` | A row `eur` of that table, with the size `1.00`. |
 | `-> unit gbp: rate` (a data or rule of type number) | A row `gbp` of that table, with the size `rate`, an expression of the declaring definition. The size is data, and may differ per instance. |
 | `-> unit eur_per_hour: eur/hour`, `-> unit kilonewton: 1000 kilogram * meter / second^2` | A row of the table of a derived measure. The front end takes the factors and the exponents of the derived measure from the factors of its compound units (the measures of the units named, each to its exponent, negative after `/`), and a coefficient is the number written, 1 when none. **Undecided:** how the size of such a row is written. `CORE.md` 6.4 gives a row a size that is a number, and a combination of units is an amount (`CORE.md` 6.3). |
-| `-> trait duration`, `-> trait calendar` | The table is of the measure of the duration, or of the calendar period, whose units `second` and `month` have size 1 (`CORE.md` 3.3). Without a trait a measure is a measure of its own dimension. |
+| `-> trait duration`, `-> trait calendar` | The table is of the measure of the duration, or of the calendar period, whose units `second`, with `microsecond`, and `month` have the sizes of 6.4. Without a trait a measure is a measure of its own dimension. |
 | A child that adds units to a parent type | The same measure. The child's table has the parent's rows and the ones it adds. A value of the child type is of the parent type, and shows only the parent's units in a response. |
 | `data price: shop.money` | The measure of that declaration, so the same measure: its tables in different instances are linked by the shared unit (`CORE.md` 3.3). |
 
-Every measure has a unit of constant size: a plain number, or a combination of such units (`CORE.md` 3.3). A measure whose units all take their sizes from data is rejected by the IR (`CORE.md` 6.4); the front end reports it with its span. A size that is not greater than zero is a veto where it is read.
+Every measure has a unit of constant size: a plain number, or a combination of such units (`CORE.md` 3.3). A measure whose units all take their sizes from data is rejected by the IR (`CORE.md` 6.4); the front end reports it with its span. A size that is not greater than zero is the violation `scalePositive` where it is read.
 
 **Versions of a table.** The tables of one measure in different versions of a spec share at least one unit of one name and one constant size, directly or through a chain (`CORE.md` 3.3). A measure whose versions have no such unit is a front-end error that names the versions.
 
@@ -99,12 +101,12 @@ A table is a list of instances of one definition (`CORE.md` 3.3).
 
 **Keyed lists.** `-> key k₁, …, kₙ` on a list of rows of a definition `d` is the declaration `key k₁, …, kₙ` of `d` (`CORE.md` 5.1), with a key member of a range type last: at most one key member is a range, and a second one is a front-end error that names it. Values of a key are written in `-> key` order; the front end moves the one for the range to the end.
 
-- **Uniqueness of request rows.** A keyed list member carries the constraint `(y. unique(y), "duplicate key")`. `unique` reads the keys strict, so a row with a key such as `5...5`, that contains no value, makes the check the veto "the key contains no value" (`CORE.md` 7.10). With duplicate request rows the check is false, and the list is a veto with the message "duplicate key". A fallback is checked as a supplied value is.
+- **Uniqueness of request rows.** A keyed list member carries the constraint `(y. unique(y), duplicate_key, [])`. `unique` reads the keys strict, so a row with a key such as `5...5`, that contains no value, makes the check the violation `keyContainsValue` (`CORE.md` 7.10). With duplicate request rows the check is false, and the list is a violation `stated(duplicate_key, [])`. A fallback is checked as a supplied value is.
 - **The index.** For a keyed list member `l` of a definition that some lookup reads, the definition has one more member `l#key = index(l)`, with a label that no other member has. It is not shown in a response. A list that is no member, such as `filter` of one, is made a member of the definition whose member or binder it reads innermost, when it reads only members of one instance; otherwise it is indexed where it is read.
 - **Literal rows** (source rows, `-> with` rows on a keyed list expression): duplicate and overlapping keys are front-end errors. Two rows conflict when every key member conflicts: equal scalars, or half-open ranges with a non-empty intersection. A row whose key is not all literals is not checked statically. Two literal ends are ordered without evaluation when both are plain numbers, dates or times, or amounts whose units have constant sizes, or amounts of units of one table (by magnitude, since a positive size preserves order). When the check must order two ends that cannot be ordered this way, it is a front-end error: the rows may overlap for some size.
 - **Options on keys.** A literal key on a member with options must be one of those options: a front-end error otherwise.
 - **Lookup by key** `l -> find v₁, …, vₙ`: `lookup(⟦l#key⟧, ⟦v₁⟧, …, ⟦vₙ⟧)`. The result is an instance, not a row of the own instance: a recursion over rows (`CORE.md` 5.5) that goes through a `find` by key is written with `find(⟦l⟧, y. K(y))`, with `K(y)` one condition per key member, `is(y.kᵢ, ⟦vᵢ⟧)` or `member(⟦vᵢ⟧, y.kᵢ)`.
-- **Lookup by row number** `l -> find n` on a numbered list: `choose(last(top(⟦l⟧, n)); lt(count(⟦l⟧), n) ⇒ veto("no row with that number"); lt(n, 1) ⇒ veto("no row with that number"))`. A fractional `n` vetoes in `top`.
+- **Lookup by row number** `l -> find n` on a numbered list: `choose(last(top(⟦l⟧, n)); lt(count(⟦l⟧), n) ⇒ violate(no_row, [n]); lt(n, 1) ⇒ violate(no_row, [n]))`. A fractional `n` is the violation `countWhole` in `top`.
 
 ## 4. `uses`
 
@@ -119,7 +121,7 @@ A table is a list of instances of one definition (`CORE.md` 3.3).
 
 **Path bindings.** `uses p: product -> with pricing.tax_rate: e` binds data of `pricing` as `product` uses it. It is an application of the definition `product⟨pricing.tax_rate⟩`: the members of `product`, one more member `x` with a `given` and a label that no source name has, and in its application of `pricing` the argument `tax_rate = x`. The use applies it with `x = ⟦e⟧`, so `e` is read in the consumer.
 
-- `x` has the declared type of `tax_rate`: the constraints of `tax_rate` are checked where `pricing` reads it. The key `p.pricing.tax_rate` is sealed.
+- `x` has the declared type of `tax_rate`: the argument binds the member `tax_rate` of `pricing`, and `pricing` reads it through its `tax_rate#checked`, so the constraints of `tax_rate` are checked where `pricing` reads it. The key `p.pricing.tax_rate` is sealed.
 - A longer path `a.b.c` makes a copy of each definition along it, and each passes the argument to the next.
 - All path bindings of one use make one copy. Uses with the same paths and the same arguments share it. The copy has the members and the application names of the definition, so it is not visible in a request or a response. It is listed after the definitions that it applies and before the spec that applies it, as the copies of section 3 are.
 - Every selectable version of every use along the path is copied, or takes the argument, and must type (section 7): a version without the member, or whose member types do not meet in one type for `x`, is a front-end error that names the versions.
@@ -135,8 +137,8 @@ A table is a list of instances of one definition (`CORE.md` 3.3).
 |---|---|
 | `rule r: e` | A member `r : T = ⟦e⟧` with no `given`, with `T` inferred (`CORE.md` 11). |
 | `e₀ unless c₁ then e₁ … unless cₙ then eₙ` | `choose(⟦e₀⟧; ⟦c₁⟧ ⇒ ⟦e₁⟧; …; ⟦cₙ⟧ ⇒ ⟦eₙ⟧)`. The last true condition wins. Lemma has no other conditional. |
-| `veto "message"` | `veto("message")`. |
-| `veto` | `veto("veto")`. |
+| `veto "message"` | `violate(message, [])`, with the author's text as the label of the goal. |
+| `veto` | `violate(veto, [])`. |
 
 ## 6. Expressions
 
@@ -199,18 +201,42 @@ A value carries no unit (`CORE.md` 3.1). A conversion names the unit it uses, in
 | `n as u` with `n` a number and `u` a ratio unit: percent, permille or a declared one | `to_ratio(⟦n⟧)`: the number keeps its value, so `0.25 as percent` is `25%`. |
 | `r as u` with `r` a ratio and `u` a ratio unit | `⟦r⟧`: a response shows a ratio in every ratio unit (section 9). |
 | `r as number`, `r as u as number` with `r` a ratio | `to_number(⟦r⟧)`: the proportion, so `25% as percent as number` is `0.25`. |
-| `d as time` | `Calendar(at: ⟦d⟧, offset: …).time` (`CORE.md` 8.5). **Undecided:** the offset, as for date literals (section 1). The identity on a time. |
+| `d as time` | `Calendar(at: ⟦d⟧, offset: …).time` (6.4). **Undecided:** the offset, as for date literals (section 1). The identity on a time. |
 
 **The source of a value.** **Reading:** the front end knows statically, for every expression of a measure type, the instances whose tables its units come from: a member of an instance `a` has `a`, a sum or a product the union of its operands'. A bare unit in `as u as number` names `u` of that instance when there is one; with more than one, planning fails and asks for the full name. So `(price + fee) as usd`, where `price` and `fee` take `usd` from two instances, is rejected. A value picked from a list of values, as by `lines -> max amount`, has the instances of its rows: with rows that each have their own size, a conversion to a bare unit is a front-end error.
 
 ### 6.4 Dates, times and ranges
 
-Dates and times are the instants and standings of `CORE.md` 3.4, and the arithmetic on them is typed there (`CORE.md` 6.3).
+The IR has no date and no time (`CORE.md` 3.4). The surface has the types `date`, `time` and `number` for an offset, and the front end types their arithmetic: a date plus or minus a duration, or a calendar period, is a date; two dates differ by a duration; a date plus a date, or times a number, is a front-end error, and so is a duration where a date is meant. Everything below is lowered to amounts and expressions.
+
+**Representation.** A **date** is an amount of the duration: the seconds from the **origin**, 0001-01-01T00:00 in UTC, times `unit(self, duration, second)`. It carries no offset and no form. A **time** is a standing, the amount of the duration from the start of a day, with the offset in which it was read taken out: `14:00` in `+02:00` is 12:00, and `23:00` in `-02:00` is 25:00; it is not wrapped into the day. An **offset** is a number of minutes. The table of the duration holds `second` of size 1 and `microsecond` of size 1/1,000,000, and that of the calendar period `month` of size 1 (2.1). Dates and times are ordered as amounts, so a date written in two offsets is one date.
+
+**Checks.** A date is **valid** when it is a whole number of microseconds, `is(mod(x / unit(self, duration, microsecond), 1), 0)`, from the origin up to, and not including, 10000-01-01T00:00 in UTC: at least 0 and less than 315,537,897,600 seconds. A time is valid when it is whole microseconds, greater than -24 hours and less than 48 hours. An offset is valid when it is whole and less than 1,440 minutes either way. Every data member of the type `date` or `time` has the validity as constraints of its `given`, with the messages `the date is out of range`, `the time is out of range` and `the seconds are not a whole number of microseconds`, and the calendar definitions check their offset, with `the offset is not valid`. The IR checks none of this.
+
+**Arithmetic.** `d + x` and `d - x` for a date or a time `d` and a duration `x` is `r = add(⟦d⟧, ⟦x⟧)` or `sub(⟦d⟧, ⟦x⟧)` under `choose(r; invalid_range(r) ⇒ violate(date_out_of_range, [r]); not_whole(r) ⇒ violate(not_whole_microseconds, [r]))`, with the range of a time for a time and the goal `time_out_of_range`. A difference `a - b` of two dates, or of two times, is `sub(⟦a⟧, ⟦b⟧)`, a duration. So a computed date is valid or a violation, wherever it is made.
+
+**The calendar.** A program that reads dates or calendar periods has these definitions, which the front end synthesizes and calls by a closed application (`CORE.md` 6.1); each definition that reads `unit(self, duration, second)` or `unit(self, period, month)` has its table of the duration or of the calendar period. Their meaning is the calendar's own, proven of the lowering in work of its own.
+
+`Calendar(at, offset)`, with `at` a `date` and `offset` a number, has the members:
+
+- `local`, the seconds of `at` in the offset: `at / unit(self, duration, second) + 60 · offset`;
+- `day`, `floor(local / 86400)`, the days since 0001-01-01 of the local calendar, and `clock`, `local - 86400 · day`;
+- `civil_year`, `civil_month` and `civil_day`, the Gregorian date of `day`. With `z = day + 306`, `era = floor(z / 146097)`, `doe = z - 146097 · era`, `yoe = floor((doe - floor(doe / 1460) + floor(doe / 36524) - floor(doe / 146096)) / 365)`, `doy = doe - (365 · yoe + floor(yoe / 4) - floor(yoe / 100))`, `mp = floor((5 · doy + 2) / 153)`: the day is `doy - floor((153 · mp + 2) / 5) + 1`, the month is `mp + 3` for `mp < 10` and `mp - 9` otherwise, and the year is `yoe + 400 · era`, plus 1 for a month of at most 2;
+- `year`, `month` and `week`, each a `range(date)` from the first instant of the local year, month or week containing `at` up to the first instant of the next. A week starts on Monday: 0001-01-01 is a Monday, so it starts at `day - mod(day, 7)`;
+- `time`, `(clock - 60 · offset) · unit(self, duration, second)`: the time of day of `at` in the offset, as a standing.
+
+An instant of a local day `k` and clock `σ` is `(86400 · k + σ - 60 · offset) · unit(self, duration, second)`, and the days since 0001-01-01 of a Gregorian date `(y, m, d)` are `z - 306` with `y' = y` less 1 for `m ≤ 2`, `era = floor(y' / 400)`, `yoe = y' - 400 · era`, `doy = floor((153 · c + 2) / 5) + d - 1` with `c = m - 3` for `m > 2` and `m + 9` otherwise, `doe = 365 · yoe + floor(yoe / 4) - floor(yoe / 100) + doy` and `z = 146097 · era + doe`. A year is a leap year when `mod(y, 4) = 0` and `mod(y, 100) ≠ 0` or `mod(y, 400) = 0`. A month has 31 days, but 30 for April, June, September and November, and 28, or 29 in a leap year, for February.
+
+`Shifted(at, months, offset)` has the member `date`: `at` moved by `months`, an amount of the calendar period, which is read as the number `n = months / unit(self, period, month)` and must be whole, else `violate(months_not_whole, [n])`. With `civil_year` and `civil_month` those of `Calendar(at, offset)` and `t = 12 · civil_year + civil_month - 1 + n`, the year is `floor(t / 12)`, the month `t` less 12 times that, plus 1, and the day is the least of `civil_day` and the days of that month. The result is that day at `clock` in the offset, valid as above.
+
+`Spanned(between, offset)`, with `between` a `range(date)`, has the member `months`: the amount of the calendar period `n · unit(self, period, month)`, for the greatest whole `n` with `Shifted(lower, n, offset) ≤ upper`. It is the difference of `12 · civil_year + civil_month` of the two ends, or one less when that shift is after `upper`.
+
+**The calendar's theorem.** For every date and every valid offset, `civil_year`, `civil_month` and `civil_day` of `Calendar` are the Gregorian date of the local day of the date; the instant of a Gregorian date, taken in the same offset, is the date; every month has its days; `month`, `year` and `week` contain the date, and the next of each starts where it ends; `Shifted` is the date of the clamped day; `Spanned` is the greatest whole number of months that fits. Wherever a result is valid the definitions give it, and otherwise a violation. It is a statement about the IR program that the front end lowers the calendar to, and it is proven with the lowering.
 
 | Construct | Lowering |
 |---|---|
-| `d + x`, `x` a duration | `add(⟦d⟧, ⟦x⟧)`. |
-| `d - x`, `x` a duration | `sub(⟦d⟧, ⟦x⟧)`. |
+| `d + x`, `x` a duration | `add(⟦d⟧, ⟦x⟧)`, checked as in the arithmetic above. |
+| `d - x`, `x` a duration | `sub(⟦d⟧, ⟦x⟧)`, checked as in the arithmetic above. |
 | `d + x`, `d - x`, `x` a calendar period | `Shifted(at: ⟦d⟧, months: ±⟦x⟧, offset: …).date`. **Undecided:** the offset. |
 | `x in r` | `member(⟦x⟧, ⟦r⟧)`. A date tested against a time range is `member(Calendar(at: ⟦d⟧, offset: …).time, ⟦r⟧)`. |
 | `lower r`, `upper r` | `lower(⟦r⟧)`, `upper(⟦r⟧)`. |
@@ -227,18 +253,18 @@ Dates and times are the instants and standings of `CORE.md` 3.4, and the arithme
 | `x in past calendar month`, `future` | `member(⟦x⟧, Calendar(at: ⟦now - 1 month⟧, offset: …).month)`, with `1 month` added for `future`; a year shifts by 12 months, a week by 7 days. |
 | `x not in calendar …` | `not(…)`. |
 
-### 6.5 Vetoes, members and lists
+### 6.5 Violations, members and lists
 
 | Construct | Lowering |
 |---|---|
-| `x is veto`, `x is not veto` | A front-end error: a veto is final and nothing catches it (`CORE.md` 7.3). The error says to state the condition that makes `x` veto, so that what would veto is not read. |
+| `x is veto`, `x is not veto` | A front-end error: a final violation is final and nothing catches it (`CORE.md` 7.3). The error says to state the condition that makes `x` a violation, so that what would violate is not read. |
 | A reference `age`, `employee.salary` | A member, a projection or an element binder, after name resolution. |
 | The implicit row value (`fares -> where >= 100 eur`) | The element binder of the list operator. |
 | `(e).field` | `⟦e⟧.field`. |
 | `text list`, `money list` in expression position | `[]` at that type. |
 | `-> sum` | `sum(l, y. e)`. A body that is an intermediate of a dimension with no measure is a front-end error, as in 6.2. Without an argument the body is the element itself, here and in the rows below. |
-| `-> avg` | `choose(div(sum(l, y. e), count(l)); is(count(l), 0) ⇒ veto("the list is empty"))`. |
-| `-> min`, `-> max` | `first(sort(map(l, y. e), z. z, asc))`, respectively with `desc`. The sort is stable, so the first of equal least (greatest) values wins; an empty list gives `"the list is empty"` from `first`. |
+| `-> avg` | `choose(div(sum(l, y. e), count(l)); is(count(l), 0) ⇒ violate(list_empty, []))`. |
+| `-> min`, `-> max` | `first(sort(map(l, y. e), z. z, asc))`, respectively with `desc`. The sort is stable, so the first of equal least (greatest) values wins; an empty list gives the violation `listNotEmpty` from `first`. |
 | `-> product` | `product(l, y. e)`. |
 | `-> count` | `count(l)`. |
 | `-> any`, `-> all`, `-> where` | `any`, `all`, `filter`. |
@@ -261,7 +287,7 @@ A spec name `n` has dated versions `n@d₁ … n@dₖ`, ordered by their effecti
 | dynamic pin `uses a: n -> effective e` | `⟦e⟧` | `choose(v₀; ge(⟦e⟧, d₁) ⇒ v₁; …; ge(⟦e⟧, dₖ) ⇒ vₖ)`, every `vᵢ` applied with `effective = ⟦e⟧`. |
 | literal pin `uses a: n 2025-06-01` | the pin date | One version, no selection: the version in force at the pin date, chosen statically, applied with `effective = 2025-06-01`, so that the pinned dependency's own unpinned uses follow the pin. |
 
-`v₀` is the application `n@-[a₀](args)` of the version without a date when there is one, `a₀` its name, else `veto("no version in force")`. The last true condition wins, so the selection is the version with the greatest `dᵢ` at or before the key. A spec without dated versions has the one version `n@-`, and every use of it is the application `n@-[a](args)`.
+`v₀` is the application `n@-[a₀](args)` of the version without a date when there is one, `a₀` its name, else `violate(no_version_in_force, [])`. The last true condition wins, so the selection is the version with the greatest `dᵢ` at or before the key. A spec without dated versions has the one version `n@-`, and every use of it is the application `n@-[a](args)`.
 
 The key of a dynamic pin on a use that reads, directly or through other members, an unpinned use anywhere in the program is a cycle through `effective`, even where evaluation would not loop: the ranking has a node per member, not per instance. The front end reports it as a cycle and names its members (section 10).
 
@@ -277,9 +303,9 @@ The arguments of every candidate, and of the version applications of a calculati
 
 The period of a version runs from its date to the next version's date; a definition without dated versions has every instant.
 
-**Selectable versions.** The selectable versions of a use are the versions its key can select: for an unpinned use, the versions whose periods meet the static domain of `effective` in the consumer, `n@-` included when the domain reaches before `d₁`; for a dynamic pin, every version; for a literal pin, its one version. The branch of every version that is not selectable, `v₀` included, keeps its condition and becomes `veto("no version in force")`, and the selection has the type `inst(V)` with `V` its selectable versions (`CORE.md` 6.3). A use with no selectable version is a front-end error. So is an unpinned use, or the use of an unpinned instance list, in a consumer whose domain of `effective` holds an instant that no version covers: before `d₁` when there is no `n@-`. A dynamic pin, whose key is data, still vetoes with `veto("no version in force")`.
+**Selectable versions.** The selectable versions of a use are the versions its key can select: for an unpinned use, the versions whose periods meet the static domain of `effective` in the consumer, `n@-` included when the domain reaches before `d₁`; for a dynamic pin, every version; for a literal pin, its one version. The branch of every version that is not selectable, `v₀` included, keeps its condition and becomes `violate(no_version_in_force, [])`, and the selection has the type `inst(V)` with `V` its selectable versions (`CORE.md` 6.3). A use with no selectable version is a front-end error. So is an unpinned use, or the use of an unpinned instance list, in a consumer whose domain of `effective` holds an instant that no version covers: before `d₁` when there is no `n@-`. A dynamic pin, whose key is data, is still the violation `no_version_in_force`.
 
-**Every selectable version must type.** The expressions of the consumer over a use are typed against every selectable version: every argument of the use (`-> with`), at the member's type in each version; every member read through the use; and every type and unit named through it. A selectable version that does not type is a front-end error that names the versions; the use never vetoes for it. A dependent depends on exactly what it uses: the members it reads and binds, their types, the units it names, and the units of the data provided for its members. A version that lacks a unit the dependent names is a front-end error. Members it does not read, rules, units it does not name, help text and constraints may change between versions.
+**Every selectable version must type.** The expressions of the consumer over a use are typed against every selectable version: every argument of the use (`-> with`), at the member's type in each version; every member read through the use; and every type and unit named through it. A selectable version that does not type is a front-end error that names the versions; the use never gives a violation for it. A dependent depends on exactly what it uses: the members it reads and binds, their types, the units it names, and the units of the data provided for its members. A version that lacks a unit the dependent names is a front-end error. Members it does not read, rules, units it does not name, help text and constraints may change between versions.
 
 **Where versions meet.** A member read through a selection, a projection `e.l` with `e` of type `inst(V)` (`CORE.md` 6.3), has the common type of the types of `l` in the versions of `V`. The same type serves every other meeting point of types from different versions: the values of two uses of one spec at different versions that one construct combines (the branches of a choice, the elements of a list, the ends of a range, the operands of one operator), and a member read through the elements of a calculation over time. The types meet by `CORE.md` 4.2: a type meets itself, ranges and lists by their elements, `inst(D̄₁)` and `inst(D̄₂)` at `inst(D̄₁ ∪ D̄₂)`. No other two types meet, and a measure type meets only itself, so versions meet where they use one measure. A member whose types in the selectable versions do not meet is a front-end error that names the versions.
 
@@ -287,12 +313,10 @@ The period of a version runs from its date to the next version's date; a definit
 
 The IR rejects a measure whose tables disagree or are not connected (`CORE.md` 6.4). The front end reports it, naming the unit and the declarations:
 
-- a unit name with two different constant sizes in one measure;
-- a unit name that has a constant size in one table and a size from data in another, where a shared unit is needed: at least one unit of one name and one constant size must be shared (`CORE.md` 3.3);
-- two declarations that a meeting point links (in different versions) and that share no such unit: nothing ties their scales together;
+- two declarations that a meeting point links (in different versions) and that share no unit of one name and one constant size: nothing ties their scales together (`CORE.md` 3.3). Any other unit, with a different constant size or a size from data, may differ between the declarations, as a rate does;
 - declarations of one measure with different kinds (`-> trait`) or different dimensions.
 
-**Constraints and help text.** Help text, `minimum`, `maximum`, options and `decimals` are not part of a type: constraints never affect typing (`CORE.md` 4.4), and help text is not in the IR. They govern accepting data, and data is checked when it is read, against the version in force. A member of a version keeps its own constraints, so data bound to it is checked by the version the key selects. A consumer member whose type is named through a use with several selectable versions takes, before its own constraints, the constraints of that type in every selectable version `vᵢ`, each `(y. c, m)` of `vᵢ` as `(y. choose(true; in_force(vᵢ) ⇒ c), m)`. `in_force(vᵢ)` is the condition that the selection takes the branch of `vᵢ`: `and(ge(key, dᵢ), not(ge(key, dᵢ₊₁)))`, without the first conjunct for `n@-` and without the second for `n@dₖ`. A member of `vᵢ` that `c` reads is read through the use, so it is a read through the selection.
+**Constraints and help text.** Help text, `minimum`, `maximum`, options and `decimals` are not part of a type: constraints are expressions of other members, so they never affect typing, and help text is not in the IR. They govern accepting data, and data is checked when it is read, against the version in force. A member of a version keeps its own constraints, so data bound to it is checked by the version the key selects. A consumer member whose type is named through a use with several selectable versions takes, before its own constraints, the constraints of that type in every selectable version `vᵢ`, each `(y. c, m)` of `vᵢ` as `(y. choose(true; in_force(vᵢ) ⇒ c), m)`. `in_force(vᵢ)` is the condition that the selection takes the branch of `vᵢ`: `and(ge(key, dᵢ), not(ge(key, dᵢ₊₁)))`, without the first conjunct for `n@-` and without the second for `n@dₖ`. A member of `vᵢ` that `c` reads is read through the use, so it is a read through the selection.
 
 **Rows.** An instance list `data l: n list` is a use of `n` (section 3) with alias `a = l`: unpinned, or pinned as the `uses` that imports `n` is. Every row of one list is an instance of the version that the use's key selects.
 
@@ -302,7 +326,7 @@ The IR rejects a measure whose tables disagree or are not connected (`CORE.md` 6
   - A source row `j` is `Row_l[sⱼ](src = Sⱼ)`, with `Sⱼ` the use's lowering whose applications `n@dᵢ[tⱼᵢ](…)` bind the row's fields as in section 3, and `sⱼ`, `tⱼᵢ` fresh labels, one per row and one per row and version. A named-use row `ada` is `Row_l[sⱼ](src = ada)`, and `V` then also holds the versions `ada` can select.
   - Every read of a row is read through `src`: the front end writes `t.src` for every expression `t` that yields an element of `l` (an element binder of a list operator over `l`, and `first`, `last` or `find` of `l`, through `filter`, `sort` and `top` of `l`), so a field read `y.f` becomes `y.src.f`, with the common type of `f` in `V`.
 
-**Coverage.** The boundaries `B(n)` are the dates of the versions of `n` and the dates `dᵢ` of every selection keyed on `effective`, `choose(…; ge(effective, dᵢ) ⇒ …)`, that occurs in an expression of a version of `n`, or of a definition instantiated from such a definition without a binding of `effective` (applied from one of its expressions, or the element definition of one of its list members), transitively. These are the selections of unpinned uses and of the row definitions of unpinned instance lists. A pinned or dynamically pinned use binds `effective`, so no selection below it contributes. The key of a selection has a static domain when it is a literal pin, or `effective` with the domain of the consumer. An unpinned selection has no instant that no version covers, or the front end rejects it (above); an uncovered key of a dynamic pin, which is data, vetoes with `veto("no version in force")`, from `v₀`.
+**Coverage.** The boundaries `B(n)` are the dates of the versions of `n` and the dates `dᵢ` of every selection keyed on `effective`, `choose(…; ge(effective, dᵢ) ⇒ …)`, that occurs in an expression of a version of `n`, or of a definition instantiated from such a definition without a binding of `effective` (applied from one of its expressions, or the element definition of one of its list members), transitively. These are the selections of unpinned uses and of the row definitions of unpinned instance lists. A pinned or dynamically pinned use binds `effective`, so no selection below it contributes. The key of a selection has a static domain when it is a literal pin, or `effective` with the domain of the consumer. An unpinned selection has no instant that no version covers, or the front end rejects it (above); an uncovered key of a dynamic pin, which is data, is the violation `no_version_in_force`, from `v₀`.
 
 **Calculations over time.** A fold over the versions of `n` within a finite date range `p` lowers to a list `L` of applications of a synthesized definition `E_n`, with members `period : range(date)` and `version : inst(V(n))`, each with a `given`. Every version of `n` is selectable for it. Every element binds `version`, and `E_n` is neither a root nor the element definition of a list member, so `version` needs no fallback (`CORE.md` 6.4). Write `later(a, b)` for `choose(a; lt(a, b) ⇒ b)` and `earlier(a, b)` for `choose(a; lt(b, a) ⇒ b)`, and `n@(b)` for the version of `n` in force at `b`: the one with the greatest `dⱼ ≤ b`, and `n@-` when `b < d₁`.
 
@@ -314,7 +338,7 @@ Lᵢ  = choose([]; lt(loᵢ, hiᵢ) ⇒ [E_n[pᵢ](period = range(loᵢ, hiᵢ),
                                        version = n@(bᵢ)[aᵢ](args, effective = bᵢ))])
 ```
 
-When `n` has a version `v₀` without a date, the period before `b₁` is `v₀`'s, and an initial element covers it, with `b₀` the origin of the dates, 0001-01-01T00:00 in UTC, the first representable date (`CORE.md` 3.4). Every selection below `v₀` keyed on `effective` has its dates in `B(n)`, at or after `b₁`, so it selects at `b₀` as at every instant before `b₁`. A version date or selection date at or before `b₀` is a front-end error:
+When `n` has a version `v₀` without a date, the period before `b₁` is `v₀`'s, and an initial element covers it, with `b₀` the origin of the dates, 0001-01-01T00:00 in UTC, the first valid date (6.4). Every selection below `v₀` keyed on `effective` has its dates in `B(n)`, at or after `b₁`, so it selects at `b₀` as at every instant before `b₁`. A version date or selection date at or before `b₀` is a front-end error:
 
 ```
 lo₀ = lower(p),  hi₀ = earlier(b₁, upper(p))       (hi₀ = upper(p) when m = 0)
@@ -322,7 +346,7 @@ L₀  = choose([]; lt(lo₀, hi₀) ⇒ [E_n[p₀](period = range(lo₀, hi₀),
                                        version = v₀[a₀](args, effective = b₀))])
 ```
 
-`L` is `L₀ ++ L₁ ++ … ++ Lₘ`, without `L₀` when every version has a date. Each `Lᵢ` holds an element only for a non-empty period, tested before the range is constructed, so no period is a reversed pair of clipped ends. Every element has its own application names; the caller's key `a.x` is one, and the request layer delivers it to the version of every element that has `x` (section 9). When every version has a date, the list is guarded, `L_p = choose(L; lt(lower(p), d₁) ⇒ veto("the versions do not cover the period"))`; when one has none, every instant is covered and `L_p = L`. Interest over a loan period with rates that change between versions of `rates`, with `principal` a number member of the reader, `annual_rate` a ratio member of every version of `rates`, and `day` a unit of the duration:
+`L` is `L₀ ++ L₁ ++ … ++ Lₘ`, without `L₀` when every version has a date. Each `Lᵢ` holds an element only for a non-empty period, tested before the range is constructed, so no period is a reversed pair of clipped ends. Every element has its own application names; the caller's key `a.x` is one, and the request layer delivers it to the version of every element that has `x` (section 9). When every version has a date, the list is guarded, `L_p = choose(L; lt(lower(p), d₁) ⇒ violate(versions_do_not_cover, [lower(p)]))`; when one has none, every instant is covered and `L_p = L`. Interest over a loan period with rates that change between versions of `rates`, with `principal` a number member of the reader, `annual_rate` a ratio member of every version of `rates`, and `day` a unit of the duration:
 
 ```
 sum(L_p, v. principal * v.version.annual_rate
@@ -337,7 +361,7 @@ A version may import an earlier version of its own name: they are different defi
 
 Besides the errors stated in sections 1 to 7, the front end reports:
 
-- **Constant folding.** Every closed expression (no member, binder or `given` inside it) is evaluated with the IR evaluator. A constant veto from a primitive (`1 / (2 - 2)`, a numeric limit) is a front-end error. A constant constraint violation (a literal fallback outside its `minimum`) is a front-end error. These are diagnostics on top of the IR: a constant veto is a valid IR outcome.
+- **Constant folding.** Every closed expression (no member, binder or `given` inside it) is evaluated with the IR evaluator. A constant violation from a primitive (`1 / (2 - 2)`, a numeric limit) is a front-end error. A constant constraint violation (a literal fallback outside its `minimum`) is a front-end error. These are diagnostics on top of the IR: a constant violation is a valid IR outcome.
 - **Declared types.** A member whose type cannot be inferred, for example one read only through its own self-list before its body determines it, needs a declared type.
 - Every name it cannot resolve.
 
@@ -350,11 +374,11 @@ Besides the errors stated in sections 1 to 7, the front end reports:
 3. no version of the spec in force at the effective date, or an effective date that is no date;
 4. more rows and elements of lists than the limit, each of the caller's counted once.
 
-A request error is not an outcome: the request asks no question about this program, and nothing is evaluated. A request is valid by the program, its keys and its numbers of rows and elements, never by another value: a value of the wrong shape is a veto where it is read.
+A request error is not an outcome: the request asks no question about this program, and nothing is evaluated. A request is valid by the program, its keys and its numbers of rows and elements, never by another value: a value of the wrong shape is the violation `shape` where it is read.
 
 The limit of 4 is the caller's. The limit `N` that `plan` gets (`CORE.md` 6.6) is the caller's limit times the greatest number of members that one key of the caller is delivered to, below. So `intake` accepts what the request layer makes of a request without a request error.
 
-**Time.** `now` and `effective` are keys of the root like any other: the root holds a member `now : date = given`, and `effective : date = given else now`. The caller gives them as one instant each, as a whole: the date the caller gives, or, when the caller gives none, the host's current time. The host never composes one from parts of both. Both are always there and are never open. A date the caller gives as a day, or an instant without an offset, is placed by the host: **Undecided:** which offset the host uses, as in section 1. The request layer turns it into an instant (`CORE.md` 3.4).
+**Time.** `now` and `effective` are keys of the root like any other: the root holds a member `now : date = given`, and `effective : date = given else now`. The caller gives them as one instant each, as a whole: the date the caller gives, or, when the caller gives none, the host's current time. The host never composes one from parts of both. Both are always there and are never `present`. A date the caller gives as a day, or an instant without an offset, is placed by the host: **Undecided:** which offset the host uses, as in section 1. The request layer turns it into an instant (`CORE.md` 3.4).
 
 **The interface** is the data of the spec at the effective date of the request, whether a rule reads it or not: the keys that the instance sites of `CORE.md` 7.2 admit, in the names of the caller, but for the rows that a rule makes: these are sealed (section 3). It is what `lemma show` gives for that date. Of a use it has the data of one version, or of several:
 
@@ -373,58 +397,58 @@ Below a pin the key of the pin takes the place of the effective date for the unp
 | State | When | The member |
 |---|---|---|
 | Given | The value has the shape of the member (`CORE.md` 7.2), and its constraints hold | The value |
-| Wrong shape | The value has not the shape | A veto, "the value has the wrong shape", with the place of the `given` as origin |
-| Refused | A constraint is false for the value | A veto with the constraint's message |
-| Given, without a value | The value has the shape, and reading it or a constraint vetoes (a size, an order of range ends, a calculation in a constraint) | That veto |
+| Wrong shape | The value has not the shape | The violation `shape(T)`, about the member |
+| Refused | A constraint is false for the value | The violation `stated(g, ā)` of the constraint, about the member |
+| Given, without a value | The value has the shape, and reading it or a constraint is a violation (a size, an order of range ends, a calculation in a constraint) | That violation |
 | Not given, with a fallback | The spec gives the data a value, or the list its rows | The fallback |
 | Not given, a list without declared rows | | The empty list |
-| Not given, otherwise | | Open: the key is asked for |
+| Not given, otherwise | | The violation `present`: the key is asked for |
 
-A constraint that is open makes the member open for these keys. A fallback is checked as a given value is, and a constraint that is false for it makes it a veto (section 2).
+A constraint that is `present` makes the member `present` for these keys. A fallback is checked as a given value is, and a constraint that is false for it makes it a violation (section 2).
 
 These values have not the shape (`CORE.md` 7.2): a wrong kind; a unit that names a table that no instance has, or a unit of a rank not lower than the member's (`CORE.md` 6.2); a magnitude that is not a number; a number that is not exact (a float), or beyond the limit of exact arithmetic; rows for a member that is not an instance list; a list for an instance list with an item that is no row. A value that has none of the forms of `CORE.md` 7.2, such as a float, is delivered as one that has the shape of no type. So is a list with such an item, and nothing is delivered below it.
 
 A supplied amount names its unit in full: the path of an instance, the measure and the unit. A bare unit in a request is full-named by the rule of 6.1: where it has one possible size, the front end writes the name, and otherwise a request that gives it is a request error that asks for the full name.
 
-There is no form for a value that is given as absent. A `null` key, and a `null` field of a row, is not given: it is open, has its fallback, or is the empty list. A `null` item of a list is an item without a form: the list is a veto at its key, for value lists and instance lists alike.
+There is no form for a value that is given as absent. A `null` key, and a `null` field of a row, is not given: it is a `present` violation, has its fallback, or is the empty list. A `null` item of a list is an item without a form: the list is the violation `shape` at its key, for value lists and instance lists alike.
 
 A key below a row that is not given is not used: it is not delivered, and the answer lists it as not used. A row is given when the list that it is in has at least that number of rows.
 
-**More data.** A request of the caller has more data than another when what it is delivered as has (`CORE.md` 7.2), for the answer that the response is made of: the one for the places of what the response shows (below). So a key of the caller may differ only when every member that it is delivered to, and that this answer has, is open for it. What was shown as a value then stays that value, and what was a veto stays a veto (`CORE.md` 12, theorem 7). A key may be open for one member while another has its value, or its fallback: two versions with different constraints, for example. Another value there is another question. The response says it of such a key (below).
+**Extension.** A request of the caller extends another when what it is delivered as extends it (`CORE.md` 7.2), for the answer that the response is made of: the one for the places of what the response shows (below). So a key of the caller may differ only when every member that it is delivered to, and that this answer has, has no value for it and no fallback. What was shown as a value then stays that value, and the final sources of a violation stay (`CORE.md` 12, theorem 7). A key may be `present` for one member while another has its value, or its fallback: two versions with different constraints, for example. Another value there is another question. The response says it of such a key (below).
 
 **The root.** A request names a spec `n`. When `n` has temporal versions, the request layer names as the root `f₀` the version in force at the effective date: the one with the greatest `dᵢ` at or before it, or `n@-` before `d₁`. When no version is in force, it is a request error. The root is not lowered to a selection: `f₀` is one IR definition, and the request keys are those of its members. Inside `f₀`, `effective` is therefore within `f₀`'s own period, the domain section 7 assigns to the root; definitions reached otherwise have the domains section 7 gives them.
 
 **Ranges and keys.** A request range whose ends are given in reverse order is accepted; the IR stores it ordered. Whole-list replacement and dotted patches are translated into IR keys:
 
 - When the request gives the list `staff` as rows, `staff.j.field` is the key `[…, staff, j, field]` of request row `j`. A whole list and a dotted key for it may be in one request; where both give one cell it is the same key twice.
-- When it gives anything else for `staff`, which is a veto of the wrong shape, nothing is delivered below it, and the key is not used.
+- When it gives anything else for `staff`, which is the violation `shape`, nothing is delivered below it, and the key is not used.
 - When it does not give `staff`, it is of row `j` of the fallback. For an inline source row it is the key `[…, sⱼ, field]` (section 3), sealed when the row binds the field. For a row that is a named use `ada` it is the key `ada.field`, sealed when that use binds the field; the two names together are the same key twice.
 - When there is no row `j`, it is not used.
 - For a list whose rows are instances of a row definition (section 7, rows), the row count is given for `staff`, and `staff.j.field` is delivered to the keys `[…, staff, j, staffᵢ, field]` of request row `j`, the members of the versions under their application names `staffᵢ` (section 7), and otherwise to the keys `[…, tⱼᵢ, field]` of source row `j`.
 
 **Names of the caller.** A response shows keys and instance paths in the caller's names. An application `aᵢ` of a use or of an element of a calculation over time is its alias `a`; a source row `sⱼ` or `tⱼᵢ` is its list and its number, `staff.j`, and a row that a rule makes is the rule and its number, `catalog.j`; `src` is left out, and so is the application name under it, as `staff.j.staffᵢ` is `staff.j`. Where several versions are meant and differ, the version is shown beside the name.
 
-**Responses.** A response shows the rules of the evaluated spec: the root members that are surface rules. Aliases of uses, `l#key` and other members that the front end makes are not shown. It shows, recursively, the elements of their list values, and the data and rules of their instance values; these are swept occurrences (`CORE.md` 10.4). For each it shows its value, its veto, or the keys it is open for:
+**Responses.** A response shows the rules of the evaluated spec: the root members that are surface rules. Aliases of uses, `l#key` and other members that the front end makes are not shown. It shows, recursively, the elements of their list values, and the data and rules of their instance values; these are swept occurrences (`CORE.md` 10.4). For each it shows its value, or the sources of its violation:
 
 - A rational `q` in decimal notation. When `q` has a finite decimal expansion (its reduced denominator is `2^a · 5^b`), every digit is shown, `max(a, b)` places. Otherwise `q` is shown rounded to 28 decimal places, the scale of approximate results (`CORE.md` 8.3). Trailing zeros after the point are dropped, and so is a point with no digits after it; a value shown as `0` has no sign. Display never changes a value.
-- An amount of a measure in the named units that are available, each with its full name: the units of the table of the instance that the value comes from (6.3), and, for a derived measure, those of its compound units. A unit whose size is open is shown with the keys it is open for; one whose size is a veto, with that veto. A value of a dimension with no named units is a front-end error (6.2). There are no units that the syntax does not name.
+- An amount of a measure in the named units that are available, each with its full name: the units of the table of the instance that the value comes from (6.3), and, for a derived measure, those of its compound units. A unit whose size is a violation is shown with its sources. A value of a dimension with no named units is a front-end error (6.2). There are no units that the syntax does not name.
 - A ratio in every ratio unit in scope, percent first; units of one name from different scopes are shown by their qualified names.
-- A date or a time in the form that the front end keeps for it (`CORE.md` 3.4, `SUGAR.md` 1).
+- A date or a time in the form that the front end keeps for it (6.4, section 1).
 - A row value with the instance path of the occurrence it was selected from.
-- A veto with its message and its origin in the caller's names: the instance path, the row or element, and the data or rule whose expression raised it. An origin inside something the front end made is named by the surface construct it came from.
-- Open: the keys it is open for, without a reason. What is wrong at a key that has a value is a veto, and the response shows it as one.
+- The sources of a violation, each with its subject in the caller's names (the instance path, the row or element, and the surface member it is about) and its requirement with its values: `stated(minimum, [18])` is shown as the goal `minimum` with `18`. A subject inside something the front end made is named by the surface member it is about. The sources are in the order of `CORE.md` 7.3.
+- The `present` sources: the keys the value is waiting for, without a reason. What is wrong at a key that has a value is a final source, and the response shows it as one.
 
 **Lengths.** The front end writes the lengths of the program (`CORE.md` 6.3), each the least that its premises allow, with `N` the limit it gives `plan`.
 
 **Outlets.** The outlets of a response are the rules of the evaluated spec, in their instance frame, and, where the value of an outlet is a list, its elements. What they have in their traces (`CORE.md` 10.1) is what the response needs. The fields of a row that is shown, and the other units of a measure, are no outlets: showing them neither uses nor asks for data. From the answer for the places of the outlets (`CORE.md` 7.1), whose entries are the places of their traces, a response lists, as keys of the caller, with or without an explanation:
 
-- what to ask the caller: the keys that the outlets are open for. Each key has one entry, by version where versions differ, and whether another member has used it or its fallback. The entries are in the order in which the traces of the outlets, rules in the order of the spec and elements in the order of their list, first have a site of the key (`CORE.md` 3.2);
+- what to ask the caller: the keys of the `present` sources of the outlets. Each key has one entry, by version where versions differ, and whether another member has used it or its fallback. The entries are in the order in which the traces of the outlets, rules in the order of the spec and elements in the order of their list, first have a site of the key (`CORE.md` 3.2);
 - the fallbacks and the empty lists that it used: the data of the interface that is not given, and of which a trace has the place of a `given` that takes its fallback (`CORE.md` 7.8);
 - the data that was given and not used: the keys for which no trace has the place of a request value at any of the members that they are delivered to, and those below rows that are not given.
 
 So nothing is assumed silently. The last two are in the order of the interface: uses and data as declared, what is below a use or a row after it, and the rows of a list by number.
 
-A response has the explanation of a result only when the request asks for it: it is its trace (`CORE.md` 10.1), as `explain` gives it (`CORE.md` 7.1), resugared into surface terms. The message of a veto is part of the explanation: with more data it may be another, and the result is still a veto.
+A response has the explanation of a result only when the request asks for it: it is its trace (`CORE.md` 10.1), as `explain` gives it (`CORE.md` 7.1), resugared into surface terms. The sources of a violation are part of the answer, and the place where each arose is part of the explanation.
 
 ## 10. Errors and their presentation
 

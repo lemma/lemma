@@ -27,17 +27,46 @@ Also not yet there, decided by the user on 2026-11-25:
 
 ## The new level 2: `core/lean/Specification/Ir`
 
-Written from `CORE.md` as it is now, from scratch: the earlier specification and proofs are in `core/lean-old`, outside the Lake libraries, and are not read. It imports nothing generated. The library `Proofs` is not declared until there is a proof to put in it.
+Written from `CORE.md` as it is now, from scratch: the earlier specification and proofs are in `core/lean-old`, outside the Lake libraries, and are not read. It imports nothing generated. The library `Proofs` is not declared until there is a proof to put in it. Every file below builds; no theorem is proven yet.
 
 | File | Content | `CORE.md` |
 |---|---|---|
 | `Syntax.lean` | Types, expressions, programs | 4, 5.1, 5.2 |
 | `Values.lean` | Values, instances, frames, places, outcomes | 3.1, 3.2, 7.1 |
-| `Primitives.lean` | The operator table, the approximate functions, arithmetic on dates and times | 8 |
-| `Rules.lean` | The context, the evidence given with a program, and the strict and junction combinators | 7.3 to 7.5 |
-| `Meaning.lean` | `Eval`: the outcome of an expression in a frame, with `given`, units, lists and tables; the shape of request values | 7 |
+| `Primitives.lean` | The operator table and the approximate functions | 8 |
+| `Rules.lean` | The request values, the context, the evidence of sites and applications, the strict and junction combinators | 7.2 to 7.5 |
+| `Meaning.lean` | The shape of request values and the pure parts of the rules | 7.2 to 7.12 |
+| `Typing.lean` | Types, subsumption, well-formed types, the types of the primitives, `Typed` | 4, 6.1, 6.3 |
+| `Evidence.lean` | The parts of an expression, the annotation trees (rank, layer, length, total), the occurrences with their frames | 6.2, 6.3 |
+| `Ranking.lean`, `Lengths.lean` | `Ranked` and `Long`: the ranking and the lengths are right | 6.2, 6.3 |
+| `Static.lean` | Scope, well-formedness, acceptance, the limits, the bound, `Planned` | 5.1, 6.1 to 6.6 |
+| `Reports.lean` | `Spot`, `Rejection`, the reports of `plan` for every spot, and that they agree with `Planned` | 6.6 |
+| `Steps.lean` | `Step`: the rule of a place, with the places it reads, in order | 7.3 to 7.12, 10.2 |
+| `Answers.lean` | Instance sites, accepted requests, answers, swept places, the laws of `eval`, `sweep` and `explain` | 7.1, 7.2, 10 |
+| `Theorems.lean` | The functions and theorem 0, determinism, provenance, explanations, a final violation is final, stability under extension, the answer exists, list keys | 12 |
+| `Soundness.lean` | Types of values and theorem 1; the statements of units (theorem 6) and of primitives (theorem 8); the order of ranges | 7.13, 8.1, 12 |
 
-Not yet written: the static semantics (6), what an evaluation reads (10), the answers of the functions and the theorems of section 12, the standard library of 8.5 as a program, and the Rust of the new design.
+What a rule reads is in `Step`: an answer is a sequence of places each with the outcome its rule gives from the outcomes before it, so the explanation is what the rules read.
+
+## The new level 2 proofs
+
+`core/lean/Proofs` (library `Proofs`). Every theorem depends on Lean's own axioms only.
+
+| File | Proves | `CORE.md` |
+|---|---|---|
+| `Determinism.lean` | `determinism`: two answers agree on every place they share, through the determinism of every reading relation and of `Step` | 12 (3) |
+| `VetoFinal.lean` | `finalIsFinal`: a final source that a rule reads is in its outcome, but for `and`, `or`, `any` and `all`, which give an absorbing value or the `present` sources | 12 (10) |
+| `Provenance.lean`, `Raised.lean`, `Defined.lean`, `ProvenanceTheorem.lean` | `provenance`: every source of an outcome is passed on from a read or raised by the rule with the subject of its place; it is raised at a place of the trace that holds it and reads none that holds it; a `present` source names a `given` without a fallback that nothing supplies and nothing binds | 12 (4) |
+| `Explains.lean` | `explains`: the reads of a place and its outcome are determined by the outcomes of the places it reads | 12 (5) |
+| `PrimitiveSound.lean` | `primitiveSound`, `exactArithmetic`, `approximateIsDefined`, `primitiveFlat`: a primitive applied to operands of the types its operator admits gives a value of the type the table gives, or a violation; the exact arithmetic and the approximate functions are those of 8.2 and 8.3; a primitive returns a boolean, a number, a text or an amount | 8.1, 12 (8) |
+| `ReportsComplete.lean` | `reportsComplete`: a program is planned exactly when no spot has a report | 6.6 |
+
+Type soundness is proven for the violations (`Proofs/TypeSound`, `typeSoundness`).
+
+Not yet written:
+
+- the range order, the bound, answering, stability, list keys and the statements of units;
+- the Rust of the new design, the Aeneas link, and the proofs that the Rust meets the laws of the functions.
 
 ## The specification
 

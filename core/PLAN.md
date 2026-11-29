@@ -1,0 +1,83 @@
+# Plan and progress
+
+This file tracks the work on the new proven core. It is removed with `CORE.md` when the Lean is right. `CORE.md` records the decisions about the IR, `VERIFIED.md` records what is proven. Nothing here is committed unless the user asks.
+
+States: **proven**, **in progress**, **blocked** (a statement or rule is wrong or insufficient, the user decides), **waiting** (nothing started).
+
+## Steps
+
+### 1. Statements of the IR in Lean (`core/lean/Specification/Ir`): done
+
+All files build. The reports of `plan` are per spot (program, measure, definition, member expression, unit size).
+
+### 2. Proofs (`core/lean/Proofs`)
+
+| Theorem | State |
+|---|---|
+| Determinism (3) | proven (`Determinism.lean`) |
+| A veto is final (10) | proven (`VetoFinal.lean`) |
+| Provenance (4): passed on, raised, found | proven (`Provenance`, `Raised`, `Defined`, `ProvenanceTheorem`) |
+| Provenance (4): present | proven (part of `provenance`) |
+| Explanation faithfulness (5) | proven (`Explains.lean`) |
+| `reportsComplete` | proven (`ReportsComplete.lean`) |
+| Primitive contract (8): soundness, exact arithmetic, approximate functions | proven (`PrimitiveSound.lean`) |
+| Primitive contract (8): flatness | statement to be restored in the Lean (decision 1 decided) |
+| Type soundness (1) | proven (`Proofs/TypeSound/Main5`, `typeSoundness`) for violations |
+| The bound, answer exists (2), answering (0) | waiting, need type soundness |
+| Stability (7), list keys (9), units (6), range order | waiting |
+
+#### Type soundness: the parts
+
+- **Written by me** (`Proofs/TypeSound/Main1` to `Main3`): `stepSound` and `stepFramed` (combine the local lemmas by form of expression), `soundIn_take` (soundness along an answer), `framed_reads`, `framed_root`.
+- **Statements** of every lemma are in `Proofs/TypeSound/Spec.lean` and `Spec2.lean`. The agents' proofs are in `P_*.lean` (infrastructure) and `F_*.lean` (one family of expression forms each).
+- **Proven by the first workflow:** value subsumption, length monotonicity, frame dependence, frames of instances and extension, occurrence definition and lengths, given root, occurrences of definitions, well-formedness of types, instance finding, supplied values, and the local lemmas for the families leaf, read, unit, seek, iter, fold, logic.
+- **Blocked** (the statement or rule is wrong or insufficient): `apply` and `prim` (decision 2 and the literal places, decision 6), keyed (decision 3), forcing a thunk (decision 4), occurrences are typed (decisions 2 and 5). The `given` family is proven again for the new `given`.
+- **Waiting:** the framing lemmas for the 11 families (the places a rule reads have a typed frame), the swept places, the induction over the answer, the final statement. Some name clashes between agent files (`Expr.parts_of_bodyOp` in `P_OccA` and `P_OccB`) must be removed when the files are put together.
+
+### 3. Rust of the new design (`core/src`): waiting
+
+No recursion, a stack machine. Only `core/src/math` may be reused, and only as a whole. Then the Aeneas link and the proofs that the Rust meets the laws of the functions.
+
+### 4. Cleanup: waiting
+
+Remove `core/lean-old`, rewrite `VERIFIED.md`, make `cargo run -p xtask -- verified` pass, remove `CORE.md` and this file.
+
+## Changes to the specification, with the user's decision
+
+| Change | Decision |
+|---|---|
+| The bound counts the elements of a list over all rows (linear total) | decided |
+| Dates, times and the calendar are not in the IR, the front end lowers them (`SUGAR.md` 6.4) | decided |
+| `plan` reports per spot (6.6). Reading: "every expression" is the expression of a member or the size of a unit, not every sub-expression | not confirmed |
+| A supplied range does not read its second end when the first end is a veto (7.8) | decided |
+| `row(D)` is the exact instance `Instance.mk D (path ++ [label, position]) []` (7.13). Written in `CORE.md` and `Soundness.lean`, builds | decided, done |
+| `given` is an expression, not a definition. Constraints are removed from `given`: a check is an expression of another member, and the front end makes every read go through it (5.4, 7.8). Written in `CORE.md`, `SUGAR.md` (the two-member lowering) and the Lean; the proofs and the `given` family follow it | decided, done |
+| `PrimitiveFlat` was restated without a typed-operand hypothesis and the sentence in 7.13 was edited | wrong, to be restored, see decision 1 |
+| Applications in constraints must be closed | superseded by the `given` decision, removed from `CORE.md` and the Lean |
+| Internal to the type-soundness statement: the occurrence carries the lengths of its binders, `InstanceAt.row` reads the member's own place, `Evidence.Agrees` is an iff | not asked, to be reported to the user |
+
+## Decisions waiting for the user
+
+1. **The flatness sentence in 7.13.** Decided and written in `CORE.md`. The Lean statement becomes the original one with the hypothesis that the operands are typed values: not done yet.
+2. **Veto arguments of an application.** Decided: a `veto` argument has a type at or below the member's type. Written in `CORE.md` 6.3. The Lean typing rule `apply` is not changed yet.
+3. **Key order.** Decided: text and boolean get a key order, texts by code points and `false` before `true`, used for the parts of keys only. Written in `CORE.md` 8.1. The Lean `Sc.cmp` is not changed yet.
+4. **`ThunkTy.veto`** (waiting: the example in the explanation was wrong, the correct one is `Shipping(price: veto("no shipping to this country", number))`) has no occurrence and no typing of its veto expression, so forcing a typed thunk and framing the places read cannot be proven. Proposed: it carries an `Occ` and the well-formedness of its type.
+5. **`Occ.body`** accepts a wider element type than the one the typing rule used, so the body has no type in that scope. Proposed: it carries the typing of the body in its own scope.
+6. **The literal places.** `SoundIn` allows a memo to hold a wrong value for a literal such as `2`, which `pow x 2` needs. Proposed: `LocalHyp` asks that literal places hold their literal, which every answer satisfies.
+7. **The `given` family.** Decided and done: the Lean, `SUGAR.md` and the proofs follow `CORE.md` 5.4 and 7.8, `Checked` is gone, `F_Given` is proven for the new `given`.
+
+## Violations (RFC-violations.md), decided
+
+Decided on 2026-11-28: sections 3, 4 and 9 of `RFC-violations.md` are adopted now; sections 5 to 7 (`may`, `must`, queries) wait until after the plan. `veto` and `open` become one outcome `violation(S)`; `Expr.veto` becomes `Expr.violate`; members declare `about` (a field of the IR); duplicate sources are one source; a fold stops at its first failing step; `and(violated, false)` is `false` (the answer does not depend on the violation); a `present` operand hides a final fault beside it in `and`, `or`, `any`, `all`; optional keys in a query wait.
+
+Done (2026-11-28): `CORE.md` and `SUGAR.md` follow the RFC (sections 3, 4, 9). The Lean statements in `Specification/Ir` are rewritten and build: `Outcome` is `val` or `violation (sources) (nonempty)`; `Requirement`, `Source`, `Subject`; frames carry the positions of the list elements and the member whose expression they evaluate (`Frame.mk instance binders owner`, `Frame.extend f t j`), so a subject is `(path, about of the owner, positions)`; an application inside a list operator takes the positions into its path; members carry `about` (checked by `MemberOk` 7); strict operators read every operand (`Gets`); `Step.violate`; the statements `Provenance`, `FinalIsFinal`, `Extends` and `Stability` are restated. The theorem on stability dropped the exception for `and`/`or` (final sources come from settled operands).
+
+Done: the proofs follow the statements and all build (`determinism`, `finalIsFinal`, `provenance`, `explains`, `reportsComplete`, `primitiveSound`, `typeSoundness`; axioms: `propext`, `Classical.choice`, `Quot.sound` only). Earlier plan for the order of work: the type-soundness files `P_*` and `F_*` (agents, parallel), `Determinism`, `FinalIsFinal`, `Provenance`, `Raised`, `Defined`, `ProvenanceTheorem`, `Explains`, then `FR_*` and `Main1` to `Main5`. `PrimitiveSound` and `ReportsComplete` build.
+
+Not yet done: the proofs of stability for violations (was never proven), and `SUGAR.md` still has to be checked against the Lean when the front end is written.
+
+Deferred: `may`, `must`, the query with a partial request, and the theorems covering, shrinking, done and unavoidable.
+
+## Order of the next work
+
+First the violations (above): Lean statements, then the proofs again. Then, as before: build the `RowOf` change, rewrite the Lean `given`, fix the blocked statements, rerun the blocked proofs, prove the framing lemmas, assemble type soundness, then the bound, answer exists, answering, the open part of provenance, stability, list keys, units and the range order.

@@ -25,15 +25,13 @@ def RatioUnit.size : RatioUnit → ℚ
   | .percent => 1 / 100
   | .permille => 1 / 1000
 
-/-- A request value (7.2): a boolean, a number, a text, a date or a time; an amount, a number with
+/-- A request value (7.2): a boolean, a number or a text; an amount, a number with
 the units it names, each in full: the path of an instance, a measure, a unit and an exponent; a range
 of two values; a list of values; or a row count. -/
 inductive ReqVal where
   | bool (b : Bool)
   | num (q : ℚ)
   | text (points : List Nat)
-  | date (n : Int)
-  | time (n : Int)
   | amount (n : ℚ) (factors : List (Key × Nat × Nat × Int))
   | ratio (n : ℚ) (u : RatioUnit)
   | range (a b : ReqVal)
@@ -50,8 +48,9 @@ structure Evidence where
   unit : Nat → Nat → Nat → Nat
   /-- The definition of the instance site at a path. -/
   site : Key → Option Nat
-  /-- The application with a name in a definition. -/
-  application : Nat → Nat → Option Expr
+  /-- The application with a name in a definition: the member whose expression it is in (none for
+  the size of a unit), and the expression. -/
+  application : Nat → Nat → Option (Option Nat × Expr)
 
 /-- What evaluation is of: a program, a request, the working precision, and the evidence. -/
 structure Ctx where
@@ -75,17 +74,36 @@ def Instance.arguments : Instance → List (Nat × Thunk)
 def Instance.argument (i : Instance) (l : Nat) : Option Thunk :=
   (i.arguments.find? (·.1 = l)).map (·.2)
 
-/-- The frame of an instance, with no binder (7.1). -/
-def Instance.frame (i : Instance) : Frame := .mk i []
+/-- The frame of an instance, with no binder, for the expression of the member `l` (7.1). -/
+def Instance.frame (i : Instance) (l : Nat) : Frame := .mk i [] (some l)
+
+/-- The frame of an instance for the expression of a member, or of the size of a unit (7.1). -/
+def Instance.frameOf (i : Instance) (o : Option Nat) : Frame := .mk i [] o
+
+/-- The frame of an instance for the size of one of its units (7.11). -/
+def Instance.sizeFrame (i : Instance) : Frame := .mk i [] none
 
 def Frame.instance : Frame → Instance
-  | .mk i _ => i
+  | .mk i _ _ => i
 
-def Frame.binders : Frame → List Thunk
-  | .mk _ bs => bs
+/-- The member whose expression is evaluated in the frame. -/
+def Frame.owner : Frame → Option Nat
+  | .mk _ _ l => l
 
-/-- The frame of an element: the same instance, and the binder bound to a thunk (7.10). -/
-def Frame.extend (f : Frame) (t : Thunk) : Frame := .mk f.instance (t :: f.binders)
+/-- What the binders are bound to, with the positions of the elements. -/
+def Frame.bound : Frame → List (Thunk × Nat)
+  | .mk _ bs _ => bs
+
+/-- The thunks the binders are bound to, the nearest first. -/
+def Frame.binders (f : Frame) : List Thunk := f.bound.map (·.1)
+
+/-- The positions of the list elements that the binders are bound to, the nearest first. -/
+def Frame.positions (f : Frame) : List Nat := f.bound.map (·.2)
+
+/-- The frame of an element: the same instance, and the binder bound to a thunk at a position of its
+list (7.10). -/
+def Frame.extend (f : Frame) (t : Thunk) (j : Nat) : Frame :=
+  .mk f.instance ((t, j) :: f.bound) f.owner
 
 def Definition.member (D : Definition) (l : Nat) : Option MemberDecl :=
   D.members.find? (·.label = l)
@@ -107,12 +125,22 @@ noncomputable def Program.dim (P : Program) (m : Nat) : Dimension := P.dimFuel P
 
 /-! ## Outcomes (3.2, 7.3) -/
 
-def Outcome.IsVeto : Outcome → Bool
-  | .veto .. => true
-  | _ => false
+/-- The member that an expression of a frame is about (5.1). -/
+def Ctx.about (c : Ctx) (Φ : Frame) : Option Nat :=
+  (c.prog.definitions[Φ.instance.definition]?).bind fun D =>
+    Φ.owner.bind fun l => (D.member l).map (·.about)
 
-def Outcome.IsOpen : Outcome → Bool
-  | .open_ _ => true
+/-- The subject of a violation raised at a place in a frame (3.2). -/
+def Ctx.subject (c : Ctx) (Φ : Frame) : Subject := ⟨Φ.instance.path, c.about Φ, Φ.positions⟩
+
+/-- A source is final when its requirement is not `present` (3.2). -/
+def Source.IsFinal (s : Source) : Bool :=
+  match s.requirement with
+  | .present => false
+  | _ => true
+
+def Outcome.IsVal : Outcome → Bool
+  | .val _ => true
   | _ => false
 
 def Outcome.IsBool (b : Bool) : Outcome → Bool
@@ -126,40 +154,73 @@ def Outcome.value? : Outcome → Option Value
   | .val v => some v
   | _ => none
 
-/-- The keys that some outcome is open for. -/
-def openKeys (os : List Outcome) : Set Key := {k | ∃ ks, Outcome.open_ ks ∈ os ∧ k ∈ ks}
+/-- The sources of an outcome: none for a value. -/
+def Outcome.sources : Outcome → List Source
+  | .val _ => []
+  | .violation S _ => S
 
-/-- A strict operator (7.4): the first veto; else, when some operand is open, open for the keys of
-all; else the operation on the values. -/
+open Classical in
+/-- The sources, in the order of first read, without duplicates (3.2). -/
+noncomputable def Sources.dedup (ss : List Source) : List Source :=
+  ss.foldl (fun acc s => if s ∈ acc then acc else acc ++ [s]) []
+
+/-- The violation of some sources, when there is one (3.2). -/
+noncomputable def violationOf (S : List Source) : Option Outcome :=
+  if h : S = [] then none else some (.violation S h)
+
+/-- The sources that the rule "all needed" gives (7.3): the final ones if there are any, otherwise
+all. -/
+def Sources.needed (ss : List Source) : List Source :=
+  if ss.any Source.IsFinal then ss.filter Source.IsFinal else ss
+
+/-- The sources that the rule "any may settle" gives (7.3): the `present` ones if there are any,
+otherwise all. -/
+def Sources.mayYet (ss : List Source) : List Source :=
+  if ss.any (fun s => !s.IsFinal) then ss.filter (fun s => !s.IsFinal) else ss
+
+/-- The violation of the operands that have none, by "all needed" (7.3). -/
+noncomputable def Outcome.needed (os : List Outcome) : Option Outcome :=
+  violationOf (Sources.needed (Sources.dedup (os.flatMap Outcome.sources)))
+
+/-- The violation of the operands, by "any may settle" (7.3). -/
+noncomputable def Outcome.mayYet (os : List Outcome) : Option Outcome :=
+  violationOf (Sources.mayYet (Sources.dedup (os.flatMap Outcome.sources)))
+
+/-- A strict operator (7.4): the operation on the values when every operand is one; otherwise the
+violation of the operands that are, by "all needed". -/
 noncomputable def strict (os : List Outcome) (f : List Value → Option Outcome) : Option Outcome :=
-  match os.find? Outcome.IsVeto with
-  | some v => some v
-  | none =>
-    if os.any Outcome.IsOpen then some (.open_ (openKeys os)) else (os.mapM Outcome.value?).bind f
+  if os.all Outcome.IsVal then (os.mapM Outcome.value?).bind f else Outcome.needed os
 
 /-- What a strict operator is when an operand has no value, and the operation is not applied. -/
-noncomputable def strictNoValue (os : List Outcome) : Outcome :=
-  match os.find? Outcome.IsVeto with
-  | some v => v
-  | none => .open_ (openKeys os)
+noncomputable def strictNoValue (os : List Outcome) : Option Outcome := Outcome.needed os
 
 /-- `and` (absorbing `false`) and `or` (absorbing `true`), by their outcomes (7.5). -/
-noncomputable def junction (absorbing : Bool) (os : List Outcome) : Outcome :=
-  if os.any (Outcome.IsBool absorbing) then .val (.bool absorbing)
-  else if os.any Outcome.IsOpen then .open_ (openKeys os)
-  else
-    match os.find? Outcome.IsVeto with
-    | some v => v
-    | none => .val (.bool (!absorbing))
+noncomputable def junction (absorbing : Bool) (os : List Outcome) : Option Outcome :=
+  if os.any (Outcome.IsBool absorbing) then some (.val (.bool absorbing))
+  else if os.all Outcome.IsVal then some (.val (.bool (!absorbing)))
+  else Outcome.mayYet os
+
+/-- The requirement that the primitive's cause is (8.2, 3.2), for an operator and its operands. -/
+def Cause.requirement (op : Op) (vs : List Value) : Cause → Requirement
+  | .beyondExact => .withinExactLimit op
+  | .divisionByZero => .divisorNotZero
+  | .stepNotPositive => .stepPositive (vs.getLastD (.num 0))
+  | .outsideDomain => .insideDomain op vs
+  | .precisionNotEnough => .precisionEnough op vs
+
+/-- The violation that a rule raises: one source, about the member of the frame (7.3). -/
+def Ctx.raise (c : Ctx) (Φ : Frame) (r : Requirement) : Outcome :=
+  .violation [⟨c.subject Φ, r⟩] (by simp)
 
 /-! ## Orders, keys and ranges (3.4, 7.10, 7.12) -/
 
-/-- The order of two scalars of one ordered kind (8.1). -/
+/-- The order of two scalars of one ordered kind (8.1), and the key order of two texts and of two
+booleans (8.1). -/
 def Sc.cmp : Sc → Sc → Option Ordering
   | .num a, .num b => some (compare a b)
   | .ratio a, .ratio b => some (compare a b)
-  | .date a, .date b => some (compare a b)
-  | .time a, .time b => some (compare a b)
+  | .bool a, .bool b => some (compare a b)
+  | .text a, .text b => some (compare a b)
   | _, _ => none
 
 /-- The scalar of a value: its operand value. -/

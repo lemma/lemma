@@ -11,16 +11,18 @@ that nothing supplies and no argument binds. -/
 namespace Lemma.Ir
 
 /-- A source that a rule raises at a place (3.2, 7.3): the subject of the place, a requirement that
-its expression can raise, and for `present`, a `given` without a fallback that nothing supplies and
-no argument binds. -/
-def Fresh (c : Ctx) (π : Place) (s : Source) : Prop :=
+its expression can raise and that fails on the values the rule read, and for `present`, a `given`
+without a fallback that nothing supplies and no argument binds. -/
+def Fresh (c : Ctx) (M : Memo) (π : Place) (rs : List Place) (s : Source) : Prop :=
   s.subject = c.subject π.frame ∧ π.expr.CanRaise s.requirement ∧
+    s.requirement.FailsOn c M π rs ∧
     (s.requirement = .present → ∃ l, π.expr = .given l none ∧
       π.frame.instance.argument l = none ∧ c.req (π.frame.instance.path ++ [.label l]) = none)
 
-theorem Fresh.mk {c : Ctx} {π : Place} {s : Source} (h1 : s.subject = c.subject π.frame)
-    (h2 : π.expr.CanRaise s.requirement) (h3 : s.requirement ≠ .present) : Fresh c π s :=
-  ⟨h1, h2, fun h => (h3 h).elim⟩
+theorem Fresh.mk {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {s : Source}
+    (h1 : s.subject = c.subject π.frame) (h2 : π.expr.CanRaise s.requirement)
+    (hf : s.requirement.FailsOn c M π rs) (h3 : s.requirement ≠ .present) : Fresh c M π rs s :=
+  ⟨h1, h2, hf, fun h => (h3 h).elim⟩
 
 theorem Memo.Reads.at {M : Memo} {rs : List Place} {π : Place} {o : Outcome} {s : Source}
     (h : M π = some o) (hs : s ∈ o.sources) (hπ : π ∈ rs) : M.Reads rs s :=
@@ -29,12 +31,49 @@ theorem Memo.Reads.at {M : Memo} {rs : List Place} {π : Place} {o : Outcome} {s
 theorem scalePositive_ne_present (m u : Nat) (q : ℚ) : Requirement.scalePositive m u q ≠ .present :=
   by simp
 
+theorem SuppliedFails.givenReq {c : Ctx} {M : Memo} {Φ : Frame} {d l : Nat} {Tm T : Ty}
+    {rv : ReqVal} {r : Requirement} (h : SuppliedFails c M Φ d l Tm T rv r) : GivenReq r := by
+  induction h with
+  | wrong _ => exact Or.inr ⟨_, rfl⟩
+  | path _ _ => exact Or.inr ⟨_, rfl⟩
+  | amount _ _ _ _ _ _ _ _ => exact Or.inl ⟨_, _, _, rfl⟩
+  | ratio _ _ => exact Or.inl ⟨_, _, _, rfl⟩
+  | rangeLo _ _ ih => exact ih
+  | rangeHi _ _ ih => exact ih
+  | list _ _ _ ih => exact ih
+
+theorem FoldFails.isPrimitive {δ : Precision} {op : Op} {a : Value} {vs : List Value}
+    {r : Requirement} (h : FoldFails δ op a vs r) : r.IsPrimitive := by
+  induction h with
+  | stop _ => exact Cause.requirement_isPrimitive _ _ _
+  | next _ _ ih => exact ih
+
+/-- A source of `find` is read, or is the source that an exhausted search raises, every condition
+being read false. -/
+theorem Finds.reads_of' {c : Ctx} {op : Expr} {M : Memo} {Φ : Frame} {cond : Expr} {k : Nat}
+    {ts : List Thunk} {rs : List Place} {o : Outcome} {s : Source}
+    (h : Finds c M op Φ cond k ts rs o) (hs : s ∈ o.sources) :
+    M.Reads rs s ∨ (s = ⟨c.subject Φ, .match_ []⟩ ∧ NoneTrue M op Φ cond k ts rs) := by
+  induction h with
+  | nil =>
+    right
+    exact ⟨raise_sources hs, NoneTrue.nil⟩
+  | isTrue hc hf => exact Or.inl (Memo.Reads.cons.mpr (Or.inr (hf.reads_of hs)))
+  | isFalse hc _ ih =>
+    rcases ih hs with h1 | ⟨h1, h2⟩
+    · exact Or.inl (Memo.Reads.cons.mpr (Or.inr h1))
+    · exact Or.inr ⟨h1, NoneTrue.cons hc h2⟩
+  | other hc hn => exact Or.inl ((Memo.Reads.single hc).mpr hs)
+
+theorem Gets.cons_inv {M : Memo} {π : Place} {ps : List Place} {os : List Outcome} {o : Outcome}
+    (h : Gets M (π :: ps) (o :: os)) : M π = some o ∧ Gets M ps os := by
+  cases h with
+  | cons hm hr => exact ⟨hm, hr⟩
+
 /-- A source of the outcome of a rule is read, or is raised by the rule. -/
 theorem Step.sources {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
-    {s : Source} (h : Step c M π rs o) (hs : s ∈ o.sources) : M.Reads rs s ∨ Fresh c π s := by
-  have prim : ∀ {Φ : Frame} {e : Expr}, s.subject = c.subject Φ → s.requirement.IsPrimitive →
-      e.CanRaise s.requirement → M.Reads rs s ∨ Fresh c ⟨Φ, e⟩ s :=
-    fun h1 h2 h3 => Or.inr (Fresh.mk h1 h3 h2.ne_present)
+    {s : Source} (h : Step c M π rs o) (hs : s ∈ o.sources) :
+    M.Reads rs s ∨ Fresh c M π rs s := by
   obtain ⟨Φ, e⟩ := π
   cases h with
   | boolean => simp [Outcome.sources] at hs
@@ -51,32 +90,52 @@ theorem Step.sources {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Ou
   | givenSupplied hb hD hm hq hrs =>
     rcases ReadsSup.sources hrs hs with h1 | ⟨h1, h2⟩
     · exact Or.inl h1
-    · refine Or.inr (Fresh.mk h1 ?_ h2.ne_present)
-      rcases h2 with h2 | h2
-      · exact Or.inl h2
-      · exact Or.inr (Or.inl h2)
+    · have hg := h2.givenReq
+      refine Or.inr (Fresh.mk h1 ?_ ?_ hg.ne_present)
+      · rcases hg with h3 | h3
+        · exact Or.inl h3
+        · exact Or.inr (Or.inl h3)
+      · exact Or.inr ⟨hb, _, _, _, hq, hD, hm, h2⟩
   | givenFallback hb hq hh => exact Or.inl (Memo.Reads.at hh hs (by simp))
   | givenPresent hb hq =>
     right
     have hsd := raise_sources hs
     subst hsd
-    exact ⟨rfl, Or.inr (Or.inr rfl), fun _ => ⟨_, rfl, hb, hq⟩⟩
+    exact ⟨rfl, Or.inr (Or.inr rfl), Or.inl ⟨rfl, rfl, hb, hq⟩, fun _ => ⟨_, rfl, hb, hq⟩⟩
   | unit hg hsz ho =>
-    rcases strict_sub (P := s.subject = c.subject Φ ∧ s.requirement.IsPrimitive) ho hs
-      (fun vs o' h1 h2 => unitOut_sources h1 h2) with ⟨x, hx, hxs⟩ | ⟨h1, h2⟩
+    rename_i fs os osS
+    rcases strict_sub' (P := fun vs => ∃ qs e, (vs.drop fs.length).mapM numOf = some qs ∧
+        qs.length = fs.length ∧ (∀ q ∈ qs, 0 < q) ∧
+        unitProduct 1 (qs.zip (fs.map fun f => f.2.2.2)) = .error e ∧
+        s = ⟨c.subject Φ, e.2.requirement e.1 (vs.drop fs.length)⟩) ho hs
+      (fun vs o' h1 h2 => by
+        obtain ⟨qs, e, hq, hl, hp, he, hse⟩ := unitOut_fails h1 h2
+        simp only [List.length_map] at hl
+        exact ⟨qs, e, hq, hl, hp, he, hse⟩) with ⟨x, hx, hxs⟩ | ⟨vs, hv, qs, e, hq, hl, hp, he, hse⟩
     · rcases List.mem_append.mp hx with hx | hx
       · exact Or.inl ((hg.reads_of ⟨x, hx, hxs⟩).mono fun y hy => List.mem_append_left _ hy)
       · exact Or.inl ((hsz.reads_of ⟨x, hx, hxs⟩).mono fun y hy => List.mem_append_right _ hy)
-    · exact prim h1 h2 h2
+    · refine Or.inr (Fresh.mk (by rw [hse]) ?_ ?_ (by rw [hse]; exact (Cause.requirement_isPrimitive _ _ _).ne_present))
+      · rw [hse]; exact Cause.requirement_isPrimitive _ _ _
+      · rw [hse]
+        exact ⟨os, osS, vs, qs, e, hg, hsz, rfl, hv, hq, hl, hp, he, rfl⟩
   | @sizeOf _ m u _ e' oe _ hΦ hD he hh ho =>
-    rcases sizeOut_sources_cases ho hs with h1 | ⟨h1, q, h2⟩
+    rcases sizeOut_fails ho hs with h1 | ⟨v, q, hoe, hq, hle, hse⟩
     · exact Or.inl (Memo.Reads.at hh h1 (by simp))
-    · exact Or.inr (Fresh.mk h1 ⟨m, u, q, h2⟩ (h2 ▸ scalePositive_ne_present m u q))
+    · rw [hse]
+      refine Or.inr (Fresh.mk rfl ⟨m, u, q, rfl⟩ ?_ (scalePositive_ne_present m u q))
+      subst hoe
+      exact ⟨e', v, q, rfl, hh, hq, hle, rfl⟩
   | prim hg ho =>
-    rcases strict_sub (P := s.subject = c.subject Φ ∧ s.requirement.IsPrimitive) ho hs
-      (fun vs o' h1 h2 => primOut_sources h1 h2) with h1 | ⟨h1, h2⟩
+    rename_i op es os
+    rcases strict_sub' (P := fun vs => ∃ cause, op.apply c.δ vs = some (.error cause) ∧
+        s = ⟨c.subject Φ, cause.requirement op vs⟩) ho hs
+      (fun vs o' h1 h2 => primOut_fails h1 h2) with h1 | ⟨vs, hv, cause, hap, hse⟩
     · exact Or.inl (hg.reads_of h1)
-    · exact prim h1 h2 h2
+    · rw [hse]
+      refine Or.inr (Fresh.mk rfl (Cause.requirement_isPrimitive _ _ _) ?_
+        (Cause.requirement_isPrimitive _ _ _).ne_present)
+      exact ⟨vs, cause, rfl, hv ▸ hg, hap, rfl⟩
   | range hg ho =>
     rcases strict_sub (P := False) ho hs (fun vs o' h1 h2 => rangeOut_sources h1 h2) with h1 | h1
     · exact Or.inl (hg.reads_of h1)
@@ -96,14 +155,15 @@ theorem Step.sources {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Ou
   | and hg ho => exact Or.inl (hg.reads_of (junction_sub ho hs))
   | or hg ho => exact Or.inl (hg.reads_of (junction_sub ho hs))
   | choose hc => exact Or.inl (hc.reads_of hs)
-  | @violate _ g _ _ _ _ hg ho =>
-    rcases strict_sub (P := ∃ vs, s = ⟨c.subject Φ, .stated g vs⟩) ho hs
+  | @violate _ g es _ os _ hg ho =>
+    rcases strict_sub' (P := fun vs => s = ⟨c.subject Φ, .stated g vs⟩) ho hs
       (fun vs o'' h1 h2 => by
         simp only [Option.some.injEq] at h1
         subst h1
-        exact ⟨vs, raise_sources h2⟩) with h1 | ⟨vs, h1⟩
+        exact raise_sources h2) with h1 | ⟨vs, hv, hse⟩
     · exact Or.inl (hg.reads_of h1)
-    · exact Or.inr (Fresh.mk (by rw [h1]) ⟨vs, by rw [h1]⟩ (by rw [h1]; simp))
+    · rw [hse]
+      exact Or.inr (Fresh.mk rfl ⟨vs, rfl⟩ ⟨vs, rfl, hv ▸ hg, rfl⟩ (by simp))
   | append hg ho =>
     rcases strict_sub (P := False) ho hs (fun vs o' h1 h2 => appendOut_sources h1 h2) with h1 | h1
     · exact Or.inl (hg.reads_of h1)
@@ -127,10 +187,10 @@ theorem Step.sources {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Ou
     · exact h1.elim
   | sortNone hl hn => exact Or.inl (Memo.Reads.at hl hs (by simp))
   | find hl hfd =>
-    rcases hfd.reads_of hs with h1 | h1
+    rcases hfd.reads_of' hs with h1 | ⟨h1, h2⟩
     · exact Or.inl (h1.mono fun y hy => List.mem_cons_of_mem _ hy)
     · subst h1
-      exact Or.inr (Fresh.mk rfl ⟨[], rfl⟩ (by simp))
+      exact Or.inr (Fresh.mk rfl ⟨[], rfl⟩ ⟨_, _, rfl, hl, h2, rfl⟩ (by simp))
   | findNone hl hn => exact Or.inl (Memo.Reads.at hl hs (by simp))
   | any hl hg ho =>
     exact Or.inl ((hg.reads_of (junction_sub ho hs)).mono fun y hy => List.mem_cons_of_mem _ hy)
@@ -139,59 +199,88 @@ theorem Step.sources {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Ou
     exact Or.inl ((hg.reads_of (junction_sub ho hs)).mono fun y hy => List.mem_cons_of_mem _ hy)
   | allNone hl hn => exact Or.inl (Memo.Reads.at hl hs (by simp))
   | sum hl hg ho =>
-    rcases strict_sub (P := s.subject = c.subject Φ ∧ s.requirement.IsPrimitive) ho hs
-      (fun vs o' h1 h2 => sumOut_sources h1 h2) with h1 | ⟨h1, h2⟩
+    rename_i l body ty ts os
+    rcases strict_sub' (P := fun vs => ∃ z r, zeroOf ty = some z ∧ FoldFails c.δ .add z vs r ∧
+        s = ⟨c.subject Φ, r⟩) ho hs
+      (fun vs o' h1 h2 => sumOut_fails h1 h2) with h1 | ⟨vs, hv, z, r, hz, hff, hse⟩
     · exact Or.inl ((hg.reads_of h1).mono fun y hy => List.mem_cons_of_mem _ hy)
-    · exact prim h1 h2 h2
+    · rw [hse]
+      exact Or.inr (Fresh.mk rfl hff.isPrimitive ⟨ts, vs, z, rfl, hl, hv ▸ hg, hz, hff⟩
+        hff.isPrimitive.ne_present)
   | sumNone hl hn => exact Or.inl (Memo.Reads.at hl hs (by simp))
   | product hl hg ho =>
-    rcases strict_sub (P := s.subject = c.subject Φ ∧
-        (s.requirement.IsPrimitive ∨ s.requirement = .listNotEmpty)) ho hs
-      (fun vs o' h1 h2 => productOut_sources h1 h2) with h1 | ⟨h1, h2⟩
+    rename_i l body ts os
+    rcases strict_sub' (P := fun vs => (vs = [] ∧ s = ⟨c.subject Φ, .listNotEmpty⟩) ∨
+        ∃ v vs' r, vs = v :: vs' ∧ FoldFails c.δ .mul v vs' r ∧ s = ⟨c.subject Φ, r⟩) ho hs
+      (fun vs o' h1 h2 => productOut_fails h1 h2) with h1 | ⟨vs, hv, ⟨hnil, hse⟩ | ⟨v, vs', r, hvs, hff, hse⟩⟩
     · exact Or.inl ((hg.reads_of h1).mono fun y hy => List.mem_cons_of_mem _ hy)
-    · refine Or.inr (Fresh.mk h1 h2 ?_)
-      rcases h2 with h2 | h2
-      · exact h2.ne_present
-      · rw [h2]; simp
+    · rw [hse]
+      exact Or.inr (Fresh.mk rfl (Or.inr rfl) ⟨ts, vs, rfl, hl, hv ▸ hg, Or.inl ⟨hnil, rfl⟩⟩
+        (by simp))
+    · rw [hse]
+      exact Or.inr (Fresh.mk rfl (Or.inl hff.isPrimitive)
+        ⟨ts, vs, rfl, hl, hv ▸ hg, Or.inr ⟨v, vs', hvs, hff⟩⟩ hff.isPrimitive.ne_present)
   | productNone hl hn => exact Or.inl (Memo.Reads.at hl hs (by simp))
   | top hg ho =>
-    rcases strict_sub (P := s.subject = c.subject Φ ∧ ∃ n, s.requirement = .countWhole n) ho hs
-      (fun vs o' h1 h2 => topOut_sources h1 h2) with h1 | ⟨h1, n, h2⟩
+    rename_i l n os
+    rcases strict_sub' (P := fun vs => ∃ ts q, vs = [.list ts, .num q] ∧ ¬ (∃ k : ℕ, (k : ℚ) = q) ∧
+        s = ⟨c.subject Φ, .countWhole (.num q)⟩) ho hs
+      (fun vs o' h1 h2 => topOut_fails h1 h2) with h1 | ⟨vs, hv, ts, q, hvs, hq, hse⟩
     · exact Or.inl (hg.reads_of h1)
-    · exact Or.inr (Fresh.mk h1 ⟨n, h2⟩ (by rw [h2]; simp))
+    · subst hvs
+      rw [hse]
+      simp only [List.map_cons, List.map_nil] at hv
+      subst hv
+      obtain ⟨h1, h2⟩ := hg.cons_inv
+      obtain ⟨h3, _⟩ := h2.cons_inv
+      exact Or.inr (Fresh.mk rfl ⟨_, rfl⟩ ⟨ts, q, rfl, h1, h3, hq, rfl⟩ (by simp))
   | first hl hfd => exact Or.inl (Memo.Reads.cons.mpr (Or.inr (hfd.reads_of hs)))
   | firstEmpty hl =>
     rw [raise_sources hs]
-    exact Or.inr (Fresh.mk rfl rfl (by simp))
+    exact Or.inr (Fresh.mk rfl rfl ⟨rfl, hl, rfl⟩ (by simp))
   | firstNone hl hn => exact Or.inl (Memo.Reads.at hl hs (by simp))
   | last hl ht hfd => exact Or.inl (Memo.Reads.cons.mpr (Or.inr (hfd.reads_of hs)))
   | lastEmpty hl =>
     rw [raise_sources hs]
-    exact Or.inr (Fresh.mk rfl rfl (by simp))
+    exact Or.inr (Fresh.mk rfl rfl ⟨rfl, hl, rfl⟩ (by simp))
   | lastNone hl hn => exact Or.inl (Memo.Reads.at hl hs (by simp))
   | unique hl hk ho =>
-    rcases strict_sub (P := s.subject = c.subject Φ ∧ ((∃ v, s.requirement = .keyContainsValue v) ∨
-        (false = true ∧ ∃ k k', s.requirement = .keysDistinct k k'))) ho hs
-      (fun vs o' h1 h2 => keyedOut_sources h1 h2) with h1 | ⟨h1, h2⟩
+    rename_i l ts rs' os
+    rcases strict_sub' (P := fun vs => s.subject = c.subject Φ ∧ KeyedFails c false vs s.requirement) ho hs
+      (fun vs o' h1 h2 => keyedOut_fails h1 h2) with h1 | ⟨vs, hv, hsub, hkf⟩
     · exact Or.inl ((hk.reads_of h1).mono fun y hy => List.mem_cons_of_mem _ hy)
-    · rcases h2 with ⟨v, h2⟩ | ⟨hf, _⟩
-      · exact Or.inr (Fresh.mk h1 ⟨v, h2⟩ (by rw [h2]; simp))
-      · exact absurd hf (by simp)
+    · refine Or.inr (Fresh.mk hsub ?_ ⟨ts, rs', vs, rfl, hl, hv ▸ hk, hkf⟩ ?_)
+      · obtain ⟨rows, _, ⟨v, hv', _⟩ | ⟨hf, _⟩⟩ := hkf
+        · exact ⟨v, hv'⟩
+        · exact absurd hf (by simp)
+      · obtain ⟨rows, _, ⟨v, hv', _⟩ | ⟨hf, _⟩⟩ := hkf
+        · rw [hv']; simp
+        · exact absurd hf (by simp)
   | uniqueNone hl hn => exact Or.inl (Memo.Reads.at hl hs (by simp))
   | index hl hk ho =>
-    rcases strict_sub (P := s.subject = c.subject Φ ∧ ((∃ v, s.requirement = .keyContainsValue v) ∨
-        (true = true ∧ ∃ k k', s.requirement = .keysDistinct k k'))) ho hs
-      (fun vs o' h1 h2 => keyedOut_sources h1 h2) with h1 | ⟨h1, h2⟩
+    rename_i l ts rs' os
+    rcases strict_sub' (P := fun vs => s.subject = c.subject Φ ∧ KeyedFails c true vs s.requirement) ho hs
+      (fun vs o' h1 h2 => keyedOut_fails h1 h2) with h1 | ⟨vs, hv, hsub, hkf⟩
     · exact Or.inl ((hk.reads_of h1).mono fun y hy => List.mem_cons_of_mem _ hy)
-    · rcases h2 with ⟨v, h2⟩ | ⟨_, k, k', h2⟩
-      · exact Or.inr (Fresh.mk h1 (Or.inl ⟨v, h2⟩) (by rw [h2]; simp))
-      · exact Or.inr (Fresh.mk h1 (Or.inr ⟨k, k', h2⟩) (by rw [h2]; simp))
+    · refine Or.inr (Fresh.mk hsub ?_ ⟨ts, rs', vs, rfl, hl, hv ▸ hk, hkf⟩ ?_)
+      · obtain ⟨rows, _, ⟨v, hv', _⟩ | ⟨_, k, k', hv', _⟩⟩ := hkf
+        · exact Or.inl ⟨v, hv'⟩
+        · exact Or.inr ⟨k, k', hv'⟩
+      · obtain ⟨rows, _, ⟨v, hv', _⟩ | ⟨_, k, k', hv', _⟩⟩ := hkf
+        · rw [hv']; simp
+        · rw [hv']; simp
   | indexNone hl hn => exact Or.inl (Memo.Reads.at hl hs (by simp))
   | lookup hg ho =>
-    rcases strict_sub (P := s.subject = c.subject Φ ∧ ∃ vs, s.requirement = .match_ vs) ho hs
-      (fun vs o' h1 h2 => lookupOut_sources h1 h2) with h1 | ⟨h1, vs, h2⟩
+    rename_i t ks os
+    rcases strict_sub' (P := fun vs => ∃ rows vs' sc, vs = .keyed rows :: vs' ∧
+        vs'.mapM scOf = some sc ∧
+        ¬ (∃ r0 key, (r0, key) ∈ rows ∧ List.Forall₂ partMatches key sc) ∧
+        s = ⟨c.subject Φ, .match_ vs'⟩) ho hs
+      (fun vs o' h1 h2 => lookupOut_fails h1 h2) with h1 | ⟨vs, hv, rows, vs', sc, hvs, hsc, hn, hse⟩
     · exact Or.inl (hg.reads_of h1)
-    · exact Or.inr (Fresh.mk h1 ⟨vs, h2⟩ (by rw [h2]; simp))
+    · subst hvs
+      rw [hse]
+      exact Or.inr (Fresh.mk rfl ⟨vs', rfl⟩ ⟨rows, vs', sc, rfl, by rw [hv] at hg; exact hg, hsc, hn, rfl⟩ (by simp))
 
 /-! ## The places a rule reads have an outcome
 
@@ -297,9 +386,9 @@ theorem InstancesAt.defd {c : Ctx} {M : Memo} {ks : List Key} {js : List Instanc
 
 mutual
 
-theorem ReadsSup.defd {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat} {T : Ty}
+theorem ReadsSup.defd {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty} {T : Ty}
     {rv : ReqVal} {rs : List Place} {o : Outcome}
-    (h : ReadsSup c M Φ i l T rv rs o) : M.Defd rs := by
+    (h : ReadsSup c M Φ i l Tm T rv rs o) : M.Defd rs := by
   cases h with
   | wrong hn => exact Memo.Defd.nil
   | bool => exact Memo.Defd.nil
@@ -312,9 +401,9 @@ theorem ReadsSup.defd {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat}
   | rowsInst hS => exact Memo.Defd.nil
   | rowsRow => exact Memo.Defd.nil
 
-theorem ReadsItems.defd {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat} {e : Elem}
+theorem ReadsItems.defd {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty} {e : Elem}
     {xs : List ReqVal} {rs : List Place} {os : List Outcome}
-    (h : ReadsItems c M Φ i l e xs rs os) : M.Defd rs := by
+    (h : ReadsItems c M Φ i l Tm e xs rs os) : M.Defd rs := by
   cases h with
   | nil => exact Memo.Defd.nil
   | cons hx hrest => exact (ReadsSup.defd hx).append (ReadsItems.defd hrest)

@@ -11,48 +11,6 @@ namespace Lemma.Ir
 
 open Classical
 
-/-! ## The roots of a definition
-
-The expressions that a definition has: the expression of each member, and the size of each unit of
-each table. The evidence of each is a tree of its own. -/
-
-/-- A root expression of a definition with its evidence, and the member it is the expression of
-(none for the size of a unit). -/
-def Definition.rootsOf (A : Annotations) (d : Nat) (D : Definition) :
-    List (Option Nat × Expr × Ann) :=
-  D.members.map (fun m => (some m.label, m.expr, A.member d m.label)) ++
-    D.tables.flatMap fun t => t.rows.map fun r => (none, r.size, A.size d t.measure r.name)
-
-/-- A root expression of a definition with its evidence. -/
-def Definition.roots (A : Annotations) (d : Nat) (D : Definition) : List (Expr × Ann) :=
-  (D.rootsOf A d).map fun r => r.2
-
-/-- Every occurrence in a definition with the number of frames `F` of its scope. -/
-noncomputable def Definition.occs (A : Annotations) (d : Nat) (D : Definition) (F : Nat) :
-    List (Expr × Nat × Bool × Ann) :=
-  (D.roots A d).flatMap fun r => Expr.occ F r.2 r.1
-
-/-- The names of the applications in a definition, one for each occurrence. -/
-noncomputable def Definition.names (A : Annotations) (d : Nat) (D : Definition) : List Nat :=
-  (D.occs A d 0).filterMap fun o =>
-    match o.1 with
-    | .apply _ n _ => some n
-    | _ => none
-
-/-- An application that binds every member with a `given` of its definition (6.1). -/
-def Program.Closed (P : Program) (f : Nat) (args : List (Nat × Expr)) : Prop :=
-  ∀ D, P.definitions[f]? = some D → ∀ m ∈ D.members, m.expr.IsGiven → m.label ∈ args.map Prod.fst
-
-/-- The applications in the expressions of a program: the definition they occur in, the definition
-applied, the arguments, whether the occurrence is in the body of a list operator, and its evidence. -/
-noncomputable def Program.applications (P : Program) (A : Annotations) :
-    List (Nat × Nat × List (Nat × Expr) × Bool × Ann) :=
-  (P.definitions.zipIdx).flatMap fun p =>
-    (p.1.occs A p.2 0).filterMap fun o =>
-      match o.1 with
-      | .apply f _ args => some (p.2, f, args, o.2.2.1, o.2.2.2)
-      | _ => none
-
 /-! ## Scope (6.1, 5.1)
 
 Every name is a member, a binder, a unit and so on: the typing (6.3) holds only where it resolves.
@@ -95,15 +53,21 @@ def Program.Linked (P : Program) (m : Nat) : Prop :=
     Relation.ReflTransGen (fun a b => a ∈ P.holders m ∧ b ∈ P.holders m ∧ P.Shares m a b) d e) ∧
   ((P.holders m).Nonempty → ∃ (d : Nat) (D : Definition) (u : Nat) (q : ℚ), P.definitions[d]? = some D ∧ D.constSize m u = some q)
 
-/-- A member with a `given` is a list of instances of a definition: a request gives its rows (7.2). -/
-def Program.RequestRows (P : Program) (d : Nat) : Prop :=
-  ∃ (d' : Nat) (D : Definition) (m : MemberDecl), P.definitions[d']? = some D ∧ m ∈ D.members ∧ m.expr.IsGiven ∧
-    (m.ty = .list (.inst {d}) ∨ m.ty = .list (.row d))
+/-- The member `l` of an instance of the definition `d'` is open to the request (5.3): the instance is
+the root, or is made by an application that does not bind `l`. -/
+def Program.OpenTo (P : Program) (A : Annotations) (d' l : Nat) : Prop :=
+  d' = P.root ∨ ∃ a ∈ P.applications A, a.2.1 = d' ∧ l ∉ a.2.2.1.map Prod.fst
+
+/-- A member with a `given` that is open to the request is a list of instances of a definition: a
+request gives its rows (7.2). -/
+def Program.RequestRows (P : Program) (A : Annotations) (d : Nat) : Prop :=
+  ∃ (d' : Nat) (D : Definition) (m : MemberDecl), P.definitions[d']? = some D ∧ m ∈ D.members ∧
+    m.expr.IsGiven ∧ P.OpenTo A d' m.label ∧ (m.ty = .list (.inst {d}) ∨ m.ty = .list (.row d))
 
 /-- A request makes an instance of a definition (7.2): it is the root, or a member open to the
 request is a list of its instances. -/
-def Program.RequestMakes (P : Program) (d : Nat) : Prop :=
-  d = P.root ∨ P.RequestRows d
+def Program.RequestMakes (P : Program) (A : Annotations) (d : Nat) : Prop :=
+  d = P.root ∨ P.RequestRows A d
 
 /-- A member of the definition `d` is well formed (6.4 1, 5, 6, 7). -/
 def Program.MemberOk (P : Program) (A : Annotations) (d : Nat) (m : MemberDecl) : Prop :=
@@ -117,7 +81,7 @@ def Program.MemberOk (P : Program) (A : Annotations) (d : Nat) (m : MemberDecl) 
   -- 6. an instance with no fallback is bound by every application, and no request makes one
   (m.expr = .given m.label none → m.ty.instDefs.isSome →
     (∀ a ∈ P.applications A, a.2.1 = d → m.label ∈ a.2.2.1.map Prod.fst) ∧
-    ¬ P.RequestMakes d) ∧
+    ¬ P.RequestMakes A d) ∧
   -- 7. the member it is about is a member of the definition, and a `given` is about itself (5.1)
   (∃ D, P.definitions[d]? = some D ∧ (D.member m.about).isSome) ∧ (m.expr.IsGiven → m.about = m.label)
 
@@ -184,17 +148,11 @@ noncomputable def Program.frames (P : Program) (A : Annotations) (N : Nat) : Nat
           match o.1 with
           | .apply f _ _ => f = d
           | _ => false).map (·.2.1)).flatten.sum).sum +
-    (if P.RequestRows d then N else 0)
+    (if P.RequestRows A d then N else 0)
 
 /-- The number of frames of a definition, with enough fuel. -/
 noncomputable def Program.framesOf (P : Program) (A : Annotations) (N d : Nat) : Nat :=
   P.frames A N (P.definitions.length + 1) d
-
-/-- The totals of the lists that bind a member of a definition (6.3): the totals of the arguments of
-the applications of the definition that bind it. -/
-noncomputable def Program.argTotal (P : Program) (A : Annotations) (d l : Nat) : Nat :=
-  (((P.applications A).filter fun a => a.2.1 = d).map fun a =>
-    (((a.2.2.1.zip a.2.2.2.2.parts).filter fun p => p.1.1 = l).map (·.2.total)).sum).sum
 
 /-- The total of a member with a `given` of a list type holds the totals of its fallback, of the
 arguments that bind it, and `N` when a request can supply it (6.3). -/

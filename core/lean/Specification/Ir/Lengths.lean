@@ -8,6 +8,8 @@ can exceed. -/
 
 namespace Lemma.Ir
 
+open Classical
+
 /-- A type of a list or a keyed table. -/
 def Ty.IsSeq : Ty → Prop
   | .list _ => True
@@ -21,10 +23,59 @@ def Ty.Suppliable : Ty → Prop
   | .list e => e.NoInstance ∨ (∃ d, e = .inst {d}) ∨ ∃ d, e = .row d
   | .keyed .. => False
 
+/-! ## The roots of a definition
+
+The expressions that a definition has: the expression of each member, and the size of each unit of
+each table. The evidence of each is a tree of its own. -/
+
+/-- A root expression of a definition with its evidence, and the member it is the expression of
+(none for the size of a unit). -/
+def Definition.rootsOf (A : Annotations) (d : Nat) (D : Definition) :
+    List (Option Nat × Expr × Ann) :=
+  D.members.map (fun m => (some m.label, m.expr, A.member d m.label)) ++
+    D.tables.flatMap fun t => t.rows.map fun r => (none, r.size, A.size d t.measure r.name)
+
+/-- A root expression of a definition with its evidence. -/
+def Definition.roots (A : Annotations) (d : Nat) (D : Definition) : List (Expr × Ann) :=
+  (D.rootsOf A d).map fun r => r.2
+
+/-- Every occurrence in a definition with the number of frames `F` of its scope. -/
+noncomputable def Definition.occs (A : Annotations) (d : Nat) (D : Definition) (F : Nat) :
+    List (Expr × Nat × Bool × Ann) :=
+  (D.roots A d).flatMap fun r => Expr.occ F r.2 r.1
+
+/-- The names of the applications in a definition, one for each occurrence. -/
+noncomputable def Definition.names (A : Annotations) (d : Nat) (D : Definition) : List Nat :=
+  (D.occs A d 0).filterMap fun o =>
+    match o.1 with
+    | .apply _ n _ => some n
+    | _ => none
+
+/-- An application that binds every member with a `given` of its definition (6.1). -/
+def Program.Closed (P : Program) (f : Nat) (args : List (Nat × Expr)) : Prop :=
+  ∀ D, P.definitions[f]? = some D → ∀ m ∈ D.members, m.expr.IsGiven → m.label ∈ args.map Prod.fst
+
+/-- The applications in the expressions of a program: the definition they occur in, the definition
+applied, the arguments, whether the occurrence is in the body of a list operator, and its evidence. -/
+noncomputable def Program.applications (P : Program) (A : Annotations) :
+    List (Nat × Nat × List (Nat × Expr) × Bool × Ann) :=
+  (P.definitions.zipIdx).flatMap fun p =>
+    (p.1.occs A p.2 0).filterMap fun o =>
+      match o.1 with
+      | .apply f _ args => some (p.2, f, args, o.2.2.1, o.2.2.2)
+      | _ => none
+
+/-- The totals of the lists that bind a member of a definition (6.3): the totals of the arguments of
+the applications of the definition that bind it. -/
+noncomputable def Program.argTotal (P : Program) (A : Annotations) (d l : Nat) : Nat :=
+  (((P.applications A).filter fun a => a.2.1 = d).map fun a =>
+    (((a.2.2.1.zip a.2.2.2.2.parts).filter fun p => p.1.1 = l).map (·.2.total)).sum).sum
+
 /-- The totals that an expression must have, by what it is (6.3): at least the frames of its scope
 times its length, or at least what its form gives. `F` is the number of frames of its scope, `b`
-whether a list operator's body holds it. -/
-def Expr.TotalLocal (A : Annotations) (d F : Nat) (b : Bool) (a : Ann) : Expr → Prop
+whether a list operator's body holds it. The total of a `given` of a list type that its form gives is
+that of its fallback, of the arguments that bind it and `N` when a request can supply it. -/
+def Expr.TotalLocal (P : Program) (A : Annotations) (N d F : Nat) (b : Bool) (a : Ann) : Expr → Prop
   | e => F * a.length ≤ a.total ∨
     match e with
     | .append _ _ => ∀ x y, a.parts = [x, y] → x.total + y.total ≤ a.total
@@ -36,6 +87,10 @@ def Expr.TotalLocal (A : Annotations) (d F : Nat) (b : Bool) (a : Ann) : Expr �
     | .choose .. =>
       ((a.parts.zipIdx.filter fun p => p.2 % 2 = 0).map (·.1.total)).sum ≤ a.total
     | .member l => b = false ∧ (A.member d l).total ≤ a.total
+    | .given l fb =>
+      ∃ T, P.memberTy d l = some T ∧ T.IsSeq ∧
+        P.argTotal A d l + ((fb.toList.zip a.parts).map (·.2.total)).sum +
+          (if T.Suppliable then N else 0) ≤ a.total
     | _ => False
 
 /-- The lengths by what the expression is. -/
@@ -68,7 +123,7 @@ stand for a list or a table. `F` is the number of frames of its scope, `b` wheth
 operator's body holds it. -/
 def Expr.LongLocal (P : Program) (A : Annotations) (N d F : Nat) (b : Bool)
     (bl : List Nat) (a : Ann) (e : Expr) : Prop :=
-  e.TotalLocal A d F b a ∧ e.LongSelf P A N d bl a
+  e.TotalLocal P A N d F b a ∧ e.LongSelf P A N d bl a
 
 /-- The context of the binders for a part of an expression: a list operator's body has a binder
 that stands for an element, which is no list. -/

@@ -151,65 +151,65 @@ the violation `shape`; a number or a text is itself; an amount is its number tim
 names; a range reads both ends and orders them; a list reads all its elements; a row count is the
 rows. -/
 inductive ReadsSup (c : Ctx) (M : Memo) :
-    Frame → Instance → Nat → Ty → ReqVal → List Place → Outcome → Prop where
-  | wrong {Φ : Frame} {i : Instance} {l : Nat} {T : Ty} {rv : ReqVal}
-      (h : ¬ Shape c i.definition l T rv) : ReadsSup c M Φ i l T rv [] (c.raise Φ (.shape T))
-  | bool {Φ : Frame} {i : Instance} {l : Nat} {b : Bool} :
-      ReadsSup c M Φ i l (.elem .boolean) (.bool b) [] (.val (.bool b))
-  | num {Φ : Frame} {i : Instance} {l : Nat} {q : ℚ} (h : Fits q) :
-      ReadsSup c M Φ i l (.elem .number) (.num q) [] (.val (.num q))
-  | text {Φ : Frame} {i : Instance} {l : Nat} {s : List Nat}
+    Frame → Instance → Nat → Ty → Ty → ReqVal → List Place → Outcome → Prop where
+  | wrong {Φ : Frame} {i : Instance} {l : Nat} {Tm T : Ty} {rv : ReqVal}
+      (h : ¬ Shape c i.definition l T rv) : ReadsSup c M Φ i l Tm T rv [] (c.raise Φ (.shape Tm))
+  | bool {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty} {b : Bool} :
+      ReadsSup c M Φ i l Tm (.elem .boolean) (.bool b) [] (.val (.bool b))
+  | num {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty} {q : ℚ} (h : Fits q) :
+      ReadsSup c M Φ i l Tm (.elem .number) (.num q) [] (.val (.num q))
+  | text {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty} {s : List Nat}
       (h : Shape c i.definition l (.elem .text) (.text s)) :
-      ReadsSup c M Φ i l (.elem .text) (.text s) [] (.val (.text s))
+      ReadsSup c M Φ i l Tm (.elem .text) (.text s) [] (.val (.text s))
   /-- An amount: what each path it names gives (7.2), the instance or a violation; then the size of
   each unit in the instances that are one, also when another path is a violation (7.4, 7.11); the
   outcome of all of them is a strict one. -/
-  | amount {Φ : Frame} {i : Instance} {l : Nat} {M' : Meas} {n : ℚ}
+  | amount {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty} {M' : Meas} {n : ℚ}
       {fs : List (Key × Nat × Nat × Int)} {os osS : List Outcome} {rj : List Place} {o : Outcome}
       (hs : Shape c i.definition l (.elem (.measure M')) (.amount n fs))
-      (hj : PathsReadW c M (c.raise Φ (.shape (.elem (.measure M')))) (fs.map (·.1)) os rj)
+      (hj : PathsReadW c M (c.raise Φ (.shape Tm)) (fs.map (·.1)) os rj)
       (h : Gets M (sizePlaces (fs.map fun f => (f.2.1, f.2.2.1)) os) osS)
       (ho : strict (os ++ osS) (fun vs => suppliedOut c Φ (fs.map fun f => (f.2.1, f.2.2.1)) n
         (fs.map fun f => f.2.2.2) (c.prog.factorsDim fs) (vs.drop fs.length)) = some o) :
-      ReadsSup c M Φ i l (.elem (.measure M')) (.amount n fs)
+      ReadsSup c M Φ i l Tm (.elem (.measure M')) (.amount n fs)
         (rj ++ sizePlaces (fs.map fun f => (f.2.1, f.2.2.1)) os) o
-  | ratio {Φ : Frame} {i : Instance} {l : Nat} {n : ℚ} {u : RatioUnit} {o : Outcome}
+  | ratio {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty} {n : ℚ} {u : RatioUnit} {o : Outcome}
       (hs : Shape c i.definition l (.elem (.measure .ratio)) (.ratio n u))
       (ho : (primOut c Φ .mul [.num n, .num u.size]).map (fun r => match r with
           | .val (.num q) => .val (.amt q .ratio) | other => other) = some o) :
-      ReadsSup c M Φ i l (.elem (.measure .ratio)) (.ratio n u) [] o
-  | range {Φ : Frame} {i : Instance} {l : Nat} {r : RangeOf} {a b : ReqVal}
+      ReadsSup c M Φ i l Tm (.elem (.measure .ratio)) (.ratio n u) [] o
+  | range {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty} {r : RangeOf} {a b : ReqVal}
       {ra rb : List Place} {oa ob o : Outcome}
       (hs : Shape c i.definition l (.elem (.range r)) (.range a b))
-      (ha : ReadsSup c M Φ i l (.elem r.elem) a ra oa)
-      (hb : ReadsSup c M Φ i l (.elem r.elem) b rb ob)
+      (ha : ReadsSup c M Φ i l Tm (.elem r.elem) a ra oa)
+      (hb : ReadsSup c M Φ i l Tm (.elem r.elem) b rb ob)
       (ho : strict [oa, ob] rangeOut = some o) :
-      ReadsSup c M Φ i l (.elem (.range r)) (.range a b) (ra ++ rb) o
-  | list {Φ : Frame} {i : Instance} {l : Nat} {e : Elem} {items : List ReqVal} {rs : List Place}
+      ReadsSup c M Φ i l Tm (.elem (.range r)) (.range a b) (ra ++ rb) o
+  | list {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty} {e : Elem} {items : List ReqVal} {rs : List Place}
       {os : List Outcome} {o : Outcome}
       (hs : Shape c i.definition l (.list e) (.list items))
-      (h : ReadsItems c M Φ i l e items rs os)
+      (h : ReadsItems c M Φ i l Tm e items rs os)
       (ho : strict os (fun vs => some (.val (.list (vs.map Thunk.ready)))) = some o) :
-      ReadsSup c M Φ i l (.list e) (.list items) rs o
-  | rowsInst {Φ : Frame} {i : Instance} {l : Nat} {S : Finset Nat} {dd n : Nat}
+      ReadsSup c M Φ i l Tm (.list e) (.list items) rs o
+  | rowsInst {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty} {S : Finset Nat} {dd n : Nat}
       (hS : S = {dd}) :
-      ReadsSup c M Φ i l (.list (.inst S)) (.rows n) []
+      ReadsSup c M Φ i l Tm (.list (.inst S)) (.rows n) []
         (.val (.list ((List.range n).map fun j =>
           Thunk.ready (.inst (.mk dd (i.path ++ [.label l, .position (j + 1)]) [])))))
-  | rowsRow {Φ : Frame} {i : Instance} {l : Nat} {dd n : Nat} :
-      ReadsSup c M Φ i l (.list (.row dd)) (.rows n) []
+  | rowsRow {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty} {dd n : Nat} :
+      ReadsSup c M Φ i l Tm (.list (.row dd)) (.rows n) []
         (.val (.list ((List.range n).map fun j =>
           Thunk.ready (.inst (.mk dd (i.path ++ [.label l, .position (j + 1)]) [])))))
 
 /-- The items of a supplied list, all read in order. -/
 inductive ReadsItems (c : Ctx) (M : Memo) :
-    Frame → Instance → Nat → Elem → List ReqVal → List Place → List Outcome → Prop where
-  | nil {Φ : Frame} {i : Instance} {l : Nat} {e : Elem} : ReadsItems c M Φ i l e [] [] []
-  | cons {Φ : Frame} {i : Instance} {l : Nat} {e : Elem} {x : ReqVal} {rest : List ReqVal}
+    Frame → Instance → Nat → Ty → Elem → List ReqVal → List Place → List Outcome → Prop where
+  | nil {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty} {e : Elem} : ReadsItems c M Φ i l Tm e [] [] []
+  | cons {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty} {e : Elem} {x : ReqVal} {rest : List ReqVal}
       {rs rr : List Place} {o : Outcome} {os : List Outcome}
-      (h : ReadsSup c M Φ i l (.elem e) x rs o)
-      (hr : ReadsItems c M Φ i l e rest rr os) :
-      ReadsItems c M Φ i l e (x :: rest) (rs ++ rr) (o :: os)
+      (h : ReadsSup c M Φ i l Tm (.elem e) x rs o)
+      (hr : ReadsItems c M Φ i l Tm e rest rr os) :
+      ReadsItems c M Φ i l Tm e (x :: rest) (rs ++ rr) (o :: os)
 
 end
 
@@ -256,7 +256,7 @@ positions of the elements that enclose it; nothing is read (7.9). -/
       {rv : ReqVal} {rr : List Place} {o : Outcome} (hb : Φ.instance.argument l = none)
       (hD : c.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
       (hr : c.req (Φ.instance.path ++ [.label l]) = some rv)
-      (h : ReadsSup c M Φ Φ.instance l m.ty rv rr o) :
+      (h : ReadsSup c M Φ Φ.instance l m.ty m.ty rv rr o) :
       Step c M ⟨Φ, .given l fb⟩ rr o
   | givenFallback {Φ : Frame} {l : Nat} {e : Expr} {o : Outcome}
       (hb : Φ.instance.argument l = none) (hr : c.req (Φ.instance.path ++ [.label l]) = none)

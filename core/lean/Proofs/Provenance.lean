@@ -370,7 +370,7 @@ theorem suppliedOut_sources {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {
   · rw [ite_eq_right_of_eq_false _ _ (eq_false hz)] at hq
     exact absurd hq (by simp)
   rw [ite_eq_left_of_eq_true _ _ (eq_true hz)] at hq
-  cases hp : unitProduct n (qs.zip exps) with
+  cases hp : suppliedProduct n (qs.zip exps) with
   | ok p =>
     rw [hp] at hq
     simp only [Option.some.injEq] at hq

@@ -227,7 +227,7 @@ noncomputable def unitOut (c : Ctx) (Φ : Frame) (names : List (Nat × Nat)) (ex
     if qs.length = names.length ∧ ∀ q ∈ qs, 0 < q then
       match unitProduct 1 (qs.zip exps) with
       | .ok p => some (.val (.amt p (.dimension dim)))
-      | .error cause => some (c.raise Φ (cause.requirement .mul vs))
+      | .error e => some (c.raise Φ (e.2.requirement e.1 vs))
     else none
 
 /-- A supplied amount: the number times the product of the sizes (7.8). -/
@@ -235,9 +235,9 @@ noncomputable def suppliedOut (c : Ctx) (Φ : Frame) (names : List (Nat × Nat))
     (dim : Dimension) (vs : List Value) : Option Outcome :=
   (vs.mapM numOf).bind fun qs =>
     if qs.length = names.length ∧ ∀ q ∈ qs, 0 < q then
-      match unitProduct n (qs.zip exps) with
+      match suppliedProduct n (qs.zip exps) with
       | .ok p => some (.val (.amt p (if exps = [] then .ratio else .dimension dim)))
-      | .error cause => some (c.raise Φ (cause.requirement .mul vs))
+      | .error e => some (c.raise Φ (e.2.requirement e.1 vs))
     else none
 
 /-- The instance of a value, if it is one. -/

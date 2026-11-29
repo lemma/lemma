@@ -171,7 +171,7 @@ mutual
 
 theorem readsSup_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
     {Φ : Frame} {i : Instance} {l : Nat} {T : Ty} {rv : ReqVal} {rs : List Place} {o : Outcome}
-    (hSet : Setup c A L) (hSnd : SoundIn c A Mi) (h : ReadsSup c Mi Φ i l T rv rs o) :
+    (hSet : Setup c A L) (hSnd : SoundIn c A Mi) (h : ReadsSup c Mi Φ i l Tm T rv rs o) :
     ∀ r ∈ rs, FramedG c A r := by
   cases h with
   | wrong _ => intro r hr; simp at hr
@@ -196,7 +196,7 @@ theorem readsSup_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi
 theorem readsItems_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
     {Φ : Frame} {i : Instance} {l : Nat} {e : Elem} {xs : List ReqVal} {rs : List Place}
     {os : List Outcome} (hSet : Setup c A L) (hSnd : SoundIn c A Mi)
-    (h : ReadsItems c Mi Φ i l e xs rs os) : ∀ r ∈ rs, FramedG c A r := by
+    (h : ReadsItems c Mi Φ i l Tm e xs rs os) : ∀ r ∈ rs, FramedG c A r := by
   cases h with
   | nil => intro r hr; simp at hr
   | cons hx hr =>

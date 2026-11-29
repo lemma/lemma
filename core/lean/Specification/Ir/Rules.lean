@@ -271,12 +271,22 @@ def EmptyPart : Value → Prop
 
 open Classical in
 /-- The product of the sizes of units to their exponents, as the primitives `pow` and `mul` give it,
-in the order of the factors: the first violation of a primitive. -/
-noncomputable def unitProduct : ℚ → List (ℚ × Int) → Except Cause ℚ
+in the order of the factors, from the accumulator: the first failing step, as the operator that
+fails and its cause (7.11). -/
+noncomputable def unitProduct : ℚ → List (ℚ × Int) → Except (Op × Cause) ℚ
   | acc, [] => .ok acc
   | acc, (s, k) :: rest =>
     if Fits (s ^ k) then
-      (if Fits (acc * s ^ k) then unitProduct (acc * s ^ k) rest else .error .beyondExact)
-    else .error .beyondExact
+      (if Fits (acc * s ^ k) then unitProduct (acc * s ^ k) rest
+        else .error (.mul, .beyondExact))
+    else .error (.pow, .beyondExact)
+
+open Classical in
+/-- A supplied amount `n` of units: `n` times the finished product of the sizes, by the primitive
+`mul` (7.8). -/
+noncomputable def suppliedProduct (n : ℚ) (l : List (ℚ × Int)) : Except (Op × Cause) ℚ :=
+  match unitProduct 1 l with
+  | .ok p => if Fits (n * p) then .ok (n * p) else .error (.mul, .beyondExact)
+  | .error e => .error e
 
 end Lemma.Ir

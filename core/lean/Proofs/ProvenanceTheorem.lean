@@ -1,5 +1,6 @@
 module
 public import Proofs.Defined
+public import Proofs.Explains
 
 /-! Theorem 4, provenance (`CORE.md` 12): a source of a violation is passed on from a place that
 is read or raised by the place, is raised at a place of its trace that reads no place that holds
@@ -43,7 +44,7 @@ theorem provenance_found {c : Ctx} {es : List Entry} (h : IsAnswer c es) :
     intro e hi s hs
     have st := h.2 i e hi
     have hmem : e ∈ es := List.mem_of_getElem? hi
-    rcases st.sources hs with hr | ⟨h1, h2, h3⟩
+    rcases st.sources hs with hr | ⟨h1, h2, h4, h3⟩
     · obtain ⟨r, hrm, o, hro, hso⟩ := hr
       obtain ⟨k, a, hk, hka, hap, hao⟩ := Memo.ofEntries_take hro
       obtain ⟨e', he', h4, h5, h6, h7⟩ := ih k hk a hka s (by rw [hao]; exact hso)
@@ -61,7 +62,15 @@ theorem provenance_found {c : Ctx} {es : List Entry} (h : IsAnswer c es) :
           rw [hap]
           exact Reached.read Reached.here (by simp [List.mem_map]; exact ⟨e, hmem, rfl, rfl, rfl⟩) hrm
         exact step.trans h4
-      · refine ⟨e, hmem, Reached.here, hs, ⟨h1, h2, ?_⟩, ?_⟩
+      · have hE : (Memo.ofEntries (es.take i)).EqOn (Memo.ofEntries es) e.reads := by
+          intro r hrm
+          obtain ⟨x, hx⟩ := st.defd r hrm
+          rw [hx, Memo.ofEntries_prefix hx]
+        rcases (st.congr hE).sources hs with hr2 | ⟨h1', h2', h4', _⟩
+        · exfalso
+          obtain ⟨r, hrm, o, hro, hso⟩ := hr2
+          exact hr ⟨r, hrm, o, by rw [hE r hrm]; exact hro, hso⟩
+        refine ⟨e, hmem, Reached.here, hs, ⟨h1', h2', h4', ?_⟩, ?_⟩
         · intro r hrm o hro hso
           obtain ⟨x, hx⟩ := st.defd r hrm
           have hx' := Memo.ofEntries_prefix hx
@@ -80,11 +89,11 @@ theorem provenance (c : Ctx) (es : List Entry) (h : IsAnswer c es) : Provenance 
   have st := h.2 i e hi
   refine ⟨?_, ?_, ?_⟩
   · intro s hs
-    rcases st.sources hs with hr | ⟨h1, h2, _⟩
+    rcases st.sources hs with hr | ⟨h1, h2, h4, _⟩
     · exact Or.inl hr
     · by_cases hr : (Memo.ofEntries (es.take i)).Reads e.reads s
       · exact Or.inl hr
-      · refine Or.inr ⟨h1, h2, ?_⟩
+      · refine Or.inr ⟨h1, h2, h4, ?_⟩
         intro r hrm o hro hso
         exact hr ⟨r, hrm, o, hro, hso⟩
   · intro s hs

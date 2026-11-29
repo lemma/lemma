@@ -272,7 +272,7 @@ mutual
 
 theorem ReadsSup.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {Φ : Frame} {i : Instance}
     {l : Nat} {T : Ty} {rv : ReqVal} {rs rs' : List Place} {o o' : Outcome}
-    (h : ReadsSup c M Φ i l T rv rs o) (h' : ReadsSup c M' Φ i l T rv rs' o') :
+    (h : ReadsSup c M Φ i l Tm T rv rs o) (h' : ReadsSup c M' Φ i l Tm T rv rs' o') :
     rs = rs' ∧ o = o' := by
   cases h with
   | wrong hn =>
@@ -351,7 +351,7 @@ theorem ReadsSup.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {Φ : Frame} {i :
 
 theorem ReadsItems.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {Φ : Frame} {i : Instance}
     {l : Nat} {e : Elem} {xs : List ReqVal} {rs rs' : List Place} {os os' : List Outcome}
-    (h : ReadsItems c M Φ i l e xs rs os) (h' : ReadsItems c M' Φ i l e xs rs' os') :
+    (h : ReadsItems c M Φ i l Tm e xs rs os) (h' : ReadsItems c M' Φ i l Tm e xs rs' os') :
     rs = rs' ∧ os = os' := by
   cases h with
   | nil => cases h' with | nil => exact ⟨rfl, rfl⟩

@@ -68,6 +68,18 @@ theorem unitProduct_fits {acc p : ℚ} {l : List (ℚ × Int)} (hacc : Fits acc)
     split_ifs at h with h1 h2
     exact ih h2 h
 
+theorem suppliedProduct_fits {n p : ℚ} {l : List (ℚ × Int)}
+    (h : suppliedProduct n l = .ok p) : Fits p := by
+  unfold suppliedProduct at h
+  cases hu : unitProduct 1 l with
+  | error e => rw [hu] at h; cases h
+  | ok q =>
+    rw [hu] at h
+    by_cases hf : Fits (n * q)
+    · simp only [hf, ite_true, Except.ok.injEq] at h
+      subst h; exact hf
+    · simp [hf] at h
+
 /-! ## Ranges -/
 
 theorem scOf_cmp {E : Elem} {va vb : Value} (hE : E = .number ∨ ∃ m, E = .measure m)
@@ -163,7 +175,7 @@ mutual
 theorem readsSup_ty {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame}
     {l : Nat} {T : Ty} {rv : ReqVal} {rs : List Place} {o : Outcome} {n : Nat} {i : Instance}
     (hSet : Setup c A L) (hi : Φ.instance = i)
-    (h : ReadsSup c Mi Φ i l T rv rs o)
+    (h : ReadsSup c Mi Φ i l Tm T rv rs o)
     (hw : ∀ E, T = .list E → T.Suppliable → rv.weight ≤ n)
     (hrow : ∀ dd, T = .list (.row dd) → ∃ (D : Definition) (m : MemberDecl),
       c.prog.definitions[Φ.instance.definition]? = some D ∧ D.member l = some m ∧ m.ty = T) :
@@ -186,7 +198,7 @@ theorem readsSup_ty {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : F
         obtain ⟨qs, hq, hro⟩ := Option.bind_eq_some_iff.mp hf'
         have hne : (fs.map fun f => f.2.2.2) ≠ [] := by simpa using hf
         split_ifs at hro with hneg
-        · cases hp' : unitProduct n' (qs.zip (fs.map fun f => f.2.2.2)) with
+        · cases hp' : suppliedProduct n' (qs.zip (fs.map fun f => f.2.2.2)) with
           | error cause =>
             rw [hp'] at hro
             cases hro
@@ -195,7 +207,7 @@ theorem readsSup_ty {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : F
             rw [hp'] at hro
             cases hro
             refine ValTy.scalar ?_
-            exact ⟨rfl, unitProduct_fits h1 hp'⟩
+            exact ⟨rfl, suppliedProduct_fits hp'⟩
   | ratio hs ho =>
     rename_i n' u
     cases o with
@@ -259,7 +271,7 @@ theorem readsItems_ty {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ :
     {l : Nat} {e : Elem} {xs : List ReqVal} {rs : List Place} {os : List Outcome}
     {i : Instance} {T' : Ty}
     (hSet : Setup c A L) (hi : Φ.instance = i) (hE : T' = .elem e)
-    (h : ReadsItems c Mi Φ i l e xs rs os) :
+    (h : ReadsItems c Mi Φ i l Tm e xs rs os) :
     (∀ o' ∈ os, OutcomeTy c.prog A Φ T' 0 o') ∧ os.length ≤ xs.length := by
   cases h with
   | nil => simp

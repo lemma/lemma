@@ -104,7 +104,7 @@ theorem instanceAt_exists_aux {c : Ctx} {A : Annotations} {L : Limits} {M : Memo
       have hr : c.req (i.path ++ [.label l'']) = _ := hr
       rw [hip, hn] at hr
       cases hr
-      have hout : ∀ rr o2, ReadsSup c M (i.frame l'') i l'' m.ty (.rows n) rr o2 → o2 = .val (.list ((List.range n).map fun j => Thunk.ready
+      have hout : ∀ rr o2, ReadsSup c M (i.frame l'') i l'' m.ty m.ty (.rows n) rr o2 → o2 = .val (.list ((List.range n).map fun j => Thunk.ready
           (.inst (.mk f (i.path ++ [.label l'', .position (j + 1)]) [])))) := by
         intro rr o2 h'
         rcases ht with hty | hty

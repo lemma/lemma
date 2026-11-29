@@ -604,7 +604,7 @@ theorem suppliedOut_sit {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {n : 
   · rw [ite_eq_right_of_eq_false _ _ (eq_false hz)] at hro
     exact absurd hro (by simp)
   rw [ite_eq_left_of_eq_true _ _ (eq_true hz)] at hro
-  cases hp : unitProduct n (qs.zip exps) with
+  cases hp : suppliedProduct n (qs.zip exps) with
   | error cause => rw [hp] at hro; cases hro; exact SitO.raise _ _ _
   | ok p => rw [hp] at hro; cases hro; exact SitV.amt _ _
 
@@ -741,7 +741,7 @@ theorem readsSup_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M)
     {T : Ty} {rv : ReqVal} {rs : List Place} {o : Outcome}
     (hrow : ∀ dd, (T = .list (.inst {dd}) ∨ T = .list (.row dd)) → ∀ (j d' : Nat),
       ev.site (i.path ++ [.label l, .position j]) = some d' → d' = dd)
-    (h : ReadsSup c M Φ i l T rv rs o) :
+    (h : ReadsSup c M Φ i l Tm T rv rs o) :
     SitO ev o ∧ ∀ r ∈ rs, SitF ev r.frame := by
   cases h with
   | wrong _ => exact ⟨SitO.raise _ _ _, by simp⟩
@@ -802,7 +802,7 @@ theorem readsSup_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M)
 theorem readsItems_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M)
     (hroot : ∀ d, ev.site [] = some d → d = c.prog.root) {Φ : Frame} {i : Instance} {l : Nat}
     {e : Elem} {xs : List ReqVal} {rs : List Place} {os : List Outcome}
-    (h : ReadsItems c M Φ i l e xs rs os) :
+    (h : ReadsItems c M Φ i l Tm e xs rs os) :
     (∀ o ∈ os, SitO ev o) ∧ ∀ r ∈ rs, SitF ev r.frame := by
   cases h with
   | nil => simp

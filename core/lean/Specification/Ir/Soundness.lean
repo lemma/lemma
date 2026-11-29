@@ -205,7 +205,7 @@ zero. -/
 def SuppliedProducts : Prop :=
   ∀ c Φ names n exps dim vs qs v, vs.mapM numOf = some qs →
     suppliedOut c Φ names n exps dim vs = some (.val v) →
-    (∀ q ∈ qs, 0 < q) ∧ ∃ p, unitProduct n (qs.zip exps) = .ok p ∧
+    (∀ q ∈ qs, 0 < q) ∧ ∃ p, suppliedProduct n (qs.zip exps) = .ok p ∧
       v = .amt p (if exps = [] then .ratio else .dimension dim)
 
 /-- An amount written as `n` of a unit, divided by that unit, is `n`. -/

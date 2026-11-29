@@ -88,10 +88,159 @@ def Expr.CanRaise : Expr → Requirement → Prop
   | .violate g _ _, r => ∃ vs, r = .stated g vs
   | _, _ => False
 
+/-- A left fold of a primitive fails at a step (7.10): the first failing step, from the accumulator
+`a`, gives its requirement. -/
+inductive FoldFails (δ : Precision) (op : Op) : Value → List Value → Requirement → Prop where
+  | stop {a v : Value} {vs : List Value} {cause : Cause}
+      (h : op.apply δ [a, v] = some (.error cause)) :
+      FoldFails δ op a (v :: vs) (cause.requirement op [a, v])
+  | next {a v r' : Value} {vs : List Value} {r : Requirement}
+      (h : op.apply δ [a, v] = some (.ok r')) (hr : FoldFails δ op r' vs r) :
+      FoldFails δ op a (v :: vs) r
+
+/-- The conditions of the elements from the position `k`, each read, are all false (7.10). -/
+inductive NoneTrue (M : Memo) (op : Expr) (Φ : Frame) (cond : Expr) :
+    Nat → List Thunk → List Place → Prop where
+  | nil {k : Nat} : NoneTrue M op Φ cond k [] []
+  | cons {k : Nat} {t : Thunk} {rest : List Thunk} {rs : List Place}
+      (hc : M ⟨Φ.extend op t k, cond⟩ = some (.val (.bool false)))
+      (hr : NoneTrue M op Φ cond (k + 1) rest rs) :
+      NoneTrue M op Φ cond k (t :: rest) (⟨Φ.extend op t k, cond⟩ :: rs)
+
+/-- A supplied value of the `given` of member `l` of definition `d`, of the member's type `Tm`, fails
+a requirement (7.8): it has not the shape of its type, an amount names a row that no request can
+make, or the primitives `pow` and `mul` that make an amount of it, on the sizes read, fail. -/
+inductive SuppliedFails (c : Ctx) (M : Memo) (Φ : Frame) (d l : Nat) (Tm : Ty) :
+    Ty → ReqVal → Requirement → Prop where
+  | wrong {T : Ty} {rv : ReqVal} (h : ¬ Shape c d l T rv) :
+      SuppliedFails c M Φ d l Tm T rv (.shape Tm)
+  | path {M' : Meas} {n : ℚ} {fs : List (Key × Nat × Nat × Int)}
+      (hs : Shape c d l (.elem (.measure M')) (.amount n fs))
+      (h : ∃ f ∈ fs, ¬ (c.PathMade f.1 ∨ c.PathPending f.1)) :
+      SuppliedFails c M Φ d l Tm (.elem (.measure M')) (.amount n fs) (.shape Tm)
+  | amount {M' : Meas} {n : ℚ} {fs : List (Key × Nat × Nat × Int)}
+      {os osS : List Outcome} {rj : List Place} {vs : List Value} {qs : List ℚ}
+      {e : Op × Cause}
+      (hs : Shape c d l (.elem (.measure M')) (.amount n fs))
+      (hj : PathsReadW c M (c.raise Φ (.shape Tm)) (fs.map (·.1)) os rj)
+      (h : Gets M (sizePlaces (fs.map fun f => (f.2.1, f.2.2.1)) os) osS)
+      (hv : os ++ osS = vs.map Outcome.val)
+      (hq : (vs.drop fs.length).mapM numOf = some qs)
+      (hl : qs.length = fs.length) (hp : ∀ q ∈ qs, 0 < q)
+      (he : suppliedProduct n (qs.zip (fs.map fun f => f.2.2.2)) = .error e) :
+      SuppliedFails c M Φ d l Tm (.elem (.measure M')) (.amount n fs)
+        (e.2.requirement e.1 (vs.drop fs.length))
+  | ratio {n : ℚ} {u : RatioUnit} {cause : Cause}
+      (hs : Shape c d l (.elem (.measure .ratio)) (.ratio n u))
+      (h : Op.apply c.δ .mul [.num n, .num u.size] = some (.error cause)) :
+      SuppliedFails c M Φ d l Tm (.elem (.measure .ratio)) (.ratio n u)
+        (cause.requirement .mul [.num n, .num u.size])
+  | rangeLo {r : RangeOf} {a b : ReqVal} {q : Requirement}
+      (hs : Shape c d l (.elem (.range r)) (.range a b))
+      (h : SuppliedFails c M Φ d l Tm (.elem r.elem) a q) :
+      SuppliedFails c M Φ d l Tm (.elem (.range r)) (.range a b) q
+  | rangeHi {r : RangeOf} {a b : ReqVal} {q : Requirement}
+      (hs : Shape c d l (.elem (.range r)) (.range a b))
+      (h : SuppliedFails c M Φ d l Tm (.elem r.elem) b q) :
+      SuppliedFails c M Φ d l Tm (.elem (.range r)) (.range a b) q
+  | list {e : Elem} {items : List ReqVal} {x : ReqVal} {q : Requirement}
+      (hs : Shape c d l (.list e) (.list items)) (hx : x ∈ items)
+      (h : SuppliedFails c M Φ d l Tm (.elem e) x q) :
+      SuppliedFails c M Φ d l Tm (.list e) (.list items) q
+
+/-- The keys of rows that a `unique` or an `index` reads fail a requirement (7.10): a range among
+the key parts contains no value, or, for `index`, two keys conflict. -/
+def KeyedFails (c : Ctx) (index : Bool) (vs : List Value) (r : Requirement) : Prop :=
+  ∃ rows, c.prog.parseRows vs.length vs = some rows ∧
+    ((∃ v, r = .keyContainsValue v ∧ ∃ r0 ∈ rows, v ∈ r0.2 ∧ EmptyPart v) ∨
+      (index = true ∧ ∃ k k', r = .keysDistinct k k' ∧ ∃ r0 ∈ rows, ∃ r1 ∈ rows,
+        k = r0.2 ∧ k' = r1.2 ∧ Conflict k k'))
+
+/-- A requirement of 3.2 fails on the values that the rule of a place read, the places `rs` (7.3):
+
+- `present`: the `given` has no fallback, and nothing supplies it and no argument binds it;
+- `shape(T)`: a supplied value has not the shape of `T`;
+- `divisorNotZero`, `stepPositive`, `insideDomain`, `withinExactLimit`, `precisionEnough`: the
+  primitive applied to the values read gives that cause, in a primitive, a step of a fold, the
+  product of the sizes of a unit or of a supplied amount;
+- `scalePositive`: the size read is not greater than zero;
+- `listNotEmpty`: the list read is empty;
+- `countWhole`: the count read is not a whole number of at least zero;
+- `match`: no condition read is true, or the key read is of no row;
+- `keyContainsValue`, `keysDistinct`: a key range read contains no value, or two keys read conflict;
+- `stated`: the goal, with the values read. -/
+def Requirement.FailsOn (c : Ctx) (M : Memo) (π : Place) (rs : List Place) (r : Requirement) :
+    Prop :=
+  match π with
+  | ⟨Φ, .prim op es⟩ =>
+    ∃ (vs : List Value) (cause : Cause), rs = es.map (fun e => ⟨Φ, e⟩) ∧
+      Gets M rs (vs.map Outcome.val) ∧ op.apply c.δ vs = some (.error cause) ∧
+      r = cause.requirement op vs
+  | ⟨Φ, .sum l body ty⟩ =>
+    ∃ (ts : List Thunk) (vs : List Value) (z : Value),
+      rs = ⟨Φ, l⟩ :: elementPlaces (.sum l body ty) Φ ts body ∧
+      M ⟨Φ, l⟩ = some (.val (.list ts)) ∧
+      Gets M (elementPlaces (.sum l body ty) Φ ts body) (vs.map Outcome.val) ∧
+      zeroOf ty = some z ∧ FoldFails c.δ .add z vs r
+  | ⟨Φ, .product l body⟩ =>
+    ∃ (ts : List Thunk) (vs : List Value),
+      rs = ⟨Φ, l⟩ :: elementPlaces (.product l body) Φ ts body ∧
+      M ⟨Φ, l⟩ = some (.val (.list ts)) ∧
+      Gets M (elementPlaces (.product l body) Φ ts body) (vs.map Outcome.val) ∧
+      ((vs = [] ∧ r = .listNotEmpty) ∨ ∃ v vs', vs = v :: vs' ∧ FoldFails c.δ .mul v vs' r)
+  | ⟨Φ, .unit fs⟩ =>
+    ∃ (os osS : List Outcome) (vs : List Value) (qs : List ℚ) (e : Op × Cause),
+      Gets M (fs.map fun f => ⟨Φ, f.1⟩) os ∧
+      Gets M (sizePlaces (fs.map fun f => (f.2.1, f.2.2.1)) os) osS ∧
+      rs = (fs.map fun f => ⟨Φ, f.1⟩) ++ sizePlaces (fs.map fun f => (f.2.1, f.2.2.1)) os ∧
+      os ++ osS = vs.map Outcome.val ∧ (vs.drop fs.length).mapM numOf = some qs ∧
+      qs.length = fs.length ∧ (∀ q ∈ qs, 0 < q) ∧
+      unitProduct 1 (qs.zip (fs.map fun f => f.2.2.2)) = .error e ∧
+      r = e.2.requirement e.1 (vs.drop fs.length)
+  | ⟨Φ, .sizeOf m u⟩ =>
+    ∃ (e : Expr) (v : Value) (q : ℚ), rs = [⟨Φ, e⟩] ∧ M ⟨Φ, e⟩ = some (.val v) ∧
+      numOf v = some q ∧ q ≤ 0 ∧ r = .scalePositive m u q
+  | ⟨Φ, .first l⟩ => rs = [⟨Φ, l⟩] ∧ M ⟨Φ, l⟩ = some (.val (.list [])) ∧ r = .listNotEmpty
+  | ⟨Φ, .last l⟩ => rs = [⟨Φ, l⟩] ∧ M ⟨Φ, l⟩ = some (.val (.list [])) ∧ r = .listNotEmpty
+  | ⟨Φ, .top l n⟩ =>
+    ∃ (ts : List Thunk) (q : ℚ), rs = [⟨Φ, l⟩, ⟨Φ, n⟩] ∧ M ⟨Φ, l⟩ = some (.val (.list ts)) ∧
+      M ⟨Φ, n⟩ = some (.val (.num q)) ∧ ¬ (∃ k : ℕ, (k : ℚ) = q) ∧ r = .countWhole (.num q)
+  | ⟨Φ, .find l cond⟩ =>
+    ∃ (ts : List Thunk) (rs' : List Place), rs = ⟨Φ, l⟩ :: rs' ∧
+      M ⟨Φ, l⟩ = some (.val (.list ts)) ∧ NoneTrue M (.find l cond) Φ cond 1 ts rs' ∧
+      r = .match_ []
+  | ⟨Φ, .lookup t ks⟩ =>
+    ∃ (rows : List (Instance × List Value)) (vs : List Value) (sc : List Sc),
+      rs = ⟨Φ, t⟩ :: ks.map (fun e => ⟨Φ, e⟩) ∧
+      Gets M rs (.val (.keyed rows) :: vs.map Outcome.val) ∧ vs.mapM scOf = some sc ∧
+      ¬ (∃ r0 key, (r0, key) ∈ rows ∧ List.Forall₂ partMatches key sc) ∧ r = .match_ vs
+  | ⟨Φ, .unique l⟩ =>
+    ∃ (ts : List Thunk) (rs' : List Place) (vs : List Value), rs = ⟨Φ, l⟩ :: rs' ∧
+      M ⟨Φ, l⟩ = some (.val (.list ts)) ∧ Keys c M ts rs' (vs.map Outcome.val) ∧
+      KeyedFails c false vs r
+  | ⟨Φ, .index l⟩ =>
+    ∃ (ts : List Thunk) (rs' : List Place) (vs : List Value), rs = ⟨Φ, l⟩ :: rs' ∧
+      M ⟨Φ, l⟩ = some (.val (.list ts)) ∧ Keys c M ts rs' (vs.map Outcome.val) ∧
+      KeyedFails c true vs r
+  | ⟨Φ, .violate g es _⟩ =>
+    ∃ vs : List Value, rs = es.map (fun e => ⟨Φ, e⟩) ∧ Gets M rs (vs.map Outcome.val) ∧
+      r = .stated g vs
+  | ⟨Φ, .given l fb⟩ =>
+    (fb = none ∧ r = .present ∧ Φ.instance.argument l = none ∧
+      c.req (Φ.instance.path ++ [.label l]) = none) ∨
+    (Φ.instance.argument l = none ∧
+      ∃ (rv : ReqVal) (D : Definition) (m : MemberDecl),
+        c.req (Φ.instance.path ++ [.label l]) = some rv ∧
+        c.prog.definitions[Φ.instance.definition]? = some D ∧ D.member l = some m ∧
+        SuppliedFails c M Φ Φ.instance.definition l m.ty m.ty rv r)
+  | _ => False
+
 /-- A rule raises a source: it has the subject of the place, it is a requirement that the expression
-can raise, and no place that the rule reads holds it (3.2, 7.3). -/
+can raise, that fails on the values the rule read (3.2, 7.3), and no place that the rule reads holds
+it. -/
 def Raises (c : Ctx) (M : Memo) (e : Entry) (s : Source) : Prop :=
   s.subject = c.subject e.place.frame ∧ e.place.expr.CanRaise s.requirement ∧
+    s.requirement.FailsOn c M e.place e.reads ∧
     ∀ r ∈ e.reads, ∀ o, M r = some o → s ∉ o.sources
 
 /-- The sources of a violation (3.2, 7.3, theorem 4):
@@ -117,24 +266,27 @@ def Provenance (c : Ctx) (es : List Entry) : Prop :=
 
 /-! ## A final violation is final (theorem 10) -/
 
-/-- The expressions that a final violation does not decide: `and`, `or`, `any` and `all`. -/
-def Expr.IsJunction : Expr → Prop
-  | .and _ => True
-  | .or _ => True
-  | .any .. => True
-  | .all .. => True
-  | _ => False
+/-- The value that decides an expression that a final violation does not decide: `false` for `and` and
+`all`, `true` for `or` and `any` (7.5). -/
+def Expr.Absorbing : Expr → Option Bool
+  | .and _ => some false
+  | .or _ => some true
+  | .any .. => some true
+  | .all .. => some false
+  | _ => none
 
 /-- If the rule of a place reads a violation with a final source, the place is a violation that holds
-that source, with the exceptions for `and`, `or`, `any` and `all`: when an operand decides it, the
+that source, with the exceptions for `and`, `or`, `any` and `all`: when an operand read decides it, the
 place is that value, and otherwise it is a violation with a `present` source (7.5). -/
 def FinalIsFinal (es : List Entry) : Prop :=
   ∀ i e, es[i]? = some e →
     let M := Memo.ofEntries (es.take i)
     ∀ r ∈ e.reads, ∀ o, M r = some o → ∀ s ∈ o.sources, s.IsFinal = true →
       s ∈ e.outcome.sources ∨
-        (e.place.expr.IsJunction ∧ ((∃ b, e.outcome = .val (.bool b)) ∨
-          ∃ s' ∈ e.outcome.sources, s'.IsFinal = false))
+        ∃ b, e.place.expr.Absorbing = some b ∧
+          (((∃ r' ∈ e.reads, M r' = some (.val (.bool b))) ∧ e.outcome = .val (.bool b)) ∨
+            ((∀ r' ∈ e.reads, M r' ≠ some (.val (.bool b))) ∧
+              ∃ s' ∈ e.outcome.sources, s'.IsFinal = false))
 
 /-! ## Stability (theorem 7) -/
 

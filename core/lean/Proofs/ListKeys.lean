@@ -748,7 +748,7 @@ theorem suppliedOut_clean {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {n 
   · rw [ite_eq_right_of_eq_false _ _ (eq_false hz)] at hro
     exact absurd hro (by simp)
   rw [ite_eq_left_of_eq_true _ _ (eq_true hz)] at hro
-  cases hp : unitProduct n (qs.zip exps) with
+  cases hp : suppliedProduct n (qs.zip exps) with
   | error cause => rw [hp] at hro; cases hro; exact CleanO.raise _ _ _
   | ok p => rw [hp] at hro; cases hro; exact CleanV.amt _ _
 
@@ -898,7 +898,7 @@ theorem keys_clean {c : Ctx} {M : Memo} (hM : SoundC M) {ts : List Thunk} {rs : 
 mutual
 
 theorem readsSup_clean {c : Ctx} {M : Memo} (hM : SoundC M) {Φ : Frame} {i : Instance} {l : Nat}
-    {T : Ty} {rv : ReqVal} {rs : List Place} {o : Outcome} (h : ReadsSup c M Φ i l T rv rs o) :
+    {T : Ty} {rv : ReqVal} {rs : List Place} {o : Outcome} (h : ReadsSup c M Φ i l Tm T rv rs o) :
     CleanO o ∧ ∀ r ∈ rs, CleanF r.frame := by
   cases h with
   | wrong _ => exact ⟨CleanO.raise _ _ _, by simp⟩
@@ -955,7 +955,7 @@ theorem readsSup_clean {c : Ctx} {M : Memo} (hM : SoundC M) {Φ : Frame} {i : In
 
 theorem readsItems_clean {c : Ctx} {M : Memo} (hM : SoundC M) {Φ : Frame} {i : Instance} {l : Nat}
     {e : Elem} {xs : List ReqVal} {rs : List Place} {os : List Outcome}
-    (h : ReadsItems c M Φ i l e xs rs os) :
+    (h : ReadsItems c M Φ i l Tm e xs rs os) :
     (∀ o ∈ os, CleanO o) ∧ ∀ r ∈ rs, CleanF r.frame := by
   cases h with
   | nil => simp

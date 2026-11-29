@@ -160,13 +160,16 @@ theorem strict_final {os : List Outcome} {f : List Value → Option Outcome} {o 
 source, or it holds a source that is not final. -/
 theorem junction_final {b : Bool} {os : List Outcome} {o : Outcome} {s : Source}
     (h : OutcomesHave os s) (ho : junction b os = some o) :
-    (∃ b', o = .val (.bool b')) ∨ s ∈ o.sources ∨ ∃ s' ∈ o.sources, s'.IsFinal = false := by
+    (os.any (Outcome.IsBool b) = true ∧ o = .val (.bool b)) ∨
+      (os.any (Outcome.IsBool b) = false ∧
+        (s ∈ o.sources ∨ ∃ s' ∈ o.sources, s'.IsFinal = false)) := by
   unfold junction at ho
   by_cases h1 : os.any (Outcome.IsBool b) = true
   · simp only [h1, ↓reduceIte, Option.some.injEq] at ho
     cases ho
-    exact Or.inl ⟨b, rfl⟩
-  · simp only [h1] at ho
+    exact Or.inl ⟨h1, rfl⟩
+  · refine Or.inr ⟨Bool.not_eq_true _ |>.mp h1, ?_⟩
+    simp only [h1] at ho
     by_cases hall : os.all Outcome.IsVal = true
     · exfalso
       obtain ⟨x, hx, hs⟩ := h
@@ -186,10 +189,10 @@ theorem junction_final {b : Bool} {os : List Outcome} {o : Outcome} {s : Source}
       · simp only [hany, ↓reduceIte] at hne ⊢
         obtain ⟨s', hs'⟩ := List.exists_mem_of_ne_nil _ hne
         have := (List.mem_filter.mp hs').2
-        right; right
+        right
         exact ⟨s', hs', by simpa using this⟩
       · simp only [hany]
-        exact Or.inr (Or.inl hm)
+        exact Or.inl hm
 
 /-! ## What the reads of a rule give -/
 
@@ -336,9 +339,9 @@ theorem PathsReadW.reads {c : Ctx} {M : Memo} {w : Outcome} {ks : List Key} {os 
 
 mutual
 
-theorem ReadsSup.reads {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat} {T : Ty}
+theorem ReadsSup.reads {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty} {T : Ty}
     {rv : ReqVal} {rs : List Place} {o : Outcome} {s : Source}
-    (h : ReadsSup c M Φ i l T rv rs o) (hf : s.IsFinal = true) (hr : M.Reads rs s) :
+    (h : ReadsSup c M Φ i l Tm T rv rs o) (hf : s.IsFinal = true) (hr : M.Reads rs s) :
     s ∈ o.sources := by
   cases h with
   | wrong hn => exact (Memo.Reads.nil hr).elim
@@ -360,9 +363,9 @@ theorem ReadsSup.reads {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat
   | rowsInst hS => exact (Memo.Reads.nil hr).elim
   | rowsRow => exact (Memo.Reads.nil hr).elim
 
-theorem ReadsItems.reads {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat} {e : Elem}
+theorem ReadsItems.reads {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty} {e : Elem}
     {xs : List ReqVal} {rs : List Place} {os : List Outcome} {s : Source}
-    (h : ReadsItems c M Φ i l e xs rs os) (hf : s.IsFinal = true) (hr : M.Reads rs s) :
+    (h : ReadsItems c M Φ i l Tm e xs rs os) (hf : s.IsFinal = true) (hr : M.Reads rs s) :
     OutcomesHave os s := by
   cases h with
   | nil => exact (Memo.Reads.nil hr).elim
@@ -384,20 +387,89 @@ theorem sizeOut_sources {c : Ctx} {Φ : Frame} {m u : Nat} {oe o : Outcome} {s :
     subst h
     exact hs
 
+/-- The places a junction reads and their outcomes: every place read has its outcome among them, and
+every outcome is of a place read. -/
+theorem GetJunction.mem {M : Memo} {b : Bool} {ps rs : List Place} {os : List Outcome}
+    (h : GetJunction M b ps rs os) :
+    (∀ r' ∈ rs, ∃ o' ∈ os, M r' = some o') ∧ (∀ o' ∈ os, ∃ r' ∈ rs, M r' = some o') := by
+  induction h with
+  | nil => exact ⟨by simp, by simp⟩
+  | hit hm hd =>
+    exact ⟨fun r' hr' => ⟨_, List.mem_singleton_self _, by simp at hr'; subst hr'; exact hm⟩,
+      fun o' ho' => ⟨_, List.mem_singleton_self _, by simp at ho'; subst ho'; exact hm⟩⟩
+  | next hm hd _ ih =>
+    refine ⟨fun r' hr' => ?_, fun o' ho' => ?_⟩
+    · rcases List.mem_cons.mp hr' with rfl | h1
+      · exact ⟨_, List.mem_cons_self .., hm⟩
+      · obtain ⟨o'', h2, h3⟩ := ih.1 r' h1
+        exact ⟨o'', List.mem_cons_of_mem _ h2, h3⟩
+    · rcases List.mem_cons.mp ho' with rfl | h1
+      · exact ⟨_, List.mem_cons_self .., hm⟩
+      · obtain ⟨r'', h2, h3⟩ := ih.2 o' h1
+        exact ⟨r'', List.mem_cons_of_mem _ h2, h3⟩
+
+/-- A junction has an operand that decides it exactly when a place it reads has that value. -/
+theorem GetJunction.any_iff {M : Memo} {b : Bool} {ps rs : List Place} {os : List Outcome}
+    (h : GetJunction M b ps rs os) :
+    os.any (Outcome.IsBool b) = true ↔ ∃ r' ∈ rs, M r' = some (.val (.bool b)) := by
+  constructor
+  · intro h1
+    obtain ⟨o', ho', hb⟩ := List.any_eq_true.mp h1
+    obtain ⟨r', hr', hm⟩ := h.mem.2 o' ho'
+    cases o' with
+    | val v =>
+      cases v <;> simp [Outcome.IsBool] at hb
+      subst hb
+      exact ⟨r', hr', hm⟩
+    | violation S hS => simp [Outcome.IsBool] at hb
+  · rintro ⟨r', hr', hm⟩
+    obtain ⟨o', ho', hm'⟩ := h.mem.1 r' hr'
+    rw [hm] at hm'
+    cases hm'
+    exact List.any_eq_true.mpr ⟨_, ho', by simp [Outcome.IsBool]⟩
+
 /-- A final source that a rule reads is a source of its outcome, but for a junction. -/
 theorem Step.finalIsFinal {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
     {s : Source} (h : Step c M π rs o) (hr : M.Reads rs s) (hf : s.IsFinal = true) :
-    s ∈ o.sources ∨ (π.expr.IsJunction ∧ ((∃ b, o = .val (.bool b)) ∨
-      ∃ s' ∈ o.sources, s'.IsFinal = false)) := by
+    s ∈ o.sources ∨ ∃ b, π.expr.Absorbing = some b ∧
+      (((∃ r' ∈ rs, M r' = some (.val (.bool b))) ∧ o = .val (.bool b)) ∨
+        ((∀ r' ∈ rs, M r' ≠ some (.val (.bool b))) ∧ ∃ s' ∈ o.sources, s'.IsFinal = false)) := by
   have nil : ∀ {P : Prop}, M.Reads [] s → P := fun h => (Memo.Reads.nil h).elim
-  have junc : ∀ {os : List Outcome} {b : Bool}, OutcomesHave os s → junction b os = some o →
-      π.expr.IsJunction → s ∈ o.sources ∨ (π.expr.IsJunction ∧ ((∃ b, o = .val (.bool b)) ∨
-        ∃ s' ∈ o.sources, s'.IsFinal = false)) := by
-    intro os b hh ho hj
-    rcases junction_final hh ho with h1 | h1 | h1
-    · exact Or.inr ⟨hj, Or.inl h1⟩
+  have junc : ∀ {os : List Outcome} {b : Bool} {ps rj : List Place},
+      GetJunction M b ps rj os → OutcomesHave os s → junction b os = some o →
+      π.expr.Absorbing = some b →
+      s ∈ o.sources ∨ ∃ b, π.expr.Absorbing = some b ∧
+      (((∃ r' ∈ rj, M r' = some (.val (.bool b))) ∧ o = .val (.bool b)) ∨
+        ((∀ r' ∈ rj, M r' ≠ some (.val (.bool b))) ∧ ∃ s' ∈ o.sources, s'.IsFinal = false)) := by
+    intro os b ps rj hg hh ho hj
+    rcases junction_final hh ho with ⟨h1, h2⟩ | ⟨h1, h2 | h2⟩
+    · exact Or.inr ⟨b, hj, Or.inl ⟨hg.any_iff.mp h1, h2⟩⟩
+    · exact Or.inl h2
+    · refine Or.inr ⟨b, hj, Or.inr ⟨fun r' hr' hm => ?_, h2⟩⟩
+      have := hg.any_iff.mpr ⟨r', hr', hm⟩
+      rw [h1] at this
+      cases this
+  have juncL : ∀ {os : List Outcome} {b : Bool} {ps rj : List Place} {Ll : Place} {ts : List Thunk},
+      M Ll = some (.val (.list ts)) → GetJunction M b ps rj os → OutcomesHave os s →
+      junction b os = some o → π.expr.Absorbing = some b →
+      s ∈ o.sources ∨ ∃ b, π.expr.Absorbing = some b ∧
+      (((∃ r' ∈ Ll :: rj, M r' = some (.val (.bool b))) ∧ o = .val (.bool b)) ∨
+        ((∀ r' ∈ Ll :: rj, M r' ≠ some (.val (.bool b))) ∧
+          ∃ s' ∈ o.sources, s'.IsFinal = false)) := by
+    intro os b ps rj Ll ts hl hg hh ho hj
+    rcases junc hg hh ho hj with h1 | ⟨b', hb', h2 | h2⟩
     · exact Or.inl h1
-    · exact Or.inr ⟨hj, Or.inr h1⟩
+    · obtain ⟨⟨r', hr', hm⟩, h3⟩ := h2
+      have := Option.some.inj (hb'.symm.trans hj)
+      subst this
+      exact Or.inr ⟨b', hb', Or.inl ⟨⟨r', List.mem_cons_of_mem _ hr', hm⟩, h3⟩⟩
+    · obtain ⟨h2, h3⟩ := h2
+      have := Option.some.inj (hb'.symm.trans hj)
+      subst this
+      refine Or.inr ⟨b', hb', Or.inr ⟨fun r' hr' hm => ?_, h3⟩⟩
+      rcases List.mem_cons.mp hr' with rfl | h4
+      · rw [hl] at hm; cases hm
+      · exact h2 r' h4 hm
   cases h with
   | boolean => exact nil hr
   | number => exact nil hr
@@ -424,8 +496,8 @@ theorem Step.finalIsFinal {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o
   | lower hg ho => exact Or.inl (strict_final (hg.reads hr) hf ho)
   | upper hg ho => exact Or.inl (strict_final (hg.reads hr) hf ho)
   | within hg ho => exact Or.inl (strict_final (hg.reads hr) hf ho)
-  | and hg ho => exact junc (hg.reads hr) ho (by simp [Expr.IsJunction])
-  | or hg ho => exact junc (hg.reads hr) ho (by simp [Expr.IsJunction])
+  | and hg ho => exact junc hg (hg.reads hr) ho rfl
+  | or hg ho => exact junc hg (hg.reads hr) ho rfl
   | choose hc => exact Or.inl (hc.reads hr)
   | violate hg ho => exact Or.inl (strict_final (hg.reads hr) hf ho)
   | append hg ho => exact Or.inl (strict_final (hg.reads hr) hf ho)
@@ -437,9 +509,9 @@ theorem Step.finalIsFinal {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o
   | sortNone hl hn => exact Or.inl ((Memo.Reads.single hl).mp hr)
   | find hl hfd => exact Or.inl (hfd.reads (hr.tail hl))
   | findNone hl hn => exact Or.inl ((Memo.Reads.single hl).mp hr)
-  | any hl hg ho => exact junc (hg.reads (hr.tail hl)) ho (by simp [Expr.IsJunction])
+  | any hl hg ho => exact juncL hl hg (hg.reads (hr.tail hl)) ho rfl
   | anyNone hl hn => exact Or.inl ((Memo.Reads.single hl).mp hr)
-  | all hl hg ho => exact junc (hg.reads (hr.tail hl)) ho (by simp [Expr.IsJunction])
+  | all hl hg ho => exact juncL hl hg (hg.reads (hr.tail hl)) ho rfl
   | allNone hl hn => exact Or.inl ((Memo.Reads.single hl).mp hr)
   | sum hl hg ho => exact Or.inl (strict_final (hg.reads (hr.tail hl)) hf ho)
   | sumNone hl hn => exact Or.inl ((Memo.Reads.single hl).mp hr)

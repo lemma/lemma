@@ -119,9 +119,9 @@ theorem PathsReadW.congr {c : Ctx} {M M' : Memo} {w : Outcome} {ks : List Key} {
 
 mutual
 
-theorem ReadsSup.congr {c : Ctx} {M M' : Memo} {Φ : Frame} {i : Instance} {l : Nat} {T : Ty}
-    {rv : ReqVal} {rs : List Place} {o : Outcome} (h : ReadsSup c M Φ i l T rv rs o)
-    (hc : M.EqOn M' rs) : ReadsSup c M' Φ i l T rv rs o := by
+theorem ReadsSup.congr {c : Ctx} {M M' : Memo} {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty} {T : Ty}
+    {rv : ReqVal} {rs : List Place} {o : Outcome} (h : ReadsSup c M Φ i l Tm T rv rs o)
+    (hc : M.EqOn M' rs) : ReadsSup c M' Φ i l Tm T rv rs o := by
   cases h with
   | wrong hn => exact ReadsSup.wrong hn
   | bool => exact ReadsSup.bool
@@ -136,10 +136,10 @@ theorem ReadsSup.congr {c : Ctx} {M M' : Memo} {Φ : Frame} {i : Instance} {l : 
   | rowsInst hS => exact ReadsSup.rowsInst hS
   | rowsRow => exact ReadsSup.rowsRow
 
-theorem ReadsItems.congr {c : Ctx} {M M' : Memo} {Φ : Frame} {i : Instance} {l : Nat} {e : Elem}
+theorem ReadsItems.congr {c : Ctx} {M M' : Memo} {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty} {e : Elem}
     {xs : List ReqVal} {rs : List Place} {os : List Outcome}
-    (h : ReadsItems c M Φ i l e xs rs os) (hc : M.EqOn M' rs) :
-    ReadsItems c M' Φ i l e xs rs os := by
+    (h : ReadsItems c M Φ i l Tm e xs rs os) (hc : M.EqOn M' rs) :
+    ReadsItems c M' Φ i l Tm e xs rs os := by
   cases h with
   | nil => exact ReadsItems.nil
   | cons hx hr =>

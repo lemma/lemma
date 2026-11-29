@@ -302,7 +302,7 @@ theorem pureF_suppliedOut (c : Ctx) (Φ : Frame) (names : List (Nat × Nat)) (n 
   · rw [ite_eq_right_of_eq_false _ _ (eq_false hz)] at hq
     exact absurd hq (by simp)
   rw [ite_eq_left_of_eq_true _ _ (eq_true hz)] at hq
-  cases hp : unitProduct n (qs.zip exps) with
+  cases hp : suppliedProduct n (qs.zip exps) with
   | ok p => rw [hp] at hq; simp only [Option.some.injEq] at hq; subst hq; exact Outcome.Pure.of_val _
   | error cause => rw [hp] at hq; simp only [Option.some.injEq] at hq; subst hq; exact c.raise_pure _ _
 
@@ -344,8 +344,8 @@ theorem Finds.pure {c : Ctx} {op : Expr} {M : Memo} {Φ : Frame} {cond : Expr} {
 
 mutual
 
-theorem ReadsSup.pure {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat} {T : Ty}
-    {rv : ReqVal} {rs : List Place} {o : Outcome} (h : ReadsSup c M Φ i l T rv rs o) :
+theorem ReadsSup.pure {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty} {T : Ty}
+    {rv : ReqVal} {rs : List Place} {o : Outcome} (h : ReadsSup c M Φ i l Tm T rv rs o) :
     o.Pure := by
   cases h with
   | wrong hn => exact c.raise_pure _ _
@@ -1164,8 +1164,8 @@ theorem ReadsSup.ob {c : Ctx} {r' : Key → Option ReqVal}
     (hext : ∀ k v, c.req k = some v → r' k = some v) (hnew : NewKeysOk c r') {M M' : Memo}
     (hR : M.Rel M')
     {Φ : Frame} {i : Instance} {l : Nat} {T : Ty} {rv : ReqVal} {rs rs' : List Place}
-    {o o' : Outcome} (h : ReadsSup c M Φ i l T rv rs o)
-    (h' : ReadsSup (c.withReq r') M' Φ i l T rv rs' o') : Ob o o' := by
+    {o o' : Outcome} (h : ReadsSup c M Φ i l Tm T rv rs o)
+    (h' : ReadsSup (c.withReq r') M' Φ i l Tm T rv rs' o') : Ob o o' := by
   cases h with
   | wrong hn =>
     cases h' with
@@ -1232,8 +1232,8 @@ theorem ReadsItems.ob {c : Ctx} {r' : Key → Option ReqVal}
     (hext : ∀ k v, c.req k = some v → r' k = some v) (hnew : NewKeysOk c r') {M M' : Memo}
     (hR : M.Rel M')
     {Φ : Frame} {i : Instance} {l : Nat} {e : Elem} {xs : List ReqVal} {rs rs' : List Place}
-    {os os' : List Outcome} (h : ReadsItems c M Φ i l e xs rs os)
-    (h' : ReadsItems (c.withReq r') M' Φ i l e xs rs' os') : List.Forall₂ Ob os os' := by
+    {os os' : List Outcome} (h : ReadsItems c M Φ i l Tm e xs rs os)
+    (h' : ReadsItems (c.withReq r') M' Φ i l Tm e xs rs' os') : List.Forall₂ Ob os os' := by
   cases h with
   | nil => cases h' with | nil => exact List.Forall₂.nil
   | cons hx hr =>

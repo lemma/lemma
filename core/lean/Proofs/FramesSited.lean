@@ -128,8 +128,8 @@ inductive SitI (ev : Evidence) : Instance → Prop where
       (∀ d', ev.site p = some d' → d' = d) → (∀ a ∈ args, SitT ev a.2) → SitI ev (.mk d p args)
 
 inductive SitF (ev : Evidence) : Frame → Prop where
-  | mk {i : Instance} {bs : List (Thunk × Nat)} {o : Option Nat} :
-      SitI ev i → (∀ b ∈ bs, SitT ev b.1) → SitF ev (.mk i bs o)
+  | mk {i : Instance} {bs : List ((Thunk × Nat) × Expr)} {o : Option Nat} :
+      SitI ev i → (∀ b ∈ bs, SitT ev b.1.1) → SitF ev (.mk i bs o)
 
 end
 
@@ -147,10 +147,10 @@ def SoundSit (ev : Evidence) (M : Memo) : Prop :=
 theorem SitF.instance' {Φ : Frame} (h : SitF ev Φ) : SitI ev Φ.instance := by
   cases h with | mk hi _ => exact hi
 
-theorem SitF.bound {Φ : Frame} (h : SitF ev Φ) : ∀ b ∈ Φ.bound, SitT ev b.1 := by
+theorem SitF.bound {Φ : Frame} (h : SitF ev Φ) : ∀ b ∈ Φ.bound, SitT ev b.1.1 := by
   cases h with | mk _ hb => exact hb
 
-theorem SitF.of_parts {Φ : Frame} (hi : SitI ev Φ.instance) (hb : ∀ b ∈ Φ.bound, SitT ev b.1) :
+theorem SitF.of_parts {Φ : Frame} (hi : SitI ev Φ.instance) (hb : ∀ b ∈ Φ.bound, SitT ev b.1.1) :
     SitF ev Φ := by
   cases Φ with | mk i bs o => exact SitF.mk hi hb
 
@@ -160,8 +160,8 @@ theorem SitF.binder {Φ : Frame} {k : Nat} {t : Thunk} (h : SitF ev Φ) (hk : Φ
   obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hm
   exact h.bound b hb
 
-theorem SitF.extend {Φ : Frame} (h : SitF ev Φ) {t : Thunk} (ht : SitT ev t) (j : Nat) :
-    SitF ev (Φ.extend t j) := by
+theorem SitF.extend {op : Expr} {Φ : Frame} (h : SitF ev Φ) {t : Thunk} (ht : SitT ev t) (j : Nat) :
+    SitF ev (Φ.extend op t j) := by
   refine SitF.of_parts h.instance' ?_
   intro b hb
   simp only [Frame.extend, Frame.bound] at hb
@@ -302,7 +302,7 @@ theorem chooses_sit {M : Memo} (hM : SoundSit ev M) {Φ : Frame} {bs : List (Exp
   | other hc hn => exact ⟨SitO.noValue hn, by simpa using hF⟩
 
 theorem finds_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M) {Φ : Frame} {cond : Expr} {k : Nat}
-    {ts : List Thunk} {rs : List Place} {o : Outcome} (h : Finds c M Φ cond k ts rs o)
+    {ts : List Thunk} {rs : List Place} {o : Outcome} (h : Finds c M op Φ cond k ts rs o)
     (hF : SitF ev Φ) : (∀ t ∈ ts, SitT ev t) → SitO ev o ∧ ∀ r ∈ rs, SitF ev r.frame := by
   induction h with
   | nil => exact fun _ => ⟨SitO.raise _ _ _, by simp⟩
@@ -333,8 +333,8 @@ theorem finds_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M) {Φ : Frame} {cond :
     subst hr
     exact hF.extend (hts t (by simp)) k
 
-theorem elementPlaces_sit {Φ : Frame} (hF : SitF ev Φ) {ts : List Thunk}
-    (hts : ∀ t ∈ ts, SitT ev t) (e : Expr) : ∀ r ∈ elementPlaces Φ ts e, SitF ev r.frame := by
+theorem elementPlaces_sit {op : Expr} {Φ : Frame} (hF : SitF ev Φ) {ts : List Thunk}
+    (hts : ∀ t ∈ ts, SitT ev t) (e : Expr) : ∀ r ∈ elementPlaces op Φ ts e, SitF ev r.frame := by
   intro r hr
   unfold elementPlaces at hr
   obtain ⟨i, hi, rfl⟩ := List.mem_mapIdx.mp hr
@@ -1099,8 +1099,8 @@ theorem step_sit {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup
   | mapNone hl hn => exact ⟨SitO.noValue hn, by simp [hF]⟩
   | filter hl h ho =>
     have hts := (hM _ _ hl hF).list_inv
-    have hep := elementPlaces_sit hF hts
-    refine ⟨strict_sit ho (gets_sit hM h (hep _)) ?_, ?_⟩
+    have hep := fun op => elementPlaces_sit (op := op) hF hts
+    refine ⟨strict_sit ho (gets_sit hM h (hep _ _)) ?_, ?_⟩
     · intro vs _ hf
       simp only [Option.some.injEq] at hf
       subst hf
@@ -1108,12 +1108,12 @@ theorem step_sit {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup
     · intro r hr
       rcases List.mem_cons.mp hr with rfl | hr
       · exact hF
-      · exact hep _ r hr
+      · exact hep _ _ r hr
   | filterNone hl hn => exact ⟨SitO.noValue hn, by simp [hF]⟩
   | sort hl h ho =>
     have hts := (hM _ _ hl hF).list_inv
-    have hep := elementPlaces_sit hF hts
-    refine ⟨strict_sit ho (gets_sit hM h (hep _)) ?_, ?_⟩
+    have hep := fun op => elementPlaces_sit (op := op) hF hts
+    refine ⟨strict_sit ho (gets_sit hM h (hep _ _)) ?_, ?_⟩
     · intro vs _ hf
       simp only [Option.some.injEq] at hf
       subst hf
@@ -1121,7 +1121,7 @@ theorem step_sit {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup
     · intro r hr
       rcases List.mem_cons.mp hr with rfl | hr
       · exact hF
-      · exact hep _ r hr
+      · exact hep _ _ r hr
   | sortNone hl hn => exact ⟨SitO.noValue hn, by simp [hF]⟩
   | find hl h =>
     have hts := (hM _ _ hl hF).list_inv
@@ -1152,22 +1152,22 @@ theorem step_sit {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup
   | allNone hl hn => exact ⟨SitO.noValue hn, by simp [hF]⟩
   | sum hl h ho =>
     have hts := (hM _ _ hl hF).list_inv
-    have hep := elementPlaces_sit hF hts
-    refine ⟨strict_sit ho (gets_sit hM h (hep _)) (fun vs _ hf => sumOut_sit hf), ?_⟩
+    have hep := fun op => elementPlaces_sit (op := op) hF hts
+    refine ⟨strict_sit ho (gets_sit hM h (hep _ _)) (fun vs _ hf => sumOut_sit hf), ?_⟩
     intro r hr
     rcases List.mem_cons.mp hr with rfl | hr
     · exact hF
-    · exact hep _ r hr
+    · exact hep _ _ r hr
   | sumNone hl hn => exact ⟨SitO.noValue hn, by simp [hF]⟩
   | product hl h ho =>
     have hts := (hM _ _ hl hF).list_inv
-    have hep := elementPlaces_sit hF hts
-    refine ⟨strict_sit ho (gets_sit hM h (hep _))
+    have hep := fun op => elementPlaces_sit (op := op) hF hts
+    refine ⟨strict_sit ho (gets_sit hM h (hep _ _))
       (fun vs hvs hf => productOut_sit hvs hf), ?_⟩
     intro r hr
     rcases List.mem_cons.mp hr with rfl | hr
     · exact hF
-    · exact hep _ r hr
+    · exact hep _ _ r hr
   | productNone hl hn => exact ⟨SitO.noValue hn, by simp [hF]⟩
   | top h ho =>
     exact ⟨strict_sit ho (gets_sit hM h (by simp [hF]))

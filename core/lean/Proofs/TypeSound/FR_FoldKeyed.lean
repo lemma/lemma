@@ -139,7 +139,7 @@ theorem fold_placed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : M
     (hlT : Typed c.prog Γ l (.list E)) {T₀ : Ty} (hbT : Typed c.prog (Γ.push (.elem E)) b T₀)
     {ts : List Thunk}
     (hl : Mi ⟨Φ, l⟩ = some (.val (.list ts))) :
-    ∀ r ∈ ⟨Φ, l⟩ :: elementPlaces Φ ts b, Placed c A r := by
+    ∀ r ∈ ⟨Φ, l⟩ :: elementPlaces e Φ ts b, Placed c A r := by
   have hbw : ∀ T' ∈ Γ.binders, T'.WF c.prog Γ.definition := by
     cases H.frame with
     | mk hw' _ _ _ _ _ => exact hw'
@@ -156,7 +156,7 @@ theorem fold_placed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : M
   rcases List.mem_cons.mp hr with rfl | hr
   · exact ⟨d, Γ, al, ns, H.frame, hoccl, _, hlT⟩
   · obtain ⟨i, hi, rfl⟩ := List.mem_mapIdx.mp hr
-    have hfr := I.frameExtend c.prog A Φ Γ ns ts[i] (.elem E) 0 (i + 1) H.frame
+    have hfr := I.frameExtend c.prog A Φ Γ ns e ts[i] (.elem E) 0 (i + 1) H.frame
       (hth _ (List.getElem_mem hi)) hwE
     exact ⟨d, _, ab, _, hfr, hoccb, _, hbT⟩
 

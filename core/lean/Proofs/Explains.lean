@@ -61,9 +61,9 @@ theorem Chooses.congr {M M' : Memo} {Φ : Frame} {bs : List (Expr × Expr)} {d :
   | isFalse hc' hr ih => exact Chooses.isFalse (hc.get (by simp) hc') (ih hc.tail)
   | other hc' hn => exact Chooses.other (hc.get (by simp) hc') hn
 
-theorem Finds.congr {c : Ctx} {M M' : Memo} {Φ : Frame} {cond : Expr} {k : Nat}
-    {ts : List Thunk} {rs : List Place} {o : Outcome} (h : Finds c M Φ cond k ts rs o)
-    (hc : M.EqOn M' rs) : Finds c M' Φ cond k ts rs o := by
+theorem Finds.congr {c : Ctx} {op : Expr} {M M' : Memo} {Φ : Frame} {cond : Expr} {k : Nat}
+    {ts : List Thunk} {rs : List Place} {o : Outcome} (h : Finds c M op Φ cond k ts rs o)
+    (hc : M.EqOn M' rs) : Finds c M' op Φ cond k ts rs o := by
   induction h with
   | nil => exact Finds.nil
   | isTrue hc' hf => exact Finds.isTrue (hc.get (by simp) hc') (hf.congr hc.tail)

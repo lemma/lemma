@@ -70,10 +70,10 @@ def FrameOfInstance : Prop :=
 /-- A frame extended by a thunk of a type is well typed for the scope extended by that type, with the
 length of the thunk. -/
 def FrameExtend : Prop :=
-  ∀ (P : Program) (A : Annotations) (Φ : Frame) (Γ : Scope) (ns : List Nat) (t : Thunk)
+  ∀ (P : Program) (A : Annotations) (Φ : Frame) (Γ : Scope) (ns : List Nat) (op : Expr) (t : Thunk)
     (T : Ty) (n j : Nat),
     FrameTy P A Φ Γ ns → ThunkTy P A Φ t T n → T.WF P Γ.definition →
-    FrameTy P A (Φ.extend t j) (Γ.push T) (n :: ns)
+    FrameTy P A (Φ.extend op t j) (Γ.push T) (n :: ns)
 
 /-- A typed expression has a well-formed type, in a scope whose binders are well formed. -/
 def TypedWF : Prop :=

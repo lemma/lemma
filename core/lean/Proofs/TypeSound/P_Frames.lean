@@ -13,11 +13,11 @@ theorem frameOfInstance : FrameOfInstance := by
     FrameTy.mk (by simp) hi rfl rfl rfl (by simp [Instance.sizeFrame, Frame.binders])⟩
 
 theorem frameExtend (hF : ValTyFrame) : FrameExtend := by
-  intro P A Φ Γ ns t T n j hΦ ht hw
+  intro P A Φ Γ ns op t T n j hΦ ht hw
   cases hΦ with
   | mk hw0 hi hd hl hn hb =>
-    have hinst : (Φ.extend t j).instance = Φ.instance := rfl
-    have ht' : ThunkTy P A (Φ.extend t j) t T n := hF.2 P A Φ _ t T n (Or.inl hinst.symm) ht
+    have hinst : (Φ.extend op t j).instance = Φ.instance := rfl
+    have ht' : ThunkTy P A (Φ.extend op t j) t T n := hF.2 P A Φ _ t T n (Or.inl hinst.symm) ht
     refine FrameTy.mk ?_ ?_ ?_ ?_ ?_ ?_
     · intro T' hT'
       simp only [Scope.push, List.mem_cons] at hT'

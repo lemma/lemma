@@ -48,9 +48,9 @@ inductive Instance where
   | mk (definition : Nat) (path : Key) (arguments : List (Nat × Thunk))
 
 /-- A frame (7.1): an instance, what its binders are bound to (a thunk, and its position in the list
-it is an element of), and the member whose expression is evaluated in it (none for the size of a unit). -/
+it is an element of, and the list operator that binds it), and the member whose expression is evaluated in it (none for the size of a unit). -/
 inductive Frame where
-  | mk (instance_ : Instance) (binders : List (Thunk × Nat)) (owner : Option Nat)
+  | mk (instance_ : Instance) (bindings : List ((Thunk × Nat) × Expr)) (owner : Option Nat)
 
 end
 
@@ -69,11 +69,12 @@ inductive Cause where
   | precisionNotEnough
 
 /-- What a violation is about (3.2): the path of the instance, the member (not known until the
-`about` of the member fixes it, 7.3), and the positions of the list elements that enclose it. -/
+`about` of the member fixes it, 7.3), and the list elements that enclose it: the list operator that binds each (its expression) and the
+position of the element. -/
 structure Subject where
   path : Key
   member : Option Nat
-  positions : List Nat
+  binders : List (Expr × Nat)
 
 /-- The unmet requirements (3.2). -/
 inductive Requirement where

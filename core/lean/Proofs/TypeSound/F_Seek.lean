@@ -83,7 +83,7 @@ theorem seek_operand (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : 
 theorem finds_ty (I : Infra) {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame} {E : Elem}
     {cond : Expr} {m k : Nat} (hsound : SoundIn c A Mi)
     {ts : List Thunk} {rs : List Place} {o : Outcome}
-    (hts : ∀ t ∈ ts, ThunkTy c.prog A Φ t (.elem E) 0) (h : Finds c Mi Φ cond k ts rs o) :
+    (hts : ∀ t ∈ ts, ThunkTy c.prog A Φ t (.elem E) 0) (h : Finds c Mi op Φ cond k ts rs o) :
     OutcomeTy c.prog A Φ (.elem E) m o := by
   induction h with
   | nil => exact raise_ty _ _ _

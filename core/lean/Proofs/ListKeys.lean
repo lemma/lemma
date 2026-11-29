@@ -227,8 +227,8 @@ inductive CleanI : Instance → Prop where
       (∀ a ∈ args, CleanT a.2) → CleanI (.mk d p args)
 
 inductive CleanF : Frame → Prop where
-  | mk {i : Instance} {bs : List (Thunk × Nat)} {o : Option Nat} :
-      CleanI i → (∀ b ∈ bs, CleanT b.1) → CleanF (.mk i bs o)
+  | mk {i : Instance} {bs : List ((Thunk × Nat) × Expr)} {o : Option Nat} :
+      CleanI i → (∀ b ∈ bs, CleanT b.1.1) → CleanF (.mk i bs o)
 
 end
 
@@ -244,10 +244,10 @@ def SoundC (M : Memo) : Prop :=
 theorem CleanF.instance' {Φ : Frame} (h : CleanF Φ) : CleanI Φ.instance := by
   cases h with | mk hi _ => exact hi
 
-theorem CleanF.bound {Φ : Frame} (h : CleanF Φ) : ∀ b ∈ Φ.bound, CleanT b.1 := by
+theorem CleanF.bound {Φ : Frame} (h : CleanF Φ) : ∀ b ∈ Φ.bound, CleanT b.1.1 := by
   cases h with | mk _ hb => exact hb
 
-theorem CleanF.of_parts {Φ : Frame} (hi : CleanI Φ.instance) (hb : ∀ b ∈ Φ.bound, CleanT b.1) :
+theorem CleanF.of_parts {Φ : Frame} (hi : CleanI Φ.instance) (hb : ∀ b ∈ Φ.bound, CleanT b.1.1) :
     CleanF Φ := by
   cases Φ with | mk i bs o => exact CleanF.mk hi hb
 
@@ -257,8 +257,8 @@ theorem CleanF.binder {Φ : Frame} {k : Nat} {t : Thunk} (h : CleanF Φ) (hk : �
   obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hm
   exact h.bound b hb
 
-theorem CleanF.extend {Φ : Frame} (h : CleanF Φ) {t : Thunk} (ht : CleanT t) (j : Nat) :
-    CleanF (Φ.extend t j) := by
+theorem CleanF.extend {op : Expr} {Φ : Frame} (h : CleanF Φ) {t : Thunk} (ht : CleanT t) (j : Nat) :
+    CleanF (Φ.extend op t j) := by
   refine CleanF.of_parts h.instance' ?_
   intro b hb
   simp only [Frame.extend, Frame.bound] at hb
@@ -400,7 +400,7 @@ theorem chooses_clean {M : Memo} (hM : SoundC M) {Φ : Frame} {bs : List (Expr �
   | other hc hn => exact ⟨CleanO.noValue hn, by simpa using hF⟩
 
 theorem finds_clean {c : Ctx} {M : Memo} (hM : SoundC M) {Φ : Frame} {cond : Expr} {k : Nat}
-    {ts : List Thunk} {rs : List Place} {o : Outcome} (h : Finds c M Φ cond k ts rs o)
+    {ts : List Thunk} {rs : List Place} {o : Outcome} (h : Finds c M op Φ cond k ts rs o)
     (hF : CleanF Φ) : (∀ t ∈ ts, CleanT t) → CleanO o ∧ ∀ r ∈ rs, CleanF r.frame := by
   induction h with
   | nil => exact fun _ => ⟨CleanO.raise _ _ _, by simp⟩
@@ -431,8 +431,8 @@ theorem finds_clean {c : Ctx} {M : Memo} (hM : SoundC M) {Φ : Frame} {cond : Ex
     subst hr
     exact hF.extend (hts t (by simp)) k
 
-theorem elementPlaces_clean {Φ : Frame} (hF : CleanF Φ) {ts : List Thunk}
-    (hts : ∀ t ∈ ts, CleanT t) (e : Expr) : ∀ r ∈ elementPlaces Φ ts e, CleanF r.frame := by
+theorem elementPlaces_clean {op : Expr} {Φ : Frame} (hF : CleanF Φ) {ts : List Thunk}
+    (hts : ∀ t ∈ ts, CleanT t) (e : Expr) : ∀ r ∈ elementPlaces op Φ ts e, CleanF r.frame := by
   intro r hr
   unfold elementPlaces at hr
   obtain ⟨i, hi, rfl⟩ := List.mem_mapIdx.mp hr
@@ -1070,8 +1070,8 @@ theorem step_clean {c : Ctx} {M : Memo} (hM : SoundC M) {π : Place} {rs : List 
   | mapNone hl hn => exact ⟨CleanO.noValue hn, by simp [hF]⟩
   | filter hl h ho =>
     have hts := (hM _ _ hl hF).list_inv
-    have hep := elementPlaces_clean hF hts
-    refine ⟨strict_clean ho (gets_clean hM h (hep _)) ?_, ?_⟩
+    have hep := fun op => elementPlaces_clean (op := op) hF hts
+    refine ⟨strict_clean ho (gets_clean hM h (hep _ _)) ?_, ?_⟩
     · intro vs _ hf
       simp only [Option.some.injEq] at hf
       subst hf
@@ -1079,12 +1079,12 @@ theorem step_clean {c : Ctx} {M : Memo} (hM : SoundC M) {π : Place} {rs : List 
     · intro r hr
       rcases List.mem_cons.mp hr with rfl | hr
       · exact hF
-      · exact hep _ r hr
+      · exact hep _ _ r hr
   | filterNone hl hn => exact ⟨CleanO.noValue hn, by simp [hF]⟩
   | sort hl h ho =>
     have hts := (hM _ _ hl hF).list_inv
-    have hep := elementPlaces_clean hF hts
-    refine ⟨strict_clean ho (gets_clean hM h (hep _)) ?_, ?_⟩
+    have hep := fun op => elementPlaces_clean (op := op) hF hts
+    refine ⟨strict_clean ho (gets_clean hM h (hep _ _)) ?_, ?_⟩
     · intro vs _ hf
       simp only [Option.some.injEq] at hf
       subst hf
@@ -1092,7 +1092,7 @@ theorem step_clean {c : Ctx} {M : Memo} (hM : SoundC M) {π : Place} {rs : List 
     · intro r hr
       rcases List.mem_cons.mp hr with rfl | hr
       · exact hF
-      · exact hep _ r hr
+      · exact hep _ _ r hr
   | sortNone hl hn => exact ⟨CleanO.noValue hn, by simp [hF]⟩
   | find hl h =>
     have hts := (hM _ _ hl hF).list_inv
@@ -1123,22 +1123,22 @@ theorem step_clean {c : Ctx} {M : Memo} (hM : SoundC M) {π : Place} {rs : List 
   | allNone hl hn => exact ⟨CleanO.noValue hn, by simp [hF]⟩
   | sum hl h ho =>
     have hts := (hM _ _ hl hF).list_inv
-    have hep := elementPlaces_clean hF hts
-    refine ⟨strict_clean ho (gets_clean hM h (hep _)) (fun vs _ hf => sumOut_clean hf), ?_⟩
+    have hep := fun op => elementPlaces_clean (op := op) hF hts
+    refine ⟨strict_clean ho (gets_clean hM h (hep _ _)) (fun vs _ hf => sumOut_clean hf), ?_⟩
     intro r hr
     rcases List.mem_cons.mp hr with rfl | hr
     · exact hF
-    · exact hep _ r hr
+    · exact hep _ _ r hr
   | sumNone hl hn => exact ⟨CleanO.noValue hn, by simp [hF]⟩
   | product hl h ho =>
     have hts := (hM _ _ hl hF).list_inv
-    have hep := elementPlaces_clean hF hts
-    refine ⟨strict_clean ho (gets_clean hM h (hep _))
+    have hep := fun op => elementPlaces_clean (op := op) hF hts
+    refine ⟨strict_clean ho (gets_clean hM h (hep _ _))
       (fun vs hvs hf => productOut_clean hvs hf), ?_⟩
     intro r hr
     rcases List.mem_cons.mp hr with rfl | hr
     · exact hF
-    · exact hep _ r hr
+    · exact hep _ _ r hr
   | productNone hl hn => exact ⟨CleanO.noValue hn, by simp [hF]⟩
   | top h ho =>
     exact ⟨strict_clean ho (gets_clean hM h (by simp [hF]))

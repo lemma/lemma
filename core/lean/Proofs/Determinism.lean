@@ -107,9 +107,9 @@ theorem Chooses.det {M M' : Memo} (hA : M.Agree M') {Φ : Frame} {bs : List (Exp
     | isFalse hc' _ => have := hA.eq hc hc'; exact absurd this (hn _)
     | other hc' hn' => exact ⟨rfl, hA.eq hc hc'⟩
 
-theorem Finds.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {Φ : Frame} {cond : Expr} {k : Nat}
-    {ts : List Thunk} {rs rs' : List Place} {o o' : Outcome} (h : Finds c M Φ cond k ts rs o)
-    (h' : Finds c M' Φ cond k ts rs' o') : rs = rs' ∧ o = o' := by
+theorem Finds.det {c : Ctx} {op : Expr} {M M' : Memo} (hA : M.Agree M') {Φ : Frame} {cond : Expr} {k : Nat}
+    {ts : List Thunk} {rs rs' : List Place} {o o' : Outcome} (h : Finds c M op Φ cond k ts rs o)
+    (h' : Finds c M' op Φ cond k ts rs' o') : rs = rs' ∧ o = o' := by
   induction h generalizing rs' o' with
   | nil => cases h' with | nil => exact ⟨rfl, rfl⟩
   | isTrue hc hf =>

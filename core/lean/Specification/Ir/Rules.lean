@@ -91,19 +91,26 @@ def Frame.owner : Frame → Option Nat
   | .mk _ _ l => l
 
 /-- What the binders are bound to, with the positions of the elements. -/
-def Frame.bound : Frame → List (Thunk × Nat)
+def Frame.bound : Frame → List ((Thunk × Nat) × Expr)
   | .mk _ bs _ => bs
 
 /-- The thunks the binders are bound to, the nearest first. -/
-def Frame.binders (f : Frame) : List Thunk := f.bound.map (·.1)
+def Frame.binders (f : Frame) : List Thunk := f.bound.map (·.1.1)
 
 /-- The positions of the list elements that the binders are bound to, the nearest first. -/
-def Frame.positions (f : Frame) : List Nat := f.bound.map (·.2)
+def Frame.positions (f : Frame) : List Nat := f.bound.map (·.1.2)
+
+/-- The list operators that bind the binders (their expressions), the nearest first. -/
+def Frame.operators (f : Frame) : List Expr := f.bound.map (·.2)
+
+/-- The list elements that enclose a place: the operator that binds each and the position of the
+element, the nearest first (3.2). -/
+def Frame.enclosing (f : Frame) : List (Expr × Nat) := f.operators.zip f.positions
 
 /-- The frame of an element: the same instance, and the binder bound to a thunk at a position of its
 list (7.10). -/
-def Frame.extend (f : Frame) (t : Thunk) (j : Nat) : Frame :=
-  .mk f.instance ((t, j) :: f.bound) f.owner
+def Frame.extend (f : Frame) (op : Expr) (t : Thunk) (j : Nat) : Frame :=
+  .mk f.instance (((t, j), op) :: f.bound) f.owner
 
 def Definition.member (D : Definition) (l : Nat) : Option MemberDecl :=
   D.members.find? (·.label = l)
@@ -131,7 +138,7 @@ def Ctx.about (c : Ctx) (Φ : Frame) : Option Nat :=
     Φ.owner.bind fun l => (D.member l).map (·.about)
 
 /-- The subject of a violation raised at a place in a frame (3.2). -/
-def Ctx.subject (c : Ctx) (Φ : Frame) : Subject := ⟨Φ.instance.path, c.about Φ, Φ.positions⟩
+def Ctx.subject (c : Ctx) (Φ : Frame) : Subject := ⟨Φ.instance.path, c.about Φ, Φ.enclosing⟩
 
 /-- A source is final when its requirement is not `present` (3.2). -/
 def Source.IsFinal (s : Source) : Bool :=

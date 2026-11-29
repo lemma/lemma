@@ -69,19 +69,19 @@ inductive Chooses (M : Memo) : Frame → List (Expr × Expr) → Expr → List P
 
 /-- `find`: the conditions are read in order, from the position `k` of the first element; the first
 true one gives the element (7.10). -/
-inductive Finds (c : Ctx) (M : Memo) :
+inductive Finds (c : Ctx) (M : Memo) (op : Expr) :
     Frame → Expr → Nat → List Thunk → List Place → Outcome → Prop where
-  | nil {Φ : Frame} {cond : Expr} {k : Nat} : Finds c M Φ cond k [] [] (c.raise Φ (.match_ []))
+  | nil {Φ : Frame} {cond : Expr} {k : Nat} : Finds c M op Φ cond k [] [] (c.raise Φ (.match_ []))
   | isTrue {Φ : Frame} {cond : Expr} {k : Nat} {t : Thunk} {rest : List Thunk}
-      {rt : List Place} {o : Outcome} (hc : M ⟨Φ.extend t k, cond⟩ = some (.val (.bool true)))
-      (h : Forces M t rt o) : Finds c M Φ cond k (t :: rest) (⟨Φ.extend t k, cond⟩ :: rt) o
+      {rt : List Place} {o : Outcome} (hc : M ⟨Φ.extend op t k, cond⟩ = some (.val (.bool true)))
+      (h : Forces M t rt o) : Finds c M op Φ cond k (t :: rest) (⟨Φ.extend op t k, cond⟩ :: rt) o
   | isFalse {Φ : Frame} {cond : Expr} {k : Nat} {t : Thunk} {rest : List Thunk}
-      {rs : List Place} {o : Outcome} (hc : M ⟨Φ.extend t k, cond⟩ = some (.val (.bool false)))
-      (hr : Finds c M Φ cond (k + 1) rest rs o) :
-      Finds c M Φ cond k (t :: rest) (⟨Φ.extend t k, cond⟩ :: rs) o
+      {rs : List Place} {o : Outcome} (hc : M ⟨Φ.extend op t k, cond⟩ = some (.val (.bool false)))
+      (hr : Finds c M op Φ cond (k + 1) rest rs o) :
+      Finds c M op Φ cond k (t :: rest) (⟨Φ.extend op t k, cond⟩ :: rs) o
   | other {Φ : Frame} {cond : Expr} {k : Nat} {t : Thunk} {rest : List Thunk} {o : Outcome}
-      (hc : M ⟨Φ.extend t k, cond⟩ = some o) (hn : o.NoValue) :
-      Finds c M Φ cond k (t :: rest) [⟨Φ.extend t k, cond⟩] o
+      (hc : M ⟨Φ.extend op t k, cond⟩ = some o) (hn : o.NoValue) :
+      Finds c M op Φ cond k (t :: rest) [⟨Φ.extend op t k, cond⟩] o
 
 /-- The instance at a path (7.2): the root, an application in an instance at a path, or a row of a
 list that a member of such an instance has. The places read to find it. The path of an instance is
@@ -214,8 +214,8 @@ inductive ReadsItems (c : Ctx) (M : Memo) :
 end
 
 /-- The places of the elements of a list, with a given expression, each in its own frame. -/
-def elementPlaces (Φ : Frame) (ts : List Thunk) (e : Expr) : List Place :=
-  ts.mapIdx fun j t => ⟨Φ.extend t (j + 1), e⟩
+def elementPlaces (op : Expr) (Φ : Frame) (ts : List Thunk) (e : Expr) : List Place :=
+  ts.mapIdx fun j t => ⟨Φ.extend op t (j + 1), e⟩
 
 /-! ## The rule of a place -/
 
@@ -318,48 +318,48 @@ positions of the elements that enclose it; nothing is read (7.9). -/
   | map {Φ : Frame} {l body : Expr} {ts : List Thunk}
       (hl : M ⟨Φ, l⟩ = some (.val (.list ts))) :
       Step c M ⟨Φ, .map l body⟩ [⟨Φ, l⟩]
-        (.val (.list (ts.mapIdx fun j t => Thunk.pending body (Φ.extend t (j + 1)))))
+        (.val (.list (ts.mapIdx fun j t => Thunk.pending body (Φ.extend (.map l body) t (j + 1)))))
   | mapNone {Φ : Frame} {l body : Expr} {o : Outcome} (hl : M ⟨Φ, l⟩ = some o) (hn : o.NoValue) :
       Step c M ⟨Φ, .map l body⟩ [⟨Φ, l⟩] o
   | filter {Φ : Frame} {l cond : Expr} {ts : List Thunk} {os : List Outcome} {o : Outcome}
-      (hl : M ⟨Φ, l⟩ = some (.val (.list ts))) (h : Gets M (elementPlaces Φ ts cond) os)
+      (hl : M ⟨Φ, l⟩ = some (.val (.list ts))) (h : Gets M (elementPlaces (.filter l cond) Φ ts cond) os)
       (ho : strict os (fun vs => some (.val (.list (keep ts vs)))) = some o) :
-      Step c M ⟨Φ, .filter l cond⟩ (⟨Φ, l⟩ :: elementPlaces Φ ts cond) o
+      Step c M ⟨Φ, .filter l cond⟩ (⟨Φ, l⟩ :: elementPlaces (.filter l cond) Φ ts cond) o
   | filterNone {Φ : Frame} {l cond : Expr} {o : Outcome} (hl : M ⟨Φ, l⟩ = some o)
       (hn : o.NoValue) : Step c M ⟨Φ, .filter l cond⟩ [⟨Φ, l⟩] o
   | sort {Φ : Frame} {l key : Expr} {dir : Direction} {ts : List Thunk} {os : List Outcome}
-      {o : Outcome} (hl : M ⟨Φ, l⟩ = some (.val (.list ts))) (h : Gets M (elementPlaces Φ ts key) os)
+      {o : Outcome} (hl : M ⟨Φ, l⟩ = some (.val (.list ts))) (h : Gets M (elementPlaces (.sort l key dir) Φ ts key) os)
       (ho : strict os (fun vs => some (.val (.list (sortThunks (dir == .desc) ts vs)))) = some o) :
-      Step c M ⟨Φ, .sort l key dir⟩ (⟨Φ, l⟩ :: elementPlaces Φ ts key) o
+      Step c M ⟨Φ, .sort l key dir⟩ (⟨Φ, l⟩ :: elementPlaces (.sort l key dir) Φ ts key) o
   | sortNone {Φ : Frame} {l key : Expr} {dir : Direction} {o : Outcome} (hl : M ⟨Φ, l⟩ = some o)
       (hn : o.NoValue) : Step c M ⟨Φ, .sort l key dir⟩ [⟨Φ, l⟩] o
   | find {Φ : Frame} {l cond : Expr} {ts : List Thunk} {rs : List Place} {o : Outcome}
-      (hl : M ⟨Φ, l⟩ = some (.val (.list ts))) (h : Finds c M Φ cond 1 ts rs o) :
+      (hl : M ⟨Φ, l⟩ = some (.val (.list ts))) (h : Finds c M (.find l cond) Φ cond 1 ts rs o) :
       Step c M ⟨Φ, .find l cond⟩ (⟨Φ, l⟩ :: rs) o
   | findNone {Φ : Frame} {l cond : Expr} {o : Outcome} (hl : M ⟨Φ, l⟩ = some o) (hn : o.NoValue) :
       Step c M ⟨Φ, .find l cond⟩ [⟨Φ, l⟩] o
   | any {Φ : Frame} {l cond : Expr} {ts : List Thunk} {rs : List Place} {os : List Outcome}
       {o : Outcome} (hl : M ⟨Φ, l⟩ = some (.val (.list ts)))
-      (h : GetJunction M true (elementPlaces Φ ts cond) rs os) (ho : junction true os = some o) :
+      (h : GetJunction M true (elementPlaces (.any l cond) Φ ts cond) rs os) (ho : junction true os = some o) :
       Step c M ⟨Φ, .any l cond⟩ (⟨Φ, l⟩ :: rs) o
   | anyNone {Φ : Frame} {l cond : Expr} {o : Outcome} (hl : M ⟨Φ, l⟩ = some o) (hn : o.NoValue) :
       Step c M ⟨Φ, .any l cond⟩ [⟨Φ, l⟩] o
   | all {Φ : Frame} {l cond : Expr} {ts : List Thunk} {rs : List Place} {os : List Outcome}
       {o : Outcome} (hl : M ⟨Φ, l⟩ = some (.val (.list ts)))
-      (h : GetJunction M false (elementPlaces Φ ts cond) rs os) (ho : junction false os = some o) :
+      (h : GetJunction M false (elementPlaces (.all l cond) Φ ts cond) rs os) (ho : junction false os = some o) :
       Step c M ⟨Φ, .all l cond⟩ (⟨Φ, l⟩ :: rs) o
   | allNone {Φ : Frame} {l cond : Expr} {o : Outcome} (hl : M ⟨Φ, l⟩ = some o) (hn : o.NoValue) :
       Step c M ⟨Φ, .all l cond⟩ [⟨Φ, l⟩] o
   | sum {Φ : Frame} {l body : Expr} {ty : Elem} {ts : List Thunk} {os : List Outcome}
-      {o : Outcome} (hl : M ⟨Φ, l⟩ = some (.val (.list ts))) (h : Gets M (elementPlaces Φ ts body) os)
+      {o : Outcome} (hl : M ⟨Φ, l⟩ = some (.val (.list ts))) (h : Gets M (elementPlaces (.sum l body ty) Φ ts body) os)
       (ho : strict os (sumOut c Φ ty) = some o) :
-      Step c M ⟨Φ, .sum l body ty⟩ (⟨Φ, l⟩ :: elementPlaces Φ ts body) o
+      Step c M ⟨Φ, .sum l body ty⟩ (⟨Φ, l⟩ :: elementPlaces (.sum l body ty) Φ ts body) o
   | sumNone {Φ : Frame} {l body : Expr} {ty : Elem} {o : Outcome} (hl : M ⟨Φ, l⟩ = some o)
       (hn : o.NoValue) : Step c M ⟨Φ, .sum l body ty⟩ [⟨Φ, l⟩] o
   | product {Φ : Frame} {l body : Expr} {ts : List Thunk} {os : List Outcome}
-      {o : Outcome} (hl : M ⟨Φ, l⟩ = some (.val (.list ts))) (h : Gets M (elementPlaces Φ ts body) os)
+      {o : Outcome} (hl : M ⟨Φ, l⟩ = some (.val (.list ts))) (h : Gets M (elementPlaces (.product l body) Φ ts body) os)
       (ho : strict os (productOut c Φ) = some o) :
-      Step c M ⟨Φ, .product l body⟩ (⟨Φ, l⟩ :: elementPlaces Φ ts body) o
+      Step c M ⟨Φ, .product l body⟩ (⟨Φ, l⟩ :: elementPlaces (.product l body) Φ ts body) o
   | productNone {Φ : Frame} {l body : Expr} {o : Outcome} (hl : M ⟨Φ, l⟩ = some o)
       (hn : o.NoValue) : Step c M ⟨Φ, .product l body⟩ [⟨Φ, l⟩] o
   | top {Φ : Frame} {l n : Expr} {os : List Outcome} {o : Outcome}

@@ -78,11 +78,11 @@ theorem sortThunks_length (desc : Bool) (ts : List Thunk) (ks : List Value) :
   simp [List.length_zip]
 
 /-- The frame of an element of the operand of an operator with a body. -/
-theorem body_frame (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame}
+theorem body_frame (I : Infra) {op : Expr} {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame}
     {Γ : Scope} {ns : List Nat} {l : Expr} {E : Elem} {ts : List Thunk} {n : Nat}
     (H : LocalHyp c A L Mi Φ Γ ns) (hl : Typed c.prog Γ l (.list E))
     (hv : ValTy c.prog A Φ (.list ts) (.list E) n) :
-    ∀ t ∈ ts, ∀ j, FrameTy c.prog A (Φ.extend t j) (Γ.push (.elem E)) (0 :: ns) := by
+    ∀ t ∈ ts, ∀ j, FrameTy c.prog A (Φ.extend op t j) (Γ.push (.elem E)) (0 :: ns) := by
   intro t ht j
   cases hv with
   | list _ h =>
@@ -90,7 +90,7 @@ theorem body_frame (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Me
       refine I.typedWF c A L Γ l _ H.setup ?_ hl
       cases H.frame with
       | mk hw _ _ _ _ _ => exact hw
-    exact I.frameExtend c.prog A Φ Γ ns t (.elem E) 0 j H.frame (h t ht) hw
+    exact I.frameExtend c.prog A Φ Γ ns op t (.elem E) 0 j H.frame (h t ht) hw
 
 /-- The elements of the operand, kept, sorted or mapped, are typed as the operand's elements. -/
 theorem operand_list {c : Ctx} {A : Annotations} {Φ : Frame} {E : Elem} {ts : List Thunk} {n : Nat}

@@ -248,8 +248,8 @@ theorem Chooses.defd {M : Memo} {Φ : Frame} {bs : List (Expr × Expr)} {d : Exp
   | isFalse hc hr ih => exact Memo.Defd.cons hc ih
   | other hc hn => exact Memo.Defd.single hc
 
-theorem Finds.defd {c : Ctx} {M : Memo} {Φ : Frame} {cond : Expr} {k : Nat} {ts : List Thunk}
-    {rs : List Place} {o : Outcome} (h : Finds c M Φ cond k ts rs o) : M.Defd rs := by
+theorem Finds.defd {c : Ctx} {op : Expr} {M : Memo} {Φ : Frame} {cond : Expr} {k : Nat} {ts : List Thunk}
+    {rs : List Place} {o : Outcome} (h : Finds c M op Φ cond k ts rs o) : M.Defd rs := by
   induction h with
   | nil => exact Memo.Defd.nil
   | isTrue hc hf => exact Memo.Defd.cons hc hf.defd

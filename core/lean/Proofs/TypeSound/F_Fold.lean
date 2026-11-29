@@ -176,7 +176,7 @@ theorem fold_val (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo
     {ts : List Thunk} {os : List Outcome} {o : Outcome}
     {f : List Value → Option Outcome}
     (hl : Mi ⟨Φ, l⟩ = some (.val (.list ts)))
-    (h : Gets Mi (elementPlaces Φ ts b) os)
+    (h : Gets Mi (elementPlaces e Φ ts b) os)
     (ho : strict os f = some o)
     (hf : ∀ vs o, (∀ v ∈ vs, v.OfElem T) → f vs = some o → Good T o) :
     OutcomeTy c.prog A Φ (.elem T) a.length o := by
@@ -192,11 +192,11 @@ theorem fold_val (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo
   have hth : ∀ t ∈ ts, ThunkTy c.prog A Φ t (.elem E) 0 := by
     cases hv' with
     | list _ h => exact h
-  have hplace : ∀ π ∈ elementPlaces Φ ts b, ∀ o', Mi π = some o' →
+  have hplace : ∀ π ∈ elementPlaces e Φ ts b, ∀ o', Mi π = some o' →
       ∃ Φ', OutcomeTy c.prog A Φ' (.elem T) ab.length o' := by
     intro π hπ o' hm
     obtain ⟨i, hi, rfl⟩ := List.mem_mapIdx.mp hπ
-    have hfr := I.frameExtend c.prog A Φ Γ ns ts[i] (.elem E) 0 (i + 1) H.frame
+    have hfr := I.frameExtend c.prog A Φ Γ ns e ts[i] (.elem E) 0 (i + 1) H.frame
       (hth _ (List.getElem_mem hi)) hwE
     exact ⟨_, H.sound _ _ hm d _ ab _ (.elem T) hfr hoccb hbT⟩
   rcases strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hm, hfo⟩

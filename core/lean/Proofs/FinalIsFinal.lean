@@ -237,9 +237,9 @@ theorem Chooses.reads {M : Memo} {Φ : Frame} {bs : List (Expr × Expr)} {d : Ex
     · exact ih h1
   | other hc hn => exact (Memo.Reads.single hc).mp hr
 
-theorem Finds.reads {c : Ctx} {M : Memo} {Φ : Frame} {cond : Expr} {k : Nat}
+theorem Finds.reads {c : Ctx} {op : Expr} {M : Memo} {Φ : Frame} {cond : Expr} {k : Nat}
     {ts : List Thunk} {rs : List Place} {o : Outcome} {s : Source}
-    (h : Finds c M Φ cond k ts rs o) (hr : M.Reads rs s) : s ∈ o.sources := by
+    (h : Finds c M op Φ cond k ts rs o) (hr : M.Reads rs s) : s ∈ o.sources := by
   induction h with
   | nil => exact (Memo.Reads.nil hr).elim
   | isTrue hc hf =>

@@ -20,8 +20,8 @@ def Framed (c : Ctx) (A : Annotations) (r : Place) : Prop :=
     FrameTy c.prog A r.frame Γ' ns' ∧ Occ c.prog A d' Γ' ns' r.expr a' ∧
     ∃ T', Typed c.prog Γ' r.expr T'
 
-theorem elementPlaces_mem {Φ : Frame} {ts : List Thunk} {e : Expr} {r : Place}
-    (h : r ∈ elementPlaces Φ ts e) : ∃ t ∈ ts, ∃ j, r = ⟨Φ.extend t j, e⟩ := by
+theorem elementPlaces_mem {op : Expr} {Φ : Frame} {ts : List Thunk} {e : Expr} {r : Place}
+    (h : r ∈ elementPlaces op Φ ts e) : ∃ t ∈ ts, ∃ j, r = ⟨Φ.extend op t j, e⟩ := by
   obtain ⟨i, hi, rfl⟩ := List.mem_mapIdx.mp h
   exact ⟨ts[i], List.getElem_mem hi, i + 1, rfl⟩
 
@@ -63,7 +63,7 @@ theorem body_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : M
     (H : LocalHyp c A L Mi Φ Γ ns) (ho : Occ c.prog A d Γ ns e a) (hb : e.bodyOp? = some (l, x))
     (hp : a.parts = [al, ax]) (hl : Typed c.prog Γ l (.list E))
     (hv : ValTy c.prog A Φ (.list ts) (.list E) n) (hx : Typed c.prog (Γ.push (.elem E)) x T) :
-    ∀ t ∈ ts, ∀ j, Framed c A ⟨Φ.extend t j, x⟩ := by
+    ∀ t ∈ ts, ∀ j, Framed c A ⟨Φ.extend op t j, x⟩ := by
   intro t ht j
   exact ⟨d, Γ.push (.elem E), ax, 0 :: ns, FIter.body_frame I H hl hv t ht j,
     Occ.body ho hb hp hl hx, _, hx⟩
@@ -77,8 +77,8 @@ theorem part_occ {c : Ctx} {A : Annotations} {d : Nat} {Γ : Scope} {ns : List N
 
 /-- The places a search reads: the condition at an element, or a place to force an element. -/
 theorem finds_places {c : Ctx} {Mi : Memo} {Φ : Frame} {cond : Expr} {k : Nat} {ts : List Thunk}
-    {rs : List Place} {o : Outcome} (h : Finds c Mi Φ cond k ts rs o) :
-    ∀ r ∈ rs, (∃ t ∈ ts, ∃ j, r = ⟨Φ.extend t j, cond⟩) ∨
+    {rs : List Place} {o : Outcome} (h : Finds c Mi op Φ cond k ts rs o) :
+    ∀ r ∈ rs, (∃ t ∈ ts, ∃ j, r = ⟨Φ.extend op t j, cond⟩) ∨
       ∃ t ∈ ts, ∃ rt o', Forces Mi t rt o' ∧ r ∈ rt := by
   induction h with
   | nil => simp

@@ -334,8 +334,8 @@ theorem Chooses.pure {M : Memo} {Φ : Frame} {bs : List (Expr × Expr)} {d : Exp
   | isFalse hc hr ih => exact ih
   | other hc hn => exact hP _ _ hc
 
-theorem Finds.pure {c : Ctx} {M : Memo} {Φ : Frame} {cond : Expr} {k : Nat} {ts : List Thunk}
-    {rs : List Place} {o : Outcome} (hP : M.Pure) (h : Finds c M Φ cond k ts rs o) : o.Pure := by
+theorem Finds.pure {c : Ctx} {op : Expr} {M : Memo} {Φ : Frame} {cond : Expr} {k : Nat} {ts : List Thunk}
+    {rs : List Place} {o : Outcome} (hP : M.Pure) (h : Finds c M op Φ cond k ts rs o) : o.Pure := by
   induction h with
   | nil => exact c.raise_pure _ _
   | isTrue hc hf => exact hf.pure hP
@@ -832,9 +832,9 @@ theorem Chooses.ob {M M' : Memo} (hR : M.Rel M') {Φ : Frame} {bs : List (Expr �
     | isFalse hc' _ => exact Ob.triv hn (hR _ _ _ hc hc').no_final
     | other hc' hn' => exact hR _ _ _ hc hc'
 
-theorem Finds.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Rel M') {Φ : Frame}
+theorem Finds.ob {c : Ctx} {op : Expr} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Rel M') {Φ : Frame}
     {cond : Expr} {k : Nat} {ts : List Thunk} {rs rs' : List Place} {o o' : Outcome}
-    (h : Finds c M Φ cond k ts rs o) (h' : Finds (c.withReq r') M' Φ cond k ts rs' o') :
+    (h : Finds c M op Φ cond k ts rs o) (h' : Finds (c.withReq r') M' op Φ cond k ts rs' o') :
     Ob o o' := by
   induction h generalizing rs' o' with
   | nil => cases h' with | nil => exact Ob.refl _

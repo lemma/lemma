@@ -146,9 +146,9 @@ theorem Chooses.reads_of {M : Memo} {Φ : Frame} {bs : List (Expr × Expr)} {d :
   | other hc hn => exact (Memo.Reads.single hc).mpr hs
 
 /-- A source of `find` is read, or is the source that an exhausted search raises. -/
-theorem Finds.reads_of {c : Ctx} {M : Memo} {Φ : Frame} {cond : Expr} {k : Nat}
+theorem Finds.reads_of {c : Ctx} {op : Expr} {M : Memo} {Φ : Frame} {cond : Expr} {k : Nat}
     {ts : List Thunk} {rs : List Place} {o : Outcome} {s : Source}
-    (h : Finds c M Φ cond k ts rs o) (hs : s ∈ o.sources) :
+    (h : Finds c M op Φ cond k ts rs o) (hs : s ∈ o.sources) :
     M.Reads rs s ∨ s = ⟨c.subject Φ, .match_ []⟩ := by
   induction h with
   | nil =>

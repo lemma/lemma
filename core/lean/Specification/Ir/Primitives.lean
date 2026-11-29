@@ -51,7 +51,7 @@ noncomputable def make : Sc → Dimension → Value
 abbrev Res := Except Cause Value
 
 open Classical in
-/-- A number or a ratio within the limit, or the veto beyond it (8.2). -/
+/-- A number or a ratio within the limit, or the violation beyond it (8.2). -/
 noncomputable def exact (k : ℚ → Sc) (d : Dimension) (q : ℚ) : Res :=
   if Fits q then .ok (make (k q) d) else .error .beyondExact
 
@@ -62,12 +62,12 @@ def holds (b : Prop) [Decidable b] : Res := .ok (.bool (decide b))
 def nearest (q : ℚ) : Int := if 0 ≤ q then ⌊q + 1 / 2⌋ else ⌈q - 1 / 2⌉
 
 open Classical in
-/-- A whole multiple of a step, or the veto of a step that is not greater than zero (8.2). -/
+/-- A whole multiple of a step, or the violation of a step that is not greater than zero (8.2). -/
 noncomputable def stepped (k : ℚ → Sc) (d : Dimension) (round : ℚ → Int) (q step : ℚ) : Res :=
   if 0 < step then exact k d (round (q / step) * step) else .error .stepNotPositive
 
 open Classical in
-/-- A quotient, or the veto of a zero divisor (8.2). -/
+/-- A quotient, or the violation of a zero divisor (8.2). -/
 noncomputable def divided (k : ℚ → Sc) (d : Dimension) (q divisor : ℚ) : Res :=
   if divisor = 0 then .error .divisionByZero else exact k d q
 

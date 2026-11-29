@@ -234,13 +234,13 @@ def Operands (vs : List Value) (ts : List Elem) (ls : List (Option ℚ)) : Prop 
     ∀ p ∈ vs.zip ls, ∀ q, p.2 = some q → p.1 = .num q
 
 /-- **Soundness**: a primitive applied to operands of the types the operator table admits returns a
-value of the type that the table gives, or a veto. -/
+value of the type that the table gives, or a violation. -/
 def PrimitiveSound (δ : Precision) : Prop :=
   ∀ op vs ts ls E, Operands vs ts ls → opType op (ts.zip ls) = some E →
     ∃ r, Op.apply δ op vs = some r ∧ ∀ v, r = .ok v → v.OfElem E
 
-/-- **Definition**, for the rational arithmetic: exact in ℚ, with the veto beyond the limit and the
-veto of a division by zero (8.2). -/
+/-- **Definition**, for the rational arithmetic: exact in ℚ, with the violation beyond the limit and the
+violation of a division by zero (8.2). -/
 def ExactArithmetic (δ : Precision) : Prop :=
   (∀ a b, Op.apply δ .add [.num a, .num b] = some (exact .num 0 (a + b))) ∧
   (∀ a b, Op.apply δ .sub [.num a, .num b] = some (exact .num 0 (a - b))) ∧

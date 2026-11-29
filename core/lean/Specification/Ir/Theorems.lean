@@ -96,8 +96,8 @@ def Raises (c : Ctx) (M : Memo) (e : Entry) (s : Source) : Prop :=
 
 /-- The sources of a violation (3.2, 7.3, theorem 4):
 
-- **passed on:** a source that a rule reads in a violation and gives in its violation is the same
-  source;
+- **passed on:** a source of a violation that a rule does not raise is among the sources it read, in
+  the places it reads;
 - **raised:** every other source is of a requirement that fails where the rule is, with the subject
   of its place;
 - **found:** so every source of a place is raised at a place of its trace, that holds it and reads no
@@ -126,8 +126,8 @@ def Expr.IsJunction : Expr → Prop
   | _ => False
 
 /-- If the rule of a place reads a violation with a final source, the place is a violation that holds
-that source, with the exceptions for `and`, `or`, `any` and `all`: when an operand decides it, it is
-that value, and otherwise, when an operand is a `present` violation, it is that violation. -/
+that source, with the exceptions for `and`, `or`, `any` and `all`: when an operand decides it, the
+place is that value, and otherwise it is a violation with a `present` source (7.5). -/
 def FinalIsFinal (es : List Entry) : Prop :=
   ∀ i e, es[i]? = some e →
     let M := Memo.ofEntries (es.take i)
@@ -152,9 +152,11 @@ def Extends (c c' : Ctx) : Prop :=
     ∀ k, c.req k = none → c'.req k ≠ none → c.evidence.KeyOfNoFallback c.prog k
 
 /-- Under extension a value stays the same value, and the final sources of a violation stay among
-those of the new one. -/
-def Stability (c c' : Ctx) (es es' : List Entry) : Prop :=
-  IsAnswer c es → IsAnswer c' es' → Extends c c' → ∀ e ∈ es, ∀ e' ∈ es',
+those of the new one. It is stated for the answers for the swept places of an accepted request and of
+its extension, the places that evaluation reaches (12, theorem 7). -/
+def Stability (c c' : Ctx) (A : Annotations) (L : Limits) (es es' : List Entry) : Prop :=
+  Setup c A L → Setup c' A L → SweepLaw c (c.prog.bound A L.rows) es →
+    SweepLaw c' (c'.prog.bound A L.rows) es' → Extends c c' → ∀ e ∈ es, ∀ e' ∈ es',
     e.place = e'.place →
       (∀ v, e.outcome = .val v → e'.outcome = .val v) ∧
       (∀ s ∈ e.outcome.sources, s.IsFinal = true → s ∈ e'.outcome.sources)

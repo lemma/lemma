@@ -3,7 +3,7 @@ module
 public import Specification.Ir.Soundness
 
 /-! Theorem 8, the primitive contract (`CORE.md` 8.1): a primitive applied to operands of the types
-that its operator admits gives a value of the type that the table gives, or a veto. -/
+that its operator admits gives a value of the type that the table gives, or a violation. -/
 
 @[expose] public section
 

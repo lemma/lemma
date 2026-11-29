@@ -264,7 +264,7 @@ def EmptyPart : Value → Prop
 
 open Classical in
 /-- The product of the sizes of units to their exponents, as the primitives `pow` and `mul` give it,
-in the order of the factors: the first veto of a primitive. -/
+in the order of the factors: the first violation of a primitive. -/
 noncomputable def unitProduct : ℚ → List (ℚ × Int) → Except Cause ℚ
   | acc, [] => .ok acc
   | acc, (s, k) :: rest =>

@@ -52,38 +52,6 @@ theorem inst_mem : ∀ {os : List Outcome} {js : List Instance}, os.mapM Outcome
           | violation _ _ => simp [Outcome.inst?] at ho
         · exact List.mem_cons_of_mem _ (ih hm j hj)
 
-theorem sizePlaces_mem {P : Program} : ∀ {names : List (Nat × Nat)} {js : List Instance}
-    {ps : List Place}, sizePlaces P names js = some ps → ∀ r ∈ ps,
-    ∃ j ∈ js, ∃ (D : Definition) (m u : Nat) (e : Expr), P.definitions[j.definition]? = some D ∧
-      D.size m u = some e ∧ r = ⟨j.sizeFrame, e⟩ := by
-  intro names
-  induction names with
-  | nil =>
-    intro js ps h r hr
-    cases js with
-    | nil => simp [sizePlaces] at h; subst h; simp at hr
-    | cons _ _ => simp [sizePlaces] at h
-  | cons n rest ih =>
-    intro js ps h r hr
-    obtain ⟨m, u⟩ := n
-    cases js with
-    | nil => simp [sizePlaces] at h
-    | cons j js =>
-      simp only [sizePlaces] at h
-      cases hd : (P.definitions[j.definition]?).bind (·.size m u) with
-      | none => simp [hd] at h
-      | some e =>
-        cases hr' : sizePlaces P rest js with
-        | none => simp [hd, hr'] at h
-        | some more =>
-          simp [hd, hr'] at h
-          subst h
-          rcases List.mem_cons.mp hr with rfl | hr
-          · obtain ⟨D, hD, hsz⟩ := Option.bind_eq_some_iff.mp hd
-            exact ⟨j, List.mem_cons_self, D, m, u, e, hD, hsz, rfl⟩
-          · obtain ⟨j', hj', rest⟩ := ih hr' r hr
-            exact ⟨j', List.mem_cons_of_mem _ hj', rest⟩
-
 theorem size_mem {D : Definition} {m u : Nat} {e : Expr} (h : D.size m u = some e) :
     ∃ t ∈ D.tables, ∃ rw ∈ t.rows, rw.size = e := by
   obtain ⟨t, ht, h2⟩ := Option.bind_eq_some_iff.mp h
@@ -185,7 +153,7 @@ theorem framedFam_prim (I : Infra) : FramedFam Fam.prim := by
   | _ => exact hF.elim
 
 open FRUnitPrim in
-theorem framedFam_unit (I : Infra) : FramedFam Fam.unit := by
+theorem framedFam_unit (I : Infra) : FramedFamG Fam.unit := by
   intro c A L Mi Φ Γ ns d e a T rs o hF hyp hocc hP hstep r hr
   cases e with
   | unit fs =>
@@ -214,31 +182,23 @@ theorem framedFam_unit (I : Infra) : FramedFam Fam.unit := by
           obtain ⟨f, hf', rfl⟩ := List.mem_map.mp hmem
           exact hfr f hf'
         cases hstep with
-        | @unitNone _ _ os hg hn ho => exact hri r hr
-        | @unitSized _ _ os osS js ps o' hg hj hp hs ho =>
+        | @unit _ _ os osS _ hg hs ho =>
           rcases List.mem_append.mp hr with hr | hr
-          · exact hri r hr
-          · have hjt : ∀ j ∈ js, InstTy c.prog A j := by
-              intro j hj'
-              obtain ⟨π, hπ, hm⟩ := FPrim.Gets.mem hg _ (inst_mem hj j hj')
-              obtain ⟨f, hf', rfl⟩ := List.mem_map.mp hπ
-              obtain ⟨s, hs⟩ := zip_mem hf' hss.symm
-              have hfp : f.1 ∈ (Expr.unit fs).parts := by
-                simp only [Expr.parts, List.mem_map]
-                exact ⟨f, hf', rfl⟩
-              obtain ⟨pa, hpa⟩ := zip_mem hfp hlen.symm
-              have hocc' := Occ.part hocc hpa (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven])
-              have hv := hyp.sound _ _ hm d Γ pa ns _ hyp.frame hocc' (hi _ hs)
-              have hv' : ValTy c.prog A Φ (.inst j) (.elem (.inst s)) pa.length := hv
-              cases hv' with
-              | scalar h => exact h.elim
-              | inst hit _ => exact hit
-            obtain ⟨j, hj', D, m, u, e', hD, hsz, hre⟩ := sizePlaces_mem hp r hr
-            subst hre
-            obtain ⟨t, ht', rw, hrw, rfl⟩ := size_mem hsz
-            have hocc2 := Occ.size (P := c.prog) (A := A) hD ht' hrw
-            have htyp := (hyp.setup.planned.haccepted.htyped.2.2 j.definition D hD).2.2 t ht' rw hrw
-            exact ⟨_, _, _, _, I.frameOfInstance _ _ j (hjt j hj') |>.2, hocc2, _, htyp.1⟩
+          · exact FramedG.of_typed (hri r hr)
+          · obtain ⟨m, u, j, hjm, rfl⟩ := sizePlaces_mem hr
+            obtain ⟨π, hπ, hm⟩ := FPrim.Gets.mem hg _ hjm
+            obtain ⟨f, hf', rfl⟩ := List.mem_map.mp hπ
+            obtain ⟨s, hs⟩ := zip_mem hf' hss.symm
+            have hfp : f.1 ∈ (Expr.unit fs).parts := by
+              simp only [Expr.parts, List.mem_map]
+              exact ⟨f, hf', rfl⟩
+            obtain ⟨pa, hpa⟩ := zip_mem hfp hlen.symm
+            have hocc' := Occ.part hocc hpa (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven])
+            have hv := hyp.sound _ _ hm d Γ pa ns _ hyp.frame hocc' (hi _ hs)
+            have hv' : ValTy c.prog A Φ (.inst j) (.elem (.inst s)) pa.length := hv
+            cases hv' with
+            | scalar h => exact h.elim
+            | inst hit _ => exact Or.inr ⟨m, u, j, rfl, hit⟩
   | _ => exact hF.elim
 
 end Lemma.Ir

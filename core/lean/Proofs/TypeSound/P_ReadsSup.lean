@@ -175,12 +175,8 @@ theorem readsSup_ty {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : F
   | text hs =>
     cases hs with
     | text h1 h2 => exact ValTy.scalar ⟨h1, h2⟩
-  | amountWrong hs hw => exact trivial
-  | amountNone hs hok hj hn ho =>
-    obtain ⟨S, h', rfl⟩ := violationOf_violation ho
-    exact trivial
-  | amount hs hmade hj hp hg ho =>
-    rename_i M' n' fs js ps rj osS
+  | amount hs hj hg ho =>
+    rename_i M' n' fs os osS rj
     cases hs with
     | amount h1 hf hu hd =>
       subst hd
@@ -190,8 +186,6 @@ theorem readsSup_ty {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : F
         obtain ⟨qs, hq, hro⟩ := Option.bind_eq_some_iff.mp hf'
         have hne : (fs.map fun f => f.2.2.2) ≠ [] := by simpa using hf
         split_ifs at hro with hneg
-        · obtain ⟨S, h', rfl⟩ := violationOf_violation hro
-          exact trivial
         · cases hp' : unitProduct n' (qs.zip (fs.map fun f => f.2.2.2)) with
           | error cause =>
             rw [hp'] at hro

@@ -21,6 +21,27 @@ def FramedFam (Fam : Expr → Prop) : Prop :=
       FrameTy c.prog A r.frame Γ' ns' ∧ Occ c.prog A d' Γ' ns' r.expr a' ∧
       ∃ T', Typed c.prog Γ' r.expr T'
 
+/-- A place of the program in a well-typed frame, or the place of the size of a unit (7.11) in the
+size frame of a well-typed instance, which no type has. -/
+def FramedG (c : Ctx) (A : Annotations) (r : Place) : Prop :=
+  (∃ (d' : Nat) (Γ' : Scope) (a' : Ann) (ns' : List Nat),
+    FrameTy c.prog A r.frame Γ' ns' ∧ Occ c.prog A d' Γ' ns' r.expr a' ∧
+    ∃ T', Typed c.prog Γ' r.expr T') ∨
+  ∃ (m u : Nat) (j : Instance), r = ⟨j.sizeFrame, .sizeOf m u⟩ ∧ InstTy c.prog A j
+
+theorem FramedG.of_typed {c : Ctx} {A : Annotations} {r : Place}
+    (h : ∃ (d' : Nat) (Γ' : Scope) (a' : Ann) (ns' : List Nat),
+      FrameTy c.prog A r.frame Γ' ns' ∧ Occ c.prog A d' Γ' ns' r.expr a' ∧
+      ∃ T', Typed c.prog Γ' r.expr T') : FramedG c A r := Or.inl h
+
+/-- The places that the rule of a place reads are framed, for the forms of expression in the family
+(the places of the sizes that a unit reads are the only that no type has). -/
+def FramedFamG (Fam : Expr → Prop) : Prop :=
+  ∀ (c : Ctx) (A : Annotations) (L : Limits) (Mi : Memo) (Φ : Frame) (Γ : Scope) (ns : List Nat)
+    (d : Nat) (e : Expr) (a : Ann) (T : Ty) (rs : List Place) (o : Outcome),
+    Fam e → LocalHyp c A L Mi Φ Γ ns → Occ c.prog A d Γ ns e a → TypedP c.prog Γ e T →
+    Step c Mi ⟨Φ, e⟩ rs o → ∀ r ∈ rs, FramedG c A r
+
 /-- The local soundness lemmas of all the families. -/
 structure Families : Prop where
   leaf : SoundFam Fam.leaf
@@ -40,8 +61,8 @@ structure FramedFamilies : Prop where
   leaf : FramedFam Fam.leaf
   read : FramedFam Fam.read
   apply : FramedFam Fam.apply
-  given : FramedFam Fam.given
-  unit : FramedFam Fam.unit
+  given : FramedFamG Fam.given
+  unit : FramedFamG Fam.unit
   prim : FramedFam Fam.prim
   logic : FramedFam Fam.logic
   iter : FramedFam Fam.iter

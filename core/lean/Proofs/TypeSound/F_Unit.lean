@@ -45,10 +45,8 @@ theorem unitOut_cases {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps :
     (∃ S h', o = .violation S h') ∨ ∃ p, o = .val (.amt p (.dimension dim)) ∧ Fits p := by
   unfold unitOut at h
   obtain ⟨qs, -, hq⟩ := Option.bind_eq_some_iff.mp h
-  by_cases hz : qs.any (fun q => q ≤ 0) = true
-  · simp only [hz, ite_true] at hq
-    exact Or.inl (violationOf_cases hq)
-  · simp only [hz, ite_false, Bool.false_eq_true] at hq
+  by_cases hz : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
+  · rw [ite_eq_left_of_eq_true _ _ (eq_true hz)] at hq
     cases hu : unitProduct 1 (qs.zip exps) with
     | error cause =>
       rw [hu] at hq
@@ -60,6 +58,8 @@ theorem unitOut_cases {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps :
       simp only [Option.some.injEq] at hq
       subst hq
       exact Or.inr ⟨p, rfl, unitProduct_fits _ 1 p fits_one hu⟩
+  · rw [ite_eq_right_of_eq_false _ _ (eq_false hz)] at hq
+    exact absurd hq (by simp)
 
 theorem violation_ty {P : Program} {A : Annotations} {Φ : Frame} {T : Ty} {n : Nat} {o : Outcome}
     (h : ∃ S h', o = .violation S h') : OutcomeTy P A Φ T n o := by
@@ -79,9 +79,7 @@ theorem soundFam_unit : SoundFam Fam.unit := by
           c.prog.combDim (fs.map fun f => (f.2.1, f.2.2.2)) := by
         simp [Program.factorsDim, Program.combDim, Function.comp_def]
       cases hstep with
-      | unitNone hg hn ho =>
-        exact violation_ty (violationOf_cases ho)
-      | @unitSized _ _ os osS _ _ _ hg hj hp hs ho =>
+      | @unit _ _ os osS _ hg hs ho =>
         unfold strict at ho
         by_cases hv : (os ++ osS).all Outcome.IsVal = true
         · simp only [hv, ite_true] at ho

@@ -103,6 +103,24 @@ theorem PathsRead.reads_of {c : Ctx} {M : Memo} {ks : List Key} {os : List Outco
     · exact (hp.reads_of hxs).mono fun z hz => List.mem_append_left _ hz
     · exact (ih ⟨x, hx, hxs⟩).mono fun z hz => List.mem_append_right _ hz
 
+theorem PathsReadW.reads_of {c : Ctx} {M : Memo} {w : Outcome} {ks : List Key}
+    {os : List Outcome} {rs : List Place} {s : Source} (h : PathsReadW c M w ks os rs)
+    (hs : OutcomesHave os s) : M.Reads rs s ∨ s ∈ w.sources := by
+  induction h with
+  | nil => obtain ⟨x, hx, _⟩ := hs; simp at hx
+  | read hok hp _ ih =>
+    obtain ⟨x, hx, hxs⟩ := hs
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact Or.inl ((hp.reads_of hxs).mono fun z hz => List.mem_append_left _ hz)
+    · rcases ih ⟨x, hx, hxs⟩ with h1 | h1
+      · exact Or.inl (h1.mono fun z hz => List.mem_append_right _ hz)
+      · exact Or.inr h1
+  | wrong hw _ ih =>
+    obtain ⟨x, hx, hxs⟩ := hs
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact Or.inr hxs
+    · exact ih ⟨x, hx, hxs⟩
+
 theorem GetJunction.reads_of {M : Memo} {b : Bool} {ps rs : List Place} {os : List Outcome}
     {s : Source} (h : GetJunction M b ps rs os) (hs : OutcomesHave os s) : M.Reads rs s := by
   induction h with
@@ -295,54 +313,74 @@ theorem lookupOut_sources {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome}
       exact ⟨rfl, _, rfl⟩
   · simp at ho
 
-theorem sizeRequirements_scale {names : List (Nat × Nat)} {qs : List ℚ} {r : Requirement}
-    (h : r ∈ sizeRequirements names qs) : ∃ m u q, r = .scalePositive m u q := by
-  unfold sizeRequirements at h
-  obtain ⟨p, _, hp⟩ := List.mem_map.mp h
-  exact ⟨_, _, _, hp.symm⟩
+theorem sizeOut_sources_cases {c : Ctx} {Φ : Frame} {m u : Nat} {oe o : Outcome} {s : Source}
+    (ho : sizeOut c Φ m u oe = some o) (hs : s ∈ o.sources) :
+    s ∈ oe.sources ∨ (s.subject = c.subject Φ ∧ ∃ q, s.requirement = .scalePositive m u q) := by
+  cases oe with
+  | violation S hS =>
+    simp only [sizeOut, Option.some.injEq] at ho
+    subst ho
+    exact Or.inl hs
+  | val v =>
+    simp only [sizeOut] at ho
+    split at ho
+    · rename_i q hq
+      split at ho
+      · simp only [Option.some.injEq] at ho
+        subst ho
+        rw [raise_sources hs]
+        exact Or.inr ⟨rfl, q, rfl⟩
+      · simp only [Option.some.injEq] at ho
+        subst ho
+        simp [Outcome.sources] at hs
+    · simp at ho
 
 theorem unitOut_sources {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps : List Int}
     {dim : Dimension} {vs : List Value} {o : Outcome} {s : Source}
     (ho : unitOut c Φ names exps dim vs = some o) (hs : s ∈ o.sources) :
-    s.subject = c.subject Φ ∧
-      (s.requirement.IsPrimitive ∨ ∃ m u q, s.requirement = .scalePositive m u q) := by
+    s.subject = c.subject Φ ∧ s.requirement.IsPrimitive := by
   unfold unitOut at ho
   obtain ⟨qs, _, hq⟩ := Option.bind_eq_some_iff.mp ho
-  by_cases hz : (qs.any fun q => decide (q ≤ 0)) = true
-  · simp only [hz, ↓reduceIte] at hq
-    obtain ⟨h1, h2⟩ := raiseAll_sources hq hs
-    exact ⟨h1, Or.inr (sizeRequirements_scale h2)⟩
-  · have hz' : (qs.any fun q => decide (q ≤ 0)) = false := by simpa using hz
-    simp only [hz', Bool.false_eq_true, ↓reduceIte] at hq
-    split at hq
-    · simp only [Option.some.injEq] at hq
-      subst hq
-      simp [Outcome.sources] at hs
-    · simp only [Option.some.injEq] at hq
-      subst hq
-      rw [raise_sources hs]
-      exact ⟨rfl, Or.inl (Cause.requirement_isPrimitive _ _ _)⟩
+  by_cases hz : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
+  swap
+  · rw [ite_eq_right_of_eq_false _ _ (eq_false hz)] at hq
+    exact absurd hq (by simp)
+  rw [ite_eq_left_of_eq_true _ _ (eq_true hz)] at hq
+  cases hp : unitProduct 1 (qs.zip exps) with
+  | ok p =>
+    rw [hp] at hq
+    simp only [Option.some.injEq] at hq
+    subst hq
+    simp [Outcome.sources] at hs
+  | error cause =>
+    rw [hp] at hq
+    simp only [Option.some.injEq] at hq
+    subst hq
+    rw [raise_sources hs]
+    exact ⟨rfl, Cause.requirement_isPrimitive _ _ _⟩
 
 theorem suppliedOut_sources {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {n : ℚ}
     {exps : List Int} {dim : Dimension} {vs : List Value} {o : Outcome} {s : Source}
     (ho : suppliedOut c Φ names n exps dim vs = some o) (hs : s ∈ o.sources) :
-    s.subject = c.subject Φ ∧
-      (s.requirement.IsPrimitive ∨ ∃ m u q, s.requirement = .scalePositive m u q) := by
+    s.subject = c.subject Φ ∧ s.requirement.IsPrimitive := by
   unfold suppliedOut at ho
   obtain ⟨qs, _, hq⟩ := Option.bind_eq_some_iff.mp ho
-  by_cases hz : (qs.any fun q => decide (q ≤ 0)) = true
-  · simp only [hz, ↓reduceIte] at hq
-    obtain ⟨h1, h2⟩ := raiseAll_sources hq hs
-    exact ⟨h1, Or.inr (sizeRequirements_scale h2)⟩
-  · have hz' : (qs.any fun q => decide (q ≤ 0)) = false := by simpa using hz
-    simp only [hz', Bool.false_eq_true, ↓reduceIte] at hq
-    split at hq
-    · simp only [Option.some.injEq] at hq
-      subst hq
-      simp [Outcome.sources] at hs
-    · simp only [Option.some.injEq] at hq
-      subst hq
-      rw [raise_sources hs]
-      exact ⟨rfl, Or.inl (Cause.requirement_isPrimitive _ _ _)⟩
+  by_cases hz : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
+  swap
+  · rw [ite_eq_right_of_eq_false _ _ (eq_false hz)] at hq
+    exact absurd hq (by simp)
+  rw [ite_eq_left_of_eq_true _ _ (eq_true hz)] at hq
+  cases hp : unitProduct n (qs.zip exps) with
+  | ok p =>
+    rw [hp] at hq
+    simp only [Option.some.injEq] at hq
+    subst hq
+    simp [Outcome.sources] at hs
+  | error cause =>
+    rw [hp] at hq
+    simp only [Option.some.injEq] at hq
+    subst hq
+    rw [raise_sources hs]
+    exact ⟨rfl, Cause.requirement_isPrimitive _ _ _⟩
 
 end Lemma.Ir

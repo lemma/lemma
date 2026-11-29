@@ -39,7 +39,7 @@ def Ctx.PathPending (c : Ctx) (q : Key) : Prop :=
 units it names are units of tables at instance sites, each of a rank lower than that of the `given`
 of the member (6.2), so that a request cannot make a member read a unit that reads the member. Whether the
 path of an instance is made by the request is not part of the shape of a value: it is read where the
-value is, one amount at a time (`ReadsSup.amountWrong`), so that what a range or a list holds besides
+value is, one amount at a time (`PathsReadW.wrong`), so that what a range or a list holds besides
 the amount keeps its own outcome. -/
 inductive Shape (c : Ctx) (d l : Nat) : Ty → ReqVal → Prop where
   | boolean {b : Bool} : Shape c d l (.elem .boolean) (.bool b)
@@ -209,45 +209,50 @@ noncomputable def lookupOut (c : Ctx) (Φ : Frame) : List Value → Option Outco
       else c.raise Φ (.match_ vs)
   | _ => none
 
-/-- The sizes that are not greater than zero, as requirements, for the units they are of (7.11). -/
-noncomputable def sizeRequirements (names : List (Nat × Nat)) (qs : List ℚ) : List Requirement :=
-  ((names.zip qs).filter fun p => decide (p.2 ≤ 0)).map fun p => .scalePositive p.1.1 p.1.2 p.2
+/-- The size of a unit in an instance, from the outcome of its row in the table (7.11): a violation
+is passed on, a size that is not greater than zero is the violation `scalePositive`, raised in the
+size frame, and any other size is itself. A value that is no number is no size. -/
+noncomputable def sizeOut (c : Ctx) (Φ : Frame) (m u : Nat) : Outcome → Option Outcome
+  | .violation S h => some (.violation S h)
+  | .val v =>
+    match numOf v with
+    | some q => if q ≤ 0 then some (c.raise Φ (.scalePositive m u q)) else some (.val v)
+    | none => none
 
-/-- The size of a unit that is not greater than zero is a violation; otherwise the product of the
-sizes to their exponents, in an amount of the dimension (7.11). -/
+/-- The product of the sizes of units to their exponents, in an amount of the dimension (7.11). The
+sizes are numbers greater than zero, one for each unit. -/
 noncomputable def unitOut (c : Ctx) (Φ : Frame) (names : List (Nat × Nat)) (exps : List Int) (dim : Dimension)
     (vs : List Value) : Option Outcome :=
   (vs.mapM numOf).bind fun qs =>
-    if qs.any (fun q => q ≤ 0) then c.raiseAll Φ (sizeRequirements names qs)
-    else
+    if qs.length = names.length ∧ ∀ q ∈ qs, 0 < q then
       match unitProduct 1 (qs.zip exps) with
       | .ok p => some (.val (.amt p (.dimension dim)))
       | .error cause => some (c.raise Φ (cause.requirement .mul vs))
+    else none
 
 /-- A supplied amount: the number times the product of the sizes (7.8). -/
 noncomputable def suppliedOut (c : Ctx) (Φ : Frame) (names : List (Nat × Nat)) (n : ℚ) (exps : List Int)
     (dim : Dimension) (vs : List Value) : Option Outcome :=
   (vs.mapM numOf).bind fun qs =>
-    if qs.any (fun q => q ≤ 0) then c.raiseAll Φ (sizeRequirements names qs)
-    else
+    if qs.length = names.length ∧ ∀ q ∈ qs, 0 < q then
       match unitProduct n (qs.zip exps) with
       | .ok p => some (.val (.amt p (if exps = [] then .ratio else .dimension dim)))
       | .error cause => some (c.raise Φ (cause.requirement .mul vs))
+    else none
 
 /-- The instance of a value, if it is one. -/
 def Outcome.inst? : Outcome → Option Instance
   | .val (.inst j) => some j
   | _ => none
 
-/-- The places of the sizes of the units of factors, in the instances they name (7.11). -/
-def sizePlaces (P : Program) :
-    List (Nat × Nat) → List Instance → Option (List Place)
-  | [], [] => some []
-  | (m, u) :: rest, j :: js =>
-    match (P.definitions[j.definition]?).bind (·.size m u), sizePlaces P rest js with
-    | some e, some more => some (⟨j.sizeFrame, e⟩ :: more)
-    | _, _ => none
-  | _, _ => none
+/-- The places of the sizes of the units of factors, in the instances that are values among the
+outcomes of the operands, in order (7.11). A size is read in every instance that is one, also when
+another operand is a violation. -/
+def sizePlaces (names : List (Nat × Nat)) (os : List Outcome) : List Place :=
+  (names.zip os).filterMap fun p =>
+    match p.2 with
+    | .val (.inst j) => some ⟨j.sizeFrame, .sizeOf p.1.1 p.1.2⟩
+    | _ => none
 
 /-- The places of the members of the key of an instance (7.10). -/
 def keyPlaces (P : Program) (j : Instance) : Option (List Place) :=

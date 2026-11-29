@@ -322,6 +322,18 @@ theorem PathsRead.reads {c : Ctx} {M : Memo} {ks : List Key} {os : List Outcome}
     · exact OutcomesHave.of_mem (List.mem_cons_self ..) (hp.reads h1)
     · exact (ih h1).cons_tail
 
+theorem PathsReadW.reads {c : Ctx} {M : Memo} {w : Outcome} {ks : List Key} {os : List Outcome}
+    {rs : List Place} {s : Source} (h : PathsReadW c M w ks os rs) (hr : M.Reads rs s) :
+    OutcomesHave os s := by
+  induction h with
+  | nil => exact (Memo.Reads.nil hr).elim
+  | read hok hp _ ih =>
+    rw [Memo.Reads.append] at hr
+    rcases hr with h1 | h1
+    · exact OutcomesHave.of_mem (List.mem_cons_self ..) (hp.reads h1)
+    · exact (ih h1).cons_tail
+  | wrong hw _ ih => exact (ih hr).cons_tail
+
 mutual
 
 theorem ReadsSup.reads {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat} {T : Ty}
@@ -333,13 +345,11 @@ theorem ReadsSup.reads {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat
   | bool => exact (Memo.Reads.nil hr).elim
   | num hf' => exact (Memo.Reads.nil hr).elim
   | text hs => exact (Memo.Reads.nil hr).elim
-  | amount hs hmade hj hp hg ho =>
+  | amount hs hj hg ho =>
     rw [Memo.Reads.append] at hr
     rcases hr with h1 | h1
-    · exact (hj.noReads h1).elim
-    · exact strict_final (hg.reads h1) hf ho
-  | amountWrong hs hw => exact (Memo.Reads.nil hr).elim
-  | amountNone hs hok hj hn ho => exact Outcome.needed_final (hj.reads hr) hf ho
+    · exact strict_final (hj.reads h1).append_left hf ho
+    · exact strict_final (hg.reads h1).append_right hf ho
   | ratio hs ho => exact (Memo.Reads.nil hr).elim
   | range hs ha hb ho =>
     rw [Memo.Reads.append] at hr
@@ -363,6 +373,16 @@ theorem ReadsItems.reads {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : N
     · exact (ReadsItems.reads hrest hf h1).cons_tail
 
 end
+
+/-- A source of the outcome of the row of a size is a source of the size: a violation is passed on. -/
+theorem sizeOut_sources {c : Ctx} {Φ : Frame} {m u : Nat} {oe o : Outcome} {s : Source}
+    (hs : s ∈ oe.sources) (h : sizeOut c Φ m u oe = some o) : s ∈ o.sources := by
+  cases oe with
+  | val v => simp [Outcome.sources] at hs
+  | violation S hS =>
+    simp only [sizeOut, Option.some.injEq] at h
+    subst h
+    exact hs
 
 /-- A final source that a rule reads is a source of its outcome, but for a junction. -/
 theorem Step.finalIsFinal {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
@@ -393,12 +413,12 @@ theorem Step.finalIsFinal {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o
   | givenSupplied hb hD hm hq hs => exact Or.inl (ReadsSup.reads hs hf hr)
   | givenFallback hb hq hh => exact Or.inl ((Memo.Reads.single hh).mp hr)
   | givenPresent hb hq => exact nil hr
-  | unitNone hg hn ho => exact Or.inl (Outcome.needed_final (hg.reads hr) hf ho)
-  | unitSized hg hj hp hs ho =>
+  | unit hg hs ho =>
     rw [Memo.Reads.append] at hr
     rcases hr with h1 | h1
     · exact Or.inl (strict_final (hg.reads h1).append_left hf ho)
     · exact Or.inl (strict_final (hs.reads h1).append_right hf ho)
+  | sizeOf hΦ hD he hh ho => exact Or.inl (sizeOut_sources ((Memo.Reads.single hh).mp hr) ho)
   | prim hg ho => exact Or.inl (strict_final (hg.reads hr) hf ho)
   | range hg ho => exact Or.inl (strict_final (hg.reads hr) hf ho)
   | lower hg ho => exact Or.inl (strict_final (hg.reads hr) hf ho)

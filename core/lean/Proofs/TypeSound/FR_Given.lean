@@ -48,12 +48,12 @@ theorem instanceAt_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {
     · exact ih r hr
     · simp at hr
       subst hr
-      obtain ⟨D, hD', rr, hrr, rfl, o, ho, hflag, rfl, -⟩ := (hSet.agrees.2.2 _ _ _ _).1 he
+      obtain ⟨D, hD', rr, hrr, rfl, o, ho, hflag, rfl, f', args', hfa⟩ := (hSet.agrees.2.2 _ _ _ _).1 he
       have hoccs : o ∈ D.occs A i.definition 0 := by
         unfold Definition.occs Definition.roots
         exact List.mem_flatMap.mpr ⟨rr.2, List.mem_map.mpr ⟨rr, hrr, rfl⟩, ho⟩
       have hocc := I.occOfOccs c A L i.definition D o hSet hD' hoccs hflag
-      obtain ⟨T, hTy⟩ := I.occTyped c A L i.definition _ [] _ _ hSet hocc
+      obtain ⟨T, hTy⟩ := I.occTyped c A L i.definition _ [] _ _ hSet hocc (by rw [hfa]; simp [Expr.IsSizeOf])
       have hfr : FrameTy c.prog A (i.frameOf rr.1) ⟨i.definition, []⟩ [] := by
         cases rr.1 with
         | none => exact (I.frameOfInstance c.prog A i hiT).2
@@ -74,8 +74,8 @@ theorem instanceAt_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {
       · simp at hx
         subst hx
         have hocc := Occ.member (P := c.prog) (A := A) hD' hmem
-        obtain ⟨T, hTy⟩ := I.occTyped c A L _ _ [] _ _ hSet hocc
-        exact ⟨_, _, _, _, (I.frameOfInstance c.prog A i hiT).1 _, hocc, _, hTy⟩
+        exact ⟨_, _, _, _, (I.frameOfInstance c.prog A i hiT).1 _, hocc, _,
+          ((hSet.planned.haccepted.htyped.2.2 _ D hD').2.1 m hmem).2.2.2.1⟩
     · exact forces_framed hf (hth t htm) x hx
 
 theorem instancesAt_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
@@ -104,8 +104,8 @@ theorem pathRead_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi
     · simp at hx
       subst hx
       have hocc := Occ.member (P := c.prog) (A := A) hD hmem
-      obtain ⟨T, hTy⟩ := I.occTyped c A L _ _ [] _ _ hSet hocc
-      exact ⟨_, _, _, _, (I.frameOfInstance c.prog A _ hiT).1 _, hocc, _, hTy⟩
+      exact ⟨_, _, _, _, (I.frameOfInstance c.prog A _ hiT).1 _, hocc, _,
+        ((hSet.planned.haccepted.htyped.2.2 _ _ hD).2.1 _ hmem).2.2.2.1⟩
 
 theorem pathsRead_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
     (hSet : Setup c A L) (hSnd : SoundIn c A Mi) {ks : List Key} {os : List Outcome}
@@ -118,67 +118,71 @@ theorem pathsRead_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {M
     · exact pathRead_framed I hSet hSnd hp r hr
     · exact ih r hr
 
-theorem sizePlaces_mem {P : Program} {fs : List (Nat × Nat)} {js : List Instance}
-    {ps : List Place} (h : sizePlaces P fs js = some ps) :
-    ∀ p ∈ ps, ∃ j ∈ js, ∃ (m u : Nat) (e : Expr),
-      ((P.definitions[j.definition]?).bind (·.size m u)) = some e ∧ p = ⟨j.sizeFrame, e⟩ := by
-  induction fs generalizing js ps with
-  | nil =>
-    cases js with
-    | nil => simp [sizePlaces] at h; subst h; intro p hp; simp at hp
-    | cons => simp [sizePlaces] at h
-  | cons f rest ih =>
-    cases js with
-    | nil => simp [sizePlaces] at h
-    | cons j js =>
-      obtain ⟨m, u⟩ := f
-      unfold sizePlaces at h
-      split at h
-      · rename_i e more he hmore
-        cases h
-        intro p hp
-        rcases List.mem_cons.mp hp with rfl | hp
-        · exact ⟨j, List.mem_cons_self .., m, u, e, he, rfl⟩
-        · obtain ⟨j', hj', rest⟩ := ih hmore p hp
-          exact ⟨j', List.mem_cons_of_mem _ hj', rest⟩
-      · simp at h
+theorem pathsReadW_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
+    (hSet : Setup c A L) (hSnd : SoundIn c A Mi) {w : Outcome} {ks : List Key} {os : List Outcome}
+    {rs : List Place} (h : PathsReadW c Mi w ks os rs) : ∀ r ∈ rs, Framed c A r := by
+  induction h with
+  | nil => intro r hr; simp at hr
+  | read hok hp _ ih =>
+    intro r hr
+    rcases List.mem_append.mp hr with hr | hr
+    · exact pathRead_framed I hSet hSnd hp r hr
+    · exact ih r hr
+  | wrong hw _ ih => exact ih
+
+theorem pathRead_typed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
+    (hSet : Setup c A L) (hSnd : SoundIn c A Mi) {q : Key} {o : Outcome} {rs : List Place}
+    (h : PathRead c Mi q o rs) : ∀ j, o = .val (.inst j) → InstTy c.prog A j := by
+  cases h with
+  | inst hi _ =>
+    intro j hj
+    cases hj
+    exact I.instanceAtTyped c A L Mi _ _ _ hSet hSnd hi
+  | missing => intro j hj; simp [Ctx.raise] at hj
+
+theorem pathsRead_typed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
+    (hSet : Setup c A L) (hSnd : SoundIn c A Mi) {w : Outcome} {ks : List Key}
+    {os : List Outcome} {rs : List Place} (h : PathsReadW c Mi w ks os rs)
+    (hw : ∀ j, w ≠ .val (.inst j)) :
+    ∀ j, (Outcome.val (.inst j)) ∈ os → InstTy c.prog A j := by
+  induction h with
+  | nil => intro j hj; simp at hj
+  | read hok hp _ ih =>
+    intro j hj
+    rcases List.mem_cons.mp hj with hj | hj
+    · exact pathRead_typed I hSet hSnd hp j hj.symm
+    · exact ih j hj
+  | wrong hw' _ ih =>
+    intro j hj
+    rcases List.mem_cons.mp hj with hj | hj
+    · exact (hw j hj.symm).elim
+    · exact ih j hj
 
 theorem sizePlaces_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
-    (hSet : Setup c A L) (hSnd : SoundIn c A Mi) {fs : List (Nat × Nat)} {js : List Instance}
-    {ps : List Place} {ks : List Key} {rj : List Place} (hj : InstancesAt c Mi ks js rj)
-    (h : sizePlaces c.prog fs js = some ps) : ∀ p ∈ ps, Framed c A p := by
+    (hSet : Setup c A L) (hSnd : SoundIn c A Mi) {names : List (Nat × Nat)} {os : List Outcome}
+    {w : Outcome} {ks : List Key} {rj : List Place} (hj : PathsReadW c Mi w ks os rj)
+    (hw : ∀ j, w ≠ .val (.inst j)) :
+    ∀ p ∈ sizePlaces names os, FramedG c A p := by
   intro p hp
-  obtain ⟨j, hj', m, u, e, he, rfl⟩ := sizePlaces_mem h p hp
-  have hjT := InstancesAt.typed I.instanceAtTyped hSet hSnd hj j hj'
-  obtain ⟨D, hD, hs⟩ := Option.bind_eq_some_iff.mp he
-  unfold Definition.size at hs
-  obtain ⟨t, ht, hs⟩ := Option.bind_eq_some_iff.mp hs
-  obtain ⟨r, hr, hre⟩ := Option.map_eq_some_iff.mp hs
-  have hocc : Occ c.prog A j.definition ⟨j.definition, []⟩ [] e
-      (A.size j.definition t.measure r.name) := by
-    subst hre
-    exact Occ.size hD (List.mem_of_find?_eq_some ht) (List.mem_of_find?_eq_some hr)
-  obtain ⟨T, hty⟩ := I.occTyped c A L _ _ _ _ _ hSet hocc
-  exact ⟨_, _, _, _, (I.frameOfInstance c.prog A j hjT).2, hocc, _, hty⟩
+  obtain ⟨m, u, j, hmem, rfl⟩ := sizePlaces_mem hp
+  exact Or.inr ⟨m, u, j, rfl, pathsRead_typed I hSet hSnd hj hw j hmem⟩
 
 mutual
 
 theorem readsSup_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
     {Φ : Frame} {i : Instance} {l : Nat} {T : Ty} {rv : ReqVal} {rs : List Place} {o : Outcome}
     (hSet : Setup c A L) (hSnd : SoundIn c A Mi) (h : ReadsSup c Mi Φ i l T rv rs o) :
-    ∀ r ∈ rs, Framed c A r := by
+    ∀ r ∈ rs, FramedG c A r := by
   cases h with
   | wrong _ => intro r hr; simp at hr
   | bool => intro r hr; simp at hr
   | num _ => intro r hr; simp at hr
   | text _ => intro r hr; simp at hr
-  | amountWrong hs hw => intro r hr; simp at hr
-  | amountNone hs hok hj hn ho => exact pathsRead_framed I hSet hSnd hj
-  | amount hs hmade hj hp hg ho =>
+  | amount hs hj hg ho =>
     intro r hr
     rcases List.mem_append.mp hr with hr | hr
-    · exact instancesAt_framed I hSet hSnd hj r hr
-    · exact sizePlaces_framed I hSet hSnd hj hp r hr
+    · exact FramedG.of_typed (pathsReadW_framed I hSet hSnd hj r hr)
+    · exact sizePlaces_framed I hSet hSnd hj (by intro j h; simp [Ctx.raise] at h) r hr
   | ratio _ _ => intro r hr; simp at hr
   | range hs ha hb ho =>
     intro r hr
@@ -192,7 +196,7 @@ theorem readsSup_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi
 theorem readsItems_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
     {Φ : Frame} {i : Instance} {l : Nat} {e : Elem} {xs : List ReqVal} {rs : List Place}
     {os : List Outcome} (hSet : Setup c A L) (hSnd : SoundIn c A Mi)
-    (h : ReadsItems c Mi Φ i l e xs rs os) : ∀ r ∈ rs, Framed c A r := by
+    (h : ReadsItems c Mi Φ i l e xs rs os) : ∀ r ∈ rs, FramedG c A r := by
   cases h with
   | nil => intro r hr; simp at hr
   | cons hx hr =>
@@ -205,7 +209,7 @@ end
 
 end FRGiven
 
-theorem framedFam_given (I : Infra) : FramedFam Fam.given := by
+theorem framedFam_given (I : Infra) : FramedFamG Fam.given := by
   intro c A L Mi Φ Γ ns d e a T rs o hF hl hocc hP hstep
   obtain ⟨l, fb, rfl⟩ : ∃ l fb, e = .given l fb := by
     cases e <;> first | exact ⟨_, _, rfl⟩ | exact hF.elim
@@ -232,7 +236,7 @@ theorem framedFam_given (I : Infra) : FramedFam Fam.given := by
       cases hi with
       | mk hb'' hs' =>
         have hth := hs' x hxm D m hD (by rw [hxl]; exact hmem)
-        exact FRGiven.forces_framed hf' hth
+        exact fun r hr => FramedG.of_typed (FRGiven.forces_framed hf' hth r hr)
     | @givenSupplied Φ' l' fb' D' m' rv rr o' hb hD' hm' hr hs =>
       exact FRGiven.readsSup_framed I hl.setup hl.sound hs
     | @givenFallback Φ' l' e' o' hb hr hh =>
@@ -246,6 +250,6 @@ theorem framedFam_given (I : Infra) : FramedFam Fam.given := by
       intro r hr'
       simp at hr'
       subst hr'
-      exact ⟨d, ⟨d, []⟩, pa, [], hl.frame, Occ.fallback hocc (by simp [hpa]), _, hf e' rfl⟩
+      exact FramedG.of_typed ⟨d, ⟨d, []⟩, pa, [], hl.frame, Occ.fallback hocc (by simp [hpa]), _, hf e' rfl⟩
 
 end Lemma.Ir

@@ -125,6 +125,6 @@ def Expr.occFuel : Nat → Nat → Bool → Ann → Expr → List (Expr × Nat �
       Expr.occFuel fuel c.2.2.1 c.2.2.2 c.2.1 c.1
 
 noncomputable def Expr.occ (F : Nat) (a : Ann) (e : Expr) : List (Expr × Nat × Bool × Ann) :=
-  Expr.occFuel (sizeOf e + 1) F false a e
+  Expr.occFuel (SizeOf.sizeOf e + 1) F false a e
 
 end Lemma.Ir

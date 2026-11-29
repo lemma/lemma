@@ -95,11 +95,15 @@ def Program.Linked (P : Program) (m : Nat) : Prop :=
     Relation.ReflTransGen (fun a b => a ∈ P.holders m ∧ b ∈ P.holders m ∧ P.Shares m a b) d e) ∧
   ((P.holders m).Nonempty → ∃ (d : Nat) (D : Definition) (u : Nat) (q : ℚ), P.definitions[d]? = some D ∧ D.constSize m u = some q)
 
+/-- A member with a `given` is a list of instances of a definition: a request gives its rows (7.2). -/
+def Program.RequestRows (P : Program) (d : Nat) : Prop :=
+  ∃ (d' : Nat) (D : Definition) (m : MemberDecl), P.definitions[d']? = some D ∧ m ∈ D.members ∧ m.expr.IsGiven ∧
+    (m.ty = .list (.inst {d}) ∨ m.ty = .list (.row d))
+
 /-- A request makes an instance of a definition (7.2): it is the root, or a member open to the
 request is a list of its instances. -/
 def Program.RequestMakes (P : Program) (d : Nat) : Prop :=
-  d = P.root ∨ ∃ (d' : Nat) (D : Definition) (m : MemberDecl), P.definitions[d']? = some D ∧ m ∈ D.members ∧ m.expr.IsGiven ∧
-    (m.ty = .list (.inst {d}) ∨ m.ty = .list (.row d))
+  d = P.root ∨ P.RequestRows d
 
 /-- A member of the definition `d` is well formed (6.4 1, 5, 6, 7). -/
 def Program.MemberOk (P : Program) (A : Annotations) (d : Nat) (m : MemberDecl) : Prop :=
@@ -180,7 +184,7 @@ noncomputable def Program.frames (P : Program) (A : Annotations) (N : Nat) : Nat
           match o.1 with
           | .apply f _ _ => f = d
           | _ => false).map (·.2.1)).flatten.sum).sum +
-    (if P.RequestMakes d ∧ d ≠ P.root then N else 0)
+    (if P.RequestRows d then N else 0)
 
 /-- The number of frames of a definition, with enough fuel. -/
 noncomputable def Program.framesOf (P : Program) (A : Annotations) (N d : Nat) : Nat :=

@@ -173,4 +173,48 @@ theorem Typed.principal {P : Program} {Γ : Scope} {e : Expr} {T : Ty} (h : Type
     exact ⟨T', h1.trans hs, h2⟩
   | _ => first | exact ⟨_, Ty.Sub.refl _, by constructor <;> assumption⟩
 
+/-- A size that is a value is a positive number, and the outcome of its row. -/
+theorem sizeOut_val {c : Ctx} {Φ : Frame} {m u : Nat} {oe : Outcome} {v : Value}
+    (h : sizeOut c Φ m u oe = some (.val v)) : ∃ q, numOf v = some q ∧ 0 < q ∧ oe = .val v := by
+  cases oe with
+  | violation S hS => simp [sizeOut] at h
+  | val v0 =>
+    simp only [sizeOut] at h
+    split at h
+    · rename_i q hq
+      split at h
+      · simp [Ctx.raise] at h
+      · rename_i hle
+        simp only [Option.some.injEq, Outcome.val.injEq] at h
+        subst h
+        exact ⟨q, hq, by simpa using hle, rfl⟩
+    · simp at h
+
+/-- The places of sizes are in the size frames of the instances among the outcomes. -/
+theorem sizePlaces_mem {names : List (Nat × Nat)} {os : List Outcome} {p : Place}
+    (h : p ∈ sizePlaces names os) :
+    ∃ (m u : Nat) (j : Instance), (Outcome.val (.inst j)) ∈ os ∧ p = ⟨j.sizeFrame, .sizeOf m u⟩ := by
+  unfold sizePlaces at h
+  obtain ⟨⟨nm, o⟩, hmem, hf⟩ := List.mem_filterMap.mp h
+  obtain ⟨-, ho⟩ := List.of_mem_zip hmem
+  simp only at hf
+  split at hf
+  · rename_i j
+    simp only [Option.some.injEq] at hf
+    subst hf
+    exact ⟨nm.1, nm.2, j, ho, rfl⟩
+  · simp at hf
+
+/-- The expression of the place of a size (7.11), which no program holds. -/
+def Expr.IsSizeOf : Expr → Prop
+  | .sizeOf .. => True
+  | _ => False
+
+/-- No typing is of the place of a size. -/
+theorem Typed.not_sizeOf {P : Program} {Γ : Scope} {e : Expr} {T : Ty} (h : Typed P Γ e T) :
+    ¬ e.IsSizeOf := by
+  induction h with
+  | sub _ _ _ ih => exact ih
+  | _ => simp [Expr.IsSizeOf]
+
 end Lemma.Ir

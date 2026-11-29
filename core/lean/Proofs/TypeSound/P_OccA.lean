@@ -15,6 +15,7 @@ theorem occDefinition : OccDefinition := by
   induction h with
   | member => rfl
   | size => rfl
+  | sizeOf => rfl
   | part _ _ _ _ ih => exact ih
   | operand _ _ _ ih => exact ih
   | body _ _ _ _ _ ih => exact ih
@@ -61,6 +62,8 @@ theorem occLong : OccLong := by
       unfold Definition.roots Definition.rootsOf
       simp only [List.map_append, List.map_flatMap, List.mem_append, List.mem_flatMap, List.mem_map]
       exact Or.inr ⟨t, ht, _, ⟨r, hr, rfl⟩, rfl⟩)⟩
+  | @sizeOf D t r hD ht hr =>
+    exact ⟨0, false, Long.node (by simp [Expr.parts, Ann.parts]) (by simp [Expr.LongLocal, Expr.TotalLocal, Expr.LongSelf, Ann.length]) (by simp [Expr.parts, Ann.parts])⟩
   | @part Γ ns e p a pa ho hp hn hg ih =>
     obtain ⟨F, b, hL⟩ := ih
     obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hp

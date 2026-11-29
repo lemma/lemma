@@ -149,6 +149,10 @@ inductive Expr where
   | unique (l : Expr)
   | index (l : Expr)
   | lookup (t : Expr) (keys : List Expr)
+  /-- The size of the unit `u` of the measure `m` in the instance of the frame, once it is known to be
+  greater than zero (7.11). It is no part of a program: only the places of the sizes that `unit` and
+  a supplied amount read have it, in the size frame of an instance. -/
+  | sizeOf (measure unit : Nat)
 
 /-! ## Programs (5.1) -/
 

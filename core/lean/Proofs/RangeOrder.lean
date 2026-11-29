@@ -33,7 +33,22 @@ theorem rangeOrder (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry) (h
   have hsnd : SoundIn c A (Memo.ofEntries es) := by
     have := soundIn_take infra families hS hA es.length
     rwa [List.take_length] at this
-  obtain ⟨d, Γ, a, ns, hF, hocc, T0, ht0⟩ := framed_all hS hL e he
+  rcases framed_all hS hL e he with ⟨d, Γ, a, ns, hF, hocc, T0, ht0⟩ | ⟨m, u, j, hp, hj⟩
+  swap
+  · obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem he
+    have hstep := hA.2 i es[i] (List.getElem?_eq_getElem hi)
+    rw [hp] at hstep
+    generalize es[i].reads = rs at hstep
+    generalize es[i].outcome = o at hstep hv
+    cases hstep with
+    | sizeOf hΦ hD hsz h ho =>
+      subst hv
+      obtain ⟨q, hq, -⟩ := sizeOut_val ho
+      refine ⟨fun lo hi' h => ?_, fun ts t lo hi' hl => ?_⟩
+      · subst h
+        simp [numOf] at hq
+      · subst hl
+        simp [numOf] at hq
   have hty : ValTy c.prog A e.place.frame v T0 a.length := by
     have := hsnd _ _ (Memo.ofEntries_of_mem hA.1 he) d Γ a ns T0 hF hocc ht0
     rw [hv] at this

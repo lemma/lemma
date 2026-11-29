@@ -278,38 +278,45 @@ theorem pureF_lookupOut (c : Ctx) (Φ : Frame) : PureF (lookupOut c Φ) := by
     · exact c.raise_pure _ _
   · simp at h
 
-theorem sizeRequirements_ne (names : List (Nat × Nat)) (qs : List ℚ) :
-    ∀ r ∈ sizeRequirements names qs, r ≠ .present := by
-  intro r hr
-  unfold sizeRequirements at hr
-  obtain ⟨x, _, rfl⟩ := List.mem_map.mp hr
-  simp
-
 theorem pureF_unitOut (c : Ctx) (Φ : Frame) (names : List (Nat × Nat)) (exps : List Int)
     (dim : Dimension) : PureF (unitOut c Φ names exps dim) := by
   intro vs o h
   unfold unitOut at h
   obtain ⟨qs, _, hq⟩ := Option.bind_eq_some_iff.mp h
-  by_cases h1 : qs.any (fun q => decide (q ≤ 0)) = true
-  · simp only [h1, ↓reduceIte] at hq
-    exact c.raiseAll_pure Φ _ (sizeRequirements_ne _ _) hq
-  · simp only [h1, Bool.false_eq_true, ↓reduceIte] at hq
-    split at hq
-    · simp only [Option.some.injEq] at hq; subst hq; exact Outcome.Pure.of_val _
-    · simp only [Option.some.injEq] at hq; subst hq; exact c.raise_pure _ _
+  by_cases hz : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
+  swap
+  · rw [ite_eq_right_of_eq_false _ _ (eq_false hz)] at hq
+    exact absurd hq (by simp)
+  rw [ite_eq_left_of_eq_true _ _ (eq_true hz)] at hq
+  cases hp : unitProduct 1 (qs.zip exps) with
+  | ok p => rw [hp] at hq; simp only [Option.some.injEq] at hq; subst hq; exact Outcome.Pure.of_val _
+  | error cause => rw [hp] at hq; simp only [Option.some.injEq] at hq; subst hq; exact c.raise_pure _ _
 
 theorem pureF_suppliedOut (c : Ctx) (Φ : Frame) (names : List (Nat × Nat)) (n : ℚ)
     (exps : List Int) (dim : Dimension) : PureF (suppliedOut c Φ names n exps dim) := by
   intro vs o h
   unfold suppliedOut at h
   obtain ⟨qs, _, hq⟩ := Option.bind_eq_some_iff.mp h
-  by_cases h1 : qs.any (fun q => decide (q ≤ 0)) = true
-  · simp only [h1, ↓reduceIte] at hq
-    exact c.raiseAll_pure Φ _ (sizeRequirements_ne _ _) hq
-  · simp only [h1, Bool.false_eq_true, ↓reduceIte] at hq
-    split at hq
-    · simp only [Option.some.injEq] at hq; subst hq; exact Outcome.Pure.of_val _
-    · simp only [Option.some.injEq] at hq; subst hq; exact c.raise_pure _ _
+  by_cases hz : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
+  swap
+  · rw [ite_eq_right_of_eq_false _ _ (eq_false hz)] at hq
+    exact absurd hq (by simp)
+  rw [ite_eq_left_of_eq_true _ _ (eq_true hz)] at hq
+  cases hp : unitProduct n (qs.zip exps) with
+  | ok p => rw [hp] at hq; simp only [Option.some.injEq] at hq; subst hq; exact Outcome.Pure.of_val _
+  | error cause => rw [hp] at hq; simp only [Option.some.injEq] at hq; subst hq; exact c.raise_pure _ _
+
+theorem sizeOut_pure {c : Ctx} {Φ : Frame} {m u : Nat} {oe o : Outcome} (hP : oe.Pure)
+    (h : sizeOut c Φ m u oe = some o) : o.Pure := by
+  cases oe with
+  | violation S hS => simp only [sizeOut, Option.some.injEq] at h; subst h; exact hP
+  | val v =>
+    simp only [sizeOut] at h
+    split at h
+    · split at h
+      · simp only [Option.some.injEq] at h; subst h; exact c.raise_pure _ _
+      · simp only [Option.some.injEq] at h; subst h; exact Outcome.Pure.of_val _
+    · simp at h
 
 /-! ## Every outcome of an answer is pure -/
 
@@ -345,9 +352,7 @@ theorem ReadsSup.pure {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat}
   | bool => exact Outcome.Pure.of_val _
   | num hf => exact Outcome.Pure.of_val _
   | text hs => exact Outcome.Pure.of_val _
-  | amount hs hmade hj hp hg ho => exact strict_pure (pureF_suppliedOut _ _ _ _ _ _) ho
-  | amountWrong hs hw => exact c.raise_pure _ _
-  | amountNone hs hok hj hn ho => exact strictNoValue_pure ho
+  | amount hs hj hg ho => exact strict_pure (fun vs o h => pureF_suppliedOut _ _ _ _ _ _ _ o h) ho
   | ratio hs ho =>
     obtain ⟨r, hr, hro⟩ := Option.map_eq_some_iff.mp ho
     have hp := pureF_primOut c Φ .mul _ r hr
@@ -378,9 +383,9 @@ theorem Step.pure {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outco
   | givenSupplied hb hD hm hr hs => exact ReadsSup.pure hs
   | givenFallback hb hr hh => exact hP _ _ hh
   | givenPresent hb hr => exact c.raise_pure _ _
-  | unitNone hg hn ho => exact strictNoValue_pure ho
-  | unitSized hg hj hp hs ho =>
+  | unit hg hs ho =>
     exact strict_pure (fun vs o h => pureF_unitOut _ _ _ _ _ _ o h) ho
+  | sizeOf hΦ hD he hh ho => exact sizeOut_pure (hP _ _ hh) ho
   | prim hg ho => exact strict_pure (pureF_primOut _ _ _) ho
   | range hg ho => exact strict_pure pureF_rangeOut ho
   | lower hg ho => exact strict_pure (pureF_endOut _) ho
@@ -1014,6 +1019,145 @@ theorem pathsRead_nonfinal {c : Ctx} {M : Memo} {ks : List Key} {os : List Outco
     · exact pathRead_nonfinal hp
     · exact ih x hx
 
+theorem raise_present_ob (c : Ctx) (Φ : Frame) (o' : Outcome) : Ob (c.raise Φ .present) o' :=
+  Ob.triv Outcome.NoValue.violation (by
+    intro s hs
+    simp only [Ctx.raise, Outcome.sources, List.mem_singleton] at hs
+    subst hs
+    simp [Source.IsFinal])
+
+theorem sizeOut_ob {c : Ctx} {r' : Key → Option ReqVal} {Φ : Frame} {m u : Nat}
+    {oe oe' o o' : Outcome} (hob : Ob oe oe') (h : sizeOut c Φ m u oe = some o)
+    (h' : sizeOut (c.withReq r') Φ m u oe' = some o') : Ob o o' := by
+  cases oe with
+  | val v =>
+    have hv := hob.val_left
+    subst hv
+    have e : sizeOut (c.withReq r') Φ m u (.val v) = sizeOut c Φ m u (.val v) := rfl
+    rw [e, h] at h'
+    cases h'
+    exact Ob.refl _
+  | violation S hS =>
+    simp only [sizeOut, Option.some.injEq] at h
+    subst h
+    by_cases hf : ∃ s ∈ S, s.IsFinal = true
+    · obtain ⟨s, hs, hfin⟩ := hf
+      have hn := hob.novalue (s := s) hs hfin
+      cases oe' with
+      | val v => exact (hn v rfl).elim
+      | violation S' hS' =>
+        simp only [sizeOut, Option.some.injEq] at h'
+        subst h'
+        exact hob
+    · refine Ob.triv Outcome.NoValue.violation ?_
+      intro s hs hfin
+      exact hf ⟨s, hs, hfin⟩
+
+theorem Gets.place_out {M : Memo} {ps : List Place} {os : List Outcome} {p : Place}
+    (h : Gets M ps os) (hp : p ∈ ps) : ∃ o ∈ os, M p = some o := by
+  induction h with
+  | nil => simp at hp
+  | @cons π ps o os hm hr ih =>
+    rcases List.mem_cons.mp hp with rfl | hp
+    · exact ⟨o, List.mem_cons_self .., hm⟩
+    · obtain ⟨o', ho', hm'⟩ := ih hp
+      exact ⟨o', List.mem_cons_of_mem _ ho', hm'⟩
+
+theorem sizePlaces_ob {names : List (Nat × Nat)} {os os' : List Outcome}
+    (h : List.Forall₂ Ob os os') : ∀ p ∈ sizePlaces names os, p ∈ sizePlaces names os' := by
+  induction h generalizing names with
+  | nil => intro p hp; simp [sizePlaces] at hp
+  | @cons a b l l' hab hr ih =>
+    intro p hp
+    cases names with
+    | nil => simp [sizePlaces] at hp
+    | cons nm names =>
+      have hsub : ∀ q ∈ sizePlaces names l', q ∈ sizePlaces (nm :: names) (b :: l') := by
+        intro q hq
+        unfold sizePlaces at hq ⊢
+        simp only [List.zip_cons_cons, List.filterMap_cons]
+        split <;> simp_all
+      cases a with
+      | violation S hS =>
+        have hp' : p ∈ sizePlaces names l := by
+          unfold sizePlaces at hp ⊢
+          simpa [List.zip_cons_cons, List.filterMap_cons] using hp
+        exact hsub p (ih p hp')
+      | val v =>
+        have hb := hab.val_left
+        subst hb
+        cases v with
+        | inst j =>
+          unfold sizePlaces at hp ⊢
+          simp only [List.zip_cons_cons, List.filterMap_cons] at hp ⊢
+          rcases List.mem_cons.mp hp with hp | hp
+          · simp [hp]
+          · have := ih p (by unfold sizePlaces; exact hp)
+            unfold sizePlaces at this
+            simp [this]
+        | _ =>
+          have hp' : p ∈ sizePlaces names l := by
+            unfold sizePlaces at hp ⊢
+            simpa [List.zip_cons_cons, List.filterMap_cons] using hp
+          exact hsub p (ih p hp')
+
+theorem Dom.append_sizes {M M' : Memo} (hR : M.Rel M') {names : List (Nat × Nat)}
+    {os os' osS osS' : List Outcome} (ho : List.Forall₂ Ob os os')
+    (hs : Gets M (sizePlaces names os) osS) (hs' : Gets M' (sizePlaces names os') osS') :
+    Dom (os ++ osS) (os' ++ osS') := by
+  constructor
+  · intro hall
+    simp only [List.all_append, Bool.and_eq_true] at hall
+    have e := (Dom.of_forall₂ ho).1 hall.1
+    subst e
+    have e2 := (Dom.of_forall₂ (Gets.ob hR hs hs')).1 hall.2
+    subst e2
+    rfl
+  · intro x hx s hs0 hfin
+    rcases List.mem_append.mp hx with hx | hx
+    · obtain ⟨x', hx', hs1⟩ := (Dom.of_forall₂ ho).2 x hx s hs0 hfin
+      exact ⟨x', List.mem_append_left _ hx', hs1⟩
+    · obtain ⟨p, hp, hm⟩ := FPrim.Gets.mem hs x hx
+      obtain ⟨x', hx', hm'⟩ := hs'.place_out (sizePlaces_ob ho p hp)
+      exact ⟨x', List.mem_append_right _ hx', (hR _ _ _ hm hm').2 s hs0 hfin⟩
+
+theorem PathRead.ob {c : Ctx} {r' : Key → Option ReqVal}
+    (hext : ∀ k v, c.req k = some v → r' k = some v) {M M' : Memo} (hR : M.Rel M')
+    {q : Key} {o o' : Outcome} {rs rs' : List Place} (h : PathRead c M q o rs)
+    (h' : PathRead (c.withReq r') M' q o' rs') : Ob o o' := by
+  cases h with
+  | inst hi hm =>
+    cases h' with
+    | inst hi' _ =>
+      obtain ⟨a, b⟩ := hi.eq hR hi'
+      subst a
+      exact Ob.refl _
+    | missing _ _ _ _ _ _ hr' hq' _ =>
+      obtain ⟨n, hn, -⟩ := (hm.ext hext) _ _ _ _ hq'
+      rw [hr'] at hn
+      cases hn
+  | missing _ _ _ _ _ _ _ _ _ => exact raise_present_ob _ _ _
+
+theorem PathsReadW.ob {c : Ctx} {r' : Key → Option ReqVal}
+    (hext : ∀ k v, c.req k = some v → r' k = some v) (hnew : NewKeysOk c r') {M M' : Memo}
+    (hR : M.Rel M') {w w' : Outcome} (hw : Ob w w') {ks : List Key} {os os' : List Outcome}
+    {rs rs' : List Place} (h : PathsReadW c M w ks os rs)
+    (h' : PathsReadW (c.withReq r') M' w' ks os' rs') : List.Forall₂ Ob os os' := by
+  induction h generalizing os' rs' with
+  | nil => cases h' with | nil => exact List.Forall₂.nil
+  | read hok hp _ ih =>
+    cases h' with
+    | read _ hp' hr' => exact List.Forall₂.cons (PathRead.ob hext hR hp hp') (ih hr')
+    | wrong hw' hr' =>
+      refine List.Forall₂.cons ?_ (ih hr')
+      cases hp with
+      | inst hi hm => exact (hw' (Or.inl (hm.ext hext))).elim
+      | missing _ _ _ _ _ _ _ _ _ => exact raise_present_ob _ _ _
+  | wrong hw0 _ ih =>
+    cases h' with
+    | read hok' hp' hr' => exact (hw0 (path_ext hext hnew hok')).elim
+    | wrong _ hr' => exact List.Forall₂.cons hw (ih hr')
+
 mutual
 
 theorem ReadsSup.ob {c : Ctx} {r' : Key → Option ReqVal}
@@ -1030,8 +1174,6 @@ theorem ReadsSup.ob {c : Ctx} {r' : Key → Option ReqVal}
     | num hf => exact (hn (Shape.number hf)).elim
     | text hs => exact (hn hs.ofWith).elim
     | amount hs => exact (hn hs.ofWith).elim
-    | amountWrong hs => exact (hn hs.ofWith).elim
-    | amountNone hs => exact (hn hs.ofWith).elim
     | ratio hs => exact (hn hs.ofWith).elim
     | range hs => exact (hn hs.ofWith).elim
     | list hs => exact (hn hs.ofWith).elim
@@ -1049,41 +1191,12 @@ theorem ReadsSup.ob {c : Ctx} {r' : Key → Option ReqVal}
     cases h' with
     | wrong hn => exact (hn hs.toWith).elim
     | text _ => exact Ob.refl _
-  | amount hs hmade hj hp hg ho =>
+  | amount hs hj hg ho =>
     cases h' with
     | wrong hn => exact (hn hs.toWith).elim
-    | amountWrong _ hw' =>
-      obtain ⟨f, hf, hf'⟩ := hw'
-      exact (hf' (Or.inl ((hmade f hf).ext hext))).elim
-    | amountNone _ _ hj' hn' _ =>
-      obtain ⟨js', hjs⟩ := hj'.made (fun k hk => by
-        obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hk
-        exact (hmade f hf).ext hext)
-      rw [hjs] at hn'
-      cases hn'
-    | amount _ _ hj' hp' hg' ho' =>
-      obtain ⟨a, b⟩ := hj.eq hR hj'
-      subst a b
-      have hps := hp.symm.trans hp'
-      cases hps
-      exact strict_ob (Dom.of_forall₂ (Gets.ob hR hg hg')) ho ho' (fun _ => rfl)
-  | amountWrong hs hw =>
-    cases h' with
-    | wrong hn => exact (hn hs.toWith).elim
-    | amountWrong _ _ => exact Ob.refl _
-    | amount _ hmade' _ _ _ _ =>
-      obtain ⟨f, hf, hf'⟩ := hw
-      exact (hf' (path_ext hext hnew (Or.inl (hmade' f hf)))).elim
-    | amountNone _ hok' _ _ _ =>
-      obtain ⟨f, hf, hf'⟩ := hw
-      exact (hf' (path_ext hext hnew (hok' f hf))).elim
-  | amountNone hs hok hj hn ho =>
-    obtain ⟨S, h2, rfl⟩ := violationOf_violation ho
-    refine Ob.triv Outcome.NoValue.violation ?_
-    intro s hs' hfin
-    obtain ⟨x, hx, hxs⟩ := needed_src ho hs'
-    rw [pathsRead_nonfinal hj x hx s hxs] at hfin
-    cases hfin
+    | amount _ hj' hg' ho' =>
+      exact strict_ob (Dom.append_sizes hR (PathsReadW.ob hext hnew hR (Ob.refl _) hj hj') hg hg')
+        ho ho' (fun _ => rfl)
   | ratio hs ho =>
     cases h' with
     | wrong hn => exact (hn hs.toWith).elim
@@ -1196,13 +1309,6 @@ theorem all_isVal_of_inst {os : List Outcome} {js : List Instance}
   obtain ⟨j, rfl⟩ := mapM_inst_val h y hy
   rfl
 
-theorem raise_present_ob (c : Ctx) (Φ : Frame) (o' : Outcome) : Ob (c.raise Φ .present) o' :=
-  Ob.triv Outcome.NoValue.violation (by
-    intro s hs
-    simp only [Ctx.raise, Outcome.sources, List.mem_singleton] at hs
-    subst hs
-    simp [Source.IsFinal])
-
 theorem Step.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Rel M')
     (hP : M'.Pure) (hext : ∀ k v, c.req k = some v → r' k = some v) (hnew : NewKeysOk c r')
     {π : Place}
@@ -1279,40 +1385,19 @@ theorem Step.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Rel
       have e := (hg _ _ _ rfl hr).symm.trans hr'
       cases e
     | givenFallback hb' hr' hh' => exact hR _ _ _ hh hh'
-  | unitNone hg0 hn ho =>
+  | unit hg0 hs ho =>
     cases h' with
-    | unitNone hg' hn' ho' =>
-      exact needed_ob (Dom.of_forall₂ (Gets.ob hR hg0 hg')) ho ho'
-    | unitSized hg' hj' hp' hs' ho' =>
-      refine Ob.triv ?_ ?_
-      · obtain ⟨hso, hne⟩ := violationOf_sources ho
-        intro v hv
-        subst hv
-        simp [Outcome.sources] at hso
-        exact hne hso
-      · intro s hs hfin
-        obtain ⟨x, hx, hsx⟩ := needed_src ho hs
-        obtain ⟨x', hx', hsx'⟩ := (Dom.of_forall₂ (Gets.ob hR hg0 hg')).2 x hx s hsx hfin
-        have hall := all_isVal_of_inst hj'
-        have := List.all_eq_true.mp hall x' hx'
-        rw [Outcome.isVal_false_of_source hsx'] at this
-        simp at this
-  | unitSized hg0 hj hp hs ho =>
+    | unit hg' hs' ho' =>
+      have hob := Gets.ob hR hg0 hg'
+      exact strict_ob (Dom.append_sizes hR hob hs hs') ho ho' (fun _ => rfl)
+  | sizeOf hΦ hD he hh ho =>
     cases h' with
-    | unitNone hg' hn' ho' =>
-      have hD := (Dom.of_forall₂ (Gets.ob hR hg0 hg')).1 (all_isVal_of_inst hj)
-      subst hD
-      rw [hj] at hn'
-      cases hn'
-    | unitSized hg' hj' hp' hs' ho' =>
-      have hD := (Dom.of_forall₂ (Gets.ob hR hg0 hg')).1 (all_isVal_of_inst hj)
-      subst hD
-      have e1 := hj.symm.trans hj'
-      cases e1
-      have e2 := hp.symm.trans hp'
-      cases e2
-      exact strict_ob (Dom.of_forall₂ (List.rel_append
-        (List.forall₂_same.mpr fun x _ => Ob.refl x) (Gets.ob hR hs hs'))) ho ho' (fun _ => rfl)
+    | sizeOf hΦ' hD' he' hh' ho' =>
+      rw [hD] at hD'
+      cases hD'
+      rw [he] at he'
+      cases he'
+      exact sizeOut_ob (hR _ _ _ hh hh') ho ho'
   | prim hg0 ho =>
     cases h' with
     | prim hg' ho' => exact strict_ob (Dom.of_forall₂ (Gets.ob hR hg0 hg')) ho ho' (fun _ => rfl)

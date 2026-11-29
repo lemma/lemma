@@ -130,6 +130,20 @@ inductive PathsRead (c : Ctx) (M : Memo) : List Key → List Outcome → List Pl
       (h : PathRead c M p o r) (hr : PathsRead c M rest os rr) :
       PathsRead c M (p :: rest) (o :: os) (r ++ rr)
 
+/-- The outcomes of the paths that an amount names, in order (7.2): a path that the request makes or may
+yet make is read (`PathRead`); a path that no request can make, a row beyond the rows of its list or a
+row of a list with a fallback or an argument, is the violation `w` that the amount raises for it, and
+reads nothing. Every path that can be read is read, also when another is not one. -/
+inductive PathsReadW (c : Ctx) (M : Memo) (w : Outcome) :
+    List Key → List Outcome → List Place → Prop where
+  | nil : PathsReadW c M w [] [] []
+  | read {q : Key} {rest : List Key} {o : Outcome} {os : List Outcome} {r rr : List Place}
+      (hok : c.PathMade q ∨ c.PathPending q) (h : PathRead c M q o r)
+      (hr : PathsReadW c M w rest os rr) : PathsReadW c M w (q :: rest) (o :: os) (r ++ rr)
+  | wrong {q : Key} {rest : List Key} {os : List Outcome} {rr : List Place}
+      (hw : ¬ (c.PathMade q ∨ c.PathPending q)) (hr : PathsReadW c M w rest os rr) :
+      PathsReadW c M w (q :: rest) (w :: os) rr
+
 mutual
 
 /-- A supplied value is read (7.8) in the frame `Φ` of the `given`: a value of the wrong shape is
@@ -147,34 +161,18 @@ inductive ReadsSup (c : Ctx) (M : Memo) :
   | text {Φ : Frame} {i : Instance} {l : Nat} {s : List Nat}
       (h : Shape c i.definition l (.elem .text) (.text s)) :
       ReadsSup c M Φ i l (.elem .text) (.text s) [] (.val (.text s))
+  /-- An amount: what each path it names gives (7.2), the instance or a violation; then the size of
+  each unit in the instances that are one, also when another path is a violation (7.4, 7.11); the
+  outcome of all of them is a strict one. -/
   | amount {Φ : Frame} {i : Instance} {l : Nat} {M' : Meas} {n : ℚ}
-      {fs : List (Key × Nat × Nat × Int)} {js : List Instance} {ps rj : List Place}
-      {osS : List Outcome} {o : Outcome}
+      {fs : List (Key × Nat × Nat × Int)} {os osS : List Outcome} {rj : List Place} {o : Outcome}
       (hs : Shape c i.definition l (.elem (.measure M')) (.amount n fs))
-      (hmade : ∀ f ∈ fs, c.PathMade f.1)
-      (hj : InstancesAt c M (fs.map (·.1)) js rj)
-      (hp : sizePlaces c.prog (fs.map fun f => (f.2.1, f.2.2.1)) js = some ps)
-      (h : Gets M ps osS)
-      (ho : strict osS (suppliedOut c Φ (fs.map fun f => (f.2.1, f.2.2.1)) n
-        (fs.map fun f => f.2.2.2) (c.prog.factorsDim fs)) = some o) :
-      ReadsSup c M Φ i l (.elem (.measure M')) (.amount n fs) (rj ++ ps) o
-  /-- An amount that names an instance that no request can make: the violation `shape` of the
-  amount, a row beyond the rows of its list, or a row of a list with a fallback or an argument. -/
-  | amountWrong {Φ : Frame} {i : Instance} {l : Nat} {M' : Meas} {n : ℚ}
-      {fs : List (Key × Nat × Nat × Int)}
-      (hs : Shape c i.definition l (.elem (.measure M')) (.amount n fs))
-      (hw : ∃ f ∈ fs, ¬ (c.PathMade f.1 ∨ c.PathPending f.1)) :
-      ReadsSup c M Φ i l (.elem (.measure M')) (.amount n fs) []
-        (c.raise Φ (.shape (.elem (.measure M'))))
-  /-- An amount that names a row that the request may yet give: the violation of the paths that
-  have no instance, by "all needed". -/
-  | amountNone {Φ : Frame} {i : Instance} {l : Nat} {M' : Meas} {n : ℚ}
-      {fs : List (Key × Nat × Nat × Int)} {os : List Outcome} {rj : List Place} {o : Outcome}
-      (hs : Shape c i.definition l (.elem (.measure M')) (.amount n fs))
-      (hok : ∀ f ∈ fs, c.PathMade f.1 ∨ c.PathPending f.1)
-      (hj : PathsRead c M (fs.map (·.1)) os rj) (hn : os.mapM Outcome.inst? = none)
-      (ho : strictNoValue os = some o) :
-      ReadsSup c M Φ i l (.elem (.measure M')) (.amount n fs) rj o
+      (hj : PathsReadW c M (c.raise Φ (.shape (.elem (.measure M')))) (fs.map (·.1)) os rj)
+      (h : Gets M (sizePlaces (fs.map fun f => (f.2.1, f.2.2.1)) os) osS)
+      (ho : strict (os ++ osS) (fun vs => suppliedOut c Φ (fs.map fun f => (f.2.1, f.2.2.1)) n
+        (fs.map fun f => f.2.2.2) (c.prog.factorsDim fs) (vs.drop fs.length)) = some o) :
+      ReadsSup c M Φ i l (.elem (.measure M')) (.amount n fs)
+        (rj ++ sizePlaces (fs.map fun f => (f.2.1, f.2.2.1)) os) o
   | ratio {Φ : Frame} {i : Instance} {l : Nat} {n : ℚ} {u : RatioUnit} {o : Outcome}
       (hs : Shape c i.definition l (.elem (.measure .ratio)) (.ratio n u))
       (ho : (primOut c Φ .mul [.num n, .num u.size]).map (fun r => match r with
@@ -266,20 +264,23 @@ positions of the elements that enclose it; nothing is read (7.9). -/
   | givenPresent {Φ : Frame} {l : Nat}
       (hb : Φ.instance.argument l = none) (hr : c.req (Φ.instance.path ++ [.label l]) = none) :
       Step c M ⟨Φ, .given l none⟩ [] (c.raise Φ .present)
-  /-- One unit: its instances, then the sizes in them (7.11). -/
-  | unitNone {Φ : Frame} {fs : List (Expr × Nat × Nat × Int)} {os : List Outcome} {o : Outcome}
-      (h : Gets M (fs.map fun f => ⟨Φ, f.1⟩) os) (hn : (os.mapM Outcome.inst?) = none)
-      (ho : strictNoValue os = some o) : Step c M ⟨Φ, .unit fs⟩ (fs.map fun f => ⟨Φ, f.1⟩) o
-  | unitSized {Φ : Frame} {fs : List (Expr × Nat × Nat × Int)} {os osS : List Outcome}
-      {js : List Instance} {ps : List Place} {o : Outcome}
-      (h : Gets M (fs.map fun f => ⟨Φ, f.1⟩) os) (hj : os.mapM Outcome.inst? = some js)
-      (hp : sizePlaces c.prog (fs.map fun f => (f.2.1, f.2.2.1)) js = some ps)
-      (hs : Gets M ps osS)
+  /-- One unit: its instances, then the sizes in the instances that are values, all of them read
+  (7.11). -/
+  | unit {Φ : Frame} {fs : List (Expr × Nat × Nat × Int)} {os osS : List Outcome} {o : Outcome}
+      (h : Gets M (fs.map fun f => ⟨Φ, f.1⟩) os)
+      (hs : Gets M (sizePlaces (fs.map fun f => (f.2.1, f.2.2.1)) os) osS)
       (ho : strict (os ++ osS) (fun vs => unitOut c Φ (fs.map fun f => (f.2.1, f.2.2.1))
         (fs.map fun f => f.2.2.2)
         (c.prog.factorsDim (fs.map fun f => ([], f.2.1, f.2.2.1, f.2.2.2))) (vs.drop fs.length)) =
         some o) :
-      Step c M ⟨Φ, .unit fs⟩ ((fs.map fun f => ⟨Φ, f.1⟩) ++ ps) o
+      Step c M ⟨Φ, .unit fs⟩
+        ((fs.map fun f => ⟨Φ, f.1⟩) ++ sizePlaces (fs.map fun f => (f.2.1, f.2.2.1)) os) o
+  /-- The size of a unit in the instance of its size frame: the outcome of its row in the table of the
+  definition, a size that is not greater than zero being a violation (7.11). -/
+  | sizeOf {Φ : Frame} {m u : Nat} {D : Definition} {e : Expr} {oe o : Outcome}
+      (hΦ : Φ = Φ.instance.sizeFrame) (hD : c.prog.definitions[Φ.instance.definition]? = some D)
+      (he : D.size m u = some e) (h : M ⟨Φ, e⟩ = some oe) (ho : sizeOut c Φ m u oe = some o) :
+      Step c M ⟨Φ, .sizeOf m u⟩ [⟨Φ, e⟩] o
   | prim {Φ : Frame} {op : Op} {es : List Expr} {os : List Outcome} {o : Outcome}
       (h : Gets M (es.map fun e => ⟨Φ, e⟩) os) (ho : strict os (primOut c Φ op) = some o) :
       Step c M ⟨Φ, .prim op es⟩ (es.map fun e => ⟨Φ, e⟩) o

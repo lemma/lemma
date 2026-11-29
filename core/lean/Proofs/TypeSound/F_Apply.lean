@@ -14,7 +14,7 @@ open Classical
 theorem apply_lt {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {d : Nat}
     {Γ : Scope} {ns : List Nat} {f n : Nat} {args : List (Nat × Expr)} {a : Ann}
     (ho : Occ c.prog A d Γ ns (.apply f n args) a) : f < d := by
-  obtain ⟨D, hD, r, hr, ⟨F, b, hm⟩, -⟩ := occ_reach ho
+  obtain ⟨D, hD, r, hr, ⟨F, b, hm⟩, -⟩ := occ_reach ho (by simp [Expr.IsSizeOf])
   have hmem : (D, d) ∈ c.prog.definitions.zipIdx := by
     have hd : d < c.prog.definitions.length := (List.getElem?_eq_some_iff.mp hD).1
     have : (c.prog.definitions.zipIdx)[d]? = some (D, d) := by

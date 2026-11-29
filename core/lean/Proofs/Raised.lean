@@ -9,15 +9,13 @@ is one of the places it reads, or is raised at the `given` in its frame, of a re
 
 namespace Lemma.Ir
 
-/-- The requirements that reading a supplied value raises: the shape, the size of a unit, and a
-primitive (7.8). -/
+/-- The requirements that reading a supplied value raises: the shape and a primitive (7.8). -/
 def GivenReq (r : Requirement) : Prop :=
-  r.IsPrimitive ∨ (∃ m u q, r = .scalePositive m u q) ∨ ∃ T, r = .shape T
+  r.IsPrimitive ∨ ∃ T, r = .shape T
 
 theorem GivenReq.ne_present {r : Requirement} (h : GivenReq r) : r ≠ .present := by
-  rcases h with h | ⟨m, u, q, rfl⟩ | ⟨T, rfl⟩
+  rcases h with h | ⟨T, rfl⟩
   · exact h.ne_present
-  · simp
   · simp
 
 theorem endOut_sources {u : Bool} {vs : List Value} {o : Outcome} {s : Source}
@@ -62,22 +60,21 @@ theorem ReadsSup.sources {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : N
   | wrong hn =>
     right
     rw [raise_sources hs]
-    exact ⟨rfl, Or.inr (Or.inr ⟨T, rfl⟩)⟩
+    exact ⟨rfl, Or.inr ⟨T, rfl⟩⟩
   | bool => simp [Outcome.sources] at hs
   | num hf' => simp [Outcome.sources] at hs
   | text hs' => simp [Outcome.sources] at hs
-  | amountWrong hs' hw =>
-    right
-    rw [raise_sources hs]
-    exact ⟨rfl, Or.inr (Or.inr ⟨_, rfl⟩)⟩
-  | amountNone hs' hok hj hn ho => exact Or.inl (hj.reads_of (Outcome.needed_sub ho hs))
-  | amount hs' hmade hj hp hg ho =>
-    rcases strict_sub (P := Raised c Φ GivenReq s) ho hs
-      (fun vs o' h1 h2 => by
-        obtain ⟨a, b⟩ := suppliedOut_sources h1 h2
-        exact ⟨a, Or.elim b Or.inl (fun x => Or.inr (Or.inl x))⟩) with h1 | h1
-    · exact Or.inl ((hg.reads_of h1).mono fun x hx => List.mem_append_right _ hx)
-    · exact Or.inr h1
+  | amount hs' hj hg ho =>
+    rcases strict_sub (P := s.subject = c.subject Φ ∧ s.requirement.IsPrimitive) ho hs
+      (fun vs o' h1 h2 => suppliedOut_sources h1 h2) with ⟨x, hx, hxs⟩ | h1
+    · rcases List.mem_append.mp hx with hx | hx
+      · rcases hj.reads_of ⟨x, hx, hxs⟩ with h1 | h1
+        · exact Or.inl (h1.mono fun y hy => List.mem_append_left _ hy)
+        · right
+          rw [raise_sources h1]
+          exact ⟨rfl, Or.inr ⟨_, rfl⟩⟩
+      · exact Or.inl ((hg.reads_of ⟨x, hx, hxs⟩).mono fun y hy => List.mem_append_right _ hy)
+    · exact Or.inr ⟨h1.1, Or.inl h1.2⟩
   | ratio hs' ho =>
     obtain ⟨r, hr, hmap⟩ := Option.map_eq_some_iff.mp ho
     right

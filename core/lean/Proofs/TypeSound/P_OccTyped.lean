@@ -102,21 +102,33 @@ theorem occTyped : OccTyped := by
   intro c A L d Γ ns e a hS h
   induction h with
   | @member D m hD hm =>
+    intro _
     exact ⟨_, (hS.planned.haccepted.htyped.2.2 _ D hD).2.1 m hm |>.2.2.2.1⟩
   | @size D t r hD ht hr =>
+    intro _
     exact ⟨_, ((hS.planned.haccepted.htyped.2.2 _ D hD).2.2 t ht r hr).1⟩
+  | sizeOf hD ht hr => intro h; exact absurd trivial h
   | @part Γ ns e p a pa ho hp hn hg ih =>
-    obtain ⟨T, hT⟩ := ih
+    intro hnp
+    have hne : ¬ e.IsSizeOf := by
+      intro hs
+      cases e <;> simp [Expr.IsSizeOf, Expr.parts] at hs hp
+    obtain ⟨T, hT⟩ := ih hne
     obtain ⟨T', -, hP⟩ := Typed.principal hT
     exact parts_typed hP hn hg (List.of_mem_zip hp).1
   | @operand Γ ns e l b a al ab ho hb hp ih =>
-    obtain ⟨T, hT⟩ := ih
+    intro _
+    have hne : ¬ e.IsSizeOf := by
+      intro hs
+      cases e <;> simp [Expr.IsSizeOf, Expr.bodyOp?] at hs hb
+    obtain ⟨T, hT⟩ := ih hne
     obtain ⟨T', -, hP⟩ := Typed.principal hT
     obtain ⟨E0, T0, hl, -⟩ := bodyOp_typed hP hb
     exact ⟨_, hl⟩
-  | @body Γ ns e l b a al ab E ho hb hp hT T₀ hb' ih => exact ⟨_, hb'⟩
+  | @body Γ ns e l b a al ab E ho hb hp hT T₀ hb' ih => intro _; exact ⟨_, hb'⟩
   | @fallback Γ ns l fb a pa f ho hp ih =>
-    obtain ⟨T0, hT0⟩ := ih
+    intro _
+    obtain ⟨T0, hT0⟩ := ih (by simp [Expr.IsSizeOf])
     obtain ⟨T', -, hP⟩ := Typed.principal hT0
     cases hP with
     | given hT1 hf =>

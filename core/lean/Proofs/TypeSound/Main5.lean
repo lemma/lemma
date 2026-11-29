@@ -35,12 +35,12 @@ theorem framedFamilies : FramedFamilies where
 later entry reads them. -/
 theorem framed_all {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {es : List Entry}
     (hL : SweepLaw c (c.prog.bound A L.rows) es) :
-    ∀ e ∈ es, Framed c A e.place := by
+    ∀ e ∈ es, FramedG c A e.place := by
   have hA := hL.1
   have hsnd : SoundIn c A (Memo.ofEntries es) := by
     have := soundIn_take infra families hS hA es.length
     rwa [List.take_length] at this
-  have key : ∀ k i e, es.length - i ≤ k → es[i]? = some e → Framed c A e.place := by
+  have key : ∀ k i e, es.length - i ≤ k → es[i]? = some e → FramedG c A e.place := by
     intro k
     induction k with
     | zero =>
@@ -50,7 +50,7 @@ theorem framed_all {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {
     | succ k ih =>
       intro i e hk he
       rcases hL.2.2.2 i e he with hsw | ⟨j, e1, e2, hij, h1, h2, hr⟩
-      · exact swept_framed infra hS hsnd hsw
+      · exact FramedG.of_typed (swept_framed infra hS hsnd hsw)
       · have h1' : e1 = e := by rw [he] at h1; exact (Option.some.inj h1).symm
         subst h1'
         have hf2 := ih j e2 (by
@@ -69,8 +69,24 @@ theorem typeSoundness (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry)
   have hsnd : SoundIn c A (Memo.ofEntries es) := by
     have := soundIn_take infra families hS hA es.length
     rwa [List.take_length] at this
-  obtain ⟨d, Γ, a, ns, hF, hocc, T0, ht0⟩ := framed_all hS hL e he
-  exact ⟨d, Γ, a, ns, hocc, hF, fun T ht =>
-    hsnd _ _ (Memo.ofEntries_of_mem hA.1 he) d Γ a ns T hF hocc ht⟩
+  rcases framed_all hS hL e he with ⟨d, Γ, a, ns, hF, hocc, -⟩ | ⟨m, u, j, hp, hj⟩
+  · exact ⟨d, Γ, a, ns, hocc, hF, fun T ht =>
+      hsnd _ _ (Memo.ofEntries_of_mem hA.1 he) d Γ a ns T hF hocc ht⟩
+  · obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem he
+    have hstep := hA.2 i es[i] (List.getElem?_eq_getElem hi)
+    rw [hp] at hstep
+    generalize es[i].reads = rs at hstep
+    generalize es[i].outcome = o at hstep
+    cases hstep with
+    | sizeOf hΦ hD hsz h ho =>
+      obtain ⟨t, r, ht, hr, rfl, rfl, -⟩ := Definition.size_spec hsz
+      refine ⟨j.definition, ⟨j.definition, []⟩, .node 0 0 0 0 [], [], ?_, ?_, ?_⟩
+      · rw [hp]
+        exact Occ.sizeOf hD ht hr
+      · rw [hp]
+        exact (infra.frameOfInstance c.prog A j hj).2
+      · intro T hT
+        rw [hp] at hT
+        exact absurd trivial (Typed.not_sizeOf hT)
 
 end Lemma.Ir

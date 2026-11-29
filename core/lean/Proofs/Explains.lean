@@ -109,6 +109,14 @@ theorem PathsRead.congr {c : Ctx} {M M' : Memo} {ks : List Key} {os : List Outco
   | nil => exact PathsRead.nil
   | cons hi hr ih => exact PathsRead.cons (hi.congr hc.left) (ih hc.right)
 
+theorem PathsReadW.congr {c : Ctx} {M M' : Memo} {w : Outcome} {ks : List Key} {os : List Outcome}
+    {rs : List Place} (h : PathsReadW c M w ks os rs) (hc : M.EqOn M' rs) :
+    PathsReadW c M' w ks os rs := by
+  induction h with
+  | nil => exact PathsReadW.nil
+  | read hok hp _ ih => exact PathsReadW.read hok (hp.congr hc.left) (ih hc.right)
+  | wrong hw _ ih => exact PathsReadW.wrong hw (ih hc)
+
 mutual
 
 theorem ReadsSup.congr {c : Ctx} {M M' : Memo} {Φ : Frame} {i : Instance} {l : Nat} {T : Ty}
@@ -119,10 +127,8 @@ theorem ReadsSup.congr {c : Ctx} {M M' : Memo} {Φ : Frame} {i : Instance} {l : 
   | bool => exact ReadsSup.bool
   | num hf => exact ReadsSup.num hf
   | text hs => exact ReadsSup.text hs
-  | amount hs hmade hj hp hg ho =>
-    exact ReadsSup.amount hs hmade (hj.congr hc.left) hp (hg.congr hc.right) ho
-  | amountWrong hs hw => exact ReadsSup.amountWrong hs hw
-  | amountNone hs hok hj hn ho => exact ReadsSup.amountNone hs hok (hj.congr hc) hn ho
+  | amount hs hj hg ho =>
+    exact ReadsSup.amount hs (hj.congr hc.left) (hg.congr hc.right) ho
   | ratio hs ho => exact ReadsSup.ratio hs ho
   | range hs ha hb ho =>
     exact ReadsSup.range hs (ReadsSup.congr ha hc.left) (ReadsSup.congr hb hc.right) ho
@@ -159,9 +165,8 @@ theorem Step.congr {c : Ctx} {M M' : Memo} {π : Place} {rs : List Place} {o : O
   | givenSupplied hb hD hm hr hs => exact Step.givenSupplied hb hD hm hr (ReadsSup.congr hs hc)
   | givenFallback hb hr hh => exact Step.givenFallback hb hr (hc.get (by simp) hh)
   | givenPresent hb hr => exact Step.givenPresent hb hr
-  | unitNone hg hn ho => exact Step.unitNone (hg.congr hc) hn ho
-  | unitSized hg hj hp hs ho =>
-    exact Step.unitSized (hg.congr hc.left) hj hp (hs.congr hc.right) ho
+  | unit hg hs ho => exact Step.unit (hg.congr hc.left) (hs.congr hc.right) ho
+  | sizeOf hΦ hD he hh ho => exact Step.sizeOf hΦ hD he (hc.get (by simp) hh) ho
   | prim hg ho => exact Step.prim (hg.congr hc) ho
   | range hg ho => exact Step.range (hg.congr hc) ho
   | lower hg ho => exact Step.lower (hg.congr hc) ho

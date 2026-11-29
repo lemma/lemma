@@ -42,12 +42,12 @@ theorem instanceAtTyped (hFo : FrameOfInstance) (hO : OccOfOccs) (hT : OccTyped)
   induction hI with
   | root hq => exact InstTy.mk (by simp) (by simp)
   | @app q p' i j n l e rs hi he h hp hq ih =>
-    obtain ⟨D, hD', r, hr, rfl, o, ho, hflag, rfl, -⟩ := (hSu.agrees.2.2 _ _ _ _).1 he
+    obtain ⟨D, hD', r, hr, rfl, o, ho, hflag, rfl, f', args', hfa⟩ := (hSu.agrees.2.2 _ _ _ _).1 he
     have hoccs : o ∈ D.occs A i.definition 0 := by
       unfold Definition.occs Definition.roots
       exact List.mem_flatMap.mpr ⟨r.2, List.mem_map.mpr ⟨r, hr, rfl⟩, ho⟩
     have hocc := hO c A L i.definition D o hSu hD' hoccs hflag
-    obtain ⟨T, hTy⟩ := hT c A L i.definition _ [] _ _ hSu hocc
+    obtain ⟨T, hTy⟩ := hT c A L i.definition _ [] _ _ hSu hocc (by rw [hfa]; simp [Expr.IsSizeOf])
     have hfr : FrameTy c.prog A (i.frameOf r.1) ⟨i.definition, []⟩ [] := by
       cases r.1 with
       | none => exact (hFo c.prog A i ih).2

@@ -75,9 +75,9 @@ def Expr.CanRaise : Expr → Requirement → Prop
   | .prim .., r => r.IsPrimitive
   | .sum .., r => r.IsPrimitive
   | .product .., r => r.IsPrimitive ∨ r = .listNotEmpty
-  | .unit _, r => r.IsPrimitive ∨ ∃ m u q, r = .scalePositive m u q
-  | .given _ _, r => r.IsPrimitive ∨ (∃ m u q, r = .scalePositive m u q) ∨ (∃ T, r = .shape T) ∨
-      r = .present
+  | .unit _, r => r.IsPrimitive
+  | .sizeOf _ _, r => ∃ m u q, r = .scalePositive m u q
+  | .given _ _, r => r.IsPrimitive ∨ (∃ T, r = .shape T) ∨ r = .present
   | .first _, r => r = .listNotEmpty
   | .last _, r => r = .listNotEmpty
   | .top .., r => ∃ n, r = .countWhole n

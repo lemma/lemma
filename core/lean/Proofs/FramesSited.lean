@@ -411,12 +411,50 @@ theorem pathsRead_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M)
     · exact pathRead_sit hM hroot hp r hr
     · exact ih r hr
 
-theorem sizePlaces_sit {P : Program} {fs : List (Nat × Nat)} {js : List Instance}
-    {ps : List Place} (h : sizePlaces P fs js = some ps) (hj : ∀ j ∈ js, SitI ev j) :
-    ∀ p ∈ ps, SitF ev p.frame := by
+theorem pathsReadW_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M)
+    (hroot : ∀ d, ev.site [] = some d → d = c.prog.root) {w : Outcome} {ks : List Key}
+    {os : List Outcome} {rs : List Place} (h : PathsReadW c M w ks os rs) (hw : SitO ev w) :
+    (∀ r ∈ rs, SitF ev r.frame) ∧ ∀ o ∈ os, SitO ev o := by
+  induction h with
+  | nil => simp
+  | read hok hp _ ih =>
+    obtain ⟨ih1, ih2⟩ := ih
+    refine ⟨?_, ?_⟩
+    · intro r hr
+      rcases List.mem_append.mp hr with hr | hr
+      · exact pathRead_sit hM hroot hp r hr
+      · exact ih1 r hr
+    · intro o ho
+      rcases List.mem_cons.mp ho with rfl | ho
+      · cases hp with
+        | inst hi _ => exact SitV.inst (instanceAt_sit hM hroot hi).1
+        | missing => exact SitO.raise _ _ _
+      · exact ih2 o ho
+  | wrong hw' _ ih =>
+    obtain ⟨ih1, ih2⟩ := ih
+    refine ⟨ih1, ?_⟩
+    intro o ho
+    rcases List.mem_cons.mp ho with rfl | ho
+    · exact hw
+    · exact ih2 o ho
+
+theorem sizePlaces_sit {names : List (Nat × Nat)} {os : List Outcome}
+    (hos : ∀ x ∈ os, SitO ev x) : ∀ p ∈ sizePlaces names os, SitF ev p.frame := by
   intro p hp
-  obtain ⟨j, hj', m, u, e, he, rfl⟩ := FRGiven.sizePlaces_mem h p hp
-  exact (hj j hj').sizeFrame
+  obtain ⟨m, u, j, hj, rfl⟩ := sizePlaces_mem hp
+  exact (hos _ hj).inst_inv.sizeFrame
+
+theorem sizeOut_sit {c : Ctx} {Φ : Frame} {m u : Nat} {oe o : Outcome}
+    (h : sizeOut c Φ m u oe = some o) (hoe : SitO ev oe) : SitO ev o := by
+  cases oe with
+  | violation S hS => simp only [sizeOut, Option.some.injEq] at h; subst h; exact hoe
+  | val v =>
+    simp only [sizeOut] at h
+    split at h
+    · split at h
+      · simp only [Option.some.injEq] at h; subst h; exact SitO.raise _ _ _
+      · simp only [Option.some.injEq] at h; subst h; exact hoe
+    · simp at h
 
 /-! ## What the functions of the rules give -/
 
@@ -547,26 +585,28 @@ theorem unitOut_sit {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps : L
     (h : unitOut c Φ names exps dim vs = some o) : SitO ev o := by
   unfold unitOut at h
   obtain ⟨qs, hq, hro⟩ := Option.bind_eq_some_iff.mp h
-  by_cases hneg : (qs.any fun q => decide (q ≤ 0)) = true
-  · simp only [hneg, ↓reduceIte] at hro
-    exact SitO.of_violationOf hro
-  · simp only [hneg] at hro
-    cases hp : unitProduct 1 (qs.zip exps) with
-    | error cause => rw [hp] at hro; cases hro; exact SitO.raise _ _ _
-    | ok p => rw [hp] at hro; cases hro; exact SitV.amt _ _
+  by_cases hz : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
+  swap
+  · rw [ite_eq_right_of_eq_false _ _ (eq_false hz)] at hro
+    exact absurd hro (by simp)
+  rw [ite_eq_left_of_eq_true _ _ (eq_true hz)] at hro
+  cases hp : unitProduct 1 (qs.zip exps) with
+  | error cause => rw [hp] at hro; cases hro; exact SitO.raise _ _ _
+  | ok p => rw [hp] at hro; cases hro; exact SitV.amt _ _
 
 theorem suppliedOut_sit {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {n : ℚ}
     {exps : List Int} {dim : Dimension} {vs : List Value} {o : Outcome}
     (h : suppliedOut c Φ names n exps dim vs = some o) : SitO ev o := by
   unfold suppliedOut at h
   obtain ⟨qs, hq, hro⟩ := Option.bind_eq_some_iff.mp h
-  by_cases hneg : (qs.any fun q => decide (q ≤ 0)) = true
-  · simp only [hneg, ↓reduceIte] at hro
-    exact SitO.of_violationOf hro
-  · simp only [hneg] at hro
-    cases hp : unitProduct n (qs.zip exps) with
-    | error cause => rw [hp] at hro; cases hro; exact SitO.raise _ _ _
-    | ok p => rw [hp] at hro; cases hro; exact SitV.amt _ _
+  by_cases hz : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
+  swap
+  · rw [ite_eq_right_of_eq_false _ _ (eq_false hz)] at hro
+    exact absurd hro (by simp)
+  rw [ite_eq_left_of_eq_true _ _ (eq_true hz)] at hro
+  cases hp : unitProduct n (qs.zip exps) with
+  | error cause => rw [hp] at hro; cases hro; exact SitO.raise _ _ _
+  | ok p => rw [hp] at hro; cases hro; exact SitV.amt _ _
 
 theorem ratioOut_sit {c : Ctx} {Φ : Frame} {n : ℚ} {u : RatioUnit} {o : Outcome}
     (ho : (primOut c Φ .mul [.num n, .num u.size]).map (fun r => match r with
@@ -708,17 +748,18 @@ theorem readsSup_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M)
   | bool => exact ⟨SitV.bool _, by simp⟩
   | num _ => exact ⟨SitV.num _, by simp⟩
   | text _ => exact ⟨SitV.text _, by simp⟩
-  | amountWrong hs hw => exact ⟨SitO.raise _ _ _, by simp⟩
-  | amountNone hs hok hj hn ho => exact ⟨needed_sit ho, pathsRead_sit hM hroot hj⟩
-  | amount hs hmade hj hp hg ho =>
-    obtain ⟨hjc, hrj⟩ := instancesAt_sit hM hroot hj
-    have hps := sizePlaces_sit hp hjc
-    have hos := gets_sit hM hg hps
-    refine ⟨strict_sit ho hos (fun vs _ hf => suppliedOut_sit hf), ?_⟩
+  | amount hs hj hg ho =>
+    obtain ⟨hrj, hoj⟩ := pathsReadW_sit hM hroot hj (SitO.raise _ _ _)
+    have hos := gets_sit hM hg (sizePlaces_sit hoj)
+    refine ⟨strict_sit ho ?_ (fun vs _ hf => suppliedOut_sit hf), ?_⟩
+    · intro x hx
+      rcases List.mem_append.mp hx with hx | hx
+      · exact hoj x hx
+      · exact hos x hx
     intro r hr
     rcases List.mem_append.mp hr with hr | hr
     · exact hrj r hr
-    · exact hps r hr
+    · exact sizePlaces_sit hoj r hr
   | ratio hs ho => exact ⟨ratioOut_sit ho, by simp⟩
   | range hs ha hb ho =>
     obtain ⟨ha1, ha2⟩ := readsSup_sit hM hroot (fun dd h => by rcases h with h | h <;> cases h) ha
@@ -821,19 +862,26 @@ theorem children_body {F : Nat} {b : Bool} {a : Ann} {e l bd : Expr} {al ab : An
 holds. -/
 theorem occ_flag {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : List Nat}
     {e : Expr} {a : Ann} (h : Occ P A d Γ ns e a) :
-    ∃ D, P.definitions[d]? = some D ∧ ∃ r ∈ D.roots A d, ∃ (F : Nat) (b : Bool),
+    ¬ e.IsSizeOf → ∃ D, P.definitions[d]? = some D ∧ ∃ r ∈ D.roots A d, ∃ (F : Nat) (b : Bool),
       (e, F, b, a) ∈ Expr.occ 0 r.2 r.1 ∧ (ns = [] → b = false) := by
+  have hne : ∀ {e : Expr} {p : Expr}, p ∈ e.parts → ¬ e.IsSizeOf := by
+    intro e p hp hs
+    cases e <;> simp [Expr.IsSizeOf, Expr.parts] at hs hp
   induction h with
   | @member D m hD hm =>
+    intro _
     exact ⟨D, hD, (m.expr, A.member d m.label),
       Definition.mem_roots.mpr (Or.inl ⟨m, hm, rfl⟩), 0, false,
       by simp [Expr.occ, Expr.occFuel_succ], fun _ => rfl⟩
+  | sizeOf hD ht hr => intro hs; exact absurd trivial hs
   | @size D t r hD ht hr =>
+    intro _
     exact ⟨D, hD, (r.size, A.size d t.measure r.name),
       Definition.mem_roots.mpr (Or.inr ⟨t, ht, r, hr, rfl⟩), 0, false,
       by simp [Expr.occ, Expr.occFuel_succ], fun _ => rfl⟩
   | @part Γ ns e p a pa ho hp hn hg ih =>
-    obtain ⟨D, hD, r, hr, F, b, hm, hfl⟩ := ih
+    intro _
+    obtain ⟨D, hD, r, hr, F, b, hm, hfl⟩ := ih (hne (List.of_mem_zip hp).1)
     obtain ⟨c, hc, h1, h2⟩ := Expr.children_cover (F := F) (b := b) hp
     have := Expr.mem_occ_child hm hc
     simp only at h1 h2
@@ -841,15 +889,22 @@ theorem occ_flag {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : Li
     exact ⟨D, hD, r, hr, c.2.2.1, c.2.2.2, this,
       fun hns => by rw [children_flag_none hn c hc]; exact hfl hns⟩
   | @operand Γ ns e l b a al ab ho hb hp ih =>
-    obtain ⟨D, hD, r, hr, F, bb, hm, hfl⟩ := ih
+    intro _
+    have hmem : (l, al) ∈ e.parts.zip a.parts := by
+      rw [Expr.parts_of_bodyOp hb, hp]; simp
+    obtain ⟨D, hD, r, hr, F, bb, hm, hfl⟩ := ih (hne (List.of_mem_zip hmem).1)
     have := Expr.mem_occ_child hm (children_operand (F := F) (b := bb) hb hp)
     exact ⟨D, hD, r, hr, F, bb, this, hfl⟩
   | @body Γ ns e l b a al ab E ho hb hp hT T₀ hb' ih =>
-    obtain ⟨D, hD, r, hr, F, bb, hm, hfl⟩ := ih
+    intro _
+    have hmem : (l, al) ∈ e.parts.zip a.parts := by
+      rw [Expr.parts_of_bodyOp hb, hp]; simp
+    obtain ⟨D, hD, r, hr, F, bb, hm, hfl⟩ := ih (hne (List.of_mem_zip hmem).1)
     have := Expr.mem_occ_child hm (children_body (F := F) (b := bb) hb hp)
     exact ⟨D, hD, r, hr, al.total, true, this, fun h => absurd h (by simp)⟩
   | @fallback Γ ns l fb a pa f ho hp ih =>
-    obtain ⟨D, hD, r, hr, F, b, hm, hfl⟩ := ih
+    intro _
+    obtain ⟨D, hD, r, hr, F, b, hm, hfl⟩ := ih (by simp [Expr.IsSizeOf])
     have hp' : (f, pa) ∈ (Expr.given l fb).parts.zip a.parts := by simpa [Expr.parts] using hp
     obtain ⟨c, hc, h1, h2⟩ := Expr.children_cover (F := F) (b := b) hp'
     have := Expr.mem_occ_child hm hc
@@ -901,7 +956,7 @@ theorem apply_sited {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) 
         have h1 : Γ.binders.length = 0 := by rw [← hl, hbl]; rfl
         rw [h1] at hn
         exact List.length_eq_zero_iff.mp hn
-      obtain ⟨D, hD, r, hr, F, b, hm, hflag⟩ := occ_flag hocc
+      obtain ⟨D, hD, r, hr, F, b, hm, hflag⟩ := occ_flag hocc (by simp [Expr.IsSizeOf])
       have hb : b = false := hflag hns
       subst hb
       have hd01 : d0 = d1 := hd0.trans hdd
@@ -937,7 +992,7 @@ theorem apply_sited {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) 
 places in sited frames. -/
 theorem step_sit {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup c A L)
     (hM : SoundSit c.evidence M) {π : Place} {rs : List Place} {o : Outcome}
-    (hFr : Framed c A π) (hF : SitF c.evidence π.frame) (h : Step c M π rs o) :
+    (hFr : FramedG c A π) (hF : SitF c.evidence π.frame) (h : Step c M π rs o) :
     SitO c.evidence o ∧ ∀ r ∈ rs, SitF c.evidence r.frame := by
   have hroot : ∀ d, c.evidence.site [] = some d → d = c.prog.root := fun d h => site_nil hS.sites h
   obtain ⟨Φ, e⟩ := π
@@ -955,8 +1010,12 @@ theorem step_sit {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup
     refine ⟨hM _ _ h (hj.frame _), ?_⟩
     simp [hF, hj.frame _]
   | projectNone he hn => exact ⟨SitO.noValue hn, by simpa using hF⟩
-  | apply =>
-    refine ⟨SitV.inst (SitI.mk (apply_sited hS hFr hF) ?_), by simp⟩
+  | @apply _ f n args =>
+    have hFr' : Framed c A ⟨Φ, .apply f n args⟩ := by
+      rcases hFr with h | ⟨m, u, j, hp, _⟩
+      · exact h
+      · cases hp
+    refine ⟨SitV.inst (SitI.mk (apply_sited hS hFr' hF) ?_), by simp⟩
     intro a ha
     obtain ⟨x, _, rfl⟩ := List.mem_map.mp ha
     exact SitT.pending hF
@@ -984,13 +1043,9 @@ theorem step_sit {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup
       exact (Elem.row.inj (Ty.list.inj h2)).symm
   | givenFallback hb hr h => exact ⟨hM _ _ h hF, by simpa using hF⟩
   | givenPresent hb hr => exact ⟨SitO.raise _ _ _, by simp⟩
-  | unitNone h hn ho =>
-    exact ⟨needed_sit ho, places_sit_f hF _ _⟩
-  | unitSized h hj hp hs ho =>
+  | unit h hs ho =>
     have hos := gets_sit hM h (places_sit_f hF _ _)
-    have hjs := mapM_inst_sit hos hj
-    have hps := sizePlaces_sit hp hjs
-    have hosS := gets_sit hM hs hps
+    have hosS := gets_sit hM hs (sizePlaces_sit hos)
     refine ⟨strict_sit ho ?_ (fun vs _ hf => unitOut_sit hf), ?_⟩
     · intro x hx
       rcases List.mem_append.mp hx with hx | hx
@@ -999,7 +1054,8 @@ theorem step_sit {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup
     · intro r hr
       rcases List.mem_append.mp hr with hr | hr
       · exact places_sit_f hF _ _ r hr
-      · exact hps r hr
+      · exact sizePlaces_sit hos r hr
+  | sizeOf hΦ hD he hh ho => exact ⟨sizeOut_sit ho (hM _ _ hh hF), by simpa using hF⟩
   | prim h ho =>
     exact ⟨strict_sit ho (gets_sit hM h (places_sit hF _))
       (fun vs _ hf => primOut_sit hf), places_sit hF _⟩

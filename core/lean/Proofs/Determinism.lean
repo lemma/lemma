@@ -247,6 +247,27 @@ theorem PathsRead.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {ks : List Key}
       subst a b c1 c2
       exact ⟨rfl, rfl⟩
 
+theorem PathsReadW.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {w : Outcome} {ks : List Key}
+    {os os' : List Outcome} {rs rs' : List Place} (h : PathsReadW c M w ks os rs)
+    (h' : PathsReadW c M' w ks os' rs') : os = os' ∧ rs = rs' := by
+  induction h generalizing os' rs' with
+  | nil => cases h' with | nil => exact ⟨rfl, rfl⟩
+  | read hok h1 _ ih =>
+    cases h' with
+    | read _ h1' hr' =>
+      obtain ⟨a, b⟩ := h1.det hA h1'
+      obtain ⟨c1, c2⟩ := ih hr'
+      subst a b c1 c2
+      exact ⟨rfl, rfl⟩
+    | wrong hw _ => exact (hw hok).elim
+  | wrong hw _ ih =>
+    cases h' with
+    | read hok _ _ => exact (hw hok).elim
+    | wrong _ hr' =>
+      obtain ⟨c1, c2⟩ := ih hr'
+      subst c1 c2
+      exact ⟨rfl, rfl⟩
+
 mutual
 
 theorem ReadsSup.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {Φ : Frame} {i : Instance}
@@ -261,8 +282,6 @@ theorem ReadsSup.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {Φ : Frame} {i :
     | num hf => exact (hn (Shape.number hf)).elim
     | text hs => exact (hn hs).elim
     | amount hs => exact (hn hs).elim
-    | amountWrong hs _ => exact (hn hs).elim
-    | amountNone hs => exact (hn hs).elim
     | ratio hs => exact (hn hs).elim
     | range hs => exact (hn hs).elim
     | list hs => exact (hn hs).elim
@@ -280,49 +299,14 @@ theorem ReadsSup.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {Φ : Frame} {i :
     cases h' with
     | wrong hn => exact (hn hs).elim
     | text _ => exact ⟨rfl, rfl⟩
-  | amount hs hmade hj hp hg ho =>
+  | amount hs hj hg ho =>
     cases h' with
     | wrong hn => exact (hn hs).elim
-    | amountWrong _ hw' =>
-      obtain ⟨f, hf, hf'⟩ := hw'
-      exact (hf' (Or.inl (hmade f hf))).elim
-    | amountNone _ _ hj' hn' _ =>
-      obtain ⟨js', hjs⟩ := hj'.made (by simpa using hmade)
-      rw [hjs] at hn'
-      cases hn'
-    | amount _ _ hj' hp' hg' ho' =>
+    | amount _ hj' hg' ho' =>
       obtain ⟨a, b⟩ := hj.det hA hj'
       subst a b
-      rw [hp] at hp'
-      cases hp'
       have c1 := hg.det hA hg'
       subst c1
-      rw [ho] at ho'
-      cases ho'
-      exact ⟨rfl, rfl⟩
-  | amountWrong hs hw =>
-    cases h' with
-    | wrong hn => exact (hn hs).elim
-    | amount _ hmade' _ _ _ _ =>
-      obtain ⟨f, hf, hf'⟩ := hw
-      exact (hf' (Or.inl (hmade' f hf))).elim
-    | amountWrong _ _ => exact ⟨rfl, rfl⟩
-    | amountNone _ hok' _ _ _ =>
-      obtain ⟨f, hf, hf'⟩ := hw
-      exact (hf' (hok' f hf)).elim
-  | amountNone hs hok hj hn ho =>
-    cases h' with
-    | wrong hn => exact (hn hs).elim
-    | amountWrong _ hw' =>
-      obtain ⟨f, hf, hf'⟩ := hw'
-      exact (hf' (hok f hf)).elim
-    | amount _ hmade' hj' _ _ _ =>
-      obtain ⟨js', hjs⟩ := hj.made (by simpa using hmade')
-      rw [hjs] at hn
-      cases hn
-    | amountNone _ _ hj' hn' ho' =>
-      obtain ⟨a, b⟩ := hj.det hA hj'
-      subst a b
       rw [ho] at ho'
       cases ho'
       exact ⟨rfl, rfl⟩
@@ -468,35 +452,25 @@ theorem Step.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {π : Place} {rs rs' 
     | givenBound hb' _ => rw [hb] at hb'; cases hb'
     | givenSupplied hb' hD' hm' hr' _ => rw [hr] at hr'; cases hr'
     | givenFallback hb' hr' hh' => exact ⟨rfl, hA.eq hh hh'⟩
-  | unitNone hg hn ho =>
+  | unit hg hs ho =>
     cases h' with
-    | unitNone hg' hn' ho' =>
+    | unit hg' hs' ho' =>
       have a := hg.det hA hg'
       subst a
+      have c1 := hs.det hA hs'
+      subst c1
       rw [ho] at ho'
       cases ho'
       exact ⟨rfl, rfl⟩
-    | unitSized hg' hj' _ _ _ =>
-      have a := hg.det hA hg'
-      subst a
-      rw [hn] at hj'
-      cases hj'
-  | unitSized hg hj hp hs ho =>
+  | sizeOf hΦ hD he hh ho =>
     cases h' with
-    | unitNone hg' hn' =>
-      have a := hg.det hA hg'
-      subst a
-      rw [hj] at hn'
-      cases hn'
-    | unitSized hg' hj' hp' hs' ho' =>
-      have a := hg.det hA hg'
-      subst a
-      rw [hj] at hj'
-      cases hj'
-      rw [hp] at hp'
-      cases hp'
-      have c1 := hs.det hA hs'
-      subst c1
+    | sizeOf hΦ' hD' he' hh' ho' =>
+      rw [hD] at hD'
+      cases hD'
+      rw [he] at he'
+      cases he'
+      have e := hA.eq hh hh'
+      subst e
       rw [ho] at ho'
       cases ho'
       exact ⟨rfl, rfl⟩

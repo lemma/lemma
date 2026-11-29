@@ -23,20 +23,20 @@ theorem Definition.mem_roots {A : Annotations} {d : Nat} {D : Definition} {r : E
 open Classical
 
 theorem sizeOf_fst_lt {α β : Type} [SizeOf α] [SizeOf β] {l : List (α × β)} {a : α × β}
-    (h : a ∈ l) : sizeOf a.1 < sizeOf l := by
+    (h : a ∈ l) : SizeOf.sizeOf a.1 < SizeOf.sizeOf l := by
   have := List.sizeOf_lt_of_mem h
   obtain ⟨x, y⟩ := a
   simp at this ⊢
   omega
 
 theorem sizeOf_snd_lt {α β : Type} [SizeOf α] [SizeOf β] {l : List (α × β)} {a : α × β}
-    (h : a ∈ l) : sizeOf a.2 < sizeOf l := by
+    (h : a ∈ l) : SizeOf.sizeOf a.2 < SizeOf.sizeOf l := by
   have := List.sizeOf_lt_of_mem h
   obtain ⟨x, y⟩ := a
   simp at this ⊢
   omega
 
-theorem Expr.sizeOf_lt_of_mem_parts {e p : Expr} (h : p ∈ e.parts) : sizeOf p < sizeOf e := by
+theorem Expr.sizeOf_lt_of_mem_parts {e p : Expr} (h : p ∈ e.parts) : SizeOf.sizeOf p < SizeOf.sizeOf e := by
   cases e <;> simp only [Expr.parts, List.not_mem_nil, List.mem_cons, List.mem_map,
     List.mem_flatMap, Option.mem_toList] at h <;> simp
   case given =>
@@ -117,7 +117,7 @@ theorem Expr.children_cover {F : Nat} {b : Bool} {a : Ann} {e : Expr}
   · exact ⟨(q.1, q.2, F, b), List.mem_map.mpr ⟨q, h, rfl⟩, rfl, rfl⟩
 
 theorem Expr.children_size {F : Nat} {b : Bool} {a : Ann} {e : Expr}
-    {c : Expr × Ann × Nat × Bool} (h : c ∈ Expr.children F b a e) : sizeOf c.1 < sizeOf e :=
+    {c : Expr × Ann × Nat × Bool} (h : c ∈ Expr.children F b a e) : SizeOf.sizeOf c.1 < SizeOf.sizeOf e :=
   Expr.sizeOf_lt_of_mem_parts (List.of_mem_zip (Expr.children_part h)).1
 
 theorem Expr.occFuel_succ (k F : Nat) (b : Bool) (a : Ann) (e : Expr) :
@@ -125,7 +125,7 @@ theorem Expr.occFuel_succ (k F : Nat) (b : Bool) (a : Ann) (e : Expr) :
       Expr.occFuel k c.2.2.1 c.2.2.2 c.2.1 c.1 := rfl
 
 theorem Expr.occFuel_size : ∀ (n : Nat) (r : Expr) (F : Nat) (b : Bool) (a : Ann)
-    (x : Expr × Nat × Bool × Ann), x ∈ Expr.occFuel n F b a r → sizeOf x.1 ≤ sizeOf r
+    (x : Expr × Nat × Bool × Ann), x ∈ Expr.occFuel n F b a r → SizeOf.sizeOf x.1 ≤ SizeOf.sizeOf r
   | 0, r, F, b, a, x, h => by simp [Expr.occFuel] at h
   | k + 1, r, F, b, a, x, h => by
     rw [Expr.occFuel_succ] at h
@@ -137,7 +137,7 @@ theorem Expr.occFuel_size : ∀ (n : Nat) (r : Expr) (F : Nat) (b : Bool) (a : A
       omega
 
 theorem Expr.occFuel_child : ∀ (n : Nat) (r : Expr) (F : Nat) (b : Bool) (a : Ann)
-    (x : Expr × Nat × Bool × Ann), sizeOf r < n → x ∈ Expr.occFuel n F b a r →
+    (x : Expr × Nat × Bool × Ann), SizeOf.sizeOf r < n → x ∈ Expr.occFuel n F b a r →
     ∀ c ∈ Expr.children x.2.1 x.2.2.1 x.2.2.2 x.1,
       (c.1, c.2.2.1, c.2.2.2, c.2.1) ∈ Expr.occFuel n F b a r
   | 0, r, F, b, a, x, hn, h => by omega
@@ -146,7 +146,7 @@ theorem Expr.occFuel_child : ∀ (n : Nat) (r : Expr) (F : Nat) (b : Bool) (a : 
     rw [Expr.occFuel_succ] at h ⊢
     rcases List.mem_cons.mp h with rfl | h
     · refine List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨c, hc, ?_⟩)
-      have : sizeOf c.1 < sizeOf r := Expr.children_size hc
+      have : SizeOf.sizeOf c.1 < SizeOf.sizeOf r := Expr.children_size hc
       obtain ⟨k', rfl⟩ : ∃ k', k = k' + 1 := ⟨k - 1, by omega⟩
       rw [Expr.occFuel_succ]
       exact List.mem_cons_self
@@ -164,13 +164,13 @@ theorem Expr.mem_occ_child {r : Expr} {a : Ann} {x : Expr × Nat × Bool × Ann}
 /-- The occurrences of a derivation are among those of a root of the definition. -/
 theorem occ_reach {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : List Nat}
     {e : Expr} {a : Ann} (h : Occ P A d Γ ns e a) :
-    ∃ D, P.definitions[d]? = some D ∧ ∃ r ∈ D.roots A d,
+    ¬ e.IsSizeOf → ∃ D, P.definitions[d]? = some D ∧ ∃ r ∈ D.roots A d,
       (∃ F b, (e, F, b, a) ∈ Expr.occ 0 r.2 r.1) ∧
-      ((Γ = ⟨d, []⟩ ∧ ns = [] ∧ e = r.1 ∧ a = r.2) ∨ sizeOf e < sizeOf r.1) := by
+      ((Γ = ⟨d, []⟩ ∧ ns = [] ∧ e = r.1 ∧ a = r.2) ∨ SizeOf.sizeOf e < SizeOf.sizeOf r.1) := by
   have key : ∀ {e' : Expr} {a' : Ann} {p : Expr} {pa : Ann}, (∃ D, P.definitions[d]? = some D ∧ ∃ r ∈ D.roots A d,
       (∃ F b, (e', F, b, a') ∈ Expr.occ 0 r.2 r.1)) → (p, pa) ∈ e'.parts.zip a'.parts →
       ∃ D, P.definitions[d]? = some D ∧ ∃ r ∈ D.roots A d,
-      (∃ F b, (p, F, b, pa) ∈ Expr.occ 0 r.2 r.1) ∧ sizeOf p < sizeOf r.1 := by
+      (∃ F b, (p, F, b, pa) ∈ Expr.occ 0 r.2 r.1) ∧ SizeOf.sizeOf p < SizeOf.sizeOf r.1 := by
     intro e' a' p pa ⟨D, hD, r, hr, F, b, hm⟩ hp
     obtain ⟨c, hc, h1, h2⟩ := Expr.children_cover (F := F) (b := b) hp
     have hsz := Expr.occFuel_size _ _ _ _ _ _ hm
@@ -180,34 +180,44 @@ theorem occ_reach {P : Program} {A : Annotations} {d : Nat} {Γ : Scope} {ns : L
     simp only at h1 h2
     rw [h1, h2] at this
     exact this
+  have hne : ∀ {e : Expr} {p : Expr}, p ∈ e.parts → ¬ e.IsSizeOf := by
+    intro e p hp hs
+    cases e <;> simp [Expr.IsSizeOf, Expr.parts] at hs hp
   induction h with
   | @member D m hD hm =>
+    intro _
     refine ⟨D, hD, (m.expr, A.member d m.label), ?_, ⟨0, false, ?_⟩, Or.inl ⟨rfl, rfl, rfl, rfl⟩⟩
     · exact Definition.mem_roots.mpr (Or.inl ⟨m, hm, rfl⟩)
     · simp [Expr.occ, Expr.occFuel_succ]
+  | sizeOf hD ht hr => intro hs; exact absurd trivial hs
   | @size D t r hD ht hr =>
+    intro _
     refine ⟨D, hD, (r.size, A.size d t.measure r.name), ?_, ⟨0, false, ?_⟩,
       Or.inl ⟨rfl, rfl, rfl, rfl⟩⟩
     · exact Definition.mem_roots.mpr (Or.inr ⟨t, ht, r, hr, rfl⟩)
     · simp [Expr.occ, Expr.occFuel_succ]
   | @part Γ ns e p a pa ho hp hn hg ih =>
-    obtain ⟨D, hD, r, hr, hm, -⟩ := ih
+    intro _
+    obtain ⟨D, hD, r, hr, hm, -⟩ := ih (hne (List.of_mem_zip hp).1)
     obtain ⟨D, hD, r, hr, hm, hs⟩ := key ⟨D, hD, r, hr, hm⟩ hp
     exact ⟨D, hD, r, hr, hm, Or.inr hs⟩
   | @operand Γ ns e l b a al ab ho hb hp ih =>
-    obtain ⟨D, hD, r, hr, hm, -⟩ := ih
+    intro _
     have : (l, al) ∈ e.parts.zip a.parts := by
       rw [Expr.parts_of_bodyOp hb, hp]; simp
+    obtain ⟨D, hD, r, hr, hm, -⟩ := ih (hne (List.of_mem_zip this).1)
     obtain ⟨D, hD, r, hr, hm, hs⟩ := key ⟨D, hD, r, hr, hm⟩ this
     exact ⟨D, hD, r, hr, hm, Or.inr hs⟩
   | @body Γ ns e l b a al ab E ho hb hp hT T₀ hb' ih =>
-    obtain ⟨D, hD, r, hr, hm, -⟩ := ih
+    intro _
     have : (b, ab) ∈ e.parts.zip a.parts := by
       rw [Expr.parts_of_bodyOp hb, hp]; simp
+    obtain ⟨D, hD, r, hr, hm, -⟩ := ih (hne (List.of_mem_zip this).1)
     obtain ⟨D, hD, r, hr, hm, hs⟩ := key ⟨D, hD, r, hr, hm⟩ this
     exact ⟨D, hD, r, hr, hm, Or.inr hs⟩
   | @fallback Γ ns l fb a pa f ho hp ih =>
-    obtain ⟨D, hD, r, hr, hm, -⟩ := ih
+    intro _
+    obtain ⟨D, hD, r, hr, hm, -⟩ := ih (by simp [Expr.IsSizeOf])
     have : (f, pa) ∈ (Expr.given l fb).parts.zip a.parts := by simpa [Expr.parts] using hp
     obtain ⟨D, hD, r, hr, hm, hs⟩ := key ⟨D, hD, r, hr, hm⟩ this
     exact ⟨D, hD, r, hr, hm, Or.inr hs⟩
@@ -219,7 +229,7 @@ theorem Setup.definitionOk {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup 
 
 theorem occGivenRoot : OccGivenRoot := by
   intro c A L d Γ ns l fb a hS ho
-  obtain ⟨D, hD, r, hr, ⟨F, b, hm⟩, hinv⟩ := occ_reach ho
+  obtain ⟨D, hD, r, hr, ⟨F, b, hm⟩, hinv⟩ := occ_reach ho (by simp [Expr.IsSizeOf])
   have hdef := hS.definitionOk hD
   rcases Definition.mem_roots.mp hr with ⟨m, hmD, rfl⟩ | ⟨t, ht, r', hr', rfl⟩
   · have hmo := hdef.2.1 m hmD

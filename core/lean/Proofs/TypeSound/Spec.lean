@@ -111,10 +111,10 @@ def OccOfOccs : Prop :=
 
 /-! ## The lemmas about reading -/
 
-/-- Every occurrence is typed in its scope. -/
+/-- Every occurrence that is no place of a size is typed in its scope. -/
 def OccTyped : Prop :=
   ∀ (c : Ctx) (A : Annotations) (L : Limits) (d : Nat) (Γ : Scope) (ns : List Nat) (e : Expr)
-    (a : Ann), Setup c A L → Occ c.prog A d Γ ns e a → ∃ T, Typed c.prog Γ e T
+    (a : Ann), Setup c A L → Occ c.prog A d Γ ns e a → ¬ e.IsSizeOf → ∃ T, Typed c.prog Γ e T
 
 /-- Forcing a thunk of a type gives an outcome of that type. -/
 def ForcesTyped : Prop :=

@@ -22,6 +22,11 @@ inductive Occ (P : Program) (A : Annotations) : Nat → Scope → List Nat → E
   | size {d : Nat} {D : Definition} {t : Table} {r : UnitRow} (hD : P.definitions[d]? = some D)
       (ht : t ∈ D.tables) (hr : r ∈ t.rows) :
       Occ P A d ⟨d, []⟩ [] r.size (A.size d t.measure r.name)
+  /-- The place of the size of a unit, in the size frame of an instance of the definition, which no
+  program holds and no type has: it has no parts and no evidence (7.11). -/
+  | sizeOf {d : Nat} {D : Definition} {t : Table} {r : UnitRow} (hD : P.definitions[d]? = some D)
+      (ht : t ∈ D.tables) (hr : r ∈ t.rows) :
+      Occ P A d ⟨d, []⟩ [] (.sizeOf t.measure r.name) (.node 0 0 0 0 [])
   /-- A part of an expression that holds no binder is in the same scope. -/
   | part {d : Nat} {Γ : Scope} {ns : List Nat} {e p : Expr} {a pa : Ann}
       (ho : Occ P A d Γ ns e a) (hp : (p, pa) ∈ e.parts.zip a.parts) (hn : e.bodyOp? = none)

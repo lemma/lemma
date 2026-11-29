@@ -52,27 +52,26 @@ theorem Step.sources {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Ou
     rcases ReadsSup.sources hrs hs with h1 | ⟨h1, h2⟩
     · exact Or.inl h1
     · refine Or.inr (Fresh.mk h1 ?_ h2.ne_present)
-      rcases h2 with h2 | h2 | h2
+      rcases h2 with h2 | h2
       · exact Or.inl h2
       · exact Or.inr (Or.inl h2)
-      · exact Or.inr (Or.inr (Or.inl h2))
   | givenFallback hb hq hh => exact Or.inl (Memo.Reads.at hh hs (by simp))
   | givenPresent hb hq =>
     right
     have hsd := raise_sources hs
     subst hsd
-    exact ⟨rfl, Or.inr (Or.inr (Or.inr rfl)), fun _ => ⟨_, rfl, hb, hq⟩⟩
-  | unitNone hg hn ho => exact Or.inl (hg.reads_of (Outcome.needed_sub ho hs))
-  | unitSized hg hj hp hsz ho =>
-    rcases strict_sub (P := s.subject = c.subject Φ ∧ (s.requirement.IsPrimitive ∨
-        ∃ m u q, s.requirement = .scalePositive m u q)) ho hs
+    exact ⟨rfl, Or.inr (Or.inr rfl), fun _ => ⟨_, rfl, hb, hq⟩⟩
+  | unit hg hsz ho =>
+    rcases strict_sub (P := s.subject = c.subject Φ ∧ s.requirement.IsPrimitive) ho hs
       (fun vs o' h1 h2 => unitOut_sources h1 h2) with ⟨x, hx, hxs⟩ | ⟨h1, h2⟩
     · rcases List.mem_append.mp hx with hx | hx
       · exact Or.inl ((hg.reads_of ⟨x, hx, hxs⟩).mono fun y hy => List.mem_append_left _ hy)
       · exact Or.inl ((hsz.reads_of ⟨x, hx, hxs⟩).mono fun y hy => List.mem_append_right _ hy)
-    · rcases h2 with h2 | ⟨m, u, q, h2⟩
-      · exact prim h1 h2 (Or.inl h2)
-      · exact Or.inr (Fresh.mk h1 (Or.inr ⟨m, u, q, h2⟩) (h2 ▸ scalePositive_ne_present m u q))
+    · exact prim h1 h2 h2
+  | @sizeOf _ m u _ e' oe _ hΦ hD he hh ho =>
+    rcases sizeOut_sources_cases ho hs with h1 | ⟨h1, q, h2⟩
+    · exact Or.inl (Memo.Reads.at hh h1 (by simp))
+    · exact Or.inr (Fresh.mk h1 ⟨m, u, q, h2⟩ (h2 ▸ scalePositive_ne_present m u q))
   | prim hg ho =>
     rcases strict_sub (P := s.subject = c.subject Φ ∧ s.requirement.IsPrimitive) ho hs
       (fun vs o' h1 h2 => primOut_sources h1 h2) with h1 | ⟨h1, h2⟩
@@ -283,6 +282,13 @@ theorem PathsRead.defd {c : Ctx} {M : Memo} {ks : List Key} {os : List Outcome}
   | nil => exact Memo.Defd.nil
   | cons hp _ ih => exact hp.defd.append ih
 
+theorem PathsReadW.defd {c : Ctx} {M : Memo} {w : Outcome} {ks : List Key} {os : List Outcome}
+    {rs : List Place} (h : PathsReadW c M w ks os rs) : M.Defd rs := by
+  induction h with
+  | nil => exact Memo.Defd.nil
+  | read hok hp _ ih => exact hp.defd.append ih
+  | wrong hw _ ih => exact ih
+
 theorem InstancesAt.defd {c : Ctx} {M : Memo} {ks : List Key} {js : List Instance}
     {rs : List Place} (h : InstancesAt c M ks js rs) : M.Defd rs := by
   induction h with
@@ -299,9 +305,7 @@ theorem ReadsSup.defd {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat}
   | bool => exact Memo.Defd.nil
   | num hf' => exact Memo.Defd.nil
   | text hs => exact Memo.Defd.nil
-  | amount hs hmade hj hp hg ho => exact hj.defd.append hg.defd
-  | amountWrong hs hw => exact Memo.Defd.nil
-  | amountNone hs hok hj hn ho => exact hj.defd
+  | amount hs hj hg ho => exact hj.defd.append hg.defd
   | ratio hs ho => exact Memo.Defd.nil
   | range hs ha hb ho => exact (ReadsSup.defd ha).append (ReadsSup.defd hb)
   | list hs hi ho => exact ReadsItems.defd hi
@@ -334,8 +338,8 @@ theorem Step.defd {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outco
   | givenSupplied hb hD hm hq hrs => exact hrs.defd
   | givenFallback hb hq hh => exact Memo.Defd.single hh
   | givenPresent hb hq => exact Memo.Defd.nil
-  | unitNone hg hn ho => exact hg.defd
-  | unitSized hg hj hp hsz ho => exact hg.defd.append hsz.defd
+  | unit hg hsz ho => exact hg.defd.append hsz.defd
+  | sizeOf hΦ hD he hh ho => exact Memo.Defd.single hh
   | prim hg ho => exact hg.defd
   | range hg ho => exact hg.defd
   | lower hg ho => exact hg.defd

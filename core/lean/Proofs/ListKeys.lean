@@ -506,12 +506,50 @@ theorem pathsRead_clean {c : Ctx} {M : Memo} (hM : SoundC M) {ks : List Key}
     · exact pathRead_clean hM hp r hr
     · exact ih r hr
 
-theorem sizePlaces_clean {P : Program} {fs : List (Nat × Nat)} {js : List Instance}
-    {ps : List Place} (h : sizePlaces P fs js = some ps) (hj : ∀ j ∈ js, CleanI j) :
-    ∀ p ∈ ps, CleanF p.frame := by
+theorem pathsRead_cleanO {c : Ctx} {M : Memo} (hM : SoundC M) {ks : List Key}
+    {os : List Outcome} {rs : List Place} (h : PathsRead c M ks os rs) :
+    ∀ o ∈ os, CleanO o := by
+  induction h with
+  | nil => simp
+  | cons hp _ ih =>
+    intro o ho
+    rcases List.mem_cons.mp ho with rfl | ho
+    · cases hp with
+      | inst hi _ => exact CleanV.inst (instanceAt_clean hM hi).1
+      | missing => exact CleanO.raise _ _ _
+    · exact ih o ho
+
+theorem pathsReadW_clean {c : Ctx} {M : Memo} (hM : SoundC M) {w : Outcome} {ks : List Key}
+    {os : List Outcome} {rs : List Place} (h : PathsReadW c M w ks os rs) (hw : CleanO w) :
+    (∀ r ∈ rs, CleanF r.frame) ∧ ∀ o ∈ os, CleanO o := by
+  induction h with
+  | nil => simp
+  | read hok hp _ ih =>
+    obtain ⟨ih1, ih2⟩ := ih
+    refine ⟨?_, ?_⟩
+    · intro r hr
+      rcases List.mem_append.mp hr with hr | hr
+      · exact pathRead_clean hM hp r hr
+      · exact ih1 r hr
+    · intro o ho
+      rcases List.mem_cons.mp ho with rfl | ho
+      · cases hp with
+        | inst hi _ => exact CleanV.inst (instanceAt_clean hM hi).1
+        | missing => exact CleanO.raise _ _ _
+      · exact ih2 o ho
+  | wrong hw' _ ih =>
+    obtain ⟨ih1, ih2⟩ := ih
+    refine ⟨ih1, ?_⟩
+    intro o ho
+    rcases List.mem_cons.mp ho with rfl | ho
+    · exact hw
+    · exact ih2 o ho
+
+theorem sizePlaces_clean {names : List (Nat × Nat)} {os : List Outcome}
+    (hos : ∀ x ∈ os, CleanO x) : ∀ p ∈ sizePlaces names os, CleanF p.frame := by
   intro p hp
-  obtain ⟨j, hj', m, u, e, he, rfl⟩ := FRGiven.sizePlaces_mem h p hp
-  exact (hj j hj').sizeFrame
+  obtain ⟨m, u, j, hj, rfl⟩ := sizePlaces_mem hp
+  exact (hos _ hj).inst_inv.sizeFrame
 
 /-! ## What the functions of the rules give -/
 
@@ -695,26 +733,36 @@ theorem unitOut_clean {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps :
     (h : unitOut c Φ names exps dim vs = some o) : CleanO o := by
   unfold unitOut at h
   obtain ⟨qs, hq, hro⟩ := Option.bind_eq_some_iff.mp h
-  by_cases hneg : (qs.any fun q => decide (q ≤ 0)) = true
-  · simp only [hneg, ↓reduceIte] at hro
-    exact CleanO.of_violationOf hro
-  · simp only [hneg] at hro
-    cases hp : unitProduct 1 (qs.zip exps) with
-    | error cause => rw [hp] at hro; cases hro; exact CleanO.raise _ _ _
-    | ok p => rw [hp] at hro; cases hro; exact CleanV.amt _ _
+  split_ifs at hro with hz
+  cases hp : unitProduct 1 (qs.zip exps) with
+  | error cause => rw [hp] at hro; cases hro; exact CleanO.raise _ _ _
+  | ok p => rw [hp] at hro; cases hro; exact CleanV.amt _ _
 
 theorem suppliedOut_clean {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {n : ℚ}
     {exps : List Int} {dim : Dimension} {vs : List Value} {o : Outcome}
     (h : suppliedOut c Φ names n exps dim vs = some o) : CleanO o := by
   unfold suppliedOut at h
   obtain ⟨qs, hq, hro⟩ := Option.bind_eq_some_iff.mp h
-  by_cases hneg : (qs.any fun q => decide (q ≤ 0)) = true
-  · simp only [hneg, ↓reduceIte] at hro
-    exact CleanO.of_violationOf hro
-  · simp only [hneg] at hro
-    cases hp : unitProduct n (qs.zip exps) with
-    | error cause => rw [hp] at hro; cases hro; exact CleanO.raise _ _ _
-    | ok p => rw [hp] at hro; cases hro; exact CleanV.amt _ _
+  by_cases hz : qs.length = names.length ∧ ∀ q ∈ qs, 0 < q
+  swap
+  · rw [ite_eq_right_of_eq_false _ _ (eq_false hz)] at hro
+    exact absurd hro (by simp)
+  rw [ite_eq_left_of_eq_true _ _ (eq_true hz)] at hro
+  cases hp : unitProduct n (qs.zip exps) with
+  | error cause => rw [hp] at hro; cases hro; exact CleanO.raise _ _ _
+  | ok p => rw [hp] at hro; cases hro; exact CleanV.amt _ _
+
+theorem sizeOut_clean {c : Ctx} {Φ : Frame} {m u : Nat} {oe o : Outcome}
+    (h : sizeOut c Φ m u oe = some o) (hoe : CleanO oe) : CleanO o := by
+  cases oe with
+  | violation S hS => simp only [sizeOut, Option.some.injEq] at h; subst h; exact hoe
+  | val v =>
+    simp only [sizeOut] at h
+    split at h
+    · split at h
+      · simp only [Option.some.injEq] at h; subst h; exact CleanO.raise _ _ _
+      · simp only [Option.some.injEq] at h; subst h; exact hoe
+    · simp at h
 
 theorem ratioOut_clean {c : Ctx} {Φ : Frame} {n : ℚ} {u : RatioUnit} {o : Outcome}
     (ho : (primOut c Φ .mul [.num n, .num u.size]).map (fun r => match r with
@@ -857,17 +905,18 @@ theorem readsSup_clean {c : Ctx} {M : Memo} (hM : SoundC M) {Φ : Frame} {i : In
   | bool => exact ⟨CleanV.bool _, by simp⟩
   | num _ => exact ⟨CleanV.num _, by simp⟩
   | text _ => exact ⟨CleanV.text _, by simp⟩
-  | amountWrong hs hw => exact ⟨CleanO.raise _ _ _, by simp⟩
-  | amountNone hs hok hj hn ho => exact ⟨needed_clean ho, pathsRead_clean hM hj⟩
-  | amount hs hmade hj hp hg ho =>
-    obtain ⟨hjc, hrj⟩ := instancesAt_clean hM hj
-    have hps := sizePlaces_clean hp hjc
-    have hos := gets_clean hM hg hps
-    refine ⟨strict_clean ho hos (fun vs _ hf => suppliedOut_clean hf), ?_⟩
+  | amount hs hj hg ho =>
+    obtain ⟨hrj, hoj⟩ := pathsReadW_clean hM hj (CleanO.raise _ _ _)
+    have hos := gets_clean hM hg (sizePlaces_clean hoj)
+    refine ⟨strict_clean ho ?_ (fun vs _ hf => suppliedOut_clean hf), ?_⟩
+    · intro x hx
+      rcases List.mem_append.mp hx with hx | hx
+      · exact hoj x hx
+      · exact hos x hx
     intro r hr
     rcases List.mem_append.mp hr with hr | hr
     · exact hrj r hr
-    · exact hps r hr
+    · exact sizePlaces_clean hoj r hr
   | ratio hs ho => exact ⟨ratioOut_clean ho, by simp⟩
   | range hs ha hb ho =>
     obtain ⟨ha1, ha2⟩ := readsSup_clean hM ha
@@ -965,13 +1014,10 @@ theorem step_clean {c : Ctx} {M : Memo} (hM : SoundC M) {π : Place} {rs : List 
   | givenSupplied hb hD hm hr h => exact readsSup_clean hM h
   | givenFallback hb hr h => exact ⟨hM _ _ h hF, by simpa using hF⟩
   | givenPresent hb hr => exact ⟨CleanO.raise _ _ _, by simp⟩
-  | unitNone h hn ho =>
-    exact ⟨needed_clean ho, places_clean_f hF _ _⟩
-  | unitSized h hj hp hs ho =>
+  | sizeOf hΦ hD he h ho => exact ⟨sizeOut_clean ho (hM _ _ h hF), by simpa using hF⟩
+  | unit h hs ho =>
     have hos := gets_clean hM h (places_clean_f hF _ _)
-    have hjs := mapM_inst_clean hos hj
-    have hps := sizePlaces_clean hp hjs
-    have hosS := gets_clean hM hs hps
+    have hosS := gets_clean hM hs (sizePlaces_clean hos)
     refine ⟨strict_clean ho ?_ (fun vs _ hf => unitOut_clean hf), ?_⟩
     · intro x hx
       rcases List.mem_append.mp hx with hx | hx
@@ -980,7 +1026,7 @@ theorem step_clean {c : Ctx} {M : Memo} (hM : SoundC M) {π : Place} {rs : List 
     · intro r hr
       rcases List.mem_append.mp hr with hr | hr
       · exact places_clean_f hF _ _ r hr
-      · exact hps r hr
+      · exact sizePlaces_clean hos r hr
   | prim h ho =>
     exact ⟨strict_clean ho (gets_clean hM h (places_clean hF _))
       (fun vs _ hf => primOut_clean hf), places_clean hF _⟩

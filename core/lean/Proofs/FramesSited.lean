@@ -386,6 +386,31 @@ theorem instancesAt_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M)
       · exact h2 r hr'
       · exact ih.2 r hr'
 
+theorem pathRead_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M)
+    (hroot : ∀ d, ev.site [] = some d → d = c.prog.root) {q : Key} {o : Outcome}
+    {rs : List Place} (h : PathRead c M q o rs) : ∀ r ∈ rs, SitF ev r.frame := by
+  cases h with
+  | inst hi _ => exact (instanceAt_sit hM hroot hi).2
+  | missing hi _ _ _ _ _ _ _ _ =>
+    obtain ⟨ihi, ihr⟩ := instanceAt_sit hM hroot hi
+    intro r hr
+    rcases List.mem_append.mp hr with hr | hr
+    · exact ihr r hr
+    · rw [List.mem_singleton] at hr
+      subst hr
+      exact ihi.frame _
+
+theorem pathsRead_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M)
+    (hroot : ∀ d, ev.site [] = some d → d = c.prog.root) {ks : List Key} {os : List Outcome}
+    {rs : List Place} (h : PathsRead c M ks os rs) : ∀ r ∈ rs, SitF ev r.frame := by
+  induction h with
+  | nil => simp
+  | cons hp _ ih =>
+    intro r hr
+    rcases List.mem_append.mp hr with hr | hr
+    · exact pathRead_sit hM hroot hp r hr
+    · exact ih r hr
+
 theorem sizePlaces_sit {P : Program} {fs : List (Nat × Nat)} {js : List Instance}
     {ps : List Place} (h : sizePlaces P fs js = some ps) (hj : ∀ j ∈ js, SitI ev j) :
     ∀ p ∈ ps, SitF ev p.frame := by
@@ -683,7 +708,9 @@ theorem readsSup_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M)
   | bool => exact ⟨SitV.bool _, by simp⟩
   | num _ => exact ⟨SitV.num _, by simp⟩
   | text _ => exact ⟨SitV.text _, by simp⟩
-  | amount hs hj hp hg ho =>
+  | amountWrong hs hw => exact ⟨SitO.raise _ _ _, by simp⟩
+  | amountNone hs hok hj hn ho => exact ⟨needed_sit ho, pathsRead_sit hM hroot hj⟩
+  | amount hs hmade hj hp hg ho =>
     obtain ⟨hjc, hrj⟩ := instancesAt_sit hM hroot hj
     have hps := sizePlaces_sit hp hjc
     have hos := gets_sit hM hg hps

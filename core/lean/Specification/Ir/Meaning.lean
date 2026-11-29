@@ -14,16 +14,42 @@ namespace Lemma.Ir
 noncomputable def Program.factorsDim (P : Program) (fs : List (Key × Nat × Nat × Int)) : Dimension :=
   (fs.map fun f => f.2.2.2 • P.dim f.2.1).sum
 
+/-- The member `l` of the instance at a site is bound by the application that makes it. -/
+def Evidence.Sealed (ev : Evidence) (p : Key) (l : Nat) : Prop :=
+  ∃ q d n f args, p = q ++ [.application n] ∧ ev.site q = some d ∧
+    (∃ o, ev.application d n = some (o, .apply f n args)) ∧ l ∈ args.map Prod.fst
+
+/-- A path names only instances that the request makes: every row `j` it passes through is of a
+list for which the request gives at least `j` rows (7.2). -/
+def Ctx.PathMade (c : Ctx) (q : Key) : Prop :=
+  ∀ q' l j rest, q = q' ++ [.label l, .position j] ++ rest →
+    ∃ n, c.req (q' ++ [.label l]) = some (.rows n) ∧ j ≤ n
+
+/-- A path that passes through a row of a list that the request does not give, which may yet be
+given: the first row it passes through, `j` of `L` in the instance at `q'`, is of a member with a
+`given` and no fallback that no application binds, and the request has no key for it (7.2). Every
+row before is one that the request makes. -/
+def Ctx.PathPending (c : Ctx) (q : Key) : Prop :=
+  ∃ q' l j rest d D m, q = q' ++ [.label l, .position j] ++ rest ∧ c.PathMade q' ∧
+    c.req (q' ++ [.label l]) = none ∧ c.evidence.site q' = some d ∧
+    c.prog.definitions[d]? = some D ∧ D.member l = some m ∧ m.expr = .given l none ∧
+    ¬ c.evidence.Sealed q' l
+
 /-- A request value has the shape of the type of the member `l` of the definition `d` (7.2). The
 units it names are units of tables at instance sites, each of a rank lower than that of the `given`
-of the member (6.2), so that a request cannot make a member read a unit that reads the member. -/
+of the member (6.2), so that a request cannot make a member read a unit that reads the member. Whether the
+path of an instance is made by the request is not part of the shape of a value: it is read where the
+value is, one amount at a time (`ReadsSup.amountWrong`), so that what a range or a list holds besides
+the amount keeps its own outcome. -/
 inductive Shape (c : Ctx) (d l : Nat) : Ty → ReqVal → Prop where
   | boolean {b : Bool} : Shape c d l (.elem .boolean) (.bool b)
   | number {q : ℚ} (h : Fits q) : Shape c d l (.elem .number) (.num q)
   | text {s : List Nat} (h : s.length < 2 ^ bits)
       (hs : ∀ x ∈ s, x < 0xD800 ∨ (0xDFFF < x ∧ x < 0x110000)) :
       Shape c d l (.elem .text) (.text s)
-  /-- An amount of a dimension: every unit it names exists, and ranks lower than the member. -/
+  /-- An amount of a dimension: every unit it names exists, ranks lower than the member, and is at
+  a path of instances. The paths themselves are read in `ReadsSup`, where an amount that names a row
+  that no request can make is the violation `shape` of the amount. -/
   | amount {n : ℚ} {fs : List (Key × Nat × Nat × Int)} {dim : Dimension} (h : Fits n)
       (hf : fs ≠ [])
       (hu : ∀ f ∈ fs, ∃ dd e, c.evidence.site f.1 = some dd ∧

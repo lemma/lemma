@@ -28,11 +28,6 @@ inductive Site (P : Program) (ev : Evidence) : Key → Nat → Prop where
       (ht : m.ty = .list (.inst {f}) ∨ m.ty = .list (.row f)) (hj : 1 ≤ j) :
       Site P ev (p ++ [.label l, .position j]) f
 
-/-- The member `l` of the instance at a site is bound by the application that makes it. -/
-def Evidence.Sealed (ev : Evidence) (p : Key) (l : Nat) : Prop :=
-  ∃ q d n f args, p = q ++ [.application n] ∧ ev.site q = some d ∧
-    (∃ o, ev.application d n = some (o, .apply f n args)) ∧ l ∈ args.map Prod.fst
-
 /-- A key is of a member (7.2): the path of an instance at a site, then the label of one of its
 members that has a `given`, that no application binds, and that a request can supply. -/
 def Evidence.KeyOf (ev : Evidence) (P : Program) (k : Key) : Prop :=

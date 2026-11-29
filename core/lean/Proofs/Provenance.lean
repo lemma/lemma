@@ -85,6 +85,24 @@ theorem Gets.reads_of {M : Memo} {ps : List Place} {os : List Outcome} {s : Sour
     · exact Memo.Reads.cons.mpr (Or.inl ((Memo.Reads.single hm).mpr hxs))
     · exact Memo.Reads.cons.mpr (Or.inr (ih ⟨x, hx, hxs⟩))
 
+theorem PathRead.reads_of {c : Ctx} {M : Memo} {q : Key} {o : Outcome} {rs : List Place}
+    {s : Source} (h : PathRead c M q o rs) (hs : s ∈ o.sources) : M.Reads rs s := by
+  cases h with
+  | inst hi _ => simp [Outcome.sources] at hs
+  | missing hi _ _ _ _ _ _ _ hM =>
+    exact ⟨_, List.mem_append_right _ (List.mem_singleton_self _), _, hM, hs⟩
+
+theorem PathsRead.reads_of {c : Ctx} {M : Memo} {ks : List Key} {os : List Outcome}
+    {rs : List Place} {s : Source} (h : PathsRead c M ks os rs) (hs : OutcomesHave os s) :
+    M.Reads rs s := by
+  induction h with
+  | nil => obtain ⟨x, hx, _⟩ := hs; simp at hx
+  | cons hp _ ih =>
+    obtain ⟨x, hx, hxs⟩ := hs
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact (hp.reads_of hxs).mono fun z hz => List.mem_append_left _ hz
+    · exact (ih ⟨x, hx, hxs⟩).mono fun z hz => List.mem_append_right _ hz
+
 theorem GetJunction.reads_of {M : Memo} {b : Bool} {ps rs : List Place} {os : List Outcome}
     {s : Source} (h : GetJunction M b ps rs os) (hs : OutcomesHave os s) : M.Reads rs s := by
   induction h with

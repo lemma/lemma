@@ -108,6 +108,28 @@ inductive InstancesAt (c : Ctx) (M : Memo) : List Key → List Instance → List
       (h : InstanceAt c M p j r) (hr : InstancesAt c M rest js rr) :
       InstancesAt c M (p :: rest) (j :: js) (r ++ rr)
 
+/-- What a path gives when a supplied amount names it (7.2): the instance, when the request makes
+every row on the way; or, when the first row on the way is of a list that the request has no key for
+and that is a `given` with no fallback and no argument, the violation that the list is (`present`),
+read from its place. -/
+inductive PathRead (c : Ctx) (M : Memo) : Key → Outcome → List Place → Prop where
+  | inst {q : Key} {i : Instance} {rs : List Place} (h : InstanceAt c M q i rs)
+      (hm : c.PathMade q) : PathRead c M q (.val (.inst i)) rs
+  | missing {q p : Key} {i : Instance} {rest : Key} {l j : Nat} {D : Definition} {m : MemberDecl}
+      {rs : List Place} (hi : InstanceAt c M p i rs) (hm : c.PathMade p)
+      (hD : c.prog.definitions[i.definition]? = some D) (hmm : D.member l = some m)
+      (hg : m.expr = .given l none) (hb : i.argument l = none)
+      (hr : c.req (p ++ [.label l]) = none) (hq : q = p ++ [.label l, .position j] ++ rest)
+      (h : M ⟨i.frame l, m.expr⟩ = some (c.raise (i.frame l) .present)) :
+      PathRead c M q (c.raise (i.frame l) .present) (rs ++ [⟨i.frame l, m.expr⟩])
+
+/-- The outcomes of paths, in order. -/
+inductive PathsRead (c : Ctx) (M : Memo) : List Key → List Outcome → List Place → Prop where
+  | nil : PathsRead c M [] [] []
+  | cons {p : Key} {rest : List Key} {o : Outcome} {os : List Outcome} {r rr : List Place}
+      (h : PathRead c M p o r) (hr : PathsRead c M rest os rr) :
+      PathsRead c M (p :: rest) (o :: os) (r ++ rr)
+
 mutual
 
 /-- A supplied value is read (7.8) in the frame `Φ` of the `given`: a value of the wrong shape is
@@ -129,12 +151,30 @@ inductive ReadsSup (c : Ctx) (M : Memo) :
       {fs : List (Key × Nat × Nat × Int)} {js : List Instance} {ps rj : List Place}
       {osS : List Outcome} {o : Outcome}
       (hs : Shape c i.definition l (.elem (.measure M')) (.amount n fs))
+      (hmade : ∀ f ∈ fs, c.PathMade f.1)
       (hj : InstancesAt c M (fs.map (·.1)) js rj)
       (hp : sizePlaces c.prog (fs.map fun f => (f.2.1, f.2.2.1)) js = some ps)
       (h : Gets M ps osS)
       (ho : strict osS (suppliedOut c Φ (fs.map fun f => (f.2.1, f.2.2.1)) n
         (fs.map fun f => f.2.2.2) (c.prog.factorsDim fs)) = some o) :
       ReadsSup c M Φ i l (.elem (.measure M')) (.amount n fs) (rj ++ ps) o
+  /-- An amount that names an instance that no request can make: the violation `shape` of the
+  amount, a row beyond the rows of its list, or a row of a list with a fallback or an argument. -/
+  | amountWrong {Φ : Frame} {i : Instance} {l : Nat} {M' : Meas} {n : ℚ}
+      {fs : List (Key × Nat × Nat × Int)}
+      (hs : Shape c i.definition l (.elem (.measure M')) (.amount n fs))
+      (hw : ∃ f ∈ fs, ¬ (c.PathMade f.1 ∨ c.PathPending f.1)) :
+      ReadsSup c M Φ i l (.elem (.measure M')) (.amount n fs) []
+        (c.raise Φ (.shape (.elem (.measure M'))))
+  /-- An amount that names a row that the request may yet give: the violation of the paths that
+  have no instance, by "all needed". -/
+  | amountNone {Φ : Frame} {i : Instance} {l : Nat} {M' : Meas} {n : ℚ}
+      {fs : List (Key × Nat × Nat × Int)} {os : List Outcome} {rj : List Place} {o : Outcome}
+      (hs : Shape c i.definition l (.elem (.measure M')) (.amount n fs))
+      (hok : ∀ f ∈ fs, c.PathMade f.1 ∨ c.PathPending f.1)
+      (hj : PathsRead c M (fs.map (·.1)) os rj) (hn : os.mapM Outcome.inst? = none)
+      (ho : strictNoValue os = some o) :
+      ReadsSup c M Φ i l (.elem (.measure M')) (.amount n fs) rj o
   | ratio {Φ : Frame} {i : Instance} {l : Nat} {n : ℚ} {u : RatioUnit} {o : Outcome}
       (hs : Shape c i.definition l (.elem (.measure .ratio)) (.ratio n u))
       (ho : (primOut c Φ .mul [.num n, .num u.size]).map (fun r => match r with

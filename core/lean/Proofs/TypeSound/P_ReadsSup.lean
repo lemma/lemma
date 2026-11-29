@@ -175,7 +175,11 @@ theorem readsSup_ty {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : F
   | text hs =>
     cases hs with
     | text h1 h2 => exact ValTy.scalar ⟨h1, h2⟩
-  | amount hs hj hp hg ho =>
+  | amountWrong hs hw => exact trivial
+  | amountNone hs hok hj hn ho =>
+    obtain ⟨S, h', rfl⟩ := violationOf_violation ho
+    exact trivial
+  | amount hs hmade hj hp hg ho =>
     rename_i M' n' fs js ps rj osS
     cases hs with
     | amount h1 hf hu hd =>

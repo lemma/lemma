@@ -301,6 +301,27 @@ theorem InstancesAt.noReads {c : Ctx} {M : Memo} {ks : List Key} {js : List Inst
     · exact hi.noReads h1
     · exact ih h1
 
+theorem PathRead.reads {c : Ctx} {M : Memo} {q : Key} {o : Outcome} {rs : List Place} {s : Source}
+    (h : PathRead c M q o rs) (hr : M.Reads rs s) : s ∈ o.sources := by
+  cases h with
+  | inst hi _ => exact (hi.noReads hr).elim
+  | missing hi _ _ _ _ _ _ _ hM =>
+    rw [Memo.Reads.append] at hr
+    rcases hr with h1 | h1
+    · exact (hi.noReads h1).elim
+    · exact (Memo.Reads.single hM).mp h1
+
+theorem PathsRead.reads {c : Ctx} {M : Memo} {ks : List Key} {os : List Outcome}
+    {rs : List Place} {s : Source} (h : PathsRead c M ks os rs) (hr : M.Reads rs s) :
+    OutcomesHave os s := by
+  induction h with
+  | nil => exact (Memo.Reads.nil hr).elim
+  | cons hp _ ih =>
+    rw [Memo.Reads.append] at hr
+    rcases hr with h1 | h1
+    · exact OutcomesHave.of_mem (List.mem_cons_self ..) (hp.reads h1)
+    · exact (ih h1).cons_tail
+
 mutual
 
 theorem ReadsSup.reads {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat} {T : Ty}
@@ -312,11 +333,13 @@ theorem ReadsSup.reads {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat
   | bool => exact (Memo.Reads.nil hr).elim
   | num hf' => exact (Memo.Reads.nil hr).elim
   | text hs => exact (Memo.Reads.nil hr).elim
-  | amount hs hj hp hg ho =>
+  | amount hs hmade hj hp hg ho =>
     rw [Memo.Reads.append] at hr
     rcases hr with h1 | h1
     · exact (hj.noReads h1).elim
     · exact strict_final (hg.reads h1) hf ho
+  | amountWrong hs hw => exact (Memo.Reads.nil hr).elim
+  | amountNone hs hok hj hn ho => exact Outcome.needed_final (hj.reads hr) hf ho
   | ratio hs ho => exact (Memo.Reads.nil hr).elim
   | range hs ha hb ho =>
     rw [Memo.Reads.append] at hr

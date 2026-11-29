@@ -66,7 +66,12 @@ theorem ReadsSup.sources {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : N
   | bool => simp [Outcome.sources] at hs
   | num hf' => simp [Outcome.sources] at hs
   | text hs' => simp [Outcome.sources] at hs
-  | amount hs' hj hp hg ho =>
+  | amountWrong hs' hw =>
+    right
+    rw [raise_sources hs]
+    exact ⟨rfl, Or.inr (Or.inr ⟨_, rfl⟩)⟩
+  | amountNone hs' hok hj hn ho => exact Or.inl (hj.reads_of (Outcome.needed_sub ho hs))
+  | amount hs' hmade hj hp hg ho =>
     rcases strict_sub (P := Raised c Φ GivenReq s) ho hs
       (fun vs o' h1 h2 => by
         obtain ⟨a, b⟩ := suppliedOut_sources h1 h2

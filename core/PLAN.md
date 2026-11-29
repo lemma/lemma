@@ -24,7 +24,8 @@ All files build. The reports of `plan` are per spot (program, measure, definitio
 | Primitive contract (8): flatness | statement to be restored in the Lean (decision 1 decided) |
 | Type soundness (1) | proven (`Proofs/TypeSound/Main5`, `typeSoundness`) for violations |
 | The bound, answer exists (2), answering (0) | waiting, need type soundness |
-| Stability (7), list keys (9), units (6), range order | waiting |
+| Range order, list keys (9), stability (7) | proven (`RangeOrder`, `ListKeys`, `Stability`, `FramesSited`) for swept answers |
+| Units (6): statements written | proofs waiting |
 
 #### Type soundness: the parts
 
@@ -74,7 +75,9 @@ Done (2026-11-28): `CORE.md` and `SUGAR.md` follow the RFC (sections 3, 4, 9). T
 
 Done: the proofs follow the statements and all build (`determinism`, `finalIsFinal`, `provenance`, `explains`, `reportsComplete`, `primitiveSound`, `typeSoundness`; axioms: `propext`, `Classical.choice`, `Quot.sound` only). Earlier plan for the order of work: the type-soundness files `P_*` and `F_*` (agents, parallel), `Determinism`, `FinalIsFinal`, `Provenance`, `Raised`, `Defined`, `ProvenanceTheorem`, `Explains`, then `FR_*` and `Main1` to `Main5`. `PrimitiveSound` and `ReportsComplete` build.
 
-Not yet done: the proofs of stability for violations (was never proven), and `SUGAR.md` still has to be checked against the Lean when the front end is written.
+Decided 2026-11-29: a request value that names an instance the request does not make (a row beyond the row count of its list) has the wrong shape, so it is a `shape` violation where read (`CORE.md` 7.2). This closes the case in which the proof of the answer exists found a `given` without a rule. The theorems range order, list keys and stability are stated for the swept answers of a setup (reachable places); for a bare `IsAnswer` they are false.
+
+Not yet done: `SUGAR.md` still has to be checked against the Lean when the front end is written.
 
 Deferred: `may`, `must`, the query with a partial request, and the theorems covering, shrinking, done and unavoidable.
 

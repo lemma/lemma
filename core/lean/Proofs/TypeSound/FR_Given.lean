@@ -89,6 +89,35 @@ theorem instancesAt_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} 
     · exact instanceAt_framed I hSet hSnd hi r hr
     · exact ih r hr
 
+theorem pathRead_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
+    (hSet : Setup c A L) (hSnd : SoundIn c A Mi) {q : Key} {o : Outcome} {rs : List Place}
+    (h : PathRead c Mi q o rs) : ∀ r ∈ rs, Framed c A r := by
+  cases h with
+  | inst hi _ => exact instanceAt_framed I hSet hSnd hi
+  | missing hi hmp hD hmm hg hb hr hq hM =>
+    have hiT := I.instanceAtTyped c A L Mi _ _ _ hSet hSnd hi
+    obtain ⟨hmem, hlab⟩ := member_mem_label hmm
+    subst hlab
+    intro x hx
+    rcases List.mem_append.mp hx with hx | hx
+    · exact instanceAt_framed I hSet hSnd hi x hx
+    · simp at hx
+      subst hx
+      have hocc := Occ.member (P := c.prog) (A := A) hD hmem
+      obtain ⟨T, hTy⟩ := I.occTyped c A L _ _ [] _ _ hSet hocc
+      exact ⟨_, _, _, _, (I.frameOfInstance c.prog A _ hiT).1 _, hocc, _, hTy⟩
+
+theorem pathsRead_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
+    (hSet : Setup c A L) (hSnd : SoundIn c A Mi) {ks : List Key} {os : List Outcome}
+    {rs : List Place} (h : PathsRead c Mi ks os rs) : ∀ r ∈ rs, Framed c A r := by
+  induction h with
+  | nil => intro r hr; simp at hr
+  | cons hp _ ih =>
+    intro r hr
+    rcases List.mem_append.mp hr with hr | hr
+    · exact pathRead_framed I hSet hSnd hp r hr
+    · exact ih r hr
+
 theorem sizePlaces_mem {P : Program} {fs : List (Nat × Nat)} {js : List Instance}
     {ps : List Place} (h : sizePlaces P fs js = some ps) :
     ∀ p ∈ ps, ∃ j ∈ js, ∃ (m u : Nat) (e : Expr),
@@ -143,7 +172,9 @@ theorem readsSup_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi
   | bool => intro r hr; simp at hr
   | num _ => intro r hr; simp at hr
   | text _ => intro r hr; simp at hr
-  | amount hs hj hp hg ho =>
+  | amountWrong hs hw => intro r hr; simp at hr
+  | amountNone hs hok hj hn ho => exact pathsRead_framed I hSet hSnd hj
+  | amount hs hmade hj hp hg ho =>
     intro r hr
     rcases List.mem_append.mp hr with hr | hr
     · exact instancesAt_framed I hSet hSnd hj r hr

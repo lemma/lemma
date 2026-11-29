@@ -482,6 +482,30 @@ theorem instancesAt_clean {c : Ctx} {M : Memo} (hM : SoundC M) {ks : List Key}
       · exact h2 r hr'
       · exact ih.2 r hr'
 
+theorem pathRead_clean {c : Ctx} {M : Memo} (hM : SoundC M) {q : Key} {o : Outcome}
+    {rs : List Place} (h : PathRead c M q o rs) : ∀ r ∈ rs, CleanF r.frame := by
+  cases h with
+  | inst hi _ => exact (instanceAt_clean hM hi).2
+  | missing hi _ _ _ _ _ _ _ _ =>
+    obtain ⟨ihi, ihr⟩ := instanceAt_clean hM hi
+    intro r hr
+    rcases List.mem_append.mp hr with hr | hr
+    · exact ihr r hr
+    · rw [List.mem_singleton] at hr
+      subst hr
+      exact ihi.frame _
+
+theorem pathsRead_clean {c : Ctx} {M : Memo} (hM : SoundC M) {ks : List Key}
+    {os : List Outcome} {rs : List Place} (h : PathsRead c M ks os rs) :
+    ∀ r ∈ rs, CleanF r.frame := by
+  induction h with
+  | nil => simp
+  | cons hp _ ih =>
+    intro r hr
+    rcases List.mem_append.mp hr with hr | hr
+    · exact pathRead_clean hM hp r hr
+    · exact ih r hr
+
 theorem sizePlaces_clean {P : Program} {fs : List (Nat × Nat)} {js : List Instance}
     {ps : List Place} (h : sizePlaces P fs js = some ps) (hj : ∀ j ∈ js, CleanI j) :
     ∀ p ∈ ps, CleanF p.frame := by
@@ -833,7 +857,9 @@ theorem readsSup_clean {c : Ctx} {M : Memo} (hM : SoundC M) {Φ : Frame} {i : In
   | bool => exact ⟨CleanV.bool _, by simp⟩
   | num _ => exact ⟨CleanV.num _, by simp⟩
   | text _ => exact ⟨CleanV.text _, by simp⟩
-  | amount hs hj hp hg ho =>
+  | amountWrong hs hw => exact ⟨CleanO.raise _ _ _, by simp⟩
+  | amountNone hs hok hj hn ho => exact ⟨needed_clean ho, pathsRead_clean hM hj⟩
+  | amount hs hmade hj hp hg ho =>
     obtain ⟨hjc, hrj⟩ := instancesAt_clean hM hj
     have hps := sizePlaces_clean hp hjc
     have hos := gets_clean hM hg hps

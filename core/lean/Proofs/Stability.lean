@@ -2,6 +2,7 @@ module
 public import Proofs.TypeSound.Main5
 public import Proofs.Determinism
 public import Proofs.FinalIsFinal
+public import Proofs.ExtendedPaths
 
 /-! Theorem 7, stability (`CORE.md` 7.2 and 12): when a request is extended by keys of members
 without a fallback, a place that has an entry in both answers keeps its value, and the final
@@ -344,7 +345,9 @@ theorem ReadsSup.pure {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat}
   | bool => exact Outcome.Pure.of_val _
   | num hf => exact Outcome.Pure.of_val _
   | text hs => exact Outcome.Pure.of_val _
-  | amount hs hj hp hg ho => exact strict_pure (pureF_suppliedOut _ _ _ _ _ _) ho
+  | amount hs hmade hj hp hg ho => exact strict_pure (pureF_suppliedOut _ _ _ _ _ _) ho
+  | amountWrong hs hw => exact c.raise_pure _ _
+  | amountNone hs hok hj hn ho => exact strictNoValue_pure ho
   | ratio hs ho =>
     obtain ⟨r, hr, hro⟩ := Option.map_eq_some_iff.mp ho
     have hp := pureF_primOut c Φ .mul _ r hr
@@ -773,9 +776,6 @@ theorem junction_ob {M M' : Memo} (hR : M.Rel M') (hP : M'.Pure) {b : Bool} {ps 
 
 /-! ## The same request but for its values -/
 
-/-- The context of the same program, precision and evidence for another request. -/
-abbrev Ctx.withReq (c : Ctx) (r : Key → Option ReqVal) : Ctx := { c with req := r }
-
 theorem Shape.toWith {c : Ctx} {r : Key → Option ReqVal} {d l : Nat} {T : Ty} {rv : ReqVal}
     (h : Shape c d l T rv) : Shape (c.withReq r) d l T rv := by
   induction h with
@@ -986,9 +986,39 @@ theorem InstancesAt.eq {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR 
       subst a b c1 c2
       exact ⟨rfl, rfl⟩
 
+theorem needed_src {os : List Outcome} {o : Outcome} {s : Source}
+    (h : Outcome.needed os = some o) (hs : s ∈ o.sources) : ∃ x ∈ os, s ∈ x.sources := by
+  obtain ⟨hso, _⟩ := violationOf_sources h
+  have hs' : s ∈ Sources.needed (Sources.dedup (os.flatMap Outcome.sources)) := by
+    rw [← hso]; exact hs
+  exact List.mem_flatMap.mp (Sources.mem_dedup.mp (Sources.needed_subset hs'))
+
+theorem pathRead_nonfinal {c : Ctx} {M : Memo} {q : Key} {o : Outcome} {rs : List Place}
+    (h : PathRead c M q o rs) : ∀ s ∈ o.sources, s.IsFinal = false := by
+  cases h with
+  | inst _ _ => intro s hs; simp [Outcome.sources] at hs
+  | missing _ _ _ _ _ _ _ _ _ =>
+    intro s hs
+    simp only [Ctx.raise, Outcome.sources, List.mem_singleton] at hs
+    subst hs
+    simp [Source.IsFinal]
+
+theorem pathsRead_nonfinal {c : Ctx} {M : Memo} {ks : List Key} {os : List Outcome}
+    {rs : List Place} (h : PathsRead c M ks os rs) :
+    ∀ x ∈ os, ∀ s ∈ x.sources, s.IsFinal = false := by
+  induction h with
+  | nil => simp
+  | cons hp _ ih =>
+    intro x hx
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact pathRead_nonfinal hp
+    · exact ih x hx
+
 mutual
 
-theorem ReadsSup.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Rel M')
+theorem ReadsSup.ob {c : Ctx} {r' : Key → Option ReqVal}
+    (hext : ∀ k v, c.req k = some v → r' k = some v) (hnew : NewKeysOk c r') {M M' : Memo}
+    (hR : M.Rel M')
     {Φ : Frame} {i : Instance} {l : Nat} {T : Ty} {rv : ReqVal} {rs rs' : List Place}
     {o o' : Outcome} (h : ReadsSup c M Φ i l T rv rs o)
     (h' : ReadsSup (c.withReq r') M' Φ i l T rv rs' o') : Ob o o' := by
@@ -1000,6 +1030,8 @@ theorem ReadsSup.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M
     | num hf => exact (hn (Shape.number hf)).elim
     | text hs => exact (hn hs.ofWith).elim
     | amount hs => exact (hn hs.ofWith).elim
+    | amountWrong hs => exact (hn hs.ofWith).elim
+    | amountNone hs => exact (hn hs.ofWith).elim
     | ratio hs => exact (hn hs.ofWith).elim
     | range hs => exact (hn hs.ofWith).elim
     | list hs => exact (hn hs.ofWith).elim
@@ -1017,15 +1049,41 @@ theorem ReadsSup.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M
     cases h' with
     | wrong hn => exact (hn hs.toWith).elim
     | text _ => exact Ob.refl _
-  | amount hs hj hp hg ho =>
+  | amount hs hmade hj hp hg ho =>
     cases h' with
     | wrong hn => exact (hn hs.toWith).elim
-    | amount _ hj' hp' hg' ho' =>
+    | amountWrong _ hw' =>
+      obtain ⟨f, hf, hf'⟩ := hw'
+      exact (hf' (Or.inl ((hmade f hf).ext hext))).elim
+    | amountNone _ _ hj' hn' _ =>
+      obtain ⟨js', hjs⟩ := hj'.made (fun k hk => by
+        obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hk
+        exact (hmade f hf).ext hext)
+      rw [hjs] at hn'
+      cases hn'
+    | amount _ _ hj' hp' hg' ho' =>
       obtain ⟨a, b⟩ := hj.eq hR hj'
       subst a b
       have hps := hp.symm.trans hp'
       cases hps
       exact strict_ob (Dom.of_forall₂ (Gets.ob hR hg hg')) ho ho' (fun _ => rfl)
+  | amountWrong hs hw =>
+    cases h' with
+    | wrong hn => exact (hn hs.toWith).elim
+    | amountWrong _ _ => exact Ob.refl _
+    | amount _ hmade' _ _ _ _ =>
+      obtain ⟨f, hf, hf'⟩ := hw
+      exact (hf' (path_ext hext hnew (Or.inl (hmade' f hf)))).elim
+    | amountNone _ hok' _ _ _ =>
+      obtain ⟨f, hf, hf'⟩ := hw
+      exact (hf' (path_ext hext hnew (hok' f hf))).elim
+  | amountNone hs hok hj hn ho =>
+    obtain ⟨S, h2, rfl⟩ := violationOf_violation ho
+    refine Ob.triv Outcome.NoValue.violation ?_
+    intro s hs' hfin
+    obtain ⟨x, hx, hxs⟩ := needed_src ho hs'
+    rw [pathsRead_nonfinal hj x hx s hxs] at hfin
+    cases hfin
   | ratio hs ho =>
     cases h' with
     | wrong hn => exact (hn hs.toWith).elim
@@ -1037,13 +1095,13 @@ theorem ReadsSup.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M
     cases h' with
     | wrong hn => exact (hn hs.toWith).elim
     | range _ ha' hb' ho' =>
-      exact strict_ob (Dom.of_forall₂ (List.Forall₂.cons (ReadsSup.ob hR ha ha')
-        (List.Forall₂.cons (ReadsSup.ob hR hb hb') List.Forall₂.nil))) ho ho' (fun _ => rfl)
+      exact strict_ob (Dom.of_forall₂ (List.Forall₂.cons (ReadsSup.ob hext hnew hR ha ha')
+        (List.Forall₂.cons (ReadsSup.ob hext hnew hR hb hb') List.Forall₂.nil))) ho ho' (fun _ => rfl)
   | list hs hi ho =>
     cases h' with
     | wrong hn => exact (hn hs.toWith).elim
     | list _ hi' ho' =>
-      exact strict_ob (Dom.of_forall₂ (ReadsItems.ob hR hi hi')) ho ho' (fun _ => rfl)
+      exact strict_ob (Dom.of_forall₂ (ReadsItems.ob hext hnew hR hi hi')) ho ho' (fun _ => rfl)
   | rowsInst hS =>
     cases h' with
     | wrong hn => subst hS; exact (hn Shape.rowsInst).elim
@@ -1057,7 +1115,9 @@ theorem ReadsSup.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M
     | wrong hn => exact (hn Shape.rowsRow).elim
     | rowsRow => exact Ob.refl _
 
-theorem ReadsItems.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Rel M')
+theorem ReadsItems.ob {c : Ctx} {r' : Key → Option ReqVal}
+    (hext : ∀ k v, c.req k = some v → r' k = some v) (hnew : NewKeysOk c r') {M M' : Memo}
+    (hR : M.Rel M')
     {Φ : Frame} {i : Instance} {l : Nat} {e : Elem} {xs : List ReqVal} {rs rs' : List Place}
     {os os' : List Outcome} (h : ReadsItems c M Φ i l e xs rs os)
     (h' : ReadsItems (c.withReq r') M' Φ i l e xs rs' os') : List.Forall₂ Ob os os' := by
@@ -1065,7 +1125,7 @@ theorem ReadsItems.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR :
   | nil => cases h' with | nil => exact List.Forall₂.nil
   | cons hx hr =>
     cases h' with
-    | cons hx' hr' => exact List.Forall₂.cons (ReadsSup.ob hR hx hx') (ReadsItems.ob hR hr hr')
+    | cons hx' hr' => exact List.Forall₂.cons (ReadsSup.ob hext hnew hR hx hx') (ReadsItems.ob hext hnew hR hr hr')
 
 end
 
@@ -1136,13 +1196,6 @@ theorem all_isVal_of_inst {os : List Outcome} {js : List Instance}
   obtain ⟨j, rfl⟩ := mapM_inst_val h y hy
   rfl
 
-theorem needed_src {os : List Outcome} {o : Outcome} {s : Source}
-    (h : Outcome.needed os = some o) (hs : s ∈ o.sources) : ∃ x ∈ os, s ∈ x.sources := by
-  obtain ⟨hso, _⟩ := violationOf_sources h
-  have hs' : s ∈ Sources.needed (Sources.dedup (os.flatMap Outcome.sources)) := by
-    rw [← hso]; exact hs
-  exact List.mem_flatMap.mp (Sources.mem_dedup.mp (Sources.needed_subset hs'))
-
 theorem raise_present_ob (c : Ctx) (Φ : Frame) (o' : Outcome) : Ob (c.raise Φ .present) o' :=
   Ob.triv Outcome.NoValue.violation (by
     intro s hs
@@ -1151,7 +1204,8 @@ theorem raise_present_ob (c : Ctx) (Φ : Frame) (o' : Outcome) : Ob (c.raise Φ 
     simp [Source.IsFinal])
 
 theorem Step.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Rel M')
-    (hP : M'.Pure) (hext : ∀ k v, c.req k = some v → r' k = some v) {π : Place}
+    (hP : M'.Pure) (hext : ∀ k v, c.req k = some v → r' k = some v) (hnew : NewKeysOk c r')
+    {π : Place}
     (hg : ∀ Φ l e, π = ⟨Φ, .given l (some e)⟩ → c.req (Φ.instance.path ++ [.label l]) = none →
       r' (Φ.instance.path ++ [.label l]) = none)
     {rs rs' : List Place} {o o' : Outcome} (h : Step c M π rs o)
@@ -1215,7 +1269,7 @@ theorem Step.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Rel
       cases e2
       have e3 := (hext _ _ hr).symm.trans hr'
       cases e3
-      exact ReadsSup.ob hR hs hs'
+      exact ReadsSup.ob hext hnew hR hs hs'
     | givenFallback hb' hr' _ => have e := (hext _ _ hr).symm.trans hr'; cases e
     | givenPresent hb' hr' => have e := (hext _ _ hr).symm.trans hr'; cases e
   | givenFallback hb hr hh =>
@@ -1452,7 +1506,7 @@ theorem Memo.pure_take {c : Ctx} {es : List Entry} (hA : IsAnswer c es) (i : Nat
 
 /-- A place that both answers have keeps what it owes. -/
 theorem stability_core {c : Ctx} {r' : Key → Option ReqVal} {es es' : List Entry}
-    (hext : ∀ k v, c.req k = some v → r' k = some v)
+    (hext : ∀ k v, c.req k = some v → r' k = some v) (hnew : NewKeysOk c r')
     (hg : ∀ e ∈ es, ∀ Φ l fb, e.place = ⟨Φ, .given l (some fb)⟩ →
       c.req (Φ.instance.path ++ [.label l]) = none → r' (Φ.instance.path ++ [.label l]) = none)
     (hA : IsAnswer c es) (hA' : IsAnswer (c.withReq r') es') :
@@ -1476,7 +1530,7 @@ theorem stability_core {c : Ctx} {r' : Key → Option ReqVal} {es es' : List Ent
       have := ih (k + k') (by omega) k k' a a' rfl hka hka' (hap.trans hap'.symm)
       rw [← hao, ← hao']
       exact this
-    refine Step.ob hR (Memo.pure_take hA' j) hext ?_ s1 s2
+    refine Step.ob hR (Memo.pure_take hA' j) hext hnew ?_ s1 s2
     intro Φ l fb hπ hr
     exact hg e (List.mem_of_getElem? hi) Φ l fb (hp.trans hπ) hr
 
@@ -1525,6 +1579,15 @@ theorem stability_of_sited (c c' : Ctx) (A : Annotations) (L : Limits) (es es' :
   have hc' := Ctx.eq_withReq hprog hδ hev
   have hA' : IsAnswer (c.withReq c'.req) es' := by
     rw [← hc']; exact hL'.1
+  have hnew' : NewKeysOk c c'.req := by
+    intro k hk hk'
+    obtain ⟨p, l, d, D, m, hkk, hsite, hD, hm, hexpr⟩ := hnew k hk hk'
+    obtain ⟨p', l', d', D', m', hkk', hsite', hD', hm', -, -, hseal⟩ := hS'.intake.1 k hk'
+    rw [hev] at hseal
+    obtain ⟨rfl, hl⟩ := List.append_inj' (hkk.symm.trans hkk') (by simp)
+    simp only [List.cons.injEq, Segment.label.injEq, and_true] at hl
+    subst hl
+    exact ⟨p, l, d, D, m, hkk, hsite, hD, hm, hexpr, hseal⟩
   have hg : ∀ e ∈ es, ∀ Φ l fb, e.place = ⟨Φ, .given l (some fb)⟩ →
       c.req (Φ.instance.path ++ [.label l]) = none →
       c'.req (Φ.instance.path ++ [.label l]) = none := by
@@ -1546,7 +1609,7 @@ theorem stability_of_sited (c c' : Ctx) (A : Annotations) (L : Limits) (es es' :
     cases hm2
     rw [hexpr] at hmexpr
     cases hmexpr
-  have := stability_core hreq hg hL.1 hA' e he e' he' hp
+  have := stability_core hreq hnew' hg hL.1 hA' e he e' he' hp
   exact this
 
 end Lemma.Ir

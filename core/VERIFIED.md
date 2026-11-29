@@ -55,17 +55,20 @@ What a rule reads is in `Step`: an answer is a sequence of places each with the 
 | File | Proves | `CORE.md` |
 |---|---|---|
 | `Determinism.lean` | `determinism`: two answers agree on every place they share, through the determinism of every reading relation and of `Step` | 12 (3) |
-| `VetoFinal.lean` | `finalIsFinal`: a final source that a rule reads is in its outcome, but for `and`, `or`, `any` and `all`, which give an absorbing value or the `present` sources | 12 (10) |
+| `FinalIsFinal.lean` | `finalIsFinal`: a final source that a rule reads is in its outcome, but for `and`, `or`, `any` and `all`, which give an absorbing value or the `present` sources | 12 (10) |
 | `Provenance.lean`, `Raised.lean`, `Defined.lean`, `ProvenanceTheorem.lean` | `provenance`: every source of an outcome is passed on from a read or raised by the rule with the subject of its place; it is raised at a place of the trace that holds it and reads none that holds it; a `present` source names a `given` without a fallback that nothing supplies and nothing binds | 12 (4) |
 | `Explains.lean` | `explains`: the reads of a place and its outcome are determined by the outcomes of the places it reads | 12 (5) |
 | `PrimitiveSound.lean` | `primitiveSound`, `exactArithmetic`, `approximateIsDefined`, `primitiveFlat`: a primitive applied to operands of the types its operator admits gives a value of the type the table gives, or a violation; the exact arithmetic and the approximate functions are those of 8.2 and 8.3; a primitive returns a boolean, a number, a text or an amount | 8.1, 12 (8) |
+| `RangeOrder.lean` | `rangeOrder`: every range that a swept answer holds has its ends in order (for the places of `SweepLaw`; of a bare `IsAnswer` it is false, which `CORE.md` also excludes by saying reachable) | 12 (lemma) |
+| `ListKeys.lean` | `listKeys`, `listKeys_eval`: a keyed table has distinct rows and no empty key part, an `index` holds the rows of its elements in order, a `lookup` gives the row whose key matches (for swept or evaluated answers) | 12 (9) |
+| `Stability.lean`, `FramesSited.lean` | `stability`: under extension a value stays and final sources stay (for the swept answers of a setup and its extension); `framesSited`: the instance of every frame of a swept answer sits at the site of its path | 12 (7) |
 | `ReportsComplete.lean` | `reportsComplete`: a program is planned exactly when no spot has a report | 6.6 |
 
 Type soundness is proven for the violations (`Proofs/TypeSound`, `typeSoundness`).
 
 Not yet written:
 
-- the range order, the bound, answering, stability, list keys and the statements of units;
+- the bound, the answer exists and answering (the shape of a request value that names a missing instance is decided, `PLAN.md`; the Lean change and the proof are in progress), and the proofs of the units statements;
 - the Rust of the new design, the Aeneas link, and the proofs that the Rust meets the laws of the functions.
 
 ## The specification

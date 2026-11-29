@@ -95,6 +95,20 @@ theorem InstancesAt.congr {c : Ctx} {M M' : Memo} {ks : List Key} {js : List Ins
   | nil => exact InstancesAt.nil
   | cons hi hr ih => exact InstancesAt.cons (hi.congr hc.left) (ih hc.right)
 
+theorem PathRead.congr {c : Ctx} {M M' : Memo} {q : Key} {o : Outcome} {rs : List Place}
+    (h : PathRead c M q o rs) (hc : M.EqOn M' rs) : PathRead c M' q o rs := by
+  cases h with
+  | inst hi hm => exact PathRead.inst (hi.congr hc) hm
+  | missing hi hmp hD hmm hg hb hr hq hM =>
+    exact PathRead.missing (hi.congr hc.left) hmp hD hmm hg hb hr hq (hc.right.single ▸ hM)
+
+theorem PathsRead.congr {c : Ctx} {M M' : Memo} {ks : List Key} {os : List Outcome}
+    {rs : List Place} (h : PathsRead c M ks os rs) (hc : M.EqOn M' rs) :
+    PathsRead c M' ks os rs := by
+  induction h with
+  | nil => exact PathsRead.nil
+  | cons hi hr ih => exact PathsRead.cons (hi.congr hc.left) (ih hc.right)
+
 mutual
 
 theorem ReadsSup.congr {c : Ctx} {M M' : Memo} {Φ : Frame} {i : Instance} {l : Nat} {T : Ty}
@@ -105,7 +119,10 @@ theorem ReadsSup.congr {c : Ctx} {M M' : Memo} {Φ : Frame} {i : Instance} {l : 
   | bool => exact ReadsSup.bool
   | num hf => exact ReadsSup.num hf
   | text hs => exact ReadsSup.text hs
-  | amount hs hj hp hg ho => exact ReadsSup.amount hs (hj.congr hc.left) hp (hg.congr hc.right) ho
+  | amount hs hmade hj hp hg ho =>
+    exact ReadsSup.amount hs hmade (hj.congr hc.left) hp (hg.congr hc.right) ho
+  | amountWrong hs hw => exact ReadsSup.amountWrong hs hw
+  | amountNone hs hok hj hn ho => exact ReadsSup.amountNone hs hok (hj.congr hc) hn ho
   | ratio hs ho => exact ReadsSup.ratio hs ho
   | range hs ha hb ho =>
     exact ReadsSup.range hs (ReadsSup.congr ha hc.left) (ReadsSup.congr hb hc.right) ho

@@ -1,5 +1,6 @@
 module
 public import Specification.Ir.Theorems
+public import Proofs.Paths
 
 /-! Theorem 3, determinism (`CORE.md` 12): the rule of a place gives the same reads and the same
 outcome from memos that agree on the places they have in common, so two answers agree on every place
@@ -203,6 +204,49 @@ theorem InstancesAt.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {ks : List Key
       subst a b c1 c2
       exact ⟨rfl, rfl⟩
 
+theorem PathRead.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {q : Key} {o o' : Outcome}
+    {rs rs' : List Place} (h : PathRead c M q o rs) (h' : PathRead c M' q o' rs') :
+    o = o' ∧ rs = rs' := by
+  cases h with
+  | inst hi hm =>
+    cases h' with
+    | inst hi' _ =>
+      obtain ⟨a, b⟩ := hi.det hA hi'
+      subst a b
+      exact ⟨rfl, rfl⟩
+    | missing _ _ _ _ _ _ hr hq _ =>
+      obtain ⟨n, hn, -⟩ := hm _ _ _ _ hq
+      rw [hr] at hn
+      cases hn
+  | missing hi hmp hD hmm hg hb hr hq hM =>
+    cases h' with
+    | inst _ hm' =>
+      obtain ⟨n, hn', -⟩ := hm' _ _ _ _ hq
+      rw [hr] at hn'
+      cases hn'
+    | missing hi' hmp' hD' hmm' hg' hb' hr' hq' hM' =>
+      obtain ⟨rfl, rfl, rfl, rfl⟩ := missing_unique hmp hmp' hr hr' (hq.symm.trans hq')
+      obtain ⟨a, b⟩ := hi.det hA hi'
+      subst a b
+      rw [hD] at hD'
+      cases hD'
+      rw [hmm] at hmm'
+      cases hmm'
+      exact ⟨rfl, rfl⟩
+
+theorem PathsRead.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {ks : List Key}
+    {os os' : List Outcome} {rs rs' : List Place} (h : PathsRead c M ks os rs)
+    (h' : PathsRead c M' ks os' rs') : os = os' ∧ rs = rs' := by
+  induction h generalizing os' rs' with
+  | nil => cases h' with | nil => exact ⟨rfl, rfl⟩
+  | cons h _ ih =>
+    cases h' with
+    | cons h1 hr' =>
+      obtain ⟨a, b⟩ := h.det hA h1
+      obtain ⟨c1, c2⟩ := ih hr'
+      subst a b c1 c2
+      exact ⟨rfl, rfl⟩
+
 mutual
 
 theorem ReadsSup.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {Φ : Frame} {i : Instance}
@@ -217,6 +261,8 @@ theorem ReadsSup.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {Φ : Frame} {i :
     | num hf => exact (hn (Shape.number hf)).elim
     | text hs => exact (hn hs).elim
     | amount hs => exact (hn hs).elim
+    | amountWrong hs _ => exact (hn hs).elim
+    | amountNone hs => exact (hn hs).elim
     | ratio hs => exact (hn hs).elim
     | range hs => exact (hn hs).elim
     | list hs => exact (hn hs).elim
@@ -234,16 +280,49 @@ theorem ReadsSup.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {Φ : Frame} {i :
     cases h' with
     | wrong hn => exact (hn hs).elim
     | text _ => exact ⟨rfl, rfl⟩
-  | amount hs hj hp hg ho =>
+  | amount hs hmade hj hp hg ho =>
     cases h' with
     | wrong hn => exact (hn hs).elim
-    | amount _ hj' hp' hg' ho' =>
+    | amountWrong _ hw' =>
+      obtain ⟨f, hf, hf'⟩ := hw'
+      exact (hf' (Or.inl (hmade f hf))).elim
+    | amountNone _ _ hj' hn' _ =>
+      obtain ⟨js', hjs⟩ := hj'.made (by simpa using hmade)
+      rw [hjs] at hn'
+      cases hn'
+    | amount _ _ hj' hp' hg' ho' =>
       obtain ⟨a, b⟩ := hj.det hA hj'
       subst a b
       rw [hp] at hp'
       cases hp'
       have c1 := hg.det hA hg'
       subst c1
+      rw [ho] at ho'
+      cases ho'
+      exact ⟨rfl, rfl⟩
+  | amountWrong hs hw =>
+    cases h' with
+    | wrong hn => exact (hn hs).elim
+    | amount _ hmade' _ _ _ _ =>
+      obtain ⟨f, hf, hf'⟩ := hw
+      exact (hf' (Or.inl (hmade' f hf))).elim
+    | amountWrong _ _ => exact ⟨rfl, rfl⟩
+    | amountNone _ hok' _ _ _ =>
+      obtain ⟨f, hf, hf'⟩ := hw
+      exact (hf' (hok' f hf)).elim
+  | amountNone hs hok hj hn ho =>
+    cases h' with
+    | wrong hn => exact (hn hs).elim
+    | amountWrong _ hw' =>
+      obtain ⟨f, hf, hf'⟩ := hw'
+      exact (hf' (hok f hf)).elim
+    | amount _ hmade' hj' _ _ _ =>
+      obtain ⟨js', hjs⟩ := hj.made (by simpa using hmade')
+      rw [hjs] at hn
+      cases hn
+    | amountNone _ _ hj' hn' ho' =>
+      obtain ⟨a, b⟩ := hj.det hA hj'
+      subst a b
       rw [ho] at ho'
       cases ho'
       exact ⟨rfl, rfl⟩

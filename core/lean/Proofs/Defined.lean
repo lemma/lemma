@@ -271,6 +271,18 @@ theorem InstanceAt.defd {c : Ctx} {M : Memo} {q : Key} {i : Instance} {rs : List
   | app hi he hm hp hq ih => exact ih.append (Memo.Defd.single hm)
   | row hi hD hmm hm ht hf hp hq ih => exact (ih.append (Memo.Defd.single hm)).append hf.defd
 
+theorem PathRead.defd {c : Ctx} {M : Memo} {q : Key} {o : Outcome} {rs : List Place}
+    (h : PathRead c M q o rs) : M.Defd rs := by
+  cases h with
+  | inst hi _ => exact hi.defd
+  | missing hi _ _ _ _ _ _ _ hM => exact hi.defd.append (Memo.Defd.single hM)
+
+theorem PathsRead.defd {c : Ctx} {M : Memo} {ks : List Key} {os : List Outcome}
+    {rs : List Place} (h : PathsRead c M ks os rs) : M.Defd rs := by
+  induction h with
+  | nil => exact Memo.Defd.nil
+  | cons hp _ ih => exact hp.defd.append ih
+
 theorem InstancesAt.defd {c : Ctx} {M : Memo} {ks : List Key} {js : List Instance}
     {rs : List Place} (h : InstancesAt c M ks js rs) : M.Defd rs := by
   induction h with
@@ -287,7 +299,9 @@ theorem ReadsSup.defd {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat}
   | bool => exact Memo.Defd.nil
   | num hf' => exact Memo.Defd.nil
   | text hs => exact Memo.Defd.nil
-  | amount hs hj hp hg ho => exact hj.defd.append hg.defd
+  | amount hs hmade hj hp hg ho => exact hj.defd.append hg.defd
+  | amountWrong hs hw => exact Memo.Defd.nil
+  | amountNone hs hok hj hn ho => exact hj.defd
   | ratio hs ho => exact Memo.Defd.nil
   | range hs ha hb ho => exact (ReadsSup.defd ha).append (ReadsSup.defd hb)
   | list hs hi ho => exact ReadsItems.defd hi

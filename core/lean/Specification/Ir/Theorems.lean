@@ -275,29 +275,82 @@ def Expr.Selects : Expr → List Source → List Source
   | _, ss => Sources.needed ss
 
 /-- A requirement fails where a rule is (3.2, 7.3): the subject of the place, a requirement that its
-expression can raise, that fails on the values the rule read. A source that fails here is raised when
-no place that the rule reads holds it. -/
+expression can raise, that fails on the values the rule read. -/
 def Fails (c : Ctx) (M : Memo) (e : Entry) (s : Source) : Prop :=
   s.subject = c.subject e.place.frame ∧ e.place.expr.CanRaise s.requirement ∧
     s.requirement.FailsOn c M e.place e.reads
 
-/-- A rule raises a source: it fails where the rule is, and no place that the rule reads holds it. -/
-def Raises (c : Ctx) (M : Memo) (e : Entry) (s : Source) : Prop :=
-  s.subject = c.subject e.place.frame ∧ e.place.expr.CanRaise s.requirement ∧
-    s.requirement.FailsOn c M e.place e.reads ∧
-    ∀ r ∈ e.reads, ∀ o, M r = some o → s ∉ o.sources
+/-- The sources of the outcome of a strict operator, before "all needed" is applied to them (7.4): the
+sources of the operands, in order, when one of them is no value; otherwise the sources of what the
+operation gives (the one source of a failing product, or none). -/
+noncomputable def strictSources (os : List Outcome) (f : List Value → Option Outcome) : List Source :=
+  if os.all Outcome.IsVal then ((os.mapM Outcome.value?).bind f).toList.flatMap Outcome.sources
+  else os.flatMap Outcome.sources
 
-/-- The sources of a violation (3.2, 7.3, theorem 4):
+mutual
 
-- **passed on:** a source of a violation that a rule does not raise is among the sources it read, in
-  the places it reads, namely among those that 7.3 selects for it (`Expr.Selects`), and those of them
-  that the rule does not fail on come in the order of 7.3;
-- **exactly:** when the rule raises none, the violation has exactly the sources that 7.3 selects, but
-  for `and`, `or`, `any` and `all` that another operand decides, which are a value;
-- **raised:** every other source is of a requirement that fails where the rule is, with the subject
-  of its place;
-- **found:** so every source of a place is raised at a place of its trace, that holds it and reads no
-  place that holds it;
+/-- The sources that the parts of a supplied value contribute to the `given` of member `l` of
+definition `d`, in the order of 7.8 (items of a list in order, lo then hi of a range, for an amount its
+paths in order and then the sizes of its units in the instances they name). A part that fails by the
+rule itself (`shape(Tm)` or the failing `mul`) contributes its own source; every other part
+contributes the sources of the places it reads. The relation follows `ReadsSup`. -/
+inductive SuppliedSources (c : Ctx) (M : Memo) (Φ : Frame) (d l : Nat) (Tm : Ty) :
+    Ty → ReqVal → List Source → Prop where
+  | wrong {T : Ty} {rv : ReqVal} (h : ¬ Shape c d l T rv) :
+      SuppliedSources c M Φ d l Tm T rv [⟨c.subject Φ, .shape Tm⟩]
+  | bool {b : Bool} : SuppliedSources c M Φ d l Tm (.elem .boolean) (.bool b) []
+  | num {q : ℚ} (h : Fits q) : SuppliedSources c M Φ d l Tm (.elem .number) (.num q) []
+  | text {s : List Nat} (h : Shape c d l (.elem .text) (.text s)) :
+      SuppliedSources c M Φ d l Tm (.elem .text) (.text s) []
+  | amount {M' : Meas} {n : ℚ} {fs : List (Key × Nat × Nat × Int)} {os osS : List Outcome}
+      {rj : List Place}
+      (hs : Shape c d l (.elem (.measure M')) (.amount n fs))
+      (hj : PathsReadW c M (c.raise Φ (.shape Tm)) (fs.map (·.1)) os rj)
+      (h : Gets M (sizePlaces (fs.map fun f => (f.2.1, f.2.2.1)) os) osS) :
+      SuppliedSources c M Φ d l Tm (.elem (.measure M')) (.amount n fs)
+        (strictSources (os ++ osS) (fun vs => suppliedOut c Φ (fs.map fun f => (f.2.1, f.2.2.1)) n
+          (fs.map fun f => f.2.2.2) (c.prog.factorsDim fs) (vs.drop fs.length)))
+  | ratio {n : ℚ} {u : RatioUnit}
+      (hs : Shape c d l (.elem (.measure .ratio)) (.ratio n u)) :
+      SuppliedSources c M Φ d l Tm (.elem (.measure .ratio)) (.ratio n u)
+        ((primOut c Φ .mul [.num n, .num u.size]).toList.flatMap Outcome.sources)
+  | range {r : RangeOf} {a b : ReqVal} {La Lb : List Source}
+      (hs : Shape c d l (.elem (.range r)) (.range a b))
+      (ha : SuppliedSources c M Φ d l Tm (.elem r.elem) a La)
+      (hb : SuppliedSources c M Φ d l Tm (.elem r.elem) b Lb) :
+      SuppliedSources c M Φ d l Tm (.elem (.range r)) (.range a b) (La ++ Lb)
+  | list {e : Elem} {items : List ReqVal} {L : List Source}
+      (hs : Shape c d l (.list e) (.list items))
+      (h : SuppliedItems c M Φ d l Tm e items L) :
+      SuppliedSources c M Φ d l Tm (.list e) (.list items) L
+  | rows {e : Elem} {n : Nat} (hs : Shape c d l (.list e) (.rows n)) :
+      SuppliedSources c M Φ d l Tm (.list e) (.rows n) []
+
+/-- The sources of the items of a supplied list, in order. -/
+inductive SuppliedItems (c : Ctx) (M : Memo) (Φ : Frame) (d l : Nat) (Tm : Ty) :
+    Elem → List ReqVal → List Source → Prop where
+  | nil {e : Elem} : SuppliedItems c M Φ d l Tm e [] []
+  | cons {e : Elem} {x : ReqVal} {rest : List ReqVal} {Lx Lr : List Source}
+      (h : SuppliedSources c M Φ d l Tm (.elem e) x Lx)
+      (hr : SuppliedItems c M Φ d l Tm e rest Lr) :
+      SuppliedItems c M Φ d l Tm e (x :: rest) (Lx ++ Lr)
+
+end
+
+/-- The sources of a violation (3.2, 7.3, theorem 4), for the entry `e` at position `i`, `M` the
+outcomes before it, `sel` the sources that its rule selects (7.3):
+
+- **reads or fails:** a source of the violation is among those of the places the rule read, or fails
+  at the place (`Fails`);
+- **passed on:** every source of the violation that does not fail at the place is among `sel`, and
+  the ones that do not fail come in the order of `sel`;
+- **exactly:** when no source fails at the place, the sources are exactly `sel`, but for `and`, `or`,
+  `any` and `all` that another operand decides, which are a value;
+- **supplied:** for a `given` that a request supplies, the sources that its parts contribute, in the
+  order of 7.8 (`SuppliedSources`), exist and are one list `L`, and the sources of the violation are
+  exactly those of "all needed" on `L` without its repeats;
+- **found:** every source of a place first appears at a place of its trace: a place that holds it,
+  that fails on it, and none of whose reads holds it;
 - **present:** a source with the requirement `present` names a `given` without a fallback that
   nothing supplies and that no argument binds. -/
 def Provenance (c : Ctx) (es : List Entry) : Prop :=
@@ -305,16 +358,24 @@ def Provenance (c : Ctx) (es : List Entry) : Prop :=
     let M := Memo.ofEntries (es.take i)
     let sel := e.place.expr.Selects (ReadSources M e.reads)
     (∀ s ∈ e.outcome.sources, (∃ r ∈ e.reads, ∃ o, M r = some o ∧ s ∈ o.sources) ∨
-      Raises c M e s) ∧
-    (∀ s ∈ e.outcome.sources, s ∈ sel ∨ Raises c M e s) ∧
-    (e.outcome.sources.filter fun s => decide (s ∈ sel ∧ ¬ Fails c M e s)).Sublist sel ∧
+      Fails c M e s) ∧
+    (∀ s ∈ e.outcome.sources, s ∈ sel ∨ Fails c M e s) ∧
+    (e.outcome.sources.filter fun s => decide (¬ Fails c M e s)).Sublist sel ∧
     ((∀ s ∈ e.outcome.sources, ¬ Fails c M e s) →
       (e.outcome.NoValue ∨ e.place.expr.Absorbing = none) → e.outcome.sources = sel) ∧
+    (∀ Φ l fb rv D m, e.place = ⟨Φ, .given l fb⟩ → Φ.instance.argument l = none →
+      c.req (Φ.instance.path ++ [.label l]) = some rv →
+      c.prog.definitions[Φ.instance.definition]? = some D → D.member l = some m →
+      (∃ L, SuppliedSources c M Φ Φ.instance.definition l m.ty m.ty rv L) ∧
+      ∀ L, SuppliedSources c M Φ Φ.instance.definition l m.ty m.ty rv L →
+        e.outcome.sources = Sources.needed (Sources.dedup L)) ∧
     (∀ s ∈ e.outcome.sources, ∃ e' ∈ es, Reached es e.place e'.place ∧ s ∈ e'.outcome.sources ∧
-      Raises c (Memo.ofEntries es) e' s) ∧
+      Fails c (Memo.ofEntries es) e' s ∧
+      ∀ r ∈ e'.reads, ∀ o, Memo.ofEntries es r = some o → s ∉ o.sources) ∧
     (∀ s ∈ e.outcome.sources, s.requirement = .present → ∃ e' ∈ es, Reached es e.place e'.place ∧
       ∃ Φ l, e'.place = ⟨Φ, .given l none⟩ ∧ Φ.instance.argument l = none ∧
         c.req (Φ.instance.path ++ [.label l]) = none ∧ s.subject = c.subject Φ)
+
 
 /-! ## A final violation is final (theorem 10) -/
 

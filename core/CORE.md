@@ -443,6 +443,8 @@ The `given` of a member `l : T` in instance `i` takes the first of:
 
 **A supplied value** is read so: a boolean, number or text is itself. An amount `n` with a unit is `n` times the size of the unit (7.11), by the primitive `mul`; a size that is a violation gives that violation, by the rule "all needed" (7.3). A range reads both ends, strict over them (7.4), and orders them (7.12). A list reads all its elements, strict over them (7.4). A row count `n` is the list of the `n` rows, instances one level down the request.
 
+A supplied value is read part by part in this order: the items of a list in order; lo then hi of a range; for an amount, its paths in order, then the sizes of its units in the instances they name. A part that fails by the rule itself, with the shape of no type or with `mul` beyond the limit, contributes its own source at its place; every other part contributes the sources of the places it reads. The sources of the `given` are these, once each, by "all needed" over the whole (7.3).
+
 ### 7.9 Names, projection and application
 
 - A literal is its value.
@@ -665,9 +667,9 @@ Stated for a plan of a program (6.6) and an accepted request (7.2).
 2. **The answer exists.** For every accepted request there is an answer for the swept places, with at most as many entries as the bound, each of them swept or read by a later one.
 3. **Determinism.** Two answers for the same program and request agree on every place they share.
 4. **Provenance.**
-   - **Passed on:** the sources of a violation that a rule does not raise are among the sources it read, namely those that 7.3 selects for it, in the order of 7.3.
-   - **Raised:** every other source of a rule is of a requirement of 3.2 that fails on the values the rule read, with the subject of 3.2.
-   - **Found:** so every source of a place is raised at a place of the trace of the place, one that reads no violation holding it.
+   - **Passed on:** the sources of a violation that do not fail at the place (their requirement does not fail on the values the rule read, with the subject of the place) are among those that 7.3 selects, in the order of 7.3. When no source fails at the place, they are exactly those that 7.3 selects, but for `and`, `or`, `any` and `all` that another operand decides, which are a value. For a supplied `given` the order of its sources is the one of 7.8.
+   - **Fails:** every source of a violation either is among those that 7.3 selects or fails at the place: its requirement is one of 3.2 that fails on the values the rule read, with the subject of 3.2.
+   - **Found:** so every source of a place fails at a place of the trace of the place, one that reads no violation holding it.
    - **Present:** a source with the requirement `present` names a `given` without a fallback that nothing supplies and that no argument binds.
 5. **Explanation faithfulness.** The outcome of a place and the places it reads, in order, are determined by the outcomes of the places it reads. `explain` always answers; the places reached from it by the reads of that answer are the places of its trace, each once, with the outcome that `eval` and `sweep` give that place.
 6. **Units.** For a reachable place as in theorem 1:

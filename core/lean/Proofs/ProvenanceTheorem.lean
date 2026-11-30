@@ -2,10 +2,12 @@ module
 public import Proofs.Defined
 public import Proofs.Explains
 public import Proofs.PassedOn
+public import Proofs.SuppliedSources
 
 /-! Theorem 4, provenance (`CORE.md` 12): a source of a violation is passed on from a place that
-is read or raised by the place, is raised at a place of its trace that reads no place that holds
-it, and a `present` source names a `given` that nothing supplies. -/
+is read or fails at the place, is found at a place of its trace that fails on it and reads no place that
+holds it, and a `present` source names a `given` that nothing supplies; the sources of a supplied
+`given` are exactly those its parts contribute. -/
 
 @[expose] public section
 
@@ -31,11 +33,33 @@ theorem Memo.ofEntries_prefix {es : List Entry} {i : Nat} {π : Place} {x : Outc
   rw [find_take_some _ es i ha]
   simp [hax]
 
-/-- A source of an entry is raised at an entry of its trace, and a `present` one at a `given`. -/
+/-- The rule of a supplied `given` gives the sources that its supplied value contributes (7.8). -/
+theorem Step.supplied {c : Ctx} {M : Memo} {Φ : Frame} {l : Nat} {fb : Option Expr}
+    {rs : List Place} {o : Outcome} {rv : ReqVal} {D : Definition} {m : MemberDecl}
+    (h : Step c M ⟨Φ, .given l fb⟩ rs o) (hb : Φ.instance.argument l = none)
+    (hr : c.req (Φ.instance.path ++ [.label l]) = some rv)
+    (hD : c.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m) :
+    ∃ L, SuppliedSources c M Φ Φ.instance.definition l m.ty m.ty rv L ∧
+      o.sources = Sources.nd L := by
+  cases h with
+  | givenBound hb' _ => rw [hb] at hb'; cases hb'
+  | givenSupplied _ hD' hm' hr' h' =>
+    rw [hr] at hr'
+    cases hr'
+    rw [hD] at hD'
+    cases hD'
+    rw [hm] at hm'
+    cases hm'
+    exact h'.supplied
+  | givenFallback _ hr' _ => rw [hr] at hr'; cases hr'
+  | givenPresent _ hr' => rw [hr] at hr'; cases hr'
+
+/-- A source of an entry is found at an entry of its trace, and a `present` one at a `given`. -/
 theorem provenance_found {c : Ctx} {es : List Entry} (h : IsAnswer c es) :
     ∀ (i : Nat) (e : Entry), es[i]? = some e → ∀ s ∈ e.outcome.sources,
       ∃ e' ∈ es, Reached es e.place e'.place ∧ s ∈ e'.outcome.sources ∧
-        Raises c (Memo.ofEntries es) e' s ∧
+        Fails c (Memo.ofEntries es) e' s ∧
+        (∀ r ∈ e'.reads, ∀ o, Memo.ofEntries es r = some o → s ∉ o.sources) ∧
         (s.requirement = .present → ∃ Φ l, e'.place = ⟨Φ, .given l none⟩ ∧
           Φ.instance.argument l = none ∧ c.req (Φ.instance.path ++ [.label l]) = none ∧
           s.subject = c.subject Φ) := by
@@ -48,8 +72,8 @@ theorem provenance_found {c : Ctx} {es : List Entry} (h : IsAnswer c es) :
     rcases st.sources hs with hr | ⟨h1, h2, h4, h3⟩
     · obtain ⟨r, hrm, o, hro, hso⟩ := hr
       obtain ⟨k, a, hk, hka, hap, hao⟩ := Memo.ofEntries_take hro
-      obtain ⟨e', he', h4, h5, h6, h7⟩ := ih k hk a hka s (by rw [hao]; exact hso)
-      refine ⟨e', he', ?_, h5, h6, h7⟩
+      obtain ⟨e', he', h4, h5, h6, h6', h7⟩ := ih k hk a hka s (by rw [hao]; exact hso)
+      refine ⟨e', he', ?_, h5, h6, h6', h7⟩
       have step : Reached es e.place a.place := by
         rw [hap]
         exact Reached.read Reached.here (by simp [List.mem_map]; exact ⟨e, hmem, rfl, rfl, rfl⟩) hrm
@@ -57,8 +81,8 @@ theorem provenance_found {c : Ctx} {es : List Entry} (h : IsAnswer c es) :
     · by_cases hr : (Memo.ofEntries (es.take i)).Reads e.reads s
       · obtain ⟨r, hrm, o, hro, hso⟩ := hr
         obtain ⟨k, a, hk, hka, hap, hao⟩ := Memo.ofEntries_take hro
-        obtain ⟨e', he', h4, h5, h6, h7⟩ := ih k hk a hka s (by rw [hao]; exact hso)
-        refine ⟨e', he', ?_, h5, h6, h7⟩
+        obtain ⟨e', he', h4, h5, h6, h6', h7⟩ := ih k hk a hka s (by rw [hao]; exact hso)
+        refine ⟨e', he', ?_, h5, h6, h6', h7⟩
         have step : Reached es e.place a.place := by
           rw [hap]
           exact Reached.read Reached.here (by simp [List.mem_map]; exact ⟨e, hmem, rfl, rfl, rfl⟩) hrm
@@ -71,7 +95,7 @@ theorem provenance_found {c : Ctx} {es : List Entry} (h : IsAnswer c es) :
         · exfalso
           obtain ⟨r, hrm, o, hro, hso⟩ := hr2
           exact hr ⟨r, hrm, o, by rw [hE r hrm]; exact hro, hso⟩
-        refine ⟨e, hmem, Reached.here, hs, ⟨h1', h2', h4', ?_⟩, ?_⟩
+        refine ⟨e, hmem, Reached.here, hs, ⟨h1', h2', h4'⟩, ?_, ?_⟩
         · intro r hrm o hro hso
           obtain ⟨x, hx⟩ := st.defd r hrm
           have hx' := Memo.ofEntries_prefix hx
@@ -101,20 +125,22 @@ theorem provenance (c : Ctx) (es : List Entry) (h : IsAnswer c es) : Provenance 
   have hp : Passed c (Memo.ofEntries (es.take i)) e
       (e.place.expr.Selects (ReadSources (Memo.ofEntries (es.take i)) e.reads)) :=
     st.passed hMP hMT
-  refine ⟨?_, hp.1, hp.2.1, hp.2.2, ?_, ?_⟩
+  refine ⟨?_, hp.1, hp.2.1, hp.2.2, ?_, ?_, ?_⟩
   · intro s hs
     rcases st.sources hs with hr | ⟨h1, h2, h4, _⟩
     · exact Or.inl hr
-    · by_cases hr : (Memo.ofEntries (es.take i)).Reads e.reads s
-      · exact Or.inl hr
-      · refine Or.inr ⟨h1, h2, h4, ?_⟩
-        intro r hrm o hro hso
-        exact hr ⟨r, hrm, o, hro, hso⟩
+    · exact Or.inr ⟨h1, h2, h4⟩
+  · intro Φ l fb rv D m hpl hb hr hD hm
+    have hst : Step c (Memo.ofEntries (es.take i)) ⟨Φ, .given l fb⟩ e.reads e.outcome := by
+      rw [← hpl]
+      exact st
+    obtain ⟨L, hL, hL'⟩ := hst.supplied hb hr hD hm
+    exact ⟨⟨L, hL⟩, fun L' hL'' => by rw [hL', SuppliedSources.unique hL hL'']; rfl⟩
   · intro s hs
-    obtain ⟨e', he', h1, h2, h3, _⟩ := provenance_found h i e hi s hs
-    exact ⟨e', he', h1, h2, h3⟩
+    obtain ⟨e', he', h1, h2, h3, h3', _⟩ := provenance_found h i e hi s hs
+    exact ⟨e', he', h1, h2, h3, h3'⟩
   · intro s hs hp
-    obtain ⟨e', he', h1, _, _, h4⟩ := provenance_found h i e hi s hs
+    obtain ⟨e', he', h1, _, _, _, h4⟩ := provenance_found h i e hi s hs
     obtain ⟨Φ, l, h5, h6, h7, h8⟩ := h4 hp
     exact ⟨e', he', h1, Φ, l, h5, h6, h7, h8⟩
 

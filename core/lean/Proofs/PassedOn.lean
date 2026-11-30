@@ -2,8 +2,8 @@ module
 public import Proofs.PassedSupplied
 
 /-! Theorem 4, provenance (`CORE.md` 12), passed on: the sources of a violation that a rule does
-not raise are among those it read that 7.3 selects, in the order of 7.3, and are exactly those when
-it raises none (`Provenance`). -/
+not fail on are among those it read that 7.3 selects, in the order of 7.3, and are exactly those when
+it fails on none (`Provenance`). -/
 
 @[expose] public section
 
@@ -75,8 +75,8 @@ theorem SupInv.eq_sel {Q : Source → Prop} {ss X : List Source} (hI : SupInv Q 
 /-- The three parts of `Provenance` that are about the sources that are passed on, for the entry `e`
 and the sources `sel` that its rule selects. -/
 def Passed (c : Ctx) (M : Memo) (e : Entry) (sel : List Source) : Prop :=
-  (∀ s ∈ e.outcome.sources, s ∈ sel ∨ Raises c M e s) ∧
-  (e.outcome.sources.filter fun s => decide (s ∈ sel ∧ ¬ Fails c M e s)).Sublist sel ∧
+  (∀ s ∈ e.outcome.sources, s ∈ sel ∨ Fails c M e s) ∧
+  (e.outcome.sources.filter fun s => decide (¬ Fails c M e s)).Sublist sel ∧
   ((∀ s ∈ e.outcome.sources, ¬ Fails c M e s) →
     (e.outcome.NoValue ∨ e.place.expr.Absorbing = none) → e.outcome.sources = sel)
 
@@ -105,11 +105,11 @@ theorem passed_of_exact {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o :
       fun s hs => (hS s hs).resolve_left (hnr s)
     refine ⟨?_, ?_, ?_⟩
     · intro s hs
-      right
-      obtain ⟨a, b, d, _⟩ := hF s hs
-      exact ⟨a, b, d, fun r hr x hx hsx => hnr s ⟨r, hr, x, hx, hsx⟩⟩
+      exact Or.inr (hF s hs).fails
     · rw [hsel]
-      simp
+      have : o.sources.filter (fun s => decide (¬ Fails c M ⟨π, o, rs⟩ s)) = [] :=
+        List.filter_eq_nil_iff.mpr fun s hs => by simpa using (hF s hs).fails
+      rw [this]
     · intro hn _
       rw [hsel, List.eq_nil_iff_forall_not_mem]
       intro s hs
@@ -145,10 +145,8 @@ theorem passed_supplied {c : Ctx} {M : Memo} {Φ : Frame} {l : Nat} {fb : Option
   · intro s hs
     rcases hI.mem_sel hs with h1 | ⟨h1, h2⟩
     · exact Or.inl h1
-    · right
-      obtain ⟨a, b, d⟩ := hQF s h2
-      exact ⟨a, b, d, fun r hr' x hx hsx => h1 (Memo.mem_sourcesOf.mpr ⟨r, hr', x, hx, hsx⟩)⟩
-  · exact hI.sublist (fun x hx => decide_eq_false (fun hh => hh.2 (hQF x hx)))
+    · exact Or.inr (hQF s h2)
+  · exact hI.sublist (fun x hx => decide_eq_false (fun hh => hh (hQF x hx)))
   · intro hn _
     exact hI.eq_sel hQfin (fun s hs hq => hn s hs (hQF s hq))
 

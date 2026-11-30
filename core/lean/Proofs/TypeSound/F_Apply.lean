@@ -58,7 +58,7 @@ theorem member_not_row {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A 
     (hmem : m ∈ D.members) :
     (∀ r, m.ty ≠ .elem (.row r)) ∧ (∀ r, m.ty = .list (.row r) → r = f) := by
   have hok := (hS.definitionOk hD).2.1 m hmem
-  exact ⟨hok.2.1, fun r hr => (hok.2.2.1 r hr).1⟩
+  exact ⟨hok.2.1, fun r hr => (hok.2.2.1.1 r hr).1⟩
 
 /-- The local soundness of an application: the instance it makes is well typed. -/
 theorem soundFam_apply (I : Infra) : SoundFam Fam.apply := by

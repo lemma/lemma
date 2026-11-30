@@ -168,7 +168,7 @@ theorem member_row {c : Ctx} {A : Annotations} {L : Limits} (hSet : Setup c A L)
   have hmem : m ∈ D.members := List.mem_of_find?_eq_some hm
   have hl : m.label = l := by simpa using List.find?_some hm
   have := hSet.planned.haccepted.htyped.2.2 d D hD
-  exact ⟨(this.2.1 m hmem).2.2.1 dd hty |>.1, hmem, hl⟩
+  exact ⟨(this.2.1 m hmem).2.2.1.1 dd hty |>.1, hmem, hl⟩
 
 mutual
 

@@ -69,11 +69,15 @@ request is a list of its instances. -/
 def Program.RequestMakes (P : Program) (A : Annotations) (d : Nat) : Prop :=
   d = P.root ∨ P.RequestRows A d
 
-/-- A member of the definition `d` is well formed (6.4 1, 5, 6, 7). -/
+/-- A member of the definition `d` is well formed (6.4 1, 5, 6, 7, 5.5). Clause 1 includes that a row
+member is a `given` of the definition itself, and that its fallback, if it has one, is the empty list
+(5.5). -/
 def Program.MemberOk (P : Program) (A : Annotations) (d : Nat) (m : MemberDecl) : Prop :=
   -- 1. the declared type is well formed, and the expression has it
   m.ty.WF P d ∧ (∀ r, m.ty ≠ .elem (.row r)) ∧
-  (∀ r, m.ty = .list (.row r) → r = d ∧ m.expr.IsGiven) ∧
+  ((∀ r, m.ty = .list (.row r) → r = d ∧ m.expr.IsGiven) ∧
+    -- a row member that has a fallback has the empty list as its fallback (5.5)
+    (∀ r l fb e, m.ty = .list (.row r) → m.expr = .given l fb → fb = some e → ∃ ty, e = .list [] ty)) ∧
   Typed P ⟨d, []⟩ m.expr m.ty ∧
   -- 5. a `given` is the whole expression of the member whose label it names
   (∀ x ∈ (Expr.occ 0 (A.member d m.label) m.expr), x.1.IsGiven → x.1 = m.expr) ∧

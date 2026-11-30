@@ -21,10 +21,10 @@ use crate::planning::semantics::{
     self, apply_list_with_rows, apply_option_constraint, apply_spec_member_command,
     bound_value_kind_from_raw_suggestion, calendar_decomposition, calendar_unit_factor,
     canonicalize_signature, duration_decomposition, value_kind_matches_spec, BaseMeasureVector,
-    BoundValueKind, ConstraintNames, DataPath, LemmaType, ListKey, LiteralValue, PathSegment,
-    RawSuggestion, ReferenceTarget, RulePath, SpecIdentity, SpecVersionKey, TypeDefiningSpec,
-    TypeExtends, TypeFamily, TypeOptions, TypeSpecification, TypedLiteral, UnitTokenResolver,
-    ValueKind,
+    BoundValueKind, ConstraintNames, DataPath, GlobalKey, LemmaType, ListKey, LiteralValue,
+    PathSegment, RawSuggestion, ReferenceTarget, RulePath, ScaleOwner, ScaleTarget, SpecIdentity,
+    SpecVersionKey, TypeDefiningSpec, TypeExtends, TypeFamily, TypeOptions, TypeSpecification,
+    TypedLiteral, UnitTokenResolver, ValueKind,
 };
 use crate::planning::unit_index::{
     PlanningOwner, PlanningUnitIndex, UnitIndex, UnitMergeConflict, UnitOwner,
@@ -39,7 +39,7 @@ use std::fmt;
 use std::sync::Arc;
 
 pub(crate) type ResolvedTypesMap<'a> =
-    Vec<(Arc<LemmaRepository>, &'a LemmaSpec, ResolvedSpecTypes)>;
+    Vec<(Arc<LemmaRepository>, &'a LemmaSpec, Arc<ResolvedSpecTypes>)>;
 
 /// Parent lookup result: specs, inherited suggest, inherited fill, parent type.
 type ParentLookupOk = (
@@ -218,6 +218,27 @@ fn should_defer_ranged_constraints(parent: &ParentType) -> bool {
             element_parent_type(parent),
             ParentType::Custom { .. } | ParentType::Qualified { .. }
         )
+}
+
+/// Whether `parent` is a named ranged type, or a local type derived from one:
+/// [`refresh_named_range_specs`] finalizes such a type and applies its constraints.
+fn derives_from_local_named_range(
+    parent: &ParentType,
+    data_defs: &HashMap<String, DataTypeDef>,
+) -> bool {
+    let mut current = parent;
+    loop {
+        if should_defer_ranged_constraints(current) {
+            return true;
+        }
+        let ParentType::Custom { name } = current else {
+            return false;
+        };
+        let Some(def) = data_defs.get(name) else {
+            return false;
+        };
+        current = &def.parent;
+    }
 }
 
 /// Fold a list of definition-style constraints into a [`TypeSpecification`].
@@ -757,8 +778,10 @@ pub(crate) fn deferred_signature_errors(
     errors
 }
 
-/// Rebuild [`MeasureRange`] (and other range) specs for `ParentType::Ranged` declarations
-/// after the decomposition pass has populated parent measure types.
+/// Finalize named ranged types (`cargo_mass range`) and the local types derived from
+/// them, parents first, once the decomposition pass has resolved their element's units:
+/// rebuild each range from its element or copy its finalized parent, then apply its own
+/// constraints, so a derived type inherits the units, bounds, value and suggestion.
 fn refresh_named_range_specs(
     resolver: &TypeResolver<'_>,
     spec: &LemmaSpec,
@@ -768,191 +791,153 @@ fn refresh_named_range_specs(
     at: &EffectiveDate,
 ) -> Vec<Error> {
     let local = local_type_entries(resolved_types);
-    let resolved = &mut resolved_types.resolved;
-    let declared_suggestions = &mut resolved_types.declared_suggestions;
+    let (scalar_names, _) = partition_list_type_names(data_defs);
+    let ordered = topo_sort_type_names(spec, data_defs, scalar_names)
+        .expect("BUG: type resolution rejects circular types before their ranges are finalized");
+    // Element type of each finalized range.
+    let mut endpoint_types: HashMap<&str, Arc<LemmaType>> = HashMap::new();
     let mut errors = Vec::new();
-    for (type_name, def) in data_defs {
-        let ParentType::Ranged { .. } = &def.parent else {
-            continue;
-        };
-        let element = element_parent_type(&def.parent);
-        if matches!(element, ParentType::Primitive { .. }) {
+    for type_name in &ordered {
+        let def = &data_defs[type_name];
+        if !derives_from_local_named_range(&def.parent, data_defs) {
             continue;
         }
-        let scope = ParentLookup {
-            resolver,
-            spec,
-            source: &def.source,
-            at,
-            already_resolved,
-            resolved: &local,
-            site: TypeUseSite::DataDefinition,
-        };
-        let endpoint_type = match lookup_parent_type(&scope, element) {
-            Ok((.., endpoint_type)) => endpoint_type,
-            Err(lookup_errors) => {
-                errors.extend(lookup_errors);
-                continue;
-            }
-        };
-        let range_spec = endpoint_type
-            .specifications
-            .range_from_element()
-            .expect("BUG: ranged element was checked rangeable when the type was resolved");
-        let lemma_type = resolved
-            .get_mut(type_name.as_str())
+        let (range_spec, endpoint_type, inherited_suggestion, inherited_value) =
+            if should_defer_ranged_constraints(&def.parent) {
+                let scope = ParentLookup {
+                    resolver,
+                    spec,
+                    source: &def.source,
+                    at,
+                    already_resolved,
+                    resolved: &local,
+                    site: TypeUseSite::DataDefinition,
+                };
+                let element = element_parent_type(&def.parent);
+                let endpoint_type = match lookup_parent_type(&scope, element) {
+                    Ok((.., endpoint_type)) => endpoint_type,
+                    Err(lookup_errors) => {
+                        errors.extend(lookup_errors);
+                        continue;
+                    }
+                };
+                let range_spec = endpoint_type
+                    .specifications
+                    .range_from_element()
+                    .expect("BUG: ranged element was checked rangeable when the type was resolved");
+                (range_spec, endpoint_type, None, None)
+            } else {
+                let ParentType::Custom { name: parent } = &def.parent else {
+                    unreachable!("BUG: a type derived from a local named range names its parent");
+                };
+                // A parent that failed to finalize reported why.
+                let Some(endpoint_type) = endpoint_types.get(parent.as_str()).cloned() else {
+                    continue;
+                };
+                (
+                    resolved_types.resolved[parent.as_str()]
+                        .specifications
+                        .clone(),
+                    endpoint_type,
+                    resolved_types.source_defaults.get(parent).cloned(),
+                    resolved_types.source_value_defaults.get(parent).cloned(),
+                )
+            };
+        let lemma_type = resolved_types
+            .resolved
+            .get(type_name.as_str())
             .expect("BUG: ranged type resolved before its range spec is refreshed");
         let mut updated = lemma_type.as_ref().clone();
         updated.specifications = range_spec;
-        *lemma_type = Arc::new(updated);
 
         if let Some(BoundValueKind {
             value: ValueKind::Range(left, right),
             ..
-        }) = declared_suggestions.get_mut(type_name.as_str())
+        }) = resolved_types
+            .declared_suggestions
+            .get_mut(type_name.as_str())
         {
-            let left_typed = left.as_ref().clone();
-            let right_typed = right.as_ref().clone();
-            let coerced_left = match coerce_literal_to_schema_type(&left_typed, &endpoint_type) {
-                Ok(coerced) => coerced,
-                Err(message) => {
-                    errors.push(Error::validation_with_context(
+            let mut coerced = Vec::with_capacity(2);
+            for (side, endpoint) in [("left", left.as_ref()), ("right", right.as_ref())] {
+                match coerce_literal_to_schema_type(endpoint, &endpoint_type) {
+                    Ok(value) => coerced.push(Box::new(value)),
+                    Err(message) => errors.push(Error::validation_with_context(
                         format!(
-                            "In spec '{}': named range default left endpoint for '{}': {message}",
-                            spec.name, type_name
+                            "In spec '{}': named range default {side} endpoint for '{type_name}': {message}",
+                            spec.name
                         ),
                         Some(def.source.clone()),
                         None::<String>,
                         Some(spec),
                         None,
-                    ));
-                    continue;
+                    )),
                 }
-            };
-            let coerced_right = match coerce_literal_to_schema_type(&right_typed, &endpoint_type) {
-                Ok(coerced) => coerced,
-                Err(message) => {
-                    errors.push(Error::validation_with_context(
-                        format!(
-                            "In spec '{}': named range default right endpoint for '{}': {message}",
-                            spec.name, type_name
-                        ),
-                        Some(def.source.clone()),
-                        None::<String>,
-                        Some(spec),
-                        None,
-                    ));
-                    continue;
-                }
-            };
-            *declared_suggestions
-                .get_mut(type_name.as_str())
-                .expect("BUG: named range default removed while refreshing endpoints") =
-                BoundValueKind {
-                    value: ValueKind::Range(Box::new(coerced_left), Box::new(coerced_right)),
-                    unit: None,
-                    instance_factors: None,
-                };
-        }
-    }
-    errors
-}
-
-/// Apply range-local constraints after [`refresh_named_range_specs`] for named ranged types.
-fn apply_deferred_named_range_constraints(
-    spec: &LemmaSpec,
-    data_defs: &HashMap<String, DataTypeDef>,
-    resolved: &mut TypeMap,
-    declared_suggestions: &mut IndexMap<String, BoundValueKind>,
-    declared_values: &mut IndexMap<String, BoundValueKind>,
-    type_sources: &HashMap<String, Source>,
-    unit_index: &PlanningUnitIndex,
-) -> Vec<Error> {
-    let mut errors = Vec::new();
-    for (type_name, def) in data_defs {
-        if !should_defer_ranged_constraints(&def.parent) {
-            continue;
-        }
-        let Some(constraints) = &def.constraints else {
-            continue;
-        };
-        let Some(lemma_type) = resolved.get(type_name.as_str()).cloned() else {
-            continue;
-        };
-        let mut declared_suggestion: Option<RawSuggestion> = None;
-        let mut declared_value: Option<RawSuggestion> = None;
-        let resolve = UnitTokenResolver::Planning {
-            unit_index,
-            named_types: resolved,
-        };
-        let mut updated = lemma_type.as_ref().clone();
-        match apply_constraints_to_spec(
-            spec,
-            &constraint_application_type_name(&def.parent, type_name),
-            type_name,
-            &mut updated,
-            constraints,
-            &def.source,
-            ConstraintSuggestionSink {
-                suggestion: &mut declared_suggestion,
-                value: &mut declared_value,
-                resolve_unit: Some(&resolve),
-            },
-        ) {
-            Ok(()) => {
-                let updated_arc = Arc::new(updated);
-                if let Some(raw) = declared_suggestion {
-                    match bound_value_kind_from_raw_suggestion(
-                        raw,
-                        &updated_arc.specifications,
-                        type_name.as_str(),
-                    ) {
-                        Ok(value_kind) => {
-                            declared_suggestions.insert(type_name.clone(), value_kind);
-                        }
-                        Err(message) => {
-                            let source = type_sources
-                                .get(type_name.as_str())
-                                .cloned()
-                                .unwrap_or_else(|| def.source.clone());
-                            errors.push(Error::validation_with_context(
-                                message,
-                                Some(source),
-                                None::<String>,
-                                Some(spec),
-                                None,
-                            ));
-                        }
-                    }
-                }
-                if let Some(raw) = declared_value {
-                    match bound_value_kind_from_raw_suggestion(
-                        raw,
-                        &updated_arc.specifications,
-                        type_name.as_str(),
-                    ) {
-                        Ok(value_kind) => {
-                            declared_values.insert(type_name.clone(), value_kind);
-                        }
-                        Err(message) => {
-                            let source = type_sources
-                                .get(type_name.as_str())
-                                .cloned()
-                                .unwrap_or_else(|| def.source.clone());
-                            errors.push(Error::validation_with_context(
-                                message,
-                                Some(source),
-                                None::<String>,
-                                Some(spec),
-                                None,
-                            ));
-                        }
-                    }
-                }
-                resolved.insert(type_name.clone(), updated_arc);
             }
-            Err(constraint_errors) => errors.extend(constraint_errors),
+            let Ok([coerced_left, coerced_right]) = <[_; 2]>::try_from(coerced) else {
+                continue;
+            };
+            *left = coerced_left;
+            *right = coerced_right;
         }
+
+        let mut suggestion: Option<RawSuggestion> = inherited_suggestion;
+        let mut value: Option<RawSuggestion> = inherited_value;
+        if let Some(constraints) = &def.constraints {
+            let resolve = UnitTokenResolver::Planning {
+                unit_index: &resolved_types.planning_unit_index,
+                named_types: &resolved_types.resolved,
+            };
+            if let Err(constraint_errors) = apply_constraints_to_spec(
+                spec,
+                &constraint_application_type_name(&def.parent, type_name),
+                type_name,
+                &mut updated,
+                constraints,
+                &def.source,
+                ConstraintSuggestionSink {
+                    suggestion: &mut suggestion,
+                    value: &mut value,
+                    resolve_unit: Some(&resolve),
+                },
+            ) {
+                errors.extend(constraint_errors);
+                continue;
+            }
+        }
+        for (raw, declared, source_raws) in [
+            (
+                suggestion,
+                &mut resolved_types.declared_suggestions,
+                &mut resolved_types.source_defaults,
+            ),
+            (
+                value,
+                &mut resolved_types.declared_values,
+                &mut resolved_types.source_value_defaults,
+            ),
+        ] {
+            let Some(raw) = raw else {
+                continue;
+            };
+            // Types derived from this one, here and in specs that use it, start from it.
+            source_raws.insert(type_name.clone(), raw.clone());
+            match bound_value_kind_from_raw_suggestion(raw, &updated.specifications, type_name) {
+                Ok(value_kind) => {
+                    declared.insert(type_name.clone(), value_kind);
+                }
+                Err(message) => errors.push(Error::validation_with_context(
+                    message,
+                    Some(def.source.clone()),
+                    None::<String>,
+                    Some(spec),
+                    None,
+                )),
+            }
+        }
+        resolved_types
+            .resolved
+            .insert(type_name.clone(), Arc::new(updated));
+        endpoint_types.insert(type_name.as_str(), endpoint_type);
     }
     errors
 }
@@ -1014,7 +999,11 @@ fn lookup_wrapper_parent_type(
     match wrapper {
         ParentType::List { inner } => {
             let element = if matches!(inner.as_ref(), ParentType::Ranged { .. }) {
-                Arc::new(LemmaType::primitive(element_specs))
+                // The range of `element_type`: its family is the range's family.
+                Arc::new(LemmaType {
+                    specifications: element_specs,
+                    ..element_type.as_ref().clone()
+                })
             } else {
                 element_type
             };
@@ -1307,11 +1296,45 @@ fn lookup_leaf_parent_type(
                             None,
                         )]);
                     };
+                    // A list is no instance: a unit sized by the data of a row has no
+                    // size for data declared outside the rows. A list type in a rule
+                    // holds only what the rule writes, which names its own units.
+                    if let Some(list_row) = import_row.filter(|row| {
+                        row.value.uses_spec_ref().is_none()
+                            && matches!(site, TypeUseSite::DataDefinition)
+                    }) {
+                        let rows_unit = parent_type
+                            .held_value_type()
+                            .measure_units_table()
+                            .and_then(|units| units.iter().find(|unit| unit.is_dynamic()));
+                        if let Some(unit) = rows_unit {
+                            let element = discovery::data_instance_list_element(list_row)
+                                .unwrap_or_else(|| {
+                                    panic!("BUG: list '{spec_alias}' names no row spec")
+                                });
+                            return Err(vec![Error::validation_with_context(
+                                format!(
+                                    "'{spec_alias}' is not a `uses` import alias in this spec: it is a list, and unit '{unit}' of `{spec_alias}.{name}` is the unit of its rows, which a value declared here belongs to none of",
+                                    unit = unit.name
+                                ),
+                                Some(source.clone()),
+                                Some(format!(
+                                    "Write `{element}.{name}`, the type of the `uses` that '{spec_alias}' lists."
+                                )),
+                                Some(spec),
+                                None,
+                            )]);
+                        }
+                    }
                     let import_effective = spec_ref.at(at);
                     let identity =
                         SpecIdentity::of(&import_repository, target_spec, import_effective);
                     let hop = PathSegment::import(spec_alias, &identity);
-                    let parent_type = Arc::new(parent_type.with_scale_import_hop(&hop));
+                    let into = ScaleOwner::new(
+                        resolver.registered_repository(spec).name.as_deref(),
+                        &spec.name,
+                    );
+                    let parent_type = Arc::new(parent_type.with_scale_import_hop(&hop, &into));
                     Ok((
                         parent_type.as_ref().specifications.clone(),
                         resolved_spec_types
@@ -1495,7 +1518,11 @@ fn union_dynamic_import_parent_type(
         first_imported.effective_from.clone(),
     );
     let hop = PathSegment::import(spec_alias, &identity);
-    let unioned = unioned.with_scale_import_hop(&hop);
+    let into = ScaleOwner::new(
+        resolver.registered_repository(spec).name.as_deref(),
+        &spec.name,
+    );
+    let unioned = unioned.with_scale_import_hop(&hop, &into);
     Ok((
         unioned.specifications.clone(),
         None,
@@ -1728,7 +1755,8 @@ fn rewrite_unit_path_scale_payloads(
             // Inherited units were classified by the declaring type. Same-spec
             // extensions still hold Unresolved until this pass resolves them.
             if !unit_owned_locally(&unit.name) {
-                match resolve_number_scale_reference(
+                // The type that declares the unit reports why it has no size.
+                if let Ok(target) = resolve_number_scale_reference(
                     resolver,
                     spec,
                     at,
@@ -1736,8 +1764,7 @@ fn rewrite_unit_path_scale_payloads(
                     &reference,
                     &source,
                 ) {
-                    Ok(target) => scale_targets.push((idx, target)),
-                    Err(error) => errors.push(error),
+                    scale_targets.push((idx, target));
                 }
                 continue;
             }
@@ -1778,13 +1805,19 @@ fn rewrite_unit_path_scale_payloads(
             unreachable!("BUG: measure type still a measure after clone");
         };
         for (idx, target) in scale_targets {
-            units.0[idx] = units.0[idx].clone().with_resolved_scale(target);
+            let owner = ScaleOwner::new(
+                resolver.registered_repository(spec).name.as_deref(),
+                &spec.name,
+            );
+            units.0[idx] = units.0[idx]
+                .clone()
+                .with_resolved_scale(ScaleTarget { target, owner });
         }
         for (idx, referenced) in compounds {
             let name = units.0[idx].name.clone();
             units.0[idx] =
                 MeasureUnit::from_decimal_factor(name, Decimal::ONE, vec![(referenced, 1)])
-                    .expect("BUG: factor 1 always converts to a rational");
+                    .expect("BUG: prefix 1 always converts to a rational");
         }
         resolved.insert(type_name, Arc::new(owned));
     }
@@ -1915,6 +1948,24 @@ fn resolve_number_scale_reference(
     )))
 }
 
+/// No measure or measure range keeps a compound unit without a scale.
+fn assert_compound_units_resolved(spec_name: &str, resolved: &TypeMap) {
+    for (type_name, lemma_type) in resolved {
+        let Some(units) = lemma_type.measure_units_table() else {
+            continue;
+        };
+        if let Some(unit) = units
+            .iter()
+            .find(|unit| matches!(unit.scale, crate::literals::UnitScale::Compound { .. }))
+        {
+            panic!(
+                "BUG: compound unit '{}' on '{type_name}' in spec '{spec_name}' survived type resolution",
+                unit.name
+            );
+        }
+    }
+}
+
 fn resolve_measure_decompositions(
     spec_name: &str,
     this_spec: &SpecVersionKey,
@@ -1965,34 +2016,6 @@ fn resolve_measure_decompositions(
             (units, Some(base_decomp.clone()))
         });
         resolved.insert(type_name.clone(), Arc::new(updated));
-    }
-
-    for lemma_type in resolved.values_mut() {
-        let TypeSpecification::MeasureRange { units, .. } = &lemma_type.specifications else {
-            continue;
-        };
-        if units.is_empty() {
-            continue;
-        }
-        let family = lemma_type
-            .family()
-            .expect("BUG: measure range declaring units must be a named custom type");
-        let range_decomp: BaseMeasureVector =
-            [(semantics::Dimension::Family(family.clone()), 1i32)]
-                .into_iter()
-                .collect();
-        let TypeSpecification::MeasureRange {
-            units,
-            decomposition,
-            ..
-        } = &mut Arc::get_mut(lemma_type)
-            .expect("BUG: resolved LemmaType Arc unique during type resolution")
-            .specifications
-        else {
-            unreachable!("BUG: matched MeasureRange above");
-        };
-        *units = std::mem::take(units).map(|u| u.with_decomposition(range_decomp.clone()));
-        *decomposition = Some(range_decomp);
     }
 
     let mut lookup = UnitDecompLookup::new();
@@ -2468,7 +2491,7 @@ enum ResolvedCompoundScale {
     /// Product of dynamic bases; effective factor is
     /// `coefficient * Π settled(t_i)^e_i`.
     Dynamic {
-        factors: Vec<(crate::planning::semantics::ReferenceTarget, i32)>,
+        factors: Vec<(ScaleTarget, i32)>,
         coefficient: RationalInteger,
     },
 }
@@ -2483,21 +2506,38 @@ fn resolve_compound_unit(
     source: Option<&Source>,
 ) -> Result<(BaseMeasureVector, ResolvedCompoundScale), Error> {
     use crate::computation::bigint::BigInt;
-    use crate::computation::rational::{checked_mul, checked_pow_integer, rational_one};
+    use crate::computation::rational::{checked_mul, checked_pow_integer};
 
     let mut result: BaseMeasureVector = BaseMeasureVector::new();
-    let mut coefficient = unit.literal_factor().cloned().unwrap_or_else(rational_one);
-    let mut dynamic_factors: Vec<(crate::planning::semantics::ReferenceTarget, i32)> = Vec::new();
+    let crate::literals::UnitScale::Compound { prefix } = &unit.scale else {
+        panic!(
+            "BUG: compound unit '{}' on '{declaring_type_name}' resolved with scale {:?}",
+            unit.name, unit.scale
+        );
+    };
+    let mut coefficient = prefix.clone();
+    let mut dynamic_factors: Vec<(ScaleTarget, i32)> = Vec::new();
 
     for (measure_ref, exponent) in &unit.derived_measure_factors {
-        let (owning_measure_name, owning_decomp, component) = if let Some(entry) =
-            lookup.get(measure_ref.as_str())
+        // Before the referenced unit's scale is read: a sibling unit of this type is
+        // not resolved yet.
+        if local_owning_measure_type_for_unit(measure_ref, lookup, unit_index, resolved).as_deref()
+            == Some(declaring_type_name)
         {
-            (
-                entry.0.clone(),
-                entry.1.clone(),
-                CompoundComponent::Literal(entry.2.clone()),
-            )
+            return Err(Error::validation(
+                format!(
+                    "In spec '{}': unit '{}' in measure type '{}' references unit '{}' which \
+                     belongs to the same measure type. A measure cannot reference its own units \
+                     in a compound expression.",
+                    spec_name, unit.name, declaring_type_name, measure_ref
+                ),
+                source.cloned(),
+                None::<String>,
+            ));
+        }
+
+        let (owning_decomp, component) = if let Some(entry) = lookup.get(measure_ref.as_str()) {
+            (entry.1.clone(), CompoundComponent::Literal(entry.2.clone()))
         } else {
             let (bare, owner) = unit_index
                 .resolve_owner(measure_ref, resolved)
@@ -2552,22 +2592,9 @@ fn resolve_compound_unit(
                     coefficient: referenced.scale_coefficient(),
                 }
             };
-            (local_owner_name(owner), decomposition.clone(), component)
+            (decomposition.clone(), component)
         };
         let owning_decomp = &owning_decomp;
-
-        if owning_measure_name.as_deref() == Some(declaring_type_name) {
-            return Err(Error::validation(
-                format!(
-                    "In spec '{}': unit '{}' in measure type '{}' references unit '{}' which \
-                     belongs to the same measure type. A measure cannot reference its own units \
-                     in a compound expression.",
-                    spec_name, unit.name, declaring_type_name, measure_ref
-                ),
-                source.cloned(),
-                None::<String>,
-            ));
-        }
 
         for (dim, &dim_exp) in owning_decomp {
             let combined = dim_exp
@@ -2675,12 +2702,11 @@ fn merge_compound_scale_factors(
     spec_name: &str,
     declaring_type_name: &str,
     unit_name: &str,
-    factors: &[(crate::planning::semantics::ReferenceTarget, i32)],
+    factors: &[(ScaleTarget, i32)],
     source: Option<&Source>,
-) -> Result<Vec<(crate::planning::semantics::ReferenceTarget, i32)>, Error> {
+) -> Result<Vec<(ScaleTarget, i32)>, Error> {
     use std::collections::BTreeMap;
-    let mut accumulator: BTreeMap<crate::planning::semantics::ReferenceTarget, i32> =
-        BTreeMap::new();
+    let mut accumulator: BTreeMap<ScaleTarget, i32> = BTreeMap::new();
     for (target, exponent) in factors {
         let entry = accumulator.entry(target.clone()).or_insert(0);
         *entry = entry.checked_add(*exponent).ok_or_else(|| {
@@ -2703,7 +2729,7 @@ enum CompoundComponent {
     Literal(RationalInteger),
     Dynamic {
         bare: String,
-        factors: Vec<(crate::planning::semantics::ReferenceTarget, i32)>,
+        factors: Vec<(ScaleTarget, i32)>,
         coefficient: RationalInteger,
     },
 }
@@ -2816,6 +2842,30 @@ pub struct ResolvedSpecTypes {
     /// Reverse index: canonical-form unit signature → (unit_name, owning type).
     /// Built from [`Self::unit_index`] during resolve; cloned into the execution plan.
     pub signature_index: crate::computation::arithmetic::SignatureIndex,
+}
+
+impl ResolvedSpecTypes {
+    /// Units of the types this spec declares, by family: what a `uses` of it brings in. A
+    /// unit it only has through its own `uses` stays there.
+    fn declared_units(&self) -> HashSet<(Option<&semantics::TypeFamily>, &str)> {
+        let mut units = HashSet::new();
+        for declared in self.resolved.values() {
+            let held = declared.held_value_type();
+            let names: Vec<&str> = match &held.specifications {
+                TypeSpecification::Measure { units, .. }
+                | TypeSpecification::MeasureRange { units, .. } => {
+                    units.iter().map(|unit| unit.name.as_str()).collect()
+                }
+                TypeSpecification::Ratio { units, .. }
+                | TypeSpecification::RatioRange { units, .. } => {
+                    units.iter().map(|unit| unit.name.as_str()).collect()
+                }
+                _ => Vec::new(),
+            };
+            units.extend(names.into_iter().map(|name| (held.family(), name)));
+        }
+        units
+    }
 }
 
 /// Intermediate type definition extracted from [`DataValue::Definition`] data.
@@ -2950,7 +3000,7 @@ impl<'a> TypeResolver<'a> {
     }
 
     /// Identity of `spec`, resolved at `at`, in the slice that holds `at`.
-    fn identity_at(
+    pub(crate) fn identity_at(
         &self,
         repository: &LemmaRepository,
         spec: &LemmaSpec,
@@ -3122,7 +3172,9 @@ impl<'a> TypeResolver<'a> {
                         errors.push(e);
                     }
                 }
-                ParsedDataValue::Import { .. } | ParsedDataValue::ImportList { .. } => {}
+                ParsedDataValue::Import { .. }
+                | ParsedDataValue::ImportList { .. }
+                | ParsedDataValue::OwnRows { .. } => {}
             }
         }
         errors
@@ -3220,6 +3272,11 @@ impl<'a> TypeResolver<'a> {
             &resolved_types.planning_unit_index,
             &type_sources,
         ));
+        if !errors.is_empty() {
+            // A unit whose payload failed to resolve stays on its type unresolved; a
+            // compound unit built on it requires its size.
+            return Err(errors);
+        }
         let this_spec = SpecVersionKey::of(self.registered_repository(spec), spec);
         let (new_resolved, decomp_errors) = resolve_measure_decompositions(
             &spec.name,
@@ -3229,7 +3286,12 @@ impl<'a> TypeResolver<'a> {
             &type_sources,
         );
         resolved_types.resolved = new_resolved;
-        errors.extend(decomp_errors);
+        if !decomp_errors.is_empty() {
+            // A unit that failed to resolve stays on its type unresolved; the unit
+            // index and signature index below require every unit resolved.
+            errors.extend(decomp_errors);
+            return Err(errors);
+        }
 
         for (type_name, raw) in std::mem::take(&mut resolved_types.raw_suggestions) {
             let lemma_type = resolved_types
@@ -3298,15 +3360,10 @@ impl<'a> TypeResolver<'a> {
                 already_resolved,
                 at,
             ));
-            errors.extend(apply_deferred_named_range_constraints(
-                spec,
-                data_defs,
-                &mut resolved_types.resolved,
-                &mut resolved_types.declared_suggestions,
-                &mut resolved_types.declared_values,
-                &type_sources,
-                &resolved_types.planning_unit_index,
-            ));
+        }
+
+        if errors.is_empty() {
+            assert_compound_units_resolved(&spec.name, &resolved_types.resolved);
         }
 
         let (new_resolved, resolved_errors) = finalize_measure_magnitudes_in_resolved(
@@ -3702,7 +3759,14 @@ impl<'a> TypeResolver<'a> {
         let mut declared_value = parent_value;
         let mut final_type = (*parent_type).clone();
         final_type.specifications = parent_specs;
-        if !should_defer_ranged_constraints(parent) {
+        let defs_of_spec = self
+            .data_types
+            .iter()
+            .find(|(s, _)| discovery::same_loaded_spec(s, spec))
+            .map(|(_, defs)| defs);
+        let is_finalized_later =
+            defs_of_spec.is_some_and(|data_defs| derives_from_local_named_range(parent, data_defs));
+        if !is_finalized_later {
             if let Some(constraints) = &constraints {
                 let resolve_unit = UnitTokenResolver::Search(
                     already_resolved
@@ -3887,26 +3951,77 @@ impl<'a> TypeResolver<'a> {
             }
         }
 
+        let spec_repository_name = self.registered_repository(spec).name.as_deref();
         for data_row in &spec.data {
             let import_alias = data_row.reference.name.clone();
+            let import_is_global = matches!(
+                &data_row.value,
+                ParsedDataValue::Import { global: true, .. }
+            );
             let mut merge_imported_units =
                 |import_repository: &Arc<LemmaRepository>,
                  imported_spec: &LemmaSpec,
                  imported_resolved: &ResolvedSpecTypes,
-                 prefix_scale_hop: bool| {
+                 list_rows: bool| {
                     // A `uses` alias hop: every dynamic scale reference gains it, so a
-                    // unit read here names this spec's instance. An instance-list name
-                    // is not a uses hop — row factors stay in the row template's
-                    // coordinates and settle in the row context.
-                    let scale_hop = prefix_scale_hop.then(|| {
+                    // unit read here names this spec's instance. The rows of a list of a
+                    // spec are no `uses` hop: their factors stay in the row template's
+                    // coordinates and settle in the row context, and their units are named
+                    // only qualified by the list.
+                    // A `uses global` slot's hop is the global's slot (`global.x`), and an
+                    // owner the imported spec reaches through one of its globals keeps that
+                    // global, named from this spec: every route to one global scales alike.
+                    let scale_hop = {
                         let identity = SpecIdentity::of(
                             import_repository,
                             imported_spec,
                             imported_spec.effective_from.clone(),
                         );
-                        PathSegment::import(&import_alias, &identity)
-                    });
+                        let hop_name = if import_is_global {
+                            GlobalKey {
+                                repository: spec_repository_name.map(Arc::from),
+                                spec: Arc::from(identity.spec.as_str()),
+                            }
+                            .alias_in(spec_repository_name)
+                        } else {
+                            import_alias.clone()
+                        };
+                        PathSegment::import(&hop_name, &identity)
+                    };
+                    let imported_repository_name = import_repository.name.as_deref();
+                    let imported_owner =
+                        ScaleOwner::new(imported_repository_name, &imported_spec.name);
+                    let this_owner = ScaleOwner::new(spec_repository_name, &spec.name);
+                    let map_scale = |segments: &mut Vec<PathSegment>| {
+                        if let Some(first) = segments.first_mut() {
+                            if semantics::is_global_slot_name(&first.uses) {
+                                let key =
+                                    GlobalKey::from_alias(&first.uses, imported_repository_name)
+                                        .expect("BUG: a global slot name names a global");
+                                first.uses = Arc::from(key.alias_in(spec_repository_name));
+                                return;
+                            }
+                        }
+                        segments.insert(0, scale_hop.clone());
+                    };
+                    // Every unit of one type shares the type's Arc: rewrite each type once
+                    // per merge, not once per unit. A type without dynamic units has no
+                    // scale reference to rewrite and is shared as is.
+                    let mut rewritten: HashMap<*const LemmaType, Arc<LemmaType>> = HashMap::new();
+                    let given_on = imported_resolved.declared_units();
                     for (bare, owner) in imported_resolved.unit_index.iter_owners() {
+                        if let UnitOwner::Named {
+                            import_path,
+                            lemma_type,
+                            ..
+                        } = owner
+                        {
+                            if !import_path.is_empty()
+                                && !given_on.contains(&(lemma_type.family(), bare))
+                            {
+                                continue;
+                            }
+                        }
                         let planning_owner = match owner {
                             UnitOwner::PrimitiveRatio => PlanningOwner::PrimitiveRatio,
                             UnitOwner::Named {
@@ -3916,9 +4031,20 @@ impl<'a> TypeResolver<'a> {
                             } => {
                                 let mut path = vec![import_alias.clone()];
                                 path.extend(import_path.iter().cloned());
-                                let lemma_type = match &scale_hop {
-                                    Some(hop) => Arc::new(lemma_type.with_scale_import_hop(hop)),
-                                    None => Arc::clone(lemma_type),
+                                let lemma_type = if list_rows || !lemma_type.has_dynamic_units() {
+                                    Arc::clone(lemma_type)
+                                } else {
+                                    Arc::clone(
+                                        rewritten.entry(Arc::as_ptr(lemma_type)).or_insert_with(
+                                            || {
+                                                Arc::new(lemma_type.with_scale_targets_mapped(
+                                                    &imported_owner,
+                                                    &this_owner,
+                                                    &map_scale,
+                                                ))
+                                            },
+                                        ),
+                                    )
                                 };
                                 PlanningOwner::Imported {
                                     import_path: path,
@@ -3927,7 +4053,11 @@ impl<'a> TypeResolver<'a> {
                                 }
                             }
                         };
-                        unit_index.insert_owner(bare.to_string(), planning_owner);
+                        if list_rows {
+                            unit_index.insert_list_row_owner(bare.to_string(), planning_owner);
+                        } else {
+                            unit_index.insert_owner(bare.to_string(), planning_owner);
+                        }
                     }
                 };
             match &data_row.value {
@@ -3968,7 +4098,7 @@ impl<'a> TypeResolver<'a> {
                         if discovery::same_loaded_spec(imported, spec) {
                             continue;
                         }
-                        merge_imported_units(repo, imported, imported_resolved, true);
+                        merge_imported_units(repo, imported, imported_resolved, false);
                     }
                 }
                 ParsedDataValue::Import { .. } => {
@@ -4003,7 +4133,7 @@ impl<'a> TypeResolver<'a> {
                         &import_repository,
                         imported_spec,
                         imported_resolved,
-                        true,
+                        false,
                     );
                 }
                 ParsedDataValue::Definition { .. } => {
@@ -4049,7 +4179,7 @@ impl<'a> TypeResolver<'a> {
                         &import_repository,
                         imported_spec,
                         imported_resolved,
-                        false,
+                        true,
                     );
                 }
                 ParsedDataValue::ImportList { .. } => {
@@ -4057,6 +4187,7 @@ impl<'a> TypeResolver<'a> {
                         "BUG: uses list is rejected at parse and must not reach type resolution"
                     );
                 }
+                ParsedDataValue::OwnRows { .. } => {}
             }
         }
 
@@ -4564,7 +4695,9 @@ pub fn validate_type_specifications(
                     }
 
                     if !unit.is_positive_factor() {
-                        let factor = unit.require_literal_factor();
+                        let factor = unit.declared_factor().expect(
+                            "BUG: a unit with a non-positive factor declares a number",
+                        );
                         errors.push(Error::validation_with_context(
                             format!("Type '{}' has unit '{}' with invalid value {}/{}. Unit values must be positive (conversion factor relative to type base).", type_name, unit.name, factor.numer_to_string(), factor.denom_to_string()),
                             Some(source.clone()),
@@ -5647,6 +5780,76 @@ mod tests {
             assert_eq!(usd_owner.as_ref(), money2.as_ref());
         }
 
+        /// Merging an import rewrites each dynamic type once, not once per unit, and
+        /// shares a type without dynamic units unchanged: the cost of a merge follows the
+        /// imported types, not their units.
+        #[test]
+        fn merged_import_owners_share_one_type_arc_per_type() {
+            let code = r#"spec units
+    data usd_per_eur: number
+    data mass: measure
+      -> unit kilogram: 1
+      -> unit gram: 0.001
+      -> unit tonne: 1000
+    data money: measure
+      -> unit eur: 1
+      -> unit cent: 0.01
+      -> unit usd: usd_per_eur
+
+    spec consumer
+    uses u: units
+    "#;
+            let (resolver, spec_arcs) = resolver_for_code(code);
+            let units_arc = spec_arcs
+                .iter()
+                .find(|spec| spec.name == "units")
+                .cloned()
+                .expect("units spec");
+            let consumer_arc = spec_arcs
+                .iter()
+                .find(|spec| spec.name == "consumer")
+                .cloned()
+                .expect("consumer spec");
+            let (context, _) = test_context_and_effective(&spec_arcs);
+            let repository = context.workspace();
+
+            let mut already_resolved = ResolvedTypesMap::new();
+            let units_types = resolver
+                .resolve_and_validate(units_arc, &EffectiveDate::Origin, &already_resolved)
+                .expect("units spec resolves");
+            let declared_mass = units_types
+                .unit_index
+                .unique_owner("kilogram")
+                .expect("kilogram in units")
+                .clone();
+            already_resolved.push((Arc::clone(&repository), units_arc, Arc::new(units_types)));
+            let consumer_types = resolver
+                .resolve_and_validate(consumer_arc, &EffectiveDate::Origin, &already_resolved)
+                .expect("consumer spec resolves");
+            let owner = |bare: &str| {
+                consumer_types
+                    .unit_index
+                    .unique_owner(bare)
+                    .unwrap_or_else(|| panic!("{bare} has one owner in consumer"))
+                    .clone()
+            };
+
+            let mass = owner("kilogram");
+            assert!(
+                Arc::ptr_eq(&mass, &declared_mass),
+                "a type without dynamic units is shared, not cloned"
+            );
+            assert!(Arc::ptr_eq(&mass, &owner("gram")));
+            assert!(Arc::ptr_eq(&mass, &owner("tonne")));
+
+            let money = owner("eur");
+            assert!(money.has_dynamic_units());
+            assert!(
+                Arc::ptr_eq(&money, &owner("cent")) && Arc::ptr_eq(&money, &owner("usd")),
+                "every unit of one dynamic type shares the one rewrite"
+            );
+        }
+
         #[test]
         fn unit_index_maps_family_root_not_binding_alias() {
             let code = r#"spec units
@@ -5687,7 +5890,7 @@ mod tests {
                 .get("price_per_weight")
                 .expect("units defines price_per_weight")
                 .clone();
-            already_resolved.push((Arc::clone(&repository), units_arc, units_types));
+            already_resolved.push((Arc::clone(&repository), units_arc, Arc::new(units_types)));
 
             let consumer_types = resolver
                 .resolve_and_validate(consumer_arc, &EffectiveDate::Origin, &already_resolved)
@@ -5751,7 +5954,11 @@ mod tests {
             let std_units_types = resolver
                 .resolve_and_validate(std_units_arc, &EffectiveDate::Origin, &already_resolved)
                 .expect("std_units resolves");
-            already_resolved.push((Arc::clone(&repository), std_units_arc, std_units_types));
+            already_resolved.push((
+                Arc::clone(&repository),
+                std_units_arc,
+                Arc::new(std_units_types),
+            ));
 
             let consumer_types = resolver
                 .resolve_and_validate(consumer_arc, &EffectiveDate::Origin, &already_resolved)
@@ -5824,7 +6031,11 @@ mod tests {
             let units_a_types = resolver
                 .resolve_and_validate(units_a_arc, &EffectiveDate::Origin, &already_resolved)
                 .expect("units_a resolves");
-            already_resolved.push((Arc::clone(&repository), units_a_arc, units_a_types));
+            already_resolved.push((
+                Arc::clone(&repository),
+                units_a_arc,
+                Arc::new(units_a_types),
+            ));
 
             let consumer_types = resolver
                 .resolve_and_validate(consumer_arc, &EffectiveDate::Origin, &already_resolved)
@@ -5872,7 +6083,7 @@ mod tests {
                 let units_types = resolver
                     .resolve_and_validate(units_arc, &units_arc.effective_from, &already_resolved)
                     .expect("units version resolves");
-                already_resolved.push((Arc::clone(&repository), units_arc, units_types));
+                already_resolved.push((Arc::clone(&repository), units_arc, Arc::new(units_types)));
             }
 
             let consumer_types = resolver

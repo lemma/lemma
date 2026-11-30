@@ -704,3 +704,16 @@ rule scaled: (m * r) as kg"#;
     let result = eval_rule(code, "units", "scaled");
     assert!(result.contains("15"), "expected 15, got: {result}");
 }
+
+#[test]
+fn compound_unit_with_an_unknown_factor_on_an_imported_measure_is_a_planning_error() {
+    expect_plan_error(
+        r#"
+spec packaging
+uses lemma units
+data pack_mass: units.mass
+  -> unit kilogram_per_crate: kilogram/crate
+"#,
+        "unit 'kilogram_per_crate' in measure type 'pack_mass' references 'crate': Unknown unit 'crate'",
+    );
+}

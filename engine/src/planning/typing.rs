@@ -222,17 +222,33 @@ pub(crate) fn generalized_value_type(ty: &LemmaType, scope: &MeasureScope<'_>) -
     Arc::new(ty.clone())
 }
 
+/// Whether measure type `root` declares every unit `ty` declares.
+fn declares_units_of(root: &LemmaType, ty: &LemmaType) -> bool {
+    let (Some(root_units), Some(units)) = (root.measure_units_table(), ty.measure_units_table())
+    else {
+        return true;
+    };
+    units
+        .iter()
+        .all(|unit| root_units.iter().any(|declared| declared.name == unit.name))
+}
+
 fn measure_family_root(ty: &LemmaType, scope: &MeasureScope<'_>) -> LemmaType {
     let Some(family) = ty.family() else {
         return ty.clone();
     };
+    // A root found in scope stands for `ty` only when it declares every unit of `ty`.
+    // An extension adds units to its parent, and a value of it may be carried in one of
+    // them: the parent cannot display that value.
     if let Some(root) = scope.named_types.get(&family.name) {
-        if root.family() == Some(family) {
+        if root.family() == Some(family) && declares_units_of(root, ty) {
             return root.as_ref().clone();
         }
     }
     if let Some(root) = scope.unit_index.family_root(family) {
-        return root.as_ref().clone();
+        if declares_units_of(root, ty) {
+            return root.as_ref().clone();
+        }
     }
     if ty.name.as_deref() == Some(family.name.as_str()) && ty.family() == Some(family) {
         return ty.clone();
@@ -303,17 +319,13 @@ fn arithmetic_result_ordered(
         // Measure pairs and date/time arithmetic must fall through to
         // operator-specific arms below. Date−date / time−time are not values
         // of date/time; the equal-type guard must not invent them.
+        // One number or ratio type on both sides keeps that type. Arithmetic on any
+        // other type (boolean, text, a spec, a list) has no result type and is a
+        // planning error.
         _ if *left_type == *right_type
-            && !matches!(
+            && matches!(
                 &left_type.specifications,
-                TypeSpecification::Measure { .. }
-                    | TypeSpecification::MeasureRange { .. }
-                    | TypeSpecification::NumberRange { .. }
-                    | TypeSpecification::DateRange { .. }
-                    | TypeSpecification::TimeRange { .. }
-                    | TypeSpecification::RatioRange { .. }
-                    | TypeSpecification::Date { .. }
-                    | TypeSpecification::Time { .. }
+                TypeSpecification::Number { .. } | TypeSpecification::Ratio { .. }
             ) =>
         {
             Arc::clone(&left_type)

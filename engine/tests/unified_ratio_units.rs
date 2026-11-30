@@ -831,3 +831,153 @@ rule after_surcharge: base * (100% + surcharge)
         "105",
     );
 }
+
+// -----------------------------------------------------------------------------
+// Ratio arithmetic reads in every ratio unit in scope
+// -----------------------------------------------------------------------------
+
+fn ratio_map(response: &lemma::Response, rule: &str) -> Vec<(String, String)> {
+    let result = response
+        .results
+        .get(rule)
+        .unwrap_or_else(|| panic!("rule '{rule}' missing"))
+        .result
+        .as_ref()
+        .unwrap_or_else(|| panic!("rule '{rule}' has no value"));
+    result
+        .ratio
+        .as_ref()
+        .unwrap_or_else(|| panic!("rule '{rule}' is no ratio"))
+        .iter()
+        .map(|(unit, value)| (unit.clone(), value.to_string()))
+        .collect()
+}
+
+fn result_text(response: &lemma::Response, rule: &str) -> String {
+    response.results[rule]
+        .result
+        .as_ref()
+        .expect("value")
+        .result
+        .clone()
+        .expect("display")
+}
+
+fn pairs(expected: &[(&str, &str)]) -> Vec<(String, String)> {
+    expected
+        .iter()
+        .map(|(unit, value)| (unit.to_string(), value.to_string()))
+        .collect()
+}
+
+const SPREAD_SPEC: &str = r#"
+spec lending
+data spread: ratio
+  -> unit basis_point: 10000
+data reduced: true
+
+rule half: 50 basis_point / 2
+rule chosen:
+  10 percent
+  unless reduced then 50 basis_point / 2
+"#;
+
+#[test]
+fn ratio_arithmetic_on_a_custom_unit_reads_in_every_ratio_unit_in_scope() {
+    let mut engine = Engine::new();
+    load_ok(&mut engine, SPREAD_SPEC, "lending_half.lemma");
+
+    let response = evaluate_spec(&engine, "lending", IndexMap::new());
+    assert_eq!(response.results["half"].rule_type.as_str(), "ratio");
+    assert_eq!(result_text(&response, "half"), "25 basis_point");
+    assert_eq!(
+        ratio_map(&response, "half"),
+        pairs(&[
+            ("basis_point", "25"),
+            ("percent", "0.25"),
+            ("permille", "2.5")
+        ])
+    );
+}
+
+#[test]
+fn unless_branch_in_a_custom_ratio_unit_reads_in_every_ratio_unit_in_scope() {
+    let mut engine = Engine::new();
+    load_ok(&mut engine, SPREAD_SPEC, "lending_chosen.lemma");
+
+    let response = evaluate_spec(&engine, "lending", IndexMap::new());
+    assert_eq!(result_text(&response, "chosen"), "25 basis_point");
+    assert_eq!(
+        ratio_map(&response, "chosen"),
+        pairs(&[
+            ("basis_point", "25"),
+            ("percent", "0.25"),
+            ("permille", "2.5")
+        ])
+    );
+}
+
+#[test]
+fn ratio_arithmetic_through_uses_reads_in_the_used_ratio_units() {
+    let code = r#"
+spec rates
+data spread: ratio
+  -> unit basis_point: 10000
+
+spec loan
+uses rates
+data margin: 120 basis_point
+rule monthly: margin / 12
+"#;
+    let mut engine = Engine::new();
+    load_ok(&mut engine, code, "loan_monthly.lemma");
+
+    let response = evaluate_spec(&engine, "loan", IndexMap::new());
+    assert_eq!(result_text(&response, "monthly"), "10 basis_point");
+    assert_eq!(
+        ratio_map(&response, "monthly"),
+        pairs(&[("basis_point", "10"), ("percent", "0.1"), ("permille", "1")])
+    );
+}
+
+#[test]
+fn ratio_unit_name_with_two_factors_in_scope_reads_qualified_and_displays_in_percent() {
+    let code = r#"
+spec wide
+data spread: ratio
+  -> unit point: 10000
+
+spec narrow
+data share: ratio
+  -> unit point: 1000
+
+spec quote
+uses wide
+uses narrow
+data offset: 30 wide.point
+rule half: offset / 2
+"#;
+    let mut engine = Engine::new();
+    load_ok(&mut engine, code, "quote_half.lemma");
+
+    let response = evaluate_spec(&engine, "quote", IndexMap::new());
+    assert_eq!(result_text(&response, "half"), "0.15%");
+    assert_eq!(
+        response.results["half"]
+            .result
+            .as_ref()
+            .expect("value")
+            .unit
+            .as_deref(),
+        Some("percent")
+    );
+    assert_eq!(
+        ratio_map(&response, "half"),
+        pairs(&[
+            ("narrow.share.point", "1.5"),
+            ("percent", "0.15"),
+            ("permille", "1.5"),
+            ("wide.spread.point", "15"),
+        ])
+    );
+}

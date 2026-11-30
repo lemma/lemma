@@ -1,12 +1,12 @@
 use crate::engine::Context;
 use crate::parsing::arena::ExprRef;
 use crate::parsing::ast::{
-    CommandArg, DataValue, DateTimeValue, EffectiveDate, ExpressionKind, InstanceListRow,
-    LemmaData, LemmaRepository, LemmaSpec, ParentType, Reference, RepositoryQualifier, SpecRef,
-    TypeConstraintCommand, UsesBindingRhs, WithRhs,
+    CommandArg, ConversionTarget, DataValue, DateTimeValue, EffectiveDate, ExpressionKind,
+    InstanceListRow, LemmaData, LemmaRepository, LemmaSpec, ParentType, Reference,
+    RepositoryQualifier, SpecRef, TypeConstraintCommand, UsesBindingRhs, Value, WithRhs,
 };
 use crate::parsing::source::Source;
-use crate::planning::semantics::{DataDefinition, LemmaType};
+use crate::planning::semantics::{unit_name_declared_on_type, DataDefinition, LemmaType};
 use crate::planning::PlanStore;
 use crate::Error;
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
@@ -248,6 +248,26 @@ pub(crate) fn data_instance_list_spec_ref(spec: &LemmaSpec, data: &LemmaData) ->
     list_element_spec_ref(spec, inner)
 }
 
+/// The name an instance list writes its row spec by: a local name of the spec that
+/// declares it, or that spec's own name.
+pub(crate) fn data_instance_list_element(data: &LemmaData) -> Option<&str> {
+    let DataValue::Definition {
+        base: Some(ParentType::List { inner }),
+        ..
+    } = &data.value
+    else {
+        return None;
+    };
+    let mut current = inner.as_ref();
+    loop {
+        match current {
+            ParentType::Custom { name } => return Some(name),
+            ParentType::Qualified { .. } | ParentType::Primitive { .. } => return None,
+            ParentType::Ranged { inner } | ParentType::List { inner } => current = inner,
+        }
+    }
+}
+
 /// Row spec a list element written in `spec` stands for (`data staff: e list`, or
 /// `e list` in a rule). Inside a spec only local names exist: the element is the local
 /// name of a top-level `uses` line, which gives that line's target, or the spec's own
@@ -353,13 +373,31 @@ fn format_missing_spec_ref(
         return (message, suggestion);
     }
 
+    let EffectiveDate::DateTimeValue(at) = dep_effective else {
+        // An undated consumer is active from the beginning of time; every version of
+        // the dependency starts later.
+        let first = dep_ss
+            .expect("BUG: checked above")
+            .iter_specs()
+            .map(|spec| {
+                spec.effective_from()
+                    .expect("BUG: an undated dependency version covers an undated consumer")
+            })
+            .min()
+            .expect("BUG: an existing spec set has a version");
+        let message = format!(
+            "'{consumer_name}' depends on '{dep_qualified}', but '{consumer_name}' has no effective date and the first '{dep_qualified}' starts at {first}"
+        );
+        let suggestion = format!(
+            "Give '{consumer_name}' an effective_from on or after {first}, or add a '{dep_qualified}' without effective_from."
+        );
+        return (message, suggestion);
+    };
     let message = format!(
-        "'{}' depends on '{}', but no '{}' is active at {}",
-        consumer_name, dep_qualified, dep_qualified, dep_effective
+        "'{consumer_name}' depends on '{dep_qualified}', but no '{dep_qualified}' is active at {at}"
     );
     let suggestion = format!(
-        "Add '{}' with effective_from covering {}, or adjust effective_from on '{}'.",
-        dep_qualified, dep_effective, consumer_name
+        "Add '{dep_qualified}' with effective_from covering {at}, or adjust effective_from on '{consumer_name}'."
     );
     (message, suggestion)
 }
@@ -770,6 +808,18 @@ fn alias_reads(spec: &LemmaSpec, alias: &str) -> AliasReads {
             DataValue::ImportList { .. } => {
                 panic!("BUG: uses list is rejected at parse and must not reach planning");
             }
+            DataValue::OwnRows { bindings, .. } => {
+                for binding in bindings {
+                    if let UsesBindingRhs::References { targets } = &binding.rhs {
+                        for target in targets {
+                            collect_alias_reference_read(target, alias, &mut reads.members);
+                            if target.segments.is_empty() && target.name == alias {
+                                reads.whole = true;
+                            }
+                        }
+                    }
+                }
+            }
             DataValue::Import { bindings, .. } => {
                 for binding in bindings {
                     if data.reference.name == alias {
@@ -825,6 +875,54 @@ fn collect_alias_expression_reads(
             }
         }
         node.push_children(&mut pending);
+    }
+}
+
+/// Unit names `spec` writes without a type in its rules (`5 eur`, `as usd`): a
+/// dependency's types that declare them are read too.
+fn unit_reads(spec: &LemmaSpec) -> HashSet<String> {
+    let mut units = HashSet::new();
+    let mut pending = Vec::new();
+    for rule in &spec.rules {
+        pending.push(rule.expression.root());
+        for clause in &rule.unless_clauses {
+            pending.push(clause.condition.root());
+            pending.push(clause.result.root());
+        }
+    }
+    while let Some(node) = pending.pop() {
+        match node.kind() {
+            ExpressionKind::Literal(value) => collect_literal_units(value, &mut units),
+            ExpressionKind::UnitConversion(_, ConversionTarget::Unit { unit_name }) => {
+                collect_unit_name(unit_name, &mut units);
+            }
+            _ => {}
+        }
+        node.push_children(&mut pending);
+    }
+    units
+}
+
+/// Unit names a literal writes without a type (`5 eur`, `1 eur...2 eur`).
+fn collect_literal_units(value: &Value, out: &mut HashSet<String>) {
+    let mut pending = vec![value];
+    while let Some(value) = pending.pop() {
+        match value {
+            Value::NumberWithUnit(_, unit) => collect_unit_name(unit, out),
+            Value::Range(start, end) => pending.extend([start.as_ref(), end.as_ref()]),
+            Value::Number(_)
+            | Value::Text(_)
+            | Value::Date(_)
+            | Value::Time(_)
+            | Value::Boolean(_) => {}
+        }
+    }
+}
+
+/// A unit written without a type path; `alias.type.unit` names its type instead.
+fn collect_unit_name(unit: &str, out: &mut HashSet<String>) {
+    if !unit.contains('.') {
+        out.insert(unit.to_string());
     }
 }
 
@@ -1012,26 +1110,67 @@ pub fn validate_dependency_interfaces<'a>(
                     );
                 };
 
-                let reads = alias_reads(spec, &edge.alias);
+                let mut reads = alias_reads(spec, &edge.alias);
                 let mut seen: HashMap<(MemberKind, String), MemberRow<'_>> = HashMap::new();
                 let mut member_drift: Option<String> = None;
-                let mut saw_overlapping_plan = false;
 
+                // Dynamic pins may select any version; scan every plan. Unpinned
+                // pins only require coverage of the consumer's temporal range.
+                let mut scanned = Vec::new();
                 let mut dep_iter = dep_plans.iter().peekable();
-                'dep_plans: while let Some((effective, plan)) = dep_iter.next() {
+                while let Some((effective, plan)) = dep_iter.next() {
                     let window_from = plan.effective.as_ref().cloned();
                     let window_to = dep_iter
                         .peek()
                         .and_then(|(_, next)| next.effective.as_ref().cloned());
-
-                    // Dynamic pins may select any version; scan every plan. Unpinned
-                    // pins only require coverage of the consumer's temporal range.
                     if matches!(edge.pin, DependencyPin::Inherit)
                         && !super::ranges_overlap(&eff_from, &eff_to, &window_from, &window_to)
                     {
                         continue;
                     }
-                    saw_overlapping_plan = true;
+                    scanned.push((effective, plan));
+                }
+                let saw_overlapping_plan = !scanned.is_empty();
+
+                // A unit written without its type reads the type that declares it, in
+                // every version a date can select; a version without it is drift.
+                let unit_names = unit_reads(spec);
+                let mut units = unit_names.iter().collect::<Vec<_>>();
+                units.sort();
+                for unit in units {
+                    let mut declared: Option<&EffectiveDate> = None;
+                    let mut undeclared: Option<&EffectiveDate> = None;
+                    for &(effective, plan) in &scanned {
+                        let mut found = false;
+                        for (type_name, lemma_type) in &plan.resolved_types.resolved {
+                            if unit_name_declared_on_type(lemma_type, unit) {
+                                reads.types.insert(type_name.clone());
+                                found = true;
+                            }
+                        }
+                        let first = if found {
+                            &mut declared
+                        } else {
+                            &mut undeclared
+                        };
+                        first.get_or_insert(effective);
+                    }
+                    if let (Some(declared), Some(undeclared), None) =
+                        (declared, undeclared, &member_drift)
+                    {
+                        member_drift = Some(format!(
+                            "'{}' depends on '{dep_qualified}' without pinning an effective date, but unit '{unit}' is declared in {} and not in {}",
+                            spec.name,
+                            dep_row_label(&dep_qualified, declared),
+                            dep_row_label(&dep_qualified, undeclared),
+                        ));
+                    }
+                }
+
+                'dep_plans: for &(effective, plan) in &scanned {
+                    if member_drift.is_some() {
+                        break;
+                    }
 
                     let mut observed: Vec<(MemberKind, String, &LemmaType)> = Vec::new();
                     let mut levels: Vec<(String, &crate::planning::ExecutionPlan)> =

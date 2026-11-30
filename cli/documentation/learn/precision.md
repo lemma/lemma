@@ -72,13 +72,13 @@ All API surfaces enforce a uniform rule for numeric data inputs:
 |-----------|-----------|-----------|
 | Integer (npm) | Digit **string** or **`bigint`** | A JS `number` is always a double, so it is rejected whatever its value |
 | Integer (JSON / HTTP) | **Rejected** | JSON numbers have no exact native type; pass `"42"` |
-| Integer (JS `bigint`, Java integer/`BigDecimal`, Elixir integer) | Yes | Exact decimal text |
-| Decimal / float (JS `number`, Java `Float`/`Double`, Elixir float) | **Rejected** | IEEE 754 f64 cannot represent most decimals exactly |
+| Integer (JS `bigint`, Elixir integer) | Yes | Exact decimal text |
+| Decimal / float (JS `number`, Elixir float) | **Rejected** | IEEE 754 f64 cannot represent most decimals exactly |
 | String `"0.1"`, `"99.50"` | Yes | Parsed as exact decimal → ℚ |
 
-Non-integer numeric values and JSON numbers are rejected with `pass as string: "84"`. Rust callers using `Engine::evaluate` pass `EvaluateDataValue`. Java callers pass `BigDecimal` or decimal strings through `EvaluateRequest.data(...)`, never `double`/`float` for domain decimals.
+Non-integer numeric values and JSON numbers are rejected with `pass as string: "84"`. Rust callers using `Engine::evaluate` pass `EvaluateDataValue`.
 
-## Clients (JavaScript / HTTP / Java / Kotlin)
+## Clients (JavaScript / HTTP)
 
 **Sending data:** decimals as strings. On npm, integers as digit strings or `bigint` (JS `number` is rejected):
 
@@ -93,7 +93,7 @@ engine.evaluate({
 });
 ```
 
-HTTP/JSON rejects numbers; pass decimal strings. On Java / Kotlin, pass `BigDecimal` or decimal strings in `EvaluateRequest.data(...)`: see [Java / Kotlin](../tools/java.md).
+HTTP/JSON rejects numbers; pass decimal strings.
 
 **Reading results:** parse numeric fields as decimal strings, not floats:
 
@@ -102,7 +102,7 @@ import Decimal from "decimal.js";
 const n = new Decimal(json.results.price.number);
 ```
 
-Never `Number()` / `parseFloat()` / `float()`. Precision breaks above ~9×10¹⁵. The same string magnitudes appear in HTTP JSON responses; parse them with a decimal library in your language. On Java / Kotlin, rule magnitudes are already `BigDecimal`.
+Never `Number()` / `parseFloat()` / `float()`. Precision breaks above ~9×10¹⁵. The same string magnitudes appear in HTTP JSON responses; parse them with a decimal library in your language.
 
 ## Spec authors
 

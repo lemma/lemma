@@ -462,3 +462,21 @@ fn child_measure_may_add_new_unit() {
         "expected eur conversion display, got {display}"
     );
 }
+
+#[test]
+fn type_path_with_an_empty_name_is_a_parse_error() {
+    for path in ["units.", "units..second", ".second", "units. list"] {
+        let source = format!("spec storage\nuses lemma units\ndata retention: {path}\n");
+        let error = lemma::parse(
+            &source,
+            lemma::SourceType::Volatile,
+            &lemma::ResourceLimits::default(),
+        )
+        .err()
+        .unwrap_or_else(|| panic!("`{path}` must not parse"));
+        assert!(
+            matches!(error, lemma::Error::Parsing { .. }),
+            "`{path}`: {error}"
+        );
+    }
+}

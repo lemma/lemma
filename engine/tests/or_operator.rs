@@ -376,7 +376,7 @@ rule selected: rows -> where((amount > 5 and amount < 10) or amount is 3)
     assert!(formatted.contains("not(a) or b"), "{formatted}");
     assert!(formatted.contains("a or not b"), "{formatted}");
     assert!(
-        formatted.contains("rows -> where(amount > 5 and amount < 10 or amount is 3)"),
+        formatted.contains("rows\n    -> where(amount > 5 and amount < 10 or amount is 3)"),
         "{formatted}"
     );
     assert_eq!(

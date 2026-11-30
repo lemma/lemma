@@ -20,6 +20,7 @@ use crate::planning::semantics::{
     ListKey, ListValue, ReferenceTarget, RowBinding, RowEnd, RowInstance, RulePath, SpecIdentity,
     SpecVersionKey, TypeSpecification, TypedLiteral, ValueKind,
 };
+use crate::planning::types::ResolvedSpecTypes;
 use chrono::NaiveDateTime;
 use indexmap::IndexMap;
 use std::cmp::Ordering;
@@ -94,9 +95,7 @@ pub struct RowStore {
 enum ShapeSlot<'r> {
     Unset,
     Written,
-    Deferred(&'r ReferenceTarget, u32),
-    Rows(Vec<*const RowInstance>, u32),
-    Instance(*const RowInstance),
+    Deferred(&'r ReferenceTarget),
 }
 
 /// Index over `key` of `rows`; the key conflict message when two rows collide.
@@ -114,28 +113,37 @@ fn store_index(rows: &[Arc<RowInstance>], key: &[StoreKeyField]) -> Result<KeyIn
     })
 }
 
+/// Per row of `rows`, the position of the first row of its binding shape.
+fn shape_firsts(rows: &[Arc<RowInstance>]) -> Vec<u32> {
+    let mut first: std::collections::HashMap<Vec<ShapeSlot<'_>>, u32> =
+        std::collections::HashMap::new();
+    rows.iter()
+        .enumerate()
+        .map(|(position, row)| {
+            let shape: Vec<ShapeSlot<'_>> = row
+                .bindings
+                .iter()
+                .map(|binding| match binding {
+                    None => ShapeSlot::Unset,
+                    Some(RowBinding::Bound(_)) => ShapeSlot::Written,
+                    Some(RowBinding::Deferred { target }) => ShapeSlot::Deferred(target),
+                })
+                .collect();
+            *first
+                .entry(shape)
+                .or_insert(u32::try_from(position).expect("BUG: row count exceeds u32"))
+        })
+        .collect()
+}
+
+/// Position of the first row of each binding shape of `rows`, in row order.
 fn binding_shapes(rows: &[Arc<RowInstance>]) -> Vec<u32> {
-    let mut seen: std::collections::HashSet<Vec<ShapeSlot<'_>>> = std::collections::HashSet::new();
-    let mut shapes = Vec::new();
-    for (position, row) in rows.iter().enumerate() {
-        let shape: Vec<ShapeSlot<'_>> = row
-            .bindings
-            .iter()
-            .map(|binding| match binding {
-                None => ShapeSlot::Unset,
-                Some(RowBinding::Bound(_)) => ShapeSlot::Written,
-                Some(RowBinding::Deferred { target, hops }) => ShapeSlot::Deferred(target, *hops),
-                Some(RowBinding::Rows { rows, hops, .. }) => {
-                    ShapeSlot::Rows(rows.iter().map(Arc::as_ptr).collect(), *hops)
-                }
-                Some(RowBinding::Instance(row)) => ShapeSlot::Instance(Arc::as_ptr(row)),
-            })
-            .collect();
-        if seen.insert(shape) {
-            shapes.push(u32::try_from(position).expect("BUG: row count exceeds u32"));
-        }
-    }
-    shapes
+    shape_firsts(rows)
+        .into_iter()
+        .enumerate()
+        .filter(|&(position, first)| first as usize == position)
+        .map(|(_, first)| first)
+        .collect()
 }
 
 /// Where a key field's value lives in a stored row: its template slot, or the
@@ -174,6 +182,18 @@ impl RowStore {
             }),
             Err(message) => Err((message, Self::unkeyed(rows))),
         }
+    }
+
+    /// Each row with the first row of its binding shape, which planning's walks read for
+    /// it ([`Self::shape_rows`]).
+    #[cfg(feature = "call-graph-check")]
+    pub(crate) fn shape_representatives(
+        &self,
+    ) -> impl Iterator<Item = (&Arc<RowInstance>, &Arc<RowInstance>)> {
+        self.rows
+            .iter()
+            .zip(shape_firsts(&self.rows))
+            .map(|(row, first)| (row, &self.rows[first as usize]))
     }
 
     /// One row of each binding shape, in row order.
@@ -237,12 +257,21 @@ pub struct InstanceListSource {
     pub identity: SpecIdentity,
     pub key: ListKey,
     pub store: Arc<RowStore>,
+    /// What the `uses` the list names writes, written on every row of the list (rule 2):
+    /// the row of that `uses`, or of `uses x -> with` inside `spec x` for a list of the
+    /// spec's own rows. `None` when it writes nothing.
+    pub(crate) row_writes: Option<Arc<RowInstance>>,
     /// Type of one row of the list.
     pub row_type: Arc<LemmaType>,
 }
 
 impl InstanceListSource {
-    pub(crate) fn new(identity: SpecIdentity, key: ListKey, store: Arc<RowStore>) -> Self {
+    pub(crate) fn new(
+        identity: SpecIdentity,
+        key: ListKey,
+        store: Arc<RowStore>,
+        row_writes: Option<Arc<RowInstance>>,
+    ) -> Self {
         let row_type = Arc::new(LemmaType::primitive(TypeSpecification::Spec {
             spec: identity.clone(),
         }));
@@ -250,6 +279,7 @@ impl InstanceListSource {
             identity,
             key,
             store,
+            row_writes,
             row_type,
         }
     }
@@ -493,6 +523,43 @@ impl SpecSlices {
 pub(crate) struct PassInterners {
     pub spec_templates: SpecTemplateInterner,
     pub slices: SpecSlices,
+    pub spec_types: SpecTypesInterner,
+}
+
+/// Pass-wide share of resolved spec types (`SpecIdentity` → [`Arc<ResolvedSpecTypes>`]),
+/// or the errors resolving them reported.
+///
+/// Resolving a spec's types reads only the spec, the slice it is resolved in and the
+/// resolved types of its imports, which are interned the same way. Hops of scale paths
+/// carry no instant, and an unpinned import keeps its interface across the importer's
+/// range ([`crate::planning::discovery::validate_dependency_interfaces`]), so every
+/// template that reaches one slice of one version reads one resolution.
+#[derive(Debug, Default)]
+pub(crate) struct SpecTypesInterner {
+    resolved: HashMap<SpecIdentity, Result<Arc<ResolvedSpecTypes>, Vec<Error>>>,
+    /// Resolutions this pass ran (cache misses).
+    #[cfg(test)]
+    pub(crate) resolutions: usize,
+}
+
+impl SpecTypesInterner {
+    /// The types of `identity`, resolved by `resolve` the first time this pass asks.
+    pub(crate) fn get_or_resolve(
+        &mut self,
+        identity: SpecIdentity,
+        resolve: impl FnOnce() -> Result<ResolvedSpecTypes, Vec<Error>>,
+    ) -> Result<Arc<ResolvedSpecTypes>, Vec<Error>> {
+        if let Some(resolved) = self.resolved.get(&identity) {
+            return resolved.clone();
+        }
+        #[cfg(test)]
+        {
+            self.resolutions += 1;
+        }
+        let resolved = resolve().map(Arc::new);
+        self.resolved.insert(identity, resolved.clone());
+        resolved
+    }
 }
 
 /// Fields of rows of one spec: its template plan, or the spec being planned.
@@ -815,7 +882,8 @@ pub struct KeyIndex {
 #[derive(Debug, Clone)]
 pub enum KeyLookup {
     /// No key field is a range: each key names exactly one row.
-    Exact(HashMap<Vec<KeyValue>, u32>),
+    /// Row order: a plan is the same value however often it is built.
+    Exact(IndexMap<Vec<KeyValue>, u32>),
     Range(RangeIndex),
 }
 
@@ -848,7 +916,7 @@ impl KeyIndex {
         if rows == 0 {
             return Ok(Self {
                 fields,
-                lookup: KeyLookup::Exact(HashMap::new()),
+                lookup: KeyLookup::Exact(IndexMap::new()),
             });
         }
         let range_positions: Vec<usize> = (0..width)
@@ -857,7 +925,7 @@ impl KeyIndex {
         let has_range = !range_positions.is_empty();
 
         if !has_range {
-            let mut exact: HashMap<Vec<KeyValue>, u32> = HashMap::with_capacity(rows);
+            let mut exact: IndexMap<Vec<KeyValue>, u32> = IndexMap::with_capacity(rows);
             let mut min_conflict: Option<(usize, usize)> = None;
             for index in 0..rows {
                 let mut row_key = Vec::with_capacity(width);
@@ -868,14 +936,14 @@ impl KeyIndex {
                     );
                 }
                 match exact.entry(row_key) {
-                    std::collections::hash_map::Entry::Occupied(first) => {
+                    indexmap::map::Entry::Occupied(first) => {
                         let pair = (*first.get() as usize, index);
                         min_conflict = Some(match min_conflict {
                             Some(prev) => prev.min(pair),
                             None => pair,
                         });
                     }
-                    std::collections::hash_map::Entry::Vacant(slot) => {
+                    indexmap::map::Entry::Vacant(slot) => {
                         slot.insert(u32::try_from(index).expect("BUG: row index fits u32"));
                     }
                 }
@@ -1125,13 +1193,11 @@ mod tests {
     fn deferred(rule: &str) -> Option<RowBinding> {
         Some(RowBinding::Deferred {
             target: ReferenceTarget::Rule(RulePath::new(Vec::new(), rule.to_string())),
-            hops: 0,
         })
     }
 
     #[test]
     fn binding_shapes_take_one_row_per_shape_in_row_order() {
-        let nested = shape_row(vec![price(1)]);
         let rows = vec![
             shape_row(vec![price(10), None]),
             shape_row(vec![price(20), None]),
@@ -1139,20 +1205,8 @@ mod tests {
             shape_row(vec![price(40), deferred("surcharge")]),
             shape_row(vec![price(50), deferred("discount")]),
             shape_row(vec![None, None]),
-            shape_row(vec![
-                price(60),
-                Some(RowBinding::Instance(Arc::clone(&nested))),
-            ]),
-            shape_row(vec![
-                price(70),
-                Some(RowBinding::Instance(Arc::clone(&nested))),
-            ]),
-            shape_row(vec![
-                price(80),
-                Some(RowBinding::Instance(shape_row(vec![price(1)]))),
-            ]),
         ];
-        assert_eq!(binding_shapes(&rows), vec![0, 2, 4, 5, 6, 8]);
+        assert_eq!(binding_shapes(&rows), vec![0, 2, 4, 5]);
     }
 
     fn key_matches(row_value: &TypedLiteral, value: &TypedLiteral) -> OperationResult {

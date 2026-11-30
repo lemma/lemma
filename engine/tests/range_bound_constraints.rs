@@ -798,3 +798,158 @@ rule out: band
         "generic measure range suggest without units must planning Error, not panic or Ok: {err}"
     );
 }
+
+fn evaluate_data(code: &str, data: &[(&str, &str)]) -> lemma::Response {
+    let mut engine = Engine::new();
+    load(&mut engine, code, "named_range.lemma");
+    let data: IndexMap<String, lemma::EvaluateDataValue> = data
+        .iter()
+        .map(|(name, value)| (name.to_string(), lemma::EvaluateDataValue::string(*value)))
+        .collect();
+    engine
+        .evaluate(None, "s", Some(&now()), data, None, false)
+        .expect("evaluate")
+}
+
+fn shown(response: &lemma::Response, rule: &str) -> String {
+    let result = &response.results[rule];
+    assert!(
+        !result.vetoed,
+        "rule {rule} vetoed: {:?}",
+        result.veto_reason
+    );
+    result.result().expect("value").to_string()
+}
+
+fn veto_of(response: &lemma::Response, rule: &str) -> String {
+    let result = &response.results[rule];
+    assert!(
+        result.vetoed,
+        "rule {rule} must veto, got {:?}",
+        result.result
+    );
+    format!("{:?}", result.veto_reason)
+}
+
+const WAGE_BAND: &str = r#"
+uses lemma units
+
+data money: measure
+  -> unit eur: 1
+
+data rate: measure
+  -> unit eur_per_hour: eur/units.hour
+
+data wage_band: rate range
+"#;
+
+#[test]
+fn type_of_a_named_range_over_a_compound_measure_evaluates() {
+    let code = format!(
+        "spec s\n{WAGE_BAND}\ndata band: wage_band\ndata wage: rate\nrule inside: wage in band\n"
+    );
+    let response = evaluate_data(
+        &code,
+        &[
+            ("band", "10 eur_per_hour...100 eur_per_hour"),
+            ("wage", "60 eur_per_hour"),
+        ],
+    );
+    assert_eq!(shown(&response, "inside"), "true");
+}
+
+#[test]
+fn imported_named_range_over_a_compound_measure_evaluates() {
+    let code = format!(
+        "spec base\n{WAGE_BAND}\n\nspec s\nuses b: base\ndata band: b.wage_band\ndata wage: b.rate\nrule inside: wage in band\n"
+    );
+    let response = evaluate_data(
+        &code,
+        &[
+            ("band", "10 eur_per_hour...100 eur_per_hour"),
+            ("wage", "60 eur_per_hour"),
+        ],
+    );
+    assert_eq!(shown(&response, "inside"), "true");
+}
+
+#[test]
+fn type_of_a_named_range_takes_its_own_value_in_a_compound_unit() {
+    let code = format!(
+        "spec s\n{WAGE_BAND}\ndata band: wage_band\n  -> with 10 eur_per_hour...100 eur_per_hour\ndata wage: 60 eur_per_hour\nrule inside: wage in band\n"
+    );
+    let response = evaluate_data(&code, &[]);
+    assert_eq!(shown(&response, "inside"), "true");
+}
+
+const AMOUNT_BAND: &str = r#"
+uses lemma units
+
+data money: measure
+  -> unit eur: 1
+
+data amount_band: money range
+"#;
+
+#[test]
+fn type_of_a_named_range_keeps_its_width_maximum() {
+    let code = format!(
+        "spec s\n{AMOUNT_BAND}  -> maximum 10 eur\n\ndata narrow: amount_band\ndata band: narrow\nrule out: band\n"
+    );
+    let response = evaluate_data(&code, &[("band", "0 eur...100 eur")]);
+    let reason = veto_of(&response, "out");
+    assert!(reason.contains("above the maximum width"), "got: {reason}");
+}
+
+#[test]
+fn imported_type_of_a_named_range_keeps_its_width_maximum() {
+    let code = format!(
+        "spec base\n{AMOUNT_BAND}  -> maximum 10 eur\n\ndata band: amount_band\n\nspec s\nuses b: base\ndata band: b.band\nrule out: band\n"
+    );
+    let response = evaluate_data(&code, &[("band", "0 eur...100 eur")]);
+    let reason = veto_of(&response, "out");
+    assert!(reason.contains("above the maximum width"), "got: {reason}");
+}
+
+#[test]
+fn type_of_a_named_range_keeps_its_value() {
+    let code = format!(
+        "spec s\n{AMOUNT_BAND}  -> with 1 eur...5 eur\n\ndata band: amount_band\nrule out: band\n"
+    );
+    let response = evaluate_data(&code, &[]);
+    assert_eq!(shown(&response, "out"), "1 eur...5 eur");
+}
+
+#[test]
+fn imported_named_range_keeps_its_value() {
+    let code = format!(
+        "spec base\n{AMOUNT_BAND}  -> with 1 eur...5 eur\n\nspec s\nuses b: base\ndata band: b.amount_band\nrule out: band\n"
+    );
+    let response = evaluate_data(&code, &[]);
+    assert_eq!(shown(&response, "out"), "1 eur...5 eur");
+}
+
+/// 24 eur per day is 1 eur per hour, also in the value a derived range declares.
+#[test]
+fn type_of_a_named_range_converts_its_value_from_a_compound_unit() {
+    let code = r#"spec s
+
+uses lemma units
+
+data money: measure
+  -> unit eur: 1
+
+data rate: measure
+  -> unit eur_per_hour: eur/units.hour
+  -> unit eur_per_day: eur/units.day
+
+data wage_band: rate range
+
+data band: wage_band
+  -> with 24 eur_per_day...48 eur_per_day
+
+rule hourly: band as eur_per_hour
+"#;
+    let response = evaluate_data(code, &[]);
+    assert_eq!(shown(&response, "hourly"), "1 eur_per_hour");
+}

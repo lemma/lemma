@@ -3,8 +3,8 @@ use crate::evaluation::explanations::Explanation;
 
 use crate::error::Error;
 use crate::evaluation::evaluate_data::EvaluateDataValue;
-use crate::evaluation::rows::{row_result, take_row_context};
-use crate::evaluation::tree::ensure_rule_values;
+use crate::evaluation::rows::row_result;
+use crate::evaluation::tree::{ensure_row_rule, materialize_row};
 use crate::evaluation::EvaluationContext;
 use crate::parsing::ast::DateTimeValue;
 use crate::planning::execution_plan::ExecutionPlan;
@@ -350,54 +350,41 @@ pub(crate) fn fill_spec_values(
         root: plan,
         base: ctx,
         table,
-        scopes: Vec::new(),
         ancestors: Vec::new(),
     };
     let root = Frame::fill(literal.clone(), std::mem::take(value));
     *value = walk.run(root).into_value();
 }
 
-/// Context of an instance whose members are being walked, over its template.
-struct Scope<'a> {
-    plan: &'a ExecutionPlan,
-    ctx: EvaluationContext,
-}
-
 /// Shared state of one fill walk. `root` is the plan being evaluated and `base` its
-/// context; `scopes` holds the instance contexts entered, innermost last, taken out of
-/// the context cache while their members are walked.
+/// context: every instance is evaluated from there, by its key.
 struct Walk<'a, 'b> {
     root: &'a ExecutionPlan,
     base: &'b mut EvaluationContext,
     table: &'b mut RowTable,
-    scopes: Vec<Scope<'a>>,
     ancestors: Vec<InstanceKey>,
 }
 
 impl<'a> Walk<'a, '_> {
-    fn ctx(&mut self) -> &mut EvaluationContext {
-        match self.scopes.last_mut() {
-            Some(scope) => &mut scope.ctx,
-            None => &mut *self.base,
-        }
+    /// Reads `row`'s context, built when the walk entered the row.
+    fn in_row<T>(&self, row: &InstanceKey, read: impl FnOnce(&EvaluationContext) -> T) -> T {
+        let contexts = self.base.caches.row_contexts.borrow();
+        read(
+            contexts
+                .get(row)
+                .unwrap_or_else(|| panic!("BUG: row '{row}' is walked without its context")),
+        )
     }
 
-    /// Plan and context `key`'s context is built from: its owner's scope while the walk
-    /// is inside it, else the root, which finds a root-owned row's bindings in itself
-    /// and any other owner's context in the cache.
-    fn owner_scope(&mut self, key: &InstanceKey) -> (&'a ExecutionPlan, &mut EvaluationContext) {
-        let position = key.owner().and_then(|owner| {
-            self.scopes
-                .iter()
-                .rposition(|scope| scope.ctx.owner_row.as_ref() == Some(owner))
-        });
-        match position {
-            Some(position) => {
-                let scope = &mut self.scopes[position];
-                (scope.plan, &mut scope.ctx)
-            }
-            None => (self.root, &mut *self.base),
-        }
+    /// Value of rule `path` of `row` over its template `plan`.
+    fn row_rule(
+        &mut self,
+        row: &InstanceKey,
+        plan: &'a ExecutionPlan,
+        path: &RulePath,
+    ) -> OperationResult {
+        ensure_row_rule(row, plan, plan.rule_index(path), self.root, self.base);
+        self.in_row(row, |ctx| ctx.rule_value(plan, path).clone())
     }
 
     fn run(&mut self, root: Frame<'a>) -> Output {
@@ -676,12 +663,7 @@ impl InstanceFrame {
                     Publication::Rules => {}
                 }
                 let template = walk.root.row_template(&self.key.row.identity);
-                let (owner_plan, owner_ctx) = walk.owner_scope(&self.key);
-                let ctx = take_row_context(&self.key, owner_plan, template, owner_ctx);
-                walk.scopes.push(Scope {
-                    plan: template,
-                    ctx,
-                });
+                materialize_row(&self.key, template, walk.root, walk.base);
                 Step::Call(Frame::Members(Box::new(MembersFrame::new(
                     template,
                     self.key.clone(),
@@ -690,15 +672,6 @@ impl InstanceFrame {
             }
             Some(output) => {
                 let (data, rules) = output.into_members();
-                let scope = walk
-                    .scopes
-                    .pop()
-                    .expect("BUG: instance scope ended before it was entered");
-                walk.ctx()
-                    .caches
-                    .row_contexts
-                    .borrow_mut()
-                    .insert(self.key.clone(), scope.ctx);
                 match self.publication {
                     Publication::Table => {
                         walk.table.rows[self.index] = Some(RowResult {
@@ -817,11 +790,14 @@ impl<'a> MembersFrame<'a> {
                 return step;
             }
         }
-        if let Some(slot) = self.imports.next() {
-            let nested = InstanceKey::new(
-                Arc::clone(self.plan.import_row(Some(&self.row.row), slot, None)),
-                Some(self.row.clone()),
-            );
+        for slot in self.imports.by_ref() {
+            let caches = std::rc::Rc::clone(&walk.base.caches);
+            let Some(nested) =
+                crate::evaluation::read_import_key(self.plan, Some(&self.row), slot, &caches)
+            else {
+                // A `-> effective` body this request never selected here: nothing read.
+                continue;
+            };
             self.awaiting = Some(Awaiting::Import(slot.input_key()));
             return Step::Call(Frame::Instance(InstanceFrame::new(
                 nested,
@@ -843,17 +819,19 @@ impl<'a> MembersFrame<'a> {
         let plan = self.plan;
         definition.schema_type()?;
         let key = path.input_key();
-        let slot = match walk.ctx().data_slot(plan, path).cloned() {
+        let slot = match walk.in_row(&self.row, |ctx| ctx.data_slot(plan, path).cloned()) {
             Some(slot) => slot,
             None => match plan.reference_ends.get(path) {
-                Some(ReferenceEnd::Rule(rule)) => {
-                    ensure_rule_values(plan.rule_index(rule), plan, walk.ctx());
-                    walk.ctx().rule_value(plan, rule).clone()
-                }
+                Some(ReferenceEnd::Rule(rule)) => walk.row_rule(&self.row, plan, rule),
                 Some(ReferenceEnd::Promptable(_)) | None => return None,
             },
         };
-        if matches!(slot, OperationResult::Veto(VetoType::MissingData { .. })) {
+        // Unbound data is not a member value: a field left unset, or one wired to data
+        // its owner leaves unset (`-> with x: base`, `base` unbound).
+        if matches!(
+            slot,
+            OperationResult::Veto(VetoType::MissingData { .. } | VetoType::MissingRowData { .. })
+        ) {
             return None;
         }
         let display_type =
@@ -888,15 +866,18 @@ impl<'a> MembersFrame<'a> {
             .rules
             .get(path)
             .expect("BUG: rule path missing from plan");
-        ensure_rule_values(plan.rule_index(path), plan, walk.ctx());
-        let local = walk.ctx().rule_value(plan, path).clone();
+        let local = walk.row_rule(&self.row, plan, path);
         let missing_data = if local.is_missing_data() {
-            walk.ctx()
-                .missing_data_for_rule(plan, exec.normal_form, Some(&self.row))
+            walk.base.settled_missing_data_for_instance(
+                walk.root,
+                plan,
+                exec.normal_form,
+                &self.row,
+            )
         } else {
             Vec::new()
         };
-        let operation = row_result(local, &self.row, plan);
+        let operation = row_result(local, &self.row, plan, &walk.base.caches);
         let key = path.input_key();
         let mut entry = spec_entry(
             &operation,

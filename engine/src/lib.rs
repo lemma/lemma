@@ -98,7 +98,7 @@ pub use parsing::ast::{DateTimeValue, EffectiveDate};
 pub use parsing::source::SourceType;
 pub use planning::execution_plan::type_detail_lines;
 pub use planning::execution_plan::{
-    ExecutableRule, ExecutionPlan, Show, ShowBranch, ShowConversionTarget, ShowData,
+    ExecutableRule, ExecutionPlan, ListWrites, Show, ShowBranch, ShowConversionTarget, ShowData,
     ShowExpression, ShowRule,
 };
 pub use planning::explanation::{ConversionTraceRole, SerializedConversionTraceStep};

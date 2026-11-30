@@ -961,3 +961,59 @@ rule lead: items -> first
         Some("Required data 'items.1.h.code' was not provided."),
     );
 }
+
+/// A returned instance whose field is wired to data its owner leaves unset publishes
+/// without that field, the same as an unset field, instead of panicking on the wire's veto.
+#[test]
+fn returned_instance_with_a_field_wired_to_unset_data_publishes() {
+    let mut engine = Engine::new();
+    engine
+        .load([(
+            SourceType::Volatile,
+            r#"
+spec measure_set
+
+data weight: number
+
+rule doubled:
+  weight * 2
+
+
+spec order
+
+data base_weight: number
+
+uses chosen_set: measure_set
+  -> with weight: base_weight
+
+rule chosen:
+  chosen_set
+
+rule chosen_weight:
+  chosen.weight
+"#
+            .to_string(),
+        )])
+        .expect("spec must load");
+    let response = engine
+        .evaluate(None, "order", Some(&now()), IndexMap::new(), None, false)
+        .expect("evaluation must succeed");
+    let chosen = response.get("chosen").expect("chosen");
+    assert!(!chosen.vetoed, "chosen: {:?}", chosen.veto_reason);
+    let spec = chosen
+        .result
+        .as_ref()
+        .and_then(|value| value.spec.as_ref())
+        .expect("chosen publishes its instance");
+    assert!(
+        spec.data.is_empty(),
+        "unset wired field is not a member value"
+    );
+    let doubled = spec.rules.get("doubled").expect("doubled member");
+    assert_eq!(
+        doubled.veto_reason.as_deref(),
+        Some("Required data 'base_weight' was not provided."),
+    );
+    let weight = response.get("chosen_weight").expect("chosen_weight");
+    assert_eq!(weight.missing_data(), ["base_weight".to_string()]);
+}

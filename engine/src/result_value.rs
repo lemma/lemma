@@ -503,7 +503,28 @@ fn result_value_from_non_range_literal(
             })
         }
         ValueKind::Ratio(_) => {
-            let result = Some(literal.display_value_with_type(result_type));
+            // The value's unit may be any ratio unit in scope (`basis_point` after
+            // `50 basis_point / 2`), not one declared on the primitive result type.
+            // A unit name types in scope give different factors has no single
+            // meaning there (it reads under qualified names); the value then
+            // displays in percent.
+            let display_type = match catalog {
+                Some(catalog) => {
+                    let scoped = catalog.rule_type_for_show(result_type);
+                    match scoped.unit() {
+                        Some(unit)
+                            if !crate::planning::semantics::unit_name_declared_on_type(
+                                &scoped, unit,
+                            ) =>
+                        {
+                            scoped.with_unit("percent")
+                        }
+                        _ => scoped,
+                    }
+                }
+                None => result_type.clone(),
+            };
+            let result = Some(literal.display_value_with_type(&display_type));
             let unit_names = unit_names_for_expansion(result_type, expansion, catalog);
             let unit_name_refs: Vec<&str> = unit_names.iter().map(String::as_str).collect();
             Ok(RuleResultValue {
@@ -517,7 +538,7 @@ fn result_value_from_non_range_literal(
                         )
                         .map_err(map_literal_unit_map_failure)?,
                 ),
-                unit: result_type.unit().map(str::to_string),
+                unit: display_type.unit().map(str::to_string),
                 ..RuleResultValue::default()
             })
         }

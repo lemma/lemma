@@ -3,6 +3,7 @@ mod error_formatter;
 mod formatter;
 mod interactive;
 mod mcp;
+mod output;
 pub(crate) mod server;
 mod unit_value_prompt;
 
@@ -291,7 +292,7 @@ fn resolve_effective(cli_effective: Option<&String>) -> Result<DateTimeValue> {
 
 fn main() {
     std::panic::set_hook(Box::new(|info| {
-        eprintln!("lemma aborted: {info}");
+        output::note(format_args!("lemma aborted: {info}"));
         std::process::abort();
     }));
     let cli = Cli::parse();
@@ -383,7 +384,7 @@ fn main() {
     })();
 
     if let Err(e) = result {
-        eprintln!("{}", e);
+        output::note(format_args!("{}", e));
         std::process::exit(1);
     }
 }
@@ -484,7 +485,7 @@ fn evaluate_command(options: EvaluateOptions<'_>) -> Result<()> {
                 prompted_data,
             ) = interactive_outcome;
 
-            println!();
+            output::print(format_args!("\n"))?;
 
             let mut evaluation_inputs = provided_inputs;
             evaluation_inputs.extend(prompted_data);
@@ -535,9 +536,12 @@ fn evaluate_command(options: EvaluateOptions<'_>) -> Result<()> {
         } else {
             formatter.serialize_response_json(&response, false)
         };
-        println!("{}", json_document);
+        output::print(format_args!("{}\n", json_document))?;
     } else {
-        print!("{}", formatter.format_response(&response, options.explain));
+        output::print(format_args!(
+            "{}",
+            formatter.format_response(&response, options.explain)
+        ))?;
     }
 
     Ok(())
@@ -636,9 +640,9 @@ fn show_command(
         let json_document =
             serde_json::to_string_pretty(&lemma::api::show_document(&engine, &show))
                 .expect("BUG: failed to serialize show JSON");
-        println!("{}", json_document);
+        output::print(format_args!("{}\n", json_document))?;
     } else {
-        println!("{show}");
+        output::print(format_args!("{show}\n"))?;
     }
     Ok(())
 }
@@ -654,11 +658,14 @@ fn specs_command(source_path: &Path, json: bool, all: bool) -> Result<()> {
     if json {
         let json_document =
             serde_json::to_string_pretty(&payload).expect("BUG: failed to serialize specs JSON");
-        print!("{}", json_document);
+        output::print(format_args!("{}", json_document))?;
         return Ok(());
     }
 
-    print!("{}", lemma::format_repositories(&payload, all));
+    output::print(format_args!(
+        "{}",
+        lemma::format_repositories(&payload, all)
+    ))?;
     Ok(())
 }
 
@@ -678,10 +685,10 @@ fn server_command(args: &ServerArgs) -> Result<()> {
             .specs;
         let unique_specs: std::collections::BTreeSet<&str> =
             workspace.iter().map(|ls| ls.name.as_str()).collect();
-        println!(
+        output::announce(format_args!(
             "Starting HTTP server with {} spec(s) loaded...",
             unique_specs.len()
-        );
+        ));
         server::http::start_server(engine, args, source.to_path_buf()).await
     })?;
     Ok(())
@@ -720,10 +727,10 @@ fn mcp_command(
         workspace_specs.iter().map(|ls| ls.name.as_str()).collect();
 
     if http {
-        eprintln!(
+        output::note(format_args!(
             "Starting MCP HTTP server with {} spec(s) loaded",
             unique_specs.len()
-        );
+        ));
         use tokio::runtime::Runtime;
         let rt = Runtime::new()?;
         rt.block_on(mcp::http::start_http_server(
@@ -737,10 +744,10 @@ fn mcp_command(
             },
         ))?;
     } else {
-        eprintln!(
+        output::note(format_args!(
             "Starting MCP server with {} spec(s) loaded",
             unique_specs.len()
-        );
+        ));
         mcp::server::start_server(engine, config, workdir)?;
     }
     Ok(())
@@ -765,16 +772,23 @@ fn install_repo(
 ) -> Result<()> {
     match install::install_registry_dependency(workdir, raw_id, force, registries, transport) {
         Ok(install::InstallOutcome::AlreadyUpToDate { .. }) => {
-            eprintln!("Already up to date: {}.", raw_id);
+            output::note(format_args!("Already up to date: {}.", raw_id));
             Ok(())
         }
         Ok(install::InstallOutcome::Written { relative_path, .. }) => {
-            eprintln!("  installed: {} -> {}", raw_id, relative_path.display());
+            output::note(format_args!(
+                "  installed: {} -> {}",
+                raw_id,
+                relative_path.display()
+            ));
             Ok(())
         }
         Err(ref e @ install::InstallError::Plan(ref load_err)) => {
             for err in load_err.iter() {
-                eprintln!("{}", error_formatter::format_error(err, &load_err.sources));
+                output::note(format_args!(
+                    "{}",
+                    error_formatter::format_error(err, &load_err.sources)
+                ));
             }
             Err(anyhow::anyhow!("{e}"))
         }
@@ -821,7 +835,10 @@ fn install_workspace_deps(
             }
             Err(e) => {
                 sources.insert(source_type.clone(), code.clone());
-                eprintln!("{}", error_formatter::format_error(&e, &sources));
+                output::note(format_args!(
+                    "{}",
+                    error_formatter::format_error(&e, &sources)
+                ));
                 anyhow::bail!("Parse error in {}", path.display());
             }
         }
@@ -832,7 +849,10 @@ fn install_workspace_deps(
 
     if let Err(errs) = lemma::Resolve::run(registries, &mut ctx, &mut sources, &limits, transport) {
         for e in &errs {
-            eprintln!("{}", error_formatter::format_error(e, &sources));
+            output::note(format_args!(
+                "{}",
+                error_formatter::format_error(e, &sources)
+            ));
         }
         anyhow::bail!("Registry resolution failed ({} error(s))", errs.len());
     }
@@ -858,11 +878,18 @@ fn install_workspace_deps(
             }
             Ok(install::InstallOutcome::Written { relative_path, .. }) => {
                 installed_count += 1;
-                eprintln!("  installed: {} -> {}", id, relative_path.display());
+                output::note(format_args!(
+                    "  installed: {} -> {}",
+                    id,
+                    relative_path.display()
+                ));
             }
             Err(ref e @ install::InstallError::Plan(ref load_err)) => {
                 for err in load_err.iter() {
-                    eprintln!("{}", error_formatter::format_error(err, &load_err.sources));
+                    output::note(format_args!(
+                        "{}",
+                        error_formatter::format_error(err, &load_err.sources)
+                    ));
                 }
                 return Err(anyhow::anyhow!("{e}"));
             }
@@ -877,16 +904,18 @@ fn install_workspace_deps(
     };
 
     if installed_count == 0 && skipped_count == 0 {
-        eprintln!("No repositories found.");
+        output::note(format_args!("No repositories found."));
     } else if installed_count == 0 {
-        eprintln!("All repositories are up to date. Use --force to overwrite.");
+        output::note(format_args!(
+            "All repositories are up to date. Use --force to overwrite."
+        ));
     } else if skipped_count > 0 {
-        eprintln!(
+        output::note(format_args!(
             "Installed {} {} ({} already up to date).",
             installed_count, plural, skipped_count
-        );
+        ));
     } else {
-        eprintln!("Installed {} {}.", installed_count, plural);
+        output::note(format_args!("Installed {} {}.", installed_count, plural));
     }
 
     Ok(())
@@ -915,10 +944,10 @@ fn bail_workspace_load_errors(load_errors: &lemma::Errors) -> anyhow::Result<()>
         .filter(|report| emitted_message_keys.insert(report.message().to_string()))
         .collect();
     for report in &unique_errors {
-        eprintln!(
+        output::note(format_args!(
             "{}",
             error_formatter::format_error(report, &load_errors.sources)
-        );
+        ));
     }
     anyhow::bail!("Workspace load failed ({} error(s))", unique_errors.len());
 }
@@ -968,7 +997,7 @@ fn collect_format_paths(
                 let entry = match entry_result {
                     Ok(e) => e,
                     Err(e) => {
-                        eprintln!("warning: ignoring directory entry: {}", e);
+                        output::note(format_args!("warning: ignoring directory entry: {}", e));
                         continue;
                     }
                 };
@@ -998,23 +1027,23 @@ fn apply_formatted_file(
     stdout: bool,
     any_changed: &mut bool,
     parse_errors: &mut u32,
-) {
+) -> Result<()> {
     if stdout {
-        print!("{}", formatted);
-        return;
+        return output::print(format_args!("{}", formatted));
     }
     if source == formatted {
-        return;
+        return Ok(());
     }
     *any_changed = true;
     if check {
-        eprintln!("Would reformat: {}", file_path.display());
+        output::note(format_args!("Would reformat: {}", file_path.display()));
     } else if let Err(e) = fs::write(file_path, formatted) {
-        eprintln!("Error writing {}: {}", file_path.display(), e);
+        output::note(format_args!("Error writing {}: {}", file_path.display(), e));
         *parse_errors += 1;
     } else {
-        eprintln!("Formatted: {}", file_path.display());
+        output::note(format_args!("Formatted: {}", file_path.display()));
     }
+    Ok(())
 }
 
 fn format_command(paths: &[PathBuf], check: bool, stdout: bool) -> Result<()> {
@@ -1027,7 +1056,7 @@ fn format_command(paths: &[PathBuf], check: bool, stdout: bool) -> Result<()> {
         let source = match fs::read_to_string(file_path) {
             Ok(s) => s,
             Err(e) => {
-                eprintln!("Error reading {}: {}", file_path.display(), e);
+                output::note(format_args!("Error reading {}: {}", file_path.display(), e));
                 parse_errors += 1;
                 continue;
             }
@@ -1043,7 +1072,7 @@ fn format_command(paths: &[PathBuf], check: bool, stdout: bool) -> Result<()> {
                     lemma::SourceType::Path(std::sync::Arc::new(file_path.clone())),
                     source.clone(),
                 );
-                eprintln!("{}", error_formatter::format_error(&e, &m));
+                output::note(format_args!("{}", error_formatter::format_error(&e, &m)));
                 parse_errors += 1;
                 continue;
             }
@@ -1056,14 +1085,14 @@ fn format_command(paths: &[PathBuf], check: bool, stdout: bool) -> Result<()> {
             stdout,
             &mut any_changed,
             &mut parse_errors,
-        );
+        )?;
     }
 
     for file_path in &doc_files {
         let source = match fs::read_to_string(file_path) {
             Ok(s) => s,
             Err(e) => {
-                eprintln!("Error reading {}: {}", file_path.display(), e);
+                output::note(format_args!("Error reading {}: {}", file_path.display(), e));
                 parse_errors += 1;
                 continue;
             }
@@ -1074,12 +1103,15 @@ fn format_command(paths: &[PathBuf], check: bool, stdout: bool) -> Result<()> {
                 let mut m = std::collections::HashMap::new();
                 let fence_source = lemma::SourceType::Path(std::sync::Arc::new(file_path.clone()));
                 m.insert(fence_source, failure.fence_source.clone());
-                eprintln!(
+                output::note(format_args!(
                     "{}:{}: ```lemma fence format failed",
                     file_path.display(),
                     failure.fence_line
-                );
-                eprintln!("{}", error_formatter::format_error(&failure.error, &m));
+                ));
+                output::note(format_args!(
+                    "{}",
+                    error_formatter::format_error(&failure.error, &m)
+                ));
                 parse_errors += 1;
                 continue;
             }
@@ -1092,7 +1124,7 @@ fn format_command(paths: &[PathBuf], check: bool, stdout: bool) -> Result<()> {
             stdout,
             &mut any_changed,
             &mut parse_errors,
-        );
+        )?;
     }
 
     if parse_errors > 0 {

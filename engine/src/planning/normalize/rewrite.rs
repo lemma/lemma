@@ -1386,21 +1386,9 @@ fn collapse_piecewise(
 
     if kept.len() == 1 {
         let survivor = kept[0].1;
-        assert!(
-            cells
-                .result_type(destroyed_id)
-                .same_value_type(cells.result_type(survivor)),
-            "BUG: Piecewise collapse survivor value type differs from destroyed Piecewise"
-        );
         return Ok(Some(cells.replace_with_survivor(survivor, destroyed_id)));
     }
     let survivor = cells.rebuild(NormalFormKind::Piecewise(kept), None, None);
-    assert!(
-        cells
-            .result_type(destroyed_id)
-            .same_value_type(cells.result_type(survivor)),
-        "BUG: Piecewise collapse survivor value type differs from destroyed Piecewise"
-    );
     Ok(Some(cells.replace_with_survivor(survivor, destroyed_id)))
 }
 

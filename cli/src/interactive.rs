@@ -1,3 +1,4 @@
+use crate::output;
 use anyhow::{Context, Result};
 use chrono::NaiveDate;
 use indexmap::IndexMap;
@@ -5,8 +6,8 @@ use inquire::validator::Validation;
 use inquire::{Confirm, DateSelect, MultiSelect, Select, Text};
 use lemma::{
     numbered_row_origin, row_field_input_key, DateTimeValue, Engine, EvaluateDataValue, LemmaType,
-    LiteralValue, Show, ShowData, SpecIdentity, SpecVersion, TimezoneValue, TypeSpecification,
-    ValueKind,
+    ListWrites, LiteralValue, Show, ShowData, SpecIdentity, SpecVersion, TimezoneValue,
+    TypeSpecification, ValueKind,
 };
 use rust_decimal::Decimal;
 use std::collections::{HashSet, VecDeque};
@@ -117,6 +118,8 @@ struct ListPrompt {
     location: Vec<Step>,
     identity: SpecIdentity,
     declared: Option<lemma::RuleResultValue>,
+    /// What the list writes on every row to its rows.
+    list_writes: Option<ListWrites>,
 }
 
 fn instance_list_identity(lemma_type: &LemmaType) -> Option<&SpecIdentity> {
@@ -146,12 +149,21 @@ fn list_prompts_from_show(
     provided_data: &IndexMap<String, EvaluateDataValue>,
     location_prefix: Vec<Step>,
     name_prefix: Option<&str>,
+    list_writes: Option<&ListWrites>,
 ) -> Vec<ListPrompt> {
     let mut lists = Vec::new();
     for (name, entry) in &show.data {
         let Some(identity) = instance_list_identity(&entry.lemma_type) else {
             continue;
         };
+        // The list of the rows writes on every row this one.
+        if list_writes.is_some_and(|rows| rows.fields.contains(name)) {
+            continue;
+        }
+        // A global is data of the evaluated spec, asked there and not per row.
+        if name_prefix.is_some() && entry.is_global() {
+            continue;
+        }
         if provided_data.contains_key(name) && name_prefix.is_none() {
             continue;
         }
@@ -169,6 +181,7 @@ fn list_prompts_from_show(
             location,
             identity: identity.clone(),
             declared: entry.value.clone(),
+            list_writes: entry.list_writes.clone(),
         });
     }
     lists
@@ -213,7 +226,9 @@ fn register_show_slots(
         );
     }
     for (name, entry) in &show.data {
-        if instance_list_identity(&entry.lemma_type).is_some() {
+        if instance_list_identity(&entry.lemma_type).is_some()
+            || (key_prefix.is_some() && entry.is_global())
+        {
             continue;
         }
         let key = match key_prefix {
@@ -659,7 +674,7 @@ fn prompt_data(
     let rules_for_request = rule_names.as_deref().filter(|rules| !rules.is_empty());
     let show = load_static_show(engine, repo, spec_name, now)?;
     register_show_slots(&mut slots, &show, Vec::new(), None);
-    let lists = list_prompts_from_show(&show, rule_names, provided_data, Vec::new(), None);
+    let lists = list_prompts_from_show(&show, rule_names, provided_data, Vec::new(), None, None);
     let mut decided: HashSet<String> = HashSet::new();
     for list in &lists {
         if let Some(rows) = list
@@ -851,7 +866,9 @@ fn fill_missing_step(session: &mut PromptSession<'_>, tasks: &mut Vec<Task>) -> 
             location,
         }) => {
             if !*session.header_printed {
-                println!("\nEnter values for data (press Enter to accept suggestion):");
+                output::print(format_args!(
+                    "\nEnter values for data (press Enter to accept suggestion):\n"
+                ))?;
                 *session.header_printed = true;
             }
             let display = step_label(&location);
@@ -873,7 +890,7 @@ fn fill_missing_step(session: &mut PromptSession<'_>, tasks: &mut Vec<Task>) -> 
                 ) {
                     Ok(_) => break,
                     Err(e) => {
-                        eprintln!("  {}\n", e);
+                        output::note(format_args!("  {}\n", e));
                     }
                 }
             }
@@ -902,6 +919,7 @@ fn fill_missing_step(session: &mut PromptSession<'_>, tasks: &mut Vec<Task>) -> 
                 location,
                 identity,
                 declared: None,
+                list_writes: None,
             };
             tasks.push(Task::EnterItems(Box::new(begin_enter_items(session, list))));
         }
@@ -1021,7 +1039,7 @@ fn enter_items_step(
                 Some(len) => len + 1,
                 None => 1,
             };
-            println!("\nItem {next_number} of {}:", state.label);
+            output::print(format_args!("\nItem {next_number} of {}:\n", state.label))?;
             let number = append_empty_row(session.collected, &state.list.location);
             let mut row_location = state.list.location.clone();
             row_location.push(Step::Row(number - 1));
@@ -1038,6 +1056,7 @@ fn enter_items_step(
                 &IndexMap::new(),
                 row_location,
                 Some(&row_origin),
+                state.list.list_writes.as_ref(),
             )
             .into();
             state.phase = EnterPhase::NextNested;
@@ -1796,6 +1815,82 @@ rule out: mass
             .expect("evaluate empty spec");
     }
 
+    /// Every key evaluation asks for has a slot, and a global is asked once, at the top.
+    #[test]
+    fn a_global_that_rows_read_is_prompted_once_at_the_top() {
+        let mut engine = Engine::new();
+        engine
+            .load([(
+                SourceType::Volatile,
+                r#"
+spec interval
+data minutes: number
+
+spec settings
+uses interval
+data factor: number
+data intervals: interval list
+rule minutes: intervals -> sum intervals.minutes
+
+spec line
+uses global settings
+data amount: number
+rule total: amount * settings.factor + settings.minutes
+
+spec sheet
+uses line
+data lines: line list
+rule overall: lines -> sum lines.total
+"#
+                .to_string(),
+            )])
+            .expect("load");
+        let now = DateTimeValue::now();
+        let show = engine.show(None, "sheet", Some(&now)).expect("show");
+        let lists =
+            super::list_prompts_from_show(&show, &None, &IndexMap::new(), Vec::new(), None, None);
+        let names: Vec<&str> = lists.iter().map(|list| list.name.as_str()).collect();
+        assert_eq!(names, ["lines", "global.settings.intervals"]);
+
+        let row_location = vec![super::Step::Field("lines".to_string()), super::Step::Row(0)];
+        let row_show = engine.show_spec(&lists[0].identity);
+        let nested = super::list_prompts_from_show(
+            &row_show,
+            &None,
+            &IndexMap::new(),
+            row_location.clone(),
+            Some("lines.1"),
+            None,
+        );
+        assert!(nested.is_empty(), "{nested:?}");
+
+        let mut slots = IndexMap::new();
+        super::register_show_slots(&mut slots, &show, Vec::new(), None);
+        super::register_show_slots(&mut slots, &row_show, row_location, Some("lines.1"));
+        let rows =
+            lemma::EvaluateDataValue::List(vec![lemma::EvaluateDataValue::Map(IndexMap::new())]);
+        let response = engine
+            .evaluate(
+                None,
+                "sheet",
+                Some(&now),
+                IndexMap::from([("lines".to_string(), rows)]),
+                None,
+                false,
+            )
+            .expect("evaluate");
+        for result in response.results.values() {
+            for key in result.missing_data() {
+                assert!(
+                    slots.contains_key(key),
+                    "no slot for '{key}': {:?}",
+                    slots.keys()
+                );
+            }
+        }
+        assert!(!slots.keys().any(|key| key.contains(".1.global.")));
+    }
+
     #[test]
     fn prompt_data_skips_keys_already_bound() {
         let mut engine = Engine::new();
@@ -1904,7 +1999,8 @@ rule other: extra
             .expect("load");
         let now = DateTimeValue::now();
         let show = engine.show(None, "order", Some(&now)).expect("show");
-        let all = super::list_prompts_from_show(&show, &None, &IndexMap::new(), Vec::new(), None);
+        let all =
+            super::list_prompts_from_show(&show, &None, &IndexMap::new(), Vec::new(), None, None);
         assert_eq!(all.len(), 1);
         assert_eq!(all[0].name, "lines");
 
@@ -1914,6 +2010,7 @@ rule other: extra
             &IndexMap::new(),
             Vec::new(),
             None,
+            None,
         );
         assert!(other_only.is_empty(), "{other_only:?}");
 
@@ -1922,7 +2019,8 @@ rule other: extra
             "lines".to_string(),
             lemma::EvaluateDataValue::List(Vec::new()),
         );
-        let skipped = super::list_prompts_from_show(&show, &None, &provided, Vec::new(), None);
+        let skipped =
+            super::list_prompts_from_show(&show, &None, &provided, Vec::new(), None, None);
         assert!(skipped.is_empty(), "{skipped:?}");
     }
 
@@ -1971,7 +2069,8 @@ rule total: lines -> sum qty
             .expect("load");
         let now = DateTimeValue::now();
         let show = engine.show(None, "order", Some(&now)).expect("show");
-        let lists = super::list_prompts_from_show(&show, &None, &IndexMap::new(), Vec::new(), None);
+        let lists =
+            super::list_prompts_from_show(&show, &None, &IndexMap::new(), Vec::new(), None, None);
         let mut slots = IndexMap::new();
         let list = &lists[0];
         let rows = list
@@ -2022,7 +2121,8 @@ rule average: items -> avg score
             .expect("load");
         let now = DateTimeValue::now();
         let show = engine.show(None, "cart", Some(&now)).expect("show");
-        let lists = super::list_prompts_from_show(&show, &None, &IndexMap::new(), Vec::new(), None);
+        let lists =
+            super::list_prompts_from_show(&show, &None, &IndexMap::new(), Vec::new(), None, None);
         let list = &lists[0];
         let rows = list
             .declared

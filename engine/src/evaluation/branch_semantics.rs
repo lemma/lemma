@@ -83,6 +83,39 @@ pub fn piecewise_decision(
     PiecewiseDecision::Default
 }
 
+/// An arm [`open_arms`] reaches: its condition is read, and its body when `body`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OpenArm {
+    pub arm: usize,
+    pub body: bool,
+}
+
+/// The arms some completion of the missing data can still reach, scanned like the
+/// evaluator: from the last `unless` to the default (arm 0). A false condition goes on, a
+/// true one ends the scan with its body, a vetoed one ends it. A condition that misses
+/// data, or has no outcome yet, leaves its body and the arms under it open.
+pub fn open_arms(
+    arm_count: usize,
+    mut outcome: impl FnMut(usize) -> Option<BranchOutcome>,
+) -> Vec<OpenArm> {
+    assert!(arm_count > 0, "BUG: empty piecewise");
+    let mut open = Vec::new();
+    for arm in (1..arm_count).rev() {
+        let (body, last) = match outcome(arm) {
+            Some(BranchOutcome::Taken) => (true, true),
+            Some(BranchOutcome::NotTaken) => (false, false),
+            Some(BranchOutcome::Propagate(veto)) if !veto.is_missing_data() => (false, true),
+            Some(BranchOutcome::Propagate(_)) | None => (true, false),
+        };
+        open.push(OpenArm { arm, body });
+        if last {
+            return open;
+        }
+    }
+    open.push(OpenArm { arm: 0, body: true });
+    open
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

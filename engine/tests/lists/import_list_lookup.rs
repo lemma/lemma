@@ -4,8 +4,8 @@
 //! again. `uses name: spec list` stays a parse error.
 
 use crate::lists::{
-    assert_contains, data, evaluate, list, lit, load_err, load_ok, map, missing_data, value,
-    veto_reason,
+    assert_contains, data, evaluate, evaluate_err, list, lit, load_err, load_ok, map, missing_data,
+    value, veto_reason,
 };
 
 const TABLE: &str = r#"
@@ -305,8 +305,7 @@ rule amount:
     );
 }
 
-// The owner's `uses entry -> with amount: 1` seals `sheet.entry.amount` only; the
-// omitted cell is the row's own key.
+// The owner's `uses entry -> with amount: 1` holds for the rows of `entry list`.
 #[test]
 fn owner_seal_fills_an_omitted_imported_cell() {
     let engine = load_ok(
@@ -330,17 +329,13 @@ rule amount:
 "#,
     );
     let response = evaluate(&engine, "reader", data(&[("chosen", lit("c"))]));
-    assert_eq!(
-        missing_data(&response, "amount"),
-        vec!["sheet.rows.1.amount".to_string()]
-    );
-    let filled = evaluate(
+    assert_eq!(value(&response, "amount"), "1");
+    let error = evaluate_err(
         &engine,
         "reader",
         data(&[("chosen", lit("c")), ("sheet.rows.1.amount", lit("1"))]),
     );
-    assert!(missing_data(&filled, "amount").is_empty());
-    assert_eq!(value(&filled, "amount"), "1");
+    assert_contains(&error.to_string(), "sealed by `uses -> with`");
 }
 
 #[test]
@@ -400,11 +395,7 @@ rule amount:
 "#,
     );
     let response = evaluate(&engine, "reader", data(&[("chosen", lit("c"))]));
-    assert_eq!(
-        missing_data(&response, "amount"),
-        vec!["sheet.rows.1.amount".to_string()],
-        "neither seal reaches the row"
-    );
+    assert_eq!(value(&response, "amount"), "1");
 }
 
 #[test]
@@ -499,17 +490,13 @@ fn caller_sent_sheet_rows_keep_sheets_assigned_amount() {
             ("sheet.rows", list(vec![map(&[("code", lit("d"))])])),
         ]),
     );
-    assert_eq!(
-        missing_data(&response, "amount"),
-        vec!["sheet.rows.1.amount".to_string()],
-        "the sheet's `uses entry` literal is not a row default"
-    );
+    assert_eq!(value(&response, "amount"), "1");
 }
 
 #[test]
 fn caller_sent_sheet_rows_cannot_supply_sheets_assigned_amount() {
     let engine = load_ok(SHEET_ASSIGNED_AMOUNT);
-    let response = evaluate(
+    let error = evaluate_err(
         &engine,
         "reader",
         data(&[
@@ -520,10 +507,80 @@ fn caller_sent_sheet_rows_cannot_supply_sheets_assigned_amount() {
             ),
         ]),
     );
-    assert!(missing_data(&response, "amount").is_empty());
-    assert_eq!(
-        value(&response, "amount"),
-        "5",
-        "a caller row's `amount` is its own cell, not the sheet's sealed instance field"
+    assert_contains(&error.to_string(), "sealed by `uses -> with`");
+}
+
+#[test]
+fn rows_of_a_used_spec_whose_rows_use_a_spec_the_reader_does_not() {
+    let engine = load_ok(
+        r#"
+spec rates
+data eur_per_usd: number
+data money: measure
+  -> unit eur: 1
+  -> unit usd: eur_per_usd
+
+spec line
+uses rates
+data price: rates.money
+rule net:
+  price * 2
+
+spec order
+uses line
+data lines: line list
+rule total:
+  lines -> sum lines.net
+
+spec archive
+uses order
+rule total:
+  order.total
+"#,
     );
+    let response = evaluate(
+        &engine,
+        "archive",
+        data(&[("order.lines", list(vec![map(&[("price", lit("10 eur"))])]))]),
+    );
+    assert_eq!(value(&response, "total"), "20 eur");
+}
+
+#[test]
+fn rows_of_a_used_spec_whose_rows_use_a_spec_the_reader_does_not_keep_their_rates() {
+    let source = r#"
+spec rates
+data eur_per_usd: number
+data money: measure
+  -> unit eur: 1
+  -> unit usd: eur_per_usd
+
+spec line
+uses rates
+data price: rates.money
+rule net:
+  price * 2
+
+spec order
+uses line
+data lines: line list
+rule total:
+  lines -> sum lines.net
+
+spec archive
+uses order
+rule total:
+  order.total
+"#;
+    let engine = load_ok(source);
+    let rows = || {
+        list(vec![
+            map(&[("price", lit("10 usd")), ("rates.eur_per_usd", lit("2"))]),
+            map(&[("price", lit("10 usd")), ("rates.eur_per_usd", lit("4"))]),
+        ])
+    };
+    let order = evaluate(&engine, "order", data(&[("lines", rows())]));
+    let archive = evaluate(&engine, "archive", data(&[("order.lines", rows())]));
+    assert_eq!(value(&order, "total"), "120 eur");
+    assert_eq!(value(&archive, "total"), value(&order, "total"));
 }

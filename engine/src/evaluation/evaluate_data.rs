@@ -1,14 +1,16 @@
 use crate::computation::{OperationResult, VetoType};
+use crate::evaluation::lookup::Supplied;
 use crate::parsing::ast::{ascii_lowercase_logical_name, canonical_logical_name};
-use crate::planning::execution_plan::{validate_value_against_type, ExecutionPlan};
+use crate::planning::execution_plan::{validate_value_against_type, ExecutionPlan, RequestGlobals};
 use crate::planning::instance_list::{
     default_of, row_end_type, typed_from_bound, InstanceListSource, KeyIndex,
 };
 use crate::planning::semantics::{
-    parse_value_from_string, row_literal, typed_literal_from_parsed,
-    typed_literal_with_binding_unit, BoundValueKind, DataDefinition, DataPath, InstanceKey,
-    KeyField, LemmaType, ListKey, ListValue, LiteralValue, RowBinding, RowEnd, RowOrigin, Source,
-    SpecIdentity, SpecValue, TypeSpecification, TypedLiteral, ValueKind,
+    is_global_slot_name, parse_value_from_string, row_literal, typed_literal_from_bound,
+    typed_literal_from_parsed, typed_literal_with_binding_unit, BoundValueKind, DataDefinition,
+    DataPath, InstanceKey, KeyField, LemmaType, ListKey, ListValue, LiteralValue, RowBinding,
+    RowEnd, RowInstance, RowOrigin, Source, SpecIdentity, SpecValue, TypeSpecification,
+    TypedLiteral, ValueKind,
 };
 use crate::planning::unit_index::UnitIndex;
 use crate::Error;
@@ -401,7 +403,7 @@ pub fn evaluate_data_map_from_entries(
     Ok(EvaluateDataValue::Map(entries.into_iter().collect()))
 }
 
-/// Host list item that is null (JSON `null`, JS `null` / `undefined`, Java `null`, Elixir `nil`).
+/// Host list item that is null (JSON `null`, JS `null` / `undefined`, Elixir `nil`).
 /// A list has no unsupplied row, so this is a request Error, never an omitted item.
 /// `position` is 1-based within its list.
 pub fn evaluate_data_null_list_item(position: usize) -> Error {
@@ -675,71 +677,6 @@ fn item_path_message(frames: &[ShapeFrame<'_>], message: String) -> String {
     format!("list item {}: {message}", positions.join(", item "))
 }
 
-/// Run-data values for fields rows leave unset, by the row as evaluation reads it and
-/// its template slot. Fields a row seals are rejected at resolve.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct RowOverrides {
-    pub(crate) fields: IndexMap<InstanceKey, IndexMap<usize, OperationResult>>,
-    /// Stored lists, by owning row and list path, with a key field set by run data:
-    /// their store index does not hold the run-data keys.
-    pub(crate) keyed_lists: HashSet<(Option<InstanceKey>, DataPath)>,
-}
-
-impl RowOverrides {
-    fn extend(&mut self, other: RowOverrides) {
-        for (key, fields) in other.fields {
-            self.fields.entry(key).or_default().extend(fields);
-        }
-        self.keyed_lists.extend(other.keyed_lists);
-    }
-
-    /// These overrides, read on the rows of a level that is itself the row `owner`.
-    ///
-    /// Keys already under a [`RowOrigin::Numbered`] row stay as-is: nested list
-    /// bindings rebased under an inner Numbered row match how [`ListValue::Values`]
-    /// looks them up (`owner: None` on that Numbered row). Re-owning them under an
-    /// outer Numbered row would miss.
-    fn under(self, owner: &InstanceKey) -> RowOverrides {
-        RowOverrides {
-            fields: self
-                .fields
-                .into_iter()
-                .map(|(key, fields)| {
-                    let key = if instance_key_has_numbered_origin(&key) {
-                        key
-                    } else {
-                        key.under(owner)
-                    };
-                    (key, fields)
-                })
-                .collect(),
-            keyed_lists: self
-                .keyed_lists
-                .into_iter()
-                .map(|(list_owner, path)| {
-                    let list_owner = match list_owner {
-                        Some(key) if instance_key_has_numbered_origin(&key) => key,
-                        Some(key) => key.under(owner),
-                        None => owner.clone(),
-                    };
-                    (Some(list_owner), path)
-                })
-                .collect(),
-        }
-    }
-}
-
-fn instance_key_has_numbered_origin(key: &InstanceKey) -> bool {
-    let mut current = Some(key);
-    while let Some(instance) = current {
-        if matches!(instance.row.origin, RowOrigin::Numbered { .. }) {
-            return true;
-        }
-        current = instance.owner();
-    }
-    false
-}
-
 /// User-provided data values resolved against a plan's type declarations.
 ///
 /// Lightweight and cheap to construct — no plan cloning required. The
@@ -750,9 +687,9 @@ pub struct EvaluateData {
     /// Caller bindings by plan data slot, in caller order: successful literals or Veto
     /// (bad override) per Data.
     pub bindings: IndexMap<usize, OperationResult>,
-    /// Caller-supplied fields of rows the plan holds: `uses` rows (`i.x`, `i.j.x`) and
-    /// spec-written list rows (`staff.1.salary`, `i.staff.2.x`).
-    pub(crate) row_overrides: RowOverrides,
+    /// Values supplied for fields of instances: `uses` instances (`i.x`, `i.j.x`) and
+    /// rows (`staff.1.salary`, `i.staff.2.x`).
+    pub(crate) supplied: Supplied,
     /// Input keys that did not match any plan Data (including Import aliases).
     pub ignored_unknown: Vec<String>,
 }
@@ -777,11 +714,9 @@ impl EvaluateData {
         limits: &ResourceLimits,
         level: ListLevel,
     ) -> Result<Self, Error> {
-        if level == ListLevel::Top {
-            reject_whole_list_with_row_keys(plan, &raw_values)?;
-        }
+        reject_whole_list_with_row_keys(plan, &raw_values)?;
         match run_resolve(ResolveFrame::Level(LevelFrame::new(
-            plan, None, raw_values, limits, level,
+            plan, plan, None, raw_values, limits, level,
         )))? {
             ResolveOutput::Level(evaluate_data) => Ok(evaluate_data),
             ResolveOutput::Binding(..) => {
@@ -793,12 +728,12 @@ impl EvaluateData {
 
 enum ResolveOutput {
     Level(EvaluateData),
-    /// A list value, with the run-data fields its rows' nested rows take.
-    Binding(OperationResult, RowOverrides),
+    /// A list value, with the values supplied for fields of instances inside its rows.
+    Binding(OperationResult, Supplied),
 }
 
 enum ResolveStep<'a> {
-    Call(ResolveFrame<'a>),
+    Call(Box<ResolveFrame<'a>>),
     Return(ResolveOutput),
 }
 
@@ -822,7 +757,7 @@ fn run_resolve(root: ResolveFrame<'_>) -> Result<ResolveOutput, Error> {
     loop {
         let frame = frames.last_mut().expect("BUG: resolve frame stack empty");
         match frame.resume(input.take())? {
-            ResolveStep::Call(child) => frames.push(child),
+            ResolveStep::Call(child) => frames.push(*child),
             ResolveStep::Return(output) => {
                 frames.pop();
                 if frames.is_empty() {
@@ -834,31 +769,70 @@ fn run_resolve(root: ResolveFrame<'_>) -> Result<ResolveOutput, Error> {
     }
 }
 
+/// Cells of value lists: holding row, data slot and 1-based row number.
+type PatchedCells = HashSet<(Option<InstanceKey>, usize, usize)>;
+
+/// The request error for a key that supplies a field something writes (rule 3).
+fn sealed(name: &str) -> Error {
+    Error::request(
+        format!("data '{name}' is sealed by `uses -> with` and cannot be supplied at evaluate"),
+        Some("remove this key, or change the `uses` binding if the value should be caller-owned data"),
+    )
+    .with_related_data(name.to_string())
+}
+
 /// One level of run data: its entries in caller order. A list entry suspends the level
 /// until its rows are resolved.
 struct LevelFrame<'a> {
     plan: &'a ExecutionPlan,
+    /// The plan of the request: what its plans write is read from it.
+    root: &'a ExecutionPlan,
     /// Evaluation-data key of the run-data row this level writes (`items.1`); `None`
     /// for the request's plan.
     row_key: Option<Arc<str>>,
+    /// What the list of the run-data row this level writes writes on every row of it
+    /// (rule 2): those fields cannot be supplied.
+    row_writes: Option<Arc<RowInstance>>,
+    /// The instance of the `uses` that list names, where what is written on it is read.
+    row_uses: Option<InstanceKey>,
     limits: &'a ResourceLimits,
     level: ListLevel,
     entries: indexmap::map::IntoIter<String, EvaluateDataValue>,
     seen_canonical: HashSet<String>,
+    /// The instances the global slots of this level's plan read: built for the first key
+    /// that names a field of a `uses` instance, then reused for the level.
+    globals: Option<Box<RequestGlobals>>,
     evaluate_data: EvaluateData,
+    /// Cells of value lists dotted keys of this level supplied: built for the first.
+    patched_cells: Option<Box<PatchedCells>>,
     awaiting: Option<AwaitBinding>,
+    /// List fields of instances one key supplies, still to resolve, last first: one per
+    /// body of a `uses … -> effective` slot that has the field.
+    queued_lists: Vec<QueuedList<'a>>,
 }
 
-/// Where a suspended level frame puts the binding a nested list frame returns:
-/// a plan data slot, or one field of a row the plan holds.
+/// A list field of an instance a key supplies, resolved against the instance's spec.
+struct QueuedList<'a> {
+    instance: InstanceKey,
+    slot: usize,
+    template: &'a ExecutionPlan,
+    field: &'a DataPath,
+    list_key: String,
+    name: String,
+    raw_value: EvaluateDataValue,
+}
+
+/// Where a suspended level frame puts the list a nested list frame returns: a data slot
+/// of the plan, or a field of an instance.
 enum AwaitBinding {
     Data { slot: usize },
-    RowField { key: InstanceKey, slot: usize },
+    Field { instance: InstanceKey, slot: usize },
 }
 
 impl<'a> LevelFrame<'a> {
     fn new(
         plan: &'a ExecutionPlan,
+        root: &'a ExecutionPlan,
         row_key: Option<Arc<str>>,
         raw_values: IndexMap<String, EvaluateDataValue>,
         limits: &'a ResourceLimits,
@@ -867,52 +841,78 @@ impl<'a> LevelFrame<'a> {
         let capacity = raw_values.len();
         Self {
             plan,
+            root,
             row_key,
+            row_writes: None,
+            row_uses: None,
             limits,
             level,
             entries: raw_values.into_iter(),
             seen_canonical: HashSet::with_capacity(capacity),
+            globals: None,
             evaluate_data: EvaluateData {
                 bindings: IndexMap::with_capacity(capacity),
                 ..EvaluateData::default()
             },
+            patched_cells: None,
             awaiting: None,
+            queued_lists: Vec::new(),
         }
     }
 
     fn resume(&mut self, input: Option<ResolveOutput>) -> Result<ResolveStep<'a>, Error> {
         match (self.awaiting.take(), input) {
             (None, None) => {}
-            (
-                Some(AwaitBinding::Data { slot }),
-                Some(ResolveOutput::Binding(binding, overrides)),
-            ) => {
+            (Some(AwaitBinding::Data { slot }), Some(ResolveOutput::Binding(binding, rows))) => {
                 self.evaluate_data.bindings.insert(slot, binding);
-                self.evaluate_data.row_overrides.extend(overrides);
+                self.evaluate_data.supplied.extend(rows);
             }
             (
-                Some(AwaitBinding::RowField { key, slot }),
-                Some(ResolveOutput::Binding(binding, overrides)),
+                Some(AwaitBinding::Field { instance, slot }),
+                Some(ResolveOutput::Binding(binding, rows)),
             ) => {
-                self.evaluate_data
-                    .row_overrides
-                    .fields
-                    .entry(key)
-                    .or_default()
-                    .insert(slot, binding);
-                self.evaluate_data.row_overrides.extend(overrides);
+                // The rows are the instance's: what is supplied inside them is too.
+                self.evaluate_data.supplied.extend(rows.under(&instance));
+                self.evaluate_data.supplied.insert(instance, slot, binding);
             }
             _ => panic!("BUG: level frame resumed with an unexpected output"),
         }
         self.advance()
     }
 
+    /// The list frame of the next queued list field, if any.
+    fn next_queued_list(&mut self) -> Option<ResolveStep<'a>> {
+        let queued = self.queued_lists.pop()?;
+        self.awaiting = Some(AwaitBinding::Field {
+            instance: queued.instance.clone(),
+            slot: queued.slot,
+        });
+        Some(ResolveStep::Call(Box::new(ResolveFrame::List(ListFrame {
+            plan: queued.template,
+            root: self.root,
+            path: queued.field,
+            list_key: queued.list_key,
+            under: self.row_key.clone(),
+            name: queued.name,
+            holder: Some(queued.instance.clone()),
+            supplied: Supplied::default(),
+            limits: self.limits,
+            level: self.level,
+            raw_value: Some(queued.raw_value),
+            rows: None,
+        }))))
+    }
+
     fn advance(&mut self) -> Result<ResolveStep<'a>, Error> {
+        if let Some(step) = self.next_queued_list() {
+            return Ok(step);
+        }
         let plan = self.plan;
         let limits = self.limits;
         let level = self.level;
         let evaluate_data = &mut self.evaluate_data;
         let seen_canonical = &mut self.seen_canonical;
+        let globals = &mut self.globals;
 
         for (name, raw_value) in self.entries.by_ref() {
             let canonical = canonical_logical_name(&name);
@@ -929,15 +929,22 @@ impl<'a> LevelFrame<'a> {
             let Some((slot, data_path, data_definition)) =
                 resolve_evaluate_data_target(plan, &canonical)
             else {
-                let row_field = match resolve_row_field_key(plan, &canonical) {
-                    RowKeyLookup::Field(row_field) => row_field,
-                    RowKeyLookup::Unknown => {
-                        evaluate_data.ignored_unknown.push(name);
-                        continue;
+                let mut fields = Vec::new();
+                let mut cells = Vec::new();
+                let globals: &RequestGlobals =
+                    globals.get_or_insert_with(|| Box::new(plan.request_globals()));
+                for lookup in resolve_row_field_keys(plan, globals, &canonical, Vec::new()) {
+                    match lookup {
+                        RowKeyLookup::Field(row_field) => fields.push(row_field),
+                        RowKeyLookup::Cell(cell) => cells.push(cell),
+                        RowKeyLookup::Unknown => {}
+                        RowKeyLookup::Invalid(error) => return Err(error.with_related_data(name)),
                     }
-                    RowKeyLookup::Invalid(error) => return Err(error.with_related_data(name)),
-                };
-                if matches!(row_field.definition, DataDefinition::Import { .. }) {
+                }
+                if fields
+                    .iter()
+                    .any(|field| matches!(field.definition, DataDefinition::Import { .. }))
+                {
                     if matches!(
                         raw_value,
                         EvaluateDataValue::Map(_) | EvaluateDataValue::List(_)
@@ -950,71 +957,117 @@ impl<'a> LevelFrame<'a> {
                         )
                         .with_related_data(name));
                     }
+                    fields
+                        .retain(|field| !matches!(field.definition, DataDefinition::Import { .. }));
+                }
+                if fields.is_empty() && cells.is_empty() {
                     evaluate_data.ignored_unknown.push(name);
                     continue;
                 }
-                if row_field.sealed {
-                    return Err(Error::request(
-                        format!(
-                            "data '{name}' is sealed by `uses -> with` and cannot be supplied at evaluate"
-                        ),
-                        Some("remove this key, or change the `uses` binding if the value should be caller-owned data"),
-                    )
-                    .with_related_data(name));
-                }
-                if let Some(list) = row_field.keyed_list {
-                    evaluate_data.row_overrides.keyed_lists.insert(list);
-                }
-                if matches!(row_field.definition, DataDefinition::InstanceList { .. }) {
-                    self.awaiting = Some(AwaitBinding::RowField {
-                        key: row_field.key,
-                        slot: row_field.slot,
+                // One field, or one per body of a `uses … -> effective` slot that has it.
+                let mut lists = Vec::new();
+                for field in fields {
+                    // At a run-data row, what is written on the `uses` its list names
+                    // at the same path is written on the row (rule 2).
+                    let by_list = self.row_uses.as_ref().is_some_and(|uses| {
+                        crate::evaluation::lookup::list_writes_field(
+                            uses,
+                            Some(&field.key),
+                            field.template,
+                            field.slot,
+                            &self.root.writes_by_spec,
+                            &self.root.identity,
+                        )
                     });
-                    return Ok(ResolveStep::Call(ResolveFrame::List(ListFrame {
-                        plan: row_field.template,
-                        path: row_field.field,
-                        list_key: canonical.into_owned(),
-                        under: self.row_key.clone(),
-                        name,
-                        overrides: RowOverrides::default(),
+                    if field.written || by_list {
+                        return Err(sealed(&name));
+                    }
+                    if let Some(list) = field.keyed_list.clone() {
+                        evaluate_data.supplied.key_supplied(list.0, list.1);
+                    }
+                    if matches!(field.definition, DataDefinition::InstanceList { .. }) {
+                        // A list a plan writes a row of through a path cannot be replaced.
+                        // So can a list a plan fills with copies (`-> with items: a, b`).
+                        if crate::evaluation::lookup::writes_rows_above(
+                            Some(&field.key),
+                            field.field,
+                            &plan.writes_by_spec,
+                            &plan.identity,
+                        ) || crate::evaluation::lookup::list_above(
+                            Some(&field.key),
+                            field.field,
+                            &plan.writes_by_spec,
+                            &plan.identity,
+                        )
+                        .is_some()
+                        {
+                            return Err(sealed(&name));
+                        }
+                        lists.push(field);
+                        continue;
+                    }
+                    let type_arc = Arc::clone(
+                        field
+                            .definition
+                            .resolved_type_arc()
+                            .expect("BUG: a field of an instance is typed data"),
+                    );
+                    let binding = resolve_scalar_binding(
+                        field.template,
+                        &name,
+                        &canonical,
+                        &raw_value,
+                        &type_arc,
+                        field.definition.source(),
                         limits,
-                        level,
-                        raw_value: Some(raw_value),
-                        rows: None,
-                    })));
+                    )?;
+                    evaluate_data
+                        .supplied
+                        .insert(field.key, field.slot, binding);
                 }
-                let type_arc = Arc::clone(
-                    row_field
-                        .definition
-                        .resolved_type_arc()
-                        .expect("BUG: scalar row field is typed template data"),
-                );
-                let binding = resolve_scalar_binding(
-                    plan,
-                    &name,
-                    &canonical,
-                    &raw_value,
-                    &type_arc,
-                    row_field.definition.source(),
-                    limits,
-                )?;
-                evaluate_data
-                    .row_overrides
-                    .fields
-                    .entry(row_field.key)
-                    .or_default()
-                    .insert(row_field.slot, binding);
+                for field in lists {
+                    self.queued_lists.push(QueuedList {
+                        instance: field.key,
+                        slot: field.slot,
+                        template: field.template,
+                        field: field.field,
+                        list_key: canonical.to_string(),
+                        name: name.clone(),
+                        raw_value: raw_value.clone(),
+                    });
+                }
+                // One cell, or one per body of a `uses … -> effective` slot that has the
+                // list.
+                for cell in cells {
+                    bind_value_cell(
+                        evaluate_data,
+                        self.patched_cells.get_or_insert_with(Box::default),
+                        &name,
+                        &canonical,
+                        &raw_value,
+                        cell,
+                        limits,
+                    )?;
+                }
+                if !self.queued_lists.is_empty() {
+                    break;
+                }
                 continue;
             };
 
-            if data_definition.is_bound() {
-                return Err(Error::request(
-                    format!(
-                        "data '{name}' is sealed by `uses -> with` and cannot be supplied at evaluate"
-                    ),
-                    Some("remove this key, or change the `uses` binding if the value should be caller-owned data"),
-                )
-                .with_related_data(name));
+            let written_by_list = !matches!(data_definition, DataDefinition::Import { .. })
+                && self.row_uses.as_ref().is_some_and(|uses| {
+                    crate::evaluation::lookup::list_writes_field(
+                        uses,
+                        None,
+                        plan,
+                        slot,
+                        &self.root.writes_by_spec,
+                        &self.root.identity,
+                    )
+                });
+            if data_definition.is_bound() || written_by_list {
+                return Err(sealed(&name));
             }
 
             let data_source = data_definition.source();
@@ -1040,18 +1093,20 @@ impl<'a> LevelFrame<'a> {
                 }
                 DataDefinition::InstanceList { .. } => {
                     self.awaiting = Some(AwaitBinding::Data { slot });
-                    return Ok(ResolveStep::Call(ResolveFrame::List(ListFrame {
+                    return Ok(ResolveStep::Call(Box::new(ResolveFrame::List(ListFrame {
                         plan,
+                        root: self.root,
                         path: data_path,
                         list_key: data_path.input_key(),
                         under: self.row_key.clone(),
                         name,
-                        overrides: RowOverrides::default(),
+                        holder: None,
+                        supplied: Supplied::default(),
                         limits,
                         level,
                         raw_value: Some(raw_value),
                         rows: None,
-                    })));
+                    }))));
                 }
             };
 
@@ -1067,10 +1122,90 @@ impl<'a> LevelFrame<'a> {
             evaluate_data.bindings.insert(slot, binding);
         }
 
+        if let Some(step) = self.next_queued_list() {
+            return Ok(step);
+        }
         Ok(ResolveStep::Return(ResolveOutput::Level(std::mem::take(
-            evaluate_data,
+            &mut self.evaluate_data,
         ))))
     }
+}
+
+/// Bind run-data value `raw_value` for the dotted key `name` to one cell of a value
+/// list: the list the request holds so far, or the rows the spec writes, with that row
+/// replaced. A bad value vetoes the list.
+fn bind_value_cell(
+    evaluate_data: &mut EvaluateData,
+    patched: &mut PatchedCells,
+    name: &str,
+    canonical: &str,
+    raw_value: &EvaluateDataValue,
+    cell: ValueCell<'_>,
+    limits: &ResourceLimits,
+) -> Result<(), Error> {
+    if !patched.insert((cell.holder.clone(), cell.slot, cell.number)) {
+        return Err(Error::request(
+            format!("data '{name}' supplies a row another key supplies"),
+            Some(format!("supply row {} of the list once", cell.number)),
+        )
+        .with_related_data(name.to_string()));
+    }
+    let list_type = cell
+        .definition
+        .resolved_type_arc()
+        .expect("BUG: a value list is typed data");
+    let element = list_type.list_element_lemma_type();
+    let replacement = resolve_scalar_binding(
+        cell.template,
+        name,
+        canonical,
+        raw_value,
+        element,
+        cell.definition.source(),
+        limits,
+    )?;
+    let supplied = match &cell.holder {
+        None => evaluate_data.bindings.get(&cell.slot),
+        Some(instance) => evaluate_data.supplied.get(instance, cell.slot),
+    };
+    let binding = match (supplied, &replacement) {
+        (Some(veto @ OperationResult::Veto(_)), _) => veto.clone(),
+        (_, OperationResult::Veto(_)) => replacement,
+        (supplied, OperationResult::Value(bound)) => {
+            let mut rows = match supplied.and_then(OperationResult::value) {
+                Some(list) => value_list_rows(&list.value),
+                None => cell.written_rows(),
+            };
+            rows[cell.number - 1] = typed_literal_from_bound(bound, element);
+            let list = LiteralValue::new(ValueKind::List(rows.into()));
+            match validate_value_against_type(
+                list_type,
+                &list,
+                cell.template.expression_unit_index(),
+                None,
+            ) {
+                Ok(()) => OperationResult::from_literal(list),
+                Err(message) => OperationResult::Veto(VetoType::computation(
+                    list_type.data_veto_message(canonical, &message),
+                )),
+            }
+        }
+    };
+    match cell.holder {
+        None => {
+            evaluate_data.bindings.insert(cell.slot, binding);
+        }
+        Some(instance) => evaluate_data.supplied.insert(instance, cell.slot, binding),
+    }
+    Ok(())
+}
+
+/// The rows of value list `value`.
+fn value_list_rows(value: &ValueKind) -> Vec<TypedLiteral> {
+    let ValueKind::List(rows) = value else {
+        panic!("BUG: value list data holds {value:?}");
+    };
+    rows.values().to_vec()
 }
 
 /// One caller value against its slot type: parse, size-check and validate it. The
@@ -1199,17 +1334,59 @@ struct RowFieldKey<'a> {
     slot: usize,
     field: &'a DataPath,
     definition: &'a DataDefinition,
-    /// The row binds the field itself.
-    sealed: bool,
-    /// The stored list whose index the field overrides: set when the row is a stored
-    /// row and the field is one of its list's key fields.
+    /// The instance writes the field: it cannot be supplied (rule 3).
+    written: bool,
+    /// The stored list whose index the field changes: set when the instance is a row of
+    /// that list and the field is one of its key fields.
     keyed_list: Option<ListAddress>,
     /// Every list the key steps through a row of, with its dotted key.
     lists: Vec<(ListAddress, String)>,
 }
 
+/// A dotted key naming one row of a value list (`fares.2`, `staff.1.tags.2`).
+struct ValueCell<'a> {
+    /// The row holding the list; `None` for a list of the level's plan.
+    holder: Option<InstanceKey>,
+    template: &'a ExecutionPlan,
+    slot: usize,
+    definition: &'a DataDefinition,
+    /// Row of the list, 1-based.
+    number: usize,
+    /// The list, and every list the key steps through a row of, with its dotted key.
+    lists: Vec<(ListAddress, String)>,
+}
+
+impl ValueCell<'_> {
+    /// The rows the spec writes in the list.
+    fn written_rows(&self) -> Vec<TypedLiteral> {
+        written_value_rows(self.definition)
+    }
+}
+
+/// The rows a spec writes in value list `definition`; none for a list without rows.
+fn written_value_rows(definition: &DataDefinition) -> Vec<TypedLiteral> {
+    match definition.bound_value() {
+        Some(bound) => value_list_rows(&bound.value),
+        None => definition
+            .value()
+            .map(|literal| value_list_rows(&literal.value))
+            .unwrap_or_default(),
+    }
+}
+
+/// Whether `definition` is a list of values: a list whose rows are no instances.
+fn is_value_list(definition: &DataDefinition) -> bool {
+    match definition {
+        DataDefinition::Value { resolved_type, .. }
+        | DataDefinition::TypeDeclaration { resolved_type, .. }
+        | DataDefinition::Reference { resolved_type, .. } => resolved_type.is_list(),
+        DataDefinition::InstanceList { .. } | DataDefinition::Import { .. } => false,
+    }
+}
+
 enum RowKeyLookup<'a> {
     Field(RowFieldKey<'a>),
+    Cell(ValueCell<'a>),
     /// No row field of the plan: an ignorable key.
     Unknown,
     /// A key under a list that names no row or field of it: the caller addressed a row
@@ -1217,30 +1394,166 @@ enum RowKeyLookup<'a> {
     Invalid(Error),
 }
 
-/// `i.j.x`, `staff.2.salary`, `i.staff.1.x` → the field of the row the key names,
-/// stepping through `uses` slots and the rows of stored lists from the plan.
-fn resolve_row_field_key<'a>(plan: &'a ExecutionPlan, key: &str) -> RowKeyLookup<'a> {
-    let parts: Vec<&str> = key.split('.').collect();
+/// Bodies chosen for `uses … -> effective` slots while resolving one key: the slot's
+/// holder (`None` for the plan), the slot, and the body read there.
+pub(crate) type BodyChoice = Vec<(Option<InstanceKey>, DataPath, Arc<RowInstance>)>;
+
+/// A `-> effective` slot a key walk reached without a chosen body: its holder, the
+/// slot, and the bodies it can read.
+struct BodyFork {
+    holder: Option<InstanceKey>,
+    slot: DataPath,
+    bodies: Vec<Arc<RowInstance>>,
+}
+
+/// Every field the dotted key `key` names: one per body a `uses … -> effective` slot on
+/// its path can select (a body without the field contributes `Unknown`).
+/// Whether the `uses` a list names, `uses`, writes the dotted row field `key` (`b.d`) of
+/// rows of `template` on every row: the key resolved as evaluation data for a row
+/// resolves it.
+pub(crate) fn list_writes_row_key(
+    template: &ExecutionPlan,
+    uses: &InstanceKey,
+    key: &str,
+    writes: &crate::planning::fill::WritesIndex,
+    root: &SpecIdentity,
+) -> bool {
+    let globals = template.request_globals();
+    resolve_row_field_keys(template, &globals, key, Vec::new())
+        .into_iter()
+        .any(|lookup| match lookup {
+            RowKeyLookup::Field(field) => crate::evaluation::lookup::list_writes_field(
+                uses,
+                Some(&field.key),
+                field.template,
+                field.slot,
+                writes,
+                root,
+            ),
+            RowKeyLookup::Cell(_) | RowKeyLookup::Unknown | RowKeyLookup::Invalid(_) => false,
+        })
+}
+
+fn resolve_row_field_keys<'a>(
+    plan: &'a ExecutionPlan,
+    globals: &RequestGlobals,
+    key: &str,
+    chosen: BodyChoice,
+) -> Vec<RowKeyLookup<'a>> {
+    let mut lookups = Vec::new();
+    let mut pending = vec![chosen];
+    while let Some(chosen) = pending.pop() {
+        match resolve_row_field_key_body(plan, globals, key, &chosen) {
+            Ok(lookup) => lookups.push(lookup),
+            Err(BodyFork {
+                holder,
+                slot,
+                bodies,
+            }) => {
+                for body in bodies.into_iter().rev() {
+                    let mut next = chosen.clone();
+                    next.push((holder.clone(), slot.clone(), body));
+                    pending.push(next);
+                }
+            }
+        }
+    }
+    lookups
+}
+
+/// `i.j.x`, `staff.2.salary`, `i.staff.1.x` → the field of the row the key names under
+/// `chosen`, stepping through `uses` slots and the rows of stored lists; `Err` at a
+/// `-> effective` slot `chosen` leaves open.
+fn resolve_row_field_key_body<'a>(
+    plan: &'a ExecutionPlan,
+    globals: &RequestGlobals,
+    key: &str,
+    chosen: &BodyChoice,
+) -> Result<RowKeyLookup<'a>, BodyFork> {
+    let mut parts: Vec<std::borrow::Cow<'_, str>> =
+        key.split('.').map(std::borrow::Cow::Borrowed).collect();
+    // `global.x.f` / `<repo> global.x.f`: the first two parts name the slot of global `x`.
+    if parts.len() > 1 && (parts[0] == "global" || parts[0].ends_with(" global")) {
+        let slot = format!("{}.{}", parts[0], parts[1]);
+        parts.splice(0..2, [std::borrow::Cow::Owned(slot)]);
+    }
+    let parts: Vec<&str> = parts.iter().map(AsRef::as_ref).collect();
     let mut template = plan;
     let mut holder: Option<InstanceKey> = None;
-    let mut keyed: Option<(ListAddress, &'a ListKey)> = None;
     let mut lists: Vec<(ListAddress, String)> = Vec::new();
+    // The stored list whose row `holder` is, with its key.
+    let mut keyed: Option<(ListAddress, &'a ListKey)> = None;
     let mut index = 0;
     loop {
         let Some(path) = template.input_key_index.get(parts[index]) else {
-            return unknown_under_list(key, &lists);
+            return Ok(unknown_under_list(key, &lists));
         };
         let (slot, _, definition) = template
             .data
             .get_full(path)
             .expect("BUG: indexed input key has a data definition");
         let row = holder.as_ref().map(|key| key.row.as_ref());
+        if index + 1 < parts.len() && is_value_list(definition) {
+            let list_key = parts[..=index].join(".");
+            let keyed_as = || {
+                no_list_data(
+                    key,
+                    &list_key,
+                    format!("rows of '{list_key}' are keyed '{list_key}.<row>'"),
+                )
+            };
+            let number = match parts[index + 1..] {
+                [number] => number.parse::<usize>().ok(),
+                _ => None,
+            };
+            let Some(number) = number else {
+                return Ok(RowKeyLookup::Invalid(keyed_as()));
+            };
+            let written = holder.as_ref().is_some_and(|key| {
+                crate::evaluation::lookup::field(
+                    key,
+                    template,
+                    slot,
+                    &plan.writes_by_spec,
+                    &plan.identity,
+                    &Supplied::default(),
+                )
+                .is_some()
+            });
+            if definition.is_bound() || written {
+                return Ok(RowKeyLookup::Invalid(Error::request(
+                    format!(
+                        "data '{key}' is sealed by `uses -> with` and cannot be supplied at evaluate"
+                    ),
+                    Some("remove this key, or change the `uses` binding if the value should be caller-owned data"),
+                )));
+            }
+            let rows = written_value_rows(definition).len();
+            if number == 0 || number > rows {
+                return Ok(RowKeyLookup::Invalid(no_list_data(
+                    key,
+                    &list_key,
+                    format!(
+                        "'{list_key}' has {rows} spec-written row(s); rows are numbered from 1"
+                    ),
+                )));
+            }
+            lists.push(((holder.clone(), path.clone()), list_key));
+            return Ok(RowKeyLookup::Cell(ValueCell {
+                holder,
+                template,
+                slot,
+                definition,
+                number,
+                lists,
+            }));
+        }
         if index + 1 == parts.len() {
             if matches!(definition, DataDefinition::Import { .. }) && !lists.is_empty() {
-                return unknown_under_list(key, &lists);
+                return Ok(unknown_under_list(key, &lists));
             }
             let Some(key) = holder else {
-                return RowKeyLookup::Unknown;
+                return Ok(RowKeyLookup::Unknown);
             };
             let keyed_list = keyed.and_then(|(list, list_key)| match list_key {
                 ListKey::Fields(fields) => fields
@@ -1249,8 +1562,17 @@ fn resolve_row_field_key<'a>(plan: &'a ExecutionPlan, key: &str) -> RowKeyLookup
                     .then_some(list),
                 ListKey::Numbered => None,
             });
-            return RowKeyLookup::Field(RowFieldKey {
-                sealed: key.row.bindings[slot].is_some(),
+            let written = crate::evaluation::lookup::field(
+                &key,
+                template,
+                slot,
+                &plan.writes_by_spec,
+                &plan.identity,
+                &Supplied::default(),
+            )
+            .is_some();
+            return Ok(RowKeyLookup::Field(RowFieldKey {
+                written,
                 key,
                 template,
                 slot,
@@ -1258,13 +1580,45 @@ fn resolve_row_field_key<'a>(plan: &'a ExecutionPlan, key: &str) -> RowKeyLookup
                 definition,
                 keyed_list,
                 lists,
-            });
+            }));
         }
         match definition {
-            DataDefinition::Import { .. } => {
-                let import = Arc::clone(template.import_row(row, path, None));
-                template = template.row_template(&import.identity);
-                holder = Some(InstanceKey::new(import, holder));
+            DataDefinition::Import { global, .. } => {
+                if let Some(global) = global {
+                    if holder.is_some() || !is_global_slot_name(&path.data) {
+                        let rest = parts[index + 1..].join(".");
+                        let canonical = global.alias_in(plan.identity.repository.as_deref());
+                        return Ok(RowKeyLookup::Invalid(Error::request(
+                            format!(
+                                "data '{key}' is data of the global instance '{canonical}' (`uses global`)"
+                            ),
+                            Some(format!("supply it as '{canonical}.{rest}'")),
+                        )));
+                    }
+                }
+                let import = match definition {
+                    // A `-> effective` slot: each body.
+                    DataDefinition::Import {
+                        pin: Some(_),
+                        candidates,
+                        ..
+                    } => {
+                        let chosen_body = chosen.iter().find_map(|(at, slot, body)| {
+                            (*at == holder && slot == path).then_some(body)
+                        });
+                        let Some(body) = chosen_body else {
+                            return Err(BodyFork {
+                                holder,
+                                slot: path.clone(),
+                                bodies: candidates.values().cloned().collect(),
+                            });
+                        };
+                        InstanceKey::new(Arc::clone(body), holder.clone())
+                    }
+                    _ => template.import_key(holder.as_ref(), path, None, globals),
+                };
+                template = template.row_template(&import.row.identity);
+                holder = Some(import);
                 keyed = None;
                 index += 1;
             }
@@ -1274,54 +1628,54 @@ fn resolve_row_field_key<'a>(plan: &'a ExecutionPlan, key: &str) -> RowKeyLookup
                     .instance_lists
                     .get(path)
                     .unwrap_or_else(|| panic!("BUG: instance list '{list_key}' has no source"));
+                let filled = crate::evaluation::lookup::list_above(
+                    holder.as_ref(),
+                    path,
+                    &plan.writes_by_spec,
+                    &plan.identity,
+                );
                 let (rows, owner) = match row.and_then(|row| row.bindings[slot].as_ref()) {
+                    // Rows a plan above fills the list with (`-> with items: a, b`).
+                    None if filled.is_some() => (
+                        filled.expect("BUG: checked above").rows.as_slice(),
+                        holder.clone(),
+                    ),
                     None => (source.store.rows.as_slice(), holder.clone()),
-                    Some(RowBinding::Rows { rows, hops, .. }) => {
-                        let holder = holder.as_ref().expect("BUG: a bound list is a row field");
-                        (rows.as_slice(), holder.scope(*hops).cloned())
-                    }
-                    Some(
-                        RowBinding::Bound(_)
-                        | RowBinding::Deferred { .. }
-                        | RowBinding::Instance(_),
-                    ) => {
-                        return RowKeyLookup::Invalid(Error::request(
+                    Some(RowBinding::Bound(_) | RowBinding::Deferred { .. }) => {
+                        return Ok(RowKeyLookup::Invalid(Error::request(
                             format!(
                                 "data '{key}' is sealed by `uses -> with` and cannot be supplied at evaluate"
                             ),
                             Some(format!(
                                 "'{list_key}' is bound by `uses -> with`; its rows take no run data"
                             )),
-                        ));
+                        )));
                     }
                 };
                 let rest = &parts[index + 1..];
                 let number = match rest.first().map(|row| row.parse::<usize>()) {
                     Some(Ok(number)) if rest.len() > 1 => number,
                     _ => {
-                        return RowKeyLookup::Invalid(no_list_data(
+                        return Ok(RowKeyLookup::Invalid(no_list_data(
                             key,
                             &list_key,
                             format!("fields of a row of '{list_key}' are keyed '{list_key}.<row>.<field>'"),
-                        ));
+                        )));
                     }
                 };
                 if number == 0 || number > rows.len() {
-                    return RowKeyLookup::Invalid(no_list_data(
+                    return Ok(RowKeyLookup::Invalid(no_list_data(
                         key,
                         &list_key,
                         format!(
                             "'{list_key}' has {} spec-written row(s); rows are numbered from 1",
                             rows.len()
                         ),
-                    ));
+                    )));
                 }
                 let list = (owner.clone(), path.clone());
                 lists.push((list.clone(), list_key));
-                keyed = match row.and_then(|row| row.bindings[slot].as_ref()) {
-                    None => Some((list, &source.key)),
-                    Some(_) => None,
-                };
+                keyed = Some((list, &source.key));
                 let listed = Arc::clone(&rows[number - 1]);
                 template = template.row_template(&listed.identity);
                 holder = Some(InstanceKey::new(listed, owner));
@@ -1330,33 +1684,42 @@ fn resolve_row_field_key<'a>(plan: &'a ExecutionPlan, key: &str) -> RowKeyLookup
             DataDefinition::Value { .. }
             | DataDefinition::TypeDeclaration { .. }
             | DataDefinition::Reference { .. } => {
-                return unknown_under_list(key, &lists);
+                return Ok(unknown_under_list(key, &lists));
             }
         }
     }
 }
 
-/// Template, definition, instance and field path of a `uses` instance field a dotted
-/// run-data key names (`i.x`, `i.j.x`); `None` for any other key.
-pub(crate) fn row_field_definition<'a>(
+/// Template, definition, instance and field path of every `uses` instance field a dotted
+/// run-data key names (`i.x`, `i.j.x`, `global.x.f`); empty for any other key.
+///
+/// `selected` holds the bodies evaluation selected for `uses … -> effective` slots, by
+/// holding instance (`None` for the plan) and slot. A slot on the key's path without a
+/// selection (a nested slot evaluation has not read, or a global with several bodies)
+/// yields the field of every body it can select.
+pub(crate) fn row_field_definitions<'a>(
     plan: &'a ExecutionPlan,
+    globals: &RequestGlobals,
     key: &str,
-) -> Option<(
+    selected: BodyChoice,
+) -> Vec<(
     &'a ExecutionPlan,
     &'a DataDefinition,
     InstanceKey,
     &'a DataPath,
 )> {
-    match resolve_row_field_key(plan, key) {
-        RowKeyLookup::Field(row_field) if row_field.lists.is_empty() => Some((
-            row_field.template,
-            row_field.definition,
-            row_field.key,
-            row_field.field,
-        )),
-        RowKeyLookup::Field(_) => None,
-        RowKeyLookup::Unknown | RowKeyLookup::Invalid(_) => None,
-    }
+    resolve_row_field_keys(plan, globals, key, selected)
+        .into_iter()
+        .filter_map(|lookup| match lookup {
+            RowKeyLookup::Field(row_field) if row_field.lists.is_empty() => Some((
+                row_field.template,
+                row_field.definition,
+                row_field.key,
+                row_field.field,
+            )),
+            _ => None,
+        })
+        .collect()
 }
 
 /// A key that names nothing past its last list row (`items.1.bonus`): a request error
@@ -1384,27 +1747,41 @@ fn no_list_data(key: &str, list_key: &str, hint: String) -> Error {
     )
 }
 
-/// A request that replaces a list as a whole and also supplies a field of one of its
-/// spec-written rows is contradictory: the whole list has no such row.
+/// A request that replaces a list as a whole and also supplies a row of it, or a field
+/// of one of its spec-written rows, is contradictory: the whole list has no such row.
+/// `raw_values` are the entries of one level: the request, or a run-data row.
 fn reject_whole_list_with_row_keys(
     plan: &ExecutionPlan,
     raw_values: &IndexMap<String, EvaluateDataValue>,
 ) -> Result<(), Error> {
+    if !raw_values.keys().any(|name| name.contains('.')) {
+        return Ok(());
+    }
+    let is_list = |definition: &DataDefinition| {
+        matches!(definition, DataDefinition::InstanceList { .. }) || is_value_list(definition)
+    };
     let mut whole_lists: HashSet<ListAddress> = HashSet::new();
     let mut row_fields: Vec<(&String, Vec<(ListAddress, String)>)> = Vec::new();
+    let globals = plan.request_globals();
     for name in raw_values.keys() {
         let canonical = canonical_logical_name(name);
         if let Some((_, path, definition)) = resolve_evaluate_data_target(plan, &canonical) {
-            if matches!(definition, DataDefinition::InstanceList { .. }) {
+            if is_list(definition) {
                 whole_lists.insert((None, path.clone()));
             }
             continue;
         }
-        if let RowKeyLookup::Field(row_field) = resolve_row_field_key(plan, &canonical) {
-            if matches!(row_field.definition, DataDefinition::InstanceList { .. }) {
-                whole_lists.insert((Some(row_field.key.clone()), row_field.field.clone()));
+        for lookup in resolve_row_field_keys(plan, &globals, &canonical, Vec::new()) {
+            match lookup {
+                RowKeyLookup::Field(row_field) => {
+                    if is_list(row_field.definition) {
+                        whole_lists.insert((Some(row_field.key.clone()), row_field.field.clone()));
+                    }
+                    row_fields.push((name, row_field.lists));
+                }
+                RowKeyLookup::Cell(cell) => row_fields.push((name, cell.lists)),
+                RowKeyLookup::Unknown | RowKeyLookup::Invalid(_) => {}
             }
-            row_fields.push((name, row_field.lists));
         }
     }
     for (name, lists) in row_fields {
@@ -1487,6 +1864,8 @@ fn check_list_tree(
 /// range resolves the list to a veto.
 struct ListFrame<'a> {
     plan: &'a ExecutionPlan,
+    /// The plan of the request.
+    root: &'a ExecutionPlan,
     path: &'a DataPath,
     /// Dotted key of the list from the plan of its level, naming its rows.
     list_key: String,
@@ -1494,8 +1873,10 @@ struct ListFrame<'a> {
     /// the request's plan.
     under: Option<Arc<str>>,
     name: String,
-    /// Run-data fields of the rows' nested rows, keyed under the rows.
-    overrides: RowOverrides,
+    /// The instance whose list this is; `None` for a list of the plan of its level.
+    holder: Option<InstanceKey>,
+    /// Values supplied for fields of instances inside the rows resolved so far.
+    supplied: Supplied,
     limits: &'a ResourceLimits,
     level: ListLevel,
     raw_value: Option<EvaluateDataValue>,
@@ -1548,7 +1929,7 @@ impl<'a> ListFrame<'a> {
                 match self.finish_row(&mut rows, row_data)? {
                     Some(veto) => Ok(ResolveStep::Return(ResolveOutput::Binding(
                         veto,
-                        RowOverrides::default(),
+                        Supplied::default(),
                     ))),
                     None => self.next_row(rows),
                 }
@@ -1620,7 +2001,7 @@ impl<'a> ListFrame<'a> {
         let Some(raw_row) = rows.raw_rows.next() else {
             return Ok(ResolveStep::Return(ResolveOutput::Binding(
                 self.finish_list(rows),
-                std::mem::take(&mut self.overrides),
+                std::mem::take(&mut self.supplied),
             )));
         };
         rows.number += 1;
@@ -1636,14 +2017,23 @@ impl<'a> ListFrame<'a> {
             Some(under) => Arc::from(format!("{under}.{origin}")),
             None => Arc::from(origin),
         };
+        reject_whole_list_with_row_keys(template, &fields)?;
+        let row_writes = rows.source.row_writes.clone();
+        let row_uses = row_writes
+            .as_ref()
+            .map(|named| InstanceKey::new(Arc::clone(named), self.holder.clone()));
         self.rows = Some(rows);
-        Ok(ResolveStep::Call(ResolveFrame::Level(LevelFrame::new(
+        let mut level = LevelFrame::new(
             template,
+            self.root,
             Some(row_key),
             fields,
             self.limits,
             ListLevel::Nested,
-        ))))
+        );
+        level.row_writes = row_writes;
+        level.row_uses = row_uses;
+        Ok(ResolveStep::Call(Box::new(ResolveFrame::Level(level))))
     }
 
     /// Adds the resolved row `rows.number`. `Some` is a veto of the whole list.
@@ -1655,16 +2045,7 @@ impl<'a> ListFrame<'a> {
         let number = rows.number;
         let name = self.name.as_str();
         let mut bindings: Vec<Option<RowBinding>> = vec![None; rows.template.data.len()];
-        if let Some(veto) = row_data
-            .row_overrides
-            .fields
-            .values()
-            .flat_map(IndexMap::values)
-            .find_map(|binding| match binding {
-                OperationResult::Veto(veto) => Some(veto),
-                OperationResult::Value(_) => None,
-            })
-        {
+        if let Some(OperationResult::Veto(veto)) = row_data.supplied.first_veto() {
             return Ok(Some(OperationResult::Veto(VetoType::computation(format!(
                 "In {name} row {number}: {veto}"
             )))));
@@ -1693,12 +2074,10 @@ impl<'a> ListFrame<'a> {
                     Some(RowBinding::Bound(OperationResult::Veto(_))) => {
                         unreachable!("BUG: vetoed row binding returned above")
                     }
-                    Some(
-                        RowBinding::Deferred { .. }
-                        | RowBinding::Rows { .. }
-                        | RowBinding::Instance(_),
-                    ) => {
-                        unreachable!("BUG: evaluation data rows bind resolved values")
+                    Some(RowBinding::Deferred { .. }) => {
+                        unreachable!(
+                            "BUG: a key field of an evaluation data row is a resolved value"
+                        )
                     }
                     None => default_of(&rows.template.data, key_path).ok_or_else(|| {
                         request_error(
@@ -1724,10 +2103,10 @@ impl<'a> ListFrame<'a> {
             bindings,
             Arc::clone(&rows.row_type),
         );
-        let ValueKind::Spec(SpecValue::Row(key)) = &literal.value else {
+        let ValueKind::Spec(SpecValue::Row(row)) = &literal.value else {
             unreachable!("BUG: a row literal is a row value");
         };
-        self.overrides.extend(row_data.row_overrides.under(key));
+        self.supplied.extend(row_data.supplied.under(row));
         rows.literals.push(literal);
         Ok(None)
     }

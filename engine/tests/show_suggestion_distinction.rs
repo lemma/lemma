@@ -245,7 +245,7 @@ rule z: c.b.a.x
 }
 
 #[test]
-fn show_outer_deep_with_wins_over_inner_with() {
+fn outer_deep_with_over_inner_with_is_planning_error() {
     let code = r#"
 spec a
 data x: number
@@ -260,20 +260,15 @@ uses b
 rule z: b.a.x
 "#;
     let mut engine = Engine::new();
-    engine
+    let errors = engine
         .load([(lemma::SourceType::Volatile, code.to_string())])
-        .expect("load");
-    let now = DateTimeValue::now();
-    let show = engine.show(None, "c", Some(&now)).expect("show c");
-    assert!(
-        !show.data.contains_key("b.a.x"),
-        "sealed uses key must not be an input: {:?}",
-        show.data.keys().collect::<Vec<_>>()
-    );
-    let response = engine
-        .evaluate(None, "c", Some(&now), IndexMap::new(), None, false)
-        .expect("evaluate");
-    assert_eq!(response.results.get("z").expect("z").result(), Some("9"));
+        .expect_err("a filled value cannot be bound again");
+    let message = errors
+        .iter()
+        .map(|e| e.to_string())
+        .collect::<Vec<_>>()
+        .join("; ");
+    assert!(message.contains("'b.a.x' is already filled"), "{message}");
 }
 
 #[test]

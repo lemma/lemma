@@ -93,9 +93,9 @@ fn classify_full(text: &str, position: Position, parse: Option<&ParseResult>) ->
     } else if let Some(stmt) = statement {
         match stmt {
             EnclosingStatement::Data(data) => match &data.value {
-                DataValue::Import { .. } | DataValue::ImportList { .. } => {
-                    CompletionContext::UsesTarget
-                }
+                DataValue::Import { .. }
+                | DataValue::ImportList { .. }
+                | DataValue::OwnRows { .. } => CompletionContext::UsesTarget,
                 DataValue::Definition { .. } => CompletionContext::TypeAnnotation,
             },
             EnclosingStatement::Rule => CompletionContext::Expression,
@@ -250,6 +250,7 @@ fn collect(
             push_show(&mut items, classified, engine);
         }
         CompletionContext::UsesTarget => {
+            push_keywords(&mut items, &["global"], Group::Keyword);
             if let Some(engine) = engine {
                 for repo in engine.specs() {
                     if let Some(name) = repo.repository {
@@ -1204,7 +1205,9 @@ fn definition_names(spec: &LemmaSpec) -> Vec<String> {
         .iter()
         .filter_map(|data| match &data.value {
             DataValue::Definition { .. } => Some(data.reference.name.clone()),
-            DataValue::Import { .. } | DataValue::ImportList { .. } => None,
+            DataValue::Import { .. } | DataValue::ImportList { .. } | DataValue::OwnRows { .. } => {
+                None
+            }
         })
         .collect()
 }
@@ -1444,6 +1447,12 @@ mod tests {
             context_at("spec pricing\nuses |", "|"),
             CompletionContext::UsesTarget
         );
+    }
+
+    #[test]
+    fn uses_target_offers_global() {
+        let labels = labels_at("spec pricing\nuses |", "|");
+        assert!(labels.contains(&"global".to_string()));
     }
 
     #[test]

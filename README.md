@@ -216,7 +216,8 @@ uses employee
 uses leave_policy
 
 rule is_senior:
-  employee.years_service >= leave_policy.senior_threshold
+  employee.years_service
+  >= leave_policy.senior_threshold
 
 rule annual_leave_days:
   leave_policy.base_leave_days
@@ -438,26 +439,6 @@ See [engine/packages/npm/README.md](engine/packages/npm/README.md).
 
 See [engine/packages/hex/README.md](engine/packages/hex/README.md) and [cli/documentation/tools/elixir.md](cli/documentation/tools/elixir.md).
 
-### Java / Kotlin
-
-```xml
-<dependency>
-  <groupId>com.lemmabase</groupId>
-  <artifactId>lemma-engine</artifactId>
-  <version>0.11.4</version>
-</dependency>
-```
-
-See [engine/packages/maven/README.md](engine/packages/maven/README.md) and [cli/documentation/tools/java.md](cli/documentation/tools/java.md).
-
-### C# / .NET
-
-```bash
-dotnet add package Lemmabase.Lemma.Engine --version 0.11.4
-```
-
-See [engine/packages/nuget/Lemmabase.Lemma.Engine/README.md](engine/packages/nuget/Lemmabase.Lemma.Engine/README.md) and [cli/documentation/tools/dotnet.md](cli/documentation/tools/dotnet.md).
-
 ### Docker
 
 ```bash
@@ -504,11 +485,13 @@ cargo nextest run --workspace
 cargo precommit
 ```
 
-`nix develop` provides Rust, Node, Elixir, JDK 26, .NET 10, wasm-pack, uniffi-bindgen-cs, and the rest of the gate. Do not mix host mise/pacman/`cargo install` toolchains. Details: [AGENTS.md](AGENTS.md) (Toolchain), [flake.nix](flake.nix).
+`nix develop` provides Rust, Node, Elixir, wasm-pack, samply, and the rest of the gate. Do not mix host mise/pacman/`cargo install` toolchains. With [direnv](https://direnv.net) and [nix-direnv](https://github.com/nix-community/nix-direnv), the checked-in `.envrc` (`use flake`) enters the shell on `cd` and keeps it safe from Nix garbage collection. CI runs every toolchain step inside `nix develop` too. `cargo install --path cli` inside the shell installs to `~/.cargo/bin`. Details: [AGENTS.md](AGENTS.md) (Toolchain), [flake.nix](flake.nix).
+
+Profiling: build with debug info via `cargo build --profile profiling -p lemma`, then `samply record target/profiling/lemma <args>` (opens the Firefox Profiler). On Linux, samply needs `kernel.perf_event_paranoid` at 1 or lower: `echo 1 | sudo tee /proc/sys/kernel/perf_event_paranoid`. samply is not available on x86_64-darwin.
 
 Optional local pre-push gate (opt-in, per clone): `git config core.hooksPath .githooks` runs `nix develop -c cargo precommit` on every push. No skip switch.
 
-Pull requests to `main` run `cargo precommit --coverage --fuzz`. Push to `main` runs `cargo precommit --coverage`. Bare `cargo precommit` is the local shortcut: the same gate without the coverage-report check and without fuzz. The gate covers `versions-verify`, Hex `mix precommit`, VS Code `npm precommit`, `fmt --check`, Clippy (`--all-features`), Nextest (`--all-features`), WASM npm `build.js` + `test.js`, Maven `./mvnw -B verify` (after `lemma_jni` build), NuGet `dotnet test` (after `lemma_dotnet` + UniFFI generate), and cargo-deny. `--coverage` checks the committed coverage reports (`cargo coverage all --check`). `--fuzz` runs 5 minutes of fuzz total across [engine/fuzz](engine/fuzz) targets. Regenerate coverage with `cargo coverage all` when engine or CLI sources change. `cargo nextest` alone is Rust tests only. When bumping the workspace release version, use `cargo bump <version>` and `cargo verify` (see [xtask/README.md](xtask/README.md)).
+Pull requests to `main` run `cargo precommit --coverage --fuzz`. Push to `main` runs `cargo precommit --coverage`. Bare `cargo precommit` is the local shortcut: the same gate without the coverage-report check and without fuzz. The gate covers `versions-verify`, Hex `mix precommit`, VS Code `npm precommit`, `fmt --check`, Clippy (`--all-features`), Nextest (`--all-features`), WASM npm `build.js` + `test.js`, and cargo-deny. `--coverage` checks the committed coverage reports (`cargo coverage all --check`). `--fuzz` runs 5 minutes of fuzz total across [engine/fuzz](engine/fuzz) targets. Regenerate coverage with `cargo coverage all` when engine or CLI sources change. `cargo nextest` alone is Rust tests only. When bumping the workspace release version, use `cargo bump <version>` and `cargo verify` (see [xtask/README.md](xtask/README.md)).
 
 ## License
 

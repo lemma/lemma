@@ -418,3 +418,154 @@ rule r: x
         .expect("evaluates");
     assert_eq!(rule_value(&resp, "r"), "99");
 }
+
+// ─── A value is filled once ───────────────────────────────────────────
+
+/// Load error of `code`, which binds `path` a second time.
+fn assert_filled_once(code: &str, path: &str) {
+    let mut engine = Engine::new();
+    let error = load_err_joined(&mut engine, code);
+    let expected = format!("'{path}' is already filled");
+    assert!(error.contains(&expected), "expected `{expected}`: {error}");
+}
+
+#[test]
+fn binding_a_value_a_used_spec_binds_is_planning_error() {
+    assert_filled_once(
+        r#"
+spec stap
+data bedrag: number
+
+spec template
+uses a: stap
+  -> with bedrag: 5
+
+spec probe
+uses t: template
+  -> with a.bedrag: 9
+rule uitkomst: t.a.bedrag
+"#,
+        "t.a.bedrag",
+    );
+}
+
+#[test]
+fn binding_a_value_bound_two_uses_down_is_planning_error() {
+    assert_filled_once(
+        r#"
+spec stap
+data bedrag: number
+
+spec template
+uses a: stap
+  -> with bedrag: 5
+
+spec midden
+uses t: template
+
+spec probe
+uses m: midden
+  -> with t.a.bedrag: 9
+rule uitkomst: m.t.a.bedrag
+"#,
+        "m.t.a.bedrag",
+    );
+}
+
+#[test]
+fn binding_a_value_bound_by_the_spec_between_is_planning_error() {
+    assert_filled_once(
+        r#"
+spec stap
+data bedrag: number
+
+spec template
+uses a: stap
+
+spec midden
+uses t: template
+  -> with a.bedrag: 5
+
+spec probe
+uses m: midden
+  -> with t.a.bedrag: 9
+rule uitkomst: m.t.a.bedrag
+"#,
+        "m.t.a.bedrag",
+    );
+}
+
+#[test]
+fn binding_a_value_a_spec_wires_is_planning_error() {
+    assert_filled_once(
+        r#"
+spec eenheid
+data gewicht: number
+
+spec bewerking
+data gewicht: number
+uses eenheid
+  -> with gewicht: gewicht
+
+spec probe
+uses b: bewerking
+  -> with eenheid.gewicht: 7
+rule uitkomst: b.eenheid.gewicht
+"#,
+        "b.eenheid.gewicht",
+    );
+}
+
+#[test]
+fn binding_a_list_a_used_spec_binds_is_planning_error() {
+    assert_filled_once(
+        r#"
+spec blad
+data q: number
+
+spec knoop
+uses blad
+data bladen: blad list
+
+spec template
+uses blad
+uses een: blad
+  -> with q: 1
+uses k: knoop
+  -> with bladen: een
+
+spec probe
+uses blad
+uses twee: blad
+  -> with q: 2
+uses t: template
+  -> with k.bladen: twee
+rule uitkomst: t.k.bladen -> sum t.k.bladen.q
+"#,
+        "t.k.bladen",
+    );
+}
+
+#[test]
+fn binding_replaces_a_default_the_used_spec_declares() {
+    let code = r#"
+spec stap
+data bedrag: number
+  -> with 0
+
+spec template
+uses a: stap
+
+spec probe
+uses t: template
+  -> with a.bedrag: 9
+rule uitkomst: t.a.bedrag
+"#;
+    let mut engine = Engine::new();
+    load_ok(&mut engine, code);
+    let now = DateTimeValue::now();
+    let response = engine
+        .evaluate(None, "probe", Some(&now), IndexMap::new(), None, false)
+        .expect("evaluate");
+    assert_eq!(rule_value(&response, "uitkomst"), "9");
+}

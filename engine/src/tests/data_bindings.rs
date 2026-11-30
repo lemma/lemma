@@ -25,12 +25,14 @@ uses contract: employment_contract"#;
         spec_ref,
         bindings,
         effective_ref,
+        global,
     } = &result[0].data[1].value
     {
         assert_eq!(spec_ref.name, "employment_contract");
         assert!(spec_ref.repository.is_none());
         assert!(bindings.is_empty());
         assert!(effective_ref.is_none());
+        assert!(!global);
     } else {
         panic!("Expected Import");
     }
@@ -62,11 +64,13 @@ uses base: base_contract"#;
         spec_ref,
         bindings,
         effective_ref,
+        global,
     } = &result[0].data[0].value
     {
         assert_eq!(spec_ref.name, "employment_contract");
         assert!(spec_ref.repository.is_none());
         assert!(effective_ref.is_none());
+        assert!(!global);
         assert_eq!(bindings.len(), 2);
         assert_eq!(bindings[0].path.name, "start_date");
         match &bindings[0].rhs {
@@ -115,12 +119,14 @@ uses base: base_contract"#;
         spec_ref,
         bindings,
         effective_ref,
+        global,
     } = &result[0].data[2].value
     {
         assert_eq!(spec_ref.name, "base_contract");
         assert!(spec_ref.repository.is_none());
         assert!(bindings.is_empty());
         assert!(effective_ref.is_none());
+        assert!(!global);
     } else {
         panic!("Expected Import");
     }

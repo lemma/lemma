@@ -136,6 +136,12 @@ impl From<&DomainMeasureUnit> for MeasureUnit {
             crate::literals::UnitScale::Unresolved { written, .. } => {
                 (None, vec![(written.clone(), 1)], true)
             }
+            crate::literals::UnitScale::Compound { .. } => {
+                panic!(
+                    "BUG: MeasureUnit wire for compound unit '{}' that type resolution never resolved",
+                    unit.name
+                )
+            }
             crate::literals::UnitScale::Reference {
                 factors,
                 coefficient,

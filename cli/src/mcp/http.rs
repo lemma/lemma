@@ -105,7 +105,7 @@ pub async fn start_http_server(
     let addr: SocketAddr = format!("{}:{}", bind.host, bind.port).parse()?;
     let listener = tokio::net::TcpListener::bind(addr).await?;
     // Always print on stderr (tracing filter may hide info!); users need the URL.
-    eprintln!("MCP endpoint: http://{}/mcp", addr);
+    crate::output::note(format_args!("MCP endpoint: http://{}/mcp", addr));
     info!("Lemma MCP listening on http://{}/mcp", addr);
     let os_shutdown_signal = shutdown_signal()?;
     let (drain_timeout_started, drain_timeout_wait) = tokio::sync::oneshot::channel();

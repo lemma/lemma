@@ -37,15 +37,20 @@ pub fn rational_from_parsed_decimal(decimal: Decimal) -> Result<RationalInteger,
 /// Plain `-> unit gbp: rate` uses coefficient 1 and factors `[(rate, 1)]`.
 /// `-> unit gbp_per_kg: gbp/kilogram` uses the gbp reference with
 /// coefficient `1/kilogram` and factors `[(rate, 1)]`.
-/// `-> unit usd_per_ce: usd/consumenteneenheid` uses two factors with
+/// `-> unit usd_per_pack: usd/pack` uses two factors with
 /// exponents `1` and `-1`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum UnitScale {
     /// 1 of this unit equals this many canonical units.
     Literal(RationalInteger),
+    /// A compound unit whose `derived_measure_factors` are not resolved yet. It has
+    /// no factor: `prefix` is only the written multiplier (`3.6` in
+    /// `3.6 meter/second`). Type resolution replaces it with [`Self::Literal`] or
+    /// [`Self::Reference`]; it never survives type resolution.
+    Compound { prefix: RationalInteger },
     /// Written path between parse and classification (`rate`, `fx.rate`). The
-    /// declaring spec's type resolution replaces it with [`Self::Reference`] or a
-    /// compound literal factor; it never survives type resolution.
+    /// declaring spec's type resolution replaces it with [`Self::Reference`] or
+    /// [`Self::Compound`]; it never survives type resolution.
     Unresolved {
         written: String,
         segments: Vec<String>,
@@ -56,7 +61,7 @@ pub enum UnitScale {
     /// the imported spec. `factors` is non-empty after planning. After planning
     /// succeeds every dynamic unit is this variant — never [`Self::Unresolved`].
     Reference {
-        factors: Vec<(crate::planning::semantics::ReferenceTarget, i32)>,
+        factors: Vec<(crate::planning::semantics::ScaleTarget, i32)>,
         coefficient: RationalInteger,
     },
 }
@@ -65,7 +70,9 @@ impl UnitScale {
     #[must_use]
     pub fn dynamic_coefficient(&self) -> Option<&RationalInteger> {
         match self {
-            UnitScale::Literal(_) | UnitScale::Unresolved { .. } => None,
+            UnitScale::Literal(_) | UnitScale::Compound { .. } | UnitScale::Unresolved { .. } => {
+                None
+            }
             UnitScale::Reference { coefficient, .. } => Some(coefficient),
         }
     }
@@ -74,9 +81,9 @@ impl UnitScale {
     /// order by [`ReferenceTarget`] ord. Empty result means the product cancelled.
     #[must_use]
     pub fn canonicalize_scale_factors(
-        factors: &[(crate::planning::semantics::ReferenceTarget, i32)],
-    ) -> Vec<(crate::planning::semantics::ReferenceTarget, i32)> {
-        let mut accumulator: BTreeMap<crate::planning::semantics::ReferenceTarget, i32> =
+        factors: &[(crate::planning::semantics::ScaleTarget, i32)],
+    ) -> Vec<(crate::planning::semantics::ScaleTarget, i32)> {
+        let mut accumulator: BTreeMap<crate::planning::semantics::ScaleTarget, i32> =
             BTreeMap::new();
         for (target, exponent) in factors {
             let entry = accumulator.entry(target.clone()).or_insert(0);
@@ -121,9 +128,14 @@ impl MeasureUnit {
     ) -> Result<Self, String> {
         let factor =
             rational::decimal_to_rational(decimal_factor).map_err(|failure| failure.to_string())?;
+        let scale = if derived_measure_factors.is_empty() {
+            UnitScale::Literal(factor)
+        } else {
+            UnitScale::Compound { prefix: factor }
+        };
         Ok(MeasureUnit {
             name,
-            scale: UnitScale::Literal(factor),
+            scale,
             derived_measure_factors,
             decomposition: BaseMeasureVector::new(),
             minimum: None,
@@ -178,16 +190,18 @@ impl MeasureUnit {
                 }
                 Some(format_scale_factors(factors))
             }
-            UnitScale::Literal(_) => None,
+            UnitScale::Literal(_) | UnitScale::Compound { .. } => None,
         }
     }
 
     /// Declaring-spec scale factors after graph resolution. Empty when not dynamic.
     #[must_use]
-    pub fn resolved_scale_factors(&self) -> &[(crate::planning::semantics::ReferenceTarget, i32)] {
+    pub fn resolved_scale_factors(&self) -> &[(crate::planning::semantics::ScaleTarget, i32)] {
         match &self.scale {
             UnitScale::Reference { factors, .. } => factors.as_slice(),
-            UnitScale::Literal(_) | UnitScale::Unresolved { .. } => &[],
+            UnitScale::Literal(_) | UnitScale::Compound { .. } | UnitScale::Unresolved { .. } => {
+                &[]
+            }
         }
     }
 
@@ -198,7 +212,9 @@ impl MeasureUnit {
             UnitScale::Unresolved { segments, name, .. } => {
                 Some((segments.as_slice(), name.as_str()))
             }
-            UnitScale::Literal(_) | UnitScale::Reference { .. } => None,
+            UnitScale::Literal(_) | UnitScale::Compound { .. } | UnitScale::Reference { .. } => {
+                None
+            }
         }
     }
 
@@ -207,6 +223,18 @@ impl MeasureUnit {
     pub fn literal_factor(&self) -> Option<&RationalInteger> {
         match &self.scale {
             UnitScale::Literal(factor) => Some(factor),
+            UnitScale::Compound { .. }
+            | UnitScale::Unresolved { .. }
+            | UnitScale::Reference { .. } => None,
+        }
+    }
+
+    /// The number this unit's declaration writes: its factor, or the prefix of a
+    /// compound that is not resolved yet. `None` for a reference scale.
+    #[must_use]
+    pub(crate) fn declared_factor(&self) -> Option<&RationalInteger> {
+        match &self.scale {
+            UnitScale::Literal(factor) | UnitScale::Compound { prefix: factor } => Some(factor),
             UnitScale::Unresolved { .. } | UnitScale::Reference { .. } => None,
         }
     }
@@ -215,7 +243,9 @@ impl MeasureUnit {
     #[must_use]
     pub fn scale_coefficient(&self) -> RationalInteger {
         match &self.scale {
-            UnitScale::Literal(_) | UnitScale::Unresolved { .. } => rational::rational_one(),
+            UnitScale::Literal(_) | UnitScale::Compound { .. } | UnitScale::Unresolved { .. } => {
+                rational::rational_one()
+            }
             UnitScale::Reference { coefficient, .. } => coefficient.clone(),
         }
     }
@@ -247,7 +277,9 @@ impl MeasureUnit {
 
     pub fn is_positive_factor(&self) -> bool {
         match &self.scale {
-            UnitScale::Literal(factor) => factor.numer_is_positive(),
+            UnitScale::Literal(factor) | UnitScale::Compound { prefix: factor } => {
+                factor.numer_is_positive()
+            }
             UnitScale::Unresolved { .. } => true,
             UnitScale::Reference { coefficient, .. } => coefficient.numer_is_positive(),
         }
@@ -343,7 +375,7 @@ impl MeasureUnit {
     }
     pub fn with_factor(self, factor: RationalInteger) -> Self {
         match self.scale {
-            UnitScale::Literal(_) => Self {
+            UnitScale::Literal(_) | UnitScale::Compound { .. } => Self {
                 scale: UnitScale::Literal(factor),
                 ..self
             },
@@ -360,7 +392,7 @@ impl MeasureUnit {
     /// a plan-time coefficient from compound resolution.
     pub fn with_reference_scale(
         self,
-        factors: Vec<(crate::planning::semantics::ReferenceTarget, i32)>,
+        factors: Vec<(crate::planning::semantics::ScaleTarget, i32)>,
         coefficient: RationalInteger,
     ) -> Self {
         let factors = UnitScale::canonicalize_scale_factors(&factors);
@@ -379,10 +411,7 @@ impl MeasureUnit {
         }
     }
 
-    pub fn with_resolved_scale(
-        self,
-        resolved: crate::planning::semantics::ReferenceTarget,
-    ) -> Self {
+    pub fn with_resolved_scale(self, resolved: crate::planning::semantics::ScaleTarget) -> Self {
         match self.scale {
             UnitScale::Unresolved { .. } => Self {
                 scale: UnitScale::Reference {
@@ -391,7 +420,7 @@ impl MeasureUnit {
                 },
                 ..self
             },
-            UnitScale::Literal(_) | UnitScale::Reference { .. } => {
+            UnitScale::Literal(_) | UnitScale::Compound { .. } | UnitScale::Reference { .. } => {
                 panic!(
                     "BUG: with_resolved_scale on non-unresolved unit '{}'",
                     self.name
@@ -407,7 +436,7 @@ impl MeasureUnit {
     }
 }
 
-fn format_scale_factors(factors: &[(crate::planning::semantics::ReferenceTarget, i32)]) -> String {
+fn format_scale_factors(factors: &[(crate::planning::semantics::ScaleTarget, i32)]) -> String {
     factors
         .iter()
         .map(|(target, exponent)| {

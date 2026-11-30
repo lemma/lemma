@@ -25,7 +25,6 @@ allow = [
     "CDLA-Permissive-2.0",
     "Zlib",
     "MIT-0",
-    "MPL-2.0",
 ]
 exceptions = []
 
@@ -50,10 +49,6 @@ skip = [
     { crate = "thiserror-impl@2.0.21", reason = "transitive duplicate, pinned until upstream unifies" },
     { crate = "windows-sys@0.52.0", reason = "ring 0.17 vs notify/tokio on 0.61, pinned until upstream unifies" },
     { crate = "windows-sys@0.61.2", reason = "ring 0.17 vs notify/tokio on 0.61, pinned until upstream unifies" },
-    { crate = "toml_datetime@0.7.5+spec-1.1.0", reason = "uniffi toml 0.9 vs xtask toml_edit, pinned until upstream unifies" },
-    { crate = "toml_datetime@1.1.1+spec-1.1.0", reason = "uniffi toml 0.9 vs xtask toml_edit, pinned until upstream unifies" },
-    { crate = "winnow@0.7.15", reason = "uniffi toml 0.9 vs xtask toml_edit, pinned until upstream unifies" },
-    { crate = "winnow@1.0.4", reason = "uniffi toml 0.9 vs xtask toml_edit, pinned until upstream unifies" },
 ]
 
 [sources]

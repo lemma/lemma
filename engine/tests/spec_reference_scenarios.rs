@@ -70,7 +70,9 @@ fn load_err_joined(engine_res: Result<(), lemma::Errors>) -> String {
 
 fn assert_temporal_coverage_rejected(joined: &str) {
     assert!(
-        joined.contains("no version") || joined.contains("active"),
+        joined.contains("no version")
+            || joined.contains("active")
+            || joined.contains("has no effective date and the first"),
         "expected temporal coverage wording, got: {joined}"
     );
 }

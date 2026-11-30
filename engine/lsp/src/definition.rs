@@ -141,6 +141,7 @@ fn collect_hits(
                 spec_ref,
                 bindings,
                 effective_ref,
+                global: _,
             } => {
                 hit_spec_ref(spec, spec_ref, consumer_repo, offset, hits);
                 let alias = data.reference.name.clone();
@@ -173,6 +174,26 @@ fn collect_hits(
                     );
                 }
             }
+            // The spec's own rows: the field written is data of this spec too.
+            DataValue::OwnRows { spec_ref, bindings } => {
+                hit_spec_ref(spec, spec_ref, consumer_repo, offset, hits);
+                for binding in bindings {
+                    let mut groups = vec![(PathRoot::Local, binding.path.full_path())];
+                    if let UsesBindingRhs::References { targets } = &binding.rhs {
+                        for target in targets {
+                            groups.push((PathRoot::Local, target.full_path()));
+                        }
+                    }
+                    hit_groups(
+                        binding.source_location.span.start,
+                        binding.source_location.span.end,
+                        &groups,
+                        tokens,
+                        offset,
+                        hits,
+                    );
+                }
+            }
             DataValue::ImportList { spec_ref, list } => {
                 hit_spec_ref(spec, spec_ref, consumer_repo, offset, hits);
                 walk_list(
@@ -190,6 +211,7 @@ fn collect_hits(
                         data.source_location.span.start,
                         data.source_location.span.end,
                         ty,
+                        text,
                         tokens,
                         offset,
                         hits,
@@ -399,10 +421,13 @@ fn type_path(ty: &ParentType) -> Vec<String> {
     }
 }
 
+/// The names of `ty` are one logical name after the `:`, as the parser reads it: a spec
+/// name may hold `/` and `-`, and the last `.` separates it from the type.
 fn hit_parent_type(
     start: usize,
     end: usize,
     ty: &ParentType,
+    text: &str,
     tokens: &[Tok],
     offset: usize,
     hits: &mut Vec<Hit>,
@@ -411,28 +436,38 @@ fn hit_parent_type(
     if names.is_empty() {
         return;
     }
-    let Some(colon_end) = tokens.iter().find_map(|token| {
-        (token.kind == TokenKind::Colon && token.start >= start && token.end <= end)
-            .then_some(token.end)
-    }) else {
-        panic!("BUG: parent type `{ty}` has no `:` in bytes {start}..{end}");
+    let colon_end = tokens
+        .iter()
+        .find(|token| token.kind == TokenKind::Colon && token.start >= start && token.end <= end)
+        .unwrap_or_else(|| panic!("BUG: parent type `{ty}` has no `:` in bytes {start}..{end}"))
+        .end;
+    let path = Lexer::new(&text[colon_end..end], &SourceType::Volatile)
+        .next_logical_name()
+        .unwrap_or_else(|error| panic!("BUG: parent type `{ty}` has no name: {error}"));
+    let path_start = colon_end + path.span.start;
+    let path_end = colon_end + path.span.end;
+    let alias_end = text[path_start..path_end]
+        .rfind('.')
+        .map_or(path_end, |dot| path_start + dot);
+    let segment = if path_start <= offset && offset < alias_end {
+        0
+    } else if alias_end < offset && offset < path_end {
+        1
+    } else {
+        return;
     };
-    let labels = labels_in(tokens, colon_end, end);
-    let Some((_, matched)) = match_names(&labels, 0, &names) else {
-        panic!("BUG: parent type `{ty}` has no name tokens in bytes {start}..{end}");
+    let (segment_start, segment_end) = if segment == 0 {
+        (path_start, alias_end)
+    } else {
+        (alias_end + 1, path_end)
     };
-    for (segment, label_index) in matched.iter().enumerate() {
-        let label = &labels[*label_index];
-        if label.start <= offset && offset < label.end {
-            hits.push(Hit {
-                start: label.start,
-                end: label.end,
-                kind: HitKind::LocalPath {
-                    names: names[..=segment].to_vec(),
-                },
-            });
-        }
-    }
+    hits.push(Hit {
+        start: segment_start,
+        end: segment_end,
+        kind: HitKind::LocalPath {
+            names: names[..=segment].to_vec(),
+        },
+    });
 }
 
 fn list_element_name(base: Option<&ParentType>) -> Option<String> {
@@ -633,7 +668,7 @@ fn imports_named<'a>(spec: &'a LemmaSpec, name: &str) -> Vec<&'a SpecRef> {
                 DataValue::Import { spec_ref, .. } | DataValue::ImportList { spec_ref, .. } => {
                     Some(spec_ref)
                 }
-                DataValue::Definition { .. } => None,
+                DataValue::Definition { .. } | DataValue::OwnRows { .. } => None,
             }
         })
         .collect()
@@ -648,7 +683,7 @@ fn import_alias<'a>(spec: &'a LemmaSpec, name: &str) -> Option<&'a str> {
             DataValue::Import { .. } | DataValue::ImportList { .. } => {
                 Some(data.reference.name.as_str())
             }
-            DataValue::Definition { .. } => None,
+            DataValue::Definition { .. } | DataValue::OwnRows { .. } => None,
         }
     })
 }
@@ -1064,5 +1099,81 @@ mod tests {
         let primitive =
             definitions_at(text, cursor_on(text, "number", 0), &parse, &engine, text_of);
         assert!(primitive.is_empty(), "primitive type: {primitive:?}");
+    }
+
+    /// Go to definition on a type path at every offset of it, as the cursor passes.
+    fn assert_type_path_opens(spec_name: &str) {
+        let rates = format!("spec {spec_name}\ndata rate: ratio\n");
+        let invoice = format!(
+            "spec invoice\nuses {spec_name}\ndata vat: {spec_name}.rate\ndata rows: {spec_name} list\n"
+        );
+        let (engine, parse, rates_source, invoice_source) = load_pair(&rates, &invoice);
+        let text_of = |source: &SourceType| {
+            if source == &rates_source {
+                Some(rates.as_str())
+            } else if source == &invoice_source {
+                Some(invoice.as_str())
+            } else {
+                None
+            }
+        };
+        let open = |offset: usize| {
+            let mut sites = definitions_at(
+                &invoice,
+                byte_offset_to_position(&invoice, offset),
+                &parse,
+                &engine,
+                text_of,
+            );
+            assert_eq!(sites.len(), 1, "`{spec_name}` at byte {offset}: {sites:?}");
+            sites.remove(0)
+        };
+        let uses_name = find_nth(&invoice, spec_name, 0);
+        for path_start in [
+            find_nth(&invoice, spec_name, 1),
+            find_nth(&invoice, spec_name, 2),
+        ] {
+            for offset in path_start..path_start + spec_name.len() {
+                let alias = open(offset);
+                assert_eq!(alias.source_type, invoice_source);
+                assert_eq!(alias.start, uses_name);
+                assert_eq!(&invoice[alias.start..alias.end], spec_name);
+            }
+        }
+        let type_name = open(find_nth(&invoice, ".rate", 0) + 1);
+        assert_eq!(type_name.source_type, rates_source);
+        assert_eq!(&rates[type_name.start..type_name.end], "rate");
+    }
+
+    #[test]
+    fn type_path_through_a_spec_name_with_a_slash() {
+        assert_type_path_opens("tax/vat/rates");
+    }
+
+    #[test]
+    fn type_path_through_a_spec_name_with_a_hyphen() {
+        assert_type_path_opens("vat-rates");
+    }
+
+    #[test]
+    fn typing_a_type_path() {
+        let source = path_source("/storage.lemma");
+        let text = "spec storage\nuses lemma units\ndata retention: units.duration list\n";
+        let engine = Engine::new();
+        for end in 1..=text.len() {
+            let typed = &text[..end];
+            let Ok(parsed) = parse(typed, source.clone(), &ResourceLimits::default()) else {
+                continue;
+            };
+            for offset in 0..=end {
+                definitions_at(
+                    typed,
+                    byte_offset_to_position(typed, offset),
+                    &parsed,
+                    &engine,
+                    |_| Some(typed),
+                );
+            }
+        }
     }
 }

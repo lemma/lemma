@@ -1785,6 +1785,49 @@ rule applicable: brackets -> where applies -> count
     }
 
     #[test]
+    fn row_schema_leaves_out_fields_a_list_writes_through_a_path() {
+        let engine = create_engine_with_code(
+            r#"
+spec b
+data d: date
+data h: number
+rule r: d
+rule s: h
+
+spec a
+uses b
+data x: number
+rule rx: x
+rule rb: b.r
+rule rh: b.s
+
+spec p
+data d: date
+data h: number
+data x: number
+uses a
+  -> with b.d: d
+  -> with x: x
+data rows: a list
+rule rr: rows -> sum rows.rx
+"#,
+        );
+        let document = generate_openapi(&engine, false);
+        let schemas = &document["components"]["schemas"];
+        let reference = row_ref(&schemas["p_request"]["properties"]["rows"]);
+        let row = &schemas[reference
+            .strip_prefix("#/components/schemas/")
+            .expect("row $ref points into components")];
+        let properties: Vec<&String> = row["properties"]
+            .as_object()
+            .expect("row properties")
+            .keys()
+            .collect();
+        assert_eq!(properties, ["b.h"], "{row}");
+        assert_eq!(row["required"], json!(["b.h"]), "{row}");
+    }
+
+    #[test]
     fn dotted_top_level_keys_are_request_properties() {
         let engine = create_engine_with_code(SOURCE_ROWS_CODE);
         let document = generate_openapi(&engine, false);

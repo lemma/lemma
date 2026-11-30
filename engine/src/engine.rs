@@ -1030,6 +1030,12 @@ impl Engine {
                     })
                 }),
                 needed_by_rules: used_by,
+                list_writes: match definition {
+                    DataDefinition::InstanceList { .. } => {
+                        crate::planning::execution_plan::show_list_writes(declaring, local)
+                    }
+                    _ => None,
+                },
             },
         ))
     }

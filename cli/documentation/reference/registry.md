@@ -9,7 +9,7 @@ nav_order: 30
 
 Today every `@org/repo` names **LemmaBase**, bound to `https://lemmabase.com`. That binding is not configurable: no argument, no environment variable, no debug/release split. A future registry is a new identifier form in the language plus a new engine-side `Registry` implementation; never a retargeted LemmaBase.
 
-The engine performs **no I/O**. It emits `Fetch` requests and consumes `HttpResponse` values. The socket is always the host's HTTP stack, so JVM trust stores and proxy properties, Erlang application configuration, browser settings, Node CA / dispatcher config, and CLI system proxies all apply.
+The engine performs **no I/O**. It emits `Fetch` requests and consumes `HttpResponse` values. The socket is always the host's HTTP stack, so Erlang application configuration, browser settings, Node CA / dispatcher config, and CLI system proxies all apply.
 
 You can run entirely offline if every `@` repository is already available as source (for example under `lemma_deps/`).
 
@@ -31,7 +31,7 @@ How you resolve depends on how you run Lemma:
 
 - **CLI**: `lemma install --all` (or `lemma install @owner/repo`) downloads from LemmaBase and writes `lemma_deps/`. Other commands read workspace `.lemma` files plus that cache. Commit `lemma_deps`; there is no lock file.
 - **Rust embedders**: implement `HttpTransport`, then `Install::run` / `Resolve::run` with `Registries::default()`, or drive the step machines yourself. Load returned source with `SourceType::Dependency`.
-- **npm / Hex / Maven**: call `install` (download only; no load, no `lemma_deps/` write), then `load` with the returned id as the source label before loading workspace specs.
+- **npm / Hex**: call `install` (download only; no load, no `lemma_deps/` write), then `load` with the returned id as the source label before loading workspace specs.
 
 If you load a spec while some `@` references are still unresolved, planning reports those as missing.
 
@@ -80,7 +80,6 @@ let result = Install::run(&registries, "@iso/countries", &transport)?;
 |------|--------|-------------------------|
 | CLI / Rust `ReqwestTransport` | reqwest (`rustls` + `system-proxy`) | `HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY`, OS trust store |
 | npm | host `fetch` (wasm binding) | browser settings; Node `NODE_EXTRA_CA_CERTS`, undici dispatchers |
-| Maven | `java.net.http.HttpClient` (default or injected) | `javax.net.ssl.trustStore`, `http.proxyHost`, `java.net.useSystemProxies`, custom `SSLContext` |
 | Hex | `Lemma.Transport.get/2` (Req) or injected fun | application Req / Finch / cert config |
 | LSP | no fetch; hover uses `navigation_url` | n/a |
 
@@ -113,4 +112,4 @@ The resolver keeps fetching unresolved references until everything is satisfied.
 2. New `impl Registry` in the engine (`fetch_for`, `bundle_from`, `navigation_url`).
 3. New arm in `Registries::registry_for` (and optionally host-constructed config on `Registries`).
 
-Hosts keep answering `Fetch` with GET. A non-HTTP protocol adds a new exhaustive `InstallStep` / `ResolveStep` variant; every host must handle the new tag (Rust fails to compile; Java/Elixir raise).
+Hosts keep answering `Fetch` with GET. A non-HTTP protocol adds a new exhaustive `InstallStep` / `ResolveStep` variant; every host must handle the new tag (Rust fails to compile; Elixir raises).

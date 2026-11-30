@@ -817,3 +817,34 @@ rule total_portion:
         &["Cannot use 'ceil' on measure 'cost'. Round to a step instead"],
     );
 }
+
+// A per-row command over a value that is no list is a planning error, not a panic
+// while its row type is inferred.
+fn per_row_command_on_scalar(body: &str) -> String {
+    load_planning_err(&format!(
+        r#"
+spec order
+data ordered: text
+rule high:
+  {body}
+"#
+    ))
+}
+
+#[test]
+fn where_on_a_scalar_is_a_planning_error() {
+    let message = per_row_command_on_scalar(r#"ordered -> where >= "b""#);
+    assert_contains(&message, "`->` commands require a list, got ordered");
+}
+
+#[test]
+fn sort_on_a_scalar_is_a_planning_error() {
+    let message = per_row_command_on_scalar("ordered -> sort asc");
+    assert_contains(&message, "`->` commands require a list, got ordered");
+}
+
+#[test]
+fn any_on_a_scalar_is_a_planning_error() {
+    let message = per_row_command_on_scalar(r#"ordered -> any >= "b""#);
+    assert_contains(&message, "`->` commands require a list, got ordered");
+}

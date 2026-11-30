@@ -17,7 +17,7 @@ A `repo <name>` declaration groups the specs that follow, until the next `repo` 
 
 ### `spec`
 
-`spec <name>` starts a namespace for data and rules. An optional effective datetime on the same line (`spec pricing 2026-01-01`) places that body on a temporal timeline. A name is one opaque token of `[A-Za-z0-9_./-]` characters (`spec employee/contract`, `spec nl.tax.brackets`); registry qualifiers add a leading `@` (`@iso/countries`). Versioning is temporal only: there is no version tag in the name. A file may contain several specs.
+`spec <name>` starts a namespace for data and rules. An optional effective datetime on the same line (`spec pricing 2026-01-01`) places that body on a temporal timeline. A name is one opaque token of `[A-Za-z0-9_/-]` characters (`spec employee/contract`, `spec nl/tax/brackets`); registry qualifiers add a leading `@` (`@iso/countries`). A spec or repository name has no `.`: `.` separates path segments (`alias.Type`, `global.x.field`). Versioning is temporal only: there is no version tag in the name. A file may contain several specs.
 
 ### Commentary
 
@@ -381,7 +381,19 @@ These edges participate in temporal slicing: the engine creates slice boundaries
 
 Under a `uses` line, `  -> with path: value` sets a literal or reference on a **data slot of the imported spec**. The path is relative to that import (no alias prefix). Several pairs on one line are comma-separated (`-> with name: "Ada", monthly_salary: 7_500`). Standalone `with alias.field: …` is a parse error; nest under `uses`. Use `data` for local slots.
 
-When the target slot is an instance list, the value is either one or more local `uses` names of the list's row Spec, or one list-typed data or rule reference (the same wiring as a scalar `-> with y: p.doubled`). `-> with components: spoke` adds one row and `-> with components: rim, hub, spoke` adds three rows in that comma order. Each alias row is a copy of the named instance: it lives under the list's own path (`components.1`) and its bindings are a copy of that instance's `-> with` bindings. A field the copy does not bind is data of that row (`components.1.weight`). A list reference (`-> with items: holder.items`, `-> with rows: catalog.rows`) seals the slot to that list value; evaluation data cannot replace it. The `uses` declarations may appear before or after an alias binding. Repeating a name is valid on a numbered list. On a list with `-> key`, the copied literal keys must be unique; conflicts are planning errors.
+When the target slot is an instance list, the value is either one or more local `uses` names of the list's row Spec, or one list-typed data or rule reference (the same wiring as a scalar `-> with y: p.doubled`). `-> with components: spoke` adds one row and `-> with components: rim, hub, spoke` adds three rows in that comma order. Each alias row is a copy of the named instance: it lives under the list's own path (`components.1`) and its bindings are a copy of that instance's `-> with` bindings, also those a spec further out sets on it (`-> with t.hub.weight: 2`). A field no binding sets is the instance's too: evaluation data for it (`hub.weight`) is every such row's value, in the unit the row sizes, and without it or a default the instance's key is the missing data. Evaluation data for the row's own key (`components.1.weight`) replaces the value for that row only. Nothing flows from a row back to the instance. Rows of a list evaluation data replaces are new rows and take nothing from the instance. A list reference (`-> with items: holder.items`, `-> with rows: catalog.rows`) seals the slot to that list value; evaluation data cannot replace it. Its rows are copies, which take what the `uses` the list names writes on every row; a field both write is a planning error. The `uses` declarations may appear before or after an alias binding. Repeating a name is valid on a numbered list. On a list with `-> key`, the copied literal keys must be unique; conflicts are planning errors.
+
+Every bound slot is sealed: evaluation data for it is a request error. Only data a `uses` leaves unbound can be supplied at evaluate.
+
+A value bound by reference is taken as written, its number and unit, and sized by the type of the field that holds it: with `uses c: bron -> with hoeveelheid: a.hoeveelheid`, `2 doos` of `a` is two of `c`'s boxes. A value that can be in a dynamic unit the field's type lacks cannot be bound to it: a planning error. A minimum or maximum other than 0 in a dynamic unit is checked with the sizes of the instance the value's type belongs to.
+
+A value is filled once. Binding a slot that is already bound is a planning error: through a longer path (`-> with a.bonus: 20%` where the used spec writes `uses a -> with bonus: 15%`), in a row of a list, or in a row copied from a `uses` whose list dictates the field. A spec that wants a value it fills to stay adjustable binds it to data of its own (`data bonus: 15%` and `-> with bonus: bonus`).
+
+A binding on an instance, or on the `uses` a list names, reaches the rows filled from it. A list that only such bindings write on stays one evaluation data can replace; replaced rows are new rows, which take the bindings of the `uses` the list names.
+
+A path may step into a row a spec writes, by the row's number from 1: `-> with stappen.2.bedrag: 7`, and on through it (`-> with stappen.2.deel.toeslag: 1`). It fills that field of that row, once. Evaluation data can supply neither the field nor, any longer, the whole list that holds it; a list a request should be able to replace takes no such binding. A row number no spec writes is a planning error.
+
+The bindings of a `uses` also hold for every row of a list that names it (`data lines: order_line list` under `uses order_line -> with vat_rate: vat_rate`), and `uses part -> with ...` inside `spec part` binds the rows of its own `part list`. See [What a list dictates to its rows](../learn/lists.md#what-a-list-dictates-to-its-rows).
 
 Constraint chains (`-> ...`) on binding values are not allowed; they belong on `data`.
 
@@ -402,6 +414,17 @@ uses employee: base_employee
 rule employee_summary:
   employee.name
 ```
+
+### Global instances (`uses global`)
+
+`uses global x` (also `uses global alias: x`, with a repository qualifier or a date pin) reads the **global instance** of `x`: one instance per evaluation for every `uses global x` that specs of one repository write, at any depth and in every list row. The declaring repository owns it, so a library's `uses global x` and a consumer's `uses global x` are separate instances.
+
+- A field no spec writes takes evaluation data, under `global.x.<field>` for a global of the evaluated spec's repository and `<repo> global.x.<field>` for one of another repository (`@lib/pricing global.rates.usd_per_eur`). Show lists those inputs once, and `missing_data` names them by that key. A key through a slot path (`purchase.rates.usd_per_eur`) is a request error that names the global key.
+- `uses global x -> with f: v` writes `f` on the instance, and so does a path through a global slot of an imported spec (`uses purchase -> with rates.usd_per_eur: 2`). Every `uses global x` reads what is written. A value is written once: two writes of one field are a planning Error, also by two instances of one spec or by the rows of a list whose spec writes on the global. Evaluation data for a written field is a request error.
+- Because every spec can be the evaluated one, a test is a spec that writes the globals it pins: `uses global rates -> with usd_per_eur: 1.25` next to `uses order`.
+- Every `uses global x` of one repository names one spec version (date pins included); two versions are a planning Error. `uses global x -> effective` is a planning Error.
+- A unit whose size comes from the global (`usd`, sized by `rates.eur_per_usd`) resolves without qualification: every route reaches the one instance. A plain `uses x` is another instance, so the bare unit is then a planning Error that lists the qualified names.
+- `global` is a reserved keyword.
 
 ### A rule can return a spec instance
 
@@ -697,15 +720,15 @@ A list is an ordered sequence of rows of one type. See [Lists](../learn/lists.md
 
 | Form | Rows | Overridable |
 |------|------|-------------|
-| `data x: V list` | values of data type `V` (`money list`, `date range list`) | yes (whole list and/or dotted cells) |
-| `data x: spec list` | instances of `spec` | yes (whole list and/or dotted cells) |
+| `data x: V list` | values of data type `V` (`money list`, `date range list`) | yes (whole list and/or dotted rows) |
+| `data x: spec list` | instances of `spec` | yes (whole list; dotted keys only for fields a row does not write) |
 | `rule x: V list -> with ...` | fixed values | no |
 | `rule x: <list expression>` | computed / sealed catalog | no |
 
 - Import one Spec with `uses`, own a list with `data x: spec list`, or seal a catalog as a list-valued rule.
 - Pin and `@repo` stay on `uses`: `uses tax_bracket 2024` then `data brackets: tax_bracket list`; `uses @carrier/tariffs rate 2025-06-01` then `data rates: rate list`.
 - A list without rows is empty. A list is never missing data.
-- In a type position, a **`uses` Spec alias** or a **`data` instance list** names row fields: `data ordered: menu_item.drink` and `data ordered: menu.drink`. A list-valued rule is not a type path. In an expression, a dot on a list alias is allowed only inside a command argument, where it names the current row.
+- In a type position, a **`uses` Spec alias** or a **`data` instance list** names row fields: `data ordered: menu_item.drink` and `data ordered: menu.drink`. A list-valued rule is not a type path. A type with a unit that row data sizes is named through the `uses` alias in `data` (see [Qualifying units](#qualifying-units)). In an expression, a dot on a list alias is allowed only inside a command argument, where it names the current row.
 
 ### Rows: `-> with`
 
@@ -760,13 +783,13 @@ List commands are postfix `->` expressions in Rules and `unless` results. On a `
 
 ### Reserved keywords
 
-`list`, `key`, `find`, `first`, `last`, `sum`, `avg`, `product`, `count`, `min`, `max`, `any`, `all`, `where`, `sort`, `top`, `asc`, `desc`, `is`, `past`, `future`, `permille`, `mod`, `or` and `that` are reserved in any case. They cannot be data, rule, spec, alias or unit names.
+`list`, `key`, `find`, `first`, `last`, `sum`, `avg`, `product`, `count`, `min`, `max`, `any`, `all`, `where`, `sort`, `top`, `asc`, `desc`, `is`, `past`, `future`, `permille`, `mod`, `or`, `that`, `lower`, `upper` and `global` are reserved in any case. They cannot be data, rule, spec, alias or unit names.
 
 ### Evaluation data and results
 
-- A list is one input key with an array that replaces every source row: literal strings for a value list, objects keyed by row data names for an instance list. Unbound cells may also be patched with dotted ask keys (`staff.2.salary`) when the list already has a row; sending both the whole list and a dotted key for the same list in one request is an error. `name=value` and form bodies cannot carry a list.
+- A list is one input key with an array that replaces every source row: literal strings for a value list, objects keyed by row data names for an instance list. A field a row does not write may also be supplied with a dotted ask key (`staff.2.salary`); a field a row writes is a request error; one row of a value list is its own cell (`fares.2`). Sending both the whole list and a dotted key for the same list, in the request or in one row object, is an error. A dotted key under a list that names no row or field of it is an error, and so is one into a list bound by `uses -> with`. A bad value for a row of a value list vetoes the list, and two keys for one of its rows (`fares.1`, `fares.01`) are an error. `name=value` and form bodies cannot carry a list.
 - Missing row fields are reported by row number: `staff.2.salary`, `components.1.components.2.own_cost`.
-- A list result has `list` (one value per row). A row result, including a `uses` instance projected from a row, has `row` (`spec`, `effective`, `instance`, `index`); `instance` names the bound path (`staff.2`, `lines.1.item`) and `index` is a 0-based offset into the response's top-level `rows`, which lists each referenced row once with its `data` and `rules`.
+- A list result has `list` (one value per row). A row written in the spec is an instance like a `uses` instance: its result has `spec`. A row from evaluation data or appended by a rule, including a `uses` instance projected from such a row, has `row` (`spec`, `effective`, `instance`, `index`); `instance` names the bound path (`staff.2`, `lines.1.item`) and `index` is a 0-based offset into the response's top-level `rows`, which lists each referenced row once with its `data` and `rules`.
 - Show types have `kind: "list"` with `element` and `key` (`"numbered"` or `{"fields": [...]}`).
 
 ## Data
@@ -775,7 +798,7 @@ Every input slot and every named type is declared with `data`. The right-hand si
 
 ### Values
 
-A literal **fills** the slot and Lemma infers the type. Callers may override at evaluation time; interactive UIs typically skip review for filled fields (including literal `uses` block `  -> with` bindings on templates):
+A literal **fills** the slot and Lemma infers the type. Callers may override at evaluation time; interactive UIs typically skip review for filled fields. A `uses` block `  -> with` binding is different: it is sealed, so evaluation data for it is a request error and Show does not list it as Data:
 
 ```lemma
 spec employment
@@ -901,7 +924,7 @@ Each `->` row on a `data` declaration is a **data command**. Built-in primitives
 
 **For** `measure`**:**
 
-- `unit <name> <value>` - Define a unit (see [Compound units](#compound-units) for derived forms). The value is a number, a compound expression, or a reference to a `data` or `rule` of type `number` (the scale is evaluated before every rule that holds a value of that measure). Literals and `as` targets that use the unit follow [Qualifying units](#qualifying-units). Dynamic units may appear in compound expressions (including two distinct dynamic bases) and in `minimum`, `maximum`, `suggest`, and `option`. A compound that inherits dynamics uses `coefficient * Π settled(t_i)^e_i`. A unit factor is set per instance (`uses` alias or list row), never shared: write, convert, read, and display a dynamic unit through `uses` the same way as a literal one; a value from a row keeps that row's factors.
+- `unit <name> <value>` - Define a unit (see [Compound units](#compound-units) for derived forms). The value is a number, a compound expression, or a reference to a `data` or `rule` of type `number` (the scale is evaluated before every rule that holds a value of that measure). Literals and `as` targets that use the unit follow [Qualifying units](#qualifying-units). Dynamic units may appear in compound expressions (including two distinct dynamic bases) and in `minimum`, `maximum`, `suggest`, and `option`. A compound that inherits dynamics uses `coefficient * Π settled(t_i)^e_i`. A unit factor is set per instance (`uses` alias or list row), never shared except through `uses global`, which is one instance for the whole evaluation: write, convert, read, and display a dynamic unit through `uses` the same way as a literal one; a value from a row keeps that row's factors.
 - `minimum <value>` - Set minimum value
 - `maximum <value>` - Set maximum value
 - `help "<text>"` - Add help text
@@ -967,8 +990,44 @@ Qualify a unit when its bare name is ambiguous in scope; otherwise qualification
 | `kilogram` | Bare: the one type in scope that declares the unit |
 | `my_weight.kilogram` | Extension (or owning) type |
 | `units.mass.kilogram` | Import alias + type |
+| `lines.money.gbp` | Instance-list name + type: the unit of the list's rows |
 
 Several independent types may declare the same unit name, locally or through imports (`data bag: measure -> unit kilogram: 999` beside `uses lemma units`). Bare literals and `as` targets bind the only declarer in scope; when two or more types declare the name, a bare use is a planning error that lists the qualified forms to write instead. Qualified paths are `Type.unit` or `alias.Type.unit` (not `alias.unit`). Extensions inherit units: bare still binds the declarer; use `Type.unit` or cast to bind the extension. The same rule applies to each factor in a compound unit expression. Types of one family (a type and its extensions, or versions of one spec) must give a shared unit name the same value.
+
+Units reach a spec only through `uses` imports and its own types. A `uses` brings in the units of the types the used spec declares, not the units that spec has through its own `uses`. A list of a spec (`data lines: line list`) imports no units: outside the list's arguments a bare `gbp` binds the `uses line` instance's unit, and the rows' unit is written `lines.money.gbp`. Inside a list argument the row is in scope: a bare unit binds the row's own unit first (sized by that row's data and rules), and `line.money.gbp` names the import's. Literals and `as` targets resolve alike. A value read from a row and converted outside the list (`(lines -> first).amount as gbp`) takes the scale of the unit it names: the import's for `gbp` or `line.money.gbp`, its own row's for `lines.money.gbp`.
+
+A unit of the rows that data or a rule of the row sizes (`usd: eur_per_usd`) has a size only in one row, so planning requires every use to name one:
+
+- A value written in it (`1 lines.money.usd`) stands in an argument that a command over rows of that Spec reads once per row (`where`, `any`, `all`, `sum`, `avg`, `min`, `max`, `sort`), and takes each row's size. Anywhere else it is a planning error, in a rule or in `data`; write the unit of an instance (`line.money.usd`).
+- Outside such an argument, `as lines.money.usd` takes a value that names one row: a value read from a row or from a `uses` instance (`(lines -> first).price`, directly or through Rules), that value multiplied or divided by a number or ratio, a sum or difference of values of the same row, or a Rule whose branches are all such values. The same holds for `as number` on a value already in that unit. A `sum`, `min` or `max` over rows, `abs` or rounding of a value, a value combined from different rows or with a value of no row, a value of a value list, and the Spec's own data name no single row: a planning error. A unit that data of a global sizes has one size in every row; `as` into it is not checked, and vetoes when the converted value carries no size.
+- `data` cannot take a type with such a unit through the list name (`data fee: lines.money`, `data fees: lines.price list`); write the type through the `uses` (`line.price`).
+
+```lemma
+spec line
+
+data eur_per_usd: number
+data money: measure
+  -> unit eur: 1
+  -> unit usd: eur_per_usd
+
+data price: money
+
+
+spec basket
+
+uses line
+
+data lines: line list
+
+rule first_in_usd:
+  (lines -> first).price as lines.money.usd
+
+rule over_one_usd:
+  lines -> where price > 1 lines.money.usd -> count
+
+rule one_usd:
+  1 line.money.usd as eur
+```
 
 Custom units on `ratio` types follow the same rule. Builtin `percent` and `permille` (`%` / `%%`) are primitive: bare use always binds them (never require `Type.percent`), and they sit on every ratio type's unit list. `as percent` / `as permille` always works; `as` into a uniquely in-scope custom ratio unit (for example `basis_points`) works from any ratio.
 

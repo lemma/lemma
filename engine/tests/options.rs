@@ -1906,3 +1906,51 @@ rule also:
         json!(["espresso", "latte"])
     );
 }
+
+#[test]
+fn missing_data_options_of_a_uses_field_do_not_depend_on_other_requested_rules() {
+    let code = r#"
+spec trip
+data region: number list
+data extra: number
+rule offered:
+  region -> with extra
+data destination: number
+  -> option 1
+  -> options offered
+rule price:
+  destination
+
+spec booking
+data go: boolean
+uses t: trip
+rule cost:
+  0
+  unless go then t.price
+rule direct:
+  t.price
+"#;
+    let engine = load_ok(code);
+    let now = DateTimeValue::now();
+    let cost = |rules: &[&str]| {
+        let rules: Vec<String> = rules.iter().map(|rule| rule.to_string()).collect();
+        let response = engine
+            .evaluate(
+                None,
+                "booking",
+                Some(&now),
+                data(&[("t.region", list(vec![lit("2")])), ("t.extra", lit("3"))]),
+                Some(&rules),
+                false,
+            )
+            .unwrap_or_else(|error| panic!("evaluate booking: {error}"));
+        let result = rule(&response, "cost");
+        (
+            result.missing_data().to_vec(),
+            format!("{:?}", result.missing_data_options()),
+        )
+    };
+    let alone = cost(&["cost"]);
+    assert_eq!(cost(&["cost", "direct"]), alone);
+    assert_eq!(cost(&["direct", "cost"]), alone);
+}

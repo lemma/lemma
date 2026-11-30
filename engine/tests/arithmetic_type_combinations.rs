@@ -1165,3 +1165,73 @@ rule multiplied: (a as eur as number) * (b as eur as number)"#;
         val
     );
 }
+
+// ═══════════════════════════════════════════════════════════════════
+// Arithmetic on non-numeric operands of one type is a planning error
+// ═══════════════════════════════════════════════════════════════════
+
+#[test]
+fn boolean_add_boolean_rejected() {
+    let code = r#"spec t
+rule result: true + false"#;
+    expect_plan_error(code, "Cannot apply '+' to boolean and boolean.");
+}
+
+#[test]
+fn veto_probes_add_rejected() {
+    let code = r#"spec t
+data x: number
+rule probe: x is not veto
+rule result: probe + probe"#;
+    expect_plan_error(code, "Cannot apply '+' to boolean and boolean.");
+}
+
+#[test]
+fn text_add_text_rejected() {
+    let code = r#"spec t
+rule result: "a" + "b""#;
+    expect_plan_error(code, "Cannot apply '+' to text and text.");
+}
+
+#[test]
+fn every_operator_on_booleans_rejected() {
+    for operator in ["+", "-", "*", "/", "mod", "^"] {
+        let code = format!("spec t\nrule result: true {operator} false");
+        expect_plan_error(
+            &code,
+            &format!("Cannot apply '{operator}' to boolean and boolean."),
+        );
+    }
+}
+
+#[test]
+fn every_operator_on_text_rejected() {
+    for operator in ["+", "-", "*", "/", "mod", "^"] {
+        let code = format!("spec t\nrule result: \"a\" {operator} \"b\"");
+        expect_plan_error(
+            &code,
+            &format!("Cannot apply '{operator}' to text and text."),
+        );
+    }
+}
+
+#[test]
+fn list_add_list_rejected() {
+    let code = r#"spec t
+data xs: number list
+  -> with 1, 2
+rule result: xs + xs"#;
+    expect_plan_error(code, "Cannot apply '+' to xs and xs.");
+}
+
+#[test]
+fn spec_instances_add_rejected() {
+    let code = r#"spec item
+data v: number
+
+spec t
+uses a: item
+uses b: item
+rule result: a + b"#;
+    expect_plan_error(code, "spec instance is not a value here (got item)");
+}

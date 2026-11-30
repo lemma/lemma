@@ -1,7 +1,7 @@
 //! Whole-list evaluation data, shape request Errors, whole-list vetoes, limits.
 
 use crate::lists::{
-    assert_contains, boolean, data, evaluate, evaluate_err, list, lit, load_ok,
+    assert_contains, boolean, data, evaluate, evaluate_err, evaluate_explain, list, lit, load_ok,
     load_ok_with_limits, map, missing_data, value, veto_reason,
 };
 use lemma::ResourceLimits;
@@ -829,4 +829,357 @@ rule out: c.first_qty
         )]),
     );
     assert_eq!(value(&response, "out"), "5");
+}
+
+/// A row spec whose `gbp` unit is sized by a rule of the row itself: every row settles
+/// `gbp` with its own `rate`.
+const LINE_IN_ROW_SCALED_UNIT: &str = r#"
+spec line
+data rate: number
+data money: measure
+  -> unit eur: 1
+  -> unit gbp: gbp_in_eur
+rule gbp_in_eur:
+  rate
+data amount: money
+"#;
+
+/// `order` (`uses line`, `lines: line list`) with rule `out: rule`.
+fn order_with_rule(rule: &str) -> String {
+    format!(
+        "{LINE_IN_ROW_SCALED_UNIT}\nspec order\nuses line\ndata lines: line list\nrule out:\n  {rule}\n"
+    )
+}
+
+/// `order` with `rule` over `lines`, rows of [`LINE_IN_ROW_SCALED_UNIT`] at 0.86 and 0.5;
+/// `import_rate` is the rate of the `uses line` instance, unbound when `None`.
+fn evaluate_order_rule_with(rule: &str, import_rate: Option<&str>) -> lemma::Response {
+    let engine = load_ok(&order_with_rule(rule));
+    let rows = list(vec![
+        map(&[("amount", lit("10 gbp")), ("rate", lit("0.86"))]),
+        map(&[("amount", lit("10 gbp")), ("rate", lit("0.5"))]),
+    ]);
+    let inputs = match import_rate {
+        Some(rate) => data(&[("lines", rows), ("line.rate", lit(rate))]),
+        None => data(&[("lines", rows)]),
+    };
+    evaluate(&engine, "order", inputs)
+}
+
+fn evaluate_order_rule(rule: &str) -> lemma::Response {
+    evaluate_order_rule_with(rule, None)
+}
+
+#[test]
+fn row_field_in_a_unit_sized_by_a_row_rule_sums() {
+    let response = evaluate_order_rule("lines -> sum amount");
+    assert_eq!(value(&response, "out"), "13.6 eur");
+}
+
+#[test]
+fn row_field_in_a_unit_sized_by_a_row_rule_takes_the_max() {
+    let response = evaluate_order_rule("lines -> max amount");
+    assert_eq!(value(&response, "out"), "8.6 eur");
+}
+
+#[test]
+fn per_row_literal_after_a_row_field_settles_in_its_row() {
+    let response = evaluate_order_rule("lines -> sum (amount + 1 gbp)");
+    assert_eq!(value(&response, "out"), "14.96 eur");
+}
+
+#[test]
+fn per_row_literal_before_a_row_field_settles_in_its_row() {
+    let response = evaluate_order_rule("lines -> sum (1 gbp + amount)");
+    assert_eq!(value(&response, "out"), "14.96 eur");
+}
+
+#[test]
+fn per_row_literal_in_a_filter_after_a_row_field_settles_in_its_row() {
+    let response = evaluate_order_rule("lines -> where amount > 9 gbp -> count");
+    assert_eq!(value(&response, "out"), "2");
+}
+
+#[test]
+fn per_row_literal_in_a_filter_before_a_row_field_settles_in_its_row() {
+    let response = evaluate_order_rule("lines -> where 11 gbp > amount -> count");
+    assert_eq!(value(&response, "out"), "2");
+}
+
+#[test]
+fn per_row_conversion_to_a_unit_sized_by_a_row_rule_settles_in_its_row() {
+    let response = evaluate_order_rule("lines -> sum (amount as gbp as number)");
+    assert_eq!(value(&response, "out"), "20");
+}
+
+#[test]
+fn per_row_conversion_qualified_by_the_list_settles_in_its_row() {
+    let response = evaluate_order_rule("lines -> sum (amount as lines.money.gbp as number)");
+    assert_eq!(value(&response, "out"), "20");
+}
+
+#[test]
+fn per_row_literal_qualified_by_the_import_uses_the_import_scale() {
+    let response =
+        evaluate_order_rule_with("lines -> sum (amount + 1 line.money.gbp)", Some("0.25"));
+    assert_eq!(value(&response, "out"), "14.1 eur");
+}
+
+#[test]
+fn literal_outside_a_list_uses_the_import_unit() {
+    let response = evaluate_order_rule_with("1 gbp as eur", Some("0.25"));
+    assert_eq!(value(&response, "out"), "0.25 eur");
+}
+
+#[test]
+fn literal_outside_a_list_qualified_by_the_import_uses_the_import_unit() {
+    let response = evaluate_order_rule_with("1 line.money.gbp as eur", Some("0.25"));
+    assert_eq!(value(&response, "out"), "0.25 eur");
+}
+
+#[test]
+fn row_value_converted_outside_a_list_uses_the_import_scale() {
+    let response =
+        evaluate_order_rule_with("(lines -> first).amount as gbp as number", Some("0.25"));
+    assert_eq!(value(&response, "out"), "34.4");
+}
+
+#[test]
+fn row_value_converted_outside_a_list_qualified_by_the_list_uses_its_row_scale() {
+    let response = evaluate_order_rule_with(
+        "(lines -> first).amount as lines.money.gbp as number",
+        Some("0.25"),
+    );
+    assert_eq!(value(&response, "out"), "10");
+}
+
+#[test]
+fn row_value_converted_outside_a_list_misses_the_unbound_import_scale() {
+    let response = evaluate_order_rule("(lines -> first).amount as gbp as number");
+    assert_eq!(
+        missing_data(&response, "out"),
+        vec!["line.rate".to_string()]
+    );
+}
+
+/// `order` whose rows size `usd` by their own data `eur_per_usd`, with rule `out: rule`.
+fn order_with_row_data_rate(rule: &str) -> String {
+    format!(
+        r#"
+spec line
+data eur_per_usd: number
+data money: measure
+  -> unit eur: 1
+  -> unit usd: eur_per_usd
+data price: money
+
+spec order
+uses line
+data lines: line list
+rule out:
+  {rule}
+"#
+    )
+}
+
+fn evaluate_row_data_rate(rule: &str, rows: Vec<lemma::EvaluateDataValue>) -> lemma::Response {
+    let engine = load_ok(&order_with_row_data_rate(rule));
+    evaluate(&engine, "order", data(&[("lines", list(rows))]))
+}
+
+#[test]
+fn row_value_converted_outside_a_list_by_its_row_rate() {
+    let response = evaluate_row_data_rate(
+        "(lines -> first).price as lines.money.usd",
+        vec![map(&[("price", lit("10 eur")), ("eur_per_usd", lit("2"))])],
+    );
+    assert_eq!(value(&response, "out"), "5 usd");
+}
+
+#[test]
+fn row_value_converted_outside_a_list_misses_its_rows_rate() {
+    let response = evaluate_row_data_rate(
+        "(lines -> first).price as lines.money.usd",
+        vec![map(&[("price", lit("10 eur"))])],
+    );
+    let missing = missing_data(&response, "out");
+    assert!(
+        missing.iter().any(|key| key.contains("eur_per_usd")),
+        "{missing:?}"
+    );
+}
+
+#[test]
+fn row_value_converted_outside_a_list_with_a_zero_row_rate_vetoes() {
+    let response = evaluate_row_data_rate(
+        "(lines -> first).price as lines.money.usd",
+        vec![map(&[("price", lit("10 eur")), ("eur_per_usd", lit("0"))])],
+    );
+    assert_contains(
+        &veto_reason(&response, "out"),
+        "unit conversion factor must be greater than zero",
+    );
+}
+
+#[test]
+fn appended_row_value_converted_by_its_row_rate() {
+    let response = evaluate_row_data_rate(
+        "(lines -> with price: 4 eur, eur_per_usd: 2 -> last).price as lines.money.usd",
+        Vec::new(),
+    );
+    assert_eq!(value(&response, "out"), "2 usd");
+}
+
+#[test]
+fn appended_row_value_converted_misses_its_rows_rate() {
+    let response = evaluate_row_data_rate(
+        "(lines -> with price: 4 eur -> last).price as lines.money.usd",
+        Vec::new(),
+    );
+    let missing = missing_data(&response, "out");
+    assert!(
+        missing.iter().any(|key| key.contains("eur_per_usd")),
+        "{missing:?}"
+    );
+}
+
+#[test]
+fn appended_row_value_explains() {
+    let engine = load_ok(&order_with_row_data_rate(
+        "(lines -> with price: 4 eur, eur_per_usd: 2 -> last).price",
+    ));
+    let response = evaluate_explain(&engine, "order", data(&[("lines", list(Vec::new()))]));
+    assert_eq!(value(&response, "out"), "4 eur");
+}
+
+#[test]
+fn appended_row_value_converted_explains() {
+    let engine = load_ok(&order_with_row_data_rate(
+        "(lines -> with price: 4 eur, eur_per_usd: 2 -> last).price as lines.money.usd",
+    ));
+    let response = evaluate_explain(&engine, "order", data(&[("lines", list(Vec::new()))]));
+    assert_eq!(value(&response, "out"), "2 usd");
+}
+
+#[test]
+fn a_branch_over_rows_beside_data_in_the_rows_measure() {
+    let engine = load_ok(
+        r#"
+spec line
+data eur_per_usd: number
+data money: measure
+  -> unit eur: 1
+  -> unit usd: eur_per_usd
+data price: money
+
+spec order
+uses line
+data total: line.money
+data lines: line list
+rule out:
+  lines -> sum(price)
+  unless (lines -> count) > 1 then lines -> sum((2 lines.money.usd) as eur)
+"#,
+    );
+    let response = evaluate(
+        &engine,
+        "order",
+        data(&[(
+            "lines",
+            list(vec![
+                map(&[("price", lit("10 usd")), ("eur_per_usd", lit("2"))]),
+                map(&[("price", lit("10 usd")), ("eur_per_usd", lit("4"))]),
+            ]),
+        )]),
+    );
+    assert_eq!(value(&response, "out"), "12 eur");
+}
+
+#[test]
+fn a_value_list_row_that_names_a_rule_passed_to_a_used_spec() {
+    let error = crate::lists::load_planning_err(
+        r#"
+spec money_spec
+data money: measure
+  -> unit eur: 1
+
+spec holder
+uses money_spec
+data posten: money_spec.money list
+rule total:
+  posten -> sum
+
+spec reader
+uses money_spec
+uses holder
+  -> with posten: mine
+data mine: money_spec.money list
+  -> with fee
+  -> with 1 eur
+rule fee:
+  14.75 eur
+rule total:
+  holder.total
+"#,
+    );
+    assert_contains(
+        &error,
+        "a row of value list `mine` is a value (`-> with 2 eur`), not a reference: `fee`",
+    );
+}
+
+/// `order` whose rows size `usd` through their own `uses exchange`, with rule `out: rule`,
+/// rows at rate 2 and the `uses line` instance's exchange at rate 4.
+fn evaluate_row_import_rate(rule: &str) -> lemma::Response {
+    let engine = load_ok(&format!(
+        r#"
+spec exchange
+data eur_per_usd: number
+data money: measure
+  -> unit eur: 1
+  -> unit usd: eur_per_usd
+
+spec line
+uses exchange
+data price: exchange.money
+
+spec order
+uses line
+data lines: line list
+rule out:
+  {rule}
+"#
+    ));
+    evaluate(
+        &engine,
+        "order",
+        data(&[
+            (
+                "lines",
+                list(vec![map(&[
+                    ("price", lit("10 eur")),
+                    ("exchange.eur_per_usd", lit("2")),
+                ])]),
+            ),
+            ("line.exchange.eur_per_usd", lit("4")),
+        ]),
+    )
+}
+
+#[test]
+fn row_value_through_the_rows_uses_converted_by_the_unit_in_scope() {
+    let response = evaluate_row_import_rate("(lines -> first).price as usd");
+    assert_eq!(value(&response, "out"), "2.5 usd");
+}
+
+#[test]
+fn row_value_through_the_rows_uses_converted_by_the_import_unit() {
+    let response = evaluate_row_import_rate("(lines -> first).price as line.exchange.usd");
+    assert_eq!(value(&response, "out"), "2.5 usd");
+}
+
+#[test]
+fn row_value_through_the_rows_uses_converted_by_the_rows_unit() {
+    let response = evaluate_row_import_rate("(lines -> first).price as lines.exchange.usd");
+    assert_eq!(value(&response, "out"), "5 usd");
 }

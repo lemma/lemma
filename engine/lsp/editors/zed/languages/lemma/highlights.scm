@@ -30,7 +30,7 @@
 (meta_header name: (identifier) @property)
 
 ((identifier) @keyword
-  (#match? @keyword "^(?i)(uses|with)$"))
+  (#match? @keyword "^(?i)(uses|global|with)$"))
 
 ((identifier) @keyword.control
   (#match? @keyword.control "^(?i)(unless|then|that|not|and|or|in|as|is|mod|veto|now|past|future|effective|permille|calendar)$"))

@@ -168,7 +168,7 @@ fn cast_number_to_unit(
 fn cast_measure_to_unit(
     magnitude: RationalInteger,
     unit_name: &str,
-    instance_factors: Option<Arc<std::collections::BTreeMap<String, RationalInteger>>>,
+    instance_factors: Option<Arc<crate::planning::semantics::InstanceFactors>>,
 ) -> OperationResult {
     OperationResult::from_bound(BoundValueKind {
         value: ValueKind::Measure(magnitude),

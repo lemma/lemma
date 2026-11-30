@@ -351,6 +351,7 @@ impl Parser {
         let start_line = spec_token.span.line;
 
         let (name, name_span) = self.parse_spec_name()?;
+        self.reject_dotted_name("spec", &name, name_span)?;
         crate::limits::check_max_length(
             &name,
             self.max_spec_name_length,
@@ -420,7 +421,22 @@ impl Parser {
             }
         }
 
-        for data in data {
+        let has_own_list = data.iter().any(|row| {
+            matches!(
+                &row.value,
+                DataValue::Definition {
+                    base: Some(ParentType::List { inner }),
+                    ..
+                } if matches!(
+                    inner.as_ref(),
+                    ParentType::Custom { name: element } if element.eq_ignore_ascii_case(&name)
+                )
+            )
+        });
+        for mut data in data {
+            if has_own_list {
+                data.value = own_rows_value(&name, &data.reference, data.value);
+            }
             spec = spec.add_data(data);
         }
         for rule in rules {
@@ -462,6 +478,23 @@ impl Parser {
         Ok((tok.text.of(&self.source).to_string(), tok.span))
     }
 
+    /// A spec or repository name has no `.`: `.` separates path segments (`alias.Type`,
+    /// `global.x.field`, `<repo> global.x.field`), so a dotted name would make those paths
+    /// ambiguous. `kind` is `spec` or `repository`.
+    fn reject_dotted_name(&self, kind: &str, name: &str, span: Span) -> Result<(), Error> {
+        if !name.contains('.') {
+            return Ok(());
+        }
+        Err(Error::parsing(
+            format!("'.' is not allowed in {kind} names: '{name}'"),
+            self.make_source(span),
+            Some(format!(
+                "Separate the parts with '/' or '_' instead: `{}`",
+                name.replace('.', "/")
+            )),
+        ))
+    }
+
     /// Parse a repository qualifier as one opaque [`TokenKind::LogicalName`].
     fn parse_repository_qualifier(&mut self) -> Result<(RepositoryQualifier, Span), Error> {
         let tok = self.next_logical_name()?;
@@ -476,6 +509,7 @@ impl Parser {
                 ),
             ));
         }
+        self.reject_dotted_name("repository", tok.text.of(&self.source), tok.span)?;
         Ok((
             RepositoryQualifier {
                 name: tok.text.of(&self.source).to_string(),
@@ -490,6 +524,7 @@ impl Parser {
         let mut repository = None;
         let mut repository_span = None;
         let (spec_name, spec_name_span) = if first.text.of(&self.source).starts_with('@') {
+            self.reject_dotted_name("repository", first.text.of(&self.source), first.span)?;
             repository = Some(RepositoryQualifier {
                 name: first.text.of(&self.source).to_string(),
             });
@@ -505,6 +540,7 @@ impl Parser {
                     ),
                 ));
             }
+            self.reject_dotted_name("repository", first.text.of(&self.source), first.span)?;
             repository = Some(RepositoryQualifier {
                 name: first.text.of(&self.source).to_string(),
             });
@@ -513,6 +549,7 @@ impl Parser {
         } else {
             (first.text.of(&self.source).to_string(), first.span)
         };
+        self.reject_dotted_name("spec", &spec_name, spec_name_span)?;
         let effective = self.parse_spec_ref_trailing_effective()?;
         let target_span = self.span_covering(&spec_name_span, &self.last_span);
 
@@ -696,6 +733,12 @@ impl Parser {
     }
 
     fn parse_reference(&mut self) -> Result<Reference, Error> {
+        self.parse_path(false)
+    }
+
+    /// A dotted path of names. With `row_numbers`, a segment after a name may also be
+    /// the number of a list row (`stappen.2.bedrag`).
+    fn parse_path(&mut self, row_numbers: bool) -> Result<Reference, Error> {
         let mut segments = Vec::new();
 
         let first = self.next()?;
@@ -724,7 +767,8 @@ impl Parser {
         while self.at(&TokenKind::Dot)? {
             self.next()?; // consume .
             let seg = self.next()?;
-            if !can_be_label(&seg.kind) {
+            let is_row_number = row_numbers && self.is_row_number(&seg);
+            if !can_be_label(&seg.kind) && !is_row_number {
                 return Err(self.error_at_token(
                     &seg,
                     format!("Expected an identifier after '.', found {}", seg.kind),
@@ -860,9 +904,10 @@ impl Parser {
         Ok(())
     }
 
-    /// Parse a single `uses` item: `[alias ':']` then [`Self::parse_spec_ref_target`] (optional
-    /// repository qualifier, spec name, optional effective date pin).
-    fn parse_uses_item(&mut self, start_span: &Span) -> Result<LemmaData, Error> {
+    /// Parse a single `uses` item after `uses` and an optional `global`: `[alias ':']` then
+    /// [`Self::parse_spec_ref_target`] (optional repository qualifier, spec name, optional
+    /// effective date pin).
+    fn parse_uses_item(&mut self, start_span: &Span, global: bool) -> Result<LemmaData, Error> {
         let explicit_alias = if self.lexer.peek_second()?.kind == TokenKind::Colon {
             let peek = *self.peek()?;
             if is_keyword(&peek.kind) {
@@ -979,6 +1024,7 @@ impl Parser {
                 spec_ref,
                 bindings,
                 effective_ref,
+                global,
             },
             self.make_source(span),
         ))
@@ -1199,7 +1245,7 @@ impl Parser {
         let mut bindings = Vec::new();
         let mut binding_start_span = with_token.span;
         loop {
-            let path = self.parse_reference()?;
+            let path = self.parse_path(true)?;
             for segment in path.segments.iter().chain(std::iter::once(&path.name)) {
                 crate::limits::check_max_length(
                     segment,
@@ -1313,29 +1359,47 @@ impl Parser {
         if self.at_command_terminator()? {
             return Ok(false);
         }
-        self.at_path_then_colon()
+        self.at_path_then_colon_with(true)
+    }
+
+    /// Whether `token` is digits only, as a list row is numbered in a path.
+    fn is_row_number(&self, token: &Token) -> bool {
+        token.kind == TokenKind::NumberLit
+            && token
+                .text
+                .of(&self.source)
+                .chars()
+                .all(|ch| ch.is_ascii_digit())
     }
 
     /// True when the next tokens are `label (. label)* :`, the start of a field pair.
     /// Does not consume input.
     fn at_path_then_colon(&mut self) -> Result<bool, Error> {
+        self.at_path_then_colon_with(false)
+    }
+
+    /// [`Self::at_path_then_colon`]; with `row_numbers`, of a path as
+    /// [`Self::parse_path`] reads it.
+    fn at_path_then_colon_with(&mut self, row_numbers: bool) -> Result<bool, Error> {
         if !can_be_label(&self.peek()?.kind) {
             return Ok(false);
         }
         let checkpoint = self.checkpoint();
-        let result = self.scan_path_then_colon();
+        let result = self.scan_path_then_colon(row_numbers);
         self.restore(checkpoint);
         result
     }
 
-    fn scan_path_then_colon(&mut self) -> Result<bool, Error> {
+    fn scan_path_then_colon(&mut self, row_numbers: bool) -> Result<bool, Error> {
         self.next()?;
         loop {
             match self.peek()?.kind {
                 TokenKind::Colon => return Ok(true),
                 TokenKind::Dot => {
                     self.next()?;
-                    if !can_be_label(&self.peek()?.kind) {
+                    let segment = *self.peek()?;
+                    if !(can_be_label(&segment.kind) || row_numbers && self.is_row_number(&segment))
+                    {
                         return Ok(false);
                     }
                     self.next()?;
@@ -1348,7 +1412,20 @@ impl Parser {
     fn parse_uses_statement(&mut self) -> Result<LemmaData, Error> {
         let uses_token = self.expect(&TokenKind::Uses)?;
         let start_span = uses_token.span;
-        self.parse_uses_item(&start_span)
+        let global = if self.at(&TokenKind::Global)? {
+            let global_token = self.next()?;
+            if self.at(&TokenKind::Colon)? {
+                return Err(self.error_at_token_with_suggestion(
+                    &global_token,
+                    "'global' is a reserved keyword and cannot be used as a name",
+                    "Choose a different name that is not a reserved keyword",
+                ));
+            }
+            true
+        } else {
+            false
+        };
+        self.parse_uses_item(&start_span, global)
     }
 
     // ========================================================================
@@ -1514,7 +1591,14 @@ impl Parser {
                 "Write `uses @repo Spec [pin]`, then `data name: Spec list` or `rule name: Spec list`.",
             ));
         }
-        let (name, _) = self.parse_spec_name()?;
+        let (name, span) = self.parse_spec_name()?;
+        if name.split('.').any(str::is_empty) {
+            return Err(Error::parsing(
+                format!("Expected a name on both sides of '.', found '{name}'"),
+                self.make_source(span),
+                Some("Write `alias.typename`, where `alias` is the `uses` import name."),
+            ));
+        }
         if let Some((alias, type_name)) = name.rsplit_once('.') {
             return Ok(ParentType::Qualified {
                 spec_alias: alias.to_string(),
@@ -5203,6 +5287,28 @@ fn build_command(builder: CommandBuild, value: ExprVal) -> ListCommand {
         CommandBuild::With => ListCommand::With {
             rows: rows_of(value),
         },
+    }
+}
+
+/// `uses x -> with f: v` inside `spec x` is what `x` writes on its own rows
+/// ([`DataValue::OwnRows`]); any other value is itself.
+fn own_rows_value(spec: &str, reference: &Reference, value: DataValue) -> DataValue {
+    match value {
+        DataValue::Import {
+            spec_ref,
+            bindings,
+            effective_ref: None,
+            global: false,
+        } if !bindings.is_empty()
+            && spec_ref.repository.is_none()
+            && spec_ref.effective.is_none()
+            && spec_ref.name.eq_ignore_ascii_case(spec)
+            && reference.is_local()
+            && reference.name.eq_ignore_ascii_case(spec) =>
+        {
+            DataValue::OwnRows { spec_ref, bindings }
+        }
+        other => other,
     }
 }
 

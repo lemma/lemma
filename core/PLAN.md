@@ -15,9 +15,8 @@ All files build. The reports of `plan` are per spot (program, measure, definitio
 | Theorem | State |
 |---|---|
 | Determinism (3) | proven (`Determinism.lean`) |
-| A veto is final (10) | proven (`VetoFinal.lean`) |
-| Provenance (4): passed on, raised, found | proven (`Provenance`, `Raised`, `Defined`, `ProvenanceTheorem`) |
-| Provenance (4): present | proven (part of `provenance`) |
+| A final violation is final (10) | proven, sharpened to the text (`FinalIsFinal.lean`) |
+| Provenance (4): reads or fails, passed on in the order of 7.3, exactly when none fails, the order of a supplied `given` (7.8), found, present | proven (`Provenance`, `Raised`, `Defined`, `PassedOn`, `PassedSupplied`, `SuppliedSources`, `ProvenanceTheorem`); `Raises` is gone, `Fails` is the one notion |
 | Explanation faithfulness (5) | proven (`Explains.lean`) |
 | `reportsComplete` | proven (`ReportsComplete.lean`) |
 | Primitive contract (8): soundness, exact arithmetic, approximate functions | proven (`PrimitiveSound.lean`) |
@@ -75,7 +74,9 @@ Done (2026-11-28): `CORE.md` and `SUGAR.md` follow the RFC (sections 3, 4, 9). T
 
 Done: the proofs follow the statements and all build (`determinism`, `finalIsFinal`, `provenance`, `explains`, `reportsComplete`, `primitiveSound`, `typeSoundness`; axioms: `propext`, `Classical.choice`, `Quot.sound` only). Earlier plan for the order of work: the type-soundness files `P_*` and `F_*` (agents, parallel), `Determinism`, `FinalIsFinal`, `Provenance`, `Raised`, `Defined`, `ProvenanceTheorem`, `Explains`, then `FR_*` and `Main1` to `Main5`. `PrimitiveSound` and `ReportsComplete` build.
 
-Decided 2026-11-29: a request value that names an instance the request does not make (a row beyond the row count of its list) has the wrong shape, so it is a `shape` violation where read (`CORE.md` 7.2). This closes the case in which the proof of the answer exists found a `given` without a rule. The theorems range order, list keys and stability are stated for the swept answers of a setup (reachable places); for a bare `IsAnswer` they are false.
+Decided 2026-11-30: a source raised by a rule and one held by a read is one source (a source is a subject and a requirement), so "raised" and "passed on" are not exclusive. Theorem 4 says every source is held by a read or fails at the place, the sources that do not fail are in the order of 7.3, with none failing exactly those 7.3 selects, and a supplied `given` has the exact order of 7.8 (items in order, lo then hi, an amount's paths then the sizes, a failing part giving its own source at its place). Written in `CORE.md` 7.8 and 12.4, the Lean and the proofs follow.
+
+Also done since 2026-11-29 (audit of `CORE.md` against the Lean, fixes A1 to A9): a subject's binders are the list operators that bind the elements (`Frame.extend f op t j`); shape carries the member type; a supplied amount is `mul(n, product of sizes)`; unit sizes are places that raise `scalePositive` in the size frame, read by `unit` and supplied amounts for every instance that is a value; the bound counts the rows of a root that a request makes (`RequestRows`, `OpenTo`); a keyed table is read as the list of its rows (`keyed ≼ list`); theorem 10 sharpened (deciding operand gives that value, else a non-final source). Decided 2026-11-29: a request value that names an instance the request does not make (a row beyond the row count of its list) has the wrong shape, so it is a `shape` violation where read (`CORE.md` 7.2). This closes the case in which the proof of the answer exists found a `given` without a rule. The theorems range order, list keys and stability are stated for the swept answers of a setup (reachable places); for a bare `IsAnswer` they are false.
 
 Not yet done: `SUGAR.md` still has to be checked against the Lean when the front end is written.
 

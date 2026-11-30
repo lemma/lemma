@@ -195,9 +195,9 @@ theorem pureF_endOut (upper : Bool) : PureF (endOut upper) := by
   · simp only [Option.some.injEq] at h; subst h; exact Outcome.Pure.of_val _
   · simp at h
 
-theorem pureF_withinOut : PureF withinOut := by
+theorem pureF_memberOut : PureF memberOut := by
   intro vs o h
-  unfold withinOut at h
+  unfold memberOut at h
   split at h
   · split at h
     · simp only [Option.some.injEq] at h; subst h; exact Outcome.Pure.of_val _
@@ -379,7 +379,7 @@ theorem Step.pure {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outco
   | self => exact Outcome.Pure.of_val _
   | apply => exact Outcome.Pure.of_val _
   | list => exact Outcome.Pure.of_val _
-  | member hD hm hh => exact hP _ _ hh
+  | name hD hm hh => exact hP _ _ hh
   | binder ht hf => exact hf.pure hP
   | project he hD hm hh => exact hP _ _ hh
   | projectNone he hn => exact hP _ _ he
@@ -394,7 +394,7 @@ theorem Step.pure {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outco
   | range hg ho => exact strict_pure pureF_rangeOut ho
   | lower hg ho => exact strict_pure (pureF_endOut _) ho
   | upper hg ho => exact strict_pure (pureF_endOut _) ho
-  | within hg ho => exact strict_pure pureF_withinOut ho
+  | member hg ho => exact strict_pure pureF_memberOut ho
   | and hg ho => exact junction_pure ho
   | or hg ho => exact junction_pure ho
   | choose hc => exact hc.pure hP
@@ -1331,9 +1331,9 @@ theorem Step.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Rel
   | violate hg0 ho =>
     cases h' with
     | violate hg' ho' => exact strict_ob (Dom.of_forall₂ (Gets.ob hR hg0 hg')) ho ho' (fun _ => rfl)
-  | member hD hm hh =>
+  | name hD hm hh =>
     cases h' with
-    | member hD' hm' hh' =>
+    | name hD' hm' hh' =>
       have e1 := hD.symm.trans hD'
       cases e1
       have e2 := hm.symm.trans hm'
@@ -1414,9 +1414,9 @@ theorem Step.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Rel
   | upper hg0 ho =>
     cases h' with
     | upper hg' ho' => exact strict_ob (Dom.of_forall₂ (Gets.ob hR hg0 hg')) ho ho' (fun _ => rfl)
-  | within hg0 ho =>
+  | member hg0 ho =>
     cases h' with
-    | within hg' ho' => exact strict_ob (Dom.of_forall₂ (Gets.ob hR hg0 hg')) ho ho' (fun _ => rfl)
+    | member hg' ho' => exact strict_ob (Dom.of_forall₂ (Gets.ob hR hg0 hg')) ho ho' (fun _ => rfl)
   | and hg0 ho =>
     cases h' with
     | and hg' ho' => exact junction_ob hR hP hg0 hg' ho ho'

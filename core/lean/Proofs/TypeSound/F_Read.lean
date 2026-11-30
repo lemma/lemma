@@ -64,9 +64,9 @@ theorem soundFam_read (I : Infra) : SoundFam Fam.read := by
   | node hl hloc hparts =>
   have hself := hloc.2
   cases hP with
-  | member hT =>
+  | name hT =>
     cases hstep with
-    | member hD hm h =>
+    | name hD hm h =>
       rename_i D m
       obtain ⟨hmem, hlab⟩ := member_mem_label hm
       have hTm : m.ty = T := by

@@ -227,10 +227,10 @@ inductive Step (c : Ctx) (M : Memo) : Place → List Place → Outcome → Prop 
   | text {Φ : Frame} {s : List Nat} : Step c M ⟨Φ, .text s⟩ [] (.val (.text s))
   | self {Φ : Frame} : Step c M ⟨Φ, .self⟩ [] (.val (.inst Φ.instance))
   /-- A member of the instance of the frame: the outcome of the member's place (7.9). -/
-  | member {Φ : Frame} {l : Nat} {D : Definition} {m : MemberDecl} {o : Outcome}
+  | name {Φ : Frame} {l : Nat} {D : Definition} {m : MemberDecl} {o : Outcome}
       (hD : c.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
       (h : M ⟨Φ.instance.frame l, m.expr⟩ = some o) :
-      Step c M ⟨Φ, .member l⟩ [⟨Φ.instance.frame l, m.expr⟩] o
+      Step c M ⟨Φ, .name l⟩ [⟨Φ.instance.frame l, m.expr⟩] o
   /-- A binder: force its thunk (7.9). -/
   | binder {Φ : Frame} {k : Nat} {t : Thunk} {rs : List Place} {o : Outcome}
       (ht : Φ.binders[k]? = some t) (h : Forces M t rs o) : Step c M ⟨Φ, .binder k⟩ rs o
@@ -293,9 +293,9 @@ positions of the elements that enclose it; nothing is read (7.9). -/
   | upper {Φ : Frame} {e : Expr} {os : List Outcome} {o : Outcome}
       (h : Gets M [⟨Φ, e⟩] os) (ho : strict os (endOut true) = some o) :
       Step c M ⟨Φ, .upper e⟩ [⟨Φ, e⟩] o
-  | within {Φ : Frame} {x r : Expr} {os : List Outcome} {o : Outcome}
-      (h : Gets M [⟨Φ, x⟩, ⟨Φ, r⟩] os) (ho : strict os withinOut = some o) :
-      Step c M ⟨Φ, .within x r⟩ [⟨Φ, x⟩, ⟨Φ, r⟩] o
+  | member {Φ : Frame} {x r : Expr} {os : List Outcome} {o : Outcome}
+      (h : Gets M [⟨Φ, x⟩, ⟨Φ, r⟩] os) (ho : strict os memberOut = some o) :
+      Step c M ⟨Φ, .member x r⟩ [⟨Φ, x⟩, ⟨Φ, r⟩] o
   | and {Φ : Frame} {es : List Expr} {rs : List Place} {os : List Outcome} {o : Outcome}
       (h : GetJunction M false (es.map fun e => ⟨Φ, e⟩) rs os) (ho : junction false os = some o) :
       Step c M ⟨Φ, .and es⟩ rs o

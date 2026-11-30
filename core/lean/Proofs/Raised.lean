@@ -36,9 +36,9 @@ theorem rangeOut_sources {vs : List Value} {o : Outcome} {s : Source}
     simp [Outcome.sources] at hs
   · simp at ho
 
-theorem withinOut_sources {vs : List Value} {o : Outcome} {s : Source}
-    (ho : withinOut vs = some o) (hs : s ∈ o.sources) : False := by
-  unfold withinOut at ho
+theorem memberOut_sources {vs : List Value} {o : Outcome} {s : Source}
+    (ho : memberOut vs = some o) (hs : s ∈ o.sources) : False := by
+  unfold memberOut at ho
   split at ho <;> (try split at ho) <;> (try (simp only [Option.some.injEq] at ho; subst ho; simp [Outcome.sources] at hs)) <;> simp at ho
 
 theorem appendOut_sources {vs : List Value} {o : Outcome} {s : Source}

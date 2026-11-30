@@ -1,0 +1,186 @@
+module
+public import Proofs.BoundCoverStep6
+
+/-! The cover of the answer (`CORE.md` 6.6): every entry of an answer in which every entry is swept
+or read later is a place of the nodes of the roots or of a size, for the instances of the frames of
+the entries, and every instance in the frame of an entry is one that the answer makes. -/
+
+@[expose] public section
+
+namespace Lemma.Ir
+
+open Classical
+
+namespace BoundProof
+
+variable {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
+
+theorem ofEntries_take {i : Nat} {π : Place} {o : Outcome}
+    (h : Memo.ofEntries (es.take i) π = some o) :
+    ∃ k, k < i ∧ ∃ e', es[k]? = some e' ∧ e'.place = π ∧ e'.outcome = o := by
+  unfold Memo.ofEntries at h
+  obtain ⟨e', he', rfl⟩ := Option.map_eq_some_iff.mp h
+  have hmem := List.mem_of_find?_eq_some he'
+  have hpl : e'.place = π := by simpa using List.find?_some he'
+  obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hmem
+  rw [List.getElem?_take] at hk
+  split at hk
+  · exact ⟨k, by assumption, e', hk, hpl, rfl⟩
+  · simp at hk
+
+theorem size_cov (hA : IsAnswer c es) :
+    ∀ e ∈ es, ∀ m u, e.place.expr = .sizeOf m u → Cov c A L es e.place := by
+  intro e he m u hu
+  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem he
+  have hstep := hA.2 i es[i] (List.getElem?_eq_getElem hi)
+  generalize es[i] = e at *
+  rcases hp : e.place with ⟨Φ, ex⟩
+  rw [hp] at hu hstep
+  simp only at hu
+  subst hu
+  generalize e.reads = rs at hstep
+  generalize e.outcome = o at hstep
+  cases hstep with
+  | sizeOf hΦ hD hsz h ho =>
+    obtain ⟨t, r, ht, hr, rfl, rfl, -⟩ := Definition.size_spec hsz
+    refine Or.inr (mem_sizeOfPlaces.mpr ⟨_, _, Φ.instance, t, r, hD, ?_, ht, hr, ?_⟩)
+    · exact mem_answerInstances.mpr ⟨rfl, e, he, by rw [hp]⟩
+    · exact congrArg (fun f => (⟨f, _⟩ : Place)) hΦ
+
+theorem Env.of_take (hS : Setup c A L) (hA : IsAnswer c es) (i : Nat) :
+    Env c A L es (Memo.ofEntries (es.take i)) where
+  setup := hS
+  nodup := hA.1
+  entry := by
+    intro π o h
+    obtain ⟨k, -, e', hk, hp, ho⟩ := ofEntries_take h
+    exact ⟨e', List.mem_of_getElem? hk, hp, ho⟩
+  size := size_cov hA
+
+/-- The outcome of a covered entry is covered, and what its rule reads is covered. -/
+theorem entry_cv (hS : Setup c A L) (hA : IsAnswer c es) :
+    ∀ (i : Nat) (e : Entry), es[i]? = some e → CV c A L es e.place →
+      OCE c A L es e.outcome ∧ ∀ r ∈ e.reads, CV c A L es r := by
+  intro i
+  refine Nat.strong_induction_on i ?_
+  clear i
+  intro i ih
+  · intro e he hcv
+    have hG : ∀ π o, Memo.ofEntries (es.take i) π = some o → CV c A L es π → OCE c A L es o := by
+      intro π o h hπ
+      obtain ⟨k, hk, e', hk', rfl, rfl⟩ := ofEntries_take h
+      exact (ih k hk e' hk' hπ).1
+    have := step_cv (Env.of_take hS hA i) hG (hA.2 i e he) hcv ⟨e, List.mem_of_getElem? he, rfl⟩
+    exact ⟨this.2, this.1⟩
+
+/-- The value of a covered entry is covered. -/
+theorem memo_cv (hS : Setup c A L) (hA : IsAnswer c es) {π : Place} {o : Outcome}
+    (h : Memo.ofEntries es π = some o) (hπ : CV c A L es π) : OCE c A L es o := by
+  unfold Memo.ofEntries at h
+  obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp h
+  have hmem := List.mem_of_find?_eq_some he
+  have hpl : e.place = π := by simpa using List.find?_some he
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hmem
+  subst hpl
+  exact (entry_cv hS hA i e hi hπ).1
+
+theorem hasEntry_of_memo {π : Place} {o : Outcome} (h : Memo.ofEntries es π = some o) :
+    ∃ e ∈ es, e.place = π := by
+  unfold Memo.ofEntries at h
+  obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp h
+  exact ⟨e, List.mem_of_find?_eq_some he, by simpa using List.find?_some he⟩
+
+theorem inst_of_entry {π : Place} (h : ∃ e ∈ es, e.place = π) :
+    π.frame.instance ∈ answerInstances es π.frame.instance.definition := by
+  obtain ⟨e, he, rfl⟩ := h
+  exact mem_answerInstances.mpr ⟨rfl, e, he, rfl⟩
+
+mutual
+
+/-- A swept place that has an entry is covered. -/
+theorem swept_cv (hS : Setup c A L) (hA : IsAnswer c es) {π : Place}
+    (h : Swept c (Memo.ofEntries es) π) (hπ : ∃ e ∈ es, e.place = π) : CV c A L es π :=
+  match π, h with
+  | _, .root hr => by
+    obtain ⟨D, m, hD, hm, rfl⟩ := hr
+    refine ⟨Or.inl (rootPlaces_member_of_mem (inst_of_entry hπ) hD hm), ?_, ?_⟩
+    · exact IC.mk Made.root (by simp)
+    · simp [Ctx.rootInstance, Instance.frame, Frame.bound]
+  | _, .list hp hv ht he' => by
+    have h1 := swept_cv hS hA hp (hasEntry_of_memo hv)
+    have h2 := memo_cv hS hA hv h1
+    cases h2 with
+    | list hl =>
+      have := hl _ ht
+      rw [he'] at this
+      exact this.pending_cv
+  | _, .inst hp hv hj hD hm => by
+    have h1 := sweptValue_vc hS hA hv
+    rw [hj] at h1
+    exact ⟨Or.inl (rootPlaces_member_of_mem (inst_of_entry hπ) hD hm), IC.of_oc h1,
+      by simp [Instance.frame, Frame.bound]⟩
+
+/-- The value in a swept place is covered. -/
+theorem sweptValue_vc (hS : Setup c A L) (hA : IsAnswer c es) {v : Value}
+    (h : SweptValue c (Memo.ofEntries es) v) : VC (Cov c A L es) (Made c es) v :=
+  match v, h with
+  | _, .place hp hv => memo_cv hS hA hv (swept_cv hS hA hp (hasEntry_of_memo hv))
+  | _, .ready hl ht hr => by
+    have := sweptValue_vc hS hA hl
+    cases this with
+    | list hl' =>
+      have := hl' _ ht
+      rw [hr] at this
+      cases this with
+      | ready h => exact h
+  | _, .row hk hr => by
+    have := sweptValue_vc hS hA hk
+    cases this with
+    | keyed hk' => exact VC.inst (hk' _ hr)
+
+end
+
+/-- Every entry of an answer in which every entry is swept or read later is covered, in a covered
+frame. -/
+theorem answer_cv (hS : Setup c A L) (hA : IsAnswer c es)
+    (hall : ∀ i e, es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i) :
+    ∀ e ∈ es, CV c A L es e.place := by
+  have key : ∀ k i e, es.length - i ≤ k → es[i]? = some e → CV c A L es e.place := by
+    intro k
+    induction k with
+    | zero =>
+      intro i e hk he
+      have := (List.getElem?_eq_some_iff.mp he).1
+      omega
+    | succ k ih =>
+      intro i e hk he
+      rcases hall i e he with hsw | ⟨j, e1, e2, hij, h1, h2, hr⟩
+      · exact swept_cv hS hA hsw ⟨e, List.mem_of_getElem? he, rfl⟩
+      · have h1' : e1 = e := by rw [he] at h1; exact (Option.some.inj h1).symm
+        subst h1'
+        have hf2 := ih j e2 (by
+          have := (List.getElem?_eq_some_iff.mp h2).1
+          omega) h2
+        exact (entry_cv hS hA j e2 h2 hf2).2 _ hr
+  intro e he
+  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem he
+  exact key es.length i _ (by omega) (List.getElem?_eq_getElem hi)
+
+/-- The cover: every entry of an answer in which every entry is swept or read later is a place of
+a node of a root, or of a size, for the instances in the frames of the entries (the hypothesis `hX`
+of `entries_le_bound`, with `I = answerInstances es`). -/
+theorem answer_cover (hS : Setup c A L) (hA : IsAnswer c es)
+    (hall : ∀ i e, es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i) :
+    ∀ e ∈ es, e.place ∈ rootPlaces c.prog A L.rows (Memo.ofEntries es) (answerInstances es) ∨
+      e.place ∈ sizeOfPlaces c.prog (answerInstances es) :=
+  fun e he => (answer_cv hS hA hall e he).1
+
+/-- Every instance in the frame of an entry is one that the answer makes. -/
+theorem answer_made (hS : Setup c A L) (hA : IsAnswer c es)
+    (hall : ∀ i e, es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i) :
+    ∀ e ∈ es, Made c es e.place.frame.instance :=
+  fun e he => (answer_cv hS hA hall e he).2.1.made
+
+end BoundProof
+
+end Lemma.Ir

@@ -4,7 +4,7 @@ public import Proofs.TypeSound.Infra
 public import Proofs.TypeSound.F_Unit
 public import Proofs.TypeSound.F_Prim
 
-/-! The framing lemma of the units and of the primitives, ranges, their ends and `within`: the places
+/-! The framing lemma of the units and of the primitives, ranges, their ends and `member`: the places
 that these forms read are the places of their parts in the frame of the place, and the places of
 the sizes of the units in the instances that the factors name. -/
 
@@ -15,6 +15,22 @@ namespace Lemma.Ir
 open Classical
 
 namespace FRUnitPrim
+
+theorem gets_zip {M : Memo} {Φ : Frame} {fs : List (Expr × Nat × Nat × Int)} {os : List Outcome}
+    (h : Gets M (fs.map fun f => (⟨Φ, f.1⟩ : Place)) os) :
+    ∀ f o, (f, o) ∈ fs.zip os → f ∈ fs ∧ M ⟨Φ, f.1⟩ = some o := by
+  induction fs generalizing os with
+  | nil => intro f o h'; simp at h'
+  | cons g fs ih =>
+    cases h with
+    | cons hm hr =>
+      intro f o h'
+      rcases List.mem_cons.mp h' with h' | h'
+      · simp only [Prod.mk.injEq] at h'
+        obtain ⟨rfl, rfl⟩ := h'
+        exact ⟨by simp, hm⟩
+      · obtain ⟨h1, h2⟩ := ih hr f o h'
+        exact ⟨List.mem_cons_of_mem _ h1, h2⟩
 
 theorem zip_mem {α β : Type} {x : α} {l : List α} {l' : List β} (hx : x ∈ l)
     (hl : l.length = l'.length) : ∃ y, (x, y) ∈ l.zip l' := by
@@ -133,13 +149,13 @@ theorem framedFam_prim (I : Infra) : FramedFam Fam.prim := by
         simp only [Expr.parts, List.mem_singleton] at hx
         subst hx
         exact ⟨_, h1⟩
-  | within x1 r1 =>
+  | member x1 r1 =>
     cases hP with
-    | within hx he =>
+    | member hx he =>
       cases hstep with
-      | within hG hstr =>
+      | member hG hstr =>
         simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-        have hpt : ∀ x ∈ (Expr.within x1 r1).parts, ∃ T', Typed c.prog Γ x T' := by
+        have hpt : ∀ x ∈ (Expr.member x1 r1).parts, ∃ T', Typed c.prog Γ x T' := by
           intro y hy
           simp only [Expr.parts, List.mem_cons, List.not_mem_nil, or_false] at hy
           rcases hy with rfl | rfl
@@ -185,20 +201,23 @@ theorem framedFam_unit (I : Infra) : FramedFamG Fam.unit := by
         | @unit _ _ os osS _ hg hs ho =>
           rcases List.mem_append.mp hr with hr | hr
           · exact FramedG.of_typed (hri r hr)
-          · obtain ⟨m, u, j, hjm, rfl⟩ := sizePlaces_mem hr
-            obtain ⟨π, hπ, hm⟩ := FPrim.Gets.mem hg _ hjm
-            obtain ⟨f, hf', rfl⟩ := List.mem_map.mp hπ
+          · obtain ⟨f, j, hzip, rfl⟩ := mem_sizePlaces_fs
+              (g := fun f : Expr × Nat × Nat × Int => (f.2.1, f.2.2.1)) hr
+            obtain ⟨hf', hjm⟩ := gets_zip hg f (.val (.inst j)) hzip
             obtain ⟨s, hs⟩ := zip_mem hf' hss.symm
             have hfp : f.1 ∈ (Expr.unit fs).parts := by
               simp only [Expr.parts, List.mem_map]
               exact ⟨f, hf', rfl⟩
             obtain ⟨pa, hpa⟩ := zip_mem hfp hlen.symm
             have hocc' := Occ.part hocc hpa (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven])
-            have hv := hyp.sound _ _ hm d Γ pa ns _ hyp.frame hocc' (hi _ hs)
+            have hv := hyp.sound _ _ hjm d Γ pa ns _ hyp.frame hocc' (hi _ hs)
             have hv' : ValTy c.prog A Φ (.inst j) (.elem (.inst s)) pa.length := hv
             cases hv' with
             | scalar h => exact h.elim
-            | inst hit _ => exact Or.inr ⟨m, u, j, rfl, hit⟩
+            | inst hit hjs =>
+              obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp (ht _ hs _ hjs)
+              obtain ⟨D, hD, hsz⟩ := Option.bind_eq_some_iff.mp he
+              exact Or.inr ⟨f.2.1, f.2.2.1, j, rfl, hit, D, e, hD, hsz⟩
   | _ => exact hF.elim
 
 end Lemma.Ir

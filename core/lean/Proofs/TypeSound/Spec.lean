@@ -158,7 +158,7 @@ def Fam.leaf : Expr → Prop
   | _ => False
 
 def Fam.read : Expr → Prop
-  | .member _ => True
+  | .name _ => True
   | .binder _ => True
   | .project .. => True
   | _ => False
@@ -180,7 +180,7 @@ def Fam.prim : Expr → Prop
   | .range .. => True
   | .lower _ => True
   | .upper _ => True
-  | .within .. => True
+  | .member .. => True
   | _ => False
 
 def Fam.logic : Expr → Prop

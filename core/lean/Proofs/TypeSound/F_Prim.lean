@@ -1,7 +1,7 @@
 module
 public import Proofs.TypeSound.Infra
 
-/-! The local soundness lemma of the primitives, ranges and their ends and `within` (`CORE.md` 7.4,
+/-! The local soundness lemma of the primitives, ranges and their ends and `member` (`CORE.md` 7.4,
 7.12, 8.1). The places that these forms read are the places of their parts, strictly.
 
 The literal operands of a primitive are the values they are only when the memo gives the place of a
@@ -386,15 +386,15 @@ theorem sound_upper {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : F
 
 theorem sound_within {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : Frame} {Γ : Scope}
     {ns : List Nat} {d : Nat} {x y : Expr} {a : Ann} {T : Ty} {rs : List Place} {o : Outcome}
-    (I : Infra) (H : LocalHyp c A L Mi Φ Γ ns) (hocc : Occ c.prog A d Γ ns (.within x y) a)
-    (hT : TypedP c.prog Γ (.within x y) T) (hs : Step c Mi ⟨Φ, .within x y⟩ rs o) :
+    (I : Infra) (H : LocalHyp c A L Mi Φ Γ ns) (hocc : Occ c.prog A d Γ ns (.member x y) a)
+    (hT : TypedP c.prog Γ (.member x y) T) (hs : Step c Mi ⟨Φ, .member x y⟩ rs o) :
     OutcomeTy c.prog A Φ T a.length o := by
   cases hT with
-  | @within _ _ r hx hy =>
+  | @member _ _ r hx hy =>
     obtain ⟨F, b, hL⟩ := I.occLong c A L d Γ ns _ a H.setup hocc
     have hl : a.parts.length = [x, y].length := by cases hL; assumption
     cases hs with
-    | within hG hstr =>
+    | member hG hstr =>
       refine strict_sound H hocc (ps := [x, y]) (ts := [r.elem, .range r]) rfl hl rfl
         (by simp [Expr.IsGiven]) rfl ?_ (by
           intro t ht
@@ -409,7 +409,7 @@ theorem sound_within {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo} {Φ : 
         rcases vs with _ | ⟨va, _ | ⟨vb, _ | ⟨vc, vs⟩⟩⟩
         all_goals try (simp at hlen; done)
         obtain ⟨lo, hi, rfl, _, _⟩ := ofElem_range (hv 1 (by simp) (by simp))
-        simp only [withinOut] at hf
+        simp only [memberOut] at hf
         split at hf
         · simp at hf
           subst hf
@@ -480,7 +480,7 @@ def Fam.primRest : Expr → Prop
   | .range .. => True
   | .lower _ => True
   | .upper _ => True
-  | .within .. => True
+  | .member .. => True
   | _ => False
 
 /-- The primitives. -/
@@ -495,7 +495,7 @@ def SoundFamLit (Fam : Expr → Prop) : Prop :=
     LitMemo Mi → Fam e → LocalHyp c A L Mi Φ Γ ns → Occ c.prog A d Γ ns e a →
     TypedP c.prog Γ e T → Step c Mi ⟨Φ, e⟩ rs o → OutcomeTy c.prog A Φ T a.length o
 
-/-- Ranges, their ends and `within`: the local soundness lemma as it is stated. -/
+/-- Ranges, their ends and `member`: the local soundness lemma as it is stated. -/
 theorem soundFam_primRest (I : Infra) : SoundFam Fam.primRest := by
   intro c A L Mi Φ Γ ns d e a T rs o hf H hocc hT hs
   cases e <;> simp only [Fam.primRest] at hf

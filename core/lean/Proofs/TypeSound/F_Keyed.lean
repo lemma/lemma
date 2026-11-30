@@ -169,7 +169,7 @@ def flat (rows : List (Instance × List Value)) : List Value :=
   rows.flatMap fun r => .inst r.1 :: r.2
 
 theorem parseRows_flat (P : Program) (rows : List (Instance × List Value)) :
-    ∀ fuel, rows.length ≤ fuel → (∀ r ∈ rows, r.2.length = P.keyLen r.1.definition) →
+    ∀ fuel, rows.length ≤ fuel → (∀ r ∈ rows, P.keyLen r.1.definition = some r.2.length) →
       P.parseRows fuel (flat rows) = some rows := by
   induction rows with
   | nil =>
@@ -184,10 +184,10 @@ theorem parseRows_flat (P : Program) (rows : List (Instance × List Value)) :
       have hflat : flat (r :: rows) = .inst r.1 :: (r.2 ++ flat rows) := by simp [flat]
       rw [hflat]
       simp only [Program.parseRows]
-      have hlen : ¬ (r.2 ++ flat rows).length < P.keyLen r.1.definition := by
-        simp [hr]
-      simp only [hlen, ↓reduceIte]
-      rw [List.drop_left' hr, List.take_left' hr,
+      have hlen : ¬ (r.2 ++ flat rows).length < r.2.length := by
+        simp
+      simp only [hr, Option.bind_some, hlen, ↓reduceIte]
+      rw [List.drop_left' rfl, List.take_left' rfl,
         ih f (by simpa using hf) (fun x hx => hl x (by simp [hx]))]
       rfl
 
@@ -210,7 +210,7 @@ theorem mapM_length {α β : Type} {f : α → Option β} {l : List α} {r : Lis
         simp [ih hr]
 
 theorem keyLen_eq {P : Program} {s : Finset Nat} {ps : List KeyPart} (hk : KeyParts P s ps)
-    {d : Nat} (hd : d ∈ s) : P.keyLen d = ps.length := by
+    {d : Nat} (hd : d ∈ s) : P.keyLen d = some ps.length := by
   obtain ⟨D, hD, -, hkp⟩ := hk.2 d hd
   unfold Definition.keyParts at hkp
   simp [Program.keyLen, hD, (mapM_length hkp).symm]
@@ -223,7 +223,7 @@ theorem keys_typed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Me
     ∀ vs, os.mapM Outcome.value? = some vs → ∃ rows : List (Instance × List Value),
         vs = flat rows ∧ rows.length ≤ ts.length ∧
         ∀ r ∈ rows, InstTy c.prog A r.1 ∧ r.1.definition ∈ s ∧
-          List.Forall₂ KeyPartOk r.2 ps ∧ r.2.length = c.prog.keyLen r.1.definition := by
+          List.Forall₂ KeyPartOk r.2 ps ∧ c.prog.keyLen r.1.definition = some r.2.length := by
   induction h with
   | nil =>
     intro vs hm
@@ -258,7 +258,7 @@ theorem keys_typed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Me
         rcases List.mem_cons.mp hr' with rfl | hr'
         · refine ⟨hj, hjs, hko, ?_⟩
           rw [keyLen_eq hk hjs]
-          exact hko.length_eq
+          simp [hko.length_eq]
         · exact hall r hr'
   | @none t rest o rt rr os hf hn hr ih =>
     intro vs hm

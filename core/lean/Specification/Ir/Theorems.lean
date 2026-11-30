@@ -37,7 +37,8 @@ structure Functions where
 
 /-- Theorem 0, answering: `plan` gives a plan exactly when the program is planned and otherwise every
 report of 6.6, each once, and none when the program is planned; `intake` accepts exactly the accepted requests; `eval` and `sweep` give the answers
-of their laws, within the bound; and `explain` gives the explanation of every reachable place. -/
+of their laws, within the bound; and `explain` gives the explanation of every swept place, with the outcome that `eval` and `sweep`
+give each of its places. -/
 def Answering (F : Functions) : Prop :=
   (∀ P A L, (F.plan P A L = .ok () ↔ Planned P A L) ∧
     ∀ rs, F.plan P A L = .error rs ↔
@@ -46,7 +47,8 @@ def Answering (F : Functions) : Prop :=
   (∀ c A L, Setup c A L → EvalLaw c (c.prog.bound A L.rows) (F.eval c A L)) ∧
   (∀ c A L, Setup c A L → SweepLaw c (c.prog.bound A L.rows) (F.sweep c A L)) ∧
   (∀ c A L π, Setup c A L → Swept c (Memo.ofEntries (F.sweep c A L)) π →
-    ExplainLaw c π (F.explain c A L π))
+    ExplainLaw c π (F.explain c A L π) ∧ Entries.Agree (F.explain c A L π) (F.sweep c A L) ∧
+      Entries.Agree (F.explain c A L π) (F.eval c A L))
 
 /-! ## Determinism (theorem 3) -/
 
@@ -265,7 +267,7 @@ def Expr.Selects : Expr → List Source → List Source
   | .or _, ss => Sources.mayYet ss
   | .any .., ss => Sources.mayYet ss
   | .all .., ss => Sources.mayYet ss
-  | .member _, ss => ss
+  | .name _, ss => ss
   | .binder _, ss => ss
   | .project .., ss => ss
   | .choose .., ss => ss

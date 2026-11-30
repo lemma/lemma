@@ -114,9 +114,9 @@ theorem tidyF_endOut (upper : Bool) : TidyF (endOut upper) := by
   · simp only [Option.some.injEq] at h; subst h; exact Outcome.Tidy.of_val _
   · simp at h
 
-theorem tidyF_withinOut : TidyF withinOut := by
+theorem tidyF_memberOut : TidyF memberOut := by
   intro vs o h
-  unfold withinOut at h
+  unfold memberOut at h
   split at h
   · split at h
     · simp only [Option.some.injEq] at h; subst h; exact Outcome.Tidy.of_val _
@@ -292,7 +292,7 @@ theorem Step.tidy {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outco
   | self => exact Outcome.Tidy.of_val _
   | apply => exact Outcome.Tidy.of_val _
   | list => exact Outcome.Tidy.of_val _
-  | member hD hm hh => exact hP _ _ hh
+  | name hD hm hh => exact hP _ _ hh
   | binder ht hf => exact hf.tidy hP
   | project he hD hm hh => exact hP _ _ hh
   | projectNone he hn => exact hP _ _ he
@@ -307,7 +307,7 @@ theorem Step.tidy {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outco
   | range hg ho => exact strict_tidy tidyF_rangeOut ho
   | lower hg ho => exact strict_tidy (tidyF_endOut _) ho
   | upper hg ho => exact strict_tidy (tidyF_endOut _) ho
-  | within hg ho => exact strict_tidy tidyF_withinOut ho
+  | member hg ho => exact strict_tidy tidyF_memberOut ho
   | and hg ho => exact junction_tidy ho
   | or hg ho => exact junction_tidy ho
   | choose hc => exact hc.tidy hP

@@ -477,7 +477,7 @@ theorem Step.finalIsFinal {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o
   | self => exact nil hr
   | apply => exact nil hr
   | list => exact nil hr
-  | member hD hm hh => exact Or.inl ((Memo.Reads.single hh).mp hr)
+  | name hD hm hh => exact Or.inl ((Memo.Reads.single hh).mp hr)
   | binder ht hf' => exact Or.inl (hf'.reads hr)
   | project he hD hm hh => exact Or.inl ((Memo.Reads.single hh).mp (hr.tail he))
   | projectNone he hn => exact Or.inl ((Memo.Reads.single he).mp hr)
@@ -495,7 +495,7 @@ theorem Step.finalIsFinal {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o
   | range hg ho => exact Or.inl (strict_final (hg.reads hr) hf ho)
   | lower hg ho => exact Or.inl (strict_final (hg.reads hr) hf ho)
   | upper hg ho => exact Or.inl (strict_final (hg.reads hr) hf ho)
-  | within hg ho => exact Or.inl (strict_final (hg.reads hr) hf ho)
+  | member hg ho => exact Or.inl (strict_final (hg.reads hr) hf ho)
   | and hg ho => exact junc hg (hg.reads hr) ho rfl
   | or hg ho => exact junc hg (hg.reads hr) ho rfl
   | choose hc => exact Or.inl (hc.reads hr)

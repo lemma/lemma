@@ -234,6 +234,124 @@ units of one name and one constant size. -/
 def TablesLinked (P : Program) (A : Annotations) : Prop :=
   WellTyped P A → ∀ m, P.measures[m]? = some .own → P.Linked m
 
+/-! ### Theorem 6, bullet 1: an amount of an expression of type `measure(M)` is of `M` -/
+
+/-- A value that an expression of type `measure(M)` gives is an amount of `M` (a corollary of
+`TypeSoundness`: `ValTy.scalar` and `Value.OfElem`). -/
+def AmountsOfTheirMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry) : Prop :=
+  Setup c A L → SweepLaw c (c.prog.bound A L.rows) es → ∀ e ∈ es,
+    ∃ (d : Nat) (Γ : Scope) (a : Ann) (ns : List Nat),
+      Occ c.prog A d Γ ns e.place.expr a ∧ FrameTy c.prog A e.place.frame Γ ns ∧
+      ∀ M, Typed c.prog Γ e.place.expr (.elem (.measure M)) →
+        ∀ v, e.outcome = .val v → ∃ q, v = .amt q M
+
+/-! ### Theorem 6, bullet 2: the amounts that a range, `member`, `sum`, `sort` and the keyed operations combine -/
+
+/-- The measures of the amounts that a value is: of an amount its measure, of a range of amounts the
+measures of its ends. -/
+def Value.measures : Value → List Meas
+  | .amt _ m => [m]
+  | .range (.amt _ m) (.amt _ m') => [m, m']
+  | _ => []
+
+/-- The measures of the amounts that an outcome is: none for a violation. -/
+def Outcome.measures : Outcome → List Meas
+  | .val v => v.measures
+  | .violation .. => []
+
+/-- The amounts among the outcomes of some places of an answer are of one measure. -/
+def ReadsOfOneMeasure (es : List Entry) (ps : List Place) : Prop :=
+  ∀ p ∈ ps, ∀ q ∈ ps, ∀ o o', Memo.ofEntries es p = some o → Memo.ofEntries es q = some o' →
+    ∀ m ∈ o.measures, ∀ m' ∈ o'.measures, m = m'
+
+/-- The ends of a range are amounts of one measure (the places `lo` and `hi` an entry reads). -/
+def RangesOfOneMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry) : Prop :=
+  Setup c A L → SweepLaw c (c.prog.bound A L.rows) es → ∀ e ∈ es, ∀ lo hi,
+    e.place.expr = .range lo hi → ReadsOfOneMeasure es e.reads
+
+/-- The amount that `member` tests and the ends of its range are of one measure (the places `x` and
+`r` an entry reads; the measures of the value of `r` are those of its ends). -/
+def MembersOfOneMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry) : Prop :=
+  Setup c A L → SweepLaw c (c.prog.bound A L.rows) es → ∀ e ∈ es, ∀ x r,
+    e.place.expr = .member x r → ReadsOfOneMeasure es e.reads
+
+/-- The amounts that a sum adds, of the body of every element, are of one measure, and of the
+measure of its type when that is one. -/
+def SumsOfOneMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry) : Prop :=
+  Setup c A L → SweepLaw c (c.prog.bound A L.rows) es → ∀ e ∈ es, ∀ l b ty,
+    e.place.expr = .sum l b ty → ReadsOfOneMeasure es e.reads ∧
+      ∀ m, ty = .measure m → ∀ p ∈ e.reads, ∀ o, Memo.ofEntries es p = some o →
+        ∀ m' ∈ o.measures, m' = m
+
+/-- The keys by which a sort orders are amounts of one measure (the places of the key of every
+element an entry reads). -/
+def SortsOfOneMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry) : Prop :=
+  Setup c A L → SweepLaw c (c.prog.bound A L.rows) es → ∀ e ∈ es, ∀ l k dir,
+    e.place.expr = .sort l k dir → ReadsOfOneMeasure es e.reads
+
+/-- The parts of the keys that `unique` and `index` compare, at one position of the keys of two
+elements of the list, are amounts of one measure. -/
+def KeyedOfOneMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry) : Prop :=
+  Setup c A L → SweepLaw c (c.prog.bound A L.rows) es → ∀ e ∈ es, ∀ l,
+    (e.place.expr = .unique l ∨ e.place.expr = .index l) →
+    ∀ v ts, Memo.ofEntries es ⟨e.place.frame, l⟩ = some (.val v) → v.asList? = some ts →
+    ∀ t ∈ ts, ∀ t' ∈ ts, ∀ rt rt' j j' ps ps',
+      Forces (Memo.ofEntries es) t rt (.val (.inst j)) →
+      Forces (Memo.ofEntries es) t' rt' (.val (.inst j')) →
+      keyPlaces c.prog j = some ps → keyPlaces c.prog j' = some ps' →
+      ∀ (i : Nat) (p q : Place), ps[i]? = some p → ps'[i]? = some q → ReadsOfOneMeasure es [p, q]
+
+/-- The values that `lookup` matches are amounts of the measure of the part of the key they are
+matched with, in every row of the table. -/
+def LookupsOfOneMeasure (c : Ctx) (A : Annotations) (L : Limits) (es : List Entry) : Prop :=
+  Setup c A L → SweepLaw c (c.prog.bound A L.rows) es → ∀ e ∈ es, ∀ t ks,
+    e.place.expr = .lookup t ks →
+    ∀ rows, Memo.ofEntries es ⟨e.place.frame, t⟩ = some (.val (.keyed rows)) →
+      ∀ r ∈ rows, ∀ (i : Nat) (part : Value) (k : Expr), r.2[i]? = some part → ks[i]? = some k →
+        ∀ o, Memo.ofEntries es ⟨e.place.frame, k⟩ = some o →
+          ∀ m ∈ part.measures, ∀ m' ∈ o.measures, m = m'
+
+/-! ### Theorem 6, bullet 4: the sizes of a supplied amount -/
+
+/-- The amounts that a supplied value holds: itself, the ends of a range, the items of a list. -/
+inductive ReqVal.HasAmount : ReqVal → ℚ → List (Key × Nat × Nat × Int) → Prop where
+  | here {n : ℚ} {fs : List (Key × Nat × Nat × Int)} : ReqVal.HasAmount (.amount n fs) n fs
+  | low {a b : ReqVal} {n : ℚ} {fs : List (Key × Nat × Nat × Int)} (h : a.HasAmount n fs) :
+      (ReqVal.range a b).HasAmount n fs
+  | high {a b : ReqVal} {n : ℚ} {fs : List (Key × Nat × Nat × Int)} (h : b.HasAmount n fs) :
+      (ReqVal.range a b).HasAmount n fs
+  | item {xs : List ReqVal} {x : ReqVal} {n : ℚ} {fs : List (Key × Nat × Nat × Int)}
+      (hx : x ∈ xs) (h : x.HasAmount n fs) : (ReqVal.list xs).HasAmount n fs
+
+/-- The sizes that a supplied amount `n` of the units `fs` reads, in the answer `es`: for each unit
+its size, the number that the row of the unit gives in the instance at the path it names, and every
+size is greater than zero. -/
+def SuppliedSizesRead (c : Ctx) (es : List Entry) (fs : List (Key × Nat × Nat × Int)) (qs : List ℚ) :
+    Prop :=
+  qs.length = fs.length ∧ (∀ s ∈ qs, 0 < s) ∧
+    ∀ p ∈ fs.zip qs, ∃ (j : Instance) (rs : List Place) (D : Definition) (sz : Expr) (v : Value),
+      InstanceAt c (Memo.ofEntries es) p.1.1 j rs ∧
+      c.prog.definitions[j.definition]? = some D ∧ D.size p.1.2.1 p.1.2.2.1 = some sz ∧
+      Memo.ofEntries es ⟨j.sizeFrame, sz⟩ = some (.val v) ∧ numOf v = some p.2
+
+/-- Every size that evaluation uses for a supplied amount is that of the unit it names, read in the
+instance it names, is greater than zero, and the value of the amount is the number times the product
+of the sizes to their exponents. -/
+def SuppliedAmounts (c : Ctx) (es : List Entry) : Prop :=
+  ∀ e ∈ es, ∀ Φ l fb n fs q m, e.place = ⟨Φ, .given l fb⟩ → Φ.instance.argument l = none →
+    c.req (Φ.instance.path ++ [.label l]) = some (.amount n fs) → e.outcome = .val (.amt q m) →
+    ∃ qs, SuppliedSizesRead c es fs qs ∧
+      suppliedProduct n (qs.zip (fs.map fun f => f.2.2.2)) = .ok q ∧
+      m = (if fs = [] then .ratio else .dimension (c.prog.factorsDim fs))
+
+/-- The same for every amount that a supplied range or list holds, when the supplied value is read
+as a value: its sizes are read, and the number times the product of them is within the limit. -/
+def SuppliedSizes (c : Ctx) (es : List Entry) : Prop :=
+  ∀ e ∈ es, ∀ Φ l fb rv v, e.place = ⟨Φ, .given l fb⟩ → Φ.instance.argument l = none →
+    c.req (Φ.instance.path ++ [.label l]) = some rv → e.outcome = .val v →
+    ∀ n fs, rv.HasAmount n fs → ∃ qs, SuppliedSizesRead c es fs qs ∧
+      ∃ p, suppliedProduct n (qs.zip (fs.map fun f => f.2.2.2)) = .ok p
+
 /-! ## Theorem 8: the primitive contract (8.1) -/
 
 /-- The operands of a primitive are values of the types of its operator, with the literal that each
@@ -277,6 +395,176 @@ values (8.1). -/
 def PrimitiveFlat (δ : Precision) : Prop :=
   (∀ op vs v, Op.apply δ op vs = some (.ok v) → v.Flat) ∧
   ∀ op vs v, (∀ x ∈ vs, ∃ E, x.OfElem E) → Op.apply δ op vs = some (.ok v) → ∃ E, v.OfElem E
+
+/-- **Soundness**, the violations: a primitive never gives `present`, `stated` or `shape`, whatever its
+cause, operator and operands (8.1). -/
+def PrimitiveRequirements : Prop :=
+  ∀ (cause : Cause) op vs, cause.requirement op vs ≠ .present ∧
+    (∀ T, cause.requirement op vs ≠ .shape T) ∧ ∀ g xs, cause.requirement op vs ≠ .stated g xs
+
+/-- **Soundness**, the ranges: every range a primitive returns has both ends of one kind in order,
+`operand(lo) ≤ operand(hi)` (8.1). -/
+def PrimitiveRanges (δ : Precision) : Prop :=
+  ∀ op vs v, Op.apply δ op vs = some (.ok v) → ∀ lo hi, v = .range lo hi →
+    ∃ a b, scOf lo = some a ∧ scOf hi = some b ∧ (a.cmp b = some .lt ∨ a.cmp b = some .eq)
+
+/-- The value of a type that is ordered (4.1), or a boolean or a text, the kinds that have an ordering
+or a key order (8.1). -/
+def Elem.HasOrder (E : Elem) : Prop := E.Ordered ∨ E = .boolean ∨ E = .text
+
+/-- **Soundness**, the ordering: on each kind that has one, `compare(a, a)` is `eq`, `compare(b, a)`
+is the reverse of `compare(a, b)` and is there for two values of the kind (a total order), and
+`a ≤ b` and `b ≤ c` give `a ≤ c`, where `≤` means `lt` or `eq` (8.1). -/
+def OrderingIsTotalPreorder : Prop :=
+  ∀ E : Elem, E.HasOrder →
+    (∀ a, a.OfElem E → opCmp a a = some .eq) ∧
+    (∀ a b, a.OfElem E → b.OfElem E → ∃ o, opCmp a b = some o ∧ opCmp b a = some o.swap) ∧
+    ∀ a b c, a.OfElem E → b.OfElem E → c.OfElem E →
+      (opCmp a b = some .lt ∨ opCmp a b = some .eq) →
+      (opCmp b c = some .lt ∨ opCmp b c = some .eq) →
+      (opCmp a c = some .lt ∨ opCmp a c = some .eq)
+
+/-- A result of exact arithmetic (8.2): the number or ratio `k q` of dimension `d` when `q` is within
+the limit, and otherwise the violation `withinExactLimit`. -/
+def ExactResult (k : ℚ → Sc) (d : Dimension) (q : ℚ) (r : Res) : Prop :=
+  (Fits q → r = .ok (make (k q) d)) ∧ (¬ Fits q → r = .error .beyondExact)
+
+/-- A result of a division (8.2): the violation `divisorNotZero` for a zero divisor, and otherwise
+exact arithmetic. -/
+def DividedResult (k : ℚ → Sc) (d : Dimension) (q divisor : ℚ) (r : Res) : Prop :=
+  (divisor = 0 → r = .error .divisionByZero) ∧ (divisor ≠ 0 → ExactResult k d q r)
+
+/-- **Definition**, the rational arithmetic (8.2), for every row of the operator table: `add` and
+`sub` of two numbers (of one dimension) or two ratios, `mul` of the four kinds with the dimensions
+added, `div` of the four kinds (the dimensions subtracted), `mod` (floored), and `pow` with an
+integer exponent (`x ^ 0` is `1`, a zero base with a negative exponent is `divisorNotZero`), each
+exact in ℚ or `withinExactLimit`; every other exponent is the approximate power (8.3). -/
+def ArithmeticDefined (δ : Precision) : Prop :=
+  (∀ a b d, ∃ r, Op.apply δ .add [make (.num a) d, make (.num b) d] = some r ∧
+      ExactResult .num d (a + b) r) ∧
+  (∀ a b d, ∃ r, Op.apply δ .sub [make (.num a) d, make (.num b) d] = some r ∧
+      ExactResult .num d (a - b) r) ∧
+  (∀ a b, ∃ r, Op.apply δ .add [.amt a .ratio, .amt b .ratio] = some r ∧
+      ExactResult .ratio 0 (a + b) r) ∧
+  (∀ a b, ∃ r, Op.apply δ .sub [.amt a .ratio, .amt b .ratio] = some r ∧
+      ExactResult .ratio 0 (a - b) r) ∧
+  (∀ a b d e, ∃ r, Op.apply δ .mul [make (.num a) d, make (.num b) e] = some r ∧
+      ExactResult .num (d + e) (a * b) r) ∧
+  (∀ a b d, ∃ r, Op.apply δ .mul [make (.num a) d, .amt b .ratio] = some r ∧
+      ExactResult .num d (a * b) r) ∧
+  (∀ a b d, ∃ r, Op.apply δ .mul [.amt a .ratio, make (.num b) d] = some r ∧
+      ExactResult .num d (a * b) r) ∧
+  (∀ a b, ∃ r, Op.apply δ .mul [.amt a .ratio, .amt b .ratio] = some r ∧
+      ExactResult .ratio 0 (a * b) r) ∧
+  (∀ a b d e, ∃ r, Op.apply δ .div [make (.num a) d, make (.num b) e] = some r ∧
+      DividedResult .num (d - e) (a / b) b r) ∧
+  (∀ a b d, ∃ r, Op.apply δ .div [make (.num a) d, .amt b .ratio] = some r ∧
+      DividedResult .num d (a / b) b r) ∧
+  (∀ a b, ∃ r, Op.apply δ .div [.amt a .ratio, .num b] = some r ∧
+      DividedResult .ratio 0 (a / b) b r) ∧
+  (∀ a b, ∃ r, Op.apply δ .div [.amt a .ratio, .amt b .ratio] = some r ∧
+      DividedResult .ratio 0 (a / b) b r) ∧
+  (∀ a b, ∃ r, Op.apply δ .mod [.num a, .num b] = some r ∧
+      DividedResult .num 0 (a - b * ⌊a / b⌋) b r) ∧
+  (∀ (a : ℚ) (n : ℚ) d, n.den = 1 → ∃ r, Op.apply δ .pow [make (.num a) d, .num n] = some r ∧
+      (a = 0 ∧ n < 0 → r = .error .divisionByZero) ∧
+      (¬ (a = 0 ∧ n < 0) → ExactResult .num (n.num • d) (a ^ n.num) r)) ∧
+  (∀ (a n : ℚ), n.den = 1 → ∃ r, Op.apply δ .pow [.num a, .amt n .ratio] = some r ∧
+      (a = 0 ∧ n < 0 → r = .error .divisionByZero) ∧
+      (¬ (a = 0 ∧ n < 0) → ExactResult .num 0 (a ^ n.num) r)) ∧
+  (∀ (a n : ℚ), n.den = 1 → ∃ r, Op.apply δ .pow [.amt a .ratio, .num n] = some r ∧
+      (a = 0 ∧ n < 0 → r = .error .divisionByZero) ∧
+      (¬ (a = 0 ∧ n < 0) → ExactResult .ratio 0 (a ^ n.num) r)) ∧
+  (∀ (a n : ℚ), n.den = 1 → ∃ r, Op.apply δ .pow [.amt a .ratio, .amt n .ratio] = some r ∧
+      (a = 0 ∧ n < 0 → r = .error .divisionByZero) ∧
+      (¬ (a = 0 ∧ n < 0) → ExactResult .ratio 0 (a ^ n.num) r)) ∧
+  (∀ a n, Op.apply δ .pow [.num a, .num n] = some (approximate δ .num .pow a n)) ∧
+  (∀ a n, Op.apply δ .pow [.num a, .amt n .ratio] = some (approximate δ .num .pow a n)) ∧
+  (∀ a n, Op.apply δ .pow [.amt a .ratio, .num n] = some (approximate δ .ratio .pow a n)) ∧
+  (∀ a n, Op.apply δ .pow [.amt a .ratio, .amt n .ratio] = some (approximate δ .ratio .pow a n))
+
+/-- The integers that a rounding of `x` is (8.2): `floor` the greatest not above `x`, `ceil` the least
+not below, and `round` the nearest, an exact half away from zero. -/
+def Op.RoundsTo : Op → ℚ → ℤ → Prop
+  | .floor, x, n => (n : ℚ) ≤ x ∧ x < n + 1
+  | .ceil, x, n => x ≤ n ∧ (n : ℚ) < x + 1
+  | .round, x, n => |x - n| < 1 / 2 ∨ (|x - n| = 1 / 2 ∧ |x| < |(n : ℚ)|)
+  | _, _, _ => False
+
+/-- **Definition**, the rounding (8.2): `round`, `floor` and `ceil` round to the one integer that
+`RoundsTo` says, or with a step `s > 0` to that integer times `s` of the quotient, exact in ℚ with
+the limit on the result, of numbers of one dimension and of ratios; a step not greater than zero is the
+violation `stepPositive(s)`, with the step as the operand. -/
+def RoundingDefined (δ : Precision) : Prop :=
+  ∀ op, (op = .round ∨ op = .floor ∨ op = .ceil) →
+    (∀ x, ∃! n, op.RoundsTo x n) ∧
+    (∀ a d (n : ℤ), op.RoundsTo a n → ∃ r, Op.apply δ op [make (.num a) d] = some r ∧
+      ExactResult .num d n r) ∧
+    (∀ a (n : ℤ), op.RoundsTo a n → ∃ r, Op.apply δ op [.amt a .ratio] = some r ∧
+      ExactResult .ratio 0 n r) ∧
+    (∀ a s d (n : ℤ), 0 < s → op.RoundsTo (a / s) n →
+      ∃ r, Op.apply δ op [make (.num a) d, make (.num s) d] = some r ∧ ExactResult .num d (n * s) r) ∧
+    (∀ a s (n : ℤ), 0 < s → op.RoundsTo (a / s) n →
+      ∃ r, Op.apply δ op [.amt a .ratio, .amt s .ratio] = some r ∧ ExactResult .ratio 0 (n * s) r) ∧
+    (∀ a s d, s ≤ 0 → Op.apply δ op [make (.num a) d, make (.num s) d] =
+      some (.error (.stepNotPositive (make (.num s) d)))) ∧
+    (∀ a s, s ≤ 0 → Op.apply δ op [.amt a .ratio, .amt s .ratio] =
+      some (.error (.stepNotPositive (.amt s .ratio))))
+
+/-- **Definition**, the comparisons and the equality (8.1, 8.2): of two values of one ordered kind,
+`lt`, `le`, `gt` and `ge` follow the ordering (`lt`, `lt` or `eq`, `gt`, `gt` or `eq`), and of two
+values of one kind that is ordered, a boolean or a text, `is` is the equality. -/
+def ComparisonsDefined (δ : Precision) : Prop :=
+  ∀ (E : Elem) x y, x.OfElem E → y.OfElem E →
+    (E.Ordered →
+      Op.apply δ .lt [x, y] = some (.ok (.bool (decide (opCmp x y = some .lt)))) ∧
+      Op.apply δ .le [x, y] =
+        some (.ok (.bool (decide (opCmp x y = some .lt ∨ opCmp x y = some .eq)))) ∧
+      Op.apply δ .gt [x, y] = some (.ok (.bool (decide (opCmp x y = some .gt)))) ∧
+      Op.apply δ .ge [x, y] =
+        some (.ok (.bool (decide (opCmp x y = some .gt ∨ opCmp x y = some .eq))))) ∧
+    (E.HasOrder → Op.apply δ .is [x, y] = some (.ok (.bool (decide (x = y)))))
+
+/-- **Definition**, the rest of the table (8.2, 8.4): `abs`, `not`, `to_number`, `to_ratio` and
+`text_length`, the last being the number of code points of its text. -/
+def SimpleOperatorsDefined (δ : Precision) : Prop :=
+  (∀ a d, Op.apply δ .abs [make (.num a) d] = some (.ok (make (.num |a|) d))) ∧
+  (∀ a, Op.apply δ .abs [.amt a .ratio] = some (.ok (.amt |a| .ratio))) ∧
+  (∀ b, Op.apply δ .not [.bool b] = some (.ok (.bool (!b)))) ∧
+  (∀ q, Op.apply δ .toNumber [.amt q .ratio] = some (.ok (.num q))) ∧
+  (∀ q, Op.apply δ .toRatio [.num q] = some (.ok (.amt q .ratio))) ∧
+  (∀ s : List Nat, Op.apply δ .textLength [.text s] = some (.ok (.num s.length)))
+
+/-- **Definition**, the approximate functions (8.3), for `sqrt` to `exp` and the power with an
+exponent that is not whole, on a number `x` and an exponent `y` (`realOf` is the exact real value `f(x)`,
+`rounded` the integer nearest to `f(x) · 10^28` over `10^28`): `0 ^ y` with `y < 0` is
+`divisorNotZero`; an operand outside the domain is `insideDomain`; in the domain, the result is `f(x)`
+itself when it is rational, and otherwise the rounded value when the working precision decides it,
+and the violation `precisionEnough` when it does not; each within the limit or `withinExactLimit`. -/
+def ApproximateDefined (δ : Precision) : Prop :=
+  ∀ (k : ℚ → Sc) op x y,
+    (op = .pow ∧ x = 0 ∧ y < 0 → approximate δ k op x y = .error .divisionByZero) ∧
+    (¬ (op = .pow ∧ x = 0 ∧ y < 0) → ¬ InDomain op x y →
+      approximate δ k op x y = .error .outsideDomain) ∧
+    (¬ (op = .pow ∧ x = 0 ∧ y < 0) → InDomain op x y →
+      (∀ q : ℚ, (q : ℝ) = realOf op x y → ExactResult k 0 q (approximate δ k op x y)) ∧
+      ((¬ ∃ q : ℚ, (q : ℝ) = realOf op x y) →
+        (δ op x y → ExactResult k 0 (rounded (realOf op x y)) (approximate δ k op x y)) ∧
+        (¬ δ op x y → approximate δ k op x y = .error .precisionNotEnough)))
+
+/-- The rounding of a real number of 8.3: `N / 10^28` with `N` an integer nearest to the real times
+`10^28`; so every number an approximate function gives is a rational, within `1/2 · 10^-28` of the real
+value when that is not rational. -/
+def RoundedIsNearest : Prop :=
+  ∀ f : ℝ, ∃ N : ℤ, rounded f = N / 10 ^ 28 ∧ |f * 10 ^ 28 - N| ≤ 1 / 2
+
+/-- **Definition**, the precision (8.3): where the working precision is faithful, the violation
+`precisionEnough` is given only when `f(x) · 10^28` is within `10^-100` of a half, or for `tan` where
+`cos(x)` is closer to zero than `10^-76`. -/
+def PrecisionFailsOnlyNearHalves (δ : Precision) : Prop :=
+  Faithful δ → ∀ (k : ℚ → Sc) op x y, approximate δ k op x y = .error .precisionNotEnough →
+    (∃ m : ℤ, |realOf op x y * 10 ^ 28 - (m + 1 / 2)| < 1 / 10 ^ 100) ∨
+      (op = .tan ∧ |Real.cos x| < 1 / 10 ^ 76)
 
 /-! ## The order of ranges -/
 

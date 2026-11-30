@@ -82,7 +82,7 @@ theorem Step.sources {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Ou
   | self => simp [Outcome.sources] at hs
   | apply => simp [Outcome.sources] at hs
   | list => simp [Outcome.sources] at hs
-  | member hD hm hh => exact Or.inl (Memo.Reads.at hh hs (by simp))
+  | name hD hm hh => exact Or.inl (Memo.Reads.at hh hs (by simp))
   | binder ht hf' => exact Or.inl (hf'.reads_of hs)
   | project he hD hm hh => exact Or.inl (Memo.Reads.at hh hs (by simp))
   | projectNone he hn => exact Or.inl (Memo.Reads.at he hs (by simp))
@@ -148,8 +148,8 @@ theorem Step.sources {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Ou
     rcases strict_sub (P := False) ho hs (fun vs o' h1 h2 => endOut_sources h1 h2) with h1 | h1
     · exact Or.inl (hg.reads_of h1)
     · exact h1.elim
-  | within hg ho =>
-    rcases strict_sub (P := False) ho hs (fun vs o' h1 h2 => withinOut_sources h1 h2) with h1 | h1
+  | member hg ho =>
+    rcases strict_sub (P := False) ho hs (fun vs o' h1 h2 => memberOut_sources h1 h2) with h1 | h1
     · exact Or.inl (hg.reads_of h1)
     · exact h1.elim
   | and hg ho => exact Or.inl (hg.reads_of (junction_sub ho hs))
@@ -419,7 +419,7 @@ theorem Step.defd {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outco
   | self => exact Memo.Defd.nil
   | apply => exact Memo.Defd.nil
   | list => exact Memo.Defd.nil
-  | member hD hm hh => exact Memo.Defd.single hh
+  | name hD hm hh => exact Memo.Defd.single hh
   | binder ht hf' => exact hf'.defd
   | project he hD hm hh => exact Memo.Defd.cons he (Memo.Defd.single hh)
   | projectNone he hn => exact Memo.Defd.single he
@@ -433,7 +433,7 @@ theorem Step.defd {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outco
   | range hg ho => exact hg.defd
   | lower hg ho => exact hg.defd
   | upper hg ho => exact hg.defd
-  | within hg ho => exact hg.defd
+  | member hg ho => exact hg.defd
   | and hg ho => exact hg.defd
   | or hg ho => exact hg.defd
   | choose hc => exact hc.defd

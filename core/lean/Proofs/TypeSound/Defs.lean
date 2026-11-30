@@ -24,8 +24,8 @@ inductive TypedP (P : Program) : Scope → Expr → Ty → Prop where
       (hT : P.memberTy Γ.definition l = some T)
       (hf : ∀ f, fb = some f → Typed P Γ f T) :
       TypedP P Γ (.given l fb) T
-  | member {Γ : Scope} {l : Nat} {T : Ty} (h : P.memberTy Γ.definition l = some T) :
-      TypedP P Γ (.member l) T
+  | name {Γ : Scope} {l : Nat} {T : Ty} (h : P.memberTy Γ.definition l = some T) :
+      TypedP P Γ (.name l) T
   | binder {Γ : Scope} {k : Nat} {T : Ty} (h : Γ.binders[k]? = some T) : TypedP P Γ (.binder k) T
   | self {Γ : Scope} (hw : Ty.WF P Γ.definition (.elem (.inst {Γ.definition}))) :
       TypedP P Γ .self (.elem (.inst {Γ.definition}))
@@ -35,8 +35,6 @@ inductive TypedP (P : Program) : Scope → Expr → Ty → Prop where
       (hw : Ty.WF P Γ.definition T) :
       TypedP P Γ (.project e l s T) T
   | apply {Γ : Scope} {f n : Nat} {args : List (Nat × Expr)}
-      (hf : f < P.definitions.length)
-      (hd : (args.map Prod.fst).Nodup)
       (ha : ∀ a ∈ args, (∃ T, P.memberTy f a.1 = some T) ∧
         (((P.definitions[f]?).bind (·.member a.1)).any (·.expr.IsGiven)))
       (hb : ∀ a ∈ args, ∀ T, P.memberTy f a.1 = some T → Typed P Γ a.2 T)
@@ -67,8 +65,8 @@ inductive TypedP (P : Program) : Scope → Expr → Ty → Prop where
       TypedP P Γ (.lower e) (.elem r.elem)
   | upper {Γ : Scope} {e : Expr} {r : RangeOf} (h : Typed P Γ e (.elem (.range r))) :
       TypedP P Γ (.upper e) (.elem r.elem)
-  | within {Γ : Scope} {x e : Expr} {r : RangeOf} (hx : Typed P Γ x (.elem r.elem))
-      (he : Typed P Γ e (.elem (.range r))) : TypedP P Γ (.within x e) (.elem .boolean)
+  | member {Γ : Scope} {x e : Expr} {r : RangeOf} (hx : Typed P Γ x (.elem r.elem))
+      (he : Typed P Γ e (.elem (.range r))) : TypedP P Γ (.member x e) (.elem .boolean)
   | and {Γ : Scope} {es : List Expr} (h : ∀ e ∈ es, Typed P Γ e (.elem .boolean)) :
       TypedP P Γ (.and es) (.elem .boolean)
   | or {Γ : Scope} {es : List Expr} (h : ∀ e ∈ es, Typed P Γ e (.elem .boolean)) :
@@ -231,6 +229,27 @@ theorem sizePlaces_mem {names : List (Nat × Nat)} {os : List Outcome} {p : Plac
     subst hf
     exact ⟨nm.1, nm.2, j, ho, rfl⟩
   · simp at hf
+
+/-- The places of the sizes that an amount's factors name, in the instances at the paths it names. -/
+theorem mem_sizePlaces_fs {α : Type} {fs : List α} {g : α → Nat × Nat} {os : List Outcome}
+    {p : Place} (h : p ∈ sizePlaces (fs.map g) os) :
+    ∃ (f : α) (j : Instance), (f, Outcome.val (.inst j)) ∈ fs.zip os ∧
+      p = ⟨j.sizeFrame, .sizeOf (g f).1 (g f).2⟩ := by
+  unfold sizePlaces at h
+  obtain ⟨⟨nm, o⟩, hmem, hf⟩ := List.mem_filterMap.mp h
+  rw [List.zip_map_left] at hmem
+  obtain ⟨⟨f, o'⟩, hmem', heq⟩ := List.mem_map.mp hmem
+  simp only [Prod.map, Prod.mk.injEq] at heq
+  obtain ⟨rfl, rfl⟩ := heq
+  simp only [id_eq] at hf
+  cases o' with
+  | violation S hS => simp at hf
+  | val v =>
+    cases v with
+    | inst j =>
+      simp only [Option.some.injEq] at hf
+      exact ⟨f, j, hmem', hf.symm⟩
+    | _ => simp at hf
 
 /-- The expression of the place of a size (7.11), which no program holds. -/
 def Expr.IsSizeOf : Expr → Prop

@@ -49,7 +49,8 @@ theorem framed_reads (I : Infra) (F : Families) (R : FramedFamilies) {c : Ctx} {
     rcases hp : e.place with ⟨Φ, ex⟩
     rw [hp] at hstep hl hocc ht
     exact stepFramed R hl hocc ht hstep r hr
-  · intro r hr
+  · obtain ⟨hj, -⟩ := hj
+    intro r hr
     rw [hp] at hstep
     generalize e.reads = rs at hstep hr
     generalize e.outcome = o at hstep

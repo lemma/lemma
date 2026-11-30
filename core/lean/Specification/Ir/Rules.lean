@@ -211,7 +211,7 @@ noncomputable def junction (absorbing : Bool) (os : List Outcome) : Option Outco
 def Cause.requirement (op : Op) (vs : List Value) : Cause → Requirement
   | .beyondExact => .withinExactLimit op
   | .divisionByZero => .divisorNotZero
-  | .stepNotPositive => .stepPositive (vs.getLastD (.num 0))
+  | .stepNotPositive step => .stepPositive step
   | .outsideDomain => .insideDomain op vs
   | .precisionNotEnough => .precisionEnough op vs
 

@@ -86,7 +86,7 @@ def Expr.TotalLocal (P : Program) (A : Annotations) (N d F : Nat) (b : Bool) (a 
     | .index _ => ∀ x, a.parts = [x] → x.total ≤ a.total
     | .choose .. =>
       ((a.parts.zipIdx.filter fun p => p.2 % 2 = 0).map (·.1.total)).sum ≤ a.total
-    | .member l => b = false ∧ (A.member d l).total ≤ a.total
+    | .name l => b = false ∧ (A.member d l).total ≤ a.total
     | .given l fb =>
       ∃ T, P.memberTy d l = some T ∧ T.IsSeq ∧
         P.argTotal A d l + ((fb.toList.zip a.parts).map (·.2.total)).sum +
@@ -106,7 +106,7 @@ def Expr.LongSelf (P : Program) (A : Annotations) (N d : Nat)
   | .choose .. =>
     (∀ x, a.parts[0]? = some x → x.length ≤ a.length) ∧
       ∀ j x, a.parts[2 + 2 * j]? = some x → x.length ≤ a.length
-  | .member l => (A.member d l).length ≤ a.length
+  | .name l => (A.member d l).length ≤ a.length
   | .project _ l s _ => ∀ x ∈ s, (A.member x l).length ≤ a.length
   | .binder k => ∀ n, bl[k]? = some n → n ≤ a.length
   | .apply f _ args =>

@@ -67,7 +67,7 @@ theorem soundFam_apply (I : Infra) : SoundFam Fam.apply := by
     cases e <;> first | exact ⟨_, _, _, rfl⟩ | exact absurd hFam (by simp [Fam.apply])
   have hS := hL.setup
   cases hTP with
-  | apply hf hd ha hb hw =>
+  | apply ha hb hw =>
   cases hStep
   obtain ⟨F, b, hLong⟩ := I.occLong c A L d Γ ns _ a hS hOcc
   cases hLong with

@@ -142,4 +142,9 @@ exactly the places reached from it by those reads (7.1, 10.1). -/
 def ExplainLaw (c : Ctx) (π : Place) (es : List Entry) : Prop :=
   IsAnswer c es ∧ HasEntry es π ∧ ∀ e ∈ es, Reached es π e.place
 
+/-- Two answers give every place they share the same outcome (7.1: the places of an explanation have
+the outcome that `eval` and `sweep` give them). -/
+def Entries.Agree (es es' : List Entry) : Prop :=
+  ∀ e ∈ es, ∀ e' ∈ es', e.place = e'.place → e.outcome = e'.outcome
+
 end Lemma.Ir

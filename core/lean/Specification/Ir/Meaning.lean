@@ -86,7 +86,7 @@ def endOut (upper : Bool) : List Value → Option Outcome
   | _ => none
 
 /-- Whether a value of an operand is in a range (7.12). -/
-def withinOut : List Value → Option Outcome
+def memberOut : List Value → Option Outcome
   | [x, .range lo hi] =>
     match opCmp lo x, opCmp x hi with
     | some a, some b => some (.val (.bool (a != .gt && b == .lt)))
@@ -160,8 +160,9 @@ noncomputable def topOut (c : Ctx) (Φ : Frame) : List Value → Option Outcome
       else c.raise Φ (.countWhole (.num q))
   | _ => none
 
-/-- The number of key parts of the rows of a definition. -/
-def Program.keyLen (P : Program) (d : Nat) : Nat := ((P.definitions[d]?).map (·.key.length)).getD 0
+/-- The number of key parts of the rows of a definition; there is none for a number that names no
+definition (the instances of a typed program name definitions). -/
+def Program.keyLen (P : Program) (d : Nat) : Option Nat := (P.definitions[d]?).map (·.key.length)
 
 /-- The rows that a flat list of values is: an instance, then the parts of its key. -/
 def Program.parseRows (P : Program) : Nat → List Value → Option (List (Instance × List Value))
@@ -169,9 +170,9 @@ def Program.parseRows (P : Program) : Nat → List Value → Option (List (Insta
   | 0, _ => none
   | _ + 1, [] => some []
   | fuel + 1, .inst j :: vs =>
-    if vs.length < P.keyLen j.definition then none
-    else (P.parseRows fuel (vs.drop (P.keyLen j.definition))).map fun rest =>
-      (j, vs.take (P.keyLen j.definition)) :: rest
+    (P.keyLen j.definition).bind fun n =>
+      if vs.length < n then none
+      else (P.parseRows fuel (vs.drop n)).map fun rest => (j, vs.take n) :: rest
   | _ + 1, _ => none
 
 open Classical in

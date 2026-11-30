@@ -83,10 +83,10 @@ theorem gets_length {M : Memo} {ps : List Place} {os : List Outcome} (h : Gets M
   | cons _ _ ih => simp [ih]
 
 theorem keyPlaces_length {P : Program} {j : Instance} {ps : List Place}
-    (h : keyPlaces P j = some ps) : ps.length = P.keyLen j.definition := by
+    (h : keyPlaces P j = some ps) : P.keyLen j.definition = some ps.length := by
   unfold keyPlaces at h
   obtain ⟨D, hD, hm⟩ := Option.bind_eq_some_iff.mp h
-  simp only [Program.keyLen, hD, Option.map_some, Option.getD_some]
+  simp only [Program.keyLen, hD, Option.map_some]
   rw [← mapM_length_some hm]
 
 /-- What `keyedOut` gives when it gives a keyed table: the rows that the values are, distinct, and
@@ -131,16 +131,16 @@ theorem keys_rows {c : Ctx} {M : Memo} {ts : List Thunk} {rs : List Place} {os :
     subst hy
     obtain ⟨ra, rb, h1, h2, rfl⟩ := mapM_append_some hr'
     have hra : oks = ra.map Outcome.val := mapM_value_eq h1
-    have hlen : ra.length = c.prog.keyLen j.definition := by
-      rw [← keyPlaces_length hp, ← gets_length hk, hra]
+    have hlen : c.prog.keyLen j.definition = some ra.length := by
+      rw [keyPlaces_length hp, ← gets_length hk, hra]
       simp
     cases fuel with
     | zero => simp at hl
     | succ f =>
       simp only [Program.parseRows] at hpr
-      rw [← hlen] at hpr
-      simp only [List.length_append, Nat.not_lt.mpr (Nat.le_add_right _ _), ↓reduceIte,
-        List.take_left', List.drop_left'] at hpr
+      rw [hlen] at hpr
+      simp only [Option.bind_some, List.length_append, Nat.not_lt.mpr (Nat.le_add_right _ _),
+        ↓reduceIte, List.take_left', List.drop_left'] at hpr
       obtain ⟨rest', hrest, rfl⟩ := Option.map_eq_some_iff.mp hpr
       have hl' : rb.length ≤ f := by simp at hl; omega
       obtain ⟨hlen', hF⟩ := ih rb f rest' h2 hl' hrest
@@ -626,8 +626,8 @@ theorem endOut_clean {u : Bool} {vs : List Value} {o : Outcome} (hs : ∀ v ∈ 
     · exact h1
     · exact h2
 
-theorem withinOut_clean {vs : List Value} {o : Outcome} (h : withinOut vs = some o) : CleanO o := by
-  unfold withinOut at h
+theorem memberOut_clean {vs : List Value} {o : Outcome} (h : memberOut vs = some o) : CleanO o := by
+  unfold memberOut at h
   split at h
   · split at h
     · cases h; exact CleanV.bool _
@@ -814,9 +814,11 @@ theorem parseRows_clean {P : Program} (fuel : Nat) :
       cases v with
       | inst j =>
         simp only [Program.parseRows] at h
-        split at h
-        · simp at h
-        · obtain ⟨rest, hrest, rfl⟩ := Option.map_eq_some_iff.mp h
+        obtain ⟨n, -, h⟩ := Option.bind_eq_some_iff.mp h
+        by_cases hlt : vs.length < n
+        · simp [hlt] at h
+        · simp only [hlt, ↓reduceIte] at h
+          obtain ⟨rest, hrest, rfl⟩ := Option.map_eq_some_iff.mp h
           rcases List.mem_cons.mp hr with rfl | hr
           · exact ⟨(hs _ (by simp)).inst_inv, fun p hp =>
               hs p (List.mem_cons_of_mem _ (List.mem_of_mem_take hp))⟩
@@ -1015,7 +1017,7 @@ theorem step_clean {c : Ctx} {M : Memo} (hM : SoundC M) {π : Place} {rs : List 
   | number => exact ⟨CleanV.num _, by simp⟩
   | text => exact ⟨CleanV.text _, by simp⟩
   | self => exact ⟨CleanV.inst hF.instance', by simp⟩
-  | member hD hm h =>
+  | name hD hm h =>
     exact ⟨hM _ _ h (hF.instance'.frame _), by simpa using hF.instance'.frame _⟩
   | binder ht h => exact forces_clean hM h (hF.binder ht)
   | project he hD hm h =>
@@ -1057,9 +1059,9 @@ theorem step_clean {c : Ctx} {M : Memo} (hM : SoundC M) {π : Place} {rs : List 
   | upper h ho =>
     exact ⟨strict_clean ho (gets_clean hM h (by simp [hF]))
       (fun vs hvs hf => endOut_clean hvs hf), by simp [hF]⟩
-  | within h ho =>
+  | member h ho =>
     exact ⟨strict_clean ho (gets_clean hM h (by simp [hF]))
-      (fun vs hvs hf => withinOut_clean hf), by simp [hF]⟩
+      (fun vs hvs hf => memberOut_clean hf), by simp [hF]⟩
   | and h ho =>
     exact ⟨junction_clean ho, (getJunction_clean hM h (places_clean hF _)).1⟩
   | or h ho =>

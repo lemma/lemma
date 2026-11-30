@@ -156,7 +156,7 @@ theorem Step.congr {c : Ctx} {M M' : Memo} {π : Place} {rs : List Place} {o : O
   | self => exact Step.self
   | apply => exact Step.apply
   | list => exact Step.list
-  | member hD hm hh => exact Step.member hD hm (hc.get (by simp) hh)
+  | name hD hm hh => exact Step.name hD hm (hc.get (by simp) hh)
   | binder ht hf => exact Step.binder ht (hf.congr hc)
   | project he hD hm hh =>
     exact Step.project (hc.get (by simp) he) hD hm (hc.get (by simp) hh)
@@ -171,7 +171,7 @@ theorem Step.congr {c : Ctx} {M M' : Memo} {π : Place} {rs : List Place} {o : O
   | range hg ho => exact Step.range (hg.congr hc) ho
   | lower hg ho => exact Step.lower (hg.congr hc) ho
   | upper hg ho => exact Step.upper (hg.congr hc) ho
-  | within hg ho => exact Step.within (hg.congr hc) ho
+  | member hg ho => exact Step.member (hg.congr hc) ho
   | and hg ho => exact Step.and (hg.congr hc) ho
   | or hg ho => exact Step.or (hg.congr hc) ho
   | choose hc' => exact Step.choose (hc'.congr hc)

@@ -11,7 +11,7 @@ namespace Lemma.Ir
 /-- The expressions whose ranking has a rule of its own: a name, a binder, a projection, an
 application, a unit, `given`, a list operator with a body, and the keyed operations. -/
 def Expr.Plain : Expr → Prop
-  | .member _ => False
+  | .name _ => False
   | .binder _ => False
   | .project .. => False
   | .apply .. => False
@@ -41,9 +41,9 @@ inductive Ranked (P : Program) (A : Annotations) :
       (h : ∀ p ∈ e.parts.zip a.parts, Ranked P A Γ ops p.1 p.2) :
       Ranked P A Γ ops e a
   /-- What a name reads in the same instance is below it. -/
-  | member {Γ : Scope} {ops : List (Nat × Nat)} {l : Nat} {a : Ann}
+  | name {Γ : Scope} {ops : List (Nat × Nat)} {l : Nat} {a : Ann}
       (hp : a.parts = []) (hb : Ann.Below (A.member Γ.definition l) a) :
-      Ranked P A Γ ops (.member l) a
+      Ranked P A Γ ops (.name l) a
   /-- The binder of a list operator is not below the list operand. -/
   | binder {Γ : Scope} {ops : List (Nat × Nat)} {k : Nat} {a : Ann}
       (hp : a.parts = [])
@@ -84,7 +84,8 @@ inductive Ranked (P : Program) (A : Annotations) :
   | body {Γ : Scope} {ops : List (Nat × Nat)} {e l b : Expr} {E : Elem} {a al ab : Ann}
       (ho : e.bodyOp? = some (l, b)) (hp : a.parts = [al, ab])
       (hbl : Ann.Below al a) (hbb : Ann.Below ab a)
-      (hl : Ranked P A Γ ops l al) (hT : Typed P Γ l (.list E))
+      (hl : Ranked P A Γ ops l al) (hT : Typed P Γ l (.list E)) {T₀ : Ty}
+      (hty : Typed P (Γ.push (.elem E)) b T₀)
       (hb : Ranked P A (Γ.push (.elem E)) ((al.rank, al.layer) :: ops) b ab) :
       Ranked P A Γ ops e a
   /-- The keys of the definitions of the elements are read: they have a lower rank. -/

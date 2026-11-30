@@ -34,10 +34,10 @@ inductive Spot where
   | size (d measure unit : Nat)
 deriving DecidableEq
 
-/-- The applications in an expression are of definitions listed before it, and closed in the body of
-a list operator (6.1, 6.2). -/
+/-- The names of an expression resolve, and the applications in it are of definitions listed before
+it, and closed in the body of a list operator (6.1, 6.2). -/
 def Program.ScopeOk (P : Program) (d : Nat) (e : Expr) (a : Ann) : Prop :=
-  Ann.Fits a e ∧ ∀ o ∈ Expr.occ 0 a e, ∀ f n args, o.1 = .apply f n args →
+  Ann.Fits a e ∧ P.Resolves ⟨d, []⟩ e ∧ ∀ o ∈ Expr.occ 0 a e, ∀ f n args, o.1 = .apply f n args →
     f < d ∧ (o.2.2.1 = true → P.Closed f args)
 
 /-- The premises of one kind hold at a spot, for a program, its evidence and its limits (6.6). A spot

@@ -31,9 +31,9 @@ theorem framedFam_read (I : Infra) : FramedFam Fam.read := by
   cases hlong with
   | node hl hloc hparts =>
   cases hP with
-  | member hT =>
+  | name hT =>
     cases hstep with
-    | member hD hm h =>
+    | name hD hm h =>
       rename_i D m
       obtain ⟨hmem, hlab⟩ := member_mem_label hm
       simp only [List.mem_singleton] at hr

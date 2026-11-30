@@ -62,9 +62,10 @@ def holds (b : Prop) [Decidable b] : Res := .ok (.bool (decide b))
 def nearest (q : ℚ) : Int := if 0 ≤ q then ⌊q + 1 / 2⌋ else ⌈q - 1 / 2⌉
 
 open Classical in
-/-- A whole multiple of a step, or the violation of a step that is not greater than zero (8.2). -/
+/-- A whole multiple of a step, or the violation of a step that is not greater than zero (8.2): the
+violation carries the step as the operand value (`make (k step) d`). -/
 noncomputable def stepped (k : ℚ → Sc) (d : Dimension) (round : ℚ → Int) (q step : ℚ) : Res :=
-  if 0 < step then exact k d (round (q / step) * step) else .error .stepNotPositive
+  if 0 < step then exact k d (round (q / step) * step) else .error (.stepNotPositive (make (k step) d))
 
 open Classical in
 /-- A quotient, or the violation of a zero divisor (8.2). -/

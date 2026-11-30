@@ -5,6 +5,7 @@ public import Proofs.TypeSound.F_Given
 public import Proofs.TypeSound.F_Read
 public import Proofs.TypeSound.P_InstanceAt
 public import Proofs.TypeSound.P_ReadsSup
+public import Proofs.TypeSound.P_InstanceSite
 
 /-! The framing lemma of `given` (`CORE.md` 7.8, 7.13): the places that its rule reads are places of
 the program in well-typed frames. -/
@@ -159,13 +160,20 @@ theorem pathsRead_typed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi
     · exact ih j hj
 
 theorem sizePlaces_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi : Memo}
-    (hSet : Setup c A L) (hSnd : SoundIn c A Mi) {names : List (Nat × Nat)} {os : List Outcome}
-    {w : Outcome} {ks : List Key} {rj : List Place} (hj : PathsReadW c Mi w ks os rj)
-    (hw : ∀ j, w ≠ .val (.inst j)) :
-    ∀ p ∈ sizePlaces names os, FramedG c A p := by
+    (hSet : Setup c A L) (hSnd : SoundIn c A Mi) {fs : List (Key × Nat × Nat × Int)}
+    {os : List Outcome} {w : Outcome} {rj : List Place}
+    (hj : PathsReadW c Mi w (fs.map (·.1)) os rj) (hwv : ∃ S h', w = .violation S h')
+    (hu : ∀ f ∈ fs, ∃ (dd : Nat) (e : Expr), c.evidence.site f.1 = some dd ∧
+      (c.prog.definitions[dd]?).bind (·.size f.2.1 f.2.2.1) = some e) :
+    ∀ p ∈ sizePlaces (fs.map fun f => (f.2.1, f.2.2.1)) os, FramedG c A p := by
   intro p hp
-  obtain ⟨m, u, j, hmem, rfl⟩ := sizePlaces_mem hp
-  exact Or.inr ⟨m, u, j, rfl, pathsRead_typed I hSet hSnd hj hw j hmem⟩
+  obtain ⟨f, j, hmem, rfl⟩ := mem_sizePlaces_fs (g := fun f : Key × Nat × Nat × Int => (f.2.1, f.2.2.1)) hp
+  obtain ⟨rs, hrs⟩ := pathsReadW_inst (g := fun f : Key × Nat × Nat × Int => f.1) hwv hj f j hmem
+  obtain ⟨dd, e, hsd, he⟩ := hu f (List.of_mem_zip hmem).1
+  have hdef := instanceAt_definition I hSet hSnd hrs dd hsd
+  obtain ⟨D, hD, hsz⟩ := Option.bind_eq_some_iff.mp he
+  refine Or.inr ⟨f.2.1, f.2.2.1, j, rfl, I.instanceAtTyped c A L Mi _ _ _ hSet hSnd hrs, D, e, ?_, hsz⟩
+  rw [hdef]; exact hD
 
 mutual
 
@@ -179,10 +187,15 @@ theorem readsSup_framed (I : Infra) {c : Ctx} {A : Annotations} {L : Limits} {Mi
   | num _ => intro r hr; simp at hr
   | text _ => intro r hr; simp at hr
   | amount hs hj hg ho =>
+    cases hs with
+    | amount hfit hne hu hd =>
     intro r hr
     rcases List.mem_append.mp hr with hr | hr
     · exact FramedG.of_typed (pathsReadW_framed I hSet hSnd hj r hr)
-    · exact sizePlaces_framed I hSet hSnd hj (by intro j h; simp [Ctx.raise] at h) r hr
+    · exact sizePlaces_framed I hSet hSnd hj ⟨_, _, rfl⟩
+        (fun f hf => by
+          obtain ⟨dd, e, hsd, he, -⟩ := hu f hf
+          exact ⟨dd, e, hsd, he⟩) r hr
   | ratio _ _ => intro r hr; simp at hr
   | range hs ha hb ho =>
     intro r hr

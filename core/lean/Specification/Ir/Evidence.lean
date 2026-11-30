@@ -26,7 +26,7 @@ def Expr.parts : Expr → List Expr
   | .range lo hi => [lo, hi]
   | .lower e => [e]
   | .upper e => [e]
-  | .within x r => [x, r]
+  | .member x r => [x, r]
   | .and es => es
   | .or es => es
   | .choose d bs _ => d :: bs.flatMap fun b => [b.1, b.2]

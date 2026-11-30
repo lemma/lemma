@@ -32,7 +32,7 @@ theorem stepSound (I : Infra) (F : Families) {c : Ctx} {A : Annotations} {L : Li
   case text => exact F.leaf c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep
   case given => exact F.given c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep
   case self => exact F.leaf c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep
-  case member => exact F.read c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep
+  case name => exact F.read c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep
   case binder => exact F.read c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep
   case project => exact F.read c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep
   case apply => exact F.apply c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep
@@ -41,7 +41,7 @@ theorem stepSound (I : Infra) (F : Families) {c : Ctx} {A : Annotations} {L : Li
   case range => exact F.prim c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep
   case lower => exact F.prim c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep
   case upper => exact F.prim c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep
-  case within => exact F.prim c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep
+  case member => exact F.prim c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep
   case and => exact F.logic c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep
   case or => exact F.logic c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep
   case choose => exact F.logic c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep
@@ -77,7 +77,7 @@ theorem stepFramed (F : FramedFamilies) {c : Ctx} {A : Annotations} {L : Limits}
   case text => exact fun r hr => FramedG.of_typed (F.leaf c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep r hr)
   case given => exact F.given c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep
   case self => exact fun r hr => FramedG.of_typed (F.leaf c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep r hr)
-  case member => exact fun r hr => FramedG.of_typed (F.read c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep r hr)
+  case name => exact fun r hr => FramedG.of_typed (F.read c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep r hr)
   case binder => exact fun r hr => FramedG.of_typed (F.read c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep r hr)
   case project => exact fun r hr => FramedG.of_typed (F.read c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep r hr)
   case apply => exact fun r hr => FramedG.of_typed (F.apply c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep r hr)
@@ -86,7 +86,7 @@ theorem stepFramed (F : FramedFamilies) {c : Ctx} {A : Annotations} {L : Limits}
   case range => exact fun r hr => FramedG.of_typed (F.prim c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep r hr)
   case lower => exact fun r hr => FramedG.of_typed (F.prim c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep r hr)
   case upper => exact fun r hr => FramedG.of_typed (F.prim c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep r hr)
-  case within => exact fun r hr => FramedG.of_typed (F.prim c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep r hr)
+  case member => exact fun r hr => FramedG.of_typed (F.prim c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep r hr)
   case and => exact fun r hr => FramedG.of_typed (F.logic c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep r hr)
   case or => exact fun r hr => FramedG.of_typed (F.logic c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep r hr)
   case choose => exact fun r hr => FramedG.of_typed (F.logic c A L Mi Φ Γ ns d _ a T' rs o (by trivial) hl hocc hP hstep r hr)

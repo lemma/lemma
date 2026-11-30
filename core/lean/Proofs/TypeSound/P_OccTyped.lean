@@ -22,7 +22,7 @@ theorem parts_typed {P : Program} {Γ : Scope} {e : Expr} {T : Ty} {p : Expr}
     ∃ T', Typed P Γ p T' := by
   · cases h with
     | given => exact (hg trivial).elim
-    | apply _ _ ha hb =>
+    | apply ha hb =>
       simp only [Expr.parts, List.mem_map] at hp
       obtain ⟨a, haa, rfl⟩ := hp
       obtain ⟨⟨T1, hT1⟩, -⟩ := ha a haa
@@ -42,7 +42,7 @@ theorem parts_typed {P : Program} {Γ : Scope} {e : Expr} {T : Ty} {p : Expr}
       exacts [⟨_, hlo⟩, ⟨_, hhi⟩]
     | lower h => simp only [Expr.parts, List.mem_cons, List.not_mem_nil, or_false] at hp; subst hp; exact ⟨_, h⟩
     | upper h => simp only [Expr.parts, List.mem_cons, List.not_mem_nil, or_false] at hp; subst hp; exact ⟨_, h⟩
-    | within hx he =>
+    | member hx he =>
       simp only [Expr.parts, List.mem_cons, List.not_mem_nil, or_false] at hp
       rcases hp with rfl | rfl
       exacts [⟨_, hx⟩, ⟨_, he⟩]

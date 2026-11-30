@@ -244,7 +244,7 @@ theorem occGivenRoot : OccGivenRoot := by
       rw [heq] at hlt
       exact absurd hlt (lt_irrefl _)
   · have hso := hdef.2.2 t ht r' hr'
-    exact absurd (List.any_eq_true.mpr ⟨_, hm, decide_eq_true (show Expr.IsGiven (Expr.given l fb) from trivial)⟩) hso.2.2
+    exact absurd (List.any_eq_true.mpr ⟨_, hm, decide_eq_true (show Expr.IsGiven (Expr.given l fb) from trivial)⟩) hso.2.2.1
 
 theorem Expr.children_flag_true {F : Nat} {a : Ann} {e : Expr}
     {c : Expr × Ann × Nat × Bool} (h : c ∈ Expr.children F true a e) : c.2.2.2 = true := by

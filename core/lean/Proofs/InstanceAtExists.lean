@@ -24,7 +24,8 @@ theorem instanceAt_exists_aux {c : Ctx} {A : Annotations} {L : Limits} {M : Memo
       ∃ o, M ⟨i.frameOf l, .apply f n args⟩ = some o)
     (hRow : ∀ p i rs l D m, InstanceAt c M p i rs →
       c.prog.definitions[i.definition]? = some D → D.member l = some m →
-      (c.req (p ++ [.label l]) ≠ none ∨ m.expr = .given l none) →
+      ((∃ k, c.req (p ++ [.label l]) = some (.rows k)) ∨ (c.req (p ++ [.label l]) = none ∧ m.expr = .given l none)) →
+      i.argument l = none →
       ∃ o, M ⟨i.frame l, m.expr⟩ = some o)
     {q : Key} {d : Nat} (hsite : Site c.prog c.evidence q d) :
     c.PathMade q → ∃ i rs, InstanceAt c M q i rs ∧ i.definition = d ∧ i.path = q ∧
@@ -67,7 +68,16 @@ theorem instanceAt_exists_aux {c : Ctx} {A : Annotations} {L : Limits} {M : Memo
     obtain ⟨i, rs, hi, hid, hip, hsealed⟩ := ih hm'
     obtain ⟨n, hn, hjn⟩ := hmade p l j [] (by simp)
     have hDi : c.prog.definitions[i.definition]? = some D := by rw [hid]; exact hD
-    obtain ⟨o, ho⟩ := hRow p i rs l D m hi hDi hm (Or.inl (by rw [hn]; simp))
+    have harg0 : i.argument l = none := by
+      have hkey := hS.intake.1 (p ++ [.label l]) (by rw [hn]; simp)
+      obtain ⟨p', l', d'', D', m', hk, hsite', -, -, -, -, hseal⟩ := hkey
+      obtain ⟨rfl, hl'⟩ := List.append_inj' hk (by simp)
+      simp only [List.cons.injEq, Segment.label.injEq, and_true] at hl'
+      subst hl'
+      cases ha : i.argument l with
+      | none => rfl
+      | some t => exact (hseal (hsealed l t ha)).elim
+    obtain ⟨o, ho⟩ := hRow p i rs l D m hi hDi hm (Or.inl ⟨n, hn⟩) harg0
     obtain ⟨rs', hst⟩ := hRules _ _ ho
     have hmok := ((hS.planned.haccepted.htyped.2.2 d' D hD).2.1 m (List.mem_of_find?_eq_some hm))
     have hlab : ∀ l' fb, m.expr = .given l' fb → l' = m.label := hmok.2.2.2.2.2.1
@@ -146,7 +156,8 @@ theorem instanceAt_exists {c : Ctx} {A : Annotations} {L : Limits} {M : Memo}
       ∃ o, M ⟨i.frameOf l, .apply f n args⟩ = some o)
     (hRow : ∀ p i rs l D m, InstanceAt c M p i rs →
       c.prog.definitions[i.definition]? = some D → D.member l = some m →
-      (c.req (p ++ [.label l]) ≠ none ∨ m.expr = .given l none) →
+      ((∃ k, c.req (p ++ [.label l]) = some (.rows k)) ∨ (c.req (p ++ [.label l]) = none ∧ m.expr = .given l none)) →
+      i.argument l = none →
       ∃ o, M ⟨i.frame l, m.expr⟩ = some o)
     {q : Key} {d : Nat} (hq : c.evidence.site q = some d) (hm : c.PathMade q) :
     ∃ i rs, InstanceAt c M q i rs := by
@@ -163,7 +174,8 @@ theorem instancesAt_exists {c : Ctx} {A : Annotations} {L : Limits} {M : Memo}
       ∃ o, M ⟨i.frameOf l, .apply f n args⟩ = some o)
     (hRow : ∀ p i rs l D m, InstanceAt c M p i rs →
       c.prog.definitions[i.definition]? = some D → D.member l = some m →
-      (c.req (p ++ [.label l]) ≠ none ∨ m.expr = .given l none) →
+      ((∃ k, c.req (p ++ [.label l]) = some (.rows k)) ∨ (c.req (p ++ [.label l]) = none ∧ m.expr = .given l none)) →
+      i.argument l = none →
       ∃ o, M ⟨i.frame l, m.expr⟩ = some o)
     (qs : List Key) (hq : ∀ q ∈ qs, ∃ d, c.evidence.site q = some d) (hm : ∀ q ∈ qs, c.PathMade q) :
     ∃ js rs, InstancesAt c M qs js rs := by
@@ -187,7 +199,8 @@ theorem pathRead_exists {c : Ctx} {A : Annotations} {L : Limits} {M : Memo}
       ∃ o, M ⟨i.frameOf l, .apply f n args⟩ = some o)
     (hRow : ∀ p i rs l D m, InstanceAt c M p i rs →
       c.prog.definitions[i.definition]? = some D → D.member l = some m →
-      (c.req (p ++ [.label l]) ≠ none ∨ m.expr = .given l none) →
+      ((∃ k, c.req (p ++ [.label l]) = some (.rows k)) ∨ (c.req (p ++ [.label l]) = none ∧ m.expr = .given l none)) →
+      i.argument l = none →
       ∃ o, M ⟨i.frame l, m.expr⟩ = some o)
     {q : Key} {d : Nat} (hq : c.evidence.site q = some d)
     (hm : c.PathMade q ∨ c.PathPending q) : ∃ o rs, PathRead c M q o rs := by
@@ -198,12 +211,12 @@ theorem pathRead_exists {c : Ctx} {A : Annotations} {L : Limits} {M : Memo}
   · obtain ⟨i, rs, hi, hid, hip, hsealed⟩ :=
       instanceAt_exists_aux hS hRules hApp hRow ((hS.sites q' d').mp hsite) hmq'
     have hDi : c.prog.definitions[i.definition]? = some D := by rw [hid]; exact hD
-    obtain ⟨o, ho⟩ := hRow q' i rs l D m hi hDi hmem (Or.inr hg)
-    obtain ⟨rs', hst⟩ := hRules _ _ ho
     have hnoarg : i.argument l = none := by
       cases ha : i.argument l with
       | none => rfl
       | some t => exact (hseal (hsealed l t ha)).elim
+    obtain ⟨o, ho⟩ := hRow q' i rs l D m hi hDi hmem (Or.inr ⟨hnone, hg⟩) hnoarg
+    obtain ⟨rs', hst⟩ := hRules _ _ ho
     rw [hg] at hst ho
     have hreq : c.req (i.path ++ [.label l]) = none := by rw [hip]; exact hnone
     cases hst with
@@ -220,7 +233,8 @@ theorem pathsRead_exists {c : Ctx} {A : Annotations} {L : Limits} {M : Memo}
       ∃ o, M ⟨i.frameOf l, .apply f n args⟩ = some o)
     (hRow : ∀ p i rs l D m, InstanceAt c M p i rs →
       c.prog.definitions[i.definition]? = some D → D.member l = some m →
-      (c.req (p ++ [.label l]) ≠ none ∨ m.expr = .given l none) →
+      ((∃ k, c.req (p ++ [.label l]) = some (.rows k)) ∨ (c.req (p ++ [.label l]) = none ∧ m.expr = .given l none)) →
+      i.argument l = none →
       ∃ o, M ⟨i.frame l, m.expr⟩ = some o)
     (qs : List Key) (hq : ∀ q ∈ qs, ∃ d, c.evidence.site q = some d)
     (hm : ∀ q ∈ qs, c.PathMade q ∨ c.PathPending q) :

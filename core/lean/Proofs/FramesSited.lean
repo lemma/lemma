@@ -1,6 +1,7 @@
 module
 public import Proofs.Stability
 public import Proofs.ListKeys
+public import Proofs.SiteInv
 
 /-! The instance of the frame of every place of a swept answer is at the site of its path
 (`CORE.md` 7.2): the closure invariant that theorem 7 needs. It is proven as `ListKeys` proves that
@@ -19,88 +20,6 @@ namespace FramesSitedProof
 open ListKeysProof
 
 /-! ## The sites of paths -/
-
-theorem site_nil {P : Program} {ev : Evidence} (hs : ev.SitesRight P) {d : Nat}
-    (h : ev.site [] = some d) : d = P.root := by
-  have h1 := (hs [] d).mp h
-  generalize hq : ([] : Key) = q at h1
-  cases h1 with
-  | root => rfl
-  | app _ _ => simp at hq
-  | row _ _ _ _ _ _ => simp at hq
-
-theorem site_app_inv {P : Program} {ev : Evidence} (hs : ev.SitesRight P) {p : Key} {n d' : Nat}
-    (h : ev.site (p ++ [.application n]) = some d') :
-    ∃ (d0 : Nat) (l : Option Nat) (args : List (Nat × Expr)), ev.site p = some d0 ∧
-      ev.application d0 n = some (l, .apply d' n args) := by
-  have h1 := (hs _ d').mp h
-  generalize hq : p ++ [.application n] = q at h1
-  cases h1 with
-  | root => simp at hq
-  | @app p' d0 n' f args hp ha =>
-    have e1 := List.append_inj' hq (by simp)
-    obtain ⟨rfl, hn⟩ := e1
-    simp only [List.cons.injEq, Segment.application.injEq, and_true] at hn
-    subst hn
-    obtain ⟨l, hl⟩ := ha
-    exact ⟨d0, l, args, (hs _ d0).mpr hp, hl⟩
-  | row _ _ _ _ _ _ =>
-    have h2 := congrArg List.getLast? hq
-    simp at h2
-
-theorem site_pos_none {P : Program} {ev : Evidence} (hs : ev.SitesRight P) {p : Key} {n : Nat}
-    {ps : List Nat} (hps : ps ≠ []) {d' : Nat}
-    (h : ev.site (p ++ [.application n] ++ ps.map Segment.position) = some d') : False := by
-  have hex : ∃ (ps0 : List Nat) (x : Nat), ps = ps0 ++ [x] := by
-    rcases List.eq_nil_or_concat ps with h0 | ⟨ps0, x, h0⟩
-    · exact absurd h0 hps
-    · exact ⟨ps0, x, by simpa using h0⟩
-  obtain ⟨ps0, x, rfl⟩ := hex
-  have e : p ++ [.application n] ++ (ps0 ++ [x]).map Segment.position =
-      (p ++ [.application n] ++ ps0.map Segment.position) ++ [Segment.position x] := by simp
-  rw [e] at h
-  have h1 := (hs _ d').mp h
-  generalize hq : (p ++ [.application n] ++ ps0.map Segment.position) ++ [Segment.position x] = q
-    at h1
-  cases h1 with
-  | root => simp at hq
-  | app _ _ =>
-    have e1 := List.append_inj' hq (by simp)
-    simp at e1
-  | @row p' d0 l' f j' D m hp hD hm hg ht hj =>
-    have hq' : (p ++ [.application n] ++ ps0.map Segment.position) ++ [Segment.position x] =
-        (p' ++ [.label l']) ++ [Segment.position j'] := hq.trans (by simp)
-    have e1 := List.append_inj' hq' (by simp)
-    obtain ⟨hY, -⟩ := e1
-    rcases List.eq_nil_or_concat ps0 with rfl | ⟨ps1, y, rfl⟩
-    · have e2 := List.append_inj' (by simp at hY : p ++ [Segment.application n] = p' ++ [Segment.label l'])
-        (by simp)
-      simp at e2
-    · have e3 : p ++ [Segment.application n] ++ (ps1.concat y).map Segment.position =
-          (p ++ [Segment.application n] ++ ps1.map Segment.position) ++ [Segment.position y] := by simp
-      rw [e3] at hY
-      have e2 := List.append_inj' hY (by simp)
-      simp at e2
-
-theorem site_row_inv {P : Program} {ev : Evidence} (hs : ev.SitesRight P) {p : Key} {l j d' : Nat}
-    (h : ev.site (p ++ [.label l, .position j]) = some d') :
-    ∃ (d0 : Nat) (D : Definition) (m : MemberDecl), ev.site p = some d0 ∧
-      P.definitions[d0]? = some D ∧ D.member l = some m ∧
-      (m.ty = .list (.inst {d'}) ∨ m.ty = .list (.row d')) := by
-  have h1 := (hs _ d').mp h
-  generalize hq : p ++ [.label l, .position j] = q at h1
-  cases h1 with
-  | root => simp at hq
-  | app _ _ =>
-    have h2 := congrArg List.getLast? hq
-    simp at h2
-  | @row p' d0 l' f j' D m hp hD hm hg ht hj =>
-    have e1 := List.append_inj' hq (by simp)
-    obtain ⟨rfl, hn⟩ := e1
-    simp only [List.cons.injEq, Segment.label.injEq, Segment.position.injEq, and_true] at hn
-    obtain ⟨rfl, -⟩ := hn
-    exact ⟨d0, D, m, (hs _ d0).mpr hp, hD, hm, ht⟩
-
 
 mutual
 
@@ -531,8 +450,8 @@ theorem endOut_sit {u : Bool} {vs : List Value} {o : Outcome} (hs : ∀ v ∈ vs
     · exact h1
     · exact h2
 
-theorem withinOut_sit {vs : List Value} {o : Outcome} (h : withinOut vs = some o) : SitO ev o := by
-  unfold withinOut at h
+theorem memberOut_sit {vs : List Value} {o : Outcome} (h : memberOut vs = some o) : SitO ev o := by
+  unfold memberOut at h
   split at h
   · split at h
     · cases h; exact SitV.bool _
@@ -656,9 +575,11 @@ theorem parseRows_sit {P : Program} (fuel : Nat) :
       cases v with
       | inst j =>
         simp only [Program.parseRows] at h
-        split at h
-        · simp at h
-        · obtain ⟨rest, hrest, rfl⟩ := Option.map_eq_some_iff.mp h
+        obtain ⟨n, -, h⟩ := Option.bind_eq_some_iff.mp h
+        by_cases hlt : vs.length < n
+        · simp [hlt] at h
+        · simp only [hlt, ↓reduceIte] at h
+          obtain ⟨rest, hrest, rfl⟩ := Option.map_eq_some_iff.mp h
           rcases List.mem_cons.mp hr with rfl | hr
           · exact ⟨(hs _ (by simp)).inst_inv, fun p hp =>
               hs p (List.mem_cons_of_mem _ (List.mem_of_mem_take hp))⟩
@@ -1020,7 +941,7 @@ theorem step_sit {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup
   | number => exact ⟨SitV.num _, by simp⟩
   | text => exact ⟨SitV.text _, by simp⟩
   | self => exact ⟨SitV.inst hF.instance', by simp⟩
-  | member hD hm h =>
+  | name hD hm h =>
     exact ⟨hM _ _ h (hF.instance'.frame _), by simpa using hF.instance'.frame _⟩
   | binder ht h => exact forces_sit hM h (hF.binder ht)
   | project he hD hm h =>
@@ -1086,9 +1007,9 @@ theorem step_sit {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup
   | upper h ho =>
     exact ⟨strict_sit ho (gets_sit hM h (by simp [hF]))
       (fun vs hvs hf => endOut_sit hvs hf), by simp [hF]⟩
-  | within h ho =>
+  | member h ho =>
     exact ⟨strict_sit ho (gets_sit hM h (by simp [hF]))
-      (fun vs hvs hf => withinOut_sit hf), by simp [hF]⟩
+      (fun vs hvs hf => memberOut_sit hf), by simp [hF]⟩
   | and h ho =>
     exact ⟨junction_sit ho, (getJunction_sit hM h (places_sit hF _)).1⟩
   | or h ho =>
@@ -1234,10 +1155,10 @@ theorem step_sit {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup
 
 /-! ## Every entry of a reachable answer is in a clean frame -/
 
-theorem soundSit_take {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
-    (hS : Setup c A L) (hL : SweepLaw c (c.prog.bound A L.rows) es) :
+theorem soundSit_take' {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
+    (hS : Setup c A L) (hA : IsAnswer c es)
+    (hall : ∀ i e, es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i) :
     ∀ i, SoundSit c.evidence (Memo.ofEntries (es.take i)) := by
-  have hA := hL.1
   intro i
   induction i with
   | zero =>
@@ -1247,7 +1168,7 @@ theorem soundSit_take {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
     by_cases hi : i < es.length
     · have he : es[i]? = some es[i] := by simp [hi]
       have hstep := hA.2 i es[i] he
-      have hfr := framed_all hS hL es[i] (List.getElem_mem hi)
+      have hfr := framed_all' hS hA hall es[i] (List.getElem_mem hi)
       rw [List.take_add_one, he]
       intro π o hπ hF
       simp only [Option.toList_some] at hπ
@@ -1260,6 +1181,11 @@ theorem soundSit_take {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
       rw [List.take_of_length_le h1] at ih
       rw [List.take_of_length_le (by omega)]
       exact ih
+
+theorem soundSit_take {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
+    (hS : Setup c A L) (hL : SweepLaw c (c.prog.bound A L.rows) es) :
+    ∀ i, SoundSit c.evidence (Memo.ofEntries (es.take i)) :=
+  soundSit_take' hS hL.1 hL.2.2.2
 
 theorem root_sit {c : Ctx} (hroot : ∀ d, ev.site [] = some d → d = c.prog.root) {π : Place}
     (h : c.RootPlace π) : SitF ev π.frame := by
@@ -1305,13 +1231,13 @@ theorem sweptValue_sit {c : Ctx} {M : Memo} (hM : SoundSit ev M)
 end
 
 /-- Every entry of an answer for the swept places is in a sited frame. -/
-theorem sit_all {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} (hS : Setup c A L)
-    (hL : SweepLaw c (c.prog.bound A L.rows) es) :
+theorem sit_all' {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} (hS : Setup c A L)
+    (hA : IsAnswer c es)
+    (hall : ∀ i e, es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i) :
     ∀ (i : Nat) (e : Entry), es[i]? = some e → SitF c.evidence e.place.frame := by
-  have hA := hL.1
   have hroot : ∀ d, c.evidence.site [] = some d → d = c.prog.root := fun d h => site_nil hS.sites h
   have hfull : SoundSit c.evidence (Memo.ofEntries es) := by
-    have := soundSit_take hS hL es.length
+    have := soundSit_take' hS hA hall es.length
     rwa [List.take_length] at this
   have key : ∀ k i e, es.length - i ≤ k → es[i]? = some e → SitF c.evidence e.place.frame := by
     intro k
@@ -1322,19 +1248,33 @@ theorem sit_all {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} (hS :
       omega
     | succ k ih =>
       intro i e hk he
-      rcases hL.2.2.2 i e he with hsw | ⟨j, e1, e2, hij, h1, h2, hr⟩
+      rcases hall i e he with hsw | ⟨j, e1, e2, hij, h1, h2, hr⟩
       · exact swept_sit hfull hroot hsw
       · have h1' : e1 = e := by rw [he] at h1; exact (Option.some.inj h1).symm
         subst h1'
         have hf2 := ih j e2 (by
           have := (List.getElem?_eq_some_iff.mp h2).1
           omega) h2
-        exact (step_sit hS (soundSit_take hS hL j) (framed_all hS hL e2 (List.mem_of_getElem? h2))
+        exact (step_sit hS (soundSit_take' hS hA hall j) (framed_all' hS hA hall e2 (List.mem_of_getElem? h2))
           hf2 (hA.2 j e2 h2)).2 _ hr
   intro i e he
   exact key es.length i e (Nat.sub_le _ _) he
 
+theorem sit_all {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} (hS : Setup c A L)
+    (hL : SweepLaw c (c.prog.bound A L.rows) es) :
+    ∀ (i : Nat) (e : Entry), es[i]? = some e → SitF c.evidence e.place.frame :=
+  sit_all' hS hL.1 hL.2.2.2
+
 end FramesSitedProof
+
+theorem framesSited' {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
+    (hS : Setup c A L) (hA : IsAnswer c es)
+    (hall : ∀ i e, es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i) :
+    FramesSited c es := by
+  intro e he d hd
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
+  have hF := FramesSitedProof.sit_all' hS hA hall i e hi
+  exact hF.instance'.site_inv d hd
 
 /-- **The frames of a swept answer are sited**: the instance of the frame of every entry is at the
 site of its path (7.2). -/

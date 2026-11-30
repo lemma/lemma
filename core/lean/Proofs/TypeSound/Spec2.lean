@@ -27,7 +27,8 @@ def FramedG (c : Ctx) (A : Annotations) (r : Place) : Prop :=
   (∃ (d' : Nat) (Γ' : Scope) (a' : Ann) (ns' : List Nat),
     FrameTy c.prog A r.frame Γ' ns' ∧ Occ c.prog A d' Γ' ns' r.expr a' ∧
     ∃ T', Typed c.prog Γ' r.expr T') ∨
-  ∃ (m u : Nat) (j : Instance), r = ⟨j.sizeFrame, .sizeOf m u⟩ ∧ InstTy c.prog A j
+  ∃ (m u : Nat) (j : Instance), r = ⟨j.sizeFrame, .sizeOf m u⟩ ∧ InstTy c.prog A j ∧
+    ∃ (D : Definition) (e : Expr), c.prog.definitions[j.definition]? = some D ∧ D.size m u = some e
 
 theorem FramedG.of_typed {c : Ctx} {A : Annotations} {r : Place}
     (h : ∃ (d' : Nat) (Γ' : Scope) (a' : Ann) (ns' : List Nat),

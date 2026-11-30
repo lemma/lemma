@@ -290,8 +290,8 @@ inductive Typed (P : Program) : Scope → Expr → Ty → Prop where
       (hT : P.memberTy Γ.definition l = some T)
       (hf : ∀ f, fb = some f → Typed P Γ f T) :
       Typed P Γ (.given l fb) T
-  | member {Γ : Scope} {l : Nat} {T : Ty} (h : P.memberTy Γ.definition l = some T) :
-      Typed P Γ (.member l) T
+  | name {Γ : Scope} {l : Nat} {T : Ty} (h : P.memberTy Γ.definition l = some T) :
+      Typed P Γ (.name l) T
   | binder {Γ : Scope} {k : Nat} {T : Ty} (h : Γ.binders[k]? = some T) : Typed P Γ (.binder k) T
   | self {Γ : Scope} (hw : Ty.WF P Γ.definition (.elem (.inst {Γ.definition}))) :
       Typed P Γ .self (.elem (.inst {Γ.definition}))
@@ -301,8 +301,6 @@ inductive Typed (P : Program) : Scope → Expr → Ty → Prop where
       (hw : Ty.WF P Γ.definition T) :
       Typed P Γ (.project e l s T) T
   | apply {Γ : Scope} {f n : Nat} {args : List (Nat × Expr)}
-      (hf : f < P.definitions.length)
-      (hd : (args.map Prod.fst).Nodup)
       (ha : ∀ a ∈ args, (∃ T, P.memberTy f a.1 = some T) ∧
         (((P.definitions[f]?).bind (·.member a.1)).any (·.expr.IsGiven)))
       (hb : ∀ a ∈ args, ∀ T, P.memberTy f a.1 = some T → Typed P Γ a.2 T)
@@ -335,8 +333,8 @@ inductive Typed (P : Program) : Scope → Expr → Ty → Prop where
       Typed P Γ (.lower e) (.elem r.elem)
   | upper {Γ : Scope} {e : Expr} {r : RangeOf} (h : Typed P Γ e (.elem (.range r))) :
       Typed P Γ (.upper e) (.elem r.elem)
-  | within {Γ : Scope} {x e : Expr} {r : RangeOf} (hx : Typed P Γ x (.elem r.elem))
-      (he : Typed P Γ e (.elem (.range r))) : Typed P Γ (.within x e) (.elem .boolean)
+  | member {Γ : Scope} {x e : Expr} {r : RangeOf} (hx : Typed P Γ x (.elem r.elem))
+      (he : Typed P Γ e (.elem (.range r))) : Typed P Γ (.member x e) (.elem .boolean)
   | and {Γ : Scope} {es : List Expr} (h : ∀ e ∈ es, Typed P Γ e (.elem .boolean)) :
       Typed P Γ (.and es) (.elem .boolean)
   | or {Γ : Scope} {es : List Expr} (h : ∀ e ∈ es, Typed P Γ e (.elem .boolean)) :
@@ -405,5 +403,10 @@ inductive Typed (P : Program) : Scope → Expr → Ty → Prop where
       (hk : ∀ p ∈ ks.zip ps, Typed P Γ p.1 (.elem p.2.elem))
       (hw : Ty.WF P Γ.definition (.elem (.inst s))) :
       Typed P Γ (.lookup t ks) (.elem (.inst s))
+
+/-- `T` is the least type of `e` in `Γ`: a typing of `e` that is below every typing of `e` (6.1, 6.3).
+An expression may have no least type. -/
+def Typed.Least (P : Program) (Γ : Scope) (e : Expr) (T : Ty) : Prop :=
+  Typed P Γ e T ∧ ∀ T', Typed P Γ e T' → Ty.Sub T T'
 
 end Lemma.Ir

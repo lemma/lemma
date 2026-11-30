@@ -184,7 +184,7 @@ theorem Step.passed {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Out
   | self => exact passed_of_exact hS (Or.inr (Or.inl rfl))
   | apply => exact passed_of_exact hS (Or.inr (Or.inl rfl))
   | list => exact passed_of_exact hS (Or.inr (Or.inl rfl))
-  | member hD hm hh =>
+  | name hD hm hh =>
     exact passed_of_exact hS (Or.inl (ex_pass (hP _ _ hh) (hT _ _ hh) (Memo.sourcesOf_single hh)))
   | binder ht hf =>
     exact passed_of_exact hS (Or.inl (ex_pass (hf.pure hP) (hf.tidy hT) hf.sourcesOf))
@@ -217,7 +217,7 @@ theorem Step.passed {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Out
     exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict (fun _ => rfl) hg.sourcesOf ho))
   | upper hg ho =>
     exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict (fun _ => rfl) hg.sourcesOf ho))
-  | within hg ho =>
+  | member hg ho =>
     exact passed_of_exact hS (Or.imp_right Or.inl (ex_strict (fun _ => rfl) hg.sourcesOf ho))
   | and hg ho =>
     rcases junction_cases ho with ⟨rfl, _⟩ | ⟨rfl, _, hall⟩ | ⟨hm', _, _⟩

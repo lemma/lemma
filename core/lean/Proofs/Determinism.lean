@@ -396,9 +396,9 @@ theorem Step.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {π : Place} {rs rs' 
       rw [ho] at ho'
       cases ho'
       exact ⟨rfl, rfl⟩
-  | member hD hm hh =>
+  | name hD hm hh =>
     cases h' with
-    | member hD' hm' hh' =>
+    | name hD' hm' hh' =>
       rw [hD] at hD'
       cases hD'
       rw [hm] at hm'
@@ -506,9 +506,9 @@ theorem Step.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {π : Place} {rs rs' 
       rw [ho] at ho'
       cases ho'
       exact ⟨rfl, rfl⟩
-  | within hg ho =>
+  | member hg ho =>
     cases h' with
-    | within hg' ho' =>
+    | member hg' ho' =>
       have a := hg.det hA hg'
       subst a
       rw [ho] at ho'
@@ -805,5 +805,20 @@ theorem determinism (c : Ctx) : Determinism c := by
       rw [← hao, ← hao', this]
     obtain ⟨r, o⟩ := Step.det hA s1 s2
     exact ⟨o, r⟩
+
+/-- Two answers of one context give every place they share the same outcome (the outcome clause of
+theorem 0 for `explain`, 7.1). -/
+theorem explainAgrees (c : Ctx) {es es' : List Entry} (h : IsAnswer c es) (h' : IsAnswer c es') :
+    Entries.Agree es es' :=
+  fun e he e' he' hp => (determinism c es es' h h' e he e' he' hp).1
+
+/-- Whatever implementation meets the laws of `eval`, `sweep` and `explain` gives the explanation of a
+swept place the outcomes of `eval` and `sweep`. -/
+theorem explainOutcomes (F : Functions) (c : Ctx) (A : Annotations) (L : Limits) (π : Place)
+    (hex : ExplainLaw c π (F.explain c A L π)) (hsw : SweepLaw c (c.prog.bound A L.rows) (F.sweep c A L))
+    (hev : EvalLaw c (c.prog.bound A L.rows) (F.eval c A L)) :
+    Entries.Agree (F.explain c A L π) (F.sweep c A L) ∧
+      Entries.Agree (F.explain c A L π) (F.eval c A L) :=
+  ⟨explainAgrees c hex.1 hsw.1, explainAgrees c hex.1 hev.1⟩
 
 end Lemma.Ir

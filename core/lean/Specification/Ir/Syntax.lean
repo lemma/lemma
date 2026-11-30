@@ -108,8 +108,8 @@ inductive Expr where
   | given (label : Nat) (fallback : Option Expr)
   /-- The instance of the frame. -/
   | self
-  /-- A member of the instance of the frame, by its label. -/
-  | member (label : Nat)
+  /-- A name: a member of the instance of the frame, by its label (5.2). -/
+  | name (label : Nat)
   /-- A binder, by its position in scope. -/
   | binder (k : Nat)
   /-- The projection of a member, with the definitions the operand may be an instance of and the
@@ -123,7 +123,7 @@ inductive Expr where
   | range (lo hi : Expr)
   | lower (e : Expr)
   | upper (e : Expr)
-  | within (x r : Expr)
+  | member (x r : Expr)
   | and (operands : List Expr)
   | or (operands : List Expr)
   /-- The default, the branches in order, and the type: the last true branch wins. -/

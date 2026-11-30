@@ -1,0 +1,87 @@
+module
+public import Proofs.BoundCoverVal3
+
+@[expose] public section
+
+namespace Lemma.Ir
+
+open Classical
+
+namespace BoundProof
+
+variable {cov : Place → Prop} {mad : Instance → Prop}
+
+theorem keyedOut_oc {c : Ctx} {Φ : Frame} {index : Bool} {vs : List Value} {o : Outcome}
+    (hv : ∀ v ∈ vs, VC cov mad v) (h : keyedOut c Φ index vs = some o) : OC cov mad o := by
+  unfold keyedOut at h
+  obtain ⟨rows, hrows, h⟩ := Option.bind_eq_some_iff.mp h
+  have hr : ∀ r ∈ rows, IC cov mad r.1 := by
+    intro r hr
+    have := hv _ (parseRows_inst _ _ hrows r hr)
+    cases this with
+    | inst h => exact h
+  split at h
+  · exact OC.violationOf h
+  · split at h
+    · simp only [Option.some.injEq] at h
+      subst h
+      split
+      · exact VC.keyed hr
+      · exact VC.bool _
+    · simp only [Option.some.injEq] at h; subst h; exact VC.bool _
+
+theorem lookupOut_oc {c : Ctx} {Φ : Frame} {vs : List Value} {o : Outcome}
+    (hv : ∀ v ∈ vs, VC cov mad v) (h : lookupOut c Φ vs = some o) : OC cov mad o := by
+  unfold lookupOut at h
+  split at h
+  · rename_i rows vs'
+    obtain ⟨ks, hks, h⟩ := Option.map_eq_some_iff.mp h
+    split at h
+    · rename_i hex
+      subst h
+      obtain ⟨key, hk, -⟩ := hex.choose_spec
+      have := hv (.keyed rows) (by simp)
+      cases this with
+      | keyed hr => exact VC.inst (hr _ hk)
+    · subst h; exact OC.raise _ _ _
+  · simp at h
+
+theorem sizeOut_oc {c : Ctx} {Φ : Frame} {m u : Nat} {oe o : Outcome}
+    (h : sizeOut c Φ m u oe = some o) : OC cov mad o := by
+  cases oe with
+  | violation S hS => simp only [sizeOut, Option.some.injEq] at h; subst h; trivial
+  | val v =>
+    simp only [sizeOut] at h
+    split at h
+    · rename_i q hq
+      split at h
+      · simp only [Option.some.injEq] at h; subst h; exact OC.raise _ _ _
+      · simp only [Option.some.injEq] at h; subst h
+        cases v <;> simp [numOf] at hq <;> constructor
+    · simp at h
+
+theorem unitOut_oc {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps : List Int}
+    {dim : Dimension} {vs : List Value} {o : Outcome}
+    (h : unitOut c Φ names exps dim vs = some o) : OC cov mad o := by
+  unfold unitOut at h
+  obtain ⟨qs, -, h⟩ := Option.bind_eq_some_iff.mp h
+  split at h
+  · split at h
+    · simp only [Option.some.injEq] at h; subst h; exact VC.amt _ _
+    · simp only [Option.some.injEq] at h; subst h; exact OC.raise _ _ _
+  · simp at h
+
+theorem suppliedOut_oc {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {n : ℚ} {exps : List Int}
+    {dim : Dimension} {vs : List Value} {o : Outcome}
+    (h : suppliedOut c Φ names n exps dim vs = some o) : OC cov mad o := by
+  unfold suppliedOut at h
+  obtain ⟨qs, -, h⟩ := Option.bind_eq_some_iff.mp h
+  split at h
+  · split at h
+    · simp only [Option.some.injEq] at h; subst h; exact VC.amt _ _
+    · simp only [Option.some.injEq] at h; subst h; exact OC.raise _ _ _
+  · simp at h
+
+end BoundProof
+
+end Lemma.Ir

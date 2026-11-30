@@ -13,15 +13,60 @@ open Classical
 
 /-! ## Scope (6.1, 5.1)
 
-Every name is a member, a binder, a unit and so on: the typing (6.3) holds only where it resolves.
-What is left: an application is of a definition listed before the one it occurs in; the names of the
+The premises of the scope (6.1), checked before the ranking and the typing (6.6): every name in an
+expression is a member of the definition, a binder in scope, a member label of another definition,
+a definition or a measure; an application binds distinct members of its definition, each with a
+`given`; an application is of a definition listed before the one it occurs in; the names of the
 applications in a definition are distinct; and an application in the body of a list operator is
-closed. -/
+closed. `self` and the list operators occur only in the scope of a definition by the shape of a
+scope (`Scope.definition`). That a factor of a `unit` names a unit that its measure's table has in
+every definition of the instance is premised for a factor that has a least type; the typing of `unit`
+(6.3) requires it of some type of the factor in every case. A goal needs no declaration. -/
+
+/-- The occurrences of an expression with the scope of each (6.1): the scope `Γ` of the expression
+itself; a part of an expression has its scope; the body of a list operator has the scope of the
+operator with a binder of the type of an element of the operand, for each `E` such that `.list E` is
+the least type of the operand. An operand with no least type has no scope for its body: what is
+premised of the occurrences in that body holds vacuously. -/
+inductive Program.InScope (P : Program) : Scope → Expr → Scope → Expr → Prop where
+  | refl {Γ : Scope} {e : Expr} : Program.InScope P Γ e Γ e
+  | part {Γ Γ' : Scope} {e u p : Expr} (h : Program.InScope P Γ e Γ' u) (hn : u.bodyOp? = none)
+      (hp : p ∈ u.parts) : Program.InScope P Γ e Γ' p
+  | operand {Γ Γ' : Scope} {e u l b : Expr} (h : Program.InScope P Γ e Γ' u)
+      (hb : u.bodyOp? = some (l, b)) : Program.InScope P Γ e Γ' l
+  | body {Γ Γ' : Scope} {e u l b : Expr} {E : Elem} (h : Program.InScope P Γ e Γ' u)
+      (hb : u.bodyOp? = some (l, b)) (hl : Typed.Least P Γ' l (.list E)) :
+      Program.InScope P Γ e (Γ'.push (.elem E)) b
+
+/-- The names of one expression resolve in the scope `Γ` (6.1): a member of the definition, a binder
+in scope, a member of every definition a projection names, a definition applied and a measure of a
+unit; an application binds distinct members of its definition, each with a `given`. A factor of a
+`unit` names a unit that the table of its measure has in every definition of its instance expression
+when that expression has a least type. -/
+def Program.NameOk (P : Program) (Γ : Scope) : Expr → Prop
+  | .given l _ => (P.memberTy Γ.definition l).isSome
+  | .name l => (P.memberTy Γ.definition l).isSome
+  | .binder j => j < Γ.binders.length
+  | .project _ l s _ => ∀ d' ∈ s, (P.memberTy d' l).isSome
+  | .apply f _ args =>
+    f < P.definitions.length ∧ (args.map Prod.fst).Nodup ∧
+      ∀ a ∈ args, ((P.definitions[f]?).bind (·.member a.1)).any (·.expr.IsGiven)
+  | .unit fs => ∀ f ∈ fs, f.2.1 < P.measures.length ∧
+      ∀ ss, Typed.Least P Γ f.1 (.elem (.inst ss)) →
+        ∀ d ∈ ss, ((P.definitions[d]?).bind (·.size f.2.1 f.2.2.1)).isSome
+  | _ => True
+
+/-- Every name in an expression resolves in the scope `Γ` (6.1). The root scope of the expression of a
+definition `d` is `⟨d, []⟩`. -/
+def Program.Resolves (P : Program) (Γ : Scope) (e : Expr) : Prop :=
+  ∀ Γ' u, Program.InScope P Γ e Γ' u → P.NameOk Γ' u
 
 def Scoped (P : Program) (A : Annotations) : Prop :=
   (∀ (d : Nat) (D : Definition), P.definitions[d]? = some D → (D.names A d).Nodup) ∧
   (∀ a ∈ P.applications A, a.2.1 < a.1) ∧
-  (∀ a ∈ P.applications A, a.2.2.2.1 = true → P.Closed a.2.1 a.2.2.1)
+  (∀ a ∈ P.applications A, a.2.2.2.1 = true → P.Closed a.2.1 a.2.2.1) ∧
+  (∀ (d : Nat) (D : Definition), P.definitions[d]? = some D →
+    ∀ r ∈ D.roots A d, P.Resolves ⟨d, []⟩ r.1)
 
 /-! ## Well-formedness (6.4) -/
 
@@ -53,10 +98,20 @@ def Program.Linked (P : Program) (m : Nat) : Prop :=
     Relation.ReflTransGen (fun a b => a ∈ P.holders m ∧ b ∈ P.holders m ∧ P.Shares m a b) d e) ∧
   ((P.holders m).Nonempty → ∃ (d : Nat) (D : Definition) (u : Nat) (q : ℚ), P.definitions[d]? = some D ∧ D.constSize m u = some q)
 
-/-- The member `l` of an instance of the definition `d'` is open to the request (5.3): the instance is
-the root, or is made by an application that does not bind `l`. -/
-def Program.OpenTo (P : Program) (A : Annotations) (d' l : Nat) : Prop :=
-  d' = P.root ∨ ∃ a ∈ P.applications A, a.2.1 = d' ∧ l ∉ a.2.2.1.map Prod.fst
+/-- The least predicate: the member `l` of an instance of the definition `d'` is open to the request
+(5.3, 7.2, 6.6). It is open when the instance is the root, when it is made by an application that
+does not bind `l`, or when it is a row of a member open to the request, whose type is a list of
+instances (or rows) of `d'` and whose expression is a `given`: a row binds nothing, so every member of
+`d'` with a `given` is open. -/
+inductive Program.OpenTo (P : Program) (A : Annotations) : Nat → Nat → Prop
+  | root (l : Nat) : P.OpenTo A P.root l
+  | applied (d' l : Nat) (a) (ha : a ∈ P.applications A) (hd : a.2.1 = d')
+      (hl : l ∉ a.2.2.1.map Prod.fst) : P.OpenTo A d' l
+  | row (d' l d'' l'' : Nat) (D : Definition) (m : MemberDecl) (hD : P.definitions[d'']? = some D)
+      (hm : m ∈ D.members) (hlab : m.label = l'') (hg : m.expr.IsGiven) (ho : P.OpenTo A d'' l'')
+      (hty : m.ty = .list (.inst {d'}) ∨ m.ty = .list (.row d'))
+      (E : Definition) (mm : MemberDecl) (hE : P.definitions[d']? = some E) (hmm : mm ∈ E.members)
+      (hmlab : mm.label = l) (hmg : mm.expr.IsGiven) : P.OpenTo A d' l
 
 /-- A member with a `given` that is open to the request is a list of instances of a definition: a
 request gives its rows (7.2). -/
@@ -89,11 +144,23 @@ def Program.MemberOk (P : Program) (A : Annotations) (d : Nat) (m : MemberDecl) 
   -- 7. the member it is about is a member of the definition, and a `given` is about itself (5.1)
   (∃ D, P.definitions[d]? = some D ∧ (D.member m.about).isSome) ∧ (m.expr.IsGiven → m.about = m.label)
 
-/-- The size of the unit `r` of the table `t` of the definition `d` is well formed (6.4 3). -/
+/-- The size of a unit of a derived measure with the factors `fs` is an amount of a combination of
+units of those factors (3.3, 6.4 3): the combination `unit fs'` itself, or a number times it, where
+the measures and exponents of `fs'` are the factors `fs` (in any order). -/
+def Program.FactorSize (fs : List (Nat × Int)) (e : Expr) : Prop :=
+  ∃ fs' : List (Expr × Nat × Nat × Int),
+    (fs'.map fun f => (f.2.1, f.2.2.2)).Perm fs ∧
+      (e = .unit fs' ∨ ∃ n, e = .prim .mul [n, .unit fs'])
+
+/-- The size of the unit `r` of the table `t` of the definition `d` is well formed (6.4 3): it has
+the type of the sizes of the measure, a number size is positive, it reads no `given`, and the size of
+a unit of a derived measure is an amount of a combination of the units of its factors
+(`Program.FactorSize`, 3.3). -/
 def Program.SizeOk (P : Program) (A : Annotations) (d : Nat) (t : Table) (r : UnitRow) : Prop :=
   Typed P ⟨d, []⟩ r.size (P.sizeTy t.measure) ∧
     (∀ q, r.size = .number q → 0 < q) ∧ ¬ (Expr.occ 0 (A.size d t.measure r.name) r.size).any
-      (fun x => decide x.1.IsGiven)
+      (fun x => decide x.1.IsGiven) ∧
+    (∀ fs, P.measures[t.measure]? = some (.derived fs) → Program.FactorSize fs r.size)
 
 /-- The table `t` of a definition is of a measure of the program, with distinct unit names (6.4 3). -/
 def Program.TableOk (P : Program) (t : Table) : Prop :=
@@ -208,11 +275,15 @@ def longest : Nat := 1073741823
 
 /-- The bound (6.6): the number of places that can exist, one step each. It is the sum over the
 scopes of the number of frames times the number of expressions that no list operator's body holds,
-and a `given` is one of its expressions. -/
+and a `given` is one of its expressions, and a size is two: its expression and the place that reads
+it with the check that it is greater than zero (7.11), one for each unit row of each table and each
+frame of the definition. -/
 noncomputable def Program.bound (P : Program) (A : Annotations) (N : Nat) : Nat :=
   ((P.definitions.zipIdx).map fun p =>
     ((p.1.roots A p.2).map fun r =>
-      ((Expr.occ (P.framesOf A N p.2) r.2 r.1).map (·.2.1)).sum).sum).sum
+      ((Expr.occ (P.framesOf A N p.2) r.2 r.1).map (·.2.1)).sum).sum).sum +
+  ((P.definitions.zipIdx).map fun p =>
+    P.framesOf A N p.2 * (p.1.tables.map fun t => t.rows.length).sum).sum
 
 /-- Every part of every annotation has a length at most this. -/
 inductive Ann.Within (n : Nat) : Ann → Prop where

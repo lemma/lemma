@@ -71,7 +71,7 @@ operands (`Cause.requirement`). -/
 inductive Cause where
   | beyondExact
   | divisionByZero
-  | stepNotPositive
+  | stepNotPositive (step : Value)
   | outsideDomain
   | precisionNotEnough
 

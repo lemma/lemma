@@ -34,7 +34,7 @@ theorem root_instReq {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L)
       subst hp
       simpa using hkey.symm
     obtain ⟨rfl, rfl⟩ := hp
-    have hd : d = c.prog.root := ((hS.sites _ _).mp hsite).root_eq rfl
+    have hd : d = c.prog.root := (((Ctx.sitesRight c) _ _).mp hsite).root_eq rfl
     subst hd
     have hDD : D0 = D := by
       have := hD0.symm.trans hD
@@ -79,7 +79,7 @@ theorem rootsRank : RootsRank := by
       simp [Instance.sizeFrame, Frame.instance, Ctx.rootInstance, Instance.argument,
         Instance.arguments] at hl
     · intro d hd
-      exact ((hS.sites _ _).mp hd).root_eq rfl
+      exact (((Ctx.sitesRight c) _ _).mp hd).root_eq rfl
     · intro x d Γ ns ops a hd hocc
       obtain ⟨hΓ, hns⟩ := OccR.of_noBinders hocc rfl
       subst hΓ hns

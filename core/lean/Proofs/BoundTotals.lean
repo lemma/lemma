@@ -545,7 +545,8 @@ theorem inner_nodes {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
 /-- Every occurrence of the trees of the definitions after `d` is as the claim says. -/
 def HigherOk {c : Ctx} {A : Annotations} {L : Limits} (es : List Entry)
     (I : Nat → Finset Instance) (d : Nat) : Prop :=
-  ∀ (d'' : Nat) (D'' : Definition), c.prog.definitions[d'']? = some D'' → d < d'' →
+  ∀ (d'' : Nat) (D'' : Definition), c.prog.definitions[d'']? = some D'' →
+      c.prog.dnum A d < c.prog.dnum A d'' →
     ∀ ro'' ∈ D''.rootsOf A d'', ∀ n ∈ rootNodes (Memo.ofEntries es) (I d'')
       (c.prog.framesOf A L.rows d'') ro'', NodeOk (Memo.ofEntries es) n
 
@@ -563,12 +564,12 @@ theorem appNode_le {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
     split
     · rename_i hf
       have hproj := occS_proj (Memo.ofEntries es) hn
-      have hlt : f < d'' := by
+      have hlt : c.prog.dnum A f < c.prog.dnum A d'' := by
         have := apply_lt T.setup.planned.haccepted.hscope hD'' (r := ro''.2)
           (List.mem_map_of_mem hro'') (c.prog.framesOf A L.rows d'') hproj (f := f) (n := nm)
           (args := args) rfl
         exact this
-      have hdd : d < d'' := hf ▸ hlt
+      have hdd : c.prog.dnum A d < c.prog.dnum A d'' := hf ▸ hlt
       obtain ⟨bl, hLong⟩ := occS_long (Memo.ofEntries es) _ _ _ _ _ _ _ _
         (root_long T.setup hD'' hro'') hn
       have hl : a.parts.length = (Expr.apply f nm args).parts.length := by
@@ -622,13 +623,13 @@ theorem member_mem {D : Definition} {l : Nat} {m : MemberDecl} (h : D.member l =
 more than it says, and the lengths of its values in them add up to no more than its total. -/
 theorem all_nodes {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
     {I : Nat → Finset Instance} (T : Tot c A L es I) (k : Nat)
-    (hc : ∀ (d : Nat) (D : Definition), c.prog.definitions[d]? = some D → k ≤ d →
+    (hc : ∀ (d : Nat) (D : Definition), c.prog.definitions[d]? = some D → k ≤ c.prog.dnum A d →
       (I d).card ≤ c.prog.framesOf A L.rows d) :
-    ∀ (d : Nat) (D : Definition), c.prog.definitions[d]? = some D → k ≤ d →
+    ∀ (d : Nat) (D : Definition), c.prog.definitions[d]? = some D → k ≤ c.prog.dnum A d →
       ∀ ro ∈ D.rootsOf A d, ∀ n ∈ rootNodes (Memo.ofEntries es) (I d) (c.prog.framesOf A L.rows d) ro,
         NodeOk (Memo.ofEntries es) n := by
   have key : ∀ q : ℕ ×ₗ (ℕ ×ₗ ℕ), ∀ (d : Nat) (D : Definition), c.prog.definitions[d]? = some D →
-      k ≤ d → ∀ ro ∈ D.rootsOf A d, toLex (c.prog.definitions.length - d,
+      k ≤ c.prog.dnum A d → ∀ ro ∈ D.rootsOf A d, toLex (c.prog.definitions.length - c.prog.dnum A d,
         toLex (ro.2.2.rank, ro.2.2.layer)) = q →
       ∀ n ∈ rootNodes (Memo.ofEntries es) (I d) (c.prog.framesOf A L.rows d) ro,
         NodeOk (Memo.ofEntries es) n := by
@@ -643,7 +644,7 @@ theorem all_nodes {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
         obtain ⟨hmem, hlab⟩ := member_mem hm
         have hro' : (some l, m.expr, A.member d l) ∈ D.rootsOf A d :=
           mem_rootsOf.mpr (Or.inl ⟨m, hmem, by rw [hlab]⟩)
-        have hlt : toLex (c.prog.definitions.length - d,
+        have hlt : toLex (c.prog.definitions.length - c.prog.dnum A d,
             toLex ((A.member d l).rank, (A.member d l).layer)) < q := by
           rw [← hq]
           simp only [Prod.Lex.toLex_lt_toLex, lt_self_iff_false, true_and, false_or]
@@ -658,10 +659,11 @@ theorem all_nodes {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
         intro l
         refine (T.args d l).trans (appSum_le_argTotal T ?_)
         intro d'' D'' hD'' hdd ro'' hro'' n hn
-        have hkd'' : k ≤ d'' := le_trans hkd (by omega)
-        have hlt : toLex (c.prog.definitions.length - d'', toLex (ro''.2.2.rank, ro''.2.2.layer)) < q := by
+        have hkd'' : k ≤ c.prog.dnum A d'' := le_trans hkd (by omega)
+        have hlt : toLex (c.prog.definitions.length - c.prog.dnum A d'', toLex (ro''.2.2.rank, ro''.2.2.layer)) < q := by
           rw [← hq]
           have : d'' < c.prog.definitions.length := (List.getElem?_eq_some_iff.mp hD'').1
+          have := c.prog.dnum_lt_length T.setup.planned.haccepted.hscope this
           simp only [Prod.Lex.toLex_lt_toLex]
           exact Or.inl (by omega)
         exact ih _ hlt d'' D'' hD'' hkd'' ro'' hro'' rfl n hn
@@ -677,9 +679,9 @@ theorem all_nodes {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
 says. -/
 theorem totals_hn {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
     {I : Nat → Finset Instance} (T : Tot c A L es I) (k : Nat)
-    (hc : ∀ (d : Nat) (D : Definition), c.prog.definitions[d]? = some D → k ≤ d →
+    (hc : ∀ (d : Nat) (D : Definition), c.prog.definitions[d]? = some D → k ≤ c.prog.dnum A d →
       (I d).card ≤ c.prog.framesOf A L.rows d) :
-    ∀ (d : Nat) (D : Definition), c.prog.definitions[d]? = some D → k ≤ d → ∀ ro ∈ D.rootsOf A d,
+    ∀ (d : Nat) (D : Definition), c.prog.definitions[d]? = some D → k ≤ c.prog.dnum A d → ∀ ro ∈ D.rootsOf A d,
       ∀ n ∈ rootNodes (Memo.ofEntries es) (I d) (c.prog.framesOf A L.rows d) ro,
         n.2.2.2.2.card ≤ n.2.1 :=
   fun d D hD hkd ro hro n hn => (all_nodes T k hc d D hD hkd ro hro n hn).1
@@ -688,9 +690,9 @@ theorem totals_hn {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
 at most its total. -/
 theorem totals_sum {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry}
     {I : Nat → Finset Instance} (T : Tot c A L es I) (k : Nat)
-    (hc : ∀ (d : Nat) (D : Definition), c.prog.definitions[d]? = some D → k ≤ d →
+    (hc : ∀ (d : Nat) (D : Definition), c.prog.definitions[d]? = some D → k ≤ c.prog.dnum A d →
       (I d).card ≤ c.prog.framesOf A L.rows d) :
-    ∀ (d : Nat) (D : Definition), c.prog.definitions[d]? = some D → k ≤ d → ∀ ro ∈ D.rootsOf A d,
+    ∀ (d : Nat) (D : Definition), c.prog.definitions[d]? = some D → k ≤ c.prog.dnum A d → ∀ ro ∈ D.rootsOf A d,
       ∀ n ∈ rootNodes (Memo.ofEntries es) (I d) (c.prog.framesOf A L.rows d) ro,
         ∑ Φ ∈ n.2.2.2.2, lenOf (Memo.ofEntries es ⟨Φ, n.1⟩) ≤ n.2.2.2.1.total :=
   fun d D hD hkd ro hro n hn => (all_nodes T k hc d D hD hkd ro hro n hn).2

@@ -1,5 +1,6 @@
 module
 public import Specification.Ir.Rules
+public import Specification.Ir.Plan
 
 /-! The shape of request values and the pure parts of the rules (`CORE.md` 7.2 to 7.12). What a
 place reads and gives is in `Steps.lean`. -/

@@ -4,8 +4,8 @@ public import Specification.Ir.Primitives
 /-! The rules of evaluation (`CORE.md` 7): the outcome of an expression in a frame.
 
 `Eval c Φ e o` says that the expression `e` in the frame `Φ` has the outcome `o`, for the context
-`c`: the program, the request and the working precision, with the evidence that a program is given
-with (the ranking and the sites of instances). The rules compute nothing: a rule says which outcome
+`c`: the program, the request and the working precision, with the annotations of the plan
+(from which the ranking and the sites of instances follow). The rules compute nothing: a rule says which outcome
 follows from the outcomes of the places it reads. A state that no rule covers is a failure of the
 evaluating function, not an outcome (commitment 10); theorem 1 excludes it. -/
 
@@ -38,9 +38,42 @@ inductive ReqVal where
   | list (items : List ReqVal)
   | rows (n : Nat)
 
-/-- What a program is given with besides itself, and the checker only checks: the ranking of
-members and units (6.2), and the definition of the instance at a path, and the application of a
-name in a definition (7.2). -/
+/-! ## Annotations -/
+
+/-- The evidence for an expression: a rank, a layer, a length and a total, and the evidence for its
+parts, in the order of `Expr.parts`. The total bounds the sum of the lengths over all the frames of
+the scope (6.3). -/
+inductive Ann where
+  | node (rank layer length total : Nat) (parts : List Ann)
+
+instance : Inhabited Ann := ⟨.node 0 0 0 0 []⟩
+
+def Ann.rank : Ann → Nat
+  | .node r _ _ _ _ => r
+
+def Ann.layer : Ann → Nat
+  | .node _ l _ _ _ => l
+
+def Ann.length : Ann → Nat
+  | .node _ _ n _ _ => n
+
+def Ann.total : Ann → Nat
+  | .node _ _ _ t _ => t
+
+def Ann.parts : Ann → List Ann
+  | .node _ _ _ _ ps => ps
+
+/-- The evidence of a program (6.2, 6.3): the tree of every member's expression, by the definition
+and the label, and of the size of every unit, by the definition, the measure and the unit; and the
+rank of every unit. -/
+structure Annotations where
+  member : Nat → Nat → Ann
+  size : Nat → Nat → Nat → Ann
+  unitRank : Nat → Nat → Nat → Nat
+
+/-- What the plan makes of a program and its annotations (`Evidence.ofPlan`): the ranking of members
+and units (6.2), the definition of the instance at a path, and the application of a name in a
+definition (7.2). Nothing is given with a request or a context besides the annotations. -/
 structure Evidence where
   /-- The rank of the `given` of a member: its definition and label. -/
   member : Nat → Nat → Nat
@@ -52,12 +85,14 @@ structure Evidence where
   the size of a unit), and the expression. -/
   application : Nat → Nat → Option (Option Nat × Expr)
 
-/-- What evaluation is of: a program, a request, the working precision, and the evidence. -/
+/-- What evaluation is of: a program, a request, the working precision, and the annotations of the
+plan (6.2, 6.3). The evidence of the ranking and the sites is a function of the program and the
+annotations (`Ctx.evidence`), not something a context is given. -/
 structure Ctx where
   prog : Program
   req : Key → Option ReqVal
   δ : Precision
-  evidence : Evidence
+  ann : Annotations
 
 /-! ## Accessors -/
 

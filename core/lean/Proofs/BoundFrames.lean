@@ -1,10 +1,13 @@
 module
 public import Proofs.TypeSound.P_OccB
 public import Proofs.AnswerExists
+public import Proofs.Order
 
 /-! The length bound of the answer (`CORE.md` 6.6), the part that is about the program only: the
-number of frames of a definition is stable in its fuel, and no definition applies a definition listed
-after it, also in the occurrences with other frame counts. -/
+number of frames of a definition is stable in its fuel, and a definition that an application is of has
+a smaller number than the one it occurs in, also in the occurrences with other frame counts. The
+program lists its definitions in any order: the number is the one that the plan finds from the
+applications (`Program.dnum`). -/
 
 @[expose] public section
 
@@ -39,12 +42,12 @@ theorem occFuel_indep : ∀ (n : Nat) (e : Expr) (F F' : Nat) (b b' : Bool) (a :
       exact ho'
 
 
-/-! ## An application is of a definition listed before -/
+/-! ## An application is of a definition with a smaller number -/
 
 theorem apply_lt {P : Program} {A : Annotations} (hsc : Scoped P A) {d : Nat} {D : Definition}
     (hD : P.definitions[d]? = some D) {r : Expr × Ann} (hr : r ∈ D.roots A d) (F : Nat)
     {o : Expr × Nat × Bool × Ann} (ho : o ∈ Expr.occ F r.2 r.1) {f n : Nat}
-    {args : List (Nat × Expr)} (hf : o.1 = .apply f n args) : f < d := by
+    {args : List (Nat × Expr)} (hf : o.1 = .apply f n args) : P.dnum A f < P.dnum A d := by
   obtain ⟨o', ho', h1⟩ := occFuel_indep _ r.1 F 0 false false r.2 o ho
   have hmem : o' ∈ D.occs A d 0 := List.mem_flatMap.mpr ⟨r, hr, ho'⟩
   have happ : (d, f, args, o'.2.2.1, o'.2.2.2) ∈ P.applications A := by
@@ -52,14 +55,15 @@ theorem apply_lt {P : Program} {A : Annotations} (hsc : Scoped P A) {d : Nat} {D
     refine List.mem_flatMap.mpr ⟨(D, d), List.mem_zipIdx_iff_getElem?.mpr hD, ?_⟩
     refine List.mem_filterMap.mpr ⟨o', hmem, ?_⟩
     rw [h1, hf]
-  exact hsc.2.1 _ happ
+  exact P.dnum_lt_of_mem hsc happ
 
 /-! ## Stability of a family indexed by fuel -/
 
-theorem stable_fuel {β : Type} (L : Nat) (G : Nat → Nat → β) (step : Nat → (Nat → β) → β)
+theorem stable_fuel {β : Type} (L : Nat) (k : Nat → Nat) (hk : ∀ p, p < L → k p < L)
+    (G : Nat → Nat → β) (step : Nat → (Nat → β) → β)
     (hG : ∀ f d, G (f + 1) d = step d (G f))
-    (hstep : ∀ d g g', (∀ p, d < p → p < L → g p = g' p) → step d g = step d g') :
-    ∀ m d, L ≤ d + m → ∀ f1 f2, m + 1 ≤ f1 → m + 1 ≤ f2 → G f1 d = G f2 d := by
+    (hstep : ∀ d g g', (∀ p, k d < k p → p < L → g p = g' p) → step d g = step d g') :
+    ∀ m d, L ≤ k d + m → ∀ f1 f2, m + 1 ≤ f1 → m + 1 ≤ f2 → G f1 d = G f2 d := by
   intro m
   induction m with
   | zero =>
@@ -67,7 +71,7 @@ theorem stable_fuel {β : Type} (L : Nat) (G : Nat → Nat → β) (step : Nat �
     obtain ⟨a, rfl⟩ : ∃ a, f1 = a + 1 := ⟨f1 - 1, by omega⟩
     obtain ⟨b, rfl⟩ : ∃ b, f2 = b + 1 := ⟨f2 - 1, by omega⟩
     rw [hG, hG]
-    exact hstep d _ _ (fun p hp hp' => by omega)
+    exact hstep d _ _ (fun p hp hp' => by have := hk p hp'; omega)
   | succ m ih =>
     intro d hd f1 f2 h1 h2
     obtain ⟨a, rfl⟩ : ∃ a, f1 = a + 1 := ⟨f1 - 1, by omega⟩
@@ -93,7 +97,7 @@ theorem frames_succ (P : Program) (A : Annotations) (N f d : Nat) :
     P.frames A N (f + 1) d = stepFrames P A N d (P.frames A N f) := rfl
 
 theorem stepFrames_congr {P : Program} {A : Annotations} (hsc : Scoped P A) (N d : Nat)
-    (g g' : Nat → Nat) (h : ∀ p, d < p → p < P.definitions.length → g p = g' p) :
+    (g g' : Nat → Nat) (h : ∀ p, P.dnum A d < P.dnum A p → p < P.definitions.length → g p = g' p) :
     stepFrames P A N d g = stepFrames P A N d g' := by
   unfold stepFrames
   congr 2
@@ -103,7 +107,7 @@ theorem stepFrames_congr {P : Program} {A : Annotations} (hsc : Scoped P A) (N d
   have hD : P.definitions[i]? = some D := List.mem_zipIdx_iff_getElem?.mp hi
   have hlt : i < P.definitions.length := (List.getElem?_eq_some_iff.mp hD).1
   simp only
-  by_cases hdi : d < i
+  by_cases hdi : P.dnum A d < P.dnum A i
   · rw [h i hdi hlt]
   · have e : ∀ F, ((D.roots A i).map fun r =>
         ((Expr.occ F r.2 r.1).filter (isApplyOf d)).map (·.2.1)).flatten = [] := by
@@ -118,23 +122,26 @@ theorem stepFrames_congr {P : Program} {A : Annotations} (hsc : Scoped P A) (N d
       | apply f n args =>
         have := apply_lt hsc hD hr F ho hf
         simp only [isApplyOf, hf, decide_eq_true_eq]
+        intro hfd
+        subst hfd
         omega
       | _ => simp [isApplyOf, hf]
     rw [e (g i), e (g' i)]
 
 theorem frames_stable {P : Program} {A : Annotations} (hsc : Scoped P A) (N : Nat) :
-    ∀ m d, P.definitions.length ≤ d + m → ∀ f1 f2, m + 1 ≤ f1 → m + 1 ≤ f2 →
+    ∀ m d, P.definitions.length ≤ P.dnum A d + m → ∀ f1 f2, m + 1 ≤ f1 → m + 1 ≤ f2 →
       P.frames A N f1 d = P.frames A N f2 d :=
-  stable_fuel P.definitions.length (P.frames A N) (stepFrames P A N)
+  stable_fuel P.definitions.length (P.dnum A) (fun _ hp => P.dnum_lt_length hsc hp) (P.frames A N)
+    (stepFrames P A N)
     (fun f d => frames_succ P A N f d)
     (fun d g g' h => stepFrames_congr hsc N d g g' h)
 
 /-- The frames of a definition, with fuel `f` that is enough, are the frames of it. -/
 theorem frames_of_enough {P : Program} {A : Annotations} (hsc : Scoped P A) (N d f : Nat)
-    (hf : P.definitions.length + 1 ≤ f + d) (hf1 : 1 ≤ f) :
+    (hf : P.definitions.length + 1 ≤ f + P.dnum A d) (hf1 : 1 ≤ f) :
     P.frames A N f d = P.framesOf A N d := by
   unfold Program.framesOf
-  apply frames_stable hsc N (P.definitions.length - d) d (by omega) f (P.definitions.length + 1)
+  apply frames_stable hsc N (P.definitions.length - P.dnum A d) d (by omega) f (P.definitions.length + 1)
   · omega
   · omega
 

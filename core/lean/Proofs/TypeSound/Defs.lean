@@ -1,5 +1,6 @@
 module
 public import Proofs.PrimitiveSound
+public import Proofs.EvidenceOfPlan
 
 /-! The definitions of the proof of type soundness (`CORE.md` 12, theorem 1).
 

@@ -1,6 +1,7 @@
 module
 public import Proofs.TypeSound.Infra
 public import Proofs.TypeSound.P_OccB
+public import Proofs.Order
 
 /-! The local soundness of an application: the instance it makes is well typed. -/
 
@@ -10,10 +11,11 @@ namespace Lemma.Ir
 
 open Classical
 
-/-- The definition applied is listed before the one the application occurs in (Scoped). -/
+/-- The definition applied has a smaller number (`Program.dnum`) than the one the application occurs
+in (Scoped): no definition applies itself. -/
 theorem apply_lt {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {d : Nat}
     {Γ : Scope} {ns : List Nat} {f n : Nat} {args : List (Nat × Expr)} {a : Ann}
-    (ho : Occ c.prog A d Γ ns (.apply f n args) a) : f < d := by
+    (ho : Occ c.prog A d Γ ns (.apply f n args) a) : c.prog.dnum A f < c.prog.dnum A d := by
   obtain ⟨D, hD, r, hr, ⟨F, b, hm⟩, -⟩ := occ_reach ho (by simp [Expr.IsSizeOf])
   have hmem : (D, d) ∈ c.prog.definitions.zipIdx := by
     have hd : d < c.prog.definitions.length := (List.getElem?_eq_some_iff.mp hD).1
@@ -26,7 +28,7 @@ theorem apply_lt {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {d 
     refine List.mem_filterMap.mpr ⟨(Expr.apply f n args, F, b, a), ?_, rfl⟩
     unfold Definition.occs
     exact List.mem_flatMap.mpr ⟨r, hr, hm⟩
-  exact hS.planned.haccepted.hscope.2.1 _ happ
+  exact c.prog.dnum_lt_of_mem hS.planned.haccepted.hscope happ
 
 theorem exists_mem_zip {α β : Type} {xs : List α} {ys : List β} (h : ys.length = xs.length)
     {x : α} (hx : x ∈ xs) : ∃ y, (x, y) ∈ xs.zip ys := by
@@ -100,7 +102,9 @@ theorem soundFam_apply (I : Infra) : SoundFam Fam.apply := by
       have h2 : D' = Γ.definition := hwf.1
       have h3 := I.occDefinition c.prog A d Γ ns _ a hOcc
       have h4 := apply_lt hS hOcc
-      omega
+      have h5 : f = d := by omega
+      subst h5
+      exact Nat.lt_irrefl _ h4
     have hrow : (∃ D', m.ty = .elem (.row D') ∨ m.ty = .list (.row D')) →
         Ty.WF c.prog Γ.definition m.ty → False := by
       rintro ⟨D', h | h⟩ hwf

@@ -1656,7 +1656,7 @@ def FramesSited (c : Ctx) (es : List Entry) : Prop :=
     d = e.place.frame.instance.definition
 
 theorem Ctx.eq_withReq {c c' : Ctx} (hprog : c'.prog = c.prog) (hδ : c'.δ = c.δ)
-    (hev : c'.evidence = c.evidence) : c' = c.withReq c'.req := by
+    (hev : c'.ann = c.ann) : c' = c.withReq c'.req := by
   obtain ⟨P, r, δ, ev⟩ := c
   obtain ⟨P', r', δ', ev'⟩ := c'
   simp only at hprog hδ hev
@@ -1696,7 +1696,10 @@ theorem stability_of_sited (c c' : Ctx) (A : Annotations) (L : Limits) (es es' :
     intro k hk hk'
     obtain ⟨p, l, d, D, m, hkk, hsite, hD, hm, hexpr⟩ := hnew k hk hk'
     obtain ⟨p', l', d', D', m', hkk', hsite', hD', hm', -, -, hseal⟩ := hS'.intake.1 k hk'
-    rw [hev] at hseal
+    have hev' : c'.evidence = c.evidence := by
+      unfold Ctx.evidence
+      rw [hprog, hev]
+    rw [hev'] at hseal
     obtain ⟨rfl, hl⟩ := List.append_inj' (hkk.symm.trans hkk') (by simp)
     simp only [List.cons.injEq, Segment.label.injEq, and_true] at hl
     subst hl

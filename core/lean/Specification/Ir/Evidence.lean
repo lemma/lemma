@@ -69,29 +69,6 @@ def Expr.bodyOp? : Expr → Option (Expr × Expr)
 
 /-! ## Annotations -/
 
-/-- The evidence for an expression: a rank, a layer, a length and a total, and the evidence for its
-parts, in the order of `Expr.parts`. The total bounds the sum of the lengths over all the frames of
-the scope (6.3). -/
-inductive Ann where
-  | node (rank layer length total : Nat) (parts : List Ann)
-
-instance : Inhabited Ann := ⟨.node 0 0 0 0 []⟩
-
-def Ann.rank : Ann → Nat
-  | .node r _ _ _ _ => r
-
-def Ann.layer : Ann → Nat
-  | .node _ l _ _ _ => l
-
-def Ann.length : Ann → Nat
-  | .node _ _ n _ _ => n
-
-def Ann.total : Ann → Nat
-  | .node _ _ _ t _ => t
-
-def Ann.parts : Ann → List Ann
-  | .node _ _ _ _ ps => ps
-
 /-- An expression is below another: of a lower rank, or of an equal rank and a lower layer (6.2). -/
 def Ann.Below (a b : Ann) : Prop :=
   a.rank < b.rank ∨ (a.rank = b.rank ∧ a.layer < b.layer)
@@ -100,14 +77,6 @@ def Ann.Below (a b : Ann) : Prop :=
 inductive Ann.Fits : Ann → Expr → Prop where
   | node {a : Ann} {e : Expr} (hl : a.parts.length = e.parts.length)
       (h : ∀ p ∈ a.parts.zip e.parts, Ann.Fits p.1 p.2) : Ann.Fits a e
-
-/-- The evidence of a program (6.2, 6.3): the tree of every member's expression, by the definition
-and the label, and of the size of every unit, by the definition, the measure and the unit; and the
-rank of every unit. -/
-structure Annotations where
-  member : Nat → Nat → Ann
-  size : Nat → Nat → Nat → Ann
-  unitRank : Nat → Nat → Nat → Nat
 
 /-! ## Occurrences -/
 

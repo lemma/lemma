@@ -49,22 +49,25 @@ theorem count_answer (hS : Setup c A L) (hA : IsAnswer c es)
   have hR := answer_made hS hA hall
   have hX := answer_cover hS hA hall
   have hacc := hS.planned.haccepted
-  have key : ∀ m d D, c.prog.definitions[d]? = some D → c.prog.definitions.length ≤ d + m →
+  have key : ∀ m d D, c.prog.definitions[d]? = some D →
+      c.prog.definitions.length ≤ c.prog.dnum A d + m →
       (answerInstances es d).card ≤ c.prog.framesOf A L.rows d := by
     intro m
     induction m with
     | zero =>
       intro d D hD hlen
       have := (List.getElem?_eq_some_iff.mp hD).1
+      have := c.prog.dnum_lt_length hacc.hscope this
       omega
     | succ m ih =>
       intro d D hD hlen
-      have hc : ∀ (q : Nat) (D' : Definition), c.prog.definitions[q]? = some D' → d + 1 ≤ q →
+      have hc : ∀ (q : Nat) (D' : Definition), c.prog.definitions[q]? = some D' →
+          c.prog.dnum A d + 1 ≤ c.prog.dnum A q →
           (answerInstances es q).card ≤ c.prog.framesOf A L.rows q :=
         fun q D' hD' hq => ih q D' hD' (by omega)
       refine card_answerInstances_le hacc.hscope hacc.htyped hS.intake hR hX d ?_
       intro p D' hD' ro hro ν hν hap
-      have hpd : d + 1 ≤ p := by
+      have hpd : c.prog.dnum A d + 1 ≤ c.prog.dnum A p := by
         obtain ⟨o, ho, h1⟩ := rootNodes_occ (Memo.ofEntries es) (answerInstances es p)
           (c.prog.framesOf A L.rows p) ro ν hν
         have hr : ro.2 ∈ D'.roots A p := List.mem_map_of_mem hro
@@ -72,9 +75,10 @@ theorem count_answer (hS : Setup c A L) (hA : IsAnswer c es)
         | apply f n args =>
           have hfd : f = d := by simpa [isApplyOf, projN, hf] using hap
           have := apply_lt hacc.hscope hD' hr 0 ho (f := f) (n := n) (args := args) (h1.trans hf)
+          subst hfd
           omega
         | _ => simp [isApplyOf, projN, hf] at hap
-      exact totals_hn T (d + 1) hc p D' hD' hpd ro hro ν hν
+      exact totals_hn T (c.prog.dnum A d + 1) hc p D' hD' hpd ro hro ν hν
   intro d D hD
   exact key c.prog.definitions.length d D hD (by have := (List.getElem?_eq_some_iff.mp hD).1; omega)
 

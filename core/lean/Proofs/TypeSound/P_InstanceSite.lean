@@ -19,12 +19,12 @@ theorem instanceAt_definition (I : Infra) {c : Ctx} {A : Annotations} {L : Limit
   | root hq =>
     intro dd hd
     subst hq
-    exact (FramesSitedProof.site_nil hS.sites hd).symm
+    exact (FramesSitedProof.site_nil (Ctx.sitesRight c) hd).symm
   | @app q p i j n l e rs hi he h hp hq ih =>
     intro dd hd
     have hiT := I.instanceAtTyped c A L Mi _ i rs hS hSnd hi
     subst hq
-    obtain ⟨d0, l', args, hs0, ha⟩ := FramesSitedProof.site_app_inv hS.sites hd
+    obtain ⟨d0, l', args, hs0, ha⟩ := FramesSitedProof.site_app_inv (Ctx.sitesRight c) hd
     have hid := ih d0 hs0
     have he' := he
     rw [hid, ha] at he'
@@ -59,7 +59,7 @@ theorem instanceAt_definition (I : Infra) {c : Ctx} {A : Annotations} {L : Limit
     intro dd hd
     have hiT := I.instanceAtTyped c A L Mi _ i rs hS hSnd hi
     subst hq
-    obtain ⟨d0, D', m', hs0, hD0, hm0, hty⟩ := FramesSitedProof.site_row_inv hS.sites hd
+    obtain ⟨d0, D', m', hs0, hD0, hm0, hty⟩ := FramesSitedProof.site_row_inv (Ctx.sitesRight c) hd
     have hid := ih d0 hs0
     have hDi : c.prog.definitions[i.definition]? = some D' := by rw [hid]; exact hD0
     rw [hD'] at hDi

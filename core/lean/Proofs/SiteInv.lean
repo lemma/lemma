@@ -1,5 +1,6 @@
 module
 public import Specification.Ir.Theorems
+public import Proofs.EvidenceOfPlan
 
 /-! The sites of paths: the inversion of `Site` for a path that ends in an application or a row. -/
 

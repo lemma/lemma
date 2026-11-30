@@ -16,18 +16,6 @@ open Classical
 
 /-! ## Instance sites and request keys (7.2) -/
 
-/-- The instances that a request can reach: the root, an application at a site, and a row of a list
-that a member of an instance at a site holds. -/
-inductive Site (P : Program) (ev : Evidence) : Key → Nat → Prop where
-  | root : Site P ev [] P.root
-  | app {p : Key} {d n f : Nat} {args : List (Nat × Expr)} (h : Site P ev p d)
-      (ha : ∃ l, ev.application d n = some (l, .apply f n args)) :
-      Site P ev (p ++ [.application n]) f
-  | row {p : Key} {d l f j : Nat} {D : Definition} {m : MemberDecl} (h : Site P ev p d)
-      (hD : P.definitions[d]? = some D) (hm : D.member l = some m) (hg : m.expr.IsGiven)
-      (ht : m.ty = .list (.inst {f}) ∨ m.ty = .list (.row f)) (hj : 1 ≤ j) :
-      Site P ev (p ++ [.label l, .position j]) f
-
 /-- A key is of a member (7.2): the path of an instance at a site, then the label of one of its
 members that has a `given`, that no application binds, and that a request can supply. -/
 def Evidence.KeyOf (ev : Evidence) (P : Program) (k : Key) : Prop :=

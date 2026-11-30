@@ -16,7 +16,8 @@ open Classical
 The premises of the scope (6.1), checked before the ranking and the typing (6.6): every name in an
 expression is a member of the definition, a binder in scope, a member label of another definition,
 a definition or a measure; an application binds distinct members of its definition, each with a
-`given`; an application is of a definition listed before the one it occurs in; the names of the
+`given`; an application is of a definition of the program and no definition applies itself, directly
+or through others, so a program lists its definitions in any order (6.2); the names of the
 applications in a definition are distinct; and an application in the body of a list operator is
 closed. `self` and the list operators occur only in the scope of a definition by the shape of a
 scope (`Scope.definition`). That a factor of a `unit` names a unit that its measure's table has in
@@ -61,12 +62,33 @@ definition `d` is `⟨d, []⟩`. -/
 def Program.Resolves (P : Program) (Γ : Scope) (e : Expr) : Prop :=
   ∀ Γ' u, Program.InScope P Γ e Γ' u → P.NameOk Γ' u
 
+/-- The nodes that a relation reaches from `x` among the first `n` (at least one step). -/
+noncomputable def reachCount (R : Nat → Nat → Prop) (n x : Nat) : Nat :=
+  ((Finset.range n).filter fun y => Relation.TransGen R x y).card
+
+/-- The definition `d` applies the definition `f` in one of its expressions (6.2). -/
+def Program.Applies (P : Program) (A : Annotations) (d f : Nat) : Prop :=
+  ∃ a ∈ P.applications A, a.1 = d ∧ a.2.1 = f
+
+/-- No definition applies itself, directly or through others (6.1, 6.2). -/
+def Program.Acyclic (P : Program) (A : Annotations) : Prop :=
+  ∀ d, ¬ Relation.TransGen (P.Applies A) d d
+
+/-- The order of the definitions that the plan finds from the applications (6.2): the number of
+definitions that a definition applies, directly or through others. The program lists its definitions
+in any order and the plan does not sort them: this is a function of the program, and a definition
+that is applied has a smaller number than one that applies it when no definition applies itself
+(`Program.dnum_lt`). -/
+noncomputable def Program.dnum (P : Program) (A : Annotations) (d : Nat) : Nat :=
+  reachCount (P.Applies A) P.definitions.length d
+
 def Scoped (P : Program) (A : Annotations) : Prop :=
   (∀ (d : Nat) (D : Definition), P.definitions[d]? = some D → (D.names A d).Nodup) ∧
-  (∀ a ∈ P.applications A, a.2.1 < a.1) ∧
+  (∀ a ∈ P.applications A, a.2.1 < P.definitions.length) ∧
   (∀ a ∈ P.applications A, a.2.2.2.1 = true → P.Closed a.2.1 a.2.2.1) ∧
   (∀ (d : Nat) (D : Definition), P.definitions[d]? = some D →
-    ∀ r ∈ D.roots A d, P.Resolves ⟨d, []⟩ r.1)
+    ∀ r ∈ D.roots A d, P.Resolves ⟨d, []⟩ r.1) ∧
+  P.Acyclic A
 
 /-! ## Well-formedness (6.4) -/
 
@@ -181,10 +203,18 @@ def Program.DefinitionOk (P : Program) (A : Annotations) (d : Nat) (D : Definiti
   P.ShapeOk D ∧ (∀ m ∈ D.members, P.MemberOk A d m) ∧
   ∀ t ∈ D.tables, ∀ r ∈ t.rows, P.SizeOk A d t r
 
-/-- A measure is well formed (6.4 2): a derived measure is declared from measures listed before it,
-and the tables of one that has a dimension of its own are linked (3.3). -/
+/-- The measure `m` is declared from the measure `f` (6.4 2). -/
+def Program.MadeOf (P : Program) (m f : Nat) : Prop :=
+  ∃ fs, P.measures[m]? = some (.derived fs) ∧ ∃ x ∈ fs, x.1 = f
+
+/-- A measure is well formed (6.4 2): a derived measure is declared from measures of the program,
+with exponents other than zero, none of them itself and none made of it, directly or through others,
+and its dimension is not empty; the program lists measures in any order. The tables of one that has
+a dimension of its own are linked (3.3). -/
 def Program.MeasureOk (P : Program) (i : Nat) : Prop :=
-  (∀ fs, P.measures[i]? = some (.derived fs) → (∀ f ∈ fs, f.1 < i ∧ f.2 ≠ 0) ∧ P.dim i ≠ 0) ∧
+  (∀ fs, P.measures[i]? = some (.derived fs) →
+    (∀ f ∈ fs, f.1 < P.measures.length ∧ f.2 ≠ 0) ∧ ¬ Relation.TransGen P.MadeOf i i ∧
+      P.dim i ≠ 0) ∧
   (P.measures[i]? = some .own → P.Linked i)
 
 /-- A program is well typed (6.4). -/
@@ -206,8 +236,9 @@ def RankedProgram (P : Program) (A : Annotations) : Prop :=
     (∀ r ∈ D.roots A d, Ranked P A ⟨d, []⟩ [] r.1 r.2) ∧
     ∀ t ∈ D.tables, ∀ r ∈ t.rows, (A.size d t.measure r.name).rank < A.unitRank d t.measure r.name
 
-/-- The number of frames of a definition: the root has one, and so has every application of it in a
-definition listed after it, for each frame of the scope of the application; and a request makes up to
+/-- The number of frames of a definition: the root has one, and so has every application of it in the
+expressions of a definition (6.2), for each frame of the scope of the application, counted to the depth
+of the definitions (the fuel of `Program.framesOf` is more than their number); and a request makes up to
 `N` instances of it when a member open to the request is a list of them (6.6). -/
 noncomputable def Program.frames (P : Program) (A : Annotations) (N : Nat) : Nat → Nat → Nat
   | 0, _ => 0

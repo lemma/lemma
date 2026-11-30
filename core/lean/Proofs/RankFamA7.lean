@@ -74,7 +74,7 @@ theorem apply_site {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {
   intro d' hs
   by_cases hpos : Φ.positions = []
   · rw [hpos, List.map_nil, List.append_nil] at hs
-    obtain ⟨d0, l, args', hs0, hap⟩ := FramesSitedProof.site_app_inv hS.sites hs
+    obtain ⟨d0, l, args', hs0, hap⟩ := FramesSitedProof.site_app_inv (Ctx.sitesRight c) hs
     have hd0 : d0 = Φ.instance.definition := hsite d0 hs0
     obtain ⟨d1, Γ, a, ns, hFT, hocc, -⟩ := hFr
     have hΓ : Γ.definition = d1 := infra.occDefinition c.prog A d1 Γ ns _ a hocc
@@ -123,7 +123,7 @@ theorem apply_site {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {
       refine ⟨Φ.instance.path, d0, n, d', args', rfl, hs0, ⟨l, hap⟩, ?_⟩
       rw [← hargs]
       exact hl'
-  · exact (FramesSitedProof.site_pos_none hS.sites hpos hs).elim
+  · exact (FramesSitedProof.site_pos_none (Ctx.sitesRight c) hpos hs).elim
 
 end RankA
 

@@ -882,7 +882,7 @@ theorem apply_sited {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) 
   intro d' hsite
   by_cases hpos : Φ.positions = []
   · rw [hpos, List.map_nil, List.append_nil] at hsite
-    obtain ⟨d0, l, args', hs0, hap⟩ := site_app_inv hS.sites hsite
+    obtain ⟨d0, l, args', hs0, hap⟩ := site_app_inv (Ctx.sitesRight c) hsite
     have hd0 : d0 = Φ.instance.definition := hF.instance'.site_inv d0 hs0
     obtain ⟨d1, Γ, a, ns, hFT, hocc, -⟩ := hFr
     have hΓ : Γ.definition = d1 := infra.occDefinition c.prog A d1 Γ ns _ a hocc
@@ -925,7 +925,7 @@ theorem apply_sited {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) 
       rw [← this] at hoe
       simp only [Expr.apply.injEq] at hoe
       exact hoe.1.symm
-  · exact (site_pos_none hS.sites hpos hsite).elim
+  · exact (site_pos_none (Ctx.sitesRight c) hpos hsite).elim
 
 /-- The rule of a place in a sited frame, read in a sited memo, gives a sited outcome and reads
 places in sited frames. -/
@@ -933,7 +933,7 @@ theorem step_sit {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup
     (hM : SoundSit c.evidence M) {π : Place} {rs : List Place} {o : Outcome}
     (hFr : FramedG c A π) (hF : SitF c.evidence π.frame) (h : Step c M π rs o) :
     SitO c.evidence o ∧ ∀ r ∈ rs, SitF c.evidence r.frame := by
-  have hroot : ∀ d, c.evidence.site [] = some d → d = c.prog.root := fun d h => site_nil hS.sites h
+  have hroot : ∀ d, c.evidence.site [] = some d → d = c.prog.root := fun d h => site_nil (Ctx.sitesRight c) h
   obtain ⟨Φ, e⟩ := π
   change SitF c.evidence Φ at hF
   cases h with
@@ -962,7 +962,7 @@ theorem step_sit {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS : Setup
   | givenSupplied hb hD hm hr h =>
     refine readsSup_sit hM hroot ?_ h
     intro dd hT j d' hsite
-    obtain ⟨d0, D0, m0, hd0, hD0, hm0, ht0⟩ := site_row_inv hS.sites hsite
+    obtain ⟨d0, D0, m0, hd0, hD0, hm0, ht0⟩ := site_row_inv (Ctx.sitesRight c) hsite
     have hdef : d0 = Φ.instance.definition := by
       have := hF.instance'.site_inv d0 hd0
       exact this
@@ -1235,7 +1235,7 @@ theorem sit_all' {c : Ctx} {A : Annotations} {L : Limits} {es : List Entry} (hS 
     (hA : IsAnswer c es)
     (hall : ∀ i e, es[i]? = some e → Swept c (Memo.ofEntries es) e.place ∨ ReadLater es i) :
     ∀ (i : Nat) (e : Entry), es[i]? = some e → SitF c.evidence e.place.frame := by
-  have hroot : ∀ d, c.evidence.site [] = some d → d = c.prog.root := fun d h => site_nil hS.sites h
+  have hroot : ∀ d, c.evidence.site [] = some d → d = c.prog.root := fun d h => site_nil (Ctx.sitesRight c) h
   have hfull : SoundSit c.evidence (Memo.ofEntries es) := by
     have := soundSit_take' hS hA hall es.length
     rwa [List.take_length] at this

@@ -107,7 +107,7 @@ theorem planned_holds {P : Program} {A : Annotations} {L : Limits} (h : Planned 
   have root_scope : ∀ {d : Nat} {D : Definition}, P.definitions[d]? = some D →
       ∀ r ∈ D.roots A d, P.ScopeOk d r.1 r.2 := by
     intro d D hD r hr
-    refine ⟨hacc.hshaped d D hD r hr, hacc.hscope.2.2.2 d D hD r hr, ?_⟩
+    refine ⟨hacc.hshaped d D hD r hr, hacc.hscope.2.2.2.1 d D hD r hr, ?_⟩
     intro o ho f n args hq
     have hmem : (d, f, args, o.2.2.1, o.2.2.2) ∈ P.applications A :=
       Program.mem_applications.mpr ⟨D, hD, r, hr, o, ho, n, hq, rfl, rfl⟩
@@ -116,6 +116,7 @@ theorem planned_holds {P : Program} {A : Annotations} {L : Limits} (h : Planned 
   cases s with
   | program =>
     cases k <;> simp only [Spot.Holds]
+    · exact hacc.hscope.2.2.2.2
     · exact hacc.htyped.1
     · exact h.hsmall
     · exact ⟨h.hsteps, h.hlimit⟩
@@ -167,7 +168,7 @@ theorem holds_planned {P : Program} {A : Annotations} {L : Limits}
     rcases Definition.mem_roots.mp hr with ⟨m, hm, rfl⟩ | ⟨t, ht, row, hrow, rfl⟩
     · exact h (.member d m.label) .scope D m hD (Definition.member_of_nodup (hn hD) hm)
     · exact h (.size d t.measure row.name) .scope D t row hD ht rfl hrow rfl
-  refine ⟨⟨?_, ⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_⟩, ?_, ?_, ?_⟩
+  refine ⟨⟨?_, ⟨?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_⟩, ?_, ?_, ?_⟩
   · intro d D hD r hr
     exact (hroot hD r hr).1
   · intro d D hD
@@ -180,6 +181,7 @@ theorem holds_planned {P : Program} {A : Annotations} {L : Limits}
     exact ((hroot hD r hr).2.2 o ho f n args hq).2 hb
   · intro d D hD r hr
     exact (hroot hD r hr).2.1
+  · exact h .program .scope
   · intro d D hD
     refine ⟨?_, ?_⟩
     · intro r hr

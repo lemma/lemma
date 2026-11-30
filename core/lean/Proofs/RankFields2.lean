@@ -102,7 +102,7 @@ theorem instanceAt_good {c : Ctx} {A : Annotations} {L : Limits} {M : Memo} (hS 
   | root hq =>
     have hi : InstTy c.prog A c.rootInstance := InstTy.mk (by simp) (by simp)
     obtain ⟨S, hS0, hcl⟩ := RankFamC.frameRk_noArgs (c := c) (A := A) (i := c.rootInstance) rfl
-      (root_instReq hS) hi (fun d hd => ((hS.sites _ _).mp hd).root_eq rfl)
+      (root_instReq hS) hi (fun d hd => (((Ctx.sitesRight c) _ _).mp hd).root_eq rfl)
     exact ⟨S, hcl, hS0, root_instReq hS⟩
   | app hi he h hp hq ih =>
     obtain ⟨-, -, hrv⟩ := hM _ _ h

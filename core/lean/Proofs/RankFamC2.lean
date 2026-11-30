@@ -38,7 +38,7 @@ theorem rows_ok {c : Ctx} {A : Annotations} {L : Limits} (hS : Setup c A L) {p :
       InstReq c (.mk dd (p ++ [.label l, .position j]) []) := by
   have hs : ∀ d, c.evidence.site (p ++ [.label l, .position j]) = some d → d = dd := by
     intro d hd
-    obtain ⟨d0', D0, m0, hs0, hD0, hm0, hty0⟩ := FramesSitedProof.site_row_inv hS.sites hd
+    obtain ⟨d0', D0, m0, hs0, hD0, hm0, hty0⟩ := FramesSitedProof.site_row_inv (Ctx.sitesRight c) hd
     have h0 := hsite d0' hs0
     subst h0
     have hDD : D0 = D := Option.some.inj (hD0.symm.trans hD)

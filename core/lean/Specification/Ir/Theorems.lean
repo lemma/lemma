@@ -12,12 +12,13 @@ namespace Lemma.Ir
 
 open Classical
 
-/-- What planning and evaluation are given: a plan for the program with its evidence and limits,
-the evidence of the sites and of the applications, and an accepted request (7.2, 6.6). -/
+/-- What planning and evaluation are given: a plan for the program with its annotations and limits, the
+annotations of the context being those of the plan, and an accepted request (7.2, 6.6). The evidence of
+the ranking, the sites and the applications is that of the plan (`Ctx.evidence`): it is no part of
+the setup, it follows from `planned` (`Setup.agrees`, `Setup.sites`). -/
 structure Setup (c : Ctx) (A : Annotations) (L : Limits) : Prop where
   planned : Planned c.prog A L
-  agrees : c.evidence.Agrees c.prog A
-  sites : c.evidence.SitesRight c.prog
+  ann : c.ann = A
   intake : c.Intake L.rows
 
 /-! ## The functions -/
@@ -405,7 +406,7 @@ def Evidence.KeyOfNoFallback (ev : Evidence) (P : Program) (k : Key) : Prop :=
 /-- A request `c'` extends `c`: it keeps all of `c` and adds only keys of members without a fallback
 (7.2). -/
 def Extends (c c' : Ctx) : Prop :=
-  c'.prog = c.prog ∧ c'.δ = c.δ ∧ c'.evidence = c.evidence ∧
+  c'.prog = c.prog ∧ c'.δ = c.δ ∧ c'.ann = c.ann ∧
     (∀ k v, c.req k = some v → c'.req k = some v) ∧
     ∀ k, c.req k = none → c'.req k ≠ none → c.evidence.KeyOfNoFallback c.prog k
 

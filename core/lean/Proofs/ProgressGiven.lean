@@ -60,7 +60,7 @@ theorem instanceAt_exists_aux' (hS : Setup c A L)
     have hmem := List.mem_of_find?_eq_some ha1
     have hl : a.1 = l := by simpa using List.find?_some ha1
     obtain ⟨a', ha', rfl⟩ := List.mem_map.mp hmem
-    exact ⟨p, d', n, f, args, rfl, (hS.sites p d').mpr hp, ⟨l0, ha0⟩,
+    exact ⟨p, d', n, f, args, rfl, ((Ctx.sitesRight c) p d').mpr hp, ⟨l0, ha0⟩,
       List.mem_map.mpr ⟨a', ha', hl⟩⟩
   | @row p d' l f j D m hp hD hm hg ht hj ih =>
     intro hpf hmade
@@ -160,12 +160,12 @@ theorem pathRead_exists' (hS : Setup c A L)
     (hm : c.PathMade q ∨ c.PathPending q) : ∃ o rs, PathRead c M q o rs := by
   rcases hm with hm | ⟨q', l, j, rest, d', D, m, hq', hmq', hnone, hsite, hD, hmem, hg, hseal⟩
   · obtain ⟨i, rs, h, -⟩ :=
-      instanceAt_exists_aux' hS hRules Pf hpc hApp hRow ((hS.sites q d).mp hq) hpf hm
+      instanceAt_exists_aux' hS hRules Pf hpc hApp hRow (((Ctx.sitesRight c) q d).mp hq) hpf hm
     exact ⟨_, _, PathRead.inst h hm⟩
   · have hpq : Pf (q' ++ [.label l, .position j]) := hpc _ rest (hq' ▸ hpf)
     have hpq' : Pf q' := hpc _ [.label l, .position j] hpq
     obtain ⟨i, rs, hi, hid, hip, hsealed⟩ :=
-      instanceAt_exists_aux' hS hRules Pf hpc hApp hRow ((hS.sites q' d').mp hsite) hpq' hmq'
+      instanceAt_exists_aux' hS hRules Pf hpc hApp hRow (((Ctx.sitesRight c) q' d').mp hsite) hpq' hmq'
     have hDi : c.prog.definitions[i.definition]? = some D := by rw [hid]; exact hD
     have hnoarg : i.argument l = none := by
       cases ha : i.argument l with

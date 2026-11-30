@@ -1,5 +1,6 @@
 module
 public import Specification.Ir.Theorems
+public import Proofs.EvidenceOfPlan
 
 /-! Every path that a request makes, at a site, has an instance (`CORE.md` 7.2).
 
@@ -58,7 +59,7 @@ theorem instanceAt_exists_aux {c : Ctx} {A : Annotations} {L : Limits} {M : Memo
     have hmem := List.mem_of_find?_eq_some ha1
     have hl : a.1 = l := by simpa using List.find?_some ha1
     obtain ⟨a', ha', rfl⟩ := List.mem_map.mp hmem
-    exact ⟨p, d', n, f, args, rfl, (hS.sites p d').mpr hp, ⟨l0, ha0⟩,
+    exact ⟨p, d', n, f, args, rfl, ((Ctx.sitesRight c) p d').mpr hp, ⟨l0, ha0⟩,
       List.mem_map.mpr ⟨a', ha', hl⟩⟩
   | @row p d' l f j D m hp hD hm hg ht hj ih =>
     intro hmade
@@ -162,7 +163,7 @@ theorem instanceAt_exists {c : Ctx} {A : Annotations} {L : Limits} {M : Memo}
     {q : Key} {d : Nat} (hq : c.evidence.site q = some d) (hm : c.PathMade q) :
     ∃ i rs, InstanceAt c M q i rs := by
   obtain ⟨i, rs, h, -⟩ :=
-    instanceAt_exists_aux hS hRules hApp hRow ((hS.sites q d).mp hq) hm
+    instanceAt_exists_aux hS hRules hApp hRow (((Ctx.sitesRight c) q d).mp hq) hm
   exact ⟨i, rs, h⟩
 
 /-- The instances at a list of paths that have sites and that the request makes. -/
@@ -206,10 +207,10 @@ theorem pathRead_exists {c : Ctx} {A : Annotations} {L : Limits} {M : Memo}
     (hm : c.PathMade q ∨ c.PathPending q) : ∃ o rs, PathRead c M q o rs := by
   rcases hm with hm | ⟨q', l, j, rest, d', D, m, hq', hmq', hnone, hsite, hD, hmem, hg, hseal⟩
   · obtain ⟨i, rs, h, -⟩ :=
-      instanceAt_exists_aux hS hRules hApp hRow ((hS.sites q d).mp hq) hm
+      instanceAt_exists_aux hS hRules hApp hRow (((Ctx.sitesRight c) q d).mp hq) hm
     exact ⟨_, _, PathRead.inst h hm⟩
   · obtain ⟨i, rs, hi, hid, hip, hsealed⟩ :=
-      instanceAt_exists_aux hS hRules hApp hRow ((hS.sites q' d').mp hsite) hmq'
+      instanceAt_exists_aux hS hRules hApp hRow (((Ctx.sitesRight c) q' d').mp hsite) hmq'
     have hDi : c.prog.definitions[i.definition]? = some D := by rw [hid]; exact hD
     have hnoarg : i.argument l = none := by
       cases ha : i.argument l with

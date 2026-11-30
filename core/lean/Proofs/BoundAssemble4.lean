@@ -69,7 +69,7 @@ theorem paths_answer (hS : Setup c A L) (hA : IsAnswer c es)
       intro d i hi j hj hsite hij hlen
       have hid := (mem_answerInstances.mp hi).1
       have hjd := (mem_answerInstances.mp hj).1
-      have hSite := (hS.sites _ _).mp hsite
+      have hSite := ((Ctx.sitesRight c) _ _).mp hsite
       have hmi := hmade d i hi
       have hmj := hmade d j hj
       generalize hq : i.path = q at hSite
@@ -84,7 +84,7 @@ theorem paths_answer (hS : Setup c A L) (hA : IsAnswer c es)
         have hf1 : f1 = d := by rw [hieq] at hid; simpa [applyInst, Instance.definition] using hid
         have hf2 : f2 = d := by rw [hjeq] at hjd; simpa [applyInst, Instance.definition] using hjd
         subst hf1 hf2
-        have hd0 : c.evidence.site p = some d0 := (hS.sites p d0).mpr h
+        have hd0 : c.evidence.site p = some d0 := ((Ctx.sitesRight c) p d0).mpr h
         have hΦd : d0 = Φ.instance.definition := by
           have := hsited e he d0 (by rw [hp]; simpa [hΦp] using hd0)
           rw [hp] at this
